@@ -8,12 +8,18 @@
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMEmergentTypeCreator.h"
 #include "VerseVM/VVMGlobalHeapPtr.h"
+#include "VerseVM/VVMSanitizers.h"
 
 namespace Verse
 {
+struct FCreateFieldCacheCase;
+struct FLoadFieldCacheCase;
+struct VCreateFieldCacheEntry;
+struct VLoadFieldCacheEntry;
 struct VShape;
 struct VType;
 struct VMap;
+struct VUniqueString;
 
 struct AUTORTFM_DISABLE VEmergentType final : VCell
 {
@@ -30,6 +36,14 @@ struct AUTORTFM_DISABLE VEmergentType final : VCell
 	// A cache of types made when calling `MarkFieldAsCreated`
 	TWriteBarrier<VMap> CachedFieldTransitions;
 
+	// Own entries by field index and opcode family.
+	// Instructions hold weak pointers, and census checks this type's liveness.
+	TWriteBarrier<VMap> CachedLoadFieldEntries;
+
+	// CreateField entries by field name.
+	// Some kinds have no index and native kinds use the wrapped object's shape, so a field index cannot serve as the key.
+	TWriteBarrier<VMap> CachedCreateFieldEntries;
+
 	static VEmergentType* New(FAllocationContext Context, VType* Type, VCppClassInfo* CppClassInfo)
 	{
 		return new (Context.AllocateEmergentType(sizeof(VEmergentType))) VEmergentType(Context, VEmergentTypeCreator::EmergentTypeForEmergentType.Get(), Type, CppClassInfo);
@@ -45,10 +59,11 @@ struct AUTORTFM_DISABLE VEmergentType final : VCell
 		return new (Context.AllocateEmergentType(sizeof(VEmergentType))) VEmergentType(Context, Other, InCreatedFields);
 	}
 
-	VEmergentType& GetOrCreateMeltTransition(FAllocationContext Context)
+	TSAN_SAFE VEmergentType& GetOrCreateMeltTransition(FAllocationContext Context)
 	{
-		if (VEmergentType* Transition = MeltTransition.Get())
+		if (VEmergentType* Transition = V_TSAN_RACE_WRITE_BARRIER_GET(MeltTransition))
 		{
+			TSAN_AFTER(&MeltTransition);
 			return *Transition;
 		}
 		return GetOrCreateMeltTransitionSlow(Context);
@@ -77,6 +92,15 @@ struct AUTORTFM_DISABLE VEmergentType final : VCell
 	COREUOBJECT_API bool IsFieldCreated(uint32 FieldIndex);
 	COREUOBJECT_API VEmergentType* MarkFieldAsCreated(FAllocationContext Context, uint32 FieldIndex);
 
+	// Get or create the shared, immutable entry for FieldIndex.
+	// CacheCase must describe this emergent type.
+	COREUOBJECT_API VLoadFieldCacheEntry& GetOrCreateLoadFieldCacheEntry(FAllocationContext Context, uint32 FieldIndex,
+		const FLoadFieldCacheCase& CacheCase);
+
+	// Get or create the shared, immutable entry for FieldName.
+	COREUOBJECT_API VCreateFieldCacheEntry& GetOrCreateCreateFieldCacheEntry(FAllocationContext Context, VUniqueString& FieldName,
+		const FCreateFieldCacheCase& CacheCase);
+
 	// Emergent types are not serialized; this also prevents them from being recorded.
 	static constexpr bool SerializeIdentity = false;
 
@@ -90,6 +114,11 @@ private:
 	}
 
 	VEmergentType& GetOrCreateMeltTransitionSlow(FAllocationContext);
+
+	// Find the cell cached under Key, or make one with MakeCell and cache it.
+	// Takes Mutex, so concurrent misses share one cell per key.
+	template <typename CellType, typename MakeCellType>
+	CellType& FindOrAddCachedCell(FAllocationContext Context, TWriteBarrier<VMap>& Cache, VValue Key, MakeCellType&& MakeCell);
 
 	void SetEmergentType(FAccessContext Context, VEmergentType* EmergentType)
 	{

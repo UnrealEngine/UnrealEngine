@@ -13,7 +13,9 @@ namespace Verse
 template <typename FunctionType>
 void FOp::ForEachReg(VProcedure& Procedure, FunctionType&& Function)
 {
-	switch (Opcode)
+	// Cache fills can change the opcode, so read it once.
+	const EOpcode LocalOpcode = Opcode;
+	switch (LocalOpcode)
 	{
 #define VISIT_OP(Name)                                                                       \
 	case EOpcode::Name:                                                                      \
@@ -76,7 +78,9 @@ void FOp::ForEachRegImpl(VProcedure&, TOperandRange<TWriteBarrier<CellType>>, Fu
 template <typename FunctionType>
 void FOp::ForEachJump(VProcedure& Procedure, FunctionType&& Function)
 {
-	switch (Opcode)
+	// Cache fills can change the opcode, so read it once.
+	const EOpcode LocalOpcode = Opcode;
+	switch (LocalOpcode)
 	{
 #define VISIT_OP(Name)                                                                   \
 	case EOpcode::Name:                                                                  \
@@ -91,7 +95,7 @@ void FOp::ForEachJump(VProcedure& Procedure, FunctionType&& Function)
 #undef VISIT_OP
 
 		default:
-			V_DIE("Invalid opcode encountered: %u", static_cast<FOpcodeInt>(Opcode));
+			V_DIE("Invalid opcode encountered: %u", static_cast<FOpcodeInt>(LocalOpcode));
 			break;
 	}
 }

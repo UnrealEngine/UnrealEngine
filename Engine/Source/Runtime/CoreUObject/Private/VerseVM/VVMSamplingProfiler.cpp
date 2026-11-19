@@ -5,6 +5,7 @@
 #include "VerseVM/VVMSamplingProfiler.h"
 #include "VVMInterpreterProfiler.h"
 
+#include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
@@ -95,24 +96,28 @@ UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycles)
 UE_TRACE_MINIMAL_EVENT_FIELD(uint32[], Callstack)
 UE_TRACE_MINIMAL_EVENT_END()
 
+// The trace channel toggle can set this at runtime while VM threads read it.
+// The lock is cheap enough because the interpreter only reads it on the handshake slow path.
 static FSamplingProfiler* GSamplingProfiler = nullptr;
+static UE::FMutex GSamplingProfilerMutex;
 
 FSamplingProfiler* GetSamplingProfiler()
 {
+	UE::TUniqueLock Lock(GSamplingProfilerMutex);
 	return GSamplingProfiler;
 }
 
 FSamplingProfiler* GetRunningSamplingProfiler()
 {
-	return GSamplingProfiler && GSamplingProfiler->bIsRunning ? GSamplingProfiler
-															  : nullptr;
+	FSamplingProfiler* SamplingProfiler = GetSamplingProfiler();
+	return SamplingProfiler && SamplingProfiler->bIsRunning ? SamplingProfiler : nullptr;
 }
 
 void SetSamplingProfiler(FSamplingProfiler* SamplingProfiler)
 {
-	V_DIE_IF(GSamplingProfiler);
 	V_DIE_UNLESS(SamplingProfiler);
-	StoreStoreFence();
+	UE::TUniqueLock Lock(GSamplingProfilerMutex);
+	V_DIE_IF(GSamplingProfiler);
 	GSamplingProfiler = SamplingProfiler;
 }
 

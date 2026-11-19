@@ -3,6 +3,7 @@
 #include "Containers/StringConv.h"
 #include "Containers/Utf8String.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/Thread.h"
 #include "Serialization/ArchiveReplaceObjectRef.h"
 #include "Serialization/ArchiveUObject.h"
 #include "Serialization/Formatters/BinaryArchiveFormatter.h"
@@ -30,6 +31,7 @@
 #include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMBytecode.h"
 #include "VerseVM/VVMBytecodeEmitter.h"
+#include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMFalse.h"
@@ -1543,6 +1545,139 @@ void FVerseVMSerializationTestFixture::Define()
 
 				TStrongObjectPtr<UVerseFunction> Anon(NewObject<UVerseFunction>(GetTransientPackage()));
 				check(Anon->GetVersePathHandle().IsNull());
+			});
+		});
+	});
+
+	Describe("Inline cache serialization", [this]() FORCENOINLINE {
+		It("serializes the same bytecode before and after inline cache fills", [this]() FORCENOINLINE {
+			WithRunningContextAndFrankenGC([this](FRunningContext Context) {
+				VUniqueString& Field = VUniqueString::New(Context, "(cache_test:)Value");
+				VUniqueString& Constant = VUniqueString::New(Context, "(cache_test:)Constant");
+				VUniqueString& MethodName = VUniqueString::New(Context, "(cache_test:)Method");
+				FEmptyLocationOpEmitter MethodEmitter(Context, 0, 0);
+				MethodEmitter.Return(MethodEmitter.AllocateConstant(VInt(1)));
+				VProcedure& MethodProcedure = MethodEmitter.MakeProcedure(Context);
+				VClass& Class = MakeTestClass(Context, {VArchetype::VEntry::Field(Context, Field, VValue()),
+														   VArchetype::VEntry::Constant(Context, Constant, VValue(), VInt(4242)),
+														   VArchetype::VEntry::Constant(Context, MethodName, VValue(), MethodProcedure)});
+				VArchetype& EmptyArchetype = VArchetype::New(Context, VValue(), {});
+
+				// Argument 0 is the class, and argument 1 is an object of it whose field is not created yet.
+				FEmptyLocationOpEmitter Emitter(Context, 2, 0);
+				const auto NewObjectRegister = Emitter.AllocateRegister();
+				const auto ConstantRegister = Emitter.AllocateRegister();
+				const auto MethodRegister = Emitter.AllocateRegister();
+				const auto Leniency = Emitter.AllocateRegister();
+				const auto After = Emitter.AllocateLabel();
+				const TPair<int32, EOpcode> CachedOps[] = {
+					{Emitter.NewObject(NewObjectRegister, Emitter.AllocateConstant(EmptyArchetype), Emitter.Argument(0)), EOpcode::NewObject},
+					{Emitter.LoadField(Context, ConstantRegister, Emitter.Argument(1), Constant), EOpcode::LoadField},
+					{Emitter.LoadFieldForCall(Context, MethodRegister, Emitter.Argument(1), MethodName), EOpcode::LoadFieldForCall},
+					{Emitter.CreateField(Context, Leniency, Emitter.AllocateConstant(VValue::CreateFieldMarker()), Emitter.Argument(1), Field, After), EOpcode::CreateField}
+                };
+				Emitter.EndFastFailureContext(Emitter.AllocateRegister(), Leniency, After);
+				Emitter.UnifyField(Context, Emitter.Argument(1), Field, ConstantRegister);
+				Emitter.BindLabel(After);
+				Emitter.Return(ConstantRegister);
+				VFunction& Function = MakeFunction(Context, Emitter);
+				VProcedure& Procedure = Function.Procedure.Get().StaticCast<VProcedure>();
+
+				const TArray<uint8> ColdBytes = SerializerTest::TestSerializationOut<FBinaryArchiveFormatter>(Context, &Procedure);
+				const FOpResult Result = TransactThenInvoke(Context, Function, VFunction::Args{VValue(Class), VValue(Class.NewVObject(Context, Class.GetArchetype()))});
+				check(Result.IsReturn());
+				for (const TPair<int32, EOpcode>& CachedOp : CachedOps)
+				{
+					checkf(Procedure.GetPCForOffset(CachedOp.Key)->Opcode != CachedOp.Value, TEXT("Opcode %u at %d was not specialized"),
+						static_cast<FOpcodeInt>(CachedOp.Value), CachedOp.Key);
+				}
+				const TArray<uint8> FilledBytes = SerializerTest::TestSerializationOut<FBinaryArchiveFormatter>(Context, &Procedure);
+				checkf(ColdBytes == FilledBytes, TEXT("Filled inline caches changed the serialized bytecode"));
+			});
+		});
+
+		// SanitizeOpCodes copies the stream while workers fill and census caches.
+		// Hold the filled state, then flip each cached instruction between its filled and reset forms from another thread.
+		// Only TSan detects the race itself; on other builds this checks that the sanitized bytes stay equal.
+		It("SanitizeOpCodes matches cold bytes while caches fill concurrently", [this]() FORCENOINLINE {
+			WithRunningContextAndFrankenGC([this](FRunningContext Context) {
+				VUniqueString& Field = VUniqueString::New(Context, "(cache_test:)Value");
+				VUniqueString& Constant = VUniqueString::New(Context, "(cache_test:)Constant");
+				VUniqueString& MethodName = VUniqueString::New(Context, "(cache_test:)Method");
+				FEmptyLocationOpEmitter MethodEmitter(Context, 0, 0);
+				MethodEmitter.Return(MethodEmitter.AllocateConstant(VInt(1)));
+				VProcedure& MethodProcedure = MethodEmitter.MakeProcedure(Context);
+				VClass& Class = MakeTestClass(Context, {VArchetype::VEntry::Field(Context, Field, VValue()),
+														   VArchetype::VEntry::Constant(Context, Constant, VValue(), VInt(4242)),
+														   VArchetype::VEntry::Constant(Context, MethodName, VValue(), MethodProcedure)});
+				VArchetype& EmptyArchetype = VArchetype::New(Context, VValue(), {});
+
+				FEmptyLocationOpEmitter Emitter(Context, 2, 0);
+				const auto NewObjectRegister = Emitter.AllocateRegister();
+				const auto ConstantRegister = Emitter.AllocateRegister();
+				const auto MethodRegister = Emitter.AllocateRegister();
+				const auto Leniency = Emitter.AllocateRegister();
+				const auto After = Emitter.AllocateLabel();
+				const int32 NewObjectOffset = Emitter.NewObject(NewObjectRegister, Emitter.AllocateConstant(EmptyArchetype), Emitter.Argument(0));
+				const int32 LoadFieldOffset = Emitter.LoadField(Context, ConstantRegister, Emitter.Argument(1), Constant);
+				const int32 LoadFieldForCallOffset = Emitter.LoadFieldForCall(Context, MethodRegister, Emitter.Argument(1), MethodName);
+				const int32 CreateFieldOffset = Emitter.CreateField(Context, Leniency, Emitter.AllocateConstant(VValue::CreateFieldMarker()), Emitter.Argument(1), Field, After);
+				Emitter.EndFastFailureContext(Emitter.AllocateRegister(), Leniency, After);
+				Emitter.UnifyField(Context, Emitter.Argument(1), Field, ConstantRegister);
+				Emitter.BindLabel(After);
+				Emitter.Return(ConstantRegister);
+				VFunction& Function = MakeFunction(Context, Emitter);
+				VProcedure& Procedure = Function.Procedure.Get().StaticCast<VProcedure>();
+
+				const TArray<uint8> ColdBytes = SerializerTest::TestSerializationOut<FBinaryArchiveFormatter>(Context, &Procedure);
+				const FOpResult Result = TransactThenInvoke(Context, Function, VFunction::Args{VValue(Class), VValue(Class.NewVObject(Context, Class.GetArchetype()))});
+				check(Result.IsReturn());
+
+				auto& NewObjectOp = *BitCast<FOpNewObjectICClass*>(Procedure.GetPCForOffset(NewObjectOffset));
+				auto& LoadFieldOp = *BitCast<FOpLoadField*>(Procedure.GetPCForOffset(LoadFieldOffset));
+				auto& LoadFieldForCallOp = *BitCast<FOpLoadFieldForCall*>(Procedure.GetPCForOffset(LoadFieldForCallOffset));
+				auto& CreateFieldOp = *BitCast<FOpCreateField*>(Procedure.GetPCForOffset(CreateFieldOffset));
+				VEmergentType* const FilledType = NewObjectOp.CachedEmergentType;
+				const VLoadFieldCacheEntry* const FilledLoadField = LoadFieldOp.Cache;
+				const VLoadFieldCacheEntry* const FilledLoadFieldForCall = LoadFieldForCallOp.Cache;
+				const VCreateFieldCacheEntry* const FilledCreateField = CreateFieldOp.Cache;
+				const EOpcode FilledOpcodes[] = {NewObjectOp.Opcode, LoadFieldOp.Opcode, LoadFieldForCallOp.Opcode, CreateFieldOp.Opcode};
+				check(FilledType && FilledLoadField && FilledLoadFieldForCall && FilledCreateField);
+				check(FilledOpcodes[0] != EOpcode::NewObject && FilledOpcodes[1] != EOpcode::LoadField
+					&& FilledOpcodes[2] != EOpcode::LoadFieldForCall && FilledOpcodes[3] != EOpcode::CreateField);
+
+				std::atomic<bool> bStop = false;
+				FThread Filler(TEXT("VerseSanitizeFiller"), [&] {
+					while (!bStop.load(std::memory_order_relaxed))
+					{
+						// Reset, then fill the way the interpreter does: publish the pointer before the opcode.
+						NewObjectOp.Opcode = EOpcode::NewObject;
+						NewObjectOp.CachedEmergentType = nullptr;
+						LoadFieldOp.Opcode = EOpcode::LoadField;
+						LoadFieldOp.Cache = nullptr;
+						LoadFieldForCallOp.Opcode = EOpcode::LoadFieldForCall;
+						LoadFieldForCallOp.Cache = nullptr;
+						CreateFieldOp.Opcode = EOpcode::CreateField;
+						CreateFieldOp.Cache = nullptr;
+
+						NewObjectOp.CachedEmergentType = FilledType;
+						NewObjectOp.Opcode = FilledOpcodes[0];
+						LoadFieldOp.Cache = FilledLoadField;
+						LoadFieldOp.Opcode = FilledOpcodes[1];
+						LoadFieldForCallOp.Cache = FilledLoadFieldForCall;
+						LoadFieldForCallOp.Opcode = FilledOpcodes[2];
+						CreateFieldOp.Cache = FilledCreateField;
+						CreateFieldOp.Opcode = FilledOpcodes[3];
+					}
+				});
+				int32 Mismatches = 0;
+				for (int32 Iteration = 0; Iteration < 500; ++Iteration)
+				{
+					Mismatches += SerializerTest::TestSerializationOut<FBinaryArchiveFormatter>(Context, &Procedure) != ColdBytes;
+				}
+				bStop = true;
+				Filler.Join();
+				TestEqual(TEXT("Serializing while caches fill concurrently matches the cold bytes"), Mismatches, 0);
 			});
 		});
 	});

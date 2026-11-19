@@ -90,6 +90,9 @@ public:
 	bool IsRoutingPostLoad;
 	/** true when FLinkerManager deletes linkers */
 	bool IsDeletingLinkers;
+	/** While set, objects this thread creates get EInternalObjectFlags::Async removed at creation, except on loading threads. 
+	    The thread must hold an FGCScopeGuard for as long as it is set. StaticAllocateObject will assert otherwise. */
+	UE_INTERNAL bool bNoAsyncFlagOnNewObjects = false;
 	/* Global int to track how many nested loads we're doing by triggering an async load and immediately flushing that request. */
 	int32 SyncLoadUsingAsyncLoaderCount;
 	/* Global flag so that FObjectFinders know if they are called from inside the UObject constructors or not. */

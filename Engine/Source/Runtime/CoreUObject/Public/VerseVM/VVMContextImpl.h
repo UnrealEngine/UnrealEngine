@@ -666,6 +666,15 @@ private:
 	FThread ComputationWatchdog;
 	std::atomic<double> StartTime = 0.0;
 	std::atomic<double> TotalOverheadTime = 0.0;
+	// Captured on the executing thread, because the watchdog has its own thread-local state.
+	// One atomic keeps the threshold and the debugging flag consistent.
+	struct FComputationHangOverride
+	{
+		// Negative means no override.
+		float ThresholdSeconds = -1.0f;
+		bool bDetectDuringDebugging = false;
+	};
+	std::atomic<FComputationHangOverride> ComputationHangOverride{};
 	std::atomic<bool> bPausedForOverhead = false;
 	std::atomic<bool> bStopRequested = false;
 	std::atomic<bool> bVerseIsRunning = true;

@@ -98,12 +98,18 @@ namespace UnrealBuildTool
 			public Arity Arity;
 			public string Default;
 
-			public Constant(string inName, string inCppType, Arity inArity, string inDefault)
+			/// <summary>
+			/// The instruction's inline-cache slot. See Instruction.InlineCache.
+			/// </summary>
+			public bool IsInlineCache;
+
+			public Constant(string inName, string inCppType, Arity inArity, string inDefault, bool inIsInlineCache = false)
 			{
 				Name = inName;
 				CppType = inCppType;
 				Arity = inArity;
 				Default = inDefault;
+				IsInlineCache = inIsInlineCache;
 			}
 
 			public bool IsJump()
@@ -128,6 +134,8 @@ namespace UnrealBuildTool
 			internal bool _suspends = false;
 			internal bool _jumps = false;
 			internal bool _yields = false;
+			internal string? _uncachedOpcode = null;
+			internal string _cacheKind = "";
 
 			public Instruction(string name)
 			{
@@ -163,6 +171,28 @@ namespace UnrealBuildTool
 			public Instruction Const(string name, string cppType, string defaultValue = "")
 			{
 				return Const(name, cppType, Arity.Fixed, defaultValue);
+			}
+
+			/// <summary>
+			/// The instruction's inline-cache slot. Fills and census write it while other threads read it, so the op field is TSAN_ATOMIC.
+			/// Otherwise it is an ordinary constant: captures copy it but never read it.
+			/// </summary>
+			public Instruction InlineCache(string name, string cppType, string defaultValue = "nullptr")
+			{
+				Consts.Add(new Constant(name, cppType, Arity.Fixed, defaultValue, true));
+				return this;
+			}
+
+			/// <summary>
+			/// Mark this instruction as a form of an inline-cached instruction.
+			/// uncachedOpcode is the base opcode that census and serialization reset it to.
+			/// cacheKind is the cache entry kind that this form's hit path accepts, if it has one.
+			/// </summary>
+			public Instruction Cached(string uncachedOpcode, string cacheKind = "")
+			{
+				_uncachedOpcode = uncachedOpcode;
+				_cacheKind = cacheKind;
+				return this;
 			}
 
 			public Instruction Jump(string name, Arity inArity)
@@ -303,7 +333,15 @@ namespace UnrealBuildTool
 					switch (constant.Arity)
 					{
 						case Arity.Fixed:
-							s.Append($"    {constant.ToCpp()} {constant.Name};\n");
+							if (constant.IsInlineCache)
+							{
+								// Racing fills, census and readers are by design; see Instruction.InlineCache.
+								s.Append($"    TSAN_ATOMIC({constant.ToCpp()}) {constant.Name};\n");
+							}
+							else
+							{
+								s.Append($"    {constant.ToCpp()} {constant.Name};\n");
+							}
 							break;
 						case Arity.Optional:
 							s.Append($"    TOptional<{constant.ToCpp()}> {constant.Name};\n");
@@ -316,6 +354,14 @@ namespace UnrealBuildTool
 				s.Append('\n');
 
 				s.Append($"    static constexpr EOpcode StaticOpcode = EOpcode::{inst.Name};\n");
+				if (inst._uncachedOpcode != null)
+				{
+					s.Append($"    static constexpr TOptional<EOpcode> UncachedOpcode = EOpcode::{inst._uncachedOpcode};\n");
+				}
+				if (inst._cacheKind.Length > 0)
+				{
+					s.Append($"    static constexpr auto CacheKind = {inst._cacheKind};\n");
+				}
 				s.Append($"    static constexpr bool bHasJumps = {inst._jumps.ToCpp()};\n\n");
 				s.Append($"    static constexpr bool bYields = {inst._yields.ToCpp()};\n\n");
 
@@ -404,6 +450,14 @@ namespace UnrealBuildTool
 				s.Append("};\n");
 				s.Append($"static_assert(alignof({inst.CppName}) == OpAlignment);\n\n");
 			}
+
+			// Census and SanitizeOpCodes rewrite a cached form's opcode in place to its uncached opcode, so all such forms must share a layout.
+			foreach (Instruction inst in _instructions.Where(i => i._uncachedOpcode != null && i.Name != i._uncachedOpcode))
+			{
+				string baseName = $"FOp{inst._uncachedOpcode}";
+				s.Append($"static_assert(sizeof({inst.CppName}) == sizeof({baseName}) && alignof({inst.CppName}) == alignof({baseName}));\n");
+			}
+			s.Append('\n');
 
 			// Emit captures structs.
 			foreach (Instruction inst in _instructions.Where(i => i._suspends))
@@ -611,6 +665,14 @@ namespace UnrealBuildTool
 				EmitReflectionMethods(s, inst, true);
 				s.Append("};\n\n");
 			}
+
+			// The captures of a cached form must have the same layout as the captures of its base form.
+			foreach (Instruction inst in _instructions.Where(i => i._suspends && i._uncachedOpcode != null && i.Name != i._uncachedOpcode))
+			{
+				string baseName = _instructions.First(i => i.Name == inst._uncachedOpcode).CppCapturesName;
+				s.Append($"static_assert(sizeof({inst.CppCapturesName}) == sizeof({baseName}) && alignof({inst.CppCapturesName}) == alignof({baseName}));\n");
+			}
+			s.Append('\n');
 
 			s.Append("} // namespace Verse\n");
 
@@ -1228,37 +1290,36 @@ namespace UnrealBuildTool
 			foreach (string op in newObjectOps)
 			{
 				Inst(op)
+					.Cached("NewObject")
 					.Arg("Dest", Role.UnifyDef)
 					.Arg("Archetype", Role.Use)
 					.Arg("Class", Role.Use)
-					.Const("CachedClass", "VClass*", "nullptr")
-					.Const("EmergentTypeOffset", "uint32", "0")
+					.InlineCache("CachedEmergentType", "VEmergentType*")
 					.CapturesEffectTokens()
 					.CapturesBatchedRefs()
 					.Suspends();
 			}
 
-			string[] loadFieldOps = ["LoadField", "LoadFieldICOffset", "LoadFieldICConstant", "LoadFieldICFunction", "LoadFieldICNativeFunction", "LoadFieldICAccessor"];
-			foreach (string op in loadFieldOps)
+			// Each LoadField form, its base opcode, and the cache entry kind its hit path accepts.
+			(string, string, string)[] loadFieldOps =
+			[
+				("LoadField", "LoadField", ""),
+				("LoadFieldICOffset", "LoadField", "Offset"),
+				("LoadFieldICConstant", "LoadField", "ConstantValue"),
+				("LoadFieldICFunction", "LoadField", "ConstantFunction"),
+				("LoadFieldICNativeFunction", "LoadField", ""),
+				("LoadFieldICAccessor", "LoadField", "Accessor"),
+				("LoadFieldForCall", "LoadFieldForCall", ""),
+				("LoadFieldForCallICFunction", "LoadFieldForCall", "Method"),
+			];
+			foreach ((string op, string uncachedOp, string kind) in loadFieldOps)
 			{
 				Inst(op)
+					.Cached(uncachedOp, kind.Length > 0 ? $"FLoadFieldCacheCase::EKind::{kind}" : "")
 					.Arg("Dest", Role.UnifyDef)
 					.Arg("Object", Role.Use)
 					.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
-					.Const("EmergentTypeOffset", "uint32", "0")
-					.Const("ICPayload", "uint64", "0")
-					.Suspends();
-			}
-
-			string[] loadFieldForCallOps = ["LoadFieldForCall", "LoadFieldForCallICFunction"];
-			foreach (string op in loadFieldForCallOps)
-			{
-				Inst(op)
-					.Arg("Dest", Role.UnifyDef)
-					.Arg("Object", Role.Use)
-					.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
-					.Const("EmergentTypeOffset", "uint32", "0")
-					.Const("ICPayload", "uint64", "0")
+					.InlineCache("Cache", "const VLoadFieldCacheEntry*")
 					.Suspends();
 			}
 
@@ -1275,15 +1336,14 @@ namespace UnrealBuildTool
 			foreach (string op in createFieldOps)
 			{
 				Inst(op)
+					.Cached("CreateField")
 					.Arg("LeniencyIndicator", Role.UnifyDef)
 					.Arg("Token", Role.Use)
 					.Arg("Object", Role.Use)
 					.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
 					.CapturesReturnEffectToken()
 					.Jump("OnFailure")
-					.Const("SourceEmergentTypeOffset", "uint32", "0")
-					.Const("FieldIndex", "uint32", "0")
-					.Const("NextEmergentTypeOffset", "uint32", "0")
+					.InlineCache("Cache", "const VCreateFieldCacheEntry*")
 					.Suspends();
 			}
 			Inst("UnifyField")

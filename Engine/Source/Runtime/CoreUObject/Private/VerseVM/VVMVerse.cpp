@@ -3,6 +3,7 @@
 #include "VerseVM/VVMVerse.h"
 #include "AutoRTFM.h"
 #include "UObject/VerseValueProperty.h"
+#include "VerseVM/VVMCoroutine.h"
 #include "VerseVM/VVMEmergentTypeCreator.h"
 #include "VerseVM/VVMFalse.h"
 #include "VerseVM/VVMFrame.h"
@@ -13,6 +14,7 @@
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseEnum.h"
 #include "VerseVM/VVMVerseStruct.h"
+#include "VerseVM/VVMWeakCellMap.h"
 
 namespace Verse
 {
@@ -66,6 +68,14 @@ void VerseVM::Startup()
 		GlobalProgram.Set(Context, &VProgram::New(Context, 32));
 		VIntrinsics::Initialize(Context);
 	}
+
+#if !WITH_VERSE_BPVM && WITH_VERSE_CALL_USE_AFTER_FREE_CHECK
+	// Created here so that no thread creates it lazily; TVerseCall only adds to it and looks it up, under the map's lock.
+	if (!GlobalValidVerseCallRegistry)
+	{
+		GlobalValidVerseCallRegistry.Set(Context, &VWeakCellMap::New(Context));
+	}
+#endif
 }
 
 void VerseVM::Shutdown()

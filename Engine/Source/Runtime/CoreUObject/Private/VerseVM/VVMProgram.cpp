@@ -92,6 +92,20 @@ void VProgram::RemovePackage(FAccessContext Context, FUtf8StringView VersePackag
 	});
 }
 
+VPackage* VProgram::LookupPackage(FUtf8StringView VersePackageName) const
+{
+	// Lock reads against package additions and removals on the main thread.
+	FCellUniqueLock Lock(Mutex);
+	return PackageMap.LookupCell<VPackage>(VersePackageName);
+}
+
+VPackage* VProgram::LookupPackageByFName(FName VersePackageName) const
+{
+	// Lock reads against package additions and removals on the main thread.
+	FCellUniqueLock Lock(Mutex);
+	return PackageMap.LookupCellByFName<VPackage>(VersePackageName);
+}
+
 void VProgram::AddTupleType(FAllocationContext Context, VUniqueString& MangledName, VTupleType& TupleType)
 {
 	// Lock while modifying WeakTupleTypeMap from the main thread or async loading thread

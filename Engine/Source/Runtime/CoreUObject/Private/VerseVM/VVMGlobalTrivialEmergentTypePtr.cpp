@@ -36,6 +36,7 @@ VEmergentType& FGlobalTrivialEmergentTypePtr::GetSlow(FAllocationContext Context
 	VShape* Shape = bWithShape ? VShape::New(Context, {}) : nullptr;
 	VEmergentType* Object = VEmergentType::New(Context, Shape, VTrivialType::Singleton.Get(), ClassInfo);
 	VEmergentType* Expected = nullptr;
+	TSAN_BEFORE(&EmergentType);
 	EmergentType.compare_exchange_strong(Expected, Object);
 	VEmergentType* Result;
 	if (Expected)

@@ -29,6 +29,7 @@
 #include "VerseVM/Inline/VVMValueObjectInline.h"
 #include "VerseVM/Inline/VVMVerseClassInline.h"
 #include "VerseVM/VVMAccessor.h"
+#include "VerseVM/VVMAtomics.h"
 #include "VerseVM/VVMAttribute.h"
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMEngineEnvironment.h"
@@ -198,6 +199,7 @@ void VClass::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(Constructor, TEXT("Constructor"));
 	Visitor.Visit(Blocks, TEXT("Blocks"));
 	Visitor.Visit(NativeConstructorEmergentType, TEXT("NativeConstructorEmergentType"));
+	Visitor.Visit(NativeStructEmergentType, TEXT("NativeStructEmergentType"));
 	VersePathData.VisitReferences(Visitor);
 	Visitor.Visit(Inherited, NumInherited, TEXT("Inherited"));
 
@@ -646,8 +648,9 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForVObject(FAllocationContext Cont
 	}
 	VUniqueStringSet& ObjectFieldSet = VUniqueStringSet::New(Context, ObjectFields);
 
-	// Note: We can look up the emergent type without locking our Mutex since this thread is the only one mutating the hash table
 	uint32 ObjectFieldsHash = GetTypeHash(ObjectFieldSet);
+	// Lock lookup and creation so concurrent misses share one type.
+	FCellUniqueLock Lock(Mutex);
 	if (TWriteBarrier<VEmergentType>* ExistingEmergentType = EmergentTypesCache.FindByHash(ObjectFieldsHash, ObjectFieldSet))
 	{
 		return *ExistingEmergentType->Get();
@@ -656,23 +659,16 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForVObject(FAllocationContext Cont
 	VShape* NewShape = VShape::New(Context, MoveTemp(ShapeFields));
 	VEmergentType* NewEmergentType = VEmergentType::New(Context, NewShape, this, CppClassInfo);
 
-	FCellUniqueLock Lock(Mutex);
 	EmergentTypesCache.AddByHash(ObjectFieldsHash, {Context, ObjectFieldSet}, {Context, *NewEmergentType});
 
 	return *NewEmergentType;
 }
 
-VEmergentType& VClass::GetOrCreateEmergentTypeForNativeStruct(FAllocationContext Context)
+VEmergentType& VClass::GetOrCreateEmergentTypeForNativeStructSlow(FAllocationContext Context)
 {
 	V_DIE_UNLESS(IsNativeStruct());
 
-	// Note: We can look up the emergent type without locking our Mutex since this thread is the only one mutating the hash table
-	const uint32 SingleHash = 0; // For native structs, we only ever store one emergent type, regardless of archetype
-	if (TWriteBarrier<VEmergentType>* ExistingEmergentType = EmergentTypesCache.FindByHash(SingleHash, TWriteBarrier<VUniqueStringSet>{}))
-	{
-		return *ExistingEmergentType->Get();
-	}
-
+	// Look up the shape before taking the cell lock: LookupShape takes VProgram::Mutex and the shape may allocate.
 	UStruct* Struct = GetUETypeChecked<UStruct>();
 	V_DIE_UNLESS(Struct->GetMinAlignment() <= VObject::DataAlignment);
 
@@ -687,26 +683,35 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForNativeStruct(FAllocationContext
 	}
 	V_DIE_UNLESS(Shape);
 
-	VEmergentType* NewEmergentType = VEmergentType::New(Context, Shape, this, &VNativeStruct::StaticCppClassInfo);
-
+	// Concurrent misses must share one type.
 	FCellUniqueLock Lock(Mutex);
-	EmergentTypesCache.AddByHash(SingleHash, {Context, nullptr}, {Context, NewEmergentType});
+	if (VEmergentType* ExistingEmergentType = NativeStructEmergentType.Get())
+	{
+		return *ExistingEmergentType;
+	}
 
+	VEmergentType* NewEmergentType = VEmergentType::New(Context, Shape, this, &VNativeStruct::StaticCppClassInfo);
+	TSAN_BEFORE(&NativeStructEmergentType);
+	StoreStoreFence();
+	NativeStructEmergentType.Set(Context, NewEmergentType);
 	return *NewEmergentType;
 }
 
-VEmergentType& VClass::GetOrCreateEmergentTypeForNativeConstructorWrapper(FAllocationContext Context, VShape* Shape)
+VEmergentType& VClass::GetOrCreateEmergentTypeForNativeConstructorWrapperSlow(FAllocationContext Context, VShape* Shape)
 {
-	if (NativeConstructorEmergentType)
-	{
-		return *NativeConstructorEmergentType;
-	}
-
 	V_DIE_UNLESS(Shape);
+
+	// Concurrent misses must share one type.
+	FCellUniqueLock Lock(Mutex);
+	if (VEmergentType* ExistingEmergentType = NativeConstructorEmergentType.Get())
+	{
+		return *ExistingEmergentType;
+	}
 
 	VEmergentType* NewEmergentType = VEmergentType::New(Context, VTrivialType::Singleton.Get(), &VNativeConstructorWrapper::StaticCppClassInfo);
 	NewEmergentType->CreatedFields.Init(Context, Shape->GetMaxFieldIndex());
-
+	TSAN_BEFORE(&NativeConstructorEmergentType);
+	StoreStoreFence();
 	NativeConstructorEmergentType.Set(Context, NewEmergentType);
 	return *NewEmergentType;
 }

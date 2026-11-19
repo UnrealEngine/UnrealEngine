@@ -13,6 +13,7 @@
 #include "VerseVM/VVMNamedType.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMRestValue.h"
+#include "VerseVM/VVMSanitizers.h"
 #include "VerseVM/VVMShape.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
 #include "VerseVM/VVMVersePathData.h"
@@ -239,8 +240,30 @@ struct AUTORTFM_DISABLE VClass : VNamedType
 	COREUOBJECT_API FOpResult NewUObject(FAllocationContext Context, VArchetype& InArchetype);
 
 	VEmergentType& GetOrCreateEmergentTypeForVObject(FAllocationContext Context, VCppClassInfo* CppClassInfo, VArchetype& InArchetype);
-	COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForNativeStruct(FAllocationContext Context);
-	VEmergentType& GetOrCreateEmergentTypeForNativeConstructorWrapper(FAllocationContext Context, VShape* Shape);
+
+	// Lock-free fast path; a miss takes the lock in the slow path.
+	TSAN_SAFE VEmergentType& GetOrCreateEmergentTypeForNativeStruct(FAllocationContext Context)
+	{
+		checkSlow(IsNativeStruct());
+		if (VEmergentType* Existing = V_TSAN_RACE_WRITE_BARRIER_GET(NativeStructEmergentType))
+		{
+			TSAN_AFTER(&NativeStructEmergentType);
+			return *Existing;
+		}
+		return GetOrCreateEmergentTypeForNativeStructSlow(Context);
+	}
+
+	// Lock-free fast path; a miss takes the lock in the slow path.
+	TSAN_SAFE VEmergentType& GetOrCreateEmergentTypeForNativeConstructorWrapper(FAllocationContext Context, VShape* Shape)
+	{
+		if (VEmergentType* Existing = V_TSAN_RACE_WRITE_BARRIER_GET(NativeConstructorEmergentType))
+		{
+			TSAN_AFTER(&NativeConstructorEmergentType);
+			return *Existing;
+		}
+		return GetOrCreateEmergentTypeForNativeConstructorWrapperSlow(Context, Shape);
+	}
+
 	COREUOBJECT_API UStruct* GetOrCreateNativeType(FAllocationContext Context);
 
 	/**
@@ -293,6 +316,9 @@ struct AUTORTFM_DISABLE VClass : VNamedType
 	}
 
 private:
+	COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForNativeStructSlow(FAllocationContext Context);
+	COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForNativeConstructorWrapperSlow(FAllocationContext Context, VShape* Shape);
+
 	COREUOBJECT_API VClass(
 		FAllocationContext Context,
 		VPackage* InPackageScope,
@@ -356,6 +382,9 @@ private:
 	/// When this is made weak, `VProcedure::VisitReferencesImpl` must be updated to keep OpNewObjectICArchetype's cached emergent type alive.
 	TMap<TWriteBarrier<VUniqueStringSet>, TWriteBarrier<VEmergentType>, FDefaultSetAllocator, FEmergentTypesCacheKeyFuncs> EmergentTypesCache;
 	TWriteBarrier<VEmergentType> NativeConstructorEmergentType;
+	/// A native struct's only emergent type, regardless of archetype.
+	/// Filled lazily and read without a lock.
+	TWriteBarrier<VEmergentType> NativeStructEmergentType;
 
 	// This object's Verse path and associated UVersePathRegistryPayload maintaining the path's lifetime
 	FVersePathData VersePathData;

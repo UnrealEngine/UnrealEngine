@@ -276,7 +276,7 @@ struct FLabelOffset;
 
 struct alignas(OpAlignment) AUTORTFM_DISABLE FOp
 {
-	EOpcode Opcode;
+	TSAN_ATOMIC(EOpcode) Opcode;
 
 	explicit FOp(const EOpcode InOpcode)
 		: Opcode(InOpcode) {}

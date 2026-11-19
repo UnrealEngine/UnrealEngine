@@ -15,7 +15,25 @@ namespace VerseHangDetection
 COREUOBJECT_API float VerseHangThreshold();
 COREUOBJECT_API void SwapVerseHangThreshold(float& InOutHangThreshold);
 COREUOBJECT_API bool ShouldExcludeOverhead();
-COREUOBJECT_API bool IsComputationLimitExceeded(const double StartTime, double HangThreshold = VerseHangThreshold());
+COREUOBJECT_API bool ShouldDetectDuringDebugging();
+COREUOBJECT_API bool IsComputationLimitExceeded(double StartTime, double HangThreshold = VerseHangThreshold(),
+	bool bDetectDuringDebugging = ShouldDetectDuringDebugging());
+
+struct FHangDetectionSettings
+{
+	float ThresholdSeconds = 0.0f;
+	bool bDetectDuringDebugging = false;
+};
+
+/** Copies this thread's override so a watchdog thread can monitor the same execution policy. */
+COREUOBJECT_API TOptional<FHangDetectionSettings> GetThreadOverride();
+
+/**
+ * Sets this thread's override until replaced or cleared.
+ * Pass an unset optional to use global settings.
+ * Call before entering Verse execution, because the watchdog captures the settings on entry.
+ */
+COREUOBJECT_API void SetThreadOverride(TOptional<FHangDetectionSettings> Override);
 
 /**
  * Installs callbacks to be invoked when entering and exiting overhead scopes.

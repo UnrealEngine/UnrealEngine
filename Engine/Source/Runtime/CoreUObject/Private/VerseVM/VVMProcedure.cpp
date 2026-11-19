@@ -3,6 +3,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMProcedure.h"
 
+#include "HAL/PlatformAtomics.h"
 #include "Misc/VersePath.h"
 #include "Verse/VersePathRegistry.h"
 #include "VerseVM/Inline/VVMCellInline.h"
@@ -41,51 +42,56 @@ void VProcedure::VisitReferencesImpl(TVisitor& Visitor)
 
 void VProcedure::ConductCensusImpl()
 {
+	// Census runs concurrently with the mutators and takes no lock. A fill's pointer and opcode stores are not ordered against
+	// census's loads and stores, so either can be seen without the other:
+	//  - Check the base forms too. A pointer can end up under the base opcode, and it must be cleared before its type's address is reused.
+	//  - A cached form with a null pointer: LoadField and LoadFieldForCall only fill from the base opcode, so reset the opcode,
+	//    and only the opcode, because storing null again could erase a concurrent fill. NewObject and CreateField refill from
+	//    their IC handlers.
+	// Hit paths treat a null pointer as a miss.
 	ForEachOpCode([](auto& Op) {
 		using OpType = std::decay_t<decltype(Op)>;
-		if constexpr (std::is_same_v<OpType, FOpLoadFieldICOffset>
-					  || std::is_same_v<OpType, FOpLoadFieldICConstant>
-					  || std::is_same_v<OpType, FOpLoadFieldICFunction>
-					  || std::is_same_v<OpType, FOpLoadFieldICNativeFunction>
-					  || std::is_same_v<OpType, FOpLoadFieldICAccessor>
-					  || std::is_same_v<OpType, FOpLoadFieldForCallICFunction>)
+		if constexpr (IsLoadFieldOp<OpType>() || IsLoadFieldForCallOp<OpType>())
 		{
-			LoadLoadFence();
-			VEmergentType* EmergentType = FHeap::EmergentTypeOffsetToPtr(Op.EmergentTypeOffset);
-			// If we find ourselves here, the mutator cannot possibly get an IC hit. So we don't
-			// need to worry about racing. The only thing that's important is the below opcode
-			// store happens before we reuse the emergent type with a new allocation. Given that
-			// we handshake after we run census and before we run destructors, this is guaranteed.
-			if (!FHeap::IsMarked(EmergentType))
+			const VLoadFieldCacheEntry* Entry = Op.Cache;
+			TSAN_AFTER(&Op.Cache);
+			if (Entry && !FHeap::IsMarked(FHeap::EmergentTypeOffsetToPtr(Entry->EmergentTypeOffset)))
 			{
-				Op.Opcode = std::is_same_v<OpType, FOpLoadFieldForCallICFunction>
-							  ? EOpcode::LoadFieldForCall
-							  : EOpcode::LoadField;
+				// If we find ourselves here, the mutator cannot possibly get an IC hit. The only thing that's important is the
+				// below pointer store happens before we reuse the emergent type with a new allocation. Given that we handshake
+				// after we run census and before we run destructors, this is guaranteed. A racing fill can only publish a live
+				// entry; if this store erases it, the instruction only misses.
+				Op.Cache = nullptr;
+				Op.Opcode = UncachedOpcodeOf<OpType>().GetValue();
+			}
+			else if (!Entry && IsInlineCacheOp<OpType>())
+			{
+				Op.Opcode = UncachedOpcodeOf<OpType>().GetValue();
 			}
 		}
-		else if constexpr (std::is_same_v<OpType, FOpNewObjectICClass>)
+		else if constexpr (IsNewObjectOp<OpType>())
 		{
-			LoadLoadFence();
-			VClass* CachedClass = Op.CachedClass;
-			// If the VClass is not alive, the IC can never be hit.
-			// We need to clear it before some other archetype happens to be allocated with the same pointer.
-			if (!FHeap::IsMarked(CachedClass))
+			VEmergentType* CachedEmergentType = Op.CachedEmergentType;
+			TSAN_AFTER(&Op.CachedEmergentType);
+			// If the emergent type is not alive, the IC can never be hit.
+			// We need to clear it before some other emergent type happens to be allocated with the same pointer.
+			if (CachedEmergentType && !FHeap::IsMarked(CachedEmergentType))
 			{
+				Op.CachedEmergentType = nullptr;
 				Op.Opcode = EOpcode::NewObject;
 			}
 		}
-		else if constexpr (std::is_same_v<OpType, FOpCreateFieldICUObject>
-						   || std::is_same_v<OpType, FOpCreateFieldICNativeStruct>
-						   || std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant>
-						   || std::is_same_v<OpType, FOpCreateFieldICValueObjectField>)
+		else if constexpr (IsCreateFieldOp<OpType>())
 		{
-			LoadLoadFence();
-			VEmergentType* SourceEmergentType = FHeap::EmergentTypeOffsetToPtr(Op.SourceEmergentTypeOffset);
-			VEmergentType* NextEmergentType = FHeap::EmergentTypeOffsetToPtr(Op.NextEmergentTypeOffset);
+			const VCreateFieldCacheEntry* Entry = Op.Cache;
+			TSAN_AFTER(&Op.Cache);
 			// If any one of the emergent types is dead, there's no way to do this field transition,
 			// so we need to clear the IC before another emergent type is allocated with the same pointer.
-			if (!(FHeap::IsMarked(SourceEmergentType) && FHeap::IsMarked(NextEmergentType)))
+			if (Entry
+				&& !(FHeap::IsMarked(FHeap::EmergentTypeOffsetToPtr(Entry->SourceEmergentTypeOffset))
+					&& FHeap::IsMarked(FHeap::EmergentTypeOffsetToPtr(Entry->Case.NextEmergentTypeOffset))))
 			{
+				Op.Cache = nullptr;
 				Op.Opcode = EOpcode::CreateField;
 			}
 		}
@@ -224,7 +230,21 @@ void VProcedure::SerializeImpl(FAllocationContext Context, FStructuredArchiveVis
 
 TArray<uint8> VProcedure::SanitizeOpCodes()
 {
-	TArray<uint8> SanitizedOpCodes(BitCast<uint8*>(GetOpsBegin()), NumOpBytes);
+	// Concurrent cache fills can race this copy.
+	// The race is benign: the copied cache fields and opcodes are reset below.
+	// Copy word by word with relaxed atomic loads, because the opcode and the cache slot are the only words written concurrently.
+	// Ops are 8 byte aligned and sized, so the stream is a whole number of words.
+	check(NumOpBytes % sizeof(int64) == 0);
+	TArray<uint8> SanitizedOpCodes;
+	SanitizedOpCodes.SetNumUninitialized(NumOpBytes);
+	{
+		const int64* Source = BitCast<const int64*>(GetOpsBegin());
+		for (uint32 WordIndex = 0; WordIndex < NumOpBytes / sizeof(int64); ++WordIndex)
+		{
+			const int64 Word = FPlatformAtomics::AtomicRead_Relaxed(Source + WordIndex);
+			FMemory::Memcpy(&SanitizedOpCodes[WordIndex * sizeof(int64)], &Word, sizeof(Word));
+		}
+	}
 
 	// Scan the opcodes looking for any operands that will need to be written out separately.
 	// Blank them out in the sanitized op codes to make the output more deterministic.
@@ -241,39 +261,20 @@ TArray<uint8> VProcedure::SanitizeOpCodes()
 			}
 		});
 
+		// Write base opcodes and null caches.
 		using OpType = std::decay_t<decltype(Op)>;
-		OpType* SavedOp = BitCast<OpType*>(&SanitizedOpCodes[BytecodeOffset(&Op)]);
-		if constexpr (std::is_same_v<OpType, FOpLoadFieldICOffset>
-					  || std::is_same_v<OpType, FOpLoadFieldICConstant>
-					  || std::is_same_v<OpType, FOpLoadFieldICFunction>
-					  || std::is_same_v<OpType, FOpLoadFieldICNativeFunction>
-					  || std::is_same_v<OpType, FOpLoadFieldICAccessor>
-					  || std::is_same_v<OpType, FOpLoadFieldForCallICFunction>)
+		if constexpr (constexpr TOptional<EOpcode> UncachedOpcode = UncachedOpcodeOf<OpType>(); UncachedOpcode.IsSet())
 		{
-			SavedOp->Opcode = std::is_same_v<OpType, FOpLoadFieldForCallICFunction>
-								? EOpcode::LoadFieldForCall
-								: EOpcode::LoadField;
-			// This isn't strictly needed, but it adds an extra bit of sanity.
-			SavedOp->EmergentTypeOffset = 0;
-			SavedOp->ICPayload = 0;
-		}
-		else if constexpr (std::is_same_v<OpType, FOpNewObjectICClass>)
-		{
-			SavedOp->Opcode = EOpcode::NewObject;
-			// This isn't strictly needed, but it adds an extra bit of sanity.
-			SavedOp->CachedClass = nullptr;
-			SavedOp->EmergentTypeOffset = 0;
-		}
-		else if constexpr (std::is_same_v<OpType, FOpCreateFieldICUObject>
-						   || std::is_same_v<OpType, FOpCreateFieldICNativeStruct>
-						   || std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant>
-						   || std::is_same_v<OpType, FOpCreateFieldICValueObjectField>)
-		{
-			SavedOp->Opcode = EOpcode::CreateField;
-			// This isn't strictly needed, but it adds an extra bit of sanity.
-			SavedOp->SourceEmergentTypeOffset = 0;
-			SavedOp->FieldIndex = 0;
-			SavedOp->NextEmergentTypeOffset = 0;
+			OpType* SavedOp = BitCast<OpType*>(&SanitizedOpCodes[BytecodeOffset(&Op)]);
+			SavedOp->Opcode = UncachedOpcode.GetValue();
+			if constexpr (IsNewObjectOp<OpType>())
+			{
+				SavedOp->CachedEmergentType = nullptr;
+			}
+			else
+			{
+				SavedOp->Cache = nullptr;
+			}
 		}
 	});
 

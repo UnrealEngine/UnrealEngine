@@ -216,6 +216,12 @@ FContextImpl* FContextImpl::ClaimOrAllocateContext(EContextHeapRole HeapRole)
 void FContextImpl::ReleaseContext()
 {
 	using namespace UE;
+	// Worker threads stop their watchdog before they can exit, so it is never joined during TLS teardown.
+	// Stop it before taking StateMutex, because the watchdog takes it to request a runtime error.
+	if (!IsInGameThread() && ComputationWatchdog.IsJoinable())
+	{
+		StopComputationWatchdog();
+	}
 	TUniqueLock StateLock(StateMutex);
 	V_DIE_UNLESS(LifecycleState == EContextLifecycleState::LiveAndInUse);
 	V_DIE_UNLESS(CurrentThreadContext.Get() == this);
@@ -966,7 +972,15 @@ void FContextImpl::StartComputationWatchdog()
 					// Account for overhead time by adjusting the time limit accordingly.
 					const double OverheadTime = VerseHangDetection::ShouldExcludeOverhead() ? TotalOverheadTime.load() : 0.0;
 
-					if (VerseHangDetection::IsComputationLimitExceeded(StartTime, VerseHangDetection::VerseHangThreshold() + OverheadTime))
+					const FComputationHangOverride Override = ComputationHangOverride.load();
+					float Threshold = Override.ThresholdSeconds;
+					bool bDetectDuringDebugging = Override.bDetectDuringDebugging;
+					if (Threshold < 0.0f)
+					{
+						Threshold = VerseHangDetection::VerseHangThreshold();
+						bDetectDuringDebugging = VerseHangDetection::ShouldDetectDuringDebugging();
+					}
+					if (VerseHangDetection::IsComputationLimitExceeded(StartTime, Threshold + OverheadTime, bDetectDuringDebugging))
 					{
 						RequestRuntimeError(ERuntimeDiagnostic::ErrRuntime_ComputationLimitExceeded);
 						UE_LOGF(LogVerseVM, Log, "Current top-level transaction has exceeded its maximum running time. Possible infinite loop or excessive computation.");
@@ -996,6 +1010,14 @@ void FContextImpl::StartComputationWatchdog()
 		VerseHangDetection::InstallOverheadTracking(OnOverheadBegin, OnOverheadEnd);
 	}
 
+	// Refresh on each execution, because another script or thread may reuse this context.
+	FComputationHangOverride Override;
+	if (const TOptional<VerseHangDetection::FHangDetectionSettings> ThreadOverride = VerseHangDetection::GetThreadOverride())
+	{
+		Override.ThresholdSeconds = ThreadOverride->ThresholdSeconds;
+		Override.bDetectDuringDebugging = ThreadOverride->bDetectDuringDebugging;
+	}
+	ComputationHangOverride.store(Override);
 	StartTime.store(FPlatformTime::Seconds(), std::memory_order_seq_cst);
 	TotalOverheadTime.store(0.0, std::memory_order_seq_cst);
 	bVerseIsRunning.store(true, std::memory_order_seq_cst);
@@ -1022,6 +1044,9 @@ void FContextImpl::StopComputationWatchdog()
 	{
 		ComputationWatchdog.Join();
 	}
+
+	// The next claim of this context starts a new watchdog.
+	bStopRequested.store(false, std::memory_order_seq_cst);
 }
 
 VPackage* FContextImpl::SetCurrentPackage(VPackage* Package)

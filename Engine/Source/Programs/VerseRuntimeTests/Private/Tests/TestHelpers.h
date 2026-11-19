@@ -3,10 +3,14 @@
 #pragma once
 
 #include "VerseVM/Inline/VVMEnterVMInline.h"
+#include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMBytecodeEmitter.h"
+#include "VerseVM/VVMCVars.h"
+#include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMRuntimeError.h"
+#include "VerseVM/VVMVerseStruct.h"
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
@@ -54,6 +58,22 @@ AUTORTFM_DISABLE inline VFunction& MakeFunction(FRunningContext Context, FOpEmit
 {
 	VProcedure& Procedure = Emitter.MakeProcedure(Context);
 	return VFunction::New(Context, Procedure, GlobalFalse());
+}
+
+// Make a class in its own package, with a constructor that returns false.
+// Pass a native struct to make a struct with a native representation.
+AUTORTFM_DISABLE inline VClass& MakeTestClass(FRunningContext Context, const TArray<VArchetype::VEntry>& Fields, UVerseStruct* NativeStruct = nullptr)
+{
+	FEmptyLocationOpEmitter Constructor(Context, 0, 0);
+	Constructor.Return(Constructor.AllocateConstant(GlobalFalse()));
+	VProcedure& Body = Constructor.MakeProcedure(Context);
+	VPackage& Package = VPackage::New(Context, VUniqueString::New(Context, ""), VUniqueString::New(Context, ""), 0);
+	VArchetype& Archetype = VArchetype::New(Context, VValue(), Fields);
+	return VClass::New(Context, &Package, &VArray::New(Context, ""), &VArray::New(Context, "cache_test"),
+		nullptr, nullptr, NativeStruct ? VValue(NativeStruct) : VValue(), false,
+		NativeStruct ? VClass::EKind::Struct : VClass::EKind::Class,
+		NativeStruct ? VClass::EFlags::NativeRepresentation : VClass::EFlags::None, {}, Archetype, Body,
+		CVarUObjectLeniency.GetValueOnAnyThread() ? nullptr : &Body);
 }
 
 template <typename... ArgTypes>

@@ -25,8 +25,8 @@ struct AUTORTFM_DISABLE VProgram : VCell
 	VPackage& GetPackage(uint32 Index) const { return PackageMap.GetCell<VPackage>(Index); }
 	COREUOBJECT_API void AddPackage(FAllocationContext Context, VUniqueString& Name, VPackage& Package);
 	COREUOBJECT_API void RemovePackage(FAccessContext, FUtf8StringView VersePackageName);
-	VPackage* LookupPackage(FUtf8StringView VersePackageName) const { return PackageMap.LookupCell<VPackage>(VersePackageName); }
-	VPackage* LookupPackageByFName(FName VersePackageName) const { return PackageMap.LookupCellByFName<VPackage>(VersePackageName); }
+	COREUOBJECT_API VPackage* LookupPackage(FUtf8StringView VersePackageName) const;
+	COREUOBJECT_API VPackage* LookupPackageByFName(FName VersePackageName) const;
 
 	// Will overwrite existing entry if exists
 	COREUOBJECT_API void AddTupleType(FAllocationContext Context, VUniqueString& MangledName, VTupleType& TupleType);

@@ -13,8 +13,6 @@ UE::FScriptTimeLimiter& UE::FScriptTimeLimiter::Get()
 
 void UE::FScriptTimeLimiter::StartTimer()
 {
-	check(IsInGameThread());
-
 	if (NestingDepth == 0)
 	{
 		StartingTime = FPlatformTime::Seconds();
@@ -43,8 +41,6 @@ void UE::FScriptTimeLimiter::SwapTimerState(double& InOutStartingTime, double& I
 
 void UE::FScriptTimeLimiter::StopTimer()
 {
-	check(IsInGameThread());
-
 	NestingDepth--;
 	check(NestingDepth >= 0);
 

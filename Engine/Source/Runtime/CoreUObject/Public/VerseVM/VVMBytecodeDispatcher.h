@@ -16,7 +16,10 @@ namespace Verse
 template <typename HandlerType>
 decltype(auto) DispatchOp(FOp& Op, HandlerType&& Handler)
 {
-	switch (Op.Opcode)
+	// Cache fills can change the opcode, so read it once; diagnostics use the local copy.
+	// All forms share the same layout.
+	const EOpcode Opcode = Op.Opcode;
+	switch (Opcode)
 	{
 #define VISIT_OP(Name)  \
 	case EOpcode::Name: \
@@ -26,7 +29,7 @@ decltype(auto) DispatchOp(FOp& Op, HandlerType&& Handler)
 
 #undef VISIT_OP
 	}
-	V_DIE("Invalid opcode: %u", static_cast<FOpcodeInt>(Op.Opcode));
+	V_DIE("Invalid opcode: %u", static_cast<FOpcodeInt>(Opcode));
 }
 
 template <typename HandlerType>

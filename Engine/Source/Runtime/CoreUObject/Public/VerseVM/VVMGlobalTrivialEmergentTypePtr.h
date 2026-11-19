@@ -24,6 +24,7 @@ protected:
 		std::atomic_signal_fence(std::memory_order_seq_cst);
 		if (V_PGO_LIKELY(Result))
 		{
+			TSAN_AFTER(&EmergentType);
 			return *Result;
 		}
 		else

@@ -3845,6 +3845,22 @@ UObject* StaticAllocateObject
 				OldRemoteId.IsValid() ? OldRemoteId :
 #endif
 				RemoteId);
+#if WITH_VERSE_VM
+			// A harness that runs Verse off the game thread drops Async straight away (see FUObjectThreadContext::bNoAsyncFlagOnNewObjects).
+			// Keep this in the open block: in closed code the clear registers an on-abort handler that sets Async again.
+			if (!bWasConstructedOnOldObject && !bIsAsyncLoading && !IsInGameThread())
+			{
+				if (const FUObjectThreadContext* ThreadContext = FUObjectThreadContext::TryGet();
+					ThreadContext && ThreadContext->bNoAsyncFlagOnNewObjects)
+				{
+					checkf(IsInParallelGameThread() || IsGarbageCollectionLocked(),
+						TEXT("%s '%s' was created on a thread that set FUObjectThreadContext::bNoAsyncFlagOnNewObjects ")
+						TEXT("while garbage collection is unlocked. The thread must hold an FGCScopeGuard for as long as the flag is set."),
+						*InClass->GetName(), *Obj->GetFName().ToString());
+					Obj->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
+				}
+			}
+#endif
 		};
 		if (!bWasConstructedOnOldObject)
 		{
@@ -5020,6 +5036,8 @@ UObject* StaticConstructObject_Internal(const FStaticConstructObjectParameters& 
 	if (GIsEditor && 
 		// Do not consider object creation in transaction if the object is marked as async or in being async loaded 
 		!Result->HasAnyInternalFlags(EInternalObjectFlags::Async | EInternalObjectFlags_AsyncLoading) &&
+		// Only the game thread touches the transaction buffer; an object created off it can already be without Async
+		IsInGameThread() &&
 		// Read GUndo only if not having Async flags set to avoid making TSAN unhappy that we're trying to read an unsynchronized global
 		GUndo &&
 		(InFlags & RF_Transactional) && !(InFlags & RF_NeedLoad) && 

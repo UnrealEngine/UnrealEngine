@@ -151,8 +151,21 @@ public:
 namespace VerseHangDetection
 {
 
+static thread_local TOptional<FHangDetectionSettings> GHangDetectionOverride;
+
+void SetThreadOverride(TOptional<FHangDetectionSettings> Override)
+{
+	check(!Override || Override->ThresholdSeconds >= 0.0f);
+	GHangDetectionOverride = Override;
+}
+
 float VerseHangThreshold()
 {
+	if (GHangDetectionOverride)
+	{
+		return GHangDetectionOverride->ThresholdSeconds;
+	}
+
 	float HangThreshold = GVerseHangDetectionThresholdSeconds;
 
 #if !UE_BUILD_SHIPPING
@@ -200,7 +213,17 @@ bool ShouldExcludeOverhead()
 	return GVerseHangDetectionExcludeOverhead;
 }
 
-bool IsComputationLimitExceeded(const double StartTime, double HangThreshold)
+bool ShouldDetectDuringDebugging()
+{
+	return GHangDetectionOverride ? GHangDetectionOverride->bDetectDuringDebugging : GVerseHangDetectionDuringDebugging;
+}
+
+TOptional<FHangDetectionSettings> GetThreadOverride()
+{
+	return GHangDetectionOverride;
+}
+
+bool IsComputationLimitExceeded(double StartTime, double HangThreshold, bool bDetectDuringDebugging)
 {
 	if (StartTime == 0.0f)
 	{
@@ -208,7 +231,7 @@ bool IsComputationLimitExceeded(const double StartTime, double HangThreshold)
 	}
 
 	double RunningTime = ::FPlatformTime::Seconds() - StartTime;
-	if (RunningTime < HangThreshold || (!GVerseHangDetectionDuringDebugging && ::FPlatformMisc::IsDebuggerPresent()))
+	if (RunningTime < HangThreshold || (!bDetectDuringDebugging && ::FPlatformMisc::IsDebuggerPresent()))
 	{
 		return false;
 	}

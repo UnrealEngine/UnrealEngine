@@ -898,8 +898,10 @@ class AUTORTFM_DISABLE FInterpreter
 			return;
 		}
 
+		// Concurrent cache fills can change the opcode, so read it once.
+		const EOpcode Opcode = State.PC->Opcode;
 		ExecutionTrace = TEXT("StartingOpcode|");
-		ExecutionTrace += TracePrefix(State.Frame->Procedure.Get(), &EffectToken, State.PC->Opcode, State.Frame->Procedure->BytecodeOffset(*State.PC), false);
+		ExecutionTrace += TracePrefix(State.Frame->Procedure.Get(), &EffectToken, Opcode, State.Frame->Procedure->BytecodeOffset(*State.PC), false);
 		ExecutionTrace += TEXT("(");
 
 #define VISIT_OP(Name)                                                     \
@@ -909,7 +911,7 @@ class AUTORTFM_DISABLE FInterpreter
 		break;                                                             \
 	}
 
-		switch (State.PC->Opcode)
+		switch (Opcode)
 		{
 			VERSE_ENUM_OPS(VISIT_OP)
 #undef VISIT_OP
@@ -952,6 +954,9 @@ class AUTORTFM_DISABLE FInterpreter
 
 		FString Temp;
 
+		// Concurrent cache fills can change the opcode, so read it once.
+		const EOpcode Opcode = State.PC->Opcode;
+
 #define VISIT_OP(Name)                                           \
 	case EOpcode::Name:                                          \
 	{                                                            \
@@ -959,14 +964,14 @@ class AUTORTFM_DISABLE FInterpreter
 		break;                                                   \
 	}
 
-		switch (State.PC->Opcode)
+		switch (Opcode)
 		{
 			VERSE_ENUM_OPS(VISIT_OP)
 #undef VISIT_OP
 		}
 
 		ExecutionTrace = TEXT("EndingOpcode  |");
-		ExecutionTrace += TracePrefix(State.Frame->Procedure.Get(), &EffectToken, State.PC->Opcode, State.Frame->Procedure->BytecodeOffset(*State.PC), false);
+		ExecutionTrace += TracePrefix(State.Frame->Procedure.Get(), &EffectToken, Opcode, State.Frame->Procedure->BytecodeOffset(*State.PC), false);
 
 		if (!Temp.IsEmpty())
 		{
@@ -3470,10 +3475,12 @@ class AUTORTFM_DISABLE FInterpreter
 
 		if constexpr (std::is_same_v<OpType, FOpNewObjectICClass>)
 		{
-			// If we fail, take the slow path and swap the cache (LRU).
-			if (Op.CachedClass == &Class && !bNativeRepresentation)
+			// Read the cache pointer once; the type check and the allocation use this local.
+			VEmergentType* CachedEmergentType = Op.CachedEmergentType;
+			TSAN_AFTER(&Op.CachedEmergentType);
+			if (!bNativeRepresentation && CachedEmergentType && CachedEmergentType->Type.Get() == &Class)
 			{
-				VValue NewObject = Class.NewVObjectOfEmergentType(Context, *FHeap::EmergentTypeOffsetToPtr(Op.EmergentTypeOffset));
+				VValue NewObject = Class.NewVObjectOfEmergentType(Context, *CachedEmergentType);
 				DEF(Op.Dest, NewObject);
 				return {FOpResult::Return};
 			}
@@ -3531,9 +3538,11 @@ class AUTORTFM_DISABLE FInterpreter
 					VVM_PROFILE_OP_IC_MISS(EInterpreterICMiss::FirstFill);
 				}
 
-				Op.EmergentTypeOffset = FHeap::EmergentTypePtrToOffset(&EmergentType);
-				Op.CachedClass = &Class;
+				// Publish the type before the opcode.
+				// Readers validate whatever pointer they see, so the opcode store needs no ordering.
+				TSAN_BEFORE(&Op.CachedEmergentType);
 				StoreStoreFence();
+				Op.CachedEmergentType = &EmergentType;
 				Op.Opcode = EOpcode::NewObjectICClass;
 			}
 		}
@@ -3549,24 +3558,33 @@ class AUTORTFM_DISABLE FInterpreter
 		REQUIRE_CONCRETE(ObjectOperand);
 		VUniqueString& FieldName = *Op.Name.Get();
 
-		// clang-format off
-		if constexpr (
-			std::is_same_v<OpType, FOpLoadFieldICOffset> ||
-			std::is_same_v<OpType, FOpLoadFieldICConstant> ||
-			std::is_same_v<OpType, FOpLoadFieldICFunction> ||
-			std::is_same_v<OpType, FOpLoadFieldForCallICFunction> ||
-			std::is_same_v<OpType, FOpLoadFieldICAccessor>)
-		// clang-format on
+		if constexpr (IsInlineCacheOp<OpType>())
 		{
 			if (ObjectOperand.IsCell())
 			{
 				VCell& Cell = ObjectOperand.AsCell();
-				if (Cell.EmergentTypeOffset == Op.EmergentTypeOffset)
+
+				// Load one entry and read everything through the local: the address dependency orders the reads; no fence.
+				// Its type keeps it alive while the guard can match.
+				const VLoadFieldCacheEntry* Entry = Op.Cache;
+				TSAN_AFTER(&Op.Cache);
+
+				// Fills take the procedure's lock and only publish to the base opcode, so two fills cannot pair one's opcode with the other's entry.
+				// This path takes no lock, and the opcode and the pointer are not published or loaded together, so it can still load
+				// another fill's entry, of another kind. For example:
+				//   R:      dispatches LoadFieldICOffset                      (entry E1 guards T1)
+				//   census: Op.Cache = nullptr; Op.Opcode = LoadField         (T1 died)
+				//   M:      Op.Cache = E2; Op.Opcode = LoadFieldICConstant    (T2, under the lock)
+				//   R:      loads Op.Cache == E2
+				// R's object has type T2, so the type guard passes: check the kind before reading the payload.
+				if (Entry
+					&& Entry->Kind == OpType::CacheKind
+					&& Entry->EmergentTypeOffset == Cell.EmergentTypeOffset)
 				{
 					VValue Result;
 					if constexpr (std::is_same_v<OpType, FOpLoadFieldICOffset>)
 					{
-						VRestValue* RestValue = BitCast<VRestValue*>(BitCast<char*>(&Cell) + Op.ICPayload);
+						VRestValue* RestValue = BitCast<VRestValue*>(BitCast<char*>(&Cell) + Entry->Offset);
 						Result = UnwrapTransparentRef(Context, RestValue->Get(Context), Task, [&](VValue Value) {
 							AUTORTFM_SANITIZER_DISABLE_SCOPE();
 							RestValue->Set(Context, Value);
@@ -3574,19 +3592,20 @@ class AUTORTFM_DISABLE FInterpreter
 					}
 					if constexpr (std::is_same_v<OpType, FOpLoadFieldICConstant>)
 					{
-						Result = VValue::Decode(Op.ICPayload);
+						Result = Entry->Value.Get();
 					}
 					if constexpr (std::is_same_v<OpType, FOpLoadFieldICFunction>)
 					{
-						Result = BitCast<VFunction*>(Op.ICPayload)->Bind(Context, Cell.StaticCast<VObject>());
-					}
-					if constexpr (std::is_same_v<OpType, FOpLoadFieldForCallICFunction>)
-					{
-						Result = *BitCast<VFunction*>(Op.ICPayload);
+						Result = Entry->Value.Get().StaticCast<VFunction>().Bind(Context, Cell.StaticCast<VObject>());
 					}
 					if constexpr (std::is_same_v<OpType, FOpLoadFieldICAccessor>)
 					{
-						Result = VAccessorRef::New(Context, Cell, *BitCast<VAccessor*>(Op.ICPayload));
+						Result = VAccessorRef::New(Context, Cell, Entry->Value.Get().StaticCast<VAccessor>());
+					}
+					// LoadFieldForCall caches the unbound method.
+					if constexpr (std::is_same_v<OpType, FOpLoadFieldForCallICFunction>)
+					{
+						Result = Entry->Value.Get();
 					}
 					DEF(Op.Dest, Result);
 					return {FOpResult::Return};
@@ -3656,9 +3675,12 @@ class AUTORTFM_DISABLE FInterpreter
 					{
 						VVM_PROFILE_OP_IC_MISS(EInterpreterICMiss::FirstFill);
 
-						Op.EmergentTypeOffset = FHeap::EmergentTypePtrToOffset(EmergentType);
-						Op.ICPayload = BitCast<uint64>(Function);
+						// Published like LoadField's entries below, but with no lock:
+						// there is one cached form, so racing fills cannot mismatch the opcode and the entry.
+						VLoadFieldCacheEntry& Entry = EmergentType->GetOrCreateLoadFieldCacheEntry(Context, FieldIndex, FLoadFieldCacheCase::Method(EmergentType, Function));
+						TSAN_BEFORE(&Op.Cache);
 						StoreStoreFence();
+						Op.Cache = &Entry;
 						Op.Opcode = EOpcode::LoadFieldForCallICFunction;
 					}
 					DEF(Op.Dest, *Function);
@@ -3679,31 +3701,39 @@ class AUTORTFM_DISABLE FInterpreter
 				{
 					VVM_PROFILE_OP_IC_MISS(EInterpreterICMiss::FirstFill);
 
-					Op.EmergentTypeOffset = CacheCase.EmergentTypeOffset;
 					EOpcode NewOpcode;
 					switch (CacheCase.Kind)
 					{
 						case FLoadFieldCacheCase::EKind::Offset:
-							Op.ICPayload = CacheCase.U.Offset;
 							NewOpcode = EOpcode::LoadFieldICOffset;
 							break;
 						case FLoadFieldCacheCase::EKind::ConstantValue:
-							Op.ICPayload = CacheCase.U.Value.Encode();
 							NewOpcode = EOpcode::LoadFieldICConstant;
 							break;
 						case FLoadFieldCacheCase::EKind::ConstantFunction:
-							Op.ICPayload = BitCast<uint64>(CacheCase.U.Function);
 							NewOpcode = EOpcode::LoadFieldICFunction;
 							break;
 						case FLoadFieldCacheCase::EKind::Accessor:
-							Op.ICPayload = BitCast<uint64>(CacheCase.U.Accessor);
 							NewOpcode = EOpcode::LoadFieldICAccessor;
 							break;
 						default:
 							VERSE_UNREACHABLE();
 					}
-					StoreStoreFence();
-					Op.Opcode = NewOpcode;
+
+					// Create the type's shared entry before taking the procedure's lock: creating it allocates and takes the type's lock.
+					// The lock serializes fills, and only a fill that still sees the base opcode publishes, so two fills cannot pair one's opcode
+					// with the other's entry. Nothing under the lock allocates or handshakes.
+					// Hit paths and census take no lock. The fence orders the entry's contents before the pointer. The pointer and the opcode are
+					// not ordered against each other, so readers validate the entry they load.
+					VLoadFieldCacheEntry& Entry = EmergentType->GetOrCreateLoadFieldCacheEntry(Context, FieldIndex, CacheCase);
+					FCellUniqueLock Lock(State.Frame->Procedure->Mutex);
+					if (Op.Opcode == EOpcode::LoadField)
+					{
+						TSAN_BEFORE(&Op.Cache);
+						StoreStoreFence();
+						Op.Cache = &Entry;
+						Op.Opcode = NewOpcode;
+					}
 				}
 			}
 
@@ -4358,6 +4388,21 @@ class AUTORTFM_DISABLE FInterpreter
 			V_DIE_UNLESS_MSG(ObjectOperand.IsCell(), "Unsupported object operand to a `CreateField` operation!")
 			VCell& Cell = ObjectOperand.AsCell();
 			uint32 InEmergentType = Cell.EmergentTypeOffset;
+			FCreateFieldCacheCase CachedCase;
+			if constexpr (IsInlineCacheOp<OpType>())
+			{
+				// Load one entry and read everything through the local: the address dependency orders the reads; no fence.
+				// Its type keeps it alive while the guard can match.
+				const VCreateFieldCacheEntry* Entry = Op.Cache;
+				TSAN_AFTER(&Op.Cache);
+
+				// A stale opcode is harmless: the handler picks the representation from the cell's class
+				// and CreateFieldCached switches on the entry's kind.
+				if (Entry && Entry->SourceEmergentTypeOffset == InEmergentType)
+				{
+					CachedCase = Entry->Case;
+				}
+			}
 
 			// The result of CreateField indicates whether the field has already been created, either
 			// by a previous initializer or as a constant entry in the object's shape.
@@ -4371,12 +4416,9 @@ class AUTORTFM_DISABLE FInterpreter
 			if constexpr (std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant> || std::is_same_v<OpType, FOpCreateFieldICValueObjectField>)
 			{
 				if (VValueObject* Object = Cell.DynamicCast<VValueObject>();
-					Object && InEmergentType == Op.SourceEmergentTypeOffset)
+					Object && CachedCase)
 				{
-					constexpr FCreateFieldCacheCase::EKind Kind = std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant>
-																	? FCreateFieldCacheCase::EKind::ValueObjectConstant
-																	: FCreateFieldCacheCase::EKind::ValueObjectField;
-					if (!Object->CreateFieldCached(Context, {Kind, Op.FieldIndex, Op.NextEmergentTypeOffset}))
+					if (!Object->CreateFieldCached(Context, CachedCase))
 					{
 						NextPC = Op.OnFailure.GetLabeledPC();
 						if (VValue LeniencyIndicator = GetOperandIfConcrete(Op.LeniencyIndicator))
@@ -4393,12 +4435,9 @@ class AUTORTFM_DISABLE FInterpreter
 			if constexpr (std::is_same_v<OpType, FOpCreateFieldICNativeStruct> || std::is_same_v<OpType, FOpCreateFieldICUObject>)
 			{
 				if (VNativeConstructorWrapper* WrappedObject = Cell.DynamicCast<VNativeConstructorWrapper>();
-					WrappedObject && InEmergentType == Op.SourceEmergentTypeOffset)
+					WrappedObject && CachedCase)
 				{
-					constexpr FCreateFieldCacheCase::EKind Kind = std::is_same_v<OpType, FOpCreateFieldICNativeStruct>
-																	? FCreateFieldCacheCase::EKind::NativeStruct
-																	: FCreateFieldCacheCase::EKind::UObject;
-					if (!WrappedObject->CreateFieldCached(Context, {Kind, Op.FieldIndex, Op.NextEmergentTypeOffset}))
+					if (!WrappedObject->CreateFieldCached(Context, CachedCase))
 					{
 						NextPC = Op.OnFailure.GetLabeledPC();
 						if (VValue LeniencyIndicator = GetOperandIfConcrete(Op.LeniencyIndicator))
@@ -4441,14 +4480,7 @@ class AUTORTFM_DISABLE FInterpreter
 				V_DIE("Unsupported object operand to a `CreateField` operation!");
 			}
 
-			// clang-format off
-			if constexpr (
-				std::is_same_v<OpType, FOpCreateField> ||
-				std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant> ||
-				std::is_same_v<OpType, FOpCreateFieldICValueObjectField> ||
-				std::is_same_v<OpType, FOpCreateFieldICNativeStruct> ||
-				std::is_same_v<OpType, FOpCreateFieldICUObject>)
-			// clang-format on
+			if constexpr (IsCreateFieldOp<OpType>())
 			{
 				EOpcode NewOpcode;
 				switch (CacheCase.Kind)
@@ -4474,10 +4506,12 @@ class AUTORTFM_DISABLE FInterpreter
 					VVM_PROFILE_OP_IC_MISS(EInterpreterICMiss::FirstFill);
 				}
 
-				Op.SourceEmergentTypeOffset = InEmergentType;
-				Op.FieldIndex = CacheCase.FieldIndex;
-				Op.NextEmergentTypeOffset = CacheCase.NextEmergentTypeOffset;
+				// Share the source type's entry and publish it before the opcode.
+				// Readers use the entry's kind, not the opcode, so the opcode store needs no ordering.
+				VCreateFieldCacheEntry& Entry = FHeap::EmergentTypeOffsetToPtr(InEmergentType)->GetOrCreateCreateFieldCacheEntry(Context, FieldName, CacheCase);
+				TSAN_BEFORE(&Op.Cache);
 				StoreStoreFence();
+				Op.Cache = &Entry;
 				Op.Opcode = NewOpcode;
 			}
 
@@ -6624,7 +6658,7 @@ class AUTORTFM_DISABLE FInterpreter
 				END_OP_CASE(EndBatch)
 
 				default:
-					V_DIE("Invalid opcode: %u", static_cast<FOpcodeInt>(State.PC->Opcode));
+					V_DIE("Invalid opcode: %u", static_cast<FOpcodeInt>(BytecodeSuspension.Opcode));
 			}
 		}
 		while (UnblockedSuspensionQueue);
@@ -6802,8 +6836,9 @@ public:
 
 		FOpResult::EKind Result = Interpreter.Execute(StackPointer);
 
-		// We must have a concrete effect token when returning to C++, unless that C++ is the VM or never had one to begin with.
-		if (bRequireConcreteEffectToken && !NativeFrame->EffectToken.IsPlaceholder())
+		// Error unwinding, including an AutoRTFM retry, can abandon an unresolved effect token.
+		// Otherwise C++ requires a concrete token unless it is the VM or entered with a placeholder.
+		if (Result != FOpResult::Error && bRequireConcreteEffectToken && !NativeFrame->EffectToken.IsPlaceholder())
 		{
 			V_DIE_IF(Interpreter.EffectToken.Get(Context).IsPlaceholder());
 		}
@@ -6862,8 +6897,9 @@ public:
 
 			Result = Interpreter.Execute(StackPointer);
 
-			// We must have a concrete effect token when returning to C++, unless we never had one to begin with.
-			if (!NativeFrame->EffectToken.IsPlaceholder())
+			// Error unwinding can abandon an unresolved effect token.
+			// Normal execution cannot introduce one.
+			if (Result != FOpResult::Error && !NativeFrame->EffectToken.IsPlaceholder())
 			{
 				V_DIE_IF(Interpreter.EffectToken.Get(Context).IsPlaceholder());
 			}
@@ -6975,8 +7011,9 @@ public:
 			Result = Interpreter.Execute(Context.GetStackPointer());
 		}
 
-		// We must have a concrete effect token when returning to C++, unless we never had one to begin with.
-		if (!NativeFrame->EffectToken.IsPlaceholder())
+		// Error unwinding can abandon an unresolved effect token.
+		// Normal execution cannot introduce one.
+		if (Result != FOpResult::Error && !NativeFrame->EffectToken.IsPlaceholder())
 		{
 			V_DIE_IF(Interpreter.EffectToken.Get(Context).IsPlaceholder());
 		}

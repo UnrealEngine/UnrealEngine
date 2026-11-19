@@ -18,6 +18,7 @@ static FAutoConsoleVariableRef CPooledLargeMemoryData_MaxPoolLength(
 
 );
 static constexpr int64 GPooledLargeMemoryData_MaxElementSize = 128 * 1024;
+static thread_local int32 GPooledLargeMemoryData_MaxPoolLengthOverride = INDEX_NONE;
 
 /*----------------------------------------------------------------------------
 	FLargeMemoryData
@@ -126,10 +127,36 @@ void FLargeMemoryData::GrowBuffer()
 TLockFreePointerListUnordered<FLargeMemoryData, 0> FPooledLargeMemoryData::FreeList;
 std::atomic<int32> FPooledLargeMemoryData::FreeListLength;
 
+FPooledLargeMemoryData::FScopedMaxPoolLengthOverride::FScopedMaxPoolLengthOverride(int32 MaxPoolLength)
+{
+	check(MaxPoolLength >= 0);
+	AutoRTFM::Open([&]
+	{
+		PreviousOverride = GPooledLargeMemoryData_MaxPoolLengthOverride;
+		GPooledLargeMemoryData_MaxPoolLengthOverride = MaxPoolLength;
+	});
+	AutoRTFM::PushOnAbortHandler(this, [Previous = PreviousOverride]
+	{
+		GPooledLargeMemoryData_MaxPoolLengthOverride = Previous;
+	});
+}
+
+FPooledLargeMemoryData::FScopedMaxPoolLengthOverride::~FScopedMaxPoolLengthOverride()
+{
+	AutoRTFM::PopOnAbortHandler(this);
+	AutoRTFM::Open([&]
+	{
+		GPooledLargeMemoryData_MaxPoolLengthOverride = PreviousOverride;
+	});
+}
+
 FPooledLargeMemoryData::FPooledLargeMemoryData()
 {
 	AutoRTFM::Open([&]
 	{
+		// Save the override for callbacks that run after its scope ends.
+		// INDEX_NONE uses the global limit at release time.
+		MaxPoolLength = GPooledLargeMemoryData_MaxPoolLengthOverride;
 		Data = FreeList.Pop();
 		if (Data != nullptr)
 		{
@@ -140,7 +167,7 @@ FPooledLargeMemoryData::FPooledLargeMemoryData()
 			Data = new FLargeMemoryData();
 		}
 	});
-	AutoRTFM::OnAbort([Data = this->Data] { Free(Data); });
+	AutoRTFM::OnAbort([Data = this->Data, MaxPoolLength = this->MaxPoolLength] { Free(Data, MaxPoolLength); });
 }
 
 FPooledLargeMemoryData::~FPooledLargeMemoryData()
@@ -148,18 +175,22 @@ FPooledLargeMemoryData::~FPooledLargeMemoryData()
 	// If outside of a closed transaction, immediately free the FLargeMemoryData.
 	// If inside a closed transaction, then defer the free until the transaction
 	// completes as writes to the memory may be undone if the transaction aborts.
-	AutoRTFM::OnCommit([Data = this->Data] { Free(Data); });
+	AutoRTFM::OnCommit([Data = this->Data, MaxPoolLength = this->MaxPoolLength] { Free(Data, MaxPoolLength); });
 }
 
-void FPooledLargeMemoryData::Free(FLargeMemoryData* Data)
+void FPooledLargeMemoryData::Free(FLargeMemoryData* Data, int32 MaxPoolLength)
 {
+	if (MaxPoolLength == INDEX_NONE)
+	{
+		MaxPoolLength = GPooledLargeMemoryData_MaxPoolLength;
+	}
 	if (Data->GetSize() > GPooledLargeMemoryData_MaxElementSize)
 	{
 		delete Data;
 	}
 	else
 	{
-		if (FreeListLength.fetch_add(1) >= GPooledLargeMemoryData_MaxPoolLength)
+		if (FreeListLength.fetch_add(1) >= MaxPoolLength)
 		{
 			// There's a chance of a race condition here if removal and addition are done at the same time.
 			// The outcome of that would be unnecessary destruction of Data that could be pooled,

@@ -6,7 +6,11 @@
 
 #include "AutoRTFM/Defines.h"
 #include "VVMAccessor.h"
+#include "VVMCell.h"
+#include "VVMContext.h"
 #include "VVMGlobalTrivialEmergentTypePtr.h"
+#include "VVMValue.h"
+#include "VVMWriteBarrier.h"
 
 namespace Verse
 {
@@ -37,6 +41,9 @@ struct AUTORTFM_DISABLE FLoadFieldCacheCase
 		ConstantValue,
 		ConstantFunction,
 		Accessor,
+		/// Unbound method for LoadFieldForCall.
+		/// It is keyed separately from ConstantFunction.
+		Method,
 		Invalid
 	};
 
@@ -68,6 +75,16 @@ struct AUTORTFM_DISABLE FLoadFieldCacheCase
 		return Result;
 	}
 
+	static FLoadFieldCacheCase Method(VEmergentType* EmergentType, VFunction* Function)
+	{
+		FLoadFieldCacheCase Result;
+		Result.Kind = EKind::Method;
+		Result.EmergentTypeOffset = FHeap::EmergentTypePtrToOffset(EmergentType);
+		Result.U.Function = Function;
+		V_DIE_UNLESS(Function);
+		return Result;
+	}
+
 	static FLoadFieldCacheCase Accessor(VEmergentType* EmergentType, VAccessor* Accessor)
 	{
 		FLoadFieldCacheCase Result;
@@ -89,6 +106,63 @@ struct AUTORTFM_DISABLE FLoadFieldCacheCase
 		VFunction* Function;
 		VAccessor* Accessor;
 	} U;
+};
+
+/// Immutable LoadField cache entry, read through one aligned pointer.
+/// The full entry is too wide to read atomically.
+/// The guard type owns one entry per field index and opcode family.
+struct AUTORTFM_DISABLE VLoadFieldCacheEntry : VCell
+{
+	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
+	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
+
+	static VLoadFieldCacheEntry& New(FAllocationContext Context, const FLoadFieldCacheCase& CacheCase)
+	{
+		return *new (Context.AllocateFastCell(sizeof(VLoadFieldCacheEntry))) VLoadFieldCacheEntry(Context, CacheCase);
+	}
+
+	/// Payload kind.
+	/// The opcode and the pointer are not published or loaded together (see LoadFieldImpl), so a hit path can load an entry of another
+	/// kind; check it before reading the payload.
+	FLoadFieldCacheCase::EKind Kind;
+
+	/// Required value of the object's EmergentTypeOffset.
+	uint32 EmergentTypeOffset;
+
+	/// Byte offset of the field's `VRestValue` within the object.
+	/// Only for `EKind::Offset`.
+	uint64 Offset;
+
+	/// The constant, the unbound method or the accessor.
+	/// Not used by `EKind::Offset`.
+	TWriteBarrier<VValue> Value;
+
+private:
+	VLoadFieldCacheEntry(FAllocationContext Context, const FLoadFieldCacheCase& CacheCase)
+		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
+		, Kind(CacheCase.Kind)
+		, EmergentTypeOffset(CacheCase.EmergentTypeOffset)
+		, Offset(CacheCase.Kind == FLoadFieldCacheCase::EKind::Offset ? CacheCase.U.Offset : 0)
+	{
+		switch (CacheCase.Kind)
+		{
+			case FLoadFieldCacheCase::EKind::ConstantValue:
+				Value.Set(Context, CacheCase.U.Value);
+				break;
+			case FLoadFieldCacheCase::EKind::ConstantFunction:
+			case FLoadFieldCacheCase::EKind::Method:
+				Value.Set(Context, VValue(*CacheCase.U.Function));
+				break;
+			case FLoadFieldCacheCase::EKind::Accessor:
+				Value.Set(Context, VValue(*CacheCase.U.Accessor));
+				break;
+			case FLoadFieldCacheCase::EKind::Offset:
+				break;
+			case FLoadFieldCacheCase::EKind::Invalid:
+				checkNoEntry();
+				break;
+		}
+	}
 };
 
 } // namespace Verse

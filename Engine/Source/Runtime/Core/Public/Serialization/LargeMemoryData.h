@@ -86,12 +86,27 @@ private:
 class FPooledLargeMemoryData
 {
 public:
+	/** Sets this thread's pool limit, including for deferred buffer release. */
+	class FScopedMaxPoolLengthOverride
+	{
+	public:
+		CORE_API explicit FScopedMaxPoolLengthOverride(int32 MaxPoolLength);
+		CORE_API ~FScopedMaxPoolLengthOverride();
+
+		FScopedMaxPoolLengthOverride(const FScopedMaxPoolLengthOverride&) = delete;
+		FScopedMaxPoolLengthOverride& operator=(const FScopedMaxPoolLengthOverride&) = delete;
+
+	private:
+		int32 PreviousOverride;
+	};
+
 	CORE_API FPooledLargeMemoryData();
 	CORE_API ~FPooledLargeMemoryData();
 	FLargeMemoryData& Get() { return *Data; }
 private:
-	static void Free(FLargeMemoryData* Data);
+	static void Free(FLargeMemoryData* Data, int32 MaxPoolLength);
 	FLargeMemoryData* Data;
+	int32 MaxPoolLength;
 	static CORE_API TLockFreePointerListUnordered<FLargeMemoryData, 0> FreeList;
 	static CORE_API std::atomic<int32> FreeListLength;
 };

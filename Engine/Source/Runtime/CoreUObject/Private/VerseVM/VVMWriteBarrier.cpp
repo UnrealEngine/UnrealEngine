@@ -79,7 +79,8 @@ void RollbackAutoRTFMWrite(void* LogicalAddress, const void* Data, size_t Size, 
 				std::byte* AlignedLogicalAddress = nullptr;
 				Word Data = 0; // Word-aligned masked load.
 			};
-			static FPartialWord PartialWord;
+			// Each thread has its own transaction nest and rollback state.
+			thread_local FPartialWord PartialWord;
 
 			auto Bitmask = [](size_t StartBit, size_t EndBit) {
 				uint64_t StartMask = StartBit < WordBits ? (static_cast<Word>(1) << StartBit) - 1 : ~static_cast<Word>(0);

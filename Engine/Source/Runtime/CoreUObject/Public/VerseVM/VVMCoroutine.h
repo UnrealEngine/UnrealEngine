@@ -295,10 +295,6 @@ public:
 #if WITH_VERSE_CALL_USE_AFTER_FREE_CHECK
 			if (Task)
 			{
-				if (!GlobalValidVerseCallRegistry)
-				{
-					GlobalValidVerseCallRegistry.Set(Context, &Verse::VWeakCellMap::New(Context));
-				}
 				GlobalValidVerseCallRegistry->Add(Context, Task, &Verse::GlobalFalse());
 			}
 #endif

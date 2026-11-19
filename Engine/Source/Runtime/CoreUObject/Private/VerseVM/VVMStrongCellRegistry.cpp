@@ -35,16 +35,30 @@ void FStrongCellRegistry::VisitImpl(VisitorType& Visitor)
 	}
 }
 
-void FStrongCellRegistry::AddInternal(FAccessContext Context, VCell* Cell)
+uint32 FStrongCellRegistry::Add(FAccessContext Context, VCell* Cell)
 {
-	UE::TScopeLock Lock(Mutex);
+	V_DIE_UNLESS(Cell);
+	UE::TUniqueLock Lock(Mutex);
+	if (uint32* ExistingRefCounter = Registry.Find(Cell))
+	{
+		return ++*ExistingRefCounter;
+	}
 	Registry.Add(TWriteBarrier<VCell>(Context, Cell).Get(), 1);
+	return 1;
 }
 
-void FStrongCellRegistry::RemoveInternal(FSetElementId Id)
+uint32 FStrongCellRegistry::Remove(VCell* Cell)
 {
-	UE::TScopeLock Lock(Mutex);
-	Registry.Remove(Id);
+	UE::TUniqueLock Lock(Mutex);
+	FSetElementId ExistingId = Registry.FindId(Cell);
+	V_DIE_UNLESS(ExistingId.IsValidId());
+	TPair<VCell*, uint32>& Entry = Registry.Get(ExistingId);
+	uint32 NewRefCount = --Entry.Value;
+	if (NewRefCount == 0)
+	{
+		Registry.Remove(ExistingId);
+	}
+	return NewRefCount;
 }
 
 } // namespace Verse

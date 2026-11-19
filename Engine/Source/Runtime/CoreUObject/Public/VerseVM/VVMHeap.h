@@ -418,8 +418,9 @@ private:
 	static uint64 CompletedMarkingCycleVersion;
 	static uint64 CompletedCycleVersion;
 
-	COREUOBJECT_API static EState State;
-	COREUOBJECT_API static EWeakBarrierState WeakBarrierState;
+	// Written by the GC thread and read by mutators without Mutex (write barriers); handshakes order the transitions.
+	COREUOBJECT_API static TSAN_ATOMIC(EState) State;
+	COREUOBJECT_API static TSAN_ATOMIC(EWeakBarrierState) WeakBarrierState;
 
 	static size_t LiveCellBytesAtStart;
 
@@ -434,12 +435,12 @@ private:
 	static unsigned NumThreadsToScanStackManually;
 
 	static bool bIsExternallyControlled;
-	static bool bIsGCReadyForExternalMarking;
+	static TSAN_ATOMIC(bool) bIsGCReadyForExternalMarking;
 	static bool bIsGCMarkingExternallySignaled;
-	static bool bIsGCTerminationWaitingForExternalSignal;
+	static TSAN_ATOMIC(bool) bIsGCTerminationWaitingForExternalSignal;
 	static bool bIsGCTerminatingExternally;
 
-	static bool bIsTerminated;
+	static TSAN_ATOMIC(bool) bIsTerminated;
 
 	static bool bIsInitialized;
 

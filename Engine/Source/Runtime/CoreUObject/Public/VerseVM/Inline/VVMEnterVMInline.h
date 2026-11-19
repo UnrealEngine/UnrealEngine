@@ -60,9 +60,8 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 	const bool bTopLevel = Impl->_NativeFrame == nullptr;
 	if (bTopLevel)
 	{
-		// Verse bytecode and AutoRTFM transactions must run on the game thread.
 		// Checking for the async loading thread catches times where the game thread helps with loading work.
-		ensure(IsInGameThread() && (!IsInAsyncLoadingThread() || FUObjectThreadContext::Get().IsRoutingPostLoad));
+		ensure(!IsInAsyncLoadingThread() || FUObjectThreadContext::Get().IsRoutingPostLoad);
 
 		Impl->StartComputationWatchdog();
 	}
