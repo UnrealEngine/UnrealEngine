@@ -635,8 +635,9 @@ bool SUnrealCanvasHolePunchMedia::Reconcile(float /*DeltaSeconds*/)
 			}
 			else
 			{
-				// The same for an extra surface's own curtain.
-				ReportSlotState(bHold);
+				// The same for an extra surface's own curtain. The held picture is not the new content, so content a
+				// tier already gave up on stays left to the page instead of reading ready, which would end its failure.
+				ReportSlotState(bHold && !B->IsSurfaceInSlotFailed(Slot));
 			}
 			CarrySeconds = Seconds;
 			bCarryPlaying = bPlay;
@@ -1437,8 +1438,7 @@ void SUnrealCanvasHolePunchMedia::ReportFailed(const TCHAR* Reason)
 	{
 		B->SetContentFailedSignature(OpenSignature);
 	}
-	// An extra surface stays curtained, its page poster showing nothing new.
-	ReportSlotState(false);
+	ReportSlotFailed();
 }
 
 void SUnrealCanvasHolePunchMedia::Fail(const TCHAR* Reason)
@@ -2559,6 +2559,16 @@ void SUnrealCanvasHolePunchMedia::ReportSlotState(bool bReady)
 	if (B && Slot >= 2)
 	{
 		B->SetSlotContentState(Slot, ClientId, OpenSignature, bReady);
+	}
+}
+
+void SUnrealCanvasHolePunchMedia::ReportSlotFailed()
+{
+	bSlotReady = false;
+	UUnrealCanvasHolePunchBinding* B = Binding.Get();
+	if (B && Slot >= 2)
+	{
+		B->SetSlotContentFailed(Slot, ClientId, OpenSignature);
 	}
 }
 

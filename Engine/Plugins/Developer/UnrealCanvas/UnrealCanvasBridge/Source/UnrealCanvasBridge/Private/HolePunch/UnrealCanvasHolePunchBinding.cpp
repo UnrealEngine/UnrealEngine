@@ -859,7 +859,7 @@ FString UUnrealCanvasHolePunchBinding::GetVideoDecoders()
 
 FString UUnrealCanvasHolePunchBinding::GetPunchFeatures()
 {
-	return TEXT("[\"meshWipe\",\"surfaces\",\"videoSurfaces\",\"videoZoom\",\"videoPlans\",\"videoBlend\",\"videoPlanTurns\",\"videoSync\",\"contentState\",\"covers\",\"liveSurfaces\",\"videoTimeline\",\"stills\",\"sceneCovers\",\"conversionProgress\",\"cameraNav\"]");
+	return TEXT("[\"meshWipe\",\"surfaces\",\"videoSurfaces\",\"videoZoom\",\"videoPlans\",\"videoBlend\",\"videoPlanTurns\",\"videoSync\",\"contentState\",\"covers\",\"liveSurfaces\",\"videoTimeline\",\"stills\",\"sceneCovers\",\"conversionProgress\",\"cameraNav\",\"surfaceContentState\"]");
 }
 
 FString UUnrealCanvasHolePunchBinding::GetConversionProgress(const FString& RequestJson)
@@ -937,6 +937,32 @@ FString UUnrealCanvasHolePunchBinding::GetContentState()
 		Camera->SetArrayField(TEXT("look"), MakeTripleValue(LeaderCamera.LookAt.X, LeaderCamera.LookAt.Y, LeaderCamera.LookAt.Z));
 		Content->SetObjectField(TEXT("camera"), Camera);
 	}
+
+	TArray<TSharedPtr<FJsonValue>> SurfaceStates;
+	for (const FUnrealCanvasHolePunchRect& Surface : Surfaces)
+	{
+		if (Surface.View.IsEmpty() || Surface.File.IsEmpty())
+		{
+			continue;
+		}
+		const FString SurfaceSig = MakeSignature(Surface);
+		const TCHAR* SurfaceState = TEXT("pending");
+		if (IsSlotReadyFor(Surface.SurfaceSlot, SurfaceSig))
+		{
+			SurfaceState = TEXT("ready");
+		}
+		else if (IsSlotSigFailed(SurfaceSig))
+		{
+			SurfaceState = TEXT("failed");
+		}
+		const TSharedRef<FJsonObject> SurfaceContent = MakeShared<FJsonObject>();
+		SurfaceContent->SetStringField(TEXT("view"), Surface.View);
+		SurfaceContent->SetStringField(TEXT("file"), Surface.File);
+		SurfaceContent->SetStringField(TEXT("hash"), Surface.Hash);
+		SurfaceContent->SetStringField(TEXT("state"), SurfaceState);
+		SurfaceStates.Add(MakeShared<FJsonValueObject>(SurfaceContent));
+	}
+	Content->SetArrayField(TEXT("surfaces"), SurfaceStates);
 
 	FString Out;
 	const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
@@ -1069,6 +1095,62 @@ bool UUnrealCanvasHolePunchBinding::GetDelayedSurfaceInSlot(int32 Slot, float De
 void UUnrealCanvasHolePunchBinding::SetSlotContentState(int32 Slot, uint64 Client, const FString& Sig, bool bReady)
 {
 	SlotContentStates.Add(Slot, FSlotContentState{Client, Sig, bReady});
+	if (bReady)
+	{
+		const int32 Index = SlotFailures.IndexOfByPredicate([&Sig](const FSlotFailure& Failure) { return Failure.Sig == Sig; });
+		if (Index != INDEX_NONE)
+		{
+			SlotFailures[Index].Slots.Remove(Slot);
+			if (SlotFailures[Index].Slots.IsEmpty())
+			{
+				SlotFailures.RemoveAt(Index);
+			}
+		}
+	}
+}
+
+void UUnrealCanvasHolePunchBinding::SetSlotContentFailed(int32 Slot, uint64 Client, const FString& Sig)
+{
+	SlotContentStates.Add(Slot, FSlotContentState{Client, Sig, /*bReady*/ false});
+	int32 Index = SlotFailures.IndexOfByPredicate([&Sig](const FSlotFailure& Failure) { return Failure.Sig == Sig; });
+	if (Index == INDEX_NONE)
+	{
+		Index = SlotFailures.Add(FSlotFailure{Sig, {}});
+	}
+	SlotFailures[Index].Slots.AddUnique(Slot);
+	PruneSlotFailures();
+}
+
+bool UUnrealCanvasHolePunchBinding::IsSlotSigFailed(const FString& Sig) const
+{
+	// Any slot's failure counts, not only the asking slot's: a surface that moves to another slot (an unkeyed surface
+	// reordered, a selection change) would otherwise be curtained grey for the whole open timeout again. A slot whose
+	// tier does show the content is ready, which its callers also check, so this only ever hands the page a surface
+	// Unreal draws nothing on yet.
+	return SlotFailures.ContainsByPredicate([&Sig](const FSlotFailure& Failure) { return Failure.Sig == Sig; });
+}
+
+void UUnrealCanvasHolePunchBinding::PruneSlotFailures()
+{
+	TSet<FString> Shown;
+	{
+		FScopeLock ScopeLock(&Lock);
+		for (const FUnrealCanvasHolePunchRect& Surface : Surfaces)
+		{
+			Shown.Add(MakeSignature(Surface));
+		}
+	}
+	for (int32 Index = 0; SlotFailures.Num() > MaxSlotFailures && Index < SlotFailures.Num();)
+	{
+		if (Shown.Contains(SlotFailures[Index].Sig))
+		{
+			++Index;
+		}
+		else
+		{
+			SlotFailures.RemoveAt(Index);
+		}
+	}
 }
 
 void UUnrealCanvasHolePunchBinding::ClearSlotContentState(int32 Slot, uint64 Client)
@@ -1098,19 +1180,28 @@ bool UUnrealCanvasHolePunchBinding::IsSlotReadyFor(int32 Slot, const FString& Si
 	return State && State->bReady && State->Sig == Sig;
 }
 
+bool UUnrealCanvasHolePunchBinding::GetSurfaceSignatureInSlot(int32 Slot, FString& OutSig) const
+{
+	FScopeLock ScopeLock(&Lock);
+	const FUnrealCanvasHolePunchRect* Found = FindSurfaceInSlot(Surfaces, Slot);
+	if (!Found)
+	{
+		return false;
+	}
+	OutSig = MakeSignature(*Found);
+	return true;
+}
+
 bool UUnrealCanvasHolePunchBinding::IsSurfaceInSlotReady(int32 Slot) const
 {
 	FString Sig;
-	{
-		FScopeLock ScopeLock(&Lock);
-		const FUnrealCanvasHolePunchRect* Found = FindSurfaceInSlot(Surfaces, Slot);
-		if (!Found)
-		{
-			return false;
-		}
-		Sig = MakeSignature(*Found);
-	}
-	return IsSlotReadyFor(Slot, Sig);
+	return GetSurfaceSignatureInSlot(Slot, Sig) && IsSlotReadyFor(Slot, Sig);
+}
+
+bool UUnrealCanvasHolePunchBinding::IsSurfaceInSlotFailed(int32 Slot) const
+{
+	FString Sig;
+	return GetSurfaceSignatureInSlot(Slot, Sig) && IsSlotSigFailed(Sig) && !IsSlotReadyFor(Slot, Sig);
 }
 
 bool UUnrealCanvasHolePunchBinding::IsWipeContentReady() const

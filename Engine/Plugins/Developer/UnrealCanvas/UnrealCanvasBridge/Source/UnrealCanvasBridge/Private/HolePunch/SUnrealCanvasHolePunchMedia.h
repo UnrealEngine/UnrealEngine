@@ -155,7 +155,8 @@ private:
 	 *  frame shows (UUnrealCanvasHolePunchBinding::SetContentFailedSignature). */
 	void Fail(const TCHAR* Reason);
 
-	/** Fail's report alone, with the player left open: a live picture's, which recovers on its first frame. */
+	/** Fail's report alone, with the player left open: a live picture's, which recovers on its first frame. The
+	 *  surface goes to the page meanwhile, the primary's and an extra one's alike. */
 	void ReportFailed(const TCHAR* Reason);
 
 	void SetPlaying(bool bPlay);
@@ -328,6 +329,10 @@ private:
 	/** Extra surfaces report whether their clip is up, under OpenSignature,
 	 *  for the surface's curtain. Slots 0 and 1 report nothing here. */
 	void ReportSlotState(bool bReady);
+
+	/** An extra surface reports that its clip failed, which leaves the surface to
+	 *  the page until this slot shows it (UUnrealCanvasHolePunchBinding::SetSlotContentFailed). */
+	void ReportSlotFailed();
 
 	TWeakObjectPtr<UUnrealCanvasHolePunchBinding> Binding;
 	int32 Slot = 0;

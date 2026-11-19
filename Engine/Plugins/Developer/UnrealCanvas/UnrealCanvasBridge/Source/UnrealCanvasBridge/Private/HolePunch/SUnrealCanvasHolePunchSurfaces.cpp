@@ -103,6 +103,11 @@ void SUnrealCanvasHolePunchSurfaces::AddSurfaceWidget(int32 Slot, float ZOrder)
 		const UUnrealCanvasHolePunchBinding* B = WeakBinding.Get();
 		return B && B->IsSurfaceInSlotReady(Slot);
 	};
+	auto IsFailed = [WeakBinding, Slot]()
+	{
+		const UUnrealCanvasHolePunchBinding* B = WeakBinding.Get();
+		return B && B->IsSurfaceInSlotFailed(Slot);
+	};
 	// Which tier draws the surface, as the panel decides for the primary.
 	auto IsMedia = [Surface]()
 	{
@@ -119,18 +124,24 @@ void SUnrealCanvasHolePunchSurfaces::AddSurfaceWidget(int32 Slot, float ZOrder)
 			FUnrealCanvasHolePunchRect R;
 			return B && B->GetDelayedSurfaceInSlot(Slot, UUnrealCanvasHolePunchBinding::GetConfiguredDelay(), R) ? R.Covers : TArray<FBox2f>();
 		})
-		.Visibility_Lambda([Surface, IsReady]() -> EVisibility
+		.Visibility_Lambda([Surface, IsReady, IsFailed]() -> EVisibility
 		{
 			// Same freshness rule as the panel's own punch: a probe that
 			// stopped sending (page reload) must not leave a frozen viewport.
+			// Content its tier gave up on is left to the page, which draws its
+			// own picture there, as for a failed primary. Only the media tier
+			// reports that, and it ticks while collapsed, so a live picture
+			// still comes back on its sender's first frame. No surface under
+			// this one shows through instead: the page sends this surface's box
+			// in the covers of any surface it lies over, which leave it out.
 			FUnrealCanvasHolePunchRect R;
 			const bool bFresh = Surface(R)
 				&& ((FPlatformTime::Seconds() - R.ReceivedAt) < 1.0 || (GFrameCounter - R.ReceivedFrame) <= 5);
-			if (!bFresh || !R.bVisible || R.Size.X <= 1.0f)
+			if (!bFresh || !R.bVisible || R.Size.X <= 1.0f || IsFailed())
 			{
 				return EVisibility::Collapsed;
 			}
-			// Content not ready (loading, or failed for good): curtained,
+			// Content not ready (loading, or a 3D load that failed): curtained,
 			// and the mouse goes to the page beneath. It stays painted rather
 			// than collapsed, because its client loads content as it ticks,
 			// and only a painted viewport ticks. A video takes no input at
