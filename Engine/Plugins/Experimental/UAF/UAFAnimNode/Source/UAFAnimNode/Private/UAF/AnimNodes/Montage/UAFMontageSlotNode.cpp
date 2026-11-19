@@ -96,6 +96,16 @@ namespace UE::UAF
 
 	void FUAFMontageSlotNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
+		// The montage players took the notifies of their instances in their PreUpdate. The slot emits the notifies
+		// of an instance whose player took nothing this update, so that they fire as they do in an Animation Blueprint.
+		for (FActiveMontageEntry& Entry : MontageSlotData.GetMontageEntries())
+		{
+			if (!Entry.EvalData.Notifies.IsEmpty())
+			{
+				SlotNotifyDispatchOp.AppendNotifies(MoveTemp(Entry.EvalData.Notifies));
+			}
+		}
+
 		Context.PopScoped(&MontageSlotData);
 	}
 
@@ -217,6 +227,7 @@ namespace UE::UAF
 						
 						// Update entry data 
 						MontageEntry->bSeenThisUpdate = true;
+						MontageEntry->Montage = Montage;
 						MontageEntry->MontageWeight = MontageWeight;
 						MontageEntry->EvalData.AnimPosition = AnimPosition;
 						MontageEntry->EvalData.WeakAnimationSequence = AnimSegmentSequence;
@@ -364,23 +375,30 @@ namespace UE::UAF
 		{
 			for (const FAnimNotifyEventReference& Ref : SlotNotifyRefs) //-V1078
 			{
-				FUAFNotifyDispatchEntry& Entry = SlotNotifyDispatchOp.AddNotify(Ref);
-				
 				// We can grab the montage instance ID via the context data and use it to find the appropriate tracked montage data
+				FActiveMontageEntry* MontageEntry = nullptr;
 				if (const UE::Anim::FAnimNotifyMontageInstanceContext* MontageContext = Ref.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>())
 				{
-					const FActiveMontageEntry* MontageEntry = TrackedMontageData.FindByPredicate([InstanceID = MontageContext->MontageInstanceID](const FActiveMontageEntry& TrackedEntry)
+					MontageEntry = TrackedMontageData.FindByPredicate([InstanceID = MontageContext->MontageInstanceID](const FActiveMontageEntry& TrackedEntry)
 						{
 							return TrackedEntry.InstanceID == InstanceID;
 						});
-
-					if (MontageEntry != nullptr)
-					{
-						Entry.Weight = MontageEntry->MontageWeight;
-						Entry.SourceAnim = MontageEntry->EvalData.WeakAnimationSequence.Get();
-						Entry.bIsBlendingOut = MontageEntry->BlendData.bIsBlendingOut;
-					}
 				}
+
+				// This notify has no montage player node (IE Entry). Forward it to the slot dispatch op for future displatch. Mimics ABP
+				if (MontageEntry == nullptr)
+				{
+					SlotNotifyDispatchOp.AddNotify(Ref);
+					continue;
+				}
+
+				// Ensure that the montage player node `Entry` dispatches the notify itself. 
+				// Dispatching at the node itself allows for behaviors like injection site auto parenting
+				FUAFNotifyDispatchEntry& Entry = MontageEntry->EvalData.Notifies.AddDefaulted_GetRef();
+				Entry.Ref = Ref;
+				Entry.Weight = MontageEntry->MontageWeight;
+				Entry.SourceAnim = MontageEntry->EvalData.WeakAnimationSequence.Get();
+				Entry.bIsBlendingOut = MontageEntry->BlendData.bIsBlendingOut;
 			}
 		}
 	}
@@ -411,7 +429,7 @@ namespace UE::UAF
 				TrackedEntry.bNewlyCreated = false;
 				
 				// Create a new montage player node 
-				FUAFAnimNodePtr NewMontageNode = MakeAnimNode<FUAFMontagePlayerNode>(Context, TrackedEntry.InstanceID, TrackedEntry.MontageName); 
+				FUAFAnimNodePtr NewMontageNode = MakeAnimNode<FUAFMontagePlayerNode>(Context, TrackedEntry.InstanceID, TrackedEntry.MontageName, TrackedEntry.Montage); 
 				
 				if (TrackedEntry.BlendData.bIsAdditive)
 				{
@@ -482,7 +500,9 @@ namespace UE::UAF
 				LowestChildNode = Transition ? Transition->GetSource() : nullptr;
 			}
 
-			if (const IUAFMontageDataNode* LowestMontageNode = Cast<IUAFMontageDataNode>(LowestChildNode))
+			// A montage player can have modifiers over it, so look through them
+			const IUAFMontageDataNode* LowestMontageNode = LowestChildNode ? LowestChildNode->FindInterface<IUAFMontageDataNode>(EUAFAnimNodeSearchMode::StopAtNonModifier) : nullptr;
+			if (LowestMontageNode != nullptr)
 			{
 				const int32 MontageInstanceID = LowestMontageNode->GetMontageInstanceID();
 				
@@ -579,7 +599,7 @@ namespace UE::UAF
 		}
 
 		// A montage at the bottom means a montage fully covered the input and it was pruned
-		if (!LowestNode || Cast<IUAFMontageDataNode>(LowestNode) != nullptr)
+		if (!LowestNode || LowestNode->FindInterface<IUAFMontageDataNode>(EUAFAnimNodeSearchMode::StopAtNonModifier) != nullptr)
 		{
 			return nullptr;
 		}

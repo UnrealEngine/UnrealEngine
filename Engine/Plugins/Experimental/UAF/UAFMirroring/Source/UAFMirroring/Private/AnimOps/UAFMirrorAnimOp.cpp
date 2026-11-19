@@ -2,6 +2,9 @@
 
 #include "AnimOps/UAFMirrorAnimOp.h"
 
+#include "UAF/PoseAttribute/UAFPoseAttributeRequest.h"
+#include "UAF/PoseAttribute/UAFPoseAttributeRequestComponent.h"
+
 #include "Animation/MirrorDataTable.h"
 #include "Animation/Skeleton.h"
 #include "AnimationRuntime.h"
@@ -370,8 +373,46 @@ namespace UE::UAF
 		}
 	}
 
+	namespace Private
+	{
+		// A transform relative to the root, not a local-space bone transform, so mirroring it is a simple axis reflection
+		static FTransform MirrorRootRelativeTransform(const FTransform& Transform, EAxis::Type MirrorAxis)
+		{
+			FTransform Mirrored = Transform;
+			Mirrored.SetTranslation(FAnimationRuntime::MirrorVector(Transform.GetTranslation(), MirrorAxis));
+			Mirrored.SetRotation(FAnimationRuntime::MirrorQuat(Transform.GetRotation(), MirrorAxis));
+			return Mirrored;
+		}
+	}
+
 	void FUAFMirrorAnimOp::MirrorAttributes(FPoseValueBundle& Pose, const USkeleton* Skeleton) const
 	{
+		const EAxis::Type MirrorAxis = MirrorDataTable->MirrorAxis;
+
+		// The root motion and bone results of the pose attribute requests made above this op are relative to the current root,
+		// like root motion, and are mirrored with the attributes. A bone sample keeps its name, so after this it is where
+		// the counterpart of that bone is.
+		// Only those results are touched. The map is shared, and what else is in it is not known to be in a space that mirrors.
+		TUnboundValueMap<FTransformAnimationAttribute>* UnboundTransforms = Pose.GetUnboundValueMaps().Find<FTransformAnimationAttribute>();
+		if (UnboundTransforms != nullptr && PoseAttributeRequestsView != nullptr)
+		{
+			for (int32 RequestIndex = 0; RequestIndex < PoseAttributeRequestsView->Num(); ++RequestIndex)
+			{
+				const FInstancedStruct& Request = PoseAttributeRequestsView->GetRequest(RequestIndex);
+				const UScriptStruct* RequestType = Request.GetScriptStruct();
+				if (RequestType == nullptr
+					|| !(RequestType->IsChildOf(FUAFRootMotionDeltaRequest::StaticStruct()) || RequestType->IsChildOf(FUAFBoneAttributeRequest::StaticStruct())))
+				{
+					continue;
+				}
+
+				if (FTransformAnimationAttribute* Result = UnboundTransforms->Find(Request.Get<FUAFPoseAttributeRequest>().RequestName))
+				{
+					Result->Value = Private::MirrorRootRelativeTransform(Result->Value, MirrorAxis);
+				}
+			}
+		}
+
 		const FTypedSetSchema* TransformTypedSet = Pose.GetNamedSet().FindTypedSet<FTransformAnimationAttribute>();
 		if (TransformTypedSet == nullptr)
 		{
@@ -384,20 +425,13 @@ namespace UE::UAF
 		{
 			return;
 		}
-		
-		const EAxis::Type MirrorAxis = MirrorDataTable->MirrorAxis;
 
-		// Root motion is a component-space delta (not a local-space bone transform), so mirroring it is a simple axis reflection
+		// Root motion is a component-space delta
 		const FAttributeSetIndex RootMotionIdx = TransformTypedSet->FindIndex(UE::Anim::IAnimRootMotionProvider::AttributeName);
 		if (RootMotionIdx.IsValid())
 		{
-			FTransform RootMotion = TransformMap->GetValue(RootMotionIdx).Value;
-			RootMotion.SetTranslation(FAnimationRuntime::MirrorVector(RootMotion.GetTranslation(), MirrorAxis));
-			const FQuat MirroredRot = FAnimationRuntime::MirrorQuat(RootMotion.GetRotation(), MirrorAxis);
-			RootMotion.SetRotation(MirroredRot);
+			const FTransform RootMotion = Private::MirrorRootRelativeTransform(TransformMap->GetValue(RootMotionIdx).Value, MirrorAxis);
 			TransformMap->SetValue(RootMotionIdx, FTransformAnimationAttribute{ RootMotion });
 		}
-		
-		// @todo: Handle non-root motion attributes.
 	}
 }

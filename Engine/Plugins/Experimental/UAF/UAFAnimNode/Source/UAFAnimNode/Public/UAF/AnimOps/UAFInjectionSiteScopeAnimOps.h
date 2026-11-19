@@ -28,8 +28,8 @@ namespace UE::UAF
 
 		UE_API FUAFPushInjectionSiteAnimOp();
 
-		// Sets the site that owns this AnimOp, and its tag.
-		void SetInjectionSite(const FUAFNotifyInjectionSiteAnimNode* InInjectionSite, const FGameplayTag& InSiteTag);
+		// Sets the site that owns this AnimOp, its tag, and whether it takes a request that names no tag.
+		void SetInjectionSite(const FUAFNotifyInjectionSiteAnimNode* InInjectionSite, const FGameplayTag& InSiteTag, bool bInAcceptsUntagged = false);
 
 		// Returns the site that owns this AnimOp.
 		const FUAFNotifyInjectionSiteAnimNode* GetInjectionSite() const;
@@ -40,6 +40,12 @@ namespace UE::UAF
 		// Returns the push that was open around this AnimOp at its last notify evaluation, or nullptr.
 		// Only valid while the notifies of that evaluation are dispatched, when every open site is alive.
 		const FUAFPushInjectionSiteAnimOp* GetEnclosingPushAnimOp() const;
+
+		// Returns whether the site takes a request that names no tag. Only an implicit site does.
+		bool AcceptsUntagged() const;
+
+		// Whether a request for InSiteTag may land in the site.
+		bool MatchesTag(const FGameplayTag& InSiteTag) const;
 
 		// FUAFAnimOp impl
 		UE_API virtual void EvaluateNotifies(FUAFAnimOpNotifyEvaluator& Evaluator) override;
@@ -53,6 +59,9 @@ namespace UE::UAF
 
 		// The push that was open when this AnimOp last ran, which the matching pop restores.
 		const FUAFPushInjectionSiteAnimOp* EnclosingPushAnimOp = nullptr;
+
+		// Whether a request that names no tag may land in the site.
+		bool bAcceptsUntagged = false;
 	};
 
 	/**
@@ -83,10 +92,11 @@ namespace UE::UAF
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
 
-	inline void FUAFPushInjectionSiteAnimOp::SetInjectionSite(const FUAFNotifyInjectionSiteAnimNode* InInjectionSite, const FGameplayTag& InSiteTag)
+	inline void FUAFPushInjectionSiteAnimOp::SetInjectionSite(const FUAFNotifyInjectionSiteAnimNode* InInjectionSite, const FGameplayTag& InSiteTag, bool bInAcceptsUntagged)
 	{
 		InjectionSite = InInjectionSite;
 		SiteTag = InSiteTag;
+		bAcceptsUntagged = bInAcceptsUntagged;
 	}
 
 	inline const FUAFNotifyInjectionSiteAnimNode* FUAFPushInjectionSiteAnimOp::GetInjectionSite() const
@@ -102,6 +112,16 @@ namespace UE::UAF
 	inline const FUAFPushInjectionSiteAnimOp* FUAFPushInjectionSiteAnimOp::GetEnclosingPushAnimOp() const
 	{
 		return EnclosingPushAnimOp;
+	}
+
+	inline bool FUAFPushInjectionSiteAnimOp::AcceptsUntagged() const
+	{
+		return bAcceptsUntagged;
+	}
+
+	inline bool FUAFPushInjectionSiteAnimOp::MatchesTag(const FGameplayTag& InSiteTag) const
+	{
+		return InSiteTag.IsValid() ? InSiteTag == SiteTag : bAcceptsUntagged;
 	}
 
 	inline void FUAFPopInjectionSiteAnimOp::SetPushAnimOp(const FUAFPushInjectionSiteAnimOp* InPushAnimOp)

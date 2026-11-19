@@ -7,8 +7,11 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDescContainer.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDescValidationSink.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
 #include "UAF/Notify/UAFNotifyInjectedModifierDesc.h"
+
+#define LOCTEXT_NAMESPACE "UAFNotifyInjectionSiteAnimNode"
 
 namespace UE::UAF
 {
@@ -41,6 +44,18 @@ namespace UE::UAF
 		return MakeAnimNode<FUAFNotifyInjectionSiteAnimNode>(Context, *this);
 	}
 
+#if WITH_EDITORONLY_DATA
+	void FUAFNotifyInjectionSiteAnimNodeDesc::Validate(IUAFAnimNodeDescValidationSink& Sink) const
+	{
+		if (!SiteTag.IsValid())
+		{
+			// A notify reaches an authored site by its tag, and a notify with no tag goes to the implicit site of its player.
+			Sink.AddWarning(LOCTEXT("InjectionSiteHasNoTag",
+				"@@ has no Site Tag, so no notify can spawn into it. Set a tag, or remove the site: a notify with no tag uses the implicit site of its player."));
+		}
+	}
+#endif
+
 	FUAFNotifyInjectionSiteAnimNode::FUAFNotifyInjectionSiteAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFNotifyInjectionSiteAnimNodeDesc& InDesc)
 		: FUAFAnimNode(Context)
 	{
@@ -67,6 +82,28 @@ namespace UE::UAF
 		}
 	}
 
+	FUAFNotifyInjectionSiteAnimNode::FUAFNotifyInjectionSiteAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Base)
+		: FUAFAnimNode(Context)
+	{
+		InitializeAs<FUAFNotifyInjectionSiteAnimNode>(Context);
+
+		// A modifier, so that a search that stops at non-modifiers passes through it to the player.
+		SetIsModifier(true);
+
+		// An implicit site has no tag, and takes the requests that name none.
+		PushInjectionSiteAnimOp.SetInjectionSite(this, FGameplayTag(), /*bInAcceptsUntagged=*/ true);
+
+		if (ensureMsgf(Base.IsValid(), TEXT("An implicit notify injection site needs the player it is made with.")))
+		{
+			AddChild(Base);
+			InitInjectionSiteScopeAnimOps();
+		}
+		else
+		{
+			SetPostAnimOp(FUAFNullAnimOp::Get());
+		}
+	}
+
 	void FUAFNotifyInjectionSiteAnimNode::InitInjectionSiteScopeAnimOps()
 	{
 		PushInjectionSiteAnimOp.SetDebugOwner(this);
@@ -75,6 +112,16 @@ namespace UE::UAF
 
 		SetPreAnimOp(&PushInjectionSiteAnimOp);
 		SetPostAnimOp(&PopInjectionSiteAnimOp);
+	}
+
+	void* FUAFNotifyInjectionSiteAnimNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
+	{
+		if (Id == FUAFNotifyInjectionSiteAnimNode::InterfaceId)
+		{
+			return this;
+		}
+
+		return FUAFAnimNode::GetInterface(Id, VisitorStack);
 	}
 
 	void FUAFNotifyInjectionSiteAnimNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
@@ -93,7 +140,14 @@ namespace UE::UAF
 		{
 			for (const FInjectedSlot& Slot : InjectedSlots)
 			{
-				Dispatcher->GetPendingModifierDespawns().RemoveSingle(Slot.NotifySpanId);
+				if (Dispatcher->GetPendingModifierDespawns().RemoveSingle(Slot.NotifySpanId) == 0 && Slot.NotifySpanId != INDEX_NONE)
+				{
+					// The span has not ended yet, and its End will ask for a despawn that no slot is left to consume.
+					// Leave a request that End cancels instead, as for the spawns below.
+					FUAFNotifyModifierSpawnRequest& EndedBySpanEnd = Dispatcher->GetPendingModifierSpawns().AddDefaulted_GetRef();
+					EndedBySpanEnd.SpanIdentity.SetNotifyInstanceID(Slot.NotifySpanId);
+					EndedBySpanEnd.bTargetDestroyed = true;
+				}
 			}
 
 			// The spawns aimed at us can no longer reach their site. Mark them so that no site claims them: not one made later
@@ -108,6 +162,23 @@ namespace UE::UAF
 				}
 			}
 		}
+	}
+
+	void FUAFNotifyInjectionSiteAnimNode::MoveModifierInside(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& ModifierPtr)
+	{
+		FUAFModifierAnimNode* Modifier = Cast<FUAFModifierAnimNode>(ModifierPtr.GetReference());
+		if (!ensureMsgf(Modifier != nullptr && Modifier->GetParent() == nullptr,
+			TEXT("Notify injection site '%s' can only take in a modifier that has no parent yet."), *GetSiteLabel()))
+		{
+			return;
+		}
+
+		// What is below the site is detached first, because a node can only have one parent.
+		// The modifier lets go of what was below it, which the caller holds.
+		const FUAFAnimNodePtr Below = GetChildAt(0);
+		SetChildAt(0, nullptr);
+		FUAFAnimNodeInjectionAccess::SetModifierChild(Context, *Modifier, Below);
+		SetChildAt(0, ModifierPtr);
 	}
 
 	void FUAFNotifyInjectionSiteAnimNode::BeginDestroy(FUAFAnimGraphUpdateContext& Context)
@@ -168,7 +239,7 @@ namespace UE::UAF
 		}
 
 		if (!ensureMsgf(GetNumChildren() > 0 && GetChildAt(0).IsValid(),
-			TEXT("Notify injection site '%s' has no Base input."), *GetSiteTag().ToString()))
+			TEXT("Notify injection site '%s' has no Base input."), *GetSiteLabel()))
 		{
 			return;
 		}
@@ -184,7 +255,7 @@ namespace UE::UAF
 			const FUAFNotifyInjectedModifierDesc* InjectedDesc = Request.NodeDesc.GetPtr<FUAFNotifyInjectedModifierDesc>();
 			const FName DescName = GetFNameSafe(Request.NodeDesc.GetScriptStruct());
 			if (ensureMsgf(InjectedDesc != nullptr,
-				TEXT("Notify injection site '%s' can only spawn a FUAFNotifyInjectedModifierDesc, it received '%s'."), *GetSiteTag().ToString(), *DescName.ToString()))
+				TEXT("Notify injection site '%s' can only spawn a FUAFNotifyInjectedModifierDesc, it received '%s'."), *GetSiteLabel(), *DescName.ToString()))
 			{
 				// The new modifier takes the chain of the site as its child, and takes its place below the site.
 				// The chain is detached first, because a node can only have one parent.
@@ -202,7 +273,7 @@ namespace UE::UAF
 				const FUAFModifierAnimNode* NewModifier = Cast<FUAFModifierAnimNode>(CastChecked<FUAFModifierAnimNode>(Container.GetReference())->GetChild().GetReference());
 				if (ensureMsgf(NewModifier != nullptr && NewModifier->GetChild() == ChainHead,
 					TEXT("Notify injection site '%s' needs a single modifier whose child is the site's chain, '%s' made something else."),
-					*GetSiteTag().ToString(), *DescName.ToString()))
+					*GetSiteLabel(), *DescName.ToString()))
 				{
 					// The container takes the place of the modifier in the chain.
 					SetChildAt(0, Container);
@@ -230,8 +301,15 @@ namespace UE::UAF
 
 	bool FUAFNotifyInjectionSiteAnimNode::CanClaimSpawnRequest(const FUAFNotifyModifierSpawnRequest& Request) const
 	{
-		const bool bIsForThisSite = !Request.bTargetDestroyed && (Request.TargetInjectionSite == nullptr || Request.TargetInjectionSite == this);
-		return bIsForThisSite && Request.SiteTag == GetSiteTag();
+		if (Request.bTargetDestroyed)
+		{
+			return false;
+		}
+
+		// A tagged request aimed at no site may land in any site with its tag. An untagged one only reaches the site it is aimed at.
+		const bool bAimedHere = Request.TargetInjectionSite == this;
+		const bool bAnySiteWithTheTag = Request.TargetInjectionSite == nullptr && Request.SiteTag.IsValid();
+		return (bAimedHere || bAnySiteWithTheTag) && PushInjectionSiteAnimOp.MatchesTag(Request.SiteTag);
 	}
 
 	const FUAFNotifyInjectionSiteAnimNode* FUAFNotifyInjectionSiteAnimNode::FindSiteWithTag(const FGameplayTag& InSiteTag) const
@@ -239,9 +317,10 @@ namespace UE::UAF
 		// A notify can name the tag of a site further out than its nearest site.
 		// Ex: Site(FullBody) -> Site(UpperBody) -> sequence player with a FullBody spawn notify.
 		// So follow injection site ops up to find the right site for this tag. This only iterates injection sites.
+		// A notify that names no tag stops at the implicit site made with its player, which is always the nearest one.
 		for (const FUAFPushInjectionSiteAnimOp* PushAnimOp = &PushInjectionSiteAnimOp; PushAnimOp != nullptr; PushAnimOp = PushAnimOp->GetEnclosingPushAnimOp())
 		{
-			if (PushAnimOp->GetSiteTag() == InSiteTag)
+			if (PushAnimOp->MatchesTag(InSiteTag))
 			{
 				return PushAnimOp->GetInjectionSite();
 			}
@@ -249,10 +328,15 @@ namespace UE::UAF
 		return nullptr;
 	}
 
+	FString FUAFNotifyInjectionSiteAnimNode::GetSiteLabel() const
+	{
+		return IsImplicit() ? FString(TEXT("implicit")) : GetSiteTag().ToString();
+	}
+
 #if UAF_TRACE_ENABLED
 	FString FUAFNotifyInjectionSiteAnimNode::GetDebugName() const
 	{
-		return FString::Printf(TEXT("Notify Injection Site (%s)"), *GetSiteTag().ToString());
+		return FString::Printf(TEXT("Notify Injection Site (%s)"), *GetSiteLabel());
 	}
 
 	UStruct* FUAFNotifyInjectionSiteAnimNode::GetDebugStruct() const
@@ -261,3 +345,5 @@ namespace UE::UAF
 	}
 #endif
 }
+
+#undef LOCTEXT_NAMESPACE

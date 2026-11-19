@@ -114,6 +114,10 @@ namespace UE::UAF
 		UE_API virtual const UBlendSpace* GetBlendSpace() const override;
 		UE_API virtual const IUAFAnimNodeTimeline& GetTimeline() const override;
 		UE_API virtual void SetBlendParameters(const FVector& BlendParameters) override;
+		UE_API virtual void AddSampleModifier(FUAFAnimGraphUpdateContext& Context, TFunctionRef<FUAFAnimNodePtr(FUAFAnimGraphUpdateContext&, const FUAFAnimNodePtr&)> MakeModifier) override;
+
+		// Called by MakeAnimNode. Adds this node to the node bundle it is made in, so that a modifier made over it can find it.
+		UE_API static void PostMakeAnimNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr& InOutNode);
 
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;
@@ -139,6 +143,12 @@ namespace UE::UAF
 
 			// Sub-graph root node for this sample
 			FUAFAnimNodePtr RootNode;
+
+			// The play rate node of the sample. It is the root until a modifier is added over the sample.
+			struct FUAFScalePlayRateNode* PlayRateNode = nullptr;
+
+			// The node bundle the sample was made in, kept for a modifier that is added over the sample later
+			FUAFNodeBundleScope NodeBundle;
 
 			// Whether the sample contributed to the last update, so one that joins can be told apart
 			bool bIsActive = false;

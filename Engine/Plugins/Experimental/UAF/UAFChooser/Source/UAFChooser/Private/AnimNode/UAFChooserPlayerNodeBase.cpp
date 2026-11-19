@@ -136,6 +136,11 @@ UStruct* FUAFChooserPlayerNodeBase::GetDebugStruct() const
 
 FUAFAnimNodePtr FUAFChooserPlayerNodeBase::CreateChildInstance(FUAFAnimGraphUpdateContext& Context, UObject* Result, FUAFChooserPlayerNodeSettings& Settings, TObjectPtr<UMirrorDataTable> MirrorTable)
 {
+	// The child and the nodes added over it below are made as one. The scope lets them see each other.
+	// This exists so that a dynamically generated notify injection site can come after the nodes that ask for it, such as the mirror.
+	FUAFNodeBundleScope NodeBundle;
+	TUAFScopedTypeGuard<FUAFNodeBundleScope> NodeBundleGuard(Context, &NodeBundle);
+
 	FUAFAnimNodePtr Instance;
 	if (Settings.AnimNodeData)
 	{

@@ -4,6 +4,9 @@
 
 #include "Animation/MirrorDataTable.h"
 #include "Logging/StructuredLog.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescContainer.h"
+#include "UAF/AnimNodes/IUAFAnimNodeBlendSpacePlayer.h"
+#include "UAF/Notify/UAFNotifyInjectionUtils.h"
 
 namespace UE::UAF
 {
@@ -47,6 +50,37 @@ namespace UE::UAF
 		}
 	}
 	
+	void FUAFMirrorNode::PostMakeAnimNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr& InOutNode)
+	{
+		const FUAFNodeBundleScope* NodeBundle = Context.FindScoped<FUAFNodeBundleScope>();
+		IUAFAnimNodeBlendSpacePlayer* BlendSpacePlayer = NodeBundle != nullptr ? Cast<IUAFAnimNodeBlendSpacePlayer>(NodeBundle->Find(IUAFAnimNodeBlendSpacePlayer::InterfaceId)) : nullptr;
+
+		// Only the blend space this mirror is over. One that is deeper in a graph stays under this mirror, with the rest of the graph.
+		FUAFMirrorNode* This = static_cast<FUAFMirrorNode*>(InOutNode.GetReference());
+		const FUAFAnimNodePtr Below = This->GetChild();
+		if (BlendSpacePlayer != nullptr && Below.IsValid()
+			&& Below->FindInterface<IUAFAnimNodeBlendSpacePlayer>(EUAFAnimNodeSearchMode::StopAtNonModifier) == BlendSpacePlayer)
+		{
+			// The blend space gets a mirror over each of its samples, so that the notify injection site of a sample can come after its mirror.
+			// Each is made over its sample, so the Input of the desc is not used.
+			FUAFMirrorNodeDesc SampleMirrorDesc = This->Data;
+			SampleMirrorDesc.Input.Reset();
+			BlendSpacePlayer->AddSampleModifier(Context, [&SampleMirrorDesc](FUAFAnimGraphUpdateContext& SampleContext, const FUAFAnimNodePtr& Sample)
+				{
+					return MakeAnimNodeWithDesc<FUAFMirrorNode>(SampleContext, SampleMirrorDesc, Sample);
+				});
+
+			// This mirror is then not needed. It leaves, and the caller holds what was below it.
+			This->ClearChild();
+			InOutNode = Below;
+			return;
+		}
+
+		// @TODO: Inside the site, this mirror is below a play rate that was made before it. Both map the target phase,
+		// and the result depends on their order for reverse playback with a mirrored phase offset other than 0.5. Make them independent of order.
+		Notify::MoveInsideNodeBundleInjectionSite(Context, InOutNode);
+	}
+
 	void* FUAFMirrorNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
 	{
 		// only return this for IUAFAnimNodeTimeline, if we are mirroring phase, and our child implements that interface
@@ -110,8 +144,10 @@ namespace UE::UAF
 		// Channel filters are non-bindable.
 		MirrorAnimOp.SetShouldMirror(Data.bShouldMirror.GetValue(Context.GetVariablesOwner()));
 		MirrorAnimOp.SetMirrorDataTable(Data.MirrorDataTable);
-		
-		
+
+		// The results of the pose attribute requests made above this node pass through it, and are mirrored with the pose.
+		MirrorAnimOp.SetPoseAttributeRequestsView(GetPoseAttributeRequestsView(*this));
+
 		if (Data.bShouldMirrorPhase && MirrorAnimOp.GetShouldMirror())
 		{
 			float TargetPhase;
