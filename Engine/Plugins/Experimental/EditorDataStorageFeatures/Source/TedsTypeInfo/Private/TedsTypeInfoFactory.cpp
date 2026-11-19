@@ -26,6 +26,7 @@
 #include "Columns/TedsPropertyNodeColumns.h"
 
 #include "HAL/IConsoleManager.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/PropertyBagRepository.h"
 
@@ -277,6 +278,7 @@ void UTypeInfoFactory::OnDatabaseUpdateCompleted()
 
 void UTypeInfoFactory::ClearAllTypeInfo()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("VerseIteration/UTypeInfoFactory::ClearAllTypeInfo");
 	using namespace UE::Editor::DataStorage;
 	ClearTypeInfoByTag<FPropertyInfoTag>();
 	ClearTypeInfoByTag<FTypeInfoTag>();
@@ -320,6 +322,7 @@ UE::Editor::DataStorage::RowHandle UTypeInfoFactory::AddTypeInfo(UE::Editor::Dat
 template <class Type>
 void UTypeInfoFactory::PopulateTypeInfo()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("VerseIteration/UTypeInfoFactory::PopulateTypeInfo");
 	using namespace UE::Editor::DataStorage;
 	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 	checkf(DataStorage, TEXT("Attempted to add type info to Teds with a null DataStorage"));

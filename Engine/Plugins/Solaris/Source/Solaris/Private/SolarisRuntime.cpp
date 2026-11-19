@@ -16,6 +16,7 @@
 #include "VerseContentScope.h"
 #include "VerseDigest.h"
 #include "VerseDebugData.h"
+#include "VerseIterationScope.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "Containers/VersePath.h"
 #include "Misc/App.h"
@@ -890,6 +891,8 @@ void FSolarisRuntime::EnqueueReinstancingTask(UClass* OldClass, UVerseClass* New
 
 void FSolarisRuntime::ProcessReinstancingQueue()
 {
+	// Covers what the engine does for it: ReparentHierarchies, ReinstanceBatch, ReplaceInstances and each class's handlers.
+	VERSE_ITERATION_SCOPE(SolarisRuntime_ProcessReinstancingQueue);
 	// Move ReinstancingQueue into a local so that once ReparentHierarchies broadcasts
 	// FCoreUObjectDelegates::OnObjectsReplaced, FVniTypeRegistration::IsSafeToExecute returns true.
 	// This does mean that IsFullyLinked will return true before reinstancing completes, but

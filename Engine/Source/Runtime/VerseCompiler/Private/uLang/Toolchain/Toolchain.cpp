@@ -2,6 +2,8 @@
 
 #include "uLang/Toolchain/Toolchain.h"
 #include "Math/FloatStateSaveRestore.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "VerseIterationScope.h"
 #include "uLang/Common/Common.h"
 #include "uLang/Common/Algo/Cases.h"
 #include "uLang/Toolchain/ModularFeatureManager.h"
@@ -210,6 +212,7 @@ CToolchain::CToolchain(const SToolchainParams& Params)
 
 void CToolchain::FillInVst(Verse::Vst::Project* VstProject, SBuildResults& BuildResults, const CSourceProject& SourceProject, const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
 {
+    VERSE_ITERATION_SCOPE(Toolchain_FillInVst);
     using namespace Private_ToolchainImpl;
 
     TSPtr<CDiagnostics> SnippetDiagnostics = TSPtr<CDiagnostics>::New();
@@ -645,6 +648,7 @@ ECompilerResult CToolchain::CompileVst(const Verse::Vst::TNodeRef<Verse::Vst::Pr
 
 ECompilerResult CToolchain::SemanticAnalyzeVst(TOptional<TSRef<CSemanticProgram>>& OutProgram, const Verse::Vst::TNodeRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
 {
+    VERSE_ITERATION_SCOPE(Toolchain_SemanticAnalyzeVst);
     using namespace Private_ToolchainImpl;
     UE::FFloatStateSaveRestoreGuard FloatStateScopeGuard;
 
@@ -694,6 +698,7 @@ ECompilerResult CToolchain::SemanticAnalyzeVst(TOptional<TSRef<CSemanticProgram>
 
 ECompilerResult CToolchain::ExtractLocalization(const TSRef<CSemanticProgram>& Program, const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
 {
+    VERSE_ITERATION_SCOPE(Toolchain_ExtractLocalization);
     _LocalizationInfo.Empty();
     _StringInfo.Empty();
     FVerseLocalizationGen Gen;
@@ -718,6 +723,7 @@ void CToolchain::SetPathToSource(uLang::TMap<uLang::CUTF8String, uLang::CUTF8Str
 
 ECompilerResult CToolchain::IrGenerateProgram(const TSRef<CSemanticProgram>& Program, const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
 {
+    VERSE_ITERATION_SCOPE(Toolchain_IrGenerateProgram);
     using namespace Private_ToolchainImpl;
     UE::FFloatStateSaveRestoreGuard FloatStateScopeGuard;
 
@@ -743,6 +749,7 @@ ECompilerResult CToolchain::IrGenerateProgram(const TSRef<CSemanticProgram>& Pro
 
 ECompilerResult CToolchain::AssembleProgram(const TSRef<CSemanticProgram>& Program, const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
 {
+    VERSE_ITERATION_SCOPE(Toolchain_AssembleProgram);
     using namespace Private_ToolchainImpl;
     UE::FFloatStateSaveRestoreGuard FloatStateScopeGuard;
 
@@ -763,6 +770,7 @@ ECompilerResult CToolchain::AssembleProgram(const TSRef<CSemanticProgram>& Progr
 
 ELinkerResult CToolchain::Link(const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
 {
+    VERSE_ITERATION_SCOPE(Toolchain_Link);
     UE::FFloatStateSaveRestoreGuard FloatStateScopeGuard;
     ELinkerResult Result = ELinkerResult::Link_Success;
     if (Private_ToolchainImpl::InvokeApiInjections(_Params.LayerInjections._PreLinkInjections, BuildContext._AddedInjections._PreLinkInjections, BuildContext, ProgramContext))

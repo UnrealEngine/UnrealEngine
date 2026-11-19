@@ -51,6 +51,7 @@
 #include "uLang/Toolchain/ModularFeatureManager.h" // for TModularFeatureRegHandle<>
 #include "uLangVplModule.h"
 #include "HAL/IConsoleManager.h"
+#include "VerseIterationScope.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSolarisIde, Log, All);
 
@@ -707,7 +708,7 @@ TSharedRef<ISolIdeDataSource> FSolarisIde::AddDataSource(uLang::TSRef<uLang::ISo
 
 bool FSolarisIde::BuildAll(const FSolIdeBuildSettings& Settings, const TSharedRef<ISolarisIdeDiagnostics>& IdeDiagnostics)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisIde::BuildAll);
+	VERSE_ITERATION_SCOPE(SolarisIde_BuildAll);
 	bool bSuccess = false;
 	if (BuildManager)
 	{

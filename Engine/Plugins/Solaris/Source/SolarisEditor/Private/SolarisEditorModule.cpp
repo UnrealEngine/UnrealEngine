@@ -57,6 +57,7 @@
 #include "Framework/Text/SlateHyperlinkRun.h"
 
 #include "HAL/IConsoleManager.h"
+#include "VerseIterationScope.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -1529,6 +1530,7 @@ bool FSolarisEditor::SerializeSourceProject(const TSharedRef<ISolIdeSourceProjec
 
 bool FSolarisEditor::GenerateProjectFiles()
 {
+	VERSE_ITERATION_SCOPE(SolarisEditor_GenerateProjectFiles);
 	const TSharedPtr<ISolIdeSourceProject>& SourceProject = ISolarisLoadCompilerModule::Get().GetSourceProject();
 
 	if (!SourceProject.IsValid())
@@ -3196,7 +3198,8 @@ TSharedPtr<FSolBuildResults> FSolarisEditorModule::BuildScriptsWithResults(const
 		return {};
 	}
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisEditorModule::BuildScriptsWithResults);
+	// Each in-editor Verse build is one Verse Iteration Times capture.
+	VERSE_ITERATION_CAPTURE(BuildScriptsWithResults);
 	
 	LastBuildScriptsInstigator = BuildInstigator;
 
@@ -3262,7 +3265,10 @@ TSharedPtr<FSolBuildResults> FSolarisEditorModule::BuildScriptsWithResults(const
 
 	do
 	{
-		OnPreBuildScripts().Broadcast();
+		{
+			VERSE_ITERATION_SCOPE(OnPreBuildScripts_Broadcast);
+			OnPreBuildScripts().Broadcast();
+		}
 		ISolarisLoadCompilerModule::FBuildParams BuildParams;
 		if (ShouldBuildAll(LastBuildScriptsInstigator))
 		{
@@ -3275,7 +3281,11 @@ TSharedPtr<FSolBuildResults> FSolarisEditorModule::BuildScriptsWithResults(const
 			SolarisEditor->CurrentBuildScriptsIcon = &SolarisEditor->BuildScriptsErrorIcon;
 			return {};
 		}
-	} while (!BuildResults->HasBuildFailures() && DoReferencesToOutdatedClassesExist());
+	} while (!BuildResults->HasBuildFailures() && [this]
+		{
+			VERSE_ITERATION_SCOPE(DoReferencesToOutdatedClassesExist);
+			return DoReferencesToOutdatedClassesExist();
+		}());
 	return BuildResults;
 }
 

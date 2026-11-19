@@ -10,6 +10,7 @@
 #include "CoreGlobalsInternal.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "VerseIterationScope.h"
 #include "HAL/UnrealMemory.h"
 #include "HAL/PlatformOutputDevices.h"
 #include "IO/IoChunkId.h"
@@ -935,7 +936,7 @@ void FSolarisModule::CombineUserSnapshotWithCookedPackages(const TSharedRef<ISol
 
 TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateSnapshot(const TSharedRef<ISolIdeSourceProject> SourceProject, const FString& SnapshotBasePath)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisModule::CreateSnapshot);
+	VERSE_ITERATION_SCOPE(SolarisModule_CreateSnapshot);
 
 	const TSharedRef<FSolIdeSourceProject> SolIdeSourceProject = Solaris_Private::ResolveIdeSourceProject(SourceProject);
 	const uLang::CSourceFileProject* const MaybeSourceFileProject = SolIdeSourceProject->GetProject().As<uLang::CSourceFileProject>();
@@ -3098,8 +3099,7 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 	const FVerseProjectContainer* PackagesToOverwrite /*= nullptr*/) const
 {
 	using namespace ::Verse::Names;
-
-	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisModule::CreateProjectSource);
+	VERSE_ITERATION_SCOPE(SolarisModule_CreateProjectSource);
 
 	TSet<FString> PackageNamesToOverwrite;
 	if (PackagesToOverwrite)

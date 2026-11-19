@@ -55,6 +55,7 @@
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/UObjectArchetypeHelper.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Reinstancing/ReinstancingInternal.h"
 
 DECLARE_CYCLE_STAT(TEXT("Replace Instances"), EKismetReinstancerStats_ReplaceInstancesOfClass, STATGROUP_KismetReinstancer );
@@ -3254,6 +3255,7 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 	{
 		// Global listeners of other packages' reinstancing must not record their reads on the package this thread cooks.
 		UE_TRACK_REFERENCING_FOREIGN_CHANGE_LISTENERS_SCOPED(OldToNewInstanceMap);
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("VerseIteration/ReplaceInstances_OnObjectsReinstanced");
 		FCoreUObjectDelegates::OnObjectsReinstanced.Broadcast(OldToNewInstanceMap);
 	}
 	

@@ -15,6 +15,7 @@
 #include "Misc/Paths.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
+#include "VerseIterationScope.h"
 #include "Misc/FileHelper.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/Optional.h"
@@ -284,6 +285,7 @@ struct AUTORTFM_DISABLE FSolBuildResultsFactory
 		{
 			if (Compiler.ActiveResults->BuildRequestType == ESolBuildRequestType::Build)
 			{
+				VERSE_ITERATION_SCOPE(BuildComplete_Broadcast);
 				Compiler.BuildComplete_Delegate.Broadcast(Get());
 			}
 			Compiler.ActiveResults.Reset();
@@ -1171,7 +1173,7 @@ void FSolarisLoadCompilerModule::DumpErrors(const TSharedRef<FSolBuildResults>& 
 int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSolBuildResults>& BuildResults, FBuildParams Params)
 {
 	LLM_SCOPE_BYTAG(Verse_Compiler);
-	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisLoadCompilerModule::BuildAllPackages);
+	VERSE_ITERATION_SCOPE(SolarisLoadCompiler_BuildAllPackages);
 
 	if (NumOfBuildBarriers > 0)
 	{

@@ -10,6 +10,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "IVerseNativeModule.h"
 #include "Misc/PackageName.h"
+#include "VerseIterationScope.h"
 #include "SolarisCVars.h"
 #include "SolarisIde.h"
 #include "SolarisLogging.h"
@@ -1313,7 +1314,7 @@ uLang::CUTF8String FKnownAssetTypesImpl::GenerateAssetManifest(
 	uLang::CUTF8String& OutDigestNotes) const
 {
 	using namespace Verse::AssetReflection;
-	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisModule::GenerateAssetManifest);
+	VERSE_ITERATION_SCOPE(SolarisModule_GenerateAssetManifest);
 
 	// CacheKnownAssetTypes() should have run prior to executing this code
 	if (ensure(IsValid()))

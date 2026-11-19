@@ -1240,6 +1240,7 @@ void ALevelEntity::HandleObjectsReplaced(const TMap<UObject*, UObject*>& OldToNe
 
 void ALevelEntity::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& OldToNewInstanceMap)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("VerseIteration/OnReinst_ALevelEntity");
 	if (UWorld* World = GetWorld())
 	{
 		TSet<TNotNull<verse::entity*>> EntitiesToReboot;

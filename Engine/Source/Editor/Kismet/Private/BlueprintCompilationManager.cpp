@@ -2979,6 +2979,7 @@ void FBlueprintCompilationManagerImpl::RecreateNonBlueprintChildCDOs()
 
 void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>& Reinstancers, TMap< UClass*, UClass* >& InOutOldToNewClassMap, FUObjectSerializeContext* InLoadContext, TMap<UClass*, TMap<UObject*, UObject*>>* OldToNewTemplates /* = nullptr*/)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("VerseIteration/ReinstanceBatch");
 	TGuardValue<std::atomic<bool>, bool> ReinstancingGuard(GIsReinstancing, true);
 
 	// Which instances and derived classes are reinstanced depends on what is loaded; nested loads and PostLoads still record.
