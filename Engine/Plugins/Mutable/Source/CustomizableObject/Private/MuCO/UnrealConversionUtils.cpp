@@ -481,6 +481,172 @@ namespace UnrealConversionUtils
 		bool bLoadError = false;
 	};
 
+	/**
+	 * Convert the SkinWeightProfiles of the SkeletalMesh that override vertices of the given section.
+	 * Bone indices are in the same space as the section skin buffer, so no remap is needed.
+	 * Without DataLOD (descriptor) only the metadata is filled.
+	 */
+	void ConvertSkinWeightProfiles(const FMeshConversionContext& Context, const FSkelMeshRenderSection& Section, UE::Mutable::Private::FMesh& OutResult)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(MeshConversion_SkinWeightProfiles);
+
+		using namespace UE::Mutable::Private;
+
+		const USkeletalMesh* SkeletalMesh = Context.SkeletalMesh.Get();
+
+		const TArray<FSkinWeightProfileInfo>& ProfilesInfo = SkeletalMesh->GetSkinWeightProfiles();
+		if (ProfilesInfo.IsEmpty())
+		{
+			return;
+		}
+
+		// Bone indices and weights have the same format as the skin buffer of the section. The number of influences
+		// may differ: the skin buffer rounds it up, while the profiles store the influences actually used by the LOD.
+		const FSkinWeightVertexBuffer* OriginalSkinBuffer = Context.OriginalLOD->GetSkinWeightVertexBuffer();
+		const uint32 MaxBoneInfluences = OriginalSkinBuffer->GetMaxBoneInfluences();
+		const bool bUse16BitBoneIndex = OriginalSkinBuffer->Use16BitBoneIndex();
+		const bool bUse16BitBoneWeight = OriginalSkinBuffer->Use16BitBoneWeight();
+
+		if (MaxBoneInfluences == 0 || MaxBoneInfluences > MAX_uint8)
+		{
+			return;
+		}
+
+		const uint32 SectionBeginVertex = Section.BaseVertexIndex;
+		const uint32 SectionNumVertices = Section.GetNumVertices();
+		const uint32 SectionEndVertex = SectionBeginVertex + SectionNumVertices;
+
+		auto AddProfile = [&](const FSkinWeightProfileInfo& ProfileInfo, uint32 NumBoneInfluences) -> FSkinWeightProfile&
+		{
+			FSkinWeightProfile& Profile = OutResult.SkinWeightProfiles.AddDefaulted_GetRef();
+			Profile.Name = ProfileInfo.Name;
+			Profile.bDefaultProfile = ProfileInfo.DefaultProfile.GetValue();
+			Profile.DefaultProfileFromLODIndex = static_cast<int8>(ProfileInfo.DefaultProfileFromLODIndex.GetValue());
+			Profile.NumBoneInfluences = static_cast<uint8>(NumBoneInfluences);
+			Profile.bUse16BitBoneIndex = bUse16BitBoneIndex;
+			Profile.bUse16BitBoneWeight = bUse16BitBoneWeight;
+
+			return Profile;
+		};
+
+		// Scratch. LOD vertex index and source influence offset of the vertices of the section.
+		TArray<TPair<uint32, uint32>> SectionVertices;
+		// Scratch. Result influence offset for each source influence offset, MAX_uint32 if not used by the section.
+		TArray<uint32> SourceToResultInfluenceOffset;
+		// Scratch. Source influence offset for each result influence offset.
+		TArray<uint32> UniqueSourceInfluenceOffsets;
+
+		for (const FSkinWeightProfileInfo& ProfileInfo : ProfilesInfo)
+		{
+			if (!Context.DataLOD)
+			{
+				// Descriptor. Only the metadata is required. Streamed LODs only have the profile names resident, so assume
+				// any profile present in the LOD overrides vertices of the section. All the sections end up in the same LOD
+				// and the metadata is only used to know which profiles the LOD has. The number of influences of the profile
+				// is not resident either, use the one of the skin buffer.
+				if (SectionNumVertices > 0 && Context.OriginalLOD->SkinWeightProfilesData.ContainsProfile(ProfileInfo.Name))
+				{
+					AddProfile(ProfileInfo, MaxBoneInfluences);
+				}
+
+				continue;
+			}
+
+			const FRuntimeSkinWeightProfileData* ProfileData = Context.DataLOD->SkinWeightProfilesData.GetOverrideData(ProfileInfo.Name);
+			if (!ProfileData || ProfileData->VertexIndexToInfluenceOffset.IsEmpty())
+			{
+				continue;
+			}
+
+			// Validate the data before reading from it.
+			const uint32 NumBoneInfluences = ProfileData->NumWeightsPerVertex;
+			if (NumBoneInfluences == 0 || NumBoneInfluences > MaxBoneInfluences)
+			{
+				UE_LOGF(LogMutable, Warning, "Invalid number of influences in SkinWeightProfile [%ls] found in LOD [%d] of SkeletalMesh [%ls]. The profile will be ignored.",
+					*ProfileInfo.Name.ToString(), Context.LODIndex, *SkeletalMesh->GetName());
+				continue;
+			}
+
+			const int32 BoneIndicesStride = static_cast<int32>(NumBoneInfluences) * (bUse16BitBoneIndex ? 2 : 1);
+			const int32 BoneWeightsStride = static_cast<int32>(NumBoneInfluences) * (bUse16BitBoneWeight ? 2 : 1);
+
+			const int32 NumSourceWeights = ProfileData->BoneIDs.Num() / BoneIndicesStride;
+
+			const bool bValidFormat =
+				ProfileData->BoneIDs.Num() % BoneIndicesStride == 0 &&
+				ProfileData->BoneWeights.Num() % BoneWeightsStride == 0 &&
+				ProfileData->BoneWeights.Num() / BoneWeightsStride == NumSourceWeights;
+
+			if (!bValidFormat)
+			{
+				UE_LOGF(LogMutable, Warning, "Invalid SkinWeightProfile [%ls] data found in LOD [%d] of SkeletalMesh [%ls]. The profile will be ignored.",
+					*ProfileInfo.Name.ToString(), Context.LODIndex, *SkeletalMesh->GetName());
+				continue;
+			}
+
+			SectionVertices.Reset();
+
+			for (const TPair<uint32, uint32>& VertexInfluence : ProfileData->VertexIndexToInfluenceOffset)
+			{
+				if (VertexInfluence.Key >= SectionBeginVertex && VertexInfluence.Key < SectionEndVertex)
+				{
+					check(VertexInfluence.Value < (uint32)NumSourceWeights);
+
+					SectionVertices.Emplace(VertexInfluence.Key, VertexInfluence.Value);
+				}
+			}
+
+			// Same as compile time conversion, do not add profiles that do not override any vertex of the section.
+			if (SectionVertices.IsEmpty())
+			{
+				continue;
+			}
+
+			SectionVertices.Sort([](const TPair<uint32, uint32>& A, const TPair<uint32, uint32>& B) { return A.Key < B.Key; });
+
+			FSkinWeightProfile& Profile = AddProfile(ProfileInfo, NumBoneInfluences);
+			Profile.VertexIndexToInfluenceOffset.Reserve(SectionVertices.Num());
+
+			// Only keep the unique influences referenced by the section, in order of first use.
+			SourceToResultInfluenceOffset.Init(MAX_uint32, NumSourceWeights);
+			UniqueSourceInfluenceOffsets.Reset();
+
+			for (const TPair<uint32, uint32>& VertexInfluence : SectionVertices)
+			{
+				const uint32 SourceInfluenceOffset = VertexInfluence.Value;
+
+				uint32& ResultInfluenceOffset = SourceToResultInfluenceOffset[SourceInfluenceOffset];
+				if (ResultInfluenceOffset == MAX_uint32)
+				{
+					ResultInfluenceOffset = static_cast<uint32>(UniqueSourceInfluenceOffsets.Num());
+					UniqueSourceInfluenceOffsets.Add(SourceInfluenceOffset);
+				}
+
+				Profile.VertexIndexToInfluenceOffset.Emplace(VertexInfluence.Key - SectionBeginVertex, ResultInfluenceOffset);
+			}
+
+			// Allocate the exact size once the number of unique influences is known.
+			const int32 NumResultWeights = UniqueSourceInfluenceOffsets.Num();
+			Profile.BoneIDs.SetNumUninitialized(NumResultWeights * BoneIndicesStride);
+			Profile.BoneWeights.SetNumUninitialized(NumResultWeights * BoneWeightsStride);
+
+			const uint8* SourceBoneIDs = ProfileData->BoneIDs.GetData();
+			const uint8* SourceBoneWeights = ProfileData->BoneWeights.GetData();
+
+			uint8* ResultBoneIDs = Profile.BoneIDs.GetData();
+			uint8* ResultBoneWeights = Profile.BoneWeights.GetData();
+
+			for (const uint32 SourceInfluenceOffset : UniqueSourceInfluenceOffsets)
+			{
+				FMemory::Memcpy(ResultBoneIDs, SourceBoneIDs + SourceInfluenceOffset * BoneIndicesStride, BoneIndicesStride);
+				FMemory::Memcpy(ResultBoneWeights, SourceBoneWeights + SourceInfluenceOffset * BoneWeightsStride, BoneWeightsStride);
+
+				ResultBoneIDs += BoneIndicesStride;
+				ResultBoneWeights += BoneWeightsStride;
+			}
+		}
+	}
+
 	void ExtractSkeletalMeshSection(TNotNull<FMeshConversionContext*> Context, int32 SectionIndex, EMutableMeshConversionFlags ConversionFlags, TNotNull<UE::Mutable::Private::FMesh*> OutResult)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MeshConversion);
@@ -823,6 +989,12 @@ namespace UnrealConversionUtils
 
 					++CurrentVertexBuffer;
 				}
+			}
+
+			// SkinWeightProfiles
+			if (!bIgnoreSkinning && Section.MaxBoneInfluences > 0)
+			{
+				ConvertSkinWeightProfiles(*Context, Section, *OutResult);
 			}
 
 			// Color buffer

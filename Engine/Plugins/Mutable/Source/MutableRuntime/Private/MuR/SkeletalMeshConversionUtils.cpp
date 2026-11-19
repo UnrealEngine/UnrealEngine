@@ -3579,9 +3579,12 @@ namespace SkeletalMeshConversionUtils
 				continue;
 			}
 
+			// Descriptor meshes only have the metadata of the profiles, so an empty profile is still present.
+			const bool bIsDescriptor = Mesh->GetVertexBuffers().IsDescriptor();
+
 			for (const FSkinWeightProfile& SourceProfile : Mesh->SkinWeightProfiles)
 			{
-				if (SourceProfile.VertexIndexToInfluenceOffset.IsEmpty())
+				if (!bIsDescriptor && SourceProfile.VertexIndexToInfluenceOffset.IsEmpty())
 				{
 					continue;
 				}

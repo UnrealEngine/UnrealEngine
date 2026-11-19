@@ -3220,8 +3220,17 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 		// Set SkinWeightProfiles
 		LODResource.SkinWeightProfilesData.Init(&LODResource.SkinWeightVertexBuffer);
 		
+		// Descriptor meshes only have the metadata of the profiles, so an empty profile is still present.
+		const bool bIsDescriptorMesh = LOD->Mesh->GetVertexBuffers().IsDescriptor();
+
 		for (const UE::Mutable::Private::FSkinWeightProfile& SkinWeightProfile : LOD->Mesh->SkinWeightProfiles)
 		{
+			// Profiles that no longer override any vertex (e.g. all removed) are not present on this mesh.
+			if (!bIsDescriptorMesh && SkinWeightProfile.VertexIndexToInfluenceOffset.IsEmpty())
+			{
+				continue;
+			}
+
 			const FName ProfileName = SkinWeightProfile.Name;
 
 			const FSkinWeightProfileInfo* ExistingProfile = SkeletalMesh.GetSkinWeightProfiles().FindByPredicate(
