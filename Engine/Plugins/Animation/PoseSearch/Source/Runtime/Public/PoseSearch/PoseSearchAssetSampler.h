@@ -63,6 +63,10 @@ struct FAnimationAssetSampler
 	POSESEARCH_API static float GetPlayLength(const UAnimationAsset* AnimAsset, const FVector& BlendParameters = FVector::ZeroVector);
 	POSESEARCH_API static float WrapOrClampTime(float Time, float PlayLength, bool bLoopable);
 
+	// True for the asset classes this sampler can extract poses, root motion and notifies from: UAnimSequenceBase and UBlendSpace.
+	// Other UAnimationAsset classes (UPoseAsset for instance) sample as the reference pose with no notifies.
+	POSESEARCH_API static bool IsSupportedAnimationAsset(const UAnimationAsset* AnimAsset);
+
 	void SetRootTransformOrigin(const FTransform& InRootTransformOrigin) { RootTransformOrigin = InRootTransformOrigin; }
 	const FTransform& GetRootTransformOrigin() const { return RootTransformOrigin; }
 
