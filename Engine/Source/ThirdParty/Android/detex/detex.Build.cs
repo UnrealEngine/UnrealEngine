@@ -15,5 +15,9 @@ public class detex : ModuleRules
 				"ApplicationCore",
 			}
 			);
+		PrivateIncludePathModuleNames.AddRange([
+			"RHI",
+		]);
+			
     }
 }

@@ -13,12 +13,6 @@ public class ApplicationCore : ModuleRules
 			}
 		);
 
-		PublicIncludePathModuleNames.AddRange(
-			new string[] {
-				"RHI"
-			}
-		);
-
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {
 				"InputDevice",

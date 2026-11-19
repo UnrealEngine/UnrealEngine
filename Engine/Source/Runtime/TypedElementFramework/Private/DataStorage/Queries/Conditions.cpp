@@ -2,7 +2,6 @@
 
 #include "DataStorage/Queries/Conditions.h"
 
-#include "RHIStats.h"
 #include "Elements/Framework/TypedElementColumnUtils.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "UObject/Class.h"
