@@ -10,6 +10,8 @@
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "EngineLogs.h"
+#include "Templates/PimplPtr.h"
+#include "UObject/ObjectKey.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EdGraphPin)
 #if WITH_EDITOR
@@ -455,13 +457,70 @@ struct FPinResolveId
 	}
 };
 
+// Pin references held by the node whose pin they wait for. A package's exports are serialized one at a time, possibly
+// on different threads, and pins link within one package, so a node's set is never used concurrently.
+struct FEdGraphNodePendingPinReferences
+{
+	TMap<FGuid, TArray<FUnresolvedPinData>> ReferencesByPinId;
+	TMap<TObjectKey<UEdGraphPin_Deprecated>, TArray<FUnresolvedPinData>> ReferencesByDeprecatedPin;
+	// Kept for the node's lifetime: FindPinCreatedFromDeprecatedPin is called long after loading
+	TMap<TObjectKey<UEdGraphPin_Deprecated>, FGuid> PinIdsByDeprecatedPin;
+
+	static FEdGraphNodePendingPinReferences* Find(const UEdGraphNode* Node)
+	{
+		return Node ? Node->PendingPinReferences.Get() : nullptr;
+	}
+
+	static FEdGraphNodePendingPinReferences& FindOrAdd(UEdGraphNode& Node)
+	{
+		if (!Node.PendingPinReferences)
+		{
+			Node.PendingPinReferences = MakePimpl<FEdGraphNodePendingPinReferences>();
+		}
+		return *Node.PendingPinReferences;
+	}
+
+	static UEdGraphNode& GetOwningNode(const UEdGraphPin_Deprecated* DeprecatedPin)
+	{
+		return *CastChecked<UEdGraphNode>(DeprecatedPin->GetOuter());
+	}
+
+	static void AddReferenceToPin(UEdGraphNode& TargetNode, const FGuid& PinId, const FUnresolvedPinData& PinData)
+	{
+		FindOrAdd(TargetNode).ReferencesByPinId.FindOrAdd(PinId).Add(PinData);
+	}
+
+	static void AddReferenceToDeprecatedPin(UEdGraphPin_Deprecated* TargetPin, const FUnresolvedPinData& PinData)
+	{
+		FindOrAdd(GetOwningNode(TargetPin)).ReferencesByDeprecatedPin.FindOrAdd(TargetPin).Add(PinData);
+	}
+
+	static bool TakeReferencesToDeprecatedPin(UEdGraphPin_Deprecated* TargetPin, TArray<FUnresolvedPinData>& OutReferences)
+	{
+		FEdGraphNodePendingPinReferences* Pending = Find(&GetOwningNode(TargetPin));
+		return Pending && Pending->ReferencesByDeprecatedPin.RemoveAndCopyValue(TargetPin, OutReferences);
+	}
+};
+
+void UEdGraphNode::DiscardPendingPinReferences()
+{
+	if (PendingPinReferences)
+	{
+		PendingPinReferences->ReferencesByPinId.Empty();
+		PendingPinReferences->ReferencesByDeprecatedPin.Empty();
+		if (PendingPinReferences->PinIdsByDeprecatedPin.IsEmpty())
+		{
+			PendingPinReferences.Reset();
+		}
+	}
+}
+
 /////////////////////////////////////////////////////
 // PinHelpers
 namespace PinHelpers
 {
+	// References recorded by the transaction buffer and by text import
 	static thread_local TMap<FPinResolveId, TArray<FUnresolvedPinData>> UnresolvedPins;
-	static thread_local TMap<TWeakObjectPtr<UEdGraphPin_Deprecated>, FGuid> DeprecatedPinToNewPinGUIDMap;
-	static thread_local TMap<TWeakObjectPtr<UEdGraphPin_Deprecated>, TArray<FUnresolvedPinData>> UnresolvedDeprecatedPins;
 
 	static const TCHAR ExportTextPropDelimiter = ',';
 
@@ -497,6 +556,7 @@ namespace PinHelpers
 	static EPinResolveResult ImportText_PinReference(const TCHAR*& Buffer, UEdGraphPin*& PinRef, int32 ArrayIdx, UEdGraphPin* RequestingPin, EPinResolveType ResolveType);
 	static void ResolveReferencesToPin(UEdGraphPin* Pin, TArray<FUnresolvedPinData>& UnresolvedPinData, bool bStrictValidation = true);
 	static void ResolveReferencesToPin(UEdGraphPin* Pin, bool bStrictValidation = true);
+	static void ResolveNodeReferencesToPin(UEdGraphPin* Pin);
 }
 
 namespace UE::Private::EdGraphPinHelpers
@@ -508,13 +568,15 @@ namespace UE::Private::EdGraphPinHelpers
 
 UE_INTERNAL ENGINE_API void AddUnresolvedPin(UEdGraphPin& RequestingPin, TWeakObjectPtr<UEdGraphNode> OwningNode, const FGuid& PinGuid, EPinResolveType ResolveType, int32 ArrayIdx)
 {
-	TArray<FUnresolvedPinData>& UnresolvedPinData = PinHelpers::UnresolvedPins.FindOrAdd(FPinResolveId(PinGuid, OwningNode));
-	UnresolvedPinData.Add(FUnresolvedPinData(&RequestingPin, ResolveType, ArrayIdx));
+	if (UEdGraphNode* TargetNode = OwningNode.Get())
+	{
+		FEdGraphNodePendingPinReferences::AddReferenceToPin(*TargetNode, PinGuid, FUnresolvedPinData(&RequestingPin, ResolveType, ArrayIdx));
+	}
 }
 
 UE_INTERNAL ENGINE_API void ResolveReferencesToPin(UEdGraphPin* Pin)
 {
-	return ::PinHelpers::ResolveReferencesToPin(Pin);
+	return ::PinHelpers::ResolveNodeReferencesToPin(Pin);
 }
 
 } // namespace UE::Private::EdGraphPinHelpers
@@ -1079,7 +1141,8 @@ UEdGraphPin* UEdGraphPin::FindPinCreatedFromDeprecatedPin(UEdGraphPin_Deprecated
 	UEdGraphNode* DeprecatedPinOwningNode = CastChecked<UEdGraphNode>(DeprecatedPin->GetOuter());
 	
 	UEdGraphPin* ReturnPin = nullptr;
-	FGuid PinGuidThatWasCreatedFromDeprecatedPin = PinHelpers::DeprecatedPinToNewPinGUIDMap.FindRef(DeprecatedPin);
+	const FEdGraphNodePendingPinReferences* Pending = FEdGraphNodePendingPinReferences::Find(DeprecatedPinOwningNode);
+	FGuid PinGuidThatWasCreatedFromDeprecatedPin = Pending ? Pending->PinIdsByDeprecatedPin.FindRef(DeprecatedPin) : FGuid();
 	if (PinGuidThatWasCreatedFromDeprecatedPin.IsValid())
 	{
 		UEdGraphPin** ExistingPin = DeprecatedPinOwningNode->Pins.FindByPredicate([&PinGuidThatWasCreatedFromDeprecatedPin](const UEdGraphPin* Pin) { return Pin && Pin->PinId == PinGuidThatWasCreatedFromDeprecatedPin; });
@@ -1670,7 +1733,7 @@ void UEdGraphPin::ResolveAllPinReferences()
 void UEdGraphPin::InitFromDeprecatedPin(class UEdGraphPin_Deprecated* DeprecatedPin)
 {
 	check(DeprecatedPin);
-	PinHelpers::DeprecatedPinToNewPinGUIDMap.Add(DeprecatedPin, PinId);
+	FEdGraphNodePendingPinReferences::FindOrAdd(FEdGraphNodePendingPinReferences::GetOwningNode(DeprecatedPin)).PinIdsByDeprecatedPin.Add(DeprecatedPin, PinId);
 	DeprecatedPin->FixupDefaultValue();
 
 	OwningNode = CastChecked<UEdGraphNode>(DeprecatedPin->GetOuter());
@@ -1705,8 +1768,7 @@ void UEdGraphPin::InitFromDeprecatedPin(class UEdGraphPin_Deprecated* Deprecated
 			}
 			else
 			{
-				TArray<FUnresolvedPinData>& UnresolvedPinData = PinHelpers::UnresolvedDeprecatedPins.FindOrAdd(OldLinkedToPin);
-				UnresolvedPinData.Add(FUnresolvedPinData(this, EPinResolveType::LinkedTo, PinIdx));
+				FEdGraphNodePendingPinReferences::AddReferenceToDeprecatedPin(OldLinkedToPin, FUnresolvedPinData(this, EPinResolveType::LinkedTo, PinIdx));
 			}
 		}
 	}
@@ -1726,8 +1788,7 @@ void UEdGraphPin::InitFromDeprecatedPin(class UEdGraphPin_Deprecated* Deprecated
 			}
 			else
 			{
-				TArray<FUnresolvedPinData>& UnresolvedPinData = PinHelpers::UnresolvedDeprecatedPins.FindOrAdd(OldSubPinsPin);
-				UnresolvedPinData.Add(FUnresolvedPinData(this, EPinResolveType::SubPins, PinIdx));
+				FEdGraphNodePendingPinReferences::AddReferenceToDeprecatedPin(OldSubPinsPin, FUnresolvedPinData(this, EPinResolveType::SubPins, PinIdx));
 			}
 		}
 	}
@@ -1741,8 +1802,7 @@ void UEdGraphPin::InitFromDeprecatedPin(class UEdGraphPin_Deprecated* Deprecated
 		}
 		else
 		{
-			TArray<FUnresolvedPinData>& UnresolvedPinData = PinHelpers::UnresolvedDeprecatedPins.FindOrAdd(DeprecatedPin->ParentPin);
-			UnresolvedPinData.Add(FUnresolvedPinData(this, EPinResolveType::ParentPin, INDEX_NONE));
+			FEdGraphNodePendingPinReferences::AddReferenceToDeprecatedPin(DeprecatedPin->ParentPin, FUnresolvedPinData(this, EPinResolveType::ParentPin, INDEX_NONE));
 		}
 	}
 	
@@ -1755,8 +1815,7 @@ void UEdGraphPin::InitFromDeprecatedPin(class UEdGraphPin_Deprecated* Deprecated
 		}
 		else
 		{
-			TArray<FUnresolvedPinData>& UnresolvedPinData = PinHelpers::UnresolvedDeprecatedPins.FindOrAdd(DeprecatedPin->ReferencePassThroughConnection);
-			UnresolvedPinData.Add(FUnresolvedPinData(this, EPinResolveType::ReferencePassThroughConnection, INDEX_NONE));
+			FEdGraphNodePendingPinReferences::AddReferenceToDeprecatedPin(DeprecatedPin->ReferencePassThroughConnection, FUnresolvedPinData(this, EPinResolveType::ReferencePassThroughConnection, INDEX_NONE));
 		}
 	}
 
@@ -1774,10 +1833,10 @@ void UEdGraphPin::InitFromDeprecatedPin(class UEdGraphPin_Deprecated* Deprecated
 #endif // WITH_EDITORONLY_DATA
 
 	// Now resolve any references this pin which was created from a deprecated pin. This should only be from other pins that were created from deprecated pins.
-	TArray<FUnresolvedPinData>* UnresolvedPinData = PinHelpers::UnresolvedDeprecatedPins.Find(DeprecatedPin);
-	if (UnresolvedPinData)
+	TArray<FUnresolvedPinData> UnresolvedPinData;
+	if (FEdGraphNodePendingPinReferences::TakeReferencesToDeprecatedPin(DeprecatedPin, UnresolvedPinData))
 	{
-		for (const FUnresolvedPinData& PinData : *UnresolvedPinData)
+		for (const FUnresolvedPinData& PinData : UnresolvedPinData)
 		{
 			UEdGraphPin* ReferencingPin = PinData.ReferencingPin;
 			if (ReferencingPin)
@@ -1808,9 +1867,6 @@ void UEdGraphPin::InitFromDeprecatedPin(class UEdGraphPin_Deprecated* Deprecated
 				}
 			}
 		}
-
-		PinHelpers::UnresolvedDeprecatedPins.Remove(DeprecatedPin);
-		UnresolvedPinData = nullptr;
 	}
 }
 
@@ -1975,7 +2031,7 @@ bool UEdGraphPin::Serialize(FArchive& Ar)
 #endif // WITH_EDITOR
 		)
 	{
-		PinHelpers::ResolveReferencesToPin(this);
+		PinHelpers::ResolveNodeReferencesToPin(this);
 	}
 
 	return true;
@@ -2023,6 +2079,17 @@ void PinHelpers::ResolveReferencesToPin(UEdGraphPin* Pin, bool bStrictValidation
 	{
 		PinHelpers::ResolveReferencesToPin(Pin, *UnresolvedPinData, bStrictValidation);
 		PinHelpers::UnresolvedPins.Remove(ResolveId);
+	}
+}
+
+void PinHelpers::ResolveNodeReferencesToPin(UEdGraphPin* Pin)
+{
+	check(!Pin->bWasTrashed);
+	TArray<FUnresolvedPinData> UnresolvedPinData;
+	FEdGraphNodePendingPinReferences* Pending = FEdGraphNodePendingPinReferences::Find(Pin->GetOwningNode());
+	if (Pending && Pending->ReferencesByPinId.RemoveAndCopyValue(Pin->PinId, UnresolvedPinData))
+	{
+		PinHelpers::ResolveReferencesToPin(Pin, UnresolvedPinData);
 	}
 }
 
@@ -2291,8 +2358,15 @@ bool UEdGraphPin::SerializePin(FArchive& Ar, UEdGraphPin*& PinRef, int32 ArrayId
 					else
 #endif // WITH_EDITOR
 					{
-						TArray<FUnresolvedPinData>& UnresolvedPinData = PinHelpers::UnresolvedPins.FindOrAdd(FPinResolveId(PinGuid, LocalOwningNode));
-						UnresolvedPinData.Add(FUnresolvedPinData(RequestingPin, ResolveType, ArrayIdx));
+						if (Ar.IsTransacting())
+						{
+							TArray<FUnresolvedPinData>& UnresolvedPinData = PinHelpers::UnresolvedPins.FindOrAdd(FPinResolveId(PinGuid, LocalOwningNode));
+							UnresolvedPinData.Add(FUnresolvedPinData(RequestingPin, ResolveType, ArrayIdx));
+						}
+						else
+						{
+							FEdGraphNodePendingPinReferences::AddReferenceToPin(*LocalOwningNode, PinGuid, FUnresolvedPinData(RequestingPin, ResolveType, ArrayIdx));
+						}
 						bRetVal = false;
 					}
 				}

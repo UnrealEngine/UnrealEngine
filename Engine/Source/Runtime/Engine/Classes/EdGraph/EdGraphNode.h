@@ -6,6 +6,7 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "Misc/Guid.h"
+#include "Templates/PimplPtr.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Types/SlateVector2.h"
 #include "EdGraphNode.generated.h"
@@ -23,6 +24,7 @@ struct FPropertyChangedEvent;
 struct FSlateIcon;
 struct FDiffResults;
 struct FDiffSingleResult;
+struct FEdGraphNodePendingPinReferences;
 
 class FPropertyLocalizationDataGatherer;
 enum class EPropertyLocalizationGathererTextFlags : uint8;
@@ -485,6 +487,7 @@ public:
 	static ENGINE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	ENGINE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	ENGINE_API virtual void PostLoad() override;
+	ENGINE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	ENGINE_API virtual void PostEditUndo() override;
 	ENGINE_API virtual void ExportCustomProperties(FOutputDevice& Out, uint32 Indent) override;
@@ -1041,6 +1044,14 @@ protected:
 #endif // WITH_EDITOR
 
 	friend struct FSetAsIntermediateNode;
+
+private:
+	friend struct FEdGraphNodePendingPinReferences;
+
+	void DiscardPendingPinReferences();
+
+	// References to pins of this node that do not exist yet
+	TPimplPtr<FEdGraphNodePendingPinReferences> PendingPinReferences;
 };
 
 struct FSetAsIntermediateNode

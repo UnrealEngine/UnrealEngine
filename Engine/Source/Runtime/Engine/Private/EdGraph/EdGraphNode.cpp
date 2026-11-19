@@ -788,6 +788,9 @@ void UEdGraphNode::PostLoad()
 {
 	Super::PostLoad();
 
+	// This node's pins all exist by now: a reference still pending names a pin it does not have
+	DiscardPendingPinReferences();
+
 	// Create Guid if not present (and not CDO)
 	if(!NodeGuid.IsValid() && !IsTemplate() && GetLinker() && GetLinker()->IsPersistent() && GetLinker()->IsLoading())
 	{
@@ -872,6 +875,13 @@ void UEdGraphNode::ImportCustomProperties(const TCHAR* SourceText, FFeedbackCont
 			Pins.Add(nullptr);
 		}
 	}
+}
+
+void UEdGraphNode::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	DiscardPendingPinReferences();
 }
 
 void UEdGraphNode::BeginDestroy()
