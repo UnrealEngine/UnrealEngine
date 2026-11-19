@@ -1514,7 +1514,7 @@ UPhysicsAsset* GetOrBuildMainPhysicsAsset(
 			FName BoneA = Constraint->DefaultInstance.ConstraintBone1;
 			FName BoneB = Constraint->DefaultInstance.ConstraintBone2;
 
-			if (BonesInUse.Find(BoneA) && BonesInUse.Find(BoneB))
+			if (BonesInUse.Contains(BoneA) && BonesInUse.Contains(BoneB))
 			{
 				Result->ConstraintSetup.AddDefaulted_GetRef() = ClonePhysicsConstraintTemplate(Constraint, Result); 
 			}
