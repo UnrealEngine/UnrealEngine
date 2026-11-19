@@ -2909,6 +2909,13 @@ namespace UnrealBuildTool
 					DirectoryReference.CreateDirectory(receipt.Directory);
 					incompleteTargetReceipt.Write(receipt);
 
+					// The partial receipt is now newer than the metadata it replaced, so the next build would keep it. Remove the metadata to force a rewrite.
+					FileReference targetMetadata = FileReference.Combine(incompleteTarget.ProjectIntermediateDirectory, "TargetMetadata.json");
+					if (FileReference.Exists(targetMetadata))
+					{
+						FileReference.Delete(targetMetadata);
+					}
+
 					Logger.LogInformation("Wrote partial receipt to {ReceiptPath}", receipt);
 				}
 
