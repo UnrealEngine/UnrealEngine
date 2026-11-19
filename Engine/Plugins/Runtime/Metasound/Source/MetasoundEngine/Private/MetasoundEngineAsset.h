@@ -9,6 +9,8 @@
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundEngineModule.h"
 #include "MetasoundFrontendDocumentIdGenerator.h"
+#include "MetasoundFrontendNodeClassRegistry.h"
+#include "MetasoundFrontendNodeUpdateTransform.h"
 #include "MetasoundFrontendQuery.h"
 #include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundGlobals.h"
@@ -152,9 +154,120 @@ namespace Metasound::Engine
 			return Result;
 		}
 
+		// Asset-defined classes are named by a generated GUID with no namespace or variant
+		static bool IsAssetClassName(const FMetasoundFrontendClassName& InClassName)
+		{
+			if (!InClassName.Namespace.IsNone() || !InClassName.Variant.IsNone())
+			{
+				return false;
+			}
+
+			FGuid ClassGuid;
+			return FGuid::Parse(InClassName.Name.ToString(), ClassGuid);
+		}
+
+		// Checks every page of the graph
+		static bool IsNodeClassUsed(const FMetasoundFrontendGraphClass& GraphClass, const FGuid& InClassID, const FMetasoundFrontendNode*& OutNode)
+		{
+			for (const FMetasoundFrontendGraph& Graph : GraphClass.GetConstGraphPages())
+			{
+				for (const FMetasoundFrontendNode& Node : Graph.Nodes)
+				{
+					if (Node.ClassID == InClassID)
+					{
+						OutNode = &Node;
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
+		// The cook registers referenced asset objects before auto-updating, so a used class without one fails the cook
+		static EDataValidationResult AreAssetDependenciesReferenced(const UObject& MetaSound, const FMetasoundFrontendDocument& Document, FDataValidationContext& InOutContext)
+		{
+			using namespace Metasound::Frontend;
+
+			const FMetasoundAssetBase* AssetBase = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&MetaSound);
+			if (!AssetBase)
+			{
+				return EDataValidationResult::Valid;
+			}
+
+			// Cook registers references recursively and resolves classes by name and major version
+			using FClassNameAndMajorVersion = TPair<FMetasoundFrontendClassName, int32>;
+			TSet<FClassNameAndMajorVersion> ReferencedClasses;
+			TSet<const FMetasoundAssetBase*> VisitedAssets;
+			TArray<FMetasoundAssetBase*> AssetsToVisit = AssetBase->GetReferencedAssets();
+			while (!AssetsToVisit.IsEmpty())
+			{
+				const FMetasoundAssetBase* ReferencedAsset = AssetsToVisit.Pop();
+				bool bAlreadyVisited = false;
+				VisitedAssets.Add(ReferencedAsset, &bAlreadyVisited);
+				if (bAlreadyVisited)
+				{
+					continue;
+				}
+
+#if WITH_EDITORONLY_DATA
+				FVersioningManager::Get().WaitUntilSingleVersioningTaskComplete(*ReferencedAsset->GetOwningAsset());
+#endif // WITH_EDITORONLY_DATA
+				const FMetasoundFrontendClassMetadata& ReferencedMetadata = ReferencedAsset->GetConstDocumentChecked().RootGraph.Metadata;
+				ReferencedClasses.Add(FClassNameAndMajorVersion(ReferencedMetadata.GetClassName(), ReferencedMetadata.GetVersion().Major));
+				AssetsToVisit.Append(ReferencedAsset->GetReferencedAssets());
+			}
+
+			EDataValidationResult Result = EDataValidationResult::Valid;
+			for (const FMetasoundFrontendClass& Dependency : Document.Dependencies)
+			{
+				if (Dependency.Metadata.GetType() != EMetasoundFrontendClassType::External)
+				{
+					continue;
+				}
+
+				const FMetasoundFrontendClassName& DependencyClassName = Dependency.Metadata.GetClassName();
+				if (!IsAssetClassName(DependencyClassName))
+				{
+					continue;
+				}
+
+				const FClassNameAndMajorVersion DependencyClass(DependencyClassName, Dependency.Metadata.GetVersion().Major);
+				if (ReferencedClasses.Contains(DependencyClass))
+				{
+					continue;
+				}
+
+				// Cook only resolves classes that nodes use
+				const FMetasoundFrontendNode* UsingNode = nullptr;
+				if (!IsNodeClassUsed(Document.RootGraph, Dependency.ID, UsingNode))
+				{
+					continue;
+				}
+
+				// Cook auto-update replaces the class before resolving it
+				const TSharedPtr<const FBaseNodeUpdateTransform> UpdateTransform = INodeClassRegistry::Get()->FindCustomNodeUpdateTransform(DependencyClassName, Dependency.Metadata.GetVersion().Major);
+				if (UpdateTransform && UpdateTransform->ShouldAutoApply())
+				{
+					continue;
+				}
+
+				Result = EDataValidationResult::Invalid;
+				InOutContext.AddMessage(FAssetData(&MetaSound), EMessageSeverity::Error, FText::Format(
+					LOCTEXT("UnreferencedAssetDependencyFormat", "MetaSound node '{0}' uses asset class '{1}', which is missing from the MetaSound's referenced assets and will fail to cook. Load the referenced MetaSound and re-save this asset."),
+					FText::FromName(UsingNode->Name),
+					FText::FromString(DependencyClassName.ToString())));
+			}
+
+			return Result;
+		}
+
 		static EDataValidationResult IsDataValid(const UObject& MetaSound, const FMetasoundFrontendDocument& Document, FDataValidationContext& InOutContext)
 		{
 			using namespace Metasound;
+
+#if WITH_EDITORONLY_DATA
+			Frontend::FVersioningManager::Get().WaitUntilVersioningComplete(MetaSound);
+#endif // WITH_EDITORONLY_DATA
 
 			EDataValidationResult Result = EDataValidationResult::Valid;
 			if (Engine::GetEditorAssetValidationEnabled())
@@ -205,13 +318,15 @@ namespace Metasound::Engine
 				});
 			}
 
+			Result = CombineDataValidationResults(Result, AreAssetDependenciesReferenced(MetaSound, Document, InOutContext));
+
 			if (const FMetaSoundFrontendDocumentTemplate* DocTemplate = Document.Template.GetPtr())
 			{
 				FDocumentBuilderRegistry& BuilderRegistry = FDocumentBuilderRegistry::GetChecked();
 				UObject* MetaSoundObject = FAssetData(&MetaSound).GetAsset();
 				check(MetaSoundObject);
 				const UMetaSoundBuilderBase& Builder = BuilderRegistry.FindOrBeginBuilding(*MetaSoundObject);
-				CombineDataValidationResults(Result, DocTemplate->IsDataValid(Builder.GetConstBuilder(), InOutContext));
+				Result = CombineDataValidationResults(Result, DocTemplate->IsDataValid(Builder.GetConstBuilder(), InOutContext));
 			}
 			return Result;
 		}

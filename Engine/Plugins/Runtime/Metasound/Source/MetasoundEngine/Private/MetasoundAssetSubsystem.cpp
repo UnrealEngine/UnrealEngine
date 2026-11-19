@@ -196,27 +196,8 @@ namespace Metasound::Engine
 			}
 		}
 
-		bool bAddFromReferencedAssets = false;
-		const TSet<FString>& ReferencedAssetClassKeys = InAssetBase.GetReferencedAssetClassKeys();
-		for (const FString& KeyString : ReferencedAssetClassKeys)
-		{
-			FNodeRegistryKey RegistryKey;
-			const bool bIsKey = FNodeRegistryKey::Parse(KeyString, RegistryKey);
-			if (!bIsKey || !ContainsKey(FMetaSoundAssetKey(RegistryKey)))
-			{
-				UE_LOGF(LogMetaSound, Verbose, "Missing referenced class '%ls' asset entry.", *KeyString);
-				bAddFromReferencedAssets = true;
-			}
-		}
-
-		// All keys are loaded
-		if (!bAddFromReferencedAssets)
-		{
-			return false;
-		}
-
-		UE_LOGF(LogMetaSound, Verbose, "Attempting preemptive reference load...");
-
+		// Check objects, not serialized keys, which can be stale after a copy repoints the objects
+		bool bAddedReferences = false;
 		TArray<FMetasoundAssetBase*> ReferencedAssets = InAssetBase.GetReferencedAssets();
 		for (FMetasoundAssetBase* Asset : ReferencedAssets)
 		{
@@ -224,19 +205,21 @@ namespace Metasound::Engine
 			{
 				TScriptInterface<const IMetaSoundDocumentInterface> DocInterface = Asset->GetOwningAsset();
 				check(DocInterface.GetObject());
+				FVersioningManager::Get().WaitUntilSingleVersioningTaskComplete(*DocInterface.GetObject());
 				const FMetasoundFrontendDocument& RefDocument = DocInterface->GetConstDocument();
 				const FMetaSoundAssetKey ClassKey(RefDocument.RootGraph);
 				if (!ContainsKey(ClassKey))
 				{
-					UE_LOGF(LogMetaSound, Verbose,
-						"Preemptive load of class '%ls' due to early "
-							"registration request (asset scan likely not complete).",
-						*ClassKey.ToString());
+					UE_LOGF(LogMetaSound, Verbose, "Adding referenced class '%ls' missing from MetaSoundAsset registry.", *ClassKey.ToString());
 
 					UObject* MetaSoundObject = Asset->GetOwningAsset();
 					if (ensureAlways(MetaSoundObject))
 					{
-						AddOrUpdateFromObject(*MetaSoundObject);
+						const FMetaSoundAssetKey AddedKey = AddOrUpdateFromObject(*MetaSoundObject);
+						if (AddedKey.IsValid())
+						{
+							bAddedReferences = true;
+						}
 					}
 				}
 			}
@@ -246,7 +229,7 @@ namespace Metasound::Engine
 			}
 		}
 
-		return true;
+		return bAddedReferences;
 	}
 #endif // WITH_EDITORONLY_DATA
 
@@ -1151,7 +1134,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return bReferencesReplaced;
 	}
 
-	void FMetaSoundAssetManager::ReplaceReferencesInBatchDuplicates(const FDuplicatedObjects& InDuplicatedObjects) const
+	void FMetaSoundAssetManager::ReplaceReferencesInBatchDuplicates(const FDuplicatedObjects& InDuplicatedObjects)
 	{
 		using namespace Frontend;
 
@@ -1191,6 +1174,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 					OldKeyToNewKey.Add(OldKey, NewKey);
 					DuplicatedMetaSounds.Add(DuplicateObject);
+
+					// Non Referenceable copies are skipped by OnAssetAdded
+					// Add here so the object can be found during reference rebuild 
+					AddOrUpdateFromObject(*DuplicateObject);
 				}
 			}
 		}

@@ -64,6 +64,9 @@ namespace Metasound::Frontend
 		// Waits until the given MetaSound is finished asynchronously versioning.
 		UE_API void WaitUntilVersioningComplete(const UObject& InMetaSound) const;
 
+		// Waits for the given MetaSound's async versioning task if one is running; doesn't wait on its references.
+		UE_INTERNAL UE_API void WaitUntilSingleVersioningTaskComplete(const UObject& InMetaSound) const;
+
 	private:
 		// Versions Frontend Document. Called asynchronously while versioning asset.
 		bool VersionDocument(FMetaSoundFrontendDocumentBuilder& DocBuilder) const;

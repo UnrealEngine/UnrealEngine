@@ -103,8 +103,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// as opposed to individual duplicate (ex. multiple assets selected and duplicated via content browser - asset A references asset B, A' references B, B' is an orphan).
 		// Builds a batch-wide Old -> New class-key map from the MetaSound pairs in InDuplicatedObjects and applies it to every
 		// MetaSound duplicate so references between siblings point at the new copies, rather than the original references.
+		// Registers each duplicate with the asset manager first so sibling references resolve.
 		using FDuplicatedObjects = TArray<TMap<TSoftObjectPtr<UObject>, TSoftObjectPtr<UObject>>>;
-		UE_API void ReplaceReferencesInBatchDuplicates(const FDuplicatedObjects& InDuplicatedObjects) const;
+		UE_API void ReplaceReferencesInBatchDuplicates(const FDuplicatedObjects& InDuplicatedObjects);
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA

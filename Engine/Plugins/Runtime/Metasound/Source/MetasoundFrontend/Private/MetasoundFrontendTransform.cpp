@@ -687,7 +687,9 @@ namespace Metasound
 					FMetaSoundClassInfo RegistryClassInfo;
 					if (!ISearchEngine::Get().FindRegisteredClass(CurrentNodeClassKey.ClassName, CurrentNodeClassKey.Version.Major, RegistryClassInfo))
 					{
-						METASOUND_VERSIONING_LOGF(Error, "Failure Auto-Updating '%ls': Final node class '%ls' does not exist in the registry", *DebugAssetPath, *CurrentNodeClassKey.ToString());
+						const FMetasoundFrontendNode* Node = Graph.Nodes.FindByPredicate([&NodeID](const FMetasoundFrontendNode& InNode) { return InNode.GetID() == NodeID; });
+						const FString NodeName = Node ? Node->Name.ToString() : FString();
+						METASOUND_VERSIONING_LOGF(Error, "Failure Auto-Updating '%ls': Final node class '%ls' does not exist in the registry (node '%ls')", *DebugAssetPath, *CurrentNodeClassKey.ToString(), *NodeName);
 					}
 					bDidEdit |= bUpdated;
 				}	

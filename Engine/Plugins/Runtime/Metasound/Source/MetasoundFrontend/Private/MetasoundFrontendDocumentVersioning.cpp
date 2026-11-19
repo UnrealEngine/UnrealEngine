@@ -1480,8 +1480,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FVersioningManager::WaitUntilVersioningComplete(const UObject& InMetaSound) const
 	{
-		using namespace UE::Tasks;
-
 		// Async reference load must be waited for prior to versioning wait as this is a
 		// required step to kick off versioning for older assets with soft object references.
 		if (IMetaSoundAssetManager* AssetManager = IMetaSoundAssetManager::Get())
@@ -1491,6 +1489,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				AssetManager->WaitUntilAsyncLoadReferencedAssetsComplete(*MetaSoundAsset);
 			}
 		}
+
+		WaitUntilSingleVersioningTaskComplete(InMetaSound);
+	}
+
+	void FVersioningManager::WaitUntilSingleVersioningTaskComplete(const UObject& InMetaSound) const
+	{
+		using namespace UE::Tasks;
 
 		FTask TaskToWaitFor;
 		{
