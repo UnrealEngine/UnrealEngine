@@ -28,9 +28,13 @@ struct AUTORTFM_DISABLE FSampledFrame
 	// Do not retain VFrame; stack frames do not outlive the sample.
 	bool bIsNativeCall{false};
 	TArray<TWriteBarrier<VUniqueString>> Callstack;
-	TWriteBarrier<VProcedure> Procedure; // top frame, for bytecode samples (null for native)
-	uint32 BytecodeOffset{0};            // top frame PC offset within Procedure
+	TWriteBarrier<VProcedure> Procedure; // top frame; for native samples, the native call's caller, if known
+	uint32 BytecodeOffset{0};            // top frame PC, or the native call, within Procedure
 	uint64 Cycles{0};
+	// When the sampled context last entered the VM from the top level, as FPlatformTime::Cycles64().
+	uint64 RunningSinceCycles{0};
+	// How long the Sampling thread slept before requesting the sample, in cycles; 0 if it wasn't requested.
+	uint32 SleepCycles{0};
 	void MarkReferencedCells(FMarkStack& MarkStack)
 	{
 		MarkStack.Mark(Procedure.Get());
@@ -69,7 +73,11 @@ struct AUTORTFM_DISABLE FSamplingProfiler final : FRunnable
 	COREUOBJECT_API void Exit() override;
 	// ~FRunnable Interface
 
-	void Sample(FRunningContext Context);
+	// Samples the stack from the op the context's current interpreter is running.
+	void Sample(FRunningContext Context, uint32 SleepCycles);
+	// Samples the native call on top of the stack, as of Cycles, at its native frame's caller. Call only while no
+	// interpreter is current.
+	void SampleNativeCall(FRunningContext Context, uint32 SleepCycles, uint64 Cycles);
 	void ProcessSamples();
 	void MarkReferencedCells(FMarkStack&);
 
@@ -80,7 +88,7 @@ struct AUTORTFM_DISABLE FSamplingProfiler final : FRunnable
 
 	TArray<FSampledFrame> Samples; // Written by Sample() under SampleMutex
 
-	// Preallocated so Sample() avoids malloc while the sampled thread is stopped.
+	// Preallocated so Sample() and SampleNativeCall() avoid malloc while the sampled thread is stopped.
 	TArray<TWriteBarrier<VUniqueString>> NextSampleCallstackBuffer;
 
 	// Strings already declared to trace. Ids stay stable while a tail buffer exists.
@@ -88,7 +96,9 @@ struct AUTORTFM_DISABLE FSamplingProfiler final : FRunnable
 	TMap<VUniqueString*, uint32> TracedStringIds;
 
 	std::atomic<bool> bIsRunning = false;
-	std::atomic<bool> SampleRequested = false;
+	// Set before each sample request to how long the Sampling thread slept before it, in cycles. The thread that takes the
+	// sample exchanges it for 0.
+	std::atomic<uint32> SampleRequestSleepCycles = 0;
 	std::atomic<bool> bStopRequested = false;
 	std::atomic<bool> bPauseRequested = false;
 

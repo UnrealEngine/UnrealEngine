@@ -9,6 +9,8 @@
 #include "Async/UniqueLock.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/Fork.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "VerseVM/Inline/VVMContextImplInline.h"
@@ -84,17 +86,48 @@ UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Id)
 UE_TRACE_MINIMAL_EVENT_FIELD(UE::Trace::WideString, Name)
 UE_TRACE_MINIMAL_EVENT_END()
 
+// RunningSince: when the sampled context last entered the VM from the top level, in cycles. SleepGap: how long the
+// Sampling thread slept before requesting the sample, in cycles; 0 if it wasn't requested.
 UE_TRACE_MINIMAL_EVENT_BEGIN(Verse, BytecodeSample)
 UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycles)
 UE_TRACE_MINIMAL_EVENT_FIELD(uint32, BytecodeOffset)
 UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Line)
+UE_TRACE_MINIMAL_EVENT_FIELD(uint64, RunningSince)
+UE_TRACE_MINIMAL_EVENT_FIELD(uint32, SleepGap)
 UE_TRACE_MINIMAL_EVENT_FIELD(uint32[], Callstack)
 UE_TRACE_MINIMAL_EVENT_END()
 
+// Line: of the call into the native function, when known. RunningSince and SleepGap: as for BytecodeSample.
 UE_TRACE_MINIMAL_EVENT_BEGIN(Verse, NativeSample)
 UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycles)
+UE_TRACE_MINIMAL_EVENT_FIELD(uint32, BytecodeOffset)
+UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Line)
+UE_TRACE_MINIMAL_EVENT_FIELD(uint64, RunningSince)
+UE_TRACE_MINIMAL_EVENT_FIELD(uint32, SleepGap)
 UE_TRACE_MINIMAL_EVENT_FIELD(uint32[], Callstack)
 UE_TRACE_MINIMAL_EVENT_END()
+
+// The sleep is traced as a 32-bit cycle count, saturated: that covers seconds even with a 1 GHz clock.
+AUTORTFM_DISABLE static uint32 SaturateCycles(uint64 Cycles)
+{
+	return static_cast<uint32>(FMath::Min<uint64>(Cycles, MAX_uint32));
+}
+
+// The computation watchdog's start time, FPlatformTime::Seconds() when the context last entered the VM from the top
+// level, as a Cycles64() time no later than Cycles.
+AUTORTFM_DISABLE static uint64 GetRunningSinceCycles(const std::atomic<double>& WatchdogStartTime, uint64 Cycles)
+{
+	const double StartSeconds = WatchdogStartTime.load(std::memory_order_relaxed);
+	if (StartSeconds == 0.0)
+	{
+		return Cycles;
+	}
+
+	// StartSeconds comes from FPlatformTime::Seconds(); remove its platform offset and round to the nearest cycle.
+	const double StartSecondsNoOffset = FMath::Max(StartSeconds - FPlatformTime::GetSecondsTimeOffset(), 0.0);
+	const uint64 StartCycles = static_cast<uint64>(StartSecondsNoOffset / FPlatformTime::GetSecondsPerCycle64() + 0.5);
+	return FMath::Min(StartCycles, Cycles);
+}
 
 // The trace channel toggle can set this at runtime while VM threads read it.
 // The lock is cheap enough because the interpreter only reads it on the handshake slow path.
@@ -304,7 +337,10 @@ uint32 FSamplingProfiler::Run()
 				continue;
 			}
 
+			const uint64 SleepStartCycles = FPlatformTime::Cycles64();
 			FPlatformProcess::Sleep(1.0f / 1000.0f);
+			// Only the sleep: a wait below for a context that had left the VM isn't time it ran Verse unsampled.
+			const uint32 SleepCycles = FMath::Max(SaturateCycles(FPlatformTime::Cycles64() - SleepStartCycles), 1u);
 
 			VVM_PROFILE_SAMPLE();
 			if (!IsVerseTraceEnabled())
@@ -329,7 +365,7 @@ uint32 FSamplingProfiler::Run()
 						UE::TUniqueLock Lock(SampleMutex);
 						NextSampleCallstackBuffer.Reserve(ExpectedMaxCallstackDepth);
 					}
-					SampleRequested.store(true, std::memory_order_seq_cst);
+					SampleRequestSleepCycles.store(SleepCycles, std::memory_order_seq_cst);
 					FRunningContext LiveContext(Impl, EIsInHandshake::No);
 					Context.PairHandshake(LiveContext, [](FHandshakeContext HandshakeContext) {});
 				}
@@ -362,36 +398,12 @@ void FSamplingProfiler::Exit()
 	bThreadExited.store(true, std::memory_order_release);
 }
 
-void FSamplingProfiler::Sample(FRunningContext Context)
+AUTORTFM_DISABLE static TArray<TWriteBarrier<VUniqueString>> CollectCallstack(FSamplingProfiler& Profiler, FRunningContext Context)
 {
-	if (!IsVerseTraceEnabled())
-	{
-		return;
-	}
-
-	FOp* PC = nullptr;
-	VFrame* Frame = nullptr;
-	VTask* Task = nullptr;
-	Context.GetCurrentPC(PC, Frame, Task);
-	if (PC == &StopInterpreterSentry || Frame == VHeapFrame::GlobalEmptyFrame.Get())
-	{
-		// Top-level task wrap-up: State.Frame is GlobalEmptyFrame and the only
-		// native frame is the EnterVM root with Callee=null, which would produce an
-		// empty callstack. Drop the sample.
-		return;
-	}
-
-	const bool bIsNativeCall = !!Context.NativeFrame()->Callee;
-
-	if (!bIsNativeCall && !Frame)
-	{
-		return;
-	}
-
 	TArray<TWriteBarrier<VUniqueString>> Callstack;
 	{
-		UE::TUniqueLock Lock(SampleMutex);
-		Callstack = MoveTemp(NextSampleCallstackBuffer);
+		UE::TUniqueLock Lock(Profiler.SampleMutex);
+		Callstack = MoveTemp(Profiler.NextSampleCallstackBuffer);
 	}
 	Context.WalkCallstack([&Callstack](VValue Callee, FOp*, VFrame* Frame) {
 		if (VProcedure* Procedure = Callee.DynamicCast<VProcedure>())
@@ -410,23 +422,89 @@ void FSamplingProfiler::Sample(FRunningContext Context)
 		}
 		return false;
 	});
+	return Callstack;
+}
+
+// The procedure of the native frame's caller, with the bytecode offset of its CallerPC in OutBytecodeOffset, or null if
+// CallerPC isn't in that procedure.
+AUTORTFM_DISABLE static VProcedure* FindNativeCallLine(const FNativeFrame& NativeFrame, uint32& OutBytecodeOffset)
+{
+	VFrame* CallerFrame = NativeFrame.CallerFrame;
+	if (!CallerFrame || !CallerFrame->Procedure)
+	{
+		return nullptr;
+	}
+	VProcedure* Procedure = CallerFrame->Procedure.Get();
+	const FOp* CallerPC = NativeFrame.CallerPC;
+	if (CallerPC < Procedure->GetOpsBegin() || CallerPC >= Procedure->GetOpsEnd())
+	{
+		return nullptr;
+	}
+	OutBytecodeOffset = Procedure->BytecodeOffset(*CallerPC);
+	return Procedure;
+}
+
+void FSamplingProfiler::Sample(FRunningContext Context, uint32 SleepCycles)
+{
+	if (!IsVerseTraceEnabled())
+	{
+		return;
+	}
+
+	FOp* PC = nullptr;
+	VFrame* Frame = nullptr;
+	VTask* Task = nullptr;
+	Context.GetCurrentPC(PC, Frame, Task);
+	if (!Frame || PC == &StopInterpreterSentry || Frame == VHeapFrame::GlobalEmptyFrame.Get())
+	{
+		// Top-level task wrap-up: State.Frame is GlobalEmptyFrame and the only
+		// native frame is the EnterVM root with Callee=null, which would produce an
+		// empty callstack. Drop the sample.
+		return;
+	}
+
+	// Before walking the stack, which takes time.
+	const uint64 Cycles = FPlatformTime::Cycles64();
+	TArray<TWriteBarrier<VUniqueString>> Callstack = CollectCallstack(*this, Context);
 
 	// Do not retain Frame; stack frames do not outlive the sample.
-	VProcedure* TopProcedure = nullptr;
-	uint32 BytecodeOffset = 0;
-	if (!bIsNativeCall)
-	{
-		TopProcedure = Frame->Procedure.Get();
-		BytecodeOffset = TopProcedure->BytecodeOffset(*PC);
-	}
+	VProcedure* Procedure = Frame->Procedure.Get();
+	const uint32 BytecodeOffset = Procedure->BytecodeOffset(*PC);
 
 	UE::TUniqueLock Lock(SampleMutex);
 	Samples.Add(FSampledFrame{
-		.bIsNativeCall = bIsNativeCall,
+		.bIsNativeCall = false,
 		.Callstack = MoveTemp(Callstack),
-		.Procedure = {Context, TopProcedure},
+		.Procedure = {Context, Procedure},
 		.BytecodeOffset = BytecodeOffset,
-		.Cycles = FPlatformTime::Cycles64(),
+		.Cycles = Cycles,
+		.RunningSinceCycles = GetRunningSinceCycles(Context.GetImpl()->StartTime, Cycles),
+		.SleepCycles = SleepCycles,
+	});
+}
+
+void FSamplingProfiler::SampleNativeCall(FRunningContext Context, uint32 SleepCycles, uint64 Cycles)
+{
+	if (!IsVerseTraceEnabled())
+	{
+		return;
+	}
+
+	TArray<TWriteBarrier<VUniqueString>> Callstack = CollectCallstack(*this, Context);
+
+	// Do not retain the caller's frame; stack frames do not outlive the sample.
+	uint32 LineBytecodeOffset = 0;
+	VProcedure* LineProcedure = FindNativeCallLine(*Context.NativeFrame(), LineBytecodeOffset);
+
+	UE::TUniqueLock Lock(SampleMutex);
+	Samples.Add(FSampledFrame{
+		.bIsNativeCall = true,
+		.Callstack = MoveTemp(Callstack),
+		.Procedure = {Context, LineProcedure},
+		.BytecodeOffset = LineBytecodeOffset,
+		.Cycles = Cycles,
+		.RunningSinceCycles = GetRunningSinceCycles(Context.GetImpl()->StartTime, Cycles),
+		.SleepCycles = SleepCycles,
 	});
 }
 
@@ -492,8 +570,17 @@ void FSamplingProfiler::ProcessSamples()
 
 		if (Sample.bIsNativeCall)
 		{
+			const FLocation* Location = nullptr;
+			if (VProcedure* Procedure = Sample.Procedure.Get())
+			{
+				Location = Procedure->GetLocation(Sample.BytecodeOffset);
+			}
 			UE_TRACE_MINIMAL_LOG(Verse, NativeSample, VerseChannel)
 				<< NativeSample.Cycles(Sample.Cycles)
+				<< NativeSample.BytecodeOffset(Sample.BytecodeOffset)
+				<< NativeSample.Line(Location ? Location->Line : 0u)
+				<< NativeSample.RunningSince(Sample.RunningSinceCycles)
+				<< NativeSample.SleepGap(Sample.SleepCycles)
 				<< NativeSample.Callstack(CallstackIds.GetData(), CallstackIds.Num());
 		}
 		else if (VProcedure* Procedure = Sample.Procedure.Get())
@@ -503,6 +590,8 @@ void FSamplingProfiler::ProcessSamples()
 				<< BytecodeSample.Cycles(Sample.Cycles)
 				<< BytecodeSample.BytecodeOffset(Sample.BytecodeOffset)
 				<< BytecodeSample.Line(Location ? Location->Line : 0u)
+				<< BytecodeSample.RunningSince(Sample.RunningSinceCycles)
+				<< BytecodeSample.SleepGap(Sample.SleepCycles)
 				<< BytecodeSample.Callstack(CallstackIds.GetData(),
 					   CallstackIds.Num());
 		}

@@ -490,6 +490,49 @@ AUTORTFM_DISABLE bool ShouldTrace(VProcedure& Procedure)
 	return false;
 }
 
+#if UE_TRACE_MINIMAL_ENABLED
+// Acknowledges pending handshakes and, if a sample was requested, samples the native call on top of the stack. Does
+// nothing unless a native function is on top of the stack, i.e. no interpreter is current and the native frame has a
+// callee: otherwise the handshake is left to the next op.
+AUTORTFM_DISABLE V_COLD FORCENOINLINE static void HandleNativeCallHandshake(FRunningContext Context)
+{
+	FOp* PC = nullptr;
+	VFrame* Frame = nullptr;
+	VTask* Task = nullptr;
+	Context.GetCurrentPC(PC, Frame, Task);
+	if (PC || !Context.NativeFrame()->Callee)
+	{
+		return;
+	}
+
+	// Before acknowledging, which can wait on a stop request: the sample is of the moment the native function returned
+	// or entered Verse.
+	const uint64 Cycles = FPlatformTime::Cycles64();
+	Context.CheckForHandshake([&] {
+		if (FSamplingProfiler* Sampler = GetRunningSamplingProfiler())
+		{
+			if (const uint32 SleepCycles = Sampler->SampleRequestSleepCycles.exchange(0, std::memory_order_relaxed))
+			{
+				Sampler->SampleNativeCall(Context, SleepCycles, Cycles);
+			}
+		}
+	});
+}
+#endif
+
+// Answers a sample request at a native call boundary: see HandleNativeCallHandshake(). Before a native function calls
+// back into Verse, call this before constructing the FInterpreter, which takes the native function's place on top of
+// the stack. Only sampling needs these checks, so they compile out without trace.
+AUTORTFM_DISABLE V_FORCEINLINE static void CheckForNativeCallHandshake(FRunningContext Context)
+{
+#if UE_TRACE_MINIMAL_ENABLED
+	if (UNLIKELY(Context.NeedsHandshake()))
+	{
+		HandleNativeCallHandshake(Context);
+	}
+#endif
+}
+
 class AUTORTFM_DISABLE FInterpreter
 {
 	FRunningContext Context;
@@ -2772,18 +2815,9 @@ class AUTORTFM_DISABLE FInterpreter
 			State.PC,
 			State.Frame,
 			[&] {
-				Context.CheckForHandshake([&] {
-					if (FSamplingProfiler* Sampler = GetRunningSamplingProfiler())
-					{
-						bool bExpected = true;
-						if (Sampler->SampleRequested.compare_exchange_weak(bExpected, false, std::memory_order_relaxed))
-						{
-							// We have sample here to know when we are in a native func
-							Sampler->Sample(Context);
-						}
-					}
-				});
-				return NativeProcedure->CallThunk(Context, Self, Args);
+				FNativeCallResult NativeResult = NativeProcedure->CallThunk(Context, Self, Args);
+				CheckForNativeCallHandshake(Context);
+				return NativeResult;
 			});
 
 		EscapeFailureContextIfCapturedByNative(Result.Kind);
@@ -4955,10 +4989,9 @@ class AUTORTFM_DISABLE FInterpreter
 
 		if (FSamplingProfiler* Sampler = GetRunningSamplingProfiler())
 		{
-			bool bExpected = true;
-			if (Sampler->SampleRequested.compare_exchange_weak(bExpected, false, std::memory_order_relaxed))
+			if (const uint32 SleepCycles = Sampler->SampleRequestSleepCycles.exchange(0, std::memory_order_relaxed))
 			{
-				Sampler->Sample(Context);
+				Sampler->Sample(Context, SleepCycles);
 			}
 		}
 	}
@@ -6826,6 +6859,7 @@ public:
 		FNativeFrame* NativeFrame = Context.NativeFrame();
 		V_DIE_UNLESS(NativeFrame);
 
+		CheckForNativeCallHandshake(Context);
 		FInterpreter Interpreter(
 			Context,
 			FExecutionState(Procedure.GetOpsBegin(), Frame),
@@ -6886,6 +6920,7 @@ public:
 				return {RaiseStackOverflow(Context), *Task};
 			}
 
+			CheckForNativeCallHandshake(Context);
 			FInterpreter Interpreter(
 				Context,
 				FExecutionState(Procedure->GetOpsBegin(), Frame),
@@ -6929,7 +6964,10 @@ public:
 				NativeCallee,
 				CallerSpec.PC,
 				CallerSpec.Frame,
-				[&] { Result = NativeCallee->CallThunk(Context, Function.Self.Get(), Args).Kind; });
+				[&] {
+					Result = NativeCallee->CallThunk(Context, Function.Self.Get(), Args).Kind;
+					CheckForNativeCallHandshake(Context);
+				});
 		}
 
 		if (ShouldTrace())
@@ -6972,6 +7010,7 @@ public:
 			Task.AwaitPC = AwaitPC;
 		}
 
+		CheckForNativeCallHandshake(Context);
 		FInterpreter Interpreter(
 			Context,
 			FExecutionState{Task.ResumePC, Task.ResumeFrame.Get()},
@@ -7037,6 +7076,7 @@ public:
 
 		Task.Resume(Context);
 
+		CheckForNativeCallHandshake(Context);
 		FInterpreter Interpreter(
 			Context,
 			FExecutionState(Task.ResumePC, Task.ResumeFrame.Get()),

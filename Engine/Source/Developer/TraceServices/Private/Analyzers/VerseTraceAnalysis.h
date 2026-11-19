@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/StringView.h"
 
@@ -32,6 +33,36 @@ public:
 	virtual void OnAnalysisEnd() override;
 	virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override;
 
+	struct FSampleTiming
+	{
+		double Time = 0.0;
+		// How long the Sampling thread slept before requesting the sample; 0 if it wasn't requested.
+		double SleepGap = 0.0;
+		// When the sampled context last entered the VM from the top level, if bHasRunningSince.
+		double RunningSinceTime = 0.0;
+		// False in traces without the RunningSince field.
+		bool bHasRunningSince = false;
+	};
+
+	struct FSampleGap
+	{
+		double PreviousEndTime = 0.0;
+		double NextStartTime = 0.0;
+		// Nothing is drawn between the two, so their stacks can share events.
+		bool bShareStack = false;
+	};
+
+	// Where the previous sample ends and the next one starts; Previous is null for the first sample. A sample ends at its
+	// time and starts at the previous sample if its context has run Verse since before then. Otherwise it starts when its
+	// context started running Verse or one sleep before its time, whichever is earlier, and never before the previous
+	// sample or the start of the trace: a sample in a short run of Verse stands for about the time between requests, and
+	// a long native call at the start of a run is drawn whole.
+	static FSampleGap ComputeSampleGap(const FSampleTiming* Previous, const FSampleTiming& Next);
+	static double ComputeLastSampleEndTime(const FSampleTiming& Last);
+
+	// How many outer frames two consecutive samples that share a stack have in common.
+	static int32 ComputeSharedStackSize(TArrayView<const uint32> PreviousStack, TArrayView<const uint32> NextStack);
+
 private:
 	uint32 GetOrAddVerseTimerId(uint32 StringId);
 	uint32 GetVerseBytecodeTimerId();
@@ -42,7 +73,7 @@ private:
 	FTimingProfilerProvider& TimingProfilerProvider;
 
 	TArray<uint32> LastSampleStack;
-	double LastSampleTime = 0.0;
+	FSampleTiming LastSample;
 	uint32 NumSamples = 0;
 	int32 MaxStackSize = 0;
 
@@ -51,6 +82,7 @@ private:
 	uint32 NativeTimerId = 0;
 	uint32 NumVerseTimers = 0;
 
+	// Width of a sample in traces that don't carry RunningSince.
 	static constexpr double MaxSampleDuration = 0.002; // 2ms
 	static constexpr FStringView UnknownTimerName = TEXTVIEW("<unknown>");
 };

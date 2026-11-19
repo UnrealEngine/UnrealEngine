@@ -47,4 +47,28 @@ assert:
         SamplerNativeSpawnRunner(X)
     X.Contents > 0
 
+SamplerNativeStall(Out:int_ref)<suspends>:void =
+    for (K := 1..100):
+        ProfUtils.SpinMicroseconds(2000)
+    set Out.Contents = 1
+
+# Native calls: samples taken while SpinMicroseconds runs should be answered when it returns and report it
+assert:
+    X := int_ref{}
+    spawn:
+        SamplerNativeStall(X)
+    X.Contents > 0
+
+SamplerLongNativeCall(Out:int_ref)<suspends>:void =
+    for (K := 1..5):
+        ProfUtils.SpinMicroseconds(20000)
+    set Out.Contents = 1
+
+# Native calls longer than the sampling interval: each sample should account for nearly its whole 20ms call
+assert:
+    X := int_ref{}
+    spawn:
+        SamplerLongNativeCall(X)
+    X.Contents > 0
+
 }

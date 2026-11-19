@@ -41,7 +41,7 @@ void FVerseAnalyzer::OnAnalysisEnd()
 	{
 		FAnalysisSessionEditScope _(Session);
 		IEditableTimeline<FTimingProfilerEvent>* Timeline = TimingProfilerProvider.GetVerseEditableTimeline();
-		const double EndTime = LastSampleTime + MaxSampleDuration / 2.0;
+		const double EndTime = ComputeLastSampleEndTime(LastSample);
 		if (Timeline)
 		{
 			const int32 LastSampleStackSize = LastSampleStack.Num();
@@ -113,7 +113,7 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 	{
 		const auto& EventData = Context.EventData;
 		uint64 Cycles = EventData.GetValue<uint64>("Cycles");
-		double Time = Cycles != 0 ? Context.EventTime.AsSeconds(Cycles) : LastSampleTime + MaxSampleDuration / 2;
+		double Time = Cycles != 0 ? Context.EventTime.AsSeconds(Cycles) : LastSample.Time + MaxSampleDuration / 2;
 		TArrayView<const uint32> CallstackData = EventData.GetArrayView<uint32>("Callstack");
 
 		TArray<uint32> Callstack;
@@ -160,30 +160,20 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 		}
 
 		// Ensure monotonic increase of time values.
-		if (!ensure(Time >= LastSampleTime))
+		if (!ensure(Time >= LastSample.Time))
 		{
-			UE_LOGF(LogTraceServices, Warning, "[Verse] Time should increase monotonically (Time=%f < %f)!", Time, LastSampleTime);
-			Time = LastSampleTime;
+			UE_LOGF(LogTraceServices, Warning, "[Verse] Time should increase monotonically (Time=%f < %f)!", Time, LastSample.Time);
+			Time = LastSample.Time;
 		}
 
-		const double LastSampleEndTime = LastSampleTime + MaxSampleDuration / 2;
-		const double CurrentSampleStartTime = FMath::Max(0.0, Time - MaxSampleDuration / 2);
-
-		constexpr double Tolerance = 0.5; // 50%; i.e. 1ms for 2ms intervals
-
-		int32 StartNewStackIndex = 0;
-		if (CurrentSampleStartTime - MaxSampleDuration * Tolerance <= LastSampleEndTime)
-		{
-			for (int32 StackIndex = 0; StackIndex < LastSampleStackSize; ++StackIndex)
-			{
-				if ((StackIndex >= NewSampleStackSize) ||
-					(Callstack[StackIndex] != LastSampleStack[StackIndex]))
-				{
-					break;
-				}
-				StartNewStackIndex = StackIndex + 1;
-			}
-		}
+		FSampleTiming Sample;
+		Sample.Time = Time;
+		Sample.SleepGap = Context.EventTime.AsSecondsAbsolute(EventData.GetValue<uint32>("SleepGap", 0));
+		const uint64 RunningSinceCycles = EventData.GetValue<uint64>("RunningSince", 0);
+		Sample.bHasRunningSince = (RunningSinceCycles != 0);
+		Sample.RunningSinceTime = Sample.bHasRunningSince ? Context.EventTime.AsSeconds(RunningSinceCycles) : 0.0;
+		const FSampleGap Gap = ComputeSampleGap(NumSamples > 0 ? &LastSample : nullptr, Sample);
+		const int32 StartNewStackIndex = Gap.bShareStack ? ComputeSharedStackSize(LastSampleStack, Callstack) : 0;
 
 		{
 			FAnalysisSessionEditScope _(Session);
@@ -196,9 +186,8 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 			IEditableTimeline<FTimingProfilerEvent>* Timeline = TimingProfilerProvider.GetVerseEditableTimeline();
 			if (Timeline)
 			{
-				const double MidTime = (LastSampleTime + Time) / 2.0;
-				const double EndTime = FMath::Min(LastSampleEndTime, MidTime);
-				const double StartTime = FMath::Max(CurrentSampleStartTime, MidTime);
+				const double EndTime = Gap.PreviousEndTime;
+				const double StartTime = Gap.NextStartTime;
 
 				for (int32 StackIndex = StartNewStackIndex; StackIndex < LastSampleStackSize; ++StackIndex)
 				{
@@ -215,7 +204,7 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 					Event.TimerIndex = GetOrAddVerseTimerId(Callstack[StackIndex]);
 					Timeline->AppendBeginEvent(StartTime, Event);
 				}
-				if (RouteId == RouteId_BytecodeSample)
+				if (RouteId == RouteId_BytecodeSample || Line != 0)
 				{
 					TArray<uint8> CborData;
 					{
@@ -229,8 +218,9 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 						CborWriter.WriteValue((int64)Line);
 					}
 
+					const uint32 MarkerTimerId = (RouteId == RouteId_BytecodeSample) ? GetVerseBytecodeTimerId() : GetVerseNativeTimerId();
 					FTimingProfilerEvent Event;
-					Event.TimerIndex = TimingProfilerProvider.AddMetadata(GetVerseBytecodeTimerId(), MoveTemp(CborData));
+					Event.TimerIndex = TimingProfilerProvider.AddMetadata(MarkerTimerId, MoveTemp(CborData));
 					Timeline->AppendBeginEvent(StartTime, Event);
 				}
 				else
@@ -253,13 +243,60 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 			LastSampleStack.Push(Callstack[StackIndex]);
 		}
 
-		LastSampleTime = Time;
+		LastSample = Sample;
 		NumSamples++;
 		break;
 	}
 	} // switch (RouteId)
 
 	return true;
+}
+
+int32 FVerseAnalyzer::ComputeSharedStackSize(TArrayView<const uint32> PreviousStack, TArrayView<const uint32> NextStack)
+{
+	const int32 MaxSharedStackSize = FMath::Min(PreviousStack.Num(), NextStack.Num());
+	int32 SharedStackSize = 0;
+	while (SharedStackSize < MaxSharedStackSize && NextStack[SharedStackSize] == PreviousStack[SharedStackSize])
+	{
+		++SharedStackSize;
+	}
+	return SharedStackSize;
+}
+
+FVerseAnalyzer::FSampleGap FVerseAnalyzer::ComputeSampleGap(const FSampleTiming* Previous, const FSampleTiming& Next)
+{
+	FSampleGap Gap;
+	if (!Next.bHasRunningSince)
+	{
+		constexpr double HalfDuration = MaxSampleDuration / 2.0;
+		constexpr double Tolerance = 0.5; // 50%; i.e. 1ms for 2ms intervals
+		const double PreviousTime = Previous ? Previous->Time : 0.0;
+		const double MidTime = (PreviousTime + Next.Time) / 2.0;
+		const double UsualEndTime = PreviousTime + HalfDuration;
+		const double UsualStartTime = FMath::Max(0.0, Next.Time - HalfDuration);
+		Gap.PreviousEndTime = FMath::Min(UsualEndTime, MidTime);
+		Gap.NextStartTime = FMath::Max(UsualStartTime, MidTime);
+		Gap.bShareStack = UsualStartTime - MaxSampleDuration * Tolerance <= UsualEndTime;
+		return Gap;
+	}
+
+	const double OneSleepEarlierTime = Next.Time - Next.SleepGap;
+	if (!Previous)
+	{
+		Gap.NextStartTime = FMath::Max(FMath::Min(Next.RunningSinceTime, OneSleepEarlierTime), 0.0);
+		Gap.PreviousEndTime = Gap.NextStartTime;
+		return Gap;
+	}
+
+	Gap.PreviousEndTime = Previous->Time;
+	Gap.NextStartTime = FMath::Clamp(FMath::Min(Next.RunningSinceTime, OneSleepEarlierTime), Previous->Time, Next.Time);
+	Gap.bShareStack = (Gap.NextStartTime == Previous->Time);
+	return Gap;
+}
+
+double FVerseAnalyzer::ComputeLastSampleEndTime(const FSampleTiming& Last)
+{
+	return Last.bHasRunningSince ? Last.Time : Last.Time + MaxSampleDuration / 2.0;
 }
 
 uint32 FVerseAnalyzer::GetOrAddVerseTimerId(uint32 StringId)

@@ -7,6 +7,8 @@
 #include "Containers/Set.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
@@ -33,12 +35,19 @@ public:
         uint64 Cycles;
         uint32 BytecodeOffset;
         uint32 Line;
+        uint64 RunningSince;
+        uint32 SleepGap; // cycles
         TArray<uint32> Callstack;
     };
 
     struct FNativeSample
     {
         uint64 Cycles;
+        uint32 Line;
+        uint64 RunningSince;
+        uint32 SleepGap; // cycles
+        // Cycles of the sample traced before this one, of either kind; 0 for the first.
+        uint64 PreviousCycles;
         TArray<uint32> Callstack;
     };
 
@@ -46,6 +55,7 @@ public:
     TArray<FBytecodeSample> BytecodeSamples;
     TArray<FNativeSample> NativeSamples;
     TMap<uint32, FString> StringIdToName;
+    uint64 LastSampleCycles = 0;
 
     // IAnalyzer interface
     void OnAnalysisBegin(const FOnAnalysisContext& Context) override;
@@ -87,16 +97,24 @@ bool FSamplingProfilerTestAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const 
         Sample.Cycles = EventData.GetValue<uint64>("Cycles");
         Sample.BytecodeOffset = EventData.GetValue<uint32>("BytecodeOffset");
         Sample.Line = EventData.GetValue<uint32>("Line");
+        Sample.RunningSince = EventData.GetValue<uint64>("RunningSince");
+        Sample.SleepGap = EventData.GetValue<uint32>("SleepGap");
         TArrayView<const uint32> Callstack = EventData.GetArrayView<uint32>("Callstack");
         Sample.Callstack.Append(Callstack.GetData(), Callstack.Num());
+        LastSampleCycles = Sample.Cycles;
         BytecodeSamples.Add(MoveTemp(Sample));
         break;
     }
     case RouteId_NativeSample: {
         FNativeSample Sample;
         Sample.Cycles = EventData.GetValue<uint64>("Cycles");
+        Sample.Line = EventData.GetValue<uint32>("Line");
+        Sample.RunningSince = EventData.GetValue<uint64>("RunningSince");
+        Sample.SleepGap = EventData.GetValue<uint32>("SleepGap");
+        Sample.PreviousCycles = LastSampleCycles;
         TArrayView<const uint32> Callstack = EventData.GetArrayView<uint32>("Callstack");
         Sample.Callstack.Append(Callstack.GetData(), Callstack.Num());
+        LastSampleCycles = Sample.Cycles;
         NativeSamples.Add(MoveTemp(Sample));
         break;
     }
@@ -118,6 +136,13 @@ static constexpr const TCHAR* NativeSamplesExist = TEXT("Native samples exist");
 static constexpr const TCHAR* NonNativeLoopIncludesOuter =
     TEXT("Non-native loop (sync): inner samples include outer frame");
 static constexpr const TCHAR* NativeLoopIncludesOuter = TEXT("Native loop (spawn): inner samples include outer frame");
+static constexpr const TCHAR* NativeCallSampledAtReturn =
+    TEXT("Native calls: samples are answered when the native function returns, in the same run as the sample before");
+static constexpr const TCHAR* LongNativeCallCovered =
+    TEXT("Native call longer than the sampling interval: each sample accounts for nearly the whole call");
+static constexpr const TCHAR* SampleTimingMatchesClock =
+    TEXT("Sleep gap and running-since time are in the samples' clock: about a millisecond's sleep, runs start before "
+         "their samples");
 } // namespace TestNames
 
 // ===== Test Groups =====
@@ -148,6 +173,9 @@ static const TMap<FString, TSet<FString>>& GetTestGroups()
               {
                   TestNames::NonNativeLoopIncludesOuter,
                   TestNames::NativeLoopIncludesOuter,
+                  TestNames::NativeCallSampledAtReturn,
+                  TestNames::LongNativeCallCovered,
+                  TestNames::SampleTimingMatchesClock,
               });
 
         return M;
@@ -431,6 +459,97 @@ int32 FSamplingProfilerTestRunner::VerifySamplingProfilerTrace(const FString& Tr
 
     Runner.Test(TestNames::NativeLoopIncludesOuter, [&](FString& Detail) {
         return CheckInnerIncludesOuter(Detail, TEXT("SamplerNativeLoop"), TEXT("SamplerNativeSpawnRunner"));
+    });
+
+    using FNativeSample = FSamplingProfilerTestAnalyzer::FNativeSample;
+
+    // The caller does little besides native spins, so nearly every sample in it should be answered when a spin returns,
+    // name the native function innermost and carry the call's line. Accepted when Check also holds for the sample.
+    auto CheckSpinSamples = [&Analyzer](FString& Detail,
+                                        const FString& CallerFunc,
+                                        TFunctionRef<bool(const FNativeSample&)> Check) -> bool {
+        int32 CallerSamples = 0;
+        int32 AcceptedSamples = 0;
+        for (const FSamplingProfilerTestAnalyzer::FBytecodeSample& S : Analyzer.BytecodeSamples)
+        {
+            if (CallstackContainsFunction(S.Callstack, Analyzer.StringIdToName, CallerFunc))
+            {
+                ++CallerSamples;
+            }
+        }
+        for (const FSamplingProfilerTestAnalyzer::FNativeSample& S : Analyzer.NativeSamples)
+        {
+            if (!CallstackContainsFunction(S.Callstack, Analyzer.StringIdToName, CallerFunc))
+            {
+                continue;
+            }
+            ++CallerSamples;
+            const FString* Innermost = S.Callstack.Num() > 0 ? Analyzer.StringIdToName.Find(S.Callstack[0]) : nullptr;
+            if (Innermost && Innermost->Contains(TEXT("SpinMicroseconds")) && S.Line > 0 && S.SleepGap > 0 && Check(S))
+            {
+                ++AcceptedSamples;
+            }
+        }
+        Detail = FString::Printf(TEXT("%d of %d samples"), AcceptedSamples, CallerSamples);
+        return CallerSamples > 0 && AcceptedSamples * 10 >= CallerSamples * 8;
+    };
+
+    // The trace was written by this process, so its cycles are FPlatformTime's.
+    auto ToMicroseconds = [](uint64 Cycles) { return FPlatformTime::ToSeconds64(Cycles) * 1.0e6; };
+
+    // Each assert enters the VM from the top level, so the run started within the assert's 200 ms of spins: a
+    // RunningSince converted too early fails the second bound.
+    Runner.Test(TestNames::NativeCallSampledAtReturn, [&CheckSpinSamples, &ToMicroseconds](FString& Detail) {
+        return CheckSpinSamples(Detail, TEXT("SamplerNativeStall"), [&ToMicroseconds](const FNativeSample& S) {
+            return S.RunningSince <= S.PreviousCycles && ToMicroseconds(S.Cycles - S.RunningSince) <= 1'000'000.0;
+        });
+    });
+
+    // Starts each sample where FVerseAnalyzer::ComputeSampleGap does, which for a 20 ms spin should cover nearly the
+    // whole call.
+    Runner.Test(TestNames::LongNativeCallCovered, [&CheckSpinSamples, &ToMicroseconds](FString& Detail) {
+        return CheckSpinSamples(Detail, TEXT("SamplerLongNativeCall"), [&ToMicroseconds](const FNativeSample& S) {
+            const uint64 OneSleepEarlierCycles = S.Cycles - FMath::Min<uint64>(S.SleepGap, S.Cycles);
+            const uint64 StartCycles =
+                FMath::Clamp(FMath::Min(S.RunningSince, OneSleepEarlierCycles), S.PreviousCycles, S.Cycles);
+            return ToMicroseconds(S.Cycles - StartCycles) >= 18'000.0;
+        });
+    });
+
+    // The analyzer reads SleepGap as a duration in the samples' clock, so a unit change in the runtime fails the sleep
+    // bounds.
+    Runner.Test(TestNames::SampleTimingMatchesClock, [&Analyzer, &ToMicroseconds](FString& Detail) {
+        TArray<double> SleepMicroseconds;
+        int32 BadRunningSince = 0;
+        auto CheckSample = [&SleepMicroseconds, &BadRunningSince, &ToMicroseconds](uint64 Cycles, uint64 RunningSince,
+                                                                                   uint32 SleepGap) {
+            if (RunningSince == 0 || RunningSince > Cycles)
+            {
+                ++BadRunningSince;
+            }
+            if (SleepGap > 0)
+            {
+                SleepMicroseconds.Add(ToMicroseconds(SleepGap));
+            }
+        };
+        for (const FSamplingProfilerTestAnalyzer::FBytecodeSample& S : Analyzer.BytecodeSamples)
+        {
+            CheckSample(S.Cycles, S.RunningSince, S.SleepGap);
+        }
+        for (const FNativeSample& S : Analyzer.NativeSamples)
+        {
+            CheckSample(S.Cycles, S.RunningSince, S.SleepGap);
+        }
+        if (SleepMicroseconds.Num() == 0)
+        {
+            Detail = TEXT("No requested samples");
+            return false;
+        }
+        SleepMicroseconds.Sort();
+        const double MedianSleepMicroseconds = SleepMicroseconds[SleepMicroseconds.Num() / 2];
+        Detail = FString::Printf(TEXT("Median sleep %.0f us over %d samples, %d samples with a bad running-since time"),
+                                 MedianSleepMicroseconds, SleepMicroseconds.Num(), BadRunningSince);
+        return BadRunningSince == 0 && MedianSleepMicroseconds >= 500.0 && MedianSleepMicroseconds <= 20'000.0;
     });
 
     return Runner.Summarize();

@@ -4,6 +4,11 @@
 #include "VerseProfilingLibrary.h" // for event delegates
 
 #include "Delegates/IDelegateInstance.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#if WITH_VERSE_VM
+#include "VerseVM/VVMSamplingProfiler.h"
+#endif
 
 #include "VerseTestScriptCmd.ProfUtils.gen.h"
 #include "VerseTestScriptCmd.ProfUtils.gen.ipp"
@@ -125,6 +130,26 @@ verse::string GetLastProfileFile()
 }
 
 int64 GetLastProfileRow() { return GProfileLastLocus.BeginRow; }
+
+void SpinMicroseconds(int64 Microseconds)
+{
+    UE_AUTORTFM_OPEN
+    {
+#if WITH_VERSE_VM
+        if (!Verse::GetSamplingProfiler() || Microseconds <= 0)
+        {
+            return;
+        }
+
+        const uint64 SpinCycles = FPlatformTime::SecondsToCycles64(static_cast<double>(Microseconds) / 1'000'000.0);
+        const uint64 EndCycles = FPlatformTime::Cycles64() + SpinCycles;
+        while (FPlatformTime::Cycles64() < EndCycles)
+        {
+            FPlatformProcess::Yield();
+        }
+#endif
+    };
+}
 
 } // ProfUtils
 } // verse
