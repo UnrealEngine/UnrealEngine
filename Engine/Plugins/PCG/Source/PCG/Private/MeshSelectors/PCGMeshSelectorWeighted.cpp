@@ -267,14 +267,14 @@ bool UPCGMeshSelectorWeighted::SelectMeshInstances(
 					OutPointData->Metadata->InitializeOnSet(OutRanges.MetadataEntryRange[Context.CurrentWriteIndex]);
 					OutAttribute->SetValueFromValueKey(OutRanges.MetadataEntryRange[Context.CurrentWriteIndex], *OutValueKey);
 
-					++Context.CurrentWriteIndex;
-
 					if (Settings->bApplyMeshBoundsToPoints)
 					{
 						TArray<int32>& PointIndices = Context.MeshToOutPoints.FindOrAdd(MeshKey).FindOrAdd(OutPointData);
-						// CurrentPointIndex - 1, because CurrentPointIndex is incremented at the beginning of the loop
-						PointIndices.Emplace(CurrentPointIndex - 1);
+						// Skipped points are not in the output, so a point is not at its input index there.
+						PointIndices.Emplace(Context.CurrentWriteIndex);
 					}
+
+					++Context.CurrentWriteIndex;
 				}
 			}
 

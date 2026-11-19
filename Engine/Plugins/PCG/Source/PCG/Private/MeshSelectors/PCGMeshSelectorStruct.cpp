@@ -200,12 +200,13 @@ bool FPCGMeshSelectorStructBase::AssignPointsToWeightedPicks(
 					OutPointData->Metadata->InitializeOnSet(OutRanges.MetadataEntryRange[Context.CurrentWriteIndex]);
 					OutAttribute->SetValueFromValueKey(OutRanges.MetadataEntryRange[Context.CurrentWriteIndex], *OutValueKey);
 
-					++Context.CurrentWriteIndex;
-
 					if (Settings->bApplyMeshBoundsToPoints)
 					{
-						Context.MeshToOutPoints.FindOrAdd(MeshKey).FindOrAdd(OutPointData).Emplace(InPointIndex);
+						// Skipped points are not in the output, so a point is not at its input index there.
+						Context.MeshToOutPoints.FindOrAdd(MeshKey).FindOrAdd(OutPointData).Emplace(Context.CurrentWriteIndex);
 					}
+
+					++Context.CurrentWriteIndex;
 				}
 			}
 
