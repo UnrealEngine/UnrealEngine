@@ -1263,9 +1263,20 @@ bool InvokeFunctionCall(UObject* InObj, const UFunction* InFunc, void* InBasePar
 		ScriptExceptionScope.Emplace(UE::Python::Private::FScriptExceptionScope::EMode::Capture);
 	}
 
+	// Call an interface event through the object's own function of that name, as Execute_ does. Running the
+	// interface's function directly would run its C++ thunk on an object that only implements it in script.
+	const UFunction* FuncToCall = InFunc;
+	if (FuncOwnerClass && FuncOwnerClass->HasAnyClassFlags(CLASS_Interface))
+	{
+		if (const UFunction* ObjectFunc = InObj->FindFunction(InFunc->GetFName()))
+		{
+			FuncToCall = ObjectFunc;
+		}
+	}
+
 	FEditorScriptExecutionGuard ScriptGuard(EEditorScriptExecutionGuardCallspacePolicy::AllowNetCallspace);
 	Py_BEGIN_ALLOW_THREADS
-	InObj->ProcessEvent((UFunction*)InFunc, InBaseParamsAddr);
+	InObj->ProcessEvent((UFunction*)FuncToCall, InBaseParamsAddr);
 	Py_END_ALLOW_THREADS
 
 	return !ScriptExceptionScope.IsSet() || ScriptExceptionScope->RaiseCaptured(InErrorCtxt);
