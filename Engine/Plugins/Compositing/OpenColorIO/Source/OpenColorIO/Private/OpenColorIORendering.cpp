@@ -64,9 +64,11 @@ void FOpenColorIORendering::AddPass_RenderThread(
 	const bool bAllExpectedTexturesResources = TextureResources.Num() == InPassResource.TextureResources.Num();
 	const TSharedPtr<const FShaderParametersMetadata, ESPMode::ThreadSafe> ParametersMetadata = InPassResource.ShaderResource ? InPassResource.ShaderResource->GetShaderParamMetadata() : nullptr;
 
-	if (bAllExpectedTexturesResources && InPassResource.ShaderResource != nullptr && ParametersMetadata.IsValid())
+	// A resource whose shader map was rejected or is still compiling carries no shader, and the checks below are compiled out in test and shipping.
+	const TShaderRef<FOpenColorIOPixelShader> PixelShader = InPassResource.ShaderResource ? InPassResource.ShaderResource->GetShader<FOpenColorIOPixelShader>() : TShaderRef<FOpenColorIOPixelShader>();
+
+	if (bAllExpectedTexturesResources && InPassResource.ShaderResource != nullptr && ParametersMetadata.IsValid() && !PixelShader.IsNull())
 	{
-		TShaderRef<FOpenColorIOPixelShader> PixelShader = InPassResource.ShaderResource->GetShader<FOpenColorIOPixelShader>();
 		FOpenColorIOPixelShader::FParameters* PixelShaderParameters = GraphBuilder.AllocParameters<FOpenColorIOPixelShader::FParameters>(ParametersMetadata.Get());
 		
 		uint8* ParameterBufferPtr = reinterpret_cast<uint8*>(PixelShaderParameters);
