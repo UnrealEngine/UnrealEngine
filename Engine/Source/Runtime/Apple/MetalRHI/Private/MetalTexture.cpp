@@ -276,6 +276,21 @@ uint8 GetMetalPixelFormatKey(MTL::PixelFormat Format)
 	return PixelFormatKeyMap.Get(Format);
 }
 
+// A reserved texture without ImmediateCommit is placement sparse and stays unbacked: UE never commits texture pages.
+// Without device support the flag is ignored and the texture is fully backed.
+bool FMetalDevice::IsUncommittedReservedTexture(const FRHITextureDesc& Desc) const
+{
+	return EnumHasAnyFlags(Desc.Flags, TexCreate_ReservedResource)
+		&& !EnumHasAnyFlags(Desc.Flags, TexCreate_ImmediateCommit)
+		&& SupportsReservedResources();
+}
+
+// Reserved textures that do have physical memory are reported as fully committed
+bool FMetalDevice::IsCommittedReservedTexture(const FRHITextureDesc& Desc) const
+{
+	return EnumHasAnyFlags(Desc.Flags, TexCreate_ReservedResource) && !IsUncommittedReservedTexture(Desc);
+}
+
 FMetalTextureCreateDesc::FMetalTextureCreateDesc(FMetalDevice& Device, FRHITextureCreateDesc const& InDesc)
 	: FRHITextureCreateDesc(InDesc)
 	, bIsRenderTarget(IsRenderTarget(InDesc.Flags))
@@ -438,6 +453,22 @@ FMetalTextureCreateDesc::FMetalTextureCreateDesc(FMetalDevice& Device, FRHITextu
 		
 		static MTL::ResourceOptions GeneralResourceOption = FMetalCommandQueueBase::GetCompatibleResourceOptions(HazardTrackingMode);
 		Desc->setResourceOptions((MTL::ResourceOptions)(Desc->resourceOptions() | GeneralResourceOption));
+
+		ensureMsgf(!EnumHasAnyFlags(InDesc.Flags, TexCreate_ReservedResource) || Device.SupportsReservedResources(),
+			TEXT("Reserved texture '%s' requested on a device without reserved resource support; creating it fully backed."), InDesc.DebugName ? InDesc.DebugName : TEXT(""));
+
+		if (Device.IsUncommittedReservedTexture(InDesc))
+		{
+			checkf(!EnumHasAnyFlags(InDesc.Flags, TexCreate_CPUReadback | TexCreate_CPUWritable),
+				TEXT("Reserved texture '%s' can't be CPU accessible: placement sparse textures must use private storage."), InDesc.DebugName ? InDesc.DebugName : TEXT(""));
+
+			// Overrides the shared/memoryless choices above. 64 KB pages match the D3D12 tile size the RHI is written against.
+			const NS::UInteger HazardTrackingOptions = Desc->resourceOptions() & (MTL::ResourceHazardTrackingModeUntracked | MTL::ResourceHazardTrackingModeTracked);
+			Desc->setCpuCacheMode(MTL::CPUCacheModeDefaultCache);
+			Desc->setStorageMode(MTL::StorageModePrivate);
+			Desc->setResourceOptions((MTL::ResourceOptions)(MTL::ResourceCPUCacheModeDefaultCache | MTL::ResourceStorageModePrivate | HazardTrackingOptions));
+			Desc->setPlacementSparsePageSize(MTL::SparsePageSize64);
+		}
 	}
 }
 
@@ -565,7 +596,20 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 
 		const FMetalTextureBufferLayout Layout = GetMetalTextureBufferLayout(Device, CreateDesc);
 
-		if (Layout.bBufferBacked)
+		if (Device.IsUncommittedReservedTexture(CreateDesc))
+		{
+			checkf(!InPlacementHeap, TEXT("Reserved texture '%s' can't be placed in a heap."), CreateDesc.DebugName ? CreateDesc.DebugName : TEXT(""));
+
+			// A buffer-backed texture can't be sparse, so a NoTiling request for a linear layout is dropped, as D3D12
+			// does by forcing the 64 KB tiled layout. Atomics without bindless need that layout and can't be dropped.
+			checkf(bIsBindless || !(EnumHasAllFlags(CreateDesc.Flags, TexCreate_AtomicCompatible) || EnumHasAllFlags(CreateDesc.Flags, ETextureCreateFlags::Atomic64Compatible)),
+				TEXT("Reserved texture '%s' is atomic compatible, which needs a buffer-backed texture without bindless."), CreateDesc.DebugName ? CreateDesc.DebugName : TEXT(""));
+
+			NewCreateDesc.Desc->setUsage(ConvertDescToUsage(CreateDesc));
+
+			Texture = Device.CreateReservedTexture(NewCreateDesc.Desc.get());
+		}
+		else if (Layout.bBufferBacked)
 		{
 			BackingBuffer = AllocateTextureBackingBuffer(Device, NewCreateDesc, Layout, InPlacementHeap, InPlacementOffset);
 			Texture = NS::TransferPtr(BackingBuffer->GetMTLBuffer()->newTexture(NewCreateDesc.Desc.get(), BackingBuffer->GetOffset(), Layout.BytesPerRow));
@@ -613,7 +657,15 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 	}
 
 	// calculate size of the texture
-	TotalTextureSize = GetMemorySize();
+	if (EnumHasAnyFlags(CreateDesc.Flags, TexCreate_ReservedResource))
+	{
+		// In 64 bits: reserved textures, committed or not, can exceed the 4 GB GetMemorySize can represent.
+		TotalTextureSize = CreateDesc.CalcMemorySizeEstimate();
+	}
+	else
+	{
+		TotalTextureSize = GetMemorySize();
+	}
 
 	// The placement heap already accounts for the texture it holds; only bytes allocated outside it are reported.
 	bool bHeapAccountsForTexture = bHeapPlaced;
@@ -638,6 +690,12 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 	{
 		const bool bOnlyStreamableTexturesInTexturePool = false;
 		UE::RHICore::UpdateGlobalTextureStats(GetDesc(), StatTrackedTextureSize, bOnlyStreamableTexturesInTexturePool, true);
+
+		// The reserved flag reports the size as uncommitted above; move it to committed for a fully backed texture.
+		if (Device.IsCommittedReservedTexture(CreateDesc))
+		{
+			UE::RHICore::UpdateReservedResourceStatsOnCommit(static_cast<int64>(StatTrackedTextureSize), false /* bBuffer */, true /* bCommitting */);
+		}
 	}
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
@@ -740,12 +798,17 @@ public:
     ~FMetalDeferredStats()
     {
         const bool bOnlyStreamableTexturesInTexturePool = false;
+        if (bCommittedReserved)
+        {
+            UE::RHICore::UpdateReservedResourceStatsOnCommit(static_cast<int64>(TextureSize), false /* bBuffer */, false /* bCommitting */);
+        }
         UE::RHICore::UpdateGlobalTextureStats(Flags, Dimension, TextureSize, bOnlyStreamableTexturesInTexturePool, false);
     }
     
 	ETextureDimension Dimension;
 	ETextureCreateFlags Flags;
 	uint64 TextureSize;
+	bool bCommittedReserved = false;
 };
 
 FMetalSurface::~FMetalSurface()
@@ -762,7 +825,14 @@ FMetalSurface::~FMetalSurface()
 
 	if (!(GetDesc().Flags & TexCreate_Presentable) && Texture)
 	{
-		SafeRelease(Texture);
+		if (Device.IsUncommittedReservedTexture(GetDesc()))
+		{
+			Device.ReleaseReservedTexture(MoveTemp(Texture));
+		}
+		else
+		{
+			SafeRelease(Texture);
+		}
 	}
 
 	Texture.reset();
@@ -774,6 +844,7 @@ FMetalSurface::~FMetalSurface()
 		DeferredStats->Dimension = GetDesc().Dimension;
 		DeferredStats->Flags = GetDesc().Flags;
 		DeferredStats->TextureSize = StatTrackedTextureSize;
+		DeferredStats->bCommittedReserved = Device.IsCommittedReservedTexture(GetDesc());
 
 		FMetalDynamicRHI::Get().DeferredDelete([DeferredStats]() {
 			delete DeferredStats;
@@ -793,7 +864,7 @@ FMetalSurface::~FMetalSurface()
 
 bool FMetalSurface::OnAllocationMoved(const FRHIPoolMoveRequest& Request)
 {
-	// PoolAllocator is only set for pool-allocated textures, so drawable-backed, viewport-owned and FMetalExternalSurface textures exit here
+	// PoolAllocator is only set for pool-allocated textures, so drawable-backed, viewport-owned, uncommitted reserved and FMetalExternalSurface textures exit here
 	if (!Texture || PoolAllocator == nullptr)
 	{
 		return false;
@@ -1233,7 +1304,8 @@ uint32 FMetalSurface::GetMemorySize()
 	// if already calculated, no need to do it again
 	if (TotalTextureSize != 0)
 	{
-		return TotalTextureSize;
+		// Uncommitted reserved textures can exceed 4 GB; saturate rather than wrap.
+		return (uint32)FMath::Min<uint64>(TotalTextureSize, MAX_uint32);
 	}
 	
 	if (!Texture)
@@ -1477,6 +1549,9 @@ FRHITextureInitializer FMetalDynamicRHI::RHICreateTextureInitializer(FRHICommand
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.OwnerName, ELLMTagSet::Assets);
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.GetTraceClassName(), ELLMTagSet::AssetClasses);
 	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(CreateDesc.DebugName, CreateDesc.GetTraceClassName(), CreateDesc.OwnerName);
+
+	checkf(CreateDesc.InitAction == ERHITextureInitAction::Default || !Device->IsUncommittedReservedTexture(CreateDesc),
+		TEXT("Reserved texture '%s' has no physical memory and can't take initial data."), CreateDesc.DebugName ? CreateDesc.DebugName : TEXT(""));
 
 	FMetalSurface* Texture = new FMetalSurface(*Device, FMetalTextureCreateDesc(*Device, CreateDesc));
 

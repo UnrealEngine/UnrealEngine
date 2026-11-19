@@ -83,6 +83,7 @@ FMetalResourceViewBase::FViewData TranslateSRV(FMetalDevice& Device, FRHIViewabl
 			case FRHIViewDesc::EBufferType::Typed:
 			{
 				MTL::PixelFormat Format = (MTL::PixelFormat)GMetalBufferFormats[Info.Format].LinearTextureFormat;
+
 				NS::UInteger Options = ((NS::UInteger)Buffer->Mode) << MTL::ResourceStorageModeShift;
 
 				const uint32 MinimumByteAlignment = Device.GetMinimumLinearTextureAlignment(Info.Format);
@@ -98,6 +99,7 @@ FMetalResourceViewBase::FViewData TranslateSRV(FMetalDevice& Device, FRHIViewabl
 				);
 
 				Desc->setAllowGPUOptimizedContents(false);
+				Buffer->SetupTypedViewDescriptor(Desc);
 
 				FMetalBufferPtr TransferBuffer = Buffer->GetCurrentBuffer();
 				MTLTexturePtr View = NS::TransferPtr(TransferBuffer->GetMTLBuffer()->newTexture(Desc, Info.OffsetInBytes+TransferBuffer->GetOffset(), SizeInBytes));
@@ -241,6 +243,7 @@ FMetalResourceViewBase::FViewData TranslateUAV(FMetalDevice& Device, FRHIViewabl
 			case FRHIViewDesc::EBufferType::Typed:
 			{
 				MTL::PixelFormat Format = (MTL::PixelFormat)GMetalBufferFormats[Info.Format].LinearTextureFormat;
+
                 NS::UInteger Options = ((NS::UInteger)Buffer->Mode) << MTL::ResourceStorageModeShift;
 
                 const uint32 MinimumByteAlignment = Device.GetMinimumLinearTextureAlignment(Info.Format);
@@ -256,6 +259,7 @@ FMetalResourceViewBase::FViewData TranslateUAV(FMetalDevice& Device, FRHIViewabl
 				);
 
 				Desc->setAllowGPUOptimizedContents(false);
+				Buffer->SetupTypedViewDescriptor(Desc);
 
                 MTLTexturePtr MetalTexture = NS::TransferPtr(Buffer->GetCurrentBuffer()->GetMTLBuffer()->newTexture(Desc, Info.OffsetInBytes + Buffer->GetCurrentBuffer()->GetOffset(), SizeInBytes));
                 

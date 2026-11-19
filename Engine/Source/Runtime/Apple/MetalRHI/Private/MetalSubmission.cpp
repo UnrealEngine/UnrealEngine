@@ -9,6 +9,8 @@
 #include "MetalRHIPrivate.h"
 #include "MetalDynamicRHI.h"
 #include "MetalCommandBuffer.h"
+#include "MetalCommandQueue.h"
+#include "MetalResources.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
 #include "IRenderCaptureProvider.h"
@@ -632,6 +634,7 @@ uint64 FMetalCommandQueueBase::FinalizePayload(bool bRequiresSignal, FPayloadArr
 	check(PayloadToSubmit && this == &PayloadToSubmit->Queue);
 	check(PayloadToSubmit->SyncPointsToWait.Num() == 0);
 	check(!PayloadToSubmit->SignalCommandBuffer);
+	check(!PayloadToSubmit->ReservedResourceFenceCommandBuffer);
 	
 	// Keep the latest fence value in the submitted payload.
 	// The interrupt thread uses this to determine when work has completed.
@@ -780,6 +783,34 @@ void FMetalDynamicRHI::FlushBatchedPayloads(FMetalCommandQueueBase::FPayloadArra
 		}
 	};
 
+	// Mapping updates are queue operations, ordered after everything Flush() has already committed.
+	auto UpdateReservedResources = [this](FMetalPayload* Payload)
+	{
+		checkf(Device->SupportsReservedResources(), TEXT("Reserved resource commits require a Metal 4 device with placement sparse support."));
+		FMetal4CommandQueue& Metal4Queue = static_cast<FMetal4CommandQueue&>(Payload->Queue);
+
+		// Flush() would encode these waits ahead of the payload's first command buffer, which is after
+		// the mapping update. Issue them now so the update also waits.
+		for (auto& [Fence, Value] : Payload->QueueFencesToWait)
+		{
+			Metal4Queue.GetMTLCommandQueue()->wait(Fence.MetalEvent, Value);
+		}
+		Payload->QueueFencesToWait.Reset();
+
+		// Mapping updates don't wait for earlier command buffers by themselves; without this fence they can
+		// take effect under work committed before them.
+		check(!Payload->ReservedResourceFenceCommandBuffer);
+		Payload->ReservedResourceFenceCommandBuffer = Metal4Queue.CommitReservedResourceMappingFence();
+
+		for (FMetalCommitReservedResourceDesc& CommitDesc : Payload->ReservedResourcesToCommit)
+		{
+			CommitDesc.Buffer->CommitReservedSize(Metal4Queue, CommitDesc.CommitSizeInBytes, CommitDesc.HeapReleaseIds);
+		}
+
+		// Later work doesn't wait for mapping updates by itself, in this payload's command buffers or any after it.
+		Metal4Queue.WaitForReservedResourceMappingUpdates();
+	};
+
 	FMetalCommandQueueBase* PrevQueue = nullptr;
 	for (FMetalPayload* Payload : PayloadsToSubmit)
 	{
@@ -790,6 +821,12 @@ void FMetalDynamicRHI::FlushBatchedPayloads(FMetalCommandQueueBase::FPayloadArra
 		}
 
 		Payload->Queue.PendingInterrupt.Enqueue(Payload);
+
+		if (Payload->HasUpdateReservedResourcesWork())
+		{
+			Flush();
+			UpdateReservedResources(Payload);
+		}
 
 		if (Payload->HasPreExecuteWork())
 		{
@@ -1037,6 +1074,7 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 			}
 
 			bool bFeedbackFinished = !Payload->SignalCommandBuffer || Payload->SignalCommandBuffer->IsFeedbackFinished();
+			bFeedbackFinished &= !Payload->ReservedResourceFenceCommandBuffer || Payload->ReservedResourceFenceCommandBuffer->IsFeedbackFinished();
 			for (FMetalCommandBuffer* CommandBuffer : Payload->CommandBuffersToExecute)
 			{
 				bFeedbackFinished &= CommandBuffer->IsFeedbackFinished();
@@ -1089,9 +1127,13 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 				}
 			}
 		
-			// Resolve and destroy every CB the payload owns (work CBs plus its signal CB, if any).
+			// Resolve and destroy every CB the payload owns (work CBs plus its signal and mapping fence CBs, if any).
 			// The shared-event gate above guarantees their GPU work is complete.
 			TArray<FMetalCommandBuffer*, TInlineAllocator<8>> PayloadCommandBuffers;
+			if (Payload->ReservedResourceFenceCommandBuffer)
+			{
+				PayloadCommandBuffers.Add(Payload->ReservedResourceFenceCommandBuffer);
+			}
 			PayloadCommandBuffers.Append(Payload->CommandBuffersToExecute);
 			if (Payload->SignalCommandBuffer)
 			{
@@ -1106,6 +1148,13 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 				{
 					SyncPoint->GraphEvent->DispatchSubsequents();
 				}
+			}
+
+			// Backing heaps that the payload's commits unmapped were last used by GPU work that has now completed.
+			for (FMetalCommitReservedResourceDesc& CommitDesc : Payload->ReservedResourcesToCommit)
+			{
+				CommitDesc.Buffer->ReleaseRetiredReservedHeaps(CommitDesc.HeapReleaseIds);
+				CommitDesc.HeapReleaseIds.Empty();
 			}
 
 			// At this point, the current command list has completed on the GPU.
@@ -1152,7 +1201,11 @@ void FMetalPayload::Merge(FMetalPayload& Other)
 	// by the submission pipeline on the merged parent payload AFTER this Merge runs, so the
 	// child's copies must be empty. Mirrors the assert structure of VulkanSubmission.cpp:47-64.
 	check(Other.SignalCommandBuffer == nullptr);
+	check(Other.ReservedResourceFenceCommandBuffer == nullptr);
 	check(!Other.PreExecuteCallback);
+	// Commits can't be recorded inside a render pass, so a parallel child never carries any. Merging
+	// one would also move its mapping update after the parent's earlier command buffers in the batch.
+	check(Other.ReservedResourcesToCommit.IsEmpty());
 	check(Other.CompletionFenceValue == 0);
 	check(!Other.SubmissionEvent.IsValid());
 	check(!Other.SubmissionTime.IsSet());
@@ -1164,6 +1217,7 @@ void FMetalPayload::Merge(FMetalPayload& Other)
 	// Append recording-time fields. SyncPointsToWait's TArray base is appended directly; the
 	// Index field stays at this payload's value (submission-thread iteration state).
 	CommandBuffersToExecute.Append(MoveTemp(Other.CommandBuffersToExecute));
+
 	static_cast<TArray<FMetalSyncPointRef>&>(SyncPointsToWait).Append(MoveTemp(static_cast<TArray<FMetalSyncPointRef>&>(Other.SyncPointsToWait)));
 	SyncPointsToSignal.Append(MoveTemp(Other.SyncPointsToSignal));
 
@@ -1200,4 +1254,24 @@ void FMetalPayload::Merge(FMetalPayload& Other)
 
 	// OR the bAlwaysSignal flag: if any child wants the merged payload to signal, it must.
 	bAlwaysSignal |= Other.bAlwaysSignal;
+}
+
+bool FMetalPayload::IsEmpty() const
+{
+	return SyncPointsToWait.IsEmpty()
+		&& !HasWaitWork()
+		&& !HasPreExecuteWork()
+		&& !HasUpdateReservedResourcesWork()
+		&& !ReservedResourceFenceCommandBuffer
+		&& CommandBuffersToExecute.IsEmpty()
+		&& !SignalCommandBuffer
+		&& !HasSignalWork()
+		&& BatchedObjects.IsEmpty()
+		&& EventStream.IsEmpty()
+		&& !Timing.IsSet()
+		&& !EndFrameEvent.IsSet()
+#if WITH_RHI_BREADCRUMBS
+		&& !BreadcrumbRange
+#endif
+		;
 }

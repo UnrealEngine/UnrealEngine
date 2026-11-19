@@ -251,9 +251,14 @@ void FMetalUnorderedAccessView::ClearUAVWithBlitEncoder(TRHICommandList_Recursiv
 		uint32 Size = Info.SizeInBytes;
 		uint32 AlignedSize = Align(Size, BufferOffsetAlignment);
 
-		// The clear runs as blit-stage work but UAV transitions only gate dispatch stages; order the
-		// copy against prior compute/blit work on the destination ourselves (no-op on Metal 3).
-		Context.SetIntraPassBarrier(MTL::StageDispatch | MTL::StageBlit, MTL::StageBlit, /*bResourceAlias=*/false);
+		// The clear runs as blit-stage work but UAV transitions only gate dispatch stages, so order it ourselves (no-op
+		// on Metal 3). A reserved buffer's barriers need ResourceAlias visibility.
+		const bool bReservedBuffer = SourceBuffer->IsReservedBuffer();
+		if (bReservedBuffer)
+		{
+			Context.EmitConsumerBarrier(MTL::StageAll, MTL::StageBlit, /*bResourceAlias=*/true);
+		}
+		Context.SetIntraPassBarrier(MTL::StageDispatch | MTL::StageBlit, MTL::StageBlit, bReservedBuffer);
 
 		const uint8 PatternByte = uint8(Pattern & 0xFF);
 		if (Pattern == PatternByte * 0x01010101u)
@@ -275,7 +280,11 @@ void FMetalUnorderedAccessView::ClearUAVWithBlitEncoder(TRHICommandList_Recursiv
 			Context.CopyFromBufferToBuffer(Temp, 0, Buffer, Info.OffsetInBytes, Size);
 		}
 		// UAV transitions don't name the blit stage, so order later same-encoder consumers here.
-		Context.SetIntraPassBarrier(MTL::StageBlit, MTL::StageDispatch | MTL::StageBlit, /*bResourceAlias=*/false);
+		Context.SetIntraPassBarrier(MTL::StageBlit, MTL::StageDispatch | MTL::StageBlit, bReservedBuffer);
+		if (bReservedBuffer)
+		{
+			Context.EmitProducerBarrier(MTL::StageBlit, MTL::StageAll, /*bResourceAlias=*/true);
+		}
 	});
 }
 #endif // UE_METAL_RHI_SUPPORT_CLEAR_UAV_WITH_BLIT_ENCODER

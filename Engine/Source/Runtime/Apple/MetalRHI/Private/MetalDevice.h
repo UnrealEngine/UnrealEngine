@@ -99,6 +99,7 @@ class FMetal4ArgumentTablePool;
 class FMetalBindlessDescriptorManager;
 class FMetalStaticSamplers;
 class FMetalRayTracingPipelineCache;
+struct FMetalReservedBufferData;
 
 class FMetalDevice
 {
@@ -116,6 +117,38 @@ public:
 	void EndDrawingViewport(const FRHIPresentArgsWithStats& InPresentArgs);
 	
 	MTLTexturePtr CreateTexture(FMetalSurface* Surface, MTL::TextureDescriptor* Descriptor);
+
+	/**
+	 * Creates the placement sparse MTLBuffer behind a reserved buffer, with no tiles mapped, and makes it resident.
+	 * VirtualSizeInBytes must be a whole number of 64 KB tiles. Returns nullptr if Metal fails to create the buffer.
+	 */
+	TUniquePtr<FMetalReservedBufferData> CreateReservedBuffer(uint64 VirtualSizeInBytes);
+
+	/** Releases a reserved buffer's sparse buffer and backing heaps once the GPU is done with them, and updates the stats.
+	 *  Call from the owning buffer's destructor, not from the submission thread. */
+	void ReleaseReservedBuffer(TUniquePtr<FMetalReservedBufferData> ReservedData);
+
+	/**
+	 * Creates an uncommitted (placement sparse, private, 64 KB page) texture and makes it resident. Not through
+	 * FMetalResourceHeap, whose allocations are all backed. Returns nullptr if Metal fails to create the texture.
+	 */
+	MTLTexturePtr CreateReservedTexture(MTL::TextureDescriptor* Descriptor);
+
+	/**
+	 * Releases a texture from CreateReservedTexture once the GPU is done with it. It must not go through
+	 * DeferredDelete(MTLTexturePtr): FMetalResourceHeap::ReleaseTexture would recycle it into the texture pools.
+	 */
+	void ReleaseReservedTexture(MTLTexturePtr Texture);
+
+	/** Every residency change for reserved resources goes through this one queue, so an add and its remove are never split. */
+	FMetalCommandQueueBase& GetReservedResourceResidencyQueue();
+
+	/** Tile capacity of the largest backing heap a reserved buffer commit creates (rhi.Metal.ReservedResources.HeapSizeMB). */
+	uint32 GetMaxTilesPerReservedBackingHeap() const;
+
+	/** Creates a placement heap of NumTiles 64 KB tiles for reserved resources and makes it resident. */
+	NS::SharedPtr<MTL::Heap> CreateReservedBackingHeap(uint32 NumTiles);
+
 	FMetalBufferPtr CreatePooledBuffer(FMetalPooledBufferArgs const& Args);
 	MTLEventPtr CreateEvent();
 	MTLSharedEventPtr CreateSharedEvent();
@@ -218,6 +251,25 @@ public:
 		return bIsMetal4Device;
 	}
 
+	/** True on a Metal 4 device with placement sparse support when rhi.Metal.ReservedResources is enabled.
+	 *  FMetalDynamicRHI copies it to GRHIGlobals.ReservedResources.Supported. */
+	/** A reserved texture without ImmediateCommit on a supporting device: placement sparse and never backed. */
+	bool IsUncommittedReservedTexture(const FRHITextureDesc& Desc) const;
+
+	/** A reserved texture that is fully backed: ImmediateCommit, or the device doesn't support reserved resources. */
+	bool IsCommittedReservedTexture(const FRHITextureDesc& Desc) const;
+
+	FORCEINLINE bool SupportsReservedResources() const
+	{
+		return bSupportsReservedResources;
+	}
+
+	/** Turns reserved resources off before any are created, when the final shader platform can't use them. */
+	void DisableReservedResources()
+	{
+		bSupportsReservedResources = false;
+	}
+
 	/**
 	 * Returns a cached "always-pass, no depth-write, no stencil" depth-stencil state object.
 	 * Metal 4 devices use this as the fallback bound on render encoders when the engine passes
@@ -301,6 +353,9 @@ private:
 
 	/** Whether this device supports Metal 4 APIs (macOS 26+ / iOS 26+ on M1/A14+) */
 	bool bIsMetal4Device = false;
+
+	/** See SupportsReservedResources(). Resolved once in EnumerateFeatureSupport. */
+	bool bSupportsReservedResources = false;
 
 	/** Cached "always-pass, no-write" DSS used as fallback for MTL4 SetDepthStencilState(null). */
 	MTL::DepthStencilState* DefaultDepthStencilState = nullptr;

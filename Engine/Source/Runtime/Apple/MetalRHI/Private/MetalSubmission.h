@@ -21,8 +21,23 @@ class FMetalCommandQueueBase;
 class FMetalCommandBuffer;
 class FMetalDynamicRHI;
 class FMetalRHICommandContext;
+class FMetalRHIBuffer;
 
 using FMetalSyncPointRef = TRefCountPtr<FMetalSyncPoint>;
+
+/** A pending change to a reserved buffer's committed size, recorded by FMetalRHICommandContext::SetReservedBufferCommitSize
+ *  and carried to the submission thread in FMetalPayload::ReservedResourcesToCommit. */
+struct FMetalCommitReservedResourceDesc
+{
+	TRefCountPtr<FMetalRHIBuffer> Buffer;
+
+	/** New absolute committed size in bytes (FRHICommitResourceInfo::SizeInBytes), not a delta. */
+	uint64 CommitSizeInBytes = 0;
+
+	/** ReleaseId of each backing heap this commit unmapped completely. FMetalRHIBuffer::ReleaseRetiredReservedHeaps
+	 *  releases those still pending once the payload has retired. */
+	TArray<uint64> HeapReleaseIds;
+};
 
 enum class EMetalSyncPointType
 {
@@ -179,6 +194,13 @@ struct FMetalPayload : public FMetalPayloadBaseFixLayout
 	// Used by RHIRunOnQueue
 	TFunction<void(MTL::CommandQueue*)> PreExecuteCallback;
 
+	// UpdateReservedResources. Metal 4 only; applied after earlier payloads' command buffers are committed.
+	TArray<FMetalCommitReservedResourceDesc> ReservedResourcesToCommit;
+
+	// Committed by the submission thread ahead of the mapping updates (FMetal4CommandQueue::CommitReservedResourceMappingFence);
+	// owned by the payload and destroyed with its other command buffers.
+	FMetalCommandBuffer* ReservedResourceFenceCommandBuffer = nullptr;
+
 	// Execute
 	TArray<FMetalCommandBuffer*> CommandBuffersToExecute;
 	FMetalCommandBuffer* SignalCommandBuffer = nullptr;
@@ -217,6 +239,14 @@ struct FMetalPayload : public FMetalPayloadBaseFixLayout
 	virtual bool HasPreExecuteWork() const
 	{
 		return PreExecuteCallback != nullptr;
+	}
+
+	/** True if nothing has been recorded, so work of any phase can go into this payload. */
+	bool IsEmpty() const;
+
+	virtual bool HasUpdateReservedResourcesWork() const
+	{
+		return ReservedResourcesToCommit.Num() > 0;
 	}
 
 	virtual bool RequiresQueueFenceSignal() const

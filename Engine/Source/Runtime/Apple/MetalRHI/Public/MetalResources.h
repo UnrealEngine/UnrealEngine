@@ -12,12 +12,17 @@
 #include "MetalSubmission.h"
 #include "RHIPoolAllocator.h"
 #include "ShaderCodeArchive.h"
+#include "HAL/CriticalSection.h"
 #include "Templates/RefCounting.h"
 #include "Templates/TypeHash.h"
+#include "Templates/UniquePtr.h"
+
+#include <atomic>
 
 #define UE_METAL_RHI_SUPPORT_CLEAR_UAV_WITH_BLIT_ENCODER 1
 
 class FMetalRHICommandContext;
+class FMetal4CommandQueue;
 
 class FMetalContext;
 class FMetalShaderPipeline;
@@ -440,6 +445,57 @@ public:
 	uint32 Len = 0;
 };
 
+/**
+ * Physical backing of a reserved buffer: a placement sparse MTLBuffer whose first NumCommittedTiles 64 KB tiles
+ * are mapped, in order, onto the tiles of BackingHeaps.
+ */
+struct FMetalReservedBufferData
+{
+	NS::SharedPtr<MTL::Buffer> SparseBuffer;
+
+	/** Size of SparseBuffer: the requested size, padded as the RHI buffer pads it, rounded up to whole tiles. */
+	uint64 VirtualSizeInBytes = 0;
+
+	struct FBackingHeap
+	{
+		NS::SharedPtr<MTL::Heap> Heap;
+
+		/** Tiles the heap was created for; MTL::Heap::size() may be larger. */
+		uint32 NumTiles = 0;
+	};
+	TArray<FBackingHeap> BackingHeaps;
+
+	/** Unmapped tiles at the end of the last backing heap. */
+	uint32 NumSlackTiles = 0;
+
+	/**
+	 * A backing heap that a shrink left with no mapped tiles. Earlier GPU work may still read it, so it is only released once
+	 * the commit that unmapped it retires.
+	 */
+	struct FPendingReleaseHeap
+	{
+		NS::SharedPtr<MTL::Heap> Heap;
+		uint32 NumTiles = 0;
+
+		/** Matches the id the unmapping commit records, so a heap reused and unmapped again waits for the later commit. */
+		uint64 ReleaseId = 0;
+	};
+
+	/** Guarded by PendingReleaseHeapsCS: commits add and reuse heaps on the submission thread, retirement releases them on the interrupt thread. */
+	TArray<FPendingReleaseHeap> PendingReleaseHeaps;
+	uint64 NextHeapReleaseId = 0;
+	FCriticalSection PendingReleaseHeapsCS;
+
+	/** Written by the submission thread only. Atomic so stats queries on other threads read a whole value. */
+	std::atomic<uint32> NumCommittedTiles = 0;
+
+	/**
+	 * Committed size, in tiles, of the last commit recorded. Commits are only recorded on the graphics context, which
+	 * records them in submission order, so one that asks for the same size changes nothing and is dropped there.
+	 */
+	uint32 NumRequestedTiles = 0;
+};
+
 class FMetalRHIBuffer final : public FRHIBuffer, public FMetalViewableResource, public FRHIPoolResource
 {
 public:
@@ -486,6 +542,33 @@ public:
 	
 	void UploadTransferBuffer(FRHICommandListBase& RHICmdList, FMetalBufferPtr&& InTransferBuffer, uint32 UploadOffset, uint32 UploadSize);
 
+	bool IsReservedBuffer() const
+	{
+		return ReservedData.IsValid();
+	}
+
+	/** Fatal unless a reserved buffer lock's range can be copied with 4-byte blits without touching its neighbours. */
+	void CheckReservedLockRange(uint32 Offset, uint32 InSize) const;
+
+	/** Prepares a texture buffer descriptor for a typed view of this buffer. */
+	void SetupTypedViewDescriptor(MTL::TextureDescriptor* Desc) const;
+
+	/** Null unless the buffer is reserved. Its mappings only change on the submission thread. */
+	FMetalReservedBufferData* GetReservedBufferData() const
+	{
+		return ReservedData.Get();
+	}
+
+	/** Maps or unmaps tiles so that the first CommitSizeInBytes bytes are backed. Submission thread only.
+	 *  Appends to OutHeapReleaseIds the ReleaseId of each backing heap it unmapped completely. */
+	void CommitReservedSize(FMetal4CommandQueue& Queue, uint64 CommitSizeInBytes, TArray<uint64>& OutHeapReleaseIds);
+
+	/** Releases the heaps in HeapReleaseIds that no grow has reused. Call once the commit's payload has completed on the GPU. */
+	void ReleaseRetiredReservedHeaps(TConstArrayView<uint64> HeapReleaseIds);
+
+	/** Bytes of a reserved buffer currently backed by physical memory. */
+	uint64 GetReservedBufferCommittedSize() const;
+
 	// We need to allocate here because buffer backed textures can be created without an Allocated buffer
 	const FMetalBufferPtr& GetCurrentBuffer()
 	{
@@ -507,7 +590,11 @@ public:
 		OutResourceInfo = FRHIResourceInfo{};
 		OutResourceInfo.Name = GetName();
 		OutResourceInfo.Type = GetType();
-		if (CurrentBuffer)
+		if (IsReservedBuffer())
+		{
+			OutResourceInfo.VRamAllocation.AllocationSize = GetReservedBufferCommittedSize();
+		}
+		else if (CurrentBuffer)
 		{
 			OutResourceInfo.VRamAllocation.AllocationSize = CurrentBuffer->GetLength();
 		}
@@ -581,6 +668,18 @@ private:
 
 	// Allocate the CPU accessible buffer for data transfer.
 	void AllocTransferBuffer(bool bOnRHIThread, uint32 InSize, EResourceLockMode LockMode);
+
+	/** Creates the sparse backing of a reserved buffer, with nothing committed. Called once, from the constructor. */
+	void CreateReservedBuffer();
+
+	void* LockReservedBuffer(FRHICommandListBase& RHICmdList, EResourceLockMode InLockMode, uint32 Offset, uint32 InSize);
+	void UnlockReservedBuffer(FRHICommandListBase& RHICmdList);
+
+	/** Bottom of pipe. Copies InTransferBuffer into the buffer in order with the command list's other work. */
+	void CopyToReservedBuffer(FRHICommandListBase& RHICmdList, FMetalBufferPtr&& InTransferBuffer, uint32 DestinationOffset, uint32 CopySize);
+
+	/** Set only for reserved buffers; see IsReservedBuffer(). Destroyed with the buffer, never transferred. */
+	TUniquePtr<FMetalReservedBufferData> ReservedData;
 };
 
 class FMetalResourceViewBase : public TIntrusiveLinkedList<FMetalResourceViewBase>

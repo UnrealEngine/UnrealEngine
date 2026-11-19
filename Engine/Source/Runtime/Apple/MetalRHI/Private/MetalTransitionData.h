@@ -44,13 +44,19 @@ public:
 	template<typename TEnc>
 	void EndResourceTransitions(IRHIComputeContext& Context, TEnc& Encoder, MTL::Stages& UAVConsumerStages) const;
 
-	// Accumulates the producer (after) and consumer (before) stages for a Begin-time producer barrier.
-	void GetBeginProducerStages(MTL::Stages& InOutAfterStages, MTL::Stages& InOutBeforeStages) const;
+	// Accumulates the producer (after) and consumer (before) stages for a Begin-time producer barrier, and
+	// sets bInOutResourceAlias if that barrier needs ResourceAlias visibility.
+	void GetBeginProducerStages(MTL::Stages& InOutAfterStages, MTL::Stages& InOutBeforeStages, bool& bInOutResourceAlias) const;
 
 	bool HasAliasingAcquire() const;
 
 	// First use of transient memory: an aliasing acquire, or a state change out of Discard.
 	bool HasFirstUseOfDiscardedMemory() const;
+
+	TConstArrayView<FRHITransitionInfo> GetInfos() const
+	{
+		return Infos;
+	}
 
 private:
 	// True when the first-use barrier covers every change: each starts or ends in Discard, or is a same-access UAV->UAV.
@@ -66,4 +72,8 @@ private:
 	bool                              bCrossPipeline = false;
 	FMetalTransitionInfoArray         Infos          = {};
 	FMetalTransitionAliasingInfoArray AliasingInfos  = {};
+
+	// Some info is a reserved buffer, or a view of one. Its barriers need ResourceAlias visibility: with
+	// Device alone, a write to an unmapped tile can be read back by a later command in the same encoder.
+	bool                              bHasReservedBuffer = false;
 };

@@ -391,6 +391,23 @@ public:
 	virtual void CommitCommandBufferBatch(TConstArrayView<FMetalCommandBuffer*> CommandBuffers) override;
 	virtual void InsertDebugCaptureBoundary() override;
 
+	/** Commits a command buffer whose only content holds back sparse mapping updates until earlier work has finished.
+	 *  Call right before the updates, on the submission thread; the caller keeps the result until its feedback finishes. */
+	FMetalCommandBuffer* CommitReservedResourceMappingFence();
+
+	/**
+	 * Holds back all work committed after this call until the sparse mapping updates issued before it have taken effect,
+	 * by signalling and waiting on a queue event. Call once after a batch of mapping updates. Submission thread only.
+	 */
+	void WaitForReservedResourceMappingUpdates();
+
+	/** Maps or unmaps NumTiles 64 KB tiles of SparseBuffer from FirstTile onto Heap from HeapOffsetInTiles. Submission thread only. */
+	void UpdateBufferMapping(MTL::Buffer* SparseBuffer, MTL::Heap* Heap, MTL::SparseTextureMappingMode Mode, uint32 FirstTile, uint32 NumTiles, uint32 HeapOffsetInTiles);
+
+	/** Applies the unmaps the driver holds back, if rhi.Metal.ReservedResources.UnmapFlushWorkaround is set.
+	 *  Call after a commit that unmaps tiles. Submission thread only. */
+	void FlushPendingReservedUnmaps();
+
 	/** Gated on GPU retirement. For chain links, and for allocators that were never ended. */
 	void ReleaseAllocator(MTL4::CommandAllocator* Allocator, uint64 FrameSignal = 0);
 
@@ -479,6 +496,14 @@ private:
 
 	FMetalCommandAllocatorPool AllocatorPool;
 	MTL4::CommandQueue* CommandQueue;
+
+	// Signalled and waited on by WaitForReservedResourceMappingUpdates; submission thread only.
+	MTLEventPtr ReservedResourceMappingEvent;
+	uint64 ReservedResourceMappingEventValue = 0;
+
+	// Dummy sparse buffer and heap mapped by FlushPendingReservedUnmaps; created on first use, submission thread only.
+	NS::SharedPtr<MTL::Buffer> UnmapFlushBuffer;
+	NS::SharedPtr<MTL::Heap> UnmapFlushHeap;
 
 	std::atomic<uint64> CurrentAllocatorFrameSignal { 1 };
 	std::atomic<uint64> LastRetiredAllocatorFrameSignal { 0 };

@@ -947,22 +947,28 @@ void FMetal4CommandEncoder::EmitQueueWideProducerBarrier(MTL::Stages BeforeQueue
 	}
 }
 
-void FMetal4CommandEncoder::EmitBeginTransitionProducerBarrier(MTL::Stages AfterStages, MTL::Stages BeforeQueueStages)
+void FMetal4CommandEncoder::EmitBeginTransitionProducerBarrier(MTL::Stages AfterStages, MTL::Stages BeforeQueueStages, bool bResourceAlias)
 {
+	MTL4::VisibilityOptions Visibility = MTL4::VisibilityOptionDevice;
+	if (bResourceAlias)
+	{
+		Visibility |= MTL4::VisibilityOptionResourceAlias;
+	}
+
 	// Needs an open encoder to host it; with none open, the End's barriers carry the ordering.
 	if (ComputeCommandEncoder)
 	{
 		const MTL::Stages ComputeAfter = FilterStagesForComputeEncoder(AfterStages);
 		if (ComputeAfter != 0)
 		{
-			BarrierAfterStages(ComputeAfter, BeforeQueueStages, MTL4::VisibilityOptionDevice);
+			BarrierAfterStages(ComputeAfter, BeforeQueueStages, Visibility);
 		}
 	}
 	else if (IsRenderCommandEncoderActive())
 	{
 		if ((AfterStages & RenderEncoderConsumerStages) != 0)
 		{
-			BarrierAfterStages(AfterStages & RenderEncoderConsumerStages, BeforeQueueStages, MTL4::VisibilityOptionDevice);
+			BarrierAfterStages(AfterStages & RenderEncoderConsumerStages, BeforeQueueStages, Visibility);
 		}
 	}
 	else if (bRenderEncoderParked)
@@ -977,8 +983,8 @@ void FMetal4CommandEncoder::EmitBeginTransitionProducerBarrier(MTL::Stages After
 #endif
 		if (RenderAfter != 0)
 		{
-			METAL_TRACE_BARRIER_STAGES(CommandBuffer, RenderAfter, BeforeQueueStages, MTL4::VisibilityOptionDevice);
-			RenderCommandEncoder->barrierAfterStages(RenderAfter, BeforeQueueStages, MTL4::VisibilityOptionDevice);
+			METAL_TRACE_BARRIER_STAGES(CommandBuffer, RenderAfter, BeforeQueueStages, Visibility);
+			RenderCommandEncoder->barrierAfterStages(RenderAfter, BeforeQueueStages, Visibility);
 		}
 	}
 }

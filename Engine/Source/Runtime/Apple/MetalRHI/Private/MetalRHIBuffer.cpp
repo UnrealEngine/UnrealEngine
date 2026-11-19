@@ -12,6 +12,9 @@
 #include "MetalDynamicRHI.h"
 #include "MetalPoolAllocator.h"
 #include "Containers/ResourceArray.h"
+#include "Misc/ScopeLock.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "RHICoreStats.h"
 #include "RenderUtils.h"
 #include "MetalLLM.h"
 #include "RHICoreBufferInitializer.h"
@@ -20,6 +23,8 @@
 #include <objc/runtime.h>
 
 #define METAL_POOL_BUFFER_BACKING 1
+
+static_assert(GRHIGlobals.ReservedResources.TileSizeInBytes == 65536, "Metal reserved resources map 64 KB pages (MTL::SparsePageSize64)");
 
 #if STATS
 #define METAL_INC_DWORD_STAT_BY(Name, Size, Usage) do { if (EnumHasAnyFlags(Usage, BUF_IndexBuffer)) { INC_DWORD_STAT_BY(STAT_MetalIndex##Name, Size); } else { INC_DWORD_STAT_BY(STAT_MetalVertex##Name, Size); } } while (false)
@@ -140,6 +145,31 @@ FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& 
 		check(LifetimeFlagCount == 1);
 	}
 
+	const bool bReservedResource = EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::ReservedResource);
+	ensureMsgf(!bReservedResource || Device.SupportsReservedResources(),
+		TEXT("Reserved buffer '%s' requested on a device without reserved resource support; creating it fully backed."), CreateDesc.DebugName ? CreateDesc.DebugName : TEXT(""));
+
+	if (bReservedResource && Device.SupportsReservedResources())
+	{
+		const TCHAR* DebugName = CreateDesc.DebugName ? CreateDesc.DebugName : TEXT("");
+
+		// A reserved buffer has no physical memory until a commit, so nothing can be written at creation.
+		checkf(!InResourceArray && CreateDesc.InitAction == ERHIBufferInitAction::Default,
+			TEXT("Reserved buffer '%s' can't take initial data."), DebugName);
+		checkf(!EnumHasAnyFlags(CreateDesc.Usage, BUF_Dynamic | BUF_Volatile | BUF_KeepCPUAccessible),
+			TEXT("Reserved buffer '%s' can't be Dynamic, Volatile or KeepCPUAccessible: its sparse MTLBuffer is private and is never renamed."), DebugName);
+		checkf(!InPlacementHeap, TEXT("Reserved buffer '%s' can't be placed in a transient heap."), DebugName);
+		checkf(CreateDesc.Stride <= uint32(GRHIGlobals.ReservedResources.TileSizeInBytes),
+			TEXT("Reserved buffer '%s' has a stride of %u bytes, larger than a %d byte tile."), DebugName, CreateDesc.Stride, GRHIGlobals.ReservedResources.TileSizeInBytes);
+		checkf(CreateDesc.Size > 0, TEXT("Reserved buffer '%s' has no size."), DebugName);
+
+		Mode = MTL::StorageModePrivate;
+		Size = GetBlitCompatibleSize(CreateDesc.Size);
+
+		CreateReservedBuffer();
+		return;
+	}
+
 	Mode = UsePrivateMemory() ? MTL::StorageModePrivate : BUFFER_STORAGE_MODE;
 	
 	if (CreateDesc.Size)
@@ -192,12 +222,207 @@ FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& 
 
 FMetalRHIBuffer::~FMetalRHIBuffer()
 {
+	if (ReservedData)
+	{
+		// Pending commits hold a reference to the buffer, so the submission thread is done with ReservedData.
+		ReleaseBuffer();
+		Device.ReleaseReservedBuffer(MoveTemp(ReservedData));
+		check(!ReservedData);
+	}
+
     ReleaseOwnership();
+}
+
+void FMetalRHIBuffer::CreateReservedBuffer()
+{
+	check(!CurrentBuffer && !ReservedData);
+
+	const uint64 TileSizeInBytes = GRHIGlobals.ReservedResources.TileSizeInBytes;
+
+	// Includes the padding ordinary buffers get, so views see the same layout.
+	uint32 AllocSize = 0;
+	uint32 Alignment = 0;
+	GetAllocationSizeAndAlignment(GetDesc().Usage, Size, AllocSize, Alignment);
+	checkf(AllocSize >= Size, TEXT("Reserved buffer '%s' of %u bytes overflows 32 bits once padded."), *GetName().ToString(), Size);
+
+	const uint64 VirtualSize = Align(uint64(AllocSize), TileSizeInBytes);
+
+	// FMetalBuffer and the RHI's buffer sizes are 32 bit.
+	checkf(VirtualSize <= MAX_uint32,
+		TEXT("Reserved buffer '%s' needs %llu bytes of address space; Metal reserved buffers must stay below 4 GB."), *GetName().ToString(), VirtualSize);
+	checkf(VirtualSize <= Device.GetDevice()->maxBufferLength(),
+		TEXT("Reserved buffer '%s' needs %llu bytes of address space, more than the device's maximum buffer length of %llu bytes."),
+		*GetName().ToString(), VirtualSize, uint64(Device.GetDevice()->maxBufferLength()));
+
+	ReservedData = Device.CreateReservedBuffer(VirtualSize);
+	METAL_FATAL_ASSERT(ReservedData, "Failed to create a %llu byte reserved buffer", VirtualSize);
+
+	// ReservedData owns the MTLBuffer; the wrapper doesn't release it, nor log the virtual size as allocated memory.
+	FMetalBufferPtr Buffer = FMetalBufferPtr(new FMetalBuffer(ReservedData->SparseBuffer.get(), FMetalBuffer::FreePolicy::Temporary));
+
+#if RHI_USE_RESOURCE_DEBUG_NAME
+	Buffer->SetLabel(TCHAR_TO_UTF8(*GetName().ToString()));
+#endif
+
+	// With the ReservedResource flag the full virtual size is reported as reserved and uncommitted.
+	SetupBackingBuffer(MoveTemp(Buffer));
+}
+
+uint64 FMetalRHIBuffer::GetReservedBufferCommittedSize() const
+{
+	return ReservedData ? uint64(ReservedData->NumCommittedTiles.load(std::memory_order_relaxed)) * GRHIGlobals.ReservedResources.TileSizeInBytes : 0;
+}
+
+void FMetalRHIBuffer::CommitReservedSize(FMetal4CommandQueue& Queue, uint64 CommitSizeInBytes, TArray<uint64>& OutHeapReleaseIds)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMetalRHIBuffer::CommitReservedSize);
+	MTL_SCOPED_AUTORELEASE_POOL;
+
+	checkf(ReservedData, TEXT("Reserved commit for buffer '%s', which wasn't created as a reserved buffer."), *GetName().ToString());
+
+	const uint64 TileSizeInBytes = GRHIGlobals.ReservedResources.TileSizeInBytes;
+	const uint64 ClampedCommitSizeInBytes = FMath::Min(CommitSizeInBytes, ReservedData->VirtualSizeInBytes);
+	const uint32 NumRequiredTiles = uint32(FMath::DivideAndRoundUp(ClampedCommitSizeInBytes, TileSizeInBytes));
+	const uint32 NumPreviousTiles = ReservedData->NumCommittedTiles.load(std::memory_order_relaxed);
+	uint32 NumCommittedTiles = NumPreviousTiles;
+
+	if (NumRequiredTiles < NumCommittedTiles)
+	{
+		// Unmap the tail, last heap first. Heaps left with no mapped tiles go once the payload retires;
+		// a partially unmapped heap keeps its unmapped tail as slack for the next grow.
+		while (NumCommittedTiles > NumRequiredTiles)
+		{
+			check(!ReservedData->BackingHeaps.IsEmpty());
+			FMetalReservedBufferData::FBackingHeap& LastHeap = ReservedData->BackingHeaps.Last();
+
+			check(ReservedData->NumSlackTiles < LastHeap.NumTiles);
+			const uint32 NumUsedTilesInHeap = LastHeap.NumTiles - ReservedData->NumSlackTiles;
+			check(NumUsedTilesInHeap <= NumCommittedTiles);
+
+			const uint32 HeapFirstTile = NumCommittedTiles - NumUsedTilesInHeap;
+			const uint32 RegionBegin = FMath::Max(HeapFirstTile, NumRequiredTiles);
+			const uint32 NumTilesToUnmap = NumCommittedTiles - RegionBegin;
+
+			Queue.UpdateBufferMapping(ReservedData->SparseBuffer.get(), LastHeap.Heap.get(), MTL::SparseTextureMappingModeUnmap, RegionBegin, NumTilesToUnmap, 0);
+
+			if (RegionBegin == HeapFirstTile)
+			{
+				{
+					FScopeLock Lock(&ReservedData->PendingReleaseHeapsCS);
+					const uint64 ReleaseId = ++ReservedData->NextHeapReleaseId;
+					ReservedData->PendingReleaseHeaps.Add({ MoveTemp(LastHeap.Heap), LastHeap.NumTiles, ReleaseId });
+					OutHeapReleaseIds.Add(ReleaseId);
+				}
+				ReservedData->BackingHeaps.Pop(EAllowShrinking::No);
+				ReservedData->NumSlackTiles = 0;
+			}
+			else
+			{
+				ReservedData->NumSlackTiles += NumTilesToUnmap;
+			}
+
+			NumCommittedTiles = RegionBegin;
+		}
+
+		Queue.FlushPendingReservedUnmaps();
+	}
+	else if (NumRequiredTiles > NumCommittedTiles)
+	{
+		const uint32 MaxTilesPerHeap = Device.GetMaxTilesPerReservedBackingHeap();
+
+		// Fill the slack in the last heap, then take back heaps still pending release, then add heaps sized to what is still needed
+		while (NumCommittedTiles < NumRequiredTiles)
+		{
+			const uint32 NumRemainingTiles = NumRequiredTiles - NumCommittedTiles;
+
+			uint32 NumTilesToMap = 0;
+			uint32 HeapOffsetInTiles = 0;
+			if (ReservedData->NumSlackTiles > 0)
+			{
+				const FMetalReservedBufferData::FBackingHeap& LastHeap = ReservedData->BackingHeaps.Last();
+				NumTilesToMap = FMath::Min(ReservedData->NumSlackTiles, NumRemainingTiles);
+				HeapOffsetInTiles = LastHeap.NumTiles - ReservedData->NumSlackTiles;
+				ReservedData->NumSlackTiles -= NumTilesToMap;
+			}
+			else
+			{
+				FMetalReservedBufferData::FPendingReleaseHeap ReusedHeap;
+				{
+					FScopeLock Lock(&ReservedData->PendingReleaseHeapsCS);
+					if (!ReservedData->PendingReleaseHeaps.IsEmpty())
+					{
+						ReusedHeap = ReservedData->PendingReleaseHeaps.Pop(EAllowShrinking::No);
+					}
+				}
+
+				FMetalReservedBufferData::FBackingHeap& NewHeap = ReservedData->BackingHeaps.AddDefaulted_GetRef();
+				if (ReusedHeap.Heap)
+				{
+					NumTilesToMap = FMath::Min(ReusedHeap.NumTiles, NumRemainingTiles);
+					NewHeap.Heap = MoveTemp(ReusedHeap.Heap);
+					NewHeap.NumTiles = ReusedHeap.NumTiles;
+					ReservedData->NumSlackTiles = ReusedHeap.NumTiles - NumTilesToMap;
+				}
+				else
+				{
+					NumTilesToMap = FMath::Min(MaxTilesPerHeap, NumRemainingTiles);
+					NewHeap.Heap = Device.CreateReservedBackingHeap(NumTilesToMap);
+					NewHeap.NumTiles = NumTilesToMap;
+				}
+			}
+
+			Queue.UpdateBufferMapping(ReservedData->SparseBuffer.get(), ReservedData->BackingHeaps.Last().Heap.get(), MTL::SparseTextureMappingModeMap, NumCommittedTiles, NumTilesToMap, HeapOffsetInTiles);
+
+			NumCommittedTiles += NumTilesToMap;
+		}
+	}
+
+	check(NumCommittedTiles == NumRequiredTiles);
+
+	if (NumCommittedTiles != NumPreviousTiles)
+	{
+		ReservedData->NumCommittedTiles.store(NumCommittedTiles, std::memory_order_relaxed);
+
+		const bool bCommitting = NumCommittedTiles > NumPreviousTiles;
+		const uint32 NumChangedTiles = bCommitting ? NumCommittedTiles - NumPreviousTiles : NumPreviousTiles - NumCommittedTiles;
+		UE::RHICore::UpdateReservedResourceStatsOnCommit(int64(NumChangedTiles) * TileSizeInBytes, true /* bBuffer */, bCommitting);
+	}
+}
+
+void FMetalRHIBuffer::ReleaseRetiredReservedHeaps(TConstArrayView<uint64> HeapReleaseIds)
+{
+	if (HeapReleaseIds.IsEmpty())
+	{
+		return;
+	}
+
+	// The commit holds a reference to the buffer, so its reserved data is still alive.
+	check(ReservedData);
+
+	// The pending residency change keeps each heap alive until the queue applies it.
+	FMetalCommandQueueBase& ResidencyQueue = Device.GetReservedResourceResidencyQueue();
+
+	FScopeLock Lock(&ReservedData->PendingReleaseHeapsCS);
+	for (const uint64 ReleaseId : HeapReleaseIds)
+	{
+		const int32 Index = ReservedData->PendingReleaseHeaps.IndexOfByPredicate([ReleaseId](const FMetalReservedBufferData::FPendingReleaseHeap& Pending)
+		{
+			return Pending.ReleaseId == ReleaseId;
+		});
+
+		// Not pending any more: a grow took the heap back.
+		if (Index != INDEX_NONE)
+		{
+			ResidencyQueue.RemoveResidencyDeferred(ReservedData->PendingReleaseHeaps[Index].Heap.get());
+			ReservedData->PendingReleaseHeaps.RemoveAtSwap(Index, EAllowShrinking::No);
+		}
+	}
 }
 
 void FMetalRHIBuffer::SetupWriteLockBuffer(FRHICommandListBase& RHICmdList, FMetalBufferPtr&& InBuffer, uint32 WriteOffset, uint32 WriteSize)
 {
 	checkf(!PlacementHeap, TEXT("Cannot orphan-on-write a transient, heap-placed buffer."));
+	checkf(!IsReservedBuffer(), TEXT("Cannot orphan-on-write reserved buffer '%s': its committed tiles belong to its MTLBuffer."), *GetName().ToString());
 
 	FMetalBufferPtr OldBuffer = CurrentBuffer;
 	SetupBackingBuffer(MoveTemp(InBuffer));
@@ -305,6 +530,9 @@ FMetalBufferPtr FMetalRHIBuffer::CreateBackingBuffer()
 {
 	MTL_SCOPED_AUTORELEASE_POOL;
 
+	// Also reached through GetCurrentBuffer() after ReleaseOwnership.
+	checkf(!IsReservedBuffer(), TEXT("Reserved buffer '%s' can't be given a new backing store: its committed tiles belong to its MTLBuffer."), *GetName().ToString());
+
 	uint32 AllocSize = 0;
 	uint32 RequestedBufferOffsetAlignment = 0;
 	GetAllocationSizeAndAlignment(GetDesc().Usage, Size, AllocSize, RequestedBufferOffsetAlignment);
@@ -380,6 +608,7 @@ void FMetalRHIBuffer::SetupBackingBuffer(FMetalBufferPtr&& InBuffer)
 	if (CurrentBuffer)
 	{
 		check(!PlacementHeap);
+		checkf(!IsReservedBuffer(), TEXT("Reserved buffer '%s' can't be given a new backing store."), *GetName().ToString());
 		ReleaseBuffer();
 	}
 
@@ -406,7 +635,11 @@ void FMetalRHIBuffer::ReleaseBuffer()
 			MetalBufferStats::UpdateBufferStats(GetDesc(), CurrentBuffer->GetLength(), false);
 		}
 
-		METAL_INC_DWORD_STAT_BY(MemFreed, CurrentBuffer->GetLength(), GetUsage());
+		// A reserved buffer's virtual size was never counted in MemAlloc.
+		if (!IsReservedBuffer())
+		{
+			METAL_INC_DWORD_STAT_BY(MemFreed, CurrentBuffer->GetLength(), GetUsage());
+		}
 
 		// Disown the pooled block before handing the buffer to deferred deletion.
 		if (IMetalBufferAllocator* BufferAllocator = CurrentBuffer->GetAllocator())
@@ -426,10 +659,10 @@ bool FMetalRHIBuffer::OnAllocationMoved(const FRHIPoolMoveRequest& Request)
 {
 	const bool bInvalidBuffer = !CurrentBuffer;
 
-	// Placement-heap buffers belong to a transient heap, not a pool.
+	// Placement-heap buffers belong to a transient heap, not a pool; reserved buffers own their sparse MTLBuffer.
 	const bool bHasPlacementHeap = PlacementHeap != nullptr;
 
-	if (bInvalidBuffer || bHasPlacementHeap)
+	if (bInvalidBuffer || bHasPlacementHeap || IsReservedBuffer())
 	{
 		return false;
 	}
@@ -536,6 +769,11 @@ void* FMetalRHIBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode I
 		CheckWriteLockRange(Offset, InSize, GetSize());
 	}
 
+	if (IsReservedBuffer())
+	{
+		return LockReservedBuffer(RHICmdList, InLockMode, Offset, InSize);
+	}
+
 	InSize = AdjustLockSize(InSize, Offset, Size);
 
 	const bool bIsStatic = EnumHasAnyFlags(GetUsage(), EBufferUsageFlags::Static);
@@ -629,6 +867,12 @@ void* FMetalRHIBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode I
 
 void FMetalRHIBuffer::Unlock(FRHICommandListBase& RHICmdList)
 {
+	if (IsReservedBuffer())
+	{
+		UnlockReservedBuffer(RHICmdList);
+		return;
+	}
+
 	FMetalBufferPtr CurrentBufferToUnlock = GetCurrentBuffer();
 	
 	check(CurrentBufferToUnlock);
@@ -685,6 +929,16 @@ void FMetalRHIBuffer::UploadTransferBuffer(FRHICommandListBase& RHICmdList, FMet
 	check(UploadSize);
 	check(!PlacementHeap);
 
+	if (IsReservedBuffer())
+	{
+		RHICmdList.EnqueueLambda(
+			[this, InTransferBuffer = MoveTemp(InTransferBuffer), UploadOffset, UploadSize](FRHICommandListBase& RHICmdList) mutable
+			{
+				CopyToReservedBuffer(RHICmdList, MoveTemp(InTransferBuffer), UploadOffset, UploadSize);
+			});
+		return;
+	}
+
 	RHICmdList.EnqueueLambda(
 		[this, InTransferBuffer = MoveTemp(InTransferBuffer), UploadOffset, UploadSize](FRHICommandListBase& RHICmdList) mutable
 		{
@@ -708,9 +962,110 @@ void FMetalRHIBuffer::UploadTransferBuffer(FRHICommandListBase& RHICmdList, FMet
 	RHICmdList.RHIThreadFence(true);
 }
 
+// A reserved buffer is never renamed, so a lock rounded up to the 4-byte blit granularity would overwrite its neighbours.
+// InSize 0 locks the rest of the buffer.
+void FMetalRHIBuffer::CheckReservedLockRange(uint32 Offset, uint32 InSize) const
+{
+	// Rounding up a lock that runs to the logical end only touches the alignment padding, as for CheckWriteLockRange.
+	const bool bLockEndsAtBufferEnd = InSize == 0 || Offset + InSize == GetSize();
+	if (GetBlitCompatibleSize(Offset) != Offset || (GetBlitCompatibleSize(InSize) != InSize && !bLockEndsAtBufferEnd))
+	{
+		UE_LOGF(LogMetal, Fatal, "Lock of reserved buffer '%ls' at offset %u, size %u: Metal reserved buffer locks need an offset and size that are multiples of 4 bytes.",
+			*GetName().ToString(), Offset, InSize);
+	}
+}
+
+void* FMetalRHIBuffer::LockReservedBuffer(FRHICommandListBase& RHICmdList, EResourceLockMode InLockMode, uint32 Offset, uint32 InSize)
+{
+	// Never renamed: a write lock stages the data and copies it in, in order with the command list; a read lock copies
+	// it out. Unmapped tiles drop writes and read as zero.
+	const uint32 BufferLength = CurrentBuffer->GetLength();
+	checkf(Offset < BufferLength, TEXT("Lock offset %u is outside reserved buffer '%s' (%u bytes)."), Offset, *GetName().ToString(), BufferLength);
+	CheckReservedLockRange(Offset, InSize);
+
+	const uint32 RequestedSize = InSize ? InSize : BufferLength - Offset;
+	const uint32 CopySize = FMath::Min(GetBlitCompatibleSize(RequestedSize), BufferLength - Offset);
+
+	if (InLockMode == RLM_WriteOnly)
+	{
+		TransferBuffer = Device.GetTransferAllocator()->Allocate(CopySize);
+	}
+	else
+	{
+		check(InLockMode == RLM_ReadOnly);
+		SCOPE_CYCLE_COUNTER(STAT_MetalBufferPageOffTime);
+
+		AllocTransferBuffer(true, CopySize, RLM_WriteOnly);
+
+		FRHICommandListImmediate& ImmediateCmdList = RHICmdList.GetAsImmediate();
+		ImmediateCmdList.EnqueueLambda([Source = CurrentBuffer, Destination = TransferBuffer, Offset, CopySize](FRHICommandListBase& ExecutingCmdList)
+		{
+			// Locks aren't RHI transitions, so nothing else orders the copy after earlier writes in the same encoder.
+			// ResourceAlias: sparse buffer accesses need it to stay coherent with the tile mappings.
+			FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(ExecutingCmdList);
+			Context.EmitConsumerBarrier(MTL::StageAll, MTL::StageBlit, /*bResourceAlias=*/true);
+			Context.SetIntraPassBarrier(MTL::StageDispatch | MTL::StageBlit | MTL::StageAccelerationStructure, MTL::StageBlit, /*bResourceAlias=*/true);
+			Context.CopyFromBufferToBuffer(Source, Offset, Destination, 0, CopySize);
+		});
+		ImmediateCmdList.SubmitAndBlockUntilGPUIdle();
+	}
+
+	check(TransferBuffer && TransferBuffer->GetLength() >= CopySize);
+
+	LockOffset = Offset;
+	LockSize = CopySize;
+	CurrentLockMode = InLockMode;
+
+	return TransferBuffer->Contents();
+}
+
+void FMetalRHIBuffer::UnlockReservedBuffer(FRHICommandListBase& RHICmdList)
+{
+	check(TransferBuffer && LockSize > 0);
+
+	if (CurrentLockMode == RLM_WriteOnly)
+	{
+		CopyToReservedBuffer(RHICmdList, MoveTemp(TransferBuffer), LockOffset, LockSize);
+	}
+	else
+	{
+		check(CurrentLockMode == RLM_ReadOnly);
+		FMetalDynamicRHI::Get().DeferredDelete(TransferBuffer);
+	}
+
+	TransferBuffer = nullptr;
+	CurrentLockMode = RLM_Num;
+	LockSize = 0;
+	LockOffset = 0;
+}
+
+void FMetalRHIBuffer::CopyToReservedBuffer(FRHICommandListBase& RHICmdList, FMetalBufferPtr&& InTransferBuffer, uint32 DestinationOffset, uint32 CopySize)
+{
+	check(IsReservedBuffer());
+	checkf(GetBlitCompatibleSize(DestinationOffset) == DestinationOffset, TEXT("Write offset %u of reserved buffer '%s' must be blit aligned."), DestinationOffset, *GetName().ToString());
+	checkf(uint64(DestinationOffset) + CopySize <= CurrentBuffer->GetLength(), TEXT("Write of %u bytes at offset %u is outside reserved buffer '%s'."), CopySize, DestinationOffset, *GetName().ToString());
+
+	// Not through the upload context: its copies run before the command list's own work, so they could land ahead of
+	// the commit that maps the destination tiles, or ahead of earlier GPU work that still reads the old data.
+	FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(RHICmdList);
+	checkf(!Context.IsInsideRenderPass(), TEXT("Reserved buffer '%s' can't be written by an unlock inside a render pass."), *GetName().ToString());
+
+	// Unlocks aren't transitions and the buffer isn't renamed, so order the copy both ways, within and across encoders.
+	// ResourceAlias keeps sparse buffer accesses coherent with the tile mappings.
+	constexpr MTL::Stages EncoderStages = MTL::StageDispatch | MTL::StageBlit | MTL::StageAccelerationStructure;
+	Context.EmitConsumerBarrier(MTL::StageAll, MTL::StageBlit, /*bResourceAlias=*/true);
+	Context.SetIntraPassBarrier(EncoderStages, MTL::StageBlit, /*bResourceAlias=*/true);
+	Context.CopyFromBufferToBuffer(InTransferBuffer, 0, CurrentBuffer, DestinationOffset, CopySize);
+	Context.SetIntraPassBarrier(MTL::StageBlit, EncoderStages, /*bResourceAlias=*/true);
+	Context.EmitProducerBarrier(MTL::StageBlit, MTL::StageAll, /*bResourceAlias=*/true);
+	FMetalDynamicRHI::Get().DeferredDelete(MoveTemp(InTransferBuffer));
+}
+
 void FMetalRHIBuffer::TakeOwnership(FMetalRHIBuffer& Other)
 {
     check(Other.CurrentLockMode == RLM_Num);
+	checkf(!IsReservedBuffer() && !Other.IsReservedBuffer(),
+		TEXT("Reserved buffers ('%s', '%s') can't be replaced with RHIReplaceResources: commits in flight refer to their sparse MTLBuffer."), *GetName().ToString(), *Other.GetName().ToString());
 
     // Clean up any resource this buffer already owns
     ReleaseOwnership();
@@ -745,6 +1100,9 @@ void FMetalRHIBuffer::TakeOwnership(FMetalRHIBuffer& Other)
 
 void FMetalRHIBuffer::ReleaseOwnership()
 {
+	// The destructor releases ReservedData first.
+	checkf(!IsReservedBuffer(), TEXT("Reserved buffer '%s' can't be released with RHIReplaceResources: commits in flight refer to its sparse MTLBuffer."), *GetName().ToString());
+
     if(TransferBuffer)
     {
         METAL_INC_DWORD_STAT_BY(MemFreed, TransferBuffer->GetLength(), GetUsage());
@@ -768,10 +1126,24 @@ static FRHIBufferCreateDesc MetalModifyBufferCreateDesc(const FRHIBufferCreateDe
 {
 	FRHIBufferCreateDesc CreateDesc(InCreateDesc);
 
-	// No life-time usage information? Enforce Dynamic.
+	// Callers should check GRHIGlobals.ReservedResources.Supported. Without the flag the buffer is fully backed and its
+	// memory is counted as ordinary buffer memory rather than uncommitted reserved memory.
+	if (EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::ReservedResource) && !GRHIGlobals.ReservedResources.Supported)
+	{
+		ensureMsgf(false, TEXT("Reserved buffer '%s' requested without reserved resource support; creating it fully backed."), CreateDesc.DebugName ? CreateDesc.DebugName : TEXT(""));
+		EnumRemoveFlags(CreateDesc.Usage, EBufferUsageFlags::ReservedResource);
+	}
+
+	// Acceleration structure buffers are MTLAccelerationStructures, not buffers, so they can't be sparse; they are fully backed.
+	if (EnumHasAllFlags(CreateDesc.Usage, EBufferUsageFlags::AccelerationStructure | EBufferUsageFlags::ReservedResource))
+	{
+		EnumRemoveFlags(CreateDesc.Usage, EBufferUsageFlags::ReservedResource);
+	}
+
+	// No life-time usage information? Enforce Dynamic, except for reserved buffers, which are never renamed.
 	if (!EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::Static | EBufferUsageFlags::Dynamic | EBufferUsageFlags::Volatile | EBufferUsageFlags::NullResource))
 	{
-		CreateDesc.AddUsage(EBufferUsageFlags::Dynamic);
+		CreateDesc.AddUsage(EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::ReservedResource) ? EBufferUsageFlags::Static : EBufferUsageFlags::Dynamic);
 	}
 
 	return CreateDesc;
@@ -848,12 +1220,19 @@ void* FMetalDynamicRHI::RHILockBuffer(class FRHICommandListBase& RHICmdList, FRH
 			if (Buffer->RequiresTransferBuffer())
 			{
 				// Unlock copies AdjustLockSize bytes (a 4-byte multiple on macOS), so the staging memory has to cover that much.
-				const uint32 TempSize = AdjustLockSize(SizeRHI, Offset, Buffer->Size);
+				uint32 LockBytes = SizeRHI;
+				uint32 TempSize = AdjustLockSize(SizeRHI, Offset, Buffer->Size);
+				if (Buffer->IsReservedBuffer())
+				{
+					Buffer->CheckReservedLockRange(Offset, SizeRHI);
+					LockBytes = SizeRHI ? SizeRHI : Buffer->GetCurrentBufferOrNull()->GetLength() - Offset;
+					TempSize = GetBlitCompatibleSize(LockBytes);
+				}
 				FMetalBufferPtr TempBuffer = Device->GetResourceHeap().CreateBuffer(TempSize, BufferBackedLinearTextureOffsetAlignment, BUF_Dynamic, MTL::ResourceCPUCacheModeDefaultCache | MTL::ResourceStorageModeShared, true);
 
 				Result = TempBuffer->Contents();
 
-				GBufferLockTracker.Lock(Buffer, new FMetalRHILockBuffer(MoveTemp(TempBuffer)), Offset, SizeRHI, LockMode);
+				GBufferLockTracker.Lock(Buffer, new FMetalRHILockBuffer(MoveTemp(TempBuffer)), Offset, LockBytes, LockMode);
 			}
 			else
 			{
@@ -897,7 +1276,11 @@ void FMetalDynamicRHI::RHIUnlockBuffer(class FRHICommandListBase& RHICmdList, FR
 			{
 				FMetalRHILockBuffer* LockBuffer = reinterpret_cast<FMetalRHILockBuffer*>(Params.Buffer);
 
-				Buffer->UploadTransferBuffer(RHICmdList, MoveTemp(LockBuffer->Buffer), Params.Offset, WriteSize);
+				// A reserved lock is 4-byte aligned (CheckReservedLockRange) and may cover the padding up to the backing length.
+				const uint32 UploadSize = Buffer->IsReservedBuffer()
+					? FMath::Min(GetBlitCompatibleSize(Params.BufferSize), Buffer->GetCurrentBufferOrNull()->GetLength() - Params.Offset)
+					: WriteSize;
+				Buffer->UploadTransferBuffer(RHICmdList, MoveTemp(LockBuffer->Buffer), Params.Offset, UploadSize);
 
 				delete LockBuffer;
 			}
@@ -946,8 +1329,9 @@ void FMetalDynamicRHI::UnlockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdList
 #if ENABLE_LOW_LEVEL_MEM_TRACKER || UE_MEMORY_TRACE_ENABLED
 void FMetalRHIBuffer::UpdateAllocationTags()
 {
-	if(CurrentBuffer)
-	{	
+	// A reserved buffer's MTLBuffer was never logged: its length is virtual, and its backing heaps are logged as they are created.
+	if (CurrentBuffer && !IsReservedBuffer())
+	{
 		MetalLLM::LogFreeBufferNative(CurrentBuffer->GetMTLBuffer());
 		MetalLLM::LogAllocBufferNative(CurrentBuffer->GetMTLBuffer());
 	}
@@ -960,3 +1344,12 @@ void FMetalDynamicRHI::RHIUpdateAllocationTags(FRHICommandListBase& RHICmdList, 
 }
 #endif
 
+// MTL::Buffer::newTexture() on a placement sparse buffer returns nil unless the texture declares the buffer's sparse page
+// size. The view then follows the buffer's mappings: it reads zero and drops writes over unmapped tiles.
+void FMetalRHIBuffer::SetupTypedViewDescriptor(MTL::TextureDescriptor* Desc) const
+{
+	if (IsReservedBuffer())
+	{
+		Desc->setPlacementSparsePageSize(MTL::SparsePageSize64);
+	}
+}

@@ -197,6 +197,7 @@ public:
 	enum class EPhase
 	{
 		Wait,
+		UpdateReservedResources,
 		Execute,
 		Signal
 	} CurrentPhase = EPhase::Wait;
@@ -241,6 +242,10 @@ public:
 
 	// Inserts a command that blocks the GPU queue until the specified sync point is signaled.
 	void WaitSyncPoint(FMetalSyncPoint* SyncPoint);
+
+	/** Queues a change of a reserved buffer's committed size (new absolute size in bytes). */
+	void SetReservedBufferCommitSize(FMetalRHIBuffer* Buffer, uint64 CommitSizeInBytes);
+
 	
 	/** Update the event to capture all GPU work so far enqueued by this encoder. */
 	void SignalEvent(MTLEventPtr Event, uint32_t SignalCount);

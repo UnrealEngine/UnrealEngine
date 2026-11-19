@@ -12,6 +12,7 @@
 #include "MetalRHIPrivate.h"
 #include "Misc/ConfigCacheIni.h"
 #include "MetalDynamicRHI.h"
+#include "MetalPoolAllocator.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTLS.h"
 #include "HAL/ThreadManager.h"
@@ -47,6 +48,17 @@ static TAutoConsoleVariable<int32> CVarMetalCommandAllocatorTrimIntervalFrames(
 	TEXT("spike such as loading is kept for the rest of the session. 0 disables this periodic trim;\n")
 	TEXT("allocators retired by a runtime feature level switch are still destroyed."),
 	ECVF_RenderThreadSafe);
+
+static int32 GMetalReservedResourcesUnmapFlushWorkaround = 1;
+static FAutoConsoleVariableRef CVarMetalReservedResourcesUnmapFlushWorkaround(
+	TEXT("rhi.Metal.ReservedResources.UnmapFlushWorkaround"),
+	GMetalReservedResourcesUnmapFlushWorkaround,
+	TEXT("Works around a driver issue with placement sparse buffers: a queue's unmaps are held back until 32 have queued up, so after\n")
+	TEXT("an unmap the last (up to 32) unmapped tiles keep their old translation. The GPU then reads stale data, and writes land in heap\n")
+	TEXT("memory that may already be freed. Any map operation applies them; further unmaps, queue events and CPU waits don't.\n")
+	TEXT("0: Disable\n")
+	TEXT("1: After every commit that unmaps tiles, map one tile of a dedicated dummy sparse buffer on the same queue (default)\n"),
+	ECVF_ReadOnly);
 
 // Read from recording, submission and interrupt threads, so mirrored into an atomic.
 static std::atomic<bool> GMetalCommandAllocatorSameFrameReuse { false };
@@ -1059,6 +1071,73 @@ void FMetal4CommandQueue::CommitCommandBufferBatch(TConstArrayView<FMetalCommand
 			CommandQueue->signalEvent(Event, Value);
 		}
 	}
+}
+
+FMetalCommandBuffer* FMetal4CommandQueue::CommitReservedResourceMappingFence()
+{
+	FMetalCommandBuffer* CommandBuffer = CreateCommandBuffer();
+	check(CommandBuffer);
+
+	{
+		MTL_SCOPED_AUTORELEASE_POOL;
+
+		MTL4::ComputeCommandEncoder* Encoder = CommandBuffer->GetMTL4CmdBuffer()->computeCommandEncoder();
+		check(Encoder);
+
+		// A producer barrier covers all work on the queue before it, not just this encoder's, so an empty
+		// encoder can host it. StageAll so prior render work is covered too.
+		Encoder->barrierAfterStages(MTL::StageAll, MTL::StageResourceState,
+			MTL4::VisibilityOptions(MTL4::VisibilityOptionDevice | MTL4::VisibilityOptionResourceAlias));
+		Encoder->endEncoding();
+	}
+
+	CommitCommandBuffer(CommandBuffer);
+	return CommandBuffer;
+}
+
+void FMetal4CommandQueue::WaitForReservedResourceMappingUpdates()
+{
+	if (!ReservedResourceMappingEvent)
+	{
+		ReservedResourceMappingEvent = Device.CreateEvent();
+		check(ReservedResourceMappingEvent);
+	}
+
+	// Measured: the signal waits for earlier mapping updates (the docs only promise "prior GPU work"), and the wait
+	// holds back everything committed after it, so later command buffers need no StageResourceState barrier.
+	++ReservedResourceMappingEventValue;
+	CommandQueue->signalEvent(ReservedResourceMappingEvent.get(), ReservedResourceMappingEventValue);
+	CommandQueue->wait(ReservedResourceMappingEvent.get(), ReservedResourceMappingEventValue);
+}
+
+void FMetal4CommandQueue::UpdateBufferMapping(MTL::Buffer* SparseBuffer, MTL::Heap* Heap, MTL::SparseTextureMappingMode Mode, uint32 FirstTile, uint32 NumTiles, uint32 HeapOffsetInTiles)
+{
+	const MTL4::UpdateSparseBufferMappingOperation Operation = { Mode, NS::Range(FirstTile, NumTiles), HeapOffsetInTiles };
+
+	CommandQueue->updateBufferMappings(SparseBuffer, Heap, &Operation, 1);
+}
+
+void FMetal4CommandQueue::FlushPendingReservedUnmaps()
+{
+	if (GMetalReservedResourcesUnmapFlushWorkaround == 0)
+	{
+		return;
+	}
+
+	if (!UnmapFlushBuffer)
+	{
+		constexpr uint32 NumDummyTiles = 16;
+
+		UnmapFlushHeap = Device.CreateReservedBackingHeap(NumDummyTiles);
+
+		const MTL::ResourceOptions Options = MetalResourceOptionsForClass(EMetalMemoryClass::DeviceOnly, true /* bIsMetal4 */);
+		UnmapFlushBuffer = NS::TransferPtr(Device.GetDevice()->newBuffer(uint64(NumDummyTiles) * GRHIGlobals.ReservedResources.TileSizeInBytes, Options, MTL::SparsePageSize64));
+		METAL_FATAL_ASSERT(UnmapFlushBuffer, "Failed to create the %u tile reserved resource unmap flush buffer.", NumDummyTiles);
+		Device.GetReservedResourceResidencyQueue().AddResidencyDeferred((MTL::Allocation*)UnmapFlushBuffer.get());
+	}
+
+	// Has to be a map: further unmaps, queue events and CPU waits don't apply the held back unmaps.
+	UpdateBufferMapping(UnmapFlushBuffer.get(), UnmapFlushHeap.get(), MTL::SparseTextureMappingModeMap, 0, 1, 0);
 }
 
 void FMetal4CommandQueue::InsertDebugCaptureBoundary()

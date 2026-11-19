@@ -9,6 +9,7 @@
 #include "MetalRHICommandContextT.h"
 #include "MetalRHIPrivate.h"
 #include "RHICoreTransitions.h"
+#include "RHIGlobals.h"
 
 //------------------------------------------------------------------------------
 
@@ -134,6 +135,20 @@ FMetalTransitionData::FMetalTransitionData(ERHIPipeline                         
 
 	Infos.Append(InInfos.GetData(), InInfos.Num());
 	AliasingInfos.Append(InAliasingInfos.GetData(), InAliasingInfos.Num());
+
+	if (GRHIGlobals.ReservedResources.Supported)
+	{
+		for (const FRHITransitionInfo& Info : Infos)
+		{
+			const FRHIBuffer* Buffer = Info.Type == FRHITransitionInfo::EType::Buffer ? Info.Buffer
+				: (Info.Type == FRHITransitionInfo::EType::UAV && Info.UAV && Info.UAV->IsBuffer()) ? Info.UAV->GetBuffer() : nullptr;
+			if (Buffer && EnumHasAnyFlags(Buffer->GetUsage(), EBufferUsageFlags::ReservedResource))
+			{
+				bHasReservedBuffer = true;
+				break;
+			}
+		}
+	}
 }
 
 bool FMetalTransitionData::ComputeStages(IRHIComputeContext& Context, bool bIsMetal4, MTL::Stages& OutSrcStages, MTL::Stages& OutDstStages, bool& bOutHasUAVAccess) const
@@ -200,8 +215,10 @@ bool FMetalTransitionData::ComputeStages(IRHIComputeContext& Context, bool bIsMe
 	return bHasStageWork;
 }
 
-void FMetalTransitionData::GetBeginProducerStages(MTL::Stages& InOutAfterStages, MTL::Stages& InOutBeforeStages) const
+void FMetalTransitionData::GetBeginProducerStages(MTL::Stages& InOutAfterStages, MTL::Stages& InOutBeforeStages, bool& bInOutResourceAlias) const
 {
+	bInOutResourceAlias |= bHasReservedBuffer;
+
 	for (const FRHITransitionInfo& Info : Infos)
 	{
 		if (!Info.Resource)
@@ -295,9 +312,10 @@ void FMetalTransitionData::EndResourceTransitions(IRHIComputeContext& Context, T
 		IntraPassStage = MTL::StageVertex | MTL::StageFragment | MTL::StageTile | MTL::StageObject | MTL::StageMesh;
 	}
 
-	// On Metal 4 the first-use barrier below orders discarded memory against all prior work.
+	// On Metal 4 the first-use barrier below orders discarded memory against all prior work. It has no ResourceAlias
+	// visibility, so it can't stand in for a reserved buffer's state barrier.
 	const bool bFirstUseBarrier = TEnc::bIsMetal4 ? HasFirstUseOfDiscardedMemory() : HasAliasingAcquire();
-	const bool bCoveredByAcquire = TEnc::bIsMetal4 && bFirstUseBarrier && AllStateChangesFromDiscard();
+	const bool bCoveredByAcquire = TEnc::bIsMetal4 && bFirstUseBarrier && AllStateChangesFromDiscard() && !bHasReservedBuffer;
 
 	// Resource-state barrier — only when an access actually changed.
 	if (bHasStageWork && !bCoveredByAcquire)
@@ -307,16 +325,16 @@ void FMetalTransitionData::EndResourceTransitions(IRHIComputeContext& Context, T
 		const MTL::Stages EffectiveSrcStages = SrcStages & IntraPassStage;
 		if (EffectiveSrcStages != 0)
 		{
-			Encoder.SetIntraPassBarrier(EffectiveSrcStages, DstStages);
+			Encoder.SetIntraPassBarrier(EffectiveSrcStages, DstStages, bHasReservedBuffer);
 
 			// The consumer may land in a later encoder: the intra barrier dies with this encoder and the
 			// consumer barrier below only orders against prior encoders — gate future encoders too.
-			Encoder.EmitProducerBarrier(EffectiveSrcStages, DstStages);
+			Encoder.EmitProducerBarrier(EffectiveSrcStages, DstStages, bHasReservedBuffer);
 		}
 
 		// Consumer-side cross-encoder barrier. Gates this encoder's upcoming consumer stages against
 		// any queue-wide producer from a prior, already-ended encoder.
-		Encoder.EmitConsumerBarrier(SrcStages, DstStages);
+		Encoder.EmitConsumerBarrier(SrcStages, DstStages, bHasReservedBuffer);
 	}
 
 	// Transient aliasing: when RDG's transient allocator hands the same heap memory from one
@@ -358,14 +376,15 @@ void TMetalRHICommandContext<TEnc>::RHIBeginTransitions(TArrayView<const FRHITra
 		// encoder, gates every later encoder on the queue in submission order.
 		MTL::Stages AfterStages = 0;
 		MTL::Stages BeforeStages = 0;
+		bool bResourceAlias = false;
 		for (const FRHITransition* Transition : Transitions)
 		{
-			Transition->GetPrivateData<FMetalTransitionData>()->GetBeginProducerStages(AfterStages, BeforeStages);
+			Transition->GetPrivateData<FMetalTransitionData>()->GetBeginProducerStages(AfterStages, BeforeStages, bResourceAlias);
 		}
 
 		if (AfterStages != 0 && BeforeStages != 0)
 		{
-			Encoder.EmitBeginTransitionProducerBarrier(AfterStages, BeforeStages);
+			Encoder.EmitBeginTransitionProducerBarrier(AfterStages, BeforeStages, bResourceAlias);
 		}
 	}
 }
@@ -377,6 +396,30 @@ void TMetalRHICommandContext<TEnc>::RHIEndTransitions(TArrayView<const FRHITrans
 
 	if constexpr (TEnc::bIsMetal4)
 	{
+		// Commits go before this transition's barriers. A commit ends the command buffer, so the barriers below
+		// are deferred to the next encoder, which the queue orders after the mapping update.
+		const bool bSupportsReservedResources = Device.SupportsReservedResources();
+		for (const FRHITransition* Transition : Transitions)
+		{
+			for (const FRHITransitionInfo& Info : Transition->GetPrivateData<FMetalTransitionData>()->GetInfos())
+			{
+				if (const FRHICommitResourceInfo* CommitInfo = Info.CommitInfo.GetPtrOrNull())
+				{
+					if (Info.Type == FRHITransitionInfo::EType::Buffer)
+					{
+						if (bSupportsReservedResources)
+						{
+							SetReservedBufferCommitSize(ResourceCast(Info.Buffer), CommitInfo->SizeInBytes);
+						}
+					}
+					else
+					{
+						checkNoEntry();
+					}
+				}
+			}
+		}
+
 		// An acquire's producer barrier needs an encoder to live on; a compute encoder can express it for any stages.
 		if (!bWithinRenderPass && !Encoder.HasOpenEncoder())
 		{

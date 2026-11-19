@@ -134,7 +134,7 @@ public:
 	void EndEncoding(bool bParkRenderEncoder = false);
 
 	// Producer barrier for RHIBeginTransitions, on the open compute encoder or the (parked) render encoder.
-	void EmitBeginTransitionProducerBarrier(MTL::Stages AfterStages, MTL::Stages BeforeQueueStages);
+	void EmitBeginTransitionProducerBarrier(MTL::Stages AfterStages, MTL::Stages BeforeQueueStages, bool bResourceAlias = false);
 
 	// Gates later encoders' BeforeQueueStages on all prior work. The barrier covers prior encoders,
 	// so any open encoder, parked render included, can host it.

@@ -19,6 +19,10 @@
 #include "Metal4CommandEncoder.h"
 
 #include "MetalRHIContext.h"
+#include "MetalDynamicRHI.h"
+#include "MetalPoolAllocator.h"
+#include "MetalResources.h"
+#include "RHICoreStats.h"
 #include "Misc/App.h"
 #if PLATFORM_IOS
 #include "IOS/IOSAppDelegate.h"
@@ -182,7 +186,25 @@ static FAutoConsoleVariableRef CVarMetalEnableMetal4(
 	TEXT("0: Disable\n")
 	TEXT("1: Enable Metal 4 API (default on Mac)\n"),
 	ECVF_ReadOnly);
-  
+
+static int32 GMetalReservedResources = 1;
+static FAutoConsoleVariableRef CVarMetalReservedResources(
+	TEXT("rhi.Metal.ReservedResources"),
+	GMetalReservedResources,
+	TEXT("Experimental: enable reserved (sparse) resources on Metal 4 devices that support placement sparse.\n")
+	TEXT("When enabled and supported, GRHIGlobals.ReservedResources.Supported is set, so the renderer can create reserved buffers and textures.\n")
+	TEXT("0: Disable\n")
+	TEXT("1: Enable (default)\n"),
+	ECVF_ReadOnly);
+
+static int32 GMetalReservedResourceHeapSizeMB = 16;
+static FAutoConsoleVariableRef CVarMetalReservedResourceHeapSizeMB(
+	TEXT("rhi.Metal.ReservedResources.HeapSizeMB"),
+	GMetalReservedResourceHeapSizeMB,
+	TEXT("Maximum size in megabytes of each placement heap that backs the committed part of a reserved buffer (default 16).\n")
+	TEXT("A commit creates heaps only as large as the tiles it maps, so heaps can be smaller."),
+	ECVF_ReadOnly);
+
 MTL::PrimitiveTopologyClass TranslatePrimitiveTopology(uint32 PrimitiveType)
 {
 	switch (PrimitiveType)
@@ -596,6 +618,18 @@ void FMetalDevice::EnumerateFeatureSupport()
 		Features &= ~uint64(EMetalFeaturesRayTracing);
 	}
 
+	bSupportsReservedResources = false;
+	if (IsMetal4Device() && GMetalReservedResources != 0)
+	{
+		// Placement sparse resources need OS 26.4 and an Apple8 or later GPU; M1 (Apple7) doesn't support them.
+		if (@available(macOS 26.4, iOS 26.4, tvOS 26.4, visionOS 26.4, *))
+		{
+			bSupportsReservedResources = Device->supportsFamily(MTL::GPUFamilyApple8);
+		}
+
+		UE_LOGF(LogMetal, Display, "Metal reserved resources: %s (maxBufferLength %llu bytes)", bSupportsReservedResources ? "supported" : "not supported by this device", uint64(Device->maxBufferLength()));
+	}
+
 	if (IsMetal4Device())
 	{
 		Compiler = MakeUnique<FMetal4Compiler>(*this);
@@ -652,6 +686,147 @@ MTLTexturePtr FMetalDevice::CreateTexture(FMetalSurface* Surface, MTL::TextureDe
 	}
 	
 	return Tex;
+}
+
+FMetalCommandQueueBase& FMetalDevice::GetReservedResourceResidencyQueue()
+{
+	return GetCommandQueue(EMetalQueueType::Direct);
+}
+
+uint32 FMetalDevice::GetMaxTilesPerReservedBackingHeap() const
+{
+	const uint64 MaxHeapSizeInBytes = uint64(FMath::Clamp(GMetalReservedResourceHeapSizeMB, 1, 4096)) * 1024 * 1024;
+	return uint32(FMath::Max<uint64>(MaxHeapSizeInBytes / GRHIGlobals.ReservedResources.TileSizeInBytes, 1));
+}
+
+NS::SharedPtr<MTL::Heap> FMetalDevice::CreateReservedBackingHeap(uint32 NumTiles)
+{
+	const uint64 HeapSizeInBytes = uint64(NumTiles) * GRHIGlobals.ReservedResources.TileSizeInBytes;
+
+	NS::SharedPtr<MTL::HeapDescriptor> HeapDesc = NS::TransferPtr(MTL::HeapDescriptor::alloc()->init());
+	check(HeapDesc);
+
+	HeapDesc->setType(MTL::HeapTypePlacement);
+	HeapDesc->setStorageMode(MTL::StorageModePrivate);
+	HeapDesc->setCpuCacheMode(MTL::CPUCacheModeDefaultCache);
+	HeapDesc->setHazardTrackingMode(MTL::HazardTrackingModeUntracked);
+	HeapDesc->setMaxCompatiblePlacementSparsePageSize(MTL::SparsePageSize64);
+	HeapDesc->setSize(HeapSizeInBytes);
+
+	NS::SharedPtr<MTL::Heap> ReservedHeap = NS::TransferPtr(GetDevice()->newHeap(HeapDesc.get()));
+	METAL_FATAL_ASSERT(ReservedHeap, "Failed to create a %llu byte reserved resource backing heap.", HeapSizeInBytes);
+
+#if STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
+	MetalLLM::LogAllocHeap(ReservedHeap.get());
+#endif
+
+	GetReservedResourceResidencyQueue().AddResidencyDeferred(ReservedHeap.get());
+
+	return ReservedHeap;
+}
+
+TUniquePtr<FMetalReservedBufferData> FMetalDevice::CreateReservedBuffer(uint64 VirtualSizeInBytes)
+{
+	check(SupportsReservedResources());
+	check(VirtualSizeInBytes > 0 && VirtualSizeInBytes % GRHIGlobals.ReservedResources.TileSizeInBytes == 0);
+
+	const MTL::ResourceOptions Options = MetalResourceOptionsForClass(EMetalMemoryClass::DeviceOnly, IsMetal4Device());
+	NS::SharedPtr<MTL::Buffer> SparseBuffer = NS::TransferPtr(GetDevice()->newBuffer(VirtualSizeInBytes, Options, MTL::SparsePageSize64));
+	if (!SparseBuffer)
+	{
+		return nullptr;
+	}
+
+	GetReservedResourceResidencyQueue().AddResidencyDeferred((MTL::Allocation*)SparseBuffer.get());
+
+	TUniquePtr<FMetalReservedBufferData> ReservedData = MakeUnique<FMetalReservedBufferData>();
+	ReservedData->SparseBuffer = MoveTemp(SparseBuffer);
+	ReservedData->VirtualSizeInBytes = VirtualSizeInBytes;
+	return ReservedData;
+}
+
+void FMetalDevice::ReleaseReservedBuffer(TUniquePtr<FMetalReservedBufferData> ReservedData)
+{
+	check(ReservedData);
+
+	const uint32 NumCommittedTiles = ReservedData->NumCommittedTiles.load(std::memory_order_relaxed);
+	if (NumCommittedTiles > 0)
+	{
+		UE::RHICore::UpdateReservedResourceStatsOnCommit(int64(NumCommittedTiles) * GRHIGlobals.ReservedResources.TileSizeInBytes, true /* bBuffer */, false /* bCommitting */);
+	}
+
+	auto RemoveResidency = [](FMetalDevice& InDevice, const FMetalReservedBufferData& InReservedData)
+	{
+		FMetalCommandQueueBase& Queue = InDevice.GetReservedResourceResidencyQueue();
+		Queue.RemoveResidencyDeferred((MTL::Allocation*)InReservedData.SparseBuffer.get());
+		for (const FMetalReservedBufferData::FBackingHeap& BackingHeap : InReservedData.BackingHeaps)
+		{
+			Queue.RemoveResidencyDeferred(BackingHeap.Heap.get());
+		}
+		// Each commit that unmapped a heap held a reference to the buffer until it retired.
+		for (const FMetalReservedBufferData::FPendingReleaseHeap& PendingHeap : InReservedData.PendingReleaseHeaps)
+		{
+			Queue.RemoveResidencyDeferred(PendingHeap.Heap.get());
+		}
+	};
+
+	// The deferred-delete queue is no longer drained during shutdown, after the GPU has idled.
+	if (!GIsMetalInitialized || !GDynamicRHI)
+	{
+		RemoveResidency(*this, *ReservedData);
+		return;
+	}
+
+	// Residency removal can evict before deallocation, so it must wait for the GPU like the release itself.
+	FMetalDynamicRHI::Get().DeferredDelete([DevicePtr = this, Retained = MoveTemp(ReservedData), RemoveResidency]()
+	{
+		RemoveResidency(*DevicePtr, *Retained);
+	});
+}
+
+MTLTexturePtr FMetalDevice::CreateReservedTexture(MTL::TextureDescriptor* Descriptor)
+{
+	LLM_SCOPE_METAL(ELLMTagMetal::Textures);
+	LLM_PLATFORM_SCOPE_METAL(ELLMTagMetal::Textures);
+
+	check(SupportsReservedResources());
+	check(Descriptor->storageMode() == MTL::StorageModePrivate && Descriptor->placementSparsePageSize() == MTL::SparsePageSize64);
+
+	MTLTexturePtr Texture = NS::TransferPtr(GetDevice()->newTexture(Descriptor));
+	if (!Texture)
+	{
+		return nullptr;
+	}
+	check(Texture->isSparse());
+
+	// allocatedSize() is only the page table, so that is all LLM sees.
+#if STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
+	MetalLLM::LogAllocTexture(Texture.get());
+#endif
+
+	GetReservedResourceResidencyQueue().AddResidencyDeferred((MTL::Allocation*)Texture.get());
+
+	return Texture;
+}
+
+void FMetalDevice::ReleaseReservedTexture(MTLTexturePtr Texture)
+{
+#if STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
+	MetalLLM::LogFreeTexture(Texture.get());
+#endif
+
+	// The deferred-delete queue is no longer drained during shutdown, after the GPU has idled.
+	if (!GIsMetalInitialized || !GDynamicRHI)
+	{
+		GetReservedResourceResidencyQueue().RemoveResidencyDeferred((MTL::Allocation*)Texture.get());
+		return;
+	}
+
+	// Residency removal can evict before deallocation, so it must wait for the GPU like the delete itself.
+	FMetalDynamicRHI::Get().DeferredDelete([DevicePtr = this, Retained = MoveTemp(Texture)]()
+	{
+		DevicePtr->GetReservedResourceResidencyQueue().RemoveResidencyDeferred((MTL::Allocation*)Retained.get());
+	});
 }
 
 FMetalBufferPtr FMetalDevice::CreatePooledBuffer(FMetalPooledBufferArgs const& Args)

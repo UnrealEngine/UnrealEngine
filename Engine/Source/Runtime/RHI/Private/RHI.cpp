@@ -1821,7 +1821,8 @@ uint64 FRHITextureDesc::CalcMemorySizeEstimate(uint32 FirstMipIndex, uint32 Last
 			FMath::DivideAndRoundUp(FMath::Max(Depth    >> MipIndex, 1), GPixelFormats[Format].BlockSizeZ)
 		);
 
-		uint32 NumBlocksInMip = MipSizeInBlocks.X * MipSizeInBlocks.Y * MipSizeInBlocks.Z;
+		// 64-bit: a single mip can exceed 4 GB, e.g. a 16384x16384 PF_A32B32G32R32F one.
+		const uint64 NumBlocksInMip = uint64(MipSizeInBlocks.X) * uint64(MipSizeInBlocks.Y) * uint64(MipSizeInBlocks.Z);
 		MemorySize += NumBlocksInMip * GPixelFormats[Format].BlockBytes;
 	}
 

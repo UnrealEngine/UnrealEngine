@@ -780,6 +780,50 @@ void FMetalRHICommandContext::WaitSyncPoint(FMetalSyncPoint* SyncPoint)
 	GetPayload(EPhase::Wait)->SyncPointsToWait.Add(SyncPoint);
 }
 
+void FMetalRHICommandContext::SetReservedBufferCommitSize(FMetalRHIBuffer* Buffer, uint64 CommitSizeInBytes)
+{
+	checkf(Buffer, TEXT("SetReservedBufferCommitSize requires a buffer."));
+	checkf(Device.SupportsReservedResources(), TEXT("Reserved resource commits require a Metal 4 device with placement sparse support."));
+
+	// Ending the command buffer here would split an open render pass, or break a suspend/resume chain.
+	checkf(!bWithinRenderPass, TEXT("Reserved resource commits cannot be recorded inside a render pass."));
+	checkf(!bIsParallelContext && ParallelInfo == nullptr, TEXT("Reserved resource commits cannot be recorded on a parallel render pass context."));
+
+	// A buffer that isn't reserved (an acceleration structure, or a fallback) is fully backed already.
+	FMetalReservedBufferData* ReservedData = Buffer->GetReservedBufferData();
+	if (!ReservedData)
+	{
+		return;
+	}
+
+	// Callers such as FPersistentBuffer commit every frame whether or not the size changed. Mapping updates are whole tiles.
+	const uint64 TileSizeInBytes = GRHIGlobals.ReservedResources.TileSizeInBytes;
+	const uint32 NumRequestedTiles = uint32(FMath::DivideAndRoundUp(FMath::Min(CommitSizeInBytes, ReservedData->VirtualSizeInBytes), TileSizeInBytes));
+	if (NumRequestedTiles == ReservedData->NumRequestedTiles)
+	{
+		return;
+	}
+	ReservedData->NumRequestedTiles = NumRequestedTiles;
+
+	// Close the command buffer so the work recorded so far lands in an earlier payload, which the
+	// submission thread commits to the queue before it updates the mapping.
+	if (EncoderCommon.GetCommandBuffer())
+	{
+		EndCommandBuffer();
+	}
+
+	// RHIEndParallelRenderPass starts a payload without resetting the phase; reuse it rather than leave it empty.
+	if (Payloads.Num() > 0 && CurrentPhase > EPhase::UpdateReservedResources && Payloads.Last()->IsEmpty())
+	{
+		CurrentPhase = EPhase::UpdateReservedResources;
+	}
+
+	FMetalCommitReservedResourceDesc CommitDesc;
+	CommitDesc.Buffer = Buffer;
+	CommitDesc.CommitSizeInBytes = CommitSizeInBytes;
+	GetPayload(EPhase::UpdateReservedResources)->ReservedResourcesToCommit.Add(MoveTemp(CommitDesc));
+}
+
 void FMetalRHICommandContext::SignalEvent(MTLEventPtr Event, uint32_t SignalCount)
 {
 	GetCurrentCommandBuffer()->AddSignalEvent(Event.get(), SignalCount);

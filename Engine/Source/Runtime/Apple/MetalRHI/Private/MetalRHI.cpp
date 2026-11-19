@@ -26,6 +26,7 @@
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "RenderUtils.h"
+#include "RHIFeatureLevel.h"
 #if PLATFORM_IOS
 #include "IOS/IOSAppDelegate.h"
 #include "IOS/IOSWindow.h"
@@ -50,6 +51,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "MetalResourceCollection.h"
 #include "RHICore.h"
+#include "RHIStrings.h"
  
 #if METAL_RHI_RAYTRACING
 #include "MetalRayTracing.h"
@@ -679,6 +681,43 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GRHIGlobals.MaxViewSizeBytesForNonTypedBuffer = MTLDevice->maxBufferLength();
 	GRHIGlobals.MaxViewDimensionForTypedBuffer = 1 << 28;
 	GRHIGlobals.NeedsExtraTransitions = Device->IsMetal4Device();
+
+	// Partial bindless configurations aren't supported: shaders are either all Metal Shader Converter or all SPIRV-Cross.
+	auto CheckBindlessAllOrNone = [](EShaderPlatform ShaderPlatform)
+	{
+		const ERHIBindlessConfiguration BindlessConfiguration = UE::RHICore::GetBindlessConfigurationOnStartup(ShaderPlatform);
+		checkf(BindlessConfiguration == ERHIBindlessConfiguration::All || BindlessConfiguration == ERHIBindlessConfiguration::Disabled,
+			TEXT("Metal needs bindless enabled for all shaders or none, but shader platform %s uses %s."), *LexToString(ShaderPlatform), GetBindlessConfigurationString(BindlessConfiguration));
+	};
+	CheckBindlessAllOrNone(GMaxRHIShaderPlatform);
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	// A runtime feature level switch runs the ES3.1 platform's shaders with the same reserved resources.
+	const EShaderPlatform SwitchShaderPlatform = GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1];
+	if (RHIIsRuntimeFeatureLevelSwitchAllowedAtBoot() && SwitchShaderPlatform != SP_NumPlatforms && CanRuntimeFeatureLevelSwitchBetween(GMaxRHIShaderPlatform, SwitchShaderPlatform))
+	{
+		CheckBindlessAllOrNone(SwitchShaderPlatform);
+	}
+#endif
+
+	// Only Metal Shader Converter (bindless) shaders can use reserved resources; SPIRV-Cross compiles the bindful ones.
+	if (Device->SupportsReservedResources() && !GRHIGlobals.bSupportsBindless)
+	{
+		UE_LOGF(LogMetal, Display, "Metal reserved resources: disabled, shader platform %ls is not bindless", *LexToString(GMaxRHIShaderPlatform));
+		Device->DisableReservedResources();
+	}
+
+	// Reserved buffers are capped below 4 GB, and nothing clamps renderer reservations to the device.
+	constexpr uint64 MinReservedBufferLength = uint64(4) << 30;
+	const uint64 MaxBufferLength = uint64(Device->GetDevice()->maxBufferLength());
+	if (Device->SupportsReservedResources() && MaxBufferLength < MinReservedBufferLength)
+	{
+		UE_LOGF(LogMetal, Display, "Metal reserved resources: disabled, maxBufferLength is %llu bytes, below %llu", MaxBufferLength, MinReservedBufferLength);
+		Device->DisableReservedResources();
+	}
+
+	GRHIGlobals.ReservedResources.Supported = Device->SupportsReservedResources();
+	GRHIGlobals.ReservedResources.SupportsVolumeTextures = false;
+	GRHIGlobals.ReservedResources.SupportsCommitOnAsyncCompute = false;
 
 #if PLATFORM_MAC
 	GRHISupportsBaseVertexIndex = true;
