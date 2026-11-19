@@ -1,0 +1,9 @@
+https://filehost.perforce.com/perforce/r25.1/bin.linux26x86_64/p4api-glibc2.3-openssl3.5.tgz
+
+SHA256
+6fe33d8be8da510eda90f701c40175bb0b5081ea9838097b6d0f1c657c89df21 *p4api-glibc2.3-openssl3.5.tgz
+
+The glibc2.3 package, not glibc2.12: the glibc2.12 libraries import GCC
+libstdc++ internals (std::__cxx11 strings, _Rb_tree helpers, __throw_*),
+which UE's libc++ does not provide. The glibc2.3 build imports none, like
+the p4api-2024.1 and p4api-2023.2 Linux packages before it.
