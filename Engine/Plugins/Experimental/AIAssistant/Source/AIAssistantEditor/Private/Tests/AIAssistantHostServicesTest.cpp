@@ -313,8 +313,7 @@ void FAIAssistantHostServicesTest::Define()
 			FScopedMcpServerState State(*Module);
 			// An in-process bind conflict shares the listener, so a port out of range stands in for a
 			// port another editor holds. Either port leaves a server object that is not running.
-			AddExpectedError(TEXT("HttpListener detected invalid port"), EAutomationExpectedErrorFlags::Contains, -1);
-			AddExpectedError(TEXT("failed to start listening on port"), EAutomationExpectedErrorFlags::Contains, -1);
+			AddExpectedError(TEXT("Invalid HTTP listener port"), EAutomationExpectedErrorFlags::Contains, 1);
 			AddExpectedError(TEXT("MCP server listener could not start on port"), EAutomationExpectedErrorFlags::Contains, 1);
 			Module->StartServer(TNumericLimits<uint16>::Max() + 1, TEXT("/mcp"));
 			const FModelContextProtocolServer* FailedServer = Module->GetServer();
