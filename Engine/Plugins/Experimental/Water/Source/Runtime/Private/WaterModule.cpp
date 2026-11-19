@@ -19,6 +19,9 @@ public:
 	{
 		FString PluginShaderDir = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("Water"))->GetBaseDir(), TEXT("Shaders"));
 		AddShaderSourceDirectoryMapping(TEXT("/Plugin/Water"), PluginShaderDir);
+
+		// Allows .h includes under Shared from shader code (definitions shared between C++ and shaders).
+		AddShaderSourceSharedVirtualDirectory(TEXT("/Plugin/Water/Shared/"));
 	}
 
 	virtual void ShutdownModule() override
