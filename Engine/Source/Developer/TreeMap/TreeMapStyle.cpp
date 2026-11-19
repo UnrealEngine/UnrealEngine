@@ -42,7 +42,7 @@ TSharedRef< FSlateStyleSet > FTreeMapStyle::Create()
 	Style.Set( "TreeMap.Background", new BOX_BRUSH( "TreeMap/TreeMap_Background", FMargin( 5.f / 12.f ) ) );
 	Style.Set( "TreeMap.NodeBackground", new BOX_BRUSH( "TreeMap/TreeMap_NodeBackground", FMargin( 5.f / 12.f ) ) );
 	Style.Set( "TreeMap.HoveredNodeBackground", new BOX_BRUSH( "TreeMap/TreeMap_NodeHoveredBackground", FMargin(5.f/12.f) ) );
-	Style.Set( "TreeMap.BorderPadding", FVector2D(1,0) );
+	Style.Set( "TreeMap.BorderPadding", FVector2f(1,0) );
 
 	return StyleRef;
 }

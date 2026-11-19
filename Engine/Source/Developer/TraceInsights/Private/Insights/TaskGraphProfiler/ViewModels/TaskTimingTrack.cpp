@@ -1179,7 +1179,7 @@ FReply FTaskTimingTrack::OnMouseButtonDown(const FGeometry& MyGeometry, const FP
 {
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
-		MousePositionOnButtonDown = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		MousePositionOnButtonDown = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 	}
 
 	return FReply::Unhandled();
@@ -1189,7 +1189,7 @@ FReply FTaskTimingTrack::OnMouseButtonDown(const FGeometry& MyGeometry, const FP
 
 FReply FTaskTimingTrack::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	FVector2D MousePositionOnButtonUp = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	FVector2D MousePositionOnButtonUp = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && MousePositionOnButtonUp.Equals(MousePositionOnButtonDown, 2.0f))
 	{

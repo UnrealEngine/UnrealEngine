@@ -137,7 +137,7 @@ const FSlateBrush* SExternalImagePicker::GetImage() const
 
 FText SExternalImagePicker::GetImageTooltip() const
 {
-	const FVector2D Size = ImageBrush.IsValid() ? ImageBrush->ImageSize : FVector2D::ZeroVector;
+	const FVector2f Size = ImageBrush.IsValid() ? ImageBrush->ImageSize : FVector2f::ZeroVector;
 	
 	FText XText = FText::AsNumber((int32)Size.X);
 	FText YText = FText::AsNumber((int32)Size.Y);
@@ -161,7 +161,7 @@ FText SExternalImagePicker::GetImageTooltip() const
 
 FVector2D SExternalImagePicker::GetConstrainedImageSize() const
 {
-	const FVector2D Size = GetImage()->ImageSize;
+	const FVector2D Size(GetImage()->ImageSize);
 
 	// make sure we have a valid size in case the image didn't get loaded
 	const FVector2D ValidSize( FMath::Max(Size.X, 32.0f), FMath::Max(Size.Y, 32.0f) );
@@ -291,7 +291,7 @@ TSharedPtr< FSlateDynamicImageBrush > SExternalImagePicker::LoadImageAsBrush( co
 			TArray<uint8> ImageRawData32( MoveTemp(Image.RawData) );
 			if (FSlateApplication::Get().GetRenderer()->GenerateDynamicImageResource(*ImagePath, Image.SizeX, Image.SizeY, ImageRawData32))
 			{
-				Brush = MakeShareable(new FSlateDynamicImageBrush(*ImagePath, FVector2D(Image.SizeX, Image.SizeY)));
+				Brush = MakeShareable(new FSlateDynamicImageBrush(*ImagePath, FVector2f(Image.SizeX, Image.SizeY)));
 				bSucceeded = true;
 			}
 		}

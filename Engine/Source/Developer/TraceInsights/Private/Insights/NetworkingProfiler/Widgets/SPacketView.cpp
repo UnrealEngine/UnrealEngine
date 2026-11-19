@@ -83,12 +83,12 @@ void SPacketView::Reset()
 	AnalysisSyncNextTimestamp = 0;
 	ConnectionChangeCount = 0;
 
-	MousePosition = FVector2D::ZeroVector;
+	MousePosition = FVector2f::ZeroVector;
 
-	MousePositionOnButtonDown = FVector2D::ZeroVector;
+	MousePositionOnButtonDown = FVector2f::ZeroVector;
 	ViewportPosXOnButtonDown = 0.0f;
 
-	MousePositionOnButtonUp = FVector2D::ZeroVector;
+	MousePositionOnButtonUp = FVector2f::ZeroVector;
 
 	bIsLMB_Pressed = false;
 	bIsRMB_Pressed = false;
@@ -1054,7 +1054,7 @@ int32 SPacketView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeom
 					});
 			}
 
-			const FVector2D TextSize = FontMeasureService->Measure(Text, SummaryFont, FontScale) / FontScale;
+			const FVector2f TextSize = FontMeasureService->Measure(Text, SummaryFont, FontScale) / FontScale;
 
 			const float DX = 2.0f;
 			const float W2 = static_cast<float>(TextSize.X) / 2 + DX;
@@ -1236,7 +1236,7 @@ void SPacketView::DrawVerticalAxisGrid(FDrawContext& DrawContext, const FSlateBr
 
 			const int64 ValueBits = static_cast<int64>(Value);
 			const FString Text = (ValueBits == 0) ? TEXT("0") : FString::Format(TEXT("{0} bits"), { FText::AsNumber(ValueBits).ToString() });
-			const FVector2D TextSize = FontMeasureService->Measure(Text, Font, FontScale) / FontScale;
+			const FVector2f TextSize = FontMeasureService->Measure(Text, Font, FontScale) / FontScale;
 			const float TextW = static_cast<float>(TextSize.X);
 			constexpr float TextH = 14.0f;
 
@@ -1311,7 +1311,7 @@ void SPacketView::DrawHorizontalAxisGrid(FDrawContext& DrawContext, const FSlate
 			DrawContext.DrawBox(X, 0, 1, ViewHeight, Brush, GridColor);
 
 			const FString Text = FText::AsNumber(Index).ToString();
-			//const FVector2D TextSize = FontMeasureService->Measure(Text, Font, FontScale) / FontScale;
+			//const FVector2f TextSize = FontMeasureService->Measure(Text, Font, FontScale) / FontScale;
 			//constexpr float TextH = 14.0f;
 
 			// Draw background for index text.
@@ -1924,7 +1924,7 @@ void SPacketView::ShowContextMenu(const FPointerEvent& MouseEvent)
 	TSharedRef<SWidget> MenuWidget = MenuBuilder.MakeWidget();
 
 	FWidgetPath EventPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
-	const FVector2D ScreenSpacePosition = MouseEvent.GetScreenSpacePosition();
+	const FVector2f ScreenSpacePosition = MouseEvent.GetScreenSpacePosition();
 	FSlateApplication::Get().PushMenu(SharedThis(this), EventPath, MenuWidget, ScreenSpacePosition, FPopupTransitionEffect::ContextMenu);
 }
 

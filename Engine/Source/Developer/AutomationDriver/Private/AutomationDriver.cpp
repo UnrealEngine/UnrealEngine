@@ -78,7 +78,7 @@ TAsyncResult<FVector2D> FAsyncAutomationDriver::GetCursorPosition() const
 		ENamedThreads::GameThread,
 		[Promise]()
 		{
-			Promise->SetValue(FSlateApplication::Get().GetCursorPos());
+			Promise->SetValue(FVector2D(FSlateApplication::Get().GetCursorPos()));
 		}
 	);
 
@@ -341,7 +341,7 @@ FVector2D FAutomationDriver::GetCursorPosition() const
 		ENamedThreads::GameThread,
 		[Promise]()
 		{
-			Promise->SetValue(FSlateApplication::Get().GetCursorPos());
+			Promise->SetValue(FVector2D(FSlateApplication::Get().GetCursorPos()));
 		}
 	);
 

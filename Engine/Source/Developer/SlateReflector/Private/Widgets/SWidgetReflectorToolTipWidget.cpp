@@ -24,7 +24,7 @@ void SReflectorToolTipWidget::Construct( const FArguments& InArgs )
 	this->WidgetInfo = InArgs._WidgetInfoToVisualize;
 	check(WidgetInfo.IsValid());
 
-	const FGeometry Geom = FGeometry().MakeChild(WidgetInfo->GetLocalSize(), WidgetInfo->GetAccumulatedLayoutTransform(), WidgetInfo->GetAccumulatedRenderTransform(), FVector2D::ZeroVector);
+	const FGeometry Geom = FGeometry().MakeChild(WidgetInfo->GetLocalSize(), WidgetInfo->GetAccumulatedLayoutTransform(), WidgetInfo->GetAccumulatedRenderTransform(), FVector2f::ZeroVector);
 	SizeInfoText = FText::FromString(Geom.ToString());
 
 	bool bIsInsideInvalidationRoot = false;

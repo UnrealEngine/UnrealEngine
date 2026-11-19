@@ -1527,7 +1527,7 @@ protected:
 			.SupportsMaximize(false)
 			.SupportsMinimize(false)
 			.SizingRule(ESizingRule::FixedSize)
-			.ClientSize(FVector2D(724, 183));
+			.ClientSize(FVector2f(724, 183));
 		
 		TSharedPtr<SCustomTextFilterDialog> CustomTextFilterDialog =
 			SNew(SCustomTextFilterDialog)

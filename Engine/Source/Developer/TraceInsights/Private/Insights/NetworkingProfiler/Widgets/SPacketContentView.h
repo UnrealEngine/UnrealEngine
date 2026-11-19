@@ -290,14 +290,14 @@ private:
 	// Panning and Zooming behaviors
 
 	/** The current mouse position. */
-	FVector2D MousePosition;
+	FVector2f MousePosition;
 
 	/** Mouse position during the call on mouse button down. */
-	FVector2D MousePositionOnButtonDown;
+	FVector2f MousePositionOnButtonDown;
 	float ViewportPosXOnButtonDown;
 
 	/** Mouse position during the call on mouse button up. */
-	FVector2D MousePositionOnButtonUp;
+	FVector2f MousePositionOnButtonUp;
 
 	bool bIsLMB_Pressed;
 	bool bIsRMB_Pressed;

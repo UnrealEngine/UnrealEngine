@@ -998,9 +998,9 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 	DialogHeight += ErrorBannerExtraHeight; // always reserve the inline-error line so the live message never shifts the layout
 	const int32 MaxDescriptionLength = 5000;
 	// Center on the Insights window like the delete dialog (AutoCenter alone picks the wrong monitor on multi-display).
-	const FVector2D EditDialogSize(600.0f, (float)DialogHeight);
+	const FVector2f EditDialogSize(600.0f, (float)DialogHeight);
 	EAutoCenter EditAutoCenter = EAutoCenter::PreferredWorkArea;
-	FVector2D EditScreenPos = FVector2D::ZeroVector;
+	FVector2f EditScreenPos = FVector2f::ZeroVector;
 	{
 		TSharedPtr<SWindow> EditParent = FGlobalTabmanager::Get()->GetRootWindow();
 		if (!EditParent.IsValid())
@@ -1009,8 +1009,8 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 		}
 		if (EditParent.IsValid())
 		{
-			const FVector2D PPos = EditParent->GetPositionInScreen();
-			const FVector2D PSize = EditParent->GetSizeInScreen();
+			const FVector2f PPos = EditParent->GetPositionInScreen();
+			const FVector2f PSize = EditParent->GetSizeInScreen();
 			EditScreenPos = PPos + (PSize - EditDialogSize) * 0.5f;
 			EditAutoCenter = EAutoCenter::None;
 		}
@@ -1563,9 +1563,9 @@ bool FUserAnnotationsTimingViewExtender::ConfirmAnnotationDeletion(int32 NumToDe
 	}
 	if (ParentWindow.IsValid())
 	{
-		const FVector2D ParentPos = ParentWindow->GetPositionInScreen();
-		const FVector2D ParentSize = ParentWindow->GetSizeInScreen();
-		WindowArgs.AutoCenter(EAutoCenter::None).ScreenPosition(ParentPos + (ParentSize - DialogSize) * 0.5f);
+		const FVector2f ParentPos = ParentWindow->GetPositionInScreen();
+		const FVector2f ParentSize = ParentWindow->GetSizeInScreen();
+		WindowArgs.AutoCenter(EAutoCenter::None).ScreenPosition(ParentPos + (ParentSize - FVector2f(DialogSize)) * 0.5f);
 	}
 	else
 	{

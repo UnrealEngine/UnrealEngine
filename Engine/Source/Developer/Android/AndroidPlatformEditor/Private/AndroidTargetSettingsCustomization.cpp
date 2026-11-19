@@ -353,7 +353,7 @@ FReply FAndroidTargetSettingsCustomization::OnAcceptSDKLicenseClicked()
 		TSharedPtr<SWindow> AndroidLicenseWindow =
 			SNew(SWindow)
 			.Title(AndroidLicenseWindowTitle)
-			.ClientSize(FVector2D(600.f, 700.f))
+			.ClientSize(FVector2f(600.f, 700.f))
 			.SupportsMaximize(false)
 			.SupportsMinimize(false)
 			.SizingRule(ESizingRule::FixedSize)

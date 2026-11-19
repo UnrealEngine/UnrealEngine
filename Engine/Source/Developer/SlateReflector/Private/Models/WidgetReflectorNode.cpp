@@ -645,7 +645,7 @@ TSharedRef<FSnapshotWidgetReflectorNode> FSnapshotWidgetReflectorNode::FromJson(
 
 			return FSlateLayoutTransform(
 				(float)StructJsonObject->GetNumberField(TEXT("Scale")),
-				ParseVector2DJsonValue(StructJsonObject->GetField<EJson::None>(TEXT("Translation")))
+				FVector2f(ParseVector2DJsonValue(StructJsonObject->GetField<EJson::None>(TEXT("Translation"))))
 				);
 		}
 
@@ -732,7 +732,7 @@ TSharedRef<FSnapshotWidgetReflectorNode> FSnapshotWidgetReflectorNode::FromJson(
 	const FSlateLayoutTransform LayoutTransform = Internal::ParseSlateLayoutTransformJsonValue(RootJsonObject->GetField<EJson::None>(TEXT("AccumulatedLayoutTransform")));
 	const FSlateRenderTransform RenderTransform = Internal::ParseSlateRenderTransformJsonValue(RootJsonObject->GetField<EJson::None>(TEXT("AccumulatedRenderTransform")));
 	const FVector2D LocalSize = Internal::ParseVector2DJsonValue(RootJsonObject->GetField<EJson::None>(TEXT("LocalSize")));
-	RootSnapshotNode->WidgetGeometry = FGeometry::MakeRoot(LocalSize, LayoutTransform, RenderTransform);
+	RootSnapshotNode->WidgetGeometry = FGeometry::MakeRoot(FVector2f(LocalSize), LayoutTransform, RenderTransform);
 	RootSnapshotNode->HitTestInfo = Internal::ParseWidgetHitTestInfoJsonValue(RootJsonObject->GetField<EJson::None>(TEXT("HitTestInfo")));
 	RootSnapshotNode->Tint = Internal::ParseLinearColorJsonValue(RootJsonObject->GetField<EJson::None>(TEXT("Tint")));
 
@@ -1147,7 +1147,7 @@ FAssetData FWidgetReflectorNodeUtils::GetWidgetAssetData(const TSharedPtr<const 
 
 FVector2D FWidgetReflectorNodeUtils::GetWidgetDesiredSize(const TSharedPtr<const SWidget>& InWidget)
 {
-	return (InWidget.IsValid()) ? InWidget->GetDesiredSize() : FVector2D::ZeroVector;
+	return (InWidget.IsValid()) ? FVector2D(InWidget->GetDesiredSize()) : FVector2D::ZeroVector;
 }
 
 FWidgetReflectorNodeBase::TPointerAsInt FWidgetReflectorNodeUtils::GetWidgetAddress(const TSharedPtr<const SWidget>& InWidget)

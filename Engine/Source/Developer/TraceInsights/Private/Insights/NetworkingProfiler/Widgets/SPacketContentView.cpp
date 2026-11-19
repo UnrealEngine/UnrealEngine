@@ -88,12 +88,12 @@ void SPacketContentView::Reset()
 	FilteredDrawState->Reset();
 	bIsStateDirty = true;
 
-	MousePosition = FVector2D::ZeroVector;
+	MousePosition = FVector2f::ZeroVector;
 
-	MousePositionOnButtonDown = FVector2D::ZeroVector;
+	MousePositionOnButtonDown = FVector2f::ZeroVector;
 	ViewportPosXOnButtonDown = 0.0f;
 
-	MousePositionOnButtonUp = FVector2D::ZeroVector;
+	MousePositionOnButtonUp = FVector2f::ZeroVector;
 
 	bIsLMB_Pressed = false;
 	bIsRMB_Pressed = false;
@@ -886,7 +886,7 @@ void SPacketContentView::Tick(const FGeometry& AllottedGeometry, const double In
 	Tooltip.Update();
 	if (!MousePosition.IsZero())
 	{
-		Tooltip.SetPosition(MousePosition, 0.0f, Viewport.GetWidth(), 0.0f, Viewport.GetHeight() - 12.0f);
+		Tooltip.SetPosition(FVector2D(MousePosition), 0.0f, Viewport.GetWidth(), 0.0f, Viewport.GetHeight() - 12.0f);
 	}
 }
 
@@ -1942,7 +1942,7 @@ void SPacketContentView::OnMouseLeave(const FPointerEvent& MouseEvent)
 		bIsLMB_Pressed = false;
 		bIsRMB_Pressed = false;
 
-		MousePosition = FVector2D::ZeroVector;
+		MousePosition = FVector2f::ZeroVector;
 
 		HoveredEvent.Reset();
 		Tooltip.SetDesiredOpacity(0.0f);

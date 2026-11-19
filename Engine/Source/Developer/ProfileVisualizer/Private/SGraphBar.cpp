@@ -65,7 +65,7 @@ int32 SGraphBar::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeome
 	static const FLinearColor SelectedBarColor(FLinearColor::White);
 
 	// Paint inside the border only. 
-	const FVector2D BorderPadding = FProfileVisualizerStyle::Get()->GetVector("ProfileVisualizer.ProgressBar.BorderPadding");
+	const FVector2f BorderPadding =FProfileVisualizerStyle::Get()->GetVector("ProfileVisualizer.ProgressBar.BorderPadding");
 
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,

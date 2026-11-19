@@ -195,7 +195,7 @@ bool SSpatialPlotView::LoadBackgroundImage(const FString& InImagePath)
 
 	BackgroundImageBrush = FSlateDynamicImageBrush::CreateWithImageData(
 		FName(*InImagePath),
-		FVector2D(Image.SizeX, Image.SizeY),
+		FVector2f(static_cast<float>(Image.SizeX), static_cast<float>(Image.SizeY)),
 		TArray<uint8>(Image.RawData));
 	BackgroundWorldBounds = Bounds.GetValue();
 
@@ -238,13 +238,13 @@ FReply SSpatialPlotView::OnMouseButtonDown(const FGeometry& MyGeometry, const FP
 
 FReply SSpatialPlotView::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& Event)
 {
-	FVector2D MousePosition = MyGeometry.AbsoluteToLocal(Event.GetScreenSpacePosition());
+	FVector2f MousePosition = MyGeometry.AbsoluteToLocal(Event.GetScreenSpacePosition());
 
 	if (HasMouseCapture())
 	{
 		if (bIsPanning)
 		{
-			SessionState.FocusCenter += (MousePosition - LastPanCursor) / SessionState.Scale;
+			SessionState.FocusCenter += FVector2D(MousePosition - LastPanCursor) / SessionState.Scale;
 			LastPanCursor = MousePosition;
 			return FReply::Handled();
 		}
@@ -504,7 +504,7 @@ FSpatialPlotHitTestResult SSpatialPlotView::HitTestExtenderDrawState(const FExte
 {
 	FSpatialPlotHitTestResult HitTestResult;
 
-	FVector2D MousePosition = InAllottedGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+	FVector2D MousePosition(InAllottedGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 	FTransform2d WorldToScreen, ScreenToWorld;
 	SessionState.ProduceTransforms(InAllottedGeometry.GetLocalSize(), WorldToScreen, ScreenToWorld);
 
@@ -590,7 +590,7 @@ void SSpatialPlotView::UpdateTooltip(const FGeometry& InAllottedGeometry, const 
 		}
 	}
 
-	FVector2D MousePosition = InAllottedGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+	FVector2D MousePosition(InAllottedGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 	Tooltip.SetPosition(MousePosition, 0, InAllottedGeometry.GetLocalSize().X, 0, InAllottedGeometry.GetLocalSize().Y);
 }
 
@@ -599,7 +599,7 @@ void SSpatialPlotView::ShowContextMenu(const FGeometry& InAllottedGeometry, cons
 	const bool bShouldCloseWindowAfterMenuSelection = true;
 	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr);
 
-	FVector2D MousePosition = InAllottedGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+	FVector2D MousePosition(InAllottedGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 	FTransform2d WorldToScreen, ScreenToWorld;
 	SessionState.ProduceTransforms(InAllottedGeometry.GetLocalSize(), WorldToScreen, ScreenToWorld);
 	FVector2D WorldMousePosition = ScreenToWorld.TransformPoint(MousePosition);
@@ -669,7 +669,7 @@ void SSpatialPlotView::ShowContextMenu(const FGeometry& InAllottedGeometry, cons
 	TSharedRef<SWidget> MenuWidget = MenuBuilder.MakeWidget();
 
 	FWidgetPath EventPath = InMouseEvent.GetEventPath() != nullptr ? *InMouseEvent.GetEventPath() : FWidgetPath();
-	const FVector2D ScreenSpacePosition = InMouseEvent.GetScreenSpacePosition();
+	const FVector2f ScreenSpacePosition = InMouseEvent.GetScreenSpacePosition();
 	FSlateApplication::Get().PushMenu(SharedThis(this), EventPath, MenuWidget, ScreenSpacePosition, FPopupTransitionEffect::ContextMenu);
 }
 
@@ -685,8 +685,8 @@ int32 SSpatialPlotView::PaintBackgroundImage(const FGeometry& AllottedGeometry, 
 
 	const FBox2D ScreenBounds = Private::TransformBox2D(BackgroundWorldBounds.GetValue(), WorldToScreen);
 	const FPaintGeometry Geo = AllottedGeometry.ToPaintGeometry(
-		ScreenBounds.GetSize(),
-		FSlateLayoutTransform(ScreenBounds.Min));
+		FVector2f(ScreenBounds.GetSize()),
+		FSlateLayoutTransform(FVector2f(ScreenBounds.Min)));
 
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
@@ -846,7 +846,7 @@ int32 SSpatialPlotView::PaintExtenders(const FGeometry& AllottedGeometry, const 
 		for (const FSpatialPlotRegion& Region : ExtenderDrawState.Regions)
 		{
 			FBox2D ScreenBounds = Private::TransformBox2D(Region.Bounds, WorldToScreen);
-			FPaintGeometry Geo = AllottedGeometry.ToPaintGeometry(ScreenBounds.Max - ScreenBounds.Min, FSlateLayoutTransform(ScreenBounds.Min));
+			FPaintGeometry Geo = AllottedGeometry.ToPaintGeometry(FVector2f(ScreenBounds.Max - ScreenBounds.Min), FSlateLayoutTransform(FVector2f(ScreenBounds.Min)));
 			FSlateDrawElement::MakeBox(OutDrawElements, LayerId, Geo, Brush, ESlateDrawEffect::None, Region.FillColor);
 
 			const FVector2f BottomLeft(ScreenBounds.Min);
@@ -881,7 +881,7 @@ int32 SSpatialPlotView::PaintExtenders(const FGeometry& AllottedGeometry, const 
 		for (const FSpatialPlotMarker& Marker : ExtenderDrawState.Markers)
 		{
 			FVector2d ScreenPosition = WorldToScreen.TransformPoint(Marker.Position);
-			FPaintGeometry Geo = AllottedGeometry.ToPaintGeometry(FVector2f(Private::MarkerSize, Private::MarkerSize), FSlateLayoutTransform(ScreenPosition - FVector2D(Private::MarkerSize * 0.5f, Private::MarkerSize * 0.5f)));
+			FPaintGeometry Geo = AllottedGeometry.ToPaintGeometry(FVector2f(Private::MarkerSize, Private::MarkerSize), FSlateLayoutTransform(FVector2f(ScreenPosition - FVector2D(Private::MarkerSize * 0.5f, Private::MarkerSize * 0.5f))));
 			FSlateDrawElement::MakeBox(OutDrawElements, LayerId + 2, Geo, Brush, ESlateDrawEffect::None, Marker.Color);
 		}
 	}
@@ -937,7 +937,7 @@ int32 SSpatialPlotView::PaintLegends(const FGeometry& AllottedGeometry, const FS
 		}
 
 		// Title
-		const FVector2D TitleSize = FontMeasure->Measure(Legend.Title.ToString(), BoldFont, FontScale) / FontScale;
+		const FVector2f TitleSize = FontMeasure->Measure(Legend.Title.ToString(), BoldFont, FontScale) / FontScale;
 		MaxWidth = FMath::Max(MaxWidth, Padding + static_cast<float>(TitleSize.X) + Padding);
 		TotalHeight += TitleHeight + TitleContentGap;
 
@@ -946,7 +946,7 @@ int32 SSpatialPlotView::PaintLegends(const FGeometry& AllottedGeometry, const FS
 			for (const FSpatialPlotLegendEntry& Entry : Legend.Entries)
 			{
 				const FString LabelStr = Entry.Label.ToString();
-				const FVector2D LabelSize = FontMeasure->Measure(LabelStr, Font, FontScale) / FontScale;
+				const FVector2f LabelSize = FontMeasure->Measure(LabelStr, Font, FontScale) / FontScale;
 				MaxWidth = FMath::Max(MaxWidth, Padding + SwatchSize + SwatchGap + static_cast<float>(LabelSize.X) + Padding);
 				TotalHeight += LineHeight;
 			}
@@ -961,7 +961,7 @@ int32 SSpatialPlotView::PaintLegends(const FGeometry& AllottedGeometry, const FS
 					if (!Entry.Label.IsEmpty())
 					{
 						const FString LabelStr = Entry.Label.ToString();
-						const FVector2D LabelSize = FontMeasure->Measure(LabelStr, Font, FontScale) / FontScale;
+						const FVector2f LabelSize = FontMeasure->Measure(LabelStr, Font, FontScale) / FontScale;
 						MaxLabelWidth = FMath::Max(MaxLabelWidth, static_cast<float>(LabelSize.X));
 					}
 				}
@@ -973,13 +973,13 @@ int32 SSpatialPlotView::PaintLegends(const FGeometry& AllottedGeometry, const FS
 	TotalHeight += Padding;
 
 	// --- Position: bottom-left corner ---
-	const FVector2D WidgetSize = AllottedGeometry.GetLocalSize();
+	const FVector2f WidgetSize = AllottedGeometry.GetLocalSize();
 	const float BoxX = Padding;
 	const float BoxY = static_cast<float>(WidgetSize.Y) - TotalHeight - Padding;
 
 	// --- Draw background ---
 	const FLinearColor BackgroundColor(0.05f, 0.05f, 0.05f, 0.85f);
-	FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2D(MaxWidth, TotalHeight), FSlateLayoutTransform(FVector2D(BoxX, BoxY))), WhiteBrush, ESlateDrawEffect::None, BackgroundColor);
+	FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(MaxWidth, TotalHeight), FSlateLayoutTransform(FVector2f(BoxX, BoxY))), WhiteBrush, ESlateDrawEffect::None, BackgroundColor);
 	LayerId++;
 
 	// --- Draw each legend section ---
@@ -993,13 +993,13 @@ int32 SSpatialPlotView::PaintLegends(const FGeometry& AllottedGeometry, const FS
 		{
 			// Separator line
 			const FLinearColor SeparatorColor(0.3f, 0.3f, 0.3f, 0.6f);
-			FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2D(MaxWidth - 2.0f * Padding, 1.0f), FSlateLayoutTransform(FVector2D(BoxX + Padding, CursorY + SectionSeparator * 0.5f - 0.5f))), WhiteBrush, ESlateDrawEffect::None, SeparatorColor);
+			FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(MaxWidth - 2.0f * Padding, 1.0f), FSlateLayoutTransform(FVector2f(BoxX + Padding, CursorY + SectionSeparator * 0.5f - 0.5f))), WhiteBrush, ESlateDrawEffect::None, SeparatorColor);
 			CursorY += SectionSeparator;
 		}
 
 		// Title
 		const FLinearColor TitleColor(0.9f, 0.9f, 0.5f, 1.0f);
-		FSlateDrawElement::MakeText(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(1.0f, FVector2D(BoxX + Padding, CursorY))), Legend.Title.ToString(), BoldFont, ESlateDrawEffect::None, TitleColor);
+		FSlateDrawElement::MakeText(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(1.0f, FVector2f(BoxX + Padding, CursorY))), Legend.Title.ToString(), BoldFont, ESlateDrawEffect::None, TitleColor);
 		CursorY += TitleHeight + TitleContentGap;
 
 		if (Legend.Type == ESpatialPlotLegendType::Discrete)
@@ -1014,16 +1014,16 @@ int32 SSpatialPlotView::PaintLegends(const FGeometry& AllottedGeometry, const FS
 						FSlateGradientStop(FVector2D(0.0f, 0.0f), Entry.Color),
 						FSlateGradientStop(FVector2D(SwatchSize, 0.0f), Entry.GradientEndColor.GetValue())
 					};
-					FSlateDrawElement::MakeGradient(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2D(SwatchSize, SwatchSize), FSlateLayoutTransform(FVector2D(BoxX + Padding, SwatchY))), MoveTemp(SwatchStops), Orient_Vertical, ESlateDrawEffect::None);
+					FSlateDrawElement::MakeGradient(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(SwatchSize, SwatchSize), FSlateLayoutTransform(FVector2f(BoxX + Padding, SwatchY))), MoveTemp(SwatchStops), Orient_Vertical, ESlateDrawEffect::None);
 				}
 				else
 				{
-					FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2D(SwatchSize, SwatchSize), FSlateLayoutTransform(FVector2D(BoxX + Padding, SwatchY))), WhiteBrush, ESlateDrawEffect::None, Entry.Color);
+					FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(SwatchSize, SwatchSize), FSlateLayoutTransform(FVector2f(BoxX + Padding, SwatchY))), WhiteBrush, ESlateDrawEffect::None, Entry.Color);
 				}
 
 				// Label
 				const FLinearColor LabelColor(0.9f, 0.9f, 0.9f, 1.0f);
-				FSlateDrawElement::MakeText(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(1.0f, FVector2D(BoxX + Padding + SwatchSize + SwatchGap, CursorY + 1.0f))), Entry.Label.ToString(), Font, ESlateDrawEffect::None, LabelColor);
+				FSlateDrawElement::MakeText(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(1.0f, FVector2f(BoxX + Padding + SwatchSize + SwatchGap, CursorY + 1.0f))), Entry.Label.ToString(), Font, ESlateDrawEffect::None, LabelColor);
 
 				CursorY += LineHeight;
 			}
@@ -1045,7 +1045,7 @@ int32 SSpatialPlotView::PaintLegends(const FGeometry& AllottedGeometry, const FS
 				}
 
 				// Orient_Horizontal = horizontal stripes = gradient runs top-to-bottom (uses Position.Y).
-				FSlateDrawElement::MakeGradient(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2D(GradientBarWidth, GradientBarHeight), FSlateLayoutTransform(FVector2D(BarX, BarY))), GradientStops, Orient_Horizontal, ESlateDrawEffect::None);
+				FSlateDrawElement::MakeGradient(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(GradientBarWidth, GradientBarHeight), FSlateLayoutTransform(FVector2f(BarX, BarY))), GradientStops, Orient_Horizontal, ESlateDrawEffect::None);
 
 				// Labels at stops with non-empty text
 				const FLinearColor LabelColor(0.9f, 0.9f, 0.9f, 1.0f);
@@ -1055,10 +1055,10 @@ int32 SSpatialPlotView::PaintLegends(const FGeometry& AllottedGeometry, const FS
 					if (!Legend.Entries[StopIndex].Label.IsEmpty())
 					{
 						const FString LabelStr = Legend.Entries[StopIndex].Label.ToString();
-						const FVector2D LabelSize = FontMeasure->Measure(LabelStr, Font, FontScale) / FontScale;
+						const FVector2f LabelSize = FontMeasure->Measure(LabelStr, Font, FontScale) / FontScale;
 						const float StopY = GradientBarHeight * (static_cast<float>(StopIndex) / static_cast<float>(NumStops - 1));
 						const float LabelY = BarY + StopY - static_cast<float>(LabelSize.Y) * 0.5f;
-						FSlateDrawElement::MakeText(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(1.0f, FVector2D(LabelX, LabelY))), LabelStr, Font, ESlateDrawEffect::None, LabelColor);
+						FSlateDrawElement::MakeText(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(1.0f, FVector2f(LabelX, LabelY))), LabelStr, Font, ESlateDrawEffect::None, LabelColor);
 					}
 				}
 

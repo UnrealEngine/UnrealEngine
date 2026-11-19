@@ -20,24 +20,24 @@
 TSharedPtr< FSlateStyleSet > FSessionFrontendStyle::StyleSet = nullptr;
 
 // Const icon sizes
-static const FVector2D Icon8x8(8.0f, 8.0f);
-static const FVector2D Icon9x19(9.0f, 19.0f);
-static const FVector2D Icon14x14(14.0f, 14.0f);
-static const FVector2D Icon16x16(16.0f, 16.0f);
-static const FVector2D Icon20x20(20.0f, 20.0f);
-static const FVector2D Icon22x22(22.0f, 22.0f);
-static const FVector2D Icon24x24(24.0f, 24.0f);
-static const FVector2D Icon28x28(28.0f, 28.0f);
-static const FVector2D Icon27x31(27.0f, 31.0f);
-static const FVector2D Icon26x26(26.0f, 26.0f);
-static const FVector2D Icon32x32(32.0f, 32.0f);
-static const FVector2D Icon40x40(40.0f, 40.0f);
-static const FVector2D Icon48x48(48.0f, 48.0f);
-static const FVector2D Icon75x82(75.0f, 82.0f);
-static const FVector2D Icon360x32(360.0f, 32.0f);
-static const FVector2D Icon171x39(171.0f, 39.0f);
-static const FVector2D Icon170x50(170.0f, 50.0f);
-static const FVector2D Icon267x140(170.0f, 50.0f);
+static const FVector2f Icon8x8(8.0f, 8.0f);
+static const FVector2f Icon9x19(9.0f, 19.0f);
+static const FVector2f Icon14x14(14.0f, 14.0f);
+static const FVector2f Icon16x16(16.0f, 16.0f);
+static const FVector2f Icon20x20(20.0f, 20.0f);
+static const FVector2f Icon22x22(22.0f, 22.0f);
+static const FVector2f Icon24x24(24.0f, 24.0f);
+static const FVector2f Icon28x28(28.0f, 28.0f);
+static const FVector2f Icon27x31(27.0f, 31.0f);
+static const FVector2f Icon26x26(26.0f, 26.0f);
+static const FVector2f Icon32x32(32.0f, 32.0f);
+static const FVector2f Icon40x40(40.0f, 40.0f);
+static const FVector2f Icon48x48(48.0f, 48.0f);
+static const FVector2f Icon75x82(75.0f, 82.0f);
+static const FVector2f Icon360x32(360.0f, 32.0f);
+static const FVector2f Icon171x39(171.0f, 39.0f);
+static const FVector2f Icon170x50(170.0f, 50.0f);
+static const FVector2f Icon267x140(170.0f, 50.0f);
 
 void FSessionFrontendStyle::Initialize()
 {
@@ -76,7 +76,7 @@ void FSessionFrontendStyle::Initialize()
 
 	// Sesssion Browser
 	{
-		StyleSet->Set("SessionBrowser.Row.Name", new IMAGE_BRUSH("ContentBrowser/FilterChecked", FVector2D(7.0f, 24.0f)));
+		StyleSet->Set("SessionBrowser.Row.Name", new IMAGE_BRUSH("ContentBrowser/FilterChecked", FVector2f(7.0f, 24.0f)));
 	}
 	
 	FSlateStyleRegistry::RegisterSlateStyle( *StyleSet.Get() );

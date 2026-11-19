@@ -211,7 +211,7 @@ void FSourceControlModule::ShowLoginDialog(const FSourceControlLoginClosed& InOn
 			.SupportsMinimize(false)
 			.SizingRule(ESizingRule::Autosized)
 			.MinWidth(800.f)
-			.ClientSize(FVector2D(800.f, 0.f));
+			.ClientSize(FVector2f(800.f, 0.f));
 
 		// Set the closed callback
 		SourceControlLoginWindowPtr->SetOnWindowClosed(FOnWindowClosed::CreateRaw(this, &FSourceControlModule::OnSourceControlDialogClosed));

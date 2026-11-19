@@ -28,14 +28,14 @@ int32 SSidebarButtonText::OnPaint(const FPaintArgs& InArgs, const FGeometry& InA
 	, FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool bInParentEnabled) const
 {
 	// We're going to figure out the bounds of the corresponding horizontal text, and then rotate it into a vertical orientation.
-	const FVector2D LocalSize = InAllottedGeometry.GetLocalSize();
-	const FVector2D DesiredHorizontalTextSize = TextLayoutCache->GetDesiredSize();
-	const FVector2D ActualHorizontalTextSize(FMath::Min(DesiredHorizontalTextSize.X, LocalSize.Y), FMath::Min(DesiredHorizontalTextSize.Y, LocalSize.X));
+	const FVector2f LocalSize = InAllottedGeometry.GetLocalSize();
+	const FVector2f DesiredHorizontalTextSize(TextLayoutCache->GetDesiredSize());
+	const FVector2f ActualHorizontalTextSize(FMath::Min(DesiredHorizontalTextSize.X, LocalSize.Y), FMath::Min(DesiredHorizontalTextSize.Y, LocalSize.X));
 
 	// Now determine the center of the vertical text by rotating the dimensions of the horizontal text.
 	// The center should align it to the top of the widget.
-	const FVector2D VerticalTextSize(ActualHorizontalTextSize.Y, ActualHorizontalTextSize.X);
-	const FVector2D VerticalTextCenter = VerticalTextSize * 0.5f;
+	const FVector2f VerticalTextSize(ActualHorizontalTextSize.Y, ActualHorizontalTextSize.X);
+	const FVector2f VerticalTextCenter = VerticalTextSize * 0.5f;
 
 	// Now determine where the horizontal text should be positioned so that it is centered on the vertical text:
 	//      +-+
@@ -45,12 +45,12 @@ int32 SSidebarButtonText::OnPaint(const FPaintArgs& InArgs, const FGeometry& InA
 	//      |r|
 	//      |t|
 	//      +-+
-	const FVector2D HorizontalTextPosition = VerticalTextCenter - (ActualHorizontalTextSize * 0.5f);
+	const FVector2f HorizontalTextPosition =VerticalTextCenter - (ActualHorizontalTextSize * 0.5f);
 
 	// Define the text's geometry using the horizontal bounds, then rotate it 90/-90 degrees into place to become vertical.
 	const FSlateRenderTransform RotationTransform(FSlateRenderTransform(FQuat2D(FMath::DegreesToRadians(AngleDegrees.Get(0.f)))));
 	const FGeometry TextGeometry = InAllottedGeometry.MakeChild(ActualHorizontalTextSize
-		, FSlateLayoutTransform(HorizontalTextPosition), RotationTransform, FVector2D(0.5f, 0.5f));
+		, FSlateLayoutTransform(HorizontalTextPosition), RotationTransform, FVector2f(0.5f, 0.5f));
 
 	return TextLayoutCache->OnPaint(InArgs, TextGeometry, InCullingRect, OutDrawElements, InLayerId, InWidgetStyle, ShouldBeEnabled(bInParentEnabled));
 }

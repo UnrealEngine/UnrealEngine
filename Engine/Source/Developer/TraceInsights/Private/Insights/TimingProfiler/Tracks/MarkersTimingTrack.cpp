@@ -687,11 +687,11 @@ void FMarkersTimingTrack::InitTooltip(FTooltipDrawState& InOutTooltip, const ITi
 			{
 				FImage ResizedImage;
 				Image.ResizeTo(ResizedImage, ResizedX, ResizedY, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
-				ImageBrush = FSlateDynamicImageBrush::CreateWithImageData(FName(Screenshot->Name), FVector2D(ResizedX, ResizedY), TArray<uint8>(ResizedImage.RawData));
+				ImageBrush = FSlateDynamicImageBrush::CreateWithImageData(FName(Screenshot->Name), FVector2f(static_cast<float>(ResizedX), static_cast<float>(ResizedY)), TArray<uint8>(ResizedImage.RawData));
 			}
 			else
 			{
-				ImageBrush = FSlateDynamicImageBrush::CreateWithImageData(FName(Screenshot->Name), FVector2D(Screenshot->Width, Screenshot->Height), TArray<uint8>(Image.RawData));
+				ImageBrush = FSlateDynamicImageBrush::CreateWithImageData(FName(Screenshot->Name), FVector2f(static_cast<float>(Screenshot->Width), static_cast<float>(Screenshot->Height)), TArray<uint8>(Image.RawData));
 			}
 			InOutTooltip.SetImage(ImageBrush);
 			InOutTooltip.UpdateLayout();

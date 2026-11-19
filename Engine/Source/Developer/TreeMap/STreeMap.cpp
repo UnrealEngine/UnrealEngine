@@ -96,7 +96,7 @@ void STreeMap::Tick( const FGeometry& AllottedGeometry, const double InCurrentTi
 {
 	SLeafWidget::Tick( AllottedGeometry, InCurrentTime, InDeltaTime );
 
-	if( AllottedGeometry.Size != TreeMapSize || !TreeMap.IsValid() )
+	if( FVector2D(AllottedGeometry.Size) != TreeMapSize || !TreeMap.IsValid() )
 	{
 		// Stop renaming a node if we were doing that
 		StopRenamingNode();
@@ -117,7 +117,7 @@ void STreeMap::Tick( const FGeometry& AllottedGeometry, const double InCurrentTi
 		TreeMapOptions.MinimumVisibleNodeSize = MinimumVisibleTreeNodeSize;
 		TreeMap = ITreeMap::CreateTreeMap( TreeMapOptions, ActiveRootTreeMapNode.ToSharedRef() );
 
-		TreeMapSize = AllottedGeometry.Size;
+		TreeMapSize = FVector2D(AllottedGeometry.Size);
 
 		CachedNodeVisuals = TreeMap->GetVisuals();
 		MouseOverVisual = nullptr;
@@ -259,9 +259,10 @@ int32 STreeMap::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeomet
 					const bool bIsMouseOverNode = MouseOverVisual != nullptr && MouseOverVisual->NodeData == BlendedVisual.NodeData;
 
 					// Draw the visual's background box
-					const FVector2D VisualPosition = BlendedVisual.Position;
-					const FSlateRect VisualClippingRect = TransformRect( AllottedGeometry.GetAccumulatedLayoutTransform(), FSlateRect( VisualPosition, VisualPosition + BlendedVisual.Size ) );
-					const auto VisualPaintGeometry = AllottedGeometry.ToPaintGeometry( BlendedVisual.Size, FSlateLayoutTransform(VisualPosition) );
+					const FVector2f VisualPosition = FVector2f(BlendedVisual.Position);
+					const FVector2f VisualSize = FVector2f(BlendedVisual.Size);
+					const FSlateRect VisualClippingRect = TransformRect( AllottedGeometry.GetAccumulatedLayoutTransform(), FSlateRect( VisualPosition, VisualPosition + VisualSize ) );
+					const auto VisualPaintGeometry = AllottedGeometry.ToPaintGeometry( VisualSize, FSlateLayoutTransform(VisualPosition) );
 					auto DrawColor = InWidgetStyle.GetColorAndOpacityTint() * ThisNodeBackground->TintColor.GetColor( InWidgetStyle ) * BlendedVisual.Color;
 
 					OutDrawElements.PushClip(FSlateClippingZone(VisualClippingRect));
@@ -279,8 +280,8 @@ int32 STreeMap::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeomet
 					{
 						// Preserve aspect ratio, but stretch to fill the whole rectangle, even if we have to crop the smaller edge
 						const float LargestSize = FMath::Max( BlendedVisual.Size.X, BlendedVisual.Size.Y );
-						const FVector2D BackgroundSize( LargestSize, LargestSize );
-						FVector2D BackgroundPosition = VisualPosition;
+						const FVector2f BackgroundSize( LargestSize, LargestSize );
+						FVector2f BackgroundPosition = VisualPosition;
 						if( BlendedVisual.Size.X > BlendedVisual.Size.Y )	// Is our box wider than tall?
 						{
 							const float SizeDifference = LargestSize - BlendedVisual.Size.Y;
@@ -344,7 +345,7 @@ int32 STreeMap::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeomet
 			// @todo treemap: Squash text based on box size rather than strictly depth?
 
 			const float ShadowOpacity = 0.5f;
-			const auto ShadowOffset = ( TextLayerIndex == 0 ) ? FVector2D( -1.0f, 1.0f ) : FVector2D::ZeroVector;
+			const auto ShadowOffset = ( TextLayerIndex == 0 ) ? FVector2f( -1.0f, 1.0f ) : FVector2f::ZeroVector;
 			const auto TextColorScale = ( TextLayerIndex == 0 ) ? FLinearColor( 0.0f, 0.0f, 0.0f, ShadowOpacity ) : FLinearColor::White;
 
 			for( auto DrawVisualIndex = 0; DrawVisualIndex < NodeVisualsToDraw.Num(); ++DrawVisualIndex )
@@ -367,7 +368,7 @@ int32 STreeMap::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeomet
 					// Don't draw a title for a node that is actively being renamed -- the text box is already visible, after all
 					if( BlendedVisual.NodeData != RenamingNodeDataPtr )
 					{
-						const FVector2D VisualPosition = BlendedVisual.Position;
+						const FVector2f VisualPosition = FVector2f(BlendedVisual.Position);
 
 						// Allow text to fade out with its parent box
 						auto VisualTextColor = TextColorScale;
@@ -379,7 +380,7 @@ int32 STreeMap::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeomet
 						const FVector2D ScreenSpaceVisualSize( AllottedGeometry.Scale * BlendedVisual.Size );
 						if( ScreenSpaceVisualSize.X > 20 )
 						{
-							FGeometry VisualGeometry = AllottedGeometry.MakeChild(BlendedVisual.Size, FSlateLayoutTransform(VisualPosition));
+							FGeometry VisualGeometry = AllottedGeometry.MakeChild(FVector2f(BlendedVisual.Size), FSlateLayoutTransform(VisualPosition));
 							const FPaintGeometry VisualPaintGeometry = VisualGeometry.ToPaintGeometry();
 
 							
@@ -394,7 +395,7 @@ int32 STreeMap::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeomet
 								float NameTextHeight = 0.0f;
 								if( !BlendedVisual.NodeData->Name.IsEmpty() )
 								{
-									const FVector2D TextSize = FontMeasureService->Measure( BlendedVisual.NodeData->Name, BlendedVisual.NameFont );
+									const FVector2f TextSize = FontMeasureService->Measure( BlendedVisual.NodeData->Name, BlendedVisual.NameFont );
 									NameTextHeight = TextSize.Y;
 									const auto TextX = VisualPosition.X + FMath::Max( ChildContainerTextPadding, (float)BlendedVisual.Size.X * 0.5f - TextSize.X * 0.5f );	// Clamp to left edge if cropped, so the user can at least read the beginning
 									const auto TextY = VisualPosition.Y + ChildContainerTextPadding;
@@ -402,7 +403,7 @@ int32 STreeMap::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeomet
 									FSlateDrawElement::MakeText(
 										OutDrawElements,
 										LayerId,
-										AllottedGeometry.ToOffsetPaintGeometry( ShadowOffset + FVector2D( TextX, TextY ) ),
+										AllottedGeometry.ToOffsetPaintGeometry( ShadowOffset + FVector2f( TextX, TextY ) ),
 										BlendedVisual.NodeData->Name,
 										BlendedVisual.NameFont,
 										DrawEffects,
@@ -413,7 +414,7 @@ int32 STreeMap::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeomet
 								float Name2TextHeight = 0.0f;
 								if( !BlendedVisual.NodeData->Name2.IsEmpty() && BlendedVisual.NodeData->IsLeafNode() )
 								{
-									const FVector2D TextSize = FontMeasureService->Measure( BlendedVisual.NodeData->Name2, BlendedVisual.Name2Font );
+									const FVector2f TextSize = FontMeasureService->Measure( BlendedVisual.NodeData->Name2, BlendedVisual.Name2Font );
 									Name2TextHeight = TextSize.Y;
 									const auto TextX = VisualPosition.X + FMath::Max( ChildContainerTextPadding, (float)BlendedVisual.Size.X * 0.5f - TextSize.X * 0.5f );	// Clamp to left edge if cropped, so the user can at least read the beginning
 									const auto TextY = VisualPosition.Y + ChildContainerTextPadding + NameTextHeight;
@@ -422,7 +423,7 @@ int32 STreeMap::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeomet
 									FSlateDrawElement::MakeText(
 										OutDrawElements,
 										LayerId,
-										AllottedGeometry.ToOffsetPaintGeometry( ShadowOffset + FVector2D( TextX, TextY ) ),
+										AllottedGeometry.ToOffsetPaintGeometry( ShadowOffset + FVector2f( TextX, TextY ) ),
 										BlendedVisual.NodeData->Name2,
 										BlendedVisual.Name2Font,
 										DrawEffects,
@@ -434,13 +435,13 @@ int32 STreeMap::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeomet
 								{
 									// If the visual is smaller than the text we're going to draw, try using a smaller font
 									const FSlateFontInfo* BlendedVisualCenterTextFont = &BlendedVisual.CenterTextFont;
-									const FVector2D FullTextSize = FontMeasureService->Measure( BlendedVisual.NodeData->CenterText, *BlendedVisualCenterTextFont );
+									const FVector2f FullTextSize = FontMeasureService->Measure( BlendedVisual.NodeData->CenterText, *BlendedVisualCenterTextFont );
 									if( ScreenSpaceVisualSize.X < FullTextSize.X || ScreenSpaceVisualSize.Y < FullTextSize.Y )	// @todo treemap: assumption that NameFont will be smaller than CenterText font
 									{
 										BlendedVisualCenterTextFont = &BlendedVisual.NameFont;
 									}
 
-									const FVector2D TextSize = FontMeasureService->Measure( BlendedVisual.NodeData->CenterText, *BlendedVisualCenterTextFont );
+									const FVector2f TextSize = FontMeasureService->Measure( BlendedVisual.NodeData->CenterText, *BlendedVisualCenterTextFont );
 									const auto TextX = VisualPosition.X + FMath::Max( ChildContainerTextPadding, (float)BlendedVisual.Size.X * 0.5f - TextSize.X * 0.5f );	// Clamp to left edge if cropped, so the user can at least read the beginning
 									const auto TextY = VisualPosition.Y + FMath::Max( ChildContainerTextPadding + NameTextHeight + Name2TextHeight, (float)BlendedVisual.Size.Y * 0.5f - TextSize.Y * 0.5f );	// Clamp to bottom of first line of text if cropped
 
@@ -448,7 +449,7 @@ int32 STreeMap::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeomet
 									FSlateDrawElement::MakeText(
 										OutDrawElements,
 										LayerId,
-										AllottedGeometry.ToOffsetPaintGeometry( ShadowOffset + FVector2D( TextX, TextY ) ),
+										AllottedGeometry.ToOffsetPaintGeometry( ShadowOffset + FVector2f( TextX, TextY ) ),
 										BlendedVisual.NodeData->CenterText,
 										*BlendedVisualCenterTextFont,
 										DrawEffects,
@@ -467,14 +468,14 @@ int32 STreeMap::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeomet
 
 	if( DraggingVisual != nullptr && DragVisualDistance >= STreeMapDefs::MinCursorDistanceForDraggingVisual )
 	{
-		const FVector2D DragStartCursorPos = RelativeDragStartMouseCursorPos;
-		const FVector2D NewCursorPos = RelativeMouseCursorPos;
+		const FVector2f DragStartCursorPos = FVector2f(RelativeDragStartMouseCursorPos);
+		const FVector2f NewCursorPos = FVector2f(RelativeMouseCursorPos);
 
-		const FVector2D SplineStart = DragStartCursorPos;
-		const FVector2D SplineEnd = NewCursorPos;
+		const FVector2f SplineStart = DragStartCursorPos;
+		const FVector2f SplineEnd = NewCursorPos;
 
-		const FVector2D SplineStartDir = ( DragStartCursorPos - ( DraggingVisual->Position + DraggingVisual->Size * 0.5f ) );	// @todo treemap: Point away from the center of the dragged visual
-		const FVector2D SplineEndDir = FVector2D( 0.0f, 200.0f );	// @todo treemap: Probably needs better customization support
+		const FVector2f SplineStartDir = FVector2f( DragStartCursorPos - FVector2f( DraggingVisual->Position + DraggingVisual->Size * 0.5f ) );	// @todo treemap: Point away from the center of the dragged visual
+		const FVector2f SplineEndDir = FVector2f( 0.0f, 200.0f );	// @todo treemap: Probably needs better customization support
 
 		// @todo treemap: Draw line in red if drop won't work?
 
@@ -485,7 +486,7 @@ int32 STreeMap::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeomet
 
 			const float ShadowOpacity = 0.5f;
 			const float SplineThickness = ( SplineLayerIndex == 0 ) ? 5.0f : 4.0f;
-			const auto ShadowOffset = ( SplineLayerIndex == 0 ) ? FVector2D( -1.0f, 1.0f ) : FVector2D::ZeroVector;
+			const auto ShadowOffset = ( SplineLayerIndex == 0 ) ? FVector2f( -1.0f, 1.0f ) : FVector2f::ZeroVector;
 			const auto SplineColorScale = ( SplineLayerIndex == 0 ) ? FLinearColor( 0.0f, 0.0f, 0.0f, ShadowOpacity ) : FLinearColor::White;
 
 			FSlateDrawElement::MakeSpline(
@@ -517,7 +518,7 @@ FReply STreeMap::OnMouseMove( const FGeometry& InMyGeometry, const FPointerEvent
 	FReply Reply = FReply::Unhandled();
 
 	// Update window-relative cursor position
-	RelativeMouseCursorPos = InMyGeometry.AbsoluteToLocal( InMouseEvent.GetScreenSpacePosition() );
+	RelativeMouseCursorPos = FVector2D( InMyGeometry.AbsoluteToLocal( InMouseEvent.GetScreenSpacePosition() ) );
 
 	// Clear current hover
 	MouseOverVisual = nullptr;
@@ -526,7 +527,7 @@ FReply STreeMap::OnMouseMove( const FGeometry& InMyGeometry, const FPointerEvent
 	if( !IsNavigationTransitionActive() )
 	{
 		// Figure out which visual the cursor is over
-		FTreeMapNodeVisualInfo* NodeVisualUnderCursor = FindNodeVisualUnderCursor( InMyGeometry, InMouseEvent.GetScreenSpacePosition() );
+		FTreeMapNodeVisualInfo* NodeVisualUnderCursor = FindNodeVisualUnderCursor( InMyGeometry, FVector2D( InMouseEvent.GetScreenSpacePosition() ) );
 		if( NodeVisualUnderCursor != nullptr )
 		{
 			// Mouse is over a visual
@@ -560,13 +561,13 @@ FReply STreeMap::OnMouseButtonDown( const FGeometry& InMyGeometry, const FPointe
 			if( AllowEditing.Get() )
 			{
 				// Figure out what was clicked on
-				FTreeMapNodeVisualInfo* NodeVisualUnderCursor = FindNodeVisualUnderCursor( InMyGeometry, InMouseEvent.GetScreenSpacePosition() );
+				FTreeMapNodeVisualInfo* NodeVisualUnderCursor = FindNodeVisualUnderCursor( InMyGeometry, FVector2D( InMouseEvent.GetScreenSpacePosition() ) );
 				if( NodeVisualUnderCursor != nullptr )
 				{
 					// Mouse was pressed on a node
 					DraggingVisual = NodeVisualUnderCursor;
 					DragVisualDistance = 0.0f;
-					RelativeDragStartMouseCursorPos = InMyGeometry.AbsoluteToLocal( InMouseEvent.GetScreenSpacePosition() );
+					RelativeDragStartMouseCursorPos = FVector2D( InMyGeometry.AbsoluteToLocal( InMouseEvent.GetScreenSpacePosition() ) );
 
 					Reply = FReply::Handled();
 				}
@@ -580,7 +581,7 @@ FReply STreeMap::OnMouseButtonDown( const FGeometry& InMyGeometry, const FPointe
 FReply STreeMap::OnMouseButtonUp( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent )
 {
 	FReply Reply = FReply::Unhandled();
-	FTreeMapNodeVisualInfo* NodeVisualUnderCursor = FindNodeVisualUnderCursor(InMyGeometry, InMouseEvent.GetScreenSpacePosition());
+	FTreeMapNodeVisualInfo* NodeVisualUnderCursor = FindNodeVisualUnderCursor(InMyGeometry, FVector2D(InMouseEvent.GetScreenSpacePosition()));
 	if( InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton )
 	{
 		auto* DroppedVisual = DraggingVisual;
@@ -661,7 +662,7 @@ FReply STreeMap::OnMouseButtonDoubleClick( const FGeometry& InMyGeometry, const 
 		if( !IsNavigationTransitionActive() )
 		{
 			// Figure out what was clicked on
-			const FTreeMapNodeVisualInfo* NodeVisualUnderCursor = FindNodeVisualUnderCursor( InMyGeometry, InMouseEvent.GetScreenSpacePosition() );
+			const FTreeMapNodeVisualInfo* NodeVisualUnderCursor = FindNodeVisualUnderCursor( InMyGeometry, FVector2D( InMouseEvent.GetScreenSpacePosition() ) );
 			if( NodeVisualUnderCursor != nullptr )
 			{
 				// Double-clicked on a tree map visual!  Check to see if we were asked to customize how double-click is handled.
@@ -697,7 +698,7 @@ FReply STreeMap::OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent&
 		if( MouseEvent.GetWheelDelta() > 0 )
 		{
 			// Figure out what was clicked on
-			const FTreeMapNodeVisualInfo* NodeVisualUnderCursor = FindNodeVisualUnderCursor( MyGeometry, MouseEvent.GetScreenSpacePosition() );
+			const FTreeMapNodeVisualInfo* NodeVisualUnderCursor = FindNodeVisualUnderCursor( MyGeometry, FVector2D( MouseEvent.GetScreenSpacePosition() ) );
 			if( NodeVisualUnderCursor != nullptr )
 			{
 				// From the node that was scrolled over, visits nodes upward until we find one whose parent is our current active root
@@ -837,7 +838,7 @@ FTreeMapNodeVisualInfo* STreeMap::FindNodeVisualUnderCursor( const FGeometry& My
 {
 	if( TreeMap.IsValid() )
 	{
-		const FVector2D LocalCursorPosition = MyGeometry.AbsoluteToLocal( ScreenSpaceCursorPosition );
+		const FVector2f LocalCursorPosition = MyGeometry.AbsoluteToLocal( FVector2f( ScreenSpaceCursorPosition ) );
 
 		// NOTE: Iterating backwards so that child-most nodes are checked first
 		for( auto VisualIndex = CachedNodeVisuals.Num() - 1; VisualIndex >= 0; --VisualIndex )
@@ -847,7 +848,7 @@ FTreeMapNodeVisualInfo* STreeMap::FindNodeVisualUnderCursor( const FGeometry& My
 			// We only allow interactive visuals to be moused over
 			if( Visual.bIsInteractive )
 			{
-				const auto VisualRect = FSlateRect( Visual.Position, Visual.Position + Visual.Size );
+				const auto VisualRect = FSlateRect( FVector2f( Visual.Position ), FVector2f( Visual.Position + Visual.Size ) );
 				if( VisualRect.ContainsPoint( LocalCursorPosition ) )
 				{
 					return &Visual;
@@ -1232,7 +1233,7 @@ void STreeMap::StartRenamingNode( const FGeometry& MyGeometry, const FTreeMapNod
 	bIsNamingNewNode = bIsNewNode;
 
 	const bool bFocusImmediately = true;
-	FSlateApplication::Get().PushMenu( AsShared(), FWidgetPath(), RenamerWidget, MyGeometry.LocalToAbsolute( RelativePosition ), FPopupTransitionEffect::None, bFocusImmediately );
+	FSlateApplication::Get().PushMenu( AsShared(), FWidgetPath(), RenamerWidget, MyGeometry.LocalToAbsolute( FVector2f( RelativePosition ) ), FPopupTransitionEffect::None, bFocusImmediately );
 
 	// Focus the text box right after we spawn it so that the user can start typing
 	FSlateApplication::Get().SetKeyboardFocus( EditableText, EFocusCause::SetDirectly );
@@ -1367,7 +1368,7 @@ void STreeMap::ApplyVisualizationToNodesRecursively( const FTreeMapNodeDataRef& 
 void STreeMap::ShowOptionsMenuAt(const FPointerEvent& InMouseEvent)
 {
 	FWidgetPath WidgetPath = InMouseEvent.GetEventPath() != nullptr ? *InMouseEvent.GetEventPath() : FWidgetPath();
-	const FVector2D& ScreenSpacePosition = InMouseEvent.GetScreenSpacePosition();
+	const FVector2D ScreenSpacePosition( InMouseEvent.GetScreenSpacePosition() );
 
 	ShowOptionsMenuAtInternal(ScreenSpacePosition, WidgetPath);
 }
@@ -1620,7 +1621,7 @@ void STreeMap::ShowOptionsMenuAtInternal(const FVector2D& ScreenSpacePosition, c
 			];
 
 		const bool bFocusImmediately = false;
-		FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, WindowContent, ScreenSpacePosition, FPopupTransitionEffect::ContextMenu, bFocusImmediately);
+		FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, WindowContent, FVector2f( ScreenSpacePosition ), FPopupTransitionEffect::ContextMenu, bFocusImmediately);
 	}
 }
 

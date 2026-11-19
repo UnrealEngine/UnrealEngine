@@ -184,12 +184,12 @@ void FTrackHeader::DrawInternal(const ITimingTrackDrawContext& Context, bool bDr
 		{
 			// Draw "right empty arrow".
 			//TODO: use a brush/image instead
-			TArray<FVector2D> Points =
+			TArray<FVector2f> Points =
 			{
-				FVector2D(ArrowX, ArrowY),
-				FVector2D(ArrowX, ArrowY + ArrowSizeY),
-				FVector2D(ArrowX + ArrowSizeX, ArrowY + ArrowSizeY / 2.0f),
-				FVector2D(ArrowX, ArrowY)
+				FVector2f(ArrowX, ArrowY),
+				FVector2f(ArrowX, ArrowY + ArrowSizeY),
+				FVector2f(ArrowX + ArrowSizeX, ArrowY + ArrowSizeY / 2.0f),
+				FVector2f(ArrowX, ArrowY)
 			};
 			FSlateDrawElement::MakeLines(DrawContext.ElementList, DrawContext.LayerId, DrawContext.Geometry.ToPaintGeometry(), Points, DrawContext.DrawEffects, Color, false, 1.0f);
 		}

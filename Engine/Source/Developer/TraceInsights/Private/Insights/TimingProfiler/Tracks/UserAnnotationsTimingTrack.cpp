@@ -473,7 +473,7 @@ void FUserAnnotationsTimingTrack::Draw(const ITimingTrackDrawContext& Context) c
 		const TSharedRef<FSlateFontMeasure> BannerMeasure =
 			FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 		const FString BannerText = TEXT("Annotations disabled — trace folder or sidecar .ini is read-only.");
-		const FVector2D BannerSize = BannerMeasure->Measure(BannerText, Font);
+		const FVector2f BannerSize = BannerMeasure->Measure(BannerText, Font);
 		const float BannerH = static_cast<float>(BannerSize.Y) + 4.0f;
 		const float BannerY = GetPosY() + 1.0f;
 		const float BannerX = 8.0f;
@@ -750,12 +750,12 @@ void FUserAnnotationsTimingTrack::PostDraw(const ITimingTrackDrawContext& Contex
 
 		auto FitTextToWidth = [&](const FString& InText, float MaxWidth) -> FString
 		{
-			const FVector2D Size = FontMeasureService->Measure(InText, CalloutFont);
+			const FVector2f Size = FontMeasureService->Measure(InText, CalloutFont);
 			if (static_cast<float>(Size.X) <= MaxWidth)
 			{
 				return InText;
 			}
-			const FVector2D EllipsisSize = FontMeasureService->Measure(TEXT("..."), CalloutFont);
+			const FVector2f EllipsisSize = FontMeasureService->Measure(TEXT("..."), CalloutFont);
 			const float AvailableW = FMath::Max(MaxWidth - static_cast<float>(EllipsisSize.X), 0.0f);
 			const int32 LastWholeIdx = FontMeasureService->FindLastWholeCharacterIndexBeforeOffset(
 				FStringView(InText), CalloutFont, FMath::RoundToInt(AvailableW));
@@ -767,7 +767,7 @@ void FUserAnnotationsTimingTrack::PostDraw(const ITimingTrackDrawContext& Contex
 		};
 
 		// Reserve width for the worst-case "(+N)" merge suffix when checking overlap in pass 2.
-		const FVector2D SuffixSize = FontMeasureService->Measure(TEXT(" (+99)"), CalloutFont);
+		const FVector2f SuffixSize = FontMeasureService->Measure(TEXT(" (+99)"), CalloutFont);
 		const float CoalesceSuffixSlack = FMath::CeilToFloat(static_cast<float>(SuffixSize.X));
 
 		for (int32 AnchorIdx = 0; AnchorIdx < EventAnchors.Num(); ++AnchorIdx)
@@ -832,7 +832,7 @@ void FUserAnnotationsTimingTrack::PostDraw(const ITimingTrackDrawContext& Contex
 
 			// Pass 1: compute placement; defer draw until after coalescing.
 			const FString FittedText = FitTextToWidth(Anchor.Text, MaxCalloutTextW);
-			const FVector2D TextSize = FontMeasureService->Measure(FittedText, CalloutFont);
+			const FVector2f TextSize = FontMeasureService->Measure(FittedText, CalloutFont);
 			const float TextW = FMath::CeilToFloat(static_cast<float>(TextSize.X));
 			const float TextH = FMath::CeilToFloat(static_cast<float>(TextSize.Y));
 			const float BoxW = TextW + EventIconSize + EventIconGap + EventCalloutPadH * 2.0f;
@@ -906,7 +906,7 @@ void FUserAnnotationsTimingTrack::PostDraw(const ITimingTrackDrawContext& Contex
 				// Cap at 99 so the suffix never exceeds CoalesceSuffixSlack.
 				const int32 DisplayCount = FMath::Min(P.MergedCount, 99);
 				DisplayText = FString::Printf(TEXT("%s (+%d)"), *P.DisplayText, DisplayCount);
-				const FVector2D TextSize2 = FontMeasureService->Measure(DisplayText, CalloutFont);
+				const FVector2f TextSize2 = FontMeasureService->Measure(DisplayText, CalloutFont);
 				const float TextW2 = FMath::CeilToFloat(static_cast<float>(TextSize2.X));
 				const float TextH2 = FMath::CeilToFloat(static_cast<float>(TextSize2.Y));
 				P.BoxW = TextW2 + EventIconSize + EventIconGap + EventCalloutPadH * 2.0f;
@@ -991,7 +991,7 @@ FReply FUserAnnotationsTimingTrack::OnMouseButtonDoubleClick(const FGeometry& My
 	STimingView* TimingView = static_cast<STimingView*>(Session);
 	const FTimingTrackViewport& Viewport = TimingView->GetViewport();
 
-	const FVector2D LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	const FVector2f LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 
 	// Ignore double-clicks outside this row; LocalPos.Y and GetPosY()/GetHeight() share STimingView widget-local space (same as GetTrackAt).
 	if (LocalPos.Y < GetPosY() || LocalPos.Y >= GetPosY() + GetHeight())

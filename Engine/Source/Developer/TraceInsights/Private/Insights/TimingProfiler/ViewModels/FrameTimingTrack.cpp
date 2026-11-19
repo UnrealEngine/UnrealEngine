@@ -369,7 +369,7 @@ void FFrameTimingTrack::DrawSelectedEventInfo(const FTimingEvent& SelectedEvent,
 
 			const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 			const float FontScale = DrawContext.Geometry.Scale;
-			const FVector2D Size = FontMeasureService->Measure(Str, Font, FontScale) / FontScale;
+			const FVector2f Size = FontMeasureService->Measure(Str, Font, FontScale) / FontScale;
 			const float W = static_cast<float>(Size.X);
 			const float H = static_cast<float>(Size.Y);
 			const float X = Viewport.GetWidth() - W - 23.0f;

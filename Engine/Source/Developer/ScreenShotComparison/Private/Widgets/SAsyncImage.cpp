@@ -62,7 +62,7 @@ void SAsyncImage::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 			FSlateTextureDataPtr TextureData = TextureFuture.Get();
 			if ( FSlateApplication::Get().GetRenderer()->GenerateDynamicImageResource(*ImageFilePath, TextureData.ToSharedRef()) )
 			{
-				DynamicBrush = MakeShareable(new FSlateDynamicImageBrush(*ImageFilePath, FVector2D(TextureData->GetWidth(), TextureData->GetHeight())));
+				DynamicBrush = MakeShareable(new FSlateDynamicImageBrush(*ImageFilePath, FVector2f(TextureData->GetWidth(), TextureData->GetHeight())));
 				Image->SetImage(DynamicBrush.Get());
 				Image->SetVisibility(EVisibility::SelfHitTestInvisible);
 

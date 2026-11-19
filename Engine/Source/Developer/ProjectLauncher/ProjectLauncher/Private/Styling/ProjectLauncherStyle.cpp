@@ -20,14 +20,14 @@
 TSharedPtr<FSlateStyleSet> FProjectLauncherStyle::StyleSet = nullptr;
 FSegmentedProgressBarStyle FProjectLauncherStyle::ProgressBarStyle;
 
-static const FVector2D Icon12x12(12.0f, 12.0f);
-static const FVector2D Icon15x15(15.0f, 15.0f);
-static const FVector2D Icon16x16(16.0f, 16.0f);
-static const FVector2D Icon24x24(24.0f, 24.0f);
-static const FVector2D Icon28x28(28.0f, 28.0f);
-static const FVector2D Icon36x36(36.0f, 36.0f);
-static const FVector2D Icon64x64(64.0f, 64.0f);
-static const FVector2D Icon512x512(512.0f, 512.0f);
+static const FVector2f Icon12x12(12.0f, 12.0f);
+static const FVector2f Icon15x15(15.0f, 15.0f);
+static const FVector2f Icon16x16(16.0f, 16.0f);
+static const FVector2f Icon24x24(24.0f, 24.0f);
+static const FVector2f Icon28x28(28.0f, 28.0f);
+static const FVector2f Icon36x36(36.0f, 36.0f);
+static const FVector2f Icon64x64(64.0f, 64.0f);
+static const FVector2f Icon512x512(512.0f, 512.0f);
 
 
 void FProjectLauncherStyle::Initialize()

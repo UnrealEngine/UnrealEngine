@@ -128,9 +128,9 @@ TSharedRef<SDockTab> FFilterService::SpawnTab(const FSpawnTabArgs& Args)
 		TSharedPtr<SWindow> TopmostAncestor = OwnerWindow->GetTopmostAncestor();
 		if (TopmostAncestor != OwnerWindow)
 		{
-			const FVector2D DPIProbePoint = TopmostAncestor->GetPositionInScreen() + FVector2D(10.0, 10.0);
+			const FVector2f DPIProbePoint = TopmostAncestor->GetPositionInScreen() + FVector2f(10.0f, 10.0f);
 			const float LocalDPIScaleFactor = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(static_cast<float>(DPIProbePoint.X), static_cast<float>(DPIProbePoint.Y));
-			OwnerWindow->Resize(FVector2D(600 * LocalDPIScaleFactor, 400 * LocalDPIScaleFactor));
+			OwnerWindow->Resize(FVector2f(600 * LocalDPIScaleFactor, 400 * LocalDPIScaleFactor));
 		}
 	}
 

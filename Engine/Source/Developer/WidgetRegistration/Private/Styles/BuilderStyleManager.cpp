@@ -14,7 +14,7 @@
 
 void FBuilderStyleManager::RegisterSlateIcon( FBuilderIconKey Key )
 {
-	Set( Key.FileNameWithoutExtension, new CORE_IMAGE_BRUSH_SVG( Key.RelativePathToFileWithoutExtension, Key.SizeKey.Size ));
+	Set( Key.FileNameWithoutExtension, new CORE_IMAGE_BRUSH_SVG( Key.RelativePathToFileWithoutExtension, FVector2f(Key.SizeKey.Size) ));
 	Key.InitializeIcon();
 }
 

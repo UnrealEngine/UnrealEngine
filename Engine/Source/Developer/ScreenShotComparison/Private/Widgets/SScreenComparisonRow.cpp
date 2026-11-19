@@ -652,7 +652,7 @@ FReply SScreenComparisonRow::OnCompareImages(const FGeometry& InGeometry, const 
 		// Center ourselves in the parent window
 		TSharedRef<SWindow> PopupWindow = SNew(SWindow)
 			.IsPopupWindow(false)
-			.ClientSize(FVector2D(1280, 720))
+			.ClientSize(FVector2f(1280, 720))
 			.SizingRule(ESizingRule::UserSized)
 			.AutoCenter(EAutoCenter::PreferredWorkArea)
 			.SupportsMaximize(true)
@@ -687,7 +687,7 @@ FReply SScreenComparisonRow::OnCompareNewImage(const FGeometry& InGeometry, cons
 
 		TSharedRef<SWindow> PopupWindow = SNew(SWindow)
 			.IsPopupWindow(false)
-			.ClientSize(FVector2D(1280,720))
+			.ClientSize(FVector2f(1280,720))
 			.SizingRule(ESizingRule::UserSized)
 			.AutoCenter(EAutoCenter::PreferredWorkArea)
 			.SupportsMaximize(true)

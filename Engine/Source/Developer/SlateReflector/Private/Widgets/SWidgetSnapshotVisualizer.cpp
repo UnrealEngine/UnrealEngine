@@ -239,7 +239,7 @@ public:
 		if (Window.IsValid())
 		{
 			static const FName DebugBorderBrush = TEXT("Debug.Border");
-			const FVector2D RootDrawOffset = PhysicalOffset - Window->GetAccumulatedLayoutTransform().GetTranslation();
+			const FVector2f RootDrawOffset = PhysicalOffset - Window->GetAccumulatedLayoutTransform().GetTranslation();
 			const FSlateBrush* Brush = FCoreStyle::Get().GetBrush(DebugBorderBrush);
 			if (bIsPicking)
 			{
@@ -279,7 +279,7 @@ public:
 
 			if (NavigationSimulationOverlay)
 			{
-				NavigationSimulationOverlay->PaintNodesWithOffset(AllottedGeometry, OutDrawElements, LayerId, RootDrawOffset);
+				NavigationSimulationOverlay->PaintNodesWithOffset(AllottedGeometry, OutDrawElements, LayerId, FVector2D(RootDrawOffset));
 			}
 		}
 
@@ -750,7 +750,7 @@ void FWidgetSnapshotData::CreateBrushes()
 
 			WindowTextureBrushes.Add(FSlateDynamicImageBrush::CreateWithImageData(
 				*FString::Printf(TEXT("FWidgetSnapshotData_WindowTextureBrush_%d"), TextureIndex++), 
-				FVector2D((float)TextureData.Dimensions.X, (float)TextureData.Dimensions.Y),
+				FVector2f((float)TextureData.Dimensions.X, (float)TextureData.Dimensions.Y),
 				TextureDataAsBGRABytes
 				));
 		}

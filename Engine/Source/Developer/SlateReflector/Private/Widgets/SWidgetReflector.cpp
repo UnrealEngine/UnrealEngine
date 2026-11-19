@@ -1766,16 +1766,16 @@ int32 SWidgetReflector::VisualizeSelectedNodesAsRectangles( const TArray<TShared
 void SWidgetReflector::DrawWidgetVisualization(const FPaintGeometry& WidgetGeometry, FLinearColor Color, FSlateWindowElementList& OutDrawElements, int32& LayerId)
 {
 	WidgetGeometry.CommitTransformsIfUsingLegacyConstructor();
-	const FVector2D LocalSize = WidgetGeometry.GetLocalSize();
+	const FVector2f LocalSize = WidgetGeometry.GetLocalSize();
 
 	// If the size is 0 in any dimension, we're going to draw a line to represent the widget, since it's going to take up
 	// padding space since it's visible, even though it's zero sized.
 	if (FMath::IsNearlyZero(LocalSize.X) || FMath::IsNearlyZero(LocalSize.Y))
 	{
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		LinePoints.SetNum(2);
 
-		LinePoints[0] = FVector2D::ZeroVector;
+		LinePoints[0] = FVector2f::ZeroVector;
 		LinePoints[1] = LocalSize;
 
 		FSlateDrawElement::MakeLines(

@@ -34,9 +34,9 @@ void FAutomationWindowStyle::Shutdown()
 FAutomationWindowStyle::FAutomationWindowStyle()
 	: FSlateStyleSet(StyleName)
 {
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon20x20(20.0f, 20.0f);
-	const FVector2D Icon40x40(40.0f, 40.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon20x20(20.0f, 20.0f);
+	const FVector2f Icon40x40(40.0f, 40.0f);
 
 	SetParentStyleName(FAppStyle::GetAppStyleSetName());
 
@@ -116,9 +116,9 @@ FAutomationWindowStyle::FAutomationWindowStyle()
 		Set("AutomationWindow.EditorGroupBorder", new CORE_BOX_BRUSH("Automation/EditorGroupBorder", FMargin(4.0f / 16.0f)));
 
 		FButtonStyle Button = FButtonStyle()
-			.SetNormal(BOX_BRUSH("Common/Button", FVector2D(32, 32), 8.0f / 32.0f))
-			.SetHovered(BOX_BRUSH("Common/Button_Hovered", FVector2D(32, 32), 8.0f / 32.0f))
-			.SetPressed(BOX_BRUSH("Common/Button_Pressed", FVector2D(32, 32), 8.0f / 32.0f))
+			.SetNormal(BOX_BRUSH("Common/Button", FVector2f(32, 32), 8.0f / 32.0f))
+			.SetHovered(BOX_BRUSH("Common/Button_Hovered", FVector2f(32, 32), 8.0f / 32.0f))
+			.SetPressed(BOX_BRUSH("Common/Button_Pressed", FVector2f(32, 32), 8.0f / 32.0f))
 			.SetNormalPadding(FMargin(2, 2, 2, 2))
 			.SetPressedPadding(FMargin(2, 3, 2, 1));
 

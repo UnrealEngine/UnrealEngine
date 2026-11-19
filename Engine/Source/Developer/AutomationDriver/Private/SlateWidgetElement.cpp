@@ -84,12 +84,12 @@ public:
 
 	virtual FVector2D GetAbsolutePosition() const override
 	{
-		return WidgetPath.Widgets.Last().Geometry.LocalToAbsolute(FVector2D::ZeroVector);
+		return FVector2D(WidgetPath.Widgets.Last().Geometry.LocalToAbsolute(FVector2f::ZeroVector));
 	}
 
 	virtual FVector2D GetSize() const override
 	{
-		return WidgetPath.Widgets.Last().Geometry.GetDrawSize();
+		return FVector2D(WidgetPath.Widgets.Last().Geometry.GetDrawSize());
 	}
 
 	virtual TSharedPtr<FGenericWindow> GetWindow() const override
@@ -126,7 +126,7 @@ public:
 				return false;
 			}
 
-			FWidgetPath UnderCursor = FSlateApplication::Get().LocateWindowUnderMouse(FakeCursorPosition, Windows, true);
+			FWidgetPath UnderCursor = FSlateApplication::Get().LocateWindowUnderMouse(FVector2f(FakeCursorPosition), Windows, true);
 
 			int32 Count = UnderCursor.Widgets.Num();
 			for (int32 Index = 0; Index < Count; Index++)
@@ -165,7 +165,7 @@ public:
 				return false;
 			}
 
-			FWidgetPath UnderCursor = FSlateApplication::Get().LocateWindowUnderMouse(FakeCursorPosition, Windows, false);
+			FWidgetPath UnderCursor = FSlateApplication::Get().LocateWindowUnderMouse(FVector2f(FakeCursorPosition), Windows, false);
 
 			int32 Count = UnderCursor.Widgets.Num();
 			for (int32 Index = 0; Index < Count; Index++)

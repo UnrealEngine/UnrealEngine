@@ -261,7 +261,7 @@ public:
 		TSharedRef<SWindow> Window = SNew(SWindow)
 			.Title(LOCTEXT("TestTagsEditor", "Edit Tags"))
 			.SizingRule(ESizingRule::Autosized)
-			.ClientSize(FVector2D(480, 160))
+			.ClientSize(FVector2f(480, 160))
 			.SupportsMinimize(false)
 			.SupportsMaximize(false)
 			.AutoCenter(EAutoCenter::PrimaryWorkArea);

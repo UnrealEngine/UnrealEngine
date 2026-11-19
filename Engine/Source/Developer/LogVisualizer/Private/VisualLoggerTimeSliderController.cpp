@@ -660,10 +660,10 @@ int32 FVisualLoggerTimeSliderController::OnPaintSectionView( const FGeometry& Al
 			);
 
 		// Draw a line for the scrub position
-		TArray<FVector2D> LinePoints;
+		TArray<FVector2f> LinePoints;
 		LinePoints.AddUninitialized(2);
-		LinePoints[0] = FVector2D( 1., 0. );
-		LinePoints[1] = FVector2D( 1., FMath::RoundToFloat( AllottedGeometry.GetLocalSize().Y ) );
+		LinePoints[0] = FVector2f( 1.f, 0.f );
+		LinePoints[1] = FVector2f( 1.f, FMath::RoundToFloat( AllottedGeometry.GetLocalSize().Y ) );
 
 		FSlateDrawElement::MakeLines(
 			OutDrawElements,

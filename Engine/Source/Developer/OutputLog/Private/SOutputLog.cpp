@@ -74,7 +74,7 @@ public:
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				++LayerId,
-				AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, FVector2f(Width, FMath::Max(Line.Size.Y, Line.TextHeight))), FSlateLayoutTransform(TransformPoint(InverseScale, Location))),
+				AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, FVector2f(Width, FMath::Max(Line.Size.Y, Line.TextHeight))), FSlateLayoutTransform(TransformPoint(InverseScale, FVector2f(Location)))),
 				&DefaultStyle.HighlightShape,
 				bParentEnabled /*&& bHasKeyboardFocus*/ ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect,
 				SelectionBackgroundColorAndOpacity
@@ -113,7 +113,7 @@ public:
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				++LayerId,
-				AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, FVector2f(Width, FMath::Max(Line.Size.Y, Line.TextHeight))), FSlateLayoutTransform(TransformPoint(InverseScale, Location))),
+				AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, FVector2f(Width, FMath::Max(Line.Size.Y, Line.TextHeight))), FSlateLayoutTransform(TransformPoint(InverseScale, FVector2f(Location)))),
 				&DefaultStyle.HighlightShape,
 				bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect,
 				BadgeColor
@@ -1627,9 +1627,9 @@ void SOutputLog::ExtendTextBoxMenu(FMenuBuilder& Builder)
 		LOCTEXT("LimitLogToolTip", "Limits Logging to specified number of lines."),
 		EUserInterfaceActionType::ToggleButton);
 
-	const FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
-	const FVector2D RelativeCursorPos = MessagesTextBox->GetTickSpaceGeometry().AbsoluteToLocal(CursorPos);
-	const FTextLocation CursorTextLocation = MessagesTextMarshaller->GetTextLocationAt(RelativeCursorPos);
+	const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
+	const FVector2f RelativeCursorPos = MessagesTextBox->GetTickSpaceGeometry().AbsoluteToLocal(CursorPos);
+	const FTextLocation CursorTextLocation = MessagesTextMarshaller->GetTextLocationAt(FVector2D(RelativeCursorPos));
 
 	if (CursorTextLocation.IsValid())
 	{

@@ -70,7 +70,7 @@ public:
 		const TSharedRef<SWidget>& ChildWidget = ChildSlot.GetWidget();
 		if( ChildWidget->GetVisibility() != EVisibility::Collapsed )
 		{
-			ThisDesiredSize = ChildWidget->GetDesiredSize() * ZoomLevel;
+			ThisDesiredSize = FVector2D(ChildWidget->GetDesiredSize() * ZoomLevel);
 		}
 
 		return ThisDesiredSize;
@@ -371,7 +371,7 @@ TUniquePtr<UE::Slate::FPaintScope> SAtlasVisualizer::Paint(const FGeometry& Allo
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			LayerId+1,
-			AllottedGeometry.ToPaintGeometry((CurrentSlotRect.GetSize() * ScrollPanel->GetZoomLevel())+FVector2D(1, 1), FSlateLayoutTransform(FVector2D::Max((CurrentSlotRect.GetTopLeft()*ScrollPanel->GetZoomLevel())-FVector2D(1,1), FVector2D::ZeroVector))),
+			AllottedGeometry.ToPaintGeometry((CurrentSlotRect.GetSize() * ScrollPanel->GetZoomLevel())+FVector2f(1, 1), FSlateLayoutTransform(FVector2f::Max((CurrentSlotRect.GetTopLeft()*ScrollPanel->GetZoomLevel())-FVector2f(1,1), FVector2f::ZeroVector))),
 			HoveredSlotBorderBrush,
 			ESlateDrawEffect::None,
 			FLinearColor::Yellow
@@ -435,7 +435,7 @@ FReply SAtlasVisualizer::OnMouseMove(const FGeometry& MyGeometry, const FPointer
 #if WITH_ATLAS_DEBUGGING
 	if (!MouseEvent.GetCursorDelta().IsNearlyZero() && !HasMouseCapture() && !MouseEvent.IsMouseButtonDown(EKeys::RightMouseButton))
 	{
-		FVector2D LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()) / ScrollPanel->GetZoomLevel();
+		FVector2f LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()) / ScrollPanel->GetZoomLevel();
 
 		FAtlasSlotInfo PrevSlotInfo = CurrentHoveredSlotInfo;
 

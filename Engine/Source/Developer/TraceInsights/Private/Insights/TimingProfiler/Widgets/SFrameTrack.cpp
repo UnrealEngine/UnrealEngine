@@ -1292,7 +1292,7 @@ FReply SFrameTrack::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointe
 {
 	FReply Reply = FReply::Unhandled();
 
-	MousePositionOnButtonDown = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	MousePositionOnButtonDown = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 	ViewportPosXOnButtonDown = Viewport.GetHorizontalAxisViewport().GetPos();
 
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
@@ -1319,7 +1319,7 @@ FReply SFrameTrack::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerE
 {
 	FReply Reply = FReply::Unhandled();
 
-	MousePositionOnButtonUp = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	MousePositionOnButtonUp = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 
 	const bool bIsValidForMouseClick = MousePositionOnButtonUp.Equals(MousePositionOnButtonDown, MOUSE_SNAP_DISTANCE);
 
@@ -1384,7 +1384,7 @@ FReply SFrameTrack::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent
 {
 	FReply Reply = FReply::Unhandled();
 
-	MousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	MousePosition = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 
 	if (!MouseEvent.GetCursorDelta().IsZero())
 	{
@@ -1469,7 +1469,7 @@ void SFrameTrack::OnMouseLeave(const FPointerEvent& MouseEvent)
 
 FReply SFrameTrack::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	MousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	MousePosition = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 
 	if (MouseEvent.GetModifierKeys().IsShiftDown())
 	{
@@ -1689,7 +1689,7 @@ void SFrameTrack::ShowContextMenu(const FPointerEvent& MouseEvent)
 	TSharedRef<SWidget> MenuWidget = MenuBuilder.MakeWidget();
 
 	FWidgetPath EventPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
-	const FVector2D ScreenSpacePosition = MouseEvent.GetScreenSpacePosition();
+	const FVector2f ScreenSpacePosition = MouseEvent.GetScreenSpacePosition();
 	FSlateApplication::Get().PushMenu(SharedThis(this), EventPath, MenuWidget, ScreenSpacePosition, FPopupTransitionEffect::ContextMenu);
 }
 

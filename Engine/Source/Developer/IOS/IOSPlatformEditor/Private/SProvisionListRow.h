@@ -66,9 +66,9 @@ public:
 				.SetUncheckedImage( FSlateNoResource() )
 				.SetUncheckedHoveredImage( FSlateNoResource() )
 				.SetUncheckedPressedImage( FSlateNoResource() )
-				.SetCheckedImage( IMAGE_BRUSH( "Automation/Success", FVector2D(16.0f, 16.0f) ) )
-				.SetCheckedHoveredImage( IMAGE_BRUSH( "Automation/Success", FVector2D(16.0f, 16.0f), FLinearColor( 0.5f, 0.5f, 0.5f ) ) )
-				.SetCheckedPressedImage( IMAGE_BRUSH( "Automation/Success", FVector2D(16.0f, 16.0f) ) )
+				.SetCheckedImage( IMAGE_BRUSH( "Automation/Success", FVector2f(16.0f, 16.0f) ) )
+				.SetCheckedHoveredImage( IMAGE_BRUSH( "Automation/Success", FVector2f(16.0f, 16.0f), FLinearColor( 0.5f, 0.5f, 0.5f ) ) )
+				.SetCheckedPressedImage( IMAGE_BRUSH( "Automation/Success", FVector2f(16.0f, 16.0f) ) )
 				.SetUndeterminedImage(FSlateNoResource() )
 				.SetUndeterminedHoveredImage( FSlateNoResource() )
 				.SetUndeterminedPressedImage( FSlateNoResource() );

@@ -650,7 +650,7 @@ void FMemoryGraphTrack::DrawLabel(const TDrawLabelParams& Params) const
 	}
 
 	const float FontScale = Params.DrawContext.Geometry.Scale;
-	const FVector2D TextSize = Params.FontMeasureService->Measure(LabelText, Font, FontScale) / FontScale;
+	const FVector2f TextSize = Params.FontMeasureService->Measure(LabelText, Font, FontScale) / FontScale;
 	const float TextW = static_cast<float>(TextSize.X);
 	constexpr float TextH = 14.0f;
 

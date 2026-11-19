@@ -384,9 +384,9 @@ public:
 
 	virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override
 	{
-		const FVector2D SummarySize = SummaryBox->GetDesiredSize();
-		const FVector2D PromptSize = PromptBox->GetDesiredSize();
-		const FVector2D ExpandedContentSize = ExpandedBox->GetDesiredSize();
+		const FVector2f SummarySize = SummaryBox->GetDesiredSize();
+		const FVector2f PromptSize = PromptBox->GetDesiredSize();
+		const FVector2f ExpandedContentSize = ExpandedBox->GetDesiredSize();
 
 		const FVector2D CollapsedSize(FMath::Max(SummarySize.X, PromptSize.X), SummarySize.Y + PromptSize.Y);
 		const FVector2D ExpandedSize(FMath::Max(SummarySize.X, ExpandedContentSize.X), SummarySize.Y + ExpandedContentSize.Y);

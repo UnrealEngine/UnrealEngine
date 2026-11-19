@@ -1052,13 +1052,13 @@ private:
 		const FVector2D ElementPosition = Element->GetAbsolutePosition();
 		const FVector2D ElementSize = Element->GetSize();
 
-		const FSlateRect ElementRect(ElementPosition, ElementPosition + ElementSize);
+		const FSlateRect ElementRect(FVector2f(ElementPosition), FVector2f(ElementPosition + ElementSize));
 
 		// Re-centre on the element only once it has moved off the cursor. While the cursor is still inside the element,
 		// leave it where it is: a cursor-driven press (By::Cursor() following MoveToPosition, MoveByOffset, or
 		// MoveToElement with offsets) means that exact point, and the element may be a large panel or viewport whose
 		// centre sits over an entirely different child.
-		const FVector2D BasePosition = ElementRect.ContainsPoint(CursorPosition) ? CursorPosition : ElementPosition + (ElementSize / 2);
+		const FVector2D BasePosition = ElementRect.ContainsPoint(FVector2f(CursorPosition)) ? CursorPosition : ElementPosition + (ElementSize / 2);
 
 		const int32 Jitter = (RetryCount % 2 == 0) ? 1 : -1;
 

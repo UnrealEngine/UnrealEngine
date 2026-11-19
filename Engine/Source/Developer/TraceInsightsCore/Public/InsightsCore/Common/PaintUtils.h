@@ -10,8 +10,8 @@
 
 #include "InsightsCore/Config.h"
 
-#define MAKE_PAINT_GEOMETRY_PT(Geometry, X, Y)       Geometry.ToPaintGeometry(FSlateLayoutTransform(1.0f, FVector2D(X, Y)))
-#define MAKE_PAINT_GEOMETRY_RC(Geometry, X, Y, W, H) Geometry.ToPaintGeometry(FVector2D(W, H), FSlateLayoutTransform(1.0f, FVector2D(X, Y)))
+#define MAKE_PAINT_GEOMETRY_PT(Geometry, X, Y)       Geometry.ToPaintGeometry(FSlateLayoutTransform(1.0f, FVector2f(X, Y)))
+#define MAKE_PAINT_GEOMETRY_RC(Geometry, X, Y, W, H) Geometry.ToPaintGeometry(FVector2f(W, H), FSlateLayoutTransform(1.0f, FVector2f(X, Y)))
 
 struct FGeometry;
 class FSlateRect;
@@ -75,7 +75,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	inline void DrawRotatedBox(const float X, const float Y, const float W, const float H, const FSlateBrush* Brush, const FLinearColor& Color, float Angle, TOptional<FVector2D> RotationPoint) const
 	{
-		FSlateDrawElement::MakeRotatedBox(ElementList, LayerId, MAKE_PAINT_GEOMETRY_RC(Geometry, X, Y, W, H), Brush, DrawEffects, Angle, RotationPoint, FSlateDrawElement::RelativeToElement, Color);
+		FSlateDrawElement::MakeRotatedBox(ElementList, LayerId, MAKE_PAINT_GEOMETRY_RC(Geometry, X, Y, W, H), Brush, DrawEffects, Angle, RotationPoint.IsSet() ? TOptional<FVector2f>(FVector2f(RotationPoint.GetValue())) : TOptional<FVector2f>(), FSlateDrawElement::RelativeToElement, Color);
 	}
 
 	inline void DrawText(const float X, const float Y, const FString& Text, const FSlateFontInfo& Font, const FLinearColor& Color) const
@@ -120,12 +120,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	inline void DrawSpline(uint32 InLayer, const float X, const float Y, const FVector2D& InStart, const FVector2D& InStartDir, const FVector2D& InEnd, const FVector2D& InEndDir, float InThickness = 0.0f, const FLinearColor& InTint=FLinearColor::White) const
 	{
-		FSlateDrawElement::MakeSpline(ElementList, InLayer, MAKE_PAINT_GEOMETRY_PT(Geometry, X, Y), InStart, InStartDir, InEnd, InEndDir, InThickness, DrawEffects, InTint);
+		FSlateDrawElement::MakeSpline(ElementList, InLayer, MAKE_PAINT_GEOMETRY_PT(Geometry, X, Y), FVector2f(InStart), FVector2f(InStartDir), FVector2f(InEnd), FVector2f(InEndDir), InThickness, DrawEffects, InTint);
 	}
 
 	inline void DrawLines(uint32 InLayer, const float X, const float Y, const TArray<FVector2D>& Points, const FLinearColor& InTint = FLinearColor::White, bool bAntialias = true, float Thickness = 1.0f) const
 	{
-		FSlateDrawElement::MakeLines(ElementList, InLayer, MAKE_PAINT_GEOMETRY_PT(Geometry, X, Y), Points, DrawEffects, InTint, bAntialias, Thickness);
+		TArray<FVector2f> Points2f;
+		Points2f.Reserve(Points.Num());
+		for (const FVector2D& Point : Points)
+		{
+			Points2f.Add(FVector2f(Point));
+		}
+		FSlateDrawElement::MakeLines(ElementList, InLayer, MAKE_PAINT_GEOMETRY_PT(Geometry, X, Y), Points2f, DrawEffects, InTint, bAntialias, Thickness);
 	}
 
 public:

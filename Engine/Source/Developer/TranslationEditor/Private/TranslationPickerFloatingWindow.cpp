@@ -319,8 +319,8 @@ void STranslationPickerFloatingWindow::Tick( const FGeometry& AllottedGeometry, 
 
 	if (ParentWindow.IsValid())
 	{
-		FVector2D WindowSize = ParentWindow.Pin()->GetSizeInScreen();
-		FVector2D DesiredPosition = FSlateApplication::Get().GetCursorPos();
+		FVector2f WindowSize = ParentWindow.Pin()->GetSizeInScreen();
+		FVector2f DesiredPosition = FSlateApplication::Get().GetCursorPos();
 		DesiredPosition.X -= FSlateApplication::Get().GetCursorSize().X;
 		DesiredPosition.Y += FSlateApplication::Get().GetCursorSize().Y;
 
@@ -697,7 +697,7 @@ bool STranslationPickerFloatingWindow::GetGeometry(const TSharedRef<const SWidge
 		ArrangedWidget.Geometry.AppendTransform(FSlateLayoutTransform(Inverse(CurrentWindowRef->GetPositionInScreen())));
 		ArrangedWidget.Geometry.AppendTransform(TransformOffset);
 
-		const FVector2D InflateAmount = FVector2D(1, 1) / FVector2D(ArrangedWidget.Geometry.GetAccumulatedRenderTransform().GetMatrix().GetScale().GetVector());
+		const FVector2f InflateAmount = FVector2f(1, 1) / FVector2f(ArrangedWidget.Geometry.GetAccumulatedRenderTransform().GetMatrix().GetScale().GetVector());
 		PaintGeometry = ArrangedWidget.Geometry.ToInflatedPaintGeometry(InflateAmount);
 		return true;
 	}

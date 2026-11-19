@@ -112,14 +112,14 @@ void FInsightsStyle::FStyle::Initialize()
 	SetContentRoot(FPaths::EngineContentDir() / TEXT("Slate/Starship/Insights"));
 	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
-	const FVector2D Icon12x12(12.0f, 12.0f); // for TreeItem icons
-	const FVector2D Icon16x16(16.0f, 16.0f); // for regular icons
-	const FVector2D Icon20x20(20.0f, 20.0f); // for ToolBar icons
+	const FVector2f Icon12x12(12.0f, 12.0f); // for TreeItem icons
+	const FVector2f Icon16x16(16.0f, 16.0f); // for regular icons
+	const FVector2f Icon20x20(20.0f, 20.0f); // for ToolBar icons
 
-	Set("AppIcon", new IMAGE_BRUSH_SVG("UnrealInsights", FVector2D(45.0f, 45.0f)));
+	Set("AppIcon", new IMAGE_BRUSH_SVG("UnrealInsights", FVector2f(45.0f, 45.0f)));
 	Set("AppIconPadding", FMargin(5.0f, 5.0f, 5.0f, 5.0f));
 
-	Set("AppIcon.Small", new IMAGE_BRUSH_SVG("UnrealInsights", FVector2D(24.0f, 24.0f)));
+	Set("AppIcon.Small", new IMAGE_BRUSH_SVG("UnrealInsights", FVector2f(24.0f, 24.0f)));
 	Set("AppIconPadding.Small", FMargin(4.0f, 4.0f, 0.0f, 0.0f));
 
 	// Opaque, rounded backing for the panel help button, for hosts that paint custom content behind it.

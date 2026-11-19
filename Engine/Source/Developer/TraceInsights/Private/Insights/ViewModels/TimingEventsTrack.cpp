@@ -442,7 +442,7 @@ void FTimingEventsTrack::DrawSelectedEventInfo(const FString& InText, const FTim
 {
 	const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 	const float FontScale = DrawContext.Geometry.Scale;
-	const FVector2D Size = FontMeasureService->Measure(InText, Font, FontScale) / FontScale;
+	const FVector2f Size = FontMeasureService->Measure(InText, Font, FontScale) / FontScale;
 	const float W = static_cast<float>(Size.X);
 	const float H = static_cast<float>(Size.Y);
 	const float X = Viewport.GetWidth() - W - 23.0f;
@@ -470,7 +470,7 @@ void FTimingEventsTrack::DrawSelectedEventInfoEx(const FString& InText, const FS
 	const FLinearColor LeftTextColor(0.9f, 0.9f, 0.5f, 1.0f);
 	const FLinearColor TopTextColor(0.3f, 0.3f, 0.3f, 1.0f);
 
-	const FVector2D Size = FontMeasureService->Measure(InText, Font, FontScale) / FontScale;
+	const FVector2f Size = FontMeasureService->Measure(InText, Font, FontScale) / FontScale;
 	const float W = static_cast<float>(Size.X);
 	const float H = static_cast<float>(Size.Y);
 	const float X = Viewport.GetWidth() - W - 23.0f;
@@ -480,7 +480,7 @@ void FTimingEventsTrack::DrawSelectedEventInfoEx(const FString& InText, const FS
 
 	if (InLeftText.Len() > 0)
 	{
-		const FVector2D Size2 = FontMeasureService->Measure(InLeftText, Font, FontScale) / FontScale;
+		const FVector2f Size2 = FontMeasureService->Measure(InLeftText, Font, FontScale) / FontScale;
 		const float W2 = static_cast<float>(Size2.X);
 		const float H2 = static_cast<float>(Size2.Y);
 		const float X2 = X - W2 - 4.0f;
@@ -490,7 +490,7 @@ void FTimingEventsTrack::DrawSelectedEventInfoEx(const FString& InText, const FS
 	}
 	if (InTopText.Len() > 0)
 	{
-		const FVector2D Size2 = FontMeasureService->Measure(InTopText, Font, FontScale) / FontScale;
+		const FVector2f Size2 = FontMeasureService->Measure(InTopText, Font, FontScale) / FontScale;
 		const float W2 = static_cast<float>(Size2.X);
 		const float H2 = static_cast<float>(Size2.Y);
 		const float X2 = Viewport.GetWidth() - W2 - 23.0f;

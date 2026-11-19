@@ -34,7 +34,7 @@ int32 STimeline::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeome
 	static const FLinearColor SelectedBarColor(FLinearColor::White);
 
 	// Paint inside the border only. 
-	const FVector2D BorderPadding = FProfileVisualizerStyle::Get()->GetVector("ProfileVisualizer.ProgressBar.BorderPadding");
+	const FVector2f BorderPadding =FProfileVisualizerStyle::Get()->GetVector("ProfileVisualizer.ProgressBar.BorderPadding");
 	
 	const float OffsetX = DrawingOffsetX; // BorderPadding.X
 	const float Width = DrawingGeometry.Size.X; // AllottedGeometry.Size.X - - 2.0f * BorderPadding.X
@@ -47,12 +47,12 @@ int32 STimeline::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeome
 	const float TimeScale = MaxValue - MinValue;
 	const int32 NumValues = FMath::FloorToInt( AllottedGeometry.Size.X * Zoom / FixedLabelSpacing );
 
-	TArray< FVector2D > LinePoints;
+	TArray< FVector2f > LinePoints;
 	LinePoints.AddUninitialized( 2 );
-	
+
 	{
-		LinePoints[0] = FVector2D( OffsetX, BorderPadding.Y + 1.0f );
-		LinePoints[1] = FVector2D( OffsetX + Width, BorderPadding.Y + 1.0f );
+		LinePoints[0] = FVector2f( OffsetX, BorderPadding.Y + 1.0f );
+		LinePoints[1] = FVector2f( OffsetX + Width, BorderPadding.Y + 1.0f );
 
 		// Draw lines
 		FSlateDrawElement::MakeLines( 
@@ -65,7 +65,7 @@ int32 STimeline::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeome
 			);
 	}
 
-	const FVector2D TextDrawSize = FontMeasureService->Measure(TEXT("0.00"), MyFont);
+	const FVector2f TextDrawSize =FontMeasureService->Measure(TEXT("0.00"), MyFont);
 	const float LineHeight = AllottedGeometry.Size.Y - BorderPadding.Y - TextDrawSize.Y - 2.0f;
 	
 	for( int32 LineIndex = 0; LineIndex <= NumValues; LineIndex++ )
@@ -78,8 +78,8 @@ int32 STimeline::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeome
 		}
 
 		const float LineXPos =  OffsetX + Width * LineX;
-		LinePoints[0] = FVector2D( LineXPos, BorderPadding.Y );
-		LinePoints[1] = FVector2D( LineXPos, LineHeight );
+		LinePoints[0] = FVector2f( LineXPos, BorderPadding.Y );
+		LinePoints[1] = FVector2f( LineXPos, LineHeight );
 
 		// Draw lines
 		FSlateDrawElement::MakeLines( 
@@ -92,8 +92,8 @@ int32 STimeline::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeome
 			);
 
 		FString ValueText( FString::Printf( TEXT("%.2f"), MinValue + NormalizedX * TimeScale ) );
-		FVector2D DrawSize = FontMeasureService->Measure(ValueText, MyFont);
-		FVector2D TextPos( LineXPos - DrawSize.X * 0.5f, LineHeight );
+		FVector2f DrawSize = FontMeasureService->Measure(ValueText, MyFont);
+		FVector2f TextPos( LineXPos - DrawSize.X * 0.5f, LineHeight );
 
 		if( TextPos.X < 0.0f )
 		{
@@ -117,8 +117,8 @@ int32 STimeline::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeome
 
 	// Always draw lines at the start and at the end of the timeline
 	{
-		LinePoints[0] = FVector2D( OffsetX, BorderPadding.Y );
-		LinePoints[1] = FVector2D( OffsetX, LineHeight );
+		LinePoints[0] = FVector2f( OffsetX, BorderPadding.Y );
+		LinePoints[1] = FVector2f( OffsetX, LineHeight );
 
 		// Draw lines
 		FSlateDrawElement::MakeLines( 
@@ -132,8 +132,8 @@ int32 STimeline::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeome
 	}
 
 	{
-		LinePoints[0] = FVector2D( OffsetX + Width, BorderPadding.Y );
-		LinePoints[1] = FVector2D( OffsetX + Width, LineHeight );
+		LinePoints[0] = FVector2f( OffsetX + Width, BorderPadding.Y );
+		LinePoints[1] = FVector2f( OffsetX + Width, LineHeight );
 
 		// Draw lines
 		FSlateDrawElement::MakeLines( 

@@ -106,10 +106,10 @@ private:
 
 	/** Track panning. */
 	bool bIsPanning = false;
-	FVector2D LastPanCursor;
+	FVector2f LastPanCursor;
 
-	FVector2D MousePositionOnButtonDown;
-	FVector2D MousePositionOnButtonUp;
+	FVector2f MousePositionOnButtonDown;
+	FVector2f MousePositionOnButtonUp;
 
 	TArray<FExtenderDrawState> CachedExtenderDrawStates;
 

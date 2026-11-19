@@ -118,9 +118,9 @@ void FInsightsCoreStyle::FStyle::Initialize()
 	SetContentRoot(FPaths::EngineContentDir() / TEXT("Slate/Starship/Insights"));
 	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
-	const FVector2D Icon12x12(12.0f, 12.0f); // for TreeItem icons
-	const FVector2D Icon16x16(16.0f, 16.0f); // for regular icons
-	const FVector2D Icon20x20(20.0f, 20.0f); // for ToolBar icons
+	const FVector2f Icon12x12(12.0f, 12.0f); // for TreeItem icons
+	const FVector2f Icon16x16(16.0f, 16.0f); // for regular icons
+	const FVector2f Icon20x20(20.0f, 20.0f); // for ToolBar icons
 
 	//////////////////////////////////////////////////
 	// Color brushes
@@ -220,14 +220,14 @@ void FInsightsCoreStyle::FStyle::Initialize()
 	Set("TreeTable.TooltipBold", FTextBlockStyle(NormalText)
 		.SetFont(DEFAULT_FONT("Bold", 8))
 		.SetColorAndOpacity(FLinearColor(0.5f, 0.5f, 0.5f, 1.0f))
-		.SetShadowOffset(FVector2D(1.0f, 1.0f))
+		.SetShadowOffset(FVector2f(1.0f, 1.0f))
 		.SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.8f))
 	);
 
 	Set("TreeTable.Tooltip", FTextBlockStyle(NormalText)
 		.SetFont(DEFAULT_FONT("Regular", 8))
 		.SetColorAndOpacity(FLinearColor::White)
-		.SetShadowOffset(FVector2D(1.0f, 1.0f))
+		.SetShadowOffset(FVector2f(1.0f, 1.0f))
 		.SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.8f))
 	);
 

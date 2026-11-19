@@ -47,25 +47,25 @@ namespace NavigationSimulationOverlay
 		const FSlateBrush* RightArrowBrush;
 		const FSlateBrush* UpArrowBrush;
 		const FSlateBrush* DownArrowBrush;
-		FVector2D ArrowSize;
+		FVector2f ArrowSize;
 	};
 
 	struct FPaintNode
 	{
-		TArray<FVector2D> SourcePoints;
-		FVector2D SourceCenterPoint;
+		TArray<FVector2f> SourcePoints;
+		FVector2f SourceCenterPoint;
 		FLinearColor Color;
-		FVector2D Direction;
+		FVector2f Direction;
 		const FSlateBrush* ArrowBrush = nullptr;
 
 		static FPaintNode MakePaintNode(const FNavigationSimulationWidgetNodeItem& NodeItem, const FPaintGeometry& PaintGeometry, const FOverlayBrushes& Brushes)
 		{
 			FPaintNode PaintNode;
 
-			const FVector2D TopLeft = FVector2D::ZeroVector;
-			const FVector2D BottomRight = PaintGeometry.GetLocalSize();
-			const FVector2D TopRight = FVector2D(BottomRight.X, TopLeft.Y);
-			const FVector2D BottomLeft = FVector2D(TopLeft.X, BottomRight.Y);
+			const FVector2f TopLeft = FVector2f::ZeroVector;
+			const FVector2f BottomRight = FVector2f(PaintGeometry.GetLocalSize());
+			const FVector2f TopRight = FVector2f(BottomRight.X, TopLeft.Y);
+			const FVector2f BottomLeft = FVector2f(TopLeft.X, BottomRight.Y);
 			switch (NodeItem.NavigationType)
 			{
 			case EUINavigation::Up:
@@ -73,7 +73,7 @@ namespace NavigationSimulationOverlay
 				PaintNode.Direction = {0.f, 1.f};
 				PaintNode.SourcePoints.Add(TopLeft);
 				PaintNode.SourcePoints.Add(TopRight);
-				PaintNode.SourceCenterPoint = FVector2D(TopRight.X / 2.f, TopRight.Y);
+				PaintNode.SourceCenterPoint = FVector2f(TopRight.X / 2.f, TopRight.Y);
 				PaintNode.Color = FLinearColor::Red;
 				PaintNode.ArrowBrush = Brushes.UpArrowBrush;
 				break;
@@ -83,7 +83,7 @@ namespace NavigationSimulationOverlay
 				PaintNode.Direction = {0.f, -1.f};
 				PaintNode.SourcePoints.Add(BottomLeft);
 				PaintNode.SourcePoints.Add(BottomRight);
-				PaintNode.SourceCenterPoint = FVector2D(BottomRight.X / 2.f, BottomRight.Y);
+				PaintNode.SourceCenterPoint = FVector2f(BottomRight.X / 2.f, BottomRight.Y);
 				PaintNode.Color = FLinearColor::Blue;
 				PaintNode.ArrowBrush = Brushes.DownArrowBrush;
 				break;
@@ -93,7 +93,7 @@ namespace NavigationSimulationOverlay
 				PaintNode.Direction = {1.f, 0.f};
 				PaintNode.SourcePoints.Add(TopLeft);
 				PaintNode.SourcePoints.Add(BottomLeft);
-				PaintNode.SourceCenterPoint = FVector2D(BottomLeft.X, BottomRight.Y / 2.f);
+				PaintNode.SourceCenterPoint = FVector2f(BottomLeft.X, BottomRight.Y / 2.f);
 				PaintNode.Color = FColor::Cyan;
 				PaintNode.ArrowBrush = Brushes.LeftArrowBrush;
 				break;
@@ -103,7 +103,7 @@ namespace NavigationSimulationOverlay
 				PaintNode.Direction = {-1.f, 0.f};
 				PaintNode.SourcePoints.Add(TopRight);
 				PaintNode.SourcePoints.Add(BottomRight);
-				PaintNode.SourceCenterPoint = FVector2D(BottomRight.X, BottomRight.Y / 2.f);
+				PaintNode.SourceCenterPoint = FVector2f(BottomRight.X, BottomRight.Y / 2.f);
 				PaintNode.Color = FLinearColor::Yellow;
 				PaintNode.ArrowBrush = Brushes.RightArrowBrush;
 			}
@@ -150,7 +150,7 @@ namespace NavigationSimulationOverlay
 				FArrangedWidget ArrangedWidget = WidgetPath.FindArrangedWidget(Widget).Get(FArrangedWidget::GetNullWidget());
 				ArrangedWidget.Geometry.AppendTransform(FSlateLayoutTransform(Inverse(CurrentWindowRef->GetPositionInScreen())));
 
-				const FVector2D InflateAmount = FVector2D(1, 1) / FVector2D(ArrangedWidget.Geometry.GetAccumulatedRenderTransform().GetMatrix().GetScale().GetVector());
+				const FVector2f InflateAmount = FVector2f(1, 1) / FVector2f(ArrangedWidget.Geometry.GetAccumulatedRenderTransform().GetMatrix().GetScale().GetVector());
 				FPaintGeometry PaintGeometry = ArrangedWidget.Geometry.ToInflatedPaintGeometry(InflateAmount);
 
 				Map.Add(WidgetPtr, PaintGeometry);
@@ -160,7 +160,7 @@ namespace NavigationSimulationOverlay
 			return nullptr;
 		}
 
-		const FPaintGeometry* GetGeometry(const FNavigationSimulationWidgetInfo& WidgetInfo, const FGeometry& AllottedGeometry, const FVector2D& RootDrawOffset)
+		const FPaintGeometry* GetGeometry(const FNavigationSimulationWidgetInfo& WidgetInfo, const FGeometry& AllottedGeometry, const FVector2f& RootDrawOffset)
 		{
 			if (const FPaintGeometry* FoundGeometry = Map.Find(WidgetInfo.WidgetPtr))
 			{
@@ -169,9 +169,9 @@ namespace NavigationSimulationOverlay
 
 			if (WidgetInfo.bHasGeometry)
 			{
-				const FVector2D InflateAmount = FVector2D(1, 1) / FVector2D(WidgetInfo.WidgetGeometry.GetAccumulatedRenderTransform().GetMatrix().GetScale().GetVector());
-				const FVector2D NewLocalOffset = RootDrawOffset + WidgetInfo.WidgetGeometry.GetAccumulatedLayoutTransform().GetTranslation();
-				const FVector2D NewLocalSize = TransformPoint(WidgetInfo.WidgetGeometry.GetAccumulatedLayoutTransform().GetScale(), WidgetInfo.WidgetGeometry.GetLocalSize());
+				const FVector2f InflateAmount = FVector2f(1, 1) / FVector2f(WidgetInfo.WidgetGeometry.GetAccumulatedRenderTransform().GetMatrix().GetScale().GetVector());
+				const FVector2f NewLocalOffset = RootDrawOffset + WidgetInfo.WidgetGeometry.GetAccumulatedLayoutTransform().GetTranslation();
+				const FVector2f NewLocalSize =TransformPoint(WidgetInfo.WidgetGeometry.GetAccumulatedLayoutTransform().GetScale(), WidgetInfo.WidgetGeometry.GetLocalSize());
 
 				Map.Add(WidgetInfo.WidgetPtr, AllottedGeometry.ToPaintGeometry(NewLocalSize, FSlateLayoutTransform(NewLocalOffset)));
 				return Map.Find(WidgetInfo.WidgetPtr);
@@ -221,14 +221,14 @@ namespace NavigationSimulationOverlay
 				const TOptional<FPaintGeometry> DestinationPaintGeometry = GetGeometry(NodeItem.Destination);
 				if (DestinationPaintGeometry.IsSet())
 				{
-					const FVector2D DestinationSize = TransformPoint(DestinationPaintGeometry->GetAccumulatedRenderTransform().GetMatrix().GetScale(), DestinationPaintGeometry->GetLocalSize());
+					const FVector2f DestinationSize = TransformPoint(DestinationPaintGeometry->GetAccumulatedRenderTransform().GetMatrix().GetScale(), DestinationPaintGeometry->GetLocalSize());
 
-					FVector2D DestinationCenter = DestinationPaintGeometry->GetAccumulatedRenderTransform().GetTranslation() - SourcePaintGeometry->GetAccumulatedRenderTransform().GetTranslation();
+					FVector2f DestinationCenter = FVector2f(DestinationPaintGeometry->GetAccumulatedRenderTransform().GetTranslation() - SourcePaintGeometry->GetAccumulatedRenderTransform().GetTranslation());
 					DestinationCenter += DestinationSize / 2.f;
 
-					FVector2D ScaledDestinationCenter = SourceScale.Inverse().TransformPoint(DestinationCenter);
+					FVector2f ScaledDestinationCenter = SourceScale.Inverse().TransformPoint(DestinationCenter);
 
-					TArray<FVector2D> DestinationPoints;
+					TArray<FVector2f> DestinationPoints;
 					DestinationPoints.Add(PaintNode.SourceCenterPoint);
 					DestinationPoints.Add(ScaledDestinationCenter);
 
@@ -243,10 +243,10 @@ namespace NavigationSimulationOverlay
 						1.f
 					);
 
-					const FVector2D IconPaintSize = TransformPoint(DestinationPaintGeometry->GetAccumulatedRenderTransform().GetMatrix().GetScale(), PaintNode.ArrowBrush->ImageSize / 2.f);
-					const FVector2D IconPaintOffset = TransformPoint(DestinationPaintGeometry->GetAccumulatedRenderTransform().GetMatrix().GetScale(), PaintNode.ArrowBrush->ImageSize * PaintNode.Direction / 6.f);
-					const FVector2D IconPaintRootLocation = DestinationPaintGeometry->GetAccumulatedRenderTransform().GetTranslation();
-					const FVector2D IconPaintLocation = IconPaintRootLocation - (IconPaintSize/2.f) + (DestinationSize / 2.f) + (IconPaintOffset);
+					const FVector2f IconPaintSize = TransformPoint(DestinationPaintGeometry->GetAccumulatedRenderTransform().GetMatrix().GetScale(), PaintNode.ArrowBrush->ImageSize / 2.f);
+					const FVector2f IconPaintOffset = TransformPoint(DestinationPaintGeometry->GetAccumulatedRenderTransform().GetMatrix().GetScale(), PaintNode.ArrowBrush->ImageSize * PaintNode.Direction / 6.f);
+					const FVector2f IconPaintRootLocation = FVector2f(DestinationPaintGeometry->GetAccumulatedRenderTransform().GetTranslation());
+					const FVector2f IconPaintLocation = IconPaintRootLocation - (IconPaintSize/2.f) + (DestinationSize / 2.f) + (IconPaintOffset);
 
 					FGeometry ArrowGeometry = FGeometry::MakeRoot(IconPaintSize, FSlateLayoutTransform(1.f, IconPaintLocation));
 					FSlateDrawElement::MakeBox(
@@ -276,7 +276,7 @@ int32 FNavigationSimulationOverlay::PaintSnapshotNode(const TArray<FNavigationSi
 		{
 			if (Info.bHasGeometry)
 			{
-				if (const FPaintGeometry* PaintGeometry = GeometryMap.GetGeometry(Info, AllottedGeometry, RootDrawOffset))
+				if (const FPaintGeometry* PaintGeometry = GeometryMap.GetGeometry(Info, AllottedGeometry, FVector2f(RootDrawOffset)))
 				{
 					return TOptional<FPaintGeometry>(*PaintGeometry);
 				}

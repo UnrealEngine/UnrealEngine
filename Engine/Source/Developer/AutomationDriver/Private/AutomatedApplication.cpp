@@ -317,7 +317,7 @@ public:
 
 			for (int32 Index = VisibleWindows.Num() - 1; Index >= 0; Index--)
 			{
-				if (VisibleWindows[Index]->GetRectInScreen().ContainsPoint(AutomatedCursor->GetPosition()))
+				if (VisibleWindows[Index]->GetRectInScreen().ContainsPoint(FVector2f(AutomatedCursor->GetPosition())))
 				{
 					return VisibleWindows[Index];
 				}

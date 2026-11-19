@@ -55,7 +55,7 @@ void SCustomDialog::Construct(const FArguments& InArgs)
 	TSharedPtr<SVerticalBox> VerticalBox;
 	SWindow::Construct( SWindow::FArguments(InArgs._WindowArguments)
 		.Title(InArgs._Title)
-		.ClientSize(InArgs._ClientSize) // If the ClientSize is left at zero, use Autosized
+		.ClientSize(FVector2f(InArgs._ClientSize)) // If the ClientSize is left at zero, use Autosized
 		.SizingRule(InArgs._ClientSize.IsNearlyZero() ? ESizingRule::Autosized : ESizingRule::UserSized)
 		.SupportsMaximize(false)
 		.SupportsMinimize(false)

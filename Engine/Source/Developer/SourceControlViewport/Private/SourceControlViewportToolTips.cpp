@@ -283,10 +283,10 @@ FVector2D FSourceControlViewportToolTips::GetToolTipSize() const
 	{
 		FSlateFontInfo FontInfo = FCoreStyle::Get().GetFontStyle("ToolTip.Font");
 
-		FVector2D TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(ToolTipText, FontInfo);
-		FVector2D TextMargin = FVector2D(2 * 11.f, 2 * 11.f);
+		FVector2f TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(ToolTipText, FontInfo);
+		FVector2f TextMargin = FVector2f(2 * 11.f, 2 * 11.f);
 
-		Result = TextSize + TextMargin;
+		Result = FVector2D(TextSize + TextMargin);
 	}
 
 	return Result;

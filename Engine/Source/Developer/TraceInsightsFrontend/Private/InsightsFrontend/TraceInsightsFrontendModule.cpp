@@ -164,7 +164,7 @@ void FTraceInsightsFrontendModule::CreateFrontendWindow(const FCreateFrontendWin
 		static_cast<float>(DisplayMetrics.PrimaryDisplayWorkAreaRect.Left),
 		static_cast<float>(DisplayMetrics.PrimaryDisplayWorkAreaRect.Top));
 
-	const FVector2D ClientSize(1280.0f * DPIScaleFactor, 720.0f * DPIScaleFactor);
+	const FVector2f ClientSize(1280.0f * DPIScaleFactor, 720.0f * DPIScaleFactor);
 
 	TSharedRef<SWindow> RootWindow = SNew(SWindow)
 		.Title(NSLOCTEXT("TraceInsightsModule", "UnrealInsightsBrowserAppName", "Unreal Insights Frontend"))

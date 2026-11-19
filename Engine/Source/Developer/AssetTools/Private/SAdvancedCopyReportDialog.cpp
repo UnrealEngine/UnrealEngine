@@ -352,7 +352,7 @@ void SAdvancedCopyReportDialog::OpenPackageReportDialog(const FAdvancedCopyParam
 {
 	TSharedRef<SWindow> ReportWindow = SNew(SWindow)
 		.Title(LOCTEXT("AdvancedCopyReportWindowTitle", "Advanced Copy Asset Report"))
-		.ClientSize( FVector2D(800, 600) )
+		.ClientSize( FVector2f(800, 600) )
 		.SupportsMaximize(true)
 		.SupportsMinimize(true)
 		[

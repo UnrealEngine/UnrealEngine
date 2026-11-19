@@ -121,7 +121,7 @@ void SFileListReportDialog::CreateWindow(TSharedRef<SFileListReportDialog> InFil
 {
 	TSharedRef<SWindow> FileListReportWindow = SNew(SWindow)
 		.Title(InFileListReportDialogRef->Title)
-		.ClientSize(FVector2D(800, 400))
+		.ClientSize(FVector2f(800, 400))
 		.SupportsMaximize(false)
 		.SupportsMinimize(false)
 		.HasCloseButton(InFileListReportDialogRef->bAllowTitleBarX)

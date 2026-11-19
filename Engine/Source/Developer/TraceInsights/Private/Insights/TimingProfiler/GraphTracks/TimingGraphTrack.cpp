@@ -630,7 +630,7 @@ void FTimingGraphTrack::DrawVerticalAxisGrid(const ITimingTrackDrawContext& Cont
 			// Draw horizontal grid line.
 			DrawContext.DrawBox(0, Y, ViewWidth, 1, Brush, GridColor);
 
-			const FVector2D LabelTextSize = FontMeasureService->Measure(LabelText, Font, FontScale) / FontScale;
+			const FVector2f LabelTextSize = FontMeasureService->Measure(LabelText, Font, FontScale) / FontScale;
 			const float LabelX = X0 - static_cast<float>(LabelTextSize.X) - 4.0f;
 			const float LabelY = FMath::Min(Y0 + GetHeight() - TextH, FMath::Max(Y0, Y - TextH / 2));
 

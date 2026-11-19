@@ -264,7 +264,7 @@ void FGraphTrack::DrawSeries(const FGraphSeries& Series, UE::Insights::FDrawCont
 	const float LocalPosY = FMath::RoundToFloat(GetPosY());
 
 	FPaintGeometry Geo = DrawContext.Geometry.ToPaintGeometry();
-	Geo.AppendTransform(FSlateLayoutTransform(FVector2D(LocalPosX * Scale, LocalPosY * Scale)));
+	Geo.AppendTransform(FSlateLayoutTransform(FVector2f(LocalPosX * Scale, LocalPosY * Scale)));
 
 	if (IsAnyOptionEnabled(EGraphOptions::ShowPolygon))
 	{
@@ -275,7 +275,7 @@ void FGraphTrack::DrawSeries(const FGraphSeries& Series, UE::Insights::FDrawCont
 		FVector2D AtlasUVSize = ResourceProxy ? FVector2D(ResourceProxy->SizeUV) : FVector2D(1.0, 1.0);
 		FVector2f UV(AtlasOffset + FVector2D(0.0, 0.0) * AtlasUVSize);
 
-		const FVector2D Size = DrawContext.Geometry.GetLocalSize();
+		const FVector2f Size = DrawContext.Geometry.GetLocalSize();
 
 		const FSlateRenderTransform& RenderTransform = Geo.GetAccumulatedRenderTransform();
 
@@ -375,7 +375,7 @@ void FGraphTrack::DrawSeries(const FGraphSeries& Series, UE::Insights::FDrawCont
 	if (IsAnyOptionEnabled(EGraphOptions::ShowLines))
 	{
 		FPaintGeometry LineGeo = Geo;
-		LineGeo.AppendTransform(FSlateLayoutTransform(FVector2D(0.5f, 0.5f)));
+		LineGeo.AppendTransform(FSlateLayoutTransform(FVector2f(0.5f, 0.5f)));
 
 		// Disable pixel snapping here so lines line up with boxes/polys correctly.
 		const ESlateDrawEffect LineDrawEffects = DrawContext.DrawEffects | ESlateDrawEffect::NoPixelSnapping;
@@ -390,9 +390,15 @@ void FGraphTrack::DrawSeries(const FGraphSeries& Series, UE::Insights::FDrawCont
 
 		for (int32 BatchIndex = 0; BatchIndex < Series.LinePoints.Num(); ++BatchIndex)
 		{
-			const TArray<FVector2D>& LinePoints = Series.LinePoints[BatchIndex];
-			if (LinePoints.Num() > 0)
+			const TArray<FVector2D>& LinePointsD = Series.LinePoints[BatchIndex];
+			if (LinePointsD.Num() > 0)
 			{
+				TArray<FVector2f> LinePoints;
+				LinePoints.Reserve(LinePointsD.Num());
+				for (const FVector2D& Point : LinePointsD)
+				{
+					LinePoints.Add(FVector2f(Point));
+				}
 				FSlateDrawElement::MakeLines(DrawContext.ElementList, DrawContext.LayerId, LineGeo, LinePoints, LineDrawEffects, Series.Color, bAntialias, Thickness);
 			}
 		}
@@ -474,7 +480,7 @@ void FGraphTrack::DrawSeries(const FGraphSeries& Series, UE::Insights::FDrawCont
 	if (IsAnyOptionEnabled(EGraphOptions::ShowDebugInfo)) // for debugging only
 	{
 		FPaintGeometry LineGeo = Geo;
-		LineGeo.AppendTransform(FSlateLayoutTransform(FVector2D(0.5f, 0.5f)));
+		LineGeo.AppendTransform(FSlateLayoutTransform(FVector2f(0.5f, 0.5f)));
 
 		// Disable pixel snapping here so lines line up with boxes/polys correctly.
 		const ESlateDrawEffect LineDrawEffects = DrawContext.DrawEffects | ESlateDrawEffect::NoPixelSnapping;

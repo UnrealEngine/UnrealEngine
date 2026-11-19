@@ -329,7 +329,7 @@ void FGDKTargetSettingsDetails::OnClickUpdateFromPartnerCenter( UGDKTargetSettin
 	// create the window
 	PartnerCenterProductWindow = SNew(SWindow)
 		.Title( LOCTEXT("PartnerCenterAssociate","Partner Center Association"))
-		.ClientSize(FVector2D(500,600))
+		.ClientSize(FVector2f(500,600))
 		.SupportsMaximize(false)
 		.SupportsMinimize(false)
 		.SizingRule( ESizingRule::UserSized )
@@ -751,7 +751,7 @@ void FGDKCultureResourceDetails::OnClickConfigureImages(TSharedRef<IPropertyHand
 	// create the window
 	TSharedPtr<SWindow> Window = SNew(SWindow)
 		.Title(WindowTitle)
-		.ClientSize(FVector2D(600,800))
+		.ClientSize(FVector2f(600,800))
 		.SizingRule(ESizingRule::UserSized);
 
 	TSharedPtr<SScrollBox> ImagesBox;

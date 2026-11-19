@@ -2167,7 +2167,7 @@ FReply STimingView::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointe
 		return Reply;
 	}
 
-	MousePositionOnButtonDown = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	MousePositionOnButtonDown = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 	MousePosition = MousePositionOnButtonDown;
 
 	// If a zoom animation is in progress, cancel it (snaps to the desired target position and scale).
@@ -2372,7 +2372,7 @@ FReply STimingView::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerE
 		return Reply;
 	}
 
-	MousePositionOnButtonUp = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	MousePositionOnButtonUp = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 	MousePosition = MousePositionOnButtonUp;
 
 	bool bIsMouseClick = MousePositionOnButtonUp.Equals(MousePositionOnButtonDown, 2.0f);
@@ -2588,9 +2588,9 @@ FReply STimingView::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent
 {
 	FReply Reply = FReply::Unhandled();
 
-	MousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	MousePosition = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 
-	const FVector2D& CursorDelta = MouseEvent.GetCursorDelta();
+	const FVector2f CursorDelta = MouseEvent.GetCursorDelta();
 
 	if (bIsPanning && bAllowPanningOnScreenEdges)
 	{
@@ -3297,7 +3297,7 @@ void STimingView::ShowContextMenu(const FPointerEvent& MouseEvent)
 	TSharedRef<SWidget> MenuWidget = MenuBuilder.MakeWidget();
 
 	FWidgetPath EventPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
-	const FVector2D ScreenSpacePosition = MouseEvent.GetScreenSpacePosition();
+	const FVector2f ScreenSpacePosition = MouseEvent.GetScreenSpacePosition();
 	FSlateApplication::Get().PushMenu(SharedThis(this), EventPath, MenuWidget, ScreenSpacePosition, FPopupTransitionEffect::ContextMenu);
 }
 
@@ -5740,9 +5740,9 @@ TSharedRef<SDockTab> STimingView::SpawnQuickFindTab(const FSpawnTabArgs& Args)
 		TSharedPtr<SWindow> TopmostAncestor = OwnerWindow->GetTopmostAncestor();
 		if (TopmostAncestor != OwnerWindow)
 		{
-			const FVector2D DPIProbePoint = TopmostAncestor->GetPositionInScreen() + FVector2D(10.0, 10.0);
+			const FVector2f DPIProbePoint = TopmostAncestor->GetPositionInScreen() + FVector2f(10.0f, 10.0f);
 			const float LocalDPIScaleFactor = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(static_cast<float>(DPIProbePoint.X), static_cast<float>(DPIProbePoint.Y));
-			OwnerWindow->Resize(FVector2D(600 * LocalDPIScaleFactor, 400 * LocalDPIScaleFactor));
+			OwnerWindow->Resize(FVector2f(600 * LocalDPIScaleFactor, 400 * LocalDPIScaleFactor));
 		}
 	}
 

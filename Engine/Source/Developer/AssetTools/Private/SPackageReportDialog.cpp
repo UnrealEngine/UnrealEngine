@@ -240,7 +240,7 @@ void SPackageReportDialog::OpenPackageReportDialog(const FText& ReportMessage, T
 {
 	TSharedRef<SWindow> ReportWindow = SNew(SWindow)
 		.Title(LOCTEXT("ReportWindowTitle", "Asset Report"))
-		.ClientSize( FVector2D(600, 500) )
+		.ClientSize( FVector2f(600, 500) )
 		.SupportsMaximize(false)
 		.SupportsMinimize(false)
 		[
