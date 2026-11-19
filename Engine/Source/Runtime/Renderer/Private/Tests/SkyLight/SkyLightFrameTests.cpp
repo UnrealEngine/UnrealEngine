@@ -255,7 +255,7 @@ bool FSkyLightStaticDrawListFlagsTest::RunTest(const FString& Parameters)
 				Test.TestTrue(TEXT("First enable: cached flag on one update later"), FrameTest.RenderAndRead().bCachedSkyLightRealTimeCapture);
 				return false;
 			case 3:
-				Light->SetVisibility(false);
+				Light->SetVisibility(false); //-V522 Spawned on an earlier frame
 				Test.TestFalse(TEXT("Disable: cached flag off in the same update"), FrameTest.RenderAndRead().bCachedSkyLightRealTimeCapture);
 				Test.TestEqual(TEXT("Disable: base pass flag in the same update"), FrameTest.World.ReadState(/*bUpdateScene=*/false).bCachedShouldRenderSkylightInBasePass, bBasePassWithoutLight);
 				return false;
@@ -353,7 +353,7 @@ bool FSkyLightIrradianceBufferTest::RunTest(const FString& Parameters)
 			case 1:
 			{
 				const TArray<FVector4f> Before = FrameTest.World.ReadSkyIrradianceBuffer();
-				Light->SetIntensity(5.0f);
+				Light->SetIntensity(5.0f); //-V522 Spawned on an earlier frame
 				Light->SetLightColor(FLinearColor::Red);
 				Light->SetLowerHemisphereColor(FLinearColor::Green);
 				Test.TestTrue(TEXT("Color setters leave the buffer alone"), IsNearlyEqual(TestBuffer(TEXT("Color setters")), Before, 0.0f));
@@ -414,7 +414,7 @@ bool FSkyLightLumenTest::RunTest(const FString& Parameters)
 			}
 			case 2:
 			{
-				Light->SetIntensity(8.0f);
+				Light->SetIntensity(8.0f); //-V522 Spawned on an earlier frame
 				const FSkyLightRenderState State = FrameTest.RenderAndRead(Lumen);
 				Test.TestEqual(TEXT("Lumen follows a color setter in the same update"), State.LumenSkyLightColor, State.Light.SpecifiedCubemapColorScale * 8.0f);
 				return false;
