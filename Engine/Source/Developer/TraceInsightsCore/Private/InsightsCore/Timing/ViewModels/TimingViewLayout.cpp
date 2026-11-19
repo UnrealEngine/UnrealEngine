@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Insights/ViewModels/TimingViewLayout.h"
+#include "InsightsCore/Timing/ViewModels/TimingViewLayout.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 

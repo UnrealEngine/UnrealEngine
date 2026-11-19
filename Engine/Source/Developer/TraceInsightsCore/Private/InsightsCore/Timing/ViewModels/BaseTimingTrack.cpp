@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Insights/ViewModels/BaseTimingTrack.h"
+#include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Input/Reply.h"
-#include "Insights/ViewModels/TimingViewLayout.h"
 
-#define LOCTEXT_NAMESPACE "BaseTimingTrack"
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/TimingViewLayout.h"
+
+#define LOCTEXT_NAMESPACE "UE::Insights::FBaseTimingTrack"
 
 INSIGHTS_IMPLEMENT_RTTI(FBaseTimingTrack)
 
