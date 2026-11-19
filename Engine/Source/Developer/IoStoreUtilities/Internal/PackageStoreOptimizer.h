@@ -295,6 +295,9 @@ private:
 	static uint64 GetCellExportHash(Verse::VUniqueString* VersePath);
 #endif
 	static uint64 GetCellExportHash(FUtf8StringView VersePath);
+#if WITH_OFFSET_TABLE
+	static void RebaseOffsetTableOverflow(const FPackageStorePackage* Package, FIoBuffer& BundleBuffer);
+#endif
 	FCookedHeaderData LoadCookedHeader(const FName& PackageName, const FIoBuffer& CookedHeaderBuffer) const;
 	void ResolveImport(FPackageStorePackage::FUnresolvedImport* Imports, FPackageStorePackage::FUnresolvedExport* Exports, const FObjectImport* ObjectImports, const FObjectExport* ObjectExports, const FName& PackageName, int32 LocalImportIndex) const;
 	void ProcessImports(const FCookedHeaderData& CookedHeaderData, FPackageStorePackage* Package, TArray<FPackageStorePackage::FUnresolvedImport>& UnresolvedImports, TArray<FPackageStorePackage::FUnresolvedExport>& UnresolvedExports) const;

@@ -1294,7 +1294,7 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 }
 
 #if WITH_OFFSET_TABLE
-static void RebaseOffsetTableOverflow(const FPackageStorePackage* Package, FIoBuffer& BundleBuffer)
+void FPackageStoreOptimizer::RebaseOffsetTableOverflow(const FPackageStorePackage* Package, FIoBuffer& BundleBuffer)
 {
 	if (Package->OffsetTable.GetOverflowOffset() != 0)
 	{
