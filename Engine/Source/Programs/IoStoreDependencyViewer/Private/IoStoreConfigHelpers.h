@@ -81,6 +81,23 @@ namespace IoStoreConfig
 	 */
 	bool IsFullyQualifiedPath(const FString& Path);
 
+	/** The headless commands, for the unclaimed-command error: "-ListBuckets, ..., -ExportContainerAssets=<container>". */
+	const FString& GetValidCommandsText();
+
+	/**
+	 * First -List* / -Export* switch (either '-' or '/' prefix, any case), as it was typed. Call it
+	 * only once no headless branch has claimed the run: any such switch left then went unclaimed,
+	 * whether misspelt, missing its value, or quoted so FParse::Param could not see it. Tokenised
+	 * with FParse::Token, so a word inside a quoted value such as -Path="D:/My -Exports/x" is not a switch.
+	 *
+	 * Without this gate an unclaimed switch falls through to the GUI, which idles forever and looks
+	 * like a slow headless run. Pinned by -TestPathGuardUnit.
+	 *
+	 * @param CommandLine - typically FCommandLine::Get()
+	 * @return the offending token, or empty if there is none
+	 */
+	FString FindUnclaimedCommand(const TCHAR* CommandLine);
+
 	/**
 	 * Resolve configured CryptoJsonSearchPath templates against TemplateVars and return
 	 * the first existing path on disk. Read-only — does NOT copy the file. Useful for

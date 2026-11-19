@@ -4,6 +4,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/FileManager.h"
@@ -319,6 +320,77 @@ namespace IoStoreConfig
 #else
 		return Path[0] == TEXT('/');
 #endif
+	}
+
+	namespace
+	{
+		struct FValidCommand
+		{
+			const TCHAR* Name;
+			/** Null for a bare switch; otherwise the switch is Name=<value> and this names the value. */
+			const TCHAR* ValuePlaceholder;
+		};
+
+		// The branches in IoStoreDependencyViewer.cpp that claim a headless run.
+		constexpr FValidCommand ValidCommands[] =
+		{
+			{ TEXT("ListBuckets"), nullptr },
+			{ TEXT("ListBuilds"), nullptr },
+			{ TEXT("ExportAssets"), nullptr },
+			{ TEXT("ExportDeps"), nullptr },
+			{ TEXT("ExportContainerGraph"), nullptr },
+			{ TEXT("ExportEdgeAssets"), nullptr },
+			{ TEXT("ExportContainerAssets"), TEXT("<container>") },
+		};
+	}
+
+	const FString& GetValidCommandsText()
+	{
+		static const FString Text = []()
+		{
+			FString Result;
+			for (const FValidCommand& Command : ValidCommands)
+			{
+				if (!Result.IsEmpty())
+				{
+					Result += TEXT(", ");
+				}
+				Result += TEXT("-");
+				Result += Command.Name;
+				if (Command.ValuePlaceholder)
+				{
+					Result += TEXT("=");
+					Result += Command.ValuePlaceholder;
+				}
+			}
+			return Result;
+		}();
+		return Text;
+	}
+
+	FString FindUnclaimedCommand(const TCHAR* CommandLine)
+	{
+		// FParse::Token, not a whitespace split: a quoted value such as -Path="D:/My Exports/x"
+		// splits into bare words, and one of them starting with Export would reject a valid run.
+		const TCHAR* Stream = CommandLine;
+		FString Token;
+		while (FParse::Token(Stream, Token, /*UseEscape=*/false))
+		{
+			if (!Token.StartsWith(TEXT("-")) && !Token.StartsWith(TEXT("/")))
+			{
+				continue;
+			}
+
+			// Case-insensitive, matching how the switch parsing treats flags: -exportTypo must be
+			// rejected too, not waved through into GUI mode.
+			const FString Flag = Token.RightChop(1);
+			if (Flag.StartsWith(TEXT("List"), ESearchCase::IgnoreCase)
+				|| Flag.StartsWith(TEXT("Export"), ESearchCase::IgnoreCase))
+			{
+				return Token;
+			}
+		}
+		return FString();
 	}
 
 	FString FindCryptoJsonInSearchPaths(const TMap<FString, FString>& TemplateVars)

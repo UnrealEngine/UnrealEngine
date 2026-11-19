@@ -14,6 +14,9 @@ DEFINE_LOG_CATEGORY_STATIC(LogPathGuardTest, Log, All);
  * caller supplied. FPaths::IsRelative alone was used first and accepted two forms that resolve
  * somewhere the caller did not name, each of which shipped as a defect before being caught:
  * "D:foo" (current directory on drive D) and "\foo" (current drive's root).
+ *
+ * Also pins IoStoreConfig::FindUnclaimedCommand, the other guard on what the command line names:
+ * a switch it waves through opens a GUI that idles forever, unattended.
  */
 namespace PathGuardTest
 {
@@ -148,6 +151,51 @@ namespace PathGuardTest
 		Result.Report(TEXT("Rejects a plainly relative path"),
 			!IoStoreConfig::IsFullyQualifiedPath(TEXT("somewhere")));
 	}
+
+	/** ExpectedToken empty means the command line must be accepted. */
+	void ExpectCommand(FTestResult& Result, const FString& CommandLine, const FString& ExpectedToken)
+	{
+		const FString Actual = IoStoreConfig::FindUnclaimedCommand(*CommandLine);
+		Result.Report(
+			ExpectedToken.IsEmpty()
+				? FString::Printf(TEXT("Command gate: '%ls' -> accepted"), *CommandLine)
+				: FString::Printf(TEXT("Command gate: '%ls' -> rejects '%ls'"), *CommandLine, *ExpectedToken),
+			Actual.Equals(ExpectedToken, ESearchCase::CaseSensitive),
+			Actual.IsEmpty() ? FString(TEXT("got accepted")) : FString::Printf(TEXT("got rejects '%ls'"), *Actual));
+	}
+
+	void RunCommandGateCases(FTestResult& Result)
+	{
+		UE_LOGF(LogPathGuardTest, Display, "A -List/-Export switch no headless branch claimed is rejected, not sent to the GUI");
+		ExpectCommand(Result, FString(), FString());
+		ExpectCommand(Result, TEXT("-unattended -nopause -stdout -TestPathGuardUnit"), FString());
+
+		ExpectCommand(Result, TEXT("-ListNamespaces"), TEXT("-ListNamespaces"));
+		ExpectCommand(Result, TEXT("-exporttypo"), TEXT("-exporttypo"));
+		ExpectCommand(Result, TEXT("/ExportTypo"), TEXT("/ExportTypo"));
+		// Value-carrying: without a value the export branch does not claim the run.
+		ExpectCommand(Result, TEXT("-ExportContainerAssets"), TEXT("-ExportContainerAssets"));
+		ExpectCommand(Result, TEXT("-ExportContainerAssets="), TEXT("-ExportContainerAssets="));
+		// Quoted, FParse::Param cannot see the switch, so no branch claimed it even though the name is valid.
+		ExpectCommand(Result, TEXT("\"-ListBuckets\""), TEXT("-ListBuckets"));
+
+		// The reason for FParse::Token: a whitespace split would see "-ExportTypo/x\"" as a switch.
+		ExpectCommand(Result, TEXT("-Path=\"D:/My -ExportTypo/x\""), FString());
+		ExpectCommand(Result, TEXT("-Path=\"D:/My -ExportTypo/x\" -ListNope -ExportTypo"), TEXT("-ListNope"));
+
+		// The gate only sees -List/-Export switches, so a command with any other prefix would bypass it.
+		TArray<FString> ListedCommands;
+		IoStoreConfig::GetValidCommandsText().ParseIntoArray(ListedCommands, TEXT(", "));
+		Result.Report(TEXT("Command gate: error message lists the valid commands"),
+			ListedCommands.Num() > 0,
+			FString::Printf(TEXT("got '%ls'"), *IoStoreConfig::GetValidCommandsText()));
+		for (const FString& Command : ListedCommands)
+		{
+			FString Switch = Command;
+			Command.Split(TEXT("="), &Switch, nullptr);
+			ExpectCommand(Result, Switch, Switch);
+		}
+	}
 }
 
 bool RunTestPathGuardUnit()
@@ -160,6 +208,7 @@ bool RunTestPathGuardUnit()
 	PathGuardTest::RunAcceptedForms(Result);
 	PathGuardTest::RunRejectedForms(Result);
 	PathGuardTest::RunRegressionCases(Result);
+	PathGuardTest::RunCommandGateCases(Result);
 
 	UE_LOGF(LogPathGuardTest, Display, "========================================");
 	UE_LOGF(LogPathGuardTest, Display, "Summary: %d passed, %d failed", Result.NumPassed, Result.NumFailed);

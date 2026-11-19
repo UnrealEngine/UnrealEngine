@@ -882,36 +882,16 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	// FParse::Param, and a flag that simply does not exist.
 	if (bRunGuiMode)
 	{
-		// FParse::Token, not a whitespace split: a quoted value such as -Path="D:/My Exports/x"
-		// splits into bare words, and one of them starting with Export would reject a valid run.
-		const TCHAR* Stream = FCommandLine::Get();
-		FString Token;
-		while (FParse::Token(Stream, Token, /*UseEscape=*/false))
+		const FString UnclaimedCommand = IoStoreConfig::FindUnclaimedCommand(FCommandLine::Get());
+		if (!UnclaimedCommand.IsEmpty())
 		{
-			const bool bLooksLikeFlag = Token.StartsWith(TEXT("-")) || Token.StartsWith(TEXT("/"));
-			if (!bLooksLikeFlag)
-			{
-				continue;
-			}
-
-			const FString Flag = Token.RightChop(1);
-			// Case-insensitive, matching how the switch parsing treats flags: -exportTypo must be
-			// rejected too, not waved through into GUI mode.
-			if (!Flag.StartsWith(TEXT("List"), ESearchCase::IgnoreCase)
-				&& !Flag.StartsWith(TEXT("Export"), ESearchCase::IgnoreCase))
-			{
-				continue;
-			}
-
 			UE_LOGF(LogIoStoreDependencyViewer, Error,
-				"Unrecognised command '%ls'. Valid: -ListBuckets, -ListBuilds, -ExportAssets, "
-				"-ExportDeps, -ExportContainerGraph, -ExportEdgeAssets, "
-				"-ExportContainerAssets=<container>. Run with no command for the GUI.",
-				*Token);
-			RequestEngineExit(TEXT("Unrecognised command"));
-			FEngineLoop::AppPreExit();
-			FEngineLoop::AppExit();
-			return 1;
+				"Command '%ls' was not run: unknown, missing its value, or quoted. Valid: %ls. Run with no command for the GUI.",
+				*UnclaimedCommand, *IoStoreConfig::GetValidCommandsText());
+			// Through the shutdown sequence below, not an early return: skipping OnExit and
+			// UnloadModulesAtShutdown crashes on exit on Linux.
+			ExitCode = 1;
+			bRunGuiMode = false;
 		}
 	}
 
