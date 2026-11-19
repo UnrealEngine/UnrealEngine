@@ -42,6 +42,7 @@ public:
 #if WITH_EDITOR
 	FOLIAGE_API virtual uint64 GetHiddenEditorViews() const override;
 	FOLIAGE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	FOLIAGE_API virtual void DestroyComponent(bool bPromoteChildren = false) override;
 #endif// WITH_EDITOR
 
 	/** Used by procedural generation to link generated component with its creator */
