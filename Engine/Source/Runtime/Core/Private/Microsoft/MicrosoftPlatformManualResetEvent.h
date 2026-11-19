@@ -11,7 +11,12 @@
 namespace UE::HAL::Private
 {
 
-/** @see FGenericPlatformManualResetEvent */
+/**
+ * A manual reset event that supports only one thread waiting and one thread notifying at a time.
+ *
+ * Only one waiting thread may call Reset() or the Wait() functions.
+ * Only one notifying thread may call Notify() once until the event is reset.
+ */
 class AUTORTFM_DISABLE FMicrosoftManualResetEvent
 {
 public:
@@ -19,16 +24,32 @@ public:
 	FMicrosoftManualResetEvent(const FMicrosoftManualResetEvent&) = delete;
 	FMicrosoftManualResetEvent& operator=(const FMicrosoftManualResetEvent&) = delete;
 
+	/**
+	 * Resets the event to permit another Wait/Notify cycle.
+	 *
+	 * Must only be called by the waiting thread, and only when there is no possibility of waking
+	 * occurring concurrently with the reset.
+	 */
 	inline void Reset()
 	{
 		bWait.store(true, std::memory_order_relaxed);
 	}
 
+	/**
+	 * Polls whether the event is in the notified state.
+	 *
+	 * @return True if notified, otherwise false.
+	 */
 	inline bool Poll()
 	{
 		return !bWait.load(std::memory_order_acquire);
 	}
 
+	/**
+	 * Waits for Notify() to be called.
+	 *
+	 * Notify() may be called prior to Wait(), and this will return immediately in that case.
+	 */
 	inline void Wait()
 	{
 		if (bWait.load(std::memory_order_acquire))
@@ -69,6 +90,12 @@ public:
 		return !bWait.load(std::memory_order_acquire) || WaitUntilSlow(WaitTime);
 	}
 
+	/**
+	 * Notifies the waiting thread.
+	 *
+	 * Notify() may be called prior to one of the wait functions, and the eventual wait call will
+	 * return immediately when that occurs.
+	 */
 	void Notify();
 
 private:
