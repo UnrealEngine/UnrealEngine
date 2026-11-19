@@ -22,7 +22,7 @@
 
 // Covers the node configuration data type API on the CAT Make, Break, and Casting configurations. Each sets the channel format of one
 // vertex. Make and Break present one channel vertex per channel of the format, so changing the format adds and removes vertices.
-// The configurations are private to MetasoundExperimentalRuntime. Tests reach them through the node class registry and the base
+// The configurations are private to MetasoundStandardNodes. Tests reach them through the node class registry and the base
 // data type, as the builder does. Tests read the stored format through reflection.
 
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS

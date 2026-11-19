@@ -11,6 +11,7 @@
 #include "IDetailGroup.h"
 #include "InstancedStructDetails.h"
 #include "Internationalization/Text.h"
+#include "MetasoundChannelAgnosticType.h"
 #include "MetasoundDataReference.h"
 #include "MetasoundDataReferenceMacro.h"
 #include "MetasoundEditorGraphBuilder.h"
@@ -964,12 +965,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			const bool bIsArrayTypeRegistered = IDataTypeRegistry::Get().IsRegistered(ArrayTypeName);
 			const bool bIsArrayTypeRegisteredHidden = MemberCustomizationPrivate::HiddenInputTypeNames.Contains(ArrayTypeName);
 
+			// CAT types share the CAT nodes' gate. A member already of a CAT type keeps it listed.
+			const bool bOfferChannelAgnosticTypes = IsNodeClassOffered(EMetasoundFrontendClassAccessFlags::Experimental);
+
 			TArray<FName> BaseDataTypes;
-			IDataTypeRegistry::Get().IterateDataTypeInfo([&BaseDataTypes](const FDataTypeRegistryInfo& RegistryInfo)
+			IDataTypeRegistry::Get().IterateDataTypeInfo([this, &BaseDataTypes, bOfferChannelAgnosticTypes](const FDataTypeRegistryInfo& RegistryInfo)
 			{
 				// Hide the type from the combo selector if any of the following is true
 				const bool bIsHiddenType = MemberCustomizationPrivate::HiddenInputTypeNames.Contains(RegistryInfo.DataTypeName);
-				const bool bHideBaseType = RegistryInfo.bIsArrayType || RegistryInfo.bIsVariable || bIsHiddenType;
+				PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+				const bool bIsGatedType = !bOfferChannelAgnosticTypes && RegistryInfo.DataTypeName != BaseTypeName
+					&& IsCastable(RegistryInfo.DataTypeName, GetMetasoundDataTypeName<FChannelAgnosticType>());
+				PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+				const bool bHideBaseType = RegistryInfo.bIsArrayType || RegistryInfo.bIsVariable || bIsHiddenType || bIsGatedType;
 				if (!bHideBaseType)
 				{
 					BaseDataTypes.Add(RegistryInfo.DataTypeName);

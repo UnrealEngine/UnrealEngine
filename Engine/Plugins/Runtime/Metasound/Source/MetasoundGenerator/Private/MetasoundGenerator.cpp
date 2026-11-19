@@ -27,7 +27,6 @@
 #include "AutoRTFM.h"
 #include "ChannelAgnostic/ChannelAgnosticTranscoding.h"
 #include "ChannelAgnostic/ChannelAgnosticTypeUtils.h"
-#include "MetasoundAudioBufferLifetime.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 
 #ifndef ENABLE_METASOUNDGENERATOR_INVALID_SAMPLE_VALUE_LOGGING 
@@ -469,11 +468,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return BufferTable.Get();
 		}
 
-		if (!ShouldAudioBuffersUseTable() && !IsExperimentalPluginEnabled())
-		{
-			return nullptr;
-		}
-
+		// Leased even with au.AudioBuffer.UseTable off: CAT values have no storage without a table, and a node
+		// that needs one can arrive after the build. Rows hold no samples until something writes.
 		BufferTable = Audio::FAudioBufferTableRef::Acquire(ProvisionalNumRows, InSettings.GetNumFramesPerBlock(), InOwner);
 
 		UE_LOGF(LogMetaSound, Verbose, "BufferTable: acquired table %llu for '%ls', %d rows of %d frames",
@@ -1335,6 +1331,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FMetasoundDynamicGraphGenerator::FMetasoundDynamicGraphGenerator(const FOperatorSettings& InOperatorSettings)
 	: FMetasoundGenerator(InOperatorSettings)
 	{
+		// Leased before Init so the transactor's queue can be made from these settings. Nodes added to the live
+		// graph are built from the queue's settings, and CAT ones need the table.
+		OperatorSettings.SetAudioBufferTable(GetOrCreateBufferTable(OperatorSettings, NAME_None));
 	}
 
 	static FThreadSafeCounter NumActiveDynamicGraphs;

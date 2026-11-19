@@ -241,7 +241,7 @@ namespace Metasound
 			static const FText NodeNameText = LOCTEXT("CatPointSourceNodeName", "Point Source");
 			static const FText NodeDescText = LOCTEXT("CatPointSourceNodeDescription", "Places a mono signal at a direction in any discrete or ambisonic CAT format.");
 
-			return FNodeClassMetadata
+			FNodeClassMetadata Metadata
 			{
 				FNodeClassName{ "Experimental", "CatPointSource", "" },
 				1, // Major version
@@ -253,6 +253,8 @@ namespace Metasound
 				GetInterface(DefaultFormat),
 				{}
 			};
+			EnumAddFlags(Metadata.AccessFlags, ENodeClassAccessFlags::Experimental);
+			return Metadata;
 		}
 
 	private:

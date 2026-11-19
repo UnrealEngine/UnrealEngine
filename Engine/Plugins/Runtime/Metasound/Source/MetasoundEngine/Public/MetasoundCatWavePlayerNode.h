@@ -17,7 +17,7 @@ struct FMetasoundCatWavePlayerNodeConfiguration : public FMetaSoundFrontendNodeC
 {
 	GENERATED_BODY()
 
-	METASOUNDEXPERIMENTALENGINERUNTIME_API FMetasoundCatWavePlayerNodeConfiguration();
+	METASOUNDENGINE_API FMetasoundCatWavePlayerNodeConfiguration();
 
 	/** Output-format derivation mode. Auto derives from the bound wave's channel count. */
 	UPROPERTY(EditAnywhere, Category = General)
@@ -29,5 +29,5 @@ struct FMetasoundCatWavePlayerNodeConfiguration : public FMetaSoundFrontendNodeC
 			EditCondition = "Format == EMetasoundChannelAgnosticNodeFormatChooser::Custom", EditConditionHides))
 	FName CustomFormat = "Cat:Stereo2Dot0";
 
-	METASOUNDEXPERIMENTALENGINERUNTIME_API virtual TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const override;
+	METASOUNDENGINE_API virtual TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const override;
 };

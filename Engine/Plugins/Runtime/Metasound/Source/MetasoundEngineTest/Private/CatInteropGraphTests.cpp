@@ -30,7 +30,7 @@ namespace Metasound::Test::CatInterop
 		constexpr int32 BlockSize = 256;
 		constexpr int32 NumBlocks = 8;
 
-		// Break defaults to stereo. Its config struct is private to the experimental module, hence reflection.
+		// Break defaults to stereo. Its config struct is private to MetasoundStandardNodes, hence reflection.
 		bool SetCatNodeFormat(FAutomationTestBase& InTest, const Frontend::FNodeHandle& InNode, const FName InFormat)
 		{
 			using namespace Frontend;
@@ -57,7 +57,7 @@ namespace Metasound::Test::CatInterop
 			return true;
 		}
 
-		// Sine -> Make -> Break -> out, all mono. Null if the experimental plugin is off or the build failed.
+		// Sine -> Make -> Break -> out, all mono. Null if the build failed.
 		TUniquePtr<FMetasoundGenerator> BuildMakeBreakGenerator(FAutomationTestBase& InTest)
 		{
 			FNodeTestGraphBuilder Builder;
@@ -67,7 +67,7 @@ namespace Metasound::Test::CatInterop
 			const Frontend::FNodeHandle Break = Builder.AddNode(CatBreak, 1);
 			if (!Make->IsValid() || !Break->IsValid())
 			{
-				InTest.AddInfo(TEXT("CAT nodes are not registered, so MetasoundExperimental is off. Nothing to check."));
+				InTest.AddError(TEXT("CAT nodes are not registered."));
 				return nullptr;
 			}
 
@@ -157,8 +157,38 @@ namespace Metasound::Test::CatInterop
 			return !HasAnyErrors();
 		}
 
+		// CAT has no storage without a table, so the graph gets one even with the lever off.
+		const Audio::FAudioBufferTable* Table = Generator->GetBufferTable();
+		UTEST_NOT_NULL("A graph using CAT built a buffer table", Table);
+
 		const float Peak = RenderPeak(*Generator);
 		UTEST_TRUE(FString::Printf(TEXT("The chain produced audio (peak %f)"), Peak), Peak > 0.0f);
+		UTEST_TRUE("The CAT channel wrote a row", Table->GetNumRowsMaterialized() > 0);
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FCatInteropNoCatUnusedTableTest,
+		"Audio.Metasound.CatInterop.GraphWithoutCatLeavesTableUnused",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FCatInteropNoCatUnusedTableTest::RunTest(const FString&)
+	{
+		const EngineTest::FScopedBufferTableLever Lever(0);
+
+		FNodeTestGraphBuilder Builder;
+		const Frontend::FNodeHandle Sine = Builder.AddNode(Private::SineAudio, 1);
+		UTEST_TRUE("Added a sine", Sine->IsValid());
+		Builder.AddAndConnectDataReferenceOutput(Sine, TEXT("Audio"), GetMetasoundDataTypeName<FAudioBuffer>());
+
+		TUniquePtr<FMetasoundGenerator> Generator = Builder.BuildGenerator(Private::SampleRate, Private::BlockSize);
+		UTEST_TRUE("Created the generator", Generator.IsValid());
+
+		UTEST_TRUE("The sine still plays", Private::RenderPeak(*Generator) > 0.0f);
+
+		const Audio::FAudioBufferTable* Table = Generator->GetBufferTable();
+		UTEST_NOT_NULL("Every generator leases a buffer table, even with tables off", Table);
+		UTEST_EQUAL("Without CAT nothing wrote a row", Table->GetNumRowsMaterialized(), 0);
 
 		return true;
 	}

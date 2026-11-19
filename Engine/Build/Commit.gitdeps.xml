@@ -91844,41 +91844,6 @@
     <File Name="Engine/Plugins/Experimental/MetaHuman/MetaHumanCharacterUAF/Content/__ExternalObjects__/Animation/UAF/MetaHuman_Workspace/2/EX/QL33A1EVXW632I5GVLWU8K.uasset" Hash="6b8d6e720f45581e603d1d7315056c56d2a12b01" />
     <File Name="Engine/Plugins/Experimental/MetaHuman/MetaHumanCharacterUAF/Content/__ExternalObjects__/Animation/UAF/MetaHuman_Workspace/3/BC/OLW0HNK3B6XB61LAD2TRIG.uasset" Hash="701fce8173201e9600dbfe4157bf15602e35ba59" />
     <File Name="Engine/Plugins/Experimental/MetaHuman/MetaHumanCharacterUAF/Resources/Icon128.png" Hash="83aa95e34ac71c85763bcdb49e15e748be70feba" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/CatChannelSchemaSet.uasset" Hash="00de290cea3a0e8703d4df9d9624b14a9915168f" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Composite/CompositePlaceholder.json" Hash="003dbb1d212746f6031ca0427b9bcee6513cd0f7" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Atmos.json" Hash="7869f3260cafd844cfdce5f0b32c515a29b3e407" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Atmos7Dot0Dot2.json" Hash="cf8a87838267c47a9cff5afcd918e112a48c0212" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Atmos7Dot0Dot4.json" Hash="1009cb9a613d09df60fe7b2a211e972e6c7c0b71" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Atmos7Dot1Dot2.json" Hash="9703834ec2d212316cef1989b5d0f0a6c9f765c0" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Atmos7Dot1Dot4.json" Hash="7e28f7153afbba9be806e83b7619526051d42eb6" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Mono.json" Hash="a8711e386ab385884976241f108b3f719b692814" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Mono1Dot0.json" Hash="e7393a1e7a1f2b4f9051a2df6a4937b339941f31" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Mono1Dot0_FL.json" Hash="853a05518661645f67463d22b06f82b5e7956a9e" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Mono1Dot1.json" Hash="f394fbec0da6ecc72160db74975f725c2580797e" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Quad.json" Hash="6f1ac4230aa87e0ae0244322b6cb04fe3b05c61a" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Quad4Dot0Back.json" Hash="36acb0323014a9a9a7afa4abaf9b31f601086dbf" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Quad4Dot0Side.json" Hash="337eceee0b60bcfdf6b2ff3db1f2fb84f18d8128" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Quad4Dot1.json" Hash="2a5da1bb830a8e78f3cafe62d5ea01e622d54946" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Stereo.json" Hash="bfaf7500b6a16f9a6df2efaa241e601027246f55" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Stereo2Dot0.json" Hash="5b0680cea74bfbcb5c2d172c8f5723d3d0065317" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Stereo2Dot1.json" Hash="35e1adaa5cda57e03bd2b4339cef5e053f21e368" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Stereo3DOt1.json" Hash="d71d6e644c920b78de539456ed416f5e1efc5a37" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Stereo3Dot0.json" Hash="94be526d4345fe8c7c95426efb37c2bdc7f11749" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Surround.json" Hash="da696450ebbaac75c340d88cbac914bbe6839c9a" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Surround5.json" Hash="c7131d08e0f6263e14bad84721eb4f3a05655e7f" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Surround5Dot0.json" Hash="9d90a8a85ef6cbf9531884ed27f309e76745826a" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Surround5_1.json" Hash="b09c5ab790376f5bc23a59e00499b890a9d2ad14" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Surround7.json" Hash="66a7dcc1910ec9fbc275b0d4843c28eeff1cfa9a" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Surround7Dot0.json" Hash="6edc76a6eacc66b1855753efd35d605a2a8f7df4" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Discrete/Surround7Dot1.json" Hash="9ad796c8d61853d4709b5d829ea66b1b4d9930f0" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Soundfield/Ambisonics.json" Hash="bf95def90705cf5b7dee70c820dc91b623bf38d8" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Soundfield/AmbisonicsOrder1.json" Hash="b187b836c2418bac2ae35c40901df8353ee8489d" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Soundfield/AmbisonicsOrder2.json" Hash="c8978a36caecb982339ba464b505447289c4375d" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Soundfield/AmbisonicsOrder3.json" Hash="ffc228cf8c082762970d38eeda803b3cce47697f" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Soundfield/AmbisonicsOrder4.json" Hash="d4a88a025b0cf87562bc4f50abb43732dae9ff9f" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Soundfield/AmbisonicsOrder5.json" Hash="2442ca111a37ba64c0440a56d58523c8a2783fcf" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Soundfield/AmbisonicsOrder6.json" Hash="d709f4a931c9433632f34d3530fac3746861568e" />
-    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Soundfield/AmbisonicsOrder7.json" Hash="03d7d58949bea542071ed59f8e4b5dceba709abf" />
     <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Resources/Icon128.png" Hash="3499a4ad214906a682723c2ee3ee344c97d7b62a" />
     <File Name="Engine/Plugins/Experimental/Microsoft/GDKPlatformDLC/Resources/Icon128.png" Hash="9c8d19e2da6ce5c78c58826b369f0c71cd0df40d" />
     <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy/Bin/Linux/unreal_mcp_proxy" Hash="d96a9869a38e6add2e875cb3ca0ee3b8bfd52205" IsExecutable="true" />
@@ -104004,6 +103969,41 @@
     <File Name="Engine/Plugins/Runtime/Metasound/Content/Editor/Slate/Icons/stop_thumbnail.svg" Hash="8fa996beed9784022c1818f44b60695436c58b52" />
     <File Name="Engine/Plugins/Runtime/Metasound/Content/Editor/Slate/Icons/stop_thumbnail_hover.svg" Hash="4435ae4b72f520d35c0e48ec4a01eed9e31708d3" />
     <File Name="Engine/Plugins/Runtime/Metasound/Content/Editor/Slate/Icons/variable_node.svg" Hash="b4a383778ea0dfe62fe0a319aa7ab55fff94cdac" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/CatChannelSchemaSet.uasset" Hash="deaf87a5abcaec4d2869c4a1f2eee208b037e4f2" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Composite/CompositePlaceholder.json" Hash="003dbb1d212746f6031ca0427b9bcee6513cd0f7" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Atmos.json" Hash="7869f3260cafd844cfdce5f0b32c515a29b3e407" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Atmos7Dot0Dot2.json" Hash="cf8a87838267c47a9cff5afcd918e112a48c0212" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Atmos7Dot0Dot4.json" Hash="1009cb9a613d09df60fe7b2a211e972e6c7c0b71" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Atmos7Dot1Dot2.json" Hash="9703834ec2d212316cef1989b5d0f0a6c9f765c0" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Atmos7Dot1Dot4.json" Hash="7e28f7153afbba9be806e83b7619526051d42eb6" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Mono.json" Hash="a8711e386ab385884976241f108b3f719b692814" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Mono1Dot0.json" Hash="e7393a1e7a1f2b4f9051a2df6a4937b339941f31" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Mono1Dot0_FL.json" Hash="853a05518661645f67463d22b06f82b5e7956a9e" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Mono1Dot1.json" Hash="f394fbec0da6ecc72160db74975f725c2580797e" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Quad.json" Hash="6f1ac4230aa87e0ae0244322b6cb04fe3b05c61a" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Quad4Dot0Back.json" Hash="36acb0323014a9a9a7afa4abaf9b31f601086dbf" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Quad4Dot0Side.json" Hash="337eceee0b60bcfdf6b2ff3db1f2fb84f18d8128" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Quad4Dot1.json" Hash="2a5da1bb830a8e78f3cafe62d5ea01e622d54946" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Stereo.json" Hash="bfaf7500b6a16f9a6df2efaa241e601027246f55" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Stereo2Dot0.json" Hash="5b0680cea74bfbcb5c2d172c8f5723d3d0065317" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Stereo2Dot1.json" Hash="35e1adaa5cda57e03bd2b4339cef5e053f21e368" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Stereo3DOt1.json" Hash="d71d6e644c920b78de539456ed416f5e1efc5a37" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Stereo3Dot0.json" Hash="94be526d4345fe8c7c95426efb37c2bdc7f11749" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Surround.json" Hash="da696450ebbaac75c340d88cbac914bbe6839c9a" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Surround5.json" Hash="c7131d08e0f6263e14bad84721eb4f3a05655e7f" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Surround5Dot0.json" Hash="9d90a8a85ef6cbf9531884ed27f309e76745826a" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Surround5_1.json" Hash="b09c5ab790376f5bc23a59e00499b890a9d2ad14" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Surround7.json" Hash="66a7dcc1910ec9fbc275b0d4843c28eeff1cfa9a" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Surround7Dot0.json" Hash="6edc76a6eacc66b1855753efd35d605a2a8f7df4" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Discrete/Surround7Dot1.json" Hash="9ad796c8d61853d4709b5d829ea66b1b4d9930f0" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Soundfield/Ambisonics.json" Hash="bf95def90705cf5b7dee70c820dc91b623bf38d8" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Soundfield/AmbisonicsOrder1.json" Hash="b187b836c2418bac2ae35c40901df8353ee8489d" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Soundfield/AmbisonicsOrder2.json" Hash="c8978a36caecb982339ba464b505447289c4375d" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Soundfield/AmbisonicsOrder3.json" Hash="ffc228cf8c082762970d38eeda803b3cce47697f" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Soundfield/AmbisonicsOrder4.json" Hash="d4a88a025b0cf87562bc4f50abb43732dae9ff9f" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Soundfield/AmbisonicsOrder5.json" Hash="2442ca111a37ba64c0440a56d58523c8a2783fcf" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Soundfield/AmbisonicsOrder6.json" Hash="d709f4a931c9433632f34d3530fac3746861568e" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Schemas/ChannelAgnostic/Soundfield/AmbisonicsOrder7.json" Hash="03d7d58949bea542071ed59f8e4b5dceba709abf" />
     <File Name="Engine/Plugins/Runtime/Metasound/Content/Test/UnitTest_MetasoundSource_PeriodicBeeper.json" Hash="29930440e4cb20a9adc536a1e8e4793c719bb8c8" />
     <File Name="Engine/Plugins/Runtime/Metasound/Resources/Icon128.png" Hash="3499a4ad214906a682723c2ee3ee344c97d7b62a" />
     <File Name="Engine/Plugins/Runtime/Microsoft/GDKPackageChunkInstall/Resources/Icon128.png" Hash="9c8d19e2da6ce5c78c58826b369f0c71cd0df40d" />
@@ -137227,7 +137227,6 @@
     <Blob Hash="00db1a5e13a64ee25215c8adbbb35fe851d3c8d0" Size="2060" PackHash="0edbd8fddcf029118605fa195aff3051b68ad5d1" PackOffset="857" />
     <Blob Hash="00db6d81df07f3d7e61b17d7a3eb8976d09686fb" Size="14990" PackHash="a2176bc051958b7a33e8d48c4c967773c570cfae" PackOffset="1798705" />
     <Blob Hash="00de25ce6bfd9ce41e9cd9e80498d63fe65d325c" Size="1306" PackHash="17d3be16b60191607d082ca4a800c0366585de0d" PackOffset="1104583" />
-    <Blob Hash="00de290cea3a0e8703d4df9d9624b14a9915168f" Size="31288" PackHash="c973a13885b9d0a1e792a1daefbe638a60123d3d" PackOffset="8" />
     <Blob Hash="00de53dc7aa97f26b1a8bf83315635fbf634abb3" Size="187" PackHash="254f0e75ca25ca1b01645ed9d74410afc33f063d" PackOffset="193499" />
     <Blob Hash="00de83ba36058842a795ea8d7f3f10966f7365ab" Size="1580" PackHash="c96aa92732df270332fe275731b594ed94ccd957" PackOffset="267028" />
     <Blob Hash="00df45e3b6a1616b3b9ff8f01c7e2cc85331f46e" Size="24551" PackHash="3bf498aeb4d436b3a47b572e19a37aba12ca9ee1" PackOffset="140432" />
@@ -214974,6 +214973,7 @@
     <Blob Hash="deadbed3da599883fcca42dd20cc5906fd07e71c" Size="345637" PackHash="08635350e304f612e23387b9ee277afd3ef56f91" PackOffset="1026181" />
     <Blob Hash="deaeb72481badce98310cbdaa055667cc912682d" Size="7747" PackHash="17f4947d778f050451699920ee4cb10ea80fd571" PackOffset="561394" />
     <Blob Hash="deaf3717055b48dc0ec6c8c8e51466bd6529317d" Size="1906" PackHash="015adc64cfbaecfa357cacd8ba80b70de10c7ed9" PackOffset="1887307" />
+    <Blob Hash="deaf87a5abcaec4d2869c4a1f2eee208b037e4f2" Size="30799" PackHash="a42c7591a6a61583876a53dc3ea01c1ac5001282" PackOffset="8" />
     <Blob Hash="deafa7b93e30df18bc623cbd118767694395bb84" Size="67810" PackHash="e898d8183f1fca1645999c59875228db292be3af" PackOffset="1217112" />
     <Blob Hash="deaffd779f7cbe0cc98b3d2df2816bc1c42c7121" Size="94" PackHash="17d175a8af56ea0e3cd2c94bbc88a7ce0d21efe2" PackOffset="1533820" />
     <Blob Hash="deb05ec5963ac38554bcadbe76f91e03cc30710f" Size="37507" PackHash="eeb463ea9fcd5ee7af5cb6c99438a07054d8effb" PackOffset="156991" />
@@ -234699,6 +234699,7 @@
     <Pack Hash="a427306b22a50da4127b58b77923cf20a0bcd53a" Size="2082736" CompressedSize="835768" RemotePath="UnrealEngine-42566482" />
     <Pack Hash="a42889ea8f3248dd8af80474eba6aa1bdda421a0" Size="139679" CompressedSize="5197" RemotePath="UnrealEngine-28967549" />
     <Pack Hash="a429943e5f5c21bd1b4cb87113e4d0560c8e3662" Size="4131286" CompressedSize="999850" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="a42c7591a6a61583876a53dc3ea01c1ac5001282" Size="30807" CompressedSize="3143" RemotePath="UnrealEngine-60903158" />
     <Pack Hash="a42df393e7431226d4ef206052424a934b2c5dde" Size="2097155" CompressedSize="489985" RemotePath="UnrealEngine-31090618" />
     <Pack Hash="a431a1f0b5e1092f57cf17bdfd94e8ba7d3e5096" Size="2290" CompressedSize="928" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="a43592325477ef8b7adc021a82d952b250c40377" Size="10632" CompressedSize="4915" RemotePath="UnrealEngine-25357016" />

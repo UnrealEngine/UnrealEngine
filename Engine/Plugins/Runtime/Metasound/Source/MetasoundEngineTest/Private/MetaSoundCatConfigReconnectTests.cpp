@@ -11,14 +11,14 @@
 #include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundNodeInterface.h"
 #include "MetasoundVertex.h"
+#include "Misc/ScopedCVar.h"
 #include "StructUtils/InstancedStruct.h"
 
 // Changing a CAT node's Format retypes its CAT vertex and reshapes its speaker vertices. These pin
 // which connections survive that: a speaker pin present in both formats should keep its wire, while
 // the CAT pin is retyped to a sibling format and cannot.
 //
-// Reached by class name so the test carries no dependency on MetasoundExperimental, and skips
-// cleanly when that plugin is not loaded.
+// Reached by class name, since the node configurations are private to MetasoundStandardNodes.
 
 namespace Metasound::Test::CatConfigReconnect
 {
@@ -88,6 +88,14 @@ TEST_CLASS_WITH_TAGS(
 	FMetaSoundNodeHandle MakeNode;
 	FMetaSoundNodeHandle BreakNode;
 
+	// CAT nodes are Experimental, and the builder refuses gated classes.
+	TUniquePtr<FScopedCVar<bool>> ShowExperimentalNodes;
+
+	BEFORE_EACH()
+	{
+		ShowExperimentalNodes = MakeUnique<FScopedCVar<bool>>(TEXT("au.MetaSound.Editor.ShowExperimentalNodes"), true, TEXT("CatConfigReconnect"));
+	}
+
 	// Make(Stereo2Dot0) -> Break(Stereo2Dot0), with Break's FL speaker feeding the graph's audio out.
 	bool BuildStereoGraph()
 	{
@@ -148,17 +156,14 @@ TEST_CLASS_WITH_TAGS(
 	{
 		Builder = nullptr;
 		AudioOuts.Reset();
+		ShowExperimentalNodes.Reset();
 	}
 
 	TEST_METHOD(SpeakerPresentInBothFormatsKeepsItsConnection)
 	{
 		using namespace Metasound::Test::CatConfigReconnect;
 
-		if (!AreCatNodesRegistered())
-		{
-			AddInfo(TEXT("MetasoundExperimental is not loaded; skipping."));
-			return;
-		}
+		ASSERT_THAT(IsTrue(AreCatNodesRegistered(), TEXT("CAT Make and Break are registered")));
 
 		ASSERT_THAT(IsTrue(BuildStereoGraph(), TEXT("built Make -> Break -> audio out at Stereo2Dot0")));
 		ASSERT_THAT(IsTrue(Builder->NodeInputIsConnected(AudioOuts[0]), TEXT("FL feeds the audio out to begin with")));
@@ -176,11 +181,7 @@ TEST_CLASS_WITH_TAGS(
 	{
 		using namespace Metasound::Test::CatConfigReconnect;
 
-		if (!AreCatNodesRegistered())
-		{
-			AddInfo(TEXT("MetasoundExperimental is not loaded; skipping."));
-			return;
-		}
+		ASSERT_THAT(IsTrue(AreCatNodesRegistered(), TEXT("CAT Make and Break are registered")));
 
 		ASSERT_THAT(IsTrue(BuildStereoGraph(), TEXT("built Make -> Break -> audio out at Stereo2Dot0")));
 		ASSERT_THAT(IsTrue(IsNamedInputConnected(BreakNode, CatInputName), TEXT("Make feeds Break to begin with")));

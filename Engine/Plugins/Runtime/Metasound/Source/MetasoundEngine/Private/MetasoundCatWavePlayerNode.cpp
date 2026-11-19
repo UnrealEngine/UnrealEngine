@@ -335,6 +335,7 @@ namespace Metasound::CatWavePlayer
 					},
 					FNodeDisplayStyle{}
 				};
+				EnumAddFlags(Metadata.AccessFlags, Metasound::ENodeClassAccessFlags::Experimental);
 				return Metadata;
 			};
 			static const FNodeClassMetadata Metadata = Create();

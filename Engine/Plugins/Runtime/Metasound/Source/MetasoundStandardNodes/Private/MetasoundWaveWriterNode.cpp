@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Audio/SimpleWaveWriter.h"
+#include "ChannelAgnostic/ChannelAgnosticTypeUtils.h"
 #include "NumberedFileCache.h"
 #include "DSP/FloatArrayMath.h"
 #include "HAL/FileManager.h"
 #include "MetasoundBuildError.h"
+#include "MetasoundChannelAgnosticType.h"
 #include "MetasoundEnumRegistrationMacro.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundNodeRegistrationMacro.h"
@@ -29,6 +31,7 @@ namespace Metasound
 	{
 		METASOUND_PARAM(InEnabledPin, "Enabled", "If this wave writer is enabled or not.");
 		METASOUND_PARAM(InFilenamePrefixPin, "Filename Prefix", "Filename Prefix of file you are writing.");
+		METASOUND_PARAM(InCatPin, "InputCat", "Channel Agnostic Input");
 	}
 
 	class FFileWriteError : public FBuildErrorBase
@@ -374,6 +377,160 @@ namespace Metasound
 	REGISTER_WAVEWRITER_NODE(6);
 	REGISTER_WAVEWRITER_NODE(7);
 	REGISTER_WAVEWRITER_NODE(8);
+
+	// Shares the numbered file cache above, so the two writers never pick the same file.
+	class FCatWaveWriterOperator final : public TExecutableOperator<FCatWaveWriterOperator>
+	{
+	public:
+		FCatWaveWriterOperator(const FOperatorSettings& InSettings, FChannelAgnosticTypeReadRef&& InAudioInput, FBoolReadRef&& InEnabled, const TSharedPtr<FNumberedFileCache, ESPMode::ThreadSafe>& InNumberedFileCache, FStringReadRef&& InFilenamePrefix)
+			: AudioInput{ MoveTemp(InAudioInput) }
+			, Enabled{ MoveTemp(InEnabled) }
+			, NumberedFileCacheSP{ InNumberedFileCache }
+			, FileNamePrefix{ MoveTemp(InFilenamePrefix) }
+			, SampleRate{ InSettings.GetSampleRate() }
+			, NumFramesPerBlock{ InSettings.GetNumFramesPerBlock() }
+		{
+			UpdateNumChannels();
+		}
+
+		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override
+		{
+			using namespace WaveWriterVertexNames;
+			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(InCatPin), AudioInput);
+			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(InEnabledPin), Enabled);
+			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(InFilenamePrefixPin), FileNamePrefix);
+			UpdateNumChannels();
+		}
+
+		virtual void BindOutputs(FOutputVertexInterfaceData&) override
+		{
+		}
+
+		static const FVertexInterface& DeclareVertexInterface()
+		{
+			using namespace WaveWriterOperatorPrivate;
+			using namespace WaveWriterVertexNames;
+
+			static const FVertexInterface DefaultInterface(
+				FInputVertexInterface(
+					TInputDataVertex<FString>(METASOUND_GET_PARAM_NAME_AND_METADATA(InFilenamePrefixPin), GetDefaultFileName()),
+					TInputDataVertex<bool>(METASOUND_GET_PARAM_NAME_AND_METADATA(InEnabledPin), true),
+					TInputDataVertex<FChannelAgnosticType>(METASOUND_GET_PARAM_NAME_AND_METADATA(InCatPin))),
+				FOutputVertexInterface());
+			return DefaultInterface;
+		}
+
+		static const FNodeClassMetadata& GetNodeInfo()
+		{
+			auto CreateNodeClassMetadata = []() -> FNodeClassMetadata
+			{
+				FNodeClassMetadata Metadata
+				{
+					FNodeClassName { StandardNodes::Namespace, "Cat Wave Writer", StandardNodes::AudioVariant },
+					1, // Major Version
+					1, // Minor Version
+					METASOUND_LOCTEXT("Metasound_CatWaveWriterNodeMultiChannelDisplayName", "Wave Writer Channel Agnostic"),
+					METASOUND_LOCTEXT("Metasound_CatWaveWriterNodeMultiDescription", "Write an audio signal to disk"),
+					PluginAuthor,
+					PluginNodeMissingPrompt,
+					DeclareVertexInterface(),
+					{ NodeCategories::Io },
+					{ METASOUND_LOCTEXT("Metasound_CatWaveWriterKeyword", "Writer") },
+					FNodeDisplayStyle{}
+				};
+				EnumAddFlags(Metadata.AccessFlags, ENodeClassAccessFlags::Experimental);
+				return Metadata;
+			};
+
+			static const FNodeClassMetadata Metadata = CreateNodeClassMetadata();
+			return Metadata;
+		}
+
+		static TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults)
+		{
+			using namespace WaveWriterOperatorPrivate;
+			using namespace WaveWriterVertexNames;
+
+			const FOperatorSettings& Settings = InParams.OperatorSettings;
+			const FInputVertexInterfaceData& InputData = InParams.InputData;
+
+			return MakeUnique<FCatWaveWriterOperator>(
+				Settings,
+				InputData.GetOrCreateDefaultDataReadReference<FChannelAgnosticType>(METASOUND_GET_PARAM_NAME(InCatPin), Settings),
+				InputData.GetOrCreateDefaultDataReadReference<bool>(METASOUND_GET_PARAM_NAME(InEnabledPin), Settings),
+				GetNameCache(),
+				InputData.GetOrCreateDefaultDataReadReference<FString>(METASOUND_GET_PARAM_NAME(InFilenamePrefixPin), Settings));
+		}
+
+		void Execute()
+		{
+			if (!bIsEnabled && *Enabled)
+			{
+				Enable();
+			}
+			else if (bIsEnabled && !*Enabled)
+			{
+				Disable();
+			}
+
+			if (Writer && *Enabled && NumInputChannels > 0)
+			{
+				Audio::FChannelAgnosticUtils::Interleave(*AudioInput, InterleaveBuffer);
+				Writer->Write(InterleaveBuffer);
+			}
+		}
+
+		void Reset(const IOperator::FResetParams& InParams)
+		{
+			if (bIsEnabled)
+			{
+				Disable();
+			}
+		}
+
+	private:
+		void UpdateNumChannels()
+		{
+			NumInputChannels = AudioInput->NumChannels();
+			InterleaveBuffer.SetNumZeroed(NumInputChannels * NumFramesPerBlock);
+		}
+
+		void Enable()
+		{
+			if (ensure(!bIsEnabled) && NumInputChannels > 0)
+			{
+				bIsEnabled = true;
+				const FString Filename = NumberedFileCacheSP->GenerateNextNumberedFilename(*FileNamePrefix);
+				if (TUniquePtr<FArchive> Stream{ IFileManager::Get().CreateFileWriter(*Filename, IO_WRITE) }; Stream.IsValid())
+				{
+					Writer = MakeUnique<Audio::FSimpleWaveWriter>(MoveTemp(Stream), SampleRate, NumInputChannels, true);
+				}
+			}
+		}
+
+		void Disable()
+		{
+			if (ensure(bIsEnabled))
+			{
+				bIsEnabled = false;
+				Writer.Reset();
+			}
+		}
+
+		FChannelAgnosticTypeReadRef AudioInput;
+		FBoolReadRef Enabled;
+		TSharedPtr<FNumberedFileCache, ESPMode::ThreadSafe> NumberedFileCacheSP;
+		FStringReadRef FileNamePrefix;
+		TUniquePtr<Audio::FSimpleWaveWriter> Writer;
+		TArray<float> InterleaveBuffer;
+		float SampleRate = 0.f;
+		int32 NumFramesPerBlock = 0;
+		int32 NumInputChannels = 0;
+		bool bIsEnabled = false;
+	};
+
+	using FCatWaveWriterNode = TNodeFacade<FCatWaveWriterOperator>;
+	METASOUND_REGISTER_NODE(FCatWaveWriterNode);
 }
 
 #undef LOCTEXT_NAMESPACE

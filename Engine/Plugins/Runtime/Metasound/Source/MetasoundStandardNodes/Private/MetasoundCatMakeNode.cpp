@@ -20,8 +20,8 @@ namespace Metasound
 
 	namespace CatMakeNodePrivate
 	{
-		METASOUND_PARAM(InputFromCat,			"Input", "CAT to Cast");
-		METASOUND_PARAM(OutputToCat,			"Output", "CAT Result");
+		METASOUND_PARAM(InputFromCat,			"Input", "Audio to cast");
+		METASOUND_PARAM(OutputToCat,			"Output", "Audio result");
 
 		FInputDataVertex MakeInputDataVertex(const FName InName, const FString& InFriendlyName)
 		{
@@ -207,7 +207,7 @@ namespace Metasound
 		{
 			using namespace CatMakeNodePrivate;
 			static FName DefaultFormat = TEXT("Cat:Mono1Dot0");
-			return FNodeClassMetadata
+			FNodeClassMetadata Metadata
 			{
 				FNodeClassName{ "Experimental", "CatMakeOperator", "" },
 				1, // Major version
@@ -215,10 +215,12 @@ namespace Metasound
 				METASOUND_LOCTEXT("CatMakeNodeName", "CAT Make Node"),	
 				METASOUND_LOCTEXT("CatMakeNodeNameDescription", "A Node that builds CATs"),	
 				TEXT("UE"), // Author
-				METASOUND_LOCTEXT("CatMakeNodePromptIfMissing", "Enable the MetaSoundExperimental Plugin"), // Prompt if missing
+				PluginNodeMissingPrompt, // Prompt if missing
 				MakeClassInterface(DefaultFormat),
 				{}
 			};
+			EnumAddFlags(Metadata.AccessFlags, Metasound::ENodeClassAccessFlags::Experimental);
+			return Metadata;
 		}
 	private:
 		TArray<TDataReadReference<FAudioBuffer>> InputAudioVertices;

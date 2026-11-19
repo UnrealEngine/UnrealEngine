@@ -511,6 +511,7 @@ namespace Metasound::WaveCollectionPlayer
 					},
 					FNodeDisplayStyle{}
 				};
+				EnumAddFlags(Metadata.AccessFlags, ENodeClassAccessFlags::Experimental);
 				return Metadata;
 			};
 			static const FNodeClassMetadata Metadata = Create();

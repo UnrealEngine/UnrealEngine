@@ -177,13 +177,21 @@ namespace Metasound::Test::CatPointSource
 			}
 		}
 
-		// Skips only when the experimental plugin is off. With it on, a missing format is a failure rather than a silent pass.
-		bool AreFormatsRegistered(FAutomationTestBase& InTest)
+		// Point Source ships in MetasoundExperimental, so skip when it's off. CAT itself always registers, so a missing format
+		// is a failure.
+		bool CanRun(FAutomationTestBase& InTest)
 		{
+			const Frontend::FNodeClassRegistryKey PointSourceKey(EMetasoundFrontendClassType::External, PointSource, 1, 0);
+			if (!Frontend::INodeClassRegistry::Get()->IsNodeRegistered(PointSourceKey))
+			{
+				InTest.AddInfo(TEXT("Point Source is not registered, so MetasoundExperimental is off. Nothing to check."));
+				return false;
+			}
+
 			Audio::IChannelTypeRegistry& Registry = Audio::GetChannelRegistry();
 			if (!Registry.FindConcreteChannel(TEXT("Cat:Stereo2Dot0")))
 			{
-				InTest.AddInfo(TEXT("CAT schemas are not registered, so MetasoundExperimental is off. Nothing to check."));
+				InTest.AddError(TEXT("CAT schemas are not registered."));
 				return false;
 			}
 			if (!Registry.FindConcreteChannel(Ambi3Format) || !Registry.FindConcreteChannel(Atmos714Format))
@@ -203,7 +211,7 @@ namespace Metasound::Test::CatPointSource
 	{
 		using namespace Private;
 
-		if (!AreFormatsRegistered(*this))
+		if (!CanRun(*this))
 		{
 			return true;
 		}
@@ -249,7 +257,7 @@ namespace Metasound::Test::CatPointSource
 	{
 		using namespace Private;
 
-		if (!AreFormatsRegistered(*this))
+		if (!CanRun(*this))
 		{
 			return true;
 		}
@@ -310,7 +318,7 @@ namespace Metasound::Test::CatPointSource
 	{
 		using namespace Private;
 
-		if (!AreFormatsRegistered(*this))
+		if (!CanRun(*this))
 		{
 			return true;
 		}

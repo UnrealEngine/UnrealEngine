@@ -2,7 +2,6 @@
 name: 'MetasoundGenerator'
 purpose: 'Bridges a built MetaSound operator graph to the audio renderer as an ISoundGenerator, and owns the operator pool that amortizes graph build cost across voices.'
 status: 'production'
-status_remark: 'channel-agnostic (CAT) output only functions with the MetasoundExperimental plugin enabled'
 ---
 
 ## Usage Notes
@@ -19,7 +18,7 @@ status_remark: 'channel-agnostic (CAT) output only functions with the MetasoundE
 ## Testing
 
 * No tests in this tree. `Audio.Metasound.Generator.*` and the broader `Audio.Metasound.*` automation in `MetasoundEngineTest` cover this module; the render path is validated end to end because it needs a real mixer callback and a real built graph.
-* A change touching CAT output must be run twice: once in a standard EngineTest pass, and once with the `MetasoundExperimental` plugin enabled, since the channel-agnostic output format is only registered when that plugin is on. A green standard run says nothing about the CAT path.
+* Every generator leases a buffer table, even with `au.AudioBuffer.UseTable` off, because CAT has no storage without one. Rows hold no samples until written, so a graph without CAT pays only row bookkeeping. Test CAT changes with the lever both on and off.
 
 ## Dependencies
 

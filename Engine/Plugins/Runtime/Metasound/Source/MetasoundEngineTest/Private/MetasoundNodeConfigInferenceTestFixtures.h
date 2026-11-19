@@ -174,8 +174,8 @@ namespace Metasound::Test::NodeConfigInferenceFixtures
 		FMetasoundFrontendClassName ClassName;
 	};
 
-	/** The CAT Make and Break node classes of the MetasoundExperimental plugin. Their configurations are private to that plugin, so
-	 * the tests reach them by class name. */
+	/** The CAT Make and Break node classes. Their configurations are private to MetasoundStandardNodes, so the tests reach them
+	 * by class name. */
 	FMetasoundFrontendClassName GetCatMakeClassName();
 	FMetasoundFrontendClassName GetCatBreakClassName();
 	FName GetCatMonoFormat();

@@ -22,10 +22,10 @@ namespace Metasound
 {
 	namespace CatLadderFilterVertexNames
 	{
-		METASOUND_PARAM(ParamAudioInput,		"In",					"Audio to be processed by the filter.");
-		METASOUND_PARAM(ParamCutoffFrequency,	"Cutoff Frequency",		"Controls cutoff frequency. Shared across all channels.");
-		METASOUND_PARAM(ParamResonance,			"Resonance",			"Controls filter resonance. Shared across all channels.");
-		METASOUND_PARAM(ParamAudioOutput,		"Out",					"Audio processed by the filter.");
+		METASOUND_PARAM(ParamLadderAudioInput,		"In",					"Audio to be processed by the filter.");
+		METASOUND_PARAM(ParamLadderCutoffFrequency,	"Cutoff Frequency",		"Controls cutoff frequency. Shared across all channels.");
+		METASOUND_PARAM(ParamLadderResonance,			"Resonance",			"Controls filter resonance. Shared across all channels.");
+		METASOUND_PARAM(ParamLadderAudioOutput,		"Out",					"Audio processed by the filter.");
 	}
 
 	/**
@@ -77,9 +77,9 @@ namespace Metasound
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override
 		{
 			using namespace CatLadderFilterVertexNames;
-			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(ParamAudioInput), AudioInput);
-			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(ParamCutoffFrequency), Frequency);
-			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(ParamResonance), Resonance);
+			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(ParamLadderAudioInput), AudioInput);
+			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(ParamLadderCutoffFrequency), Frequency);
+			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(ParamLadderResonance), Resonance);
 
 			// Update after bind in case input format changed. 
 			UpdateCatFormat();
@@ -88,7 +88,7 @@ namespace Metasound
 		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override
 		{
 			using namespace CatLadderFilterVertexNames;
-			InOutVertexData.BindWriteVertex(METASOUND_GET_PARAM_NAME(ParamAudioOutput), AudioOutput);
+			InOutVertexData.BindWriteVertex(METASOUND_GET_PARAM_NAME(ParamLadderAudioOutput), AudioOutput);
 		}
 
 		void Reset(const IOperator::FResetParams& InParams)
@@ -171,13 +171,13 @@ namespace Metasound
 				using namespace CatLadderFilterVertexNames;
 
 				const FInputVertexInterface InputInterface(
-					TInputDataVertex<FChannelAgnosticType>(METASOUND_GET_PARAM_NAME_AND_METADATA(ParamAudioInput)),
-					TInputDataVertex<float>(METASOUND_GET_PARAM_NAME_AND_METADATA(ParamCutoffFrequency), 20000.f),
-					TInputDataVertex<float>(METASOUND_GET_PARAM_NAME_AND_METADATA(ParamResonance), 1.f)
+					TInputDataVertex<FChannelAgnosticType>(METASOUND_GET_PARAM_NAME_AND_METADATA(ParamLadderAudioInput)),
+					TInputDataVertex<float>(METASOUND_GET_PARAM_NAME_AND_METADATA(ParamLadderCutoffFrequency), 20000.f),
+					TInputDataVertex<float>(METASOUND_GET_PARAM_NAME_AND_METADATA(ParamLadderResonance), 1.f)
 				);
 
 				const FOutputVertexInterface OutputInterface(
-					TOutputDataVertex<FChannelAgnosticType>(METASOUND_GET_PARAM_NAME_AND_METADATA(ParamAudioOutput))
+					TOutputDataVertex<FChannelAgnosticType>(METASOUND_GET_PARAM_NAME_AND_METADATA(ParamLadderAudioOutput))
 				);
 
 				return FVertexInterface(InputInterface, OutputInterface);
@@ -198,7 +198,7 @@ namespace Metasound
 				Info.DisplayName = METASOUND_LOCTEXT("Metasound_CatLadderFilterNodeDisplayName", "Ladder Filter (Audio)");
 				Info.Description = METASOUND_LOCTEXT("Metasound_CatLadderFilterNodeDescription", "Multichannel audio ladder (Moog-style) low-pass filter with per-channel state.");
 				Info.Author = PluginAuthor;
-				Info.PromptIfMissing = METASOUND_LOCTEXT("Metasound_CatLadderFilterPromptIfMissing", "Enable the MetaSoundExperimental Plugin");
+				Info.PromptIfMissing = PluginNodeMissingPrompt;
 				Info.DefaultInterface = DeclareVertexInterface();
 				Info.CategoryHierarchy.Emplace(NodeCategories::Filters);
 				Info.Keywords =
@@ -209,6 +209,7 @@ namespace Metasound
 					METASOUND_LOCTEXT("CatLadderFilter_MoogKeyword",    "moog"),
 					METASOUND_LOCTEXT("CatLadderFilter_AudioKeyword",   "audio")
 				};
+				EnumAddFlags(Info.AccessFlags, Metasound::ENodeClassAccessFlags::Experimental);
 				return Info;
 			};
 
@@ -224,11 +225,11 @@ namespace Metasound
 			const FInputVertexInterfaceData& InputData = InParams.InputData;
 
 			FChannelAgnosticTypeReadRef AudioIn = InputData.GetOrCreateDefaultDataReadReference<FChannelAgnosticType>(
-				METASOUND_GET_PARAM_NAME(ParamAudioInput), Settings);
+				METASOUND_GET_PARAM_NAME(ParamLadderAudioInput), Settings);
 			FFloatReadRef FrequencyIn = InputData.GetOrCreateDefaultDataReadReference<float>(
-				METASOUND_GET_PARAM_NAME(ParamCutoffFrequency), Settings);
+				METASOUND_GET_PARAM_NAME(ParamLadderCutoffFrequency), Settings);
 			FFloatReadRef ResonanceIn = InputData.GetOrCreateDefaultDataReadReference<float>(
-				METASOUND_GET_PARAM_NAME(ParamResonance), Settings);
+				METASOUND_GET_PARAM_NAME(ParamLadderResonance), Settings);
 
 			FChannelAgnosticTypeWriteRef AudioOut = FChannelAgnosticTypeWriteRef::CreateNew(Settings, AudioIn->GetTypeName());
 

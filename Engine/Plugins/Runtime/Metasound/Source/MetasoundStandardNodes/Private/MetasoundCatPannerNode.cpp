@@ -282,11 +282,10 @@ namespace Metasound
 		{
 			using namespace CatPannerPrivate;
 			static const FName DefaultFormat(TEXT("Cat:Stereo2Dot0"));
-			static const FText MissingText = LOCTEXT("ExampleCatPannerPromptIfMissing", "Enable the MetaSoundExperimental Plugin");
 			static const FText NodeNameText = LOCTEXT("CatPannerNodeName", "Azimuth Panner");
-			static const FText NodeDescText = LOCTEXT("CatPannerNodeNameDescription", "A Node that does an azimuthal pan to an output CAT type");
+			static const FText NodeDescText = LOCTEXT("CatPannerNodeNameDescription", "A Node that does an azimuthal pan to an output audio format");
 			
-		return FNodeClassMetadata
+		FNodeClassMetadata Metadata
 			{
 				FNodeClassName{ "Experimental", "CatPannerOperator", "" },
 				1, // Major version
@@ -294,10 +293,12 @@ namespace Metasound
 				NodeNameText,	
 				NodeDescText,	
 				TEXT("UE"), // Author
-				MissingText, // Prompt if missing
+				PluginNodeMissingPrompt, // Prompt if missing
 				GetInterface(DefaultFormat),
 				{}
 			};
+		EnumAddFlags(Metadata.AccessFlags, Metasound::ENodeClassAccessFlags::Experimental);
+		return Metadata;
 		}
 	private:
 		FAudioBufferReadRef InputAudio;

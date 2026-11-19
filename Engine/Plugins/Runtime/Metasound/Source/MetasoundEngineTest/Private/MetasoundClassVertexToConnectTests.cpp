@@ -217,7 +217,7 @@ TEST_CLASS(MetasoundBuilderClassVertexToConnectTests, "Audio.Metasound.Builder.C
 		ASSERT_THAT(IsFalse(CanSetEitherVertexToConnect(OtherVersionKey, GetFloatDataTypeName()), TEXT("Another version of a class answers false")));
 	}
 
-	// The MetasoundExperimental plugin registers the CAT Make and Break classes at startup. Their default configurations present the
+	// MetasoundStandardNodes registers the CAT Make and Break classes at startup. Their default configurations present the
 	// format vertices.
 	TEST_METHOD(CatClassesRegisteredAtStartupAnswerForAFormatDataType)
 	{

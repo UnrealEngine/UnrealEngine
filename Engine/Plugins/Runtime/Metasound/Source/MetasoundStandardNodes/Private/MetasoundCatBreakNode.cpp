@@ -22,7 +22,7 @@ namespace Metasound
 
 	namespace CatBreakNodePrivate
 	{
-		METASOUND_PARAM(InputFromCat,			"Input", "Cat to Break");
+		METASOUND_PARAM(InputFromCat,			"Input", "Audio to break");
 
 		static FName GetOutputPinName(const int32 InIndex, const Audio::FChannelTypeFamily& InFormat)
 		{
@@ -258,7 +258,7 @@ namespace Metasound
 		static FNodeClassMetadata GetNodeInfo()
 		{
 			using namespace CatBreakNodePrivate;
-			return FNodeClassMetadata
+			FNodeClassMetadata Metadata
 			{
 				FNodeClassName{ "Experimental", "CatBreakOperator", "" },
 				1, // Major version
@@ -266,10 +266,12 @@ namespace Metasound
 				METASOUND_LOCTEXT("CatBreakNodeName", "CAT Break Node"),	
 				METASOUND_LOCTEXT("CatBreakNodeNameDescription", "A Node that Breaks CATs"),	
 				TEXT("UE"), // Author
-				METASOUND_LOCTEXT("ExampleConfigurablePromptIfMissing", "Enable the MetaSoundExperimental Plugin"), // Prompt if missing
+				PluginNodeMissingPrompt, // Prompt if missing
 				MakeClassInterface(TEXT("Cat:Stereo2Dot0")),
 				{}
 			};
+			EnumAddFlags(Metadata.AccessFlags, Metasound::ENodeClassAccessFlags::Experimental);
+			return Metadata;
 		}
 	private:
 		FChannelAgnosticTypeReadRef InputCat;

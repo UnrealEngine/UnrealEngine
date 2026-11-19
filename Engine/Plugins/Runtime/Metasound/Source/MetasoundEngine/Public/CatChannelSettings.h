@@ -10,7 +10,7 @@
 
 class UCatChannelSchemaSet;
 
-#define UE_API METASOUNDEXPERIMENTALENGINERUNTIME_API
+#define UE_API METASOUNDENGINE_API
 
 /**
  * Project settings pointing at the cooked UCatChannelSchemaSet that supplies the concrete CAT formats
@@ -30,7 +30,7 @@ public:
 	 * shipped in the plugin content; overridable via config. A DirectoriesToAlwaysCook rule
 	 * (DefaultGame.ini) cooks it on every platform despite the soft reference.
 	 */
-	UPROPERTY(EditAnywhere, config, Category = "CAT", meta = (AllowedClasses = "/Script/MetasoundExperimentalEngineRuntime.CatChannelSchemaSet"))
+	UPROPERTY(EditAnywhere, config, Category = "CAT", meta = (AllowedClasses = "/Script/MetasoundEngine.CatChannelSchemaSet"))
 	TSoftObjectPtr<UCatChannelSchemaSet> SchemaSet;
 
 	UE_API virtual FName GetCategoryName() const override;

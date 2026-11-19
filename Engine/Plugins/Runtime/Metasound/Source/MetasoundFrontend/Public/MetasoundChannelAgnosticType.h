@@ -201,8 +201,6 @@ namespace Metasound
 	template<> struct TEnableAutoArrayTypeRegistration<FCompositeChannelAgnosticType> { static constexpr bool Value = false; };
 	template<> struct TEnableAutoArrayTypeRegistration<FDiscreteChannelAgnosticType> { static constexpr bool Value = false; };
 	template<> struct TEnableAutoArrayTypeRegistration<FSoundfieldChannelAgnosticType> { static constexpr bool Value = false; };
-	// Public helper.
-	UE_API bool IsExperimentalPluginEnabled();
 }
 
 #undef UE_API

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "MetasoundChannelAgnosticDataSchemas.h"
 #include "MetasoundFrontendModuleRegistrationMacros.h"
 #include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendNodeMigration.h"
@@ -56,6 +57,12 @@ namespace Metasound
 		virtual void ShutdownModule() override
 		{
 			using namespace Frontend;
+
+			// Unlike the load, which MetasoundEngine triggers once its provider is in, teardown lives here
+			// because this module is in every target, including ones without MetasoundEngine. MetasoundEngine
+			// unloads first, so this is the last cleanup of the shared schema state.
+			UnloadAllChannelAgnosticDataSchemas();
+
 			METASOUND_UNREGISTER_ITEMS_IN_MODULE
 			
 

@@ -2,7 +2,6 @@
 
 #include "MetasoundExperimentalRuntimeModule.h"
 
-#include "MetasoundChannelAgnosticDataSchemas.h"
 #include "MetasoundDynamicInterfaceNodeUpdate.h"
 #include "MetasoundExperimentalNodeUpdates.h"
 #include "MetasoundFrontendModuleRegistrationMacros.h"
@@ -11,10 +10,6 @@
 void FMetasoundExperimentalRuntimeModule::StartupModule()
 {
 	FModuleManager::Get().LoadModule("AudioExperimentalRuntime");
-	// Intentionally does NOT trigger the CAT schema load: this module loads before the Engine-aware
-	// MetasoundExperimentalEngineRuntime, so loading here would lock in loose-JSON before the provider
-	// is installed. EngineRuntime triggers the load after installing the provider; the lazy
-	// default-format path covers no-Engine targets.
 	METASOUND_REGISTER_ITEMS_IN_MODULE
 
 #if WITH_EDITOR
@@ -49,16 +44,6 @@ void FMetasoundExperimentalRuntimeModule::StartupModule()
 
 void FMetasoundExperimentalRuntimeModule::ShutdownModule()
 {
-	// Intentional startup/shutdown asymmetry: this module no longer *triggers* the CAT schema load
-	// (that's delegated to the Engine-aware MetasoundExperimentalEngineRuntime, or the lazy
-	// default-format path), but it still owns the *teardown* of the shared, process-global load state.
-	// Rationale: this module is present in every target config -- including no-Engine targets where
-	// EngineRuntime does not exist -- so it is the one universal teardown point. At process shutdown
-	// EngineRuntime unloads before this module, so this UnloadAll is the final cleanup for the shared
-	// FCatSchemaLoadState. (Selectively hot-reloading ONLY this module would unload schemas it did not
-	// load and not reload them, but that is not a supported flow for this experimental plugin.)
-	Metasound::UnloadAllChannelAgnosticDataSchemas();
-
 #if WITH_EDITOR
 	// Before METASOUND_UNREGISTER_ITEMS_IN_MODULE below, so no transform outlives the replacement class it
 	// resolved to.

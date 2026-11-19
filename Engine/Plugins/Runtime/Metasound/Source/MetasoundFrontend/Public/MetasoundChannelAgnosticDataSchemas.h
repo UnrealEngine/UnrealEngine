@@ -19,7 +19,7 @@ namespace Metasound
 	METASOUNDFRONTEND_API void UnloadChannelAgnosticDataSchemas(const TArray<FName>&);
 
 	// Loads the CAT schemas exactly once (safe to call more than once). Reached from both the
-	// experimental module startup and the lazy default-format path; loading once avoids the
+	// MetasoundEngine module startup and the lazy default-format path; loading once avoids the
 	// double-registration that would trip the channel-type asserts.
 	UE_EXPERIMENTAL(6.0, "Channel Angostic Types are Experimental")
 	METASOUNDFRONTEND_API void EnsureChannelAgnosticDataSchemasLoaded();
@@ -143,8 +143,9 @@ namespace Metasound
 
 	// Supplies the CAT schemas to EnsureChannelAgnosticDataSchemasLoaded(). MetasoundFrontend can't
 	// load a UDataAsset, so the Engine-aware module installs this callback. It fills the caller-owned
-	// output arrays (which back the FCatSchemaSet views, so nothing dangles); returning false (or no
-	// provider installed) falls back to the loose-JSON source.
+	// output arrays (which back the FCatSchemaSet views, so nothing dangles). Once installed it's the only
+	// source: returning false leaves just the built-in default format. Without a provider, as in engine-less
+	// programs, the loose JSON loads instead.
 	using FCatSchemaProvider = TFunction<bool(
 		TArray<FCatDiscreteDataSchema>&		/*OutDiscrete*/,
 		TArray<FCatSoundfieldDataSchema>&	/*OutSoundfield*/,

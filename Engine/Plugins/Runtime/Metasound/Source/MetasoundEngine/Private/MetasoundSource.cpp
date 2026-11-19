@@ -1350,12 +1350,16 @@ ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorI
 
 		BuilderSettings.bEnableOperatorRebind = true;
 
+		// The generator's settings carry its buffer table, which nodes added later through the queue need.
+		TSharedPtr<FMetasoundDynamicGraphGenerator> DynamicGenerator = MakeShared<FMetasoundDynamicGraphGenerator>(InSettings);
+		const FOperatorSettings& GeneratorSettings = DynamicGenerator->OperatorSettings;
+
 		TSharedRef<FGraphRenderCost> GraphRenderCost = FGraphRenderCost::MakeGraphRenderCost();
 		FMetasoundDynamicGraphGeneratorInitParams InitParams
 		{
 			FGeneratorInitParams
 			{
-				.OperatorSettings = InSettings,
+				.OperatorSettings = GeneratorSettings,
 				.BuilderSettings = MoveTemp(BuilderSettings),
 				.Graph = MakeShared<FGraph>(DynamicTransactor->GetGraph()), // Make a copy of the graph.
 				.Environment = Environment,
@@ -1368,9 +1372,8 @@ ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorI
 				.AssetPath = GetAssetPathChecked(),
 				.SourceFormatName = ResolvedFormat.SourceFormatName
 			},
-			DynamicTransactor->CreateTransformQueue(InSettings, Environment, GraphRenderCost) // Create transaction queue
+			DynamicTransactor->CreateTransformQueue(GeneratorSettings, Environment, GraphRenderCost) // Create transaction queue
 		};
-		TSharedPtr<FMetasoundDynamicGraphGenerator> DynamicGenerator = MakeShared<FMetasoundDynamicGraphGenerator>(InSettings);
 		DynamicGenerator->Init(MoveTemp(InitParams));
 
 		Generator = MoveTemp(DynamicGenerator);

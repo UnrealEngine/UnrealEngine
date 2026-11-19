@@ -23,8 +23,8 @@ namespace Metasound
 
 	namespace CatCastingPrivate
 	{
-		METASOUND_PARAM(InputFromCat,			"Input", "CAT to Cast");
-		METASOUND_PARAM(OutputToCat,			"Output", "CAT Result");
+		METASOUND_PARAM(InputFromCat,			"Input", "Audio to cast");
+		METASOUND_PARAM(OutputToCat,			"Output", "Audio result");
 		
 		class FCatCastingOperatorData final : public TOperatorData<FCatCastingOperatorData>
 		{
@@ -183,7 +183,7 @@ namespace Metasound
 	{
 		using namespace CatCastingPrivate;
 		static FName DefaultFormat = TEXT("Cat");
-		return FNodeClassMetadata
+		FNodeClassMetadata Metadata
 		{
 			FNodeClassName{"Experimental", "CatCastingOperator", ""},
 			1, // Major version
@@ -191,10 +191,12 @@ namespace Metasound
 				METASOUND_LOCTEXT("CatCastingNodeName", "CAT Casting Node"),	
 				METASOUND_LOCTEXT("CatCastingNodeNameDescription", "A Node that allows Casting to CATs"),	
 			TEXT("UE"), // Author
-				METASOUND_LOCTEXT("ExampleConfigurablePromptIfMissing", "Enable the MetaSoundExperimental Plugin"), // Prompt if missing
+				PluginNodeMissingPrompt, // Prompt if missing
 			GetInterface(DefaultFormat, DefaultFormat),
 			{}
 		};
+		EnumAddFlags(Metadata.AccessFlags, Metasound::ENodeClassAccessFlags::Experimental);
+		return Metadata;
 	}
 
 	// register node config.	

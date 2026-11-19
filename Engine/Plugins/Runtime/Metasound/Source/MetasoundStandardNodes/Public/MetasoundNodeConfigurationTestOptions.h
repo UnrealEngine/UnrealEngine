@@ -17,14 +17,14 @@ namespace Metasound::Experimental::Test
 	 * GetOptions metadata the same way the details panel resolves it: a "Class.Function" path naming
 	 * a static UFUNCTION returning TArray<FPropertyTextFName>. Empty outside editor builds, where the
 	 * metadata does not exist. */
-	METASOUNDEXPERIMENTALRUNTIME_API TArray<FName> GetChooserOptions(const UStruct& InStruct, FName InPropertyName);
+	METASOUNDSTANDARDNODES_API TArray<FName> GetChooserOptions(const UStruct& InStruct, FName InPropertyName);
 
 	/** One copy of InSeed per value InPropertyName's chooser offers, with the property set to that value.
 	 *
 	 * Enumerating the chooser instead of a hand-written list keeps the tested set and the offered set
 	 * identical by construction, and makes the automated node tests a test of the chooser itself: an
 	 * option offered to the user that the node cannot build is a failure. */
-	METASOUNDEXPERIMENTALRUNTIME_API TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> CreateChooserOptionConfigurations(const TInstancedStruct<FMetaSoundFrontendNodeConfiguration>& InSeed, FName InPropertyName);
+	METASOUNDSTANDARDNODES_API TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> CreateChooserOptionConfigurations(const TInstancedStruct<FMetaSoundFrontendNodeConfiguration>& InSeed, FName InPropertyName);
 
 	template<typename ConfigurationType>
 	TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> CreateChooserOptionConfigurations(FName InPropertyName, const ConfigurationType& InSeed = ConfigurationType())

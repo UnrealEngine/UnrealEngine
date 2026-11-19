@@ -10,7 +10,7 @@
 
 #include "CatChannelSchemaSet.generated.h"
 
-#define UE_API METASOUNDEXPERIMENTALENGINERUNTIME_API
+#define UE_API METASOUNDENGINE_API
 
 /**
  * Cooked source for the concrete Channel Agnostic Type (CAT) formats -- replaces the loose .json so it

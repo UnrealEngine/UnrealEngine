@@ -4,10 +4,14 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "CatChannelSchemaSet.h"
+#include "CatChannelSettings.h"
+#include "HAL/IConsoleManager.h"
 #include "Metasound.h"
 #include "MetasoundAssetSubsystem.h"
 #include "MetasoundAudioBus.h"
 #include "MetasoundBuilderSubsystem.h"
+#include "MetasoundChannelAgnosticDataSchemas.h"
 #include "MetasoundDataReference.h"
 #include "MetasoundDataTypeRegistrationMacro.h"
 #include "MetasoundDocumentBuilderRegistry.h"
@@ -55,6 +59,35 @@ REGISTER_METASOUND_DATATYPE(Metasound::FWaveTableBankAsset, "WaveTableBankAsset"
 
 namespace Metasound::Engine
 {
+	namespace CatSchemaPrivate
+	{
+		// CAT schema provider backed by the configured cooked asset. Returns false (only the built-in default
+		// format registers) when the asset is unset or fails to load. Fills the caller-owned arrays that back
+		// the FCatSchemaSet views, so nothing dangles.
+		static bool ProvideCatSchemasFromAsset(
+			TArray<FCatDiscreteDataSchema>& OutDiscrete,
+			TArray<FCatSoundfieldDataSchema>& OutSoundfield,
+			TArray<FCatCompositeDataSchema>& OutComposite)
+		{
+			const UCatChannelSettings* Settings = GetDefault<UCatChannelSettings>();
+			if (!Settings)
+			{
+				return false;
+			}
+
+			const UCatChannelSchemaSet* SchemaSet = Settings->SchemaSet.LoadSynchronous();
+			if (!SchemaSet)
+			{
+				UE_LOGF(LogMetaSound, Warning, "CAT schema-set asset [%ls] is unset or failed to load; only the default CAT format is available.",
+					*Settings->SchemaSet.ToString());
+				return false;
+			}
+
+			SchemaSet->ConvertToSchemas(OutDiscrete, OutSoundfield, OutComposite);
+			return true;
+		}
+	} // namespace CatSchemaPrivate
+
 #if WITH_EDITOR
 	namespace ModulePrivate
 	{
@@ -100,6 +133,11 @@ namespace Metasound::Engine
 		// frontend does not have access to Engine GC tools and must have them 
 		// supplied externally.
 		FMetasoundFrontendRegistryContainer::Get()->SetObjectReferencer(MakeUnique<FObjectReferencer>());
+
+		// The provider has to be in before the once-only CAT schema load. MetasoundFrontend can't load the
+		// schema set asset itself, so this module installs the provider.
+		SetCatSchemaProvider(&CatSchemaPrivate::ProvideCatSchemasFromAsset);
+		EnsureChannelAgnosticDataSchemasLoaded();
 
 		// Register objects statically associated with this module.
 		METASOUND_REGISTER_ITEMS_IN_MODULE
@@ -177,6 +215,9 @@ namespace Metasound::Engine
 
 	void FModule::FModule::ShutdownModule()
 	{
+		// The schema load state in MetasoundFrontend outlives this module, so it mustn't keep a pointer into it.
+		SetCatSchemaProvider(nullptr);
+
 		METASOUND_UNREGISTER_ITEMS_IN_MODULE
 #if WITH_EDITOR
 		ShutdownAssetClassRegistry();

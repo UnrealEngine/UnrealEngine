@@ -23,7 +23,7 @@ This module carries the largest deprecated and experimental population in the pl
 * Asset tags are a public contract, not an implementation detail. Versioning state is published as a tag so folder-level actions can skip assets already up to date instead of loading everything; renaming or dropping a tag breaks that tooling and any content scripts keyed off it.
 * A transient editor-graph pointer on an asset must be `UPROPERTY(Transient, NonTransactional)`. `Transient` alone still round-trips through the undo buffer, so undo restores a null graph on a property that callers assume is valid.
 * Keep the two rate surfaces distinct. `UMetaSoundSettings::SampleRate` / `BlockRate` are authored `FPerPlatform` project settings and are the supported way to vary rate by platform. The CVar overrides that `MetasoundSource` also consults (`au.MetaSound.BlockRate`, `au.MetaSound.SampleRate`) are development-only and are slated for removal — do not build features on them, and do not ship content that depends on a non-default value, since a graph's behavior is authored against the operator settings it was built with.
-* Channel-agnostic (CAT) types and nodes only function with the separate `MetasoundExperimental` plugin enabled. The code compiles either way, but the channel-agnostic output format is only registered when that plugin is on, so with it off the CAT paths are present and inert rather than absent — a CAT graph fails to resolve its format instead of failing to build.
+* Channel-agnostic (CAT) types always register. CAT nodes are flagged Experimental, so the editor offers them only while `au.MetaSound.Editor.ShowExperimentalNodes` is set; graphs that already use them load and play either way.
 
 ## Testing
 

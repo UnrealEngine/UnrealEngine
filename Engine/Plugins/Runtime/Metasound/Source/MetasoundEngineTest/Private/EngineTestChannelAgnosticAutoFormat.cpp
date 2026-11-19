@@ -16,15 +16,6 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 
 #include "Sound/ISoundWaveContainer.h"
 
-// Skip the test when MetasoundExperimental is not loaded (concrete CAT formats
-// are registered by that plugin, so AutoFormat helpers have nothing to look up).
-#define SKIP_WITHOUT_EXPERIMENTAL_PLUGIN() \
-	if (!Metasound::IsExperimentalPluginEnabled()) \
-	{ \
-		AddInfo(TEXT("Skipped: MetasoundExperimental plugin not enabled")); \
-		return true; \
-	}
-
 namespace Metasound::Test::AutoFormat
 {
 	// Mock IProxyData that implements ISoundWaveContainer, returning an empty
@@ -81,7 +72,6 @@ namespace Metasound::Test::AutoFormat
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FAutoChannelCount_EmptyArray::RunTest(const FString&)
 	{
-		SKIP_WITHOUT_EXPERIMENTAL_PLUGIN();
 		const TArray<FSoundWaveProxyPtr> Empty;
 		const int32 Result = FChannelAgnosticAutoFormatHelper::ComputeAutoChannelCountFromProxies(Empty);
 		TestEqual(TEXT("Empty array returns INDEX_NONE"), Result, INDEX_NONE);
@@ -103,7 +93,6 @@ namespace Metasound::Test::AutoFormat
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FAutoFormat_NullProxy::RunTest(const FString&)
 	{
-		SKIP_WITHOUT_EXPERIMENTAL_PLUGIN();
 		const TSharedPtr<const Audio::FChannelTypeFamily> Result =
 			FChannelAgnosticAutoFormatHelper::ComputeAutoFormatFromWaveContainer(nullptr);
 		TestFalse(TEXT("Null proxy returns invalid format"), Result.IsValid());
@@ -116,7 +105,6 @@ namespace Metasound::Test::AutoFormat
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FAutoFormat_NonContainerProxy::RunTest(const FString&)
 	{
-		SKIP_WITHOUT_EXPERIMENTAL_PLUGIN();
 		auto Proxy = MakeShared<FMockNonContainerProxy>();
 		const TSharedPtr<const Audio::FChannelTypeFamily> Result =
 			FChannelAgnosticAutoFormatHelper::ComputeAutoFormatFromWaveContainer(Proxy);
@@ -130,7 +118,6 @@ namespace Metasound::Test::AutoFormat
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FAutoFormat_EmptyContainer::RunTest(const FString&)
 	{
-		SKIP_WITHOUT_EXPERIMENTAL_PLUGIN();
 		auto Container = MakeShared<FMockEmptyWaveContainerProxy>();
 		const TSharedPtr<const Audio::FChannelTypeFamily> Result =
 			FChannelAgnosticAutoFormatHelper::ComputeAutoFormatFromWaveContainer(Container);
@@ -148,7 +135,6 @@ namespace Metasound::Test::AutoFormat
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FNodeOutputFormat_Custom::RunTest(const FString&)
 	{
-		SKIP_WITHOUT_EXPERIMENTAL_PLUGIN();
 		const FName CustomFormat(TEXT("Cat:MyCustomFormat"));
 		const FMetasoundEnvironment Env;
 		const FName Result = FChannelAgnosticAutoFormatHelper::ComputeNodeOutputFormat(
@@ -164,7 +150,6 @@ namespace Metasound::Test::AutoFormat
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FNodeOutputFormat_SourceWithEnv::RunTest(const FString&)
 	{
-		SKIP_WITHOUT_EXPERIMENTAL_PLUGIN();
 		const FName ExpectedFormat(TEXT("Cat:Discrete:Stereo"));
 		FMetasoundEnvironment Env;
 		Env.SetValue<FName>(TEXT("SourceFormatName"), ExpectedFormat);
@@ -181,7 +166,6 @@ namespace Metasound::Test::AutoFormat
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FNodeOutputFormat_SourceNoEnvUsesDefault::RunTest(const FString&)
 	{
-		SKIP_WITHOUT_EXPERIMENTAL_PLUGIN();
 		// Source with no SourceFormatName in the environment (any source whose output isn't Channel Agnostic)
 		// takes the default format, not the content's layout.
 		const FMetasoundEnvironment Env;
@@ -199,7 +183,6 @@ namespace Metasound::Test::AutoFormat
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FNodeOutputFormat_AutoNoContent::RunTest(const FString&)
 	{
-		SKIP_WITHOUT_EXPERIMENTAL_PLUGIN();
 		const FMetasoundEnvironment Env;
 		const FName Result = FChannelAgnosticAutoFormatHelper::ComputeNodeOutputFormat(
 			EMetasoundChannelAgnosticNodeFormatChooser::Auto,
@@ -215,7 +198,6 @@ namespace Metasound::Test::AutoFormat
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FNodeOutputFormat_AutoEmptyContainer::RunTest(const FString&)
 	{
-		SKIP_WITHOUT_EXPERIMENTAL_PLUGIN();
 		const FMetasoundEnvironment Env;
 		auto Container = MakeShared<FMockEmptyWaveContainerProxy>();
 		const FName Result = FChannelAgnosticAutoFormatHelper::ComputeNodeOutputFormat(
@@ -229,6 +211,5 @@ namespace Metasound::Test::AutoFormat
 
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
-#undef SKIP_WITHOUT_EXPERIMENTAL_PLUGIN
 
 #endif // WITH_DEV_AUTOMATION_TESTS

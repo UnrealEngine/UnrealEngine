@@ -25,7 +25,7 @@ namespace CatChannelSchemaMigrationPrivate
 	// namespace stable -- changing it orphans all prior translations.
 	static const TCHAR* const LocNamespace = TEXT("CatChannelSchema");
 
-	static const TCHAR* const DefaultPackagePath = TEXT("/MetasoundExperimental/Schemas/ChannelAgnostic/CatChannelSchemaSet");
+	static const TCHAR* const DefaultPackagePath = TEXT("/Metasound/Schemas/ChannelAgnostic/CatChannelSchemaSet");
 
 	// Build an FText carrying a deterministic namespace+key so UGatherTextFromAssetsCommandlet emits a
 	// stable manifest entry. ChangeKey is editor-only; the commandlet is editor-only too, so this is
@@ -68,13 +68,13 @@ int32 UCatChannelSchemaMigrationCommandlet::Main(const FString& Params)
 	FString ContentPath;
 	if (!FParse::Value(*Params, TEXT("ContentPath="), ContentPath) || ContentPath.IsEmpty())
 	{
-		if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("MetasoundExperimental")); Plugin.IsValid())
+		if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("Metasound")); Plugin.IsValid())
 		{
 			ContentPath = Plugin->GetContentDir();
 		}
 		else
 		{
-			UE_LOGF(LogCatSchemaMigration, Error, "Could not resolve MetasoundExperimental plugin content dir; pass -ContentPath=<dir>.");
+			UE_LOGF(LogCatSchemaMigration, Error, "Could not resolve Metasound plugin content dir; pass -ContentPath=<dir>.");
 			return 1;
 		}
 	}

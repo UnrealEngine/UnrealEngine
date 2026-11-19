@@ -1069,25 +1069,33 @@ namespace Metasound
 			TEXT("If non-empty, overrides the directory the Channel Agnostic Type (CAT) JSON schemas are loaded from. Point at a nonexistent path to simulate schemas not deploying and exercise the hardcoded default-format failsafe."),
 			ECVF_Default);
 
-		static FString GetExperimentalPluginContentPath()
+		// Kill switch for the startup schema load. Read once, so set it in config or on the command line.
+		static bool bLoadCatSchemas = true;
+		static FAutoConsoleVariableRef CVarLoadCatSchemas(
+			TEXT("au.MetaSound.Cat.LoadSchemas"),
+			bLoadCatSchemas,
+			TEXT("When true (default), the Channel Agnostic Type (CAT) formats are loaded at startup. When false, only the built-in default format is registered."),
+			ECVF_Default);
+
+		static FString GetSchemaContentPath()
 		{
 			if (!GSchemaContentPathOverride.IsEmpty())
 			{
 				return GSchemaContentPathOverride;
 			}
 
-			if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("MetasoundExperimental")); Plugin.IsValid())
+			if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("Metasound")); Plugin.IsValid())
 			{
 				return Plugin->GetContentDir();
 			}
 
 			// Some targets don't appear to return the plugin, so fall back to this.
-			return FPaths::Combine(FPaths::EnginePluginsDir(), TEXT("Experimental/MetasoundExperimental/Content"));
+			return FPaths::Combine(FPaths::EnginePluginsDir(), TEXT("Runtime/Metasound/Content"));
 		}
 
 		// Owns the once-only CAT schema load behind a single accessor. The provider crosses the module
 		// boundary: MetasoundFrontend can't load a UDataAsset, so the Engine-aware module installs a
-		// callback supplying the schema data, preferred over the loose-JSON source when present.
+		// callback supplying the schema data, used instead of the loose-JSON source when present.
 		class FCatSchemaLoadState
 		{
 		public:
@@ -1100,11 +1108,17 @@ namespace Metasound
 			void SetProvider(FCatSchemaProvider InProvider)
 			{
 				Provider = MoveTemp(InProvider);
+
+				// A load that ran before the provider existed and found nothing mustn't lock the provider out.
+				if (Provider && bLoaded && LoadedNames.IsEmpty())
+				{
+					bLoaded = false;
+				}
 			}
 
 			void EnsureLoaded()
 			{
-				// Reached from two places -- the experimental module's StartupModule and the lazy
+				// Reached from two places -- MetasoundEngine's StartupModule and the lazy
 				// default-format path (which the loc gather hits early, since it force-loads all plugins).
 				// Load exactly once so neither ordering double-registers the types (tripping the
 				// DefaultChild / bitmask asserts); the flag is set before loading so re-entrant calls no-op.
@@ -1114,21 +1128,30 @@ namespace Metasound
 				}
 				bLoaded = true;
 
-				// Prefer the installed provider (cooked UDataAsset); fall back to loose JSON if none is
-				// installed or it has no data. The Provided* arrays own the data backing the FCatSchemaSet
-				// views (so nothing dangles) and funnel through the same RegisterCatSchemas keystone.
-				TArray<FCatDiscreteDataSchema>		ProvidedDiscrete;
-				TArray<FCatSoundfieldDataSchema>	ProvidedSoundfield;
-				TArray<FCatCompositeDataSchema>		ProvidedComposite;
-				if (Provider && Provider(ProvidedDiscrete, ProvidedSoundfield, ProvidedComposite))
+				if (!bLoadCatSchemas)
 				{
-					const FCatSchemaSet ProvidedSchemas{ ProvidedDiscrete, ProvidedSoundfield, ProvidedComposite };
-					LoadedNames = RegisterCatSchemas(ProvidedSchemas);
-					UE_LOGF(LogMetaSound, Display, "EnsureChannelAgnosticDataSchemasLoaded: Loaded %d schemas from provider.", LoadedNames.Num());
+					UE_LOGF(LogMetaSound, Display, "au.MetaSound.Cat.LoadSchemas is off; skipping the CAT schema load.");
+					return;
+				}
+
+				// An installed provider (the cooked schema asset) is the only source, so a bad asset can't hide
+				// behind the JSON. Without one, as in engine-less programs, load the loose JSON. The Provided*
+				// arrays own the data backing the FCatSchemaSet views, so nothing dangles.
+				if (Provider)
+				{
+					TArray<FCatDiscreteDataSchema>		ProvidedDiscrete;
+					TArray<FCatSoundfieldDataSchema>	ProvidedSoundfield;
+					TArray<FCatCompositeDataSchema>		ProvidedComposite;
+					if (Provider(ProvidedDiscrete, ProvidedSoundfield, ProvidedComposite))
+					{
+						const FCatSchemaSet ProvidedSchemas{ ProvidedDiscrete, ProvidedSoundfield, ProvidedComposite };
+						LoadedNames = RegisterCatSchemas(ProvidedSchemas);
+						UE_LOGF(LogMetaSound, Display, "EnsureChannelAgnosticDataSchemasLoaded: Loaded %d schemas from provider.", LoadedNames.Num());
+					}
 				}
 				else
 				{
-					LoadedNames = LoadChannelAgnosticDataSchemas(GetExperimentalPluginContentPath());
+					LoadedNames = LoadChannelAgnosticDataSchemas(GetSchemaContentPath());
 				}
 			}
 

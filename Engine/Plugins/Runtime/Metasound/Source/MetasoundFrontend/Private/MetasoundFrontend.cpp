@@ -241,14 +241,10 @@ class FMetasoundFrontendModule : public IModuleInterface
 			}
 		});
 
-		// Only register/unregister CAT types if the experimental plugin is enabled. 
-		if (IsExperimentalPluginEnabled())
-		{
-			RegisterDataType<FChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
-			RegisterDataType<FCompositeChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
-			RegisterDataType<FDiscreteChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
-			RegisterDataType<FSoundfieldChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
-		}
+		RegisterDataType<FChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
+		RegisterDataType<FCompositeChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
+		RegisterDataType<FDiscreteChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
+		RegisterDataType<FSoundfieldChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
 	}
 
 	virtual void ShutdownModule() override
@@ -268,14 +264,10 @@ class FMetasoundFrontendModule : public IModuleInterface
 		UnregisterNodeTemplate(FInputNodeTemplate::ClassName, FInputNodeTemplate::VersionNumber);
 		UnregisterNodeTemplate(FRerouteNodeTemplate::ClassName, FRerouteNodeTemplate::VersionNumber);
 
-		// Only register/unregister CAT types if the experimental plugin is enabled. 
-		if (IsExperimentalPluginEnabled())
-		{
-			UnregisterDataType<FChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
-			UnregisterDataType<FCompositeChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
-			UnregisterDataType<FDiscreteChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
-			UnregisterDataType<FSoundfieldChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
-		}
+		UnregisterDataType<FChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
+		UnregisterDataType<FCompositeChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
+		UnregisterDataType<FDiscreteChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
+		UnregisterDataType<FSoundfieldChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
 	}
 
 private:

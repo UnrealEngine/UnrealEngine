@@ -15,6 +15,8 @@
 #include "Input/Events.h"
 #include "InstancedStructDetails.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
+#include "Interfaces/MetasoundInputFormatInterfaces.h"
+#include "Interfaces/MetasoundOutputFormatInterfaces.h"
 #include "MetasoundAssetBase.h"
 #include "MetasoundBuilderSubsystem.h"
 #include "MetasoundDefaultLiteralCustomization.h"
@@ -37,7 +39,6 @@
 #include "PropertyRestriction.h"
 #include "SGraphPalette.h"
 #include "ScopedTransaction.h"
-#include "Interfaces/IPluginManager.h"
 #include "Sound/SoundWave.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateColor.h"
@@ -232,10 +233,10 @@ namespace Metasound::Editor
 		return BuildChildPath(RootClass, GET_MEMBER_NAME_CHECKED(FMetasoundFrontendClass, Metadata));
 	}
 	
-	static bool IsExperimentalPluginEnabled()
+	// CAT formats are offered on the same gate as CAT nodes.
+	static bool AreChannelAgnosticFormatsOffered()
 	{
-		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindEnabledPlugin(TEXT("MetasoundExperimental"));
-		return Plugin.IsValid();
+		return Frontend::IsNodeClassOffered(EMetasoundFrontendClassAccessFlags::Experimental);
 	}
 
 	void FMetasoundDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
@@ -370,7 +371,7 @@ namespace Metasound::Editor
 					const UEnum* OutputFormatEnum = StaticEnum<EMetaSoundOutputAudioFormat>();
 					check(OutputFormatEnum);
 
-					const bool bAllowExperimental = IsExperimentalPluginEnabled();
+					const bool bAllowExperimental = AreChannelAgnosticFormatsOffered();
 
 					// Build list of selectable values
 					OutputFormatOptions.Reset();
@@ -513,7 +514,7 @@ namespace Metasound::Editor
 				}
 
 				TSharedPtr<IPropertyHandle> OutputFormatChooser = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaSoundSource, ChannelAgnosticFormatChooser));
-				if (OutputFormatChooser.IsValid() && OutputFormatChooser->IsValidHandle() && IsExperimentalPluginEnabled())
+				if (OutputFormatChooser.IsValid() && OutputFormatChooser->IsValidHandle() && AreChannelAgnosticFormatsOffered())
 				{
 					if (MetaSoundSource.IsValid())
 					{
@@ -562,7 +563,7 @@ namespace Metasound::Editor
 
 				// Custom format name — visible only when ChannelAgnostic + Custom chooser.
 				TSharedPtr<IPropertyHandle> CustomFormatName = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaSoundSource, ChannelAgnosticCustomFormat));
-				if (CustomFormatName.IsValid() && CustomFormatName->IsValidHandle() && IsExperimentalPluginEnabled())
+				if (CustomFormatName.IsValid() && CustomFormatName->IsValidHandle() && AreChannelAgnosticFormatsOffered())
 				{
 					// Stop playback before format change and recreate analyzers after,
 					// matching the pattern used by OutputFormat and OutputFormatChooser.
@@ -1668,12 +1669,21 @@ namespace Metasound::Editor
 			const TSet<FMetasoundFrontendVersion>& InheritedInterfaces = Builder->GetBuilder().GetConstDocumentChecked().Interfaces;
 			Algo::TransformIf(InheritedInterfaces, ImplementedInterfaceNames, CanAddOrRemoveInterface, GetVersionName);
 
+			// CAT formats share the CAT nodes' gate. One already implemented stays listed above.
+			const bool bOfferChannelAgnosticFormats = AreChannelAgnosticFormatsOffered();
+			auto IsGatedInterface = [bOfferChannelAgnosticFormats](const FMetasoundFrontendVersion& Version)
+			{
+				return !bOfferChannelAgnosticFormats
+					&& (Version.Name == Engine::InputFormatChannelAgnosticInterface::GetVersion().Name
+						|| Version.Name == Engine::OutputFormatChannelAgnosticInterface::GetVersion().Name);
+			};
+
 			TArray<FMetasoundFrontendVersion> InterfaceVersions = Frontend::ISearchEngine::Get().FindAllInterfaceVersions();
 			for (const FMetasoundFrontendVersion& Version : InterfaceVersions)
 			{
 				if (!ImplementedInterfaceNames.Contains(Version.Name))
 				{
-					if (CanAddOrRemoveInterface(Version))
+					if (CanAddOrRemoveInterface(Version) && !IsGatedInterface(Version))
 					{
 						FString Name = Version.Name.ToString();
 						AddableInterfaceNames.Add(MakeShared<FString>(MoveTemp(Name)));

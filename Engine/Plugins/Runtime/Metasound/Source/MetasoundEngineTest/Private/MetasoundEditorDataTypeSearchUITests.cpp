@@ -23,6 +23,7 @@
 #include "MetasoundEnumConverterNode.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocument.h"
+#include "Misc/ScopedCVar.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendDocumentBuilderRegistry.h"
 #include "MetasoundFrontendLiteral.h"
@@ -480,6 +481,9 @@ TEST_CLASS_WITH_FLAGS(MetasoundEditorDataTypeSearchUITests, "Audio.Metasound.Edi
 	TEST_METHOD(PolymorphicNodes_StillAppearForTheDataTypesTheyAccept)
 	{
 		using namespace Metasound::Test::EditorDataTypeSearchUI;
+
+		// The palette offers the Experimental CAT nodes only with this set.
+		const FScopedCVar<bool> ShowExperimentalNodes(TEXT("au.MetaSound.Editor.ShowExperimentalNodes"), true, TEXT("DataTypeSearchUITests"));
 
 		ASSERT_THAT(IsTrue(bPolyTestNodeRegistered, TEXT("The polymorphic test node is registered")));
 		const TSharedPtr<Metasound::Editor::ISchemaQueryResult> Poly = FindPaletteQueryResult(Metasound::Test::PolyTestNode::NodeClassName);

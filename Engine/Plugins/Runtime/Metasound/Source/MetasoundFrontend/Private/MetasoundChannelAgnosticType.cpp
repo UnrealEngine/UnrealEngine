@@ -5,7 +5,6 @@
 #include "TypeFamily/TypeFamily.h"
 #include "TypeFamily/ChannelTypeFamily.h"
 #include "MetasoundPolymorphic.h"
-#include "Interfaces/IPluginManager.h"
 
 namespace Metasound
 {
@@ -132,8 +131,6 @@ namespace Metasound
 	static_assert(::Metasound::TInputNode<FChannelAgnosticType, EVertexAccessType::Reference>::bCanRegister);
 	static_assert(::Metasound::Frontend::TMetasoundDataTypeRegistration<FChannelAgnosticType>::bCanRegister);
 	
-	// Registering of data type is performed in module startup because it should
-	// only be registered if the MetaSoundExperimental plugin is enabled. 
 	DEFINE_METASOUND_DATA_TYPE(FChannelAgnosticType, "Cat"); 
 	REGISTER_METASOUND_POLY_TYPE(FChannelAgnosticType);
 
@@ -141,18 +138,12 @@ namespace Metasound
 	static_assert(CHasFactoryFunctionWithSettings<FSoundfieldChannelAgnosticType>);
 	static_assert(TLiteralTraits<FSoundfieldChannelAgnosticType>::bIsParsableFromAnyLiteralType);
 
-	// Registering of data type is performed in module startup because it should
-	// only be registered if the MetaSoundExperimental plugin is enabled. 
 	DEFINE_METASOUND_DATA_TYPE(FCompositeChannelAgnosticType, "Cat:Composite");
 	REGISTER_METASOUND_POLY_TYPE(FCompositeChannelAgnosticType);
 
-	// Registering of data type is performed in module startup because it should
-	// only be registered if the MetaSoundExperimental plugin is enabled. 
 	DEFINE_METASOUND_DATA_TYPE(FDiscreteChannelAgnosticType, "Cat:Discrete");
 	REGISTER_METASOUND_POLY_TYPE(FDiscreteChannelAgnosticType);
 
-	// Registering of data type is performed in module startup because it should
-	// only be registered if the MetaSoundExperimental plugin is enabled. 
 	DEFINE_METASOUND_DATA_TYPE(FSoundfieldChannelAgnosticType, "Cat:Soundfield");
 	REGISTER_METASOUND_POLY_TYPE(FSoundfieldChannelAgnosticType);
 	
@@ -172,7 +163,7 @@ namespace Metasound
 			// Prefer the data-driven JSON schemas — the single source of truth for the concrete
 			// CAT formats (Cat:Mono, Cat:Mono1Dot0, ...). Load them idempotently rather than
 			// hand-registering duplicates, so it doesn't matter whether the default format is
-			// first queried before or after the experimental module's StartupModule. (The
+			// first queried before or after MetasoundEngine's StartupModule. (The
 			// localization gather force-loads plugins and queries the default format early;
 			// hand-registering here AND loading the JSON later double-registered the same types
 			// and tripped the channel-type DefaultChild / bitmask asserts.)
@@ -231,11 +222,4 @@ namespace Metasound
 			}
 		}
 	}
-	
-	bool IsExperimentalPluginEnabled()
-	{
-		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindEnabledPlugin(TEXT("MetasoundExperimental"));
-		return Plugin.IsValid();
-	}
 }
-

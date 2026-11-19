@@ -2,7 +2,6 @@
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
 
 #include "IAudioParameterInterfaceRegistry.h"
-#include "Interfaces/IPluginManager.h"
 #include "Metasound.h"
 #include "MetasoundAudioBuffer.h"
 #include "MetasoundChannelAgnosticType.h"
@@ -530,17 +529,13 @@ namespace Metasound::Engine
 				}
 			};
 
-			// Only include CAT output format when MetasoundExperimental plugin is enabled.
-			if (IPluginManager::Get().FindEnabledPlugin(TEXT("MetasoundExperimental")))
+			Map.Add(EMetaSoundOutputAudioFormat::ChannelAgnostic,
 			{
-				Map.Add(EMetaSoundOutputAudioFormat::ChannelAgnostic,
+				OutputFormatChannelAgnosticInterface::GetVersion(),
 				{
-					OutputFormatChannelAgnosticInterface::GetVersion(),
-					{
-						OutputFormatChannelAgnosticInterface::Outputs::CatOut,
-					}
-				});
-			}
+					OutputFormatChannelAgnosticInterface::Outputs::CatOut,
+				}
+			});
 
 			return Map;
 		};

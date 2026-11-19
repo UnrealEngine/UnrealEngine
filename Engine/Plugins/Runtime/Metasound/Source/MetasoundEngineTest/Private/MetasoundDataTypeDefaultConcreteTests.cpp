@@ -4,7 +4,6 @@
 
 #include "CQTest.h"
 
-#include "Interfaces/IPluginManager.h"
 #include "MetasoundChannelAgnosticDataSchemas.h"
 #include "MetasoundChannelAgnosticType.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
@@ -26,12 +25,6 @@ namespace Metasound::Test::DataTypeDefaultConcreteTests
 		const Frontend::IDataTypeRegistryEntry* Entry = GetRegistry().FindDefaultConcreteDataType(InDataType);
 		PRAGMA_ENABLE_INTERNAL_WARNINGS
 		return Entry ? Entry->GetDataTypeInfo().DataTypeName : FName();
-	}
-
-	// The CAT data types only register when MetasoundExperimental is enabled.
-	static bool AreCatDataTypesAvailable()
-	{
-		return IPluginManager::Get().FindEnabledPlugin(TEXT("MetasoundExperimental")).IsValid();
 	}
 
 	static bool IsAbstract(FName InDataType)
@@ -63,10 +56,6 @@ TEST_CLASS(MetasoundDataTypeDefaultConcreteTests, "Audio.Metasound.DataTypeRegis
 
 		const FName FloatDataType = GetMetasoundDataTypeName<float>();
 		ASSERT_THAT(AreEqual(FloatDataType, FindDefaultConcrete(FloatDataType), TEXT("A data type that is not polymorphic")));
-		if (!AreCatDataTypesAvailable())
-		{
-			return;
-		}
 		ASSERT_THAT(AreEqual(FName("Cat:Stereo2Dot0"), FindDefaultConcrete("Cat:Stereo2Dot0"), TEXT("A concrete polymorphic data type")));
 	}
 
@@ -82,11 +71,6 @@ TEST_CLASS(MetasoundDataTypeDefaultConcreteTests, "Audio.Metasound.DataTypeRegis
 	{
 		using namespace Metasound::Test::DataTypeDefaultConcreteTests;
 
-		if (!AreCatDataTypesAvailable())
-		{
-			return;
-		}
-
 		ASSERT_THAT(IsTrue(IsAbstract("Cat:Stereo"), TEXT("Cat:Stereo is registered and abstract")));
 		ASSERT_THAT(AreEqual(FName("Cat:Stereo2Dot0"), FindDefaultConcrete("Cat:Stereo")));
 	}
@@ -94,11 +78,6 @@ TEST_CLASS(MetasoundDataTypeDefaultConcreteTests, "Audio.Metasound.DataTypeRegis
 	TEST_METHOD(AbstractDataTypeResolvesThroughAnAbstractDefaultChild)
 	{
 		using namespace Metasound::Test::DataTypeDefaultConcreteTests;
-
-		if (!AreCatDataTypesAvailable())
-		{
-			return;
-		}
 
 		ASSERT_THAT(IsTrue(IsAbstract("Cat:Surround") && IsAbstract("Cat:Surround7"), TEXT("Both levels are registered and abstract")));
 		ASSERT_THAT(AreEqual(FName("Cat:Surround7Dot1"), FindDefaultConcrete("Cat:Surround")));
@@ -109,11 +88,6 @@ TEST_CLASS(MetasoundDataTypeDefaultConcreteTests, "Audio.Metasound.DataTypeRegis
 	{
 		using namespace Metasound;
 		using namespace Metasound::Test::DataTypeDefaultConcreteTests;
-
-		if (!AreCatDataTypesAvailable())
-		{
-			return;
-		}
 
 		const FName RootDataType = GetMetasoundDataTypeName<FChannelAgnosticType>();
 		ASSERT_THAT(IsTrue(IsAbstract(RootDataType) && IsAbstract("Cat:Discrete"), TEXT("The root and Cat:Discrete are abstract")));
@@ -154,11 +128,6 @@ TEST_CLASS(MetasoundDataTypeDefaultConcreteTests, "Audio.Metasound.DataTypeRegis
 		using namespace Metasound::Test::DataTypeDefaultConcreteTests;
 
 		ASSERT_THAT(IsTrue(GetPolymorphicDefaultConcreteDataTypeName<float>().IsNone()));
-
-		if (!AreCatDataTypesAvailable())
-		{
-			return;
-		}
 
 		Frontend::FDataTypeRegistryInfo StereoInfo;
 		ASSERT_THAT(IsTrue(GetRegistry().GetDataTypeInfo("Cat:Stereo", StereoInfo)));

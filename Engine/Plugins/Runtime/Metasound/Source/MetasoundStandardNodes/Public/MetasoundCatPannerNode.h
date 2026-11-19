@@ -58,5 +58,5 @@ struct FMetaSoundCatPannerNodeConfiguration : public FMetaSoundFrontendNodeConfi
 namespace Metasound
 {
 	// Normalization utility.	
-	METASOUNDEXPERIMENTALRUNTIME_API float NormalizedAzimuthToDegrees(const float InNormalizedAzimuth);
+	METASOUNDSTANDARDNODES_API float NormalizedAzimuthToDegrees(const float InNormalizedAzimuth);
 }

@@ -14,8 +14,8 @@
  *
  * Run (editor target):
  *   UnrealEditor-Cmd <Project> -run=CatChannelSchemaMigration
- *       [-ContentPath=<dir with Schemas/ChannelAgnostic>] [-PackagePath=/MetasoundExperimental/...]
- * Both args default to the plugin's content dir / canonical asset path.
+ *       [-ContentPath=<dir with Schemas/ChannelAgnostic>] [-PackagePath=/Metasound/...]
+ * Both args default to the Metasound plugin's content dir / canonical asset path.
  */
 UCLASS()
 class UCatChannelSchemaMigrationCommandlet : public UCommandlet

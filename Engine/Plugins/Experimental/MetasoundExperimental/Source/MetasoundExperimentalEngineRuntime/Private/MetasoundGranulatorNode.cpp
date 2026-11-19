@@ -881,7 +881,7 @@ namespace Metasound
 		static FNodeClassMetadata GetNodeInfo()
 		{
 			using namespace GranulatorPrivate;
-			return FNodeClassMetadata
+			FNodeClassMetadata Metadata
 			{
 				FNodeClassName{ "Experimental", "GranulatorOperator", "" },
 				1, // Major version
@@ -893,6 +893,8 @@ namespace Metasound
 				MakeInterface(TEXT("Cat:Stereo1Dot0")),
 				{}
 			};
+			EnumAddFlags(Metadata.AccessFlags, Metasound::ENodeClassAccessFlags::Experimental);
+			return Metadata;
 		}
 	private:
 		TSharedPtr<const FGranulatorOperatorData> OperatorData;

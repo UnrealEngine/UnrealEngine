@@ -22,8 +22,8 @@
 // error and unchanged document on refusal, the restore of each connected node and its edges after a failed commit, and the retype of a
 // typed input whose edge is replaced. AddEdge itself stays strict and infers nothing. The probe configuration forces a failure after
 // the commit. It resolves a requested data type to another after the builder infers the edge, so the edge is invalid once the data types are
-// set. The CAT Make and Break configurations are private to the
-// MetasoundExperimental plugin, so the tests reach those nodes by class name and set them through the base configuration struct.
+// set. The CAT Make and Break configurations are private to
+// MetasoundStandardNodes, so the tests reach those nodes by class name and set them through the base configuration struct.
 
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 

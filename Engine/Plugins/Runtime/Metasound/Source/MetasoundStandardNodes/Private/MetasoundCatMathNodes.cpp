@@ -156,6 +156,7 @@ namespace Metasound
 				Info.DefaultInterface = GetVertexInterface();
 				Info.CategoryHierarchy = { NodeCategories::Math };
 				Info.Keywords = CatMathPrivate::GetMultiplyCatByFloatKeywords();
+				EnumAddFlags(Info.AccessFlags, Metasound::ENodeClassAccessFlags::Experimental);
 				return Info;
 			};
 			static const FNodeClassMetadata Info = Init();
@@ -351,6 +352,7 @@ namespace Metasound
 				Info.DefaultInterface = GetVertexInterface();
 				Info.CategoryHierarchy = { NodeCategories::Math };
 				Info.Keywords = CatMathPrivate::GetMultiplyCatKeywords();
+				EnumAddFlags(Info.AccessFlags, Metasound::ENodeClassAccessFlags::Experimental);
 				return Info;
 			};
 			static const FNodeClassMetadata Info = Init();

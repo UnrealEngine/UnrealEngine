@@ -186,7 +186,7 @@ namespace Metasound
 			(
 				FName(TEXT("CAT Mixer Node")),
 				METASOUND_LOCTEXT("Metasound_CatMixerNodeDisplayName", "CAT Mixer Node"),
-				METASOUND_LOCTEXT("Metasound_CatMixerNodeDescription", "CAT Mixer Node"),
+				METASOUND_LOCTEXT("Metasound_CatMixerNodeDescription", "Mixes audio inputs of any channel format"),
 				CatMixerPrivate::GetVertexInterface(1, DefaultOutputFormat)
 			);
 			return Metadata;
@@ -340,6 +340,7 @@ namespace Metasound
 				FNodeDisplayStyle{}
 			};
 
+			EnumAddFlags(Metadata.AccessFlags, Metasound::ENodeClassAccessFlags::Experimental);
 			return Metadata;
 		}
 	}; // class FCatMixerOperator

@@ -1,8 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "BufferTableLeverScope.h"
+#include "DSP/AudioBufferLifetime.h"
+#include "MetasoundChannelAgnosticType.h"
 #include "MetasoundDynamicOperatorTransactor.h"
 #include "MetasoundFrontendGraph.h"
 #include "MetasoundGenerator.h"
+#include "MetasoundPolymorphic.h"
 
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
 
@@ -46,7 +50,7 @@ namespace Metasound::Test::Generator::Dynamic
 			{
 				FGeneratorInitParams
 				{
-					.OperatorSettings = OperatorSettings,
+					.OperatorSettings = Generator.OperatorSettings,
 					.BuilderSettings = MoveTemp(BuilderSettings),
 					.Graph = MakeShared<FGraph>(Transactor.GetGraph()),
 					.Environment = Environment,
@@ -54,7 +58,7 @@ namespace Metasound::Test::Generator::Dynamic
 					.bBuildSynchronous = true,
 					.AssetPath = FTopLevelAssetPath { FName(), FName("TestMetaSoundGenerator") }
 				},
-				Transactor.CreateTransformQueue(OperatorSettings, Environment, nullptr) // Create transaction queue
+				Transactor.CreateTransformQueue(Generator.OperatorSettings, Environment, nullptr) // Create transaction queue
 			};
 
 			Generator.Init(MoveTemp(InitParams));
@@ -265,6 +269,71 @@ namespace Metasound::Test::Generator::Dynamic
 			UTEST_EQUAL("Output removal is the Removed type", LastChange.ChangeType, Metasound::EVertexInterfaceChangeType::Removed);
 		}
 		
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMetasoundGeneratorDynamicLeasesBufferTableTest,
+		"Audio.Metasound.Generator.Dynamic.LeasesBufferTable",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMetasoundGeneratorDynamicLeasesBufferTableTest::RunTest(const FString& Parameters)
+	{
+		const EngineTest::FScopedBufferTableLever Lever(0);
+		UTEST_TRUE("Found au.AudioBuffer.UseTable", Lever.IsValid());
+
+		FDynamicGeneratorBuilder GeneratorBuilder{ 48000, 480 };
+		for (int32 BlockIndex = 0; BlockIndex < 8; ++BlockIndex)
+		{
+			GeneratorBuilder.Execute();
+		}
+
+		const Audio::FAudioBufferTable* Table = GeneratorBuilder.Generator.GetBufferTable();
+		UTEST_NOT_NULL("A dynamic generator leases a table with tables off", Table);
+
+		// The cost of the lease when nothing uses CAT.
+		AddInfo(FString::Printf(TEXT("Table rows %d, frames %d, peak resident %d, materialized %d"),
+			Table->GetNumRows(), Table->GetNumFrames(), Table->GetPeakResidentRows(), Table->GetNumRowsMaterialized()));
+		UTEST_EQUAL("Without CAT nothing wrote a row", Table->GetNumRowsMaterialized(), 0);
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMetasoundGeneratorDynamicCatAddedLaterHasTableTest,
+		"Audio.Metasound.Generator.Dynamic.CatAddedLaterHasTable",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMetasoundGeneratorDynamicCatAddedLaterHasTableTest::RunTest(const FString& Parameters)
+	{
+		const EngineTest::FScopedBufferTableLever Lever(0);
+		UTEST_TRUE("Found au.AudioBuffer.UseTable", Lever.IsValid());
+
+		FDynamicGeneratorBuilder GeneratorBuilder{ 48000, 480 };
+		FVertexInterfaceData LatestInterfaceData;
+		GeneratorBuilder.Generator.OnVertexInterfaceDataUpdated.AddLambda([&LatestInterfaceData](FVertexInterfaceData VertexInterfaceData)
+		{
+			LatestInterfaceData = MoveTemp(VertexInterfaceData);
+		});
+		GeneratorBuilder.Execute();
+
+		// Added after the build, so the transactor makes this value from its own copy of the settings.
+		const FVertexName CatOutName = "CatOut";
+		UTEST_TRUE("Added a CAT output", GeneratorBuilder.AddOutput<FChannelAgnosticType>(CatOutName, FGuid::NewGuid()));
+		GeneratorBuilder.Execute();
+
+		const FAnyDataReference* CatRef = LatestInterfaceData.GetOutputs().FindDataReference(CatOutName);
+		UTEST_NOT_NULL("Vertex data contains the CAT output", CatRef);
+		UTEST_TRUE("The output holds a CAT value", IsCastable(CatRef->GetDataTypeName(), GetMetasoundDataTypeName<FChannelAgnosticType>()));
+		const FChannelAgnosticTypeReadRef Cat = CatRef->GetDataReadReference<FChannelAgnosticType>();
+		const Audio::FAudioBufferTable* Table = GeneratorBuilder.Generator.GetBufferTable();
+		UTEST_NOT_NULL("The generator leased a table", Table);
+
+		Audio::TStackAudioBufferHandles<> Handles;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		Cat->GatherHandlesForRead(Handles);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		UTEST_FALSE("The CAT value has channels", Handles.IsEmpty());
+		UTEST_EQUAL("The CAT value added to the live graph is bound to the generator's table", Handles[0]->GetTableId(), Table->GetTableId());
+
 		return true;
 	}
 }
