@@ -5449,12 +5449,11 @@ namespace Nanite
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, RWHitGroupContributions)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, RWInstanceExtraData)
 
-			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, InstanceGroupDescriptors)
-			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, InstanceDescriptors)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, PersistentRecords)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, PersistentGroups)
 
 			SHADER_PARAMETER(uint32, MaxNumInstances)
 			SHADER_PARAMETER(uint32, NumGroups)
-			SHADER_PARAMETER(uint32, NumInstanceDescriptors)
 			SHADER_PARAMETER(uint32, BaseOutputInstanceIndex)
 
 			SHADER_PARAMETER(FVector3f, PreViewTranslationHigh)
@@ -5507,6 +5506,7 @@ namespace Nanite
 			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 			OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
 			OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
+			OutEnvironment.SetDefine(TEXT("PERSISTENT_RECORDS"), 1);
 
 			// Force DXC to avoid shader reflection issues.
 			OutEnvironment.CompilerFlags.Add(CFLAG_ForceDXC);
@@ -5560,8 +5560,8 @@ namespace Nanite
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, RWHitGroupContributions)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, RWInstanceExtraData)
 
-			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, InstanceGroupDescriptors)
-			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, InstanceDescriptors)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, PersistentRecords)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, PersistentGroups)
 
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, AssemblyInstanceRuns)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, AssemblyInstanceRunAllocator)
@@ -5604,6 +5604,7 @@ namespace Nanite
 			OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
 			OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
 			OutEnvironment.SetDefine(TEXT("APPEND_ASSEMBLY_INSTANCES"), 1);
+			OutEnvironment.SetDefine(TEXT("PERSISTENT_RECORDS"), 1);
 
 			// Force DXC to avoid shader reflection issues.
 			OutEnvironment.CompilerFlags.Add(CFLAG_ForceDXC);
@@ -5672,26 +5673,21 @@ namespace Nanite
 		check(GetRayTracingMode() == ERayTracingMode::CLAS);
 		check(Params.GPUScene != nullptr);
 
-		// Nanite instances always come from GPUScene, so this stream has no CPU section and no transforms to upload.
-		check(StreamData.NumCPUInstanceDescriptors == 0 && StreamData.NumTransformsToUpload == 0);
+		// Nanite ray tracing instances are all cached, so they are written from their persistent records through the stream's groups.
+		const uint32 NumGroups = StreamData.PersistentInstanceGroups.Num();
 
-		if (StreamData.NumGPUInstanceDescriptors == 0)
+		if (NumGroups == 0)
 		{
 			return;
 		}
 
+		check(Params.PersistentRecordsBuffer != nullptr);
+
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
-		FRDGUploadData<FRayTracingInstanceGroup> InstanceGroupUploadData(GraphBuilder, StreamData.NumGPUInstanceGroups);
-		FRDGUploadData<FRayTracingInstanceDescriptor> InstanceUploadData(GraphBuilder, StreamData.NumGPUInstanceDescriptors);
-
-		GraphBuilder.AddSetupTask([&StreamData, InstanceGroupUploadData, InstanceUploadData]()
-			{
-				FillRayTracingInstanceUploadBuffer(StreamData, InstanceGroupUploadData, InstanceUploadData, {});
-			});
-
-		FRDGBufferRef InstanceGroupBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.InstanceGroupBuffer"), InstanceGroupUploadData);
-		FRDGBufferRef InstanceBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.InstanceBuffer"), InstanceUploadData);
+		// The stream data outlives graph execution, so the groups are uploaded without a copy.
+		FRDGBufferSRVRef PersistentRecordsSRV = GraphBuilder.CreateSRV(Params.PersistentRecordsBuffer);
+		FRDGBufferSRVRef PersistentGroupsSRV = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.PersistentInstanceGroups"), StreamData.PersistentInstanceGroups, ERDGInitialDataFlags::NoCopy));
 
 		const FDFVector3 PreViewTranslation(StreamData.PreViewTranslation);
 
@@ -5727,12 +5723,11 @@ namespace Nanite
 			PassParameters->RWHitGroupContributions = Params.HitGroupContributionsUAV;
 			PassParameters->RWInstanceExtraData = Params.InstanceExtraDataUAV;
 
-			PassParameters->InstanceGroupDescriptors = GraphBuilder.CreateSRV(InstanceGroupBuffer);
-			PassParameters->InstanceDescriptors = GraphBuilder.CreateSRV(InstanceBuffer);
+			PassParameters->PersistentRecords = PersistentRecordsSRV;
+			PassParameters->PersistentGroups = PersistentGroupsSRV;
 
 			PassParameters->MaxNumInstances = Params.MaxNumInstances;
-			PassParameters->NumGroups = StreamData.NumGPUInstanceGroups;
-			PassParameters->NumInstanceDescriptors = StreamData.NumGPUInstanceDescriptors;
+			PassParameters->NumGroups = NumGroups;
 			PassParameters->BaseOutputInstanceIndex = Params.BaseOutputInstanceIndex;
 
 			PassParameters->PreViewTranslationHigh = PreViewTranslation.High;
@@ -5783,7 +5778,7 @@ namespace Nanite
 
 			auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingBuildInstanceBufferCS>(PermutationVector);
 
-			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(StreamData.NumGPUInstanceGroups);
+			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(NumGroups);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
@@ -5832,8 +5827,8 @@ namespace Nanite
 			PassParameters->RWHitGroupContributions = Params.HitGroupContributionsUAV;
 			PassParameters->RWInstanceExtraData = Params.InstanceExtraDataUAV;
 
-			PassParameters->InstanceGroupDescriptors = GraphBuilder.CreateSRV(InstanceGroupBuffer);
-			PassParameters->InstanceDescriptors = GraphBuilder.CreateSRV(InstanceBuffer);
+			PassParameters->PersistentRecords = PersistentRecordsSRV;
+			PassParameters->PersistentGroups = PersistentGroupsSRV;
 
 			PassParameters->AssemblyInstanceRuns = GraphBuilder.CreateSRV(AssemblyInstanceRunBuffer);
 			PassParameters->AssemblyInstanceRunAllocator = GraphBuilder.CreateSRV(AssemblyInstanceRunAllocatorBuffer);

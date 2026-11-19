@@ -130,6 +130,12 @@ struct FRayTracingInstanceStreamData
 // Computes the upload buffer layout for the visible instances of one stream.
 void BuildRayTracingInstanceStreamData(FRayTracingInstanceStreamInitializer Initializer, FRayTracingInstanceStreamData& OutData);
 
+// Builds the persistent instance groups of the Nanite ray tracing stream, whose visible instances all have a persistent record and whose geometry is resolved on the GPU.
+// MultiTransformMask marks the records with NumTransforms != 1.
+// Initializer.PersistentRecords must be unset: Nanite geometries are resolved on the GPU rather than through a FRayTracingGeometryTable,
+// so only the MultiTransformMask part of the records applies and it is passed directly.
+void BuildRayTracingNaniteInstanceStreamData(FRayTracingInstanceStreamInitializer Initializer, const TBitArray<>& MultiTransformMask, FRayTracingInstanceStreamData& OutData);
+
 // Fills the upload buffers described by Data with instance descriptors. Transforms of CPU instances are copied to OutTransformData.
 void FillRayTracingInstanceUploadBuffer(
 	const FRayTracingInstanceStreamData& Data,

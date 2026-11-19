@@ -180,23 +180,13 @@ void NaniteRayTracingBuildInstanceBufferCS(uint GroupThreadIndex : SV_GroupIndex
 		return;
 	}
 
-	const FRayTracingInstanceGroupDesc Group = LoadRayTracingInstanceGroup(GroupIndex);
+	FRayTracingInstanceDescriptor InputDesc;
 
-	uint InstanceDescIndex = Group.BaseInstanceDescriptorIndex;
-
-	if (!Group.bIsRLEPacked)
-	{
-		InstanceDescIndex += GroupThreadIndex;
-	}
-
-	if (InstanceDescIndex >= NumInstanceDescriptors)
+	if (!LoadPersistentRayTracingInstance(GroupIndex, GroupThreadIndex, InputDesc))
 	{
 		return;
 	}
 
-	FRayTracingInstanceDescriptor InputDesc = InstanceDescriptors[InstanceDescIndex];
-
-	ApplyRayTracingInstanceGroupOffset(InputDesc, Group, GroupThreadIndex);
 	ApplyOutputDescriptorOffset(InputDesc);
 
 	FInstanceSceneData InstanceSceneData = GetInstanceSceneData(InputDesc.GPUSceneInstanceOrTransformIndex);
@@ -277,20 +267,10 @@ void NaniteRayTracingAppendAssemblyInstancesCS(uint GroupThreadIndex : SV_GroupI
 		return;
 	}
 
-	const FRayTracingInstanceGroupDesc Group = LoadRayTracingInstanceGroup(Run.SourceGroupIndex);
-
-	uint InstanceDescIndex = Group.BaseInstanceDescriptorIndex;
-
-	if (!Group.bIsRLEPacked)
-	{
-		InstanceDescIndex += Run.SourceGroupThreadIndex;
-	}
-
-	FRayTracingInstanceDescriptor InputDesc = InstanceDescriptors[InstanceDescIndex];
-
 	// Recover the descriptor the emitting thread saw.
 	// The output slot it carries is unused here because appended instances have no CPU assigned slot.
-	ApplyRayTracingInstanceGroupOffset(InputDesc, Group, Run.SourceGroupThreadIndex);
+	FRayTracingInstanceDescriptor InputDesc;
+	LoadPersistentRayTracingInstance(Run.SourceGroupIndex, Run.SourceGroupThreadIndex, InputDesc);
 
 	const uint BLASIndex = Run.BaseBLASIndex + GroupThreadIndex;
 
