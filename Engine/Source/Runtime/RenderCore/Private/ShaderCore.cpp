@@ -2695,7 +2695,7 @@ inline bool CommentStripNeedsHandling(TCHAR C)
 
 inline int NewlineCharCount(TCHAR First, TCHAR Second)
 {
-	return ((First + Second) == TEXT('\r') + TEXT('\n')) ? 2 : 1;
+	return (First == TEXT('\r') && Second == TEXT('\n')) ? 2 : 1;
 }
 
 // Given an FString containing the contents of a shader source file, populates the given array with contents of
@@ -2741,37 +2741,37 @@ void ShaderConvertAndStripComments(const FString& ShaderSource, TArray<ANSICHAR>
 		int32 SlashMask = _mm_movemask_epi8(_mm_cmpeq_epi8(CurrentWord, CharSlash));
 		int32 StarMask = _mm_movemask_epi8(_mm_cmpeq_epi8(CurrentWord, CharStar));
 
-		// If we encounter a carriage return, fall back to slower single character path that handles CR/LF combos
-		if (CRMask)
-		{
-			// Go back one character if first character in current word is CR, and previous character was LF, so
-			// the single character parser can treat it as a newline pair.
-			if ((CRMask & 1) && (Current > Start) && *(Current - 1) == '\n')
-			{
-				Current--;
-				CurrentOut--;
-			}
-			break;
-		}
-
 		// Echo the current word
 		_mm_storeu_si128((__m128i*)CurrentOut, CurrentWord);
 
 		// Check if there is a comment start, meaning a slash followed by slash or star, which we can detect by shifting right
 		// a mask containing both slash and star, and seeing if that overlaps with a slash.
 		int32 CommentStartMask = SlashMask & ((SlashMask | StarMask) >> 1);
-		if (!CommentStartMask)
+
+		// The echoed word is only valid up to the first CR or comment start
+		int32 StopMask = CRMask | CommentStartMask;
+		if (!StopMask)
 		{
-			// If no potential comment start, advance 15 characters and parse again
+			// If neither, advance 15 characters and parse again
 			CurrentOut += 15;
 			Current += 15;
 			continue;
 		}
 
-		// Advance input to contents of comment, output to end of non-comment characters
-		int32 CommentOffset = _tzcnt_u32(CommentStartMask);
-		Current += CommentOffset + 2;
-		CurrentOut += CommentOffset;
+		int32 StopOffset = _tzcnt_u32(StopMask);
+		Current += StopOffset;
+		CurrentOut += StopOffset;
+
+		if (*Current == '\r')
+		{
+			// CR or CRLF becomes a single LF
+			*CurrentOut++ = '\n';
+			Current += NewlineCharCount(Current[0], Current[1]);
+			continue;
+		}
+
+		// Advance input to contents of comment
+		Current += 2;
 
 		if (*(Current - 1) == '/')
 		{
@@ -2784,9 +2784,7 @@ void ShaderConvertAndStripComments(const FString& ShaderSource, TArray<ANSICHAR>
 				Second8 = _mm_loadu_si128((const __m128i*)(Current + 8));
 				CurrentWord = _mm_packus_epi16(First8, Second8);
 
-				CRMask = _mm_movemask_epi8(_mm_cmpeq_epi8(CurrentWord, CharCR));
-				int32 LFMask = _mm_movemask_epi8(_mm_cmpeq_epi8(CurrentWord, CharLF));
-				int32 EitherMask = CRMask | LFMask;
+				int32 EitherMask = _mm_movemask_epi8(_mm_or_si128(_mm_cmpeq_epi8(CurrentWord, CharCR), _mm_cmpeq_epi8(CurrentWord, CharLF)));
 				if (EitherMask)
 				{
 					int32 NewlineOffset = _tzcnt_u32(EitherMask);
@@ -2805,12 +2803,6 @@ void ShaderConvertAndStripComments(const FString& ShaderSource, TArray<ANSICHAR>
 				// Ran out of input buffer we can safely scan with SSE -- resume comment parsing in single character parser.
 				goto SingleLineCommentParse;
 			}
-			if (CRMask)
-			{
-				// Hit a CR.  Stop and fall back to single character parser.  Note that we don't need to worry about rewinding for
-				// a newline pair here, because we stop on either that's encountered first, so we haven't emitted a newline yet.
-				break;
-			}
 		}
 		else
 		{
@@ -2823,33 +2815,24 @@ void ShaderConvertAndStripComments(const FString& ShaderSource, TArray<ANSICHAR>
 				Second8 = _mm_loadu_si128((const __m128i*)(Current + 8));
 				CurrentWord = _mm_packus_epi16(First8, Second8);
 
-				// Fall back to single character parsing if we hit a CR
 				CRMask = _mm_movemask_epi8(_mm_cmpeq_epi8(CurrentWord, CharCR));
-				if (CRMask)
-				{
-					// Go back one character if this is the first CR, and previous character was LF
-					if ((CRMask & 1) && (Current > Start) && *(Current - 1) == '\n')
-					{
-						Current--;
-						CurrentOut--;
-					}
-					goto MultiLineCommentParse;
-				}
-
 				StarMask = _mm_movemask_epi8(_mm_cmpeq_epi8(CurrentWord, CharStar));
 				SlashMask = _mm_movemask_epi8(_mm_cmpeq_epi8(CurrentWord, CharSlash));
 				int32 LFMask = _mm_movemask_epi8(_mm_cmpeq_epi8(CurrentWord, CharLF));
+
+				// One newline per LF, plus one per CR that isn't the first half of a CRLF pair
+				int32 NewlineMask = LFMask | (CRMask & ~(LFMask >> 1));
 
 				int32 CommentEndMask = StarMask & (SlashMask >> 1);
 				if (CommentEndMask)
 				{
 					// Process any newlines before the comment end
 					int32 CommentEndOffset = _tzcnt_u32(CommentEndMask);
-					LFMask &= (0xffff >> (16 - CommentEndOffset));
-					if (LFMask)
+					NewlineMask &= (0xffff >> (16 - CommentEndOffset));
+					if (NewlineMask)
 					{
 						_mm_storeu_si128((__m128i*)CurrentOut, CharLF);
-						CurrentOut += _mm_popcnt_u32(LFMask);
+						CurrentOut += _mm_popcnt_u32(NewlineMask);
 					}
 					Current += CommentEndOffset + 2;
 					bFoundEnd = true;
@@ -2858,11 +2841,11 @@ void ShaderConvertAndStripComments(const FString& ShaderSource, TArray<ANSICHAR>
 				else
 				{
 					// No comment end -- process any newlines in the first 15 characters and continue
-					LFMask &= 0x7fff;
-					if (LFMask)
+					NewlineMask &= 0x7fff;
+					if (NewlineMask)
 					{
 						_mm_storeu_si128((__m128i*)CurrentOut, CharLF);
-						CurrentOut += _mm_popcnt_u32(LFMask);
+						CurrentOut += _mm_popcnt_u32(NewlineMask);
 					}
 					Current += 15;
 				}
