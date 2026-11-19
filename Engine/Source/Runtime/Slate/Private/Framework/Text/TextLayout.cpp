@@ -206,7 +206,11 @@ FTextLayout::FLineViewIterator::~FLineViewIterator()
 
 	TextLayout.UpdateTextLayoutHeight();
 #if WITH_SLATE_DEBUGGING
-	ensure(TextLayout.ValidateLineLayout());
+	// The fix-up passes rewrite offsets across the whole layout, so validate all of it after one ran.
+	// Otherwise the iterator only walked existing views and changed nothing, so checking that range is enough;
+	// validating every line on each idle update is slow for huge documents.
+	const bool bRanFixUpPass = bNeedDeferredBackwardAdjustment || bNeedDeferredForwardAdjustment;
+	ensure(bRanFixUpPass ? TextLayout.ValidateLineLayout() : TextLayout.ValidateLineLayout(SmallestLineViewIndex, BiggestLineViewIndex));
 #endif
 }
 

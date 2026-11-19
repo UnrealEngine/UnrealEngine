@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Framework/Text/SlateTextLayout.h"
+#include "Algo/BinarySearch.h"
 #include "Framework/Text/SlateAsyncFontLoadingTypes.h"
 #include "Rendering/DrawElements.h"
 #include "Fonts/FontCache.h"
@@ -148,7 +149,32 @@ int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 		}
 	}
 
-	for (int32 LineIndex = 0; LineIndex < LineToDisplayNum; ++LineIndex)
+	// A lazy layout keeps every line view it has generated, not only the visible ones (see FTextLayout::UpdateIfNeeded).
+	// Line views are sorted by offset, so only visit the range that can intersect MyCullingRect. That rect can extend past
+	// AllottedGeometry under inherited clipping, so derive the range from it rather than from the local size. This needs a
+	// render transform whose vertical axis doesn't depend on X; otherwise visit every line and let IsAtLeastPartiallyVisible cull.
+	int32 FirstLineIndexToDisplay = 0;
+	const FSlateRenderTransform& RenderTransform = AllottedGeometry.GetAccumulatedRenderTransform();
+	float RenderScaleX, RenderShearXToY, RenderShearYToX, RenderScaleY;
+	RenderTransform.GetMatrix().GetMatrix(RenderScaleX, RenderShearXToY, RenderShearYToX, RenderScaleY);
+	if (bLazyViewGeneration && RenderShearXToY == 0.f && RenderScaleY != 0.f)
+	{
+		const float CullingLocalTop = (MyCullingRect.Top - RenderTransform.GetTranslation().Y) / RenderScaleY;
+		const float CullingLocalBottom = (MyCullingRect.Bottom - RenderTransform.GetTranslation().Y) / RenderScaleY;
+		// Pad by a layout unit so float rounding can only widen the range; the per-line check below stays authoritative.
+		const float ContentSpaceViewTop = FMath::Min(CullingLocalTop, CullingLocalBottom) * AllottedGeometry.Scale - VerticalDisplayOffset - 1.f;
+		const float ContentSpaceViewBottom = FMath::Max(CullingLocalTop, CullingLocalBottom) * AllottedGeometry.Scale - VerticalDisplayOffset + 1.f;
+		const TConstArrayView<FLineView> CandidateLineViews(LineViews.GetData(), LineToDisplayNum);
+		FirstLineIndexToDisplay = Algo::LowerBoundBy(CandidateLineViews, ContentSpaceViewTop, &FLineView::GetBottomOffset);
+		const int32 VisibleLineToDisplayNum = Algo::UpperBoundBy(CandidateLineViews, ContentSpaceViewBottom, &FLineView::OffsetY);
+		if (bReportCulledContent && (FirstLineIndexToDisplay > 0 || VisibleLineToDisplayNum < LineToDisplayNum))
+		{
+			OutDrawElements.NotifyContentCulledInOnPaint();
+		}
+		LineToDisplayNum = VisibleLineToDisplayNum;
+	}
+
+	for (int32 LineIndex = FirstLineIndexToDisplay; LineIndex < LineToDisplayNum; ++LineIndex)
 	{
 		const FTextLayout::FLineView& LineView = LineViews[LineIndex];
 		ETextOverflowPolicy LineOverflowPolicy = OverflowPolicy;
