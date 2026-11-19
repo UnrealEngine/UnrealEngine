@@ -1125,6 +1125,31 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			TestEqual(TEXT("Node count after removal"), Scripting->GetGraphInfo(Object).Nodes.Num(), 1);
 		});
 
+		It(TEXT("refuses a second base Object node, as the graph editor's context menu does, but adds Child Object nodes"), [this]()
+		{
+			UCustomizableObject* Object = CreateObject(TEXT("CO_SecondBaseNode"));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:NodeType] The graph already has a base Object node"));
+			const FCustomizableObjectScriptingNodeInfo SecondBaseNode = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeObject"), {}, FVector2D::ZeroVector);
+			TestTrue(TEXT("Second base Object node refused"), SecondBaseNode.Name.IsEmpty());
+			const FCustomizableObjectScriptingGraphInfo GraphInfo = Scripting->GetGraphInfo(Object);
+			TestEqual(TEXT("Only the base node"), GraphInfo.Nodes.Num(), 1);
+
+			const FCustomizableObjectScriptingNodeInfo ChildNode = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeObjectChild"), {}, FVector2D::ZeroVector);
+			TestFalse(TEXT("Child Object node added"), ChildNode.Name.IsEmpty());
+		});
+
+		It(TEXT("refuses an external node without the operation or type it stands for, which the context menu always sets"), [this]()
+		{
+			UCustomizableObject* Object = CreateObject(TEXT("CO_ExternalNode"));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:NodeType] A 'UCONodeExternalOperation' node needs the operation or type it stands for"));
+			const FCustomizableObjectScriptingNodeInfo Node = Scripting->AddNode(Object, TEXT("UCONodeExternalOperation"), {}, FVector2D::ZeroVector);
+			TestTrue(TEXT("External Operation node refused"), Node.Name.IsEmpty());
+			const FCustomizableObjectScriptingGraphInfo GraphInfo = Scripting->GetGraphInfo(Object);
+			TestEqual(TEXT("Only the base node"), GraphInfo.Nodes.Num(), 1);
+		});
+
 		It(TEXT("removes several nodes and their links as one undo step, as the graph editor's Delete command does"), [this]()
 		{
 			UCustomizableObject* Object = CreateObject(TEXT("CO_RemoveNodes"));

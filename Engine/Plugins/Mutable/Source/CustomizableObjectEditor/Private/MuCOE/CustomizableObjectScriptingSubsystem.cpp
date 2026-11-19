@@ -4514,6 +4514,18 @@ FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::AddN
 		return {};
 	}
 
+	// As the graph editor's context menu does: it only offers a base Object node to a graph without one
+	const UCustomizableObjectNode* NodeDefaults = GetDefault<UCustomizableObjectNode>(NodeClass);
+	const UCustomizableObjectNodeObject* ObjectNodeDefaults = Cast<UCustomizableObjectNodeObject>(NodeDefaults);
+	if (ObjectNodeDefaults && ObjectNodeDefaults->bIsBase)
+	{
+		if (const UCustomizableObjectNodeObject* BaseNode = FindBaseObjectNode(Graph))
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("NodeType"), FString::Printf(TEXT("The graph already has a base Object node, '%s': a graph has only one."), *BaseNode->GetName()));
+			return {};
+		}
+	}
+
 	// The values are set on the template, before the node builds its pins from them, as the context menu does (e.g. a switch's pin type)
 	UCustomizableObjectNode* Template = NewObject<UCustomizableObjectNode>(GetTransientPackage(), NodeClass);
 	FPropertyValues Values;
@@ -4526,6 +4538,13 @@ FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::AddN
 	for (const TPair<FProperty*, FDefaultConstructedPropertyElement>& Value : Values)
 	{
 		Value.Key->CopyCompleteValue(Value.Key->ContainerPtrToValuePtr<void>(Template), Value.Value.GetObjAddress());
+	}
+
+	// As the graph editor's context menu does: it only offers external nodes with the operation or type they stand for
+	if (!Template->IsLoaded())
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("NodeType"), FString::Printf(TEXT("A '%s' node needs the operation or type it stands for, which the graph editor's context menu sets: it cannot be added without one."), *NodeType));
+		return {};
 	}
 
 	const FScopedTransaction Transaction(LOCTEXT("AddNode", "Add Node"));

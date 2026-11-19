@@ -304,7 +304,9 @@ public:
 	/**
 	 * Adds a node.
 	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
-	 * @param NodeType Node type from ListNodeTypes, e.g. "UCustomizableObjectNodeFloatParameter".
+	 * @param NodeType Node type from ListNodeTypes, e.g. "UCustomizableObjectNodeFloatParameter". A graph has one base
+	 *                 Object node (UCustomizableObjectNodeObject): another one is refused. An external node needs the operation
+	 *                 or type it stands for, e.g. a UCONodeExternalTypeParameter's DefaultValue.
 	 * @param Properties Property name to value, set before the node builds its pins (e.g. a switch's pin type), as the
 	 *                   graph editor's context menu does. Nothing is added if any property cannot be set.
 	 *                   A value cannot reference an object private to another package (e.g. a subobject of another
