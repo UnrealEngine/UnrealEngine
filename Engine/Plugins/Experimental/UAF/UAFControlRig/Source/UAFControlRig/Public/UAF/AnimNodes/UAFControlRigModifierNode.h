@@ -26,9 +26,9 @@ namespace UE::UAF
 	 *
 	 * Anim node to run a Control Rig asset that modifies the pose reaching it.
 	 *
-	 * Only a rig that UE::UAF::ControlRig::GetControlRigKind reports as a Modifier belongs here. That is
-	 * mostly a rig with a Backwards Solve event, the mark of a rig authored to sit on top of an incoming pose,
-	 * but GetControlRigKind has other cases too. A rig that produces a full pose belongs in FUAFControlRigDesc.
+	 * Meant for a rig that modifies the incoming pose. UE::UAF::ControlRig::GetControlRigKind guesses this,
+	 * mostly from a Backwards Solve event, the mark of a rig authored to sit on top of an incoming pose, and
+	 * UAF.ControlRig.EnforceRigKind enforces it. A rig that produces a full pose belongs in FUAFControlRigDesc.
 	 *
 	 * The overlay base fades the rig in and out with a full pose blend, so the rig's contribution has a
 	 * weight. DisabledMode defaults to EvaluateAndDiscard here, unlike the base: a rig with simulation or

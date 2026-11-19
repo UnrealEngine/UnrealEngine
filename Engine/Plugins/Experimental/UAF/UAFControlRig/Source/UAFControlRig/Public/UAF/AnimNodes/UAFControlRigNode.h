@@ -31,7 +31,8 @@ namespace UE::UAF
 	 * Anim node to run a Control Rig asset that produces a full pose.
 	 *
 	 * This node has no input pin. A rig that modifies an incoming pose belongs in
-	 * FUAFControlRigModifierDesc instead, and UE::UAF::ControlRig::GetControlRigKind tells the two apart.
+	 * FUAFControlRigModifierDesc instead. UE::UAF::ControlRig::GetControlRigKind guesses which kind a rig is,
+	 * and UAF.ControlRig.EnforceRigKind enforces it.
 	 *
 	 * CRITICAL NOTE: To handle a ControlRig asset that isn't yet loaded in the editor, we defer the refresh (see below).
 	 *                It means that while this type can be safely copied and moved, it cannot be trivially relocated via
