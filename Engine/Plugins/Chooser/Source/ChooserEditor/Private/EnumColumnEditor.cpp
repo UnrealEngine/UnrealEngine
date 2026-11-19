@@ -166,15 +166,7 @@ TSharedRef<SWidget> CreateEnumColumnWidget(UChooserTable* Chooser, FChooserColum
 
 						if (EnumColumn->RowValues.IsValidIndex(Row))
 						{
-							EnumColumn->RowValues[Row].Value = static_cast<uint8>(Value);
-
-							if (EnumColumn->InputValue.IsValid())
-							{
-								if (const UEnum* Enum = EnumColumn->InputValue.Get<FChooserParameterEnumBase>().GetEnum())
-								{
-									EnumColumn->RowValues[Row].ValueName = Enum->GetNameByValue(Value);
-								}
-							}
+							EnumColumn->SetValue(static_cast<uint8>(Value), Row);
 						}
 						Chooser->PostEditChange();
 					})
