@@ -692,6 +692,7 @@ bool FSystemReference::RunEventByName_Internal(FName InEventName, float InDeltaT
 		return false;
 	}
 
+	Ptr->ApplyPendingTransforms();
 	Ptr->RunScriptEventByName(InEventName, InDeltaTime, InArguments);
 	return true;
 }
