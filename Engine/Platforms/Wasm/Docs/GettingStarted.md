@@ -85,7 +85,9 @@ stays in the engine for testing:
   `?args=`) on a stage cooked for it.
 - It needs `subgroups`, `clip-distances`, `texture-formats-tier2` and `rg11b10ufloat-renderable`, at least 16 storage
   buffers and 8 storage textures per shader stage. On a device without them the engine logs
-  `-WebGPUSM5: the device lacks ...` and runs a preview tier. Medium is the only quality level tried on it.
+  `-WebGPUSM5: the device lacks ...` and runs a preview tier. The page also needs `dual-source-blending` before it starts
+  the tier (its blended passes write a second blend source); without it the page starts the next tier. Medium is the only
+  quality level tried on it.
 - In a Linux browser (Android and ChromeOS are not Linux here) it runs only for a test that passes `-WebGPUSM5` in a
   Development `?args=` (`?tier=desktop&args=-WebGPUSM5`): Chrome on Linux (NVIDIA L4, Vulkan) spent about 1.3 ms of its GPU
   process on each indirect compute dispatch, which halved the tier's frame rate. Otherwise the page picks a preview tier
