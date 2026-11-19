@@ -55,14 +55,6 @@ THIRD_PARTY_INCLUDES_END
 	#define GDK_PROTOCOL_NEED_CMDLINE_URI PLATFORM_WINDOWS
 #endif
 
-// RegisterGameInviteReceivedDelegate/UnregisterGameInviteReceivedDelegate are deprecated and disabled by default:
-// a listener registered directly via XGameActivationRegisterForEvent (e.g. OnlineSubsystemGDK) already handles
-// invites independently, and this delegate cannot distinguish PendingGameInvite from AcceptedGameInvite. Define
-// this to 1 if your project still needs it.
-#if !defined(GDK_ENABLE_LEGACY_INVITE_DELEGATE)
-	#define GDK_ENABLE_LEGACY_INVITE_DELEGATE 0
-#endif
-
 static TAutoConsoleVariable<FString> CVarGDKDefaultGamertagComponent(
 	TEXT("GDK.DefaultGamertagComponent"),
 	"Classic",
@@ -171,10 +163,8 @@ private:
 	FTSTicker::FDelegateHandle ProtocolActivationTickerHandle;
 	TMap<FString,FString> UriActivationProtocols;
 	TOptional<XTaskQueueRegistrationToken> GameActivationRegistrationToken;
-#if GDK_ENABLE_LEGACY_INVITE_DELEGATE
 	FGDKOnGameInviteReceived OnGameInviteReceivedDelegate;
 	FString LastGameInviteRecivedUri;
-#endif //GDK_ENABLE_LEGACY_INVITE_DELEGATE
 
 
 	XDisplayTimeoutDeferralHandle TimeoutDeferralHandle = nullptr;
@@ -1048,8 +1038,6 @@ void FGDKRuntimeModule::OnGameActivationCallback( void* Context, const XGameActi
 		}
 		break;
 
-#if GDK_ENABLE_LEGACY_INVITE_DELEGATE
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		case XGameActivationType::PendingGameInvite:
 		{
 			XGameActivationAcceptPendingInvite(ActivationInfo->inviteUri);
@@ -1058,19 +1046,22 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 		case XGameActivationType::AcceptedGameInvite:
 		{
-			// cache the Uri for a delegate that registers later, and broadcast now if one's already bound
-			RuntimeModule->LastGameInviteRecivedUri = UTF8_TO_TCHAR(ActivationInfo->inviteUri);
-			if (RuntimeModule->OnGameInviteReceivedDelegate.IsBound())
+			// GDKRuntime is the only XGameActivation registration for invites: the invite the game was launched with can be
+			// delivered only to the first registration, before listeners such as OnlineSubsystemGDK have bound.
+			// Keep it until the next RegisterGameInviteReceivedDelegate in that case.
+			ExecuteOnGameThread( UE_SOURCE_LOCATION, [RuntimeModule, Uri = FString(UTF8_TO_TCHAR(ActivationInfo->inviteUri))]()
 			{
-				ExecuteOnGameThread( UE_SOURCE_LOCATION, [RuntimeModule, Uri = RuntimeModule->LastGameInviteRecivedUri]()
+				if (RuntimeModule->OnGameInviteReceivedDelegate.IsBound())
 				{
 					RuntimeModule->OnGameInviteReceivedDelegate.Broadcast(Uri);
-				});
-			}
+				}
+				else
+				{
+					RuntimeModule->LastGameInviteRecivedUri = Uri;
+				}
+			});
 		}
 		break;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // GDK_ENABLE_LEGACY_INVITE_DELEGATE
 
 		default:
 		{
@@ -1158,28 +1149,22 @@ void FGDKRuntimeModule::ClearRuntimeErrorProcessDelegate(HRESULT hResult)
 
 FDelegateHandle FGDKRuntimeModule::RegisterGameInviteReceivedDelegate( FGDKOnGameInviteReceivedDelegate Delegate )
 {
-#if GDK_ENABLE_LEGACY_INVITE_DELEGATE
-	// if we've received an existing Uri already, send it to this new callback now
+	check(IsInGameThread());
+
+	// an invite that arrived before anyone listened goes to this listener only, so it is not processed twice. Called now
+	// rather than queued, as a queued copy of a raw delegate could outlive a listener that unregisters first.
 	if (!LastGameInviteRecivedUri.IsEmpty())
 	{
-		ExecuteOnGameThread( UE_SOURCE_LOCATION, [Delegate, Uri = LastGameInviteRecivedUri]()
-		{
-			Delegate.ExecuteIfBound(Uri);
-		});
+		const FString Uri = MoveTemp(LastGameInviteRecivedUri);
+		Delegate.ExecuteIfBound(Uri);
 	}
 
 	return OnGameInviteReceivedDelegate.Add(Delegate);
-#else
-	checkf(false, TEXT("RegisterGameInviteReceivedDelegate is disabled by default - define GDK_ENABLE_LEGACY_INVITE_DELEGATE=1 to use it"));
-	return FDelegateHandle();
-#endif //GDK_ENABLE_LEGACY_INVITE_DELEGATE
 }
 
 void FGDKRuntimeModule::UnregisterGameInviteReceivedDelegate( const FDelegateHandle& DelegateHandle )
 {
-#if GDK_ENABLE_LEGACY_INVITE_DELEGATE
 	OnGameInviteReceivedDelegate.Remove(DelegateHandle);
-#endif //GDK_ENABLE_LEGACY_INVITE_DELEGATE
 }
 
 

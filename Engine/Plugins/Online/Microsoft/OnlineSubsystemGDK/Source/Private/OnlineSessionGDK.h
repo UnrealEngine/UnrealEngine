@@ -7,12 +7,6 @@
 #include "OnlineSubsystemGDKTypes.h"
 #include "OnlineSubsystemGDKPackage.h"
 
-#include "Microsoft/AllowMicrosoftPlatformTypes.h"
-THIRD_PARTY_INCLUDES_START
-#include <XGameActivation.h>
-THIRD_PARTY_INCLUDES_END
-#include "Microsoft/HideMicrosoftPlatformTypes.h"
-
 class FOnlineSessionMpsdGDK;
 class FOnlineSessionMpaGDK;
 
@@ -95,12 +89,10 @@ PACKAGE_SCOPE:
 protected:
 	void SaveInviteFromActivation(const FString& ActivationUri);
 
-	static void OnGameActivationCallback(void* Context, const XGameActivationInfo* ActivationInfo);
-
 	TSharedPtr<FOnlineSessionMpsdGDK> OnlineSessionMpsdGDK;
 	TSharedPtr<FOnlineSessionMpaGDK> OnlineSessionMpaGDK;
 
-	TOptional<XTaskQueueRegistrationToken> GameActivationRegistrationToken;
+	FDelegateHandle InviteAcceptedHandler;
 
 	class FOnlineSubsystemGDK* GDKSubsystem;
 };
