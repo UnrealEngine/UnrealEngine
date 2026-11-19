@@ -38,8 +38,11 @@ public:
 
 	/**
 	 * Stops listening for and accepting incoming connections
+	 *
+	 * @param bDeferActiveConnectionClose True requests deferred closure of active connections. False closes their sockets immediately, with object cleanup deferred while a listener tick is active.
+	 * A stopped listener does not tick deferred connections. A late response can complete its write synchronously, restarting resumes ticks, and destruction closes any remaining connections immediately.
 	 */
-	void StopListening();
+	void StopListening(bool bDeferActiveConnectionClose = true);
 
 	/**
 	 * Tick the listener to otherwise commence connection flows

@@ -16,7 +16,9 @@
 #include "Containers/StringView.h"
 #include "CoreGlobals.h"
 #include "Dom/JsonObject.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/CoreMisc.h"
+#include "Misc/Guid.h"
 #include "Misc/SlowTask.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/ScopeExit.h"
@@ -545,28 +547,25 @@ void FModelContextProtocolServer::Start(uint32 Port, const FString& UrlPath)
 		return;
 	}
 
-	// GetHttpRouter only attempts StartListening while listeners are already enabled, so a router requested before this point comes back valid whatever the port's state and bFailOnBindFailure has nothing to report.
-	FHttpServerModule::Get().StartAllListeners();
-
 	// Acquire before tearing anything down. Stop() cancels every in-flight tool call and ends every session, so a running server must not be given up until the requested listener is active. Requesting a different port leaves the current listener alone, and requesting the same one hands back the listener already serving it.
-	TSharedPtr<IHttpRouter> AcquiredRouter = FHttpServerModule::Get().GetHttpRouter(Port, /*bFailOnBindFailure=*/true);
+	TSharedPtr<IHttpRouter> AcquiredRouter = FHttpServerModule::Get().StartListener(Port);
 	if (!AcquiredRouter.IsValid())
 	{
 		// A refused restart is a different outcome from a refused start, and the operator has to know which one they got: nothing is serving, or the old endpoint still is and clients aimed at the new port will find nothing.
-		if (HttpRouter.IsValid())
+		if (IsRunning())
 		{
-			UE_LOGF(LogModelContextProtocol, Error, "MCP server listener could not start on port %u, so it keeps serving port %u. The preceding LogHttpListener error gives the reason.", Port, ActivePort);
+			UE_LOGF(LogModelContextProtocol, Error, "MCP server listener could not start on port %u, so it keeps serving port %u. See the preceding HTTPServer error for the reason.", Port, ActivePort);
 		}
 		else
 		{
-			UE_LOGF(LogModelContextProtocol, Error, "MCP server listener could not start on port %u. The preceding LogHttpListener error gives the reason. Set a different port in Editor Preferences -> Plugins -> Model Context Protocol, or pass -ModelContextProtocolPort=N.", Port);
+			UE_LOGF(LogModelContextProtocol, Error, "MCP server listener could not start on port %u. See the preceding HTTPServer error for the reason. Set a different port in Editor Preferences -> Plugins -> Model Context Protocol, or pass -ModelContextProtocolPort=N.", Port);
 		}
 		return;
 	}
 
 	if (HttpRouter.IsValid())
 	{
-		UE_LOGF(LogModelContextProtocol, Warning, "MCP server is already running on port %u, stopping first.", ActivePort);
+		UE_LOGF(LogModelContextProtocol, Warning, "MCP server retains routes for port %u, stopping first.", ActivePort);
 		// Tool cancellation code can destroy this server; if it did, the lifetime token has expired.
 		const TWeakPtr<bool> WeakServerLifetimeToken = ServerLifetimeToken;
 		Stop();
@@ -693,7 +692,7 @@ void FModelContextProtocolServer::Stop()
 
 bool FModelContextProtocolServer::IsRunning() const
 {
-	return HttpRouter.IsValid() && MainMcpRoute.IsValid() && SseMcpRoute.IsValid() && DeleteMcpRoute.IsValid() && OptionsMcpRoute.IsValid();
+	return HttpRouter.IsValid() && MainMcpRoute.IsValid() && SseMcpRoute.IsValid() && DeleteMcpRoute.IsValid() && OptionsMcpRoute.IsValid() && FHttpServerModule::IsAvailable() && FHttpServerModule::Get().IsListening(ActivePort, HttpRouter);
 }
 
 uint32 FModelContextProtocolServer::GetPort() const

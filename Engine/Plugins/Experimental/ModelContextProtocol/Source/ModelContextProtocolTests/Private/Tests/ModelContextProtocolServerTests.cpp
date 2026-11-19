@@ -15,6 +15,8 @@
 #include "Dom/JsonObject.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "HttpPath.h"
+#include "HttpRequestHandler.h"
 #include "HttpResultCallback.h"
 #include "HttpServerModule.h"
 #include "HttpServerRequest.h"
@@ -24,7 +26,9 @@
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Math/NumericLimits.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/CommandLine.h"
 #include "Misc/EngineVersion.h"
+#include "Misc/Parse.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/StringOutputDevice.h"
@@ -105,8 +109,7 @@ void FModelContextProtocolServerScheduleToolsListChangedBroadcastTests::Define()
 
 BEGIN_DEFINE_SPEC(FModelContextProtocolServerUrlPathTests, "AIAssistant.ModelContextProtocol.Server.UrlPath", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	TUniquePtr<FModelContextProtocolServer> Server;
-	// Arbitrary value: every case in this spec calls Start with an invalid path and bails
-	// before FHttpServerModule::GetHttpRouter is touched, so no listener is ever bound.
+	// An arbitrary port is safe because every case rejects its invalid path before starting a listener.
 	static constexpr uint32 TestPort = 15872;
 END_DEFINE_SPEC(FModelContextProtocolServerUrlPathTests)
 
@@ -174,13 +177,13 @@ void FModelContextProtocolServerUrlPathTests::Define()
 //
 // Scope: this pins MCP's handling of a refused listener, not the refusal
 // itself. A real port conflict is refused inside `FSocket::Bind`, the port
-// below by the port-range guard, and the two converge on the same
-// `bFailedToListen` branch of `GetHttpRouter`, which is where this spec starts.
+// below by the port-range guard, and both cause `StartListener` to return
+// no router, which is where this spec starts.
 // ---------------------------------------------------------------------------
 
 BEGIN_DEFINE_SPEC(FModelContextProtocolServerStartupTests, "AIAssistant.ModelContextProtocol.Server.Startup", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	TUniquePtr<FModelContextProtocolServer> Server;
-	// One past the widest port a socket address accepts, so FHttpListener::StartListening refuses it. Two listeners on one port inside one process share a listener by design, so an in-process bind conflict cannot be staged. Matches HttpServerTests' own idiom for an unbindable port.
+	// One past the widest port a socket address accepts, so StartListener refuses it before listener construction.
 	static constexpr uint32 UnbindablePort = TNumericLimits<uint16>::Max() + 1;
 	// Distinct from the default 8000 so the editor's own MCP server keeps running while this spec executes.
 	static constexpr uint32 ServedPort = 15881;
@@ -203,8 +206,7 @@ void FModelContextProtocolServerStartupTests::Define()
 	// The engine's listener and module lines are suppressed rather than required: their wording and severity are not this spec's contract. Only the plugin's own refusal is asserted. The EULA notice rides every successful Start and is suppressed for the same reason.
 	const auto ExpectRefusalNotices = [this]()
 	{
-		AddExpectedError(TEXT("HttpListener detected invalid port"), EAutomationExpectedErrorFlags::Contains, -1);
-		AddExpectedError(TEXT("failed to start listening on port"), EAutomationExpectedErrorFlags::Contains, -1);
+		AddExpectedError(TEXT("Invalid HTTP listener port"), EAutomationExpectedErrorFlags::Contains, -1);
 		AddExpectedError(TEXT("MCP server listener could not start on port"), EAutomationExpectedErrorFlags::Contains, 1);
 	};
 
@@ -1994,6 +1996,143 @@ namespace
 	}
 }
 
+BEGIN_DEFINE_SPEC(FModelContextProtocolServerListenerStateTests, "AIAssistant.ModelContextProtocol.Server.ListenerState", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+	static constexpr uint32 GlobalRestartPort = 15883;
+	static constexpr uint32 SelectiveStartPort = 15889;
+	static constexpr uint32 OtherListenerPort = 15887;
+	static constexpr uint32 SharedListenerPort = 15888;
+END_DEFINE_SPEC(FModelContextProtocolServerListenerStateTests)
+
+void FModelContextProtocolServerListenerStateTests::Define()
+{
+	const TFunction<void()> GlobalListenerRegression = [this]()
+	{
+		AddExpectedError(TEXT("Licensed Technology under the UE EULA"), EAutomationExpectedErrorFlags::Contains, 1);
+		FHttpServerModule& Module = FHttpServerModule::Get();
+		ON_SCOPE_EXIT { Module.StartAllListeners(); Module.StopListener(GlobalRestartPort); };
+		FModelContextProtocolServer Server;
+		Server.Start(GlobalRestartPort, TEXT("/mcp-listener-state"));
+		if (!TestTrue("The MCP listener starts", Server.IsRunning()))
+		{
+			return;
+		}
+		const FString Url = Server.GetUrl();
+		TestFalse("The active endpoint has a URL", Url.IsEmpty());
+		Module.StopAllListeners();
+		TestFalse("MCP detects shutdown before another tick", Server.IsRunning());
+		TestTrue("The stopped endpoint has no URL", Server.GetUrl().IsEmpty());
+		Module.StartAllListeners();
+		TestTrue("MCP detects the restored listener before another tick", Server.IsRunning());
+		TestEqual("The restored endpoint has its original URL", Server.GetUrl(), Url);
+		ISocketSubsystem* const SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+		if (!TestNotNull("The socket subsystem is available", SocketSubsystem))
+		{
+			return;
+		}
+		FLoopbackHttpClient Client;
+		if (!TestTrue("The client connects after recovery", Client.Connect(*SocketSubsystem, GlobalRestartPort)) || !TestTrue("The request is sent after recovery", Client.Send(TEXT("OPTIONS"), TEXT("/mcp-listener-state"), FString(), FString())))
+		{
+			return;
+		}
+		TestTrue("The original MCP route serves requests after recovery", PumpUntil([&Module]() { Module.Tick(0.001f); }, [&Client]() { Client.Receive(); return Client.Received.StartsWith(TEXT("HTTP/1.1 200")); }));
+		Server.Stop();
+		TestFalse("MCP stop removes its routes", Server.IsRunning());
+		TestTrue("MCP stop removes its URL", Server.GetUrl().IsEmpty());
+	};
+	if (FParse::Param(FCommandLine::Get(), TEXT("AllowGlobalHttpListenerTests")))
+	{
+		It("reports listener shutdown and recovery without replacing its routes", GlobalListenerRegression);
+	}
+
+	It("starts only its own listener and detects per-port stop and recovery", [this]()
+	{
+		AddExpectedError(TEXT("Licensed Technology under the UE EULA"), EAutomationExpectedErrorFlags::Contains, 1);
+		FHttpServerModule& Module = FHttpServerModule::Get();
+		const TSharedPtr<IHttpRouter> OtherRouter = Module.StartListener(OtherListenerPort);
+		if (!TestTrue("The unrelated router is available", OtherRouter.IsValid()))
+		{
+			return;
+		}
+		Module.StopListener(OtherListenerPort);
+		ON_SCOPE_EXIT { Module.StopListener(SelectiveStartPort); Module.StopListener(OtherListenerPort); };
+		FModelContextProtocolServer Server;
+		Server.Start(SelectiveStartPort, TEXT("/mcp-selective-start"));
+		if (!TestTrue("The MCP listener starts", Server.IsRunning()))
+		{
+			return;
+		}
+		TestFalse("MCP start leaves the unrelated listener stopped", Module.IsListening(OtherListenerPort, OtherRouter));
+		Module.StopListener(SelectiveStartPort);
+		TestFalse("MCP detects per-port stop immediately", Server.IsRunning());
+		TestTrue("The stopped endpoint has no URL", Server.GetUrl().IsEmpty());
+		Module.StartListener(SelectiveStartPort);
+		TestTrue("MCP detects per-port recovery immediately", Server.IsRunning());
+		TestFalse("Per-port recovery leaves the unrelated listener stopped", Module.IsListening(OtherListenerPort, OtherRouter));
+	});
+
+	It("pairs route and ticker setup with cleanup while preserving shared routes", [this]()
+	{
+		AddExpectedError(TEXT("Licensed Technology under the UE EULA"), EAutomationExpectedErrorFlags::Contains, 2);
+		FHttpServerModule& Module = FHttpServerModule::Get();
+		ON_SCOPE_EXIT { Module.StopListener(SharedListenerPort); };
+		FModelContextProtocolServer Server;
+		Server.Start(SharedListenerPort, TEXT("/mcp-lifecycle"));
+		if (!TestTrue("The MCP listener starts", Server.IsRunning()))
+		{
+			return;
+		}
+		TestTrue("MCP start adds its ticker", UE::ModelContextProtocol::FServerAccessor::IsTicking(Server));
+		const TSharedPtr<IHttpRouter> Router = Module.GetHttpRouter(Server.GetPort(), true);
+		if (!TestTrue("The shared router is available", Router.IsValid()))
+		{
+			return;
+		}
+		const FHttpRouteHandle SharedRoute = Router->BindRoute(FHttpPath(TEXT("/shared-route")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+		{
+			OnComplete(FHttpServerResponse::Create(FString(TEXT("shared")), TEXT("text/plain")));
+			return true;
+		}));
+		if (!TestTrue("The shared route binds", SharedRoute.IsValid()))
+		{
+			return;
+		}
+		ON_SCOPE_EXIT { Router->UnbindRoute(SharedRoute); };
+		Server.Stop();
+		Server.Stop();
+		TestFalse("Repeated MCP stop leaves no active server", Server.IsRunning());
+		TestFalse("MCP stop removes its ticker", UE::ModelContextProtocol::FServerAccessor::IsTicking(Server));
+		const TSharedRef<FHttpServerRequest> Request = MakeShared<FHttpServerRequest>();
+		Request->RelativePath = FHttpPath(TEXT("/mcp-lifecycle"));
+		const FHttpResultCallback IgnoreResponse = [](TUniquePtr<FHttpServerResponse> Response) {};
+		for (const EHttpServerRequestVerbs Verb : { EHttpServerRequestVerbs::VERB_POST, EHttpServerRequestVerbs::VERB_GET, EHttpServerRequestVerbs::VERB_DELETE, EHttpServerRequestVerbs::VERB_OPTIONS })
+		{
+			Request->Verb = Verb;
+			TestFalse("MCP stop removes each MCP route", Router->Query(Request, IgnoreResponse));
+		}
+		Request->RelativePath = FHttpPath(TEXT("/shared-route"));
+		Request->Verb = EHttpServerRequestVerbs::VERB_GET;
+		bool bSharedResponseReceived = false;
+		TestTrue("The shared route remains available", Router->Query(Request, [&bSharedResponseReceived](TUniquePtr<FHttpServerResponse> Response) { bSharedResponseReceived = Response.IsValid(); }));
+		TestTrue("The shared route completes its response", bSharedResponseReceived);
+		ISocketSubsystem* const SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+		if (!TestNotNull("The socket subsystem is available", SocketSubsystem))
+		{
+			return;
+		}
+		FLoopbackHttpClient SharedClient;
+		if (!TestTrue("The client connects after MCP stop", SharedClient.Connect(*SocketSubsystem, SharedListenerPort)) || !TestTrue("The shared request is sent after MCP stop", SharedClient.Send(TEXT("GET"), TEXT("/shared-route"), FString(), FString())))
+		{
+			return;
+		}
+		TestTrue("The shared listener serves its route after MCP stop", PumpUntil([&Module]() { Module.Tick(0.001f); }, [&SharedClient]() { SharedClient.Receive(); return SharedClient.Received.StartsWith(TEXT("HTTP/1.1 200")) && SharedClient.Received.Contains(TEXT("shared")); }));
+		Server.Start(SharedListenerPort, TEXT("/mcp-lifecycle"));
+		TestTrue("MCP starts again after route cleanup", Server.IsRunning());
+		TestTrue("MCP start restores its ticker", UE::ModelContextProtocol::FServerAccessor::IsTicking(Server));
+		Server.Stop();
+		TestFalse("The final MCP stop removes its ticker", UE::ModelContextProtocol::FServerAccessor::IsTicking(Server));
+	});
+}
+
 BEGIN_DEFINE_SPEC(FModelContextProtocolServerModalLoopTests, "AIAssistant.ModelContextProtocol.Server.ModalLoop", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	static constexpr uint32 TestPort = 15884;
 	static constexpr uint32 OtherListenerPort = 15885;
@@ -2364,7 +2503,7 @@ void FModelContextProtocolServerModalLoopTests::Define()
 
 			if (bRestart)
 			{
-				AddExpectedError(TEXT("MCP server is already running"), EAutomationExpectedErrorFlags::Contains, 1);
+				AddExpectedError(TEXT("MCP server retains routes"), EAutomationExpectedErrorFlags::Contains, 1);
 				Server->Start(TestPort, TestUrlPath);
 			}
 			else
@@ -2387,7 +2526,7 @@ void FModelContextProtocolServerModalLoopTests::Define()
 			return;
 		}
 
-		const TSharedPtr<IHttpRouter> OtherRouter = FHttpServerModule::Get().GetHttpRouter(OtherListenerPort, /*bFailOnBindFailure=*/true);
+		const TSharedPtr<IHttpRouter> OtherRouter = FHttpServerModule::Get().StartListener(OtherListenerPort);
 		if (!TestTrue("The other listener started", OtherRouter.IsValid()))
 		{
 			return;
@@ -2404,6 +2543,7 @@ void FModelContextProtocolServerModalLoopTests::Define()
 		ON_SCOPE_EXIT
 		{
 			OtherRouter->UnbindRoute(OtherRoute);
+			FHttpServerModule::Get().StopListener(OtherListenerPort);
 		};
 
 		FLoopbackHttpClient Client;
