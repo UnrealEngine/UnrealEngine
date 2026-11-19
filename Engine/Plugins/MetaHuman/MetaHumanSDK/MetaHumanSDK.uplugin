@@ -30,7 +30,7 @@
 			"LoadingPhase": "Default"
 		},
 		{
-			"Name": "ArtifactDownloadManager",
+			"Name": "ArtifactDownloader",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
 		}
