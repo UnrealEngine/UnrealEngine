@@ -9,6 +9,7 @@
 
 #include "AssetScriptingUtils.h"
 #include "Editor.h"
+#include "GameplayCamerasEditorSubsystemScripting.h"
 #include "GameFramework/GameplayCameraComponentBase.h"
 #include "ISequencer.h"
 #include "ISequencerModule.h"
@@ -27,7 +28,6 @@
 
 namespace UE::Cameras::Private
 {
-	// Callers must return immediately afterwards: this reports the error but does not unwind.
 	void RaiseScriptingError(const FString& Message)
 	{
 		if (FFrame::GetThreadLocalTopStackFrame())
@@ -38,6 +38,35 @@ namespace UE::Cameras::Private
 		{
 			FFrame::KismetExecutionMessage(*Message, ELogVerbosity::Error);
 		}
+	}
+
+	bool CheckScriptAccess(const UObject& Object, bool bForWriting)
+	{
+		if (Object.IsA<UPackage>())
+		{
+			RaiseScriptingError(FString::Printf(TEXT("Pass an object, not the package '%s'"), *Object.GetName()));
+			return false;
+		}
+		if (Object.GetPackage() == GetTransientPackage())
+		{
+			return true;
+		}
+		// An actor saved in its own package (one file per actor) is checked itself, not the world that outers it.
+		const UObject* PackageOwner = Object.GetOutermostObject();
+		for (const UObject* Outer = &Object; Outer && !Outer->IsA<UPackage>(); Outer = Outer->GetOuter())
+		{
+			if (Outer->IsPackageExternal())
+			{
+				PackageOwner = Outer;
+				break;
+			}
+		}
+		if (!PackageOwner || AssetScriptingUtils::GetAssetAccess(*PackageOwner, bForWriting) != AssetScriptingUtils::EAssetAccess::Allowed)
+		{
+			RaiseScriptingError(FString::Printf(TEXT("'%s' is hidden or read-only in this editor"), *Object.GetName()));
+			return false;
+		}
+		return true;
 	}
 
 	// The parameter's name for scripts: the property naming it, plus any member path below it unless that property is a
