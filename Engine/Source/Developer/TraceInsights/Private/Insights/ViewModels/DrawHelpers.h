@@ -7,12 +7,15 @@
 #include "Fonts/SlateFontInfo.h"
 #include "Math/Color.h"
 
+#define UE_API TRACEINSIGHTS_API
+
 struct FSlateBrush;
 
 namespace UE::Insights { class FDrawContext; }
 
 class FTimingTrackViewport;
 
+/** Static functions that draw the background and the selections of timing views and other Insights views. */
 class FDrawHelpers
 {
 public:
@@ -25,7 +28,7 @@ public:
 	 *  ++++++|*****|++++++
 	 *  ++++++|*****|++++++
 	 */
-	static void DrawBackground(const UE::Insights::FDrawContext& DrawContext,
+	static UE_API void DrawBackground(const UE::Insights::FDrawContext& DrawContext,
 							   const FSlateBrush* BackgroundAreaBrush,
 							   const FLinearColor& ValidAreaColor,
 							   const FLinearColor& InvalidAreaColor,
@@ -39,7 +42,7 @@ public:
 							   float& OutValidAreaX,
 							   float& OutValidAreaW);
 
-	static void DrawBackground(const UE::Insights::FDrawContext& DrawContext,
+	static UE_API void DrawBackground(const UE::Insights::FDrawContext& DrawContext,
 							   const FSlateBrush* BackgroundAreaBrush,
 							   const float X0,
 							   const float X1,
@@ -48,13 +51,13 @@ public:
 							   const float Y,
 							   const float H);
 
-	static void DrawBackground(const UE::Insights::FDrawContext& DrawContext,
+	static UE_API void DrawBackground(const UE::Insights::FDrawContext& DrawContext,
 							   const FSlateBrush* BackgroundAreaBrush,
 							   const FTimingTrackViewport& Viewport,
 							   const float Y,
 							   const float H);
 
-	static void DrawBackground(const UE::Insights::FDrawContext& DrawContext,
+	static UE_API void DrawBackground(const UE::Insights::FDrawContext& DrawContext,
 							   const FSlateBrush* BackgroundAreaBrush,
 							   const FTimingTrackViewport& Viewport,
 							   const float Y,
@@ -65,14 +68,14 @@ public:
 	/**
 	 * Draw time range selection.
 	 */
-	static void DrawTimeRangeSelection(const UE::Insights::FDrawContext& DrawContext,
+	static UE_API void DrawTimeRangeSelection(const UE::Insights::FDrawContext& DrawContext,
 									   const FTimingTrackViewport& Viewport,
 									   const double StartTime,
 									   const double EndTime,
 									   const FSlateBrush* Brush,
 									   const FSlateFontInfo& Font);
 
-	static void DrawSelection(const UE::Insights::FDrawContext& DrawContext,
+	static UE_API void DrawSelection(const UE::Insights::FDrawContext& DrawContext,
 							  const float MinX,
 							  const float MaxX,
 							  float SelectionX1,
@@ -84,3 +87,5 @@ public:
 							  const FSlateBrush* Brush,
 							  const FSlateFontInfo& Font);
 };
+
+#undef UE_API
