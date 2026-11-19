@@ -4,6 +4,7 @@
 
 #include "Algo/Transform.h"
 #include "Containers/Set.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "Interfaces/IPluginManager.h"
 #include "Internationalization/Internationalization.h"
@@ -40,6 +41,27 @@ int32 ResolveContainerChunkId(const FString& ContainerName, const TMap<FString, 
 	}
 
 	return ChunkId;
+}
+
+// A target without a LocMeta or any LocRes has no text to chunk, e.g. gather can exclude the plugin, and a sync that deletes the files of a target can leave its directory on disk
+static bool HasLocalizationData(const FChunkedLocalizationTarget& Target)
+{
+	if (FPaths::FileExists(Target.SourceRoot / FString::Printf(TEXT("%s.locmeta"), *Target.TargetName)))
+	{
+		return true;
+	}
+
+	const FString LocResFilename = FString::Printf(TEXT("%s.locres"), *Target.TargetName);
+	// A target with LocRes files but no LocMeta is broken. Keep it, so the generator fails the run instead of shipping an unsplit LocRes
+	// Staging takes the LocRes of a culture from <SourceRoot>/<Culture> and from <SourceRoot>/Platforms/<Platform>/<Culture>, so search all levels.
+	bool bHasLocRes = false;
+	IFileManager::Get().IterateDirectoryRecursively(*Target.SourceRoot, [&LocResFilename, &bHasLocRes](const TCHAR* Path, bool bIsDirectory)
+	{
+		bHasLocRes = !bIsDirectory && FPaths::GetCleanFilename(Path) == LocResFilename;
+		// Stop at the first LocRes of the target
+		return !bHasLocRes;
+	});
+	return bHasLocRes;
 }
 
 int32 GenerateLocalizationByChunk(const FString& OutputDir, const FString& MetadataDir, const FString& ProjectName, const TMap<FString, TArray<FName>>& FilesPerContainer, const TMap<FString, int32>& ContainerToChunk, const TMap<FString, int32>& NamedChunkNameToId, const FConfigFile& GameConfig)
@@ -183,9 +205,7 @@ int32 GenerateLocalizationByChunk(const FString& OutputDir, const FString& Metad
 
 				FChunkedLocalizationTarget PluginTarget = FChunkedLocalizationTarget::MakePluginTarget(LocTargetDesc.Name, Plugin->GetContentDir(), PluginContentDestRoot, PluginMetadataDestRoot);
 
-				// A descriptor can name a target that has no data on disk, for example when the gather excludes the plugin.
-				// Such a target has no text to chunk, so skip it here, before the generator warns that it is missing.
-				if (!FPaths::DirectoryExists(PluginTarget.SourceRoot))
+				if (!HasLocalizationData(PluginTarget))
 				{
 					++NumTargetsWithoutSource;
 					continue;
