@@ -46,5 +46,15 @@ RHICORE_API bool IsAtomic64RequiredForSM6();
 // Utility for RHIs to load the bindless configuration before ShaderPlatformConfig is initialized.
 RHICORE_API ERHIBindlessConfiguration GetBindlessConfigurationOnStartup(EShaderPlatform Platform);
 
+// -ForceBindlessDescriptorManagement: RHIs manage bindless descriptors even when the bindless configuration is Disabled, without binding heaps for shaders.
+#if UE_BUILD_SHIPPING
+inline bool IsBindlessDescriptorManagementForced(EShaderPlatform Platform)
+{
+	return false;
+}
+#else
+RHICORE_API bool IsBindlessDescriptorManagementForced(EShaderPlatform Platform);
+#endif
+
 } //! UE::RHICore
 

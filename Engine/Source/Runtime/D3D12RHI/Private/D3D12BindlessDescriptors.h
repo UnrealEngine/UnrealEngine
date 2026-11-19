@@ -41,8 +41,8 @@ public:
 
 	ERHIBindlessConfiguration GetConfiguration() const { return BindlessConfiguration; }
 
-	bool AreResourcesBindless() const { return ResourceAllocator != nullptr; }
-	bool AreSamplersBindless() const { return SamplerAllocator != nullptr; }
+	// The resource and sampler allocators are always created together.
+	bool IsEnabled() const { return ResourceAllocator != nullptr; }
 
 	// Bindless descriptor allocators are stored in the adapter, so descriptor handles can be allocated once and shared for multi-GPU objects
 	FRHIDescriptorHandle AllocateDescriptor(ERHIDescriptorType DescriptorType);
@@ -288,6 +288,13 @@ public:
 	ERHIBindlessConfiguration GetConfiguration() const
 	{
 		return Configuration;
+	}
+
+	// Forced descriptor management creates heaps that no shader reads, so binding follows the bindless configuration.
+	// RayTracing sets its heaps explicitly per dispatch instead.
+	bool ShouldBindDescriptorHeaps() const
+	{
+		return IsBindlessEnabledForAnyGraphics(Configuration);
 	}
 
 	void ImmediateFree(FRHIDescriptorHandle InHandle);

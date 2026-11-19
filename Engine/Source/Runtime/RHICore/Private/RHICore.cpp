@@ -136,3 +136,18 @@ ERHIBindlessConfiguration UE::RHICore::GetBindlessConfigurationOnStartup(EShader
 
 	return BindlessConfiguration;
 }
+
+#if !UE_BUILD_SHIPPING
+bool UE::RHICore::IsBindlessDescriptorManagementForced(EShaderPlatform Platform)
+{
+	bool bForced = false;
+
+	if (FDataDrivenShaderPlatformInfo::GetSupportsBindless(Platform))
+	{
+		bForced = FParse::Param(FCommandLine::Get(), TEXT("ForceBindlessDescriptorManagement"));
+		UE_CLOGF(bForced, LogRHICore, Display, "Bindless descriptor management forced on.");
+	}
+
+	return bForced;
+}
+#endif

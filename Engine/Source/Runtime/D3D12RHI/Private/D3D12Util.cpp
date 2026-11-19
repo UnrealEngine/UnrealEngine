@@ -1566,8 +1566,10 @@ const FD3D12RootSignature* FD3D12Adapter::GetGlobalRayTracingRootSignature(const
 		QBSS.bNeedsNvIntrinsicsSpace = IsRHIDeviceNVIDIA() || FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(GMaxRHIShaderPlatform);
 
 		#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-		QBSS.bUseDirectlyIndexedResourceHeap = GetBindlessDescriptorAllocator().AreResourcesBindless();
-		QBSS.bUseDirectlyIndexedSamplerHeap = GetBindlessDescriptorAllocator().AreSamplersBindless();
+		// Forced descriptor management creates the heaps without bindless shaders, so the allocator alone doesn't decide this.
+		const bool bBindlessShaders = !IsBindlessDisabled(GetBindlessDescriptorAllocator().GetConfiguration());
+		QBSS.bUseDirectlyIndexedResourceHeap = bBindlessShaders;
+		QBSS.bUseDirectlyIndexedSamplerHeap = bBindlessShaders;
 		#endif
 
 		QBSSRegisterCounts.SamplerCount = MAX_SAMPLERS;
