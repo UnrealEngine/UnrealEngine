@@ -23,6 +23,7 @@
 #include "RayTracingInstanceBuffer.h"
 #include "RayTracingGeometryTable.h"
 #include "RayTracingGeometryInstance.h"
+#include "RendererPrivateUtils.h"
 #include "RayTracingGeometryManagerTypes.h"
 #include "RayTracingDebugTypes.h"
 
@@ -270,6 +271,9 @@ private:
 		TBitArray<> VisibleInstances;
 		TBitArray<> VisibleNaniteInstances;
 
+		// GeometryTable slots referenced by the visible cached instances. Moved into the regular instance stream by BuildInitializationData().
+		TBitArray<> ReferencedGeometrySlots;
+
 		uint32 NumActiveInstances = 0;
 		uint32 MaxNumInstances = 0;
 	};
@@ -298,6 +302,13 @@ private:
 		// Covers the cached section of Instances only.
 		TArray<uint32> CachedGeometrySlots;
 
+		// Persistent instance records, one per cached instance, which the TLAS instances of visible cached instances are written from.
+		// Indexed like the cached section of Instances.
+		// Dirty bits are set when a record's instance is added or its geometry changes, and accumulate until the next upload.
+		TBitArray<> MultiTransformMask;
+		TBitArray<> DirtyRecords;
+		TPersistentStructuredBuffer<FRayTracingPersistentInstanceRecord> PersistentRecordBuffer{ 0, TEXT("FRayTracingScene::PersistentInstanceRecords") };
+
 		TArray<FRayTracingInstanceDebugData> InstancesDebugData;
 
 		TArray<int32> CachedInstancesFreeList;
@@ -317,6 +328,18 @@ private:
 
 	// Shared by all layers. Changes only while cached instances are unlocked.
 	FRayTracingGeometryTable GeometryTable;
+
+	// Flag modifiers of the renderer currently using the scene, set by BuildInitializationData().
+	ERayTracingInstanceFlagModifiers InstanceFlagModifiers = ERayTracingInstanceFlagModifiers::None;
+
+	// Flag modifiers baked into the uploaded persistent records. New records start dirty, so the initial value needs no special case.
+	ERayTracingInstanceFlagModifiers PersistentRecordFlagModifiers = ERayTracingInstanceFlagModifiers::None;
+
+	// Records scattered to the GPU since the previous SubmitStats().
+	uint32 NumPersistentRecordsUploaded = 0;
+
+	// Uploads the dirty records of Layer and returns its record buffer, or null when the layer has no cached instances.
+	FRDGBufferRef UploadPersistentInstanceRecords(FRDGBuilder& GraphBuilder, FLayer& Layer);
 
 	static void MarkInstanceVisibleInStream(const FLayer& Layer, FLayerView& LayerView, int32 InstanceIndex);
 

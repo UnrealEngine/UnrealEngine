@@ -3,6 +3,7 @@
 #include "RayTracingInstanceBufferUtil.h"
 
 #include "RayTracingInstanceBuffer.h"
+#include "RayTracingGeometryTable.h"
 
 #include "Lumen/Lumen.h"
 
@@ -119,6 +120,109 @@ struct FGroupHelper
 	}
 };
 
+// Turns the visible instances of the cached section into FRayTracingPersistentInstanceGroups and removes them from Data.VisibleInstances, so the rest of the stream skips them.
+// Each 64-record window gets one group for its visible single-transform records, then RLE groups for its visible multi-transform records.
+// TLAS instances therefore don't follow record order, which nothing relies on (compacted output reorders them anyway).
+// With CachedGeometrySlots (one per record), also writes the geometry index of the written instances, which is their slot.
+static void BuildPersistentInstanceGroups(const TBitArray<>& MultiTransformMask, TConstArrayView<uint32> CachedGeometrySlotsView, FRayTracingInstanceStreamData& Data)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(BuildPersistentInstanceGroups);
+
+	const uint32 BaseNumTLASInstances = Data.NumTLASInstances;
+
+	const bool bWriteRecordGeometryIndices = !CachedGeometrySlotsView.IsEmpty();
+	check(!bWriteRecordGeometryIndices || CachedGeometrySlotsView.Num() == MultiTransformMask.Num());
+
+	const int32 NumBits = FMath::Min(Data.VisibleInstances.Num(), MultiTransformMask.Num());
+	const int32 NumWords = FMath::DivideAndRoundUp(NumBits, 32);
+
+	uint32* VisibleWords = Data.VisibleInstances.GetData();
+	const uint32* MultiTransformWords = MultiTransformMask.GetData();
+	const uint32* CachedGeometrySlots = CachedGeometrySlotsView.GetData();
+	uint32* InstanceGeometryIndices = Data.InstanceGeometryIndices.GetData();
+	const FRayTracingGeometryInstance* Instances = Data.Instances.GetData();
+
+	// A record's geometry index is its geometry slot.
+	auto WriteRecordGeometryIndex = [bWriteRecordGeometryIndices, CachedGeometrySlots, InstanceGeometryIndices](uint32 RecordIndex)
+	{
+		if (bWriteRecordGeometryIndices)
+		{
+			check(CachedGeometrySlots[RecordIndex] != FRayTracingGeometryTable::InvalidSlot);
+			InstanceGeometryIndices[RecordIndex] = CachedGeometrySlots[RecordIndex];
+		}
+	};
+
+	for (int32 WordIndex = 0; WordIndex < NumWords; WordIndex += 2)
+	{
+		const bool bHasHighWord = WordIndex + 1 < NumWords;
+
+		uint64 VisibleBits = uint64(VisibleWords[WordIndex]);
+		uint64 MultiTransformBits = uint64(MultiTransformWords[WordIndex]);
+
+		if (bHasHighWord)
+		{
+			VisibleBits |= uint64(VisibleWords[WordIndex + 1]) << 32;
+			MultiTransformBits |= uint64(MultiTransformWords[WordIndex + 1]) << 32;
+		}
+
+		// The last word can extend past the end of the shorter bit array.
+		const int32 NumValidBits = NumBits - WordIndex * 32;
+		if (NumValidBits < 64)
+		{
+			VisibleBits &= (uint64(1) << NumValidBits) - 1;
+		}
+
+		if (VisibleBits == 0)
+		{
+			continue;
+		}
+
+		VisibleWords[WordIndex] &= ~uint32(VisibleBits);
+		if (bHasHighWord)
+		{
+			VisibleWords[WordIndex + 1] &= ~uint32(VisibleBits >> 32);
+		}
+
+		const uint32 BaseRecordIndex = uint32(WordIndex) * 32;
+		MultiTransformBits &= VisibleBits;
+
+		// The window's single-transform records share one group. The lanes of its multi-transform records find their bit clear and skip.
+		const uint64 SingleTransformBits = VisibleBits & ~MultiTransformBits;
+
+		if (SingleTransformBits != 0)
+		{
+			if (bWriteRecordGeometryIndices)
+			{
+				for (uint64 Bits = SingleTransformBits; Bits != 0; Bits &= Bits - 1)
+				{
+					WriteRecordGeometryIndex(BaseRecordIndex + uint32(FMath::CountTrailingZeros64(Bits)));
+				}
+			}
+
+			Data.PersistentInstanceGroups.Add({ BaseRecordIndex, Data.NumTLASInstances, uint32(SingleTransformBits), uint32(SingleTransformBits >> 32) });
+			Data.NumTLASInstances += uint32(FMath::CountBits64(SingleTransformBits));
+		}
+
+		// Each multi-transform record gets RLE groups of up to GRayTracingInstanceGroupSize transforms.
+		for (uint64 Bits = MultiTransformBits; Bits != 0; Bits &= Bits - 1)
+		{
+			const uint32 RecordIndex = BaseRecordIndex + uint32(FMath::CountTrailingZeros64(Bits));
+			const uint32 NumTransforms = Instances[RecordIndex].NumTransforms;
+
+			WriteRecordGeometryIndex(RecordIndex);
+
+			for (uint32 FirstTransform = 0; FirstTransform < NumTransforms; FirstTransform += GRayTracingInstanceGroupSize)
+			{
+				const uint32 NumGroupTransforms = FMath::Min(NumTransforms - FirstTransform, GRayTracingInstanceGroupSize);
+				Data.PersistentInstanceGroups.Add({ RecordIndex, Data.NumTLASInstances | RAY_TRACING_PERSISTENT_GROUP_RLE, FirstTransform, NumGroupTransforms });
+				Data.NumTLASInstances += NumGroupTransforms;
+			}
+		}
+	}
+
+	Data.NumPersistentTLASInstances = Data.NumTLASInstances - BaseNumTLASInstances;
+}
+
 void BuildRayTracingInstanceStreamData(FRayTracingInstanceStreamInitializer Initializer, FRayTracingInstanceStreamData& Data)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(BuildRayTracingInstanceStreamData);
@@ -147,6 +251,32 @@ void BuildRayTracingInstanceStreamData(FRayTracingInstanceStreamInitializer Init
 
 	Experimental::TSherwoodMap<FRHIRayTracingGeometry*, uint32> UniqueGeometries;
 
+	// With persistent records, the geometry index of a geometry with a slot is the slot itself, so records index the acceleration structure addresses directly.
+	// Geometries without a slot are indexed after the whole slot range.
+	FRayTracingInstanceStreamRecords* PersistentRecords = Initializer.PersistentRecords.GetPtrOrNull();
+	checkf(PersistentRecords == nullptr || (PersistentRecords->MultiTransformMask != nullptr && PersistentRecords->GeometryTable != nullptr),
+		TEXT("Persistent records need a MultiTransformMask and a GeometryTable."));
+
+	const FRayTracingGeometryTable* GeometryTable = PersistentRecords != nullptr ? PersistentRecords->GeometryTable : nullptr;
+	const uint32 NumGeometrySlots = GeometryTable != nullptr ? GeometryTable->GetNumSlots() : 0;
+	const bool bFindCachedGeometrySlots = GeometryTable != nullptr && GeometryTable->GetNumLiveSlots() > 0;
+
+	TBitArray<> ReferencedGeometrySlots;
+	TArray<FRHIRayTracingGeometry*> GeometriesWithoutSlot;
+
+	if (PersistentRecords != nullptr)
+	{
+		ReferencedGeometrySlots = MoveTemp(PersistentRecords->ReferencedGeometrySlots);
+		ReferencedGeometrySlots.SetNum(NumGeometrySlots, false);
+
+		for (TConstSetBitIterator BitIt(ReferencedGeometrySlots); BitIt; ++BitIt)
+		{
+			Data.ReferencedGeometries.Add(GeometryTable->GetGeometry(uint32(BitIt.GetIndex())));
+		}
+
+		BuildPersistentInstanceGroups(*PersistentRecords->MultiTransformMask, PersistentRecords->CachedGeometrySlots, Data);
+	}
+
 	FGroupHelper GPUGroupHelper;
 	FGroupHelper CPUGroupHelper;
 
@@ -172,12 +302,38 @@ void BuildRayTracingInstanceStreamData(FRayTracingInstanceStreamInitializer Init
 			checkf(InstanceDesc.GeometryRHI, TEXT("Ray tracing instance must have a valid geometry."));
 		}
 
-		const uint32 GeometryIndex = InstanceDesc.GeometryRHI != nullptr ? UniqueGeometries.FindOrAdd(InstanceDesc.GeometryRHI, Data.ReferencedGeometries.Num()) : UINT32_MAX;		
-		Data.InstanceGeometryIndices[InstanceIndex] = GeometryIndex;
-		if (GeometryIndex == Data.ReferencedGeometries.Num())
+		uint32 GeometryIndex = UINT32_MAX;
+
+		if (InstanceDesc.GeometryRHI != nullptr)
 		{
-			Data.ReferencedGeometries.Add(InstanceDesc.GeometryRHI);
+			uint32& UniqueGeometryIndex = UniqueGeometries.FindOrAdd(InstanceDesc.GeometryRHI, UINT32_MAX);
+
+			if (UniqueGeometryIndex == UINT32_MAX)
+			{
+				// An instance can share its geometry with a cached instance, and then uses its slot.
+				const uint32 Slot = bFindCachedGeometrySlots ? GeometryTable->FindSlot(InstanceDesc.GeometryRHI) : FRayTracingGeometryTable::InvalidSlot;
+
+				if (Slot != FRayTracingGeometryTable::InvalidSlot)
+				{
+					if (!ReferencedGeometrySlots[Slot])
+					{
+						ReferencedGeometrySlots[Slot] = true;
+						Data.ReferencedGeometries.Add(InstanceDesc.GeometryRHI);
+					}
+
+					UniqueGeometryIndex = Slot;
+				}
+				else
+				{
+					UniqueGeometryIndex = NumGeometrySlots + GeometriesWithoutSlot.Add(InstanceDesc.GeometryRHI);
+					Data.ReferencedGeometries.Add(InstanceDesc.GeometryRHI);
+				}
+			}
+
+			GeometryIndex = UniqueGeometryIndex;
 		}
+
+		Data.InstanceGeometryIndices[InstanceIndex] = GeometryIndex;
 
 		if (bGpuSceneInstance)
 		{
@@ -218,11 +374,74 @@ void BuildRayTracingInstanceStreamData(FRayTracingInstanceStreamInitializer Init
 		}
 	}
 
+	// Fill AccelerationStructureAddressGeometries based on ReferencedGeometrySlots and GeometriesWithoutSlot
+	if (GeometryTable != nullptr && !Data.ReferencedGeometries.IsEmpty())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FillAccelerationStructureAddressGeometries);
+
+		// Every slot needs an address, but only geometries of visible instances may be dereferenced (they might not be built otherwise),
+		// so slots this stream doesn't reference repeat one of its geometries.
+		FRHIRayTracingGeometry* PlaceholderGeometry = Data.ReferencedGeometries[0];
+
+		Data.AccelerationStructureAddressGeometries.SetNumUninitialized(NumGeometrySlots + GeometriesWithoutSlot.Num());
+
+		for (uint32 Slot = 0; Slot < NumGeometrySlots; ++Slot)
+		{
+			Data.AccelerationStructureAddressGeometries[Slot] = ReferencedGeometrySlots[Slot] ? GeometryTable->GetGeometry(Slot) : PlaceholderGeometry;
+		}
+
+		FMemory::Memcpy(Data.AccelerationStructureAddressGeometries.GetData() + NumGeometrySlots, GeometriesWithoutSlot.GetData(), GeometriesWithoutSlot.Num() * sizeof(FRHIRayTracingGeometry*));
+	}
+
 	Data.NumGPUInstanceGroups = GPUGroupHelper.CurrentGroupIndex + (GPUGroupHelper.CurrentIndexInGroup > 0 ? 1 : 0);
 	Data.NumCPUInstanceGroups = CPUGroupHelper.CurrentGroupIndex + (CPUGroupHelper.CurrentIndexInGroup > 0 ? 1 : 0);
 
 	Data.NumGPUInstanceDescriptors = GPUGroupHelper.NumInstanceDescriptors;
 	Data.NumCPUInstanceDescriptors = CPUGroupHelper.NumInstanceDescriptors;
+}
+
+static uint32 GetRayTracingInstanceMaskAndFlags(const FRayTracingGeometryInstance& Instance, bool bUseLightingChannels, bool bForceOpaque, bool bDisableTriangleCull)
+{
+	ERayTracingInstanceFlags InstanceFlags = Instance.Flags;
+
+	// Run AHS for instances without a default lighting channel for lighting channel filtering
+	if (bUseLightingChannels && !(Instance.LightingChannelMask & GetDefaultLightingChannelMask()))
+	{
+		InstanceFlags &= ~ERayTracingInstanceFlags::ForceOpaque;
+	}
+
+	if (bForceOpaque)
+	{
+		InstanceFlags |= ERayTracingInstanceFlags::ForceOpaque;
+	}
+
+	if (bDisableTriangleCull)
+	{
+		InstanceFlags |= ERayTracingInstanceFlags::TriangleCullDisable;
+	}
+
+	return Instance.Mask | ((uint32)InstanceFlags << 8);
+}
+
+FRayTracingPersistentInstanceRecord MakeRayTracingPersistentInstanceRecord(const FRayTracingGeometryInstance& Instance, uint32 GeometrySlot, ERayTracingInstanceFlagModifiers FlagModifiers)
+{
+	// Same fields as WriteInstanceDescriptor() for transform 0, so the record must be rebuilt when FlagModifiers change.
+	const uint32 InstanceMaskAndFlags = GetRayTracingInstanceMaskAndFlags(
+		Instance,
+		EnumHasAnyFlags(FlagModifiers, ERayTracingInstanceFlagModifiers::LightingChannels),
+		EnumHasAnyFlags(FlagModifiers, ERayTracingInstanceFlagModifiers::ForceOpaque),
+		EnumHasAnyFlags(FlagModifiers, ERayTracingInstanceFlagModifiers::DisableTriangleCull));
+
+	ensureMsgf(Instance.DefaultUserData <= 0xFFFFFF, TEXT("InstanceId must fit in 24 bits."));
+	ensureMsgf(uint32(Instance.InstanceContributionToHitGroupIndex) <= 0xFFFFFF, TEXT("InstanceContributionToHitGroupIndex must fit in 24 bits."));
+
+	FRayTracingPersistentInstanceRecord Record;
+	Record.GPUSceneInstanceIndex = uint32(Instance.BaseInstanceSceneDataOffset);
+	Record.GeometrySlot = GeometrySlot;
+	Record.InstanceIdAndMask = (Instance.DefaultUserData & 0xFFFFFF) | ((InstanceMaskAndFlags & 0xFF) << 24);
+	Record.HitGroupIndexAndFlags = (uint32(Instance.InstanceContributionToHitGroupIndex) & 0xFFFFFF) | ((InstanceMaskAndFlags >> 8) << 24);
+
+	return Record;
 }
 
 void WriteInstanceDescriptor(
@@ -273,28 +492,10 @@ void WriteInstanceDescriptor(
 		}
 	}
 
-	ERayTracingInstanceFlags InstanceFlags = SceneInstance.Flags;
-
-	// Run AHS for instances without a default lighting channel for lighting channel filtering
-	if (bUseLightingChannels && !(SceneInstance.LightingChannelMask & GetDefaultLightingChannelMask()))
-	{
-		InstanceFlags &= ~ERayTracingInstanceFlags::ForceOpaque;
-	}
-
-	if (bForceOpaque)
-	{
-		InstanceFlags |= ERayTracingInstanceFlags::ForceOpaque;
-	}
-
-	if (bDisableTriangleCull)
-	{
-		InstanceFlags |= ERayTracingInstanceFlags::TriangleCullDisable;
-	}
-
 	InstanceDesc.OutputDescriptorIndex = BaseInstanceIndex + TransformIndex;
 	InstanceDesc.AccelerationStructureIndex = AccelerationStructureIndex;
 	InstanceDesc.InstanceId = UserData;
-	InstanceDesc.InstanceMaskAndFlags = SceneInstance.Mask | ((uint32)InstanceFlags << 8);
+	InstanceDesc.InstanceMaskAndFlags = GetRayTracingInstanceMaskAndFlags(SceneInstance, bUseLightingChannels, bForceOpaque, bDisableTriangleCull);
 	InstanceDesc.InstanceContributionToHitGroupIndex = SceneInstance.InstanceContributionToHitGroupIndex;
 	InstanceDesc.SceneInstanceIndex = SceneInstanceIndex;
 
@@ -643,6 +844,103 @@ struct FRayTracingBuildInstanceBufferCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FRayTracingBuildInstanceBufferCS, "/Engine/Private/RayTracing/RayTracingInstanceBufferUtil.usf", "RayTracingBuildInstanceBufferCS", SF_Compute);
 
+// Writes the TLAS instances of visible persistent records, one thread group per FRayTracingPersistentInstanceGroup.
+struct FRayTracingBuildPersistentInstanceBufferCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FRayTracingBuildPersistentInstanceBufferCS);
+	SHADER_USE_PARAMETER_STRUCT(FRayTracingBuildPersistentInstanceBufferCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParametersRHI, GPUSceneParameters)
+
+		SHADER_PARAMETER_UAV(RWStructuredBuffer, RWPlatformInstanceDescriptors)
+		SHADER_PARAMETER_UAV(RWStructuredBuffer, RWHitGroupContributions)
+		SHADER_PARAMETER_UAV(RWStructuredBuffer, RWInstanceExtraData)
+
+		SHADER_PARAMETER_SRV(StructuredBuffer, PersistentRecords)
+		SHADER_PARAMETER_SRV(StructuredBuffer, PersistentGroups)
+		SHADER_PARAMETER_SRV(ByteAddressBuffer, AccelerationStructureAddresses)
+
+		SHADER_PARAMETER(uint32, MaxNumInstances)
+		SHADER_PARAMETER(uint32, NumGroups)
+		SHADER_PARAMETER(uint32, BaseOutputInstanceIndex)
+
+		SHADER_PARAMETER(FVector3f, PreViewTranslationHigh)
+		SHADER_PARAMETER(FVector3f, PreViewTranslationLow)
+
+		SHADER_PARAMETER(float, CullingRadius)
+		SHADER_PARAMETER(float, FarFieldCullingRadius)
+		SHADER_PARAMETER(float, AngleThresholdRatioSq)
+		SHADER_PARAMETER(FVector3f, ViewOrigin)
+		SHADER_PARAMETER(uint32, CullingMode)
+		SHADER_PARAMETER(uint32, CullUsingGroups)
+		SHADER_PARAMETER(int32, bUseDistanceToBox)
+
+		SHADER_PARAMETER_UAV(RWStructuredBuffer<uint>, RWOutputStats)
+		SHADER_PARAMETER(uint32, OutputStatsOffset)
+	END_SHADER_PARAMETER_STRUCT()
+
+	using FGpuCullingDim = FRayTracingBuildInstanceBufferCS::FGpuCullingDim;
+	using FOutputStatsDim = FRayTracingBuildInstanceBufferCS::FOutputStatsDim;
+	using FCompactOutputDim = FRayTracingBuildInstanceBufferCS::FCompactOutputDim;
+	using FUseWaveOpsDim = FRayTracingBuildInstanceBufferCS::FUseWaveOpsDim;
+	using FOutputInstanceExtraDataDim = FRayTracingBuildInstanceBufferCS::FOutputInstanceExtraDataDim;
+	using FOutputSeparateHitContributionBufferDim = FRayTracingBuildInstanceBufferCS::FOutputSeparateHitContributionBufferDim;
+	using FPermutationDomain = TShaderPermutationDomain<FGpuCullingDim, FOutputStatsDim, FCompactOutputDim, FOutputInstanceExtraDataDim, FOutputSeparateHitContributionBufferDim, FUseWaveOpsDim>;
+
+	static constexpr uint32 ThreadGroupSize = GRayTracingInstanceGroupSize;
+
+	static inline void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+		OutEnvironment.SetDefine(TEXT("USE_GPUSCENE"), 1);
+		OutEnvironment.SetDefine(TEXT("PERSISTENT_RECORDS"), 1);
+		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
+
+		// Force DXC to avoid shader reflection issues.
+		OutEnvironment.CompilerFlags.Add(CFLAG_ForceDXC);
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (PermutationVector.Get<FUseWaveOpsDim>() && !RHISupportsWaveOperations(Parameters.Platform))
+		{
+			return false;
+		}
+
+		if (PermutationVector.Get<FOutputSeparateHitContributionBufferDim>() != IsMetalPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
+		return IsRayTracingEnabledForProject(Parameters.Platform);
+	}
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (PermutationVector.Get<FUseWaveOpsDim>() != GRHIGlobals.SupportsWaveOperations)
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		if (PermutationVector.Get<FOutputSeparateHitContributionBufferDim>() != GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer)
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		return FGlobalShader::ShouldPrecachePermutation(Parameters);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FRayTracingBuildPersistentInstanceBufferCS, "/Engine/Private/RayTracing/RayTracingInstanceBufferUtil.usf", "RayTracingBuildPersistentInstanceBufferCS", SF_Compute);
+
 void BuildRayTracingInstanceBuffer(
 	FRHICommandList& RHICmdList,
 	const FGPUSceneResourceParametersRHI* GPUSceneParameters,
@@ -817,6 +1115,12 @@ END_SHADER_PARAMETER_STRUCT()
 
 void FRayTracingInstanceStream::FillUploadBuffer(FRDGBuilder& GraphBuilder)
 {
+	// Nothing to upload when every visible instance is written from a persistent record (BuildRayTracingInstanceBuffer then dispatches nothing).
+	if (Data.NumGPUInstanceDescriptors + Data.NumCPUInstanceDescriptors == 0)
+	{
+		return;
+	}
+
 	// Fill the upload buffers on a separate thread since results are only needed on the RHI thread.
 	GraphBuilder.AddCommandListSetupTask([this](FRHICommandList& RHICmdList)
 		{
@@ -919,11 +1223,11 @@ void FRayTracingInstanceStream::FillAccelerationStructureAddressesBuffer(FRDGBui
 
 			TRACE_CPUPROFILER_EVENT_SCOPE(FillAccelerationStructureAddressesBuffer);
 
-			const uint32 NumGeometries = FMath::RoundUpToPowerOfTwo(Data.ReferencedGeometries.Num());
+			const TConstArrayView<FRHIRayTracingGeometry*> AddressGeometries = Data.GetAccelerationStructureAddressGeometries();
 
 			{
 				// Round to PoT to avoid resizing too often
-				const uint32 NumGeometriesAligned = FMath::RoundUpToPowerOfTwo(NumGeometries);
+				const uint32 NumGeometriesAligned = FMath::RoundUpToPowerOfTwo(AddressGeometries.Num());
 				const uint32 AccelerationStructureAddressesBufferSize = NumGeometriesAligned * sizeof(uint64);
 
 				if (AccelerationStructureAddressesBuffer.NumBytes < AccelerationStructureAddressesBufferSize)
@@ -933,14 +1237,115 @@ void FRayTracingInstanceStream::FillAccelerationStructureAddressesBuffer(FRDGBui
 				}
 			}
 
-			TConstArrayView<FRHIResource*> ReferencedResources = MakeConstArrayView(reinterpret_cast<FRHIResource**>(Data.ReferencedGeometries.GetData()), Data.ReferencedGeometries.Num());
+			TConstArrayView<FRHIResource*> ReferencedResources = MakeConstArrayView(reinterpret_cast<FRHIResource* const*>(AddressGeometries.GetData()), AddressGeometries.Num());
 
 			RHICmdList.WriteResourceGPUAddresses(ReferencedResources, AccelerationStructureAddressesBuffer.Buffer);
 		});
 }
 
+BEGIN_SHADER_PARAMETER_STRUCT(FBuildRayTracingPersistentInstanceBufferPassParams, )
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, InstanceBuffer)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, HitGroupContributionsBuffer)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, InstanceExtraDataBuffer)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, OutputStats)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, PersistentRecords)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, PersistentGroups)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUSceneParameters)
+END_SHADER_PARAMETER_STRUCT()
+
+void FRayTracingInstanceStream::BuildPersistentInstances(FRDGBuilder& GraphBuilder, const FRayTracingInstanceStreamBuildParams& Params)
+{
+	checkf(Params.GPUScene != nullptr && Params.PersistentRecordsBuffer != nullptr, TEXT("Persistent instance records require GPUScene and a records buffer."));
+
+	FBuildRayTracingPersistentInstanceBufferPassParams* PassParams = GraphBuilder.AllocParameters<FBuildRayTracingPersistentInstanceBufferPassParams>();
+	PassParams->InstanceBuffer = Params.InstancesUAV;
+	PassParams->HitGroupContributionsBuffer = Params.HitGroupContributionsUAV;
+	PassParams->InstanceExtraDataBuffer = Params.InstanceExtraDataUAV;
+	PassParams->OutputStats = Params.OutputStatsUAV;
+	PassParams->PersistentRecords = GraphBuilder.CreateSRV(Params.PersistentRecordsBuffer);
+	// The stream outlives graph execution, so its arrays can be uploaded without a copy.
+	PassParams->PersistentGroups = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, TEXT("FRayTracingScene::PersistentInstanceGroups"), Data.PersistentInstanceGroups, ERDGInitialDataFlags::NoCopy));
+	PassParams->GPUSceneParameters = Params.GPUScene->GetShaderParameters(GraphBuilder);
+
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("RayTracingBuildPersistentInstanceBuffer"),
+		PassParams,
+		Params.ComputePassFlags,
+		[this, PassParams, MaxNumInstances = Params.MaxNumInstances, CullingParameters = Params.CullingParameters,
+		BaseOutputInstanceIndex = Params.BaseOutputInstanceIndex, bCompactOutput = Params.bCompactOutput,
+		OutputStatsOffset = Params.OutputStatsOffset](FRHICommandList& RHICmdList)
+		{
+			FRayTracingBuildPersistentInstanceBufferCS::FParameters ShaderParams;
+			ShaderParams.GPUSceneParameters.CommonParameters = PassParams->GPUSceneParameters.CommonParameters;
+			ShaderParams.GPUSceneParameters.GPUSceneInstanceSceneData = PassParams->GPUSceneParameters.GPUSceneInstanceSceneData->GetRHI();
+			ShaderParams.GPUSceneParameters.GPUSceneInstancePayloadData = PassParams->GPUSceneParameters.GPUSceneInstancePayloadData->GetRHI();
+			ShaderParams.GPUSceneParameters.GPUScenePrimitiveSceneData = PassParams->GPUSceneParameters.GPUScenePrimitiveSceneData->GetRHI();
+			ShaderParams.GPUSceneParameters.GPUSceneLightmapData = PassParams->GPUSceneParameters.GPUSceneLightmapData->GetRHI();
+			ShaderParams.GPUSceneParameters.GPUSceneLightData = PassParams->GPUSceneParameters.GPUSceneLightData->GetRHI();
+
+			ShaderParams.RWPlatformInstanceDescriptors = PassParams->InstanceBuffer->GetRHI();
+			ShaderParams.RWHitGroupContributions = PassParams->HitGroupContributionsBuffer ? PassParams->HitGroupContributionsBuffer->GetRHI() : nullptr;
+			ShaderParams.RWInstanceExtraData = PassParams->InstanceExtraDataBuffer ? PassParams->InstanceExtraDataBuffer->GetRHI() : nullptr;
+			ShaderParams.RWOutputStats = PassParams->OutputStats ? PassParams->OutputStats->GetRHI() : nullptr;
+			ShaderParams.OutputStatsOffset = OutputStatsOffset;
+
+			ShaderParams.PersistentRecords = PassParams->PersistentRecords->GetRHI();
+			ShaderParams.PersistentGroups = PassParams->PersistentGroups->GetRHI();
+			// Written by FillAccelerationStructureAddressesBuffer()'s setup task, so only read here.
+			ShaderParams.AccelerationStructureAddresses = AccelerationStructureAddressesBuffer.SRV;
+
+			ShaderParams.MaxNumInstances = MaxNumInstances;
+			ShaderParams.NumGroups = Data.PersistentInstanceGroups.Num();
+			ShaderParams.BaseOutputInstanceIndex = BaseOutputInstanceIndex;
+
+			const FDFVector3 PreViewTranslation(Data.PreViewTranslation);
+			ShaderParams.PreViewTranslationHigh = PreViewTranslation.High;
+			ShaderParams.PreViewTranslationLow = PreViewTranslation.Low;
+
+			if (CullingParameters)
+			{
+				ShaderParams.CullingRadius = CullingParameters->CullingRadius;
+				ShaderParams.FarFieldCullingRadius = CullingParameters->FarFieldCullingRadius;
+				ShaderParams.AngleThresholdRatioSq = CullingParameters->AngleThresholdRatioSq;
+				ShaderParams.ViewOrigin = CullingParameters->TranslatedViewOrigin;
+				ShaderParams.CullingMode = uint32(CullingParameters->CullingMode);
+				ShaderParams.CullUsingGroups = uint32(CullingParameters->bCullUsingGroupIds);
+				ShaderParams.bUseDistanceToBox = CullingParameters->bUseDistanceToBox ? 1 : 0;
+			}
+
+			FRayTracingBuildPersistentInstanceBufferCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FRayTracingBuildPersistentInstanceBufferCS::FOutputInstanceExtraDataDim>(ShaderParams.RWInstanceExtraData != nullptr);
+			PermutationVector.Set<FRayTracingBuildPersistentInstanceBufferCS::FOutputStatsDim>(ShaderParams.RWOutputStats != nullptr);
+			PermutationVector.Set<FRayTracingBuildPersistentInstanceBufferCS::FCompactOutputDim>(bCompactOutput);
+			PermutationVector.Set<FRayTracingBuildPersistentInstanceBufferCS::FUseWaveOpsDim>(GRHIGlobals.SupportsWaveOperations);
+			PermutationVector.Set<FRayTracingBuildPersistentInstanceBufferCS::FGpuCullingDim>(CullingParameters != nullptr);
+			PermutationVector.Set<FRayTracingBuildPersistentInstanceBufferCS::FOutputSeparateHitContributionBufferDim>(GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer);
+
+			auto ComputeShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FRayTracingBuildPersistentInstanceBufferCS>(PermutationVector);
+
+			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(ShaderParams.NumGroups);
+
+			SetComputePipelineState(RHICmdList, ComputeShader.GetComputeShader());
+			SetShaderParameters(RHICmdList, ComputeShader, ComputeShader.GetComputeShader(), ShaderParams);
+			DispatchComputeShader(RHICmdList, ComputeShader.GetShader(), GroupCount.X, GroupCount.Y, GroupCount.Z);
+			UnsetShaderUAVs(RHICmdList, ComputeShader, ComputeShader.GetComputeShader());
+		});
+}
+
 void FRayTracingInstanceStream::Build(FRDGBuilder& GraphBuilder, const FRayTracingInstanceStreamBuildParams& Params)
 {
+	if (!Data.PersistentInstanceGroups.IsEmpty())
+	{
+		BuildPersistentInstances(GraphBuilder, Params);
+
+		// The persistent pass already writes the output buffers, and the regular pass would dispatch nothing.
+		// Streams without persistent groups keep the regular pass even when empty, so their output is always written by a pass.
+		if (Data.NumGPUInstanceDescriptors + Data.NumCPUInstanceDescriptors == 0)
+		{
+			return;
+		}
+	}
+
 	const bool bUseGPUScene = Params.GPUScene != nullptr;
 
 	FBuildRayTracingInstanceBufferPassParams* PassParams = GraphBuilder.AllocParameters<FBuildRayTracingInstanceBufferPassParams>();

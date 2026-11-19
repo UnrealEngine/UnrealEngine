@@ -111,3 +111,30 @@ void RayTracingBuildInstanceBufferCS(uint GroupThreadIndex : SV_GroupIndex, uint
 	ProcessInstance(InputDesc);
 #endif
 }
+
+#if PERSISTENT_RECORDS
+
+// One thread group per FRayTracingPersistentInstanceGroup.
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void RayTracingBuildPersistentInstanceBufferCS(uint GroupThreadIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
+{
+	const uint GroupIndex = GetUnWrappedDispatchGroupId(GroupId);
+
+	if (GroupIndex >= NumGroups)
+	{
+		return;
+	}
+
+	FRayTracingInstanceDescriptor InputDesc;
+
+	if (!LoadPersistentRayTracingInstance(GroupIndex, GroupThreadIndex, InputDesc))
+	{
+		return;
+	}
+
+	ApplyOutputDescriptorOffset(InputDesc);
+
+	ProcessInstance(InputDesc);
+}
+
+#endif // PERSISTENT_RECORDS
