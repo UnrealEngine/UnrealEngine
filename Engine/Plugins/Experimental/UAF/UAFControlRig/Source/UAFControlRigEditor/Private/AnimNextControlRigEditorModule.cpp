@@ -47,10 +47,12 @@ namespace Private
 	 * not suit the slot.
 	 *
 	 * The kind of the rig picks the descriptor type, so an author who drops a rig onto a node gets the
-	 * node that can actually run it. A rig that is not loaded yet reports Generator, and the descriptor's
-	 * own deferred refresh corrects the settings once the load finishes. The kind cannot be revised the
-	 * same way, because a descriptor cannot change its own type, so the compile-time check is what
-	 * catches that case.
+	 * node that can actually run it. When the kind is not enforced, a rig that replaces the rig of a Control
+	 * Rig node keeps that node instead: the kind is a proxy, and the author chose the node.
+	 *
+	 * A rig that is not loaded yet reports Generator, and the descriptor's own deferred refresh corrects the
+	 * settings once the load finishes. The kind cannot be revised the same way, because a descriptor cannot
+	 * change its own type, so the compile-time check is what catches that case.
 	 *
 	 * The pickers filter on asset registry tags, which a rig writes only when it is saved. So the loaded rig
 	 * decides here again, and a rig whose tags are out of date cannot put a modifier in a slot that allows none.
@@ -76,7 +78,20 @@ namespace Private
 
 		// A slot that allows no modifier refuses a modifier rig above, unless the kind is not enforced. Then the rig
 		// runs in a Control Rig node there, over a null pose
-		if (Kind == UE::UAF::ControlRig::EUAFControlRigKind::Modifier && Context.bAllowModifiers)
+		bool bMakeModifier = Kind == UE::UAF::ControlRig::EUAFControlRigKind::Modifier && Context.bAllowModifiers;
+		if (!UE::UAF::ControlRig::IsRigKindEnforced())
+		{
+			if (Context.CurrentDescType == FUAFControlRigModifierDesc::StaticStruct())
+			{
+				bMakeModifier = Context.bAllowModifiers;
+			}
+			else if (Context.CurrentDescType == FUAFControlRigDesc::StaticStruct())
+			{
+				bMakeModifier = false;
+			}
+		}
+
+		if (bMakeModifier)
 		{
 			FUAFControlRigModifierDesc Desc;
 			Desc.SetControlRigReference(Reference);
@@ -96,8 +111,8 @@ namespace Private
 		return TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFControlRigDesc>(Desc);
 	}
 
-	// Leaves out rig modules, and keeps a modifier rig out of a slot that allows no modifier. Anywhere else the rig
-	// picks its node
+	// Leaves out rig modules, and keeps a modifier rig out of a slot that allows no modifier while the kind is
+	// enforced. MakeControlRigDesc picks the node
 	static bool IsRigAllowedInSlot(const FAssetData& AssetData, const FUAFAnimNodeDataFactory::FAssetFilterContext& Context, FText* OutReason)
 	{
 		if (UE::UAF::ControlRig::IsRigModule(AssetData))

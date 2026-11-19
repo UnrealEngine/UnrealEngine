@@ -27,13 +27,19 @@ struct FUAFAnimNodeDataFactory
 {
 public:
 
-	// The slot that an asset fills, which decides the assets that may fill it. The asset replaces whatever node the
-	// slot holds, so the current node is not part of it
+	// The slot that an asset fills, which decides the assets that may fill it, and the type of the node that the asset
+	// replaces
 	struct FAssetFilterContext
 	{
 		// False for a slot that gives the node it holds no input pose, such as a FUAFAnimNodeDescEx base. A
 		// modifier there would wrap nothing
 		bool bAllowModifiers = true;
+
+		// The type of the node that the asset replaces. CreateUAFAnimNodeDescFromObjectForSlot sets it from CurrentDesc.
+		// It is null for an empty slot and in a context that a caller builds itself, so null means the current node is
+		// unknown. Only an initializer reads it, never an asset filter, because a picker asks without it. An initializer
+		// that picks the type for each asset can keep this type when it suits the asset
+		const UScriptStruct* CurrentDescType = nullptr;
 	};
 
 	// Create a descriptor from the supplied Object for the slot that Context describes. Returns an invalid struct
@@ -50,7 +56,7 @@ public:
 	// only its asset changes, even where the Asset's registration makes another type. A Sequence Sampler given a
 	// sequence stays a Sequence Sampler rather than becoming the Sequence Player that sequences make.
 	// A class registered with RegisterAssetWithChosenDesc is the exception.
-	// Its initializer picks the type for each asset.
+	// Its initializer picks the type for each asset, and gets the type of CurrentDesc as Context.CurrentDescType to keep it.
 	// When that type differs from the type of CurrentDesc, the result replaces CurrentDesc.
 	static UAFANIMNODEEDITOR_API TInstancedStruct<FUAFAnimNodeDesc> CreateUAFAnimNodeDescFromObjectForSlot(UObject* Asset, const TInstancedStruct<FUAFAnimNodeDesc>& CurrentDesc, bool bAllowModifiers);
 
