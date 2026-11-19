@@ -137,7 +137,6 @@ TArray<FOnlineAccountCredentials> FOnlineSubsystemTestBaseFixture::GetIniCredent
 		FParse::Value(*CredentialsArr[Index], TEXT("Type="), LoginType);
 		FParse::Value(*CredentialsArr[Index], TEXT("Id="), LoginUsername);
 		FParse::Value(*CredentialsArr[Index], TEXT("Token="), LoginToken);
-		INFO(*FString::Printf(TEXT("Logging in with type %s, id %s, password %s"), *LoginType, *LoginUsername, *LoginToken));
 
 		OnlineAccountCredentials.Add(FOnlineAccountCredentials{ LoginType, LoginUsername, LoginToken });
 	}
