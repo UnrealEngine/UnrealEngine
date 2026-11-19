@@ -16,6 +16,7 @@ public class AudioInsights : ModuleRules
 				"Core",
 				"RewindDebuggerRuntimeInterface",
 				"TraceInsights",
+				"TraceInsightsCore",
 				"TraceServices",
 				"ToolWidgets",
 			}

@@ -23,6 +23,7 @@ public class ConcertInsightsVisualizer : ModuleRules
 				"SlateCore",
 				"TraceAnalysis",
 				"TraceInsights",
+				"TraceInsightsCore",
 				"TraceServices"
 			});
 		
