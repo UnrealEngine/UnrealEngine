@@ -10,6 +10,7 @@
 #include "MoverPoseSearchTrajectoryPredictor.h"
 #include "Animation/TrajectoryTypes.h"
 
+#include "Engine/World.h"
 #include "Modules/ModuleManager.h"
 #include "PoseSearch/PoseSearchTrajectoryLibrary.h"
 #include "UAFMoverChaosHost.h"
@@ -49,12 +50,21 @@ void FMoverAnimNextModule::StartupModule()
 	UE::UAF::Mover::RegisterChaosHostFactory();
 	UE::UAF::Mover::RegisterKinematicHostFactory();
 
+	WorldCleanupHandle = FWorldDelegates::OnWorldCleanup.AddRaw(this, &FMoverAnimNextModule::OnWorldCleanup);
 }
 
 void FMoverAnimNextModule::ShutdownModule()
 {
+	FWorldDelegates::OnWorldCleanup.Remove(WorldCleanupHandle);
+	WorldCleanupHandle.Reset();
+
 	UE::UAF::Mover::UnregisterKinematicHostFactory();
 	UE::UAF::Mover::UnregisterChaosHostFactory();
+}
+
+void FMoverAnimNextModule::OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
+{
+	UE::UAF::Mover::ReleaseHosts(World);
 }
 
 IMPLEMENT_MODULE(FMoverAnimNextModule, MoverAnimNext)

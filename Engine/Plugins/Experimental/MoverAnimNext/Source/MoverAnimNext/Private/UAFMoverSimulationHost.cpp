@@ -2,6 +2,7 @@
 
 #include "UAFMoverSimulationHost.h"
 
+#include "Engine/World.h"
 #include "MoverSimulation.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
@@ -80,5 +81,24 @@ namespace UE::UAF::Mover
 			Registry.Hosts.Add(&Simulation, Host);
 		}
 		return Host;
+	}
+
+	void ReleaseHosts(const UWorld* World)
+	{
+		// Moved out under the lock and destroyed after it, so a host's destructor never runs with the registry locked
+		TArray<TSharedPtr<IUAFMoverSimulationHost>> Released;
+		{
+			FHostRegistry& Registry = GetRegistry();
+			FScopeLock ScopeLock(&Registry.Lock);
+			for (auto It = Registry.Hosts.CreateIterator(); It; ++It)
+			{
+				const UMoverSimulation* Simulation = It.Key().Get(/* bEvenIfPendingKill = */ true);
+				if (Simulation == nullptr || Simulation->GetWorld() == World)
+				{
+					Released.Add(MoveTemp(It.Value()));
+					It.RemoveCurrent();
+				}
+			}
+		}
 	}
 }

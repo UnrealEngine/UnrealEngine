@@ -10,6 +10,7 @@
 class UBaseMovementMode;
 class UClass;
 class UMoverSimulation;
+class UWorld;
 
 // Predicted path as a chain of deltas anchored at BaseTransform. Deltas[0] is the identity; each later delta is
 // relative to the previous sample. The host fills SimTimeMs.
@@ -62,4 +63,8 @@ namespace UE::UAF::Mover
 	// Returns the host for this simulation, creating it on first use. Returns null when no factory matches the simulation class.
 	// Callable from the game thread and the simulation thread.
 	MOVERANIMNEXT_API TSharedPtr<IUAFMoverSimulationHost> FindOrCreateHost(UMoverSimulation& Simulation);
+
+	// Destroys the hosts of simulations in the given world and of simulations that no longer exist. A host's step state
+	// holds Mover data that its script structs destroy, so hosts must go before those structs do (world cleanup, not module shutdown).
+	MOVERANIMNEXT_API void ReleaseHosts(const UWorld* World);
 }
