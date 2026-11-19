@@ -544,7 +544,7 @@ public:
 	// Shares the already-open movie with this file name instead of opening it; false when it is not open.
 	bool OpenDuplicate(const FString& FileName);
 
-	void Close();
+	BINKMEDIAPLAYER_API void Close();
 	bool IsReady() const { return bnk != NULL; }
 	BINKMEDIAPLAYER_API void UpdateTexture(const UTexture* tex, FRHICommandListImmediate &RHICmdList, FTextureRHIRef ref, void *nativePtr, int width, int height, bool isEditor, bool tonemap, int output_nits, float alpha, bool srgb_decode, bool is_hdr);
 
