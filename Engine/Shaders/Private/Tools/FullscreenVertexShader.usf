@@ -9,12 +9,8 @@
 #ifndef SCREEN_VS_FOR_INSTANCED_VIEWS
 	#define SCREEN_VS_FOR_INSTANCED_VIEWS 0
 #endif
-#ifndef SCREEN_VS_FOR_MOBILE_MULTI_VIEW
-	#define SCREEN_VS_FOR_MOBILE_MULTI_VIEW 0
-#endif
-
-#if SCREEN_VS_FOR_MOBILE_MULTI_VIEW
-	#include "../InstancedStereo.ush"
+#ifndef SCREEN_VS_OUTPUT_UV
+	#define SCREEN_VS_OUTPUT_UV 0
 #endif
 
 void MainVS(
@@ -25,7 +21,7 @@ void MainVS(
 	,	uint InstanceId	  : SV_InstanceID
 	,	out uint OutViewportId	: SV_ViewportArrayIndex
 	,	out nointerpolation uint OutViewId : VIEW_ID
-#elif SCREEN_VS_FOR_MOBILE_MULTI_VIEW
+#elif SCREEN_VS_OUTPUT_UV
 	,	out noperspective float2 OutUV : TEXCOORD0
 #endif
 	)
@@ -37,7 +33,7 @@ void MainVS(
 	OutViewportId = OutViewId;
 #endif
 
-#if SCREEN_VS_FOR_MOBILE_MULTI_VIEW
+#if SCREEN_VS_OUTPUT_UV
 	OutUV = UV;
 #endif
 }

@@ -1304,7 +1304,31 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 }
 
 
-// MSAA custom resolve shader that does tonemapping 
+// Fullscreen VS for FMobileCustomResolvePS: outputs UV in TEXCOORD0, with or without mobile multiview
+class FMobileCustomResolveVS : public FScreenVertexShaderVS
+{
+	DECLARE_GLOBAL_SHADER(FMobileCustomResolveVS);
+	SHADER_USE_PARAMETER_STRUCT(FMobileCustomResolveVS, FScreenVertexShaderVS);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+	END_SHADER_PARAMETER_STRUCT()
+
+	// Matches IsMobileTonemapSubpassEnabled, which excludes mobile deferred
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsMobilePlatform(Parameters.Platform) && !IsMobileDeferredShadingEnabled(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FScreenVertexShaderVS::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("SCREEN_VS_OUTPUT_UV"), 1);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FMobileCustomResolveVS, "/Engine/Private/Tools/FullscreenVertexShader.usf", "MainVS", SF_Vertex);
+
+// MSAA custom resolve shader that does tonemapping
 class FMobileCustomResolvePS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FMobileCustomResolvePS);
@@ -1326,7 +1350,7 @@ class FMobileCustomResolvePS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsMobilePlatform(Parameters.Platform);
+		return IsMobilePlatform(Parameters.Platform) && !IsMobileDeferredShadingEnabled(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -1349,7 +1373,7 @@ void RenderMobileCustomResolve(FRHICommandList& RHICmdList, const FViewInfo& Vie
 	const float LUTSize = ColorGradingLUT ? (float)ColorGradingLUT->GetDesc().GetSize().Y : /* unused (default): */ 32.0f;
 	const FPostProcessSettings& Settings = View.FinalPostProcessSettings;
 	
-	TShaderMapRef<FMobileMultiViewVertexShaderVS> VertexShader(View.ShaderMap);
+	TShaderMapRef<FMobileCustomResolveVS> VertexShader(View.ShaderMap);
 	
 	FMobileCustomResolvePS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FMobileCustomResolvePS::FTonemapperSubpassMsaaDim>(SubpassMSAASamples);
