@@ -16,3 +16,29 @@ incremental_compilation
     assert_access_specifier{"/A/ScopedClass", scoped, array{ "/A/ScopeModule" }}
     expected_path_handles := array{ "/A/ScopedClass" }
 }
+
+# A root module scoped to itself records its own path as its scope path.
+incremental_compilation
+{
+    vpackage(P0, /B, ?Scope:=InternalUser, ?RootModuleScopes:=("/B")):
+        snippet:
+            Helper<public>():int = 0
+    build_packages{}
+    expected_rebuild_set := array{ "P0" }
+
+    assert_access_specifier{"/B", scoped, array{ "/B" }}
+}
+
+# A module scoped to its own child loops back to itself through the child's enclosing module.
+incremental_compilation
+{
+    vpackage(P0, /C, ?Scope:=InternalUser):
+        snippet:
+            Parent<scoped{/C/Parent/Child}> := module:
+                Child<public> := module:
+                    Helper<public>():int = 0
+    build_packages{}
+    expected_rebuild_set := array{ "P0" }
+
+    assert_access_specifier{"/C/Parent", scoped, array{ "/C/Parent/Child" }}
+}

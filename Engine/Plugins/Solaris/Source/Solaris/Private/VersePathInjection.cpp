@@ -5,6 +5,7 @@
 #include "HAL/IConsoleManager.h"
 #include "ISolarisModule.h"
 #include "Logging/LogMacros.h"
+#include "Misc/ScopeExit.h"
 #include "Verse/VersePathRegistry.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMPackageTypes.h"
@@ -279,6 +280,17 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessModule(const uLang::CModule
 	{
 		return ScopePath;
 	}
+
+	bool bIsAlreadyBeingProcessed = false;
+	ModulesBeingProcessed.Add(Module, &bIsAlreadyBeingProcessed);
+	if (bIsAlreadyBeingProcessed)
+	{
+		return ScopePath;
+	}
+	ON_SCOPE_EXIT
+	{
+		ModulesBeingProcessed.Remove(Module);
+	};
 
 	FRegistryBuilder::FPathDesc PathDesc;
 	SetAccessLevel(Module->DerivedAccessLevel(), PathDesc.ReadAccess, PathDesc.ReadScopeAccessPaths);

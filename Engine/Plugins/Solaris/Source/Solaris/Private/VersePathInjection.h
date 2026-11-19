@@ -34,6 +34,8 @@ struct AUTORTFM_DISABLE FVersePathVisitor : public uLang::SAstVisitor
 private:
 	const uLang::CAstPackage* VisitedPackage;
 	TSet<const uLang::CAstNode*> VisitedNodes;
+	/** Modules whose path is being registered, as resolving a module's scoped access can lead back to the module itself */
+	TSet<const uLang::CModule*> ModulesBeingProcessed;
 	const uLang::TSRef<uLang::CSemanticProgram>& SemanticProgram;
 	TSet<TPair<FString, FString>>& ClassToImportedClassPath;
 	UE::VersePathRegistry::FRegistryBuilder& RegistryBuilder;
