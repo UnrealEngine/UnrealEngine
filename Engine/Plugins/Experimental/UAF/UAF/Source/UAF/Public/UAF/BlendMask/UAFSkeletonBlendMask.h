@@ -10,13 +10,14 @@
 
 #define UE_API UAF_API
 
+class UUAFBlendMaskEditorLibrary;
 class UUAFBlendMaskFactory;
 namespace UE::UAF
 {
 	class FBlendMaskEditorToolkit_Skeleton;
 }
 
-namespace UE::UAF::Tests { struct FUAFSkeletonBlendMaskTests; }
+namespace UE::UAF::Tests { struct FUAFSkeletonBlendMaskTests; struct FUAFBlendMaskEditorLibraryTestAccess; }
 
 UCLASS(MinimalAPI, EditInlineNew, BlueprintType)
 class UUAFSkeletonBlendMask : public UUAFBlendMask
@@ -36,6 +37,7 @@ public:
 #if WITH_EDITOR
 	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	UE_API virtual void PostEditUndo() override;
 #endif
 	// End UObject
 
@@ -73,8 +75,10 @@ private:
 	TObjectPtr<USkeleton> Skeleton;
 
 	friend class UUAFBlendMaskFactory;
+	friend class UUAFBlendMaskEditorLibrary;
 	friend class UE::UAF::FBlendMaskEditorToolkit_Skeleton;
 	friend struct UE::UAF::Tests::FUAFSkeletonBlendMaskTests;
+	friend struct UE::UAF::Tests::FUAFBlendMaskEditorLibraryTestAccess;
 };
 
 #undef UE_API
