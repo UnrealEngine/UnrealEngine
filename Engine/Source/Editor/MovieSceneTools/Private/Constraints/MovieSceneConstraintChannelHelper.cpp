@@ -25,6 +25,28 @@
 #include "Transform/TransformableHandleUtils.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
+namespace UE::Constraints::Private
+{
+
+/** Marks InConstraint's parent target and the skeletal meshes up its attach hierarchy for evaluation, unless it is also the child's target. */
+static void PrepareParentForEvaluation(const UTickableTransformConstraint* InConstraint)
+{
+	if (!InConstraint || !TransformableHandleUtils::SkipTicking())
+	{
+		return;
+	}
+
+	const USceneComponent* ChildComponent = TransformableHandleUtils::GetTarget<USceneComponent>(InConstraint->ChildTRSHandle);
+	const USceneComponent* ParentComponent = TransformableHandleUtils::GetTarget<USceneComponent>(InConstraint->ParentTRSHandle);
+	if (ParentComponent && ParentComponent != ChildComponent)
+	{
+		constexpr bool bRecursive = true;
+		TransformableHandleUtils::MarkComponentForEvaluation(ParentComponent, bRecursive);
+	}
+}
+
+}
+
 /*
 *
 *  FCompensationEvaluator
@@ -66,28 +88,6 @@ void FCompensationEvaluator::ComputeLocalTransforms(UWorld* InWorld, const FEval
 		// if found, return its parent global transform
 		return LastActiveIndex > INDEX_NONE ? Cast<UTickableTransformConstraint>(ConstraintsMinusThis[LastActiveIndex]) : nullptr;
 	};
-	
-	bool bShouldPrepareParent = false;
-	if (TransformableHandleUtils::SkipTicking())
-	{
-		USceneComponent* ChildComponent = TransformableHandleUtils::GetTarget<USceneComponent>(Handle);
-		USceneComponent* ParentComponent = TransformableHandleUtils::GetTarget<USceneComponent>(Constraint->ParentTRSHandle);
-		if (ParentComponent && ParentComponent != ChildComponent)
-		{
-			bShouldPrepareParent = [](const USceneComponent* Component)
-			{
-				while (Component)
-				{
-					if (Component->IsA<USkeletalMeshComponent>())
-					{
-						return true;
-					}
-					Component = Component->GetAttachParent();
-				}
-				return false;
-			}(ParentComponent);
-		}
-	}
 	
 	ISequencer* Sequencer = InEvalParams.Sequencer;
 	UMovieScene* MovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
@@ -144,14 +144,8 @@ void FCompensationEvaluator::ComputeLocalTransforms(UWorld* InWorld, const FEval
 			BakingWrapper.PreEvaluate(FrameNumber);
 		
 			Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
+			UE::Constraints::Private::PrepareParentForEvaluation(Constraint);
 
-			if (bShouldPrepareParent)
-			{
-				constexpr bool bRecursive = true;
-				USceneComponent* ParentComponent = TransformableHandleUtils::GetTarget<USceneComponent>(Constraint->ParentTRSHandle);
-				TransformableHandleUtils::MarkComponentForEvaluation(ParentComponent, bRecursive);
-			}
-			
 			// evaluate constraints
 			UE::Anim::Constraints::EvaluateConstraints(AllConstraints);
 		
@@ -369,6 +363,7 @@ void FCompensationEvaluator::ComputeLocalTransformsForBaking(UWorld* InWorld, co
 			BakingWrapper.PreEvaluate(FrameNumber);
 
 			Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
+			UE::Constraints::Private::PrepareParentForEvaluation(Constraint);
 
 			// evaluate constraints
 			{

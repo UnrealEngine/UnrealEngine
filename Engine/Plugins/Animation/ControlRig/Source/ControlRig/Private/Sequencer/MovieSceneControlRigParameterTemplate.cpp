@@ -1522,13 +1522,7 @@ struct FControlRigParameterExecutionToken : IMovieSceneExecutionToken
 							if (TransformConstraint && ConstraintValue.Value && TransformableHandleUtils::SkipTicking())
 							{
 								MarkRigForEvaluationIfAdditive();
-								
-								if (UTransformableComponentHandle* ParentHandle = Cast<UTransformableComponentHandle>(TransformConstraint->ParentTRSHandle))
-								{
-									constexpr bool bRecursive = true;
-									USceneComponent* ParentComponent = TransformableHandleUtils::GetTarget<USceneComponent>(TransformConstraint->ParentTRSHandle);
-									TransformableHandleUtils::MarkComponentForEvaluation(ParentComponent, bRecursive);
-								}
+								TransformableHandleUtils::MarkParentForEvaluation(TransformConstraint->ParentTRSHandle);
 							}
 						}
 					}
