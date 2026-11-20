@@ -599,11 +599,14 @@ namespace UnrealBuildTool
 			// UE 5.9 (the release scan): a wasm must not carry build-machine paths (__FILE__ in checks and logs, DWARF
 			// names): map the engine and project folders to /Engine and /Project. -ffile-prefix-map covers both the macro and the
 			// debug-info prefix; both slash forms are given because UBT and em++ pass either. Every configuration
-			// (a Development stage carried absolute engine source paths); -WasmKeepSourcePaths or
-			// -WasmSeparateDwarf (Development only) keep the real paths so a debugger finds the sources.
+			// (a Development stage carried absolute engine source paths). -WasmKeepSourcePaths keeps every real path.
+			// -WasmSeparateDwarf (Development only) keeps the real paths in the debug info, which goes to its own file, so a
+			// debugger finds the sources, and maps only the macro (-fmacro-prefix-map), so the public .wasm's __FILE__ strings
+			// carry no build-machine path either.
 			bool bReleaseConfig = Target.Configuration == UnrealTargetConfiguration.Shipping || Target.Configuration == UnrealTargetConfiguration.Test;
-			if (!Target.WasmPlatform.bKeepSourcePaths && (bReleaseConfig || !Target.WasmPlatform.bSeparateDwarf))
+			if (!Target.WasmPlatform.bKeepSourcePaths)
 			{
+				string PrefixMap = (bReleaseConfig || !Target.WasmPlatform.bSeparateDwarf) ? "-ffile-prefix-map" : "-fmacro-prefix-map";
 				// The emsdk too: libc++ and musl headers expand __FILE__ in their asserts
 				List<(DirectoryReference Dir, string To)> Maps = [(Unreal.EngineDirectory, "/Engine"), (WasmPlatformSDK.GetEmsdkRoot(), "/emsdk")];
 				if (Target.ProjectFile != null)
@@ -615,7 +618,7 @@ namespace UnrealBuildTool
 					string Native = Dir.FullName.TrimEnd('\\', '/');
 					foreach (string From in new string[] { Native, ToToolPath(Native) }.Distinct())
 					{
-						Arguments.Add(Quote($"-ffile-prefix-map={From}={To}"));
+						Arguments.Add(Quote($"{PrefixMap}={From}={To}"));
 					}
 				}
 			}
