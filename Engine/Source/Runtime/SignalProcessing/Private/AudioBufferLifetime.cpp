@@ -5,10 +5,12 @@
 #include "Containers/AllowShrinking.h"
 #include "Containers/Array.h"
 #include "DSP/AlignedBuffer.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogMacros.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "SignalProcessingModule.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -22,22 +24,75 @@
 
 namespace Audio::AudioBufferMemory
 {
+	// Diagnostics only, so shipping doesn't pay for them. A line each, since tables on several threads update them per row.
+#define UE_AUDIO_BUFFER_COUNTERS !UE_BUILD_SHIPPING
+#if UE_AUDIO_BUFFER_COUNTERS
+	alignas(PLATFORM_CACHE_LINE_SIZE) static std::atomic<int64> GResidentBytes { 0 };
+	alignas(PLATFORM_CACHE_LINE_SIZE) static std::atomic<uint64> GNumAllocations { 0 };
+#endif
+
+	// Off by default because a busy graph makes one scope per row per block, which would flood a cpu capture.
+	static bool bTraceAllocationsCVar = false;
+	static FAutoConsoleVariableRef CVarTraceAllocations(
+		TEXT("au.AudioBuffer.TraceAllocations"),
+		bTraceAllocationsCVar,
+		TEXT("Emit an Insights cpu scope for every audio buffer row allocation and free."),
+		ECVF_Default);
+
 #if UE_AUDIO_BUFFER_ALLOCATOR == UE_AUDIO_BUFFER_ALLOCATOR_FMEMORY
 
 	void* Malloc(const SIZE_T InNumBytes)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR_CONDITIONAL("AudioBufferMemory::Malloc", bTraceAllocationsCVar);
+
 		// GMalloc by default.
 		return FMemory::Malloc(InNumBytes, AUDIO_BUFFER_ALIGNMENT);
 	}
 
 	void Free(void* InPtr)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR_CONDITIONAL("AudioBufferMemory::Free", bTraceAllocationsCVar);
+
 		FMemory::Free(InPtr);
 	}
 
 #else
 	#error "Unknown UE_AUDIO_BUFFER_ALLOCATOR."
 #endif
+
+	int64 GetResidentBytes()
+	{
+#if UE_AUDIO_BUFFER_COUNTERS
+		return GResidentBytes.load(std::memory_order_relaxed);
+#else
+		return 0;
+#endif
+	}
+
+	uint64 GetNumAllocations()
+	{
+#if UE_AUDIO_BUFFER_COUNTERS
+		return GNumAllocations.load(std::memory_order_relaxed);
+#else
+		return 0;
+#endif
+	}
+
+	// Counted by the table rather than the hooks, because Free isn't told the size and the table always knows it.
+	static void NoteRowAllocated(const SIZE_T InNumBytes)
+	{
+#if UE_AUDIO_BUFFER_COUNTERS
+		GResidentBytes.fetch_add(static_cast<int64>(InNumBytes), std::memory_order_relaxed);
+		GNumAllocations.fetch_add(1, std::memory_order_relaxed);
+#endif
+	}
+
+	static void NoteRowsFreed(const SIZE_T InNumBytes)
+	{
+#if UE_AUDIO_BUFFER_COUNTERS
+		GResidentBytes.fetch_sub(static_cast<int64>(InNumBytes), std::memory_order_relaxed);
+#endif
+	}
 }
 
 namespace Audio
@@ -56,6 +111,9 @@ namespace Audio
 	FAudioBufferTable::~FAudioBufferTable()
 	{
 		LogResidency();
+
+		// Rows still resident free their samples with the row array, without passing through RecycleRow.
+		AudioBufferMemory::NoteRowsFreed(static_cast<SIZE_T>(ResidentRows.Num()) * GetRowBytes());
 	}
 
 	void FAudioBufferTable::Reinitialize(const int32 InNumRows, const int32 InNumFrames, const FName InOwner)
@@ -412,6 +470,7 @@ namespace Audio
 		const SIZE_T NumBytes = GetRowBytes();
 		float* Samples = static_cast<float*>(AudioBufferMemory::Malloc(NumBytes));
 		check(Samples != nullptr);
+		AudioBufferMemory::NoteRowAllocated(NumBytes);
 
 		if (InInit == EAudioBufferInit::Zeroed)
 		{
@@ -454,6 +513,7 @@ namespace Audio
 		check(Row.IsResident());
 
 		Row.Samples.Reset();
+		AudioBufferMemory::NoteRowsFreed(GetRowBytes());
 		Row.NumFrames = 0;
 
 		// Swapped out, so the row moved into this slot has to be told where it now lives.
@@ -484,3 +544,4 @@ namespace Audio
 }
 
 #undef UE_AUDIO_BUFFER_ALLOCATOR_FMEMORY
+#undef UE_AUDIO_BUFFER_COUNTERS

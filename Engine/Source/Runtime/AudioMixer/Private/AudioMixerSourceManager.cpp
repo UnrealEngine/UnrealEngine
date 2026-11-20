@@ -13,6 +13,7 @@
 #include "AudioMixerTrace.h"
 #include "AudioRenderScheduler.h"
 #include "AudioThread.h"
+#include "DSP/AudioBufferLifetime.h"
 #include "DSP/FloatArrayMath.h"
 #include "DSP/Dsp.h"
 #include "IAudioExtensionPlugin.h"
@@ -4115,6 +4116,7 @@ namespace Audio
 		CSV_SCOPED_TIMING_STAT(Audio, SourceManagerUpdate);
 		SCOPE_CYCLE_COUNTER(STAT_AudioMixerSourceManagerUpdate);
 		CSV_CUSTOM_STAT(Audio, NumActiveSources, NumActiveSources, ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(Audio, AudioBufferTableResidentKB, static_cast<float>(Audio::AudioBufferMemory::GetResidentBytes()) / 1024.f, ECsvCustomStatOp::Set);
 
 		RenderThreadPhase = ESourceManagerRenderThreadPhase::Begin;
 

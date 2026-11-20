@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "CatNodeTestHelpers.h"
 #include "DSP/SphericalHarmonicCalculator.h"
 #include "MetasoundAudioBuffer.h"
 #include "MetasoundFrontendNodeClassRegistry.h"
@@ -17,10 +18,7 @@ namespace Metasound::Test::CatPointSource
 {
 	namespace Private
 	{
-		const FNodeClassName SineAudio { StandardNodes::Namespace, TEXT("Sine"), StandardNodes::AudioVariant };
-		const FNodeClassName PointSource { TEXT("Experimental"), TEXT("CatPointSource"), NAME_None };
-		const FNodeClassName CatCast { TEXT("Experimental"), TEXT("CatCastingOperator"), NAME_None };
-		const FNodeClassName CatBreak { TEXT("Experimental"), TEXT("CatBreakOperator"), NAME_None };
+		using namespace Metasound::Test::CatNodeTest;
 
 		const FName Ambi3Format = TEXT("Cat:AmbisonicsOrder3");
 		const FName Atmos714Format = TEXT("Cat:Atmos7Dot1Dot4");
@@ -29,118 +27,6 @@ namespace Metasound::Test::CatPointSource
 		constexpr FSampleRate SampleRate = 48000;
 		constexpr int32 BlockSize = 256;
 		constexpr int32 NumBlocks = 4;
-
-		// The experimental node configs are private to their module, hence reflection.
-		bool ConfigureNode(FAutomationTestBase& InTest, const Frontend::FNodeHandle& InNode, TFunctionRef<bool(const UScriptStruct&, void*)> InEdit)
-		{
-			using namespace Frontend;
-
-			const FNodeClassRegistryKey Key { InNode->GetClassMetadata() };
-			TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Config = INodeClassRegistry::Get()->CreateFrontendNodeConfiguration(Key);
-			if (!Config.IsValid() || !InEdit(*Config.GetScriptStruct(), Config.GetMutableMemory()))
-			{
-				InTest.AddError(FString::Printf(TEXT("Could not configure %s."), *Key.ToString()));
-				return false;
-			}
-			InNode->SetNodeConfiguration(MoveTemp(Config));
-			return true;
-		}
-
-		bool SetName(const UScriptStruct& InStruct, void* InMemory, const TCHAR* InProperty, const FName InValue)
-		{
-			const FNameProperty* Property = FindFProperty<FNameProperty>(&InStruct, InProperty);
-			if (Property)
-			{
-				Property->SetPropertyValue_InContainer(InMemory, InValue);
-			}
-			return Property != nullptr;
-		}
-
-		bool SetInt(const UScriptStruct& InStruct, void* InMemory, const TCHAR* InProperty, const int32 InValue)
-		{
-			const FIntProperty* Property = FindFProperty<FIntProperty>(&InStruct, InProperty);
-			if (Property)
-			{
-				Property->SetPropertyValue_InContainer(InMemory, InValue);
-			}
-			return Property != nullptr;
-		}
-
-		bool SetEnum(const UScriptStruct& InStruct, void* InMemory, const TCHAR* InProperty, const TCHAR* InValueName)
-		{
-			const FEnumProperty* Property = FindFProperty<FEnumProperty>(&InStruct, InProperty);
-			if (!Property)
-			{
-				return false;
-			}
-			const int64 Value = Property->GetEnum()->GetValueByNameString(InValueName);
-			if (Value == INDEX_NONE)
-			{
-				return false;
-			}
-			Property->GetUnderlyingProperty()->SetIntPropertyValue(Property->ContainerPtrToValuePtr<void>(InMemory), Value);
-			return true;
-		}
-
-		bool SetFloatInput(const Frontend::FNodeHandle& InNode, const FName InInput, const float InValue)
-		{
-			FMetasoundFrontendLiteral Literal;
-			Literal.Set(InValue);
-			const Frontend::FInputHandle Input = InNode->GetInputWithVertexName(InInput);
-			if (!Input->IsValid())
-			{
-				return false;
-			}
-			Input->SetLiteral(Literal);
-			return true;
-		}
-
-		// Point Source at a direction, configured for a format and method. Configured before connecting, since the format
-		// decides the output pin's type.
-		Frontend::FNodeHandle AddPointSource(FAutomationTestBase& InTest, const FNodeTestGraphBuilder& InBuilder, const FName InFormat, const float InAzimuth, const float InElevation)
-		{
-			const Frontend::FNodeHandle Node = InBuilder.AddNode(PointSource, 1);
-			const bool bConfigured = Node->IsValid() && ConfigureNode(InTest, Node, [InFormat](const UScriptStruct& InStruct, void* InMemory)
-				{
-					return SetName(InStruct, InMemory, TEXT("ToType"), InFormat)
-						&& SetEnum(InStruct, InMemory, TEXT("Method"), TEXT("Ambisonic"))
-						&& SetInt(InStruct, InMemory, TEXT("AmbisonicOrder"), 3);
-				});
-			if (!bConfigured || !SetFloatInput(Node, TEXT("Azimuth"), InAzimuth) || !SetFloatInput(Node, TEXT("Elevation"), InElevation))
-			{
-				InTest.AddError(TEXT("Could not set up Point Source."));
-			}
-			return Node;
-		}
-
-		// Break with one side-data output per channel, named Prefix + the pin name.
-		bool AddBreakOutputs(FAutomationTestBase& InTest, FNodeTestGraphBuilder& InBuilder, const Frontend::FNodeHandle& InCatSource, const FName InFormat, const FString& InPrefix, TArray<FName>& OutOutputs)
-		{
-			const Audio::FChannelTypeFamily* Format = Audio::GetChannelRegistry().FindConcreteChannel(InFormat);
-			const Frontend::FNodeHandle Break = InBuilder.AddNode(CatBreak, 1);
-			if (!Format || !Break->IsValid()
-				|| !ConfigureNode(InTest, Break, [InFormat](const UScriptStruct& InStruct, void* InMemory) { return SetName(InStruct, InMemory, TEXT("Format"), InFormat); })
-				|| !FNodeTestGraphBuilder::ConnectNodes(InCatSource, TEXT("Output"), Break, TEXT("Input")))
-			{
-				InTest.AddError(FString::Printf(TEXT("Could not break %s."), *InFormat.ToString()));
-				return false;
-			}
-
-			for (int32 Channel = 0; Channel < Format->NumChannels(); ++Channel)
-			{
-				const FName Pin = Format->GetChannelName(Channel)->Name;
-				const FName Output(InPrefix + Pin.ToString());
-				InBuilder.AddAndConnectDataReferenceOutput(Break, Pin, GetMetasoundDataTypeName<FAudioBuffer>(), Output, false);
-				OutOutputs.Add(Output);
-			}
-			return true;
-		}
-
-		TArrayView<const float> ReadOutput(FMetasoundGenerator& InGenerator, const FName InOutput)
-		{
-			const TOptional<TDataReadReference<FAudioBuffer>> Buffer = InGenerator.GetOutputReadReference<FAudioBuffer>(InOutput);
-			return Buffer.IsSet() ? (*Buffer)->GetView() : TArrayView<const float>();
-		}
 
 		// An absent channel is silence.
 		float SampleOf(const TArrayView<const float> InView, const int32 InIndex)

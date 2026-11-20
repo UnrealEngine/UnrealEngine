@@ -20,6 +20,12 @@ namespace Audio
 	{
 		[[nodiscard]] SIGNALPROCESSING_API void* Malloc(const SIZE_T InNumBytes);
 		SIGNALPROCESSING_API void Free(void* InPtr);
+
+		/** Row sample bytes resident across every table. Cheap enough to read every block. Zero in shipping. */
+		[[nodiscard]] SIGNALPROCESSING_API int64 GetResidentBytes();
+
+		/** Rows allocated across every table since startup, so a reader can diff it per block. Zero in shipping. */
+		[[nodiscard]] SIGNALPROCESSING_API uint64 GetNumAllocations();
 	}
 	
 	// Custom deleter for unique_ptr so it calls our hooks, above.
