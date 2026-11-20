@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics.CodeAnalysis;
+using System.Text.RegularExpressions;
 using EpicGames.Core;
 using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.BuildHealth;
@@ -63,6 +64,32 @@ namespace HordeServer
 		{
 			_serverInfo = serverInfo;
 			_staticConfig = staticConfig;
+
+			DeleteRemovedBlockCache(DirectoryReference.Combine(serverInfo.DataDir, String.IsNullOrEmpty(staticConfig.BlockCacheDir) ? "BlockCache" : staticConfig.BlockCacheDir));
+		}
+
+		// Older servers preallocated the block cache's partition files here (4gb by default). The folder may be shared, so only those files go.
+		static void DeleteRemovedBlockCache(DirectoryReference blockCacheDir)
+		{
+			try
+			{
+				if (DirectoryReference.Exists(blockCacheDir))
+				{
+					foreach (FileReference file in DirectoryReference.EnumerateFiles(blockCacheDir, "partition*.dat"))
+					{
+						if (Regex.IsMatch(file.GetFileName(), @"^partition[0-9]{4}\.dat$", RegexOptions.CultureInvariant))
+						{
+							FileReference.Delete(file);
+						}
+					}
+
+					DirectoryReference.Delete(blockCacheDir); // Throws if anything else is in it
+				}
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+			{
+				// An older server on this machine may still have the files mapped; the next start retries
+			}
 		}
 
 		/// <summary>
@@ -118,7 +145,6 @@ namespace HordeServer
 
 			services.AddSingleton<DeviceService>();
 			services.AddSingleton<IAuditLog<DeviceId>>(sp => sp.GetRequiredService<IAuditLogFactory<DeviceId>>().Create("Devices.Log", "DeviceId"));
-			services.AddSingleton<IBlockCache>(sp => CreateBlockCache());
 			services.AddSingleton<TestDataService>();
 			services.AddSingleton<IAuditLog<TestId>>(sp => sp.GetRequiredService<IAuditLogFactory<TestId>>().Create("TestHealthAudits.Log", "TestId"));
 			services.AddSingleton<IAuditLog<TestIssueId>>(sp => sp.GetRequiredService<IAuditLogFactory<TestIssueId>>().Create("TestHealthAudits.Issue", "TestIssueId"));
@@ -132,7 +158,6 @@ namespace HordeServer
 			services.AddSingleton<IAuditLog<JobId>>(sp => sp.GetRequiredService<IAuditLogFactory<JobId>>().Create("Jobs.Log", "JobId"));
 			services.AddSingleton<ILogExtAuthProvider>(sp => sp.GetRequiredService<JobService>());
 			services.AddSingleton<INotificationService, NotificationService>();
-			services.AddSingleton<UnsyncCache>();
 
 			services.AddSingleton<ScheduleService>();
 			services.AddSingleton<IAuditLog<ScheduleId>>(sp => sp.GetRequiredService<IAuditLogFactory<ScheduleId>>().Create("Streams.Log", "ScheduleId"));
@@ -248,12 +273,6 @@ namespace HordeServer
 					services.AddHostedService(provider => provider.GetRequiredService<SlackNotificationSink>());
 				}
 			}
-		}
-
-		BlockCache CreateBlockCache()
-		{
-			DirectoryReference cacheDir = DirectoryReference.Combine(_serverInfo.DataDir, String.IsNullOrEmpty(_staticConfig.BlockCacheDir) ? "BlockCache" : _staticConfig.BlockCacheDir);
-			return BlockCache.Create(cacheDir, (int)(_staticConfig.BlockCacheSizeBytes / (1024 * 1024 * 1024)));
 		}
 	}
 

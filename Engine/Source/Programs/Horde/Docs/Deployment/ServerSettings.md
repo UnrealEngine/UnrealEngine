@@ -251,10 +251,8 @@ Name | Description
 `testHealthHistoryEvaluationDays` | `integer`<br>The number of days to go back in historical data to evaluate test health
 `testHealthReportRemindDays` | `integer`<br>The number of days after which a test health report remind for improvement
 `testHealthMaxSessionsPerTest` | `integer`<br>Maximum number of distinct commit orders to fetch per (test, metadata) pair when evaluating test health - every session at a kept commit is included, so the actual count can exceed this.
-`blockCacheDir` | `string`<br>Directory to store the fine-grained block cache. This caches individual exports embedded in bundles.
-`blockCacheSize` | `string`<br>Maximum size of the block cache. Accepts standard binary suffixes. Currently only allocates in multiples of 1024mb.
-`blockCacheSizeBytes` | `integer`<br>Accessor for the block cache size in bytes
 `commits` | [CommitSettings](#commitsettings)<br>Options for the commit service
+`blockCacheDir` | `string`<br>Directory of the removed block cache, relative to the data directory. Its partition files are deleted on startup.
 `enabled` | `boolean`<br>Whether the plugin should be enabled or not
 
 ## PerforceConnectionSettings

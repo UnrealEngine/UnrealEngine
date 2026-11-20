@@ -748,7 +748,6 @@
 				<Property Name="PlatformStageNodeName" Value="$(PreNodeNameWithPlatform)Stage $(TargetPlatform)$(VariationTitle)" />
 				<Property Name="PlatformPackageNodeName" Value="$(PreNodeNameWithPlatform)Package $(TargetPlatform)$(VariationTitle)" />
 				<Property Name="PlatformPackageArtifactName" Value="$(PlatformPackageNodeName)" />
-				<Property Name="PlatformHashNodeName" Value="$(PreNodeNameWithPlatform)Hash $(TargetPlatform)$(VariationTitle)" />
 				<Property Name="PlatformPublishStagedNodeName" Value="$(PreNodeNameWithPlatform)Publish Staged $(TargetPlatform)$(VariationTitle)" />
 				<Property Name="PlatformPublishPackagedNodeName" Value="$(PreNodeNameWithPlatform)Publish Packaged $(TargetPlatform)$(VariationTitle)" />
 				<Property Name="PlatformCheckBuildSizeNodeName" Value="$(PreNodeNameWithPlatform)Check Build Size $(TargetPlatform)$(VariationTitle)" />
@@ -795,9 +794,6 @@
 				<Property Name="ServerFolder" Value="LinuxServer" If="$(IsTargetPlatformLinux)"/>
 				<Property Name="ServerFolder" Value="MacServer" If="$(IsTargetPlatformMac)"/>
 				<!-- <Property Name="StagedPlatformFolder" Value="$(StagedPlatformFolder)Client" If="'$(TargetType)' == 'Client'" /> -->
-
-				<!-- Hashing of staged data can only be done on Win64 hosts -->
-				<Property Name="DoUnsyncHashing" Value="$(HostAgentType) == 'Win64' and $(IsEpicInternal)" />
 
 				<!-- Default BuildCookRun args needed when staging/packaging/archiving this configuration -->
 				<Property Name="BCRArgs" Value="-project=$(TargetProject) -platform=$(TargetPlatform) -cookflavor=&quot;$(BCRCookFlavor)&quot;" />
@@ -977,15 +973,8 @@
 						</Do>
 					</Node>
 					
-					<!-- Hash -->
-					<Node Name="$(PlatformHashNodeName)" Requires="$(PlatformStageNodeName)">
-						<Do If="$(DoUnsyncHashing)">
-							<Spawn Exe="$(RootDir)/Engine/Restricted/NotForLicensees/Binaries/Win64/unsync.exe" Arguments="hash &quot;$(ProjectOutputDirectory)/$(StagedPlatformFolder)&quot; -v --buffered-files"/>
-						</Do>
-					</Node>
-
 					<!-- (Optional) Publish from local Zen to Cloud or remote Zen server -->
-					<Property Name="PlatformPublishStageDependencyName" Value="$(PlatformHashNodeName)" />
+					<Property Name="PlatformPublishStageDependencyName" Value="$(PlatformStageNodeName)" />
 					<Property Name="ShouldSnapshotPublishCloud" Value="false"/>
 					<Property Name="ShouldSnapshotPublishCloud" Value="true" If="$(PublishCloudSnapshot) and '$(UE-CloudPublishHost)' != ''"/>
 					<Property Name="ShouldSnapshotPublishZen" Value="false"/>
@@ -993,7 +982,7 @@
 					<Property Name="ShouldSnapshotPublish" Value="false"/>
 					<Property Name="ShouldSnapshotPublish" Value="true" If="$(IsBuildMachine) and $(ShouldSnapshotPublishCloud) or $(ShouldSnapshotPublishZen)"/>
 					<Do If="$(PublishBuilds) and $(ShouldSnapshotPublish)">
-						<Node Name="$(PlatformSnapshotPublishNodeName)" Requires="$(PlatformHashNodeName)">
+						<Node Name="$(PlatformSnapshotPublishNodeName)" Requires="$(PlatformStageNodeName)">
 							<Property Name="SnapshotLocalDir" Value="$(RootDir)/Snapshots" />
 							<Property Name="SnapshotIdentifier" Value="$(EscapedBranch)/$(BuildNamePath)"/>
 							<Property Name="SnapshotIdentifier" Value="$(UE_HORDE_TEMPLATEID).$(BuildVersion).$(UE_HORDE_JOBID:-6).$(UE_HORDE_STEPID)" If="'$(UE_HORDE_JOBID)' != '' and '$(UE_HORDE_STEPID)' != '' and '$(UE_HORDE_TEMPLATEID)' != ''"/>
@@ -1395,7 +1384,7 @@
 				<!-- Declare labels for CIS -->
 				<Label Category="Clients" Name="$(PreLabelName)$(TargetPlatform)$(VariationTitle)" Requires="$(PlatformCompileNodeName);$(UploadSymbolsNodeName)" />
 				<Label Category="Clients" Name="$(PreLabelName)Content $(TargetPlatform)$(VariationTitle)" Requires="$(PlatformCookNodeName);$(PlatformStageNodeName);$(PlatformPackageNodeName)" />
-				<Label Category="Clients" Name="$(PreLabelName)Publish $(TargetPlatform)$(VariationTitle)" Requires="$(PlatformPublishPackagedNodeName);$(PlatformPublishPackagedNodeName);$(PlatformPublishStagedNodeName);$(PlatformHashNodeName)" />
+				<Label Category="Clients" Name="$(PreLabelName)Publish $(TargetPlatform)$(VariationTitle)" Requires="$(PlatformPublishPackagedNodeName);$(PlatformPublishStagedNodeName)" />
 				<Label Category="Servers" Name="$(PreLabelName)$(TargetPlatform)$(VariationTitle) Server" Requires="$(PlatformCompileNodeName) Server" />
 				<Label Category="Servers" Name="$(PreLabelName)Content $(TargetPlatform)$(VariationTitle) Server" Requires="$(PlatformCookNodeName) Server;$(PlatformStageNodeName) Server;$(PlatformPackageNodeName) Server" />
 				<Label Category="Servers" Name="$(PreLabelName)Publish $(TargetPlatform)$(VariationTitle) Server " Requires="$(PlatformPublishPackagedNodeName) Server;$(PlatformPublishStagedNodeName) Server" />
@@ -1411,7 +1400,6 @@
 				<Property Name="PlatformTasks" Value="$(PlatformTasks);$(PlatformCookNodeName) Server" If="!$(SkipCook) and !$(SkipPublish) and $(DedicatedServer)" />
 				<Property Name="PlatformTasks" Value="$(PlatformTasks);$(RequirePlatformStaged)" If="!$(SkipPublish)" />
 				<Property Name="PlatformTasks" Value="$(PlatformTasks);$(RequirePlatformPackaged)" If="!$(SkipPackage) and !$(SkipPublish)" />
-				<Property Name="PlatformTasks" Value="$(PlatformTasks);$(PlatformHashNodeName)"  If="$(PublishHashedStagingData)" />	
 				<Property Name="PlatformTasks" Value="$(PlatformTasks);$(AllPlatformBootTestNodes);$(AllPlatformTestNodes)" />
 				<Property Name="PlatformTasks" Value="$(PlatformTasks);$(PlatformCheckBuildSizeNodeName)" If="'$(BuildSizeLimit)' != ''" />
 				<Property Name="PlatformTasks" Value="$(PlatformTasks);$(PlatformAsdCompileNodeName)" If="$(WithPlatformAsd)" />

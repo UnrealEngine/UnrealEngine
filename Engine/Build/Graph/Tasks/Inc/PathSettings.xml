@@ -21,7 +21,6 @@
 		InProperty: NetworkReportRoot
 
 		OutOption: PublishBuilds - Publish output from builds to a network share
-		OutOption: PublishHashedStagingData - Publish staged content with hashes for quick syncing
 		OutOption: PublishReports - Publish automation reports to the network
 
 		OutProperty: ProjectOutputDirectory - Local path to package builds to
@@ -41,8 +40,6 @@
 	<Option Name="UseNetworkShare" DefaultValue="$(IsBuildMachine)" Restrict="true|false" Description="Whether to use network share for build output"/>
 	<Option Name="PublishBuilds" DefaultValue="$(UseNetworkShare)" Restrict="true|false" Description="Publish packaged builds to the builds folder on the network"/>
 
-	<!-- Publish a hashed staging data that developers can quickly sync to -->
-	<Option Name="PublishHashedStagingData" DefaultValue="false" Restrict="true|false" Description="Create hashes for syncing via Unsync" />
 
 	<!-- Publish automation reports to the network -->
 	<Option Name="PublishReports" DefaultValue="$(IsEpicBuildMachine)" Description="Publish automation reports to the network"/>

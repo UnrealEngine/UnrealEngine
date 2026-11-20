@@ -360,7 +360,6 @@ namespace HordeServer
 			KeyValuePair.Create("Horde:AgentNotificationChannel", "Horde:Plugins:Build:AgentNotificationChannel"),
 			KeyValuePair.Create("Horde:TestDataRetainMonths", "Horde:Plugins:Build:TestDataRetainMonths"),
 			KeyValuePair.Create("Horde:BlockCacheDir", "Horde:Plugins:Build:BlockCacheDir"),
-			KeyValuePair.Create("Horde:BlockCacheSize", "Horde:Plugins:Build:BlockCacheSize"),
 			KeyValuePair.Create("Horde:Perforce:", "Horde:Plugins:Build:Perforce:"),
 			KeyValuePair.Create("Horde:Commits:", "Horde:Plugins:Build:Commits:"),
 

@@ -166,24 +166,14 @@ namespace HordeServer
 		public int TestHealthMaxSessionsPerTest { get; set; } = 1000;
 
 		/// <summary>
-		/// Directory to store the fine-grained block cache. This caches individual exports embedded in bundles.
-		/// </summary>
-		public string? BlockCacheDir { get; set; }
-
-		/// <summary>
-		/// Maximum size of the block cache. Accepts standard binary suffixes. Currently only allocates in multiples of 1024mb.
-		/// </summary>
-		public string BlockCacheSize { get; set; } = "4gb";
-
-		/// <summary>
-		/// Accessor for the block cache size in bytes
-		/// </summary>
-		public long BlockCacheSizeBytes => StringUtils.ParseBytesString(BlockCacheSize);
-
-		/// <summary>
 		/// Options for the commit service
 		/// </summary>
 		public CommitSettings Commits { get; set; } = new CommitSettings();
+
+		/// <summary>
+		/// Directory of the removed block cache, relative to the data directory. Its partition files are deleted on startup.
+		/// </summary>
+		public string? BlockCacheDir { get; set; }
 	}
 
 	/// <summary>

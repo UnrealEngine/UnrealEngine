@@ -13,7 +13,6 @@
 	
 
 	<Property Name="Versioned" Value="$(IsBuildMachine)" />
-	<Property Name="PublishHashedStagingData" Value="$(IsBuildMachine)" />
 
 	<Property Name="IncludeEpicWebHelperInToolCompile" Value="true" />
 
