@@ -3,7 +3,9 @@
 #pragma once
 
 #include "AnimPose.h"
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "EditorSubsystem.h"
+#include "RetargetEditor/IKRetargetBatchOperation.h"
 #include "Rig/IKRigDataTypes.h"
 
 #include "IKRetargetEvaluationSubsystem.generated.h"
@@ -14,6 +16,24 @@ class UAnimSequence;
 class UIKRetargeter;
 class UIKRigDefinition;
 class USkeletalMesh;
+
+/** Awaitable result of UIKRetargetEvaluationSubsystem::RunBatchRetargetAsync. */
+UCLASS(MinimalAPI)
+class UAsyncFunctionResultIKRetargetBatchResults : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	/** The result for each asset the batch handled, as UIKRetargetBatchOperation::RunBatchRetargetWithResults returns them. Valid once the
+	 * result completes without an error. */
+	UPROPERTY(BlueprintReadOnly, Category = "IK Batch Retarget")
+	TArray<FIKRetargetBatchAssetResult> Value;
+
+	bool SetValue(TArray<FIKRetargetBatchAssetResult> InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
+	}
+};
 
 // Evaluates IK Retargeters and IK Rigs from script without changing them: retarget a single pose or frames of an animation, or solve an
 // IK Rig on a pose with goals, and read the result as an AnimPose (see AnimPoseExtensions for reading bones from it).
@@ -40,7 +60,7 @@ public:
 	 * @param TargetMesh The mesh to retarget to; if null, the target IK Rig's preview mesh, as the batch retarget uses.
 	 * @return The retargeted pose for the target mesh. */
 	UFUNCTION(meta = (PythonCallable), Category = "IK Retarget")
-	UE_EXPERIMENTAL(5.8, "The IK Retarget evaluation API is experimental and may change.")
+	UE_EXPERIMENTAL(5.9, "The IK Retarget evaluation API is experimental and may change.")
 	UE_API FAnimPose RetargetPose(
 		UIKRetargeter* Retargeter,
 		const FAnimPose& SourcePose,
@@ -64,7 +84,7 @@ public:
 	 * @param TargetMesh The mesh to retarget to; if null, the target IK Rig's preview mesh, as the batch retarget uses.
 	 * @return The retargeted pose for the target mesh. */
 	UFUNCTION(meta = (PythonCallable), Category = "IK Retarget")
-	UE_EXPERIMENTAL(5.8, "The IK Retarget evaluation API is experimental and may change.")
+	UE_EXPERIMENTAL(5.9, "The IK Retarget evaluation API is experimental and may change.")
 	UE_API FAnimPose RetargetFrame(
 		UIKRetargeter* Retargeter,
 		UAnimSequence* Sequence,
@@ -91,7 +111,7 @@ public:
 	 * @param TargetMesh The mesh to retarget to; if null, the target IK Rig's preview mesh, as the batch retarget uses.
 	 * @return The retargeted pose for the target mesh of each frame from StartFrame to EndFrame, in order. */
 	UFUNCTION(meta = (PythonCallable), Category = "IK Retarget")
-	UE_EXPERIMENTAL(5.8, "The IK Retarget evaluation API is experimental and may change.")
+	UE_EXPERIMENTAL(5.9, "The IK Retarget evaluation API is experimental and may change.")
 	UE_API TArray<FAnimPose> RetargetFrames(
 		UIKRetargeter* Retargeter,
 		UAnimSequence* Sequence,
@@ -118,13 +138,36 @@ public:
 	UFUNCTION(meta = (PythonCallable, SkeletalMesh = "None",
 		ComponentToWorld = "(Rotation=(X=0.000000,Y=0.000000,Z=0.000000,W=1.000000),Translation=(X=0.000000,Y=0.000000,Z=0.000000),Scale3D=(X=1.000000,Y=1.000000,Z=1.000000))"),
 		Category = "IK Rig")
-	UE_EXPERIMENTAL(5.8, "The IK Retarget evaluation API is experimental and may change.")
+	UE_EXPERIMENTAL(5.9, "The IK Retarget evaluation API is experimental and may change.")
 	UE_API FAnimPose SolveIKRig(
 		UIKRigDefinition* IKRig,
 		const FAnimPose& InputPose,
 		const TArray<FIKRigGoal>& Goals,
 		USkeletalMesh* SkeletalMesh,
 		const FTransform& ComponentToWorld) const;
+
+	/** Run a batch animation retarget like UIKRetargetBatchOperation::RunBatchRetargetWithResults, without blocking the editor, and return
+	 * a result to await (in Python, await it in an async function, or poll is_complete) whose value is the result for each asset, as
+	 * RunBatchRetargetWithResults returns them. The batch duplicates its assets on the next editor frame, then retargets one animation per
+	 * frame, and finishes (Animation Blueprints, curve ops, overwrites) on the frame after the last one; it produces the same assets as the
+	 * synchronous batch.
+	 * Raises a script error, duplicates nothing, and returns a result that has already failed with the same reason, if there is no IK
+	 * Retargeter, no assets, or no source or target mesh (none given, and none on the IK Rigs), if Play In Editor is running, or in every case
+	 * RunBatchRetargetWithResults raises before it duplicates anything: a target path that is not in any content folder, a folder the copies
+	 * would be created in that is not writable, a sequence that can only come out empty, or a retargeter that cannot retarget anything.
+	 * The result fails with an error, and every copy the run made is deleted (as the Retarget Animations window does when it is cancelled), if
+	 * the call is cancelled through the cancellation token its dispatcher installed (as a tool call has), if the result is completed by
+	 * someone else (a script stops the run with set_error), if the IK Retargeter, its IK Rigs or a mesh is deleted or edited, or an undo or
+	 * redo changes one of them or the copies, during the run, if Play In Editor starts, if a copy is saved before it is finished, or if the run
+	 * creates nothing. A source asset, or its copy, that is deleted during the run does not stop it: that asset's result is Failed, with the
+	 * reason, and its copy is deleted.
+	 * @param Inputs a struct with all the inputs required to run a batch process
+	 * @return the result to await; its value is the result for each asset the batch handled */
+	UFUNCTION(meta = (PythonCallable), Category = "IK Batch Retarget")
+	UE_EXPERIMENTAL(5.9, "The async batch retarget is experimental and may change.")
+	UE_API UAsyncFunctionResultIKRetargetBatchResults* RunBatchRetargetAsync(const FIKRetargetBatchOperationInputs& Inputs);
+
+	UE_API virtual void Deinitialize() override;
 };
 
 #undef UE_API
