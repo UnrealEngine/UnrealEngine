@@ -272,7 +272,7 @@ namespace UE::OptiXDenoiser
 		EOptiXImageFormat PixelFormat;
 
 		// Cuda stream for nonblocking
-		CUstream CudaStream;
+		CUstream CudaStream = nullptr;
 
 		CUdeviceptr	CudaState = 0;
 		uint32_t	CudaStateSize = 0;
