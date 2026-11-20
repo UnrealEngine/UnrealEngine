@@ -9,6 +9,7 @@
 #include "SharedSweepTests.h"
 #include "SharedSelfQueryTests.h"
 #include "SharedCollectionTests.h"
+#include "SharedHandleTests.h"
 
 #include "ChaosSpatialPartitions/Collections/DefaultSpatialPartitionCollection.h"
 
@@ -224,6 +225,23 @@ namespace Chaos::SpatialPartition
 			FTestOverlapCollectorVisitor Visitor;
 			Collection.Overlap(QueryData, Visitor);
 			CHECK(Visitor.Results == TArray<FUserDataType>{Obj.UserData});
+		}
+	}
+
+	TEST_CASE("DefaultSpatialPartitionCollection - Stale and invalid handles", "[Chaos][DefaultSpatialPartitionCollection][spatial-partition]")
+	{
+		FTestDefaultSpatialPartitionCollection SpatialPartition;
+		SECTION("Stale handle: Update")
+		{
+			TestStaleHandleUpdate(SpatialPartition);
+		}
+		SECTION("Stale handle: Remove")
+		{
+			TestStaleHandleRemove(SpatialPartition);
+		}
+		SECTION("Invalid handle")
+		{
+			TestInvalidHandle(SpatialPartition);
 		}
 	}
 } // namespace Chaos::SpatialPartition

@@ -150,6 +150,7 @@ namespace Chaos::SpatialPartition
 		static EInternalCategory SetOrClearFlag(const EInternalCategory Flags, const EInternalCategory Flag, bool bState);
 		const FEntry* GetEntryFromHandleValue(uint32 Index) const;
 		bool IsRebuilding() const;
+		FEntry* FindAndValidateEntry(const FEntryHandle& EntryHandle);
 
 		void InsertInternal(const FEntryHandle& EntryHandle, const FAABB3& Aabb, const EInternalCategory Category, FSpatialHandle& OutHandle);
 		void UpdateInternal(const FEntryHandle& EntryHandle, const FAABB3& Aabb, const EInternalCategory Category, FSpatialHandle& InOutHandle);
