@@ -30,6 +30,13 @@ FAutoConsoleVariableRef CVarFixUpBrokenSubmixAssets(
 	TEXT("0: Disable, >0: Enable"),
 	ECVF_Default);
 
+static bool bRaiseRecordingScriptErrorsCVar = true;
+FAutoConsoleVariableRef CVarRaiseRecordingScriptErrors(
+	TEXT("au.SubmixRecording.RaiseScriptErrors"),
+	bRaiseRecordingScriptErrorsCVar,
+	TEXT("If true, Start and Finish Recording Output, on a submix or in the Audio Mixer library, raise a script error when there's no audio device, nothing was recorded, or the recording can't be written. If false, they only log."),
+	ECVF_Default);
+
 namespace SoundSubmixPrivate
 {
 	// Modulators default. 
@@ -77,6 +84,21 @@ namespace SoundSubmixPrivate
 		UE_LOGF(LogAudio, Warning, "%ls", *Message);
 		UKismetSystemLibrary::RaiseScriptError(Message);
 		return false;
+	}
+
+	// For a recording failure that something has already logged.
+	static void RaiseRecordingError(const ANSICHAR* FunctionName, const FString& Reason)
+	{
+		if (bRaiseRecordingScriptErrorsCVar)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%hs: %s"), FunctionName, *Reason));
+		}
+	}
+
+	static void LogAndRaiseRecordingError(const ANSICHAR* FunctionName, const FString& Reason)
+	{
+		UE_LOGF(LogAudio, Warning, "%hs: %ls", FunctionName, *Reason);
+		RaiseRecordingError(FunctionName, Reason);
 	}
 }
 
@@ -151,6 +173,10 @@ void USoundSubmix::StartRecordingOutput(const UObject* WorldContextObject, float
 	{
 		StartRecordingOutput(AudioDevice, ExpectedDuration);
 	}
+	else
+	{
+		SoundSubmixPrivate::LogAndRaiseRecordingError("StartRecordingOutput", FString::Printf(TEXT("'%s' has no audio device"), *GetNameSafe(WorldContextObject)));
+	}
 }
 
 void USoundSubmix::StartRecordingOutput(FAudioDevice* InDevice, float ExpectedDuration)
@@ -171,10 +197,24 @@ void USoundSubmix::StopRecordingOutput(const UObject* WorldContextObject, EAudio
 			float SampleRate = 0.0f;
 			float ChannelCount = 0.0f;
 			AudioDevice->StopRecording(this, ChannelCount, SampleRate);
+			if (ExportType == EAudioRecordingExportType::WavFile)
+			{
+				SoundSubmixPrivate::RaiseRecordingError("StopRecordingOutput", FString::Printf(
+					TEXT("can't write wav file '%s' in '%s': Name must be a plain file name, and Path a folder relative to Saved/BouncedWavFiles without '..'"),
+					*Name, *Path));
+			}
 			return;
 		}
 
-		StopRecordingOutput(AudioDevice, ExportType, Name, Path, ExistingSoundWaveToOverwrite);
+		const FString Failure = StopRecordingAndExport(*AudioDevice, ExportType, Name, Path);
+		if (!Failure.IsEmpty())
+		{
+			SoundSubmixPrivate::RaiseRecordingError("StopRecordingOutput", Failure);
+		}
+	}
+	else
+	{
+		SoundSubmixPrivate::LogAndRaiseRecordingError("StopRecordingOutput", FString::Printf(TEXT("'%s' has no audio device"), *GetNameSafe(WorldContextObject)));
 	}
 }
 
@@ -182,66 +222,86 @@ void USoundSubmix::StopRecordingOutput(FAudioDevice* InDevice, EAudioRecordingEx
 {
 	if (InDevice)
 	{
-		float SampleRate;
-		float ChannelCount;
+		StopRecordingAndExport(*InDevice, ExportType, Name, Path);
+	}
+}
 
-		Audio::AlignedFloatBuffer& RecordedBuffer = InDevice->StopRecording(this, ChannelCount, SampleRate);
+FString USoundSubmix::StopRecordingAndExport(FAudioDevice& InDevice, EAudioRecordingExportType ExportType, const FString& Name, const FString& Path)
+{
+	float SampleRate;
+	float ChannelCount;
 
-		// This occurs when Stop Recording Output is called when Start Recording Output was not called.
-		if (RecordedBuffer.Num() == 0)
+	Audio::AlignedFloatBuffer& RecordedBuffer = InDevice.StopRecording(this, ChannelCount, SampleRate);
+
+	// This occurs when Stop Recording Output is called when Start Recording Output was not called.
+	if (RecordedBuffer.Num() == 0)
+	{
+		const FString Failure = FString::Printf(
+			TEXT("nothing was recorded from '%s'. Call StartRecordingOutput first, and let the engine tick before stopping: audio is recorded only as the device renders"),
+			*GetPathName());
+		UE_LOGF(LogAudio, Warning, "StopRecordingOutput: %ls", *Failure);
+		return Failure;
+	}
+
+	// Pack output data into DSPSampleBuffer and record it out!
+	RecordingData.Reset(new Audio::FAudioRecordingData());
+
+	RecordingData->InputBuffer = Audio::TSampleBuffer<int16>(RecordedBuffer, ChannelCount, SampleRate);
+
+	switch (ExportType)
+	{
+		case EAudioRecordingExportType::SoundWave:
 		{
-			return;
-		}
-
-		// Pack output data into DSPSampleBuffer and record it out!
-		RecordingData.Reset(new Audio::FAudioRecordingData());
-
-		RecordingData->InputBuffer = Audio::TSampleBuffer<int16>(RecordedBuffer, ChannelCount, SampleRate);
-
-		switch (ExportType)
-		{
-			case EAudioRecordingExportType::SoundWave:
+			// If we're using the editor, we can write out a USoundWave to the content directory. Otherwise, we just generate a USoundWave without writing it to disk.
+			bool bWriting = false;
+			if (GIsEditor)
 			{
-				// If we're using the editor, we can write out a USoundWave to the content directory. Otherwise, we just generate a USoundWave without writing it to disk.
-				if (GIsEditor)
-				{
-					RecordingData->Writer.BeginWriteToSoundWave(Name, RecordingData->InputBuffer, Path, [this](const USoundWave* Result)
-					{
-						if (OnSubmixRecordedFileDone.IsBound())
-						{
-							OnSubmixRecordedFileDone.Broadcast(Result);
-						}
-					});
-				}
-				else
-				{
-					RecordingData->Writer.BeginGeneratingSoundWaveFromBuffer(RecordingData->InputBuffer, nullptr, [this](const USoundWave* Result)
-					{
-						if (OnSubmixRecordedFileDone.IsBound())
-						{
-							OnSubmixRecordedFileDone.Broadcast(Result);
-						}
-					});
-				}
-			}
-			break;
-			
-			case EAudioRecordingExportType::WavFile:
-			{
-				RecordingData->Writer.BeginWriteToWavFile(RecordingData->InputBuffer, Name, Path, [this]()
+				bWriting = RecordingData->Writer.BeginWriteToSoundWave(Name, RecordingData->InputBuffer, Path, [this](const USoundWave* Result)
 				{
 					if (OnSubmixRecordedFileDone.IsBound())
 					{
-						OnSubmixRecordedFileDone.Broadcast(nullptr);
+						OnSubmixRecordedFileDone.Broadcast(Result);
 					}
 				});
 			}
-			break;
-
-			default:
-			break;
+			else
+			{
+				bWriting = RecordingData->Writer.BeginGeneratingSoundWaveFromBuffer(RecordingData->InputBuffer, nullptr, [this](const USoundWave* Result)
+				{
+					if (OnSubmixRecordedFileDone.IsBound())
+					{
+						OnSubmixRecordedFileDone.Broadcast(Result);
+					}
+				});
+			}
+			if (!bWriting)
+			{
+				return FString::Printf(TEXT("couldn't write Sound Wave '%s' in '%s'"), *Name, *Path);
+			}
 		}
+		break;
+
+		case EAudioRecordingExportType::WavFile:
+		{
+			const bool bWriting = RecordingData->Writer.BeginWriteToWavFile(RecordingData->InputBuffer, Name, Path, [this]()
+			{
+				if (OnSubmixRecordedFileDone.IsBound())
+				{
+					OnSubmixRecordedFileDone.Broadcast(nullptr);
+				}
+			});
+			if (!bWriting)
+			{
+				return FString::Printf(TEXT("couldn't write wav file '%s' in '%s'"), *Name, *Path);
+			}
+		}
+		break;
+
+		default:
+		break;
 	}
+
+	return FString();
 }
 
 void USoundSubmix::StartEnvelopeFollowing(const UObject* WorldContextObject)

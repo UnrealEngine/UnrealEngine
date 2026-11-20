@@ -294,6 +294,7 @@ public:
 	 * Start recording audio. By leaving the Submix To Record field blank, you can record the master output of the game.
 	 * The recording is only reproducible, and follows engine ticks rather than wall-clock time, when the editor or game is launched
 	 * with -DeterministicAudio, which renders audio offline, a fixed amount per engine tick. GetAudioDeviceRenderMode reports the mode.
+	 * Raises a script error if the world context has no audio device.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Recording", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = 1))
 	static AUDIOMIXER_API void StartRecordingOutput(const UObject* WorldContextObject, float ExpectedDuration, USoundSubmix* SubmixToRecord = nullptr);
@@ -305,6 +306,9 @@ public:
 	 * record the master output of the game.
 	 * The recording is only reproducible when the editor or game is launched with -DeterministicAudio, which renders audio offline,
 	 * a fixed amount per engine tick. GetAudioDeviceRenderMode reports the mode.
+	 * Raises a script error if the recording is dropped, the world context has no audio device, nothing was recorded (audio is
+	 * recorded only as the device renders, so let the engine tick between start and stop), or the export can't start.
+	 * A wav file is written in the background, so the return value is None for a wav file either way.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Recording", meta = (WorldContext = "WorldContextObject", DisplayName = "Finish Recording Output", AdvancedDisplay = 4))
 	static AUDIOMIXER_API USoundWave* StopRecordingOutput(const UObject* WorldContextObject, EAudioRecordingExportType ExportType, const FString& Name, FString Path, USoundSubmix* SubmixToRecord = nullptr, UPARAM(DisplayName = "Existing Sound Wave (Deprecated, Unused)") USoundWave* ExistingSoundWaveToOverwrite = nullptr);

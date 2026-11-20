@@ -407,6 +407,7 @@ public:
 	// Start recording the audio from this submix.
 	// The recording is only reproducible, and follows engine ticks rather than wall-clock time, when the editor or game is launched
 	// with -DeterministicAudio, which renders audio offline, a fixed amount per engine tick.
+	// Raises a script error if the world context has no audio device.
 	UFUNCTION(BlueprintCallable, Category = "Audio|Bounce", meta = (WorldContext = "WorldContextObject", DisplayName = "Start Recording Submix Output"))
 	ENGINE_API void StartRecordingOutput(const UObject* WorldContextObject, float ExpectedDuration);
 
@@ -417,6 +418,9 @@ public:
 	// The recording is dropped if they would point anywhere else.
 	// The recording is only reproducible when the editor or game is launched with -DeterministicAudio, which renders audio offline,
 	// a fixed amount per engine tick.
+	// Raises a script error if the recording is dropped, the world context has no audio device, nothing was recorded (audio is
+	// recorded only as the device renders, so let the engine tick between start and stop), or the export can't start.
+	// OnSubmixRecordedFileDone reports when the export finishes.
 	UFUNCTION(BlueprintCallable, Category = "Audio|Bounce", meta = (WorldContext = "WorldContextObject", DisplayName = "Finish Recording Submix Output", AdvancedDisplay = 3))
 	ENGINE_API void StopRecordingOutput(const UObject* WorldContextObject, EAudioRecordingExportType ExportType, const FString& Name, FString Path, UPARAM(DisplayName = "Existing Sound Wave (Deprecated, Unused)") USoundWave* ExistingSoundWaveToOverwrite = nullptr);
 
@@ -544,6 +548,11 @@ protected:
 
 	/** Return the audio device that corresponds to the provided world context object. */
 	static FAudioDevice* GetAudioDeviceFrom(const UObject* WorldContextObject);
+
+	// Stops recording this submix on the device and starts exporting it. Returns why nothing is being exported, or an empty
+	// string once the export has started; only the script entry point raises it, since a C++ caller may be inside an unrelated
+	// script call.
+	FString StopRecordingAndExport(FAudioDevice& InDevice, EAudioRecordingExportType ExportType, const FString& Name, const FString& Path);
 
 	// State handling for bouncing output.
 	TUniquePtr<Audio::FAudioRecordingData> RecordingData;
