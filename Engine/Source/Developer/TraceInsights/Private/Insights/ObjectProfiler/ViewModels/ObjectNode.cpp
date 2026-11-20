@@ -4,6 +4,7 @@
 
 // TraceInsights
 #include "Insights/InsightsStyle.h"
+#include "Insights/ObjectProfiler/Common/ObjectOwnership.h"
 #include "Insights/ObjectProfiler/IAssetInfoProvider.h"
 #include "Insights/ObjectProfiler/ObjectProfilerManager.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectTable.h"
@@ -64,6 +65,7 @@ FObjectNode::FObjectNode(const FObjectNode& Clone)
 	, bIsOwnedByCurrentProject(Clone.bIsOwnedByCurrentProject)
 	, bIsPersistentLevelObject(Clone.bIsPersistentLevelObject)
 	, bIsSceneGraph(Clone.bIsSceneGraph)
+	, bIsStreamingCellWorld(Clone.bIsStreamingCellWorld)
 {
 }
 
@@ -89,6 +91,10 @@ const FText FObjectNode::GetDisplayName() const
 
 const FText FObjectNode::GetExtraDisplayName() const
 {
+	if (HasExtraDisplayName())
+	{
+		return FText::Format(LOCTEXT("StreamingCellWorldSuffix", "(streaming cell {0})"), FText::FromStringView(ObjectOwnership::GetStreamingCellName(ObjectPath)));
+	}
 	return FText::GetEmpty();
 }
 
@@ -96,7 +102,8 @@ const FText FObjectNode::GetExtraDisplayName() const
 
 bool FObjectNode::HasExtraDisplayName() const
 {
-	return false;
+	// A masked row shows no part of its path.
+	return bIsStreamingCellWorld && !bIdentityMasked;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

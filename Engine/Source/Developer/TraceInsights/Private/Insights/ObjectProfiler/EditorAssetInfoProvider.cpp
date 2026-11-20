@@ -4,6 +4,7 @@
 
 #if UE_INSIGHTS_WITH_EDITOR_ASSET_INFO
 
+#include "Misc/StringBuilder.h"
 #include "Styling/SlateIconFinder.h"
 
 // CoreUObject
@@ -33,6 +34,7 @@
 extern UNREALED_API class UEditorEngine* GEditor;
 
 // TraceInsights
+#include "Insights/ObjectProfiler/Common/ObjectOwnership.h"
 #include "Insights/ObjectProfiler/Common/ObjectToActorResolver.h"
 #include "Insights/ObjectProfiler/ObjectProfilerManager.h"
 #include "Insights/ObjectProfiler/ViewModels/AssetInfoNode.h"
@@ -194,6 +196,22 @@ const FSlateBrush* FEditorAssetInfoProvider::GetThumbnail(const FAssetData& InAs
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+// A streaming cell's world isn't an editor asset; the map it was generated from is.
+static FString GetAssetLookupPath(const FObjectNode& InObjectNode)
+{
+	if (InObjectNode.IsStreamingCellWorld())
+	{
+		TStringBuilder<512> SourceWorldPath;
+		if (ObjectOwnership::TryGetStreamingCellSourceWorldPath(InObjectNode.GetObjectPath(), InObjectNode.GetObjectName(), SourceWorldPath))
+		{
+			return FString(SourceWorldPath.ToView());
+		}
+	}
+	return InObjectNode.GetObjectPath();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 bool FEditorAssetInfoProvider::GetAssetData(const FObjectNode& InObjectNode, FAssetData& OutAsset) const
 {
 	if (FCString::Strncmp(InObjectNode.GetObjectName(), TEXT("Default__"), 9) == 0)
@@ -201,7 +219,7 @@ bool FEditorAssetInfoProvider::GetAssetData(const FObjectNode& InObjectNode, FAs
 		// Exclude the Class Default Objects.
 		return false;
 	}
-	FString PathStr = InObjectNode.GetObjectPath();
+	FString PathStr = GetAssetLookupPath(InObjectNode);
 	FSoftObjectPath SoftObjectPath(PathStr);
 	OutAsset = AssetRegistryModule.Get().GetAssetByObjectPath(SoftObjectPath, false, false);
 	TSharedPtr<FObjectNode> ClassNode = InObjectNode.GetClass();
@@ -219,7 +237,7 @@ bool FEditorAssetInfoProvider::GetAssetToBrowseTo(const FObjectNode& InObjectNod
 	OutReason = LOCTEXT("BrowseToAssetNoAsset", "This object has no source asset.");
 
 	FAssetData PackageAsset;
-	const bool bHasPackageAsset = GetPackageMainAsset(InObjectNode.GetObjectPath(), PackageAsset);
+	const bool bHasPackageAsset = GetPackageMainAsset(GetAssetLookupPath(InObjectNode), PackageAsset);
 	if (bHasPackageAsset && CanBrowseToAsset(PackageAsset, OutReason))
 	{
 		OutAsset = PackageAsset;
@@ -367,6 +385,14 @@ bool FEditorAssetInfoProvider::BrowseToActor(const FAssetInfoNode& InAssetInfo) 
 		}
 	}
 	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FEditorAssetInfoProvider::IsAssetOwnedByCurrentProject(const FAssetData& MatchedAsset) const
+{
+	// Package ownership asks this for every mount point, so the interface's default of true would make everything owned.
+	return !ObjectOwnership::IsPackageOwnershipEnabled();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -7,6 +7,7 @@
 #include <atomic>
 
 // TraceInsights
+#include "Insights/ObjectProfiler/Common/ObjectOwnership.h"
 #include "Insights/ObjectProfiler/IObjectProfilerSession.h"
 #include "Insights/Table/Widgets/SSessionTableTreeView.h"
 
@@ -207,6 +208,11 @@ private:
 
 	TSharedRef<SWidget> MakeFiltersMenu();
 
+	void ApplyShowOnlyFilterTransition(bool bFilterTurnedOn, bool bWasAnyShowOnlyOn);
+	bool IsAssetsViewPresetSelected() const;
+	bool IsHideSubObjectsWantedByViewPreset() const;
+	FText GetOwnershipSummaryText() const;
+
 	bool IsObjectDetailsViewVisible() const;
 	void ToggleObjectDetailsViewVisibility();
 
@@ -250,10 +256,17 @@ private:
 	bool bHidePackages = false; // hide packages
 	bool bHideSubObjects = false; // hide sub-objects
 
-	bool bHideObjectsExternalToProject = false; // UEFN: hide objects whose matched asset is not under the user's currently-opened project mount points or who don't have a matching asset
+	bool bHideObjectsExternalToProject = false; // UEFN: hide objects that don't belong to the user's currently-opened projects (see bUsePackageOwnership)
 
 	bool bShowOnlyPersistentLevelObjects = false; // shows only the objects whose outer chain reaches the Persistent Level
 	bool bShowOnlySceneGraphObjects = false; // shows only the Scene Graph objects
+	ObjectOwnership::FSavedShowOnlyFilterFlags SavedShowOnlyFilterFlags; // filters the Show-only toggles turned off, restored when the last one is turned off
+
+	// Set once per resync from Insights.MemorySnapshot.UsePackageOwnership, so the async filtering sees what the tree was built with.
+	bool bUsePackageOwnership = false; // ownership came from each object's package mount point (simplified mode, set once that pass has run); otherwise from its matched asset
+	int32 NumOwnedObjects = 0;
+	FText OwnershipSummaryHiddenText; // footer text while Hide External is on
+	FText OwnershipSummaryShownText; // footer text while Hide External is off
 
 	TWeakPtr<IAsyncOperationStatusProvider> ExternalStatusProvider;
 

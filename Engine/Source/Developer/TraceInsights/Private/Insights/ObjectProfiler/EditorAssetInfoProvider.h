@@ -72,6 +72,9 @@ public:
 	UE_API virtual bool BrowseToAsset(const FAssetInfoNode& InAssetInfo) const override;
 	UE_API virtual bool BrowseToActor(const FAssetInfoNode& InAssetInfo) const override;
 
+	/** With package ownership on, nothing is the project's unless a subclass knows the project (the editor has no project of its own here). */
+	UE_API virtual bool IsAssetOwnedByCurrentProject(const FAssetData& MatchedAsset) const override;
+
 protected:
 	/**
 	 * Attempts to remap a path using the editor plugin mappings. Default implementation is a no-op.

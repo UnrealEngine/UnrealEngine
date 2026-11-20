@@ -124,6 +124,13 @@ public:
 
 	virtual bool ShouldMaskAssetIdentity(const FAssetData& MatchedAsset) const { return false; }
 
+	/**
+	 * Whether an object belongs to the user's currently-opened project (UEFN simplified mode).
+	 * With Insights.MemorySnapshot.UsePackageOwnership on, it is called once per mount point with an FAssetData built from
+	 * a package path alone (only PackageName and PackagePath are meaningful), and the answer applies to every package under
+	 * that mount, so it must depend only on the mount point of PackagePath. With it off, it is called with each object's
+	 * matched editor asset.
+	 */
 	virtual bool IsAssetOwnedByCurrentProject(const FAssetData& MatchedAsset) const { return true; }
 };
 

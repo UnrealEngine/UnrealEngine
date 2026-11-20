@@ -7,6 +7,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageName.h"
+#include "Misc/StringBuilder.h"
 #include "SlateOptMacros.h"
 #include "Styling/StarshipCoreStyle.h"
 #include "Styling/StyleColors.h"
@@ -15,6 +16,8 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Text/STextBlock.h"
 
 // TraceServices
 #include "Common/ProviderLock.h"
@@ -30,6 +33,7 @@
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/Metrics/Widgets/SMetricsCollectionView.h"
+#include "Insights/ObjectProfiler/Common/ObjectOwnership.h"
 #include "Insights/ObjectProfiler/IAssetInfoProvider.h"
 #include "Insights/ObjectProfiler/IObjectProfilerExtender.h"
 #include "Insights/ObjectProfiler/ObjectProfilerManager.h"
@@ -315,6 +319,28 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedPtr<SWidget> SObjectTableTreeView::ConstructFooter()
 {
+	// Built once, before the first resync, so visibility follows the state of the current tree.
+	if (bIsSimplifiedMode)
+	{
+		return SNew(SBox)
+			.Padding(FMargin(4.0f, 0.0f, 4.0f, 2.0f))
+			.Visibility_Lambda([this]()
+				{
+					return bUsePackageOwnership && !OwnershipSummaryHiddenText.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+			[
+				SNew(STextBlock)
+				.Text(this, &SObjectTableTreeView::GetOwnershipSummaryText)
+				.ToolTipText(FText::Join(FText::FromString(TEXT("\n")),
+					LOCTEXT("OwnershipSummaryToolTipIntro", "Memory is split by the package each object belongs to."),
+					LOCTEXT("OwnershipSummaryToolTipOwned", "Your project: packages in your project."),
+					LOCTEXT("OwnershipSummaryToolTipOther", "Other packages: everything else, such as Fortnite, engine and code packages."),
+					LOCTEXT("OwnershipSummaryToolTipTemporary", "Temporary packages: the engine's temporary packages (/Engine/Transient, /Transient, /Temp, /Memory). They hold objects the game creates for itself, such as the engine and game instance objects. Your island's gameplay can create some of them too."),
+					LOCTEXT("OwnershipSummaryToolTipLevel", "Objects created at runtime inside a level, such as spawned actors, count toward that level's package.")))
+				.AutoWrapText(true)
+			];
+	}
+
 #if INSIGHTS_SHOW_FOOTER
 	return SNew(SHorizontalBox)
 
@@ -658,6 +684,12 @@ void SObjectTableTreeView::ToggleObjectDetailsViewVisibility()
 
 void SObjectTableTreeView::SetHideObjectsExternalToProject(bool bHide)
 {
+	// While a Show-only filter is on, this is also the value to restore when the last one is turned off.
+	if (SavedShowOnlyFilterFlags.bIsSaved)
+	{
+		SavedShowOnlyFilterFlags.bHideObjectsExternalToProject = bHide;
+	}
+
 	if (bHideObjectsExternalToProject != bHide)
 	{
 		bHideObjectsExternalToProject = bHide;
@@ -671,13 +703,9 @@ void SObjectTableTreeView::SetShowOnlyPersistentLevelObjects(bool bShowOnly)
 {
 	if (bShowOnlyPersistentLevelObjects != bShowOnly)
 	{
+		const bool bWasAnyShowOnlyOn = bShowOnlyPersistentLevelObjects || bShowOnlySceneGraphObjects;
 		bShowOnlyPersistentLevelObjects = bShowOnly;
-		if (bShowOnlyPersistentLevelObjects)
-		{
-			bHideObjectsExternalToProject = false;
-			bHideObjectsWithZeroReferencingActors = false;
-			bHideSubObjects = false;
-		}
+		ApplyShowOnlyFilterTransition(bShowOnly, bWasAnyShowOnlyOn);
 
 		OnNodeFilteringChanged();
 	}
@@ -689,13 +717,9 @@ void SObjectTableTreeView::SetShowOnlySceneGraphObjects(bool bShowOnly)
 {
 	if (bShowOnlySceneGraphObjects != bShowOnly)
 	{
+		const bool bWasAnyShowOnlyOn = bShowOnlyPersistentLevelObjects || bShowOnlySceneGraphObjects;
 		bShowOnlySceneGraphObjects = bShowOnly;
-		if (bShowOnlySceneGraphObjects)
-		{
-			bHideObjectsExternalToProject = false;
-			bHideObjectsWithZeroReferencingActors = false;
-			bHideSubObjects = false;
-		}
+		ApplyShowOnlyFilterTransition(bShowOnly, bWasAnyShowOnlyOn);
 
 		OnNodeFilteringChanged();
 	}
@@ -761,6 +785,50 @@ TOptional<float> SObjectTableTreeView::GetCurrentOperationProgress() const
 {
 	const TSharedPtr<IAsyncOperationStatusProvider> StatusProvider = GetRunningExternalStatusProvider();
 	return StatusProvider.IsValid() ? StatusProvider->GetCurrentOperationProgress() : SSessionTableTreeView::GetCurrentOperationProgress();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SObjectTableTreeView::ApplyShowOnlyFilterTransition(bool bFilterTurnedOn, bool bWasAnyShowOnlyOn)
+{
+	ObjectOwnership::FShowOnlyFilterFlags Flags;
+	Flags.bHideObjectsExternalToProject = bHideObjectsExternalToProject;
+	Flags.bHideObjectsWithZeroReferencingActors = bHideObjectsWithZeroReferencingActors;
+	Flags.bHideSubObjects = bHideSubObjects;
+
+	const bool bIsAnyShowOnlyOn = bShowOnlyPersistentLevelObjects || bShowOnlySceneGraphObjects;
+	// Only simplified mode hides the "Hide sub-objects" menu entry; elsewhere the user's own choice stays.
+	const TOptional<bool> HideSubObjectsByPreset = bIsSimplifiedMode ? TOptional<bool>(IsHideSubObjectsWantedByViewPreset()) : TOptional<bool>();
+	ObjectOwnership::ApplyShowOnlyTransition(bFilterTurnedOn, bWasAnyShowOnlyOn, bIsAnyShowOnlyOn, HideSubObjectsByPreset, Flags, SavedShowOnlyFilterFlags);
+
+	bHideObjectsExternalToProject = Flags.bHideObjectsExternalToProject;
+	bHideObjectsWithZeroReferencingActors = Flags.bHideObjectsWithZeroReferencingActors;
+	bHideSubObjects = Flags.bHideSubObjects;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool SObjectTableTreeView::IsAssetsViewPresetSelected() const
+{
+	// By object rather than by the preset's localized name. The Assets preset is the first one InitAvailableViewPresets adds.
+	const TArray<TSharedRef<ITableTreeViewPreset>>* ViewPresets = GetAvailableViewPresets();
+	const TSharedPtr<ITableTreeViewPreset> SelectedPreset = GetSelectedViewPreset();
+	return ViewPresets && ViewPresets->Num() > 0 && SelectedPreset.Get() == &(*ViewPresets)[0].Get();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool SObjectTableTreeView::IsHideSubObjectsWantedByViewPreset() const
+{
+	// The rule PostApplyAssetsViewPreset applies.
+	return IsAssetsViewPresetSelected() && bHasTotalEstimatedMemory;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SObjectTableTreeView::GetOwnershipSummaryText() const
+{
+	return bHideObjectsExternalToProject ? OwnershipSummaryHiddenText : OwnershipSummaryShownText;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -837,13 +905,20 @@ TSharedRef<SWidget> SObjectTableTreeView::MakeFiltersMenu()
 	{
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("HideObjectsWithZeroReferencingActors", "Hide objects with No Referencing Actors"),
-			LOCTEXT("HideObjectsWithZeroReferencingActors_TT", "Hides the objects that are not referenced by any Actor."),
+			bUsePackageOwnership
+				? LOCTEXT("HideObjectsWithZeroReferencingActorsExceptProject_TT", "Hides the objects that are not referenced by any Actor. It never hides objects in the project's packages, so it only affects objects outside the project.")
+				: LOCTEXT("HideObjectsWithZeroReferencingActors_TT", "Hides the objects that are not referenced by any Actor."),
 			FSlateIcon(),
 			FUIAction(
 				FExecuteAction::CreateLambda(
 					[this]
 					{
 						bHideObjectsWithZeroReferencingActors = !bHideObjectsWithZeroReferencingActors;
+						// While a Show-only filter is on, this is also the value to restore when the last one is turned off.
+						if (SavedShowOnlyFilterFlags.bIsSaved)
+						{
+							SavedShowOnlyFilterFlags.bHideObjectsWithZeroReferencingActors = bHideObjectsWithZeroReferencingActors;
+						}
 						OnNodeFilteringChanged();
 					}),
 				FCanExecuteAction(),
@@ -1269,6 +1344,7 @@ void SObjectTableTreeView::InternalCreateGroupings()
 
 void SObjectTableTreeView::InitAvailableViewPresets()
 {
+	// The Assets preset must stay first: it is the default, and IsAssetsViewPresetSelected looks for it there.
 	AvailableViewPresets.Add(FObjectTableViewPresets::CreateAssetViewPreset(*this));
 	AvailableViewPresets.Add(FObjectTableViewPresets::CreateObjectViewPreset(*this));
 	AvailableViewPresets.Add(FObjectTableViewPresets::CreateClassViewPreset(*this));
@@ -1395,6 +1471,11 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 		}
 		CurrentSnapshotId = PendingSnapshotId;
 		bHasTotalEstimatedMemory = false;
+		const bool bIsPackageOwnershipEnabled = ObjectOwnership::IsPackageOwnershipEnabled();
+		bUsePackageOwnership = false;
+		NumOwnedObjects = 0;
+		OwnershipSummaryHiddenText = FText::GetEmpty();
+		OwnershipSummaryShownText = FText::GetEmpty();
 
 		if (Session.IsValid())
 		{
@@ -1525,6 +1606,36 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 					if (AssetInfoProvider.IsValid())
 					{
 						TSet<FName> PackageNamesSet;
+						int32 NumStreamingCellWorlds = 0;
+
+						{
+							TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_ConvertObjectPaths);
+
+							// Cell worlds are flagged before asset matching, which maps them to their source map.
+							static const FName WorldClassName(TEXT("World"));
+							TStringBuilder<512> SourceWorldPath;
+							for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
+							{
+								if (!NodePtr.IsValid())
+								{
+									continue;
+								}
+
+								NodePtr->ConvertObjectPath(AssetInfoProvider);
+
+								// The cvar also covers cell flagging, in every mode, not only with package ownership.
+								if (bIsPackageOwnershipEnabled && NodePtr->GetClassName() == WorldClassName)
+								{
+									const TSharedPtr<FObjectNode> Outer = NodePtr->GetOuter();
+									const bool bIsTopLevel = Outer.IsValid() && !Outer->GetOuter().IsValid();
+									if (bIsTopLevel && ObjectOwnership::TryGetStreamingCellSourceWorldPath(NodePtr->GetObjectPath(), NodePtr->GetObjectName(), SourceWorldPath))
+									{
+										NodePtr->SetIsStreamingCellWorld(true);
+										++NumStreamingCellWorlds;
+									}
+								}
+							}
+						}
 
 						{
 							TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_UpdateAssetData);
@@ -1535,8 +1646,6 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 								{
 									continue;
 								}
-
-								NodePtr->ConvertObjectPath(AssetInfoProvider);
 
 								if (NodePtr->GetEstimatedMemorySize() == 0 &&
 									NodePtr->GetTotalEstimatedMemorySize() == 0)
@@ -1620,8 +1729,9 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 									}
 								}
 
+								// A streaming cell is matched to its source map for the thumbnail and browse-to only; the actors referencing the map aren't the cell's.
 								const FAssetData& MatchedAsset = NodePtr->GetMatchedAsset();
-								if (!MatchedAsset.PackageName.IsNone())
+								if (!MatchedAsset.PackageName.IsNone() && !NodePtr->IsStreamingCellWorld())
 								{
 									TSharedRef<FActorSet>* ActorSet = NameToActorMap.Find(MatchedAsset.PackageName);
 									if (ActorSet)
@@ -1629,6 +1739,95 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 										NodePtr->SetMatchedActors(*ActorSet);
 									}
 								}
+							}
+						}
+
+						if (bIsSimplifiedMode && bIsPackageOwnershipEnabled)
+						{
+							TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_ClassifyOwnership);
+
+							// The footer adds what the Assets view preset's All row adds, so the two agree.
+							const ObjectOwnership::ESummarySize SummarySize = bHasTotalEstimatedMemory ? ObjectOwnership::ESummarySize::TopLevelTotal : ObjectOwnership::ESummarySize::Exclusive;
+
+							TArray<ObjectOwnership::FObjectOwnershipInput> OwnershipInputs;
+							OwnershipInputs.SetNum(ObjectNodes.Num());
+							for (int32 ObjectId = 0; ObjectId < ObjectNodes.Num(); ++ObjectId)
+							{
+								const TSharedPtr<FObjectNode>& NodePtr = ObjectNodes[ObjectId];
+								if (!NodePtr.IsValid())
+								{
+									continue;
+								}
+
+								const TSharedPtr<FObjectNode> Outer = NodePtr->GetOuter();
+								const bool bIsTopLevel = Outer.IsValid() && !Outer->GetOuter().IsValid();
+
+								ObjectOwnership::FObjectOwnershipInput& Input = OwnershipInputs[ObjectId];
+								Input.bIsValid = true;
+								Input.OuterId = NodePtr->GetOuterId();
+								Input.PackagePath = NodePtr->IsPackage() ? FStringView(NodePtr->GetObjectPath()) : FStringView();
+								Input.SummaryBytes = ObjectOwnership::GetSummaryBytes(SummarySize, bIsTopLevel, uint64(NodePtr->GetEstimatedMemorySize()), uint64(NodePtr->GetTotalEstimatedMemorySize()));
+							}
+
+							const ObjectOwnership::FObjectOwnershipResult Ownership = ObjectOwnership::ClassifyObjects(OwnershipInputs,
+								[&AssetInfoProvider](FStringView PackagePath) -> bool
+								{
+									// The provider decides by the mount point of PackagePath, which needs a real package path.
+									const FAssetData PackageAsset(PackagePath, PackagePath, FTopLevelAssetPath());
+									return AssetInfoProvider->IsAssetOwnedByCurrentProject(PackageAsset);
+								});
+
+							for (int32 ObjectId = 0; ObjectId < ObjectNodes.Num(); ++ObjectId)
+							{
+								const TSharedPtr<FObjectNode>& NodePtr = ObjectNodes[ObjectId];
+								if (NodePtr.IsValid())
+								{
+									NodePtr->SetOwnedByCurrentProject(Ownership.IsOwned[ObjectId]);
+								}
+							}
+
+							bUsePackageOwnership = true;
+							NumOwnedObjects = Ownership.NumOwnedObjects;
+
+							FNumberFormattingOptions FormattingOptionsMem;
+							FormattingOptionsMem.MaximumFractionalDigits = 2;
+							const FText OwnedText = FText::AsMemory(Ownership.OwnedBytes, &FormattingOptionsMem);
+							const FText OtherText = FText::AsMemory(Ownership.OtherBytes, &FormattingOptionsMem);
+							const FText RuntimeText = FText::AsMemory(Ownership.RuntimeBytes, &FormattingOptionsMem);
+							OwnershipSummaryHiddenText = FText::Format(LOCTEXT("OwnershipSummaryHidden", "Your project: {0}. Hidden by Hide External: {1} in other packages, {2} in temporary packages."), OwnedText, OtherText, RuntimeText);
+							OwnershipSummaryShownText = FText::Format(LOCTEXT("OwnershipSummaryShown", "Your project: {0}. Other packages: {1}. Temporary packages: {2}."), OwnedText, OtherText, RuntimeText);
+
+							constexpr double BytesPerMiB = 1024.0 * 1024.0;
+							UE_LOGF(LogObjectProfiler, Log,
+								"[Obj] Ownership: %d streaming cell worlds; %d of %d mounts owned; %d packages and %d objects owned; owned %.2f MiB, runtime %.2f MiB, other %.2f MiB (%s)",
+								NumStreamingCellWorlds, Ownership.NumMountsOwned, Ownership.NumMountsAsked, Ownership.NumOwnedPackages, Ownership.NumOwnedObjects,
+								double(Ownership.OwnedBytes) / BytesPerMiB, double(Ownership.RuntimeBytes) / BytesPerMiB, double(Ownership.OtherBytes) / BytesPerMiB,
+								SummarySize == ObjectOwnership::ESummarySize::TopLevelTotal ? "top-level totals" : "exclusive sizes");
+						}
+						else
+						{
+							if (bIsSimplifiedMode)
+							{
+								TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_SetOwnedByCurrentProject);
+
+								for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
+								{
+									if (!NodePtr.IsValid())
+									{
+										continue;
+									}
+
+									const FAssetData& MatchedAsset = NodePtr->GetMatchedAsset();
+									if (MatchedAsset.IsValid())
+									{
+										NodePtr->SetOwnedByCurrentProject(AssetInfoProvider->IsAssetOwnedByCurrentProject(MatchedAsset));
+									}
+								}
+							}
+
+							if (bIsPackageOwnershipEnabled)
+							{
+								UE_LOGF(LogObjectProfiler, Log, "[Obj] Ownership: %d streaming cell worlds; package ownership n/a", NumStreamingCellWorlds);
 							}
 						}
 
@@ -1649,6 +1848,13 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 									continue;
 								}
 
+								// The project's own objects are never masked, matched or not.
+								if (bUsePackageOwnership && NodePtr->IsOwnedByCurrentProject())
+								{
+									NodePtr->SetIdentityMasked(false);
+									continue;
+								}
+
 								const FAssetData& MatchedAsset = NodePtr->GetMatchedAsset();
 								if (MatchedAsset.IsValid())
 								{
@@ -1657,25 +1863,6 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 								else
 								{
 									NodePtr->SetIdentityMasked(true);
-								}
-							}
-						}
-
-						if (bIsSimplifiedMode)
-						{
-							TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_SetOwnedByCurrentProject);
-
-							for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
-							{
-								if (!NodePtr.IsValid())
-								{
-									continue;
-								}
-
-								const FAssetData& MatchedAsset = NodePtr->GetMatchedAsset();
-								if (MatchedAsset.IsValid())
-								{
-									NodePtr->SetOwnedByCurrentProject(AssetInfoProvider->IsAssetOwnedByCurrentProject(MatchedAsset));
 								}
 							}
 						}
@@ -1693,9 +1880,7 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 		TArray<FTableTreeNodePtr> SelectedItems;
 		TreeView->GetSelectedItems(SelectedItems);
 
-		TSharedPtr<ITableTreeViewPreset> Preset = GetSelectedViewPreset();
-		if (Preset.IsValid() &&
-			(Preset->GetName().ToString().Compare(FString("Assets")) == 0))
+		if (IsAssetsViewPresetSelected())
 		{
 			PostApplyAssetsViewPreset();
 		}
@@ -2006,7 +2191,7 @@ bool SObjectTableTreeView::FilterNodeCustom(const FTableTreeNode& InNode) const
 			}
 		}
 
-		if (bHideObjectsWithZeroReferencingActors)
+		if (bHideObjectsWithZeroReferencingActors && !ObjectOwnership::IsExemptFromReferencingActorsFilter(bUsePackageOwnership, ObjectNode.IsOwnedByCurrentProject()))
 		{
 			const uint32 NumReferences = ObjectNode.GetNumReferences();
 			if (NumReferences == 0)
@@ -2092,23 +2277,37 @@ void SObjectTableTreeView::UpdateBannerText()
 {
 	bHasRowsToShow.store(FilteredNodesPtr ? FilteredNodesPtr->Num() > 0 : TableRowNodes.Num() > 0, std::memory_order_relaxed);
 
-	if (FilteredNodesPtr && FilteredNodesPtr->Num() == 0 && TableRowNodes.Num() > 0)
+	ObjectOwnership::FBannerInputs BannerInputs;
+	BannerInputs.bAllRowsFilteredOut = FilteredNodesPtr && FilteredNodesPtr->Num() == 0 && TableRowNodes.Num() > 0;
+	BannerInputs.bUsePackageOwnership = bUsePackageOwnership;
+	BannerInputs.bHideObjectsExternalToProject = bHideObjectsExternalToProject;
+	BannerInputs.bHideObjectsWithZeroReferencingActors = bHideObjectsWithZeroReferencingActors;
+	BannerInputs.bShowOnlySceneGraphObjects = bShowOnlySceneGraphObjects;
+	BannerInputs.bShowOnlyPersistentLevelObjects = bShowOnlyPersistentLevelObjects;
+	BannerInputs.NumOwnedObjects = NumOwnedObjects;
+
+	switch (ObjectOwnership::ChooseBanner(BannerInputs))
 	{
-		if (bHideObjectsExternalToProject)
-		{
-			TreeViewBannerText = LOCTEXT("OnlyExternalObjectsFound", "All objects have been filtered out. Uncheck 'Hide External Objects' in the toolbar.");
-			return;
-		}
-		if (bShowOnlySceneGraphObjects)
-		{
-			TreeViewBannerText = LOCTEXT("NoSceneGraphObjectsFound", "No Scene Graph objects found. Uncheck 'Show only the Scene Graph objects' in the Filters menu.");
-			return;
-		}
-		if (bShowOnlyPersistentLevelObjects)
-		{
-			TreeViewBannerText = LOCTEXT("NoPersistentLevelObjectsFound", "No Persistent Level objects found. Uncheck 'Show only the Persistent Level objects' in the Filters menu.");
-			return;
-		}
+	case ObjectOwnership::EObjectTableBanner::NoProjectObjects:
+		TreeViewBannerText = LOCTEXT("NoProjectObjectsFound", "No objects from the open project were found in this snapshot. It may come from another project. To see everything, turn off 'Hide External' in the toolbar and 'Hide objects with No Referencing Actors' in the Filters menu.");
+		return;
+	case ObjectOwnership::EObjectTableBanner::ProjectObjectsFilteredOut:
+		TreeViewBannerText = LOCTEXT("ProjectObjectsFilteredOut", "All objects from the open project are filtered out. Check the other filters.");
+		return;
+	case ObjectOwnership::EObjectTableBanner::ExternalObjectsFilteredOut:
+		TreeViewBannerText = LOCTEXT("OnlyExternalObjectsFound", "All objects have been filtered out. Uncheck 'Hide External Objects' in the toolbar.");
+		return;
+	case ObjectOwnership::EObjectTableBanner::NoSceneGraphObjects:
+		TreeViewBannerText = LOCTEXT("NoSceneGraphObjectsFound", "No Scene Graph objects found. Uncheck 'Show only the Scene Graph objects' in the Filters menu.");
+		return;
+	case ObjectOwnership::EObjectTableBanner::NoPersistentLevelObjects:
+		TreeViewBannerText = LOCTEXT("NoPersistentLevelObjectsFound", "No Persistent Level objects found. Uncheck 'Show only the Persistent Level objects' in the Filters menu.");
+		return;
+	case ObjectOwnership::EObjectTableBanner::ReferencingActorsFilteredOut:
+		TreeViewBannerText = LOCTEXT("ReferencingActorsFilteredOut", "All objects are filtered out. Try turning off 'Hide objects with No Referencing Actors' in the Filters menu, and check the other filters.");
+		return;
+	case ObjectOwnership::EObjectTableBanner::Default:
+		break;
 	}
 
 	STableTreeView::UpdateBannerText();

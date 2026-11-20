@@ -146,6 +146,10 @@ public:
 	bool IsSceneGraph() const { return bIsSceneGraph; }
 	void SetIsSceneGraph(bool bInIsSceneGraph) { bIsSceneGraph = bInIsSceneGraph; }
 
+	/** A World Partition streaming cell's world: its rows read and browse as the map it was generated from. */
+	bool IsStreamingCellWorld() const { return bIsStreamingCellWorld; }
+	void SetIsStreamingCellWorld(bool bInIsStreamingCellWorld) { bIsStreamingCellWorld = bInIsStreamingCellWorld; }
+
 	virtual const TCHAR* GetSourcePackageName() const { return nullptr; }
 
 	static TSharedRef<FObjectNode> Clone(FObjectNode& InNode);
@@ -206,6 +210,7 @@ private:
 	bool bIsOwnedByCurrentProject = false;
 	bool bIsPersistentLevelObject = false;
 	bool bIsSceneGraph = false;
+	bool bIsStreamingCellWorld = false;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
