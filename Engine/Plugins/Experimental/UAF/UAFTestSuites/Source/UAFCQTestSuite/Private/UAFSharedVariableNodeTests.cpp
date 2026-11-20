@@ -141,7 +141,7 @@ TEST_CLASS(FSharedVariableNodeTests, "Animation.UAF.Functional")
 		{
 			return nullptr;
 		}
-		UUAFTestBlueprintLibrary::RecompileVM(SharedVariables);
+		UUAFRigVMAssetLibrary::RecompileVM(SharedVariables);
 		return SharedVariables;
 	}
 
@@ -156,7 +156,7 @@ TEST_CLASS(FSharedVariableNodeTests, "Animation.UAF.Functional")
 		UUAFSystem* System = CreateOpenSystem(TEXT("SYS_UndoNodes"));
 		ASSERT_THAT(IsNotNull(System));
 		ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddSharedVariables(System, SharedVariables)));
-		UUAFTestBlueprintLibrary::RecompileVM(System);
+		UUAFRigVMAssetLibrary::RecompileVM(System);
 
 		ASSERT_THAT(IsTrue(PlaceVariableNode(System, SharedVariables, VariableName, EAccessor::Get, 0.0f)));
 		ASSERT_THAT(AreEqual(1, CountVariableNodes(System, VariableName)));
@@ -175,8 +175,8 @@ TEST_CLASS(FSharedVariableNodeTests, "Animation.UAF.Functional")
 		ASSERT_THAT(IsTrue(GEditor->RedoTransaction()));
 		ASSERT_THAT(AreEqual(2, CountVariableNodes(System, VariableName)));
 
-		UUAFTestBlueprintLibrary::RecompileVM(System);
-		ASSERT_THAT(AreNotEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+		UUAFRigVMAssetLibrary::RecompileVM(System);
+		ASSERT_THAT(AreNotEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 	}
 
 	// QMetry Test Case:  UE-TC-21569
@@ -195,7 +195,7 @@ TEST_CLASS(FSharedVariableNodeTests, "Animation.UAF.Functional")
 		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(System);
 		ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddSharedVariables(System, SharedVariables)));
 		ASSERT_THAT(IsNotNull(EditorData->AddSharedVariablesStruct(NativeStruct)));
-		UUAFTestBlueprintLibrary::RecompileVM(System);
+		UUAFRigVMAssetLibrary::RecompileVM(System);
 
 		// The asset-sourced node is the control: removing the native reference must leave it alone
 		ASSERT_THAT(IsTrue(PlaceVariableNode(System, SharedVariables, AssetVariableName, EAccessor::Get, 0.0f)));
@@ -210,8 +210,8 @@ TEST_CLASS(FSharedVariableNodeTests, "Animation.UAF.Functional")
 		ASSERT_THAT(IsNotNull(EditorData->FindEntry(SharedVariables->GetFName()), TEXT("The other shared reference stays")));
 		ASSERT_THAT(AreEqual(1, CountVariableNodes(System, AssetVariableName), TEXT("Nodes of the other shared reference stay")));
 
-		UUAFTestBlueprintLibrary::RecompileVM(System);
-		ASSERT_THAT(AreNotEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+		UUAFRigVMAssetLibrary::RecompileVM(System);
+		ASSERT_THAT(AreNotEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 	}
 
 	// QMetry Test Case:  UE-TC-21570
@@ -249,8 +249,8 @@ TEST_CLASS(FSharedVariableNodeTests, "Animation.UAF.Functional")
 		ASSERT_THAT(IsTrue(GEditor->RedoTransaction()));
 		ASSERT_THAT(AreEqual(2, CountVariableNodes(System, NativeVariableName), TEXT("Redo 3 restores the Set node")));
 
-		UUAFTestBlueprintLibrary::RecompileVM(System);
-		ASSERT_THAT(AreNotEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+		UUAFRigVMAssetLibrary::RecompileVM(System);
+		ASSERT_THAT(AreNotEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 	}
 
 	// QMetry Test Case:  UE-TC-21577

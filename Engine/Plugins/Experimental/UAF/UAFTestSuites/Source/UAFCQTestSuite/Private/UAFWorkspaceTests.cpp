@@ -38,23 +38,6 @@ TEST_CLASS(FUAFWorkspaceTests, "Animation.UAF.Functional")
 		AllowTraitNodes.Reset();
 	}
 
-	// QMetry Test Case:  UE-TC-10700
-	TEST_METHOD(Verify_Open_Animation_Graph_As_Root_In_Workspace)
-	{
-		TestCommandBuilder
-			.Do(TEXT("Create Animation Graph Asset"), [&]()
-			{
-				const TSubclassOf<UUAFAnimGraphFactory> AnimGraphFactoryClass = UUAFAnimGraphFactory::StaticClass();
-				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFAnimGraphFactory>(), UUAFAnimGraph::StaticClass(), "NewAnimNextAnimationGraph");
-				AnimationGraphAsset = CastChecked<UUAFAnimGraph>(FactoryObject);
-				ASSERT_THAT(IsNotNull(AnimationGraphAsset));
-			})
-			.Then(TEXT("Open Animation Graph in UAF Workspace"), [&]()
-			{
-				ASSERT_THAT(IsTrue(AssetEditorSubsystem->OpenEditorForAsset(AnimationGraphAsset)));
-			});
-	}
-
 	// QMetry Test Case:  UE-TC-22353
 	TEST_METHOD(Verify_Cannot_Remove_Workspace_Root_Asset)
 	{

@@ -235,7 +235,7 @@ namespace UAFTestsUtilities
 			return nullptr;
 		}
 
-		URigVMFunctionLibrary* HostLibrary = UUAFTestBlueprintLibrary::GetLocalFunctionLibrary(InHostAsset);
+		URigVMFunctionLibrary* HostLibrary = UUAFRigVMAssetLibrary::GetLocalFunctionLibrary(InHostAsset);
 		if (!HostLibrary)
 		{
 			return nullptr;
@@ -277,7 +277,7 @@ namespace UAFTestsUtilities
 			return nullptr;
 		}
 
-		URigVMFunctionLibrary* Library = UUAFTestBlueprintLibrary::GetLocalFunctionLibrary(InAnimNextAsset);
+		URigVMFunctionLibrary* Library = UUAFRigVMAssetLibrary::GetLocalFunctionLibrary(InAnimNextAsset);
 		if (!Library)
 		{
 			return nullptr;
@@ -293,13 +293,13 @@ namespace UAFTestsUtilities
 			return false;
 		}
 
-		URigVMFunctionLibrary* Library = UUAFTestBlueprintLibrary::GetLocalFunctionLibrary(InAnimNextAsset);
+		URigVMFunctionLibrary* Library = UUAFRigVMAssetLibrary::GetLocalFunctionLibrary(InAnimNextAsset);
 		if (!Library)
 		{
 			return false;
 		}
 
-		URigVMController* Controller = UUAFTestBlueprintLibrary::GetController(InAnimNextAsset, Library);
+		URigVMController* Controller = UUAFRigVMAssetLibrary::GetController(InAnimNextAsset, Library);
 		if (!Controller)
 		{
 			return false;

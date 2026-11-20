@@ -118,7 +118,7 @@ namespace UE::UAF::Tests::SystemIntrospection
 			}
 		}
 
-		UUAFTestBlueprintLibrary::RecompileVM(System);
+		UUAFRigVMAssetLibrary::RecompileVM(System);
 
 		OutSystem = System;
 		return FString();

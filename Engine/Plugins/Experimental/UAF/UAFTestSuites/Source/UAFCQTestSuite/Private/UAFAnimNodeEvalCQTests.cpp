@@ -147,7 +147,7 @@ namespace UE::UAF::Tests::AnimNodeEval
 		{
 			return TEXT("Graph link creation failed");
 		}
-		UUAFTestBlueprintLibrary::RecompileVM(System);
+		UUAFRigVMAssetLibrary::RecompileVM(System);
 		return FString();
 	}
 
@@ -432,7 +432,7 @@ TEST_CLASS(FUAFAnimNodeEvalCQTests, "Animation.UAF.AnimNode")
 			CreatedAssets.Add(System);
 		}
 		ASSERT_THAT(AreEqual(FString(), Error));
-		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFTestBlueprintLibrary::GetCompilationState(System),
+		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System),
 			TEXT("Run Anim Node with Blend Layer compiles with no warnings or errors")));
 	}
 };

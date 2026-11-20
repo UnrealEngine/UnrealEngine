@@ -419,7 +419,7 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 				UAFTestsUtilities::AddPin(FunctionAsset, FuncNode, ERigVMPinDirection::Output,
 					TEXT("ReturnValue"), TEXT("bool"), NAME_None, TEXT("true"));
 				UUAFTestBlueprintLibrary::MarkFunctionAsPublic(FunctionAsset, TEXT("GetBool"));
-				UUAFTestBlueprintLibrary::RecompileVM(FunctionAsset);
+				UUAFRigVMAssetLibrary::RecompileVM(FunctionAsset);
 
 				const FAnimNextFunctionReference NameReference = FAnimNextFunctionReference::FromEventName(
 					UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(TEXT("GetBool")), FunctionAsset);
@@ -666,7 +666,7 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 				UAFTestsUtilities::AddPin(AnimNextAnimationGraph, FuncNode, ERigVMPinDirection::Output,
 					TEXT("ReturnValue"), TEXT("bool"), NAME_None, TEXT("true"));
 				UUAFTestBlueprintLibrary::MarkFunctionAsPublic(AnimNextAnimationGraph, TEXT("GetBool"));
-				UUAFTestBlueprintLibrary::RecompileVM(AnimNextAnimationGraph);
+				UUAFRigVMAssetLibrary::RecompileVM(AnimNextAnimationGraph);
 
 				const FAnimNextFunctionReference NameReference = FAnimNextFunctionReference::FromEventName(
 					UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(TEXT("GetBool")), AnimNextAnimationGraph);
@@ -772,7 +772,7 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 				ASSERT_THAT(IsNotNull(ReloadedGraph));
 
 				URigVMNode* StackNode = nullptr;
-				for (URigVMGraph* Model : UUAFTestBlueprintLibrary::GetAllModels(ReloadedGraph))
+				for (URigVMGraph* Model : UUAFRigVMAssetLibrary::GetAllModels(ReloadedGraph))
 				{
 					StackNode = Model->FindNodeByName(FName(*TraitStackNodeName));
 					if (StackNode != nullptr)
@@ -871,7 +871,7 @@ protected:
 
 	void CreateTraitStackNode()
 	{
-		Controller = UUAFTestBlueprintLibrary::GetControllerByName(AnimNextAnimationGraph, TEXT("RigVMGraph"));
+		Controller = UUAFRigVMAssetLibrary::GetControllerByName(AnimNextAnimationGraph, TEXT("RigVMGraph"));
 		ASSERT_THAT(IsNotNull(Controller));
 
 		ControllerGraph = Controller->GetGraph();

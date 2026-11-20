@@ -360,7 +360,7 @@ TEST_CLASS(FUAFNotifyHandlerRuntimeTests, "Animation.UAF.NotifyHandler.Runtime")
 				const FString ToPin = SetOutputNode->GetName() + TEXT(".ExecuteContext");
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::LinkPinsInGraph(Handler, EventGraph, FromPin, ToPin)));
 
-				UUAFTestBlueprintLibrary::RecompileVM(Handler);
+				UUAFRigVMAssetLibrary::RecompileVM(Handler);
 
 				FUAFAssetInstance Instance;
 				FUAFNotifyHandlerTestFixture::InitInstanceFromAsset(Instance, Handler);
@@ -412,7 +412,7 @@ TEST_CLASS(FUAFNotifyHandlerRuntimeTests, "Animation.UAF.NotifyHandler.Runtime")
 					GetInputNode->GetName() + TEXT(".Value"),
 					SetOutputNode->GetName() + TEXT(".Value"))));
 
-				UUAFTestBlueprintLibrary::RecompileVM(Handler);
+				UUAFRigVMAssetLibrary::RecompileVM(Handler);
 
 				FUAFAssetInstance Instance;
 				FUAFNotifyHandlerTestFixture::InitInstanceFromAsset(Instance, Handler);
@@ -786,7 +786,7 @@ namespace UE::UAF::Tests::NotifyHandler::Pipeline
 		bOk &= UAFTestsUtilities::LinkPinsInGraph(InHandler, Graph,
 			Getter->GetName() + TEXT(".") + FRigVMDispatch_GetObjectProperty::ValueName.ToString(),
 			SetNode->GetName() + TEXT(".Value"));
-		UUAFTestBlueprintLibrary::RecompileVM(InHandler);
+		UUAFRigVMAssetLibrary::RecompileVM(InHandler);
 		return bOk;
 	}
 
@@ -863,7 +863,7 @@ namespace UE::UAF::Tests::NotifyHandler::Pipeline
 		{
 			return nullptr;
 		}
-		UUAFTestBlueprintLibrary::RecompileVM(System);
+		UUAFRigVMAssetLibrary::RecompileVM(System);
 		return System;
 	}
 }
@@ -916,7 +916,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 		}
 		UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<bool>(), TEXT("Pick"),         TEXT("False"));
 		UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<bool>(), TEXT("ObservedFlag"), TEXT("False"));
-		UUAFTestBlueprintLibrary::RecompileVM(SV);
+		UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 		UUAFNotifyHandler* Handler = FUAFNotifyHandlerTestFixture::CreateFactoryHandlerAsset();
 		if (Handler == nullptr || UAFTestsUtilities::AddSharedVariables(Handler, SV) == nullptr)
@@ -1040,7 +1040,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 		}
 		UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<bool>(),  TEXT("Pick"),  TEXT("False"));
 		UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<float>(), TEXT("Count"), TEXT("0.0"));
-		UUAFTestBlueprintLibrary::RecompileVM(SV);
+		UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 		UUAFNotifyHandler* Handler = FUAFNotifyHandlerTestFixture::CreateFactoryHandlerAsset();
 		if (Handler == nullptr || UAFTestsUtilities::AddSharedVariables(Handler, SV) == nullptr)
@@ -1057,7 +1057,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 			{
 				return Result;
 			}
-			UUAFTestBlueprintLibrary::RecompileVM(Handler);
+			UUAFRigVMAssetLibrary::RecompileVM(Handler);
 		}
 
 		// One same-class notify near the start of EACH sequence.
@@ -1165,7 +1165,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 						UUAFSharedVariables::StaticClass(), TEXT("SV_Issue2Validate")));
 				ASSERT_THAT(IsNotNull(SV));
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<bool>(), TEXT("Pick"), TEXT("False"));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				UUAFRecordingPointTestHandler* HandlerCDO = GetMutableDefault<UUAFRecordingPointTestHandler>();
 				HandlerCDO->SetFilterMode(EUAFNotifyFilterMode::FireAll);
@@ -1265,7 +1265,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 						UUAFSharedVariables::StaticClass(), TEXT("SV_Issue2StateValidate")));
 				ASSERT_THAT(IsNotNull(SV));
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<bool>(), TEXT("Pick"), TEXT("False"));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				UUAFRecordingStateTestHandler* HandlerCDO = GetMutableDefault<UUAFRecordingStateTestHandler>();
 				HandlerCDO->SetFilterMode(EUAFNotifyFilterMode::FireAll);
@@ -1363,7 +1363,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 						UUAFSharedVariables::StaticClass(), TEXT("SV_StateWeightGate")));
 				ASSERT_THAT(IsNotNull(SV));
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<bool>(), TEXT("Pick"), TEXT("False"));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				UUAFRecordingStateTestHandler* HandlerCDO = GetMutableDefault<UUAFRecordingStateTestHandler>();
 				HandlerCDO->SetFilterMode(EUAFNotifyFilterMode::FireAll);
@@ -1435,7 +1435,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsNotNull(SharedVars));
 				UAFTestsUtilities::AddVariable(SharedVars, FAnimNextParamType::GetType<bool>(), TEXT("Input"),  TEXT("False"));
 				UAFTestsUtilities::AddVariable(SharedVars, FAnimNextParamType::GetType<bool>(), TEXT("Output"), TEXT("False"));
-				UUAFTestBlueprintLibrary::RecompileVM(SharedVars);
+				UUAFRigVMAssetLibrary::RecompileVM(SharedVars);
 
 				// Handler copies Input → Output in HandleNotify.
 				UUAFNotifyHandler* Handler = FUAFNotifyHandlerTestFixture::CreateFactoryHandlerAsset();
@@ -1461,7 +1461,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::LinkPinsInGraph(Handler, HandlerEventGraph,
 					GetInputNode->GetName() + TEXT(".Value"),
 					SetOutputNode->GetName() + TEXT(".Value"))));
-				UUAFTestBlueprintLibrary::RecompileVM(Handler);
+				UUAFRigVMAssetLibrary::RecompileVM(Handler);
 
 				UUAFAnimNotify* Notify = NewObject<UUAFAnimNotify>(Sequence);
 				ASSERT_THAT(IsNotNull(Notify));
@@ -1513,7 +1513,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 					TEXT("RigUnit_AnimNextPrePhysicsEvent.ExecuteContext"),
 					RunAnimNode->GetFName().ToString() + TEXT(".ExecuteContext"))));
 
-				UUAFTestBlueprintLibrary::RecompileVM(System);
+				UUAFRigVMAssetLibrary::RecompileVM(System);
 
 				// FSystemReference directly (no actor/tick plumbing): editor worlds don't auto-tick spawned
 				// systems, so we drive RunEvent in-place. Init=None leaves tick functions unregistered.
@@ -1647,7 +1647,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::AddLink(System,
 					TEXT("RigUnit_AnimNextPrePhysicsEvent.ExecuteContext"),
 					RunAnimNode->GetFName().ToString() + TEXT(".ExecuteContext"))));
-				UUAFTestBlueprintLibrary::RecompileVM(System);
+				UUAFRigVMAssetLibrary::RecompileVM(System);
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				ASSERT_THAT(IsNotNull(World));
@@ -1776,7 +1776,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::AddLink(System,
 					TEXT("RigUnit_AnimNextPrePhysicsEvent.ExecuteContext"),
 					RunAnimNode->GetFName().ToString() + TEXT(".ExecuteContext"))));
-				UUAFTestBlueprintLibrary::RecompileVM(System);
+				UUAFRigVMAssetLibrary::RecompileVM(System);
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				ASSERT_THAT(IsNotNull(World));
@@ -1914,7 +1914,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::AddLink(System,
 					TEXT("RigUnit_AnimNextPrePhysicsEvent.ExecuteContext"),
 					RunAnimNode->GetFName().ToString() + TEXT(".ExecuteContext"))));
-				UUAFTestBlueprintLibrary::RecompileVM(System);
+				UUAFRigVMAssetLibrary::RecompileVM(System);
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				ASSERT_THAT(IsNotNull(World));
@@ -2045,7 +2045,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::AddLink(System,
 					RunAnimNode->GetFName().ToString() + TEXT(".Result"),
 					WriteNode->GetFName().ToString() + TEXT(".Value"))));
-				UUAFTestBlueprintLibrary::RecompileVM(System);
+				UUAFRigVMAssetLibrary::RecompileVM(System);
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				ASSERT_THAT(IsNotNull(World));
@@ -2147,7 +2147,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsNotNull(SV));
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<FTransform>(), TEXT("OutXform"),
 					TEXT("(Rotation=(X=0,Y=0,Z=0,W=1),Translation=(X=0,Y=0,Z=0),Scale3D=(X=1,Y=1,Z=1))"));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				UUAFSystem* System = CastChecked<UUAFSystem>(
 					UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSystemFactory>(GetTransientPackage()), UUAFSystem::StaticClass()));
@@ -2203,7 +2203,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::LinkPinsInGraph(System, SystemRigVMGraph, WriteNode->GetFName().ToString() + TEXT(".ExecuteContext"), DispatchNode->GetName() + TEXT(".") + FRigVMDispatch_GetUAFLabelValue::ExecuteContextName.ToString())));
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::LinkPinsInGraph(System, SystemRigVMGraph, DispatchNode->GetName() + TEXT(".") + FRigVMDispatch_GetUAFLabelValue::ExecuteContextName.ToString(), SetNode->GetName() + TEXT(".ExecuteContext"))));
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::LinkPinsInGraph(System, SystemRigVMGraph, DispatchNode->GetName() + TEXT(".") + FRigVMDispatch_GetUAFLabelValue::ValueName.ToString(), SetNode->GetName() + TEXT(".Value"))));
-				UUAFTestBlueprintLibrary::RecompileVM(System);
+				UUAFRigVMAssetLibrary::RecompileVM(System);
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				ASSERT_THAT(IsNotNull(World));
@@ -2297,7 +2297,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsNotNull(SV));
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<FTransform>(), TEXT("OutXform"),
 					TEXT("(Rotation=(X=0,Y=0,Z=0,W=1),Translation=(X=0,Y=0,Z=0),Scale3D=(X=1,Y=1,Z=1))"));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				UUAFNotifyHandler* Handler = FUAFNotifyHandlerTestFixture::CreateFactoryHandlerAsset();
 				ASSERT_THAT(IsNotNull(Handler));
@@ -2348,7 +2348,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::LinkPinsInGraph(Handler, HandlerEventGraph,
 					DispatchNode->GetName() + TEXT(".") + FRigVMDispatch_GetUAFLabelValue::ValueName.ToString(),
 					SetNode->GetName() + TEXT(".Value"))));
-				UUAFTestBlueprintLibrary::RecompileVM(Handler);
+				UUAFRigVMAssetLibrary::RecompileVM(Handler);
 
 				UUAFAnimNotify* Notify = NewObject<UUAFAnimNotify>(Sequence);
 				ASSERT_THAT(IsNotNull(Notify));
@@ -2388,7 +2388,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::AddLink(System,
 					TEXT("RigUnit_AnimNextPrePhysicsEvent.ExecuteContext"),
 					RunAnimNode->GetFName().ToString() + TEXT(".ExecuteContext"))));
-				UUAFTestBlueprintLibrary::RecompileVM(System);
+				UUAFRigVMAssetLibrary::RecompileVM(System);
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				ASSERT_THAT(IsNotNull(World));
@@ -2458,7 +2458,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				UAFTestsUtilities::AddVariable(SV_A, FAnimNextParamType::GetType<bool>(), TEXT("Gate"),    TEXT("False"));
 				UAFTestsUtilities::AddVariable(SV_A, FAnimNextParamType::GetType<bool>(), TEXT("OutBool"), TEXT("False"));
 				UAFTestsUtilities::AddVariable(SV_A, FAnimNextParamType::GetType<bool>(), TEXT("Spacer"),  TEXT("False"));
-				UUAFTestBlueprintLibrary::RecompileVM(SV_A);
+				UUAFRigVMAssetLibrary::RecompileVM(SV_A);
 
 				// SV_B: after size-sort, FTransform (64B) → float (4B) → bool (1B). Threshold 4.0 = H4's start.
 				UUAFSharedVariables* SV_B = MakeFactorySV(TEXT("SV_B"));
@@ -2466,7 +2466,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				UAFTestsUtilities::AddVariable(SV_B, FAnimNextParamType::GetType<FTransform>(), TEXT("OutTransform"), IdentityXformLiteral);
 				UAFTestsUtilities::AddVariable(SV_B, FAnimNextParamType::GetType<float>(),      TEXT("Threshold"),    TEXT("4.0"));
 				UAFTestsUtilities::AddVariable(SV_B, FAnimNextParamType::GetType<bool>(),       TEXT("OutFlag"),      TEXT("False"));
-				UUAFTestBlueprintLibrary::RecompileVM(SV_B);
+				UUAFRigVMAssetLibrary::RecompileVM(SV_B);
 
 				// SV_C: 2× FTransform, then float, then bool; OutBoolC sits at the deepest offset.
 				UUAFSharedVariables* SV_C = MakeFactorySV(TEXT("SV_C"));
@@ -2475,7 +2475,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				UAFTestsUtilities::AddVariable(SV_C, FAnimNextParamType::GetType<FTransform>(), TEXT("XformB"),   IdentityXformLiteral);
 				UAFTestsUtilities::AddVariable(SV_C, FAnimNextParamType::GetType<float>(),      TEXT("Scale"),    TEXT("0.0"));
 				UAFTestsUtilities::AddVariable(SV_C, FAnimNextParamType::GetType<bool>(),       TEXT("OutBoolC"), TEXT("False"));
-				UUAFTestBlueprintLibrary::RecompileVM(SV_C);
+				UUAFRigVMAssetLibrary::RecompileVM(SV_C);
 
 				// Bool-copy handler: reads SrcVar, writes DstVar; references only the SVs it needs.
 				auto MakeBoolCopyHandler = [&](const TArray<UUAFSharedVariables*>& Refs, FName InSrcVar, FName InDstVar) -> UUAFNotifyHandler*
@@ -2499,7 +2499,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 					UAFTestsUtilities::LinkPinsInGraph(Handler, Graph,
 						GetSrc->GetName() + TEXT(".Value"),
 						SetDst->GetName() + TEXT(".Value"));
-					UUAFTestBlueprintLibrary::RecompileVM(Handler);
+					UUAFRigVMAssetLibrary::RecompileVM(Handler);
 					return Handler;
 				};
 
@@ -2551,7 +2551,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 					UAFTestsUtilities::LinkPinsInGraph(H4, Graph,
 						SubNode->GetName() + TEXT(".Result"),
 						SetThreshold->GetName() + TEXT(".Value"));
-					UUAFTestBlueprintLibrary::RecompileVM(H4);
+					UUAFRigVMAssetLibrary::RecompileVM(H4);
 				}
 
 				// Handler is per-class, so each of the four handlers gets its own notify class.
@@ -2611,7 +2611,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 					TEXT("RigUnit_AnimNextPrePhysicsEvent.ExecuteContext"),
 					RunAnimNode->GetFName().ToString() + TEXT(".ExecuteContext"))));
 
-				UUAFTestBlueprintLibrary::RecompileVM(System);
+				UUAFRigVMAssetLibrary::RecompileVM(System);
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				ASSERT_THAT(IsNotNull(World));
@@ -2716,7 +2716,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 						TEXT("SV_ParamTest")));
 				ASSERT_THAT(IsNotNull(SV));
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<bool>(), TEXT("ObservedFlag"), TEXT("True"));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				UUAFNotifyHandler* Handler = FUAFNotifyHandlerTestFixture::CreateFactoryHandlerAsset();
 				ASSERT_THAT(IsNotNull(Handler));
@@ -2753,7 +2753,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::LinkPinsInGraph(Handler, HandlerEventGraph,
 					GetTestFlagNode->GetName() + TEXT(".") + FRigVMDispatch_GetObjectProperty::ValueName.ToString(),
 					SetObservedNode->GetName() + TEXT(".Value"))));
-				UUAFTestBlueprintLibrary::RecompileVM(Handler);
+				UUAFRigVMAssetLibrary::RecompileVM(Handler);
 
 				// Two instances with DIFFERENT TestFlag values (a plain UPROPERTY on each notify).
 				auto PlaceNotifyWithFlag = [&](float InTime, bool InFlag)
@@ -2805,7 +2805,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::AddLink(System,
 					TEXT("RigUnit_AnimNextPrePhysicsEvent.ExecuteContext"),
 					RunAnimNode->GetFName().ToString() + TEXT(".ExecuteContext"))));
-				UUAFTestBlueprintLibrary::RecompileVM(System);
+				UUAFRigVMAssetLibrary::RecompileVM(System);
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				UE::UAF::FSystemReference SystemRef(
@@ -2880,7 +2880,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 						TEXT("SV_StateParamTest")));
 				ASSERT_THAT(IsNotNull(SV));
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<bool>(), TEXT("ObservedFlag"), TEXT("True"));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				UUAFNotifyHandler* Handler = FUAFNotifyHandlerTestFixture::CreateFactoryHandlerAsset();
 				ASSERT_THAT(IsNotNull(Handler));
@@ -2916,7 +2916,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::LinkPinsInGraph(Handler, HandlerEventGraph,
 					GetTestFlagNode->GetName() + TEXT(".") + FRigVMDispatch_GetObjectProperty::ValueName.ToString(),
 					SetObservedNode->GetName() + TEXT(".Value"))));
-				UUAFTestBlueprintLibrary::RecompileVM(Handler);
+				UUAFRigVMAssetLibrary::RecompileVM(Handler);
 
 				// Two non-overlapping spans: A [0.10,0.35] TestFlag=false, B [0.55,0.80] TestFlag=true.
 				auto PlaceStateWithFlag = [&](float InStart, float InDuration, bool InFlag)
@@ -2968,7 +2968,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::AddLink(System,
 					TEXT("RigUnit_AnimNextPrePhysicsEvent.ExecuteContext"),
 					RunAnimNode->GetFName().ToString() + TEXT(".ExecuteContext"))));
-				UUAFTestBlueprintLibrary::RecompileVM(System);
+				UUAFRigVMAssetLibrary::RecompileVM(System);
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				UE::UAF::FSystemReference SystemRef(
@@ -3042,7 +3042,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 						TEXT("SV_DirectEventWire")));
 				ASSERT_THAT(IsNotNull(SV));
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<float>(), TEXT("ObservedTime"), TEXT("0.0"));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				UUAFNotifyHandler* Handler = FUAFNotifyHandlerTestFixture::CreateFactoryHandlerAsset();
 				ASSERT_THAT(IsNotNull(Handler));
@@ -3065,7 +3065,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::LinkPinsInGraph(Handler, HandlerEventGraph,
 					HandleNotifyNode->GetName() + TEXT(".Payload.NotifyStartTime"),
 					SetObservedNode->GetName() + TEXT(".Value"))));
-				UUAFTestBlueprintLibrary::RecompileVM(Handler);
+				UUAFRigVMAssetLibrary::RecompileVM(Handler);
 
 				// Notify at t=0.4 → dispatcher sets Payload.NotifyStartTime = 0.4.
 				UUAFAnimNotify* Notify = NewObject<UUAFAnimNotify>(Sequence);
@@ -3111,7 +3111,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::AddLink(System,
 					TEXT("RigUnit_AnimNextPrePhysicsEvent.ExecuteContext"),
 					RunAnimNode->GetFName().ToString() + TEXT(".ExecuteContext"))));
-				UUAFTestBlueprintLibrary::RecompileVM(System);
+				UUAFRigVMAssetLibrary::RecompileVM(System);
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				UE::UAF::FSystemReference SystemRef(
@@ -3184,7 +3184,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 						TEXT("SV_TraitHost")));
 				ASSERT_THAT(IsNotNull(SV));
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<bool>(), TEXT("ObservedFlag"), TEXT("True"));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				UUAFNotifyHandler* Handler = FUAFNotifyHandlerTestFixture::CreateFactoryHandlerAsset();
 				ASSERT_THAT(IsNotNull(Handler));
@@ -3206,7 +3206,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsNotNull(SetObservedNode));
 
 				// Compile to attach the trait, emitting TestFlag as a sub-pin under the NotifyParameters register.
-				UUAFTestBlueprintLibrary::RecompileVM(Handler);
+				UUAFRigVMAssetLibrary::RecompileVM(Handler);
 
 				// Exec: event → SetVariable. The event's Execute body writes TestFlag's work memory before consumers read it.
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::LinkPinsInGraph(Handler, HandlerEventGraph,
@@ -3221,7 +3221,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::LinkPinsInGraph(Handler, HandlerEventGraph,
 					TestFlagPin->GetPinPath(),
 					SetObservedNode->GetName() + TEXT(".Value"))));
-				UUAFTestBlueprintLibrary::RecompileVM(Handler);
+				UUAFRigVMAssetLibrary::RecompileVM(Handler);
 
 				auto PlaceNotifyWithFlag = [&](float InTime, bool InFlag)
 				{
@@ -3272,7 +3272,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::AddLink(System,
 					TEXT("RigUnit_AnimNextPrePhysicsEvent.ExecuteContext"),
 					RunAnimNode->GetFName().ToString() + TEXT(".ExecuteContext"))));
-				UUAFTestBlueprintLibrary::RecompileVM(System);
+				UUAFRigVMAssetLibrary::RecompileVM(System);
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				UE::UAF::FSystemReference SystemRef(
@@ -3347,7 +3347,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsNotNull(HandlerController));
 
 				// Compile so the TestFlag pin exists on the event node.
-				UUAFTestBlueprintLibrary::RecompileVM(Handler);
+				UUAFRigVMAssetLibrary::RecompileVM(Handler);
 
 				// Add a Print node and resolve its Value wildcard to bool before wiring.
 				URigVMNode* PrintNode = HandlerController->AddTemplateNode(
@@ -3377,7 +3377,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 					PrintNode->GetName() + TEXT(".Value"))));
 
 				// Recompile to verify the graph compiles end-to-end.
-				UUAFTestBlueprintLibrary::RecompileVM(Handler);
+				UUAFRigVMAssetLibrary::RecompileVM(Handler);
 			});
 	}
 
@@ -3515,7 +3515,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 						UUAFSharedVariables::StaticClass(), TEXT("SV_FilterGrouping")));
 				ASSERT_THAT(IsNotNull(SV));
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<float>(), TEXT("Count"), TEXT("0.0"));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				// Handler: Count += 1 on each HandleNotify.
 				UUAFNotifyHandler* Handler = FUAFNotifyHandlerTestFixture::CreateFactoryHandlerAsset();
@@ -3542,7 +3542,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 					ASSERT_THAT(IsTrue(UAFTestsUtilities::LinkPinsInGraph(Handler, Graph, EventNode->GetName() + TEXT(".ExecuteContext"), SetCount->GetName() + TEXT(".ExecuteContext"))));
 					ASSERT_THAT(IsTrue(UAFTestsUtilities::LinkPinsInGraph(Handler, Graph, GetCount->GetName() + TEXT(".Value"), AddNode->GetName() + TEXT(".A"))));
 					ASSERT_THAT(IsTrue(UAFTestsUtilities::LinkPinsInGraph(Handler, Graph, AddNode->GetName() + TEXT(".Result"), SetCount->GetName() + TEXT(".Value"))));
-					UUAFTestBlueprintLibrary::RecompileVM(Handler);
+					UUAFRigVMAssetLibrary::RecompileVM(Handler);
 				}
 
 				// Two same-class notifies at the SAME time → same drain → same group.
@@ -3578,7 +3578,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 					ASSERT_THAT(IsTrue(SystemController->SetPinDefaultValue(RunAnimNode->GetFName().ToString() + TEXT(".AnimNode"), DefaultValue, true, true, false, false)));
 				}
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::AddLink(System, TEXT("RigUnit_AnimNextPrePhysicsEvent.ExecuteContext"), RunAnimNode->GetFName().ToString() + TEXT(".ExecuteContext"))));
-				UUAFTestBlueprintLibrary::RecompileVM(System);
+				UUAFRigVMAssetLibrary::RecompileVM(System);
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
@@ -3651,7 +3651,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 						UUAFSharedVariables::StaticClass(), TEXT("SV_FilterWeight")));
 				ASSERT_THAT(IsNotNull(SV));
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<float>(), TEXT("ObservedWeight"), TEXT("-1.0"));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				// Handler writes Payload.CurrentWeight → ObservedWeight; FilterMode HighestWeight.
 				UUAFNotifyHandler* Handler = FUAFNotifyHandlerTestFixture::CreateFactoryHandlerAsset();
@@ -3668,7 +3668,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 					ASSERT_THAT(IsNotNull(SetObserved));
 					ASSERT_THAT(IsTrue(UAFTestsUtilities::LinkPinsInGraph(Handler, Graph, EventNode->GetName() + TEXT(".ExecuteContext"), SetObserved->GetName() + TEXT(".ExecuteContext"))));
 					ASSERT_THAT(IsTrue(UAFTestsUtilities::LinkPinsInGraph(Handler, Graph, EventNode->GetName() + TEXT(".Payload.CurrentWeight"), SetObserved->GetName() + TEXT(".Value"))));
-					UUAFTestBlueprintLibrary::RecompileVM(Handler);
+					UUAFRigVMAssetLibrary::RecompileVM(Handler);
 				}
 
 				// One notify at t=0.05; both blend children sample this sequence, so both emit it (with their weight).
@@ -3721,7 +3721,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 					ASSERT_THAT(IsTrue(SystemController->SetPinDefaultValue(RunAnimNode->GetFName().ToString() + TEXT(".AnimNode"), DefaultValue, true, true, false, false)));
 				}
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::AddLink(System, TEXT("RigUnit_AnimNextPrePhysicsEvent.ExecuteContext"), RunAnimNode->GetFName().ToString() + TEXT(".ExecuteContext"))));
-				UUAFTestBlueprintLibrary::RecompileVM(System);
+				UUAFRigVMAssetLibrary::RecompileVM(System);
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
@@ -3807,7 +3807,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 						UUAFSharedVariables::StaticClass(), TEXT("SV_TapDance")));
 				ASSERT_THAT(IsNotNull(SV));
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<float>(), TEXT("Count"), TEXT("0.0"));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				// Handler: Count += 1 per HandleNotify. DebounceHighestWeight, window 0.5s.
 				UUAFNotifyHandler* Handler = FUAFNotifyHandlerTestFixture::CreateFactoryHandlerAsset();
@@ -3822,7 +3822,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 					URigVMUnitNode* EventNode = FindHandleNotifyEventNode(Graph);
 					ASSERT_THAT(IsNotNull(EventNode));
 					ASSERT_THAT(IsTrue(WireEventNodeIncrementsCounter(Handler, Graph, EventNode, TEXT("Count"))));
-					UUAFTestBlueprintLibrary::RecompileVM(Handler);
+					UUAFRigVMAssetLibrary::RecompileVM(Handler);
 				}
 
 				// 4 same-class notifies inside one 0.5s window, all on the SAME sequence.
@@ -3859,7 +3859,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 					ASSERT_THAT(IsTrue(SystemController->SetPinDefaultValue(RunAnimNode->GetFName().ToString() + TEXT(".AnimNode"), DefaultValue, true, true, false, false)));
 				}
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::AddLink(System, TEXT("RigUnit_AnimNextPrePhysicsEvent.ExecuteContext"), RunAnimNode->GetFName().ToString() + TEXT(".ExecuteContext"))));
-				UUAFTestBlueprintLibrary::RecompileVM(System);
+				UUAFRigVMAssetLibrary::RecompileVM(System);
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
@@ -3954,7 +3954,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<float>(), TEXT("BeginCount"), TEXT("0.0"));
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<float>(), TEXT("TickCount"),  TEXT("0.0"));
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<float>(), TEXT("EndCount"),   TEXT("0.0"));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				// Begin/Tick/End each increment a counter. HighestWeight switches the winner at the crossover; Continue.
 				UUAFNotifyHandler* Handler = FUAFNotifyHandlerTestFixture::CreateFactoryHandlerAsset();
@@ -3973,7 +3973,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 					ASSERT_THAT(IsTrue(WireEventNodeIncrementsCounter(Handler, Graph, BeginNode, TEXT("BeginCount"))));
 					ASSERT_THAT(IsTrue(WireEventNodeIncrementsCounter(Handler, Graph, TickNode,  TEXT("TickCount"))));
 					ASSERT_THAT(IsTrue(WireEventNodeIncrementsCounter(Handler, Graph, EndNode,   TEXT("EndCount"))));
-					UUAFTestBlueprintLibrary::RecompileVM(Handler);
+					UUAFRigVMAssetLibrary::RecompileVM(Handler);
 				}
 
 				// Same-class state notify spanning the playback window on both sequences.
@@ -4063,7 +4063,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<float>(), TEXT("BeginCount"), TEXT("0.0"));
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<float>(), TEXT("TickCount"),  TEXT("0.0"));
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<float>(), TEXT("EndCount"),   TEXT("0.0"));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				// Begin/Tick/End each increment a counter. HighestWeight switches the winner; EndThenBegin hands off.
 				UUAFNotifyHandler* Handler = FUAFNotifyHandlerTestFixture::CreateFactoryHandlerAsset();
@@ -4082,7 +4082,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 					ASSERT_THAT(IsTrue(WireEventNodeIncrementsCounter(Handler, Graph, BeginNode, TEXT("BeginCount"))));
 					ASSERT_THAT(IsTrue(WireEventNodeIncrementsCounter(Handler, Graph, TickNode,  TEXT("TickCount"))));
 					ASSERT_THAT(IsTrue(WireEventNodeIncrementsCounter(Handler, Graph, EndNode,   TEXT("EndCount"))));
-					UUAFTestBlueprintLibrary::RecompileVM(Handler);
+					UUAFRigVMAssetLibrary::RecompileVM(Handler);
 				}
 
 				// Same-class state notify spanning the playback window on both sequences.
@@ -4170,7 +4170,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<int32>(), TEXT("bFirstNodeWrite"),  TEXT("0"));
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<int32>(), TEXT("bSecondNodeRead"), TEXT("0"));
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<int32>(), TEXT("bThirdNodeRead"),  TEXT("0"));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				// HandleNotify performs the ordered shift (Third<-Second, Second<-First, First<-1).
 				UUAFNotifyHandler* Handler = FUAFNotifyHandlerTestFixture::CreateFactoryHandlerAsset();
@@ -4201,7 +4201,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 					// Data: each getter is consumed before the set that overwrites it, so they read the OLD values.
 					ASSERT_THAT(IsTrue(UAFTestsUtilities::LinkPinsInGraph(Handler, Graph, GetSecond->GetName() + TEXT(".Value"), SetThird->GetName()  + TEXT(".Value"))));
 					ASSERT_THAT(IsTrue(UAFTestsUtilities::LinkPinsInGraph(Handler, Graph, GetFirst->GetName()  + TEXT(".Value"), SetSecond->GetName() + TEXT(".Value"))));
-					UUAFTestBlueprintLibrary::RecompileVM(Handler);
+					UUAFRigVMAssetLibrary::RecompileVM(Handler);
 				}
 
 				UUAFAnimNotify* Notify = NewObject<UUAFAnimNotify>(Sequence);
@@ -4263,7 +4263,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::AddLink(System, N1->GetFName().ToString() + TEXT(".ExecuteContext"), N2->GetFName().ToString() + TEXT(".ExecuteContext"))));
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::AddLink(System, N2->GetFName().ToString() + TEXT(".ExecuteContext"), SetFirstTo2->GetName() + TEXT(".ExecuteContext"))));
 				ASSERT_THAT(IsTrue(UAFTestsUtilities::AddLink(System, SetFirstTo2->GetName() + TEXT(".ExecuteContext"), N3->GetFName().ToString() + TEXT(".ExecuteContext"))));
-				UUAFTestBlueprintLibrary::RecompileVM(System);
+				UUAFRigVMAssetLibrary::RecompileVM(System);
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				ASSERT_THAT(IsNotNull(World));
@@ -4429,7 +4429,7 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 				return Result;
 			}
 		}
-		UUAFTestBlueprintLibrary::RecompileVM(System);
+		UUAFRigVMAssetLibrary::RecompileVM(System);
 
 		UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 		if (World == nullptr)
@@ -4500,7 +4500,7 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 				ASSERT_THAT(IsNotNull(SV));
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<bool>(), TEXT("X"),             TEXT("False"));
 				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<bool>(), TEXT("ObservedAtTop"), TEXT("False"));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				// Production notify: write X=true for the span; the handler restores the asset default (false) at End.
 				UUAFSetVariableNotifyState* NotifyState = NewObject<UUAFSetVariableNotifyState>(Sequence);
@@ -4557,7 +4557,7 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 						NewObject<UUAFSharedVariablesFactory>(GetTransientPackage()),
 						UUAFSharedVariables::StaticClass(), TEXT("SV_ImmediateLifecycle")));
 				ASSERT_THAT(IsNotNull(SV));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				UUAFImmediateTestNotifyState* NotifyState = NewObject<UUAFImmediateTestNotifyState>(Sequence);
 				SetNotifyHandler(NotifyState, GetMutableDefault<UUAFImmediateRecordingStateTestHandler>());
@@ -4596,7 +4596,7 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 						NewObject<UUAFSharedVariablesFactory>(GetTransientPackage()),
 						UUAFSharedVariables::StaticClass(), TEXT("SV_SpawnNamedSite")));
 				ASSERT_THAT(IsNotNull(SV));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				UUAFTestSpawnModifierNotifyState* NotifyState = NewObject<UUAFTestSpawnModifierNotifyState>(Sequence);
 				NotifyState->SiteTag = GetUAFTestInjectionSiteTag();
@@ -4852,7 +4852,7 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 						NewObject<UUAFSharedVariablesFactory>(GetTransientPackage()),
 						UUAFSharedVariables::StaticClass(), TEXT("SV_PoseAttributeSeq")));
 				ASSERT_THAT(IsNotNull(SV));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				// Bone identity goes through the abstract skeleton label system: wire the
 				// skeleton's UAF user data to the test label binding (fulfillment resolves the
@@ -4920,7 +4920,7 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 						NewObject<UUAFSharedVariablesFactory>(GetTransientPackage()),
 						UUAFSharedVariables::StaticClass(), TEXT("SV_PoseAttributeBoneFrame")));
 				ASSERT_THAT(IsNotNull(SV));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				// Bone identity goes through the abstract skeleton label system: wire the skeleton's UAF user data to the test label binding.
 				UAbstractSkeletonLabelCollection* LabelCollection = LoadObject<UAbstractSkeletonLabelCollection>(
@@ -4996,7 +4996,7 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 						NewObject<UUAFSharedVariablesFactory>(GetTransientPackage()),
 						UUAFSharedVariables::StaticClass(), TEXT("SV_PoseAttributeMLSim")));
 				ASSERT_THAT(IsNotNull(SV));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				UE::UAF::FUAFTestMotionRequestProbeNode::RequestsToPost.Add(MakeRootMotionRequest(TEXT("TestRM"), 0.5f));
 				UE::UAF::FUAFTestMotionRequestProbeNode::RequestsToPost.Add(MakeBoneRequest(TEXT("TestBone"), 0.5f));
@@ -5047,7 +5047,7 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 						NewObject<UUAFSharedVariablesFactory>(GetTransientPackage()),
 						UUAFSharedVariables::StaticClass(), TEXT("SV_PoseAttributeBlend")));
 				ASSERT_THAT(IsNotNull(SV));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				auto MakeBlendChain = [&](bool bInSideBFulfills) -> TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>
 				{
@@ -5118,7 +5118,7 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 						NewObject<UUAFSharedVariablesFactory>(GetTransientPackage()),
 						UUAFSharedVariables::StaticClass(), TEXT("SV_PoseAttributeAlign")));
 				ASSERT_THAT(IsNotNull(SV));
-				UUAFTestBlueprintLibrary::RecompileVM(SV);
+				UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 				UClass* AlignNotifyClass = StaticLoadClass(UUAFSpawnModifierNotifyState::StaticClass(), nullptr,
 					TEXT("/Script/UAFWarping.UAFAlignWarpNotifyState"));

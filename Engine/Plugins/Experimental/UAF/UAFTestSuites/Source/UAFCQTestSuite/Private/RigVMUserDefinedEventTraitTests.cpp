@@ -103,7 +103,7 @@ namespace UE::UAF::Tests::RigVMEventTraits
 			return false;
 		}
 
-		UUAFTestBlueprintLibrary::RecompileVM(System);
+		UUAFRigVMAssetLibrary::RecompileVM(System);
 
 		OutSystem.System = System;
 		OutSystem.Controller = Controller;
