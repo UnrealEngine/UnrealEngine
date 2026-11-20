@@ -3916,7 +3916,7 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
-	/** Rebuilds the pins of a macro's variables, in its graph and in its loaded instances, as the Macro Library editor does. */
+	/** Rebuilds the pins of a macro's Inputs and Outputs nodes, as the Macro Library editor does: its Macro Instance nodes keep theirs until refreshed. */
 	void NotifyMacroVariablesChanged(UCustomizableObjectMacro& Macro)
 	{
 		Macro.NotifyVariablesChanged();

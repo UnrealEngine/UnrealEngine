@@ -230,6 +230,7 @@ public:
 
 	/**
 	 * Adds an input or an output to a macro, as one undo step.
+	 * Macro Instance nodes get its pin once refreshed: see SetMacroVariableProperties.
 	 * @param MacroLibrary The Macro Library to edit.
 	 * @param MacroName Name of the macro.
 	 * @param VariableName Name of the new variable, unique as FCustomizableObjectScriptingMacroVariableInfo::Name states.
@@ -253,11 +254,14 @@ public:
 
 	/**
 	 * Sets settings of an input or an output of a macro, as one undo step. Nothing is set if any setting cannot be.
+	 * Macro Instance nodes keep their pins until refreshed, as with the Macro Library editor: compiling an object reports
+	 * those it uses, and SetNodeProperties refreshes one (e.g. setting its ParentMacro to the same macro). The pin of a
+	 * renamed variable keeps its links; that of a retyped one becomes an orphaned pin with them (see
+	 * FCustomizableObjectScriptingPinDetails::bIsOrphaned).
 	 * @param MacroLibrary The Macro Library to edit.
 	 * @param MacroName Name of the macro.
 	 * @param VariableName Name of the variable.
-	 * @param Properties Setting to value: "Name" (as for AddMacroVariable) or "PinType" (as for AddMacroVariable; linked pins
-	 *                   become orphan pins, with their links, as in the Macro Library editor).
+	 * @param Properties Setting to value: "Name" or "PinType", as for AddMacroVariable.
 	 * @param Direction "Input" or "Output". Can be left empty unless the macro has an input and an output with that name.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
