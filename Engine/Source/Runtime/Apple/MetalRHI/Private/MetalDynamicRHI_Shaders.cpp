@@ -51,6 +51,12 @@ FComputeShaderRHIRef FMetalDynamicRHI::RHICreateComputeShader(const FRHICreateSh
     return new FMetalComputeShader(*Device, CreateShaderDesc, MTLLibraryPtr());
 }
 
+FShaderBundleRHIRef FMetalDynamicRHI::RHICreateShaderBundle(const FShaderBundleCreateInfo& CreateInfo)
+{
+	check(GRHISupportsShaderBundleDispatch);
+	return new FMetalShaderBundle(CreateInfo);
+}
+
 #if PLATFORM_SUPPORTS_MESH_SHADERS
 FMeshShaderRHIRef FMetalDynamicRHI::RHICreateMeshShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {

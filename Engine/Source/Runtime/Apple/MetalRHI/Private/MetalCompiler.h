@@ -156,6 +156,9 @@ struct FMetalComputePipelineConfig
 
 	bool bEnableShaderValidation = false;
 
+	// Allows the pipeline to be set by indirect command buffer commands (native shader bundle dispatch).
+	bool bSupportIndirectCommandBuffers = false;
+
 	// Binary archive harvesting (optional)
 	// If provided, called after descriptor configuration, before PSO creation
 	class IMetalBinaryArchiveHarvester* Harvester = nullptr;

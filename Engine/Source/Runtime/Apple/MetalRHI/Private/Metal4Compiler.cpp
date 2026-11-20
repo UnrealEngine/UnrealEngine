@@ -456,6 +456,11 @@ void FMetal4Compiler::ConfigureDescriptor(MTL4::ComputePipelineDescriptor* Desc,
 	{
 		Desc->setSupportBinaryLinking(true);
 	}
+
+	if (Config.bSupportIndirectCommandBuffers)
+	{
+		Desc->setSupportIndirectCommandBuffers(MTL4::IndirectCommandBufferSupportStateEnabled);
+	}
 }
 
 MTL4::PipelineStageDynamicLinkingDescriptor* FMetal4Compiler::CreateDynamicLinkingDescriptor(const FMetalComputePipelineConfig& Config)

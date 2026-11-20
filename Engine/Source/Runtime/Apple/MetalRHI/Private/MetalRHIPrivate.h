@@ -106,6 +106,9 @@ struct FMetalBufferFormat
 
 extern FMetalBufferFormat GMetalBufferFormats[PF_MAX];
 
+/** r.Metal.ShaderBundles as resolved at RHI init: 0 disabled, 1 per-record dispatch, 2 native compute bundles through indirect command buffers. */
+extern int32 GMetalShaderBundleMode;
+
 #define METAL_DEBUG_OPTIONS !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 #if METAL_DEBUG_OPTIONS
     #define METAL_DEBUG_OPTION(Code) Code

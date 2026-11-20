@@ -31,6 +31,8 @@
 #include "MetalResourceCollection.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RHIUniformBufferUtilities.h"
+#include "MetalDevice.h"
+#include "HAL/IConsoleManager.h"
 
 static const bool GUsesInvertedZ = true;
 
@@ -528,6 +530,214 @@ void TMetalRHICommandContext<TEnc>::RHIDispatchIndirectComputeShader(FRHIBuffer*
 	{
 		NOT_SUPPORTED("RHIDispatchIndirectComputeShader");
 	}
+}
+
+static TAutoConsoleVariable<bool> CVarMetalShaderBundlesAsyncPipelineVariants(
+	TEXT("r.Metal.ShaderBundles.AsyncPipelineVariants"),
+	true,
+	TEXT("When r.Metal.ShaderBundles is 2: true (default) builds missing indirect command buffer pipeline variants on background\n")
+	TEXT("tasks and runs those bundles through the per-record loop until they are ready; false compiles them on first use (tests)."),
+	ECVF_RenderThreadSafe);
+
+template<typename TEnc>
+bool TMetalRHICommandContext<TEnc>::DispatchComputeShaderBundleNative(
+	FRHIShaderBundle* ShaderBundle,
+	FRHIBuffer* RecordArgBuffer,
+	TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
+	TConstArrayView<FRHIShaderBundleComputeDispatch> Dispatches)
+{
+#if METAL_USE_METAL_SHADER_CONVERTER
+	if constexpr (TEnc::bIsMetal4)
+	{
+		FMetalShaderBundleResources* BundleResources = Device.GetShaderBundleResources();
+		if (!BundleResources || StateCache.GetOverriddenDescriptorHeap() != nullptr || (uint32)Dispatches.Num() > FMetalShaderBundleResources::GetMaxCommands())
+		{
+			return false;
+		}
+
+		// Records carry their per-record value in their own loose parameters; root constants would be dropped here.
+		check(!GRHISupportsShaderRootConstants);
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(MetalDispatchComputeShaderBundleNative);
+		MTL_SCOPED_AUTORELEASE_POOL;
+
+		FMetalTempAllocator* Allocator = Device.GetUniformAllocator();
+		const uint32 MaxEntries = Dispatches.Num();
+		const FMetalTransientAllocation EntriesAllocation = Allocator->AllocateTransient(MaxEntries * sizeof(FMetalShaderBundleComputeEntry));
+		const FMetalTransientAllocation PipelinesAllocation = Allocator->AllocateTransient(MaxEntries * sizeof(MTL::ResourceID));
+		FMetalShaderBundleComputeEntry* Entries = reinterpret_cast<FMetalShaderBundleComputeEntry*>(EntriesAllocation.Contents);
+		MTL::ResourceID* Pipelines = reinterpret_cast<MTL::ResourceID*>(PipelinesAllocation.Contents);
+
+		ShaderBundlePipelineIndices.Reset();
+		TArray<FMetalShaderPipelinePtr> BundlePipelines;
+		uint32 NumEntries = 0;
+		uint32 NumPipelines = 0;
+		bool bAllPipelinesReady = true;
+		const bool bAsyncPipelineVariants = CVarMetalShaderBundlesAsyncPipelineVariants.GetValueOnAnyThread();
+
+		// Check everything that forces the per-record loop before any record is bound into this context. ICB pipeline
+		// variants compile here on first use.
+		for (const FRHIShaderBundleComputeDispatch& Dispatch : Dispatches)
+		{
+			if (!Dispatch.IsValid() || Dispatch.Shader == nullptr)
+			{
+				continue;
+			}
+
+			if (Dispatch.RHIPipeline == nullptr && Dispatch.PipelineState == nullptr)
+			{
+				return false;
+			}
+
+			FMetalComputeShader* ComputeShader = ResourceCast(Dispatch.Shader);
+			uint32& PipelineIndex = ShaderBundlePipelineIndices.FindOrAdd(ComputeShader, MAX_uint32);
+			if (PipelineIndex == MAX_uint32)
+			{
+				// A missing variant sends the bundle to the loop; keep scanning so every missing variant is requested
+				// this frame, not one per frame.
+				FMetalShaderPipelinePtr Pipeline = bAsyncPipelineVariants ? ComputeShader->GetIndirectCommandBufferPipelineIfReady() : ComputeShader->GetIndirectCommandBufferPipeline();
+				if (!Pipeline)
+				{
+					bAllPipelinesReady = false;
+					continue;
+				}
+				Pipelines[NumPipelines] = Pipeline->ComputePipelineState->gpuResourceID();
+				PipelineIndex = NumPipelines++;
+				BundlePipelines.Add(MoveTemp(Pipeline));
+			}
+		}
+
+		if (!bAllPipelinesReady)
+		{
+			return false;
+		}
+
+		// Bind each record through the regular binder, but bake its bindings into its own top-level argument buffer
+		// instead of dispatching. Call this context directly: its state cache is read between calls, and a command list
+		// may defer them.
+		for (const FRHIShaderBundleComputeDispatch& Dispatch : Dispatches)
+		{
+			if (!Dispatch.IsValid() || Dispatch.Shader == nullptr)
+			{
+				continue;
+			}
+
+			checkf(Dispatch.Shader->HasShaderBundleUsage(), TEXT("All shaders in a bundle must specify CFLAG_ShaderBundle"));
+
+			FRHIComputePipelineState* RHIPipeline = Dispatch.RHIPipeline ? Dispatch.RHIPipeline : ExecuteSetComputePipelineState(Dispatch.PipelineState);
+			RHISetComputePipelineState(RHIPipeline);
+
+			if (SharedBindlessParameters.Num())
+			{
+				RHISetShaderParameters(Dispatch.Shader, {}, {}, {}, SharedBindlessParameters);
+			}
+
+			if (Dispatch.Parameters->HasParameters())
+			{
+				RHISetShaderParameters(
+					Dispatch.Shader,
+					Dispatch.Parameters->ParametersData,
+					Dispatch.Parameters->Parameters,
+					Dispatch.Parameters->ResourceParameters,
+					Dispatch.Parameters->BindlessParameters);
+			}
+
+			FMetalComputeShader* ComputeShader = ResourceCast(Dispatch.Shader);
+			check(StateCache.GetComputeShader() == ComputeShader);
+
+			// ICB pipelines are unspecialized. A record with specialization constants sends the whole bundle to the
+			// per-record loop, which rebinds every record. Like every RHI's emulation, the loop sets the unspecialized
+			// pipeline of Dispatch.Shader.
+			if (!StateCache.GetComputeSpecConstants().IsEmpty())
+			{
+				return false;
+			}
+
+			FMetalShaderBundleComputeEntry& Entry = Entries[NumEntries++];
+			Entry.TopLevelArgumentBuffer = StateCache.BuildComputeTopLevelArgumentBuffer(&Encoder).GPUAddress;
+			Entry.PipelineIndex = ShaderBundlePipelineIndices.FindChecked(ComputeShader);
+			Entry.RecordIndex = Dispatch.RecordIndex;
+			Entry.ThreadsPerThreadgroupX = ComputeShader->NumThreadsX;
+			Entry.ThreadsPerThreadgroupY = ComputeShader->NumThreadsY;
+			Entry.ThreadsPerThreadgroupZ = ComputeShader->NumThreadsZ;
+			Entry.Padding = 0;
+		}
+
+		if (NumEntries == 0)
+		{
+			return true;
+		}
+
+		const FMetalTransientAllocation RangeAllocation = Allocator->AllocateTransient(sizeof(MTL::IndirectCommandBufferExecutionRange));
+		MTL::IndirectCommandBufferExecutionRange* ExecutionRange = reinterpret_cast<MTL::IndirectCommandBufferExecutionRange*>(RangeAllocation.Contents);
+		ExecutionRange->location = 0;
+		ExecutionRange->length = 0;
+
+		MTL::IndirectCommandBuffer* IndirectCommandBuffer = BundleResources->AcquireCommandBuffer(NumEntries);
+		if (!IndirectCommandBuffer)
+		{
+			// As with specialization constants, the per-record loop rebinds every record.
+			return false;
+		}
+
+		FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
+		FMetalRHIBuffer* ArgBuffer = ResourceCast(RecordArgBuffer);
+
+		FMetalShaderBundleEncodeParams EncodeParams;
+		EncodeParams.CommandBuffer = IndirectCommandBuffer->gpuResourceID();
+		EncodeParams.Entries = EntriesAllocation.GPUAddress;
+		EncodeParams.Pipelines = PipelinesAllocation.GPUAddress;
+		EncodeParams.ExecutionRange = RangeAllocation.GPUAddress;
+		EncodeParams.RecordArgBuffer = ArgBuffer->GetCurrentBuffer()->GetGPUAddress();
+		EncodeParams.ResourceHeap = BindlessDescriptorManager->GetStandardResourceHeap()->GetCurrentBuffer()->GetGPUAddress();
+		EncodeParams.SamplerHeap = BindlessDescriptorManager->GetSamplerResourceHeap()->GetCurrentBuffer()->GetGPUAddress();
+		EncodeParams.NumEntries = NumEntries;
+		EncodeParams.ArgOffset = ShaderBundle->ArgOffset;
+		EncodeParams.ArgStride = ShaderBundle->ArgStride;
+
+		BeginComputeEncoder();
+		check(Encoder.IsComputeCommandEncoderActive());
+		Encoder.FlushBarriers();
+
+		MTL4::ComputeCommandEncoder* MTL4Encoder = reinterpret_cast<MTL4::ComputeCommandEncoder*>(Encoder.GetComputeCommandEncoder());
+		check(MTL4Encoder);
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+		Encoder.PushDebugGroup(NS::String::string("ShaderBundleNative", NS::UTF8StringEncoding));
+#endif
+
+		Encoder.SetComputePipelineState(BundleResources->GetEncodePipeline());
+		Encoder.SetShaderBytes(MTL::FunctionTypeKernel, reinterpret_cast<const uint8*>(&EncodeParams), sizeof(EncodeParams), 0);
+		Encoder.CommitArgumentTables();
+
+		RHI_DISPATCH_CALL_INC();
+		METAL_TRACE_CMD_SIMPLE(Encoder.GetCommandBuffer(), DispatchThreadgroups);
+		MTL4Encoder->dispatchThreadgroups(
+			MTL::Size(FMath::DivideAndRoundUp(NumEntries, FMetalShaderBundleResources::EncodeThreadgroupSize), 1, 1),
+			MTL::Size(FMetalShaderBundleResources::EncodeThreadgroupSize, 1, 1));
+
+		// The encoded commands and the execution range must be visible before the commands run.
+		MTL4Encoder->barrierAfterEncoderStages(MTL::StageDispatch, MTL::StageDispatch, MTL4::VisibilityOptionDevice);
+
+		RHI_DISPATCH_CALL_INC();
+		METAL_TRACE_CMD_SIMPLE(Encoder.GetCommandBuffer(), DispatchThreadgroupsIndirect);
+		MTL4Encoder->executeCommandsInBuffer(IndirectCommandBuffer, RangeAllocation.GPUAddress);
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+		Encoder.PopDebugGroup();
+#endif
+
+		// Keep the encoder open so the following transition places its barrier on it, as for any dispatch. Executed
+		// commands leave the pipeline and argument bindings undefined, so force a full rebind on the next dispatch.
+		StateCache.ClearPreviousComputeState();
+		StateCache.SetStateDirty();
+
+		BundleResources->ReleaseCommandBufferOnCompletion(IndirectCommandBuffer, MoveTemp(BundlePipelines), *GetContextSyncPoint());
+		return true;
+	}
+#endif
+
+	return false;
 }
 
 void FMetalRHICommandContext::RHISetViewport(float MinX, float MinY,float MinZ, float MaxX, float MaxY,float MaxZ)
@@ -1477,6 +1687,44 @@ void FMetalRHICommandContext::RHISetDepthBounds(float MinDepth, float MaxDepth)
 	METAL_IGNORED(FMetalRHICommandContextSetDepthBounds);
 }
 
+void FMetalRHICommandContext::RHIDispatchComputeShaderBundle(
+	FRHIShaderBundle* ShaderBundle,
+	FRHIBuffer* RecordArgBuffer,
+	TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
+	TConstArrayView<FRHIShaderBundleComputeDispatch> Dispatches,
+	ERHIShaderBundleMethod Method)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(MetalDispatchComputeShaderBundle);
+	check(GMetalShaderBundleMode >= 1);
+	check(ShaderBundle != nullptr && RecordArgBuffer != nullptr);
+
+	if (Method == ERHIShaderBundleMethod::Native && GMetalShaderBundleMode >= 2
+		&& DispatchComputeShaderBundleNative(ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches))
+	{
+		return;
+	}
+
+	TRHICommandList_RecursiveHazardous<FMetalRHICommandContext> RHICmdList(this);
+	UE::RHICore::DispatchShaderBundleEmulation(RHICmdList, ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches);
+}
+
+void FMetalRHICommandContext::RHIDispatchGraphicsShaderBundle(
+	FRHIShaderBundle* ShaderBundle,
+	FRHIBuffer* RecordArgBuffer,
+	const FRHIShaderBundleGraphicsState& BundleState,
+	TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
+	TConstArrayView<FRHIShaderBundleGraphicsDispatch> Dispatches,
+	ERHIShaderBundleMethod Method)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(MetalDispatchGraphicsShaderBundle);
+	check(GMetalShaderBundleMode >= 1);
+	check(ShaderBundle != nullptr && RecordArgBuffer != nullptr);
+
+	// Graphics bundles take the per-record loop at every mode; only compute bundles dispatch natively.
+	TRHICommandList_RecursiveHazardous<FMetalRHICommandContext> RHICmdList(this);
+	UE::RHICore::DispatchShaderBundleEmulation(RHICmdList, ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches);
+}
+
 #if PLATFORM_USES_FIXED_RHI_CLASS
 #include "RHICommandListCommandExecutes.inl"
 #endif
@@ -1484,6 +1732,7 @@ void FMetalRHICommandContext::RHISetDepthBounds(float MinDepth, float MaxDepth)
 #define METAL_INSTANTIATE_CONTEXT_COMMANDS(TEnc) \
 	template void TMetalRHICommandContext<TEnc>::RHIDispatchComputeShader(uint32, uint32, uint32); \
 	template void TMetalRHICommandContext<TEnc>::RHIDispatchIndirectComputeShader(FRHIBuffer*, uint32); \
+	template bool TMetalRHICommandContext<TEnc>::DispatchComputeShaderBundleNative(FRHIShaderBundle*, FRHIBuffer*, TConstArrayView<FRHIShaderParameterResource>, TConstArrayView<FRHIShaderBundleComputeDispatch>); \
 	template void TMetalRHICommandContext<TEnc>::RHISetGraphicsPipelineState(FRHIGraphicsPipelineState*, uint32, bool); \
 	template void TMetalRHICommandContext<TEnc>::RHIDrawPrimitive(uint32, uint32, uint32); \
 	template void TMetalRHICommandContext<TEnc>::RHIDrawPrimitiveIndirect(FRHIBuffer*, uint32); \

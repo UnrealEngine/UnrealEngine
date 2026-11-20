@@ -22,6 +22,11 @@
 #include "IOS/IOSView.h"
 #endif
 #include "Containers/LockFreeList.h"
+#include "Tasks/Task.h"
+#include "Templates/Function.h"
+
+class FMetalShaderBundleResources;
+class FMetalSyncPoint;
 
 // Defines a unique command queue type within a Metal Device (owner by the command list managers).
 // Currently only implements direct
@@ -239,6 +244,18 @@ public:
 	{
 		return ArgumentTablePool;
 	}
+
+	/** Null when native shader bundle dispatch is unavailable (r.Metal.ShaderBundles below 2, Metal 3, or no encode kernel). */
+	FMetalShaderBundleResources* GetShaderBundleResources() const
+	{
+		return ShaderBundleResources;
+	}
+
+	/** Called at RHI init once r.Metal.ShaderBundles and bindless are resolved, before any context dispatches a bundle. */
+	void InitShaderBundleResources();
+
+	/** Called at RHI shutdown once the GPU is idle and the submission pipe is shut down. */
+	void ShutdownShaderBundleResources();
 	
 	FORCEINLINE void ForceHeapSupport()
 	{
@@ -349,6 +366,8 @@ private:
 
 	FMetal4TimestampPool* TimestampPool = nullptr;
 
+	FMetalShaderBundleResources* ShaderBundleResources = nullptr;
+
 	bool bShaderValidationEnabled = false;
 
 	/** Whether this device supports Metal 4 APIs (macOS 26+ / iOS 26+ on M1/A14+) */
@@ -400,5 +419,102 @@ private:
 
 	/** Free argument tables available for reuse */
 	TQueue< MTL4ArgumentTablePtr> FreeArgumentTables;
+};
+
+/**
+ * One record of a native compute bundle dispatch, written by the CPU and read by the encode kernel.
+ * Layout must match FBundleEntry in the kernel source (MetalDevice.cpp).
+ */
+struct FMetalShaderBundleComputeEntry
+{
+	/** GPU address of the record's top-level argument buffer (MSC root CBV table). */
+	uint64 TopLevelArgumentBuffer = 0;
+	uint32 PipelineIndex = 0;
+	uint32 RecordIndex = 0;
+	uint32 ThreadsPerThreadgroupX = 1;
+	uint32 ThreadsPerThreadgroupY = 1;
+	uint32 ThreadsPerThreadgroupZ = 1;
+	uint32 Padding = 0;
+};
+static_assert(sizeof(FMetalShaderBundleComputeEntry) == 32, "Must match the encode kernel's FBundleEntry");
+
+/** Parameters of one encode kernel dispatch. Layout must match FBundleEncodeParams in the kernel source. */
+struct FMetalShaderBundleEncodeParams
+{
+	MTL::ResourceID CommandBuffer = {};
+	uint64 Entries = 0;
+	uint64 Pipelines = 0;
+	/** The execution range that the kernel's command count is appended to. */
+	uint64 ExecutionRange = 0;
+	uint64 RecordArgBuffer = 0;
+	uint64 ResourceHeap = 0;
+	uint64 SamplerHeap = 0;
+	uint32 NumEntries = 0;
+	uint32 ArgOffset = 0;
+	uint32 ArgStride = 0;
+	uint32 Padding = 0;
+};
+static_assert(sizeof(FMetalShaderBundleEncodeParams) == 72, "Must match the encode kernel's FBundleEncodeParams");
+
+/**
+ * Device-wide state for native compute bundle dispatch (r.Metal.ShaderBundles=2): the MSL encode kernel, compiled from
+ * source, a pool of indirect command buffers, and the background builds of indirect command buffer pipeline variants.
+ */
+class FMetalShaderBundleResources
+{
+public:
+	static constexpr uint32 EncodeThreadgroupSize = 64;
+	static constexpr uint32 MaxKernelBufferBindCount = 3;
+
+	explicit FMetalShaderBundleResources(FMetalDevice& InDevice);
+	~FMetalShaderBundleResources();
+
+	/** Builds the encode kernel. Returns false when native dispatch is unavailable. */
+	bool Init();
+
+	/** Waits for pipeline variant builds and refuses new ones, then releases the pool and the kernel. */
+	void Shutdown();
+
+	/** Runs an indirect command buffer pipeline variant build on a background task that Shutdown() waits for. Ignored after Shutdown(). */
+	void LaunchPipelineVariantBuild(TUniqueFunction<void()>&& Build);
+
+	MTL::ComputePipelineState* GetEncodePipeline() const
+	{
+		return EncodePipeline.get();
+	}
+
+	/** The most commands a pooled indirect command buffer holds; larger bundles must take the per-record loop. */
+	static constexpr uint32 GetMaxCommands()
+	{
+		return MinBucketCommands << (NumBuckets - 1);
+	}
+
+	/** Returns a dispatch indirect command buffer holding at least NumCommands commands (at most GetMaxCommands()), or nullptr if a new one cannot be created. */
+	MTL::IndirectCommandBuffer* AcquireCommandBuffer(uint32 NumCommands);
+
+	/**
+	 * Returns the buffer to the pool once CompletionSyncPoint signals, unless Shutdown() released the pool first, and keeps
+	 * the pipelines its commands use alive and resident until then. Pass the executing context's sync point; other
+	 * contexts may submit their work earlier.
+	 */
+	void ReleaseCommandBufferOnCompletion(MTL::IndirectCommandBuffer* CommandBuffer, TArray<FMetalShaderPipelinePtr>&& Pipelines, FMetalSyncPoint& CompletionSyncPoint);
+
+private:
+	static uint32 GetBucketIndex(uint32 NumCommands);
+
+	// 64 to 64K commands. Nanite bundles have one record per shading group or raster bin, far below the top bucket. Metal
+	// documents no command limit per indirect command buffer or per execution range below this.
+	static constexpr uint32 MinBucketCommands = 64;
+	static constexpr uint32 NumBuckets = 11;
+
+	FMetalDevice& Device;
+	MTLComputePipelineStatePtr EncodePipeline;
+
+	/** Guards everything below. Pipeline variant builds never take it, so Shutdown() waits for them outside it. */
+	FCriticalSection Lock;
+	bool bShutdown = false;
+	TArray<UE::Tasks::FTask> PipelineVariantBuilds;
+	TArray<MTL::IndirectCommandBuffer*> FreeCommandBuffers[NumBuckets];
+	TArray<MTL::IndirectCommandBuffer*> AllCommandBuffers;
 };
 

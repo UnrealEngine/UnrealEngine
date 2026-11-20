@@ -101,6 +101,24 @@ static TAutoConsoleVariable<bool> CVarEnableMetalDeferredDeleteLatency(
 	TEXT("true: Extra latency on deferred delete"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
+static TAutoConsoleVariable<int32> CVarMetalShaderBundles(
+	TEXT("r.Metal.ShaderBundles"),
+	0,
+	TEXT("Shader bundle dispatch support, read once at RHI init:\n")
+	TEXT("\t0: Disabled. Renderers use their non-bundle paths (default).\n")
+	TEXT("\t1: Simple dispatch. The RHI loops over the bundle records and issues one indirect dispatch or draw per record.\n")
+	TEXT("\t2: As 1, except that compute bundles dispatch natively through an indirect command buffer on Metal 4 where the bundle allows it."),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
+
+static TAutoConsoleVariable<bool> CVarMetalShaderBundlesParallel(
+	TEXT("r.Metal.ShaderBundles.Parallel"),
+	true,
+	TEXT("Whether command lists that dispatch shader bundles may be translated in parallel, read once at RHI init.\n")
+	TEXT("When false, they translate serially on the RHI thread. Only used when r.Metal.ShaderBundles is above 0."),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
+
+int32 GMetalShaderBundleMode = 0;
+
 extern int32 GMetalResourcePurgeOnDelete;
 
 static void ValidateTargetedRHIFeatureLevelExists(EShaderPlatform Platform)
@@ -719,6 +737,10 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GRHIGlobals.ReservedResources.SupportsVolumeTextures = false;
 	GRHIGlobals.ReservedResources.SupportsCommitOnAsyncCompute = false;
 
+	GMetalShaderBundleMode = GRHIGlobals.bSupportsBindless ? FMath::Clamp(CVarMetalShaderBundles.GetValueOnAnyThread(), 0, 2) : 0;
+	GRHIGlobals.ShaderBundles.SupportsDispatch = GMetalShaderBundleMode >= 1;
+	GRHIGlobals.ShaderBundles.SupportsParallel = GMetalShaderBundleMode >= 1 && CVarMetalShaderBundlesParallel.GetValueOnAnyThread();
+
 #if PLATFORM_MAC
 	GRHISupportsBaseVertexIndex = true;
 	GRHISupportsFirstInstance = true; // Supported on macOS & iOS but not tvOS.
@@ -1217,6 +1239,9 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	}
 #endif
 
+	// Compile the native bundle encode kernel now rather than on the first bundle, which would hitch that frame.
+	Device->InitShaderBundleResources();
+
 	// Start display discovery early so the first queries have a snapshot.
 	QueueDisplayInformationRefresh();
 }
@@ -1237,6 +1262,8 @@ void FMetalDynamicRHI::Shutdown()
 
 	// Ask all initialized FRenderResources to release their RHI resources.
 	FRenderResource::ReleaseRHIForAllResources();
+
+	Device->ShutdownShaderBundleResources();
 
 	{
 		FScopeLock Lock(&TransientHeapCacheCS);

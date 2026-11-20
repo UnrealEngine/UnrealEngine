@@ -60,6 +60,7 @@ struct FMetalShaderObjects
 	void Release()
 	{
 		FScopeLock PipelinesScopeLock(&ComputePipelinesLock);
+		FScopeLock IndirectCommandBufferPipelineScopeLock(&IndirectCommandBufferPipelineLock);
 		FWriteScopeLock WriteLock(Lock);
 		FScopeLock ReleasedScopeLock(&ReleasedLock);
 		bReleased = true;
@@ -69,6 +70,7 @@ struct FMetalShaderObjects
 		}
 		CompiledShaderCacheKeys.Empty();
 		ComputePipelines.Empty();
+		IndirectCommandBufferComputePipeline.Reset();
 		Functions.Empty();
 		Library.reset();
 	}
@@ -94,6 +96,22 @@ struct FMetalShaderObjects
 
 	// Compute pipelines keyed by specialization constant hash (0 = no spec constants)
 	TMap<uint64, FMetalShaderPipelinePtr> ComputePipelines;
+
+	/**
+	 * Guards IndirectCommandBufferComputePipeline and bIndirectCommandBufferPipelineFailed. Held for a whole variant compile,
+	 * which is why it is separate from ComputePipelinesLock: GetPipeline() must not wait on a variant compile, except
+	 * behind a Release(). Acquired after ComputePipelinesLock and before Lock.
+	 */
+	FCriticalSection IndirectCommandBufferPipelineLock;
+
+	/**
+	 * Unspecialized compute pipeline created with indirect command buffer support, for native shader bundle dispatch. Bundles
+	 * that use it hold references until the GPU has run them; the last reference removes it from residency.
+	 */
+	FMetalShaderPipelinePtr IndirectCommandBufferComputePipeline;
+
+	/** Set once the indirect command buffer variant failed to compile, so it is not recompiled on every bundle. */
+	bool bIndirectCommandBufferPipelineFailed = false;
 
 	// Idle shader unloader state (MetalUnloadingIoStoreShaderCodeArchive.cpp). Left at its defaults while the unloader is inactive.
 
@@ -356,6 +374,10 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 	Header.Serialize(Ar, BaseResourceType::ShaderResourceTable);
 
 	ValidateVersion(Header.Version);
+
+	// The Metal compilers emit the same code with or without CFLAG_ShaderBundle, so every shader is bundle-capable once
+	// bundle dispatch is enabled.
+	this->SetShaderBundleUsage(GMetalShaderBundleMode >= 1);
 
 #if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
 	if (FDataDrivenShaderPlatformInfo::GetSupportsSpecializationConstants(GMaxRHIShaderPlatform))

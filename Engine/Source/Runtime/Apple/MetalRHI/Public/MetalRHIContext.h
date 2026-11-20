@@ -90,6 +90,31 @@ public:
 
 	virtual void RHISetComputePipelineState(FRHIComputePipelineState* ComputePipelineState) override;
 
+	virtual void RHIDispatchComputeShaderBundle(
+		FRHIShaderBundle* ShaderBundle,
+		FRHIBuffer* RecordArgBuffer,
+		TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
+		TConstArrayView<FRHIShaderBundleComputeDispatch> Dispatches,
+		ERHIShaderBundleMethod Method) override;
+
+	virtual void RHIDispatchGraphicsShaderBundle(
+		FRHIShaderBundle* ShaderBundle,
+		FRHIBuffer* RecordArgBuffer,
+		const FRHIShaderBundleGraphicsState& BundleState,
+		TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
+		TConstArrayView<FRHIShaderBundleGraphicsDispatch> Dispatches,
+		ERHIShaderBundleMethod Method) override;
+
+	/** Native compute bundle dispatch through an indirect command buffer. Returns false when the bundle must take the per-record loop. */
+	virtual bool DispatchComputeShaderBundleNative(
+		FRHIShaderBundle* ShaderBundle,
+		FRHIBuffer* RecordArgBuffer,
+		TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
+		TConstArrayView<FRHIShaderBundleComputeDispatch> Dispatches)
+	{
+		return false;
+	}
+
 	// Useful when used with geometry shader (emit polygons to different viewports), otherwise SetViewPort() is simpler
 	// @param Count >0
 	// @param Data must not be 0

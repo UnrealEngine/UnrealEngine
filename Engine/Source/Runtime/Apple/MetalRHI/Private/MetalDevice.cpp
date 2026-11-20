@@ -40,6 +40,8 @@
 #include "MetalTempAllocator.h"
 #include "Metal3Compiler.h"
 #include "Metal4Compiler.h"
+#include "MetalSubmission.h"
+#include "Misc/ScopeLock.h"
 
 #if PLATFORM_MAC
 #include "Misc/MessageDialog.h"
@@ -309,6 +311,249 @@ void FMetal4ArgumentTablePool::FreeArgumentTable(MTL4ArgumentTablePtr ArgumentTa
 	FreeArgumentTables.Enqueue(ArgumentTable);
 }
 
+// One thread per record. Empty records are dropped and the rest packed at the front, so the execution range covers only
+// work that runs. Commands bind the Metal Shader Converter layout explicitly (inheritBuffers = NO): resource heap at 0,
+// sampler heap at 1, and the record's top-level argument buffer at 2, whose $Globals CBV holds the loose parameters.
+static const ANSICHAR* GMetalShaderBundleEncodeSource = R"MSL(
+#include <metal_stdlib>
+using namespace metal;
+
+struct FBundleEntry
+{
+	device uchar* TopLevelArgumentBuffer;
+	uint PipelineIndex;
+	uint RecordIndex;
+	uint ThreadsPerThreadgroupX;
+	uint ThreadsPerThreadgroupY;
+	uint ThreadsPerThreadgroupZ;
+	uint Padding;
+};
+
+struct FBundlePipeline
+{
+	compute_pipeline_state Pipeline;
+};
+
+struct FBundleEncodeParams
+{
+	command_buffer CommandBuffer;
+	device const FBundleEntry* Entries;
+	device const FBundlePipeline* Pipelines;
+	device atomic_uint* ExecutionRange;
+	device const uchar* RecordArgBuffer;
+	device uchar* ResourceHeap;
+	device uchar* SamplerHeap;
+	uint NumEntries;
+	uint ArgOffset;
+	uint ArgStride;
+	uint Padding;
+};
+
+kernel void EncodeShaderBundleCS(constant FBundleEncodeParams& Params [[buffer(0)]], uint EntryIndex [[thread_position_in_grid]])
+{
+	if (EntryIndex >= Params.NumEntries)
+	{
+		return;
+	}
+
+	device const FBundleEntry& Entry = Params.Entries[EntryIndex];
+	device const uint* GroupCounts = (device const uint*)(Params.RecordArgBuffer + Params.ArgOffset + Entry.RecordIndex * Params.ArgStride);
+	const uint3 GroupCount = uint3(GroupCounts[0], GroupCounts[1], GroupCounts[2]);
+	if (GroupCount.x == 0 || GroupCount.y == 0 || GroupCount.z == 0)
+	{
+		return;
+	}
+
+	const uint CommandIndex = atomic_fetch_add_explicit(Params.ExecutionRange + 1, 1u, memory_order_relaxed);
+
+	compute_command Command(Params.CommandBuffer, CommandIndex);
+	Command.set_compute_pipeline_state(Params.Pipelines[Entry.PipelineIndex].Pipeline);
+	Command.set_kernel_buffer(Params.ResourceHeap, 0);
+	Command.set_kernel_buffer(Params.SamplerHeap, 1);
+	Command.set_kernel_buffer(Entry.TopLevelArgumentBuffer, 2);
+	Command.concurrent_dispatch_threadgroups(GroupCount, uint3(Entry.ThreadsPerThreadgroupX, Entry.ThreadsPerThreadgroupY, Entry.ThreadsPerThreadgroupZ));
+}
+)MSL";
+
+FMetalShaderBundleResources::FMetalShaderBundleResources(FMetalDevice& InDevice)
+	: Device(InDevice)
+{
+}
+
+FMetalShaderBundleResources::~FMetalShaderBundleResources()
+{
+	Shutdown();
+}
+
+bool FMetalShaderBundleResources::Init()
+{
+	MTL_SCOPED_AUTORELEASE_POOL;
+
+	if (!IsMetalBindlessEnabled())
+	{
+		return false;
+	}
+
+	MTL::CompileOptions* CompileOptions = MTL::CompileOptions::alloc()->init();
+	CompileOptions->setLanguageVersion(MTL::LanguageVersion3_1);
+
+	NS::Error* Error = nullptr;
+	NS::String* Source = NS::String::string(GMetalShaderBundleEncodeSource, NS::UTF8StringEncoding);
+	MTLLibraryPtr Library = NS::TransferPtr(Device.GetDevice()->newLibrary(Source, CompileOptions, &Error));
+	CompileOptions->release();
+
+	if (!Library)
+	{
+		UE_LOGF(LogMetal, Error, "Failed to compile the shader bundle encode kernel: %ls", Error ? *NSStringToFString(Error->description()) : TEXT("unknown error"));
+		return false;
+	}
+
+	FMetalComputePipelineConfig Config;
+	Config.ComputeShader = FMetalShaderReference(Library, TEXT("EncodeShaderBundleCS"));
+	Config.MaxTotalThreadsPerThreadgroup = EncodeThreadgroupSize;
+	Config.Label = NS::String::string("EncodeShaderBundleCS", NS::UTF8StringEncoding);
+
+	FMetalPipelineResult Result = Device.GetCompiler()->CreateComputePipeline(Config, MTL::PipelineOptionNone);
+	if (!Result.ComputePipeline)
+	{
+		UE_LOGF(LogMetal, Error, "Failed to create the shader bundle encode pipeline: %ls", Result.Error ? *NSStringToFString(Result.Error->description()) : TEXT("unknown error"));
+		return false;
+	}
+
+	EncodePipeline = Result.ComputePipeline;
+	return true;
+}
+
+void FMetalShaderBundleResources::Shutdown()
+{
+	TArray<UE::Tasks::FTask> Builds;
+	{
+		FScopeLock ScopeLock(&Lock);
+		if (bShutdown)
+		{
+			return;
+		}
+		bShutdown = true;
+		Builds = MoveTemp(PipelineVariantBuilds);
+	}
+	// Builds compile on the device and must finish before it is released.
+	UE::Tasks::Wait(Builds);
+
+	FScopeLock ScopeLock(&Lock);
+	FMetalCommandQueueBase& CommandQueue = Device.GetCommandQueue(EMetalQueueType::Direct);
+	for (MTL::IndirectCommandBuffer* CommandBuffer : AllCommandBuffers)
+	{
+		CommandQueue.RemoveResidencyDeferred(CommandBuffer);
+		CommandBuffer->release();
+	}
+	AllCommandBuffers.Empty();
+	for (TArray<MTL::IndirectCommandBuffer*>& FreeList : FreeCommandBuffers)
+	{
+		FreeList.Empty();
+	}
+	EncodePipeline.reset();
+}
+
+void FMetalShaderBundleResources::LaunchPipelineVariantBuild(TUniqueFunction<void()>&& Build)
+{
+	FScopeLock ScopeLock(&Lock);
+	if (bShutdown)
+	{
+		return;
+	}
+
+	PipelineVariantBuilds.RemoveAllSwap([](const UE::Tasks::FTask& Task) { return Task.IsCompleted(); }, EAllowShrinking::No);
+	PipelineVariantBuilds.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION, MoveTemp(Build), UE::Tasks::ETaskPriority::BackgroundNormal));
+}
+
+uint32 FMetalShaderBundleResources::GetBucketIndex(uint32 NumCommands)
+{
+	const uint32 Capacity = FMath::Max(FMath::RoundUpToPowerOfTwo(NumCommands), MinBucketCommands);
+	return FMath::FloorLog2(Capacity) - FMath::FloorLog2(MinBucketCommands);
+}
+
+MTL::IndirectCommandBuffer* FMetalShaderBundleResources::AcquireCommandBuffer(uint32 NumCommands)
+{
+	const uint32 BucketIndex = GetBucketIndex(NumCommands);
+	checkf(BucketIndex < NumBuckets, TEXT("Shader bundle with %u records exceeds the indirect command buffer pool"), NumCommands);
+
+	{
+		FScopeLock ScopeLock(&Lock);
+		if (FreeCommandBuffers[BucketIndex].Num() > 0)
+		{
+			return FreeCommandBuffers[BucketIndex].Pop(EAllowShrinking::No);
+		}
+	}
+
+	MTL_SCOPED_AUTORELEASE_POOL;
+
+	MTL::IndirectCommandBufferDescriptor* Desc = MTL::IndirectCommandBufferDescriptor::alloc()->init();
+	Desc->setInheritBuffers(false);
+	Desc->setInheritPipelineState(false);
+	Desc->setCommandTypes(MTL::IndirectCommandTypeConcurrentDispatch);
+	Desc->setMaxKernelBufferBindCount(MaxKernelBufferBindCount);
+
+	const uint32 Capacity = MinBucketCommands << BucketIndex;
+	MTL::IndirectCommandBuffer* CommandBuffer = Device.GetDevice()->newIndirectCommandBuffer(Desc, Capacity, MTL::ResourceStorageModePrivate | MTL::ResourceHazardTrackingModeUntracked);
+	Desc->release();
+	if (!CommandBuffer)
+	{
+		UE_LOGF(LogMetal, Warning, "Failed to create a shader bundle indirect command buffer for %u commands; the bundle uses the per-record loop.", Capacity);
+		return nullptr;
+	}
+	CommandBuffer->setLabel(NS::String::string("ShaderBundleCS", NS::UTF8StringEncoding));
+
+	// Committed at the next queue submit, which is no later than the submit of the command buffer that executes it.
+	Device.GetCommandQueue(EMetalQueueType::Direct).AddResidencyDeferred(CommandBuffer);
+
+	FScopeLock ScopeLock(&Lock);
+	AllCommandBuffers.Add(CommandBuffer);
+	return CommandBuffer;
+}
+
+void FMetalShaderBundleResources::ReleaseCommandBufferOnCompletion(MTL::IndirectCommandBuffer* CommandBuffer, TArray<FMetalShaderPipelinePtr>&& Pipelines, FMetalSyncPoint& CompletionSyncPoint)
+{
+	const uint32 BucketIndex = GetBucketIndex(CommandBuffer->size());
+
+	// Shutdown() does not wait for completion callbacks; if it already ran, it released the buffer.
+	CompletionSyncPoint.OnCompletionCallback([this, CommandBuffer, BucketIndex, Pipelines = MoveTemp(Pipelines)]()
+	{
+		FScopeLock ScopeLock(&Lock);
+		if (!bShutdown)
+		{
+			FreeCommandBuffers[BucketIndex].Add(CommandBuffer);
+		}
+	});
+}
+
+void FMetalDevice::InitShaderBundleResources()
+{
+	check(ShaderBundleResources == nullptr);
+	if (GMetalShaderBundleMode < 2 || !IsMetal4Device())
+	{
+		return;
+	}
+
+	FMetalShaderBundleResources* Resources = new FMetalShaderBundleResources(*this);
+	if (Resources->Init())
+	{
+		ShaderBundleResources = Resources;
+	}
+	else
+	{
+		delete Resources;
+		UE_LOGF(LogMetal, Warning, "Native shader bundle dispatch is unavailable; bundles use the per-record loop.");
+	}
+}
+
+void FMetalDevice::ShutdownShaderBundleResources()
+{
+	if (ShaderBundleResources)
+	{
+		ShaderBundleResources->Shutdown();
+	}
+}
+
 FMetalDevice* FMetalDevice::CreateDevice()
 {
 #if PLATFORM_VISIONOS && UE_USE_SWIFT_UI_MAIN
@@ -465,6 +710,7 @@ FMetalDevice::~FMetalDevice()
 	delete CounterSampler;
 	delete TimestampPool;
 	delete ArgumentTablePool;
+	delete ShaderBundleResources;
 
     ShutdownPipelineCache();
     

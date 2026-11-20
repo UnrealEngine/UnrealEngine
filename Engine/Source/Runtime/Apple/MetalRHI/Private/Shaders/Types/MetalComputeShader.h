@@ -8,6 +8,7 @@
 
 #include "MetalRHIPrivate.h"
 #include "Shaders/Types/Templates/MetalBaseShader.h"
+#include "Templates/UniquePtr.h"
 
 
 //------------------------------------------------------------------------------
@@ -38,6 +39,19 @@ public:
 	/** With bAllowFailure, a failed compile returns null instead of being fatal. */
 	FMetalShaderPipelinePtr GetPipeline(const FSpecializationContainerType& SpecConstants = {}, bool bAllowFailure = false);
 
+	/**
+	 * Indirect command buffer variant for native bundle dispatch, compiled on first use. Cached apart from GetPipeline(),
+	 * under its own lock, never harvested into the binary archive, and resident while cached. Returns nullptr if it
+	 * failed to compile or the shader's objects were released; the caller then sends the bundle to the per-record loop.
+	 */
+	FMetalShaderPipelinePtr GetIndirectCommandBufferPipeline();
+
+	/**
+	 * Returns the indirect command buffer variant if it is built, without waiting. Otherwise starts one background
+	 * build and returns nullptr, so the caller takes the per-record loop.
+	 */
+	FMetalShaderPipelinePtr GetIndirectCommandBufferPipelineIfReady();
+
 	// thread group counts
 	int32 NumThreadsX;
 	int32 NumThreadsY;
@@ -47,4 +61,10 @@ public:
 	/** Meta-data for function table binding indexes (UINT32_MAX if unavailable). */
 	FMetalRayTracingHeader RayTracingBindings;
 #endif // METAL_RHI_RAYTRACING
+
+private:
+	/** Compiles a pipeline without touching the caches. A failed compile returns null if bAllowFailure is set, and is fatal otherwise. */
+	TUniquePtr<FMetalShaderPipeline> CreatePipeline(const FSpecializationContainerType& SpecConstants, bool bSupportIndirectCommandBuffers, bool bAllowFailure);
+
+	std::atomic<bool> bIndirectCommandBufferPipelineRequested = false;
 };

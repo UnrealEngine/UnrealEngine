@@ -2012,6 +2012,25 @@ void FMetalStateCache::CommitComputeResources(TEnc* Compute)
 #endif
 }
 
+#if METAL_USE_METAL_SHADER_CONVERTER
+template<typename TEnc>
+FMetalTransientAllocation FMetalStateCache::BuildComputeTopLevelArgumentBuffer(TEnc* Compute)
+{
+	check(IsValidRef(ComputeShader));
+	check(IsMetalBindlessEnabled() && OverriddenDescriptorHeap == nullptr);
+
+	SetResourcesFromTables(ComputeShader, CrossCompiler::SHADER_STAGE_COMPUTE);
+	GetShaderParameters(EMetalShaderStages::Compute).CommitPackedGlobals(this, Compute, EMetalShaderStages::Compute, ComputeShader->Bindings);
+
+	const uint32 NumCBVs = ComputeShader->Bindings.RSNumCBVs;
+	check(NumCBVs < TopLevelABNumEntry);
+	uint64* ComputeCBVTable = CBVTable[(uint32)EMetalShaderStages::Compute];
+	ComputeCBVTable[NumCBVs] = Device.GetStaticSamplers()->GetGPUAddress();
+
+	return IRSideUploadToBuffer(ComputeCBVTable, sizeof(uint64) * (NumCBVs + 1));
+}
+#endif
+
 void FMetalStateCache::StartRenderPass(const FRHIRenderPassInfo& InInfo, FMetalQueryBufferRef QueryBuffer, FMetalRenderPassDesc InDesc, bool bInIsParallelContext)
 {
 	bIsParallelContext = bInIsParallelContext;
@@ -2736,6 +2755,7 @@ METAL_INSTANTIATE_STATECACHE(FMetal4CommandEncoder)
 #undef METAL_INSTANTIATE_STATECACHE
 
 #if METAL_USE_METAL_SHADER_CONVERTER
+template FMetalTransientAllocation FMetalStateCache::BuildComputeTopLevelArgumentBuffer<FMetal4CommandEncoder>(FMetal4CommandEncoder*);
 template void FMetalStateCache::IRMapVertexBuffers<FMetal3CommandEncoder>(FMetal3CommandEncoder*, bool);
 template void FMetalStateCache::IRMapVertexBuffers<FMetal4CommandEncoder>(FMetal4CommandEncoder*, bool);
 template void FMetalStateCache::FlushUsedResources<EMetalShaderStages::Compute, MTL::FunctionTypeKernel, FMetal3CommandEncoder>(FMetal3CommandEncoder*);

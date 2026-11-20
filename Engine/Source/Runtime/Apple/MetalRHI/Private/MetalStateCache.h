@@ -185,6 +185,14 @@ public:
 	template<typename TEnc> void CommitRenderResources(TEnc* Raster);
 	template<typename TEnc> void CommitComputeResources(TEnc* Compute);
 
+#if METAL_USE_METAL_SHADER_CONVERTER
+	/**
+	 * Like CommitComputeResources(), but writes the top-level argument buffer to transient memory for an indirect
+	 * command to bind, instead of binding it. Bindless only, without an overridden descriptor heap.
+	 */
+	template<typename TEnc> FMetalTransientAllocation BuildComputeTopLevelArgumentBuffer(TEnc* Compute);
+#endif
+
 	template<typename TEnc> void CommitResourceTable(EMetalShaderStages const Frequency, MTL::FunctionType const Type, TEnc* CommandEncoder);
 	void StartRenderPass(const FRHIRenderPassInfo& Info, FMetalQueryBufferRef QueryBuffer, FMetalRenderPassDesc InDesc, bool bInIsParallelContext);
 	void EndRenderPass();
@@ -226,6 +234,16 @@ public:
 	void SetOverriddenDescriptorHeap(FMetalDescriptorHeap* InHeap) 
 	{ 
 		OverriddenDescriptorHeap = InHeap;
+	}
+
+	FMetalDescriptorHeap* GetOverriddenDescriptorHeap() const
+	{
+		return OverriddenDescriptorHeap;
+	}
+
+	const FSpecializationContainerType& GetComputeSpecConstants() const
+	{
+		return ComputeSpecConstants;
 	}
 	
 	void ConditionalUpdateBackBuffer(FMetalSurface& Surface);

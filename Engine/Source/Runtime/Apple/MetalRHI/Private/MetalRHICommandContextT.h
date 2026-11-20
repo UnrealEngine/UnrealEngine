@@ -53,6 +53,11 @@ public:
 	// RHI entry points (already virtual through IRHICommandContext)
 	virtual void RHIDispatchComputeShader(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ) override;
 	virtual void RHIDispatchIndirectComputeShader(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) override;
+	virtual bool DispatchComputeShaderBundleNative(
+		FRHIShaderBundle* ShaderBundle,
+		FRHIBuffer* RecordArgBuffer,
+		TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
+		TConstArrayView<FRHIShaderBundleComputeDispatch> Dispatches) override;
 	virtual void RHISetGraphicsPipelineState(FRHIGraphicsPipelineState* GraphicsState, uint32 StencilRef, bool bApplyAdditionalState) override;
 	virtual void RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 NumPrimitives, uint32 NumInstances) override;
 	virtual void RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) override;
@@ -107,6 +112,9 @@ private:
 	void PrepareToDispatch();
 
 	TEnc Encoder;
+
+	/** Scratch for DispatchComputeShaderBundleNative, kept to reuse its allocation. */
+	TMap<FMetalComputeShader*, uint32> ShaderBundlePipelineIndices;
 };
 
 using FMetal3RHICommandContext = TMetalRHICommandContext<FMetal3CommandEncoder>;

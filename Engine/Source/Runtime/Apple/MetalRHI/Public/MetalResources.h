@@ -888,6 +888,15 @@ public:
 #endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING
 };
 
+class FMetalShaderBundle final : public FRHIShaderBundle
+{
+public:
+	explicit FMetalShaderBundle(const FShaderBundleCreateInfo& CreateInfo)
+		: FRHIShaderBundle(CreateInfo)
+	{
+	}
+};
+
 class FMetalGPUFence final : public FRHIGPUFence
 {
 public:
