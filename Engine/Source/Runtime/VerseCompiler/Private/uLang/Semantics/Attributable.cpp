@@ -131,10 +131,14 @@ TArray<const CExpressionBase*> CAttributable::GetAttributesWithAttribute(const C
 template<CAttributable::EFindAttributeMode TMode>
 bool CAttributable::IsAttributeClassImpl(const SAttribute& Attr, const CClass* AttributeClass, const CSemanticProgram& Program) const
 {
-    if (const CTypeBase* ResultType = Attr._Expression->GetResultType(Program))
+    const CClass* ClassType = nullptr;
+    if (const CExprIdentifierClass* ClassIdentifier = AsNullable<CExprIdentifierClass>(Attr._Expression.Get()))
     {
-        const CClass* ClassType = nullptr;
-
+        // Avoid computing type-literal constraints just to recover the class.
+        ClassType = ClassIdentifier->GetClass(Program);
+    }
+    else if (const CTypeBase* ResultType = Attr._Expression->GetResultType(Program))
+    {
         // @HACK: SOL-972, need better (fuller) support for attribute functions/ctors
         if (const CTypeType* typeType = ResultType->GetNormalType().AsNullable<CTypeType>())
         {
@@ -148,23 +152,17 @@ bool CAttributable::IsAttributeClassImpl(const SAttribute& Attr, const CClass* A
         {
             ClassType = ResultType->GetNormalType().AsNullable<CClass>();
         }
+    }
 
-        if (ClassType != nullptr)
+    if (ClassType != nullptr)
+    {
+        if constexpr (TMode == EFindAttributeMode::Exact)
         {
-            if constexpr (TMode == EFindAttributeMode::Exact)
-            {
-                if (ClassType == AttributeClass)
-                {
-                    return true;
-                }
-            }
-            else if constexpr (TMode == EFindAttributeMode::IncludeSubtypes)
-            {
-                if (ClassType->IsSubtypeOf(*AttributeClass))
-                {
-                    return true;
-                }
-            }
+            return ClassType == AttributeClass;
+        }
+        else if constexpr (TMode == EFindAttributeMode::IncludeSubtypes)
+        {
+            return ClassType->IsSubtypeOf(*AttributeClass);
         }
     }
 
