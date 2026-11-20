@@ -22,7 +22,7 @@ struct FUtils;
 }
 
 // Shared variables are just bundles of variables and their default values
-UCLASS(MinimalAPI, BlueprintType)
+UCLASS(MinimalAPI, BlueprintType, meta=(DisplayName="UAF Shared Variables"))
 class UUAFSharedVariables : public UUAFRigVMAsset
 {
 	GENERATED_BODY()
