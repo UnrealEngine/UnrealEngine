@@ -220,6 +220,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, bUseSimplicialsWhenAvailable(false)
 		, bUseDamagePropagation(false)
 		, bOptimizeForRuntimeMemory(false)
+		, bHasValidStoredConnectionGraph(false)
 		, bGyroscopicTorqueEnabled(false)
 		, PositionSolverIterations(8)
 		, VelocitySolverIterations(1)
@@ -305,6 +306,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, bUseSimplicialsWhenAvailable(Other.bUseSimplicialsWhenAvailable)
 		, bUseDamagePropagation(Other.bUseDamagePropagation)
 		, bOptimizeForRuntimeMemory(Other.bOptimizeForRuntimeMemory)
+		, bHasValidStoredConnectionGraph(Other.bHasValidStoredConnectionGraph)
 		, bGyroscopicTorqueEnabled(Other.bGyroscopicTorqueEnabled)
 		, PositionSolverIterations(Other.PositionSolverIterations)
 		, VelocitySolverIterations(Other.VelocitySolverIterations)
@@ -425,6 +427,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool bUseDamagePropagation : 1;
 	bool bOptimizeForRuntimeMemory : 1;
+	/** Computed by the physics proxy at initialization : true if the rest collection has a valid stored connection graph (otherwise it is generated at runtime) */
+	bool bHasValidStoredConnectionGraph : 1;
 	bool bGyroscopicTorqueEnabled : 1;
 
 	int32 PositionSolverIterations;
