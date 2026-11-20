@@ -2916,6 +2916,11 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		// Async AS builds can potentially overlap with BasePass.
 		bool bNeedToSetupRayTracingRenderingData = DispatchRayTracingWorldUpdates(GraphBuilder, DynamicGeometryScratchBuffer, DynamicRTResourceAccessPipelines);
 
+		if (bNeedToSetupRayTracingRenderingData)
+		{
+			Scene->RayTracingScene.SubmitStats(RayTracing::GetGatherStats(*InitViewTaskDatas.RayTracingGatherInstances));
+		}
+
 		// Must be prepared before the SBT is built
 		if (ViewFamily.EngineShowFlags.PathTracing)
 		{

@@ -32,6 +32,11 @@ class FRayTracingGeometry;
 class FRDGBuilder;
 class FPrimitiveSceneProxy;
 
+namespace RayTracing
+{
+	struct FGatherStats;
+}
+
 enum class ERayTracingSceneLayer : uint8
 {
 	Base = 0,
@@ -210,6 +215,10 @@ public:
 
 	FVector GetPreViewTranslation(FViewHandle ViewHandle) const { return ViewParameters[ViewHandle].PreViewTranslation; }
 
+	// Adds the counters of the current scene renderer to the frame's 'stat RayTracingScene' totals, which are summed over every scene
+	// and renderer and published at the end of the render thread frame. Call on the render thread after Update().
+	void SubmitStats(const RayTracing::FGatherStats& GatherStats);
+
 public:
 
 	// Public members for initial refactoring step (previously were public members of FViewInfo).
@@ -260,7 +269,7 @@ private:
 
 	struct FLayer
 	{
-		uint32 GetCachedInstanceSectionSize();
+		uint32 GetCachedInstanceSectionSize() const;
 
 		// Feedback
 		FRDGBufferRef InstanceGeometryHandleBuffer = nullptr;
@@ -283,6 +292,10 @@ private:
 		TArray<int32> CachedInstancesFreeList;
 
 		uint32 NumCachedInstances = 0;
+
+		// Transient instances added since the last Reset(), split by AddTransientInstance's bDynamic.
+		uint32 NumTransientStaticInstances = 0;
+		uint32 NumTransientDynamicInstances = 0;
 
 		TArray<FLayerView> Views;
 
@@ -307,9 +320,6 @@ private:
 		FVector PreViewTranslation;
 
 		uint32 ViewKey = 0;
-
-		// Set when any renderer updates the view, cleared in EndFrame(). Selects the views that contribute to the instance stats.
-		bool bUpdatedThisFrame = false;
 	};
 
 	TArray<FViewParameters> ViewParameters;
@@ -332,6 +342,14 @@ private:
 
 	// Adding/freeing cached instances is not allowed when this bool is set (used for validation)
 	bool bCachedInstancesLocked = false;
+
+	// Cached instance changes since the previous SubmitStats(). Each one would dirty a persistent instance record.
+	uint32 NumCachedInstancesAdded = 0;
+	uint32 NumCachedInstancesFreed = 0;
+	uint32 NumCachedInstanceGeometryUpdates = 0;
+
+	// Stats frame in which SubmitStats() last counted the cached instances, which all renderers of this scene share.
+	uint32 StatsFrame = 0;
 
 	// Validates concurrent access to Layer.Instances (debug-only, no actual locking).
 	// WRITE = structural mutation (Add/resize). READ = element-level access (safe to overlap if different indices).
