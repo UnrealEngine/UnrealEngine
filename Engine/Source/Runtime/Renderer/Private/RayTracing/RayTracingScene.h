@@ -223,6 +223,8 @@ private:
 	void FinishTracingFeedback(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags);
 	void FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags);
 
+	void ProcessStatsReadbacks();
+
 	void ReleaseReadbackBuffers();
 	void ReleaseFeedbackReadbackBuffers();
 
