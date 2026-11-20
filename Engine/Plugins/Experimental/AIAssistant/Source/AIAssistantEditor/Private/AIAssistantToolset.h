@@ -46,7 +46,7 @@ public:
 	/// The tool-call permission the assistant starts at. Sent to the assistant every time its
 	/// environment is configured; the assistant asks before running anything above it. The
 	/// editor only advertises the value; enforcement lives with the assistant service.
-	UPROPERTY(Config, EditAnywhere, Category="Unreal Assistant")
+	UPROPERTY(Config, EditAnywhere, Category="Unreal Assistant", meta=(InvalidEnumValues="None"))
 	EAIAssistantToolAccessPreference DefaultToolAccessPreference =
 		EAIAssistantToolAccessPreference::Auto;
 

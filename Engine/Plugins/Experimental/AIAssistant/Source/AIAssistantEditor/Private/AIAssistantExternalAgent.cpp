@@ -1423,6 +1423,11 @@ void UAIAssistantContextUser::RefreshExternalAgentStatus()
 void UAIAssistantContextUser::PostInitProperties()
 {
 	Super::PostInitProperties();
+	// Ask is no longer offered. Read is the closest choice left: it still asks before editing or running code.
+	if (DefaultToolAccessPreference == EAIAssistantToolAccessPreference::None)
+	{
+		DefaultToolAccessPreference = EAIAssistantToolAccessPreference::Read;
+	}
 	// Commandlets show no preferences, so they skip reading the configuration file and PATH.
 	if (HasAnyFlags(RF_ClassDefaultObject) && !IsRunningCommandlet())
 	{

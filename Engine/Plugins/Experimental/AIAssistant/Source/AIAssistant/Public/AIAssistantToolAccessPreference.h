@@ -24,7 +24,7 @@ enum class EAIAssistantToolAccessPreference : uint8
 	Write UMETA(DisplayName = "Edit"),
 	/** Asks before editing or running code. */
 	Read UMETA(DisplayName = "Read"),
-	/** Asks before every action. */
+	/** No longer offered. Kept so a saved setting still loads, and PostInitProperties moves it to Read. */
 	None UMETA(DisplayName = "Ask"),
 };
 

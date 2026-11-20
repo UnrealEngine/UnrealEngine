@@ -4,6 +4,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
 #include "UObject/Class.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
 #include "AIAssistantTestFlags.h"
@@ -153,6 +154,36 @@ void FAIAssistantUserSettingsTest::Define()
 					Case.Key, PreferenceName(Configured.LoadedMode()),
 					PreferenceName(Case.Value));
 			}
+		});
+
+	It(TEXT("should not offer Ask in editor preferences"), [this]
+		{
+			const FProperty* Property = UAIAssistantContextUser::StaticClass()->FindPropertyByName(
+				GET_MEMBER_NAME_CHECKED(UAIAssistantContextUser, DefaultToolAccessPreference));
+			if (TestNotNull(TEXT("DefaultToolAccessPreference"), Property))
+			{
+				(void)TestEqual(TEXT("InvalidEnumValues"), Property->GetMetaData(TEXT("InvalidEnumValues")), FString(TEXT("None")));
+			}
+		});
+
+	It(TEXT("should turn a saved Ask into Read"), [this]
+		{
+			// A new object copies the template's values before PostInitProperties runs, as loading a saved setting does.
+			const auto Initialize = [](EAIAssistantToolAccessPreference Saved) -> EAIAssistantToolAccessPreference
+			{
+				UAIAssistantContextUser* Template = NewObject<UAIAssistantContextUser>(GetTransientPackage());
+				Template->DefaultToolAccessPreference = Saved;
+				return NewObject<UAIAssistantContextUser>(GetTransientPackage(), NAME_None, RF_NoFlags, Template)
+					->DefaultToolAccessPreference;
+			};
+			(void)TestEqual(
+				TEXT("DefaultToolAccessPreference"),
+				PreferenceName(Initialize(EAIAssistantToolAccessPreference::None)),
+				PreferenceName(EAIAssistantToolAccessPreference::Read));
+			(void)TestEqual(
+				TEXT("OtherModeKept"),
+				PreferenceName(Initialize(EAIAssistantToolAccessPreference::Write)),
+				PreferenceName(EAIAssistantToolAccessPreference::Write));
 		});
 
 	It(TEXT("should keep the mode it already had when the config carries no entry"), [this]
