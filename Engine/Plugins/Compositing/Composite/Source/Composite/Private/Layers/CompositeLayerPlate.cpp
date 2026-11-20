@@ -435,6 +435,19 @@ bool UCompositeLayerPlate::RefreshCompositeMeshActors(TConstArrayView<TSoftObjec
 	// Apply holdout changes immediately, including removals, without waiting for the next tick.
 	TryRegisterCompositePrimitives(GetPrimitives());
 	UpdateCompositeMeshes();
+
+	// Tick only reconciles rendering-state transitions. A plate that belongs to its actor but is not rendering on this
+	// client (disabled, or the actor's VP role is inactive here) must apply its deactivated state to newly assigned
+	// meshes now, or they stay visible until the next activation. Plates outside an actor keep release semantics.
+	if (!IsRendering())
+	{
+		const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+		if (IsValid(CompositeActor) && CompositeActor->GetCompositeLayers().Contains(this))
+		{
+			PropagateStateChange(ECompositeStateChangeType::Deactivate, GetWorld());
+		}
+	}
+
 	return bRejectedActor;
 }
 
