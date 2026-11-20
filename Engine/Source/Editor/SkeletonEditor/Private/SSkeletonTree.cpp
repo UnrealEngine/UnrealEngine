@@ -1915,6 +1915,23 @@ void SSkeletonTree::RefreshFilter()
 	ApplyFilter();
 }
 
+void SSkeletonTree::ClearSearchText()
+{
+	if (FilterText.IsEmpty())
+	{
+		return;
+	}
+
+	if (NameFilterBox.IsValid())
+	{
+		NameFilterBox->SetText(FText::GetEmpty());
+	}
+
+	// SetText does not fire OnTextChanged
+	FilterText = FText::GetEmpty();
+	ApplyFilter();
+}
+
 void SSkeletonTree::SetSkeletalMesh(USkeletalMesh* NewSkeletalMesh)
 {
 	if (GetPreviewScene().IsValid())

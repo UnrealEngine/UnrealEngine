@@ -73,6 +73,7 @@ public:
 	/** ISkeletonTree interface */
 	virtual void Refresh() override;
 	virtual void RefreshFilter() override;
+	virtual void ClearSearchText() override;
 	virtual TSharedRef<class IEditableSkeleton> GetEditableSkeleton() const override { return EditableSkeleton.Pin().ToSharedRef(); }
 	virtual TSharedPtr<class IPersonaPreviewScene> GetPreviewScene() const override { return PreviewScene.Pin(); }
 	virtual void SetSkeletalMesh(USkeletalMesh* NewSkeletalMesh) override;
