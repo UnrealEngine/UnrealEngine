@@ -547,7 +547,7 @@ IMPLEMENT_GLOBAL_SHADER(FInjectShadowedLocalLightPS, "/Engine/Private/Volumetric
 static bool ShouldInjectRayTracedLights(EShaderPlatform ShaderPlatform)
 {
 	// All ray traced fog injection paths are RayGen-only.
-	return GRayTracingOcclusionSupported && GVolumetricFogInjectRaytracedLights && GVolumetricFogInjectRaytracedLights && CanUseRayTracingShaders(ShaderPlatform);
+	return GRayTracingOcclusionSupported && GVolumetricFogInjectRaytracedLights && CanUseRayTracingShaders(ShaderPlatform);
 }
 
 static bool LightHasRayTracedShadows(const FLightSceneInfo* LightSceneInfo, const FSceneViewFamily& ViewFamily)
