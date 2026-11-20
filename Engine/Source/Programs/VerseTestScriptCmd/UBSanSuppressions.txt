@@ -25,7 +25,7 @@ object-size:CpuProfilerTrace.cpp
 object-size:TraceAuxiliary.cpp
 object-size:Channel.cpp
 object-size:Trace.cpp
-alignment:UE::Trace::Private::FLogScope::EnterNoSync
+alignment:LogScope.inl
 signed-integer-overflow:VVMBitMap.h
 alignment:Cache.cpp
 alignment:Tail.cpp
