@@ -3,7 +3,7 @@
 A web game that crashes produces a real UE crash report: the engine's `CrashContext.runtime-xml` with its portable call stack,
 uploaded by the page after the module has stopped, in the format CrashReportClient sends, so the engine's crash pipeline takes
 it. `CrashReportDetail` says what it holds, with CrashReportClient's meaning: `Minimal` (the default) reduces the context to a
-list of fields ([What leaves: Minimal](#what-leaves): no ID of the player or the browser, no command line, log or free text);
+list of fields ([What leaves: Minimal](#what-leaves): no ID of the player or the browser, no log or free text; of the command line only the options the page chose for the device);
 `Standard` is what CrashReportClient sends from a desktop game, the context with its IDs (the account ID only when the player
 allows contact) and the game's log ([What leaves: Standard](#what-leaves-standard)). Under either, the player's comment and
 "Allow us to contact you" come from the [send dialog](#the-send-dialog). Off by default: nothing is uploaded, in any build configuration, until the project names an endpoint.
@@ -94,7 +94,7 @@ What CrashReportClient uploads from a desktop game (`FPrimaryCrashProperties::Up
 - `CrashContext.runtime-xml`: every section and field the engine wrote (`RuntimeProperties` with `LoginId`, `MachineId`,
   `EpicAccountId`, `UserActivityHint`, `GameSessionID`, `Misc.*`; `PlatformProperties` with the page's `Wasm.*` fields;
   `EngineData`, with the GPU's name; `GameData`), with CrashReportClient's own changes: `UserName` empty and `CommandLine`
-  `CommandLineRemoved` unless `IsInternalBuild` is true; `EpicAccountId` empty unless the player ticked "Allow us to contact
+  the page's own options, as a minimal report has them ([Command line](#command-line); `CommandLineRemoved` when there are none, unless `IsInternalBuild` is true); `EpicAccountId` empty unless the player ticked "Allow us to contact
   you" in the [send dialog](#the-send-dialog) (so never under consent `always` or for an ensure, which have no dialog).
   `UserDescription` and `bAllowToBeContacted` are the dialog's, once each, as in a minimal report. `ErrorMessage` (free text the page itself fills for a trap or a script error) passes the
   page's line mask ([PageContract.md](PageContract.md), Log masking) line by line; `CallStack` keeps its frames, each URL as its
@@ -124,13 +124,13 @@ a field that is not listed, or whose value does not have the listed form (a numb
 
 | Section | Fields |
 |---|---|
-| `RuntimeProperties` | `CrashVersion`, `ExecutionGuid` (a random ID per run of the game, which ties a run's ensures to its crash), `CrashGUID`, `IsEnsure`, `IsStall`, `IsAssert`, `CrashType`, `ErrorMessage` (reduced, below), `CrashReporterMessage` (only `Attended` or `Unattended`), `SecondsSinceStart`, `IsInternalBuild`, `IsPerforceBuild`, `IsWithDebugInfo`, `IsSourceDistribution`, `IsUERelease`, `IsRequestingExit`, `GameName`, `ExecutableName`, `BuildConfiguration`, `PlatformName`, `PlatformFullName`, `PlatformNameIni`, `EngineMode`, `EngineModeEx`, `EngineVersion`, `EngineCompatibleVersion`, `BuildVersion`, `Symbols`, `CrashDumpMode`, `NumMinidumpFramesToIgnore`, every `MemoryStats.*` number, `CallStack` (reduced, below), `PCallStack` (its frame lines), `PCallStackHash` |
+| `RuntimeProperties` | `CrashVersion`, `ExecutionGuid` (a random ID per run of the game, which ties a run's ensures to its crash), `CrashGUID`, `IsEnsure`, `IsStall`, `IsAssert`, `CrashType`, `ErrorMessage` (reduced, below), `CrashReporterMessage` (only `Attended` or `Unattended`), `SecondsSinceStart`, `IsInternalBuild`, `IsPerforceBuild`, `IsWithDebugInfo`, `IsSourceDistribution`, `IsUERelease`, `IsRequestingExit`, `GameName`, `ExecutableName`, `BuildConfiguration`, `PlatformName`, `PlatformFullName`, `PlatformNameIni`, `EngineMode`, `EngineModeEx`, `EngineVersion`, `EngineCompatibleVersion`, `BuildVersion`, `Symbols`, `CommandLine` ([below](#command-line)), `CrashDumpMode`, `NumMinidumpFramesToIgnore`, every `MemoryStats.*` number, `CallStack` (reduced, below), `PCallStack` (its frame lines), `PCallStackHash` |
 | `PlatformProperties` | `Wasm.Module`, `Wasm.Symbols`, `Wasm.ContextSource`, `Wasm.PageKind`, `Wasm.JsThread`, `Wasm.Browser` (the browser's name, major version and OS, as the upload's own User-Agent header has them), `Wasm.Pointer64`, `Wasm.IsGameThread`, `Wasm.IsOutOfMemory`, `Wasm.HeapBytes`, `Wasm.HeapMaxBytes` |
 | `EngineData` | `RHI.RHIName`, `RHI.FeatureLevel` (the web graphics tier) |
 | added by the page | `bAllowToBeContacted` (RuntimeProperties, false unless the player opted in), and from the [send dialog](#the-send-dialog) only: `UserDescription` (the player's masked comment, RuntimeProperties), `Wasm.UserContact` (the address the player typed after opting in, PlatformProperties) |
 
 Left out, among others: `LoginId` and `MachineId` (the random ID the engine keeps for the browser), `EpicAccountId`,
-`UserName`, `CommandLine`, `BaseDir` and `RootDir`, `UserActivityHint`, the engine's own `UserDescription` (the page writes its own only from the send dialog's comment), `GameSessionID`, `DeploymentName`,
+`UserName`, `BaseDir` and `RootDir`, `UserActivityHint`, the engine's own `UserDescription` (the page writes its own only from the send dialog's comment), `GameSessionID`, `DeploymentName`,
 the CPU and OS fields (`Misc.*`), the GPU's name and device ID (`RHI.AdapterName`, `RHI.DeviceId`, `RHI.GPUVendor`), every
 other engine data value, the game data (`FGenericCrashContext::SetGameData`), the locale, and `Wasm.JsStack`.
 
@@ -155,6 +155,30 @@ other engine data value, the game data (`FGenericCrashContext::SetGameData`), th
   `@<extension>:…`), since a script's names can identify it; on the page's own frames a function name that is not an
   identifier path reads `<function>`. An exception's message lines are left out.
   `PCallStack` is what the crash pipeline symbolicates.
+
+### Command line
+
+`CommandLine` holds only the switches the page itself decides for the device, each with the value the page writes for it
+(`reportSwitches` in `wasm-play.js`), taken from the arguments the engine started with (`Module.arguments`):
+
+| Switches | Value |
+|---|---|
+| `-nothreading`, `-nosound`, `-WebAudioThread`, `-NoWebAudioThread` (threading and sound) | none |
+| `-WebGPUSM5`, `-WebGPUNoSM5`, `-WebGPUMobileDeferred`, `-WebGPUNoMobileDeferred`, `-WebGPUASTC` (the tier and its textures) | none |
+| `-windowed`, `-ForceRes` | none |
+| `-resx=`, `-resy=` (the canvas size) | up to 5 digits |
+| `-WebFrameRateLimit=`, `-WebWorkerThreads=` | up to 3 digits |
+| `-WebScreenPercentage=` | 2 or 3 digits |
+| `-WebQualityPreset=` | `Low`, `Medium`, `High`, `Epic` or `Cinematic` |
+| `-WebBrowserLang=`, `-culture=` | a language with an optional script and region (`en`, `pt-BR`, `zh-Hant-TW`) |
+
+Keys match in any case, whatever the source (the page, the staged `UECommandLine.txt`, a link's `?args=`, a page script). Every
+other argument, and a listed switch with any other value, is left out: the map, a project's own switches, `-ini:` overrides,
+`-ExecCmds=`, and any credential or token, also one a later change adds to the command line, since an argument is reported only
+once its switch is on this list. The engine's own `CommandLine` (`[command line removed]`, `WasmPlatformCrashContext.cpp`) is
+not read. With none of the switches, or arguments the page cannot read, the context has no `CommandLine`; a context the page
+builds itself (a crash before the engine ran) has none either. The error card's consent line says the report holds "the
+settings the page chose for this device".
 
 Nothing else leaves: no cookies (`credentials: 'omit'`), no Referer, no storage contents, no log, no engine lines, no page
 address, title or query string, and no list of the files that differed from `wasm-cache.json`.
