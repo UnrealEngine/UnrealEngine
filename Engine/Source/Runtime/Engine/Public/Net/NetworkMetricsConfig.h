@@ -47,18 +47,18 @@ struct FNetworkMetricConfig
 
 public:
 	/** The name of the metric to register the listener. Optional if a Mutator is specified. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	FName MetricName;
 
 	/** Mutator to add to the listener. Optional if a MetricName is specified. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TInstancedStruct<FNetworkMetricsMutator> Mutator;
 
 	/** A sub-class of UNetworkMetricBaseListener. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TSoftClassPtr<class UNetworkMetricsBaseListener> Class;
 
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	ENetworkMetricEnableMode EnableMode = ENetworkMetricEnableMode::EnableForAllReplication;
 };
 
@@ -69,6 +69,6 @@ class UNetworkMetricsConfig : public UObject
 
 public:
 
-	UPROPERTY(Config)
+	UPROPERTY(Config, meta = (PythonReadOnly))
 	TArray<FNetworkMetricConfig> Listeners;
 };

@@ -6506,18 +6506,26 @@ bool UNetDriver::IsCollectingNetStats() const
 	return bCollectNetStats || GbEnableNetStats || (NetworkMetricsDatabase && NetworkMetricsDatabase->HasOwnedListeners());
 }
 
+bool UNetDriver::CanAddNetworkMetricsListeners() const
+{
+	return !bShuttingDownNetworkMetricsListeners && NetworkMetricsDatabase != nullptr;
+}
+
+UE::Net::ENetworkMetricEnableModeFlags UNetDriver::GetRuntimeNetworkMetricEnableModes() const
+{
+	// IsServer() is only right on a client while ServerConnection exists, which is why InitBase passes bIsClient in instead.
+	return GetNetworkMetricEnableModes(!IsServer());
+}
+
 TArray<TWeakObjectPtr<UNetworkMetricsBaseListener>> UNetDriver::AddNetworkMetricsListeners(TConstArrayView<FNetworkMetricConfig> Configs, double IntervalSeconds)
 {
-	if (bShuttingDownNetworkMetricsListeners || NetworkMetricsDatabase == nullptr)
+	if (!CanAddNetworkMetricsListeners())
 	{
-		UE_LOGF(LogNet, Warning, "%ls: AddNetworkMetricsListeners: The driver is shutting down or has no metrics database.", *NetDriverName.ToString());
+		UE_LOGF(LogNet, Warning, "%ls: AddNetworkMetricsListeners: The driver is shutting down, has no metrics database, or is a replay driver.", *NetDriverName.ToString());
 		return {};
 	}
 
-	// Unlike during InitBase, a client's ServerConnection exists by now so IsServer() returns the correct result.
-	const bool bIsClient = !IsServer();
-
-	TArray<TWeakObjectPtr<UNetworkMetricsBaseListener>> Listeners = NetworkMetricsDatabase->AddOwnedListeners(Configs, IntervalSeconds, GetNetworkMetricEnableModes(bIsClient));
+	TArray<TWeakObjectPtr<UNetworkMetricsBaseListener>> Listeners = NetworkMetricsDatabase->AddOwnedListeners(Configs, IntervalSeconds, GetRuntimeNetworkMetricEnableModes());
 	UE_CLOGF(Listeners.IsEmpty(), LogNet, Warning, "%ls: AddNetworkMetricsListeners: No listeners were added. See the warning above from %ls.",
 		*NetDriverName.ToString(), *NetworkMetricsDatabase->GetName());
 

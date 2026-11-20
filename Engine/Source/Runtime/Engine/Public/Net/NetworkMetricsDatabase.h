@@ -299,7 +299,7 @@ protected:
 private:
 	friend class UNetworkMetricsDatabase;
 
-	UPROPERTY(Config)
+	UPROPERTY(Config, meta = (PythonReadOnly))
 	double IntervalSeconds;
 
 	/** List of optional mutators for this listener. Configure them via UNetworkMetricsConfig. */

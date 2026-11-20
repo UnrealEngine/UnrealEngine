@@ -62,7 +62,7 @@ private:
 	 * Use it to disambiguate naming when the internal name would collide with another on the same listener,
 	 * or to clarify an internal name that doesn't work very well (for example, RawPingClientMaxMax).
 	 */
-	UPROPERTY(Config)
+	UPROPERTY(Config, meta = (PythonReadWrite))
 	FName NameOverride;
 };
 
@@ -102,7 +102,7 @@ private:
 	uint32 NumSamples = 0;
 
 	/** The network metric to average. */
-	UPROPERTY(Config)
+	UPROPERTY(Config, meta = (PythonReadWrite))
 	FName MetricName;
 
 	/** The default name of this mutator, derived from MetricName */
@@ -131,7 +131,7 @@ private:
 	FValueVariant MinValue = FValueVariant(TInPlaceType<int64>(), std::numeric_limits<int64>::max());
 
 	/** The network metric to track the min of. */
-	UPROPERTY(Config)
+	UPROPERTY(Config, meta = (PythonReadWrite))
 	FName MetricName;
 
 	/** The default name of this mutator, derived from MetricName */
@@ -160,7 +160,7 @@ private:
 	FValueVariant MaxValue = FValueVariant(TInPlaceType<int64>(), std::numeric_limits<int64>::lowest());
 
 	/** The network metric to track the max of. */
-	UPROPERTY(Config)
+	UPROPERTY(Config, meta = (PythonReadWrite))
 	FName MetricName;
 
 	/** The default name of this mutator, derived from MetricName */
@@ -208,10 +208,10 @@ private:
 	FValueVariant Numerator = FValueVariant(TInPlaceType<int64>(), 0);
 	FValueVariant Denominator = FValueVariant(TInPlaceType<int64>(), 0);
 
-	UPROPERTY(Config)
+	UPROPERTY(Config, meta = (PythonReadWrite))
 	FName NumeratorName;
 
-	UPROPERTY(Config)
+	UPROPERTY(Config, meta = (PythonReadWrite))
 	FName DenominatorName;
 
 	// Auto-generated mutator name, derived from source metrics.

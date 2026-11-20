@@ -355,6 +355,13 @@ public:
 	ENGINE_API virtual bool ShouldReceiveRepNotifiesForObject(UObject* Object) const override;
 	ENGINE_API virtual void ForceNetUpdate(AActor* Actor) override;
 	ENGINE_API virtual bool IsServer() const override;
+
+	/** Always false: a replay driver can process its listeners off the game thread, when it records a replay asynchronously at the end of the frame. */
+	virtual bool CanAddNetworkMetricsListeners() const override
+	{
+		return false;
+	}
+
 	ENGINE_API virtual bool ShouldReplicateFunction(AActor* Actor, UFunction* Function) const override;
 	ENGINE_API virtual bool ShouldReplicateActor(AActor* Actor) const override;
 	ENGINE_API virtual bool ShouldForwardFunction(AActor* Actor, UFunction* Function, void* Parms) const override;

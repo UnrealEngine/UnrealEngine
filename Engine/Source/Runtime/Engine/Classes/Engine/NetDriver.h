@@ -1735,7 +1735,7 @@ public:
 	/**
 	 * Create metrics listeners owned by this driver's metrics database. See UNetworkMetricsDatabase::AddOwnedListeners().
 	 * The database releases them once they're unregistered, for example with GetMetrics()->UnregisterListener(), and stats are collected while it owns any.
-	 * Unlike the ini path, a row whose EnableMode excludes this driver fails the call. Fails once the driver is shutting down.
+	 * Unlike the ini path, a row whose EnableMode excludes this driver fails the call. Fails once the driver is shutting down, and on replay drivers.
 	 *
 	 * @param Configs metrics listeners to add, one new listener per distinct Class in the array.
 	 * @param IntervalSeconds reporting interval the new listeners will use
@@ -1743,6 +1743,18 @@ public:
 	 *         release them at any time.
 	 */
 	ENGINE_API TArray<TWeakObjectPtr<UNetworkMetricsBaseListener>> AddNetworkMetricsListeners(TConstArrayView<FNetworkMetricConfig> Configs, double IntervalSeconds);
+
+	/**
+	 * Returns false when AddNetworkMetricsListeners() refuses: once the driver is shutting down, or if it has no metrics database.
+	 * Subclasses that can process their listeners off the game thread, such as UDemoNetDriver, refuse too.
+	 */
+	ENGINE_API virtual bool CanAddNetworkMetricsListeners() const;
+
+	/**
+	 * The metrics config EnableModes that apply to this driver: the rows AddNetworkMetricsListeners() accepts.
+	 * Uses IsServer(), so on a client it's only correct while a ServerConnection exists; it isn't during InitBase(), for example.
+	 */
+	ENGINE_API UE::Net::ENetworkMetricEnableModeFlags GetRuntimeNetworkMetricEnableModes() const;
 
 	enum class ERemoteFunctionSendPolicy
 	{		
@@ -2132,10 +2144,10 @@ public:
 	
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnNetTokenStoreReady, UNetDriver*);
 
-protected:
 	/** Return true if this driver should update network stats in UpdateNetworkStats(). */
 	ENGINE_API virtual bool ShouldUpdateStats() const;
 
+protected:
 	/** Return true if this driver should register metrics database listeners based on UNetworkMetricsConfig ini configuration. */
 	ENGINE_API virtual bool ShouldRegisterMetricsDatabaseListeners() const;
 

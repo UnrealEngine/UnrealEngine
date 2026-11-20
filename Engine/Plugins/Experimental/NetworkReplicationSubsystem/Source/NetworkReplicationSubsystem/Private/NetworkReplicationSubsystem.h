@@ -1,0 +1,467 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "Containers/Array.h"
+#include "Containers/Map.h"
+#include "Containers/Ticker.h"
+#include "Delegates/IDelegateInstance.h"
+#include "Engine/EngineTypes.h"
+#include "Engine/NetDriver.h"
+#include "Misc/Optional.h"
+#include "Misc/Variant.h"
+#include "Net/NetworkMetricsConfig.h"
+#include "Net/NetworkMetricsDatabase.h"
+#include "StructUtils/InstancedStruct.h"
+#include "Subsystems/EngineSubsystem.h"
+#include "Templates/SubclassOf.h"
+#include "ToolsetCore/ToolsetProvider.h"
+#include "ToolsetCore/ToolsetRegistration.h"
+#include "UObject/NameTypes.h"
+#include "UObject/ObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+
+#include "NetworkReplicationSubsystem.generated.h"
+
+class UWorld;
+struct FNetworkMetricsMutator;
+
+namespace UE::Net::Private::NetworkReplicationSubsystemTests
+{
+	struct FSubsystemTestAccessor;
+}
+
+/** A net driver in the current session. This is only a snapshot of the info at the time it was requested. */
+USTRUCT()
+struct FNetDriverInfo
+{
+	GENERATED_BODY()
+
+	/** World of the engine world context that holds the driver. Null while the context has no world, such as for a pending connection's driver at startup. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TWeakObjectPtr<UWorld> World;
+
+	/** Name the driver was created with, e.g. GameNetDriver. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FName NetDriverName;
+
+	/** Net driver definition the driver was created from. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FName NetDriverDefinition;
+
+	/** Type of the world, e.g. PIE or Game. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TEnumAsByte<EWorldType::Type> WorldType = EWorldType::None;
+
+	/** PIE instance of the world context, or INDEX_NONE outside PIE. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 PIEInstance = INDEX_NONE;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsServer = false;
+
+	/** Whether the driver replicates with Iris. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bUsesIris = false;
+
+	/**
+	 * Replay (demo) drivers don't accept runtime listeners or sampling. They can process listeners and update metrics
+	 * off the game thread (client replay recording with demo.ClientRecordAsyncEndOfFrame), and UNetworkMetricsDatabase only locks in
+	 * builds with UE_SUPPORT_PARALLEL_IRIS, so their metrics and listeners can only be read in those builds.
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsReplayDriver = false;
+
+	/** Client connections on a server, 1 or 0 on a client depending on whether it has a server connection. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 NumConnections = 0;
+
+	/** Whether the metrics updated every StatPeriod (InRate, OutRate, Ping, ...) are being collected, from any source. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bCollectingNetStats = false;
+
+	/**
+	 * Whether this driver updates the StatPeriod metrics at all (only GameNetDriver does by default). Says nothing about whether
+	 * they're being collected; see bCollectingNetStats.
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bUpdatesStatPeriodMetrics = false;
+};
+
+/** The value of a metric or a mutator. */
+USTRUCT()
+struct FNetworkMetricValue
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FName Name;
+
+	/**
+	 * Int64 or Float, matching the metric's type in the metrics database. In Python, read it with value.get_value().
+	 * Over MCP an Int64 is written as an exact JSON integer, but a client that parses JSON numbers as doubles reads values above 2^53 inexactly.
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	FVariant Value;
+};
+
+/** What SampleMetrics measured over its window. */
+USTRUCT()
+struct FNetworkMetricsSampleResult
+{
+	GENERATED_BODY()
+
+	/** The requested metrics' values on the window's last frame, in the requested order. These are readings, not aggregates. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FNetworkMetricValue> Metrics;
+
+	/** One value per requested mutator, in the requested order, named by the mutator and aggregated over the whole window. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FNetworkMetricValue> Mutators;
+
+	/** The window's actual length on the world's real-time clock. */
+	UPROPERTY(meta = (PythonReadOnly))
+	double ElapsedSeconds = 0.0;
+
+	/** Number of frames the driver processed metrics on during the window. Fewer than expected means the driver stopped processing them for a while. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 NumFrames = 0;
+
+	/** How many times the StatPeriod metrics (InRate, Ping, ...) were updated during the window. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 NumStatPeriodUpdatesInWindow = 0;
+};
+
+/** A metrics listener registered with a driver's metrics database. */
+USTRUCT()
+struct FNetworkMetricsListenerInfo
+{
+	GENERATED_BODY()
+
+	/** The listener. RemoveMetricsListener takes it to remove a runtime listener. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<UNetworkMetricsBaseListener> Listener;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TSubclassOf<UNetworkMetricsBaseListener> Class;
+
+	/** Seconds between the listener's reports. 0 reports every frame. */
+	UPROPERTY(meta = (PythonReadOnly))
+	double IntervalSeconds = 0.0;
+
+	/** Whether the listener was added at runtime, for example by AddMetricsListeners, and so can be removed. Ini and Stats listeners can't. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsRuntime = false;
+
+	/** The listener's metrics, then its mutators, one config per metric or mutator. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FNetworkMetricConfig> Configs;
+};
+
+/** Completes with what a SampleMetrics call measured, or with an error if the sample couldn't finish. */
+UCLASS(NotBlueprintType)
+class UNetworkMetricsSampleAsyncResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	/** What was measured. Set once the result completes without an error. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FNetworkMetricsSampleResult Value;
+
+	bool SetValue(const FNetworkMetricsSampleResult& InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(FNetworkMetricsSampleResult(InValue), Value);
+	}
+};
+
+/**
+ * The listener behind one SampleMetrics call. The database processes its mutators every frame, and they're only reset when the
+ * window starts, so they aggregate over the whole window. Its interval is 0, so Report() runs on every frame the driver processes metrics on.
+ */
+UCLASS(Transient)
+class UNetworkMetricsSamplingListener : public UNetworkMetricsBaseListener
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Report(const UE::Net::FNetworkMetricSnapshot& Snapshot) override
+	{
+		++NumFrames;
+
+		// Read during the driver's flush, before any driver resets its per-frame counters.
+		LastSnapshot = Snapshot;
+	}
+
+	/** A metric's value on the last frame the listener was reported to, or unset if it hasn't been reported that metric. */
+	TOptional<UE::Net::FNetworkMetricValueVariant> GetLastReportedValue(FName MetricName) const
+	{
+		if (const UE::Net::FNetworkMetric<int64>* IntMetric = LastSnapshot.MetricInts.FindByPredicate([MetricName](const UE::Net::FNetworkMetric<int64>& Metric) { return Metric.Name == MetricName; }))
+		{
+			return UE::Net::FNetworkMetricValueVariant(TInPlaceType<int64>(), IntMetric->Value);
+		}
+
+		if (const UE::Net::FNetworkMetric<float>* FloatMetric = LastSnapshot.MetricFloats.FindByPredicate([MetricName](const UE::Net::FNetworkMetric<float>& Metric) { return Metric.Name == MetricName; }))
+		{
+			return UE::Net::FNetworkMetricValueVariant(TInPlaceType<float>(), FloatMetric->Value);
+		}
+
+		return {};
+	}
+
+	int32 GetNumFrames() const
+	{
+		return NumFrames;
+	}
+
+	/** Clears the frames and mutator values measured so far, when the sample's window starts. */
+	void RestartWindow()
+	{
+		NumFrames = 0;
+		LastSnapshot.Reset();
+		ResetMutators();
+	}
+
+private:
+	int32 NumFrames = 0;
+
+	UE::Net::FNetworkMetricSnapshot LastSnapshot;
+};
+
+/** A SampleMetrics call that hasn't finished. */
+USTRUCT()
+struct FNetworkMetricsPendingSample
+{
+	GENERATED_BODY()
+
+	int32 Id = 0;
+
+	/** Compared by object, so a replacement driver with the same name can't make the sample look valid. */
+	TWeakObjectPtr<UNetDriver> NetDriver;
+
+	TWeakObjectPtr<UWorld> World;
+
+	/** Held strongly, so its mutators can still be read after the database releases it. */
+	UPROPERTY()
+	TObjectPtr<UNetworkMetricsSamplingListener> Listener;
+
+	UPROPERTY()
+	TObjectPtr<UNetworkMetricsSampleAsyncResult> Result;
+
+	TArray<FName> MetricNames;
+
+	double StartTimeSeconds = 0.0;
+
+	/** Set at the first tick end of the sample's world after the request, where the window starts. */
+	bool bWindowStarted = false;
+
+	double DurationSeconds = 0.0;
+	int64 StartNumStatPeriodUpdates = 0;
+
+	/** Set by FinishSample, so a completion callback that re-enters can't finish it twice. */
+	bool bFinishing = false;
+};
+
+/**
+ * Networking tools also exposed to script and AI. Lists the net drivers in the session, provides access to their metrics.
+ *
+ * Metrics access:
+ * Start with ListNetDrivers, then pass a driver's World and NetDriverName to the other tools. Read current values with GetMetrics, or
+ * aggregate them over a time window with SampleMetrics. The StatPeriod metrics (InRate, Ping, ...) only update while stats are
+ * collected on the driver, which a SampleMetrics call or a listener from AddMetricsListeners turns on while it runs.
+ */
+UCLASS()
+class UNetworkReplicationSubsystem : public UEngineSubsystem, public IToolsetProvider
+{
+	GENERATED_BODY()
+
+public:
+	// USubsystem
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+
+	// IToolsetProvider
+	virtual bool UsesInstanceDispatch() const override
+	{
+		return true;
+	}
+	virtual UObject* ResolveToolDispatchTarget() const override;
+
+	/**
+	 * Lists every net driver in every engine world context, including beacon and replay drivers. A driver whose context has no world
+	 * yet is listed with a null World, and the other functions can't use it until its world exists.
+	 */
+	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "Networking")
+	TArray<FNetDriverInfo> ListNetDrivers() const;
+
+	/**
+	 * Lists every metric in a driver's metrics database with its latest stored value, sorted by name.
+	 * A value can be an initial zero or left over from earlier collection: StatPeriod metrics only update while bCollectingNetStats
+	 * is set, and the NumStatPeriodUpdates metric counts their updates.
+	 * Commonly used metrics:
+	 *   InPacketsPerFrame, OutPacketsPerFrame, InLostPacketsFoundPerFrame, OutLostPacketsFoundPerFrame: counts for the driver's last
+	 *     frame, updated every frame. Off in builds without STATS (e.g. Test clients) unless bCollectingNetStats is set.
+	 *   InRate, OutRate: bytes per second. InPackets, OutPackets: packets per second. Averaged over the last StatPeriod.
+	 *   InPacketsLost, OutPacketsLost: loss over the last StatPeriod, as a truncated integer percentage.
+	 *   Ping: milliseconds, on clients only.
+	 *   StatPeriod metrics update once per StatPeriod (1 s by default), only while bCollectingNetStats is set, and only on drivers
+	 *   with bUpdatesStatPeriodMetrics.
+	 * @param World World from ListNetDrivers.
+	 * @param NetDriverName Driver name from ListNetDrivers. None means GameNetDriver.
+	 */
+	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "Networking")
+	TArray<FNetworkMetricValue> ListMetrics(UWorld* World, FName NetDriverName) const;
+
+	/**
+	 * Reads the latest stored values of some of a driver's metrics, in the requested order. Fails if any name is unknown.
+	 * See ListMetrics for the common metrics' units and how often they update.
+	 * @param World World from ListNetDrivers.
+	 * @param NetDriverName Driver name from ListNetDrivers. None means GameNetDriver.
+	 * @param MetricNames Metrics to read, from ListMetrics.
+	 */
+	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "Networking")
+	TArray<FNetworkMetricValue> GetMetrics(UWorld* World, FName NetDriverName, const TArray<FName>& MetricNames) const;
+
+	/**
+	 * Returns one default instance of every loaded mutator type, sorted by type name, to copy and configure for AddMetricsListeners or
+	 * SampleMetrics. Over MCP each one carries its _structType and every config field. Only loaded types are listed, and the
+	 * abstract base type isn't.
+	 * A mutator aggregates one or more metrics over the frames it's processed on (an average, a ratio, ...) and reports one value under
+	 * its name. Copy a template, keeping its _structType, and edit its fields. Set NameOverride when two mutators' names collide.
+	 * For packet loss, use InPacketLoss on the receiving driver and OutPacketLoss on the sending one.
+	 */
+	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "Networking")
+	TArray<TInstancedStruct<FNetworkMetricsMutator>> GetMetricsMutatorTemplates() const;
+
+	/**
+	 * Adds metrics listeners to a driver, one per distinct listener class in Configs, each reporting every IntervalSeconds.
+	 * Fails as a whole, adding nothing, if any row is invalid. Unlike ini config, a row whose EnableMode excludes this driver is an
+	 * error rather than skipped. Stats are collected on the driver while it has runtime listeners.
+	 * @param World World from ListNetDrivers.
+	 * @param NetDriverName Driver name from ListNetDrivers. None means GameNetDriver.
+	 * @param Configs Rows that each give a metric, a mutator or both, and a loaded, concrete listener class such as NetworkMetricsLog.
+	 * @param IntervalSeconds Seconds between reports. 0 reports every frame.
+	 * @return The new listeners, to pass to RemoveMetricsListener.
+	 */
+	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Write"), Category = "Networking")
+	TArray<UNetworkMetricsBaseListener*> AddMetricsListeners(UWorld* World, FName NetDriverName, const TArray<FNetworkMetricConfig>& Configs, float IntervalSeconds);
+
+	/**
+	 * Removes a runtime listener, such as one added by AddMetricsListeners. Ini and Stats listeners, and sampling listeners, can't be removed.
+	 * @param Listener Listener from AddMetricsListeners, or one ListMetricsListeners reports with bIsRuntime.
+	 */
+	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Write"), Category = "Networking")
+	void RemoveMetricsListener(UNetworkMetricsBaseListener* Listener);
+
+	/**
+	 * Lists every listener registered with a driver's metrics database (ini, Stats and runtime listeners), except the listeners
+	 * behind SampleMetrics calls.
+	 * On a replay driver, mutator rows are left out, since its listeners can be processed off the game thread.
+	 * @param World World from ListNetDrivers.
+	 * @param NetDriverName Driver name from ListNetDrivers. None means GameNetDriver.
+	 */
+	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "Networking")
+	TArray<FNetworkMetricsListenerInfo> ListMetricsListeners(UWorld* World, FName NetDriverName) const;
+
+	/**
+	 * Samples a driver's metrics for DurationSeconds of the world's real time, then completes with the metrics' final values and each
+	 * mutator's value aggregated over the window. The window starts at the world's first tick end after the call, since the world's
+	 * clock only advances once per tick. Concurrent samples don't affect each other. Stats are collected on the driver
+	 * while it's sampled.
+	 * Completes with an error if the driver shuts down or is replaced, the world is cleaned up, the call is cancelled over MCP, or the
+	 * driver processed no frames. Cancelling a Python await doesn't stop the sample; it still runs to the end.
+	 * Never returns null. Every failure is reported through the result.
+	 * @param World World from ListNetDrivers.
+	 * @param NetDriverName Driver name from ListNetDrivers. None means GameNetDriver.
+	 * @param MetricNames Metrics to read at the end of the window, from ListMetrics.
+	 * @param Mutators Mutators to aggregate over the window: copies of templates from GetMetricsMutatorTemplates, with their fields
+	 *        edited. Each needs a name unique within the call; set NameOverride to tell two of the same type apart. For packet loss,
+	 *        sample InPacketLoss on the receiving driver and OutPacketLoss on the sending one.
+	 * @param DurationSeconds Length of the window.
+	 */
+	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Write"), Category = "Networking")
+	UNetworkMetricsSampleAsyncResult* SampleMetrics(UWorld* World, FName NetDriverName, const TArray<FName>& MetricNames,
+		const TArray<TInstancedStruct<FNetworkMetricsMutator>>& Mutators, float DurationSeconds);
+
+private:
+	friend struct UE::Net::Private::NetworkReplicationSubsystemTests::FSubsystemTestAccessor;
+
+	/** Which listener classes a request's rows may use. */
+	enum class ERequestListenerClasses : uint8
+	{
+		/** Concrete listener classes other than Stats and sampling listeners, for AddMetricsListeners. */
+		Runtime,
+		/** Only UNetworkMetricsSamplingListener, for SampleMetrics. */
+		Sampling,
+	};
+
+	/** Finds an active driver by world and name, or sets OutError and returns null. */
+	UNetDriver* ResolveNetDriver(UWorld* World, FName NetDriverName, FString& OutError) const;
+
+	/** ResolveNetDriver for the synchronous tools: raises a script error and returns null if there's no such driver. */
+	UNetDriver* ResolveNetDriverOrRaiseError(UWorld* World, FName NetDriverName) const;
+
+	/**
+	 * For the read tools: resolves the driver and returns its metrics database, or raises a script error and returns null if there's
+	 * no such driver, its metrics can't be read safely, or it has no database. OutDriver is set whenever the driver resolves.
+	 */
+	const UNetworkMetricsDatabase* ResolveReadableMetricsOrRaiseError(UWorld* World, FName NetDriverName, UNetDriver*& OutDriver) const;
+
+	/**
+	 * Checks that a request's rows can be added to the driver, before anything is allocated, and resets each row's mutator so names
+	 * cached from earlier use are regenerated. The rows must be the caller's own copies. Sets OutError and returns false on the first problem.
+	 */
+	bool ValidateRequest(UNetDriver& Driver, TArray<FNetworkMetricConfig>& InOutRows, ERequestListenerClasses ListenerClasses, FString& OutError) const;
+
+	/** Returns the index of a pending sample, or INDEX_NONE. */
+	int32 FindPendingSample(int32 SampleId) const;
+
+	/** The IDs of every pending sample, in the order they were requested. Taken before callbacks that may start or finish samples. */
+	TArray<int32> GetPendingSampleIds() const;
+
+	/** The IDs of World's pending samples, in the order they were requested. */
+	TArray<int32> GetPendingSampleIdsInWorld(const UWorld* World) const;
+
+	/** Ends a sample: reads its result if Error is empty, unregisters its listener and completes its result. Does nothing if it's already ending. */
+	void FinishSample(int32 SampleId, const FString& Error);
+
+	/** Binds OnWorldTickEnd and the core ticker while any sample is pending, and unbinds them otherwise. */
+	void UpdatePendingSampleBindings();
+
+	/** Unbinds OnWorldTickEnd and the core ticker, if they're bound. */
+	void UnbindPendingSampleTicks();
+
+	/** Binds OnWorldCleanup if it isn't already. */
+	void BindWorldDelegates();
+
+	/**
+	 * Finishes a sample with an error if its driver shut down or was replaced, its listener was unregistered, or it was cancelled.
+	 * Returns the sample if it's still running, or null if it has ended, now or before. The pointer is invalidated when PendingSamples changes.
+	 */
+	FNetworkMetricsPendingSample* FinishSampleIfEnded(int32 SampleId);
+
+	/** Finishes the ticking world's samples that are due or have ended. */
+	void HandleWorldTickEnd(UWorld* World, ELevelTick TickType, float DeltaSeconds);
+
+	/** Finishes samples that have ended, every engine frame, so they finish even while their world isn't ticking. */
+	bool HandleCoreTick(float DeltaSeconds);
+
+	/** Finishes the world's samples with an error. SampleMetrics refuses new ones while the world is being cleaned up. */
+	void HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
+
+	UPROPERTY()
+	TArray<FNetworkMetricsPendingSample> PendingSamples;
+
+	int32 NextSampleId = 1;
+
+	FDelegateHandle WorldTickEndHandle;
+	FDelegateHandle WorldCleanupHandle;
+	FTSTicker::FDelegateHandle CoreTickerHandle;
+
+	/** Set by Deinitialize. New samples are refused from then on. */
+	bool bTearingDown = false;
+
+	/** Set only outside Shipping, so the tools can't be reached over MCP in Shipping builds. */
+	TOptional<UE::Toolset::FToolsetRegistration> ToolsetRegistration;
+};
