@@ -9,12 +9,17 @@
 #include "HolePunch/UnrealCanvasPunchStill.h"
 #include "UnrealCanvasViewportSharedOutput.h"
 
+#include "CodecTypeFormat.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Editor.h"
 #include "HAL/PlatformTime.h"
+#include "IElectraCodecFactory.h"
+#include "IElectraCodecFactoryModule.h"
 #include "IImageWrapperModule.h"
+#include "Misc/FrameRate.h"
 #include "Misc/Paths.h"
+#include "Misc/Variant.h"
 #include "Modules/ModuleManager.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
@@ -821,6 +826,35 @@ FString UUnrealCanvasHolePunchBinding::GetViewExtensions()
 		}
 	}
 	return TEXT("[") + FString::Join(Entries, TEXT(",")) + TEXT("]");
+}
+
+FString UUnrealCanvasHolePunchBinding::GetVideoDecoders()
+{
+	IElectraCodecFactoryModule* CodecFactory = FModuleManager::Get().GetModulePtr<IElectraCodecFactoryModule>(TEXT("ElectraCodecFactory"));
+	if (!CodecFactory)
+	{
+		return TEXT("null");
+	}
+
+	// What the video generators deliver: H.264 High profile, 1080p30. The
+	// platform decoders match on the sample entry, profile, level, size and
+	// rate, never on codec-specific data, so none is given.
+	Electra::FCodecTypeFormat::FVideo Video;
+	Video.Width = 1920;
+	Video.Height = 1080;
+	Video.FrameRate = FFrameRate(30, 1);
+	Video.Profile.Profile = 100;
+	Video.Profile.Level = 40;
+	Electra::FCodecTypeFormat H264;
+	H264.Type = Electra::FCodecTypeFormat::EType::Video;
+	H264.FourCC = (uint32('a') << 24) | (uint32('v') << 16) | (uint32('c') << 8) | uint32('1');
+	H264.Properties.Set<Electra::FCodecTypeFormat::FVideo>(Video);
+
+	TMap<FString, FVariant> FormatInfo;
+	const bool bDecodesH264 = CodecFactory->GetBestDecoderFactoryForFormat(FormatInfo, H264, TMap<FString, FVariant>()).IsValid();
+	UE_CLOGF(!bDecodesH264, LogUnrealCanvasHolePunch, Warning,
+		"Electra has no H.264 decoder, so the punch cannot play generated videos. On Linux the editor needs libav (Engine/Source/ThirdParty/libav/README).");
+	return bDecodesH264 ? TEXT("[\"h264\"]") : TEXT("[]");
 }
 
 FString UUnrealCanvasHolePunchBinding::GetPunchFeatures()
