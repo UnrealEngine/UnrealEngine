@@ -19,6 +19,7 @@
 #include "IO/IoDispatcher.h"
 #include "Serialization/PackageStore.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/Optional.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
 #include "PackageStoreWriter.h"
@@ -193,6 +194,10 @@ public:
 	IOSTOREUTILITIES_API virtual TFuture<FCbObject> WriteMPCookMessageForPackage(FName PackageName) override;
 	IOSTOREUTILITIES_API virtual bool TryReadMPCookMessageForPackage(FName PackageName, FCbObjectView Message) override;
 	IOSTOREUTILITIES_API virtual void AppendOp(FName KeyName, FCbObject Payload) override;
+	/** Package-store shader dependencies from the authoritative package save. An empty array clears them. */
+	IOSTOREUTILITIES_API void SetPackageShaderMapHashes(FName PackageName, TArray<FShaderHash>&& Hashes);
+	/** Append a cook artifact or retirement with retained references and ready bodies where needed. */
+	IOSTOREUTILITIES_API TIoStatusOr<uint64> AppendOp(FCbPackage OpEntry);
 
 	virtual TMap<FName, TRefCountPtr<FPackageHashes>>& GetPackageHashes() override
 	{
@@ -235,6 +240,7 @@ private:
 
 		FName PackageName;
 		TArray<FPackageDataEntry> PackageData;
+		TOptional<TArray<FShaderHash>> ShaderMapHashes;
 		/** Stores info about the IoChunk (.ubulk/.upntl/.m.ubulk) */
 		TArray<FBulkDataEntry> BulkData;
 		/** Stores info about each bulkdata payload in the Iochunks */

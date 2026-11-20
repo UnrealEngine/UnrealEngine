@@ -835,6 +835,10 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 			int64 PinnedFilesSize = 0;
 			if (SubChunkIndex == 0 && PakChunkMaxChunkSize > 0)
 			{
+				for (const TSharedRef<IChunkDataGenerator>& ChunkDataGenerator : ChunkDataGenerators)
+				{
+					PinnedFilesSize += ChunkDataGenerator->GetAdditionalGeneratedBytes(PakchunkIndex, TargetPlatform);
+				}
 				for (int32 Index = NumPackageFilenames; Index < ChunkFilenames.Num(); ++Index)
 				{
 					const FString PinnedFilename = FPaths::ConvertRelativePathToFull(ChunkFilenames[Index].Replace(TEXT("[Platform]"), *Platform));

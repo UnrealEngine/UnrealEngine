@@ -43,8 +43,8 @@ public:
 		TConstArrayView<FUtf8String> InInlineAttachmentKeysToRetain = {},
 		TConstArrayView<FUtf8String> InOpKeysToRetain = {});
 
-	FIoStatus LoadManifest(const TCHAR* ManifestFilename);
-	IOSTOREUTILITIES_API FIoStatus LoadProjectStore(const TCHAR* ProjectStoreFilename);
+	FIoStatus LoadManifest(const TCHAR* ManifestFilename, FCbObject* OutLoadedOplog = nullptr);
+	IOSTOREUTILITIES_API FIoStatus LoadProjectStore(const TCHAR* ProjectStoreFilename, FCbObject* OutLoadedOplog = nullptr);
 
 	IOSTOREUTILITIES_API FIoChunkId GetChunkIdFromFileName(const FString& Filename) const;
 	IOSTOREUTILITIES_API const FChunkInfo* GetChunkInfoFromChunkId(const FIoChunkId& ChunkId) const;

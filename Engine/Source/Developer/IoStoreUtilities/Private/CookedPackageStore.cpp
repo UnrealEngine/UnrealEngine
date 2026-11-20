@@ -38,8 +38,12 @@ FCookedPackageStore::FCookedPackageStore(
 	}
 }
 
-FIoStatus FCookedPackageStore::LoadManifest(const TCHAR* ManifestFilename)
+FIoStatus FCookedPackageStore::LoadManifest(const TCHAR* ManifestFilename, FCbObject* OutLoadedOplog)
 {
+	if (OutLoadedOplog)
+	{
+		*OutLoadedOplog = FCbObject();
+	}
 	COOKEDPACKAGESTORE_CPU_SCOPE(LoadCookedPackageStoreManifest);
 	double StartTime = FPlatformTime::Seconds();
 
@@ -89,12 +93,20 @@ FIoStatus FCookedPackageStore::LoadManifest(const TCHAR* ManifestFilename)
 	TryLoadReferencesOfUncooked(OplogObject);
 	TryLoadRetainedOps(OplogObject);
 	LoadChunkHashes();
+	if (OutLoadedOplog)
+	{
+		*OutLoadedOplog = MoveTemp(OplogObject);
+	}
 
 	return FIoStatus::Ok;
 }
 
-FIoStatus FCookedPackageStore::LoadProjectStore(const TCHAR* ProjectStoreFilename)
+FIoStatus FCookedPackageStore::LoadProjectStore(const TCHAR* ProjectStoreFilename, FCbObject* OutLoadedOplog)
 {
+	if (OutLoadedOplog)
+	{
+		*OutLoadedOplog = FCbObject();
+	}
 	COOKEDPACKAGESTORE_CPU_SCOPE(LoadCookedProjectStore);
 	double StartTime = FPlatformTime::Seconds();
 
@@ -124,6 +136,10 @@ FIoStatus FCookedPackageStore::LoadProjectStore(const TCHAR* ProjectStoreFilenam
 	TryLoadReferencesOfUncooked(OplogObject);
 	TryLoadRetainedOps(OplogObject);
 	LoadChunkHashes();
+	if (OutLoadedOplog)
+	{
+		*OutLoadedOplog = MoveTemp(OplogObject);
+	}
 
 	return FIoStatus::Ok;
 }

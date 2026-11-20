@@ -80,6 +80,8 @@ public:
 	UE_API bool TryGetOplogGroupBase(FStringView InProjectId, FStringView InGroupOplogId, FString& OutBaseOplogId);
 
 	UE_API void InitializeReadOnly(FStringView InProjectId, FStringView InOplogId);
+	/** Nonfatal initialization for callers that can report source-selection errors. */
+	IOSTOREUTILITIES_API FIoStatus TryInitializeReadOnly(FStringView InProjectId, FStringView InOplogId);
 
 	UE_API bool IsConnected() const;
 
@@ -87,6 +89,8 @@ public:
 	UE_API TIoStatusOr<uint64> EndBuildPass(FCbPackage OpEntry);
 
 	UE_API TIoStatusOr<uint64> AppendOp(FCbPackage OpEntry);
+	/** Append an op whose body directly retains attachments that may already exist in destination CAS. */
+	TIoStatusOr<uint64> AppendOpWithRetainedAttachments(FCbPackage OpEntry);
 
 	UE_API TIoStatusOr<uint64> GetChunkSize(const FIoChunkId& Id);
 	UE_API TIoStatusOr<FIoBuffer> ReadChunk(const FIoChunkId& Id, uint64 Offset = 0, uint64 Size = ~0ull);
@@ -105,6 +109,8 @@ public:
 
 	UE_API TFuture<TIoStatusOr<FCbObject>> GetProjectInfo();
 	UE_API TFuture<TIoStatusOr<FCbObject>> GetOplog(bool bTrimByReferencedset = true);
+	/** FieldFilter is a comma-separated allowlist of URI-safe top-level field names. Empty returns all fields. */
+	UE_API TFuture<TIoStatusOr<FCbObject>> GetOplog(bool bTrimByReferencedSet, FStringView FieldFilter);
 	UE_API TFuture<TArray<TIoStatusOr<FCbObject>>> GetOplogEntries(FStringView TargetProject, FStringView TargetOplog, TArray<FString> EntryKeys);
 	UE_API TFuture<TIoStatusOr<FCbObject>> GetFiles();
 	UE_API TFuture<TIoStatusOr<FCbObject>> GetChunkInfos();
@@ -113,6 +119,7 @@ public:
 	static UE_API const UTF8CHAR* FindAttachmentId(FUtf8StringView AttachmentText);
 
 private:
+	TIoStatusOr<uint64> AppendOpInternal(FCbPackage OpEntry, bool bReferenceAware);
 	TIoStatusOr<FIoBuffer> ReadOpLogUri(FStringBuilderBase& ChunkUri, uint64 Offset = 0, uint64 Size = ~0ull);
 	bool Download(Zen::FZenHttpRequest& Request, FStringView Uri, TArray64<uint8>* Buffer, Zen::EContentType AcceptType);
 	bool Post(Zen::FZenHttpRequest& Request, FStringView Uri, FCbObjectView Obj);

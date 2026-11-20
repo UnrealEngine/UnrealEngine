@@ -1146,6 +1146,10 @@ protected:
 
 private:
 
+	/** Consume an already-read packed library header without another dispatcher request. */
+	static FIoStoreShaderCodeArchive* CreateFromHeader(EShaderPlatform InPlatform, const FString& InLibraryName, FIoDispatcher& InIoDispatcher, FMemoryView HeaderBytes);
+	friend FRHIShaderLibrary* CreateShaderCodeArchiveFromChunk(EShaderPlatform, const FString&, FIoDispatcher&, bool);
+
 	static FCreateIoStoreShaderCodeArchiveDelegate IoStoreShaderCodeArchiveFactory;
 
 	/** Preloads a given shader group. */

@@ -155,6 +155,9 @@ public:
 
 	// --- Bytecode database public API (hides FShaderBytecodeDatabase from extensions) ---
 
+	/** Refresh database-only rows, shader indices and sizes; preserve SHK/material data and clear extension results. Metadata only. */
+	SHADERAUDITCORE_API void RefreshBytecodeStats();
+
 	/** Broadcast after bytecode rows and platform hashes are refreshed, so existing views can rebuild their indices. */
 	FSimpleMulticastDelegate OnBytecodeChanged;
 

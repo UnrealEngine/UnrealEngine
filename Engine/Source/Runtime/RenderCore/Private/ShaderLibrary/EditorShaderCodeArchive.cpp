@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "ShaderLibrary/EditorShaderCodeArchive.h"
+#include "ShaderLibrary/ShaderLibraryCookData.h"
 
 #if WITH_EDITORONLY_DATA
 
@@ -413,8 +414,61 @@ void FEditorShaderCodeArchive::CopyToArchiveAndClear(FSerializedShaderArchive& T
 	bHasCopiedAndCleared = true;
 }
 
+struct FEditorShaderCodeArchive::FSourceShaderCode
+{
+	FMemoryView View;
+	FSharedBuffer Owner;
+	bool bMissing = false;
+	bool bCorrupt = false;
+};
+
 bool FEditorShaderCodeArchive::AppendFromArchive(
 	const FSerializedShaderArchive& SourceArchive, TConstArrayView64<uint8> SourceFlatShaderCode, ECookShaderLibrarySource CookSource, FShaderCodeStats* OutCodeStats)
+{
+	return AppendFromArchiveImpl(SourceArchive, CookSource, OutCodeStats,
+		[SourceFlatShaderCode, &SourceArchive](int32 SourceIndex) -> FSourceShaderCode
+		{
+			FSourceShaderCode Result;
+			const FShaderCodeEntry& Entry = SourceArchive.ShaderEntries[SourceIndex];
+			if (Entry.Offset == INDEX_NONE)
+			{
+				Result.bMissing = true;
+			}
+			else if (Entry.Offset > static_cast<uint64>(SourceFlatShaderCode.Num()) ||
+				Entry.Size > static_cast<uint64>(SourceFlatShaderCode.Num()) - Entry.Offset)
+			{
+				Result.bCorrupt = true;
+			}
+			else
+			{
+				Result.View = FMemoryView(SourceFlatShaderCode.GetData() + Entry.Offset, Entry.Size);
+			}
+			return Result;
+		});
+}
+
+bool FEditorShaderCodeArchive::AppendFromArchive(
+	const FSerializedShaderArchive& SourceArchive, TConstArrayView<FSharedBuffer> SourceCode, ECookShaderLibrarySource CookSource, FShaderCodeStats* OutCodeStats)
+{
+	if (SourceCode.Num() != SourceArchive.GetNumShaders())
+	{
+		return false;
+	}
+	return AppendFromArchiveImpl(SourceArchive, CookSource, OutCodeStats,
+		[SourceCode, &SourceArchive](int32 SourceIndex) -> FSourceShaderCode
+		{
+			FSourceShaderCode Result;
+			Result.Owner = SourceCode[SourceIndex];
+			Result.View = Result.Owner.GetView();
+			Result.bMissing = !Result.Owner;
+			Result.bCorrupt = Result.Owner && Result.Owner.GetSize() != SourceArchive.ShaderEntries[SourceIndex].Size;
+			return Result;
+		});
+}
+
+bool FEditorShaderCodeArchive::AppendFromArchiveImpl(
+	const FSerializedShaderArchive& SourceArchive, ECookShaderLibrarySource CookSource,
+	FShaderCodeStats* OutCodeStats, TFunctionRef<FSourceShaderCode(int32)> GetSourceCode)
 {
 	bool bOk = true;
 	FSerializedShaderArchive& TargetArchive = this->SerializedShaders;
@@ -449,10 +503,10 @@ bool FEditorShaderCodeArchive::AppendFromArchive(
 			// Verify the existing shader with the same hash has identical bytecode.
 			// Guard against empty target (possible after CopyToArchiveAndClear) and missing source.
 			FMemoryView ExistingView = TargetShaderCodes[TargetShaderIndex].GetView();
-			if (ExistingView.GetSize() > 0 && SourceShaderEntry.Offset != INDEX_NONE
-				&& SourceShaderEntry.Offset + SourceShaderEntry.Size <= static_cast<uint64>(SourceFlatShaderCode.Num()))
+			FSourceShaderCode Incoming = GetSourceCode(SourceShaderIndex);
+			if (!ExistingView.IsEmpty() && !Incoming.bMissing && !Incoming.bCorrupt)
 			{
-				FMemoryView IncomingView(SourceFlatShaderCode.GetData() + SourceShaderEntry.Offset, SourceShaderEntry.Size);
+				FMemoryView IncomingView = Incoming.View;
 				if (!ExistingView.EqualBytes(IncomingView))
 				{
 					const FShaderCodeEntry& TargetEntry = TargetArchive.ShaderEntries[TargetShaderIndex];
@@ -474,28 +528,24 @@ bool FEditorShaderCodeArchive::AppendFromArchive(
 		TargetShaderEntry = SourceShaderEntry;
 		TargetShaderEntry.Offset = 0;
 
-		if (SourceShaderEntry.Offset == INDEX_NONE)
+		FSourceShaderCode Incoming = GetSourceCode(SourceShaderIndex);
+		if (Incoming.bMissing || Incoming.bCorrupt || Incoming.View.GetSize() != SourceShaderEntry.Size)
 		{
-			UE_LOGF(LogShaderLibrary, Error, "ShaderMapLibrary transfer received from a remote machine has incomplete record for Shader %ls. "
-				"The remote machine thought this machine already had the shader and did not send the ShaderCode for the Shader, but the shader is not found. "
-				"The ShaderMaps using the shader will be corrupt.",
-				*SourceShaderHash.ToString());
+			UE_LOGF(LogShaderLibrary, Error,
+				"ShaderMapLibrary merge received %ls code for Shader %ls",
+				Incoming.bMissing ? TEXT("missing") : TEXT("invalid"), *SourceShaderHash.ToString());
 			bOk = false;
 			TargetShaderEntry.Size = 0;
+			TargetShaderCodes.AddDefaulted(); // Keep index alignment on a failed transfer.
 		}
-		else if (SourceShaderEntry.Offset + SourceShaderEntry.Size > static_cast<uint64>(SourceFlatShaderCode.Num()))
+		else if (Incoming.Owner)
 		{
-			UE_LOGF(LogShaderLibrary, Error, "ShaderMapLibrary transfer received from a remote machine has corrupt record for Shader %ls. "
-				"The (Offset, Size) specified by the ShaderEntry does not fit in the TransferCode (an array of bytes that should contain the shader code for all transferred shaders. "
-				"The ShaderMaps using the shader will be corrupt.",
-				*SourceShaderHash.ToString());
-			bOk = false;
-			TargetShaderEntry.Size = 0;
+			TargetShaderCodes.Add(MoveTemp(Incoming.Owner));
 		}
 		else
 		{
-			// Copy from source's flat list to the target's separate FSharedBuffer for each shader
-			TargetShaderCodes.Add(FSharedBuffer::Clone(SourceFlatShaderCode.GetData() + SourceShaderEntry.Offset, SourceShaderEntry.Size));
+			// The flat worker transfer remains borrowed and is cloned exactly once on install.
+			TargetShaderCodes.Add(FSharedBuffer::Clone(Incoming.View));
 		}
 	}
 
@@ -703,6 +753,57 @@ int32 FEditorShaderCodeArchive::AddShaderCode(int32 OtherShaderMapIndex, const F
 	return ShaderMapIndex;
 }
 
+int32 MergePreviousShaderMapMetadata(FSerializedShaderArchive& Target,
+	const FSerializedShaderArchive& Source, int32 SourceMapIndex,
+	ShaderCodeArchive::ECookShaderLibrarySource CookSource,
+	TArray<TPair<int32, int32>>& OutInstalledSourceAndTargetShaders, FShaderCodeStats* OutStats)
+{
+	OutInstalledSourceAndTargetShaders.Reset();
+	int32 TargetMapIndex = INDEX_NONE;
+	const FShaderHash& SourceMapHash = Source.ShaderMapHashes[SourceMapIndex];
+	const FShaderMapAssetPaths* SourceAssets = Source.GetShaderMapAssetAssociations().FindShaderMap(SourceMapHash);
+	const bool bIsNew = Target.FindOrAddShaderMapEditor(SourceMapHash, TargetMapIndex, SourceAssets, CookSource);
+	if (!bIsNew)
+	{
+		MergeShaderMapPipelineUsages(Target, TargetMapIndex, Source, SourceMapIndex);
+		return TargetMapIndex; // An existing map already owns its code and types; do not replay them.
+	}
+	if (OutStats)
+	{
+		OutStats->NumShaderMaps++;
+	}
+	const FShaderMapEntry& SourceMap = Source.ShaderMapEntries[SourceMapIndex];
+	FShaderMapEntry& TargetMap = Target.ShaderMapEntries[TargetMapIndex];
+	TargetMap.NumShaders = SourceMap.NumShaders;
+	TargetMap.ShaderIndicesOffset = Target.ShaderIndices.AddZeroed(TargetMap.NumShaders);
+	for (uint32 Slot = 0; Slot < TargetMap.NumShaders; ++Slot)
+	{
+		const int32 SourceShaderIndex = Source.ShaderIndices[SourceMap.ShaderIndicesOffset + Slot];
+		int32 TargetShaderIndex = INDEX_NONE;
+		if (Target.FindOrAddShader(Source.ShaderHashes[SourceShaderIndex], TargetShaderIndex))
+		{
+			Target.ShaderEntries[TargetShaderIndex] = Source.ShaderEntries[SourceShaderIndex];
+			OutInstalledSourceAndTargetShaders.Emplace(SourceShaderIndex, TargetShaderIndex);
+		}
+		Target.AddShaderPipelineUsage(TargetShaderIndex, Source.GetShaderPipelineUsage(SourceShaderIndex));
+		TArray<uint64>& TargetTypes = Target.ShaderTypes[TargetShaderIndex].Data;
+		for (uint64 SourceType : Source.ShaderTypes[SourceShaderIndex].Data)
+		{
+			const int32 TypeIndex = Algo::LowerBound(TargetTypes, SourceType);
+			if (TypeIndex >= TargetTypes.Num() || TargetTypes[TypeIndex] != SourceType)
+			{
+				TargetTypes.Insert(SourceType, TypeIndex);
+				if (OutStats)
+				{
+					OutStats->AddEntry(SourceType, Target.ShaderEntries[TargetShaderIndex].Size);
+				}
+			}
+		}
+		Target.ShaderIndices[TargetMap.ShaderIndicesOffset + Slot] = TargetShaderIndex;
+	}
+	return TargetMapIndex;
+}
+
 int32 FEditorShaderCodeArchive::PrepareAddShaderCode(
 	int32 OtherShaderMapIndex,
 	const FSerializedShaderArchive& OtherShaders,
@@ -710,60 +811,17 @@ int32 FEditorShaderCodeArchive::PrepareAddShaderCode(
 	ECookShaderLibrarySource CookSource,
 	FShaderCodeStats* OutCodeStats)
 {
-	int32 ShaderMapIndex = 0;
-	const FShaderHash& OtherShaderMapHash = OtherShaders.ShaderMapHashes[OtherShaderMapIndex];
-	const FShaderMapAssetPaths* OtherAssets = OtherShaders.GetShaderMapAssetAssociations().FindShaderMap(OtherShaderMapHash);
-	bool bIsNew = SerializedShaders.FindOrAddShaderMapEditor(OtherShaderMapHash, ShaderMapIndex, OtherAssets, CookSource);
-	if (bIsNew)
+	TArray<TPair<int32, int32>> Installed;
+	const int32 ShaderMapIndex = MergePreviousShaderMapMetadata(SerializedShaders, OtherShaders,
+		OtherShaderMapIndex, CookSource, Installed, OutCodeStats);
+	for (const TPair<int32, int32>& Pair : Installed)
 	{
-		if (OutCodeStats)
-		{
-			OutCodeStats->NumShaderMaps++;
-		}
-
-		const FShaderMapEntry& OtherEntry = OtherShaders.ShaderMapEntries[OtherShaderMapIndex];
-		FShaderMapEntry& ShaderMapEntry = SerializedShaders.ShaderMapEntries[ShaderMapIndex];
-		ShaderMapEntry.NumShaders = OtherEntry.NumShaders;
-		ShaderMapEntry.ShaderIndicesOffset = SerializedShaders.ShaderIndices.AddZeroed(ShaderMapEntry.NumShaders);
-
-		for (uint32 i = 0; i < ShaderMapEntry.NumShaders; ++i)
-		{
-			const int32 OtherShaderIndex = OtherShaders.ShaderIndices[OtherEntry.ShaderIndicesOffset + i];
-			int32 ShaderIndex = 0;
-			if (SerializedShaders.FindOrAddShader(OtherShaders.ShaderHashes[OtherShaderIndex], ShaderIndex))
-			{
-				const FShaderCodeEntry& OtherShaderEntry = OtherShaders.ShaderEntries[OtherShaderIndex];
-				SerializedShaders.ShaderEntries[ShaderIndex] = OtherShaderEntry;
-
-				check(ShaderCode.Num() == SerializedShaders.GetNumShaders() - 1);
-
-				// Save information required to read in the old shader code
-				check(OtherShaderEntry.Size > 0);
-				FShaderCodeReadInfo Info{ ShaderCode.Num(), OtherShaderEntry.Offset, OtherShaderEntry.Size };
-				ReadInfo.Add(Info);
-
-				// We will add this old shader code in a separate pass
-				ShaderCode.AddZeroed(1);
-			}
-
-			TArray<uint64>& SerializedShaderTypes = SerializedShaders.ShaderTypes[ShaderIndex].Data;
-			for (uint64 OtherShaderTypeHash : OtherShaders.ShaderTypes[OtherShaderIndex].Data)
-			{
-				const int32 HashIndex = Algo::LowerBound(SerializedShaderTypes, OtherShaderTypeHash);
-				if (HashIndex >= SerializedShaderTypes.Num() || SerializedShaderTypes[HashIndex] != OtherShaderTypeHash)
-				{
-					SerializedShaderTypes.Insert(OtherShaderTypeHash, HashIndex);
-					if (OutCodeStats)
-					{
-						OutCodeStats->AddEntry(OtherShaderTypeHash, SerializedShaders.ShaderEntries[ShaderIndex].Size);
-					}
-				}
-			}
-			SerializedShaders.ShaderIndices[ShaderMapEntry.ShaderIndicesOffset + i] = ShaderIndex;
-		}
+		const FShaderCodeEntry& SourceEntry = OtherShaders.ShaderEntries[Pair.Key];
+		check(SourceEntry.Size > 0 && ShaderCode.Num() == Pair.Value);
+		ReadInfo.Add({ Pair.Value, static_cast<int64>(SourceEntry.Offset), static_cast<int32>(SourceEntry.Size) });
+		ShaderCode.AddZeroed(1);
 	}
-	MergeShaderMapPipelineUsages(SerializedShaders, ShaderMapIndex, OtherShaders, OtherShaderMapIndex);
-	// always mark the shadermap dirty, because it might have gotten new asset associations
+	// Always mark dirty: asset associations may have changed.
 	MarkShaderMapDirty(ShaderMapIndex);
 	return ShaderMapIndex;
 }
@@ -1025,44 +1083,12 @@ bool FEditorShaderCodeArchive::AddExistingShaderCodeLibrary(FString const& Outpu
 #if WITH_EDITOR
 void FEditorShaderCodeArchive::InitializeReferenceTracking()
 {
-	for (TPair<FName, FShaderMapAssetAssociations::FAssociatedAssetData>& Pair
-		: SerializedShaders.GetShaderMapAssetAssociations().ViewAssets())
-	{
-		Pair.Value.bReferencedByOplog = false;
-		Pair.Value.bReferencedByStaging = false;
-	}
+	InitializeShaderLibraryMetadataReferences(SerializedShaders);
 }
 
 void FEditorShaderCodeArchive::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context)
 {
-	using FShaderMapAssetAssociations = FShaderMapAssetAssociations;
-	using FOplogPackageData = UE::Cook::Artifact::FOplogPackageData;
-
-	const TMap<FName, FOplogPackageData>& OplogPackages = Context.GetOplogPackages();
-	FShaderMapAssetAssociations& AssetMap = SerializedShaders.GetShaderMapAssetAssociations();
-
-	for (TPair<FName, FShaderMapAssetAssociations::FAssociatedAssetData>& Pair : AssetMap.ViewAssets())
-	{
-		FName PackageName = Pair.Key;
-		if (PackageName.IsNone())
-		{
-			// NAME_None is used for shader maps that are re-added on every incremental cook. It will not be found in
-			// the list of PackageNames passed in by the cooker, so mark it as referenced by staging and oplog as a
-			// special case so that we keep these globally added shaders for staging.
-			Pair.Value.bReferencedByOplog = true;
-			Pair.Value.bReferencedByStaging = true;
-		}
-		else
-		{
-			const FOplogPackageData* OplogData = OplogPackages.Find(PackageName);
-			if (OplogData)
-			{
-				Pair.Value.bReferencedByOplog = true;
-				Pair.Value.bReferencedByStaging |=
-					OplogData->GetReferenceType() == UE::Cook::EPackageReferenceType::Stage;
-			}
-		}
-	}
+	UpdateShaderLibraryMetadataReferences(SerializedShaders, Context);
 }
 
 void FEditorShaderCodeArchive::Prune()
@@ -1432,32 +1458,33 @@ void FEditorShaderCodeArchive::DumpStatsAndDebugInfo()
 	UE_LOGF(LogShaderLibrary, Display, "=================");
 }
 
-void FEditorShaderCodeArchive::ForEachAssetReferencingShaderType(uint64 InShaderTypeHash, FShaderMapAssetAssociations::FAssetFilterFunctionRef AssetReferenceCallback) const
+void ForEachAssetReferencingShaderTypeMetadata(const FSerializedShaderArchive& Metadata,
+	uint64 ShaderTypeHash, FShaderMapAssetAssociations::FAssetFilterFunctionRef Callback)
 {
-	check(SerializedShaders.ShaderTypes.Num() == SerializedShaders.ShaderHashes.Num());
-	const int32 NumShaders = SerializedShaders.ShaderTypes.Num();
+	check(Metadata.ShaderTypes.Num() == Metadata.ShaderHashes.Num());
+	const int32 NumShaders = Metadata.ShaderTypes.Num();
 
 	// Create temporary array to quickly map from shader index to all its shadermap hashes
 	TArray<TArray<FShaderHash>> ShaderIndexToShaderMapHashes;
 	ShaderIndexToShaderMapHashes.SetNum(NumShaders);
 
-	for (int32 ShaderMapIndex = 0; ShaderMapIndex < SerializedShaders.ShaderMapHashes.Num(); ++ShaderMapIndex)
+	for (int32 ShaderMapIndex = 0; ShaderMapIndex < Metadata.ShaderMapHashes.Num(); ++ShaderMapIndex)
 	{
 		// Put current shadermap's hash into the temporary array for all shaders it belongs to
-		const FShaderHash& ShaderMapHash = SerializedShaders.ShaderMapHashes[ShaderMapIndex];
-		const FShaderMapEntry& ShaderMapEntry = SerializedShaders.ShaderMapEntries[ShaderMapIndex];
+		const FShaderHash& ShaderMapHash = Metadata.ShaderMapHashes[ShaderMapIndex];
+		const FShaderMapEntry& ShaderMapEntry = Metadata.ShaderMapEntries[ShaderMapIndex];
 		for (uint32 ShaderIter = 0; ShaderIter < ShaderMapEntry.NumShaders; ++ShaderIter)
 		{
-			const int32 ShaderIndex = SerializedShaders.ShaderIndices[ShaderMapEntry.ShaderIndicesOffset + ShaderIter];
+			const int32 ShaderIndex = Metadata.ShaderIndices[ShaderMapEntry.ShaderIndicesOffset + ShaderIter];
 			ShaderIndexToShaderMapHashes[ShaderIndex].Add(ShaderMapHash);
 		}
 	}
 
 	// Find shader type hash in all of serialized shaders
-	const FShaderMapAssetAssociations& ShaderMapAssetAssoc = SerializedShaders.GetShaderMapAssetAssociations();
+	const FShaderMapAssetAssociations& ShaderMapAssetAssoc = Metadata.GetShaderMapAssetAssociations();
 	for (int32 ShaderIndex = 0; ShaderIndex < NumShaders; ++ShaderIndex)
 	{
-		if (!SerializedShaders.ShaderTypes[ShaderIndex].Data.Contains(InShaderTypeHash))
+		if (!Metadata.ShaderTypes[ShaderIndex].Data.Contains(ShaderTypeHash))
 		{
 			continue;
 		}
@@ -1480,7 +1507,7 @@ void FEditorShaderCodeArchive::ForEachAssetReferencingShaderType(uint64 InShader
 				}
 
 				// Invoke the callback on the current asset data
-				if (!AssetReferenceCallback(AssetName, *AssetData))
+				if (!Callback(AssetName, *AssetData))
 				{
 					// Stop iterating
 					return;
@@ -1488,6 +1515,13 @@ void FEditorShaderCodeArchive::ForEachAssetReferencingShaderType(uint64 InShader
 			}
 		}
 	}
+}
+
+
+void FEditorShaderCodeArchive::ForEachAssetReferencingShaderType(uint64 InShaderTypeHash,
+	FShaderMapAssetAssociations::FAssetFilterFunctionRef AssetReferenceCallback) const
+{
+	ForEachAssetReferencingShaderTypeMetadata(SerializedShaders, InShaderTypeHash, AssetReferenceCallback);
 }
 
 #endif // WITH_EDITORONLY_DATA

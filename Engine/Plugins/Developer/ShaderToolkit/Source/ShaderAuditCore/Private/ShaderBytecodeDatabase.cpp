@@ -51,9 +51,19 @@ int32 FShaderBytecodeDatabase::ImportShaderArchive(const FString& FilePath)
 		UE_LOGF(LogShaderBytecodeDatabase, Error, "Cannot import %ls: %ls", *FilePath, *Error);
 		return -1;
 	}
-	if (Archives.Num() >= MAX_uint16)
+	const int32 NewCount = ImportShaderInput(MoveTemp(Input), FilePath);
+	if (NewCount >= 0)
 	{
-		UE_LOGF(LogShaderBytecodeDatabase, Error, "Too many archives loaded (max %d)", (int32)MAX_uint16);
+		Archives.Last().FilePath = FilePath;
+	}
+	return NewCount;
+}
+
+int32 FShaderBytecodeDatabase::ImportShaderInput(TUniquePtr<IShaderLibraryInput> Input, const FString& SourceName)
+{
+	if (!Input || Archives.Num() >= MAX_uint16)
+	{
+		UE_LOGF(LogShaderBytecodeDatabase, Error, "Invalid shader input or too many archives (max %d)", (int32)MAX_uint16);
 		return -1;
 	}
 	const FSerializedShaderArchive& Metadata = Input->GetMetadata();
@@ -62,13 +72,13 @@ int32 FShaderBytecodeDatabase::ImportShaderArchive(const FString& FilePath)
 	if (Hashes.Num() != CodeEntries.Num())
 	{
 		UE_LOGF(LogShaderBytecodeDatabase, Warning, "Mismatched hash/entry count in '%ls' (%d vs %d)",
-			*FilePath, Hashes.Num(), CodeEntries.Num());
+			*SourceName, Hashes.Num(), CodeEntries.Num());
 		return -1;
 	}
 
 	const uint16 ArchiveIndex = static_cast<uint16>(Archives.Num());
 	FShaderArchiveSource& Source = Archives.AddDefaulted_GetRef();
-	Source.FilePath = FilePath;
+	Source.DisplayName = SourceName;
 	Source.Metadata = &Metadata;
 	Inputs.Add(MoveTemp(Input));
 
@@ -93,7 +103,7 @@ int32 FShaderBytecodeDatabase::ImportShaderArchive(const FString& FilePath)
 		}
 	}
 	UE_LOGF(LogShaderBytecodeDatabase, Log, "Imported %ls: %d shaders (%d new).",
-		*FilePath, Hashes.Num(), NewCount);
+		*SourceName, Hashes.Num(), NewCount);
 	return NewCount;
 }
 
@@ -162,7 +172,7 @@ int32 FShaderBytecodeDatabase::ReadCompressedBlobs(TConstArrayView<FShaderHash> 
 		if (!Inputs[ArchiveIndex]->ReadShaderCode(Indices, Code, Error))
 		{
 			UE_LOGF(LogShaderBytecodeDatabase, Error, "Cannot read shader code from %ls: %ls",
-				*Archives[ArchiveIndex].FilePath, *Error);
+				*Archives[ArchiveIndex].DisplayName, *Error);
 		}
 		for (int32 Index = 0; Index < Selected.Num(); ++Index)
 		{
@@ -175,7 +185,7 @@ int32 FShaderBytecodeDatabase::ReadCompressedBlobs(TConstArrayView<FShaderHash> 
 			const FShaderBytecodeInfo& Info = Entries[Selected[Index].Value];
 			if (Blob.GetSize() != Info.CompressedSize || Blob.GetSize() > MAX_int32)
 			{
-				UE_LOGF(LogShaderBytecodeDatabase, Error, "Invalid stored shader size in %ls", *Archives[ArchiveIndex].FilePath);
+				UE_LOGF(LogShaderBytecodeDatabase, Error, "Invalid stored shader size in %ls", *Archives[ArchiveIndex].DisplayName);
 				Code[Index] = FSharedBuffer();
 				OutBlobs.Remove(Selected[Index].Value);
 				continue;

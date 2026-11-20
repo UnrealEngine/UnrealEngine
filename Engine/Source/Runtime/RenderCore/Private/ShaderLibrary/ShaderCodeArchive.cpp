@@ -31,6 +31,8 @@
 #include "ShaderRuntimeCommon.h"
 #include "ShaderLibrary/ShaderCodeLibraryUtilities.h"
 #include "ShaderLibrary/ShaderCodeArchiveInternal.h"
+#include "ShaderLibrary/ZenShaderCodeArchive.h"
+#include "ShaderLibrary/ZenShaderLibraryFormat.h"
 #include "Stats/Stats.h"
 #include "Serialization/StaticMemoryReader.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
@@ -759,23 +761,32 @@ void FSerializedShaderArchive::DecompressShaderEntryAndAppend(const FShaderCodeE
 
 #if !USE_MMAPPED_SHADERARCHIVE
 #if WITH_EDITORONLY_DATA
-void FSerializedShaderArchive::SortByHashes(TArray<FSharedBuffer>& InOutShaderCodeForShaderIndex)
+void SortShaderArchiveMetadata(FSerializedShaderArchive& Archive, TArray<int32>& OutNewToOldShaderIndices)
 {
+	auto& ShaderEntries = Archive.ShaderEntries;
+	auto& ShaderHashes = Archive.ShaderHashes;
+	auto& ShaderTypes = Archive.ShaderTypes;
+	auto& ShaderMapEntries = Archive.ShaderMapEntries;
+	auto& ShaderMapHashes = Archive.ShaderMapHashes;
+	auto& ShaderIndices = Archive.ShaderIndices;
+	auto& ShaderHashTable = Archive.ShaderHashTable;
+	auto& ShaderMapHashTable = Archive.ShaderMapHashTable;
+	OutNewToOldShaderIndices.Reset();
+
 	const uint32 NumShaders = ShaderEntries.Num();
 	const uint32 NumShaderMaps = ShaderMapEntries.Num();
 	check(ShaderHashes.Num() == NumShaders);
 	check(ShaderTypes.Num() == NumShaders);
-	check(InOutShaderCodeForShaderIndex.Num() == NumShaders);
 	check(ShaderMapHashes.Num() == NumShaderMaps);
 
 	// Find the SortOrder of Shaders
-	TArray<uint32> ShaderSortOrder;
+	TArray<int32>& ShaderSortOrder = OutNewToOldShaderIndices;
 	ShaderSortOrder.SetNum(NumShaders);
 	for (uint32 Index = 0; Index < NumShaders; ++Index)
 	{
 		ShaderSortOrder[Index] = Index;
 	}
-	Algo::Sort(ShaderSortOrder, [this](uint32 AIndex, uint32 BIndex)
+	Algo::Sort(ShaderSortOrder, [&](uint32 AIndex, uint32 BIndex)
 		{
 			return ShaderHashes[AIndex] < ShaderHashes[BIndex];
 		});
@@ -793,26 +804,22 @@ void FSerializedShaderArchive::SortByHashes(TArray<FSharedBuffer>& InOutShaderCo
 	}
 
 	// Shuffle Shaders into the new order
-	TArrayType<FShaderCodeEntry> NewShaderEntries;
-	TArrayType<FShaderHash> NewShaderHashes;
-	TArray<FShaderTypeHashes> NewShaderTypes;
-	TArrayType<FSharedBuffer> NewShaderCodeForShaderIndex;
+	FSerializedShaderArchive::TArrayType<FShaderCodeEntry> NewShaderEntries;
+	FSerializedShaderArchive::TArrayType<FShaderHash> NewShaderHashes;
+	TArray<FSerializedShaderArchive::FShaderTypeHashes> NewShaderTypes;
 	NewShaderEntries.SetNum(NumShaders);
 	NewShaderHashes.SetNum(NumShaders);
 	NewShaderTypes.SetNum(NumShaders);
-	NewShaderCodeForShaderIndex.SetNum(NumShaders);
 	for (uint32 NewIndex = 0; NewIndex < NumShaders; ++NewIndex)
 	{
 		const uint32 OldIndex = ShaderSortOrder[NewIndex];
 		NewShaderEntries[NewIndex] = MoveTemp(ShaderEntries[OldIndex]);
 		NewShaderHashes[NewIndex] = MoveTemp(ShaderHashes[OldIndex]);
 		NewShaderTypes[NewIndex] = MoveTemp(ShaderTypes[OldIndex]);
-		NewShaderCodeForShaderIndex[NewIndex] = MoveTemp(InOutShaderCodeForShaderIndex[OldIndex]);
 	}
 	ShaderHashes = MoveTemp(NewShaderHashes);
 	ShaderEntries = MoveTemp(NewShaderEntries);
 	ShaderTypes = MoveTemp(NewShaderTypes);
-	InOutShaderCodeForShaderIndex = MoveTemp(NewShaderCodeForShaderIndex);
 
 	// Remap ShaderHashTable
 	ShaderHashTable.Clear(); // Resets values but does not deallocate
@@ -834,16 +841,16 @@ void FSerializedShaderArchive::SortByHashes(TArray<FSharedBuffer>& InOutShaderCo
 	{
 		ShaderMapSortOrder[Index] = Index;
 	}
-	Algo::Sort(ShaderMapSortOrder, [this](uint32 AIndex, uint32 BIndex)
+	Algo::Sort(ShaderMapSortOrder, [&](uint32 AIndex, uint32 BIndex)
 		{
 			return ShaderMapHashes[AIndex] < ShaderMapHashes[BIndex];
 		});
 
 	TArrayView<uint32> ShaderIndicesView = TArrayView<uint32>(ShaderIndices);
 	// Shuffle ShaderMaps into the new order
-	TArrayType<FShaderMapEntry> NewShaderMapEntries;
-	TArrayType<FShaderHash> NewShaderMapHashes;
-	TArrayType<uint32> NewShaderIndices;
+	FSerializedShaderArchive::TArrayType<FShaderMapEntry> NewShaderMapEntries;
+	FSerializedShaderArchive::TArrayType<FShaderHash> NewShaderMapHashes;
+	FSerializedShaderArchive::TArrayType<uint32> NewShaderIndices;
 	NewShaderMapEntries.SetNum(NumShaderMaps);
 	NewShaderMapHashes.SetNum(NumShaderMaps);
 	NewShaderIndices.Reserve(ShaderIndices.Num()); // Reserve rather than SetNum so we can use Append.
@@ -875,6 +882,21 @@ void FSerializedShaderArchive::SortByHashes(TArray<FSharedBuffer>& InOutShaderCo
 		ShaderMapHashTable.Add(Key, NewIndex);
 	}
 }
+
+void FSerializedShaderArchive::SortByHashes(TArray<FSharedBuffer>& InOutShaderCodeForShaderIndex)
+{
+	check(InOutShaderCodeForShaderIndex.Num() == ShaderEntries.Num());
+	TArray<int32> NewToOld;
+	SortShaderArchiveMetadata(*this, NewToOld);
+	TArray<FSharedBuffer> SortedCode;
+	SortedCode.SetNum(NewToOld.Num());
+	for (int32 NewIndex = 0; NewIndex < NewToOld.Num(); ++NewIndex)
+	{
+		SortedCode[NewIndex] = MoveTemp(InOutShaderCodeForShaderIndex[NewToOld[NewIndex]]);
+	}
+	InOutShaderCodeForShaderIndex = MoveTemp(SortedCode);
+}
+
 #endif // WITH_EDITORONLY_DATA
 
 void FSerializedShaderArchive::Finalize()
@@ -2922,116 +2944,151 @@ static void DumpShaderCodeArchiveHashes(const FIoStoreShaderCodeArchiveHeader& I
 	Ar.Serialize(const_cast<UTF8CHAR*>(reinterpret_cast<const UTF8CHAR*>(DebugOutputUtf8Converter.Get())), DebugOutputUtf8Converter.Length());
 }
 
-FIoStoreShaderCodeArchive* FIoStoreShaderCodeArchive::Create(EShaderPlatform InPlatform, const FString& InLibraryName, FIoDispatcher& InIoDispatcher)
+FRHIShaderLibrary* CreateShaderCodeArchiveFromChunk(
+	EShaderPlatform Platform, const FString& LibraryName, FIoDispatcher& Dispatcher, bool bAllowZen)
 {
-	const FName PlatformName = FName(FDataDrivenShaderPlatformInfo::GetShaderFormat(InPlatform).ToString() + TEXT("-") + FDataDrivenShaderPlatformInfo::GetName(InPlatform).ToString());
-
-	// Fallback twin shipped? It stands in for the library
-	FString ArchiveName = InLibraryName;
+	const FName PlatformName(FDataDrivenShaderPlatformInfo::GetShaderFormat(Platform).ToString()
+		+ TEXT("-") + FDataDrivenShaderPlatformInfo::GetName(Platform).ToString());
+	FString ArchiveName = LibraryName;
 	if (CVarShaderCodeLibraryUseFallbackLibraries.GetValueOnAnyThread())
 	{
-		const FString FallbackName = ShaderCodeArchive::GetFallbackLibraryName(InLibraryName);
-		if (InIoDispatcher.DoesChunkExist(ShaderCodeArchive::GetShaderCodeArchiveChunkId(FallbackName, PlatformName)))
+		const FString FallbackName = ShaderCodeArchive::GetFallbackLibraryName(LibraryName);
+		if (Dispatcher.DoesChunkExist(ShaderCodeArchive::GetShaderCodeArchiveChunkId(FallbackName, PlatformName)))
 		{
 			ArchiveName = FallbackName;
+			UE_LOGF(LogShaderLibrary, Display, "Using fallback shader archive %ls for library %ls", *ArchiveName, *LibraryName);
 		}
 	}
-
-	FIoChunkId ChunkId = ShaderCodeArchive::GetShaderCodeArchiveChunkId(ArchiveName, PlatformName);
-	if (InIoDispatcher.DoesChunkExist(ChunkId))
+	const FIoChunkId HeaderChunkId = ShaderCodeArchive::GetShaderCodeArchiveChunkId(ArchiveName, PlatformName);
+	if (!Dispatcher.DoesChunkExist(HeaderChunkId))
 	{
-		FIoBatch IoBatch = InIoDispatcher.NewBatch();
-		FIoRequest IoRequest = IoBatch.Read(ChunkId, FIoReadOptions(), IoDispatcherPriority_Max);
-		FEvent* Event = FPlatformProcess::GetSynchEventFromPool();
-		IoBatch.IssueAndTriggerEvent(Event);
-		Event->Wait();
-		FPlatformProcess::ReturnSynchEventToPool(Event);
-		const FIoBuffer& IoBuffer = IoRequest.GetResultOrDie();
-		FMemoryReaderView Ar(MakeArrayView(IoBuffer.Data(), IoBuffer.DataSize()));
-		uint32 Version = 0;
-		Ar << Version;
-		if (Version == CurrentVersion)
-		{
-			FIoStoreShaderCodeArchive* Library;
-			if (IoStoreShaderCodeArchiveFactory)
-			{
-				Library = IoStoreShaderCodeArchiveFactory(InPlatform, InLibraryName, InIoDispatcher);
-			}
-			else
-			{
-				Library = new FIoStoreShaderCodeArchive(InPlatform, InLibraryName, InIoDispatcher);
-			}
-			Ar << Library->Header;
-
-			// Dematerialized? The shared table loads before any shader
-			if (EnumHasAnyFlags(Library->Header.Flags, EIoStoreShaderCodeArchiveFlags::Dematerialized))
-			{
-				Library->MaterializationTableRef = FShaderMaterializationTableRegistry::Get().FindOrLoadTable(InPlatform, InIoDispatcher);
-				if (!Library->MaterializationTableRef)
-				{
-					UE_LOGF(LogShaderLibrary, Fatal, "Shader library '%ls' is dematerialized but its canonical table is missing", *InLibraryName);
-				}
-
-				UE_LOGF(LogShaderLibrary, Display, "Using shared canonical table for shader library '%ls'", *InLibraryName);
-
-				// Group caches only serve dematerialized libraries, a zero size disables one
-				Library->bDecodedGroupCache = CVarShaderCodeLibraryDecodedGroupCacheMB.GetValueOnAnyThread() > 0;
-				Library->bGroupStateCache = CVarShaderCodeLibraryColumnStateCacheMB.GetValueOnAnyThread() > 0 && Library->Header.ShaderGroupEntries.ContainsByPredicate([](const FIoStoreShaderGroupEntry& Group) { return Group.IsColumnGroup(); });
-				if (Library->bDecodedGroupCache || Library->bGroupStateCache)
-				{
-					Library->TrimTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(Library, &FIoStoreShaderCodeArchive::TrimCaches), GShaderCodeLibraryCacheTickSeconds);
-				}
-			}
-
-			{
-				const uint32 HashSize = FMath::Min<uint32>(0x10000, 1u << FMath::CeilLogTwo(Library->Header.ShaderMapHashes.Num()));
-				Library->ShaderMapHashTable.Clear(HashSize, Library->Header.ShaderMapHashes.Num());
-				for (int32 Index = 0, Num = Library->Header.ShaderMapHashes.Num(); Index < Num; ++Index)
-				{
-					const uint32 Key = GetTypeHash(Library->Header.ShaderMapHashes[Index]);
-					Library->ShaderMapHashTable.Add(Key, Index);
-				}
-			}
-			{
-				const uint32 HashSize = FMath::Min<uint32>(0x10000, 1u << FMath::CeilLogTwo(Library->Header.ShaderHashes.Num()));
-				Library->ShaderHashTable.Clear(HashSize, Library->Header.ShaderHashes.Num());
-				for (int32 Index = 0, Num = Library->Header.ShaderHashes.Num(); Index < Num; ++Index)
-				{
-					const uint32 Key = GetTypeHash(Library->Header.ShaderHashes[Index]);
-					Library->ShaderHashTable.Add(Key, Index);
-				}
-			}
-
-			Library->DebugVisualizer.Initialize(Library->Header.ShaderEntries.Num());
-
-			// Dump debug info if enabled
-			if (FParse::Param(FCommandLine::Get(), TEXT("DumpShaderLibraryHashes")))
-			{
-				if (!Library->Header.ShaderGroupIoHashes.IsEmpty() ||
-					!Library->Header.ShaderHashes.IsEmpty() ||
-					!Library->Header.ShaderMapHashes.IsEmpty())
-				{
-					const FString DumpPath = GetShaderDebugInfoPath();
-					if (!FPaths::DirectoryExists(DumpPath))
-					{
-						MakeDebugDirectoryTreeGuarded(*DumpPath);
-					}
-					const FString DumpFilename = FPaths::Combine(DumpPath, FString::Printf(TEXT("ShaderHashes-%s-%s.txt"), *InLibraryName, *PlatformName.ToString()));
-					UE_LOGF(LogShaderLibrary, Display, "Dump IoStoreShaderCodeArchive '%ls-%ls' header to file '%ls'",
-						*InLibraryName, *PlatformName.ToString(), *DumpFilename);
-
-					if (TUniquePtr<FArchive> DumpFile = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*DumpFilename)))
-					{
-						DumpShaderCodeArchiveHashes(Library->Header, *DumpFile);
-					}
-				}
-			}
-
-			UE_LOGF(LogShaderLibrary, Display, "Using IoDispatcher for shader code library %ls (archive %ls). Total %d unique shaders.", *InLibraryName, *ArchiveName, Library->Header.ShaderEntries.Num());
-			INC_DWORD_STAT_BY(STAT_Shaders_ShaderResourceMemory, Library->GetSizeBytes());
-			return Library;
-		}
+		return nullptr;
 	}
+
+	FIoBatch Batch = Dispatcher.NewBatch();
+	FIoRequest Request = Batch.Read(HeaderChunkId, FIoReadOptions(), IoDispatcherPriority_Max);
+	FEvent* Event = FPlatformProcess::GetSynchEventFromPool();
+	Batch.IssueAndTriggerEvent(Event);
+	Event->Wait();
+	FPlatformProcess::ReturnSynchEventToPool(Event);
+	const FIoBuffer* Header = bAllowZen ? Request.GetResult() : &Request.GetResultOrDie();
+	if (!Header || Header->DataSize() < sizeof(uint32))
+	{
+		return nullptr;
+	}
+	const uint8* Data = Header->Data();
+	const uint32 Tag = static_cast<uint32>(Data[0]) | static_cast<uint32>(Data[1]) << 8
+		| static_cast<uint32>(Data[2]) << 16 | static_cast<uint32>(Data[3]) << 24;
+	FMemoryView Bytes(Data, Header->DataSize());
+	if (bAllowZen && Tag == UE::ShaderLibrary::Zen::RuntimeHeaderTag)
+	{
+		return CreateZenShaderCodeArchiveFromHeader(Platform, LibraryName, ArchiveName, Dispatcher, Bytes);
+	}
+	// The packed decoder owns version validation, factory overrides and canonical-table setup.
+	return FIoStoreShaderCodeArchive::CreateFromHeader(Platform, LibraryName, Dispatcher, Bytes);
+}
+
+FRHIShaderLibrary* CreateDirectZenShaderCodeArchive(
+	EShaderPlatform Platform, const FString& LibraryName, FIoDispatcher& Dispatcher)
+{
+	return CreateShaderCodeArchiveFromChunk(Platform, LibraryName, Dispatcher, true);
+}
+
+FIoStoreShaderCodeArchive* FIoStoreShaderCodeArchive::Create(EShaderPlatform InPlatform, const FString& InLibraryName, FIoDispatcher& InIoDispatcher)
+{
+	return static_cast<FIoStoreShaderCodeArchive*>(
+		CreateShaderCodeArchiveFromChunk(InPlatform, InLibraryName, InIoDispatcher, false));
+}
+
+FIoStoreShaderCodeArchive* FIoStoreShaderCodeArchive::CreateFromHeader(
+	EShaderPlatform InPlatform, const FString& InLibraryName, FIoDispatcher& InIoDispatcher, FMemoryView HeaderBytes)
+{
+	const FName PlatformName = FName(FDataDrivenShaderPlatformInfo::GetShaderFormat(InPlatform).ToString() + TEXT("-") + FDataDrivenShaderPlatformInfo::GetName(InPlatform).ToString());
+	FMemoryReaderView Ar(HeaderBytes);
+	uint32 Version = 0;
+	Ar << Version;
+	if (Version == CurrentVersion)
+	{
+		FIoStoreShaderCodeArchive* Library;
+		if (IoStoreShaderCodeArchiveFactory)
+		{
+			Library = IoStoreShaderCodeArchiveFactory(InPlatform, InLibraryName, InIoDispatcher);
+		}
+		else
+		{
+			Library = new FIoStoreShaderCodeArchive(InPlatform, InLibraryName, InIoDispatcher);
+		}
+		Ar << Library->Header;
+
+		// Dematerialized? The shared table loads before any shader
+		if (EnumHasAnyFlags(Library->Header.Flags, EIoStoreShaderCodeArchiveFlags::Dematerialized))
+		{
+			Library->MaterializationTableRef = FShaderMaterializationTableRegistry::Get().FindOrLoadTable(InPlatform, InIoDispatcher);
+			if (!Library->MaterializationTableRef)
+			{
+				UE_LOGF(LogShaderLibrary, Fatal, "Shader library '%ls' is dematerialized but its canonical table is missing", *InLibraryName);
+			}
+
+			UE_LOGF(LogShaderLibrary, Display, "Using shared canonical table for shader library '%ls'", *InLibraryName);
+
+			// Group caches only serve dematerialized libraries, a zero size disables one
+			Library->bDecodedGroupCache = CVarShaderCodeLibraryDecodedGroupCacheMB.GetValueOnAnyThread() > 0;
+			Library->bGroupStateCache = CVarShaderCodeLibraryColumnStateCacheMB.GetValueOnAnyThread() > 0 && Library->Header.ShaderGroupEntries.ContainsByPredicate([](const FIoStoreShaderGroupEntry& Group) { return Group.IsColumnGroup(); });
+			if (Library->bDecodedGroupCache || Library->bGroupStateCache)
+			{
+				Library->TrimTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(Library, &FIoStoreShaderCodeArchive::TrimCaches), GShaderCodeLibraryCacheTickSeconds);
+			}
+		}
+
+		{
+			const uint32 HashSize = FMath::Min<uint32>(0x10000, 1u << FMath::CeilLogTwo(Library->Header.ShaderMapHashes.Num()));
+			Library->ShaderMapHashTable.Clear(HashSize, Library->Header.ShaderMapHashes.Num());
+			for (int32 Index = 0, Num = Library->Header.ShaderMapHashes.Num(); Index < Num; ++Index)
+			{
+				const uint32 Key = GetTypeHash(Library->Header.ShaderMapHashes[Index]);
+				Library->ShaderMapHashTable.Add(Key, Index);
+			}
+		}
+		{
+			const uint32 HashSize = FMath::Min<uint32>(0x10000, 1u << FMath::CeilLogTwo(Library->Header.ShaderHashes.Num()));
+			Library->ShaderHashTable.Clear(HashSize, Library->Header.ShaderHashes.Num());
+			for (int32 Index = 0, Num = Library->Header.ShaderHashes.Num(); Index < Num; ++Index)
+			{
+				const uint32 Key = GetTypeHash(Library->Header.ShaderHashes[Index]);
+				Library->ShaderHashTable.Add(Key, Index);
+			}
+		}
+
+		Library->DebugVisualizer.Initialize(Library->Header.ShaderEntries.Num());
+
+		// Dump debug info if enabled
+		if (FParse::Param(FCommandLine::Get(), TEXT("DumpShaderLibraryHashes")))
+		{
+			if (!Library->Header.ShaderGroupIoHashes.IsEmpty() ||
+				!Library->Header.ShaderHashes.IsEmpty() ||
+				!Library->Header.ShaderMapHashes.IsEmpty())
+			{
+				const FString DumpPath = GetShaderDebugInfoPath();
+				if (!FPaths::DirectoryExists(DumpPath))
+				{
+					MakeDebugDirectoryTreeGuarded(*DumpPath);
+				}
+				const FString DumpFilename = FPaths::Combine(DumpPath, FString::Printf(TEXT("ShaderHashes-%s-%s.txt"), *InLibraryName, *PlatformName.ToString()));
+				UE_LOGF(LogShaderLibrary, Display, "Dump IoStoreShaderCodeArchive '%ls-%ls' header to file '%ls'",
+					*InLibraryName, *PlatformName.ToString(), *DumpFilename);
+
+				if (TUniquePtr<FArchive> DumpFile = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*DumpFilename)))
+				{
+					DumpShaderCodeArchiveHashes(Library->Header, *DumpFile);
+				}
+			}
+		}
+
+		UE_LOGF(LogShaderLibrary, Display, "Using IoDispatcher for shader code library %ls. Total %d unique shaders.", *InLibraryName, Library->Header.ShaderEntries.Num());
+		INC_DWORD_STAT_BY(STAT_Shaders_ShaderResourceMemory, Library->GetSizeBytes());
+		return Library;
+	}
+
 	return nullptr;
 }
 

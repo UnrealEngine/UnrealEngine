@@ -16,6 +16,7 @@ public class ShaderAuditViewer : ModuleRules
 				"DesktopPlatform",
 				"InputCore",
 				"Projects",
+				"IoStoreUtilities",
 				"RenderCore",
 				"ShaderAuditCore",
 				"Slate",

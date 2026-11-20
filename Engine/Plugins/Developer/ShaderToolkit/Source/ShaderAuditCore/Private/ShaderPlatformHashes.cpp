@@ -85,7 +85,7 @@ namespace UE::ShaderAudit
 		for (const FShaderArchiveSource& Archive : Database.GetArchives())
 		{
 			FArchiveFormat& ArchiveFormat = Formats.AddDefaulted_GetRef();
-			ArchiveFormat.Format = GetArchiveShaderFormat(Archive.FilePath);
+			ArchiveFormat.Format = GetArchiveShaderFormat(Archive.DisplayName);
 			ArchiveFormat.ShaderFormat = ArchiveFormat.Format.IsNone() ? nullptr : FindShaderFormat(ArchiveFormat.Format);
 		}
 		return Formats;
@@ -286,34 +286,13 @@ namespace UE::ShaderAudit
 		return bAllRead;
 	}
 
-	static void AddBytecodeDatabaseShaders(FShaderAuditSession& Session, const FShaderBytecodeDatabase& Database)
-	{
-		for (const FShaderHash& Hash : Database.GetHashes())
-		{
-			const FShaderBytecodeInfo& Info = *Database.Find(Hash);
-			int32& UniqueShaderId = Session.ShaderHashToIndex.FindOrAdd(Hash, INDEX_NONE);
-			if (UniqueShaderId == INDEX_NONE)
-			{
-				UniqueShaderId = Session.UniqueShaders.Num();
-				Session.UniqueShaders.AddDefaulted_GetRef().OutputHash = Hash;
-			}
-			FShaderAuditSession::FUniqueShader& UniqueShader = Session.UniqueShaders[UniqueShaderId];
-			UniqueShader.CompressedSize = Info.CompressedSize;
-			UniqueShader.UncompressedSize = Info.UncompressedSize;
-			UniqueShader.ArchiveCount = Info.ArchiveCount;
-		}
-	}
-
 	bool LoadOrComputePlatformHashes(FShaderAuditSession& Session)
 	{
 		FPlatformHashesFile File;
-		// Progress can pump Slate; publish row/hash changes only when preparation is complete.
+		// Progress may pump Slate. Keep indices used by open views intact until all preparation finishes.
 		ON_SCOPE_EXIT
 		{
-			if (Session.BytecodeDatabase)
-			{
-				AddBytecodeDatabaseShaders(Session, *Session.BytecodeDatabase);
-			}
+			Session.RefreshBytecodeStats();
 			for (FShaderAuditSession::FUniqueShader& UniqueShader : Session.UniqueShaders)
 			{
 				UniqueShader.PlatformHash.Reset();
@@ -340,13 +319,19 @@ namespace UE::ShaderAudit
 			return false;
 		}
 
-		const FString FilePath = FPaths::GetBaseFilename(Database.GetArchives()[0].FilePath, false) + TEXT(".platformhashes");
-		const FString ArchivesKey = GetArchivesKey(Database, Formats);
-		if (!LoadPlatformHashesFile(FilePath, ArchivesKey, File))
+		// File sidecars identify file inputs by path/size/time. Non-file inputs compute
+		// the database shaders without inventing a path or a file-cache identity.
+		const bool bFileBacked = !Database.GetArchives().ContainsByPredicate(
+			[](const FShaderArchiveSource& Source) { return Source.FilePath.IsEmpty(); });
+		const FString FilePath = bFileBacked
+			? FPaths::GetBaseFilename(Database.GetArchives()[0].FilePath, false) + TEXT(".platformhashes") : FString();
+		const FString ArchivesKey = bFileBacked ? GetArchivesKey(Database, Formats) : FString();
+		if (!bFileBacked || !LoadPlatformHashesFile(FilePath, ArchivesKey, File))
 		{
 			File = {};
+			const TArray<FShaderHash> Hashes = Database.GetHashes();
 			TArray<FShaderPlatformHash> All;
-			const bool bAllRead = ComputePlatformShaderHashes(Database, Database.GetHashes(), All);
+			const bool bAllRead = ComputePlatformShaderHashes(Database, Hashes, All);
 			for (FShaderPlatformHash& Shader : All)
 			{
 				File.OutputHashes.Add(Shader.OutputHash);
@@ -354,7 +339,7 @@ namespace UE::ShaderAudit
 				File.SecondaryHashes.Add(MoveTemp(Shader.PlatformHashSecondary));
 			}
 			// A partial file would hide the unread shaders until the archives change; recompute next time instead.
-			if (bAllRead)
+			if (bAllRead && bFileBacked)
 			{
 				SavePlatformHashesFile(FilePath, ArchivesKey, File);
 			}
@@ -393,3 +378,92 @@ namespace UE::ShaderAudit
 		}
 	}
 }
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITORONLY_DATA && !USE_MMAPPED_SHADERARCHIVE
+#include "Misc/AutomationTest.h"
+#include "ShaderCodeArchive.h"
+#include "ShaderLibrary/ShaderLibraryInput.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShaderAuditSessionHashReadsTest,
+	"System.ShaderAudit.SessionHashReads",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FShaderAuditSessionHashReadsTest::RunTest(const FString& Parameters)
+{
+	if (!UE::ShaderAudit::FindShaderFormat(FName(TEXT("PCD3D_SM6"))))
+	{
+		AddInfo(TEXT("Skipping SessionHashReads: PCD3D_SM6 is unavailable in this editor configuration."));
+		return true;
+	}
+	class FCountingInput final : public IShaderLibraryInput
+	{
+	public:
+		FSerializedShaderArchive Metadata;
+		TArray<int32> RequestedIndices;
+		const FSerializedShaderArchive& GetMetadata() const override { return Metadata; }
+		bool ReadShaderCode(TConstArrayView<int32> Indices, TArray<FSharedBuffer>& OutCode, FString&) override
+		{
+			RequestedIndices.Append(Indices);
+			// This fixture observes acquisition, not platform-code parsing. The hash
+			// reader skips an invalid optional-data extent before calling the format.
+			const uint32 InvalidOptionalSize = 5;
+			OutCode.Init(FSharedBuffer::Clone(&InvalidOptionalSize, sizeof(InvalidOptionalSize)), Indices.Num());
+			return true;
+		}
+	};
+	TUniquePtr<FCountingInput> Input = MakeUnique<FCountingInput>();
+	FCountingInput& Observed = *Input;
+	for (uint64 Value = 1; Value <= 3; ++Value)
+	{
+		FShaderHash Hash;
+		Hash.Hash = Value;
+		int32 Index = INDEX_NONE;
+		Input->Metadata.FindOrAddShader(Hash, Index);
+		FShaderCodeEntry& Entry = Input->Metadata.ShaderEntries[Index];
+		Entry.Size = sizeof(uint32);
+		Entry.SetUncompressedSize(sizeof(uint32));
+		Entry.SetFrequency(SF_Vertex);
+	}
+	TSharedPtr<FShaderBytecodeDatabase> Database = MakeShared<FShaderBytecodeDatabase>();
+	if (!TestEqual(TEXT("Larger non-file source imports"), Database->ImportShaderInput(MoveTemp(Input),
+		TEXT("ShaderArchive-SessionHashReads-PCD3D_SM6-PCD3D_SM6.ushaderbytecode")), 3))
+	{
+		return false;
+	}
+	const auto ReadSession = [&](std::initializer_list<uint64> Values)
+	{
+		FShaderAuditSession Session;
+		Session.BytecodeDatabase = Database;
+		for (uint64 Value : Values)
+		{
+			const int32 Index = Session.StableShaderKeyAndValueArray.Num();
+			FShaderHash& Hash = Session.StableShaderKeyAndValueArray.AddDefaulted_GetRef().OutputHash;
+			Hash.Hash = Value;
+			FShaderAuditSession::FUniqueShader& Shader = Session.UniqueShaders.AddDefaulted_GetRef();
+			Shader.FirstEntryIdx = Index;
+			Shader.OutputHash = Hash;
+			Session.ShaderHashToIndex.Add(Hash, Index);
+		}
+		Observed.RequestedIndices.Reset();
+		int32 RefreshNotifications = 0;
+		Session.OnBytecodeChanged.AddLambda([&]()
+		{
+			++RefreshNotifications;
+			TestEqual(TEXT("Views are notified after shader acquisition"), Observed.RequestedIndices.Num(), 3);
+			TestEqual(TEXT("Views see the refreshed shader index"), Session.ShaderHashToIndex.Num(), Session.UniqueShaders.Num());
+		});
+		TestTrue(TEXT("Session hash preparation succeeds"), UE::ShaderAudit::LoadOrComputePlatformHashes(Session));
+		TestEqual(TEXT("Views receive one completed refresh"), RefreshNotifications, 1);
+		TestEqual(TEXT("Every database shader is acquired, including archive-only shaders"),
+			Observed.RequestedIndices.Num(), 3);
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			TestTrue(TEXT("Database shader is acquired"), Observed.RequestedIndices.Contains(Index));
+		}
+	};
+	ReadSession({2, 99});
+	ReadSession({3});
+	ReadSession({99});
+	ReadSession({});
+	return true;
+}
+#endif

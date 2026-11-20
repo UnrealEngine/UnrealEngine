@@ -15,6 +15,7 @@
 #include "RenderUtils.h"
 #include "ShaderCodeArchive.h"
 #include "ShaderCodeLibrary.h"
+#include "ZenShaderCodeArchive.h"
 #include "ShaderLibrary/ShaderCodeLibraryInternal.h"
 #include "ShaderLibrary/ShaderCodeLibraryUtilities.h"
 #include "UObject/NameTypes.h"
@@ -104,20 +105,25 @@ FShaderLibraryInstance* FShaderLibraryInstance::Create(EShaderPlatform InShaderP
 
 	FRHIShaderLibraryRef Library;
 	FString ShaderCodeDirectory;
-	if (RHISupportsNativeShaderLibraries(InShaderPlatform))
+	const bool bDirectZenShaderOutput = IsSelectedDirectZenShaderLibraryInput();
+	if (bDirectZenShaderOutput)
+	{
+		Library = CreateDirectZenShaderCodeArchive(InShaderPlatform, InLibraryName, FIoDispatcher::Get());
+	}
+	if (!bDirectZenShaderOutput && RHISupportsNativeShaderLibraries(InShaderPlatform))
 	{
 		Library = RHICreateShaderLibrary(InShaderPlatform, ShaderCodeDir, InLibraryName);
 		ShaderCodeDirectory = ShaderCodeDir;
 	}
 
-	if (!Library && UE::ShaderLibrary::Private::IsRunningWithIoStore())
+	if (!bDirectZenShaderOutput && !Library && UE::ShaderLibrary::Private::IsRunningWithIoStore())
 	{
 		Library = FIoStoreShaderCodeArchive::Create(InShaderPlatform, InLibraryName, FIoDispatcher::Get());
 		ShaderCodeDirectory.Empty();	// paths don't matter for IoStore-based libraries
 	}
 
 	// Shader library as a ushaderbytecode file is no longer an option for distribution. Some cases (a build using loose files) still require its support though.
-	if (!Library && UE::ShaderLibrary::Private::ShouldLookForLooseCookedChunks())
+	if (!bDirectZenShaderOutput && !Library && UE::ShaderLibrary::Private::ShouldLookForLooseCookedChunks())
 	{
 		const FName PlatformName = FDataDrivenShaderPlatformInfo::GetName(InShaderPlatform);
 		const FName ShaderFormatName = LegacyShaderPlatformToShaderFormat(InShaderPlatform);
@@ -316,9 +322,9 @@ bool FShaderLibraryInstance::PreloadShader(int32 ShaderIndex, FArchive* Ar)
 	}
 	if (Ar && PreloadCompletionEvents.Num() > 0)
 	{
-		FExternalReadCallback ExternalReadCallback = [this, PreloadCompletionEvents = MoveTemp(PreloadCompletionEvents)](double RemainingTime)
+		FExternalReadCallback ExternalReadCallback = [PreloadCompletionEvents = MoveTemp(PreloadCompletionEvents)](double RemainingTime)
 			{
-				return this->OnExternalReadCallback(PreloadCompletionEvents, RemainingTime);
+				return OnExternalReadCallback(PreloadCompletionEvents, RemainingTime);
 			};
 		Ar->AttachExternalReadDependency(ExternalReadCallback);
 	}
@@ -448,9 +454,9 @@ TRefCountPtr<FShaderMapResource_SharedCode> FShaderLibraryInstance::AddResource(
 
 		if (Ar && PreloadCompletionEvents.Num() > 0)
 		{
-			FExternalReadCallback ExternalReadCallback = [this, PreloadCompletionEvents = MoveTemp(PreloadCompletionEvents)](double RemainingTime)
+			FExternalReadCallback ExternalReadCallback = [PreloadCompletionEvents = MoveTemp(PreloadCompletionEvents)](double RemainingTime)
 			{
-				return this->OnExternalReadCallback(PreloadCompletionEvents, RemainingTime);
+				return OnExternalReadCallback(PreloadCompletionEvents, RemainingTime);
 			};
 			Ar->AttachExternalReadDependency(ExternalReadCallback);
 		}

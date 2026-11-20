@@ -16,6 +16,7 @@
 #include "Serialization/PackageWriter.h"
 #include "Templates/Function.h"
 #include "Templates/RefCounting.h"
+#include "Templates/PimplPtr.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/ICookInfo.h"
@@ -35,6 +36,7 @@ class FLayeredCookArtifactView;
 class FLooseFilesCookArtifactView;
 class FReferenceCollector;
 class FSavePackageContext;
+class FShaderLibraryChunkDataGenerator;
 class IAssetRegistry;
 class IPlugin;
 class ITargetPlatform;
@@ -200,6 +202,9 @@ namespace UE::Cook
 	class FRuntimeDependencyCache;
 	class FSaveCookedPackageContext;
 	class FShaderLibraryCookArtifact;
+	class FShaderLibraryCollector;
+	struct FZenShaderCookState;
+	struct FIncrementalCookAttachments;
 	class FSoftGCHistory;
 	class FStallDetector;
 	class FValidationCookArtifact;
@@ -1060,6 +1065,11 @@ private:
 	FString GetProjectShaderLibraryName() const;
 
 	void RegisterShaderLibraryIncrementalCookArtifact(FBeginCookContext& BeginContext);
+	void ResolveShaderLibraryOutputMode(FBeginCookContext& BeginContext);
+	void PrimeZenShaderIncrementalState(FBeginCookContext& BeginContext);
+	bool IsZenShaderDescriptionReusable(const ITargetPlatform* TargetPlatform,
+		FName PackageName, const UE::Cook::FIncrementalCookAttachments& Attachments) const;
+	bool IsUsingZenShaderOutput() const { return bZenChunksShaderOutput; }
 
 	/** Invokes the necessary FShaderCodeLibrary functions to start cooking the shader code library. */
 	void BeginCookStartShaderCodeLibrary(FBeginCookContext& BeginContext);
@@ -1705,6 +1715,10 @@ private:
 	TArray<TRefCountPtr<UE::Cook::ICookArtifact>> CookArtifacts;
 	UE::Cook::FGlobalCookArtifact* GlobalArtifact = nullptr;
 	UE::Cook::FValidationCookArtifact* ValidationArtifact = nullptr;
+	UE::Cook::FShaderLibraryCookArtifact* ShaderLibraryArtifact = nullptr;
+	TPimplPtr<UE::Cook::FZenShaderCookState> ZenShaderCookState;
+	/** Resolved once per cook after writer selection and before shader library initialization. */
+	bool bZenChunksShaderOutput = false;
 
 	/**
 	 * Heap of Pollables to tick, ordered by NextTimeSeconds.
@@ -1768,6 +1782,8 @@ private:
 	friend UE::Cook::FSaveCookedPackageContext;
 	friend UE::Cook::FScopeFindCookReferences;
 	friend UE::Cook::FShaderLibraryCookArtifact;
+	friend UE::Cook::FShaderLibraryCollector;
+	friend class FShaderLibraryChunkDataGenerator;
 	friend UE::Cook::FSoftGCHistory;
 	friend UE::Cook::FWorkerRequestsLocal;
 	friend UE::Cook::FWorkerRequestsRemote;

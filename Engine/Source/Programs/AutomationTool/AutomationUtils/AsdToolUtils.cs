@@ -330,6 +330,7 @@ namespace AutomationTool
 		/// Required when writeClientConfig is true.</param>
 		/// <param name="shaderCodeDirOverride">Cooked shader bytecode directory, when not the conventional one.</param>
 		/// <param name="outputDirOverride">SODB output directory, when not the conventional one.</param>
+		/// <param name="projectStore">Explicit selected Zen cook marker, mutually exclusive with shaderCodeDirOverride.</param>
 		public static async Task<AsdGenerateSodbResult> GenerateSodbAsync(
 			FileReference projectFile,
 			string cookPlatform,
@@ -338,7 +339,8 @@ namespace AutomationTool
 			bool writeClientConfig,
 			string distributionPointsUrl = null,
 			DirectoryReference shaderCodeDirOverride = null,
-			DirectoryReference outputDirOverride = null)
+			DirectoryReference outputDirOverride = null,
+			FileReference projectStore = null)
 		{
 			if (projectFile == null)
 			{
@@ -358,12 +360,15 @@ namespace AutomationTool
 			AsdGenerateSodbResult result = new AsdGenerateSodbResult();
 
 			DirectoryReference outputDir = outputDirOverride ?? GetSodbDir(projectFile);
-			DirectoryReference shaderCodeDir = shaderCodeDirOverride ?? GetShaderCodeDir(projectFile, cookPlatform);
+			if (projectStore != null && shaderCodeDirOverride != null)
+			{
+				throw new AutomationException("GenerateSodbAsync requires exactly one shader input: ProjectStore or ShaderCodeDir.");
+			}
+			DirectoryReference shaderCodeDir = projectStore == null ? (shaderCodeDirOverride ?? GetShaderCodeDir(projectFile, cookPlatform)) : null;
 
 			List<string> args = new List<string>
 			{
 				"generatesodb",
-				$"-ShaderCodeDir=\"{shaderCodeDir}\"",
 				$"-OutputDir=\"{outputDir}\"",
 				$"-Name={projectFile.GetFileNameWithoutAnyExtensions()}",
 				$"-ExeFilename={exeFilename}",
@@ -373,6 +378,16 @@ namespace AutomationTool
 				"-NoCompress",
 			};
 
+			if (projectStore != null)
+			{
+				// PreInit resolves project configuration before generatesodb initializes the selected cook.
+				args.Add($"-Project=\"{projectFile}\"");
+				args.Add($"-ProjectStore=\"{projectStore}\"");
+			}
+			else
+			{
+				args.Add($"-ShaderCodeDir=\"{shaderCodeDir}\"");
+			}
 			RunAsdTool(args);
 
 			// Capture the tool's own output before writing any files of our own into the directory,

@@ -85,6 +85,9 @@ public:
 	{
 	}
 
+	/** Generated output that has no materialized file to size. */
+	virtual int64 GetAdditionalGeneratedBytes(int32 ChunkId, const ITargetPlatform* TargetPlatform) const { return 0; }
+
 	UNREALED_API static void AddChunkDataGeneratorFactory(const TFunction<TSharedRef<IChunkDataGenerator>(const UE::Cook::ICookInfo&)>& InChunkGeneratorFactory);
 	UNREALED_API static const TArray<TFunction<TSharedRef<IChunkDataGenerator>(const UE::Cook::ICookInfo&)>>& GetChunkDataGeneratorFactories();
 private:

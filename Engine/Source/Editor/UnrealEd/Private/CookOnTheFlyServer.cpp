@@ -10993,6 +10993,12 @@ void UCookOnTheFlyServer::BeginCookSandbox(FBeginCookContext& BeginContext)
 				check(!IsCookWorkerMode());
 				for (const TRefCountPtr<ICookArtifact>& Artifact: CookArtifacts)
 				{
+					// List-only startup must not retire shader outputs or advance their mode
+					// settings, including an artifact retained from an earlier in-process cook.
+					if (Artifact == ShaderLibraryArtifact && CookByTheBookOptions->bCookList)
+					{
+						continue;
+					}
 					FCookArtifactsCurrentSettings& Current
 						= PlatformContext.CookArtifactsCurrentSettings.FindChecked(Artifact.GetReference());
 					FString ArtifactName = Artifact->GetArtifactName();
@@ -11428,6 +11434,7 @@ void UCookOnTheFlyServer::StartCookByTheBook( const FCookByTheBookStartupOptions
 	CreateSandboxFile(BeginContext);
 	LoadBeginCookConfigSettings(BeginContext);
 	SelectSessionPlatforms(BeginContext);
+	ResolveShaderLibraryOutputMode(BeginContext);
 	UE::Cook::FDelegates::ConfigureCookSession.Broadcast(*this);
 	CalculateGlobalDependenciesHashes();
 	RegisterValidationCookArtifact();
@@ -11458,6 +11465,7 @@ void UCookOnTheFlyServer::StartCookByTheBook( const FCookByTheBookStartupOptions
 	// and can be ordered arbitrarily or for async performance.
 	BeginCookCookImportsChecker(BeginContext);
 	BeginCookPackageWriters(BeginContext);
+	PrimeZenShaderIncrementalState(BeginContext);
 	GenerateInitialRequests(BeginContext);
 	CompileDLCLocalization(BeginContext);
 	GenerateLocalizationReferences();
@@ -11948,6 +11956,7 @@ void UCookOnTheFlyServer::StartCookAsCookWorker()
 	CreateSandboxFile(BeginContext);
 	LoadBeginCookConfigSettings(BeginContext);
 	SelectSessionPlatforms(BeginContext);
+	ResolveShaderLibraryOutputMode(BeginContext);
 	UE::Cook::FDelegates::ConfigureCookSession.Broadcast(*this);
 	CalculateGlobalDependenciesHashes();
 	LoadBeginCookIncrementalFlags(BeginContext);

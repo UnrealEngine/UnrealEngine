@@ -84,6 +84,7 @@
 #include "LooseFilesCookArtifactView.h"
 #include "ZenCookArtifactView.h"
 #include "ZenStoreWriter.h"
+#include "ZenShaderLibraryInputInternal.h"
 #include "IO/IoContainerHeader.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "IO/IoStore.h"
@@ -2020,6 +2021,13 @@ static bool InitializeContainerTargetsAndPackages(
 		&PackageNameMap,
 		&PackageIdMap](const FContainerSourceFile& SourceFile, FContainerTargetFile& OutTargetFile) -> bool
 	{
+		if (Arguments.ShaderLibraryInputs.Contains(SourceFile.NormalizedPath))
+		{
+			OutTargetFile.NormalizedSourcePath = SourceFile.NormalizedPath;
+			OutTargetFile.ChunkType = EContainerChunkType::ShaderCodeLibrary;
+			OutTargetFile.ChunkId = FIoChunkId::InvalidChunkId;
+			return true;
+		}
 		const FCookedFileStatData* OriginalCookedFileStatData = Arguments.CookedFileStatMap.Find(SourceFile.NormalizedPath);
 		if (!OriginalCookedFileStatData)
 		{
@@ -2168,7 +2176,15 @@ static bool InitializeContainerTargetsAndPackages(
 		&PackageIdMap](const FContainerSourceFile& SourceFile, FContainerTargetFile& OutTargetFile) -> bool
 	{
 		FCookedPackageStore& PackageStore = *Arguments.PackageStore;
-		
+
+		// Resolve selected logical Stage identities before any file stat or ordinary chunk lookup.
+		if (Arguments.ShaderLibraryInputs.Contains(SourceFile.NormalizedPath))
+		{
+			OutTargetFile.NormalizedSourcePath = SourceFile.NormalizedPath;
+			OutTargetFile.ChunkType = EContainerChunkType::ShaderCodeLibrary;
+			OutTargetFile.ChunkId = FIoChunkId::InvalidChunkId;
+			return true;
+		}
 		OutTargetFile.NormalizedSourcePath = SourceFile.NormalizedPath;
 		
 		FStringView Extension = GetFullExtension(SourceFile.NormalizedPath);
@@ -2560,7 +2576,13 @@ static bool InitializeContainerTargetsAndPackages(
 				// Route per source file: oplog-derived files carry a ChunkId; response-file entries don't.
 				// non package or locres will not have a valid chunkId
 				bool bIsValidTargetFile = false;
-				FStringView Extension = GetFullExtension(SourceFile.NormalizedPath);
+				FStringView Extension = FPathViews::GetExtension(SourceFile.NormalizedPath, true);
+				if (Arguments.bHasSelectedShaderLibraryInputs
+					&& (Extension == TEXT(".ushaderbytecode") || Extension == TEXT(".ucacheshaderbytecode"))
+					&& !Arguments.ShaderLibraryInputs.Contains(SourceFile.NormalizedPath))
+				{
+					UE_LOGF(LogIoStore, Fatal, "Shader library source '%ls' is not a selected logical Stage of this cook", *SourceFile.NormalizedPath);
+				}
 				if (Extension == TEXT(".ushaderbytecode"))
 				{
 					bIsValidTargetFile = CreateTargetFileFromZen(SourceFile, TargetFile);
@@ -9942,10 +9964,12 @@ static bool ParsePakOrderFile(const TCHAR* FilePath, FFileOrderMap& Map, const F
 class FCookedFileVisitor : public IPlatformFile::FDirectoryStatVisitor
 {
 	FCookedFileStatMap& CookedFileStatMap;
+	bool bExcludeShaderArchives = false;
 
 public:
-	FCookedFileVisitor(FCookedFileStatMap& InCookedFileSizes)
+	FCookedFileVisitor(FCookedFileStatMap& InCookedFileSizes, bool bInExcludeShaderArchives)
 		: CookedFileStatMap(InCookedFileSizes)
+		, bExcludeShaderArchives(bInExcludeShaderArchives)
 	{
 		
 	}
@@ -9955,6 +9979,14 @@ public:
 		if (StatData.bIsDirectory)
 		{
 			return true;
+		}
+		if (bExcludeShaderArchives)
+		{
+			const FStringView Extension = FPathViews::GetExtension(FStringView(FilenameOrDirectory), true);
+			if (Extension == TEXT(".ushaderbytecode") || Extension == TEXT(".ucacheshaderbytecode"))
+			{
+				return true;
+			}
 		}
 
 		CookedFileStatMap.Add(FilenameOrDirectory, StatData.FileSize);
@@ -10889,14 +10921,111 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 	const TArray<FUtf8String> InlineAttachmentKeys = GatherMiddlewareOplogAttachmentKeys(Arguments);
 	const TArray<FUtf8String> OpKeys = GatherMiddlewareOplogOpKeys(Arguments);
 
+	// UAT passes its already-resolved cook selection even if rules remove every Stage view.
+	Arguments.bHasSelectedShaderLibraryInputs = FParse::Param(FCommandLine::Get(), TEXT("SelectedShaderLibraryInputs"));
+
+	// The already-loaded inventory is the single authority for logical shader inputs.
+	auto PrepareSelectedLibraryInputs = [&Arguments](FCbObject&& LoadedOplog, FCookedPackageStore& Store) -> bool
+	{
+		bool bFoundShaderLibraryOp = false;
+		FCbArrayView EndCookFiles;
+		for (FCbFieldView Entry : LoadedOplog["entries"].AsArrayView())
+		{
+			const FUtf8StringView Key = Entry["key"].AsString();
+			if (Key.StartsWith(UTF8TEXT("ShaderLibrary-"), ESearchCase::IgnoreCase))
+			{
+				int32 FieldCount = 0;
+				for (FCbFieldView Field : Entry.AsObjectView()) { ++FieldCount; }
+				if (FieldCount == 1) { continue; } // A retired library does not select Zen shader output.
+				bFoundShaderLibraryOp = true;
+				Arguments.bHasSelectedShaderLibraryInputs = true;
+				break;
+			}
+			else if (Key == UTF8TEXTVIEW("EndCook"))
+			{
+				EndCookFiles = Entry["files"].AsArrayView();
+			}
+		}
+		if (!bFoundShaderLibraryOp)
+		{
+			if (!Arguments.bHasSelectedShaderLibraryInputs)
+			{
+				// EndCook names the settings for this cook, including an empty DLC library.
+				// Do not infer ordinary output from missing local metadata or use another cook's files.
+				for (FCbFieldView File : EndCookFiles)
+				{
+					const FUtf8StringView ClientPath = File["clientpath"].AsString();
+					if (!ClientPath.EndsWith(UTF8TEXTVIEW("/Metadata/CookedSettings_ShaderLibrary.txt"), ESearchCase::IgnoreCase))
+					{
+						continue;
+					}
+					FIoChunkId ChunkId;
+					ChunkId.Set(File["id"].AsObjectId().GetView());
+					FString SettingsText;
+					bool bReadSettings = false;
+					if (Store.HasZenStoreClient())
+					{
+						TIoStatusOr<FIoBuffer> Result = Store.ReadChunk(ChunkId);
+						if (!Result.IsOk())
+						{
+							UE_LOGF(LogIoStore, Error, "Cannot read selected cook shader settings: %ls", *Result.Status().ToString());
+							return false;
+						}
+						FIoBuffer Bytes = Result.ConsumeValueOrDie();
+						FLargeMemoryReader Reader(Bytes.Data(), Bytes.DataSize());
+						bReadSettings = FFileHelper::LoadFileToString(SettingsText, Reader);
+					}
+					else
+					{
+						const FString RelativeFilename = Store.GetRelativeFilenameFromChunkId(ChunkId);
+						bReadSettings = !RelativeFilename.IsEmpty()
+							&& FFileHelper::LoadFileToString(SettingsText, *(Arguments.CookedDir / RelativeFilename));
+					}
+					FConfigFile Settings;
+					Settings.ProcessInputFileContents(SettingsText, FString(ClientPath));
+					FString Mode;
+					if (!bReadSettings || !Settings.GetString(TEXT("ShaderLibraryOutput"), TEXT("Mode"), Mode)
+						|| (!Mode.Equals(TEXT("ZenChunks"), ESearchCase::IgnoreCase)
+							&& !Mode.Equals(TEXT("Ordinary"), ESearchCase::IgnoreCase)
+							&& !Mode.Equals(TEXT("Disabled"), ESearchCase::IgnoreCase)))
+					{
+						UE_LOGF(LogIoStore, Error, "Missing or invalid shader output mode in selected cook settings '%ls'", *FString(ClientPath));
+						return false;
+					}
+					Arguments.bHasSelectedShaderLibraryInputs = Mode.Equals(TEXT("ZenChunks"), ESearchCase::IgnoreCase);
+					break;
+				}
+			}
+			return true; // Pre-feature cooks have no shader settings and retain ordinary output.
+		}
+		UE::FZenStoreHttpClient* Client = Store.GetZenStoreClient();
+		if (!Client)
+		{
+			UE_LOGF(LogIoStore, Error, "Selected ShaderLibrary ops require a readable Zen package-store client");
+			return false;
+		}
+		FString Error;
+		if (!PrepareZenShaderLibraryInputs(MoveTemp(LoadedOplog), *Client, Arguments.ShaderLibraryInputs, Error))
+		{
+			UE_LOGF(LogIoStore, Error, "Cannot prepare selected ShaderLibrary inputs: %ls", *Error);
+			return false;
+		}
+		return true;
+	};
+
 	FString PackageStoreManifestFilename;
 	if (FParse::Value(FCommandLine::Get(), TEXT("PackageStoreManifest="), PackageStoreManifestFilename))
 	{
 		TUniquePtr<FCookedPackageStore> PackageStore =
 			MakeUnique<FCookedPackageStore>(Arguments.CookedDir, InlineAttachmentKeys, OpKeys);
-		FIoStatus Status = PackageStore->LoadManifest(*PackageStoreManifestFilename);
+		FCbObject LoadedOplog;
+		FIoStatus Status = PackageStore->LoadManifest(*PackageStoreManifestFilename, &LoadedOplog);
 		if (Status.IsOk())
 		{
+			if (!PrepareSelectedLibraryInputs(MoveTemp(LoadedOplog), *PackageStore))
+			{
+				return -1;
+			}
 			Arguments.PackageStore = MoveTemp(PackageStore);
 		}
 		else
@@ -10911,9 +11040,14 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		{
 			TUniquePtr<FCookedPackageStore> PackageStore =
 				MakeUnique<FCookedPackageStore>(Arguments.CookedDir, InlineAttachmentKeys, OpKeys);
-			FIoStatus Status = PackageStore->LoadProjectStore(*ProjectStoreFilename);
+			FCbObject LoadedOplog;
+			FIoStatus Status = PackageStore->LoadProjectStore(*ProjectStoreFilename, &LoadedOplog);
 			if (Status.IsOk())
 			{
+				if (!PrepareSelectedLibraryInputs(MoveTemp(LoadedOplog), *PackageStore))
+				{
+					return -1;
+				}
 				Arguments.PackageStore = MoveTemp(PackageStore);
 			}
 			else
@@ -11042,6 +11176,31 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		}
 	}
 
+	// The selected cook may publish Stage views that rules excluded from every container.
+	// Retain only selected logical inputs actually named by a response/ChunkAssignment source.
+	if (!Arguments.ShaderLibraryInputs.IsEmpty())
+	{
+		TSet<FString> SelectedShaderNames;
+		SelectedShaderNames.Reserve(Arguments.ShaderLibraryInputs.Num());
+		for (const FContainerSourceSpec& Container : Arguments.Containers)
+		{
+			for (const FContainerSourceFile& Source : Container.SourceFiles)
+			{
+				if (Arguments.ShaderLibraryInputs.Contains(Source.NormalizedPath))
+				{
+					SelectedShaderNames.Add(Source.NormalizedPath);
+				}
+			}
+		}
+		for (auto It = Arguments.ShaderLibraryInputs.CreateIterator(); It; ++It)
+		{
+			if (!SelectedShaderNames.Contains(It.Key()))
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+
 	if (!ParseOrderFileArguments(Arguments))
 	{
 		return -1;
@@ -11068,7 +11227,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 	{
 		IOSTORE_CPU_SCOPE(FindCookedAssets);
 		UE_LOGF(LogIoStore, Display, "Searching for cooked assets in folder '%ls'", *Arguments.CookedDir);
-		FCookedFileVisitor CookedFileVistor(Arguments.CookedFileStatMap);
+		FCookedFileVisitor CookedFileVistor(Arguments.CookedFileStatMap, Arguments.bHasSelectedShaderLibraryInputs);
 		IFileManager::Get().IterateDirectoryStatRecursively(*Arguments.CookedDir, CookedFileVistor);
 		UE_LOGF(LogIoStore, Display, "Found '%d' files", Arguments.CookedFileStatMap.Num());
 	}

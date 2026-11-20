@@ -6,6 +6,7 @@
 #include "Containers/UnrealString.h"
 #include "Compression/OodleDataCompression.h"
 #include "CookedPackageStore.h"
+#include "ShaderLibrary/ShaderLibraryInput.h"
 #include "IO/IoChunkEncoding.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoContainerId.h"
@@ -177,6 +178,9 @@ struct FIoStoreArguments
 	FKeyChain PatchInPlaceReferenceChunkKeys;
 	FReleasedPackages ReleasedPackages;
 	TUniquePtr<FCookedPackageStore> PackageStore;
+	// Selected logical Stage names only. Destroy readers before their borrowed package-store client.
+	TMap<FString, TUniquePtr<IShaderLibraryInput>> ShaderLibraryInputs;
+	bool bHasSelectedShaderLibraryInputs = false;
 	TUniquePtr<FIoBuffer> ScriptObjects;
 	TArray<TUniquePtr<IIoStoreMiddleware>> Middlewares;
 	FIoStoreOrderingOptions OrderingOptions;

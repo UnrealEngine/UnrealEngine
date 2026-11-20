@@ -21,6 +21,7 @@ public class ShaderAuditCore : ModuleRules
 				"ApplicationCore",
 				"DesktopPlatform",
 				"InputCore",
+				"IoStoreUtilities",
 				"RenderCore",
 				"RHI",
 				"Slate",

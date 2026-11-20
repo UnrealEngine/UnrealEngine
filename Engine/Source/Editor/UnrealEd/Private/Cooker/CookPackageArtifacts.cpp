@@ -1913,6 +1913,7 @@ void FIncrementalCookAttachments::Empty()
 {
 	Artifacts.Empty();
 	BuildDefinitions.Empty();
+	AdditionalAttachments.Reset();
 }
 
 template <typename WritableType>
@@ -1929,6 +1930,10 @@ void FIncrementalCookAttachments::AppendCommitAttachments(UE::Cook::Artifact::FA
 	if (Artifacts.IsValid())
 	{
 		AddAttachment(Context, Artifacts, PackageArtifactsAttachmentKey);
+	}
+	for (const IPackageWriter::FCommitAttachmentInfo& Attachment : AdditionalAttachments)
+	{
+		Context.SetAttachment(Attachment.Key, Attachment.Value, Attachment.FieldStorage);
 	}
 	if (!BuildDefinitions.Definitions.IsEmpty())
 	{
@@ -2060,6 +2065,7 @@ FIncrementalCookAttachments FIncrementalCookAttachments::Collect(const UPackage*
 
 void FIncrementalCookAttachments::Fetch(TArrayView<FPackageIncrementalCookId> PackageIds,
 	const ITargetPlatform* TargetPlatform, ICookedPackageWriter* PackageWriter,
+	TConstArrayView<FUtf8StringView> AdditionalAttachmentKeys,
 	TFunction<void(FName PackageName, FIncrementalCookAttachments&& Result)>&& Callback)
 {
 	using namespace UE::TargetDomain;
@@ -2145,13 +2151,16 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FPackageIncrementalCookId> Pa
 		}
 	}
 
-	FUtf8StringView AttachmentsForIncrementalSkipAndBuildDependenciesArray[] =
+	TArray<FUtf8StringView, TInlineAllocator<5>> IncrementalKeys
 	{ PackageArtifactsAttachmentKey, ImportsCheckerAttachmentKey, BuildDefinitionsAttachmentKey,
 		LogMessagesAttachmentKey };
-	TArrayView<FUtf8StringView> AttachmentsForIncrementalSkipAndBuildDependencies(
-		AttachmentsForIncrementalSkipAndBuildDependenciesArray);
 	FUtf8StringView AttachmentsForBuildDependenciesArray[] =
 	{ PackageArtifactsAttachmentKey, ImportsCheckerAttachmentKey };
+	for (FUtf8StringView Key : AdditionalAttachmentKeys)
+	{
+		IncrementalKeys.AddUnique(Key);
+	}
+	TArrayView<FUtf8StringView> AttachmentsForIncrementalSkipAndBuildDependencies(IncrementalKeys);
 	TArrayView<FUtf8StringView> AttachmentsForBuildDependencies(AttachmentsForBuildDependenciesArray);
 
 	TFunction<void(FName , FUtf8StringView, FCbObject&&)> OnOplogAttachment =
@@ -2191,6 +2200,11 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FPackageIncrementalCookId> Pa
 			{
 				FLogMessagesArray LogMessagesArray(InProgressResult.Result.LogMessages);
 				LoadFromCompactBinary(Attachment.AsFieldView(), LogMessagesArray);
+			}
+			else if (Attachment)
+			{
+				InProgressResult.Result.AdditionalAttachments.Add(
+					{ FName(AttachmentKey), MoveTemp(Attachment), Artifact::Attachment });
 			}
 
 			int32 RequestedAttachmentNum = InProgressResult.WhereCooked == EWhereCooked::ThisSession

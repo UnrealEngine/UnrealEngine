@@ -107,6 +107,14 @@ public class ZenCookedFile
 	public bool bAlwaysMaterialize;
 }
 
+/// <summary>A selected ShaderLibrary Stage source, carried only as a logical selector through rules and IoStore response generation.</summary>
+public sealed class ShaderLibraryInputSelector
+{
+	public string Name { get; init; }
+	public string Destination { get; init; }
+	public int ChunkId { get; init; }
+}
+
 public class PackageStoreData
 {
 	public ZenServerStoreData ZenServerStore { get; set; }
@@ -299,6 +307,11 @@ public class DeploymentContext //: ProjectParams
 	/// Cooked package store data if available
 	/// </summary>
 	public PackageStoreData PackageStoreData;
+
+	/// <summary>
+	/// Current selected-cook shader Stage inputs. These are not materialized cooked files.
+	/// </summary>
+	public List<ShaderLibraryInputSelector> ShaderLibraryInputs; // null means ordinary shader input; empty is an explicit zero-view Zen selection.
 
 	/// <summary>
 	/// List of files to be staged

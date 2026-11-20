@@ -58,7 +58,8 @@ namespace UE::ShaderAudit
 		for (int32 Index = 1; Index < Arguments.Num(); ++Index)
 		{
 			if ((!Arguments[Index].StartsWith(TEXT("-")) && Arguments[Index].EndsWith(TEXT(".uproject"), ESearchCase::IgnoreCase))
-				|| (bSwitchProject && Arguments[Index].StartsWith(TEXT("-shk="), ESearchCase::IgnoreCase)))
+				|| (bSwitchProject && (Arguments[Index].StartsWith(TEXT("-shk="), ESearchCase::IgnoreCase)
+					|| Arguments[Index].StartsWith(TEXT("-ProjectStore="), ESearchCase::IgnoreCase))))
 			{
 				continue;
 			}

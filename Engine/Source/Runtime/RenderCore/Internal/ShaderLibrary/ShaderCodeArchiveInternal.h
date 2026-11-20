@@ -7,12 +7,20 @@
 #pragma once
 
 #include "Containers/UnrealString.h"
+#include "Containers/Array.h"
 #include "CoreTypes.h"
 #include "Hash/ShaderHash.h"
 #include "IO/IoChunkId.h"
+#include "Misc/CoreDelegates.h"
 #include "UObject/NameTypes.h"
 #include "RHIShaderPlatform.h"
 #include "DataDrivenShaderPlatformInfo.h"
+
+#if WITH_EDITORONLY_DATA && !USE_MMAPPED_SHADERARCHIVE
+class FSerializedShaderArchive;
+/** Sort metadata once and return the shader-index permutation for separately owned selected resources. */
+void SortShaderArchiveMetadata(FSerializedShaderArchive& Archive, TArray<int32>& OutNewToOldShaderIndices);
+#endif
 
 namespace ShaderCodeArchive
 {

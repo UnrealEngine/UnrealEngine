@@ -236,6 +236,10 @@ UE::Tasks::TTask<TSharedPtr<UE::Cook::FSaveCookedPackageContext>> UCookOnTheFlyS
 
 									Context->SavePackageResult = MoveTemp(SavePackageResult);
 
+									if (MultiPassContext->bIsFirstPass)
+									{
+										Context->EndShaderCapture();
+									}
 									const bool bIsAnotherSaveNeeded = Context->PackageWriter->IsAnotherSaveNeeded(Context->SavePackageResult, SaveArgs);
 									if (MultiPassContext->bIsFirstPass)
 									{
@@ -273,6 +277,7 @@ UE::Tasks::TTask<TSharedPtr<UE::Cook::FSaveCookedPackageContext>> UCookOnTheFlyS
 									Context->FinishPlatform();
 								};
 
+							Context->BeginShaderCapture();
 							ScheduleSave(MultiPassContext);
 						}
 					}
@@ -386,6 +391,10 @@ void UCookOnTheFlyServer::SaveCookedPackage(UE::Cook::FSaveCookedPackageContext&
 			Context.PackageWriter->UpdateSaveArguments(SaveArgs);
 			FSavePackageResultStruct AuthoritativeResult = ESavePackageResult::Error;
 			bool IsFirstPass = true;
+			if (!bSkipSave)
+			{
+				Context.BeginShaderCapture();
+			}
 			for (;;)
 			{
 #if !UE_AUTORTFM
@@ -412,6 +421,10 @@ void UCookOnTheFlyServer::SaveCookedPackage(UE::Cook::FSaveCookedPackageContext&
 				}
 #endif
 
+				if (IsFirstPass && !bSkipSave)
+				{
+					Context.EndShaderCapture();
+				}
 				bool IsAnotherSaveNeeded = Context.PackageWriter->IsAnotherSaveNeeded(Context.SavePackageResult, SaveArgs);
 				if (IsFirstPass)
 				{
@@ -596,6 +609,8 @@ void FSaveCookedPackageContext::SetupPackage()
 
 void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPlatform, int32 InPlatformIndex)
 {
+	PlatformCookAttachments.AdditionalAttachments.Reset();
+	ShaderMapHashes.Reset();
 	PlatformIndex = InPlatformIndex;
 	TargetPlatform = InTargetPlatform;
 	PlatFilename = Filename.Replace(TEXT("[Platform]"), *TargetPlatform->PlatformName());
@@ -860,6 +875,7 @@ void FSaveCookedPackageContext::FinishPlatform()
 	}
 	check(PlatformIndex >= 0 && PlatformDependencies.IsValidIndex(PlatformIndex));
 
+	ValidateShaderCapture();
 	bool bSuccessful = HasSavePackageResult() ? SavePackageResult.IsSuccessful() : false;
 	ECookResult CookResult;
 
@@ -929,6 +945,7 @@ void FSaveCookedPackageContext::FinishPlatform()
 	// Commit the saved bytes and the incremental cook data to the PackageWriter.
 	if (bPlatformSetupSuccessful)
 	{
+		CommitShaderCapture(bSuccessful);
 		ICookedPackageWriter::FCommitPackageInfo Info;
 		Info.Attachments = GetCommitAttachments();
 		Info.Status = HasSavePackageResult() ? PackageResultToCommitStatus(SavePackageResult.Result)
@@ -1323,10 +1340,12 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* Gen
 		PlatformRuntimeDependencies.Append(MoveTemp(LoadPackageNames));
 	}
 
+	auto AdditionalAttachments = MoveTemp(PlatformCookAttachments.AdditionalAttachments);
 	PlatformCookAttachments = FIncrementalCookAttachments::Collect(Package, TargetPlatform,
 		MoveTemp(BuildResultDependencies), bHasSavePackageResult, UntrackedSoftPackageReferences, GenerationHelper,
 		bGenerated, MoveTemp(PlatformRuntimeDependencies), bOnlyReportedRuntimeDependencies, ImportsCheckerData,
 		PreloadDependencies, PackageData.GetLogMessages());
+	PlatformCookAttachments.AdditionalAttachments = MoveTemp(AdditionalAttachments);
 }
 
 void FSaveCookedPackageContext::RecordPlatformBuildDependencies()

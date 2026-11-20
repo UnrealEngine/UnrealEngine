@@ -5,6 +5,7 @@
 #include "Cooker/CookArtifact.h"
 #include "Cooker/MPCollector.h"
 #include "CoreTypes.h"
+#include "Containers/StringView.h"
 #include "UObject/NameTypes.h"
 
 class ITargetPlatform;
@@ -18,18 +19,25 @@ extern bool bAllowIncompleteShaderMapsDuringCookOnTheFly;
 namespace UE::Cook
 {
 
+inline constexpr FUtf8StringView ShaderLibraryDescriptionAttachmentKey = UTF8TEXTVIEW("meta.shaderlibrary.description");
+
 void TickShaderCompilingManager(UE::Cook::FTickStackData& StackData);
 
 /** CookMultiprocess collector for ShaderLibrary data. */
 class FShaderLibraryCollector : public IMPCollector
 {
 public:
+	explicit FShaderLibraryCollector(UCookOnTheFlyServer& InCOTFS) : COTFS(InCOTFS) {}
 	virtual FGuid GetMessageType() const override;
 	virtual const TCHAR* GetDebugName() const override;
 
 	virtual void ClientTick(FMPCollectorClientTickContext& Context) override;
+	virtual void ClientTickPackage(FMPCollectorClientTickPackageContext& Context) override;
 	virtual void ServerReceiveMessage(FMPCollectorServerMessageContext& Context, FCbObjectView Message) override;
 
+private:
+	UCookOnTheFlyServer& COTFS;
+public:
 	static FGuid MessageType;
 	static constexpr ANSICHAR RootObjectID[2]{ "S" };
 };
@@ -40,6 +48,9 @@ class FShaderLibraryCookArtifact : public ICookArtifact
 public:
 	FShaderLibraryCookArtifact(UCookOnTheFlyServer& InCOTFS);
 	virtual FString GetArtifactName() const override;
+	virtual FConfigFile CalculateCurrentSettings(ICookInfo& CookInfo, const ITargetPlatform* TargetPlatform) override;
+	virtual void CompareSettings(UE::Cook::Artifact::FCompareSettingsContext& Context) override;
+	virtual void OnInvalidate(const ITargetPlatform* TargetPlatform) override;
 	virtual void OnFullRecook(const ITargetPlatform* TargetPlatform) override;
 	virtual void UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context) override;
 

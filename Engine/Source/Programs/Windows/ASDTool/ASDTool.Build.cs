@@ -21,6 +21,7 @@ public class ASDTool : ModuleRules
 			"ApplicationCore",
 			"Projects",
 			"ShaderCompilerCommon",
+			"IoStoreUtilities",
 			"RenderCore",
 			"RHI",
 			"RHICore",

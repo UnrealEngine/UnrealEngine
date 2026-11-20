@@ -7,6 +7,7 @@ ShaderCodeLibrary.cpp: Bound shader state cache implementation.
 #include "ShaderCodeLibrary.h"
 
 #include "Algo/Replace.h"
+#include "Algo/ParallelSort.h"
 #include "Async/ParallelFor.h"
 #include "Containers/HashTable.h"
 #include "Containers/Set.h"
@@ -48,8 +49,11 @@ ShaderCodeLibrary.cpp: Bound shader state cache implementation.
 #include "ShaderLibrary/EditorShaderCodeArchive.h"
 #include "ShaderLibrary/EditorShaderStableInfo.h"
 #include "ShaderLibrary/ShaderCodeLibraryInternal.h"
+#include "ShaderLibrary/ShaderCodeArchiveInternal.h"
 #include "ShaderLibrary/ShaderCodeLibraryUtilities.h"
 #include "ShaderLibrary/ShaderLibraryInstance.h"
+#include "ShaderLibrary/ZenShaderCodeArchive.h"
+#include "ShaderLibrary/ShaderLibraryCookData.h"
 #include "String/ParseTokens.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoDispatcher.h"
@@ -73,6 +77,7 @@ ShaderCodeLibrary.cpp: Bound shader state cache implementation.
 #include "RHIStrings.h"
 #include "Cooker/CookArtifact.h"
 #include "Cooker/CookArtifactView.h"
+#include "UObject/ArchiveCookContext.h"
 #endif
 
 // allow introspection (e.g. dumping the contents) for easier debugging
@@ -934,6 +939,481 @@ void FShaderCodeLibraryPipeline::GetPipelineHash(FShaderHash& Output)
 	Output.Hash = Combined;
 }
 
+
+
+#if WITH_EDITOR
+/** Index-aligned private cook annotation; only the exact small original header is separately owned. */
+struct FShaderLibrarySelectedResource
+{
+	FShaderLibraryResourceDescriptor Descriptor;
+	FSharedBuffer OriginalHeader;
+};
+
+static void WriteCookResourceAnnotation(FCbWriter& Writer, const FShaderLibrarySelectedResource& Selected)
+{
+	Writer.BeginObject();
+	Writer << "hash" << Selected.Descriptor.ShaderHash.Hash;
+	Writer << "rawhash" << Selected.Descriptor.RawHash;
+	Writer << "usize" << Selected.Descriptor.UncompressedSize;
+	Writer << "csize" << Selected.Descriptor.CompressedSize;
+	Writer << "frequency" << Selected.Descriptor.Frequency;
+	Writer.AddBinary("header", Selected.OriginalHeader.GetView());
+	Writer.EndObject();
+}
+
+static int64 MeasureCookResourceAnnotation(const FShaderLibrarySelectedResource& Selected)
+{
+	FCbWriter Row;
+	WriteCookResourceAnnotation(Row, Selected);
+	return static_cast<int64>(Row.GetSaveSize());
+}
+
+static int64 WriteCookResourceAnnotations(FCbWriter& Writer, const FSerializedShaderArchive& Source,
+	const FSerializedShaderArchive& Transfer, TConstArrayView<FShaderLibrarySelectedResource> Selected)
+{
+	check(Selected.Num() == Source.GetNumShaders());
+	FCbWriter Annotations;
+	Annotations.BeginArray();
+	for (int32 TransferIndex = 0; TransferIndex < Transfer.ShaderHashes.Num(); ++TransferIndex)
+	{
+		if (Transfer.ShaderEntries[TransferIndex].Offset == INDEX_NONE)
+		{
+			continue; // The director already owns the selected association.
+		}
+		const int32 SourceIndex = Source.FindShader(Transfer.ShaderHashes[TransferIndex]);
+		check(Selected.IsValidIndex(SourceIndex));
+		WriteCookResourceAnnotation(Annotations, Selected[SourceIndex]);
+	}
+	Annotations.EndArray();
+	const int64 EncodedSize = static_cast<int64>(Annotations.GetSaveSize()) + 32;
+	Writer.AddField("SelectedResources", Annotations.Save());
+	return EncodedSize;
+}
+
+static bool AdoptCookResourceAnnotations(FCbFieldView Field, int32 FirstNewShaderIndex,
+	const FSerializedShaderArchive& Archive, TArray<FShaderLibrarySelectedResource>& Selected)
+{
+	if (!Field.HasValue())
+	{
+		return Archive.GetNumShaders() == FirstNewShaderIndex;
+	}
+	check(Selected.Num() == FirstNewShaderIndex);
+	Selected.SetNum(Archive.GetNumShaders());
+	if (!Field.IsArray())
+	{
+		return false;
+	}
+	for (FCbFieldView RowField : Field.AsArrayView())
+	{
+		if (!RowField.IsObject())
+		{
+			return false;
+		}
+		FCbObjectView Row = RowField.AsObjectView();
+		FShaderHash ShaderHash;
+		ShaderHash.Hash = Row["hash"].AsUInt64();
+		const int32 ShaderIndex = Archive.FindShader(ShaderHash);
+		if (ShaderIndex != INDEX_NONE && ShaderIndex < FirstNewShaderIndex)
+		{
+			continue; // Keep the director's first-installed association.
+		}
+		if (!Selected.IsValidIndex(ShaderIndex) || Selected[ShaderIndex].OriginalHeader)
+		{
+			return false;
+		}
+		FShaderLibrarySelectedResource& Association = Selected[ShaderIndex];
+		Association.Descriptor.ShaderHash = ShaderHash;
+		Association.Descriptor.RawHash = Row["rawhash"].AsHash();
+		Association.Descriptor.UncompressedSize = Row["usize"].AsUInt32();
+		Association.Descriptor.CompressedSize = Row["csize"].AsUInt32();
+		Association.Descriptor.Frequency = Row["frequency"].AsUInt8();
+		FMemoryView Header = Row["header"].AsBinaryView();
+		if (Association.Descriptor.RawHash.IsZero() || Header.IsEmpty() ||
+			Association.Descriptor.CompressedSize != Archive.ShaderEntries[ShaderIndex].Size)
+		{
+			return false;
+		}
+		Association.OriginalHeader = FSharedBuffer::Clone(Header);
+	}
+	for (int32 Index = FirstNewShaderIndex; Index < Selected.Num(); ++Index)
+	{
+		if (!Selected[Index].OriginalHeader || Selected[Index].Descriptor.ShaderHash != Archive.ShaderHashes[Index])
+		{
+			return false;
+		}
+	}
+	return true;
+}
+#endif
+
+#if WITH_EDITOR
+struct FShaderLibraryEffectiveState
+{
+	FShaderLibraryMetadataState Reusable;
+	TMap<const ITargetPlatform*, TArray<FShaderLibraryStageMetadata>> RetainedStagesByTarget;
+	uint32 ResourceHeaderSize = 0;
+};
+
+static FShaderLibraryMetadataState FilterShaderLibraryMetadata(const FShaderLibraryMetadataState& Parent,
+	FShaderMapAssetAssociations::FAssetFilterFunctionRef KeepAsset,
+	FShaderMapAssetAssociations::FShaderMapFilterFunction ExcludeMap = nullptr)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::FilterMetadata);
+	FShaderLibraryMetadataState Filtered;
+	TArray<int32> NewToOld;
+	Filtered.Metadata.CreateFromFilteredAssets(Parent.Metadata, NewToOld, KeepAsset, ExcludeMap);
+	check(NewToOld.Num() == Filtered.Metadata.GetNumShaders());
+	check(Parent.SelectedResources.Num() == Parent.Metadata.GetNumShaders());
+	Filtered.SelectedResources.Reserve(NewToOld.Num());
+	for (int32 OldIndex : NewToOld)
+	{
+		Filtered.SelectedResources.Add(Parent.SelectedResources[OldIndex]);
+	}
+	return Filtered;
+}
+
+// Publication fingerprints cover metadata only; no shader body access or serialized-output buffer.
+class FShaderPublicationHasher
+{
+public:
+	void Scalar(uint64 Value)
+	{
+		if (BufferedBytes + sizeof(Value) > sizeof(Buffer)) { Flush(); }
+		for (uint32 Index = 0; Index != 8; ++Index) { Buffer[BufferedBytes++] = uint8(Value >> (Index * 8)); }
+	}
+	void String(const FString& Value)
+	{
+		FTCHARToUTF8 Utf8(*Value);
+		Scalar(Utf8.Length());
+		Append(Utf8.Get(), Utf8.Length());
+	}
+	void State(const FShaderLibraryMetadataState& State, bool bStoredLayout)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(bStoredLayout ? TEXT("FingerprintStoredStage") : TEXT("FingerprintReusable"));
+		const FSerializedShaderArchive& Metadata = State.Metadata;
+		Scalar(bStoredLayout);
+		if (!bStoredLayout)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::FingerprintSortShaders);
+			Indices.Reset();
+			Indices.Reserve(FMath::Max(Metadata.ShaderHashes.Num(), Metadata.ShaderMapHashes.Num()));
+			for (int32 Index = 0; Index < Metadata.ShaderHashes.Num(); ++Index) { Indices.Add(Index); }
+			Indices.Sort([&](int32 A, int32 B) { return Metadata.ShaderHashes[A] < Metadata.ShaderHashes[B]; });
+		}
+		Scalar(Metadata.ShaderHashes.Num());
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::FingerprintShaderFields);
+			for (int32 Position = 0; Position < Metadata.ShaderHashes.Num(); ++Position)
+			{
+				const int32 Index = bStoredLayout ? Position : Indices[Position];
+				Scalar(Metadata.ShaderHashes[Index].Hash);
+				const FShaderCodeEntry& Entry = Metadata.ShaderEntries[Index];
+				Scalar(Entry.Size);
+				Scalar(Entry.Packed);
+				Scalar(Entry.IsPartOfLibrary() ? Entry.GetLibraryIndex() : Entry.GetUncompressedSize());
+				if (bStoredLayout) { Scalar(Entry.Offset); }
+				const auto& Resource = State.SelectedResources[Index];
+				Scalar(Resource.ShaderHash.Hash);
+				Append(Resource.RawHash.GetBytes(), sizeof(FIoHash));
+				Scalar(Resource.CompressedSize);
+				Scalar(Resource.UncompressedSize);
+				Scalar(Resource.Frequency);
+				const auto& Types = Metadata.ShaderTypes[Index].Data;
+				Scalar(Types.Num());
+				for (uint64 Type : Types) { Scalar(Type); }
+			}
+		}
+		if (!bStoredLayout)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::FingerprintSortMaps);
+			Indices.Reset();
+			for (int32 Index = 0; Index < Metadata.ShaderMapHashes.Num(); ++Index) { Indices.Add(Index); }
+			Indices.Sort([&](int32 A, int32 B) { return Metadata.ShaderMapHashes[A] < Metadata.ShaderMapHashes[B]; });
+		}
+		Scalar(Metadata.ShaderMapHashes.Num());
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::FingerprintMapFields);
+			for (int32 Position = 0; Position < Metadata.ShaderMapHashes.Num(); ++Position)
+			{
+				const int32 Index = bStoredLayout ? Position : Indices[Position];
+				Scalar(Metadata.ShaderMapHashes[Index].Hash);
+				const FShaderMapEntry& Map = Metadata.ShaderMapEntries[Index];
+				Scalar(Map.NumShaders);
+				// Finalize increments this count. The direct-copy reusable path preserves its seed.
+				Scalar(Map.NumPreloadEntries);
+				if (bStoredLayout)
+				{
+					Scalar(Map.ShaderIndicesOffset);
+					Scalar(Map.FirstPreloadIndex);
+				}
+				else
+				{
+					for (uint32 Slot = 0; Slot < Map.NumShaders; ++Slot)
+					{
+						Scalar(Metadata.ShaderHashes[Metadata.ShaderIndices[Map.ShaderIndicesOffset + Slot]].Hash);
+					}
+				}
+			}
+		}
+		if (bStoredLayout)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::FingerprintStoredLayout);
+			Scalar(Metadata.ShaderIndices.Num());
+			for (uint32 Index : Metadata.ShaderIndices) { Scalar(Index); }
+			Scalar(Metadata.PreloadEntries.Num());
+			for (const FFileCachePreloadEntry& Entry : Metadata.PreloadEntries)
+			{
+				Scalar(Entry.Offset);
+				Scalar(Entry.Size);
+			}
+		}
+		const auto& Assets = Metadata.GetShaderMapAssetAssociations().ViewAssets();
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::FingerprintSortAssets);
+			AssetEntries.Reset(Assets.Num());
+			for (const auto& Pair : Assets) { AssetEntries.Add(&Pair); }
+			Algo::ParallelDeterministicSort(AssetEntries,
+				[](const auto* A, const auto* B) { return A->Key.LexicalLess(B->Key); });
+		}
+		Scalar(AssetEntries.Num());
+		TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::FingerprintAssetFields);
+		for (const auto* Asset : AssetEntries)
+		{
+			String(Asset->Key.ToString());
+			Maps.Reset();
+			Maps.Append(Asset->Value.ShaderMaps);
+			Maps.Sort();
+			Scalar(Maps.Num());
+			for (FShaderHash Map : Maps) { Scalar(Map.Hash); }
+		}
+	}
+	FIoHash Finalize() { Flush(); return Hash.Finalize(); }
+private:
+	// Batch the same byte stream; update boundaries must not affect publication identity.
+	void Flush()
+	{
+		if (BufferedBytes)
+		{
+			Hash.Update(Buffer, BufferedBytes);
+			BufferedBytes = 0;
+		}
+	}
+	void Append(const void* Data, uint64 Size)
+	{
+		if (Size == 0) { return; }
+		if (BufferedBytes + Size > sizeof(Buffer)) { Flush(); }
+		if (Size >= sizeof(Buffer))
+		{
+			Hash.Update(Data, Size);
+		}
+		else
+		{
+			FMemory::Memcpy(Buffer + BufferedBytes, Data, Size);
+			BufferedBytes += Size;
+		}
+	}
+	FIoHashBuilder Hash;
+	uint8 Buffer[4096];
+	uint64 BufferedBytes = 0;
+	TArray<int32> Indices;
+	TArray<const TPair<FName, FShaderMapAssetAssociations::FAssociatedAssetData>*> AssetEntries;
+	TArray<FShaderHash> Maps;
+};
+
+static FIoHash HashShaderPublicationMetadata(const FShaderLibraryPublicationSource& Source)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::HashPublicationMetadata);
+	FShaderPublicationHasher Hash;
+	Hash.String(TEXT("ShaderLibraryPublicationMetadata"));
+	Hash.String(Source.LibraryName);
+	Hash.String(Source.FormatName.ToString());
+	Hash.Scalar(Source.ResourceHeaderSize);
+	Hash.State(*Source.Reusable, false);
+	Hash.Scalar(Source.StageViews.Num());
+	for (const FShaderLibraryStageMetadata& Stage : Source.StageViews)
+	{
+		Hash.String(Stage.Name);
+		Hash.String(Stage.FormatName.ToString());
+		Hash.Scalar(uint32(Stage.ChunkId));
+		Hash.State(Stage.State, true);
+	}
+	return Hash.Finalize();
+}
+
+static void SortShaderLibraryMetadata(FShaderLibraryMetadataState& State,
+	ShaderCodeArchive::ESaveToDiskSortOrder SortOrder)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::SortMetadata);
+	if (SortOrder == ShaderCodeArchive::ESaveToDiskSortOrder::ShaderHash)
+	{
+		TArray<int32> NewToOld;
+		SortShaderArchiveMetadata(State.Metadata, NewToOld);
+		TArray<FShaderLibraryResourceDescriptor> Sorted;
+		Sorted.Reserve(NewToOld.Num());
+		for (int32 OldIndex : NewToOld)
+		{
+			Sorted.Add(State.SelectedResources[OldIndex]);
+		}
+		State.SelectedResources = MoveTemp(Sorted);
+	}
+}
+
+static void SortAndFinalizeShaderLibraryMetadata(FShaderLibraryMetadataState& State,
+	ShaderCodeArchive::ESaveToDiskSortOrder SortOrder)
+{
+	SortShaderLibraryMetadata(State, SortOrder);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::FinalizeMetadata);
+	State.Metadata.Finalize();
+}
+
+namespace
+{
+	class FShaderLibraryCountArchive final : public FArchive
+	{
+	public:
+		FShaderLibraryCountArchive() { SetIsSaving(true); }
+		virtual void Serialize(void*, int64 Length) override { Position += Length; }
+		virtual int64 Tell() override { return Position; }
+		virtual void Seek(int64 InPosition) override { Position = InPosition; }
+	private:
+		int64 Position = 0;
+	};
+
+	int64 GetProjectedShaderStageBytes(FSerializedShaderArchive& Metadata)
+	{
+		if (Metadata.GetNumShaderMaps() == 0)
+		{
+			return 0;
+		}
+		FShaderLibraryCountArchive Counter;
+		FSerializedShaderArchive::SerializeHeaderVersion(Counter);
+		Metadata.Serialize(Counter);
+		int64 Result = Counter.Tell();
+		for (const FShaderCodeEntry& Shader : Metadata.ShaderEntries)
+		{
+			Result += Shader.Size;
+		}
+		return Result;
+	}
+}
+
+static bool SaveShaderLibraryMetadataSidecars(FShaderLibraryMetadataState& State,
+	const FString& LibraryName, FName FormatName, const FString& OutputDir, const FString& MetaOutputDir,
+	ShaderCodeArchive::ESaveToDiskTarget Target, TArray<FString>* OutFilenames = nullptr)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::SaveMetadataSidecars);
+	if (State.Metadata.GetNumShaderMaps() == 0)
+	{
+		return true;
+	}
+	const FString IntermediateDir = GetShaderCodeIntermediatePath() / FormatName.ToString();
+	if (!IFileManager::Get().MakeDirectory(*IntermediateDir, true) ||
+		!IFileManager::Get().MakeDirectory(*OutputDir, true))
+	{
+		UE_LOGF(LogShaderLibrary, Error, "Cannot create shader sidecar directories '%ls' or '%ls' for %ls/%ls",
+			*IntermediateDir, *OutputDir, *LibraryName, *FormatName.ToString());
+		return false;
+	}
+	auto CopySidecar = [&](const FString& Source, const FString& Destination, bool bAddOutput)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::CopyMetadataSidecar);
+		if (IFileManager::Get().Copy(*Destination, *Source, true, true) != COPY_OK)
+		{
+			UE_LOGF(LogShaderLibrary, Error, "Cannot copy shader sidecar from '%ls' to '%ls' for %ls/%ls",
+				*Source, *Destination, *LibraryName, *FormatName.ToString());
+			return false;
+		}
+		if (bAddOutput && OutFilenames)
+		{
+			OutFilenames->Add(Destination);
+		}
+		if (!MetaOutputDir.IsEmpty())
+		{
+			const FString MetadataDestination = MetaOutputDir / TEXT("../ShaderLibrarySource") / FPaths::GetCleanFilename(Destination);
+			if (IFileManager::Get().Copy(*MetadataDestination, *Source, true, true) != COPY_OK)
+			{
+				UE_LOGF(LogShaderLibrary, Error, "Cannot copy shader sidecar from '%ls' to '%ls' for %ls/%ls",
+					*Source, *MetadataDestination, *LibraryName, *FormatName.ToString());
+				return false;
+			}
+		}
+		return true;
+	};
+	const FString TypeIntermediate = GetShaderTypeInfoFilename(IntermediateDir, LibraryName, FormatName, Target);
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::WriteTypeSidecar);
+		TUniquePtr<FArchive> Writer(IFileManager::Get().CreateFileWriter(*TypeIntermediate));
+		if (!Writer)
+		{
+			UE_LOGF(LogShaderLibrary, Error, "Cannot write shader type sidecar '%ls' for %ls/%ls",
+				*TypeIntermediate, *LibraryName, *FormatName.ToString());
+			return false;
+		}
+		*Writer << State.Metadata.ShaderTypes;
+		Writer->Close();
+		if (Writer->IsError())
+		{
+			UE_LOGF(LogShaderLibrary, Error, "Cannot finish shader type sidecar '%ls' for %ls/%ls",
+				*TypeIntermediate, *LibraryName, *FormatName.ToString());
+			return false;
+		}
+	}
+	if (!CopySidecar(TypeIntermediate, GetShaderTypeInfoFilename(OutputDir, LibraryName, FormatName, Target), true))
+	{
+		return false;
+	}
+	const FString AssetIntermediate = GetShaderAssetInfoFilename(IntermediateDir, LibraryName, FormatName, Target);
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::WriteAssetSidecar);
+		TUniquePtr<FArchive> Writer(IFileManager::Get().CreateFileWriter(*AssetIntermediate));
+		if (!Writer)
+		{
+			UE_LOGF(LogShaderLibrary, Error, "Cannot write shader asset sidecar '%ls' for %ls/%ls",
+				*AssetIntermediate, *LibraryName, *FormatName.ToString());
+			return false;
+		}
+		State.Metadata.SaveAssetInfo(*Writer);
+		Writer->Close();
+		if (Writer->IsError())
+		{
+			UE_LOGF(LogShaderLibrary, Error, "Cannot finish shader asset sidecar '%ls' for %ls/%ls",
+				*AssetIntermediate, *LibraryName, *FormatName.ToString());
+			return false;
+		}
+	}
+	return CopySidecar(AssetIntermediate, GetShaderAssetInfoFilename(OutputDir, LibraryName, FormatName, Target), false);
+}
+
+void InitializeShaderLibraryMetadataReferences(FSerializedShaderArchive& Metadata)
+{
+	for (auto& Pair : Metadata.GetShaderMapAssetAssociations().ViewAssets())
+	{
+		Pair.Value.bReferencedByOplog = false;
+		Pair.Value.bReferencedByStaging = false;
+	}
+}
+
+void UpdateShaderLibraryMetadataReferences(FSerializedShaderArchive& Metadata,
+	UE::Cook::Artifact::FUpdateOplogPackagesContext& Context)
+{
+	const auto& OplogPackages = Context.GetOplogPackages();
+	for (auto& Pair : Metadata.GetShaderMapAssetAssociations().ViewAssets())
+	{
+		// Globally added maps have no package owner and remain available to both outputs.
+		if (Pair.Key.IsNone())
+		{
+			Pair.Value.bReferencedByOplog = true;
+			Pair.Value.bReferencedByStaging = true;
+		}
+		else if (const auto* Package = OplogPackages.Find(Pair.Key))
+		{
+			Pair.Value.bReferencedByOplog = true;
+			Pair.Value.bReferencedByStaging |= Package->GetReferenceType() == UE::Cook::EPackageReferenceType::Stage;
+		}
+	}
+}
+#endif
+
 class FShaderLibrariesCollection
 {
 	/** At runtime, this is set to the valid shader platform in use. At cook time, this value is SP_NumPlatforms. */
@@ -957,6 +1437,11 @@ class FShaderLibrariesCollection
 	FCriticalSection ShaderCodeCS;
 	// At cook time, shader code collection for each shader platform
 	FEditorShaderCodeArchive* EditorShaderCodeArchive[EShaderPlatform::SP_NumPlatforms];
+	// Zen cook only: exact selected DDC resource annotations, aligned with each archive's shader indices.
+	TArray<FShaderLibrarySelectedResource> EditorSelectedResources[EShaderPlatform::SP_NumPlatforms];
+	int64 MaxSelectedAnnotationSize[EShaderPlatform::SP_NumPlatforms];
+	TUniquePtr<FShaderLibraryEffectiveState> EffectiveMetadata[EShaderPlatform::SP_NumPlatforms];
+	TUniquePtr<FShaderLibraryPreparedOutput> PreparedOutput[EShaderPlatform::SP_NumPlatforms];
 	// At cook time, whether we saved the shader code archive via SaveShaderLibraryChunk, so we can avoid saving it again in the end.
 	// [RCL] FIXME 2020-11-25: this tracking is not perfect as the code in the asset registry performs chunking by ITargetPlatform, whereas if two platforms
 	// share the same shader format (e.g. Vulkan on Linux and Windows), we cannot make such a distinction. However, as of now it is a very hypothetical case 
@@ -975,6 +1460,9 @@ class FShaderLibrariesCollection
 #endif //WITH_EDITOR
 	bool bSupportsPipelines;
 	bool bNativeFormat;
+#if WITH_EDITOR
+	bool bWithoutCodeFiles = false;
+#endif
 
 	TMap<FShaderHash, TArray<TRefCountPtr<FShaderMapResource_SharedCode>, TInlineAllocator<1>>> ActivePreloads;
 	FCriticalSection ActivePreloadsCS;
@@ -1097,7 +1585,7 @@ public:
 		delete Collection;
 	}
 
-	FShaderLibrariesCollection(EShaderPlatform InShaderPlatform, bool bInNativeFormat)
+	FShaderLibrariesCollection(EShaderPlatform InShaderPlatform, bool bInNativeFormat, bool bInWithoutCodeFiles = false)
 		: ShaderPlatform(InShaderPlatform)
 #if UE_SHADERLIB_WITH_INTROSPECTION
 		, DumpLibraryContentsCmd(nullptr)
@@ -1106,8 +1594,10 @@ public:
 		, bNativeFormat(bInNativeFormat)
 	{
 #if WITH_EDITOR
+		bWithoutCodeFiles = bInWithoutCodeFiles;
 		ShaderFormatsThatNeedStableKeys.Init(false, EShaderPlatform::SP_NumPlatforms);
 		FMemory::Memzero(EditorShaderCodeArchive);
+		FMemory::Memzero(MaxSelectedAnnotationSize);
 		FMemory::Memzero(EditorShaderStableInfo);
 		FMemory::Memzero(EditorShaderCodeStats);
 		FMemory::Memzero(EditorArchivePipelines);
@@ -1326,7 +1816,7 @@ public:
 				{
 					// Some deployment flows (e.g. Launch on) avoid pak files despite project packaging settings. 
 					// In case we run under such circumstances, we need to discover the components ourselves
-					if (!IsRunningWithPakFile() && ShouldLookForLooseCookedChunks())
+					if (!IsSelectedDirectZenShaderLibraryInput() && !IsRunningWithPakFile() && ShouldLookForLooseCookedChunks())
 					{
 						UE_LOGF(LogShaderLibrary, Display, "Running without a pakfile/IoStore and did not find a monolithic library '%ls' - attempting disk search for its chunks", *Name);
 
@@ -1449,6 +1939,10 @@ public:
 				if (CodeArchive)
 				{
 					CodeArchive->OpenLibrary(Name);
+					EditorSelectedResources[i].Reset();
+				MaxSelectedAnnotationSize[i] = 0;
+					EffectiveMetadata[i].Reset();
+					PreparedOutput[i].Reset();
 				}
 			}
 		}
@@ -1552,7 +2046,7 @@ public:
 
 #if UE_SHADERLIB_SUPPORT_CHUNK_DISCOVERY
 			// Similar logic as in OpenLibrary to deal with loose files.
-			if (!IsRunningWithPakFile() && ShouldLookForLooseCookedChunks())
+			if (!IsSelectedDirectZenShaderLibraryInput() && !IsRunningWithPakFile() && ShouldLookForLooseCookedChunks())
 			{
 				TArray<FString> UshaderbytecodeFiles;
 				FString SearchMask = Directory / FString::Printf(TEXT("ShaderArchive-*%s*.ushaderbytecode"), *Name);
@@ -1701,6 +2195,10 @@ public:
 			if (EditorShaderCodeArchive[i])
 			{
 				EditorShaderCodeArchive[i]->CloseLibrary(Name);
+				EditorSelectedResources[i].Reset();
+				MaxSelectedAnnotationSize[i] = 0;
+				EffectiveMetadata[i].Reset();
+				PreparedOutput[i].Reset();
 			}
 			if (EditorShaderStableInfo[i])
 			{
@@ -2070,8 +2568,31 @@ public:
 		return (ShaderFormatsThatNeedStableKeys[(int)Platform]) != 0;
 	}
 
-	void AddShaderCode(EShaderPlatform Platform, const FShaderMapResourceCode* Code, const FShaderMapAssetPaths& AssociatedAssets)
+	void AddShaderCode(EShaderPlatform Platform, const FShaderMapResourceCode* Code,
+		const FShaderMapAssetPaths& AssociatedAssets, FShaderLibraryCapturedMap* OutCapturedMap = nullptr)
 	{
+		// Hash the exact original representation once per contribution, before taking the
+		// archive lock. The same descriptors serve package capture and genuinely installed slots.
+		TArray<FShaderLibraryResourceDescriptor> Descriptors;
+		if (bWithoutCodeFiles)
+		{
+			Descriptors.Reserve(Code->ShaderCodeResources.Num());
+			for (int32 Index = 0; Index < Code->ShaderCodeResources.Num(); ++Index)
+			{
+				const FShaderCodeResource& Resource = Code->ShaderCodeResources[Index];
+				auto& Descriptor = Descriptors.AddDefaulted_GetRef();
+				Descriptor.ShaderHash = Code->ShaderHashes[Index];
+				Descriptor.RawHash = FIoHash::HashBuffer(Resource.GetCacheBuffer());
+				Descriptor.UncompressedSize = Resource.GetUncompressedSize();
+				Descriptor.CompressedSize = Resource.GetCodeBuffer().GetSize();
+				Descriptor.Frequency = static_cast<uint8>(Resource.GetFrequency());
+			}
+		}
+		if (OutCapturedMap)
+		{
+			OutCapturedMap->ResourceHash = Code->ResourceHash;
+			OutCapturedMap->Shaders = Descriptors;
+		}
 		FScopeLock ScopeLock(&ShaderCodeCS);
 		checkf(Platform < UE_ARRAY_COUNT(EditorShaderCodeStats), TEXT("FShaderCodeLibrary::AddShaderCode can only be called with a valid shader platform (expected no more than %d, passed: %d)"), 
 			static_cast<int32>(UE_ARRAY_COUNT(EditorShaderCodeStats)), static_cast<int32>(Platform));
@@ -2080,8 +2601,37 @@ public:
 		FShaderCodeStats& CodeStats = EditorShaderCodeStats[Platform];
 		FEditorShaderCodeArchive* CodeArchive = EditorShaderCodeArchive[Platform];
 		checkf(CodeArchive, TEXT("EditorShaderCodeArchive for (EShaderPlatform)%d is null!"), (int32)Platform);
+		if (OutCapturedMap && bWithoutCodeFiles)
+		{
+			OutCapturedMap->LibraryName = CodeArchive->GetLibraryName();
+			OutCapturedMap->FormatName = CodeArchive->GetFormatAndPlatformName();
+		}
 
+		const int32 FirstNewShaderIndex = CodeArchive->GetMetadata().GetNumShaders();
 		CodeArchive->AddShaderCode(Code, AssociatedAssets, ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook, &CodeStats);
+		if (bWithoutCodeFiles)
+		{
+			TArray<FShaderLibrarySelectedResource>& Selected = EditorSelectedResources[Platform];
+			check(Selected.Num() == FirstNewShaderIndex);
+			const FSerializedShaderArchive& Metadata = CodeArchive->GetMetadata();
+			for (int32 Index = 0; Index < Descriptors.Num(); ++Index)
+			{
+				const int32 InstalledIndex = Metadata.FindShader(Descriptors[Index].ShaderHash);
+				if (InstalledIndex >= Selected.Num())
+				{
+					check(InstalledIndex == Selected.Num());
+					FShaderLibrarySelectedResource& Association = Selected.AddDefaulted_GetRef();
+					Association.Descriptor = Descriptors[Index];
+					// Unpack can retain the entire original DDC value through its header view.
+					// Own only the small, exact header beside the unchanged code buffer.
+					const FCompositeBuffer Original = Code->ShaderCodeResources[Index].GetCacheBuffer();
+					Association.OriginalHeader = FSharedBuffer::Clone(Original.GetSegments()[0].GetView());
+					MaxSelectedAnnotationSize[Platform] = FMath::Max(MaxSelectedAnnotationSize[Platform],
+						MeasureCookResourceAnnotation(Association));
+				}
+			}
+			check(Selected.Num() == Metadata.GetNumShaders());
+		}
 	}
 
 	void CopyToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData, bool& bOutRanOutOfRoom, int64 MaxShaderSize)
@@ -2127,6 +2677,17 @@ public:
 					TArray64<uint8> TransferCode;
 					int64 MaxShaderSizeThisCall = RemainingSize;
 					int64 MaxShaderCount = -1;
+					if (bWithoutCodeFiles && RemainingSize > 0)
+					{
+						const TArray<FShaderLibrarySelectedResource>& Selected = EditorSelectedResources[Platform];
+						const int64 MaxAnnotation = MaxSelectedAnnotationSize[Platform];
+						if (MaxAnnotation > 0)
+						{
+							// Reserve room before copying code. The actual annotation array is charged below.
+							MaxShaderCount = FMath::Min<int64>(Selected.Num(), FMath::Max<int64>(1, RemainingSize / (2 * MaxAnnotation)));
+							MaxShaderSizeThisCall = FMath::Max<int64>(1, RemainingSize - MaxShaderCount * MaxAnnotation - 32);
+						}
+					}
 					bool bRanOutOfRoom;
 					CodeArchive->CopyToArchiveAndClear(TransferArchive, TransferCode, bRanOutOfRoom, MaxShaderSizeThisCall,
 						MaxShaderCount, ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook);
@@ -2147,6 +2708,11 @@ public:
 						RemainingSize -= TransferCode.Num();
 						Writer.SetName("EditorShaderCodeArchive");
 						CodeArchive->CopyToCompactBinary(Writer, TransferArchive, TransferCode);
+						if (bWithoutCodeFiles)
+						{
+							RemainingSize -= WriteCookResourceAnnotations(Writer, CodeArchive->GetMetadata(),
+								TransferArchive, EditorSelectedResources[Platform]);
+						}
 					}
 
 				}
@@ -2189,8 +2755,15 @@ public:
 				if (CodeArchive)
 				{
 					FShaderCodeStats& CodeStats = EditorShaderCodeStats[Platform];
-					bOk = CodeArchive->AppendFromCompactBinary(CodeArchiveField,
-						ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook, &CodeStats) && bOk;
+					const int32 FirstNewShaderIndex = CodeArchive->GetMetadata().ShaderEntries.Num();
+					const bool bCodeOk = CodeArchive->AppendFromCompactBinary(CodeArchiveField,
+						ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook, &CodeStats);
+					bOk = bCodeOk && bOk;
+					if (bCodeOk && bWithoutCodeFiles)
+					{
+						bOk = AdoptCookResourceAnnotations(PlatformField["SelectedResources"], FirstNewShaderIndex,
+							CodeArchive->GetMetadata(), EditorSelectedResources[Platform]) && bOk;
+					}
 				}
 				else
 				{
@@ -2228,6 +2801,92 @@ public:
 		StableArchive->AddShader(StableKeyValue, FEditorShaderStableInfo::EMergeRule::OverwriteUnmodifiedWarnModified);
 	}
  
+	bool FinishPopulateShaderCodeFromMetadata(const ITargetPlatform* TargetPlatform, const FString& LibraryName, const FString& StableInfoDir,
+		const TArray<FName>& ShaderFormats, bool bInitializeReferenceTracking,
+		TArray<FShaderLibraryPublishedInput>&& PublishedInputs)
+	{
+		check(bWithoutCodeFiles);
+		for (FName ShaderFormatName : ShaderFormats)
+		{
+			const EShaderPlatform Platform = ShaderFormatToLegacyShaderPlatform(ShaderFormatName);
+			FEditorShaderCodeArchive* CodeArchive = EditorShaderCodeArchive[Platform];
+			if (CodeArchive)
+			{
+				FShaderLibraryPublishedInput* Published = PublishedInputs.FindByPredicate(
+					[CodeArchive](const FShaderLibraryPublishedInput& Input)
+					{
+						return Input.FormatName == CodeArchive->GetFormatAndPlatformName();
+					});
+				if (!Published || CodeArchive->GetLibraryName() != LibraryName ||
+					Published->Reusable.SelectedResources.Num() != Published->Reusable.Metadata.GetNumShaders())
+				{
+					return false; // Missing or incompatible published input is not an empty library.
+				}
+				if (!EffectiveMetadata[Platform])
+				{
+					TUniquePtr<FShaderLibraryEffectiveState> Effective = MakeUnique<FShaderLibraryEffectiveState>();
+					Effective->Reusable.Metadata = CodeArchive->GetMetadata();
+					const TArray<FShaderLibrarySelectedResource>& CurrentSelected = EditorSelectedResources[Platform];
+					if (CurrentSelected.Num() != Effective->Reusable.Metadata.GetNumShaders())
+					{
+						return false;
+					}
+					Effective->Reusable.SelectedResources.Reserve(CurrentSelected.Num() + Published->Reusable.SelectedResources.Num());
+					for (const FShaderLibrarySelectedResource& Selection : CurrentSelected)
+					{
+						const uint32 HeaderSize = Selection.OriginalHeader.GetSize();
+						if (HeaderSize == 0 || (Effective->ResourceHeaderSize && Effective->ResourceHeaderSize != HeaderSize))
+						{
+							return false;
+						}
+						Effective->ResourceHeaderSize = HeaderSize;
+						Effective->Reusable.SelectedResources.Add(Selection.Descriptor);
+					}
+					EffectiveMetadata[Platform] = MoveTemp(Effective);
+				}
+				FShaderLibraryEffectiveState& Effective = *EffectiveMetadata[Platform];
+				if (Published->ResourceHeaderSize)
+				{
+					if (Effective.ResourceHeaderSize && Effective.ResourceHeaderSize != Published->ResourceHeaderSize)
+					{
+						return false;
+					}
+					Effective.ResourceHeaderSize = Published->ResourceHeaderSize;
+				}
+				Effective.Reusable.SelectedResources.Reserve(Effective.Reusable.SelectedResources.Num() + Published->Reusable.SelectedResources.Num());
+				TArray<TPair<int32, int32>> Installed;
+				for (int32 MapIndex = 0; MapIndex < Published->Reusable.Metadata.GetNumShaderMaps(); ++MapIndex)
+				{
+					// Previous publications may retain maps whose last owner was replaced during cooking.
+					if (!Published->Reusable.Metadata.GetShaderMapAssetAssociations().FindShaderMap(
+						Published->Reusable.Metadata.ShaderMapHashes[MapIndex]))
+					{
+						continue;
+					}
+					MergePreviousShaderMapMetadata(Effective.Reusable.Metadata, Published->Reusable.Metadata,
+						MapIndex, ShaderCodeArchive::ECookShaderLibrarySource::PreviousIncremental, Installed,
+						&EditorShaderCodeStats[Platform]);
+					for (const TPair<int32, int32>& Pair : Installed)
+					{
+						check(Effective.Reusable.SelectedResources.Num() == Pair.Value);
+						Effective.Reusable.SelectedResources.Add(Published->Reusable.SelectedResources[Pair.Key]);
+					}
+				}
+				Effective.RetainedStagesByTarget.FindOrAdd(TargetPlatform) = MoveTemp(Published->StageViews);
+				if (bInitializeReferenceTracking)
+				{
+					InitializeShaderLibraryMetadataReferences(EffectiveMetadata[Platform]->Reusable.Metadata);
+				}
+			}
+			FEditorShaderStableInfo* StableArchive = EditorShaderStableInfo[Platform];
+			if (StableArchive)
+			{
+				StableArchive->FinishPopulate(StableInfoDir);
+			}
+		}
+		return true;
+	}
+
 	bool FinishPopulateShaderCode(const FString& ShaderCodeDir, const FString& MetaOutputDir, const TArray<FName>& ShaderFormats,
 		bool bInitializeReferenceTracking)
 	{
@@ -2270,7 +2929,15 @@ public:
 			FEditorShaderCodeArchive* CodeArchive = EditorShaderCodeArchive[SPlatform];
 			if (CodeArchive)
 			{
-				CodeArchive->UpdateOplogPackages(Context);
+				if (bWithoutCodeFiles)
+				{
+					check(EffectiveMetadata[SPlatform]);
+					UpdateShaderLibraryMetadataReferences(EffectiveMetadata[SPlatform]->Reusable.Metadata, Context);
+				}
+				else
+				{
+					CodeArchive->UpdateOplogPackages(Context);
+				}
 			}
 		}
 	}
@@ -2284,16 +2951,140 @@ public:
 			FEditorShaderCodeArchive* CodeArchive = EditorShaderCodeArchive[SPlatform];
 			if (CodeArchive)
 			{
-				CodeArchive->Prune();
+				if (bWithoutCodeFiles)
+				{
+					check(EffectiveMetadata[SPlatform]);
+					if (UE::ShaderLibrary::Private::bIncrementalCookPruningEnabled)
+					{
+						FShaderLibraryMetadataState& State = EffectiveMetadata[SPlatform]->Reusable;
+						State = FilterShaderLibraryMetadata(State,
+							[](FName, const FShaderMapAssetAssociations::FAssociatedAssetData& Asset)
+							{
+								return Asset.bReferencedByOplog;
+							});
+					}
+				}
+				else
+				{
+					CodeArchive->Prune();
+				}
 			}
 		}
 	}
 
-	bool SaveShaderCode(const FString& ShaderCodeDir, const FString& MetaOutputDir, const TArray<FName>& ShaderFormats,
-		TArray<FString>& OutSCLCSVPath, ESaveToDiskSortOrder SortOrder)
+	FShaderLibraryStageMetadata MakeZenStage(const FString& Name, FName FormatName,
+		int32 ChunkId, FShaderLibraryMetadataState&& State)
+	{
+		FShaderLibraryStageMetadata Stage;
+		Stage.Name = FPaths::GetCleanFilename(GetCodeArchiveFilename(TEXT(""), Name, FormatName,
+			ShaderCodeArchive::ESaveToDiskTarget::Staging));
+		Stage.FormatName = FormatName;
+		Stage.ChunkId = ChunkId;
+		Stage.State = MoveTemp(State);
+		return Stage;
+	}
+
+	void ReplaceZenStage(FShaderLibraryEffectiveState& Effective, const ITargetPlatform* TargetPlatform, FShaderLibraryStageMetadata&& Stage)
+	{
+		TArray<FShaderLibraryStageMetadata>& RetainedStages = Effective.RetainedStagesByTarget.FindOrAdd(TargetPlatform);
+		const int32 ExistingIndex = RetainedStages.IndexOfByPredicate(
+			[&](const FShaderLibraryStageMetadata& Existing) { return Existing.Name == Stage.Name; });
+		if (ExistingIndex == INDEX_NONE)
+		{
+			RetainedStages.Add(MoveTemp(Stage));
+		}
+		else
+		{
+			RetainedStages[ExistingIndex] = MoveTemp(Stage);
+		}
+	}
+
+	void PrepareZenOutput(EShaderPlatform Platform, const ITargetPlatform* TargetPlatform)
+	{
+		FEditorShaderCodeArchive* CodeArchive = EditorShaderCodeArchive[Platform];
+		FShaderLibraryEffectiveState& Effective = *EffectiveMetadata[Platform];
+		TUniquePtr<FShaderLibraryPreparedOutput> Output = MakeUnique<FShaderLibraryPreparedOutput>();
+		Output->LibraryName = CodeArchive->GetLibraryName();
+		Output->FormatName = CodeArchive->GetFormatAndPlatformName();
+		// FShaderCodeResource's persisted header is two int32 values, an 8-bit
+		// frequency, pipeline-usage byte and a pad uint16, even for valid empty output.
+		Output->ResourceHeaderSize = Effective.ResourceHeaderSize ? Effective.ResourceHeaderSize : 12;
+		// As with file output, do not publish maps that lost their last asset association.
+		// Already-pruned libraries retain the direct-copy path.
+		if (Effective.Reusable.Metadata.GetShaderMapAssetAssociations().ViewShaderMaps().Num()
+			< Effective.Reusable.Metadata.GetNumShaderMaps())
+		{
+			Output->Reusable = FilterShaderLibraryMetadata(Effective.Reusable,
+				[](FName, const FShaderMapAssetAssociations::FAssociatedAssetData&) { return true; });
+		}
+		else
+		{
+			Output->Reusable = Effective.Reusable;
+		}
+		SortAndFinalizeShaderLibraryMetadata(Output->Reusable, ShaderCodeArchive::ESaveToDiskSortOrder::ShaderHash);
+		Output->StageViews = Effective.RetainedStagesByTarget.FindRef(TargetPlatform);
+		if (Output->LibraryName == TEXT("Global"))
+		{
+			Output->CurrentGlobalMaps.Append(CodeArchive->GetMetadata().ShaderMapHashes);
+		}
+		const TArray<FShaderLibrarySelectedResource>& Current = EditorSelectedResources[Platform];
+		Output->ReadyResources.Reserve(Current.Num());
+		for (int32 Index = 0; Index < Current.Num(); ++Index)
+		{
+			FSharedBuffer Code = CodeArchive->GetShaderCode(Index);
+			if (Code && Current[Index].OriginalHeader)
+			{
+				check(Code.GetSize() == Current[Index].Descriptor.CompressedSize);
+				Output->ReadyResources.FindOrAdd(Current[Index].Descriptor.RawHash) =
+					FCompositeBuffer(Current[Index].OriginalHeader, MoveTemp(Code));
+			}
+		}
+		PreparedOutput[Platform] = MoveTemp(Output);
+	}
+
+	bool PreparePublication(const ITargetPlatform* TargetPlatform, const FString& LibraryName,
+		FName FormatName, FShaderLibraryPreparedOutput& Out)
+	{
+		FScopeLock Lock(&ShaderCodeCS);
+		check(bWithoutCodeFiles);
+		for (int32 Platform = 0; Platform < EShaderPlatform::SP_NumPlatforms; ++Platform)
+		{
+			const FEditorShaderCodeArchive* Archive = EditorShaderCodeArchive[Platform];
+			if (Archive && Archive->GetLibraryName() == LibraryName && Archive->GetFormatAndPlatformName() == FormatName)
+			{
+				PrepareZenOutput(EShaderPlatform(Platform), TargetPlatform);
+				Out = MoveTemp(*PreparedOutput[Platform]);
+				PreparedOutput[Platform].Reset();
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool TakePreparedZenOutput(const FString& LibraryName, FName FormatName, FShaderLibraryPreparedOutput& Out)
+	{
+		FScopeLock Lock(&ShaderCodeCS);
+		for (int32 Platform = 0; Platform < EShaderPlatform::SP_NumPlatforms; ++Platform)
+		{
+			TUniquePtr<FShaderLibraryPreparedOutput>& Prepared = PreparedOutput[Platform];
+			if (Prepared && Prepared->LibraryName == LibraryName && Prepared->FormatName == FormatName)
+			{
+				Out = MoveTemp(*Prepared);
+				Prepared.Reset();
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool SaveShaderCode(const ITargetPlatform* TargetPlatform, const FString& ShaderCodeDir, const FString& MetaOutputDir, const TArray<FName>& ShaderFormats,
+		TArray<FString>& OutSCLCSVPath, ESaveToDiskSortOrder SortOrder,
+		TArray<FShaderLibraryPublicationSource>* PublicationSources = nullptr)
 	{
 		using namespace UE::ShaderLibrary::Private;
 		bool bAllOk = ShaderFormats.Num() > 0;
+		check(!PublicationSources || bWithoutCodeFiles);
+		if (PublicationSources) { PublicationSources->Reserve(PublicationSources->Num() + ShaderFormats.Num()); }
 
 		FScopeLock ScopeLock(&ShaderCodeCS);
 
@@ -2304,38 +3095,138 @@ public:
 			FEditorShaderCodeArchive* CodeArchive = EditorShaderCodeArchive[SPlatform];
 			if (CodeArchive)
 			{
-				// If we saved the shader code while generating the chunk, do not save a single consolidated library as it should not be used and
-				// will only bloat the build.
-				// Still save the full asset info for debugging
-				if (ChunksSaved[SPlatform].Num() == 0)
+				if (bWithoutCodeFiles)
 				{
-					TUniquePtr<FEditorShaderCodeArchive> ReferencedAssetsArchive(CodeArchive->CreateArchiveFromAssetsReferencedByStaging());
-					if (!ReferencedAssetsArchive->IsEmpty())
+					FShaderLibraryEffectiveState* Effective = EffectiveMetadata[SPlatform].Get();
+					if (!Effective)
 					{
-						// always save shaders in our format even if the platform will use native one. This is needed for iterative cooks (Launch On et al)
-						// to reload previously cooked shaders
-						bool bOk = ReferencedAssetsArchive->SaveToDisk(ShaderCodeDir, MetaOutputDir,
-							ESaveToDiskTarget::Staging, SortOrder);
-
-						bool bShouldWriteInNativeFormat = bOk && bNativeFormat && ReferencedAssetsArchive->SupportsShaderArchives();
-						if (bShouldWriteInNativeFormat)
+						bAllOk = false;
+					}
+					else
+					{
+						FShaderLibraryMetadataState& State = Effective->Reusable;
+						bool bHasUnchunkedStage = false;
+						if (ChunksSaved[SPlatform].IsEmpty())
 						{
-							bOk = ReferencedAssetsArchive->PackageNativeShaderLibrary(ShaderCodeDir) && bOk;
+							FShaderLibraryMetadataState Staging = FilterShaderLibraryMetadata(State,
+								[](FName, const FShaderMapAssetAssociations::FAssociatedAssetData& Asset)
+								{
+									return Asset.bReferencedByStaging;
+								});
+							if (Staging.Metadata.GetNumShaders() > 0)
+							{
+								bHasUnchunkedStage = true;
+								SortAndFinalizeShaderLibraryMetadata(Staging, SortOrder);
+								const bool bSidecars = SaveShaderLibraryMetadataSidecars(Staging,
+									CodeArchive->GetLibraryName(), CodeArchive->GetFormatAndPlatformName(),
+									ShaderCodeDir, MetaOutputDir, ESaveToDiskTarget::Staging);
+								bAllOk = bSidecars && bAllOk;
+								if (bSidecars)
+								{
+									ReplaceZenStage(*Effective, TargetPlatform, MakeZenStage(CodeArchive->GetLibraryName(),
+										CodeArchive->GetFormatAndPlatformName(), INDEX_NONE, MoveTemp(Staging)));
+								}
+							}
 						}
-
-						if (bOk)
+						if (!bHasUnchunkedStage)
 						{
-							ReferencedAssetsArchive->DumpStatsAndDebugInfo();
+							// The current staging selection supersedes the retained full-library view.
+							// Numbered views are replaced by chunk generation, independently per target.
+							bool bDeletedSidecars = true;
+							for (const FString& Directory : { ShaderCodeDir,
+								MetaOutputDir.IsEmpty() ? FString() : MetaOutputDir / TEXT("../ShaderLibrarySource") })
+							{
+								if (Directory.IsEmpty()) { continue; }
+								for (const FString& Filename : {
+									GetShaderTypeInfoFilename(Directory, CodeArchive->GetLibraryName(), CodeArchive->GetFormatAndPlatformName(), ESaveToDiskTarget::Staging),
+									GetShaderAssetInfoFilename(Directory, CodeArchive->GetLibraryName(), CodeArchive->GetFormatAndPlatformName(), ESaveToDiskTarget::Staging) })
+								{
+									if (!IFileManager::Get().Delete(*Filename, false, false, true))
+									{
+										UE_LOGF(LogShaderLibrary, Error, "Cannot delete obsolete shader sidecar '%ls'", *Filename);
+										bDeletedSidecars = false;
+									}
+								}
+							}
+							bAllOk = bDeletedSidecars && bAllOk;
+							if (bDeletedSidecars)
+							{
+								if (TArray<FShaderLibraryStageMetadata>* Stages = Effective->RetainedStagesByTarget.Find(TargetPlatform))
+								{
+									Stages->RemoveAll([](const FShaderLibraryStageMetadata& Stage) { return Stage.ChunkId == INDEX_NONE; });
+								}
+							}
 						}
-						bAllOk = bAllOk && bOk;
+						FShaderLibraryMetadataState CookOnly = FilterShaderLibraryMetadata(State,
+							[](FName, const FShaderMapAssetAssociations::FAssociatedAssetData& Asset)
+							{
+								return Asset.bReferencedByOplog && !Asset.bReferencedByStaging;
+							});
+						if (CookOnly.Metadata.GetNumShaders() > 0)
+						{
+							// Sidecars consume types and associations, not shader offsets or preload ranges.
+							SortShaderLibraryMetadata(CookOnly, ESaveToDiskSortOrder::ShaderHash);
+							bAllOk = SaveShaderLibraryMetadataSidecars(CookOnly,
+								CodeArchive->GetLibraryName(), CodeArchive->GetFormatAndPlatformName(),
+								ShaderCodeDir, MetaOutputDir, ESaveToDiskTarget::CookCache) && bAllOk;
+						}
+						if (PublicationSources)
+						{
+							FShaderLibraryPublicationSource& Source = PublicationSources->AddDefaulted_GetRef();
+							Source.LibraryName = CodeArchive->GetLibraryName();
+							Source.FormatName = CodeArchive->GetFormatAndPlatformName();
+							Source.ResourceHeaderSize = Effective->ResourceHeaderSize ? Effective->ResourceHeaderSize : 12;
+							Source.Reusable = &Effective->Reusable;
+							if (const auto* Stages = Effective->RetainedStagesByTarget.Find(TargetPlatform))
+							{
+								Source.StageViews = *Stages;
+							}
+							if (Source.LibraryName == TEXT("Global"))
+							{
+								Source.CurrentGlobalMaps = CodeArchive->GetMetadata().ShaderMapHashes;
+							}
+						}
+						else
+						{
+							PrepareZenOutput(SPlatform, TargetPlatform);
+						}
 					}
 				}
-				// save UnreferencedAssets for IncrementalCook
-				TUniquePtr<FEditorShaderCodeArchive> UnreferencedAssetsArchive(CodeArchive->CreateArchiveFromAssetsOnlyReferencedByOplog());
-				if (!UnreferencedAssetsArchive->IsEmpty())
+				else
 				{
-					bAllOk = UnreferencedAssetsArchive->SaveToDisk(ShaderCodeDir, MetaOutputDir,
-						ESaveToDiskTarget::CookCache, ESaveToDiskSortOrder::ShaderHash) && bAllOk;
+					// If we saved the shader code while generating the chunk, do not save a single consolidated library as it should not be used and
+					// will only bloat the build.
+					// Still save the full asset info for debugging
+					if (ChunksSaved[SPlatform].Num() == 0)
+					{
+						TUniquePtr<FEditorShaderCodeArchive> ReferencedAssetsArchive(CodeArchive->CreateArchiveFromAssetsReferencedByStaging());
+						if (!ReferencedAssetsArchive->IsEmpty())
+						{
+							// always save shaders in our format even if the platform will use native one. This is needed for iterative cooks (Launch On et al)
+							// to reload previously cooked shaders
+							bool bOk = ReferencedAssetsArchive->SaveToDisk(ShaderCodeDir, MetaOutputDir,
+								ESaveToDiskTarget::Staging, SortOrder);
+
+							bool bShouldWriteInNativeFormat = bOk && bNativeFormat && ReferencedAssetsArchive->SupportsShaderArchives();
+							if (bShouldWriteInNativeFormat)
+							{
+								bOk = ReferencedAssetsArchive->PackageNativeShaderLibrary(ShaderCodeDir) && bOk;
+							}
+
+							if (bOk)
+							{
+								ReferencedAssetsArchive->DumpStatsAndDebugInfo();
+							}
+							bAllOk = bAllOk && bOk;
+						}
+					}
+					// save UnreferencedAssets for IncrementalCook
+					TUniquePtr<FEditorShaderCodeArchive> UnreferencedAssetsArchive(CodeArchive->CreateArchiveFromAssetsOnlyReferencedByOplog());
+					if (!UnreferencedAssetsArchive->IsEmpty())
+					{
+						bAllOk = UnreferencedAssetsArchive->SaveToDisk(ShaderCodeDir, MetaOutputDir,
+							ESaveToDiskTarget::CookCache, ESaveToDiskSortOrder::ShaderHash) && bAllOk;
+					}
 				}
 			}
 			FEditorShaderStableInfo* StableArchive = EditorShaderStableInfo[SPlatform];
@@ -2359,7 +3250,7 @@ public:
 		return bAllOk;
 	}
 
-	bool SaveShaderCodeChunk(int32 ChunkId, const TSet<FName>& InPackagesInChunk, const TArray<FName>& ShaderFormats,
+	bool SaveShaderCodeChunk(const ITargetPlatform* TargetPlatform, int32 ChunkId, const TSet<FName>& InPackagesInChunk, const TArray<FName>& ShaderFormats,
 		const FString& SandboxDestinationPath, const FString& SandboxMetadataPath,
 		ShaderCodeArchive::ESaveToDiskSortOrder SortOrder, TArray<FString>& OutChunkFilenames)
 	{
@@ -2384,6 +3275,48 @@ public:
 			{
 				bOk = false;
 				break;
+			}
+
+			if (bWithoutCodeFiles)
+			{
+				// Chunk generation only transfers the projected byte count for size accounting.
+				// The complete reusable/library output is prepared once by the final save.
+				PreparedOutput[SPlatform].Reset();
+				FShaderLibraryEffectiveState* Effective = EffectiveMetadata[SPlatform].Get();
+				if (!Effective)
+				{
+					bOk = false;
+					break;
+				}
+				FShaderLibraryMetadataState Staging = FilterShaderLibraryMetadata(Effective->Reusable,
+					[&InPackagesInChunk](FName AssetName, const FShaderMapAssetAssociations::FAssociatedAssetData&)
+					{
+						return InPackagesInChunk.Contains(AssetName);
+					});
+				if (Staging.Metadata.GetNumShaders() > 0)
+				{
+					SortAndFinalizeShaderLibraryMetadata(Staging, SortOrder);
+					const FString StageLibraryName = GetShaderLibraryNameForChunk(
+						OrginalCodeArchive->GetLibraryName(), ChunkId);
+					if (!SaveShaderLibraryMetadataSidecars(Staging, StageLibraryName,
+						OrginalCodeArchive->GetFormatAndPlatformName(), SandboxDestinationPath,
+						SandboxMetadataPath, ESaveToDiskTarget::Staging, &OutChunkFilenames))
+					{
+						bOk = false;
+						break;
+					}
+					FShaderLibraryStageMetadata NewStage = MakeZenStage(StageLibraryName,
+						OrginalCodeArchive->GetFormatAndPlatformName(), ChunkId, MoveTemp(Staging));
+					TUniquePtr<FShaderLibraryPreparedOutput> ChunkOutput = MakeUnique<FShaderLibraryPreparedOutput>();
+					ChunkOutput->LibraryName = OrginalCodeArchive->GetLibraryName();
+					ChunkOutput->FormatName = OrginalCodeArchive->GetFormatAndPlatformName();
+					ChunkOutput->GeneratedChunkId = ChunkId;
+					ChunkOutput->GeneratedChunkBytes = GetProjectedShaderStageBytes(NewStage.State.Metadata);
+					PreparedOutput[SPlatform] = MoveTemp(ChunkOutput);
+					ReplaceZenStage(*Effective, TargetPlatform, MoveTemp(NewStage));
+					ChunksSaved[SPlatform].Add(ChunkId);
+				}
+				continue;
 			}
 
 			TUniquePtr<FEditorShaderCodeArchive> PerChunkArchive = OrginalCodeArchive->CreateChunk(ChunkId, InPackagesInChunk);
@@ -2419,8 +3352,44 @@ public:
 		return bOk;
 	}
 
-	void DeleteShaderCodeChunks(const FString& SandboxDestinationPath, const FString& SandboxMetadataPath)
+	void DeleteShaderCodeChunks(const ITargetPlatform* TargetPlatform, const FString& SandboxDestinationPath, const FString& SandboxMetadataPath)
 	{
+		if (bWithoutCodeFiles)
+		{
+			// The selected cook's named views are the deletion authority. Never scan
+			// stale ordinary shader-body archives in this mode.
+			for (int32 Platform = 0; Platform < EShaderPlatform::SP_NumPlatforms; ++Platform)
+			{
+				ChunksSaved[Platform].Empty();
+				PreparedOutput[Platform].Reset();
+				TUniquePtr<FShaderLibraryEffectiveState>& Effective = EffectiveMetadata[Platform];
+				if (!Effective) { continue; }
+				TArray<FShaderLibraryStageMetadata>* RetainedStages = Effective->RetainedStagesByTarget.Find(TargetPlatform);
+				if (!RetainedStages) { continue; }
+				for (int32 Index = RetainedStages->Num() - 1; Index >= 0; --Index)
+				{
+					const FShaderLibraryStageMetadata& Stage = (*RetainedStages)[Index];
+					if (Stage.ChunkId == INDEX_NONE) { continue; }
+					FString StageLibraryName = Stage.Name;
+					const FString Suffix = TEXT("-") + Stage.FormatName.ToString() + TEXT(".ushaderbytecode");
+					if (!StageLibraryName.RemoveFromStart(TEXT("ShaderArchive-")) ||
+						!StageLibraryName.RemoveFromEnd(Suffix))
+					{
+						continue;
+					}
+					for (const FString& Directory : { SandboxDestinationPath,
+						SandboxMetadataPath / TEXT("../ShaderLibrarySource") })
+					{
+						ShaderDeleteFile(*GetShaderTypeInfoFilename(Directory, StageLibraryName, Stage.FormatName,
+							ESaveToDiskTarget::Staging), false, false, true);
+						ShaderDeleteFile(*GetShaderAssetInfoFilename(Directory, StageLibraryName, Stage.FormatName,
+							ESaveToDiskTarget::Staging), false, false, true);
+					}
+					RetainedStages->RemoveAt(Index);
+				}
+			}
+			return;
+		}
 		TArray<FString> ExistingFiles;
 		ShaderFindFiles(ExistingFiles, *SandboxDestinationPath, nullptr);
 		for (FString& FileName : ExistingFiles)
@@ -2470,32 +3439,31 @@ public:
 		{
 			OutAssetNames->Empty();
 		}
-		if (FEditorShaderCodeArchive* ShaderArchive = this->EditorShaderCodeArchive[PlatformId])
+		auto VisitAsset = [&bOutIsReferencedByStaging, OutAssetNames, MaxNumAssetNames]
+			(FName AssetName, const FShaderMapAssetAssociations::FAssociatedAssetData& AssetData) -> bool
 		{
-			ShaderArchive->ForEachAssetReferencingShaderType(
-				InShaderTypeHash,
-				[&bOutIsReferencedByStaging, OutAssetNames, MaxNumAssetNames]
-				(FName AssetName, const FShaderMapAssetAssociations::FAssociatedAssetData& AssetData) -> bool
+			if (AssetData.bReferencedByStaging)
+			{
+				bOutIsReferencedByStaging = true;
+				if (OutAssetNames)
 				{
-					if (AssetData.bReferencedByStaging)
-					{
-						bOutIsReferencedByStaging = true;
-						if (OutAssetNames)
-						{
-							OutAssetNames->Add(AssetName);
-							if (MaxNumAssetNames >= 1 && OutAssetNames->Num() >= MaxNumAssetNames)
-							{
-								return false; // stop iterating
-							}
-						}
-						else
-						{
-							return false; // stop iterating
-						}
-					}
-					return true; // keep iterating
+					OutAssetNames->Add(AssetName);
+					return MaxNumAssetNames < 1 || OutAssetNames->Num() < MaxNumAssetNames;
 				}
-			);
+				return false;
+			}
+			return true;
+		};
+		if (bWithoutCodeFiles)
+		{
+			if (const TUniquePtr<FShaderLibraryEffectiveState>& Effective = EffectiveMetadata[PlatformId])
+			{
+				ForEachAssetReferencingShaderTypeMetadata(Effective->Reusable.Metadata, InShaderTypeHash, VisitAsset);
+			}
+		}
+		else if (FEditorShaderCodeArchive* ShaderArchive = EditorShaderCodeArchive[PlatformId])
+		{
+			ShaderArchive->ForEachAssetReferencingShaderType(InShaderTypeHash, VisitAsset);
 		}
 		return bOutIsReferencedByStaging;
 	};
@@ -3111,10 +4079,21 @@ void FShaderCodeLibrary::CloseLibrary(FString const& Name)
 
 #if WITH_EDITOR
 // for now a lot of FShaderLibraryCooker code is aliased with the runtime code, but this will be refactored (UE-103486)
+static FShaderLibrariesCollection* CreateCookingCollection(bool bNativeFormat, bool bWithoutCodeFiles)
+{
+	return new FShaderLibrariesCollection(SP_NumPlatforms, bNativeFormat, bWithoutCodeFiles);
+}
+
 void FShaderLibraryCooker::InitForCooking(bool bNativeFormat, UE::Cook::ICookArtifactView* InCookArtifactReader)
 {
 	CookArtifactReader = InCookArtifactReader;
-	FShaderLibrariesCollection::Impl = new FShaderLibrariesCollection(SP_NumPlatforms, bNativeFormat);
+	FShaderLibrariesCollection::Impl = CreateCookingCollection(bNativeFormat, false);
+}
+
+void InitShaderLibraryCookingWithoutCodeFiles(UE::Cook::ICookArtifactView* InCookArtifactReader)
+{
+	CookArtifactReader = InCookArtifactReader;
+	FShaderLibrariesCollection::Impl = CreateCookingCollection(false, true);
 }
 
 void FShaderLibraryCooker::Shutdown()
@@ -3171,6 +4150,85 @@ void FShaderLibraryCooker::CookShaderFormats(TArray<FShaderFormatDescriptor> con
 	{
 		FShaderLibrariesCollection::Impl->CookShaderFormats(ShaderFormats);
 	}
+}
+
+namespace
+{
+struct FActiveShaderLibraryCapture
+{
+	FShaderLibraryCaptureOutput Output;
+	const ITargetPlatform* TargetPlatform = nullptr;
+	TSet<FName> ShaderFormats;
+};
+FCriticalSection GShaderLibraryCaptureCS;
+TMap<FArchiveCookContext*, FActiveShaderLibraryCapture> GShaderLibraryCaptures;
+std::atomic<int32> GShaderLibraryActiveCaptureCount{ 0 };
+}
+
+void BeginShaderLibraryCapture(FArchiveCookContext* Context, FName PackageName,
+	const ITargetPlatform* TargetPlatform, TConstArrayView<FName> ShaderFormats)
+{
+	check(Context && TargetPlatform);
+	FScopeLock Lock(&GShaderLibraryCaptureCS);
+	check(!GShaderLibraryCaptures.Contains(Context));
+	FActiveShaderLibraryCapture& Capture = GShaderLibraryCaptures.Add(Context);
+	GShaderLibraryActiveCaptureCount.fetch_add(1, std::memory_order_release);
+	Capture.Output.PackageName = PackageName;
+	Capture.TargetPlatform = TargetPlatform;
+	for (FName Format : ShaderFormats)
+	{
+		Capture.ShaderFormats.Add(Format);
+	}
+}
+
+bool TakeShaderLibraryCapture(FArchiveCookContext* Context, FShaderLibraryCaptureOutput& Out)
+{
+	FScopeLock Lock(&GShaderLibraryCaptureCS);
+	FActiveShaderLibraryCapture Capture;
+	if (!GShaderLibraryCaptures.RemoveAndCopyValue(Context, Capture))
+	{
+		return false;
+	}
+	Out = MoveTemp(Capture.Output);
+	GShaderLibraryActiveCaptureCount.fetch_sub(1, std::memory_order_release);
+	return true;
+}
+
+bool AddShaderCodeWithCapture(EShaderPlatform ShaderPlatform, const FShaderMapResourceCode* Code,
+	const FShaderMapAssetPaths& AssociatedAssets, FArchive& Ar)
+{
+	if (GShaderLibraryActiveCaptureCount.load(std::memory_order_acquire) == 0)
+	{
+		return FShaderLibraryCooker::AddShaderCode(ShaderPlatform, Code, AssociatedAssets);
+	}
+	FArchiveCookContext* Context = Ar.GetCookContext();
+	if (!Context || !Ar.IsSaving() || !Ar.IsCooking() || Ar.IsObjectReferenceCollector() || Ar.ShouldSkipBulkData())
+	{
+		return FShaderLibraryCooker::AddShaderCode(ShaderPlatform, Code, AssociatedAssets);
+	}
+	bool bRegistered = false;
+	{
+		FScopeLock Lock(&GShaderLibraryCaptureCS);
+		if (const FActiveShaderLibraryCapture* Capture = GShaderLibraryCaptures.Find(Context))
+		{
+			bRegistered = Capture->TargetPlatform == Context->GetTargetPlatform()
+				&& Capture->ShaderFormats.Contains(FDataDrivenShaderPlatformInfo::GetShaderFormat(ShaderPlatform));
+		}
+	}
+	if (!bRegistered || !FShaderLibrariesCollection::Impl)
+	{
+		return FShaderLibraryCooker::AddShaderCode(ShaderPlatform, Code, AssociatedAssets);
+	}
+	FShaderLibraryCapturedMap CapturedMap;
+	FShaderLibrariesCollection::Impl->AddShaderCode(ShaderPlatform, Code, AssociatedAssets, &CapturedMap);
+	{
+		FScopeLock Lock(&GShaderLibraryCaptureCS);
+		if (FActiveShaderLibraryCapture* Capture = GShaderLibraryCaptures.Find(Context))
+		{
+			Capture->Output.Maps.Add(MoveTemp(CapturedMap));
+		}
+	}
+	return true;
 }
 
 bool FShaderLibraryCooker::AddShaderCode(EShaderPlatform ShaderPlatform, const FShaderMapResourceCode* Code, const FShaderMapAssetPaths& AssociatedAssets)
@@ -3280,6 +4338,29 @@ bool FShaderLibraryCooker::FinishPopulateShaderLibrary(const ITargetPlatform* Ta
 		return FShaderLibrariesCollection::Impl->FinishPopulateShaderCode(ShaderCodeDir, MetaDataPath, ShaderFormats, bInitializeReferenceTracking);
 	}
 	return true;
+}
+
+bool FinishPopulateShaderLibraryFromMetadata(const ITargetPlatform* TargetPlatform,
+	const FString& LibraryName, const FString& StableInfoDir, bool bInitializeReferenceTracking,
+	TArray<FShaderLibraryPublishedInput>&& PublishedInputs)
+{
+	if (!TargetPlatform || !FShaderLibrariesCollection::Impl)
+	{
+		return false;
+	}
+	TArray<FName> ShaderFormats;
+	TargetPlatform->GetAllTargetedShaderFormats(ShaderFormats);
+	return FShaderLibrariesCollection::Impl->FinishPopulateShaderCodeFromMetadata(TargetPlatform, LibraryName, StableInfoDir,
+		ShaderFormats, bInitializeReferenceTracking, MoveTemp(PublishedInputs));
+}
+
+bool TakePreparedShaderLibraryOutput(const FString& LibraryName, FName FormatName, FShaderLibraryPreparedOutput& Out)
+{
+	if (!FShaderLibrariesCollection::Impl)
+	{
+		return false;
+	}
+	return FShaderLibrariesCollection::Impl->TakePreparedZenOutput(LibraryName, FormatName, Out);
 }
 
 void FShaderLibraryCooker::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context)
@@ -3430,6 +4511,47 @@ static ShaderCodeArchive::ESaveToDiskSortOrder GetSortOrderForPackagingSystem(UE
 		ESaveToDiskSortOrder::ShaderHash : ESaveToDiskSortOrder::PackageLoad;
 }
 
+bool PrepareShaderLibraryPublicationSources(const ITargetPlatform* TargetPlatform,
+	const FString& LibraryName, const FString& CodeDir, const FString& MetadataDir,
+	UE::Cook::EPackagingSystem PackagingSystem, TArray<FString>& OutStableFiles,
+	TArray<FShaderLibraryPublicationSource>& OutSources, FString& OutError)
+{
+	check(IsInGameThread());
+	check(TargetPlatform && FShaderLibrariesCollection::Impl);
+	OutSources.Reset();
+	TArray<FName> Formats;
+	TargetPlatform->GetAllTargetedShaderFormats(Formats);
+	if (Formats.IsEmpty()) { return true; }
+	if (!FShaderLibrariesCollection::Impl->SaveShaderCode(TargetPlatform, CodeDir, MetadataDir,
+		Formats, OutStableFiles, GetSortOrderForPackagingSystem(PackagingSystem), &OutSources))
+	{
+		OutError = FString::Printf(TEXT("Saving shared material shader metadata failed for %s."), *TargetPlatform->PlatformName());
+		OutSources.Reset();
+		return false;
+	}
+	// End-cook is quiescent. Hash borrowed metadata after releasing the save lock.
+	for (FShaderLibraryPublicationSource& Source : OutSources)
+	{
+		check(Source.LibraryName == LibraryName);
+		Source.MetadataInputHash = HashShaderPublicationMetadata(Source);
+	}
+	return true;
+}
+
+bool PrepareShaderLibraryPublication(const ITargetPlatform* TargetPlatform,
+	const FString& LibraryName, FName FormatName, FShaderLibraryPreparedOutput& OutOutput, FString& OutError)
+{
+	check(IsInGameThread());
+	check(TargetPlatform && FShaderLibrariesCollection::Impl);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::PreparePublication);
+	if (!FShaderLibrariesCollection::Impl->PreparePublication(TargetPlatform, LibraryName, FormatName, OutOutput))
+	{
+		OutError = FString::Printf(TEXT("No shader publication source for %s/%s"), *LibraryName, *FormatName.ToString());
+		return false;
+	}
+	return true;
+}
+
 bool FShaderLibraryCooker::SaveShaderLibraryWithoutChunking(const ITargetPlatform* TargetPlatform, FString const& Name,
 	FString const& SandboxDestinationPath, FString const& SandboxMetadataPath, TArray<FString>& PlatformSCLCSVPaths,
 	UE::Cook::EPackagingSystem PackagingSystem, FString& OutErrorMessage, bool& bOutHasData)
@@ -3453,7 +4575,7 @@ bool FShaderLibraryCooker::SaveShaderLibraryWithoutChunking(const ITargetPlatfor
 
 	checkf(FShaderLibrariesCollection::Impl != nullptr, TEXT("FShaderLibraryCooker was not initialized properly"));
 
-	const bool bSaved = FShaderLibrariesCollection::Impl->SaveShaderCode(ShaderCodeDir, MetaDataPath, ShaderFormats,
+	const bool bSaved = FShaderLibrariesCollection::Impl->SaveShaderCode(TargetPlatform, ShaderCodeDir, MetaDataPath, ShaderFormats,
 		PlatformSCLCSVPaths, SortOrder);
 	if (UNLIKELY(!bSaved))
 	{
@@ -3483,7 +4605,7 @@ bool FShaderLibraryCooker::SaveShaderLibraryChunk(int32 ChunkId, const TSet<FNam
 	ShaderCodeArchive::ESaveToDiskSortOrder SortOrder = GetSortOrderForPackagingSystem(PackagingSystem);
 
 	checkf(FShaderLibrariesCollection::Impl != nullptr, TEXT("FShaderLibraryCooker was not initialized properly"));
-	return FShaderLibrariesCollection::Impl->SaveShaderCodeChunk(ChunkId, InPackagesInChunk, ShaderFormats,
+	return FShaderLibrariesCollection::Impl->SaveShaderCodeChunk(TargetPlatform, ChunkId, InPackagesInChunk, ShaderFormats,
 		SandboxDestinationPath, SandboxMetadataPath, SortOrder, OutChunkFilenames);
 }
 
@@ -3492,7 +4614,7 @@ void FShaderLibraryCooker::DeleteShaderLibraryChunks(const ITargetPlatform* Targ
 {
 	// The destinationpaths are specific to the TargetPlatform, so we are free to delete files in
 	// them without worrying about deleting files for other TargetPlatforms
-	FShaderLibrariesCollection::Impl->DeleteShaderCodeChunks(SandboxDestinationPath, SandboxMetadataPath);
+	FShaderLibrariesCollection::Impl->DeleteShaderCodeChunks(TargetPlatform, SandboxDestinationPath, SandboxMetadataPath);
 }
 
 #endif// WITH_EDITOR

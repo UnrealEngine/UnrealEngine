@@ -4,6 +4,8 @@
 
 #include "CookOnTheSide/CookLog.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
+#include "ShaderLibrary/ShaderLibraryCookData.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "IPlatformFileSandboxWrapper.h"
 #include "Misc/AssertionMacros.h"
@@ -49,11 +51,19 @@ FShaderLibraryChunkDataGenerator::FShaderLibraryChunkDataGenerator(UCookOnTheFly
 
 void FShaderLibraryChunkDataGenerator::BeginGenerateChunkDataFiles(FBeginGenerateContext& Context)
 {
+	AdditionalGeneratedBytes.Reset();
 	const ITargetPlatform* TargetPlatform = Context.GetTargetPlatform();
 	FString ShaderCodeDir;
 	FString MetaDataPath;
 	COTFS.GetShaderLibraryPaths(TargetPlatform, ShaderCodeDir, MetaDataPath, true /* bUseProjectDirForDLC */);
 	FShaderLibraryCooker::DeleteShaderLibraryChunks(TargetPlatform, ShaderCodeDir, MetaDataPath);
+}
+
+int64 FShaderLibraryChunkDataGenerator::GetAdditionalGeneratedBytes(int32 ChunkId,
+	const ITargetPlatform* TargetPlatform) const
+{
+	return COTFS.IsUsingZenShaderOutput() && PlatformNameUsedForIni == TargetPlatform->IniPlatformName()
+		? AdditionalGeneratedBytes.FindRef(ChunkId) : 0;
 }
 
 void FShaderLibraryChunkDataGenerator::GenerateChunkDataFiles(const int32 InChunkId, const TSet<FName>& InPackagesInChunk,
@@ -72,8 +82,40 @@ void FShaderLibraryChunkDataGenerator::GenerateChunkDataFiles(const int32 InChun
 		bool bHasData;
 		UE::Cook::EPackagingSystem PackagingSystem = COTFS.IsUsingIoStore() ? UE::Cook::EPackagingSystem::IoStore
 			: UE::Cook::EPackagingSystem::Loose;
-		FShaderLibraryCooker::SaveShaderLibraryChunk(InChunkId, InPackagesInChunk, TargetPlatform, ShaderCodeDir,
-			MetaDataPath, PackagingSystem, OutChunkFilenames, bHasData);
+		const bool bSaved = FShaderLibraryCooker::SaveShaderLibraryChunk(InChunkId, InPackagesInChunk,
+			TargetPlatform, ShaderCodeDir, MetaDataPath, PackagingSystem, OutChunkFilenames, bHasData);
+		if (!bSaved)
+		{
+			UE_LOGF(LogCook, Error, "Cannot save shader library chunk %d for target %ls",
+				InChunkId, *TargetPlatform->PlatformName());
+			return;
+		}
+		if (COTFS.IsUsingZenShaderOutput())
+		{
+			FString LibraryName = COTFS.GetProjectShaderLibraryName();
+			if (COTFS.IsCookFlagSet(ECookInitializationFlags::LegacyIterativeSharedBuild))
+			{
+				LibraryName += TEXT("_SC");
+			}
+			TArray<FName> ShaderFormats;
+			TargetPlatform->GetAllTargetedShaderFormats(ShaderFormats);
+			int64& AdditionalBytes = AdditionalGeneratedBytes.FindOrAdd(InChunkId);
+			AdditionalBytes = 0; // Repeated generation replaces this chunk's reservation.
+			for (FName ShaderFormat : ShaderFormats)
+			{
+				const EShaderPlatform Platform = ShaderFormatToLegacyShaderPlatform(ShaderFormat);
+				const FName FormatAndPlatform(FDataDrivenShaderPlatformInfo::GetShaderFormat(Platform).ToString()
+					+ TEXT("-") + FDataDrivenShaderPlatformInfo::GetName(Platform).ToString());
+				FShaderLibraryPreparedOutput Output;
+				if (TakePreparedShaderLibraryOutput(LibraryName, FormatAndPlatform, Output))
+				{
+					if (Output.GeneratedChunkId == InChunkId)
+					{
+						AdditionalBytes += Output.GeneratedChunkBytes;
+					}
+				}
+			}
+		}
 	}
 }
 	

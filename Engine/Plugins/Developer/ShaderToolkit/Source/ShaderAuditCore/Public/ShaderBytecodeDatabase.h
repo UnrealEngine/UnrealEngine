@@ -30,18 +30,19 @@ struct FShaderBytecodeInfo
  */
 struct FShaderArchiveSource
 {
-	FString FilePath;
+	FString DisplayName;
+	FString FilePath; // Empty for a non-file source.
 	const FSerializedShaderArchive* Metadata = nullptr; // Borrowed until database reset/destruction.
 };
 
 /**
  * A database that maps OutputHash -> shader metadata (and optionally bytecode).
  *
- * Import retains metadata and asset associations from ordinary archives.
+ * Import retains metadata from ordinary archives or an explicitly selected input.
  * Code is acquired on demand as owning shared buffers. OutputHash is the logical
  * shader identity shared by stable keys and the input metadata.
  *
- * Thread safety: Import methods are not thread-safe. Call from game thread only.
+ * Thread safety: Import methods require exclusive access to the database.
  * After import, Find() is safe for concurrent reads.
  */
 class FShaderBytecodeDatabase
@@ -55,6 +56,9 @@ public:
 
 	/** Load a single .ushaderbytecode file's header. Returns number of new shaders added. */
 	int32 ImportShaderArchive(const FString& FilePath);
+
+	/** Own a selected metadata/code input. SourceName is a display label, never a file path. */
+	SHADERAUDITCORE_API int32 ImportShaderInput(TUniquePtr<IShaderLibraryInput> Input, const FString& SourceName);
 
 	/** Look up a shader by OutputHash. Returns nullptr if not found. */
 	const FShaderBytecodeInfo* Find(const FShaderHash& Hash) const;

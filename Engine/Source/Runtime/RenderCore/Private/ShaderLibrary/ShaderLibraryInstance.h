@@ -145,7 +145,7 @@ private:
 
 	FShaderLibraryInstance();
 
-	bool OnExternalReadCallback(const FGraphEventArray& Events, double RemainingTime);
+	static bool OnExternalReadCallback(const FGraphEventArray& Events, double RemainingTime);
 
 	/** Number of shaders can be pretty large (several hundred thousands). Do not allocate memory for them upfront, but instead store them in a map.
 		There's number of maps to reduce the lock contention. */

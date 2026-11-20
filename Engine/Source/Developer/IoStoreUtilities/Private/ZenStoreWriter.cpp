@@ -1138,6 +1138,11 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 				CommitInfo.PackageName, bHasCookError);
 		}
 
+		if (bComputeValidPackage && PackageState->ShaderMapHashes.IsSet())
+		{
+			PackageStoreEntry.ShaderMapHashes = MoveTemp(PackageState->ShaderMapHashes.GetValue());
+		}
+
 		FMD5 PkgHashGen;
 		FCbPackage OplogEntry;
 		// Commit attachments
@@ -2165,6 +2170,17 @@ bool FZenStoreWriter::TryReadMPCookMessageForPackage(FName PackageName, FCbObjec
 	}
 
 	return bOk;
+}
+
+void FZenStoreWriter::SetPackageShaderMapHashes(FName PackageName, TArray<FShaderHash>&& Hashes)
+{
+	FPendingPackageState& State = GetPendingPackage(PackageName);
+	State.ShaderMapHashes.Emplace(MoveTemp(Hashes));
+}
+
+TIoStatusOr<uint64> FZenStoreWriter::AppendOp(FCbPackage OpEntry)
+{
+	return HttpClient->AppendOpWithRetainedAttachments(MoveTemp(OpEntry));
 }
 
 void FZenStoreWriter::AppendOp(FName KeyName, FCbObject Payload)

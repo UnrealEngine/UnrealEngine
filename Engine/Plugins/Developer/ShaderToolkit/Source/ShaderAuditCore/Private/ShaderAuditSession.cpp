@@ -188,6 +188,43 @@ void FShaderAuditSession::BuildIndex()
 // Bytecode database public API
 // ============================================================================
 
+void FShaderAuditSession::RefreshBytecodeStats()
+{
+	// Keep SHK/material indices intact; only obsolete database-only rows disappear.
+	UniqueShaders.RemoveAll([this](const FUniqueShader& Shader)
+	{
+		return !Shader.HasSHKEntry() && (!BytecodeDatabase || !BytecodeDatabase->Find(Shader.OutputHash));
+	});
+	ExtensionData.Reset(); // Extension results can be indexed by the previous UniqueShaders table.
+	ShaderHashToIndex.Reset();
+	ShaderHashToIndex.Reserve(FMath::Max(UniqueShaders.Num(), BytecodeDatabase ? BytecodeDatabase->Num() : 0));
+	for (int32 Index = 0; Index < UniqueShaders.Num(); ++Index)
+	{
+		FUniqueShader& Shader = UniqueShaders[Index];
+		ShaderHashToIndex.Add(Shader.OutputHash, Index);
+		Shader.CompressedSize = 0;
+		Shader.UncompressedSize = 0;
+		Shader.ArchiveCount = 0;
+	}
+	if (BytecodeDatabase)
+	{
+		for (const FShaderHash& Hash : BytecodeDatabase->GetHashes())
+		{
+			int32& ShaderIndex = ShaderHashToIndex.FindOrAdd(Hash, INDEX_NONE);
+			if (ShaderIndex == INDEX_NONE)
+			{
+				ShaderIndex = UniqueShaders.Num();
+				UniqueShaders.AddDefaulted_GetRef().OutputHash = Hash;
+			}
+			FUniqueShader& Shader = UniqueShaders[ShaderIndex];
+			const FShaderBytecodeInfo& Info = *BytecodeDatabase->Find(Hash);
+			Shader.CompressedSize = Info.CompressedSize;
+			Shader.UncompressedSize = Info.UncompressedSize;
+			Shader.ArchiveCount = Info.ArchiveCount;
+		}
+	}
+}
+
 bool FShaderAuditSession::HasBytecodeDatabase() const
 {
 	return BytecodeDatabase.IsValid();
@@ -235,3 +272,95 @@ int32 FShaderAuditSession::ReadCompressedShaderBlobs(TConstArrayView<FShaderHash
 
 	return BytecodeDatabase->ReadCompressedBlobs(WantedHashes, OutBlobs, OutArchivesDone);
 }
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITORONLY_DATA
+#include "Misc/AutomationTest.h"
+#include "ShaderCodeArchive.h"
+#include "ShaderLibrary/ShaderLibraryInput.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShaderAuditBytecodeStatsTest,
+	"System.ShaderAudit.BytecodeStats",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FShaderAuditBytecodeStatsTest::RunTest(const FString& Parameters)
+{
+	class FMetadataInput final : public IShaderLibraryInput
+	{
+	public:
+		FSerializedShaderArchive Metadata;
+		int32& Reads;
+		explicit FMetadataInput(int32& InReads) : Reads(InReads) {}
+		const FSerializedShaderArchive& GetMetadata() const override { return Metadata; }
+		bool ReadShaderCode(TConstArrayView<int32>, TArray<FSharedBuffer>&, FString&) override
+		{
+			++Reads;
+			return false;
+		}
+	};
+	int32 Reads = 0;
+	const auto MakeInput = [&](uint32 Size, std::initializer_list<uint64> Hashes)
+	{
+		TUniquePtr<FMetadataInput> Input = MakeUnique<FMetadataInput>(Reads);
+		for (uint64 Value : Hashes)
+		{
+			FShaderHash Hash;
+			Hash.Hash = Value;
+			int32 Index = INDEX_NONE;
+			Input->Metadata.FindOrAddShader(Hash, Index);
+			FShaderCodeEntry& Entry = Input->Metadata.ShaderEntries[Index];
+			Entry.Size = Size;
+			Entry.SetUncompressedSize(Size * 2);
+			Entry.SetFrequency(SF_Vertex);
+		}
+		return Input;
+	};
+	FShaderAuditSession Session;
+	for (uint64 Value : {1u, 99u})
+	{
+		const int32 Index = Session.StableShaderKeyAndValueArray.Num();
+		Session.StableShaderKeyAndValueArray.AddDefaulted_GetRef().OutputHash.Hash = Value;
+		FShaderAuditSession::FUniqueShader& Shader = Session.UniqueShaders.AddDefaulted_GetRef();
+		Shader.OutputHash.Hash = Value;
+		Shader.FirstEntryIdx = Index;
+	}
+	Session.UniqueMaterials.AddDefaulted_GetRef().PackageIndex = 7;
+	Session.NumMaterialParents = 1;
+	const auto Hash = [](uint64 Value) { FShaderHash Result; Result.Hash = Value; return Result; };
+	Session.BytecodeDatabase = MakeShared<FShaderBytecodeDatabase>();
+	Session.BytecodeDatabase->ImportShaderInput(MakeInput(4, {1, 2}), TEXT("First"));
+	Session.BytecodeDatabase->ImportShaderInput(MakeInput(9, {1}), TEXT("Duplicate"));
+	Session.RefreshBytecodeStats();
+	TestEqual(TEXT("First source size is selected"), Session.UniqueShaders[0].CompressedSize, uint32(4));
+	TestEqual(TEXT("Uncompressed size is imported"), Session.UniqueShaders[0].UncompressedSize, uint32(8));
+	TestEqual(TEXT("Shared shader counts both sources"), Session.UniqueShaders[0].ArchiveCount, uint16(2));
+	TestEqual(TEXT("Archive-only shader counts one source"), Session.UniqueShaders[Session.ShaderHashToIndex.FindChecked(Hash(2))].ArchiveCount, uint16(1));
+	TestEqual(TEXT("Unknown SHK shader stays empty"), Session.UniqueShaders[1].CompressedSize, uint32(0));
+	Session.ExtensionData.Add(TEXT("Fixture"), MakeShared<FShaderAuditSession::FExtensionData>());
+	Session.BytecodeDatabase = MakeShared<FShaderBytecodeDatabase>();
+	Session.BytecodeDatabase->ImportShaderInput(MakeInput(16, {1, 3}), TEXT("Replacement"));
+	Session.RefreshBytecodeStats();
+	TestEqual(TEXT("Replacement size is visible"), Session.UniqueShaders[0].CompressedSize, uint32(16));
+	TestEqual(TEXT("Replacement uncompressed size is visible"), Session.UniqueShaders[0].UncompressedSize, uint32(32));
+	TestEqual(TEXT("Previous duplication count is cleared"), Session.UniqueShaders[0].ArchiveCount, uint16(1));
+	TestEqual(TEXT("Missing shader's old compressed size is cleared"), Session.UniqueShaders[1].CompressedSize, uint32(0));
+	TestEqual(TEXT("Missing shader's old uncompressed size is cleared"), Session.UniqueShaders[1].UncompressedSize, uint32(0));
+	TestEqual(TEXT("Missing shader's old count is cleared"), Session.UniqueShaders[1].ArchiveCount, uint16(0));
+	TestEqual(TEXT("Replacement keeps only SHK and current-source shaders"), Session.UniqueShaders.Num(), 3);
+	TestFalse(TEXT("Obsolete archive-only shader is removed from the index"), Session.ShaderHashToIndex.Contains(Hash(2)));
+	TestEqual(TEXT("New archive-only shader is indexed"), Session.UniqueShaders[Session.ShaderHashToIndex.FindChecked(Hash(3))].CompressedSize, uint32(16));
+	TestTrue(TEXT("Old index-based extension data is discarded"), Session.ExtensionData.IsEmpty());
+	TestEqual(TEXT("Material package association survives replacement"), Session.UniqueMaterials[0].PackageIndex, 7);
+	TestEqual(TEXT("Material hierarchy survives replacement"), Session.NumMaterialParents, 1);
+	Session.RefreshBytecodeStats();
+	TestEqual(TEXT("Repeated refresh does not duplicate shader rows"), Session.UniqueShaders.Num(), 3);
+	Session.BytecodeDatabase->ImportShaderInput(MakeInput(5, {2}), TEXT("Appended"));
+	Session.RefreshBytecodeStats();
+	TestEqual(TEXT("Appending retains both sources' shaders"), Session.UniqueShaders.Num(), 4);
+	Session.BytecodeDatabase.Reset();
+	Session.RefreshBytecodeStats();
+	TestEqual(TEXT("Detaching retains only SHK shaders"), Session.UniqueShaders.Num(), 2);
+	TestEqual(TEXT("Detaching rebuilds the shader index"), Session.ShaderHashToIndex.Num(), 2);
+	TestEqual(TEXT("Detaching clears the remaining shader"), Session.UniqueShaders[0].CompressedSize, uint32(0));
+	TestEqual(TEXT("Statistics never read shader payloads"), Reads, 0);
+	return true;
+}
+#endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITORONLY_DATA

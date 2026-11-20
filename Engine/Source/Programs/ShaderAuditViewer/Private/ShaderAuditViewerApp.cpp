@@ -31,6 +31,8 @@
 #include "ShaderBytecodeDatabase.h"
 #include "ShaderPlatformHashes.h"
 #include "String/BytesToHex.h"
+#include "ZenShaderLibraryInput.h"
+#include "ShaderLibrary/ShaderLibraryInput.h"
 #include "Widgets/SShaderAuditWidget.h"
 
 
@@ -130,6 +132,21 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 		FCoreDelegates::OnExit.Broadcast();
 		FSlateApplication::Shutdown();
 		return bRestarted ? 0 : 1;
+	}
+
+	// Explicit command-line selection is initialized after PreInit's project/config setup,
+	// before any session source import. Its neutral readers retain the selected source.
+	TArray<TPair<FString, TUniquePtr<IShaderLibraryInput>>> StartupZenInputs;
+	FString ProjectStorePath;
+	const bool bHasStartupZenInputs = FParse::Value(FCommandLine::Get(), TEXT("-ProjectStore="), ProjectStorePath);
+	if (bHasStartupZenInputs)
+	{
+		FString Error;
+		if (!OpenZenShaderLibraryInputs(ProjectStorePath, StartupZenInputs, Error))
+		{
+			UE_LOGF(LogShaderAuditViewer, Error, "Cannot initialize ProjectStore %ls: %ls", *ProjectStorePath, *Error);
+			return 1;
+		}
 	}
 
 	// --- Shared app state ---
@@ -236,11 +253,27 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 						FPaths::GetPath(Session->Filename),
 						SelectedDir))
 					{
-						if (!Session->BytecodeDatabase.IsValid())
+						// An ordinary selection replaces a selected Zen source; ordinary directories
+						// may still be appended to one another as before.
+						bool bSelectedZenSource = false;
+						if (Session->BytecodeDatabase.IsValid())
 						{
-							Session->BytecodeDatabase = MakeShared<FShaderBytecodeDatabase>();
+							for (const FShaderArchiveSource& Source : Session->BytecodeDatabase->GetArchives())
+							{
+								bSelectedZenSource |= Source.FilePath.IsEmpty();
+							}
 						}
-						Session->BytecodeDatabase->ImportDirectory(SelectedDir);
+						TSharedPtr<FShaderBytecodeDatabase> Database = Session->BytecodeDatabase;
+						if (!Database.IsValid() || bSelectedZenSource)
+						{
+							Database = MakeShared<FShaderBytecodeDatabase>();
+						}
+						if (Database->ImportDirectory(SelectedDir) == 0)
+						{
+							UE_LOGF(LogShaderAuditViewer, Warning, "No shader archives imported from '%ls'; keeping the current source.", *SelectedDir);
+							return;
+						}
+						Session->BytecodeDatabase = MoveTemp(Database);
 						UE::ShaderAudit::LoadOrComputePlatformHashes(*Session);
 						UE_LOGF(LogShaderAuditViewer, Log, "Attached shader archives from '%ls'.", *SelectedDir);
 					}
@@ -387,8 +420,49 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 			{
 				FilesToLoad = FSessionFileInventory::FindSHKSiblings(FilesToLoad[0]);
 			}
-			const int32 NumLoaded = LoadSHKs(FilesToLoad);
-			UE_LOGF(LogShaderAuditViewer, Log, "Loaded %d session(s) from command line.", NumLoaded);
+			FSessionFileInventory Inventory = FSessionFileInventory::Gather(MakeArrayView(FilesToLoad));
+			if (bHasStartupZenInputs)
+			{
+				// Reuse Gather's build-specific cache paths and manifest SHK naming,
+				// but never import its ordinary archives for an explicitly selected cook.
+				Inventory.BytecodeFiles.Reset();
+				Inventory.BytecodeTotalBytes = 0;
+			}
+			TArray<TSharedPtr<FShaderAuditSession>> NewSessions = FShaderAuditSession::LoadFromInventory(Inventory);
+			if (bHasStartupZenInputs)
+			{
+				// Match ordinary discovery's session-format filter before shader payload acquisition.
+				TArray<FString> SessionTags;
+				SessionTags.Reserve(NewSessions.Num());
+				for (const TSharedPtr<FShaderAuditSession>& Session : NewSessions)
+				{
+					SessionTags.Add(Session->SessionName.IsEmpty() ? FString() : TEXT("-") + Session->SessionName);
+				}
+				TSharedPtr<FShaderBytecodeDatabase> StartupZenDatabase = MakeShared<FShaderBytecodeDatabase>();
+				for (auto& Pair : StartupZenInputs)
+				{
+					if (!SessionTags.ContainsByPredicate([&Pair](const FString& Tag)
+						{ return Tag.IsEmpty() || Pair.Key.Contains(Tag, ESearchCase::IgnoreCase); }))
+					{
+						continue;
+					}
+					if (StartupZenDatabase->ImportShaderInput(MoveTemp(Pair.Value), Pair.Key) < 0)
+					{
+						UE_LOGF(LogShaderAuditViewer, Error, "Invalid selected shader input: %ls", *Pair.Key);
+						return 1;
+					}
+				}
+				StartupZenInputs.Reset();
+				for (const TSharedPtr<FShaderAuditSession>& Session : NewSessions)
+				{
+					Session->BytecodeDatabase = StartupZenDatabase;
+					UE::ShaderAudit::LoadOrComputePlatformHashes(*Session);
+				}
+			}
+			Sessions.Append(NewSessions);
+			OnSessionsChanged->Broadcast();
+
+			UE_LOGF(LogShaderAuditViewer, Log, "Loaded %d session(s) from command line.", NewSessions.Num());
 		}
 	}
 

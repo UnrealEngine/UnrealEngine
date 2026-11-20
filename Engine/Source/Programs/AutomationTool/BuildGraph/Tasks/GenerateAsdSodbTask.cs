@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Xml;
 using EpicGames.Core;
+using UnrealBuildTool;
 
 namespace AutomationTool.Tasks
 {
@@ -29,6 +30,13 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter]
 		public string ExeFilename { get; set; }
+
+		/// <summary>
+		/// Explicit ue.projectstore marker for a selected Zen shader cook. When omitted, use the recorded
+		/// shader mode in Saved/Cooked/CookPlatform to select Zen libraries or ordinary archives.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string ProjectStore { get; set; }
 
 		/// <summary>
 		/// HTTPS endpoint returning the ordered CDN roots, written into ASD.ini. Required when a manifest path is generated.
@@ -85,6 +93,27 @@ namespace AutomationTool.Tasks
 				throw new AutomationException("GenerateAsdSodb BuildInfoFile must be outside the SODB output directory, which generatesodb cleans.");
 			}
 			AsdBuildInfo buildInfo = AsdBuildInfo.Read(buildInfoFile);
+			FileReference projectStore = string.IsNullOrEmpty(_parameters.ProjectStore) ? null : ResolveFile(_parameters.ProjectStore);
+			if (projectStore == null)
+			{
+				DirectoryReference cookedDir = DirectoryReference.Combine(projectFile.Directory, "Saved", "Cooked", _parameters.CookPlatform);
+				FileReference shaderSettings = FileReference.Combine(cookedDir, projectFile.GetFileNameWithoutAnyExtensions(), "Metadata", "CookedSettings_ShaderLibrary.txt");
+				// Marker existence does not identify shader mode: ordinary shaders can also use a Zen package store.
+				// Cooks predating shader-mode settings retain the ordinary archive path.
+				if (FileReference.Exists(shaderSettings))
+				{
+					ConfigHierarchy settings = new ConfigHierarchy(new[] { new ConfigFile(shaderSettings) });
+					if (!settings.GetString("ShaderLibraryOutput", "Mode", out string mode)
+						|| (mode != "ZenChunks" && mode != "Ordinary" && mode != "Disabled"))
+					{
+						throw new AutomationException("Invalid shader output mode in {0}.", shaderSettings);
+					}
+					if (mode == "ZenChunks")
+					{
+						projectStore = FileReference.Combine(cookedDir, "ue.projectstore");
+					}
+				}
+			}
 
 			AsdGenerateSodbResult result = await AsdToolUtils.GenerateSodbAsync(
 				projectFile,
@@ -92,7 +121,8 @@ namespace AutomationTool.Tasks
 				_parameters.ExeFilename,
 				buildInfo,
 				_parameters.RequireManifestPath,
-				_parameters.DistributionPointsUrl);
+				_parameters.DistributionPointsUrl,
+				projectStore: projectStore);
 
 			if (result.IniFile != null)
 			{

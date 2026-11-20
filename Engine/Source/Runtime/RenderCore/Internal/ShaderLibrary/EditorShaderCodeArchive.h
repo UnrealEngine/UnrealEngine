@@ -96,6 +96,11 @@ public:
 	/** Clears the library name and validates the specified library name was opened previously. */
 	RENDERCORE_API void CloseLibrary(FString const& Name);
 
+	const FString& GetLibraryName() const { return LibraryName; }
+	FName GetFormatAndPlatformName() const { return FormatAndPlatformName; }
+	const FSerializedShaderArchive& GetMetadata() const { return SerializedShaders; }
+	FSharedBuffer GetShaderCode(int32 ShaderIndex) const { return ShaderCode[ShaderIndex]; }
+
 	/** Returns true if the serialized shaders contain the specified shader map hash. */
 	FORCEINLINE bool HasShaderMap(const FShaderHash& Hash) const
 	{
@@ -130,6 +135,9 @@ public:
 
 	/** Appends all entries of the source archive to the list of serialized shaders in this archive, including copies of the shader code. */
 	RENDERCORE_API bool AppendFromArchive(const FSerializedShaderArchive& SourceArchive, TConstArrayView64<uint8> SourceFlatShaderCode,
+		ECookShaderLibrarySource CookSource, FShaderCodeStats* OutCodeStats = nullptr);
+	/** Merge already-prepared per-shader owning code buffers without a flat archive reconstruction. */
+	RENDERCORE_API bool AppendFromArchive(const FSerializedShaderArchive& SourceArchive, TConstArrayView<FSharedBuffer> SourceCode,
 		ECookShaderLibrarySource CookSource, FShaderCodeStats* OutCodeStats = nullptr);
 
 	/** Produces another archive that contains the code only for these assets and generates a chunked name */
@@ -203,6 +211,11 @@ private:
 
 	// Calls AddShaderCode() for all shader maps from the new library unless they were already added in one of the old libraries.
 	void MakePatchLibrary(TArray<FEditorShaderCodeArchive*> const& OldLibraries, FEditorShaderCodeArchive const& NewLibrary);
+
+	struct FSourceShaderCode;
+	bool AppendFromArchiveImpl(const FSerializedShaderArchive& SourceArchive,
+		ECookShaderLibrarySource CookSource, FShaderCodeStats* OutCodeStats,
+		TFunctionRef<FSourceShaderCode(int32)> GetSourceCode);
 
 	struct FShaderCodeReadInfo
 	{

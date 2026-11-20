@@ -1121,6 +1121,65 @@ namespace AutomationScripts
 				}
 			}
 
+			// Select only the current completed cook's logical Stage views. They are selectors,
+			// not cooked files and must never enter ZenCookedFiles/materialization.
+			List<ShaderLibraryOplogEntry> ShaderOps = entries.OfType<ShaderLibraryOplogEntry>().ToList();
+			bool bSelectedShaderOutput = ShaderOps.Count > 0;
+			if (!bSelectedShaderOutput)
+			{
+				// No live ops may mean ordinary output or an empty Zen selection. Read the selected cook's
+				// EndCook settings, including DLC/remote cooks; a read failure cannot safely choose a mode.
+				OplogFileRecord ShaderSettings = entries.OfType<EndCookOplogEntry>().SelectMany(Entry => Entry.Files)
+					.FirstOrDefault(File => File.ClientPath.EndsWith("/Metadata/CookedSettings_ShaderLibrary.txt", StringComparison.OrdinalIgnoreCase));
+				if (ShaderSettings != null)
+				{
+					using HttpClient Client = ZenUtils.CreateHttpClient(SocketHostNameAndPort);
+					byte[] SettingsBytes = ReadChunkId(Client, SC.PackageStoreData.ZenServerStore, ShaderSettings.ChunkId.ToString()).GetAwaiter().GetResult();
+					// ConfigFile's INI reader takes a filename. Do not overwrite the cooker's metadata.
+					string TemporarySettings = Path.GetTempFileName();
+					ConfigFile Settings;
+					try
+					{
+						File.WriteAllBytes(TemporarySettings, SettingsBytes);
+						Settings = new ConfigFile(new FileReference(TemporarySettings));
+					}
+					finally
+					{
+						File.Delete(TemporarySettings);
+					}
+					ConfigHierarchy Hierarchy = new ConfigHierarchy(new[] { Settings });
+					if (!Hierarchy.GetString("ShaderLibraryOutput", "Mode", out string Mode)
+						|| (!Mode.Equals("ZenChunks", StringComparison.OrdinalIgnoreCase)
+							&& !Mode.Equals("Ordinary", StringComparison.OrdinalIgnoreCase)
+							&& !Mode.Equals("Disabled", StringComparison.OrdinalIgnoreCase)))
+					{
+						throw new AutomationException($"Invalid shader output mode in selected cook settings '{ShaderSettings.ClientPath}'.");
+					}
+					bSelectedShaderOutput = Mode.Equals("ZenChunks", StringComparison.OrdinalIgnoreCase);
+					// An empty Zen selection is valid, but only when shader ops were actually parsed.
+					if (bSelectedShaderOutput
+						&& (!gameIni.GetArray("/Script/UnrealEd.ProjectPackagingSettings", "OplogEntry", out List<string> OplogEntries)
+							|| !OplogEntries.Contains(nameof(ShaderLibraryOplogEntry), StringComparer.OrdinalIgnoreCase)))
+					{
+						throw new AutomationException("The selected cook uses Zen shader libraries, but the configured OplogEntry list omits ShaderLibraryOplogEntry. "
+							+ "Add +OplogEntry=ShaderLibraryOplogEntry under [/Script/UnrealEd.ProjectPackagingSettings] in the project's Game configuration.");
+					}
+				}
+			}
+			SC.ShaderLibraryInputs = bSelectedShaderOutput ? new List<ShaderLibraryInputSelector>() : null;
+			foreach (ShaderLibraryOplogEntry ShaderOp in ShaderOps)
+			{
+				foreach (ShaderLibraryStageView Stage in ShaderOp.StageViews)
+				{
+					SC.ShaderLibraryInputs.Add(new ShaderLibraryInputSelector
+					{
+						Name = Stage.Name,
+						Destination = Stage.Destination,
+						ChunkId = Stage.ChunkId,
+					});
+				}
+			}
+
 			// Attempt to read chunk assignment from oplog.
 			SC.PackageStoreData.ChunkAssignment = entries.OfType<ChunkAssignmentOp>().FirstOrDefault();
 
@@ -1160,7 +1219,7 @@ namespace AutomationScripts
 							bool bReportFile = false;
 
 							if (RelativeFilename.EndsWith(".bin")
-								|| RelativeFilename.EndsWith(".ushaderbytecode")
+								|| (SC.ShaderLibraryInputs == null && RelativeFilename.EndsWith(".ushaderbytecode", StringComparison.OrdinalIgnoreCase))
 								|| RelativeFilename.EndsWith(".metallib")
 								|| RelativeFilename.EndsWith(".metalmap")
 								|| (RelativeFilename.EndsWith(".txt") && RelativeFilename.Contains("/Metadata/ChunkManifest/"))
@@ -1567,13 +1626,15 @@ namespace AutomationScripts
 			return true;
 		}
 
-		private static async Task<byte[]> ReadChunkId(HttpClient Client, ZenServerStoreData StoreData, IoHash ChunkId)
+		private static async Task<byte[]> ReadChunkId(HttpClient Client, ZenServerStoreData StoreData, string ChunkId)
 		{
 			GetZenHostNameAndPort(StoreData, out string SocketHostNameAndPort, out string HttpHostNameAndPort);
 			using var Request = new HttpRequestMessage(HttpMethod.Get, string.Format("http://{0}/prj/{1}/oplog/{2}/{3}",
 				HttpHostNameAndPort, StoreData.ProjectId, StoreData.OplogId, ChunkId));
 			Request.Headers.Add("Accept", "application/octet-stream");
-			return await Client.Send(Request).Content.ReadAsByteArrayAsync();
+			using HttpResponseMessage Response = Client.Send(Request);
+			Response.EnsureSuccessStatusCode();
+			return await Response.Content.ReadAsByteArrayAsync();
 		}
 
 		private static FileReference ZenCookedFileToFileReference(ProjectParams Params, DeploymentContext SC, ZenCookedFile CookedFile, HttpClient Client, List<Task> TaskList, HashSet<string> TemporaryNonUFSFiles, HashSet<string> AlwaysMaterializedFiles)
@@ -1603,7 +1664,7 @@ namespace AutomationScripts
 							Task NewTask = Task.Run(async () =>
 								{
 									InternalUtils.SafeCreateDirectory(CookedFileReference.Directory.FullName, true);
-									InternalUtils.SafeWriteAllBytes(CookedFile.Filename, await ReadChunkId(Client, SC.PackageStoreData.ZenServerStore, CookedFile.ChunkId));
+									InternalUtils.SafeWriteAllBytes(CookedFile.Filename, await ReadChunkId(Client, SC.PackageStoreData.ZenServerStore, CookedFile.ChunkId.ToString()));
 								});
 							TaskList.Add(NewTask);
 						}
@@ -1689,6 +1750,10 @@ namespace AutomationScripts
 				List<Task> TaskList = new List<Task>();
 				foreach (ZenCookedFile CookedFile in SC.PackageStoreData.ZenCookedFiles)
 				{
+					if (SC.ShaderLibraryInputs != null && (CookedFile.Filename.EndsWith(".ushaderbytecode", StringComparison.OrdinalIgnoreCase) || CookedFile.Filename.EndsWith(".ucacheshaderbytecode", StringComparison.OrdinalIgnoreCase)))
+					{
+						continue; // Selected logical Stage views are the exclusive shader-body source.
+					}
 					CookedFiles.Add(ZenCookedFileToFileReference(Params, SC, CookedFile, Client, TaskList, TemporaryNonUFSFiles, AlwaysMaterializedFiles));
 				}
 				Task.WaitAll(TaskList.ToArray());
@@ -1700,7 +1765,12 @@ namespace AutomationScripts
 			{
 				if (DirectoryReference.Exists(SC.PlatformCookDir))
 				{
-					CookedFiles.AddRange(DirectoryReference.EnumerateFiles(SC.PlatformCookDir, "*", SearchOption.AllDirectories).ToList());
+					IEnumerable<FileReference> OnDisk = DirectoryReference.EnumerateFiles(SC.PlatformCookDir, "*", SearchOption.AllDirectories);
+					if (SC.ShaderLibraryInputs != null)
+					{
+						OnDisk = OnDisk.Where(File => !File.HasExtension(".ushaderbytecode") && !File.HasExtension(".ucacheshaderbytecode"));
+					}
+					CookedFiles.AddRange(OnDisk);
 				}
 			}
 
@@ -3822,7 +3892,11 @@ namespace AutomationScripts
 
 			DumpManifest(SC, CombinePaths(CmdEnv.LogFolder, "PrePak" + (SC.DedicatedServer ? "_Server" : "") + "_" + SC.CookPlatform));
 
-			var UnrealPakResponseFile = CreatePakResponseFileFromStagingManifest(SC, SC.FilesToStage.UFSFiles);
+			var UnrealPakResponseFile = CreatePakResponseFileFromStagingManifest(SC, SC.FilesToStage.UFSFiles, bIncludeShaderLibrarySelectors: true);
+			if (SC.ShaderLibraryInputs != null && !ShouldCreateIoStoreContainerFiles(Params, SC))
+			{
+				throw new AutomationException("Selected Zen shader libraries require IoStore conversion.");
+			}
 
 			List<PakFileRules> PakRulesList = GetPakFileRules(Params, SC);
 
@@ -3832,10 +3906,15 @@ namespace AutomationScripts
 			ConcurrentDictionary<string, string> OnDemandOptionalPak = new ConcurrentDictionary<string, string>(Environment.ProcessorCount, UnrealPakResponseFile.Count());
 
 			// Apply the pak file rules, this can remove things but will not override the pak file name
+			Dictionary<string, ShaderLibraryInputSelector> RuleShaderSelectors = SC.ShaderLibraryInputs == null ? null :
+				SC.ShaderLibraryInputs.ToDictionary(Input => Input.Name, Input => Input, StringComparer.OrdinalIgnoreCase);
 			Parallel.ForEach(UnrealPakResponseFile, StagingFile =>
 			{
 				bool bExcludeFromPaks = false;
-				PakFileRules? MatchingRule = ApplyPakFileRules(PakRulesList, StagingFile, null, null, out bExcludeFromPaks);
+				KeyValuePair<string, string> RuleFile = RuleShaderSelectors != null && RuleShaderSelectors.TryGetValue(StagingFile.Key, out ShaderLibraryInputSelector Shader)
+					? new KeyValuePair<string, string>(GetShaderLibraryRuleSourcePath(SC, Shader), StagingFile.Value)
+					: StagingFile;
+				PakFileRules? MatchingRule = ApplyPakFileRules(PakRulesList, RuleFile, null, null, out bExcludeFromPaks);
 
 				if (bExcludeFromPaks)
 				{
@@ -3956,13 +4035,48 @@ namespace AutomationScripts
 			RunUnrealPak(Params, Arguments, "CrashReportClient");
 		}
 
-		/// <summary>
-		/// Creates a pak response file using stage context
-		/// </summary>
-		/// <param name="SC"></param>
-		/// <param name="FilesToStage"></param>
-		/// <returns></returns>
-		private static Dictionary<string, string> CreatePakResponseFileFromStagingManifest(DeploymentContext SC, Dictionary<StagedFileReference, FileReference> FilesToStage)
+		/// <summary>Converts the cook's pak-relative Stage destination into a normal staged reference.</summary>
+		private static StagedFileReference GetShaderLibraryStagedReference(DeploymentContext SC, ShaderLibraryInputSelector Shader)
+		{
+			string Root = SC.PakFileInternalRoot.Replace('\\', '/');
+			string Destination = Shader.Destination.Replace('\\', '/');
+			if (!Destination.StartsWith(Root, StringComparison.OrdinalIgnoreCase))
+			{
+				throw new AutomationException("Selected ShaderLibrary Stage '{0}' has an invalid cooked destination '{1}'.", Shader.Name, Shader.Destination);
+			}
+			return new StagedFileReference(Destination.Substring(Root.Length).TrimStart('/'));
+		}
+
+		private static string GetShaderLibraryRuleSourcePath(DeploymentContext SC, ShaderLibraryInputSelector Shader)
+		{
+			return FileReference.Combine(SC.PlatformCookDir, GetShaderLibraryStagedReference(SC, Shader).Name).FullName;
+		}
+
+		/// <summary>Places logical selectors only in the transient rule/IoStore response, never a file manifest.</summary>
+		private static void AddShaderLibrarySelectors(DeploymentContext SC, Dictionary<string, string> Response, List<string> DenyList)
+		{
+			if (SC.ShaderLibraryInputs == null)
+			{
+				return;
+			}
+			foreach (ShaderLibraryInputSelector Shader in SC.ShaderLibraryInputs)
+			{
+				StagedFileReference Staged = DeploymentContext.ApplyDirectoryRemap(SC, GetShaderLibraryStagedReference(SC, Shader));
+				string RemappedDestination = CombinePaths(PathSeparator.Slash, SC.PakFileInternalRoot, Staged.Name);
+				if (DenyList != null && DenyList.Any(ExcludePath => RemappedDestination.StartsWith(ExcludePath)))
+				{
+					Logger.LogInformation("Excluding selected ShaderLibrary Stage {Name}", Shader.Name);
+					continue;
+				}
+				if (!Shader.Name.EndsWith(".ushaderbytecode", StringComparison.OrdinalIgnoreCase)
+					|| !Response.TryAdd(Shader.Name, RemappedDestination))
+				{
+					throw new AutomationException("Selected ShaderLibrary Stage input '{0}' is invalid or duplicates another response source.", Shader.Name);
+				}
+			}
+		}
+
+		private static Dictionary<string, string> CreatePakResponseFileFromStagingManifest(DeploymentContext SC, Dictionary<StagedFileReference, FileReference> FilesToStage, bool bIncludeShaderLibrarySelectors = false)
 		{
 			// look for optional packaging deny list if only one config active
 			List<string> DenyList = null;
@@ -4060,6 +4174,10 @@ namespace AutomationScripts
 				}
 
 				UnrealPakResponseFile.Add(Src.FullName, Dest);
+			}
+			if (bIncludeShaderLibrarySelectors)
+			{
+				AddShaderLibrarySelectors(SC, UnrealPakResponseFile, DenyList);
 			}
 
 			return UnrealPakResponseFile;
@@ -4283,6 +4401,8 @@ namespace AutomationScripts
 		{
 			bool? bCustomDeploymentNeedsDiffPak = SC.CustomDeployment?.GetPlatformPatchesWithDiffPak(Params, SC);
 			bool bShouldCreateIoStoreContainerFiles = ShouldCreateIoStoreContainerFiles(Params, SC);
+			HashSet<string> LogicalShaderNames = SC.ShaderLibraryInputs == null ? null :
+				new HashSet<string>(SC.ShaderLibraryInputs.Select(Input => Input.Name), StringComparer.OrdinalIgnoreCase);
 
 			// With -IoStoreFile all files go into I/O store container file(s), so no pak files are created unless -IoStoreFileWithPak is set
 			bool bIoStoreFileOnly = bShouldCreateIoStoreContainerFiles && Params.IoStoreFile && !Params.IoStoreFileWithPak;
@@ -4927,7 +5047,7 @@ namespace AutomationScripts
 
 				if (!bCopiedExistingPak)
 				{
-					if (FileReference.Exists(OutputLocation) && !Params.IgnorePaksFromDifferentCookSource)
+					if (SC.ShaderLibraryInputs == null && FileReference.Exists(OutputLocation) && !Params.IgnorePaksFromDifferentCookSource)
 					{
 						string UnrealPakResponseFileName = CombinePaths(CmdEnv.EngineSavedFolder, "ResponseFiles", "PakList_" + OutputLocation.GetFileNameWithoutExtension() + ".txt");
 						if (File.Exists(UnrealPakResponseFileName) && FileReference.GetLastWriteTimeUtc(OutputLocation) > File.GetLastWriteTimeUtc(UnrealPakResponseFileName))
@@ -4959,6 +5079,12 @@ namespace AutomationScripts
 							bool bOpInformsPackages = bHasOplogChunkAssignment && !PakParams.bIsEarlyPak;
 							foreach (var Entry in PakParams.UnrealPakResponseFile)
 							{
+								if (LogicalShaderNames != null && LogicalShaderNames.Contains(Entry.Key))
+								{
+									// Logical source selectors are only for IoStore conversion, never a pak file read.
+									IoStoreResponseFile.Add(Entry.Key, Entry.Value);
+									continue;
+								}
 								if (Params.IoStoreFile)
 								{
 									// Package and bulk data is placed by the ChunkAssignment op when the op informs packages
@@ -5717,6 +5843,12 @@ namespace AutomationScripts
 					MakePathSafeToUseWithCommandLine(SC.PackageStoreData.MarkerFullPath));
 			}
 
+			// Carries the current cook's explicit selected-empty case through rules into conversion.
+			if (SC.ShaderLibraryInputs != null)
+			{
+				CommandletParams += " -SelectedShaderLibraryInputs";
+			}
+
 			if (SC.PackageStoreData?.ChunkAssignment != null)
 			{
 				string CookPlatformSuffix = "-" + SC.FinalCookPlatform;
@@ -6164,7 +6296,11 @@ namespace AutomationScripts
 
 			// We still want to have a list of all files to stage. We will use the chunk manifests
 			// to put the files from staging manifest into the right chunk
-			var StagingManifestResponseFile = CreatePakResponseFileFromStagingManifest(SC, SC.FilesToStage.UFSFiles);
+			var StagingManifestResponseFile = CreatePakResponseFileFromStagingManifest(SC, SC.FilesToStage.UFSFiles, bIncludeShaderLibrarySelectors: true);
+			if (SC.ShaderLibraryInputs != null && !ShouldCreateIoStoreContainerFiles(Params, SC))
+			{
+				throw new AutomationException("Selected Zen shader libraries require IoStore conversion.");
+			}
 
 			{
 				// DefaultChunkIndex assumes 0 is the 'base' chunk
@@ -6315,6 +6451,8 @@ namespace AutomationScripts
 
 				var RuleNameToFilenames = new Dictionary<string, List<string>>();
 				var SyncObject = new object();
+				Dictionary<string, ShaderLibraryInputSelector> ShaderSelectors = SC.ShaderLibraryInputs == null ? null :
+					SC.ShaderLibraryInputs.ToDictionary(Input => Input.Name, Input => Input, StringComparer.OrdinalIgnoreCase);
 
 				Parallel.ForEach(StagingManifestResponseFile, StagingFile =>
 				{
@@ -6322,7 +6460,10 @@ namespace AutomationScripts
 					bool bExcludeFromPaks = false;
 					HashSet<ChunkDefinition> PakList = new HashSet<ChunkDefinition>();
 
-					string OriginalFilename = StagingFile.Key;
+					// Match the same cooked source path as a file-backed shader input; keep the
+					// logical selector in the response passed to IoStore.
+					string OriginalFilename = ShaderSelectors != null && ShaderSelectors.TryGetValue(StagingFile.Key, out ShaderLibraryInputSelector SourceShader)
+						? GetShaderLibraryRuleSourcePath(SC, SourceShader) : StagingFile.Key;
 					string NoExtension = StripPackageExtension(OriginalFilename);
 					string OriginalReplaceSlashes = OriginalFilename.Replace('/', '\\');
 					string NoExtensionReplaceSlashes = NoExtension.Replace('/', '\\');
@@ -6357,8 +6498,40 @@ namespace AutomationScripts
 						PakList.UnionWith(Chunks);
 					}
 
+					// Cook chunk ids apply to cook manifests, not post-cook ChunkAssignment containers.
+					// With ChunkAssignment, use the same manifest/rule/default placement as file-backed inputs.
+					if (!bUsingChunkAssignmentOp && ShaderSelectors != null
+						&& ShaderSelectors.TryGetValue(StagingFile.Key, out ShaderLibraryInputSelector Shader) && Shader.ChunkId >= 0)
+					{
+						// Direct Zen cooks put the Stage's ShaderTypeInfo sidecar in the cook
+						// manifest, not a nonexistent .ushaderbytecode file. Its existing manifest
+						// placement is authoritative even when the pak has a configured name.
+						const string ArchivePrefix = "ShaderArchive-";
+						if (PakList.Count == 0 && Shader.Name.StartsWith(ArchivePrefix, StringComparison.OrdinalIgnoreCase))
+						{
+							string TypeInfoName = "ShaderTypeInfo-" + Path.GetFileNameWithoutExtension(Shader.Name).Substring(ArchivePrefix.Length) + ".stinfo";
+							string TypeInfoPath = Path.Combine(Path.GetDirectoryName(OriginalFilename)!, TypeInfoName);
+							if (FileNameToChunks.TryGetValue(TypeInfoPath, out Chunks))
+							{
+								PakList.UnionWith(Chunks);
+							}
+						}
+						if (PakList.Count == 0)
+						{
+							ChunkDefinition SelectedChunk = ChunkDefinitions.FirstOrDefault(Chunk => Chunk.PakchunkIndex == Shader.ChunkId);
+							if (SelectedChunk == null)
+							{
+								throw new AutomationException("Selected ShaderLibrary Stage '{0}' refers to missing chunk {1}.", Shader.Name, Shader.ChunkId);
+							}
+							PakList.Add(SelectedChunk);
+						}
+					}
+
 					// Now run through the pak rules which may override things
-					PakFileRules? MatchingRule = ApplyPakFileRules(PakRulesList, StagingFile, PakList, ChunkNameToDefinition, out bExcludeFromPaks);
+					KeyValuePair<string, string> RuleFile = ShaderSelectors != null && ShaderSelectors.TryGetValue(StagingFile.Key, out ShaderLibraryInputSelector RuleShader)
+						? new KeyValuePair<string, string>(GetShaderLibraryRuleSourcePath(SC, RuleShader), StagingFile.Value)
+						: StagingFile;
+					PakFileRules? MatchingRule = ApplyPakFileRules(PakRulesList, RuleFile, PakList, ChunkNameToDefinition, out bExcludeFromPaks);
 
 					// Save PAK rules and filenames that might break references
 					if (MatchingRule.HasValue && MatchingRule.Value.bOverrideChunkManifest)
@@ -6528,9 +6701,14 @@ namespace AutomationScripts
 					EarlyPakFileFilter.AddRule(FileFilter);
 				}
 
+				Dictionary<string, ShaderLibraryInputSelector> ShaderSelectors = SC.ShaderLibraryInputs == null ? null :
+					SC.ShaderLibraryInputs.ToDictionary(Input => Input.Name, Input => Input, StringComparer.OrdinalIgnoreCase);
 				foreach (var ResponseFile in StagingManifestResponseFile)
 				{
-					if (EarlyPakFileFilter.Matches(ResponseFile.Key))
+					string RuleSourcePath = ShaderSelectors != null && ShaderSelectors.TryGetValue(ResponseFile.Key, out ShaderLibraryInputSelector Shader)
+						? GetShaderLibraryRuleSourcePath(SC, Shader)
+						: ResponseFile.Key;
+					if (EarlyPakFileFilter.Matches(RuleSourcePath))
 					{
 						EarlyPakFile.TryAdd(ResponseFile.Key, ResponseFile.Value);
 					}

@@ -371,6 +371,8 @@ private:
 struct FIncrementalCookAttachments
 {
 	FPackageArtifacts Artifacts;
+	/** Caller-owned metadata, transported without interpreting its schema. */
+	TArray<IPackageWriter::FCommitAttachmentInfo, TInlineAllocator<1>> AdditionalAttachments;
 	FBuildDefinitionList BuildDefinitions;
 	FImportsCheckerData ImportsCheckerData;
 	TArray<FReplicatedLogData> LogMessages;
@@ -379,8 +381,9 @@ struct FIncrementalCookAttachments
 	void Empty();
 	void AppendCommitAttachments(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context);
 
+	/** Fetch caller-specified keys with this-session metadata; only nonempty additional objects are returned. */
 	static void Fetch(TArrayView<FPackageIncrementalCookId> PackageIds, const ITargetPlatform* TargetPlatform,
-		ICookedPackageWriter* PackageWriter,
+		ICookedPackageWriter* PackageWriter, TConstArrayView<FUtf8StringView> AdditionalAttachmentKeys,
 		TFunction<void(FName PackageName, FIncrementalCookAttachments&& Result)>&& Callback);
 	static FIncrementalCookAttachments Collect(const UPackage* Package,
 		const ITargetPlatform* TargetPlatform, FBuildResultDependenciesMap&& InResultDependencies,

@@ -303,6 +303,10 @@ void SSHKEntryListWidget::ApplyFilters()
 	}
 	const int32 NumEntries = Session->StableShaderKeyAndValueArray.Num();
 	const int32 Total = NumEntries + ArchiveOnlyShaderIds.Num();
+	if (AllEntryIndices.Num() > Total)
+	{
+		AllEntryIndices.SetNum(Total);
+	}
 	AllEntryIndices.Reserve(Total);
 	for (int32 Idx = AllEntryIndices.Num(); Idx < Total; ++Idx)
 	{

@@ -8,6 +8,7 @@
 
 #include "Commandlets/IChunkDataGenerator.h"
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
@@ -29,6 +30,7 @@ class FShaderLibraryChunkDataGenerator : public IChunkDataGenerator
 	FString PlatformNameUsedForIni;
 
 	UCookOnTheFlyServer& COTFS;
+	TMap<int32, int64> AdditionalGeneratedBytes;
 
 public:
 
@@ -38,6 +40,7 @@ public:
 
 	//~ IChunkDataGenerator
 	virtual void BeginGenerateChunkDataFiles(FBeginGenerateContext& Context) override;
+	virtual int64 GetAdditionalGeneratedBytes(int32 ChunkId, const ITargetPlatform* TargetPlatform) const override;
 	virtual void GenerateChunkDataFiles(const int32 InChunkId, const TSet<FName>& InPackagesInChunk, const ITargetPlatform* TargetPlatform,
 		FSandboxPlatformFile* InSandboxFile, TArray<FString>& OutChunkFilenames) override;
 };

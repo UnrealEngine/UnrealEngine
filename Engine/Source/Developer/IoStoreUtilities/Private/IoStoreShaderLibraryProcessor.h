@@ -143,6 +143,7 @@ class FIoStoreShaderLibraryProcessor
 
 	// Input arguments
 	FCookedPackageStore* PackageStore = nullptr;
+	const TMap<FString, TUniquePtr<IShaderLibraryInput>>* ShaderLibraryInputs = nullptr;
 	FOodleDataCompression::ECompressor ShaderOodleCompressor = FOodleDataCompression::ECompressor::NotSet;
 	FOodleDataCompression::ECompressionLevel ShaderOodleLevel = FOodleDataCompression::ECompressionLevel::None;
 

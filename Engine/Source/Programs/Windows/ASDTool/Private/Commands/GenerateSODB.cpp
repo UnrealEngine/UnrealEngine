@@ -24,6 +24,7 @@
 #include "ShaderCodeLibrary.h"
 #include "ShaderCodeArchive.h"
 #include "ShaderLibrary/ShaderLibraryInput.h"
+#include "ZenShaderLibraryInput.h"
 #include "Async/ParallelFor.h"
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
@@ -49,6 +50,7 @@ struct FGenerateSODBArgs
 	ASDCore::FApplicationDesc AppDesc;
 
 	FString ShaderCodeDir;
+	FString ProjectStore;
 	FString ShkDir;
 	FString BundleDir;      // Directory of .upipelinecache files (enables graphics PSO support)
 	FString OutputDir;
@@ -123,7 +125,7 @@ static void PrintGenerateSODBUsage()
 	UE_LOGF(LogASDTool, Display, "  them into SODB files for DirectX Advanced Shader Delivery.");
 	UE_LOGF(LogASDTool, Display, "");
 	UE_LOGF(LogASDTool, Display, "Required flags:");
-	UE_LOGF(LogASDTool, Display, "    -ShaderCodeDir=<dir>: directory where the .ushaderbytecode files are located");
+	UE_LOGF(LogASDTool, Display, "    -ShaderCodeDir=<dir> OR -ProjectStore=<ue.projectstore>: selected shader source");
 	UE_LOGF(LogASDTool, Display, "    -OutputDir=<dir>: directory where the .sodb files will be created");
 	UE_LOGF(LogASDTool, Display, "    -Name=<string>: application name (e.g. MyGame)");
 	UE_LOGF(LogASDTool, Display, "    -ExeFilename=<string>: application exe filename (e.g. MyGame-Win64-Test.exe)");
@@ -177,6 +179,7 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 	}
 
 	FParse::Value(CmdLine, TEXT("-ShaderCodeDir="), OutArgs.ShaderCodeDir);
+	FParse::Value(CmdLine, TEXT("-ProjectStore="), OutArgs.ProjectStore);
 	FParse::Value(CmdLine, TEXT("-ShkDir="),        OutArgs.ShkDir);
 	FParse::Value(CmdLine, TEXT("-BundleDir="),      OutArgs.BundleDir);
 	FParse::Value(CmdLine, TEXT("-OutputDir="),      OutArgs.OutputDir);
@@ -205,7 +208,8 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 	// but does not collect anything without -AllCompute, -AllPartial or -BundleDir.
 	bool bHasCollectionSource = OutArgs.bAllCompute || !OutArgs.BundleDir.IsEmpty() || OutArgs.bAllPartial;
 
-	if (OutArgs.OutputDir.IsEmpty() || OutArgs.ShaderCodeDir.IsEmpty() || !bHasCollectionSource ||
+	const bool bValidShaderSource = OutArgs.ShaderCodeDir.IsEmpty() != OutArgs.ProjectStore.IsEmpty();
+	if (OutArgs.OutputDir.IsEmpty() || !bValidShaderSource || !bHasCollectionSource ||
 		OutArgs.AppDesc.AppName.IsEmpty() || OutArgs.AppDesc.ExeFilename.IsEmpty())
 	{
 		PrintGenerateSODBUsage();
@@ -213,9 +217,9 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 		{
 			UE_LOGF(LogASDTool, Error, "No output directory specified.");
 		}
-		if (OutArgs.ShaderCodeDir.IsEmpty())
+		if (!bValidShaderSource)
 		{
-			UE_LOGF(LogASDTool, Error, "No shader code directory specified.");
+			UE_LOGF(LogASDTool, Error, "Specify exactly one of -ShaderCodeDir and -ProjectStore.");
 		}
 		if (!bHasCollectionSource)
 		{
@@ -434,18 +438,20 @@ static int32 SetupGroups(
 
 //--------------------------------------------------------------------------------------------------
 // PreloadShaderCache
-// Read ordinary archives in reverse order, preserving last-source selection without
-// extracting shaders already supplied by later files. Source I/O stays on the caller thread.
+// Each ordinary file or selected Zen Stage view supplies the same resident metadata and prepared
+// stored code. Visit sources in reverse order so the last source wins without reading shaders
+// that it already supplied. No worker initiates source I/O.
 //--------------------------------------------------------------------------------------------------
 
 static bool PreloadShaderCache(
 	const FGenerateSODBArgs& Args,
+	const TArray<TPair<FString, TUniquePtr<IShaderLibraryInput>>>* ZenInputs,
 	FShaderCacheMap& OutCache)
 {
 	const uint64 StartCycles = FPlatformTime::Cycles64();
 	FCriticalSection CacheLock;
 	TAtomic<int32> TotalCached{0};
-	int32 ArchivesProcessed = 0;
+	int32 ViewsProcessed = 0;
 
 	auto ProcessInput = [&](const FString& SourceName, IShaderLibraryInput& Input) -> bool
 	{
@@ -485,7 +491,7 @@ static bool PreloadShaderCache(
 		});
 		if (SelectedIndices.IsEmpty())
 		{
-			++ArchivesProcessed;
+			++ViewsProcessed;
 			return true;
 		}
 
@@ -519,7 +525,7 @@ static bool PreloadShaderCache(
 			TArrayView64<const uint8> ShaderCode, SRTData;
 			DecompressAndExtract(Entry, static_cast<const uint8*>(Stored.GetData()),
 				Cached.FullBlob, ShaderCode, SRTData);
-			Stored = FSharedBuffer();
+			Stored = FSharedBuffer(); // Release selected code as each CPU job finishes.
 			if (ShaderCode.GetData() == nullptr)
 			{
 				UE_LOGF(LogASDTool, Error, "Malformed SRT in %ls", *SourceName);
@@ -545,35 +551,52 @@ static bool PreloadShaderCache(
 			}
 			++TotalCached;
 		}, Args.bSingleThreaded);
-		++ArchivesProcessed;
+		++ViewsProcessed;
 		return bValid.load(std::memory_order_relaxed);
 	};
 
-	TArray<FString> AllFiles;
-	IFileManager::Get().FindFiles(AllFiles, *Args.ShaderCodeDir, TEXT(".ushaderbytecode"));
-	for (int32 SourceIndex = AllFiles.Num() - 1; SourceIndex >= 0; --SourceIndex)
+	if (ZenInputs)
 	{
-		const FString& File = AllFiles[SourceIndex];
-		if (File.Contains(TEXT("SM6")) && File.Contains(TEXT("PCD3D")))
+		for (int32 SourceIndex = ZenInputs->Num() - 1; SourceIndex >= 0; --SourceIndex)
 		{
-			const FString FilePath = Args.ShaderCodeDir / File;
-			FString Error;
-			TUniquePtr<IShaderLibraryInput> Input = OpenOrdinaryShaderLibraryInputWhole(FilePath, Error);
-			if (!Input)
+			const auto& Pair = (*ZenInputs)[SourceIndex];
+			if (Pair.Key.Contains(TEXT("SM6")) && Pair.Key.Contains(TEXT("PCD3D")))
 			{
-				UE_LOGF(LogASDTool, Error, "Cannot open shader archive %ls: %ls", *FilePath, *Error);
-				return false;
+				if (!ProcessInput(Pair.Key, *Pair.Value))
+				{
+					return false;
+				}
 			}
-			if (!ProcessInput(FilePath, *Input))
+		}
+	}
+	else
+	{
+		TArray<FString> AllFiles;
+		IFileManager::Get().FindFiles(AllFiles, *Args.ShaderCodeDir, TEXT(".ushaderbytecode"));
+		for (int32 SourceIndex = AllFiles.Num() - 1; SourceIndex >= 0; --SourceIndex)
+		{
+			const FString& File = AllFiles[SourceIndex];
+			if (File.Contains(TEXT("SM6")) && File.Contains(TEXT("PCD3D")))
 			{
-				return false;
+				const FString FilePath = Args.ShaderCodeDir / File;
+				FString Error;
+				TUniquePtr<IShaderLibraryInput> Input = OpenOrdinaryShaderLibraryInputWhole(FilePath, Error);
+				if (!Input)
+				{
+					UE_LOGF(LogASDTool, Error, "Cannot open shader archive %ls: %ls", *FilePath, *Error);
+					return false;
+				}
+				if (!ProcessInput(FilePath, *Input))
+				{
+					return false;
+				}
 			}
 		}
 	}
 
 	const double Seconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartCycles);
-	UE_LOGF(LogASDTool, Display, "  Cached %d shaders from %d SM6 archives (%.2f s)",
-		(int32)TotalCached, ArchivesProcessed, Seconds);
+	UE_LOGF(LogASDTool, Display, "  Cached %d shaders from %d SM6 sources (%.2f s)",
+		(int32)TotalCached, ViewsProcessed, Seconds);
 	return true;
 }
 
@@ -1397,6 +1420,24 @@ int32 GenerateSODBs(const ASDCore::FApplicationDesc& AppDesc)
 		return 1;
 	}
 
+	TArray<TPair<FString, TUniquePtr<IShaderLibraryInput>>> ZenInputs;
+	if (!Args.ProjectStore.IsEmpty())
+	{
+		FString Error;
+		if (!OpenZenShaderLibraryInputs(Args.ProjectStore, ZenInputs, Error))
+		{
+			UE_LOGF(LogASDTool, Error, "Cannot initialize selected ProjectStore: %ls", *Error);
+			return 1;
+		}
+		if (!ZenInputs.ContainsByPredicate([](const auto& Pair)
+			{ return Pair.Key.Contains(TEXT("SM6")) && Pair.Key.Contains(TEXT("PCD3D"))
+				&& Pair.Value->GetMetadata().GetNumShaders() > 0; }))
+		{
+			UE_LOGF(LogASDTool, Error, "Selected ProjectStore has no usable PCD3D SM6 shader inputs");
+			return 1;
+		}
+	}
+
 	// -------------------------------------------------------------------------
 	// Step 1: Prepare output directory
 	// -------------------------------------------------------------------------
@@ -1423,7 +1464,7 @@ int32 GenerateSODBs(const ASDCore::FApplicationDesc& AppDesc)
 	// -------------------------------------------------------------------------
 
 	FShaderCacheMap ShaderCache;
-	if (!PreloadShaderCache(Args, ShaderCache))
+	if (!PreloadShaderCache(Args, Args.ProjectStore.IsEmpty() ? nullptr : &ZenInputs, ShaderCache))
 	{
 		return 7;
 	}

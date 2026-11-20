@@ -146,14 +146,22 @@ namespace UE::ShaderAudit
 		// Reattachment replaces metadata for the same path, not associations from other archives.
 		for (const FShaderArchiveSource& Source : Sources)
 		{
-			LatestMetadata.Add(GetSourcePath(Source), Source.Metadata);
+			if (!Source.FilePath.IsEmpty())
+			{
+				LatestMetadata.Add(GetSourcePath(Source), Source.Metadata);
+			}
 		}
 
 		// Consume each path once, preserving its first position in the source order.
 		for (const FShaderArchiveSource& Source : Sources)
 		{
-			const FSerializedShaderArchive* Metadata = nullptr;
-			if (!LatestMetadata.RemoveAndCopyValue(GetSourcePath(Source), Metadata) || !Metadata)
+			// Non-file inputs are independent snapshots; their display names are not source identities.
+			const FSerializedShaderArchive* Metadata = Source.Metadata;
+			if (!Source.FilePath.IsEmpty() && !LatestMetadata.RemoveAndCopyValue(GetSourcePath(Source), Metadata))
+			{
+				continue;
+			}
+			if (!Metadata)
 			{
 				continue;
 			}
@@ -168,7 +176,7 @@ namespace UE::ShaderAudit
 					Hits.Add(static_cast<uint32>(Index), ResultIndices);
 					for (int32 ResultIndex : *ResultIndices)
 					{
-						Results[ResultIndex].Archives.AddUnique(Source.FilePath);
+						Results[ResultIndex].Archives.AddUnique(Source.DisplayName);
 					}
 				}
 			}

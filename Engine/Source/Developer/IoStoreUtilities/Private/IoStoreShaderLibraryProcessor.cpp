@@ -511,10 +511,27 @@ bool FIoStoreShaderLibraryProcessor::LoadSerializedShaders(
 	}
 
 	// If this is a proxy target file, don't load anything and just return the output library name
-	const bool bIsProxyTargetFile = FPathViews::GetPath(InFilename).IsEmpty();
+	const bool bIsProxyTargetFile = FPathViews::GetPath(InFilename).IsEmpty()
+		&& FPaths::GetExtension(InFilename).IsEmpty();
 	if (bIsProxyTargetFile)
 	{
 		return true;
+	}
+
+	// Exact logical selector names are resolved before any filesystem or sidecar access.
+	if (ShaderLibraryInputs)
+	{
+		if (const TUniquePtr<IShaderLibraryInput>* SelectedInput = ShaderLibraryInputs->Find(TargetFile.NormalizedSourcePath))
+		{
+			if (!OutSerializedShaders.LoadFromPreparedInput(**SelectedInput, &TargetFile))
+			{
+				UE_LOGF(LogIoStore, Fatal, "Failed preparing selected ShaderLibrary Stage '%ls'", InFilename);
+				return false;
+			}
+			return true;
+		}
+		UE_LOGF(LogIoStore, Error, "Shader library '%ls' is not a selected Stage of this Zen cook", InFilename);
+		return false;
 	}
 
 	// Load serialized shaders from *.ushaderbytecode file
@@ -1725,6 +1742,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 
 	// Cache input arguments
 	PackageStore = Arguments.PackageStore.Get();
+	ShaderLibraryInputs = Arguments.bHasSelectedShaderLibraryInputs ? &Arguments.ShaderLibraryInputs : nullptr;
 	ShaderOodleCompressor = Arguments.ShaderOodleCompressor;
 	ShaderOodleLevel = Arguments.ShaderOodleLevel;
 
@@ -2780,7 +2798,14 @@ bool FIoStoreShaderLibraryProcessor::PreloadShaderArchive(const FContainerTarget
 	{
 		MonolithicShaderArchive = TUniquePtr<FEditorShaderCodeArchive>(new FEditorShaderCodeArchive(FName(LibraryNameInfo.GetFormatAndPlatformName())));
 	}
-	MonolithicShaderArchive->AppendFromArchive(SerializedShaders, SerializedShaders.GetShaderCodeView(), ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook);
+	if (SerializedShaders.HasPreparedShaderCode())
+	{
+		MonolithicShaderArchive->AppendFromArchive(SerializedShaders, SerializedShaders.GetPreparedShaderCode(), ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook);
+	}
+	else
+	{
+		MonolithicShaderArchive->AppendFromArchive(SerializedShaders, SerializedShaders.GetShaderCodeView(), ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook);
+	}
 
 	// Keep track of old and new pakchunks if debug information is enabled
 	if (IsChunkOverrideDebugEnabled())
@@ -3125,7 +3150,10 @@ bool FIoStoreShaderLibraryProcessor::AssignShaderArchives(const FContainerTarget
 		// Convert constructed intermediate shader archive to final serialized archive with flat buffer
 		TUniquePtr<FSerializedShaderArchiveBuffer> AssignedShaderArchive = TUniquePtr<FSerializedShaderArchiveBuffer>(new FSerializedShaderArchiveBuffer());
 		{
-			if (AssignedShaderArchive->LoadFromEditorArchive(*NewChunkShaderArchive))
+			const bool bLoaded = ShaderLibraryInputs
+				? AssignedShaderArchive->LoadFromEditorArchiveReady(*NewChunkShaderArchive)
+				: AssignedShaderArchive->LoadFromEditorArchive(*NewChunkShaderArchive);
+			if (bLoaded)
 			{
 				// Log stats and debug info for newly assigned shader archive. Without pakchunk override, this is only logged during cooking; see SaveShaderCodeChunk().
 				NewChunkShaderArchive->DumpStatsAndDebugInfo();

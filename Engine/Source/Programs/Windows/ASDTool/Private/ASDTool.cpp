@@ -5,9 +5,12 @@
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
 #include "Misc/CString.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProjectUtilities.h"
 
 #include "Commands/ASDToolCommands.h"
 
@@ -172,6 +175,22 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		FEngineLoop::AppExit();
 	};
 
+	UE::ProjectUtilities::ParseProjectDirFromCommandline(ArgC, ArgV);
+	// ASD commands remain the first positional argument. Apply the Program project
+	// directory mechanism to the existing -Project option before config initialization.
+	for (int32 Index = 1; Index < ArgC; ++Index)
+	{
+		FString Argument(ArgV[Index]);
+		if (Argument.RemoveFromStart(TEXT("-Project="), ESearchCase::IgnoreCase))
+		{
+			Argument.TrimQuotesInline();
+			// Match UE's executable-relative project paths, including a bare filename.
+			Argument = FPaths::ConvertRelativePathToFull(Argument);
+			// Keep the absolute directory: the executable directory becomes empty when made relative.
+			FPlatformMisc::SetOverrideProjectDir(FPaths::GetPath(Argument) + TEXT("/"));
+			break;
+		}
+	}
 	GEngineLoop.PreInit(ArgC, ArgV);
 	double StartTime = FPlatformTime::Seconds();
 

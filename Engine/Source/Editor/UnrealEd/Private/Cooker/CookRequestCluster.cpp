@@ -23,6 +23,7 @@
 #include "Cooker/CookRuntimeDependencyCache.h"
 #include "Cooker/CookTypes.h"
 #include "Cooker/PackageTracker.h"
+#include "Cooker/ShaderLibraryCooking.h"
 #include "CookerSettings.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "DerivedDataCache.h"
@@ -2112,6 +2113,20 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIncrementa
 			continue;
 		}
 
+		if (Cluster.COTFS.IsUsingZenShaderOutput()
+			&& PackagePlatformData.GetWhereCooked() == EWhereCooked::ThisSession
+			&& QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Success
+			&& !Cluster.COTFS.IsZenShaderDescriptionReusable(TargetPlatform, PackageName,
+				QueryPlatformData.CookAttachments))
+		{
+			UE_LOGF(LogCook, Display,
+				"Recooking %ls for %ls because its committed shader description is missing or unconsumed",
+				*PackageName.ToString(), *TargetPlatform->PlatformName());
+			SetIncrementallyModified(PlatformIndex, PackagePlatformData, bPreviouslyCooked,
+				EIncrementallyModifiedReason::TargetDomainKey, SetModifiedArgs);
+			continue;
+		}
+
 		if (!QueryPlatformData.bTransitiveBuildDependenciesResolvedAsNotModified)
 		{
 			FName ModifiedTransitiveBuildDependency;
@@ -3360,8 +3375,12 @@ void FRequestCluster::FQueryVertexBatch::Send()
 			{
 				RecordCacheResults(PackageName, PlatformIndex, MoveTemp(Attachments));
 			};
+			const FUtf8StringView ShaderAttachmentKeys[] = { ShaderLibraryDescriptionAttachmentKey };
+			const TConstArrayView<FUtf8StringView> AdditionalKeys = ThreadSafeOnlyVars.Cluster.IsIncrementalCook()
+				&& ThreadSafeOnlyVars.Cluster.COTFS.IsUsingZenShaderOutput()
+				? MakeArrayView(ShaderAttachmentKeys) : TConstArrayView<FUtf8StringView>();
 			FIncrementalCookAttachments::Fetch(PlatformData.PackageIds, FetchPlatformData.Platform,
-				FetchPlatformData.Writer, MoveTemp(Callback));
+				FetchPlatformData.Writer, AdditionalKeys, MoveTemp(Callback));
 		}
 		else
 		{

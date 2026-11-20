@@ -36,6 +36,7 @@ public:
 
 private:
 	void RefreshBytecodeViews();
+	void LoadProjectStore(const FString& Filename);
 	TSharedPtr<FShaderAuditSession> Session;
 	TSharedPtr<class SInspectShaderSessionWidget> InspectWidget;
 	TSharedPtr<class SShaderCostTreeMap> CostTreeMapWidget;

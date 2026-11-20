@@ -14,6 +14,7 @@
 #include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ShaderCodeLibrary.h"
+#include "ShaderLibrary/ShaderLibraryCookData.h"
 #include "ShaderCore.h"
 #include "ShaderSerialization.h"
 #include "UObject/RenderingObjectVersion.h"
@@ -375,7 +376,7 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx, uint64* OutCookedSh
 				// Attribute the package being cooked so co-sharers of a deduplicated shadermap aren't dropped.
 				AssociatedAssets.Add(Ctx.SerializingAsset);
 			}
-			FShaderLibraryCooker::AddShaderCode(ShaderPlatform, Code, AssociatedAssets);
+			AddShaderCodeWithCapture(ShaderPlatform, Code, AssociatedAssets, Ar);
 		}
 		else
 #endif // WITH_EDITOR

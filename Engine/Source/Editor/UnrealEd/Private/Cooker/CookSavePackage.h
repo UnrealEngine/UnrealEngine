@@ -9,6 +9,7 @@
 #include "Cooker/CookImportsChecker.h"
 #include "Cooker/CookPackageArtifacts.h"
 #include "CoreTypes.h"
+#include "Hash/ShaderHash.h"
 #include "Misc/Optional.h"
 #include "Serialization/PackageWriter.h"
 #include "TargetDomain/TargetDomainUtils.h"
@@ -58,6 +59,10 @@ private:
 	 * objects. No-op for packages that are not worlds or whose world already has a physics scene.
 	 */
 	void SetupWorldForPlatform();
+	void BeginShaderCapture();
+	void EndShaderCapture();
+	void ValidateShaderCapture();
+	void CommitShaderCapture(bool bSuccessful);
 	/** Undoes SetupWorldForPlatform, if it initialized anything. */
 	void TeardownWorldForPlatform();
 	void CalculateImportsCheckerData();
@@ -96,6 +101,7 @@ private:
 	/** The platform DebugTargetPlatformDependencies was captured from; null if no platform saved successfully. */
 	const ITargetPlatform* DebugTargetPlatform = nullptr;
 	FIncrementalCookAttachments PlatformCookAttachments;
+	TOptional<TArray<FShaderHash>> ShaderMapHashes;
 	FTickStackData& StackData;
 	UPackage* Package;
 	const FString PackageName;

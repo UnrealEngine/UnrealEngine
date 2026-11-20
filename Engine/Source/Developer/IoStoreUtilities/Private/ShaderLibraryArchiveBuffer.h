@@ -11,18 +11,21 @@
 #include "Serialization/LargeMemoryWriter.h"
 #include "Serialization/MemoryWriter.h"
 #include "ShaderLibrary/EditorShaderCodeArchive.h"
+#include "ShaderLibrary/ShaderLibraryInput.h"
 
 namespace UE::IoStore::Private
 {
 
-// Stores the shader code of all serialized shaders as a single flat buffer.
-// This is the final format of serialized shaders when they are written to or read from a *.ushaderbytecode file.
+// Keeps flat storage for ordinary archives and per-index owned stored code for selected Stage inputs.
+// Metadata and group conversion are shared between both representations.
 class FSerializedShaderArchiveBuffer : public FSerializedShaderArchive
 {
 	// Pointer to the original target file. This can be re-assigned when the IoStore shader library is generated during packaging.
 	const FContainerTargetFile* TargetFile = nullptr;
 	FIoBuffer LibraryBuffer;
 	int64 OffsetToShaderCode = 0;
+	TArray<FSharedBuffer> PreparedShaderCode;
+	bool bPreparedShaderCode = false;
 
 public:
 	// 8 GiB sanity ceiling on monolithic flat shader code; beyond this the build will LOG Error and drop shaders.
@@ -30,6 +33,8 @@ public:
 
 	bool LoadFromIoBuffer(FIoBuffer&& InBuffer)
 	{
+		PreparedShaderCode.Reset();
+		bPreparedShaderCode = false;
 		LibraryBuffer = MoveTemp(InBuffer);
 
 		// Serialize shader archive header and store offset to start of shader code payload
@@ -51,6 +56,42 @@ public:
 
 		return true;
 	}
+
+	// Selected Stage code stays in individual owning buffers; no flat archive body is constructed.
+	bool LoadFromPreparedInput(IShaderLibraryInput& Input, const FContainerTargetFile* InTargetFile)
+	{
+		TargetFile = InTargetFile;
+		static_cast<FSerializedShaderArchive&>(*this) = Input.GetMetadata();
+		TArray<int32> Indices;
+		Indices.Reserve(ShaderEntries.Num());
+		for (int32 Index = 0; Index < ShaderEntries.Num(); ++Index)
+		{
+			Indices.Add(Index);
+		}
+		FString Error;
+		if (!Input.ReadShaderCode(Indices, PreparedShaderCode, Error) || PreparedShaderCode.Num() != ShaderEntries.Num())
+		{
+			UE_LOGF(LogIoStore, Error, "Failed reading selected ShaderLibrary Stage: %ls", *Error);
+			PreparedShaderCode.Reset();
+			return false;
+		}
+		for (int32 Index = 0; Index < ShaderEntries.Num(); ++Index)
+		{
+			if (PreparedShaderCode[Index].GetSize() != ShaderEntries[Index].Size)
+			{
+				UE_LOGF(LogIoStore, Error, "Selected ShaderLibrary Stage shader %d has incorrect stored-code size", Index);
+				PreparedShaderCode.Reset();
+				return false;
+			}
+		}
+		LibraryBuffer = FIoBuffer();
+		OffsetToShaderCode = 0;
+		bPreparedShaderCode = true;
+		return true;
+	}
+
+	bool HasPreparedShaderCode() const { return bPreparedShaderCode; }
+	TConstArrayView<FSharedBuffer> GetPreparedShaderCode() const { return PreparedShaderCode; }
 
 	// Loads the shader library buffer either from package store or from local file.
 	bool LoadFromTargetFile(const TCHAR* InFilename, const FContainerTargetFile* InTargetFile, FCookedPackageStore* PackageStore)
@@ -119,11 +160,43 @@ public:
 	}
 #endif
 
+#if WITH_EDITORONLY_DATA
+	// A freshly filtered assignment has the same map/first-occurrence shader order as
+	// CopyToArchiveAndClear. Set its logical flat offsets without allocating a flat body.
+	bool LoadFromEditorArchiveReady(FEditorShaderCodeArchive& ShaderCodeArchive)
+	{
+		static_cast<FSerializedShaderArchive&>(*this) = ShaderCodeArchive.GetMetadata();
+		PreparedShaderCode.Reset();
+		PreparedShaderCode.Reserve(ShaderEntries.Num());
+		int64 RunningOffset = 0;
+		for (int32 Index = 0; Index < ShaderEntries.Num(); ++Index)
+		{
+			FSharedBuffer Code = ShaderCodeArchive.GetShaderCode(Index);
+			if (Code.GetSize() != ShaderEntries[Index].Size ||
+				RunningOffset + static_cast<int64>(Code.GetSize()) > MaxFlatShaderCodeSize)
+			{
+				PreparedShaderCode.Reset();
+				return false;
+			}
+			ShaderEntries[Index].Offset = RunningOffset;
+			RunningOffset += Code.GetSize();
+			PreparedShaderCode.Add(MoveTemp(Code));
+		}
+		LibraryBuffer = FIoBuffer();
+		OffsetToShaderCode = 0;
+		bPreparedShaderCode = true;
+		return true;
+	}
+#endif
+
 	// Loads and decompresses the specified shader and appends it to the end of the output container.
 	void DecompressShaderFromLibraryBuffer(int32 ShaderIndex, TArray<uint8>& OutDecompressedShader) const
 	{
 		const FShaderCodeEntry& Entry = ShaderEntries[ShaderIndex];
-		FSerializedShaderArchive::DecompressShaderEntryAndAppend(Entry, GetShaderCodeDataStart() + Entry.Offset, OutDecompressedShader);
+		const uint8* StoredCode = bPreparedShaderCode
+			? static_cast<const uint8*>(PreparedShaderCode[ShaderIndex].GetData())
+			: GetShaderCodeDataStart() + Entry.Offset;
+		FSerializedShaderArchive::DecompressShaderEntryAndAppend(Entry, StoredCode, OutDecompressedShader);
 	}
 
 	// Returns a pointer to the start of shader code payload to read from.
@@ -156,7 +229,21 @@ public:
 			TotalShaderBytes += Shaders[i].Num();
 		}
 
-		// Serialize header to compute its size
+		// Preserve selected input as independent ready buffers through dematerialization.
+		if (bPreparedShaderCode)
+		{
+			PreparedShaderCode.Reset();
+			PreparedShaderCode.Reserve(Shaders.Num());
+			for (const TArray<uint8>& Shader : Shaders)
+			{
+				PreparedShaderCode.Add(FSharedBuffer::Clone(Shader.GetData(), Shader.Num()));
+			}
+			LibraryBuffer = FIoBuffer();
+			OffsetToShaderCode = 0;
+			return;
+		}
+
+		// Serialize header to compute its size for the ordinary flat archive only.
 		TArray<uint8> HeaderData;
 		{
 			FMemoryWriter HeaderAr(HeaderData);
@@ -183,6 +270,7 @@ public:
 
 	TConstArrayView64<uint8> GetShaderCodeView() const
 	{
+		check(!bPreparedShaderCode);
 		return TConstArrayView64<uint8>(GetShaderCodeDataStart(), static_cast<int64>(LibraryBuffer.GetSize()) - OffsetToShaderCode);
 	}
 

@@ -663,50 +663,47 @@ int32 FZenStoreHttpClient::OplogGroupRpc(FStringView InProjectId, FStringView In
 
 void FZenStoreHttpClient::InitializeReadOnly(FStringView InProjectId, FStringView InOplogId)
 {
+	const FIoStatus Status = TryInitializeReadOnly(InProjectId, InOplogId);
+	if (!Status.IsOk())
+	{
+		UE_LOGF(LogZenStore, Fatal, "%ls", *Status.ToString());
+	}
+}
+
+FIoStatus FZenStoreHttpClient::TryInitializeReadOnly(FStringView InProjectId, FStringView InOplogId)
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(ZenStoreHttp_InitializeReadOnly);
 
 	UE_LOGF(LogZenStore, Display, "Opening oplog %ls / %ls", *FString(InProjectId), *FString(InOplogId));
-
-	// Establish project
+	bConnectionSucceeded = false;
+	bAllowRead = false;
 
 	ProjectPath = WriteToString<128>("/prj/", InProjectId);
 	{
 		UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get(), false /* bLogErrors */);
-
 		TArray64<uint8> GetBuffer;
-
-		// TODO: how to handle failure here? This is probably the most likely point of failure
-		// if the service is not up or not responding
-
 		if (!Download(*Request, ProjectPath, &GetBuffer, Zen::EContentType::CbObject) || Request->GetResponseCode() != 200)
 		{
-			UE_LOGF(LogZenStore, Fatal, "Zen project '%ls' get FAILED: %ls", *FString(InProjectId), *Request->GetDetailedResultString(ProjectPath));
-			bConnectionSucceeded = false;
-		}
-		else
-		{
-			bConnectionSucceeded = true;
+			return FIoStatus(EIoErrorCode::HttpReadError, FString::Printf(
+				TEXT("Zen project '%ls' get FAILED: %ls"), *FString(InProjectId), *Request->GetDetailedResultString(ProjectPath)));
 		}
 	}
 
-	// Establish oplog
-	check(IsConnected());
-
+	OplogPath = WriteToString<128>("/prj/", InProjectId, "/oplog/", InOplogId);
+	OplogRpcPath = WriteToAnsiString<128>("/prj/", InProjectId, "/oplog/", InOplogId, "/rpc");
 	{
 		UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get(), false /* bLogErrors */);
-
-		OplogPath = WriteToString<128>("/prj/", InProjectId, "/oplog/", InOplogId);
-		OplogRpcPath = WriteToAnsiString<128>("/prj/", InProjectId, "/oplog/", InOplogId, "/rpc");
-
 		TArray64<uint8> GetBuffer;
 		if (!Download(*Request, OplogPath, &GetBuffer, Zen::EContentType::CbObject) || Request->GetResponseCode() != 200)
 		{
-			UE_LOGF(LogZenStore, Fatal, "Zen oplog '%ls/%ls' get FAILED: %ls", *FString(InProjectId), *FString(InOplogId), *Request->GetDetailedResultString(OplogPath));
-			bConnectionSucceeded = false;
+			return FIoStatus(EIoErrorCode::HttpReadError, FString::Printf(
+				TEXT("Zen oplog '%ls/%ls' get FAILED: %ls"), *FString(InProjectId), *FString(InOplogId), *Request->GetDetailedResultString(OplogPath)));
 		}
 	}
 
+	bConnectionSucceeded = true;
 	bAllowRead = true;
+	return FIoStatus::Ok;
 }
 
 bool FZenStoreHttpClient::Download(Zen::FZenHttpRequest& Request, FStringView Uri, TArray64<uint8>* Buffer, Zen::EContentType AcceptType)
@@ -905,6 +902,16 @@ bool FZenStoreHttpClient::TryRecover()
 
 TIoStatusOr<uint64> FZenStoreHttpClient::AppendOp(FCbPackage OpEntry)
 {
+	return AppendOpInternal(MoveTemp(OpEntry), false);
+}
+
+TIoStatusOr<uint64> FZenStoreHttpClient::AppendOpWithRetainedAttachments(FCbPackage OpEntry)
+{
+	return AppendOpInternal(MoveTemp(OpEntry), true);
+}
+
+TIoStatusOr<uint64> FZenStoreHttpClient::AppendOpInternal(FCbPackage OpEntry, bool bReferenceAware)
+{
 	check(bAllowEdit);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(ZenStoreHttp_AppendOp);
@@ -914,6 +921,21 @@ TIoStatusOr<uint64> FZenStoreHttpClient::AppendOp(FCbPackage OpEntry)
 
 		TConstArrayView<FCbAttachment> Attachments = OpEntry.GetAttachments();
 
+		TArray<FIoHash> RequiredHashes;
+		if (bReferenceAware)
+		{
+			TSet<FIoHash> SeenRequiredHashes;
+			OpEntry.GetObject().IterateAttachments([&](FCbFieldView Field)
+			{
+				const FIoHash Hash = Field.AsAttachment();
+				if (!SeenRequiredHashes.Contains(Hash))
+				{
+					SeenRequiredHashes.Add(Hash);
+					RequiredHashes.Add(Hash);
+				}
+			});
+		}
+		else
 		{
 			TSet<FIoHash> AttachmentHashes;
 			for (const FCbAttachment& Attachment : Attachments)
@@ -922,23 +944,27 @@ TIoStatusOr<uint64> FZenStoreHttpClient::AppendOp(FCbPackage OpEntry)
 			}
 			TStringBuilder<256> ErrorBuffer;
 			OpEntry.GetObject().IterateAttachments([&AttachmentHashes, &ErrorBuffer](FCbFieldView Field)
+			{
+				const FIoHash Hash = Field.AsAttachment();
+				if (!AttachmentHashes.Contains(Hash))
 				{
-					const FIoHash Hash = Field.AsAttachment();
-					if (!AttachmentHashes.Contains(Hash))
+					if (ErrorBuffer.Len() > 0)
 					{
-						if (ErrorBuffer.Len() > 0)
-						{
-							ErrorBuffer << ", ";
-						}
-						ErrorBuffer << LexToString(Hash);
+						ErrorBuffer << ", ";
 					}
-				});
-
+					ErrorBuffer << LexToString(Hash);
+				}
+			});
 			if (ErrorBuffer.Len() > 0)
 			{
 				return TIoStatusOr<uint64>((FIoStatus)(FIoStatusBuilder(EIoErrorCode::Unknown) << TEXT("Oplog body references attachments that are not included in the package: ") << ErrorBuffer.ToString()));
 			}
 		}
+		const int32 AttachmentCount = bReferenceAware ? RequiredHashes.Num() : Attachments.Num();
+		auto GetAttachmentHash = [&](int32 Index) -> FIoHash
+		{
+			return bReferenceAware ? RequiredHashes[Index] : Attachments[Index].GetHash();
+		};
 
 		FLargeMemoryWriter SerializedPackage;
 
@@ -957,7 +983,7 @@ TIoStatusOr<uint64> FZenStoreHttpClient::AppendOp(FCbPackage OpEntry)
 			}
 		};
 
-		if (TempDirPath.IsEmpty())
+		if (TempDirPath.IsEmpty() && !bReferenceAware)
 		{
 			// Old-style with all attachments by value
 
@@ -969,15 +995,15 @@ TIoStatusOr<uint64> FZenStoreHttpClient::AppendOp(FCbPackage OpEntry)
 
 			TSet<FIoHash> NeedChunks;
 
-			if (!Attachments.IsEmpty())
+			if (AttachmentCount > 0)
 			{
 				FCbWriter Writer;
 				Writer.BeginObject();
 				Writer.BeginArray("have");
 
-				for (const FCbAttachment& Attachment : Attachments)
+				for (int32 Index = 0; Index < AttachmentCount; ++Index)
 				{
-					Writer.AddHash(Attachment.GetHash());
+					Writer.AddHash(GetAttachmentHash(Index));
 				}
 
 				Writer.EndArray();
@@ -997,6 +1023,10 @@ TIoStatusOr<uint64> FZenStoreHttpClient::AppendOp(FCbPackage OpEntry)
 				else
 				{
 					UE_LOGF(LogZenStore, Warning, "Oplog prep FAILED: %ls", *Request->GetDetailedResultString(OplogPrepNewEntryPath));
+					if (bReferenceAware)
+					{
+						return TIoStatusOr<uint64>((FIoStatus)(FIoStatusBuilder(EIoErrorCode::Unknown) << TEXT("Oplog prep failed for retained attachments: ") << Request->GetDetailedResultString(OplogPrepNewEntryPath)));
+					}
 					UE_LOGF(LogZenStore, Warning, "Unable to check for needed chunks, assuming all are needed");
 					for (const FCbAttachment& Attachment : Attachments)
 					{
@@ -1021,20 +1051,24 @@ TIoStatusOr<uint64> FZenStoreHttpClient::AppendOp(FCbPackage OpEntry)
 
 			const bool bCanUseLocalTempFile = ZenService.GetInstance().IsServiceRunningLocally();
 
-			for (const FCbAttachment& Attachment : Attachments)
+			for (int32 Index = 0; Index < AttachmentCount; ++Index)
 			{
-				if (!Attachment.IsCompressedBinary())
+				const FIoHash AttachmentHash = GetAttachmentHash(Index);
+				const FCbAttachment* Attachment = bReferenceAware ? OpEntry.FindAttachment(AttachmentHash) : &Attachments[Index];
+				if (Attachment && !Attachment->IsCompressedBinary())
 				{
 					return TIoStatusOr<uint64>((FIoStatus)(FIoStatusBuilder(EIoErrorCode::CompressionError) << TEXT("Attachment is not compressed")));
 				}
-
-				const FIoHash AttachmentHash = Attachment.GetHash();
 				bool bIsSerialized = false;
 
 				if (NeedChunks.Contains(AttachmentHash))
 				{
-					FSharedBuffer AttachmentData = Attachment.AsCompressedBinary().GetCompressed().ToShared();
-					if (bCanUseLocalTempFile && AttachmentData.GetSize() >= StandaloneThresholdBytes)
+					if (!Attachment)
+					{
+						return TIoStatusOr<uint64>((FIoStatus)(FIoStatusBuilder(EIoErrorCode::NotFound) << TEXT("Required oplog attachment is absent from destination CAS and has no ready body: ") << LexToString(AttachmentHash)));
+					}
+					FSharedBuffer AttachmentData = Attachment->AsCompressedBinary().GetCompressed().ToShared();
+					if (bCanUseLocalTempFile && !TempDirPath.IsEmpty() && AttachmentData.GetSize() >= StandaloneThresholdBytes)
 					{
 						// Write to temporary file. To avoid race conditions we derive
 						// the file name from a salt value and the attachment hash
@@ -1078,7 +1112,7 @@ TIoStatusOr<uint64> FZenStoreHttpClient::AppendOp(FCbPackage OpEntry)
 
 					if (!bIsSerialized)
 					{
-						UE::Zen::OpLog::SaveCbAttachment(Attachment, Writer);
+						UE::Zen::OpLog::SaveCbAttachment(*Attachment, Writer);
 					}
 				}
 				else
@@ -1427,18 +1461,27 @@ TFuture<TIoStatusOr<FCbObject>> FZenStoreHttpClient::GetProjectInfo()
 
 TFuture<TIoStatusOr<FCbObject>> FZenStoreHttpClient::GetOplog(bool bTrimByReferencedSet)
 {
+	return GetOplog(bTrimByReferencedSet, {});
+}
+
+TFuture<TIoStatusOr<FCbObject>> FZenStoreHttpClient::GetOplog(bool bTrimByReferencedSet, FStringView FieldFilter)
+{
 #if WITH_EDITOR
 	EAsyncExecution ThreadPool = EAsyncExecution::LargeThreadPool;
 #else
 	EAsyncExecution ThreadPool = EAsyncExecution::ThreadPool;
 #endif
-	return Async(ThreadPool, [this, bTrimByReferencedSet]
+	return Async(ThreadPool, [this, bTrimByReferencedSet, FieldFilter = FString(FieldFilter)]
 	{
 		UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get());
 		
 		TStringBuilder<128> Uri;
 		Uri << OplogPath << TEXT("/entries");
 		Uri << TEXT("?") << TEXT("trim_by_referencedset=") << (bTrimByReferencedSet ? TEXT("true") : TEXT("false"));
+		if (!FieldFilter.IsEmpty())
+		{
+			Uri << TEXT("&fieldfilter=") << FieldFilter;
+		}
 
 		TArray64<uint8> GetBuffer;
 		if (Download(*Request, Uri, &GetBuffer, Zen::EContentType::CbObject) && Request->GetResponseCode() == 200)
@@ -1726,6 +1769,11 @@ void FZenStoreHttpClient::InitializeReadOnly(FStringView InProjectId, FStringVie
 {
 }
 
+FIoStatus FZenStoreHttpClient::TryInitializeReadOnly(FStringView InProjectId, FStringView InOplogId)
+{
+	return FIoStatus(EIoErrorCode::Disabled, TEXT("Zen store support is unavailable"));
+}
+
 TIoStatusOr<uint64> FZenStoreHttpClient::GetChunkSize(const FIoChunkId& Id)
 {
 	return 0;
@@ -1797,12 +1845,27 @@ TIoStatusOr<uint64> FZenStoreHttpClient::AppendOp(FCbPackage OpEntry)
 	return TIoStatusOr<uint64>();
 }
 
+TIoStatusOr<uint64> FZenStoreHttpClient::AppendOpWithRetainedAttachments(FCbPackage OpEntry)
+{
+	return TIoStatusOr<uint64>();
+}
+
+TIoStatusOr<uint64> FZenStoreHttpClient::AppendOpInternal(FCbPackage OpEntry, bool bReferenceAware)
+{
+	return TIoStatusOr<uint64>();
+}
+
 TFuture<TIoStatusOr<FCbObject>> FZenStoreHttpClient::GetProjectInfo()
 {
 	return TFuture<TIoStatusOr<FCbObject>>();
 }
 
 TFuture<TIoStatusOr<FCbObject>> FZenStoreHttpClient::GetOplog(bool bTrimByReferencedSet)
+{
+	return GetOplog(bTrimByReferencedSet, {});
+}
+
+TFuture<TIoStatusOr<FCbObject>> FZenStoreHttpClient::GetOplog(bool bTrimByReferencedSet, FStringView FieldFilter)
 {
 	return TFuture<TIoStatusOr<FCbObject>>();
 }

@@ -32,9 +32,10 @@ namespace UE::ShaderAudit
 		TArray<FShaderPlatformHash>& Out);
 
 	/**
-	 * Loads the .platformhashes sidecar next to the first archive, or computes hashes for the whole database and saves it.
-	 * On completion, appends archive-only shader rows and updates sizes, archive counts and platform hashes before notifying views.
-	 * Call again after importing more archives; row indices remain unchanged while hash preparation pumps progress.
+	 * Adds archive-only shaders to the session and fills database shader sizes and platform hashes.
+	 * File-backed databases use a .platformhashes sidecar next to the first archive, computing and saving
+	 * hashes for the whole database on a cache miss. Non-file databases compute hashes without a sidecar.
+	 * Publishes refreshed rows and hashes before notifying views; indices remain unchanged while preparation pumps progress.
 	 * Returns false without a bytecode database or if no archive has a supported format. Game thread: the first call loads the shader format modules.
 	 */
 	SHADERAUDITCORE_API bool LoadOrComputePlatformHashes(FShaderAuditSession& Session);
