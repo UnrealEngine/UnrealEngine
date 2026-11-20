@@ -39,24 +39,25 @@ namespace UE::Optimus::LayeredSkinningTests
 		return Pose;
 	}
 
-	/** LOD render data with one section whose two vertices are fully weighted to a single bone. */
-	static TRefCountPtr<FSkeletalMeshLODRenderData> MakeLODWeightedToBone(int32 BoneIndex)
+	/** LOD render data with one section and one vertex per given bone, fully weighted to that bone. */
+	static TRefCountPtr<FSkeletalMeshLODRenderData> MakeLODWeightedToBones(TConstArrayView<int32> BoneIndices)
 	{
 		TRefCountPtr<FSkeletalMeshLODRenderData> LODData = MakeRefCount<FSkeletalMeshLODRenderData>();
 
-		const int32 NumVertices = 2;
+		const int32 NumVertices = BoneIndices.Num();
 		FSkelMeshRenderSection& Section = LODData->RenderSections.AddDefaulted_GetRef();
 		Section.BaseVertexIndex = 0;
 		Section.NumVertices = NumVertices;
-		Section.BoneMap.Add(static_cast<FBoneIndexType>(BoneIndex));
-
-		FSkinWeightInfo Weight;
-		FMemory::Memzero(&Weight, sizeof(Weight));
-		Weight.InfluenceBones[0] = 0;
-		Weight.InfluenceWeights[0] = MAX_uint16;
 
 		TArray<FSkinWeightInfo> Weights;
-		Weights.Init(Weight, NumVertices);
+		Weights.Reserve(NumVertices);
+		for (const int32 BoneIndex : BoneIndices)
+		{
+			FSkinWeightInfo& Weight = Weights.AddZeroed_GetRef();
+			Weight.InfluenceBones[0] = static_cast<FBoneIndexType>(Section.BoneMap.Num());
+			Weight.InfluenceWeights[0] = MAX_uint16;
+			Section.BoneMap.Add(static_cast<FBoneIndexType>(BoneIndex));
+		}
 
 		FSkinWeightVertexBuffer& WeightBuffer = LODData->SkinWeightVertexBuffer;
 		WeightBuffer.SetNeedsCPUAccess(true);
@@ -93,8 +94,8 @@ bool FOptimusLayeredSkinningPerLODTest::RunTest(const FString& Parameters)
 	// LOD 0 weights the lower bone, which is then its own boundary. LOD 1 weights only the upper bone, which makes the upper bone the boundary of the whole chain.
 	const int32 DetailedLOD = 0;
 	const int32 ReducedLOD = 1;
-	const TRefCountPtr<FSkeletalMeshLODRenderData> DetailedLODData = MakeLODWeightedToBone(2);
-	const TRefCountPtr<FSkeletalMeshLODRenderData> ReducedLODData = MakeLODWeightedToBone(1);
+	const TRefCountPtr<FSkeletalMeshLODRenderData> DetailedLODData = MakeLODWeightedToBones({ 2 });
+	const TRefCountPtr<FSkeletalMeshLODRenderData> ReducedLODData = MakeLODWeightedToBones({ 1 });
 
 	TArray<FTransform> ReducedMatrices;
 	const bool bReducedComputed = Provider->ComputeBoneTransformsForLayeredSkinning(ReducedMatrices, ReducedLOD, *ReducedLODData, RefSkeleton);
@@ -142,7 +143,7 @@ bool FOptimusLayeredSkinningWithoutPoseTest::RunTest(const FString& Parameters)
 	Provider->SkeletalMesh = Component;
 
 	const int32 LODIndex = 0;
-	const TRefCountPtr<FSkeletalMeshLODRenderData> LODData = MakeLODWeightedToBone(2);
+	const TRefCountPtr<FSkeletalMeshLODRenderData> LODData = MakeLODWeightedToBones({ 2 });
 	TArray<FTransform> Matrices;
 	const bool bComputed = Provider->ComputeBoneTransformsForLayeredSkinning(Matrices, LODIndex, *LODData, RefSkeleton);
 	TestFalse(TEXT("Layered skinning is skipped without a pose that matches the skeleton"), bComputed);
@@ -167,13 +168,128 @@ bool FOptimusLayeredSkinningWithoutCPUWeightsTest::RunTest(const FString& Parame
 
 	// Cooked skin weights keep no CPU copy once uploaded.
 	const int32 LODIndex = 0;
-	const TRefCountPtr<FSkeletalMeshLODRenderData> LODData = MakeLODWeightedToBone(2);
+	const TRefCountPtr<FSkeletalMeshLODRenderData> LODData = MakeLODWeightedToBones({ 2 });
 	LODData->SkinWeightVertexBuffer.SetNeedsCPUAccess(false);
 
 	TArray<FTransform> Matrices;
 	const bool bComputed = Provider->ComputeBoneTransformsForLayeredSkinning(Matrices, LODIndex, *LODData, RefSkeleton);
 	TestFalse(TEXT("Layered skinning is skipped for skin weights without CPU data"), bComputed);
 	TestFalse(TEXT("No boundaries are cached from skin weights without CPU data"), Provider->LayeredSkinLODCaches.IsValidIndex(LODIndex) && Provider->LayeredSkinLODCaches[LODIndex].IsSet());
+	return true;
+}
+
+namespace UE::Optimus::LayeredSkinningTests
+{
+	/** A follower without a pose of its own, driven by a leader that stores the upper and lower bones in swapped order. */
+	struct FLeaderPoseSetup
+	{
+		USkeletalMeshComponent* Leader = nullptr;
+		USkeletalMeshComponent* Follower = nullptr;
+		UOptimusAdvancedSkeletonDataProvider* Provider = nullptr;
+
+		explicit FLeaderPoseSetup(const TArray<FTransform>& FollowerOrderPose)
+		{
+			Leader = NewObject<USkeletalMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+			Leader->SetComponentSpaceTransformsDoubleBuffering(false);
+			Leader->GetEditableComponentSpaceTransforms() = { FollowerOrderPose[0], FollowerOrderPose[2], FollowerOrderPose[1] };
+			Leader->GetEditableBoneVisibilityStates().Init(BVS_Visible, FollowerOrderPose.Num());
+
+			Follower = NewObject<USkeletalMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+			Follower->SetComponentSpaceTransformsDoubleBuffering(false);
+			Follower->GetEditableComponentSpaceTransforms().Reset();
+			Follower->LeaderPoseComponent = Leader;
+			Follower->GetMutableLeaderBoneMap() = { 0, 2, 1 };
+
+			Provider = NewObject<UOptimusAdvancedSkeletonDataProvider>(GetTransientPackage(), NAME_None, RF_Transient);
+			Provider->SkeletalMesh = Follower;
+		}
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOptimusLayeredSkinningLeaderPoseTest, "System.Plugins.DeformerGraph.AdvancedSkeleton.LayeredSkinningMapsLeaderPose",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FOptimusLayeredSkinningLeaderPoseTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Optimus::LayeredSkinningTests;
+
+	const FReferenceSkeleton RefSkeleton = MakeRefSkeleton();
+	const TArray<FTransform>& RefPose = RefSkeleton.GetRefBonePose();
+	const TArray<FTransform> Pose = MakePose(RefSkeleton);
+	const int32 LODIndex = 0;
+	const TRefCountPtr<FSkeletalMeshLODRenderData> LODData = MakeLODWeightedToBones({ 2 });
+
+	// Mapped bones take the leader's transforms through the leader bone map.
+	{
+		FLeaderPoseSetup Setup(Pose);
+		TArray<FTransform> Matrices;
+		const bool bComputed = Setup.Provider->ComputeBoneTransformsForLayeredSkinning(Matrices, LODIndex, *LODData, RefSkeleton);
+		if (!TestTrue(TEXT("A follower computes its bone matrices from the leader's pose"), bComputed) || !TestEqual(TEXT("The follower has a matrix per bone"), Matrices.Num(), RefSkeleton.GetNum()))
+		{
+			return false;
+		}
+
+		const FTransform Expected = MakeLayeredBoneMatrix(RefPose[2], Pose[1], Pose[2]);
+		const FTransform ExpectedInLeaderOrder = MakeLayeredBoneMatrix(RefPose[2], Pose[2], Pose[1]);
+		TestFalse(TEXT("The leader's bone order gives the lower bone a different matrix"), Expected.Equals(ExpectedInLeaderOrder, UE_KINDA_SMALL_NUMBER));
+		TestTrue(TEXT("The lower bone uses the leader's mapped transforms"), Matrices[2].Equals(Expected, UE_KINDA_SMALL_NUMBER));
+	}
+
+	// A bone missing from the leader composes its ref pose onto its parent.
+	{
+		FLeaderPoseSetup Setup(Pose);
+		Setup.Follower->GetMutableLeaderBoneMap()[2] = INDEX_NONE;
+
+		const TRefCountPtr<FSkeletalMeshLODRenderData> UpperBoundaryLODData = MakeLODWeightedToBones({ 1, 2 });
+		TArray<FTransform> Matrices;
+		const bool bComputed = Setup.Provider->ComputeBoneTransformsForLayeredSkinning(Matrices, LODIndex, *UpperBoundaryLODData, RefSkeleton);
+		if (!TestTrue(TEXT("A follower with an unmapped bone computes its bone matrices"), bComputed) || !TestEqual(TEXT("The follower has a matrix per bone"), Matrices.Num(), RefSkeleton.GetNum()))
+		{
+			return false;
+		}
+
+		const FTransform Expected = MakeLayeredBoneMatrix(RefPose[2] * RefPose[1], Pose[0], RefPose[2] * Pose[1]);
+		TestFalse(TEXT("The posed upper bone moves the unmapped lower bone away from identity"), Expected.Equals(FTransform::Identity, UE_KINDA_SMALL_NUMBER));
+		TestTrue(TEXT("The unmapped lower bone follows the upper bone in its ref pose"), Matrices[2].Equals(Expected, UE_KINDA_SMALL_NUMBER));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOptimusLayeredSkinningLeaderHiddenBoneTest, "System.Plugins.DeformerGraph.AdvancedSkeleton.LayeredSkinningCollapsesBonesHiddenOnLeader",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FOptimusLayeredSkinningLeaderHiddenBoneTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Optimus::LayeredSkinningTests;
+
+	const FReferenceSkeleton RefSkeleton = MakeRefSkeleton();
+	const TArray<FTransform>& RefPose = RefSkeleton.GetRefBonePose();
+	const TArray<FTransform> Pose = MakePose(RefSkeleton);
+
+#if !UE_BUILD_SHIPPING
+	TGuardValue<bool> ForceShowHiddenBones(GSkinnedMeshForceShowHiddenBones, false);
+#endif
+
+	FLeaderPoseSetup Setup(Pose);
+	const int32 LeaderUpperBoneIndex = 2;
+	Setup.Leader->GetEditableBoneVisibilityStates()[LeaderUpperBoneIndex] = BVS_ExplicitlyHidden;
+
+	const int32 LODIndex = 0;
+	const TRefCountPtr<FSkeletalMeshLODRenderData> LODData = MakeLODWeightedToBones({ 1 });
+	TArray<FTransform> Matrices;
+	const bool bComputed = Setup.Provider->ComputeBoneTransformsForLayeredSkinning(Matrices, LODIndex, *LODData, RefSkeleton);
+	if (!TestTrue(TEXT("A follower computes its bone matrices"), bComputed) || !TestEqual(TEXT("The follower has a matrix per bone"), Matrices.Num(), RefSkeleton.GetNum()))
+	{
+		return false;
+	}
+
+	FTransform HiddenUpper = Pose[0];
+	HiddenUpper.SetScale3D(FVector::ZeroVector);
+	const FTransform Expected = MakeLayeredBoneMatrix(RefPose[1], Pose[0], HiddenUpper);
+	const FTransform ExpectedVisible = MakeLayeredBoneMatrix(RefPose[1], Pose[0], Pose[1]);
+	TestFalse(TEXT("Hiding the upper bone changes its matrix"), Expected.Equals(ExpectedVisible, UE_KINDA_SMALL_NUMBER));
+	TestTrue(TEXT("The upper bone hidden on the leader collapses onto the root"), Matrices[1].Equals(Expected, UE_KINDA_SMALL_NUMBER));
 	return true;
 }
 

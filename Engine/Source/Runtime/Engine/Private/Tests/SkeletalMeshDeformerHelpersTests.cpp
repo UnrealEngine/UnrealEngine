@@ -10,6 +10,7 @@
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "PrimitiveSceneProxy.h"
+#include "RenderUtils.h"
 #include "RenderingThread.h"
 #include "SceneInterface.h"
 #include "SkeletalMeshDeformerHelpers.h"
@@ -96,15 +97,15 @@ bool FSkeletalMeshDeformerHelpersNaniteTest::RunTest(const FString& Parameters)
 
 	TestTrue(TEXT("A GPU skinned component has a deformer mesh object"), HasDeformerMeshObject(*GPUSkinnedComponent));
 
-	// Nanite skinned proxies exist only where the platform and the project allow them.
-	const bool bRendersWithNanite = NaniteComponent->SceneProxy && NaniteComponent->SceneProxy->IsNaniteMesh();
-	if (bRendersWithNanite)
+	const bool bNaniteSkinningAllowed = USkinnedMeshComponent::ShouldRenderNaniteSkinnedMeshes() && UseNanite(World->Scene->GetShaderPlatform());
+	if (!bNaniteSkinningAllowed)
+	{
+		AddInfo(TEXT("Skipped the Nanite case: this platform or project doesn't render skinned meshes with Nanite."));
+	}
+	else if (TestTrue(TEXT("The Nanite copy of the skeletal cube has Nanite data"), NaniteComponent->HasValidNaniteData())
+		&& TestTrue(TEXT("The Nanite copy of the skeletal cube renders with a Nanite proxy"), NaniteComponent->SceneProxy && NaniteComponent->SceneProxy->IsNaniteMesh()))
 	{
 		TestFalse(TEXT("A Nanite skinned component has no deformer mesh object"), HasDeformerMeshObject(*NaniteComponent));
-	}
-	else
-	{
-		AddInfo(TEXT("Skipped the Nanite case: the copy of the skeletal cube doesn't render with a Nanite proxy here."));
 	}
 
 	GPUSkinnedComponent->UnregisterComponent();
