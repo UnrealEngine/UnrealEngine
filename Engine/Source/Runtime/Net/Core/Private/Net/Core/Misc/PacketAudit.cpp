@@ -11,7 +11,7 @@
 #include "Serialization/MemoryArchive.h"
 
 
-#if !UE_BUILD_SHIPPING
+#if UE_PACKET_AUDIT_SUPPORTED
 /**
  * Defines
  */
@@ -237,7 +237,7 @@ private:
 FPacketAudit::FPacketAudit(FPlatformProcess::FSemaphore* InGameMutex)
 	: GameMutex(InGameMutex)
 {
-#if !UE_BUILD_SHIPPING
+#if UE_PACKET_AUDIT_SUPPORTED
 	SharedMutex = FPlatformProcess::NewInterprocessSynchObject(AUDIT_MUTEX_NAME, true);
 
 	FString SendMemName = FString(AUDIT_MUTEX_NAME) + (GIsServer ? TEXT("Server") : TEXT("Client")) + TEXT("Send");
@@ -264,7 +264,7 @@ FPacketAudit::FPacketAudit(FPlatformProcess::FSemaphore* InGameMutex)
 
 FPacketAudit::~FPacketAudit()
 {
-#if !UE_BUILD_SHIPPING
+#if UE_PACKET_AUDIT_SUPPORTED
 	check(GameMutex != nullptr);
 	check(SharedMutex != nullptr);
 	check(SendSharedMemory != nullptr);
@@ -285,7 +285,7 @@ FPacketAudit::~FPacketAudit()
 
 void FPacketAudit::Init()
 {
-#if !UE_BUILD_SHIPPING
+#if UE_PACKET_AUDIT_SUPPORTED
 	if (GPacketAuditor == nullptr && FParse::Param(FCommandLine::Get(), TEXT("PacketAudit")))
 	{
 		FString MutexName = FString(AUDIT_MUTEX_NAME) + (GIsServer ? TEXT("ServerProcess") : TEXT("ClientProcess"));
@@ -308,7 +308,7 @@ void FPacketAudit::Init()
 
 void FPacketAudit::Destruct()
 {
-#if !UE_BUILD_SHIPPING
+#if UE_PACKET_AUDIT_SUPPORTED
 	delete GPacketAuditor;
 	GPacketAuditor = nullptr;
 #endif
@@ -316,7 +316,7 @@ void FPacketAudit::Destruct()
 
 void FPacketAudit::AddStage_Internal(FString StageName, FBitWriter& OutPacket, bool bByteAligned)
 {
-#if !UE_BUILD_SHIPPING
+#if UE_PACKET_AUDIT_SUPPORTED
 	if (GPendingSendPacket.Writer == nullptr)
 	{
 		GPendingSendPacket.Writer = &OutPacket;
@@ -333,7 +333,7 @@ void FPacketAudit::AddStage_Internal(FString StageName, FBitWriter& OutPacket, b
 
 void FPacketAudit::CheckStage_Internal(FString StageName, FBitReader& InPacket, bool bByteAligned)
 {
-#if !UE_BUILD_SHIPPING
+#if UE_PACKET_AUDIT_SUPPORTED
 	{
 		FScopedAuditAccess AuditScope(*this);
 		FPacketAuditData* AuditData = GReceivePacketAudits.Find(GCurrentReceivePacket);
@@ -400,7 +400,7 @@ void FPacketAudit::CheckStage_Internal(FString StageName, FBitReader& InPacket, 
 
 void FPacketAudit::NotifyLowLevelSend_Internal(FBitWriter& OutPacket)
 {
-#if !UE_BUILD_SHIPPING
+#if UE_PACKET_AUDIT_SUPPORTED
 	if (GPendingSendPacket.Writer != nullptr)
 	{
 		// @todo #JohnB: Restore when you have the whole packet pipeline unified
@@ -437,7 +437,7 @@ void FPacketAudit::NotifyLowLevelSend_Internal(FBitWriter& OutPacket)
 
 void FPacketAudit::NotifyLowLevelReceive_Internal(FBitReader& InPacket)
 {
-#if !UE_BUILD_SHIPPING
+#if UE_PACKET_AUDIT_SUPPORTED
 	GCurrentReceivePacket = PacketCRC(InPacket.GetData(), IntCastChecked<uint32>(InPacket.GetNumBits()));
 	GLastReceivePacket = 0;
 #endif
@@ -464,7 +464,7 @@ uint32 FPacketAudit::PacketCRC(uint8* Data, uint32 DataLenBits)
 	return ReturnVal;
 }
 
-#if !UE_BUILD_SHIPPING
+#if UE_PACKET_AUDIT_SUPPORTED
 void FPacketAudit::DumpAuditData(FScopedAuditAccess& AuditLock, uint32 InPacketCRC/*=0*/)
 {
 	FString FinalLogStr = (InPacketCRC != 0 ? FString::Printf(TEXT("PacketCRC: %08X,\r\n"), InPacketCRC) : TEXT(""));

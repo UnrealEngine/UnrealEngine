@@ -48,13 +48,18 @@
 #include "Serialization/BitReader.h"
 #include "Serialization/BitWriter.h"
 
+// Packet auditing needs interprocess semaphores, which only Windows implements. The generic implementations are fatal.
+#if !defined UE_PACKET_AUDIT_SUPPORTED
+	#define UE_PACKET_AUDIT_SUPPORTED (!UE_BUILD_SHIPPING && PLATFORM_WINDOWS)
+#endif
+
 // Forward declarations
 class FPacketAudit;
 
 
 // Globals
 
-#if !UE_BUILD_SHIPPING
+#if UE_PACKET_AUDIT_SUPPORTED
 /** The handler for managing packet auditing */
 extern NETCORE_API FPacketAudit* GPacketAuditor;
 #endif
@@ -72,7 +77,7 @@ extern NETCORE_API FPacketAudit* GPacketAuditor;
  */
 class FPacketAudit
 {
-#if !UE_BUILD_SHIPPING
+#if UE_PACKET_AUDIT_SUPPORTED
 protected:
 	/**
 	 * Provides scoped exclusive access to GSendPacketAudits and GReceivePacketAudits within the .cpp file
@@ -126,7 +131,7 @@ public:
 	 */
 	static inline void AddStage(FString StageName, FBitWriter& OutPacket, bool bByteAligned=false)
 	{
-#if !UE_BUILD_SHIPPING
+#if UE_PACKET_AUDIT_SUPPORTED
 		if (GPacketAuditor != nullptr)
 		{
 			GPacketAuditor->AddStage_Internal(StageName, OutPacket, bByteAligned);
@@ -143,7 +148,7 @@ public:
 	 */
 	static inline void CheckStage(FString StageName, FBitReader& InPacket, bool bByteAligned=false)
 	{
-#if !UE_BUILD_SHIPPING
+#if UE_PACKET_AUDIT_SUPPORTED
 		if (GPacketAuditor != nullptr)
 		{
 			GPacketAuditor->CheckStage_Internal(StageName, InPacket, bByteAligned);
@@ -158,7 +163,7 @@ public:
 	 */
 	static inline void NotifyLowLevelSend(FBitWriter& OutPacket)
 	{
-#if !UE_BUILD_SHIPPING
+#if UE_PACKET_AUDIT_SUPPORTED
 		if (GPacketAuditor != nullptr)
 		{
 			GPacketAuditor->NotifyLowLevelSend_Internal(OutPacket);
@@ -173,7 +178,7 @@ public:
 	 */
 	static inline void NotifyLowLevelReceive(FBitReader& InPacket)
 	{
-#if !UE_BUILD_SHIPPING
+#if UE_PACKET_AUDIT_SUPPORTED
 		if (GPacketAuditor != nullptr)
 		{
 			GPacketAuditor->NotifyLowLevelReceive_Internal(InPacket);
@@ -185,7 +190,7 @@ public:
 #if 1
 	static inline void NotifyLowLevelSend(uint8* Data, uint32 DataLen, uint32 DataLenBits)
 	{
-#if !UE_BUILD_SHIPPING
+#if UE_PACKET_AUDIT_SUPPORTED
 		if (GPacketAuditor != nullptr)
 		{
 			FBitWriter OutPacket(DataLenBits);
@@ -199,7 +204,7 @@ public:
 
 	static inline void NotifyLowLevelReceive(uint8* Data, uint32 DataLen)
 	{
-#if !UE_BUILD_SHIPPING
+#if UE_PACKET_AUDIT_SUPPORTED
 		if (GPacketAuditor != nullptr)
 		{
 			FBitReader InPacket(Data, DataLen * 8);
@@ -229,7 +234,7 @@ protected:
 	 */
 	static NETCORE_API uint32 PacketCRC(uint8* Data, uint32 DataLenBits);
 
-#if !UE_BUILD_SHIPPING
+#if UE_PACKET_AUDIT_SUPPORTED
 	/**
 	 * Dumps the collected packet audit data to the log
 	 */
