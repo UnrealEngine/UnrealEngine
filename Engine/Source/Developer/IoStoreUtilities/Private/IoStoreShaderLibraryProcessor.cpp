@@ -138,7 +138,7 @@ static FString GetPrimaryContainerForIADShaderCodeRedirect()
 static bool IsChunkOverrideEnabled(const FString& ProjectDir)
 {
 	FString DLCPluginPath;
-	if (FParse::Value(FCommandLine::Get(), TEXT("CreateDLCContainer="), DLCPluginPath))
+	if (FParse::Value(FCommandLine::Get(), TEXT("CreateDLCContainer="), DLCPluginPath, false))
 	{
 		return false;
 	}
