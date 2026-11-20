@@ -48,7 +48,6 @@ public:
 protected:
 	friend class FPackageOffsetTableView;
 
-	struct FBlock;
 	struct FEntry;
 	struct FHeader;
 	struct FRow;
@@ -89,23 +88,19 @@ struct FPackageOffsetTable::FSlot
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-/**
- * An offset table primary rows read in place. The view does not own the memory it was made from, which must outlive it.
- * An empty view, default constructed or from a failed Make, has no rows.
- */
+/** An offset table primary rows read in place */
 class FPackageOffsetTableView
 {
 public:
 										FPackageOffsetTableView() = default;
 
 	/**
-	 * A view of the block starting at Memory's first byte, or an empty view unless: Memory is aligned for FEntry (4 bytes), the magic
-	 * is SPOT, the version is 1, the entry size is 16, the block size is at least 16 and a multiple of 16, and the block fits in Memory.
+	 * The block starting at Memory's first byte, or an empty view unless: Memory is aligned for FEntry (4 bytes), the magic is SPOT,
+	 * the version is 1, the entry size is 16, the block size is at least 16 and a multiple of 16, and the block fits in Memory.
 	 */
 	[[nodiscard]] UE_API static FPackageOffsetTableView	Make(FMemoryView Memory);
 
-	/** False for an empty view */
-	bool								IsValid() const		{ return Block != nullptr; }
+	bool								IsValid() const		{ return Block != 0; }
 
 	/** Number of rows excluding the header */
 	UE_API uint32						Num() const;
@@ -118,7 +113,11 @@ public:
 	UE_API int64						GetOverflowOffset() const;
 
 private:
-	const FPackageOffsetTable::FBlock*	Block = nullptr;
+	const FPackageOffsetTable::FHeader& GetHeader() const;
+	/** Rows[0] is the header entry. */
+	const FPackageOffsetTable::FRow* 	GetRows() const;
+
+	UPTRINT								Block = 0;
 };
 
 
