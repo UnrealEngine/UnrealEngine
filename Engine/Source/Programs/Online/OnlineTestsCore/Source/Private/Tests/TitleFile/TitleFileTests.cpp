@@ -5,6 +5,9 @@
 #include "Helpers/TitleFile/AsyncTitleFileReadFile.h"
 #include "OnlineCatchHelper.h"
 #include "Online/TitleFile.h"
+#include "Logging/LogScopedVerbosityOverride.h"
+#include "Online/OnlineServicesLog.h"
+#include "EOSShared.h"
 
 #define TITLE_FILE_SUITE_TAGS "[titlefile]"
 #define TITLE_FILE_TEST_CASE(x, ...) ONLINE_TEST_CASE(x, TITLE_FILE_SUITE_TAGS __VA_ARGS__)
@@ -158,6 +161,10 @@ TITLE_FILE_TEST_CASE("ReadFile - Empty filename", TITLE_FILE_READ_TAG)
 
 TITLE_FILE_TEST_CASE("ReadFile - Not Found", TITLE_FILE_READ_TAG)
 {
+	// The backend 404 for MissingFile is expected; the EOS SDK and FTitleFileEOSGS log it at Warning
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogEOSSDK, ELogVerbosity::Error);
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogOnlineServices, ELogVerbosity::Error);
+
 	FAccountId AccountId;
 	FTestPipeline& Pipe = GetLoginPipeline({ AccountId });
 
