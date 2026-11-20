@@ -46,8 +46,8 @@ void FXcodeGPUDebuggerPluginStyle::Initialize()
 		StyleSet->SetCoreContentRoot(EngineResourceDir);
 	}
 
-	StyleSet->Set("XcodeGPUDebuggerPlugin.Icon", new IMAGE_PLUGIN_BRUSH("Icon128", FVector2D(128.0f, 128.0f)));
-	StyleSet->Set("XcodeGPUDebuggerPlugin.CaptureFrame", new IMAGE_PLUGIN_BRUSH("ViewportIcon16", FVector2D(16.0f, 16.0f)));
+	StyleSet->Set("XcodeGPUDebuggerPlugin.Icon", new IMAGE_PLUGIN_BRUSH("Icon128", FVector2f(128.0f, 128.0f)));
+	StyleSet->Set("XcodeGPUDebuggerPlugin.CaptureFrame", new IMAGE_PLUGIN_BRUSH("ViewportIcon16", FVector2f(16.0f, 16.0f)));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
 };

@@ -126,7 +126,7 @@ static FAutoConsoleVariableRef CVarMetalNonBlockingPresent(
 				
 				// we want to test [LayerRange.Min + 1, LayerRange.Max) so as to NOT include the widgets that represent the 
 				// native layer (e.g. SAppleWebBrowser)
-				TArray<FWidgetAndPointer> BubblePath = HittestGrid.GetBubblePath(SlatePoint, 1.0f, true, INDEX_NONE, 
+				TArray<FWidgetAndPointer> BubblePath = HittestGrid.GetBubblePath(FVector2f(SlatePoint), 1.0f, true, INDEX_NONE, 
 																				 TInterval<int32>(LayerRange.Min + 1, LayerRange.Max));
 				
 				bSlateWidgetHit = BubblePath.Num() > 1;

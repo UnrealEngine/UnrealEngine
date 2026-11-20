@@ -289,7 +289,7 @@ void SAndroidWebBrowserWidget::Tick(const FGeometry& AllottedGeometry, const dou
 		}
 
 		FVector2D Position = AllottedGeometry.GetAccumulatedRenderTransform().GetTranslation() * UIScale;
-		FVector2D Size = TransformVector(AllottedGeometry.GetAccumulatedRenderTransform(), AllottedGeometry.GetLocalSize()) * UIScale;
+		FVector2D Size = FVector2D(TransformVector(AllottedGeometry.GetAccumulatedRenderTransform(), AllottedGeometry.GetLocalSize())) * UIScale;
 
 		// Convert position to integer coordinates
 		FIntPoint IntPos(FMath::RoundToInt(Position.X), FMath::RoundToInt(Position.Y));
@@ -635,19 +635,19 @@ bool SAndroidWebBrowserWidget::CanGoForward()
 
 void SAndroidWebBrowserWidget::SendTouchDown(FVector2D Position)
 {
-	FVector2D WidgetSize = GetCachedGeometry().GetLocalSize();
+	FVector2D WidgetSize = FVector2D(GetCachedGeometry().GetLocalSize());
 	JavaWebBrowser->SendTouchDown(Position.X / WidgetSize.X, Position.Y / WidgetSize.Y);
 }
 
 void SAndroidWebBrowserWidget::SendTouchUp(FVector2D Position)
 {
-	FVector2D WidgetSize = GetCachedGeometry().GetLocalSize();
+	FVector2D WidgetSize = FVector2D(GetCachedGeometry().GetLocalSize());
 	JavaWebBrowser->SendTouchUp(Position.X / WidgetSize.X, Position.Y / WidgetSize.Y);
 }
 
 void SAndroidWebBrowserWidget::SendTouchMove(FVector2D Position)
 {
-	FVector2D WidgetSize = GetCachedGeometry().GetLocalSize();
+	FVector2D WidgetSize = FVector2D(GetCachedGeometry().GetLocalSize());
 	JavaWebBrowser->SendTouchMove(Position.X / WidgetSize.X, Position.Y / WidgetSize.Y);
 }
 
@@ -656,7 +656,7 @@ FVector2D SAndroidWebBrowserWidget::ConvertMouseEventToLocal(const FGeometry& My
 	FGeometry MouseGeometry = MyGeometry;
 
 	float DPIScale = MouseGeometry.Scale;
-	FVector2D LocalPos = MouseGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()) * DPIScale;
+	FVector2D LocalPos = FVector2D(MouseGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition())) * DPIScale;
 
 	return LocalPos;
 }

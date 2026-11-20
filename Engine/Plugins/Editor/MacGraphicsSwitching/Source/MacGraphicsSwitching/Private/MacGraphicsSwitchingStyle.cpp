@@ -30,17 +30,17 @@ void FMacGraphicsSwitchingStyle::Initialize()
 
 	{
 		const FButtonStyle ComboBoxButton = FButtonStyle()
-		.SetNormal(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), FLinearColor(0.05f,0.05f,0.05f)))
-		.SetHovered(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), FLinearColor(0.05f,0.05f,0.05f)))
-		.SetPressed(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), FLinearColor(0.05f,0.05f,0.05f)))
-		.SetDisabled(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), DisabledColor))
+		.SetNormal(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), FLinearColor(0.05f,0.05f,0.05f)))
+		.SetHovered(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), FLinearColor(0.05f,0.05f,0.05f)))
+		.SetPressed(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), FLinearColor(0.05f,0.05f,0.05f)))
+		.SetDisabled(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), DisabledColor))
 		.SetNormalPadding(FMargin(2, 2, 2, 2))
 		.SetPressedPadding(FMargin(2, 3, 2, 1));
 		
 		const FComboButtonStyle ComboButton = FComboButtonStyle()
 		.SetButtonStyle(FAppStyle::Get().GetWidgetStyle<FButtonStyle>("Button"))
 		.SetDownArrowImage(IMAGE_BRUSH("Common/ComboArrow", CoreStyleConstants::Icon8x8))
-		.SetMenuBorderBrush(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), FLinearColor(0.05f,0.05f,0.05f)))
+		.SetMenuBorderBrush(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), FLinearColor(0.05f,0.05f,0.05f)))
 		.SetMenuBorderPadding(FMargin(0.0f));
 		
 		const FComboButtonStyle ComboBoxComboButton = FComboButtonStyle(ComboButton)

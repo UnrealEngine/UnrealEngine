@@ -158,7 +158,7 @@ FVector2D FAndroidWebBrowserWindow::ConvertMouseEventToLocal(const FGeometry& My
 	FGeometry MouseGeometry = MyGeometry;
 
 	float DPIScale = MouseGeometry.Scale;
-	FVector2D LocalPos = MouseGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()) * DPIScale;
+	FVector2D LocalPos = FVector2D(MouseGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition())) * DPIScale;
 
 	return LocalPos;
 }

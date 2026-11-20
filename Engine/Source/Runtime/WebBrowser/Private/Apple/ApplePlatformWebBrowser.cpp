@@ -466,7 +466,7 @@ class SAppleWebBrowserWidget : public SViewport
 			} 
 			
 			FVector2D Position = AllottedGeometry.GetAccumulatedRenderTransform().GetTranslation();
-			FVector2D Size = TransformVector(AllottedGeometry.GetAccumulatedRenderTransform(), AllottedGeometry.GetLocalSize());
+			FVector2D Size = FVector2D(TransformVector(AllottedGeometry.GetAccumulatedRenderTransform(), AllottedGeometry.GetLocalSize()));
 			FSlateRect SlateRect = AllottedGeometry.GetRenderBoundingRect();
 			
 			UpdateFrameWithViewport(FIntPoint(static_cast<int32_t>(Size.X), static_cast<int32_t>(Size.Y)), 
