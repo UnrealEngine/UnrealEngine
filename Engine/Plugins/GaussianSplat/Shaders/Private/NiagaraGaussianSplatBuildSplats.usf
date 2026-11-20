@@ -91,8 +91,9 @@ void MainCS(
 
 	// Incorporate extent
 	const float Extent = BoundsScale * max3(abs(Scale.x), abs(Scale.y), abs(Scale.z));
-	const float3 BoundsMin = Position - Extent;
-	const float3 BoundsMax = Position + Extent;
+	float3 BoundsMin = Position - Extent;
+	float3 BoundsMax = Position + Extent;
+	FGaussianSplatShared::ExpandBounds(BoundsMin, BoundsMax);
 	const bool bValid = bInBounds && bEligible && all(IsFinite(Position)) && all(IsFinite(Scale)) && any(Scale != 0.0f)
 		&& all(IsFinite(BoundsMin)) && all(IsFinite(BoundsMax));
 	ClusterBoundsMin[GroupThreadIndex] = bValid ? BoundsMin : FLOAT_MAX;
