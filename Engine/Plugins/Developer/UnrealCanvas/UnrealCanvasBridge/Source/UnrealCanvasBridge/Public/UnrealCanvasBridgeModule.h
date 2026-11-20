@@ -114,10 +114,12 @@ namespace UE::UnrealCanvasBridge::Private
 	 *    flag by accepting and ignoring it instead. Flag ADDITIONS are already safe: each is
 	 *    gated on Version.IsAtLeast at its call site, so an older server simply is not
 	 *    passed the new argument.
-	 *  - MAX stays inside 0.x on purpose. A 1.0.0 server falls outside it and forces a
-	 *    deliberate read of this block rather than inheriting a ceiling nobody revisited. */
+	 *  - MAX stays inside the current major on purpose. The server's 1.0.0 bump kept every
+	 *    contract above, so the range spans 0.20.0 through 1.x. A 2.0.0 server falls outside
+	 *    it and forces a deliberate read of this block rather than inheriting a ceiling
+	 *    nobody revisited. */
 	inline const FServerVersion UNREALCANVAS_SERVER_MIN_VERSION{ 0, 20, 0 };
-	inline const FServerVersion UNREALCANVAS_SERVER_MAX_VERSION{ 0, 99, 0 };
+	inline const FServerVersion UNREALCANVAS_SERVER_MAX_VERSION{ 1, 99, 0 };
 
 	/** A release line of the web frontend repo. Its main branch ships x.y.0 (it bumps only the minor) and
 	 *  its eap branch ships x.y.z with z above 0 (it bumps only the patch), so the patch
