@@ -36,6 +36,7 @@
 
 #include "HAL/IConsoleManager.h"
 
+#include "Misc/App.h"
 #include "Misc/DisplayClusterAppExit.h"
 #include "Misc/DisplayClusterDefaultSubobjectUtils.h"
 #include "Misc/DisplayClusterGlobals.h"
@@ -1297,6 +1298,12 @@ bool ADisplayClusterRootActor::PreparePreviewRendererSettings(FDisplayClusterVie
 	if (GetGameInstance() && GetGameInstance()->IsDedicatedServerInstance())
 	{
 		// Skip rendering on dedicated server
+		bEnablePreviewInScene = false;
+	}
+
+	if (!FApp::CanEverRender())
+	{
+		// With -nullrhi the global shader map is empty, so the warp passes have no shaders to draw with
 		bEnablePreviewInScene = false;
 	}
 
