@@ -232,9 +232,32 @@ VValue VLogicType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonV
 #define VISIT_STRUCTURAL_TYPE_FIELD(Name) Visitor.Visit(Name, TEXT(#Name))
 #define INIT_STRUCTURAL_TYPE_ARG(Name) VValue()
 
-#define TYPE_FIELDS(Field) Field(PositiveType)
-DEFINE_STRUCTURAL_TYPE_DEFAULT_JSON(Type, TYPE_FIELDS)
-#undef TYPE_FIELDS
+DEFINE_DERIVED_VCPPCLASSINFO(VTypeType)
+TGlobalTrivialEmergentTypePtr<&VTypeType::StaticCppClassInfo> VTypeType::GlobalTrivialEmergentType;
+
+template <typename TVisitor>
+void VTypeType::VisitReferencesImpl(TVisitor& Visitor)
+{
+	Visitor.Visit(PositiveType, TEXT("PositiveType"));
+}
+
+void VTypeType::SerializeLayout(FAllocationContext Context, VTypeType*& This, FStructuredArchiveVisitor& Visitor)
+{
+	if (Visitor.IsLoading())
+	{
+		This = &VTypeType::New(Context, VValue(), ETypeConstraintFlags::None);
+	}
+}
+
+void VTypeType::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
+	Visitor.Visit(PositiveType, TEXT("PositiveType"));
+	uint8 ConstraintBits = static_cast<uint8>(Constraints);
+	Visitor.Visit(ConstraintBits, TEXT("Constraints"));
+	Constraints = static_cast<ETypeConstraintFlags>(ConstraintBits);
+}
+
+DEFAULT_JSON(Type)
 
 #define TYPE_FIELDS(Field) Field(ElementType)
 DEFINE_STRUCTURAL_TYPE_DEFAULT_JSON(Generator, TYPE_FIELDS)
@@ -242,14 +265,6 @@ DEFINE_STRUCTURAL_TYPE_DEFAULT_JSON(Generator, TYPE_FIELDS)
 
 #define TYPE_FIELDS(Field) Field(ValueType)
 DEFINE_STRUCTURAL_TYPE_DEFAULT_JSON(Pointer, TYPE_FIELDS)
-#undef TYPE_FIELDS
-
-#define TYPE_FIELDS(Field) Field(SuperType)
-DEFINE_STRUCTURAL_TYPE_DEFAULT_JSON(Concrete, TYPE_FIELDS)
-#undef TYPE_FIELDS
-
-#define TYPE_FIELDS(Field) Field(SuperType)
-DEFINE_STRUCTURAL_TYPE_DEFAULT_JSON(Castable, TYPE_FIELDS)
 #undef TYPE_FIELDS
 
 #define TYPE_FIELDS(Field) Field(ElementType)

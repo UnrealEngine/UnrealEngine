@@ -5,6 +5,7 @@
 
 #include "Templates/Tuple.h"
 #include "Templates/Function.h"
+#include "Misc/VerseTypeConstraintFlags.h"
 #include "uLang/Common/Algo/Cases.h"
 #include "uLang/Common/Containers/Array.h"
 #include "uLang/Common/Containers/HashTraits.h"
@@ -122,21 +123,9 @@ enum class ETypeStringFlag : uint8_t
     Qualified
 };
 
-enum class ETypeConstraintFlags : uint8_t
-{
-    None = 0,
-    /// Every type in the range is castable, i.e. a non-parametric class or
-    /// interface that is not a struct or an attribute, and so may be the
-    /// target of a dynamic cast (`castable_subtype`).  Note that a metatype
-    /// such as `subtype(c)` denotes a range of types that may include
-    /// parametric subclasses of `c`, and so is not castable.
-    Castable = 1 << 0,
-    /// Every type in the range is concrete, i.e. may be constructed as `t{}`,
-    /// all of its data members having initializers (`concrete_subtype`).
-    Concrete = 1 << 1,
-    All = Castable | Concrete,
-};
-ULANG_ENUM_BIT_FLAGS(ETypeConstraintFlags, inline);
+/// The constraints every type in a range of types satisfies.  Shared with the
+/// Verse VM, which stores them on its metatype.
+using ETypeConstraintFlags = Verse::ETypeConstraintFlags;
 
 VERSECOMPILER_API const char* GetConstraintTypeAsCString(ETypeConstraintFlags TypeConstraints, bool bIsSubtype);
 

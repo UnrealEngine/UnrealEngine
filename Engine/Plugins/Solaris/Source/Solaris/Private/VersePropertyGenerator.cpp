@@ -689,8 +689,8 @@ struct AUTORTFM_DISABLE FSubclassOfTraits
 	Data FetchData(const uLang::CTypeBase* Type)
 	{
 		const uLang::CTypeType& TypeType = Type->GetNormalType().AsChecked<uLang::CTypeType>();
-		const bool bRequiresConcrete = TypeType.IsConcrete();
-		const bool bRequiresCastable = TypeType.IsCastable();
+		bool bRequiresConcrete = TypeType.IsConcrete();
+		bool bRequiresCastable = TypeType.IsCastable();
 		// Only a class may be concrete or castable.
 		bool bIsClass = bRequiresConcrete || bRequiresCastable;
 		const uLang::CTypeBase* PositiveType = TypeType.PositiveType();
@@ -730,29 +730,9 @@ struct AUTORTFM_DISABLE FSubclassOfTraits
 	Data FetchData(const VType* Type)
 	{
 		const VTypeType& TypeType = Type->StaticCast<VTypeType>();
-
-		// The runtime represents the constraints on the range as wrappers around the upper bound.
-		bool bRequiresConcrete = false;
-		bool bRequiresCastable = false;
+		bool bRequiresConcrete = EnumHasAnyFlags(TypeType.Constraints, ETypeConstraintFlags::Concrete);
+		bool bRequiresCastable = EnumHasAnyFlags(TypeType.Constraints, ETypeConstraintFlags::Castable);
 		VValue UpperBound = TypeType.PositiveType.GetChecked();
-		for (;;)
-		{
-			if (const VConcreteType* ConcreteType = UpperBound.DynamicCast<VConcreteType>())
-			{
-				bRequiresConcrete = true;
-				UpperBound = ConcreteType->SuperType.GetChecked();
-			}
-			else if (const VCastableType* CastableType = UpperBound.DynamicCast<VCastableType>())
-			{
-				bRequiresCastable = true;
-				UpperBound = CastableType->SuperType.GetChecked();
-			}
-			else
-			{
-				break;
-			}
-		}
-
 		FUtf8String PackageName;
 		FUtf8String ClassName;
 		// Only a class may be concrete or castable.

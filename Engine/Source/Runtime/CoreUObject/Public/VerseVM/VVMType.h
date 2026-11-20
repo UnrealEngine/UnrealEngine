@@ -10,6 +10,7 @@
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMToJsonCallback.h"
 #include "VerseVM/VVMWriteBarrier.h"
+#include "Misc/VerseTypeConstraintFlags.h"
 
 #include <new>
 
@@ -120,9 +121,36 @@ DECLARE_PRIMITIVE_TYPE(Char8);
 DECLARE_PRIMITIVE_TYPE(Char32);
 DECLARE_PRIMITIVE_TYPE(Range);
 
-#define TYPE_FIELDS(Field) Field(PositiveType)
-DECLARE_STRUCTURAL_TYPE(Type, TYPE_FIELDS)
-#undef TYPE_FIELDS
+// The type of types, or metatype.  The range of types bounded above by
+// `PositiveType`, further restricted to the types satisfying `Constraints`.
+struct AUTORTFM_DISABLE VTypeType : VType
+{
+	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);
+	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
+
+	VRestValue PositiveType;
+	ETypeConstraintFlags Constraints;
+
+	static VTypeType& New(FAllocationContext Context, VValue InPositiveType, ETypeConstraintFlags InConstraints)
+	{
+		return *new (Context.AllocateFastCell(sizeof(VTypeType))) VTypeType(Context, InPositiveType, InConstraints);
+	}
+
+	static constexpr bool SerializeIdentity = false;
+	static void SerializeLayout(FAllocationContext Context, VTypeType*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+
+	TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
+	VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
+
+private:
+	VTypeType(FAllocationContext& Context, VValue InPositiveType, ETypeConstraintFlags InConstraints)
+		: VType(Context, &GlobalTrivialEmergentType.Get(Context))
+		, PositiveType(Context, InPositiveType)
+		, Constraints(InConstraints)
+	{
+	}
+};
 
 #define TYPE_FIELDS(Field) Field(ElementType)
 DECLARE_STRUCTURAL_TYPE(Array, TYPE_FIELDS)
@@ -144,14 +172,6 @@ DECLARE_PRIMITIVE_TYPE(Reference);
 
 #define TYPE_FIELDS(Field) Field(ValueType)
 DECLARE_STRUCTURAL_TYPE(Option, TYPE_FIELDS)
-#undef TYPE_FIELDS
-
-#define TYPE_FIELDS(Field) Field(SuperType)
-DECLARE_STRUCTURAL_TYPE(Concrete, TYPE_FIELDS)
-#undef TYPE_FIELDS
-
-#define TYPE_FIELDS(Field) Field(SuperType)
-DECLARE_STRUCTURAL_TYPE(Castable, TYPE_FIELDS)
 #undef TYPE_FIELDS
 
 DECLARE_PRIMITIVE_TYPE(Function);

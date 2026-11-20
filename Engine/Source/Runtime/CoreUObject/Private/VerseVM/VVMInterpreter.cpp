@@ -3389,14 +3389,6 @@ class AUTORTFM_DISABLE FInterpreter
 				}
 			}
 		}
-		else if (VConcreteType* ConcreteType = Type.DynamicCast<VConcreteType>())
-		{
-			return RequireConcreteFieldLayout(bNativeRepresentation, ConcreteType->SuperType.Get(Context));
-		}
-		else if (VCastableType* CastableType = Type.DynamicCast<VCastableType>())
-		{
-			return RequireConcreteFieldLayout(bNativeRepresentation, CastableType->SuperType.Get(Context));
-		}
 		else if (VArrayType* ArrayType = Type.DynamicCast<VArrayType>())
 		{
 			return RequireConcreteFieldLayout(bNativeRepresentation, ArrayType->ElementType.Get(Context));

@@ -1874,18 +1874,7 @@ public:
 			{
 				const uLang::CTypeType& TypeType = NormalType.AsChecked<uLang::CTypeType>();
 				CCodeResult UpperBoundResult = CompileType(Package, TypeType.PositiveType());
-				VValue UpperBound = UpperBoundResult.AsValue();
-				// The runtime represents the constraints on the range as
-				// wrappers around the upper bound.
-				if (TypeType.IsCastable())
-				{
-					UpperBound = VValue(VCastableType::New(Config.Context, UpperBound));
-				}
-				if (TypeType.IsConcrete())
-				{
-					UpperBound = VValue(VConcreteType::New(Config.Context, UpperBound));
-				}
-				return CCodeResult(VTypeType::New(Config.Context, UpperBound));
+				return CCodeResult(VTypeType::New(Config.Context, UpperBoundResult.AsValue(), TypeType.Constraints()));
 			}
 
 			case uLang::ETypeKind::Class:
