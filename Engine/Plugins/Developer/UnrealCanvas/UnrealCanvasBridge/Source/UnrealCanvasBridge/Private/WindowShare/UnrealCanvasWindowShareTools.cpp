@@ -220,10 +220,12 @@ void FUnrealCanvasResizeSharedWindowTool::RunAsync(const FModelContextProtocolTo
 FString FUnrealCanvasCloseSharedWindowTool::GetDescription() const
 {
 	return TEXT(
-		"Close a window OpenAssetEditorInCard opened, and the asset editor in it. Returns {closed, unsaved}: closed is "
-		"false when the window had closed already; unsaved says the asset had changes that were not saved, which stay "
-		"in the editor's memory (opening the asset again shows them) until saved or the editor quits. Clients "
-		"reading the window's frames get its closed block.");
+		"Close a window OpenAssetEditorInCard opened, and the asset editor in it. Returns {closed, kept, unsaved}: "
+		"closed is false when the window had closed already, or when kept is true: the asset editor asks about changes "
+		"before it closes (a material's changes not applied yet), so it and its window stay open, and opening the "
+		"asset in a card again shows them. unsaved says the asset had changes that were not saved, which stay in the "
+		"editor's memory (opening the asset again shows them) until saved or the editor quits. Clients reading a "
+		"closed window's frames get its closed block.");
 }
 
 TSharedPtr<FJsonObject> FUnrealCanvasCloseSharedWindowTool::GetInputJsonSchema() const
@@ -246,9 +248,11 @@ void FUnrealCanvasCloseSharedWindowTool::RunAsync(const FModelContextProtocolToo
 			return UE::ModelContextProtocol::MakeErrorResult(Error);
 		}
 		bool bUnsaved = false;
-		const bool bClosed = CloseShare(WindowId, bUnsaved);
+		bool bKept = false;
+		const bool bClosed = CloseShare(WindowId, bUnsaved, bKept);
 		FJsonDomBuilder::FObject Result;
 		Result.Set(TEXT("closed"), bClosed);
+		Result.Set(TEXT("kept"), bKept);
 		Result.Set(TEXT("unsaved"), bUnsaved);
 		return UE::ModelContextProtocol::MakeTextResult(Result.ToString());
 	}, OnComplete);

@@ -47,6 +47,36 @@ namespace UE::UnrealCanvasBridge::Tests::PunchCovers
 		"\"covers\":[{\"x\":10,\"y\":20,\"w\":30,\"h\":40},{\"x\":0,\"y\":0,\"w\":0,\"h\":10},\"menu\",{\"x\":90,\"y\":180,\"w\":20,\"h\":40}],"
 		"\"extra\":[{\"x\":200,\"y\":60,\"w\":50,\"h\":50,\"vis\":true,\"view\":\"video\",\"file\":\"C:/clips/a.mp4\",\"hash\":\"a\","
 		"\"covers\":[{\"x\":25,\"y\":0,\"w\":25,\"h\":50}]}]}");
+
+	// A primary under two cards, the second over a corner of the first that none of the page's cover samples hit, and
+	// three tracks of one timeline stacked in one place: the second on from 0 to 5 s, the third from 10 to 20 s.
+	const TCHAR* StackedRect = TEXT("{\"seq\":2,\"x\":0,\"y\":0,\"w\":400,\"h\":400,\"dpr\":1,\"vis\":true,"
+		"\"view\":\"live\",\"file\":\"UnrealCanvasViewport.1\",\"hash\":\"\","
+		"\"extra\":[{\"x\":0,\"y\":0,\"w\":200,\"h\":200,\"vis\":true,\"view\":\"video\",\"file\":\"C:/clips/low.mp4\",\"hash\":\"l\"},"
+		"{\"x\":180,\"y\":180,\"w\":100,\"h\":100,\"vis\":true,\"view\":\"live\",\"file\":\"UnrealCanvasWindow.1.a.4\",\"hash\":\"\"},"
+		"{\"x\":0,\"y\":300,\"w\":100,\"h\":100,\"vis\":true,\"view\":\"video\",\"file\":\"C:/clips/track1.mp4\",\"hash\":\"t1\",\"group\":\"cut\"},"
+		"{\"x\":0,\"y\":300,\"w\":100,\"h\":100,\"vis\":true,\"view\":\"video\",\"file\":\"C:/clips/track2.mp4\",\"hash\":\"t2\",\"group\":\"cut\","
+		"\"window\":{\"start\":0,\"end\":5}},"
+		"{\"x\":50,\"y\":350,\"w\":50,\"h\":50,\"vis\":true,\"view\":\"video\",\"file\":\"C:/clips/track3.mp4\",\"hash\":\"t3\",\"group\":\"cut\","
+		"\"window\":{\"start\":10,\"end\":20}}]}");
+
+	/** The slot the binding gave the extra surface showing File, INDEX_NONE for none. */
+	int32 SlotOf(const UUnrealCanvasHolePunchBinding& Binding, const TCHAR* File)
+	{
+		for (const FUnrealCanvasHolePunchRect& Surface : Binding.GetSurfaces())
+		{
+			if (Surface.File == File)
+			{
+				return Surface.SurfaceSlot;
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	bool HasBox(const TArray<FBox2f>& Covers, const FBox2f& Expected)
+	{
+		return Covers.ContainsByPredicate([&Expected](const FBox2f& Cover) { return SameBox(Cover, Expected); });
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasPunchCovers,
@@ -118,6 +148,67 @@ bool FUnrealCanvasPunchCovers::RunTest(const FString& Parameters)
 		TestTrue(TEXT("An extra surface's cover is a fraction of its own size"),
 			SameBox(Surfaces[0].Covers[0], FBox2f(FVector2f(0.5f, 0.0f), FVector2f(1.0f, 1.0f))));
 	}
+	TestEqual(TEXT("The primary leaves out the page's covers"), Binding->GetDelayedCovers(0, 0.0f).Num(), Latest.Covers.Num());
+	if (Surfaces.Num() == 1)
+	{
+		TestEqual(TEXT("An extra surface leaves out the page's covers"), Binding->GetDelayedCovers(Surfaces[0].SurfaceSlot, 0.0f).Num(),
+			Surfaces[0].Covers.Num());
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasPunchFailedSurfaceCovers,
+	"UnrealCanvas.HolePunch.FailedSurfaceCovers",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUnrealCanvasPunchFailedSurfaceCovers::RunTest(const FString& Parameters)
+{
+	using namespace UE::UnrealCanvasBridge::Tests::PunchCovers;
+
+	TStrongObjectPtr<UUnrealCanvasHolePunchBinding> Binding(NewObject<UUnrealCanvasHolePunchBinding>());
+	Binding->SetRect(StackedRect);
+	const int32 Low = SlotOf(*Binding, TEXT("C:/clips/low.mp4"));
+	const int32 Window = SlotOf(*Binding, TEXT("UnrealCanvasWindow.1.a.4"));
+	const int32 Track1 = SlotOf(*Binding, TEXT("C:/clips/track1.mp4"));
+	const int32 Track2 = SlotOf(*Binding, TEXT("C:/clips/track2.mp4"));
+	const int32 Track3 = SlotOf(*Binding, TEXT("C:/clips/track3.mp4"));
+	if (!TestTrue(TEXT("Every surface has a slot"), Low != INDEX_NONE && Window != INDEX_NONE && Track1 != INDEX_NONE && Track2 != INDEX_NONE
+		&& Track3 != INDEX_NONE))
+	{
+		return false;
+	}
+	TestTrue(TEXT("With nothing failed the lower card leaves nothing out"), Binding->GetDelayedCovers(Low, 0.0f).IsEmpty());
+	TestTrue(TEXT("Nor does the primary"), Binding->GetDelayedCovers(0, 0.0f).IsEmpty());
+
+	const uint64 Tier = 3;
+	const FString WindowSig = TEXT("live|UnrealCanvasWindow.1.a.4|");
+	Binding->SetSlotContentFailed(Window, Tier, WindowSig);
+	const FBox2f WindowOverLow(FVector2f(0.9f, 0.9f), FVector2f(1.4f, 1.4f));
+	TestTrue(TEXT("A failed card over the lower one is left out of it, where the page draws the failed one"),
+		HasBox(Binding->GetDelayedCovers(Low, 0.0f), WindowOverLow));
+	TestTrue(TEXT("And out of the primary under both"),
+		HasBox(Binding->GetDelayedCovers(0, 0.0f), FBox2f(FVector2f(0.45f, 0.45f), FVector2f(0.7f, 0.7f))));
+	TestTrue(TEXT("The failed card itself has nothing over it to leave out"), Binding->GetDelayedCovers(Window, 0.0f).IsEmpty());
+	TestTrue(TEXT("A card it does not overlap leaves nothing out"), Binding->GetDelayedCovers(Track1, 0.0f).IsEmpty());
+
+	Binding->SetSlotContentState(Window, Tier, WindowSig, true);
+	TestTrue(TEXT("Shown again, it draws over the lower card itself"), Binding->GetDelayedCovers(Low, 0.0f).IsEmpty());
+
+	FUnrealCanvasPunchSyncGroup::FClock Clock;
+	if (!TestTrue(TEXT("The timeline has a clock"), Binding->GetGroupClock(TEXT("cut"), Clock)) || !TestEqual(TEXT("at 0 s"), Clock.Time, 0.0))
+	{
+		return false;
+	}
+	Binding->SetSlotContentFailed(Track2, Tier, TEXT("video|C:/clips/track2.mp4|t2"));
+	TestTrue(TEXT("A failed track on at the timeline's time is left out of the track under it"),
+		HasBox(Binding->GetDelayedCovers(Track1, 0.0f), FBox2f(FVector2f(0.0f, 0.0f), FVector2f(1.0f, 1.0f))));
+	TestTrue(TEXT("And out of the primary"),
+		HasBox(Binding->GetDelayedCovers(0, 0.0f), FBox2f(FVector2f(0.0f, 0.75f), FVector2f(0.25f, 1.0f))));
+	Binding->SetSlotContentFailed(Track3, Tier, TEXT("video|C:/clips/track3.mp4|t3"));
+	TestFalse(TEXT("One whose window is still ahead is not: the track under it draws there"),
+		HasBox(Binding->GetDelayedCovers(Track1, 0.0f), FBox2f(FVector2f(0.5f, 0.5f), FVector2f(1.0f, 1.0f))));
+	TestFalse(TEXT("Nor is it out of the primary"),
+		HasBox(Binding->GetDelayedCovers(0, 0.0f), FBox2f(FVector2f(0.125f, 0.875f), FVector2f(0.25f, 1.0f))));
 	return true;
 }
 
