@@ -348,11 +348,8 @@ void FAnimBlueprintDslFailureSpec::Define()
 		}
 		const auto GateBoxes = [this]() -> TArray<UEdGraphNode_Comment*>
 		{
-			for (UAnimStateConduitNode* Conduit : NodesOf<UAnimStateConduitNode>(FindLocomotion(Fixture->Asset)))
-			{
-				return NodesOf<UEdGraphNode_Comment>(Conduit->BoundGraph);
-			}
-			return TArray<UEdGraphNode_Comment*>();
+			const TArray<UAnimStateConduitNode*> Conduits = NodesOf<UAnimStateConduitNode>(FindLocomotion(Fixture->Asset));
+			return Conduits.IsEmpty() ? TArray<UEdGraphNode_Comment*>() : NodesOf<UEdGraphNode_Comment>(Conduits[0]->BoundGraph);
 		};
 		const TArray<UEdGraphNode_Comment*> Boxes = GateBoxes();
 		if (!TestEqual(TEXT("the conduit's rule graph holds one box"), Boxes.Num(), 1))
