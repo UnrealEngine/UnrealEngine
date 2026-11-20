@@ -103,7 +103,8 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"CreateNodeGroup", "DeleteNodeGroup", "SetNodeGroupName", "AddNodesToNodeGroup", "RemoveNodesFromNodeGroup", "RemoveNodePathsFromNodeGroup", "SetNodeGroupFilterEnabled",
 		"SortAllNodes", "SortNodesByStartTime", "ReorderNodes",
 		"OpenCinematicViewport", "CloseCinematicViewport", "SetFilmOverlay", "SetFilmOverlayFrameEnabled", "SetFilmOverlayTint", "SetFilmOverlayFrameTint", "SetSafeFrameSize", "SetLetterboxAspectRatio",
-		"SetEmulatedNetworkMask", "SetEmulatedNetworkMaskAsync"
+		"SetEmulatedNetworkMask", "SetEmulatedNetworkMaskAsync",
+		"DiscardPreAnimatedState"
 	};
 	const TSet<FName> ReadNames = {
 		"GetBoundObjectsForBinding", "IsCurveEditorOpen", "GetCurveEditorChannelsWithSelectedKeys", "GetCurveEditorSelectedKeys", "IsCurveShown", "GetPreviewLanguage",
@@ -178,7 +179,8 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 			|| Name == "SetCurveEditorViewMode" || Name == "GetCurveEditorViewMode" || Name == "FrameAllCurves" || Name == "FrameCurveEditorSelection"
 			|| Name == "PinCurve" || Name == "IsCurvePinned" || Name == "GetCurveEditorPinnedChannels"
 			|| Name == "ExpandAllCurveEditorNodes" || Name == "CollapseAllCurveEditorNodes" || Name == "SortAllCurveEditorNodes"
-			|| Name == "SetEmulatedNetworkMask" || Name == "GetEmulatedNetworkMask")
+			|| Name == "SetEmulatedNetworkMask" || Name == "GetEmulatedNetworkMask"
+			|| Name == "DiscardPreAnimatedState")
 		{
 			TestTrue(TEXT("Python-only tool has Python exposure"), Function->HasMetaData("PythonCallable"));
 			TestFalse(TEXT("Python-only tool adds no Blueprint surface"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
