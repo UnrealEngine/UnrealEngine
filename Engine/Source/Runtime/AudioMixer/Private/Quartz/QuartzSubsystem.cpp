@@ -75,18 +75,18 @@ static bool CheckWorldContext(const UObject* WorldContextObject, UE::FSourceLoca
 }
 
 // Clock handles are created in the context's world.
-static bool CheckWorldContextHasWorld(const UObject* WorldContextObject, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+static UWorld* GetWorldFromContext(const UObject* WorldContextObject, UE::FSourceLocation Location = UE::FSourceLocation::Current())
 {
-	if (!CheckWorldContext(WorldContextObject, Location))
+	if (!CheckWorldContext(WorldContextObject, Location) || !WorldContextObject)
 	{
-		return false;
+		return nullptr;
 	}
-	if (!WorldContextObject->GetWorld())
+	UWorld* World = WorldContextObject->GetWorld();
+	if (!World)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: '%s' isn't in a world"), *GetCallerName(Location), *WorldContextObject->GetName()));
-		return false;
 	}
-	return true;
+	return World;
 }
 
 static TUniquePtr<FScopeLock> GetPersistentStateScopeLock(const UWorld* InWorld)
@@ -366,7 +366,8 @@ Audio::FQuartzClockManager* UQuartzSubsystem::GetClockManager(const UObject* Wor
 
 UQuartzClockHandle* UQuartzSubsystem::CreateNewClock(const UObject* WorldContextObject, FName ClockName, FQuartzClockSettings InSettings, bool bOverrideSettingsIfClockExists, bool bUseAudioEngineClockManager)
 {
-	if (!CheckWorldContextHasWorld(WorldContextObject) || ClockName.IsNone())
+	UWorld* World = GetWorldFromContext(WorldContextObject);
+	if (!World || ClockName.IsNone())
 	{
 		return nullptr;
 	}
@@ -382,7 +383,7 @@ UQuartzClockHandle* UQuartzSubsystem::CreateNewClock(const UObject* WorldContext
 	}
 
 	Audio::FQuartzClockProxy ClockProxy = ClockManager->GetOrCreateClock(ClockName, InSettings, bOverrideSettingsIfClockExists);
-	UQuartzClockHandle* ClockHandle = static_cast<UQuartzClockHandle*>(NewObject<UQuartzClockHandle>()->Init(WorldContextObject->GetWorld()));
+	UQuartzClockHandle* ClockHandle = static_cast<UQuartzClockHandle*>(NewObject<UQuartzClockHandle>()->Init(World));
 	ClockHandle->SubscribeToClock(WorldContextObject, ClockName, &ClockProxy);
 
 	// if we are not the manager for the clock, it means the FAudioDevice is,
@@ -438,7 +439,8 @@ void UQuartzSubsystem::DeleteClockByHandle(const UObject* WorldContextObject, UQ
 
 UQuartzClockHandle* UQuartzSubsystem::GetHandleForClock(const UObject* WorldContextObject, FName ClockName)
 {
-	if (!CheckWorldContextHasWorld(WorldContextObject))
+	UWorld* World = GetWorldFromContext(WorldContextObject);
+	if (!World)
 	{
 		return nullptr;
 	}
@@ -451,7 +453,7 @@ UQuartzClockHandle* UQuartzSubsystem::GetHandleForClock(const UObject* WorldCont
 
 	Audio::FQuartzClockProxy ClockHandle = ClockManager->GetClock(ClockName);
 
-	UQuartzClockHandle* ClockHandlePtr = static_cast<UQuartzClockHandle*>(NewObject<UQuartzClockHandle>()->Init(WorldContextObject->GetWorld()));
+	UQuartzClockHandle* ClockHandlePtr = static_cast<UQuartzClockHandle*>(NewObject<UQuartzClockHandle>()->Init(World));
 	return ClockHandlePtr->SubscribeToClock(WorldContextObject, ClockName, &ClockHandle);
 }
 
