@@ -7,6 +7,7 @@
 #include "CrossRig/RigMapperPreviewViewModel.h"
 #include "EdGraphNode_Comment.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "RigMapperAssetAccess.h"
 #include "RigMapperDefinitionEditorToolkit.h"
 #include "RigMapperDefinitionService.h"
 #include "RigMapperEditorGraphUtils.h"
@@ -24,7 +25,10 @@ namespace UE::RigMapper::GraphService::Private
 		Out.Status = InResult.Error;
 		Out.AffectedNodeName = InResult.NodeName;
 		Out.AffectedNodeGuid = InResult.NodeGuid;
-		if (InDefinition)
+		// Not of a definition the user cannot see: the document is its content, and reading it brings its graph up to
+		// date, neither of which a refused edit must do. A read-only definition can still be read.
+		FString UnusedError;
+		if (InDefinition && UE::RigMapper::AssetAccess::CanReadAsset(*InDefinition, UnusedError))
 		{
 			Out.Document = URigMapperDefinitionService::GetDocument(InDefinition);
 		}
@@ -365,6 +369,12 @@ FRigMapperGraphPatchBatchResult URigMapperGraphService::ApplyPatchBatch(URigMapp
 		Refused.Validation.AddError(TEXT("Graph patches must be applied on the game thread."));
 		return Refused;
 	}
+	FString AccessError;
+	if (!UE::RigMapper::AssetAccess::CanEditAsset(*Definition, AccessError))
+	{
+		Refused.Validation.AddError(AccessError);
+		return Refused;
+	}
 	const URigMapperDefinitionEditorGraph* Graph = UE::RigMapper::EditorGraph::FindInitializedGraph(Definition);
 	if (Graph && Graph->HasSyncConflictWithDefinition())
 	{
@@ -395,7 +405,7 @@ FRigMapperScriptPreviewInfo URigMapperGraphService::SetPreviewAnimation(URigMapp
 	UAnimSequence* Sequence = nullptr;
 	if (!Animation.IsNull())
 	{
-		Sequence = Cast<UAnimSequence>(Animation.TryLoad());
+		Sequence = UE::RigMapper::AssetAccess::LoadVisibleAsset<UAnimSequence>(Animation);
 		if (!Sequence)
 		{
 			return FailPreview(*Preview, FString::Printf(TEXT("'%s' is not an Animation Sequence."), *Animation.ToString()));

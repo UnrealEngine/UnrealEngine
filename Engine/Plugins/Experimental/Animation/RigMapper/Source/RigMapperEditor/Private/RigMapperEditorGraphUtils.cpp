@@ -4,7 +4,9 @@
 
 #include "Editor.h"
 #include "Engine/SkeletalMesh.h"
+#include "RigMapperAssetAccess.h"
 #include "RigMapperDefinition.h"
+#include "RigMapperEditorLog.h"
 #include "RigMapperDefinitionEditorToolkit.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -87,6 +89,23 @@ namespace UE::RigMapper::EditorGraph
 		return Graph;
 	}
 
+	bool CanSetPreviewMeshes(const URigMapperDefinition& InDefinition, const FSoftObjectPath& SourceMesh, const FSoftObjectPath& TargetMesh, FString& OutError)
+	{
+		const bool bSourceChanges = InDefinition.SourceSkeletalMesh.ToSoftObjectPath() != SourceMesh;
+		const bool bTargetChanges = InDefinition.TargetSkeletalMesh.ToSoftObjectPath() != TargetMesh;
+		if (!bSourceChanges && !bTargetChanges)
+		{
+			return true;
+		}
+		if (!UE::RigMapper::AssetAccess::CanEditAsset(InDefinition, OutError))
+		{
+			return false;
+		}
+		// Only a mesh that is changing is checked, so a definition that already holds a refused mesh can still have the other one set.
+		return (!bSourceChanges || UE::RigMapper::AssetAccess::CanReferenceAsset(&InDefinition, SourceMesh, OutError))
+			&& (!bTargetChanges || UE::RigMapper::AssetAccess::CanReferenceAsset(&InDefinition, TargetMesh, OutError));
+	}
+
 	bool SetPreviewMeshes(URigMapperDefinition* InDefinition, const FSoftObjectPath& SourceMesh, const FSoftObjectPath& TargetMesh)
 	{
 		if (!InDefinition)
@@ -97,6 +116,13 @@ namespace UE::RigMapper::EditorGraph
 		if (InDefinition->SourceSkeletalMesh.ToSoftObjectPath() == SourceMesh
 			&& InDefinition->TargetSkeletalMesh.ToSoftObjectPath() == TargetMesh)
 		{
+			return false;
+		}
+
+		FString AccessError;
+		if (!CanSetPreviewMeshes(*InDefinition, SourceMesh, TargetMesh, AccessError))
+		{
+			UE_LOGF(LogRigMapperEditor, Warning, "Preview meshes were not set: %ls", *AccessError);
 			return false;
 		}
 

@@ -9,6 +9,9 @@
 #include "Animation/Skeleton.h"
 #include "Editor.h"
 #include "Engine/SkeletalMesh.h"
+#include "IAssetTools.h"
+#include "Misc/NamePermissionList.h"
+#include "RigMapperAssetAccess.h"
 #include "Subsystems/ImportSubsystem.h"
 #include "UObject/UnrealType.h"
 
@@ -22,15 +25,61 @@ namespace UE::RigMapper::PoseAuthoring
 
 	static TMap<FString, FMeshDefaultsCacheEntry> GMeshDefaultsCache;
 
+	/**
+	 * Whether the user can see a mesh, as of the last check. Slate polls discovery every frame and the check runs a
+	 * project's object path delegates, so its result is reused. A change to the folder or class permission lists drops
+	 * every result at once. A delegate gives no notice of a change, so a result is reused for this long at most.
+	 * Code that acts on defaults invalidates the mesh first, and so always checks again.
+	 */
+	static constexpr double MeshVisibilityLifetimeSeconds = 1.0;
+
+	struct FMeshVisibilityCacheEntry
+	{
+		bool bVisible = false;
+		double CheckedAtSeconds = 0.0;
+	};
+
+	static TMap<FString, FMeshVisibilityCacheEntry> GMeshVisibilityCache;
+
 	static void InvalidateMeshDefaultsCache(const FSoftObjectPath& InMeshPath)
 	{
-		GMeshDefaultsCache.Remove(InMeshPath.ToString());
+		const FString Key = InMeshPath.ToString();
+		GMeshDefaultsCache.Remove(Key);
+		GMeshVisibilityCache.Remove(Key);
+	}
+
+	static bool IsMeshVisible(const FString& InKey, const USkeletalMesh& InMesh)
+	{
+		const double NowSeconds = FPlatformTime::Seconds();
+		if (const FMeshVisibilityCacheEntry* Cached = GMeshVisibilityCache.Find(InKey))
+		{
+			if (NowSeconds - Cached->CheckedAtSeconds < MeshVisibilityLifetimeSeconds)
+			{
+				return Cached->bVisible;
+			}
+		}
+		FString UnusedError;
+		FMeshVisibilityCacheEntry Entry;
+		Entry.bVisible = UE::RigMapper::AssetAccess::CanReadAsset(InMesh, UnusedError);
+		Entry.CheckedAtSeconds = NowSeconds;
+		GMeshVisibilityCache.Add(InKey, Entry);
+		return Entry.bVisible;
+	}
+
+	static void ResetMeshVisibilityCache()
+	{
+		GMeshVisibilityCache.Reset();
 	}
 
 	static FDelegateHandle GReimportHandle;
 	static FDelegateHandle GPropertyChangedHandle;
 	static FDelegateHandle GTransactedHandle;
+	static FDelegateHandle GFolderPermissionsChangedHandle;
+	static FDelegateHandle GClassPermissionsChangedHandle;
 	static TWeakObjectPtr<UImportSubsystem> GBoundImportSubsystem;
+	// Weak: AssetTools owns the lists and may be gone by the time this module shuts down.
+	static TWeakPtr<FPathPermissionList> GBoundFolderPermissions;
+	static TWeakPtr<FPathPermissionList> GBoundClassPermissions;
 	// Set by module shutdown so a late poll cannot re-bind lambdas whose code is about to unload.
 	static bool GMeshDefaultsInvalidationShutDown = false;
 
@@ -86,6 +135,16 @@ namespace UE::RigMapper::PoseAuthoring
 					InvalidateForChangedObject(Object);
 				});
 		}
+		if (!GFolderPermissionsChangedHandle.IsValid())
+		{
+			IAssetTools& AssetTools = IAssetTools::Get();
+			const TSharedRef<FPathPermissionList> FolderPermissions = AssetTools.GetFolderPermissionList();
+			const TSharedRef<FPathPermissionList> ClassPermissions = AssetTools.GetAssetClassPathPermissionList(EAssetClassAction::ViewAsset);
+			GBoundFolderPermissions = FolderPermissions;
+			GBoundClassPermissions = ClassPermissions;
+			GFolderPermissionsChangedHandle = FolderPermissions->OnFilterChanged().AddStatic(&ResetMeshVisibilityCache);
+			GClassPermissionsChangedHandle = ClassPermissions->OnFilterChanged().AddStatic(&ResetMeshVisibilityCache);
+		}
 	}
 
 	void ShutdownMeshDefaultsInvalidation()
@@ -110,7 +169,20 @@ namespace UE::RigMapper::PoseAuthoring
 			FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(GPropertyChangedHandle);
 			GPropertyChangedHandle.Reset();
 		}
+		if (const TSharedPtr<FPathPermissionList> FolderPermissions = GBoundFolderPermissions.Pin())
+		{
+			FolderPermissions->OnFilterChanged().Remove(GFolderPermissionsChangedHandle);
+		}
+		if (const TSharedPtr<FPathPermissionList> ClassPermissions = GBoundClassPermissions.Pin())
+		{
+			ClassPermissions->OnFilterChanged().Remove(GClassPermissionsChangedHandle);
+		}
+		GFolderPermissionsChangedHandle.Reset();
+		GClassPermissionsChangedHandle.Reset();
+		GBoundFolderPermissions.Reset();
+		GBoundClassPermissions.Reset();
 		GMeshDefaultsCache.Reset();
+		GMeshVisibilityCache.Reset();
 	}
 
 	void InvalidateMeshDefaults(const FSoftObjectPath& InMeshPath)
@@ -148,45 +220,47 @@ namespace UE::RigMapper::PoseAuthoring
 		return Hash;
 	}
 
-	FRigMapperAuthoringMeshDefaults DiscoverMeshDefaults(const FSoftObjectPath& InMeshPath)
+	/**
+	 * The defaults of a mesh, whether or not the user can see it: DiscoverMeshDefaults is what offers defaults. InMesh is
+	 * the mesh at the path InKey if it is in memory, else null.
+	 */
+	static FRigMapperAuthoringMeshDefaults ReadMeshDefaults(const FString& InKey, const USkeletalMesh* InMesh)
 	{
 		// Cached per mesh: attachment accessors load synchronously and Slate polls this path every
 		// frame, so the container walk must not repeat per paint. A cheap fingerprint of default-rig
 		// path, post-process path, attached count and socket names drops a stale entry after reimport
 		// or mesh-editor edits without a re-pick.
 		BindMeshDefaultsInvalidation();
-		const FString Key = InMeshPath.ToString();
-		USkeletalMesh* Mesh = Cast<USkeletalMesh>(InMeshPath.ResolveObject());
-		if (const FMeshDefaultsCacheEntry* Cached = GMeshDefaultsCache.Find(Key))
+		if (const FMeshDefaultsCacheEntry* Cached = GMeshDefaultsCache.Find(InKey))
 		{
-			if (!Mesh || Cached->Fingerprint == ComputeMeshDefaultsFingerprint(*Mesh))
+			if (!InMesh || Cached->Fingerprint == ComputeMeshDefaultsFingerprint(*InMesh))
 			{
 				return Cached->Defaults;
 			}
-			GMeshDefaultsCache.Remove(Key);
+			GMeshDefaultsCache.Remove(InKey);
 		}
 		FRigMapperAuthoringMeshDefaults Defaults;
-		if (!Mesh)
+		if (!InMesh)
 		{
 			return Defaults;
 		}
 
-		const TSoftObjectPtr<UObject> DefaultRig = Mesh->GetDefaultAnimatingRig();
+		const TSoftObjectPtr<UObject> DefaultRig = InMesh->GetDefaultAnimatingRig();
 		if (!DefaultRig.IsNull())
 		{
 			Defaults.ControlRig = DefaultRig.ToSoftObjectPath();
 		}
 
-		Defaults.PostProcessAnimBlueprint = AnimBlueprintPathFromClass(Mesh->GetPostProcessAnimBlueprint());
+		Defaults.PostProcessAnimBlueprint = AnimBlueprintPathFromClass(InMesh->GetPostProcessAnimBlueprint());
 
 		TSet<FSoftObjectPath> UniquePoseAssets;
-		const FPreviewAssetAttachContainer& Attached = Mesh->GetPreviewAttachedAssetContainer();
+		const FPreviewAssetAttachContainer& Attached = InMesh->GetPreviewAttachedAssetContainer();
 		for (int32 Index = 0; Index < Attached.Num(); ++Index)
 		{
 			if (UPoseAsset* PoseAsset = Cast<UPoseAsset>(Attached[Index].GetAttachedObject()))
 			{
-				if (PoseAsset->GetSkeleton() && Mesh->GetSkeleton()
-					&& Mesh->GetSkeleton()->IsCompatibleForEditor(PoseAsset->GetSkeleton()))
+				if (PoseAsset->GetSkeleton() && InMesh->GetSkeleton()
+					&& InMesh->GetSkeleton()->IsCompatibleForEditor(PoseAsset->GetSkeleton()))
 				{
 					UniquePoseAssets.Add(FSoftObjectPath(PoseAsset));
 				}
@@ -202,9 +276,25 @@ namespace UE::RigMapper::PoseAuthoring
 		}
 		FMeshDefaultsCacheEntry Entry;
 		Entry.Defaults = Defaults;
-		Entry.Fingerprint = ComputeMeshDefaultsFingerprint(*Mesh);
-		GMeshDefaultsCache.Add(Key, MoveTemp(Entry));
+		Entry.Fingerprint = ComputeMeshDefaultsFingerprint(*InMesh);
+		GMeshDefaultsCache.Add(InKey, MoveTemp(Entry));
 		return Defaults;
+	}
+
+	FRigMapperAuthoringMeshDefaults DiscoverMeshDefaults(const FSoftObjectPath& InMeshPath)
+	{
+		// Before the first visibility check, so that a change to the permission lists drops its result.
+		BindMeshDefaultsInvalidation();
+		const FString Key = InMeshPath.ToString();
+		const USkeletalMesh* Mesh = Cast<USkeletalMesh>(InMeshPath.ResolveObject());
+		// A mesh the user cannot see offers no defaults, exactly as one that was never discovered. Checked before the
+		// cache is read, and the entry dropped, or it would go on returning what was discovered while the mesh could be seen.
+		if (Mesh && !IsMeshVisible(Key, *Mesh))
+		{
+			GMeshDefaultsCache.Remove(Key);
+			return FRigMapperAuthoringMeshDefaults();
+		}
+		return ReadMeshDefaults(Key, Mesh);
 	}
 
 	static void ApplyInheritedDefaults(FRigMapperAuthoringRigSettings& InOutSettings)
@@ -241,15 +331,8 @@ namespace UE::RigMapper::PoseAuthoring
 	 */
 	static USkeletalMesh* LoadMeshQuietly(const FSoftObjectPath& InMeshPath)
 	{
-		if (InMeshPath.IsNull())
-		{
-			return nullptr;
-		}
-		if (UObject* Resolved = InMeshPath.ResolveObject())
-		{
-			return Cast<USkeletalMesh>(Resolved);
-		}
-		return LoadObject<USkeletalMesh>(nullptr, *InMeshPath.ToString(), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		// Also returns a mesh already in memory, after the same visibility check as one it loads.
+		return UE::RigMapper::AssetAccess::LoadVisibleAsset<USkeletalMesh>(InMeshPath, static_cast<ELoadFlags>(LOAD_NoWarn | LOAD_Quiet));
 	}
 
 	static bool NeedsPostProcessMigration(const FRigMapperAuthoringRigSettings& InSettings)
@@ -324,10 +407,12 @@ namespace UE::RigMapper::PoseAuthoring
 		{
 			LoadMeshQuietly(InPreviousMesh);
 		}
-		// Read the previous mesh's defaults before its cache entry is dropped below.
+		// Read the previous mesh's defaults before its cache entry is dropped below. Also when the user can no longer
+		// see that mesh: its defaults are only compared against, and without them the values it filled in would be
+		// taken for the user's own choices and carried over to the new mesh.
 		const FRigMapperAuthoringMeshDefaults Previous = InPreviousMesh == InOutSettings.Mesh
 			? FRigMapperAuthoringMeshDefaults()
-			: DiscoverMeshDefaults(InPreviousMesh);
+			: ReadMeshDefaults(InPreviousMesh.ToString(), Cast<USkeletalMesh>(InPreviousMesh.ResolveObject()));
 		InvalidateMeshDefaultsCache(InPreviousMesh);
 		InvalidateMeshDefaultsCache(InOutSettings.Mesh);
 		if (InPreviousMesh == InOutSettings.Mesh)

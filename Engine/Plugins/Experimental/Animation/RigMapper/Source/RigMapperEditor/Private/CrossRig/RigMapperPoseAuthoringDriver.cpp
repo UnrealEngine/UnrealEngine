@@ -18,6 +18,7 @@
 #include "CrossRig/RigMapperPoseCapture.h"
 #include "CrossRig/RigMapperRigDescriptorBuilder.h"
 #include "Engine/SkeletalMesh.h"
+#include "RigMapperAssetAccess.h"
 #include "Rigs/RigHierarchy.h"
 #include "Rigs/RigHierarchyElements.h"
 #include "UObject/ObjectPtr.h"
@@ -500,7 +501,8 @@ bool FRigMapperPoseAuthoringDriver::Initialize(FAdvancedPreviewScene& InScene,
 	using namespace UE::RigMapper::PoseAuthoring;
 	using namespace UE::RigMapper::PoseAuthoring::Private;
 	check(IsInGameThread());
-	USkeletalMesh* Mesh = Cast<USkeletalMesh>(InSettings.Mesh.TryLoad());
+	// The settings can come from a script or a session file, so each asset is loaded only if the user can see it.
+	USkeletalMesh* Mesh = UE::RigMapper::AssetAccess::LoadVisibleAsset<USkeletalMesh>(InSettings.Mesh);
 	if (!Mesh || !Mesh->GetSkeleton() || Mesh->GetRefSkeleton().GetNum() == 0)
 	{
 		OutError = TEXT("Choose a skeletal mesh with a skeleton and at least one bone.");
@@ -514,7 +516,7 @@ bool FRigMapperPoseAuthoringDriver::Initialize(FAdvancedPreviewScene& InScene,
 	UPoseAsset* DeformationPoseAsset = nullptr;
 	if (!InSettings.PoseAsset.IsNull())
 	{
-		DeformationPoseAsset = Cast<UPoseAsset>(InSettings.PoseAsset.TryLoad());
+		DeformationPoseAsset = UE::RigMapper::AssetAccess::LoadVisibleAsset<UPoseAsset>(InSettings.PoseAsset);
 		if (!DeformationPoseAsset || !DeformationPoseAsset->GetSkeleton()
 			|| !Mesh->GetSkeleton()->IsCompatibleForEditor(DeformationPoseAsset->GetSkeleton()))
 		{
@@ -535,7 +537,7 @@ bool FRigMapperPoseAuthoringDriver::Initialize(FAdvancedPreviewScene& InScene,
 	TSubclassOf<UAnimInstance> PostProcessClass;
 	if (!InSettings.PostProcessAnimBlueprint.IsNull())
 	{
-		UObject* Asset = InSettings.PostProcessAnimBlueprint.TryLoad();
+		UObject* Asset = UE::RigMapper::AssetAccess::LoadVisibleAsset(InSettings.PostProcessAnimBlueprint);
 		if (const UAnimBlueprint* Blueprint = Cast<UAnimBlueprint>(Asset))
 		{
 			PostProcessClass = Blueprint->GeneratedClass;
@@ -574,7 +576,7 @@ bool FRigMapperPoseAuthoringDriver::Initialize(FAdvancedPreviewScene& InScene,
 	FControlRigAssetStrongReference RigAsset;
 	if (!InSettings.ControlRig.IsNull())
 	{
-		RigAsset = FControlRigAssetStrongReference(InSettings.ControlRig.TryLoad());
+		RigAsset = FControlRigAssetStrongReference(UE::RigMapper::AssetAccess::LoadVisibleAsset(InSettings.ControlRig));
 		if (!RigAsset.IsValid())
 		{
 			OutError = TEXT("The selected Control Rig could not be loaded or is not compiled.");
@@ -668,7 +670,7 @@ bool FRigMapperPoseAuthoringDriver::Initialize(FAdvancedPreviewScene& InScene,
 	}
 	else if (InSettings.Provider == ERigMapperAuthoringProvider::AnimationFrame)
 	{
-		NewState.Animation = Cast<UAnimSequence>(InSettings.Animation.TryLoad());
+		NewState.Animation = UE::RigMapper::AssetAccess::LoadVisibleAsset<UAnimSequence>(InSettings.Animation);
 		if (!NewState.Animation || !NewState.Animation->GetSkeleton()
 			|| !Mesh->GetSkeleton()->IsCompatibleForEditor(NewState.Animation->GetSkeleton()))
 		{

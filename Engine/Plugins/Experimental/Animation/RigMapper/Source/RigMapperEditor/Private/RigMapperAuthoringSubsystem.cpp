@@ -425,9 +425,10 @@ FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::SetRigDraft(URigMapper
 	}
 	// Same order as a user working the Rig Setup pages: mesh (inherits attached assets), then provider
 	// (drops fields it cannot use), then explicit picks on top.
-	if (!Settings.Mesh.IsNull())
+	if (!Settings.Mesh.IsNull() && !Session->SetDraftMesh(bSource, Settings.Mesh))
 	{
-		Session->SetDraftMesh(bSource, Settings.Mesh);
+		// Nothing after the mesh is applied: the other fields were chosen for a mesh the draft does not hold.
+		return FinishWrite(Definition, *Session, false);
 	}
 	// Settings.Provider always has a value, so only an explicit request may replace the draft's provider.
 	if (bSetProvider)
