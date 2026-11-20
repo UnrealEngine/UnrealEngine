@@ -424,6 +424,7 @@ private:
 	// ---- Request tracking ----
 	int32 NextRequestId = 0;
 	TMap<int32, TSharedPtr<TPromise<TSharedPtr<FJsonObject>>>> PendingRequests;
+	TArray<TSharedPtr<TPromise<bool>>> PendingNotifications;
 
 	// ---- Mid-session recovery coalescing ----
 	struct FPendingRecoveryRetry

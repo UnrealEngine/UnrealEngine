@@ -8,7 +8,10 @@
 #include "Containers/Ticker.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/FileManager.h"
+#include "HttpManager.h"
+#include "HttpModule.h"
 #include "HttpPath.h"
+#include "Interfaces/IHttpRequest.h"
 #include "HttpServerModule.h"
 #include "HttpServerResponse.h"
 #include "IHttpRouter.h"
@@ -39,6 +42,8 @@ struct FMCPRecoveryTestServer : TSharedFromThis<FMCPRecoveryTestServer>
 	EHttpServerResponseCodes CatalogCode = EHttpServerResponseCodes::Ok;
 	bool bInitialized = false;
 	bool bFailInitialized = false;
+	// notifications/initialized is held unanswered until the test responds or Stop() runs.
+	bool bHoldInitialized = false;
 	bool bFailInitialize = false;
 	bool bHoldLateFailure = false;
 	bool bLateSuccess = false;
@@ -225,7 +230,7 @@ struct FMCPRecoveryTestServer : TSharedFromThis<FMCPRecoveryTestServer>
 			Respond(InitializeCallback, EHttpServerResponseCodes::Ok, FString::Printf(TEXT("{\"id\":%d,\"result\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},\"serverInfo\":{\"name\":\"test\",\"version\":\"1\"}}}"), InitializeId), SessionId);
 			InitializeCallback = nullptr;
 		}
-		if (InitializedCallback && FPlatformTime::Seconds() >= InitializedAt)
+		if (!bHoldInitialized && InitializedCallback && FPlatformTime::Seconds() >= InitializedAt)
 		{
 			bInitialized = true;
 			Respond(InitializedCallback, bFailInitialized ? EHttpServerResponseCodes::ServiceUnavail : EHttpServerResponseCodes::Accepted, FString());
@@ -441,6 +446,107 @@ void FMCPClientToolsetSpec::Define()
 							const TSharedPtr<FJsonObject>* Instance = nullptr;
 							TestTrue(TEXT("initialize metadata is kept"), Metadata.IsValid() && Metadata->TryGetObjectField(TEXT("com.example/instance"), Instance) && (*Instance)->GetStringField(TEXT("instanceId")) == TEXT("first"));
 						}
+					}
+					Server->Stop();
+					Done.Execute();
+					return false;
+				}));
+			});
+		}
+	});
+
+	// UE-415280: FHttpManager::Shutdown unbinds a pending request's completion delegate without firing it,
+	// so the notifications/initialized promise must be owned by the toolset, not by that delegate.
+	Describe(TEXT("InitializedNotificationOwnershipHTTP"), [this]()
+	{
+		for (int32 Scenario = 0; Scenario < 3; ++Scenario)
+		{
+			const FString Description = Scenario == 0 ? TEXT("keeps the promise when HTTP shutdown unbinds the completion delegate")
+				: Scenario == 1 ? TEXT("resolves false once when the toolset is destroyed with the notification held")
+				: TEXT("resolves false once when the request fails to start");
+			LatentIt(Description, FTimespan::FromSeconds(15), [this, Scenario](const FDoneDelegate& Done)
+			{
+				const TSharedRef<FMCPRecoveryTestServer> Server = MakeShared<FMCPRecoveryTestServer>();
+				Server->bHoldInitialized = true;
+				if (!TestTrue(TEXT("mock server starts"), Server->Start()))
+				{
+					Server->Stop();
+					Done.Execute();
+					return;
+				}
+				FMCP::FConfig Config;
+				Config.Name = TEXT("InitializedOwnershipTest");
+				Config.Transport = FMCP::FConfig::ETransport::StreamableHTTP;
+				Config.ServerUrl = Scenario == 2 ? FString() : FString::Printf(TEXT("http://127.0.0.1:%u%s"), Server->Port, *Server->Path);
+				const TSharedRef<TSharedPtr<FMCP>> Toolset = MakeShared<TSharedPtr<FMCP>>(MakeShared<FMCP>(FMCP::FPrivateToken{}, Config));
+				// The mock server only holds a notification that carries its session ID.
+				(*Toolset)->StreamableSessionId = Server->SessionId;
+
+				// Capture the notification request so the test can unbind its delegate the way FHttpRequestImpl::Shutdown does.
+				const TSharedRef<FHttpRequestPtr> NotificationRequest = MakeShared<FHttpRequestPtr>();
+				const FDelegateHandle AddedHandle = FHttpModule::Get().GetHttpManager().OnRequestAdded().AddLambda([NotificationRequest, Url = Config.ServerUrl](const FHttpRequestRef& Request)
+				{
+					if (!NotificationRequest->IsValid() && Request->GetURL() == Url)
+					{
+						*NotificationRequest = Request;
+					}
+				});
+				const TSharedRef<TFuture<bool>> Future = MakeShared<TFuture<bool>>((*Toolset)->SendStreamableHTTPInitialized());
+				FHttpModule::Get().GetHttpManager().OnRequestAdded().Remove(AddedHandle);
+
+				const TSharedRef<double> LateCompletionUntil = MakeShared<double>(0.0);
+				const double Deadline = FPlatformTime::Seconds() + 10.0;
+				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Scenario, Server, Toolset, NotificationRequest, Future, LateCompletionUntil, Deadline, Done](float)
+				{
+					Server->Tick();
+					const bool bTimedOut = FPlatformTime::Seconds() >= Deadline;
+					if (Scenario == 2)
+					{
+						if (!Future->IsReady() && !bTimedOut)
+						{
+							return true;
+						}
+						TestTrue(TEXT("failed request settles the future"), Future->IsReady() && !Future->Get());
+						TestEqual(TEXT("failed request leaves no owned promise"), (*Toolset)->PendingNotifications.Num(), 0);
+					}
+					else if (*LateCompletionUntil == 0.0)
+					{
+						if (!Server->InitializedCallback && !bTimedOut)
+						{
+							return true;
+						}
+						if (!TestTrue(TEXT("server holds the notification"), (bool)Server->InitializedCallback && NotificationRequest->IsValid()))
+						{
+							Server->Stop();
+							Done.Execute();
+							return false;
+						}
+						if (Scenario == 0)
+						{
+							// Before the fix this destroyed the only reference to an unfulfilled TPromise and asserted.
+							(*NotificationRequest)->OnProcessRequestComplete().Unbind();
+							TestFalse(TEXT("unbinding does not settle the future"), Future->IsReady());
+							TestEqual(TEXT("toolset still owns the promise"), (*Toolset)->PendingNotifications.Num(), 1);
+						}
+						Toolset->Reset();
+						TestTrue(TEXT("destroying the toolset settles the future false"), Future->IsReady() && !Future->Get());
+						if (Scenario == 1)
+						{
+							// Let the held notification complete after the promise was settled; it must be ignored.
+							FMCPRecoveryTestServer::Respond(Server->InitializedCallback, EHttpServerResponseCodes::Accepted, FString());
+							Server->InitializedCallback = nullptr;
+							*LateCompletionUntil = FPlatformTime::Seconds() + 5.0;
+							return true;
+						}
+					}
+					else if (!EHttpRequestStatus::IsFinished((*NotificationRequest)->GetStatus()) && FPlatformTime::Seconds() < *LateCompletionUntil)
+					{
+						return true;
+					}
+					else
+					{
+						TestTrue(TEXT("late completion reaches the client"), EHttpRequestStatus::IsFinished((*NotificationRequest)->GetStatus()));
+						TestTrue(TEXT("late completion does not change the result"), Future->IsReady() && !Future->Get());
 					}
 					Server->Stop();
 					Done.Execute();
