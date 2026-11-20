@@ -88,6 +88,7 @@ BEGIN_DEFINE_SPEC(FBlueprintDslKismetOpsSpec, "GraphDsl.Blueprint.KismetOps", Bl
 		{
 			return false;
 		}
+		check(Blueprint);
 		Blueprint->SetFlags(RF_Transient);
 		const TArray<FBlueprintDslGraphInfo> Infos = Ops->GetGraphInfos(Blueprint);
 		if (!TestTrue(TEXT("GetGraphInfos returned target graphs"), Infos.Num() > 0))
@@ -1849,6 +1850,7 @@ void FBlueprintDslKismetOpsSpec::Define()
 				if ((Entry = Cast<UK2Node_FunctionEntry>(Node)) != nullptr) { break; }
 			}
 			if (!TestNotNull(TEXT("function entry found"), Entry)) { return; }
+			check(Entry);
 			FEdGraphPinType IntType;
 			IntType.PinCategory = UEdGraphSchema_K2::PC_Int;
 			TestNotNull(TEXT("parameter added"),

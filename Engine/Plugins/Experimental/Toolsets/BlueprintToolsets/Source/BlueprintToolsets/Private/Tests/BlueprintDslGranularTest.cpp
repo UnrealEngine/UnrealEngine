@@ -778,7 +778,7 @@ void FBlueprintDslGranularSpec::Define()
 		TestEqualSensitive(TEXT("the seed applies"), TakeError(), FString());
 		UK2Node_MacroInstance* Macro = SoleNodeOf<UK2Node_MacroInstance>(Graph, TEXT("macro instance"));
 		UEdGraphPin* MacroInput = Macro ? Macro->FindPin(TEXT("InputObject"), EGPD_Input) : nullptr;
-		if (!TestNotNull(TEXT("the macro's object input"), MacroInput) || !TestEqual(TEXT("the object input is linked"), MacroInput->LinkedTo.Num(), 1))
+		if (!TestNotNull(TEXT("the macro's object input"), MacroInput) || !MacroInput || !TestEqual(TEXT("the object input is linked"), MacroInput->LinkedTo.Num(), 1))
 		{
 			return;
 		}
@@ -809,6 +809,7 @@ void FBlueprintDslGranularSpec::Define()
 		{
 			return;
 		}
+		check(NewInput);
 		TestTrue(TEXT("the knot runs into the macro's current object input"), Knot->GetOutputPin()->LinkedTo.Contains(NewInput));
 		TestEqual(TEXT("the macro's object input has only the knot"), NewInput->LinkedTo.Num(), 1);
 		TestEqual(TEXT("the knot feeds only the macro"), Knot->GetOutputPin()->LinkedTo.Num(), 1);
@@ -1403,6 +1404,7 @@ void FBlueprintDslGranularSpec::Define()
 		{
 			return;
 		}
+		check(Box);
 		TestEqual(TEXT("the box keeps its 48pt title"), Box->GetFontSize(), 48);
 		TestTrue(TEXT("bnew is a member of the box"), Box->GetNodesUnderComment().Contains(Added));
 		// The 50px creation padding plus the 2px per point above the default size SetCommentFontSize adds.
@@ -1497,6 +1499,7 @@ void FBlueprintDslGranularSpec::Define()
 		{
 			return;
 		}
+		check(MakeArray);
 		TestEqualSensitive(TEXT("it makes an integer array"), MakeArray->GetOutputPin()->PinType.PinCategory.ToString(),
 			UEdGraphSchema_K2::PC_Int.ToString());
 		TestTrue(TEXT("the read shows the integers"), ReadLine(Blueprint, TEXT("|MakeArray")).Contains(TEXT("1 2")));

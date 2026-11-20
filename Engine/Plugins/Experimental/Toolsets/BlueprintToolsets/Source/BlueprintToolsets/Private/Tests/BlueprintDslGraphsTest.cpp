@@ -672,6 +672,7 @@ void FBlueprintDslGraphsSpec::Define()
 		{
 			return;
 		}
+		check(Curve && Events);
 		Curve->FloatCurve.Reset();
 		Curve->FloatCurve.AddKey(Third, Fine);
 		Curve->FloatCurve.AddKey(1.f, 0.5f);
@@ -708,7 +709,7 @@ void FBlueprintDslGraphsSpec::Define()
 		}
 		Write(Blueprint, TEXT("(event `DslGo` (`Timeline|DslFade` (tracks (float `Alpha` (0.0 0.0) (1.0 1.0) (2.0 1.0) (3.0 0.0)))))\n"));
 		UCurveFloat* Curve = Template->FloatTracks.Num() == 1 ? Template->FloatTracks[0].CurveFloat.Get() : nullptr;
-		if (!TestNotNull(TEXT("the float track has a curve"), Curve) || !TestEqual(TEXT("four keys"), Curve->FloatCurve.GetNumKeys(), 4))
+		if (!TestNotNull(TEXT("the float track has a curve"), Curve) || !Curve || !TestEqual(TEXT("four keys"), Curve->FloatCurve.GetNumKeys(), 4))
 		{
 			return;
 		}

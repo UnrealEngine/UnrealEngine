@@ -353,6 +353,7 @@ void FAnimBlueprintDslRuleSpec::Define()
 		{
 			return;
 		}
+		check(Result);
 		const FName Pin = GET_MEMBER_NAME_CHECKED(FAnimNode_TransitionResult, bCanEnterTransition);
 
 		// What the editor does when the pin is bound in the details panel.
@@ -416,6 +417,7 @@ void FAnimBlueprintDslRuleSpec::Define()
 		{
 			return;
 		}
+		check(Getter);
 		Getter->NodePosX = -777;
 		Getter->NodePosY = 333;
 
@@ -431,7 +433,7 @@ void FAnimBlueprintDslRuleSpec::Define()
 			AddInfo(FString::Printf(TEXT("%s at (%d,%d)"), *Node->GetClass()->GetName(), Node->NodePosX, Node->NodePosY));
 			GetterAfter = Cast<UK2Node_VariableGet>(Node) ? Cast<UK2Node_VariableGet>(Node) : GetterAfter;
 		}
-		if (TestNotNull(TEXT("the variable is still read by a node"), GetterAfter))
+		if (TestNotNull(TEXT("the variable is still read by a node"), GetterAfter) && GetterAfter)
 		{
 			TestTrue(TEXT("and it sits where it did"), GetterAfter->NodePosX == -777 && GetterAfter->NodePosY == 333);
 		}
@@ -595,6 +597,7 @@ void FAnimBlueprintDslRuleSpec::Define()
 		{
 			return;
 		}
+		check(Walk);
 		UAnimGraphNode_StateMachine* Inner = SpawnNode<UAnimGraphNode_StateMachine>(*Walk->BoundGraph);
 		Inner->OnRenameNode(OuterName);
 		UAnimStateNode* Up = SpawnNode<UAnimStateNode>(*Inner->EditorStateMachineGraph);

@@ -95,6 +95,7 @@ bool FExpressionInputBaseTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	check(AnimGraph);
 	UAnimGraphNode_TwoWayBlend* Blend = SpawnNode<UAnimGraphNode_TwoWayBlend>(*AnimGraph);
 	UAnimGraphNode_Base* Input = Blend;
 	if (!TestNotNull(TEXT("a blend node"), Input))
@@ -229,7 +230,7 @@ bool FExpressionInputParametersTest::RunTest(const FString& Parameters)
 			AnimGraph = Graph;
 		}
 	}
-	if (TestNotNull(TEXT("the AnimGraph"), AnimGraph))
+	if (TestNotNull(TEXT("the AnimGraph"), AnimGraph) && AnimGraph)
 	{
 		UAnimGraphNode_TwoWayBlend* Blend = SpawnNode<UAnimGraphNode_TwoWayBlend>(*AnimGraph);
 		TArray<UEdGraphPin*> None;
@@ -263,6 +264,7 @@ bool FExpressionInputCustomPropertyTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	check(AnimGraph);
 	UAnimGraphNode_LinkedAnimGraph* Linked = SpawnNode<UAnimGraphNode_LinkedAnimGraph>(*AnimGraph);
 	UAnimGraphNode_Base* Input = Linked;
 	if (!TestNotNull(TEXT("a node with custom pins"), Input))
