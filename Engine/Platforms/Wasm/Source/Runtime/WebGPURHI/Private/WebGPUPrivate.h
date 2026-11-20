@@ -1194,8 +1194,9 @@ namespace UE::WebGPU
 	WGPUBuffer WebGPUCreateBufferWithPattern(WGPUBufferUsage Usage, uint64 Size, const void* Pattern, uint32 PatternBytes, uint32 RowBytes = 0, uint32 RowPitch = 0);
 	/**
 	 * wgpuDeviceCreateBuffer returned no buffer for a buffer of Size bytes mapped at creation: the mapping could not be
-	 * allocated (the only reason once the size is a non-zero multiple of 4). Stops the program as out of memory; on the
-	 * browser main thread without allocating or waiting, elsewhere through FPlatformMemory::OnOutOfMemory
+	 * allocated (the only reason once the size is a non-zero multiple of 4). Stops the program as out of memory through
+	 * FPlatformMemory::OnOutOfMemory on every thread (on the web the platform's stop does not wait on the browser main thread),
+	 * after a line naming the buffer (web: "... buffer mapped at creation (<Size> bytes)")
 	 */
 	[[noreturn]] void WebGPUBufferOutOfMemory(uint64 Size);
 	/** The CPU wrote Buffer (initial data, unlock, arena write): its twin refills at the next typed bind, and while

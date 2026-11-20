@@ -233,6 +233,7 @@ namespace UE::Wasm::Memory::Private
 	{
 		uint64 Size = 0;
 		uint32 Alignment = 0;
+		const char* Cause = nullptr;   // an error with no allocation size: a static literal, the whole message
 	};
 
 	/** 0: no out-of-memory error yet; 1: the first caller has claimed it and is writing its error; 2: the error is written.
@@ -241,6 +242,10 @@ namespace UE::Wasm::Memory::Private
 	/** The first caller's error, by value (no pointer to a stack that could end), readable once the state is 2 */
 	std::atomic<uint64> GFirstOutOfMemorySize{0};
 	std::atomic<uint32> GFirstOutOfMemoryAlignment{0};
+	std::atomic<const char*> GFirstOutOfMemoryCause{nullptr};
+
+	/** OnGraphicsOutOfMemory's message (a static literal: no allocation, no formatting) */
+	constexpr const char* GraphicsOutOfMemoryCause = "Ran out of memory: the graphics device reported it is out of memory (no allocation size).";
 
 	/**
 	 * Ends the page with Error as the fatal error output device does (WasmPlatformOutputDevices.cpp): "Fatal error: <message>",
@@ -251,8 +256,15 @@ namespace UE::Wasm::Memory::Private
 	[[noreturn]] void EndOutOfMemory(const FOutOfMemoryError& Error)
 	{
 		char Message[160];
-		snprintf(Message, sizeof(Message), "Ran out of memory allocating %llu (%.1f MiB) bytes with alignment %u.",
-			(unsigned long long)Error.Size, double(Error.Size) / (1024 * 1024), Error.Alignment);
+		if (Error.Cause)
+		{
+			snprintf(Message, sizeof(Message), "%s", Error.Cause);
+		}
+		else
+		{
+			snprintf(Message, sizeof(Message), "Ran out of memory allocating %llu (%.1f MiB) bytes with alignment %u.",
+				(unsigned long long)Error.Size, double(Error.Size) / (1024 * 1024), Error.Alignment);
+		}
 		char Line[192];
 		snprintf(Line, sizeof(Line), "Fatal error: %s", Message);
 		emscripten_err(Line);
@@ -264,16 +276,28 @@ namespace UE::Wasm::Memory::Private
 
 void FWasmPlatformMemory::OnOutOfMemory(uint64 Size, uint32 Alignment)
 {
+	EndWithOutOfMemory(Size, Alignment, nullptr);
+}
+
+void FWasmPlatformMemory::OnGraphicsOutOfMemory()
+{
+	EndWithOutOfMemory(0, 0, UE::Wasm::Memory::Private::GraphicsOutOfMemoryCause);
+}
+
+void FWasmPlatformMemory::EndWithOutOfMemory(uint64 Size, uint32 Alignment, const char* Cause)
+{
 	using namespace UE::Wasm::Memory::Private;
 
 	FOutOfMemoryError Mine;
 	Mine.Size = Size;
 	Mine.Alignment = Alignment;
+	Mine.Cause = Cause;
 	uint32 State = 0;
 	if (GOutOfMemoryState.compare_exchange_strong(State, 1, std::memory_order_acq_rel, std::memory_order_acquire))
 	{
 		GFirstOutOfMemorySize.store(Size, std::memory_order_relaxed);
 		GFirstOutOfMemoryAlignment.store(Alignment, std::memory_order_relaxed);
+		GFirstOutOfMemoryCause.store(Cause, std::memory_order_relaxed);
 		GOutOfMemoryState.store(2, std::memory_order_release);
 	}
 	else
@@ -289,6 +313,7 @@ void FWasmPlatformMemory::OnOutOfMemory(uint64 Size, uint32 Alignment)
 		{
 			Mine.Size = GFirstOutOfMemorySize.load(std::memory_order_relaxed);
 			Mine.Alignment = GFirstOutOfMemoryAlignment.load(std::memory_order_relaxed);
+			Mine.Cause = GFirstOutOfMemoryCause.load(std::memory_order_relaxed);
 		}
 		EndOutOfMemory(Mine);
 	}
@@ -349,6 +374,10 @@ void FWasmPlatformMemory::OnOutOfMemory(uint64 Size, uint32 Alignment)
 	FCoreDelegates::GetOutOfMemoryDelegate().Broadcast();
 
 	// ErrorMsg might be unrelated to OoM error in some cases as the code that calls OnOutOfMemory could have called other system functions that modified errno
+	if (Cause)
+	{
+		UE_LOGF(LogMemory, Fatal, "%hs", Cause);   // no allocation size to print
+	}
 	UE_LOGF(LogMemory, Fatal, "Ran out of memory allocating %llu (%.1f MiB) bytes with alignment %u. Last error msg: %ls.", Size, double(Size) / (1024 * 1024), Alignment, ErrorMsg);
 	// Unreachable (the fatal error output device aborts); the page must still end, so not the generic SleepInfinite
 	EndOutOfMemory(Mine);
