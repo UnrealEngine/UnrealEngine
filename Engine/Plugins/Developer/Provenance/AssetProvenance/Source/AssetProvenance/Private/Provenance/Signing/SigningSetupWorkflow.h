@@ -49,6 +49,9 @@ public:
 
 private:
 
+	/** Logs that nothing will sign because setup is off in this unattended session and InSetup cannot sign. Checks once per standard. */
+	void WarnOnceIfUnattendedCannotSign(FName InStandardIdentifier, const IProvenanceStandardSigningSetup& InSetup);
+
 	/** Keyed by standard identifier. Standards without an entry are never set up. */
 	TMap<FName, TSharedRef<IProvenanceStandardSigningSetup>> StandardSetups;
 
@@ -58,12 +61,16 @@ private:
 	 */
 	TSet<FName> AttemptedStandards;
 
+	/** Standards WarnOnceIfUnattendedCannotSign already checked this session, whether or not it warned. */
+	TSet<FName> UnattendedCheckedStandards;
+
 	/** Setup is skipped while above zero. Counts live FScopedAutoSigningSetUpSuspensions. */
 	int32 SuspendCount = 0;
 
 	/**
 	 * Whether this session has nobody at the keyboard: a commandlet, or a run with -unattended. Read from the command line
-	 * rather than FApp::IsUnattended, which is also true while an automation test runs.
+	 * rather than FApp::IsUnattended, which is also true while an automation test runs. AssetProvenance.SigningAutoSetup.AllowUnattended
+	 * lets setup run anyway.
 	 */
 	const bool bIsUnattendedSession;
 

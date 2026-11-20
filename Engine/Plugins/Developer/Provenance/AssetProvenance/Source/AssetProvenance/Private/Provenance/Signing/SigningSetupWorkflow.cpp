@@ -25,6 +25,13 @@ static TAutoConsoleVariable<bool> CVarRetryEverySign(
 	TEXT("Attempts setup on every sign that is not set up. When false, setup is attempted at most once per standard per session.")
 	);
 
+static TAutoConsoleVariable<bool> CVarAllowUnattended(
+	TEXT("AssetProvenance.SigningAutoSetup.AllowUnattended"),
+	false,
+	TEXT("Also sets up default signing in commandlets and -unattended runs, where nobody sees the notification that credentials were generated. ")
+	TEXT("For whoever starts such a session on a user's behalf, e.g. -dpcvars=AssetProvenance.SigningAutoSetup.AllowUnattended=1.")
+	);
+
 #if WITH_AUTOMATION_WORKER
 static TAutoConsoleVariable<bool> CVarSimulateFailure(
 	TEXT("AssetProvenance.SigningAutoSetup.SimulateFailure"),
@@ -83,7 +90,7 @@ FSigningSetupWorkflow::FSigningSetupWorkflow()
 bool FSigningSetupWorkflow::IsAutoSetUpDisabledUnattended() const
 {
 	// Not while an automation test runs: tests run unattended too, and suspend setup themselves where they must not set it up.
-	return bIsUnattendedSession && !GIsAutomationTesting;
+	return bIsUnattendedSession && !GIsAutomationTesting && !SigningSetupWorkflowDetail::CVarAllowUnattended.GetValueOnAnyThread();
 }
 
 bool FSigningSetupWorkflow::PrepareSigning(FName InStandardIdentifier)
@@ -105,8 +112,14 @@ void FSigningSetupWorkflow::EnsureSigningSetUp(FName InStandardIdentifier)
 
 	const TSharedRef<IProvenanceStandardSigningSetup>* const Setup = StandardSetups.Find(InStandardIdentifier);
 	const bool bAlreadyAttempted = AttemptedStandards.Contains(InStandardIdentifier);
-	if (!Setup || !ShouldAttemptSetUp(IsAutoSetUpDisabledUnattended(), SuspendCount, bAlreadyAttempted))
+	const bool bIsDisabledUnattended = IsAutoSetUpDisabledUnattended();
+	if (!Setup || !ShouldAttemptSetUp(bIsDisabledUnattended, SuspendCount, bAlreadyAttempted))
 	{
+		// Only when the session being unattended is what stopped setup, since AllowUnattended is what the warning offers.
+		if (Setup && bIsDisabledUnattended && ShouldAttemptSetUp(/*bInIsDisabledUnattended*/ false, SuspendCount, bAlreadyAttempted))
+		{
+			WarnOnceIfUnattendedCannotSign(InStandardIdentifier, **Setup);
+		}
 		return;
 	}
 
@@ -123,6 +136,28 @@ void FSigningSetupWorkflow::EnsureSigningSetUp(FName InStandardIdentifier)
 		*InStandardIdentifier.ToString(), ToString(Result)
 		);
 	OnDefaultSigningSetUpDelegate.Broadcast(FDefaultSigningSetUpEvent{ .StandardIdentifier = InStandardIdentifier, .Result = Result });
+}
+
+void FSigningSetupWorkflow::WarnOnceIfUnattendedCannotSign(FName InStandardIdentifier, const IProvenanceStandardSigningSetup& InSetup)
+{
+	// Checked once per standard whatever the answer: CanSign creates a signer, too costly to repeat on every sign.
+	if (UnattendedCheckedStandards.Contains(InStandardIdentifier))
+	{
+		return;
+	}
+
+	UnattendedCheckedStandards.Add(InStandardIdentifier);
+	if (InSetup.CanSign())
+	{
+		return;
+	}
+
+	UE_LOGF(LogAssetProvenance, Warning,
+		"Nothing signs for '%ls' in this session: its signing settings do not work, and default signing is not set up in commandlets and "
+		"-unattended runs. Set up signing in an attended session of this project, or allow setup here with "
+		"-dpcvars=AssetProvenance.SigningAutoSetup.AllowUnattended=1.",
+		*InStandardIdentifier.ToString()
+		);
 }
 
 void FSigningSetupWorkflow::RegisterStandardSetup(FName InStandardIdentifier, const TSharedRef<IProvenanceStandardSigningSetup>& InSetup)
