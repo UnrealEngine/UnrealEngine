@@ -51,6 +51,11 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		protected override int? DwarfVersion => 4;
 
+		/// <summary>
+		/// Linker script that places the 32-bit DWARF of prebuilt libraries before the 64-bit DWARF of the compiled code
+		/// </summary>
+		private static FileReference Dwarf32FirstLinkerScript => FileReference.Combine(Unreal.EngineDirectory, "Build", "Linux", "DWARF32First.ld");
+
 		public LinuxToolChain(UnrealArch inArchitecture, LinuxPlatformSDK inSDK, ClangToolChainOptions inOptions, ILogger inLogger)
 			: base(inOptions, inLogger)
 		{
@@ -763,6 +768,12 @@ namespace UnrealBuildTool
 				// Generate .gdb_index section. On a powerful PC, this cuts symbol loading time (breaking at main) from 45 seconds to 17 seconds (with gdb v8.3.1).
 				arguments.Add("-Wl,--gdb-index");
 			}
+
+			if (linkEnvironment.CreateDebugInfo && UseDwarf64)
+			{
+				// Prebuilt libraries keep 32-bit DWARF, whose offsets must point below 4 GiB.
+				arguments.Add($"-Wl,-T,\"{NormalizeCommandLinePath(Dwarf32FirstLinkerScript, linkEnvironment.RootPaths)}\"");
+			}
 		}
 
 		protected override void GetLinkArguments_Global(LinkEnvironment linkEnvironment, List<string> arguments)
@@ -1077,6 +1088,11 @@ namespace UnrealBuildTool
 			if (linkEnvironment.PGOOptimize)
 			{
 				linkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(linkEnvironment.PGOProfileFile));
+			}
+
+			if (linkEnvironment.CreateDebugInfo && UseDwarf64)
+			{
+				linkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(Dwarf32FirstLinkerScript));
 			}
 
 			FileItem realOutputFile = FileItem.GetItemByFileReference(linkEnvironment.OutputFilePath);

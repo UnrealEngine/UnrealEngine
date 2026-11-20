@@ -141,6 +141,11 @@ namespace UnrealBuildTool
 		/// If specified along with -PGOProfile or -PGOOptimize, use sample-based PGO instead of instrumented.
 		/// </summary>
 		SampleBasedPGO = 1 << 23,
+
+		/// <summary>
+		/// Generate 64-bit DWARF. 32-bit DWARF offsets limit each linked debug section to 4 GiB.
+		/// </summary>
+		UseDwarf64 = 1 << 24,
 	}
 
 	internal abstract partial class ClangToolChain : ISPCToolChain
@@ -234,6 +239,8 @@ namespace UnrealBuildTool
 		/// DWARF version to generate debug info with, or null to use the compiler's default
 		/// </summary>
 		protected virtual int? DwarfVersion => null;
+
+		protected bool UseDwarf64 => Options.HasFlag(ClangToolChainOptions.UseDwarf64);
 
 		// Dummy define to work around clang compilation related to the windows maximum path length limitation
 		private const string DummyStart = "-D \"DUMMY_DEFINE";
@@ -1062,6 +1069,11 @@ namespace UnrealBuildTool
 				if (DwarfVersion != null)
 				{
 					arguments.Add($"-gdwarf-{DwarfVersion}");
+				}
+
+				if (UseDwarf64)
+				{
+					arguments.Add("-gdwarf64");
 				}
 
 				if (Options.HasFlag(ClangToolChainOptions.CompressDebugFile))

@@ -124,6 +124,12 @@ namespace UnrealBuildTool
 		public bool bPreservePSYM { get; set; } = false;
 
 		/// <summary>
+		/// Whether to generate 64-bit DWARF. 32-bit DWARF offsets limit each linked debug section to 4 GiB, which a large monolithic binary can exceed.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		public bool bUseDwarf64 { get; set; } = false;
+
+		/// <summary>
 		/// Turns on tuning of debug info for LLDB
 		/// </summary>
 		[CommandLine("-EnableLLDB")]
@@ -762,6 +768,11 @@ namespace UnrealBuildTool
 			if (target.LinuxPlatform.bPreservePSYM)
 			{
 				options |= ClangToolChainOptions.PreservePSYM;
+			}
+
+			if (target.LinuxPlatform.bUseDwarf64)
+			{
+				options |= ClangToolChainOptions.UseDwarf64;
 			}
 
 			// Disable color logging if we are on a build machine
