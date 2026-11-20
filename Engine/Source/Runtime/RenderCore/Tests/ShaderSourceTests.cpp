@@ -7,12 +7,12 @@
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/UnrealMemory.h"
 #include "Hash/ShaderHash.h"
 #include "Math/RandomStream.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/CString.h"
-#include "Misc/Paths.h"
 #include "RHIShaderPlatform.h"
 #include "ShaderCompilerCore.h"
 #include "ShaderCore.h"
@@ -265,7 +265,7 @@ TEST_CASE("Shaders::RenderCore::FileHashCoversStrippedSource", "[RenderCore]")
 	// Nothing maps the engine shader directory in a test program unless another test got here first
 	if (!AllShaderSourceDirectoryMappings().Contains(TEXT("/Engine")))
 	{
-		AddShaderSourceDirectoryMapping(TEXT("/Engine"), FPaths::Combine(FPaths::EngineDir(), TEXT("Shaders")));
+		AddShaderSourceDirectoryMapping(TEXT("/Engine"), FPlatformProcess::ShaderDir());
 	}
 
 	// A file with no includes, so its hash covers this one file only
