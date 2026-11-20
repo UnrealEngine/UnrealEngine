@@ -307,6 +307,13 @@ export class P4PathError extends Error {
 	}
 }
 
+// An unshelve refused because files are exclusively opened elsewhere: p4's line for each
+export class ExclusiveFilesError extends Error {
+	constructor(message: string, readonly lines: string[]) {
+		super(message)
+	}
+}
+
 // Splits parsed -ztag -Mj output into the records to return and, if p4 reported a failure, its
 // text. Messages carry a severity: 2 is a warning, 3 and up an error. skipWarnings drops warnings
 // rather than failing on them. Untagged info lines at level 0 are failures (e.g. "can't add
@@ -2116,6 +2123,10 @@ export class PerforceContext {
 			let [err, output] = reason
 			if (output && output.match && output.match(/No files to unshelve/)) {
 				return false
+			}
+			const locked = typeof output === 'string' ? output.split(/\r?\n/).filter(line => EXCLUSIVE_CHECKOUT_REGEX.test(line)) : []
+			if (locked.length > 0) {
+				throw new ExclusiveFilesError(err instanceof Error ? err.message : String(err), locked)
 			}
 			throw err
 		}

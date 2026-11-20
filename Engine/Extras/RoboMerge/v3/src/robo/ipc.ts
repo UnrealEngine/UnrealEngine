@@ -34,6 +34,7 @@ import { createPathGate, perforceProtectionSource } from './log-protects';
 import { postMessageToChannel } from './notifications';
 import { isSlackUserMention } from './shelf-submit';
 import { submitShelfAsUser } from './shelf-submit-as-user';
+import { parseClList, parseScheduledShelves } from './scheduled-shelves';
 
 // Reminder that RoboMerge variable is null in this file! ${RoboMerge}
 
@@ -94,7 +95,8 @@ export class IPC {
 	// The operations doOperation runs. The operation comes from the request URL, so anything else is counted as 'unknown'.
 	static readonly OPERATIONS: ReadonlySet<string> = new Set(['pause', 'unpause', 'retry', 'skip', 'set_last_cl', 'set_gate_cl',
 		'set_temp_gate', 'remove_temp_gate', 'reconsider', 'acknowledge', 'unacknowledge', 'create_shelf', 'verifystomp',
-		'stompchanges', 'verifyunlock', 'unlockchanges', 'approve', 'submit_shelf', 'approveinfo', 'bypassgatewindow'])
+		'stompchanges', 'verifyunlock', 'unlockchanges', 'approve', 'submit_shelf', 'approveinfo', 'bypassgatewindow',
+		'schedule_shelves', 'unschedule_shelves'])
 
 	// op is the caller's own when it names one (an MCP tool), else the message's name; a node or edge operation
 	// replaces the message's name or follows the tool's ("node_op.pause"). A Slack action names its user only in its arguments.
@@ -1467,6 +1469,47 @@ export class IPC {
 				return { statusCode: 200, message: shelfResult.message }
 			}
 			return { statusCode: shelfResult.code === 'forbidden' ? 403 : 400, message: shelfResult.message }
+		}
+
+		// Privileged callers only. Requires: shelves, a JSON list of {cl, shelfCl} with optional conflict, fixed and
+		// acceptPartial; optional resolvedBy, as for submit_shelf. Answers with each entry's outcome.
+		case 'schedule_shelves': {
+			if (!edgeName) {
+				return {statusCode: 400, message: 'Only valid to call for an edge'}
+			}
+			if (!(tags && isPrivileged(tags))) {
+				return {statusCode: 403, message: `${query.who} is not authorized to schedule shelves`}
+			}
+			const requests = parseScheduledShelves(query.shelves)
+			if (typeof requests === 'string') {
+				return {statusCode: 400, message: requests}
+			}
+			const scheduleResult = await bot.scheduleShelves(query.who, edgeName, requests, query.whoEmail, query.resolvedBy || undefined)
+			return scheduleResult.success
+				? {statusCode: 200, message: scheduleResult.message, data: {entries: scheduleResult.entries}}
+				: {statusCode: scheduleResult.code === 'forbidden' ? 403 : 400, message: scheduleResult.message}
+		}
+
+		// Privileged callers only. Requires: cls, a comma-separated list, or all=true.
+		case 'unschedule_shelves': {
+			if (!edgeName) {
+				return {statusCode: 400, message: 'Only valid to call for an edge'}
+			}
+			if (!(tags && isPrivileged(tags))) {
+				return {statusCode: 403, message: `${query.who} is not authorized to unschedule shelves`}
+			}
+			const all = query.all === 'true'
+			if (all === (query.cls !== undefined)) {
+				return {statusCode: 400, message: 'Pass either cls or all=true'}
+			}
+			const cls = all ? undefined : parseClList(query.cls)
+			if (typeof cls === 'string') {
+				return {statusCode: 400, message: cls}
+			}
+			const unscheduleResult = bot.unscheduleShelves(query.who, edgeName, cls)
+			return unscheduleResult.success
+				? {statusCode: 200, message: unscheduleResult.message, data: {cls: unscheduleResult.cls}}
+				: {statusCode: 400, message: unscheduleResult.message}
 		}
 
 		// Read-only: who may approve this edge, for the approve page to show up front.

@@ -73,7 +73,10 @@ export interface ShelfSubmitResult extends OperationResult {
 // submit_shelf: the resolver's shelf to submit as this merge, and who to credit for the resolve
 // description: the shelf's own text, used for the merge in place of the source change's
 // acceptPartial: the shelf is the whole resolution, even if it leaves files of the CL out
-export type ResolverShelf = { cl: number, resolvedBy: string, description?: string, acceptPartial?: boolean }
+// scheduled: a shelf scheduled for the change (schedule_shelves) rather than submitted for its blockage, and what
+// its caller did to the merge
+export type ResolverShelf = { cl: number, resolvedBy: string, description?: string, acceptPartial?: boolean,
+	scheduled?: { conflict?: boolean, fixed?: boolean } }
 
 export interface StompedRevision {
 	changelist: string

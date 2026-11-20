@@ -275,6 +275,30 @@ export async function dispatchTool(
 		case 'submit_shelf_as':
 			return await ctx.sendMessage('submitShelfAs', [withArgs(baseQuery(ctx), args, ['shelfCl', 'user', 'serverId'])])
 
+		// IPC checks the entries and that the caller is privileged
+		case 'schedule_shelves': {
+			if (!Array.isArray(args.shelves)) {
+				return badRequest('shelves must be a list of {cl, shelfCl}')
+			}
+			const query = withArgs(baseQuery(ctx), args, ['resolvedBy'])
+			query.shelves = JSON.stringify(args.shelves)
+			return await ctx.sendMessage('doEdgeOp', [args.bot, args.node, args.edge, 'schedule_shelves', query])
+		}
+
+		case 'unschedule_shelves': {
+			if ((args.all === true) === Array.isArray(args.cls)) {
+				return badRequest('Pass either cls or all: true')
+			}
+			const query = baseQuery(ctx)
+			if (args.all === true) {
+				query.all = 'true'
+			}
+			else {
+				query.cls = args.cls.map((cl: unknown) => String(cl)).join(',')
+			}
+			return await ctx.sendMessage('doEdgeOp', [args.bot, args.node, args.edge, 'unschedule_shelves', query])
+		}
+
 		case 'node_op': {
 			const opError = checkOperationArgs(NODE_OP_REQUIRES, args.operation, args)
 			if (opError) {

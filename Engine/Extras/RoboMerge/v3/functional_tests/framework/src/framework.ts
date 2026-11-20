@@ -831,6 +831,47 @@ export abstract class FunctionalTest {
 		return { statusCode, body, message: typeof body === 'string' ? body : body.message as string }
 	}
 
+	// schedule_shelves (or unschedule_shelves, with cls or all) through the web edge op route, as ART would.
+	// entries: schedule_shelves' outcome for each entry; cls: the CLs unschedule_shelves dropped.
+	async performScheduleShelvesOp(source: string, target: string, op: 'schedule_shelves' | 'unschedule_shelves', query: string) {
+		const url = EDGE_OPERATION_URL_TEMPLATE
+			.replace('<bot>', this.botName)
+			.replace('<node>', this.fullBranchName(source))
+			.replace('<edge>', this.fullBranchName(target))
+			.replace('<op>', op) + query
+
+		let statusCode: number
+		let text: string
+		try {
+			const response = await bent('POST', 200, 400, 403, 500)(url) as bent.BentResponse
+			statusCode = response.statusCode
+			text = await response.text()
+		}
+		catch (err: any) {
+			this.error(err)
+			throw new Error(`Performing ${op} with Url "${url}" returned an error.`)
+		}
+		let body: any = text
+		try {
+			body = JSON.parse(text)
+		}
+		catch { /* a refusal is a plain message */ }
+		const data = typeof body === 'string' ? undefined : body.data
+		const entries: {cl: number, shelfCl: number, scheduled: boolean, replaced?: boolean, message?: string}[] | undefined = data && data.entries
+		const cls: number[] | undefined = data && data.cls
+		return { statusCode, message: typeof body === 'string' ? body : body.message as string, entries, cls }
+	}
+
+	performScheduleShelvesRequest(source: string, target: string, shelves: {cl: number, shelfCl: number, conflict?: boolean, fixed?: boolean, acceptPartial?: boolean}[],
+		resolvedBy?: string) {
+		return this.performScheduleShelvesOp(source, target, 'schedule_shelves', `?shelves=${encodeURIComponent(JSON.stringify(shelves))}` +
+			(resolvedBy ? `&resolvedBy=${encodeURIComponent(resolvedBy)}` : ''))
+	}
+
+	performUnscheduleShelvesRequest(source: string, target: string, cls?: number[]) {
+		return this.performScheduleShelvesOp(source, target, 'unschedule_shelves', cls ? `?cls=${cls.join(',')}` : '?all=true')
+	}
+
 	// submit_shelf_as through the web route: answers once the shelf is submitted or refused
 	async performSubmitShelfAsRequest(shelfCl: number, user: string) {
 		const url = `${ROBOMERGE_DOMAIN}/api/shelf/submit_as?shelfCl=${shelfCl}&user=${encodeURIComponent(user)}`

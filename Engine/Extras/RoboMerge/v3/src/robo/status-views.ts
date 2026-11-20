@@ -53,6 +53,7 @@ const CONFLICT_KEYS = ['cl', 'sourceCl', 'target', 'targetStream', 'kind', 'auth
 	'nagCount', 'slackLinks', 'disableStompReason']
 
 const SHELF_SUBMIT_KEYS = ['shelfCl', 'by', 'requestedBy', 'state', 'submittedCl']
+const SCHEDULED_SHELF_KEYS = ['cl', 'shelfCl', 'resolvedBy', 'requestedBy', 'conflict', 'fixed', 'acceptPartial', 'state']
 
 function pick(obj: any, keys: string[]): any {
 	const out: any = {}
@@ -263,6 +264,15 @@ function makeConflict(conflict: any, viewer: StatusViewer) {
 	return out
 }
 
+function makeScheduledShelf(entry: any, viewer: StatusViewer) {
+	const out = pick(entry, SCHEDULED_SHELF_KEYS)
+	// as for a refused shelfSubmit: the reason can name files
+	if (entry.reason && (viewer.isAdmin || sameUser(entry.requestedBy, viewer.who))) {
+		out.reason = entry.reason
+	}
+	return out
+}
+
 async function makePauseFields(out: any, holder: any, view: StatusView, viewer: StatusViewer, rootPath: string | undefined) {
 	if (holder.blockage) {
 		out.blockage = await makeBlockage(holder.blockage, view, viewer, holder.serverID, rootPath)
@@ -288,6 +298,9 @@ export async function projectBranchStatus(branch: BranchStatus, view: 'ux' | 'de
 		for (const key of Object.keys(src.edges)) {
 			const edge = src.edges[key]
 			const edgeOut = pick(edge, EDGE_KEYS)
+			if (Array.isArray(edge.scheduledShelves)) {
+				edgeOut.scheduledShelves = edge.scheduledShelves.map((entry: any) => makeScheduledShelf(entry, viewer))
+			}
 			await makePauseFields(edgeOut, edge, view, viewer, edge.rootPath)
 			out.edges[key] = edgeOut
 		}

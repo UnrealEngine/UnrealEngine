@@ -5,6 +5,7 @@ import { BlockagePauseInfoMinimal, BranchStatus } from "./status-types"
 import { TickJournal } from "./tick-journal";
 import { Membership } from "./targets";
 import { Caller } from "../common/caller";
+import { ScheduledShelfRequest, ScheduleShelvesResult } from "./scheduled-shelves";
 
 
 export interface Bot {
@@ -41,6 +42,9 @@ export interface NodeBotIPC extends BotIPC {
 
 	submitShelf(who: string, changeCl: number, targetBranchName: string, shelfCl: number, whoEmail?: string, userTags?: string[], resolvedBy?: string, acceptPartial?: boolean): Promise<ShelfSubmitResult>
 	canSubmitShelf(targetBranchName: string, userTags?: string[]): boolean
+
+	scheduleShelves(who: string, targetBranchName: string, requests: ScheduledShelfRequest[], whoEmail?: string, resolvedBy?: string): Promise<ScheduleShelvesResult>
+	unscheduleShelves(who: string, targetBranchName: string, cls?: number[]): OperationResult & { cls?: number[] }
 }
 
 

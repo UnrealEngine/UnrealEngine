@@ -225,6 +225,21 @@ export type EdgeStatusFields = BotStatusFields & {
 
 	num_changes_remaining: number
 	num_changes_remaining_bound?: 'lower' | 'upper'
+
+	scheduledShelves?: ScheduledShelfStatus[]
+}
+
+// schedule_shelves: a shelf waiting for its change on an edge. refused: the edge blocked on it, and reason says why.
+export type ScheduledShelfStatus = {
+	cl: number
+	shelfCl: number
+	resolvedBy: string
+	requestedBy: string
+	conflict?: boolean
+	fixed?: boolean
+	acceptPartial?: boolean
+	state: 'scheduled' | 'refused'
+	reason?: string
 }
 
 export type NodeStatusFields = BotStatusFields & {

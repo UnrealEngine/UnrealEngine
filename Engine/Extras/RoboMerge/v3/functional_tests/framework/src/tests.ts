@@ -12,7 +12,8 @@ import { ApproveNoFilterDenied } from './tests/approve-no-filter-denied'
 import { ChangelistFilterUserList } from './tests/changelist-filter-userlist'
 import { SubmitShelf, SubmitShelfDisallowedOnNode, SubmitShelfNotFullyIntegrated, SubmitShelfEditsCleanMerge, SubmitShelfDisallowed, SubmitShelfReshaped, SubmitShelfTargetMoved, SubmitShelfWrongCl,
 	SubmitShelfFromEdge, SubmitShelfReshapedFromEdge, SubmitShelfTargetMovedFromEdge, SubmitShelfAs, SubmitShelfAsRefused, SubmitShelfAsFromEdge,
-	SubmitShelfIntegrationError, SubmitShelfAcceptPartial, SubmitShelfResolvedByChecksAuthor, SubmitShelfUnblocksAtOnce } from './tests/submit-shelf'
+	SubmitShelfIntegrationError, SubmitShelfAcceptPartial, SubmitShelfResolvedByChecksAuthor, SubmitShelfUnblocksAtOnce,
+	ScheduledShelves, ScheduledShelfConflictsAtHead, ScheduledShelfGateAndSkip, ScheduledShelfLockedFile, ScheduledShelfLockedFileAutoUnlock, ScheduledShelfGone } from './tests/submit-shelf'
 import { AllOrNothingComplete, AllOrNothingPartial, AllOrNothingBlockMode, AllOrNothingSkip, AllOrNothingCrossServer, AllOrNothingConflictAnnotation } from './tests/all-or-nothing'
 import { BackoutSimple, BackoutRedirectToOriginal, BackoutDisabledNode, BackoutMultiFile, BackoutEdgeServerCheckout, BackoutRequiresAcknowledgement } from './tests/backout'
 import { BlockAssets } from './tests/block-assets'
@@ -135,7 +136,7 @@ function addTest(settings: BranchMapSettings, test: FunctionalTest) {
 // POOL_SIZE must be >= the total test count. run-tests.sh, docker-build.sh and
 // docker-build-horde.sh derive BOTNAME (ft1..ftN) by grepping this constant, so this line is
 // the single source of truth for the bot count -- bump it here and the launch scripts follow.
-const POOL_SIZE = 180
+const POOL_SIZE = 190
 
 async function 	addToRoboMerge(p4: Perforce, tests: FunctionalTest[], targetTests: FunctionalTest[]) {
 	const rootClient = await getRootDataClient(p4, 'RoboMergeData_BranchMaps')
@@ -413,7 +414,13 @@ async function go() {
 		new ReconsiderPopulateRefused(p4),
 		new TrackChangeIgnoreTag(p4),
 		new WaitForOwnerChange(p4),
-		new ShelfOwnerNotAUser(p4)
+		new ShelfOwnerNotAUser(p4),
+		new ScheduledShelves(p4),
+		new ScheduledShelfConflictsAtHead(p4),
+		new ScheduledShelfGateAndSkip(p4),
+		new ScheduledShelfLockedFile(p4),
+		new ScheduledShelfLockedFileAutoUnlock(p4),
+		new ScheduledShelfGone(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

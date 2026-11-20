@@ -10,6 +10,9 @@ import { checkShelfDescription, checkShelfOwnerName, checkShelfSubmitBlockage, c
 import { nodesHolding, nodesParsing } from './shelf-submit-as-user'
 import { parseDescription } from './targets'
 import { publicQueuedChange } from './status-types'
+import { parseClList, parseScheduledShelves, ScheduledShelves, scheduledShelfLines } from './scheduled-shelves'
+import { Context } from './settings'
+import { projectBranchStatus } from './status-views'
 
 const colors = require('colors')
 colors.enable()
@@ -287,6 +290,121 @@ export async function runTests(parentLogger: ContextualLogger) {
 	const parsing = (files: string[]) => nodesParsing(bots, undefined, files).map(branch => branch.name).join(',')
 	assert(parsing(['//Test/Main/a.txt', '//Test/Main/Engine/b.txt']) === 'Main,Sub', 'every node holding any file parses the description')
 	assert(parsing(['//Test/Hidden/a.txt', '//Test/Plain/b.txt']) === 'Hidden,NoStream', 'hidden and non-stream nodes parse it too')
+
+	// ---- schedule_shelves ----
+	testName = 'schedule_shelves entries'
+	const parsedShelves = parseScheduledShelves('[{"cl":10,"shelfCl":20,"conflict":true,"fixed":false},{"cl":11,"shelfCl":21,"acceptPartial":true}]')
+	assert(JSON.stringify(parsedShelves) === JSON.stringify([{ cl: 10, shelfCl: 20, conflict: true }, { cl: 11, shelfCl: 21, acceptPartial: true }]),
+		`entries keep only the flags that are set: ${JSON.stringify(parsedShelves)}`)
+	for (const [bad, why] of [['', 'not JSON'], ['{"cl":10,"shelfCl":20}', 'not a list'], ['[]', 'an empty list'],
+		['[{"cl":10}]', 'no shelfCl'], ['[{"cl":"10","shelfCl":20}]', 'a CL as a string'], ['[{"cl":0,"shelfCl":20}]', 'CL 0'],
+		['[{"cl":10.5,"shelfCl":20}]', 'a fractional CL'], ['[{"cl":10,"shelfCl":20,"conflict":"yes"}]', 'a flag that isn\'t a boolean'],
+		['[{"cl":10,"shelfCl":20,"owner":"x"}]', 'an unknown field'], ['[{"cl":10,"shelfCl":20},{"cl":10,"shelfCl":21}]', 'a CL twice'],
+		['[{"cl":10,"shelfCl":20},{"cl":11,"shelfCl":20}]', 'a shelf twice'], ['[7]', 'an entry that isn\'t an object']]) {
+		assert(typeof parseScheduledShelves(bad) === 'string', `${why} is refused`)
+	}
+	assert(JSON.stringify(parseClList('10, 11')) === '[10,11]', 'cls is a comma-separated list')
+	for (const bad of ['', '10,', 'x', '10 11', '0']) {
+		assert(typeof parseClList(bad) === 'string', `cls "${bad}" is refused`)
+	}
+
+	testName = 'schedule_shelves description lines'
+	assert(scheduledShelfLines('ART', {}) === '', 'a clean resolve adds no line')
+	assert(scheduledShelfLines('ART', { conflict: true }) === '#ROBOMERGE-CONFLICT resolved by ART\n', 'a resolved conflict')
+	assert(scheduledShelfLines('ART', { fixed: true }) === '#ROBOMERGE-FIXED by ART\n', 'a fix')
+	assert(scheduledShelfLines('<@U0CCRP80DGR|Robomerge ART>', { conflict: true, fixed: true }) ===
+		'#ROBOMERGE-CONFLICT resolved by Robomerge ART\n#ROBOMERGE-FIXED by Robomerge ART\n', 'both, with a mention\'s name')
+	const fixedParsed = parseDescription(`Change text\n${scheduledShelfLines('ART', { conflict: true, fixed: true })}`, {
+		isDefaultBot: true, graphBotName: 'BOT', cl: 302, aliasesUpper: [], macros: {}, logger })
+	assert(fixedParsed.errors.length === 0, `the fixed tag must not be a syntax error: ${fixedParsed.errors.join('; ')}`)
+	assert(!fixedParsed.descFinal.some(line => /ROBOMERGE-(FIXED|CONFLICT)/.test(line)), 'and neither line is carried into further merges')
+
+	testName = 'an edge\'s scheduled shelves'
+	const store = new Map<string, any>()
+	const persistence = { get: (key: string) => store.get(key), set: (key: string, value: any) => { store.set(key, JSON.parse(JSON.stringify(value))) } } as any as Context
+	const entry = (cl: number, shelfCl: number, extra: object = {}) => ({ cl, shelfCl, resolvedBy: 'ART', requestedBy: 'art.agent', ...extra })
+	const scheduledShelves = new ScheduledShelves(persistence, 100, logger)
+	const outcomes = scheduledShelves.schedule([entry(100, 200), entry(101, 201, { conflict: true }), entry(102, 202)], 100)
+	assert(!outcomes[0].scheduled && /not ahead/.test(outcomes[0].message || ''), 'a change the edge has reached is refused')
+	assert(outcomes[1].scheduled && outcomes[2].scheduled && !outcomes[1].replaced, 'changes ahead of the edge are scheduled')
+	assert(scheduledShelves.schedule([entry(102, 212)], 100)[0].replaced === true && scheduledShelves.get(102)!.shelfCl === 212,
+		'scheduling a change again replaces its shelf')
+	scheduledShelves.schedule([entry(103, 203)], 100)
+	assert(scheduledShelves.size === 3, 'and scheduling more adds to the schedule')
+
+	scheduledShelves.refuse(101, 999, 'Another shelf')
+	assert(scheduledShelves.status()[0].state === 'scheduled', 'a refusal of a shelf since replaced leaves the new one alone')
+	scheduledShelves.refuse(101, 201, 'Still conflicts')
+	const refusedStatus = scheduledShelves.status()
+	assert(JSON.stringify(refusedStatus[0]) === JSON.stringify({ cl: 101, shelfCl: 201, resolvedBy: 'ART', requestedBy: 'art.agent', conflict: true,
+		state: 'refused', reason: 'Still conflicts' }), `a refused entry says why: ${JSON.stringify(refusedStatus[0])}`)
+	assert(refusedStatus.map(s => `${s.cl}:${s.state}`).join(',') === '101:refused,102:scheduled,103:scheduled', 'status is in CL order')
+	scheduledShelves.schedule([entry(101, 211)], 100)
+	assert(scheduledShelves.status()[0].state === 'scheduled', 'a new shelf for a refused change is scheduled again')
+
+	const restarted = new ScheduledShelves(persistence, 101, logger)
+	assert(restarted.status().map(s => `${s.cl}:${s.shelfCl}`).join(',') === '102:212,103:203',
+		'after a restart the schedule is as saved, less changes the edge has reached')
+	assert(store.get('scheduledShelves').length === 2, 'and the dropped one is gone from the saved schedule')
+
+	restarted.consume(102, 202)
+	assert(restarted.get(102)!.shelfCl === 212, 'a shelf that landed after another replaced it leaves the new one scheduled')
+	restarted.consume(102, 212)
+	assert(!restarted.get(102) && store.get('scheduledShelves').length === 1, 'a shelf that landed is gone')
+	restarted.schedule([entry(104, 204), entry(105, 205)], 101)
+	restarted.dropThrough(104)
+	assert(restarted.status().map(s => s.cl).join(',') === '105', 'the edge\'s last CL passing a change drops its shelf')
+	restarted.schedule([entry(106, 206)], 104)
+	assert(restarted.unschedule([105, 999]).join(',') === '105', 'unschedule drops the CLs asked for that are scheduled')
+	assert(restarted.unschedule().join(',') === '106' && restarted.size === 0 && store.get('scheduledShelves').length === 0, 'or every one')
+
+	testName = 'scheduled shelves in status'
+	const edgeStatus: any = { def: {}, edges: { TARGET: { name: 'Source -> Target', scheduledShelves: [
+		{ cl: 101, shelfCl: 201, resolvedBy: 'ART', requestedBy: 'art.agent', state: 'refused', reason: 'Still conflicts: //Test/Target/secret.txt' }] } } }
+	const shownTo = async (who: string, isAdmin = false) => (await projectBranchStatus(edgeStatus, 'ux', { who, isAdmin }) as any).edges.TARGET.scheduledShelves[0]
+	assert((await shownTo('art.agent')).reason === edgeStatus.edges.TARGET.scheduledShelves[0].reason, 'who scheduled it sees why it was refused')
+	assert((await shownTo('admin.user', true)).reason !== undefined, 'so does an admin')
+	const toOthers = await shownTo('someone.else')
+	assert(toOthers.reason === undefined && toOthers.state === 'refused' && toOthers.shelfCl === 201, 'anyone else sees only that it was refused')
+
+	testName = 'schedule_shelves op'
+	const scheduleCalls: any[][] = []
+	const unscheduleCalls: any[][] = []
+	const scheduleRobo = fakeRobo(answer)
+	const scheduleBot = scheduleRobo.getBranchGraph('BOT').getBranch('Source').bot
+	scheduleBot.getImmediateEdge = (name: string) => name.toUpperCase() === 'TARGET' ? { getIPCControls: () => ({}) } : null
+	scheduleBot.scheduleShelves = async (...args: any[]) => {
+		scheduleCalls.push(args)
+		return { success: true, message: 'Scheduled 1 of 1', entries: [{ cl: 10, shelfCl: 20, scheduled: true }] }
+	}
+	scheduleBot.unscheduleShelves = (...args: any[]) => {
+		unscheduleCalls.push(args)
+		return { success: true, message: 'Dropped 1', cls: [10] }
+	}
+	const scheduleIpc = new IPC(scheduleRobo)
+	const privileged = `fte,${PRIVILEGED_TAG}`
+	const edgeOp = (operation: string, query: { [key: string]: string }, edgeName = 'Target') => scheduleIpc.handle({ name: 'doEdgeOp',
+		args: ['BOT', 'Source', edgeName, operation, { who: 'art.agent', tags: privileged, ...query }] })
+	const shelves = '[{"cl":10,"shelfCl":20,"fixed":true}]'
+
+	const notPrivileged = await edgeOp('schedule_shelves', { tags: 'fte', shelves })
+	assert(notPrivileged.statusCode === 403 && scheduleCalls.length === 0, `scheduling needs the privileged tag: ${notPrivileged.statusCode}`)
+	assert((await edgeOp('schedule_shelves', { shelves: '[{"cl":10}]' })).statusCode === 400 && scheduleCalls.length === 0, 'bad entries are a 400')
+	assert((await scheduleIpc.handle({ name: 'doNodeOp', args: ['BOT', 'Source', 'schedule_shelves', { who: 'art.agent', tags: privileged, shelves }] })).statusCode === 400,
+		'scheduling needs an edge')
+	const scheduledOp = await edgeOp('schedule_shelves', { shelves, resolvedBy: 'ART' })
+	assert(scheduledOp.statusCode === 200 && (scheduledOp.data as any).entries[0].scheduled === true, 'a scheduled request answers each entry\'s outcome')
+	assert(scheduleCalls[0][1] === 'Target' && JSON.stringify(scheduleCalls[0][2]) === '[{"cl":10,"shelfCl":20,"fixed":true}]' && scheduleCalls[0][4] === 'ART',
+		`the bot gets the edge, the entries and resolvedBy: ${JSON.stringify(scheduleCalls[0])}`)
+
+	assert((await edgeOp('unschedule_shelves', { tags: 'fte', all: 'true' })).statusCode === 403, 'unscheduling needs the privileged tag')
+	assert((await edgeOp('unschedule_shelves', {})).statusCode === 400, 'unscheduling needs cls or all')
+	assert((await edgeOp('unschedule_shelves', { cls: '10', all: 'true' })).statusCode === 400, 'but not both')
+	assert((await edgeOp('unschedule_shelves', { cls: '10,x' })).statusCode === 400 && unscheduleCalls.length === 0, 'bad cls are a 400')
+	await edgeOp('unschedule_shelves', { cls: '10, 11' })
+	await edgeOp('unschedule_shelves', { all: 'true' })
+	assert(JSON.stringify(unscheduleCalls[0].slice(1)) === '["Target",[10,11]]' && unscheduleCalls[1][2] === undefined,
+		`the bot gets the CLs, or none for all: ${JSON.stringify(unscheduleCalls)}`)
 
 	logger.info(`Ran ${assertions} shelf submit assertions, ${fails} failed`)
 	return fails

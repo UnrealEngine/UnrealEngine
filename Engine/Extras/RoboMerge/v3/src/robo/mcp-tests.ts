@@ -45,14 +45,15 @@ export async function runTests(parentLogger: ContextualLogger) {
 
 	// ---- registry ----
 	testName = 'registry contents'
-	assert(MCP_TOOLS.length === 21, `expected 21 tools, got ${MCP_TOOLS.length}`)
+	assert(MCP_TOOLS.length === 23, `expected 23 tools, got ${MCP_TOOLS.length}`)
 
 	const expectedNames = [
 		'get_branches', 'get_branch', 'trace_route', 'track_change', 'preview',
 		'is_running', 'whoami', 'list_log_sources', 'get_logs', 'get_workspaces', 'verify_backout',
 		'verify_stomp', 'verify_unlock',
 		'node_op', 'edge_op', 'execute_backout',
-		'execute_stomp', 'execute_unlock', 'create_shelf', 'submit_shelf', 'submit_shelf_as'
+		'execute_stomp', 'execute_unlock', 'create_shelf', 'submit_shelf', 'submit_shelf_as',
+		'schedule_shelves', 'unschedule_shelves'
 	]
 	for (const name of expectedNames) {
 		assert(!!findTool(name), `registry missing tool "${name}"`)
@@ -71,7 +72,8 @@ export async function runTests(parentLogger: ContextualLogger) {
 
 	testName = 'registry annotations'
 	const writeTools = [
-		'node_op', 'edge_op', 'execute_backout', 'execute_stomp', 'execute_unlock', 'create_shelf', 'submit_shelf', 'submit_shelf_as'
+		'node_op', 'edge_op', 'execute_backout', 'execute_stomp', 'execute_unlock', 'create_shelf', 'submit_shelf', 'submit_shelf_as',
+		'schedule_shelves', 'unschedule_shelves'
 	]
 	for (const tool of MCP_TOOLS) {
 		const expectWrite = writeTools.includes(tool.name)
@@ -80,7 +82,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 	}
 	// Clients gate their confirmation prompts on destructiveHint, so every write tool
 	// has to declare it rather than leaving it to the default.
-	const destructive = ['edge_op', 'execute_backout', 'execute_stomp', 'execute_unlock']
+	const destructive = ['edge_op', 'execute_backout', 'execute_stomp', 'execute_unlock', 'unschedule_shelves']
 	for (const name of writeTools) {
 		assert(findTool(name)!.annotations.destructiveHint === destructive.includes(name),
 			`"${name}" destructiveHint should be ${destructive.includes(name)}`)
@@ -124,6 +126,8 @@ export async function runTests(parentLogger: ContextualLogger) {
 	assert(required('edge_op').join(',') === 'bot,node,edge,operation', 'edge_op requires bot, node, edge and operation')
 	assert(required('submit_shelf').join(',') === 'bot,node,edge,cl,shelfCl', 'submit_shelf requires bot, node, edge, cl and shelfCl')
 	assert(required('submit_shelf_as').join(',') === 'shelfCl,user', 'submit_shelf_as requires shelfCl and user')
+	assert(required('schedule_shelves').join(',') === 'bot,node,edge,shelves', 'schedule_shelves requires bot, node, edge and shelves')
+	assert(required('unschedule_shelves').join(',') === 'bot,node,edge', 'unschedule_shelves requires bot, node and edge')
 
 	// ---- mode ----
 	testName = 'mode parsing and ordering'
@@ -505,6 +509,30 @@ export async function runTests(parentLogger: ContextualLogger) {
 	const noUser = await dispatch('submit_shelf_as', {shelfCl: 9}, ctx())
 	assert(noUser.statusCode === 400 && lastCall === null, 'submit_shelf_as without user is refused before reaching IPC')
 
+	// schedule_shelves and unschedule_shelves are edge ops; the shelves list travels as JSON
+	await dispatch('schedule_shelves', {bot: 'UE5', node: 'Main', edge: 'Dev', resolvedBy: 'ART',
+		shelves: [{cl: 7, shelfCl: 9, conflict: true}, {cl: 8, shelfCl: 10}]}, ctx())
+	assert(lastCall!.msg === 'doEdgeOp', `schedule_shelves -> ${lastCall!.msg}`)
+	assert(lastCall!.args.slice(0, 4).join(',') === 'UE5,Main,Dev,schedule_shelves', 'schedule_shelves args are (bot, node, edge, operation, query)')
+	const scheduleQuery = lastCall!.args[4]
+	assert(scheduleQuery.shelves === JSON.stringify([{cl: 7, shelfCl: 9, conflict: true}, {cl: 8, shelfCl: 10}]), 'schedule_shelves sends the shelves as JSON')
+	assert(scheduleQuery.resolvedBy === 'ART' && scheduleQuery.who === 'test.user' && scheduleQuery.tags === 'fte',
+		'schedule_shelves query carries resolvedBy and the server-derived identity')
+	lastCall = null
+	assert((await dispatch('schedule_shelves', {bot: 'UE5', node: 'Main', edge: 'Dev', shelves: '[{"cl":7,"shelfCl":9}]'}, ctx())).statusCode === 400
+		&& lastCall === null, 'shelves must be a list, not a string')
+
+	await dispatch('unschedule_shelves', {bot: 'UE5', node: 'Main', edge: 'Dev', cls: [7, 8]}, ctx())
+	assert(lastCall!.args[3] === 'unschedule_shelves' && lastCall!.args[4].cls === '7,8' && !('all' in lastCall!.args[4]),
+		'unschedule_shelves sends cls as a comma-separated list')
+	await dispatch('unschedule_shelves', {bot: 'UE5', node: 'Main', edge: 'Dev', all: true}, ctx())
+	assert(lastCall!.args[4].all === 'true' && !('cls' in lastCall!.args[4]), 'unschedule_shelves sends all as "true"')
+	lastCall = null
+	assert((await dispatch('unschedule_shelves', {bot: 'UE5', node: 'Main', edge: 'Dev'}, ctx())).statusCode === 400 && lastCall === null,
+		'unschedule_shelves needs cls or all')
+	assert((await dispatch('unschedule_shelves', {bot: 'UE5', node: 'Main', edge: 'Dev', cls: [7], all: true}, ctx())).statusCode === 400 && lastCall === null,
+		'unschedule_shelves takes cls or all, not both')
+
 	await dispatch('execute_backout', {cl: 42, serverId: 'p4-main'}, ctx())
 	assert(lastCall!.msg === 'executeBackout', `execute_backout -> ${lastCall!.msg}`)
 	assert(lastCall!.args[0].cl === '42', 'backout query carries the cl as a string')
@@ -625,7 +653,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 	const list = await handleJsonRpc(
 		JSON.stringify({jsonrpc: '2.0', id: 2, method: 'tools/list', params: {}}), ctx(), 'full')
 	const listBody = JSON.parse(list.body)
-	assert(listBody.result.tools.length === 21,`tools/list returned ${listBody.result.tools.length} tools`)
+	assert(listBody.result.tools.length === 23,`tools/list returned ${listBody.result.tools.length} tools`)
 	assert(listBody.result.tools.every((t: any) => t.name && t.description && t.inputSchema),
 		'every listed tool carries name, description and inputSchema')
 
@@ -802,7 +830,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 		'an opted-out instance answers 404 before inspecting the content type')
 
 	const served = await serveMcpRequest('full', json, listReq, ctx())
-	assert(JSON.parse(served.message!).result.tools.length === 21, 'the body is parsed and dispatched')
+	assert(JSON.parse(served.message!).result.tools.length === 23, 'the body is parsed and dispatched')
 	assert(JSON.parse((await serveMcpRequest('full', json, '', ctx())).message!).error.code === -32700,
 		'an empty body is a parse error')
 

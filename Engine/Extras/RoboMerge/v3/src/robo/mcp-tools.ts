@@ -398,6 +398,56 @@ GOVERNANCE: set_last_cl is particularly dangerous as it can cause changelists to
 			additionalProperties: false
 		},
 		annotations: WRITE
+	},
+	{
+		name: 'schedule_shelves',
+		description: `Schedule shelves holding merges you prepared for changes an edge hasn't reached yet, one per change. Only for privileged callers (agents such as ART). When the edge reaches a scheduled change it takes the shelf as its merge of that change instead of integrating it, and doesn't block on a conflict: it unshelves it into its own changelist, merges any file shelved against an older revision than head up to head (resolve -am: the batch's earlier changes have landed by then), checks the shelf integrates every file of the change as submit_shelf does (unless acceptPartial), and submits it with the usual attribution. Its last CL then moves past the change as for any merge, and RoboMerge tries to delete the shelf. The description is the change's, with RoboMerge's tags as for any merge, plus "#ROBOMERGE-CONFLICT resolved by <resolvedBy>" if conflict is set and "#ROBOMERGE-FIXED by <resolvedBy>" if fixed is set. Changes with no shelf merge as usual. The edge stops where it always does: at a temporary gate, or a blockage. If a shelf can't be taken (conflicts left after the merge to head, Perforce refuses the submit, it doesn't integrate the whole change), the edge blocks on that change with the reason, and nothing after it lands until the blockage is dealt with: schedule a new shelf for the change and retry, unschedule it and retry so the change merges as usual, or skip, stomp or submit_shelf as for any blockage. Scheduling a change already scheduled replaces its shelf; scheduling adds to what is scheduled. Refused at once if the edge doesn't take shelves (disallowShelfSubmit, approval-gated or cross-server); each entry is refused if its change isn't ahead of the edge's last CL, or its shelf is missing, empty or outside the target stream. Answers with each entry's outcome. get_branch shows an edge's scheduledShelves: each is scheduled, or refused with the reason (the reason only to who scheduled it, and admins). An entry is gone once its shelf lands, its change is skipped, or the edge's last CL passes it. Scheduled shelves survive a restart.`,
+		inputSchema: {
+			type: 'object',
+			properties: {
+				bot: botArg,
+				node: {type: 'string', description: 'Source branch/node name.'},
+				edge: {type: 'string', description: 'Target edge name (the branch being merged to).'},
+				shelves: {
+					type: 'array',
+					minItems: 1,
+					description: 'One entry per change to schedule.',
+					items: {
+						type: 'object',
+						properties: {
+							cl: {...clArg, description: 'A change in the source branch, ahead of the edge\'s last CL.'},
+							shelfCl: {...clArg, description: 'The pending changelist holding its merge to the target.'},
+							conflict: {type: 'boolean', description: 'The shelf resolves a merge conflict: adds "#ROBOMERGE-CONFLICT resolved by <resolvedBy>".'},
+							fixed: {type: 'boolean', description: 'The shelf fixes what the merge broke: adds "#ROBOMERGE-FIXED by <resolvedBy>".'},
+							acceptPartial: {type: 'boolean', description: 'As for submit_shelf: the shelf is the whole merge even though it leaves files of the change out.'}
+						},
+						required: ['cl', 'shelfCl'],
+						additionalProperties: false
+					}
+				},
+				resolvedBy: {type: 'string', maxLength: 120, description: 'As for submit_shelf: your name (letters, digits, spaces and . _ - ( ) only) or Slack user mention, credited in the description. When given, you don\'t become the owner of the merges and need no Perforce user.'}
+			},
+			required: ['bot', 'node', 'edge', 'shelves'],
+			additionalProperties: false
+		},
+		annotations: WRITE
+	},
+	{
+		name: 'unschedule_shelves',
+		description: 'Drop shelves scheduled with schedule_shelves, so their changes merge as usual. Only for privileged callers. Pass cls, or all: true for every shelf scheduled on the edge. Answers with the CLs dropped. A blockage on a change whose shelf was refused stays until retried.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				bot: botArg,
+				node: {type: 'string', description: 'Source branch/node name.'},
+				edge: {type: 'string', description: 'Target edge name (the branch being merged to).'},
+				cls: {type: 'array', minItems: 1, items: clArg, description: 'The changes whose shelves to drop.'},
+				all: {type: 'boolean', description: 'true to drop every shelf scheduled on the edge.'}
+			},
+			required: ['bot', 'node', 'edge'],
+			additionalProperties: false
+		},
+		annotations: DESTRUCTIVE
 	}
 ]
 

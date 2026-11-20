@@ -28,6 +28,7 @@ import { PauseState } from './state-interfaces';
 import { newTickJournal, TickJournal } from './tick-journal';
 import { changelistFilters, combineMacros, computeTargets, descriptionParsers, filterMembership, FilterContext, ignoreUnknownTargetsFor, Membership, parseDescription, processOtherBotTargets, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
 import { checkResolvedBy, checkShelfDescription, checkShelfSubmitBlockage, shelfAsMergeDescription, shelfSubmitUnavailable } from './shelf-submit';
+import { ScheduledShelf, ScheduledShelfOutcome, ScheduledShelfRequest, ScheduleShelvesResult } from './scheduled-shelves';
 import { Status } from './status';
 import { GraphAPI } from './graph';
 import { isPopulate } from './trackchange';
@@ -1951,6 +1952,86 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	canSubmitShelf(targetBranchName: string, userTags?: string[]): boolean {
 		const targetBranch = this._getBranch(targetBranchName)
 		return !!targetBranch && !this.shelfSubmitUnavailable(targetBranch) && this.maySubmitShelf(userTags)
+	}
+
+	// schedule_shelves (IPC checks the caller is privileged): shelves a caller prepared as the edge's merges of
+	// changes it hasn't reached. Each entry is checked now, and those that pass are scheduled, replacing any shelf
+	// already scheduled for the change. As for submit_shelf, resolvedBy is credited and the caller owns the merges
+	// unless it names one.
+	async scheduleShelves(who: string, targetBranchName: string, requests: ScheduledShelfRequest[], whoEmail?: string,
+		resolvedBy?: string): Promise<ScheduleShelvesResult> {
+		const resolvedByError = resolvedBy !== undefined ? checkResolvedBy(resolvedBy) : null
+		if (resolvedByError) {
+			return { success: false, message: resolvedByError }
+		}
+		const targetBranch = this._getBranch(targetBranchName)
+		const edge = targetBranch && this.getImmediateEdge(targetBranch)
+		if (!targetBranch || !edge) {
+			return { success: false, message: `${this.fullName} has no edge to ${targetBranchName}` }
+		}
+		const unavailable = this.shelfSubmitUnavailable(targetBranch)
+		if (unavailable) {
+			return { success: false, message: unavailable }
+		}
+
+		let owner = who
+		const email = resolvedBy === undefined && (whoEmail || (who.includes('@') ? who : undefined))
+		if (email) {
+			const user = await this.p4.getUserByEmail(email)
+			if (!user) {
+				return { success: false, message: `Could not resolve ${who} (${email}) to a Perforce user`, code: 'forbidden' }
+			}
+			owner = user
+		}
+
+		const outcomes = new Map<number, ScheduledShelfOutcome>()
+		const valid: ScheduledShelf[] = []
+		for (const request of requests) {
+			const refuse = (message: string) => outcomes.set(request.cl, { cl: request.cl, shelfCl: request.shelfCl, scheduled: false, message })
+			if (request.cl <= edge.lastCl) {
+				refuse(`CL ${request.cl} is not ahead of ${targetBranch.name}'s last CL ${edge.lastCl}`)
+				continue
+			}
+			let shelf: DescribeResult | null = null
+			try {
+				shelf = await this.p4.describe(request.shelfCl, { summaryOnly: true, includeShelved: true })
+			}
+			catch (err) {
+				if (!/unknown|no such changelist/i.test(String(err))) {
+					this.nodeBotLogger.warn(sanitizeError(`schedule_shelves could not describe shelf CL ${request.shelfCl}: ${err}`))
+					refuse(`Could not read shelf CL ${request.shelfCl}`)
+					continue
+				}
+			}
+			const shelfError = checkShelfDescription(shelf, request.shelfCl, targetBranch.rootPath)
+			if (shelfError) {
+				refuse(shelfError)
+				continue
+			}
+			// requestedBy is the caller as signed in, so status shows it why an entry was refused
+			valid.push({ ...request, resolvedBy: resolvedBy || owner, requestedBy: who, ...(resolvedBy ? {} : { owner }) })
+		}
+		// the edge checks its last CL again, as it may have moved during the describes
+		for (const outcome of edge.scheduleShelves(valid)) {
+			outcomes.set(outcome.cl, outcome)
+		}
+
+		const entries = requests.map(request => outcomes.get(request.cl)!)
+		const scheduledCount = entries.filter(entry => entry.scheduled).length
+		this.nodeBotLogger.info(`schedule_shelves by ${who}${resolvedBy ? ` for ${resolvedBy}` : ''} to ${targetBranch.name}: ` +
+			entries.map(entry => `CL ${entry.cl} shelf ${entry.shelfCl} ${entry.scheduled ? (entry.replaced ? 'replaced' : 'scheduled') : 'refused'}`).join(', '))
+		return { success: true, message: `Scheduled ${scheduledCount} of ${entries.length} shelves on ${this.branch.name} -> ${targetBranch.name}`, entries }
+	}
+
+	// unschedule_shelves: drops the shelves scheduled for cls on the edge to targetBranchName, or all of them
+	unscheduleShelves(who: string, targetBranchName: string, cls?: number[]): OperationResult & { cls?: number[] } {
+		const edge = this.getImmediateEdge(targetBranchName)
+		if (!edge) {
+			return { success: false, message: `${this.fullName} has no edge to ${targetBranchName}` }
+		}
+		const dropped = edge.unscheduleShelves(cls)
+		this.nodeBotLogger.info(`unschedule_shelves by ${who} to ${edge.targetBranch.name}: ${dropped.length > 0 ? `dropped CL(s) ${dropped.join(', ')}` : 'nothing to drop'}`)
+		return { success: true, message: `Dropped ${dropped.length} scheduled shelves on ${this.branch.name} -> ${edge.targetBranch.name}`, cls: dropped }
 	}
 
 	// requester: told by DM (or email) if it failed, even when an automated resolver is named,
