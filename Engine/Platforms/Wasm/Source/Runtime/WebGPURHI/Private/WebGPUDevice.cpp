@@ -2122,14 +2122,24 @@ void FWebGPUDynamicRHI::Init()
 	GSupportsShaderFramebufferFetch = false;
 	GSupportsDepthBoundsTest = false;
 	// RQT_AbsoluteTime on timestamp query sets (WebGPUQueries.cpp) on the desktop tier. Without the device's timestamp-query
-	// feature those queries return CPU time. The mobile tier does not report them yet: the engine's users of the flag (the GPU
-	// benchmark) then draw with shaders compiled for SM5 feature levels only, which the mobile tier's shader platform has not
+	// feature those queries return CPU time. The mobile tiers do not report them: the flag's engine user that draws
+	// (RendererGPUBenchmark, Scalability's benchmark) runs its shaders only when the flag is set, and those are compiled for SM5
+	// feature levels only, which the mobile tiers' shader platforms have not. The flag does not time frames on this RHI: the
+	// GPU frame time (stat unit's GPU Time, dynamic resolution) is the pass timing, on every tier (r.WebGPU.GPUFrameTime)
 	const bool bDesktopTier = GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5;
 	GSupportsTimestampRenderQueries = GDeviceHasTimestampQuery && bDesktopTier;
 	UE_LOGF(LogWebGPU, Display, "WebGPU timestamp queries: %ls", GSupportsTimestampRenderQueries
 		? TEXT("on (timestamp-query; browsers may quantize the values)")
 		: !GDeviceHasTimestampQuery ? TEXT("off: the adapter has no timestamp-query feature, so the engine's timestamp queries return CPU time")
-		: TEXT("off on the mobile tier (the GPU benchmark's shaders are SM5 only), so the engine's timestamp queries return CPU time"));
+		: TEXT("off on the mobile tier (the GPU benchmark's shaders are SM5 only), so the engine's RQT_AbsoluteTime queries return CPU time"));
+	{
+		const IConsoleVariable* GPUFrameTime = IConsoleManager::Get().FindConsoleVariable(TEXT("r.WebGPU.GPUFrameTime"));
+		const bool bFrameTime = GPUFrameTime && GPUFrameTime->GetInt() > 0;
+		UE_LOGF(LogWebGPU, Display, "WebGPU GPU frame time: %ls", !GDeviceHasTimestampQuery
+			? TEXT("none (no timestamp-query feature): stat unit's GPU Time stays blank")
+			: bFrameTime ? TEXT("from pass timestamps (r.WebGPU.GPUFrameTime=1): stat unit's GPU Time")
+			: TEXT("off (r.WebGPU.GPUFrameTime=0): only with -WebGPUGPUTime or dynamic resolution"));
+	}
 	// Raster into volume slices on the desktop tier. WebGPU has neither geometry shaders nor a vertex-shader layer output (DDPI
 	// bSupportsVertexShaderLayer=false): a pass into every slice of a volume runs each draw once per depth slice instead
 	// (FVolumePass, WebGPUCommands.cpp), and SP_WEBGPU_SM5 compiles the volume slice shaders for it (WriteToSliceMainVS and

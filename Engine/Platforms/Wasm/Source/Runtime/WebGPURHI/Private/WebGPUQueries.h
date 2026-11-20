@@ -46,7 +46,8 @@ namespace UE::WebGPU
 	void OnFramePresented(uint64 Frame);
 
 	/**
-	 * -WebGPUGPUTime keeps the pass timestamps on without the WEBGPU_GPU line; it or r.DynamicRes.OperationMode above 0 requests a GPU frame time.
+	 * -WebGPUGPUTime keeps the pass timestamps on without the WEBGPU_GPU line; it, r.WebGPU.GPUFrameTime (1 by default, every tier) or
+	 * r.DynamicRes.OperationMode above 0 requests a GPU frame time (it does not depend on GSupportsTimestampRenderQueries).
 	 * LastGPUFrameMs gives the value last published: the time covered by the usable passes read back for one frame (overlapping spans count once; 0 if
 	 * sets were read back and none of their passes is usable; the dynamic resolution heuristic's estimate is then infinite, which sends it towards its
 	 * upper limit). A frame publishes when the first readback of a later frame closes it while a GPU frame time is requested, unless one of its
@@ -61,7 +62,7 @@ namespace UE::WebGPU
 
 	/**
 	 * The engine's timestamp queries (RQT_AbsoluteTime; GSupportsTimestampRenderQueries is set on the desktop tier when the
-	 * device has the timestamp-query feature, WebGPUDevice.cpp). WebGPU writes timestamps only at pass boundaries: a query ended outside a render pass is an
+	 * device has the timestamp-query feature, WebGPUDevice.cpp; the GPU frame time above does not use them). WebGPU writes timestamps only at pass boundaries: a query ended outside a render pass is an
 	 * empty compute pass that writes its beginning timestamp, and one ended inside a render pass takes the timestamp written
 	 * right after that pass. Each submission's timestamps are resolved before the submit and read back with an async map, as
 	 * for the occlusion queries; the values (nanoseconds) land in the queries in microseconds, the engine's unit.
