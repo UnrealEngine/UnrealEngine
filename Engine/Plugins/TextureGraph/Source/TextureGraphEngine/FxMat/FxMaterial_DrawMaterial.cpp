@@ -150,6 +150,11 @@ bool FxMaterial_DrawMaterialBase::ValidateMaterialShaderMap(UMaterial * InMateri
 
 	bool IsSupported = true;
 
+	if (!PixelShader.IsValid())
+	{
+		UE_LOGF(LogTexture, Warning, "Material [%ls]: Has no TextureGraph shaders (unsupported material domain)", *InMaterial->GetName());
+		IsSupported = false;
+	}
 	if (NeedSceneTextures)
 	{
 		UE_LOGF(LogTexture, Warning, "Material [%ls]: Require the <SceneTexturesStructs> which is not supported by the TextureGraph pipeline", *InMaterial->GetName());
