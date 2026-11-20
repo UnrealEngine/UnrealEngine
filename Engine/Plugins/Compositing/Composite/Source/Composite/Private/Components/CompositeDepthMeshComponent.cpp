@@ -453,7 +453,8 @@ FBoxSphereBounds UCompositeDepthMeshComponent::CalcBounds(const FTransform& Loca
 
 void UCompositeDepthMeshComponent::SetDepthTexture(UTexture* InValue)
 {
-	if (DepthTexture != InValue)
+	// Property writes can bypass this setter. Validate the processed source as well as the current property.
+	if (DepthTexture != InValue || (ProcessedDepthTexture && (!InValue || ProcessedSourceTexture.Get() != InValue)))
 	{
 		DepthTexture = InValue;
 		ResetDepthProcessing();

@@ -3,14 +3,16 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "CompositeDistortionLUTCache.h"
 #include "Math/Float16Color.h"
 #include "Passes/CompositePassDistortion.h"
 #include "RenderGraphUtils.h"
 #include "RHIGPUReadback.h"
+#include "SystemTextures.h"
 #include "Tests/CompositeTestHelpers.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCompositeDepthDistortionTest, "Composite.UnitTests.DepthDistortionMissingCalibration",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
 
 bool FCompositeDepthDistortionTest::RunTest(const FString& Parameters)
 {
@@ -81,6 +83,60 @@ bool FCompositeDepthDistortionTest::RunTest(const FString& Parameters)
 		{
 			TestTrue(TEXT("Missing calibration preserves numeric depth and all auxiliary channels"), Results[Index].Equals(Expected[Index], 0.00001f));
 		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCompositeDistortionLUTCacheTest, "Composite.UnitTests.DistortionLUTCache",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FCompositeDistortionLUTCacheTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Composite::Private;
+	using namespace UE::Composite::Tests;
+
+	int32 GenerationCount = 0;
+	int32 MissingCalibrationCount = 0;
+	FCompositeTestView View;
+	for (int32 GraphIndex = 0; GraphIndex < 2; ++GraphIndex)
+	{
+		bool bReusedLUT = false;
+		bool bSeparateCamera = false;
+		bool bMissingCalibration = false;
+		DispatchAndWait(View.Get(), [&](FRDGBuilder& GraphBuilder, const FSceneView&)
+		{
+			auto& Cache = GraphBuilder.Blackboard.GetOrCreate<FDistortionLUTCache>();
+			auto CreateLUT = [&]
+			{
+				++GenerationCount;
+				FLensDistortionLUT LUT;
+				LUT.DistortingDisplacementTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
+				LUT.UndistortingDisplacementTexture = LUT.DistortingDisplacementTexture;
+				LUT.DistortionOverscan = float(GenerationCount);
+				return LUT;
+			};
+			const FLensDistortionLUT First = Cache.GetOrCreate(1, CreateLUT);
+			const FLensDistortionLUT Repeated = Cache.GetOrCreate(1, CreateLUT);
+			bReusedLUT = First.IsEnabled() && Repeated.IsEnabled()
+				&& First.DistortingDisplacementTexture == Repeated.DistortingDisplacementTexture
+				&& First.UndistortingDisplacementTexture == Repeated.UndistortingDisplacementTexture
+				&& First.DistortionOverscan == Repeated.DistortionOverscan;
+			const FLensDistortionLUT OtherCamera = Cache.GetOrCreate(2, CreateLUT);
+			bSeparateCamera = OtherCamera.DistortionOverscan != First.DistortionOverscan;
+			auto MissingCalibration = [&]
+			{
+				++MissingCalibrationCount;
+				return FLensDistortionLUT{};
+			};
+			const FLensDistortionLUT Missing = Cache.GetOrCreate(3, MissingCalibration);
+			const FLensDistortionLUT RepeatedMissing = Cache.GetOrCreate(3, MissingCalibration);
+			bMissingCalibration = !Missing.IsEnabled() && !RepeatedMissing.IsEnabled();
+		});
+		TestTrue(TEXT("Passes for the same camera share the complete LUT"), bReusedLUT);
+		TestTrue(TEXT("Different source cameras have separate cache entries"), bSeparateCamera);
+		TestTrue(TEXT("Missing calibration stays disabled"), bMissingCalibration);
+		TestEqual(TEXT("Each graph generates each camera LUT once"), GenerationCount, 2 * (GraphIndex + 1));
+		TestEqual(TEXT("Each graph looks up missing calibration once"), MissingCalibrationCount, GraphIndex + 1);
 	}
 	return true;
 }

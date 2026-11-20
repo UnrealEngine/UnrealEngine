@@ -355,6 +355,48 @@ TEST_CLASS_WITH_FLAGS(FCompositeDepthProcessingTests, "Composite.UnitTests.Depth
 		ASSERT_THAT(IsTrue(GetBoundTexture() != Media && GetBoundTexture() != Source));
 	}
 
+	TEST_METHOD(SetterReconcilesDirectSourceWritesWithoutDiscardingUnchangedProcessing)
+	{
+		AddMaterialPass();
+		FCompositeTraversalContext Context;
+		FSceneRenderingBulkObjectAllocator Allocator;
+		Mesh->AddPreprocessingPasses(Context, Allocator);
+		UTexture* Processed = GetBoundTexture();
+		ASSERT_THAT(IsNotNull(Processed));
+		ASSERT_THAT(IsTrue(Processed != Source));
+		Mesh->SetDepthTexture(Source);
+		ASSERT_THAT(AreEqual(Processed, GetBoundTexture()));
+
+		FObjectProperty* Property = FindFProperty<FObjectProperty>(Mesh->GetClass(), TEXT("DepthTexture"));
+		ASSERT_THAT(IsNotNull(Property));
+		UMediaTexture* Replacement = NewObject<UMediaTexture>(Mesh);
+		Property->SetObjectPropertyValue_InContainer(Mesh, Replacement);
+		Mesh->SetDepthTexture(Replacement);
+		ASSERT_THAT(AreEqual(static_cast<UTexture*>(Replacement), GetBoundTexture()));
+
+		for (bool bInvalidateSource : { false, true })
+		{
+			Mesh->SetDepthTexture(Source);
+			FCompositeTraversalContext NextContext;
+			Mesh->AddPreprocessingPasses(NextContext, Allocator);
+			Processed = GetBoundTexture();
+			ASSERT_THAT(IsNotNull(Processed));
+			ASSERT_THAT(IsTrue(Processed != Source));
+			Property->SetObjectPropertyValue_InContainer(Mesh, nullptr);
+			if (bInvalidateSource)
+			{
+				// An expired source weak pointer must not compare equal to a direct null property write.
+				TWeakObjectPtr<UTexture> WeakSource = Source;
+				Source->MarkAsGarbage();
+				ASSERT_THAT(IsNull(WeakSource.Get()));
+			}
+			Mesh->SetDepthTexture(nullptr);
+			ASSERT_THAT(IsNull(Mesh->GetDepthTexture()));
+			ASSERT_THAT(IsNotNull(GetBoundTexture()));
+			ASSERT_THAT(IsTrue(GetBoundTexture() != Processed && GetBoundTexture() != Source));
+		}
+	}
+
 	TEST_METHOD(ActorGatherIncludesDepthWithSSRAndResetsWhenLayersDisappear)
 	{
 		AddMaterialPass();

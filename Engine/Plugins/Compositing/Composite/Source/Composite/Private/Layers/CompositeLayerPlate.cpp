@@ -74,13 +74,40 @@ namespace UE
 
 					if (!InPostEditMeshes.Contains(PreEditMesh))
 					{
+						// Resolve each callback owner's primitive selection once, not once per component.
+						TMap<const UCompositeLayerPlate*, TSet<UPrimitiveComponent*>> CallbackPrimitives;
 						for (UActorComponent* Component : PreEditMesh->GetComponents())
 						{
 							UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component);
 
 							if (IsValid(PrimitiveComponent))
 							{
-								PrimitiveComponent->RemoveUserDataOfClass(UCompositeAssetUserData::StaticClass());
+								if (const UCompositeAssetUserData* AssetUserData = PrimitiveComponent->GetAssetUserData<UCompositeAssetUserData>())
+								{
+									// Preserve another active owner's callback, but discard bindings to removed plates or meshes.
+									const UCompositeLayerPlate* CallbackPlate = Cast<UCompositeLayerPlate>(AssetUserData->OnPostEditChangeOwner.GetUObject());
+									bool bHasOtherOwner = false;
+									if (IsValid(CallbackPlate) && CallbackPlate != DepartingPlate)
+									{
+										const TSet<UPrimitiveComponent*>* OwnedPrimitives = CallbackPrimitives.Find(CallbackPlate);
+										if (!OwnedPrimitives)
+										{
+											TSet<UPrimitiveComponent*>& CachedPrimitives = CallbackPrimitives.Add(CallbackPlate);
+											const ACompositeActor* CallbackActor = CallbackPlate->GetTypedOuter<ACompositeActor>();
+											if (IsValid(CallbackActor) && CallbackPlate->GetIsEnabled() && CallbackActor->IsRendering()
+												&& CallbackActor->GetCompositeLayers().Contains(CallbackPlate))
+											{
+												CachedPrimitives.Append(CallbackPlate->GetPrimitivesForActor(PreEditMesh));
+											}
+											OwnedPrimitives = &CachedPrimitives;
+										}
+										bHasOtherOwner = OwnedPrimitives->Contains(PrimitiveComponent);
+									}
+									if (!bHasOtherOwner)
+									{
+										PrimitiveComponent->RemoveUserDataOfClass(UCompositeAssetUserData::StaticClass());
+									}
+								}
 								UCompositeMaterialOverrideAssetUserData::RestoreMaterials(*PrimitiveComponent, DepartingPlate);
 
 								if (bInControlMeshVisibility)
@@ -436,15 +463,28 @@ bool UCompositeLayerPlate::RefreshCompositeMeshActors(TConstArrayView<TSoftObjec
 	TryRegisterCompositePrimitives(GetPrimitives());
 	UpdateCompositeMeshes();
 
-	// Tick only reconciles rendering-state transitions. A plate that belongs to its actor but is not rendering on this
-	// client (disabled, or the actor's VP role is inactive here) must apply its deactivated state to newly assigned
-	// meshes now, or they stay visible until the next activation. Plates outside an actor keep release semantics.
-	if (!IsRendering())
+	// A mesh added to an already-rendering plate may have been hidden by an inactive plate.
+	// Only show newly added meshes: editing the list is not an activation and must preserve retained visibility.
+	// Plates outside an actor keep release semantics.
+	const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	if (IsValid(CompositeActor) && CompositeActor->GetCompositeLayers().Contains(this))
 	{
-		const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
-		if (IsValid(CompositeActor) && CompositeActor->GetCompositeLayers().Contains(this))
+		if (!IsRendering())
 		{
 			PropagateStateChange(ECompositeStateChangeType::Deactivate, GetWorld());
+		}
+		else if (bControlMeshVisibility)
+		{
+			for (const TSoftObjectPtr<AActor>& MeshActor : CompositeMeshes)
+			{
+				if (!PreviousMeshes.Contains(MeshActor))
+				{
+					for (UPrimitiveComponent* Primitive : GetPrimitivesForActor(MeshActor))
+					{
+						UE::Composite::Private::SetCompositeMeshVisibility(*Primitive, true);
+					}
+				}
+			}
 		}
 	}
 
@@ -1245,8 +1285,20 @@ void UCompositeLayerPlate::TryRegisterCompositePrimitives(const TArray<UPrimitiv
 
 void UCompositeLayerPlate::UnregisterCompositePrimitives(const TArray<UPrimitiveComponent*>& InPrimitives, const UWorld* SourceWorld) const
 {	
-	// Explicitely disable holdout since the subsystem below is only used in ECompositePlateMode::CompositeMesh. 
-	for (UPrimitiveComponent* Primitive : InPrimitives)
+	// Property edits unregister the old list before updating it. An inactive plate must not clear another
+	// rendering Composite's holdout or custom-render-pass registration during that intermediate step.
+	// A rendering plate must still clear its own state, even if another actor also references the mesh.
+	const TSet<UPrimitiveComponent*> PrimitivesUsedByOtherActors = IsRendering()
+		? TSet<UPrimitiveComponent*>()
+		: GetPrimitivesUsedByOtherActors();
+	const TArray<UPrimitiveComponent*> PrimitivesToUnregister = InPrimitives.FilterByPredicate(
+		[&PrimitivesUsedByOtherActors](UPrimitiveComponent* Primitive)
+		{
+			return !PrimitivesUsedByOtherActors.Contains(Primitive);
+		});
+
+	// Explicitly disable holdout since the subsystem below is only used in ECompositePlateMode::CompositeMesh.
+	for (UPrimitiveComponent* Primitive : PrimitivesToUnregister)
 	{
 		if (Primitive && Primitive->bHoldout)
 		{
@@ -1259,7 +1311,7 @@ void UCompositeLayerPlate::UnregisterCompositePrimitives(const TArray<UPrimitive
 	UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(SourceWorld ? SourceWorld : GetWorld());
 	if (IsValid(Subsystem))
 	{
-		Subsystem->UnregisterPrimitives(InPrimitives, ECompositeCoreHoldoutManagement::None);
+		Subsystem->UnregisterPrimitives(PrimitivesToUnregister, ECompositeCoreHoldoutManagement::None);
 	}
 }
 

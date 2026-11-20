@@ -7,6 +7,7 @@
 #include "CameraCalibrationSubsystem.h"
 #include "CameraCalibrationTypes.h"
 #include "CompositeActor.h"
+#include "CompositeDistortionLUTCache.h"
 #include "CompositeModule.h"
 #include "LensDistortionSceneViewExtension.h"
 #include "ScreenPass.h"
@@ -118,7 +119,16 @@ public:
 				}
 			}
 
-			return LensDistortionSVE->RenderViewDistortionLUT(GraphBuilder, SourceCameraActorId.GetValue(), OutLUT);
+			// Another view may trigger preprocessing first. Generate this camera's LUT only once in the graph,
+			// not once per distortion pass or depth mesh.
+			auto& Cache = GraphBuilder.Blackboard.GetOrCreate<UE::Composite::Private::FDistortionLUTCache>();
+			OutLUT = Cache.GetOrCreate(SourceCameraActorId.GetValue(), [&]
+			{
+				FLensDistortionLUT LUT;
+				LensDistortionSVE->RenderViewDistortionLUT(GraphBuilder, SourceCameraActorId.GetValue(), LUT);
+				return LUT;
+			});
+			return OutLUT.IsEnabled();
 		};
 
 		const bool bUseSourceCamera = bDepthProcessing || SourceRenderingMode.IsSet();
