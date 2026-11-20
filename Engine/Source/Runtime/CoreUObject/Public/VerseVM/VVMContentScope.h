@@ -113,6 +113,7 @@ public:
 	static UE_API void OnInactive(TFunction<void()>&& Callback);
 
 	static UE_API bool EnforceExecutionTimeForActiveContentScope();
+	static UE_API void SwapRaiseRuntimeErrorOnExecutionTimeLimit(bool& InOutRaiseRuntimeErrorOnExecutionTimeLimit);
 
 private:
 	static UE_API FContentScopeGuard*& GetActiveScopeGuard();

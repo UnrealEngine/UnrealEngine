@@ -2,6 +2,7 @@
 
 #include "TestPredicts.h"
 #include "VerseTestScriptCmd.TestPredictsClientErrorReport.gen.ipp"
+#include "VerseTestScriptCmd.TestPredictsClientExecution.gen.ipp"
 #include "VerseTestScriptCmd.TestPredictsManagedObjects.func_listener_test_class.gen.ipp"
 #include "VerseTestScriptCmd.TestPredictsManagedObjects.gen.ipp"
 #include "VerseTestScriptCmd.TestPredictsManagedObjects.managed_with_net_relevancy.gen.ipp"
@@ -20,6 +21,7 @@
 #include "VerseTestScriptCmd.TestPredictsPredictedBool.predicted_bool_test_class.gen.ipp"
 
 #include "AutoRTFM.h"
+#include "HAL/PlatformProcess.h"
 #include "IVersePredictsModule.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -990,6 +992,17 @@ TOptional<verse::string> GetLastRuntimeErrorDiagnosticName()
     }
 
     return verse::string{FString{Verse::GetRuntimeDiagnosticInfo(ReportedRuntimeErrors.LastDiagnostic).Name}};
+}
+}
+
+namespace TestPredictsClientExecution {
+void WaitInClientExecution(double Seconds)
+{
+    AutoRTFM::Open([Seconds]
+    {
+        check(VersePredicts().IsRunningInClientPredictsContext());
+        FPlatformProcess::SleepNoStats(static_cast<float>(Seconds));
+    });
 }
 }
 

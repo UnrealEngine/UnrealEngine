@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "VerseVM/VVMContentScope.h"
+#include "Blueprint/BlueprintExceptionInfo.h"
+#include "Internationalization/Internationalization.h"
 #include "Logging/LogMacros.h"
 #include "Misc/StringBuilder.h"
 #include "UObject/Package.h"
+#include "UObject/Script.h"
 #include "UObject/ScriptTimeLimiter.h"
 #include "UObject/Stack.h"
 #include "VerseVM/VVMInstantiationContext.h"
@@ -98,6 +101,12 @@ void FContentScopeGuard::OnInactive(TFunction<void()>&& Callback)
 	}
 }
 
+static bool& GetTLSRaiseRuntimeErrorOnExecutionTimeLimit()
+{
+	thread_local bool bRaiseRuntimeErrorOnExecutionTimeLimit = true;
+	return bRaiseRuntimeErrorOnExecutionTimeLimit;
+}
+
 bool FContentScopeGuard::EnforceExecutionTimeForActiveContentScope()
 {
 	if (FContentScopeGuard* ActiveScopeGuard = GetActiveScopeGuard())
@@ -105,6 +114,11 @@ bool FContentScopeGuard::EnforceExecutionTimeForActiveContentScope()
 		return ActiveScopeGuard->EnforceExecutionTime();
 	}
 	return true;
+}
+
+void FContentScopeGuard::SwapRaiseRuntimeErrorOnExecutionTimeLimit(bool& InOutRaiseRuntimeErrorOnExecutionTimeLimit)
+{
+	Swap(GetTLSRaiseRuntimeErrorOnExecutionTimeLimit(), InOutRaiseRuntimeErrorOnExecutionTimeLimit);
 }
 
 FContentScopeGuard*& FContentScopeGuard::GetActiveScopeGuard()
@@ -134,6 +148,18 @@ bool FContentScopeGuard::EnforceExecutionTime()
 	// If we already have terminated the current content scope, don't bother checking further or raising new errors.
 	if (!ContentScope->WasTerminated() && UE::FScriptTimeLimiter::Get().HasExceededTimeLimit())
 	{
+		if (!GetTLSRaiseRuntimeErrorOnExecutionTimeLimit())
+		{
+			if (FFrame* Frame = FFrame::GetThreadLocalTopStackFrame())
+			{
+				FBlueprintExceptionInfo TimeoutExceptionInfo(
+					EBlueprintExceptionType::InfiniteLoop,
+					NSLOCTEXT("ScriptCore", "TimedOut", "Computation timed out - see log for stack trace"));
+				FBlueprintCoreDelegates::ThrowScriptException(Frame->Object, *Frame, TimeoutExceptionInfo);
+			}
+			return false;
+		}
+
 		RAISE_VERSE_RUNTIME_ERROR_FORMAT(
 			Verse::ERuntimeDiagnostic::ErrRuntime_ComputationLimitExceeded,
 			TEXT("Script (%s) has exceeded its maximum running time. Possible infinite loop or excessive computation."),

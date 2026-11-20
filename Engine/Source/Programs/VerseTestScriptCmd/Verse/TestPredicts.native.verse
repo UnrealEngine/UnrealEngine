@@ -161,6 +161,9 @@ TestPredictsNativeCompatibility<public> := module:
     # Fails if no runtime error was reported since the last reset.
     GetLastRuntimeErrorDiagnosticName<public><native>()<transacts><decides>:string
 
+TestPredictsClientExecution<public> := module:
+    WaitInClientExecution<public><native>(Seconds:float)<predicts>:void
+
 TestPredictsClientErrorReport<public> := module:
     ResetClientErrorReport<public><native>()<transacts>:void
 

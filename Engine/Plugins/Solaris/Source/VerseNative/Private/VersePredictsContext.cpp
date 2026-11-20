@@ -7,6 +7,7 @@
 #include "UObject/Script.h"
 #include "UObject/ScriptTimeLimiter.h"
 #include "VerseNativeCVars.h"
+#include "VerseVM/VVMContentScope.h"
 #include "VerseVM/VVMVerseHangDetection.h"
 #endif
 
@@ -69,6 +70,9 @@ FScopedClientPredictsContext::FBudgetSave FScopedClientPredictsContext::ApplyBud
 	Saved.MaxLoopIterations = Verse::CVarPredictsClientCallMaxLoopIterations.GetValueOnAnyThread();
 	FBlueprintCoreDelegates::SwapScriptMaximumLoopIterations(Saved.MaxLoopIterations);
 
+	Saved.bRaiseRuntimeErrorOnExecutionTimeLimit = false;
+	FContentScopeGuard::SwapRaiseRuntimeErrorOnExecutionTimeLimit(Saved.bRaiseRuntimeErrorOnExecutionTimeLimit);
+
 #if DO_BLUEPRINT_GUARD
 	FBlueprintContextTracker::Get().ResetRunaway();
 #endif
@@ -87,6 +91,7 @@ double FScopedClientPredictsContext::RestoreBudget(FBudgetSave& Saved)
 	UE::FScriptTimeLimiter::Get().SwapTimerState(Saved.StartingTime, Saved.TotalOverheadTime);
 	VerseHangDetection::SwapVerseHangThreshold(Saved.HangDetectionThresholdSeconds);
 	FBlueprintCoreDelegates::SwapScriptMaximumLoopIterations(Saved.MaxLoopIterations);
+	FContentScopeGuard::SwapRaiseRuntimeErrorOnExecutionTimeLimit(Saved.bRaiseRuntimeErrorOnExecutionTimeLimit);
 
 	const double OverheadTime = VerseHangDetection::ShouldExcludeOverhead() ? Saved.TotalOverheadTime : 0.0;
 	return EndTime - Saved.StartingTime - OverheadTime;

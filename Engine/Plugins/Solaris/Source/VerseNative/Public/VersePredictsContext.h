@@ -87,6 +87,7 @@ private:
 		double TotalOverheadTime = 0.0;
 		float HangDetectionThresholdSeconds = 0.0f;
 		int32 MaxLoopIterations = 0;
+		bool bRaiseRuntimeErrorOnExecutionTimeLimit = false;
 	};
 
 	static FBudgetSave ApplyBudget(double RemainingBudgetSeconds);
