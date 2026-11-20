@@ -794,11 +794,6 @@ public:
 	[[nodiscard]] COREUOBJECT_API UE::Core::FWeakVersePath GetCommittedPath(const int32 Index) const;
 
 private:
-	friend class UVersePathRegistryEditorOnlyData;
-
-	/** Registers the loaded paths, plus editor only sidecar paths, if any. */
-	void RegisterLoadedPackagePaths();
-
 	[[nodiscard]] bool IsBuiltinsPayload() const;
 
 	FRegistryBuilder Builder;
@@ -807,8 +802,9 @@ private:
 	TObjectPtr<UVersePathRegistryPayload> BuiltinsPayload;
 
 #if WITH_EDITORONLY_DATA
-	// Editor-optional sidecar carrying the stripped paths. Cooks filter this editor-only reference out of the runtime
-	// package, so a loaded sidecar sets it from its own Serialize. The reference keeps the sidecar alive once set.
+	// Editor-only sub-object carrying the stripped Kind::Data delta. It is stripped from client/server cooks (it overrides
+	// NeedsLoadForClient/Server to return false) and kept inline for editor-allowing cooks (CookedEditor). This reference is
+	// not relied upon at load time (it does not reliably restore for cooked data); the delta is recovered by outer instead.
 	UPROPERTY()
 	TObjectPtr<UVersePathRegistryEditorOnlyData> EditorOnlyData;
 #endif
@@ -820,19 +816,25 @@ private:
 * while the runtime payload keeps only data needed for access checks. FVersePathStorage indices are from
 * the full pre-strip index space, so a stripped index resolves here via the owning payload's CommittedIndices clear-rank (see GetStrippedPath).
 *
-* This is an editor-optional object. An -editoroptional cook writes it to the package's optional (.o) segment, which only
-* a cooked editor with -editoroptional loads. Client/server runtimes never see it. The runtime payload
-* holds no cooked reference to it, as a runtime object may not reference an optional one (SavePackage's PackageHarvester
-* rejects that), so on load it hands itself to its outer payload from its Serialize. The payload registers both once
-* every export of the package has serialized.
+* This is editor-only data, not an editor-optional (.o) object. It overrides NeedsLoadForClient/NeedsLoadForServer to return
+* false, which marks it implicitly editor-only: a client/server cook strips it (on every harvest path, including preload
+* dependencies), while an editor-allowing cook (CookedEditor) keeps it inline in the package.
+* It is deliberately not UCLASS(Optional) since a runtime object (the payload, needed for client/server) may not reference an
+* optional object, so the editor-optional realm cannot carry a delta that the runtime payload points at (SavePackage's
+* PackageHarvester rejects a non-optional -> optional reference).
 */
-UCLASS(Optional, Within=VersePathRegistryPayload, MinimalAPI, notplaceable, hidedropdown, noteditinlinenew)
+UCLASS(Within=VersePathRegistryPayload, MinimalAPI, notplaceable, hidedropdown, noteditinlinenew)
 class UVersePathRegistryEditorOnlyData : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
+
+	// Marks this delta as not needed by client/server runtimes so cooks for those targets strip it regardless of how it is
+	// referenced. -editoroptional cooks (CookedEditor) still keeps it.
+	virtual bool NeedsLoadForClient() const override { return false; }
+	virtual bool NeedsLoadForServer() const override { return false; }
 
 #if WITH_EDITORONLY_DATA
 	/** Snapshots the Kind::Data descriptors from a full builder at save time, in registration (== clear-bit) order. */
