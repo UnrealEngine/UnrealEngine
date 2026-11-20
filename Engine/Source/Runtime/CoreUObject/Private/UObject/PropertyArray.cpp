@@ -2,6 +2,7 @@
 
 #include "UObject/UnrealType.h"
 
+#include "HAL/IConsoleManager.h"
 #include "Misc/ScopeExit.h"
 #include "Templates/Greater.h"
 #include "UObject/LinkerLoad.h"
@@ -139,6 +140,15 @@ bool FArrayProperty::Identical(TNotNull<const void*> A, const void* B, uint32 Po
 	}
 
 	return true;
+}
+
+namespace UE::ArrayProperty::Private
+{
+	static bool bBulkSerializeTaggedNumericArrays = true;
+	static FAutoConsoleVariableRef CVarBulkSerializeTaggedNumericArrays(
+		TEXT("Serialization.BulkTaggedNumericArrays"),
+		bBulkSerializeTaggedNumericArrays,
+		TEXT("If true, tagged property serialization reads and writes arrays of numeric properties in one call instead of one per element. The bytes are the same either way."));
 }
 
 static bool CanBulkSerialize(FProperty* Property)
@@ -905,6 +915,28 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
 			}
 		}
 	#endif
+	}
+
+	if (UE::ArrayProperty::Private::bBulkSerializeTaggedNumericArrays)
+	{
+		// The element count was serialized by EnterArray above (and the inner tag, for old struct arrays): nothing else to serialize
+		if (ElementCount == 0)
+		{
+			return;
+		}
+
+		// As in the unversioned branch above: numeric elements are serialized as Slot << Value, which for a binary archive that does not swap
+		// bytes is the same as one block. When loading, the array was sized to the element count above.
+		// A custom property list selects which elements are serialized, so it keeps the per-element loop below.
+		if (CanBulkSerialize(Inner)
+			&& !bIsTextFormat
+			&& !UnderlyingArchive.ArUseCustomPropertyList
+			&& (UnderlyingArchive.IsLoading() || UnderlyingArchive.IsSaving())
+			&& !UnderlyingArchive.IsByteSwapping())
+		{
+			UnderlyingArchive.Serialize(ArrayHelper.GetRawPtr(), static_cast<int64>(ElementCount) * Inner->GetElementSize());
+			return;
+		}
 	}
 
 	// need to know how much data this call to SerializeItem consumes, so mark where we are
