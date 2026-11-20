@@ -23,6 +23,7 @@ void VSuspension::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(FailureContext, TEXT("FailureContext"));
 	Visitor.Visit(Task, TEXT("Task"));
+	Visitor.Visit(BatchedRefs, TEXT("BatchedRefs"));
 	Visitor.Visit(Next, TEXT("Next"));
 
 #if WITH_EDITORONLY_DATA
@@ -31,10 +32,11 @@ void VSuspension::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(CurrentOuter, TEXT("CurrentOuter"));
 }
 
-VSuspension::VSuspension(FAllocationContext Context, VEmergentType* EmergentType, VFailureContext* FailureContext, VTask* Task)
+VSuspension::VSuspension(FAllocationContext Context, VEmergentType* EmergentType, VFailureContext* FailureContext, VTask* Task, VBatchedRefs* BatchedRefs)
 	: VCell(Context, EmergentType)
 	, FailureContext(Context, FailureContext)
 	, Task(Context, Task)
+	, BatchedRefs(Context, BatchedRefs)
 #if WITH_EDITORONLY_DATA
 	, CurrentPackage(Context, Context.GetCurrentPackage())
 #endif

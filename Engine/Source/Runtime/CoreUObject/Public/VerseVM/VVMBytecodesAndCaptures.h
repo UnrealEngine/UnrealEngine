@@ -82,6 +82,21 @@ constexpr bool IsInlineCacheOp()
 	}
 }
 
+template <typename OpType>
+constexpr bool IsSuspensionOp()
+{
+	return std::is_base_of_v<FBytecodeSuspensionCaptures, OpType>;
+}
+
+// Whether "OpType" is one of the `Live` variants of a set, which take the live task in their "Task" operand.
+template <typename OpType>
+constexpr bool IsSetLiveOp()
+{
+	return OpType::StaticOpcode == EOpcode::RefSetLive
+		|| OpType::StaticOpcode == EOpcode::SetFieldLive
+		|| OpType::StaticOpcode == EOpcode::CallSetLive;
+}
+
 } // namespace Verse
 
 #endif // WITH_VERSE_VM

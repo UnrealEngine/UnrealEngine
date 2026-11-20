@@ -14,6 +14,7 @@
 namespace Verse
 {
 struct FOp;
+struct VBatchedRefs;
 struct VFailureContext;
 struct VProcedure;
 struct VTask;
@@ -24,6 +25,7 @@ struct AUTORTFM_DISABLE VSuspension : VCell
 
 	TWriteBarrier<VFailureContext> FailureContext;
 	TWriteBarrier<VTask> Task;
+	TWriteBarrier<VBatchedRefs> BatchedRefs;
 	TWriteBarrier<VSuspension> Next;
 
 	// This field is only needed during cooking.
@@ -45,7 +47,7 @@ struct AUTORTFM_DISABLE VSuspension : VCell
 	}
 
 protected:
-	VSuspension(FAllocationContext Context, VEmergentType* EmergentType, VFailureContext* FailureContext, VTask* Task);
+	VSuspension(FAllocationContext Context, VEmergentType* EmergentType, VFailureContext* FailureContext, VTask* Task, VBatchedRefs* BatchedRefs);
 };
 
 // Base struct for all bytecode suspension capture structs.
@@ -69,13 +71,13 @@ struct AUTORTFM_DISABLE VBytecodeSuspension : public VSuspension
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 	template <typename Captures>
-	static VBytecodeSuspension& New(FAllocationContext Context, VFailureContext& FailureContext, VTask& Task, VProcedure& Procedure, FOp* PC, const Captures& TheCaptures)
+	static VBytecodeSuspension& New(FAllocationContext Context, VFailureContext& FailureContext, VTask& Task, VBatchedRefs* BatchedRefs, VProcedure& Procedure, FOp* PC, const Captures& TheCaptures)
 	{
 		static_assert(std::is_same_v<Captures, std::decay_t<Captures>>);
 		std::byte* Allocation = std::is_trivially_destructible_v<Captures>
 								  ? Context.AllocateFastCell(CapturesOffset<Captures>() + sizeof(Captures))
 								  : Context.Allocate(FHeap::DestructorSpace, CapturesOffset<Captures>() + sizeof(Captures));
-		return *new (Allocation) VBytecodeSuspension(Context, FailureContext, Task, Procedure, PC, TheCaptures);
+		return *new (Allocation) VBytecodeSuspension(Context, FailureContext, Task, BatchedRefs, Procedure, PC, TheCaptures);
 	}
 
 	TWriteBarrier<VProcedure> Procedure;
@@ -106,8 +108,8 @@ private:
 	}
 
 	template <typename Captures>
-	VBytecodeSuspension(FAllocationContext Context, VFailureContext& FailureContext, VTask& Task, VProcedure& Procedure, FOp* PC, const Captures& TheCaptures)
-		: VSuspension(Context, &GlobalTrivialEmergentType.Get(Context), &FailureContext, &Task)
+	VBytecodeSuspension(FAllocationContext Context, VFailureContext& FailureContext, VTask& Task, VBatchedRefs* BatchedRefs, VProcedure& Procedure, FOp* PC, const Captures& TheCaptures)
+		: VSuspension(Context, &GlobalTrivialEmergentType.Get(Context), &FailureContext, &Task, BatchedRefs)
 		, Procedure(Context, &Procedure)
 		, Opcode(PC->Opcode)
 		, BytecodeOffset(Procedure.BytecodeOffset(*PC))
@@ -138,9 +140,9 @@ struct AUTORTFM_DISABLE VLambdaSuspension : public VSuspension
 	CallbackType Callback;
 
 	template <typename... Args>
-	static VLambdaSuspension& New(FAllocationContext Context, VFailureContext& FailureContext, VTask& Task, CallbackType Callback, Args&&... TheArgs)
+	static VLambdaSuspension& New(FAllocationContext Context, VFailureContext& FailureContext, VTask& Task, VBatchedRefs* BatchedRefs, CallbackType Callback, Args&&... TheArgs)
 	{
-		return *new (Context.AllocateFastCell(AllocationSize(sizeof...(Args)))) VLambdaSuspension(Context, FailureContext, Task, Callback, std::forward<Args>(TheArgs)...);
+		return *new (Context.AllocateFastCell(AllocationSize(sizeof...(Args)))) VLambdaSuspension(Context, FailureContext, Task, BatchedRefs, Callback, std::forward<Args>(TheArgs)...);
 	}
 
 private:
@@ -155,8 +157,8 @@ private:
 	}
 
 	template <typename... ArgsType>
-	VLambdaSuspension(FAllocationContext Context, VFailureContext& FailureContext, VTask& Task, CallbackType Callback, ArgsType&&... TheArgs)
-		: VSuspension(Context, &GlobalTrivialEmergentType.Get(Context), &FailureContext, &Task)
+	VLambdaSuspension(FAllocationContext Context, VFailureContext& FailureContext, VTask& Task, VBatchedRefs* BatchedRefs, CallbackType Callback, ArgsType&&... TheArgs)
+		: VSuspension(Context, &GlobalTrivialEmergentType.Get(Context), &FailureContext, &Task, BatchedRefs)
 		, NumValues(sizeof...(ArgsType))
 		, Callback(Callback)
 	{
