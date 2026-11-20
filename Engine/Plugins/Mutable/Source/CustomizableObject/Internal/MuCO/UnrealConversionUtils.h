@@ -28,7 +28,8 @@ namespace UnrealConversionUtils
 			TNotNull<const USkeletalMesh*> SkeletalMesh,
 			int32 LODIndex, int32 SectionIndex, 
 			uint32 SourceSectionBaseVertexIndex, uint32 SourceSectionNumVertices, uint32 SourceMeshNumVertices, 
-			FMorphTargetVertexInfoBuffers* OptionalMorphTargetVertexBuffer);
+			FMorphTargetVertexInfoBuffers* OptionalMorphTargetVertexBuffer,
+			bool bHasMeshData);
 
 	/**
 	 * Converts a section of a USkeletalMesh LOD to a FMesh.

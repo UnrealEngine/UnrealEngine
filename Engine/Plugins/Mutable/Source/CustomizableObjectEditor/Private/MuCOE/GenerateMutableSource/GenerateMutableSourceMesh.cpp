@@ -1086,7 +1086,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 		UnrealConversionUtils::SetMorphData(
 				MutableMesh.Get(), SkeletalMesh, 
 				LODIndex, SectionIndex, Section.BaseVertexIndex, Section.NumVertices, LODModel.NumVertices,
-				nullptr);
+				nullptr, true);
 	}
 
 	if (!bIgnoreSkinning)
