@@ -1136,7 +1136,7 @@ FRayTracingScene::FInstanceHandle FRayTracingScene::AddCachedInstance(FRayTracin
 
 void FRayTracingScene::FreeCachedInstance(FInstanceHandle Handle)
 {
-	UE_MT_SCOPED_READ_ACCESS(InstancesAccessDetector);
+	UE_MT_SCOPED_WRITE_ACCESS(InstancesAccessDetector);
 
 	ensure(!bCachedInstancesLocked);
 
@@ -1165,7 +1165,9 @@ void FRayTracingScene::FreeCachedInstance(uint32 PackedHandle)
 
 void FRayTracingScene::UpdateCachedInstanceGeometry(FInstanceHandle Handle, FRHIRayTracingGeometry* GeometryRHI, int32 InstanceContributionToHitGroupIndex)
 {
-	UE_MT_SCOPED_READ_ACCESS(InstancesAccessDetector);
+	UE_MT_SCOPED_WRITE_ACCESS(InstancesAccessDetector);
+
+	ensure(!bCachedInstancesLocked);
 
 	FLayer& Layer = Layers[uint8(Handle.Layer)];
 
