@@ -85,10 +85,18 @@ int32 FIKRetargetScaleSourceOp::GetScalePivotBoneIndex(const FRetargetSkeleton& 
 
 FIKRetargetScaleSourceOpSettings UIKRetargetScaleSourceController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetScaleSourceOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetScaleSourceController::SetSettings(FIKRetargetScaleSourceOpSettings InSettings)
 {
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetScaleSourceOpSettings::StaticStruct(), InSettings);
 }

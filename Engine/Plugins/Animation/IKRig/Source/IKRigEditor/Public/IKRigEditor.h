@@ -19,6 +19,8 @@ private:
 	TSharedPtr<class FAssetTypeActions_IKRetargeter> IKRetargeterAssetAction;
 
 	TArray<FName> ClassesToUnregisterOnShutdown;
+
+	TSharedPtr<class IPropertyTypeIdentifier> QualityTierTypeIdentifier;
 };
 
 DECLARE_LOG_CATEGORY_EXTERN(LogIKRigEditor, Warning, All);

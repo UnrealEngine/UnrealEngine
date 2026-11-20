@@ -970,7 +970,13 @@ UIKRetargetOpControllerBase* UIKRetargeterController::GetOpController(int32 OpIn
 {
 	if (FIKRetargetOpBase* OpAtIndex = GetRetargetOpByIndex(OpIndex))
 	{
-		return OpAtIndex->GetSettings()->GetController(this);
+		UIKRetargetOpControllerBase* OpController = OpAtIndex->GetSettings()->GetController(this);
+		if (OpController)
+		{
+			// lets the op controller's setters mark this retargeter as modified
+			OpController->OwningRetargeter = Asset;
+		}
+		return OpController;
 	}
 	
 	return nullptr;

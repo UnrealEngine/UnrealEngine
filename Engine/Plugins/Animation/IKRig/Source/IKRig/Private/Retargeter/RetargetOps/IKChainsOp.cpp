@@ -556,12 +556,20 @@ void FIKRetargetIKChainsOp::RegenerateChainSettings(const FIKRetargetOpBase* InP
 
 FIKRetargetIKChainsOpSettings UIKRetargetIKChainsController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetIKChainsOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetIKChainsController::SetSettings(FIKRetargetIKChainsOpSettings InSettings)
 {
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetIKChainsOpSettings::StaticStruct(), InSettings);
 }
 
 #undef LOCTEXT_NAMESPACE

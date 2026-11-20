@@ -186,12 +186,20 @@ void FIKRetargetOffsetGoalsOp::RegenerateChainSettings(const FIKRetargetOpBase* 
 
 FIKRetargetOffsetGoalsOpSettings UIKRetargetOffsetGoalsController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetOffsetGoalsOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetOffsetGoalsController::SetSettings(FIKRetargetOffsetGoalsOpSettings InSettings)
 {
-	reinterpret_cast<FIKRetargetOffsetGoalsOpSettings*>(OpSettingsToControl)->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetOffsetGoalsOpSettings::StaticStruct(), InSettings);
 }
 
 #if WITH_EDITOR

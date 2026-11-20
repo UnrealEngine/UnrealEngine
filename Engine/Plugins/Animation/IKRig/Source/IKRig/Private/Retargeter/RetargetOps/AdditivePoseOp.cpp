@@ -124,11 +124,19 @@ void FIKRetargetAdditivePoseOp::ApplyAdditivePose(
 
 FIKRetargetAdditivePoseOpSettings UIKRetargetAdditivePoseController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetAdditivePoseOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetAdditivePoseController::SetSettings(FIKRetargetAdditivePoseOpSettings InSettings)
 {
-	reinterpret_cast<FIKRetargetAdditivePoseOpSettings*>(OpSettingsToControl)->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetAdditivePoseOpSettings::StaticStruct(), InSettings);
 }
 
