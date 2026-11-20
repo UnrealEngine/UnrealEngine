@@ -179,7 +179,7 @@ namespace NiagaraSystemPlaybackTypeResolverPrivate
 		{
 			return FString::Printf(TEXT("set by dynamic input %s"), *GetModuleLabel(*DynamicInput));
 		}
-		if (Cast<const UNiagaraNodeParameterMapGet>(LinkedNode))
+		if (LinkedPin != nullptr && Cast<const UNiagaraNodeParameterMapGet>(LinkedNode))
 		{
 			return FString::Printf(TEXT("linked to parameter %s"), *LinkedPin->PinName.ToString());
 		}
