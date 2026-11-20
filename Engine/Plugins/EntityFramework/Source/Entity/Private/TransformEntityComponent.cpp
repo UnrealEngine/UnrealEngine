@@ -388,7 +388,9 @@ struct UE::FTransformPredictUtils
 		{
 			return true;
 		}
-		if (!ProceedsUnderPolicy(PredictsTransformPolicy(GPredictsTransformWritePolicy),
+		// A write let through with a warning is reported by the checked setter AddTransformComponent installs the pose with.
+		const EPredictsTransformPolicy WritePolicy = PredictsTransformPolicy(GPredictsTransformWritePolicy);
+		if (WritePolicy >= EPredictsTransformPolicy::Skip && !ProceedsUnderPolicy(WritePolicy,
 			[Entity] { return FString::Printf(TEXT("<predicts> code can't write the native Scene Graph transform of %s."), *Entity->GetName()); }))
 		{
 			return false;

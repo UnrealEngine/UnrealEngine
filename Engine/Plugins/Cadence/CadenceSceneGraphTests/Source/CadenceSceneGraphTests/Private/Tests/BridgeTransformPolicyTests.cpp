@@ -838,9 +838,14 @@ void FBridgeTransformPolicyTests::Define()
 				bool bHasLocalTransform = false;
 				verse::transform_component* GlobalTransform = nullptr;
 				verse::transform_component* LocalTransform = nullptr;
-				TArray<UObject*> WrittenObjects;
+				struct FWriteNotification
+				{
+					UObject* Object = nullptr;
+					IReplicatedMovementHandler::EPredictedAccess Access = IReplicatedMovementHandler::EPredictedAccess::Write;
+					bool bAttached = false;
+				};
+				TArray<FWriteNotification> WriteNotifications;
 				int32 ReadNotifications = 0;
-				bool bWritesAfterInsertion = true;
 				int32 TrackedDelta = INDEX_NONE;
 				FTransform WrittenGlobal, WrittenLocal;
 				UWorld* World = Fixture.ClientContext.World;
@@ -858,19 +863,18 @@ void FBridgeTransformPolicyTests::Define()
 					World->SetReplicatedMovementHandler(Previous);
 				};
 				if (!RunInClientPredicts([this, StateCache, GlobalTarget, LocalTarget, Requested, &Handler,
-					&WrittenObjects, &ReadNotifications, &bWritesAfterInsertion, &TrackedDelta, &GlobalTransform, &LocalTransform,
+					&WriteNotifications, &ReadNotifications, &TrackedDelta, &GlobalTransform, &LocalTransform,
 					&bHasGlobalTransform, &bHasLocalTransform, &WrittenGlobal, &WrittenLocal]()
 				{
 					TArray<UObject*> TrackedBefore, TrackedAfter;
 					StateCache->GetTrackedObjects(TrackedBefore);
-					Handler.OnAccess = [&WrittenObjects, &ReadNotifications, &bWritesAfterInsertion](UObject* Object, IReplicatedMovementHandler::EPredictedAccess Access)
+					Handler.OnAccess = [&WriteNotifications, &ReadNotifications](UObject* Object, IReplicatedMovementHandler::EPredictedAccess Access)
 					{
 						if (Access == IReplicatedMovementHandler::EPredictedAccess::Write || Access == IReplicatedMovementHandler::EPredictedAccess::Add)
 						{
-							WrittenObjects.Add(Object);
 							const verse::transform_component* Transform = Cast<verse::transform_component>(Object);
 							const verse::entity* Entity = Transform ? Transform->GetEntity() : nullptr;
-							bWritesAfterInsertion &= Entity && Entity->GetComponentByType<verse::transform_component>() == Transform;
+							WriteNotifications.Add({Object, Access, Entity && Entity->GetComponentByType<verse::transform_component>() == Transform});
 						}
 						else if (Access == IReplicatedMovementHandler::EPredictedAccess::Read)
 						{
@@ -910,14 +914,24 @@ void FBridgeTransformPolicyTests::Define()
 					TestFalse(TEXT("refused global setter added no component"), bHasGlobalTransform);
 					TestFalse(TEXT("refused local setter added no component"), bHasLocalTransform);
 					TestEqual(TEXT("refused setters registered no tracked objects"), TrackedDelta, 0);
-					TestEqual(TEXT("refused setters issued no predicted writes"), WrittenObjects.Num(), 0);
+					TestEqual(TEXT("refused setters issued no predicted writes"), WriteNotifications.Num(), 0);
 				}
 				else
 				{
-					TestEqual(TEXT("allowed setters issued exactly two predicted writes"), WrittenObjects.Num(), 2);
-					TestTrue(TEXT("allowed global setter notified its inserted component"), bHasGlobalTransform && WrittenObjects.Contains(GlobalTransform));
-					TestTrue(TEXT("allowed local setter notified its inserted component"), bHasLocalTransform && WrittenObjects.Contains(LocalTransform));
-					TestTrue(TEXT("write notifications observed components already attached to their entities"), bWritesAfterInsertion);
+					// AddTransformComponent installs the pose through the checked setter before AddComponent, so the write lands detached.
+					auto IsNotification = [&WriteNotifications](int32 Index, const UObject* Object, IReplicatedMovementHandler::EPredictedAccess Access, bool bAttached)
+					{
+						return WriteNotifications.IsValidIndex(Index) && WriteNotifications[Index].Object == Object
+							&& WriteNotifications[Index].Access == Access && WriteNotifications[Index].bAttached == bAttached;
+					};
+					using EPredictedAccess = IReplicatedMovementHandler::EPredictedAccess;
+					if (TestEqual(TEXT("allowed setters each issued one write and one add"), WriteNotifications.Num(), 4))
+					{
+						TestTrue(TEXT("allowed global setter wrote its component before insertion"), bHasGlobalTransform && IsNotification(0, GlobalTransform, EPredictedAccess::Write, false));
+						TestTrue(TEXT("allowed global setter added its component once attached"), bHasGlobalTransform && IsNotification(1, GlobalTransform, EPredictedAccess::Add, true));
+						TestTrue(TEXT("allowed local setter wrote its component before insertion"), bHasLocalTransform && IsNotification(2, LocalTransform, EPredictedAccess::Write, false));
+						TestTrue(TEXT("allowed local setter added its component once attached"), bHasLocalTransform && IsNotification(3, LocalTransform, EPredictedAccess::Add, true));
+					}
 					TestTrue(TEXT("allowed global setter wrote the requested pose"), WrittenGlobal.Equals(Requested));
 					TestTrue(TEXT("allowed local setter wrote the requested pose"), WrittenLocal.Equals(Requested));
 					// A write records provider access immediately; the next normal gather admits its source, not the setter itself.
