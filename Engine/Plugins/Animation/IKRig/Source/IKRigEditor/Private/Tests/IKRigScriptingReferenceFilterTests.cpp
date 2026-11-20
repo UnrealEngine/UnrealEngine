@@ -629,9 +629,7 @@ bool FIKRigReferenceFilterOpSetSettingsTest::RunTest(const FString& Parameters)
 		FIKRetargetFKChainsOpSettings FKChainsSettings = FKChains->GetSettings();
 		FKChainsSettings.IKRigAsset = RefusedRig;
 		FKChains->SetSettings(FKChainsSettings);
-		FIKRetargetAlignPoleVectorOpSettings AlignPoleVectorSettings = AlignPoleVector->GetSettings();
-		AlignPoleVectorSettings.IKRigAsset = RefusedRig;
-		AlignPoleVector->SetSettings(AlignPoleVectorSettings);
+		AlignPoleVector->SetIKRig(RefusedRig);
 		RunIKRig->SetIKRig(RefusedRig);
 		StretchChain->SetIKRig(RefusedRig);
 	}

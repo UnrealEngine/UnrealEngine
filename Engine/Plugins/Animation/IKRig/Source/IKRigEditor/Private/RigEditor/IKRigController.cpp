@@ -3,6 +3,7 @@
 #include "RigEditor/IKRigController.h"
 
 #include "IKRigAssetReferenceFilter.h"
+#include "IKRigAssetVisibility.h"
 #include "IKRigEditor.h"
 #include "Rig/IKRigDefinition.h"
 #include "Rig/IKRigProcessor.h"
@@ -21,6 +22,56 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRigController)
 
 #define LOCTEXT_NAMESPACE "IKRigController"
+
+namespace IKRigControllerPrivate
+{
+	// A script callable function that refuses a call logs a warning for native callers and raises a script error, which only reaches Python and
+	// Blueprint callers (RaiseScriptError does nothing outside a script frame). Getters that the editor polls from its UI pass bLogWarning=false,
+	// so that a UI row that outlives its data for a frame does not fill the log.
+	static void RefuseScriptCall(const TCHAR* InFunctionName, const FString& InReason, const bool bLogWarning = true)
+	{
+		if (bLogWarning)
+		{
+			UE_LOGF(LogIKRigEditor, Warning, "%ls: %ls", InFunctionName, *InReason);
+		}
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: %s"), InFunctionName, *InReason));
+	}
+
+	static FString NoSolverAtIndex(const int32 InSolverIndex)
+	{
+		return FString::Printf(TEXT("Solver does not exist at index %d."), InSolverIndex);
+	}
+
+	static FString UnknownBone(const FName InBoneName)
+	{
+		return FString::Printf(TEXT("Bone does not exist: %s."), *InBoneName.ToString());
+	}
+
+	static FString UnknownGoal(const FName InGoalName)
+	{
+		return FString::Printf(TEXT("Goal does not exist: %s."), *InGoalName.ToString());
+	}
+
+	static FString UnknownChain(const FName InChainName)
+	{
+		return FString::Printf(TEXT("Chain does not exist: %s."), *InChainName.ToString());
+	}
+
+	// The reason a script may not read InMesh, the mesh given or the IK Rig's own preview mesh when none is given (judged by its path, before it
+	// is loaded), or an empty string when it may: it is in a folder the project's folder permissions hide (which UEFN restricts).
+	static FString GetHiddenMeshReason(const UIKRigDefinition& InIKRig, const USkeletalMesh* InMesh)
+	{
+		const FSoftObjectPath MeshPath = InMesh ? FSoftObjectPath(InMesh) : InIKRig.PreviewSkeletalMesh.ToSoftObjectPath();
+		return UE::IKRigEditor::Private::IsAssetVisible(MeshPath) ? FString() : UE::IKRigEditor::Private::GetHiddenAssetsReason({ MeshPath.ToString() });
+	}
+
+	// the global reference pose of a bone in the skeleton, or the identity for a bone it does not have
+	static FTransform GetRefPoseGlobal(const FIKRigSkeleton& InSkeleton, const FName InBoneName)
+	{
+		const int32 BoneIndex = InSkeleton.GetBoneIndexFromName(InBoneName);
+		return InSkeleton.RefPoseGlobal.IsValidIndex(BoneIndex) ? InSkeleton.RefPoseGlobal[BoneIndex] : FTransform::Identity;
+	}
+}
 
 UIKRigController::UIKRigController()
 {
@@ -63,11 +114,7 @@ bool UIKRigController::AddBoneSetting(const FName BoneName, int32 SolverIndex) c
 	if (!CanAddBoneSetting(BoneName, SolverIndex, &ErrorMessage))
 	{
 		UE_LOGF(LogIKRigEditor, Warning, "Bone settings refused by solver. Reason: %ls", *ErrorMessage.ToString());
-		if (!GetSolverAtIndex(SolverIndex))
-		{
-			// this used to be a check() that took the editor down, so a script is told as well
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("AddBoneSetting: Solver does not exist at index %d."), SolverIndex));
-		}
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("AddBoneSetting: %s"), *ErrorMessage.ToString()));
 		return false; // prerequisites not met
 	}
 	
@@ -134,17 +181,31 @@ bool UIKRigController::CanAddBoneSetting(const FName BoneName, int32 SolverIndex
 
 bool UIKRigController::RemoveBoneSetting(const FName BoneName, int32 SolverIndex) const
 {
+	using namespace IKRigControllerPrivate;
+
 	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Solver does not exist at index: %d.", SolverIndex);
+		RefuseScriptCall(TEXT("RemoveBoneSetting"), NoSolverAtIndex(SolverIndex));
 		return false; // solver doesn't exist
 	}
 
 	if (Asset->Skeleton.GetBoneIndexFromName(BoneName) == INDEX_NONE)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Cannot remove setting on unknown bone, %ls.", *BoneName.ToString());
+		RefuseScriptCall(TEXT("RemoveBoneSetting"), UnknownBone(BoneName));
 		return false; // bone doesn't exist
+	}
+
+	if (!Solver->UsesCustomBoneSettings())
+	{
+		RefuseScriptCall(TEXT("RemoveBoneSetting"), FString::Printf(TEXT("The solver at index %d (%s) has no bone settings."), SolverIndex, *Solver->GetNiceName().ToString()));
+		return false;
+	}
+
+	if (!Solver->HasSettingsOnBone(BoneName))
+	{
+		RefuseScriptCall(TEXT("RemoveBoneSetting"), FString::Printf(TEXT("The solver at index %d has no settings on bone %s."), SolverIndex, *BoneName.ToString()));
+		return false;
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("RemoveBoneSetting_Label", "Remove Bone Setting"));
@@ -244,6 +305,30 @@ TArray<FName> UIKRigController::GetBonesWithSettings(int32 SolverIndex) const
 
 FName UIKRigController::AddRetargetChain(const FName ChainName, const FName StartBoneName, const FName EndBoneName, const FName GoalName) const
 {
+	using namespace IKRigControllerPrivate;
+
+	// the editor adds empty chains through AddRetargetChainInternal; a script names the bones and goal of the chain it adds
+	if (StartBoneName == NAME_None)
+	{
+		RefuseScriptCall(TEXT("AddRetargetChain"), TEXT("A retarget chain needs a start bone."));
+		return NAME_None;
+	}
+
+	for (const FName BoneName : { StartBoneName, EndBoneName })
+	{
+		if (BoneName != NAME_None && Asset->Skeleton.GetBoneIndexFromName(BoneName) == INDEX_NONE)
+		{
+			RefuseScriptCall(TEXT("AddRetargetChain"), UnknownBone(BoneName));
+			return NAME_None;
+		}
+	}
+
+	if (GoalName != NAME_None && GetGoalIndex(GoalName) == INDEX_NONE)
+	{
+		RefuseScriptCall(TEXT("AddRetargetChain"), UnknownGoal(GoalName));
+		return NAME_None;
+	}
+
 	return AddRetargetChainInternal(FBoneChain(ChainName, StartBoneName, EndBoneName, GoalName));
 }
 
@@ -275,9 +360,6 @@ FName UIKRigController::AddRetargetChainInternal(const FBoneChain& BoneChain) co
 
 bool UIKRigController::RemoveRetargetChain(const FName ChainName) const
 {
-	FScopedTransaction Transaction(LOCTEXT("RemoveRetargetChain_Label", "Remove Retarget Chain"));
-	Asset->Modify();
-	
 	auto Pred = [ChainName](const FBoneChain& Element)
 	{
 		if (Element.ChainName == ChainName)
@@ -287,16 +369,20 @@ bool UIKRigController::RemoveRetargetChain(const FName ChainName) const
 
 		return false;
 	};
-	
-	if (Asset->RetargetDefinition.BoneChains.RemoveAll(Pred) > 0)
+
+	// refused before the transaction, so a chain that is not there leaves the asset unmodified
+	if (!Asset->RetargetDefinition.BoneChains.ContainsByPredicate(Pred))
 	{
-		RetargetChainRemoved.Broadcast(Asset, ChainName);
-		FScopedReinitializeIKRig Reinitialize(this);
-		return true;
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("RemoveRetargetChain"), IKRigControllerPrivate::UnknownChain(ChainName));
+		return false;
 	}
 
-	UE_LOGF(LogIKRigEditor, Warning, "Retarget chain not found: %ls.", *ChainName.ToString());
-	return false;
+	FScopedTransaction Transaction(LOCTEXT("RemoveRetargetChain_Label", "Remove Retarget Chain"));
+	Asset->Modify();
+	Asset->RetargetDefinition.BoneChains.RemoveAll(Pred);
+	RetargetChainRemoved.Broadcast(Asset, ChainName);
+	FScopedReinitializeIKRig Reinitialize(this);
+	return true;
 }
 
 FName UIKRigController::RenameRetargetChain(const FName ChainName, const FName NewChainName) const
@@ -304,7 +390,7 @@ FName UIKRigController::RenameRetargetChain(const FName ChainName, const FName N
 	FBoneChain* Chain = Asset->RetargetDefinition.GetEditableBoneChainByName(ChainName);
 	if (!Chain)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Retarget chain not found: %ls.", *ChainName.ToString());
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("RenameRetargetChain"), IKRigControllerPrivate::UnknownChain(ChainName));
 		return ChainName; // chain doesn't exist to rename
 	}
 
@@ -322,12 +408,14 @@ FName UIKRigController::RenameRetargetChain(const FName ChainName, const FName N
 
 bool UIKRigController::SetRetargetChainStartBone(const FName ChainName, const FName StartBoneName) const
 {
+	using namespace IKRigControllerPrivate;
+
 	if (Asset->Skeleton.GetBoneIndexFromName(StartBoneName) == INDEX_NONE)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Bone does not exist, %ls.", *StartBoneName.ToString());
+		RefuseScriptCall(TEXT("SetRetargetChainStartBone"), UnknownBone(StartBoneName));
 		return false; // bone doesn't exist
 	}
-	
+
 	if (FBoneChain* BoneChain = Asset->RetargetDefinition.GetEditableBoneChainByName(ChainName))
 	{
 		FScopedTransaction Transaction(LOCTEXT("SetRetargetChainStartBone_Label", "Set Retarget Chain Start Bone"));
@@ -337,18 +425,20 @@ bool UIKRigController::SetRetargetChainStartBone(const FName ChainName, const FN
 		return true;
 	}
 
-	UE_LOGF(LogIKRigEditor, Warning, "Retarget chain not found: %ls.", *ChainName.ToString());
+	RefuseScriptCall(TEXT("SetRetargetChainStartBone"), UnknownChain(ChainName));
 	return false; // no bone chain with that name
 }
 
 bool UIKRigController::SetRetargetChainEndBone(const FName ChainName, const FName EndBoneName) const
 {
+	using namespace IKRigControllerPrivate;
+
 	if (Asset->Skeleton.GetBoneIndexFromName(EndBoneName) == INDEX_NONE)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Bone does not exist, %ls.", *EndBoneName.ToString());
+		RefuseScriptCall(TEXT("SetRetargetChainEndBone"), UnknownBone(EndBoneName));
 		return false; // bone doesn't exist
 	}
-	
+
 	if (FBoneChain* BoneChain = Asset->RetargetDefinition.GetEditableBoneChainByName(ChainName))
 	{
 		FScopedTransaction Transaction(LOCTEXT("SetRetargetChainEndBone_Label", "Set Retarget Chain End Bone"));
@@ -358,29 +448,32 @@ bool UIKRigController::SetRetargetChainEndBone(const FName ChainName, const FNam
 		return true;
 	}
 
-	UE_LOGF(LogIKRigEditor, Warning, "Retarget chain not found: %ls.", *ChainName.ToString());
+	RefuseScriptCall(TEXT("SetRetargetChainEndBone"), UnknownChain(ChainName));
 	return false; // no bone chain with that name
 }
 
 bool UIKRigController::SetRetargetChainGoal(const FName ChainName, const FName GoalName) const
 {
+	using namespace IKRigControllerPrivate;
+
 	FBoneChain* BoneChain = Asset->RetargetDefinition.GetEditableBoneChainByName(ChainName);
 	if (!BoneChain)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Retarget chain not found: %ls.", *ChainName.ToString());
+		RefuseScriptCall(TEXT("SetRetargetChainGoal"), UnknownChain(ChainName));
 		return false; // no bone chain with that name
 	}
-	
-	FName GoalNameToUse = GoalName;
-	if (!GetGoal(GoalName))
+
+	// None clears the chain's goal; a goal that is not in the rig is refused rather than quietly clearing it
+	if (GoalName != NAME_None && !GetGoal(GoalName))
 	{
-		GoalNameToUse = NAME_None; // no goal with that name, that's ok we set it to None
+		RefuseScriptCall(TEXT("SetRetargetChainGoal"), UnknownGoal(GoalName) + TEXT(" Pass None to clear the chain's goal."));
+		return false;
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("SetRetargetChainGoal_Label", "Set Retarget Chain Goal"));
 	FScopedReinitializeIKRig Reinitialize(this);
 	Asset->Modify();
-	BoneChain->IKGoalName = GoalNameToUse;
+	BoneChain->IKGoalName = GoalName;
 	return true;
 }
 
@@ -390,10 +483,10 @@ FName UIKRigController::GetRetargetChainGoal(const FName ChainName) const
 	const FBoneChain* Chain = GetRetargetChainByName(ChainName);
 	if (!Chain)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Retarget chain not found: %ls.", *ChainName.ToString());
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("GetRetargetChainGoal"), IKRigControllerPrivate::UnknownChain(ChainName));
 		return NAME_None;
 	}
-	
+
 	return Chain->IKGoalName;
 }
 
@@ -403,10 +496,10 @@ FName UIKRigController::GetRetargetChainStartBone(const FName ChainName) const
 	const FBoneChain* Chain = GetRetargetChainByName(ChainName);
 	if (!Chain)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Retarget chain not found: %ls.", *ChainName.ToString());
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("GetRetargetChainStartBone"), IKRigControllerPrivate::UnknownChain(ChainName));
 		return NAME_None;
 	}
-	
+
 	return Chain->StartBone.BoneName;
 }
 
@@ -416,7 +509,7 @@ FName UIKRigController::GetRetargetChainEndBone(const FName ChainName) const
 	const FBoneChain* Chain = GetRetargetChainByName(ChainName);
 	if (!Chain)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Retarget chain not found: %ls.", *ChainName.ToString());
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("GetRetargetChainEndBone"), IKRigControllerPrivate::UnknownChain(ChainName));
 		return NAME_None;
 	}
 	
@@ -593,10 +686,11 @@ void UIKRigController::ApplyRetargetDefinition(const FRetargetDefinition& Retarg
 bool UIKRigController::ApplyAutoGeneratedRetargetDefinition()
 {
 	check(Asset)
-	
+
 	USkeletalMesh* Mesh = GetSkeletalMesh();
 	if (!Mesh)
 	{
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("ApplyAutoGeneratedRetargetDefinition"), TEXT("The IK Rig has no skeletal mesh."));
 		return false;
 	}
 
@@ -619,10 +713,11 @@ bool UIKRigController::ApplyAutoGeneratedRetargetDefinition()
 bool UIKRigController::ApplyAutoFBIK()
 {
 	check(Asset)
-	
+
 	USkeletalMesh* Mesh = GetSkeletalMesh();
 	if (!Mesh)
 	{
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("ApplyAutoFBIK"), TEXT("The IK Rig has no skeletal mesh."));
 		return false;
 	}
 
@@ -992,6 +1087,17 @@ FName UIKRigController::GetRetargetChainFromGoal(const FName GoalName) const
 
 bool UIKRigController::SetSkeletalMesh(USkeletalMesh* SkeletalMesh) const
 {
+	// a script may not read a mesh in a folder the project's folder permissions hide
+	if (SkeletalMesh)
+	{
+		const FString HiddenReason = IKRigControllerPrivate::GetHiddenMeshReason(*Asset, SkeletalMesh);
+		if (!HiddenReason.IsEmpty())
+		{
+			IKRigControllerPrivate::RefuseScriptCall(TEXT("SetSkeletalMesh"), HiddenReason);
+			return false;
+		}
+	}
+
 	// a mesh the editor's asset pickers would not offer for this IK Rig is refused before anything changes; the IK Rig's own preview mesh is not
 	// checked again, so setting it to rebuild the hierarchy from it (the hierarchy view's Refresh Hierarchy) always works
 	const FProperty* PreviewMeshProperty = UIKRigDefinition::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UIKRigDefinition, PreviewSkeletalMesh));
@@ -1008,7 +1114,8 @@ bool UIKRigController::SetSkeletalMesh(USkeletalMesh* SkeletalMesh) const
 	// first determine runtime compatibility between the IK Rig asset and the skeleton we're trying to run it on
 	if (!IsSkeletalMeshCompatible(SkeletalMesh))
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Trying to initialize IKRig with a Skeleton that is missing required bones. See output log. %ls", *Asset->GetName());
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("SetSkeletalMesh"), FString::Printf(TEXT("The skeletal mesh, %s, is missing bones this IK Rig needs (the start and end bones of its solvers and the bones of its goals)."),
+			*GetNameSafe(SkeletalMesh)));
 		FScopedReinitializeIKRig Reinitialize(this);
 		return false;
 	}
@@ -1027,12 +1134,35 @@ bool UIKRigController::SetSkeletalMesh(USkeletalMesh* SkeletalMesh) const
 
 bool UIKRigController::IsSkeletalMeshCompatible(USkeletalMesh* SkeletalMeshToCheck) const
 {
+	if (SkeletalMeshToCheck)
+	{
+		const FString HiddenReason = IKRigControllerPrivate::GetHiddenMeshReason(*Asset, SkeletalMeshToCheck);
+		if (!HiddenReason.IsEmpty())
+		{
+			IKRigControllerPrivate::RefuseScriptCall(TEXT("IsSkeletalMeshCompatible"), HiddenReason);
+			return false;
+		}
+	}
+
 	const FIKRigInputSkeleton InputSkeleton = FIKRigInputSkeleton(SkeletalMeshToCheck);
 	return FIKRigProcessor::IsIKRigCompatibleWithSkeleton(Asset, InputSkeleton, nullptr);
 }
 
 FIKRigValidationReport UIKRigController::ValidateIKRig(USkeletalMesh* InSkeletalMesh) const
 {
+	// a script may not read an asset in a folder the project's folder permissions hide: the IK Rig itself (reachable through a visible asset that
+	// references it), the mesh given or the IK Rig's own
+	const FString HiddenReason = !UE::IKRigEditor::Private::IsAssetVisible(Asset.Get())
+		? UE::IKRigEditor::Private::GetHiddenAssetsReason({ Asset->GetPathName() })
+		: IKRigControllerPrivate::GetHiddenMeshReason(*Asset, InSkeletalMesh);
+	if (!HiddenReason.IsEmpty())
+	{
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("ValidateIKRig"), HiddenReason);
+		FIKRigValidationReport Refused;
+		Refused.Errors.Add(HiddenReason);
+		return Refused;
+	}
+
 	FIKRigValidationReport Report;
 	Report.SkeletalMesh = InSkeletalMesh ? InSkeletalMesh : GetSkeletalMesh();
 
@@ -1095,7 +1225,7 @@ int32 UIKRigController::AddSolver(const FString InIKRigSolverType) const
 	UScriptStruct* SolverType = FindObject<UScriptStruct>(nullptr, *InIKRigSolverType);
 	if (!SolverType)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Specified solver type was not found, %ls.", *InIKRigSolverType);
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("AddSolver"), FString::Printf(TEXT("Solver type was not found: %s. GetSolverTypes() lists the types that can be added."), *InIKRigSolverType));
 		return INDEX_NONE;
 	}
 
@@ -1108,7 +1238,7 @@ bool UIKRigController::SetBoneExcluded(const FName BoneName, const bool bExclude
 	const int32 BoneIndex = Asset->Skeleton.GetBoneIndexFromName(BoneName);
 	if (BoneIndex == INDEX_NONE)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Trying to exclude non-existant bone, %ls.", *BoneName.ToString());
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("SetBoneExcluded"), IKRigControllerPrivate::UnknownBone(BoneName));
 		return false;
 	}
 
@@ -1143,10 +1273,10 @@ FTransform UIKRigController::GetRefPoseTransformOfBone(const FName BoneName) con
 	const int32 BoneIndex = Asset->Skeleton.GetBoneIndexFromName(BoneName);
 	if (BoneIndex == INDEX_NONE)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Tried to get the ref pose of bone that is not loaded into this rig.");
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("GetRefPoseTransformOfBone"), IKRigControllerPrivate::UnknownBone(BoneName));
 		return FTransform::Identity;
 	}
-	
+
 	return Asset->Skeleton.RefPoseGlobal[BoneIndex];
 }
 
@@ -1160,13 +1290,13 @@ int32 UIKRigController::AddSolver(UScriptStruct* InIKRigSolverType) const
 
 	if (!InIKRigSolverType)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Could not add solver to IK Rig. No solver type specified.");
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("AddSolver"), TEXT("No solver type was given."));
 		return INDEX_NONE;
 	}
 
 	if (!InIKRigSolverType->IsChildOf(FIKRigSolverBase::StaticStruct()))
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Could not add solver to IK Rig. Invalid solver type specified. Must be child of FIKRigSolverBase.");
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("AddSolver"), FString::Printf(TEXT("%s is not a solver type: it must derive from FIKRigSolverBase."), *InIKRigSolverType->GetPathName()));
 		return INDEX_NONE;
 	}
 
@@ -1183,7 +1313,7 @@ bool UIKRigController::RemoveSolver(const int32 SolverIndex) const
 	
 	if (!Asset->SolverStack.IsValidIndex(SolverIndex))
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Solver not removed. Invalid index, %d.", SolverIndex);
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("RemoveSolver"), IKRigControllerPrivate::NoSolverAtIndex(SolverIndex));
 		return false;
 	}
 
@@ -1198,14 +1328,15 @@ bool UIKRigController::MoveSolverInStack(int32 SolverToMoveIndex, int32 TargetSo
 {
 	if (!Asset->SolverStack.IsValidIndex(SolverToMoveIndex))
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Solver not moved. Invalid source index, %d.", SolverToMoveIndex);
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("MoveSolverInStack"), IKRigControllerPrivate::NoSolverAtIndex(SolverToMoveIndex));
 		return false;
 	}
 
 	// allow a target 1 greater than the last element (for dragging below last element of list)
 	if (TargetSolverIndex > Asset->SolverStack.Num() || TargetSolverIndex < 0)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Solver not moved. Invalid target index, %d.", TargetSolverIndex);
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("MoveSolverInStack"),
+			FString::Printf(TEXT("%d is not a position in the stack of %d solvers."), TargetSolverIndex, Asset->SolverStack.Num()));
 		return false;
 	}
 
@@ -1234,7 +1365,7 @@ bool UIKRigController::SetSolverEnabled(int32 SolverIndex, bool bIsEnabled) cons
 	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Solver not enabled or disabled. Invalid index, %d.", SolverIndex);
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("SetSolverEnabled"), IKRigControllerPrivate::NoSolverAtIndex(SolverIndex));
 		return false;
 	}
 	
@@ -1250,7 +1381,7 @@ bool UIKRigController::GetSolverEnabled(int32 SolverIndex) const
 	const FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Invalid solver index, %d.", SolverIndex);
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("GetSolverEnabled"), IKRigControllerPrivate::NoSolverAtIndex(SolverIndex));
 		return false;
 	}
 
@@ -1259,17 +1390,25 @@ bool UIKRigController::GetSolverEnabled(int32 SolverIndex) const
 
 bool UIKRigController::SetStartBone(const FName RootBoneName, int32 SolverIndex) const
 {
+	using namespace IKRigControllerPrivate;
+
 	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Start bone not set. Invalid solver index, %d.", SolverIndex);
+		RefuseScriptCall(TEXT("SetStartBone"), NoSolverAtIndex(SolverIndex));
 		return false; // solver doesn't exist
 	}
 
 	if (Asset->Skeleton.GetBoneIndexFromName(RootBoneName) == INDEX_NONE)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Start bone not set. Invalid bone specified, %ls.", *RootBoneName.ToString());
+		RefuseScriptCall(TEXT("SetStartBone"), UnknownBone(RootBoneName));
 		return false; // bone doesn't exist
+	}
+
+	if (!Solver->UsesStartBone())
+	{
+		RefuseScriptCall(TEXT("SetStartBone"), FString::Printf(TEXT("The solver at index %d (%s) has no start bone."), SolverIndex, *Solver->GetNiceName().ToString()));
+		return false;
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("SetStartBone_Label", "Set Start Bone"));
@@ -1284,7 +1423,7 @@ FName UIKRigController::GetStartBone(int32 SolverIndex) const
 	const FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Could not query root bone. Invalid solver index, %d.", SolverIndex);
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("GetStartBone"), IKRigControllerPrivate::NoSolverAtIndex(SolverIndex));
 		return NAME_None; // solver doesn't exist
 	}
 
@@ -1293,23 +1432,25 @@ FName UIKRigController::GetStartBone(int32 SolverIndex) const
 
 bool UIKRigController::SetEndBone(const FName EndBoneName, int32 SolverIndex) const
 {
+	using namespace IKRigControllerPrivate;
+
 	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "End bone not set. Invalid solver index, %d.", SolverIndex);
+		RefuseScriptCall(TEXT("SetEndBone"), NoSolverAtIndex(SolverIndex));
 		return false; // solver doesn't exist
 	}
 
 	if (Asset->Skeleton.GetBoneIndexFromName(EndBoneName) == INDEX_NONE)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "End bone not set. Invalid bone specified, %ls.", *EndBoneName.ToString());
+		RefuseScriptCall(TEXT("SetEndBone"), UnknownBone(EndBoneName));
 		return false; // bone doesn't exist
 	}
 
 	if (!Solver->UsesEndBone())
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "End bone not set. Specified solver does not support end bones.");
-		return false; //
+		RefuseScriptCall(TEXT("SetEndBone"), FString::Printf(TEXT("The solver at index %d (%s) has no end bone."), SolverIndex, *Solver->GetNiceName().ToString()));
+		return false;
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("SetEndBone_Label", "Set End Bone"));
@@ -1324,7 +1465,7 @@ FName UIKRigController::GetEndBone(int32 SolverIndex) const
 	const FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "End bone not queried. Invalid solver index, %d.", SolverIndex);
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("GetEndBone"), IKRigControllerPrivate::NoSolverAtIndex(SolverIndex));
 		return NAME_None; // solver doesn't exist
 	}
 
@@ -1336,6 +1477,7 @@ UIKRigSolverControllerBase* UIKRigController::GetSolverController(int32 SolverIn
 	FIKRigSolverBase* SolverAtIndex = GetSolverAtIndex(SolverIndex);
 	if (!SolverAtIndex)
 	{
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("GetSolverController"), IKRigControllerPrivate::NoSolverAtIndex(SolverIndex));
 		return nullptr;
 	}
 
@@ -1490,10 +1632,17 @@ int32 UIKRigController::GetIndexOfSolver(FIKRigSolverBase* Solver) const
 
 FName UIKRigController::AddNewGoal(const FName GoalName, const FName BoneName) const
 {
+	// None means "no goal" (chains, solvers), so a goal cannot have it as its name
+	if (GoalName.IsNone())
+	{
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("AddNewGoal"), TEXT("A goal needs a name."));
+		return NAME_None;
+	}
+
 	// does goal already exist?
 	if (GetGoalIndex(GoalName) != INDEX_NONE)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Trying to create a Goal that already exists, %ls.", *GoalName.ToString());
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("AddNewGoal"), FString::Printf(TEXT("A goal named %s already exists."), *GoalName.ToString()));
 		return NAME_None;
 	}
 
@@ -1501,7 +1650,7 @@ FName UIKRigController::AddNewGoal(const FName GoalName, const FName BoneName) c
 	const int32 BoneIndex = Asset->Skeleton.GetBoneIndexFromName(BoneName);
 	if (BoneIndex == INDEX_NONE)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Trying to create Goal on unknown bone, %ls.", *BoneName.ToString());
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("AddNewGoal"), IKRigControllerPrivate::UnknownBone(BoneName));
 		return NAME_None;
 	}
 	
@@ -1517,7 +1666,7 @@ FName UIKRigController::AddNewGoal(const FName GoalName, const FName BoneName) c
 	Asset->Goals.Add(NewGoal);
 
 	// set initial transform
-	NewGoal->InitialTransform = GetRefPoseTransformOfBone(NewGoal->BoneName);
+	NewGoal->InitialTransform = IKRigControllerPrivate::GetRefPoseGlobal(Asset->Skeleton, NewGoal->BoneName);
 	NewGoal->CurrentTransform = NewGoal->InitialTransform;
 	
 	return NewGoal->GoalName;
@@ -1528,6 +1677,7 @@ bool UIKRigController::RemoveGoal(const FName GoalName) const
 	const int32 GoalIndex = GetGoalIndex(GoalName);
 	if (GoalIndex == INDEX_NONE)
 	{
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("RemoveGoal"), IKRigControllerPrivate::UnknownGoal(GoalName));
 		return false; // can't remove goal we don't have
 	}
 
@@ -1568,12 +1718,19 @@ FName UIKRigController::RenameGoal(const FName OldName, const FName PotentialNew
 	const int32 GoalIndex = GetGoalIndex(OldName);
 	if (GoalIndex == INDEX_NONE)
 	{
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("RenameGoal"), IKRigControllerPrivate::UnknownGoal(OldName));
 		return NAME_None; // can't rename goal we don't have
 	}
 	
 	// sanitize the potential new name
-	FString CleanName = PotentialNewName.ToString();
+	FString CleanName = PotentialNewName.IsNone() ? FString() : PotentialNewName.ToString();
 	SanitizeGoalName(CleanName);
+	// None means "no goal" (chains, solvers), so a goal cannot be renamed to it
+	if (CleanName.IsEmpty() || FName(CleanName).IsNone())
+	{
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("RenameGoal"), TEXT("A goal needs a name."));
+		return NAME_None;
+	}
 	// make the name unique
 	const FName NewName = GetUniqueGoalName(FName(CleanName));
 	
@@ -1645,12 +1802,14 @@ bool UIKRigController::SetGoalBone(const FName GoalName, const FName NewBoneName
 	const int32 GoalIndex = GetGoalIndex(GoalName);
 	if (GoalIndex == INDEX_NONE)
 	{
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("SetGoalBone"), IKRigControllerPrivate::UnknownGoal(GoalName));
 		return false; // goal doesn't exist in the rig
 	}
 
 	const int32 BoneIndex = GetIKRigSkeleton().GetBoneIndexFromName(NewBoneName);
 	if (BoneIndex == INDEX_NONE)
 	{
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("SetGoalBone"), IKRigControllerPrivate::UnknownBone(NewBoneName));
 		return false; // bone does not exist in the skeleton
 	}
 
@@ -1667,7 +1826,7 @@ bool UIKRigController::SetGoalBone(const FName GoalName, const FName NewBoneName
 	TObjectPtr<UIKRigEffectorGoal> Goal = Asset->Goals[GoalIndex]; 
 	Goal->Modify();
 	Goal->BoneName = NewBoneName;
-	Goal->InitialTransform = GetRefPoseTransformOfBone(NewBoneName);
+	Goal->InitialTransform = IKRigControllerPrivate::GetRefPoseGlobal(Asset->Skeleton, NewBoneName);
 	
 	// update in solvers
 	for (int32 SolverIndex=0; SolverIndex<Asset->SolverStack.Num(); SolverIndex++)
@@ -1688,7 +1847,8 @@ FName UIKRigController::GetBoneForGoal(const FName GoalName) const
 			return Goal->BoneName;
 		}
 	}
-	
+
+	IKRigControllerPrivate::RefuseScriptCall(TEXT("GetBoneForGoal"), IKRigControllerPrivate::UnknownGoal(GoalName));
 	return NAME_None;
 }
 
@@ -1714,15 +1874,15 @@ bool UIKRigController::ConnectGoalToSolver(const FName GoalName, int32 SolverInd
 	// can't add goal that is not present
 	if (GoalIndex == INDEX_NONE)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Trying to connect unknown Goal, %ls to a solver.", *GoalName.ToString());
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("ConnectGoalToSolver"), IKRigControllerPrivate::UnknownGoal(GoalName));
 		return false;
 	}
-	
+
 	// can't add goal to a solver with an invalid index
 	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Trying to connect Goal, %ls to a unknown solver with index, %d.", *GoalName.ToString(), SolverIndex);
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("ConnectGoalToSolver"), IKRigControllerPrivate::NoSolverAtIndex(SolverIndex));
 		return false;
 	}
 
@@ -1739,15 +1899,23 @@ bool UIKRigController::DisconnectGoalFromSolver(const FName GoalToRemove, int32 
 	// can't remove goal that is not present in the core
 	if (GetGoalIndex(GoalToRemove) == INDEX_NONE)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Trying to disconnect unknown Goal, %ls.", *GoalToRemove.ToString());
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("DisconnectGoalFromSolver"), IKRigControllerPrivate::UnknownGoal(GoalToRemove));
 		return false;
 	}
-	
+
 	// can't remove goal from a solver with an invalid index
 	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Trying to disconnect Goal, %ls from an unknown solver with index, %d.", *GoalToRemove.ToString(), SolverIndex);
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("DisconnectGoalFromSolver"), IKRigControllerPrivate::NoSolverAtIndex(SolverIndex));
+		return false;
+	}
+
+	// a goal that is not connected has nothing to disconnect
+	if (!IsGoalConnectedToSolver(GoalToRemove, SolverIndex))
+	{
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("DisconnectGoalFromSolver"),
+			FString::Printf(TEXT("Goal %s is not connected to the solver at index %d."), *GoalToRemove.ToString(), SolverIndex));
 		return false;
 	}
 
@@ -1764,6 +1932,8 @@ bool UIKRigController::IsGoalConnectedToSolver(const FName GoalName, int32 Solve
 	const FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
+		// the editor polls this for its rows, so a row that outlives its solver for a frame does not log
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("IsGoalConnectedToSolver"), IKRigControllerPrivate::NoSolverAtIndex(SolverIndex), false);
 		return false;
 	}
 
@@ -1813,9 +1983,11 @@ bool UIKRigController::DoesSolverHaveCustomGoalSettings(const FName GoalName, in
 	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
+		// the editor polls this for its rows, so a row that outlives its solver for a frame does not log
+		IKRigControllerPrivate::RefuseScriptCall(TEXT("DoesSolverHaveCustomGoalSettings"), IKRigControllerPrivate::NoSolverAtIndex(SolverIndex), false);
 		return false;
 	}
-	
+
 	return Solver->GetGoalSettings(GoalName) != nullptr;
 }
 
@@ -1879,7 +2051,7 @@ void UIKRigController::ResetGoalTransforms() const
 	for (UIKRigEffectorGoal* Goal : Asset->Goals)
     {
 		Goal->Modify();
-    	const FTransform InitialTransform = GetRefPoseTransformOfBone(Goal->BoneName);
+    	const FTransform InitialTransform = IKRigControllerPrivate::GetRefPoseGlobal(Asset->Skeleton, Goal->BoneName);
     	Goal->InitialTransform = InitialTransform;
 		Goal->CurrentTransform = InitialTransform;
     }
@@ -1898,7 +2070,7 @@ void UIKRigController::ResetInitialGoalTransforms() const
 		// record the current delta relative to the current bone
 		FTransform Delta = Goal->CurrentTransform.GetRelativeTransform(Goal->InitialTransform);
 		// get the initial transform based on the ref pose of the bone it's attached to
-		const FTransform NewInitialTransform = GetRefPoseTransformOfBone(Goal->BoneName);
+		const FTransform NewInitialTransform = IKRigControllerPrivate::GetRefPoseGlobal(Asset->Skeleton, Goal->BoneName);
 		// update the initial transform
 		Goal->InitialTransform = NewInitialTransform;
 		// reapply the delta

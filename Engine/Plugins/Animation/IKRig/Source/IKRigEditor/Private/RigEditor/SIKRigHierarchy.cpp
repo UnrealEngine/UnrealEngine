@@ -1025,8 +1025,9 @@ void SIKRigHierarchy::ConnectSelectedGoalsToSelectedSolvers(bool bConnect)
 			{
 				Controller->AssetController->ConnectGoalToSolver(Goal->GoalName, SolverElement->IndexInStack);	
 			}
-			else
+			else if (Controller->AssetController->IsGoalConnectedToSolver(Goal->GoalName, SolverElement->IndexInStack))
 			{
+				// a multi-selection can include pairs that are not connected, which the controller refuses as a script error
 				Controller->AssetController->DisconnectGoalFromSolver(Goal->GoalName, SolverElement->IndexInStack);	
 			}
 		}

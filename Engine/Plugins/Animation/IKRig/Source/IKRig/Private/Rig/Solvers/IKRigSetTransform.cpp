@@ -65,7 +65,7 @@ void FIKRigSetTransform::GetRequiredBones(TSet<FName>& OutRequiredBones) const
 
 void FIKRigSetTransform::GetRequiredGoals(TSet<FName>& OutRequiredGoals) const
 {
-	if (Settings.Goal != NAME_Name)
+	if (Settings.Goal != NAME_None)
 	{
 		OutRequiredGoals.Add(Settings.Goal);
 	}

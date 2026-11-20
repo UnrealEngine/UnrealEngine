@@ -529,4 +529,87 @@ bool FIKRigProcessorEmptySolverEntryTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigSolverControllerInvalidInputTest, "Animation.IKRig.Scripting.SolverController.InvalidInputRaises", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, TEXT("[Retargeting]"))
+
+bool FIKRigSolverControllerInvalidInputTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	AddExpectedMessagePlain(TEXT("GetGoalSettings: "), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+	AddExpectedMessagePlain(TEXT("GetBoneSettings: "), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+
+	FSolverControllerFixture Fixture;
+	UIKRigController* Controller = Fixture.Controller;
+	if (!TestNotNull(TEXT("IK Rig controller"), Controller) || !Controller)
+	{
+		return false;
+	}
+
+	// Full Body IK and Body Mover, each with the foot goal connected and Full Body IK with settings on the Thigh
+	const int32 FBIKIndex = Controller->AddSolver(FIKRigFullBodyIKSolver::StaticStruct());
+	Controller->SetStartBone(TEXT("Root"), FBIKIndex);
+	Controller->ConnectGoalToSolver(TEXT("FootGoal"), FBIKIndex);
+	Controller->AddBoneSetting(TEXT("Thigh"), FBIKIndex);
+	const int32 BodyMoverIndex = Controller->AddSolver(FIKRigBodyMoverSolver::StaticStruct());
+	Controller->SetStartBone(TEXT("Pelvis"), BodyMoverIndex);
+	Controller->ConnectGoalToSolver(TEXT("FootGoal"), BodyMoverIndex);
+	UIKRigFBIKController* FBIK = GetSolverControllerAs<UIKRigFBIKController>(Controller, FBIKIndex);
+	UIKRigBodyMoverController* BodyMover = GetSolverControllerAs<UIKRigBodyMoverController>(Controller, BodyMoverIndex);
+	if (!TestNotNull(TEXT("FBIK controller"), FBIK) || !FBIK || !TestNotNull(TEXT("Body Mover controller"), BodyMover) || !BodyMover)
+	{
+		return false;
+	}
+
+	// a goal the solver has no settings for, and a bone that has no settings, raise a script error that says so; the IK Rig is not touched
+	struct FBadGet
+	{
+		const TCHAR* What;
+		const TCHAR* Function;
+		const TCHAR* Reason;
+		TFunction<FName()> Get; // returns the goal or bone the returned settings are for
+	};
+	const FBadGet BadGets[] =
+	{
+		{ TEXT("FBIK GetGoalSettings with a goal that is not connected"), TEXT("GetGoalSettings"), TEXT("Goal is not connected to this solver: NoSuchGoal"),
+			[FBIK]() { return FBIK->GetGoalSettings(TEXT("NoSuchGoal")).Goal; } },
+		{ TEXT("Body Mover GetGoalSettings with a goal that is not connected"), TEXT("GetGoalSettings"), TEXT("Goal is not connected to this solver: NoSuchGoal"),
+			[BodyMover]() { return BodyMover->GetGoalSettings(TEXT("NoSuchGoal")).Goal; } },
+		{ TEXT("FBIK GetBoneSettings with a bone that has no settings"), TEXT("GetBoneSettings"), TEXT("Bone has no settings on this solver: Spine"),
+			[FBIK]() { return FBIK->GetBoneSettings(TEXT("Spine")).Bone; } },
+	};
+	for (const FBadGet& BadGet : BadGets)
+	{
+		Fixture.StartWatching();
+		const int32 SolverCount = Controller->GetNumSolvers();
+		const FString Raised = CaptureScriptErrors([&BadGet]() { BadGet.Get(); });
+		const bool bSaysWhy = Raised.Contains(FString(BadGet.Function) + TEXT(": ")) && Raised.Contains(BadGet.Reason);
+		TestTrue(*FString::Printf(TEXT("%s raises a script error that names the function and says why"), BadGet.What), bSaysWhy);
+		if (!bSaysWhy)
+		{
+			AddInfo(FString::Printf(TEXT("%s raised: [%s]"), BadGet.What, *Raised));
+		}
+		TestFalse(*FString::Printf(TEXT("%s does not mark the IK Rig as modified"), BadGet.What), Fixture.GetPackage()->IsDirty());
+		TestEqual(*FString::Printf(TEXT("%s does not re-initialize the IK Rig"), BadGet.What), Fixture.NumReinitialized, 0);
+		TestEqual(*FString::Printf(TEXT("%s leaves the solvers as they were"), BadGet.What), Controller->GetNumSolvers(), SolverCount);
+	}
+	TestFalse(TEXT("No settings were added to the Spine"), Controller->DoesBoneHaveSettings(TEXT("Spine")));
+
+	// what the solver has settings for still reads back, and raises nothing
+	FName GoalOfSettings;
+	FName BoneOfSettings;
+	FName BodyMoverGoalOfSettings;
+	const FString Raised = CaptureScriptErrors([&]()
+	{
+		GoalOfSettings = FBIK->GetGoalSettings(TEXT("FootGoal")).Goal;
+		BoneOfSettings = FBIK->GetBoneSettings(TEXT("Thigh")).Bone;
+		BodyMoverGoalOfSettings = BodyMover->GetGoalSettings(TEXT("FootGoal")).Goal;
+	});
+	TestRaisedNothing(*this, TEXT("Reading the settings a solver has raises nothing"), Raised);
+	TestEqual(TEXT("FBIK GetGoalSettings returns the connected goal's settings"), GoalOfSettings, FName(TEXT("FootGoal")));
+	TestEqual(TEXT("FBIK GetBoneSettings returns the bone's settings"), BoneOfSettings, FName(TEXT("Thigh")));
+	TestEqual(TEXT("Body Mover GetGoalSettings returns the connected goal's settings"), BodyMoverGoalOfSettings, FName(TEXT("FootGoal")));
+
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

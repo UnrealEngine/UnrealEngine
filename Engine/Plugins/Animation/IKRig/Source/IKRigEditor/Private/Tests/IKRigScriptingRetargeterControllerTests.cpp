@@ -3,12 +3,17 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Algo/IsSorted.h"
+#include "Editor.h"
+#include "Editor/TransBuffer.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Guid.h"
 #include "StructUtils/PropertyBag.h"
+#include "UObject/Package.h"
 
 #include "RetargetEditor/IKRetargeterController.h"
 #include "Retargeter/IKRetargeter.h"
 #include "Retargeter/IKRetargetProfile.h"
+#include "Retargeter/RetargetOps/CopyBasePoseOp.h"
 #include "Retargeter/RetargetOps/CurveRemapOp.h"
 #include "Retargeter/RetargetOps/FKChainsOp.h"
 #include "Retargeter/RetargetOps/IKChainsOp.h"
@@ -1123,6 +1128,497 @@ bool FIKRetargeterControllerAutoMapNoMappingOpTest::RunTest(const FString& Param
 	Raised = CaptureScriptErrors([&]() { Controller->AutoMapChains(EAutoMapChainType::Exact, true); });
 	TestRaisedNothing(*this, TEXT("AutoMapChains raises nothing when an op has a chain map"), Raised);
 	TestEqual(TEXT("AutoMapChains maps the leg"), Controller->GetSourceChain(TEXT("Leg"), FKChainsOp), FName(TEXT("Leg")));
+
+	return true;
+}
+
+namespace UE::IKRigEditor::Tests::RetargeterInvalidInput
+{
+	// A refusal logs "<Function>: <reason>" for native callers and raises the same text. Registered as expected so the tests also pass where
+	// log warnings are errors. The patterns also apply to the text of a failed assertion, so do not quote a raised message in one.
+	inline void ExpectInvalidInputWarnings(FAutomationTestBase& Test)
+	{
+		static const TCHAR* const Warnings[] =
+		{
+			TEXT("AddRetargetOp: "), TEXT("RemoveRetargetOp: "), TEXT("SetOpName: "), TEXT("GetOpName: "), TEXT("SetParentOpByName: "),
+			TEXT("GetParentOpByName: "), TEXT("RunOpInitialSetup: "), TEXT("SetRetargetOpEnabled: "), TEXT("GetRetargetOpEnabled: "),
+			TEXT("GetOpController: "), TEXT("SetSourceChain: "), TEXT("GetSourceChain: "), TEXT("ResetChainSettingsToDefault: "),
+			TEXT("GetTargetIKRigForOp: "), TEXT("RemoveRetargetPose: "), TEXT("DuplicateRetargetPose: "), TEXT("RenameRetargetPose: "),
+			TEXT("SetCurrentRetargetPose: "), TEXT("ResetRetargetPose: "), TEXT("DuplicateRetargetOverrideSet: "), TEXT("RemoveRetargetOverrideSet: "),
+			TEXT("RenameRetargetOverrideSet: "), TEXT("SetParentOverrideSet: "), TEXT("GetParentOverrideSet: "),
+			// what the old code logged for some of the same calls
+			TEXT("Op not added. It is a singleton"), TEXT("Retarget Op not removed"), TEXT("Retarget op not found"), TEXT("Invalid retarget op index"),
+			TEXT("Retarget Op initial setup skipped"), TEXT("Trying to duplicate pose"), TEXT("Trying to rename"), TEXT("Trying to set current pose"),
+		};
+		for (const TCHAR* Warning : Warnings)
+		{
+			Test.AddExpectedMessagePlain(Warning, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+		}
+	}
+
+	inline int32 GetUndoQueueLength()
+	{
+		return GEditor && GEditor->Trans ? GEditor->Trans->GetQueueLength() : 0;
+	}
+
+	// every property of the retargeter as text, to tell that a refusal changed nothing
+	inline FString DescribeRetargeter(const UIKRetargeter& InRetargeter)
+	{
+		FString Description;
+		for (TFieldIterator<FProperty> PropertyIt(UIKRetargeter::StaticClass()); PropertyIt; ++PropertyIt)
+		{
+			Description += PropertyIt->GetName() + TEXT("=");
+			PropertyIt->ExportTextItem_InContainer(Description, &InRetargeter, nullptr, nullptr, PPF_None);
+			Description += TEXT("\n");
+		}
+		return Description;
+	}
+
+	// the name of the first op of the given type in the stack
+	inline FName FindOpName(const UIKRetargeterController& InController, const UScriptStruct* InOpType)
+	{
+		for (int32 OpIndex = 0; OpIndex < InController.GetNumRetargetOps(); ++OpIndex)
+		{
+			const FIKRetargetOpBase* Op = InController.GetRetargetOpByIndex(OpIndex);
+			if (Op && Op->GetType() == InOpType)
+			{
+				return Op->GetName();
+			}
+		}
+		return NAME_None;
+	}
+
+	// A retargeter in a package and transactional, like an asset, so a refusal that marked it as modified would dirty the package and leave an
+	// undo entry. Both characters have a Spine and a Leg chain, mapped by the default op stack. The target has a second retarget pose,
+	// ExtraPose, and there are two override sets, SetA and SetB.
+	struct FInvalidInputRetargeter
+	{
+		FTestCharacter Source;
+		FTestCharacter Target;
+		TStrongObjectPtr<UIKRetargeter> Retargeter;
+		UIKRetargeterController* Controller = nullptr;
+
+		FInvalidInputRetargeter()
+		{
+			for (FTestCharacter* Character : { &Source, &Target })
+			{
+				if (Character->RigController)
+				{
+					Character->RigController->AddRetargetChain(TEXT("Spine"), TEXT("Spine"), TEXT("Head"), NAME_None);
+					Character->RigController->AddRetargetChain(TEXT("Leg"), TEXT("Thigh"), TEXT("Foot"), NAME_None);
+				}
+			}
+
+			UPackage* Package = CreatePackage(*FString::Printf(TEXT("/Temp/IKRetargeterInvalidInputTest_%s"), *FGuid::NewGuid().ToString()));
+			Retargeter.Reset(NewObject<UIKRetargeter>(Package, TEXT("RTG_InvalidInput"), RF_Public | RF_Transactional));
+			Controller = UIKRetargeterController::GetController(Retargeter.Get());
+			if (!Controller)
+			{
+				return;
+			}
+			Controller->SetIKRig(ERetargetSourceOrTarget::Source, Source.IKRig.Get());
+			Controller->SetIKRig(ERetargetSourceOrTarget::Target, Target.IKRig.Get());
+			Controller->AddDefaultOps();
+			Controller->CreateRetargetPose(TEXT("ExtraPose"), ERetargetSourceOrTarget::Target);
+			Controller->SetCurrentRetargetPose(UIKRetargeter::GetDefaultPoseName(), ERetargetSourceOrTarget::Target);
+			Controller->AddNewRetargetOverrideSet(TEXT("SetA"));
+			Controller->AddNewRetargetOverrideSet(TEXT("SetB"));
+			Package->SetDirtyFlag(false);
+		}
+	};
+
+	// A call a script makes with bad input. Call returns true if the function returned the value it returns when it refuses.
+	struct FRefusedCall
+	{
+		FString Label;
+		const TCHAR* Function;
+		FString Reason;
+		TFunction<bool()> Call;
+	};
+
+	// Each call raises a script error that names the function and the reason, returns what the function returns when it refuses, and leaves
+	// the retargeter as it was: no property changed, not marked as modified, no undo entry.
+	inline void TestRefusals(FAutomationTestBase& Test, const UIKRetargeter& InRetargeter, const TArray<FRefusedCall>& InCalls)
+	{
+		UPackage* Package = InRetargeter.GetPackage();
+		for (const FRefusedCall& RefusedCall : InCalls)
+		{
+			const FString Before = DescribeRetargeter(InRetargeter);
+			const int32 VersionBefore = InRetargeter.GetVersion();
+			const int32 UndoBefore = GetUndoQueueLength();
+			if (Package)
+			{
+				Package->SetDirtyFlag(false);
+			}
+
+			bool bReturnedRefusal = false;
+			const FString Raised = CaptureScriptErrors([&RefusedCall, &bReturnedRefusal]() { bReturnedRefusal = RefusedCall.Call(); });
+			const bool bNamesFunctionAndReason = Raised.Contains(FString(RefusedCall.Function) + TEXT(": ")) && Raised.Contains(RefusedCall.Reason);
+			Test.TestTrue(*FString::Printf(TEXT("%s raises a script error that names %s and says why"), *RefusedCall.Label, RefusedCall.Function), bNamesFunctionAndReason);
+			if (!bNamesFunctionAndReason)
+			{
+				Test.AddInfo(FString::Printf(TEXT("%s raised: [%s]"), *RefusedCall.Label, *Raised));
+			}
+			Test.TestTrue(*FString::Printf(TEXT("%s returns what it returns when it refuses"), *RefusedCall.Label), bReturnedRefusal);
+			Test.TestTrue(*FString::Printf(TEXT("%s leaves the retargeter as it was"), *RefusedCall.Label), DescribeRetargeter(InRetargeter) == Before);
+			Test.TestEqual(*FString::Printf(TEXT("%s does not re-initialize the retargeter"), *RefusedCall.Label), InRetargeter.GetVersion(), VersionBefore);
+			Test.TestFalse(*FString::Printf(TEXT("%s does not mark the retargeter as modified"), *RefusedCall.Label), Package && Package->IsDirty());
+			Test.TestEqual(*FString::Printf(TEXT("%s adds no undo entry"), *RefusedCall.Label), GetUndoQueueLength(), UndoBefore);
+		}
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRetargeterAddOpUnknownAndDuplicateTest, "Animation.IKRig.Scripting.Retargeter.AddRetargetOpUnknownAndDuplicateRaiseDistinctErrors", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, TEXT("[Retargeting]"))
+
+bool FIKRetargeterAddOpUnknownAndDuplicateTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	using namespace UE::IKRigEditor::Tests::RetargeterInvalidInput;
+	ExpectRefusalWarnings(*this);
+	ExpectInvalidInputWarnings(*this);
+
+	FInvalidInputRetargeter Fixture;
+	UIKRetargeterController* Controller = Fixture.Controller;
+	const UIKRetargeter* Retargeter = Fixture.Retargeter.Get();
+	if (!TestNotNull(TEXT("Retargeter controller"), Controller) || !Controller || !TestNotNull(TEXT("Retargeter"), Retargeter) || !Retargeter)
+	{
+		return false;
+	}
+	const FString CurveRemapPath = FIKRetargetCurveRemapOp::StaticStruct()->GetPathName();
+	TestFalse(TEXT("The default op stack has a Remap Curves op"), FindOpName(*Controller, FIKRetargetCurveRemapOp::StaticStruct()).IsNone());
+
+	// a type that does not exist, and a second op of a type the stack holds only one of, are refused with different reasons
+	const TArray<FRefusedCall> Calls =
+	{
+		{ TEXT("AddRetargetOp with an unknown type"), TEXT("AddRetargetOp"), TEXT("Specified retarget op type was not found, /Script/IKRig.NoSuchOp"),
+			[Controller]() { return Controller->AddRetargetOp(FString(TEXT("/Script/IKRig.NoSuchOp"))) == INDEX_NONE; } },
+		{ TEXT("AddRetargetOp with a second Remap Curves op"), TEXT("AddRetargetOp"), TEXT("IKRetargetCurveRemapOp is a singleton and the stack already has one"),
+			[Controller, CurveRemapPath]() { return Controller->AddRetargetOp(CurveRemapPath) == INDEX_NONE; } },
+	};
+	TestRefusals(*this, *Retargeter, Calls);
+
+	// the two errors are told apart: the unknown type is not called a singleton, and the singleton is not called unknown
+	const FString UnknownRaised = CaptureScriptErrors([Controller]() { Controller->AddRetargetOp(FString(TEXT("/Script/IKRig.NoSuchOp"))); });
+	const FString SingletonRaised = CaptureScriptErrors([Controller, CurveRemapPath]() { Controller->AddRetargetOp(CurveRemapPath); });
+	TestFalse(TEXT("The unknown type's error does not call it a singleton"), UnknownRaised.Contains(TEXT("singleton")));
+	TestFalse(TEXT("The singleton's error does not say the type was not found"), SingletonRaised.Contains(TEXT("not found")));
+	TestTrue(TEXT("The two errors differ"), !UnknownRaised.IsEmpty() && !SingletonRaised.IsEmpty() && UnknownRaised != SingletonRaised);
+
+	// a singleton type the stack does not have yet is still added, once
+	int32 NewIndex = INDEX_NONE;
+	const FString Raised = CaptureScriptErrors([Controller, &NewIndex]() { NewIndex = Controller->AddRetargetOp(FIKRetargetCopyBasePoseOp::StaticStruct()->GetPathName()); });
+	TestRaisedNothing(*this, TEXT("Adding a singleton op the stack does not have raises nothing"), Raised);
+	TestTrue(TEXT("Adding a singleton op the stack does not have adds it"), NewIndex != INDEX_NONE);
+
+	// AddDefaultOps on a stack that already has its singleton ops adds the others and raises nothing
+	const int32 NumOpsBefore = Controller->GetNumRetargetOps();
+	const FString DefaultOpsRaised = CaptureScriptErrors([Controller]() { Controller->AddDefaultOps(); });
+	TestRaisedNothing(*this, TEXT("AddDefaultOps on a stack that has a Remap Curves op raises nothing"), DefaultOpsRaised);
+	TestTrue(TEXT("AddDefaultOps adds the ops that are not singletons"), Controller->GetNumRetargetOps() > NumOpsBefore);
+	int32 NumCurveRemapOps = 0;
+	for (int32 OpIndex = 0; OpIndex < Controller->GetNumRetargetOps(); ++OpIndex)
+	{
+		const FIKRetargetOpBase* Op = Controller->GetRetargetOpByIndex(OpIndex);
+		NumCurveRemapOps += Op && Op->GetType() == FIKRetargetCurveRemapOp::StaticStruct() ? 1 : 0;
+	}
+	TestEqual(TEXT("The stack still has one Remap Curves op"), NumCurveRemapOps, 1);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRetargeterInvalidInputRaisesTest, "Animation.IKRig.Scripting.Retargeter.InvalidInputRaises", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, TEXT("[Retargeting]"))
+
+bool FIKRetargeterInvalidInputRaisesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	using namespace UE::IKRigEditor::Tests::RetargeterInvalidInput;
+	ExpectRefusalWarnings(*this);
+	ExpectInvalidInputWarnings(*this);
+
+	FInvalidInputRetargeter Fixture;
+	UIKRetargeterController* Controller = Fixture.Controller;
+	const UIKRetargeter* Retargeter = Fixture.Retargeter.Get();
+	if (!TestNotNull(TEXT("Retargeter controller"), Controller) || !Controller || !TestNotNull(TEXT("Retargeter"), Retargeter) || !Retargeter)
+	{
+		return false;
+	}
+	const FName FKChains = FindOpName(*Controller, FIKRetargetFKChainsOp::StaticStruct());
+	const FName PelvisMotion = FindOpName(*Controller, FIKRetargetPelvisMotionOp::StaticStruct());
+	const FName RunIKRig = FindOpName(*Controller, FIKRetargetRunIKRigOp::StaticStruct());
+	TestFalse(TEXT("The default op stack has the ops the test uses"), FKChains.IsNone() || PelvisMotion.IsNone() || RunIKRig.IsNone());
+	const int32 NumOps = Controller->GetNumRetargetOps();
+	const FName DefaultPose = UIKRetargeter::GetDefaultPoseName();
+	const ERetargetSourceOrTarget Target = ERetargetSourceOrTarget::Target;
+	const FName NoOp = TEXT("NoSuchOp");
+	const FName NoPose = TEXT("NoSuchPose");
+	const FName NoSet = TEXT("NoSuchSet");
+	const FString BadIndex = FString::Printf(TEXT("Op index 99 is out of range. The stack has %d ops."), NumOps);
+	const TCHAR* const UnknownOp = TEXT("Op does not exist: NoSuchOp");
+	const TCHAR* const UnknownPose = TEXT("Retarget pose does not exist: NoSuchPose");
+	const TCHAR* const UnknownSet = TEXT("Override set does not exist: NoSuchSet");
+
+	const TArray<FRefusedCall> Calls =
+	{
+		// ops
+		{ TEXT("AddRetargetOp with no type"), TEXT("AddRetargetOp"), TEXT("No op type was given"),
+			[Controller]() { return Controller->AddRetargetOp(static_cast<const UScriptStruct*>(nullptr)) == INDEX_NONE; } },
+		{ TEXT("RemoveRetargetOp with no op at the index"), TEXT("RemoveRetargetOp"), BadIndex, [Controller]() { return !Controller->RemoveRetargetOp(99); } },
+		{ TEXT("SetOpName with no op at the index"), TEXT("SetOpName"), BadIndex, [Controller]() { return Controller->SetOpName(TEXT("Renamed"), 99).IsNone(); } },
+		{ TEXT("GetOpName with no op at the index"), TEXT("GetOpName"), BadIndex, [Controller]() { return Controller->GetOpName(99).IsNone(); } },
+		{ TEXT("SetParentOpByName with an unknown child op"), TEXT("SetParentOpByName"), UnknownOp, [Controller, NoOp, RunIKRig]() { return !Controller->SetParentOpByName(NoOp, RunIKRig); } },
+		{ TEXT("SetParentOpByName with an unknown parent op"), TEXT("SetParentOpByName"), UnknownOp, [Controller, NoOp, FKChains]() { return !Controller->SetParentOpByName(FKChains, NoOp); } },
+		{ TEXT("SetParentOpByName with a parent of the wrong type"), TEXT("SetParentOpByName"), FString::Printf(TEXT("%s cannot be a child of %s"), *FKChains.ToString(), *PelvisMotion.ToString()),
+			[Controller, FKChains, PelvisMotion]() { return !Controller->SetParentOpByName(FKChains, PelvisMotion); } },
+		{ TEXT("GetParentOpByName with an unknown op"), TEXT("GetParentOpByName"), UnknownOp, [Controller, NoOp]() { return Controller->GetParentOpByName(NoOp).IsNone(); } },
+		{ TEXT("RunOpInitialSetup with no op at the index"), TEXT("RunOpInitialSetup"), BadIndex, [Controller]() { Controller->RunOpInitialSetup(99); return true; } },
+		{ TEXT("SetRetargetOpEnabled with no op at the index"), TEXT("SetRetargetOpEnabled"), BadIndex, [Controller]() { return !Controller->SetRetargetOpEnabled(99, false); } },
+		{ TEXT("GetRetargetOpEnabled with no op at the index"), TEXT("GetRetargetOpEnabled"), BadIndex, [Controller]() { return !Controller->GetRetargetOpEnabled(99); } },
+		{ TEXT("GetOpController with no op at the index"), TEXT("GetOpController"), BadIndex, [Controller]() { return Controller->GetOpController(99) == nullptr; } },
+
+		// chain mapping
+		{ TEXT("SetSourceChain with a target chain no op maps"), TEXT("SetSourceChain"), TEXT("No op has a chain mapping with the target chain NoSuchChain"),
+			[Controller]() { return !Controller->SetSourceChain(TEXT("Spine"), TEXT("NoSuchChain")); } },
+		{ TEXT("SetSourceChain with an unknown op"), TEXT("SetSourceChain"), UnknownOp, [Controller, NoOp]() { return !Controller->SetSourceChain(TEXT("Spine"), TEXT("Spine"), NoOp); } },
+		{ TEXT("SetSourceChain with an op that maps no chains"), TEXT("SetSourceChain"), FString::Printf(TEXT("Op %s has no chain mapping with the target chain Spine"), *PelvisMotion.ToString()),
+			[Controller, PelvisMotion]() { return !Controller->SetSourceChain(TEXT("Spine"), TEXT("Spine"), PelvisMotion); } },
+		{ TEXT("GetSourceChain with a target chain no op maps"), TEXT("GetSourceChain"), TEXT("No op has a chain mapping with the target chain NoSuchChain"),
+			[Controller]() { return Controller->GetSourceChain(TEXT("NoSuchChain")).IsNone(); } },
+		{ TEXT("GetSourceChain with an unknown op"), TEXT("GetSourceChain"), UnknownOp, [Controller, NoOp]() { return Controller->GetSourceChain(TEXT("Spine"), NoOp).IsNone(); } },
+		{ TEXT("ResetChainSettingsToDefault with an unknown op"), TEXT("ResetChainSettingsToDefault"), UnknownOp, [Controller, NoOp]() { Controller->ResetChainSettingsToDefault(TEXT("Spine"), NoOp); return true; } },
+		{ TEXT("GetTargetIKRigForOp with an unknown op"), TEXT("GetTargetIKRigForOp"), UnknownOp, [Controller, NoOp]() { return Controller->GetTargetIKRigForOp(NoOp) == nullptr; } },
+
+		// retarget poses
+		{ TEXT("RemoveRetargetPose with the default pose"), TEXT("RemoveRetargetPose"), TEXT("cannot be removed"), [Controller, DefaultPose, Target]() { return !Controller->RemoveRetargetPose(DefaultPose, Target); } },
+		{ TEXT("RemoveRetargetPose with an unknown pose"), TEXT("RemoveRetargetPose"), UnknownPose, [Controller, NoPose, Target]() { return !Controller->RemoveRetargetPose(NoPose, Target); } },
+		{ TEXT("DuplicateRetargetPose with an unknown pose"), TEXT("DuplicateRetargetPose"), UnknownPose, [Controller, NoPose, Target]() { return Controller->DuplicateRetargetPose(NoPose, TEXT("Copy"), Target).IsNone(); } },
+		{ TEXT("RenameRetargetPose with an unknown pose"), TEXT("RenameRetargetPose"), UnknownPose, [Controller, NoPose, Target]() { return !Controller->RenameRetargetPose(NoPose, TEXT("Renamed"), Target); } },
+		{ TEXT("RenameRetargetPose with the default pose"), TEXT("RenameRetargetPose"), TEXT("cannot be renamed"), [Controller, DefaultPose, Target]() { return !Controller->RenameRetargetPose(DefaultPose, TEXT("Renamed"), Target); } },
+		{ TEXT("SetCurrentRetargetPose with an unknown pose"), TEXT("SetCurrentRetargetPose"), UnknownPose, [Controller, NoPose, Target]() { return !Controller->SetCurrentRetargetPose(NoPose, Target); } },
+		{ TEXT("ResetRetargetPose with an unknown pose"), TEXT("ResetRetargetPose"), UnknownPose, [Controller, NoPose, Target]() { Controller->ResetRetargetPose(NoPose, TArray<FName>(), Target); return true; } },
+
+		// override sets
+		{ TEXT("DuplicateRetargetOverrideSet with an unknown set"), TEXT("DuplicateRetargetOverrideSet"), UnknownSet, [Controller, NoSet]() { return Controller->DuplicateRetargetOverrideSet(NoSet).IsNone(); } },
+		{ TEXT("RemoveRetargetOverrideSet with an unknown set"), TEXT("RemoveRetargetOverrideSet"), UnknownSet, [Controller, NoSet]() { return !Controller->RemoveRetargetOverrideSet(NoSet); } },
+		{ TEXT("RenameRetargetOverrideSet with an unknown set"), TEXT("RenameRetargetOverrideSet"), UnknownSet, [Controller, NoSet]() { return !Controller->RenameRetargetOverrideSet(NoSet, TEXT("Renamed")); } },
+		{ TEXT("RenameRetargetOverrideSet to no name"), TEXT("RenameRetargetOverrideSet"), TEXT("is not a valid name"), [Controller]() { return !Controller->RenameRetargetOverrideSet(TEXT("SetA"), NAME_None); } },
+		{ TEXT("RenameRetargetOverrideSet to the name of another set"), TEXT("RenameRetargetOverrideSet"), TEXT("An override set named SetB already exists"),
+			[Controller]() { return !Controller->RenameRetargetOverrideSet(TEXT("SetA"), TEXT("SetB")); } },
+		{ TEXT("SetParentOverrideSet with the set as its own parent"), TEXT("SetParentOverrideSet"), TEXT("An override set cannot be its own parent: SetA"),
+			[Controller]() { return !Controller->SetParentOverrideSet(TEXT("SetA"), TEXT("SetA")); } },
+		{ TEXT("SetParentOverrideSet with an unknown set"), TEXT("SetParentOverrideSet"), UnknownSet, [Controller, NoSet]() { return !Controller->SetParentOverrideSet(NoSet, TEXT("SetA")); } },
+		{ TEXT("SetParentOverrideSet with an unknown parent"), TEXT("SetParentOverrideSet"), TEXT("Parent override set does not exist: NoSuchSet"),
+			[Controller, NoSet]() { return !Controller->SetParentOverrideSet(TEXT("SetA"), NoSet); } },
+		{ TEXT("GetParentOverrideSet with an unknown set"), TEXT("GetParentOverrideSet"), UnknownSet, [Controller, NoSet]() { return Controller->GetParentOverrideSet(NoSet).IsNone(); } },
+	};
+	TestRefusals(*this, *Retargeter, Calls);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRetargeterValidInputSucceedsTest, "Animation.IKRig.Scripting.Retargeter.ValidInputStillSucceeds", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, TEXT("[Retargeting]"))
+
+bool FIKRetargeterValidInputSucceedsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	using namespace UE::IKRigEditor::Tests::RetargeterInvalidInput;
+	ExpectRefusalWarnings(*this);
+	ExpectInvalidInputWarnings(*this);
+
+	FInvalidInputRetargeter Fixture;
+	UIKRetargeterController* Controller = Fixture.Controller;
+	if (!TestNotNull(TEXT("Retargeter controller"), Controller) || !Controller)
+	{
+		return false;
+	}
+	const ERetargetSourceOrTarget Target = ERetargetSourceOrTarget::Target;
+
+	// every call below is made the way a script makes it, and none of them raises
+	FString Raised;
+	auto Call = [&Raised](TFunction<void()>&& InCall)
+	{
+		Raised += CaptureScriptErrors(MoveTemp(InCall));
+	};
+
+	// ops
+	int32 PinIndex = INDEX_NONE;
+	Call([&]() { PinIndex = Controller->AddRetargetOp(FIKRetargetPinBoneOp::StaticStruct()); });
+	TestTrue(TEXT("AddRetargetOp adds an op"), PinIndex != INDEX_NONE);
+	FName Name;
+	Call([&]() { Name = Controller->SetOpName(TEXT("MyPin"), PinIndex); });
+	TestEqual(TEXT("SetOpName renames it"), Name, FName(TEXT("MyPin")));
+	Call([&]() { Name = Controller->GetOpName(PinIndex); });
+	TestEqual(TEXT("GetOpName reads it back"), Name, FName(TEXT("MyPin")));
+	bool bResult = false;
+	Call([&]() { bResult = Controller->SetRetargetOpEnabled(PinIndex, false); });
+	TestTrue(TEXT("SetRetargetOpEnabled disables it"), bResult);
+	Call([&]() { bResult = Controller->GetRetargetOpEnabled(PinIndex); });
+	TestFalse(TEXT("GetRetargetOpEnabled reads it back"), bResult);
+	UIKRetargetOpControllerBase* OpController = nullptr;
+	Call([&]() { OpController = Controller->GetOpController(PinIndex); });
+	TestNotNull(TEXT("GetOpController returns the op's controller"), OpController);
+	Call([&]() { Controller->RunOpInitialSetup(PinIndex); });
+	Call([&]() { Name = Controller->GetParentOpByName(TEXT("MyPin")); });
+	TestTrue(TEXT("GetParentOpByName says an op with no parent has none"), Name.IsNone());
+	Call([&]() { bResult = Controller->RemoveRetargetOp(PinIndex); });
+	TestTrue(TEXT("RemoveRetargetOp removes it"), bResult);
+
+	// an op under a parent of the type it needs
+	const FName RunIKRig = FindOpName(*Controller, FIKRetargetRunIKRigOp::StaticStruct());
+	int32 IKChainsIndex = INDEX_NONE;
+	Call([&]() { IKChainsIndex = Controller->AddRetargetOp(FIKRetargetIKChainsOp::StaticStruct(), RunIKRig); });
+	const FName IKChains = Controller->GetOpName(IKChainsIndex);
+	TestEqual(TEXT("The op starts under the first Run IK Rig op"), Controller->GetParentOpByName(IKChains), RunIKRig);
+	const FName OtherRunIKRig = Controller->GetOpName(Controller->AddRetargetOp(FIKRetargetRunIKRigOp::StaticStruct()));
+	Call([&]() { bResult = Controller->SetParentOpByName(IKChains, OtherRunIKRig); });
+	TestTrue(TEXT("SetParentOpByName parents an op to another op of the type it needs"), bResult);
+	Call([&]() { Name = Controller->GetParentOpByName(IKChains); });
+	TestEqual(TEXT("GetParentOpByName reads the new parent back"), Name, OtherRunIKRig);
+	Controller->SetParentOpByName(IKChains, RunIKRig);
+
+	// chain mapping
+	const FName FKChains = FindOpName(*Controller, FIKRetargetFKChainsOp::StaticStruct());
+	Call([&]() { bResult = Controller->SetSourceChain(TEXT("Leg"), TEXT("Spine"), FKChains); });
+	TestTrue(TEXT("SetSourceChain maps a target chain"), bResult);
+	Call([&]() { Name = Controller->GetSourceChain(TEXT("Spine"), FKChains); });
+	TestEqual(TEXT("GetSourceChain reads it back"), Name, FName(TEXT("Leg")));
+	Call([&]() { bResult = Controller->SetSourceChain(TEXT("Spine"), TEXT("Spine")); });
+	TestTrue(TEXT("SetSourceChain maps a target chain in every op that maps it"), bResult);
+	Call([&]() { Name = Controller->GetSourceChain(TEXT("Spine")); });
+	TestEqual(TEXT("GetSourceChain reads it back from the first op that maps it"), Name, FName(TEXT("Spine")));
+	Call([&]() { Controller->ResetChainSettingsToDefault(TEXT("Spine"), FKChains); });
+	const UIKRigDefinition* TargetRig = nullptr;
+	Call([&]() { TargetRig = Controller->GetTargetIKRigForOp(FKChains); });
+	TestTrue(TEXT("GetTargetIKRigForOp returns the target IK Rig"), TargetRig == Fixture.Target.IKRig.Get());
+
+	// retarget poses
+	Call([&]() { Name = Controller->DuplicateRetargetPose(TEXT("ExtraPose"), TEXT("CopiedPose"), Target); });
+	TestEqual(TEXT("DuplicateRetargetPose copies a pose"), Name, FName(TEXT("CopiedPose")));
+	Call([&]() { bResult = Controller->RenameRetargetPose(TEXT("CopiedPose"), TEXT("RenamedPose"), Target); });
+	TestTrue(TEXT("RenameRetargetPose renames it"), bResult);
+	Call([&]() { bResult = Controller->SetCurrentRetargetPose(TEXT("RenamedPose"), Target); });
+	TestTrue(TEXT("SetCurrentRetargetPose makes it current"), bResult);
+	Call([&]() { Controller->ResetRetargetPose(TEXT("RenamedPose"), TArray<FName>(), Target); });
+	Call([&]() { bResult = Controller->RemoveRetargetPose(TEXT("RenamedPose"), Target); });
+	TestTrue(TEXT("RemoveRetargetPose removes it"), bResult);
+	TestEqual(TEXT("Removing the current pose makes the default pose current"), Controller->GetCurrentRetargetPoseName(Target), UIKRetargeter::GetDefaultPoseName());
+
+	// override sets
+	Call([&]() { Name = Controller->DuplicateRetargetOverrideSet(TEXT("SetA")); });
+	TestFalse(TEXT("DuplicateRetargetOverrideSet copies a set"), Name.IsNone());
+	const FName CopiedSet = Name;
+	Call([&]() { bResult = Controller->RenameRetargetOverrideSet(CopiedSet, TEXT("SetC")); });
+	TestTrue(TEXT("RenameRetargetOverrideSet renames it"), bResult);
+	Call([&]() { bResult = Controller->SetParentOverrideSet(TEXT("SetC"), TEXT("SetB")); });
+	TestTrue(TEXT("SetParentOverrideSet parents it"), bResult);
+	Call([&]() { Name = Controller->GetParentOverrideSet(TEXT("SetC")); });
+	TestEqual(TEXT("GetParentOverrideSet reads it back"), Name, FName(TEXT("SetB")));
+	Call([&]() { bResult = Controller->SetParentOverrideSet(TEXT("SetC"), NAME_None); });
+	TestTrue(TEXT("SetParentOverrideSet with None unparents it"), bResult);
+	Call([&]() { bResult = Controller->RemoveRetargetOverrideSet(TEXT("SetC")); });
+	TestTrue(TEXT("RemoveRetargetOverrideSet removes it"), bResult);
+
+	TestRaisedNothing(*this, TEXT("Calls with good input raise nothing"), Raised);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRetargeterVariableContainerTypeTest, "Animation.IKRig.Scripting.Retargeter.VariableContainerType", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, TEXT("[Retargeting]"))
+
+bool FIKRetargeterVariableContainerTypeTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	using namespace UE::IKRigEditor::Tests::RetargeterInvalidInput;
+	ExpectRefusalWarnings(*this);
+	ExpectInvalidInputWarnings(*this);
+	AddExpectedMessagePlain(TEXT("SetVariableContainerType: "), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+
+	FInvalidInputRetargeter Fixture;
+	UIKRetargeterController* Controller = Fixture.Controller;
+	const UIKRetargeter* Retargeter = Fixture.Retargeter.Get();
+	if (!TestNotNull(TEXT("Retargeter controller"), Controller) || !Controller || !TestNotNull(TEXT("Retargeter"), Retargeter) || !Retargeter)
+	{
+		return false;
+	}
+
+	// a bool, a name and a float variable, each holding one value
+	const FName Flags = Controller->AddNewVariable(TEXT("Flags"));
+	const FName Names = Controller->AddNewVariable(TEXT("Names"));
+	const FName Weights = Controller->AddNewVariable(TEXT("Weights"));
+	TestTrue(TEXT("Flags is a bool"), Controller->SetVariableValueType(Flags, EPropertyBagPropertyType::Bool));
+	TestTrue(TEXT("Names is a name"), Controller->SetVariableValueType(Names, EPropertyBagPropertyType::Name));
+	TestTrue(TEXT("Weights is a float"), Controller->GetVariableValueType(Weights) == EPropertyBagPropertyType::Float);
+
+	// a container the variable cannot be, or a call that does not say what it needs, is refused and changes nothing
+	const TArray<FRefusedCall> Calls =
+	{
+		{ TEXT("SetVariableContainerType with an unknown variable"), TEXT("SetVariableContainerType"), TEXT("Variable does not exist: NoSuchVariable"),
+			[Controller]() { return !Controller->SetVariableContainerType(TEXT("NoSuchVariable"), EPropertyBagContainerType::Array); } },
+		{ TEXT("SetVariableContainerType with Count"), TEXT("SetVariableContainerType"), TEXT("is not a container type"),
+			[Controller, Flags]() { return !Controller->SetVariableContainerType(Flags, EPropertyBagContainerType::Count); } },
+		{ TEXT("SetVariableContainerType making a set of bools"), TEXT("SetVariableContainerType"), TEXT("can be hashed"),
+			[Controller, Flags]() { return !Controller->SetVariableContainerType(Flags, EPropertyBagContainerType::Set); } },
+		{ TEXT("SetVariableContainerType making a map with no key type"), TEXT("SetVariableContainerType"), TEXT("needs a key type"),
+			[Controller, Weights]() { return !Controller->SetVariableContainerType(Weights, EPropertyBagContainerType::Map, EPropertyBagPropertyType::None); } },
+		{ TEXT("SetVariableContainerType making a map with bool keys"), TEXT("SetVariableContainerType"), TEXT("can be hashed"),
+			[Controller, Weights]() { return !Controller->SetVariableContainerType(Weights, EPropertyBagContainerType::Map, EPropertyBagPropertyType::Bool); } },
+		{ TEXT("SetVariableContainerType making a map with enum keys and no enum"), TEXT("SetVariableContainerType"), TEXT("to complete its type"),
+			[Controller, Weights]() { return !Controller->SetVariableContainerType(Weights, EPropertyBagContainerType::Map, EPropertyBagPropertyType::Enum); } },
+		{ TEXT("SetVariableContainerType making a map with name keys and a key type object"), TEXT("SetVariableContainerType"), TEXT("takes no type object"),
+			[Controller, Weights]() { return !Controller->SetVariableContainerType(Weights, EPropertyBagContainerType::Map, EPropertyBagPropertyType::Name, UIKRigDefinition::StaticClass()); } },
+		{ TEXT("SetVariableContainerType making an array with a key type object"), TEXT("SetVariableContainerType"), TEXT("Only a Map takes a key type object"),
+			[Controller, Flags]() { return !Controller->SetVariableContainerType(Flags, EPropertyBagContainerType::Array, EPropertyBagPropertyType::Enum, StaticEnum<EPropertyBagPropertyType>()); } },
+	};
+	TestRefusals(*this, *Retargeter, Calls);
+
+	FString Raised;
+	auto Call = [&Raised](TFunction<void()>&& InCall)
+	{
+		Raised += CaptureScriptErrors(MoveTemp(InCall));
+	};
+	bool bResult = false;
+
+	// an array of bools, which takes and reads back an array default value
+	Call([&]() { bResult = Controller->SetVariableContainerType(Flags, EPropertyBagContainerType::Array); });
+	TestTrue(TEXT("SetVariableContainerType makes an array"), bResult);
+	const FArrayProperty* FlagsArray = CastField<FArrayProperty>(Controller->GetVariableProperty(Flags));
+	TestTrue(TEXT("The variable is an array of bools"), FlagsArray && FlagsArray->Inner && FlagsArray->Inner->IsA<FBoolProperty>());
+	TestTrue(TEXT("The array keeps the variable's value type"), Controller->GetVariableValueType(Flags) == EPropertyBagPropertyType::Bool);
+	Call([&]() { bResult = Controller->SetVariableDefaultValue(Flags, TEXT("(True,False,True)")); });
+	TestTrue(TEXT("The array takes an array default value"), bResult);
+	TestTrue(TEXT("The array default value reads back"), Controller->GetVariableDefaultValue(Flags) == TEXT("(True,False,True)"));
+
+	// a set of names
+	Call([&]() { bResult = Controller->SetVariableContainerType(Names, EPropertyBagContainerType::Set); });
+	TestTrue(TEXT("SetVariableContainerType makes a set"), bResult);
+	const FSetProperty* NamesSet = CastField<FSetProperty>(Controller->GetVariableProperty(Names));
+	TestTrue(TEXT("The variable is a set of names"), NamesSet && NamesSet->ElementProp && NamesSet->ElementProp->IsA<FNameProperty>());
+
+	// a map of floats by name
+	Call([&]() { bResult = Controller->SetVariableContainerType(Weights, EPropertyBagContainerType::Map); });
+	TestTrue(TEXT("SetVariableContainerType makes a map"), bResult);
+	const FMapProperty* WeightsMap = CastField<FMapProperty>(Controller->GetVariableProperty(Weights));
+	TestTrue(TEXT("The variable is a map of floats by name"), WeightsMap && WeightsMap->KeyProp && WeightsMap->KeyProp->IsA<FNameProperty>()
+		&& WeightsMap->ValueProp && WeightsMap->ValueProp->IsA<FFloatProperty>());
+
+	// back to one value
+	Call([&]() { bResult = Controller->SetVariableContainerType(Names, EPropertyBagContainerType::None); });
+	TestTrue(TEXT("SetVariableContainerType with None makes a single value"), bResult);
+	TestTrue(TEXT("The variable is a name again"), CastField<FNameProperty>(Controller->GetVariableProperty(Names)) != nullptr);
+	TestRaisedNothing(*this, TEXT("Making containers the variables can be raises nothing"), Raised);
+
+	// the change is one undoable step
+	UPackage* Package = Retargeter->GetPackage();
+	if (Package)
+	{
+		Package->SetDirtyFlag(false);
+	}
+	Controller->SetVariableContainerType(Names, EPropertyBagContainerType::Array);
+	TestTrue(TEXT("The variable is an array of names"), CastField<FArrayProperty>(Controller->GetVariableProperty(Names)) != nullptr);
+	TestTrue(TEXT("Making an array marks the retargeter as modified"), Package && Package->IsDirty());
+	if (GEditor)
+	{
+		GEditor->UndoTransaction();
+	}
+	TestTrue(TEXT("Undo makes the variable a single name again"), CastField<FNameProperty>(Controller->GetVariableProperty(Names)) != nullptr);
 
 	return true;
 }

@@ -41,6 +41,9 @@ namespace UE::IKRigEditor::Private
 	 * @param InPropertyChain the property that holds the reference, preceded by the properties that contain it, outermost first (may be empty) */
 	EAssetReferenceFilterProperties GetAssetReferenceFilterProperties(TConstArrayView<const FProperty*> InPropertyChain);
 
-	/** The check UIKRetargetOpControllerBase::OnCheckAssetReference() is bound to: PassesAssetReferenceFilter for a soft path and the property chain. */
+	/**
+	 * The check UIKRetargetOpControllerBase::OnCheckAssetReference() is bound to: an asset in a folder the project's folder permissions hide is
+	 * refused (see IsAssetVisible in IKRigAssetVisibility.h), and any other is judged by PassesAssetReferenceFilter for a soft path and the
+	 * property chain. */
 	bool PassesOpAssetReferenceCheck(const UObject* InReferencingAsset, const FSoftObjectPath& InReferencedAsset, TConstArrayView<const FProperty*> InPropertyChain, FString& OutRefusal);
 }
