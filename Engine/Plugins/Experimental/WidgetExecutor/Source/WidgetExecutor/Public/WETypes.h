@@ -870,7 +870,10 @@ struct FWidgetExecutorResizeWindowRequest
 	bool bMaximize = false;
 };
 
-/** Outcome of ResizeWindow: the window rect actually applied, which the OS may have constrained. */
+/**
+ * Outcome of ResizeWindow: the window rect applied, which the OS may have constrained. Where the OS reports a move
+ * only later, as on Mac, X and Y are the position asked for.
+ */
 USTRUCT(meta = (PythonType))
 struct FWidgetExecutorResizeWindowResponse : public FWidgetExecutorResponseBase
 {

@@ -130,7 +130,15 @@ FWidgetExecutorResizeWindowResponse UWidgetExecutorSubsystem::ResizeWindow(const
 
 	Window->ReshapeWindow(NewPosition, NewSize);
 
+	/**
+	 * Mac records a window's new position only once the OS reports the move, on a later frame, so the window still
+	 * answers its old one here. The position asked for is reported there, which is what other platforms record at once.
+	 */
+#if PLATFORM_MAC
+	const FVector2f AppliedPosition(FMath::TruncToFloat(NewPosition.X), FMath::TruncToFloat(NewPosition.Y));
+#else
 	const FVector2f AppliedPosition = Window->GetPositionInScreen();
+#endif
 	const FVector2f AppliedSize = Window->GetSizeInScreen();
 	FWidgetExecutorResizeWindowResponse Response;
 	Response.bSuccess = true;
