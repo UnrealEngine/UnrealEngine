@@ -839,6 +839,12 @@ namespace verse
 		}
 	}
 
+	has_ue_physics_properties_impl::FOverridePhysicsTransformWrite& has_ue_physics_properties_impl::OnOverridePhysicsTransformWrite()
+	{
+		static FOverridePhysicsTransformWrite Delegate;
+		return Delegate;
+	}
+
 	void has_ue_physics_properties_impl::SetPhysicsTransformImpl(const FVVector3& InTranslation, const FVRotation& InRotation)
 	{
 		if (IsValid(Owner) == false || Owner->GetOwner() == nullptr)
@@ -855,8 +861,15 @@ namespace verse
 			{
 				if (Chaos::FSingleParticlePhysicsProxy* Proxy = Body->GetBodyInstance().GetPhysicsActor())
 				{
+					UWorld* World = Owner->GetOwner()->GetWorld();
+					FOverridePhysicsTransformWrite& OverrideWrite = OnOverridePhysicsTransformWrite();
+					if (World != nullptr && OverrideWrite.IsBound() && OverrideWrite.Execute(*World, *Proxy, Translation, Rotation))
+					{
+						continue;
+					}
+
 					//Someone triggered a verse mechanic that needs synchronization on a predicts callstack on a client
-					EnqueuePhysicsCommand(Proxy, Owner->GetOwner()->GetWorld(),
+					EnqueuePhysicsCommand(Proxy, World,
 						[Translation, Rotation](Chaos::FPBDRigidParticleHandle* Rigid)
 						{
 							Rigid->SetV(FVector::Zero());

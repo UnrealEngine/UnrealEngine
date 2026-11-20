@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Delegates/Delegate.h"
 #include "ScopedServerFrameTarget.h"
 #include "SpatialMath/Rotation.h"
 #include "SpatialMath/Vector3.h"
@@ -13,9 +14,12 @@
 
 #define UE_API COMPONENT_API
 
+class UWorld;
+
 namespace Chaos
 {
 	struct FMaterialHandle;
+	class FSingleParticlePhysicsProxy;
 }
 
 namespace verse
@@ -65,6 +69,13 @@ namespace verse
 		UE_API void SetPhysicsTransformImpl(const FVVector3& InTranslation, const FVRotation& InRotation);
 		UE_API void SetLinearVelocityImpl(const FVVector3& InVelocity);
 		UE_API void SetAngularVelocityImpl(const FVVector3& InVelocity);
+
+		/**
+		 * Game thread. Bound by a game that sends a body's SetPhysicsTransform write another way, for example as a networked physics action that the
+		 * client and the server apply on the same frame and that a resimulation replays. Returns true when it took the write, which skips the physics command.
+		 */
+		DECLARE_DELEGATE_RetVal_FourParams(bool, FOverridePhysicsTransformWrite, UWorld& /*World*/, Chaos::FSingleParticlePhysicsProxy& /*Proxy*/, const FVector& /*Translation*/, const FQuat& /*Rotation*/);
+		static UE_API FOverridePhysicsTransformWrite& OnOverridePhysicsTransformWrite();
 
 	private:
 
