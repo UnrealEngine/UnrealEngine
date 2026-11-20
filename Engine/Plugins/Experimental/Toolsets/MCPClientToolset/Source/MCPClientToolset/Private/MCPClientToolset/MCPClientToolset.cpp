@@ -1710,6 +1710,13 @@ void FMCPClientToolset::RejectAllPendingRequests()
 	// they failed) - fail both kinds here so "reject all" means all. Disjoint sets, no double-resolve.
 	DrainRecoveryRetries(ERetryKind::Auth,    /*bRecoverySucceeded=*/false);
 	DrainRecoveryRetries(ERetryKind::Session, /*bRecoverySucceeded=*/false);
+
+	// Settle from a local copy so a continuation cannot modify the array mid-iteration.
+	const TArray<TSharedPtr<TPromise<bool>>> Notifications = MoveTemp(PendingNotifications);
+	for (const TSharedPtr<TPromise<bool>>& Promise : Notifications)
+	{
+		Promise->SetValue(false);
+	}
 }
 
 void FMCPClientToolset::FailHandshake(const FString& Stage, const FString& ServerError)
@@ -1757,7 +1764,7 @@ namespace Private
 TFuture<bool> FMCPClientToolset::SendStreamableHTTPInitialized()
 {
 	const TSharedPtr<TPromise<bool>> Promise = MakeShared<TPromise<bool>>();
-	const TSharedRef<bool> Completed = MakeShared<bool>(false);
+	PendingNotifications.Add(Promise);
 	TFuture<bool> Future = Promise->GetFuture();
 	TSharedPtr<FJsonObject> Notif = MakeShared<FJsonObject>();
 	Notif->SetStringField(TEXT("jsonrpc"), TEXT("2.0"));
@@ -1780,17 +1787,19 @@ TFuture<bool> FMCPClientToolset::SendStreamableHTTPInitialized()
 		NotifRequest->SetHeader(TEXT("Mcp-Session-Id"), StreamableSessionId);
 	}
 	NotifRequest->SetContentAsString(NotifBody);
-	NotifRequest->OnProcessRequestComplete().BindLambda([Promise, Completed](FHttpRequestPtr, FHttpResponsePtr Response, bool bSuccess)
+	// The toolset owns the promise; the delegate holds it weakly. Whichever of completion or
+	// RejectAllPendingRequests removes it from PendingNotifications settles it, exactly once.
+	NotifRequest->OnProcessRequestComplete().BindLambda([WeakThis = AsWeak(), WeakPromise = TWeakPtr<TPromise<bool>>(Promise)](FHttpRequestPtr, FHttpResponsePtr Response, bool bSuccess)
 	{
-		if (!*Completed)
+		const TSharedPtr<FMCPClientToolset> StrongThis = WeakThis.Pin();
+		const TSharedPtr<TPromise<bool>> StrongPromise = WeakPromise.Pin();
+		if (StrongThis.IsValid() && StrongThis->PendingNotifications.RemoveSingleSwap(StrongPromise) > 0)
 		{
-			*Completed = true;
-			Promise->SetValue(bSuccess && Response.IsValid() && EHttpResponseCodes::IsOk(Response->GetResponseCode()));
+			StrongPromise->SetValue(bSuccess && Response.IsValid() && EHttpResponseCodes::IsOk(Response->GetResponseCode()));
 		}
 	});
-	if (!NotifRequest->ProcessRequest() && !*Completed)
+	if (!NotifRequest->ProcessRequest() && PendingNotifications.RemoveSingleSwap(Promise) > 0)
 	{
-		*Completed = true;
 		Promise->SetValue(false);
 	}
 	return Future;
