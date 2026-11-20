@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.Data;
 using System.IO;
 using System.Linq;
-using System.Net;
 using System.Threading;
 using System.Drawing;
 using UnrealBuildTool;
@@ -20,76 +19,81 @@ namespace Gauntlet.SelfTest
 	[TestGroup("Unreal", 7)]
 	class TestUnrealSession : TestUnrealBase
 	{
+		protected override bool RequiresBuild => false;
+
 		public override void TickTest()
 		{
 			AccountPool.Initialize();
 
 			AccountPool.Instance.RegisterAccount(new EpicAccount("Foo", "Bar"));
 
-			// Add three devices to the pool
-			DevicePool.Instance.RegisterDevices(new ITargetDevice[] {
-				new TargetDeviceWindows("Local PC1", Globals.TempDir)
-				, new TargetDeviceWindows("Local PC2", Globals.TempDir)
-			});
-
-			// Create a new build (params come from our base class will be similar to "OrionGame" and "p:\builds\orion\branch-cl")
-			UnrealBuildSource Build = new UnrealBuildSource(this.ProjectName, this.ProjectFile, this.UnrealPath, this.UsesSharedBuildType, this.BuildPath, new string[] { "" });
-
-			// create a new options structure
-			UnrealOptions Options = new UnrealOptions();
-
-			// set the mapname, this will be applied automatically to the server
-			Options.Map = "OrionEntry";
-			Options.Log = true;
-
-			// add some common options.
-			string ServerArgs = " -nomcp -log";
-
-			// We want the client to connect to the server, so get the IP address of this PC and add it to the client args as an ExecCmd
-			string LocalIP = Dns.GetHostEntry(Dns.GetHostName()).AddressList.Where(o => o.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork).First().ToString();
-			string ClientArgs = string.Format(" -ExecCmds=\"open {0}\"", LocalIP);
-
-			// create a new session with client & server roles
 			string PlatformString = Gauntlet.Globals.Params.ParseValue("Platform", "Win64");
 			UnrealTargetPlatform Platform = UnrealTargetPlatform.Parse(PlatformString);
-			UnrealSession Session = new UnrealSession(Build, new[] {
-				new UnrealSessionRole(UnrealTargetRole.Client, Platform, Configuration, ClientArgs, Options)
-				, new UnrealSessionRole(UnrealTargetRole.Server, UnrealTargetPlatform.Win64, Configuration, ServerArgs, Options)            
-			});
 
-			// launch an instance of this session
-			UnrealSessionInstance SessionInstance = Session.LaunchSession();
+			FakeTargetDevice ClientDevice = new FakeTargetDevice("FakeClient", Platform);
+			FakeTargetDevice ServerDevice = new FakeTargetDevice("FakeServer", UnrealTargetPlatform.Win64);
+			DevicePool.Instance.RegisterDevice(ClientDevice, new UnrealDeviceTargetConstraint(ClientDevice.Platform.Value));
+			DevicePool.Instance.RegisterDevice(ServerDevice, new UnrealDeviceTargetConstraint(ServerDevice.Platform.Value));
 
-			// wait for two minutes - long enough for anything to go wrong :)
-			DateTime StartTime = DateTime.Now;
-
-			while (SessionInstance.ClientsRunning && SessionInstance.ServerRunning)
+			try
 			{
-				if ((DateTime.Now - StartTime).TotalSeconds > 120)
-				{
-					break;
-				}
+				UnrealBuildSource Build = FakeBuildSource.Create(ProjectName, ProjectFile, UnrealPath,
+					new FakeBuild(Platform, Configuration, UnrealTargetRole.Client),
+					new FakeBuild(UnrealTargetPlatform.Win64, Configuration, UnrealTargetRole.Server));
 
-				Thread.Sleep(1000);
+				// add some common options.
+				string ServerArgs = " -nomcp -log";
+				string ClientArgs = " -ExecCmds=\"open 127.0.0.1\"";
+
+				// create a new session with client & server roles
+				UnrealSessionRole ClientRole = new UnrealSessionRole(UnrealTargetRole.Client, Platform, Configuration, ClientArgs)
+				{
+					Constraint = new UnrealDeviceTargetConstraint(Platform)
+				};
+				UnrealSessionRole ServerRole = new UnrealSessionRole(UnrealTargetRole.Server, UnrealTargetPlatform.Win64, Configuration, ServerArgs)
+				{
+					Constraint = new UnrealDeviceTargetConstraint(UnrealTargetPlatform.Win64)
+				};
+				UnrealSession Session = new UnrealSession(Build, new[] { ClientRole, ServerRole });
+
+				// launch an instance of this session
+				UnrealSessionInstance SessionInstance = Session.LaunchSession();
+				if (CheckResult(SessionInstance != null, "Session failed to launch"))
+				{
+					// check these are both still running
+					CheckResult(SessionInstance.ClientsRunning, "Clients exited during test");
+					CheckResult(SessionInstance.ServerRunning, "Server exited during test");
+					bool OneAppPerDevice = CheckResult(
+						ClientDevice.Launched.Count == 1 && ServerDevice.Launched.Count == 1, "Each fake device should launch one app");
+
+					// shutdown the session
+					Session.ShutdownSession(true);
+
+					if (OneAppPerDevice)
+					{
+						CheckResult(ClientDevice.Launched[0].HasExited && ServerDevice.Launched[0].HasExited, "Apps still running after shutdown");
+					}
+				}
+			}
+			finally
+			{
+				AccountPool.Shutdown();
+				DevicePool.Shutdown();
 			}
 
-			// check these are both still running
-			CheckResult(SessionInstance.ClientsRunning, "Clients exited during test");
-			CheckResult(SessionInstance.ServerRunning, "Server exited during test");
-
-			// shutdown the session
-			SessionInstance.Shutdown();
-
-			// shutdown the pools
-			AccountPool.Shutdown();
-			DevicePool.Shutdown();
-
-			MarkComplete(TestResult.Passed);
+			MarkComplete();
 		}
 	}
 
 	class TestUnrealSessionSaveRoleArtifacts : TestUnrealBase
 	{
+		protected override bool RequiresBuild => false;
+		protected override bool AcceptsBuild => true;
+
+		private bool bUseFakes => string.IsNullOrEmpty(BuildPath);
+		private FakeTempFolder FakeFolder;
+		private string OutputDir;
+
 		// Cached references to mocked dependencies
 		private UnrealSession Session;
 		private UnrealSessionRole Client;
@@ -113,15 +117,22 @@ namespace Gauntlet.SelfTest
 
 		public TestUnrealSessionSaveRoleArtifacts()
 		{
-			if(Utils.SystemHelpers.IsNetworkPath(BuildPath))
+			SourceArtifactDirectories = new();
+		}
+
+		public override bool IsReadyToStart()
+		{
+			if (!base.IsReadyToStart())
+			{
+				return false;
+			}
+
+			if (!bUseFakes && Utils.SystemHelpers.IsNetworkPath(BuildPath))
 			{
 				throw new AutomationException("{0} expects to write temp files to the build directory. You to provide a local build path!", this);
 			}
-			SourceArtifactDirectories = new();
-			if (Directory.Exists(Gauntlet.Globals.LogDir))
-			{
-				Directory.Delete(Gauntlet.Globals.LogDir, true);
-			}
+
+			return true;
 		}
 
 		public override void TickTest()
@@ -131,26 +142,48 @@ namespace Gauntlet.SelfTest
 
 		public override bool StartTest(int Pass, int NumPasses)
 		{
-			MockDependencies();
+			if (bUseFakes)
+			{
+				FakeFolder = new FakeTempFolder();
+				OutputDir = Path.Combine(FakeFolder.Path, "Artifacts");
+			}
+			else
+			{
+				OutputDir = Path.Combine(Gauntlet.Globals.LogDir, nameof(TestUnrealSessionSaveRoleArtifacts));
+			}
 
 			// To test this, we place a few dummy files in the source artifact directory
 			// We then call SaveRoleArtifacts and check the destination artifact directory
 			// to verify files appeared as we would expect.
-			// We also verify the files in the source directory are no longer there
-			// because we want them to move intead of being copied.
+			// We also verify the source files are kept and the source screenshots are removed.
 
 			try
 			{
+				if (Directory.Exists(OutputDir))
+				{
+					Directory.Delete(OutputDir, true);
+				}
+
+				if (bUseFakes)
+				{
+					MockFakeDependencies();
+				}
+				else
+				{
+					MockDependencies();
+				}
+
 				// Generate some files in the source artifact directory
-				List<FileInfo> SourceArtifacts = CreateSourceArtifacts();
+				List<FileInfo> SourceArtifacts = CreateSourceArtifacts(out List<FileInfo> ScreenshotSources);
 
 				// Call SaveRoleArtifacts
-				List<UnrealRoleArtifacts> Artifacts = Session.SaveRoleArtifacts(Context, Instance, Gauntlet.Globals.LogDir).ToList();
+				List<UnrealRoleArtifacts> Artifacts = Session.SaveRoleArtifacts(Context, Instance, OutputDir).ToList();
 
-				// Ensure the source artifacts are deleted
-				if (!VerifySourceFilesAreDeleted(SourceArtifacts))
+				// SaveRoleArtifacts keeps archived sources; only screenshots are removed
+				bool bScreenshotsDeleted = VerifySourceFilesAreDeleted(ScreenshotSources);
+				bool bSourcesKept = VerifySourceFilesAreKept(SourceArtifacts);
+				if (!bScreenshotsDeleted || !bSourcesKept)
 				{
-					Log.Error("Failed to verify SaveRoleArtifacts deleted source artifacts. See above for details.");
 					return false;
 				}
 
@@ -164,18 +197,27 @@ namespace Gauntlet.SelfTest
 			}
 			finally
 			{
-				// Avoid dirtying the build folder
-				FileInfo ClientBuildFile = new(Path.Combine(ClientBuildDirectory.FullName, ClientBuildFileName));
-				if (ClientBuildFile.Exists)
+				// Avoid dirtying the build folder; the mock may have thrown before the build files were created
+				if (ClientBuildDirectory != null && ClientBuildFileName != null)
 				{
-					ClientBuildFile.Delete();
+					FileInfo ClientBuildFile = new(Path.Combine(ClientBuildDirectory.FullName, ClientBuildFileName));
+					if (ClientBuildFile.Exists)
+					{
+						ClientBuildFile.Delete();
+					}
 				}
 
-				FileInfo ServerBuildFile = new(Path.Combine(ServerBuildDirectory.FullName, ServerBuildFileName));
-				if (ServerBuildFile.Exists)
+				if (ServerBuildDirectory != null && ServerBuildFileName != null)
 				{
-					ServerBuildFile.Delete();
+					FileInfo ServerBuildFile = new(Path.Combine(ServerBuildDirectory.FullName, ServerBuildFileName));
+					if (ServerBuildFile.Exists)
+					{
+						ServerBuildFile.Delete();
+					}
 				}
+
+				FakeFolder?.Dispose();
+				FakeFolder = null;
 			}
 
 			InnerStatus = TestStatus.Complete;
@@ -188,6 +230,71 @@ namespace Gauntlet.SelfTest
 			UnrealBuildSource Build = new(ProjectName, ProjectFile, UnrealPath, UsesSharedBuildType, BuildPath);
 			DevicePool.Instance.SetLocalOptions(Gauntlet.Globals.TempDir, false, null);
 
+			Dictionary<UnrealTargetRole, UnrealTestRoleContext> RoleContexts = CreateRoles(Platform);
+			List<UnrealSessionRole> Roles = new() { Client, Server };
+
+			Session = new UnrealSession(Build, Roles);
+			Session.TryReserveDevices();
+
+			TargetDeviceWindows ClientDevice = (TargetDeviceWindows)Session.UnrealDeviceReservation.ReservedDevices[0];
+			TargetDeviceWindows ServerDevice = (TargetDeviceWindows)Session.UnrealDeviceReservation.ReservedDevices[1];
+			ClientDevice.PopulateDirectoryMappings(Path.Combine(BuildPath, "WindowsClient", ProjectName));
+			ServerDevice.PopulateDirectoryMappings(Path.Combine(BuildPath, "WindowsServer", ProjectName));
+
+			// SessionInstance
+			UnrealSessionInstance.RoleInstance ClientRoleInstance = new(Client, GetAppInstanceForDevice(ClientDevice, Build.BuildName));
+			UnrealSessionInstance.RoleInstance ServerRoleInstance = new(Server, GetAppInstanceForDevice(ServerDevice, Build.BuildName));
+
+			AssignSessionState(Build, RoleContexts, ClientRoleInstance, ServerRoleInstance);
+		}
+
+		private void MockFakeDependencies()
+		{
+			UnrealTargetPlatform Platform = UnrealTargetPlatform.Win64;
+			UnrealBuildSource Build = FakeBuildSource.Create(ProjectName, ProjectFile, UnrealPath,
+				new FakeBuild(Platform, Configuration, UnrealTargetRole.Client),
+				new FakeBuild(Platform, Configuration, UnrealTargetRole.Server));
+
+			Dictionary<UnrealTargetRole, UnrealTestRoleContext> RoleContexts = CreateRoles(Platform);
+			Session = new UnrealSession(Build, new List<UnrealSessionRole> { Client, Server });
+
+			UnrealSessionInstance.RoleInstance ClientRoleInstance = CreateFakeRoleInstance(Client, Build.BuildName);
+			UnrealSessionInstance.RoleInstance ServerRoleInstance = CreateFakeRoleInstance(Server, Build.BuildName);
+
+			AssignSessionState(Build, RoleContexts, ClientRoleInstance, ServerRoleInstance);
+		}
+
+		private UnrealSessionInstance.RoleInstance CreateFakeRoleInstance(UnrealSessionRole Role, string BuildName)
+		{
+			string RoleName = Role.RoleType.ToString();
+			FakeTargetDevice Device = new("Fake" + RoleName, Role.Platform.Value)
+			{
+				ArtifactPath = Path.Combine(FakeFolder.Path, RoleName, "Saved"),
+				Output = "Foo Log"
+			};
+			Device.DirectoryMappings[EIntendedBaseCopyDirectory.Build] = Path.Combine(FakeFolder.Path, RoleName, "Build");
+
+			return new UnrealSessionInstance.RoleInstance(Role, Device.Run(Device.CreateAppInstall(new UnrealAppConfig { Name = BuildName })));
+		}
+
+		private void AssignSessionState(UnrealBuildSource Build, Dictionary<UnrealTargetRole, UnrealTestRoleContext> RoleContexts,
+			UnrealSessionInstance.RoleInstance ClientRoleInstance, UnrealSessionInstance.RoleInstance ServerRoleInstance)
+		{
+			UnrealSessionInstance.RoleInstance[] RoleInstances = { ClientRoleInstance, ServerRoleInstance };
+
+			ClientBuildDirectory = new(ClientRoleInstance.AppInstance.Device.GetPlatformDirectoryMappings()[EIntendedBaseCopyDirectory.Build]);
+			ServerBuildDirectory = new(ServerRoleInstance.AppInstance.Device.GetPlatformDirectoryMappings()[EIntendedBaseCopyDirectory.Build]);
+
+			SourceArtifactDirectories.Add(Client.RoleType, new DirectoryInfo(ClientRoleInstance.AppInstance.ArtifactPath));
+			SourceArtifactDirectories.Add(Server.RoleType, new DirectoryInfo(ServerRoleInstance.AppInstance.ArtifactPath));
+
+			// Fake mode has no log folder; SaveRoleArtifacts reads LogDir on Horde build machines
+			Context = new UnrealTestContext(Build, RoleContexts, new UnrealTestOptions { LogDir = bUseFakes ? OutputDir : null });
+			Instance = new UnrealSessionInstance(RoleInstances);
+		}
+
+		private Dictionary<UnrealTargetRole, UnrealTestRoleContext> CreateRoles(UnrealTargetPlatform Platform)
+		{
 			// Set up roles
 			UnrealDeviceTargetConstraint DefaultConstraint = new UnrealDeviceTargetConstraint(UnrealTargetPlatform.Win64);
 			List<EIntendedBaseCopyDirectory> DefaultAdditionalDirectories = new();
@@ -201,7 +308,6 @@ namespace Gauntlet.SelfTest
 				Constraint = DefaultConstraint,
 				AdditionalArtifactDirectories = DefaultAdditionalDirectories
 			};
-			List<UnrealSessionRole> Roles = new() { Client, Server };
 
 			// TestContext
 			UnrealTestRoleContext ClientContext = new();
@@ -214,36 +320,14 @@ namespace Gauntlet.SelfTest
 			ServerContext.Platform = Platform;
 			ServerContext.Configuration = Server.Configuration;
 
-			Dictionary<UnrealTargetRole, UnrealTestRoleContext> RoleContexts = new()
+			return new()
 			{
 				{ Client.RoleType, ClientContext },
 				{ Server.RoleType, ServerContext }
 			};
-
-			Session = new UnrealSession(Build, Roles);
-			Session.TryReserveDevices();
-
-			TargetDeviceWindows ClientDevice = (TargetDeviceWindows)Session.UnrealDeviceReservation.ReservedDevices[0];
-			TargetDeviceWindows ServerDevice = (TargetDeviceWindows)Session.UnrealDeviceReservation.ReservedDevices[1];
-			ClientDevice.PopulateDirectoryMappings(Path.Combine(BuildPath, "WindowsClient", ProjectName));
-			ServerDevice.PopulateDirectoryMappings(Path.Combine(BuildPath, "WindowsServer", ProjectName));
-
-			// SessionInstance
-			UnrealSessionInstance.RoleInstance ClientRoleInstance = new(Client, GetAppInstanceForDevice(ClientDevice, Build.BuildName));
-			UnrealSessionInstance.RoleInstance ServerRoleInstance = new(Server, GetAppInstanceForDevice(ServerDevice, Build.BuildName));
-			UnrealSessionInstance.RoleInstance[] RoleInstances = { ClientRoleInstance, ServerRoleInstance };
-
-			ClientBuildDirectory = new (ClientRoleInstance.AppInstance.Device.GetPlatformDirectoryMappings()[EIntendedBaseCopyDirectory.Build]);
-			ServerBuildDirectory = new(ServerRoleInstance.AppInstance.Device.GetPlatformDirectoryMappings()[EIntendedBaseCopyDirectory.Build]);
-
-			SourceArtifactDirectories.Add(Client.RoleType, new DirectoryInfo(ClientRoleInstance.AppInstance.ArtifactPath));
-			SourceArtifactDirectories.Add(Server.RoleType, new DirectoryInfo(ServerRoleInstance.AppInstance.ArtifactPath));
-
-			Context = new UnrealTestContext(Build, RoleContexts, new UnrealTestOptions());
-			Instance = new UnrealSessionInstance(RoleInstances);
 		}
 
-		private List<FileInfo> CreateSourceArtifacts()
+		private List<FileInfo> CreateSourceArtifacts(out List<FileInfo> ScreenshotSources)
 		{
 			DirectoryInfo ClientArtifactSource = SourceArtifactDirectories[UnrealTargetRole.Client];
 			DirectoryInfo ServerArtifactSource = SourceArtifactDirectories[UnrealTargetRole.Server];
@@ -276,12 +360,13 @@ namespace Gauntlet.SelfTest
 
 			Server.AdditionalArtifactDirectories.Add(EIntendedBaseCopyDirectory.Build);
 
+			ScreenshotSources = new List<FileInfo>() { RedImage, BlueImage };
+
 			return new List<FileInfo>()
 			{
 				// Build files created to test AdditionalArtifactDirectories should be copied and not moved, so don't include them here
 				ClientFileWithinLongCrashReporterDirectory, ClientBasicFile,
-				ServerFileWithinLongCrashReporterDirectory, ServerBasicFile,
-				RedImage, BlueImage
+				ServerFileWithinLongCrashReporterDirectory, ServerBasicFile
 			};
 		}
 
@@ -363,8 +448,7 @@ namespace Gauntlet.SelfTest
 				Directory.Create();
 			}
 
-			FileInfo TempFile = new FileInfo(Path.GetTempFileName());
-			FileInfo DummyFile = new FileInfo(Path.Combine(Directory.FullName, TempFile.Name));
+			FileInfo DummyFile = new FileInfo(Path.Combine(Directory.FullName, Path.GetRandomFileName()));
 			File.WriteAllText(DummyFile.FullName, "Foo");
 
 			return DummyFile;
@@ -382,6 +466,18 @@ namespace Gauntlet.SelfTest
 			ImageUtils.SaveSolidColorImage(ImagePath, 16, 16, NamedColor.R, NamedColor.G, NamedColor.B);
 
 			return new FileInfo(ImagePath);
+		}
+
+		bool VerifySourceFilesAreKept(IEnumerable<FileInfo> SourceFiles)
+		{
+			bool bSucceeded = true;
+			foreach (FileInfo File in SourceFiles)
+			{
+				File.Refresh();
+				bSucceeded &= CheckResult(File.Exists, "Source artifact {0} should be kept", File);
+			}
+
+			return bSucceeded;
 		}
 
 		bool VerifySourceFilesAreDeleted(IEnumerable<FileInfo> SourceFiles)

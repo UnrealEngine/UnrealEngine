@@ -19,6 +19,7 @@ namespace Gauntlet.SelfTest
 	[TestGroup("Framework")]
 	class TestUnrealBuildParsing : TestUnrealBase
 	{
+		protected override bool RequiresBuild => false;
 
 		struct BuildData
 		{

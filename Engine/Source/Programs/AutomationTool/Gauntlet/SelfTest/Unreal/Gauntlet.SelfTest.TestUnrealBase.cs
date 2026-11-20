@@ -47,6 +47,14 @@ namespace Gauntlet.SelfTest
 		public string BuildPath { get; protected set; }
 
 		/// <summary>
+		/// False for tests that run without -build=
+		/// </summary>
+		protected virtual bool RequiresBuild => true;
+
+		/// <summary>True for tests that read -build= when it is given</summary>
+		protected virtual bool AcceptsBuild => RequiresBuild;
+
+		/// <summary>
 		/// Client platforms we support
 		/// </summary>
 		public UnrealTargetPlatform[] SupportedClientPlatforms { get; protected set; }
@@ -70,7 +78,7 @@ namespace Gauntlet.SelfTest
 		{
 			ProjectName = Gauntlet.Globals.Params.ParseValue("Project", "EngineTest");
 			string ConfigurationString = Gauntlet.Globals.Params.ParseValue("Configuration", "Development"); 
-			BuildPath = Gauntlet.Globals.Params.ParseValue("Build", null);
+			BuildPath = AcceptsBuild ? Gauntlet.Globals.Params.ParseValue("Build", null) : null;
 			DevkitName = Gauntlet.Globals.Params.ParseValue("Device", "Default");
 			UnrealPath = Unreal.RootDirectory;
 			UsesSharedBuildType = false;
@@ -115,6 +123,16 @@ namespace Gauntlet.SelfTest
 				throw new AutomationException(string.Format("Unknown Configuration '{0}', it must be one of the values: {1}.", ConfigurationString, AllKeys));
 			}
 			Configuration = (UnrealTargetConfiguration)RequestedConfiguration;
+		}
+
+		public override bool IsReadyToStart()
+		{
+			if (RequiresBuild && string.IsNullOrEmpty(BuildPath))
+			{
+				throw new AutomationException("This test needs a build: pass -build=<path>");
+			}
+
+			return base.IsReadyToStart();
 		}
 	}
 }

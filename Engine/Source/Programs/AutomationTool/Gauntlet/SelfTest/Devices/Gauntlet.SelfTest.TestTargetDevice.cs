@@ -82,6 +82,8 @@ namespace Gauntlet.SelfTest
 		/// </summary>
 		private Dictionary<UnrealDeviceTargetConstraint, DeviceReservationAutoRenew> ReservationMap;
 
+		private FakeDeviceService FakeService;
+
 		public TestDeviceReservation()
 		{
 			Constraints = new List<UnrealDeviceTargetConstraint>();
@@ -93,22 +95,63 @@ namespace Gauntlet.SelfTest
 				{TestConstraintType.Platform,  new List<UnrealDeviceTargetConstraint>() },
 			};
 			ReservationMap = new Dictionary<UnrealDeviceTargetConstraint, DeviceReservationAutoRenew>();
+		}
 
+		// All tests are constructed up front; a constructor throw aborts the run
+		public override bool IsReadyToStart()
+		{
 			Platforms = Gauntlet.Globals.Params.ParseValues("Platforms", true);
-			if (Platforms.Count == 0)
+			string ServiceURL = Gauntlet.Globals.Params.ParseValue("DeviceServiceURL", string.Empty);
+
+			if (string.IsNullOrEmpty(ServiceURL))
 			{
-				throw new AutomationException("One or more values for -Platforms= needs to be specified");
+				FakeService ??= new FakeDeviceService();
+				DeviceServiceURL = FakeService.BaseUri;
+				if (Platforms.Count == 0)
+				{
+					Platforms = new List<string> { "Win64" };
+				}
+			}
+			else
+			{
+				if (Platforms.Count == 0)
+				{
+					throw new AutomationException("One or more values for -Platforms= needs to be specified");
+				}
+
+				if (!Uri.TryCreate(ServiceURL, UriKind.Absolute, out DeviceServiceURL))
+				{
+					throw new AutomationException("-DeviceServiceURL= needs to be specified and valid");
+				}
 			}
 
-			if (!Uri.TryCreate(Gauntlet.Globals.Params.ParseValue("DeviceServiceURL", string.Empty), UriKind.Absolute, out DeviceServiceURL))
-			{
-				throw new AutomationException("-DeviceServiceURL= needs to be specified and valid");
-			}
+			Log.Info("Using {ServiceKind} device service at {DeviceServiceURL}", FakeService != null ? "fake" : "given", DeviceServiceURL);
 
 			PoolID = Gauntlet.Globals.Params.ParseValue("PoolID", PoolID);
+
+			return base.IsReadyToStart();
 		}
 
 		public override bool StartTest(int Pass, int NumPasses)
+		{
+			bool bStarted = false;
+			try
+			{
+				bStarted = StartReservations(Pass, NumPasses);
+			}
+			finally
+			{
+				// The executor skips CleanupTest when StartTest fails
+				if (!bStarted)
+				{
+					DisposeFakeService();
+				}
+			}
+
+			return bStarted;
+		}
+
+		private bool StartReservations(int Pass, int NumPasses)
 		{
 			// For each platform requested, define 3 constraints
 			foreach (string PlatformString in Platforms)
@@ -160,7 +203,7 @@ namespace Gauntlet.SelfTest
 				LogFailures(TestConstraintType.Platform, FailedPlatforms);
 			}
 
-			TargetTime = DateTime.Now + TimeSpan.FromMinutes(1);
+			TargetTime = DateTime.Now + (FakeService != null ? TimeSpan.Zero : TimeSpan.FromMinutes(1));
 
 			return !bAnyFailures && base.StartTest(Pass, NumPasses);
 		}
@@ -182,6 +225,15 @@ namespace Gauntlet.SelfTest
 
 			if (DateTime.Now > TargetTime)
 			{
+				if (FakeService != null)
+				{
+					IReadOnlyList<string> Requests = FakeService.Requests;
+					CheckResult(Requests.Contains("POST /api/v1/reservations"), "Fake service saw no reservation request");
+					CheckResult(Requests.Any(R => R.StartsWith("GET /api/v1/devices/")), "Fake service saw no device request");
+					CheckResult(Requests.Any(R => R.StartsWith("PUT /api/v1/deviceerror/")), "Fake service saw no device error report");
+					CheckResult(Requests.Any(R => R.StartsWith("DELETE /api/v1/reservations/")), "Fake service saw no reservation delete");
+				}
+
 				MarkComplete();
 			}
 		}
@@ -197,6 +249,18 @@ namespace Gauntlet.SelfTest
 			ReservationMap.Clear();
 
 			base.StopTest(InReason);
+		}
+
+		public override void CleanupTest()
+		{
+			DisposeFakeService();
+			base.CleanupTest();
+		}
+
+		private void DisposeFakeService()
+		{
+			FakeService?.Dispose();
+			FakeService = null;
 		}
 
 		private Dictionary<UnrealDeviceTargetConstraint, string> AssertReservedDeviceStatus(TestConstraintType Type)

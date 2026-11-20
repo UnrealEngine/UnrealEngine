@@ -16,8 +16,7 @@ namespace Gauntlet.SelfTest
 	/// This test validates that an UnrealBuildSource can create an app configuration for a number of different 
 	/// roles using different platforms and configurations.
 	/// 
-	/// The test uses the base node to provide a build to test and a list of platforms and configurations that
-	/// should be supported.
+	/// The builds are fakes, one per role the base node says is supported, so no build is needed.
 	/// 
 	/// Marked as P3 because this should ideally run before any tests that actually try to run things
 	/// </summary>
@@ -25,13 +24,16 @@ namespace Gauntlet.SelfTest
 	class TestUnrealBuildSource : TestUnrealBase
 	{
 		const string extra_arguments = "-somearg -some=\"arg\" -some[arg]:with/path -some-arg";
+
+		protected override bool RequiresBuild => false;
+
 		/// <summary>
 		/// Test entry point
 		/// </summary>
 		public override void TickTest()
 		{
 			// create the build source
-			UnrealBuildSource BuildSource = new UnrealBuildSource(this.ProjectName, ProjectFile, this.UnrealPath, UsesSharedBuildType, BuildPath);
+			UnrealBuildSource BuildSource = FakeBuildSource.Create(ProjectName, ProjectFile, UnrealPath, CreateFakeBuilds());
 
 			// check if editor build can be found
 			CheckResult(BuildSource.GetBuildCount(BuildHostPlatform.Current.Platform, BuildFlags.None) > 0, "No Editor build found.");
@@ -45,7 +47,7 @@ namespace Gauntlet.SelfTest
 
 			// Check the build source can support this role
 			bool ContainsEditor = BuildSource.CanSupportRole(EditorRole, ref Reasons);
-			CheckResult(ContainsEditor, "{0", string.Join(", ", Reasons));
+			CheckResult(ContainsEditor, "{0}", string.Join(", ", Reasons));
 
 			// now actually try to create it
 			UnrealAppConfig Config = BuildSource.CreateConfiguration(EditorRole, new UnrealSessionRole[] { });
@@ -59,7 +61,9 @@ namespace Gauntlet.SelfTest
 
 			// Test all monolithics that our base test says we support
 			TestBuildSourceForMonolithics(BuildSource);
-	
+
+			TestRealEditorDiscovery();
+
 			MarkComplete();
 		}
 
@@ -84,13 +88,7 @@ namespace Gauntlet.SelfTest
 			}
 		}
 
-		/// <summary>
-		/// Tests that this BuildSource is capable of returning configs for all the roles,
-		/// platforms, and configurations that our base class says it should support
-		/// </summary>
-		/// <param name="BuildSource"></param>
-		/// <returns></returns>
-		void TestBuildSourceForMonolithics(UnrealBuildSource BuildSource)
+		List<UnrealSessionRole> GetMonolithicRoles()
 		{
 			List<UnrealSessionRole> AllRoles = new List<UnrealSessionRole>();
 
@@ -111,6 +109,68 @@ namespace Gauntlet.SelfTest
 					AllRoles.Add(new UnrealSessionRole(UnrealTargetRole.Server, Platform, Config));
 				}
 			}
+
+			return AllRoles;
+		}
+
+		/// <summary>
+		/// Fake editor builds plus one fake build per monolithic role
+		/// </summary>
+		IBuild[] CreateFakeBuilds()
+		{
+			List<IBuild> Builds = new List<IBuild>();
+			Builds.Add(new FakeBuild(BuildHostPlatform.Current.Platform, UnrealTargetConfiguration.Development, UnrealTargetRole.Editor));
+
+			if (Configuration != UnrealTargetConfiguration.Development)
+			{
+				Builds.Add(new FakeBuild(BuildHostPlatform.Current.Platform, Configuration, UnrealTargetRole.Editor));
+			}
+
+			foreach (UnrealSessionRole Role in GetMonolithicRoles())
+			{
+				Builds.Add(new FakeBuild(Role.Platform.Value, Role.Configuration, Role.RoleType)
+				{
+					Flags = Role.RequiredBuildFlags | BuildFlags.CanReplaceCommandLine,
+					Flavor = Role.RequiredFlavor
+				});
+			}
+
+			return Builds.ToArray();
+		}
+
+		/// <summary>
+		/// Checks editor discovery on disk, only when this machine has editor binaries
+		/// </summary>
+		void TestRealEditorDiscovery()
+		{
+			UnrealBuildSource RealSource = new UnrealBuildSource(ProjectName, ProjectFile, UnrealPath, UsesSharedBuildType, "Editor");
+
+			if (RealSource.GetBuildCount(BuildHostPlatform.Current.Platform, BuildFlags.None) == 0)
+			{
+				Log.Info("No editor binaries on this machine; real editor discovery was not checked");
+				return;
+			}
+
+			UnrealSessionRole EditorRole = new UnrealSessionRole(
+				UnrealTargetRole.Editor, BuildHostPlatform.Current.Platform, UnrealTargetConfiguration.Development);
+			UnrealAppConfig Config = RealSource.CreateConfiguration(EditorRole, new UnrealSessionRole[] { });
+			if (!CheckResult(Config != null, "Real build source did not return a config for {0}", EditorRole.ToString()))
+			{
+				return;
+			}
+
+			ValidateEditorConfig(Config, RealSource);
+		}
+
+		/// <summary>
+		/// Tests that this BuildSource is capable of returning configs for all the roles,
+		/// platforms, and configurations that our base class says it should support
+		/// </summary>
+		/// <param name="BuildSource"></param>
+		/// <returns></returns>
+		void TestBuildSourceForMonolithics(UnrealBuildSource BuildSource)
+		{
+			List<UnrealSessionRole> AllRoles = GetMonolithicRoles();
 
 			// Now check the build source can create all of these
 			foreach (var Role in AllRoles)

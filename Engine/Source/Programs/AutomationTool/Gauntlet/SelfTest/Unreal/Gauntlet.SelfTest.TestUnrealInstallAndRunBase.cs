@@ -59,13 +59,60 @@ namespace Gauntlet.SelfTest
 			TestCases = new Queue<TestCase>();
 		}
 
+		// Editor-only role overrides run without a build; roles are parsed as in StartTest
+		private bool EditorOnlyOverride => !string.IsNullOrEmpty(TestCasesOverride)
+			&& TestCasesOverride.Split(',')
+				.All(Role => Enum.TryParse(Role, out UnrealTargetRole TargetRole) && TargetRole == UnrealTargetRole.Editor);
+
+		protected override bool RequiresBuild => false;
+
+		protected override bool AcceptsBuild => true;
+
+		private bool bUseFakes => string.IsNullOrEmpty(BuildPath) && !EditorOnlyOverride;
+
+		private FakeTempFolder FakeFolder;
+
 		public override bool StartTest(int Pass, int NumPasses)
 		{
+			bool bStarted = false;
+			try
+			{
+				bStarted = StartTestCases(Pass, NumPasses);
+			}
+			finally
+			{
+				// The executor skips CleanupTest when StartTest fails
+				if (!bStarted)
+				{
+					DisposeFakeFolder();
+				}
+			}
+
+			return bStarted;
+		}
+
+		private bool StartTestCases(int Pass, int NumPasses)
+		{
 			// Create the target device used for the test
-			IDeviceFactory Factory = Utils.InterfaceHelpers.FindImplementations<IDeviceFactory>()
-					.Where(F => F.CanSupportPlatform(Platform))
-					.FirstOrDefault();
-			TargetDevice = (TTargetDevice)Factory.CreateDevice(DevkitName, GetCleanCacheDirectory());
+			if (!bUseFakes)
+			{
+				IDeviceFactory Factory = Utils.InterfaceHelpers.FindImplementations<IDeviceFactory>()
+						.Where(F => F.CanSupportPlatform(Platform))
+						.FirstOrDefault();
+				TargetDevice = (TTargetDevice)Factory.CreateDevice(DevkitName, GetCleanCacheDirectory());
+			}
+			else
+			{
+				DisposeFakeFolder();
+				FakeFolder = new FakeTempFolder();
+				TargetDevice = (TTargetDevice)(ITargetDevice)new FakeTargetDevice(DevkitName, Platform)
+				{
+					ArtifactPath = Path.Combine(FakeFolder.Path, "Saved"),
+					Output = "Fake log"
+				};
+			}
+
+			Log.Info("Install and run on {DeviceClass}", TargetDevice.GetType().Name);
 
 			// Construct each test case
 			if(!string.IsNullOrEmpty(TestCasesOverride))
@@ -103,6 +150,7 @@ namespace Gauntlet.SelfTest
 				{
 					Log.Error("Failed test case for Role {TargetRole} during Setup stage. Starting next test case.", CurrentTestCase.Role);
 					StartNextTestCase();
+					return;
 				}
 
 				// Run the app and wait for either a timeout or it to exit
@@ -113,7 +161,7 @@ namespace Gauntlet.SelfTest
 			}
 
 			// Run for 60 seconds
-			if ((DateTime.Now - AppStartTime).TotalSeconds < 60)
+			if (!bUseFakes && (DateTime.Now - AppStartTime).TotalSeconds < 60)
 			{
 				return;
 			}
@@ -128,13 +176,28 @@ namespace Gauntlet.SelfTest
 			CurrentTestCase.Instance.Kill();
 
 			// Wait 10 seconds for any remaining process handles to shut down
-			Thread.Sleep(10 * 1000);
+			if (!bUseFakes)
+			{
+				Thread.Sleep(10 * 1000);
+			}
 
 			// Check that it left behind some artifacts (minimum should be a log)
 			bool bAnyArtifacts = new DirectoryInfo(CurrentTestCase.Instance.ArtifactPath).GetFiles("*", SearchOption.AllDirectories).Any();
 			CheckResult(bAnyArtifacts, "No artifacts on device!");
 
 			StartNextTestCase();
+		}
+
+		public override void CleanupTest()
+		{
+			DisposeFakeFolder();
+			base.CleanupTest();
+		}
+
+		private void DisposeFakeFolder()
+		{
+			FakeFolder?.Dispose();
+			FakeFolder = null;
 		}
 
 		// Platforms should completely wipe the kit with this function to ensure a clean environment.
@@ -153,7 +216,9 @@ namespace Gauntlet.SelfTest
 		{
 			// Create a build source
 			string Path = CurrentTestCase.Role == UnrealTargetRole.Editor ? "Editor" : BuildPath;
-			Build = new UnrealBuildSource(ProjectName, ProjectFile, UnrealPath, UsesSharedBuildType, Path);
+			Build = bUseFakes
+				? FakeBuildSource.Create(ProjectName, ProjectFile, UnrealPath, new FakeBuild(Platform, TargetConfiguration, CurrentTestCase.Role))
+				: new UnrealBuildSource(ProjectName, ProjectFile, UnrealPath, UsesSharedBuildType, Path);
 			if (!CheckResult(Build.GetBuildCount(Platform) > 0, "Selected build was invalid"))
 			{
 				return false;

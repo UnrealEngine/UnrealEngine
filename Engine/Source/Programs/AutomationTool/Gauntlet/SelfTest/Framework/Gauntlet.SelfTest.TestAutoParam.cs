@@ -1,5 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+using AutomationTool;
 using Gauntlet;
 using System;
 using System.Collections.Generic;
@@ -38,7 +39,7 @@ namespace Gauntlet.SelfTest
 		[AutoParam(42)]
 		public int IntParam;
 
-		[AutoParam(1.0)]
+		[AutoParam(1.0f)]
 		public float FloatParam;
 
 		[AutoParam(1.0f)]
@@ -52,6 +53,12 @@ namespace Gauntlet.SelfTest
 
 		[AutoParam("")]
 		public SubParamOptions SubParams;
+	};
+
+	public class TestAutoParamMismatchedOptions
+	{
+		[AutoParam(1.0)]
+		public float FloatParam;
 	};
 
 	[TestGroup("Framework")]
@@ -97,6 +104,17 @@ namespace Gauntlet.SelfTest
 			AutoParam.ApplyParams(Options, new string[] { "OtherExternalName=SecondName" });
 
 			CheckResult(Options.InternalName == "SecondName", "Parsing InternalName failed");
+
+			bool bMismatchThrew = false;
+			try
+			{
+				AutoParam.ApplyDefaults(new TestAutoParamMismatchedOptions());
+			}
+			catch (AutomationException)
+			{
+				bMismatchThrew = true;
+			}
+			CheckResult(bMismatchThrew, "A mismatched AutoParam default did not throw");
 
 			MarkComplete();
 		}

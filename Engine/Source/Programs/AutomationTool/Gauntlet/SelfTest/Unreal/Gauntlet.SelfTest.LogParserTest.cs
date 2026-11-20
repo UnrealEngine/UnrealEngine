@@ -219,33 +219,33 @@ namespace Gauntlet.SelfTest
 	}
 
 	/// <summary>
-	/// Tests that a hang watchdog kill is reported as a fatal error and not as a requested exit
+	/// Tests that a hang is reported as a fatal error and only the watchdog kill is excluded from requested exits
 	/// </summary>
 	[TestGroup("LogParser")]
 	class LogParserTestHangWatchdog : TestUnrealLogParserBase
 	{
 		public override void TickTest()
 		{
-			Dictionary<string, string> ExpectedMessages = new Dictionary<string, string>
+			Dictionary<string, (string Message, bool RequestedExit)> ExpectedHangs = new Dictionary<string, (string, bool)>
 			{
-				{ "PresentHangCriticalError.txt", "is hung!" },
-				{ "Win64HangExit.txt", "Hang detected on GameThread" },
+				{ "PresentHangCriticalError.txt", ("is hung!", true) },
+				{ "Win64HangExit.txt", ("Hang detected on GameThread", false) },
 			};
 
-			foreach (var Expected in ExpectedMessages)
+			foreach (var Expected in ExpectedHangs)
 			{
 				UnrealLogParser Parser = new UnrealLogParser(GetFileContents(Expected.Key));
 
 				UnrealLog.CallstackMessage FatalError = Parser.GetFatalError();
 
-				if (FatalError == null || !FatalError.Message.Contains(Expected.Value, StringComparison.OrdinalIgnoreCase))
+				if (FatalError == null || !FatalError.Message.Contains(Expected.Value.Message, StringComparison.OrdinalIgnoreCase))
 				{
 					throw new TestException("LogParser did not report the hang in {0} as a fatal error", Expected.Key);
 				}
 
-				if (Parser.HasRequestExit())
+				if (Parser.HasRequestExit() != Expected.Value.RequestedExit)
 				{
-					throw new TestException("LogParser reported the hang in {0} as a requested exit", Expected.Key);
+					throw new TestException("LogParser returned RequestExit={0} for the hang in {1}", !Expected.Value.RequestedExit, Expected.Key);
 				}
 			}
 

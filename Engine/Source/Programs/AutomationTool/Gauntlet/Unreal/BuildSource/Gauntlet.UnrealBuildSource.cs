@@ -43,6 +43,9 @@ namespace Gauntlet
 
 		protected Dictionary<UnrealTargetPlatform, List<IBuild>> DiscoveredBuilds;
 
+		IBuildReferenceResolver Resolver;
+		IBuildDiscoverer Discoverer;
+
 		protected class ArtifactMetadata
 		{
 			[JsonPropertyName("change")]
@@ -104,6 +107,14 @@ namespace Gauntlet
 			});
 		}
 
+		public UnrealBuildSource(string InProjectName, FileReference InProjectPath, DirectoryReference InUnrealPath, bool InUsesSharedBuildType,
+			string BuildReference, IBuildReferenceResolver InResolver, IBuildDiscoverer InDiscoverer)
+		{
+			Resolver = InResolver;
+			Discoverer = InDiscoverer;
+			InitBuildSource(InProjectName, InProjectPath, InUnrealPath, InUsesSharedBuildType, BuildReference, null);
+		}
+
 		public bool CanSupportPlatform(UnrealTargetPlatform Platform)
 		{
 			return UnrealTargetPlatform.GetValidPlatforms().Contains(Platform);
@@ -117,12 +128,15 @@ namespace Gauntlet
 
 			ProjectPath = InProjectPath;
 			ProjectName = InProjectName;
+			Resolver ??= new DefaultBuildReferenceResolver(this);
+			Discoverer ??= new DefaultBuildDiscoverer(this);
 
 			// Resolve the build argument into something meaningful
 			string ResolvedBuildName;
 			IEnumerable<string> ResolvedPaths = null;
 
-			if (!ResolveBuildReference(InBuildArgument, ResolutionDelegate, out ResolvedPaths, out ResolvedBuildName))
+			if (!ResolveBuildReference(InBuildArgument, ResolutionDelegate, out ResolvedPaths, out ResolvedBuildName)
+				|| string.IsNullOrEmpty(ResolvedBuildName))
 			{
 				throw new AutomationException("Unable to resolve {0} to a valid build", InBuildArgument);
 			}
@@ -200,6 +214,11 @@ namespace Gauntlet
 		}
 
 		virtual protected bool ResolveBuildReference(string InBuildReference, Func<string, string> ResolutionDelegate, out IEnumerable<string> OutBuildPaths, out string OutBuildName)
+		{
+			return Resolver.ResolveBuildReference(InBuildReference, ResolutionDelegate, out OutBuildPaths, out OutBuildName);
+		}
+
+		internal bool ResolveBuildReferenceDefault(string InBuildReference, Func<string, string> ResolutionDelegate, out IEnumerable<string> OutBuildPaths, out string OutBuildName)
 		{
 			OutBuildName = null;
 			// start as null. It's valid for some references to return empty paths so we use null to verify
@@ -465,55 +484,64 @@ namespace Gauntlet
 				Log.Info("Discovering builds for {0}", InPlatform);
 				DiscoveredBuilds[InPlatform] = new List<IBuild>();
 
-				// Add an editor build if this is our current platform.
-				if (InPlatform == BuildHostPlatform.Current.Platform)
+				foreach (IBuild Build in Discoverer.DiscoverBuilds(InPlatform, InConfiguration))
 				{
-					IBuild EditorBuild = CreateEditorBuild(UnrealPath, InConfiguration);
-
-					if (EditorBuild == null)
-					{
-						Log.Info("Could not create editor build for project. Binaries are likely missing");
-					}
-					else
-					{
-						AddBuild(EditorBuild);
-					}
+					AddBuild(Build);
 				}
+			}
+		}
 
-				if (IsCookOnTheFly)
+		// Lazy, so each build reaches AddBuild as it is found
+		internal IEnumerable<IBuild> DiscoverBuildsDefault(UnrealTargetPlatform InPlatform, UnrealTargetConfiguration InConfiguration)
+		{
+			// Add an editor build if this is our current platform.
+			if (InPlatform == BuildHostPlatform.Current.Platform)
+			{
+				IBuild EditorBuild = CreateEditorBuild(UnrealPath, InConfiguration);
+
+				if (EditorBuild == null)
 				{
-					// Discover runnable monolithic executables from the workspace project's Binaries folder.
-					// The scratch path stands in for the 'build folder' so device artifact cleanup never
-					// touches real workspace files.
-					string ScratchPath = System.IO.Path.Combine(Globals.TempDir, "CookOnTheFly", ProjectName, InPlatform.ToString());
-					Directory.CreateDirectory(ScratchPath);
-
-					foreach (IBuild Build in CookOnTheFlyBuild.CreateFromWorkspace(InPlatform, ProjectName, ProjectPath.Directory.FullName, ScratchPath))
-					{
-						AddBuild(Build);
-					}
+					Log.Info("Could not create editor build for project. Binaries are likely missing");
 				}
-
-				if (BuildPaths.Any())
+				else
 				{
-					foreach (string Path in BuildPaths)
-					{
-						IEnumerable<IFolderBuildSource> BuildSources = Gauntlet.Utils.InterfaceHelpers.FindImplementations<IFolderBuildSource>(true)
-																			.Where(BS => BS.CanSupportPlatform(InPlatform));
+					yield return EditorBuild;
+				}
+			}
 
-						foreach (var BS in BuildSources)
+			if (IsCookOnTheFly)
+			{
+				// Discover runnable monolithic executables from the workspace project's Binaries folder.
+				// The scratch path stands in for the 'build folder' so device artifact cleanup never
+				// touches real workspace files.
+				string ScratchPath = System.IO.Path.Combine(Globals.TempDir, "CookOnTheFly", ProjectName, InPlatform.ToString());
+				Directory.CreateDirectory(ScratchPath);
+
+				foreach (IBuild Build in CookOnTheFlyBuild.CreateFromWorkspace(InPlatform, ProjectName, ProjectPath.Directory.FullName, ScratchPath))
+				{
+					yield return Build;
+				}
+			}
+
+			if (BuildPaths.Any())
+			{
+				foreach (string Path in BuildPaths)
+				{
+					IEnumerable<IFolderBuildSource> BuildSources = Gauntlet.Utils.InterfaceHelpers.FindImplementations<IFolderBuildSource>(true)
+																		.Where(BS => BS.CanSupportPlatform(InPlatform));
+
+					foreach (var BS in BuildSources)
+					{
+						if (!BS.BuildName.Contains(InPlatform.ToString(), StringComparison.OrdinalIgnoreCase))
 						{
-							if (!BS.BuildName.Contains(InPlatform.ToString(), StringComparison.OrdinalIgnoreCase))
-							{
-								continue;
-							}
+							continue;
+						}
 
-							IEnumerable<IBuild> Builds = BS.GetBuildsAtPath(ProjectName, Path);
+						IEnumerable<IBuild> Builds = BS.GetBuildsAtPath(ProjectName, Path);
 
-							foreach (IBuild Build in Builds)
-							{
-								AddBuild(Build);
-							}
+						foreach (IBuild Build in Builds)
+						{
+							yield return Build;
 						}
 					}
 				}

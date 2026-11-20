@@ -48,7 +48,8 @@ namespace Gauntlet
 			else
 			{
 				// Ok, run everything!
-				TestList = Utils.TestConstructor.GetTestNamesByGroup<ITestNode>(null, new[] { "Gauntlet.SelfTest" });
+				TestList = SelfTest.SelfTestSelection.DefaultTestNames(
+					Utils.TestConstructor.GetTypesInNamespaces<ITestNode>(new[] { "Gauntlet.SelfTest" }));
 			}
 
 			// Create the list of tests

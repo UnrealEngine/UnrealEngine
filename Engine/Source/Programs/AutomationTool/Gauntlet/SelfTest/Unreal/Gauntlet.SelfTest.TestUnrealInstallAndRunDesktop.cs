@@ -5,7 +5,7 @@ using UnrealBuildTool;
 
 namespace Gauntlet.SelfTest
 {
-	abstract class TestUnrealInstallAndRunDesktop : TestUnrealInstallAndRunBase<TargetDeviceDesktopCommon>
+	abstract class TestUnrealInstallAndRunDesktop : TestUnrealInstallAndRunBase<ITargetDevice>
 	{
 		public TestUnrealInstallAndRunDesktop()
 		{
