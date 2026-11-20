@@ -12,6 +12,7 @@ class UUAFRigVMAsset;
 struct FAnimNextParamType;
 struct FBindableValueBase;
 struct FBindingChainElement;
+struct FUAFSharedVariablesContext;
 
 namespace UE::UAF::ChooserEditor
 {
@@ -38,6 +39,10 @@ namespace UE::UAF::ChooserEditor
 	// The asset and every variable source it references (already flattened by compile): assets and native structs.
 	// RigVM assets are skipped, as their variables don't live in UAF property bags.
 	void CollectVariableProviders(const UUAFRigVMAsset* InAsset, TArray<const UObject*>& OutVariableProviders);
+
+	// Every variable provider a chooser's UAF Variables Parameter names: its assets with their sources, and its pickable native shared variable structs.
+	// Listed structs that aren't pickable are skipped, and added to OutSkippedStructs when given.
+	void CollectVariableProviders(const FUAFSharedVariablesContext& InContext, TArray<const UObject*>& OutVariableProviders, TArray<const UScriptStruct*>* OutSkippedStructs = nullptr);
 
 	// The property bag structs holding a variable provider's Internal (and Local), Input and Output variables.  Any may be null.
 	void GetVariableProviderStructs(const UObject* VariableProvider, UStruct*& OutInternalStruct, UStruct*& OutInputStruct, UStruct*& OutOutputStruct);
