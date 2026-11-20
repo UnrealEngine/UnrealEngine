@@ -439,7 +439,7 @@ FText UCompositeDepthMeshComponent::GetDepthProcessingWarning() const
 		}
 		if (const UCompositePassMaterial* Material = Cast<UCompositePassMaterial>(Pass); Material && Material->GetIsActive() && !Material->CanProcessDepth())
 		{
-			return LOCTEXT("DepthMaterialUnsupported", "Depth materials must use a scene-color blendable location and disable pre-exposure scaling before tonemapping. The incompatible material is skipped.");
+			return LOCTEXT("DepthMaterialUnsupported", "Depth materials must use a scene-color blendable location. Their base material must disable pre-exposure scaling unless it is after tonemapping. The incompatible material is skipped.");
 		}
 	}
 	return FText::GetEmpty();
@@ -453,8 +453,11 @@ FBoxSphereBounds UCompositeDepthMeshComponent::CalcBounds(const FTransform& Loca
 
 void UCompositeDepthMeshComponent::SetDepthTexture(UTexture* InValue)
 {
-	DepthTexture = InValue;
-	ResetDepthProcessing();
+	if (DepthTexture != InValue)
+	{
+		DepthTexture = InValue;
+		ResetDepthProcessing();
+	}
 	UE::Composite::MediaProfileSource::RefreshOpenSources(this);
 	UpdateMaterial();
 }
