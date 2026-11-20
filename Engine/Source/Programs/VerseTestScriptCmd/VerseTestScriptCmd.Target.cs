@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
+using UnrealBuildBase;
 using UnrealBuildTool;
 
 public class VerseTestScriptCmdTarget : TargetRules
@@ -41,6 +42,25 @@ public class VerseTestScriptCmdTarget : TargetRules
 
 		// This is a console application, not a Windows app (sets entry point to main(), instead of WinMain())
 		bIsBuildingConsoleApplication = true;
+		// Android: no JNI or Java-side engine code, as the low level tests (TestTargetRules).
+		if (Target.Platform == UnrealTargetPlatform.Android)
+		{
+			bUseAndroidJni = false;
+			GlobalDefinitions.Add("USE_ANDROID_INPUT=0");
+			GlobalDefinitions.Add("USE_ANDROID_OPENGL=0");
+			GlobalDefinitions.Add("USE_ANDROID_LAUNCH=0");
+
+			// An APK started by the low level tests' TestActivity; export only the entry points it calls.
+			bDeployAfterCompile = true;
+			DirectoryReference IntermediateDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "Android");
+			FileReference VersionScript = FileReference.Combine(IntermediateDir, $"VerseTestScriptCmd-{Name}.ldscript");
+			DirectoryReference.CreateDirectory(IntermediateDir);
+			FileReference.WriteAllTextIfDifferent(VersionScript,
+				"{ global: _Znwm*; _Znam*; _ZdlPv*; _ZdaPv*; JNI_OnLoad; Java_com_epicgames_unreal_tests_TestActivity_runTests; local: *; };");
+			AdditionalLinkerArguments += " -Wl,--version-script=\"" + VersionScript + "\"";
+			// Without JNI there is no asset manager; the program supplies null-safe wrappers.
+			AdditionalLinkerArguments += " -Wl,--wrap=AAssetManager_open -Wl,--wrap=AAssetManager_openDir";
+		}
 
 		// No Localization
 		bCompileICU = false;

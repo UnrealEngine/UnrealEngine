@@ -50,12 +50,18 @@ public class Solaris : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"DerivedDataCache",
 					"uLangIdeSupport",
 					"uLangDigests",
 					"VerseCompiler"
 				}
 			);
+
+			// DerivedDataCache only supports desktop platforms. Solaris only uses it under WITH_EDITORONLY_DATA,
+			// which is 0 on platforms that can't support editor-only data, even when the target builds with it.
+			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop))
+			{
+				PrivateDependencyModuleNames.Add("DerivedDataCache");
+			}
 
 			PublicDefinitions.Add("WITH_VERSE_COMPILER=1");
 		}

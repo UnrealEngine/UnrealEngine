@@ -102,12 +102,14 @@ ULANG_THIRD_PARTY_INCLUDES_START
 #include "HAL/ExceptionHandling.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/ThreadHeartBeat.h"
 #include "Misc/AssertionMacros.h"
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "RequiredProgramMainCPPInclude.h"
 #include "Templates/UnrealTemplate.h"
 #include "Tests/CaptureWarningContext.h"
+#include "Tests/EnsureScope.h"
 #include "UObject/Script.h"
 #include "UObject/Stack.h"
 #include "rapidjson/document.h"
@@ -8917,6 +8919,17 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
     }
     else
     {
+#if PLATFORM_ANDROID && !USE_ANDROID_JNI
+        // Without JNI the Android config rules never arrive, so the "requested too early" ensure is a false positive. Take it here,
+        // on the program's first rules read, rather than in whichever test first starts the heartbeat; any other ensure still counts.
+        {
+            FEnsureScope ConfigRulesEnsureScope([](const FEnsureHandlerArgs& Args)
+            {
+                return Args.Expression && FCStringAnsi::Strcmp(Args.Expression, "bConfigRulesReady") == 0;
+            });
+            FThreadHeartBeat::Get();
+        }
+#endif
         Verse::CVarForceCompileFramework->Set(false);
         Verse::CVarPredictsEnabled->Set(true);
 

@@ -7,6 +7,13 @@ public class VerseTestScriptCmd : ModuleRules
 {
 	public VerseTestScriptCmd(ReadOnlyTargetRules Target) : base(Target)
 	{
+		if (Target.Platform == UnrealTargetPlatform.Android)
+		{
+			// Core's UPL must run before the low level tests' UPL, which wipes the Java sources Core's adds.
+			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(Utils.MakePathRelativeTo(GetModuleDirectory("Core"), Target.RelativeEnginePath), "Core_APL.xml"));
+			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(Utils.MakePathRelativeTo(GetModuleDirectory("LowLevelTestsRunner"), Target.RelativeEnginePath), "LowLevelTestsAndroid_UPL.xml"));
+		}
+
 		SetupVerse("/Verse.org/Tests/VerseTestScriptCmd", VerseScope.InternalAPI);
 
 		PublicIncludePathModuleNames.Add("Launch");
