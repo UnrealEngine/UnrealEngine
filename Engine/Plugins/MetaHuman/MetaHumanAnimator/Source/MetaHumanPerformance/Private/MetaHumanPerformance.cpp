@@ -1524,6 +1524,7 @@ void UMetaHumanPerformance::StartPipelineStage()
 			BodyTrackerInputParams.PipelineFrameRangesIndex = PipelineFrameRangesIndex;
 			BodyTrackerInputParams.PipelineFrameRanges = PipelineFrameRanges;
 			BodyTrackerInputParams.PipelineExcludedFrames = PipelineExcludedFrames;
+			BodyTrackerInputParams.DropFrameNode = DropFrame;
 			BodyTrackerInputParams.ImageSrcNode = Color;
 			BodyTrackerInputParams.FaceAnimSrcNode = AnimationResultsNode;
 			BodyTrackerInputParams.AnimationData = AnimationData;
@@ -1925,6 +1926,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			BodyTrackerInputParams.PipelineFrameRangesIndex = PipelineFrameRangesIndex;
 			BodyTrackerInputParams.PipelineFrameRanges = PipelineFrameRanges;
 			BodyTrackerInputParams.PipelineExcludedFrames = PipelineExcludedFrames;
+			BodyTrackerInputParams.DropFrameNode = DropFrame;
 			BodyTrackerInputParams.AnimationData = AnimationData;
 			BodyTrackerInputParams.bSkipPreview = bSkipPreview;
 			BodyTrackerInputParams.bAutoBodyHeight = bAutoBodyHeight;
