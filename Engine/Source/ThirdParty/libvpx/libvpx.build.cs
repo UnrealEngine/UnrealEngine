@@ -30,7 +30,10 @@ public class LibVpx : ModuleRules
 			// -------------- DESKTOP PLATFORMS
 			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 			{
-				PublicAdditionalLibraries.Add(Path.Combine(LibvpxLibraryPath, "Win", PlatformSubdir, Config, $"{libraryName}.lib"));
+				// The arm64 archive is an ordinary MSVC library that happens to be
+				// named libvpx.a.
+				string Extension = Target.Architecture == UnrealArch.Arm64 ? ".a" : ".lib";
+				PublicAdditionalLibraries.Add(Path.Combine(LibvpxLibraryPath, "Win", PlatformSubdir, Config, libraryName + Extension));
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 			{

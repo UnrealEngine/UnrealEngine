@@ -70,16 +70,17 @@ REM matches what was actually compiled against; libstrophe.Build.cs reads the
 REM same name from OpenSSL.GetDependentLibrarySubdirectory(). That function only
 REM gives 3.x a subfolder, so a 1.x build gets an empty variant and is staged in
 REM the flat folder, where 1.1.1t has always lived.
-REM The Arm64 moves further down are untouched - WinArm64 has only ever had one
-REM OpenSSL version and stays flat.
 for %%I in ("%UE4_OPENSSL_WIN64_ROOT_DIR%") do set OPENSSL_X64_VERSION=%%~nxI
 set OPENSSL_X64_VARIANT=OpenSSL-%OPENSSL_X64_VERSION%
 if "%OPENSSL_X64_VERSION:~0,2%"=="1." set OPENSSL_X64_VARIANT=
 if not exist %WIN64_LIB_PATH%\Debug\%OPENSSL_X64_VARIANT% mkdir %WIN64_LIB_PATH%\Debug\%OPENSSL_X64_VARIANT%
 if not exist %WIN64_LIB_PATH%\Release\%OPENSSL_X64_VARIANT% mkdir %WIN64_LIB_PATH%\Release\%OPENSSL_X64_VARIANT%
-move /y %VS2015_X64_PATH%\Debug\strophe.lib %WIN64_LIB_PATH%\Debug\%OPENSSL_X64_VARIANT%
-move /y %VS2015_X64_PATH%\Debug\strophe.pdb %WIN64_LIB_PATH%\Debug\%OPENSSL_X64_VARIANT%
-move /y %VS2015_X64_PATH%\Release\strophe.lib %WIN64_LIB_PATH%\Release\%OPENSSL_X64_VARIANT%
+REM Synced files are read-only, so clear the flag or move cannot replace them.
+attrib -r %WIN64_LIB_PATH%\Debug\%OPENSSL_X64_VARIANT%\strophe.* 2>nul
+attrib -r %WIN64_LIB_PATH%\Release\%OPENSSL_X64_VARIANT%\strophe.* 2>nul
+move /y %VS2015_X64_PATH%\Debug\strophe.lib %WIN64_LIB_PATH%\Debug\%OPENSSL_X64_VARIANT% || exit /b 1
+move /y %VS2015_X64_PATH%\Debug\strophe.pdb %WIN64_LIB_PATH%\Debug\%OPENSSL_X64_VARIANT% || exit /b 1
+move /y %VS2015_X64_PATH%\Release\strophe.lib %WIN64_LIB_PATH%\Release\%OPENSSL_X64_VARIANT% || exit /b 1
 echo rmdir "%VS2015_X64_PATH%" /s/q
 cd ..
 
@@ -92,11 +93,17 @@ echo Building libstrophe solution for VS2017 (64-bit arm, Debug)...
 echo Building libstrophe solution for VS2017 (64-bit arm, Release)...
 "%_msbuild%msbuild.exe" libstrophe.sln /t:build /p:Configuration=Release
 cd "%PATH_TO_CMAKE_FILE%"
-mkdir "%ARM64_LIB_PATH%"\Debug
-move /y %VS2015_X64_PATH%\Debug\strophe.lib %ARM64_LIB_PATH%\Debug
-move /y %VS2015_X64_PATH%\Debug\strophe.pdb %ARM64_LIB_PATH%\Debug
-mkdir "%ARM64_LIB_PATH%"\Release
-move /y %VS2015_X64_PATH%\Release\strophe.lib %ARM64_LIB_PATH%\Release
+REM Same per-version staging as x64 above, named from UE4_OPENSSL_ARM64_ROOT_DIR.
+for %%I in ("%UE4_OPENSSL_ARM64_ROOT_DIR%") do set OPENSSL_ARM64_VERSION=%%~nxI
+set OPENSSL_ARM64_VARIANT=OpenSSL-%OPENSSL_ARM64_VERSION%
+if "%OPENSSL_ARM64_VERSION:~0,2%"=="1." set OPENSSL_ARM64_VARIANT=
+if not exist %ARM64_LIB_PATH%\Debug\%OPENSSL_ARM64_VARIANT% mkdir %ARM64_LIB_PATH%\Debug\%OPENSSL_ARM64_VARIANT%
+if not exist %ARM64_LIB_PATH%\Release\%OPENSSL_ARM64_VARIANT% mkdir %ARM64_LIB_PATH%\Release\%OPENSSL_ARM64_VARIANT%
+attrib -r %ARM64_LIB_PATH%\Debug\%OPENSSL_ARM64_VARIANT%\strophe.* 2>nul
+attrib -r %ARM64_LIB_PATH%\Release\%OPENSSL_ARM64_VARIANT%\strophe.* 2>nul
+move /y %VS2015_X64_PATH%\Debug\strophe.lib %ARM64_LIB_PATH%\Debug\%OPENSSL_ARM64_VARIANT% || exit /b 1
+move /y %VS2015_X64_PATH%\Debug\strophe.pdb %ARM64_LIB_PATH%\Debug\%OPENSSL_ARM64_VARIANT% || exit /b 1
+move /y %VS2015_X64_PATH%\Release\strophe.lib %ARM64_LIB_PATH%\Release\%OPENSSL_ARM64_VARIANT% || exit /b 1
 echo rmdir "%VS2015_X64_PATH%" /s/q
 cd ..
 

@@ -15,13 +15,13 @@ if not exist "%NDKROOT%" set NDKROOT=D:/your/carefully/redist/depot/CarefullyRed
 REM You many need to change some of these versions over time
 set UE4_OPENSSL_ROOT_DIR=%UE4_ENGINE_ROOT_DIR%/Engine/Source/ThirdParty/OpenSSL/1.1.1t
 
-REM Win64 x64 is on a newer OpenSSL than the other platforms built below, so it
-REM gets its own root. UE4_OPENSSL_ROOT_DIR must stay on the version Android and
-REM Unix still use. Keep these in step with OpenSSL.Build.cs: a library compiled
-REM against one version's headers and linked against another's is an ABI mismatch
-REM that does not show up as a build error.
+REM Windows x64 and arm64 are on a newer OpenSSL than the other platforms built
+REM below, so they get their own roots. UE4_OPENSSL_ROOT_DIR must stay on the
+REM version Android still uses. Keep these in step with OpenSSL.Build.cs: a library
+REM compiled against one version's headers and linked against another's is an ABI
+REM mismatch that does not show up as a build error.
 set UE4_OPENSSL_WIN64_ROOT_DIR=%UE4_ENGINE_ROOT_DIR%/Engine/Source/ThirdParty/OpenSSL/3.5.9
-set UE4_OPENSSL_ARM64_ROOT_DIR=%UE4_OPENSSL_ROOT_DIR%
+set UE4_OPENSSL_ARM64_ROOT_DIR=%UE4_ENGINE_ROOT_DIR%/Engine/Source/ThirdParty/OpenSSL/3.5.9
 set UE4_EXPAT_ROOT_DIR=%UE4_ENGINE_ROOT_DIR%/Engine/Source/ThirdParty/Expat/expat-2.2.10
 set UE4_CMAKE_ROOT_DIR=%UE4_ENGINE_ROOT_DIR%/Engine/Source/ThirdParty/CMake
 set UE4_LWS_ROOT_DIR=%UE4_ENGINE_ROOT_DIR%/Engine/Source/ThirdParty/libWebSockets/libwebsockets

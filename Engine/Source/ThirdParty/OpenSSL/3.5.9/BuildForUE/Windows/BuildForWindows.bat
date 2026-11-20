@@ -3,7 +3,9 @@
 setlocal
 
 rem ---------------------------------------------------------------------------
-rem Builds OpenSSL for Win64 (x64), Release and Debug.
+rem Builds OpenSSL for Windows, Release and Debug, for one architecture:
+rem   BuildForWindows.bat [x64 or arm64]      (default x64)
+rem x64 goes to Win64 and arm64 to WinArm64, the folders OpenSSL.Build.cs reads.
 rem
 rem Unlike most UE third-party libraries this does NOT go through
 rem "RunUAT BuildCMakeLib": OpenSSL ships no CMakeLists.txt. It is configured by
@@ -13,28 +15,52 @@ rem
 rem Prerequisites (not provided by the engine):
 rem   * Native Windows Perl - Strawberry Perl or ActiveState.
 rem     Cygwin/MSYS perl will NOT work; it emits unix-style paths that break nmake.
-rem   * NASM, for the optimized assembly crypto routines.
-rem   * Visual Studio 2022 with the C++ x64 toolchain.
+rem   * NASM, for the optimized x64 assembly crypto routines. arm64 does not need
+rem     it: OpenSSL's VC-WIN64-ARM target has no assembly and builds the plain C
+rem     routines (configuration.h defines OPENSSL_NO_ASM).
+rem   * Visual Studio 2022 with the C++ x64 toolchain, plus the ARM64 one for arm64.
 rem ---------------------------------------------------------------------------
 
 set OPENSSL_VERSION=3.5.9
+
+set TARGET_ARCH=%~1
+if not defined TARGET_ARCH set TARGET_ARCH=x64
+rem PLATFORM_SUBDIR is the folder OpenSSL.Build.cs reads, OPENSSL_TARGET the
+rem Configure target and VCVARS_ARCH the vcvarsall argument (arm64 is cross
+rem compiled from an x64 host).
+if /i "%TARGET_ARCH%"=="x64" (
+	set PLATFORM_SUBDIR=Win64
+	set OPENSSL_TARGET=VC-WIN64A
+	set VCVARS_ARCH=x64
+	set "VS_REQUIRES=Microsoft.VisualStudio.Component.VC.Tools.x86.x64"
+	set "VS_TOOLCHAIN=x64"
+) else if /i "%TARGET_ARCH%"=="arm64" (
+	set PLATFORM_SUBDIR=WinArm64
+	set OPENSSL_TARGET=VC-WIN64-ARM
+	set VCVARS_ARCH=x64_arm64
+	set "VS_REQUIRES=Microsoft.VisualStudio.Component.VC.Tools.x86.x64 Microsoft.VisualStudio.Component.VC.Tools.ARM64"
+	set "VS_TOOLCHAIN=x64 and ARM64"
+) else (
+	echo ERROR: Unknown architecture "%TARGET_ARCH%". Use x64 or arm64.
+	exit /b 1
+)
 
 set ENGINE_ROOT=%~dp0..\..\..\..\..\..
 set THIRDPARTY_ROOT=%ENGINE_ROOT%\Source\ThirdParty
 set OPENSSL_ROOT=%THIRDPARTY_ROOT%\OpenSSL\%OPENSSL_VERSION%
 
-rem 1.1.1t keeps its Windows headers/libs under a "VS2015" folder. That level is
+rem 1.1.1t keeps its x64 headers/libs under a "Win64\VS2015" folder. That level is
 rem dropped here: the MSVC ABI has been stable since VS2015, so it only ever held
 rem one build and every supported toolchain resolved to it. OpenSSL.Build.cs omits
-rem it for 3.x to match.
-set PLATFORM_SUBDIR=Win64
+rem it for 3.x to match. The headers are per architecture, not shared: Configure
+rem writes architecture-specific values into them.
 
 set SOURCE_ARCHIVE=%OPENSSL_ROOT%\openssl-%OPENSSL_VERSION%.tar.gz
 rem Scratch lives under Engine\Intermediate, not inside OpenSSL\%OPENSSL_VERSION%.
 rem The extracted source plus two build trees come to roughly 750 MB, and the
 rem ThirdParty tree is under revision control with no .p4ignore covering it - left
 rem in place it turns up in anybody's "p4 reconcile".
-set INTERMEDIATE_ROOT=%ENGINE_ROOT%\Intermediate\ThirdPartyBuild\OpenSSL\%OPENSSL_VERSION%\Win64
+set INTERMEDIATE_ROOT=%ENGINE_ROOT%\Intermediate\ThirdPartyBuild\OpenSSL\%OPENSSL_VERSION%\%PLATFORM_SUBDIR%
 set SOURCE_DIR=%INTERMEDIATE_ROOT%\openssl-%OPENSSL_VERSION%
 set STAGE_ROOT=%INTERMEDIATE_ROOT%\Stage
 
@@ -64,7 +90,7 @@ rem   no-tests/apps/docs  - we only consume the libraries
 rem   no-module           - no dynamically loadable providers; everything built in
 rem The ENGINE API is deliberately left enabled: it is deprecated in 3.x but
 rem several UE modules (PlatformCrypto, CryptoKeys) still reference ENGINE_*.
-set CONFIGURE_COMMON=VC-WIN64A no-shared no-tests no-apps no-docs no-module
+set CONFIGURE_COMMON=%OPENSSL_TARGET% no-shared no-tests no-apps no-docs no-module
 
 rem --- Locate a native Windows perl -------------------------------------------
 set PERL_EXE=
@@ -79,6 +105,7 @@ if not defined PERL_EXE (
 echo Using perl: %PERL_EXE%
 
 rem --- Locate NASM -------------------------------------------------------------
+if /i not "%TARGET_ARCH%"=="x64" goto :NasmFound
 rem Note: PATH here can contain parentheses (e.g. "Program Files (x86)", platform
 rem SDK entries), so it must never be expanded inside a parenthesised block.
 where nasm >nul 2>nul
@@ -90,7 +117,7 @@ if not exist "%ProgramFiles%\NASM\nasm.exe" (
 set "PATH=%ProgramFiles%\NASM;%PATH%"
 :NasmFound
 
-rem --- Set up the MSVC x64 environment ----------------------------------------
+rem --- Set up the MSVC environment ----------------------------------------------
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 if not exist "%VSWHERE%" (
 	echo ERROR: vswhere.exe not found; is Visual Studio installed?
@@ -100,14 +127,14 @@ rem vswhere lives under "Program Files (x86)". Those parentheses break cmd's
 rem parsing of a `for /f ... in (...)` block, so route the result via a temp file.
 set VS_PATH=
 set "VSPATH_TMP=%TEMP%\openssl_vspath_%RANDOM%.txt"
-"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath > "%VSPATH_TMP%" 2>nul
+"%VSWHERE%" -latest -products * -requires %VS_REQUIRES% -property installationPath > "%VSPATH_TMP%" 2>nul
 if exist "%VSPATH_TMP%" set /p VS_PATH=<"%VSPATH_TMP%"
 del /q "%VSPATH_TMP%" 2>nul
 if not defined VS_PATH (
-	echo ERROR: No Visual Studio install with the C++ x64 toolchain was found.
+	echo ERROR: No Visual Studio install with the C++ %VS_TOOLCHAIN% toolchains was found.
 	exit /b 1
 )
-call "%VS_PATH%\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
+call "%VS_PATH%\VC\Auxiliary\Build\vcvarsall.bat" %VCVARS_ARCH% || exit /b 1
 
 rem --- Extract the source ------------------------------------------------------
 if not exist "%SOURCE_ARCHIVE%" (
@@ -161,7 +188,7 @@ for %%C in (Release Debug) do (
 )
 
 echo.
-echo OpenSSL %OPENSSL_VERSION% Win64 build complete.
+echo OpenSSL %OPENSSL_VERSION% %PLATFORM_SUBDIR% build complete.
 echo   Headers:   %OUTPUT_INC%
 echo   Libraries: %OUTPUT_LIB%
 exit /b 0
@@ -177,7 +204,7 @@ set PREFIX_DIR=%STAGE_ROOT%\%CONFIG_NAME%
 
 echo.
 echo ======================================================
-echo Building OpenSSL %OPENSSL_VERSION% Win64 %CONFIG_NAME%
+echo Building OpenSSL %OPENSSL_VERSION% %PLATFORM_SUBDIR% %CONFIG_NAME%
 echo ======================================================
 
 mkdir "%BUILD_DIR%" 2>nul

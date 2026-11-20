@@ -3,13 +3,16 @@
 setlocal
 
 rem ---------------------------------------------------------------------------
-rem Builds libWebSockets 3.0.0 for Win64 (x64), Release and Debug.
+rem Builds libWebSockets 3.0.0 for Windows, Release and Debug, for one
+rem architecture.
 rem
 rem libWebSockets source is not checked in - only the built libraries and
 rem headers are. Pass the path to an extracted source tree as the first argument,
-rem or enter it when prompted.
+rem or enter it when prompted. The optional second argument is the architecture,
+rem x64 (the default) or arm64:
 rem
 rem   BuildForWindows.bat D:\src\libwebsockets
+rem   BuildForWindows.bat D:\src\libwebsockets arm64
 rem
 rem Build from the Epic source tree, not from an upstream checkout:
 rem
@@ -32,15 +35,14 @@ rem
 rem Verify after fetching that lib\libwebsockets.h matches the checked-in
 rem include\Win64\VS2015\libwebsockets.h.
 rem
-rem The Arm64 equivalent is ..\BuildForWinArm64.bat. Do not copy its CMake
-rem options: several of them name variables that do not exist in 3.0.0, and it
-rem disables server support, which the Win64 library needs.
+rem Both architectures compile against the same checked-in headers, so they are
+rem built with the same options and from the same source.
 rem
 rem NoMsgNoSignalRedefinition-v3.0.0.patch is not applied here - it only touches
 rem an __APPLE__ block in lib/core/private.h.
 rem ---------------------------------------------------------------------------
 
-rem Keep in step with UsesOpenSSL3() in OpenSSL.Build.cs. libWebSockets
+rem Keep in step with TargetUsesOpenSSL3() in OpenSSL.Build.cs. libWebSockets
 rem bakes the OpenSSL it was compiled against into the .lib: 3.x turned
 rem SSL_get_peer_certificate and EVP_PKEY_id into macros, so a library built
 rem against 1.1.1t will not link against 3.x, and vice versa.
@@ -50,9 +52,24 @@ set ENGINE_ROOT=%~dp0..\..\..\..\..\..
 set THIRDPARTY_ROOT=%ENGINE_ROOT%\Source\ThirdParty
 set LWS_ROOT=%THIRDPARTY_ROOT%\libWebSockets\libwebsockets
 
-rem UE keeps Windows libraries under a "VS2015" folder - the MSVC ABI has been
-rem stable since VS2015, so one build serves every supported toolchain.
-set PLATFORM_SUBDIR=Win64\VS2015
+rem UE keeps x64 libraries under a "VS2015" folder - the MSVC ABI has been
+rem stable since VS2015, so one build serves every supported toolchain - and
+rem arm64 ones under "arm64". OPENSSL_SUBDIR is OpenSSL's own folder for the
+rem architecture, and UAT_ARCH_ARG what BuildCMakeLib needs to cross compile.
+set TARGET_ARCH=%~2
+if not defined TARGET_ARCH set TARGET_ARCH=x64
+if /i "%TARGET_ARCH%"=="x64" (
+	set PLATFORM_SUBDIR=Win64\VS2015
+	set OPENSSL_SUBDIR=Win64
+	set UAT_ARCH_ARG=
+) else if /i "%TARGET_ARCH%"=="arm64" (
+	set PLATFORM_SUBDIR=Win64\arm64
+	set OPENSSL_SUBDIR=WinArm64
+	set UAT_ARCH_ARG=-TargetArchitecture=Arm64
+) else (
+	echo ERROR: Unknown architecture "%TARGET_ARCH%". Use x64 or arm64.
+	exit /b 1
+)
 
 set LIBWEBSOCKETS_SRC=%~1
 if not defined LIBWEBSOCKETS_SRC set /p LIBWEBSOCKETS_SRC= Enter path for libWebSockets source...
@@ -62,7 +79,7 @@ rem BuildCMakeLib writes its libraries to <TargetRootDir>\lib\<Platform>\<Config
 rem with no slot for the VS2015 folder, so build into a scratch root and stage
 rem the results afterwards. The scratch root must be outside the version folder:
 rem BuildCMakeLib deletes <TargetRootDir>\Intermediate when it finishes.
-set BUILD_ROOT=%ENGINE_ROOT%\Intermediate\ThirdPartyBuild\libWebSockets
+set BUILD_ROOT=%ENGINE_ROOT%\Intermediate\ThirdPartyBuild\libWebSockets\%TARGET_ARCH%
 set SOURCE_DIR=%BUILD_ROOT%\src
 
 rem 3.0.0 calls add_custom_command(TARGET ...) without PRE_BUILD/PRE_LINK/
@@ -145,9 +162,9 @@ rem checked-in include\Win64\VS2015\lws_config.h, which defines them - the two
 rem disagree about the TLS code path and WebSocket connections never complete.
 rem Compare the generated lws_config.h against the checked-in one after changing
 rem anything here; only the LWS_HAVE_NEW_UV_VERSION_H comment should differ.
-rem Not %PLATFORM_SUBDIR%: libWebSockets keeps its own libraries under
-rem Win64\VS2015, but OpenSSL 3.x drops that level and lives directly under Win64.
-set OPENSSL_SUBDIR=Win64
+rem OPENSSL_SUBDIR, not %PLATFORM_SUBDIR%: libWebSockets keeps its own x64
+rem libraries under Win64\VS2015, but OpenSSL 3.x drops that level and lives
+rem directly under Win64 (and WinArm64).
 set OPENSSL_INC=%THIRDPARTY_ROOT%\OpenSSL\%OPENSSL_VERSION%\include\%OPENSSL_SUBDIR%
 set OPENSSL_LIB=%THIRDPARTY_ROOT%\OpenSSL\%OPENSSL_VERSION%\lib\%OPENSSL_SUBDIR%\Release
 if not exist "%OPENSSL_INC%\openssl\ssl.h" (
@@ -175,7 +192,7 @@ set CMAKE_OPENSSL_ARGUMENTS=-DLWS_OPENSSL_INCLUDE_DIRS=%OPENSSL_INC% -DLWS_OPENS
 for %%C in (Release Debug) do call :BuildConfig %%C || exit /b 1
 
 echo.
-echo libWebSockets Win64 build complete.
+echo libWebSockets %TARGET_ARCH% build complete.
 echo   Libraries: %LWS_ROOT%\lib\%PLATFORM_SUBDIR%
 exit /b 0
 
@@ -203,7 +220,7 @@ rem vanish before it could be staged. The per-configuration variant wins over th
 rem plain one and libWebSockets does not touch it.
 set CMAKE_OUTPUT_ARGS=-DCMAKE_ARCHIVE_OUTPUT_DIRECTORY_%CONFIG_UPPER%=%STAGE_FROM% -DCMAKE_COMPILE_PDB_OUTPUT_DIRECTORY_%CONFIG_UPPER%=%STAGE_FROM%
 
-call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" BuildCMakeLib -TargetLib=libWebSockets -TargetLibVersion=libwebsockets -TargetLibSourcePath="%SOURCE_DIR%" -TargetRootDir="%BUILD_ROOT%" -TargetPlatform=Win64 -TargetConfigs=%CONFIG_NAME% -LibOutputPath=lib -CMakeGenerator=VS2022 -CMakeAdditionalArguments="%CMAKE_ARGS% %CMAKE_OUTPUT_ARGS% %CMAKE_OPENSSL_ARGUMENTS%" -SkipCreateChangelist || exit /b 1
+call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" BuildCMakeLib -TargetLib=libWebSockets -TargetLibVersion=libwebsockets -TargetLibSourcePath="%SOURCE_DIR%" -TargetRootDir="%BUILD_ROOT%" -TargetPlatform=Win64 %UAT_ARCH_ARG% -TargetConfigs=%CONFIG_NAME% -LibOutputPath=lib -CMakeGenerator=VS2022 -CMakeAdditionalArguments="%CMAKE_ARGS% %CMAKE_OUTPUT_ARGS% %CMAKE_OPENSSL_ARGUMENTS%" -SkipCreateChangelist || exit /b 1
 if not exist "%STAGE_FROM%\websockets_static.lib" (
 	echo ERROR: %CONFIG_NAME% build produced no websockets_static.lib in %STAGE_FROM%
 	exit /b 1

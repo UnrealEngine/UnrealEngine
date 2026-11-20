@@ -5,14 +5,13 @@ set LIBCURL_VERSION=8.17.0
 set ZLIB_VERSION=1.3
 set NGHTTP2_VERSION=1.64.0
 
-rem OpenSSL is migrated per-architecture (see OpenSSL.Build.cs). x64 is
-rem on the 3.5 LTS series; Arm64 stays on 1.1.1t until a WinArm64 build of 3.x
-rem exists. These must stay in step with UsesOpenSSL3() in OpenSSL.Build.cs:
-rem libcurl bakes the OpenSSL it was compiled against into the .lib, and the 3.x
-rem headers turned SSL_get_peer_certificate/EVP_PKEY_id into macros, so a libcurl
-rem built against 1.1.1t will not link against 3.x (and vice versa).
+rem OpenSSL is migrated per-architecture (see OpenSSL.Build.cs). These must stay
+rem in step with TargetUsesOpenSSL3() in OpenSSL.Build.cs: libcurl bakes the
+rem OpenSSL it was compiled against into the .lib, and the 3.x headers turned
+rem SSL_get_peer_certificate/EVP_PKEY_id into macros, so a libcurl built against
+rem 1.1.1t will not link against 3.x (and vice versa).
 set OPENSSL_VERSION_X64=3.5.9
-set OPENSSL_VERSION_ARM64=1.1.1t
+set OPENSSL_VERSION_ARM64=3.5.9
 
 rem Optional first argument limits which architecture is built: "x64", "arm64",
 rem or omitted for both.
@@ -54,8 +53,7 @@ set CMAKE_COMMON_ARGUMENTS=-DCMAKE_C_FLAGS='-DNGHTTP2_STATICLIB=1 /Zi' -DUSE_NGH
 rem Win64 x64 builds
 if /i "%TARGET_ARCH%"=="arm64" goto :Arm64
 
-rem OpenSSL 3.x drops the "VS2015" level that 1.1.1t carries under Win64; the
-rem WinArm64 paths below still point at 1.1.1t, which never had one.
+rem OpenSSL 3.x drops the "VS2015" level that 1.1.1t carries under Win64.
 set CMAKE_OPENSSL_ARGUMENTS=-DOPENSSL_ROOT_DIR=%THIRDPARTY_ROOT%\OpenSSL\%OPENSSL_VERSION_X64%\lib\Win64\Release -DOPENSSL_INCLUDE_DIR=%THIRDPARTY_ROOT%\OpenSSL\%OPENSSL_VERSION_X64%\include\Win64 -DOPENSSL_USE_STATIC_LIBS=ON
 set CMAKE_ZLIB_ARGUMENTS=-DZLIB_ROOT=%THIRDPARTY_ROOT%\zlib\%ZLIB_VERSION%\lib\Win64\Release -DZLIB_INCLUDE_DIR=%THIRDPARTY_ROOT%\zlib\%ZLIB_VERSION%\include
 set CMAKE_NGHTTP2_ARGUMENTS=-DNGHTTP2_LIBRARY=%THIRDPARTY_ROOT%\nghttp2\%NGHTTP2_VERSION%\lib\Win64\Release\nghttp2.lib -DNGHTTP2_INCLUDE_DIR=%THIRDPARTY_ROOT%\nghttp2\%NGHTTP2_VERSION%\include
@@ -76,8 +74,6 @@ call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" BuildCMakeLib -TargetPlatform=W
 rem Build Release without ENABLE_DEBUG
 call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" BuildCMakeLib -TargetPlatform=Win64 -TargetLib=libcurl -TargetLibVersion=%LIBCURL_VERSION% -TargetLibSourcePath="%SOURCE_DIR%" -TargetConfigs=Release -LibOutputPath="%STAGE_DIR%" -CMakeGenerator=VS2022 -CMakeAdditionalArguments="%CMAKE_COMMON_ARGUMENTS% %CMAKE_OPENSSL_ARGUMENTS% %CMAKE_ZLIB_ARGUMENTS% %CMAKE_NGHTTP2_ARGUMENTS%" -SkipCreateChangelist || exit /b
 
-rem Arm64 below is untouched - it has only ever had one OpenSSL version and keeps
-rem the flat layout.
 set LIBCURL_X64_OUT=%THIRDPARTY_ROOT%\libcurl\%LIBCURL_VERSION%\lib\Win64
 for %%C in (Debug Release) do (
 	if not exist "%LIBCURL_X64_OUT%\%%C\OpenSSL-%OPENSSL_VERSION_X64%" mkdir "%LIBCURL_X64_OUT%\%%C\OpenSSL-%OPENSSL_VERSION_X64%"
@@ -99,11 +95,25 @@ set CMAKE_OPENSSL_ARGUMENTS=-DOPENSSL_ROOT_DIR=%THIRDPARTY_ROOT%\OpenSSL\%OPENSS
 set CMAKE_ZLIB_ARGUMENTS=-DZLIB_ROOT=%THIRDPARTY_ROOT%\zlib\%ZLIB_VERSION%\lib\Win64\arm64\Release -DZLIB_INCLUDE_DIR=%THIRDPARTY_ROOT%\zlib\%ZLIB_VERSION%\include
 set CMAKE_NGHTTP2_ARGUMENTS=-DNGHTTP2_LIBRARY=%THIRDPARTY_ROOT%\nghttp2\%NGHTTP2_VERSION%\lib\Win64\arm64\Release\nghttp2.lib -DNGHTTP2_INCLUDE_DIR=%THIRDPARTY_ROOT%\nghttp2\%NGHTTP2_VERSION%\include
 
+rem Staged and copied into an OpenSSL-<version> subfolder for the same reason as
+rem x64 above: the flat lib\Win64\arm64\<Config> holds the 1.1.1t build.
+set STAGE_DIR=%SOURCE_ROOT%\stage
+if exist "%STAGE_DIR%" rmdir /s /q "%STAGE_DIR%"
+
 rem Build Debug with ENABLE_DEBUG=ON for Arm64
-call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" BuildCMakeLib -TargetPlatform=Win64 -TargetArchitecture=Arm64 -TargetLib=libcurl -TargetLibVersion=%LIBCURL_VERSION% -TargetLibSourcePath="%SOURCE_DIR%" -TargetConfigs=Debug -LibOutputPath=lib -CMakeGenerator=VS2022 -CMakeAdditionalArguments="%CMAKE_COMMON_ARGUMENTS% -DENABLE_DEBUG=ON %CMAKE_OPENSSL_ARGUMENTS% %CMAKE_ZLIB_ARGUMENTS% %CMAKE_NGHTTP2_ARGUMENTS%" -SkipCreateChangelist || exit /b
+call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" BuildCMakeLib -TargetPlatform=Win64 -TargetArchitecture=Arm64 -TargetLib=libcurl -TargetLibVersion=%LIBCURL_VERSION% -TargetLibSourcePath="%SOURCE_DIR%" -TargetConfigs=Debug -LibOutputPath="%STAGE_DIR%" -CMakeGenerator=VS2022 -CMakeAdditionalArguments="%CMAKE_COMMON_ARGUMENTS% -DENABLE_DEBUG=ON %CMAKE_OPENSSL_ARGUMENTS% %CMAKE_ZLIB_ARGUMENTS% %CMAKE_NGHTTP2_ARGUMENTS%" -SkipCreateChangelist || exit /b
 
 rem Build Release without ENABLE_DEBUG for Arm64
-call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" BuildCMakeLib -TargetPlatform=Win64 -TargetArchitecture=Arm64 -TargetLib=libcurl -TargetLibVersion=%LIBCURL_VERSION% -TargetLibSourcePath="%SOURCE_DIR%" -TargetConfigs=Release -LibOutputPath=lib -CMakeGenerator=VS2022 -CMakeAdditionalArguments="%CMAKE_COMMON_ARGUMENTS% %CMAKE_OPENSSL_ARGUMENTS% %CMAKE_ZLIB_ARGUMENTS% %CMAKE_NGHTTP2_ARGUMENTS%" -SkipCreateChangelist || exit /b
+call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" BuildCMakeLib -TargetPlatform=Win64 -TargetArchitecture=Arm64 -TargetLib=libcurl -TargetLibVersion=%LIBCURL_VERSION% -TargetLibSourcePath="%SOURCE_DIR%" -TargetConfigs=Release -LibOutputPath="%STAGE_DIR%" -CMakeGenerator=VS2022 -CMakeAdditionalArguments="%CMAKE_COMMON_ARGUMENTS% %CMAKE_OPENSSL_ARGUMENTS% %CMAKE_ZLIB_ARGUMENTS% %CMAKE_NGHTTP2_ARGUMENTS%" -SkipCreateChangelist || exit /b
+
+set LIBCURL_ARM64_OUT=%THIRDPARTY_ROOT%\libcurl\%LIBCURL_VERSION%\lib\Win64\arm64
+for %%C in (Debug Release) do (
+	if not exist "%LIBCURL_ARM64_OUT%\%%C\OpenSSL-%OPENSSL_VERSION_ARM64%" mkdir "%LIBCURL_ARM64_OUT%\%%C\OpenSSL-%OPENSSL_VERSION_ARM64%"
+	attrib -r "%LIBCURL_ARM64_OUT%\%%C\OpenSSL-%OPENSSL_VERSION_ARM64%\*" >nul 2>nul
+	copy /y "%STAGE_DIR%\Win64\arm64\%%C\*.lib" "%LIBCURL_ARM64_OUT%\%%C\OpenSSL-%OPENSSL_VERSION_ARM64%\" >nul || exit /b 1
+	copy /y "%STAGE_DIR%\Win64\arm64\%%C\*.pdb" "%LIBCURL_ARM64_OUT%\%%C\OpenSSL-%OPENSSL_VERSION_ARM64%\" >nul || exit /b 1
+)
+rmdir /s /q "%STAGE_DIR%"
 
 :Done
 exit /b 0

@@ -9,14 +9,17 @@ public class Perforce : ModuleRules
 	{
 		Type = ModuleType.External;
 
-		if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture != UnrealArch.Arm64 && OpenSSL.TargetUsesOpenSSL3(Target))
+		if (Target.Platform == UnrealTargetPlatform.Win64 && OpenSSL.TargetUsesOpenSSL3(Target))
 		{
 			// P4API links OpenSSL statically from whatever the target supplies, so a
 			// build is only valid for the OpenSSL version it was compiled against.
 			// Perforce publishes each release per OpenSSL series; source.txt in this
 			// folder records the packages and their checksums. The headers ship with
-			// the libraries because they differ between patch releases.
-			string P4APIPath = Path.Combine(Target.UEThirdPartySourceDirectory, "Perforce", "p4api-2025.1", "Win64", OpenSSL.GetDependentLibrarySubdirectory(Target));
+			// the libraries because they differ between patch releases, which is
+			// also why each architecture has its own folder: Perforce does not
+			// publish both at the same patch level.
+			string PlatformDir = Target.Architecture == UnrealArch.Arm64 ? "WinArm64" : "Win64";
+			string P4APIPath = Path.Combine(Target.UEThirdPartySourceDirectory, "Perforce", "p4api-2025.1", PlatformDir, OpenSSL.GetDependentLibrarySubdirectory(Target));
 
 			PublicSystemIncludePaths.Add(Path.Combine(P4APIPath, "include"));
 

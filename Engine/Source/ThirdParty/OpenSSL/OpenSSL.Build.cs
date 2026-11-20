@@ -36,9 +36,9 @@ public class OpenSSL : ModuleRules
 	public static bool TargetUsesOpenSSL3(ReadOnlyTargetRules Target)
 	{
 		// The Windows group rather than Win64 alone: the other members of the
-		// group share the Win64 library folders. Arm64 Windows stays on 1.1.1t
-		// until its libraries are built. Linux is on 3.x for both architectures.
-		return (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Architecture != UnrealArch.Arm64)
+		// group share the Win64 library folders. Linux is on 3.x for both
+		// architectures.
+		return Target.Platform.IsInGroup(UnrealPlatformGroup.Windows)
 			|| Target.Platform == UnrealTargetPlatform.Linux
 			|| Target.Platform == UnrealTargetPlatform.LinuxArm64;
 	}
