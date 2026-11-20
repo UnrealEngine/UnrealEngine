@@ -169,7 +169,6 @@ void FSkinningCacheScheduler::LaunchPlan(
 	Cache->PrepareStorage(GraphBuilder, Packet);
 
 	Packet.FrameNumber = GFrameCounterRenderThread;
-	Packet.bIsFirstPlanOfFrame = (LastPlanFrame != GFrameCounterRenderThread);
 
 	// Readers wait for the switch only when the plan can turn primitives away; otherwise their raster modes are already final.
 	RasterModeTask = Cache->CanDemoteRaster() ? UE::Tasks::FTask(Packet.RasterModeTask) : UE::Tasks::FTask();

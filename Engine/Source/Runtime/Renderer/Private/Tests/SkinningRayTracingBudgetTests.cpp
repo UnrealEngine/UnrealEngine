@@ -94,6 +94,17 @@ bool FSkinningRayTracingAdmissionTest::RunTest(const FString& Parameters)
 
 	TestEqual(TEXT("Budget smaller than one slot: nothing admitted"), Admit(Four, 50), FString(TEXT("- - - -")));
 
+	TestEqual(TEXT("Coverage of every candidate exactly fits: all admitted"), Admit(Four, 400, &Used), FString(TEXT("2 2 2 2")));
+	TestEqual(TEXT("Coverage of every candidate exactly fits: bytes"), Used, uint64(400));
+
+	{
+		// The closer candidate has no finer table; the farther one still refines with the remaining budget.
+		const TArray<uint64> CoarsestOnly = { 0, 0, 100 };
+		const TArray<UE::SkinningCache::Budget::FRayTracingSlotCandidate> Candidates = { MakeCandidate(3.0f, 0, CoarsestOnly), MakeCandidate(1.0f) };
+		TestEqual(TEXT("Refinement past a closer slot without finer tables"), Admit(Candidates, 400, &Used), FString(TEXT("2 1")));
+		TestEqual(TEXT("Refinement past a closer slot without finer tables: bytes"), Used, uint64(300));
+	}
+
 	{
 		const TArray<uint64> NoCoarsest = { 400, 200, 0 };
 		const TArray<uint64> NoTables = { 0, 0, 0 };

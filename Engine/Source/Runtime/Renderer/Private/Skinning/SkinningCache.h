@@ -170,7 +170,6 @@ namespace UE::SkinningCache
 		TArray<FSlotRef, SceneRenderingAllocator> UnbuiltRayTracingSlots;
 
 		uint32 FrameNumber = 0;
-		bool bIsFirstPlanOfFrame = false;
 		bool bIsCommitted = false;
 		bool bIsSkinPassAdded = false;
 	};
@@ -213,6 +212,7 @@ namespace UE::SkinningCache
 		uint32 NumPoseBytes = 0;
 		RecomputeTangents::EMode RecomputeMode = RecomputeTangents::EMode::Off;
 		bool bHasDeformationInputs = false;
+		bool bIsPoseReplaced = false;
 #if RHI_RAYTRACING
 		TUniquePtr<FLODRayTracingSetup> RayTracing;
 		bool bIsRayTracingSetupPending = false;

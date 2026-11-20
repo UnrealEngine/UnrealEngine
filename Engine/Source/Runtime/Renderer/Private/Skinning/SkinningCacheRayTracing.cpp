@@ -796,6 +796,7 @@ namespace UE::SkinningCache::RayTracing
 				  .Ref = Ref
 				, .Priority = SlotDemand.Priorities[SlotIndex]
 				, .NumTriangles = Setup->NumTrianglesPerSlot
+				, .bIsRequired = IsInitialBuildRequired(Action, Slot)
 			});
 
 			OutUnbuiltSlots.Add(Ref);

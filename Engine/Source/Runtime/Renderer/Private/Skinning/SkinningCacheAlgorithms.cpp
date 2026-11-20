@@ -79,7 +79,8 @@ namespace UE::SkinningCache
 	{
 		if (!SelectedRevision.IsSet())
 		{
-			return EPoseUpdate::ResetsHistory;
+			const bool bResetsHistorySinceCreated = (Pose.Revision > 1) || (Pose.HistoryResetRevision != 0);
+			return bResetsHistorySinceCreated ? EPoseUpdate::ResetsHistory : EPoseUpdate::Replaced;
 		}
 
 		const uint32 NumUpdates = Pose.Revision - SelectedRevision.GetValue();
@@ -177,7 +178,9 @@ namespace UE::SkinningCache::Layout
 		FSlotWriteDecision Decision;
 		Decision.CurrentPoseHalf = Entry.CurrentPoseHalf;
 
-		const bool bIsSkinnedThisFrame = !Inputs.bIsFirstPlanOfFrame && Entry.bWasSkinnedLastPlan;
+		const bool bIsReplaced = (Inputs.PoseUpdate == EPoseUpdate::Replaced);
+		const bool bIsSkinnedThisFrame = !Inputs.bIsFirstPlanOfFrame && Entry.bWasSkinnedLastPlan && !bIsReplaced;
+		const bool bIsPlannedThisFrameWithoutSkin = !Inputs.bIsFirstPlanOfFrame && !bIsSkinnedThisFrame;
 		const bool bWasSkinnedLastFrame = Inputs.bIsFirstPlanOfFrame && Entry.bWasSkinnedLastPlan;
 		const bool bHasPoseUpdate = (Inputs.PoseUpdate != EPoseUpdate::None);
 		const bool bSkins = Inputs.bHasPoseChanged || !Entry.bHasPose || (Inputs.bIsAnimated && (!bIsSkinnedThisFrame || bHasPoseUpdate));
@@ -195,7 +198,7 @@ namespace UE::SkinningCache::Layout
 			const bool bRestartsHistory = !Entry.bHasPose || (Inputs.PoseUpdate == EPoseUpdate::ResetsHistory);
 
 			Decision.Action = ESlotWriteAction::Skin;
-			Decision.CurrentPoseHalf = uint8(Entry.CurrentPoseHalf ^ 1u);
+			Decision.CurrentPoseHalf = bIsPlannedThisFrameWithoutSkin ? Entry.CurrentPoseHalf : uint8(Entry.CurrentPoseHalf ^ 1u);
 			Decision.SlotWriteFlags = bRestartsHistory ? SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS : 0u;
 		}
 		else if (bWasSkinnedLastFrame)
@@ -335,7 +338,10 @@ namespace UE::SkinningCache::Budget
 	{
 		OutSlots.Reset();
 
-		Algo::StableSortBy(Candidates, [](const FRayTracingBuildCandidate& Candidate) { return -Candidate.Priority; });
+		Algo::StableSort(Candidates, [](const FRayTracingBuildCandidate& A, const FRayTracingBuildCandidate& B)
+		{
+			return (A.bIsRequired != B.bIsRequired) ? A.bIsRequired : (A.Priority > B.Priority);
+		});
 
 		const uint64 Cap = TriangleCap > 0 ? TriangleCap : MAX_uint64;
 		uint64 NumTriangles = 0;
@@ -344,7 +350,7 @@ namespace UE::SkinningCache::Budget
 		{
 			// The first slot always fits.
 			const uint32 NumCandidateTriangles = FMath::Max(Candidate.NumTriangles, 1u);
-			if (!OutSlots.IsEmpty() && NumTriangles + NumCandidateTriangles > Cap)
+			if (!Candidate.bIsRequired && !OutSlots.IsEmpty() && NumTriangles + NumCandidateTriangles > Cap)
 			{
 				break;
 			}
@@ -421,56 +427,64 @@ namespace UE::SkinningCache::Budget
 
 		const float HysteresisScale = FMath::Max(CurrentPriorityScale, 1.0f);
 
-		// Non-negative float bits order like the floats.
-		TArray<uint64, SceneRenderingAllocator> Keys;
-		Keys.SetNumUninitialized(Candidates.Num());
+		// Coverage: the coarsest LOD with a table. When every candidate's fits, the priority order admits them all.
+		uint64 NumCoverageBytes = 0;
 
 		for (int32 Index = 0; Index < Candidates.Num(); ++Index)
 		{
-			const FRayTracingSlotCandidate& Candidate = Candidates[Index];
-			const float Scale = (Candidate.CurrentLOD != INDEX_NONE) ? HysteresisScale : 1.0f;
-			const float Rank = FMath::Max(Candidate.Priority * Scale, 0.0f);
-			Keys[Index] = (uint64(FMath::AsUInt(Rank)) << 31) | uint64(MAX_int32 - Index);
-		}
-
-		Algo::Sort(Keys, TGreater<uint64>());
-
-		TArray<int32, SceneRenderingAllocator> Order;
-		Order.SetNumUninitialized(Candidates.Num());
-
-		for (int32 Index = 0; Index < Keys.Num(); ++Index)
-		{
-			Order[Index] = MAX_int32 - int32(Keys[Index] & MAX_int32);
-		}
-
-		// Strictly closest first: once a slot does not fit, no farther slot is admitted, even a cheaper one.
-		bool bBudgetFull = false;
-
-		for (int32 Index : Order)
-		{
-			const FRayTracingSlotCandidate& Candidate = Candidates[Index];
-
-			const int32 CoverageLOD = FindCoverageLOD(Candidate);
-			if (CoverageLOD == INDEX_NONE)
-			{
-				OutLODs[Index] = INDEX_NONE;
-				continue;
-			}
-
-			const uint64 Cost = Candidate.CostByLOD[CoverageLOD];
-			bBudgetFull |= UsedBytes + Cost > BudgetBytes;
-
-			if (bBudgetFull)
-			{
-				OutLODs[Index] = INDEX_NONE;
-				continue;
-			}
-
+			const int32 CoverageLOD = FindCoverageLOD(Candidates[Index]);
 			OutLODs[Index] = CoverageLOD;
-			UsedBytes += Cost;
+			NumCoverageBytes += (CoverageLOD != INDEX_NONE) ? Candidates[Index].CostByLOD[CoverageLOD] : 0;
 		}
 
-		// Refinement order: admitted slots whose current LOD is finer than their coverage LOD rank with the hysteresis.
+		// Non-negative float bits order like the floats.
+		TArray<uint64, SceneRenderingAllocator> Keys;
+		Keys.Reserve(Candidates.Num());
+
+		if (NumCoverageBytes <= BudgetBytes)
+		{
+			UsedBytes = NumCoverageBytes;
+		}
+		else
+		{
+			Keys.SetNumUninitialized(Candidates.Num());
+
+			for (int32 Index = 0; Index < Candidates.Num(); ++Index)
+			{
+				const FRayTracingSlotCandidate& Candidate = Candidates[Index];
+				const float Scale = Candidate.HasCurrentLOD() ? HysteresisScale : 1.0f;
+				const float Rank = FMath::Max(Candidate.Priority * Scale, 0.0f);
+				Keys[Index] = (uint64(FMath::AsUInt(Rank)) << 31) | uint64(MAX_int32 - Index);
+			}
+
+			Algo::Sort(Keys, TGreater<uint64>());
+
+			// Strictly closest first: once a slot does not fit, no farther slot is admitted, even a cheaper one.
+			bool bBudgetFull = false;
+
+			for (const uint64 Key : Keys)
+			{
+				const int32 Index = MAX_int32 - int32(Key & MAX_int32);
+				const int32 CoverageLOD = OutLODs[Index];
+				if (CoverageLOD == INDEX_NONE)
+				{
+					continue;
+				}
+
+				const uint64 Cost = Candidates[Index].CostByLOD[CoverageLOD];
+				bBudgetFull |= UsedBytes + Cost > BudgetBytes;
+
+				if (bBudgetFull)
+				{
+					OutLODs[Index] = INDEX_NONE;
+					continue;
+				}
+
+				UsedBytes += Cost;
+			}
+		}
+
+		// Refinement order: admitted slots with a table finer than their coverage LOD; those whose current LOD is finer rank with the hysteresis.
 		Keys.Reset();
 
 		for (int32 Index = 0; Index < Candidates.Num(); ++Index)
@@ -482,30 +496,26 @@ namespace UE::SkinningCache::Budget
 			}
 
 			const FRayTracingSlotCandidate& Candidate = Candidates[Index];
-			const bool bIsCurrentlyRefined = (Candidate.CurrentLOD != INDEX_NONE) && (Candidate.CurrentLOD < CoverageLOD);
+			const bool bIsRefinable = (FindFinestTableLOD(Candidate) < CoverageLOD);
+			if (!bIsRefinable)
+			{
+				continue;
+			}
+
+			const bool bIsCurrentlyRefined = Candidate.HasCurrentLOD() && (Candidate.CurrentLOD < CoverageLOD);
 			const float Scale = bIsCurrentlyRefined ? HysteresisScale : 1.0f;
 			const float Rank = FMath::Max(Candidate.Priority * Scale, 0.0f);
 			Keys.Add((uint64(FMath::AsUInt(Rank)) << 31) | uint64(MAX_int32 - Index));
 		}
 
 		Algo::Sort(Keys, TGreater<uint64>());
-		Order.Reset();
 
 		for (const uint64 Key : Keys)
 		{
-			Order.Add(MAX_int32 - int32(Key & MAX_int32));
-		}
-
-		for (int32 Index : Order)
-		{
+			const int32 Index = MAX_int32 - int32(Key & MAX_int32);
 			const FRayTracingSlotCandidate& Candidate = Candidates[Index];
 
 			const int32 CoverageLOD = OutLODs[Index];
-			if (CoverageLOD == INDEX_NONE)
-			{
-				continue;
-			}
-
 			const uint64 CoverageCost = Candidate.CostByLOD[CoverageLOD];
 
 			for (int32 LOD = Candidate.DesiredLOD; LOD < CoverageLOD; ++LOD)

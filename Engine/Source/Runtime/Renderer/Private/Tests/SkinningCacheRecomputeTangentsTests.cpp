@@ -13,6 +13,7 @@
 #include "RHIResourceUtils.h"
 #include "Skinning/SkinningCacheAdjacencyRegistry.h"
 #include "Skinning/SkinningCacheRecomputeTangents.h"
+#include "SkinningCacheDefinitions.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheRecomputeTangentsSectionTest,
 	"System.Renderer.SkinningCache.RecomputeTangents.Sections",
@@ -87,7 +88,7 @@ namespace UE::SkinningCacheRecomputeTangentsTests
 		}
 
 		TArray<uint32> Adjacency;
-		Adjacency.SetNumZeroed(UE::SkinningCache::RecomputeTangents::GetNumAdjacencyWords(NumVertices, NumTriangles));
+		Adjacency.SetNumZeroed(UE::HLSL::GetSkinningCacheNumAdjacencyWords(NumVertices, NumTriangles));
 
 		uint32 Offset = 0;
 		for (uint32 Vertex = 0; Vertex < NumVertices; ++Vertex)
@@ -108,7 +109,7 @@ namespace UE::SkinningCacheRecomputeTangentsTests
 	TArray<uint32> BuildAdjacencyOnGPU(TConstArrayView<uint32> Indices, uint32 NumVertices, EPixelFormat IndexFormat)
 	{
 		const uint32 NumTriangles = uint32(Indices.Num()) / 3;
-		const uint32 NumWords = UE::SkinningCache::RecomputeTangents::GetNumAdjacencyWords(NumVertices, NumTriangles);
+		const uint32 NumWords = UE::HLSL::GetSkinningCacheNumAdjacencyWords(NumVertices, NumTriangles);
 
 		TArray<IndexType> TypedIndices;
 		for (uint32 Index : Indices)

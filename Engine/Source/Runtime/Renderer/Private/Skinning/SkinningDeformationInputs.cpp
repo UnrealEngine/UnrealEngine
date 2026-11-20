@@ -274,6 +274,11 @@ namespace UE::DeformationInputs
 
 		History.LastUpdateFrameNumber = FrameNumber;
 	}
+
+	bool LinksClothSectionPose(bool bIsRasterLOD, int32 ClothLODBias)
+	{
+		return bIsRasterLOD && (ClothLODBias == 0);
+	}
 }
 
 struct FDeformationInputsUpdate
@@ -833,13 +838,15 @@ void FSkinningDeformationInputs::Gather(UE::DeformationInputs::FUpdatePacket& Pa
 						continue;
 					}
 
+					const bool bLinksSectionPose = LinksClothSectionPose(bIsRasterLOD, ClothLODBias);
+
 					int32 PoseIndex = Primitive.Cloth.Poses.IndexOfByPredicate([&Section](const FClothPoseRange& Pose)
 					{
 						return Pose.ClothAssetIndex == Section.CorrespondClothAssetIndex;
 					});
 					if (PoseIndex != INDEX_NONE && UsedPoses[PoseIndex])
 					{
-						if (bIsRasterLOD)
+						if (bLinksSectionPose)
 						{
 							Primitive.Cloth.SectionPoses[SectionIndex] = PoseIndex;
 						}
@@ -861,6 +868,11 @@ void FSkinningDeformationInputs::Gather(UE::DeformationInputs::FUpdatePacket& Pa
 						Pose.NumHalfBytes = Align(NumSimulatedVertices * NumClothPoseFloats * sizeof(float), Storage.GetAlignment());
 						Pose.NumSimulatedVertices = NumSimulatedVertices;
 						Pose.Block = Storage.AllocateBlock(NumClothPoseHalves * Pose.NumHalfBytes);
+						Pose.History = FRangeHistory();
+					}
+					else if (Pose.SimulationLODIndex != SimulData->LODIndex)
+					{
+						// Another simulation LOD's pose isn't this one's previous pose, even with as many simulated vertices.
 						Pose.History = FRangeHistory();
 					}
 
@@ -895,7 +907,7 @@ void FSkinningDeformationInputs::Gather(UE::DeformationInputs::FUpdatePacket& Pa
 
 					UsedPoses[PoseIndex] = true;
 
-					if (bIsRasterLOD)
+					if (bLinksSectionPose)
 					{
 						Primitive.Cloth.SectionPoses[SectionIndex] = PoseIndex;
 					}

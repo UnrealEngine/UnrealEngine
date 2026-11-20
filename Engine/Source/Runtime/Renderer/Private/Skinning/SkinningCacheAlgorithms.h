@@ -29,6 +29,8 @@ namespace UE::SkinningCache
 	{
 		None,
 		Changed,
+		/** The pose's source was replaced: entries skin again, and an entry skinned earlier this frame keeps its previous pose. */
+		Replaced,
 		ResetsHistory,
 	};
 
@@ -151,8 +153,8 @@ namespace UE::SkinningCache
 	bool CanHandOff(const FHandOffKey& Removed, const FHandOffKey& Registered);
 
 	/**
-	 * The pose update of a single mesh whose previous selection saw SelectedRevision (unset before its first selection). More than one
-	 * bone update since then resets history: the cache's previous pose is older than the previous bones.
+	 * The pose update of a single mesh whose previous selection saw SelectedRevision, unset when Pose is new since that selection
+	 * (Replaced). More than one bone update since then resets history: the cache's previous pose is older than the previous bones.
 	 */
 	EPoseUpdate GetSingleMeshPoseUpdate(const TOptional<uint32>& SelectedRevision, const FSingleMeshPose& Pose);
 
@@ -226,15 +228,22 @@ namespace UE::SkinningCache
 	/** A slot's BLAS at LODIndex: built over the entry's block at EntryOffset, its current pose at VertexOffset. */
 	struct FRayTracingSlot
 	{
+		static constexpr uint32 NeverBuilt = MAX_uint32;
+
 		bool IsRayTraceable() const
 		{
 			return Geometry && (State == EBLASState::Built || State == EBLASState::Pending);
 		}
 
+		bool HasBuild() const
+		{
+			return LastBuildVertexOffset != NeverBuilt;
+		}
+
 		TUniquePtr<FSkinnedRayTracingGeometry> Geometry;
 		uint32 EntryOffset = 0;
 		uint32 VertexOffset = 0;
-		uint32 LastBuildVertexOffset = 0;
+		uint32 LastBuildVertexOffset = NeverBuilt;
 		int8 LODIndex = INDEX_NONE;
 		EBLASState State = EBLASState::Unbuilt;
 	};
@@ -276,6 +285,12 @@ namespace UE::SkinningCache
 
 		const bool bHasEntryMoved = (Slot.EntryOffset != Entry->Block.Offset);
 		return bHasEntryMoved ? EBLASAction::Rebuild : EBLASAction::Keep;
+	}
+
+	/** Slots whose geometry was built keep a skinned BLAS: only geometries never built wait for the initial build cap. */
+	inline bool IsInitialBuildRequired(EBLASAction Action, const FRayTracingSlot& Slot)
+	{
+		return (Action == EBLASAction::Keep || Action == EBLASAction::Rebuild) && Slot.HasBuild();
 	}
 }
 
@@ -364,7 +379,9 @@ namespace UE::SkinningCache::Layout
 
 	/**
 	 * Entries with previous positions hold two poses and alternate the current one. A skin writes the other half, so the old current
-	 * pose becomes the previous one. Restarting history (no pose yet, or a history reset) also skins the previous pose into the old
+	 * pose becomes the previous one, except a later plan's skin of an entry the frame planned without skinning: it replaces the current
+	 * pose, as the other half already holds the previous frame's (a held pose's copy, or the previous pose of a forgotten skin). The
+	 * first plan of a frame is per entry. Restarting history (no pose yet, or a history reset) also skins the previous pose into the old
 	 * half. The first frame without a skin copies the current half over the other one in its first plan, so a held pose has no motion;
 	 * later plans of a frame keep its poses. Animated entries skin once per frame, and again when the pose was updated. Entries without previous
 	 * positions hold one pose, skinned in place. A later plan skinning an entry the frame already skinned is a repeated skin, unless
@@ -466,6 +483,7 @@ namespace UE::SkinningCache::Budget
 		FSlotRef Ref;
 		float Priority = 0.0f;
 		uint32 NumTriangles = 0;
+		bool bIsRequired = false;
 	};
 
 	struct FRayTracingSlotCandidate
@@ -475,9 +493,14 @@ namespace UE::SkinningCache::Budget
 		int32 DesiredLOD = 0;
 		int32 MaxLOD = 0;
 		int32 CurrentLOD = INDEX_NONE;
+
+		bool HasCurrentLOD() const
+		{
+			return CurrentLOD != INDEX_NONE;
+		}
 	};
 
-	/** Highest priority first under TriangleCap (0 = unlimited); at least one slot while any is waiting. Returns the selected triangles. */
+	/** Required slots, then the highest priority first under TriangleCap (0 = unlimited); at least one slot while any is waiting. Returns the selected triangles. */
 	uint64 SelectRayTracingInitialBuilds(TArrayView<FRayTracingBuildCandidate> Candidates, uint64 TriangleCap, TArray<FSlotRef>& OutSlots);
 
 	/** How a primitive's raster entries enter the budget. */

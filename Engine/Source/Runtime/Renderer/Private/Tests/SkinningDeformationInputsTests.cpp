@@ -72,6 +72,21 @@ bool FSkinningDeformationInputsHistoryTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningDeformationInputsClothSectionPoseTest,
+	"System.Renderer.SkinningDeformationInputs.ClothSectionPose",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningDeformationInputsClothSectionPoseTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::DeformationInputs;
+
+	const bool bIsRasterLOD = true;
+	TestTrue(TEXT("The raster LOD at the simulation LOD links its sections to the pose"), LinksClothSectionPose(bIsRasterLOD, 0));
+	TestFalse(TEXT("A raster LOD coarser than the simulation LOD skins its sections without the pose"), LinksClothSectionPose(bIsRasterLOD, 1));
+	TestFalse(TEXT("The ray tracing LOD never links sections"), LinksClothSectionPose(!bIsRasterLOD, 0));
+	return true;
+}
+
 namespace UE::SkinningDeformationInputsTests
 {
 	class FTestMorphBuffers : public FMorphTargetVertexInfoBuffers

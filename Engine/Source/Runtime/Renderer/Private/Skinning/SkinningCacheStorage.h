@@ -332,6 +332,7 @@ namespace UE::SkinningCache
 		struct FEntry
 		{
 			FBlock Block;
+			uint32 LastPlanFrame = 0;
 			uint8 NumPoseHalves = 0;
 			uint8 CurrentPoseHalf = 0;
 			bool bWasSkinnedLastPlan = false;

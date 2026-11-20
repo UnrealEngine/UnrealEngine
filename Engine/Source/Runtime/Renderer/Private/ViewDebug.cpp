@@ -53,6 +53,7 @@ FViewDebugInfo::FViewDebugInfo()
 
 int32 FViewDebugInfo::FPrimitiveInfo::ComputeCurrentLODIndex(int32 PlayerIndex, int32 ViewIndex) const
 {
+	check(IsInGameThread());
 	if (!IsPrimitiveValid() || !ComponentInterface->GetSceneProxy()) return INDEX_NONE;
 	if (const USkinnedMeshComponent* SkinnedMesh = ComponentInterface->GetUObject<USkinnedMeshComponent>())
 	{
@@ -173,7 +174,8 @@ void FViewDebugInfo::DumpToCSV() const
 		const FPrimitiveInfo& Primitive = Entry.Value;
 		if (Primitive.PrimitiveSceneInfo != LastPrimitiveSceneInfo)
 		{
-			const FPrimitiveLODStats* Stats = Primitive.GetCurrentLOD();
+			// The debugger UI dumps from the game thread, scene renders from the render thread, which can't compute the LOD from game thread state.
+			const FPrimitiveLODStats* Stats = IsInGameThread() ? Primitive.GetCurrentLOD() : Primitive.GetLOD(Primitive.LODAtLastCapture);
 			DrawViewer.AddColumn(*Primitive.Name);
 			DrawViewer.AddColumn(Primitive.Owner.IsValid() ? *Primitive.Owner->GetClass()->GetName() : TEXT(""));
 			DrawViewer.AddColumn(Primitive.Owner.IsValid() ? *Primitive.Owner->GetFullName() : TEXT(""));
@@ -329,7 +331,7 @@ void FViewDebugInfo::DumpDrawCallsToCSV()
 		const FPrimitiveInfo& Primitive = Entry.Value;
 		if (Primitive.PrimitiveSceneInfo != LastPrimitiveSceneInfo)
 		{
-			const FPrimitiveLODStats* Stats = Primitive.GetCurrentLOD();
+			const FPrimitiveLODStats* Stats = Primitive.GetLOD(Primitive.LODAtLastCapture);
 			DrawViewer.AddColumn(*Primitive.Name);
 			DrawViewer.AddColumn(*FString::Printf(TEXT("%d"), Stats ? Stats->GetDrawCount() : 0));
 			DrawViewer.CycleRow();

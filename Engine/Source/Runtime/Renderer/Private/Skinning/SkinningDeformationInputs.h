@@ -70,6 +70,9 @@ namespace UE::DeformationInputs
 	/** Advances the History of a range with NumHalves halves for an update at FrameNumber; bWritesContent when the range gets new content this update. */
 	void AdvanceRangeHistory(FRangeHistory& History, uint32 NumHalves, uint32 FrameNumber, bool bWritesContent);
 
+	/** Whether vertex factories read the cloth pose of a section: only at the raster LOD with cloth LOD bias 0, as they read only the bias 0 mapping. */
+	bool LinksClothSectionPose(bool bIsRasterLOD, int32 ClothLODBias);
+
 	struct FUpdatePacket;
 }
 

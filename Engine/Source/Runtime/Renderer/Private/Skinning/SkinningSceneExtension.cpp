@@ -1141,6 +1141,7 @@ FSkinningSceneExtension::FBuffers::FBuffers()
 , BoneObjectSpaceBuffer(GSkinningBuffersTransformDataMinSizeBytes >> 2u, TEXT("Skinning.BoneObjectSpace"))
 , TransformDataBuffer(GSkinningBuffersTransformDataMinSizeBytes >> 2u, TEXT("Skinning.BoneTransforms"))
 {
+	TransformDataBuffer.SetExtraUsage(EBufferUsageFlags::SourceCopy);
 }
 
 FSkinningSceneExtension::FUpdater::FUpdater(FSkinningSceneExtension& InSceneData)
@@ -1826,6 +1827,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 				Data.TransformBufferCount		= SrcHeaderData.TransformBufferCount;
 				Data.UniqueAnimationCount		= SrcHeaderData.UniqueAnimationCount;
 				Data.MaxTransformCount			= SrcHeaderData.MaxTransformCount;
+				Data.CurrentTransformSlot		= SrcHeaderData.CurrentTransformSlot;
 
 			#if DO_CHECK
 				{

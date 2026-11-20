@@ -107,9 +107,6 @@ namespace UE::SkinningCache::RecomputeTangents
 		FRDGBufferRef SlotWrites,
 		FRDGBufferRef Output);
 
-	/** Adjacency layout in 32-bit words: NumVertices + 1 offsets into the triangle lists, then each vertex's triangles in ascending order. */
-	uint32 GetNumAdjacencyWords(uint32 NumVertices, uint32 NumTriangles);
-
 	/**
 	 * Builds the adjacency of a 16 or 32-bit index view into a new typed uint buffer.
 	 * A vertex repeated in a degenerate triangle lists the triangle once; triangles with an out-of-range index are skipped.

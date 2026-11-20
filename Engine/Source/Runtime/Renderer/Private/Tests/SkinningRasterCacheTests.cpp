@@ -114,10 +114,10 @@ bool FSkinningRasterSlotWriteTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("A history reset without a pose change only holds"), Plan(UnchangedWithReset).SlotWriteFlags & ~SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF, SKINNING_CACHE_SLOT_WRITE_HOLD);
 	}
 
-	// Every skin of a two-pose entry moves its current pose to the other half; nothing else moves it.
+	// A two-pose entry's skin moves its current pose to the other half, except a later plan's skin of an entry the frame did not skin; nothing else moves it.
 	{
 		const EPoseUpdate PoseUpdates[] = { EPoseUpdate::None, EPoseUpdate::Changed, EPoseUpdate::ResetsHistory };
-		int32 NumSkinsKeepingHalf = 0;
+		int32 NumSkinsMisplacingHalf = 0;
 		int32 NumWritesMovingHalf = 0;
 
 		for (const EPoseUpdate PoseUpdate : PoseUpdates)
@@ -142,12 +142,13 @@ bool FSkinningRasterSlotWriteTest::RunTest(const FString& Parameters)
 				const Layout::FSlotWriteDecision Decision = Layout::SelectSlotWrite(CaseEntry, Inputs);
 				const bool bMovesHalf = (Decision.CurrentPoseHalf != CaseEntry.CurrentPoseHalf);
 				const bool bSkins = (Decision.Action == Layout::ESlotWriteAction::Skin);
-				NumSkinsKeepingHalf += (bSkins && !bMovesHalf) ? 1 : 0;
+				const bool bIsHalfMoveRequired = Inputs.bIsFirstPlanOfFrame || CaseEntry.bWasSkinnedLastPlan;
+				NumSkinsMisplacingHalf += (bSkins && (bMovesHalf != bIsHalfMoveRequired)) ? 1 : 0;
 				NumWritesMovingHalf += (!bSkins && bMovesHalf) ? 1 : 0;
 			}
 		}
 
-		TestEqual(TEXT("Every skin of a two-pose entry moves its current pose to the other half"), NumSkinsKeepingHalf, 0);
+		TestEqual(TEXT("A two-pose entry's skin keeps the previous frame's pose in the other half"), NumSkinsMisplacingHalf, 0);
 		TestEqual(TEXT("Only skins move the current pose"), NumWritesMovingHalf, 0);
 	}
 
@@ -552,6 +553,58 @@ bool FSkinningCacheHandOffTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheHandOffKeepsHistoryTest,
+	"System.Renderer.SkinningCache.HandOffKeepsHistory",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningCacheHandOffKeepsHistoryTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SkinningCache;
+
+	FStorage Storage(SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES, 1 << 20);
+	FReleaseList Releases;
+	FSlotEntries Entries(64);
+	Entries.SetNumSlots(1, Storage, Releases);
+	Entries[0].Block = { .Offset = 64, .Size = 128 };
+	Entries[0].NumPoseHalves = Layout::NumRasterPoseHalves;
+	Entries[0].bHasPose = true;
+	Entries[0].bWasSkinnedLastPlan = true;
+
+	// A later plan of the frame the removed render state was skinned in.
+	const Layout::FSlotWriteInputs AnimatedLaterPlan = { .bHasPreviousPositions = true, .bIsAnimated = true };
+	TestTrue(TEXT("Without a pose update a later plan keeps the frame's skin"), Layout::SelectSlotWrite(Entries[0], AnimatedLaterPlan).Action != Layout::ESlotWriteAction::Skin);
+
+	// The removed render state's skin of this frame is in the current half; the other half holds last frame's pose.
+	const Layout::FSlotWriteInputs ReplacedLaterPlan = { .bHasPreviousPositions = true, .bIsAnimated = true, .PoseUpdate = EPoseUpdate::Replaced };
+	const Layout::FSlotWriteInputs ReplacedHiddenLaterPlan = { .bHasPreviousPositions = true, .bHasPoseChanged = true, .PoseUpdate = EPoseUpdate::Replaced };
+	for (const Layout::FSlotWriteInputs& Inputs : { ReplacedLaterPlan, ReplacedHiddenLaterPlan })
+	{
+		for (const uint8 CurrentPoseHalf : { uint8(0), uint8(1) })
+		{
+			Entries[0].CurrentPoseHalf = CurrentPoseHalf;
+			const Layout::FSlotWriteDecision Decision = Layout::SelectSlotWrite(Entries[0], Inputs);
+			TestTrue(TEXT("A replaced pose skins again"), Decision.Action == Layout::ESlotWriteAction::Skin);
+			TestEqual(TEXT("A replaced pose overwrites the current half"), uint32(Decision.CurrentPoseHalf), uint32(CurrentPoseHalf));
+			TestEqual(TEXT("A replaced pose keeps last frame's pose as the previous one"), Decision.SlotWriteFlags & SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS, 0u);
+			TestEqual(TEXT("The slot write names the current half"), (Decision.SlotWriteFlags & SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF) != 0, CurrentPoseHalf != 0);
+			TestFalse(TEXT("A replaced pose isn't a repeated skin"), Decision.bIsRepeatedSkin);
+		}
+	}
+
+	// A new pose later in the frame keeps the frame's earlier skin as the previous pose.
+	const Layout::FSlotWriteInputs ChangedLaterPlan = { .bHasPreviousPositions = true, .bHasPoseChanged = true, .PoseUpdate = EPoseUpdate::Changed };
+	TestEqual(TEXT("A changed pose later in the frame moves the current pose to the other half"), uint32(Layout::SelectSlotWrite(Entries[0], ChangedLaterPlan).CurrentPoseHalf), uint32(Entries[0].CurrentPoseHalf ^ 1u));
+
+	// A hand-off before the frame's first plan: the current half holds last frame's pose.
+	const Layout::FSlotWriteInputs ReplacedFirstPlan = { .bHasPreviousPositions = true, .bIsAnimated = true, .bIsFirstPlanOfFrame = true, .PoseUpdate = EPoseUpdate::Replaced };
+	const Layout::FSlotWriteDecision FirstPlanDecision = Layout::SelectSlotWrite(Entries[0], ReplacedFirstPlan);
+	TestTrue(TEXT("The first plan after a hand-off skins"), FirstPlanDecision.Action == Layout::ESlotWriteAction::Skin);
+	TestEqual(TEXT("The first plan after a hand-off moves last frame's pose to the previous half"), uint32(FirstPlanDecision.CurrentPoseHalf), uint32(Entries[0].CurrentPoseHalf ^ 1u));
+	TestEqual(TEXT("The first plan after a hand-off keeps history"), FirstPlanDecision.SlotWriteFlags & SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS, 0u);
+
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheSingleMeshPoseUpdateTest,
 	"System.Renderer.SkinningCache.SingleMeshPoseUpdate",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -562,10 +615,16 @@ bool FSkinningCacheSingleMeshPoseUpdateTest::RunTest(const FString& Parameters)
 
 	const TOptional<uint32> NeverSelected;
 	const FSingleMeshPose Created;
-	TestTrue(TEXT("First selection without bone updates resets history"), GetSingleMeshPoseUpdate(NeverSelected, Created) == EPoseUpdate::ResetsHistory);
+	TestTrue(TEXT("First selection of a new pose without bone updates replaces the pose"), GetSingleMeshPoseUpdate(NeverSelected, Created) == EPoseUpdate::Replaced);
+
+	const FSingleMeshPose UpdatedOnce{ .Revision = 1 };
+	TestTrue(TEXT("First selection of a new pose after one bone update replaces the pose"), GetSingleMeshPoseUpdate(NeverSelected, UpdatedOnce) == EPoseUpdate::Replaced);
+
+	const FSingleMeshPose ResetOnce{ .Revision = 1, .HistoryResetRevision = 1 };
+	TestTrue(TEXT("First selection of a new pose after a bone update that resets history"), GetSingleMeshPoseUpdate(NeverSelected, ResetOnce) == EPoseUpdate::ResetsHistory);
 
 	const FSingleMeshPose Updated{ .Revision = 7, .HistoryResetRevision = 3 };
-	TestTrue(TEXT("First selection after bone updates resets history"), GetSingleMeshPoseUpdate(NeverSelected, Updated) == EPoseUpdate::ResetsHistory);
+	TestTrue(TEXT("First selection of a new pose after several bone updates resets history"), GetSingleMeshPoseUpdate(NeverSelected, Updated) == EPoseUpdate::ResetsHistory);
 	TestTrue(TEXT("No bone update since the previous selection"), GetSingleMeshPoseUpdate(TOptional<uint32>(7), Updated) == EPoseUpdate::None);
 	TestTrue(TEXT("One bone update"), GetSingleMeshPoseUpdate(TOptional<uint32>(6), Updated) == EPoseUpdate::Changed);
 	TestTrue(TEXT("Two bone updates (one without a selection) reset history"), GetSingleMeshPoseUpdate(TOptional<uint32>(5), Updated) == EPoseUpdate::ResetsHistory);

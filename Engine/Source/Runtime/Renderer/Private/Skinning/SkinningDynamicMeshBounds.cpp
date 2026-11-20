@@ -176,7 +176,10 @@ TUniquePtr<FSkinningDynamicMeshBounds::FReadback> FSkinningDynamicMeshBounds::Re
 	const uint32 NumSlotBytes = SKINNING_DYNAMIC_MESH_BOUNDS_NUM_ELEMENTS_PER_SLOT * sizeof(FIntVector4);
 	TUniquePtr<FReadback> Readback = MakeUnique<FReadback>();
 
-	FRDGBufferRef SlotCopy = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(NumSlotBytes), TEXT("Skinning.DynamicMeshBoundsReadbackCopy"));
+	FRDGBufferDesc SlotCopyDesc = FRDGBufferDesc::CreateByteAddressDesc(NumSlotBytes);
+	SlotCopyDesc.Usage |= EBufferUsageFlags::SourceCopy;
+
+	FRDGBufferRef SlotCopy = GraphBuilder.CreateBuffer(SlotCopyDesc, TEXT("Skinning.DynamicMeshBoundsReadbackCopy"));
 	AddCopyBufferPass(GraphBuilder, SlotCopy, 0, BoundsBuffer, Slot * NumSlotBytes, NumSlotBytes);
 	AddEnqueueCopyPass(GraphBuilder, &Readback->Readback, SlotCopy, NumSlotBytes);
 	return Readback;

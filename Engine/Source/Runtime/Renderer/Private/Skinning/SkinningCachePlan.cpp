@@ -342,7 +342,7 @@ namespace UE::SkinningCache
 				.bHasPreviousPositions = bHasPreviousPositions,
 				.bHasPoseChanged = LODDemand.PoseChangedSlots[Slot],
 				.bIsAnimated = LODDemand.AnimatedSlots[Slot],
-				.bIsFirstPlanOfFrame = Packet.bIsFirstPlanOfFrame,
+				.bIsFirstPlanOfFrame = (Entry.LastPlanFrame != Packet.FrameNumber),
 				.PoseUpdate = PoseUpdate
 			});
 			const bool bSkins = (Decision.Action == Layout::ESlotWriteAction::Skin);
@@ -383,6 +383,7 @@ namespace UE::SkinningCache
 
 			Entry.CurrentPoseHalf = Decision.CurrentPoseHalf;
 			Entry.bWasSkinnedLastPlan = Decision.bWasSkinnedLastPlan;
+			Entry.LastPlanFrame = Packet.FrameNumber;
 			Entry.bHasPose = true;
 		}
 
@@ -629,7 +630,7 @@ void FSkinningCache::Plan(
 						PrimitiveDemand.RequestedRasterBytes += Layout::GetNumEntryBytes(LOD->NumPoseBytes, Layout::NumRasterPoseHalves);
 					}
 
-					if (bIsSingleMesh && bHasPoseUpdate)
+					if (bHasPoseUpdate || LOD->bIsPoseReplaced)
 					{
 						LODDemand.PoseChangedSlots[Slot] = true;
 					}
@@ -752,7 +753,7 @@ void FSkinningCache::Plan(
 		{
 			FPrimitive& Primitive = *PrimitivePtr;
 			const FPrimitiveDemand& PrimitiveDemand = Demand.GetPrimitive(Primitive.Handle);
-			const EPoseUpdate PoseUpdate = Packet.PoseUpdates[Primitive.Handle];
+			const EPoseUpdate PrimitivePoseUpdate = Packet.PoseUpdates[Primitive.Handle];
 
 			for (FPrimitiveLOD& LOD : EnumerateLODs(Primitive))
 			{
@@ -763,13 +764,17 @@ void FSkinningCache::Plan(
 				}
 
 				FLODDemand& LODDemand = *FoundLODDemand;
+				const bool bIsPoseReplaced = LOD.bIsPoseReplaced && (PrimitivePoseUpdate != EPoseUpdate::ResetsHistory);
+				const EPoseUpdate PoseUpdate = bIsPoseReplaced ? EPoseUpdate::Replaced : PrimitivePoseUpdate;
+				LOD.bIsPoseReplaced = false;
 
-				// Instanced meshes sample their pose on the GPU every frame; a single mesh's pose changes only with its pose updates.
+				// Instanced meshes sample their pose on the GPU every frame; pose updates (a single mesh's bones, a replaced pose source) change it in any plan.
 				if (Primitive.MeshKind != EMeshKind::Single)
 				{
 					LODDemand.AnimatedSlots.CombineWithBitwiseOR(LODDemand.RayTraceSlots, EBitwiseOperatorFlags::MaintainSize);
 				}
-				else if (PoseUpdate != EPoseUpdate::None)
+
+				if (PoseUpdate != EPoseUpdate::None)
 				{
 					LODDemand.PoseChangedSlots.CombineWithBitwiseOR(LODDemand.RayTraceSlots, EBitwiseOperatorFlags::MaintainSize);
 				}

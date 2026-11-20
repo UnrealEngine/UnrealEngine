@@ -5,6 +5,9 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "RenderGraphBuilder.h"
+#include "RenderingThread.h"
+#include "RenderUtils.h"
 #include "Skinning/SkinningDynamicMeshBounds.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningDynamicMeshBoundsSlotsTest,
@@ -47,5 +50,50 @@ bool FSkinningDynamicMeshBoundsSlotsTest::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+#if !UE_BUILD_SHIPPING
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningDynamicMeshBoundsReadbackTest,
+	"System.Renderer.SkinningDynamicMeshBounds.Readback",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningDynamicMeshBoundsReadbackTest::RunTest(const FString& Parameters)
+{
+	using UE::SkinningDynamicMeshBounds::FRange;
+
+	if (GUsingNullRHI || !FSkinningDynamicMeshBounds::IsSupported() || !UE::SkinningCache::IsEnabled(GMaxRHIShaderPlatform))
+	{
+		AddInfo(TEXT("Needs an RHI that executes GPU work, the skinning cache and a platform with skinning dynamic mesh bounds."));
+		return true;
+	}
+
+	// Under RHI validation, a readback from a buffer created without SourceCopy reports an error.
+	bool bHasReadback = false;
+	TOptional<FBox3f> ReadBounds;
+
+	ENQUEUE_RENDER_COMMAND(SkinningDynamicMeshBoundsReadbackTest)([&bHasReadback, &ReadBounds](FRHICommandListImmediate& RHICmdList)
+	{
+		FSkinningDynamicMeshBounds Bounds;
+		const FRange Range = Bounds.Allocate(1);
+
+		FRDGBuilder GraphBuilder(RHICmdList);
+		(void)Bounds.Update(GraphBuilder, ERDGPassFlags::Compute, UE::Tasks::FTask());
+		TUniquePtr<FSkinningDynamicMeshBounds::FReadback> Readback = Bounds.ReadBack(GraphBuilder, Range.GetSlot(0));
+		GraphBuilder.Execute();
+
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+
+		bHasReadback = Readback.IsValid() && Readback->IsReady();
+		if (bHasReadback)
+		{
+			ReadBounds = Readback->GetBounds();
+		}
+	});
+	FlushRenderingCommands();
+
+	TestTrue(TEXT("A slot of an updated buffer reads back"), bHasReadback);
+	TestFalse(TEXT("A new slot reads back cleared, without bounds"), ReadBounds.IsSet());
+	return true;
+}
+#endif
 
 #endif

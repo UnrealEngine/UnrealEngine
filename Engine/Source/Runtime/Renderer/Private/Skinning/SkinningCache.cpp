@@ -231,6 +231,11 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 		AdoptedPrimitive->Raster.LODMask = Desc.RasterLODMask;
 		AdoptedPrimitive->bAreInstancesDirty = true;
 		AdoptedPrimitive->LastPoseRevision.Reset();
+
+		for (FPrimitiveLOD& LOD : EnumerateLODs(*AdoptedPrimitive))
+		{
+			LOD.bIsPoseReplaced = true;
+		}
 #if RHI_RAYTRACING
 		// The render data may have been re-initialized, so a failed reference pose gets another attempt.
 		AdoptedPrimitive->RayTracing.bHasReferencePoseFailure = false;

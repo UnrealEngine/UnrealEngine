@@ -12,6 +12,7 @@
 #include "ShaderCompilerCore.h"
 #include "ShaderParameterStruct.h"
 #include "Skinning/SkinningCacheSkinPass.h"
+#include "SkinningCacheDefinitions.h"
 
 namespace UE::SkinningCache::RecomputeTangents
 {
@@ -301,11 +302,6 @@ void UE::SkinningCache::RecomputeTangents::AddGatherPass(
 	});
 }
 
-uint32 UE::SkinningCache::RecomputeTangents::GetNumAdjacencyWords(uint32 NumVertices, uint32 NumTriangles)
-{
-	return NumVertices + 1 + 3 * NumTriangles;
-}
-
 FRDGBufferRef UE::SkinningCache::RecomputeTangents::AddBuildAdjacencyPasses(
 	FRDGBuilder& GraphBuilder,
 	FRHIShaderResourceView* Indices,
@@ -315,7 +311,7 @@ FRDGBufferRef UE::SkinningCache::RecomputeTangents::AddBuildAdjacencyPasses(
 	check(NumVertices > 0 && NumTriangles > 0);
 	RDG_EVENT_SCOPE(GraphBuilder, "BuildAdjacency (%u vertices, %u triangles)", NumVertices, NumTriangles);
 
-	FRDGBufferDesc AdjacencyDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), GetNumAdjacencyWords(NumVertices, NumTriangles));
+	FRDGBufferDesc AdjacencyDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), UE::HLSL::GetSkinningCacheNumAdjacencyWords(NumVertices, NumTriangles));
 	AdjacencyDesc.Usage |= EBufferUsageFlags::SourceCopy;
 	FRDGBufferRef Adjacency = GraphBuilder.CreateBuffer(AdjacencyDesc, TEXT("SkinningCache.RecomputeTangents.Adjacency"));
 	FRDGBufferRef Cursors = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumVertices), TEXT("SkinningCache.RecomputeTangents.AdjacencyCursors"));
