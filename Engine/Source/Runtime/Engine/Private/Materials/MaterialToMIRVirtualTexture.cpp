@@ -252,12 +252,9 @@ static void PrintIndirectCollectionUniformArgs(MIR::FExternPrinterHLSL& Printer,
 }
 
 // Registers one virtual texture parameter and returns its uniform-expression index.
-static int32 RegisterVirtualTextureParameter(MIR::FExternAnalysisContext& Context, MIR::FTextureUniform& Uniform, int32 VTLayerIndex)
+static int32 RegisterVirtualTextureParameter(MIR::FExternAnalysisContext& Context, const MIR::FTextureUniform& Uniform, int32 TextureReferenceIndex, int32 VTLayerIndex)
 {
 	FMaterialModuleData& ModuleData = FMaterialModuleData::Get(*Context.Module);
-	// Resolve the texture's index in the material's referenced-texture list.
-	const int32 TextureReferenceIndex = ModuleData.MaterialInterface->GetDefaultTextureIdx(Uniform.Texture);
-	Uniform.Analysis_TextureReferenceIndex = TextureReferenceIndex;
 	if (TextureReferenceIndex == INDEX_NONE)
 	{
 		Context.Errorf(TEXT("Could not resolve referenced texture '%s'."), *GetNameSafe(Uniform.Texture));
@@ -267,11 +264,11 @@ static int32 RegisterVirtualTextureParameter(MIR::FExternAnalysisContext& Contex
 	// Build the parameter metadata consumed by the uniform expression set.
 	const FMaterialTextureParameterInfo TextureParameterInfo
 	{
-		.ParameterInfo = { FName(Uniform.Name), Uniform.Association, Uniform.LayerIndex },
+		.ParameterInfo = ModuleData.UniformSources.GetSource(&Uniform).ParameterInfo,
 		.TextureIndex = TextureReferenceIndex,
 		.SamplerSource = SSM_FromTextureAsset,
 		.VirtualTextureLayerIndex = static_cast<uint8>(VTLayerIndex),
-		.bResolvedHalfPrecision = IsLDRSamplerType(Uniform.SamplerType) && !IsHDRTexture(Uniform.Texture),
+		.bResolvedHalfPrecision = IsLDRSamplerType(ModuleData.UniformSources.GetSamplerType(&Uniform)) && !IsHDRTexture(Uniform.Texture),
 	};
 
 	// Reuse or allocate the virtual texture parameter slot.
@@ -300,22 +297,26 @@ struct FVirtualTextureSourceExtern
 	void Analyze(MIR::FExternAnalysisContext& Context)
 	{
 		// Resolve the texture uniform supplied by the source extern.
-		MIR::FTextureUniform* Uniform = Context.GetArgument(0)->As<MIR::FTextureUniform>();
+		const MIR::FTextureUniform* Uniform = Context.GetArgument(0)->As<MIR::FTextureUniform>();
 		check(Uniform);
+
+		// Resolve the texture's index in the material's referenced-texture list.
+		FMaterialModuleData& ModuleData = FMaterialModuleData::Get(*Context.Module);
+		const int32 TextureReferenceIndex = ModuleData.FindTextureIndex(Uniform->Texture);
 
 		// Register the texture parameter and mirror its analysis index onto the uniform.
 		const int32 UniformLayerIndex = VTLayerIndex == INDEX_NONE ? UINT8_MAX : VTLayerIndex;
-		const int32 UniformIndex = RegisterVirtualTextureParameter(Context, *Uniform, UniformLayerIndex);
+		const int32 UniformIndex = RegisterVirtualTextureParameter(Context, *Uniform, TextureReferenceIndex, UniformLayerIndex);
 		AnalysisTextureUniformIndex = UniformIndex;
-		Uniform->Analysis_UniformIndex = UniformIndex;
+		ModuleData.UniformSources.SetUniformIndex(Uniform, UniformIndex);
 
 		// Store the resolved uniform and preallocated-stack metadata on the source.
 		FSourceAnalysis& Analysis = AddSourceAnalysis(Context);
 		Analysis.TextureUniformIndex = UniformIndex;
-		Analysis.TextureReferenceIndex = Uniform->Analysis_TextureReferenceIndex;
+		Analysis.TextureReferenceIndex = TextureReferenceIndex;
 		Analysis.PreknownLayerIndex = VTLayerIndex;
 		Analysis.PreknownPageTableIndex = VTPageTableIndex;
-		Analysis.PreallocatedStackTextureIndex = VTLayerIndex == INDEX_NONE ? INDEX_NONE : Uniform->Analysis_TextureReferenceIndex;
+		Analysis.PreallocatedStackTextureIndex = VTLayerIndex == INDEX_NONE ? INDEX_NONE : TextureReferenceIndex;
 	}
 
 	// Marks the texture parameter as used by the analyzed shader stage.
@@ -415,8 +416,7 @@ struct FVirtualTextureCollectionExtern
 		MIR::FTextureCollectionUniform* Uniform = Context.GetArgument(0)->As<MIR::FTextureCollectionUniform>();
 		check(Uniform);
 		UTextureCollection* Collection = Uniform->TextureCollection;
-		TConstArrayView<TObjectPtr<UTextureCollection>> ReferencedCollections = ModuleData.MaterialInterface->GetReferencedTextureCollections();
-		const int32 TextureCollectionIndex = ReferencedCollections.Find(Collection);
+		const int32 TextureCollectionIndex = ModuleData.FindTextureCollectionIndex(Collection);
 		if (TextureCollectionIndex == INDEX_NONE)
 		{
 			Context.Errorf(TEXT("Could not resolve referenced texture collection '%s'."), *GetNameSafe(Collection));
@@ -425,7 +425,7 @@ struct FVirtualTextureCollectionExtern
 
 		// Build the uniform-expression metadata for a virtual collection.
 		FMaterialTextureCollectionParameterInfo Info;
-		Info.ParameterInfo = FMemoryImageMaterialParameterInfo(FName(Uniform->ParameterName), Uniform->Association, Uniform->LayerIndex);
+		Info.ParameterInfo = ModuleData.UniformSources.GetSource(Uniform).ParameterInfo;
 		Info.TextureCollectionIndex = TextureCollectionIndex;
 		Info.bIsVirtualCollection = true;
 		#if WITH_EDITORONLY_DATA
@@ -1231,7 +1231,8 @@ int32 GetTextureReferenceIndex(const MIR::FModule& Module, const MIR::FValue* Va
 	{
 		return Analysis->TextureReferenceIndex;
 	}
-	return Value ? Value->GetTextureReferenceIndex() : INDEX_NONE;
+	UObject* TextureObject = Value ? Value->GetTextureObject() : nullptr;
+	return TextureObject ? FMaterialModuleData::Get(Module).FindTextureIndex(TextureObject) : INDEX_NONE;
 }
 
 // Emits a texture uniform and wraps it as a typed VT source.
@@ -1616,20 +1617,16 @@ void ModifyCompilationEnvironment(const FMaterial* Material, const MIR::FModule*
 }
 
 // Resolves the requested sampler type and promotes it to a VT sampler.
-static EMaterialSamplerType GetVirtualSamplerType(MIR::FValueRef Texture, EMaterialSamplerType SamplerType)
+static EMaterialSamplerType GetVirtualSamplerType(const FMaterialEmitter& Em, MIR::FValueRef Texture, EMaterialSamplerType SamplerType)
 {
-	// Infer an unspecified sampler type from the backing texture uniform.
+	// Infer an unspecified sampler type from the one the backing texture uniform was declared with.
 	if (SamplerType == SAMPLERTYPE_MAX)
 	{
-		MIR::FValueRef Uniform = GetTextureUniformValue(Texture);
-		if (const MIR::FTextureUniform* TextureUniform = Uniform->As<MIR::FTextureUniform>())
-		{
-			SamplerType = TextureUniform->SamplerType;
-		}
-		else
-		{
-			SamplerType = SAMPLERTYPE_Color;
-		}
+		SamplerType = Em.GetTextureSamplerType(Texture);
+	}
+	if (SamplerType == SAMPLERTYPE_MAX)
+	{
+		SamplerType = SAMPLERTYPE_Color;
 	}
 	// Convert the resolved type to its VT sampling form.
 	return PromoteSamplerType(SamplerType);
@@ -1717,7 +1714,7 @@ static MIR::FValueRef EmitVirtualRead(FMaterialEmitter& Em, MIR::FValueRef Textu
 	}
 
 	// Resolve sampler processing and output precision from the source texture.
-	const EMaterialSamplerType SamplerType = GetVirtualSamplerType(Texture, Attributes.SamplerType);
+	const EMaterialSamplerType SamplerType = GetVirtualSamplerType(Em, Texture, Attributes.SamplerType);
 	const MIR::EExternOutputPrecision OutputPrecision = IsLDRSamplerType(SamplerType) && !IsHDRTexture(GetTextureObject(Texture))
 		? MIR::EExternOutputPrecision::Half
 		: MIR::EExternOutputPrecision::Full;

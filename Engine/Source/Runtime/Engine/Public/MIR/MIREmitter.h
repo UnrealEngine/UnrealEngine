@@ -207,7 +207,7 @@ struct FTextureSampleAttributes
 	// Specifies which sampler source mode to use. By default SSM_FromTextureAsset.
 	ESamplerSourceMode SamplerSourceMode { SSM_FromTextureAsset };
 	
-	// Specifies which sampler type to use. By default SAMPLERTYPE_MAX which implies the sampler type is fetched from the texture object.
+	// Specifies which sampler type to use. By default SAMPLERTYPE_MAX, which reads the texture as SAMPLERTYPE_Color.
 	EMaterialSamplerType SamplerType { SAMPLERTYPE_MAX };
 
 	/** Point sample the physical texture */
@@ -553,28 +553,14 @@ public:
 	// Emits an builtin value of given id and returns it.
 	[[nodiscard]] UE_API FValueRef Builtin(EBuiltin Id);
 
-	// Emits a material parameter collection.
-	[[nodiscard]] UE_API FValueRef MaterialParameterCollection(UMaterialParameterCollection* Collection);
+	// Emits a new primitive uniform, distinct from any other: a scalar or a vector.
+	[[nodiscard]] UE_API FValueRef PrimitiveUniform(FType Type);
 
-	// Emits a named uniform value of primitive type.
-	// The uniform will be declared onto the MaterialCompilationOutput UniformExpressionSet as a numeric parameter.
-	// MIR_TODO: the uniform APIs below still depend on material parameters, until uniform expression data is refactored.
-	[[nodiscard]] UE_API FValueRef NamedPrimitiveUniform(const FMaterialParameterInfo& ParameterInfo, FValueRef DefaultConstant);
+	// Emits a new texture uniform of the given texture type (built-in or user-defined), bound to the given object.
+	[[nodiscard]] UE_API FValueRef TextureUniform(FType Type, UObject* Texture);
 
-	// Emits a texture uniform value of the given texture type for a UTexture.
-	[[nodiscard]] UE_API FValueRef TextureUniform(const FMaterialParameterInfo& ParameterInfo, UTexture* Texture, FType Type, EMaterialSamplerType SamplerType);
-
-	// Overload for sparse volume textures.
-	[[nodiscard]] UE_API FValueRef TextureUniform(const FMaterialParameterInfo& ParameterInfo, USparseVolumeTexture* SparseVolumeTexture, EMaterialSamplerType SamplerType);
-
-	// Emits a texture-like uniform with a caller-defined user type.
-	[[nodiscard]] UE_API FValueRef UserTypeTextureUniform(const FMaterialParameterInfo& ParameterInfo, UObject* TextureObject, FType Type, EMaterialSamplerType SamplerType);
-
-	// Emits a UTextureCollection uniform value. The result has Type=MakeTextureCollection().
-	[[nodiscard]] UE_API FValueRef TextureCollection(const FMaterialParameterInfo& ParameterInfo, UTextureCollection* Texture);
-
-	// Emits a texture collection uniform with a caller-defined user type.
-	[[nodiscard]] UE_API FValueRef UserTypeTextureCollection(const FMaterialParameterInfo& ParameterInfo, UTextureCollection* Texture, FType Type);
+	// Emits a new texture collection uniform, of the texture collection type or of a user-defined type.
+	[[nodiscard]] UE_API FValueRef TextureCollectionUniform(FType Type, UTextureCollection* TextureCollection);
 
 	// Resolves a member texture from a collection at the runtime Index. MemberType is the MIR type of the member
 	// being read (must be one of MakeTexture2D / TextureCube / Texture2DArray / TextureCubeArray / Texture3D).
@@ -582,10 +568,6 @@ public:
 
 	// Returns the runtime entry count of a collection as an int scalar.
 	[[nodiscard]] UE_API FValueRef TextureCollectionCount(FValueRef Collection);
-
-	// Emits a preshader parameter value. bEncodeDoubleAsLWC selects the LWC representation for double values.
-	// MIR_TODO wrap these arguments into a FPreshaderParameterDesc struct.
-	[[nodiscard]] UE_API FValueRef PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FValueRef SourceParameter, FPreshaderParameterPayload Payload = {}, bool bEncodeDoubleAsLWC = false);
 
 	// Emits a custom primitive data value with given index.
 	[[nodiscard]] UE_API FValueRef CustomPrimitiveData(uint32 PrimitiveDataIndex);
@@ -1029,10 +1011,6 @@ protected:
 	// The vertex stage entry point evaluating the vertex interpolator writes, see VertexInterpolator().
 	int32 VertexInterpolatorsEntryPointIndex = INDEX_NONE;
 
-	// The material interface being translated.
-	// MIR_TODO: only needed by the material parameter dependent APIs, remove with the uniform expression data refactor.
-	UMaterialInterface* MaterialInterface{};
-
 	// The substrate translator common data representing the material topology.
 	Substrate::FSubstrateTranslatorData* SubstrateTranslatorData{};
 
@@ -1065,6 +1043,9 @@ private:
 	// values, explointing the strict SSA data-flow paradigm of MIR to efficiently reuse
 	// calculations.
 	TSet<FValue*, FValueKeyFuncs> ValueSet{};
+
+	// Number of uniforms declared, the Id of the next one.
+	uint32 NumUniforms = 0;
 
 	struct FAnalyticalDerivativeCacheEntry
 	{

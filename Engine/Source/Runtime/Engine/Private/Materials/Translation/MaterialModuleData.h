@@ -9,6 +9,7 @@
 #include "Engine/EngineTypes.h"
 #include "MaterialQualityLevel.h"
 #include "MaterialShared.h"
+#include "Materials/Translation/MaterialUniforms.h"
 #include "MIR/MIRCommon.h"
 #include "RHIFeatureLevel.h"
 #include "RHIShaderPlatform.h"
@@ -21,6 +22,7 @@ class ITargetPlatform;
 class UMaterialExpression;
 class UMaterialExpressionCustomOutput;
 class UMaterialInterface;
+class UTextureCollection;
 class UMaterialParameterCollection;
 struct FMaterialInsights;
 struct FStaticParameterSet;
@@ -131,6 +133,12 @@ struct FMaterialModuleData
 	// Returns the material data of Module, which must have been created already.
 	static const FMaterialModuleData& Get(const MIR::FModule& Module);
 
+	// Returns the index of a texture among the textures the material references, INDEX_NONE if it is not one of them.
+	int32 FindTextureIndex(UObject* Texture) const;
+
+	// Returns the index of a texture collection among the ones the material references, INDEX_NONE if it is not one of them.
+	int32 FindTextureCollectionIndex(UTextureCollection* TextureCollection) const;
+
 	/*----------------------------------- Target settings ----------------------------------*/
 
 	// The settings of FMaterialModuleParams read by the externs and the HLSL generation, see FMaterialEmitter::Initialize().
@@ -177,13 +185,16 @@ struct FMaterialModuleData
 	// Compilation output data.
 	FMaterialCompilationOutput CompilationOutput;
 
+	// What provides the value of each uniform the material emitter declared.
+	FMaterialUniformSources UniformSources;
+
 	// Environment define names for shader compilation.
 	TSet<FName> EnvironmentDefines;
 
 	// Integer environment defines for shader compilation.
 	TMap<FName, int32> IntegerEnvironmentDefines;
 
-	// Parameter collections referenced by the material.
+	// Parameter collections the analyzed values read, in the order shaders index them.
 	TArray<UMaterialParameterCollection*> ParameterCollections;
 
 	// Shading models used by the material.

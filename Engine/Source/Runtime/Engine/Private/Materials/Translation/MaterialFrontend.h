@@ -8,6 +8,7 @@
 
 class FMemStackBase;
 struct FMaterialSubgraphContext;
+struct FMaterialUniformSources;
 
 // Where a value or an error comes from in the material: the expression it was emitted for (null for values the
 // translator synthesizes) and the subgraph instance that expression was built in.
@@ -37,8 +38,8 @@ class FMaterialFrontend : public MIR::IFrontend
 {
 public:
 	// Sources are allocated from SourceAllocator, which must outlive the module errors referencing them. Insights receives
-	// the editor metadata, null disables collecting it.
-	FMaterialFrontend(FMemStackBase& InSourceAllocator, FMaterialInsights* InInsights);
+	// the editor metadata, null disables collecting it. UniformSources tells what the uniforms of the module read.
+	FMaterialFrontend(FMemStackBase& InSourceAllocator, FMaterialInsights* InInsights, const FMaterialUniformSources& InUniformSources);
 
 	// Whether editor metadata is collected into insights.
 	bool IsCollectingInsights() const { return Insights != nullptr; }
@@ -55,6 +56,9 @@ public:
 	virtual const MIR::FValueSource* FindSource(const MIR::FValue* Value) const override;
 	virtual FString GetInputName(const MIR::FValueSource* Source, const void* Input) const override;
 
+	// Returns the name of the parameter the uniform reads, empty if it reads none.
+	virtual FString GetUniformName(const MIR::FValue* Uniform) const override;
+
 	// Records the source Value was first emitted from and, with insights, every origin it was emitted from.
 	virtual void OnValueEmitted(const MIR::FValue* Value, const MIR::FValueSource* Source) override;
 
@@ -63,10 +67,11 @@ public:
 	// half material output, say) while the scalar op keeps the precision its operands resolved to -- and it is the scalar
 	// op that describes the operands.
 	virtual void OnOperatorScalarized(const MIR::FValue* VectorResult, const MIR::FValue* ScalarResult) override;
-
-	// Records where the uniform parameter was allocated in the uniform buffer.
-	virtual void OnUniformParameterAllocated(const MIR::FPrimitiveUniform* Uniform, int32 ComponentOffset, MIR::FPrimitive Primitive) override;
 	//~ End MIR::IFrontend interface
+
+	// Records where the numeric parameter with the given name was allocated in the uniform buffer: the offset of its
+	// first component (in bits for booleans, which are bit packed) and the components it takes.
+	void OnUniformParameterAllocated(FName ParameterName, int32 ComponentOffset, MIR::EScalarKind ScalarKind, int32 NumComponents);
 
 	// An expression-input edge should be recorded in the connection insights.
 	// ConsumerValue is the value the consuming expression produced, used as the precision fallback when OutputValue
@@ -116,6 +121,9 @@ private:
 
 	// Allocates the sources, see the constructor.
 	FMemStackBase& SourceAllocator;
+
+	// What the uniforms of the module read.
+	const FMaterialUniformSources& UniformSources;
 
 	// Maps (Expression, Context) to the source the values emitted for that expression build are attributed to.
 	TMap<TPair<UMaterialExpression*, const FMaterialSubgraphContext*>, FMaterialValueSource*> Sources;

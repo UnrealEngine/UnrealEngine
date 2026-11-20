@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Engine/Texture.h"
 #include "Internationalization/Regex.h"
 #include "MIR/MIRDebug.h"
 #include "MIR/MIRModuleAnalyzer.h"
@@ -11,6 +12,69 @@
 
 namespace UE::MIRTests
 {
+	// The uniforms FTestEmitter declared in a module, by name, and the default value of each primitive one.
+	struct FTestUniforms
+	{
+		TMap<FName, MIR::FValue*> PrimitiveUniforms;
+		TMap<FName, MIR::FValue*> TextureUniforms;
+		TMap<const MIR::FValue*, MIR::FValue*> Defaults;
+	};
+
+	// Returns an already declared uniform, notifying the frontend of the new emission.
+	static MIR::FValueRef ReuseUniform(MIR::FEmitter& Em, MIR::FValue* Uniform)
+	{
+		if (Em.Frontend)
+		{
+			Em.Frontend->OnValueEmitted(Uniform, Em.GetCurrentSource());
+		}
+		return Uniform;
+	}
+
+	MIR::FValueRef FTestEmitter::NamedPrimitiveUniform(FName Name, MIR::FValueRef DefaultConstant)
+	{
+		if (DefaultConstant.IsNullOrPoison())
+		{
+			return DefaultConstant;
+		}
+
+		FTestUniforms& TestUniforms = ModuleUserData().GetOrSetNew<FTestUniforms>();
+		if (MIR::FValue* Uniform = TestUniforms.PrimitiveUniforms.FindRef(Name))
+		{
+			return ReuseUniform(*this, Uniform);
+		}
+
+		MIR::FValueRef Uniform = PrimitiveUniform(DefaultConstant->Type);
+		if (!Uniform.IsNullOrPoison())
+		{
+			TestUniforms.PrimitiveUniforms.Add(Name, Uniform);
+			TestUniforms.Defaults.Add(Uniform, DefaultConstant);
+		}
+		return Uniform;
+	}
+
+	MIR::FValueRef FTestEmitter::TextureUniform(FName Name, UTexture* Texture, MIR::FType Type)
+	{
+		FTestUniforms& TestUniforms = ModuleUserData().GetOrSetNew<FTestUniforms>();
+		if (MIR::FValue* Uniform = TestUniforms.TextureUniforms.FindRef(Name))
+		{
+			return ReuseUniform(*this, Uniform);
+		}
+
+		MIR::FValueRef Uniform = MIR::FEmitter::TextureUniform(Type, Texture);
+		if (!Uniform.IsNullOrPoison())
+		{
+			TestUniforms.TextureUniforms.Add(Name, Uniform);
+		}
+		return Uniform;
+	}
+
+	const MIR::FValue* FTestEmitter::GetUniformDefault(const MIR::FModule& Module, const MIR::FPrimitiveUniform* Uniform)
+	{
+		const FTestUniforms* TestUniforms = Module.UserData().Get<FTestUniforms>();
+		check(TestUniforms);
+		return TestUniforms->Defaults.FindChecked(Uniform);
+	}
+
 	FTestEmitter::FTestEmitter(MIR::FModule& InModule, bool bInCompatibilityMode)
 		: MIR::FEmitter(InModule)
 	{
@@ -55,15 +119,12 @@ namespace UE::MIRTests
 		if (bSucceeded)
 		{
 			const MIR::FModuleAnalyzerSettings Settings{
-				.MaterialInterface = MaterialInterface,
-				.UniformExpressionSet = &UniformExpressionSet,
 				.ShaderPlatform = ShaderPlatform,
-				.bDefaultParametersHalf = bDefaultParametersHalf,
+				.bDefaultUniformsHalf = bDefaultUniformsHalf,
 				.NumVertexInterpolatorSlotsPerPage = 2,
 				.MaxNumVertexInterpolatorPages = 16,
 			};
-			MIR::FModuleAnalysisResult Result;
-			bSucceeded = MIR::AnalyzeModule(Module, Settings, Result);
+			bSucceeded = MIR::AnalyzeModule(Module, Settings, AnalysisResult);
 		}
 
 		for (const MIR::FModule::FError& Error : Module.GetErrors())
@@ -97,7 +158,7 @@ namespace UE::MIRTests
 
 	FString FTestModule::Dump() const
 	{
-		return MIR::DebugDumpIR(TEXTVIEW("Test"), Module, &UniformExpressionSet);
+		return MIR::DebugDumpIR(TEXTVIEW("Test"), Module, &AnalysisResult);
 	}
 
 	int32 CountOccurrences(const FString& Text, const FString& Needle)

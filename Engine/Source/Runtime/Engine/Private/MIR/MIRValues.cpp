@@ -24,7 +24,6 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_AnalysisError: return TEXT("AnalysisError");
 		case VK_Constant: return TEXT("Constant");
 		case VK_Builtin: return TEXT("Builtin");
-		case VK_MaterialParameterCollection: return TEXT("MaterialParameterCollection");
 		case VK_PrimitiveUniform: return TEXT("PrimitiveUniform");
 		case VK_TextureUniform: return TEXT("TextureUniform");
 		case VK_TextureCollectionUniform: return TEXT("TextureCollectionUniform");
@@ -59,7 +58,6 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_SetVertexInterpolator: return TEXT("SetVertexInterpolator");
 		case VK_Call: return TEXT("Call");
 		case VK_CallParameterOutput: return TEXT("CallParameterOutput");
-		case VK_PreshaderParameter: return TEXT("PreshaderParameter");
 		case VK_LoopIterationValue: return TEXT("LoopIterationValue");
 		case VK_LoopIterationIndex: return TEXT("LoopIterationIndex");
 		case VK_Loop: return TEXT("Loop");
@@ -129,7 +127,6 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_AnalysisError: return sizeof(FAnalysisError);
 		case VK_Constant: return sizeof(FConstant);
 		case VK_Builtin: return sizeof(FBuiltin);
-		case VK_MaterialParameterCollection: return sizeof(FMaterialParameterCollection);
 		case VK_PrimitiveUniform: return sizeof(FPrimitiveUniform);
 		case VK_TextureUniform: return sizeof(FTextureUniform);
 		case VK_TextureCollectionUniform: return sizeof(FTextureCollectionUniform);
@@ -163,7 +160,6 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_SetVertexInterpolator: return sizeof(FSetVertexInterpolator);
 		case VK_Call: return sizeof(FCall);
 		case VK_CallParameterOutput: return sizeof(FCallParameterOutput);
-		case VK_PreshaderParameter: return sizeof(FPreshaderParameter);
 		case VK_LoopIterationValue: return sizeof(FLoopIterationValue);
 		case VK_LoopIterationIndex: return sizeof(FLoopIterationIndex);
 		case VK_Loop: return sizeof(FLoop);
@@ -365,12 +361,6 @@ TConstArrayView<FValue*> FValue::GetUses() const
 		{
 			auto This = static_cast<const FCallParameterOutput*>(this);
 			return { &This->Call, FCallParameterOutput::NumStaticUses };
-		}
-
-		case VK_PreshaderParameter:
-		{
-			auto This = static_cast<const FPreshaderParameter*>(this);
-			return { &This->SourceParameter, FPreshaderParameter::NumStaticUses };
 		}
 
 		case VK_LoopIterationValue:
@@ -961,32 +951,14 @@ UObject* FValue::GetTextureObject() const
 	return nullptr;
 }
 
-const FTextureUniform* FValue::GetTextureUniform() const
+FTextureUniform* FValue::GetTextureUniform()
 {
 	return GetUnderlyingValue()->As<FTextureUniform>();
 }
 
-int32 FValue::GetUniformIndex() const
+const FTextureUniform* FValue::GetTextureUniform() const
 {
-	const FValue* Value = GetUnderlyingValue();
-	if (const MIR::FPrimitiveUniform* Uniform = Value->As<MIR::FPrimitiveUniform>())
-	{
-		return Uniform->Analysis_UniformIndex;
-	}
-	if (const MIR::FTextureUniform* Uniform = Value->As<MIR::FTextureUniform>())
-	{
-		return Uniform->Analysis_UniformIndex;
-	}
-	return INDEX_NONE;
-}
-
-int32 FValue::GetTextureReferenceIndex() const
-{
-	if (const MIR::FTextureUniform* Uniform = GetUnderlyingValue()->As<MIR::FTextureUniform>())
-	{
-		return Uniform->Analysis_TextureReferenceIndex;
-	}
-	return INDEX_NONE;
+	return GetUnderlyingValue()->As<FTextureUniform>();
 }
 
 FInstruction* AsInstruction(FValue* Value)
@@ -1493,6 +1465,16 @@ int32 FPrimitiveUniform::Analysis_NumComponents() const
 	}
 
 	return 32 - FMath::CountLeadingZeros(Analysis_ComponentMask);
+}
+
+int32 FPrimitiveUniform::Analysis_NumAllocatedComponents() const
+{
+	if (!Type.IsVector())
+	{
+		return 1;
+	}
+	const int32 NumUsedComponents = Analysis_NumComponents();
+	return NumUsedComponents ? NumUsedComponents : Type.GetPrimitive().NumComponents();
 }
 
 } // namespace MIR

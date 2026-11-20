@@ -27,7 +27,6 @@ const TCHAR* TypeKindToString(ETypeKind Kind)
 		CASE(TextureExternal)
 		CASE(SparseVolumeTexture)
 		CASE(TextureCollection)
-		CASE(ParameterCollection)
 		CASE(SubstrateData)
 		CASE(ToonProfileId)
 		default: UE_MIR_UNREACHABLE();
@@ -152,13 +151,6 @@ FType FType::MakeUserType(const FUserType* InUserType)
 	FType Type{};
 	Type.Kind = ETypeKind::UserType;
 	Type.UserType = InUserType;
-	return Type;
-}
-
-FType FType::MakeParameterCollection()
-{
-	FType Type{};
-	Type.Kind = ETypeKind::ParameterCollection;
 	return Type;
 }
 

@@ -8,19 +8,17 @@
 
 namespace MIR {
 
-struct IFrontend;
-
 // Manages data related to preshaders (expressions evaluated on the CPU, outside the GPU).  Expressions can be evaluated on the CPU if they
 // are only dependent on uniform values, meaning values that don't vary per vertex or pixel.  The types of leaf values that are uniform are
-// parameters and constants.  Constants by themselves don't need to be evaluated as preshaders, since they can just be inlined in the shader
-// code.  So any preshader must include some sort of parameter in its expression tree, either FUniformParameter or FPreshaderParameter.
-// 
+// primitive uniforms and constants.  Constants by themselves don't need to be evaluated as preshaders, since they can just be inlined in the
+// shader code.  So any preshader must include a primitive uniform (FPrimitiveUniform) in its expression tree.
+//
 // A leaf value by itself isn't an expression -- for something to become an expression, it must include operators (FOperator) or perhaps a
 // swizzle or merge of some other values (combinations of FComposite and FSubscript nodes).  Not all MIR operators are supported by the
 // runtime Preshader2 bytecode, so the FOperatorSignature struct in MIR includes markup for which are supported, and only those are treated
-// as uniform.  To sum up, there are 5 MIR::FValue kinds supported by preshaders:
+// as uniform.  To sum up, there are 4 MIR::FValue kinds supported by preshaders:
 //
-//		FUniformParameter, FPreshaderParameter, FOperator, FComposite, FSubscript
+//		FPrimitiveUniform, FOperator, FComposite, FSubscript
 //
 // In the future FScalar (used by MIR for type casting) could also be supported, but this is considered low priority, as currently shaders
 // are unable to produce integer based uniform expressions at all, and uniform math on double values is exceedingly rare.  We do need to
@@ -247,6 +245,11 @@ struct FPreshaderEmitter
 	// Number of float4s allocated for VS-frequency PreshaderOut values. Set by PreshaderFixup when UseMaterialVSUniformBuffer() is true.
 	uint32 VSPreshaderFloat4s = 0;
 
+	// Size of the preshader output buffer in float4s, and number of half precision float4s at its head and tail.
+	uint32 PreshaderFloat4s = 0;
+	uint32 HalfHeadFloat4s = 0;
+	uint32 HalfTailFloat4s = 0;
+
 	static EPreshader2Type ToPreshader2Type(MIR::EScalarKind Kind)
 	{
 		switch (Kind)
@@ -327,10 +330,7 @@ struct FPreshaderEmitter
 	void EmitValue(MIR::FValue* Value);
 
 	// Final fixup after entire value tree has been processed.
-	// UniformExpressionSet receives the uniform buffer layout, for the given shader platform. Frontend, when set, is
-	// notified of the uniform parameter allocations.
-	// MIR_TODO: material specific, part of the uniform expression data refactor.
-	void PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut, MIR::FModule* Module, FUniformExpressionSet& UniformExpressionSet, EShaderPlatform ShaderPlatform, IFrontend* Frontend);
+	void PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut, MIR::FModule* Module, EShaderPlatform ShaderPlatform);
 };
 
 } // namespace MIR

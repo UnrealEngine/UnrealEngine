@@ -4,6 +4,7 @@
 
 #if WITH_EDITOR
 
+#include "Engine/TextureCollection.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialInterface.h"
 #include "MIR/MIRModule.h"
@@ -21,6 +22,16 @@ const FMaterialModuleData& FMaterialModuleData::Get(const MIR::FModule& Module)
 	const FMaterialModuleData* Data = Module.UserData().Get<FMaterialModuleData>();
 	check(Data);
 	return *Data;
+}
+
+int32 FMaterialModuleData::FindTextureIndex(UObject* Texture) const
+{
+	return MaterialInterface->GetDefaultTextureIdx(Texture);
+}
+
+int32 FMaterialModuleData::FindTextureCollectionIndex(UTextureCollection* TextureCollection) const
+{
+	return MaterialInterface->GetReferencedTextureCollections().Find(TextureCollection);
 }
 
 bool FMaterialModuleData::IsMaterialPropertyUsed(EMaterialProperty Property) const

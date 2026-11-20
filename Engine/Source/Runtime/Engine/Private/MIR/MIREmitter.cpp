@@ -14,7 +14,6 @@
 #include "Math/NumericLimits.h"
 #include "MIR/MIRExtern.h"
 #include "MIR/MIRModule.h"
-#include "Materials/MaterialInterface.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/SubstrateTranslatorCommon.h"
 #include "RenderUtils.h"
@@ -1168,79 +1167,30 @@ FValueRef FEmitter::Builtin(EBuiltin Id)
 	return EmitPrototype(*this, Prototype);
 }
 
-FValueRef FEmitter::MaterialParameterCollection(UMaterialParameterCollection* Collection)
+FValueRef FEmitter::PrimitiveUniform(FType Type)
 {
-	FMaterialParameterCollection Prototype = MakePrototype<FMaterialParameterCollection>(FType::MakeParameterCollection());
-	Prototype.Collection = Collection;
-	return EmitPrototype(*this, Prototype);
-}
-
-FValueRef FEmitter::NamedPrimitiveUniform(const FMaterialParameterInfo& ParameterInfo, FValueRef DefaultConstant)
-{
-	if (DefaultConstant.IsNullOrPoison())
+	// The preshader buffer has no layout for matrices and column vectors.
+	const TOptional<FPrimitive> Primitive = Type.AsPrimitive();
+	if (!Primitive || !(Primitive->IsScalar() || Primitive->IsRowVector()))
 	{
-		return DefaultConstant;
+		return Errorf(TEXT("Primitive uniforms can only be scalars and vectors. Specified type is '%s'."), *Type.GetSpelling());
 	}
 
-	if (!DefaultConstant->Type.AsPrimitive())
-	{
-		return Error(TEXT("Default value must have primitive type."));
-	}
-
-	FPrimitive Primitive = DefaultConstant->Type.GetPrimitive();
-	if (Primitive.IsMatrix())
-	{
-		return Error(TEXT("Matrix primitive uniforms are unsupported."));
-	}
-
-	if (!DefaultConstant->IsConstant())
-	{
-		return Error(TEXT("Default value is expected to be constant."));
-	}
-
-	FPrimitiveUniform Proto = MakePrototype<FPrimitiveUniform>(DefaultConstant->Type);
-	Proto.Name = FScriptName{ ParameterInfo.Name };
-	Proto.DefaultConstant = DefaultConstant;
-	Proto.Association = ParameterInfo.Association;
-	Proto.LayerIndex = ParameterInfo.Index;
-	Proto.Analysis_UniformIndex = -1;
+	FPrimitiveUniform Proto = MakePrototype<FPrimitiveUniform>(Type);
+	Proto.Id = NumUniforms++;
 	Proto.SetFlags(EValueFlags::Uniform);
 
 	return EmitPrototype(*this, Proto);
 }
 
-static FValueRef EmitTextureUniformPrototype(FEmitter& Em, const FMaterialParameterInfo& ParameterInfo, UObject* TextureObject, FType TextureType, EMaterialSamplerType SamplerType)
+FValueRef FEmitter::TextureUniform(FType Type, UObject* Texture)
 {
-	FTextureUniform Proto = MakePrototype<FTextureUniform>(TextureType);
-	Proto.Name = FScriptName{ ParameterInfo.Name };
-	Proto.Texture = TextureObject;
-	Proto.SamplerType = SamplerType;
-	Proto.Association = ParameterInfo.Association;
-	Proto.LayerIndex = ParameterInfo.Index;
-	Proto.Analysis_UniformIndex = INDEX_NONE;
-	Proto.Analysis_TextureReferenceIndex = INDEX_NONE;
+	FTextureUniform Proto = MakePrototype<FTextureUniform>(Type);
+	Proto.Id = NumUniforms++;
+	Proto.Texture = Texture;
 	Proto.SetFlags(EValueFlags::Uniform);
 
-	return EmitPrototype(Em, Proto);
-}
-
-FValueRef FEmitter::TextureUniform(const FMaterialParameterInfo& ParameterInfo, UTexture* Texture, FType Type, EMaterialSamplerType SamplerType)
-{
-	check(Texture);
-	return EmitTextureUniformPrototype(*this, ParameterInfo, Texture, Type, SamplerType);
-}
-
-FValueRef FEmitter::TextureUniform(const FMaterialParameterInfo& ParameterInfo, USparseVolumeTexture* SparseVolumeTexture, EMaterialSamplerType SamplerType)
-{
-	check(SparseVolumeTexture);
-
-	return EmitTextureUniformPrototype(*this, ParameterInfo, SparseVolumeTexture, FType::MakeSparseVolumeTexture(), SamplerType);
-}
-
-FValueRef FEmitter::UserTypeTextureUniform(const FMaterialParameterInfo& ParameterInfo, UObject* TextureObject, FType Type, EMaterialSamplerType SamplerType)
-{
-	check(Type.IsUserType());
-	return EmitTextureUniformPrototype(*this, ParameterInfo, TextureObject, Type, SamplerType);
+	return EmitPrototype(*this, Proto);
 }
 
 // Returns whether the given FType is a member-texture kind that FTextureFromCollection can produce.
@@ -1260,34 +1210,19 @@ static bool IsValidTextureCollectionMemberType(const FType& Type)
 	}
 }
 
-static FValueRef EmitTextureCollectionPrototype(FEmitter& Em, const FMaterialParameterInfo& ParameterInfo, UTextureCollection* TextureCollection, FType Type)
+FValueRef FEmitter::TextureCollectionUniform(FType Type, UTextureCollection* TextureCollection)
 {
 	if (!TextureCollection)
 	{
-		return Em.Error(TEXT("Missing texture collection."));
+		return Error(TEXT("Missing texture collection."));
 	}
 
 	FTextureCollectionUniform Proto = MakePrototype<FTextureCollectionUniform>(Type);
+	Proto.Id = NumUniforms++;
 	Proto.TextureCollection = TextureCollection;
-	Proto.ParameterName = FScriptName{ ParameterInfo.Name };
-	Proto.Association = ParameterInfo.Association;
-	Proto.LayerIndex = ParameterInfo.Index;
-	Proto.Analysis_UniformIndex = INDEX_NONE;
-	Proto.Analysis_TypePrefixIndex = INDEX_NONE;
 	Proto.SetFlags(EValueFlags::Uniform);
 
-	return EmitPrototype(Em, Proto);
-}
-
-FValueRef FEmitter::TextureCollection(const FMaterialParameterInfo& ParameterInfo, UTextureCollection* TextureCollection)
-{
-	return EmitTextureCollectionPrototype(*this, ParameterInfo, TextureCollection, FType::MakeTextureCollection());
-}
-
-FValueRef FEmitter::UserTypeTextureCollection(const FMaterialParameterInfo& ParameterInfo, UTextureCollection* TextureCollection, FType Type)
-{
-	check(Type.IsUserType());
-	return EmitTextureCollectionPrototype(*this, ParameterInfo, TextureCollection, Type);
+	return EmitPrototype(*this, Proto);
 }
 
 FValueRef FEmitter::TextureFromCollection(FValueRef Collection, FValueRef Index, FType MemberType)
@@ -1337,33 +1272,6 @@ FValueRef FEmitter::TextureCollectionCount(FValueRef Collection)
 
 	FTextureCollectionCount Prototype = MakePrototype<FTextureCollectionCount>(FType::MakeIntScalar());
 	Prototype.Collection = Collection;
-	return EmitPrototype(*this, Prototype);
-}
-
-FValueRef FEmitter::PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FValueRef SourceParameter, FPreshaderParameterPayload Payload, bool bEncodeDoubleAsLWC)
-{
-	if (SourceParameter.IsNullOrPoison())
-	{
-		return SourceParameter;
-	}
-
-	UObject* SourceParameterTexture = SourceParameter->GetTextureObject();
-	if (!SourceParameterTexture)
-	{
-		return Error(TEXT("Missing default texture from source parameter"));
-	}
-
-	FPreshaderParameter Prototype = MakePrototype<FPreshaderParameter>(Type);
-	Prototype.SourceParameter = SourceParameter;
-	Prototype.Opcode = Opcode;
-	Prototype.TextureIndex = MaterialInterface->GetDefaultTextureIdx(SourceParameterTexture);
-	Prototype.Payload = MoveTemp(Payload);
-	Prototype.SetFlags(EValueFlags::Uniform);
-	if (bEncodeDoubleAsLWC)
-	{
-		Prototype.SetFlags(EValueFlags::PreshaderEncodeDoubleAsLWC);
-	}
-
 	return EmitPrototype(*this, Prototype);
 }
 
@@ -4727,24 +4635,10 @@ static FValueRef ValidateTextureSampleSource(FEmitter& Em, FValueRef TextureValu
 	return {};
 }
 
-static EMaterialSamplerType ResolveSamplerType(FValueRef TextureValue, EMaterialSamplerType InSamplerType)
+static EMaterialSamplerType ResolveSamplerType(EMaterialSamplerType InSamplerType)
 {
-	if (InSamplerType == SAMPLERTYPE_MAX)
-	{
-		TextureValue = TextureValue->GetUnderlyingValue();
-		if (MIR::FTextureUniform* TextureUniform = MIR::As<MIR::FTextureUniform>(TextureValue))
-		{
-			InSamplerType = TextureUniform->SamplerType;
-		}
-		else if (TextureValue->IsA(MIR::VK_Extern) || TextureValue->IsA(MIR::VK_TextureFromCollection))
-		{
-			// Collection-derived and extern-produced textures carry no asset-bound sampler type.
-			// Default to Color when the caller didn't request one explicitly.
-			InSamplerType = SAMPLERTYPE_Color;
-		}
-	}
-
-	return InSamplerType;
+	// Default to Color when the caller didn't request a sampler type explicitly.
+	return InSamplerType == SAMPLERTYPE_MAX ? SAMPLERTYPE_Color : InSamplerType;
 }
 
 // Emits an instruction that applies the texture address mode to an LWC texture coordinate while demoting it to
@@ -4839,7 +4733,7 @@ FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextur
 		return TexCoord;
 	}
 
-	const EMaterialSamplerType SamplerType = ResolveSamplerType(Texture, BaseAttributes.SamplerType);
+	const EMaterialSamplerType SamplerType = ResolveSamplerType(BaseAttributes.SamplerType);
 
 	FTextureRead Prototype = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
 	Prototype.TextureUniform = Texture;
@@ -4884,7 +4778,7 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 		return TexCoord;
 	}
 
-	const EMaterialSamplerType SamplerType = ResolveSamplerType(Texture, BaseAttributes.SamplerType);
+	const EMaterialSamplerType SamplerType = ResolveSamplerType(BaseAttributes.SamplerType);
 
 	FTextureRead PrototypePixel = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
 	PrototypePixel.TextureUniform = Texture;
@@ -4962,7 +4856,7 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 		return TexCoord;
 	}
 
-	const EMaterialSamplerType SamplerType = ResolveSamplerType(Texture, BaseAttributes.SamplerType);
+	const EMaterialSamplerType SamplerType = ResolveSamplerType(BaseAttributes.SamplerType);
 
 	FTextureRead PrototypePixel = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
 	PrototypePixel.TextureUniform = Texture;
@@ -5025,7 +4919,7 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 		return TexCoord;
 	}
 
-	const EMaterialSamplerType SamplerType = ResolveSamplerType(Texture, BaseAttributes.SamplerType);
+	const EMaterialSamplerType SamplerType = ResolveSamplerType(BaseAttributes.SamplerType);
 
 	if (RequiresManualViewMipBias(bAutomaticViewMipBias, BaseAttributes.SamplerSourceMode))
 	{
@@ -5085,7 +4979,7 @@ FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FVa
 		return TexCoord;
 	}
 
-	const EMaterialSamplerType SamplerType = ResolveSamplerType(Texture, BaseAttributes.SamplerType);
+	const EMaterialSamplerType SamplerType = ResolveSamplerType(BaseAttributes.SamplerType);
 
 	FTextureRead Prototype = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
 	Prototype.TextureUniform = Texture;
@@ -5682,7 +5576,6 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 		// Finally, these values are uniform (constant) so their derivative is always zero.
 		case VK_Constant:
 		case VK_PrimitiveUniform:
-		case VK_PreshaderParameter:
 			return E.Cast(E.ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
 
 		default:

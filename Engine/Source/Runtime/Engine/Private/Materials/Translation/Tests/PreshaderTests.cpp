@@ -36,6 +36,8 @@ bool FPreshader2UnitTest::RunTest(const FString& Parameters)
 #include "Materials/MaterialExpressionStaticSwitch.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
+#include "Materials/Translation/MaterialModuleData.h"
+#include "Materials/Translation/MaterialUniforms.h"
 #include "Materials/Translation/Tests/MaterialTranslationTestHarness.h"
 #include "MIR/MIRModule.h"
 #include "Math/RandomStream.h"
@@ -525,11 +527,11 @@ private:
 	}
 };
 
-static FString DescribeValue(const MIR::FValue* Value)
+static FString DescribeValue(const FMaterialUniformSources& UniformSources, const MIR::FValue* Value)
 {
 	if (const MIR::FPrimitiveUniform* Parameter = MIR::As<MIR::FPrimitiveUniform>(Value))
 	{
-		return FString::Printf(TEXT("parameter \"%s\""), *FName(Parameter->Name).ToString());
+		return FString::Printf(TEXT("parameter \"%s\""), *UniformSources.GetSource(Parameter).ParameterInfo.Name.ToString());
 	}
 	if (const MIR::FOperator* Operator = MIR::As<MIR::FOperator>(Value))
 	{
@@ -557,6 +559,9 @@ static void VerifyPreshaderOutputs(FAutomationTestBase& Test, const FString& Lab
 	TArray<const MIR::FValue*> Values;
 	GatherValues(Translation.Module, Values);
 
+	// The uniforms reading a numeric parameter are the ones with a default value. The preshader computes the others.
+	const FMaterialUniformSources& UniformSources = FMaterialModuleData::Get(Translation.Module).UniformSources;
+
 	TArray<const MIR::FPrimitiveUniform*> Parameters;
 	TArray<const MIR::FValue*> Outputs;
 	for (const MIR::FValue* Value : Values)
@@ -565,7 +570,8 @@ static void VerifyPreshaderOutputs(FAutomationTestBase& Test, const FString& Lab
 		{
 			continue;
 		}
-		if (const MIR::FPrimitiveUniform* Parameter = MIR::As<MIR::FPrimitiveUniform>(Value))
+		const MIR::FPrimitiveUniform* Parameter = MIR::As<MIR::FPrimitiveUniform>(Value);
+		if (Parameter && UniformSources.GetSource(Parameter).DefaultValue)
 		{
 			Parameters.Add(Parameter);
 		}
@@ -649,7 +655,7 @@ static void VerifyPreshaderOutputs(FAutomationTestBase& Test, const FString& Lab
 			{
 				continue;
 			}
-			TOptional<FOracleValue> Value = Oracle.Evaluate(Parameter->DefaultConstant);
+			TOptional<FOracleValue> Value = Oracle.Evaluate(UniformSources.GetSource(Parameter).DefaultValue);
 			if (!Value)
 			{
 				continue;
@@ -712,7 +718,7 @@ static void VerifyPreshaderOutputs(FAutomationTestBase& Test, const FString& Lab
 			{
 				OutStats.CheckedOutputs++;
 				OutStats.CheckedBoolOutputs += Expected->Kind == MIR::EScalarKind::Boolean ? 1 : 0;
-				OutStats.CheckedDescriptions.Add(DescribeValue(Output));
+				OutStats.CheckedDescriptions.Add(DescribeValue(UniformSources, Output));
 			}
 
 			const MIR::FPrimitiveUniform* OutputParameter = MIR::As<MIR::FPrimitiveUniform>(Output);
@@ -734,7 +740,7 @@ static void VerifyPreshaderOutputs(FAutomationTestBase& Test, const FString& Lab
 				const bool bMatch = Actual == ExpectedComponent || bBothNaN || FMath::Abs(Actual - ExpectedComponent) <= 1.0e-5 * FMath::Max(1.0, FMath::Abs(ExpectedComponent));
 				if (!bMatch)
 				{
-					ReportMismatch(FString::Printf(TEXT("%s, trial %d:  %s component %d is %g, expected %g"), *Label, Trial, *DescribeValue(Output), Index, Actual, ExpectedComponent));
+					ReportMismatch(FString::Printf(TEXT("%s, trial %d:  %s component %d is %g, expected %g"), *Label, Trial, *DescribeValue(UniformSources, Output), Index, Actual, ExpectedComponent));
 				}
 			}
 		}
@@ -819,7 +825,7 @@ bool FMIRPreshaderConditionalTest::RunTest(const FString& Parameters)
 
 		const MIR::FPrimitiveUniform* Parameter = MIR::As<MIR::FPrimitiveUniform>(Value);
 		const MIR::FOperator* Operator = MIR::As<MIR::FOperator>(Value);
-		if (Parameter && FName(Parameter->Name) == FName("Flag"))
+		if (Parameter && FMaterialModuleData::Get(Translation.Module).UniformSources.GetSource(Parameter).ParameterInfo.Name == FName("Flag"))
 		{
 			FlagBit = Value->Analysis_PreshaderOffset - 1;
 		}

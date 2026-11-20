@@ -959,7 +959,6 @@ struct FEntryPointCodeGen
 			{
 				case MIR::VK_Constant: LowerConstant(static_cast<const MIR::FConstant*>(Value)); break;
 				case MIR::VK_Builtin: LowerBuiltin(static_cast<const MIR::FBuiltin*>(Value)); break;
-				case MIR::VK_MaterialParameterCollection: LowerMaterialParameterCollection(static_cast<const MIR::FMaterialParameterCollection*>(Value)); break;
 				case MIR::VK_TextureUniform: LowerTextureUniform(static_cast<const MIR::FTextureUniform*>(Value)); break;
 				case MIR::VK_TextureCollectionUniform: LowerTextureCollectionUniform(static_cast<const MIR::FTextureCollectionUniform*>(Value)); break;
 				case MIR::VK_GetVertexInterpolator: LowerGetVertexInterpolator(static_cast<const MIR::FGetVertexInterpolator*>(Value)); break;
@@ -1019,11 +1018,6 @@ struct FEntryPointCodeGen
 		Printer << Code;
 	}
 
-	void LowerMaterialParameterCollection(const MIR::FMaterialParameterCollection* MaterialParameterCollection)
-	{
-		Printer << MaterialParameterCollection->Analysis_CollectionIndex;
-	}
-
 	void LowerGetVertexInterpolator(const MIR::FGetVertexInterpolator* GetVertexInterpolator, const TCHAR* Suffix = TEXT(""))
 	{
 		if (GetVertexInterpolator->Type.GetPrimitive().NumComponents() > 1)
@@ -1072,21 +1066,21 @@ struct FEntryPointCodeGen
 
 	void LowerTextureUniform(const MIR::FTextureUniform* TextureUniform)
 	{
+		const int32 N = FMaterialModuleData::Get(*Module).UniformSources.GetUniformIndex(TextureUniform);
 		if (TextureUniform->Type.IsSparseVolumeTexture())
 		{
-			const int32 N = TextureUniform->Analysis_UniformIndex;
 			check(N >= 0);
 			Printer << TEXTVIEW("SparseVolumeTextureUnpackUniforms(")
 				<< GetMaterialUBName() << TEXTVIEW(".SVTPackedUniform[") << N << TEXTVIEW("*2], ")
 				<< GetMaterialUBName() << TEXTVIEW(".SVTPackedUniform[") << N << TEXTVIEW("*2+1])");
 			return;
 		}
-		Printer << GetMaterialUBName() << TEXTVIEW(".") << LowerTextureTypeKind(TextureUniform->Type, true) << TEXTVIEW("_") << TextureUniform->Analysis_UniformIndex;
+		Printer << GetMaterialUBName() << TEXTVIEW(".") << LowerTextureTypeKind(TextureUniform->Type, true) << TEXTVIEW("_") << N;
 	}
 
 	void LowerTextureCollectionUniform(const MIR::FTextureCollectionUniform* TextureCollectionUniform)
 	{
-		Printer << GetMaterialUBName() << TEXTVIEW(".TextureCollection_") << TextureCollectionUniform->Analysis_UniformIndex;
+		Printer << GetMaterialUBName() << TEXTVIEW(".TextureCollection_") << FMaterialModuleData::Get(*Module).UniformSources.GetUniformIndex(TextureCollectionUniform);
 	}
 
 	void LowerTextureFromCollection(const MIR::FTextureFromCollection* TextureFromCollection)
@@ -1270,8 +1264,7 @@ struct FEntryPointCodeGen
 		else if (PrimitiveType.IsDouble())
 		{
 			// For double uniform parameters, we need to get the analysis component count, because it affects the stride
-			// between the high and low portion in the DF format.  We can be lazier for float vectors below, because
-			// there's no stride to worry about, and it doesn't matter how many components were in the original vector.
+			// between the high and low portion in the DF format.
 			int32 NumComponents = PrimitiveType.NumComponents();
 			if (const MIR::FPrimitiveUniform* PrimitiveUniform = Value->As<MIR::FPrimitiveUniform>())
 			{
@@ -1282,7 +1275,14 @@ struct FEntryPointCodeGen
 		}
 		else
 		{
-			EmitPreshaderBufferReadFloatVector(PrimitiveType, GlobalComponentOffset, PrimitiveType.NumComponents(), Value->HasFlags(MIR::EValueFlags::Analysis_Half));
+			// Only the components read from a uniform are in the buffer, the leading ones of its type.
+			int32 NumComponents = PrimitiveType.NumComponents();
+			if (const MIR::FPrimitiveUniform* PrimitiveUniform = Value->As<MIR::FPrimitiveUniform>())
+			{
+				NumComponents = PrimitiveUniform->Analysis_NumAllocatedComponents();
+			}
+
+			EmitPreshaderBufferReadFloatVector(PrimitiveType, GlobalComponentOffset, NumComponents, Value->HasFlags(MIR::EValueFlags::Analysis_Half));
 		}
 	}
 

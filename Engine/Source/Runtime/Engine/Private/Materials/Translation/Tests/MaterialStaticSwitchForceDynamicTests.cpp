@@ -9,7 +9,9 @@
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "MaterialShared.h"
+#include "Materials/Translation/MaterialModuleData.h"
 #include "Materials/Translation/MaterialTranslator.h"
+#include "Materials/Translation/MaterialUniforms.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRValues.h"
 #include "Materials/Material.h"
@@ -169,7 +171,7 @@ namespace MaterialStaticSwitchForceDynamicTests
 	}
 
 	/** Returns the branch on the TestSwitch uniform in Block or the blocks nested in it, or null when there is none. */
-	static const MIR::FBranch* FindTestSwitchBranch(const MIR::FBlock& Block, int32 EntryPointIndex)
+	static const MIR::FBranch* FindTestSwitchBranch(const FMaterialUniformSources& UniformSources, const MIR::FBlock& Block, int32 EntryPointIndex)
 	{
 		for (const MIR::FInstruction* Instruction = Block.Instructions; Instruction; Instruction = Instruction->GetNext(EntryPointIndex))
 		{
@@ -180,15 +182,15 @@ namespace MaterialStaticSwitchForceDynamicTests
 			}
 
 			const MIR::FPrimitiveUniform* Condition = Branch->ConditionArg->As<MIR::FPrimitiveUniform>();
-			if (Condition && ScriptNameToName(Condition->Name) == TestSwitchName)
+			if (Condition && UniformSources.GetSource(Condition).ParameterInfo.Name == TestSwitchName)
 			{
 				return Branch;
 			}
-			if (const MIR::FBranch* Nested = FindTestSwitchBranch(Branch->TrueBlock[EntryPointIndex], EntryPointIndex))
+			if (const MIR::FBranch* Nested = FindTestSwitchBranch(UniformSources, Branch->TrueBlock[EntryPointIndex], EntryPointIndex))
 			{
 				return Nested;
 			}
-			if (const MIR::FBranch* Nested = FindTestSwitchBranch(Branch->FalseBlock[EntryPointIndex], EntryPointIndex))
+			if (const MIR::FBranch* Nested = FindTestSwitchBranch(UniformSources, Branch->FalseBlock[EntryPointIndex], EntryPointIndex))
 			{
 				return Nested;
 			}
@@ -199,9 +201,10 @@ namespace MaterialStaticSwitchForceDynamicTests
 	/** Returns true if some entry point of the module branches on the TestSwitch uniform with instructions inside an arm. */
 	static bool HasTestSwitchBranchWithArmWork(const MIR::FModule& Module)
 	{
+		const FMaterialUniformSources& UniformSources = FMaterialModuleData::Get(Module).UniformSources;
 		for (int32 EntryPointIndex = 0; EntryPointIndex < Module.GetNumEntryPoints(); ++EntryPointIndex)
 		{
-			const MIR::FBranch* Branch = FindTestSwitchBranch(Module.GetEntryPoint(EntryPointIndex).RootBlock, EntryPointIndex);
+			const MIR::FBranch* Branch = FindTestSwitchBranch(UniformSources, Module.GetEntryPoint(EntryPointIndex).RootBlock, EntryPointIndex);
 			if (Branch && (Branch->TrueBlock[EntryPointIndex].Instructions || Branch->FalseBlock[EntryPointIndex].Instructions))
 			{
 				return true;

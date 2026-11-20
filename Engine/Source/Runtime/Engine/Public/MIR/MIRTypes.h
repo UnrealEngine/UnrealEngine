@@ -34,7 +34,6 @@ enum class ETypeKind : uint8
 	SparseVolumeTexture,			// A sparse volume texture object (USparseVolumeTexture).
 	TextureCollection,				// A texture collection object (UTextureCollection).
 	ToonProfileId,					// A toon profile ID. Used for uniform parameter binding Toon profile index as float.
-	ParameterCollection,			// Material parameter collection object.
 	SubstrateData,					// Substrate-specific data structure.
 };
 
@@ -253,9 +252,6 @@ struct FType
 	// Returns the user-defined type associated with the given descriptor.
 	UE_API static FType MakeUserType(const FUserType* UserType);
 
-	// Returns the Material Parameter Collection object type.
-	UE_API static FType MakeParameterCollection();
-
 	// Returns the Texture2D object type.
 	UE_API static FType MakeTexture2D();
 
@@ -353,9 +349,6 @@ struct FType
 
 	// Returns true if the given type is a vector primitive of given components.
 	bool IsVector(int32 NumComponents) const { return Is(ETypeKind::Primitive) && Primitive.IsRowVector() && Primitive.NumComponents() == NumComponents; }
-
-	// Returns whether this type is a Material Parameter Collection object.
-	bool IsParameterCollection() const { return Kind == ETypeKind::ParameterCollection; }
 
 	// Returns true if the given type is a matrix primitive.
 	bool IsMatrix() const { return Is(ETypeKind::Primitive) && Primitive.IsMatrix(); }

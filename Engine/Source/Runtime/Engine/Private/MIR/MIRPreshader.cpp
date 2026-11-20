@@ -4,7 +4,6 @@
 
 #include "Containers/StaticArray.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "MaterialShared.h"
 #include "MIR/MIRModule.h"
 
 #if WITH_EDITOR
@@ -532,8 +531,7 @@ MIR::FValue* FPreshaderEmitter::EmitDummyConstant(const MIR::FValue* SourceConst
 
 void FPreshaderEmitter::EmitValue(MIR::FValue* Value)
 {
-	// FUniformParameter and FPreshaderParameter will already have their preshader code emitted during module analysis,
-	// and will already have Analysis_PreshaderOffset set, so we can ignore those here.
+	// FPrimitiveUniform will already have Analysis_PreshaderOffset set during module analysis, so we can ignore it here.
 	if (Value->Analysis_PreshaderOffset)
 	{
 		return;
@@ -733,8 +731,8 @@ void FPreshaderEmitter::EmitValue(MIR::FValue* Value)
 			UE_MIR_UNREACHABLE();
 		}
 	}
-	// FUniformParameter and FPreshaderParameter will already have an analysis offset defined.  Everything else shouldn't
-	// be a preshader, and shouldn't reach this code path.
+	// FPrimitiveUniform will already have an analysis offset defined.  Everything else shouldn't be a preshader, and
+	// shouldn't reach this code path.
 	else if (!Value->Analysis_PreshaderOffset)
 	{
 		UE_MIR_UNREACHABLE();
@@ -1344,7 +1342,7 @@ static TArray<int32> MakeAllocationOrder(FFirstUseRanks const& Ranks, int32 NumV
 	return Order;
 }
 
-void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut, MIR::FModule* Module, FUniformExpressionSet& UniformExpressionSet, EShaderPlatform ShaderPlatform, IFrontend* Frontend)
+void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut, MIR::FModule* Module, EShaderPlatform ShaderPlatform)
 {
 	// One is added to Remap offsets during processing, so zero represents uninitialized, then subtracted after processing is finished.
 	// Note: for bool scalar values, the offset is a packed bit offset (component * 32 + bit) rather than a component offset.
@@ -1355,9 +1353,8 @@ void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 	TArray<uint8> UniformComponentCounts;
 	UniformComponentCounts.SetNumZeroed(ValueInfos.Num());
 
-	// Generate UniformComponentCounts (based on used components) for all Parameters.  Needed for fixup of component
-	// counts in FUniformExpressionSet::FixupNumericParameterEvaluations.  Zero indicates it's not a uniform component.
-	// We always skip the first item, which is an unused dummy.
+	// Generate UniformComponentCounts (based on used components) for all primitive uniforms.  Zero indicates it's not a
+	// uniform component.  We always skip the first item, which is an unused dummy.
 	for (int32 PreshaderIndex = 1; PreshaderIndex < ValueInfos.Num(); PreshaderIndex++)
 	{
 		// Value can be null for constant aliases, which should be ignored here.
@@ -1565,19 +1562,19 @@ void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 		return;
 	}
 
-	UniformExpressionSet.AllocateFromUniformBuffer(TotalPreshaderFloat4s);
+	PreshaderFloat4s = TotalPreshaderFloat4s;
 
 	// If there are no full precision float4s in the middle, then we can use a single array for all half elements.
 	if (OutAllocatorFull.AllocatedFloat4s == 0)
 	{
 		// Set the head count to the combined number of allocated float4s.
-		UniformExpressionSet.SetUniformBufferHalfHead(OutAllocatorHalfVS.AllocatedFloat4s + OutAllocatorHalfPS.AllocatedFloat4s);
-		UniformExpressionSet.SetUniformBufferHalfTail(0);
+		HalfHeadFloat4s = OutAllocatorHalfVS.AllocatedFloat4s + OutAllocatorHalfPS.AllocatedFloat4s;
+		HalfTailFloat4s = 0;
 	}
 	else
 	{
-		UniformExpressionSet.SetUniformBufferHalfHead(OutAllocatorHalfVS.AllocatedFloat4s);
-		UniformExpressionSet.SetUniformBufferHalfTail(OutAllocatorHalfPS.AllocatedFloat4s);
+		HalfHeadFloat4s = OutAllocatorHalfVS.AllocatedFloat4s;
+		HalfTailFloat4s = OutAllocatorHalfPS.AllocatedFloat4s;
 	}
 
 	const uint32 UniformBufferWords = TotalPreshaderFloat4s * 4;
@@ -1713,16 +1710,6 @@ void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 				}
 			}
 		}
-
-		// Now that we know the buffer location, tell the frontend about the parameter allocation.
-		if (ValueInfo.Value && Frontend)
-		{
-			if (const MIR::FPrimitiveUniform* PrimitiveUniform = ValueInfo.Value->As<MIR::FPrimitiveUniform>())
-			{
-				// Remap is one based.
-				Frontend->OnUniformParameterAllocated(PrimitiveUniform, Remap[PreshaderIndex] - 1, GetPrimitive(this, UniformComponentCounts, PreshaderIndex));
-			}
-		}
 	}
 
 	Data.Preshader2TemporarySize = (uint16)TempAllocator.AllocatedFloat4s;
@@ -1732,9 +1719,6 @@ void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 	{
 		Remap[PreshaderIndex]--;		// Subtract one!
 	}
-
-	// Fix up uniform parameter evaluations.
-	UniformExpressionSet.FixupNumericParameterEvaluations(Remap, UniformComponentCounts);
 
 	// Fix up preshader bytecode.
 	UE::Preshader2::FixupAndCompress(PreshaderOut, Data, Remap);

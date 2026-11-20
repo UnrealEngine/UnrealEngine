@@ -10,6 +10,9 @@
 #include "Materials/MaterialExpressionClip.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionTextureObject.h"
+#include "Materials/MaterialExpressionTextureSample.h"
+#include "Materials/MaterialExpressionUtils.h"
+#include "MIR/MIRValues.h"
 
 // How the errors of a translation are attributed to the expressions and inputs they come from. The material editor
 // prefixes them with "(Node <Class>)" and shows them on that expression.
@@ -96,6 +99,73 @@ bool FMaterialTranslationInputNameErrorTest::RunTest(const FString& Parameters)
 	const int32 ErrorIndex = FindErrorStartingWith(Translation, ExpectedError);
 	UTEST_TRUE(*FString::Printf(TEXT("The error names the input (%s)"), *FString::Join(Translation.Errors, TEXT(" | "))), ErrorIndex != INDEX_NONE);
 	UTEST_TRUE(TEXT("The error is attributed to the AppendVector node"), Translation.ErrorExpressions[ErrorIndex] == Append);
+	return true;
+}
+
+// Two expressions sampling the same texture share its uniform, yet each samples it with its own sampler type: a wrong
+// one is reported whichever expression declares the texture first.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialTranslationOwnSamplerTypeErrorTest,
+	"System.Engine.Materials.Translation.Errors.OwnSamplerType",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialTranslationOwnSamplerTypeErrorTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialTranslationErrorTests;
+
+	UTexture2D* Texture = GEngine->DefaultTexture;
+	const EMaterialSamplerType RightSamplerType = MaterialExpressionUtils::GetSamplerTypeForTexture(Texture);
+	const EMaterialSamplerType WrongSamplerType = RightSamplerType == SAMPLERTYPE_LinearColor ? SAMPLERTYPE_Color : SAMPLERTYPE_LinearColor;
+
+	struct FCase
+	{
+		const TCHAR* Name;
+		EMaterialTranslatorProfile Profile;
+		EMaterialProperty RightProperty;
+		EMaterialProperty WrongProperty;
+	};
+	const FCase Cases[] = {
+		{ TEXT("Compatibility"), EMaterialTranslatorProfile::Compatibility, MP_BaseColor, MP_EmissiveColor },
+		{ TEXT("Compatibility, swapped"), EMaterialTranslatorProfile::Compatibility, MP_EmissiveColor, MP_BaseColor },
+		{ TEXT("Standard"), EMaterialTranslatorProfile::Standard, MP_BaseColor, MP_EmissiveColor },
+		{ TEXT("Standard, swapped"), EMaterialTranslatorProfile::Standard, MP_EmissiveColor, MP_BaseColor },
+	};
+
+	for (const FCase& Case : Cases)
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(Case.Profile);
+
+		UMaterialExpressionTextureSample* RightSample = AddExpression<UMaterialExpressionTextureSample>(*Material);
+		RightSample->Texture = Texture;
+		RightSample->SamplerType = RightSamplerType;
+		UMaterialExpressionTextureSample* WrongSample = AddExpression<UMaterialExpressionTextureSample>(*Material);
+		WrongSample->Texture = Texture;
+		WrongSample->SamplerType = WrongSamplerType;
+		Material->GetExpressionInputForProperty(Case.RightProperty)->Connect(0, RightSample);
+		Material->GetExpressionInputForProperty(Case.WrongProperty)->Connect(0, WrongSample);
+		Material->UpdateCachedExpressionData();
+
+		FTranslation Translation;
+		UTEST_FALSE(*FString::Printf(TEXT("%s: the translation fails"), Case.Name), Translation.Translate(*Material));
+
+		const int32 ErrorIndex = Translation.Errors.IndexOfByPredicate([](const FString& Error)
+		{
+			return Error.Contains(TEXT("Sampler type is"), ESearchCase::CaseSensitive);
+		});
+		UTEST_TRUE(*FString::Printf(TEXT("%s: the wrong sampler type is reported (%s)"), Case.Name, *FString::Join(Translation.Errors, TEXT(" | "))), ErrorIndex != INDEX_NONE);
+		UTEST_TRUE(*FString::Printf(TEXT("%s: the error is attributed to the expression with the wrong sampler type"), Case.Name), Translation.ErrorExpressions[ErrorIndex] == WrongSample);
+		UTEST_FALSE(*FString::Printf(TEXT("%s: no error is attributed to the expression with the right sampler type"), Case.Name), Translation.ErrorExpressions.Contains(RightSample));
+
+		// By the time the compatibility profile checks the sampler type, both expressions have declared the texture.
+		if (Case.Profile == EMaterialTranslatorProfile::Compatibility)
+		{
+			int32 NumTextureUniforms = 0;
+			for (const MIR::FValue* Value : Translation.Module.GetValues())
+			{
+				NumTextureUniforms += Value->IsA(MIR::VK_TextureUniform) ? 1 : 0;
+			}
+			UTEST_EQUAL(*FString::Printf(TEXT("%s: the two expressions share the uniform of the texture"), Case.Name), NumTextureUniforms, 1);
+		}
+	}
+
 	return true;
 }
 

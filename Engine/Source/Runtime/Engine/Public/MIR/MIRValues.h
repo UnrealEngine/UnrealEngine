@@ -5,7 +5,6 @@
 #include "MIR/MIRCommon.h"
 #include "MIR/MIRTypes.h"
 #include "MIR/MIRExtern.h"
-#include "Materials/MaterialParameters.h" // @todo remove this dependency
 
 #include <type_traits>
 
@@ -50,9 +49,6 @@ enum class EValueFlags : uint16
 	// value of the preshader subgraph. Its result gets a GPU-visible uniform buffer slot which the GPU
 	// reads at the reference site.
 	PreshaderOut = 1 << 6,
-	
-	// This preshader parameter uses the LWC representation for double values.
-	PreshaderEncodeDoubleAsLWC = 1 << 7,
 
 	// This value is a trivial tail swizzle, meaning a subscript or composite of elements from a single source vector
 	// (and optionally any number of constant elements) at the root of a subexpression tree that can be expanded on the
@@ -92,7 +88,6 @@ enum EValueKind
 	VK_AnalysisError,
 	VK_Constant,
 	VK_Builtin,
-	VK_MaterialParameterCollection,
 	VK_PrimitiveUniform,
 	VK_TextureUniform,
 	VK_TextureCollectionUniform,
@@ -132,7 +127,6 @@ enum EValueKind
 	VK_SetVertexInterpolator,
 	VK_Call,
 	VK_CallParameterOutput,
-	VK_PreshaderParameter,
 	VK_LoopIterationValue,
 	VK_LoopIterationIndex,
 	VK_Loop,
@@ -355,13 +349,8 @@ struct FValue : FValueAnalysisData
 	UObject* GetTextureObject() const;
 
 	// Returns the texture uniform from this value if it exists. Returns null otherwise.
+	struct FTextureUniform* GetTextureUniform();
 	const struct FTextureUniform* GetTextureUniform() const;
-
-	// Returns the uniform index if this value associated to this value if its a uniform (primitive, texture, etc). Returns INDEX_NONE otherwise.
-	int32 GetUniformIndex() const;
-
-	// Returns the referenced-texture index if this value is backed by a texture uniform. Returns INDEX_NONE otherwise.
-	int32 GetTextureReferenceIndex() const;
 
 	// Tries to cast this value to specified type T and returns the casted pointer, if possible (nullptr otherwise).
 	template <typename T>
@@ -521,87 +510,51 @@ struct FBuiltin : TValue<VK_Builtin>
 	EBuiltin Id;
 };
 
-// It represents a Material Parameter Collection object value.
-struct FMaterialParameterCollection : TValue<VK_MaterialParameterCollection>
-{
-	UMaterialParameterCollection* Collection;
-
-	// Index of this collection in the list of collections referenced by the material.
-	// Note: This field is automatically set by the builder.
-	int32 Analysis_CollectionIndex;
-};
-
-// An externally provided primitive uniform value, referenced by a given name.
+// A primitive value provided from outside the module when it runs.
 struct FPrimitiveUniform : TValue<VK_PrimitiveUniform>
 {
-	// A uniquely identifying name.
-	FScriptName Name; // Is FMinimalName ok too?
+	// Serial number, unique among the uniforms of the module.
+	uint32 Id;
 
-	// A *constant* value this uniform is initialized to if left unassigned at runtime.
-	FValue* DefaultConstant;
-
-	// Whether this parameter belongs to a layer, blend, or is global. Used to disambiguate
-	// parameters with the same name that appear in different layers of a material layers stack.
-	TEnumAsByte<EMaterialParameterAssociation> Association;
-
-	// Layer or blend index this parameter belongs to. INDEX_NONE for global parameters.
-	int32 LayerIndex;
-
-	// Index of this uniform in the uniform expression set generated during analysis.
-	int16 Analysis_UniformIndex;
-
-	// Mask of which components of this uniform parameter are actually used.
+	// Mask of which components of this uniform are actually used.
 	int32 Analysis_ComponentMask;
 
-	// Number of components of this uniform parameter that are actually used.  Asserts if Analysis_ComponentMask hasn't been initialized.
+	// Number of components of this uniform that are actually used. Zero if Analysis_ComponentMask hasn't been initialized.
 	int32 Analysis_NumComponents() const;
+
+	// Number of components this uniform occupies in the uniform buffer: the used ones, or all when none is marked used.
+	int32 Analysis_NumAllocatedComponents() const;
 };
 
-// It represents a texture-like uniform value backed by a UObject.
+// The precision of the element type a texture uniform is declared with.
+enum class ETextureUniformPrecision : uint8
+{
+	Unresolved,
+	Half,
+	Full,
+};
+
+// A texture-like value bound from outside the module when it runs.
 struct FTextureUniform : TValue<VK_TextureUniform>
 {
-	// A uniquely identifying name.
-	FScriptName Name; // Is FMinimalName ok too?
+	// Serial number, unique among the uniforms of the module.
+	uint32 Id;
 
-	// The texture-like UObject this uniform binds.
+	// The texture-like UObject this uniform is declared with.
 	UObject* Texture;
 
-	// The sampler type associated to this texture object.
-	EMaterialSamplerType SamplerType : 16;
-
-	// Whether this parameter belongs to a layer, blend, or is global.
-	TEnumAsByte<EMaterialParameterAssociation> Association;
-
-	// Layer or blend index this parameter belongs to. INDEX_NONE for global parameters.
-	int32 LayerIndex;
-
-	// Index of this texture in the material's referenced-textures array. Written during analysis.
-	int32 Analysis_TextureReferenceIndex;
-
-	// Index of this uniform in the uniform expression set generated during analysis.
-	int16 Analysis_UniformIndex;
+	// The precision the reads of this texture agreed on.
+	ETextureUniformPrecision Analysis_ReadPrecision;
 };
 
-// A UTextureCollection uniform value.
+// A texture collection bound from outside the module when it runs.
 struct FTextureCollectionUniform : TValue<VK_TextureCollectionUniform>
 {
-	// The texture collection asset bound by this uniform.
+	// Serial number, unique among the uniforms of the module.
+	uint32 Id;
+
+	// The texture collection asset this uniform is declared with.
 	UTextureCollection* TextureCollection;
-
-	// A uniquely identifying parameter name (NAME_None for non-parameter literal references).
-	FScriptName ParameterName;
-
-	// Whether this parameter belongs to a layer, blend, or is global.
-	TEnumAsByte<EMaterialParameterAssociation> Association;
-
-	// Layer or blend index this parameter belongs to. INDEX_NONE for global parameters.
-	int32 LayerIndex;
-
-	// Index of this uniform in UniformExpressionSet.UniformTextureCollectionParameters. Set during Analyze.
-	int16 Analysis_UniformIndex;
-
-	// Zero-based slot index used to specialize collection access. Set during Analyze.
-	int16 Analysis_TypePrefixIndex;
 };
 
 // Non-vertex-stage value that reads the value written by its paired vertex-stage instruction.
@@ -1415,30 +1368,6 @@ struct FCallParameterOutput : TInstruction<VK_CallParameterOutput, 1>
 	
 	// The index of the output parameter to fetch the value from.
 	int32 	Index;
-};
-
-// @massimo.tristano review this value for better integration and support of preshaders within new translator
-struct FPreshaderParameterPayload
-{
-	// Opcode-specific texture operation data.
-	int32 TextureOpData;
-};
-static_assert(std::has_unique_object_representations_v<FPreshaderParameterPayload>);
-
-struct FPreshaderParameter : TInstruction<VK_PreshaderParameter, 1>
-{
-	// Argument that points to the source parameter this dynamic parameter depends on.
-	FValue* SourceParameter;
-
-	// Specifies the opcode that needs to be encoded for this parameter. For now, only a small subset of opcodes are supported for material preshader parameters.
-	EPreshader2Opcode Opcode;
-
-	// Index into UMaterialInterface::GetReferencedTextures() pointing to the source parameter's texture.
-	// MIR_TODO remove this dependency.
-	int32 TextureIndex;
-
-	// Payload data that depends on the opcode.
-	FPreshaderParameterPayload Payload;
 };
 
 // The iteration value of a loop: the value at the beginning of the current iteration. It is the InitArg of its FLoop on

@@ -43,6 +43,7 @@
 #include "Materials/Translation/MaterialMIRToHLSL.h"
 #include "Materials/Translation/MaterialModuleData.h"
 #include "Materials/Translation/MaterialTranslatorDDC.h"
+#include "Materials/Translation/MaterialUniforms.h"
 #include "Materials/Translation/SubstrateTranslation.h"
 #include "MaterialShared.h"
 #include "Math/Color.h"
@@ -75,7 +76,7 @@ struct FTranslation
 		, Module(&InModule)
 		, ModuleData(FMaterialModuleData::Get(InModule))
 		, BuildUserData(SharedAllocator)
-		, Frontend(InModule.GetAllocator(), Params.TargetInsights)
+		, Frontend(InModule.GetAllocator(), Params.TargetInsights, ModuleData.UniformSources)
 		, Emitter(InModule)
 	{
 	}
@@ -116,7 +117,7 @@ struct FTranslation
 
 	// True when the material's EMaterialFloatPrecisionMode is MFPM_Half_WithShaderParameters, which makes leaf
 	// parameter values default to half precision unless overridden by explicit user markup.
-	bool bDefaultParametersHalf = false;
+	bool bDefaultUniformsHalf = false;
 };
 
 // Returns the settings the module of Params.Material is generated with: the effective settings of the material and the
@@ -1442,7 +1443,6 @@ static bool CompleteMaterialData(FTranslation& T, const MIR::FModuleAnalysisResu
 {
 
 	T.ModuleData.CompilationOutput.bUsesVertexInterpolator |= Result.bUsesVertexInterpolator;
-	T.ModuleData.ParameterCollections = Result.ParameterCollections;
 	T.ModuleData.CompilationOutput.NumHalfPrecisionMathComponents = Result.NumHalfPrecisionMathComponents;
 	T.ModuleData.CompilationOutput.NumFullPrecisionMathComponents = Result.NumFullPrecisionMathComponents;
 
@@ -1565,7 +1565,7 @@ static TAutoConsoleVariable<int32> CVarMaterialIRDebugDumpLevel(
 	TEXT("1: Dump the material IR instructions to a human-readable textual representation (to '{SavedDir}/Materials/IRDump.txt').\n"),
 	ECVF_RenderThreadSafe);
 
-static void GenerateDebugInsights(FTranslation& T)
+static void GenerateDebugInsights(FTranslation& T, const MIR::FModuleAnalysisResult& Result)
 {
 	if (!T.Params.TargetInsights)
 	{
@@ -1585,7 +1585,11 @@ static void GenerateDebugInsights(FTranslation& T)
 		}
 		ValueOrigins.Add(ValueOrigin.Key, *Description);
 	}
-	T.Params.TargetInsights->IRString = MIR::DebugDumpIR(MaterialName, *T.Module, &T.ModuleData.CompilationOutput.UniformExpressionSet, &ValueOrigins);
+
+	// The uniform expression set holds the complete preshader, with the instructions reading values from textures.
+	MIR::FModuleAnalysisResult DumpedResult = Result;
+	DumpedResult.Preshader = T.ModuleData.CompilationOutput.UniformExpressionSet.GetPreshaderData();
+	T.Params.TargetInsights->IRString = MIR::DebugDumpIR(MaterialName, *T.Module, &DumpedResult, &ValueOrigins, &T.Frontend);
 
 	// Dump the requested debugging information
 	if (CVarMaterialIRDebugDumpLevel.GetValueOnGameThread() >= 1)
@@ -1602,15 +1606,13 @@ static bool AnalyzeMaterialModule(FTranslation& T)
 {
 	FMemMark MemMark { FMemStack::Get() };
 	const UMaterial* Material = T.Params.MaterialInterface->GetMaterial();
-	T.bDefaultParametersHalf = Material && Material->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters;
+	T.bDefaultUniformsHalf = Material && Material->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters;
 
 	const MIR::FModuleAnalyzerSettings Settings{
-		.MaterialInterface = T.Params.MaterialInterface,
-		.UniformExpressionSet = &T.ModuleData.CompilationOutput.UniformExpressionSet,
 		.ShaderPlatform = T.Params.ShaderPlatform,
 		.Frontend = &T.Frontend,
 		.BuildUserData = &T.BuildUserData,
-		.bDefaultParametersHalf = T.bDefaultParametersHalf,
+		.bDefaultUniformsHalf = T.bDefaultUniformsHalf,
 		.NumVertexInterpolatorSlotsPerPage = FMaterialIRToHLSLTranslation::NumVertexInterpolatorSlotsPerPage,
 		.MaxNumVertexInterpolatorPages = FMaterialIRToHLSLTranslation::MaxNumVertexInterpolatorPages,
 		.MaxLoopIterations = (int32)FShaderPlatformConfig::GetMaxMaterialLoopIterations(T.Params.ShaderPlatform),
@@ -1621,6 +1623,8 @@ static bool AnalyzeMaterialModule(FTranslation& T)
 	{
 		return false;
 	}
+
+	RegisterMaterialUniforms(*T.Module, Result, T.Frontend);
 
 	CheckRootOutputs(T);
 	if (!T.Module->IsValid())
@@ -1634,7 +1638,7 @@ static bool AnalyzeMaterialModule(FTranslation& T)
 	}
 
 	RecordPreshaderLayout(T, Result);
-	GenerateDebugInsights(T);
+	GenerateDebugInsights(T, Result);
 	return true;
 }
 
@@ -1787,7 +1791,7 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 	{
 		if (CVarMaterialIREnableDumpIRGraph.GetValueOnAnyThread())
 		{
-			MIR::DebugDumpIRUseGraph(T.Params.MaterialInterface->GetFullName(), OutModule);
+			MIR::DebugDumpIRUseGraph(T.Params.MaterialInterface->GetFullName(), OutModule, &T.Frontend);
 		}
 	};
 

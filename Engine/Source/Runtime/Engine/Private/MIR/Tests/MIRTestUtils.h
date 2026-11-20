@@ -6,15 +6,13 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Containers/UnrealString.h"
-#include "MaterialShared.h"
 #include "MIR/MIREmitter.h"
 #include "MIR/MIRExtern.h"
 #include "MIR/MIRModule.h"
+#include "MIR/MIRModuleAnalyzer.h"
 #include "MIR/MIRTypes.h"
 #include "RHIShaderPlatform.h"
 #include "Templates/Function.h"
-
-class UMaterialInterface;
 
 // Helpers shared by the tests of the MIR core.
 namespace UE::MIRTests
@@ -47,6 +45,15 @@ namespace UE::MIRTests
 		// Returns the input FTestInputExtern emits.
 		MIR::FValueRef TestInput() { return Extern<FTestInputExtern>({}); }
 
+		// Returns the primitive uniform of the given name, declared on first use with DefaultConstant as its default value.
+		MIR::FValueRef NamedPrimitiveUniform(FName Name, MIR::FValueRef DefaultConstant);
+
+		// Returns the texture uniform of the given name, declared on first use bound to Texture.
+		MIR::FValueRef TextureUniform(FName Name, UTexture* Texture, MIR::FType Type);
+
+		// Returns the default value of a named primitive uniform.
+		static const MIR::FValue* GetUniformDefault(const MIR::FModule& Module, const MIR::FPrimitiveUniform* Uniform);
+
 		// Outputs each value as "<Name><Index>" from the entry point of the given stage, skipping null ones.
 		void Outputs(FStringView Name, TConstArrayView<MIR::FValueRef> Values, MIR::EStage Stage = MIR::Stage_Pixel);
 
@@ -70,13 +77,13 @@ namespace UE::MIRTests
 		// The shader platform the module is analyzed for.
 		const EShaderPlatform ShaderPlatform;
 
-		// Optional settings, read by Build. The analysis resolves the textures uniforms refer to through MaterialInterface,
-		// which must reference them.
-		UMaterialInterface* MaterialInterface = nullptr;
-		bool bDefaultParametersHalf = false;
+		// Optional setting, read by Build.
+		bool bDefaultUniformsHalf = false;
 
 		MIR::FModule Module;
-		FUniformExpressionSet UniformExpressionSet;
+
+		// What the analysis of the module produced.
+		MIR::FModuleAnalysisResult AnalysisResult;
 
 		// The messages of the errors the module reported.
 		TArray<FString> Errors;

@@ -2699,12 +2699,18 @@ struct FTextureStreamingMarkup
 	}
 };
 
-static FValueRef BuildTextureSample(FMaterialEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef Texture, EMaterialValueType TextureType, FValueRef TexCoords, bool bAutomaticViewMipBias)
+// SamplerType is the sampler type to read Texture with, SAMPLERTYPE_MAX to read it with the one it was declared with.
+static FValueRef BuildTextureSample(FMaterialEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef Texture, EMaterialSamplerType SamplerType, EMaterialValueType TextureType, FValueRef TexCoords, bool bAutomaticViewMipBias)
 {
 	// Compatibility mode: no texture or coordinates value gives no value, like legacy INDEX_NONE.
 	if (!Texture || !TexCoords)
 	{
 		return {};
+	}
+
+	if (SamplerType == SAMPLERTYPE_MAX)
+	{
+		SamplerType = Em.GetTextureSamplerType(Texture);
 	}
 
 	// Compatibility mode skips this check in FMaterialEmitter::TextureUniform, so verify at the sample like legacy does.
@@ -2714,7 +2720,7 @@ static FValueRef BuildTextureSample(FMaterialEmitter& Em, UMaterialExpressionTex
 		MIR::FTextureUniform const* TextureUniform = Uniform ? Uniform->GetTextureUniform() : nullptr;
 		UTexture const* SampledTexture = TextureUniform ? Cast<UTexture>(TextureUniform->Texture) : nullptr;
 		FString SamplerTypeError;
-		if (SampledTexture && !MaterialExpressionUtils::VerifySamplerType(Em.GetShaderPlatform(), Em.GetTargetPlatform(), SampledTexture, TextureUniform->SamplerType, SamplerTypeError))
+		if (SampledTexture && !MaterialExpressionUtils::VerifySamplerType(Em.GetShaderPlatform(), Em.GetTargetPlatform(), SampledTexture, SamplerType, SamplerTypeError))
 		{
 			return Em.Errorf(TEXT("%s"), *SamplerTypeError);
 		}
@@ -2723,6 +2729,7 @@ static FValueRef BuildTextureSample(FMaterialEmitter& Em, UMaterialExpressionTex
 	const MIR::EPrecisionFlags PrecisionFlags = GetPrecisionFlags(Expr->Precision);
 
 	MIR::FTextureSampleAttributes Attrs{ PrecisionFlags, Expr->SamplerSource };
+	Attrs.SamplerType = SamplerType;
 	if (!FMaterialEmitter::GetTextureObject(Texture))
 	{
 		// Textures with no backing UObject (e.g. FExtern-produced, collection-derived) have no asset-bound
@@ -2804,8 +2811,10 @@ static FValueRef BuildTextureSample(FMaterialEmitter& Em, UMaterialExpressionTex
 }
 
 // bLegacyIgnoresTextureObject: the legacy expression only uses the Texture property, so an empty TextureObject pin falls back to it.
-static FValueRef BuildTextureValue(FMaterialEmitter& Em, UMaterialExpressionTextureSample* Expr, bool bLegacyIgnoresTextureObject = false)
+// OutSamplerType receives the sampler type to read the texture with, SAMPLERTYPE_MAX for the one it was declared with.
+static FValueRef BuildTextureValue(FMaterialEmitter& Em, UMaterialExpressionTextureSample* Expr, EMaterialSamplerType& OutSamplerType, bool bLegacyIgnoresTextureObject = false)
 {
+	OutSamplerType = SAMPLERTYPE_MAX;
 	FValueRef TextureValue = Em.TryInput(&Expr->TextureObject);
 	if (!TextureValue)
 	{
@@ -2822,11 +2831,12 @@ static FValueRef BuildTextureValue(FMaterialEmitter& Em, UMaterialExpressionText
 
 		// Non-parameter texture reference: emit a nameless uniform (NAME_None) so material instance overrides don't bind to it.
 		TextureValue = Em.TextureUniform(NAME_None, Expr->Texture.Get(), Expr->SamplerType);
+		OutSamplerType = Expr->SamplerType;
 	}
 	return TextureValue;
 }
 
-static void BuildTextureSampleExpression(FMaterialEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef Texture, EMaterialValueType TextureType, bool bMarkPotentiallyManipulateTexCoords = false)
+static void BuildTextureSampleExpression(FMaterialEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef Texture, EMaterialSamplerType SamplerType, EMaterialValueType TextureType, bool bMarkPotentiallyManipulateTexCoords = false)
 {
 	FValueRef TexCoords = Em.TryInput(&Expr->Coordinates);
 	if (TexCoords)
@@ -2858,7 +2868,7 @@ static void BuildTextureSampleExpression(FMaterialEmitter& Em, UMaterialExpressi
 		UE_MIR_CHECK(Em, Em.ToConstantBool(Em.CompileWithDefaultBool(&Expr->AutomaticViewMipBiasValue, Expr->AutomaticViewMipBias), bAutomaticViewMipBias));
 	}
 
-	FValueRef TextureRead = BuildTextureSample(Em, Expr, Texture, TextureType, TexCoords, bAutomaticViewMipBias);
+	FValueRef TextureRead = BuildTextureSample(Em, Expr, Texture, SamplerType, TextureType, TexCoords, bAutomaticViewMipBias);
 
 	// Outputs 0-4 are masked views of TextureRead. Register the unmasked source so the Compatibility mode can honor legacy connection-mask form.
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -2875,6 +2885,7 @@ static void BuildTextureSampleExpression(FMaterialEmitter& Em, UMaterialExpressi
 
 void UMaterialExpressionTextureSample::Build(FMaterialEmitter& Em)
 {
+	EMaterialSamplerType ReadSamplerType = SAMPLERTYPE_MAX;
 	FValueRef TextureValue = Em.TryInput(&TextureObject);
 	if (!TextureValue)
 	{
@@ -2891,6 +2902,7 @@ void UMaterialExpressionTextureSample::Build(FMaterialEmitter& Em)
 
 		// Non-parameter texture reference: emit a nameless uniform (NAME_None) so material instance overrides don't bind to it.
 		TextureValue = Em.TextureUniform(NAME_None, Texture.Get(), SamplerType);
+		ReadSamplerType = SamplerType;
 	}
 
 	UE_MIR_CHECK(Em, TextureValue);
@@ -2903,10 +2915,10 @@ void UMaterialExpressionTextureSample::Build(FMaterialEmitter& Em)
 		UE_MIR_ERROR(Em, TEXT("Missing texture object from input"));
 	}
 
-	BuildTextureSampleExpression(Em, this, TextureValue, TextureType);
+	BuildTextureSampleExpression(Em, this, TextureValue, ReadSamplerType, TextureType);
 }
 
-static void EmitParticleSubUV(FMaterialEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef TextureValue, bool bBlend, FValueRef DummyDependency)
+static void EmitParticleSubUV(FMaterialEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef TextureValue, EMaterialSamplerType SamplerType, bool bBlend, FValueRef DummyDependency)
 {
 	EMaterialValueType TextureType = FMaterialEmitter::GetTextureMaterialValueType(FMaterialEmitter::GetTextureObject(TextureValue));
 
@@ -2921,12 +2933,12 @@ static void EmitParticleSubUV(FMaterialEmitter& Em, UMaterialExpressionTextureSa
 		? Em.ParticleSubUVCoords0(DummyDependency)
 		: Em.ParticleSubUVCoords0();
 	
-	FValueRef Sample0 = BuildTextureSample(Em, Expr, TextureValue, TextureType, TexCoords0, bAutomaticViewMipBias);
+	FValueRef Sample0 = BuildTextureSample(Em, Expr, TextureValue, SamplerType, TextureType, TexCoords0, bAutomaticViewMipBias);
 
 	if (bBlend)
 	{
 		FValueRef TexCoords1 = Em.ParticleSubUVCoords1();
-		FValueRef Sample1 = BuildTextureSample(Em, Expr, TextureValue, TextureType, TexCoords1, bAutomaticViewMipBias);
+		FValueRef Sample1 = BuildTextureSample(Em, Expr, TextureValue, SamplerType, TextureType, TexCoords1, bAutomaticViewMipBias);
 
 		FValueRef SubImageLerp = Em.ParticleSubUVLerp();
 
@@ -2945,14 +2957,15 @@ static void EmitParticleSubUV(FMaterialEmitter& Em, UMaterialExpressionTextureSa
 // Inherits from UMaterialExpressionTextureSample, but uses different particle specific UVs, and optionally supports blending two different texture samples.
 void UMaterialExpressionParticleSubUV::Build(FMaterialEmitter& Em)
 {
-	FValueRef TextureValue = BuildTextureValue(Em, this);
+	EMaterialSamplerType ReadSamplerType;
+	FValueRef TextureValue = BuildTextureValue(Em, this, ReadSamplerType);
 	UE_MIR_CHECK(Em, TextureValue);
 	if (!TextureValue)
 	{
 		return;
 	}
 
-	EmitParticleSubUV(Em, this, TextureValue, bBlend, {});
+	EmitParticleSubUV(Em, this, TextureValue, ReadSamplerType, bBlend, {});
 }
 
 // Similar to above, but texture comes from a parameter, rather than a local or object texture reference.
@@ -2975,7 +2988,7 @@ void UMaterialExpressionTextureSampleParameterSubUV::Build(FMaterialEmitter& Em)
 	// the use of the first texture slot
 	FValueRef DummyDependency = Em.TexCoord(0);
 
-	EmitParticleSubUV(Em, this, ParameterValue, bBlend, DummyDependency);
+	EmitParticleSubUV(Em, this, ParameterValue, SamplerType, bBlend, DummyDependency);
 }
 
 // Inherits from UMaterialExpressionTextureSample, but does extra math on the sample afterwards.  Note that this was an HLSL utility function in the
@@ -2992,13 +3005,14 @@ void UMaterialExpressionAntialiasedTextureMask::Build(FMaterialEmitter& Em)
 
 	FValueRef TexCoords = Em.InputDefault(&Coordinates, [&Em, this] { return Em.TexCoord(ConstCoordinate); });
 
-	FValueRef TextureValue = BuildTextureValue(Em, this, /*bLegacyIgnoresTextureObject=*/ true);
+	EMaterialSamplerType ReadSamplerType;
+	FValueRef TextureValue = BuildTextureValue(Em, this, ReadSamplerType, /*bLegacyIgnoresTextureObject=*/ true);
 	UE_MIR_CHECK(Em, TextureValue);
 	if (!TexCoords)
 	{
 		return;
 	}
-	FValueRef Sample1 = BuildTextureSample(Em, this, TextureValue, MCT_Texture2D, TexCoords, /*bAutomaticViewMipBias=*/ false);
+	FValueRef Sample1 = BuildTextureSample(Em, this, TextureValue, ReadSamplerType, MCT_Texture2D, TexCoords, /*bAutomaticViewMipBias=*/ false);
 
 	FValueRef ThresholdConst = Em.ConstantFloat(Threshold);
 
@@ -3027,7 +3041,7 @@ static void BuildTextureSampleParameter(FMaterialEmitter& Em, UMaterialExpressio
 	FValueRef ParameterValue = Em.TextureUniform(Expr->GetParameterName(), TextureToUse, Expr->SamplerType);
 	UE_MIR_CHECK(Em, ParameterValue);
 
-	BuildTextureSampleExpression(Em, Expr, ParameterValue, Expr->Texture->GetMaterialType(), /*bMarkPotentiallyManipulateTexCoords=*/true);
+	BuildTextureSampleExpression(Em, Expr, ParameterValue, Expr->SamplerType, Expr->Texture->GetMaterialType(), /*bMarkPotentiallyManipulateTexCoords=*/true);
 }
 
 void UMaterialExpressionTextureSampleParameter::Build(FMaterialEmitter& Em)
@@ -3222,7 +3236,7 @@ void UMaterialExpressionTextureProperty::Build(FMaterialEmitter& Em)
 	const EMaterialValueType TextureType = FMaterialEmitter::GetTextureMaterialValueType(SourceParameterTexture);
 	const EMaterialValueType PropertyType = UE::MaterialTranslatorUtils::GetTexturePropertyValueType(TextureType);
 
-	Em.Output(0, Em.PreshaderParameter(
+	Em.Output(0, Em.TextureValueUniform(
 		Em.TypeFromMaterialValue(PropertyType),
 		PreshaderOpcode,
 		Em.EmitTextureUniformValue(TextureValue)));
@@ -3347,7 +3361,7 @@ void UMaterialExpressionCurveAtlasRowParameter::Build(FMaterialEmitter& Em)
 	FValueRef AtlasTexture = Em.TextureUniform(NAME_None, Atlas, SAMPLERTYPE_LinearColor);
 
 	// Query texture size.
-	FValueRef AtlasSize   = Em.PreshaderParameter(MIR::FType::MakeFloatVector(2), EPreshader2Opcode::TextureSize, Em.EmitTextureUniformValue(AtlasTexture));
+	FValueRef AtlasSize   = Em.TextureValueUniform(MIR::FType::MakeFloatVector(2), EPreshader2Opcode::TextureSize, Em.EmitTextureUniformValue(AtlasTexture));
 	FValueRef AtlasWidth  = Em.Subscript(AtlasSize, 0);
 	FValueRef AtlasHeight = Em.Subscript(AtlasSize, 1);
 
@@ -3516,7 +3530,7 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(FMaterialEmitter& Em)
 	for (int32 UniformIndex = 0; UniformIndex < ERuntimeVirtualTextureShaderUniform_Count; ++UniformIndex)
 	{
 		const UE::Shader::EValueType UniformType = URuntimeVirtualTexture::GetUniformParameterType(UniformIndex);
-		Uniforms[UniformIndex] = Em.PreshaderParameter(MIR::FType::FromShaderType(UniformType), EPreshader2Opcode::RuntimeVirtualTextureUniform, FMaterialEmitter::GetTextureUniformValue(TextureObjects[0]), MIR::FPreshaderParameterPayload{ .TextureOpData = UniformIndex }, /* bEncodeDoubleAsLWC */ true);
+		Uniforms[UniformIndex] = Em.TextureValueUniform(MIR::FType::FromShaderType(UniformType), EPreshader2Opcode::RuntimeVirtualTextureUniform, FMaterialEmitter::GetTextureUniformValue(TextureObjects[0]), UniformIndex);
 	}
 
 	// Compile the coordinates
@@ -3892,8 +3906,9 @@ static FValueRef EmitSparseVolumeTextureReadExtern(FMaterialEmitter& Em, FValueR
 		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
 		{
 			MIR::FTextureUniform const* SVTUniform = Printer.Arg(0)->As<MIR::FTextureUniform>();
-			check(SVTUniform && SVTUniform->Type.IsSparseVolumeTexture() && SVTUniform->Analysis_UniformIndex != INDEX_NONE);
-			const int32 N = SVTUniform->Analysis_UniformIndex;
+			check(SVTUniform && SVTUniform->Type.IsSparseVolumeTexture());
+			const int32 N = FMaterialModuleData::Get(*Printer.Module).UniformSources.GetUniformIndex(SVTUniform);
+			check(N != INDEX_NONE);
 			const TCHAR* UBName = GetMaterialUBName(Printer.Stage);
 
 			const FStringView PageTableFn = bIsSecondMip ? TEXTVIEW("SparseVolumeTextureSamplePageTableSecondMipWrapper") : TEXTVIEW("SparseVolumeTextureSamplePageTable");
@@ -3942,8 +3957,9 @@ static FValueRef EmitSparseVolumeTextureReadExtern(FMaterialEmitter& Em, FValueR
 		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
 		{
 			MIR::FTextureUniform const* SVTUniform = Printer.Arg(0)->As<MIR::FTextureUniform>();
-			check(SVTUniform && SVTUniform->Type.IsSparseVolumeTexture() && SVTUniform->Analysis_UniformIndex != INDEX_NONE);
-			const int32 N = SVTUniform->Analysis_UniformIndex;
+			check(SVTUniform && SVTUniform->Type.IsSparseVolumeTexture());
+			const int32 N = FMaterialModuleData::Get(*Printer.Module).UniformSources.GetUniformIndex(SVTUniform);
+			check(N != INDEX_NONE);
 			const TCHAR* UBName = GetMaterialUBName(Printer.Stage);
 
 			const FStringView Fn = bIsSecondMip ? TEXTVIEW("SparseVolumeTextureSamplePhysicalTileDataSecondMipWrapper") : TEXTVIEW("SparseVolumeTextureSamplePhysicalTileData");
@@ -6668,11 +6684,6 @@ void UMaterialExpressionBlend::Build(FMaterialEmitter& Em)
 	Em.Output(0, Result);
 }
 
-static FValueRef EmitParameterCollectionVectorExtern(FMaterialEmitter& Em, MIR::FValueRef CollectionValue, int32 ParameterIndex)
-{
-	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float4, TEXT("MaterialCollection$0.Vectors[$1]") }, CollectionValue, Em.ConstantInt(ParameterIndex));
-}
-
 // Returns null on success, otherwise the error value for the caller to flow.
 static FValueRef GetExpressionCollectionParameter(FMaterialEmitter& Em, UMaterialParameterCollection* Collection, FName ParameterName, const FGuid& ParameterId, int32& OutParamIndex, int32& OutComponentIndex)
 {
@@ -6716,7 +6727,7 @@ void UMaterialExpressionCollectionParameter::Build(FMaterialEmitter& Em)
 		}
 	}
 
-	FValueRef Result = EmitParameterCollectionVectorExtern(Em, Em.MaterialParameterCollection(Collection), ParameterIndex);
+	FValueRef Result = Em.ParameterCollectionVector(Collection, ParameterIndex);
 	if (ComponentIndex != INDEX_NONE)
 	{
 		Result = Em.Subscript(Result, ComponentIndex % 4);
@@ -6777,12 +6788,11 @@ void UMaterialExpressionCollectionTransform::Build(FMaterialEmitter& Em)
 		NumVectors = 5;
 	}
 
-	FValueRef CollectionValue = Em.MaterialParameterCollection(Collection);
 	TArray<FValueRef, TFixedAllocator<5>> CollectionParameters;
 
 	for (int32 i = 0; i < NumVectors; i++)
 	{
-		CollectionParameters.Add(EmitParameterCollectionVectorExtern(Em, CollectionValue, ParameterIndex + i));
+		CollectionParameters.Add(Em.ParameterCollectionVector(Collection, ParameterIndex + i));
 	}
 
 	MIR::FValueRef Result;

@@ -6,15 +6,10 @@
 
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
-#include "Materials/Material.h"
-#include "Materials/MaterialExpressionTextureObject.h"
-#include "Materials/MaterialParameters.h"
 #include "MIR/MIREmitter.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRValues.h"
 #include "MIR/Tests/MIRTestUtils.h"
-#include "UObject/Package.h"
-#include "UObject/StrongObjectPtr.h"
 
 // These tests build loops with the core emitter, analyze them, and run the resulting linked instruction lists through a
 // small interpreter that follows HLSL scoping rules: a value can only be read after it is evaluated and while the block
@@ -156,7 +151,7 @@ namespace UE::MIRLoopTests
 
 			if (const MIR::FPrimitiveUniform* Uniform = Value->As<MIR::FPrimitiveUniform>())
 			{
-				return Read(Uniform->DefaultConstant);
+				return Read(FTestEmitter::GetUniformDefault(Module, Uniform));
 			}
 
 			// Preshader and constant instructions don't depend on anything the GPU evaluates, so evaluate them on the spot.
@@ -436,13 +431,11 @@ namespace UE::MIRLoopTests
 	};
 
 	// Builds a module whose pixel entry point only outputs the value Build returns, analyzes it, and runs the entry point.
-	// TextureMaterial references the texture the texture cases sample.
-	static FResult Run(UMaterialInterface& TextureMaterial, bool bCompatibilityMode, const FBuildFunction& Build)
+	static FResult Run(bool bCompatibilityMode, const FBuildFunction& Build)
 	{
 		FResult Result;
 
 		FTestModule Test;
-		Test.MaterialInterface = &TextureMaterial;
 		int32 EntryPointIndex = INDEX_NONE;
 		const bool bSucceeded = Test.Build(bCompatibilityMode, [&Build, &EntryPointIndex](FTestEmitter& Em)
 		{
@@ -557,7 +550,7 @@ namespace UE::MIRLoopTests
 	// The red channel of the test texture, referenced by the test material, sampled with an automatic or the given mip level.
 	static FValueRef SampleTestTexture(FTestEmitter& Em, FValueRef TexCoord, FValueRef MipLevel = {})
 	{
-		const FValueRef Texture = Em.TextureUniform(TEXT("LoopTestTexture"), GEngine->DefaultTexture, MIR::FType::MakeTexture2D(), SAMPLERTYPE_Color);
+		const FValueRef Texture = Em.TextureUniform(TEXT("LoopTestTexture"), GEngine->DefaultTexture, MIR::FType::MakeTexture2D());
 		const FValueRef Sample = MipLevel.IsValid()
 			? Em.TextureSampleLevel(Texture, TexCoord, MipLevel, false, {})
 			: Em.TextureSample(Texture, TexCoord, false, {});
@@ -1317,10 +1310,10 @@ namespace UE::MIRLoopTests
 		return Cases;
 	}
 
-	static void RunTestCase(FAutomationTestBase& Test, UMaterialInterface& TextureMaterial, bool bCompatibilityMode, const FTestCase& Case)
+	static void RunTestCase(FAutomationTestBase& Test, bool bCompatibilityMode, const FTestCase& Case)
 	{
 		const FString Context = FString::Printf(TEXT("[%s, %s]"), Case.Name, bCompatibilityMode ? TEXT("Compatibility") : TEXT("Strict"));
-		const FResult Result = Run(TextureMaterial, bCompatibilityMode, Case.Build);
+		const FResult Result = Run(bCompatibilityMode, Case.Build);
 
 		if (Case.ExpectedError)
 		{
@@ -1395,19 +1388,11 @@ bool FMIRLoopTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::MIRLoopTests;
 
-	// The analysis resolves the texture the texture cases sample through a material referencing it.
-	// MIR_TODO: remove once texture uniforms no longer depend on the material.
-	TStrongObjectPtr<UMaterial> TextureMaterial(NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient));
-	UMaterialExpressionTextureObject* TextureObject = NewObject<UMaterialExpressionTextureObject>(TextureMaterial.Get());
-	TextureObject->Texture = GEngine->DefaultTexture;
-	TextureMaterial->GetExpressionCollection().AddExpression(TextureObject);
-	TextureMaterial->UpdateCachedExpressionData();
-
 	for (const FTestCase& Case : MakeTestCases())
 	{
 		for (const bool bCompatibilityMode : { true, false })
 		{
-			RunTestCase(*this, *TextureMaterial, bCompatibilityMode, Case);
+			RunTestCase(*this, bCompatibilityMode, Case);
 		}
 	}
 	return true;

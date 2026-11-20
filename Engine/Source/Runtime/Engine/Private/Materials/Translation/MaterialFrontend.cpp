@@ -6,6 +6,7 @@
 #if WITH_EDITOR
 
 #include "Materials/Translation/MaterialGraph.h"
+#include "Materials/Translation/MaterialUniforms.h"
 #include "Materials/Translation/Utility.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRTypes.h"
@@ -55,9 +56,10 @@ const FMaterialInsights::FValueOriginInsight* FMaterialFrontend::InternOriginIns
 	return Node;
 }
 
-FMaterialFrontend::FMaterialFrontend(FMemStackBase& InSourceAllocator, FMaterialInsights* InInsights)
+FMaterialFrontend::FMaterialFrontend(FMemStackBase& InSourceAllocator, FMaterialInsights* InInsights, const FMaterialUniformSources& InUniformSources)
 	: Insights(InInsights)
 	, SourceAllocator(InSourceAllocator)
+	, UniformSources(InUniformSources)
 {
 	// ConnectionInsightsData runs parallel to the connection insights.
 	checkf(!Insights || Insights->ConnectionInsights.IsEmpty(), TEXT("Material insights must be empty when a translation starts."));
@@ -115,6 +117,12 @@ FString FMaterialFrontend::GetInputName(const MIR::FValueSource* Source, const v
 	return MaterialSource ? SlowFindInputName(MaterialSource->Expression, static_cast<const FExpressionInput*>(Input)).ToString() : FString();
 }
 
+FString FMaterialFrontend::GetUniformName(const MIR::FValue* Uniform) const
+{
+	const FMaterialUniformSource* Source = UniformSources.FindSource(Uniform);
+	return Source && !Source->ParameterInfo.Name.IsNone() ? Source->ParameterInfo.Name.ToString() : FString();
+}
+
 void FMaterialFrontend::OnValueEmitted(const MIR::FValue* Value, const MIR::FValueSource* Source)
 {
 	// Keep the first expression a value is emitted for. Values the translator synthesizes at root (e.g. the default material
@@ -139,7 +147,7 @@ void FMaterialFrontend::OnOperatorScalarized(const MIR::FValue* VectorResult, co
 	}
 }
 
-void FMaterialFrontend::OnUniformParameterAllocated(const MIR::FPrimitiveUniform* Uniform, int32 ComponentOffset, MIR::FPrimitive Primitive)
+void FMaterialFrontend::OnUniformParameterAllocated(FName ParameterName, int32 ComponentOffset, MIR::EScalarKind ScalarKind, int32 NumComponents)
 {
 	if (!Insights)
 	{
@@ -147,10 +155,10 @@ void FMaterialFrontend::OnUniformParameterAllocated(const MIR::FPrimitiveUniform
 	}
 
 	FMaterialInsights::FUniformParameterAllocationInsight ParamInsight;
-	ParamInsight.ComponentsCount = Primitive.NumComponents();
-	ParamInsight.ParameterName = FName(Uniform->Name);
+	ParamInsight.ComponentsCount = NumComponents;
+	ParamInsight.ParameterName = ParameterName;
 
-	if (Primitive.IsBoolean())
+	if (ScalarKind == MIR::EScalarKind::Boolean)
 	{
 		// Bool offsets are bit-packed: component_slot * 32 + bit_position.
 		uint32 ComponentSlot = ComponentOffset / 32;
@@ -164,7 +172,7 @@ void FMaterialFrontend::OnUniformParameterAllocated(const MIR::FPrimitiveUniform
 		ParamInsight.BufferSlotIndex = ComponentOffset / 4;
 		ParamInsight.BufferSlotOffset = ComponentOffset % 4;
 
-		switch (Primitive.ScalarKind)
+		switch (ScalarKind)
 		{
 			case MIR::EScalarKind::Integer: ParamInsight.ComponentType = FMaterialInsights::FUniformBufferSlotComponentType::CT_Int; break;
 			case MIR::EScalarKind::Float:   ParamInsight.ComponentType = FMaterialInsights::FUniformBufferSlotComponentType::CT_Float; break;

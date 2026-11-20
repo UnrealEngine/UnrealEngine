@@ -7,7 +7,6 @@
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
 #include "HAL/IConsoleManager.h"
-#include "Materials/MaterialParameters.h"
 #include "MIR/MIREmitter.h"
 #include "MIR/MIRExtern.h"
 #include "MIR/MIRModule.h"
@@ -341,7 +340,7 @@ bool FMIRTupleErrorsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Poison element"), Em.Tuple(Values.A, Em.Subscript(Tuple, 5)).IsPoison());
 
 	// Texture gradients are spelled in the generated code, where tuples have no type.
-	const FValueRef Texture = Em.TextureUniform(TEXT("TupleTestTexture"), GEngine->DefaultTexture, FType::MakeTexture2D(), SAMPLERTYPE_Color);
+	const FValueRef Texture = Em.TextureUniform(TEXT("TupleTestTexture"), GEngine->DefaultTexture, FType::MakeTexture2D());
 	TestTrue(TEXT("Primitive texture gradients"), Em.TextureSampleGrad(Texture, Values.UV, Values.A, Values.C, false, {}).IsNotPoison());
 	TestTrue(TEXT("Tuple as a texture gradient"), Em.TextureSampleGrad(Texture, Values.UV, Tuple, Values.C, false, {}).IsPoison());
 
@@ -886,11 +885,10 @@ bool FMIRTuplePreshaderTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	// Evaluate the preshader with the parameter defaults and read back the element.
-	const FUniformExpressionSet& UniformExpressionSet = Test.UniformExpressionSet;
-	const UE::Shader::FPreshaderData& PreshaderData = UniformExpressionSet.GetPreshaderData();
+	// Evaluate the preshader with the uniform values and read back the element.
+	const UE::Shader::FPreshaderData& PreshaderData = Test.AnalysisResult.Preshader;
 	TArray<float> Buffer;
-	Buffer.Init(-1.0f, (UniformExpressionSet.GetUniformBufferSize() + PreshaderData.Preshader2TemporarySize) * 4);
+	Buffer.Init(-1.0f, (Test.AnalysisResult.NumPreshaderFloat4s + PreshaderData.Preshader2TemporarySize) * 4);
 	for (int32 Index = 0; Index < UniformParameters.Num(); ++Index)
 	{
 		if (UniformParameters[Index]->Analysis_PreshaderOffset)

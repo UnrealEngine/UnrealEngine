@@ -3,13 +3,13 @@
 #include "MIR/MIRDebug.h"
 #include "MIR/MIRCommon.h"
 #include "MIR/MIRModule.h"
+#include "MIR/MIRModuleAnalyzer.h"
 #include "MIR/MIRValues.h"
 #include "MIR/MIRTypes.h"
 #include "Misc/DateTime.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "Engine/Texture.h"
-#include "MaterialShared.h" // MIR_TODO: FUniformExpressionSet, until uniform registration is decoupled from it
 #include "Materials/StringTemplate.h" // @todo: StringTemplate.h is a generic utility and should be moved out of Materials
 #include "Shader/Preshader2.h"
 
@@ -102,9 +102,21 @@ static void AppendHtmlEscaped(FString& Out, FStringView Str)
 	}
 }
 
-// Builds the inline identifier shown inside a value's box (operator op, constant value, parameter
+static FString BuildUniformId(uint32 Id)
+{
+	return FString::Printf(TEXT("#%u"), Id);
+}
+
+// Returns the name the frontend gives the uniform, "#Id" when it gives none.
+static FString BuildUniformName(const FValue* Uniform, uint32 Id, const IFrontend* Frontend)
+{
+	FString Name = Frontend ? Frontend->GetUniformName(Uniform) : FString();
+	return Name.IsEmpty() ? BuildUniformId(Id) : Name;
+}
+
+// Builds the inline identifier shown inside a value's box (operator op, constant value, uniform
 // name, output property, subscript index, etc.). Empty when the value has no meaningful identifier.
-static FString BuildValueName(const FValue* Value)
+static FString BuildValueName(const FValue* Value, const IFrontend* Frontend)
 {
 	FString Result;
 	if (const FConstant* C = Value->As<FConstant>())
@@ -159,11 +171,11 @@ static FString BuildValueName(const FValue* Value)
 	}
 	else if (const FPrimitiveUniform* PU = Value->As<FPrimitiveUniform>())
 	{
-		Result = PU->Name.ToString();
+		Result = BuildUniformName(PU, PU->Id, Frontend);
 	}
 	else if (const FTextureUniform* TU = Value->As<FTextureUniform>())
 	{
-		Result = TU->Name.ToString();
+		Result = BuildUniformName(TU, TU->Id, Frontend);
 	}
 	return Result;
 }
@@ -329,6 +341,9 @@ struct FDebugDumpIRUseGraphState
 	const MIR::FModule* Module = nullptr;
 	FStringView MaterialName;
 
+	// Frontend naming the uniforms, if any.
+	const IFrontend* Frontend = nullptr;
+
 	// Each FValue gets one node id the first time it is reached.
 	TMap<const FValue*, int32> NodeIds;
 
@@ -484,7 +499,7 @@ struct FDebugDumpIRUseGraphState
 		NodesJson.Appendf(TEXT("{\"data\":{\"id\":\"n%d\",\"label\":\""), Id);
 		AppendJsonEscaped(NodesJson, LexToString(Value->Kind));
 		NodesJson.Append(TEXT("\",\"sub\":\""));
-		AppendJsonEscaped(NodesJson, BuildValueName(Value));
+		AppendJsonEscaped(NodesJson, BuildValueName(Value, Frontend));
 		NodesJson.Append(TEXT("\",\"type\":\""));
 		AppendJsonEscaped(NodesJson, Value->Type.IsPoison() ? FString(TEXT("???")) : Value->Type.GetSpelling());
 		NodesJson.Append(TEXT("\",\"detail\":\""));
@@ -551,11 +566,12 @@ struct FDebugDumpIRUseGraphState
 	}
 };
 
-void DebugDumpIRUseGraph(FStringView MaterialName, const MIR::FModule& Module)
+void DebugDumpIRUseGraph(FStringView MaterialName, const MIR::FModule& Module, const IFrontend* Frontend)
 {
 	FDebugDumpIRUseGraphState State;
 	State.Module = &Module;
 	State.MaterialName = MaterialName;
+	State.Frontend = Frontend;
 	State.Run();
 }
 
@@ -574,8 +590,11 @@ struct FDebugDumpIRState
 	// The module we are printing the IR for.
 	const MIR::FModule* Module{};
 
-	// Uniform expression set to print preshader information from, if any.
-	const FUniformExpressionSet* UniformExpressionSetPtr{};
+	// Analysis of the module to print preshader information from, if any.
+	const FModuleAnalysisResult* AnalysisResult{};
+
+	// Frontend naming the uniforms, if any.
+	const IFrontend* Frontend{};
 
 	// Output string containing the generated result.
 	FString Out{}; 
@@ -797,11 +816,6 @@ struct FDebugDumpIRState
 				Out.Appendf(TEXT(" AddressZ=\"%s\""), *StaticEnum<TextureAddress>()->GetDisplayNameTextByValue(ApplyAddressMode->AddressZ).ToString());
 			}
 		}
-		else if (const FPreshaderParameter* PreshaderParameter = Instr->As<FPreshaderParameter>())
-		{
-			Out.Appendf(TEXT(" TextureIndex=%d"), PreshaderParameter->TextureIndex);
-			Out.Appendf(TEXT(" PreshaderOffset=%d"), PreshaderParameter->Analysis_PreshaderOffset - 1);			// One is added to preshader offsets, so zero can represent none, subtract that here.
-		}
 		else if (const FPartialDerivative* Derivative = Instr->As<FPartialDerivative>())
 		{
 			Out.Append(Derivative->Axis == MIR::EDerivativeAxis::X ? TEXT(" \"ddx\"") : TEXT(" \"ddy\""));
@@ -891,13 +905,13 @@ struct FDebugDumpIRState
 				PreshaderText = TEXT(" Preshader");
 			}
 
-			Out.Appendf(TEXT("[Parameter #%d \"%s\"%s]"), PrimitiveUniform->Analysis_UniformIndex, *PrimitiveUniform->Name.ToString(), PreshaderText);
-			ReferencedUniforms.AddUnique({ PrimitiveUniform->Analysis_UniformIndex, PrimitiveUniform });
+			Out.Appendf(TEXT("[Uniform %s \"%s\"%s]"), *BuildUniformId(PrimitiveUniform->Id), *GetUniformName(PrimitiveUniform), PreshaderText);
+			ReferencedUniforms.AddUnique({ PrimitiveUniform->Id, PrimitiveUniform });
 		}
 		else if (const FTextureUniform* TextureUniform = Value->As<FTextureUniform>())
 		{
-			Out.Appendf(TEXT("[UniformIndex #%d SamplerType=\"%s\"]"), TextureUniform->Analysis_UniformIndex, *StaticEnum<EMaterialSamplerType>()->GetDisplayNameTextByValue(TextureUniform->SamplerType).ToString());
-			ReferencedUniforms.AddUnique({ TextureUniform->Analysis_UniformIndex, TextureUniform });
+			Out.Appendf(TEXT("[Uniform %s \"%s\"]"), *BuildUniformId(TextureUniform->Id), *GetUniformName(TextureUniform));
+			ReferencedUniforms.AddUnique({ TextureUniform->Id, TextureUniform });
 		}
 		else
 		{
@@ -1030,7 +1044,12 @@ struct FDebugDumpIRState
 		}
 	}
 
-	// Prints the parameter recap section.
+	FString GetUniformName(const FValue* Uniform) const
+	{
+		return Frontend ? Frontend->GetUniformName(Uniform) : FString();
+	}
+
+	// Prints the uniform recap section.
 	void DumpReferencedParameters()
 	{
 		if (ReferencedUniforms.IsEmpty())
@@ -1038,7 +1057,7 @@ struct FDebugDumpIRState
 			return;
 		}
 
-		// Dump the list of referenced parameters.
+		// Dump the list of referenced uniforms.
 		ReferencedUniforms.Sort([](const auto& Param1, const auto& Param2)
 		{
 			return (Param1.Value->Analysis_PreshaderOffset != Param2.Value->Analysis_PreshaderOffset)
@@ -1046,7 +1065,7 @@ struct FDebugDumpIRState
 				: Param1.Key < Param2.Key;
 		});
 
-		Out.Append(TEXT("\n; Referenced material parameters\n"));
+		Out.Append(TEXT("\n; Referenced uniforms\n"));
 		for (const auto& ParamPair : ReferencedUniforms)
 		{
 			const FValue* Value = ParamPair.Value;
@@ -1054,9 +1073,9 @@ struct FDebugDumpIRState
 			{
 				AppendUniformLocation(PrimitiveUniform, Out);
 
-				Out.Appendf(TEXT(" = #%d Name=\"%s\" Type=\"%s\" Mask=.%s%s%s%s\n"),
-					PrimitiveUniform->Analysis_UniformIndex,
-					*PrimitiveUniform->Name.ToString(),
+				Out.Appendf(TEXT(" = %s Name=\"%s\" Type=\"%s\" Mask=.%s%s%s%s\n"),
+					*BuildUniformId(PrimitiveUniform->Id),
+					*GetUniformName(PrimitiveUniform),
 					*PrimitiveUniform->Type.GetSpelling(),
 					(PrimitiveUniform->Analysis_ComponentMask & (1 << 0)) ? TEXT("x") : TEXT(""),
 					(PrimitiveUniform->Analysis_ComponentMask & (1 << 1)) ? TEXT("y") : TEXT(""),
@@ -1065,7 +1084,10 @@ struct FDebugDumpIRState
 			}
 			else if (const FTextureUniform* TextureUniform = Value->As<FTextureUniform>())
 			{
-				Out.Appendf(TEXT("#%d = Name=\"%s\" Type=\"%s\"\n"), TextureUniform->Analysis_UniformIndex, *TextureUniform->Name.ToString(), *TextureUniform->Type.GetSpelling());
+				Out.Appendf(TEXT("%s = Name=\"%s\" Type=\"%s\"\n"),
+					*BuildUniformId(TextureUniform->Id),
+					*GetUniformName(TextureUniform),
+					*TextureUniform->Type.GetSpelling());
 			}
 		}
 	}
@@ -1073,64 +1095,68 @@ struct FDebugDumpIRState
 	// Prints summary of where half precision elements are present in the output buffer.
 	void DumpHalfPrecisionSummary()
 	{
-		if (!UniformExpressionSetPtr)
+		if (!AnalysisResult)
 		{
 			return;
 		}
-		const FUniformExpressionSet& UniformExpressionSet = *UniformExpressionSetPtr;
 
-		if (UniformExpressionSet.GetUniformBufferHalfHead() || UniformExpressionSet.GetUniformBufferHalfTail())
+		const int32 HalfHead = AnalysisResult->NumPreshaderHalfHeadFloat4s;
+		const int32 HalfTail = AnalysisResult->NumPreshaderHalfTailFloat4s;
+		if (!HalfHead && !HalfTail)
 		{
-			Out.Append(TEXT("\nHalf precision buffer ranges:  "));
-
-			if (UniformExpressionSet.GetUniformBufferHalfHead())
-			{
-				Out.Appendf(TEXT("[%d-%d]"), 0, UniformExpressionSet.GetUniformBufferHalfHead() - 1);
-				if (UniformExpressionSet.GetUniformBufferHalfTail())
-				{
-					Out.Append(TEXT(", "));
-				}
-			}
-
-			if (UniformExpressionSet.GetUniformBufferHalfTail())
-			{
-				uint32 TailOffset = UniformExpressionSet.GetUniformBufferHalfTailOffset();
-				Out.Appendf(TEXT("[%d-%d]"), TailOffset, TailOffset + UniformExpressionSet.GetUniformBufferHalfTail() - 1);
-			}
-
-			Out.Append(TEXT("\n"));
+			return;
 		}
+
+		Out.Append(TEXT("\nHalf precision buffer ranges:  "));
+
+		if (HalfHead)
+		{
+			Out.Appendf(TEXT("[%d-%d]"), 0, HalfHead - 1);
+			if (HalfTail)
+			{
+				Out.Append(TEXT(", "));
+			}
+		}
+
+		if (HalfTail)
+		{
+			const int32 TailOffset = AnalysisResult->NumPreshaderFloat4s - HalfTail;
+			Out.Appendf(TEXT("[%d-%d]"), TailOffset, TailOffset + HalfTail - 1);
+		}
+
+		Out.Append(TEXT("\n"));
 	}
 
 	// Prints Preshader data
 	void DumpPreshader()
 	{
-		if (!UniformExpressionSetPtr)
+		if (!AnalysisResult)
 		{
 			return;
 		}
-		const UE::Shader::FPreshaderData& PreshaderData = UniformExpressionSetPtr->GetPreshaderData();
+		const UE::Shader::FPreshaderData& PreshaderData = AnalysisResult->Preshader;
 		if (PreshaderData.Data.IsEmpty())
 		{
 			return;
 		}
 
-		TConstArrayView<FMaterialUniformParameterEvaluation> ParameterEvaluations = UniformExpressionSetPtr->UniformParameterEvaluations;
+		// Name the buffer locations of the primitive uniforms for the printer.
 		TArray<UE::Preshader2::FPrintParameterInfo> ParameterInfos;
-
-		ParameterInfos.SetNum(ParameterEvaluations.Num());
-		for (int32 ParameterIndex = 0; ParameterIndex < ParameterEvaluations.Num(); ParameterIndex++)
+		for (const FValue* Value : AnalysisResult->Uniforms)
 		{
-			const FMaterialNumericParameterInfo& NumericParameterInfo = UniformExpressionSetPtr->GetNumericParameter(ParameterEvaluations[ParameterIndex].ParameterIndex);
+			const FPrimitiveUniform* Uniform = Value->As<FPrimitiveUniform>();
+			if (!Uniform)
+			{
+				continue;
+			}
 
-			// Bool parameters are bit-packed, with a bit offset rather than a word offset.
-			const bool bPackedBool = NumericParameterInfo.ParameterType == EMaterialParameterType::StaticSwitch;
-
-			ParameterInfos[ParameterIndex].Name = NumericParameterInfo.ParameterInfo.Name;
-			ParameterInfos[ParameterIndex].Offset = ParameterEvaluations[ParameterIndex].BufferOffset;
-			ParameterInfos[ParameterIndex].ComponentCount = (NumericParameterInfo.ParameterType == EMaterialParameterType::Scalar || bPackedBool) ? 1 : 4;
-			ParameterInfos[ParameterIndex].bDouble = NumericParameterInfo.ParameterType == EMaterialParameterType::DoubleVector;
-			ParameterInfos[ParameterIndex].bPackedBool = bPackedBool;
+			// Bool uniforms are bit-packed, with a bit offset rather than a word offset.
+			UE::Preshader2::FPrintParameterInfo& ParameterInfo = ParameterInfos.AddDefaulted_GetRef();
+			ParameterInfo.Name = FScriptName(FName(*BuildUniformName(Uniform, Uniform->Id, Frontend)));
+			ParameterInfo.Offset = (uint16)(Uniform->Analysis_PreshaderOffset - 1);
+			ParameterInfo.ComponentCount = (uint16)Uniform->Analysis_NumAllocatedComponents();
+			ParameterInfo.bDouble = Uniform->Type.IsDouble();
+			ParameterInfo.bPackedBool = Uniform->Type.IsBoolean();
 		}
 
 		Out.Append(TEXT("\n; Preshader Instructions\n"));
@@ -1188,15 +1214,16 @@ struct FDebugDumpIRState
 
 // Produces the textual IR dump string for the given module: per-entry-point instructions followed
 // by the referenced-parameters / preshader / HLSL-functions / value-origin metadata recaps.
-FString DebugDumpIR(FStringView MaterialName, const MIR::FModule& Module, const FUniformExpressionSet* UniformExpressionSet, const TMultiMap<const FValue*, FStringView>* ValueOrigins)
+FString DebugDumpIR(FStringView ModuleName, const MIR::FModule& Module, const FModuleAnalysisResult* AnalysisResult, const TMultiMap<const FValue*, FStringView>* ValueOrigins, const IFrontend* Frontend)
 {
 	FDebugDumpIRState State{};
 	State.Module = &Module;
-	State.UniformExpressionSetPtr = UniformExpressionSet;
-	State.MaterialName = MaterialName;
+	State.AnalysisResult = AnalysisResult;
+	State.Frontend = Frontend;
+	State.MaterialName = ModuleName;
 	State.ValueOrigins = ValueOrigins;
 	State.Out.Append(TEXT("; Material IR module dump.\n"));
-	State.Out.Appendf(TEXT(";    Material: %.*s\n"), MaterialName.Len(), MaterialName.GetData());
+	State.Out.Appendf(TEXT(";    Material: %.*s\n"), ModuleName.Len(), ModuleName.GetData());
 
 	// Dump the IR instructions in the root block.
 	static const TCHAR* Header = TEXT("; Material \"%s\" translated IR dump\n\n");
@@ -1210,7 +1237,7 @@ FString DebugDumpIR(FStringView MaterialName, const MIR::FModule& Module, const 
 		State.AppendBlock(EntryPoint.RootBlock, 0);
 	}
 
-	// Print referenced material parameters recap if any
+	// Print the referenced uniforms recap if any
 	State.DumpReferencedParameters();
 	State.DumpHalfPrecisionSummary();
 	State.DumpPreshader();

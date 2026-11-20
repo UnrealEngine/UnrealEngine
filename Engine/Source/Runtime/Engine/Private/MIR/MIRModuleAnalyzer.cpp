@@ -16,8 +16,6 @@
 #include "MIR/MIRValues.h"
 #include "MIR/MIRTypes.h"
 #include "MIR/MIRPreshader.h"
-#include "Materials/MaterialInterface.h"
-#include "ParameterCollection.h"
 #include "RenderUtils.h"
 #include "ShaderCompiler.h"
 #include "Shader/Preshader2.h"
@@ -60,72 +58,6 @@ namespace MIR {
 //////////////////////////////////////////////////////////////////////////////////////////
 // Stateless helpers
 //////////////////////////////////////////////////////////////////////////////////////////
-
-// Maps built-in texture types to their material parameter representation.
-static EMaterialTextureParameterType TextureTypeToParameterType(MIR::FType Type)
-{
-	switch (Type.GetKind())
-	{
-		case MIR::ETypeKind::Texture2D: return EMaterialTextureParameterType::Standard2D;
-		case MIR::ETypeKind::Texture2DArray: return EMaterialTextureParameterType::Array2D;
-		case MIR::ETypeKind::TextureCube: return EMaterialTextureParameterType::Cube;
-		case MIR::ETypeKind::TextureCubeArray: return EMaterialTextureParameterType::ArrayCube;
-		case MIR::ETypeKind::Texture3D: return EMaterialTextureParameterType::Volume;
-		case MIR::ETypeKind::SparseVolumeTexture: return EMaterialTextureParameterType::SparseVolume;
-		default: UE_MIR_UNREACHABLE();
-	}
-}
-
-// Maps a MIR analysis stage to the EShaderFrequency mask bit.
-static EShaderFrequencyMask StageToShaderFrequencyMask(MIR::EStage Stage)
-{
-	switch (Stage)
-	{
-		case MIR::EStage::Stage_Vertex:		return static_cast<EShaderFrequencyMask>(1u << SF_Vertex);
-		case MIR::EStage::Stage_Pixel:		return static_cast<EShaderFrequencyMask>(1u << SF_Pixel);
-		case MIR::EStage::Stage_Compute:	return static_cast<EShaderFrequencyMask>(1u << SF_Compute);
-	}
-	checkNoEntry();
-	return static_cast<EShaderFrequencyMask>(0);
-}
-
-static const MIR::FConstant* GetConstantComponent(const MIR::FValue* Constant, int32 Index)
-{
-	if (const MIR::FConstant* Scalar = MIR::As<MIR::FConstant>(Constant))
-	{
-		check(Index == 0);
-		return Scalar;
-	}
-	else if (const MIR::FSubstrateDefaultToonProfileId* ToonScalar = MIR::As<MIR::FSubstrateDefaultToonProfileId>(Constant))
-	{
-		check(Index == 0);
-		return MIR::As<MIR::FConstant>(ToonScalar->DefaultToonProfileId);
-	}
-	else
-	{
-		return MIR::As<MIR::FConstant>(MIR::As<MIR::FComposite>(Constant)->GetComponents()[Index]);
-	}
-}
-
-static UE::Shader::FValue ConstantToShaderValue(const MIR::FValue* Constant)
-{
-	UE::Shader::FValue DefaultShaderValue;
-	DefaultShaderValue.Type = Constant->Type.ToValueType();
-
-	MIR::FPrimitive PrimitiveType = Constant->Type.GetPrimitive();
-	for (int i = 0, NumComponents = PrimitiveType.NumComponents(); i < NumComponents; ++i)
-	{
-		switch (PrimitiveType.ScalarKind)
-		{
-			case MIR::EScalarKind::Boolean: DefaultShaderValue.Component.Add(GetConstantComponent(Constant, i)->Boolean); break;
-			case MIR::EScalarKind::Integer: DefaultShaderValue.Component.Add((int)GetConstantComponent(Constant, i)->Integer); break;
-			case MIR::EScalarKind::Float:   DefaultShaderValue.Component.Add(GetConstantComponent(Constant, i)->Float); break;
-			case MIR::EScalarKind::Double:  DefaultShaderValue.Component.Add(GetConstantComponent(Constant, i)->Double); break;
-		}
-	}
-
-	return DefaultShaderValue;
-}
 
 //////////////////////////////////////////////////////////////////////////////////////////
 // Preshader marking
@@ -274,7 +206,7 @@ static void MarkPreshaderOutFringe(FPreshaderEmitter* Preshader, MIR::FValue* Va
 			UseAsPrimitiveUniform->Analysis_ComponentMask |=
 				Use->Type.IsScalar() ? 1 << 0
 				: ValueAsSubscript   ? 1 << FMath::Clamp(ValueAsSubscript->Index, 0, 3)
-				: 0xf;
+				: (1 << Use->Type.GetPrimitive().NumComponents()) - 1;
 		}
 
 		// Live uses are analyzed before their consumer, so a use not analyzed yet is a dead slot (e.g. an unused
@@ -448,7 +380,7 @@ static bool IsTupleElementRead(const MIR::FValue* Value)
 // by earlier Analyze() calls in dependency order.  Also handles propagation of EPrecisionFlags::Unbounded and
 // EValueFlags::Analysis_BoundedOutput.  bReadsUnboundedTupleElement is whether the value reads an element of a tuple
 // that comes from an Unbounded value, as tuples have no precision of their own (see FLeafComponentState).
-static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParametersHalf, bool bReadsUnboundedTupleElement)
+static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultUniformsHalf, bool bReadsUnboundedTupleElement)
 {
 	// Bools, integers, textures, aggregates and the like carry neither a magnitude that can overflow half nor a half
 	// representation of their own, so they terminate both the Unbounded propagation and the precision inheritance below.
@@ -653,13 +585,6 @@ static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParameters
 	{
 		bResolvedHalf = true;
 	}
-	else if (Value->Kind == MIR::VK_PreshaderParameter)
-	{
-		// Preshader parameters (texture sizes, RVT uniforms, etc.) default to full precision and do not participate
-		// in operand-driven inheritance.  A future option could opt them into consumer-driven demotion, but for now
-		// they're full precision unless explicitly marked.
-		bResolvedHalf = false;
-	}
 	else if (const MIR::FTextureRead* TextureRead = Value->As<MIR::FTextureRead>())
 	{
 		bResolvedHalf = IsLDRSamplerType(TextureRead->SamplerType);
@@ -677,9 +602,9 @@ static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParameters
 	}
 	else
 	{
-		// Parameters default to half if bDefaultParametersHalf is set.
+		// Primitive uniforms default to half if bDefaultUniformsHalf is set.
 		// Other leaves (Builtins, GetVertexInterpolator) stay full unless explicitly marked.
-		bResolvedHalf = (bDefaultParametersHalf && Value->Kind == MIR::VK_PrimitiveUniform);
+		bResolvedHalf = (bDefaultUniformsHalf && Value->Kind == MIR::VK_PrimitiveUniform);
 	}
 
 	if (bResolvedHalf)
@@ -756,8 +681,7 @@ static bool BackwardPass_CanAdjust(const MIR::FValue* Value)
 		case MIR::VK_TextureRead:
 		case MIR::VK_ApplyAddressMode:
 			// GPU-side leaves with implicit precision, or kinds where precision propagation isn't supported.
-			// VK_PreshaderParameter and VK_PrimitiveUniform always have Analysis_PreshaderOffset set, and
-			// will be handled by the condition above.
+			// VK_PrimitiveUniform always has Analysis_PreshaderOffset set, and will be handled by the condition above.
 			return false;
 		default:
 			return true;
@@ -912,12 +836,6 @@ struct MIR::Internal::FModuleAnalyzer
 	// Hooks read this to address per-entry-point linkage (graph properties, num users, blocks, ...).
 	int32 CurrentEntryPointIndex{ INDEX_NONE };
 
-	// Maps default values to their default-value offset, as used in UniformExpressionSet (e.g. UniformExpressionSet.AddDefaultParameterValue() and UniformExpressionSet.FindOrAddNumericParameter()).
-	TMap<UE::Shader::FValue, uint32> UniformPrimitiveDefaultValueOffsets{};
-
-	// Running counter for texture collection type-prefix indices.
-	int32 NextCollectionTypePrefix{ 0 };
-
 	// The owner of the block-scoped value given each bit of FInstructionLinkage::ScopeMask in the entry point being
 	// analyzed, by bit index. A block-scoped value takes the next bit once its owner's priority uses are analyzed, before
 	// the values in the owner's blocks (see FInstruction::GetNumPriorityUses).
@@ -946,63 +864,9 @@ struct MIR::Internal::FModuleAnalyzer
 		Module->AddError(Source, MoveTemp(Message));
 	}
 
-	// Returns the index of the given texture in the material's referenced-textures array.
-	// This is the index the texture streaming markup and FMaterialTextureInfo address textures by.
-	//
-	// TODO: this should *not* rely on MaterialInterface->GetDefaultTextureIdx, as this relies on CachedExpressionData
-	//       which should be removed entirely. Instead, we should determine it here directly.
-	int32 GetTextureReferenceIndex(UObject* TextureObject) const
-	{
-		return Params.MaterialInterface->GetDefaultTextureIdx(TextureObject);
-	}
-
-	int32 RegisterTextureUniform(FName Name, UObject* TextureObject, int32 TextureReferenceIndex, MIR::FType TextureType, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter, int32 LayerIndex = INDEX_NONE, EMaterialSamplerType InSamplerType = SAMPLERTYPE_MAX)
-	{
-		const FMaterialTextureParameterInfo TextureParameterInfo
-		{
-			.ParameterInfo            = { Name, Association, LayerIndex },
-			.TextureIndex             = TextureReferenceIndex,
-			.SamplerSource            = SSM_FromTextureAsset,
-			.bResolvedHalfPrecision   = IsLDRSamplerType(InSamplerType) && !IsHDRTexture(TextureObject),
-		};
-
-		const EMaterialTextureParameterType ParamType = TextureTypeToParameterType(TextureType);
-		return (*Params.UniformExpressionSet).FindOrAddTextureParameter(ParamType, TextureParameterInfo);
-	}
-
-	int32 RegisterTextureExternalUniform(UTexture* TextureObject, int32 TextureReferenceIndex)
-	{
-		// It should not be possible to have nullptr here as we fail before translation
-		check(TextureObject);
-
-		const FMaterialExternalTextureParameterInfo ExternalTextureInfo
-		{
-			.ExternalTextureGuid = TextureObject->GetExternalTextureGuid(),
-			.SourceTextureIndex = TextureReferenceIndex,
-		};
-
-		return (*Params.UniformExpressionSet).FindOrAddExternalTextureParameter(ExternalTextureInfo);
-	}
-
 	void AnalysisError_Analyze(MIR::FAnalysisError* AnalysisError)
 	{
 		Module->AddError(AnalysisError->Source, AnalysisError->Message.ToString(), AnalysisError->ReportIndex);
-	}
-
-	void MaterialParameterCollection_Analyze(MIR::FMaterialParameterCollection* MaterialParameterCollection)
-	{
-		int32 CollectionIndex = Result.ParameterCollections.Find(MaterialParameterCollection->Collection);
-		if (CollectionIndex == INDEX_NONE && Result.ParameterCollections.Num() < MaxNumParameterCollectionsPerMaterial)
-		{
-			CollectionIndex = Result.ParameterCollections.Add(MaterialParameterCollection->Collection);
-		}
-		
-		if (CollectionIndex == INDEX_NONE)
-		{
-			ReportError(MaterialParameterCollection, TEXT("Material references too many MaterialParameterCollections!  A material may only reference 2 different collections."));
-		}
-
-		MaterialParameterCollection->Analysis_CollectionIndex = CollectionIndex;
 	}
 
 	// Adds an output to the given entry point, which must not be analyzed yet.
@@ -1063,179 +927,28 @@ struct MIR::Internal::FModuleAnalyzer
 
 	void PrimitiveUniform_Analyze(MIR::FPrimitiveUniform* PrimitiveUniform)
 	{
-		MIR::FPrimitive PrimitiveType = PrimitiveUniform->Type.GetPrimitive();
-		FUniformExpressionSet& UniformExpressionSet = (*Params.UniformExpressionSet);
-
-		// Declare the default value on the Uniform Expression Set and retrieve its uniform buffer offset.
-		UE::Shader::FValue DefaultShaderValue = ConstantToShaderValue(PrimitiveUniform->DefaultConstant);
-
-		uint32 DefaultValueOffset = 0;
-		if (!MIR::Find(UniformPrimitiveDefaultValueOffsets, DefaultShaderValue, DefaultValueOffset))
-		{
-			DefaultValueOffset = UniformExpressionSet.AddDefaultParameterValue(DefaultShaderValue);
-			UniformPrimitiveDefaultValueOffsets.Add(DefaultShaderValue, DefaultValueOffset);
-		}
-
-		// Determine the Material Parameter Type from the primitive uniform's type.
-		// TODO: By the way material parameters work we are confined to only a very limited set of types that we could potentially support.
-		//       We should rework the parameter system to accept any primitive type: for example, we should split parameters into "primitive" parameters
-		//       and all other "object" (e.g. texture) parameters. Then make primitive parameter be of any primitive type and allocate them onto the
-		//       uniform buffer efficiently.
-		EMaterialParameterType MaterialParameterType;
-		if (PrimitiveUniform->Type == MIR::FType::MakeFloatScalar())
-		{
-			MaterialParameterType = EMaterialParameterType::Scalar;
-		}
-		else if (PrimitiveUniform->Type == MIR::FType::MakeFloatVector(4))
-		{
-			MaterialParameterType = EMaterialParameterType::Vector;
-		}
-		else if (PrimitiveUniform->Type == MIR::FType::MakeDoubleVector(4))
-		{
-			MaterialParameterType = EMaterialParameterType::DoubleVector;
-		}
-		else if (PrimitiveUniform->Type == MIR::FType::MakeBoolScalar())
-		{
-			MaterialParameterType = EMaterialParameterType::StaticSwitch;
-		}
-		else if (PrimitiveUniform->Type == MIR::FType::MakeSubstrateToonProfileId())
-		{
-			MaterialParameterType = EMaterialParameterType::ToonProfile;
-		}
-		else
-		{
-			ReportError(PrimitiveUniform, FString::Printf(TEXT("Primitive uniforms can currently only be of these types: float, float4, double4, bool or ToonProfile. Specified type is '%s'."), *PrimitiveUniform->Type.GetSpelling()));
-			return;
-		}
-
-		// Register the numeric parameter on the Uniform Expression Set.
-		// A few important remarks and findings: FindOrAddNumericParameter` API should be improved upon. It has several "leaks":
-		//    - It uses MaterialParameterXXX which are front-end concepts. It should instead have its own, decoupled way to specify a uniform, and the material should keep a "binding table" between material parameters (frontend) and uniform values (backend).
-		//      This binding table would be generated by the translator and stored in MaterialCompilationOutput for instance.
-		//    - With the change above, the Material runtime would "push" values to the uniform buffer, rather than the latter "pulling" from the Material, in a sort of backwards direction. (Things should always go one direction, from higher level to lower level).
-		//    - UE::Shader::FValue isn't great either. It encompasses ALL possible values, coupling together primitive and "objects" for no reason. FindOrAddNumericParameter should take a "PrimitiveValue" as the default as it makes no sense to specify
-		//      a non primitive Value here, or, even better, take no default value at all, and delegate it to the Material runtime to provide some value, default or overriden by the user. Another example of "backwards" dependency.
-		PrimitiveUniform->Analysis_UniformIndex = UniformExpressionSet.FindOrAddNumericParameter(MaterialParameterType, { FName(PrimitiveUniform->Name), PrimitiveUniform->Association, PrimitiveUniform->LayerIndex }, DefaultValueOffset);
-
-		// Allocate the space for the parameter on the uniform buffer.  Bool parameters load as packed bits.
-		int32 PreshaderIndex = Preshader.AddValueInfo(PrimitiveUniform);
+		// Allocate the space for the uniform on the preshader buffer.  Bool uniforms load as packed bits.
+		const int32 PreshaderIndex = Preshader.AddValueInfo(PrimitiveUniform);
 		Preshader.ValueInfos[PreshaderIndex].bPackedBool = PrimitiveUniform->Type.IsBoolean();
-	 
-		// Add the parameter evaluation to the uniform data.  Note that we don't know the used component count until the entire
-		// tree has been processed, so the final component count is filled in during fixup.
-		int32 ComponentCount = (MaterialParameterType == EMaterialParameterType::Vector || MaterialParameterType == EMaterialParameterType::DoubleVector) ? 4 : 1;
-		UniformExpressionSet.AddNumericParameterEvaluation(PrimitiveUniform->Analysis_UniformIndex, PreshaderIndex, ComponentCount);
+
+		Result.Uniforms.Add(PrimitiveUniform);
 	}
 
 	void TextureUniform_Analyze(MIR::FTextureUniform* TextureUniform)
 	{
-		if (TextureUniform->Type.IsUserType())
+		// User-defined resource protocols analyze their backing object through the owning extern.
+		if (!TextureUniform->Type.IsUserType())
 		{
-			// User-defined resource protocols analyze their backing object through the owning extern.
-			return;
-		}
-
-		const int32 TextureReferenceIndex = GetTextureReferenceIndex(TextureUniform->Texture);
-		TextureUniform->Analysis_TextureReferenceIndex = TextureReferenceIndex;
-
-		if (TextureReferenceIndex == INDEX_NONE)
-		{
-			ReportError(TextureUniform, FString::Printf(TEXT("Could not resolve referenced texture '%s'."), *GetNameSafe(TextureUniform->Texture)));
-			return;
-		}
-
-		if (TextureUniform->Type.IsSparseVolumeTexture())
-		{
-			TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(FName(TextureUniform->Name), TextureUniform->Texture, TextureReferenceIndex, TextureUniform->Type, TextureUniform->Association, TextureUniform->LayerIndex, TextureUniform->SamplerType);
-			return;
-		}
-
-		UTexture* AssetTexture = Cast<UTexture>(TextureUniform->Texture);
-		check(AssetTexture);
-		if (TextureUniform->Type.Is(MIR::ETypeKind::TextureExternal))
-		{
-			TextureUniform->Analysis_UniformIndex = RegisterTextureExternalUniform(AssetTexture, TextureReferenceIndex);
-		}
-		else
-		{
-			TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(FName(TextureUniform->Name), TextureUniform->Texture, TextureReferenceIndex, TextureUniform->Type, TextureUniform->Association, TextureUniform->LayerIndex, TextureUniform->SamplerType);
+			Result.Uniforms.Add(TextureUniform);
 		}
 	}
 
 	void TextureCollectionUniform_Analyze(MIR::FTextureCollectionUniform* TextureCollectionUniform)
 	{
-		if (TextureCollectionUniform->Type.IsUserType())
+		if (!TextureCollectionUniform->Type.IsUserType())
 		{
-			return;
+			Result.Uniforms.Add(TextureCollectionUniform);
 		}
-
-		UTextureCollection* Collection = TextureCollectionUniform->TextureCollection;
-		if (!Collection)
-		{
-			ReportError(TextureCollectionUniform, TEXT("Missing texture collection."));
-			return;
-		}
-
-		TConstArrayView<TObjectPtr<UTextureCollection>> RefCollections = Params.MaterialInterface->GetReferencedTextureCollections();
-		const int32 TextureCollectionIndex = RefCollections.Find(Collection);
-		if (TextureCollectionIndex == INDEX_NONE)
-		{
-			ReportError(TextureCollectionUniform, FString::Printf(TEXT("Could not resolve referenced texture collection '%s'."), *Collection->GetName()));
-			return;
-		}
-
-		FMaterialTextureCollectionParameterInfo Info;
-		Info.ParameterInfo = FMemoryImageMaterialParameterInfo(FName(TextureCollectionUniform->ParameterName), TextureCollectionUniform->Association, TextureCollectionUniform->LayerIndex);
-		Info.TextureCollectionIndex = TextureCollectionIndex;
-	#if WITH_EDITORONLY_DATA
-		Info.ShaderFrequencyMask = static_cast<EShaderFrequencyMask>(0);
-	#endif
-
-		FUniformExpressionSet& UES = (*Params.UniformExpressionSet);
-		TextureCollectionUniform->Analysis_UniformIndex = UES.FindOrAddTextureCollectionParameter(Info);
-		TextureCollectionUniform->Analysis_TypePrefixIndex = NextCollectionTypePrefix++;
-	}
-
-	void PreshaderParameter_Analyze(MIR::FPreshaderParameter* Parameter)
-	{
-		FUniformExpressionSet& UniformExpressionSet = (*Params.UniformExpressionSet);
-
-		// Get parameter name from source parameter
-		FName SourceParameterName;
-		EMaterialParameterAssociation SourceAssociation = EMaterialParameterAssociation::GlobalParameter;
-		int32 SourceLayerIndex = INDEX_NONE;
-		if (MIR::FTextureUniform const* TextureUniform = Parameter->SourceParameter->GetTextureUniform())
-		{
-			SourceParameterName = FName{ TextureUniform->Name };
-			SourceAssociation = TextureUniform->Association;
-			SourceLayerIndex = TextureUniform->LayerIndex;
-		}
-		else
-		{
-			SourceParameterName = NAME_None;
-		}
-
-		// Make sure the parameter type is primitive
-		MIR::FPrimitive PrimitiveType = Parameter->Type.GetPrimitive();
-
-		// Only int, float and LWC parameters supported for now
-		check(PrimitiveType.IsInteger() || PrimitiveType.IsAnyFloat());
-
-		// Get the representation expected by the texture operation.
-		EPreshader2Type Preshader2Type = FPreshaderEmitter::ToPreshader2Type(PrimitiveType.ScalarKind);
-
-		if (Parameter->HasFlags(EValueFlags::PreshaderEncodeDoubleAsLWC) && Preshader2Type == EPreshader2Type::Double)
-		{
-			Preshader2Type = EPreshader2Type::LWC;
-		}
-
-		int32 PreshaderIndex = Preshader.AddValueInfo(Parameter);
-
-		const FHashedMaterialParameterInfo HashedSourceParameterInfo{ SourceParameterName, SourceAssociation, SourceLayerIndex };
-
-		UE::Preshader2::EmitTextureOp(Preshader.Data, Parameter->Opcode,
-			Preshader2Type, (uint8)PrimitiveType.NumComponents(), (uint16)PreshaderIndex,
-			HashedSourceParameterInfo, Parameter->TextureIndex, Parameter->Payload.TextureOpData);
 	}
 
 	void Extern_Analyze(MIR::FExtern* Extern)
@@ -1293,34 +1006,6 @@ struct MIR::Internal::FModuleAnalyzer
 	void Call_AnalyzeInStage(MIR::FCall* Call, MIR::EStage Stage)
 	{
 		Call->Function->Analysis_CallStageMask |= MIR::StageToMask(Stage);
-	}
-
-	void TextureUniform_AnalyzeInStage(MIR::FTextureUniform* TextureUniform, MIR::EStage Stage)
-	{
-		if (TextureUniform->Type.IsUserType()
-			|| TextureUniform->Type.Is(MIR::ETypeKind::TextureExternal)
-			|| TextureUniform->Analysis_UniformIndex < 0)
-		{
-			return;
-		}
-
-		(*Params.UniformExpressionSet).AddTextureShaderFrequencyMask(
-			TextureTypeToParameterType(TextureUniform->Type),
-			TextureUniform->Analysis_UniformIndex,
-			StageToShaderFrequencyMask(Stage)
-		);
-	}
-
-	void TextureCollectionUniform_AnalyzeInStage(MIR::FTextureCollectionUniform* TextureCollectionUniform, MIR::EStage Stage)
-	{
-		if (TextureCollectionUniform->Type.IsUserType() || TextureCollectionUniform->Analysis_UniformIndex < 0)
-		{
-			return;
-		}
-		(*Params.UniformExpressionSet).AddTextureCollectionShaderFrequencyMask(
-			TextureCollectionUniform->Analysis_UniformIndex,
-			StageToShaderFrequencyMask(Stage)
-		);
 	}
 
 	// Performs pre-analysis on the given value before its arguments are traversed.
@@ -1444,11 +1129,9 @@ struct MIR::Internal::FModuleAnalyzer
 			EXPAND_CASE(AnalysisError);
 			EXPAND_CASE(GetVertexInterpolator);
 			EXPAND_CASE(SetVertexInterpolator);
-			EXPAND_CASE(MaterialParameterCollection);
 			EXPAND_CASE(PrimitiveUniform);
 			EXPAND_CASE(TextureUniform);
 			EXPAND_CASE(TextureCollectionUniform);
-			EXPAND_CASE(PreshaderParameter);
 			EXPAND_CASE(Extern);
 			EXPAND_CASE(Call);
 			default: break;
@@ -1463,7 +1146,7 @@ struct MIR::Internal::FModuleAnalyzer
 		{
 			ResolveTupleUnboundedElements(Value);
 		}
-		ResolveAnalysisPrecision(Value, Params.bDefaultParametersHalf, ReadsUnboundedTupleElement(Value));
+		ResolveAnalysisPrecision(Value, Params.bDefaultUniformsHalf, ReadsUnboundedTupleElement(Value));
 
 		AnalyzeForPreshader(&Preshader, Value);
 	}
@@ -1484,8 +1167,6 @@ struct MIR::Internal::FModuleAnalyzer
 			EXPAND_CASE(Extern);
 			EXPAND_CASE(PartialDerivative);
 			EXPAND_CASE(Call);
-			EXPAND_CASE(TextureUniform);
-			EXPAND_CASE(TextureCollectionUniform);
 			default: break;
 		}
 
@@ -2394,58 +2075,55 @@ struct MIR::Internal::FModuleAnalyzer
 		// call always matches the binding's declared element type. OrderedValues is the forward dependency ordering from CollectForwardDependencies
 	void ReconcileTextureReadPrecision(const TArray<MIR::FValue*>& OrderedValues)
 	{
-		// Packs (param type, uniform index) into a single map key. 
-		auto MakeBindingKey = [](EMaterialTextureParameterType ParamType, int32 UniformIndex) -> uint32
+		// Returns the texture uniform behind Texture, when its declared element type has a precision.
+		auto GetStandardUniform = [](MIR::FValue* Texture) -> MIR::FTextureUniform*
 		{
-			return ((uint32)ParamType << 24) | ((uint32)UniformIndex & 0xFFFFFFu);
-		};
-
-		auto GetStandardBinding = [](const MIR::FTextureRead* Read, EMaterialTextureParameterType& OutParamType, int32& OutIndex) -> bool
-		{
-			if (!Read->IsAnalyzedInAnyStage() || !Read->Type.IsFloat())
+			MIR::FTextureUniform* Uniform = Texture ? Texture->GetTextureUniform() : nullptr;
+			if (!Uniform)
 			{
-				return false;
-			}
-
-			MIR::FTextureUniform const* Uniform = Read->TextureUniform ? Read->TextureUniform->GetTextureUniform() : nullptr;
-			if (!Uniform || Uniform->Analysis_UniformIndex < 0)
-			{
-				return false;
+				return nullptr;
 			}
 
 			switch (Uniform->Type.GetKind())
 			{
-				case MIR::ETypeKind::Texture2D:        OutParamType = EMaterialTextureParameterType::Standard2D;  break;
-				case MIR::ETypeKind::TextureCube:      OutParamType = EMaterialTextureParameterType::Cube;        break;
-				case MIR::ETypeKind::Texture2DArray:   OutParamType = EMaterialTextureParameterType::Array2D;     break;
-				case MIR::ETypeKind::TextureCubeArray: OutParamType = EMaterialTextureParameterType::ArrayCube;    break;
-				case MIR::ETypeKind::Texture3D:        OutParamType = EMaterialTextureParameterType::Volume;      break;
-				default:                               return false;
+				case MIR::ETypeKind::Texture2D:
+				case MIR::ETypeKind::TextureCube:
+				case MIR::ETypeKind::Texture2DArray:
+				case MIR::ETypeKind::TextureCubeArray:
+				case MIR::ETypeKind::Texture3D:
+					return Uniform;
+				default:
+					return nullptr;
 			}
+		};
 
-			OutIndex = Uniform->Analysis_UniformIndex;
-			return true;
+		auto GetReadUniform = [&GetStandardUniform](MIR::FTextureRead* Read) -> MIR::FTextureUniform*
+		{
+			if (!Read || !Read->IsAnalyzedInAnyStage() || !Read->Type.IsFloat())
+			{
+				return nullptr;
+			}
+			return GetStandardUniform(Read->TextureUniform);
 		};
 
 		// Phase 1: a binding stays half only if every one of its reachable reads resolved half (conservative approach to minimise potential precision issues)
 		// Important: any full read makes the binding full precision
+		// Keyed by uniform Id.
 		TMap<uint32, bool> Bindings;
 		for (MIR::FValue* Value : OrderedValues)
 		{
-			const MIR::FTextureRead* Read = Value->As<MIR::FTextureRead>();
-			EMaterialTextureParameterType ParamType;
-			int32 UniformIndex;
-			if (!Read || !GetStandardBinding(Read, ParamType, UniformIndex))
+			const MIR::FTextureUniform* Uniform = GetReadUniform(Value->As<MIR::FTextureRead>());
+			if (!Uniform)
 			{
 				continue;
 			}
 
 			const bool bReadHalf = Value->HasFlags(MIR::EValueFlags::Analysis_Half);
-			Bindings.FindOrAdd(MakeBindingKey(ParamType, UniformIndex), true) &= bReadHalf;
+			Bindings.FindOrAdd(Uniform->Id, true) &= bReadHalf;
 		}
 
 		// MIR_TODO: replace these whole-graph passes with a keyed reduction accumulated in the per-value Analyze callbacks, resolved once per group.
-		// Force every texture passed in custom HLSL nodes to a user-function call to full precision so its uniform-buffer member matches the authored plain-Texture2D type-check. 
+		// Force every texture passed in custom HLSL nodes to a user-function call to full precision so its uniform-buffer member matches the authored plain-Texture2D type-check.
 		// Conservative override: for a texture shared with a regular sample, full precision wins here (runs after read-derived Phase 1)
 		for (MIR::FValue* Value : OrderedValues)
 		{
@@ -2457,25 +2135,14 @@ struct MIR::Internal::FModuleAnalyzer
 
 			for (int32 ArgIndex = 0; ArgIndex < Call->NumArguments; ++ArgIndex)
 			{
-				const MIR::FValue* Arg = Call->Arguments[ArgIndex];
-				const MIR::FTextureUniform* Uniform = Arg ? Arg->GetTextureUniform() : nullptr;
-				if (!Uniform || Uniform->Analysis_UniformIndex < 0)
+				MIR::FTextureUniform* Uniform = GetStandardUniform(Call->Arguments[ArgIndex]);
+				if (!Uniform)
 				{
 					continue;
 				}
 
-				EMaterialTextureParameterType ParamType;
-				switch (Uniform->Type.GetKind())
-				{
-					case MIR::ETypeKind::Texture2D:        ParamType = EMaterialTextureParameterType::Standard2D; break;
-					case MIR::ETypeKind::TextureCube:      ParamType = EMaterialTextureParameterType::Cube;       break;
-					case MIR::ETypeKind::Texture2DArray:   ParamType = EMaterialTextureParameterType::Array2D;    break;
-					case MIR::ETypeKind::TextureCubeArray: ParamType = EMaterialTextureParameterType::ArrayCube;  break;
-					case MIR::ETypeKind::Texture3D:        ParamType = EMaterialTextureParameterType::Volume;     break;
-					default:                               continue;
-				}
-
-				Bindings.Add(MakeBindingKey(ParamType, Uniform->Analysis_UniformIndex), false); // false = full precision
+				Bindings.Add(Uniform->Id, false); // false = full precision
+				Uniform->Analysis_ReadPrecision = MIR::ETextureUniformPrecision::Full;
 			}
 		}
 
@@ -2484,28 +2151,18 @@ struct MIR::Internal::FModuleAnalyzer
 			return;
 		}
 
-		// Write the resolved decision onto each binding so GetLDRTextureType() declares the matching element type
-		FUniformExpressionSet& UniformExpressionSet = (*Params.UniformExpressionSet);
-		for (const TPair<uint32, bool>& Pair : Bindings)
-		{
-			const EMaterialTextureParameterType ParamType = (EMaterialTextureParameterType)(Pair.Key >> 24);
-			const int32 UniformIndex = (int32)(Pair.Key & 0xFFFFFFu);
-			UniformExpressionSet.SetTextureResolvedHalfPrecision(ParamType, UniformIndex, Pair.Value);
-		}
-
 		// Phase 2: force each read to its binding's resolved precision so the local declaration and the _Prec/non-_Prec selection match the declared element type
 		// This only ever promotes a half read to full (a binding is full iff some read was already full), never the reverse (conservative approach)
 		for (MIR::FValue* Value : OrderedValues)
 		{
-			const MIR::FTextureRead* Read = Value->As<MIR::FTextureRead>();
-			EMaterialTextureParameterType ParamType;
-			int32 UniformIndex;
-			if (!Read || !GetStandardBinding(Read, ParamType, UniformIndex))
+			MIR::FTextureUniform* Uniform = GetReadUniform(Value->As<MIR::FTextureRead>());
+			if (!Uniform)
 			{
 				continue;
 			}
-			// Phase 1 inserted an entry for every read passing this same GetStandardBinding gate, so the key always exists
-			const bool bAllHalf = Bindings.FindChecked(MakeBindingKey(ParamType, UniformIndex));
+			// Phase 1 inserted an entry for every read passing this same GetReadUniform gate, so the key always exists
+			const bool bAllHalf = Bindings.FindChecked(Uniform->Id);
+			Uniform->Analysis_ReadPrecision = bAllHalf ? MIR::ETextureUniformPrecision::Half : MIR::ETextureUniformPrecision::Full;
 			if (!bAllHalf)
 			{
 				Value->Flags &= ~MIR::EValueFlags::Analysis_Half;
@@ -2760,12 +2417,14 @@ struct MIR::Internal::FModuleAnalyzer
 	}
 
 	// Produces the debug insight payload consumed by the material editor for diagnostics display.
-	// Allocates preshader output buffer offsets and fixes up parameter evaluations and preshader bytecode with those.
+	// Allocates preshader output buffer offsets and fixes up the preshader bytecode with those.
 	// Runs after LinkInstructions because GPU-visible slots are allocated in shader body first use order.
 	bool FixupPreshader()
 	{
-		FUniformExpressionSet& UniformExpressionSet = *Params.UniformExpressionSet;
-		Preshader.PreshaderFixup(UniformExpressionSet.GetPreshaderData(), Module, UniformExpressionSet, Params.ShaderPlatform, Params.Frontend);
+		Preshader.PreshaderFixup(Result.Preshader, Module, Params.ShaderPlatform);
+		Result.NumPreshaderFloat4s = Preshader.PreshaderFloat4s;
+		Result.NumPreshaderHalfHeadFloat4s = Preshader.HalfHeadFloat4s;
+		Result.NumPreshaderHalfTailFloat4s = Preshader.HalfTailFloat4s;
 		Result.NumVSPreshaderFloat4s = Preshader.VSPreshaderFloat4s;
 		Result.NumPreshaderOutputs = Preshader.OutputCount;
 		return Module->IsValid();
@@ -2840,7 +2499,6 @@ void FExternAnalysisContext::ReserveVertexInterpolatorPage(int32 PageIndex)
 
 bool AnalyzeModule(FModule& Module, const FModuleAnalyzerSettings& Settings, FModuleAnalysisResult& OutResult)
 {
-	check(Settings.UniformExpressionSet);
 	Internal::FModuleAnalyzer Analyzer{ Settings, Module };
 	const bool bValid = Analyzer.Run();
 	OutResult = MoveTemp(Analyzer.Result);

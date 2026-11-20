@@ -18,7 +18,6 @@ DECLARE_LOG_CATEGORY_EXTERN(LogMIR, Log, All);
 //------------------------------------------------------------------------
 
 class FMemStackBase;
-class UMaterialInterface;
 class USparseVolumeTexture;
 class UTexture;
 class UTextureCollection;

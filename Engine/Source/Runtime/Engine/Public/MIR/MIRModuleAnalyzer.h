@@ -2,12 +2,9 @@
 #pragma once
 
 #include "MIR/MIRCommon.h"
+#include "Shader/Preshader.h"
 
 #if WITH_EDITOR
-
-class FUniformExpressionSet;
-class UMaterialInterface;
-class UMaterialParameterCollection;
 
 #define UE_API ENGINE_API
 
@@ -18,15 +15,6 @@ struct IFrontend;
 // Settings of a module analysis.
 struct FModuleAnalyzerSettings
 {
-	// The material interface providing the referenced textures and texture collections uniforms are registered with,
-	// also handed to extern analysis.
-	// MIR_TODO: material parameter dependency, removed once uniform registration is decoupled from the uniform expression set.
-	UMaterialInterface* MaterialInterface{};
-
-	// Receives the uniforms the analysis registers and, once instructions are linked, the uniform buffer layout.
-	// MIR_TODO: material parameter dependency, removed once uniform registration is decoupled from the uniform expression set.
-	FUniformExpressionSet* UniformExpressionSet{};
-
 	// The shader platform the uniform buffer is laid out for.
 	EShaderPlatform ShaderPlatform{};
 
@@ -36,8 +24,8 @@ struct FModuleAnalyzerSettings
 	// Sidecar data produced while the graph was built, handed to extern analysis.
 	FUserData* BuildUserData{};
 
-	// Whether leaf parameter values default to half precision unless overridden by explicit user markup.
-	bool bDefaultParametersHalf = false;
+	// Whether primitive uniforms default to half precision unless overridden by explicit precision markup.
+	bool bDefaultUniformsHalf = false;
 
 	// Layout of the vertex interpolators: number of scalar slots in a page and maximum number of pages (32 at most).
 	int32 NumVertexInterpolatorSlotsPerPage = 0;
@@ -62,12 +50,21 @@ struct FModuleAnalysisResult
 	bool bUsesVertexInterpolator = false;
 	int32 NumUsedVertexInterpolatorScalars = 0;
 
-	// The parameter collections the analyzed values read, indexed by FMaterialParameterCollection::Analysis_CollectionIndex.
-	TArray<UMaterialParameterCollection*> ParameterCollections;
+	// The live primitive, texture and texture collection uniforms, in analysis order. Texture uniforms of user-defined
+	// types are excluded.
+	TArray<FValue*> Uniforms;
+
+	// Size of the preshader buffer in float4s, and number of half precision float4s at its head and tail.
+	int32 NumPreshaderFloat4s = 0;
+	int32 NumPreshaderHalfHeadFloat4s = 0;
+	int32 NumPreshaderHalfTailFloat4s = 0;
 
 	// Size of the preshader buffer part read by the vertex stage, in float4s, and number of preshader outputs.
 	int32 NumVSPreshaderFloat4s = 0;
 	int32 NumPreshaderOutputs = 0;
+
+	// Bytecode computing the preshader outputs from the primitive uniforms.
+	UE::Shader::FPreshaderData Preshader;
 };
 
 // Analyzes the IR graph a frontend built into a module, completing it with what backends need to lower it.

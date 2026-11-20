@@ -7,6 +7,7 @@
 #include "Materials/Translation/MaterialGraph.h"
 #include "Materials/Translation/MaterialFrontend.h"
 #include "Materials/Translation/MaterialModuleData.h"
+#include "Materials/Translation/MaterialUniforms.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Count.h"
 #include "Algo/Find.h"
@@ -33,7 +34,9 @@
 #include "Engine/Texture.h"
 #include "Engine/TextureCollection.h"
 #include "MaterialShared.h"
+#include "ParameterCollection.h"
 #include "SceneTypes.h"
+#include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "StaticParameterSet.h"
 
 /*------------------------------------------------------------------------------------------------------------------*/
@@ -838,11 +841,57 @@ void FMaterialEmitter::FExternFromInlineDecl::ToHLSL(MIR::FExternPrinterHLSL& Pr
 
 /*-------------------------------- Material parameters -----------------------------*/
 
+FMaterialParameterInfo FMaterialEmitter::GetUniformParameterInfo(FName Name) const
+{
+	FMaterialParameterInfo ParameterInfo = Graph->GetCurrentParameterOwner();
+	ParameterInfo.Name = Name;
+	return ParameterInfo;
+}
+
+// Returns the uniform that reads Source, declaring it with Declare on first use.
+template <typename DeclareType>
+static MIR::FValueRef FindOrDeclareUniform(FMaterialEmitter& Em, const FMaterialUniformSource& Source, DeclareType&& Declare, EMaterialSamplerType SamplerType = SAMPLERTYPE_MAX)
+{
+	FMaterialUniformSources& UniformSources = FMaterialModuleData::Get(Em.GetModule()).UniformSources;
+	if (MIR::FValue* Uniform = UniformSources.FindUniform(Source))
+	{
+		// The reuse is an emission of the uniform from the current source.
+		if (Em.Frontend)
+		{
+			Em.Frontend->OnValueEmitted(Uniform, Em.GetCurrentSource());
+		}
+		return Uniform;
+	}
+
+	MIR::FValueRef Uniform = Declare();
+	if (!Uniform.IsNullOrPoison())
+	{
+		UniformSources.Add(Source, Uniform, SamplerType);
+	}
+	return Uniform;
+}
+
 MIR::FValueRef FMaterialEmitter::NamedPrimitiveUniform(FName Name, MIR::FValueRef DefaultConstant)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return MIR::FEmitter::NamedPrimitiveUniform(MakeParameterInfo(Name), DefaultConstant);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (DefaultConstant.IsNullOrPoison())
+	{
+		return DefaultConstant;
+	}
+
+	if (!DefaultConstant->Type.AsPrimitive())
+	{
+		return Error(TEXT("Default value must have primitive type."));
+	}
+
+	if (!DefaultConstant->IsConstant())
+	{
+		return Error(TEXT("Default value is expected to be constant."));
+	}
+
+	return FindOrDeclareUniform(*this, { .Type = DefaultConstant->Type, .ParameterInfo = GetUniformParameterInfo(Name), .DefaultValue = DefaultConstant.Value }, [this, &DefaultConstant]()
+	{
+		return PrimitiveUniform(DefaultConstant->Type);
+	});
 }
 
 MIR::FValueRef FMaterialEmitter::TextureUniform(FName Name, UTexture* Texture, MIR::FType Type, EMaterialSamplerType SamplerType)
@@ -861,30 +910,131 @@ MIR::FValueRef FMaterialEmitter::TextureUniform(FName Name, UTexture* Texture, M
 		}
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return MIR::FEmitter::TextureUniform(MakeParameterInfo(Name), Texture, Type, SamplerType);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return EmitTextureUniform(Name, Texture, Type, SamplerType);
 }
 
 MIR::FValueRef FMaterialEmitter::TextureUniform(FName Name, USparseVolumeTexture* SparseVolumeTexture, EMaterialSamplerType SamplerType)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return MIR::FEmitter::TextureUniform(MakeParameterInfo(Name), SparseVolumeTexture, SamplerType);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	check(SparseVolumeTexture);
+	return EmitTextureUniform(Name, SparseVolumeTexture, MIR::FType::MakeSparseVolumeTexture(), SamplerType);
 }
 
 MIR::FValueRef FMaterialEmitter::UserTypeTextureUniform(FName Name, UObject* TextureObject, MIR::FType Type, EMaterialSamplerType SamplerType)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return MIR::FEmitter::UserTypeTextureUniform(MakeParameterInfo(Name), TextureObject, Type, SamplerType);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	check(Type.IsUserType());
+	return EmitTextureUniform(Name, TextureObject, Type, SamplerType);
 }
 
 MIR::FValueRef FMaterialEmitter::UserTypeTextureCollection(FName Name, UTextureCollection* Texture, MIR::FType Type)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return MIR::FEmitter::UserTypeTextureCollection(MakeParameterInfo(Name), Texture, Type);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	check(Type.IsUserType());
+	return EmitTextureCollectionUniform(Name, Texture, Type);
+}
+
+MIR::FValueRef FMaterialEmitter::EmitTextureUniform(FName Name, UObject* TextureObject, MIR::FType Type, EMaterialSamplerType SamplerType)
+{
+	// A texture is one uniform whatever sampler type declares it. The first sampler type is kept.
+	return FindOrDeclareUniform(*this, { .Type = Type, .ParameterInfo = GetUniformParameterInfo(Name), .DefaultObject = TextureObject }, [this, Type, TextureObject]()
+	{
+		return MIR::FEmitter::TextureUniform(Type, TextureObject);
+	}, SamplerType);
+}
+
+EMaterialSamplerType FMaterialEmitter::GetTextureSamplerType(MIR::FValueRef Texture) const
+{
+	// The texture value can be wrapped in side effects.
+	const MIR::FValueRef Uniform = GetTextureUniformValue(Texture);
+	const MIR::FTextureUniform* TextureUniform = Uniform ? Uniform->GetTextureUniform() : nullptr;
+	return TextureUniform ? FMaterialModuleData::Get(GetModule()).UniformSources.GetSamplerType(TextureUniform) : SAMPLERTYPE_MAX;
+}
+
+MIR::FValueRef FMaterialEmitter::EmitTextureCollectionUniform(FName Name, UTextureCollection* TextureCollection, MIR::FType Type)
+{
+	return FindOrDeclareUniform(*this, { .Type = Type, .ParameterInfo = GetUniformParameterInfo(Name), .DefaultObject = TextureCollection }, [this, Type, TextureCollection]()
+	{
+		return TextureCollectionUniform(Type, TextureCollection);
+	});
+}
+
+MIR::FValueRef FMaterialEmitter::TextureValueUniform(MIR::FType Type, EPreshader2Opcode TextureOp, MIR::FValueRef TextureUniform, int32 TextureOpData)
+{
+	if (TextureUniform.IsNullOrPoison())
+	{
+		return TextureUniform;
+	}
+
+	// The side effects the texture value carries stay live through the value read from it.
+	if (const MIR::FSideEffect* TextureSideEffect = TextureUniform->As<MIR::FSideEffect>())
+	{
+		return SideEffect(TextureValueUniform(Type, TextureOp, TextureUniform.To(TextureSideEffect->PassthroughValue), TextureOpData), TextureSideEffect->SideEffectValue);
+	}
+
+	const MIR::FTextureUniform* Uniform = TextureUniform->GetTextureUniform();
+	if (!Uniform || !Uniform->Texture)
+	{
+		return Error(TEXT("Missing default texture from source parameter"));
+	}
+
+	MIR::FValueRef Value = FindOrDeclareUniform(*this, { .Type = Type, .TextureOp = TextureOp, .TextureUniform = Uniform, .TextureOpData = TextureOpData }, [this, Type]()
+	{
+		return PrimitiveUniform(Type);
+	});
+
+	// A value read from a texture (its size, a virtual texture transform) is kept at full precision.
+	if (Value.IsNotPoison())
+	{
+		Value->PrecisionFlags |= MIR::EPrecisionFlags::FullRequested;
+	}
+	return Value;
+}
+
+// Reads the vector of a material parameter collection at the index given by its argument.
+struct FParameterCollectionVectorExtern
+{
+	UMaterialParameterCollection* Collection;
+
+	// Index of the collection among the ones the material reads. Set during analysis.
+	int32 AnalysisCollectionIndex;
+
+	MIR::FExternInfo GetInfo() const
+	{
+		return {
+			.Name = TEXTVIEW("ParameterCollectionVector"),
+			.Type = MIR::FType::MakeFloatVector(4),
+			.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
+		};
+	}
+
+	void Analyze(MIR::FExternAnalysisContext& Context)
+	{
+		TArray<UMaterialParameterCollection*>& Collections = FMaterialModuleData::Get(*Context.Module).ParameterCollections;
+		AnalysisCollectionIndex = Collections.Find(Collection);
+		if (AnalysisCollectionIndex == INDEX_NONE && Collections.Num() < (int32)MaxNumParameterCollectionsPerMaterial)
+		{
+			AnalysisCollectionIndex = Collections.Add(Collection);
+		}
+
+		if (AnalysisCollectionIndex == INDEX_NONE)
+		{
+			Context.Error(TEXT("Material references too many MaterialParameterCollections!  A material may only reference 2 different collections."));
+		}
+	}
+
+	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+	{
+		Printer << TEXTVIEW("MaterialCollection") << AnalysisCollectionIndex << TEXTVIEW(".Vectors[") << Printer.Arg(0) << TEXTVIEW("]");
+	}
+
+	void CopyTo(FParameterCollectionVectorExtern& Other) const
+	{
+		Other.Collection = Collection;
+		Other.AnalysisCollectionIndex = AnalysisCollectionIndex;
+	}
+};
+
+MIR::FValueRef FMaterialEmitter::ParameterCollectionVector(UMaterialParameterCollection* Collection, int32 VectorIndex)
+{
+	return Extern<FParameterCollectionVectorExtern>({ .Collection = Collection, .AnalysisCollectionIndex = INDEX_NONE }, ConstantInt(VectorIndex));
 }
 
 
@@ -1845,7 +1995,8 @@ int32 FMaterialEmitter::GetTextureReferenceIndex(const MIR::FModule& Module, con
 	{
 		return MaterialToMIR::VirtualTexture::GetTextureReferenceIndex(Module, Value);
 	}
-	return Value ? Value->GetTextureReferenceIndex() : INDEX_NONE;
+	UObject* TextureObject = Value ? Value->GetTextureObject() : nullptr;
+	return TextureObject ? FMaterialModuleData::Get(Module).FindTextureIndex(TextureObject) : INDEX_NONE;
 }
 
 MIR::FValueRef FMaterialEmitter::TextureUniform(FName Name, UTexture* Texture, EMaterialSamplerType SamplerType)
@@ -1874,16 +2025,12 @@ static EMaterialSamplerType DemoteRegularTextureSamplerType(EMaterialSamplerType
 	}
 }
 
-static MIR::FTextureSampleAttributes GetRegularTextureSampleAttributes(MIR::FValueRef Texture, const MIR::FTextureSampleAttributes& Attributes)
+static MIR::FTextureSampleAttributes GetRegularTextureSampleAttributes(const FMaterialEmitter& Em, MIR::FValueRef Texture, const MIR::FTextureSampleAttributes& Attributes)
 {
 	MIR::FTextureSampleAttributes Result = Attributes;
 	if (Result.SamplerType == SAMPLERTYPE_MAX)
 	{
-		MIR::FValueRef Uniform = FMaterialEmitter::GetTextureUniformValue(Texture);
-		if (const MIR::FTextureUniform* TextureUniform = Uniform ? Uniform->As<MIR::FTextureUniform>() : nullptr)
-		{
-			Result.SamplerType = TextureUniform->SamplerType;
-		}
+		Result.SamplerType = Em.GetTextureSamplerType(Texture);
 	}
 	Result.SamplerType = DemoteRegularTextureSamplerType(Result.SamplerType);
 	return Result;
@@ -1903,7 +2050,7 @@ MIR::FValueRef FMaterialEmitter::TextureGather(MIR::FValueRef Texture, MIR::FVal
 	{
 		return MaterialToMIR::VirtualTexture::EmitTextureGather(*this, Texture, TexCoord, GatherMode, Attributes, bEnableFeedback);
 	}
-	return MIR::FEmitter::TextureGather(Texture, TexCoord, GatherMode, GetRegularTextureSampleAttributes(Texture, Attributes));
+	return MIR::FEmitter::TextureGather(Texture, TexCoord, GatherMode, GetRegularTextureSampleAttributes(*this, Texture, Attributes));
 }
 
 MIR::FValueRef FMaterialEmitter::TextureSample(MIR::FValueRef Texture, MIR::FValueRef TexCoord, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
@@ -1920,7 +2067,7 @@ MIR::FValueRef FMaterialEmitter::TextureSample(MIR::FValueRef Texture, MIR::FVal
 	{
 		return MaterialToMIR::VirtualTexture::EmitTextureSample(*this, Texture, TexCoord, bAutomaticViewMipBias, Attributes, bEnableFeedback);
 	}
-	return MIR::FEmitter::TextureSample(Texture, TexCoord, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(Texture, Attributes));
+	return MIR::FEmitter::TextureSample(Texture, TexCoord, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(*this, Texture, Attributes));
 }
 
 MIR::FValueRef FMaterialEmitter::TextureSampleLevel(MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef MipLevel, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
@@ -1937,7 +2084,7 @@ MIR::FValueRef FMaterialEmitter::TextureSampleLevel(MIR::FValueRef Texture, MIR:
 	{
 		return MaterialToMIR::VirtualTexture::EmitTextureSampleLevel(*this, Texture, TexCoord, MipLevel, bAutomaticViewMipBias, Attributes, bEnableFeedback);
 	}
-	return MIR::FEmitter::TextureSampleLevel(Texture, TexCoord, MipLevel, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(Texture, Attributes));
+	return MIR::FEmitter::TextureSampleLevel(Texture, TexCoord, MipLevel, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(*this, Texture, Attributes));
 }
 
 MIR::FValueRef FMaterialEmitter::TextureSampleBias(MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef MipBias, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
@@ -1954,7 +2101,7 @@ MIR::FValueRef FMaterialEmitter::TextureSampleBias(MIR::FValueRef Texture, MIR::
 	{
 		return MaterialToMIR::VirtualTexture::EmitTextureSampleBias(*this, Texture, TexCoord, MipBias, bAutomaticViewMipBias, Attributes, bEnableFeedback);
 	}
-	return MIR::FEmitter::TextureSampleBias(Texture, TexCoord, MipBias, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(Texture, Attributes));
+	return MIR::FEmitter::TextureSampleBias(Texture, TexCoord, MipBias, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(*this, Texture, Attributes));
 }
 
 MIR::FValueRef FMaterialEmitter::TextureSampleGrad(MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef TexCoordDdx, MIR::FValueRef TexCoordDdy, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
@@ -1971,7 +2118,7 @@ MIR::FValueRef FMaterialEmitter::TextureSampleGrad(MIR::FValueRef Texture, MIR::
 	{
 		return MaterialToMIR::VirtualTexture::EmitTextureSampleGrad(*this, Texture, TexCoord, TexCoordDdx, TexCoordDdy, bAutomaticViewMipBias, Attributes, bEnableFeedback);
 	}
-	return MIR::FEmitter::TextureSampleGrad(Texture, TexCoord, TexCoordDdx, TexCoordDdy, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(Texture, Attributes));
+	return MIR::FEmitter::TextureSampleGrad(Texture, TexCoord, TexCoordDdx, TexCoordDdy, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(*this, Texture, Attributes));
 }
 
 MIR::FValueRef FMaterialEmitter::CustomHLSLTextureInput(MIR::FValueRef Value)
@@ -1985,9 +2132,7 @@ MIR::FValueRef FMaterialEmitter::TextureCollection(FName Name, UTextureCollectio
 	{
 		return MaterialToMIR::VirtualTexture::EmitTextureCollection(*this, Name, TextureCollection);
 	}
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return MIR::FEmitter::TextureCollection(MakeParameterInfo(Name), TextureCollection);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return EmitTextureCollectionUniform(Name, TextureCollection, MIR::FType::MakeTextureCollection());
 }
 
 MIR::FValueRef FMaterialEmitter::TextureFromCollection(MIR::FValueRef Collection, MIR::FValueRef Index, MIR::FType MemberType)

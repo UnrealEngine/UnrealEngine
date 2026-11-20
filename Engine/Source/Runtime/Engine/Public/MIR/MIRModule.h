@@ -24,16 +24,15 @@ struct IFrontend
 	// Source was the current source, empty if unknown.
 	virtual FString GetInputName(const FValueSource* Source, const void* Input) const { return {}; }
 
+	// Returns the display name of the given uniform, empty if unknown.
+	virtual FString GetUniformName(const FValue* Uniform) const { return {}; }
+
 	// Value was emitted, new or reused, while Source was the current source (see FEmitter::GetCurrentSource()).
 	virtual void OnValueEmitted(const FValue* Value, const FValueSource* Source) {}
 
 	// Operator() returned the splat wrapper VectorResult around the scalar operator ScalarResult that does the work: it may
 	// rewrite Op(A, B) over splat operands into Cast(Op(A[0], B[0])).
 	virtual void OnOperatorScalarized(const FValue* VectorResult, const FValue* ScalarResult) {}
-
-	// The analysis allocated Uniform in the uniform buffer, at the given component offset (in bits for booleans, which
-	// are bit packed).
-	virtual void OnUniformParameterAllocated(const FPrimitiveUniform* Uniform, int32 ComponentOffset, FPrimitive Primitive) {}
 };
 
 // This class represents the intermediate representation (IR) built by a frontend from its source graph.

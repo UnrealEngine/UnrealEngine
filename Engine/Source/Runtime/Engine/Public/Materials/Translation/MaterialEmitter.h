@@ -22,6 +22,8 @@ namespace Substrate { struct FSubstrateTranslatorData; }
 namespace Substrate { enum ESubstrateCompilationContext : uint8; }
 class UMaterialAggregate;
 class UMaterialExpressionStaticBoolParameter;
+class UMaterialInterface;
+class UMaterialParameterCollection;
 class UObject;
 class UTexture;
 class UTextureCollection;
@@ -392,13 +394,13 @@ public:
 
 	/*-------------------------------- Material parameters -----------------------------*/
 
-	// These hide the MIR::FEmitter overloads taking a full FMaterialParameterInfo, resolving the parameter owner scope
-	// (e.g. a material layer) from the current subgraph.
+	// Parameters belong to the parameter owner (e.g. a material layer) of the current subgraph.
 
-	// Emits a named uniform value of primitive type, see MIR::FEmitter::NamedPrimitiveUniform.
+	// Emits a uniform reading the numeric parameter with the given name, DefaultConstant being its default value.
 	[[nodiscard]] UE_API MIR::FValueRef NamedPrimitiveUniform(FName Name, MIR::FValueRef DefaultConstant);
 
-	// Emits a texture uniform value of the given texture type for a UTexture.
+	// Emits a texture uniform of the given texture type, which binds Texture unless the texture parameter with the
+	// given name is set. NAME_None when no parameter can override the texture.
 	[[nodiscard]] UE_API MIR::FValueRef TextureUniform(FName Name, UTexture* Texture, MIR::FType Type, EMaterialSamplerType SamplerType);
 
 	// Overload for sparse volume textures.
@@ -409,6 +411,13 @@ public:
 
 	// Emits a texture collection uniform with a caller-defined user type.
 	[[nodiscard]] UE_API MIR::FValueRef UserTypeTextureCollection(FName Name, UTextureCollection* Texture, MIR::FType Type);
+
+	// Emits a uniform holding a value read from the texture of a texture uniform, such as its size. TextureOp is the
+	// preshader operation reading it and TextureOpData the data it takes.
+	[[nodiscard]] UE_API MIR::FValueRef TextureValueUniform(MIR::FType Type, EPreshader2Opcode TextureOp, MIR::FValueRef TextureUniform, int32 TextureOpData = 0);
+
+	// Emits the vector with the given index of a material parameter collection.
+	[[nodiscard]] UE_API MIR::FValueRef ParameterCollectionVector(UMaterialParameterCollection* Collection, int32 VectorIndex);
 
 	/*-------------------------------- Material accessors ------------------------------*/
 
@@ -504,10 +513,14 @@ public:
 	// Returns the uniform texture reference represented by a texture value.
 	static UE_API MIR::FValueRef GetTextureUniformValue(MIR::FValueRef Value);
 
+	// Returns the sampler type the texture behind a texture value was first declared with, SAMPLERTYPE_MAX if none.
+	UE_API EMaterialSamplerType GetTextureSamplerType(MIR::FValueRef Texture) const;
+
 	// Returns the uniform texture reference while preserving side effects.
 	UE_API MIR::FValueRef EmitTextureUniformValue(MIR::FValueRef Value);
 
-	// Returns the texture reference index assigned during analysis.
+	// Returns the index of the texture a texture value binds among the textures the material references, INDEX_NONE
+	// when it has none.
 	static UE_API int32 GetTextureReferenceIndex(const MIR::FModule& Module, const MIR::FValue* Value);
 
 	// Emits the texture representation selected for the supplied texture object.
@@ -842,8 +855,16 @@ private:
 	// What the module is generated for, see Initialize().
 	const FMaterialModuleParams* ModuleParams{};
 
+	UMaterialInterface* MaterialInterface{};
+
 	// The base material of the interface being translated.
 	UMaterial* BaseMaterial{};
+
+	// Returns the parameter with the given name of the parameter owner of the current subgraph.
+	FMaterialParameterInfo GetUniformParameterInfo(FName Name) const;
+
+	MIR::FValueRef EmitTextureUniform(FName Name, UObject* TextureObject, MIR::FType Type, EMaterialSamplerType SamplerType);
+	MIR::FValueRef EmitTextureCollectionUniform(FName Name, UTextureCollection* TextureCollection, MIR::FType Type);
 
 	// Declares the MaterialAttributes aggregate, the MIR equivalent of MaterialAttributesAggregate::Get().
 	const MIR::FAggregate* DeclareMaterialAttributesAggregate();
