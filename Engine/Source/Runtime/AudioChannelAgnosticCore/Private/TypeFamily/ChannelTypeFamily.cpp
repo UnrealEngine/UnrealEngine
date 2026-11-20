@@ -304,37 +304,48 @@ namespace Audio
 	
 	void RegisterCatBaseClassesWithChannelRegistry(IChannelTypeRegistry& Registry)
 	{
-		// Register root type.
-		Registry.RegisterType(TEXT("Cat"), MakeUnique<FChannelTypeFamily>(TEXT("Cat"), TEXT("Cat"),  0, nullptr, TEXT("Base Cat"), false, true));
+		// Idempotent, because a CAT default can be queried before this module starts up. The check has to
+		// come before construction: a default child claims its parent in its constructor.
+		if (!Registry.FindChannel(TEXT("Cat")))
+		{
+			Registry.RegisterType(TEXT("Cat"), MakeUnique<FChannelTypeFamily>(TEXT("Cat"), TEXT("Cat"),  0, nullptr, TEXT("Base Cat"), false, true));
+		}
 		FChannelTypeFamily* BaseCat = Registry.FindChannel(TEXT("Cat"));
 		check(BaseCat);
 
-		Registry.RegisterType(
-			 TEXT("Cat:Discrete"),
-			MakeUnique<FDiscreteChannelTypeFamily>(
-						TEXT("Cat:Discrete"),
-						BaseCat,
-						TEXT("Discrete Channel Format"),
-						TArray<FDiscreteChannelTypeFamily::FSpeaker>(),
-						true,
-						true)
-			);
-		Registry.RegisterType(
-			TEXT("Cat:Soundfield"),
-			MakeUnique<FSoundfieldChannelTypeFamily>(
+		if (!Registry.FindChannel(TEXT("Cat:Discrete")))
+		{
+			Registry.RegisterType(
+				TEXT("Cat:Discrete"),
+				MakeUnique<FDiscreteChannelTypeFamily>(
+					TEXT("Cat:Discrete"),
+					BaseCat,
+					TEXT("Discrete Channel Format"),
+					TArray<FDiscreteChannelTypeFamily::FSpeaker>(),
+					true,
+					true));
+		}
+		if (!Registry.FindChannel(TEXT("Cat:Soundfield")))
+		{
+			Registry.RegisterType(
 				TEXT("Cat:Soundfield"),
-				0, BaseCat, TEXT("Soundfield Format"),
-				false,
-				true));
-		
-		Registry.RegisterType(
-		TEXT("Cat:Composite"),
-		MakeUnique<FCompositeChannelTypeFamily>(
-			TEXT("Cat:Composite"),
-			BaseCat,
-			TEXT("Composite Format"),
-			false,
-			true));
+				MakeUnique<FSoundfieldChannelTypeFamily>(
+					TEXT("Cat:Soundfield"),
+					0, BaseCat, TEXT("Soundfield Format"),
+					false,
+					true));
+		}
+		if (!Registry.FindChannel(TEXT("Cat:Composite")))
+		{
+			Registry.RegisterType(
+				TEXT("Cat:Composite"),
+				MakeUnique<FCompositeChannelTypeFamily>(
+					TEXT("Cat:Composite"),
+					BaseCat,
+					TEXT("Composite Format"),
+					false,
+					true));
+		}
 	}
 	
 	void UnregisterCatBaseClassesWithChannelRegistry(IChannelTypeRegistry& Registry)
