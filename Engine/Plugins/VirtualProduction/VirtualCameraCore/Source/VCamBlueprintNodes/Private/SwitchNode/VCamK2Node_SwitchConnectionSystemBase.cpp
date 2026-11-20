@@ -7,8 +7,11 @@
 #include "EdGraphSchema_K2.h"
 #include "Algo/AnyOf.h"
 #include "Algo/RemoveIf.h"
+#include "Containers/Ticker.h"
+#include "CoreGlobals.h"
 #include "Engine/Blueprint.h"
 #include "Kismet/KismetMathLibrary.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 UVCamK2Node_SwitchConnectionSystemBase::UVCamK2Node_SwitchConnectionSystemBase()
 {
@@ -175,6 +178,19 @@ void UVCamK2Node_SwitchConnectionSystemBase::SortCasePinsToHaveSameOrderAsPinDat
 
 void UVCamK2Node_SwitchConnectionSystemBase::SetupBlueprintModifiedCallbacks()
 {
+	// FCoreUObjectDelegates::OnObjectTransacted is not thread safe, and compilation on load reconstructs nodes on the async loading thread.
+	if (!IsInGameThread())
+	{
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakThis = TWeakObjectPtr<UVCamK2Node_SwitchConnectionSystemBase>(this)]()
+		{
+			if (UVCamK2Node_SwitchConnectionSystemBase* This = WeakThis.Get())
+			{
+				This->SetupBlueprintModifiedCallbacks();
+			}
+		});
+		return;
+	}
+
 	if (!DelegateHandle.IsValid())
 	{
 		DelegateHandle = FCoreUObjectDelegates::OnObjectTransacted.AddUObject(this, &UVCamK2Node_SwitchConnectionSystemBase::OnObjectTransacted);
