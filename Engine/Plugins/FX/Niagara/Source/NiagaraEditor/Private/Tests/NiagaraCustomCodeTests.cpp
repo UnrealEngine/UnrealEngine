@@ -11,6 +11,8 @@
 #include "NiagaraNodeCustomUsl.h"
 #include "EdGraphSchema_Niagara.h"
 #include "Editor.h"
+#include "Logging/LogScopedVerbosityOverride.h"
+#include "Logging/LogSuppressionInterface.h"
 #include "NiagaraComponent.h"
 #include "NiagaraDataInterfaceArrayFloat.h"
 #include "NiagaraNodeFunctionCall.h"
@@ -19,6 +21,7 @@
 #include "NiagaraNodeParameterMapSet.h"
 #include "ViewModels/Stack/NiagaraParameterHandle.h"
 #include "NiagaraDataInterfaceCurve.h"
+#include "NiagaraEditorCommon.h"
 #include "NiagaraEditorSettings.h"
 #include "NiagaraEditorTestUtilities.h"
 #include "NiagaraEmitter.h"
@@ -446,7 +449,7 @@ void FNiagaraCustomCodeSpec::Define()
 			TestTrue(TEXT("outputs are zeroed first"), Result.Hlsl.StartsWith(TEXT("OutPos = ((float3)0);\nOutValue = ((float)0);\n")));
 		});
 
-		It("reports the location of an error", [this]()
+		It("reports the line and column it fails at", [this]()
 		{
 			FCompileResult Result;
 			CompileUsl(MakeSignature(), TEXT("OutPos = Pos;\nOutValue = Missing;"), Result);
@@ -534,6 +537,8 @@ void FNiagaraCustomCodeSpec::Define()
 			{
 				BodyProperty->SetPropertyValue_InContainer(Node, TEXT("Mass = View.GameTime;"));
 			};
+			// The tampering is deliberate, so the warning that the body was regenerated is expected.
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogNiagaraEditor, ELogVerbosity::Error);
 
 			Tamper();
 			Node->PostLoad();
@@ -656,6 +661,8 @@ void FNiagaraCustomCodeSpec::Define()
 				return;
 			}
 			const FString Generated = Node->GetCustomHlsl();
+			// The tampering is deliberate, so the warning that the body was regenerated is expected.
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogNiagaraEditor, ELogVerbosity::Error);
 
 			FGuid ChangeId = Graph->GetChangeID();
 			Node->PostLoad();
@@ -706,6 +713,14 @@ void FNiagaraCustomCodeSpec::Define()
 			Node->SetCode(TEXT("Mass = 0.0;\nfor (int i = 0; i < 4; ++i) { Mass += Scale; }"));
 			TestTrue(TEXT("the node reports the error"), Node->GetCompileErrors().Num() > 0);
 			TestFalse(TEXT("the system is out of date"), UpdateScript->AreScriptAndSourceSynchronized());
+
+			// The script logs the expected compile failure to LogNiagara, which this module can only reach by name.
+			FLogCategoryBase* NiagaraLog = const_cast<FLogCategoryBase*>(FLogSuppressionInterface::Get().FindCategory(FName("LogNiagara")));
+			if (!TestNotNull(TEXT("LogNiagara is registered"), NiagaraLog))
+			{
+				return;
+			}
+			FLogScopedVerbosityOverride QuietNiagaraLog(NiagaraLog, ELogVerbosity::Error);
 
 			Compiled.System->RequestCompile(false);
 			Compiled.System->WaitForCompilationComplete(true, false);

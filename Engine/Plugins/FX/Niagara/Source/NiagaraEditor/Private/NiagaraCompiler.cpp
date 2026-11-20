@@ -39,7 +39,7 @@
 
 #define LOCTEXT_NAMESPACE "NiagaraCompiler"
 
-DEFINE_LOG_CATEGORY_STATIC(LogNiagaraCompiler, All, All);
+DEFINE_LOG_CATEGORY(LogNiagaraCompiler);
 
 DECLARE_CYCLE_STAT(TEXT("Niagara - Module - CompileScript"), STAT_NiagaraEditor_Module_CompileScript, STATGROUP_NiagaraEditor);
 DECLARE_CYCLE_STAT(TEXT("Niagara - HlslCompiler - CompileScript"), STAT_NiagaraEditor_HlslCompiler_CompileScript, STATGROUP_NiagaraEditor);

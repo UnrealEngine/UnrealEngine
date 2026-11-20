@@ -8,6 +8,8 @@
 #include "INiagaraCompiler.h"
 #include "ShaderCompiler.h"
 
+DECLARE_LOG_CATEGORY_EXTERN(LogNiagaraCompiler, All, All);
+
 class Error;
 class UNiagaraGraph;
 class UNiagaraNode;

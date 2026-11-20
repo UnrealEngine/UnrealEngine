@@ -10,9 +10,11 @@
 #include "EditApi/NiagaraEditApiCompilation.h"
 #include "EditApi/NiagaraEditApiSubsystem.h"
 #include "Editor.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Misc/App.h"
+#include "NiagaraCompiler.h"
 #include "NiagaraEditorTestUtilities.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterHandle.h"
@@ -73,6 +75,8 @@ BEGIN_DEFINE_SPEC(FNiagaraEditApiCompilationSpec, "Niagara.Editor.EditApi.Compil
 	/** Script errors Call raised, which Python turns into exceptions. */
 	FString CaptureScriptErrors(TFunction<void()>&& Call)
 	{
+		// The capture claims the error but ThrowScriptException still logs it, and these errors are expected.
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogScript, ELogVerbosity::Error);
 		FScopedScriptExceptionCapture Capture;
 		FScopedScriptExceptionCapture::CallWithinScriptContext(MoveTemp(Call));
 		return Capture.GetCapturedMessage();
@@ -286,7 +290,8 @@ void FNiagaraEditApiCompilationSpec::Define()
 			return;
 		}
 		SpawnRateInput->SetCustomExpression(TEXT("this_is_not_hlsl ++ ;"));
-		AddExpectedError(TEXT("errors encountered compiling Vector VM shaders"), EAutomationExpectedErrorFlags::Contains, 0);
+		// The compiler's error log is expected here, and its shader error lines would read as real failures in the test output.
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogNiagaraCompiler, ELogVerbosity::Fatal);
 
 		const FNiagaraEditApiCompileState Result = Api()->Compile(System.Get(), false, CompileTimeoutSeconds);
 		TestEqual(TEXT("The compile fails"), Result.Status, ENiagaraEditApiCompileStatus::Failed);

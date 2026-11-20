@@ -963,7 +963,10 @@ void UNiagaraNodeCustomCode::RebuildSignatureFromPins()
 		{
 			continue;
 		}
-		Sig.Inputs.Add(Schema->PinToNiagaraVariable(Pin, true));
+		// Data interface and object inputs hold no inline value, so asking for a default would only warn.
+		const FNiagaraTypeDefinition PinType = Schema->PinToTypeDefinition(Pin);
+		const bool bNeedsValue = !PinType.IsDataInterface() && !PinType.IsUObject();
+		Sig.Inputs.Add(Schema->PinToNiagaraVariable(Pin, bNeedsValue));
 	}
 
 	for (UEdGraphPin* Pin : OutputPins)
