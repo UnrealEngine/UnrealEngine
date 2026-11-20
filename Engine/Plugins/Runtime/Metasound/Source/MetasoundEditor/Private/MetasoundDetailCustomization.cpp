@@ -1009,7 +1009,7 @@ namespace Metasound::Editor
 		return Builder.IsValid() && Builder->GetBuilder().IsValid();
 	}
 
-	void FMetasoundPagesDetailCustomization::RebuildImplemented()
+	void FMetasoundPagesDetailCustomization::RebuildImplemented(const FGuid* RemovingPageID)
 	{
 		EntryWidgets->ClearChildren();
 
@@ -1023,6 +1023,10 @@ namespace Metasound::Editor
 		{
 			ImplementedGuids.Add(Graph.PageID);
 		});
+		if (RemovingPageID)
+		{
+			ImplementedGuids.Remove(*RemovingPageID);
+		}
 
 		auto CreateEntryWidget = [this](bool bIsDefault, const FGuid& InEntryPageID, FName InName) -> TSharedRef<SWidget>
 		{
@@ -1279,9 +1283,9 @@ namespace Metasound::Editor
 			check(Settings);
 			if (const FMetaSoundPageSettings* PageSettings = Settings->FindPageSettings(Args.PageID))
 			{
+				// BuildPageName follows OnPageSet: an added page needn't become the build page.
 				if (PageSettings->Name != ParentPtr->BuildPageName)
 				{
-					ParentPtr->BuildPageName = PageSettings->Name;
 					FGraphBuilder::RegisterGraphWithFrontend(ParentPtr->GetMetaSoundChecked());
 				}
 
@@ -1318,14 +1322,13 @@ namespace Metasound::Editor
 			{
 				if (PageSettings->Name != ParentPtr->BuildPageName)
 				{
-					ParentPtr->BuildPageName = PageSettings->Name;
 					FGraphBuilder::RegisterGraphWithFrontend(ParentPtr->GetMetaSoundChecked());
 				}
 
 				ParentPtr->AddableItems.Add(MakeShared<FString>(PageSettings->Name.ToString()));
 				ParentPtr->ImplementedNames.Remove(PageSettings->Name);
 				ParentPtr->ComboBox->RefreshOptions();
-				ParentPtr->RebuildImplemented();
+				ParentPtr->RebuildImplemented(&Args.PageID);
 			}
 		}
 	}
