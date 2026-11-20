@@ -17,10 +17,25 @@ touch_data<public> := class<castable>:
 @available{MinUploadedAtFNVersion := 4300}
 touch_filter<public> := type{_(:touch_detection_event)<decides><reads>:void}
 
-# One receiver's subscription to touch events.
+# One receiver's subscription to touch events, plus the Active it was sent for each emitter it is still touching.
 @experimental
 @available{MinUploadedAtFNVersion := 4400}
-touch_subscription<internal> := class(sense_subscription(touch_filter)){}
+touch_subscription<internal> := class(sense_subscription(touch_filter)):
+    # The Active event sent for each emitter. It is resent as the Inactive that ends the detection.
+    var Delivered<internal>:[touch_emitter_component]touch_detection_event = map{}
+
+# Ends a delivered `touch_detection_event` when its Inactive is sent. A delivery of its Active that is still queued sees it as Active.
+@experimental
+@available{MinUploadedAtFNVersion := 4420}
+touch_detection_end<internal> := class(sense_event_update):
+    # The event to end.
+    Event<internal>:touch_detection_event
+    # The `touch_data` when the contact ended.
+    Data<internal>:touch_data
+
+    Apply<override>()<transacts>:void =
+        Event.SetDetectionState(sense_detection_state.Inactive)
+        set Event.TouchData = Data
 
 @doc("Marks an entity as something that can be touched. Placement matters: collisions look upward through the scene graph from the colliding entity to find the nearest ancestor bearing a touch_emitter_component; a collision with no touch_emitter anywhere in the ancestry fires no event.")
 @experimental
@@ -77,18 +92,19 @@ touch_contact<internal> := class:
     # Part pairs currently touching; emptying this closes the contact.
     Parts<internal>:[]touch_part_contact
 
+TouchMeshesToolTip<localizes>:message = "Mesh components whose collision events feed this detector. Left empty, the detector uses a mesh_component on its own entity at simulation start."
+
 @doc("Marks an entity as something that perceives touch. Sources collision events from its Meshes. The detector defers subscribing to those mesh events until it has at least one subscriber, and tears the subscriptions down when the last subscriber cancels.")
 @experimental
 @available{MinUploadedAtFNVersion := 4300}
 touch_detector_component<public> := class<final_super>(component, sense_subscription_host):
     @doc("Mesh components whose collision events feed this detector. Multiple meshes suit entities like vehicles with many collision-participating meshes but one touch listener. Left empty, the detector uses a mesh_component on its own entity at simulation start.")
-    @editable
+    @editable:
+        ToolTip := TouchMeshesToolTip
     var<private> Meshes<public>:[]mesh_component = array{}
 
     # Receivers listening to this detector. Not to be confused with MeshSubscriptions below, which are
     # this detector's own listeners on its meshes' collide events.
-    # Depends on `/Verse.org/Perception/touch_subscription`, which is gated at `44.00`.
-    @available{MinUploadedAtFNVersion := 4400}
     var Subscriptions<private>:[]touch_subscription = array{}
     # Monotonic source for sense_subscription.Id.
     var NextSubscriptionId<private>:int = 0
@@ -148,6 +164,9 @@ touch_detector_component<public> := class<final_super>(component, sense_subscrip
         set Wired = false
         set MeshesDirty = false
         Queue.Clear()
+        # The contacts and their queued events are gone, so no Inactive can follow these.
+        for (Sub : Subscriptions):
+            set Sub.Delivered = map{}
         (super:)OnEndSimulation()
 
     @doc("Subscribe Receiver to touch events from this detector. Filter runs against each event; deciding delivers to Receiver.OnReceive (via SendDown). Cancel the returned cancelable to unsubscribe. On the first subscriber the detector wires up its mesh collision listeners.")
@@ -325,24 +344,37 @@ touch_detector_component<public> := class<final_super>(component, sense_subscrip
                     map{TouchEmitter.Entity => touch_contact{Emitter := Contact.Emitter, Data := Data, Parts := Contact.Parts}})
 
     # --- Event construction --------------------------------------------------------------
-    # Build a touch_detection_event for a transition and enqueue it for each accepting subscriber.
+    # Offer a transition to each subscriber.
     EnqueueEvent<private>(TouchEmitter:touch_emitter_component, State:sense_detection_state, Data:touch_data)<transacts>:void =
         for (Sub : Subscriptions):
             EnqueueEventTo(Sub, TouchEmitter, State, Data)
 
-    # Build a touch_detection_event and enqueue it for one subscription if its filter accepts.
-    # Depends on `/Verse.org/Perception/touch_subscription`, which is gated at `44.00`.
-    @available{MinUploadedAtFNVersion := 4400}
+    # Active is delivered if the filter accepts it and the subscriber is not already holding one for TouchEmitter.
+    # Inactive resends the held Active with its state and data updated. It skips the filter, so every delivered Active is ended.
     EnqueueEventTo<private>(Sub:touch_subscription, TouchEmitter:touch_emitter_component, State:sense_detection_state, Data:touch_data)<transacts>:void =
-        Event := touch_detection_event:
-            Emitter        := component_handle(touch_emitter_component){Entity := option{TouchEmitter.Entity}, Component := option{TouchEmitter}}
-            Detector       := touch_detector_handle{Entity := option{Entity}, Component := option{Self}}
-            DetectedEntity := TouchEmitter.GetRepresentedEntity()
-            DetectionState := State
-            TouchData      := Data
-        if (Sub.Filter[Event]):
-            set DebugEnqueued += 1  # DEBUG(touch-bringup): an accepting subscriber got an event enqueued.
-            Queue.Enqueue(Sub.Receiver, Event)
+        case (State):
+            sense_detection_state.Active =>
+                Event := touch_detection_event:
+                    Emitter        := component_handle(touch_emitter_component){Entity := option{TouchEmitter.Entity}, Component := option{TouchEmitter}}
+                    Detector       := touch_detector_handle{Entity := option{Entity}, Component := option{Self}}
+                    DetectedEntity := TouchEmitter.GetRepresentedEntity()
+                    DetectionState := State
+                    TouchData      := Data
+                if (not Sub.Delivered[TouchEmitter], Sub.Filter[Event]):
+                    set Sub.Delivered = ConcatenateMaps(Sub.Delivered, map{TouchEmitter => Event})
+                    set DebugEnqueued += 1  # DEBUG(touch-bringup): an accepting subscriber got an event enqueued.
+                    Queue.Enqueue(Sub.Receiver, Event)
+            sense_detection_state.Inactive =>
+                if (Held := Sub.Delivered[TouchEmitter]):
+                    var Remaining:[touch_emitter_component]touch_detection_event = map{}
+                    for (K -> V : Sub.Delivered):
+                        if (not (K = TouchEmitter)):
+                            set Remaining = ConcatenateMaps(Remaining, map{K => V})
+                    set Sub.Delivered = Remaining
+                    set DebugEnqueued += 1
+                    Queue.EnqueueUpdated(Sub.Receiver, Held, touch_detection_end{Event := Held, Data := Data})
+            # Touch never emits Instant.
+            _ => {}
 
     # Reached publicly through touch_detector_handle.GetCurrentTouchData.
     GetCurrentTouchData<internal>(Emitter:touch_emitter_component)<decides><transacts>:touch_data =
@@ -383,7 +415,8 @@ touch_detector_handle<public> := class<computes><final><epic_internal>(component
     GetCurrentTouchData<public>(Emitter:component_handle(touch_emitter_component))<decides><transacts>:touch_data =
         GetComponent[].GetCurrentTouchData[Emitter.GetComponent[]]
 
-@doc("Touch perception event. DetectionState is Active on the first mesh_part contact with an emitter, Inactive when the last separates. TouchData is a snapshot fixed at the transition; for values tracking the ongoing contact call Detector.GetCurrentTouchData during Active. Cast an incoming scene_event via touch_detection_event[E] for typed access.")
+@doc("Perception event for touch. `DetectionState` is `Active` on the first `mesh_part` contact with an emitter, and the same instance is sent again as `Inactive` when the last part separates. Touch never sends `Instant`.\n{
+}`TouchData` is taken when the contact begins and when it ends. To follow the contact while it lasts, call `Detector.GetCurrentTouchData` during `Active`. Cast an incoming `scene_event` with `touch_detection_event[E]` for typed access.")
 @experimental
 @available{MinUploadedAtFNVersion := 4300}
 touch_detection_event<public> := class(sense_detection_event):
@@ -391,7 +424,5 @@ touch_detection_event<public> := class(sense_detection_event):
     Emitter<public>:component_handle(touch_emitter_component)
     @doc("The detector that felt the touch.")
     Detector<public>:touch_detector_handle
-    @doc("Active or Inactive; touch is continuous and never emits Instant.")
-    DetectionState<override>:sense_detection_state
-    @doc("Snapshot of the contact for this transition.")
-    TouchData<public>:touch_data
+    @doc("The contact from when it began. When the contact ends, it is updated to the last contact reported.")
+    var<internal> TouchData<public>:touch_data

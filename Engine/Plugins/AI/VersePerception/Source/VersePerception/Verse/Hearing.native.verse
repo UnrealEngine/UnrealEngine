@@ -27,9 +27,25 @@ hearing_filter<public> := type{_(:hearing_detection_event)<decides><reads>:void}
 @experimental
 @available{MinUploadedAtFNVersion := 4310}
 hearing_subscription<internal> := class(sense_subscription(hearing_filter)):
-    # Emitters this subscription has received an Active for but not yet an Inactive.
+    # The Active event sent for each emitter whose detection has not ended yet. It is resent as the Inactive that ends the detection.
     # Tracked per subscription because each subscriber's filter can accept different emitters.
-    var Delivered<internal>:[hearing_emitter_component]logic = map{}
+    var Delivered<internal>:[hearing_emitter_component]hearing_detection_event = map{}
+
+# Ends a delivered `hearing_detection_event` when its Inactive is sent. A delivery of its Active that is still queued sees it as Active.
+@experimental
+@available{MinUploadedAtFNVersion := 4420}
+hearing_detection_end<internal> := class(sense_event_update):
+    # The event to end.
+    Event<internal>:hearing_detection_event
+    # The `hearing_data` when the emitter stopped being heard.
+    Data<internal>:hearing_data
+
+    Apply<override>()<transacts>:void =
+        Event.SetDetectionState(sense_detection_state.Inactive)
+        set Event.HearingData = Data
+
+HearingPassiveEmissionLoudnessToolTip<localizes>:message = "Loudness of the passive emission at the source, in decibels."
+HearingPassiveEmissionSoundTagsToolTip<localizes>:message = "Tags applied to the passive emission sound."
 
 @doc("Marks an entity as something that can be heard.")
 @experimental
@@ -69,11 +85,13 @@ hearing_emitter_component<native><public> := class<final_super>(component, spati
             Detector.OnPassiveEmissionChanged(Self, NewValue)
 
     @doc("Passive Loudness at the source, in decibels.")
-    @editable
+    @editable:
+        ToolTip := HearingPassiveEmissionLoudnessToolTip
     var PassiveEmissionLoudness<public>:float
 
     @doc("Passive emission Tags applied to this emitter's sound.")
-    @editable
+    @editable:
+        ToolTip := HearingPassiveEmissionSoundTagsToolTip
     var PassiveEmissionSoundTags<public>:[]tag = array{}
 
     # Handle that removes this emitter from the broadphase. Only set while the emitter is registered.
@@ -360,25 +378,25 @@ hearing_detector_component<native><public> := class<final_super>(component, spat
 
     # Offers one event to one subscription. How each state is handled:
     #   Active:   delivered if the filter accepts it and the subscriber has not already been told Active.
-    #   Inactive: delivered whenever the subscriber was told Active, without checking the filter.
+    #   Inactive: the Active the subscriber was sent is resent with the state and data updated, without checking the filter.
     #   Instant:  delivered if the filter accepts it, and never recorded as delivered.
     EnqueueEventTo<private>(Sub:hearing_subscription, HearingEmitter:hearing_emitter_component, State:sense_detection_state, Data:hearing_data)<transacts>:void =
-        Event := BuildEvent(HearingEmitter, State, Data)
-        Holding := if (Sub.Delivered[HearingEmitter]?) then true else false
         case (State):
             sense_detection_state.Active =>
-                if (not Holding?, Sub.Filter[Event]):
-                    set Sub.Delivered = ConcatenateMaps(Sub.Delivered, map{HearingEmitter => true})
+                Event := BuildEvent(HearingEmitter, State, Data)
+                if (not Sub.Delivered[HearingEmitter], Sub.Filter[Event]):
+                    set Sub.Delivered = ConcatenateMaps(Sub.Delivered, map{HearingEmitter => Event})
                     Queue.Enqueue(Sub.Receiver, Event)
             sense_detection_state.Inactive =>
-                if (Holding?):
-                    var Remaining:[hearing_emitter_component]logic = map{}
+                if (Held := Sub.Delivered[HearingEmitter]):
+                    var Remaining:[hearing_emitter_component]hearing_detection_event = map{}
                     for (K -> V : Sub.Delivered):
                         if (not (K = HearingEmitter)):
                             set Remaining = ConcatenateMaps(Remaining, map{K => V})
                     set Sub.Delivered = Remaining
-                    Queue.Enqueue(Sub.Receiver, Event)
+                    Queue.EnqueueUpdated(Sub.Receiver, Held, hearing_detection_end{Event := Held, Data := Data})
             sense_detection_state.Instant =>
+                Event := BuildEvent(HearingEmitter, State, Data)
                 if (Sub.Filter[Event]):
                     Queue.Enqueue(Sub.Receiver, Event)
             # Ignore any other state.
@@ -393,7 +411,7 @@ hearing_detector_handle<public> := class<computes><final><epic_internal>(compone
     GetCurrentHearingData<public>(Emitter:component_handle(hearing_emitter_component))<decides><transacts>:hearing_data =
         GetComponent[].GetCurrentHearingData[Emitter.GetComponent[]]
 
-@doc("Perception event for Hearing.")
+@doc("Perception event for hearing. `DetectionState` is `Active` or `Inactive` for passive sources, and `Instant` for one-shot pulses sent by `Emit`.")
 @experimental
 @available{MinUploadedAtFNVersion := 4310}
 hearing_detection_event<public> := class(sense_detection_event):
@@ -401,11 +419,8 @@ hearing_detection_event<public> := class(sense_detection_event):
     Emitter<public>:component_handle(hearing_emitter_component)
     @doc("The `hearing_detector_component` that observed this detection.")
     Detector<public>:hearing_detector_handle
-    @doc("Active or Inactive for passive audible sources.\n{
-        }Instant for one-shot pulses fired via Emit.")
-    DetectionState<override>:sense_detection_state
-    @doc("Snapshot of the hearing_data at event time.")
-    HearingData<public>:hearing_data
+    @doc("The `hearing_data` from when the detection began. When the detection ends, it is updated to what the emitter reports at that moment. An `Instant` pulse keeps the data it was sent with.")
+    var<internal> HearingData<public>:hearing_data
 
 # Native seam: the engine noise bridge listens to the process-global noise broadcast only while a hearing detector is enrolled.
 

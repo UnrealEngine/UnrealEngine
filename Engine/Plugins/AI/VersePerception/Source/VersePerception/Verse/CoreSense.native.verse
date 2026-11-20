@@ -7,12 +7,17 @@ using { /Verse.org/Simulation }
 @doc("Common fields on every sense detection event.")
 @experimental
 @available{MinUploadedAtFNVersion := 4300}
-sense_detection_event<public> := class(scene_event):
+sense_detection_event<public> := class<castable><unique>(scene_event):
     @doc("The entity this perception attributes to.")
     DetectedEntity<public>:entity_handle
 
-    @doc("Whether this event begins, ends, or is a single instant detection.")
-    DetectionState<public>:sense_detection_state
+    @doc("Whether this event begins, ends, or is a single instant detection.\n{
+        }When a detection ends, the sense sends the same instance again with this set to `Inactive`. The instance identifies the detection.")
+    var<protected> DetectionState<public>:sense_detection_state
+
+    # Lets the built-in detectors, which do not derive from the event, end the detection this instance identifies.
+    SetDetectionState<internal>(State:sense_detection_state)<transacts>:void =
+        set DetectionState = State
 
 @doc("A sense that holds subscriptions, able to drop one by id. Implemented by each detector so the shared cancelable can retire a subscription without knowing the sense's filter or event types.")
 @experimental

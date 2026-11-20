@@ -29,9 +29,21 @@ sight_filter<public> := type{_(:sight_detection_event)<decides><reads>:void}
 @experimental
 @available{MinUploadedAtFNVersion := 4310}
 sight_subscription<internal> := class(sense_subscription(sight_filter)):
-    # Emitters this subscription has been sent an Active event for but not yet an Inactive event,
-    # i.e. the ones it currently believes are in sight.
-    var Delivered<internal>:[sight_emitter_component]logic = map{}
+    # The Active event sent for each emitter the subscriber believes is in sight. It is resent as the Inactive that ends the detection.
+    var Delivered<internal>:[sight_emitter_component]sight_detection_event = map{}
+
+# Ends a delivered `sight_detection_event` when its Inactive is sent. A delivery of its Active that is still queued sees it as Active.
+@experimental
+@available{MinUploadedAtFNVersion := 4420}
+sight_detection_end<internal> := class(sense_event_update):
+    # The event to end.
+    Event<internal>:sight_detection_event
+    # The `sight_data` when sight was lost.
+    Data<internal>:sight_data
+
+    Apply<override>()<transacts>:void =
+        Event.SetDetectionState(sense_detection_state.Inactive)
+        set Event.SightData = Data
 
 @doc("Marks an entity as something that can be seen.")
 @experimental
@@ -158,6 +170,12 @@ actor_sight_emitter_component<epic_internal><native> := class<final_super>(sight
     # The sight sense already tracks the actor itself, so this emitter does not register.
     ParticipatesInSense<override>()<transacts>:logic = false
 
+SightHalfAngleToolTip<localizes>:message = "Cone half-angle in radians, from 0.0 to pi. For example, 0.785 is 45 degrees and 1.571 is 90 degrees, a 180-degree field of view."
+SightRangeToolTip<localizes>:message = "Cone length in centimeters. For example, 1000.0 is 10 meters."
+SightHysteresisAngleToolTip<localizes>:message = "Extra radians beyond HalfAngle that an emitter already in sight can move before it is lost."
+SightHysteresisRangeToolTip<localizes>:message = "Extra centimeters beyond Range that an emitter already in sight can move before it is lost."
+SightNearClipRadiusToolTip<localizes>:message = "Radius in centimeters around the detector within which emitters are not perceived."
+
 @doc("Marks an entity as something that can see.\n{
     }HalfAngle, Range, and NearClipRadius together define the sight cone, aligned along the entity's Forward axis.")
 @experimental
@@ -165,23 +183,28 @@ actor_sight_emitter_component<epic_internal><native> := class<final_super>(sight
 sight_detector_component<native><public> := class<final_super>(component, sense_subscription_host):
 
     @doc("Cone half-angle in radians. Clamped between `0.0` and `pi`.")
-    @editable
+    @editable:
+        ToolTip := SightHalfAngleToolTip
     var HalfAngle<public><native>:float
 
     @doc("Cone length in centimeters.")
-    @editable
+    @editable:
+        ToolTip := SightRangeToolTip
     var Range<public><native>:float
 
     @doc("Additional radians beyond HalfAngle before an Active detection transitions to Inactive.")
-    @editable
+    @editable:
+        ToolTip := SightHysteresisAngleToolTip
     var HysteresisAngle<public><native>:float = 0.0
 
     @doc("Additional centimeters beyond Range before an Active detection transitions to Inactive.")
-    @editable
+    @editable:
+        ToolTip := SightHysteresisRangeToolTip
     var HysteresisRange<public><native>:float = 0.0
 
     @doc("Radius in centimeters around the sensor within which emitters are not perceived.")
-    @editable
+    @editable:
+        ToolTip := SightNearClipRadiusToolTip
     var NearClipRadius<public><native>:float = 0.0
 
     # Receivers of this detector's events, each with its own filter and delivery record.
@@ -285,29 +308,27 @@ sight_detector_component<native><public> := class<final_super>(component, sense_
         # OnSightChange only fires when a detection starts or ends, so refresh the cached data here.
         if (Sighted?):
             set CurrentSightings = ConcatenateMaps(CurrentSightings, map{SightEmitter => Data})
-        ActiveEvent := BuildEvent(SightEmitter, sense_detection_state.Active, Data)
         var AnyAccepts:logic = false
+        # Filters share this instance because they cannot keep it. Each subscriber that is sent the event gets its own.
+        FilterEvent := BuildEvent(SightEmitter, sense_detection_state.Active, Data)
         for (Sub : Subscriptions):
+            var Holding:logic = false
+            if (Sub.Delivered[SightEmitter]):
+                set Holding = true
             var FilterAccepts:logic = false
-            if (Sub.Filter[ActiveEvent]):
+            if (Sub.Filter[FilterEvent]):
                 set FilterAccepts = true
                 set AnyAccepts = true
-            var Holding:logic = false
-            if (Sub.Delivered[SightEmitter]?):
-                set Holding = true
             var Wanted:logic = false
             if (Sighted?, FilterAccepts?):
                 set Wanted = true
             if (Wanted?, not Holding?):
-                set Sub.Delivered = ConcatenateMaps(Sub.Delivered, map{SightEmitter => true})
+                # A separate instance, because it is resent later as the Inactive that ends this subscriber's detection.
+                ActiveEvent := BuildEvent(SightEmitter, sense_detection_state.Active, Data)
+                set Sub.Delivered = ConcatenateMaps(Sub.Delivered, map{SightEmitter => ActiveEvent})
                 Queue.Enqueue(Sub.Receiver, ActiveEvent)
             if (Holding?, not Wanted?):
-                var Remaining:[sight_emitter_component]logic = map{}
-                for (K -> V : Sub.Delivered):
-                    if (not (K = SightEmitter)):
-                        set Remaining = ConcatenateMaps(Remaining, map{K => V})
-                set Sub.Delivered = Remaining
-                Queue.Enqueue(Sub.Receiver, BuildEvent(SightEmitter, sense_detection_state.Inactive, Data))
+                EndDelivered(Sub, SightEmitter, Data)
         AnyAccepts
 
     # Called from native code when the sight sense gains or loses sight of Emitter.
@@ -345,24 +366,28 @@ sight_detector_component<native><public> := class<final_super>(component, sense_
     # Offers one event to one subscription.
     # Inactive skips the filter, because the filter's result is often the reason sight was lost.
     EnqueueEventTo<private>(Sub:sight_subscription, SightEmitter:sight_emitter_component, State:sense_detection_state, Data:sight_data)<transacts>:void =
-        Event := BuildEvent(SightEmitter, State, Data)
-        Holding := if (Sub.Delivered[SightEmitter]?) then true else false
         case (State):
             sense_detection_state.Active =>
-                if (not Holding?, Sub.Filter[Event]):
-                    set Sub.Delivered = ConcatenateMaps(Sub.Delivered, map{SightEmitter => true})
+                Event := BuildEvent(SightEmitter, State, Data)
+                if (not Sub.Delivered[SightEmitter], Sub.Filter[Event]):
+                    set Sub.Delivered = ConcatenateMaps(Sub.Delivered, map{SightEmitter => Event})
                     Queue.Enqueue(Sub.Receiver, Event)
             sense_detection_state.Inactive =>
-                if (Holding?):
-                    var Remaining:[sight_emitter_component]logic = map{}
-                    for (K -> V : Sub.Delivered):
-                        if (not (K = SightEmitter)):
-                            set Remaining = ConcatenateMaps(Remaining, map{K => V})
-                    set Sub.Delivered = Remaining
-                    Queue.Enqueue(Sub.Receiver, Event)
+                EndDelivered(Sub, SightEmitter, Data)
             _ =>
+                Event := BuildEvent(SightEmitter, State, Data)
                 if (Sub.Filter[Event]):
                     Queue.Enqueue(Sub.Receiver, Event)
+
+    # Resends the Active that `Sub` was sent for `SightEmitter` as the Inactive that ends it, carrying `Data`. Does nothing if none was sent.
+    EndDelivered<private>(Sub:sight_subscription, SightEmitter:sight_emitter_component, Data:sight_data)<transacts>:void =
+        if (Held := Sub.Delivered[SightEmitter]):
+            var Remaining:[sight_emitter_component]sight_detection_event = map{}
+            for (K -> V : Sub.Delivered):
+                if (not (K = SightEmitter)):
+                    set Remaining = ConcatenateMaps(Remaining, map{K => V})
+            set Sub.Delivered = Remaining
+            Queue.EnqueueUpdated(Sub.Receiver, Held, sight_detection_end{Event := Held, Data := Data})
 
     @doc("Drop the subscription with this id. Dropping one that is already gone is a no-op.")
     RemoveSubscriptionById<override>(Id:int)<transacts>:void =
@@ -413,10 +438,8 @@ sight_detection_event<public> := class(sense_detection_event):
     Detector<public>:sight_detector_handle
     @doc("The entity this perception attributes to.")
     DetectedEntity<override>:entity_handle
-    @doc("The detection state at event time.")
-    DetectionState<override>:sense_detection_state
-    @doc("Snapshot of the sight_data at event time.")
-    SightData<public>:sight_data
+    @doc("The `sight_data` from when the detection began. When the detection ends, it is updated to what the emitter reports at that moment.")
+    var<internal> SightData<public>:sight_data
 
 # Handle returned from `sight_emitter_component.RegisterEmitter`. Cancelling unregisters the emitter.
 @experimental
