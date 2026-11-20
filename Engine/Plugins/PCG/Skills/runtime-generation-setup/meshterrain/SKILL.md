@@ -9,7 +9,7 @@ Build from the target level's terrain and chosen meshes. Follow [runtime generat
 
 ## Inspect and prepare
 
-Prefer Python in the open editor. Discover the current PCG editor tool schemas through `ToolsetRegistry.get_all_toolset_json_schemas()` and use reflected docstrings for settings. Check that PCGMeshPartitionInterop and its section-query and GPU sampler nodes are available. Preserve an existing partial graph and its instance overrides.
+Prefer Python in the open editor. Discover the current PCG editor tool schemas through `ToolsetRegistry.get_all_toolset_json_schemas()` and use reflected docstrings for settings. Schema defaults can differ from the values a new node is created with: set the settings this recipe depends on explicitly and read them back after creating each node. Check that PCGMeshPartitionInterop and its section-query and GPU sampler nodes are available. Preserve an existing partial graph and its instance overrides.
 
 Identify the intended MeshPartition actors and definitions, channel names and producers, preview/runtime build variants, supplied grass meshes, target density and draw distance. Do not infer the surface from coexisting Landscape actors. Creating this grass graph does not include rebuilding terrain, authoring channels or changing materials/modifiers unless requested.
 
@@ -24,6 +24,8 @@ Create a PCG component without a graph; set and read back GenerateAtRuntime, par
 
 Use original section bounds for alignment: skirts expand render bounds and can overlap neighbouring cells without warranting a larger PCG grid. PCG grids control execution, not MT section size. Do not change MT settings or rebuild terrain merely to configure grass.
 
+In the editor the query returns preview sections, built from the preview build variant, and they can be much larger than runtime sections: a whole partition can be a single preview section. On every execution the sampler unwraps the whole mesh of each overlapping section into a position texture at section resolution (section extent divided by surface texel size, rounded up to whole tiles), and only then clips points to the generation bounds. Per-cell bake time and memory therefore scale with section size, not cell size, and a finer grid repeats the full-section bake more often. Sections whose resolution exceeds the GPU texture limit are skipped with an error. Count the preview sections and read their bounds before choosing the grid, and report the bake cost and any difference from the runtime sections. Do not change preview build settings to reduce it without asking.
+
 ## Terrain and mask branch
 
 Use Unbounded as the graph default with hierarchical generation enabled. Set a bounded scattering grid before the section query using its execution dependency pin:
@@ -35,15 +37,36 @@ Mesh Terrain Sampler.Out -> Select Grass Mesh.In
 Select Grass Mesh.Out -> Static Mesh Spawner.In
 ```
 
+Set Grid Size is the input-less form of the Grid Size node (`PCGHiGenGridSizeSettings` with the hidden `bShowInputPin` false). It has no input pins; Execution Dependency and Grid Cell Volume are its outputs. Change Grid Size is the same class with a required In pin. Get Mesh Terrain Section has no data input, so a Change Grid Size with nothing on In is culled, the section query falls back to the graph default Unbounded grid, and the sampler covers the whole component. With large sections this aborts with "Attempted to allocate a GPU buffer ... larger than the safety threshold". `bShowInputPin` is not editor-accessible, and the inspected `AddNode` tool only creates Change Grid Size. Create the node from the Set Grid Size palette entry or the node's conversion action. From Python, copy the settings of an existing Set Grid Size node with `PCGGraph.add_node_copy`, then set `hi_gen_grid_size`. Verify that:
+
+- the node has no input pins;
+- the log names the compiled compute graphs for the grid (`<Graph>-12800-CG…`, not `<Graph>-UB-CG…`);
+- `GetExecutionSources` lists cells of the chosen size, and their node data views hold the sampler output.
+
 Here Select Grass Mesh is a Custom HLSL Point Processor. No separate Transform Points node is needed for the recipe's random rotation. Preserve an existing transform node when it performs additional intentional work, and avoid applying random rotation twice.
 
-Inspect selected_build_variants and exclude_selected_build_variants against the variants resolved above. An empty exclusion list excludes nothing; multiple variants can describe overlapping geometry. Verify preview and cooked selection separately.
+Get Mesh Terrain Section has two paths:
+
+- **Editor world:** it enumerates each partition's preview sections and ignores selected_build_variants and exclude_selected_build_variants.
+- **Game world (PIE, standalone, cooked):** it enumerates compiled section actors and filters them by build variant name.
+
+With exclusion on and an empty list nothing is excluded. Every compiled variant is then emitted, which can include non-render variants, such as gameplay data, that describe the same surface as the render sections. For grass, list the render variants resolved above and turn exclusion off.
+
+Compiled sections exist only after the Mesh Partition has been built for those variants. In a level that has never been built, PIE finds no sections and generates nothing; that is not a graph defect. Verify preview and cooked selection separately.
 
 The live query's emit_multiple_sections=false selects only the section with the largest overlap volume. Use that deliberately only when one section covers the intended surface. For coverage spanning sections, configure multiple-section output and verify downstream processing of all data items, omissions and duplicates. Do not combine overlapping representations indiscriminately or move terrain to make a query fit one cell.
 
+Set emit_multiple_sections and exclude_selected_build_variants explicitly and read the node back. In the inspected build the tool schema documented both as false, but new nodes were created with both true.
+
 Enable GPU execution on Mesh Terrain Sampler. Select a suitable baked channel from the MeshPartition definition's channel map and its paint/modifier producer. Set channel_name and, preferably, an explicit output_attribute_name such as GrassWeight. An empty output name uses the channel name. Channels produce float weights; they do not filter points. Missing channels on a section produce zero, so check actual section resources rather than just the definition's declaration.
 
-If no suitable mask is available, report that and create an unmasked variant, as in the Landscape recipe: omit channel-dependent rejection. Do not silently treat missing channel data as a valid empty grass region.
+A definition often has no single grass channel. The terrain material may derive its grass layer from several channels, for example as what remains after soil, rock, gravel, scree and silt. Before falling back to unmasked generation, read how the material computes the visible grass, then choose with the user:
+
+- **Combine in the graph:** sample each contributing channel (the sampler accepts several) and combine them into GrassWeight in the point processor, reproducing the material's rule. This changes only the graph.
+- **Author a channel (on request):** add a dedicated grass channel, written from the existing channels by a weights-only modifier ordered after all their producers. This changes the definition and the modifier stack, so it needs the user's agreement. Material-only effects such as procedural noise cannot be reproduced in channels.
+- **Unmasked:** generate without a mask only when no relevant channel exists or the user chooses it. Omit channel-dependent rejection, as in the Landscape recipe.
+
+Compare the resulting weight with the material's grass areas on a representative readback before relying on it. Do not silently treat missing channel data as a valid empty grass region.
 
 Set points_per_square_meter to the requested density; for new setups without a target use the same initial 10 candidates/m² as the Landscape recipe. Preserve existing density when adapting a graph. The sampler uses section channel-UV metrics and clips points to generation bounds; do not calculate a Custom HLSL Num Elements from cell area. Surviving density depends on filtering.
 
@@ -60,9 +83,9 @@ Merge Attributes.Out -> Add Attribute (EndCullDistance).In
 Add Attribute.Out -> Static Mesh Spawner.PrimitiveTable
 ```
 
-Keep this independent table branch at Unbounded. Enable GPU spawning and select Primitive Data. Set meshAttribute=MeshPath and primitiveIndexAttribute=MeshIndex. Map table EndCullDistance to descriptor InstanceEndCullDistance through primitiveOverrideAttributes. Use the requested cull distance, or 12800 cm for a new unspecified setup, on all applicable rows. Retain intended material, WPO, scale and collision settings rather than copying an entire historical descriptor.
+Keep this independent table branch at Unbounded. Enable GPU spawning and select Primitive Data. Set meshAttribute=MeshPath and primitiveIndexAttribute=MeshIndex. Map table EndCullDistance to descriptor InstanceEndCullDistance through primitiveOverrideAttributes. Use the requested cull distance, or 12800 cm for a new unspecified setup, on all applicable rows. Retain intended material, WPO, scale and collision settings rather than copying an entire historical descriptor. Decide shadow casting deliberately rather than inheriting the descriptor default (on): shadows from dense grass are costly.
 
-Edit nested reflected settings through detached copies and set_editor_property, or edit_property where available, so notifications rebuild pins and compiled settings. Verify graph parameters and effective component overrides. For optional generated prototype meshes, reuse the helper and procedure in [Landscape grass setup](../landscape/SKILL.md) only when the user chooses generated assets; the mesh helper is not terrain-specific.
+Edit nested reflected settings through detached copies and set_editor_property, or edit_property where available, so notifications rebuild pins and compiled settings. Verify graph parameters and effective component overrides. For optional generated prototype meshes, reuse the helper and procedure in [Landscape grass setup](../landscape/SKILL.md) only when the user chooses generated assets; the mesh helper is not terrain-specific. The generated clumps are prototype meshes without LODs or Nanite.
 
 ## Point processor
 
@@ -86,13 +109,15 @@ Out_SetRotation(Out_DataIndex, ElementIndex, Quat_Multiply(SurfaceRotation, Rand
 Out_SetInt(Out_DataIndex, ElementIndex, 'MeshIndex', FRand(Seed) < 0.5 ? 0 : 1);
 ```
 
-For unmasked generation remove the GrassWeight read and rejection block. The local-Z rotation composes onto the sampler rotation in the same order as relative Transform Points rotation; replacing it with world-Z rotation would discard slope alignment. Preserve the initialized position and scale instead of resampling height or forcing unit scale in this processor. Random distributions can match a separate transform node without producing identical per-point random angles.
+For unmasked generation remove the GrassWeight read and rejection block. For a mask combined from several channels, read each sampled attribute and compute GrassWeight before the rejection. The local-Z rotation composes onto the sampler rotation in the same order as relative Transform Points rotation; replacing it with world-Z rotation would discard slope alignment. Preserve the initialized position and scale instead of resampling height or forcing unit scale in this processor. Random distributions can match a separate transform node without producing identical per-point random angles.
 
 Verify HLSL helper availability in the installed version and compile before activating a new graph. The current shader library uses Quat_FromAxisAngle and Quat_Multiply; the Landscape example's older spellings are deprecated aliases. Do not replace this kernel with an assumed future built-in selection node.
 
 ## Configure and verify
 
 Use the shared runtime validation at [runtime generation validation](../../runtime-generation-validation/SKILL.md) for radii and culling. Set the radius corresponding to the scattering-grid enum, including scaled grids. With the shared unspecified 128 m cull distance, start generation at 138 m; Grid128 uses radius12800=13800. Preserve custom distances and add lead time appropriate to movement and generation latency. Cleanup distance does not replace generation lead distance.
+
+The shared defaults set coverage, not a performance budget. Dense non-Nanite meshes without LODs, such as the generated clumps, can add tens of milliseconds of GPU time at eye level with 10 candidates/m² and a 128 m cull; one editor test measured roughly 9 to 23 ms. Before scaling up, agree with the user on grass shadow casting, Nanite or LODs for the meshes, density and cull distance. Then measure: run ProfileGPU in a representative view with the grass shown and hidden, for example with ShowFlag.InstancedStaticMeshes (note any other instanced meshes it hides). Repeat it, because editor timings are noisy, and report the frame time and the passes that grow. A cull distance alone ends the grass in a hard line: add a distance fade that completes before the cull, or report that none is set.
 
 Follow [MeshTerrain validation](../../runtime-generation-validation/meshterrain/SKILL.md), treating actual query results and context as authoritative for section coverage, not a presumed fixed grid. In the editor, check representative runtime sources, channel weights, retained points, in-range mesh indices, surface height and orientation, culling and movement-driven generation. Return control for editor ticks and restore temporary foreground-throttling, camera or capture settings. CPU instance counts alone cannot validate GPU output.
 
