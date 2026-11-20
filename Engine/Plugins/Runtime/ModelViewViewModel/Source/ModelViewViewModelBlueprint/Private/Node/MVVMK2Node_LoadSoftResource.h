@@ -34,7 +34,7 @@ public:
 	/** Get the then output pin */
 	UEdGraphPin* GetThenPin() const;
 
-	/** Get the then output pin */
+	/** Get the completed output pin */
 	UEdGraphPin* GetCompletedPin() const;
 
 protected:

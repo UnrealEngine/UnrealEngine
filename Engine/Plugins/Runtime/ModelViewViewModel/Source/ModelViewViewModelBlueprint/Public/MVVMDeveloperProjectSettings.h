@@ -201,7 +201,7 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Features")
 	bool bExposeViewModelInstanceInEditor = false;
 
-	/** Permission list for filtering which execution mode is allowed. */
+	/** How the conversion functions are filtered: with the blueprint action registry or with the conversion function library (allowed/denied lists below). */
 	UPROPERTY(EditAnywhere, config, Category = "Defaults")
 	EMVVMDeveloperConversionFunctionFilterType ConversionFunctionFilter = EMVVMDeveloperConversionFunctionFilterType::BlueprintActionRegistry;
 
@@ -219,7 +219,7 @@ public:
 
 	FSimpleMulticastDelegate OnLibrarySettingChanged;
 
-	/** The default value of UMVVMBlueprintViewSettings::bForceExecuteBindingOnSetSource. */
+	/** The default value of FMVVMBlueprintViewModelContext::bForceExecuteBindingsOnSetSource. */
 	UPROPERTY(EditAnywhere, config, Category = "Defaults")
 	bool bForceExecuteBindingsOnSetSource = false;
 

@@ -16,7 +16,7 @@ FMVVMEditorCommands::FMVVMEditorCommands()
 void FMVVMEditorCommands::RegisterCommands()
 {
 #if PLATFORM_MAC
-	// On mac command and ctrl are automatically swapped. Command + Space is spotlight search so we use ctrl+space on mac to avoid the conflict
+	// On mac command and ctrl are automatically swapped, so EModifierKey::Command here keeps the shortcut on the physical Ctrl key (Ctrl+Shift+B), as on other platforms.
 	UI_COMMAND(ToggleMVVMDrawer, "Toggle MVVM Drawer", "Toggle MVVM Drawer", EUserInterfaceActionType::ToggleButton, FInputChord(EModifierKey::Command | EModifierKey::Shift, EKeys::B));
 #else
 	UI_COMMAND(ToggleMVVMDrawer, "Toggle MVVM Drawer", "Toggle MVVM Drawer", EUserInterfaceActionType::ToggleButton, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::B));

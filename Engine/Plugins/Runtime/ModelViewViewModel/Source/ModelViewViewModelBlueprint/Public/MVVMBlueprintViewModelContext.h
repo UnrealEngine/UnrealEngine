@@ -113,7 +113,7 @@ public:
 #endif
 
 private:
-	/** When the view is spawn, create an instance of the viewmodel. */
+	/** Unique identifier of this viewmodel in the view. */
 	UPROPERTY(VisibleAnywhere, AdvancedDisplay, Category = "Viewmodel", meta = (DisplayName = "Viewmodel Context Id", NoResetToDefault))
 	FGuid ViewModelContextId;
 
@@ -132,7 +132,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Viewmodel", meta = (DisplayName = "Viewmodel Name", NoResetToDefault))
 	FName ViewModelName;
 
-	/** When the view is spawn, create an instance of the viewmodel. */
+	/**
+	 * How the viewmodel instance is obtained when the view is created:
+	 * assigned manually, created, or fetched (global collection, property path, resolver, context).
+	 */
 	UPROPERTY(EditAnywhere, Category = "Viewmodel")
 	EMVVMBlueprintViewModelContextCreationType CreationType = EMVVMBlueprintViewModelContextCreationType::CreateInstance;
 

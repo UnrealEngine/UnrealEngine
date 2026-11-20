@@ -343,7 +343,9 @@ bool FMVVMCompiledBindingLibrary::CanAccessLoadedProperiesAtIndex(int16 index) c
 	FString LoadedPropertiesString;
 	for (int32 i = 0; i < LoadedProperties.Num(); ++i)
 	{
-		LoadedPropertiesString.Append(FString::Format(TEXT("{0}, "), { LoadedProperties[i]->GetNameCPP() }));
+		// Load() adds a null entry for every property that could not be loaded.
+		const FProperty* LoadedProperty = LoadedProperties[i];
+		LoadedPropertiesString.Append(FString::Format(TEXT("{0}, "), { LoadedProperty ? LoadedProperty->GetNameCPP() : FString(TEXT("<Invalid>")) }));
 	}
 	FString DebugLoadedProperties = FString::Format(TEXT("{0} on {1}. LoadedProperties : {2}"), { index, LoadedProperties.Num(), LoadedPropertiesString });
 	//checkf(false, TEXT("LoadedProperties.IsValidIndex(PathIndex.Index) failed. '%s'"), *DebugLoadedProperties);

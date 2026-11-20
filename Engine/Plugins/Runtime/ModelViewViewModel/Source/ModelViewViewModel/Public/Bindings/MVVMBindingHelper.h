@@ -163,7 +163,7 @@ namespace UE::MVVM::BindingHelper
 	 *   LocalValue = Src.Property; Dst.SetProperty(LocalValue);
 	 *   LocalValue = Src.GetProperty(); Dst.Property = LocalValue;
 	 *   LocalValue = Src.GetProperty(); Dst.SetProperty(LocalValue);
-	 * with conversion from float to double or integral to integral between the getter and the setter.
+	 * with an implicit conversion (see CanConvertImplicitly, e.g. float to double or integral to integral) between the getter and the setter.
 	 * 
 	 * @note No test is performed to see if the Src Property can be safely assign to the Destination Property. Use with caution.
 	 * @note No test is performed to see if the Src.GetProperty can be safely executed. Use with caution.
@@ -175,7 +175,7 @@ namespace UE::MVVM::BindingHelper
 	 * Execute a binding that can be
 	 *   LocalValue = ConcFuncOwner.ConversionFunction(LocalValue); Dst.Property = LocalValue;
 	 *   LocalValue = ConcFuncOwner.ConversionFunction(LocalValue); Dst.SetProperty(LocalValue);
-	 * with conversion from float to double or integral to integral between the getter and the conversion function and/or the conversion function and the setter.
+	 * with an implicit conversion (see CanConvertImplicitly) between the conversion function and the setter.
 	 *
 	 * @note No test is performed to see if the Dst.SetProperty can be safely executed. Use with caution.
 	 * @note No test is performed to see if the ConversionFunction can be safely executed. Use with caution.
@@ -188,7 +188,7 @@ namespace UE::MVVM::BindingHelper
 	 *   LocalValue = Src.Property; LocalValue = ConcFuncOwner.ConversionFunction(LocalValue); Dst.SetProperty(LocalValue);
 	 *   LocalValue = Src.GetProperty(); LocalValue = ConcFuncOwner.ConversionFunction(LocalValue); Dst.Property = LocalValue;
 	 *   LocalValue = Src.GetProperty(); LocalValue = ConcFuncOwner.ConversionFunction(LocalValue); Dst.SetProperty(LocalValue);
-	 * with conversion from float to double between the getter and the conversion function and/or the conversion function and the setter.
+	 * with an implicit conversion (see CanConvertImplicitly) between the getter and the conversion function and/or the conversion function and the setter.
 	 *
 	 * @note No test is performed to see if the Src Property can be safely assign to the Destination Property. Use with caution.
 	 * @note No test is performed to see if the Src.GetProperty can be safely executed. Use with caution.

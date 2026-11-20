@@ -143,8 +143,13 @@ TSharedRef<SWidget> SMVVMPopoutEditor::HandleGenerateContainer(UE::PropertyViewe
 TSharedRef<SWidget> SMVVMPopoutEditor::ConstructFieldPreSlot(const UObject* InObject, UE::PropertyViewer::SPropertyViewer::FHandle Handle, const FFieldVariant FieldPath, const bool bIsForEvent)
 {
 	TSharedRef<SWidget> ImageWidget = SNullWidget::NullWidget;
-	const UClass* ObjectClass = InObject->GetClass();
-	FMVVMAvailableBinding Binding = bIsForEvent ? UMVVMSubsystem::GetAvailableBindingForEvent(FMVVMConstFieldVariant(FieldPath), ObjectClass) : UMVVMSubsystem::GetAvailableBindingForField(FMVVMConstFieldVariant(FieldPath), ObjectClass);
+	// The inspected object is only weakly referenced and can be destroyed while the tab is open (e.g. a debugged instance after PIE ends).
+	const UClass* ObjectClass = InObject ? InObject->GetClass() : nullptr;
+	FMVVMAvailableBinding Binding;
+	if (ObjectClass)
+	{
+		Binding = bIsForEvent ? UMVVMSubsystem::GetAvailableBindingForEvent(FMVVMConstFieldVariant(FieldPath), ObjectClass) : UMVVMSubsystem::GetAvailableBindingForField(FMVVMConstFieldVariant(FieldPath), ObjectClass);
+	}
 	if (Binding.IsValid())
 	{
 		const FSlateBrush* Brush = nullptr;

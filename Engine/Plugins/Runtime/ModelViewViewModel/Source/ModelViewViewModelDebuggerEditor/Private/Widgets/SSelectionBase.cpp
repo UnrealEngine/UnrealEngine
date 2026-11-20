@@ -182,7 +182,7 @@ void SSelectionBase::HandleFilterTextChanged(const FText& InFilterText)
 
 TSharedRef<SWidget> SSelectionBase::GetViewButtonContent() const
 {
-	// Menu should stay open on selection if filters are not being shown
+	// The menu closes after a selection is made.
 	FMenuBuilder MenuBuilder(true, nullptr);
 
 	//MenuBuilder.BeginSection("OutlinerSettings", LOCTEXT("HierarchyHeading", "Hierarchy"));

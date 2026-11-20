@@ -183,9 +183,8 @@ public:
 
 private:
 	/**
-	 * Set the viewmodel of the specified name.
-	 * The viewmodel needs to be settable and the type should match (child of the defined viewmodel).
-	 * If the view is initialized, all bindings that uses that viewmodel will be re-executed with the new viewmodel instance.
+	 * Checks if all the sources needed by an event are valid.
+	 * Logs an error when a missing source is not optional.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "View", meta=(BlueprintInternalUseOnly="true"))
 	UE_API bool AreSourcesValidForEvent(int32 EventKey) const;

@@ -116,13 +116,13 @@ namespace UE::MVVM::ConversionFunctionHelper
 	/** Find the main conversion function node from the given graph. */
 	MODELVIEWVIEWMODELBLUEPRINT_API UK2Node* GetWrapperNode(const UEdGraph* Graph);
 
-	/** Find the conversion function node from the given graph. */
+	/** Find the pin identified by the pin name path (see FindPinId), starting from the conversion function node of the given graph. */
 	MODELVIEWVIEWMODELBLUEPRINT_API UEdGraphPin* FindPin(const UEdGraph* Graph, const TArrayView<const FName> PinNames);
 
-	/** Find the conversion function node from the given graph. */
+	/** Find the pin identified by the pin name path (see FindPinId), starting from the given node. */
 	MODELVIEWVIEWMODELBLUEPRINT_API UEdGraphPin* FindPin(const UEdGraphNode* Node, const TArrayView<const FName> PinNames);
 
-	/** Find the conversion function node from the given graph. */
+	/** Return the pin name path from the conversion function node of the pin's graph to the given pin (nested conversion functions included). */
 	MODELVIEWVIEWMODELBLUEPRINT_API TArray<FName> FindPinId(const UEdGraphPin* GraphPin);
 
 	/** Return the pin used for arguments. */

@@ -103,7 +103,7 @@ public:
 	UE_API void SavePinValues();
 	/** Keep the orphaned pins. Add the missing pins. */
 	UE_API void UpdatePinValues();
-	/** Keep the orphaned pins. Add the missing pins. */
+	/** Returns true if any of the saved pins is orphaned. */
 	UE_API bool HasOrphanedPin() const;
 	/** Event sources are tested at runtime to check if they are valid. */
 	UE_API void UpdateEventKey(FMVVMViewClass_EventKey EventKey);
@@ -132,7 +132,7 @@ public:
 	/**
 	 * Get a string that identifies this event and is specifically formatted for search. 
 	 * This includes the display name and variable name of all fields and widgets, as well as all function keywords.
-	 * For use in the UI, use GetDisplayNameString()
+	 * For use in the UI, use GetDisplayName()
 	 */
 	UE_API FString GetSearchableString() const;
 

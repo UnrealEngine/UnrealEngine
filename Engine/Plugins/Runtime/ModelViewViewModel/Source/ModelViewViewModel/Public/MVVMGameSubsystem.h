@@ -18,10 +18,10 @@ class UMVVMGameSubsystem : public UGameInstanceSubsystem
 	GENERATED_BODY()
 
 public:
-	//~ Begin UEngineSubsystem interface
+	//~ Begin USubsystem interface
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void Deinitialize() override;
-	//~ End UEngineSubsystem interface
+	//~ End USubsystem interface
 
 	UFUNCTION(BlueprintCallable, Category = "Viewmodel")
 	UMVVMViewModelCollectionObject* GetViewModelCollection() const

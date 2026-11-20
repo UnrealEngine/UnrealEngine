@@ -14,8 +14,8 @@ class FKismetCompilerContext;
 
 
 /**
- * Utility async node to create a slate brush from a soft resource (Texture, Material, etc). 
- * Needed since we cannot nest conversion functions (Ex: LoadAsset->MakeBrushFromTexture).
+ * Utility async node that loads a soft texture and sets it as a texture parameter of the target slate brush's material.
+ * Needed since we cannot nest conversion functions (Ex: LoadAsset->SetTextureParameter).
  */
 UCLASS(MinimalAPI, Category = "Widget", meta = (MVVMBindToDestination = "TargetBrush"))
 class UMVVMK2Node_SetSoftTextureParameter : public UK2Node_LoadAsset

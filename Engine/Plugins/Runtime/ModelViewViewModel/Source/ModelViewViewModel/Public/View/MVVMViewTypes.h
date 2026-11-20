@@ -78,7 +78,7 @@ public:
 
 	uint64 GetBit() const
 	{
-		// keep the first bit free for now as it may be useful in the future.
+		// One bit per source index, starting at bit 0 for index 0. The index must be valid and lower than 64.
 		return (uint64)1 << Index;
 	}
 

@@ -335,7 +335,7 @@ bool FMVVMBindingExecuteTest::RunTest(const FString& Parameters)
 			{
 				AddError(FString::Printf(TEXT("%s failed to release the reources."), Msg));
 			}
-			if (SourceObj->PropertyA.Value != DestinationObj->PropertyC)
+			if (SourceObj->PropertyC != DestinationObj->PropertyA.Value)
 			{
 				AddError(FString::Printf(TEXT("%s failed the assignement."), Msg));
 			}
@@ -381,7 +381,7 @@ bool FMVVMBindingExecuteTest::RunTest(const FString& Parameters)
 			{
 				AddError(FString::Printf(TEXT("%s failed to release the reources."), Msg));
 			}
-			bool bIsSame = SourceObj->PropertyB.Num() == DestinationObj->PropertyB.Num();
+			bool bIsSame = SourceObj->PropertyB.Num() == DestinationObj->PropertyD.Num();
 			if (bIsSame)
 			{
 				for (int32 Index = 0; Index < SourceObj->PropertyB.Num(); ++Index)

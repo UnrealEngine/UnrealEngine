@@ -131,7 +131,7 @@ struct FMVVMCompiledLoadedPropertyOrFunctionIndex
 	}
 
 private:
-	/** Is the index in LoadedProperties or LoadedFunctions.*/
+	/** The index in LoadedProperties or LoadedFunctions (see bIsProperty). */
 	UPROPERTY()
 	int16 Index = INDEX_NONE;
 
@@ -298,8 +298,8 @@ public:
 	/**
 	 * Execute a binding, in one direction.
 	 * The ExecutionSource is the View (UserWidget) instance.
-	 * The Source of the binding (ViewModel, UserWidget, Widget, ...) can be provided if already known.
-	 * The Destination or the binding (ViewModel, UserWidget, Widget, ...) can be provided if already known.
+	 * The Source of the binding (ViewModel, UserWidget, Widget, ...) can be provided if already known (ExecuteWithSource).
+	 * The Destination of the binding is always evaluated from the ExecutionSource.
 	 */
 	UE_API TValueOrError<void, EExecutionFailingReason> Execute(UObject* ExecutionSource, const FMVVMVCompiledBinding& Binding, EConversionFunctionType ConversionType) const;
 	UE_API TValueOrError<void, EExecutionFailingReason> ExecuteWithSource(UObject* ExecutionSource, const FMVVMVCompiledBinding& Binding, UObject* Source) const;

@@ -162,7 +162,7 @@ private:
 	void GenerateConversionFunctionItems();
 	void FilterConversionFunctionCategories();
 	void FilterConversionFunctions();
-	/** Recursively filter the items in SourceArray and place them into DestArray. Returns true if any items were added. */
+	/** Recursively filter the items in SourceArray and place them into OutDestArray. Returns the number of functions added. */
 	int32 FilterConversionFunctionCategoryChildren(const TArray<FString>& FilterStrings, const TArray<TSharedPtr<FConversionFunctionItem>>& SourceArray, TArray<TSharedPtr<FConversionFunctionItem>>& OutDestArray);
 	void AddConversionFunctionChildrenRecursive(const TSharedPtr<FConversionFunctionItem>& Parent, TArray<UE::MVVM::FConversionFunctionValue>& OutFunctions);
 	TSharedPtr<FConversionFunctionItem> FindOrCreateItemForCategory(TArray<TSharedPtr<FConversionFunctionItem>>& Items, TArrayView<FString> CategoryPath);

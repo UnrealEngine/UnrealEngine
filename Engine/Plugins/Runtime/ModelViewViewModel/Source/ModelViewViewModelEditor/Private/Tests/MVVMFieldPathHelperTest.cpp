@@ -33,7 +33,7 @@ bool FMVVMFieldPathHelperTestGenerateFieldPathList::RunTest(const FString& Param
 		}
 		if (Result.ViewModelIndex != Expected.ViewModelIndex)
 		{
-			AddError(FString::Printf(TEXT("Wrong NotifyFieldId for '%s'"), FieldPath.GetData()));
+			AddError(FString::Printf(TEXT("Wrong ViewModelIndex for '%s'"), FieldPath.GetData()));
 		}
 	};
 

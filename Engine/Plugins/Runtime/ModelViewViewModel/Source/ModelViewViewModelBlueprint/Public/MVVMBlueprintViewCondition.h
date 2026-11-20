@@ -18,10 +18,8 @@ class UMVVMK2Node_IsConditionValid;
 class UWidgetBlueprint;
 
 /**
- * Binding for an event that MVVM will listen too. Does not imply 
- * the MVVM graph itself will use events.
- * 
- * Ex: UButton::OnClick 
+ * Condition binding. When the value of the condition path satisfies the operation (compared with Value and MaxValue),
+ * the destination path is executed.
  */
 UCLASS(MinimalAPI, Within = MVVMBlueprintView)
 class UMVVMBlueprintViewCondition : public UObject
@@ -43,11 +41,11 @@ public:
 	};
 
 public:
-	/** Whether the event is enabled or disabled by default. The instance may enable the event at runtime. */
+	/** Whether the condition is enabled or disabled by default. The instance may enable the condition at runtime. */
 	UPROPERTY(EditAnywhere, Category = "Viewmodel")
 	bool bEnabled = true;
 
-	/** The event is visible in the editor, but is not compiled and cannot be used at runtime. */
+	/** The condition is visible in the editor, but is not compiled and cannot be used at runtime. */
 	UPROPERTY(EditAnywhere, Category = "Viewmodel")
 	bool bCompile = true;
 
@@ -120,7 +118,7 @@ public:
 	UE_API void SavePinValues();
 	/** Keep the orphaned pins. Add the missing pins. */
 	UE_API void UpdatePinValues();
-	/** Keep the orphaned pins. Add the missing pins. */
+	/** Returns true if any of the saved pins is orphaned. */
 	UE_API bool HasOrphanedPin() const;
 	/** Condition sources are tested at runtime to check if they are valid. */
 	UE_API void UpdateConditionKey(FMVVMViewClass_ConditionKey ConditionKey);
@@ -142,14 +140,14 @@ public:
 
 public:
 	/** 
-	 * Get a string that identifies this event. 
+	 * Get a string that identifies this condition. 
 	 */
 	UE_API FText GetDisplayName(bool bUseDisplayName) const;
 
 	/**
-	 * Get a string that identifies this event and is specifically formatted for search. 
+	 * Get a string that identifies this condition and is specifically formatted for search. 
 	 * This includes the display name and variable name of all fields and widgets, as well as all function keywords.
-	 * For use in the UI, use GetDisplayNameString()
+	 * For use in the UI, use GetDisplayName()
 	 */
 	UE_API FString GetSearchableString() const;
 

@@ -109,7 +109,7 @@ void UMVVMK2Node_MakeBrushFromSoftResource::ExpandNode(FKismetCompilerContext& C
 	ensure(Schema->TryCreateConnection(LoadAssetOutput, CastInput));
 	// CastNode.Output to CallMakeBrushFrom.Resource
 	ensure(Schema->TryCreateConnection(CastOutput, CallMakeBrushFromResourcePin));
-	// move this.result to CallLoadAssetNode.result
+	// move this.result to CallMakeBrushFrom.result
 	CompilerContext.MovePinLinksToIntermediate(*FindPinChecked(GetOutputPinName()), *CallMakeBrushFromResultPin);
 
 	BreakAllNodeLinks();

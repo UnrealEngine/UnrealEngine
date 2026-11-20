@@ -144,7 +144,7 @@ public:
 	UE_API void SavePinValues(UBlueprint* Blueprint);
 	/** Keep the orphaned pins. Add the missing pins. */
 	UE_API void UpdatePinValues(UBlueprint* Blueprint);
-	/** Keep the orphaned pins. Add the missing pins. */
+	/** Returns true if any of the saved pins is orphaned. */
 	UE_API bool HasOrphanedPin() const;
 
 	FSimpleMulticastDelegate OnWrapperGraphModified;
