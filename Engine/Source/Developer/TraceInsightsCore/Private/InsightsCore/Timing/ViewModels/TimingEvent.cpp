@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Insights/ViewModels/TimingEvent.h"
+#include "InsightsCore/Timing/ViewModels/TimingEvent.h"
 
-#include "Insights/ViewModels/BaseTimingTrack.h"
+#include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
 
 #define LOCTEXT_NAMESPACE "TimingEvent"
 
