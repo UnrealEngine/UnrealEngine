@@ -10,6 +10,9 @@
 #include "RetargetEditor/IKRetargeterController.h"
 #include "Retargeter/IKRetargeter.h"
 #include "Retargeter/IKRetargetOps.h"
+#include "Retargeter/IKRetargetOverrides.h"
+#include "Retargeter/RetargetOps/SpeedPlantingOp.h"
+#include "Retargeter/RetargetOps/StrideWarpingOp.h"
 #include "Retargeter/RetargetOps/WeaponGoalsOp.h"
 #include "Rig/IKRigDefinition.h"
 #include "Rig/IKRigSkeleton.h"
@@ -135,7 +138,8 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 		return Text;
 	}
 
-	static FString ExportPreciseValueText(const FProperty& InProperty, const void* InValue);
+	// bDecimalOnly writes floating point numbers without an exponent ("0.0000001", not "1e-07").
+	static FString ExportPreciseValueText(const FProperty& InProperty, const void* InValue, bool bDecimalOnly = false);
 
 	// The text form of a struct value, as UScriptStruct::ExportText makes it, but with every digit of its floating point values (ExportText keeps
 	// six decimals, so a value read back from it can differ). A struct that exports itself, or has a fixed-size array, is exported as ExportText does.
@@ -165,15 +169,47 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 		return Text;
 	}
 
-	static FString ExportPreciseValueText(const FProperty& InProperty, const void* InValue)
+	static FString ExportPreciseValueText(const FProperty& InProperty, const void* InValue, bool bDecimalOnly)
 	{
+		// every significant digit, so the value reads back exactly
+		auto FormatFloat = [bDecimalOnly]<typename T>(T Value)
+		{
+			constexpr int32 SignificantDigits = std::numeric_limits<T>::max_digits10;
+			if (!bDecimalOnly)
+			{
+				return FString::Printf(TEXT("%.*g"), SignificantDigits, Value);
+			}
+			int32 NumDecimals = 0;
+			if (FMath::IsFinite(Value) && Value != T(0))
+			{
+				// %f's precision counts the digits after the decimal point, so take off the digits before it (or add the zeros after it for
+				// magnitudes below 1); one more than needed, as log10 can round up just below a power of ten
+				const int32 Exponent = FMath::FloorToInt32(FMath::LogX(10.0, FMath::Abs(static_cast<double>(Value))));
+				NumDecimals = FMath::Max(SignificantDigits - Exponent, 0);
+			}
+			FString Text = FString::Printf(TEXT("%.*f"), NumDecimals, Value);
+			// drop the trailing zeros, and the point if nothing is left after it
+			if (NumDecimals > 0)
+			{
+				while (Text.EndsWith(TEXT("0")))
+				{
+					Text.LeftChopInline(1, EAllowShrinking::No);
+				}
+				if (Text.EndsWith(TEXT(".")))
+				{
+					Text.LeftChopInline(1, EAllowShrinking::No);
+				}
+			}
+			return Text;
+		};
+
 		if (const FFloatProperty* FloatProperty = CastField<FFloatProperty>(&InProperty))
 		{
-			return FString::Printf(TEXT("%.9g"), FloatProperty->GetPropertyValue(InValue));
+			return FormatFloat(FloatProperty->GetPropertyValue(InValue));
 		}
 		if (const FDoubleProperty* DoubleProperty = CastField<FDoubleProperty>(&InProperty))
 		{
-			return FString::Printf(TEXT("%.17g"), DoubleProperty->GetPropertyValue(InValue));
+			return FormatFloat(DoubleProperty->GetPropertyValue(InValue));
 		}
 		if (const FStructProperty* StructProperty = CastField<FStructProperty>(&InProperty))
 		{
@@ -191,6 +227,20 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 			return Text;
 		}
 		return ExportValueText(InProperty, InValue, PPF_Delimited);
+	}
+
+	// The text of a value on its own (a map key, a set element, a variable's default value): with every digit of its floating point values, so
+	// values that differ only past the sixth decimal are not taken for the same, and otherwise as ExportValueText makes it.
+	static FString ExportStandaloneValueText(const FProperty& InProperty, const void* InValue)
+	{
+		// a number on its own is written without an exponent ("0.0000001", not "1e-07"): the controller only takes a plain number for a
+		// variable's value (struct text, which the op and solver settings use, also takes an exponent)
+		if (CastField<FFloatProperty>(&InProperty) || CastField<FDoubleProperty>(&InProperty))
+		{
+			return ExportPreciseValueText(InProperty, InValue, true);
+		}
+		const bool bHasFloatingPoint = CastField<FStructProperty>(&InProperty) || CastField<FArrayProperty>(&InProperty);
+		return bHasFloatingPoint ? ExportPreciseValueText(InProperty, InValue) : ExportValueText(InProperty, InValue);
 	}
 
 	// A Python expression for the value of InProperty at InValue, to pass to set_editor_property on the object InOwnerExpression evaluates to.
@@ -281,6 +331,52 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 		return InProperty.HasAnyPropertyFlags(CPF_Deprecated) || InProperty.HasMetaData(TEXT("DeprecatedProperty"));
 	}
 
+	// How large the editor draws bones: a display preference with no effect on the result, which no script function sets. The scripts leave it
+	// and the comparisons ignore it.
+	static bool IsCosmeticProperty(const FProperty& InProperty)
+	{
+		const UStruct* Owner = InProperty.GetOwnerStruct();
+		return (Owner == UIKRigDefinition::StaticClass() && InProperty.GetFName() == TEXT("BoneSize"))
+			|| (Owner == UIKRetargeter::StaticClass() && InProperty.GetFName() == TEXT("BoneDrawSize"));
+	}
+
+	// The field that turns a chain's entry off in an op whose entries are made from its parent op's chains (Stride Warp, Speed Plant), with the
+	// value that does, as Python. A chain with no entry is not run, as an entry turned off is not, and an asset can lack entries the op would make
+	// now (it made its entries before the IK Rig had those chains). Null for other per-chain settings.
+	struct FChainOffField
+	{
+		const TCHAR* Field;
+		const TCHAR* PythonValue;
+	};
+	static const FChainOffField* FindChainOffField(const UScriptStruct* InChainSettings)
+	{
+		static const FChainOffField StrideWarpOff = { TEXT("EnableStrideWarping"), TEXT("False") };
+		static const FChainOffField SpeedPlantOff = { TEXT("Alpha"), TEXT("0.0") };
+		if (InChainSettings == FRetargetStrideWarpChainSettings::StaticStruct())
+		{
+			return &StrideWarpOff;
+		}
+		if (InChainSettings == FRetargetSpeedPlantingSettings::StaticStruct())
+		{
+			return &SpeedPlantOff;
+		}
+		return nullptr;
+	}
+
+	// whether a chain's entry is turned off (see FindChainOffField)
+	static bool IsChainEntryOff(const UScriptStruct* InChainSettings, const void* InEntry)
+	{
+		if (InChainSettings == FRetargetStrideWarpChainSettings::StaticStruct())
+		{
+			return !static_cast<const FRetargetStrideWarpChainSettings*>(InEntry)->EnableStrideWarping;
+		}
+		if (InChainSettings == FRetargetSpeedPlantingSettings::StaticStruct())
+		{
+			return FMath::IsNearlyZero(static_cast<const FRetargetSpeedPlantingSettings*>(InEntry)->Alpha);
+		}
+		return false;
+	}
+
 	// The lines of a script, and the settings it cannot set (each also a comment in the script).
 	struct FScript
 	{
@@ -356,7 +452,7 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 		for (TFieldIterator<FProperty> PropertyIt(InObject.GetClass()); PropertyIt; ++PropertyIt)
 		{
 			const FProperty* Property = *PropertyIt;
-			if (!Property || Property->HasAnyPropertyFlags(CPF_Transient) || IsDeprecatedProperty(*Property) || !InShouldSet(*Property))
+			if (!Property || Property->HasAnyPropertyFlags(CPF_Transient) || IsDeprecatedProperty(*Property) || IsCosmeticProperty(*Property) || !InShouldSet(*Property))
 			{
 				continue;
 			}
@@ -477,24 +573,28 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 
 		// solvers
 		const TArray<FIKRigSolverBase*> Solvers = Controller->GetSolverArray();
+		// the index of each solver in the rebuilt IK Rig, which is one place earlier after each solver the script cannot add
+		int32 NumSolversAdded = 0;
 		for (int32 SolverIndex = 0; SolverIndex < Solvers.Num(); ++SolverIndex)
 		{
 			FIKRigSolverBase* Solver = Solvers[SolverIndex];
+			const FString SolverPath = FString::Printf(TEXT("SolverStack[%d]"), SolverIndex);
 			if (!Solver)
 			{
+				Script.AddUnsettable(SolverPath, TEXT("the solver's type does not exist (its plugin may not be loaded), so the script cannot add it; the solvers after it are one place earlier in the rebuilt IK Rig"));
 				continue;
 			}
-			const FString SolverPath = FString::Printf(TEXT("SolverStack[%d]"), SolverIndex);
+			const int32 ScriptSolverIndex = NumSolversAdded++;
 			Script.Add(FString::Printf(TEXT("# solver %d"), SolverIndex));
-			Script.Add(FString::Printf(TEXT("_expect(rig_controller.add_solver(%s), %d, 'add_solver')"), *ToPythonString(Controller->GetSolverType(SolverIndex)), SolverIndex));
-			Script.Add(FString::Printf(TEXT("solver_controller = rig_controller.get_solver_controller(%d)"), SolverIndex));
+			Script.Add(FString::Printf(TEXT("_expect(rig_controller.add_solver(%s), %d, 'add_solver')"), *ToPythonString(Controller->GetSolverType(SolverIndex)), ScriptSolverIndex));
+			Script.Add(FString::Printf(TEXT("solver_controller = rig_controller.get_solver_controller(%d)"), ScriptSolverIndex));
 			if (Solver->UsesStartBone() && !Solver->GetStartBone().IsNone())
 			{
-				Script.Add(FString::Printf(TEXT("_expect(rig_controller.set_start_bone(%s, %d), True, 'set_start_bone')"), *ToPythonString(Solver->GetStartBone()), SolverIndex));
+				Script.Add(FString::Printf(TEXT("_expect(rig_controller.set_start_bone(%s, %d), True, 'set_start_bone')"), *ToPythonString(Solver->GetStartBone()), ScriptSolverIndex));
 			}
 			if (Solver->UsesEndBone() && !Solver->GetEndBone().IsNone())
 			{
-				Script.Add(FString::Printf(TEXT("_expect(rig_controller.set_end_bone(%s, %d), True, 'set_end_bone')"), *ToPythonString(Solver->GetEndBone()), SolverIndex));
+				Script.Add(FString::Printf(TEXT("_expect(rig_controller.set_end_bone(%s, %d), True, 'set_end_bone')"), *ToPythonString(Solver->GetEndBone()), ScriptSolverIndex));
 			}
 			// a solver keeps its goals in the order they were connected: those with goal settings are connected in the solver's order, then the others
 			TArray<FName> GoalOrder;
@@ -513,7 +613,7 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 			}
 			for (const FName GoalName : GoalOrder)
 			{
-				Script.Add(FString::Printf(TEXT("_connect_goal(%s, %d, %s)"), *ToPythonString(GoalName), SolverIndex, ToPythonBool(Controller->IsGoalConnectedToSolver(GoalName, SolverIndex))));
+				Script.Add(FString::Printf(TEXT("_connect_goal(%s, %d, %s)"), *ToPythonString(GoalName), ScriptSolverIndex, ToPythonBool(Controller->IsGoalConnectedToSolver(GoalName, SolverIndex))));
 			}
 
 			UIKRigSolverControllerBase* SolverController = Controller->GetSolverController(SolverIndex);
@@ -566,7 +666,7 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 				const bool bHasBoneSettingsFunctions = HasFunction(SolverController, TEXT("GetBoneSettings")) && HasFunction(SolverController, TEXT("SetBoneSettings"));
 				for (const FName BoneName : BonesWithSettings)
 				{
-					Script.Add(FString::Printf(TEXT("_expect(rig_controller.add_bone_setting(%s, %d), True, 'add_bone_setting')"), *ToPythonString(BoneName), SolverIndex));
+					Script.Add(FString::Printf(TEXT("_expect(rig_controller.add_bone_setting(%s, %d), True, 'add_bone_setting')"), *ToPythonString(BoneName), ScriptSolverIndex));
 					const FIKRigBoneSettingsBase* BoneSettings = BoneSettingsType ? Solver->GetBoneSettings(BoneName) : nullptr;
 					if (!BoneSettings || !BoneSettingsType)
 					{
@@ -587,7 +687,7 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 
 			if (!Controller->GetSolverEnabled(SolverIndex))
 			{
-				Script.Add(FString::Printf(TEXT("rig_controller.set_solver_enabled(%d, False)"), SolverIndex));
+				Script.Add(FString::Printf(TEXT("rig_controller.set_solver_enabled(%d, False)"), ScriptSolverIndex));
 			}
 		}
 
@@ -618,11 +718,23 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 		Script.Add(TEXT("        _expect(str(retargeter_controller.create_retarget_pose(pose_name, side)), pose_name, 'create_retarget_pose')"));
 		Script.Add(TEXT("    _expect(retargeter_controller.set_current_retarget_pose(pose_name, side), True, 'set_current_retarget_pose ' + pose_name)"));
 		Script.Add(TEXT(""));
-		Script.Add(TEXT("def _in_chain_order(requested, current, fields):"));
+		Script.Add(TEXT("# Per-chain settings in the op's own chain order, which follows its IK Rig. Chain names are matched as the engine matches names,"));
+		Script.Add(TEXT("# ignoring the case of A to Z. off_fields names, for ops whose entries are made from their parent op's chains, the field and value that turn"));
+		Script.Add(TEXT("# an entry off: a chain the rebuilt op has and the original has no entry for is not run by the original, so it is added turned off."));
+		Script.Add(TEXT("def _chain_key(chain):"));
+		Script.Add(TEXT("    return ''.join(chr(ord(c) + 32) if 'A' <= c <= 'Z' else c for c in str(chain.get_editor_property('TargetChainName')))"));
+		Script.Add(TEXT(""));
+		Script.Add(TEXT("def _in_chain_order(requested, current, fields, off_fields={}):"));
 		Script.Add(TEXT("    for field in fields:"));
-		Script.Add(TEXT("        order = [str(chain.get_editor_property('TargetChainName')) for chain in current.get_editor_property(field)]"));
+		Script.Add(TEXT("        order = [_chain_key(chain) for chain in current.get_editor_property(field)]"));
 		Script.Add(TEXT("        chains = list(requested.get_editor_property(field))"));
-		Script.Add(TEXT("        chains.sort(key=lambda chain: order.index(str(chain.get_editor_property('TargetChainName'))) if str(chain.get_editor_property('TargetChainName')) in order else len(order))"));
+		Script.Add(TEXT("        if field in off_fields:"));
+		Script.Add(TEXT("            named = [_chain_key(chain) for chain in chains]"));
+		Script.Add(TEXT("            for chain in current.get_editor_property(field):"));
+		Script.Add(TEXT("                if _chain_key(chain) not in named:"));
+		Script.Add(TEXT("                    chain.set_editor_property(off_fields[field][0], off_fields[field][1])"));
+		Script.Add(TEXT("                    chains.append(chain)"));
+		Script.Add(TEXT("        chains.sort(key=lambda chain: order.index(_chain_key(chain)) if _chain_key(chain) in order else len(order))"));
 		Script.Add(TEXT("        requested.set_editor_property(field, chains)"));
 		Script.Add(TEXT("    return requested"));
 		Script.Add(TEXT(""));
@@ -786,9 +898,18 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 			if (FilterProperty && FilteredBoneProperty && FilteredBoneProperty->Struct == FBoneReference::StaticStruct() && HasFunction(OpController, TEXT("AddBoneToFilter")))
 			{
 				FScriptArrayHelper Entries(FilterProperty, FilterProperty->ContainerPtrToValuePtr<void>(Settings));
+				TSet<FName> FilteredBones;
 				for (int32 EntryIndex = 0; EntryIndex < Entries.Num(); ++EntryIndex)
 				{
 					const FBoneReference* FilteredBone = FilteredBoneProperty->ContainerPtrToValuePtr<FBoneReference>(Entries.GetRawPtr(EntryIndex));
+					bool bAlreadyFiltered = false;
+					FilteredBones.Add(FilteredBone ? FilteredBone->BoneName : NAME_None, &bAlreadyFiltered);
+					if (bAlreadyFiltered)
+					{
+						Script.AddUnsettable(FString::Printf(TEXT("%s.Settings.BonesToFilter[%d]"), *OpPath, EntryIndex),
+							TEXT("the bone is in the list already, and AddBoneToFilter adds a bone once"));
+						continue;
+					}
 					Script.Add(FString::Printf(TEXT("_apply(%s, op_controller.add_bone_to_filter, %s)"),
 						*ToPythonString(FString::Printf(TEXT("bone to filter %d of op %s"), EntryIndex, *OpName)), *ToPythonString(FilteredBone ? FilteredBone->BoneName : NAME_None)));
 				}
@@ -802,10 +923,19 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 				&& HasFunction(OpController, TEXT("SetBonePair")))
 			{
 				FScriptArrayHelper Pairs(PairsProperty, PairsProperty->ContainerPtrToValuePtr<void>(Settings));
+				TSet<FName> PinnedBones;
 				for (int32 PairIndex = 0; PairIndex < Pairs.Num(); ++PairIndex)
 				{
 					const FBoneReference* From = FromProperty->ContainerPtrToValuePtr<FBoneReference>(Pairs.GetRawPtr(PairIndex));
 					const FBoneReference* To = ToProperty->ContainerPtrToValuePtr<FBoneReference>(Pairs.GetRawPtr(PairIndex));
+					bool bAlreadyPinned = false;
+					PinnedBones.Add(To ? To->BoneName : NAME_None, &bAlreadyPinned);
+					if (bAlreadyPinned)
+					{
+						// the op runs its pairs in order, so the later pair decides the bone; SetBonePair gives the earlier pair this bone to copy from
+						Script.AddUnsettable(FString::Printf(TEXT("%s.Settings.BonesToPin[%d]"), *OpPath, PairIndex),
+							TEXT("an earlier pair copies to the same bone, and SetBonePair replaces that pair's bone to copy from, so the rebuilt op has one pair for the bone, copying from this pair's bone as the original op does in effect"));
+					}
 					Script.Add(FString::Printf(TEXT("_apply(%s, op_controller.set_bone_pair, %s, %s)"), *ToPythonString(FString::Printf(TEXT("bone pair %d of op %s"), PairIndex, *OpName)),
 						*ToPythonString(From ? From->BoneName : NAME_None), *ToPythonString(To ? To->BoneName : NAME_None)));
 				}
@@ -814,18 +944,25 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 			{
 				// the per-chain settings are given in the op's own chain order, which follows its IK Rig and is not a setting
 				TArray<FString> ChainArrays;
+				TArray<FString> OffFields;
 				for (TFieldIterator<FArrayProperty> PropertyIt(SettingsType); PropertyIt; ++PropertyIt)
 				{
 					if (*PropertyIt && IsChainKeyedArray(**PropertyIt))
 					{
-						ChainArrays.Add(ToPythonString(PropertyIt->GetName()));
+						const FString Field = ToPythonString(PropertyIt->GetName());
+						ChainArrays.Add(Field);
+						const FStructProperty* Inner = CastField<FStructProperty>(PropertyIt->Inner);
+						if (const FChainOffField* Off = Inner ? FindChainOffField(Inner->Struct) : nullptr)
+						{
+							OffFields.Add(FString::Printf(TEXT("%s: (%s, %s)"), *Field, *ToPythonString(FString(Off->Field)), Off->PythonValue));
+						}
 					}
 				}
 				const FString What = ToPythonString(FString::Printf(TEXT("the settings of op %s"), *OpName));
 				const FString Requested = FString::Printf(TEXT("_import(op_controller.get_settings(), %s, %s)"), *ToPythonString(ExportPreciseStructText(*SettingsType, Settings)), *What);
 				Script.Add(FString::Printf(TEXT("_apply(%s, op_controller.set_settings, %s)"), *What, ChainArrays.IsEmpty()
 					? *Requested
-					: *FString::Printf(TEXT("_in_chain_order(%s, op_controller.get_settings(), [%s])"), *Requested, *FString::Join(ChainArrays, TEXT(", ")))));
+					: *FString::Printf(TEXT("_in_chain_order(%s, op_controller.get_settings(), [%s], {%s})"), *Requested, *FString::Join(ChainArrays, TEXT(", ")), *FString::Join(OffFields, TEXT(", ")))));
 			}
 			else
 			{
@@ -862,18 +999,58 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 					TEXT("the variable holds a container of values, and no script function sets a variable's container type, so the script makes it hold one value and does not set its default value"));
 				continue;
 			}
+			// the value's text in full precision (the controller's text can round a small float to zero)
+			const void* BagMemory = Variables ? Variables->Bag.GetValue().GetMemory() : nullptr;
+			const FString DefaultValue = Desc && Desc->CachedProperty && BagMemory
+				? ExportStandaloneValueText(*Desc->CachedProperty, Desc->CachedProperty->ContainerPtrToValuePtr<void>(BagMemory))
+				: Controller->GetVariableDefaultValue(Variable);
 			Script.Add(FString::Printf(TEXT("_expect(retargeter_controller.set_variable_default_value(%s, %s), True, 'set_variable_default_value')"),
-				*VariableName, *ToPythonString(Controller->GetVariableDefaultValue(Variable))));
+				*VariableName, *ToPythonString(DefaultValue)));
 		}
 
 		// override sets, each made and given its parent before the next, a parent before its children and otherwise in display order. The
-		// controller gives a new set the next display order after the root-level sets (counting the new set itself at 0) and keeps it when the set
-		// is given a parent, so the display orders the script makes are worked out here, and one it cannot make is named as unsettable.
+		// controller adds a set at the root with the next display order after the root-level sets (counting the new set itself at 0), keeps
+		// it when the set is given a parent, and after each of those renumbers the sets under any parent whose display orders repeat (by
+		// display order, then name). The display orders the script makes are worked out here the same way, and a place it cannot make is
+		// named as unsettable.
 		Script.Add(TEXT("# override sets"));
 		const TMap<FName, FRetargetOverrideSet>& OverrideSetMap = InRetargeter.GetOverrideSets();
 		TArray<FName> PendingSets = Controller->GetOverrideSetNames();
 		TArray<FName> OverrideSets;
 		TMap<FName, TPair<FName, int32>> MadeSets;
+		const auto RenumberRepeatedOrders = [](TMap<FName, TPair<FName, int32>>& InSets)
+		{
+			TMap<FName, TArray<FName>> SiblingGroups;
+			for (const TPair<FName, TPair<FName, int32>>& Made : InSets)
+			{
+				SiblingGroups.FindOrAdd(Made.Value.Key).Add(Made.Key);
+			}
+			for (TPair<FName, TArray<FName>>& Group : SiblingGroups)
+			{
+				TSet<int32> SeenOrders;
+				bool bRepeats = false;
+				for (const FName SetName : Group.Value)
+				{
+					bool bSeen = false;
+					SeenOrders.Add(InSets.FindChecked(SetName).Value, &bSeen);
+					bRepeats |= bSeen;
+				}
+				if (!bRepeats)
+				{
+					continue;
+				}
+				Group.Value.Sort([&InSets](const FName A, const FName B)
+				{
+					const int32 OrderA = InSets.FindChecked(A).Value;
+					const int32 OrderB = InSets.FindChecked(B).Value;
+					return OrderA != OrderB ? OrderA < OrderB : A.LexicalLess(B);
+				});
+				for (int32 Index = 0; Index < Group.Value.Num(); ++Index)
+				{
+					InSets.FindChecked(Group.Value[Index]).Value = Index;
+				}
+			}
+		};
 		while (!PendingSets.IsEmpty())
 		{
 			int32 NextIndex = INDEX_NONE;
@@ -898,7 +1075,13 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 			}
 			const FRetargetOverrideSet* Set = OverrideSetMap.Find(SetName);
 			const FName ParentSet = Set ? Set->ParentName : NAME_None;
-			MadeSets.Add(SetName, TPair<FName, int32>(ParentSet, HighestRootOrder + 1));
+			MadeSets.Add(SetName, TPair<FName, int32>(NAME_None, HighestRootOrder + 1));
+			RenumberRepeatedOrders(MadeSets);
+			if (!ParentSet.IsNone())
+			{
+				MadeSets.FindChecked(SetName).Key = ParentSet;
+				RenumberRepeatedOrders(MadeSets);
+			}
 
 			const FString SetLiteral = ToPythonString(SetName);
 			Script.Add(FString::Printf(TEXT("_expect(str(retargeter_controller.add_new_retarget_override_set(%s)), %s, 'add_new_retarget_override_set')"), *SetLiteral, *SetLiteral));
@@ -906,10 +1089,40 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 			{
 				Script.Add(FString::Printf(TEXT("_expect(retargeter_controller.set_parent_override_set(%s, %s), True, 'set_parent_override_set')"), *SetLiteral, *ToPythonString(ParentSet)));
 			}
-			if (Set && Set->DisplayOrder != HighestRootOrder + 1)
+		}
+		// Only the order of sets under the same parent is shown, so that is what must match: no controller function sets a display order, and a
+		// set that the order the script makes them in would place elsewhere among its siblings is named as unsettable.
+		const auto GetPlaceAmongSiblings = [&OverrideSetMap, &MadeSets](const FName InSetName, const bool bAsMade)
+		{
+			const FRetargetOverrideSet* Set = OverrideSetMap.Find(InSetName);
+			const FName Parent = Set ? Set->ParentName : NAME_None;
+			const auto GetOrder = [&OverrideSetMap, &MadeSets, bAsMade](const FName InName)
 			{
-				Script.AddUnsettable(FString::Printf(TEXT("OverrideSets[%s].DisplayOrder"), *SetLiteral),
-					FString::Printf(TEXT("no controller function sets a display order; made in this order, the set gets %d, not %d"), HighestRootOrder + 1, Set->DisplayOrder));
+				const TPair<FName, int32>* Made = MadeSets.Find(InName);
+				const FRetargetOverrideSet* Stored = OverrideSetMap.Find(InName);
+				return bAsMade ? (Made ? Made->Value : 0) : (Stored ? Stored->DisplayOrder : 0);
+			};
+			const int32 Order = GetOrder(InSetName);
+			int32 Place = 0;
+			for (const TPair<FName, FRetargetOverrideSet>& Sibling : OverrideSetMap)
+			{
+				if (Sibling.Key != InSetName && Sibling.Value.ParentName == Parent)
+				{
+					const int32 SiblingOrder = GetOrder(Sibling.Key);
+					Place += (SiblingOrder < Order || (SiblingOrder == Order && Sibling.Key.LexicalLess(InSetName))) ? 1 : 0;
+				}
+			}
+			return Place;
+		};
+		for (const FName SetName : OverrideSets)
+		{
+			const int32 Place = GetPlaceAmongSiblings(SetName, false);
+			const int32 PlaceAsMade = GetPlaceAmongSiblings(SetName, true);
+			if (Place != PlaceAsMade)
+			{
+				Script.AddUnsettable(FString::Printf(TEXT("OverrideSets[%s].DisplayOrder"), *ToPythonString(SetName)),
+					FString::Printf(TEXT("no controller function sets a display order; made in this order, the set is shown %s among the sets under its parent, not %s"),
+						*FString::FromInt(PlaceAsMade + 1), *FString::FromInt(Place + 1)));
 			}
 		}
 		for (const FName OverrideSet : OverrideSets)
@@ -986,9 +1199,17 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 		}
 
 	private:
+		// The retargeter's override sets compare their display order as their place among the sets under the same parent (see
+		// CompareOverrideSetOrder). An override set held in a variable's value has no siblings, so its display order is compared as a value.
+		bool IsComparedByPlace(const FProperty& InProperty) const
+		{
+			return PropertyBagDepth == 0 && InProperty.GetOwnerStruct() == FRetargetOverrideSet::StaticStruct()
+				&& InProperty.GetFName() == GET_MEMBER_NAME_CHECKED(FRetargetOverrideSet, DisplayOrder);
+		}
+
 		static bool IsIgnored(const FProperty& InProperty)
 		{
-			if (InProperty.HasAnyPropertyFlags(CPF_Transient) || IsDeprecatedProperty(InProperty))
+			if (InProperty.HasAnyPropertyFlags(CPF_Transient) || IsDeprecatedProperty(InProperty) || IsCosmeticProperty(InProperty))
 			{
 				return true;
 			}
@@ -1016,6 +1237,11 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 			}
 			const double Value = NumericProperty->GetFloatingPointPropertyValue(InValue);
 			const double OtherValue = NumericProperty->GetFloatingPointPropertyValue(InOtherValue);
+			// an infinity or NaN is only equal to the same value (the relative tolerance of an infinity is infinite)
+			if (!FMath::IsFinite(Value) || !FMath::IsFinite(OtherValue))
+			{
+				return Value == OtherValue || (FMath::IsNaN(Value) && FMath::IsNaN(OtherValue));
+			}
 			const double Difference = FMath::Abs(Value - OtherValue);
 			return Difference <= FloatAbsoluteTolerance || Difference <= FloatRelativeTolerance * FMath::Max(FMath::Abs(Value), FMath::Abs(OtherValue));
 		}
@@ -1035,7 +1261,7 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 			for (TFieldIterator<FProperty> PropertyIt(&InStruct); PropertyIt; ++PropertyIt)
 			{
 				const FProperty* Property = *PropertyIt;
-				if (!Property || IsIgnored(*Property))
+				if (!Property || IsIgnored(*Property) || IsComparedByPlace(*Property))
 				{
 					continue;
 				}
@@ -1097,7 +1323,10 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 				}
 				if (Memory && OtherMemory)
 				{
+					// a variable's value is data whose order matters, even if it holds per-chain settings structs
+					++PropertyBagDepth;
 					CompareValues(*Desc.CachedProperty, Desc.CachedProperty->ContainerPtrToValuePtr<void>(Memory), OtherDesc.CachedProperty->ContainerPtrToValuePtr<void>(OtherMemory), Path);
+					--PropertyBagDepth;
 				}
 			}
 			for (const FPropertyBagPropertyDesc& OtherDesc : OtherDescs)
@@ -1132,14 +1361,18 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 				{
 					CompareValues(*Inner, InArray.GetRawPtr(Index), InOtherArray.GetRawPtr(OtherIndex), Path);
 				}
-				else
+				// a chain with no entry is not run, as one whose entry is turned off is not (see FindChainOffField)
+				else if (!IsChainEntryOff(Inner->Struct, InArray.GetRawPtr(Index)))
 				{
 					Report(Path, TEXT("present"), TEXT("missing"));
 				}
 			}
 			for (const TPair<FName, int32>& OtherIndex : OtherIndices)
 			{
-				Report(FString::Printf(TEXT("%s['%s']"), *InPath, *OtherIndex.Key.ToString()), TEXT("missing"), TEXT("present"));
+				if (!IsChainEntryOff(Inner->Struct, InOtherArray.GetRawPtr(OtherIndex.Value)))
+				{
+					Report(FString::Printf(TEXT("%s['%s']"), *InPath, *OtherIndex.Key.ToString()), TEXT("missing"), TEXT("present"));
+				}
 			}
 		}
 
@@ -1190,7 +1423,7 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 			{
 				FScriptArrayHelper Array(ArrayProperty, InValue);
 				FScriptArrayHelper OtherArray(ArrayProperty, InOtherValue);
-				if (IsChainKeyedArray(*ArrayProperty))
+				if (PropertyBagDepth == 0 && IsChainKeyedArray(*ArrayProperty))
 				{
 					CompareChainKeyedArrays(*ArrayProperty, Array, OtherArray, InPath);
 					return;
@@ -1214,7 +1447,7 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 				{
 					if (OtherMap.IsValidIndex(Index))
 					{
-						OtherKeys.Add(ExportValueText(*MapProperty->KeyProp, OtherMap.GetKeyPtr(Index)), Index);
+						OtherKeys.Add(ExportStandaloneValueText(*MapProperty->KeyProp, OtherMap.GetKeyPtr(Index)), Index);
 					}
 				}
 				for (int32 Index = 0; Index < Map.GetMaxIndex(); ++Index)
@@ -1223,7 +1456,7 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 					{
 						continue;
 					}
-					const FString Key = ExportValueText(*MapProperty->KeyProp, Map.GetKeyPtr(Index));
+					const FString Key = ExportStandaloneValueText(*MapProperty->KeyProp, Map.GetKeyPtr(Index));
 					const FString Path = FString::Printf(TEXT("%s['%s']"), *InPath, *Key);
 					int32 OtherIndex = INDEX_NONE;
 					if (OtherKeys.RemoveAndCopyValue(Key, OtherIndex))
@@ -1251,14 +1484,14 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 				{
 					if (Set.IsValidIndex(Index))
 					{
-						Elements.Add(ExportValueText(*SetProperty->ElementProp, Set.GetElementPtr(Index)));
+						Elements.Add(ExportStandaloneValueText(*SetProperty->ElementProp, Set.GetElementPtr(Index)));
 					}
 				}
 				for (int32 Index = 0; Index < OtherSet.GetMaxIndex(); ++Index)
 				{
 					if (OtherSet.IsValidIndex(Index))
 					{
-						OtherElements.Add(ExportValueText(*SetProperty->ElementProp, OtherSet.GetElementPtr(Index)));
+						OtherElements.Add(ExportStandaloneValueText(*SetProperty->ElementProp, OtherSet.GetElementPtr(Index)));
 					}
 				}
 				for (const FString& Element : Elements.Difference(OtherElements))
@@ -1295,9 +1528,48 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 			}
 		}
 
+	public:
+		// Each override set's place among the sets under the same parent, which is how the editor shows them (the display order values
+		// themselves are not shown, and the controller gives a new set its own value).
+		void CompareOverrideSetOrder(const UIKRetargeter& InRetargeter, const UIKRetargeter& InOtherRetargeter)
+		{
+			const TMap<FName, FRetargetOverrideSet>& Sets = InRetargeter.GetOverrideSets();
+			const TMap<FName, FRetargetOverrideSet>& OtherSets = InOtherRetargeter.GetOverrideSets();
+			const auto GetPlace = [](const TMap<FName, FRetargetOverrideSet>& InSets, const FName InName, const FRetargetOverrideSet& InSet)
+			{
+				int32 Place = 0;
+				for (const TPair<FName, FRetargetOverrideSet>& Sibling : InSets)
+				{
+					if (Sibling.Key != InName && Sibling.Value.ParentName == InSet.ParentName)
+					{
+						Place += (Sibling.Value.DisplayOrder < InSet.DisplayOrder || (Sibling.Value.DisplayOrder == InSet.DisplayOrder && Sibling.Key.LexicalLess(InName))) ? 1 : 0;
+					}
+				}
+				return Place;
+			};
+			for (const TPair<FName, FRetargetOverrideSet>& Set : Sets)
+			{
+				const FRetargetOverrideSet* OtherSet = OtherSets.Find(Set.Key);
+				// a set only one asset has, or one with another parent, is reported by the property walk
+				if (OtherSet && OtherSet->ParentName == Set.Value.ParentName)
+				{
+					const int32 Place = GetPlace(Sets, Set.Key, Set.Value);
+					const int32 OtherPlace = GetPlace(OtherSets, Set.Key, *OtherSet);
+					if (Place != OtherPlace)
+					{
+						Report(FString::Printf(TEXT("OverrideSets['%s'].DisplayOrder (place among the sets under its parent)"), *Set.Key.ToString()),
+							FString::FromInt(Place + 1), FString::FromInt(OtherPlace + 1));
+					}
+				}
+			}
+		}
+
+	private:
 		const UObject& Root;
 		const UObject& OtherRoot;
 		TArray<FString>& Differences;
+		// greater than zero while comparing a property bag's values
+		int32 PropertyBagDepth = 0;
 	};
 
 	static TArray<FString> CompareAssets(const UObject& InAsset, const UObject& InOtherAsset)
@@ -1305,6 +1577,12 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 		TArray<FString> Differences;
 		FComparer Comparer(InAsset, InOtherAsset, Differences);
 		Comparer.CompareObjects(InAsset, InOtherAsset, FString());
+		const UIKRetargeter* Retargeter = Cast<UIKRetargeter>(&InAsset);
+		const UIKRetargeter* OtherRetargeter = Cast<UIKRetargeter>(&InOtherAsset);
+		if (Retargeter && OtherRetargeter)
+		{
+			Comparer.CompareOverrideSetOrder(*Retargeter, *OtherRetargeter);
+		}
 		return Differences;
 	}
 }
