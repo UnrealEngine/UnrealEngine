@@ -27,7 +27,6 @@ namespace Audio::AnalysisSubsystem
 	namespace Private
 	{
 		const TCHAR* const AnalyzeSoundWavesName = TEXT("AnalyzeSoundWaves");
-		const TCHAR* const GetSoundWaveBakedAnalysisName = TEXT("GetSoundWaveBakedAnalysis");
 		const TCHAR* const AnalyzeSoundWaveDifferenceName = TEXT("AnalyzeSoundWaveDifference");
 
 		// Game-thread time a job may spend per tick reading imported audio, which can block on loading the payload.
@@ -35,125 +34,6 @@ namespace Audio::AnalysisSubsystem
 
 		// Bounds the alignment search's time, which grows with the number of lags it tries.
 		constexpr float MaxAlignmentSeconds = 1.f;
-
-		const TCHAR* const RebakeHint = TEXT("setting any of its analysis properties with set_editor_property bakes it (with notify_mode ALWAYS if the value is unchanged)");
-	}
-
-	// The wave whose imported audio the bake reads.
-	static const USoundWave& GetBakeSource(const USoundWave& Wave)
-	{
-		return Wave.OverrideSoundToUseForAnalysis ? *Wave.OverrideSoundToUseForAnalysis : Wave;
-	}
-
-	// Frames of imported audio the bake reads, all of it (the bake ignores transformations), or INDEX_NONE if it can't be
-	// read, as when a virtualized payload can't be fetched.
-	static int32 GetNumBakeSourceFrames(const USoundWave& Wave)
-	{
-		TArray<uint8> Pcm16;
-		uint32 SampleRate = 0;
-		uint16 NumChannels = 0;
-		if (!GetBakeSource(Wave).GetImportedSoundWaveData(Pcm16, SampleRate, NumChannels) || SampleRate == 0 || NumChannels == 0)
-		{
-			return INDEX_NONE;
-		}
-		return Pcm16.Num() / (static_cast<int32>(sizeof(int16)) * NumChannels);
-	}
-
-	// Adds why an enabled baked analysis of Wave can't be read. The bake itself only logs these cases and leaves the data
-	// empty, and data can be missing or stale if a setting changed without the edit path.
-	static void AddBakedAnalysisProblems(const USoundWave& Wave, TArray<FString>& OutProblems)
-	{
-		using namespace UE::Audio::EditorScripting;
-
-		const FString Path = ToDisplayPath(&Wave);
-		const bool bSpectrumEnabled = Wave.bEnableBakedFFTAnalysis;
-		const bool bEnvelopeEnabled = Wave.bEnableAmplitudeEnvelopeAnalysis;
-		if (!bSpectrumEnabled && !bEnvelopeEnabled)
-		{
-			OutProblems.Add(FString::Printf(TEXT("'%s' has neither bEnableBakedFFTAnalysis nor bEnableAmplitudeEnvelopeAnalysis set"), *Path));
-			return;
-		}
-
-		const int32 NumBands = Wave.FrequenciesToAnalyze.Num();
-		const bool bSpectrumMissing = bSpectrumEnabled && Wave.CookedSpectralTimeData.IsEmpty();
-		const bool bEnvelopeMissing = bEnvelopeEnabled && Wave.CookedEnvelopeTimeData.IsEmpty();
-		int32 NumSourceFrames = 0;
-		if (bSpectrumMissing || bEnvelopeMissing)
-		{
-			if (!Wave.ChannelSizes.IsEmpty())
-			{
-				OutProblems.Add(FString::Printf(TEXT("'%s' has %d channels, and baked analysis supports at most 2"), *Path, Wave.NumChannels));
-				return;
-			}
-			if (!GetBakeSource(Wave).RawData.HasPayloadData())
-			{
-				OutProblems.Add(FString::Printf(TEXT("'%s' has no imported audio to bake analysis from"), *Path));
-				return;
-			}
-			// Empty data is correct for audio too short to bake, so measure what the bake would read. The wave's Duration
-			// can't stand in: it reflects trims, and the bake reads the untrimmed import.
-			if ((bSpectrumMissing && NumBands > 0) || bEnvelopeMissing)
-			{
-				NumSourceFrames = GetNumBakeSourceFrames(Wave);
-				if (NumSourceFrames == INDEX_NONE)
-				{
-					OutProblems.Add(FString::Printf(TEXT("'%s' has nothing baked for an enabled analysis, and its imported audio can't be read to bake it"), *Path));
-					return;
-				}
-			}
-		}
-
-		if (bSpectrumEnabled)
-		{
-			if (NumBands == 0)
-			{
-				OutProblems.Add(FString::Printf(TEXT("'%s' has bEnableBakedFFTAnalysis set but no FrequenciesToAnalyze"), *Path));
-			}
-			// The bake measures only whole FFTAnalysisFrameSize blocks, so a shorter sound correctly has no spectrum.
-			else if (bSpectrumMissing && NumSourceFrames >= Wave.FFTAnalysisFrameSize)
-			{
-				OutProblems.Add(FString::Printf(TEXT("'%s' has bEnableBakedFFTAnalysis set but no baked spectrum; %s"), *Path, Private::RebakeHint));
-			}
-			else if (Wave.CookedSpectralTimeData.ContainsByPredicate([NumBands](const FSoundWaveSpectralTimeData& Frame) { return Frame.Data.Num() != NumBands; }))
-			{
-				OutProblems.Add(FString::Printf(TEXT("the baked spectrum of '%s' doesn't match its %d FrequenciesToAnalyze; %s"), *Path, NumBands, Private::RebakeHint));
-			}
-		}
-
-		// The envelope bake takes a point at frame 0, so only audio with no frames correctly has no envelope.
-		if (bEnvelopeMissing && NumSourceFrames > 0)
-		{
-			OutProblems.Add(FString::Printf(TEXT("'%s' has bEnableAmplitudeEnvelopeAnalysis set but no baked envelope; %s"), *Path, Private::RebakeHint));
-		}
-	}
-
-	static FSoundWaveBakedAnalysis MakeBakedAnalysis(USoundWave& Wave)
-	{
-		FSoundWaveBakedAnalysis Analysis;
-		Analysis.SoundWave = &Wave;
-		if (Wave.bEnableBakedFFTAnalysis)
-		{
-			Analysis.FrequenciesHz = Wave.FrequenciesToAnalyze;
-			Algo::Transform(Wave.CookedSpectralTimeData, Analysis.Spectrum, [](const FSoundWaveSpectralTimeData& Baked)
-			{
-				FSoundWaveBakedSpectrumFrame Frame;
-				Frame.TimeSeconds = Baked.TimeSec;
-				Algo::Transform(Baked.Data, Frame.Magnitudes, &FSoundWaveSpectralDataEntry::Magnitude);
-				Algo::Transform(Baked.Data, Frame.NormalizedMagnitudes, &FSoundWaveSpectralDataEntry::NormalizedMagnitude);
-				return Frame;
-			});
-		}
-		if (Wave.bEnableAmplitudeEnvelopeAnalysis)
-		{
-			Algo::Transform(Wave.CookedEnvelopeTimeData, Analysis.Envelope, [](const FSoundWaveEnvelopeTimeData& Baked)
-			{
-				FSoundWaveBakedEnvelopePoint Point;
-				Point.TimeSeconds = Baked.TimeSec;
-				Point.Amplitude = Baked.Amplitude;
-				return Point;
-			});
-		}
-		return Analysis;
 	}
 
 	// Adds why Wave, named Label when it's None, can't be analyzed, before any work starts. Returns false if it added one.
@@ -757,44 +637,6 @@ UAudioDifferenceResult* UAudioAnalysisSubsystem::AnalyzeSoundWaveDifference(USou
 	UAudioDifferenceResult* Result = NewObject<UAudioDifferenceResult>();
 	AddJob(MakeShared<FAnalyzeSoundWaveDifferenceJob>(Result, Reference, Other, Settings));
 	return Result;
-}
-
-TArray<FSoundWaveBakedAnalysis> UAudioAnalysisSubsystem::GetSoundWaveBakedAnalysis(const TArray<USoundWave*>& Waves)
-{
-	using namespace Audio::AnalysisSubsystem;
-	using namespace UE::Audio::EditorScripting;
-
-	TArray<FString> Problems;
-	for (int32 Index = 0; Index < Waves.Num(); ++Index)
-	{
-		const USoundWave* Wave = Waves[Index];
-		if (!Wave)
-		{
-			Problems.Add(FString::Printf(TEXT("Waves[%d] must not be None"), Index));
-		}
-		else if (!CanReadAsset(Wave))
-		{
-			Problems.Add(FString::Printf(TEXT("'%s' is not accessible"), *ToDisplayPath(Wave)));
-		}
-		else
-		{
-			AddBakedAnalysisProblems(*Wave, Problems);
-		}
-	}
-
-	if (!Problems.IsEmpty())
-	{
-		RaiseError(Private::GetSoundWaveBakedAnalysisName, FString::Join(Problems, TEXT("; ")));
-		return {};
-	}
-
-	TArray<FSoundWaveBakedAnalysis> Analyses;
-	Analyses.Reserve(Waves.Num());
-	for (USoundWave* Wave : Waves)
-	{
-		Analyses.Add(MakeBakedAnalysis(*Wave));
-	}
-	return Analyses;
 }
 
 void UAudioAnalysisSubsystem::Deinitialize()

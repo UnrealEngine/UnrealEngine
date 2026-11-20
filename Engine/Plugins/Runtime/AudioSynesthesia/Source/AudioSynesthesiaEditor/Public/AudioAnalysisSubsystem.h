@@ -33,19 +33,6 @@ public:
 	UE_API UAudioAnalysisReportsResult* AnalyzeSoundWaves(const TArray<USoundWave*>& Waves, const FAudioAnalysisSettings& Settings);
 
 	/**
-	 * Reads the envelope and spectrum each wave baked when its analysis settings were edited, without playing it, in the
-	 * order of Waves. Waves bake when an analysis property (bEnableBakedFFTAnalysis, bEnableAmplitudeEnvelopeAnalysis,
-	 * FrequenciesToAnalyze and the FFT and envelope settings) is set through the edit path, as set_editor_property does.
-	 * The data is what the last bake produced. A setting changed without the edit path (from C++, or set_editor_property
-	 * with notify_mode NEVER) leaves it stale, and the bake keeps no record of its settings, so the only staleness this
-	 * can detect is a spectrum with a different number of bands than FrequenciesToAnalyze. Raises once, naming every
-	 * problem, if an entry is None, can't be read, has neither analysis enabled, has an enabled analysis it couldn't bake
-	 * or that has nothing baked, or has that band-count mismatch.
-	 */
-	UFUNCTION(Category = "Audio|Analysis", meta = (PythonCallable))
-	UE_API TArray<FSoundWaveBakedAnalysis> GetSoundWaveBakedAnalysis(const TArray<USoundWave*>& Waves);
-
-	/**
 	 * Null test: subtracts Reference from Other sample by sample and measures what's left, to tell whether two renders or
 	 * versions of a sound are the same, and where they differ. Both are measured as AnalyzeSoundWaves measures them: imported
 	 * audio after transformations. Raises before doing any work if either is None, can't be read or has no imported audio,
