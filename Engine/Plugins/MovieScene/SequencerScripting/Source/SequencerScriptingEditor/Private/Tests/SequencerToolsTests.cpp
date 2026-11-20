@@ -15,6 +15,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Animation/SkeletalMeshActor.h"
 #include "AnimSequenceLevelSequenceLink.h"
+#include "CineCameraActor.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Editor.h"
 #include "Engine/StaticMeshActor.h"
@@ -39,11 +40,16 @@
 #include "MovieSceneTimeHelpers.h"
 #include "MovieSceneToolsUserSettings.h"
 #include "ToolsetCore/ToolsetProvider.h"
+#include "Channels/MovieSceneChannelProxy.h"
 #include "Channels/MovieSceneDoubleChannel.h"
 #include "Sections/MovieScene3DTransformSection.h"
 #include "Sections/MovieSceneCinematicShotSection.h"
+#include "Sections/MovieSceneColorSection.h"
+#include "Sections/MovieSceneVectorSection.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
 #include "Tracks/MovieSceneCinematicShotTrack.h"
+#include "Tracks/MovieSceneColorTrack.h"
+#include "Tracks/MovieSceneVectorTrack.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -927,6 +933,113 @@ void FSequencerToolsSpec::Define()
 
 		ExpectSucceeds(TEXT("FBX export"), [&Params]() { return USequencerToolsFunctionLibrary::ExportLevelSequenceFBX(Params); });
 		TestTrue(TEXT("FBX file written"), IFileManager::Get().FileExists(*Params.FBXFileName));
+		TestTrue(TEXT("FBX file has content"), IFileManager::Get().FileSize(*Params.FBXFileName) > 0);
+	});
+
+	It("exports a camera binding whose Color and vector tracks have no property path", [this]()
+	{
+		UWorld* World = GEditor->GetEditorWorldContext().World();
+		const FEditorWorldDirtyGuard DirtyGuard(World);
+		ACineCameraActor* Actor = World->SpawnActor<ACineCameraActor>();
+		if (!TestNotNull(TEXT("Camera spawned"), Actor))
+		{
+			return;
+		}
+		ON_SCOPE_EXIT { World->DestroyActor(Actor); };
+		Actor->SetActorLabel(TEXT("FbxUnboundPropertyCamera"));
+		UMovieScene* Scene = Sequence->GetMovieScene();
+		const FFrameNumber OneSecond = Scene->GetTickResolution().AsFrameNumber(1.0);
+		Scene->SetPlaybackRange(FFrameNumber(0), OneSecond.Value);
+		const FGuid BindingID = Scene->AddPossessable(Actor->GetActorLabel(), Actor->GetClass());
+		Sequence->BindPossessableObject(BindingID, *Actor, World);
+
+		// Tracks with a section but no SetPropertyNameAndPath call.
+		UMovieSceneColorTrack* ColorTrack = Scene->AddTrack<UMovieSceneColorTrack>(BindingID);
+		UMovieSceneDoubleVectorTrack* VectorTrack = Scene->AddTrack<UMovieSceneDoubleVectorTrack>(BindingID);
+		if (!TestNotNull(TEXT("Color track added"), ColorTrack) || !TestNotNull(TEXT("Vector track added"), VectorTrack))
+		{
+			return;
+		}
+		VectorTrack->SetNumChannelsUsed(3);
+		UMovieSceneSection* ColorSection = ColorTrack->CreateNewSection();
+		UMovieSceneSection* VectorSection = VectorTrack->CreateNewSection();
+		if (!TestNotNull(TEXT("Color section created"), ColorSection) || !TestNotNull(TEXT("Vector section created"), VectorSection))
+		{
+			return;
+		}
+		ColorTrack->AddSection(*ColorSection);
+		VectorTrack->AddSection(*VectorSection);
+
+		TStrongObjectPtr<UFbxExportOption> ExportOptions(NewObject<UFbxExportOption>());
+		FSequencerExportFBXParams Params;
+		Params.World = World;
+		Params.Sequence = Sequence.Get();
+		Params.Bindings = { FMovieSceneBindingProxy(BindingID, Sequence.Get()) };
+		Params.OverrideOptions = ExportOptions.Get();
+		Params.FBXFileName = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("SequencerToolsUnboundExport-"), TEXT(".fbx"));
+		ON_SCOPE_EXIT { IFileManager::Get().Delete(*Params.FBXFileName); };
+
+		AddExpectedMessage(TEXT("Skipped exporting color track .*: it has no property path"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		AddExpectedMessage(TEXT("Skipped exporting vector track .*: it has no property path"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		ExpectSucceeds(TEXT("FBX export with unbound property tracks"), [&Params]() { return USequencerToolsFunctionLibrary::ExportLevelSequenceFBX(Params); });
+		TestTrue(TEXT("FBX file written"), IFileManager::Get().FileExists(*Params.FBXFileName));
+		TestTrue(TEXT("FBX file has content"), IFileManager::Get().FileSize(*Params.FBXFileName) > 0);
+	});
+
+	It("exports a binding's bound and keyed Color and vector tracks", [this]()
+	{
+		UWorld* World = GEditor->GetEditorWorldContext().World();
+		const FEditorWorldDirtyGuard DirtyGuard(World);
+		AStaticMeshActor* Actor = World->SpawnActor<AStaticMeshActor>();
+		if (!TestNotNull(TEXT("Actor spawned"), Actor))
+		{
+			return;
+		}
+		ON_SCOPE_EXIT { World->DestroyActor(Actor); };
+		Actor->SetActorLabel(TEXT("FbxBoundPropertyActor"));
+		UMovieScene* Scene = Sequence->GetMovieScene();
+		const FFrameNumber OneSecond = Scene->GetTickResolution().AsFrameNumber(1.0);
+		Scene->SetPlaybackRange(FFrameNumber(0), OneSecond.Value);
+		const FGuid BindingID = Scene->AddPossessable(Actor->GetActorLabel(), Actor->GetClass());
+		Sequence->BindPossessableObject(BindingID, *Actor, World);
+
+		UMovieSceneColorTrack* ColorTrack = Scene->AddTrack<UMovieSceneColorTrack>(BindingID);
+		UMovieSceneDoubleVectorTrack* VectorTrack = Scene->AddTrack<UMovieSceneDoubleVectorTrack>(BindingID);
+		if (!TestNotNull(TEXT("Color track added"), ColorTrack) || !TestNotNull(TEXT("Vector track added"), VectorTrack))
+		{
+			return;
+		}
+		ColorTrack->SetPropertyNameAndPath(TEXT("FbxTestColor"), TEXT("FbxTestColor"));
+		VectorTrack->SetPropertyNameAndPath(TEXT("FbxTestVector"), TEXT("FbxTestVector"));
+		VectorTrack->SetNumChannelsUsed(3);
+		UMovieSceneColorSection* ColorSection = Cast<UMovieSceneColorSection>(ColorTrack->CreateNewSection());
+		UMovieSceneDoubleVectorSection* VectorSection = Cast<UMovieSceneDoubleVectorSection>(VectorTrack->CreateNewSection());
+		if (!TestNotNull(TEXT("Color section created"), ColorSection) || !TestNotNull(TEXT("Vector section created"), VectorSection))
+		{
+			return;
+		}
+		ColorTrack->AddSection(*ColorSection);
+		VectorTrack->AddSection(*VectorSection);
+		ColorSection->GetRedChannel().AddLinearKey(FFrameNumber(0), 0.f);
+		ColorSection->GetRedChannel().AddLinearKey(OneSecond, 1.f);
+		const TArrayView<FMovieSceneDoubleChannel*> VectorChannels = VectorSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+		if (!TestEqual(TEXT("Vector section has three channels"), VectorChannels.Num(), 3))
+		{
+			return;
+		}
+		VectorChannels[0]->AddLinearKey(FFrameNumber(0), 0.0);
+		VectorChannels[0]->AddLinearKey(OneSecond, 10.0);
+
+		TStrongObjectPtr<UFbxExportOption> ExportOptions(NewObject<UFbxExportOption>());
+		FSequencerExportFBXParams Params;
+		Params.World = World;
+		Params.Sequence = Sequence.Get();
+		Params.Bindings = { FMovieSceneBindingProxy(BindingID, Sequence.Get()) };
+		Params.OverrideOptions = ExportOptions.Get();
+		Params.FBXFileName = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("SequencerToolsBoundPropertyExport-"), TEXT(".fbx"));
+		ON_SCOPE_EXIT { IFileManager::Get().Delete(*Params.FBXFileName); };
+
+		ExpectSucceeds(TEXT("FBX export with bound property tracks"), [&Params]() { return USequencerToolsFunctionLibrary::ExportLevelSequenceFBX(Params); });
 		TestTrue(TEXT("FBX file has content"), IFileManager::Get().FileSize(*Params.FBXFileName) > 0);
 	});
 

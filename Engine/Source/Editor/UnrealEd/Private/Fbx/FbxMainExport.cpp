@@ -3264,14 +3264,24 @@ void FFbxExporter::ExportLevelSequenceColorTrack(FbxNode* FbxNode, UMovieSceneCo
 		return;
 	}
 
+	// Skips a track with no property path.
+	const FName PropertyPath = ColorTrack.GetPropertyPath();
+	if(PropertyPath.IsNone())
+	{
+		UE_LOGF(LogFbx, Warning, "Skipped exporting color track '%ls': it has no property path", *ColorTrack.GetDisplayName().ToString());
+		return;
+	}
+
 	if(!FbxNode)
 	{
 		FbxNode = CreateNode(ColorTrack.GetDisplayName().ToString());
 	}
 
-	FbxLight* FbxLight = FbxNode->GetLight();	
+	FbxLight* FbxLight = FbxNode->GetLight();
 
-	const FString PropertyName = ColorTrack.GetTrackName().ToString();
+	const FString PropertyName = PropertyPath.ToString();
+	const auto PropertyNameUtf8 = StringCast<UTF8CHAR>(*PropertyName);
+	const char* PropertyNameChars = reinterpret_cast<const char*>(PropertyNameUtf8.Get());
 
 	FbxProperty Property;
 
@@ -3282,19 +3292,28 @@ void FFbxExporter::ExportLevelSequenceColorTrack(FbxNode* FbxNode, UMovieSceneCo
 
 	if(Property == 0)
 	{
-		CreateAnimatableUserProperty(FbxNode, FbxDouble3{ 0 }, TCHAR_TO_UTF8(*PropertyName), TCHAR_TO_UTF8(*PropertyName), FbxDouble3DT);
-		Property = FbxNode->FindProperty(TCHAR_TO_UTF8(*PropertyName));
+		CreateAnimatableUserProperty(FbxNode, FbxDouble3{ 0 }, PropertyNameChars, PropertyNameChars, FbxDouble3DT);
+		Property = FbxNode->FindProperty(PropertyNameChars);
 	}
 
 	if(Property == 0)
 	{
+		UE_LOGF(LogFbx, Warning, "Skipped exporting color track '%ls': could not create property %ls", *ColorTrack.GetDisplayName().ToString(), *PropertyName);
 		return;
 	}
 
+	// Resolves every channel's curve before writing any keys.
 	FbxAnimLayer* BaseLayer = AnimStack->GetMember<FbxAnimLayer>(0);
 	FbxAnimCurve* CurveRed = Property.GetCurve(BaseLayer, FBXSDK_CURVENODE_COLOR_RED, true);
 	FbxAnimCurve* CurveGreen = Property.GetCurve(BaseLayer, FBXSDK_CURVENODE_COLOR_GREEN, true);
 	FbxAnimCurve* CurveBlue = Property.GetCurve(BaseLayer, FBXSDK_CURVENODE_COLOR_BLUE, true);
+	if(!CurveRed || !CurveGreen || !CurveBlue)
+	{
+		const char* MissingChannel = !CurveRed ? FBXSDK_CURVENODE_COLOR_RED : (!CurveGreen ? FBXSDK_CURVENODE_COLOR_GREEN : FBXSDK_CURVENODE_COLOR_BLUE);
+		UE_LOGF(LogFbx, Warning, "Skipped exporting color track '%ls': could not create an animation curve for channel %s of property %ls",
+			*ColorTrack.GetDisplayName().ToString(), MissingChannel, *PropertyName);
+		return;
+	}
 
 	FFrameRate TickResolution = ColorTrack.GetTypedOuter<UMovieScene>()->GetTickResolution();
 	ExportChannelToFbxCurve(*CurveRed, ColorSection->GetRedChannel(), TickResolution, ERichCurveValueMode::Default, false, RootToLocalTransform);
@@ -3313,41 +3332,68 @@ void FFbxExporter::ExportLevelSequenceVectorTrack(FbxNode* FbxNode, UMovieSceneD
 		return;
 	}
 
+	// Skips a track with no property path.
+	const FName PropertyPath = VectorTrack.GetPropertyPath();
+	if(PropertyPath.IsNone())
+	{
+		UE_LOGF(LogFbx, Warning, "Skipped exporting vector track '%ls': it has no property path", *VectorTrack.GetDisplayName().ToString());
+		return;
+	}
+
+	const int32 NumChannelsUsed = VectorSection->GetChannelsUsed();
+	if(NumChannelsUsed < 2 || NumChannelsUsed > 4)
+	{
+		UE_LOGF(LogFbx, Warning, "Skipped exporting vector track '%ls': it uses %d channels", *VectorTrack.GetDisplayName().ToString(), NumChannelsUsed);
+		return;
+	}
+
 	if(!FbxNode)
 	{
 		FbxNode = CreateNode(VectorTrack.GetDisplayName().ToString());
 	}
 
-	const FString PropertyName = VectorTrack.GetTrackName().ToString();
-
-
-	//VectorSections supports up to 2-4 channels
-	const int32 NumChannelsUsed = VectorSection->GetChannelsUsed();
-
-	CreateAnimatableUserProperty(FbxNode,
-								 NumChannelsUsed == 2 ? FbxDouble2{ 0 } :
-								 NumChannelsUsed == 3 ? FbxDouble3{ 0 } :
-														FbxDouble4{ 0 },
-								 TCHAR_TO_UTF8(*PropertyName),
-								 TCHAR_TO_UTF8(*PropertyName),
-								 NumChannelsUsed == 2 ? FbxDouble2DT :
-								 NumChannelsUsed == 3 ? FbxDouble3DT :
-														FbxDouble4DT);
-	FbxProperty Property = FbxNode->FindProperty(TCHAR_TO_UTF8(*PropertyName));
+	const FString PropertyName = PropertyPath.ToString();
+	const auto PropertyNameUtf8 = StringCast<UTF8CHAR>(*PropertyName);
+	const char* PropertyNameChars = reinterpret_cast<const char*>(PropertyNameUtf8.Get());
+	switch(NumChannelsUsed)
+	{
+	case 2:
+		CreateAnimatableUserProperty(FbxNode, FbxDouble2{ 0 }, PropertyNameChars, PropertyNameChars, FbxDouble2DT);
+		break;
+	case 3:
+		CreateAnimatableUserProperty(FbxNode, FbxDouble3{ 0 }, PropertyNameChars, PropertyNameChars, FbxDouble3DT);
+		break;
+	default:
+		CreateAnimatableUserProperty(FbxNode, FbxDouble4{ 0 }, PropertyNameChars, PropertyNameChars, FbxDouble4DT);
+		break;
+	}
+	FbxProperty Property = FbxNode->FindProperty(PropertyNameChars);
 
 	if(Property == 0)
 	{
+		UE_LOGF(LogFbx, Warning, "Skipped exporting vector track '%ls': could not create property %ls", *VectorTrack.GetDisplayName().ToString(), *PropertyName);
 		return;
 	}
 
+	// Resolves every channel's curve before writing any keys.
 	const char* CurvesNames[] = { "X", "Y", "Z", "W" };
 	FbxAnimLayer* BaseLayer = AnimStack->GetMember<FbxAnimLayer>(0);
-	FFrameRate TickResolution = VectorTrack.GetTypedOuter<UMovieScene>()->GetTickResolution();
-
+	FbxAnimCurve* Curves[UE_ARRAY_COUNT(CurvesNames)] = {};
 	for(int32 Index = 0; Index < NumChannelsUsed; ++Index)
 	{
-		FbxAnimCurve* Curve = Property.GetCurve(BaseLayer, CurvesNames[Index], true);
-		ExportChannelToFbxCurve(*Curve, VectorSection->GetChannel(Index), TickResolution, ERichCurveValueMode::Default, false, RootToLocalTransform);
+		Curves[Index] = Property.GetCurve(BaseLayer, CurvesNames[Index], true);
+		if(!Curves[Index])
+		{
+			UE_LOGF(LogFbx, Warning, "Skipped exporting vector track '%ls': could not create an animation curve for channel %s of property %ls",
+				*VectorTrack.GetDisplayName().ToString(), CurvesNames[Index], *PropertyName);
+			return;
+		}
+	}
+
+	FFrameRate TickResolution = VectorTrack.GetTypedOuter<UMovieScene>()->GetTickResolution();
+	for(int32 Index = 0; Index < NumChannelsUsed; ++Index)
+	{
+		ExportChannelToFbxCurve(*Curves[Index], VectorSection->GetChannel(Index), TickResolution, ERichCurveValueMode::Default, false, RootToLocalTransform);
 	}
 }
 
