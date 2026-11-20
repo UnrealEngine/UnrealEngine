@@ -176,6 +176,10 @@ private:
 
 	UE_API void OnDynamicMeshChanged(UDynamicMeshComponent*);
 
+	TWeakObjectPtr<UStaticMesh> BoundStaticMesh;
+
+	UE_API void OnStaticMeshBuilt(UStaticMesh*);
+
 	UE_API EMeshLODIdentifier GetDesiredLOD() const;
 protected:
 	TSharedPtr<FAsyncMeshInstanceData> MeshInstance;

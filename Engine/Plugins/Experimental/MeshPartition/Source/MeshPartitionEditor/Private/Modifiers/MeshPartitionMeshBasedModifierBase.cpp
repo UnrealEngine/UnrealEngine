@@ -188,6 +188,12 @@ void UMeshBasedModifierBase::OnDynamicMeshChanged(UDynamicMeshComponent*)
 	OnChanged(ComputeBounds(), EChangeType::StateChange);
 }
 
+void UMeshBasedModifierBase::OnStaticMeshBuilt(UStaticMesh*)
+{
+	UpdateMeshInstance();
+	OnChanged(ComputeBounds(), EChangeType::StateChange);
+}
+
 EMeshLODIdentifier UMeshBasedModifierBase::GetDesiredLOD() const
 {
 	switch (DesiredLOD)
@@ -236,6 +242,12 @@ void UMeshBasedModifierBase::UpdateMeshInstance()
 	}
 	UpdatingDynamicMeshComponent.Reset();
 
+	if (UStaticMesh* OldStaticMesh = BoundStaticMesh.Get())
+	{
+		OldStaticMesh->OnPostMeshBuild().RemoveAll(this);
+	}
+	BoundStaticMesh.Reset();
+
 	if (MeshSourceMode == MeshPartition::EModifierMeshSourceMode::DynamicMeshComponent)
 	{
 		UDynamicMeshComponent* ResolvedComponent = nullptr;
@@ -256,6 +268,12 @@ void UMeshBasedModifierBase::UpdateMeshInstance()
 		if (CopyStaticMesh(StaticMesh.Get(), GetDesiredLOD(), bKeepInternalMeshAttributes, MeshData))
 		{
 			ProcessMeshInstance(MeshData);
+		}
+
+		if (StaticMesh)
+		{
+			BoundStaticMesh = StaticMesh.Get();
+			StaticMesh->OnPostMeshBuild().AddUObject(this, &UMeshBasedModifierBase::OnStaticMeshBuilt);
 		}
 	}
 
