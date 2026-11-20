@@ -74,8 +74,9 @@ static bool IsReflectionEnvironmentActive(const FSceneView& View)
 static bool IsSkylightActive(const FViewInfo& View)
 {
 	FScene* Scene = (FScene*)View.Family->Scene;
-	return Scene->SkyLight 
-		&& Scene->SkyLight->ProcessedTexture
+	const FSkyLightSceneProxy* SkyLight = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyLight();
+	return SkyLight 
+		&& SkyLight->ProcessedTexture
 		&& View.Family->EngineShowFlags.SkyLighting;
 }
 

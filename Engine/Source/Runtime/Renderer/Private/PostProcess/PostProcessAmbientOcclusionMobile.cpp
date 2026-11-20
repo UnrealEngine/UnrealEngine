@@ -15,6 +15,7 @@
 #include "SystemTextures.h"
 #include "ScreenPass.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "SceneTextureParameters.h"
 #include "SceneRenderTargetParameters.h"
 #include "ClearQuad.h"
@@ -346,7 +347,7 @@ bool RequiresMobileAmbientOcclusionPass(FScene* Scene, const FViewInfo& View)
 	int32 CVarLevel = FSSAOHelper::GetNumAmbientOcclusionLevels();
 	return CVarLevel > 0
 		&& View.FinalPostProcessSettings.AmbientOcclusionIntensity > 0
-		&& (View.FinalPostProcessSettings.AmbientOcclusionStaticFraction >= 1 / 100.0f || (Scene && Scene->SkyLight && View.Family->EngineShowFlags.SkyLighting))
+		&& (View.FinalPostProcessSettings.AmbientOcclusionStaticFraction >= 1 / 100.0f || (Scene && Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyLight() && View.Family->EngineShowFlags.SkyLighting))
 		&& View.Family->EngineShowFlags.Lighting
 		&& !View.bIsReflectionCapture
 		&& !View.bIsPlanarReflection

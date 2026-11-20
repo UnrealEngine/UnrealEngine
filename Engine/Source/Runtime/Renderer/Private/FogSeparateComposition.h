@@ -62,9 +62,6 @@ public:
 bool ShouldRenderFogUsingSeparateComposition(
 	const class FScene* Scene);
 
-// Maybe scene requests FSSS (Fog Screen Space Scattering) to be enabled, but that will only happen when ShouldRenderFogUsingSeparateComposition is true, as FSSS is only achievable when rendering fog in separate textures.
-bool SceneRequestsFSSS(const FScene* Scene);
-
 void FogSeparateCompositionAllocateResources(
 	FRDGBuilder& GraphBuilder,
 	FFogSeparateCompositionViewResources& FogSeparateCompositionViewResources,

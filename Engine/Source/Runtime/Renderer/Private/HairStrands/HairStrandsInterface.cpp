@@ -21,6 +21,7 @@
 #include "ScenePrivate.h"
 #include "SceneViewState.h"
 #include "GroomVisualizationData.h"
+#include "HairStrandsSceneExtension.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHairRendering, Log, All);
 
@@ -451,7 +452,7 @@ void CullHairInstance(FScene* Scene, FViewInfo& View, FHairInstanceCullingResult
 {
 	// Only compute visible instances when required as this is expensive.
 	{
-		const int32 ActiveInstanceCount = Scene->HairStrandsSceneData.RegisteredProxies.Num();
+		const int32 ActiveInstanceCount = Scene->GetExtension<FHairStrandsSceneExtension>().GetRegisteredProxies().Num();
 		Out.InitVisibility(ActiveInstanceCount);
 	
 		// 1. Strands - Add all visible strands instances
@@ -496,8 +497,9 @@ void CullHairInstance(FScene* Scene, FViewInfo& View, FHairInstanceCullingResult
 
 void CullHairInstanceShadow(FScene* Scene, TArray<FViewInfo>& Views, FHairInstanceCullingResults& Out)
 {
-	const int32 ActiveInstanceCount = Scene->HairStrandsSceneData.RegisteredProxies.Num();
-	for (FHairStrandsInstance* Instance : Scene->HairStrandsSceneData.RegisteredProxies)
+	const TArray<TRefCountPtr<FHairStrandsInstance>>& RegisteredProxies = Scene->GetExtension<FHairStrandsSceneExtension>().GetRegisteredProxies();
+	const int32 ActiveInstanceCount = RegisteredProxies.Num();
+	for (FHairStrandsInstance* Instance : RegisteredProxies)
 	{
 		// 2. Strands - Add all instances non-visible primary view(s) but visible in shadow view(s)
 		const bool bStrands = Instance->GetHairGeometry() == EHairGeometryType::Strands;
@@ -542,14 +544,15 @@ void CreateHairStrandsBookmarkParameters(FScene* Scene, FViewInfo& View, FHairSt
 
 	Out.ShaderPrintData			= ShaderPrint::IsEnabled(View.ShaderPrintData) ? &View.ShaderPrintData : nullptr;
 	Out.ShaderMap				= View.ShaderMap;
-	Out.Instances				= &Scene->HairStrandsSceneData.RegisteredProxies;
+	FHairStrandsSceneExtension& HairStrandsExtension = Scene->GetExtension<FHairStrandsSceneExtension>();
+	Out.Instances				= &HairStrandsExtension.HairStrandsSceneData.RegisteredProxies;
 	Out.View					= &View;
 	Out.ViewRect				= View.ViewRect;
 	Out.ViewUniqueID			= View.ViewState ? View.ViewState->GetViewKey() : ~0;
 	Out.SceneColorTexture		= nullptr;
 	Out.SceneDepthTexture		= nullptr;
 	Out.Scene					= Scene;
-	Out.TransientResources		= Scene->HairStrandsSceneData.TransientResources;
+	Out.TransientResources		= HairStrandsExtension.GetTransientResources();
 }
 
 void UpdateHairStrandsBookmarkParameters(FScene* Scene, TArray<FViewInfo>& Views, FHairStrandsBookmarkParameters& Out)
@@ -641,6 +644,7 @@ FHairGroupPublicData* GetHairData(const FMeshBatch* Mesh)
 void AddVisibleShadowCastingLight(const FScene& Scene, TArray<FViewInfo>& Views, const FLightSceneInfo* LightSceneInfo)
 {
 	const uint8 LightType = LightSceneInfo->Proxy->GetLightType();
+	const FHairStrandsSceneExtension& HairStrandsExtension = Scene.GetExtension<FHairStrandsSceneExtension>();
 	for (FViewInfo& View : Views)
 	{
 		// If any hair data are registered, track which lights are visible so that hair strands can cast shadow even if not visible in primary view
@@ -648,7 +652,7 @@ void AddVisibleShadowCastingLight(const FScene& Scene, TArray<FViewInfo>& Views,
 		// Actual intersection test is done in IsHairStrandsVisibleInShadows():
 		// * For local lights, shadow casting is determined based on light influence radius
 		// * For directional light, view frustum and hair instance bounds are transformed in light space to determined potential intersections
-		if (Scene.HairStrandsSceneData.RegisteredProxies.Num() > 0)
+		if (HairStrandsExtension.HasInstances())
 		{
 			if (LightType == ELightComponentType::LightType_Directional)
 			{

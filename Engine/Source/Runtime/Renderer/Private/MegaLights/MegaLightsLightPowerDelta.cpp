@@ -3,6 +3,7 @@
 #include "SceneViewState.h"
 #include "SceneRendering.h"
 #include "BasePassRendering.h"
+#include "MegaLights.h"
 
 static TAutoConsoleVariable<bool> CVarMegaLightsLightPowerDeltaEnable(
 	TEXT("r.MegaLights.LightPowerDelta.Enable"),
@@ -83,7 +84,7 @@ class FComputeLightPowerDeltaCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FComputeLightPowerDeltaCS, "/Engine/Private/MegaLights/MegaLightsLightPowerDelta.usf", "ComputeLightPowerDeltaCS", SF_Compute);
 
-void FSceneRenderer::ComputeMegaLightsLightPowerDelta(FRDGBuilder& GraphBuilder)
+void MegaLights::ComputeLightPowerDelta(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, MegaLightsLightPowerDelta, "MegaLightsLightPowerDelta");
 

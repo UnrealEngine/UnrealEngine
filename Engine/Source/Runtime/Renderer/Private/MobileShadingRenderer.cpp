@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 #include "BlendableManager.h"
 #include "ClearQuad.h"
+#include "VolumetricFog.h"
 #include "CommonRenderResources.h"
 #include "CompositionLighting/PostProcessDeferredDecals.h"
 #include "Containers/ArrayView.h"
@@ -34,6 +35,7 @@
 #include "EngineModule.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "FinalPostProcessSettings.h"
+#include "FogRendering.h"
 #include "FXSystem.h"
 #include "GBufferInfo.h"
 #include "GenerateMips.h"
@@ -154,6 +156,7 @@
 #include "WaterInfoTextureRendering.h"
 #include "SceneViewState.h"
 #include "ShadowRendering.h"
+#include "HairStrands/HairStrandsSceneExtension.h"
 
 CSV_DECLARE_CATEGORY_EXTERN(LightCount);
 
@@ -521,7 +524,6 @@ FMobileSceneRenderer::FMobileSceneRenderer(const FViewFamilyRenderInputs& Inputs
 	bModulatedShadowsInUse = false;
 	bShouldRenderCustomDepth = false;
 	bRequiresShadowProjections = false;
-	bShouldRenderVolumetricFog = false;
 	bIsFullDepthPrepassEnabled = (Scene->GetEarlyZPassMode() == DDM_AllOpaque || Scene->GetEarlyZPassMode() == DDM_AllOpaqueNoVelocity);
 	bIsMaskedOnlyDepthPrepassEnabled = Scene->GetEarlyZPassMode() == DDM_MaskedOnly;
 	bEnableClusteredLocalLights = MobileForwardEnableLocalLights(ShaderPlatform);
@@ -671,6 +673,7 @@ void FMobileSceneRenderer::InitViews(
 {
 	FRHICommandListImmediate& RHICmdList = GraphBuilder.RHICmdList;
 	const FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
+	FReflectionEnvironmentSceneExtension::FRenderer& ReflectionRenderer = GetSceneExtensionRenderer<FReflectionEnvironmentSceneExtension::FRenderer>();
 	const FDistanceFieldSceneExtension& DistanceFieldExtension = Scene->GetExtension<FDistanceFieldSceneExtension>();
 	
 	SCOPED_DRAW_EVENT(RHICmdList, InitViews);
@@ -715,10 +718,12 @@ void FMobileSceneRenderer::InitViews(
 	TaskDatas.VisibilityTaskData->FinishGatherDynamicMeshElements(BasePassDepthStencilAccess, InstanceCullingManager, VirtualTextureUpdater);
 
 	// Volumetric fog requires a full depth before lighting
-	bShouldRenderVolumetricFog = ShouldRenderVolumetricFog() && (bIsFullDepthPrepassEnabled || (bDeferredShading && !MobileAllowFramebufferFetch(ShaderPlatform)));
+	const bool bShouldRenderVolumetricFog = ShouldRenderVolumetricFog(Scene, ViewFamily) && (bIsFullDepthPrepassEnabled || (bDeferredShading && !MobileAllowFramebufferFetch(ShaderPlatform)));
+	FHeightFogSceneRenderer& HeightFogRenderer = GetSceneExtensionRenderer<FHeightFogSceneRenderer>();
+	HeightFogRenderer.SetShouldRenderMobileVolumetricFog(bShouldRenderVolumetricFog);
 	if (bShouldRenderVolumetricFog && bRendererOutputFinalSceneColor)
 	{
-		SetupVolumetricFog();
+		HeightFogRenderer.SetupVolumetricFog();
 	}
 	PostVisibilityFrameSetup(ILCTaskData);
 
@@ -888,8 +893,8 @@ void FMobileSceneRenderer::InitViews(
 	bool bShouldRenderSkyAtmosphere = false;
 	if (bRendererOutputFinalSceneColor)
 	{
-		// This must happen before we start initialising and using views (allocating Scene->SkyIrradianceEnvironmentMap).
-		UpdateSkyIrradianceGpuBuffer(GraphBuilder, ViewFamily.EngineShowFlags, Scene);
+		// This must happen before we start initialising and using views (allocating SkyLightSceneData.SkyIrradianceEnvironmentMap).
+		ReflectionRenderer.UpdateSkyIrradianceBuffer(GraphBuilder);
 
 		// Initialise Sky/View resources before the view global uniform buffer is built.
 		bShouldRenderSkyAtmosphere = ShouldRenderSkyAtmosphere(Scene, ViewFamily.EngineShowFlags);
@@ -1308,6 +1313,10 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	const FDistanceFieldSceneExtension& DistanceFieldExtension = Scene->GetExtension<FDistanceFieldSceneExtension>();
 	FLightFunctionAtlasSceneRenderer& LightFunctionAtlasRenderer = GetSceneExtensionRenderer<FLightFunctionAtlasSceneRenderer>();
 	FDistanceFieldSceneRenderer& DistanceFieldRenderer = GetSceneExtensionRenderer<FDistanceFieldSceneRenderer>();
+	const FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
+	FReflectionEnvironmentSceneExtension::FRenderer& ReflectionRenderer = GetSceneExtensionRenderer<FReflectionEnvironmentSceneExtension::FRenderer>();
+	const FHairStrandsSceneExtension& HairStrandsExtension = Scene->GetExtension<FHairStrandsSceneExtension>();
+	FHeightFogSceneRenderer& HeightFogRenderer = GetSceneExtensionRenderer<FHeightFogSceneRenderer>();
 
 	// Allow GPU cost of scene captures to be distinguished from main views, useful for profiling the amortized GPU cost of runtime reflection captures.
 	RDG_RHI_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder, MobileSceneRender,    MobileSceneRender,    !Views[0].bIsSceneCapture);
@@ -1524,7 +1533,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		}
 
 		// Run local fog volume initialization before base pass and volumetric fog for all the culled instance instance data to be ready.
-		InitLocalFogVolumesForViews(Scene, Views, ViewFamily, GraphBuilder, bShouldRenderVolumetricFog, bUseHalfResLocalFogVolume);
+		InitLocalFogVolumesForViews(Scene, Views, ViewFamily, GraphBuilder, HeightFogRenderer.ShouldRenderMobileVolumetricFog(), bUseHalfResLocalFogVolume);
 
 		// Run ambient lighting volume initialization alongside the fog volume initialization so the per-view tile data is ready for the base pass.
 		InitAmbientLightingVolumesForViews(Scene, Views, ViewFamily, GraphBuilder);
@@ -1532,14 +1541,14 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		if (bRendererOutputFinalSceneColor && Views.Num() > 0)
 		{
 			FViewInfo& MainView = Views[0];
-			const bool bRealTimeSkyCaptureEnabled = (bShouldRenderSkyAtmosphere || MainView.SkyMeshBatches.Num() > 0) && Scene->SkyLight && Scene->SkyLight->bRealTimeCaptureEnabled && ViewFamily.EngineShowFlags.SkyLighting;
+			const bool bRealTimeSkyCaptureEnabled = (bShouldRenderSkyAtmosphere || MainView.SkyMeshBatches.Num() > 0) && ReflectionExtension.IsSkyLightRealTimeCaptureEnabled() && ViewFamily.EngineShowFlags.SkyLighting;
 			if (bRealTimeSkyCaptureEnabled)
 			{
 				// We must execute the submit for transition of SkyAtmosphere resources to happen (see FSkyAtmosphereSceneRenderer::CommitLookUpTables) and avoid validation error.
 				ExternalAccessQueue.Submit(GraphBuilder);
 
 				const bool bShouldRenderVolumetricCloud = false; // Not supported on the mobile renderer.
-				Scene->AllocateAndCaptureFrameSkyEnvMap(GraphBuilder, *this, MainView, bShouldRenderSkyAtmosphere, bShouldRenderVolumetricCloud, InstanceCullingManager, ExternalAccessQueue);
+				ReflectionRenderer.CaptureSkyEnvMap(GraphBuilder, bShouldRenderSkyAtmosphere, bShouldRenderVolumetricCloud, InstanceCullingManager, ExternalAccessQueue);
 
 				UpdateSkyReflectionUniformBuffer(GraphBuilder.RHICmdList);
 			}
@@ -1550,8 +1559,9 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		{
 			FHairStrandsBookmarkParameters& HairStrandsBookmarkParameters = *GraphBuilder.AllocObject<FHairStrandsBookmarkParameters>();
 			CreateHairStrandsBookmarkParameters(Scene, Views, AllViews, HairStrandsBookmarkParameters);
-			check(Scene->HairStrandsSceneData.TransientResources);
-			HairStrandsBookmarkParameters.TransientResources = Scene->HairStrandsSceneData.TransientResources;
+			FHairTransientResources* TransientResources = HairStrandsExtension.GetTransientResources();
+			check(TransientResources);
+			HairStrandsBookmarkParameters.TransientResources = TransientResources;
 
 			// Not need for hair uniform buffer, as this is only used for strands rendering
 			// If some shader refers to it, we can create a default one with HairStrands::CreateDefaultHairStrandsViewUniformBuffer(GraphBuilder, View);
@@ -1838,9 +1848,9 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			RenderHZB(GraphBuilder, SceneTextures.Depth.Resolve);
 		}
 
-		if (bShouldRenderVolumetricFog && bRendererOutputFinalSceneColor)
+		if (HeightFogRenderer.ShouldRenderMobileVolumetricFog() && bRendererOutputFinalSceneColor)
 		{
-			ComputeVolumetricFog(GraphBuilder, SceneTextures);
+			HeightFogRenderer.ComputeVolumetricFog(GraphBuilder, SceneTextures, VisibleLightInfos, VirtualShadowMapArray, AnyViewHasGIMethodSupportingDFAO());
 		}
 
 		// When renderer is in ERendererOutput::DepthPrepassOnly mode, bRequiresAmbientOcclusionPass is set to false in InitViews()
@@ -1855,7 +1865,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		if (DistanceFieldRenderer.ShouldRenderMobileDistanceFieldAO() && (!bDeferredShading || !bRequiresMultiPass) && SceneTextures.ScreenSpaceAO)
 		{
 			TArray<FRDGTextureRef> DynamicBentNormalAOTextures;
-			const float OcclusionMaxDistance = Scene->SkyLight && !Scene->SkyLight->bWantsStaticShadowing ? Scene->SkyLight->OcclusionMaxDistance : DistanceFieldExtension.GetDefaultMaxDistanceFieldOcclusionDistance();
+			const float OcclusionMaxDistance = ReflectionExtension.GetSkyLightOcclusionMaxDistance(DistanceFieldExtension.GetDefaultMaxDistanceFieldOcclusionDistance());
 			DistanceFieldRenderer.RenderDistanceFieldLighting(GraphBuilder, SceneTextures, FDistanceFieldAOParameters(OcclusionMaxDistance), DynamicBentNormalAOTextures, false, true);
 		}
 
@@ -2359,7 +2369,7 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 		RenderModulatedShadowProjections(RHICmdList, ViewContext.ViewIndex, View);
 		if (GMaxRHIShaderPlatform != SP_METAL_SIM)
 		{
-			RenderFog(RHICmdList, View);
+			GetSceneExtensionRenderer<FHeightFogSceneRenderer>().RenderFog(RHICmdList, View, PassParameters->InstanceCullingDrawParams.Scene);
 		}
 		// Draw translucency.
 		RenderTranslucency(RHICmdList, View, Views, StandardTranslucencyPass, StandardTranslucencyMeshPass, &ParameterCollection->TranslucencyInstanceCullingDrawParams);
@@ -2545,7 +2555,7 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 		// scene depth is read only and can be fetched
 		RenderDecals(RHICmdList, View, EDecalRenderTargetMode::SceneColor, &SecondParameterCollection->MeshDecalSceneColorInstanceCullingDrawParams);
 		RenderModulatedShadowProjections(RHICmdList, ViewContext.ViewIndex, View);
-		RenderFog(RHICmdList, View);
+		GetSceneExtensionRenderer<FHeightFogSceneRenderer>().RenderFog(RHICmdList, View, SecondPassParameters->InstanceCullingDrawParams.Scene);
 		// Draw translucency.
 		RenderTranslucency(RHICmdList, View, Views, StandardTranslucencyPass, StandardTranslucencyMeshPass, &SecondPassParameters->InstanceCullingDrawParams);
 		// Pre-tonemap before MSAA resolve (iOS only)
@@ -2709,8 +2719,8 @@ static void RenderMobileDeferredAmbientLightingVolumeBakedTints(
 	const FSceneTextures& SceneTextures,
 	TArray<FRDGTextureRef>& OutBakedTintsTextures)
 {
-	const bool bIsMobileSceneWithDynamicSkyLight = IsMobileSceneWithDynamicSkyLight(Scene);
-	if (bIsMobileSceneWithDynamicSkyLight)
+	const bool bHasDynamicSkyLight = Scene.GetExtension<FReflectionEnvironmentSceneExtension>().HasDynamicSkyLight();
+	if (bHasDynamicSkyLight)
 	{
 		bool bAnyViewWithDynamicSkyLight = false;
 		for (int32 RenderViewIndex = 0; RenderViewIndex < RenderViews.Num(); ++RenderViewIndex)
@@ -2737,6 +2747,7 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 	FRenderTargetBindingSlots BasePassRenderTargets = InitRenderTargetBindings_Deferred(SceneTextures, ColorTargets);
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 	FLightFunctionAtlasSceneRenderer& LightFunctionAtlasRenderer = GetSceneExtensionRenderer<FLightFunctionAtlasSceneRenderer>();
+	FHeightFogSceneRenderer& HeightFogRenderer = GetSceneExtensionRenderer<FHeightFogSceneRenderer>();
 	
 	FRenderViewContextArray RenderViews;
 	GetRenderViews(Views, RenderViews);
@@ -2828,6 +2839,7 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 			// the second view pass should not be merged with the first view pass on mobile since the subpass would not work properly.
 			ERDGPassFlags::Raster | ERDGPassFlags::NeverMerge,
 			[this, 
+			&HeightFogRenderer, 
 			ParameterCollection, 
 			ViewContext, 
 			MobileSSRQuality, 
@@ -2860,7 +2872,8 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 				{
 					MobileDeferredCopyBuffer<FMobileDeferredCopyPLSPS>(RHICmdList, View);
 				}
-				RenderFog(RHICmdList, View);
+
+				HeightFogRenderer.RenderFog(RHICmdList, View, PassParameters->InstanceCullingDrawParams.Scene);
 				// Draw translucency.
 				RenderTranslucency(RHICmdList, View, Views, StandardTranslucencyPass, StandardTranslucencyMeshPass, &ParameterCollection->TranslucencyInstanceCullingDrawParams);
 
@@ -3122,6 +3135,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 	FLightFunctionAtlasSceneRenderer& LightFunctionAtlasRenderer = GetSceneExtensionRenderer<FLightFunctionAtlasSceneRenderer>();
 	FDistanceFieldSceneRenderer& DistanceFieldRenderer = GetSceneExtensionRenderer<FDistanceFieldSceneRenderer>();
+	FHeightFogSceneRenderer& HeightFogRenderer = GetSceneExtensionRenderer<FHeightFogSceneRenderer>();
 
 	FRenderViewContextArray RenderViews;
 	GetRenderViews(Views, RenderViews);
@@ -3165,9 +3179,9 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 
 	RenderOpaqueFX(GraphBuilder, GetSceneViews(), GetSceneUniforms(), FXSystem, SceneTextures.UniformBuffer);
 
-	if (bShouldRenderVolumetricFog && !bIsFullDepthPrepassEnabled)
+	if (HeightFogRenderer.ShouldRenderMobileVolumetricFog() && !bIsFullDepthPrepassEnabled)
 	{
-		ComputeVolumetricFog(GraphBuilder, SceneTextures);
+		HeightFogRenderer.ComputeVolumetricFog(GraphBuilder, SceneTextures, VisibleLightInfos, VirtualShadowMapArray, AnyViewHasGIMethodSupportingDFAO());
 	}
 
 	BasePassRenderTargets.Enumerate([](FRenderTargetBinding& RenderTarget) {
@@ -3197,7 +3211,8 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 	TArray<FRDGTextureRef> DynamicBentNormalAOTextures;
 	if (DistanceFieldRenderer.ShouldRenderMobileDistanceFieldAO())
 	{
-		FDistanceFieldAOParameters Parameters(Scene->SkyLight->OcclusionMaxDistance, Scene->SkyLight->Contrast);
+		const FSkyLightSceneProxy* SkyLight = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyLight();
+		FDistanceFieldAOParameters Parameters(SkyLight->OcclusionMaxDistance, SkyLight->Contrast);
 		DistanceFieldRenderer.RenderDistanceFieldLighting(GraphBuilder, SceneTextures, Parameters, DynamicBentNormalAOTextures, false);
 	}
 
@@ -3364,9 +3379,9 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 					RDG_EVENT_NAME("Fog"),
 					PassParameters,
 					ERDGPassFlags::Raster,
-					[this, &View](FRHICommandList& RHICmdList)
+					[&HeightFogRenderer, &View, PassParameters](FRHICommandList& RHICmdList)
 					{
-						RenderFog(RHICmdList, View);
+						HeightFogRenderer.RenderFog(RHICmdList, View, PassParameters->Scene);
 					});
 			}
 		}
@@ -3585,20 +3600,22 @@ void FMobileSceneRenderer::UpdateDirectionalLightUniformBuffers(FRDGBuilder& Gra
 
 void FMobileSceneRenderer::UpdateSkyReflectionUniformBuffer(FRHICommandListBase& RHICmdList)
 {
+	const FReflectionEnvironmentSceneExtension& ReflectionEnvironment = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
+	FSkyLightSceneProxy* SceneSkyLight = ReflectionEnvironment.GetSkyLight();
 	FSkyLightSceneProxy* SkyLight = nullptr;
-	if (Scene->SkyLight
+	if (SceneSkyLight
 		&& 
 		(
 			(
-				Scene->SkyLight->ProcessedTexture && Scene->SkyLight->ProcessedTexture->TextureRHI
+				SceneSkyLight->ProcessedTexture && SceneSkyLight->ProcessedTexture->TextureRHI
 				// Don't use skylight reflection if it is a static sky light for keeping coherence with PC.
-				&& !Scene->SkyLight->bHasStaticLighting
+				&& !SceneSkyLight->bHasStaticLighting
 			)
 			||
-			Scene->CanSampleSkyLightRealTimeCaptureData()
+			ReflectionEnvironment.CanSampleSkyLightRealTimeCaptureData()
 		))
 	{
-		SkyLight = Scene->SkyLight;
+		SkyLight = SceneSkyLight;
 	}
 
     // Make sure we don't try to use the skylight when doing a scene capture since it might contain uninitialized data

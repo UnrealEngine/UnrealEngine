@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FogSeparateComposition.h"
+#include "FogRendering.h"
 #include "GlobalShader.h"
 #include "RenderGraphUtils.h"
 #include "RHIStaticStates.h"
@@ -50,17 +51,17 @@ static bool DoesPlatformSupportFSSS()
 	return bFormatTypedLoadSupported;
 }
 
-bool SceneRequestsFSSS(const FScene* Scene)
+bool FHeightFogSceneExtension::ShouldRenderScreenSpaceScattering() const
 {
 	if (!DoesPlatformSupportFSSS())
 	{
 		return false;
 	}
 
-	if (Scene && Scene->HasAnyExponentialHeightFog() && CVarFogScreenSpaceScattering.GetValueOnAnyThread() > 0)
+	const FExponentialHeightFogSceneInfo* PrimaryFog = GetPrimary();
+	if (PrimaryFog && CVarFogScreenSpaceScattering.GetValueOnAnyThread() > 0)
 	{
-		const FExponentialHeightFogSceneInfo& FogInfo = Scene->ExponentialFogs[0];
-		return FogInfo.bEnableFSSS;
+		return PrimaryFog->bEnableFSSS;
 	}
 
 	return false;
@@ -68,7 +69,7 @@ bool SceneRequestsFSSS(const FScene* Scene)
 
 bool ShouldRenderFogUsingSeparateComposition(const FScene* Scene)
 {
-	const bool SceneRequestFSSS = SceneRequestsFSSS(Scene);
+	const bool SceneRequestFSSS = Scene && Scene->GetExtension<FHeightFogSceneExtension>().ShouldRenderScreenSpaceScattering();
 
 	const int32 CVarValue = CVarFogSeparateComposition.GetValueOnAnyThread();
 
@@ -446,7 +447,7 @@ void FogSeparateCompositionAllocateResources(
 	FogSeparateCompositionViewResources.ViewRect = GetDownscaledRect(View.ViewRect, FIntPoint(FogSeparateCompositionViewResources.ResolutionDivider, FogSeparateCompositionViewResources.ResolutionDivider));
 	const FIntPoint FogViewExtent = FogSeparateCompositionViewResources.ViewRect.Size();
 
-	const bool bSceneRequestsFSSS = SceneRequestsFSSS(Scene);
+	const bool bSceneRequestsFSSS = Scene && Scene->GetExtension<FHeightFogSceneExtension>().ShouldRenderScreenSpaceScattering();
 	const uint32 MipCount = bSceneRequestsFSSS ? GetViewBlurMipChainMipCount(FogViewExtent) : 1;
 
 	EPixelFormat SceneColorTransmittanceFormat		= GetFogSeparateCompositionSceneColorTransmittanceFormat();
@@ -475,8 +476,10 @@ void UpsampleFogSeparateCompositionTextureForView(
 	const int32 ResolutionDivider = FogSeparateCompositionViewResources.ResolutionDivider;
 	check(ResolutionDivider == 1 || ResolutionDivider == 2); // Upsampling only support those two cases
 
-	check(Scene && Scene->ExponentialFogs.Num() > 0);
-	const FExponentialHeightFogSceneInfo& FogInfo = Scene->ExponentialFogs[0];
+	check(Scene);
+	const FHeightFogSceneExtension& HeightFogExtension = Scene->GetExtension<FHeightFogSceneExtension>();
+	check(HeightFogExtension.HasAny());
+	const FExponentialHeightFogSceneInfo& FogInfo = *HeightFogExtension.GetPrimary();
 
 	FIntRect HalfResViewRect = GetDownscaledRect(View.ViewRect, FIntPoint(ResolutionDivider, ResolutionDivider));
 	FScreenPassTextureViewport HalfResViewport = FScreenPassTextureViewport(SceneTextures.DitheredHalfResDepth, HalfResViewRect);
@@ -489,7 +492,7 @@ void UpsampleFogSeparateCompositionTextureForView(
 	FUpsampleHalfResTexturePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FUpsampleHalfResTexturePS::FParameters>();
 
 	const FVector2f SourceTextureResolution = FVector2f(FogSeparateCompositionViewResources.FogSeparateCompositionTexture0->Desc.Extent.X, FogSeparateCompositionViewResources.FogSeparateCompositionTexture0->Desc.Extent.Y);
-	const bool bSceneRequestsFSSS = SceneRequestsFSSS(Scene);
+	const bool bSceneRequestsFSSS = HeightFogExtension.ShouldRenderScreenSpaceScattering();
 
 	// Create global shader parameters for fog composition
 	FSSSGlobalParameters* FSSSGlobals = GraphBuilder.AllocParameters<FSSSGlobalParameters>();

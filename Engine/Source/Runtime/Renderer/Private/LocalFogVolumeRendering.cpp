@@ -795,6 +795,7 @@ class FLocalFogVolumeTiledRenderPS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLocalFogVolumeUniformParameters, LFV)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -895,6 +896,7 @@ static void AddLocalFogVolumePass(
 
 	PassParameters->PS.View = GetShaderBinding(View.ViewUniformBuffer);
 	PassParameters->PS.LFV = View.LocalFogVolumeViewData.UniformBuffer;
+	PassParameters->PS.Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 
 	PassParameters->SceneTextures = SceneTextures;
 	PassParameters->TileDrawIndirectBuffer = View.LocalFogVolumeViewData.GPUTileDrawIndirectBuffer;
@@ -1037,6 +1039,7 @@ class FMobileLocalFogVolumeTiledRenderPS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileFogUniformParameters, MobileFog)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLocalFogVolumeUniformParameters, LFV)
 	END_SHADER_PARAMETER_STRUCT()
@@ -1070,6 +1073,7 @@ class FMobileLocalFogVolumeTiledRenderHalfResPS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileFogUniformParameters, MobileFog)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLocalFogVolumeUniformParameters, LFV)
 		RENDER_TARGET_BINDING_SLOTS()
@@ -1100,7 +1104,8 @@ IMPLEMENT_GLOBAL_SHADER(FMobileLocalFogVolumeTiledRenderHalfResPS, "/Engine/Priv
 
 void RenderLocalFogVolumeMobile(
 	FRHICommandList& RHICmdList,
-	const FViewInfo& View)
+	const FViewInfo& View,
+	const TRDGUniformBufferBinding<FSceneUniformParameters>& SceneUniformBuffer)
 {
 	if (View.LocalFogVolumeViewData.GPUInstanceCount == 0)
 	{
@@ -1160,6 +1165,7 @@ void RenderLocalFogVolumeMobile(
 	FMobileLocalFogVolumeTiledRenderPS::FParameters PSParameters;
 	PSParameters.View = View.GetShaderParameters();
 	PSParameters.LFV = View.LocalFogVolumeViewData.UniformBuffer;
+	PSParameters.Scene = SceneUniformBuffer;
 	// MobileFog is bound by the enclosing RDG pass.
 	SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PSParameters);
 
@@ -1179,6 +1185,7 @@ void RenderLocalFogVolumeHalfResMobile(
 
 	PassParameters->View = View.GetShaderParameters();
 	PassParameters->LFV = View.LocalFogVolumeViewData.UniformBuffer;
+	PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 	PassParameters->MobileFog = CreateMobileFogUniformBuffer(GraphBuilder, View, ESceneTextureSetupMode::SceneDepth);
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(View.LocalFogVolumeViewData.HalfResLocalFogVolumeView, ERenderTargetLoadAction::ENoAction);
 	PassParameters->RenderTargets[1] = FRenderTargetBinding(View.LocalFogVolumeViewData.HalfResLocalFogVolumeDepth, ERenderTargetLoadAction::ENoAction);

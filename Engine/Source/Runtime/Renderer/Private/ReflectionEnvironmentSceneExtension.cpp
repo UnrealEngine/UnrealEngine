@@ -5,12 +5,14 @@
 #include "AmbientLightingVolumeSceneProxy.h"
 #include "Components/AmbientLightingVolumeComponent.h"
 #include "Components/ReflectionCaptureComponent.h"
+#include "LogRenderer.h"
 #include "Math/ScaleMatrix.h"
 #include "PlanarReflectionSceneProxy.h"
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneProxy.h"
 #include "ScenePrivate.h"
 #include "SceneProxies/ReflectionCaptureProxy.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
 
 IMPLEMENT_SCENE_EXTENSION(FReflectionEnvironmentSceneExtension);
 
@@ -33,9 +35,207 @@ ISceneExtensionUpdater* FReflectionEnvironmentSceneExtension::CreateUpdater()
 	return new FReflectionEnvironmentSceneExtensionUpdater(*this);
 }
 
+ISceneExtensionRenderer* FReflectionEnvironmentSceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
+{
+	return new FRenderer(InSceneRenderer, *this);
+}
+
+static void GetDefaultSkyLightSceneParameters(FSkyLightSceneParameters& OutParameters, FRDGBuilder& GraphBuilder)
+{
+	OutParameters = FReflectionEnvironmentSceneExtension::GetSceneParameters(nullptr);
+}
+
+IMPLEMENT_SCENE_UB_STRUCT(FSkyLightSceneParameters, SkyLight, GetDefaultSkyLightSceneParameters);
+
+FSkyLightSceneParameters FReflectionEnvironmentSceneExtension::GetSceneParameters(const FScene* InScene)
+{
+	const FSkyLightSceneProxy* SkyLight = InScene ? InScene->GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyLight() : nullptr;
+
+	FSkyLightSceneParameters Parameters;
+	if (SkyLight)
+	{
+		const bool bApplyPrecomputedBentNormalShadowing =
+			SkyLight->bCastShadows
+			&& SkyLight->bWantsStaticShadowing;
+
+		Parameters.ApplyPrecomputedBentNormalShadowingFlag = bApplyPrecomputedBentNormalShadowing ? 1.0f : 0.0f;
+		Parameters.AffectReflectionFlag = SkyLight->bAffectReflection ? 1.0f : 0.0f;
+		Parameters.AffectGlobalIlluminationFlag = SkyLight->bAffectGlobalIllumination ? 1.0f : 0.0f;
+		Parameters.VolumetricScatteringIntensity = SkyLight->VolumetricScatteringIntensity;
+	}
+	else
+	{
+		Parameters.ApplyPrecomputedBentNormalShadowingFlag = 0.0f;
+		Parameters.AffectReflectionFlag = 0.0f;
+		Parameters.AffectGlobalIlluminationFlag = 0.0f;
+		Parameters.VolumetricScatteringIntensity = 0.0f;
+	}
+
+	return Parameters;
+}
+
 bool FReflectionEnvironmentSceneExtension::ShouldCacheReflectionCaptures() const
 {
 	return Scene.GetShadingPath() == EShadingPath::Mobile || IsForwardShadingEnabled(Scene.GetShaderPlatform());
+}
+
+void FReflectionEnvironmentSceneExtension::SetSkyLight(FSkyLightSceneProxy* LightProxy)
+{
+	check(LightProxy);
+	NumEnabledSkylights_GameThread++;
+
+	ENQUEUE_RENDER_COMMAND(FSetSkyLightCommand)(
+		[this, LightProxy] (FRHICommandListBase&)
+		{
+			check(!SkyLightSceneData.SkyLightStack.Contains(LightProxy));
+			SkyLightSceneData.SkyLightStack.Push(LightProxy);
+
+			// Use the most recently enabled skylight
+			SkyLight = LightProxy;
+			SkyLightSceneData.RealTimeSlicedReflectionCapture = FRealTimeSlicedReflectionCapture();
+			ReflectionSceneData.bSkylightHasChanged = true;
+			Scene.InvalidatePathTracedOutput();
+		});
+}
+
+void FReflectionEnvironmentSceneExtension::DisableSkyLight(FSkyLightSceneProxy* LightProxy)
+{
+	check(LightProxy);
+	NumEnabledSkylights_GameThread--;
+
+	ENQUEUE_RENDER_COMMAND(FDisableSkyLightCommand)(
+		[this, LightProxy] (FRHICommandListBase&)
+	{
+		SkyLightSceneData.SkyLightStack.RemoveSingle(LightProxy);
+
+		if (SkyLightSceneData.SkyLightStack.Num() > 0)
+		{
+			// Use the most recently enabled skylight
+			SkyLight = SkyLightSceneData.SkyLightStack.Last();
+		}
+		else
+		{
+			SkyLight = NULL;
+		}
+
+		ReflectionSceneData.bSkylightHasChanged = true;
+		Scene.InvalidatePathTracedOutput();
+	});
+}
+
+bool FReflectionEnvironmentSceneExtension::HasSkyLightRequiringLightingBuild() const
+{
+	return SkyLight != nullptr && !SkyLight->IsMovable();
+}
+
+bool FReflectionEnvironmentSceneExtension::IsSkyLightRealTimeCaptureEnabled() const
+{
+	return SkyLight && SkyLight->bRealTimeCaptureEnabled;
+}
+
+bool FReflectionEnvironmentSceneExtension::HasSkyLightWithCubemapSource() const
+{
+	return SkyLight && (SkyLight->ProcessedTexture || SkyLight->bRealTimeCaptureEnabled);
+}
+
+bool FReflectionEnvironmentSceneExtension::HasDynamicSkyLight() const
+{
+	return SkyLight && (!SkyLight->bHasStaticLighting || !IsStaticLightingAllowed());
+}
+
+bool FReflectionEnvironmentSceneExtension::CanSampleSkyLightRealTimeCaptureData() const
+{
+	// We need a sky light, with bRealTimeCaptureEnabled (only true if supported by the platform settings) and if the captured data is ready.
+	return IsSkyLightRealTimeCaptureEnabled() && SkyLightSceneData.ConvolvedSkyRenderTargetReadyIndex >= 0;
+}
+
+bool FReflectionEnvironmentSceneExtension::CanSampleSkyLightCubemap() const
+{
+	return SkyLight && ((SkyLight->ProcessedTexture && SkyLight->ProcessedTexture->TextureRHI) || CanSampleSkyLightRealTimeCaptureData());
+}
+
+FRHITexture* FReflectionEnvironmentSceneExtension::GetSkyLightCubemapRHI() const
+{
+	if (CanSampleSkyLightRealTimeCaptureData())
+	{
+		return SkyLightSceneData.ConvolvedSkyRenderTarget[SkyLightSceneData.ConvolvedSkyRenderTargetReadyIndex]->GetRHI();
+	}
+
+	if (SkyLight && SkyLight->ProcessedTexture)
+	{
+		return SkyLight->ProcessedTexture->TextureRHI;
+	}
+
+	return nullptr;
+}
+
+float FReflectionEnvironmentSceneExtension::GetSkyLightOcclusionMaxDistance(float Default) const
+{
+	return SkyLight && !SkyLight->bWantsStaticShadowing ? SkyLight->OcclusionMaxDistance : Default;
+}
+
+void FReflectionEnvironmentSceneExtension::ReleasePathTracingSkylight()
+{
+	SkyLightSceneData.PathTracingSkylightTexture.SafeRelease();
+	SkyLightSceneData.PathTracingSkylightPdf.SafeRelease();
+}
+
+bool FReflectionEnvironmentSceneExtension::UpdateCachedSkyLightState()
+{
+	bool bNeedsStaticMeshUpdate = false;
+
+	const bool bLastFrameShouldRenderSkylightInBasePass = bCachedShouldRenderSkylightInBasePass;
+	const bool bIsTranslucent = false;
+	bCachedShouldRenderSkylightInBasePass = ShouldRenderSkylightInBasePass(bIsTranslucent);
+
+	if (bCachedShouldRenderSkylightInBasePass != bLastFrameShouldRenderSkylightInBasePass)
+	{
+		// Mark the scene as needing static draw lists to be recreated if needed
+		// The base pass chooses shaders based on whether there's a skylight in the scene, and that is cached in static draw lists
+		UE_CLOGF(!GIsEditor, LogRenderer, Log, "Forcing update for all mesh draw commands: SkyLight change");
+		bNeedsStaticMeshUpdate = true;
+	}
+
+	const bool bLastFrameSkyLightRealTimeCapture = bCachedSkyLightRealTimeCapture;
+	bCachedSkyLightRealTimeCapture = CanSampleSkyLightRealTimeCaptureData();
+	if (bCachedSkyLightRealTimeCapture != bLastFrameSkyLightRealTimeCapture)
+	{
+		// When real time capture on the sky light is toggled, we also need to recreate draw list for parameters.
+		UE_CLOGF(!GIsEditor, LogRenderer, Log, "Forcing update for all mesh draw commands: SkyLight real-time capture change");
+		bNeedsStaticMeshUpdate = true;
+	}
+
+	return bNeedsStaticMeshUpdate;
+}
+
+bool FReflectionEnvironmentSceneExtension::ShouldRenderSkylightInBasePass(bool bIsTranslucent) const
+{
+	if (IsMobilePlatform(Scene.GetShaderPlatform()))
+	{
+		return false;
+	}
+	else
+	{
+		bool bRenderSkyLight = SkyLight && !SkyLight->bHasStaticLighting;
+
+		if (bIsTranslucent)
+		{
+			// Both stationary and movable skylights are applied in base pass for translucent materials
+			bRenderSkyLight = bRenderSkyLight
+				&& (FReadOnlyCVARCache::EnableStationarySkylight() || !SkyLight->bWantsStaticShadowing);
+		}
+		else
+		{
+			// For opaque materials, stationary skylight is applied in base pass but movable skylight
+			// is applied in a separate render pass (bWantssStaticShadowing means stationary skylight)
+			bRenderSkyLight = bRenderSkyLight
+				&& ((FReadOnlyCVARCache::EnableStationarySkylight() && SkyLight->bWantsStaticShadowing)
+					|| (!SkyLight->bWantsStaticShadowing
+						&& IsForwardShadingEnabled(Scene.GetShaderPlatform())));
+		}
+
+		return bRenderSkyLight;
+	}
 }
 
 void FReflectionEnvironmentSceneExtension::UpdatePrimitiveStateAllocation()
@@ -830,4 +1030,9 @@ void FReflectionEnvironmentSceneExtension::UpdateSceneData()
 			ReflectionSceneData.bSkylightHasChanged = false;
 		}
 	}
+}
+
+void FReflectionEnvironmentSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms)
+{
+	SceneUniforms.Set(SceneUB::SkyLight, GetSceneParameters(&Scene));
 }

@@ -1330,6 +1330,7 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 	// which have a separate ViewFamily.  Create a local reference to the first view's Family here.
 	FViewFamilyInfo& ViewFamily = *(FViewFamilyInfo*)InViews[0].Family;
 	FScene* Scene = ViewFamily.Scene->GetRenderScene();
+	const FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
 
 #if WITH_DEBUG_VIEW_MODES
 	Nanite::EDebugViewMode NaniteDebugViewMode = Nanite::EDebugViewMode::None;
@@ -1462,7 +1463,8 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 				View.BeginRenderView();
 
 				// Skip base pass skylight if Lumen GI is enabled, as Lumen handles the skylight.
-				const bool bShouldRenderSkylightInBasePass = Scene->ShouldRenderSkylightInBasePass(/*bIsTranslucent*/false);
+				const bool bIsTranslucent = false;
+				const bool bShouldRenderSkylightInBasePass = ReflectionExtension.ShouldRenderSkylightInBasePass(bIsTranslucent);
 				const bool bLumenGIEnabled = Renderer.IsLumenGIEnabled(View);
 				const bool bEnableSkylight = bShouldRenderSkylightInBasePass && !bLumenGIEnabled;
 
@@ -1546,7 +1548,8 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 				View.BeginRenderView();
 
 				// Skip base pass skylight if Lumen GI is enabled, as Lumen handles the skylight.
-				const bool bShouldRenderSkylightInBasePass = Scene->ShouldRenderSkylightInBasePass(/*bIsTranslucent*/false);
+				const bool bIsTranslucent = false;
+				const bool bShouldRenderSkylightInBasePass = ReflectionExtension.ShouldRenderSkylightInBasePass(bIsTranslucent);
 				const bool bLumenGIEnabled = Renderer.IsLumenGIEnabled(View);
 				const bool bEnableSkylight = bShouldRenderSkylightInBasePass && !bLumenGIEnabled;
 

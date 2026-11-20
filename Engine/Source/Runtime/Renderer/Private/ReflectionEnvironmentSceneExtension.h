@@ -12,6 +12,7 @@
 #include "SceneExtensions.h"
 #include "SceneLightId.h"
 #include "SceneManagement.h"
+#include "SceneUniformBuffer.h"
 #include "ScenePrivateBase.h"
 #include "ShaderParameterMacros.h"
 #include "UObject/ObjectPtr.h"
@@ -31,10 +32,22 @@ class FSceneRenderer;
 class FSceneTextureParameters;
 class FSceneViewFamily;
 class FViewInfo;
+class FInstanceCullingManager;
+class FRDGExternalAccessQueue;
+class FSkyDiffuseLightingParameters;
+class FSkyLightSceneProxy;
+class FTexture;
 class UAmbientLightingVolumeComponent;
+class USkyLightComponent;
+class UTextureCube;
 class UPlanarReflectionComponent;
 class UReflectionCaptureComponent;
 struct FAmbientLightingVolumeRenderData;
+
+namespace UE::Renderer::Private::SkyLightTests
+{
+	class FSkyLightTestWorld;
+}
 
 /** Rendering resource class that manages a cubemap array for reflections. */
 class FReflectionEnvironmentCubemapArray : public FRenderResource
@@ -444,6 +457,76 @@ public:
 	FCaptureComponentSceneState* FindShadingState(const FReflectionCaptureProxyBase* Proxy);
 };
 
+struct FRealTimeSlicedReflectionCapture
+{
+	FRealTimeSlicedReflectionCapture(){}
+
+	/** We always enforce a complete one the first frame even with time slicing for correct start up lighting.*/
+	enum class EFirstFrameState
+	{
+		INIT = 0,
+		FIRST_FRAME = 1,
+		BEYOND_FIRST_FRAME = 2,
+	} FirstFrameState = EFirstFrameState::INIT;
+
+	/** The current progress of the real time reflection capture when time sliced. */
+	int32 State = -1;
+
+	/** The current progress of each sub step of a state capture of the real time reflection capture when time sliced. */
+	int32 StateSubStep = 0;
+
+	/** Keeps track of which GPUs have been initialized with a full cube map */
+	uint32 GpusWithFullCube = 0;
+
+	/** Keeps track of which GPUs calculations have been done in the frame */
+	uint32 GpusHandledThisFrame = 0;
+
+	/** Cache of Frame Number, used to detect first viewfamily */
+	uint64 FrameNumber = uint64(-1);
+};
+
+BEGIN_SHADER_PARAMETER_STRUCT(FSkyLightSceneParameters, RENDERER_API)
+	SHADER_PARAMETER(float, ApplyPrecomputedBentNormalShadowingFlag)
+	SHADER_PARAMETER(float, AffectReflectionFlag)
+	SHADER_PARAMETER(float, AffectGlobalIlluminationFlag)
+	SHADER_PARAMETER(float, VolumetricScatteringIntensity)
+END_SHADER_PARAMETER_STRUCT()
+
+DECLARE_SCENE_UB_STRUCT(FSkyLightSceneParameters, SkyLight, RENDERER_API)
+
+struct FSkyLightSceneData
+{
+	/** Used to track the order that skylights were enabled in. */
+	TArray<FSkyLightSceneProxy*> SkyLightStack;
+
+	/** Contains the sky env map irradiance as spherical harmonics. */
+	TRefCountPtr<FRDGPooledBuffer> SkyIrradianceEnvironmentMap;
+
+	TRefCountPtr<FRHIShaderResourceView> SkyIrradianceEnvironmentMapSRV;
+
+	/** If sky light bRealTimeCaptureEnabled is true, used to render the sky env map (sky, sky dome mesh or clouds). */
+	TRefCountPtr<IPooledRenderTarget> CapturedSkyRenderTarget;	// Needs to be a IPooledRenderTarget because it must be created before the View uniform buffer is created.
+
+	/** These store the result of the sky env map GGX specular convolution. */
+	TRefCountPtr<IPooledRenderTarget> ConvolvedSkyRenderTarget[2];
+
+	/** The index of the ConvolvedSkyRenderTarget to use when rendering meshes. -1 when not initialised. */
+	int32 ConvolvedSkyRenderTargetReadyIndex = -1;
+
+	FRealTimeSlicedReflectionCapture RealTimeSlicedReflectionCapture;
+
+	/**
+	 * The path tracer uses its own representation of the skylight. These textures
+	 * are updated lazily by the path tracer when missing. Any code that modifies
+	 * the skylight appearance should simply reset these pointers.
+	 *
+	 * We also remember the last used color so we can detect changes that would require rebuilding the tables
+	 */
+	TRefCountPtr<IPooledRenderTarget> PathTracingSkylightTexture;
+	TRefCountPtr<IPooledRenderTarget> PathTracingSkylightPdf;
+	FLinearColor PathTracingSkylightColor = FLinearColor(0, 0, 0, 0);
+};
+
 /**
  * Scene extension that owns the reflection environment feature: the registered capture proxies and their cubemap
  * array, the per-component capture state that persists across re-registers, the sorted capture list uploaded to
@@ -467,10 +550,55 @@ public:
 
 	//~ Begin ISceneExtension Interface.
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
+	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
 	//~ End ISceneExtension Interface.
 
 	/** State needed for the reflection environment feature. */
 	FReflectionEnvironmentSceneData ReflectionSceneData;
+
+	/** The sky light state of the scene. */
+	FSkyLightSceneData SkyLightSceneData;
+
+	void SetSkyLight(FSkyLightSceneProxy* LightProxy);
+	void DisableSkyLight(FSkyLightSceneProxy* LightProxy);
+	bool HasSkyLightRequiringLightingBuild() const;
+
+	/** The scene's sky light, if any. */
+	FSkyLightSceneProxy* GetSkyLight() const { return SkyLight; }
+
+	bool HasEnabledSkyLight_GameThread() const { return NumEnabledSkylights_GameThread > 0; }
+
+	bool IsSkyLightRealTimeCaptureEnabled() const;
+
+	/** True when the sky light has a processed cubemap or captures the sky in real time. */
+	bool HasSkyLightWithCubemapSource() const;
+
+	/** True when the sky light's diffuse lighting is not baked into static lighting. */
+	bool HasDynamicSkyLight() const;
+
+	/** Return true if the real time sky light captured data is ready to be sampled */
+	bool CanSampleSkyLightRealTimeCaptureData() const;
+
+	bool CanSampleSkyLightCubemap() const;
+
+	/** The real-time captured cubemap when it can be sampled, else the processed cubemap, else null. */
+	FRHITexture* GetSkyLightCubemapRHI() const;
+
+	/** The occlusion distance of a sky light without static shadowing, else Default. */
+	float GetSkyLightOcclusionMaxDistance(float Default) const;
+
+	FSkyDiffuseLightingParameters GetSkyDiffuseLightingParameters(float DynamicBentNormalAO) const;
+
+	void ReleasePathTracingSkylight();
+
+	/** Refreshes the sky light state cached from the previous update. Returns true when the static mesh draw commands must be rebuilt. */
+	bool UpdateCachedSkyLightState();
+
+	bool ShouldRenderSkylightInBasePass(bool bIsTranslucent) const;
+
+	static FSkyLightSceneParameters GetSceneParameters(const FScene* InScene);
+
+	void UpdateSkyCaptureContents(const USkyLightComponent* CaptureComponent, bool bCaptureEmissiveOnly, UTextureCube* SourceCubemap, FTexture* OutProcessedTexture, float& OutAverageBrightness, FSHVectorRGB3& OutIrradianceEnvironmentMap, TArray<FFloat16Color>* OutRadianceMap, FLinearColor* SpecifiedCubemapColorScale);
 
 	/** True on the shading paths that consume the per-primitive cached capture associations (mobile and desktop forward). */
 	bool ShouldCacheReflectionCaptures() const;
@@ -599,8 +727,37 @@ public:
 	void RemoveCachedReflectionCaptureFromAllPrimitives(const FReflectionCaptureProxyBase* ChangedProxy = nullptr);
 	void RemoveCachedPlanarReflectionFromAllPrimitives(const FPlanarReflectionSceneProxy* ChangedProxy = nullptr);
 
+	class FRenderer final : public ISceneExtensionRenderer
+	{
+		DECLARE_SCENE_EXTENSION_RENDERER(FRenderer, FReflectionEnvironmentSceneExtension);
+
+	public:
+		FRenderer(FSceneRendererBase& InSceneRenderer, FReflectionEnvironmentSceneExtension& InExtension)
+			: ISceneExtensionRenderer(InSceneRenderer)
+			, Extension(InExtension)
+		{
+		}
+
+		//~ Begin ISceneExtensionRenderer Interface.
+		virtual void UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms) override;
+		//~ End ISceneExtensionRenderer Interface.
+
+		/** Must run before the views' uniform buffers are created. */
+		void UpdateSkyIrradianceBuffer(FRDGBuilder& GraphBuilder);
+
+		/** Captures and convolves the real-time sky light cubemap from the first view. */
+		void CaptureSkyEnvMap(FRDGBuilder& GraphBuilder, bool bShouldRenderSkyAtmosphere, bool bShouldRenderVolumetricCloud, FInstanceCullingManager& InstanceCullingManager, FRDGExternalAccessQueue& ExternalAccessQueue);
+
+		void ValidateRealTimeCapture(FRDGBuilder& GraphBuilder, FRDGTextureRef SceneColorTexture);
+
+	private:
+		FReflectionEnvironmentSceneExtension& Extension;
+	};
+
 private:
 	friend class FReflectionEnvironmentSceneExtensionUpdater;
+	friend class UE::Renderer::Private::SkyLightTests::FSkyLightTestWorld;
+	friend class FSkyLightNoRendererSceneUniformFillTest;
 
 	void RefreshAllAmbientLightingVolumeWithDiffuseCapture();
 
@@ -616,6 +773,21 @@ private:
 	TArray<FAmbientLightingVolumeSceneProxy*> AmbientLightingVolumes;
 	TArray<FPlanarReflectionSceneProxy*> PlanarReflections;
 	TArray<UPlanarReflectionComponent*> PlanarReflections_GameThread;
+
+	/** The scene's sky light, if any. */
+	FSkyLightSceneProxy* SkyLight = nullptr;
+
+	/** Previous frame SkyLight state. */
+	bool bCachedShouldRenderSkylightInBasePass = false;
+
+	/** Previous frame was using skylight realtime capture or not */
+	bool bCachedSkyLightRealTimeCapture = false;
+
+	/**
+	 * Whether the scene has a valid sky light.
+	 * Note: This is tracked on the game thread!
+	 */
+	int32 NumEnabledSkylights_GameThread = 0;
 };
 
 class FReflectionEnvironmentSceneExtensionUpdater : public ISceneExtensionUpdater

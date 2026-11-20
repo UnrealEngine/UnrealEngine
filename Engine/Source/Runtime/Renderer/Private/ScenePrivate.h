@@ -194,17 +194,6 @@ class FLegacySceneProxyFactory;
 DECLARE_GPU_STAT_NAMED_EXTERN(ShadowProjection, TEXT("Shadow Projection"));
 DECLARE_GPU_STAT_NAMED_EXTERN(ReflectionEnvironment, TEXT("Reflection Environment"));
 
-/** Scene state used to manage hair strands. */
-class FHairStrandsSceneData
-{
-public:
-	// Ref-counted to guarantee instances stay alive while registered in the scene,
-	// preventing use-after-free when the game thread destroys groom components
-	// while the render thread is still accessing instances (e.g., during Sequencer scrubbing).
-	TArray<TRefCountPtr<FHairStrandsInstance>> RegisteredProxies;
-	FHairTransientResources* TransientResources = nullptr;
-};
-
 /**
  * Flags that affect how primitives are occlusion culled.
  */
@@ -476,12 +465,6 @@ private:
 	FMeshPassSettings MeshPassSettings;
 
 public:
-	/** Previous frame SkyLight state. */
-	bool bCachedShouldRenderSkylightInBasePass;
-
-	/** Previous frame was using skylight realtime capture or not */
-	bool bCachedSkyLightRealTimeCapture;
-
 	/** True if a change to SkyLight / Lighting has occurred that requires static draw lists to be updated. */
 	bool bScenesPrimitivesNeedStaticMeshElementUpdate;
 
@@ -499,73 +482,8 @@ public:
 	bool bCachedRayTracingExcludeDecals;
 #endif
 
-	/** The scene's sky light, if any. */
-	FSkyLightSceneProxy* SkyLight;
-
-	/** Contains the sky env map irradiance as spherical harmonics. */
-	TRefCountPtr<FRDGPooledBuffer> SkyIrradianceEnvironmentMap;
-
-	/** Typed view of SkyIrradianceEnvironmentMap for View.SkyIrradianceEnvironmentMap. */
-	TRefCountPtr<FRHIShaderResourceView> SkyIrradianceEnvironmentMapSRV;
-
-	/** If sky light bRealTimeCaptureEnabled is true, used to render the sky env map (sky, sky dome mesh or clouds). */
-	TRefCountPtr<IPooledRenderTarget> CapturedSkyRenderTarget;	// Needs to be a IPooledRenderTarget because it must be created before the View uniform buffer is created.
-
-	/** These store the result of the sky env map GGX specular convolution. */
-	TRefCountPtr<IPooledRenderTarget> ConvolvedSkyRenderTarget[2];
-
-	/** The index of the ConvolvedSkyRenderTarget to use when rendering meshes. -1 when not initialised. */
-	int32 ConvolvedSkyRenderTargetReadyIndex;
-
-	/** Return true if the real time sky light captured data is ready to be sampled */
-	bool CanSampleSkyLightRealTimeCaptureData() const;
-
-	struct FRealTimeSlicedReflectionCapture
-	{
-		FRealTimeSlicedReflectionCapture(){}
-
-		/** We always enforce a complete one the first frame even with time slicing for correct start up lighting.*/
-		enum class EFirstFrameState
-		{
-			INIT = 0,
-			FIRST_FRAME = 1,
-			BEYOND_FIRST_FRAME = 2,
-		} FirstFrameState = EFirstFrameState::INIT;
-
-		/** The current progress of the real time reflection capture when time sliced. */
-		int32 State = -1;
-
-		/** The current progress of each sub step of a state capture of the real time reflection capture when time sliced. */
-		int32 StateSubStep = 0;
-
-		/** Keeps track of which GPUs have been initialized with a full cube map */
-		uint32 GpusWithFullCube = 0;
-
-		/** Keeps track of which GPUs calculations have been done in the frame */
-		uint32 GpusHandledThisFrame = 0;
-
-		/** Cache of Frame Number, used to detect first viewfamily */
-		uint64 FrameNumber = uint64(-1);
-	} RealTimeSlicedReflectionCapture;
-
-	/**
-	 * The path tracer uses its own representation of the skylight. These textures
-	 * are updated lazily by the path tracer when missing. Any code that modifies
-	 * the skylight appearance should simply reset these pointers.
-	 * 
-	 * We also remember the last used color so we can detect changes that would require rebuilding the tables
-	 */
-	TRefCountPtr<IPooledRenderTarget> PathTracingSkylightTexture;
-	TRefCountPtr<IPooledRenderTarget> PathTracingSkylightPdf;
-	FLinearColor PathTracingSkylightColor;
-
-	/** Used to track the order that skylights were enabled in. */
-	TArray<FSkyLightSceneProxy*> SkyLightStack;
-
 	TArray<FLightSceneInfo*, TInlineAllocator<4>> DirectionalLights;
 
-	/** The hair strands in the scene. */
-	FHairStrandsSceneData HairStrandsSceneData;
 
 	
 	FGPUScene GPUScene;
@@ -622,9 +540,6 @@ public:
 
 	/** Texture layout that tracks current allocations in the PreshadowCache render target. */
 	FTextureLayout PreshadowCacheLayout;
-
-	/** The exponential fog components in the scene. */
-	TArray<FExponentialHeightFogSceneInfo> ExponentialFogs;
 
 	/** The attachment groups in the scene.  The map key is the attachment group's root primitive. */
 
@@ -750,8 +665,6 @@ public:
 	virtual void RemoveBakedReflectionCaptureUpdate(UReflectionCaptureComponent* Component) override;
 	virtual bool HasReflectionCapturesToUpdate() const override;
 	virtual void UpdateSkyCaptureContents(const USkyLightComponent* CaptureComponent, bool bCaptureEmissiveOnly, UTextureCube* SourceCubemap, FTexture* OutProcessedTexture, float& OutAverageBrightness, FSHVectorRGB3& OutIrradianceEnvironmentMap, TArray<FFloat16Color>* OutRadianceMap, FLinearColor* SpecifiedCubemapColorScale) override;
-	virtual void AllocateAndCaptureFrameSkyEnvMap(FRDGBuilder& GraphBuilder, FSceneRenderer& SceneRenderer, FViewInfo& MainView, bool bShouldRenderSkyAtmosphere, bool bShouldRenderVolumetricCloud, FInstanceCullingManager& InstanceCullingManager, FRDGExternalAccessQueue& ExternalAccessQueue) override;
-	virtual void ValidateSkyLightRealTimeCapture(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef SceneColorTexture) override;
 	virtual void AddPrecomputedLightVolume(const class FPrecomputedLightVolume* Volume) override;
 	virtual void RemovePrecomputedLightVolume(const class FPrecomputedLightVolume* Volume) override;
 	virtual bool HasPrecomputedVolumetricLightmap_RenderThread() const override;
@@ -974,26 +887,9 @@ public:
 		NumVisibleLights_AnyThread += LightDelta;
 	}
 
-	virtual bool HasAnyLights() const override 
-	{ 
-		check(IsInGameThread());
-
-		if (NumEnabledSkylights_GameThread > 0)
-		{
-			return true;
-		}
-
-		const bool bAnyVisibleLights = AutoRTFM::Open([&]
-		{
-			return NumVisibleLights_AnyThread > 0;
-		});
-
-		return bAnyVisibleLights;
-	}
+	virtual bool HasAnyLights() const override;
 
 	virtual bool IsEditorScene() const override { return bIsEditorScene; }
-
-	bool ShouldRenderSkylightInBasePass(bool bIsTranslucent) const;
 
 	virtual void StartFrame() override;
 
@@ -1260,12 +1156,6 @@ private:
 	 * The number of visible lights in the scene
 	 */
 	std::atomic<int32> NumVisibleLights_AnyThread;
-
-	/** 
-	 * Whether the scene has a valid sky light.
-	 * Note: This is tracked on the game thread!
-	 */
-	int32 NumEnabledSkylights_GameThread;
 
 	/** Frame number incremented per-family (except if there are multiple view families in one render call) viewing this scene. */
 	uint32 SceneFrameNumber;

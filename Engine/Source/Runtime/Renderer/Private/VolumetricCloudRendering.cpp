@@ -13,6 +13,7 @@
 #include "RenderGraphUtils.h"
 #include "ScenePrivate.h"
 #include "SceneCore.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "SceneProxies/SkyAtmosphereSceneProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "MeshPassProcessor.inl"
@@ -741,10 +742,11 @@ void SetupDefaultRenderVolumetricCloudGlobalParameters(FRDGBuilder& GraphBuilder
 	VolumetricCloudParams.BlueNoise = GetBlueNoiseGlobalParameters();
 
 	const FScene* Scene = ViewInfo.Family->Scene->GetRenderScene();
-	const bool bHeightFogHiddenInRealtimeSkyCapture = bForRealtimeSkyCapture && Scene && Scene->HasAnyExponentialHeightFog() && !Scene->ExponentialFogs[0].bVisibleInRealTimeSkyCaptures;
+	const FHeightFogSceneExtension* HeightFogExtension = Scene ? &Scene->GetExtension<FHeightFogSceneExtension>() : nullptr;
+	const bool bHeightFogHiddenInRealtimeSkyCapture = bForRealtimeSkyCapture && HeightFogExtension && HeightFogExtension->IsHiddenInRealTimeSkyCaptures();
 
 	VolumetricCloudParams.EnableHeightFog = 0;
-	if (ViewInfo.Family->Scene->HasAnyExponentialHeightFog() && ShouldRenderFog(*ViewInfo.Family) && !bHeightFogHiddenInRealtimeSkyCapture)
+	if (HeightFogExtension && HeightFogExtension->HasAny() && ShouldRenderFog(*ViewInfo.Family) && !bHeightFogHiddenInRealtimeSkyCapture)
 	{
 		VolumetricCloudParams.EnableHeightFog = CVarVolumetricCloudApplyFogOnAllPixel.GetValueOnRenderThread() > 0 ? 2 : 1;
 	}
@@ -1670,7 +1672,7 @@ void FVolumetricCloudSceneRenderer::InitVolumetricCloudsForViews(FRDGBuilder& Gr
 	FLightSceneInfo* AtmosphericLight1Info = SkyAtmosphereExtension.GetAtmosphereLight(1);
 	FLightSceneProxy* AtmosphericLight0 = AtmosphericLight0Info ? AtmosphericLight0Info->Proxy : nullptr;
 	FLightSceneProxy* AtmosphericLight1 = AtmosphericLight1Info ? AtmosphericLight1Info->Proxy : nullptr;
-	FSkyLightSceneProxy* SkyLight = Scene.SkyLight;
+	FSkyLightSceneProxy* SkyLight = Scene.GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyLight();
 	const float KilometersToCentimeters = 100000.0f;
 	const float CentimetersToKilometers = 1.0f / KilometersToCentimeters;
 	const float KilometersToMeters = 1000.0f;
@@ -2581,7 +2583,7 @@ bool FVolumetricCloudSceneRenderer::RenderVolumetricCloud(
 	const FSkyAtmosphereSceneExtension& SkyAtmosphereExtension = Scene.GetExtension<FSkyAtmosphereSceneExtension>();
 	FLightSceneInfo* AtmosphericLight0Info = SkyAtmosphereExtension.GetAtmosphereLight(0);
 	FLightSceneProxy* AtmosphericLight0 = AtmosphericLight0Info ? AtmosphericLight0Info->Proxy : nullptr;
-	FSkyLightSceneProxy* SkyLight = Scene.SkyLight;
+	FSkyLightSceneProxy* SkyLight = Scene.GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyLight();
 	bool bAsyncComputeUsed = false;
 
 	if (FMaterialRenderProxy* CloudVolumeMaterialProxy = CloudSceneProxy.GetCloudVolumeMaterialRenderProxy())
@@ -2660,7 +2662,7 @@ bool FVolumetricCloudSceneRenderer::RenderVolumetricCloud(
 				}
 			}
 
-			const bool bHeightFogInScene = Scene.ExponentialFogs.Num() > 0;
+			const bool bHeightFogInScene = Scene.GetExtension<FHeightFogSceneExtension>().HasAny();
 			for (int32 ViewIndex = 0; ViewIndex < ViewsToProcess.Num(); ViewIndex++)
 			{
 				RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, ViewsToProcess.Num() > 1, "View%d", ViewIndex);

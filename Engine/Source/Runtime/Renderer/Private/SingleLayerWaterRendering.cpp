@@ -4,6 +4,7 @@
 #include "BasePassRendering.h"
 #include "DeferredShadingRenderer.h"
 #include "DistortionRendering.h"
+#include "FogRendering.h"
 #include "MeshPassProcessor.inl"
 #include "PixelShaderUtils.h"
 #include "PostProcess/PostProcessSubsurface.h"
@@ -13,6 +14,7 @@
 #include "VolumetricRenderTarget.h"
 #include "RenderGraph.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "SceneRendering.h"
 #include "VelocityRendering.h"
 #include "ScreenSpaceRayTracing.h"
@@ -1972,7 +1974,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWater(
 		// Render height fog over the color buffer if it is allocated, e.g. SingleLayerWaterUsesSimpleShading is true.
 		if (!bIsCameraUnderWater && SceneWithoutWaterTextures.ColorTexture && ShouldRenderFog(ViewFamily))
 		{
-			RenderUnderWaterFog(GraphBuilder, SceneWithoutWaterTextures, SceneTextures.UniformBuffer);
+			GetSceneExtensionRenderer<FHeightFogSceneRenderer>().RenderUnderWaterFog(GraphBuilder, SceneWithoutWaterTextures, SceneTextures.UniformBuffer);
 		}
 		if (!bIsCameraUnderWater && SceneWithoutWaterTextures.ColorTexture && bShouldRenderVolumetricCloud)
 		{
@@ -2122,7 +2124,8 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterInner(
 		DepthStencilBinding = FDepthStencilBinding(SceneTextures.Depth.Target, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, bStenciledComposite ? FExclusiveDepthStencil::DepthWrite_StencilWrite : FExclusiveDepthStencil::DepthWrite_StencilNop);
 	}
 
-	const bool bEnableSkylight = Scene->ShouldRenderSkylightInBasePass(/*bIsTranslucent*/true);
+	const bool bIsTranslucent = true;
+	const bool bEnableSkylight = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ShouldRenderSkylightInBasePass(bIsTranslucent);
 
 	for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ++ViewIndex)
 	{

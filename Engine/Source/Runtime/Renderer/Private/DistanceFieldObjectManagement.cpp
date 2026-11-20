@@ -13,6 +13,7 @@
 #include "GlobalShader.h"
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
 #include "ScenePrimitiveDataRenderer.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
@@ -1242,6 +1243,7 @@ void PrepareDistanceFieldScene(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 
 		DistanceFieldSceneData.UpdateDistanceFieldAtlas(GraphBuilder, SceneUpdateInputs, DistanceFieldAssetAdds, DistanceFieldAssetRemoves);
 
+		const FSkyLightSceneProxy* SkyLight = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyLight();
 		SceneUpdateInputs.ForEachView([&] (const FSceneRenderer* Renderer, FViewInfo& View)
 		{
 			if (ShouldPrepareGlobalDistanceField(Renderer))
@@ -1251,9 +1253,9 @@ void PrepareDistanceFieldScene(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 				float OcclusionMaxDistance = DistanceFieldSceneData.GetDefaultMaxDistanceFieldOcclusionDistance();
 
 				// Use the skylight's max distance if there is one
-				if (Scene->SkyLight && Scene->SkyLight->bCastShadows && !Scene->SkyLight->bWantsStaticShadowing)
+				if (SkyLight && SkyLight->bCastShadows && !SkyLight->bWantsStaticShadowing)
 				{
-					OcclusionMaxDistance = Scene->SkyLight->OcclusionMaxDistance;
+					OcclusionMaxDistance = SkyLight->OcclusionMaxDistance;
 				}
 
 				const bool bUseLumenGlobalDistanceFieldSettings = Renderer->IsLumenEnabled(View) && Lumen::IsUsingGlobalSDF(*View.Family);

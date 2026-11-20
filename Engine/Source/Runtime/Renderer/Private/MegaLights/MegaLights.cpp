@@ -2,6 +2,7 @@
 
 #include "MegaLights.h"
 #include "MegaLightsInternal.h"
+#include "VolumetricFog.h"
 #include "MegaLights/MegaLightsViewFamilyConfig.h"
 #include "PixelShaderUtils.h"
 #include "BasePassRendering.h"
@@ -12,6 +13,7 @@
 #include "StochasticLighting/StochasticLighting.h"
 #include "Froxel/FroxelGridUtils.h"
 #include "FirstPersonSceneExtension.h"
+#include "FogRendering.h"
 #include "LightGrid.h"
 #include "SceneCore.h"
 #include "ScenePrivate.h"
@@ -1207,13 +1209,14 @@ FIntVector GetVolumeViewGridSize(const FViewInfo& View, int32& OutGridPixelSize)
 void SetupMegaLightsVolumeData(const FViewInfo& View, bool bShouldRenderVolumetricFog, bool bShouldRenderTranslucencyVolume, FMegaLightsVolumeData& Parameters)
 {
 	const FScene* Scene = (FScene*)View.Family->Scene;
+	const FHeightFogSceneExtension& HeightFogExtension = Scene->GetExtension<FHeightFogSceneExtension>();
 
 	float MaxDistance = 0.0f;
 
 	{
-		if (bShouldRenderVolumetricFog && Scene->ExponentialFogs.Num() > 0)
+		if (bShouldRenderVolumetricFog && HeightFogExtension.HasAny())
 		{
-			const FExponentialHeightFogSceneInfo& FogInfo = Scene->ExponentialFogs[0];
+			const FExponentialHeightFogSceneInfo& FogInfo = *HeightFogExtension.GetPrimary();
 
 			MaxDistance = FMath::Max(MaxDistance, FogInfo.VolumetricFogDistance);
 		}
@@ -1723,7 +1726,8 @@ void FMegaLightsViewContext::SetupStageOne(
 		MegaLightsVolumeParameters.VolumeSampleViewSize = VolumeSampleViewSize;
 		MegaLightsVolumeParameters.MegaLightsVolumeZParams = VolumeParameters.GridZParams;
 		MegaLightsVolumeParameters.MegaLightsVolumePixelSize = VolumeParameters.FogGridToPixelXY.X;
-		MegaLightsVolumeParameters.VolumePhaseG = Scene->ExponentialFogs.Num() > 0 ? Scene->ExponentialFogs[0].VolumetricFogScatteringDistribution : 0.0f;
+		const FExponentialHeightFogSceneInfo* PrimaryFog = Scene->GetExtension<FHeightFogSceneExtension>().GetPrimary();
+		MegaLightsVolumeParameters.VolumePhaseG = PrimaryFog ? PrimaryFog->VolumetricFogScatteringDistribution : 0.0f;
 		MegaLightsVolumeParameters.VolumeInverseSquaredLightDistanceBiasScale = GInverseSquaredLightDistanceBiasScale;
 		MegaLightsVolumeParameters.VolumeFrameJitterOffset = VolumetricFogTemporalRandom(View.Family->FrameNumber);
 		MegaLightsVolumeParameters.UseHZBOcclusionTest = CVarMegaLightsVolumeHZBOcclusionTest.GetValueOnRenderThread();
@@ -2223,19 +2227,36 @@ bool MegaLights::ShouldFrontLayerTranslucencyUseAsyncCompute(const FSceneViewFam
 		&& MegaLights::CanTraceOnAsyncCompute(ViewFamily, /*bIsVolumePass*/ false);
 }
 
-TSharedPtr<FMegaLightsFrameTemporaries> FDeferredShadingSceneRenderer::CreateMegaLightsFrameTemporaries(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures)
+IMPLEMENT_SCENE_EXTENSION(FMegaLightsSceneExtension);
+
+ISceneExtensionRenderer* FMegaLightsSceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
 {
-	if (!MegaLights::IsEnabled(ViewFamily))
+	if (!InSceneRenderer.GetDeferredShadingSceneRenderer())
 	{
 		return nullptr;
 	}
 
-	check(GetSceneExtensionRenderer<FLightGridSceneRenderer>().AreLightsInLightGrid());
+	return new FMegaLightsSceneRenderer(InSceneRenderer);
+}
+
+FMegaLightsSceneRenderer::FMegaLightsSceneRenderer(FSceneRendererBase& InSceneRenderer)
+	: ISceneExtensionRenderer(InSceneRenderer)
+{
+}
+
+TSharedPtr<FMegaLightsFrameTemporaries> FMegaLightsSceneRenderer::CreateMegaLightsFrameTemporaries(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures)
+{
+	if (!MegaLights::IsEnabled(*ViewFamily))
+	{
+		return nullptr;
+	}
+
+	check(GetSceneRenderer().GetSceneExtensionRenderer<FLightGridSceneRenderer>().AreLightsInLightGrid());
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, MegaLights, "MegaLights");
 
 	TSharedPtr<FMegaLightsFrameTemporaries> MegaLightsFrameTemporaries(new FMegaLightsFrameTemporaries);
 
-	FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
+	FShadowSceneRenderer& ShadowSceneRenderer = GetSceneRenderer().GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
 	const bool bUseVSM = ShadowSceneRenderer.AreAnyLightsUsingMegaLightsVSM();
 
 	FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
@@ -2249,8 +2270,8 @@ TSharedPtr<FMegaLightsFrameTemporaries> FDeferredShadingSceneRenderer::CreateMeg
 			GraphBuilder,
 			ViewIndex,
 			View,
-			ViewFamily,
-			Scene,
+			*ViewFamily,
+			&Scene,
 			SceneTextures,
 			bUseVSM);
 
@@ -2259,7 +2280,7 @@ TSharedPtr<FMegaLightsFrameTemporaries> FDeferredShadingSceneRenderer::CreateMeg
 		FMegaLightsViewContext& ViewContextFrontLayerTranslucency = MegaLightsFrameTemporaries->ViewContextsFrontLayerTranslucency.Add_GetRef(InitContext);
 
 		ViewContext.SetupStageOne(
-			ShouldRenderVolumetricFog(),
+			ShouldRenderVolumetricFog(&Scene, *ViewFamily),
 			GUseTranslucencyLightingVolumes && MegaLights::UseTranslucencyVolume(),
 			MegaLightsFrameTemporaries->BlueNoiseUniformBuffer,
 			EMegaLightsInput::GBuffer);
@@ -2272,7 +2293,7 @@ TSharedPtr<FMegaLightsFrameTemporaries> FDeferredShadingSceneRenderer::CreateMeg
 	return MegaLightsFrameTemporaries;
 }
 
-void FDeferredShadingSceneRenderer::DispatchAsyncMegaLightsVolumePasses(
+void FMegaLightsSceneRenderer::DispatchAsyncMegaLightsVolumePasses(
 	FRDGBuilder& GraphBuilder,
 	const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries)
 {
@@ -2297,11 +2318,12 @@ void FDeferredShadingSceneRenderer::DispatchAsyncMegaLightsVolumePasses(
 	}
 }
 
-void FDeferredShadingSceneRenderer::GenerateMegaLightsSamples(
+void FMegaLightsSceneRenderer::GenerateMegaLightsSamples(
 	FRDGBuilder& GraphBuilder,
 	const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
 	FLumenSceneFrameTemporaries& LumenFrameTemporaries,
 	FRDGTextureRef LightingChannelsTexture,
+	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	ERDGPassFlags ComputePassFlags)
 {
 	if (!MegaLightsFrameTemporaries)
@@ -2309,7 +2331,7 @@ void FDeferredShadingSceneRenderer::GenerateMegaLightsSamples(
 		return;
 	}
 
-	check(GetSceneExtensionRenderer<FLightGridSceneRenderer>().AreLightsInLightGrid());
+	check(GetSceneRenderer().GetSceneExtensionRenderer<FLightGridSceneRenderer>().AreLightsInLightGrid());
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, MegaLights, "MegaLights");
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
@@ -2404,11 +2426,12 @@ static void RenderMegaLightsViewContext(
 	ViewContext.DenoiseLighting(OutputColorTarget, ComputePassFlags);
 }
 
-void FDeferredShadingSceneRenderer::RenderMegaLights(
+void FMegaLightsSceneRenderer::RenderMegaLights(
 	FRDGBuilder& GraphBuilder,
 	const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
 	const FSceneTextures& SceneTextures,
-	FRDGTextureRef LightingChannelsTexture)
+	FRDGTextureRef LightingChannelsTexture,
+	const FVirtualShadowMapArray& VirtualShadowMapArray)
 {
 	if (!MegaLightsFrameTemporaries.IsValid())
 	{
@@ -2417,6 +2440,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, MegaLights, "MegaLights");
 
+	const FFirstPersonSceneExtensionRenderer* FirstPersonRenderer = GetSceneRenderer().GetSceneExtensionsRenderers().GetRendererPtr<FFirstPersonSceneExtensionRenderer>();
 	for (int32 ViewIndex = 0; ViewIndex < MegaLightsFrameTemporaries->ViewContexts.Num(); ++ViewIndex)
 	{
 		FViewInfo& View = Views[ViewIndex];
@@ -2425,9 +2449,9 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(
 		const bool bHairStrands = ViewContextHairStrands.AreSamplesGenerated();
 
 		FBoxSphereBounds FirstPersonWorldSpaceRepresentationBounds = FBoxSphereBounds(ForceInit);
-		if (const FFirstPersonSceneExtensionRenderer* FPRenderer = GetSceneExtensionsRenderers().GetRendererPtr<FFirstPersonSceneExtensionRenderer>())
+		if (FirstPersonRenderer)
 		{
-			FirstPersonWorldSpaceRepresentationBounds = FPRenderer->GetFirstPersonViewBounds(View).WorldSpaceRepresentationBounds;
+			FirstPersonWorldSpaceRepresentationBounds = FirstPersonRenderer->GetFirstPersonViewBounds(View).WorldSpaceRepresentationBounds;
 		}
 		
 		{
@@ -2461,11 +2485,12 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(
 	}
 }
 
-void FDeferredShadingSceneRenderer::RenderMegaLightsFrontLayerTranslucency(
+void FMegaLightsSceneRenderer::RenderMegaLightsFrontLayerTranslucency(
 	FRDGBuilder& GraphBuilder,
 	TSharedPtr<FMegaLightsFrameTemporaries> MegaLightsFrameTemporaries,
 	FLumenSceneFrameTemporaries& LumenFrameTemporaries,
 	const FFrontLayerTranslucencyData& FrontLayerTranslucencyData,
+	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	ERDGPassFlags ComputePassFlags)
 {
 	if (!MegaLightsFrameTemporaries.IsValid() || !FrontLayerTranslucencyData.IsValid())
@@ -2476,9 +2501,10 @@ void FDeferredShadingSceneRenderer::RenderMegaLightsFrontLayerTranslucency(
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, MegaLightsFrontLayerTranslucency, "MegaLightsFrontLayerTranslucency");
 
 	FRDGTextureRef DirectLighting = GraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2D(GetActiveSceneTexturesConfig().Extent, MegaLights::GetLightingDataFormat(), FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+		FRDGTextureDesc::Create2D(ViewFamily->SceneTexturesConfig.Extent, MegaLights::GetLightingDataFormat(), FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 		TEXT("MegaLights.FrontLayerTranslucency"));
 
+	const FFirstPersonSceneExtensionRenderer* FirstPersonRenderer = GetSceneRenderer().GetSceneExtensionsRenderers().GetRendererPtr<FFirstPersonSceneExtensionRenderer>();
 	for (int32 ViewIndex = 0; ViewIndex < MegaLightsFrameTemporaries->ViewContexts.Num(); ++ViewIndex)
 	{
 		FViewInfo& View = Views[ViewIndex];
@@ -2491,9 +2517,9 @@ void FDeferredShadingSceneRenderer::RenderMegaLightsFrontLayerTranslucency(
 		FMegaLightsViewContext& ViewContextFrontLayerTranslucency = MegaLightsFrameTemporaries->ViewContextsFrontLayerTranslucency[ViewIndex];
 
 		FBoxSphereBounds FirstPersonWorldSpaceRepresentationBounds = FBoxSphereBounds(ForceInit);
-		if (const FFirstPersonSceneExtensionRenderer* FPRenderer = GetSceneExtensionsRenderers().GetRendererPtr<FFirstPersonSceneExtensionRenderer>())
+		if (FirstPersonRenderer)
 		{
-			FirstPersonWorldSpaceRepresentationBounds = FPRenderer->GetFirstPersonViewBounds(View).WorldSpaceRepresentationBounds;
+			FirstPersonWorldSpaceRepresentationBounds = FirstPersonRenderer->GetFirstPersonViewBounds(View).WorldSpaceRepresentationBounds;
 		}
 
 		ViewContextFrontLayerTranslucency.SetFrontLayerTranslucencyData(FrontLayerTranslucencyData);

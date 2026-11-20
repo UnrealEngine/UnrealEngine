@@ -14,6 +14,7 @@
 #include "Shader.h"
 #include "StaticBoundShaderState.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "IndirectLightingSceneExtension.h"
 #include "VolumetricLightmapSceneExtension.h"
 #include "ScenePrimitiveDataRenderer.h"
@@ -899,7 +900,8 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 	Output.IndirectShadowLightDirectionSRV = nullptr;
 
 	const float CosFadeStartAngle = FMath::Cos(GCapsuleShadowFadeAngleFromVertical);
-	const FSkyLightSceneProxy* SkyLight = Scene.SkyLight;
+	const FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene.GetExtension<FReflectionEnvironmentSceneExtension>();
+	const FSkyLightSceneProxy* SkyLight = ReflectionExtension.GetSkyLight();
 	const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene.GetExtension<FDistanceFieldSceneExtension>();
 
 	// Mesh DF inset shadows need the DF scene, which is never prepared when distance fields are disabled
@@ -911,7 +913,7 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 	TArray<int32, TInlineAllocator<1>> MeshDistanceFieldCasterIndices;
 	TArray<FVector4f> DistanceFieldCasterLightSourceData;
 
-	const bool bComputeLightDataFromVolumetricLightmapOrGpuSkyEnvMapIrradiance = FVolumetricLightmapSceneExtension::HasVolumetricLightmap(&Scene) || (Scene.SkyLight && Scene.SkyLight->bRealTimeCaptureEnabled);
+	const bool bComputeLightDataFromVolumetricLightmapOrGpuSkyEnvMapIrradiance = FVolumetricLightmapSceneExtension::HasVolumetricLightmap(&Scene) || ReflectionExtension.IsSkyLightRealTimeCaptureEnabled();
 
 	const FIndirectLightingSceneExtension* IndirectLightingExtension = Scene.GetExtensionPtr<FIndirectLightingSceneExtension>();
 
@@ -1078,8 +1080,8 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 
 			TShaderMapRef<FComputeLightDirectionFromVolumetricLightmapCS> ComputeShader(View.ShaderMap);
 
-			uint32 SkyLightMode = Scene.SkyLight && Scene.SkyLight->bWantsStaticShadowing ? 1 : 0;
-			SkyLightMode = Scene.SkyLight && Scene.SkyLight->bRealTimeCaptureEnabled ? 2 : SkyLightMode;
+			uint32 SkyLightMode = SkyLight && SkyLight->bWantsStaticShadowing ? 1 : 0;
+			SkyLightMode = SkyLight && SkyLight->bRealTimeCaptureEnabled ? 2 : SkyLightMode;
 
 			const int32 GroupSize = FMath::DivideAndRoundUp(NumLightDataElements, GComputeLightDirectionFromVolumetricLightmapGroupSize);
 

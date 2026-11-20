@@ -57,6 +57,7 @@
 #include "SceneInterface.h"
 #include "SceneManagement.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "SceneRendering.h"
 #include "SceneRenderTargetParameters.h"
 #include "SceneTextures.h"
@@ -1488,7 +1489,8 @@ TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateTranslucentBas
 		&& BasePassParameters.LumenTranslucencyLighting.TranslucencyGIGridSize.Z > 0;
 
 	// Dynamically pick if we should render skylight in translucent base pass if skylights are enabled.
-	const bool bShouldRenderSkylightInBasePass = Scene ? Scene->ShouldRenderSkylightInBasePass(true) : true;
+	const bool bIsTranslucent = true;
+	const bool bShouldRenderSkylightInBasePass = Scene ? Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ShouldRenderSkylightInBasePass(bIsTranslucent) : true;
 	BasePassParameters.Shared.UseBasePassSkylight = bLumenGIHandlingSkylight ? 0 : bShouldRenderSkylightInBasePass;
 
 	BasePassParameters.SceneColorCopyTexture = SystemTextures.Black;

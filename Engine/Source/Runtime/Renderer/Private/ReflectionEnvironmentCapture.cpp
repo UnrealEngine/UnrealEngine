@@ -818,19 +818,20 @@ void CaptureSceneToScratchCubemap(
 	{
 		FVector4f SkyLightParametersValue(ForceInitToZero);
 		FScene* Scene = SceneRenderer->Scene;
+		const FSkyLightSceneProxy* SkyLight = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyLight();
 
 		if (bCapturingForSkyLight)
 		{
 			// When capturing reflection captures, support forcing all low hemisphere lighting to be black
 			SkyLightParametersValue = FVector4f(0, 0, bLowerHemisphereIsBlack ? 1.0f : 0.0f, 0);
 		}
-		else if (!bCapturingForMobile && Scene->SkyLight && !Scene->SkyLight->bHasStaticLighting)	
+		else if (!bCapturingForMobile && SkyLight && !SkyLight->bHasStaticLighting)	
 		{
 			// Mobile renderer can't blend reflections with a sky at runtime, so we dont use this path when capturing for a mobile renderer
 				
 			// When capturing reflection captures and there's a stationary sky light, mask out any pixels whose depth classify it as part of the sky
 			// This will allow changing the stationary sky light at runtime
-			SkyLightParametersValue = FVector4f(1, Scene->SkyLight->SkyDistanceThreshold, 0, 0);
+			SkyLightParametersValue = FVector4f(1, SkyLight->SkyDistanceThreshold, 0, 0);
 		}
 		else
 		{
@@ -3125,7 +3126,10 @@ void FReflectionEnvironmentSceneExtension::CaptureOrUploadReflectionCapture(URef
 				// Reflection Captures are a form of static lighting, so only capture scene elements that are static
 				// However if the project has static lighting disabled, Reflection Captures can still be made to work by capturing Movable lights
 				bool const bCaptureStaticSceneOnly = CVarReflectionCaptureStaticSceneOnly.GetValueOnGameThread() != 0 && bAllowStaticLighting;
-				CaptureSceneIntoScratchCubemap(&Scene, *ReflectionCubemapTexture, CaptureComponent->GetComponentLocation() + CaptureComponent->CaptureOffset, ReflectionCaptureSize, false, bCaptureStaticSceneOnly, 0, false, false, FLinearColor(), bCapturingForMobile, bInsideTick);
+				const bool bCapturingForSkyLight = false;
+				const bool bLowerHemisphereIsBlack = false;
+				const bool bCaptureEmissiveOnly = false;
+				CaptureSceneIntoScratchCubemap(&Scene, *ReflectionCubemapTexture, CaptureComponent->GetComponentLocation() + CaptureComponent->CaptureOffset, ReflectionCaptureSize, bCapturingForSkyLight, bCaptureStaticSceneOnly, 0, bLowerHemisphereIsBlack, bCaptureEmissiveOnly, FLinearColor(), bCapturingForMobile, bInsideTick);
 			}
 			else if (CaptureComponent->ReflectionSourceType == EReflectionSourceType::SpecifiedCubemap)
 			{
@@ -3352,7 +3356,7 @@ void ComputeSpecifiedCubemapColorScale(
 }
 
 // Warning: returns before writes to OutIrradianceEnvironmentMap have completed, as they are queued on the rendering thread
-void FScene::UpdateSkyCaptureContents(
+void FReflectionEnvironmentSceneExtension::UpdateSkyCaptureContents(
 	const USkyLightComponent* CaptureComponent, 
 	bool bCaptureEmissiveOnly, 
 	UTextureCube* SourceCubemap, 
@@ -3362,11 +3366,11 @@ void FScene::UpdateSkyCaptureContents(
 	TArray<FFloat16Color>* OutRadianceMap,
 	FLinearColor* SpecifiedCubemapColorScale)
 {
-	if (GSupportsRenderTargetFormat_PF_FloatRGBA || FeatureLevel >= ERHIFeatureLevel::SM5)
+	if (GSupportsRenderTargetFormat_PF_FloatRGBA || Scene.GetFeatureLevel() >= ERHIFeatureLevel::SM5)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_UpdateSkyCaptureContents);
 
-		if (UWorld* CurrentWorld = GetWorld())
+		if (UWorld* CurrentWorld = Scene.GetWorld())
 		{
 			//guarantee that all render proxies are up to date before kicking off this render
 			CurrentWorld->SendAllEndOfFrameUpdates();
@@ -3388,15 +3392,17 @@ void FScene::UpdateSkyCaptureContents(
 		{
 			const bool bStaticSceneOnly = CaptureComponent->Mobility == EComponentMobility::Static;
 			const bool bCapturingForMobile = false;
+			const bool bCapturingForSkyLight = true;
+			const bool bInsideTick = false;
 
-			CaptureSceneIntoScratchCubemap(this, *ReflectionCubemapTexture, CaptureComponent->GetComponentLocation(), CubemapResolution, true, bStaticSceneOnly,
-				FMath::Max(CaptureComponent->SkyDistanceThreshold, 5.0f), bLowerHemisphereIsBlack, bCaptureEmissiveOnly, LowerHemisphereColor, bCapturingForMobile, false);
+			CaptureSceneIntoScratchCubemap(&Scene, *ReflectionCubemapTexture, CaptureComponent->GetComponentLocation(), CubemapResolution, bCapturingForSkyLight, bStaticSceneOnly,
+				FMath::Max(CaptureComponent->SkyDistanceThreshold, 5.0f), bLowerHemisphereIsBlack, bCaptureEmissiveOnly, LowerHemisphereColor, bCapturingForMobile, bInsideTick);
 		}
 		else if (CaptureComponent->SourceType == SLS_SpecifiedCubemap)
 		{
 			const float SourceCubemapRotation = CaptureComponent->SourceCubemapAngle * (PI / 180.f);
 			ENQUEUE_RENDER_COMMAND(CopyCubemapCommand)(
-				[ShaderPlatform = GetShaderPlatform(), SourceCubemap, ReflectionCubemapTexture = ReflectionCubemapTexture.Get(), CubemapResolution, bLowerHemisphereIsBlack,
+				[ShaderPlatform = Scene.GetShaderPlatform(), SourceCubemap, ReflectionCubemapTexture = ReflectionCubemapTexture.Get(), CubemapResolution, bLowerHemisphereIsBlack,
 				SourceCubemapRotation, LowerHemisphereColor, bSkySpecifiedCubemapUses32bitFloat, SpecifiedCubemapColorScale](FRHICommandListImmediate& RHICmdList)
 			{
 				float MaxFloatLuminance = 1.0f;
@@ -3444,10 +3450,10 @@ void FScene::UpdateSkyCaptureContents(
 		}
 
 		ENQUEUE_RENDER_COMMAND(UpdateCaptureContents)(
-			[Scene = this, FeatureLevel = FeatureLevel, ReflectionCubemapTexture = ReflectionCubemapTexture.Get(), OutAverageBrightness = &OutAverageBrightness, OutIrradianceEnvironmentMap = &OutIrradianceEnvironmentMap, 
+			[this, FeatureLevel = Scene.GetFeatureLevel(), ReflectionCubemapTexture = ReflectionCubemapTexture.Get(), OutAverageBrightness = &OutAverageBrightness, OutIrradianceEnvironmentMap = &OutIrradianceEnvironmentMap, 
 			OutProcessedTexture, OutRadianceMap](FRHICommandListImmediate& RHICmdList)
 		{
-			auto ShaderMap = GetGlobalShaderMap(Scene->GetShaderPlatform());
+			auto ShaderMap = GetGlobalShaderMap(Scene.GetShaderPlatform());
 
 			FRDGBuilder GraphBuilder(RHICmdList);
 
@@ -3474,13 +3480,12 @@ void FScene::UpdateSkyCaptureContents(
 
 			if (OutProcessedTexture)
 			{
-				CopyToSkyTexture(GraphBuilder, Scene, FilteredSceneCubemapTexture, OutProcessedTexture);
+				CopyToSkyTexture(GraphBuilder, &Scene, FilteredSceneCubemapTexture, OutProcessedTexture);
 			}
 
 			GraphBuilder.Execute();
 
-			Scene->PathTracingSkylightTexture = nullptr;
-			Scene->PathTracingSkylightPdf = nullptr;
+			ReleasePathTracingSkylight();
 		});
 	}
 }

@@ -299,12 +299,12 @@ float3 LocalFogVolumeEvaluateInScattering(in FLocalFogVolumeGPUInstanceData FogI
 	InScattering += LFVDirectionalLightColor * HenyeyGreensteinPhase(-FogInstance.PhaseG, dot(RayDirWorld, LFVDirectionalLightDirection));
 
 	// Sky light
-	if (View.SkyLightVolumetricScatteringIntensity > 0)
+	if (Scene.SkyLight.VolumetricScatteringIntensity > 0)
 	{
 		float3 SkyLighting = View.SkyLightColor.rgb * GetSkySHDiffuseSimple(RayDirWorld * -FogInstance.PhaseG);
 
 		const float SkyVisibility = 1.0f; // Not possible to use AO with analytical integration
-		InScattering += (SkyVisibility * View.SkyLightVolumetricScatteringIntensity) * SkyLighting;
+		InScattering += (SkyVisibility * Scene.SkyLight.VolumetricScatteringIntensity) * SkyLighting;
 	}
 	
 	// Apply the medium uniform single scattering albedo

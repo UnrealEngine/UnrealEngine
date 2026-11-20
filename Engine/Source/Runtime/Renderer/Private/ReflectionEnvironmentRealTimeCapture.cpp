@@ -11,6 +11,7 @@
 #include "PrimitiveSceneProxy.h"
 #include "MeshPassProcessor.inl"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "SceneProxies/SkyAtmosphereSceneProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SkyPassRendering.h"
@@ -289,9 +290,8 @@ class FRenderRealTimeReflectionHeightFogPS : public FGlobalShader
 IMPLEMENT_GLOBAL_SHADER(FRenderRealTimeReflectionHeightFogPS, "/Engine/Private/ReflectionEnvironmentShaders.usf", "RenderRealTimeReflectionHeightFogPS", SF_Pixel);
 
 
-void FScene::ValidateSkyLightRealTimeCapture(
+void FReflectionEnvironmentSceneExtension::FRenderer::ValidateRealTimeCapture(
 	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
 	FRDGTextureRef SceneColorTexture)
 {
 #if WITH_EDITOR
@@ -300,6 +300,7 @@ void FScene::ValidateSkyLightRealTimeCapture(
 		return;
 	}
 
+	const FViewInfo& View = Views[0];
 	bool bSkyMeshInMainPassExist = false;
 	bool bSkyMeshInRealTimeSkyCaptureExtist = false;
 
@@ -322,7 +323,8 @@ void FScene::ValidateSkyLightRealTimeCapture(
 				const FString WarningString = NSLOCTEXT("RealTimeReflectionCapture", "RealTimeReflectionCaptureMainView",			"At least one mesh with a sky material is in the scene but none are rendered in main view.").ToString();
 				Canvas.DrawShadowedString(100.0f, 100.0f, WarningString, GetStatsFont(), TextColor);
 			}
-			if (View.bSceneHasSkyMaterial && !bSkyMeshInRealTimeSkyCaptureExtist && SkyLight && SkyLight->bRealTimeCaptureEnabled)
+
+			if (View.bSceneHasSkyMaterial && !bSkyMeshInRealTimeSkyCaptureExtist && Extension.IsSkyLightRealTimeCaptureEnabled())
 			{
 				const FString WarningString = NSLOCTEXT("RealTimeReflectionCapture", "RealTimeReflectionCaptureREReflectionView",	"At least one mesh with a sky material is in the scene but none are rendered in the real-time sky light reflection.").ToString();
 				Canvas.DrawShadowedString(100.0f, 100.0f, WarningString, GetStatsFont(), TextColor);
@@ -348,11 +350,20 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMobileCaptureSkyMeshReflectionPassParameters, )
 END_SHADER_PARAMETER_STRUCT()
 
 
-void FScene::AllocateAndCaptureFrameSkyEnvMap(
-	FRDGBuilder& GraphBuilder, FSceneRenderer& SceneRenderer, FViewInfo& MainView,
+void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
+	FRDGBuilder& GraphBuilder,
 	bool bShouldRenderSkyAtmosphere, bool bShouldRenderVolumetricCloud, FInstanceCullingManager& InstanceCullingManager, FRDGExternalAccessQueue& ExternalAccessQueue)
 {
-	check(SkyLight && SkyLight->bRealTimeCaptureEnabled && !SkyLight->bHasStaticLighting);
+	FSceneRenderer& SceneRenderer = static_cast<FSceneRenderer&>(GetSceneRenderer());
+	FViewInfo& MainView = Views[0];
+	FSkyLightSceneData& SceneSkyLightData = Extension.SkyLightSceneData;
+	const FSkyLightSceneProxy* SceneSkyLight = Extension.GetSkyLight();
+	TRefCountPtr<IPooledRenderTarget>& CapturedSkyRenderTarget = SceneSkyLightData.CapturedSkyRenderTarget;
+	TRefCountPtr<IPooledRenderTarget>(&ConvolvedSkyRenderTarget)[2] = SceneSkyLightData.ConvolvedSkyRenderTarget;
+	int32& ConvolvedSkyRenderTargetReadyIndex = SceneSkyLightData.ConvolvedSkyRenderTargetReadyIndex;
+	TRefCountPtr<FRDGPooledBuffer>& SkyIrradianceEnvironmentMap = SceneSkyLightData.SkyIrradianceEnvironmentMap;
+
+	check(SceneSkyLight && SceneSkyLight->bRealTimeCaptureEnabled && !SceneSkyLight->bHasStaticLighting);
 
 	// Ignore viewfamilies without the Atmosphere showflag enabled as the sky capture may fail otherwise 
 	// as well as all views being "scene captures" which cannot be used to update the sky light data.
@@ -364,14 +375,14 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 #if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 	// Use the scene's feature level for RFLS and consolidate to one variable.
 	const bool bCaptureUsesMobileShadingPath = AllowRuntimeFeatureLevelSwitch()
-		? (GetFeatureLevelShadingPath(GetFeatureLevel()) == EShadingPath::Mobile)
+		? (GetFeatureLevelShadingPath(Scene.GetFeatureLevel()) == EShadingPath::Mobile)
 		: IsMobilePlatform(MainView.GetShaderPlatform());
 #else
 	const bool bCaptureUsesMobileShadingPath = IsMobilePlatform(MainView.GetShaderPlatform());
 #endif
 
-	FRealTimeSlicedReflectionCapture& Capture = RealTimeSlicedReflectionCapture;
-	const FSkyAtmosphereSceneExtension& SkyAtmosphereExtension = GetExtension<FSkyAtmosphereSceneExtension>();
+	FRealTimeSlicedReflectionCapture& Capture = SceneSkyLightData.RealTimeSlicedReflectionCapture;
+	const FSkyAtmosphereSceneExtension& SkyAtmosphereExtension = Scene.GetExtension<FSkyAtmosphereSceneExtension>();
 	FVolumetricCloudSceneRenderer& CloudRenderer = SceneRenderer.GetSceneExtensionRenderer<FVolumetricCloudSceneRenderer>();
 
 	const bool bIsNewFrame = GFrameNumberRenderThread != Capture.FrameNumber;
@@ -414,7 +425,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 
 
 	const int32 CaptureResolutionOverride = CVarRealTimeReflectionCaptureResolutionOverride.GetValueOnRenderThread();
-	const uint32 CubeWidth = CaptureResolutionOverride >= 16 ? CaptureResolutionOverride : SkyLight->CaptureCubeMapResolution;
+	const uint32 CubeWidth = CaptureResolutionOverride >= 16 ? CaptureResolutionOverride : SceneSkyLight->CaptureCubeMapResolution;
 	const uint32 CubeMipCount = FMath::CeilLogTwo(CubeWidth) + 1;
 
 	auto CreateMainViewSnapshotForRealTimeCapture = [&MainView](FViewInfo*& OutView, FMatrix& OutCubeProjectionMatrix, float CubeViewWidth)
@@ -480,7 +491,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 
 	auto RenderCubeFaces_SkyCloud = [&](bool bExecuteSky, bool bExecuteCloud, TRefCountPtr<IPooledRenderTarget>& SkyRenderTarget, int32 StartCubeFace, int32 EndCubeFace)
 	{
-		FScene* Scene = MainView.Family->Scene->GetRenderScene();
+		FScene* RenderScene = MainView.Family->Scene->GetRenderScene();
 
 		FRDGTextureRef SkyCubeTexture = GraphBuilder.RegisterExternalTexture(SkyRenderTarget, TEXT("SkyRenderTarget"));
 
@@ -494,7 +505,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 			const FAtmosphereSetup* AtmosphereSetup = nullptr;
 			if (bShouldRenderSkyAtmosphere)
 			{
-				FSkyAtmosphereRenderSceneInfo& SkyInfo = *GetSkyAtmosphereSceneInfo();
+				FSkyAtmosphereRenderSceneInfo& SkyInfo = *Scene.GetSkyAtmosphereSceneInfo();
 				const FSkyAtmosphereSceneProxy& SkyAtmosphereSceneProxy = SkyInfo.GetSkyAtmosphereSceneProxy();
 
 				// Global data constant between faces
@@ -510,7 +521,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 				if (CaptureShadowFromOpaque)
 				{
 					SkyAtmosphereLightShadowData LightShadowData;
-					SkyRC.bShouldSampleOpaqueShadow = ShouldSkySampleAtmosphereLightsOpaqueShadow(*Scene, SceneRenderer.VisibleLightInfos, LightShadowData);
+					SkyRC.bShouldSampleOpaqueShadow = ShouldSkySampleAtmosphereLightsOpaqueShadow(*RenderScene, SceneRenderer.VisibleLightInfos, LightShadowData);
 					GetSkyAtmosphereLightsUniformBuffers(GraphBuilder, SkyRC.LightShadowShaderParams0UniformBuffer, SkyRC.LightShadowShaderParams1UniformBuffer,
 						LightShadowData, CubeView, SkyRC.bShouldSampleOpaqueShadow, UniformBuffer_SingleDraw);
 				}
@@ -527,7 +538,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 			FCloudRenderContext CloudRC;
 			if (bShouldRenderVolumetricCloud)
 			{
-				FVolumetricCloudRenderSceneInfo& CloudInfo = *GetVolumetricCloudSceneInfo();
+				FVolumetricCloudRenderSceneInfo& CloudInfo = *Scene.GetVolumetricCloudSceneInfo();
 				FVolumetricCloudSceneProxy& CloudSceneProxy = CloudInfo.GetVolumetricCloudSceneProxy();
 
 				if (FMaterialRenderProxy* CloudVolumeMaterialProxy = CloudSceneProxy.GetCloudVolumeMaterialRenderProxy())
@@ -546,7 +557,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 					CloudRC.bSkipAtmosphericLightShadowmap = !CaptureShadowFromOpaque;
 					if (CaptureShadowFromOpaque)
 					{
-						FLightSceneInfo* AtmosphericLight0Info = Scene->GetExtension<FSkyAtmosphereSceneExtension>().GetAtmosphereLight(0);
+						FLightSceneInfo* AtmosphericLight0Info = RenderScene->GetExtension<FSkyAtmosphereSceneExtension>().GetAtmosphereLight(0);
 						FLightSceneProxy* AtmosphericLight0 = AtmosphericLight0Info ? AtmosphericLight0Info->Proxy : nullptr;
 						const FProjectedShadowInfo* ProjectedShadowInfo0 = nullptr;
 						if (AtmosphericLight0Info)
@@ -578,7 +589,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 				}
 			}
 
-			const FSkyLightSceneProxy* SkyLightProxy = SkyLight;
+			const FSkyLightSceneProxy* SkyLightProxy = SceneSkyLight;
 			auto SetupCommonViewUniformBufferParameters = [SkyLightProxy](FViewInfo& CubeView, FMatrix CubeProjectionMatrix, FViewMatrices& OutCubeViewMatrices, float CubeViewWidth, int32 CubeFace)
 			{
 				const FMatrix CubeViewRotationMatrix = CalcCubeFaceViewRotationMatrix((ECubeFace)CubeFace);
@@ -611,7 +622,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 
 			auto SetupViewSkyAtmosphereParametersAndResources = [&](FViewInfo& OutView)
 			{
-				// We have rendered a sky dome with identity rotation at the SkyLight position for the capture.
+				// We have rendered a sky dome with identity rotation at the SceneSkyLight position for the capture.
 				if (AtmosphereSetup)
 				{
 					FVector3f SkyCameraTranslatedWorldOrigin;
@@ -624,7 +635,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 						const FVector3f SkyViewLutReferentialForward = FVector3f(1.0f, 0.0f, 0.0f);
 						const FVector3f SkyViewLutReferentialRight = FVector3f(0.0f, 0.0f, -1.0f);
 						AtmosphereSetup->ComputeViewData(
-							SkyLight->CapturePosition, MainView.ViewMatrices.GetPreViewTranslation(), SkyViewLutReferentialForward, SkyViewLutReferentialRight,
+							SceneSkyLight->CapturePosition, MainView.ViewMatrices.GetPreViewTranslation(), SkyViewLutReferentialForward, SkyViewLutReferentialRight,
 							SkyCameraTranslatedWorldOrigin, TempSkyPlanetData, SkyViewLutReferential);
 						OutView.CachedViewUniformShaderParameters->SkyViewLutTexture = SkyAtmosphereExtension.RealTimeReflectionCaptureSkyAtmosphereViewLutTexture->GetRHI();
 					}
@@ -636,7 +647,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 						const FVector3f SkyViewLutReferentialRight = FVector3f(0.0f, 0.0f, -1.0f);
 						// LWC_TODO: SkyPlanetTranslatedWorldCenterAndViewHeight is FVector4f because it's from a shader, and will have lost precision already.
 						AtmosphereSetup->ComputeViewData(
-							SkyLight->CapturePosition, MainView.ViewMatrices.GetPreViewTranslation(), SkyViewLutReferentialForward, SkyViewLutReferentialRight,
+							SceneSkyLight->CapturePosition, MainView.ViewMatrices.GetPreViewTranslation(), SkyViewLutReferentialForward, SkyViewLutReferentialRight,
 							SkyCameraTranslatedWorldOrigin, TempSkyPlanetData, SkyViewLutReferential);
 					}
 
@@ -645,7 +656,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 					OutView.CachedViewUniformShaderParameters->SkyViewLutReferential = SkyViewLutReferential;
 				}
 
-				if (SkyAtmosphereExtension.HasSkyAtmosphere() && (MainView.bSceneHasSkyMaterial || GetExtension<FVolumetricCloudSceneExtension>().HasVolumetricCloud())
+				if (SkyAtmosphereExtension.HasSkyAtmosphere() && (MainView.bSceneHasSkyMaterial || Scene.GetExtension<FVolumetricCloudSceneExtension>().HasVolumetricCloud())
 					&& SkyAtmosphereExtension.RealTimeReflectionCaptureCamera360APLutTexture.IsValid())	// we also check that because it seems it can happen for some view setup UE-107270, TODO find a repro for a proper fix.
 				{
 					OutView.CachedViewUniformShaderParameters->CameraAerialPerspectiveVolume = SkyAtmosphereExtension.RealTimeReflectionCaptureCamera360APLutTexture->GetRHI();
@@ -684,7 +695,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 						FViewMatrices CubeViewMatrices;
 						SetupCommonViewUniformBufferParameters(LowResCubeView, LowResCubeProjectionMatrix, CubeViewMatrices, CubeWidthLow, CubeFace);
 
-						// We have rendered a sky dome with identity rotation at the SkyLight position for the capture.
+						// We have rendered a sky dome with identity rotation at the SceneSkyLight position for the capture.
 						SetupViewSkyAtmosphereParametersAndResources(LowResCubeView);
 
 						LowResCubeView.CreateViewUniformBuffers(*LowResCubeView.CachedViewUniformShaderParameters);
@@ -696,7 +707,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 						CloudRC.bDisableCloudBlending = true;
 
 						FCloudShadowAOData CloudShadowAOData;
-						GetCloudShadowAOData(GetVolumetricCloudSceneInfo(), CubeView, GraphBuilder, CloudShadowAOData);
+						GetCloudShadowAOData(Scene.GetVolumetricCloudSceneInfo(), CubeView, GraphBuilder, CloudShadowAOData);
 						SkyRC.bShouldSampleCloudShadow = CloudShadowAOData.bShouldSampleCloudShadow;
 						SkyRC.VolumetricCloudShadowMap[0] = CloudShadowAOData.VolumetricCloudShadowMap[0];
 						SkyRC.VolumetricCloudShadowMap[1] = CloudShadowAOData.VolumetricCloudShadowMap[1];
@@ -725,7 +736,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 				FViewMatrices CubeViewMatrices;
 				SetupCommonViewUniformBufferParameters(CubeView, CubeProjectionMatrix, CubeViewMatrices, CubeWidth, CubeFace);
 
-				// We have rendered a sky dome with identity rotation at the SkyLight position for the capture.
+				// We have rendered a sky dome with identity rotation at the SceneSkyLight position for the capture.
 				SetupViewSkyAtmosphereParametersAndResources(CubeView);
 
 				CubeView.CreateViewUniformBuffers(*CubeView.CachedViewUniformShaderParameters);
@@ -747,11 +758,11 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 				SkyRC.bRenderSkyPixel = true;
 				SkyRC.AerialPerspectiveStartDepthInCm = 0.01f;
 				SkyRC.NearClippingDistance = 0.01f;
-				SkyRC.FeatureLevel = FeatureLevel;
-				SkyRC.ShaderPlatform = GetShaderPlatform();
+				SkyRC.FeatureLevel = Scene.GetFeatureLevel();
+				SkyRC.ShaderPlatform = Scene.GetShaderPlatform();
 
 				FCloudShadowAOData CloudShadowAOData;
-				GetCloudShadowAOData(GetVolumetricCloudSceneInfo(), CubeView, GraphBuilder, CloudShadowAOData);
+				GetCloudShadowAOData(Scene.GetVolumetricCloudSceneInfo(), CubeView, GraphBuilder, CloudShadowAOData);
 				SkyRC.bShouldSampleCloudShadow = CloudShadowAOData.bShouldSampleCloudShadow;
 				SkyRC.VolumetricCloudShadowMap[0] = CloudShadowAOData.VolumetricCloudShadowMap[0];
 				SkyRC.VolumetricCloudShadowMap[1] = CloudShadowAOData.VolumetricCloudShadowMap[1];
@@ -797,8 +808,8 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 									PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(CubeDepthTexture, ERenderTargetLoadAction::EClear, FExclusiveDepthStencil::DepthWrite_StencilNop);
 								}
 					
-								AddSimpleMeshPass(GraphBuilder, PassParameters, Scene, MainView, &InstanceCullingManager, RDG_EVENT_NAME("CaptureSkyMeshReflection"), SkyRC.Viewport,
-								[&MainView, CubeViewUniformBuffer = CubeView.ViewUniformBuffer, bUseDepthBuffer, Scene](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
+								AddSimpleMeshPass(GraphBuilder, PassParameters, RenderScene, MainView, &InstanceCullingManager, RDG_EVENT_NAME("CaptureSkyMeshReflection"), SkyRC.Viewport,
+								[&MainView, CubeViewUniformBuffer = CubeView.ViewUniformBuffer, bUseDepthBuffer, RenderScene](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
 								{
 									FMeshPassProcessorRenderState DrawRenderState;
 									FSkyPassMeshProcessor::ESkyPassType SkyPassType = FSkyPassMeshProcessor::ESkyPassType::SPT_Default;
@@ -819,7 +830,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 										SkyPassType = FSkyPassMeshProcessor::ESkyPassType::SPT_RealTimeCapture_DepthNop;
 									}
 					
-									FSkyPassMeshProcessor PassMeshProcessor(Scene, Scene->GetFeatureLevel(), nullptr, DrawRenderState, DynamicMeshPassContext);
+									FSkyPassMeshProcessor PassMeshProcessor(RenderScene, RenderScene->GetFeatureLevel(), nullptr, DrawRenderState, DynamicMeshPassContext);
 									PassMeshProcessor.SkyPassType = SkyPassType;
 
 									const int32 SkyRealTimeReflectionOnlyMeshBatcheCount = MainView.SkyMeshBatches.Num();
@@ -865,7 +876,8 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 								PassParameters->RenderTargets = SkyRC.RenderTargets;
 
 								const int32 ViewIndex = 0;
-								const bool bEnableSkylight = Scene->ShouldRenderSkylightInBasePass(/*bIsTranslucent*/false);
+								const bool bIsTranslucent = false;
+								const bool bEnableSkylight = RenderScene->GetExtension<FReflectionEnvironmentSceneExtension>().ShouldRenderSkylightInBasePass(bIsTranslucent);
 								const bool bForRealtimeSkyCapture = true;
 								PassParameters->BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, MainView, ViewIndex, {}, {}, bEnableSkylight, bForRealtimeSkyCapture);
 					
@@ -879,13 +891,13 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 									PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(CubeDepthTexture, ERenderTargetLoadAction::EClear, FExclusiveDepthStencil::DepthWrite_StencilNop);
 								}
 					
-								AddSimpleMeshPass(GraphBuilder, PassParameters, Scene, MainView, &InstanceCullingManager, RDG_EVENT_NAME("CaptureSkyMeshReflection"), SkyRC.Viewport,
-								[&MainView, CubeViewUniformBuffer = CubeView.ViewUniformBuffer, bUseDepthBuffer, Scene](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
+								AddSimpleMeshPass(GraphBuilder, PassParameters, RenderScene, MainView, &InstanceCullingManager, RDG_EVENT_NAME("CaptureSkyMeshReflection"), SkyRC.Viewport,
+								[&MainView, CubeViewUniformBuffer = CubeView.ViewUniformBuffer, bUseDepthBuffer, RenderScene](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
 								{
 									FMeshPassProcessorRenderState DrawRenderState;
 
-									FExclusiveDepthStencil::Type BasePassDepthStencilAccess_Sky = bUseDepthBuffer ? FExclusiveDepthStencil::Type(Scene->GetDefaultBasePassDepthStencilAccess() | FExclusiveDepthStencil::DepthWrite)
-										: FExclusiveDepthStencil::Type(Scene->GetDefaultBasePassDepthStencilAccess() & ~FExclusiveDepthStencil::DepthWrite);
+									FExclusiveDepthStencil::Type BasePassDepthStencilAccess_Sky = bUseDepthBuffer ? FExclusiveDepthStencil::Type(RenderScene->GetDefaultBasePassDepthStencilAccess() | FExclusiveDepthStencil::DepthWrite)
+										: FExclusiveDepthStencil::Type(RenderScene->GetDefaultBasePassDepthStencilAccess() & ~FExclusiveDepthStencil::DepthWrite);
 									SetupBasePassState(BasePassDepthStencilAccess_Sky, false, DrawRenderState);
 
 									DrawRenderState.SetBlendState(TStaticBlendStateWriteMask<CW_RGBA>::GetRHI());
@@ -900,7 +912,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 										DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Always>::GetRHI());
 									}
 					
-									FSkyPassMeshProcessor PassMeshProcessor(Scene, Scene->GetFeatureLevel(), nullptr, DrawRenderState, DynamicMeshPassContext);
+									FSkyPassMeshProcessor PassMeshProcessor(RenderScene, RenderScene->GetFeatureLevel(), nullptr, DrawRenderState, DynamicMeshPassContext);
 									const int32 SkyRealTimeReflectionOnlyMeshBatcheCount = MainView.SkyMeshBatches.Num();
 									for (int32 MeshBatchIndex = 0; MeshBatchIndex < SkyRealTimeReflectionOnlyMeshBatcheCount; ++MeshBatchIndex)
 									{
@@ -952,7 +964,8 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 
 						// Also render the height fog as part of the sky render pass when time slicing is enabled.
 						
-						if (Scene && Scene->HasAnyExponentialHeightFog() && Scene->ExponentialFogs[0].bVisibleInRealTimeSkyCaptures)
+						const FExponentialHeightFogSceneInfo* PrimaryFog = RenderScene ? RenderScene->GetExtension<FHeightFogSceneExtension>().GetPrimary() : nullptr;
+						if (PrimaryFog && PrimaryFog->bVisibleInRealTimeSkyCaptures)
 						{
 							FRenderRealTimeReflectionHeightFogVS::FPermutationDomain VsPermutationVector;
 							TShaderMapRef<FRenderRealTimeReflectionHeightFogVS> VertexShader(GetGlobalShaderMap(SkyRC.ShaderPlatform), VsPermutationVector);
@@ -1009,7 +1022,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 
 				// Now composited: (1) clouds rendered in isolated texture, and (2) blend over the lower hemisphere color.
 				FRDGTextureRef& LowResCloudTexture = LowResCloudTextureArray[CubeFace];
-				if ((SkyLight->bLowerHemisphereIsSolidColor || LowResCloudTexture !=nullptr) && bExecuteCloud)
+				if ((SceneSkyLight->bLowerHemisphereIsSolidColor || LowResCloudTexture !=nullptr) && bExecuteCloud)
 				{
 					FRenderRealTimeReflectionHeightFogVS::FPermutationDomain VsPermutationVector;
 					TShaderMapRef<FRenderRealTimeReflectionHeightFogVS> VertexShader(GetGlobalShaderMap(SkyRC.ShaderPlatform), VsPermutationVector);
@@ -1020,8 +1033,8 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 					FApplyLowerHemisphereColorPS::FParameters* PsPassParameters = GraphBuilder.AllocParameters<FApplyLowerHemisphereColorPS::FParameters>();
 					PsPassParameters->RenderTargets = SkyRC.RenderTargets;
 					PsPassParameters->ViewUniformBuffer = CubeView.ViewUniformBuffer;
-					PsPassParameters->ApplyLowerHemisphereColor = SkyLight->bLowerHemisphereIsSolidColor ? 1 : 0;
-					PsPassParameters->LowerHemisphereSolidColor = SkyLight->LowerHemisphereColor;
+					PsPassParameters->ApplyLowerHemisphereColor = SceneSkyLight->bLowerHemisphereIsSolidColor ? 1 : 0;
+					PsPassParameters->LowerHemisphereSolidColor = SceneSkyLight->LowerHemisphereColor;
 					PsPassParameters->ApplyLowResCloudTexture = LowResCloudTexture ? 1 : 0;
 					PsPassParameters->LowResCloudTexture = LowResCloudTexture ? LowResCloudTexture : GSystemTextures.GetBlackAlphaOneDummy(GraphBuilder);
 					PsPassParameters->LowResCloudSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();;
@@ -1076,7 +1089,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 		if (bIsMobilePlatform)
 		{
 			FRDGTextureRef SkyCubeTexture = GraphBuilder.RegisterExternalTexture(SkyRenderTarget, TEXT("SkyRenderTarget"));
-			CreateCubeMips(GraphBuilder, GetGlobalShaderMap(GetShaderPlatform()), SkyCubeTexture);
+			CreateCubeMips(GraphBuilder, GetGlobalShaderMap(Scene.GetShaderPlatform()), SkyCubeTexture);
 		}
 		else
 		{
@@ -1085,7 +1098,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 			FRDGTextureRef SkyCubeTexture = GraphBuilder.RegisterExternalTexture(SkyRenderTarget, TEXT("SkyRenderTarget"));
 
 			FDownsampleCubeFaceCS::FPermutationDomain PermutationVector;
-			TShaderMapRef<FDownsampleCubeFaceCS> ComputeShader(GetGlobalShaderMap(GetShaderPlatform()), PermutationVector);
+			TShaderMapRef<FDownsampleCubeFaceCS> ComputeShader(GetGlobalShaderMap(Scene.GetShaderPlatform()), PermutationVector);
 
 			for (uint32 MipIndex = CubeMipStart; MipIndex <= CubeMipEnd; MipIndex++)
 			{
@@ -1137,14 +1150,14 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 		const bool bIsMobilePlatform = bCaptureUsesMobileShadingPath;
 		if (bIsMobilePlatform)
 		{
-			ConvolveCubeMap(GraphBuilder, GetGlobalShaderMap(GetShaderPlatform()), CubeMipStart, CubeMipEnd, FaceStart, FaceCount, RDGSrcRenderTarget, RDGDstRenderTarget);
+			ConvolveCubeMap(GraphBuilder, GetGlobalShaderMap(Scene.GetShaderPlatform()), CubeMipStart, CubeMipEnd, FaceStart, FaceCount, RDGSrcRenderTarget, RDGDstRenderTarget);
 		}
 		else
 		{
 			FRDGTextureSRVRef RDGSrcRenderTargetSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(RDGSrcRenderTarget));
 
 			FDownsampleCubeFaceCS::FPermutationDomain PermutationVector;
-			TShaderMapRef<FConvolveSpecularFaceCS> ComputeShader(GetGlobalShaderMap(GetShaderPlatform()), PermutationVector);
+			TShaderMapRef<FConvolveSpecularFaceCS> ComputeShader(GetGlobalShaderMap(Scene.GetShaderPlatform()), PermutationVector);
 			for (uint32 MipIndex = CubeMipStart; MipIndex <= CubeMipEnd; MipIndex++)
 			{
 				const uint32 MipResolution = 1 << (CubeMipCount - MipIndex - 1);
@@ -1186,7 +1199,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 		FRDGBuffer* SkyIrradianceEnvironmentMapRDG = GraphBuilder.RegisterExternalBuffer(SkyIrradianceEnvironmentMap, ERDGBufferFlags::ForceImmediateFirstBarrier); // TODO SkyIrradianceEnvironmentMap is nullptr
 		GraphBuilder.UseInternalAccessMode(SkyIrradianceEnvironmentMapRDG);
 
-		TShaderMapRef<FComputeSkyEnvMapDiffuseIrradianceCS> ComputeShader(GetGlobalShaderMap(GetShaderPlatform()));
+		TShaderMapRef<FComputeSkyEnvMapDiffuseIrradianceCS> ComputeShader(GetGlobalShaderMap(Scene.GetShaderPlatform()));
 
 		const float SampleCount = FComputeSkyEnvMapDiffuseIrradianceCS::ThreadGroupSizeX * FComputeSkyEnvMapDiffuseIrradianceCS::ThreadGroupSizeY;
 		const float UniformSampleSolidAngle = 4.0f * PI / SampleCount; // uniform distribution
@@ -1273,8 +1286,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 		Capture.StateSubStep = 0;
 
 		// The sky just changed, so invalidate these textures, so that the path tracer can rebuild them
-		PathTracingSkylightTexture.SafeRelease();
-		PathTracingSkylightPdf.SafeRelease();
+		Extension.ReleasePathTracingSkylight();
 	}
 	else
 	{
@@ -1323,8 +1335,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 					ConvolvedSkyRenderTargetReadyIndex = 1 - ConvolvedSkyRenderTargetReadyIndex;
 
 					// The sky just changed, so invalidate these textures, so that the path tracer can rebuild them
-					PathTracingSkylightTexture.SafeRelease();
-					PathTracingSkylightPdf.SafeRelease();
+					Extension.ReleasePathTracingSkylight();
 
 					Capture.State = 0;
 					Capture.StateSubStep = 0;

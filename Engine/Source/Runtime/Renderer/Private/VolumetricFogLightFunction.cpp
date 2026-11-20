@@ -113,7 +113,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FVolumetricFogLightFunctionParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
-void FSceneRenderer::RenderLightFunctionForVolumetricFog(
+void FHeightFogSceneRenderer::RenderLightFunctionForVolumetricFog(
 	FRDGBuilder& GraphBuilder,
 	FViewInfo& View,
 	const FSceneTextures& SceneTextures,
@@ -207,7 +207,7 @@ void FSceneRenderer::RenderLightFunctionForVolumetricFog(
 		OutDirectionalLightFunctionTexture = LightFunctionTexture;
 
 		const FMaterialRenderProxy* MaterialProxyForRendering = DirectionalLightSceneInfo->Proxy->GetLightFunctionMaterial();
-		const FMaterial& Material = MaterialProxyForRendering->GetMaterialWithFallback(Scene->GetFeatureLevel(), MaterialProxyForRendering);
+		const FMaterial& Material = MaterialProxyForRendering->GetMaterialWithFallback(Scene.GetFeatureLevel(), MaterialProxyForRendering);
 
 		FVolumetricFogLightFunctionParameters* PassParameters = GraphBuilder.AllocParameters<FVolumetricFogLightFunctionParameters>();
 		PassParameters->RenderTargets[0] = FRenderTargetBinding(LightFunctionTexture, ERenderTargetLoadAction::ENoAction);

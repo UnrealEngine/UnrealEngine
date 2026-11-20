@@ -72,6 +72,7 @@
 #include "VelocityRendering.h"
 #include "VertexFactory.h"
 #include "SceneViewState.h"
+#include "HairStrandsSceneExtension.h"
 
 
 DECLARE_GPU_STAT(HairStrandsVisibility);
@@ -4498,7 +4499,8 @@ void DrawHitProxies(
 	}
 
 	// TransientResources haven't been allocated by the main path. Skipping hit proxy rendering until then.
-	if (Scene.HairStrandsSceneData.TransientResources == nullptr)
+	FHairTransientResources* TransientResources = Scene.GetExtension<FHairStrandsSceneExtension>().GetTransientResources();
+	if (TransientResources == nullptr)
 	{
 		return;
 	}
@@ -4721,7 +4723,7 @@ bool HasPositionsChanged(FRDGBuilder& GraphBuilder, const FScene& Scene, const F
 	// Compare current/previous and enqueue aggregated comparison
 	for (const FHairGroupPublicData* GroupData : GroupDatas)
 	{
-		AddHairStrandsHasPositionChangedPass(GraphBuilder, &View, GroupData, Scene.HairStrandsSceneData.TransientResources, InvalidationUAV);
+		AddHairStrandsHasPositionChangedPass(GraphBuilder, &View, GroupData, Scene.GetExtension<FHairStrandsSceneExtension>().GetTransientResources(), InvalidationUAV);
 	}
 
 	// Pull a 'ready' previous frame value

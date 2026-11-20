@@ -62,15 +62,15 @@ float3 GetSkyLightReflectionSupportingBlend(float3 ReflectionVector, float Rough
 }
 
 bool ShouldSkyLightApplyPrecomputedBentNormalShadowing() {
-	return View.SkyLightApplyPrecomputedBentNormalShadowingFlag != 0.0f;
+	return Scene.SkyLight.ApplyPrecomputedBentNormalShadowingFlag != 0.0f;
 }
 
 bool ShouldSkyLightAffectReflection() {
-	return View.SkyLightAffectReflectionFlag != 0.0f;
+	return Scene.SkyLight.AffectReflectionFlag != 0.0f;
 }
 
 bool ShouldSkyLightAffectGlobalIllumination() {
-	return View.SkyLightAffectGlobalIlluminationFlag != 0.0f;
+	return Scene.SkyLight.AffectGlobalIlluminationFlag != 0.0f;
 }
 
 /** 

@@ -6,6 +6,7 @@
 
 #include "CoreMinimal.h"
 #include "ClearQuad.h"
+#include "VolumetricFog.h"
 #include "CommonRenderResources.h"
 #include "Containers/ArrayView.h"
 #include "Containers/SparseSet.h"
@@ -2041,7 +2042,7 @@ void FSceneRenderer::RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder)
 ERHIAccess FSceneRenderer::GetShadowMapAtlasAccessFinal() const
 {
 	// On mobile CSM atlas sampled only in pixel shaders
-	return IsMobilePlatform(ShaderPlatform) && !ShouldRenderVolumetricFog() ? ERHIAccess::SRVGraphics : ERHIAccess::SRVMask;
+	return IsMobilePlatform(ShaderPlatform) && !::ShouldRenderVolumetricFog(Scene, ViewFamily) ? ERHIAccess::SRVGraphics : ERHIAccess::SRVMask;
 }
 
 void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicShadowsTaskData* DynamicShadowsTaskData, FInstanceCullingManager &InstanceCullingManager, FRDGExternalAccessQueue& ExternalAccessQueue)

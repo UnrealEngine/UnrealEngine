@@ -24,6 +24,7 @@
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "ReflectionEnvironment.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
@@ -358,7 +359,9 @@ FSkyLightRenderState FSkyLightTestWorld::ReadState(bool bUpdateScene) const
 	ENQUEUE_RENDER_COMMAND(SkyLightTestReadState)(
 		[RenderScene = Scene, &State, &Tags = LightsByTag](FRHICommandListImmediate&)
 		{
-			if (FSkyLightSceneProxy* Proxy = RenderScene->SkyLight)
+			const FReflectionEnvironmentSceneExtension& ReflectionExtension = RenderScene->GetExtension<FReflectionEnvironmentSceneExtension>();
+			const FSkyLightSceneData& SkyLightSceneData = ReflectionExtension.SkyLightSceneData;
+			if (FSkyLightSceneProxy* Proxy = ReflectionExtension.GetSkyLight())
 			{
 				FSkyLightSnapshot& Light = State.Light;
 				Light.BlendFraction = Proxy->BlendFraction;
@@ -407,16 +410,16 @@ FSkyLightRenderState FSkyLightTestWorld::ReadState(bool bUpdateScene) const
 				}
 			}
 
-			const FScene::FRealTimeSlicedReflectionCapture& Capture = RenderScene->RealTimeSlicedReflectionCapture;
+			const FRealTimeSlicedReflectionCapture& Capture = SkyLightSceneData.RealTimeSlicedReflectionCapture;
 			State.FirstFrameState = int32(Capture.FirstFrameState);
 			State.SliceState = Capture.State;
 			State.SliceSubStep = Capture.StateSubStep;
-			State.ReadyIndex = RenderScene->ConvolvedSkyRenderTargetReadyIndex;
-			State.bCanSample = RenderScene->CanSampleSkyLightRealTimeCaptureData();
-			State.ConvolvedTargetSize = RenderScene->ConvolvedSkyRenderTarget[0] ? RenderScene->ConvolvedSkyRenderTarget[0]->GetDesc().Extent.X : 0;
+			State.ReadyIndex = SkyLightSceneData.ConvolvedSkyRenderTargetReadyIndex;
+			State.bCanSample = ReflectionExtension.CanSampleSkyLightRealTimeCaptureData();
+			State.ConvolvedTargetSize = SkyLightSceneData.ConvolvedSkyRenderTarget[0] ? SkyLightSceneData.ConvolvedSkyRenderTarget[0]->GetDesc().Extent.X : 0;
 
-			State.bCachedShouldRenderSkylightInBasePass = RenderScene->bCachedShouldRenderSkylightInBasePass;
-			State.bCachedSkyLightRealTimeCapture = RenderScene->bCachedSkyLightRealTimeCapture;
+			State.bCachedShouldRenderSkylightInBasePass = ReflectionExtension.bCachedShouldRenderSkylightInBasePass;
+			State.bCachedSkyLightRealTimeCapture = ReflectionExtension.bCachedSkyLightRealTimeCapture;
 			{
 				UE::TScopeLock Lock(RenderScene->PathTracingInvalidationMutex);
 				State.PathTracingInvalidationCounter = RenderScene->PathTracingInvalidationCounter;
@@ -439,14 +442,15 @@ TArray<FVector4f> FSkyLightTestWorld::ReadSkyIrradianceBuffer() const
 	ENQUEUE_RENDER_COMMAND(SkyLightTestReadIrradiance)(
 		[RenderScene = Scene, &Result](FRHICommandListImmediate& RHICmdList)
 		{
-			if (!RenderScene->SkyIrradianceEnvironmentMap.IsValid())
+			const TRefCountPtr<FRDGPooledBuffer>& SkyIrradianceEnvironmentMap = RenderScene->GetExtension<FReflectionEnvironmentSceneExtension>().SkyLightSceneData.SkyIrradianceEnvironmentMap;
+			if (!SkyIrradianceEnvironmentMap.IsValid())
 			{
 				return;
 			}
 			const uint32 NumBytes = SKY_IRRADIANCE_ENVIRONMENT_MAP_VEC4_COUNT * sizeof(FVector4f);
 			FRHIGPUBufferReadback Readback(TEXT("SkyLightTest.IrradianceReadback"));
 			FRDGBuilder GraphBuilder(RHICmdList);
-			FRDGBuffer* Source = GraphBuilder.RegisterExternalBuffer(RenderScene->SkyIrradianceEnvironmentMap);
+			FRDGBuffer* Source = GraphBuilder.RegisterExternalBuffer(SkyIrradianceEnvironmentMap);
 			// AddEnqueueCopyPass needs a SourceCopy buffer; the scene buffer is not one.
 			FRDGBufferDesc CopyDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), SKY_IRRADIANCE_ENVIRONMENT_MAP_VEC4_COUNT);
 			CopyDesc.Usage |= EBufferUsageFlags::SourceCopy;

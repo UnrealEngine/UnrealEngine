@@ -18,8 +18,6 @@ class FMobileAmbientLightingVolumeBakedTintsParameters;
 
 extern int32 GMobileUseClusteredDeferredShading;
 
-bool IsMobileSceneWithDynamicSkyLight(const FScene& Scene);
-
 void MobileDeferredRenderLocalLight(
 	FRHICommandList& RHICmdList,
 	const FScene& Scene,

@@ -12,6 +12,7 @@
 #include "ShaderParameters.h"
 #include "ShaderParameterStruct.h"
 #include "ScenePrivate.h"
+#include "HairStrandsSceneExtension.h"
 
 static int32 GHairVirtualVoxel_NumPixelPerVoxel = 1;
 static FAutoConsoleVariableRef CVarHairVirtualVoxel_NumPixelPerVoxel(TEXT("r.HairStrands.Voxelization.VoxelSizeInPixel"), GHairVirtualVoxel_NumPixelPerVoxel, TEXT("Target size of voxel size in pixels"), ECVF_RenderThreadSafe);
@@ -155,7 +156,8 @@ void CreateHairStrandsMacroGroups(
 	FHairStrandsViewData& OutHairStrandsViewData,
 	bool bBuildGPUAABB)
 {
-	const bool bHasHairStrandsElements = View.HairStrandsMeshElements.Num() != 0 || Scene->HairStrandsSceneData.RegisteredProxies.Num() != 0;
+	const FHairStrandsSceneExtension& HairStrandsExtension = Scene->GetExtension<FHairStrandsSceneExtension>();
+	const bool bHasHairStrandsElements = View.HairStrandsMeshElements.Num() != 0 || HairStrandsExtension.HasInstances();
 	if (!View.Family || !bHasHairStrandsElements || View.bIsReflectionCapture)
 	{
 		return;
@@ -264,7 +266,7 @@ void CreateHairStrandsMacroGroups(
 	// 2. Add all hair-strands instances which are non-visible in primary view(s) but visible in shadow view(s)
 	if (IsHairStrandsNonVisibleShadowCastingEnable())
 	{
-		for (FHairStrandsInstance* Instance : Scene->HairStrandsSceneData.RegisteredProxies)
+		for (FHairStrandsInstance* Instance : HairStrandsExtension.GetRegisteredProxies())
 		{
 			if (Instance && CullingResults.Is(View, *Instance, EHairInstanceVisibilityType::StrandsShadowView))
 			{
@@ -280,7 +282,8 @@ void CreateHairStrandsMacroGroups(
 	}
 	// Sanity check
 	check(MacroGroups.Num() <= FHairStrandsMacroGroupData::MaxMacroGroupCount);
-	check(Scene->HairStrandsSceneData.TransientResources);
+	FHairTransientResources* TransientResources = HairStrandsExtension.GetTransientResources();
+	check(TransientResources);
 
 	// Build hair macro group AABBB
 	FHairStrandsMacroGroupResources& MacroGroupResources = OutHairStrandsViewData.MacroGroupResources;
@@ -296,7 +299,7 @@ void CreateHairStrandsMacroGroups(
 		FRDGBufferUAVRef MacroGroupVoxelSizeBufferUAV = GraphBuilder.CreateUAV(MacroGroupResources.MacroGroupVoxelSizeBuffer, PF_R16F, ERDGUnorderedAccessViewFlags::SkipBarrier);
 		for (FHairStrandsMacroGroupData& MacroGroup : MacroGroups)
 		{				
-			AddHairMacroGroupAABBPass(GraphBuilder, View, *Scene->HairStrandsSceneData.TransientResources, MacroGroup, MacroGroupAABBBufferUAV, MacroGroupVoxelSizeBufferUAV);
+			AddHairMacroGroupAABBPass(GraphBuilder, View, *TransientResources, MacroGroup, MacroGroupAABBBufferUAV, MacroGroupVoxelSizeBufferUAV);
 		}
 		MacroGroupResources.MacroGroupCount = MacroGroups.Num();
 	}

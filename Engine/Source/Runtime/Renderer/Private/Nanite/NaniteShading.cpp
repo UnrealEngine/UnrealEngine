@@ -72,6 +72,7 @@
 #include "SceneInterface.h"
 #include "SceneManagement.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "SceneRendering.h"
 #include "SceneTextures.h"
 #include "SceneTexturesConfig.h"
@@ -1840,7 +1841,8 @@ FNaniteShadingPassParameters CreateNaniteShadingPassParams(
 	
 	// Skip base pass skylight if Lumen GI is enabled, as Lumen handles the skylight.
 	const FScene* Scene = View.Family->Scene ? View.Family->Scene->GetRenderScene() : nullptr;
-	const bool bShouldRenderSkylightInBasePass = Scene ? Scene->ShouldRenderSkylightInBasePass(/*bIsTranslucent*/false) : true;
+	const bool bIsTranslucent = false;
+	const bool bShouldRenderSkylightInBasePass = Scene ? Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ShouldRenderSkylightInBasePass(bIsTranslucent) : true;
 	const bool bLumenGIEnabled = SceneRenderer.IsLumenGIEnabled(View);
 	const bool bEnableSkylight = bShouldRenderSkylightInBasePass && !bLumenGIEnabled;
 	

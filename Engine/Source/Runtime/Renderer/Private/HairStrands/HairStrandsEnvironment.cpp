@@ -17,6 +17,7 @@
 #include "HairStrandsRendering.h"
 #include "ReflectionEnvironment.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "VolumetricLightmapSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "RenderGraphEvent.h"
@@ -345,7 +346,9 @@ static void AddHairStrandsEnvironmentLightingPassPS(
 	}
 
 	// The specular sky light contribution is also needed by RT Reflections as a fallback.
-	const bool bSkyLight = Scene->SkyLight && !Scene->SkyLight->bHasStaticLighting;
+	const FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
+	const FSkyLightSceneProxy* SkyLight = ReflectionExtension.GetSkyLight();
+	const bool bSkyLight = SkyLight && !SkyLight->bHasStaticLighting;
 
 	const bool bDynamicSkyLight = ShouldRenderDeferredDynamicSkyLight(Scene, *View.Family);
 	const bool bReflectionEnv = ShouldDoReflectionEnvironment(Scene, *View.Family);
@@ -377,7 +380,8 @@ static void AddHairStrandsEnvironmentLightingPassPS(
 	ParametersPS->RWHairVolumetricScattering = GetHairStrandsVolumetricScatteringUAV(GraphBuilder, View);
 	ParametersPS->bDynamicSkyLight = bDynamicSkyLight ? 1 : 0;
 	ParametersPS->bHasStaticLighting = bHasStaticLighting ? 1 : 0;
-	ParametersPS->SkyDiffuseLighting = GetSkyDiffuseLightingParameters(Scene->SkyLight, 1.0f /*DynamicBentNormalAO*/);
+	const float DynamicBentNormalAO = 1.0f;
+	ParametersPS->SkyDiffuseLighting = ReflectionExtension.GetSkyDiffuseLightingParameters(DynamicBentNormalAO);
 	ParametersPS->HairDistanceThreshold = FMath::Max(GHairStrandsSkyLightingDistanceThreshold, 1.f);
 	ParametersPS->bHairUseViewHairCount = VisibilityData.ViewHairCountTexture && GHairStrandsSkyLightingUseHairCountTexture ? 1 : 0;
 	ParametersPS->MultipleScatterSampleCount = FMath::Max(uint32(GHairStrandsSkyLightingSampleCount), 1u);

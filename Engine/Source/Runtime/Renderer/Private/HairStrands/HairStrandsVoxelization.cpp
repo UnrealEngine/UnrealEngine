@@ -17,6 +17,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "SceneViewState.h"
 #include "HairStrandsTestHooks.h"
+#include "HairStrandsSceneExtension.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 UE::HairStrands::Test::FVoxelAllocationCapture UE::HairStrands::Test::GVoxelAllocationCapture;
@@ -1361,7 +1362,8 @@ void VoxelizeHairStrands(
 	FHairStrandsMacroGroupDatas& MacroGroupDatas = View.HairStrandsViewData.MacroGroupDatas;
 	FHairStrandsVoxelResources& VirtualVoxelResources = View.HairStrandsViewData.VirtualVoxelResources;
 	FHairStrandsMacroGroupResources& MacroGroupResources = View.HairStrandsViewData.MacroGroupResources;
-	FHairTransientResources* TransientResources = Scene->HairStrandsSceneData.TransientResources;
+	const FHairStrandsSceneExtension& HairStrandsExtension = Scene->GetExtension<FHairStrandsSceneExtension>();
+	FHairTransientResources* TransientResources = HairStrandsExtension.GetTransientResources();
 
 	// Simple early out to check if voxelization is needed
 	if (!IsHairStrandsVoxelizationEnable(View.GetShaderPlatform()) || MacroGroupDatas.Num() == 0)
@@ -1395,7 +1397,7 @@ void VoxelizeHairStrands(
 	// Gather all instances which needs to be voxelized
 	uint32 TotalInstanceCount = 0;
 	TArray<FInstanceData> InstanceDatas;
-	InstanceDatas.Reserve(Scene->HairStrandsSceneData.RegisteredProxies.Num());
+	InstanceDatas.Reserve(HairStrandsExtension.GetRegisteredProxies().Num());
 	TArray<uint32> ValidMacroGroupIDs;
 	ValidMacroGroupIDs.Reserve(MacroGroupDatas.Num());
 	TArray<FUintVector2> MacroGroupInstanceOffsetAndCount;

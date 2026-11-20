@@ -24,6 +24,7 @@
 #include "Substrate/Substrate.h"
 #include "VirtualShadowMaps/VirtualShadowMapProjection.h"
 #include "HairStrands/HairStrandsData.h"
+#include "HairStrands/HairStrandsSceneExtension.h"
 #include "AnisotropyRendering.h"
 #include "Engine/SubsurfaceProfile.h"
 #include "Shadows/ShadowSceneRenderer.h"
@@ -1960,6 +1961,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 
 		// The shadow scene renderer is not optional in the deferred renderer
 		FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
+		FHairStrandsSceneRenderer& HairStrandsRenderer = GetSceneExtensionRenderer<FHairStrandsSceneRenderer>();
 
 		if(ViewFamily.EngineShowFlags.DirectLighting)
 		{
@@ -2066,9 +2068,10 @@ void FDeferredShadingSceneRenderer::RenderLights(
 						{
 							const FSortedLightSceneInfo& SortedLightInfo = SortedLights[LightIndex];
 							const FLightSceneInfo* LightSceneInfo = SortedLightInfo.LightSceneInfo;
-							RenderLightForHair(GraphBuilder, View, SceneTextures, LightSceneInfo,
+							const bool bForwardRendering = false;
+							HairStrandsRenderer.RenderLight(GraphBuilder, View, SceneTextures, LightSceneInfo,
 								NullScreenShadowMaskSubPixelTexture, LightingChannelsTexture, DummyTransmittanceMaskData,
-								false /*bForwardRendering*/, SortedLightInfo.bIsCompatibleWithLightFunctionAtlas);
+								bForwardRendering, SortedLightInfo.bIsCompatibleWithLightFunctionAtlas);
 						}
 					}
 				}
@@ -2790,10 +2793,11 @@ void FDeferredShadingSceneRenderer::RenderLights(
 
 							// Note: ideally the light should still be evaluated for hair when not casting shadow, but for preserving the old behavior, and not adding 
 							// any perf. regression, we disable this light for hair rendering 
-							RenderLightForHair(
+							const bool bForwardRendering = false;
+							HairStrandsRenderer.RenderLight(
 								GraphBuilder, View, SceneTextures, &LightSceneInfo,
 								VirtualShadowMapId != INDEX_NONE ? nullptr : HairShadowMask, LightingChannelsTexture, TransmittanceMaskData, 
-								false /*bForwardRendering*/, SortedLightInfo.bIsCompatibleWithLightFunctionAtlas,
+								bForwardRendering, SortedLightInfo.bIsCompatibleWithLightFunctionAtlas,
 								VirtualShadowMapArray.GetUniformBuffer(ViewIndex), ShadowSceneRenderer.VirtualShadowMapMaskBitsHairStrands, VirtualShadowMapId);
 						}
 					}
@@ -3736,7 +3740,7 @@ void SetupLightForHairGraphicsPSOState(FGraphicsPipelineStateInitializer& Graphi
 	GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 }
 
-void FDeferredShadingSceneRenderer::RenderLightForHair(
+void FHairStrandsSceneRenderer::RenderLight(
 	FRDGBuilder& GraphBuilder,
 	FViewInfo& View,
 	const FMinimalSceneTextures& SceneTextures,
@@ -3774,7 +3778,7 @@ void FDeferredShadingSceneRenderer::RenderLightForHair(
 	// PS - General parameters
 	PassParameters->PS = GetDeferredLightPSParameters(
 		GraphBuilder,
-		Scene,
+		&Scene,
 		View,
 		LightSceneInfo,
 		SceneTextures.Color.Target,
@@ -3847,7 +3851,7 @@ void FDeferredShadingSceneRenderer::RenderLightForHair(
 		RDG_EVENT_NAME("StandardDeferredLighting_Hair"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[this, VertexShader, PixelShader, PermutationVector, &View, PassParameters, SampleLightingViewportResolution](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[VertexShader, PixelShader, PermutationVector, &View, PassParameters, SampleLightingViewportResolution](FRDGAsyncTask, FRHICommandList& RHICmdList)
 	{
 		RHICmdList.SetViewport(0, 0, 0.0f, SampleLightingViewportResolution.X, SampleLightingViewportResolution.Y, 1.0f);
 
@@ -3878,7 +3882,7 @@ void FDeferredShadingSceneRenderer::RenderLightForHair(
 }
 
 // Forward lighting version for hair
-void FDeferredShadingSceneRenderer::RenderLightsForHair(
+void FHairStrandsSceneRenderer::RenderLights(
 	FRDGBuilder& GraphBuilder,
 	const FMinimalSceneTextures& SceneTextures,
 	const FSortedLightSetSceneInfo& SortedLightSet,
@@ -3889,7 +3893,7 @@ void FDeferredShadingSceneRenderer::RenderLightsForHair(
 	const int32 UnbatchedLightStart = SortedLightSet.UnbatchedLightStart;
 	const int32 SimpleLightsEnd = SortedLightSet.SimpleLightsEnd;
 
-	if (ViewFamily.EngineShowFlags.DirectLighting)
+	if (ViewFamily->EngineShowFlags.DirectLighting)
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "DirectLighting");
 
@@ -3916,7 +3920,8 @@ void FDeferredShadingSceneRenderer::RenderLightsForHair(
 						TransmittanceMaskData = RenderHairStrandsTransmittanceMask(GraphBuilder, View, ViewIndex, &LightSceneInfo, true, ScreenShadowMaskSubPixelTexture);
 					}
 
-					RenderLightForHair(
+					const bool bForwardRendering = true;
+					RenderLight(
 						GraphBuilder,
 						View,
 						SceneTextures,
@@ -3924,7 +3929,7 @@ void FDeferredShadingSceneRenderer::RenderLightsForHair(
 						ScreenShadowMaskSubPixelTexture,
 						LightingChannelsTexture,
 						TransmittanceMaskData,
-						true /*bForwardRendering*/,
+						bForwardRendering,
 						SortedLightInfo.bIsCompatibleWithLightFunctionAtlas);
 				}
 			}

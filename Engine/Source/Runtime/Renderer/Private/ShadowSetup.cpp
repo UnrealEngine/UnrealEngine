@@ -28,6 +28,7 @@
 #include "GlobalRenderResources.h"
 #include "GPUScene.h"
 #include "HairStrands/HairStrandsData.h"
+#include "HairStrands/HairStrandsSceneExtension.h"
 #include "HAL/IConsoleManager.h"
 #include "HeterogeneousVolumes/HeterogeneousVolumes.h"
 #include "InstanceCulling/InstanceCullingContext.h"
@@ -5423,7 +5424,7 @@ void FSceneRenderer::InitProjectedShadowVisibility(FDynamicShadowsTaskData& Task
 	SCOPE_CYCLE_COUNTER(STAT_InitProjectedShadowVisibility);
 	int32 NumBufferedFrames = FOcclusionQueryHelpers::GetNumBufferedFrames(FeatureLevel);
 
-	const bool bHairStrands = HairStrands::HasHairInstanceInScene(*Scene);
+	const bool bHairStrands = Scene->GetExtension<FHairStrandsSceneExtension>().HasInstances();
 
 	// Initialize the views' ProjectedShadowVisibilityMaps and remove shadows without subjects.
 	auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
@@ -7411,7 +7412,7 @@ void FSceneRenderer::CreateDynamicShadows(FDynamicShadowsTaskData& TaskData)
 	GetSceneExtensionsRenderers().GetRenderer<FLODHierarchySceneExtensionRenderer>().FlushCachedShadowMaps();
 
 	const bool bMobile = FeatureLevel < ERHIFeatureLevel::SM5;
-	const bool bHairStrands = HairStrands::HasHairInstanceInScene(*Scene);
+	const bool bHairStrands = Scene->GetExtension<FHairStrandsSceneExtension>().HasInstances();
 	const FDirectionalLightSceneExtension& DirectionalLightExtension = Scene->GetExtension<FDirectionalLightSceneExtension>();
 	FCSMSceneExtension& CSMExtension = Scene->GetExtension<FCSMSceneExtension>();
 

@@ -2,9 +2,11 @@
 
 #include "FogRendering.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "VolumetricFog.h"
 #include "DeferredShadingRenderer.h"
 #include "LightSceneProxy.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "DirectionalLightSceneExtension.h"
 #include "Engine/TextureCube.h"
 #include "PipelineStateCache.h"
@@ -100,43 +102,31 @@ static void SetupDummyExponentialHeightFogUniformParameters(FFogUniformParameter
 // Returns the sky light texture to use in when sky light is present, height fog is present and all that data is there ready.
 static FTextureRHIRef IsSkyLightCaptureAffectsHeightFogTextureEnabled(const FViewInfo& View)
 {
-	FTextureRHIRef SkyLightTextureResource = nullptr;
-
 	const FScene* Scene = View.Family->Scene ? View.Family->Scene->GetRenderScene() : nullptr;
-	if (Scene && Scene->HasAnyExponentialHeightFog())
+	if (!Scene)
 	{
-		const FExponentialHeightFogSceneInfo& HFog = Scene->ExponentialFogs[0];
-
-		const bool bApplySkyLight = View.Family->EngineShowFlags.SkyLighting;
-		if (bApplySkyLight && Scene && Scene->SkyLight 
-			&& SupportsSkyLightCaptureAffectsHeightFogInScattering(View.GetShaderPlatform())
-			&& HFog.SkyLightCaptureAffectsHeightFogStrength > 0.0f )
-		{
-			if ((Scene->SkyLight->ProcessedTexture || Scene->CanSampleSkyLightRealTimeCaptureData())
-				&& bApplySkyLight)
-			{
-				const FSkyLightSceneProxy& SkyLight = *Scene->SkyLight;
-
-				if (Scene->CanSampleSkyLightRealTimeCaptureData())
-				{
-					// Cannot blend with this capture mode as of today.
-					SkyLightTextureResource = Scene->ConvolvedSkyRenderTarget[Scene->ConvolvedSkyRenderTargetReadyIndex]->GetRHI();
-				}
-				else if (SkyLight.ProcessedTexture)
-				{
-					SkyLightTextureResource = SkyLight.ProcessedTexture->TextureRHI;
-				}
-			}
-		}
+		return nullptr;
 	}
-	return SkyLightTextureResource;
+
+	const FExponentialHeightFogSceneInfo* HFog = Scene->GetExtension<FHeightFogSceneExtension>().GetPrimary();
+	const bool bSkyLightAffectsHeightFog = HFog
+		&& View.Family->EngineShowFlags.SkyLighting
+		&& SupportsSkyLightCaptureAffectsHeightFogInScattering(View.GetShaderPlatform())
+		&& HFog->SkyLightCaptureAffectsHeightFogStrength > 0.0f;
+	if (!bSkyLightAffectsHeightFog)
+	{
+		return nullptr;
+	}
+
+	return Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyLightCubemapRHI();
 }
 
 void SetupFogUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FFogUniformParameters& OutParameters, bool bForRealtimeSkyCapture)
 {
 	// Exponential Height Fog
 	const FScene* Scene = View.Family->Scene ? View.Family->Scene->GetRenderScene() : nullptr;
-	if (bForRealtimeSkyCapture && Scene && Scene->HasAnyExponentialHeightFog() && !Scene->ExponentialFogs[0].bVisibleInRealTimeSkyCaptures)
+	const FHeightFogSceneExtension* HeightFogExtension = Scene ? &Scene->GetExtension<FHeightFogSceneExtension>() : nullptr;
+	if (bForRealtimeSkyCapture && HeightFogExtension && HeightFogExtension->IsHiddenInRealTimeSkyCaptures())
 	{
 		// If Height Fog is hidden in Real Time Sky capture then setup the FogData with dummy values.
 		SetupDummyExponentialHeightFogUniformParameters(OutParameters);
@@ -150,7 +140,7 @@ void SetupFogUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View,
 		FTextureRHIRef SkyLightTextureResource = IsSkyLightCaptureAffectsHeightFogTextureEnabled(View);
 		if (Scene && SkyLightTextureResource != nullptr)
 		{
-			const FExponentialHeightFogSceneInfo& HFog = Scene->ExponentialFogs[0];
+			const FExponentialHeightFogSceneInfo& HFog = *HeightFogExtension->GetPrimary();
 
 			OutParameters.SkyLightCaptureAffectsHeightFogStrength = HFog.SkyLightCaptureAffectsHeightFogStrength;
 			OutParameters.SkyLightCaptureAffectsHeightFogRoughness = HFog.SkyLightCaptureAffectsHeightFogRoughness;
@@ -225,9 +215,9 @@ void SetupFogUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View,
 	OutParameters.FSSSSceneColorScatteringAmountPower	= 1.0f;
 	OutParameters.FSSSSpreadScale						= 0.0f;
 	OutParameters.FSSSBlurControl						= 0.0f;
-	if(Scene && Scene->HasAnyExponentialHeightFog())
+	if(HeightFogExtension && HeightFogExtension->HasAny())
 	{
-		const FExponentialHeightFogSceneInfo& HFog = Scene->ExponentialFogs[0];
+		const FExponentialHeightFogSceneInfo& HFog = *HeightFogExtension->GetPrimary();
 		OutParameters.EnableFSSS							= !HFog.bEnableFSSS ? 0.0f : 1.0f;
 		OutParameters.FSSSSceneColorScatteringAmountScale	= !HFog.bEnableFSSS ? 0.0f : HFog.FSSSSceneColorScatteringAmountScale;
 		OutParameters.FSSSSceneColorScatteringAmountPower	= !HFog.bEnableFSSS ? 1.0f : HFog.FSSSSceneColorScatteringAmountPower;
@@ -271,6 +261,7 @@ class FVolumetricFogFilteringQuality : SHADER_PERMUTATION_INT("PERMUTATION_VOLUM
 
 BEGIN_SHADER_PARAMETER_STRUCT(FExpFogCommonParameters, )
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFogUniformParameters, FogUniformBuffer)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLocalFogVolumeUniformParameters, LFV)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, OcclusionTexture)
@@ -371,11 +362,92 @@ public:
 /** Vertex declaration for the light function fullscreen 2D quad. */
 TGlobalResource<FFogVertexDeclaration> GFogVertexDeclaration;
 
-void FSceneRenderer::InitFogConstants()
+IMPLEMENT_SCENE_EXTENSION(FHeightFogSceneExtension);
+
+ISceneExtensionRenderer* FHeightFogSceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
+{
+	if (!InSceneRenderer.AsSceneRenderer())
+	{
+		return nullptr;
+	}
+
+	return new FHeightFogSceneRenderer(InSceneRenderer);
+}
+
+void FHeightFogSceneExtension::Add(uint64 Id, const FExponentialHeightFogDynamicState& State)
+{
+	FExponentialHeightFogSceneInfo HeightFogSceneInfo(Id, State);
+	ENQUEUE_RENDER_COMMAND(FAddFogCommand)(
+		[this, HeightFogSceneInfo] (FRHICommandListBase&)
+		{
+			// Create a FExponentialHeightFogSceneInfo for the component in the scene's fog array.
+			new(ExponentialFogs) FExponentialHeightFogSceneInfo(HeightFogSceneInfo);
+			Scene.InvalidatePathTracedOutput();
+		});
+}
+
+void FHeightFogSceneExtension::Remove(uint64 Id)
+{
+	ENQUEUE_RENDER_COMMAND(FRemoveFogCommand)(
+		[this, Id] (FRHICommandListBase&)
+		{
+			// Remove the given component's FExponentialHeightFogSceneInfo from the scene's fog array.
+			for(int32 FogIndex = 0;FogIndex < ExponentialFogs.Num();FogIndex++)
+			{
+				if(ExponentialFogs[FogIndex].Id == Id)
+				{
+					ExponentialFogs.RemoveAt(FogIndex);
+					Scene.InvalidatePathTracedOutput();
+					break;
+				}
+			}
+		});
+}
+
+void FHeightFogSceneExtension::ApplyWorldOffset(const FVector& InOffset)
+{
+	for (FExponentialHeightFogSceneInfo& FogInfo : ExponentialFogs)
+	{
+		for (FExponentialHeightFogSceneInfo::FExponentialHeightFogSceneData& FogData : FogInfo.FogData)
+		{
+			FogData.Height += InOffset.Z;
+		}
+	}
+}
+
+bool FHeightFogSceneExtension::ShouldRender() const
+{
+	return HasAny()
+		// Fog must be done in the base pass for MSAA to work
+		&& !IsForwardShadingEnabled(Scene.GetShaderPlatform());
+}
+
+void FScene::AddExponentialHeightFog(uint64 Id, const FExponentialHeightFogDynamicState& State)
+{
+	GetExtension<FHeightFogSceneExtension>().Add(Id, State);
+}
+
+void FScene::RemoveExponentialHeightFog(uint64 Id)
+{
+	GetExtension<FHeightFogSceneExtension>().Remove(Id);
+}
+
+bool FScene::HasAnyExponentialHeightFog() const
+{
+	return GetExtension<FHeightFogSceneExtension>().HasAny();
+}
+
+FHeightFogSceneRenderer::FHeightFogSceneRenderer(FSceneRendererBase& InSceneRenderer)
+	: ISceneExtensionRenderer(InSceneRenderer)
+{
+}
+
+void FHeightFogSceneRenderer::InitFogConstants()
 {
 	const bool bExpFogMatchesVolumetricFog = DoesProjectSupportExpFogMatchesVolumetricFog();
-	const FSkyAtmosphereSceneExtension& SkyAtmosphereExtension = Scene->GetExtension<FSkyAtmosphereSceneExtension>();
-	const FDirectionalLightSceneExtension& DirectionalLightExtension = Scene->GetExtension<FDirectionalLightSceneExtension>();
+	const FSkyAtmosphereSceneExtension& SkyAtmosphereExtension = Scene.GetExtension<FSkyAtmosphereSceneExtension>();
+	const FDirectionalLightSceneExtension& DirectionalLightExtension = Scene.GetExtension<FDirectionalLightSceneExtension>();
+	const FHeightFogSceneExtension& HeightFogExtension = Scene.GetExtension<FHeightFogSceneExtension>();
 
 	for(int32 ViewIndex = 0;ViewIndex < Views.Num();ViewIndex++)
 	{
@@ -384,9 +456,9 @@ void FSceneRenderer::InitFogConstants()
 		// set fog consts based on height fog components
 		if(ShouldRenderFog(*View.Family))
 		{
-			if (Scene->ExponentialFogs.Num() > 0)
+			if (HeightFogExtension.HasAny())
 			{
-				const FExponentialHeightFogSceneInfo& FogInfo = Scene->ExponentialFogs[0];
+				const FExponentialHeightFogSceneInfo& FogInfo = *HeightFogExtension.GetPrimary();
 				float CollapsedFogParameter[FExponentialHeightFogSceneInfo::NumFogs];
 				float MaxObserverHeightDifference = 65536.0f;
 				float MaxObserverHeight = FLT_MAX;
@@ -495,6 +567,7 @@ static void CreateDefaultCommonFogPassParameters(
 	extern int32 GVolumetricFogGridPixelSize;
 
 	OutFogCommon.ViewUniformBuffer = GetShaderBinding(View.ViewUniformBuffer);
+	OutFogCommon.Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 	OutFogCommon.FogUniformBuffer = FogUniformBuffer;
 	OutFogCommon.LFV = View.LocalFogVolumeViewData.UniformBuffer;
 	OutFogCommon.OcclusionTexture = LightShaftOcclusionTexture != nullptr ? LightShaftOcclusionTexture : GSystemTextures.GetWhiteDummy(GraphBuilder);
@@ -538,14 +611,14 @@ static FFogPassParameters* CreateDefaultFogPassParameters(
 }
 
 static bool ShouldRenderFogForView(
-	const FScene* Scene,
+	const FHeightFogSceneExtension& HeightFogExtension,
 	const FViewInfo& View)
 {
 	const bool bViewIsReflectionCapture = View.bIsReflectionCapture;
 	bool bFogRendersInReflectionCapture = true;
-	if (Scene && Scene->HasAnyExponentialHeightFog())
+	if (const FExponentialHeightFogSceneInfo* PrimaryFog = HeightFogExtension.GetPrimary())
 	{
-		bFogRendersInReflectionCapture = Scene->ExponentialFogs[0].bVisibleInReflectionCaptures;
+		bFogRendersInReflectionCapture = PrimaryFog->bVisibleInReflectionCaptures;
 	}
 	return !bViewIsReflectionCapture || bFogRendersInReflectionCapture;
 }
@@ -664,7 +737,8 @@ void RenderFogOnClouds(
 	const bool bShouldRenderVolumetricFog,
 	const bool bUseVolumetricRenderTarget)
 {
-	if (Scene->ExponentialFogs.Num() > 0 && ShouldRenderFogForView(Scene, View))
+	const FHeightFogSceneExtension& HeightFogExtension = Scene->GetExtension<FHeightFogSceneExtension>();
+	if (HeightFogExtension.HasAny() && ShouldRenderFogForView(HeightFogExtension, View))
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, Fog, "ExponentialHeightFog on Clouds");
 		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
@@ -705,23 +779,25 @@ void RenderFogOnClouds(
 }
 }
 
-void FDeferredShadingSceneRenderer::RenderFog(
+void FHeightFogSceneRenderer::RenderFog(
 	FRDGBuilder& GraphBuilder,
 	const FMinimalSceneTextures& SceneTextures,
 	FRDGTextureRef LightShaftOcclusionTexture,
 	bool bFogComposeLocalFogVolumes)
 {
-	if (ShouldRenderDeferredFog(Scene))
+	const FHeightFogSceneExtension& HeightFogExtension = Scene.GetExtension<FHeightFogSceneExtension>();
+
+	if (HeightFogExtension.ShouldRender())
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, Fog, "ExponentialHeightFog");
 
-		const bool bShouldRenderVolumetricFog = ShouldRenderVolumetricFog();
+		const bool bShouldRenderVolumetricFog = ShouldRenderVolumetric();
 
 		for(int32 ViewIndex = 0;ViewIndex < Views.Num();ViewIndex++)
 		{
 			const FViewInfo& View = Views[ViewIndex];
 
-			const bool bShouldRenderFogForView = ShouldRenderFogForView(Scene, View);
+			const bool bShouldRenderFogForView = ShouldRenderFogForView(HeightFogExtension, View);
 			if (!bShouldRenderFogForView)
 			{
 				continue;
@@ -749,7 +825,7 @@ void FDeferredShadingSceneRenderer::RenderFog(
 	}
 }
 
-void FDeferredShadingSceneRenderer::RenderFogSeparateCompositionTextures(
+void FHeightFogSceneRenderer::RenderFogSeparateCompositionTextures(
 	FRDGBuilder& GraphBuilder,
 	FSceneTextures& SceneTextures,
 	TArray<FFogSeparateCompositionViewResources>& FogSeparateCompositionViewResources,
@@ -757,26 +833,28 @@ void FDeferredShadingSceneRenderer::RenderFogSeparateCompositionTextures(
 	bool bFogComposeLocalFogVolumes,
 	const bool bRenderSkyAtmosphereInLayer)
 {
-	if (ShouldRenderDeferredFog(Scene))
+	const EShaderPlatform ShaderPlatform = Scene.GetShaderPlatform();
+	const FHeightFogSceneExtension& HeightFogExtension = Scene.GetExtension<FHeightFogSceneExtension>();
+
+	if (HeightFogExtension.ShouldRender())
 	{
 		check(bFogComposeLocalFogVolumes == true);
 		check(SceneTextures.DitheredHalfResDepth);
 
-		const bool bShouldRenderVolumetricFog = ShouldRenderVolumetricFog();
-		const bool bSceneRequestsFSSS = SceneRequestsFSSS(Scene);
+		const bool bShouldRenderVolumetricFog = ShouldRenderVolumetric();
 
 		for(int32 ViewIndex = 0;ViewIndex < Views.Num();ViewIndex++)
 		{
 			const FViewInfo& View = Views[ViewIndex];
 
-			const bool bShouldRenderFogForView = ShouldRenderFogForView(Scene, View);
+			const bool bShouldRenderFogForView = ShouldRenderFogForView(HeightFogExtension, View);
 			if (!bShouldRenderFogForView)
 			{
 				continue;
 			}
 
 			FFogSeparateCompositionViewResources& FogSeparateCompositionViewResourcesIt = FogSeparateCompositionViewResources[ViewIndex];
-			FogSeparateCompositionAllocateResources(GraphBuilder, FogSeparateCompositionViewResourcesIt, View, Scene);
+			FogSeparateCompositionAllocateResources(GraphBuilder, FogSeparateCompositionViewResourcesIt, View, &Scene);
 			const FIntPoint FogViewExtent = FogSeparateCompositionViewResourcesIt.ViewRect.Size();
 
 			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, bShouldRenderFogForView && Views.Num() > 1, "View%d - %dx%d", ViewIndex, FogViewExtent.X, FogViewExtent.Y);
@@ -841,21 +919,22 @@ void FDeferredShadingSceneRenderer::RenderFogSeparateCompositionTextures(
 	}
 }
 
-void FDeferredShadingSceneRenderer::RenderFogScreenSpaceScatteringMipChain( // FSSS
+void FHeightFogSceneRenderer::RenderFogScreenSpaceScatteringMipChain( // FSSS
 	FRDGBuilder& GraphBuilder,
 	FSceneTextures& SceneTextures,
 	TArray<FFogSeparateCompositionViewResources>& FogSeparateCompositionViewResources)
 {
-	if (ShouldRenderDeferredFog(Scene))
+	const FHeightFogSceneExtension& HeightFogExtension = Scene.GetExtension<FHeightFogSceneExtension>();
+
+	if (HeightFogExtension.ShouldRender())
 	{
-		const bool bShouldRenderVolumetricFog = ShouldRenderVolumetricFog();
-		const bool bSceneRequestsFSSS = SceneRequestsFSSS(Scene);
+		const bool bSceneRequestsFSSS = HeightFogExtension.ShouldRenderScreenSpaceScattering();
 
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{
 			const FViewInfo& View = Views[ViewIndex];
 
-			const bool bShouldRenderFogForView = ShouldRenderFogForView(Scene, View);
+			const bool bShouldRenderFogForView = ShouldRenderFogForView(HeightFogExtension, View);
 			if (!bShouldRenderFogForView)
 			{
 				continue;
@@ -898,7 +977,7 @@ void FDeferredShadingSceneRenderer::RenderFogScreenSpaceScatteringMipChain( // F
 			if (bSceneRequestsFSSS && FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0)
 			{
 				// Now generate the blur mip chain.
-				const FExponentialHeightFogSceneInfo& HFog = Scene->ExponentialFogs[0];
+				const FExponentialHeightFogSceneInfo& HFog = *HeightFogExtension.GetPrimary();
 				FFogSSSBlurMipChainParameters BlurMipChainParameters;
 				BlurMipChainParameters.TextureWithMipChain = FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0;
 				BlurMipChainParameters.UpsampleBlurFactor = HFog.FSSSBlurControl;
@@ -911,25 +990,27 @@ void FDeferredShadingSceneRenderer::RenderFogScreenSpaceScatteringMipChain( // F
 	}
 }
 
-void FDeferredShadingSceneRenderer::RenderUnderWaterFog(
+void FHeightFogSceneRenderer::RenderUnderWaterFog(
 	FRDGBuilder& GraphBuilder,
 	const FSceneWithoutWaterTextures& SceneWithoutWaterTextures,
 	TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTexturesWithDepth)
 {
-	if (ShouldRenderDeferredFog(Scene))
+	const FHeightFogSceneExtension& HeightFogExtension = Scene.GetExtension<FHeightFogSceneExtension>();
+
+	if (HeightFogExtension.ShouldRender())
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, Fog, "SLW::ExponentialHeightFog");
 
 		FRDGTextureRef WaterDepthTexture = SceneWithoutWaterTextures.DepthTexture;
 		check(WaterDepthTexture);
 
-		const bool bShouldRenderVolumetricFog = ShouldRenderVolumetricFog();
+		const bool bShouldRenderVolumetricFog = ShouldRenderVolumetric();
 
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{
 			const FViewInfo& View = Views[ViewIndex];
 
-			const bool bShouldRenderFogForView = ShouldRenderFogForView(Scene, View);
+			const bool bShouldRenderFogForView = ShouldRenderFogForView(HeightFogExtension, View);
 			if (!bShouldRenderFogForView)
 			{
 				continue;
@@ -955,7 +1036,7 @@ void FDeferredShadingSceneRenderer::RenderUnderWaterFog(
 				PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneWithoutWaterTextures.ColorTexture, ERenderTargetLoadAction::ELoad);
 				// No depth/stencil bound so depth bound clip will not work. If we enable this at some point, we will have to check LocalFogVolume to disable depth bound. Or have a start depth for it.
 
-				const bool bFogComposeLocalFogVolumes = ShouldRenderLocalFogVolume(Scene, ViewFamily); // Always render LFV as part of underwater fog, if present, to see them through the water.
+				const bool bFogComposeLocalFogVolumes = ShouldRenderLocalFogVolume(&Scene, *ViewFamily); // Always render LFV as part of underwater fog, if present, to see them through the water.
 				GraphBuilder.AddPass(RDG_EVENT_NAME("FogBehindWater"), PassParameters, ERDGPassFlags::Raster, [this, &View, SceneWithoutWaterView, PassParameters, bShouldRenderVolumetricFog, bFogComposeLocalFogVolumes](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
 					RenderViewFog(RHICmdList, View, SceneWithoutWaterView.ViewRect, PassParameters, bShouldRenderVolumetricFog, bFogComposeLocalFogVolumes);
@@ -975,13 +1056,6 @@ bool ShouldRenderFog(const FSceneViewFamily& Family)
 		&& CVarFog.GetValueOnRenderThread() == 1
 		&& !EngineShowFlags.StationaryLightOverlap 
 		&& !EngineShowFlags.LightMapDensity;
-}
-
-bool ShouldRenderDeferredFog(const FScene* Scene)
-{
-	return Scene && Scene->ExponentialFogs.Num() > 0
-		// Fog must be done in the base pass for MSAA to work
-		&& !IsForwardShadingEnabled(Scene->GetShaderPlatform());
 }
 
 float GetFogDefaultStartDistance()

@@ -52,6 +52,7 @@
 #include "RHIUtilities.h"
 #include "SceneInterface.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "SceneProxies/SkyAtmosphereSceneProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneRendering.h"
@@ -1862,11 +1863,12 @@ void FSkyAtmosphereSceneRenderer::RenderSkyAtmosphereLookUpTables(FRDGBuilder& G
 	const float CloudShadowOnAtmosphereStrength0 = AtmosphereLight0Proxy ? AtmosphereLight0Proxy->GetCloudShadowOnAtmosphereStrength() : 0.0f;
 	const float CloudShadowOnAtmosphereStrength1 = AtmosphereLight1Proxy ? AtmosphereLight1Proxy->GetCloudShadowOnAtmosphereStrength() : 0.0f;
 
+	const FSkyLightSceneProxy* SceneSkyLight = Scene.GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyLight();
 	// SkyViewLUT texture is required if there are any sky dome material that could potentially sample it.
 	// This texture is sampled on skydome mesh with a sky material when rendered into a cubemap real time capture.
-	const bool bRealTimeReflectionCaptureSkyAtmosphereViewLutTexture = Views.Num() > 0 && Scene.SkyLight && Scene.SkyLight->bRealTimeCaptureEnabled;
+	const bool bRealTimeReflectionCaptureSkyAtmosphereViewLutTexture = Views.Num() > 0 && SceneSkyLight && SceneSkyLight->bRealTimeCaptureEnabled;
 	// CameraAP volume is required if there is a skydome or a volumetric cloud component rendered in a cubemap real time capture.
-	const bool bRealTimeReflectionCapture360APLutTexture = Views.Num() > 0 && Scene.SkyLight && Scene.SkyLight->bRealTimeCaptureEnabled && (Views[0].bSceneHasSkyMaterial || Scene.GetExtension<FVolumetricCloudSceneExtension>().HasVolumetricCloud());
+	const bool bRealTimeReflectionCapture360APLutTexture = Views.Num() > 0 && SceneSkyLight && SceneSkyLight->bRealTimeCaptureEnabled && (Views[0].bSceneHasSkyMaterial || Scene.GetExtension<FVolumetricCloudSceneExtension>().HasVolumetricCloud());
 	if (bRealTimeReflectionCaptureSkyAtmosphereViewLutTexture || bRealTimeReflectionCapture360APLutTexture)
 	{
 		FViewInfo& ViewForReflection = Views[0];
@@ -1879,10 +1881,10 @@ void FSkyAtmosphereSceneRenderer::RenderSkyAtmosphereLookUpTables(FRDGBuilder& G
 		FMatrix44f SkyViewLutReferential;
 		FVector4f TempSkyPlanetData;
 		AtmosphereSetup.ComputeViewData(
-			Scene.SkyLight->CapturePosition, ViewForReflection.ViewMatrices.GetPreViewTranslation(), SkyViewLutReferentialForward, SkyViewLutReferentialRight,
+			SceneSkyLight->CapturePosition, ViewForReflection.ViewMatrices.GetPreViewTranslation(), SkyViewLutReferentialForward, SkyViewLutReferentialRight,
 			SkyCameraTranslatedWorldOrigin, TempSkyPlanetData, SkyViewLutReferential);
 
-		// Here, it would be convenient to create a new ViewUB using Scene->SkyLight->CapturePosition,
+		// Here, it would be convenient to create a new ViewUB using the sky light CapturePosition,
 		// while setting up correct view parameters such as SkyPlanetTranslatedWorldCenterAndViewHeight, SkyViewLutReferential, etc.
 		// But this is expenssive and can increase the cost of that function by 3 on low end platform.
 		// As an optimisation to avoid creating a new View UB, shaders will fetch from constants what they need.
@@ -1914,7 +1916,7 @@ void FSkyAtmosphereSceneRenderer::RenderSkyAtmosphereLookUpTables(FRDGBuilder& G
 			FVector4f WorldPlanetCenterAndViewHeight = FVector4f::Zero();
 			FMatrix44f WorldSkyViewLutReferential = FMatrix44f::Identity;	// ComputeViewData() only writes the 3x3 part
 			AtmosphereSetup.ComputeViewData(
-				Scene.SkyLight->CapturePosition, FVector::ZeroVector, SkyViewLutReferentialForward, SkyViewLutReferentialRight,
+				SceneSkyLight->CapturePosition, FVector::ZeroVector, SkyViewLutReferentialForward, SkyViewLutReferentialRight,
 				WorldCameraOrigin, WorldPlanetCenterAndViewHeight, WorldSkyViewLutReferential);
 			Key.Hash(WorldCameraOrigin);
 			Key.Hash(WorldPlanetCenterAndViewHeight);

@@ -502,12 +502,13 @@ void SetupMobileSkyReflectionUniformParameters(const FScene* Scene, FSkyLightSce
 	bool bSkyLightIsDynamic = false;
 	float Brightness = 0.f;
 	float BlendFraction = 0.f;
-	bool bIsRealTimeCapture = Scene && Scene->CanSampleSkyLightRealTimeCaptureData();
+	const FReflectionEnvironmentSceneExtension* ReflectionExtension = Scene ? &Scene->GetExtension<FReflectionEnvironmentSceneExtension>() : nullptr;
+	bool bIsRealTimeCapture = ReflectionExtension && ReflectionExtension->CanSampleSkyLightRealTimeCaptureData();
 
 	if (bIsRealTimeCapture)
 	{
 		bSkyLightIsDynamic			= SkyLight && !SkyLight->bHasStaticLighting && !SkyLight->bWantsStaticShadowing;
-		Parameters.Texture			= Scene->ConvolvedSkyRenderTarget[Scene->ConvolvedSkyRenderTargetReadyIndex]->GetRHI();
+		Parameters.Texture			= ReflectionExtension->GetSkyLightCubemapRHI();
 		Parameters.TextureSampler	= TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	}
 	else

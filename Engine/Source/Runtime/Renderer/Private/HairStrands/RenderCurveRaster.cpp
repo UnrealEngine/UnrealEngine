@@ -4,6 +4,7 @@
 #include "ScenePrivate.h"
 #include "RenderGraphUtils.h"
 #include "RenderCurveSceneExtension.h"
+#include "HairStrandsSceneExtension.h"
 
 DECLARE_GPU_STAT(CurveRasterPipeline);
 
@@ -603,43 +604,6 @@ void AddRenderCurveRasterPipeline(
 	auto ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
 
 	FRenderCurveMemoryTracker MemoryTracker;
-
-	// Segment LUT generation
-	// This LUT translate a segment (defined by its two points) into a 8x8 bitmask (stored as 2uints)
-	// Disable as we don't use it yet.
-	#if 0
-	FRDGTextureRef SegmentLUT = nullptr;
-	if (Scene->HairStrandsSceneData.SegmentLUT == nullptr)
-	{
-		const uint32 Res = FRenderCurveSegmentLUTCS::GetRasterResolution();
-
-		SegmentLUT = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(Res*Res, Res*Res), PF_R32G32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("RenderCurve.SegmentLUT"));
-		FRDGTextureUAVRef RWSegmentLUT = GraphBuilder.CreateUAV(SegmentLUT);
-		AddClearUAVPass(GraphBuilder, RWSegmentLUT, 0u);
-		
-		FRenderCurveSegmentLUTCS::FPermutationDomain PermutationVector;
-		TShaderMapRef<FRenderCurveSegmentLUTCS> ComputeShader(ShaderMap, PermutationVector);
-
-		FRenderCurveSegmentLUTCS::FParameters* Parameters = GraphBuilder.AllocParameters<FRenderCurveSegmentLUTCS::FParameters>();
-		Parameters->RWSegmentLUT = RWSegmentLUT;
-		Parameters->RWDebugOutput = GraphBuilder.CreateUAV(SceneColorTexture);
-		Parameters->DebugOutputResolution = SceneColorTexture->Desc.Extent;
-		{
-			ShaderPrint::SetEnabled(true);
-			ShaderPrint::RequestSpaceForLines(1024 * 1024);
-			ShaderPrint::RequestSpaceForCharacters(4096 * 128);
-			ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, Parameters->ShaderPrintUniformBuffer);
-		}
-		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("RenderCurve::DebugDrawing"), ComputeShader, Parameters, FIntVector(Res, Res, 1));
-
-		GraphBuilder.QueueTextureExtraction(SegmentLUT, &Scene->HairStrandsSceneData.SegmentLUT, ERHIAccess::SRVMask);
-	}
-	else
-	{
-		SegmentLUT = GraphBuilder.RegisterExternalTexture(Scene->HairStrandsSceneData.SegmentLUT);
-	}
-	MemoryTracker.Add(SegmentLUT);
-	#endif
 
 	// Common parameters
 	FRenderCurveCommonParameters CommonParameters;

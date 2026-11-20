@@ -962,7 +962,7 @@ void LightScatteringCS(
 		float3 BrickTextureUVs = 0;
 
 #if ALLOW_STATIC_LIGHTING && !SHADING_PATH_MOBILE // Mobile does not support VLM
-		if (View.SkyLightVolumetricScatteringIntensity > 0 || StaticLightingScatteringIntensity > 0)
+		if (Scene.SkyLight.VolumetricScatteringIntensity > 0 || StaticLightingScatteringIntensity > 0)
 		{
 			BrickTextureUVs = ComputeVolumetricLightmapBrickTextureUVs(WorldPosition);
 		}
@@ -982,7 +982,7 @@ void LightScatteringCS(
 		// Skylight
 		IF_UBERSHADER (!bLumenGI)
 		{
-			if (View.SkyLightVolumetricScatteringIntensity > 0)
+			if (Scene.SkyLight.VolumetricScatteringIntensity > 0)
 			{
 				float3 SkyLighting;
 
@@ -1004,7 +1004,7 @@ void LightScatteringCS(
 				}
 
 				float SkyVisibility = ComputeSkyVisibility(TranslatedWorldPosition, BrickTextureUVs);
-				LightScattering += (SkyVisibility * View.SkyLightVolumetricScatteringIntensity) * SkyLighting;
+				LightScattering += (SkyVisibility * Scene.SkyLight.VolumetricScatteringIntensity) * SkyLighting;
 			}
 		}
 		#endif

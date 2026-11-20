@@ -654,8 +654,9 @@ static void RenderSkyLightToSky(
 	FMobileSkyLightToSkyPS::FParameters PassParameters;
 	PassParameters.View = GetShaderBinding(View.ViewUniformBuffer);
 
+	const FSkyLightSceneProxy* SkyLight = Scene.GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyLight();
 	float SkyPreExposureInv = 1.0f;
-	if (Scene.SkyLight->bRealTimeCaptureEnabled)
+	if (SkyLight->bRealTimeCaptureEnabled)
 	{
 		TConsoleVariableData<float>* PreExposureCVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.SkyLight.RealTimeReflectionCapture.PreExposure"));
 		if (PreExposureCVar)
@@ -663,7 +664,8 @@ static void RenderSkyLightToSky(
 			SkyPreExposureInv = FMath::Exp2(PreExposureCVar->GetValueOnRenderThread());
 		}
 	}
-	PassParameters.SkylightUnscaledColor = Scene.SkyLight->GetEffectiveLightColor() * SkyPreExposureInv;
+
+	PassParameters.SkylightUnscaledColor = SkyLight->GetEffectiveLightColor() * SkyPreExposureInv;
 
 	SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 	SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters);
@@ -681,12 +683,6 @@ static void RenderSkyLightToSky(
 		VertexShader);
 }
 
-// Skylights with static lighting already had their diffuse contribution baked into lightmaps
-bool IsMobileSceneWithDynamicSkyLight(const FScene& Scene)
-{
-	return Scene.SkyLight && (!Scene.SkyLight->bHasStaticLighting || !IsStaticLightingAllowed());
-}
-
 void RenderReflectionEnvironmentSkyLighting(
 	FRHICommandList& RHICmdList, 
 	const FScene& Scene, 
@@ -695,13 +691,14 @@ void RenderReflectionEnvironmentSkyLighting(
 	FRDGTextureRef DynamicBentNormalAOTexture,
 	const FMobileAmbientLightingVolumeBakedTintsParameters& AmbientLightingVolumeBakedTints)
 {
+	const FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene.GetExtension<FReflectionEnvironmentSceneExtension>();
 	// Skylights with static lighting already had their diffuse contribution baked into lightmaps
-	const bool bDynamicSkyLight = IsMobileSceneWithDynamicSkyLight(Scene);
+	const bool bDynamicSkyLight = ReflectionExtension.HasDynamicSkyLight();
 	// A static skylight still takes part in the reflection composite
-	const bool bSkyLight = Scene.SkyLight && (Scene.SkyLight->ProcessedTexture != nullptr || Scene.SkyLight->bRealTimeCaptureEnabled) && View.Family->EngineShowFlags.SkyLighting;
+	const bool bSkyLight = ReflectionExtension.HasSkyLightWithCubemapSource() && View.Family->EngineShowFlags.SkyLighting;
 	const bool bEnableDynamicSkyLight = bSkyLight && bDynamicSkyLight;
 	const bool bClustredReflection = (View.NumBoxReflectionCaptures + View.NumSphereReflectionCaptures) > 0;
-	const bool bPlanarReflection = Scene.GetExtension<FReflectionEnvironmentSceneExtension>().GetForwardPassGlobalPlanarReflection() != nullptr;
+	const bool bPlanarReflection = ReflectionExtension.GetForwardPassGlobalPlanarReflection() != nullptr;
 	if (!(bSkyLight || bEnableDynamicSkyLight || bClustredReflection || bPlanarReflection || MobileSSRQuality != EMobileSSRQuality::Disabled))
 	{
 		return;
@@ -735,7 +732,7 @@ void RenderReflectionEnvironmentSkyLighting(
 	{
 		PassParameters.DFAOUpsampleParameters = DistanceField::SetupAOUpsampleParameters(View, DynamicBentNormalAOTexture);
 		float DynamicBentNormalAO = 1.0f;
-		PassParameters.SkyDiffuseLighting = GetSkyDiffuseLightingParameters(Scene.SkyLight, DynamicBentNormalAO);
+		PassParameters.SkyDiffuseLighting = ReflectionExtension.GetSkyDiffuseLightingParameters(DynamicBentNormalAO);
 	}
 
 	TShaderMapRef<FPostProcessVS> VertexShader(View.ShaderMap);
@@ -879,7 +876,7 @@ static void RenderDirectionalLight(
 	}
 
 	// Skylights with static lighting already had their diffuse contribution baked into lightmaps
-	const bool bDynamicSkyLight = IsMobileSceneWithDynamicSkyLight(Scene);
+	const bool bDynamicSkyLight = Scene.GetExtension<FReflectionEnvironmentSceneExtension>().HasDynamicSkyLight();
 	const bool bEnableSkyLight = bDynamicSkyLight && View.Family->EngineShowFlags.SkyLighting;
 	const bool bDynamicShadows = DirectionalLight.Proxy->CastsDynamicShadow() && View.Family->EngineShowFlags.DynamicShadows;
 	// A single volume per voxel is never baked, but the lighting passes still sample it directly unless mobile multi-view is enabled.
@@ -999,7 +996,8 @@ static int RenderDirectionalLights(
 	}
 	// We can merge reflection and skylight pass with a sole directional light pass and if all primitives and the directional light use the default lighting channel
 	bool bPrimitivesUseLightingChannels = (View.bUsesLightingChannels && GMobileIgnoreDeferredShadingSkyLightChannels == 0);
-	bool bPlanarReflection = Scene.GetExtension<FReflectionEnvironmentSceneExtension>().GetForwardPassGlobalPlanarReflection() != nullptr;
+	const FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene.GetExtension<FReflectionEnvironmentSceneExtension>();
+	bool bPlanarReflection = ReflectionExtension.GetForwardPassGlobalPlanarReflection() != nullptr;
 	bool bClusteredReflection = (View.NumBoxReflectionCaptures + View.NumSphereReflectionCaptures) > 0;
 	bool bSSR = MobileSSRQuality != EMobileSSRQuality::Disabled;
 
@@ -1024,7 +1022,7 @@ static int RenderDirectionalLights(
 		}
 	}
 
-	if (View.IsRuntimeReflectionCapture() && View.Family->EngineShowFlags.SkyLighting && Scene.SkyLight && CVarReflectionCaptureRuntimeSkyLightPixels.GetValueOnRenderThread())
+	if (View.IsRuntimeReflectionCapture() && View.Family->EngineShowFlags.SkyLighting && ReflectionExtension.GetSkyLight() && CVarReflectionCaptureRuntimeSkyLightPixels.GetValueOnRenderThread())
 	{
 		RenderSkyLightToSky(RHICmdList, Scene, View);
 	}

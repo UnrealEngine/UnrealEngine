@@ -271,15 +271,6 @@ template bool MobileBasePass::GetShaders<FUniformLightMapPolicy>(
 	TShaderRef<TMobileBasePassVSPolicyParamType<FUniformLightMapPolicy>>& VertexShader,
 	TShaderRef<TMobileBasePassPSPolicyParamType<FUniformLightMapPolicy>>& PixelShader);
 
-static bool UseSkyReflectionCapture(const FScene* RenderScene)
-{
-	return RenderScene
-		&& RenderScene->SkyLight
-		&& ((RenderScene->SkyLight->ProcessedTexture && 
-			RenderScene->SkyLight->ProcessedTexture->TextureRHI) 
-			|| RenderScene->CanSampleSkyLightRealTimeCaptureData());
-}
-
 const FLightSceneInfo* MobileBasePass::GetDirectionalLightInfo(const FScene* Scene, const FPrimitiveSceneProxy* PrimitiveSceneProxy)
 {
 	const FLightSceneInfo* MobileDirectionalLight = nullptr;
@@ -734,17 +725,18 @@ void TMobileBasePassPSPolicyParamType<LightMapPolicyType>::GetShaderBindings(
 	{
 		if (ReflectionParameter.IsBound())
 		{
+			const FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
 			FRHIUniformBuffer* ReflectionUB = GDefaultMobileReflectionCaptureUniformBuffer.GetUniformBufferRHI();
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy ? PrimitiveSceneProxy->GetPrimitiveSceneInfo() : nullptr;
 			const FReflectionCaptureProxyBase* CachedReflectionCaptureProxy = PrimitiveSceneInfo
-				? Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetCachedReflectionCaptureProxy(PrimitiveSceneInfo->GetSceneDataId())
+				? ReflectionExtension.GetCachedReflectionCaptureProxy(PrimitiveSceneInfo->GetSceneDataId())
 				: nullptr;
 			if (CachedReflectionCaptureProxy)
 			{
 				ReflectionUB = CachedReflectionCaptureProxy->MobileUniformBuffer;
 			}
 			// If no reflection captures are available then attempt to use sky light's texture.
-			else if (UseSkyReflectionCapture(Scene))
+			else if (ReflectionExtension.CanSampleSkyLightCubemap())
 			{
 				ReflectionUB = Scene->UniformBuffers.MobileSkyReflectionUniformBuffer;
 			}

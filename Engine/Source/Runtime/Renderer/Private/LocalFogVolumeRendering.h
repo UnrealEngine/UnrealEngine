@@ -9,6 +9,7 @@
 #include "SceneView.h"
 #include "Containers/Array.h"
 #include "SceneExtensions.h"
+#include "SceneUniformBuffer.h"
 
 class FLocalFogVolumeSceneProxy;
 class FScene;
@@ -203,7 +204,8 @@ void RenderLocalFogVolume(
 
 void RenderLocalFogVolumeMobile(
 	FRHICommandList& RHICmdList, 
-	const FViewInfo& View);
+	const FViewInfo& View,
+	const TRDGUniformBufferBinding<FSceneUniformParameters>& SceneUniformBuffer);
 void RenderLocalFogVolumeHalfResMobile(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View);

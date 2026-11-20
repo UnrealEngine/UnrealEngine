@@ -100,6 +100,7 @@ TAutoConsoleVariable<int32> CVarPathTracing(
 #include "SceneInterface.h"
 #include "SceneManagement.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "SceneProxies/SkyAtmosphereSceneProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneRendering.h"
@@ -1114,26 +1115,29 @@ static void PreparePathTracingData(const FScene* Scene, const FViewInfo& View, F
 	const FVolumetricCloudRenderSceneInfo* CloudInfo = Scene->GetVolumetricCloudSceneInfo();
 	const bool bVolumeCloudsVisible = uint32(View.PathTracingVolumetricCloudCallableShaderIndex) < Scene->RayTracingSBT.NumCallableShaderSlots;
 
+	const FExponentialHeightFogSceneInfo* PrimaryFog = Scene->GetExtension<FHeightFogSceneExtension>().GetPrimary();
+
 	// Merge all volume flags into one uint
 	PathTracingData.VolumeFlags = 0;
 	PathTracingData.VolumeFlags |= bUseReferenceAtmosphere ? PATH_TRACER_VOLUME_ENABLE_ATMOSPHERE : 0;
 	PathTracingData.VolumeFlags |= bVolumeCloudsVisible ? PATH_TRACER_VOLUME_ENABLE_CLOUDS : 0;
 	PathTracingData.VolumeFlags |= ShouldRenderFog(*View.Family)
-		&& Scene->ExponentialFogs.Num() > 0
-		&& Scene->ExponentialFogs[0].bEnableVolumetricFog
-		&& Scene->ExponentialFogs[0].VolumetricFogDistance > 0
-		&& Scene->ExponentialFogs[0].VolumetricFogExtinctionScale > 0
-		&& (Scene->ExponentialFogs[0].FogData[0].Density > 0 ||
-			Scene->ExponentialFogs[0].FogData[1].Density > 0) ? PATH_TRACER_VOLUME_ENABLE_FOG : 0;
+		&& PrimaryFog
+		&& PrimaryFog->bEnableVolumetricFog
+		&& PrimaryFog->VolumetricFogDistance > 0
+		&& PrimaryFog->VolumetricFogExtinctionScale > 0
+		&& (PrimaryFog->FogData[0].Density > 0 ||
+			PrimaryFog->FogData[1].Density > 0) ? PATH_TRACER_VOLUME_ENABLE_FOG : 0;
 	PathTracingData.VolumeFlags |= ShouldRenderHeterogeneousVolumesForView(View) ? PATH_TRACER_VOLUME_ENABLE_HETEROGENEOUS_VOLUMES : 0;
 	if (View.CachedViewUniformShaderParameters->bPrimitiveAlphaHoldoutEnabled)
 	{
 		PathTracingData.VolumeFlags |= ShouldRenderHeterogeneousVolumesAsHoldoutForView(View) ? PATH_TRACER_VOLUME_HOLDOUT_HETEROGENEOUS_VOLUMES : 0;
 		PathTracingData.VolumeFlags |= View.SkyAtmosphereUniformShaderParameters != nullptr && IsSkyAtmosphereHoldout(View.CachedViewUniformShaderParameters->EnvironmentComponentsFlags) ? PATH_TRACER_VOLUME_HOLDOUT_ATMOSPHERE : 0;
 		PathTracingData.VolumeFlags |= bVolumeCloudsVisible && IsVolumetricCloudHoldout(View.CachedViewUniformShaderParameters->EnvironmentComponentsFlags) ? PATH_TRACER_VOLUME_HOLDOUT_CLOUDS : 0;
-		PathTracingData.VolumeFlags |= Scene->ExponentialFogs.Num() > 0 && IsExponentialFogHoldout(View.CachedViewUniformShaderParameters->EnvironmentComponentsFlags) ? PATH_TRACER_VOLUME_HOLDOUT_FOG : 0;
+		PathTracingData.VolumeFlags |= PrimaryFog != nullptr && IsExponentialFogHoldout(View.CachedViewUniformShaderParameters->EnvironmentComponentsFlags) ? PATH_TRACER_VOLUME_HOLDOUT_FOG : 0;
 	}
-	PathTracingData.VolumeFlags |= Scene->ExponentialFogs.Num() > 0 && !IsExponentialFogVisibleInReflections(View.CachedViewUniformShaderParameters->EnvironmentComponentsFlags) ? PATH_TRACER_VOLUME_HIDE_FOG_IN_REFLECTIONS : 0;
+
+	PathTracingData.VolumeFlags |= PrimaryFog != nullptr && !IsExponentialFogVisibleInReflections(View.CachedViewUniformShaderParameters->EnvironmentComponentsFlags) ? PATH_TRACER_VOLUME_HIDE_FOG_IN_REFLECTIONS : 0;
 	PathTracingData.VolumeFlags |= CVarPathTracingUseAnalyticTransmittance.GetValueOnRenderThread() ? PATH_TRACER_VOLUME_USE_ANALYTIC_TRANSMITTANCE : 0;
 	PathTracingData.VolumeFlags |= CVarPathTracingEnableAtmosphereGround.GetValueOnRenderThread() ? PATH_TRACER_VOLUME_SHOW_PLANET_GROUND : 0;
 
@@ -2271,6 +2275,7 @@ static void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* S
 		}
 	}
 
+	const FHeightFogSceneExtension& HeightFogExtension = Scene->GetExtension<FHeightFogSceneExtension>();
 	for (FViewInfo& View : Views)
 	{
 		if (!PathTracing::UsesReferenceAtmosphere(View) || !ShouldRenderVolumetricCloud(Scene, View.Family->EngineShowFlags))
@@ -2298,9 +2303,9 @@ static void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* S
 
 		FPathTracingCloudParameterGlobals Params = {};
 		Params.CloudParameters = PrepareCloudParameters(Scene, View, CloudAccelMapResolution);
-		if (!Scene->ExponentialFogs.IsEmpty())
+		if (const FExponentialHeightFogSceneInfo* PrimaryFog = HeightFogExtension.GetPrimary())
 		{
-			Params.FogParameters = PrepareFogParameters(View, Scene->ExponentialFogs[0]);
+			Params.FogParameters = PrepareFogParameters(View, *PrimaryFog);
 		}
 		if (Scene->GetSkyAtmosphereSceneInfo() != nullptr)
 		{
@@ -3410,30 +3415,31 @@ bool PrepareSkyTexture(FRDGBuilder& GraphBuilder, FScene* Scene, const FViewInfo
 	// should we remember the skylight prep for the next frame?
 	const bool IsSkylightCachingEnabled = CVarPathTracingSkylightCaching.GetValueOnAnyThread() != 0;
 	const FLinearColor SkyColor = View.CachedViewUniformShaderParameters->SkyLightColor;
-	const bool bSkylightColorChanged = SkyColor != Scene->PathTracingSkylightColor;
+	FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
+	FSkyLightSceneData& SkyLightData = ReflectionExtension.SkyLightSceneData;
+	const bool bSkylightColorChanged = SkyColor != SkyLightData.PathTracingSkylightColor;
 	if (!IsSkylightCachingEnabled || bSkylightColorChanged)
 	{
 		// we don't want any caching (or the light color changed)
 		// release what we might have been holding onto so we get the right texture for this frame
-		Scene->PathTracingSkylightTexture.SafeRelease();
-		Scene->PathTracingSkylightPdf.SafeRelease();
+		ReflectionExtension.ReleasePathTracingSkylight();
 	}
 
-	if (Scene->PathTracingSkylightTexture.IsValid() &&
-		Scene->PathTracingSkylightPdf.IsValid())
+	if (SkyLightData.PathTracingSkylightTexture.IsValid() &&
+		SkyLightData.PathTracingSkylightPdf.IsValid())
 	{
 		// we already have a valid texture and pdf, just re-use them!
 		// it is the responsability of code that may invalidate the contents to reset these pointers
-		SkylightParameters->SkylightTexture = GraphBuilder.RegisterExternalTexture(Scene->PathTracingSkylightTexture, TEXT("PathTracer.Skylight"));
-		SkylightParameters->SkylightPdf = GraphBuilder.RegisterExternalTexture(Scene->PathTracingSkylightPdf, TEXT("PathTracer.SkylightPdf"));
+		SkylightParameters->SkylightTexture = GraphBuilder.RegisterExternalTexture(SkyLightData.PathTracingSkylightTexture, TEXT("PathTracer.Skylight"));
+		SkylightParameters->SkylightPdf = GraphBuilder.RegisterExternalTexture(SkyLightData.PathTracingSkylightPdf, TEXT("PathTracer.SkylightPdf"));
 		SkylightParameters->SkylightInvResolution = 1.0f / SkylightParameters->SkylightTexture->Desc.GetSize().X;
 		SkylightParameters->SkylightMipCount = SkylightParameters->SkylightPdf->Desc.NumMips;
 		return true;
 	}
 	RDG_EVENT_SCOPE(GraphBuilder, "Path Tracing SkylightPrepare");
-	Scene->PathTracingSkylightColor = SkyColor;
+	SkyLightData.PathTracingSkylightColor = SkyColor;
 	// since we are resampled into an octahedral layout, we multiply the cubemap resolution by 2 to get roughly the same number of texels
-	uint32 Size = FMath::RoundUpToPowerOfTwo(2 * Scene->SkyLight->CaptureCubeMapResolution);
+	uint32 Size = FMath::RoundUpToPowerOfTwo(2 * ReflectionExtension.GetSkyLight()->CaptureCubeMapResolution);
 	
 	RDG_GPU_MASK_SCOPE(GraphBuilder, 
 		IsSkylightCachingEnabled ? FRHIGPUMask::All() : GraphBuilder.RHICmdList.GetGPUMask());
@@ -3455,8 +3461,8 @@ bool PrepareSkyTexture(FRDGBuilder& GraphBuilder, FScene* Scene, const FViewInfo
 	// hang onto these for next time (if caching is enabled)
 	if (IsSkylightCachingEnabled)
 	{
-		GraphBuilder.QueueTextureExtraction(SkylightParameters->SkylightTexture, &Scene->PathTracingSkylightTexture);
-		GraphBuilder.QueueTextureExtraction(SkylightParameters->SkylightPdf, &Scene->PathTracingSkylightPdf);
+		GraphBuilder.QueueTextureExtraction(SkylightParameters->SkylightTexture, &SkyLightData.PathTracingSkylightTexture);
+		GraphBuilder.QueueTextureExtraction(SkylightParameters->SkylightPdf, &SkyLightData.PathTracingSkylightPdf);
 	}
 
 	// remember the skylight parameters for future passes within this frame
@@ -3603,21 +3609,22 @@ void SetLightParameters(
 	const bool bEnableSkydome = !bUseAtmosphere;
 	if (PrepareSkyTexture(GraphBuilder, Scene, View, bEnableSkydome, UseMISCompensation, SkylightParameters))
 	{
-		check(Scene->SkyLight != nullptr);
+		const FSkyLightSceneProxy* SceneSkyLight = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyLight();
+		check(SceneSkyLight != nullptr);
 		FPathTracingLight& DestLight = Lights[NumLights++];
 		DestLight.Color = FVector3f(1, 1, 1); // not used (it is folded into the importance table directly)
-		DestLight.Flags = Scene->SkyLight->bTransmission ? PATHTRACER_FLAG_TRANSMISSION_MASK : 0;
+		DestLight.Flags = SceneSkyLight->bTransmission ? PATHTRACER_FLAG_TRANSMISSION_MASK : 0;
 		DestLight.Flags |= PATHTRACER_FLAG_LIGHTING_CHANNEL_MASK;
 		DestLight.Flags |= PATHTRACING_LIGHT_SKY;
-		DestLight.Flags |= Scene->SkyLight->bCastShadows ? PATHTRACER_FLAG_CAST_SHADOW_MASK : 0;
-		DestLight.Flags |= Scene->SkyLight->bCastVolumetricShadow ? PATHTRACER_FLAG_CAST_VOL_SHADOW_MASK : 0;
+		DestLight.Flags |= SceneSkyLight->bCastShadows ? PATHTRACER_FLAG_CAST_SHADOW_MASK : 0;
+		DestLight.Flags |= SceneSkyLight->bCastVolumetricShadow ? PATHTRACER_FLAG_CAST_VOL_SHADOW_MASK : 0;
 		DestLight.DiffuseSpecularScale = PackRG16(1.f, 1.f);
-		DestLight.IndirectLightingScale = bUseIndirectScale ? Scene->SkyLight->IndirectLightingIntensity : 1.0f;
-		DestLight.VolumetricScatteringIntensity = Scene->SkyLight->VolumetricScatteringIntensity;
+		DestLight.IndirectLightingScale = bUseIndirectScale ? SceneSkyLight->IndirectLightingIntensity : 1.0f;
+		DestLight.VolumetricScatteringIntensity = SceneSkyLight->VolumetricScatteringIntensity;
 		DestLight.IESAtlasIndex = INDEX_NONE;
 		DestLight.MissShaderIndex = 0;
 		DestLight.CameraColorScale = FVector3f(1, 1, 1);
-		if ((Scene->SkyLight->bRealTimeCaptureEnabled && (View.SkyAtmosphereUniformShaderParameters == nullptr ||  !IsSkyAtmosphereHoldout(View.CachedViewUniformShaderParameters->EnvironmentComponentsFlags))) || CVarPathTracingVisibleLights.GetValueOnRenderThread() == 2)
+		if ((SceneSkyLight->bRealTimeCaptureEnabled && (View.SkyAtmosphereUniformShaderParameters == nullptr ||  !IsSkyAtmosphereHoldout(View.CachedViewUniformShaderParameters->EnvironmentComponentsFlags))) || CVarPathTracingVisibleLights.GetValueOnRenderThread() == 2)
 		{
 			// When using the realtime capture system, always make the skylight visible
 			// because this is our only way of "seeing" the atmo/clouds at the moment
@@ -3626,12 +3633,12 @@ void SetLightParameters(
 			// Also allow seeing just the sky via a cvar for debugging purposes
 			*SceneVisibleLightCount = 1;
 
-			if (Scene->SkyLight->bRealTimeCaptureEnabled)
+			if (SceneSkyLight->bRealTimeCaptureEnabled)
 			{
 				// NOTE: this color is already baked into the skylight texture so that importance sampling takes it into account, we pass it in here so that camera rays can factor it out
 				// This is only for the realtime capture case, because otherwise (specified cube map case) we want the displayed texture and lighting to match
 				// NOTE: We want to use the effective light color, not the exposed skylight color SkyLightColor from the View UniformBuffer so that the overall intensity is correct (see jira UE-280734)
-				DestLight.CameraColorScale /= FVector3f(Scene->SkyLight->GetEffectiveLightColor());
+				DestLight.CameraColorScale /= FVector3f(SceneSkyLight->GetEffectiveLightColor());
 			}
 		}
 	}
@@ -4161,6 +4168,8 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 	}
 
 	const bool bUseIndirectScale = CVarPathTracingUseLightIndiretScale.GetValueOnRenderThread();
+	const FHeightFogSceneExtension& HeightFogExtension = Scene->GetExtension<FHeightFogSceneExtension>();
+	FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
 
 	if (int DebugMode = GetPathTracingVisualizationMode(); DebugMode >= 0)
 	{
@@ -4423,21 +4432,20 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 	FPathTracingState* PathTracingState = GetPathTracingStateFromView(View, GraphBuilder);
 	const bool bFirstTime = !PathTracingState->RadianceRT.IsValid() && !PathTracingState->LastRadianceRT.IsValid(); // we just initialized (or reset) the option state for this view -- don't bother comparing in this case
 
+	FSkyLightSceneData& SkyLightData = ReflectionExtension.SkyLightSceneData;
 	if (!bFirstTime && Config.UseMISCompensation != PathTracingState->LastConfig.UseMISCompensation)
 	{
 		// if the mode changes we need to rebuild the importance table
-		Scene->PathTracingSkylightTexture.SafeRelease();
-		Scene->PathTracingSkylightPdf.SafeRelease();
+		ReflectionExtension.ReleasePathTracingSkylight();
 	}
 
 	// if the skylight has changed colors, reset both the path tracer and the importance tables
 	const FLinearColor SkyColor = View.CachedViewUniformShaderParameters->SkyLightColor;
-	if (Scene->SkyLight && SkyColor != Scene->PathTracingSkylightColor)
+	if (ReflectionExtension.GetSkyLight() && SkyColor != SkyLightData.PathTracingSkylightColor)
 	{
-		Scene->PathTracingSkylightTexture.SafeRelease();
-		Scene->PathTracingSkylightPdf.SafeRelease();
+		ReflectionExtension.ReleasePathTracingSkylight();
 		// reset last color here as well in case we don't reach PrepareSkyLightTexture
-		Scene->PathTracingSkylightColor = SkyColor;
+		SkyLightData.PathTracingSkylightColor = SkyColor;
 		if (!View.bIsOfflineRender)
 		{
             // reset accumulation, unless this is an offline render, in which case it is ok for the color to evolve
@@ -5119,7 +5127,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 
 							if ((Config.PathTracingData.VolumeFlags & PATH_TRACER_VOLUME_ENABLE_FOG) != 0)
 							{
-								PassParameters->FogParameters = PrepareFogParameters(View, Scene->ExponentialFogs[0]);
+								PassParameters->FogParameters = PrepareFogParameters(View, *HeightFogExtension.GetPrimary());
 							}
 							else
 							{

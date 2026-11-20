@@ -36,7 +36,7 @@ class UWorld;
 namespace UE::Renderer::Private::SkyLightTests
 {
 
-/** Values of FScene::FRealTimeSlicedReflectionCapture::EFirstFrameState. */
+/** Values of FRealTimeSlicedReflectionCapture::EFirstFrameState. */
 inline constexpr int32 FirstFrameInit = 0;
 inline constexpr int32 FirstFrameFirst = 1;
 inline constexpr int32 FirstFrameBeyond = 2;
@@ -212,7 +212,7 @@ private:
 	int32 NextLightTag = 1000;
 };
 
-/** Expected time slicing state after each rendered frame, for FrameInterval 1. Mirrors FScene::AllocateAndCaptureFrameSkyEnvMap. */
+/** Expected time slicing state after each rendered frame, for FrameInterval 1. Mirrors FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap. */
 struct FSliceModel
 {
 	int32 FirstFrameState = FirstFrameInit;
@@ -264,7 +264,7 @@ UTextureCube* CreateFaceColorCubemap();
 /** One check per member of the light's render data; texture and proxy addresses are not compared. */
 void TestSameRenderData(FAutomationTestBase& Test, const FString& What, const FSkyLightRenderState& Actual, const FSkyLightRenderState& Expected);
 
-/** Packed buffer contents UpdateSkyIrradianceGpuBuffer uploads for the given capture values. */
+/** Packed buffer contents FReflectionEnvironmentSceneExtension::FRenderer::UpdateSkyIrradianceBuffer uploads for the given capture values. */
 TArray<FVector4f> PackSkyIrradiance(const FSHVectorRGB3& Irradiance, float AverageBrightness);
 /** Buffer contents with no sky light. */
 TArray<FVector4f> MakeZeroSkyIrradiance();

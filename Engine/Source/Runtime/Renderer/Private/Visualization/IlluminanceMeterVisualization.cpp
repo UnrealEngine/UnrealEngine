@@ -6,6 +6,7 @@
 
 #include "IlluminanceMeterVisualization.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "RenderTargetViewModeCompositor.h"
 
 #if UE_WITH_RENDER_VISUALIZATION
@@ -184,18 +185,14 @@ namespace UE::Renderer::IlluminanceMeter
 		const FIntPoint MapSize(500, 250);
 		const FIntPoint SphereSize(250, 250);
 
-		FRDGTextureRef GetSkyLightCubemap(FRDGBuilder& GraphBuilder, const FScene& Scene, const FSkyLightSceneProxy& SkyLight)
+		FRDGTextureRef GetSkyLightCubemap(FRDGBuilder& GraphBuilder, const FReflectionEnvironmentSceneExtension& ReflectionExtension)
 		{
-			FRHITexture* Texture = GBlackTextureCube->TextureRHI;
-			if (Scene.CanSampleSkyLightRealTimeCaptureData())
+			FRHITexture* Texture = ReflectionExtension.GetSkyLightCubemapRHI();
+			if (!Texture)
 			{
-				// Cannot blend with this capture mode as of today.
-				Texture = Scene.ConvolvedSkyRenderTarget[Scene.ConvolvedSkyRenderTargetReadyIndex]->GetRHI();
+				Texture = GBlackTextureCube->TextureRHI;
 			}
-			else if (SkyLight.ProcessedTexture)
-			{
-				Texture = SkyLight.ProcessedTexture->TextureRHI;
-			}
+
 			return RegisterExternalTexture(GraphBuilder, Texture, TEXT("SkyLightCubemap"));
 		}
 
@@ -334,7 +331,8 @@ namespace UE::Renderer::IlluminanceMeter
 				return;
 			}
 
-			const FSkyLightSceneProxy* SkyLight = Scene.SkyLight;
+			const FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene.GetExtension<FReflectionEnvironmentSceneExtension>();
+			const FSkyLightSceneProxy* SkyLight = ReflectionExtension.GetSkyLight();
 			if (!SkyLight || View.bIsSceneCapture || View.bIsReflectionCapture || View.bIsPlanarReflection || !CanIlluminanceMeterDisplayOnPlatform(View.GetShaderPlatform()))
 			{
 				for (const FRequest* Request : Requests)
@@ -355,7 +353,7 @@ namespace UE::Renderer::IlluminanceMeter
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, IlluminanceMeter, "IlluminanceMeter");
 
-			FRDGTextureRef SkyLightCubemap = GetSkyLightCubemap(GraphBuilder, Scene, *SkyLight);
+			FRDGTextureRef SkyLightCubemap = GetSkyLightCubemap(GraphBuilder, ReflectionExtension);
 			FRDGTextureRef IlluminanceCubemap = AddIlluminanceCubemapPasses(GraphBuilder, View, SkyLightCubemap);
 			FRDGBufferRef Illuminance = AddIntegratePass(GraphBuilder, View, IlluminanceCubemap, SkyLight->CapturePosition);
 

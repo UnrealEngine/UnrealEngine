@@ -7,6 +7,7 @@
 #include "DeferredShadingRenderer.h"
 #include "CoreMinimal.h"
 #include "DeferredShadingRendererTypes.h"
+#include "VolumetricFog.h"
 #include "BasePassRendering.h"
 #include "CanvasTypes.h"
 #include "ComponentRecreateRenderStateContext.h"
@@ -153,6 +154,7 @@
 #include "SceneManagement.h"
 #include "SceneOcclusion.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
 #include "CapsuleShadowRendering.h"
 #include "PhysicsFieldSceneExtension.h"
@@ -198,6 +200,7 @@
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 #include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
 #include "VirtualShadowMapVisualizationData.h"
+#include "HairStrands/HairStrandsSceneExtension.h"
 #include "VirtualShadowMapDefinitions.h"
 #include "Visualization/LocalFogVolumeVisualization.h"
 #include "Visualization/SubsurfaceVisualization.h"
@@ -1764,6 +1767,13 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	FCapsuleShadowSceneExtensionRenderer& CapsuleShadowRenderer = GetSceneExtensionRenderer<FCapsuleShadowSceneExtensionRenderer>();
 	// Null when the platform does not support heterogeneous volumes; ShouldRenderHeterogeneousVolumes() is false there.
 	FHeterogeneousVolumesSceneRenderer* HeterogeneousVolumesRenderer = GetSceneExtensionRendererPtr<FHeterogeneousVolumesSceneRenderer>();
+	const FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
+	FReflectionEnvironmentSceneExtension::FRenderer& ReflectionRenderer = GetSceneExtensionRenderer<FReflectionEnvironmentSceneExtension::FRenderer>();
+	const FHairStrandsSceneExtension& HairStrandsExtension = Scene->GetExtension<FHairStrandsSceneExtension>();
+	const FHeightFogSceneExtension& HeightFogExtension = Scene->GetExtension<FHeightFogSceneExtension>();
+	FHeightFogSceneRenderer& FogRenderer = GetSceneExtensionRenderer<FHeightFogSceneRenderer>();
+	FMegaLightsSceneRenderer& MegaLightsRenderer = GetSceneExtensionRenderer<FMegaLightsSceneRenderer>();
+	FHairStrandsSceneRenderer& HairStrandsRenderer = GetSceneExtensionRenderer<FHairStrandsSceneRenderer>();
 
 #if !UE_BUILD_SHIPPING
 	RenderCaptureInterface::FScopedCapture RenderCapture(GCaptureNextDeferredShadingRendererFrame-- == 0, GraphBuilder, TEXT("DeferredShadingSceneRenderer"));
@@ -2147,10 +2157,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	InstanceCullingManager.BeginDeferredCulling(GraphBuilder);
 
 	// Separate fog composition can only happen when deferred fog is enabled.
-	const bool bShouldRenderFogUsingSeparateComposition = ShouldRenderFogUsingSeparateComposition(Scene) && ShouldRenderDeferredFog(Scene) && ShouldRenderFog(ViewFamily);
+	const bool bShouldRenderFogUsingSeparateComposition = ShouldRenderFogUsingSeparateComposition(Scene) && HeightFogExtension.ShouldRender() && ShouldRenderFog(ViewFamily);
 
 	const bool bUseGBuffer = IsUsingGBuffers(ShaderPlatform);
-	const bool bShouldRenderVolumetricFog = ShouldRenderVolumetricFog();
+	const bool bShouldRenderVolumetricFog = FogRenderer.ShouldRenderVolumetric();
 	const bool bShouldRenderLocalFogVolume = ShouldRenderLocalFogVolume(Scene, ViewFamily);
 	const bool bShouldRenderLocalFogVolumeDuringHeightFogPass = ShouldRenderLocalFogVolumeDuringHeightFogPass(Scene, ViewFamily) || bShouldRenderFogUsingSeparateComposition;
 	const bool bShouldRenderLocalFogVolumeInVolumetricFog = ShouldRenderLocalFogVolumeInVolumetricFog(Scene, ViewFamily, bShouldRenderLocalFogVolume);
@@ -2284,8 +2294,9 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	if (IsHairStrandsEnabled(EHairStrandsShaderType::All, Scene->GetShaderPlatform()) && RendererOutput == ERendererOutput::FinalSceneColor)
 	{
 		CreateHairStrandsBookmarkParameters(Scene, Views, AllViews, HairStrandsBookmarkParameters);
-		check(Scene->HairStrandsSceneData.TransientResources);
-		HairStrandsBookmarkParameters.TransientResources = Scene->HairStrandsSceneData.TransientResources;
+		FHairTransientResources* TransientResources = HairStrandsExtension.GetTransientResources();
+		check(TransientResources);
+		HairStrandsBookmarkParameters.TransientResources = TransientResources;
 		RunHairStrandsBookmark(GraphBuilder, EHairStrandsBookmark::ProcessTasks, HairStrandsBookmarkParameters);
 
 		// Interpolation needs to happen after the skin cache run as there is a dependency 
@@ -2723,7 +2734,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		LightFunctionAtlasRenderer.GetLightFunctionAtlas().RenderLightFunctionAtlas(GraphBuilder, Views);
 
-		ComputeMegaLightsLightPowerDelta(GraphBuilder);
+		MegaLights::ComputeLightPowerDelta(GraphBuilder, Views);
 
 		// Run before RenderSkyAtmosphereLookUpTables for cloud shadows to be valid.
 		CloudRenderer.InitVolumetricCloudsForViews(GraphBuilder, bShouldRenderVolumetricCloudBase, InstanceCullingManager);
@@ -2761,15 +2772,14 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		}
 
 		// Capture the SkyLight using the SkyAtmosphere and VolumetricCloud component if available.
-		const bool bRealTimeSkyCaptureEnabled = Scene->SkyLight && Scene->SkyLight->bRealTimeCaptureEnabled && Views.Num() > 0 && ViewFamily.EngineShowFlags.SkyLighting;
+		const bool bRealTimeSkyCaptureEnabled = ReflectionExtension.IsSkyLightRealTimeCaptureEnabled() && Views.Num() > 0 && ViewFamily.EngineShowFlags.SkyLighting;
 		const bool bPathTracedAtmosphere = ViewFamily.EngineShowFlags.PathTracing && Views.Num() > 0 && PathTracing::UsesReferenceAtmosphere(Views[0]);
 		if (bRealTimeSkyCaptureEnabled && !bPathTracedAtmosphere)
 		{
 			// Sky capture accesses the view uniform buffer which uses LUT's.
 			ExternalAccessQueue.Submit(GraphBuilder);
 
-			FViewInfo& MainView = Views[0];
-			Scene->AllocateAndCaptureFrameSkyEnvMap(GraphBuilder, *this, MainView, bShouldRenderSkyAtmosphere, bShouldRenderVolumetricCloud, InstanceCullingManager, ExternalAccessQueue);
+			ReflectionRenderer.CaptureSkyEnvMap(GraphBuilder, bShouldRenderSkyAtmosphere, bShouldRenderVolumetricCloud, InstanceCullingManager, ExternalAccessQueue);
 		}
 
 		const ECustomDepthPassLocation CustomDepthPassLocation = GetCustomDepthPassLocation(ShaderPlatform);
@@ -2845,7 +2855,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			RenderForwardShadowProjections(GraphBuilder, SceneTextures, ForwardScreenSpaceShadowMaskTexture, ForwardScreenSpaceShadowMaskHairTexture);
 
 			// With forward shading we need to render volumetric fog before the base pass
-			ComputeVolumetricFog(GraphBuilder, SceneTextures);
+			FogRenderer.ComputeVolumetricFog(GraphBuilder, SceneTextures, VisibleLightInfos, VirtualShadowMapArray, AnyViewHasGIMethodSupportingDFAO());
 		}
 		else if ( CVarShadowMapsRenderEarly.GetValueOnRenderThread() )
 		{
@@ -2929,7 +2939,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			const FSortedLightSetSceneInfo& SortedLightSet = *GatherAndSortLightsTask.GetResult();
 			if (bRenderDeferredLighting && SortedLightSet.MegaLightsLightStart < SortedLightSet.SortedLights.Num())
 			{
-				MegaLightsContext = CreateMegaLightsFrameTemporaries(GraphBuilder, SceneTextures);
+				MegaLightsContext = MegaLightsRenderer.CreateMegaLightsFrameTemporaries(GraphBuilder, SceneTextures);
 			}
 
 #if RHI_RAYTRACING
@@ -2957,7 +2967,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				bGatheredTranslucencyVolumeMarkedVoxels = true;
 			}
 
-			DispatchAsyncMegaLightsVolumePasses(GraphBuilder, MegaLightsContext);
+			MegaLightsRenderer.DispatchAsyncMegaLightsVolumePasses(GraphBuilder, MegaLightsContext);
 		}
 
 		{
@@ -3035,7 +3045,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		if (bRealTimeSkyCaptureEnabled)
 		{
-			Scene->ValidateSkyLightRealTimeCapture(GraphBuilder, Views[0], SceneTextures.Color.Target);
+			ReflectionRenderer.ValidateRealTimeCapture(GraphBuilder, SceneTextures.Color.Target);
 		}
 
 		Scene->GetExtension<FVolumetricLightmapSceneExtension>().RenderVisualization(GraphBuilder, Views, ViewFamily, SceneTextures);
@@ -3152,11 +3162,12 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		{
 			if (bAsyncMegaLightsGenerateSamples)
 			{
-				GenerateMegaLightsSamples(
+				MegaLightsRenderer.GenerateMegaLightsSamples(
 					GraphBuilder,
 					MegaLightsContext,
 					LumenFrameTemporaries,
 					LightingChannelsTexture,
+					VirtualShadowMapArray,
 					ERDGPassFlags::AsyncCompute);
 			}
 
@@ -3204,11 +3215,12 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			{
 				// Do MegaLights sampling before VSM pages are marked and rendered so they can be specialized
 				// based on the selected samples.
-				GenerateMegaLightsSamples(
+				MegaLightsRenderer.GenerateMegaLightsSamples(
 					GraphBuilder,
 					MegaLightsContext,
 					LumenFrameTemporaries,
 					LightingChannelsTexture,
+					VirtualShadowMapArray,
 					ERDGPassFlags::Compute);
 			}
 
@@ -3415,11 +3427,12 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			if (MegaLightsContext.IsValid())
 			{
-				RenderMegaLights(
+				MegaLightsRenderer.RenderMegaLights(
 					GraphBuilder,
 					MegaLightsContext,
 					SceneTextures,
-					LightingChannelsTexture);
+					LightingChannelsTexture,
+					VirtualShadowMapArray);
 			}
 
 			RenderLumenPTDirectLighting(GraphBuilder, SceneTextures, LumenPTFrameTemporaries);
@@ -3453,7 +3466,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			if (MegaLightsContext.IsValid())
 			{
-				RenderMegaLightsFrontLayerTranslucency(GraphBuilder, MegaLightsContext, LumenFrameTemporaries, FrontLayerTranslucencyData, FrontLayerTranslucencyComputePassFlags);
+				MegaLightsRenderer.RenderMegaLightsFrontLayerTranslucency(GraphBuilder, MegaLightsContext, LumenFrameTemporaries, FrontLayerTranslucencyData, VirtualShadowMapArray, FrontLayerTranslucencyComputePassFlags);
 			}
 		}
 
@@ -3506,8 +3519,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		else if (HairStrands::HasViewHairStrandsData(Views) && ViewFamily.EngineShowFlags.Lighting)
 		{
 			const FSortedLightSetSceneInfo& SortedLightSet = *GatherAndSortLightsTask.GetResult();
-			RenderLightsForHair(GraphBuilder, SceneTextures, SortedLightSet, ForwardScreenSpaceShadowMaskHairTexture, LightingChannelsTexture);
-			RenderDeferredReflectionsAndSkyLightingHair(GraphBuilder);
+			HairStrandsRenderer.RenderLights(GraphBuilder, SceneTextures, SortedLightSet, ForwardScreenSpaceShadowMaskHairTexture, LightingChannelsTexture);
+			HairStrandsRenderer.RenderDeferredReflectionsAndSkyLighting(GraphBuilder);
 		}
 
 		// Placed here, before later passes, e.g. translucency velocity, may change the scene depth the distance field lighting used.
@@ -3642,7 +3655,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		// Volumetric fog after Lumen GI and shadow depths
 		if (!IsForwardShadingEnabled(ShaderPlatform) && !bHasRayTracedOverlay)
 		{
-			ComputeVolumetricFog(GraphBuilder, SceneTextures);
+			FogRenderer.ComputeVolumetricFog(GraphBuilder, SceneTextures, VisibleLightInfos, VirtualShadowMapArray, AnyViewHasGIMethodSupportingDFAO());
 		}
 
 		if (ShouldRenderHeterogeneousVolumes(Scene) && !bHasRayTracedOverlay)
@@ -3743,7 +3756,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 					//  - SkyAtmosphere AP is accumulated (Note: part of the sky box can be captured for scattering in this pass such as blue sky or the sun).
 					//  - Height fog, local fog volumes and volumetric fog are then also accumulated.
 					//  - VolumetricCloud is also accumulated but it does not influence FSSS blur to not blur itself. As of today this is simpler for artistic control.
-					RenderFogSeparateCompositionTextures(GraphBuilder, SceneTextures, FogSeparateCompositionViewResources, LightShaftOcclusionTexture, bFogComposeLocalFogVolumes, bRenderSkyAtmosphereInFogSeparateComposition);
+					FogRenderer.RenderFogSeparateCompositionTextures(GraphBuilder, SceneTextures, FogSeparateCompositionViewResources, LightShaftOcclusionTexture, bFogComposeLocalFogVolumes, bRenderSkyAtmosphereInFogSeparateComposition);
 					bHeightFogHasComposedLocalFogVolume = bFogComposeLocalFogVolumes;
 
 					if (bVolumetricRenderTargetRequired)
@@ -3755,7 +3768,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 							&FogSeparateCompositionViewResources);
 					}
 
-					RenderFogScreenSpaceScatteringMipChain(GraphBuilder, SceneTextures, FogSeparateCompositionViewResources);
+					FogRenderer.RenderFogScreenSpaceScatteringMipChain(GraphBuilder, SceneTextures, FogSeparateCompositionViewResources);
 				}
 			}
 
@@ -3801,7 +3814,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				else
 				{
 					// Draw fog when not using separate composition.
-					RenderFog(GraphBuilder, SceneTextures, LightShaftOcclusionTexture, bFogComposeLocalFogVolumes);
+					FogRenderer.RenderFog(GraphBuilder, SceneTextures, LightShaftOcclusionTexture, bFogComposeLocalFogVolumes);
 					bHeightFogHasComposedLocalFogVolume = bFogComposeLocalFogVolumes;
 				}
 			}
@@ -4384,8 +4397,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	}
 
 	QueueSceneTextureExtractions(GraphBuilder, SceneTextures);
-
-	HairStrands::PostRender(*Scene);
 
 #if RHI_RAYTRACING
 	Nanite::GRayTracingManager.PostRender(GraphBuilder);

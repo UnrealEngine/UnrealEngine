@@ -61,6 +61,7 @@
 #include "EnvironmentComponentsFlags.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "FinalPostProcessSettings.h"
+#include "FogRendering.h"
 #include "FrontLayerTranslucency.h"
 #include "Froxel/FroxelGridUtils.h"
 #include "FXSystem.h"
@@ -1389,6 +1390,8 @@ void FViewInfo::SetupUniformBufferParameters(
 	const FCapsuleShadowSceneExtension* CapsuleShadowExtension = Scene ? &Scene->GetExtension<FCapsuleShadowSceneExtension>() : nullptr;
 	const FSkyAtmosphereSceneExtension* SkyAtmosphereExtension = Scene ? &Scene->GetExtension<FSkyAtmosphereSceneExtension>() : nullptr;
 	const FLightSceneInfo* SimpleDirectionalLight = DirectionalLightExtension ? DirectionalLightExtension->GetSimpleDirectionalLight() : nullptr;
+	const FHeightFogSceneExtension* HeightFogExtension = Scene ? &Scene->GetExtension<FHeightFogSceneExtension>() : nullptr;
+	const FReflectionEnvironmentSceneExtension* ReflectionExtension = Scene ? &Scene->GetExtension<FReflectionEnvironmentSceneExtension>() : nullptr;
 
 	const FVector DefaultSunDirection(0.0f, 0.0f, 1.0f); // Up vector so that the AtmosphericLightVector node always output a valid direction.
 	auto ClearAtmosphereLightData = [&](uint32 Index)
@@ -1640,9 +1643,9 @@ void FViewInfo::SetupUniformBufferParameters(
 			Flags |= VolumetricCloudSceneProxy.bRenderInMainPass ? ENVCOMP_FLAG_VOLUMETRICCLOUD_RENDERINMAIN : 0;
 		}
 
-		if (Scene->ExponentialFogs.Num() > 0)
+		if (HeightFogExtension->HasAny())
 		{
-			FExponentialHeightFogSceneInfo& Fog = Scene->ExponentialFogs[0];
+			const FExponentialHeightFogSceneInfo& Fog = *HeightFogExtension->GetPrimary();
 
 			Flags |= (Fog.bHoldout && Family->EngineShowFlags.AllowPrimitiveAlphaHoldout) ? ENVCOMP_FLAG_EXPONENTIALFOG_HOLDOUT : 0;
 			Flags |= Fog.bRenderInMainPass ? ENVCOMP_FLAG_EXPONENTIALFOG_RENDERINMAIN : 0;
@@ -1717,6 +1720,12 @@ void FViewInfo::SetupUniformBufferParameters(
 			ViewUniformShaderParameters.PhysicsFieldTargets[Index] = PhysicsField.Targets[Index];
 			ViewUniformShaderParameters.PhysicsFieldTargetMappings[Index] = PhysicsField.TargetMappings[Index];
 		}
+
+		const FSkyLightSceneParameters SkyLight = FReflectionEnvironmentSceneExtension::GetSceneParameters(Scene);
+		ViewUniformShaderParameters.SkyLightApplyPrecomputedBentNormalShadowingFlag = SkyLight.ApplyPrecomputedBentNormalShadowingFlag;
+		ViewUniformShaderParameters.SkyLightAffectReflectionFlag = SkyLight.AffectReflectionFlag;
+		ViewUniformShaderParameters.SkyLightAffectGlobalIlluminationFlag = SkyLight.AffectGlobalIlluminationFlag;
+		ViewUniformShaderParameters.SkyLightVolumetricScatteringIntensity = SkyLight.VolumetricScatteringIntensity;
 	}
 
 	// Setup view's shared sampler for material texture sampling.
@@ -1990,9 +1999,9 @@ void FViewInfo::SetupUniformBufferParameters(
 
 	ViewUniformShaderParameters.SceneColorTextureFormatQuantizationError = ComputePixelFormatQuantizationError(SceneTexturesConfig.ColorFormat);
 
-	if (Scene && Scene->SkyLight)
+	FSkyLightSceneProxy* SkyLight = ReflectionExtension ? ReflectionExtension->GetSkyLight() : nullptr;
+	if (SkyLight)
 	{
-		FSkyLightSceneProxy* SkyLight = Scene->SkyLight;
 
 		float SkyPreExposureInv = 1.0f;
 		if (SkyLight->bRealTimeCaptureEnabled)
@@ -2005,28 +2014,15 @@ void FViewInfo::SetupUniformBufferParameters(
 		// However, this would need to be done per view (showflag is per view) and this is not possible today as it is selected within the scene. 
 		// So we simply nullify the sky light diffuse contribution. Reflection are handled by the indirect lighting render pass.
 		ViewUniformShaderParameters.SkyLightColor = Family->EngineShowFlags.SkyLighting ? SkyLight->GetEffectiveLightColor() * SkyPreExposureInv * SkylightScale : FLinearColor::Black;
-
-		bool bApplyPrecomputedBentNormalShadowing = 
-			SkyLight->bCastShadows 
-			&& SkyLight->bWantsStaticShadowing;
-
-		ViewUniformShaderParameters.SkyLightApplyPrecomputedBentNormalShadowingFlag = bApplyPrecomputedBentNormalShadowing ? 1.0f : 0.0f;
-		ViewUniformShaderParameters.SkyLightAffectReflectionFlag = SkyLight->bAffectReflection ? 1.0f : 0.0f;
-		ViewUniformShaderParameters.SkyLightAffectGlobalIlluminationFlag = SkyLight->bAffectGlobalIllumination ? 1.0f : 0.0f;
-		ViewUniformShaderParameters.SkyLightVolumetricScatteringIntensity = SkyLight->VolumetricScatteringIntensity;
 	}
 	else
 	{
 		ViewUniformShaderParameters.SkyLightColor = FLinearColor::Black;
-		ViewUniformShaderParameters.SkyLightApplyPrecomputedBentNormalShadowingFlag = 0.0f;
-		ViewUniformShaderParameters.SkyLightAffectReflectionFlag = 0.0f;
-		ViewUniformShaderParameters.SkyLightAffectGlobalIlluminationFlag = 0.0f;
-		ViewUniformShaderParameters.SkyLightVolumetricScatteringIntensity = 0.0f;
 	}
 
-	if (Scene && Scene->SkyIrradianceEnvironmentMapSRV)
+	if (ReflectionExtension && ReflectionExtension->SkyLightSceneData.SkyIrradianceEnvironmentMapSRV)
 	{
-		ViewUniformShaderParameters.SkyIrradianceEnvironmentMap = Scene->SkyIrradianceEnvironmentMapSRV;
+		ViewUniformShaderParameters.SkyIrradianceEnvironmentMap = ReflectionExtension->SkyLightSceneData.SkyIrradianceEnvironmentMapSRV;
 	}
 	else
 	{
@@ -4457,9 +4453,6 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 			}
 		}
 
-		// Notify the volumetric fog system that we start a new frame, deal with its state, etc.
-		VolumetricFogOnRenderBegin(*Scene, Views);
-
 		// Allow scene extensions to set up data that may be needed in the visibility task processing.
 		GetSceneExtensionsRenderers().PreVisibilityTasks(GraphBuilder);
 
@@ -4609,6 +4602,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 			bShowDemotedLocalMemoryWarning = GDemotedLocalMemorySize > 0;
 		}
 
+		const FVolumetricCloudSceneExtension& VolumetricCloudExtension = Scene->GetExtension<FVolumetricCloudSceneExtension>();
 		bool bShowGlobalClipPlaneWarning = false;
 
 		if (ReflectionExtension.GetPlanarReflections().Num() > 0)
@@ -4632,15 +4626,16 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 		const bool bShowNoSkyAtmosphereComponentWarning = !SkyAtmosphereExtension.HasSkyAtmosphere() && ViewFamily.EngineShowFlags.VisualizeSkyAtmosphere;
 
 		const bool bMobile = (FeatureLevel <= ERHIFeatureLevel::ES3_1);
-		const bool bStationarySkylight = Scene->SkyLight && Scene->SkyLight->bWantsStaticShadowing;
+		FSkyLightSceneProxy* SceneSkyLight = ReflectionExtension.GetSkyLight();
+		const bool bStationarySkylight = SceneSkyLight && SceneSkyLight->bWantsStaticShadowing;
 		bool bShowSkylightWarning = bStationarySkylight && !FReadOnlyCVARCache::EnableStationarySkylight();
 		if (bMobile)
 		{
 			// For mobile EnableStationarySkylight has to be enabled in a projects with StaticLighting to support Stationary or Movable skylights
-			bShowSkylightWarning = IsStaticLightingAllowed() && !FReadOnlyCVARCache::EnableStationarySkylight() && (bStationarySkylight || (Scene->SkyLight && Scene->SkyLight->IsMovable()));
+			bShowSkylightWarning = IsStaticLightingAllowed() && !FReadOnlyCVARCache::EnableStationarySkylight() && (bStationarySkylight || (SceneSkyLight && SceneSkyLight->IsMovable()));
 		}
 
-		const bool bRealTimeSkyCaptureButNothingToCapture = Scene->SkyLight && Scene->SkyLight->bRealTimeCaptureEnabled && (!SkyAtmosphereExtension.HasSkyAtmosphere() && !Scene->GetExtension<FVolumetricCloudSceneExtension>().HasVolumetricCloud() && (Views.Num() > 0 && !Views[0].bSceneHasSkyMaterial));
+		const bool bRealTimeSkyCaptureButNothingToCapture = ReflectionExtension.IsSkyLightRealTimeCaptureEnabled() && (!SkyAtmosphereExtension.HasSkyAtmosphere() && !VolumetricCloudExtension.HasVolumetricCloud() && (Views.Num() > 0 && !Views[0].bSceneHasSkyMaterial));
 
 		// Point light shadows are disabled by default on mobile platforms.
 		const bool bShowPointLightWarning = !IsMobilePlatform(ShaderPlatform) ? bUsedPointLightWholeSceneShadow && !FReadOnlyCVARCache::EnablePointLightShadows(ShaderPlatform) : false;
@@ -4718,13 +4713,12 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 		bool bShowWaitingSkylight = false;
 		bool bExpenssiveSkyLightRealTimeCaptureWithCloud = false;
 #if WITH_EDITOR
-		FSkyLightSceneProxy* SkyLight = Scene->SkyLight;
-		if (SkyLight && !SkyLight->bRealTimeCaptureEnabled)
+		if (SceneSkyLight && !SceneSkyLight->bRealTimeCaptureEnabled)
 		{
-			bShowWaitingSkylight = SkyLight->bCubemapSkyLightWaitingForCubeMapTexture || SkyLight->bCaptureSkyLightWaitingForShaders || SkyLight->bCaptureSkyLightWaitingForMeshesOrTextures;
+			bShowWaitingSkylight = SceneSkyLight->bCubemapSkyLightWaitingForCubeMapTexture || SceneSkyLight->bCaptureSkyLightWaitingForShaders || SceneSkyLight->bCaptureSkyLightWaitingForMeshesOrTextures;
 		}
 
-		if (SkyLight && SkyLight->bRealTimeCaptureEnabled && SkyLight->CaptureCubeMapResolution >= 512 && Scene->GetExtension<FVolumetricCloudSceneExtension>().HasVolumetricCloud())
+		if (SceneSkyLight && SceneSkyLight->bRealTimeCaptureEnabled && SceneSkyLight->CaptureCubeMapResolution >= 512 && VolumetricCloudExtension.HasVolumetricCloud())
 		{
 			static const auto* CVarSkyCloudCubeFacePerFrame = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SkyLight.RealTimeReflectionCapture.TimeSlice.SkyCloudCubeFacePerFrame"));
 			static const auto* CVarDisableExpenssiveCaptureMessage = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SkyLight.RealTimeReflectionCapture.DisableExpenssiveCaptureMessage"));
@@ -5005,7 +4999,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 #endif
 
 #if WITH_EDITOR
-						FSkyLightSceneProxy* SkyLight = Scene->SkyLight;
+						FSkyLightSceneProxy* SkyLight = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyLight();
 						if (bShowWaitingSkylight && SkyLight)
 						{
 							const FLinearColor OrangeColor = FColor::Orange;

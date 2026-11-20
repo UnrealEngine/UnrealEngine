@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
@@ -2663,7 +2664,7 @@ bool UpdateGlobalLightingState(const FScene* Scene, const FViewInfo& View, FLume
 		GlobalLightingState.bDirectionalLightValid = false;
 	}
 
-	const FSkyLightSceneProxy* SkyLightProxy = Scene->SkyLight;
+	const FSkyLightSceneProxy* SkyLightProxy = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyLight();
 
 	{
 		const float OldMax = GlobalLightingState.bSkyLightValid ? GlobalLightingState.SkyLightColor.GetMax() : 0.0f;

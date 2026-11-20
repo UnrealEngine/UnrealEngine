@@ -6,13 +6,17 @@
 #include "RenderGraphFwd.h"
 #include "SceneView.h"
 #include "ScreenPass.h"
+#include "SceneExtensions.h"
 
 namespace EMegaLightsShadowMethod
 {
 	enum Type : int;
 }
 
+class FVirtualShadowMapArray;
 class FRHIRayTracingShader;
+struct FFrontLayerTranslucencyData;
+struct FSceneTextures;
 class FScene;
 class FSceneViewFamily;
 class FSceneViewState;
@@ -121,8 +125,59 @@ namespace MegaLights
 
 	FIntPoint GetDownsampleFactorXY(StochasticLighting::EMaterialSource MaterialSource, EShaderPlatform ShaderPlatform, const FSceneViewFamily& ViewFamily);
 
+	void ComputeLightPowerDelta(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views);
+
+	bool IsFrontLayerTranslucencyEnabled(const FScene* Scene, const FViewInfo& View);
+
 #if RHI_RAYTRACING
 	void PrepareHardwareRayTracing(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
 	void PrepareHardwareRayTracingVisualize(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
 #endif
+};
+
+class FMegaLightsSceneExtension final : public ISceneExtension
+{
+	DECLARE_SCENE_EXTENSION(RENDERER_API, FMegaLightsSceneExtension);
+
+public:
+	using ISceneExtension::ISceneExtension;
+
+	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
+};
+
+class FMegaLightsSceneRenderer final : public ISceneExtensionRenderer
+{
+	DECLARE_SCENE_EXTENSION_RENDERER(FMegaLightsSceneRenderer, FMegaLightsSceneExtension);
+
+public:
+	explicit FMegaLightsSceneRenderer(FSceneRendererBase& InSceneRenderer);
+
+	TSharedPtr<FMegaLightsFrameTemporaries> CreateMegaLightsFrameTemporaries(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures);
+
+	void DispatchAsyncMegaLightsVolumePasses(
+		FRDGBuilder& GraphBuilder,
+		const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries);
+
+	void GenerateMegaLightsSamples(
+		FRDGBuilder& GraphBuilder,
+		const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
+		FLumenSceneFrameTemporaries& FrameTemporaries,
+		FRDGTextureRef LightingChannelsTexture,
+		const FVirtualShadowMapArray& VirtualShadowMapArray,
+		ERDGPassFlags ComputePassFlags);
+
+	void RenderMegaLights(
+		FRDGBuilder& GraphBuilder,
+		const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
+		const FSceneTextures& SceneTextures,
+		FRDGTextureRef LightingChannelsTexture,
+		const FVirtualShadowMapArray& VirtualShadowMapArray);
+
+	void RenderMegaLightsFrontLayerTranslucency(
+		FRDGBuilder& GraphBuilder,
+		TSharedPtr<FMegaLightsFrameTemporaries> FrameTemporaries,
+		FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+		const FFrontLayerTranslucencyData& FrontLayerTranslucencyData,
+		const FVirtualShadowMapArray& VirtualShadowMapArray,
+		ERDGPassFlags ComputePassFlags);
 };

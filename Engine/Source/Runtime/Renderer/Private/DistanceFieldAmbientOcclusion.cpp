@@ -700,10 +700,11 @@ bool SupportsDistanceFieldAO(ERHIFeatureLevel::Type FeatureLevel, EShaderPlatfor
 
 bool ShouldRenderDeferredDynamicSkyLight(const FScene* Scene, const FSceneViewFamily& ViewFamily)
 {
-	return Scene->SkyLight
-		&& (Scene->SkyLight->ProcessedTexture || Scene->SkyLight->bRealTimeCaptureEnabled)
-		&& !Scene->SkyLight->bWantsStaticShadowing
-		&& !Scene->SkyLight->bHasStaticLighting
+	const FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
+	const FSkyLightSceneProxy* SceneSkyLight = ReflectionExtension.GetSkyLight();
+	return ReflectionExtension.HasSkyLightWithCubemapSource()
+		&& !SceneSkyLight->bWantsStaticShadowing
+		&& !SceneSkyLight->bHasStaticLighting
 		&& ViewFamily.EngineShowFlags.SkyLighting
 		&& !IsForwardShadingEnabled(Scene->GetShaderPlatform())
 		&& !ViewFamily.EngineShowFlags.VisualizeLightCulling;
@@ -729,7 +730,7 @@ bool DoesRenderUseDistanceFieldAO(const FScene* Scene, const FSceneViewFamily& V
 				return true;
 			}
 
-			if (ShouldRenderDeferredDynamicSkyLight(Scene, ViewFamily) && Scene->SkyLight->bCastShadows)
+			if (ShouldRenderDeferredDynamicSkyLight(Scene, ViewFamily) && Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyLight()->bCastShadows)
 			{
 				return true;
 			}
@@ -886,8 +887,9 @@ bool FDistanceFieldSceneExtension::ShouldRenderDistanceFieldLighting(TConstArray
 
 void FDistanceFieldSceneRenderer::InitMobileDistanceFieldAO(bool bAnyViewHasGIMethodSupportingDFAO)
 {
+	const FSkyLightSceneProxy* SkyLight = Scene.GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyLight();
 	bEnableMobileDistanceFieldAO =
-		Scene.SkyLight && Scene.SkyLight->bCastShadows
+		SkyLight && SkyLight->bCastShadows
 		&& ShouldRenderDeferredDynamicSkyLight(&Scene, *ViewFamily)
 		&& bAnyViewHasGIMethodSupportingDFAO
 		&& (Views[0].GlobalDistanceFieldInfo.Clipmaps.Num() > 0)
@@ -904,7 +906,7 @@ void FDistanceFieldSceneRenderer::RenderDFAOAsIndirectShadowing(FRDGBuilder& Gra
 	if (GDistanceFieldAOApplyToStaticIndirect && ShouldRenderDistanceFieldAO(Views, ViewFamily->EngineShowFlags, bAnyViewHasGIMethodSupportingDFAO) && DistanceFieldSceneData.ShouldRenderDistanceFieldLighting(Views))
 	{
 		// Use the skylight's max distance if there is one, to be consistent with DFAO shadowing on the skylight
-		const float OcclusionMaxDistance = Scene.SkyLight && !Scene.SkyLight->bWantsStaticShadowing ? Scene.SkyLight->OcclusionMaxDistance : DistanceFieldSceneData.GetDefaultMaxDistanceFieldOcclusionDistance();
+		const float OcclusionMaxDistance = Scene.GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyLightOcclusionMaxDistance(DistanceFieldSceneData.GetDefaultMaxDistanceFieldOcclusionDistance());
 		RenderDistanceFieldLighting(GraphBuilder, SceneTextures, FDistanceFieldAOParameters(OcclusionMaxDistance), DynamicBentNormalAOTextures, true);
 	}
 }

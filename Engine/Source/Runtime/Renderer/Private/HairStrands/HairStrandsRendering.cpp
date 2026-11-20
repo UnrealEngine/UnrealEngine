@@ -10,6 +10,7 @@
 #include "RenderCurveSceneExtension.h"
 #include "MegaLights/MegaLightsInternal.h"
 #include "SceneViewState.h"
+#include "HairStrandsSceneExtension.h"
 
 /////////////////////////////////////////////////////////////////////////////////////////
 
@@ -100,32 +101,6 @@ void AddMeshDrawTransitionPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& ViewInfo,
 	const FHairStrandsMacroGroupDatas& MacroGroupDatas);
-
-FHairTransientResources* AllocateHairTransientResources(FRDGBuilder& GraphBuilder, FScene* Scene, const TArray<FViewInfo>& Views)
-{
-	if (Scene->HairStrandsSceneData.TransientResources == nullptr)
-	{
-		Scene->HairStrandsSceneData.TransientResources = new FHairTransientResources();
-	}
-
-	const uint32 InstanceCount = Scene->HairStrandsSceneData.RegisteredProxies.Num();
-	FHairTransientResources* Out = Scene->HairStrandsSceneData.TransientResources;
-	*Out = FHairTransientResources();
-	Out->TranslatedWorldOffsetView0 = Views.Num() > 0 ? Views[0].ViewMatrices.GetPreViewTranslation() : FVector3d::ZeroVector;
-	if (InstanceCount > 0)
-	{
-		Out->bIsGroupAABBValid.Init(false, InstanceCount);
-
-		// Change this into a structure buffer
-		Out->GroupAABBBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(4, 6 * InstanceCount), TEXT("Hair.Transient.GroupAABB"));
-		Out->GroupAABBSRV = GraphBuilder.CreateSRV(Out->GroupAABBBuffer, PF_R32_SINT);
-
-		// *4u* elements for storing DispatchCount.xyz and .w which contains the original number of items
-		Out->IndirectDispatchArgsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(4u * InstanceCount), TEXT("Hair.Transient.IndirectDispatchArgs"));
-		Out->IndirectDispatchArgsSRV = GraphBuilder.CreateSRV(Out->IndirectDispatchArgsBuffer);
-	}
-	return Out;
-}
 
 void RenderHairPrePass(
 	FRDGBuilder& GraphBuilder,
@@ -426,20 +401,6 @@ bool HasHairCardsVisible(const TArray<FViewInfo>& Views)
 		}
 	}
 	return false;
-}
-
-bool HasHairInstanceInScene(const FScene& Scene)
-{	
-	return Scene.HairStrandsSceneData.RegisteredProxies.Num() > 0;
-}
-
-void PostRender(FScene& Scene)
-{
-	// Dellocate transient resourcse
-	if (Scene.HairStrandsSceneData.TransientResources)
-	{
-		*Scene.HairStrandsSceneData.TransientResources = FHairTransientResources();
-	}
 }
 
 } // HairStrands

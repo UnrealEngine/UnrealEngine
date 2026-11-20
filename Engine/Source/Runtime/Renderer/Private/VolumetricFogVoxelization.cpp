@@ -694,7 +694,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FVoxelizeVolumePassParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
-void FSceneRenderer::VoxelizeFogVolumePrimitives(
+void FHeightFogSceneRenderer::VoxelizeFogVolumePrimitives(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FVolumetricFogIntegrationParameterData& IntegrationData,
@@ -712,7 +712,7 @@ void FSceneRenderer::VoxelizeFogVolumePrimitives(
 			IntegrationData.FrameJitterOffsetValues[0].Y / VolumetricFogViewGridSize.Y);
 
 		auto* PassParameters = GraphBuilder.AllocParameters<FVoxelizeVolumePassParameters>();
-		PassParameters->Pass = CreateVoxelizeVolumePassUniformBuffer(GraphBuilder, View, IntegrationData, Jitter, Scene->GetVolumetricCloudSceneInfo());
+		PassParameters->Pass = CreateVoxelizeVolumePassUniformBuffer(GraphBuilder, View, IntegrationData, Jitter, Scene.GetVolumetricCloudSceneInfo());
 		PassParameters->InstanceCulling = FInstanceCullingContext::CreateDummyInstanceCullingUniformBuffer(GraphBuilder);
 		PassParameters->RenderTargets[0] = FRenderTargetBinding(IntegrationData.VBufferA, ERenderTargetLoadAction::ELoad);
 		if (bVoxelizeEmissive)
@@ -735,7 +735,8 @@ void FSceneRenderer::VoxelizeFogVolumePrimitives(
 			PassParameters->View.View = TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(ViewVoxelizeParameters, UniformBuffer_SingleFrame);;
 			PassParameters->View.InstancedView = View.GetInstancedViewUniformBuffer();
 		}
-		PassParameters->Scene = GetSceneUniforms().GetBuffer(GraphBuilder);
+
+		PassParameters->Scene = GetSceneRenderer().GetSceneUniforms().GetBuffer(GraphBuilder);
 
 		if (!GQuadMeshVertexFactory || GQuadMeshVertexFactory->HasIncompatibleFeatureLevel(View.GetFeatureLevel()))
 		{

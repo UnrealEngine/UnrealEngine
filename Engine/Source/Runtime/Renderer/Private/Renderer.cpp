@@ -43,6 +43,7 @@
 #include "Nanite/NaniteRayTracing.h"
 #include "Lumen/Lumen.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "SceneUniformBuffer.h"
 #include "SceneRenderTargetParameters.h"
 #include "EngineModule.h"
@@ -680,7 +681,8 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 				if (ShadingPath == EShadingPath::Deferred)
 				{
 					const int32 ViewIndex = 0;
-					const bool bEnableSkylight = Scene ? Scene->ShouldRenderSkylightInBasePass(/*bIsTranslucent*/false) : true;
+					const bool bIsTranslucent = false;
+					const bool bEnableSkylight = Scene ? Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ShouldRenderSkylightInBasePass(bIsTranslucent) : true;
 					PassParameters->OpaqueBasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, View, ViewIndex, {}, {}, bEnableSkylight);
 
 					AddDrawDynamicMeshPass(GraphBuilder, RDG_EVENT_NAME("OpaqueDeferred"), PassParameters, View, RenderContext.GetViewportRect(), RenderContext.GetScissorRect(),

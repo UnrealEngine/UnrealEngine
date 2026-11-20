@@ -30,6 +30,7 @@
 #include "Materials/Material.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ReadOnlyCVARCache.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 
 static TAutoConsoleVariable<int32> CVarParallelMeshDecal(
 	TEXT("r.ParallelMeshDecal"),
@@ -300,8 +301,7 @@ public:
 
 		if (MobileReflectionCaptureParam.IsBound())
 		{
-			const bool bUseSkyReflection = InScene &&
-				((InScene->SkyLight && InScene->SkyLight->ProcessedTexture && InScene->SkyLight->ProcessedTexture->TextureRHI) || InScene->CanSampleSkyLightRealTimeCaptureData());
+			const bool bUseSkyReflection = InScene && InScene->GetExtension<FReflectionEnvironmentSceneExtension>().CanSampleSkyLightCubemap();
 			OutShaderBindings.Add(MobileReflectionCaptureParam, bUseSkyReflection
 				? InScene->UniformBuffers.MobileSkyReflectionUniformBuffer.GetReference()
 				: GDefaultMobileReflectionCaptureUniformBuffer.GetUniformBufferRHI());

@@ -3,6 +3,7 @@
 #include "SceneVisibility.h"
 #include "SceneVisibilityPrivate.h"
 #include "AutomaticViewMipBias.h"
+#include "FogRendering.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "AmbientLightingVolumeSceneProxy.h"
 #include "IndirectLightingSceneExtension.h"
@@ -53,6 +54,7 @@
 #include "Async/ParallelFor.h"
 #include "HairStrands/HairStrandsRendering.h"
 #include "HairStrands/HairStrandsData.h"
+#include "HairStrands/HairStrandsSceneExtension.h"
 #include "RectLightSceneProxy.h"
 #include "Math/Halton.h"
 #include "ProfilingDebugging/CountersTrace.h"
@@ -5449,7 +5451,7 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 		if (Views.Num() > 0 && !ViewFamily.EngineShowFlags.HitProxies)
 		{
 			CreateHairStrandsBookmarkParameters(Scene, Views, AllViews, Parameters, false /*bComputeVisibleInstances*/);
-			Parameters.TransientResources = AllocateHairTransientResources(GraphBuilder, Scene, Views);
+			Parameters.TransientResources = Scene->GetExtension<FHairStrandsSceneExtension>().AllocateTransientResources(GraphBuilder, Views[0].ViewMatrices.GetPreViewTranslation());
 			if (Parameters.HasInstances())
 			{
 				if (Scene && IsHairStrandsEnabled(EHairStrandsShaderType::All, Scene->GetShaderPlatform()))
@@ -6169,7 +6171,7 @@ void FDeferredShadingSceneRenderer::ComputeLightVisibility()
 
 	GetSceneExtensionRenderer<FCapsuleShadowSceneExtensionRenderer>().CreateIndirectCapsuleShadows();
 
-	SetupVolumetricFog();
+	GetSceneExtensionRenderer<FHeightFogSceneRenderer>().SetupVolumetricFog();
 }
 
 void FSceneRenderer::ComputeLightVisibility()
@@ -6259,7 +6261,7 @@ void FSceneRenderer::ComputeLightVisibility()
 		}
 	}
 
-	InitFogConstants();
+	GetSceneExtensionRenderer<FHeightFogSceneRenderer>().InitFogConstants();
 }
 
 void FSceneRenderer::GatherReflectionCaptureLightMeshElements()
@@ -6487,7 +6489,7 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 	LumenScenePDIVisualization(TaskDatas.LumenFrameTemporaries);
 
 	// This must happen before we start initialising and using views.
-	UpdateSkyIrradianceGpuBuffer(GraphBuilder, ViewFamily.EngineShowFlags, Scene);
+	GetSceneExtensionRenderer<FReflectionEnvironmentSceneExtension::FRenderer>().UpdateSkyIrradianceBuffer(GraphBuilder);
 
 	// Initialise Sky/View resources before the view global uniform buffer is built.
 	if (ShouldRenderSkyAtmosphere(Scene, ViewFamily.EngineShowFlags))

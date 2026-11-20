@@ -23,6 +23,7 @@
 #include "GlobalShader.h"
 #include "HairStrands/HairStrandsData.h"
 #include "HairStrands/HairStrandsEnvironment.h"
+#include "HairStrands/HairStrandsSceneExtension.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "InstanceCulling/InstanceCullingManager.h"
@@ -370,6 +371,11 @@ FSkyDiffuseLightingParameters GetSkyDiffuseLightingParameters(const FSkyLightSce
 	return Out;
 }
 
+FSkyDiffuseLightingParameters FReflectionEnvironmentSceneExtension::GetSkyDiffuseLightingParameters(float DynamicBentNormalAO) const
+{
+	return ::GetSkyDiffuseLightingParameters(SkyLight, DynamicBentNormalAO);
+}
+
 /** Pixel shader that does tiled deferred culling of reflection captures, then sorts and composites them. */
 class FReflectionEnvironmentSkyLightingPS : public FGlobalShader
 {
@@ -667,19 +673,19 @@ void SetupReflectionUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo
 
 	const bool bApplySkyLight = View.Family->EngineShowFlags.SkyLighting;
 	const FScene* Scene = (const FScene*)View.Family->Scene;
+	const FReflectionEnvironmentSceneExtension* ReflectionExtension = Scene ? &Scene->GetExtension<FReflectionEnvironmentSceneExtension>() : nullptr;
 	ERDGTextureFlags SkyLightTextureFlags = ERDGTextureFlags::None;
 
 	if (Scene
-		&& Scene->SkyLight
-		&& (Scene->SkyLight->ProcessedTexture || Scene->CanSampleSkyLightRealTimeCaptureData())
+		&& ReflectionExtension->CanSampleSkyLightCubemap()
 		&& bApplySkyLight)
 	{
-		const FSkyLightSceneProxy& SkyLight = *Scene->SkyLight;
+		const FSkyLightSceneProxy& SkyLight = *ReflectionExtension->GetSkyLight();
 
-		if (Scene->CanSampleSkyLightRealTimeCaptureData())
+		if (ReflectionExtension->CanSampleSkyLightRealTimeCaptureData())
 		{
 			// Cannot blend with this capture mode as of today.
-			SkyLightTextureResource = Scene->ConvolvedSkyRenderTarget[Scene->ConvolvedSkyRenderTargetReadyIndex]->GetRHI();
+			SkyLightTextureResource = ReflectionExtension->GetSkyLightCubemapRHI();
 		}
 		else if (SkyLight.ProcessedTexture)
 		{
@@ -735,7 +741,7 @@ void SetupReflectionUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo
 		&& SupportsTextureCubeArray(View.FeatureLevel)
 		&& Scene)
 	{
-		const FReflectionEnvironmentSceneData& ReflectionSceneData = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData;
+		const FReflectionEnvironmentSceneData& ReflectionSceneData = ReflectionExtension->ReflectionSceneData;
 		if (ReflectionSceneData.CubemapArray.IsValid() && ReflectionSceneData.RegisteredReflectionCaptures.Num())
 		{
 			CubeArrayTexture = ReflectionSceneData.CubemapArray.GetRenderTarget()->GetRHI();
@@ -1784,7 +1790,7 @@ static void AddSkyReflectionPass(
 	// Setup the parameters of the shader.
 	{
 		// Setups all shader parameters related to skylight.
-		PassParameters->PS.SkyDiffuseLighting = GetSkyDiffuseLightingParameters(Scene->SkyLight, DynamicBentNormalAO);
+		PassParameters->PS.SkyDiffuseLighting = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyDiffuseLightingParameters(DynamicBentNormalAO);
 
 		// Setups all shader parameters related to distance field AO
 		{
@@ -2033,10 +2039,12 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 
 	FDistanceFieldSceneRenderer& DistanceFieldRenderer = GetSceneExtensionRenderer<FDistanceFieldSceneRenderer>();
 
+	const FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
+
 	// The specular sky light contribution is also needed by RT Reflections as a fallback.
-	const bool bSkyLight = Scene->SkyLight
-		&& (Scene->SkyLight->ProcessedTexture || Scene->SkyLight->bRealTimeCaptureEnabled)
-		&& !Scene->SkyLight->bHasStaticLighting;
+	const FSkyLightSceneProxy* SceneSkyLight = ReflectionExtension.GetSkyLight();
+	const bool bSkyLight = ReflectionExtension.HasSkyLightWithCubemapSource()
+		&& !SceneSkyLight->bHasStaticLighting;
 
 	bool bDynamicSkyLight = ShouldRenderDeferredDynamicSkyLight(Scene, ViewFamily) && AnyViewHasGIMethodSupportingDFAO();
 	bool bApplySkyShadowing = false;
@@ -2045,7 +2053,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, SkyLightDiffuse, "SkyLightDiffuse");
 
 		extern int32 GDistanceFieldAOApplyToStaticIndirect;
-		if (Scene->SkyLight->bCastShadows
+		if (SceneSkyLight->bCastShadows
 			&& !GDistanceFieldAOApplyToStaticIndirect
 			&& ShouldRenderDistanceFieldAO(Views, ViewFamily.EngineShowFlags, AnyViewHasGIMethodSupportingDFAO())
 			&& Scene->GetExtension<FDistanceFieldSceneExtension>().ShouldRenderDistanceFieldLighting(Views)
@@ -2053,14 +2061,13 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 			&& !bReflectionCapture)
 		{
 			bApplySkyShadowing = true;
-			FDistanceFieldAOParameters Parameters(Scene->SkyLight->OcclusionMaxDistance, Scene->SkyLight->Contrast);
+			FDistanceFieldAOParameters Parameters(SceneSkyLight->OcclusionMaxDistance, SceneSkyLight->Contrast);
 			DistanceFieldRenderer.RenderDynamicSkyLightBentNormalAO(GraphBuilder, SceneTextures, Parameters);
 		}
 	}
 
 	RDG_EVENT_SCOPE(GraphBuilder, "ReflectionIndirect");
 
-	const FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
 	const bool bReflectionEnv = ShouldDoReflectionEnvironment(Scene, ViewFamily);
 
 	FSceneTextureParameters SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures);
@@ -2306,9 +2313,9 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 	AddResolveSceneColorPass(GraphBuilder, Views, SceneColorTexture);
 }
 
-void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLightingHair(FRDGBuilder& GraphBuilder)
+void FHairStrandsSceneRenderer::RenderDeferredReflectionsAndSkyLighting(FRDGBuilder& GraphBuilder)
 {
-	if (ViewFamily.EngineShowFlags.VisualizeLightCulling || !ViewFamily.EngineShowFlags.Lighting)
+	if (ViewFamily->EngineShowFlags.VisualizeLightCulling || !ViewFamily->EngineShowFlags.Lighting)
 	{
 		return;
 	}
@@ -2323,7 +2330,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLightingHair(
 
 		if (HairStrands::HasViewHairStrandsData(View))
 		{
-			RenderHairStrandsEnvironmentLighting(GraphBuilder, Scene, View);
+			RenderHairStrandsEnvironmentLighting(GraphBuilder, &Scene, View);
 		}
 	}
 

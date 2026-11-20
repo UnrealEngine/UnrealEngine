@@ -2432,46 +2432,8 @@ public:
 
 	FGPUSceneDynamicContext& GetGPUSceneDynamicContext() { return GPUSceneDynamicContext; }
 
-	void VoxelizeFogVolumePrimitives(
-		FRDGBuilder& GraphBuilder,
-		const FViewInfo& View,
-		const FVolumetricFogIntegrationParameterData& IntegrationData,
-		FIntVector VolumetricFogGridSize,
-		FVector GridZParams,
-		float VolumetricFogDistance,
-		bool bVoxelizeEmissive);
-
-	void RenderLightFunctionForVolumetricFog(
-		FRDGBuilder& GraphBuilder,
-		FViewInfo& View,
-		const FSceneTextures& SceneTextures,
-		FIntVector VolumetricFogGridSize,
-		float VolumetricFogMaxDistance,
-		FLightSceneInfo* DirectionalLightSceneInfo,
-		FMatrix44f& OutLightFunctionTranslatedWorldToShadow,
-		FRDGTexture*& OutLightFunctionTexture);
-
-	void RenderLocalLightsForVolumetricFog(
-		FRDGBuilder& GraphBuilder,
-		FViewInfo& View, int32 ViewIndex,
-		bool bUseTemporalReprojection,
-		const struct FVolumetricFogIntegrationParameterData& IntegrationData,
-		const FExponentialHeightFogSceneInfo& FogInfo,
-		FIntVector VolumetricFogGridSize,
-		FVector GridZParams,
-		const FRDGTextureDesc& VolumeDesc,
-		FRDGTextureRef ConservativeDepthTexture,
-		TConstArrayView<const FLightSceneInfo*> LightsToInject,
-		TConstArrayView<const FLightSceneInfo*> RayTracedLightsToInject,
-		FRDGTexture*& OutLocalShadowedLightScattering);
-
-	void SetupVolumetricFog();
-
-	bool ShouldRenderVolumetricFog() const;
-
 	/** The access the shadow map atlases are left in for external use after rendering their depth. */
 	ERHIAccess GetShadowMapAtlasAccessFinal() const;
-	void ComputeVolumetricFog(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures);
 
 	virtual bool IsLumenEnabled(const FViewInfo& View) const { return false; }
 	virtual bool IsLumenGIEnabled(const FViewInfo& View) const { return false; }
@@ -2669,9 +2631,6 @@ protected:
 	/** Performs once per frame setup after to visibility determination. */
 	void PostVisibilityFrameSetup(FILCUpdatePrimTaskData*& OutILCTaskData);
 
-	/** Initialized the fog constants for each view. */
-	void InitFogConstants();
-
 public:
 	/** Returns whether there are translucent primitives to be rendered. */
 	bool ShouldRenderTranslucency() const;
@@ -2701,7 +2660,6 @@ public:
 	 */
 	virtual bool ShouldBuildWorldLightGrid(const FViewInfo& View) const { return false; }
 
-protected:
 	/**
 	* Used by RenderLights to figure out if light functions need to be rendered to the attenuation buffer.
 	*
@@ -2710,6 +2668,7 @@ protected:
 	*/
 	bool CheckForLightFunction(const FLightSceneInfo* LightSceneInfo) const;
 
+protected:
 	void SetupSceneReflectionCaptureBuffer(FRHICommandListImmediate& RHICmdList);
 
 public:
@@ -2748,8 +2707,6 @@ protected:
 	}
 
 	virtual void ComputeLightVisibility();
-
-	void ComputeMegaLightsLightPowerDelta(FRDGBuilder& GraphBuilder);
 
 private:
 	void ComputeFamilySize();
@@ -3014,8 +2971,6 @@ protected:
 	void RenderDecals(FRHICommandList& RHICmdList, FViewInfo& View, const EDecalRenderTargetMode InRenderTargetMode, const FInstanceCullingDrawParams* InInstanceCullingDrawParams);
 	void RenderDBuffer(FRDGBuilder& GraphBuilder, TArray<FViewInfo>& InViews, FSceneTextures& SceneTextures, FDBufferTextures& DBufferTextures, FInstanceCullingManager& InstanceCullingManager);
 
-	/** Renders the atmospheric and height fog */
-	void RenderFog(FRHICommandList& RHICmdList, const FViewInfo& View);
 
 	/** Renders the base pass for translucency. */
 	static void RenderTranslucency(FRHICommandList& RHICmdList, const FViewInfo& View, TArrayView<FViewInfo> FamilyViewInfos, ETranslucencyPass::Type InStandardTranslucencyPass, EMeshPass::Type InStandardTranslucencyMeshPass, const FInstanceCullingDrawParams* InTranslucencyInstanceCullingDrawParams);
@@ -3101,7 +3056,6 @@ private:
 	bool bEnableClusteredReflections;
 	bool bRequiresShadowProjections;
 	bool bAdrenoOcclusionMode;
-	bool bShouldRenderVolumetricFog;
 	ETranslucencyPass::Type StandardTranslucencyPass;
 	EMeshPass::Type StandardTranslucencyMeshPass;
 	const FViewInfo* CachedView = nullptr;

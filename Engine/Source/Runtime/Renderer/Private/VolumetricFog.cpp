@@ -64,6 +64,7 @@ VolumetricFog.cpp
 #include "RHIStaticStates.h"
 #include "SceneCore.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "DirectionalLightSceneExtension.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
@@ -778,14 +779,16 @@ bool LightNeedsSeparateInjectionIntoVolumetricFogForOpaqueShadow(const FViewInfo
 	return false;
 }
 
-void VolumetricFogOnRenderBegin(FScene& Scene, TArray<FViewInfo>& Views)
+void FHeightFogSceneRenderer::PreVisibilityTasks(FRDGBuilder& GraphBuilder)
 {
+	bShouldRenderVolumetric = ShouldRenderVolumetricFog(&Scene, *ViewFamily);
+
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
 		FViewInfo& View = Views[ViewIndex];
 
 		// Similar test to what is in SetupVolumetricFog()
-		if (View.ViewState && View.Family && !ShouldRenderVolumetricFog(&Scene, *View.Family))
+		if (View.ViewState && View.Family && !bShouldRenderVolumetric)
 		{
 			View.ViewState->ResetVolumetricFogState();
 		}
@@ -901,7 +904,7 @@ void SetupInjectShadowedLocalLightPSO(
 	GraphicsPSOInit.PrimitiveType = PT_TriangleList;
 }
 
-void FSceneRenderer::RenderLocalLightsForVolumetricFog(
+void FHeightFogSceneRenderer::RenderLocalLightsForVolumetricFog(
 	FRDGBuilder& GraphBuilder,
 	FViewInfo& View, int32 ViewIndex,
 	bool bUseTemporalReprojection,
@@ -913,6 +916,8 @@ void FSceneRenderer::RenderLocalLightsForVolumetricFog(
 	FRDGTextureRef ConservativeDepthTexture,
 	TConstArrayView<const FLightSceneInfo*> LightsToInject,
 	TConstArrayView<const FLightSceneInfo*> RayTracedLightsToInject,
+	const FVisibleLightInfoArray& VisibleLightInfos,
+	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	FRDGTexture*& OutLocalShadowedLightScattering)
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "VolumetricFog::LocalLights");
@@ -934,7 +939,7 @@ void FSceneRenderer::RenderLocalLightsForVolumetricFog(
 			const FIntPoint VolumeZBounds = CalculateVolumetricFogBoundsForLight(LightBounds, View, VolumetricFogViewGridSize, GridZParams);
 			if (VolumeZBounds.X < VolumeZBounds.Y)
 			{
-				bool bIsShadowed = LightNeedsSeparateInjectionIntoVolumetricFogForOpaqueShadow(View, LightSceneInfo, VisibleLightInfo, *Scene);
+				bool bIsShadowed = LightNeedsSeparateInjectionIntoVolumetricFogForOpaqueShadow(View, LightSceneInfo, VisibleLightInfo, Scene);
 				bool bUsesRectLightTexture = GVolumetricFogRectLightTexture && LightSceneInfo->Proxy->HasSourceTexture();
 
 				int32 VirtualShadowMapId = VisibleLightInfo.GetVirtualShadowMapId(&View);
@@ -1066,7 +1071,7 @@ void FSceneRenderer::RenderLocalLightsForVolumetricFog(
 				PassParameters->OutVolumeTexture = GraphBuilder.CreateUAV(OutLocalShadowedLightScattering);
 				PassParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::Base);
 				PassParameters->FirstSlice = VolumeZBounds.X;
-				PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder);
+				PassParameters->Scene = GetSceneRenderer().GetSceneUniformBufferRef(GraphBuilder);
 				PassParameters->NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 
 				bool bValid = SetupInjectShadowedLocalLightCommonParameters(
@@ -1090,7 +1095,7 @@ void FSceneRenderer::RenderLocalLightsForVolumetricFog(
 				PermutationVector.Set< FInjectShadowedLocalLightRGS::FRectLightTexture >(bUsesRectLightTexture);
 				PermutationVector.Set< FInjectShadowedLocalLightRGS::FLightSoftFading >(GetVolumetricFogLightSoftFading() > 0.0f);
 
-				TShaderMapRef<FInjectShadowedLocalLightRGS> RayGenerationShader(GetGlobalShaderMap(Scene->GetShaderPlatform()), PermutationVector);
+				TShaderMapRef<FInjectShadowedLocalLightRGS> RayGenerationShader(GetGlobalShaderMap(Scene.GetShaderPlatform()), PermutationVector);
 
 				ClearUnusedGraphResources(RayGenerationShader, PassParameters);
 
@@ -1151,6 +1156,7 @@ class FVolumetricFogLightScatteringCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardDirectionalLightShadowMapParameters, ForwardDirLightShadowStruct)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFogUniformParameters, Fog)
@@ -1363,9 +1369,7 @@ bool ShouldRenderVolumetricFog(const FScene* Scene, const FSceneViewFamily& View
 		&& Scene
 		&& GVolumetricFog
 		&& ViewFamily.EngineShowFlags.VolumetricFog
-		&& Scene->ExponentialFogs.Num() > 0
-		&& Scene->ExponentialFogs[0].bEnableVolumetricFog
-		&& Scene->ExponentialFogs[0].VolumetricFogDistance > 0;
+		&& Scene->GetExtension<FHeightFogSceneExtension>().IsVolumetricEnabled();
 }
 
 FVector GetVolumetricFogGridZParams(float VolumetricFogStartDistance, float NearPlane, float FarPlane, int32 GridSizeZ)
@@ -1417,7 +1421,7 @@ FRDGTextureDesc GetVolumetricFogRDGTextureDesc(const FIntVector& VolumetricFogRe
 void SetupVolumetricFogGlobalData(const FViewInfo& View, FVolumetricFogGlobalData& Parameters)
 {
 	const FScene* Scene = (FScene*)View.Family->Scene;
-	const FExponentialHeightFogSceneInfo& FogInfo = Scene->ExponentialFogs[0];
+	const FExponentialHeightFogSceneInfo& FogInfo = *Scene->GetExtension<FHeightFogSceneExtension>().GetPrimary();
 
 	int32 VolumetricFogGridPixelSize;
 	const FIntVector VolumetricFogViewGridSize = GetVolumetricFogViewGridSize(View, VolumetricFogGridPixelSize);
@@ -1452,7 +1456,7 @@ void FViewInfo::SetupVolumetricFogUniformBufferParameters(FViewUniformShaderPara
 
 	if (ShouldRenderVolumetricFog(Scene, *Family))
 	{
-		const FExponentialHeightFogSceneInfo& FogInfo = Scene->ExponentialFogs[0];
+		const FExponentialHeightFogSceneInfo& FogInfo = *Scene->GetExtension<FHeightFogSceneExtension>().GetPrimary();
 
 		int32 VolumetricFogResourceGridPixelSize;
 		int32 VolumetricFogViewGridPixelSize;
@@ -1479,17 +1483,10 @@ void FViewInfo::SetupVolumetricFogUniformBufferParameters(FViewUniformShaderPara
 	}
 }
 
-bool FSceneRenderer::ShouldRenderVolumetricFog() const
+void FHeightFogSceneRenderer::SetupVolumetricFog()
 {
-	return ::ShouldRenderVolumetricFog(Scene, ViewFamily);
-}
-
-void FSceneRenderer::SetupVolumetricFog()
-{
-	if (ShouldRenderVolumetricFog())
+	if (ShouldRenderVolumetric())
 	{
-		const FExponentialHeightFogSceneInfo& FogInfo = Scene->ExponentialFogs[0];
-
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{
 			FViewInfo& View = Views[ViewIndex];
@@ -1501,19 +1498,24 @@ void FSceneRenderer::SetupVolumetricFog()
 	}
 }
 
-void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
-	const FSceneTextures& SceneTextures)
+void FHeightFogSceneRenderer::ComputeVolumetricFog(
+	FRDGBuilder& GraphBuilder,
+	const FSceneTextures& SceneTextures,
+	const FVisibleLightInfoArray& VisibleLightInfos,
+	const FVirtualShadowMapArray& VirtualShadowMapArray,
+	bool bAnyViewHasGIMethodSupportingDFAO)
 {
-	if (!ShouldRenderVolumetricFog())
+	if (!ShouldRenderVolumetric())
 	{
 		return;
 	}
 	
-	const FExponentialHeightFogSceneInfo& FogInfo = Scene->ExponentialFogs[0];
+	const FExponentialHeightFogSceneInfo& FogInfo = *Scene.GetExtension<FHeightFogSceneExtension>().GetPrimary();
 	const int32 HistoryMissSupersampleCount = GetVolumetricFogHistoryMissSupersampleCount();
-	const FDistanceFieldSceneExtension& DistanceFieldExtension = Scene->GetExtension<FDistanceFieldSceneExtension>();
-	const FDirectionalLightSceneExtension& DirectionalLightExtension = Scene->GetExtension<FDirectionalLightSceneExtension>();
-	const FSkyAtmosphereSceneExtension& SkyAtmosphereExtension = Scene->GetExtension<FSkyAtmosphereSceneExtension>();
+	const FDistanceFieldSceneExtension& DistanceFieldExtension = Scene.GetExtension<FDistanceFieldSceneExtension>();
+	const FDirectionalLightSceneExtension& DirectionalLightExtension = Scene.GetExtension<FDirectionalLightSceneExtension>();
+	const FSkyAtmosphereSceneExtension& SkyAtmosphereExtension = Scene.GetExtension<FSkyAtmosphereSceneExtension>();
+	const FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene.GetExtension<FReflectionEnvironmentSceneExtension>();
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSceneRenderer::ComputeVolumetricFog);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_VolumetricFog);
@@ -1534,7 +1536,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 	TArray<FLightsToInject, TInlineAllocator<2>> LightsToInjectPerView;
 	LightsToInjectPerView.SetNum(Views.Num());
 
-	auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
+	auto LightSceneInfosCompact = Scene.LightSceneData.LightSceneInfoCompact.GetReadView();
 	for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightSceneInfosCompact)
 	{
 
@@ -1560,7 +1562,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 
 			if (LightSceneProxy->GetVolumetricScatteringIntensity() > SMALL_NUMBER)
 			{
-				bool bIsShadowed = LightNeedsSeparateInjectionIntoVolumetricFogForOpaqueShadow(View, LightSceneInfo, VisibleLightInfos[LightSceneInfo->Id], *Scene);
+				bool bIsShadowed = LightNeedsSeparateInjectionIntoVolumetricFogForOpaqueShadow(View, LightSceneInfo, VisibleLightInfos[LightSceneInfo->Id], Scene);
 				bool bUsesRectLightTexture = GVolumetricFogRectLightTexture && LightSceneProxy->HasSourceTexture();
 
 				if (bIsShadowed || bUsesRectLightTexture)
@@ -1570,7 +1572,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 					if ((View.ViewMatrices.GetViewOrigin() - LightBounds.Center).SizeSquared() < (FogInfo.VolumetricFogDistance + LightBounds.W) * (FogInfo.VolumetricFogDistance + LightBounds.W))
 					{
 #if RHI_RAYTRACING
-						const bool bRayTracedLight = (View.bHasRayTracingShadows && View.IsRayTracingAllowedForView()) ? LightHasRayTracedShadows(LightSceneInfo, ViewFamily) : false;
+						const bool bRayTracedLight = (View.bHasRayTracingShadows && View.IsRayTracingAllowedForView()) ? LightHasRayTracedShadows(LightSceneInfo, *ViewFamily) : false;
 						if (bRayTracedLight)
 						{
 							LightsToInject.RayTracedLights.Add(LightSceneInfo);
@@ -1591,7 +1593,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			{
 				LightsToInject.bUseDirectionalLightShadowing = LightSceneProxy->CastsVolumetricShadow();
 
-				if (CheckForLightFunction(LightSceneInfo) && ViewFamily.EngineShowFlags.LightFunctions)
+				if (GetSceneRenderer().AsSceneRenderer()->CheckForLightFunction(LightSceneInfo) && ViewFamily->EngineShowFlags.LightFunctions)
 				{
 					LightsToInject.DirectionalLightFunction = LightSceneInfo;
 				}
@@ -1633,7 +1635,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			bUseTemporalReprojection
 			&& !View.bCameraCut
 			&& !View.bPrevTransformsReset
-			&& ViewFamily.bRealtimeUpdate
+			&& ViewFamily->bRealtimeUpdate
 			&& View.ViewState->LightScatteringHistory;
 
 		FMatrix44f DirectionalLightFunctionTranslatedWorldToShadow = FMatrix44f::Identity;
@@ -1675,7 +1677,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			FLightSceneInfo* AtmosphereLight1 = SkyAtmosphereExtension.GetAtmosphereLight(1);
 			FLightSceneProxy* AtmosphereLight0Proxy = AtmosphereLight0 ? AtmosphereLight0->Proxy : nullptr;
 			FLightSceneProxy* AtmosphereLight1Proxy = AtmosphereLight1 ? AtmosphereLight1->Proxy : nullptr;
-			FVolumetricCloudRenderSceneInfo* CloudInfo = Scene->GetVolumetricCloudSceneInfo();
+			FVolumetricCloudRenderSceneInfo* CloudInfo = Scene.GetVolumetricCloudSceneInfo();
 			const bool VolumetricCloudShadowMap0Valid = View.VolumetricCloudShadowRenderTarget[0] != nullptr;
 			const bool VolumetricCloudShadowMap1Valid = View.VolumetricCloudShadowRenderTarget[1] != nullptr;
 			const bool bLight0CloudPerPixelTransmittance = CloudInfo && VolumetricCloudShadowMap0Valid && View.ForwardLightingResources.SelectedForwardDirectionalLightProxy == AtmosphereLight0Proxy && AtmosphereLight0Proxy && AtmosphereLight0Proxy->GetCloudShadowOnSurfaceStrength() > 0.0f;
@@ -1729,11 +1731,11 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 
 		FRDGTexture* LocalShadowedLightScattering = GraphBuilder.RegisterExternalTexture(GSystemTextures.VolumetricBlackDummy);
 		RenderLocalLightsForVolumetricFog(GraphBuilder, View, ViewIndex, bUseTemporalReprojection, IntegrationData, FogInfo,
-			VolumetricFogViewGridSize, GridZParams, VolumeDescFastVRAM, ConservativeDepthTexture, LightsToInject.Lights, LightsToInject.RayTracedLights, LocalShadowedLightScattering);
+			VolumetricFogViewGridSize, GridZParams, VolumeDescFastVRAM, ConservativeDepthTexture, LightsToInject.Lights, LightsToInject.RayTracedLights, VisibleLightInfos, VirtualShadowMapArray, LocalShadowedLightScattering);
 	
 		FRDGTextureRef RaytracedShadowsVolume = nullptr;
 #if RHI_RAYTRACING		
-		RenderRaytracedDirectionalShadowVolume(GraphBuilder, View, *Scene, IntegrationData, RaytracedShadowsVolume);
+		RenderRaytracedDirectionalShadowVolume(GraphBuilder, View, Scene, IntegrationData, RaytracedShadowsVolume);
 #endif
 		const bool bUseRaytracedShadowsVolume = RaytracedShadowsVolume != nullptr;
 		if (!bUseRaytracedShadowsVolume)
@@ -1761,7 +1763,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 
 			FVolumetricFogMaterialSetupCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set< FPermutationUseEmissive >(bUseEmissive);
-			PermutationVector.Set< FPermutationLocalFogVolume >(ShouldRenderLocalFogVolumeInVolumetricFog(Scene, ViewFamily, ShouldRenderLocalFogVolume(Scene, ViewFamily)));
+			PermutationVector.Set< FPermutationLocalFogVolume >(ShouldRenderLocalFogVolumeInVolumetricFog(&Scene, *ViewFamily, ShouldRenderLocalFogVolume(&Scene, *ViewFamily)));
 			auto ComputeShader = View.ShaderMap->GetShader< FVolumetricFogMaterialSetupCS >(PermutationVector);
 			ClearUnusedGraphResources(ComputeShader, PassParameters);
 
@@ -1799,6 +1801,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			FVolumetricFogLightScatteringCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumetricFogLightScatteringCS::FParameters>();
 
 			PassParameters->View = View.ViewUniformBuffer;
+			PassParameters->Scene = GetSceneRenderer().GetSceneUniformBufferRef(GraphBuilder);
 			PassParameters->SceneTextures = GetSceneTextureShaderParameters(View);
 			PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 			PassParameters->ForwardDirLightShadowStruct = View.ForwardLightingResources.ForwardDirLightShadowUniformBuffer;
@@ -1836,17 +1839,18 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			}
 
 			FDistanceFieldAOParameters AOParameterData(DistanceFieldExtension.GetDefaultMaxDistanceFieldOcclusionDistance());
-			if (Scene->SkyLight
+			FSkyLightSceneProxy* SkyLight = ReflectionExtension.GetSkyLight();
+			if (SkyLight
 				// Skylights with static lighting had their diffuse contribution baked into lightmaps
-				&& !Scene->SkyLight->bHasStaticLighting
+				&& !SkyLight->bHasStaticLighting
 				&& View.Family->EngineShowFlags.SkyLighting)
 			{
-				AOParameterData = FDistanceFieldAOParameters(Scene->SkyLight->OcclusionMaxDistance, Scene->SkyLight->Contrast);
+				AOParameterData = FDistanceFieldAOParameters(SkyLight->OcclusionMaxDistance, SkyLight->Contrast);
 			}
 			PassParameters->AOParameters = DistanceField::SetupAOShaderParameters(AOParameterData);
 			PassParameters->GlobalDistanceFieldParameters = SetupGlobalDistanceFieldParameters(View.GlobalDistanceFieldInfo.ParameterData);
 
-			FVolumetricCloudRenderSceneInfo* CloudInfo = Scene->GetVolumetricCloudSceneInfo();
+			FVolumetricCloudRenderSceneInfo* CloudInfo = Scene.GetVolumetricCloudSceneInfo();
 			FRDGTexture* LightScatteringHistoryRDGTexture = VolumetricBlackDummyTexture;
 			float LightScatteringHistoryPreExposure = 1.0f;
 			if (bUseTemporalReprojection && View.ViewState->LightScatteringHistory.IsValid())
@@ -1859,7 +1863,6 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			PassParameters->LightScatteringHistorySampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 			PassParameters->LightScatteringHistoryPreExposureAndInv = FVector2f(LightScatteringHistoryPreExposure, LightScatteringHistoryPreExposure > 0.0f ? 1.0f / LightScatteringHistoryPreExposure : 1.0f);
 
-			FSkyLightSceneProxy* SkyLight = Scene->SkyLight;
 			if (SkyLight
 				// Skylights with static lighting had their diffuse contribution baked into lightmaps
 				&& !SkyLight->bHasStaticLighting
@@ -1937,16 +1940,16 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			}
 
 			const bool bUseLumenGI = View.GetLumenTranslucencyGIVolume().Texture0 != nullptr && FDataDrivenShaderPlatformInfo::GetSupportsLumenGI(View.GetShaderPlatform());
-			const bool bUseMegaLights = View.GetMegaLightsVolume().Texture != nullptr && MegaLights::IsEnabled(ViewFamily);
+			const bool bUseMegaLights = View.GetMegaLightsVolume().Texture != nullptr && MegaLights::IsEnabled(*ViewFamily);
 			const bool bUseGlobalDistanceField = UseGlobalDistanceField() && DistanceFieldExtension.NumObjectsInBuffer > 0;
 
 			const bool bUseDistanceFieldSkyOcclusion =
-				ViewFamily.EngineShowFlags.AmbientOcclusion
+				ViewFamily->EngineShowFlags.AmbientOcclusion
 				&& !bUseLumenGI
-				&& Scene->SkyLight
-				&& Scene->SkyLight->bCastShadows
-				&& Scene->SkyLight->bCastVolumetricShadow
-				&& ShouldRenderDistanceFieldAO(Views, ViewFamily.EngineShowFlags, AnyViewHasGIMethodSupportingDFAO())
+				&& SkyLight
+				&& SkyLight->bCastShadows
+				&& SkyLight->bCastVolumetricShadow
+				&& ShouldRenderDistanceFieldAO(Views, ViewFamily->EngineShowFlags, bAnyViewHasGIMethodSupportingDFAO)
 				&& SupportsDistanceFieldAO(View.GetFeatureLevel(), View.GetShaderPlatform())
 				&& bUseGlobalDistanceField
 				&& Views.Num() == 1

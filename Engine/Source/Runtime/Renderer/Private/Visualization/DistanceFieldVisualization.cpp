@@ -19,6 +19,7 @@
 #include "PostProcess/DisplayComposite.h"
 #include "ColorManagement/ColorSpace.h"
 #include "ReflectionEnvironment.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "RenderBroker.h"
 #include "ScenePrivate.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
@@ -311,7 +312,7 @@ namespace UE::Renderer::DistanceField
 		const FScene& Scene = *SceneRenderer.Scene;
 		const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene.GetExtension<FDistanceFieldSceneExtension>();
 		// The occlusion distance of the sky light's shadowing, as the render would use.
-		const float OcclusionMaxDistance = Scene.SkyLight && !Scene.SkyLight->bWantsStaticShadowing ? Scene.SkyLight->OcclusionMaxDistance : DistanceFieldSceneData.GetDefaultMaxDistanceFieldOcclusionDistance();
+		const float OcclusionMaxDistance = Scene.GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyLightOcclusionMaxDistance(DistanceFieldSceneData.GetDefaultMaxDistanceFieldOcclusionDistance());
 		const FDistanceFieldAOParameters Parameters(OcclusionMaxDistance);
 		// The lighting traces the global distance field, which the scene update doesn't prepare for every render, e.g. when path tracing.
 		const bool bGlobalDistanceFieldAvailable = !UseGlobalDistanceField(Parameters)

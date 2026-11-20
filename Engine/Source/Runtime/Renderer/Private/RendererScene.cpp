@@ -73,6 +73,8 @@
 #include "DistanceFieldAmbientOcclusion.h"
 #include "EngineModule.h"
 #include "FXSystem.h"
+#include "FogRendering.h"
+#include "HairStrands/HairStrandsSceneExtension.h"
 #include "DistanceFieldLightingShared.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
 #include "CapsuleShadowRendering.h"
@@ -570,7 +572,7 @@ SIZE_T FScene::GetSizeBytes() const
 	return sizeof(*this)
 		+ LightSceneData.GetAllocatedSize()
 		+ GetExtension<FStaticMeshSceneExtension>().GetAllocatedSize()
-		+ ExponentialFogs.GetAllocatedSize()
+		+ GetExtension<FHeightFogSceneExtension>().GetAllocatedSize()
 		+ GetExtension<FWindSceneExtension>().GetAllocatedSize()
 		+ LocalShadowCastingLightOctree.GetSizeBytes()
 		+ GetExtension<FPrimitiveOctreeExtension>().GetAllocatedSize();
@@ -665,17 +667,12 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,	SceneDataImpl(MakePimpl<FSceneDataImpl>())
 ,	PrimitiveData(SceneDataImpl->PrimitiveData)
 ,	LightSceneData(SceneDataImpl->LifetimeDomain)
-,	bCachedShouldRenderSkylightInBasePass(false)
-,	bCachedSkyLightRealTimeCapture(false)
 ,	bScenesPrimitivesNeedStaticMeshElementUpdate(false)
 ,   PathTracingInvalidationCounter(0)
 #if RHI_RAYTRACING
 ,   CachedRayTracingMeshCommandsType(ERayTracingType::RayTracing)
 ,	bCachedRayTracingExcludeDecals(RayTracing::ShouldExcludeDecals())
 #endif
-,	SkyLight(NULL)
-,	ConvolvedSkyRenderTargetReadyIndex(-1)
-,   PathTracingSkylightColor(0, 0, 0, 0)
 ,	GPUScene(*this)
 ,	PreshadowCacheLayout(0, 0, 0, 0, false)
 ,	PrecomputedVisibilityHandler(NULL)
@@ -688,7 +685,6 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,	LegacySceneProxyFactory(MakePimpl<FLegacySceneProxyFactory>())
 ,	PersistentViewStateDebugFlags(0)
 ,	NumVisibleLights_AnyThread(0)
-,	NumEnabledSkylights_GameThread(0)
 ,	SceneFrameNumber(0)
 ,	SceneFrameNumberRenderThread(0)
 ,	bForceNoPrecomputedLighting(InWorld->GetWorldSettings()->bForceNoPrecomputedLighting)
@@ -1781,55 +1777,39 @@ void FScene::AddLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo)
 
 void FScene::SetSkyLight(FSkyLightSceneProxy* LightProxy)
 {
-	check(LightProxy);
-	NumEnabledSkylights_GameThread++;
-
-	FScene* Scene = this;
-
-	ENQUEUE_RENDER_COMMAND(FSetSkyLightCommand)(
-		[Scene, LightProxy] (FRHICommandListBase&)
-		{
-			check(!Scene->SkyLightStack.Contains(LightProxy));
-			Scene->SkyLightStack.Push(LightProxy);
-
-			// Use the most recently enabled skylight
-			Scene->SkyLight = LightProxy;
-			Scene->RealTimeSlicedReflectionCapture = FScene::FRealTimeSlicedReflectionCapture();
-			Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData.bSkylightHasChanged = true;
-			Scene->InvalidatePathTracedOutput();
-		});
+	GetExtension<FReflectionEnvironmentSceneExtension>().SetSkyLight(LightProxy);
 }
 
 void FScene::DisableSkyLight(FSkyLightSceneProxy* LightProxy)
 {
-	check(LightProxy);
-	NumEnabledSkylights_GameThread--;
+	GetExtension<FReflectionEnvironmentSceneExtension>().DisableSkyLight(LightProxy);
+}
 
-	FScene* Scene = this;
+bool FScene::HasAnyLights() const
+{
+	check(IsInGameThread());
 
-	ENQUEUE_RENDER_COMMAND(FDisableSkyLightCommand)(
-		[Scene, LightProxy] (FRHICommandListBase&)
+	if (GetExtension<FReflectionEnvironmentSceneExtension>().HasEnabledSkyLight_GameThread())
 	{
-		Scene->SkyLightStack.RemoveSingle(LightProxy);
+		return true;
+	}
 
-		if (Scene->SkyLightStack.Num() > 0)
-		{
-			// Use the most recently enabled skylight
-			Scene->SkyLight = Scene->SkyLightStack.Last();
-		}
-		else
-		{
-			Scene->SkyLight = NULL;
-		}
-
-		Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData.bSkylightHasChanged = true;
-		Scene->InvalidatePathTracedOutput();
+	const bool bAnyVisibleLights = AutoRTFM::Open([&]
+	{
+		return NumVisibleLights_AnyThread > 0;
 	});
+
+	return bAnyVisibleLights;
 }
 
 bool FScene::HasSkyLightRequiringLightingBuild() const
 {
-	return SkyLight != nullptr && !SkyLight->IsMovable();
+	return GetExtension<FReflectionEnvironmentSceneExtension>().HasSkyLightRequiringLightingBuild();
+}
+
+void FScene::UpdateSkyCaptureContents(const USkyLightComponent* CaptureComponent, bool bCaptureEmissiveOnly, UTextureCube* SourceCubemap, FTexture* OutProcessedTexture, float& OutAverageBrightness, FSHVectorRGB3& OutIrradianceEnvironmentMap, TArray<FFloat16Color>* OutRadianceMap, FLinearColor* SpecifiedCubemapColorScale)
+{
+	GetExtension<FReflectionEnvironmentSceneExtension>().UpdateSkyCaptureContents(CaptureComponent, bCaptureEmissiveOnly, SourceCubemap, OutProcessedTexture, OutAverageBrightness, OutIrradianceEnvironmentMap, OutRadianceMap, SpecifiedCubemapColorScale);
 }
 
 bool FScene::HasAtmosphereLightRequiringLightingBuild() const
@@ -1850,33 +1830,18 @@ void FScene::ResetPhysicsField()
 void FScene::SetSceneUniformsNoRenderer(const FScene* Scene, FSceneUniformBuffer& SceneUniforms)
 {
 	SceneUniforms.Set(SceneUB::PhysicsField, FPhysicsFieldSceneExtension::GetSceneParameters(Scene));
+	SceneUniforms.Set(SceneUB::SkyLight, FReflectionEnvironmentSceneExtension::GetSceneParameters(Scene));
 	SceneUniforms.Set(SceneUB::DirectionalLight, FDirectionalLightSceneExtension::GetSceneParameters(Scene));
 }
 
 void FScene::AddHairStrands(FHairStrandsInstance* Proxy)
 {
-	if (Proxy)
-	{
-		const int32 PackedIndex = HairStrandsSceneData.RegisteredProxies.Add(TRefCountPtr<FHairStrandsInstance>(Proxy));
-		Proxy->RegisteredIndex = PackedIndex;
-	}
+	GetExtension<FHairStrandsSceneExtension>().Add(Proxy);
 }
 
 void FScene::RemoveHairStrands(FHairStrandsInstance* Proxy)
 {
-	if (Proxy)
-	{
-		int32 ProxyIndex = Proxy->RegisteredIndex;
-		if (HairStrandsSceneData.RegisteredProxies.IsValidIndex(ProxyIndex))
-		{
-			HairStrandsSceneData.RegisteredProxies.RemoveAtSwap(ProxyIndex);
-		}
-		Proxy->RegisteredIndex = -1;
-		if (HairStrandsSceneData.RegisteredProxies.IsValidIndex(ProxyIndex))
-		{
-			HairStrandsSceneData.RegisteredProxies[ProxyIndex]->RegisteredIndex = ProxyIndex;
-		}
-	}
+	GetExtension<FHairStrandsSceneExtension>().Remove(Proxy);
 }
 
 IAnimBankTransformProvider* FScene::GetAnimBankTransformProvider()
@@ -2369,41 +2334,6 @@ void FScene::RemoveLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo)
 ILegacySceneProxyFactory* FScene::GetLegacySceneProxyFactory()
 {
 	return LegacySceneProxyFactory.Get();
-}
-
-void FScene::AddExponentialHeightFog(uint64 Id, const FExponentialHeightFogDynamicState& State)
-{
-	FExponentialHeightFogSceneInfo HeightFogSceneInfo(Id, State);
-	ENQUEUE_RENDER_COMMAND(FAddFogCommand)(
-		[Scene = this, HeightFogSceneInfo] (FRHICommandListBase&)
-		{
-			// Create a FExponentialHeightFogSceneInfo for the component in the scene's fog array.
-			new(Scene->ExponentialFogs) FExponentialHeightFogSceneInfo(HeightFogSceneInfo);
-			Scene->InvalidatePathTracedOutput();
-		});
-}
-
-void FScene::RemoveExponentialHeightFog(uint64 Id)
-{
-	ENQUEUE_RENDER_COMMAND(FRemoveFogCommand)(
-		[Scene = this, Id] (FRHICommandListBase&)
-		{
-			// Remove the given component's FExponentialHeightFogSceneInfo from the scene's fog array.
-			for(int32 FogIndex = 0;FogIndex < Scene->ExponentialFogs.Num();FogIndex++)
-			{
-				if(Scene->ExponentialFogs[FogIndex].Id == Id)
-				{
-					Scene->ExponentialFogs.RemoveAt(FogIndex);
-					Scene->InvalidatePathTracedOutput();
-					break;
-				}
-			}
-		});
-}
-
-bool FScene::HasAnyExponentialHeightFog() const
-{
-	return this->ExponentialFogs.Num() > 0;
 }
 
 void FScene::AddWindSource(UWindDirectionalSourceComponent* WindComponent)
@@ -3089,13 +3019,7 @@ void FScene::ApplyWorldOffset_RenderThread(FRHICommandListBase& RHICmdList, cons
 	GetExtension<FReflectionEnvironmentSceneExtension>().ApplyWorldOffset(InOffset);
 
 	// Exponential Fog
-	for (FExponentialHeightFogSceneInfo& FogInfo : ExponentialFogs)
-	{
-		for (FExponentialHeightFogSceneInfo::FExponentialHeightFogSceneData& FogData : FogInfo.FogData)
-		{
-			FogData.Height += InOffset.Z;
-		}
-	}
+	GetExtension<FHeightFogSceneExtension>().ApplyWorldOffset(InOffset);
 
 	// SkyAtmospheres
 	GetExtension<FSkyAtmosphereSceneExtension>().ApplyWorldOffset(InOffset);
@@ -3217,12 +3141,6 @@ void FScene::UpdateAllPrimitiveSceneInfos(FRHICommandListImmediate& RHICmdList)
 	FRendererSceneDataScope SceneDataSyncScope(GraphBuilder, GetShaderPlatform());
 	UpdateAllPrimitiveSceneInfos(GraphBuilder);
 	GraphBuilder.Execute();
-}
-
-bool FScene::CanSampleSkyLightRealTimeCaptureData() const
-{
-	// We need a sky light, with bRealTimeCaptureEnabled (only true if supported by the platform settings) and if the captured data is ready.
-	return SkyLight && SkyLight->bRealTimeCaptureEnabled && ConvolvedSkyRenderTargetReadyIndex >= 0;
 }
 
 FViewSceneChangeSet* FScene::ProcessViewChanges(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo*> Views)
@@ -3860,23 +3778,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	{
 		SCOPED_NAMED_EVENT(MarkStaticMeshUpdates, FColor::Emerald);
 
-		const bool bLastFrameShouldRenderSkylightInBasePass = bCachedShouldRenderSkylightInBasePass;
-		bCachedShouldRenderSkylightInBasePass = ShouldRenderSkylightInBasePass(false);
-
-		if (bCachedShouldRenderSkylightInBasePass != bLastFrameShouldRenderSkylightInBasePass)
+		if (GetExtension<FReflectionEnvironmentSceneExtension>().UpdateCachedSkyLightState())
 		{
-			// Mark the scene as needing static draw lists to be recreated if needed
-			// The base pass chooses shaders based on whether there's a skylight in the scene, and that is cached in static draw lists
-			UE_CLOGF(!GIsEditor, LogRenderer, Log, "Forcing update for all mesh draw commands: SkyLight change");
-			bScenesPrimitivesNeedStaticMeshElementUpdate = true;
-		}
-
-		const bool bLastFrameSkyLightRealTimeCapture = bCachedSkyLightRealTimeCapture;
-		bCachedSkyLightRealTimeCapture = CanSampleSkyLightRealTimeCaptureData();
-		if (bCachedSkyLightRealTimeCapture != bLastFrameSkyLightRealTimeCapture)
-		{
-			// When real time capture on the sky light is toggled, we also need to recreate draw list for parameters.
-			UE_CLOGF(!GIsEditor, LogRenderer, Log, "Forcing update for all mesh draw commands: SkyLight real-time capture change");
 			bScenesPrimitivesNeedStaticMeshElementUpdate = true;
 		}
 
@@ -4169,36 +4072,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		checkSlow(PrimitiveSceneInfo->ScenePrimitiveId.Index != INDEX_NONE);
 	}
 #endif
-}
-
-bool FScene::ShouldRenderSkylightInBasePass(bool bIsTranslucent) const
-{
-	if (IsMobilePlatform(GetShaderPlatform()))
-	{
-		return false;
-	}
-	else
-	{
-		bool bRenderSkyLight = SkyLight && !SkyLight->bHasStaticLighting;
-
-		if (bIsTranslucent)
-		{
-			// Both stationary and movable skylights are applied in base pass for translucent materials
-			bRenderSkyLight = bRenderSkyLight
-				&& (FReadOnlyCVARCache::EnableStationarySkylight() || !SkyLight->bWantsStaticShadowing);
-		}
-		else
-		{
-			// For opaque materials, stationary skylight is applied in base pass but movable skylight
-			// is applied in a separate render pass (bWantssStaticShadowing means stationary skylight)
-			bRenderSkyLight = bRenderSkyLight
-				&& ((FReadOnlyCVARCache::EnableStationarySkylight() && SkyLight->bWantsStaticShadowing)
-					|| (!SkyLight->bWantsStaticShadowing
-						&& IsForwardShadingEnabled(GetShaderPlatform())));
-		}
-
-		return bRenderSkyLight;
-	}
 }
 
 void FScene::AddGPUSkinCacheAsyncComputeWait(FRDGBuilder& GraphBuilder) const

@@ -47,6 +47,7 @@
 #include "Stats/Stats.h"
 #include "SystemTextures.h"
 #include "UnrealEngine.h"
+#include "HairStrandsSceneExtension.h"
 
 static int32 GDeepShadowDebugIndex = 0;
 static float GDeepShadowDebugScale = 20;
@@ -281,7 +282,7 @@ static void AddDebugHairPrintPass(
 	Parameters->Scene = View->GetSceneUniforms().GetBuffer(GraphBuilder);
 	Parameters->HairInstanceCount = InstanceDatas.Num();
 	Parameters->HairInstanceDataBuffer = GraphBuilder.CreateSRV(InstanceDataBuffer, PF_R32_UINT);
-	Parameters->InstanceAABBBuffer = Scene->HairStrandsSceneData.TransientResources->GroupAABBSRV;
+	Parameters->InstanceAABBBuffer = Scene->GetExtension<FHairStrandsSceneExtension>().GetTransientResources()->GroupAABBSRV;
 	Parameters->GroupSize = GetVendorOptimalGroupSize2D();
 	Parameters->ViewUniformBuffer = View->ViewUniformBuffer;
 	Parameters->MaxResolution = VisibilityData.CoverageTexture ? VisibilityData.CoverageTexture->Desc.Extent : FIntPoint(0,0);

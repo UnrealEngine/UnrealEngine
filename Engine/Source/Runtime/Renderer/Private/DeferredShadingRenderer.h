@@ -561,30 +561,6 @@ private:
 	void RenderPrePass(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> InViews, FRDGTextureRef SceneDepthTexture, FInstanceCullingManager& InstanceCullingManager, FRDGTextureRef* FirstStageDepthBuffer);
 	void RenderPrePassHMD(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> InViews, FRDGTextureRef SceneDepthTexture);
 
-	void RenderFog(
-		FRDGBuilder& GraphBuilder,
-		const FMinimalSceneTextures& SceneTextures,
-		FRDGTextureRef LightShaftOcclusionTexture,
-		bool bFogComposeLocalFogVolumes);
-
-	void RenderFogSeparateCompositionTextures(
-		FRDGBuilder& GraphBuilder,
-		FSceneTextures& SceneTextures,
-		TArray<FFogSeparateCompositionViewResources>& FogSeparateCompositionViewResources,
-		FRDGTextureRef LightShaftOcclusionTexture,
-		bool bFogComposeLocalFogVolumes,
-		const bool bRenderSkyAtmosphereInLayer);
-
-	void RenderFogScreenSpaceScatteringMipChain(
-		FRDGBuilder& GraphBuilder,
-		FSceneTextures& SceneTextures,
-		TArray<FFogSeparateCompositionViewResources>& FogSeparateCompositionViewResources);
-
-	void RenderUnderWaterFog(
-		FRDGBuilder& GraphBuilder,
-		const FSceneWithoutWaterTextures& SceneWithoutWaterTextures,
-		TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTexturesWithDepth);
-
 	/** Dispatch async Lumen work if possible. */
 	void DispatchAsyncLumenIndirectLightingWork(
 		FRDGBuilder& GraphBuilder,
@@ -613,38 +589,10 @@ private:
 		const FSceneTextures& SceneTextures,
 		FLumenSceneFrameTemporaries& LumenFrameTemporaries);
 
-	void RenderDeferredReflectionsAndSkyLightingHair(FRDGBuilder& GraphBuilder);
-
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	/** Renders debug visualizations for global illumination plugins. */
 	void RenderGlobalIlluminationPluginVisualizations(FRDGBuilder& GraphBuilder, FRDGTextureRef LightingChannelsTexture);
 #endif
-
-	TSharedPtr<FMegaLightsFrameTemporaries> CreateMegaLightsFrameTemporaries(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures);
-
-	void DispatchAsyncMegaLightsVolumePasses(
-		FRDGBuilder& GraphBuilder,
-		const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries);
-
-	void GenerateMegaLightsSamples(
-		FRDGBuilder& GraphBuilder,
-		const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
-		FLumenSceneFrameTemporaries& FrameTemporaries,
-		FRDGTextureRef LightingChannelsTexture,
-		ERDGPassFlags ComputePassFlags);
-
-	void RenderMegaLights(
-		FRDGBuilder& GraphBuilder,
-		const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
-		const FSceneTextures& SceneTextures,
-		FRDGTextureRef LightingChannelsTexture);
-
-	void RenderMegaLightsFrontLayerTranslucency(
-		FRDGBuilder& GraphBuilder,
-		TSharedPtr<FMegaLightsFrameTemporaries> FrameTemporaries,
-		FLumenSceneFrameTemporaries& LumenFrameTemporaries,
-		const FFrontLayerTranslucencyData& FrontLayerTranslucencyData,
-		ERDGPassFlags ComputePassFlags);
 
 	void RenderLightShapeVisualization(
 		FRDGBuilder& GraphBuilder,
@@ -770,7 +718,6 @@ private:
 		TArrayView<Nanite::FRasterResults> NaniteRasterResults);
 
 	bool IsLumenFrontLayerTranslucencyEnabled(const FViewInfo& View) const;
-	bool IsMegaLightsFrontLayerTranslucencyEnabled(const FViewInfo& View) const;
 
 	void RenderLumenMiscVisualizations(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const FLumenSceneFrameTemporaries& FrameTemporaries);
 	void RenderLumenRadianceCacheVisualization(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures);
@@ -920,28 +867,6 @@ private:
 		bool bProjectingForForwardShading,
 		bool bRenderingPreviewShadowsIndicator, 
 		bool bUseHairStrands);
-
-	void RenderLightsForHair(
-		FRDGBuilder& GraphBuilder,
-		const FMinimalSceneTextures& SceneTextures,
-		const FSortedLightSetSceneInfo& SortedLightSet,
-		FRDGTextureRef InScreenShadowMaskSubPixelTexture,
-		FRDGTextureRef LightingChannelsTexture);
-
-	/** Specialized version of RenderLight for hair (run lighting evaluation on at sub-pixel rate, without depth bound) */
-	void RenderLightForHair(
-		FRDGBuilder& GraphBuilder,
-		FViewInfo& View,
-		const FMinimalSceneTextures& SceneTextures,
-		const FLightSceneInfo* LightSceneInfo,
-		FRDGTextureRef ScreenShadowMaskSubPixelTexture,
-		FRDGTextureRef LightingChannelsTexture,
-		const FHairStrandsTransmittanceMaskData& InTransmittanceMaskData,
-		const bool bForwardRendering,
-		const bool bCanLightUsesAtlasForUnbatchedLight,
-		TRDGUniformBufferRef<FVirtualShadowMapUniformParameters> VirtualShadowMapUniformBuffer = nullptr,
-		FRDGTextureRef ShadowMaskBits = nullptr,
-		int32 VirtualShadowMapId = INDEX_NONE);
 
 	/** Renders an array of simple lights using standard deferred shading. */
 	void RenderSimpleLightsStandardDeferred(

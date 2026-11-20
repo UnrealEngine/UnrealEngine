@@ -131,6 +131,7 @@ class FMobileFogPS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLocalFogVolumeUniformParameters, LFV)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, HalfResLocalFogVolumeViewSRV)
 		SHADER_PARAMETER_SAMPLER(SamplerState, HalfResLocalFogVolumeViewSRVSampler)
@@ -141,8 +142,10 @@ class FMobileFogPS : public FGlobalShader
 
 IMPLEMENT_SHADER_TYPE(, FMobileFogPS, TEXT("/Engine/Private/MobileFog.usf"), TEXT("MobileFogPS"), SF_Pixel);
 
-void FMobileSceneRenderer::RenderFog(FRHICommandList& RHICmdList, const FViewInfo& View)
+void FHeightFogSceneRenderer::RenderFog(FRHICommandList& RHICmdList, const FViewInfo& View, const TRDGUniformBufferBinding<FSceneUniformParameters>& SceneUniformBuffer)
 {
+	const bool bShouldRenderVolumetricFog = bShouldRenderMobileVolumetricFog;
+
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, MobileFog, "MobileFog");
 
 	// RenderFog has some extra logic to skip the rendering of fog. So we account for that inside this function using a lambda.
@@ -151,7 +154,7 @@ void FMobileSceneRenderer::RenderFog(FRHICommandList& RHICmdList, const FViewInf
 	{
 		if (!bFogHasComposedLocalFogVolumes)
 		{
-			RenderLocalFogVolumeMobile(RHICmdList, View);
+			RenderLocalFogVolumeMobile(RHICmdList, View, SceneUniformBuffer);
 		}
 	};
 
@@ -163,8 +166,8 @@ void FMobileSceneRenderer::RenderFog(FRHICommandList& RHICmdList, const FViewInf
 	}
 
 	const bool bSimpleFog = PlatformUsesBasicFogFeatures(View.GetShaderPlatform());
-	const bool bUseHeightFog = Scene->ExponentialFogs.Num() > 0 && ShouldRenderFog(*View.Family);
-	const bool bUseAerialPerspective = !bSimpleFog && ShouldRenderSkyAtmosphere(Scene, View.Family->EngineShowFlags);
+	const bool bUseHeightFog = Scene.GetExtension<FHeightFogSceneExtension>().HasAny() && ShouldRenderFog(*View.Family);
+	const bool bUseAerialPerspective = !bSimpleFog && ShouldRenderSkyAtmosphere(&Scene, View.Family->EngineShowFlags);
 
 	if (!bUseAerialPerspective && !bUseHeightFog)
 	{
@@ -212,7 +215,7 @@ void FMobileSceneRenderer::RenderFog(FRHICommandList& RHICmdList, const FViewInf
 	const bool bUseFogSecondTerm = !bSimpleFog && (View.ExponentialFogParameters2.Z > 0); // Fog Density in Z
 	const bool bUseFogDirectionalInscatering = !bSimpleFog && !bUseFogInscatteringColorCubemap && (View.DirectionalInscatteringColor.GetLuminance() > 0 || View.bUseDirectionalInscattering);
 	
-	bFogHasComposedLocalFogVolumes = bShouldRenderVolumetricFog && ShouldRenderLocalFogVolume(Scene, *View.Family) && ShouldRenderLocalFogVolumeInVolumetricFog(Scene, *View.Family, bShouldRenderVolumetricFog);
+	bFogHasComposedLocalFogVolumes = bShouldRenderVolumetricFog && ShouldRenderLocalFogVolume(&Scene, *View.Family) && ShouldRenderLocalFogVolumeInVolumetricFog(&Scene, *View.Family, bShouldRenderVolumetricFog);
 	const bool bComposeHalfResLFV = View.LocalFogVolumeViewData.bUseHalfResLocalFogVolume;
 	bFogHasComposedLocalFogVolumes |= bComposeHalfResLFV;
 
@@ -260,7 +263,7 @@ void FMobileSceneRenderer::RenderFog(FRHICommandList& RHICmdList, const FViewInf
 		}
 		if (bUseAerialPerspective)
 		{
-			FSkyAtmosphereRenderSceneInfo& SkyInfo = *Scene->GetSkyAtmosphereSceneInfo();
+			FSkyAtmosphereRenderSceneInfo& SkyInfo = *Scene.GetSkyAtmosphereSceneInfo();
 			const FSkyAtmosphereSceneProxy& SkyAtmosphereSceneProxy = SkyInfo.GetSkyAtmosphereSceneProxy();
 			const float AerialPerspectiveStartDepthInCm = GetValidAerialPerspectiveStartDepthInCm(View, SkyAtmosphereSceneProxy);
 			FogStartDistance = bUseHeightFog ? FMath::Min(FogStartDistance, AerialPerspectiveStartDepthInCm) : AerialPerspectiveStartDepthInCm;
@@ -287,6 +290,7 @@ void FMobileSceneRenderer::RenderFog(FRHICommandList& RHICmdList, const FViewInf
 	FMobileFogPS::FParameters PSParameters;
 	PSParameters.View = View.GetShaderParameters();
 	PSParameters.LFV = View.LocalFogVolumeViewData.UniformBuffer;
+	PSParameters.Scene = SceneUniformBuffer;
 	PSParameters.HalfResLocalFogVolumeViewSRV = View.LocalFogVolumeViewData.HalfResLocalFogVolumeViewSRV;
 	PSParameters.HalfResLocalFogVolumeDepthSRV = View.LocalFogVolumeViewData.HalfResLocalFogVolumeDepthSRV;
 	PSParameters.HalfResLocalFogVolumeViewSRVSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();

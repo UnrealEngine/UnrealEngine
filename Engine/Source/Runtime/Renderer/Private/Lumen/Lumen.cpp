@@ -5,6 +5,7 @@
 #include "RHI.h"
 #include "SceneRendering.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneViewState.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -194,8 +195,7 @@ bool Lumen::IsUsingDistanceFieldRepresentationBit(const FViewInfo& View)
 
 bool Lumen::ShouldHandleSkyLight(const FScene* Scene, const FSceneViewFamily& ViewFamily)
 {
-	return Scene->SkyLight
-		&& (Scene->SkyLight->ProcessedTexture || Scene->SkyLight->bRealTimeCaptureEnabled)
+	return Scene->GetExtension<FReflectionEnvironmentSceneExtension>().HasSkyLightWithCubemapSource()
 		&& ViewFamily.EngineShowFlags.SkyLighting
 		&& DoesPlatformSupportLumenGI(Scene->GetShaderPlatform(), /*bSkipProjectCheck*/ false)
 		&& !ViewFamily.EngineShowFlags.VisualizeLightCulling;
