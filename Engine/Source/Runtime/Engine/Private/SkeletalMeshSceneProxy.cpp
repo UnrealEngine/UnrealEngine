@@ -1520,7 +1520,7 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 	{
 		const FSkelMeshRenderSection& Section = Iter.GetSection();
 
-		if (Section.bDisabled)
+		if (!Section.IsValid())
 		{
 			continue;
 		}
