@@ -191,7 +191,7 @@ PAGE_FRAME_CAP = re.compile(r"-ini:Engine:\[ConsoleVariables\]:t\.MaxFPS=\d+", r
 
 def ignored_ini(error) -> bool:
     """True for the build's `UE_RUN ERROR {"kind": "ignored_switch", "switch": "-ini:"}` (error: the marker's field, parsed
-    JSON or its text). Shipping and Test builds print it for any -ini: on the command line."""
+    JSON or its text): a dict whose kind is ignored_switch and whose switch is -ini:, ignoring case."""
     if isinstance(error, str):
         try:
             error = json.loads(error)

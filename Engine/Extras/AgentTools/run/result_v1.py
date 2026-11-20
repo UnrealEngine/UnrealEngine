@@ -530,7 +530,9 @@ def build(run: Path, raw: dict | None = None, context: dict | None = None, fixtu
         warnings.append(f"{count['ensures_logged']} ensures logged")
     if count["page_switches_ignored"]:
         warnings.append("the build reported the web page's own frame cap (-ini:Engine:[ConsoleVariables]:t.MaxFPS) as an "
-                        "ignored switch: Shipping drops -ini: (no cap from it); Test applies it but still reports it")
+                        "ignored switch: Shipping builds of non-Server targets print it (they drop -ini:, so no cap from it); "
+                        "Test builds and Shipping builds of Server targets apply -ini: and print nothing (builds without "
+                        "the UE-411285 fix printed it in every Test and Shipping build, Server targets included)")
     process_result = None
     for candidate in sorted(run.glob("*.result.json")):  # the engine's in-process result file, when the runner points it here
         process_result = _load(candidate)

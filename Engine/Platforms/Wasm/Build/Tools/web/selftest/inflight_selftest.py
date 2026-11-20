@@ -176,7 +176,8 @@ def main() -> int:
             refused = stop.code == 2
         check(f"run_page refuses {' '.join(argv)[:40]}", refused)
 
-    # the page's own -ini: frame cap in Shipping/Test, decided from the build's own command line
+    # the page's own -ini: frame cap in Shipping (and in every Test and Shipping build without the UE-411285 fix), decided
+    # from the build's own command line
     error = {"kind": "ignored_switch", "switch": "-ini:"}
     cap = "-log -UERunHarness -ini:Engine:[ConsoleVariables]:t.MaxFPS=60 -resx=1920"
     check("ignored -ini: marker read (parsed and as text)", markers.ignored_ini(error) and markers.ignored_ini(json.dumps(error)))
