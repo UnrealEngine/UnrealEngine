@@ -3,7 +3,9 @@
 #pragma once
 
 #include "HAL/CriticalSection.h"
+#include "Misc/Optional.h"
 #include "Modules/ModuleInterface.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 #include "CaptureManagerDeviceSession.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -19,4 +21,7 @@ public:
 private:
 	FCriticalSection SessionsMutex;
 	TArray<TStrongObjectPtr<UCaptureManagerDeviceSession>> ActiveSessions;
+
+	/** Expose the AICallable functions over MCP while a toolset registrar is loaded. */
+	TOptional<UE::Toolset::FToolsetRegistration> ToolsetRegistration;
 };

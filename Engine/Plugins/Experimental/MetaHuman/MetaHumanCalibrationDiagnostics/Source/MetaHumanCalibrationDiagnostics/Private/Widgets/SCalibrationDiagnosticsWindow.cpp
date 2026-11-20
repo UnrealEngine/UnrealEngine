@@ -17,6 +17,7 @@
 #include "Framework/Docking/LayoutService.h"
 
 #include "MetaHumanCalibrationDiagnosticsCommands.h"
+#include "UObject/Package.h"
 
 #define LOCTEXT_NAMESPACE "SCalibrationDiagnosticsWindow"
 
@@ -24,6 +25,15 @@ namespace UE::MetaHuman::Private
 {
 static const FName ImageViewerTabName = TEXT("ImageViewerTab");
 static const FName OptionsTabName = TEXT("OptionsTab");
+
+/** The image viewer applies the area of interest itself so it can change without detecting again, so the matcher must return every point. */
+static bool InitMatcherWithoutAreasOfInterest(UMetaHumanRobustFeatureMatcher& InMatcher, UFootageCaptureData* InCaptureData, const UMetaHumanCalibrationDiagnosticsOptions& InOptions)
+{
+	UMetaHumanCalibrationDiagnosticsOptions* MatcherOptions = DuplicateObject(&InOptions, GetTransientPackage());
+	MatcherOptions->AreaOfInterestsForCameras.Empty();
+
+	return InMatcher.Init(InCaptureData, MatcherOptions);
+}
 }
 
 void SCalibrationDiagnosticsWindow::Construct(const FArguments& InArgs, const TSharedPtr<SWindow>& InOwningWindow, const TSharedRef<SDockTab>& InOwningTab)
@@ -48,7 +58,7 @@ void SCalibrationDiagnosticsWindow::Construct(const FArguments& InArgs, const TS
 	RegisterImageViewerTabSpawner(TabManager.ToSharedRef(), TargetSetsWorkspaceMenuCategory);
 	RegisterOptionsTabSpawner(TabManager.ToSharedRef(), TargetSetsWorkspaceMenuCategory);
 
-	bIsFeatureDetectorInitialized = FeatureMatcher->Init(CaptureData.Get(), Options.Get());
+	bIsFeatureDetectorInitialized = UE::MetaHuman::Private::InitMatcherWithoutAreasOfInterest(*FeatureMatcher, CaptureData.Get(), *Options);
 
 	const auto& PersistLayout = [](const TSharedRef<FTabManager::FLayout>& LayoutToSave)
 		{
@@ -129,7 +139,7 @@ void SCalibrationDiagnosticsWindow::OnFinishedChangingProperties(const FProperty
 
 		if (Options->CameraCalibration != nullptr)
 		{
-			bIsFeatureDetectorInitialized = FeatureMatcher->Init(CaptureData.Get(), Options.Get());
+			bIsFeatureDetectorInitialized = UE::MetaHuman::Private::InitMatcherWithoutAreasOfInterest(*FeatureMatcher, CaptureData.Get(), *Options);
 		}
 
 		ImageViewer->ResetState();

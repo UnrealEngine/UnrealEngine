@@ -24,7 +24,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
 	TObjectPtr<UCameraCalibration> CameraCalibration = nullptr;
 
-	/** Area for which the calibration diagnostics will be presented */
+	/**
+	 * Area for which the calibration diagnostics will be presented, as a pixel rectangle per camera in image sequence order.
+	 * MetaHumanRobustFeatureMatcher returns only the points inside it. A zero-size area means the full frame.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
 	TArray<FMetaHumanAreaOfInterest> AreaOfInterestsForCameras;
 

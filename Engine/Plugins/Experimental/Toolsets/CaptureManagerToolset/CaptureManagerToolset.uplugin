@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "1.0",
 	"FriendlyName": "Capture Manager Toolset",
-	"Description": "Toolset for ingesting Capture Manager takes (mono/stereo video, LiveLink Face, take archives, calibration) via the AI Assistant.",
+	"Description": "Toolset for inspecting Capture Manager takes and FootageCaptureData assets via the AI Assistant. Ingest and device tools are provided by the Capture Manager Editor plugin.",
 	"Category": "Other",
 	"EditorOnly": true,
 	"CreatedBy": "Epic Games",
@@ -44,10 +44,6 @@
 		},
 		{
 			"Name": "ImgMedia",
-			"Enabled": true
-		},
-		{
-			"Name": "MetaHumanToolsetCore",
 			"Enabled": true
 		}
 	]

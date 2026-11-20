@@ -90,6 +90,13 @@ public:
 	// Delegate called when the pipeline finishes running (used by toolkit)
 	FOnAutoRigServiceFinishedDelegate OnAutoRigServiceFinishedDelegate;
 
+	DECLARE_MULTICAST_DELEGATE_FiveParams(FOnFrameTrackingFinishedDelegate, class UMetaHumanIdentityPromotedFrame* /*InPromotedFrame*/, bool /*bInSucceeded*/,
+		const FString& /*InErrorMessage*/, const FText& /*InDiagnosticsWarning*/, bool /*bInDepthDiagnosticsUnavailable*/);
+
+	// Delegate called when frame tracking finishes, with its outcome: whether it succeeded and the pipeline's error message if
+	// not, the diagnostics warning if the depth checks found an issue, and whether the depth checks could not run (used by toolkit)
+	FOnFrameTrackingFinishedDelegate OnFrameTrackingFinishedDelegate;
+
 	/** Looks for a Part of the given class in the array of parts. Returns nullptr if no Part was found */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Parts")
 	METAHUMANIDENTITY_API class UMetaHumanIdentityPart* FindPartOfClass(TSubclassOf<class UMetaHumanIdentityPart> InPartClass) const;

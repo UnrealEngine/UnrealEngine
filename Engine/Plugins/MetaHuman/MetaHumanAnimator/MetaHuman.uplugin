@@ -86,6 +86,11 @@
 			"LoadingPhase": "PostEngineInit"
 		},
 		{
+			"Name": "MetaHumanAnimatorScripting",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit"
+		},
+		{
 			"Name": "MetaHumanSequencer",
 			"Type": "Editor",
 			"LoadingPhase": "PostEngineInit"
@@ -163,6 +168,11 @@
 	],
 	"Plugins": [
 		{
+			"Name": "ToolsetRegistry",
+			"Enabled": true,
+			"TargetAllowList": ["Editor"]
+		},
+		{
 			"Name": "RigLogic",
 			"Enabled": true
 		},
@@ -184,6 +194,10 @@
 		},
 		{
 			"Name": "CaptureManagerEditor",
+			"Enabled": true
+		},
+		{
+			"Name": "CaptureManagerCore",
 			"Enabled": true
 		},
 		{

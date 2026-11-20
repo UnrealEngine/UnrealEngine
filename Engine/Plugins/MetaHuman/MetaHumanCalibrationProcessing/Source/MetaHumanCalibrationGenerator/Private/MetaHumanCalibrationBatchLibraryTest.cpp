@@ -567,8 +567,9 @@ bool FConstructOptions_AOI_EmptyImageSequenceDir::RunTest(const FString& Paramet
 	UFootageCaptureData* CD = MakeEmptyCaptureData();
 	CD->ImageSequences.Add(Source);
 
-	// GetImageSequenceInfoFromAsset will fail  - expect a warning.
+	// GetImageSequenceInfoFromAsset will fail  - expect a warning, after the one for the empty directory.
 	AddExpectedError(TEXT("Failed to get image sequence info"), EAutomationExpectedErrorFlags::Contains);
+	AddExpectedError(TEXT("No image files found in"), EAutomationExpectedErrorFlags::Contains);
 
 	UMetaHumanCalibrationGeneratorOptions* Options =
 		UMetaHumanCalibrationBatchLibrary::ConstructDefaultOptionsForCaptureData(CD);

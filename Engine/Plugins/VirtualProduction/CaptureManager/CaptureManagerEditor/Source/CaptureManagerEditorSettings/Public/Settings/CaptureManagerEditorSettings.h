@@ -69,6 +69,16 @@ public:
 		ToolTip = "Sets the Content Browser location where imported assets will be created. Must be within the project's Content folder (e.g. /Game/CaptureManager/Imports)."))
 	UE_API void SetImportDirectory(const FDirectoryPath& InImportDirectory);
 
+	/**
+	 * Saves the Capture Manager settings to the user's EditorPerProjectUserSettings.ini, where SetMediaDirectory and
+	 * SetImportDirectory also save them. Edits made from script with set_editor_property take effect at once but live
+	 * only in memory until this is called. Empty directories and asset name templates are reset to their defaults first.
+	 * Raises, saving nothing, if Import Directory breaks the rules of SetImportDirectory, if Max Concurrent Ingests is
+	 * outside 1 to 8, or where the editor hides Project Settings (as UEFN does).
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Capture Manager|Settings")
+	UE_API void SaveSettings();
+
 #endif
 
 	/** Location to store ingested media data. */
@@ -196,6 +206,9 @@ private:
 	UE_API FString GetBaseImportDirectory() const;
 	UE_API void ResetImportDirectory();
 	UE_API void InitializeValuesIfNotSet();
+
+	/** Checks InPath against the Import Directory rules. Returns false with the reason in OutError if it breaks one. */
+	static bool ValidateImportDirectory(const FString& InPath, FText& OutError);
 
 	/** Handler used to update the connection state and source id when a connection with a hub instance is established. */
 	UE_API void OnHubConnectionEstablished(FGuid SourceId);
