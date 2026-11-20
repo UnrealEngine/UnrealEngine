@@ -80,7 +80,8 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 
 	/** 
 	 * Tint applied to the specular sky lighting contribution of this volume. 1 is neutral, below 1 darkens and above 1 brightens. Values above 1 are allowed but not recommended. 
-	 * Requires r.AmbientLightingVolume.EnableForLumen=1 to work with Lumen. In this case, it is applied uniformly on all specular contributions (reflected meshes, skylight and fog).*/
+	 * Requires r.AmbientLightingVolume.EnableForLumen=1 to work with Lumen. In this case, it is only applied on the SkyLight contribution and the skylight leaking component.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", DisplayName = "Specular Tint", ClampMin = 0.0, UIMin = 0.0, UIMax = 2.0, HideAlphaChannel))
 	FLinearColor SpecularTint = FLinearColor::White;
 
