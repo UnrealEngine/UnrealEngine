@@ -86,6 +86,16 @@ namespace UE::UAF::Private
 		return *GPool;
 	}
 
+	// Null when the UAF module hasn't started: its binary can be loaded without it, e.g. by the plugin manager preloading every
+	// plugin module's binary from paks, which registers UUAFEngineSubsystem while the module's StartupModule never runs
+	static void FlushPendingActionsIfPoolExists()
+	{
+		if (GPool)
+		{
+			GPool->FlushPendingActions();
+		}
+	}
+
 #if !UE_BUILD_SHIPPING
 	static bool GValidateInboundTickPrerequisites = false;
 	static FAutoConsoleVariableRef CVarValidateInboundTickPrerequisites(
@@ -780,14 +790,14 @@ UUAFEngineSubsystem::UUAFEngineSubsystem()
 		{
 			// Ensure we flush any pending releases before we perform GC, as we could
 			// end up with spurious references to already-released systems
-			UE::UAF::Private::GetPool().FlushPendingActions();
+			UE::UAF::Private::FlushPendingActionsIfPoolExists();
 		});
 
 		OnWorldPreActorTickHandle = FWorldDelegates::OnWorldPreActorTick.AddLambda([this](UWorld* InWorld, ELevelTick InTickType, float InDeltaSeconds)
 		{
 			if (InTickType == LEVELTICK_All || InTickType == LEVELTICK_ViewportsOnly)
 			{
-				UE::UAF::Private::GetPool().FlushPendingActions();
+				UE::UAF::Private::FlushPendingActionsIfPoolExists();
 			}
 		});
 	}
