@@ -250,6 +250,50 @@ void FLinuxApplication::PumpMessages( const float TimeDelta )
 	FPlatformMisc::CheckNetworkConnectionEvents();
 }
 
+TSharedPtr<FLinuxWindow> FLinuxApplication::FindDragAndDropWindow() const
+{
+	for (const TSharedRef<FLinuxWindow>& Window : Windows)
+	{
+		if (Window->IsDragAndDropWindow())
+		{
+			return Window;
+		}
+	}
+	return nullptr;
+}
+
+void FLinuxApplication::ReleaseHeldDragButtonUpIfReady()
+{
+	if (!bHoldingDragButtonUp)
+	{
+		return;
+	}
+
+	const bool bPointerSettled = bPointerEnteredDuringHeldDragButtonUp && CurrentUnderCursorWindow.IsValid() &&
+		CurrentUnderCursorWindow->GetHWnd() == SDL_GetMouseFocus();
+	if (!bPointerSettled && FPlatformTime::Seconds() < HeldDragButtonUpDeadline)
+	{
+		return;
+	}
+
+	// Clear this first because the drop can open a modal window whose message loop pumps events inside this call.
+	bHoldingDragButtonUp = false;
+
+	const FVector2D DropPosition = bPointerEnteredDuringHeldDragButtonUp ? Cursor->GetPosition() : HeldDragButtonUpPosition;
+	MessageHandler->OnMouseUp(EMouseButtons::Left, DropPosition);
+
+	TArray<FHeldInputEvent> HeldEvents = MoveTemp(EventsHeldBehindDragButtonUp);
+	EventsHeldBehindDragButtonUp.Reset();
+	for (FHeldInputEvent& HeldEvent : HeldEvents)
+	{
+		if (HeldEvent.Event.type == SDL_EVENT_TEXT_INPUT)
+		{
+			HeldEvent.Event.text.text = reinterpret_cast<const char*>(*HeldEvent.Text);
+		}
+		ProcessDeferredMessage(HeldEvent.Event);
+	}
+}
+
 bool FLinuxApplication::IsCursorDirectlyOverSlateWindow() const
 {
 	return bInsideOwnWindow;
@@ -281,49 +325,25 @@ bool FLinuxApplication::RequiresPerWindowTooltips() const
 
 TSharedPtr<FGenericWindow> FLinuxApplication::GetWindowUnderCursor()
 {
-	// Slate creates a cursor decorator for every drag carrying one, so this covers asset and tab drags
-	// alike, not just docking.
-	bool bDragAndDropInProgress = false;
-	for (const TSharedRef< FLinuxWindow >& Window : Windows)
+	const TSharedPtr<FLinuxWindow> DragAndDropWindow = FindDragAndDropWindow();
+	if (DragAndDropWindow.IsValid())
 	{
-		if (Window->IsDragAndDropWindow())
-		{
-			bDragAndDropInProgress = true;
-			break;
-		}
-	}
-
-	if (bDragAndDropInProgress)
-	{
-		// The pointer grab stops the crossing events that keep CurrentUnderCursorWindow current, so the
-		// cache is stale mid-drag. The cursor position is still trustworthy here, so let Slate hit-test.
+		// On X11 the pointer grab stops the crossing events that keep CurrentUnderCursorWindow current during a drag,
+		// but the cursor position stays correct, so let Slate find the window from the position.
 		if (!FLinuxPlatformApplicationMisc::IsUsingWayland())
 		{
 			return nullptr;
 		}
 
-		// Wayland reports every top-level at (0,0), and the cursor relative to whichever window has
-		// pointer focus, so both sides of the bounds check below sit in that same per-window space.
-		// A position alone cannot tell windows apart, so SDL's focus is the only reliable answer, and
-		// only while the cursor really is inside it; mid-drag it often is not.
-		if (CurrentUnderCursorWindow.IsValid())
+		// On Wayland the cursor position cannot identify a window. If the pointer is over none of our windows, return
+		// the drag and drop window rather than null: it does not take input, so Slate finds nothing under the cursor,
+		// whereas null would make Slate fall back to the window positions it has stored, which are wrong on Wayland.
+		// Otherwise fall through and return the window the pointer last entered, even when the cursor has moved
+		// outside it.
+		if (!CurrentUnderCursorWindow.IsValid())
 		{
-			int32 WindowX = 0;
-			int32 WindowY = 0;
-			int WindowWidth = 0;
-			int WindowHeight = 0;
-			GetWindowScreenPosition(CurrentUnderCursorWindow->GetHWnd(), WindowX, WindowY);
-			SDL_GetWindowSize(CurrentUnderCursorWindow->GetHWnd(), &WindowWidth, &WindowHeight);
-
-			const FVector2D CursorPosition = Cursor->GetPosition();
-			if (CursorPosition.X >= WindowX && CursorPosition.X < (WindowX + WindowWidth) &&
-				CursorPosition.Y >= WindowY && CursorPosition.Y < (WindowY + WindowHeight))
-			{
-				return CurrentUnderCursorWindow;
-			}
+			return DragAndDropWindow;
 		}
-
-		return nullptr;
 	}
 
 	return CurrentUnderCursorWindow;
@@ -394,6 +414,24 @@ static inline uint32 CharCodeFromSDLKeySym(const SDL_Keycode KeySym)
 
 void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 {
+	// While a drag's release is held, queue key, text, button and wheel events so they reach Slate after the release,
+	// in the order they arrived. Sent now, they would arrive before the drop: Escape would cancel a drag the user has
+	// already dropped, and a click would start before the drag has ended. Mouse motion and window events are not
+	// queued, because they carry the pointer updates the held release is waiting for.
+	if (bHoldingDragButtonUp &&
+		(Event.type == SDL_EVENT_KEY_DOWN || Event.type == SDL_EVENT_KEY_UP || Event.type == SDL_EVENT_TEXT_INPUT ||
+		Event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || Event.type == SDL_EVENT_MOUSE_BUTTON_UP ||
+		Event.type == SDL_EVENT_MOUSE_WHEEL))
+	{
+		FHeldInputEvent& HeldEvent = EventsHeldBehindDragButtonUp.AddDefaulted_GetRef();
+		HeldEvent.Event = Event;
+		if (Event.type == SDL_EVENT_TEXT_INPUT)
+		{
+			HeldEvent.Text = FUtf8String(reinterpret_cast<const UTF8CHAR*>(Event.text.text));
+		}
+		return;
+	}
+
 	// This function can be reentered when entering a modal tick loop.
 	// We need to make a copy of the events that need to be processed or we may end up processing the same messages twice
 	SDL_HWindow NativeWindow = NULL;
@@ -518,6 +556,9 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 			{
 				MessageHandler->OnMouseMove();
 			}
+
+			// Deliver a held release at the first move after the pointer settles, before later moves shift the drop.
+			ReleaseHeldDragButtonUpIfReady();
 		}
 		break;
 	case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -550,6 +591,29 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 			
 			if (buttonEvent.type == SDL_EVENT_MOUSE_BUTTON_UP)
 			{
+				// On Wayland, hold back the left button release that ends a drag instead of sending it to Slate now.
+				// While the button is down the pointer stays with the window the drag started in, so the compositor
+				// only reports the window the pointer is really over after the release, with a leave and an enter a
+				// few milliseconds later. Slate picks the drop target from that window, so the release waits for it
+				// (see ReleaseHeldDragButtonUpIfReady).
+				if (buttonEvent.button == SDL_BUTTON_LEFT &&
+					FLinuxPlatformApplicationMisc::IsUsingWayland() &&
+					FindDragAndDropWindow().IsValid())
+				{
+					// In testing the enter came within a few milliseconds of the release. When no enter is coming
+					// (released inside the window the drag started in, or over a window that is not ours), the hold
+					// ends at the timeout.
+					constexpr double HeldDragButtonUpTimeoutSeconds = 0.05;
+					bHoldingDragButtonUp = true;
+					bPointerEnteredDuringHeldDragButtonUp = false;
+					HeldDragButtonUpPosition = Cursor->GetPosition();
+					HeldDragButtonUpDeadline = FPlatformTime::Seconds() + HeldDragButtonUpTimeoutSeconds;
+
+					// The button is already up, so window deactivation must not wait for its release.
+					bIsDragWindowButtonPressed = false;
+					break;
+				}
+
 				MessageHandler->OnMouseUp(button);
 				
 				if (buttonEvent.button == SDL_BUTTON_LEFT)
@@ -1020,6 +1084,7 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 				{
 					CurrentUnderCursorWindow = CurrentEventWindow;
 					bInsideOwnWindow = true;
+					bPointerEnteredDuringHeldDragButtonUp |= bHoldingDragButtonUp;
 				}
 
 				UE_LOGF(LogLinuxWindow, Verbose, "Entered one of application windows. Cursor under Window: '%d'%hs",
@@ -2087,6 +2152,9 @@ void FLinuxApplication::SaveWindowPropertiesForEventLoop(void)
 void FLinuxApplication::ClearWindowPropertiesAfterEventLoop(void)
 {
 	SavedWindowPropertiesForEventLoop.Empty();
+
+	// A held release with no move after the pointer settled (released without moving, or over none of our windows).
+	ReleaseHeldDragButtonUpIfReady();
 
 	// This is a hack for 4.22.1 to avoid changing a header. We will be calling in from here at
 	// LinuxPlatformApplicationMisc.cpp in FLinuxPlatformApplicationMisc::PumpMessages
