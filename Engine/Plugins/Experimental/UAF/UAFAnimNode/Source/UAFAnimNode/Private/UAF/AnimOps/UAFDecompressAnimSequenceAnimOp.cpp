@@ -283,6 +283,7 @@ namespace UE::UAF
 				Entry.Weight = CapturedNotifyWeight;
 				Entry.bIsBlendingOut = bCapturedNotifyIsBlendingOut;
 				Entry.SourceAnim = AnimSequencePtr;
+				Entry.InjectionSite = Evaluator.GetInjectionSite();
 			}
 
 			// Predict future notifies
@@ -305,6 +306,7 @@ namespace UE::UAF
 				Entry.Weight = CapturedNotifyWeight;
 				Entry.bIsBlendingOut = bCapturedNotifyIsBlendingOut;
 				Entry.SourceAnim = AnimSequencePtr;
+				Entry.InjectionSite = Evaluator.GetInjectionSite();
 
 				if (UE::UAF::Notify::IsImmediateNotify(*Event) && Event->GetTriggerTime() > CurrentTime)
 				{

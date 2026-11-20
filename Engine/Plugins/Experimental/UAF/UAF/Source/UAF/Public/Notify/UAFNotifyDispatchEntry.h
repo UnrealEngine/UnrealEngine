@@ -42,4 +42,10 @@ struct FUAFNotifyDispatchEntry
 	// be useful if the FAnimNotifyEvent pointer is not tied to some specific UObject but instead
 	// is a member of a USTRUCT or normal C++ struct or class.
 	TSharedPtr<UE::UAF::INotifyDispatchSource> Source = nullptr;
+
+	// The nearest notify injection site above the node that produced this notify, or null. Always a site node.
+	// Only compared, except by the spawn handler while it dispatches the notify's Begin, when the site is alive.
+	// A site removes the spawn requests aimed at it when it is destroyed.
+	// @TODO: Use FUAFAnimNodePtr once the dispatcher can depend on the UAFAnimNode module.
+	const void* InjectionSite = nullptr;
 };
