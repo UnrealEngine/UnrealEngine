@@ -26,6 +26,7 @@
 #include "WebGPURHI.h"
 #include "WebGPUPrivate.h"   // T15 and the Dawn probe: the RHI's executor and device
 #include "WebGPUPipelinePrewarm.h"   // T23: the prewarm entry point and its counts
+#include "WebGPUQueries.h"   // T26: the GPU frame time the RHI publishes
 #if PLATFORM_WASM
 #include "WasmStartup.h"
 #include <emscripten/proxying.h>
@@ -975,6 +976,59 @@ struct GBuffer { @location(0) SceneColor : vec4f, @location(1) A : vec4f, @locat
 		}
 		FPlatformMisc::LocalPrint(TEXT("HARNESS SHOT canvas-triangle"));
 		FPlatformProcess::Sleep(1.0f);
+#endif
+	}
+
+	/**
+	 * T26 (-GPUFrameTimeTest[=<frames>], with -WebGPUGPUTime; not in the default set; default 240 frames): the GPU frame time
+	 * the RHI publishes from pass timestamps (UE::WebGPU::LastGPUFrameMs, stat unit's GPU and dynamic resolution's input) is a
+	 * plausible GPU time. Presents the frames into a 512x512 viewport (the page's canvas), each with three timed render passes
+	 * (two into an offscreen target, one into the back buffer), and reads the published value after each present. Over the
+	 * second half of the frames: a value was published in at least a quarter of them, their median is at most 1.5 times the
+	 * median wall time per frame plus 2 ms (the GPU cannot be busier than the frames are long) and their maximum at most 10
+	 * times it plus 20 ms. With -WebGPUTestStuckBeginTimestamp (UE-413256: the begin-of-pass timestamp keeps one value) a value
+	 * timed from that begin reads the time since it, seconds and growing, and fails both bounds
+	 */
+	void T26GPUFrameTime(FRHICommandListImmediate& RHICmdList, int32 Frames)
+	{
+#if PLATFORM_WASM
+		if (!UE::WebGPU::GPUFrameTimeRequested())
+		{
+			Report(TEXT("T26-gpu-frame-time"), false, TEXT("needs -WebGPUGPUTime"));
+			return;
+		}
+		FViewportRHIRef Viewport = RHICreateViewport(nullptr, 512, 512, false, PF_B8G8R8A8);
+		FTextureRHIRef Offscreen = MakeTarget(RHICmdList, TEXT("T26"), PF_R8G8B8A8, FLinearColor(0, 0, 0, 1));
+		TArray<double> GpuMs, WallMs;
+		double Previous = FPlatformTime::Seconds();
+		for (int32 Frame = 0; Frame < Frames; ++Frame)
+		{
+			RHICmdList.BeginDrawingViewport(Viewport, nullptr);
+			DrawTriangle(RHICmdList, Offscreen);
+			DrawTriangle(RHICmdList, Offscreen, ERenderTargetActions::Load_Store);
+			DrawTriangle(RHICmdList, RHIGetViewportBackBuffer(Viewport));
+			RHICmdList.EndDrawingViewport(Viewport, true, false);
+			const double Now = FPlatformTime::Seconds();
+			const double Published = UE::WebGPU::LastGPUFrameMs();
+			if (Frame >= Frames / 2)
+			{
+				WallMs.Add((Now - Previous) * 1000.0);
+				if (Published >= 0.0)
+				{
+					GpuMs.Add(Published);
+				}
+			}
+			Previous = Now;
+		}
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+		auto Median = [](TArray<double> Values) { Values.Sort(); return Values.Num() ? Values[Values.Num() / 2] : 0.0; };
+		const double WallMedian = Median(WallMs), GpuMedian = Median(GpuMs);
+		double GpuMax = 0.0;
+		for (double Ms : GpuMs) { GpuMax = FMath::Max(GpuMax, Ms); }
+		const bool bPublished = GpuMs.Num() > 0 && GpuMs.Num() * 4 >= WallMs.Num();
+		const bool bPassed = bPublished && GpuMedian <= WallMedian * 1.5 + 2.0 && GpuMax <= WallMedian * 10.0 + 20.0;
+		Report(TEXT("T26-gpu-frame-time"), bPassed, FString::Printf(TEXT("published %d of %d frames, gpu_ms median %.3f max %.3f, wall ms per frame median %.3f"),
+			GpuMs.Num(), WallMs.Num(), GpuMedian, GpuMax, WallMedian));
 #endif
 	}
 
@@ -3579,6 +3633,12 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	{
 		GCurrentTest = TEXT("PresentTriangle");
 		PresentTriangle(RHICmdList);
+	}
+	int32 GPUFrameTimeFrames = 0;
+	if (FParse::Value(FCommandLine::Get(), TEXT("GPUFrameTimeTest="), GPUFrameTimeFrames) || FParse::Param(FCommandLine::Get(), TEXT("GPUFrameTimeTest")))
+	{
+		GCurrentTest = TEXT("T26GPUFrameTime");
+		T26GPUFrameTime(RHICmdList, GPUFrameTimeFrames > 0 ? GPUFrameTimeFrames : 240);
 	}
 	int32 FrameLoopFrames = 0;
 	if (FParse::Value(FCommandLine::Get(), TEXT("frameloop="), FrameLoopFrames) || FParse::Param(FCommandLine::Get(), TEXT("frameloop")))
