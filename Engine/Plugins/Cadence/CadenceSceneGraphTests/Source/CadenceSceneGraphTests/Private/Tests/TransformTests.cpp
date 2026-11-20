@@ -36,6 +36,7 @@
 #include "Net/ReplicatedMovementHandler.h"
 #include "Origin.h"
 #include "ReplicationEntityComponent.h"
+#include "SceneGraphMassCVarNames.h"
 #include "SimulationEntity.h"
 #include "SoundComponent.h"
 #include "SpatialMath/Transform.h"
@@ -177,6 +178,20 @@ public:
 		Fixture.TearDown();
 		VersePredicts().ResetAllDataAndCallbacks();
 		SetupNetTests.AfterEach();
+	}
+
+	// A spec that places or plays a UAudioComponent needs its sound presented through one, which a game world does with Mass audio off.
+	// A sound picks its presentation when it initializes, so this comes before the server gives the sound.
+	// False, the error added, when the cvar did not take the value.
+	bool PresentSoundsThroughAudioComponents()
+	{
+		Fixture.CVars.SetInt(UE::SceneGraphConfig::MassAudioEnabledCVarName, 0);
+		const IConsoleVariable* MassAudioCVar = IConsoleManager::Get().FindConsoleVariable(UE::SceneGraphConfig::MassAudioEnabledCVarName);
+		if (!TestNotNull(*FString::Printf(TEXT("%s exists"), UE::SceneGraphConfig::MassAudioEnabledCVarName), MassAudioCVar))
+		{
+			return false;
+		}
+		return TestFalse(FString::Printf(TEXT("%s reads false"), UE::SceneGraphConfig::MassAudioEnabledCVarName), MassAudioCVar->GetBool());
 	}
 
 	// Runs Call under World's GWorld and simulation entity scope, the way a spec reaches a probe's native-callable.
@@ -1167,6 +1182,7 @@ void FRenderSmoothingFollowerTests::Define()
 		// Nothing tracks the child, so that is where its parent's offset draws it.
 		// Nothing plays the sound, so only the transform's signal moves its audio component.
 		// The offsets age before the world ticks, so the tick that consumes that signal places the sound with the offset the frame ends with.
+		// A sound presented through Mass is placed where its entity is simulated instead, so the spec asks for the audio component.
 		It("sound heard where drawn", [this]()
 		{
 			// Without sound a sound_component presents nothing to place.
@@ -1176,6 +1192,10 @@ void FRenderSmoothingFollowerTests::Define()
 				return;
 			}
 			if (!SetUpWorlds(/*bProbeOnChild*/ false))
+			{
+				return;
+			}
+			if (!PresentSoundsThroughAudioComponents())
 			{
 				return;
 			}
@@ -1831,6 +1851,10 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		if (!GEngine->UseSound())
 		{
 			AddInfo(TEXT("skipped: this run has no sound, so a sound presents nothing and its Play reads no transform"));
+			return false;
+		}
+		if (!PresentSoundsThroughAudioComponents())
+		{
 			return false;
 		}
 		CallOn(Fixture.ServerContext.World, [this, ServerEntity]()
