@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DataRegistry.h"
+#include "UAFDataRegistry.h"
 
 #include "Misc/CoreDelegates.h"
 #include "RemapPoseDataPool.h"
 #include "Misc/ScopeRWLock.h"
-#include "DataRegistryTypes.h"
+#include "UAFDataRegistryTypes.h"
 #include "GenerationTools.h"
 #include "UObject/UObjectGlobals.h"
 #include "Components/SkeletalMeshComponent.h"

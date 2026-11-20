@@ -2,7 +2,7 @@
 
 #include "Graph/AnimGraph/AnimNode_AnimNextGraph.h"
 #include "Animation/AnimInstance.h"
-#include "DataRegistry.h"
+#include "UAFDataRegistry.h"
 #include "ReferencePose.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Animation/AnimInstanceProxy.h"

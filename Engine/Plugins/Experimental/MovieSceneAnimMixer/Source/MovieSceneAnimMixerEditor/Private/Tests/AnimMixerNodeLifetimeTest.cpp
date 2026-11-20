@@ -4,7 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "DataRegistry.h"
+#include "UAFDataRegistry.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "ReferencePose.h"
 #include "Systems/MovieSceneRootMotionSystem.h"

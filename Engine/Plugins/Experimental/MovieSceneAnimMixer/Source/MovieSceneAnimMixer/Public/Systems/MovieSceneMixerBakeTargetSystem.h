@@ -9,7 +9,7 @@
 #include "UObject/ObjectKey.h"
 #include "Animation/AnimCurveTypes.h"
 #include "Animation/AttributesRuntime.h"
-#include "DataRegistryTypes.h"
+#include "UAFDataRegistryTypes.h"
 #include "LODPose.h"
 #include "MovieSceneMixedAnimationTarget.h"
 #include "MovieSceneMixerBakeTargetSystem.generated.h"

@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Containers/ContainersFwd.h"
 #include "UObject/WeakObjectPtr.h"
-#include "DataRegistry.h"
+#include "UAFDataRegistry.h"
 #include <algorithm>
 #include "Animation/AnimTypes.h"
 #include "ReferenceSkeleton.h"
