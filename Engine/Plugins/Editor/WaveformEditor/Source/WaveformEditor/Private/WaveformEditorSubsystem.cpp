@@ -143,6 +143,17 @@ namespace UE::WaveformEditorSubsystem::Private
 		FPropertyChangedEvent ChangedEvent(TransformationsProperty, EPropertyChangeType::ValueSet);
 		SoundWave.PostEditChangeProperty(ChangedEvent);
 		SoundWave.MarkPackageDirty();
+
+		// An open Waveform Editor refreshes its view and transport on this, as for its own edits. It binds every
+		// transformation it knows to the same handler, but not one this edit just added, so the first bound one is told.
+		const TObjectPtr<UWaveformTransformationBase>* ListenedTransformation = SoundWave.Transformations.FindByPredicate([](const TObjectPtr<UWaveformTransformationBase>& Transformation)
+		{
+			return Transformation && Transformation->OnTransformationChanged.IsBound();
+		});
+		if (ListenedTransformation)
+		{
+			(*ListenedTransformation)->OnTransformationChanged.Execute(true /* bMarkDirty */);
+		}
 	}
 
 	// Call inside Transaction. Raises and cancels Transaction if there's no such marker.

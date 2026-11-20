@@ -152,6 +152,22 @@ BEGIN_DEFINE_SPEC(
 		TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *ExpectedSubstring), Raised.Contains(ExpectedSubstring));
 	}
 
+	int32 NumTransformationChanges = 0;
+	int32 NumDirtyingTransformationChanges = 0;
+
+	// Stands in for an open Waveform Editor, which binds each transformation's change delegate.
+	void ListenToTransformation(UWaveformTransformationBase& Transformation)
+	{
+		Transformation.OnTransformationChanged.BindLambda([this](bool bMarkDirty)
+		{
+			++NumTransformationChanges;
+			if (bMarkDirty)
+			{
+				++NumDirtyingTransformationChanges;
+			}
+		});
+	}
+
 END_DEFINE_SPEC(FWaveformEditorSubsystemSpec)
 
 void FWaveformEditorSubsystemSpec::Define()
@@ -683,6 +699,83 @@ void FWaveformEditorSubsystemSpec::Define()
 			{
 				Subsystem->SnapLoopRegionToZeroCrossing(Procedural, 0, EWaveformLoopRegionEdge::Start, EWaveformZeroCrossingDirection::Later);
 			}), TEXT("has no imported audio"));
+		});
+	});
+
+	Describe(TEXT("Notifications"), [this]()
+	{
+		BeforeEach([this]()
+		{
+			NumTransformationChanges = 0;
+			NumDirtyingTransformationChanges = 0;
+		});
+
+		AfterEach([this]()
+		{
+			for (const TObjectPtr<UWaveformTransformationBase>& Transformation : Source->Transformations)
+			{
+				if (Transformation)
+				{
+					Transformation->OnTransformationChanged.Unbind();
+				}
+			}
+		});
+
+		It(TEXT("tells a listener on an existing transformation about an edit that adds the markers transformation"), [this]()
+		{
+			ListenToTransformation(*Source->Transformations[0]);
+			Subsystem->AddMarker(Source, TEXT("First"), 10);
+			TestEqual(TEXT("Changes"), NumTransformationChanges, 1);
+			TestEqual(TEXT("Changes marking dirty"), NumDirtyingTransformationChanges, 1);
+		});
+
+		It(TEXT("tells the listener about every kind of marker edit"), [this]()
+		{
+			ListenToTransformation(*Source->Transformations[0]);
+
+			const int32 LoopId = Subsystem->AddLoopRegion(Source, TEXT("Loop"), 100, 4800);
+			TestEqual(TEXT("Changes after AddLoopRegion"), NumTransformationChanges, 1);
+
+			const int32 MarkerId = Subsystem->AddMarker(Source, TEXT("Marker"), 10);
+			TestEqual(TEXT("Changes after AddMarker"), NumTransformationChanges, 2);
+
+			TestTrue(TEXT("SetMarker"), Subsystem->SetMarker(Source, MarkerId, TEXT("Moved"), 20));
+			TestEqual(TEXT("Changes after SetMarker"), NumTransformationChanges, 3);
+
+			TestTrue(TEXT("Snapped"), Subsystem->SnapLoopRegionToZeroCrossing(Source, LoopId, EWaveformLoopRegionEdge::Start, EWaveformZeroCrossingDirection::Later));
+			TestEqual(TEXT("Changes after SnapLoopRegionToZeroCrossing"), NumTransformationChanges, 4);
+
+			TestTrue(TEXT("RemoveMarker"), Subsystem->RemoveMarker(Source, MarkerId));
+			TestEqual(TEXT("Changes after RemoveMarker"), NumTransformationChanges, 5);
+
+			TestEqual(TEXT("Changes marking dirty"), NumDirtyingTransformationChanges, 5);
+		});
+
+		It(TEXT("tells the listener once when every transformation is listened to"), [this]()
+		{
+			const int32 Id = Subsystem->AddMarker(Source, TEXT("Marker"), 10);
+			for (const TObjectPtr<UWaveformTransformationBase>& Transformation : Source->Transformations)
+			{
+				ListenToTransformation(*Transformation);
+			}
+			TestEqual(TEXT("Listened transformations"), Source->Transformations.Num(), 2);
+
+			TestTrue(TEXT("SetMarker"), Subsystem->SetMarker(Source, Id, TEXT("Moved"), 20));
+			TestEqual(TEXT("Changes"), NumTransformationChanges, 1);
+		});
+
+		It(TEXT("doesn't tell the listener about edits that change nothing"), [this]()
+		{
+			ListenToTransformation(*Source->Transformations[0]);
+
+			CaptureRaised([this]() { Subsystem->SetMarker(Source, 42, TEXT("X"), 0); });
+			CaptureRaised([this]() { Subsystem->AddMarker(Source, TEXT("Late"), SampleRate); });
+			TestEqual(TEXT("Changes after failed edits"), NumTransformationChanges, 0);
+
+			const int32 Id = Subsystem->AddLoopRegion(Source, TEXT("Between crossings"), 60, 40);
+			NumTransformationChanges = 0;
+			TestFalse(TEXT("Snapped"), Subsystem->SnapLoopRegionToZeroCrossing(Source, Id, EWaveformLoopRegionEdge::Start, EWaveformZeroCrossingDirection::Later));
+			TestEqual(TEXT("Changes after a snap with no crossing"), NumTransformationChanges, 0);
 		});
 	});
 
