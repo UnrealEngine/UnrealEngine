@@ -112,6 +112,7 @@ extern "C"
 	using SessionServer_RemoteProcessAvailableCallback = void(void* userData, bool isCrossArchitecture);
 	using SessionServer_RemoteProcessReturnedCallback = void(uba::Process& process, void* userData);
 	using SessionServer_CustomServiceFunction = uba::u32(uba::ProcessHandle* handle, const void* recv, uba::u32 recvSize, void* send, uba::u32 sendCapacity, void* userData);
+	using SessionServer_ShouldWriteToDiskCallback = bool(void* userData, const uba::tchar* fileName);
 
 	UBA_API uba::SessionServerCreateInfo* SessionServerCreateInfo_Create(uba::StorageServer& storage, uba::NetworkServer& client, uba::LogWriter& writer, const uba::tchar* rootDir, const uba::tchar* traceOutputFile,
 		bool disableCustomAllocator, bool launchVisualizer, bool resetCas, bool writeToDisk, bool detailedTrace, bool allowWaitOnMem = false, bool allowKillOnMem = false, bool storeIntermediateFilesCompressed = false);
@@ -121,6 +122,7 @@ extern "C"
 	UBA_API uba::SessionServer* SessionServer_Create2(uba::StorageServer& s, uba::NetworkServer& ns, const uba::Config& c, uba::LogWriter& lw = uba::g_consoleLogWriter, const uba::u8* environment = nullptr, uba::u32 environmentSize = 0);
 	UBA_API void SessionServer_SetRemoteProcessAvailable(uba::SessionServer* server, SessionServer_RemoteProcessAvailableCallback* available, void* userData);
 	UBA_API void SessionServer_SetRemoteProcessReturned(uba::SessionServer* server, SessionServer_RemoteProcessReturnedCallback* returned, void* userData);
+	UBA_API void SessionServer_SetShouldWriteToDisk(uba::SessionServer* server, SessionServer_ShouldWriteToDiskCallback* shouldWrite, void* userData); // Asked for output files that are not written when writeToDisk is false for the session or the process. Must be called before processes run. Called concurrently from worker threads, so it must be thread-safe and return quickly.
 	UBA_API void SessionServer_SetCommonKnownInputs(uba::SessionServer* server, const void* commonKnownInputs, uba::u32 commonKnownInputsCount); // commonKnownInputs contains commonKnownInputsCount zero-terminated tchar strings. Must be called before helpers connect.
 
 	UBA_API bool SessionServer_RefreshDirectory(uba::SessionServer* server, const uba::tchar* directory);

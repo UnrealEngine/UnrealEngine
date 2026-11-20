@@ -793,6 +793,31 @@ namespace uba
 		return RunLocal(logger, testRootDir, config, RunExtractExportsFromMemoryOutput);
 	}
 
+	// Session does not compress, only the processes ask for it
+	bool RunCompressedIntermediateFileWriteProcess(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t readBackDetoured)
+	{
+		RunProcessFunction runCompressed = [&runProcess](ProcessStartInfo& pi)
+			{
+				pi.storeIntermediateFilesCompressed = true;
+				return runProcess(pi);
+			};
+		return RunCompressedIntermediateFileWrite(logger, session, workingDir, runCompressed, readBackDetoured);
+	}
+
+	UBA_TEST_IF(Session, CompressedIntermediateFileWriteProcess, IsLinux)
+	{
+		Config config;
+		config.AddTable(TC("Session")).AddValue(TC("ReadIntermediateFilesCompressed"), true);
+		return RunLocal(logger, testRootDir, config, RunCompressedIntermediateFileWriteProcess, 1);
+	}
+
+	UBA_TEST_IF(Session, CompressedIntermediateFileWriteProcessRemote, IsLinux)
+	{
+		Config config;
+		config.AddTable(TC("Session")).AddValue(TC("ReadIntermediateFilesCompressed"), true);
+		return RunRemote(logger, testRootDir, config, RunCompressedIntermediateFileWriteProcess, 0);
+	}
+
 	// Written locally, read remotely after the mapping has been evicted so the remote gets it from the compressed file on disk.
 	// Storage uses the recorded last write time to trust the deferred cas creation, so it has to match what ends up on disk.
 	// One file is written on the same file system as the storage temp dir (rename) and one on another (copy fallback) when available.
@@ -1417,6 +1442,7 @@ namespace uba
 		bool remote = false;
 		bool transient = false;
 		bool registerToDir = true;
+		bool processNoWrite = false;
 	};
 
 	bool RunCreateVirtualFileTest(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t extraData)
@@ -1437,6 +1463,7 @@ namespace uba
 					overlayFiles.Append(inFile.data).Append(';').Append(inFile.data);
 					pi.overlayFiles = overlayFiles.data;
 				}
+				pi.shouldWriteToDisk = !testData.processNoWrite;
 				return testData.remote ? session.RunProcessRemote(pi) : session.RunProcess(pi, true, true);
 			};
 
@@ -1448,6 +1475,14 @@ namespace uba
 		bool success = false;
 		ph.TraverseOutputFiles([&](StringView file) { success = file.Equals(outFile); });
 		CHECK_TRUE(success);
+
+		// Other processes have to find the output while it only exists in memory
+		if (!testData.remote)
+		{
+			StringBuffer<> getAttributes(TC("-getFileAttributes="));
+			getAttributes.Append(outFile);
+			CHECK_TRUE(RunTestApp(logger, workingDir, runProcess2, getAttributes.data, nullptr, TC(""), 128)); // FILE_ATTRIBUTE_NORMAL
+		}
 
 		CHECK_TRUE(session.DeleteVirtualFile(inFile.data, testData.registerToDir));
 
@@ -1501,6 +1536,26 @@ namespace uba
 		CHECK_TRUE(RunRemote(logger, testRootDir, config, RunCreateVirtualFileTest, uintptr_t(&testData)));
 
 		testData.registerToDir = false;
+		CHECK_TRUE(RunRemote(logger, testRootDir, config, RunCreateVirtualFileTest, uintptr_t(&testData)));
+		return true;
+	}
+
+	// Session writes to disk, only the process keeps its outputs in memory
+	UBA_TEST_IF(Session, CreateVirtualFileProcessNoWrite, IsWindows)
+	{
+		Config config;
+		RunCreateVirtualFileTestData testData { false };
+		testData.processNoWrite = true;
+		CHECK_TRUE(RunLocal(logger, testRootDir, config, RunCreateVirtualFileTest, uintptr_t(&testData)));
+		return true;
+	}
+
+	UBA_TEST_IF(Session, CreateVirtualFileProcessNoWriteRemote, IsWindows)
+	{
+		Config config;
+		config.AddTable(TC("Storage")).AddValue(TC("CreateIndependentMappings"), true);
+		RunCreateVirtualFileTestData testData { true };
+		testData.processNoWrite = true;
 		CHECK_TRUE(RunRemote(logger, testRootDir, config, RunCreateVirtualFileTest, uintptr_t(&testData)));
 		return true;
 	}

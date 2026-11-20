@@ -87,10 +87,13 @@ namespace uba
 
 		bool AddEnvironmentVariable(const tchar* name, const tchar* value);
 
-		bool GetOutputFileSize(u64& outSize, const tchar* filePath); // Available if ShouldWriteToDisk is false
-		bool GetOutputFileData(void* outData, const tchar* filePath, bool deleteInternalMapping); // Available if ShouldWriteToDisk is false
-		bool WriteOutputFile(const tchar* filePath, bool deleteInternalMapping); // Available if ShouldWriteToDisk is false
-		bool DiscardOutputFile(const tchar* filePath); // Available if ShouldWriteToDisk is false. Releases the internal mapping without writing the file anywhere
+		bool GetOutputFileSize(u64& outSize, const tchar* filePath); // Available for outputs not written to disk (session or process ShouldWriteToDisk is false)
+		bool GetOutputFileData(void* outData, const tchar* filePath, bool deleteInternalMapping); // Available for outputs not written to disk (session or process ShouldWriteToDisk is false)
+		bool WriteOutputFile(const tchar* filePath, bool deleteInternalMapping); // Available for outputs not written to disk (session or process ShouldWriteToDisk is false)
+		bool DiscardOutputFile(const tchar* filePath); // Available for outputs not written to disk (session or process ShouldWriteToDisk is false). Releases the internal mapping without writing the file anywhere
+
+		using ShouldWriteToDiskFunction = Function<bool(StringView fileName)>;
+		void RegisterShouldWriteToDisk(ShouldWriteToDiskFunction&& function); // Called for output files that ShouldWriteToDisk false would skip. Returning true writes the file anyway. Must be registered before processes run. Called concurrently from worker threads
 
 		const tchar* GetId(); // Id for session. Will be "yymmdd_hhmmss" unless SessionCreateInfo.useUniqueId is set to false
 		u32 GetActiveProcessCount(); // Current active processes running inside session
@@ -105,6 +108,7 @@ namespace uba
 		const tchar* GetRootDir(); // Root dir for session files
 		const tchar* GetSessionDir(); // Session dir
 		bool ShouldStoreIntermediateFilesCompressed() const { return m_storeIntermediateFilesCompressed; }
+		bool ShouldStoreIntermediateFilesCompressed(const ProcessStartInfo& si) const; // True if the session or the process asks for compression and compressed files can be read
 		bool WritePlaceholders() const { return m_writePlaceholders; }
 		bool HasDetailedtrace() const { return m_detailedTrace; }
 		bool AllowKeepFilesInMemory() const { return m_allowKeepFilesInMemory; }
@@ -155,6 +159,9 @@ namespace uba
 		bool IsKnownSystemFile(const tchar* applicationName);
 		virtual bool IsInTemp(StringView path) override;
 		virtual bool ShouldWriteToDisk(StringView fileName) override;
+		bool ShouldWriteToDisk(const ProcessStartInfo& si); // True if neither the session nor the process skips writing outputs
+		bool ShouldWriteToDisk(const ProcessStartInfo& si, StringView fileName); // ShouldWriteToDisk(fileName) with the process's shouldWriteToDisk applied
+		bool ShouldWriteSkippedFileToDisk(StringView fileName);
 		virtual void InvalidateCachedFileInfo(const StringKey& fileNameKey) override;
 
 		u32 AddFileMapping(StringKey fileNameKey, const tchar* fileName, const tchar* newFileName, u64 fileSize = InvalidValue);
@@ -390,6 +397,7 @@ namespace uba
 
 		GetNextProcessFunction m_getNextProcessFunction;
 		CustomServiceFunction m_customServiceFunction;
+		ShouldWriteToDiskFunction m_shouldWriteToDiskFunction;
 
 		Bottleneck m_writeFilesBottleneck;
 		u64 m_writeFilesFileMapMax;
@@ -715,6 +723,8 @@ namespace uba
 		TString logFile;
 		TString breadcrumbs;
 		Vector<u8> overlayFiles;
+		bool shouldWriteToDisk = true; // ProcessStartInfo values for the next action. Applied on the host, not sent to helpers
+		bool storeIntermediateFilesCompressed = false;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

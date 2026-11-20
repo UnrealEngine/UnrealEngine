@@ -29,6 +29,8 @@ namespace uba
 		bool trackInputs = false;				// Track input reads, excluding files already written by this process tree. See ProcessHandle.GetTrackedInputs().
 		bool useCustomAllocator = true;			// Disable detouring of allocator inside processes. If Session.disableCustomAllocator is false this will be overridden
 		bool writeOutputFilesOnFail = false;	// If set to true, output files will be written to disk regardless if process succeeds or not
+		bool shouldWriteToDisk = true;			// Set to false to keep output files in memory instead of writing them to disk. Has no effect if session.shouldWriteToDisk is false or memory maps are disabled. All processes that write the same file must use the same value
+		bool storeIntermediateFilesCompressed = false;	// Write intermediate files (.obj, .pch etc) compressed to disk. Session must be able to read compressed files. Has no effect if session.storeIntermediateFilesCompressed is set
 		u64 processReuseKey = 0;			// Non-zero for processes that can consume queued work with the same key.
 		const tchar* breadcrumbs = TC("");		// If not empty, write additional information to the UBA trace file
 		bool startSuspended = false;			// Start process suspended.. a bit internal atm and only supported on windows

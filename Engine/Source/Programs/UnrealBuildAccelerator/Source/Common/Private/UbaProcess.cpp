@@ -1196,7 +1196,7 @@ namespace uba
 		temp.Clear().Append(toFileBegin, toFileEnd - toFileBegin);
 		FixPath(temp.data, workDir.data, workDir.count, toName);
 
-		UBA_ASSERTF(m_session.m_shouldWriteToDisk, TC("NotImplemented - Copy code path does not support keeping files in memory. (%s -> %s)"), fromName.data, toName.data);
+		UBA_ASSERTF(m_session.ShouldWriteToDisk(m_startInfo, toName), TC("NotImplemented - Copy code path does not support keeping files in memory. (%s -> %s)"), fromName.data, toName.data);
 
 		DWORD oldAttributes = GetFileAttributes(toName.data);
 		if (oldAttributes != INVALID_FILE_ATTRIBUTES && (oldAttributes & FILE_ATTRIBUTE_READONLY))
@@ -1726,6 +1726,8 @@ namespace uba
 		info.startSuspended = startSuspended;
 		info.rootsHandle = m_startInfo.rootsHandle;
 		info.trackInputs = m_startInfo.trackInputs;
+		info.shouldWriteToDisk = m_startInfo.shouldWriteToDisk;
+		info.storeIntermediateFilesCompressed = m_startInfo.storeIntermediateFilesCompressed;
 
 		ProcessImpl* parent = isChild ? this : nullptr;
 		ProcessHandle h = m_session.InternalRunProcess(info, true, parent, true, nullptr);
@@ -2118,6 +2120,8 @@ namespace uba
 		m_startInfo.argumentsStr = nextProcess.arguments;
 		m_startInfo.descriptionStr = nextProcess.description;
 		m_startInfo.logFileStr = nextProcess.logFile;
+		m_startInfo.shouldWriteToDisk = nextProcess.shouldWriteToDisk;
+		m_startInfo.storeIntermediateFilesCompressed = nextProcess.storeIntermediateFilesCompressed; // On posix outputs still only go to a mapping if the process was started with UBA_STORE_COMPRESSED
 
 		m_startInfo.arguments = m_startInfo.argumentsStr.c_str();
 		m_startInfo.description = m_startInfo.descriptionStr.c_str();
@@ -3121,7 +3125,7 @@ namespace uba
 					envvars.push_back("UBA_REMOTE=1");
 				if (m_session.m_readIntermediateFilesCompressed) // Posix equivalent of DetoursPayload::readIntermediateFilesCompressed
 					envvars.push_back("UBA_READ_COMPRESSED=1");
-				if (m_session.m_storeIntermediateFilesCompressed && !m_runningRemote)
+				if (m_session.ShouldStoreIntermediateFilesCompressed(m_startInfo) && !m_runningRemote)
 					envvars.push_back("UBA_STORE_COMPRESSED=1");
 				if (!logFile.empty())
 					envvars.push_back(logFile.data());

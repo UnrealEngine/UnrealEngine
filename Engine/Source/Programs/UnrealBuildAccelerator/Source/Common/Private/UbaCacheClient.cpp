@@ -1193,7 +1193,7 @@ namespace uba
 			#endif
 
 			DowngradedLogger logger(m_connected, m_logger.m_writer, TC("UbaCacheClientDownload"));
-			bool writeCompressed = m_session.ShouldStoreIntermediateFilesCompressed() && g_globalRules.FileCanBeCompressed(path);
+			bool writeCompressed = m_session.ShouldStoreIntermediateFilesCompressed(info) && g_globalRules.FileCanBeCompressed(path);
 			if (writeCompressed && info.arguments && Contains(info.arguments, TC("/radobj"), true) && info.rules->ShouldExtractSymbols(path))
 				writeCompressed = false; // Rad obj files are already compact, don't double compress on disk
 			if (!fetcher.RetrieveFile(logger, m_client, casKey, path.data, writeCompressed, nullptr, attributes, &m_storage))

@@ -2379,6 +2379,8 @@ namespace uba
 			outNextProcess.description = si.description;
 			outNextProcess.logFile = logFile;
 			outNextProcess.breadcrumbs = si.breadcrumbs;
+			outNextProcess.shouldWriteToDisk = si.shouldWriteToDisk;
+			outNextProcess.storeIntermediateFilesCompressed = si.storeIntermediateFilesCompressed;
 
 			if (*si.overlayFiles || *si.overlayDirs)
 			{

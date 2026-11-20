@@ -261,6 +261,7 @@ namespace uba
 		table.GetValueAsBool(traceWrittenFiles, TC("TraceWrittenFiles"));
 		table.GetValueAsInt(linkCrawlerMaxParallel, TC("LinkCrawlerMaxParallel"));
 		table.GetValueAsBool(storeIntermediateFilesCompressed, TC("StoreIntermediateFilesCompressed"));
+		table.GetValueAsBool(readIntermediateFilesCompressed, TC("ReadIntermediateFilesCompressed"));
 		table.GetValueAsBool(allowLocalDetour, TC("AllowLocalDetour"));
 		table.GetValueAsBool(useFakeVolumeSerial, TC("UseFakeVolumeSerial"));
 		table.GetValueAsBool(allowLinkDependencyCrawler, TC("AllowLinkDependencyCrawler"));
@@ -297,7 +298,7 @@ namespace uba
 
 		u64 writtenSize = 0;
 		CasKey compressedFileCasKey;
-		bool shouldWriteToDisk = ShouldWriteToDisk(file.name);
+		bool shouldWriteToDisk = ShouldWriteToDisk(process.m_startInfo, file.name);
 
 		u64 fileSize = file.memoryWritten;
 
@@ -319,7 +320,7 @@ namespace uba
 		{
 			RootsHandle rootsHandle = process.GetStartInfo().rootsHandle;
 
-			bool storeCompressed = m_storeIntermediateFilesCompressed && g_globalRules.FileCanBeCompressed(file.name) && !(process.m_radObjVersion && rules.ShouldExtractSymbols(file.name));
+			bool storeCompressed = ShouldStoreIntermediateFilesCompressed(process.m_startInfo) && g_globalRules.FileCanBeCompressed(file.name) && !(process.m_radObjVersion && rules.ShouldExtractSymbols(file.name));
 			bool shouldDevirtualize = false;
 			bool escapeSpaces = false;
 			if (!storeCompressed)
@@ -561,6 +562,11 @@ namespace uba
 			TraceWrittenFile(process.m_id, file.name, writtenSize);
 			if (!IsInInvisibleFolder(file.name))
 				RegisterCreateFileForWrite(StringKeyZero, file.name, writtenSize, file.lastWriteTime, file.attributes, false, true);
+		}
+		else if (!IsInInvisibleFolder(file.name))
+		{
+			// Other processes check the directory table before opening, so a file that only exists in memory must be in it
+			RegisterCreateFileForWrite(StringKeyZero, file.name, fileSize, file.lastWriteTime, file.attributes, false, true);
 		}
 
 		#if UBA_DEBUG_TRACK_WRITES
@@ -2140,6 +2146,11 @@ namespace uba
 		m_getNextProcessFunction = function;
 	}
 
+	void Session::RegisterShouldWriteToDisk(ShouldWriteToDiskFunction&& function)
+	{
+		m_shouldWriteToDiskFunction = function;
+	}
+
 	bool Session::AddEnvironmentVariable(const tchar* name, const tchar* value)
 	{
 		if (!m_environmentMemory.empty())
@@ -2150,8 +2161,6 @@ namespace uba
 
 	bool Session::GetOutputFileSize(u64& outSize, const tchar* filePath)
 	{
-		if (m_shouldWriteToDisk)
-			return m_logger.Error(TC("GetFileSize only implemented for path where ShouldWriteToDisk is false"));
 		UBA_ASSERT(!m_runningRemote);
 		StringBuffer<> fixedFilePath;
 		auto key = GetKeyAndFixedName(fixedFilePath, filePath);
@@ -2878,7 +2887,32 @@ namespace uba
 	{
 		if (m_shouldWriteToDisk)
 			return true;
-		return fileName.EndsWith(TCV(".h"));
+		return ShouldWriteSkippedFileToDisk(fileName);
+	}
+
+	bool Session::ShouldWriteToDisk(const ProcessStartInfo& si)
+	{
+		// Outputs kept in memory are only reachable through memory maps
+		return m_shouldWriteToDisk && (si.shouldWriteToDisk || !m_allowMemoryMaps);
+	}
+
+	bool Session::ShouldWriteToDisk(const ProcessStartInfo& si, StringView fileName)
+	{
+		if (ShouldWriteToDisk(si))
+			return true;
+		return ShouldWriteSkippedFileToDisk(fileName);
+	}
+
+	bool Session::ShouldStoreIntermediateFilesCompressed(const ProcessStartInfo& si) const
+	{
+		return m_storeIntermediateFilesCompressed || (si.storeIntermediateFilesCompressed && m_readIntermediateFilesCompressed);
+	}
+
+	bool Session::ShouldWriteSkippedFileToDisk(StringView fileName)
+	{
+		if (fileName.EndsWith(TCV(".h")))
+			return true;
+		return m_shouldWriteToDiskFunction && m_shouldWriteToDiskFunction(fileName);
 	}
 
 	void Session::InvalidateCachedFileInfo(const StringKey& fileNameKey)
@@ -3205,7 +3239,7 @@ namespace uba
 		SharedMemoryHandle memoryOutputHandle;
 		if constexpr (!IsWindows)
 		{
-			if (m_storeIntermediateFilesCompressed && !m_runningRemote) // Nothing is in a mapping otherwise
+			if (ShouldStoreIntermediateFilesCompressed(process.m_startInfo) && !m_runningRemote) // Nothing is in a mapping otherwise
 			{
 				SCOPED_FUTEX(shared.writtenFilesLock, writtenLock);
 				auto findIt = shared.outputFileMappings.find(fileNameKey);
@@ -3312,7 +3346,7 @@ namespace uba
 		if constexpr (!IsWindows)
 		{
 			// Output file that has not been written to disk yet. Hand out the same mapping so readers see what was written
-			if (m_storeIntermediateFilesCompressed) // Nothing is in a mapping otherwise
+			if (ShouldStoreIntermediateFilesCompressed(process.m_startInfo)) // Nothing is in a mapping otherwise
 			{
 				SCOPED_FUTEX_READ(process.m_shared.writtenFilesLock, writtenLock);
 				auto findIt = process.m_shared.writtenFiles.find(fileNameKey);
@@ -4073,8 +4107,8 @@ namespace uba
 			{
 				StringView fileName(file.name);
 				bool skipTempFile = fileName.StartsWith(m_tempPath) && !rules.KeepTempOutputFile(fileName);
-				bool storeCompressed = !skipTempFile && ShouldWriteToDisk(fileName) && file.memoryHandle.IsValid() && file.memoryWritten >= ParallelCasKeyThreshold
-					&& m_storeIntermediateFilesCompressed && g_globalRules.FileCanBeCompressed(fileName);
+				bool storeCompressed = !skipTempFile && file.memoryHandle.IsValid() && file.memoryWritten >= ParallelCasKeyThreshold
+					&& ShouldStoreIntermediateFilesCompressed(process.m_startInfo) && g_globalRules.FileCanBeCompressed(fileName) && ShouldWriteToDisk(process.m_startInfo, fileName);
 				if (storeCompressed)
 					item.type = WrittenFilePrework::Type_CalculateCasKey;
 			}

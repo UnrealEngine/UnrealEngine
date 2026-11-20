@@ -262,6 +262,7 @@ namespace uba
 
 		ReaderWriterLock m_receivedFilesLock;
 		UnorderedMap<StringKey, CasKey> m_receivedFiles;
+		Atomic<bool> m_hasReceivedFiles = false; // Lets reads skip the lock until some process has kept a received output in memory
 
 		Futex m_fillUpOneAtTheTimeLock;
 

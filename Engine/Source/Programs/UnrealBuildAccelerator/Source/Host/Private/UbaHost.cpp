@@ -573,6 +573,15 @@ extern "C"
 	{
 		server->SetRemoteProcessReturnedEvent([returned, userData](uba::Process& process) { returned(process, userData); });
 	}
+	void SessionServer_SetShouldWriteToDisk(uba::SessionServer* server, SessionServer_ShouldWriteToDiskCallback* shouldWrite, void* userData)
+	{
+		server->RegisterShouldWriteToDisk([shouldWrite, userData](uba::StringView fileName)
+			{
+				uba::StringBuffer<> terminatedName;
+				terminatedName.Append(fileName);
+				return shouldWrite(userData, terminatedName.data);
+			});
+	}
 	void SessionServer_SetCommonKnownInputs(uba::SessionServer* server, const void* commonKnownInputs, uba::u32 commonKnownInputsCount)
 	{
 		using namespace uba;

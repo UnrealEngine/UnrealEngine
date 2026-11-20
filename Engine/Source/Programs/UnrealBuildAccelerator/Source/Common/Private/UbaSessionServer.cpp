@@ -1878,7 +1878,7 @@ namespace uba
 		auto& startInfo = process->GetStartInfo();
 		auto& rules = *startInfo.rules;
 
-		bool shouldWriteToDisk = ShouldWriteToDisk(destination);
+		bool shouldWriteToDisk = ShouldWriteToDisk(startInfo, destination);
 
 		{
 			SCOPED_WRITE_LOCK(process->m_writtenFilesLock, lock);
@@ -1905,7 +1905,7 @@ namespace uba
 						return DevirtualizeDepsFile(rootsHandle, destData, sourceData, sourceSize, escapeSpaces, hint);
 					};
 			}
-			else if (m_storeIntermediateFilesCompressed)
+			else if (ShouldStoreIntermediateFilesCompressed(startInfo))
 			{
 				writeCompressed = IsCompressed(casKey) && g_globalRules.FileCanBeCompressed(destination) && !(process->m_radObj && rules.ShouldExtractSymbols(destination)); // Rad obj files are already compact, don't double compress on disk
 			}
@@ -1941,6 +1941,7 @@ namespace uba
 				m_receivedFiles.erase(insres.first);
 				return m_logger.Error(TC("Failed to add ref count to memory caskey %s (%s)"), CasKeyString(casKey).str, destination.data);
 			}
+			m_hasReceivedFiles = true;
 		}
 
 		if (!rules.IsInvisible(destination) && !IsInInvisibleFolder(destination))
@@ -2892,6 +2893,9 @@ namespace uba
 			if (success && newProcess)
 			{
 				remoteProcess.ClearTrackedInputsAndOutputs();
+				// Files received from here on belong to the next action
+				remoteProcess.m_startInfo.shouldWriteToDisk = nextProcess.shouldWriteToDisk;
+				remoteProcess.m_startInfo.storeIntermediateFilesCompressed = nextProcess.storeIntermediateFilesCompressed;
 				SCOPED_WRITE_LOCK(remoteProcess.m_writtenFilesLock, writtenLock);
 				remoteProcess.m_writtenFiles.clear();
 			}
@@ -3369,7 +3373,7 @@ namespace uba
 
 	bool SessionServer::CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, StringView fileName, StringKey fileNameKey, ProcessImpl& process, const ApplicationRules& rules)
 	{
-		if (!m_shouldWriteToDisk)
+		if (m_hasReceivedFiles)
 		{
 			SCOPED_READ_LOCK(m_receivedFilesLock, lock);
 			auto findIt = m_receivedFiles.find(fileNameKey);
