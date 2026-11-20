@@ -48,13 +48,16 @@ public:
 	/**
 	 * Runs the system on its own component in a preview world, never a placed one, and samples every frame through a simulation
 	 * cache. Raises unless the system is up to date; call compile first. At most 3600 frames. Needs an editor that renders, not -nullrhi.
+	 * Samples particles only, not data interfaces such as grids or render targets. For rendered frames, use the baker's
+	 * unreal.NiagaraBakerFunctionLibrary.preview_niagara_system.
 	 */
 	UFUNCTION(meta = (PythonCallable))
 	FNiagaraEditApiSimulationSample Simulate(UNiagaraSystem* System, float Seconds = 1.0f, float FramesPerSecond = 30.0f) const;
 
 	/**
 	 * Compiles, collects diagnostics, simulates for Seconds (at most 120) and checks each emitter spawns particles it can draw. Read Summary first.
-	 * It does not check that the particle inputs a material reads, such as Particle Relative Time, are written by the emitter.
+	 * It does not check that the particle inputs a material reads, such as Particle Relative Time, are written by the emitter, or that
+	 * simulation stages write the data interfaces they iterate; preview_niagara_system shows what renders.
 	 */
 	UFUNCTION(meta = (PythonCallable))
 	FNiagaraEditApiValidationReport Validate(UNiagaraSystem* System, float Seconds = 1.0f) const;
