@@ -30,6 +30,10 @@ namespace UE::UAF
 		{
 			FUAFAnimNodeCluster::ReleaseCluster(*this);
 		}
+
+		// A member that is not the root leaves its cluster when its parent removes it, so only a root can still
+		// hold a cluster here
+		checkf(!ClusterHandle.IsValid(), TEXT("An anim node was destroyed while it was a member of a cluster."));
 #endif
 
 		if (bHasAddReferencedObjects)
@@ -83,8 +87,10 @@ namespace UE::UAF
 #if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
 		if (ClusterHandle.IsValid())
 		{
-			FUAFAnimNodeCluster::RemoveChildren(*this);
-			ClusterHandle.Reset();
+			// A node without a parent can only be the root of its cluster. Its members were its descendants, which
+			// it just detached, so the whole cluster goes.
+			checkf(ClusterHandle.IsOwner(), TEXT("A node without a parent can only be the root of its cluster."));
+			FUAFAnimNodeCluster::ReleaseCluster(*this);
 		}
 #endif
 

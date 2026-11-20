@@ -112,6 +112,8 @@ namespace UE::UAF
 		// Resets this node to its initial state
 		// This must be called when a node is re-used
 		// Cannot be called if the node is attached to a parent
+		// With clusters, a root node that owns a cluster cannot reset itself in its own PreUpdate.
+		// The cluster traversal reads the cluster after the PreUpdate returns.
 		UE_API void Reset();
 
 		// Returns the child at the specified index
@@ -197,6 +199,16 @@ namespace UE::UAF
 		// Initialization function should be called within the constructor of derived types
 		template<class AnimNodeType>
 		void InitializeAs(FUAFAnimGraphUpdateContext& Context);
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		// Returns whether AnimNodeType overrides PreUpdate or PostUpdate. A cluster skips the calls that a node
+		// does not override, because the base implementations do nothing.
+		template<class AnimNodeType>
+		static constexpr bool OverridesPreUpdate();
+
+		template<class AnimNodeType>
+		static constexpr bool OverridesPostUpdate();
+#endif
 
 		// Main update entry point for node instances
 		// This function is responsible for updating topology (e.g. managing children) and advancing time/phase
@@ -350,11 +362,11 @@ namespace UE::UAF
 		bool bHasBegunDestroy : 1 = false;
 
 #if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
-		// Whether or not this node implements PreUpdate(..)
-		bool bHasPreUpdate : 1 = false;
-
-		// Whether or not this node implements PostUpdate(..)
-		bool bHasPostUpdate : 1 = false;
+		// Whether or not this node implements PreUpdate(..)/PostUpdate(..). InitializeAs<T>(..) sets the exact values.
+		// A node built for a clone can skip InitializeAs, so the default is true: a cluster then calls the base
+		// implementation, which does nothing.
+		bool bHasPreUpdate : 1 = true;
+		bool bHasPostUpdate : 1 = true;
 
 		// How often the topology of this node changes
 		EUAFAnimNodeChangeRate TopologyChangeRate : 2 = EUAFAnimNodeChangeRate::OnDemand;
@@ -393,7 +405,7 @@ namespace UE::UAF
 		friend UE_API TArray<FUAFAnimOp*> UpdateGraphWithClusters(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode& RootNode);
 		friend UE_API void DestroyClusters(FUAFAnimNode& RootNode);
 		friend struct FUAFAnimNodeCluster;
-		friend struct FUAFAnimNodeUpdater;
+		friend struct FUAFAnimNodeClusterUpdater;
 #endif
 
 		friend class FUAFAnimNodeInterfaceCache;
@@ -492,8 +504,8 @@ namespace UE::UAF
 		bHasAddReferencedObjects = std::conditional_t<&AnimNodeType::AddReferencedObjects != &FUAFAnimNode::AddReferencedObjects, std::true_type, std::false_type>::value;
 
 #if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
-		bHasPreUpdate = !std::is_same_v<decltype(&AnimNodeType::PreUpdate), decltype(&FUAFAnimNode::PreUpdate)>;
-		bHasPostUpdate = !std::is_same_v<decltype(&AnimNodeType::PostUpdate), decltype(&FUAFAnimNode::PostUpdate)>;
+		bHasPreUpdate = OverridesPreUpdate<AnimNodeType>();
+		bHasPostUpdate = OverridesPostUpdate<AnimNodeType>();
 #endif
 
 #if DO_CHECK
@@ -511,6 +523,37 @@ namespace UE::UAF
 			static_cast<AnimNodeType*>(this)->InitializeComponentCache(Context);
 		}
 	}
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+	template<class AnimNodeType>
+	inline constexpr bool FUAFAnimNode::OverridesPreUpdate()
+	{
+		// We can always name the base implementation from here. We cannot name an override that the type declares
+		// protected or private, so a name that fails means that the type overrides the function.
+		if constexpr (requires { &AnimNodeType::PreUpdate; })
+		{
+			return !std::is_same_v<decltype(&AnimNodeType::PreUpdate), decltype(&FUAFAnimNode::PreUpdate)>;
+		}
+		else
+		{
+			return true;
+		}
+	}
+
+	template<class AnimNodeType>
+	inline constexpr bool FUAFAnimNode::OverridesPostUpdate()
+	{
+		// See OverridesPreUpdate
+		if constexpr (requires { &AnimNodeType::PostUpdate; })
+		{
+			return !std::is_same_v<decltype(&AnimNodeType::PostUpdate), decltype(&FUAFAnimNode::PostUpdate)>;
+		}
+		else
+		{
+			return true;
+		}
+	}
+#endif
 
 	inline void FUAFAnimNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
 	{
@@ -617,13 +660,16 @@ namespace UE::UAF
 #endif
 
 #if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
-		if (ClusterHandle.IsValid() && PreAnimOp != AnimOp)
-		{
-			FUAFAnimNodeCluster::SetPreAnimOp(*this, AnimOp);
-		}
-#endif
-
+		const FUAFAnimOp* PreviousAnimOp = PreAnimOp;
 		PreAnimOp = AnimOp;
+
+		if (ClusterHandle.IsValid() && PreviousAnimOp != AnimOp)
+		{
+			FUAFAnimNodeCluster::OnPreAnimOpChanged(*this, PreviousAnimOp);
+		}
+#else
+		PreAnimOp = AnimOp;
+#endif
 	}
 
 	inline FUAFAnimOp* FUAFAnimNode::GetPostAnimOp()
@@ -643,13 +689,16 @@ namespace UE::UAF
 #endif
 
 #if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
-		if (ClusterHandle.IsValid() && PostAnimOp != AnimOp)
-		{
-			FUAFAnimNodeCluster::SetPostAnimOp(*this, AnimOp);
-		}
-#endif
-
+		const FUAFAnimOp* PreviousAnimOp = PostAnimOp;
 		PostAnimOp = AnimOp;
+
+		if (ClusterHandle.IsValid() && PreviousAnimOp != AnimOp)
+		{
+			FUAFAnimNodeCluster::OnPostAnimOpChanged(*this, PreviousAnimOp);
+		}
+#else
+		PostAnimOp = AnimOp;
+#endif
 	}
 
 	inline void FUAFAnimNode::SetIsModifier(bool bInIsModifier)
