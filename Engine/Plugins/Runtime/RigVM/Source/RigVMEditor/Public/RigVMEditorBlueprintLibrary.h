@@ -72,8 +72,8 @@ public:
 	static UE_API void RequestAutoVMRecompilation(URigVMBlueprint* InBlueprint);
 
 	/**
-	 * GetModel and GetController accept an editor asset: a RigVM Blueprint or a Blueprint Independent editor asset,
-	 * as returned by GetCurrentlyOpenRigAssets.
+	 * GetModel and GetController accept a RigVM Blueprint, a Blueprint Independent editor asset as returned by
+	 * GetCurrentlyOpenRigAssets, or a Blueprint Independent rig as loaded from the Content Browser or an asset picker.
 	 */
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "RigVM Blueprint")
