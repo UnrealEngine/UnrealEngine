@@ -20,11 +20,6 @@ rem ## Verify that dotnet is present
 call "%~dp0GetDotnetPath.bat"
 if errorlevel 1 goto Error_NoDotnetSDK
 
-rem Ensure UnrealBuildTool is up to date as it is a prereq
-rem Forward the arguments when building UBT
-call "%~dp0\BuildUBT.bat" %*
-if errorlevel 1 goto Error_UBTCompileFailed
-
 rem ## Override temp during this build
 set TEMP=%TEMP%\UnrealEngine
 set TMP=%TEMP%
@@ -47,12 +42,14 @@ if not exist ..\Intermediate\Build mkdir ..\Intermediate\Build >nul 2>&1
 rem Force build by deleting dependency file
 if /I "%2" == "FORCE" del %DEPENDS_FILE% >nul 2>&1
 
-rem Check to see if the files in the UnrealBuildTool solution have changed
+rem Check to see if the files in the AutomationTool solution have changed. It must list every project AutomationTool builds
+rem from, UnrealBuildTool's included, since UnrealBuildTool is only checked when this finds a change.
 call "%~dp0DotnetDepends.bat" Programs\AutomationTool\AutomationTool.sln %TEMP_DEPENDS_FILE% %MSBUILD_LOGLEVEL%
 if errorlevel 1 goto Error_UATDependsFailed
 
 :Check_UpToDate
 if not exist ..\Binaries\DotNET\AutomationTool\AutomationTool.dll goto Build_AutomationTool
+if not exist ..\Binaries\DotNET\UnrealBuildTool\UnrealBuildTool.dll goto Build_AutomationTool
 rem per https://ss64.com/nt/fc.html using redirection syntax rather than errorlevel, based on observed inconsistent results from this function
 fc /C "%TEMP_DEPENDS_FILE%" %DEPENDS_FILE% >nul 2>&1 && (
 	echo AutomationTool is up-to-date
@@ -61,6 +58,11 @@ fc /C "%TEMP_DEPENDS_FILE%" %DEPENDS_FILE% >nul 2>&1 && (
 )
 
 :Build_AutomationTool
+rem Everything UnrealBuildTool builds from is among AutomationTool's files, so it only needs checking when AutomationTool is out of date
+rem Forward the arguments when building UBT
+call "%~dp0\BuildUBT.bat" %*
+if errorlevel 1 goto Error_UBTCompileFailed
+
 echo Building AutomationTool...
 dotnet build Programs\AutomationTool\AutomationTool\AutomationTool.csproj -c Development -v %MSBUILD_LOGLEVEL%
 if errorlevel 1 goto Error_UATCompileFailed

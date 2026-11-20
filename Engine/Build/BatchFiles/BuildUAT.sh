@@ -19,16 +19,10 @@ if [ ! -f ../Build/BatchFiles/BuildUAT.sh ]; then
   exit 1
 fi
 
-# Ensure UnrealBuildTool is up to date as it is a prereq
-"$SCRIPT_DIR/BuildUBT.sh"
-if [ $? -ne 0 ]; then
-popd >/dev/null
-exit 1
-fi
-
 MSBuild_Verbosity="${1:-quiet}"
 
-# Check to see if the files in the AutomationTool solution have changed
+# Check to see if the files in the AutomationTool solution have changed. It must list every project AutomationTool builds
+# from, UnrealBuildTool's included, since UnrealBuildTool is only checked when this finds a change.
 
 mkdir -p ../Intermediate/Build
 
@@ -47,6 +41,10 @@ elif [ ! -f ../Binaries/DotNET/AutomationTool/AutomationTool.dll ]; then
   PERFORM_REBUILD=1
   echo "Rebuilding: AutomationTool assembly not found"
 
+elif [ ! -f ../Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll ]; then
+  PERFORM_REBUILD=1
+  echo "Rebuilding: UnrealBuildTool assembly not found"
+
 elif [ -f ../Intermediate/Build/AutomationTool.dep.csv ]; then
   if ! cmp --silent $DEPENDS_FILE "$TEMP_DEPENDS_FILE"; then
     PERFORM_REBUILD=1
@@ -59,6 +57,13 @@ else
 fi
 
 if [ $PERFORM_REBUILD -eq 1 ]; then
+  # Everything UnrealBuildTool builds from is among AutomationTool's files, so it only needs checking when AutomationTool is out of date
+  "$SCRIPT_DIR/BuildUBT.sh"
+  if [ $? -ne 0 ]; then
+    popd >/dev/null || exit 1
+    exit 1
+  fi
+
   echo "Building AutomationTool..."
   "$SCRIPT_DIR/DotnetRetry.sh" build Programs/AutomationTool/AutomationTool/AutomationTool.csproj -c Development -v "$MSBuild_Verbosity"
   if [ $? -ne 0 ]; then
