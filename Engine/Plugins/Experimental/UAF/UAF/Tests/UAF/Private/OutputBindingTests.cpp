@@ -3,6 +3,7 @@
 #include "TestHarness.h"
 #include "AnimNextRigVMAsset.h"
 #include "BindableValue/UAFBindableOutputTypes.h"
+#include "BindableValue/UAFBindableTypes.h"
 #include "UAFAssetInstance.h"
 #include "Script/UAFRigVMComponent.h"
 #include "RigVMCore/RigVM.h"
@@ -98,6 +99,16 @@ struct FOutputBindingTestFixture
 	static void Reinitialize(FUAFAssetInstance& InInstance)
 	{
 		InInstance.InitializeVariables();
+	}
+
+	static void SetInputPosition(UUAFRigVMAsset* InAsset, const FVector& InPosition)
+	{
+		InAsset->InputVariableDefaults.SetValueStruct("Position", InPosition);
+	}
+
+	static void SetInputContext(FAnimNextModuleInstance& InInstance, const TSharedPtr<FUAFInputVariableContext>& InInputs)
+	{
+		InInstance.InputVariableContext = InInputs;
 	}
 
 	static TUniquePtr<FAnimNextModuleInstance> CreateModule(EUAFVariableScope InScope)
@@ -624,6 +635,78 @@ TEST_CASE("OutputBinding::HostedInstancesShareTheModuleOutputContext", "[UAF][un
 	CHECK(Published == 21.0f);
 	Context->Publish();
 	CHECK(Context->ReadVariable(Reference, FAnimNextParamType::GetType<float>(), ReadPublished) == EPropertyBagResult::PropertyNotFound);
+}
+
+TEST_CASE("BindableStruct::TryGetBoundValueResolvesVariable", "[UAF][unit][MustPass]")
+{
+	UUAFSharedVariables* Asset = FOutputBindingTestFixture::CreateAsset();
+	TUniquePtr<FUAFAssetInstance> Instance = FOutputBindingTestFixture::CreateInstance(Asset);
+	FBindableStruct Bound(TBaseStructure<FVector>::Get());
+	FUAFPropertyBinding Source;
+	Source.SourceVariable = FAnimNextVariableReference::FromNameUnqualified(TEXT("Position"), Asset);
+	Bound.SetBinding(Source);
+
+	FVector Resolved = FVector::ZeroVector;
+	REQUIRE(Bound.TryGetBoundValue(Instance.Get(), Resolved));
+	CHECK(Resolved.Equals(FVector(2.0, 3.0, 4.0)));
+	CHECK_FALSE(Bound.TryGetBoundValue(nullptr, Resolved));
+}
+
+TEST_CASE("BindableStruct::TryGetBoundValueFailsWhenUnbound", "[UAF][unit][MustPass]")
+{
+	UUAFSharedVariables* Asset = FOutputBindingTestFixture::CreateAsset();
+	TUniquePtr<FUAFAssetInstance> Instance = FOutputBindingTestFixture::CreateInstance(Asset);
+	const FBindableStruct Unbound(TBaseStructure<FVector>::Get());
+
+	FVector Resolved(1.0, 1.0, 1.0);
+	CHECK_FALSE(Unbound.TryGetBoundValue(Instance.Get(), Resolved));
+
+	// GetValue still falls back to the default value.
+	Unbound.GetValue(Instance.Get(), Resolved);
+	CHECK(Resolved.IsZero());
+}
+
+TEST_CASE("BindableStruct::TryGetBoundValueFailsWhenVariableHasWrongType", "[UAF][unit][MustPass]")
+{
+	FLogScopedVerbosityOverride AnimLogSuppressor(&LogAnimation, ELogVerbosity::Fatal);
+	UUAFSharedVariables* Asset = FOutputBindingTestFixture::CreateAsset();
+	TUniquePtr<FUAFAssetInstance> Instance = FOutputBindingTestFixture::CreateInstance(Asset);
+	FBindableStruct Bound(TBaseStructure<FVector>::Get());
+	FUAFPropertyBinding Source;
+	Source.SourceVariable = FAnimNextVariableReference::FromNameUnqualified(TEXT("Value"), Asset);
+	Bound.SetBinding(Source);
+
+	FVector Resolved = FVector::ZeroVector;
+	CHECK_FALSE(Bound.TryGetBoundValue(Instance.Get(), Resolved));
+}
+
+TEST_CASE("BindableStruct::TryGetBoundValueResolvesNameOnlyReference", "[UAF][unit][MustPass]")
+{
+	TSharedPtr<FAnimNextModuleInstance> Module = MakeShared<FAnimNextModuleInstance>(
+		FOutputBindingTestFixture::CreateAsset<UUAFSystem>(EUAFVariableScope::Output), EAnimNextModuleInitMethod::None);
+	TSharedRef<FUAFInputVariableContext> Inputs = FUAFInputVariableContext::Create();
+	FOutputBindingTestFixture::SetInputContext(*Module, Inputs);
+	FOutputBindingTestFixture::Reinitialize(*Module);
+
+	UUAFSharedVariables* Provider = FOutputBindingTestFixture::CreateAsset(EUAFVariableScope::Input);
+	FOutputBindingTestFixture::SetInputPosition(Provider, FVector(7.0, 8.0, 9.0));
+	TSharedPtr<FUAFInputVariableProviderHandle> Handle = Inputs->RegisterVariables(Provider);
+	REQUIRE(Handle.IsValid());
+
+	// Legacy content can hold a reference with a name and no object, which only the instance can resolve.
+	FAnimNextVariableReference NameOnly;
+	REQUIRE(FAnimNextVariableReference::StaticStruct()->ImportText(TEXT("(Name=\"Position\")"), &NameOnly, nullptr, PPF_None, GWarn, TEXT("NameOnly")));
+	REQUIRE(NameOnly.GetObject() == nullptr);
+	REQUIRE(NameOnly.ResolveProperty() == nullptr);
+
+	FBindableStruct Bound(TBaseStructure<FVector>::Get());
+	FUAFPropertyBinding Source;
+	Source.SourceVariable = NameOnly;
+	Bound.SetBinding(Source);
+
+	FVector Resolved = FVector::ZeroVector;
+	REQUIRE(Bound.TryGetBoundValue(Module.Get(), Resolved));
+	CHECK(Resolved.Equals(FVector(7.0, 8.0, 9.0)));
 }
 
 } // namespace UE::UAF::Tests

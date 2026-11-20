@@ -33,6 +33,7 @@
 #include "UAF/Attributes/AttributeBindingIndex.h"
 #include "UAF/Attributes/EngineAttributes.h"
 #include "UAFAssetInstance.h"
+#include "Variables/AnimNextVariableReference.h"
 #include "VisualLogger/VisualLogger.h"
 
 UAF_IMPLEMENT_ANIMNODE_CLONE(UE::UAF::FMotionMatchingNode);
@@ -305,18 +306,15 @@ FMotionMatchingNode::FMotionMatchingNode(FUAFAnimGraphUpdateContext& Context, co
 #endif
 }
 
-const UE::PoseSearch::IPoseHistory* FMotionMatchingNode::GetPoseHistory(FUAFAnimGraphUpdateContext& Context) const
+const UE::PoseSearch::IPoseHistory* FMotionMatchingNode::GetPoseHistory(FUAFAnimGraphUpdateContext& Context, FPoseHistoryReference& OutBoundReference) const
 {
-	// An explicitly named variable wins: it is the only way to reach a collector this node does not sit under
-	if (Data->PoseHistory.IsValid())
+	// An explicit binding wins.
+	// It is the only way to reach a collector this node does not sit under.
+	if (Data->PoseHistory.HasBinding())
 	{
-		if (const FUAFAssetInstance* VariablesOwner = Context.GetVariablesOwner())
+		if (Data->PoseHistory.TryGetBoundValue(Context.GetVariablesOwner(), OutBoundReference))
 		{
-			FPoseHistoryReference Reference;
-			if (VariablesOwner->GetVariable(Data->PoseHistory, Reference) == EPropertyBagResult::Success)
-			{
-				return Reference.PoseHistory.Get();
-			}
+			return OutBoundReference.PoseHistory.Get();
 		}
 
 		return nullptr;
@@ -426,10 +424,18 @@ void FMotionMatchingNode::UpdateSearch(FUAFAnimGraphUpdateContext& Context)
 		return;
 	}
 
-	const UE::PoseSearch::IPoseHistory* PoseHistory = GetPoseHistory(Context);
+	FPoseHistoryReference BoundPoseHistory;
+	const UE::PoseSearch::IPoseHistory* PoseHistory = GetPoseHistory(Context, BoundPoseHistory);
 	if (!PoseHistory)
 	{
-		UE_LOGF(LogPoseSearch, Error, "FMotionMatchingNode::PreUpdate, missing pose history (needs a Pose History node above this one, or one feeding the '%ls' variable)", *Data->PoseHistory.GetName().ToString());
+		if (const FUAFPropertyBinding* Binding = Data->PoseHistory.GetBinding())
+		{
+			UE_LOGF(LogPoseSearch, Error, "FMotionMatchingNode::PreUpdate, no pose history from binding '%ls' (the source must be an FPoseHistoryReference written by a Pose History node)", *Binding->SourceVariable.GetName().ToString());
+		}
+		else
+		{
+			UE_LOGF(LogPoseSearch, Error, "FMotionMatchingNode::PreUpdate, missing pose history (needs a Pose History node above this one, or a Pose History binding)");
+		}
 		return;
 	}
 

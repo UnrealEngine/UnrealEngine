@@ -11,12 +11,16 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "Misc/FeedbackContext.h"
+#include "Misc/OutputDeviceNull.h"
 #include "EngineLogs.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "UObject/Class.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UAFTestVars.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "Variables/AnimNextSharedVariables.h"
+#include "StructUtils/PropertyBag.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -1438,6 +1442,172 @@ TEST_CASE("FBindableFloat.DeltaSerialization.KeepsBindingWhenConstantIsDefault",
 	CHECK_FALSE(Dst.bBoolVal.HasBinding());
 }
 
+namespace
+{
+
+FAnimNextVariableReference MakeNamedReference()
+{
+	return FAnimNextVariableReference::FromNameUnqualified(FName("Trajectory"), NewObject<UUAFSharedVariables>());
+}
+
+FString ExportReferenceText(const FAnimNextVariableReference& Reference)
+{
+	FString Text;
+	FAnimNextVariableReference::StaticStruct()->ExportText(Text, &Reference, nullptr, nullptr, PPF_None, nullptr);
+	return Text;
+}
+
+} // namespace
+
+TEST_CASE("FBindableStruct.LegacyVariableReference.TextMigration", "[UAF][unit][MustPass]")
+{
+	const FAnimNextVariableReference Previous = MakeNamedReference();
+	const FString Text = ExportReferenceText(Previous);
+
+	FBindableStruct Migrated(TBaseStructure<FVector>::Get());
+	REQUIRE(FBindableStruct::StaticStruct()->ImportText(*Text, &Migrated, nullptr, PPF_None, GWarn, TEXT("LegacyTrajectory")));
+
+	REQUIRE(Migrated.HasBinding());
+	CHECK(Migrated.GetBinding()->SourceVariable == Previous);
+	CHECK(Migrated.GetStructClass() == TBaseStructure<FVector>::Get());
+}
+
+TEST_CASE("FBindableStruct.LegacyVariableReference.TextMigration.AllPrefixes", "[UAF][unit][MustPass]")
+{
+	for (const TCHAR* Text : { TEXT("(Name=None)"), TEXT("  (Name=None)"), TEXT("( Name = None)"), TEXT("(Object=None)"), TEXT("(CachedGuid=00000000000000000000000000000000)") })
+	{
+		INFO(TCHAR_TO_UTF8(Text));
+		FBindableStruct Migrated(TBaseStructure<FVector>::Get());
+		REQUIRE(FBindableStruct::StaticStruct()->ImportText(Text, &Migrated, nullptr, PPF_None, GWarn, TEXT("LegacyPrefix")));
+
+		// An empty reference converts to no binding, and the text is not read as a vector constant.
+		CHECK_FALSE(Migrated.HasBinding());
+		CHECK_FALSE(Migrated.GetConstantValue().IsValid());
+		CHECK(Migrated.GetStructClass() == TBaseStructure<FVector>::Get());
+	}
+}
+
+TEST_CASE("FBindableStruct.LegacyVariableReference.TextMigration.NestedWithSibling", "[UAF][unit][MustPass]")
+{
+	const FAnimNextVariableReference Previous = MakeNamedReference();
+	const FString Text = ExportReferenceText(Previous) + TEXT(",Sibling=1)");
+	const TCHAR* Buffer = *Text;
+
+	FBindableStruct Migrated(TBaseStructure<FVector>::Get());
+	REQUIRE(Migrated.ImportTextItem(Buffer, PPF_None, nullptr, GWarn));
+
+	CHECK(Migrated.HasBinding());
+	// The import stops after the reference so the enclosing struct can read its next field.
+	CHECK(FStringView(Buffer) == TEXTVIEW(",Sibling=1)"));
+}
+
+TEST_CASE("FBindableStruct.LegacyVariableReference.TextMigration.MalformedFails", "[UAF][unit][MustPass]")
+{
+	FOutputDeviceNull NullErrorText;
+	const FString Text = TEXT("(Name=\"unterminated");
+	const TCHAR* Buffer = *Text;
+
+	FBindableStruct Migrated(TBaseStructure<FVector>::Get());
+	CHECK_FALSE(Migrated.ImportTextItem(Buffer, PPF_None, nullptr, &NullErrorText));
+	CHECK_FALSE(Migrated.HasBinding());
+}
+
+TEST_CASE("FBindableStruct.LegacyVariableReference.TextMigration.NullErrorText", "[UAF][unit][MustPass]")
+{
+	const FAnimNextVariableReference Previous = MakeNamedReference();
+	const FString Text = ExportReferenceText(Previous);
+	const TCHAR* Buffer = *Text;
+
+	FBindableStruct Migrated(TBaseStructure<FVector>::Get());
+	REQUIRE(Migrated.ImportTextItem(Buffer, PPF_None, nullptr, nullptr));
+	CHECK(Migrated.HasBinding());
+}
+
+TEST_CASE("FBindableStruct.LegacyVariableReference.PlainStructTextStillImports", "[UAF][unit][MustPass]")
+{
+	FBindableStruct Imported(TBaseStructure<FVector>::Get());
+	REQUIRE(FBindableStruct::StaticStruct()->ImportText(TEXT("(X=1.0,Y=2.0,Z=3.0)"), &Imported, nullptr, PPF_None, GWarn, TEXT("PlainVector")));
+
+	CHECK_FALSE(Imported.HasBinding());
+	const FVector* Loaded = reinterpret_cast<const FVector*>(Imported.GetConstantValue().GetMemory());
+	REQUIRE(Loaded != nullptr);
+	CHECK(Loaded->Equals(FVector(1.0, 2.0, 3.0)));
+}
+
+TEST_CASE("FBindableStruct.LegacyVariableReference.ReferenceStructClassImportsAsPlainValue", "[UAF][unit][MustPass]")
+{
+	const FAnimNextVariableReference Previous = MakeNamedReference();
+	const FString Text = ExportReferenceText(Previous);
+
+	FBindableStruct Imported(FAnimNextVariableReference::StaticStruct());
+	REQUIRE(FBindableStruct::StaticStruct()->ImportText(*Text, &Imported, nullptr, PPF_None, GWarn, TEXT("ReferenceConstant")));
+
+	CHECK_FALSE(Imported.HasBinding());
+	const FAnimNextVariableReference* Loaded = reinterpret_cast<const FAnimNextVariableReference*>(Imported.GetConstantValue().GetMemory());
+	REQUIRE(Loaded != nullptr);
+	CHECK(*Loaded == Previous);
+}
+
+TEST_CASE("FBindableStruct.LegacyVariableReference.StructWithNameFirstFieldStaysConstant", "[UAF][unit][MustPass]")
+{
+	FBindableStruct Imported(FUAFNameFirstTestStruct::StaticStruct());
+	REQUIRE(FBindableStruct::StaticStruct()->ImportText(TEXT("(Name=Foo,Value=3)"), &Imported, nullptr, PPF_None, GWarn, TEXT("NameFirst")));
+
+	CHECK_FALSE(Imported.HasBinding());
+	const FUAFNameFirstTestStruct* Loaded = reinterpret_cast<const FUAFNameFirstTestStruct*>(Imported.GetConstantValue().GetMemory());
+	REQUIRE(Loaded != nullptr);
+	CHECK(Loaded->Name == FName("Foo"));
+	CHECK(Loaded->Value == 3);
+}
+
+TEST_CASE("FBindableStruct.LegacyVariableReference.UnsetStructClassUsesConstantStruct", "[UAF][unit][MustPass]")
+{
+	FBindableStruct Imported;
+	Imported.SetConstantValue(FInstancedStruct::Make(FUAFNameFirstTestStruct()));
+	FUAFPropertyBinding Existing;
+	Existing.SourceVariable = MakeNamedReference();
+	Imported.SetBinding(Existing);
+	REQUIRE(Imported.GetStructClass() == nullptr);
+
+	REQUIRE(FBindableStruct::StaticStruct()->ImportText(TEXT("(Name=Foo,Value=3)"), &Imported, nullptr, PPF_None, GWarn, TEXT("NameFirst")));
+
+	// The text is a plain value of the constant's struct, not a legacy reference.
+	CHECK_FALSE(Imported.HasBinding());
+	const FUAFNameFirstTestStruct* Loaded = reinterpret_cast<const FUAFNameFirstTestStruct*>(Imported.GetConstantValue().GetMemory());
+	REQUIRE(Loaded != nullptr);
+	CHECK(Loaded->Name == FName("Foo"));
+	CHECK(Loaded->Value == 3);
+}
+
+TEST_CASE("FBindableStruct.LegacyVariableReference.EmptyStructTextClearsExistingBinding", "[UAF][unit][MustPass]")
+{
+	FBindableStruct Migrated(TBaseStructure<FVector>::Get());
+	FUAFPropertyBinding Existing;
+	Existing.SourceVariable = MakeNamedReference();
+	Migrated.SetBinding(Existing);
+	REQUIRE(Migrated.HasBinding());
+
+	const FString Text = TEXT("(),Sibling=1)");
+	const TCHAR* Buffer = *Text;
+	REQUIRE(Migrated.ImportTextItem(Buffer, PPF_None, nullptr, GWarn));
+
+	CHECK_FALSE(Migrated.HasBinding());
+	CHECK(Migrated.GetStructClass() == TBaseStructure<FVector>::Get());
+	// Only the empty struct text is consumed, so the parent can read its next property.
+	CHECK(FString(Buffer).StartsWith(TEXT(",Sibling=")));
+}
+
+TEST_CASE("FBindableStruct.LegacyVariableReference.EmptyStructTextLeavesDefaults", "[UAF][unit][MustPass]")
+{
+	// A reference pin default exported against its defaults is "()".
+	FBindableStruct Migrated(TBaseStructure<FVector>::Get());
+	REQUIRE(FBindableStruct::StaticStruct()->ImportText(TEXT("()"), &Migrated, nullptr, PPF_None, GWarn, TEXT("EmptyReference")));
+
+	CHECK_FALSE(Migrated.HasBinding());
+	CHECK_FALSE(Migrated.GetConstantValue().IsValid());
+	CHECK(Migrated.GetStructClass() == TBaseStructure<FVector>::Get());
+}
+
 // ===========================================================================
 // SerializeFromMismatchedTag upgrade tests
 // ===========================================================================
@@ -1910,6 +2080,92 @@ TEST_CASE("FBindableStruct.MismatchedTag.SameTypeRoundTrip", "[UAF][unit][MustPa
 	const FUAFNestedTestStruct* Loaded = reinterpret_cast<const FUAFNestedTestStruct*>(Dst.GetConstantValue().GetMemory());
 	REQUIRE(Loaded != nullptr);
 	CHECK(Loaded->Vec.Equals(FVector(1.0, 2.0, 3.0)));
+}
+
+namespace
+{
+
+// Saves Previous as a FAnimNextVariableReference property, then loads it into a FBindableStruct property of the same name.
+FBindableStruct LoadLegacyReferenceAsBindableStruct(const FAnimNextVariableReference& Previous, const FBindableStruct& Initial)
+{
+	const FName PropertyName("Trajectory");
+	FInstancedPropertyBag OldLayout;
+	OldLayout.AddProperty(PropertyName, EPropertyBagPropertyType::Struct, FAnimNextVariableReference::StaticStruct());
+	OldLayout.SetValueStruct(PropertyName, Previous);
+	FInstancedPropertyBag NewLayout;
+	NewLayout.AddProperty(PropertyName, EPropertyBagPropertyType::Struct, FBindableStruct::StaticStruct());
+	NewLayout.SetValueStruct(PropertyName, Initial);
+
+	TArray<uint8> Bytes;
+	FMemoryWriter Writer(Bytes);
+	FObjectAndNameAsStringProxyArchive Save(Writer, false);
+	const_cast<UPropertyBag*>(OldLayout.GetPropertyBagStruct())->SerializeItem(Save, OldLayout.GetMutableValue().GetMemory(), nullptr);
+	FMemoryReader Reader(Bytes);
+	FObjectAndNameAsStringProxyArchive Load(Reader, false);
+	const_cast<UPropertyBag*>(NewLayout.GetPropertyBagStruct())->SerializeItem(Load, NewLayout.GetMutableValue().GetMemory(), nullptr);
+
+	const FPropertyBagPropertyDesc* Desc = NewLayout.FindPropertyDescByName(PropertyName);
+	REQUIRE(Desc != nullptr);
+	return *Desc->CachedProperty->ContainerPtrToValuePtr<FBindableStruct>(NewLayout.GetValue().GetMemory());
+}
+
+} // namespace
+
+TEST_CASE("FBindableStruct.LegacyVariableReference.TaggedPropertyMigration", "[UAF][unit][MustPass]")
+{
+	const FAnimNextVariableReference Previous = MakeNamedReference();
+	REQUIRE_FALSE(Previous.IsNone());
+
+	const FBindableStruct Migrated = LoadLegacyReferenceAsBindableStruct(Previous, FBindableStruct(TBaseStructure<FVector>::Get()));
+
+	REQUIRE(Migrated.HasBinding());
+	CHECK(Migrated.GetBinding()->SourceType == EUAFBindingSourceType::Variable);
+	CHECK(Migrated.GetBinding()->SourceVariable == Previous);
+	// The generic struct path would have replaced the declared type with FAnimNextVariableReference.
+	CHECK(Migrated.GetStructClass() == TBaseStructure<FVector>::Get());
+}
+
+TEST_CASE("FBindableStruct.LegacyVariableReference.EmptyReferenceClearsExistingBinding", "[UAF][unit][MustPass]")
+{
+	FBindableStruct Initial(TBaseStructure<FVector>::Get());
+	FUAFPropertyBinding Existing;
+	Existing.SourceVariable = MakeNamedReference();
+	Initial.SetBinding(Existing);
+	REQUIRE(Initial.HasBinding());
+
+	const FBindableStruct Migrated = LoadLegacyReferenceAsBindableStruct(FAnimNextVariableReference(), Initial);
+
+	CHECK_FALSE(Migrated.HasBinding());
+	CHECK(Migrated.GetStructClass() == TBaseStructure<FVector>::Get());
+}
+
+TEST_CASE("FBindableStruct.LegacyVariableReference.TaggedReferenceStructClassStaysConstant", "[UAF][unit][MustPass]")
+{
+	const FAnimNextVariableReference Previous = MakeNamedReference();
+
+	const FBindableStruct Migrated = LoadLegacyReferenceAsBindableStruct(Previous, FBindableStruct(FAnimNextVariableReference::StaticStruct()));
+
+	CHECK_FALSE(Migrated.HasBinding());
+	CHECK(Migrated.GetStructClass() == FAnimNextVariableReference::StaticStruct());
+	const FAnimNextVariableReference* Loaded = reinterpret_cast<const FAnimNextVariableReference*>(Migrated.GetConstantValue().GetMemory());
+	REQUIRE(Loaded != nullptr);
+	CHECK(*Loaded == Previous);
+}
+
+TEST_CASE("FBindableStruct.LegacyVariableReference.TaggedUnsetStructClassUsesConstantStruct", "[UAF][unit][MustPass]")
+{
+	const FAnimNextVariableReference Previous = MakeNamedReference();
+	FBindableStruct Initial;
+	Initial.SetConstantValue(FInstancedStruct::Make(FAnimNextVariableReference()));
+	REQUIRE(Initial.GetStructClass() == nullptr);
+
+	const FBindableStruct Migrated = LoadLegacyReferenceAsBindableStruct(Previous, Initial);
+
+	// The constant holds the reference itself, so the saved reference stays the constant.
+	CHECK_FALSE(Migrated.HasBinding());
+	const FAnimNextVariableReference* Loaded = reinterpret_cast<const FAnimNextVariableReference*>(Migrated.GetConstantValue().GetMemory());
+	REQUIRE(Loaded != nullptr);
+	CHECK(*Loaded == Previous);
 }
 
 TEST_CASE("FBindableObject.MismatchedTag.SameTypeRoundTrip", "[UAF][unit][MustPass]")
