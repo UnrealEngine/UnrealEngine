@@ -8,6 +8,7 @@
 #include "Rendering/PositionVertexBuffer.h"
 #include "Rendering/SkinWeightVertexBuffer.h"
 #include "Rendering/StaticMeshVertexBuffer.h"
+#include "HAL/PlatformMemory.h"
 
 namespace
 {
@@ -620,9 +621,10 @@ FGLTFJsonAccessor* FGLTFBoneIndexBufferConverter::Convert(const FGLTFMeshSection
 	}
 
 	const uint32 MaxBoneInfluences = VertexBuffer->GetMaxBoneInfluences();
-	return Convert<DestinationType, SourceType>(MeshSection, VertexBuffer, InfluenceOffset, SourceData, [MaxBoneInfluences](uint32 VertexIndex, uint32& VertexDataOffset, uint32& VertexInfluenceCount)
+	const uint32 VertexStride = VertexBuffer->GetConstantInfluencesVertexStride();
+	return Convert<DestinationType, SourceType>(MeshSection, VertexBuffer, InfluenceOffset, SourceData, [MaxBoneInfluences, VertexStride](uint32 VertexIndex, uint32& VertexDataOffset, uint32& VertexInfluenceCount)
 	{
-		VertexDataOffset = (sizeof(SourceType) + sizeof(uint8)) * MaxBoneInfluences * VertexIndex;
+		VertexDataOffset = VertexStride * VertexIndex;
 		VertexInfluenceCount = MaxBoneInfluences;
 	});
 }
@@ -651,12 +653,13 @@ FGLTFJsonAccessor* FGLTFBoneIndexBufferConverter::Convert(const FGLTFMeshSection
 		uint32 VertexInfluenceCount;
 		GetVertexInfluenceOffsetCount(MappedVertexIndex, VertexDataOffset, VertexInfluenceCount);
 
-		const SourceType* VertexBoneIndexData = reinterpret_cast<const SourceType*>(SourceData + VertexDataOffset);
+		// With variable bones per vertex, each vertex's data starts where the previous one ends, so 16-bit indices can be unaligned.
+		const uint8* VertexBoneIndexData = SourceData + VertexDataOffset;
 		const int32 InfluenceCount = FMath::Min(static_cast<int32>(VertexInfluenceCount - InfluenceOffset), 4);
 
 		for (int32 InfluenceIndex = 0; InfluenceIndex < InfluenceCount; ++InfluenceIndex)
 		{
-			const uint32 UnmappedBoneIndex = VertexBoneIndexData[InfluenceOffset + InfluenceIndex];
+			const uint32 UnmappedBoneIndex = FPlatformMemory::ReadUnaligned<SourceType>(VertexBoneIndexData + sizeof(SourceType) * (InfluenceOffset + InfluenceIndex));
 			VertexBoneIndices.Index[InfluenceIndex] = static_cast<DestinationType>(BoneMap[UnmappedBoneIndex]);
 		}
 
@@ -685,12 +688,12 @@ FGLTFJsonAccessor* FGLTFBoneWeightBufferConverter::Convert(const FGLTFMeshSectio
 		return nullptr;
 	}
 
-	return MeshSection->MaxBoneIndex > UINT8_MAX
+	return VertexBuffer->Use16BitBoneWeight()
 		? Convert<uint16>(MeshSection, VertexBuffer, InfluenceOffset, SourceData)
 		: Convert<uint8>(MeshSection, VertexBuffer, InfluenceOffset, SourceData);
 }
 
-template <typename BoneIndexType>
+template <typename WeightType>
 FGLTFJsonAccessor* FGLTFBoneWeightBufferConverter::Convert(const FGLTFMeshSection* MeshSection, const FSkinWeightVertexBuffer* VertexBuffer, uint32 InfluenceOffset, const uint8* SourceData) const
 {
 	if (VertexBuffer->GetVariableBonesPerVertex())
@@ -704,7 +707,7 @@ FGLTFJsonAccessor* FGLTFBoneWeightBufferConverter::Convert(const FGLTFMeshSectio
 			return nullptr;
 		}
 
-		return Convert<BoneIndexType>(MeshSection, VertexBuffer, InfluenceOffset, SourceData, [LookupData](uint32 VertexIndex, uint32& VertexDataOffset, uint32& VertexInfluenceCount)
+		return Convert<WeightType>(MeshSection, VertexBuffer, InfluenceOffset, SourceData, [LookupData](uint32 VertexIndex, uint32& VertexDataOffset, uint32& VertexInfluenceCount)
 		{
 			const uint32 Value = LookupData[VertexIndex];
 			VertexDataOffset = Value >> 8;
@@ -713,14 +716,15 @@ FGLTFJsonAccessor* FGLTFBoneWeightBufferConverter::Convert(const FGLTFMeshSectio
 	}
 
 	const uint32 MaxBoneInfluences = VertexBuffer->GetMaxBoneInfluences();
-	return Convert<BoneIndexType>(MeshSection, VertexBuffer, InfluenceOffset, SourceData, [MaxBoneInfluences](uint32 VertexIndex, uint32& VertexDataOffset, uint32& VertexInfluenceCount)
+	const uint32 VertexStride = VertexBuffer->GetConstantInfluencesVertexStride();
+	return Convert<WeightType>(MeshSection, VertexBuffer, InfluenceOffset, SourceData, [MaxBoneInfluences, VertexStride](uint32 VertexIndex, uint32& VertexDataOffset, uint32& VertexInfluenceCount)
 	{
-		VertexDataOffset = (sizeof(BoneIndexType) + sizeof(uint8)) * MaxBoneInfluences * VertexIndex;
+		VertexDataOffset = VertexStride * VertexIndex;
 		VertexInfluenceCount = MaxBoneInfluences;
 	});
 }
 
-template <typename BoneIndexType, typename CallbackType>
+template <typename WeightType, typename CallbackType>
 FGLTFJsonAccessor* FGLTFBoneWeightBufferConverter::Convert(const FGLTFMeshSection* MeshSection, const FSkinWeightVertexBuffer* VertexBuffer, uint32 InfluenceOffset, const uint8* SourceData, CallbackType GetVertexInfluenceOffsetCount) const
 {
 	const TArray<uint32>& IndexMap = MeshSection->IndexMap;
@@ -728,11 +732,13 @@ FGLTFJsonAccessor* FGLTFBoneWeightBufferConverter::Convert(const FGLTFMeshSectio
 
 	struct FVertexBoneWeights
 	{
-		uint8 Weights[4];
+		WeightType Weights[4];
 	};
 
 	TArray<FVertexBoneWeights> BoneWeights;
 	BoneWeights.AddUninitialized(VertexCount);
+
+	const uint32 BoneIndexByteSize = VertexBuffer->GetBoneIndexByteSize();
 
 	for (uint32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
 	{
@@ -743,12 +749,13 @@ FGLTFJsonAccessor* FGLTFBoneWeightBufferConverter::Convert(const FGLTFMeshSectio
 		uint32 VertexInfluenceCount;
 		GetVertexInfluenceOffsetCount(MappedVertexIndex, VertexDataOffset, VertexInfluenceCount);
 
-		const uint8* VertexBoneWeightsData = SourceData + VertexDataOffset + sizeof(BoneIndexType) * VertexInfluenceCount;
+		// Unaligned for the same reason as the bone indices: 16-bit weights can follow an odd number of 8-bit indices.
+		const uint8* VertexBoneWeightsData = SourceData + VertexDataOffset + BoneIndexByteSize * VertexInfluenceCount;
 		const int32 InfluenceCount = FMath::Min(static_cast<int32>(VertexInfluenceCount - InfluenceOffset), 4);
 
 		for (int32 InfluenceIndex = 0; InfluenceIndex < InfluenceCount; ++InfluenceIndex)
 		{
-			VertexBoneWeights.Weights[InfluenceIndex] = VertexBoneWeightsData[InfluenceOffset + InfluenceIndex];
+			VertexBoneWeights.Weights[InfluenceIndex] = FPlatformMemory::ReadUnaligned<WeightType>(VertexBoneWeightsData + sizeof(WeightType) * (InfluenceOffset + InfluenceIndex));
 		}
 
 		for (int32 InfluenceIndex = InfluenceCount; InfluenceIndex < 4; ++InfluenceIndex)
@@ -757,7 +764,7 @@ FGLTFJsonAccessor* FGLTFBoneWeightBufferConverter::Convert(const FGLTFMeshSectio
 		}
 	}
 
-	return ConvertToAccessor<uint8, EGLTFJsonAccessorType::Vec4>(Builder, BoneWeights, true);
+	return ConvertToAccessor<WeightType, EGLTFJsonAccessorType::Vec4>(Builder, BoneWeights, true);
 }
 
 FGLTFJsonAccessor* FGLTFIndexBufferConverter::Convert(const FGLTFMeshSection* MeshSection)

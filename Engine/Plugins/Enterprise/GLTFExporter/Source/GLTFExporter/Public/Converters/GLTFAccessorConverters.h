@@ -167,10 +167,10 @@ protected:
 
 private:
 
-	template <typename BoneIndexType>
+	template <typename WeightType>
 	FGLTFJsonAccessor* Convert(const FGLTFMeshSection* MeshSection, const FSkinWeightVertexBuffer* VertexBuffer, uint32 InfluenceOffset, const uint8* SourceData) const;
 
-	template <typename BoneIndexType, typename CallbackType>
+	template <typename WeightType, typename CallbackType>
 	FGLTFJsonAccessor* Convert(const FGLTFMeshSection* MeshSection, const FSkinWeightVertexBuffer* VertexBuffer, uint32 InfluenceOffset, const uint8* SourceData, CallbackType GetVertexInfluenceOffsetCount) const;
 };
 
