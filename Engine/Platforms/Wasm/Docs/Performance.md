@@ -19,7 +19,7 @@ choice stands afterwards.
 **The desktop tier** (`SP_WEBGPU_SM5`: the deferred renderer with GPU Scene, software Lumen, distance fields, TAA) is
 experimental and not supported in this preview. It is cooked only with **Target desktop tier**
 (`bTargetDesktopTier=True`, off by default), the page never picks it by itself, and it runs only with `?tier=desktop` on
-a GPU with `subgroups`, `clip-distances` and `texture-formats-tier2`. The measurements on this page that name the desktop
+a GPU with `subgroups`, `clip-distances`, `texture-formats-tier2` and `dual-source-blending`. The measurements on this page that name the desktop
 tier were made on it before Preview 1's scope was set.
 
 ## Frame pacing

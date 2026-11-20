@@ -26,8 +26,8 @@ a stage cooked for it and a device that can run it. Thresholds come from the GPU
 placeholders until more hardware is measured.
 
 The desktop tier (`SP_WEBGPU_SM5`, with Lumen) is experimental and not part of this preview: the page never picks it, and
-`?tier=desktop` runs it only on a stage cooked with `bTargetDesktopTier=True` and a GPU with subgroups, clip distances
-and texture-formats-tier2. In a Linux browser it does not run: Chrome on Linux (NVIDIA L4, Vulkan) spent about 1.3 ms of
+`?tier=desktop` runs it only on a stage cooked with `bTargetDesktopTier=True` and a GPU with subgroups, clip distances,
+texture-formats-tier2 and dual-source-blending. In a Linux browser it does not run: Chrome on Linux (NVIDIA L4, Vulkan) spent about 1.3 ms of
 its GPU process on each indirect compute dispatch, which halved the tier's frame rate, so Linux gets a mobile tier. Only a
 test that passes `-WebGPUSM5` in a Development `?args=` runs it there.
 
