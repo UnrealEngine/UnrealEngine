@@ -391,6 +391,40 @@ static const FLiveCodingVfsEntry* FindVfsEntryByRole(const TArray<FLiveCodingVfs
 	});
 }
 
+static const FLiveCodingVfsEntry* FindVfsEntryByVirtualName(const TArray<FLiveCodingVfsEntry>& Entries, const FString& Name)
+{
+	return Entries.FindByPredicate([&Name](const FLiveCodingVfsEntry& Entry)
+	{
+		return FPaths::GetCleanFilename(Entry.VirtualPath).Equals(Name, ESearchCase::IgnoreCase);
+	});
+}
+
+// Returns the project folder at the same path relative to EngineDirectory as EngineLocalPath (under Intermediate/External when bExternal), or empty if it isn't under EngineDirectory.
+static FString MakeProjectPathFromEnginePath(const FString& EngineLocalPath, FString EngineDirectory, const FString& ProjectDirectory, const bool bExternal)
+{
+	NormalizeVfsDirectory(EngineDirectory);
+	FString LocalPath = EngineLocalPath;
+	NormalizeVfsDirectory(LocalPath);
+
+	const FString EnginePrefix = EngineDirectory + TEXT("\\");
+	if (!LocalPath.StartsWith(EnginePrefix, ESearchCase::IgnoreCase))
+	{
+		return FString();
+	}
+
+	FString RelativePath = LocalPath.RightChop(EnginePrefix.Len());
+	if (bExternal)
+	{
+		const FString IntermediatePrefix = TEXT("Intermediate\\");
+		if (!RelativePath.StartsWith(IntermediatePrefix, ESearchCase::IgnoreCase))
+		{
+			return FString();
+		}
+		RelativePath = TEXT("Intermediate\\External\\") + RelativePath.RightChop(IntermediatePrefix.Len());
+	}
+	return ProjectDirectory / RelativePath;
+}
+
 static TArray<FLiveCodingVfsEntry> BuildVfsEntries()
 {
 	TArray<FLiveCodingVfsEntry> BuildEntries = ParseVfsEntries(BuildSettings::GetVfsPathsWide());
@@ -404,8 +438,58 @@ static TArray<FLiveCodingVfsEntry> BuildVfsEntries()
 	{
 		const FLiveCodingVfsEntry* RootEntry = FindVfsEntryByRole(BuildEntries, TEXT("Root"));
 		const FString VfsRoot = RootEntry ? FPaths::GetPath(RootEntry->VirtualPath) : TEXT("Z:\\UEVFS");
+		const FString ProjectDirectory = FPaths::GetPath(ProjectFile);
+
+		// UBT names project roots after the project folder, or uses the generic folder names when it starts with Clang (CppRootPaths.cs)
+		const FString ProjectFolderName = FPaths::GetCleanFilename(ProjectDirectory);
+		const bool bUsesGenericProjectNames = ProjectFolderName.StartsWith(TEXT("Clang"), ESearchCase::CaseSensitive);
+		const FString ProjectName = bUsesGenericProjectNames ? FString(TEXT("Project")) : ProjectFolderName;
+
+		// Engine paths in BuildSettings are where it was built, so derive relative paths from that location, not the runtime engine dir
+		const FString BuildEngineDirectory = RootEntry != nullptr ? RootEntry->LocalPath / TEXT("Engine") : FPaths::ConvertRelativePathToFull(FPaths::EngineDir());
+
+		// The engine intermediate folder is the app name plus the intermediate environment suffix (e.g. NU), the app name being the folder above EngineGenerated's Inc
+		const FLiveCodingVfsEntry* const EngineGeneratedEntry = FindVfsEntryByVirtualName(BuildEntries, TEXT("EngineGenerated"));
+		const FLiveCodingVfsEntry* const EngineIntermediateEntry = FindVfsEntryByVirtualName(BuildEntries, TEXT("EngineIntermediate"));
+		FString IntermediateSuffix;
+		if (EngineGeneratedEntry != nullptr && EngineIntermediateEntry != nullptr)
+		{
+			const FString AppName = FPaths::GetCleanFilename(FPaths::GetPath(EngineGeneratedEntry->LocalPath));
+			const FString EngineIntermediateFolderName = FPaths::GetCleanFilename(EngineIntermediateEntry->LocalPath);
+			if (EngineIntermediateFolderName.StartsWith(AppName, ESearchCase::IgnoreCase))
+			{
+				IntermediateSuffix = EngineIntermediateFolderName.RightChop(AppName.Len());
+			}
+		}
+
+		// Mirror UBT's project roots (CppRootPathFolder in CppRootPaths.cs, set in UEToolChain::SetUpGlobalEnvironment) from the
+		// engine root of the same kind. UBA matches by prefix and these virtual names start with the project's, so they come before Project.
+		struct FProjectVfsRootKind
+		{
+			const TCHAR* Name;
+			bool bNamedAfterTarget; // The project's folder is named after the target, the engine's after the app
+		};
+		const FProjectVfsRootKind ProjectRootKinds[] = { { TEXT("Generated"), false }, { TEXT("Intermediate"), true } };
+
+		for (const FProjectVfsRootKind& Kind : ProjectRootKinds)
+		{
+			const FLiveCodingVfsEntry* const EngineEntry = FindVfsEntryByVirtualName(BuildEntries, FString(TEXT("Engine")) + Kind.Name);
+			if (EngineEntry == nullptr)
+			{
+				continue;
+			}
+
+			const FString EngineLocalPath = Kind.bNamedAfterTarget ? FPaths::GetPath(EngineEntry->LocalPath) / (FPlatformMisc::GetUBTTargetName() + IntermediateSuffix) : EngineEntry->LocalPath;
+			for (const bool bExternal : { false, true })
+			{
+				const FString Suffix = FString(bExternal ? TEXT("External") : TEXT("")) + Kind.Name;
+				AddVfsEntry(Result,
+					{ TEXT("Project") + Suffix, VfsRoot / (ProjectName + Suffix), MakeProjectPathFromEnginePath(EngineLocalPath, BuildEngineDirectory, ProjectDirectory, bExternal) }, true);
+			}
+		}
+
 		AddVfsEntry(Result,
-			{ TEXT("Project"), VfsRoot / FPaths::GetBaseFilename(ProjectFile), FPaths::GetPath(ProjectFile) }, true);
+			{ TEXT("Project"), VfsRoot / ProjectName, ProjectDirectory }, true);
 	}
 
 	for (FLiveCodingVfsEntry& Entry : BuildEntries)
