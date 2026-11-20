@@ -90,6 +90,13 @@ static FAutoConsoleVariableRef CVarShaderLibraryReleaseUnreferencedShaders(
 	TEXT("Release cached shaders whose shader maps released them while other users, such as pipeline states, still referenced them, once those users are gone."),
 	ECVF_Default);
 
+static bool GShaderLibrarySearchAllLibrariesForShaderMap = true;
+static FAutoConsoleVariableRef CVarShaderLibrarySearchAllLibrariesForShaderMap(
+	TEXT("r.ShaderLibrary.SearchAllLibrariesForShaderMap"),
+	GShaderLibrarySearchAllLibrariesForShaderMap,
+	TEXT("Search later named shader libraries for a shadermap when the copies in the first library holding it are all on demand and may not be installed."),
+	ECVF_Default);
+
 using namespace UE::ShaderLibrary::Private;
 
 namespace UE::ShaderLibrary::Private
@@ -1829,9 +1836,16 @@ public:
 			for (TTuple<FString, FNamedShaderLibraryPtr>& NamedLibraryPair : NamedLibrariesStack)
 			{
 				bHasResource = NamedLibraryPair.Value->GatherShaderMapCopies(Hash, SkipLibraryInstance, bForMove, Copies);
-				if (!Copies.IsEmpty())
+				if (Copies.IsEmpty())
 				{
-					// The first named library holding the shadermap wins, as before
+					continue;
+				}
+
+				// On-demand copies may not be installed, and a later named library can hold the same shadermap: a plugin material
+				// can compile to a shadermap the base game also has. Keep gathering until a copy is usable without resolving.
+				const bool bHasUsableCopy = bHasResource || !Copies.Last().Instance->RequiresResolvedShaderMaps();
+				if (bHasUsableCopy || !GShaderLibrarySearchAllLibrariesForShaderMap)
+				{
 					break;
 				}
 			}
@@ -1842,9 +1856,9 @@ public:
 			return FShaderLibraryInstance::FUseGuard();
 		}
 
-		// Components with equal priority stay in mount order, so the first copy can be an on-demand one that isn't installed while a
-		// later copy is installed or mounted from disk. Take the first resolved copy, else the first copy, which then fails and logs in
-		// AddResource as before. Probed after the library locks are released since it queries the I/O backends; one copy needs no probe.
+		// Components with equal priority stay in mount order and named libraries stay in stack order, so the first copy can be an
+		// on-demand one that isn't installed while a later copy is installed or mounted from disk. Take the first resolved copy, else
+		// the first copy, which then fails and logs in AddResource as before. Probed after the library locks are released since it queries the I/O backends; one copy needs no probe.
 		int32 Selected = 0;
 		if (!bHasResource && Copies.Num() > 1)
 		{
