@@ -118,7 +118,7 @@ static TStatId GetVulkanStatEnum(bool bIsCube, bool bIs3D, bool bIsRT)
 #endif
 }
 
-namespace UE::VulkanRHI::Validation
+namespace UE::VulkanTexture
 {
 	// RHI validation tracks stencil as plane 1.
 	inline uint32 GetPlaneIndex(VkImageAspectFlags AspectMask)
@@ -1629,7 +1629,7 @@ FRHITextureInitializer FVulkanDynamicRHI::RHICreateTextureInitializer(FRHIComman
 							for (const FSubresourceUpload& Upload : SubresourceUploads)
 							{
 								const VkImageSubresourceLayers& Subresource = Upload.Region.imageSubresource;
-								RHIValidation::ImplicitWrite(ExecutingCmdList, Texture, Subresource.mipLevel, 1, Subresource.baseArrayLayer, Subresource.layerCount, TEXT("TextureInitialData"), UE::VulkanRHI::Validation::GetPlaneIndex(Subresource.aspectMask), 1);
+								RHIValidation::ImplicitWrite(ExecutingCmdList, Texture, Subresource.mipLevel, 1, Subresource.baseArrayLayer, Subresource.layerCount, TEXT("TextureInitialData"), UE::VulkanTexture::GetPlaneIndex(Subresource.aspectMask), 1);
 								FVulkanTexture::InternalLockWrite(Context, Texture, Upload.Region, Upload.StagingBuffer, bNeedsTransition);
 							}
 						});
@@ -1759,7 +1759,7 @@ void FVulkanDynamicRHI::RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, c
 		[Texture, Region, StagingBuffer, bNeedsTransition](FRHICommandListBase& ExecutingCmdList)
 		{
 			const VkImageSubresourceLayers& Subresource = Region.imageSubresource;
-			RHIValidation::ImplicitWrite(ExecutingCmdList, Texture, Subresource.mipLevel, 1, Subresource.baseArrayLayer, Subresource.layerCount, TEXT("UnlockTexture"), UE::VulkanRHI::Validation::GetPlaneIndex(Subresource.aspectMask), 1);
+			RHIValidation::ImplicitWrite(ExecutingCmdList, Texture, Subresource.mipLevel, 1, Subresource.baseArrayLayer, Subresource.layerCount, TEXT("UnlockTexture"), UE::VulkanTexture::GetPlaneIndex(Subresource.aspectMask), 1);
 
 			FVulkanTexture::InternalLockWrite(FVulkanCommandListContext::Get(ExecutingCmdList), Texture, Region, StagingBuffer, bNeedsTransition);
 		});
