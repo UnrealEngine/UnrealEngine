@@ -106,6 +106,7 @@ extern bool IsRayTracingInstanceOverlapEnabled(const FViewInfo& View);
 extern bool RaytracingDebugViewModeNeedsTonemapping(const FSceneView& View);
 extern bool CanUseRayTracingFeedback(EShaderPlatform ShaderPlatform);
 extern bool IsRayTracingFeedbackEnabled(const FSceneViewFamily& ViewFamily);
+extern bool IsRayTracingFeedbackVisualizationEnabled(const FSceneViewFamily& ViewFamily);
 
 extern bool CanUseRayTracingAMDHitToken();
 
@@ -190,6 +191,11 @@ FORCEINLINE bool CanUseRayTracingFeedback(EShaderPlatform ShaderPlatform)
 }
 
 FORCEINLINE bool IsRayTracingFeedbackEnabled(const FSceneViewFamily& ViewFamily)
+{
+	return false;
+}
+
+FORCEINLINE bool IsRayTracingFeedbackVisualizationEnabled(const FSceneViewFamily& ViewFamily)
 {
 	return false;
 }

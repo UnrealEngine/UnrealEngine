@@ -64,6 +64,7 @@ FRayTracingVisualizationData::FRayTracingVisualizationData()
 			AddVisualizationMode(TEXT("NaniteAssemblies"), LOCTEXT("NaniteAssemblies", "Nanite Assemblies"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_NANITE_ASSEMBLIES, false);
 		}
 		AddVisualizationMode(TEXT("DynamicInstances"), LOCTEXT("DynamicInstances", "Dynamic Instances"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_DYNAMIC_INSTANCES, false);
+		AddVisualizationMode(TEXT("TracingFeedback"), LOCTEXT("TracingFeedback", "Tracing Feedback"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_TRACING_FEEDBACK, false);
 		AddVisualizationMode(TEXT("ProxyType"), LOCTEXT("ProxyType", "Proxy Type"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_PROXY_TYPE, false);
 		AddVisualizationMode(TEXT("RayTracingGroup"), LOCTEXT("RayTracingGroup", "Ray Tracing Group"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_RAY_TRACING_GROUP, false);
 		AddVisualizationMode(TEXT("Picker"), LOCTEXT("Picker", "Picker"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_PICKER, false);
@@ -165,16 +166,22 @@ bool FRayTracingVisualizationData::GetModeTonemapped(const FName& InModeName) co
 	}
 }
 
+static FName GetVisualizeModeOverride()
+{
+	// Same split as the cvar's own shadowing, but reads the render thread copy directly instead of round-tripping it through a string.
+	return IsInGameThread() ? FName(*CVarRayTracingVisualize->GetString()) : GRayTracingVisualizeMode;
+}
+
 bool FRayTracingVisualizationData::HasOverrides() const
 {
-	const FName OverrideMode = IsInParallelRenderingThread() ? GRayTracingVisualizeMode : FName(*CVarRayTracingVisualize->GetString());
+	const FName OverrideMode = GetVisualizeModeOverride();
 	return OverrideMode != NAME_None && GetModeID(OverrideMode) != INDEX_NONE;
 }
 
 FName FRayTracingVisualizationData::ApplyOverrides(const FName& InModeName) const
 {
-	check(IsInParallelRenderingThread());
-	return HasOverrides() ? GRayTracingVisualizeMode : InModeName;
+	const FName OverrideMode = GetVisualizeModeOverride();
+	return OverrideMode != NAME_None && GetModeID(OverrideMode) != INDEX_NONE ? OverrideMode : InModeName;
 }
 
 void FRayTracingVisualizationData::ConfigureConsoleCommand()

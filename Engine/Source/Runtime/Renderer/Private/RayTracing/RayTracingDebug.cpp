@@ -1567,7 +1567,6 @@ static void DrawInstanceOverlap(FRDGBuilder& GraphBuilder, const FScene& Scene, 
 
 static FName GetRaytracingDebugViewMode(const FSceneView& View)
 {
-	check(IsInParallelRenderingThread());
 	FRayTracingVisualizationData& RayTracingVisualizationData = GetRayTracingVisualizationData();
 	FName CurrentMode = RayTracingVisualizationData.ApplyOverrides(View.CurrentRayTracingDebugVisualizationMode);
 
@@ -1589,12 +1588,16 @@ bool HasRaytracingDebugViewModeRaytracedOverlay(const FSceneViewFamily& ViewFami
 {
 	bool bAnySubstrate = false;
 	bool bAnyTraversalSecondary = false;
+	bool bAnyTracingFeedback = false;
 
 	for (const FSceneView* View : ViewFamily.Views)
 	{
 		const uint32 Mode = View != nullptr ? GetRaytracingDebugViewModeID(*View) : UINT32_MAX;
 
 		bAnySubstrate |= Mode == RAY_TRACING_DEBUG_VIZ_SUBSTRATE_DATA;
+
+		// Lumen and MegaLights must keep tracing so the visualized frame produces tracing feedback like a lit one.
+		bAnyTracingFeedback |= Mode == RAY_TRACING_DEBUG_VIZ_TRACING_FEEDBACK;
 
 		// can't get WorldNormal in inline ray tracing so need GBuffer Depth/WorldNormal rendered by raster passes to generate secondary rays
 		bAnyTraversalSecondary |= Mode == RAY_TRACING_DEBUG_VIZ_TRAVERSAL_SECONDARY_NODE;
@@ -1604,7 +1607,7 @@ bool HasRaytracingDebugViewModeRaytracedOverlay(const FSceneViewFamily& ViewFami
 		bAnyTraversalSecondary |= Mode == RAY_TRACING_DEBUG_VIZ_TRAVERSAL_SECONDARY_STATISTICS;
 	}
 
-	return !bAnySubstrate && !bAnyTraversalSecondary;
+	return !bAnySubstrate && !bAnyTraversalSecondary && !bAnyTracingFeedback;
 }
 
 extern void RenderRayTracingBarycentrics(FRDGBuilder& GraphBuilder, const FScene& Scene, const FViewInfo& View, FRDGTextureRef SceneColor, ERayTracingSceneLayer LayerToTrace, bool bVisualizeProceduralPrimitives, bool bOutputTiming);
@@ -2179,9 +2182,16 @@ void RayTracingDebug::DisplayPicking(const FScene& Scene, const FRayTracingPicki
 bool IsRayTracingInstanceDebugDataEnabled(const FViewInfo& View)
 {
 #if !UE_BUILD_SHIPPING
+	// The view keeps its selected visualization mode after switching to another view mode, so the show flag is the gate.
+	if (!View.Family->EngineShowFlags.RayTracingDebug)
+	{
+		return false;
+	}
+
 	const uint32 Mode = GetRaytracingDebugViewModeID(View);
 
 	return Mode == RAY_TRACING_DEBUG_VIZ_DYNAMIC_INSTANCES
+		|| Mode == RAY_TRACING_DEBUG_VIZ_TRACING_FEEDBACK
 		|| Mode == RAY_TRACING_DEBUG_VIZ_PROXY_TYPE
 		|| Mode == RAY_TRACING_DEBUG_VIZ_RAY_TRACING_GROUP
 		|| Mode == RAY_TRACING_DEBUG_VIZ_NANITE_ASSEMBLIES
@@ -2198,6 +2208,53 @@ bool IsRayTracingInstanceOverlapEnabled(const FViewInfo& View)
 #else
 	return false;
 #endif
+}
+
+bool IsRayTracingFeedbackVisualizationEnabled(const FSceneViewFamily& ViewFamily)
+{
+#if !UE_BUILD_SHIPPING
+	if (!ViewFamily.EngineShowFlags.RayTracingDebug)
+	{
+		return false;
+	}
+
+	for (const FSceneView* View : ViewFamily.Views)
+	{
+		if (View != nullptr && GetRaytracingDebugViewModeID(*View) == RAY_TRACING_DEBUG_VIZ_TRACING_FEEDBACK)
+		{
+			return true;
+		}
+	}
+#endif
+	return false;
+}
+
+void RayTracingDebug::DisplayTracingFeedback(const FRayTracingFeedbackStatus& FeedbackStatus, FScreenMessageWriter& Writer)
+{
+	if (!FeedbackStatus.bEnabled)
+	{
+		static const FText Message = NSLOCTEXT("Renderer", "RayTracingDebugVizFeedbackDisabled", "Ray tracing feedback is disabled (r.RayTracing.Scene.UseTracingFeedback).");
+		Writer.DrawLine(Message);
+	}
+	else
+	{
+		Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Feedback set: %d geometries when this renderer scheduled the scene's dynamic updates%s"),
+			FeedbackStatus.NumVisibleGeometries, FeedbackStatus.bFrozen ? TEXT(" (frozen)") : TEXT(""))), 10, FColor::White);
+
+		if (FeedbackStatus.NumVisibleGeometries == 0)
+		{
+			static const FText EmptyMessage = NSLOCTEXT("Renderer", "RayTracingDebugVizFeedbackEmpty", "The set is empty, so feedback skips every dynamic refit it gates.");
+			Writer.DrawLine(EmptyMessage, 10, FColor::Yellow);
+		}
+	}
+
+	// The instances are colored whether or not feedback is enabled, so the legend is always shown.
+	Writer.EmptyLine();
+	Writer.DrawLine(NSLOCTEXT("Renderer", "RayTracingDebugVizFeedbackStatic", "Grey: static"), 10, FColor(128, 128, 128));
+	Writer.DrawLine(NSLOCTEXT("Renderer", "RayTracingDebugVizFeedbackUpdated", "Green: dynamic, BLAS built or refit this frame"), 10, FColor::Green);
+	Writer.DrawLine(NSLOCTEXT("Renderer", "RayTracingDebugVizFeedbackSkipped", "Red: dynamic, update skipped because it isn't in the feedback set"), 10, FColor::Red);
+	Writer.DrawLine(NSLOCTEXT("Renderer", "RayTracingDebugVizFeedbackBudget", "Yellow: dynamic, update skipped because the update budget ran out"), 10, FColor::Yellow);
+	Writer.DrawLine(NSLOCTEXT("Renderer", "RayTracingDebugVizFeedbackOther", "Blue: dynamic, not updated for another reason (usually no update requested)"), 10, FColor(51, 102, 255));
 }
 
 #undef LOCTEXT_NAMESPACE

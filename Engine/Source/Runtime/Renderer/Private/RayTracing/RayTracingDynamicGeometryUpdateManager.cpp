@@ -83,6 +83,7 @@ DECLARE_GPU_STAT(RayTracingDynamicGeometry);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Ray tracing dynamic build primitives"), STAT_RayTracingDynamicBuildPrimitives, STATGROUP_SceneRendering);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Ray tracing dynamic update primitives"), STAT_RayTracingDynamicUpdatePrimitives, STATGROUP_SceneRendering);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Ray tracing dynamic skipped primitives"), STAT_RayTracingDynamicSkippedPrimitives, STATGROUP_SceneRendering);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Ray tracing dynamic feedback skipped primitives"), STAT_RayTracingDynamicFeedbackSkippedPrimitives, STATGROUP_SceneRendering);
 DECLARE_MEMORY_STAT(TEXT("Ray tracing dynamic shared vertex buffer memory"), STAT_RayTracingDynamicSharedVertexBufferMemory, STATGROUP_SceneRendering);
 
 CSV_DEFINE_CATEGORY(RayTracing, true);
@@ -858,8 +859,18 @@ void FRayTracingDynamicGeometryUpdateManager::ClassifyRequests(bool bUseTracingF
 	// allocations so that AllocateSharedBuffer() knows which buffers to avoid.
 
 	uint32 NumUpdatedPrimitives = 0;
+	uint32 NumFeedbackSkippedPrimitives = 0;
 	uint32 NumForceBuildPrimitives = 0;
 	bool bBudgetExhausted = false;
+
+	// Only skips are recorded (builds are never skipped). If another request of the same geometry was scheduled, the debug view shows it as updated anyway.
+	auto RecordDebugUpdateOutcome = [this](const FRayTracingGeometry* Geometry, EDebugUpdateOutcome Outcome)
+	{
+		if (bRecordDebugUpdateOutcomes)
+		{
+			DebugUpdateOutcomes.Add(Geometry, Outcome);
+		}
+	};
 
 	auto ClassifyBuildMode = [&](FRayTracingGeometry* RayTracingGeometry) -> EAccelerationStructureBuildMode
 		{
@@ -886,6 +897,7 @@ void FRayTracingDynamicGeometryUpdateManager::ClassifyRequests(bool bUseTracingF
 		const uint32 TotalPrimitiveCount = GeometryInitializer.TotalPrimitiveCount;
 
 		UpdateRequest.bSkipped = false;
+		bool bSkippedByFeedback = false;
 
 		if (bBudgetExhausted)
 		{
@@ -894,6 +906,7 @@ void FRayTracingDynamicGeometryUpdateManager::ClassifyRequests(bool bUseTracingF
 		else if (bUseTracingFeedback && !GRayTracingGeometryManager->IsGeometryVisible(RayTracingGeometry->GetGeometryHandle()))
 		{
 			UpdateRequest.bSkipped = true;
+			bSkippedByFeedback = true;
 		}
 
 		// If update will be skipped and the geometry uses shared vertex buffer then we need to pin the buffer to avoid vertex data being overwritten.
@@ -914,6 +927,13 @@ void FRayTracingDynamicGeometryUpdateManager::ClassifyRequests(bool bUseTracingF
 		if (UpdateRequest.bSkipped)
 		{
 			INC_DWORD_STAT_BY(STAT_RayTracingDynamicSkippedPrimitives, TotalPrimitiveCount);
+
+			if (bSkippedByFeedback)
+			{
+				NumFeedbackSkippedPrimitives += TotalPrimitiveCount;
+			}
+
+			RecordDebugUpdateOutcome(RayTracingGeometry, bSkippedByFeedback ? EDebugUpdateOutcome::SkippedByFeedback : EDebugUpdateOutcome::SkippedByBudget);
 		}
 		else
 		{
@@ -936,6 +956,7 @@ void FRayTracingDynamicGeometryUpdateManager::ClassifyRequests(bool bUseTracingF
 		if (bBudgetExhausted && !Refit.bIgnoresBudget)
 		{
 			INC_DWORD_STAT_BY(STAT_RayTracingDynamicSkippedPrimitives, TotalPrimitiveCount);
+			RecordDebugUpdateOutcome(Refit.Geometry, EDebugUpdateOutcome::SkippedByBudget);
 			return;
 		}
 
@@ -1013,6 +1034,12 @@ void FRayTracingDynamicGeometryUpdateManager::ClassifyRequests(bool bUseTracingF
 	}
 
 	INC_DWORD_STAT_BY(STAT_RayTracingDynamicUpdatePrimitives, NumUpdatedPrimitives);
+
+	if (bUseTracingFeedback)
+	{
+		INC_DWORD_STAT_BY(STAT_RayTracingDynamicFeedbackSkippedPrimitives, NumFeedbackSkippedPrimitives);
+		CSV_CUSTOM_STAT(RayTracing, DynamicGeometryFeedbackSkippedPrimitives, int32(NumFeedbackSkippedPrimitives), ECsvCustomStatOp::Accumulate);
+	}
 }
 
 void FRayTracingDynamicGeometryUpdateManager::AddRequestsToBuildList(FRDGBuilder& GraphBuilder)
@@ -1248,10 +1275,14 @@ void FRayTracingDynamicGeometryUpdateManager::AddRequestsToBuildList(FRDGBuilder
 	INC_DWORD_STAT_BY(STAT_RayTracingDynamicBuildPrimitives, NumBuildPrimitives);
 }
 
-void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(FRDGBuilder& GraphBuilder, bool bUseTracingFeedback)
+void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(FRDGBuilder& GraphBuilder, bool bUseTracingFeedback, bool bInRecordDebugUpdateOutcomes)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates);
-	
+
+	// Reset before the early out, so a frame without requests reports none.
+	bRecordDebugUpdateOutcomes = bInRecordDebugUpdateOutcomes;
+	DebugUpdateOutcomes.Reset();
+
 	GatherExternalRequests();
 
 	// Early out of nothing to do

@@ -587,8 +587,33 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 			break;
 #endif
 		case RAY_TRACING_DEBUG_VIZ_DYNAMIC_INSTANCES:
-			Result.rgb = InstanceDebugData.Flags ? float3(0.25f, 0.50f, 0.25f) : float3(0.50f, 0.25f, 0.25f);
+			Result.rgb = (InstanceDebugData.Flags & RAY_TRACING_INSTANCE_DEBUG_FLAG_DYNAMIC) ? float3(0.25f, 0.50f, 0.25f) : float3(0.50f, 0.25f, 0.25f);
 			break;
+		case RAY_TRACING_DEBUG_VIZ_TRACING_FEEDBACK:
+		{
+			const uint Flags = InstanceDebugData.Flags;
+			if ((Flags & RAY_TRACING_INSTANCE_DEBUG_FLAG_DYNAMIC) == 0)
+			{
+				Result.rgb = float3(0.25f, 0.25f, 0.25f);
+			}
+			else if (Flags & RAY_TRACING_INSTANCE_DEBUG_FLAG_BLAS_UPDATED)
+			{
+				Result.rgb = float3(0.1f, 0.8f, 0.1f);
+			}
+			else if (Flags & RAY_TRACING_INSTANCE_DEBUG_FLAG_SKIPPED_BY_FEEDBACK)
+			{
+				Result.rgb = float3(0.9f, 0.1f, 0.1f);
+			}
+			else if (Flags & RAY_TRACING_INSTANCE_DEBUG_FLAG_SKIPPED_BY_BUDGET)
+			{
+				Result.rgb = float3(0.9f, 0.8f, 0.1f);
+			}
+			else
+			{
+				Result.rgb = float3(0.1f, 0.3f, 0.9f);
+			}
+			break;
+		}
 		case RAY_TRACING_DEBUG_VIZ_PROXY_TYPE:
 			Result.rgb = IntToColor(InstanceDebugData.ProxyHash);
 			break;

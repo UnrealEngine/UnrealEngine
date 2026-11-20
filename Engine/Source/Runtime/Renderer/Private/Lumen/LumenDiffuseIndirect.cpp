@@ -13,6 +13,7 @@
 #include "LumenTracingUtils.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "LumenViewState.h"
+#include "RayTracing/RaytracingOptions.h"
 
 extern int32 GLumenSceneGlobalSDFSimpleCoverageBasedExpand;
 
@@ -295,7 +296,7 @@ bool ShouldRenderLumenDiffuseGI(const FScene* Scene, const FSceneView& View, boo
 		&& View.Family->EngineShowFlags.GlobalIllumination 
 		&& View.Family->EngineShowFlags.LumenGlobalIllumination
 		&& !View.Family->EngineShowFlags.PathTracing
-		&& !View.Family->EngineShowFlags.RayTracingDebug
+		&& (!View.Family->EngineShowFlags.RayTracingDebug || IsRayTracingFeedbackVisualizationEnabled(*View.Family))
 		&& (bSkipTracingDataCheck || Lumen::UseHardwareRayTracing(*View.Family) || Lumen::IsSoftwareRayTracingSupported(View.GetShaderPlatform()));
 }
 

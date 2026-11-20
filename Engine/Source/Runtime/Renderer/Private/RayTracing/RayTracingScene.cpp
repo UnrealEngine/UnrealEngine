@@ -9,6 +9,7 @@
 #include "RenderCore.h"
 #include "RenderUtils.h"
 #include "RayTracingDefinitions.h"
+#include "RaytracingDebugDefinitions.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RaytracingOptions.h"
@@ -37,6 +38,13 @@ static TAutoConsoleVariable<bool> CVarRayTracingSceneUseTracingFeedback(
 	TEXT("r.RayTracing.Scene.UseTracingFeedback"),
 	false,
 	TEXT("When set to true, will only schedule updates of dynamic geometry instances that were hit in the previous frame."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarRayTracingSceneTracingFeedbackFreeze(
+	TEXT("r.RayTracing.Scene.TracingFeedback.Freeze"),
+	false,
+	TEXT("Freeze the set of dynamic geometries hit by rays for debugging."),
 	ECVF_RenderThreadSafe
 );
 
@@ -199,6 +207,8 @@ UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(51, PersistentInstanceGroups,        "Per
 // into separate groups. Culled instances still count, as they still take a thread. 0 when there are no persistent groups.
 UE_RAYTRACING_SCENE_DECLARE_FLOAT_STAT(52, PersistentLaneUtilization,       "   Lane Utilization (%)");
 
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(60, FeedbackVisibleGeometries,       "Feedback Visible Geometries");
+
 #undef UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT
 #undef UE_RAYTRACING_SCENE_DECLARE_FLOAT_STAT
 
@@ -237,6 +247,8 @@ namespace UE::RayTracingScene::Private
 		uint64 NumGeometryTableSlots = 0;
 		uint64 NumUsedGeometryTableSlots = 0;
 		uint64 InstanceUploadBytes = 0;
+
+		uint64 NumFeedbackVisibleGeometries = 0;
 	};
 
 	static FFrameStats GFrameStats;
@@ -301,6 +313,8 @@ namespace UE::RayTracingScene::Private
 
 		const uint64 NumPersistentThreads = Stats.NumPersistentInstanceGroups * GRayTracingInstanceGroupSize;
 		UE_RAYTRACING_SCENE_SET_FLOAT_STAT(52, PersistentLaneUtilization, NumPersistentThreads > 0 ? 100.0 * double(Stats.NumPersistentTLASInstances) / double(NumPersistentThreads) : 0.0);
+
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(60, FeedbackVisibleGeometries, Stats.NumFeedbackVisibleGeometries);
 
 		GFrameStats = {};
 		++GStatsFrame;
@@ -456,6 +470,12 @@ void FRayTracingScene::SubmitStats(const RayTracing::FGatherStats& GatherStats)
 	{
 		Stats.NumGeometryTableSlots += GeometryTable.GetNumSlots();
 		Stats.NumUsedGeometryTableSlots += GeometryTable.GetNumLiveSlots();
+	}
+
+	// Every renderer captures its own snapshot of the process-wide set, so take the max over all of them, not only the scene's first renderer.
+	if (TracingFeedbackStatus.bEnabled)
+	{
+		Stats.NumFeedbackVisibleGeometries = FMath::Max(Stats.NumFeedbackVisibleGeometries, uint64(TracingFeedbackStatus.NumVisibleGeometries));
 	}
 
 	for (const FLayer& Layer : Layers)
@@ -1214,6 +1234,7 @@ void FRayTracingScene::FinishTracingFeedback(FRDGBuilder& GraphBuilder, ERDGPass
 	}
 
 	// process ready results
+	const bool bFrozen = IsTracingFeedbackFrozen();
 
 	while (FeedbackReadbackNumPending > 0)
 	{
@@ -1225,22 +1246,26 @@ void FRayTracingScene::FinishTracingFeedback(FRDGBuilder& GraphBuilder, ERDGPass
 		{
 			FeedbackReadbackNumPending--;
 
-			const uint32* GeometryCountPtr = (const uint32*)GeometryCountReadbackBuffer->Lock(sizeof(uint32));
-			const uint32 GeometryCount = GeometryCountPtr[0];
-			GeometryCountReadbackBuffer->Unlock();
-
-			const uint32* GeometryHandlesPtr = (const uint32*)GeometryHandleReadbackBuffer->Lock(sizeof(uint32) * GeometryCount);
-
-			for (uint32 Index = 0; Index < GeometryCount; Index++)
+			// A frozen set still drains the ready readbacks, so the ring keeps cycling, but adds nothing from them.
+			if (!bFrozen)
 			{
-				const RayTracing::FGeometryHandle GeometryHandle = RayTracing::FGeometryHandle(GeometryHandlesPtr[Index]);
-				if (ensure(!GeometryHandle.IsNull()))
-				{
-					GRayTracingGeometryManager->AddVisibleGeometry(GeometryHandle);
-				}
-			}
+				const uint32* GeometryCountPtr = (const uint32*)GeometryCountReadbackBuffer->Lock(sizeof(uint32));
+				const uint32 GeometryCount = GeometryCountPtr[0];
+				GeometryCountReadbackBuffer->Unlock();
 
-			GeometryHandleReadbackBuffer->Unlock();
+				const uint32* GeometryHandlesPtr = (const uint32*)GeometryHandleReadbackBuffer->Lock(sizeof(uint32) * GeometryCount);
+
+				for (uint32 Index = 0; Index < GeometryCount; Index++)
+				{
+					const RayTracing::FGeometryHandle GeometryHandle = RayTracing::FGeometryHandle(GeometryHandlesPtr[Index]);
+					if (ensure(!GeometryHandle.IsNull()))
+					{
+						GRayTracingGeometryManager->AddVisibleGeometry(GeometryHandle);
+					}
+				}
+
+				GeometryHandleReadbackBuffer->Unlock();
+			}
 
 			GeometryHandleReadbackBuffer->ResetReady();
 			GeometryCountReadbackBuffer->ResetReady();
@@ -1271,6 +1296,23 @@ void FRayTracingScene::FinishTracingFeedback(FRDGBuilder& GraphBuilder, ERDGPass
 
 		FeedbackReadbackWriteIndex = (FeedbackReadbackWriteIndex + 1u) % MaxReadbackBuffers;
 		FeedbackReadbackNumPending = FMath::Min(FeedbackReadbackNumPending + 1u, MaxReadbackBuffers);
+	}
+}
+
+bool FRayTracingScene::IsTracingFeedbackFrozen()
+{
+	return CVarRayTracingSceneTracingFeedbackFreeze.GetValueOnAnyThread();
+}
+
+void FRayTracingScene::CaptureTracingFeedbackStatus()
+{
+	TracingFeedbackStatus = {};
+	TracingFeedbackStatus.bEnabled = bTracingFeedbackEnabled;
+	TracingFeedbackStatus.bFrozen = IsTracingFeedbackFrozen();
+
+	if (bTracingFeedbackEnabled)
+	{
+		TracingFeedbackStatus.NumVisibleGeometries = static_cast<const FRayTracingGeometryManager*>(GRayTracingGeometryManager)->GetNumVisibleGeometries();
 	}
 }
 
@@ -1485,7 +1527,7 @@ FRayTracingScene::FInstanceHandle FRayTracingScene::AddCachedInstance(FRayTracin
 	if (bInstanceDebugDataEnabled)
 	{
 		FRayTracingInstanceDebugData& InstanceDebugData = Layer.InstancesDebugData.IsValidIndex(InstanceIndex) ? Layer.InstancesDebugData[InstanceIndex] : Layer.InstancesDebugData.AddDefaulted_GetRef();
-		InstanceDebugData.Flags = bDynamic ? 1 : 0;
+		InstanceDebugData.Flags = bDynamic ? RAY_TRACING_INSTANCE_DEBUG_FLAG_DYNAMIC : 0;
 		InstanceDebugData.GeometryAddress = uint64(GeometryRHI);
 		InstanceDebugData.ProxyHash = Proxy ? Proxy->GetTypeHash() : 0;
 		InstanceDebugData.RayTracingGroupId = Proxy ? uint32(Proxy->GetRayTracingGroupId()) : UINT32_MAX;
@@ -1586,7 +1628,7 @@ FRHIRayTracingGeometry* FRayTracingScene::GetCachedInstanceGeometry(uint32 Packe
 	return GetCachedInstanceGeometry(FInstanceHandle(PackedHandle));
 }
 
-FRayTracingScene::FInstanceHandle FRayTracingScene::AddTransientInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer InLayer, FViewHandle InViewHandle, const FPrimitiveSceneProxy* Proxy, bool bDynamic, RayTracing::FGeometryHandle GeometryHandle)
+FRayTracingScene::FInstanceHandle FRayTracingScene::AddTransientInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer InLayer, FViewHandle InViewHandle, const FPrimitiveSceneProxy* Proxy, bool bDynamic, RayTracing::FGeometryHandle GeometryHandle, uint32 ExtraDebugFlags)
 {
 	UE_MT_SCOPED_WRITE_ACCESS(InstancesAccessDetector);
 
@@ -1614,7 +1656,7 @@ FRayTracingScene::FInstanceHandle FRayTracingScene::AddTransientInstance(FRayTra
 	if (bInstanceDebugDataEnabled)
 	{
 		FRayTracingInstanceDebugData& InstanceDebugData = Layer.InstancesDebugData.AddDefaulted_GetRef();
-		InstanceDebugData.Flags = bDynamic ? 1 : 0;
+		InstanceDebugData.Flags = (bDynamic ? RAY_TRACING_INSTANCE_DEBUG_FLAG_DYNAMIC : 0) | ExtraDebugFlags;
 		InstanceDebugData.GeometryAddress = uint64(GeometryRHI);
 		InstanceDebugData.ProxyHash = Proxy ? Proxy->GetTypeHash() : 0;
 		InstanceDebugData.RayTracingGroupId = Proxy ? uint32(Proxy->GetRayTracingGroupId()) : UINT32_MAX;

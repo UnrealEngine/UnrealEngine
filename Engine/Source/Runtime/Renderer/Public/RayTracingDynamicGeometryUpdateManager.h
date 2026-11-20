@@ -85,7 +85,23 @@ public:
 	/** Starts an update batch and returns the current shared buffer generation ID which is used for validation. */
 	RENDERER_API int64 BeginUpdate();
 
-	RENDERER_API void ScheduleUpdates(FRDGBuilder& GraphBuilder, bool bUseTracingFeedback);
+	/** bRecordDebugUpdateOutcomes: record why each skipped request was skipped, for FindDebugUpdateOutcome. */
+	RENDERER_API void ScheduleUpdates(FRDGBuilder& GraphBuilder, bool bUseTracingFeedback, bool bRecordDebugUpdateOutcomes = false);
+
+	enum class EDebugUpdateOutcome : uint8
+	{
+		SkippedByFeedback,	// Not in the tracing feedback set.
+		SkippedByBudget,	// The update budget ran out first.
+	};
+
+	/**
+	 * Why the last ScheduleUpdates skipped the geometry's request, or null when it had none, wasn't skipped, or outcomes weren't recorded.
+	 * Valid from ScheduleUpdates until the next one, so tasks launched after it can read it.
+	 */
+	const EDebugUpdateOutcome* FindDebugUpdateOutcome(const FRayTracingGeometry* Geometry) const
+	{
+		return DebugUpdateOutcomes.Find(Geometry);
+	}
 
 	/** Add RDG pass which will dispatch all dynamic geometry vertex updates and then request BLAS build and update for all pending requests */
 	RENDERER_API void AddDynamicGeometryUpdatePass(
@@ -199,6 +215,10 @@ private:
 	uint64 ScratchBufferSize = 0;
 
 	TArray<FExternalUpdater> ExternalUpdaters;
+
+	// Filled by ClassifyRequests when bRecordDebugUpdateOutcomes, and reset by every ScheduleUpdates.
+	TMap<const FRayTracingGeometry*, EDebugUpdateOutcome> DebugUpdateOutcomes;
+	bool bRecordDebugUpdateOutcomes = false;
 };
 
 #endif // RHI_RAYTRACING

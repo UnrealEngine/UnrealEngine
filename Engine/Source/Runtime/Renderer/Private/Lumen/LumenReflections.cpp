@@ -20,6 +20,7 @@
 #include "SceneTextureReductions.h"
 #include "TranslucencyPass.h"
 #include "VelocityRendering.h"
+#include "RayTracing/RaytracingOptions.h"
 
 extern FLumenGatherCvarState GLumenGatherCvars;
 
@@ -785,7 +786,7 @@ bool ShouldRenderLumenReflections(const FSceneView& View, bool bSkipTracingDataC
 			&& CVarLumenAllowReflections.GetValueOnAnyThread()
 			&& View.Family->EngineShowFlags.LumenReflections
 			&& !View.Family->EngineShowFlags.PathTracing
-			&& !View.Family->EngineShowFlags.RayTracingDebug
+			&& (!View.Family->EngineShowFlags.RayTracingDebug || IsRayTracingFeedbackVisualizationEnabled(*View.Family))
 			&& (ShouldRenderLumenDiffuseGI(Scene, View, bSkipTracingDataCheck, bSkipProjectCheck)
 				// Hit Lighting is required for standalone Lumen Reflections, Lumen::LumenHardwareRayTracing::GetHitLightingMode forces hit lighting
 				|| (bIncludeStandalone && Lumen::UseHardwareRayTracing(*View.Family) && Lumen::IsHardwareRayTracedHitLightingSupported(View.GetShaderPlatform())))

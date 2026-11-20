@@ -56,6 +56,14 @@
 #define RAY_TRACING_DEBUG_VIZ_RAY_TRACING_GROUP					46
 #define RAY_TRACING_DEBUG_VIZ_NANITE_ASSEMBLIES					47
 #define RAY_TRACING_DEBUG_VIZ_GEOMETRY_NORMAL					48
+#define RAY_TRACING_DEBUG_VIZ_TRACING_FEEDBACK					49
+
+// Bits of FRayTracingInstanceDebugData::Flags
+#define RAY_TRACING_INSTANCE_DEBUG_FLAG_DYNAMIC                 0x1
+// The flags below are only set on dynamic transient instances.
+#define RAY_TRACING_INSTANCE_DEBUG_FLAG_BLAS_UPDATED            0x2 // The BLAS was built or refit this frame.
+#define RAY_TRACING_INSTANCE_DEBUG_FLAG_SKIPPED_BY_FEEDBACK     0x4 // The update request was skipped because the geometry isn't in the tracing feedback set.
+#define RAY_TRACING_INSTANCE_DEBUG_FLAG_SKIPPED_BY_BUDGET       0x8 // The update request was skipped because the update budget ran out.
 
 #define RAY_TRACING_DEBUG_PICKER_DOMAIN_TRIANGLE				0
 #define RAY_TRACING_DEBUG_PICKER_DOMAIN_INSTANCE				1
@@ -79,6 +87,7 @@ INLINE_ATTR bool RequiresRayTracingDebugCHS(UINT_TYPE DebugVisualizationMode)
 		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TRIANGLES
 		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_CLUSTERS
 		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_DYNAMIC_INSTANCES
+		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TRACING_FEEDBACK
 		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_PROXY_TYPE
 		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_RAY_TRACING_GROUP
 		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_NANITE_ASSEMBLIES

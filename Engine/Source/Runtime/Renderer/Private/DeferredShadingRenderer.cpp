@@ -1022,7 +1022,20 @@ bool FDeferredShadingSceneRenderer::DispatchRayTracingWorldUpdates(FRDGBuilder& 
 	FRayTracingDynamicGeometryUpdateManager* DynamicGeometryUpdateManager = Scene->GetRayTracingDynamicGeometryUpdateManager();
 	DynamicGeometryUpdateManager->AddDynamicGeometryUpdatePass(GraphBuilder, ComputePassFlags, GetSceneUniformBufferRef(GraphBuilder), ResourceAccessPipelines, OutDynamicGeometryScratchBuffer);
 
-	((FRayTracingGeometryManager*)GRayTracingGeometryManager)->ResetVisibleGeometries();
+	if (FRayTracingScene::IsTracingFeedbackFrozen())
+	{
+		// Shown in every view mode, since a frozen set silently keeps skipping the same dynamic updates.
+		OnGetOnScreenMessages.AddLambda([](FScreenMessageWriter& ScreenMessageWriter)->void
+			{
+				static const FText Message = NSLOCTEXT("Renderer", "RayTracingFeedbackFrozen",
+					"Ray tracing feedback is frozen.");
+				ScreenMessageWriter.DrawLine(Message, 10, FColor::Orange);
+			});
+	}
+	else
+	{
+		((FRayTracingGeometryManager*)GRayTracingGeometryManager)->ResetVisibleGeometries();
+	}
 
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, RayTracingScene, "RayTracingScene");
@@ -4165,6 +4178,15 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 						{
 							RayTracingDebugDisplayOnScreenMessages(ScreenMessageWriter, View, bViewHasFarFieldInstances);
 							RayTracingDebug::DisplayPicking(*Scene, PickingFeedback, ScreenMessageWriter);
+						});
+				}
+
+				if (IsRayTracingFeedbackVisualizationEnabled(ViewFamily))
+				{
+					// Captured FeedbackStatus now because later renderers of the scene can change the feedback state before the messages are drawn.
+					OnGetOnScreenMessages.AddLambda([FeedbackStatus = RayTracingScene.GetTracingFeedbackStatus()](FScreenMessageWriter& ScreenMessageWriter)->void
+						{
+							RayTracingDebug::DisplayTracingFeedback(FeedbackStatus, ScreenMessageWriter);
 						});
 				}
 			}

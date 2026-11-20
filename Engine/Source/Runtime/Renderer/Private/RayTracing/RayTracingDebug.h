@@ -8,6 +8,7 @@
 class FRHIRayTracingShader;
 class FScene;
 class FSceneViewFamily;
+struct FRayTracingFeedbackStatus;
 struct FRayTracingPickingFeedback;
 struct FScreenMessageWriter;
 
@@ -21,5 +22,8 @@ namespace RayTracingDebug
 
 	/** Print the picked instance and its geometry. */
 	void DisplayPicking(const FScene& Scene, const FRayTracingPickingFeedback& PickingFeedback, FScreenMessageWriter& Writer);
+
+	/** Print the legend of the tracing feedback view mode and the scene's feedback status captured when it was rendered. */
+	void DisplayTracingFeedback(const FRayTracingFeedbackStatus& FeedbackStatus, FScreenMessageWriter& Writer);
 #endif
 }

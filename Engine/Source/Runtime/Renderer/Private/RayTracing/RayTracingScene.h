@@ -48,6 +48,13 @@ enum class ERayTracingSceneLayer : uint8
 	NUM
 };
 
+struct FRayTracingFeedbackStatus
+{
+	int32 NumVisibleGeometries = 0;
+	bool bEnabled = false;
+	bool bFrozen = false;
+};
+
 /**
 * Persistent representation of the scene for ray tracing.
 * Manages top level acceleration structure instances, memory and build process.
@@ -136,7 +143,7 @@ public:
 	FRHIRayTracingGeometry* GetCachedInstanceGeometry(FInstanceHandle Handle) const;
 	FRHIRayTracingGeometry* GetCachedInstanceGeometry(uint32 PackedHandle) const;
 
-	FInstanceHandle AddTransientInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer Layer, FViewHandle ViewHandle, const FPrimitiveSceneProxy* Proxy = nullptr, bool bDynamic = false, RayTracing::FGeometryHandle GeometryHandle = {});
+	FInstanceHandle AddTransientInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer Layer, FViewHandle ViewHandle, const FPrimitiveSceneProxy* Proxy = nullptr, bool bDynamic = false, RayTracing::FGeometryHandle GeometryHandle = {}, uint32 ExtraDebugFlags = 0);
 
 	void MarkInstanceVisible(FInstanceHandle Handle, FViewHandle ViewHandle);
 	void MarkInstanceVisible(uint32 PackedHandle, FViewHandle ViewHandle);
@@ -173,6 +180,13 @@ public:
 	bool SetInstanceDebugDataEnabled(bool bEnabled);
 
 	bool IsRayTracingFeedbackEnabled() const { return bTracingFeedbackEnabled; }
+	bool IsInstanceDebugDataEnabled() const { return bInstanceDebugDataEnabled; }
+
+	static bool IsTracingFeedbackFrozen();
+
+	// Records the feedback state for the debug view and stats. Call where the dynamic geometry updates are scheduled.
+	void CaptureTracingFeedbackStatus();
+	const FRayTracingFeedbackStatus& GetTracingFeedbackStatus() const { return TracingFeedbackStatus; }
 
 	// Allocates temporary memory that will be valid until the next Reset().
 	// Can be used to store temporary instance transforms, user data, etc.
@@ -402,6 +416,8 @@ private:
 	TArray<FFeedbackReadbackData> FeedbackReadback;
 	uint32 FeedbackReadbackWriteIndex = 0;
 	uint32 FeedbackReadbackNumPending = 0;
+
+	FRayTracingFeedbackStatus TracingFeedbackStatus;
 
 	struct FStatsReadbackView
 	{

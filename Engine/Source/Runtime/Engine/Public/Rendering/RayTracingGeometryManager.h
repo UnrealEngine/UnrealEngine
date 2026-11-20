@@ -69,6 +69,7 @@ public:
 	ENGINE_API virtual bool IsGeometryVisible(RayTracing::FGeometryHandle GeometryHandle) const override;
 	ENGINE_API virtual void AddVisibleGeometry(RayTracing::FGeometryHandle GeometryHandle) override;
 	ENGINE_API void ResetVisibleGeometries(); // TODO: Temp - is it needed?
+	int32 GetNumVisibleGeometries() const { return VisibleGeometryHandles.Num(); }
 
 	ENGINE_API static bool IsCompactionEnabled();
 

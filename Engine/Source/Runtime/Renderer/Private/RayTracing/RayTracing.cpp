@@ -45,6 +45,7 @@
 #include "RayTracing/RayTracingMaterialHitShaders.h"
 #include "RayTracing/RaytracingOptions.h"
 #include "RayTracing/RayTracingScene.h"
+#include "RaytracingDebugDefinitions.h"
 #include "RayTracing/RayTracingShadows.h"
 #include "RayTracingDynamicGeometryUpdateManager.h"
 #include "RayTracingGeometry.h"
@@ -503,7 +504,8 @@ namespace RayTracing
 		}
 
 		// Must run after KickMeshBatchTasks and GetMeshBatchTasks complete.
-		void AddInstancesToScene(FRayTracingScene& RayTracingScene, FRayTracingShaderBindingTable& RayTracingSBT);
+		// FrameCounter: GFrameCounterRenderThread of the frame, which the dynamic geometry update manager stamps on the geometries it builds or refits.
+		void AddInstancesToScene(FRayTracingScene& RayTracingScene, FRayTracingShaderBindingTable& RayTracingSBT, uint64 FrameCounter);
 
 		// Must run after AddInstancesToScene.
 		void EmitShaderBindings();
@@ -1191,11 +1193,14 @@ namespace RayTracing
 		}
 	}
 
-	void FDynamicRayTracingInstancesContext::AddInstancesToScene(FRayTracingScene& RayTracingScene, FRayTracingShaderBindingTable& RayTracingSBT)
+	void FDynamicRayTracingInstancesContext::AddInstancesToScene(FRayTracingScene& RayTracingScene, FRayTracingShaderBindingTable& RayTracingSBT, uint64 FrameCounter)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RayTracing_AddDynamicInstancesToScene);
 
 		const float LastRenderTimeUpdateDistance = CVarRayTracingDynamicGeometryLastRenderTimeUpdateDistance.GetValueOnRenderThread();
+
+		const bool bWriteUpdateDebugFlags = RayTracingScene.IsInstanceDebugDataEnabled();
+		const FRayTracingDynamicGeometryUpdateManager& DynamicGeometryUpdateManager = *Scene.GetRayTracingDynamicGeometryUpdateManager();
 
 		for (const FDynamicRayTracingPrimitive& DynamicRayTracingPrimitive : DynamicRayTracingPrimitives)
 		{
@@ -1330,6 +1335,25 @@ namespace RayTracing
 					}
 
 					FRayTracingSBTAllocation* SBTAllocation = RayTracingSBT.AllocateDynamicRange(ActiveLayers, NumSegments);
+
+					uint32 ExtraDebugFlags = 0;
+					if (bWriteUpdateDebugFlags)
+					{
+						if (Geometry->LastUpdatedFrame == FrameCounter)
+						{
+							ExtraDebugFlags |= RAY_TRACING_INSTANCE_DEBUG_FLAG_BLAS_UPDATED;
+						}
+
+						using EDebugUpdateOutcome = FRayTracingDynamicGeometryUpdateManager::EDebugUpdateOutcome;
+
+						if (const EDebugUpdateOutcome* Outcome = DynamicGeometryUpdateManager.FindDebugUpdateOutcome(Geometry))
+						{
+							ExtraDebugFlags |= *Outcome == EDebugUpdateOutcome::SkippedByFeedback
+								? RAY_TRACING_INSTANCE_DEBUG_FLAG_SKIPPED_BY_FEEDBACK
+								: RAY_TRACING_INSTANCE_DEBUG_FLAG_SKIPPED_BY_BUDGET;
+						}
+					}
+
 					if (bNeedMainInstance)
 					{
 						RayTracingInstance.InstanceContributionToHitGroupIndex = SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingShaderBindingLayer::Base);
@@ -1342,7 +1366,8 @@ namespace RayTracing
 							View.GetRayTracingSceneViewHandle(),
 							SceneProxy,
 							/*bDynamic*/ true,
-							Geometry->GetGeometryHandle());
+							Geometry->GetGeometryHandle(),
+							ExtraDebugFlags);
 					}
 
 					if (bNeedDecalInstance)
@@ -1355,7 +1380,8 @@ namespace RayTracing
 							View.GetRayTracingSceneViewHandle(),
 							SceneProxy,
 							/*bDynamic*/ true,
-							Geometry->GetGeometryHandle());
+							Geometry->GetGeometryHandle(),
+							ExtraDebugFlags);
 					}
 
 					if (bNeedMainInstance || bNeedDecalInstance)
@@ -2157,13 +2183,14 @@ namespace RayTracing
 	void AddDynamicInstancesToRayTracingScene(
 		FGatherInstancesTaskData& TaskData,
 		FRayTracingScene& RayTracingScene,
-		FRayTracingShaderBindingTable& RayTracingSBT)
+		FRayTracingShaderBindingTable& RayTracingSBT,
+		uint64 FrameCounter)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RayTracingScene_AddDynamicInstances);
 
 		for (FDynamicRayTracingInstancesContext* DynamicRayTracingInstancesContext : TaskData.DynamicRayTracingInstancesContexts)
 		{
-			DynamicRayTracingInstancesContext->AddInstancesToScene(RayTracingScene, RayTracingSBT);
+			DynamicRayTracingInstancesContext->AddInstancesToScene(RayTracingScene, RayTracingSBT, FrameCounter);
 		}
 	}
 
@@ -2444,7 +2471,8 @@ namespace RayTracing
 			DynamicGeometryUpdateManager->SetGatheredPrimitives(GatheredPrimitives);
 		}
 
-		DynamicGeometryUpdateManager->ScheduleUpdates(GraphBuilder, RayTracingScene.IsRayTracingFeedbackEnabled());
+		RayTracingScene.CaptureTracingFeedbackStatus();
+		DynamicGeometryUpdateManager->ScheduleUpdates(GraphBuilder, RayTracingScene.IsRayTracingFeedbackEnabled(), /*bRecordDebugUpdateOutcomes*/ RayTracingScene.IsInstanceDebugDataEnabled());
 
 		// AddDynamicInstancesToRayTracingScene depends on these tasks because it derives each instance's mask and flags from the ray tracing mesh commands they build.
 		// TODO: Could potentially move this off the render thread
@@ -2457,11 +2485,11 @@ namespace RayTracing
 
 		// This adds final dynamic instances to the ray tracing scene and must be done before FRayTracingScene::BuildInitializationData().
 		UE::Tasks::FTask AddDynamicInstancesTask = TaskData.AddInstancesPipe.Launch(UE_SOURCE_LOCATION,
-			[&TaskData, &RayTracingScene, &RayTracingSBT]
+			[&TaskData, &RayTracingScene, &RayTracingSBT, FrameCounter = GFrameCounterRenderThread]
 			{
 				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
 
-				AddDynamicInstancesToRayTracingScene(TaskData, RayTracingScene, RayTracingSBT);
+				AddDynamicInstancesToRayTracingScene(TaskData, RayTracingScene, RayTracingSBT, FrameCounter);
 			}, MeshBatchTasks);
 
 		AddInstancesTaskEvent.AddPrerequisites(AddDynamicInstancesTask);
