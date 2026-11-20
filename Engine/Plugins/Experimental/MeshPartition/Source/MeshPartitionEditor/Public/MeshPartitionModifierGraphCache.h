@@ -64,6 +64,9 @@ public:
 	{
 		// Maps static modifier guids to their cache data
 		TMap<FSoftObjectPath, FModifierCacheData> ModifierCacheData;
+
+		// The group's modifiers in apply order. Set on copies from CopyBaseGroupViewCacheData. Empty in the cache.
+		TArray<FSoftObjectPath> ModifierPathsInApplyOrder;
 		
 		FMutex Mutex;
 	};
@@ -72,7 +75,7 @@ public:
 	* Copies all cache entries for the passed set of modifier guids in a given base set into the output cache data.
 	* @param InBaseGroupCacheKey Hash of all the base modifier cache keys. Views are cached per modifier per base group, so the same
 	*                            modifier may have a different view if it applies to multiple bases.
-	* @param InModifierPaths The list of modifier paths whose cache entries should be retrieved.
+	* @param InModifierPaths The group's modifier paths, in apply order. The output keeps the order for CacheBaseGroupViewCacheData.
 	* @param OutbaseGroupCacheData Output parameter where the requested cache data will be stored.
 	* @return Returns true if there is an existing cache entry for this base group.
 	*/
@@ -115,13 +118,8 @@ private:
 	/** Map of base groups to that group's cache data. */
 	TMap<FGuid, TSharedPtr<FBaseGroupViewCacheData>> BaseViewCacheData;
 
-	using FBaseGroupGuid = FGuid;
-
-	/**
-	* LruCache which stores the most recently used modifiers so we can evict modifiers which have not been used
-	* across all base sections recently.
-	*/
-	TLruCache<FSoftObjectPath, TPair<FBaseGroupGuid, double>> LeastRecentlyUsedModifiers;
+	/** Memory used by each cached view in MB, keyed by base group and modifier path, ordered by when the view was last stored. */
+	TLruCache<TPair<FGuid, FSoftObjectPath>, double> LeastRecentlyUsedViews;
 
 	/**
 	* Locks the BaseViewCacheData and LRUModifier data. 

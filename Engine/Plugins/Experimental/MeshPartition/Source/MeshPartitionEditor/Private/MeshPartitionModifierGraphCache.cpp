@@ -45,7 +45,7 @@ bool FModifierGraphCache::IsCachingEnabled()
 
 FModifierGraphCache::FModifierGraphCache()
 	: MergedBaseCache(CacheMaxNumElements)
-	, LeastRecentlyUsedModifiers(CacheMaxNumElements)
+	, LeastRecentlyUsedViews(CacheMaxNumElements)
 {
 
 }
@@ -122,9 +122,9 @@ double FModifierGraphCache::GetViewCacheMemoryUsageMB() const
 	UE::TUniqueLock BaseCacheDataLock(BaseViewCacheDataMutex);
 	
 	double MemoryUsage = 0;
-	for (const TPair<FBaseGroupGuid, double>& Modifier : LeastRecentlyUsedModifiers)
+	for (const double ViewMemoryUsageMB : LeastRecentlyUsedViews)
 	{
-		MemoryUsage += Modifier.Value;
+		MemoryUsage += ViewMemoryUsageMB;
 	}
 
 	return MemoryUsage;
@@ -153,7 +153,7 @@ void FModifierGraphCache::Clear()
 	{
 		UE::TUniqueLock Lock(BaseViewCacheDataMutex);
 		BaseViewCacheData.Empty();
-		LeastRecentlyUsedModifiers.Empty(CacheMaxNumElements);
+		LeastRecentlyUsedViews.Empty(CacheMaxNumElements);
 	}
 
 	BaseMeshMemoryUsedMB = 0;
@@ -162,6 +162,8 @@ void FModifierGraphCache::Clear()
 bool FModifierGraphCache::CopyBaseGroupViewCacheData(const FGuid& InBaseGroupKey, TConstArrayView<FSoftObjectPath> InModifierPaths, FBaseGroupViewCacheData& OutBaseGroupViewCacheData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FModifierGraphCache::CopyBaseGroupViewCacheData)
+
+	OutBaseGroupViewCacheData.ModifierPathsInApplyOrder = TArray<FSoftObjectPath>(InModifierPaths);
 
 	TSharedPtr<FBaseGroupViewCacheData> FullBaseGroupCacheData = nullptr;
 
@@ -214,26 +216,20 @@ void FModifierGraphCache::CacheBaseGroupViewCacheData(const FGuid& InBaseGroupCa
 	{
 		UE::TUniqueLock Lock(BaseViewCacheDataMutex);
 		FullBaseGroupCacheData = BaseViewCacheData.FindOrAdd(InBaseGroupCacheKey, MakeShared<FBaseGroupViewCacheData>());
-	}
 
-	// Update recently used cache entries:
-	{
-		UE::TUniqueLock Lock(BaseViewCacheDataMutex);
-
-		for (const TPair<FSoftObjectPath, FModifierCacheData>& ModifierData : InBaseGroupViewCacheData.ModifierCacheData)
+		// Add views from the end of the modifier stack to the start, so eviction removes the end of the stack first and generally forces fewer downstream recomputes.
+		const TArray<FSoftObjectPath>& ModifierPathsInApplyOrder = InBaseGroupViewCacheData.ModifierPathsInApplyOrder;
+		for (int32 Index = ModifierPathsInApplyOrder.Num() - 1; Index >= 0; --Index)
 		{
-			const FSoftObjectPath& ModifierPath = ModifierData.Key;
-
-			const double ModifierMemoryUsageMB = ModifierData.Value.GetMemoryUsageMB();
-
-			if (LeastRecentlyUsedModifiers.Contains(ModifierPath))
+			const TPair<FGuid, FSoftObjectPath> ViewKey(InBaseGroupCacheKey, ModifierPathsInApplyOrder[Index]);
+			if (const FModifierCacheData* ModifierData = InBaseGroupViewCacheData.ModifierCacheData.Find(ViewKey.Value))
 			{
-				TPair<FBaseGroupGuid, double>& ModifierLruData = LeastRecentlyUsedModifiers.FindAndTouchChecked(ModifierPath);
-				ModifierLruData.Value = ModifierMemoryUsageMB;
-			}
-			else
-			{
-				LeastRecentlyUsedModifiers.Add(ModifierPath, TPair<FBaseGroupGuid, double>(InBaseGroupCacheKey, ModifierMemoryUsageMB));
+				// At capacity, Add would drop the least recent entry without evicting its view
+				if (LeastRecentlyUsedViews.Num() == LeastRecentlyUsedViews.Max() && !LeastRecentlyUsedViews.Contains(ViewKey))
+				{
+					RemoveLeastRecentlyUsedViewCache_Unsafe();
+				}
+				LeastRecentlyUsedViews.Add(ViewKey, ModifierData->GetMemoryUsageMB());
 			}
 		}
 	}
@@ -276,7 +272,7 @@ void FModifierGraphCache::EnsureViewMemoryBudget()
 	if (CurrentViewCacheMemoryUsageMB > CacheMemoryBudget)
 	{
 		UE::TUniqueLock BaseViewLock(BaseViewCacheDataMutex);
-		while (CurrentViewCacheMemoryUsageMB > CacheMemoryBudget && (LeastRecentlyUsedModifiers.Num() > 0))
+		while (CurrentViewCacheMemoryUsageMB > CacheMemoryBudget && (LeastRecentlyUsedViews.Num() > 0))
 		{
 			CurrentViewCacheMemoryUsageMB -= RemoveLeastRecentlyUsedViewCache_Unsafe();
 		}
@@ -314,33 +310,27 @@ double FModifierGraphCache::RemoveLeastRecentlyUsedMergedBase_Unsafe()
 
 double FModifierGraphCache::RemoveLeastRecentlyUsedViewCache_Unsafe()
 {
-	if (!ensure(LeastRecentlyUsedModifiers.Num() > 0))
+	if (!ensure(LeastRecentlyUsedViews.Num() > 0))
 	{
 		return 0.;
 	}
 
-	const FSoftObjectPath LeastRecentModifierPath = LeastRecentlyUsedModifiers.GetLeastRecentKey();
-	const TPair<FBaseGroupGuid, double> LeastRecentModifier = LeastRecentlyUsedModifiers.RemoveLeastRecent();
-	const FBaseGroupGuid LeastRecentModifierBaseGroup = LeastRecentModifier.Key;
-	const double LeastRecentModifierMemoryUsage = LeastRecentModifier.Value;
+	const TPair<FGuid, FSoftObjectPath> LeastRecentViewKey = LeastRecentlyUsedViews.GetLeastRecentKey();
+	const double LeastRecentViewMemoryUsage = LeastRecentlyUsedViews.RemoveLeastRecent();
 
-	TSharedPtr<FBaseGroupViewCacheData> BaseCacheData = nullptr;
-
+	// The view or its group can already be gone if a concurrent store is between recording its views and writing them
+	if (const TSharedPtr<FBaseGroupViewCacheData>* BaseCacheDataPtr = BaseViewCacheData.Find(LeastRecentViewKey.Key))
 	{
-		if (TSharedPtr<FBaseGroupViewCacheData>* BaseCacheDataPtr = BaseViewCacheData.Find(LeastRecentModifierBaseGroup))
+		const TSharedPtr<FBaseGroupViewCacheData> BaseCacheData = *BaseCacheDataPtr;
+		UE::TUniqueLock Lock(BaseCacheData->Mutex);
+		BaseCacheData->ModifierCacheData.Remove(LeastRecentViewKey.Value);
+		if (BaseCacheData->ModifierCacheData.IsEmpty())
 		{
-			BaseCacheData = *BaseCacheDataPtr;
+			BaseViewCacheData.Remove(LeastRecentViewKey.Key);
 		}
 	}
 
-	if (ensure(BaseCacheData))
-	{
-		UE::TUniqueLock Lock(BaseCacheData->Mutex);
-		const int32 Removed = BaseCacheData->ModifierCacheData.Remove(LeastRecentModifierPath);
-		ensure(Removed > 0);
-	}
-
-	return LeastRecentModifierMemoryUsage;
+	return LeastRecentViewMemoryUsage;
 }
 
 } // namespace UE::MeshPartition
