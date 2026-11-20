@@ -1515,23 +1515,7 @@ class FAutoConsoleObject
 {
 protected:
 	/** Constructor, saves the argument for future removal from the console variable system **/
-	FAutoConsoleObject(IConsoleObject* InTarget)
-		: Target(InTarget)
-	{
-		check(Target);
-		if (Target->TestFlags(ECVF_GeneralShaderChange))
-		{
-			AccessGeneralShaderChangeCvars().Add(this);
-		}
-		else if (Target->TestFlags(ECVF_MobileShaderChange))
-		{
-			AccessMobileShaderChangeCvars().Add(this);
-		}
-		else if (Target->TestFlags(ECVF_DesktopShaderChange))
-		{
-			AccessDesktopShaderChangeCvars().Add(this);
-		}
-	}
+	CORE_API FAutoConsoleObject(IConsoleObject* InTarget);
 public:
 	/** Destructor, removes the console object **/
 	virtual ~FAutoConsoleObject()
