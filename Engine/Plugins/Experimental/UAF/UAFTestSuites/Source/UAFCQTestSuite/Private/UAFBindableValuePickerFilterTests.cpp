@@ -193,6 +193,47 @@ TEST_CLASS(FBindableValuePickerFilterTests, "Animation.UAF.Editor.BindableValueP
 	}
 
 	// -------------------------------------------------------------------------
+	// Display name of a FBindableBool row
+	// -------------------------------------------------------------------------
+
+	TEST_METHOD(BoolDisplayName_DropsThePrefixAsABoolPropertyDoes)
+	{
+		UUAFBindableBoolNameTestObject* Object = NewObject<UUAFBindableBoolNameTestObject>(GetTransientPackage(), NAME_None, RF_Transient);
+		Object->bFlags.AddDefaulted();
+
+		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		const TSharedRef<IPropertyRowGenerator> RowGenerator = PropertyEditorModule.CreatePropertyRowGenerator(FPropertyRowGeneratorArgs());
+		RowGenerator->SetObjects({ Object });
+
+		const TArray<TSharedRef<IDetailTreeNode>>& Roots = RowGenerator->GetRootTreeNodes();
+		const TSharedPtr<IPropertyHandle> PrefixedHandle = FindPropertyHandle(Roots, GET_MEMBER_NAME_CHECKED(UUAFBindableBoolNameTestObject, bPrefixedFlag));
+		const TSharedPtr<IPropertyHandle> NamedHandle = FindPropertyHandle(Roots, GET_MEMBER_NAME_CHECKED(UUAFBindableBoolNameTestObject, bNamedFlag));
+		const TSharedPtr<IPropertyHandle> ArrayHandle = FindPropertyHandle(Roots, GET_MEMBER_NAME_CHECKED(UUAFBindableBoolNameTestObject, bFlags));
+		const TSharedPtr<IPropertyHandle> FloatHandle = FindPropertyHandle(Roots, GET_MEMBER_NAME_CHECKED(UUAFBindableBoolNameTestObject, bScale));
+		ASSERT_THAT(IsNotNull(PrefixedHandle.Get()));
+		ASSERT_THAT(IsNotNull(NamedHandle.Get()));
+		ASSERT_THAT(IsNotNull(ArrayHandle.Get()));
+		ASSERT_THAT(IsNotNull(FloatHandle.Get()));
+
+		const TSharedPtr<IPropertyHandle> ElementHandle = ArrayHandle->GetChildHandle(0);
+		ASSERT_THAT(IsNotNull(ElementHandle.Get()));
+
+		// The names below are the ones that the customization registered for the bindable types gave the rows when the
+		// row generator built them, and the test names no row itself
+
+		// The details panel can be set to display the raw name of a property, and every row then keeps it
+		const bool bShowsRawNames = FloatHandle->GetPropertyDisplayName().ToString() == GET_MEMBER_NAME_STRING_CHECKED(UUAFBindableBoolNameTestObject, bScale);
+		const FString ExpectedPrefixedName = bShowsRawNames ? GET_MEMBER_NAME_STRING_CHECKED(UUAFBindableBoolNameTestObject, bPrefixedFlag) : TEXT("Prefixed Flag");
+		const FString ExpectedNamedName = bShowsRawNames ? GET_MEMBER_NAME_STRING_CHECKED(UUAFBindableBoolNameTestObject, bNamedFlag) : TEXT("bKept Name");
+		const FString ExpectedFloatName = bShowsRawNames ? GET_MEMBER_NAME_STRING_CHECKED(UUAFBindableBoolNameTestObject, bScale) : TEXT("B Scale");
+
+		ASSERT_THAT(AreEqual(ExpectedPrefixedName, PrefixedHandle->GetPropertyDisplayName().ToString()));
+		ASSERT_THAT(AreEqual(ExpectedNamedName, NamedHandle->GetPropertyDisplayName().ToString()));
+		ASSERT_THAT(AreEqual(FText::AsNumber(0).ToString(), ElementHandle->GetPropertyDisplayName().ToString()));
+		ASSERT_THAT(AreEqual(ExpectedFloatName, FloatHandle->GetPropertyDisplayName().ToString()));
+	}
+
+	// -------------------------------------------------------------------------
 	// FUAFEnumCompareCondition sync behavior (PostEditNodeChangeChainProperty)
 	// -------------------------------------------------------------------------
 
