@@ -127,6 +127,17 @@ namespace UE::Subsonic::Editor::AudioHandleTypes
 		return HandleType ? HandleType->GetDisplayNameText() : FText::GetEmpty();
 	}
 
+	FText GetPluralDisplayName(const UScriptStruct* HandleType)
+	{
+		static const FName NAME_PluralName("PluralName");
+		if (HandleType && HandleType->HasMetaData(NAME_PluralName))
+		{
+			// Localizable as DisplayName is, keyed by the type's path, in a namespace of its own.
+			return HandleType->GetMetaDataText(NAME_PluralName, TEXT("UObjectPluralNames"), HandleType->GetFullGroupName(false));
+		}
+		return GetDisplayName(HandleType);
+	}
+
 	TArray<FName> CollectNames(const Core::FSubsonicEventCollectionDefinition& Definition, const UScriptStruct& HandleType)
 	{
 		TArray<FName> Names;

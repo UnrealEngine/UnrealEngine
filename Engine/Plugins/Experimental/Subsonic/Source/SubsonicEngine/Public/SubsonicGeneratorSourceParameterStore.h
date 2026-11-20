@@ -123,7 +123,7 @@ namespace UE::Subsonic
 	 * candidates plus free-form parameters added by name and type. The HiddenSourceParameters
 	 * UPROPERTY metadata removes named candidates from either menu.
 	 *
-	 * The AudioComponent actions and modifiers use this struct as well.
+	 * The Sound actions and modifiers use this struct as well.
 	 */
 	USTRUCT(BlueprintType)
 	struct FGeneratorSourceParameterStore

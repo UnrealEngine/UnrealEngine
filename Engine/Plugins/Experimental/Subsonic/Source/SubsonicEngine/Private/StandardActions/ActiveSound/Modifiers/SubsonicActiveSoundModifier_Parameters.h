@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "StandardActions/AudioComponent/SubsonicAudioComponentModifierBase.h"
+#include "StandardActions/ActiveSound/SubsonicActiveSoundModifierBase.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
 
-#include "SubsonicAudioComponentModifier_Parameters.generated.h"
+#include "SubsonicActiveSoundModifier_Parameters.generated.h"
 
 
 // Forward Declarations
@@ -16,14 +16,14 @@ namespace UE::Subsonic
 	// Modify parameters on the given sound.  If the sound provided is different than the currently executing
 	// sound, sets the sound to the provided sound and caches provided default parameters for the next playback.
 	USTRUCT(MinimalAPI, DisplayName = "Set Parameters")
-	struct FSubsonicEventAction_AudioComponentModifier_SetParameters : public FSubsonicEventAction_AudioComponentModifierBase
+	struct FSubsonicEventAction_ActiveSoundModifier_SetParameters : public FSubsonicEventAction_ActiveSoundModifierBase
 	{
 		GENERATED_BODY()
 
 	public:
-		virtual ~FSubsonicEventAction_AudioComponentModifier_SetParameters() = default;
+		virtual ~FSubsonicEventAction_ActiveSoundModifier_SetParameters() = default;
 
-		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FAudioComponentModifierContext& InContext) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FActiveSoundModifierContext& InContext) const override;
 
 		// If true, resets parameters not provided. If false, leaves unlisted parameters as set prior to action execution.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
@@ -37,7 +37,7 @@ namespace UE::Subsonic
 	// Modify parameters on the given sound.  If the sound provided is different than the currently executing
 	// sound, sets the sound to the provided sound and caches provided default parameters for the next playback.
 	USTRUCT(MinimalAPI, DisplayName = "Set Parameters")
-	struct FSubsonicEventAction_AudioComponentSetParameters : public FSubsonicEventAction_AudioComponentModifierActionBase
+	struct FSubsonicEventAction_ActiveSoundSetParameters : public FSubsonicEventAction_ActiveSoundModifierActionBase
 	{
 		GENERATED_BODY()
 
@@ -46,9 +46,9 @@ namespace UE::Subsonic
 		virtual FText GetHeaderFormat() const override;
 #endif // WITH_EDITOR
 
-		virtual const FSubsonicEventAction_AudioComponentModifierBase* GetModifier() const override { return &Modifier; }
+		virtual const FSubsonicEventAction_ActiveSoundModifierBase* GetModifier() const override { return &Modifier; }
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (ShowOnlyInnerProperties))
-		FSubsonicEventAction_AudioComponentModifier_SetParameters Modifier;
+		FSubsonicEventAction_ActiveSoundModifier_SetParameters Modifier;
 	};
 } // namespace UE::Subsonic

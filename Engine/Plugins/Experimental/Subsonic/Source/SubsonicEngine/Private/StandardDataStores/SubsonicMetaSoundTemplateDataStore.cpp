@@ -5,8 +5,8 @@
 #include "Components/AudioComponent.h"
 #include "MetasoundBuilderSubsystem.h"
 #include "MetasoundSource.h"
-#include "StandardActions/AudioComponent/SubsonicAudioComponentModifierBase.h"
-#include "StandardActions/AudioComponent/SubsonicAudioComponentParameterUtils.h"
+#include "StandardActions/ActiveSound/SubsonicActiveSoundModifierBase.h"
+#include "StandardActions/ActiveSound/SubsonicActiveSoundParameterUtils.h"
 #include "StandardActions/MetaSoundTemplate/SubsonicAction_MetaSoundTemplate.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
@@ -68,7 +68,7 @@ namespace UE::Subsonic
 
 	void USubsonicMetaSoundTemplateDataStore::Play(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const FSubsonicEventAction_MetaSoundTemplatePlay& InAction, const FGeneratorSourceParameterStore& InParameters)
 	{
-		using namespace AudioComponentPrivate;
+		using namespace ActiveSoundPrivate;
 
 		// With no handle the action addresses nothing: NAME_None would key one component that every such action shares.
 		// Checked before building the template instance, which the data store keeps.
@@ -90,7 +90,7 @@ namespace UE::Subsonic
 			Instance->Builder->SetTemplate(InAction.Template);
 		}
 
-		UAudioComponent* AudioComponent = AccessComponent(InExecutor, ESubsonicAudioComponentAccess::Add, ComponentName);
+		UAudioComponent* AudioComponent = AccessComponent(InExecutor, ESubsonicActiveSoundAccess::Add, ComponentName);
 		if (!AudioComponent)
 		{
 			return;
@@ -111,7 +111,7 @@ namespace UE::Subsonic
 #if WITH_EDITOR
 	void USubsonicMetaSoundTemplateDataStore::UpdatePlayingSounds(const Core::FActionHandle& InHandle, const FSubsonicEventAction_MetaSoundTemplatePlay& InAction)
 	{
-		using namespace AudioComponentPrivate;
+		using namespace ActiveSoundPrivate;
 
 		for (TPair<Core::FExecutorScopeKey, TMap<Core::FActionHandle, FMetaSoundTemplateInstance>>& ExecutorInstances : Instances)
 		{

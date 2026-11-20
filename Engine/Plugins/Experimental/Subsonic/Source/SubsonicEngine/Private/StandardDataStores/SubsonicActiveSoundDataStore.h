@@ -11,7 +11,7 @@
 #include "Subsystems/AudioEngineSubsystem.h"
 #include "Templates/SharedPointer.h"
 
-#include "SubsonicAudioComponentDataStore.generated.h"
+#include "SubsonicActiveSoundDataStore.generated.h"
 
 #define UE_API SUBSONICENGINE_API
 
@@ -19,16 +19,16 @@
 // Forward Declarations
 namespace UE::Subsonic
 {
-	namespace AudioComponentDataStorePrivate
+	namespace ActiveSoundDataStorePrivate
 	{
 		class FDataStoreImpl;
-	} // namespace AudioComponentDataStorePrivate
+	} // namespace ActiveSoundDataStorePrivate
 
 	/**
-	 * Subsonic data store managing AudioComponent instances, events, and related data.
+	 * Subsonic data store managing the UAudioComponents the Sound actions and MetaSound Template actions play on.
 	 */
 	UCLASS(MinimalAPI)
-	class USubsonicAudioComponentDataStore final : public USubsonicDataStoreBase
+	class USubsonicActiveSoundDataStore final : public USubsonicDataStoreBase
 	{
 		GENERATED_BODY()
 
@@ -50,7 +50,7 @@ namespace UE::Subsonic
 		UE_INTERNAL void RemoveComponent(const Core::FExecutorScopeKey& InKey, FName Name);
 
 	private:
-		TSharedPtr<AudioComponentDataStorePrivate::FDataStoreImpl> Impl;
+		TSharedPtr<ActiveSoundDataStorePrivate::FDataStoreImpl> Impl;
 	};
 } // namespace UE::Subsonic
 

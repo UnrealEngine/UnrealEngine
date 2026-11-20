@@ -16,7 +16,7 @@ namespace UE::Subsonic::Editor::Test
 {
 	namespace SelectActionMenuTestPrivate
 	{
-		const FString AudioComponentCategory = TEXT("Audio Component (Legacy)");
+		const FString SoundCategory = TEXT("Sound");
 		const FString EventCategory = TEXT("Event");
 		const FString GeneratorSourceCategory = TEXT("Generator Source");
 		const FString ModulationCategory = TEXT("Modulation");
@@ -36,10 +36,10 @@ namespace UE::Subsonic::Editor::Test
 			using namespace SelectActionMenuTestPrivate;
 
 			// The one-modifier shells name no Category of their own; their abstract base names it.
-			const UScriptStruct* SetSound = FindEngineAction(TEXT("SubsonicEventAction_AudioComponentSetSound"));
+			const UScriptStruct* SetSound = FindEngineAction(TEXT("SubsonicEventAction_ActiveSoundSetSound"));
 			ASSERT_THAT(IsNotNull(SetSound));
 			ASSERT_THAT(IsFalse(SetSound->HasMetaData(TEXT("Category"))));
-			ASSERT_THAT(AreEqual(SelectActionMenu::GetCategory(*SetSound), AudioComponentCategory));
+			ASSERT_THAT(AreEqual(SelectActionMenu::GetCategory(*SetSound), SoundCategory));
 
 			ASSERT_THAT(AreEqual(SelectActionMenu::GetCategory(*FSubsonicEventAction_GeneratorSourcePlay::StaticStruct()), GeneratorSourceCategory));
 			ASSERT_THAT(AreEqual(SelectActionMenu::GetCategory(*FSubsonicEventAction_ControlBusMixActivate::StaticStruct()), ModulationCategory));
@@ -47,9 +47,9 @@ namespace UE::Subsonic::Editor::Test
 
 			const UScriptStruct* PlayTemplate = FindEngineAction(TEXT("SubsonicEventAction_MetaSoundTemplatePlay"));
 			ASSERT_THAT(IsNotNull(PlayTemplate));
-			ASSERT_THAT(AreEqual(SelectActionMenu::GetCategory(*PlayTemplate), AudioComponentCategory));
+			ASSERT_THAT(AreEqual(SelectActionMenu::GetCategory(*PlayTemplate), SoundCategory));
 
-			const UScriptStruct* SetModulationRouting = FindEngineAction(TEXT("SubsonicEventAction_AudioComponentSetModulationRouting"));
+			const UScriptStruct* SetModulationRouting = FindEngineAction(TEXT("SubsonicEventAction_ActiveSoundSetModulationRouting"));
 			ASSERT_THAT(IsNotNull(SetModulationRouting));
 			ASSERT_THAT(AreEqual(SelectActionMenu::GetCategory(*SetModulationRouting), ModulationCategory));
 		}
@@ -77,7 +77,7 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsFalse(HiddenAction->HasMetaData(TEXT("Abstract"))));
 			ASSERT_THAT(IsFalse(SelectActionMenu::IsListed(*HiddenAction)));
 
-			const UScriptStruct* ModifierActionBase = FindEngineAction(TEXT("SubsonicEventAction_AudioComponentModifierActionBase"));
+			const UScriptStruct* ModifierActionBase = FindEngineAction(TEXT("SubsonicEventAction_ActiveSoundModifierActionBase"));
 			ASSERT_THAT(IsNotNull(ModifierActionBase));
 			ASSERT_THAT(IsFalse(SelectActionMenu::IsListed(*ModifierActionBase)));
 
@@ -103,7 +103,7 @@ namespace UE::Subsonic::Editor::Test
 
 				++NumListed;
 				const FString Category = SelectActionMenu::GetCategory(ActionStruct);
-				if (Category != AudioComponentCategory && Category != EventCategory && Category != GeneratorSourceCategory && Category != ModulationCategory)
+				if (Category != SoundCategory && Category != EventCategory && Category != GeneratorSourceCategory && Category != ModulationCategory)
 				{
 					Ungrouped.Add(ActionStruct.GetName());
 				}

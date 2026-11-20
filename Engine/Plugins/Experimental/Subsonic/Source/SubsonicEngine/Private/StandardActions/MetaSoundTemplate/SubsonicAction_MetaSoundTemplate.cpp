@@ -13,7 +13,7 @@
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundSource.h"
 #include "MetasoundTrigger.h"
-#include "StandardActions/AudioComponent/SubsonicAudioComponentModifierBase.h"
+#include "StandardActions/ActiveSound/SubsonicActiveSoundModifierBase.h"
 #include "StandardDataStores/SubsonicMetaSoundTemplateDataStore.h"
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicCoreLog.h"
@@ -300,7 +300,7 @@ namespace UE::Subsonic
 			return;
 		}
 
-		if (UAudioComponent* AudioComponent = AudioComponentPrivate::FindComponent(Core::FExecutorScopeKey(InExecutor), HandleName))
+		if (UAudioComponent* AudioComponent = ActiveSoundPrivate::FindComponent(Core::FExecutorScopeKey(InExecutor), HandleName))
 		{
 			AudioComponent->Stop();
 		}

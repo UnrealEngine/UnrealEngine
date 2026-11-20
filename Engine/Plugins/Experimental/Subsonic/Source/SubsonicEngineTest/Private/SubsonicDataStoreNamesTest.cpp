@@ -304,7 +304,7 @@ namespace UE::Subsonic::Test
 				}
 			}
 
-			for (const UScriptStruct* HandleType : { FGeneratorSourceHandle::StaticStruct(), FAudioComponentHandle::StaticStruct(), FControlBusMixHandle::StaticStruct() })
+			for (const UScriptStruct* HandleType : { FGeneratorSourceHandle::StaticStruct(), FActiveSoundHandle::StaticStruct(), FControlBusMixHandle::StaticStruct() })
 			{
 				ASSERT_THAT(AreEqual(1, NumStoresByType.FindRef(HandleType), HandleType->GetName()));
 			}
@@ -480,11 +480,11 @@ namespace UE::Subsonic::Test
 			DiamondChild->GetMutableDefinition().AddReferencedCollection(TScriptInterface<Core::ISubsonicEventCollectionCore>(Right));
 			ASSERT_THAT(IsTrue(Validate(*DiamondChild, "InheritanceSignature").IsEmpty()));
 
-			// Two parents declaring it as an Audio Component, after one declaring it as a Generator Source.
+			// Two parents declaring it as a Sound, after one declaring it as a Source.
 			USubsonicEventCollection* ComponentParent = MakeCollection();
-			AddHandleParameter(*ComponentParent, "Music", FAudioComponentHandle::StaticStruct());
+			AddHandleParameter(*ComponentParent, "Music", FActiveSoundHandle::StaticStruct());
 			USubsonicEventCollection* OtherComponentParent = MakeCollection();
-			AddHandleParameter(*OtherComponentParent, "Music", FAudioComponentHandle::StaticStruct());
+			AddHandleParameter(*OtherComponentParent, "Music", FActiveSoundHandle::StaticStruct());
 			USubsonicEventCollection* ChildOfThree = MakeChild(*Parent);
 			ChildOfThree->GetMutableDefinition().AddReferencedCollection(TScriptInterface<Core::ISubsonicEventCollectionCore>(ComponentParent));
 			ChildOfThree->GetMutableDefinition().AddReferencedCollection(TScriptInterface<Core::ISubsonicEventCollectionCore>(OtherComponentParent));

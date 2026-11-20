@@ -47,7 +47,7 @@ namespace UE::Subsonic
 
 	/**
 	 * Owns the transient MetaSounds of the Play MetaSound Template actions on one audio device, one per action and executor.
-	 * They are built when the executor registers. The audio components they play on belong to USubsonicAudioComponentDataStore.
+	 * They are built when the executor registers. The audio components they play on belong to USubsonicActiveSoundDataStore.
 	 * Building costs a generation hitch on executor load. The plan is to cache each template's resulting graph on the Subsonic asset.
 	 */
 	UCLASS()

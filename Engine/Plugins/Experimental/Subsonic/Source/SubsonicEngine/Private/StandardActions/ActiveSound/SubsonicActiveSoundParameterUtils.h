@@ -10,7 +10,7 @@ namespace UE::Subsonic
 {
 	struct FGeneratorSourceParameterStore;
 
-	namespace AudioComponentPrivate
+	namespace ActiveSoundPrivate
 	{
 		// Applies a generator-source parameter store to AudioComponent, routing each entry to the
 		// Sound's exposed inputs or to the matching native control. If set to true, bResetParameters
@@ -20,5 +20,5 @@ namespace UE::Subsonic
 
 		// Restores the native controls that built-in Default parameters drive (volume, pitch, LPF/HPF) to their neutral defaults.
 		void ResetBuiltInDefaults(UAudioComponent& AudioComponent);
-	} // namespace AudioComponentPrivate
+	} // namespace ActiveSoundPrivate
 } // namespace UE::Subsonic

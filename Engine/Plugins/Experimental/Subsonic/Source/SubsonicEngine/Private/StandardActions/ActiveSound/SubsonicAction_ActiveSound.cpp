@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SubsonicAction_AudioComponent.h"
+#include "SubsonicAction_ActiveSound.h"
 
 #include "Components/AudioComponent.h"
 #include "Internationalization/Internationalization.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundWave.h"
-#include "StandardActions/AudioComponent/SubsonicAudioComponentParameterUtils.h"
-#include "SubsonicAudioComponentModifierBase.h"
+#include "StandardActions/ActiveSound/SubsonicActiveSoundParameterUtils.h"
+#include "SubsonicActiveSoundModifierBase.h"
 #include "SubsonicExecutor.h"
 #include "SubsonicHandles.h"
 #include "SubsonicValidation.h"
@@ -21,25 +21,25 @@
 
 namespace UE::Subsonic
 {
-	void FSubsonicEventAction_AudioComponentModify::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
+	void FSubsonicEventAction_ActiveSoundModify::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
 		// With no handle the action addresses nothing: NAME_None would key one component that every such action shares.
-		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentModify, Handle);
+		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_ActiveSoundModify, Handle);
 		const FName HandleName = GetAudioHandleName(HandlePath);
 		if (HandleName.IsNone())
 		{
 			return;
 		}
 
-		if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(InExecutor, Access, HandleName))
+		if (UAudioComponent* AudioComponent = ActiveSoundPrivate::AccessComponent(InExecutor, Access, HandleName))
 		{
-			static const FString ModifiersName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentModify, Modifiers).ToString();
+			static const FString ModifiersName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_ActiveSoundModify, Modifiers).ToString();
 			for (int32 Index = 0; Index < Modifiers.Num(); ++Index)
 			{
-				if (const FSubsonicEventAction_AudioComponentModifierBase* ModPtr = Modifiers[Index].GetPtr())
+				if (const FSubsonicEventAction_ActiveSoundModifierBase* ModPtr = Modifiers[Index].GetPtr())
 				{
 					const FName IndexedPrefix(*FString::Printf(TEXT("%s[%d]"), *ModifiersName, Index));
-					const FAudioComponentModifierContext ModifierContext(*this, IndexedPrefix, InContext);
+					const FActiveSoundModifierContext ModifierContext(*this, IndexedPrefix, InContext);
 					ModPtr->Execute(InExecutor, *AudioComponent, ModifierContext);
 				}
 			}
@@ -47,7 +47,7 @@ namespace UE::Subsonic
 	}
 
 #if WITH_EDITOR
-	FText FSubsonicEventAction_AudioComponentModify::GetDisplayInfo() const
+	FText FSubsonicEventAction_ActiveSoundModify::GetDisplayInfo() const
 	{
 		if (Modifiers.IsEmpty())
 		{
@@ -58,7 +58,7 @@ namespace UE::Subsonic
 		{
 			if (Modifiers.Num() > 1)
 			{
-				return FText::Format(LOCTEXT("AudioComponentModifierListDisplaySinglePlusInfo_Format", "'{0}' and {1} more"),
+				return FText::Format(LOCTEXT("ActiveSoundModifierListDisplaySinglePlusInfo_Format", "'{0}' and {1} more"),
 					ModifierStruct->GetDisplayNameText(),
 					FText::AsNumber(Modifiers.Num() - 1));
 			}
@@ -66,10 +66,10 @@ namespace UE::Subsonic
 			return ModifierStruct->GetDisplayNameText();
 		}
 
-		return FText::Format(LOCTEXT("AudioComponentModifierListDisplayInfoNum_Format", "{0} modifiers"), FText::AsNumber(Modifiers.Num()));
+		return FText::Format(LOCTEXT("ActiveSoundModifierListDisplayInfoNum_Format", "{0} modifiers"), FText::AsNumber(Modifiers.Num()));
 	}
 
-	const FSlateBrush* FSubsonicEventAction_AudioComponentModify::GetEditorIcon() const
+	const FSlateBrush* FSubsonicEventAction_ActiveSoundModify::GetEditorIcon() const
 	{
 		const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
 		if (ensureMsgf(SubsonicStyle, TEXT("Missing slate style 'SubsonicStyle'")))
@@ -80,7 +80,7 @@ namespace UE::Subsonic
 		return FSubsonicEventActionBase::GetEditorIcon();
 	}
 
-	const FSlateBrush* FSubsonicEventAction_AudioComponentPlay::GetEditorIcon() const
+	const FSlateBrush* FSubsonicEventAction_ActiveSoundPlay::GetEditorIcon() const
 	{
 		const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
 		if (ensureMsgf(SubsonicStyle, TEXT("Missing slate style 'SubsonicStyle'")))
@@ -91,25 +91,25 @@ namespace UE::Subsonic
 		return FSubsonicEventActionBase::GetEditorIcon();
 	}
 
-	FText FSubsonicEventAction_AudioComponentPlay::GetHeaderFormat() const
+	FText FSubsonicEventAction_ActiveSoundPlay::GetHeaderFormat() const
 	{
-		return LOCTEXT("AudioComponentPlayHeader", "{Type} {Handle} with {Context.Sound}");
+		return LOCTEXT("ActiveSoundPlayHeader", "{Type} {Handle} with {Context.Sound}");
 	}
 
-	void FSubsonicEventAction_AudioComponentPlay::IsDataValid(const Core::FSubsonicEventCollectionDefinition& /*Definition*/, const Core::FSubsonicEvent& /*OwningEvent*/, int32 /*ActionIndex*/, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
+	void FSubsonicEventAction_ActiveSoundPlay::IsDataValid(const Core::FSubsonicEventCollectionDefinition& /*Definition*/, const Core::FSubsonicEvent& /*OwningEvent*/, int32 /*ActionIndex*/, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
 	{
 		if (Context.Sound == nullptr)
 		{
 			OutValidationContext.Add(Core::Validation::FSubsonicDataValidationContext
 				{
 					.Severity = Core::Validation::ESeverity::Warning,
-					.Message = NSLOCTEXT("SubsonicEngine", "AudioComponentPlay_NoSound", "Play Sound action has no 'Sound' assigned; it will not produce audio."),
+					.Message = NSLOCTEXT("SubsonicEngine", "ActiveSoundPlay_NoSound", "Play Sound action has no 'Sound' assigned; it will not produce audio."),
 					.ProducerId = "ActionConfig"
 				});
 		}
 	}
 
-	void FSubsonicEventAction_AudioComponentPlay::OnPostLoad()
+	void FSubsonicEventAction_ActiveSoundPlay::OnPostLoad()
 	{
 		if (Context.Sound)
 		{
@@ -120,7 +120,7 @@ namespace UE::Subsonic
 		Context.RemoveStaleParameters();
 	}
 
-	bool FSubsonicEventAction_AudioComponentPlay::OnPostEditChange(const Core::FActionHandle& /*InHandle*/, bool bInIsInteractive, UObject* /*InOuter*/)
+	bool FSubsonicEventAction_ActiveSoundPlay::OnPostEditChange(const Core::FActionHandle& /*InHandle*/, bool bInIsInteractive, UObject* /*InOuter*/)
 	{
 		// A drag step changes no Sound.
 		if (bInIsInteractive)
@@ -141,28 +141,28 @@ namespace UE::Subsonic
 
 #endif // WITH_EDITOR
 
-	void FSubsonicEventAction_AudioComponentPlay::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
+	void FSubsonicEventAction_ActiveSoundPlay::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
 		using namespace UE::Subsonic::Core;
 
 		static const FName SoundPropName = BindingUtils::MakePathName(
 		{
-			GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentPlay, Context),
+			GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_ActiveSoundPlay, Context),
 			GET_MEMBER_NAME_CHECKED(FGeneratorSourceContext, Sound)
 		});
 		static const FName SourceParamsName = BindingUtils::MakePathName(
 		{
-			GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentPlay, Context),
+			GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_ActiveSoundPlay, Context),
 			GET_MEMBER_NAME_CHECKED(FGeneratorSourceContext, SourceParameters)
 		});
-		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentPlay, Handle);
+		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_ActiveSoundPlay, Handle);
 		const FName HandleName = GetAudioHandleName(HandlePath);
 		if (HandleName.IsNone())
 		{
 			return;
 		}
 
-		if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(InExecutor, Access, HandleName))
+		if (UAudioComponent* AudioComponent = ActiveSoundPrivate::AccessComponent(InExecutor, Access, HandleName))
 		{
 			const TObjectPtr<USoundWave>* ResolvedSound = GetParameter<TObjectPtr<USoundWave>>(InContext, SoundPropName);
 			if (ResolvedSound && *ResolvedSound)
@@ -170,16 +170,16 @@ namespace UE::Subsonic
 				const FGeneratorSourceParameterStore Store = ResolveParameter<FGeneratorSourceParameterStore>(InContext, SourceParamsName);
 
 				AudioComponent->SetSound(*ResolvedSound);
-				AudioComponentPrivate::ResetBuiltInDefaults(*AudioComponent);
-				AudioComponentPrivate::ApplyParametersToComponent(*AudioComponent, Store, bResetParameters);
+				ActiveSoundPrivate::ResetBuiltInDefaults(*AudioComponent);
+				ActiveSoundPrivate::ApplyParametersToComponent(*AudioComponent, Store, bResetParameters);
 				AudioComponent->Play();
 			}
 		}
 	}
 
-	void FSubsonicEventAction_AudioComponentStop::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
+	void FSubsonicEventAction_ActiveSoundStop::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
-		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentStop, Handle);
+		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_ActiveSoundStop, Handle);
 		const FName HandleName = GetAudioHandleName(HandlePath);
 		if (HandleName.IsNone())
 		{
@@ -187,14 +187,14 @@ namespace UE::Subsonic
 		}
 
 		const Core::FExecutorScopeKey ScopeKey(InExecutor);
-		if (UAudioComponent* AudioComponent = AudioComponentPrivate::FindComponent(ScopeKey, HandleName))
+		if (UAudioComponent* AudioComponent = ActiveSoundPrivate::FindComponent(ScopeKey, HandleName))
 		{
 			AudioComponent->Stop();
 		}
 	}
 
 #if WITH_EDITOR
-	const FSlateBrush* FSubsonicEventAction_AudioComponentStop::GetEditorIcon() const
+	const FSlateBrush* FSubsonicEventAction_ActiveSoundStop::GetEditorIcon() const
 	{
 		const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
 		if (ensureMsgf(SubsonicStyle, TEXT("Missing slate style 'SubsonicStyle'")))

@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "SubsonicAudioComponentModifierBase.h"
+#include "SubsonicActiveSoundModifierBase.h"
 #include "StructUtils/InstancedStruct.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicExecutor.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
 
-#include "SubsonicAction_AudioComponent.generated.h"
+#include "SubsonicAction_ActiveSound.generated.h"
 
 
 // Forward Declarations
@@ -16,13 +16,13 @@ class UAudioComponent;
 
 namespace UE::Subsonic
 {
-	USTRUCT(MinimalAPI, DisplayName = "Modify AudioComponent", meta = (Category = "Audio Component (Legacy)"))
-	struct FSubsonicEventAction_AudioComponentModify : public Core::FSubsonicEventActionBase
+	USTRUCT(MinimalAPI, DisplayName = "Modify Sound", meta = (Category = "Sound"))
+	struct FSubsonicEventAction_ActiveSoundModify : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()
 
 	public:
-		virtual ~FSubsonicEventAction_AudioComponentModify() = default;
+		virtual ~FSubsonicEventAction_ActiveSoundModify() = default;
 
 		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const override;
 
@@ -31,23 +31,23 @@ namespace UE::Subsonic
 		virtual const FSlateBrush* GetEditorIcon() const override;
 #endif // WITH_EDITOR
 
-		// The audio component this modifies.
+		// The sound this modifies.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
-		FAudioComponentHandle Handle;
+		FActiveSoundHandle Handle;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
-		ESubsonicAudioComponentAccess Access = ESubsonicAudioComponentAccess::FindOrAdd;
+		ESubsonicActiveSoundAccess Access = ESubsonicActiveSoundAccess::FindOrAdd;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
-		TArray<TInstancedStruct<FSubsonicEventAction_AudioComponentModifierBase>> Modifiers;
+		TArray<TInstancedStruct<FSubsonicEventAction_ActiveSoundModifierBase>> Modifiers;
 	};
 
-	USTRUCT(MinimalAPI, DisplayName = "Play AudioComponent", meta = (Category = "Audio Component (Legacy)"))
-	struct FSubsonicEventAction_AudioComponentPlay : public Core::FSubsonicEventActionBase
+	USTRUCT(MinimalAPI, DisplayName = "Play Sound", meta = (Category = "Sound"))
+	struct FSubsonicEventAction_ActiveSoundPlay : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()
 
-		virtual ~FSubsonicEventAction_AudioComponentPlay() = default;
+		virtual ~FSubsonicEventAction_ActiveSoundPlay() = default;
 
 #if WITH_EDITOR
 		virtual const FSlateBrush* GetEditorIcon() const override;
@@ -63,12 +63,12 @@ namespace UE::Subsonic
 		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const override;
 
 	public:
-		// The audio component this plays on.
+		// The sound this plays.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
-		FAudioComponentHandle Handle;
+		FActiveSoundHandle Handle;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
-		ESubsonicAudioComponentAccess Access = ESubsonicAudioComponentAccess::FindOrAdd;
+		ESubsonicActiveSoundAccess Access = ESubsonicActiveSoundAccess::FindOrAdd;
 
 		// If true, resets parameters not provided. If false, leaves unlisted parameters as set prior to action execution.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
@@ -79,12 +79,12 @@ namespace UE::Subsonic
 		FGeneratorSourceContext Context;
 	};
 
-	USTRUCT(MinimalAPI, DisplayName = "Stop AudioComponent", meta = (Category = "Audio Component (Legacy)"))
-	struct FSubsonicEventAction_AudioComponentStop : public Core::FSubsonicEventActionBase
+	USTRUCT(MinimalAPI, DisplayName = "Stop Sound", meta = (Category = "Sound"))
+	struct FSubsonicEventAction_ActiveSoundStop : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()
 
-		virtual ~FSubsonicEventAction_AudioComponentStop() = default;
+		virtual ~FSubsonicEventAction_ActiveSoundStop() = default;
 
 		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const override;
 
@@ -92,8 +92,8 @@ namespace UE::Subsonic
 		virtual const FSlateBrush* GetEditorIcon() const override;
 #endif // WITH_EDITOR
 
-		// The audio component this stops.
+		// The sound this stops.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
-		FAudioComponentHandle Handle;
+		FActiveSoundHandle Handle;
 	};
 } // namespace UE::Subsonic

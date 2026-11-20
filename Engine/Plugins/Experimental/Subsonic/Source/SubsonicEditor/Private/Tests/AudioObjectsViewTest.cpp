@@ -213,7 +213,7 @@ namespace UE::Subsonic::Editor::Test
 		{
 			using namespace AudioObjectsViewTestPrivate;
 
-			const UScriptStruct* PlayComponent = FindEngineAction(TEXT("SubsonicEventAction_AudioComponentPlay"));
+			const UScriptStruct* PlayComponent = FindEngineAction(TEXT("SubsonicEventAction_ActiveSoundPlay"));
 			ASSERT_THAT(IsNotNull(PlayComponent));
 
 			// Named out of order, with Wind used by an action in each of two events.
@@ -223,10 +223,10 @@ namespace UE::Subsonic::Editor::Test
 			AddActionNaming(*Collection, "Play", *PlayComponent, "Music");
 			Collection->GetMutableDefinition().SyncAudioHandles();
 
-			// Audio Component comes before Generator Source.
+			// Sound comes before Source.
 			const TArray<FAudioObjectGroup> Groups = CollectAudioObjects(*Collection);
 			ASSERT_THAT(AreEqual(2, Groups.Num()));
-			ASSERT_THAT(IsTrue(Groups[0].HandleType == FAudioComponentHandle::StaticStruct()));
+			ASSERT_THAT(IsTrue(Groups[0].HandleType == FActiveSoundHandle::StaticStruct()));
 			ASSERT_THAT(AreEqual(1, Groups[0].AudioObjects.Num()));
 			ASSERT_THAT(IsTrue(Groups[0].AudioObjects[0].Name == "Music"));
 

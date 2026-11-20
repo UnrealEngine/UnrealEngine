@@ -23,12 +23,14 @@ namespace UE::Subsonic::Core
 	struct FSubsonicEventActionBase;
 
 	/**
-	 * An audio handle: an object a data store holds, such as one of its generator sources or audio components, as a
+	 * An audio handle: an object a data store holds, such as one of its generator sources or sounds, as a
 	 * collection declares it. The editor calls handles audio objects. A data store that holds such objects declares a
 	 * child of this struct, its handle type, with the DisplayName the editor shows for it, and returns it from
 	 * ISubsonicDataStoreInterface::GetAudioHandleType. The child's DefaultName metadata, such as "Source", is the name
-	 * the editor suggests, numbered (Source_01), while a collection has no handle of the type. The child adds no members:
-	 * the editor copies a handle's value, as when renaming it, as this struct.
+	 * the editor suggests, numbered (Source_01), while a collection has no handle of the type. Its PluralName metadata,
+	 * such as "Sources", names the Variables tab category that lists the type's handles; without it the category takes
+	 * the DisplayName. It is read as localizable text in the UObjectPluralNames namespace, keyed by the type's path. The child adds no members: the editor copies a handle's value, as when renaming it, as this
+	 * struct.
 	 *
 	 * A handle is a collection parameter whose type is the handle type, so events, loose parameters and handles share
 	 * one namespace. Its entry is always Public, so it survives the cook, and it never shows among the Variables tab's

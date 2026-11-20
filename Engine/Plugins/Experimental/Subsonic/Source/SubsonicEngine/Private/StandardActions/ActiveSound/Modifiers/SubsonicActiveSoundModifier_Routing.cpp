@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SubsonicAudioComponentModifier_Routing.h"
+#include "SubsonicActiveSoundModifier_Routing.h"
 
 #include "Algo/Transform.h"
 #include "Components/AudioComponent.h"
@@ -17,9 +17,9 @@
 
 namespace UE::Subsonic
 {
-	void FSubsonicEventAction_AudioComponentModifier_SetAttenuation::Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FAudioComponentModifierContext& InContext) const
+	void FSubsonicEventAction_ActiveSoundModifier_SetAttenuation::Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FActiveSoundModifierContext& InContext) const
 	{
-		static const FName AttenuationPropName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentModifier_SetAttenuation, Attenuation);
+		static const FName AttenuationPropName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_ActiveSoundModifier_SetAttenuation, Attenuation);
 
 		const TObjectPtr<USoundAttenuation>* ResolvedAttenuation = GetParameter<TObjectPtr<USoundAttenuation>>(InContext, AttenuationPropName, StaticStruct());
 		if (!ResolvedAttenuation)
@@ -55,12 +55,12 @@ namespace UE::Subsonic
 		AudioComponent.SetAttenuationSettings(*ResolvedAttenuation);
 	}
 
-	void FSubsonicEventAction_AudioComponentModifier_SetConcurrency::Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FAudioComponentModifierContext& InContext) const
+	void FSubsonicEventAction_ActiveSoundModifier_SetConcurrency::Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FActiveSoundModifierContext& InContext) const
 	{
 		AudioComponent.ConcurrencySet = Concurrency;
 	}
 
-	void FSubsonicEventAction_AudioComponentModifier_SetModulationRouting::Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FAudioComponentModifierContext& InContext) const
+	void FSubsonicEventAction_ActiveSoundModifier_SetModulationRouting::Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FActiveSoundModifierContext& InContext) const
 	{
 		TSet<USoundModulatorBase*> ModulatorSet;
 		Algo::Transform(Modulators, ModulatorSet, [](const TObjectPtr<USoundModulatorBase>& Modulator) { return Modulator.Get(); });
@@ -68,7 +68,7 @@ namespace UE::Subsonic
 	}
 
 #if WITH_EDITOR
-	const FSlateBrush* FSubsonicEventAction_AudioComponentSetAttenuation::GetEditorIcon() const
+	const FSlateBrush* FSubsonicEventAction_ActiveSoundSetAttenuation::GetEditorIcon() const
 	{
 		if (const FSlateBrush* AttenuationIcon = FSlateIconFinder::FindIconBrushForClass(USoundAttenuation::StaticClass()))
 		{
@@ -78,12 +78,12 @@ namespace UE::Subsonic
 		return Super::GetEditorIcon();
 	}
 
-	FText FSubsonicEventAction_AudioComponentSetAttenuation::GetHeaderFormat() const
+	FText FSubsonicEventAction_ActiveSoundSetAttenuation::GetHeaderFormat() const
 	{
-		return NSLOCTEXT("SubsonicEngine", "AudioComponentSetAttenuation_Header", "{Type} of {Handle} to {Modifier.Attenuation}");
+		return NSLOCTEXT("SubsonicEngine", "ActiveSoundSetAttenuation_Header", "{Type} of {Handle} to {Modifier.Attenuation}");
 	}
 
-	const FSlateBrush* FSubsonicEventAction_AudioComponentSetConcurrency::GetEditorIcon() const
+	const FSlateBrush* FSubsonicEventAction_ActiveSoundSetConcurrency::GetEditorIcon() const
 	{
 		if (const FSlateBrush* ConcurrencyIcon = FSlateIconFinder::FindIconBrushForClass(USoundConcurrency::StaticClass()))
 		{
@@ -93,14 +93,14 @@ namespace UE::Subsonic
 		return Super::GetEditorIcon();
 	}
 
-	FText FSubsonicEventAction_AudioComponentSetConcurrency::GetHeaderFormat() const
+	FText FSubsonicEventAction_ActiveSoundSetConcurrency::GetHeaderFormat() const
 	{
-		return NSLOCTEXT("SubsonicEngine", "AudioComponentSetConcurrency_Header", "{Type} of {Handle} to {Modifier.Concurrency}");
+		return NSLOCTEXT("SubsonicEngine", "ActiveSoundSetConcurrency_Header", "{Type} of {Handle} to {Modifier.Concurrency}");
 	}
 
-	FText FSubsonicEventAction_AudioComponentSetModulationRouting::GetHeaderFormat() const
+	FText FSubsonicEventAction_ActiveSoundSetModulationRouting::GetHeaderFormat() const
 	{
-		return NSLOCTEXT("SubsonicEngine", "AudioComponentSetModulationRouting_Header", "{Type} of {Handle} to {Modifier.Modulators}");
+		return NSLOCTEXT("SubsonicEngine", "ActiveSoundSetModulationRouting_Header", "{Type} of {Handle} to {Modifier.Modulators}");
 	}
 #endif // WITH_EDITOR
 } // namespace UE::Subsonic

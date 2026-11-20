@@ -10,21 +10,21 @@
 namespace UE::Subsonic
 {
 	// A generator source of USubsonicGeneratorSourceDataStore.
-	USTRUCT(MinimalAPI, DisplayName = "Generator Source", meta = (Hidden, DefaultName = "Source"))
+	USTRUCT(MinimalAPI, DisplayName = "Source", meta = (Hidden, DefaultName = "Source", PluralName = "Sources"))
 	struct FGeneratorSourceHandle : public Core::FDataStoreHandle
 	{
 		GENERATED_BODY()
 	};
 
-	// An audio component of USubsonicAudioComponentDataStore, which MetaSound Template actions also play on.
-	USTRUCT(MinimalAPI, DisplayName = "Audio Component", meta = (Hidden, DefaultName = "Component"))
-	struct FAudioComponentHandle : public Core::FDataStoreHandle
+	// A sound of USubsonicActiveSoundDataStore, which MetaSound Template actions also play on.
+	USTRUCT(MinimalAPI, DisplayName = "Sound", meta = (Hidden, DefaultName = "Sound", PluralName = "Sounds"))
+	struct FActiveSoundHandle : public Core::FDataStoreHandle
 	{
 		GENERATED_BODY()
 	};
 
 	// An instanced mix of USubsonicControlBusMixDataStore.
-	USTRUCT(MinimalAPI, DisplayName = "Control Bus Mix", meta = (Hidden, DefaultName = "Mix"))
+	USTRUCT(MinimalAPI, DisplayName = "Control Bus Mix", meta = (Hidden, DefaultName = "Mix", PluralName = "Control Bus Mixes"))
 	struct FControlBusMixHandle : public Core::FDataStoreHandle
 	{
 		GENERATED_BODY()

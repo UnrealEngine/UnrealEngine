@@ -49,7 +49,7 @@ namespace UE::Subsonic
 		}
 
 #if WITH_EDITOR
-		// The faders icon the audio component modifier actions use.
+		// The faders icon the Sound modifier actions use.
 		const FSlateBrush* GetMixIcon()
 		{
 			const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");

@@ -52,7 +52,7 @@ namespace UE::Subsonic::Editor
 				{
 					// Array/set/map element: the element's own FProperty is the container's inner, so the
 					// segment name comes from the parent (container) handle's FArrayProperty. The runtime
-					// authors the identical "<ArrayName>[Index]" form (see FSubsonicEventAction_AudioComponentModify).
+					// authors the identical "<ArrayName>[Index]" form (see FSubsonicEventAction_ActiveSoundModify).
 					const TSharedPtr<IPropertyHandle> ContainerHandle = CurrentHandle->GetParentHandle();
 					const FProperty* ContainerProperty = ContainerHandle.IsValid() ? ContainerHandle->GetProperty() : nullptr;
 					if (!ContainerProperty)

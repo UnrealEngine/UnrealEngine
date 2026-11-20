@@ -6,7 +6,7 @@
 #include "SubsonicEventCollection.h"
 #include "SubsonicExecutor.h"
 
-#include "SubsonicAudioComponentModifierBase.generated.h"
+#include "SubsonicActiveSoundModifierBase.generated.h"
 
 
 // Forward Declarations
@@ -16,7 +16,7 @@ class UAudioComponent;
 namespace UE::Subsonic
 {
 	UENUM()
-	enum class ESubsonicAudioComponentAccess : uint8
+	enum class ESubsonicActiveSoundAccess : uint8
 	{
 		// Adds new component, releasing any existing component matching the given name.
 		// Stops existing component if sound is not one-shot.
@@ -33,10 +33,10 @@ namespace UE::Subsonic
 	// need to walk the owning action's binding map and the executor's parameter stores. Fields
 	// are private so an implementing modifier struct only ever sees the context as a token to
 	// forward into those helpers -- the modifier base accesses the fields via friend.
-	struct FAudioComponentModifierContext
+	struct FActiveSoundModifierContext
 	{
 	public:
-		FAudioComponentModifierContext(
+		FActiveSoundModifierContext(
 			const Core::FSubsonicEventActionBase& InOwnerAction,
 			FName InOwnerPathPrefix,
 			const Core::FExecutorContext& InExecutorContext)
@@ -47,7 +47,7 @@ namespace UE::Subsonic
 		}
 
 	private:
-		friend struct FSubsonicEventAction_AudioComponentModifierBase;
+		friend struct FSubsonicEventAction_ActiveSoundModifierBase;
 
 		const Core::FSubsonicEventActionBase& OwnerAction;
 		FName OwnerPathPrefix;
@@ -84,14 +84,14 @@ namespace UE::Subsonic
 	 * UPROPERTY, so a binding authored on one never applies.
 	 */
 	USTRUCT(MinimalAPI, meta = (Abstract, Hidden))
-	struct FSubsonicEventAction_AudioComponentModifierBase
+	struct FSubsonicEventAction_ActiveSoundModifierBase
 	{
 		GENERATED_BODY()
 
 	public:
-		virtual ~FSubsonicEventAction_AudioComponentModifierBase() = default;
+		virtual ~FSubsonicEventAction_ActiveSoundModifierBase() = default;
 
-		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FAudioComponentModifierContext& InContext) const { }
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FActiveSoundModifierContext& InContext) const { }
 
 	protected:
 		// Resolves a modifier UPROPERTY through the owning action's binding map (if any
@@ -103,7 +103,7 @@ namespace UE::Subsonic
 		// carry their own Bindings map. Ensures and returns nullptr when neither step resolves.
 		template <typename DataType>
 		const DataType* GetParameter(
-			const FAudioComponentModifierContext& InContext,
+			const FActiveSoundModifierContext& InContext,
 			FName PropertyName,
 			const UScriptStruct* InModifierStruct) const
 		{
@@ -154,7 +154,7 @@ namespace UE::Subsonic
 		// that holds bindable sub-fields.
 		template <typename DataType>
 		DataType ResolveParameter(
-			const FAudioComponentModifierContext& InContext,
+			const FActiveSoundModifierContext& InContext,
 			FName PropertyName,
 			const UScriptStruct* InModifierStruct) const
 		{
@@ -222,17 +222,17 @@ namespace UE::Subsonic
 		}
 	};
 
-	// Top-level action that resolves the addressed audio component (Name/Access) and runs
+	// Top-level action that resolves the addressed sound (Name/Access) and runs
 	// a single embedded modifier against it. An operation's parameters and body are therefore
 	// authored once on the modifier and reuseable. Its Category groups every shell in the Add Action
 	// menu, which reads the nearest one up the hierarchy.
-	USTRUCT(MinimalAPI, meta = (Abstract, Hidden, Category = "Audio Component (Legacy)"))
-	struct FSubsonicEventAction_AudioComponentModifierActionBase : public Core::FSubsonicEventActionBase
+	USTRUCT(MinimalAPI, meta = (Abstract, Hidden, Category = "Sound"))
+	struct FSubsonicEventAction_ActiveSoundModifierActionBase : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()
 
 	public:
-		virtual ~FSubsonicEventAction_AudioComponentModifierActionBase() = default;
+		virtual ~FSubsonicEventAction_ActiveSoundModifierActionBase() = default;
 
 		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const override final;
 
@@ -242,24 +242,24 @@ namespace UE::Subsonic
 
 		// Returns the embedded modifier this action forwards to. A concrete action overrides this
 		// to return the address of its "Modifier" member.
-		virtual const FSubsonicEventAction_AudioComponentModifierBase* GetModifier() const { return nullptr; }
+		virtual const FSubsonicEventAction_ActiveSoundModifierBase* GetModifier() const { return nullptr; }
 
-		// The audio component the modifier applies to.
+		// The sound the modifier applies to.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
-		FAudioComponentHandle Handle;
+		FActiveSoundHandle Handle;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
-		ESubsonicAudioComponentAccess Access = ESubsonicAudioComponentAccess::FindOrAdd;
+		ESubsonicActiveSoundAccess Access = ESubsonicActiveSoundAccess::FindOrAdd;
 	};
 
-	namespace AudioComponentPrivate
+	namespace ActiveSoundPrivate
 	{
 		// Resolves the executor's named audio component per the requested access mode, creating
 		// one when the mode permits. Shared by the top-level access actions and the
 		// modifier-action shell.
-		UAudioComponent* AccessComponent(const Core::FSubsonicExecutor& InExecutor, ESubsonicAudioComponentAccess Access, FName Name);
+		UAudioComponent* AccessComponent(const Core::FSubsonicExecutor& InExecutor, ESubsonicActiveSoundAccess Access, FName Name);
 
 		// Finds the executor's named audio component without creating one.
 		UAudioComponent* FindComponent(const Core::FExecutorScopeKey& InKey, FName Name);
-	} // namespace AudioComponentPrivate
+	} // namespace ActiveSoundPrivate
 } // namespace UE::Subsonic

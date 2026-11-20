@@ -10,7 +10,7 @@ namespace UE::Subsonic::Editor
 {
 	// Property-bag schema for Subsonic Collection and Event parameter stores. Constrains the authorable
 	// parameter types to those a Subsonic parameter carries end to end: the MetaSound value types that
-	// also map to an FAudioParameter for AudioComponent actions (Bool, Int32, Float, String, and the
+	// also map to an FAudioParameter for Sound actions (Bool, Int32, Float, String, and the
 	// object/asset classes MetaSound registers or that a registered Subsonic action or modifier declares
 	// as a bindable object property), authored as single values, arrays, or sets. Map containers and
 	// every other type (Byte, Int64, Name, Text, Struct, Interface, Class, etc.) are dropped from the

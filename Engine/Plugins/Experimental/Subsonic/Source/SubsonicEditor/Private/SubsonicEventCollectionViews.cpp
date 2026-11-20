@@ -452,9 +452,10 @@ namespace UE::Subsonic::Editor
 		}
 
 		// What a search of the Variables tab finds an audio object's row by: its name, its handle type and its tags.
-		FText MakeAudioObjectFilterText(const FAudioObject& AudioObject, const FText& TypeName)
+		FText MakeAudioObjectFilterText(const FAudioObject& AudioObject, const FText& TypeName, const FText& CategoryName)
 		{
-			TArray<FText> Words = { FText::FromName(AudioObject.Name), TypeName };
+			// The category's heading too, so a search naming it with an object finds the object's row.
+			TArray<FText> Words = { FText::FromName(AudioObject.Name), TypeName, CategoryName };
 			for (const FName Tag : AudioObject.Tags)
 			{
 				Words.Add(FText::FromName(Tag));
@@ -463,7 +464,7 @@ namespace UE::Subsonic::Editor
 		}
 
 		// Adds, after the Parameters category, a category per handle type the collection has audio objects of, headed by the
-		// type's display name and holding a row per audio object (see SSubsonicAudioObjectRow). Records what the rows show
+		// type's plural name and holding a row per audio object (see SSubsonicAudioObjectRow). Records what the rows show
 		// in View.
 		void AddAudioObjectCategories(IDetailLayoutBuilder& LayoutBuilder, USubsonicCollectionVariablesView& View, const USubsonicEventCollection& Collection)
 		{
@@ -473,8 +474,9 @@ namespace UE::Subsonic::Editor
 			for (const FAudioObjectGroup& Group : View.ShownAudioObjects)
 			{
 				const FText TypeName = AudioHandleTypes::GetDisplayName(Group.HandleType);
+				const FText CategoryName = AudioHandleTypes::GetPluralDisplayName(Group.HandleType);
 				// Keyed by path: two modules can each declare a handle struct of the same name.
-				IDetailCategoryBuilder& CategoryBuilder = LayoutBuilder.EditCategory(FName(*Group.HandleType->GetPathName()), TypeName);
+				IDetailCategoryBuilder& CategoryBuilder = LayoutBuilder.EditCategory(FName(*Group.HandleType->GetPathName()), CategoryName);
 				CategoryBuilder.InitiallyCollapsed(false);
 				CategoryBuilder.SetToolTip(LOCTEXT("AudioObjectsToolTip", "Audio engine handles representing objects processed by the client's audio engine, manipulated by actions"));
 
@@ -503,7 +505,7 @@ namespace UE::Subsonic::Editor
 						});
 
 					// The row spans both columns, so a selected row is tinted from its name to its end.
-					CategoryBuilder.AddCustomRow(MakeAudioObjectFilterText(AudioObject, TypeName))
+					CategoryBuilder.AddCustomRow(MakeAudioObjectFilterText(AudioObject, TypeName, CategoryName))
 					.WholeRowContent()
 					.HAlign(HAlign_Fill)
 					.VAlign(VAlign_Fill)

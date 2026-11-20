@@ -25,16 +25,16 @@ namespace UE::Subsonic::Editor::Test
 	{
 		// Recency keys a handle type by its struct's path; any two keys tell types apart.
 		const FName RecencyKey = "GeneratorSourceHandle";
-		const FName OtherRecencyKey = "AudioComponentHandle";
+		const FName OtherRecencyKey = "ActiveSoundHandle";
 
 		const UScriptStruct& GeneratorSourceType()
 		{
 			return *FGeneratorSourceHandle::StaticStruct();
 		}
 
-		const UScriptStruct& AudioComponentType()
+		const UScriptStruct& ActiveSoundType()
 		{
-			return *FAudioComponentHandle::StaticStruct();
+			return *FActiveSoundHandle::StaticStruct();
 		}
 
 		// Most standard actions are private to SubsonicEngine, so they are found by path.
@@ -129,16 +129,16 @@ namespace UE::Subsonic::Editor::Test
 				ASSERT_THAT(IsTrue(Slots[0].HandleType == &GeneratorSourceType()));
 			}
 
-			// The Audio Component actions, the MetaSound Template actions that play on the same components, and the
+			// The Sound actions, the MetaSound Template actions that play on the same sounds, and the
 			// one-modifier shells, which inherit the member from their abstract base.
-			for (const TCHAR* StructName : { TEXT("SubsonicEventAction_AudioComponentModify"), TEXT("SubsonicEventAction_AudioComponentPlay"), TEXT("SubsonicEventAction_AudioComponentStop"),
-				TEXT("SubsonicEventAction_MetaSoundTemplatePlay"), TEXT("SubsonicEventAction_MetaSoundTemplateStop"), TEXT("SubsonicEventAction_AudioComponentSetSound") })
+			for (const TCHAR* StructName : { TEXT("SubsonicEventAction_ActiveSoundModify"), TEXT("SubsonicEventAction_ActiveSoundPlay"), TEXT("SubsonicEventAction_ActiveSoundStop"),
+				TEXT("SubsonicEventAction_MetaSoundTemplatePlay"), TEXT("SubsonicEventAction_MetaSoundTemplateStop"), TEXT("SubsonicEventAction_ActiveSoundSetSound") })
 			{
 				const UScriptStruct* ComponentStruct = FindEngineAction(StructName);
 				ASSERT_THAT(IsNotNull(ComponentStruct, StructName));
 				const TArray<AudioHandleTypes::FAudioHandleSlot> Slots = AudioHandleTypes::FindAudioHandleSlots(*ComponentStruct);
 				ASSERT_THAT(AreEqual(1, Slots.Num(), StructName));
-				ASSERT_THAT(IsTrue(Slots[0].HandleType == &AudioComponentType(), StructName));
+				ASSERT_THAT(IsTrue(Slots[0].HandleType == &ActiveSoundType(), StructName));
 			}
 
 			for (const UScriptStruct* MixStruct : { FSubsonicEventAction_ControlBusMixActivate::StaticStruct(), FSubsonicEventAction_ControlBusMixDeactivate::StaticStruct() })
@@ -199,7 +199,7 @@ namespace UE::Subsonic::Editor::Test
 		{
 			using namespace AudioHandleTypesTestPrivate;
 
-			const UScriptStruct* PlayComponent = FindEngineAction(TEXT("SubsonicEventAction_AudioComponentPlay"));
+			const UScriptStruct* PlayComponent = FindEngineAction(TEXT("SubsonicEventAction_ActiveSoundPlay"));
 			ASSERT_THAT(IsNotNull(PlayComponent));
 
 			USubsonicEventCollection* Collection = MakeCollection();
@@ -209,7 +209,7 @@ namespace UE::Subsonic::Editor::Test
 
 			const Core::FSubsonicEventCollectionDefinition& Definition = Collection->GetDefinition();
 			ASSERT_THAT(IsTrue(HasExactly(AudioHandleTypes::CollectNames(Definition, GeneratorSourceType()), { "Source" })));
-			ASSERT_THAT(IsTrue(HasExactly(AudioHandleTypes::CollectNames(Definition, AudioComponentType()), { "Component" })));
+			ASSERT_THAT(IsTrue(HasExactly(AudioHandleTypes::CollectNames(Definition, ActiveSoundType()), { "Component" })));
 		}
 
 		TEST_METHOD(ANewNameAddsAnEntryAndABindingInOneUndoableEdit)
@@ -356,7 +356,7 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(ToStop == TArray<FName> { "Footsteps" }));
 
 			// Another type's names do not hold it.
-			const UScriptStruct* PlayComponent = FindEngineAction(TEXT("SubsonicEventAction_AudioComponentPlay"));
+			const UScriptStruct* PlayComponent = FindEngineAction(TEXT("SubsonicEventAction_ActiveSoundPlay"));
 			ASSERT_THAT(IsNotNull(PlayComponent));
 			const TArray<FName> ToComponent = AudioHandleTypes::GetCarriedNames(*PlayComponent, &Play);
 			ASSERT_THAT(IsTrue(ToComponent == TArray<FName> { NAME_None }));
@@ -406,7 +406,7 @@ namespace UE::Subsonic::Editor::Test
 		{
 			using namespace AudioHandleTypesTestPrivate;
 
-			const UScriptStruct* PlayComponent = FindEngineAction(TEXT("SubsonicEventAction_AudioComponentPlay"));
+			const UScriptStruct* PlayComponent = FindEngineAction(TEXT("SubsonicEventAction_ActiveSoundPlay"));
 			ASSERT_THAT(IsNotNull(PlayComponent));
 
 			USubsonicEventCollection* Collection = MakeCollection();
@@ -438,7 +438,7 @@ namespace UE::Subsonic::Editor::Test
 		{
 			using namespace AudioHandleTypesTestPrivate;
 
-			const UScriptStruct* PlayComponent = FindEngineAction(TEXT("SubsonicEventAction_AudioComponentPlay"));
+			const UScriptStruct* PlayComponent = FindEngineAction(TEXT("SubsonicEventAction_ActiveSoundPlay"));
 			ASSERT_THAT(IsNotNull(PlayComponent));
 
 			USubsonicEventCollection* Collection = MakeCollection();
@@ -476,7 +476,7 @@ namespace UE::Subsonic::Editor::Test
 			Child->GetMutableDefinition().SyncAudioHandles();
 			ASSERT_THAT(IsNull(FindLocalEntry(*Child, "Music")));
 			ASSERT_THAT(IsTrue(AudioHandleTypes::IsLocalHandle(Parent->GetDefinition(), GeneratorSourceType(), "Music")));
-			ASSERT_THAT(IsFalse(AudioHandleTypes::IsLocalHandle(Parent->GetDefinition(), AudioComponentType(), "Music")));
+			ASSERT_THAT(IsFalse(AudioHandleTypes::IsLocalHandle(Parent->GetDefinition(), ActiveSoundType(), "Music")));
 			ASSERT_THAT(IsFalse(AudioHandleTypes::IsLocalHandle(Child->GetDefinition(), GeneratorSourceType(), "Music")));
 
 			// The parent declares the name, so the child's rename changes nothing.
@@ -514,8 +514,21 @@ namespace UE::Subsonic::Editor::Test
 		{
 			using namespace AudioHandleTypesTestPrivate;
 
-			ASSERT_THAT(AreEqual(FString("Audio Component"), AudioHandleTypes::GetDisplayName(&AudioComponentType()).ToString()));
-			ASSERT_THAT(AreEqual(FString("Generator Source"), AudioHandleTypes::GetDisplayName(&GeneratorSourceType()).ToString()));
+			ASSERT_THAT(AreEqual(FString("Sound"), AudioHandleTypes::GetDisplayName(&ActiveSoundType()).ToString()));
+			ASSERT_THAT(AreEqual(FString("Source"), AudioHandleTypes::GetDisplayName(&GeneratorSourceType()).ToString()));
+		}
+
+		TEST_METHOD(AudioHandleTypesNameTheirCategoriesInThePlural)
+		{
+			using namespace AudioHandleTypesTestPrivate;
+
+			ASSERT_THAT(AreEqual(FString("Sounds"), AudioHandleTypes::GetPluralDisplayName(&ActiveSoundType()).ToString()));
+			ASSERT_THAT(AreEqual(FString("Sources"), AudioHandleTypes::GetPluralDisplayName(&GeneratorSourceType()).ToString()));
+			ASSERT_THAT(AreEqual(FString("Control Bus Mixes"), AudioHandleTypes::GetPluralDisplayName(FControlBusMixHandle::StaticStruct()).ToString()));
+
+			// A handle type with no plural takes its display name.
+			const UScriptStruct* BaseType = Core::FDataStoreHandle::StaticStruct();
+			ASSERT_THAT(AreEqual(AudioHandleTypes::GetDisplayName(BaseType).ToString(), AudioHandleTypes::GetPluralDisplayName(BaseType).ToString()));
 		}
 
 		TEST_METHOD(ADefaultNameNumbersTheTypesDefaultNamePastTheNamesInUse)
@@ -544,7 +557,7 @@ namespace UE::Subsonic::Editor::Test
 			{
 				return true;
 			};
-			ASSERT_THAT(AreEqual(FString(TEXT("Component_01")), AudioHandleTypes::MakeDefaultName(AudioComponentType(), AnyNameIsFree).ToString()));
+			ASSERT_THAT(AreEqual(FString(TEXT("Sound_01")), AudioHandleTypes::MakeDefaultName(ActiveSoundType(), AnyNameIsFree).ToString()));
 			ASSERT_THAT(AreEqual(FString(TEXT("Mix_01")), AudioHandleTypes::MakeDefaultName(*FControlBusMixHandle::StaticStruct(), AnyNameIsFree).ToString()));
 		}
 
@@ -595,10 +608,10 @@ namespace UE::Subsonic::Editor::Test
 		{
 			using namespace AudioHandleTypesTestPrivate;
 
-			const UScriptStruct* PlayComponent = FindEngineAction(TEXT("SubsonicEventAction_AudioComponentPlay"));
+			const UScriptStruct* PlayComponent = FindEngineAction(TEXT("SubsonicEventAction_ActiveSoundPlay"));
 			ASSERT_THAT(IsNotNull(PlayComponent));
 
-			// The destination has a float parameter Wind, an audio component Rain and a generator source Hail.
+			// The destination has a float parameter Wind, a sound Rain and a source Hail.
 			USubsonicEventCollection* Collection = MakeCollection();
 			AddFloatParameter(*Collection, "Wind");
 			AddAction(*Collection, "Existing", MakeReflectedAction(*PlayComponent, "Rain"));

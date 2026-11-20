@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "StandardDataStores/SubsonicAudioComponentDataStore.h"
+#include "StandardDataStores/SubsonicActiveSoundDataStore.h"
 
 #include "Sound/SoundBase.h"
 #include "StandardDataStores/SubsonicStandardDataStoreHandles.h"
@@ -13,7 +13,7 @@
 
 namespace UE::Subsonic
 {
-	namespace AudioComponentDataStorePrivate
+	namespace ActiveSoundDataStorePrivate
 	{
 		struct FInstanceAudioComponents : public FGCObject
 		{
@@ -316,46 +316,46 @@ namespace UE::Subsonic
 				}
 			}
 		};
-	} // namespace AudioComponentDataStorePrivate
+	} // namespace ActiveSoundDataStorePrivate
 
-	void USubsonicAudioComponentDataStore::Initialize(FSubsystemCollectionBase& Collection)
+	void USubsonicActiveSoundDataStore::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		Super::Initialize(Collection);
-		Impl = MakeShared<AudioComponentDataStorePrivate::FDataStoreImpl>();
+		Impl = MakeShared<ActiveSoundDataStorePrivate::FDataStoreImpl>();
 	}
 
-	void USubsonicAudioComponentDataStore::Deinitialize()
+	void USubsonicActiveSoundDataStore::Deinitialize()
 	{
 		Impl->Deinitialize();
 		Super::Deinitialize();
 	}
 
-	UAudioComponent* USubsonicAudioComponentDataStore::AddComponent(UObject* Parent, const Core::FExecutorScopeKey& InKey, FName Name, bool bReleaseExisting)
+	UAudioComponent* USubsonicActiveSoundDataStore::AddComponent(UObject* Parent, const Core::FExecutorScopeKey& InKey, FName Name, bool bReleaseExisting)
 	{
 		return Impl->AddComponent(Parent ? *Parent : *this, GetAudioDeviceId(), InKey, Name, bReleaseExisting);
 	}
 
-	UAudioComponent* USubsonicAudioComponentDataStore::FindComponent(const Core::FExecutorScopeKey& InKey, FName Name)
+	UAudioComponent* USubsonicActiveSoundDataStore::FindComponent(const Core::FExecutorScopeKey& InKey, FName Name)
 	{
 		return Impl->FindComponent(InKey, Name);
 	}
 
-	void USubsonicAudioComponentDataStore::RemoveComponent(const Core::FExecutorScopeKey& InKey, FName Name)
+	void USubsonicActiveSoundDataStore::RemoveComponent(const Core::FExecutorScopeKey& InKey, FName Name)
 	{
 		return Impl->RemoveComponent(InKey, Name);
 	}
 
-	const UScriptStruct* USubsonicAudioComponentDataStore::GetAudioHandleType() const
+	const UScriptStruct* USubsonicActiveSoundDataStore::GetAudioHandleType() const
 	{
-		return FAudioComponentHandle::StaticStruct();
+		return FActiveSoundHandle::StaticStruct();
 	}
 
-	void USubsonicAudioComponentDataStore::OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor)
+	void USubsonicActiveSoundDataStore::OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor)
 	{
 		Impl->OnExecutorRegistered(InExecutor);
 	}
 
-	void USubsonicAudioComponentDataStore::OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor)
+	void USubsonicActiveSoundDataStore::OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor)
 	{
 		Impl->OnExecutorUnregistered(InExecutor);
 	}

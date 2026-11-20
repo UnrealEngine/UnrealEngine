@@ -24,7 +24,7 @@ namespace UE::Subsonic::Editor
 	/**
 	 * Picks the handle of one object a data store holds, by name (see SubsonicAudioHandleTypes.h): a combo button showing
 	 * the selected name, which opens a searchable list of the names the handle type already has and a New entry. The
-	 * widget's texts name the handle type, as in "Select Audio Component..." and "New Audio Component...". New swaps
+	 * widget's texts name the handle type, as in "Select Sound..." and "New Sound...". New swaps
 	 * the button for a text box seeded with whatever was typed into the search. With nothing typed and no name in the
 	 * list, the box holds a default name instead, such as Source_01 (see AudioHandleTypes::MakeDefaultName), selected so that
 	 * typing replaces it. Enter, or moving focus away from a text the user changed or from a default name, gives the

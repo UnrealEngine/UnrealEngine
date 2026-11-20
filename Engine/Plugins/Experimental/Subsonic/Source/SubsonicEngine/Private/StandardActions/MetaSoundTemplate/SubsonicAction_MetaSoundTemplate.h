@@ -17,7 +17,7 @@ namespace UE::Subsonic
 {
 	// Plays a transient MetaSound built from a MetaSound Template on a new audio component. Its data store builds
 	// the MetaSound when the executor registers.
-	USTRUCT(DisplayName = "Play MetaSound Template", meta = (Category = "Audio Component (Legacy)"))
+	USTRUCT(DisplayName = "Play MetaSound Template", meta = (Category = "Sound"))
 	struct FSubsonicEventAction_MetaSoundTemplatePlay : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()
@@ -46,9 +46,9 @@ namespace UE::Subsonic
 		// The name Name binds to (see Core::FSubsonicEventActionBase::GetAudioHandleName).
 		FName GetComponentName() const;
 
-		// The audio component the template plays on.
+		// The sound the template plays.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
-		FAudioComponentHandle Handle;
+		FActiveSoundHandle Handle;
 
 		// Name of the transient MetaSound, e.g. in Audio Insights. Falls back to Name, then to the event name.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
@@ -74,7 +74,7 @@ namespace UE::Subsonic
 #endif // WITH_EDITOR
 	};
 
-	USTRUCT(DisplayName = "Stop MetaSound Template", meta = (Category = "Audio Component (Legacy)"))
+	USTRUCT(DisplayName = "Stop MetaSound Template", meta = (Category = "Sound"))
 	struct FSubsonicEventAction_MetaSoundTemplateStop : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()
@@ -90,9 +90,9 @@ namespace UE::Subsonic
 #endif // WITH_EDITOR
 
 	public:
-		// The audio component of the Play MetaSound Template action to stop.
+		// The sound of the Play MetaSound Template action to stop.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
-		FAudioComponentHandle Handle;
+		FActiveSoundHandle Handle;
 	};
 
 	namespace MetaSoundTemplatePrivate

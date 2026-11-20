@@ -2,9 +2,9 @@
 #pragma once
 
 #include "Delegates/IDelegateInstance.h"
-#include "StandardActions/AudioComponent/SubsonicAudioComponentModifierBase.h"
+#include "StandardActions/ActiveSound/SubsonicActiveSoundModifierBase.h"
 
-#include "SubsonicAudioComponentModifier_Reactive.generated.h"
+#include "SubsonicActiveSoundModifier_Reactive.generated.h"
 
 
 // Forward Declarations
@@ -15,14 +15,14 @@ namespace UE::Subsonic
 {
 	// Executes event with the given name within the parent collection on completion
 	USTRUCT(MinimalAPI, DisplayName = "Execute On Finished")
-	struct FSubsonicEventAction_AudioComponentModifier_ExecuteOnFinished : public FSubsonicEventAction_AudioComponentModifierBase
+	struct FSubsonicEventAction_ActiveSoundModifier_ExecuteOnFinished : public FSubsonicEventAction_ActiveSoundModifierBase
 	{
 		GENERATED_BODY()
 
 	public:
-		virtual ~FSubsonicEventAction_AudioComponentModifier_ExecuteOnFinished() = default;
+		virtual ~FSubsonicEventAction_ActiveSoundModifier_ExecuteOnFinished() = default;
 
-		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FAudioComponentModifierContext& InContext) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FActiveSoundModifierContext& InContext) const override;
 
 		// Event in parent collection to execute.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")

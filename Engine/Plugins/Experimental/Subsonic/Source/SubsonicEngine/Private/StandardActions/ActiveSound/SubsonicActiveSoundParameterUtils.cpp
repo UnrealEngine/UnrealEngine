@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "StandardActions/AudioComponent/SubsonicAudioComponentParameterUtils.h"
+#include "StandardActions/ActiveSound/SubsonicActiveSoundParameterUtils.h"
 
 #include "AudioParameter.h"
 #include "Components/AudioComponent.h"
@@ -12,7 +12,7 @@
 #include "SubsonicBuiltInParameters.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
 
-namespace UE::Subsonic::AudioComponentPrivate
+namespace UE::Subsonic::ActiveSoundPrivate
 {
 	// True when Name is one of the always-on built-in Default parameters that map to a native
 	// UAudioComponent control rather than a Sound input.
@@ -171,4 +171,4 @@ namespace UE::Subsonic::AudioComponentPrivate
 		AudioComponent.bEnableLowPassFilter = false;
 		AudioComponent.SetLowPassFilterEnabled(false);
 	}
-} // namespace UE::Subsonic::AudioComponentPrivate
+} // namespace UE::Subsonic::ActiveSoundPrivate

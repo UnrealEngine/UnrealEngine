@@ -71,7 +71,7 @@ namespace UE::Subsonic::Editor
 				// The name the Rename entry offers to rename. NAME_None leaves the entry out.
 				SLATE_ARGUMENT(FName, RenamableName)
 
-				// The handle type as the user reads it, such as "Audio Component", which words the menu's texts. Empty text
+				// The handle type as the user reads it, such as "Sound", which words the menu's texts. Empty text
 				// words them as audio objects.
 				SLATE_ARGUMENT(FText, TypeName)
 

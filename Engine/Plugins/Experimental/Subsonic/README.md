@@ -85,7 +85,7 @@ state actions manipulate: audio components, generator sources, pending delayed e
 action's handle within its executor, so the same handle addresses the same object across that
 executor's events and a different object for every other executor.
 
-**Audio handle** -- an object a data store holds, such as a generator source or an audio component, as a
+**Audio handle** -- an object a data store holds, such as a generator source or a sound, as a
 collection declares it; the editor calls it an **audio object**. A handle is a hidden collection parameter
 whose type is its data store's handle struct, such as `FGeneratorSourceHandle`, and whose value carries
 free-form tags and, in the editor, a description that shows wherever the editor shows the handle. It is
@@ -147,7 +147,7 @@ Only `Public` parameters exist at runtime; see [Cooked builds](#cooked-builds).
 
 Declare a USTRUCT deriving from `Core::FSubsonicEventActionBase` with a `DisplayName` -- that is what
 the Add Action menu shows -- and `meta = (Category = "...")` naming its group in that menu, such as
-`Generator Source`, `Audio Component (Legacy)` or `Modulation`. A subclass with no `Category` takes its nearest
+`Generator Source`, `Sound` or `Modulation`. A subclass with no `Category` takes its nearest
 parent's; a type with none sits at the top level. There is no registration step; the editor
 discovers action types by reflection.
 
@@ -155,7 +155,7 @@ Then:
 
 - Mark identifiers and configuration discriminators (`Name`, `Access`, curve selectors)
   `meta = (NoBinding)` and read them directly. Leave value properties unmarked.
-- Give a member that addresses an object a data store holds, such as an audio component or a generator
+- Give a member that addresses an object a data store holds, such as a sound or a generator
   source, the data store's handle struct as its type, such as `FGeneratorSourceHandle`, the name `Handle`,
   and `meta = (NoBinding)`, so the editor offers it a handle selector labeled with the handle type. Read
   the handle's name with `GetAudioHandleName(MemberPath)`; the member's own value carries nothing. See
@@ -184,11 +184,11 @@ Full contract in `SubsonicCore/Public/SubsonicEventCollection.h`.
 
 ### Adding a modifier
 
-Derive from `FSubsonicEventAction_AudioComponentModifierBase`: a modifier operates on the
+Derive from `FSubsonicEventAction_ActiveSoundModifierBase`: a modifier operates on the
 `UAudioComponent` its owning action already resolved, so its `Execute` takes that target directly. A
 one-modifier action shell makes the same modifier available as a first-class action.
 
-Mechanics in `SubsonicEngine/Private/StandardActions/AudioComponent/SubsonicAudioComponentModifierBase.h`.
+Mechanics in `SubsonicEngine/Private/StandardActions/ActiveSound/SubsonicActiveSoundModifierBase.h`.
 
 ### Adding a data store
 
@@ -200,7 +200,8 @@ A data store that holds named objects declares a handle struct deriving from
 `Core::FDataStoreHandle` and adding no members, with the `DisplayName` the editor shows for its handles, and returns it
 from `GetAudioHandleType`. No two data stores share one. Give the struct a `DefaultName` too, such as
 `meta = (DefaultName = "Source")`: while a collection has no handles of the type, the handle selector
-suggests that name, numbered (`Source_01`). The standard handle structs are in
+suggests that name, numbered (`Source_01`). A `PluralName`, such as `"Sources"`, names the Variables tab category that
+lists its handles; without one the category takes the `DisplayName`. The standard handle structs are in
 `SubsonicEngine/Public/StandardDataStores/SubsonicStandardDataStoreHandles.h`.
 
 Full recipe, and the test for whether a data store is warranted, in
@@ -452,7 +453,7 @@ Detail lives in the header that owns the feature. Paths relative to `Source/`.
 | Validation findings, producers, consumers, the warning on a private parameter a public one of its name replaces | `SubsonicCore/Public/SubsonicValidation.h` |
 | Audio handles (audio objects in the editor): the handle struct base, handle slots, the sync that declares and removes handles, the runtime query | `SubsonicCore/Public/SubsonicDataStoreHandle.h`, `SubsonicEventCollection.h` |
 | The namespace events and collection parameters share: what holds a name, its validation | `SubsonicCore/Public/SubsonicCollectionUtilities.h` |
-| The standard handle structs: Generator Source, Audio Component, Control Bus Mix | `SubsonicEngine/Public/StandardDataStores/SubsonicStandardDataStoreHandles.h` |
+| The standard handle structs: Source, Sound, Control Bus Mix, with the plural names of their Variables tab categories | `SubsonicEngine/Public/StandardDataStores/SubsonicStandardDataStoreHandles.h` |
 | Writing a data store | `SubsonicEngine/Public/StandardDataStores/SubsonicDataStoreBase.h` |
 | Per-sound parameter surface, MetaSound interface opt-in | `SubsonicEngine/Public/SubsonicGeneratorSourceParameterStore.h` |
 | Sound containers: entries of soft waves, each with values of its own beside the container's; the modes that pick an entry (Sound, which always holds its one entry, and the Random and Shuffle selection rules, Shuffle following the waves its entries name), conformed and validated under the consumer's rules; the built-in playback values and how an entry's stack on the shared ones; Load on Execution or Load with Collection; finding the containers an action holds | `SubsonicEngine/Public/SubsonicSoundContainer.h` |
@@ -464,7 +465,9 @@ Detail lives in the header that owns the feature. Paths relative to `Source/`.
 | The dashed slot that takes a picked or dropped asset, shared by the Play Source and Activate Mix cards | `SubsonicEditor/Private/SSubsonicAssetSlot.h` |
 | The source drop-down, an input-styled button over a paged menu, shared by the Play Source and Mix rows | `SubsonicEditor/Private/SSubsonicSourceDropdown.h` |
 | Generators, DSP chain, block reconciliation, thread ownership, a selector wave's own level, pitch and filters kept stacked under live writes, where the window's cut lands under a live pitch write | `SubsonicEngine/Private/StandardDataStores/SubsonicGenerator.h` |
-| The modifier pattern and one-modifier action shells | `SubsonicEngine/Private/StandardActions/AudioComponent/SubsonicAudioComponentModifierBase.h` |
+| The Sound actions: Play Sound, Stop Sound and Modify Sound, each on the UAudioComponent its executor holds under the action's Sound handle, and the one-modifier actions (Set Sound, Fade In, Fade Out, Set Attenuation, Set Concurrency, Set Parameters, Set Modulation Routing) | `SubsonicEngine/Private/StandardActions/ActiveSound/SubsonicAction_ActiveSound.h` |
+| Each executor's UAudioComponents by Sound handle name, released when the executor unregisters | `SubsonicEngine/Private/StandardDataStores/SubsonicActiveSoundDataStore.h` |
+| The modifier pattern and one-modifier action shells | `SubsonicEngine/Private/StandardActions/ActiveSound/SubsonicActiveSoundModifierBase.h` |
 | The MetaSound Template actions: Play MetaSound Template (a transient MetaSound built from any MetaSound document template, with values for its graph inputs), Stop MetaSound Template | `SubsonicEngine/Private/StandardActions/MetaSoundTemplate/SubsonicAction_MetaSoundTemplate.h` |
 | Transient MetaSounds built per action and executor at executor registration, live edits to playing voices | `SubsonicEngine/Private/StandardDataStores/SubsonicMetaSoundTemplateDataStore.h` |
 | The event dispatch actions, both listed under Event in the action type menu: Delay Event (an event of the executor's collection, after a delay or at once, keyed by its delay name, with parameter overrides forwarded as the event's Event Instance store; only an override naming a Public parameter of the event, of its type, reaches it, the rest dropped with a warning and flagged by validation), Cancel Delay Event | `SubsonicEngine/Private/StandardActions/SubsonicAction_EventDispatch.h` |

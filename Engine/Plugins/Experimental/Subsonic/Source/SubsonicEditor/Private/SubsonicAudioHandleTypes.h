@@ -61,8 +61,11 @@ namespace UE::Subsonic::Editor::AudioHandleTypes
 	// Sets each slot of FindAudioHandleSlots(ActionStruct), in order, to the matching entry of Names.
 	void SetSlotNames(const UScriptStruct& ActionStruct, Core::FSubsonicEventActionBase& Action, TConstArrayView<FName> Names);
 
-	// A handle type as the user reads it, its DisplayName: "Generator Source".
+	// A handle type as the user reads it, its DisplayName: "Source".
 	FText GetDisplayName(const UScriptStruct* HandleType);
+
+	// A handle type's name for several of its handles, its PluralName metadata ("Sources"), or its DisplayName without one.
+	FText GetPluralDisplayName(const UScriptStruct* HandleType);
 
 	// The names of HandleType that Definition declares, its own and those it inherits, without repeats.
 	TArray<FName> CollectNames(const Core::FSubsonicEventCollectionDefinition& Definition, const UScriptStruct& HandleType);
