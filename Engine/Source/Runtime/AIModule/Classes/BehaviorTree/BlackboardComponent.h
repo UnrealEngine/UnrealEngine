@@ -290,7 +290,7 @@ protected:
 	/** set when observation notifies are paused and shouldn't be passed to observers */
 	uint32 bPausedNotifies : 1;
 
-	/** reset to false every time a new BB asset is assigned to this component */
+	/** set while this component is registered with UAISystem for key synchronization; reset with the asset */
 	uint32 bSynchronizedKeyPopulated : 1;
 
 	/** notifies behavior tree decorators about change in blackboard */
