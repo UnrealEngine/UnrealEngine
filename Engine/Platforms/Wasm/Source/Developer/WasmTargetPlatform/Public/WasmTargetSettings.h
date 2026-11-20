@@ -299,10 +299,9 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Error reports")
 	bool bCrashReportOutOfMemory = false;
 
-	/** Not read in UE 5.9: a minimal report never carries the game's log, the crash context's game data or the engine lines; a
-	 *  standard one sends the log as [CrashReportClient] bSendLogFile says (Docs/CrashReporting.md) */
-	UPROPERTY(EditAnywhere, config, Category = "Error reports")
-	bool bCrashReportIncludeLog = false;
+	// (no setting here sends the game's log: a minimal report never carries it, and a standard one sends it as
+	// [CrashReportClient] bSendLogFile says, Docs/CrashReporting.md. An older ini's bCrashReportIncludeLog is skipped as an
+	// unknown key)
 	// (the crash symbols' bWritePsym and bPsymLines are UnrealBuildTool's, in the ini's own [WasmCrashSymbols] section: saving
 	// these settings rewrites this section, and would drop keys that are not settings here; Docs/CrashReporting.md)
 

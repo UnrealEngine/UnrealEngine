@@ -118,8 +118,9 @@ through the page strings, the button's `aria-describedby`) and the endpoint's ho
 at once, no line. Each upload logs `PAGE CRASH_REPORT sent <format> <kind> <bytes> bytes, status <n>, CrashGUID <guid>,
 endpoint <origin and path>, request id <id or none>`, a failure `PAGE CRASH_REPORT failed, CrashGUID <guid or none>: ...`.
 `ue-crash-ensures` `1` (setting `bCrashReportEnsures`, with `always` only): the engine's first four distinct ensures are
-non-fatal reports too (event `ue-ensure`). `ue-crash-log` (setting `bCrashReportIncludeLog`) is not read: a minimal report
-never sends a log, game data or engine line; a standard one sends the log as `ue-crash-send-log` says. `ue-crash-oom` `1` (setting `bCrashReportOutOfMemory`; default `0`): an out-of-memory stop (the page's
+non-fatal reports too (event `ue-ensure`). A minimal report
+never sends a log, game data or engine line (an older page's `ue-crash-log` meta is not read; its setting,
+`bCrashReportIncludeLog`, is gone, and an ini that still names it loads without it); a standard one sends the log as `ue-crash-send-log` says. `ue-crash-oom` `1` (setting `bCrashReportOutOfMemory`; default `0`): an out-of-memory stop (the page's
 `out-of-memory` card, or an engine context of type `OutOfMemory`) is reported too; with `0` it is never uploaded. A lost GPU
 device the page completes the context for is `CrashType` `GPUCrash`. `-nocrashreports` on the command line: no report. Symbolizing: `Build/Tools/deploy/symbolize.py` with the
 `.js.symbols` in `Wasm-Debug` (every configuration) reads the upload body, its `CrashContext.runtime-xml` or the JSON.

@@ -126,8 +126,8 @@
 <meta name="ue-shell" content="">
 <!-- Error reports (Docs/CrashReporting.md): an https endpoint (empty: none), when to send (ask|always), the upload format (json,
      the default: one JSON POST; crc: CrashReportClient's compressed upload, which the engine's crash pipeline takes) and whether the engine's
-     ensures are reported too (1, with consent always), whether an out-of-memory stop is reported (1; 0: never); ue-crash-log is
-     not read. What a report holds (CrashReportDetail): minimal (the default, also a page without this meta), the allowlisted
+     ensures are reported too (1, with consent always), whether an out-of-memory stop is reported (1; 0: never).
+     What a report holds (CrashReportDetail): minimal (the default, also a page without this meta), the allowlisted
      fields only; standard, CrashReportClient's report (the context with its IDs, the account ID only when the player allows
      contact in the send dialog, and the game's log per the project's [CrashReportClient] bSendLogFile: send-log) -->
 <meta name="ue-crash-url" content="">
@@ -135,7 +135,6 @@
 <meta name="ue-crash-format" content="json">
 <meta name="ue-crash-ensures" content="0">
 <meta name="ue-crash-oom" content="0">
-<meta name="ue-crash-log" content="0">
 <meta name="ue-crash-detail" content="minimal">
 <meta name="ue-crash-send-log" content="1">
 <!-- The memory recorder (?memory=1, wasm-memory.js): an https or same-origin endpoint that takes its JSON reports (empty: none) -->
