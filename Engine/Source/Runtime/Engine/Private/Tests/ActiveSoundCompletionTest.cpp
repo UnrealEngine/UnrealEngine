@@ -40,7 +40,8 @@ namespace ActiveSoundCompletionTest
 	};
 
 	/**
-	 * A device of the test's own, or an invalid handle, with a warning saying why the test is skipped.
+	 * A device of the test's own, or an invalid handle, with a message saying why the test is skipped: a warning when audio is
+	 * disabled, info when the module can only share a device.
 	 * Non-realtime, so nothing renders behind the test's back.
 	 */
 	FAudioDeviceHandle RequestUniqueDevice(FAutomationTestBase& Test)
@@ -57,7 +58,7 @@ namespace ActiveSoundCompletionTest
 		IAudioDeviceModule* AudioDeviceModule = DeviceManager->GetAudioDeviceModule();
 		if (!AudioDeviceModule || !AudioDeviceModule->IsAudioDeviceClassMulticlient())
 		{
-			Test.AddWarning(TEXT("The default audio module can't create a separate device; skipping."));
+			Test.AddInfo(TEXT("The default audio module can't create a separate device; skipping."));
 			return FAudioDeviceHandle();
 		}
 

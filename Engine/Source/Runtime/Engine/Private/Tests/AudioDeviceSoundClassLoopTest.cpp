@@ -31,7 +31,7 @@ bool FAudioDeviceSoundClassLoopTest::RunTest(const FString& Parameters)
 	IAudioDeviceModule* AudioDeviceModule = DeviceManager->GetAudioDeviceModule();
 	if (!AudioDeviceModule || !AudioDeviceModule->IsAudioDeviceClassMulticlient())
 	{
-		AddWarning(TEXT("The default audio module can't create a separate device; skipping."));
+		AddInfo(TEXT("The default audio module can't create a separate device; skipping."));
 		return true;
 	}
 
