@@ -301,10 +301,26 @@ static FAutoConsoleVariableRef CDelayReachabilityIterations(
 );
 #endif // UE_BUILD_SHIPPING
 
-#if UE_WITH_GC_BARRIER
-static int32 GAllowIncrementalReachability = 0;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+// It makes very little sense to use non-incremental GC with the Verse GC.
+// It can still be disabled for debugging purposes.
+static_assert(UE_WITH_GC_BARRIER, "New VM uses incremental GC.");
 
-static float GIncrementalReachabilityTimeLimit = 0.005f;
+// These are the defaults the VM has been deployed with on servers.
+// Kept separate from non-VM defaults for now just to avoid changing them for everyone else at the same time.
+static constexpr int32 GDefaultAllowIncrementalReachability = 1;
+static constexpr float GDefaultIncrementalReachabilityTimeLimit = 0.002f;
+static constexpr int32 GDefaultAllowIncrementalGather = 1;
+#else
+static constexpr int32 GDefaultAllowIncrementalReachability = 0;
+static constexpr float GDefaultIncrementalReachabilityTimeLimit = 0.005f;
+static constexpr int32 GDefaultAllowIncrementalGather = 0;
+#endif
+
+#if UE_WITH_GC_BARRIER
+static int32 GAllowIncrementalReachability = GDefaultAllowIncrementalReachability;
+
+static float GIncrementalReachabilityTimeLimit = GDefaultIncrementalReachabilityTimeLimit;
 static FAutoConsoleVariableRef CVarIncrementalReachabilityTimeLimit(
 	TEXT("gc.IncrementalReachabilityTimeLimit"),
 	GIncrementalReachabilityTimeLimit,
@@ -347,7 +363,7 @@ static FAutoConsoleVariableRef CVarAllowIncrementalGC(
 #endif
 );
 
-static int32 GAllowIncrementalGather = 0;
+static int32 GAllowIncrementalGather = GDefaultAllowIncrementalGather;
 static FAutoConsoleVariableRef CVarAllowIncrementalGather(
 	TEXT("gc.AllowIncrementalGather"),
 	GAllowIncrementalGather,

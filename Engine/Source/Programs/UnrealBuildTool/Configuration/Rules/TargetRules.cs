@@ -1426,6 +1426,7 @@ namespace UnrealBuildTool
 		/// Whether to compile in the garbage collector's write barriers, which incremental reachability analysis needs in
 		/// order to catch references that change while it is running. Off for everything but the editor unless a target
 		/// opts in, because the barriers sit in low level UObject code (FObjectPtr) that every target pays for.
+		/// Enabling the Verse VM (bUseVerseBPVM = false) automatically opts a target in.
 		/// bWithGCBarrier does not enable incremental reachability: gc.AllowIncrementalReachability still has to turn it on at runtime.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
@@ -1433,7 +1434,7 @@ namespace UnrealBuildTool
 		[CommandLine("-NoGCBarrier", Value = "false")]
 		public virtual bool bWithGCBarrier
 		{
-			get => _withGCBarrierPrivate ?? Type == TargetType.Editor;
+			get => _withGCBarrierPrivate ?? (Type == TargetType.Editor || !bUseVerseBPVM);
 			set => _withGCBarrierPrivate = value;
 		}
 		private bool? _withGCBarrierPrivate = null;
