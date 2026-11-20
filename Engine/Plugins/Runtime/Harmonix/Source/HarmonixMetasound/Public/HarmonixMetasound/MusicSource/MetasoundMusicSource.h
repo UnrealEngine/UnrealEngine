@@ -13,13 +13,42 @@
 
 struct FMusicClockHistoryDebugLog;
 
-// Song seconds as UMetasoundMusicSource reports them, plus the seek and loop counts of the timeline they lie on
-// and the playback speed there.
+// The seeks and loops a time lies past, kept to tell whether one lies between it and a later time.
+struct FMetasoundMusicSourceJumps
+{
+	HarmonixMetasound::Analysis::FJumpCounts Counts;
+	// See FAnchoredSongTime::LoopPass.
+	uint32 LoopPass = 0;
+	// The loop region LoopPass was counted under.
+	int32 FirstTickInLoop = 0;
+	int32 LoopLengthTicks = 0;
+
+	// Not equal rather than greater, so it holds across uint32 wrap.
+	bool SeekedSince(const FMetasoundMusicSourceJumps& Earlier) const
+	{
+		return Counts.Seek != Earlier.Counts.Seek;
+	}
+
+	// By pass under the same loop region, else by the count alone, as a new region moves the pass without a wrap.
+	bool LoopedSince(const FMetasoundMusicSourceJumps& Earlier) const
+	{
+		if (FirstTickInLoop == Earlier.FirstTickInLoop && LoopLengthTicks == Earlier.LoopLengthTicks)
+		{
+			// Forward only: an anchor correction can pull a projection back before the loop end, which is no loop.
+			// The difference is signed so it holds across uint32 wrap.
+			return static_cast<int32>(LoopPass - Earlier.LoopPass) > 0;
+		}
+		return Counts.Loop != Earlier.Counts.Loop;
+	}
+};
+
+// The song as UMetasoundMusicSource reports it at one time.
 struct FMetasoundMusicSourceTime
 {
-	double SongSeconds = 0.0;
-	HarmonixMetasound::Analysis::FJumpCounts JumpCounts;
-	float Speed = 1.0f;
+	// The position the source would report at that time, wrapped into its loop.
+	FMidiSongPos SongPos;
+	HarmonixMetasound::EMusicPlayerTransportState TransportState = HarmonixMetasound::EMusicPlayerTransportState::Invalid;
+	FMetasoundMusicSourceJumps Jumps;
 };
 
 #define UE_API HARMONIXMETASOUND_API
@@ -116,8 +145,7 @@ public:
 
 	// ---- Anchored time ----
 
-	// Song seconds as TryGetCurrentSongPos reports them, minus the loop wrap, at a real time plus delta OffsetSeconds.
-	// Unset before the first anchor.
+	// The song as this source reports it at a real time plus OffsetSeconds. Unset before the first anchor.
 	UE_API TOptional<FMetasoundMusicSourceTime> GetSongTimeAtPlatformTime(double PlatformTimeSeconds, double OffsetSeconds = 0.0) const;
 
 private:
@@ -183,8 +211,8 @@ private:
 
 	bool bSeekDetected = false;
 	bool bLoopDetected = false;
-	// The counts at the last anchored refresh. Unset until one is read, so attaching is neither a seek nor a loop.
-	TOptional<HarmonixMetasound::Analysis::FJumpCounts> LastJumpCounts;
+	// The jumps at the last anchored refresh. Unset until one is read, so attaching is neither a seek nor a loop.
+	TOptional<FMetasoundMusicSourceJumps> LastJumps;
 
 	// ---- Internal Methods ----
 
@@ -205,6 +233,12 @@ private:
 
 	// Lets automation attach a hand-built clock history.
 	friend struct FMetasoundMusicSourceTestAccess;
+
+	/** At as this source reports it. Needs CurrentMapChain's maps. */
+	UE_API FMetasoundMusicSourceTime ToSourceTime(const HarmonixMetasound::Analysis::FAnchoredSongTime& At) const;
+
+	/** The position at At, wrapped into the loop. Needs CurrentMapChain's maps. */
+	UE_API FMidiSongPos SongPosAt(const HarmonixMetasound::Analysis::FAnchoredSongTime& At) const;
 
 	/** Read the latest position from the clock history ring and apply PLL smoothing. */
 	UE_API void RefreshFromHistory();

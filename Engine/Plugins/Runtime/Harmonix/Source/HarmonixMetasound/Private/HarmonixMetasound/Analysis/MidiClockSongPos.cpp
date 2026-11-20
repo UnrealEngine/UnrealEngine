@@ -22,7 +22,6 @@ namespace HarmonixMetasound::Analysis
 		// converging on the earliest one above the target.
 		TOptional<FMidiClockSongPosition> BeforeAnchor;
 		TOptional<FMidiClockSongPosition> AfterAnchor;
-		TOptional<FMidiClockSongPosition> OldestBoundary;
 		TOptional<uint32> NewerSerial;
 
 		int32 Index = Positions.GetLastWriteIndex();
@@ -52,15 +51,13 @@ namespace HarmonixMetasound::Analysis
 				// The target then resolves on the older timeline, by lerp or by extrapolating its last anchor.
 				if (Candidate.bDiscontinuous)
 				{
-					OldestBoundary = Candidate;
 					AfterAnchor.Reset();
 				}
 			}
 			Positions.DecrementIndex(Index);
 		}
 
-		// TempoMapTick, not UpToTick: it neither wraps at a loop nor carries a tick shift. Lerp in song seconds,
-		// since tick rate depends on tempo too.
+		// TempoMapTick, not UpToTick, so no tick shift. Lerp in song seconds, since tick rate depends on tempo too.
 		auto SongTimeFor = [&SongMaps](const FMidiClockSongPosition& Pos) -> double
 		{
 			return SongMaps.TickToSeconds(Pos.TempoMapTick);
@@ -92,17 +89,7 @@ namespace HarmonixMetasound::Analysis
 				FMath::Min(PlatformTimeSeconds - BeforeAnchor->AnchorPlatformTime, MaxExtrapolationSeconds) + OffsetSeconds;
 			return FAnchoredSongTime{ SongTimeFor(*BeforeAnchor) + SecondsSinceAnchor * BeforeAnchor->CurrentSpeed, *BeforeAnchor };
 		}
-		if (AfterAnchor.IsSet())
-		{
-			// Older than the ring holds. Extrapolate backward at its speed.
-			return FAnchoredSongTime{ SongTimeFor(*AfterAnchor)
-				- (AfterAnchor->AnchorPlatformTime - TargetSeconds) * AfterAnchor->CurrentSpeed, *AfterAnchor };
-		}
-		if (OldestBoundary.IsSet())
-		{
-			// Before a discontinuity with nothing older held, so the boundary itself is the best answer.
-			return FAnchoredSongTime{ SongTimeFor(*OldestBoundary), *OldestBoundary };
-		}
+		// Before the first anchor held there was no song time yet, so there is none to give.
 		return {};
 	}
 }

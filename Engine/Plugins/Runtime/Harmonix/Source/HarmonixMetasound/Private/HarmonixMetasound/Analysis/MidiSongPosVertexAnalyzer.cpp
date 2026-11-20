@@ -76,8 +76,9 @@ namespace HarmonixMetasound::Analysis
 			// could follow.)
 			History->UpdateMaps(Maps, Clock.GetFirstTickInLoop(), Clock.GetLoopLengthTicks());
 
-			// Anchors hold TempoMapTick, which means something else under new maps, so no lerp may cross here.
-			// TODO anchor-only - store song-space positions on anchors, so a map change cannot reinterpret old ones.
+			// Anchors hold TempoMapTick, whose seconds change under new maps, so no lerp may cross here. The tick
+			// stays right, so until the anchor forced here lands, a projection from the one before only runs at the
+			// new tempo over a stretch the old one played.
 			bNextAnchorDiscontinuous = true;
 			bForceAnchorHere = true;
 		}

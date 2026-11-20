@@ -98,7 +98,7 @@ namespace HarmonixMetasoundTests::MidiClockSongPos
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FMidiClockSongPosTestLoopCount::RunTest(const FString&)
 	{
-		// Two anchors, a loop, then two more on the next pass. TempoMapTick runs on through a loop, so no jump back.
+		// Two anchors, a loop, then two more on the next pass. Only the count marks the loop here, so no jump back.
 		const FSongMaps Maps{ 120.0f, 4, 4 };
 		FMidiClockSongPositionHistory History{ 64 };
 		WriteEntry(History, Maps, 100.00, 8.00, true);
@@ -141,6 +141,19 @@ namespace HarmonixMetasoundTests::MidiClockSongPos
 		const TOptional<FAnchoredSongTime> StaleAhead = H.History.GetSongTimeAtPlatformTime(H.Maps, 101.0, 0.1);
 		UTEST_TRUE("Answer when stale, ahead", StaleAhead.IsSet());
 		UTEST_EQUAL_TOLERANCE("Lookahead rides on the held position", StaleAhead->TempoMapSeconds, Newest + 0.35, Tolerance);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiClockSongPosTestBeforeFirstAnchor,
+		"Harmonix.Metasound.Analysis.MidiClockSongPos.BeforeTheFirstAnchorHasNoAnswer",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMidiClockSongPosTestBeforeFirstAnchor::RunTest(const FString&)
+	{
+		const FSeekHistory H;
+		UTEST_FALSE("Before the first anchor, no answer", H.History.GetSongTimeAtPlatformTime(H.Maps, 99.99).IsSet());
+		UTEST_FALSE("Nor for a clock lagging back to then", H.History.GetSongTimeAtPlatformTime(H.Maps, 100.03, -0.05).IsSet());
+		UTEST_TRUE("At the first anchor, one", H.History.GetSongTimeAtPlatformTime(H.Maps, 100.00).IsSet());
 		return true;
 	}
 }

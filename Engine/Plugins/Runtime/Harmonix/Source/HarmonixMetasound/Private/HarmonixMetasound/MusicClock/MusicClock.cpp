@@ -63,7 +63,7 @@ void UMusicClock::SetOffsetMs(float InOffsetMs)
 {
 	RealTimeOffsetMs = InOffsetMs;
 	// A new offset moves this clock's view, which is neither a seek nor a loop, even across one.
-	LastOffsetJumpCounts.Reset();
+	LastOffsetJumps.Reset();
 }
 
 float UMusicClock::GetOffsetMs() const
@@ -257,6 +257,41 @@ void UMusicClock::UpdateForGameFrame()
 	EMusicClockState PrevClockState = CachedClockState;
 	Harmonix::ESourceState SourceState = SourcePtr->GetSourceState();
 
+	// An anchored offset clock reads the song at its own time: its position, the jumps it crossed, and the transport,
+	// so a lagging clock plays on into a stop until it reaches it. Before the first anchor there was no song, so it
+	// is stopped and unset. Only a MetaSound source tracks anchors; any other keeps the old arithmetic.
+	// TODO FORT-1201491 - put GetSongTimeAtPlatformTime on IMusicSource instead. URuntimeMusicSource could answer it too,
+	// wherever its ITimeSource can relate its own time to platform time.
+	const UMetasoundMusicSource* AnchoredSource =
+		MetasoundMusicClockDriver::bUseAnchoredAudioTime ? Cast<const UMetasoundMusicSource>(SourcePtr) : nullptr;
+	const bool bAnchoredOffset = RealTimeOffsetMs != 0.f && AnchoredSource
+		&& (SourceState == Harmonix::ESourceState::Running || SourceState == Harmonix::ESourceState::Stopped);
+	const double NowSeconds = FPlatformTime::Seconds();
+	TOptional<FMetasoundMusicSourceTime> OffsetSongTime;
+	if (bAnchoredOffset)
+	{
+		OffsetSongTime = AnchoredSource->GetSongTimeAtPlatformTime(NowSeconds, RealTimeOffsetMs / 1000.0);
+		using HarmonixMetasound::EMusicPlayerTransportState;
+		if (!OffsetSongTime.IsSet())
+		{
+			SourceState = Harmonix::ESourceState::Stopped;
+		}
+		else if (HarmonixMetasound::Analysis::IsTransportAdvancing(OffsetSongTime->TransportState))
+		{
+			SourceState = Harmonix::ESourceState::Running;
+		}
+		else if (OffsetSongTime->TransportState == EMusicPlayerTransportState::Pausing
+			|| OffsetSongTime->TransportState == EMusicPlayerTransportState::Paused)
+		{
+			// A lagging clock still in a pause the source has left holds its position, as the source did.
+			SourceState = Harmonix::ESourceState::Paused;
+		}
+		else
+		{
+			SourceState = Harmonix::ESourceState::Stopped;
+		}
+	}
+
 	// Derive the new clock state from the source
 	EMusicClockState NewClockState;
 	switch (SourceState)
@@ -273,84 +308,59 @@ void UMusicClock::UpdateForGameFrame()
 	{
 		PrevPos = CurrentPos;
 
-		bSeekedThisFrame = SourcePtr->SeekedThisFrame();
-
-		// Only a MetaSound source tracks anchors; any other, or one with no answer yet, keeps the old arithmetic.
-		// TODO - put GetSongTimeAtPlatformTime on IMusicSource instead. URuntimeMusicSource could answer it too,
-		// wherever its ITimeSource can relate its own time to platform time.
-		TOptional<FAnchoredOffset> AnchoredOffset;
-		TOptional<HarmonixMetasound::Analysis::FJumpCounts> OffsetJumpCounts;
-		TOptional<bool> AnchoredLooped;
-		const UMetasoundMusicSource* AnchoredSource = Cast<const UMetasoundMusicSource>(SourcePtr);
-		if (RealTimeOffsetMs != 0.f && MetasoundMusicClockDriver::bUseAnchoredAudioTime && AnchoredSource)
+		if (bAnchoredOffset)
 		{
-			// How far the song moves across that much real time, and whether a seek or loop was crossed, all at
-			// this clock's own lookup. A negative RealTimeOffsetMs then sees one when its position jumps, not before.
-			const double NowSeconds = FPlatformTime::Seconds();
-			const TOptional<FMetasoundMusicSourceTime> SongNow = AnchoredSource->GetSongTimeAtPlatformTime(NowSeconds);
-			const TOptional<FMetasoundMusicSourceTime> SongAtOffset =
-				AnchoredSource->GetSongTimeAtPlatformTime(NowSeconds, RealTimeOffsetMs / 1000.0);
-			if (SongNow.IsSet() && SongAtOffset.IsSet())
+			// Running, so the lookup answered. The jumps since last frame at this offset, looked up again when the
+			// offset is new so that moving it is never one. The first frame has nothing to compare, and starting is none.
+			TOptional<FMetasoundMusicSourceJumps> Previous = LastOffsetJumps;
+			if (!Previous.IsSet() && LastAnchoredLookupSeconds.IsSet())
 			{
-				AnchoredOffset = FAnchoredOffset{SongAtOffset->SongSeconds - SongNow->SongSeconds, SongAtOffset->Speed};
-				if (LastOffsetJumpCounts.IsSet())
+				if (const TOptional<FMetasoundMusicSourceTime> Then =
+					AnchoredSource->GetSongTimeAtPlatformTime(*LastAnchoredLookupSeconds, RealTimeOffsetMs / 1000.0))
 				{
-					bSeekedThisFrame = LastOffsetJumpCounts->Seek != SongAtOffset->JumpCounts.Seek;
-					// A lookahead reaches a loop before it renders, so ComputeSongPosAtRealTimeOffset's position check stands.
-					if (RealTimeOffsetMs < 0.f)
-					{
-						AnchoredLooped = LastOffsetJumpCounts->Loop != SongAtOffset->JumpCounts.Loop;
-					}
+					Previous = Then->Jumps;
 				}
-				else
-				{
-					// With nothing to compare yet: a lagging clock reaches any jump later through its counts,
-					// so it reports none now. A lookahead already passed the source's seek, so that flag stands.
-					AnchoredLooped = false;
-					if (RealTimeOffsetMs < 0.f)
-					{
-						bSeekedThisFrame = false;
-					}
-				}
-				OffsetJumpCounts = SongAtOffset->JumpCounts;
 			}
-		}
-		// Unset on any frame without that lookup, so resuming one cannot report what the source already did.
-		LastOffsetJumpCounts = OffsetJumpCounts;
-
-		const TOptional<Harmonix::FMusicTimeRange> SourceLoopRange = SourcePtr->GetLoopRegion();
-		if (SourceLoopRange)
-		{
-			if (bSeekedThisFrame)
-			{
-				// A seek re-enters the first-pass rule.
-				bSourceHasLooped = false;
-			}
-			else if (SourcePtr->LoopedThisFrame())
-			{
-				bSourceHasLooped = true;
-			}
-		}
-
-		if (RealTimeOffsetMs == 0.f)
-		{
-			CurrentPos = SourcePtr->TryGetCurrentSongPos();
-			bLoopedThisFrame = SourcePtr->LoopedThisFrame();
-		}
-		else if (const TOptional<FMidiSongPos> ParentPos = SourcePtr->TryGetCurrentSongPos())
-		{
-			CurrentPos = ComputeSongPosAtRealTimeOffset(SourcePtr, *ParentPos, AnchoredOffset, bLoopedThisFrame);
-			if (AnchoredLooped.IsSet())
-			{
-				bLoopedThisFrame = *AnchoredLooped;
-			}
+			bSeekedThisFrame = Previous && OffsetSongTime->Jumps.SeekedSince(*Previous);
+			bLoopedThisFrame = Previous && OffsetSongTime->Jumps.LoopedSince(*Previous) && !bSeekedThisFrame;
+			CurrentPos = OffsetSongTime->SongPos;
 		}
 		else
 		{
-			// No parent time means no offset time either.
-			CurrentPos.Reset();
-			bLoopedThisFrame = false;
+			bSeekedThisFrame = SourcePtr->SeekedThisFrame();
+
+			if (SourcePtr->GetLoopRegion())
+			{
+				if (bSeekedThisFrame)
+				{
+					// A seek re-enters the first-pass rule.
+					bSourceHasLooped = false;
+				}
+				else if (SourcePtr->LoopedThisFrame())
+				{
+					bSourceHasLooped = true;
+				}
+			}
+
+			if (RealTimeOffsetMs == 0.f)
+			{
+				CurrentPos = SourcePtr->TryGetCurrentSongPos();
+				bLoopedThisFrame = SourcePtr->LoopedThisFrame();
+			}
+			else if (const TOptional<FMidiSongPos> ParentPos = SourcePtr->TryGetCurrentSongPos())
+			{
+				CurrentPos = ComputeSongPosAtRealTimeOffset(SourcePtr, *ParentPos, bLoopedThisFrame);
+			}
+			else
+			{
+				// No parent time means no offset time either.
+				CurrentPos.Reset();
+				bLoopedThisFrame = false;
+			}
 		}
+		// Unset on any frame without that lookup, so the next one looks last frame up again at its own offset.
+		LastOffsetJumps = OffsetSongTime ? OffsetSongTime->Jumps : TOptional<FMetasoundMusicSourceJumps>();
+		LastAnchoredLookupSeconds = AnchoredSource ? NowSeconds : TOptional<double>();
 	}
 	else if (SourceState == Harmonix::ESourceState::Stopped)
 	{
@@ -372,7 +382,8 @@ void UMusicClock::UpdateForGameFrame()
 		bLoopedThisFrame = false;
 		bSeekedThisFrame = false;
 		bSourceHasLooped = false;
-		LastOffsetJumpCounts.Reset();
+		LastOffsetJumps.Reset();
+		LastAnchoredLookupSeconds.Reset();
 	}
 	else // Paused
 	{
@@ -504,7 +515,7 @@ FString UMusicClock::GetDisplayName() const
 #endif
 
 TOptional<FMidiSongPos> UMusicClock::ComputeSongPosAtRealTimeOffset(const IMusicSource* Source, const FMidiSongPos& ParentPos,
-	TOptional<FAnchoredOffset> AnchoredOffset, bool& bOutLooped) const
+	bool& bOutLooped) const
 {
 	bOutLooped = false;
 
@@ -516,15 +527,9 @@ TOptional<FMidiSongPos> UMusicClock::ComputeSongPosAtRealTimeOffset(const IMusic
 	}
 
 	const float ParentMs = ParentPos.SecondsIncludingCountIn * 1000.f;
-	// Old path: the real-time offset is added as song time, so at any speed but 1 it is off by
-	// RealTimeOffsetMs times (1 - speed). The anchored path measures the offset in song time instead.
+	// The real-time offset lands on a song-time position, so at any speed but 1 it is off by RealTimeOffsetMs times
+	// (1 - speed). An anchored clock reads its own time instead and never comes here.
 	float SongMs = ParentMs + RealTimeOffsetMs;
-	float Speed = ParentPos.Speed;
-	if (AnchoredOffset.IsSet())
-	{
-		SongMs = ParentMs + static_cast<float>(AnchoredOffset->SongSecondsAcross * 1000.0);
-		Speed = AnchoredOffset->Speed;
-	}
 
 	TOptional<Harmonix::FMusicTimeRange> LoopRange = Source->GetLoopRegion();
 	if (LoopRange)
@@ -553,7 +558,7 @@ TOptional<FMidiSongPos> UMusicClock::ComputeSongPosAtRealTimeOffset(const IMusic
 	}
 
 	FMidiSongPos Result;
-	Result.SetByTime(SongMs, *Maps, Speed);
+	Result.SetByTime(SongMs, *Maps, ParentPos.Speed);
 	return Result;
 }
 
@@ -564,7 +569,8 @@ void UMusicClock::ResetPlayback()
 	bLoopedThisFrame = false;
 	bSeekedThisFrame = false;
 	bSourceHasLooped = false;
-	LastOffsetJumpCounts.Reset();
+	LastOffsetJumps.Reset();
+	LastAnchoredLookupSeconds.Reset();
 }
 
 void UMusicClock::BroadcastTimeDiscontinuities()

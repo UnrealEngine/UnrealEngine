@@ -120,8 +120,10 @@ private:
 	bool CheckForSeek(float FirstTick, float NextTick, float CurrentTempo, int32 TicksPerQuarter) const;
 
 	void UpdateCurrentTicksForOffsetClock(float SmoothedTick, float SmoothedTempoMapTick, float Speed);
-	void UpdateCurrentTicksFromAnchors(const HarmonixMetasound::Analysis::FAnchoredSongTime& AudioAt,
-		const HarmonixMetasound::Analysis::FAnchoredSongTime& ExperiencedAt, const HarmonixMetasound::Analysis::FAnchoredSongTime& VideoAt);
+	// Sets one timebase's song position from its anchored lookup, as a tick shifted, looping or monotonic clock.
+	// Unset holds the position.
+	void UpdateCurrentTicksFromAnchor(ECalibratedMusicTimebase Timebase,
+		const TOptional<HarmonixMetasound::Analysis::FAnchoredSongTime>& MaybeAt);
 	void UpdateCurrentTicksForLoopingOrMonotonicClock(float SmoothedTempoMapTick, float Speed);
 
 	bool AttemptToConnectToAudioComponentsMetasound(

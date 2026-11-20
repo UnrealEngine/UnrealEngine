@@ -1132,12 +1132,358 @@ namespace HarmonixMetasound::MusicClock::Tests
 
 		UTEST_EQUAL("Source is running", Source->GetSourceState(), Harmonix::ESourceState::Running);
 		UTEST_FALSE("Source has no position", Source->TryGetCurrentSongPos().IsSet());
-		UTEST_EQUAL("Offset clock is running", OffsetClock->GetState(), EMusicClockState::Running);
+		UTEST_EQUAL("Offset clock is stopped, with no song at its time", OffsetClock->GetState(), EMusicClockState::Stopped);
 		UTEST_FALSE("Offset clock has no position", OffsetClock->TryGetCurrentSongPos().IsSet());
 		UTEST_EQUAL("Offset clock has no delta", OffsetClock->GetDeltaBeat(), 0.f);
 		return true;
 	}
 
+	// =========================================================================
+	// A history looping from 2s to 4s at 120bpm, anchored on a line through SongSeconds at real time now.
+	// Real time drives the lookups, so the tests below sleep to move along that line.
+	// =========================================================================
+	struct FLoopingTestHistory
+	{
+		TSharedPtr<FSongMaps> Maps = MakeShared<FSongMaps>(120.0f, 4, 4);
+		UMidiClockUpdateSubsystem::FClockHistoryPtr History = MakeShared<HarmonixMetasound::Analysis::FMidiClockSongPositionHistory>(64);
+
+		FLoopingTestHistory()
+		{
+			const int32 LoopStartTick = FMath::RoundToInt32(Maps->MsToTick(2000.0f));
+			History->UpdateMaps(Maps, LoopStartTick, FMath::RoundToInt32(Maps->MsToTick(4000.0f)) - LoopStartTick);
+		}
+
+		// ShiftTicks puts the clock's own tick that far from SongSeconds, as a driven clock's sits from its driver's.
+		void Write(double PlatformTime, double SongSeconds, bool bDiscontinuous, HarmonixMetasound::Analysis::FJumpCounts JumpCounts,
+			HarmonixMetasound::EMusicPlayerTransportState Transport = HarmonixMetasound::EMusicPlayerTransportState::Playing,
+			int32 ShiftTicks = 0)
+		{
+			const int32 Tick = FMath::RoundToInt32(Maps->MsToTick(SongSeconds * 1000.0));
+			HarmonixMetasound::Analysis::FMidiClockSongPositionHistory::FScopedItemWriteRef Slot = History->Positions.GetNextAtomicWriteSlot();
+			Slot->UpToTick = Tick + ShiftTicks;
+			Slot->TempoMapTick = Tick;
+			Slot->CurrentSpeed = 1.0f;
+			Slot->CurrentTransportState = Transport;
+			Slot->AnchorPlatformTime = PlatformTime;
+			Slot->bDiscontinuous = bDiscontinuous;
+			Slot->JumpCounts = JumpCounts;
+		}
+
+		// Two anchors putting the song at SongSecondsNow right now.
+		void AnchorAt(double SongSecondsNow, int32 ShiftTicks = 0)
+		{
+			constexpr HarmonixMetasound::EMusicPlayerTransportState Playing = HarmonixMetasound::EMusicPlayerTransportState::Playing;
+			const double Now = FPlatformTime::Seconds();
+			Write(Now - 0.010, SongSecondsNow - 0.010, true, {}, Playing, ShiftTicks);
+			Write(Now - 0.005, SongSecondsNow - 0.005, false, {}, Playing, ShiftTicks);
+		}
+	};
+
+	// =========================================================================
+	// The source reports a loop on the frame its position wraps, ahead of the anchor carrying the loop count,
+	// wraps to the loop start, and does not report the loop again when the count arrives.
+	// =========================================================================
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMetasoundMusicSourceLoopsWhereItWrapsTest,
+		"Harmonix.Metasound.MusicClock.UMetasoundMusicSource.LoopsOnTheFrameItWraps",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMetasoundMusicSourceLoopsWhereItWrapsTest::RunTest(const FString&)
+	{
+		IConsoleVariable* AnchoredCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"));
+		UTEST_NOT_NULL("Anchored time CVar exists", AnchoredCVar);
+		FScopedCVar<bool> AnchoredTime(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"), true);
+		// A value set from the console outranks this one.
+		UTEST_TRUE("Anchored time is on", AnchoredCVar->GetBool());
+
+		FLoopingTestHistory Looping;
+		UMetasoundMusicSource* Source = NewObject<UMetasoundMusicSource>(GetTransientPackage());
+		FMetasoundMusicSourceTestAccess::SetClockHistory(*Source, Looping.History);
+
+		Looping.AnchorAt(3.80);
+		Source->Update();
+		UTEST_FALSE("Before the loop end, no loop", Source->LoopedThisFrame());
+
+		// Past the loop end with no anchor after it yet, so the loop count has not changed. Long enough that the
+		// projection holds at its 250ms cap, 4.045, however long the sleep runs.
+		FPlatformProcess::Sleep(0.30f);
+		Source->Update();
+		UTEST_TRUE("The wrap is a loop", Source->LoopedThisFrame());
+		const TOptional<FMidiSongPos> Wrapped = Source->TryGetCurrentSongPos();
+		UTEST_TRUE("Position is set", Wrapped.IsSet());
+		UTEST_NEARLY_EQUAL("Wrapped to just past the loop start", Wrapped->SecondsIncludingCountIn, 2.045f, 0.01f);
+
+		// The anchor after the loop, carrying its count.
+		const double Now = FPlatformTime::Seconds();
+		Looping.Write(Now - 0.005, 2.06, true, { 0, 1 });
+		Source->Update();
+		UTEST_FALSE("The count arriving is not another loop", Source->LoopedThisFrame());
+		UTEST_FALSE("Nor a seek", Source->SeekedThisFrame());
+		return true;
+	}
+
+	// =========================================================================
+	// A driven clock with its own loop, its tick a beat behind its driver's: position and loop wrap together,
+	// on its own tick rather than its driver's.
+	// =========================================================================
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMetasoundMusicSourceShiftedLoopTest,
+		"Harmonix.Metasound.MusicClock.UMetasoundMusicSource.DrivenClockWrapsOnItsOwnTick",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMetasoundMusicSourceShiftedLoopTest::RunTest(const FString&)
+	{
+		IConsoleVariable* AnchoredCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"));
+		UTEST_NOT_NULL("Anchored time CVar exists", AnchoredCVar);
+		FScopedCVar<bool> AnchoredTime(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"), true);
+		// A value set from the console outranks this one.
+		UTEST_TRUE("Anchored time is on", AnchoredCVar->GetBool());
+
+		FLoopingTestHistory Looping;
+		UMetasoundMusicSource* Source = NewObject<UMetasoundMusicSource>(GetTransientPackage());
+		FMetasoundMusicSourceTestAccess::SetClockHistory(*Source, Looping.History);
+		const int32 OneBeatBack = -Looping.Maps->GetTicksPerQuarterNote();
+
+		// The driver at 4.30, past the loop end, and the clock half a second behind at 3.80.
+		Looping.AnchorAt(4.30, OneBeatBack);
+		Source->Update();
+		UTEST_FALSE("Before its own loop end, no loop", Source->LoopedThisFrame());
+		const TOptional<FMidiSongPos> Before = Source->TryGetCurrentSongPos();
+		UTEST_TRUE("Position is set", Before.IsSet());
+		UTEST_NEARLY_EQUAL("Not wrapped on the driver's tick", Before->SecondsIncludingCountIn, 3.80f, 0.05f);
+
+		// Held at the 250ms cap: the driver at 4.545, the clock at 4.045.
+		FPlatformProcess::Sleep(0.30f);
+		Source->Update();
+		UTEST_TRUE("Its own wrap is a loop", Source->LoopedThisFrame());
+		const TOptional<FMidiSongPos> Wrapped = Source->TryGetCurrentSongPos();
+		UTEST_TRUE("Position is set after the wrap", Wrapped.IsSet());
+		UTEST_NEARLY_EQUAL("Wrapped on the same frame", Wrapped->SecondsIncludingCountIn, 2.045f, 0.01f);
+		return true;
+	}
+
+	// =========================================================================
+	// An offset clock loops when its own position wraps: a lookahead before the source, and right after
+	// SetOffsetMs too, while moving the offset back across the loop end is no loop.
+	// =========================================================================
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMusicClockOffsetLoopPassTest,
+		"Harmonix.Metasound.MusicClock.UMusicClock.OffsetClockLoopsWhereItsPositionWraps",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockOffsetLoopPassTest::RunTest(const FString&)
+	{
+		IConsoleVariable* AnchoredCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"));
+		UTEST_NOT_NULL("Anchored time CVar exists", AnchoredCVar);
+		FScopedCVar<bool> AnchoredTime(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"), true);
+		// A value set from the console outranks this one.
+		UTEST_TRUE("Anchored time is on", AnchoredCVar->GetBool());
+
+		FLoopingTestHistory Looping;
+		UMetasoundMusicSource* Source = NewObject<UMetasoundMusicSource>(GetTransientPackage());
+		FMetasoundMusicSourceTestAccess::SetClockHistory(*Source, Looping.History);
+
+		UMusicClock* OffsetClock = NewObject<UMusicClock>(GetTransientPackage());
+		OffsetClock->SetSource(TScriptInterface<IMusicSource>(Source));
+		OffsetClock->SetOffsetMs(300.f);
+
+		auto Tick = [Source, OffsetClock]()
+		{
+			++GFrameCounter;
+			Source->Update();
+			OffsetClock->UpdateForGameFrame();
+		};
+
+		// Source at 3.50, the lookahead at 3.80.
+		Looping.AnchorAt(3.50);
+		Tick();
+		UTEST_FALSE("Starting is no loop", OffsetClock->LoopedThisFrame());
+
+		// Past the 250ms cap, so the source holds at 3.745 and the lookahead at 4.045 however long the sleep runs.
+		FPlatformProcess::Sleep(0.30f);
+		Tick();
+		UTEST_FALSE("The source has not looped", Source->LoopedThisFrame());
+		UTEST_TRUE("The lookahead has", OffsetClock->LoopedThisFrame());
+
+		// Back to 3.645, before the loop end again. Moving the offset is no loop.
+		OffsetClock->SetOffsetMs(-100.f);
+		Tick();
+		UTEST_FALSE("Moving the offset back across the loop end is no loop", OffsetClock->LoopedThisFrame());
+
+		// Fresh anchors, a new offset, then a wrap on the very next frame: last frame at the new offset is at most
+		// 3.95, and this one at least 4.05.
+		Looping.AnchorAt(3.80);
+		OffsetClock->SetOffsetMs(150.f);
+		FPlatformProcess::Sleep(0.10f);
+		Tick();
+		UTEST_TRUE("A wrap right after a new offset is a loop", OffsetClock->LoopedThisFrame());
+		UTEST_FALSE("And no seek", OffsetClock->SeekedThisFrame());
+		return true;
+	}
+
+	// =========================================================================
+	// A lagging clock has nothing before the first anchor, then plays on past the source's stop until it reaches it.
+	// =========================================================================
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMusicClockLaggingTransportTest,
+		"Harmonix.Metasound.MusicClock.UMusicClock.LaggingClockStartsAndStopsAtItsOwnTime",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockLaggingTransportTest::RunTest(const FString&)
+	{
+		IConsoleVariable* AnchoredCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"));
+		UTEST_NOT_NULL("Anchored time CVar exists", AnchoredCVar);
+		FScopedCVar<bool> AnchoredTime(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"), true);
+		// A value set from the console outranks this one.
+		UTEST_TRUE("Anchored time is on", AnchoredCVar->GetBool());
+
+		FLoopingTestHistory Looping;
+		UMetasoundMusicSource* Source = NewObject<UMetasoundMusicSource>(GetTransientPackage());
+		FMetasoundMusicSourceTestAccess::SetClockHistory(*Source, Looping.History);
+
+		UMusicClock* LaggingClock = NewObject<UMusicClock>(GetTransientPackage());
+		LaggingClock->SetSource(TScriptInterface<IMusicSource>(Source));
+		LaggingClock->SetOffsetMs(-100.f);
+
+		auto Tick = [Source, LaggingClock]()
+		{
+			++GFrameCounter;
+			Source->Update();
+			LaggingClock->UpdateForGameFrame();
+		};
+
+		// Stamped just ahead of now, so the lagging lookup is before them however late the Tick runs.
+		const double Start = FPlatformTime::Seconds();
+		Looping.Write(Start + 0.050, 1.000, true, {});
+		Looping.Write(Start + 0.055, 1.005, false, {});
+		Tick();
+		UTEST_EQUAL("The source runs", Source->GetSourceState(), Harmonix::ESourceState::Running);
+		UTEST_EQUAL("100ms back there was no song yet", LaggingClock->GetState(), EMusicClockState::Stopped);
+		UTEST_FALSE("So no position either", LaggingClock->TryGetCurrentSongPos().IsSet());
+
+		FPlatformProcess::Sleep(0.20f);
+		Tick();
+		UTEST_EQUAL("It runs once it reaches the first anchor", LaggingClock->GetState(), EMusicClockState::Running);
+		UTEST_TRUE("With a position", LaggingClock->TryGetCurrentSongPos().IsSet());
+
+		// The stop, also just ahead of now, so the lagging clock is short of it however late the Tick runs.
+		const double StopTime = FPlatformTime::Seconds() + 0.050;
+		Looping.Write(StopTime, 1.30, false, {}, HarmonixMetasound::EMusicPlayerTransportState::Stopping);
+		Tick();
+		UTEST_EQUAL("The source stops", Source->GetSourceState(), Harmonix::ESourceState::Stopped);
+		UTEST_EQUAL("The lagging clock plays on", LaggingClock->GetState(), EMusicClockState::Running);
+		UTEST_TRUE("Still with a position", LaggingClock->TryGetCurrentSongPos().IsSet());
+
+		FPlatformProcess::Sleep(0.20f);
+		Tick();
+		UTEST_EQUAL("It stops once it reaches the stop", LaggingClock->GetState(), EMusicClockState::Stopped);
+		UTEST_FALSE("And has no position", LaggingClock->TryGetCurrentSongPos().IsSet());
+		return true;
+	}
+
+	// =========================================================================
+	// A lagging clock still in a pause the source has left is paused, holding its position, not stopped.
+	// =========================================================================
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMusicClockLaggingPauseTest,
+		"Harmonix.Metasound.MusicClock.UMusicClock.LaggingClockPausesAtItsOwnTime",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockLaggingPauseTest::RunTest(const FString&)
+	{
+		using HarmonixMetasound::EMusicPlayerTransportState;
+		IConsoleVariable* AnchoredCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"));
+		UTEST_NOT_NULL("Anchored time CVar exists", AnchoredCVar);
+		FScopedCVar<bool> AnchoredTime(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"), true);
+		// A value set from the console outranks this one.
+		UTEST_TRUE("Anchored time is on", AnchoredCVar->GetBool());
+
+		FLoopingTestHistory Looping;
+		UMetasoundMusicSource* Source = NewObject<UMetasoundMusicSource>(GetTransientPackage());
+		FMetasoundMusicSourceTestAccess::SetClockHistory(*Source, Looping.History);
+
+		UMusicClock* LaggingClock = NewObject<UMusicClock>(GetTransientPackage());
+		LaggingClock->SetSource(TScriptInterface<IMusicSource>(Source));
+		LaggingClock->SetOffsetMs(-100.f);
+
+		auto Tick = [Source, LaggingClock]()
+		{
+			++GFrameCounter;
+			Source->Update();
+			LaggingClock->UpdateForGameFrame();
+		};
+
+		// Playing well before now, then a pause from 300ms to 700ms ahead of now, so the source has resumed.
+		// The first Tick can run up to 400ms late and still be short of the pause.
+		const double Start = FPlatformTime::Seconds();
+		Looping.Write(Start - 0.300, 1.00, true, {});
+		Looping.Write(Start - 0.290, 1.01, false, {});
+		Looping.Write(Start + 0.300, 1.60, false, {}, EMusicPlayerTransportState::Paused);
+		Looping.Write(Start + 0.700, 1.60, false, {}, EMusicPlayerTransportState::Continuing);
+		Tick();
+		UTEST_EQUAL("The source runs", Source->GetSourceState(), Harmonix::ESourceState::Running);
+		UTEST_EQUAL("The lagging clock is still playing", LaggingClock->GetState(), EMusicClockState::Running);
+
+		// The lagging lookup lands in the pause, and stays short of the resume unless the Tick runs 350ms late.
+		FPlatformProcess::Sleep(0.45f);
+		Tick();
+		UTEST_EQUAL("It pauses where the source paused", LaggingClock->GetState(), EMusicClockState::Paused);
+		UTEST_TRUE("And keeps its position", LaggingClock->TryGetCurrentSongPos().IsSet());
+		return true;
+	}
+
+	// =========================================================================
+	// Continuing advances like Playing, so a source reading it keeps running.
+	// =========================================================================
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMetasoundMusicSourceContinuingTest,
+		"Harmonix.Metasound.MusicClock.UMetasoundMusicSource.ContinuingIsRunning",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMetasoundMusicSourceContinuingTest::RunTest(const FString&)
+	{
+		IConsoleVariable* AnchoredCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"));
+		UTEST_NOT_NULL("Anchored time CVar exists", AnchoredCVar);
+		FScopedCVar<bool> AnchoredTime(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"), true);
+		// A value set from the console outranks this one.
+		UTEST_TRUE("Anchored time is on", AnchoredCVar->GetBool());
+
+		FLoopingTestHistory Looping;
+		UMetasoundMusicSource* Source = NewObject<UMetasoundMusicSource>(GetTransientPackage());
+		FMetasoundMusicSourceTestAccess::SetClockHistory(*Source, Looping.History);
+
+		const double Now = FPlatformTime::Seconds();
+		Looping.Write(Now - 0.010, 1.00, true, {}, HarmonixMetasound::EMusicPlayerTransportState::Continuing);
+		Source->Update();
+		UTEST_EQUAL("Continuing runs", Source->GetSourceState(), Harmonix::ESourceState::Running);
+		UTEST_TRUE("With a position", Source->TryGetCurrentSongPos().IsSet());
+		return true;
+	}
+
+	// =========================================================================
+	// A new loop region the position is already past is not a loop: passes compare only under one region.
+	// =========================================================================
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMetasoundMusicSourceLoopRegionChangeTest,
+		"Harmonix.Metasound.MusicClock.UMetasoundMusicSource.NewLoopRegionIsNotALoop",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMetasoundMusicSourceLoopRegionChangeTest::RunTest(const FString&)
+	{
+		IConsoleVariable* AnchoredCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"));
+		UTEST_NOT_NULL("Anchored time CVar exists", AnchoredCVar);
+		FScopedCVar<bool> AnchoredTime(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"), true);
+		// A value set from the console outranks this one.
+		UTEST_TRUE("Anchored time is on", AnchoredCVar->GetBool());
+
+		FLoopingTestHistory Looping;
+		UMetasoundMusicSource* Source = NewObject<UMetasoundMusicSource>(GetTransientPackage());
+		FMetasoundMusicSourceTestAccess::SetClockHistory(*Source, Looping.History);
+
+		Looping.AnchorAt(3.50);
+		Source->Update();
+		UTEST_FALSE("Inside the loop, no loop", Source->LoopedThisFrame());
+
+		// Loop 1s to 2s now, which 3.5 is well past.
+		const int32 OneSecondTicks = FMath::RoundToInt32(Looping.Maps->MsToTick(1000.0f));
+		Looping.History->UpdateMaps(Looping.Maps, OneSecondTicks, OneSecondTicks);
+		Source->Update();
+		UTEST_FALSE("A new loop region is not a loop", Source->LoopedThisFrame());
+		return true;
+	}
 }
 
 #endif

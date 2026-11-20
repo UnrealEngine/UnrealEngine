@@ -6,6 +6,7 @@
 #include "HarmonixMetasound/MusicClock/MusicClockState.h"
 #include "HarmonixMetasound/Analysis/MidiClockSongPos.h"
 #include "HarmonixMetasound/MusicSource/MusicSource.h"
+#include "HarmonixMetasound/MusicSource/MetasoundMusicSource.h"
 #include "HarmonixMidi/MidiSongPos.h"
 #include "HarmonixMidi/SongMaps.h"
 
@@ -252,24 +253,19 @@ protected:
 	 */
 	bool bSourceHasLooped = false;
 
-	// An anchored offset clock's counts at its last lookup, so a lagged clock flags a seek or loop when it reaches one.
-	TOptional<HarmonixMetasound::Analysis::FJumpCounts> LastOffsetJumpCounts;
+	// An anchored offset clock's jumps at its last lookup, so it flags a seek or loop when its own position reaches one.
+	TOptional<FMetasoundMusicSourceJumps> LastOffsetJumps;
 
-	// Read off the anchors: how much song time passes across the real-time offset, and the playback speed at its end.
-	struct FAnchoredOffset
-	{
-		double SongSecondsAcross = 0.0;
-		float Speed = 1.0f;
-	};
+	// When this clock last read an anchored source, so a new offset can look that frame up again.
+	TOptional<double> LastAnchoredLookupSeconds;
 
 	/**
 	 * The song position RealTimeOffsetMs of real time from the source's current position, ParentPos, with loop wrapping.
-	 * Without AnchoredOffset the real-time offset is added as song time, which is exact only at speed 1,
-	 * and the speed is ParentPos's.
+	 * The real-time offset is added as song time, which is exact only at speed 1. Unanchored clocks only.
 	 * Sets bOutLooped if the offset position crossed a loop boundary this frame.
 	 */
 	UE_API TOptional<FMidiSongPos> ComputeSongPosAtRealTimeOffset(const IMusicSource* Source, const FMidiSongPos& ParentPos,
-		TOptional<FAnchoredOffset> AnchoredOffset, bool& bOutLooped) const;
+		bool& bOutLooped) const;
 
 	/** Clear position, playback speed, and loop/seek tracking to what a stopped clock reports. */
 	UE_API void ResetPlayback();

@@ -606,14 +606,10 @@ bool FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 		DeltaSecondsBetweenRefreshes = CurrentWallClockSeconds - LastRefreshWallClockTimeSeconds;
 		LastRefreshWallClockTimeSeconds = CurrentWallClockSeconds;
 
-		// Before the first anchor there is no answer, so leave the positions as they are.
-		// Once any anchor exists all three lookups answer, so they become valid together.
-		if (!AudioAt.IsSet() || !ExperiencedAt.IsSet() || !VideoAt.IsSet())
-		{
-			return false;
-		}
-		UpdateCurrentTicksFromAnchors(*AudioAt, *ExperiencedAt, *VideoAt);
-		return true;
+		UpdateCurrentTicksFromAnchor(ECalibratedMusicTimebase::AudioRenderTime, AudioAt);
+		UpdateCurrentTicksFromAnchor(ECalibratedMusicTimebase::ExperiencedTime, ExperiencedAt);
+		UpdateCurrentTicksFromAnchor(ECalibratedMusicTimebase::VideoRenderTime, VideoAt);
+		return AudioAt.IsSet();
 	}
 
 	if (RenderStartWallClockTimeSeconds == 0.0)
@@ -735,34 +731,34 @@ void FMetasoundMusicClockDriver::UpdateCurrentTicksForOffsetClock(float Smoothed
 	}
 }
 
-void FMetasoundMusicClockDriver::UpdateCurrentTicksFromAnchors(const HarmonixMetasound::Analysis::FAnchoredSongTime& AudioAt,
-	const HarmonixMetasound::Analysis::FAnchoredSongTime& ExperiencedAt, const HarmonixMetasound::Analysis::FAnchoredSongTime& VideoAt)
+void FMetasoundMusicClockDriver::UpdateCurrentTicksFromAnchor(ECalibratedMusicTimebase Timebase,
+	const TOptional<HarmonixMetasound::Analysis::FAnchoredSongTime>& MaybeAt)
 {
-	const ISongMapEvaluator& Maps = *(CurrentMapChain->SongMaps);
-	// Sets one timebase's song position from its anchored lookup, as a tick shifted, looping or monotonic clock.
-	auto SetTimebaseFromAnchoredTime = [this, &Maps](ECalibratedMusicTimebase Timebase,
-		const HarmonixMetasound::Analysis::FAnchoredSongTime& At)
+	FPerTimebaseSmoothedClockState& State = GetSmoothedClockState(Timebase);
+	if (!MaybeAt)
 	{
-		FPerTimebaseSmoothedClockState& State = GetSmoothedClockState(Timebase);
-		State.TempoMapMs = (float)(At.TempoMapSeconds * 1000.0);
-		State.TempoMapTick = Maps.MsToTick(State.TempoMapMs);
-		// Decided per lookup from its own anchor, so a timebase looking back keeps the offset that applied then.
-		if (At.IsTickShifted(CurrentMapChain->LoopLengthTicks))
-		{
-			const float LocalMs = Maps.TickToMs(State.TempoMapTick + At.TickShift);
-			SetCurrentSongPos(Timebase, MetasoundMusicClockDriverPrivate::WithSpeed(
-				CalculateSongPosAtMsForOffsetClock(LocalMs, At.TickShift, State.LocalTick, State.bSeekDetected), At.Speed));
-		}
-		else
-		{
-			SetCurrentSongPos(Timebase, MetasoundMusicClockDriverPrivate::WithSpeed(
-				CalculateSongPosAtMsForLoopingOrMonotonicClock(State.TempoMapMs, State.LocalTick, State.bSeekDetected, State.bLoopDetected), At.Speed));
-		}
-	};
-
-	SetTimebaseFromAnchoredTime(ECalibratedMusicTimebase::AudioRenderTime, AudioAt);
-	SetTimebaseFromAnchoredTime(ECalibratedMusicTimebase::ExperiencedTime, ExperiencedAt);
-	SetTimebaseFromAnchoredTime(ECalibratedMusicTimebase::VideoRenderTime, VideoAt);
+		// No answer, as for a timebase looking back before the song had played that far. The position holds,
+		// so it neither seeks nor loops.
+		State.bSeekDetected = false;
+		State.bLoopDetected = false;
+		return;
+	}
+	const HarmonixMetasound::Analysis::FAnchoredSongTime& At = *MaybeAt;
+	const ISongMapEvaluator& Maps = *(CurrentMapChain->SongMaps);
+	State.TempoMapMs = At.TempoMapSeconds * 1000.0;
+	State.TempoMapTick = Maps.MsToTick(State.TempoMapMs);
+	// Decided per lookup from its own anchor, so a timebase looking back keeps the offset that applied then.
+	if (At.IsTickShifted(CurrentMapChain->LoopLengthTicks))
+	{
+		const float LocalMs = Maps.TickToMs(At.LocalTick(Maps));
+		SetCurrentSongPos(Timebase, MetasoundMusicClockDriverPrivate::WithSpeed(
+			CalculateSongPosAtMsForOffsetClock(LocalMs, At.TickShift, State.LocalTick, State.bSeekDetected), At.Speed));
+	}
+	else
+	{
+		SetCurrentSongPos(Timebase, MetasoundMusicClockDriverPrivate::WithSpeed(
+			CalculateSongPosAtMsForLoopingOrMonotonicClock(State.TempoMapMs, State.LocalTick, State.bSeekDetected, State.bLoopDetected), At.Speed));
+	}
 }
 
 void FMetasoundMusicClockDriver::UpdateCurrentTicksForLoopingOrMonotonicClock(float SmoothedTempoMapTick, float Speed)

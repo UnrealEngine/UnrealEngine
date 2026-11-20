@@ -121,17 +121,21 @@ namespace HarmonixMetasound::Analysis
 			, TickShift((float)(From.UpToTick - From.TempoMapTick))
 			, JumpCounts(From.JumpCounts)
 			, Speed(From.CurrentSpeed)
+			, TransportState(From.CurrentTransportState)
 		{}
 
-		// Seconds on TempoMapTick, so it neither wraps at a loop nor carries a tick shift.
+		// Seconds on TempoMapTick, so it carries no tick shift. Runs past a loop's end when projected beyond the
+		// last anchor before it.
 		double TempoMapSeconds {0.0};
 		// UpToTick minus TempoMapTick at that anchor: how far a driven clock's own tick sits from its driver's,
-		// from an offset node or a local speed. Meaningless on a looping clock, whose ticks wrap.
+		// from an offset node, a local speed, or its own loop wrapping. Holds up to the next anchor.
 		float TickShift {0.0f};
 		// That anchor's counts, so a consumer sees a seek or loop when its own lookup crosses one.
 		FJumpCounts JumpCounts;
 		// The playback speed at that anchor.
 		float Speed {1.0f};
+		// That anchor's transport. A change in whether it advances forces an anchor, so this holds up to the next.
+		EMusicPlayerTransportState TransportState {EMusicPlayerTransportState::Invalid};
 
 		// Decided per anchor, so a change in the shift lands with the anchor that saw it.
 		bool IsTickShifted(int32 LoopLengthTicks) const
@@ -139,15 +143,28 @@ namespace HarmonixMetasound::Analysis
 			return TickShift != 0.0f && LoopLengthTicks <= 0;
 		}
 
-		// Seconds at the clock's own tick, where it reports its position. A tick shift is musical, so it goes through ticks.
-		double LocalSeconds(const ISongMapEvaluator& Maps, int32 LoopLengthTicks) const
+		// The clock's own tick, unwrapped: a projection runs past its loop end until the next anchor. A self-clocked
+		// clock's is its TempoMapTick, and a driven one's sits TickShift from its driver's. Position and loop pass
+		// both wrap this, so they wrap together.
+		float LocalTick(const ISongMapEvaluator& Maps) const
 		{
-			if (!IsTickShifted(LoopLengthTicks))
+			return Maps.SecondsToTick(TempoMapSeconds) + TickShift;
+		}
+
+		// Loops so far, plus any a projection ran past before the count reached it, so it changes on the frame
+		// the position wraps rather than up to a block later.
+		uint32 LoopPass(const ISongMapEvaluator& Maps, int32 FirstTickInLoop, int32 LoopLengthTicks) const
+		{
+			if (LoopLengthTicks <= 0)
 			{
-				return TempoMapSeconds;
+				return JumpCounts.Loop;
 			}
-			const float TempoMapTick = Maps.SecondsToTick((float)TempoMapSeconds);
-			return Maps.TickToSeconds(TempoMapTick + TickShift);
+			const float TicksIntoLoop = LocalTick(Maps) - FirstTickInLoop;
+			if (TicksIntoLoop < LoopLengthTicks)
+			{
+				return JumpCounts.Loop;
+			}
+			return JumpCounts.Loop + FMath::FloorToInt32(TicksIntoLoop / LoopLengthTicks);
 		}
 	};
 
