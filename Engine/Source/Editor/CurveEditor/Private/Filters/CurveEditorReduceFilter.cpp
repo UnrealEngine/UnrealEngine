@@ -27,6 +27,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CurveEditorReduceFilter)
 
+/** Most frames sampled across one curve when removing user tangent keys, after which the remaining keys are kept. */
+static constexpr int64 ReduceMaxSamplesPerCurve = 10'000'000;
+
 static float EvalForTwoKeys(const FKeyPosition& Key1Pos, const FKeyAttributes& Key1Attrib,
 	const FKeyPosition& Key2Pos, const FKeyAttributes& Key2Attrib,
 	const float InTime)
@@ -56,6 +59,13 @@ static float EvalForTwoKeys(const FKeyPosition& Key1Pos, const FKeyAttributes& K
 	{
 		return Key1Pos.OutputValue;
 	}
+}
+
+bool UCurveEditorReduceFilter::CanApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor)
+{
+	// Only removing user tangent keys samples at SampleRate
+	const bool bSamplesAtRate = bTryRemoveUserSetTangentKeys && !bKeepOnlyMarkedKeys;
+	return (!bSamplesAtRate || (SampleRate.IsValid() && SampleRate.Numerator > 0)) && Super::CanApplyFilter_Impl(InCurveEditor);
 }
 
 void UCurveEditorReduceFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor, const TMap<FCurveModelID, FKeyHandleSet>& InKeysToOperateOn, TMap<FCurveModelID, FKeyHandleSet>& OutKeysToSelect)
@@ -140,21 +150,38 @@ void UCurveEditorReduceFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurve
 			Curve->GetKeyAttributes(KeyHandles, SelectedKeyAttributes);
 
 			int32 MostRecentKeepKeyIndex = 0;
+			int64 SamplesTaken = 0;
 			for (int32 TestIndex = 1; TestIndex < KeyHandles.Num() - 1; ++TestIndex)
 			{
-				bool bKeepKey = false;				
+				bool bKeepKey = false;
 				if (bTryRemoveUserSetTangentKeys && SampleRate.IsValid())
 				{
-					const FFrameTime KeyOneFrameTime = SampleRate.AsFrameTime(SelectedKeyPositions[MostRecentKeepKeyIndex].InputValue);
-					const FFrameTime KeyTwoFrameTime = SampleRate.AsFrameTime(SelectedKeyPositions[TestIndex + 1].InputValue);
+					// Sample frames are int32 and checked one at a time, a non-positive rate never reaches the second key, and
+					// the span sampled grows with each removed key. Keep the key rather than remove it untested when the rate
+					// can't sample between the keys, or the curve uses up its samples before the test finishes.
+					const double KeyOneTime = SelectedKeyPositions[MostRecentKeepKeyIndex].InputValue;
+					const double KeyTwoTime = SelectedKeyPositions[TestIndex + 1].InputValue;
+					const bool bCanSampleBetweenKeys = SampleRate.Numerator > 0
+						&& SamplesTaken < ReduceMaxSamplesPerCurve
+						&& FMath::Max(FMath::Abs(KeyOneTime), FMath::Abs(KeyTwoTime)) * SampleRate.AsDecimal() < MAX_int32;
+					bKeepKey = !bCanSampleBetweenKeys;
+
+					const FFrameTime KeyOneFrameTime = bCanSampleBetweenKeys ? SampleRate.AsFrameTime(KeyOneTime) : FFrameTime();
+					const FFrameTime KeyTwoFrameTime = bCanSampleBetweenKeys ? SampleRate.AsFrameTime(KeyTwoTime) : FFrameTime();
 
 					FFrameTime SampleFrameTime = KeyOneFrameTime;
 					const double ToRemoveKeyTime = SelectedKeyPositions[TestIndex].InputValue;
 
 					// Sample curve at intervals, dictated by provided sample-rate, between the keys surrounding the to-be-removed key
 					// this makes sure that any impact on non-lerp keys is taken into account
-					while (SampleFrameTime <= KeyTwoFrameTime)
+					while (bCanSampleBetweenKeys && SampleFrameTime <= KeyTwoFrameTime)
 					{
+						if (++SamplesTaken > ReduceMaxSamplesPerCurve)
+						{
+							bKeepKey = true;
+							break;
+						}
+
 						const double SampleSeconds = SampleRate.AsSeconds(SampleFrameTime);
 						const float ValueWithoutKey = EvalForTwoKeys(SelectedKeyPositions[MostRecentKeepKeyIndex],	SelectedKeyAttributes[MostRecentKeepKeyIndex],
 							SelectedKeyPositions[TestIndex + 1], SelectedKeyAttributes[TestIndex + 1],

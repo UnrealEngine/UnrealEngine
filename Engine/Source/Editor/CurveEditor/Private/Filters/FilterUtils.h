@@ -3,7 +3,11 @@
 #pragma once
 
 #include "Containers/ContainersFwd.h"
+#include "Logging/LogMacros.h"
 #include "Templates/SharedPointerFwd.h"
+
+// Module-internal log category for Curve Editor filters
+DECLARE_LOG_CATEGORY_EXTERN(LogCurveEditorFilter, Log, All);
 
 class FCurveEditor;
 class UCurveEditorFilterBase;
