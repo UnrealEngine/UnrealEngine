@@ -7058,14 +7058,35 @@ bool RunRevisionDiff(
 	TArray<FString>& OutFiles,
 	TArray<FString>& OutActions)
 {
+	TArray<FString> DummyFilesFrom;
+	return RunRevisionDiff(InRepositoryRoot, InSourceRevision, InTargetRevision, InParameters, TArray<FString>(), OutMessages, OutWarnings, OutErrors, OutFiles, DummyFilesFrom, OutActions);
+}
+
+bool RunRevisionDiff(
+	const FString& InRepositoryRoot,
+	const FString& InSourceRevision,
+	const FString& InTargetRevision,
+	const TArray<FString>& InParameters,
+	const TArray<FString>& InFiles,
+	TArray<FString>& OutMessages,
+	TArray<FString>& OutWarnings,
+	TArray<FString>& OutErrors,
+	TArray<FString>& OutFiles,
+	TArray<FString>& OutFilesFrom,
+	TArray<FString>& OutActions)
+{
 	using namespace Helpers;
 
+	TArray<FString> RepositoryFiles;
+	ToRepositoryFilenames(InRepositoryRoot, InFiles, RepositoryFiles);
+
+	if (RepositoryFiles.Num() > 0 || InFiles.Num() == 0)
 	{
 		FScopedCall Call(ANSI_TO_TCHAR(__FUNCTION__));
 
 		const bool bRaw = InParameters.Contains(TEXT("--raw"));
 
-		const auto Handler = [&InRepositoryRoot, &OutFiles, &OutActions, bRaw](FLoreEventView Event, uint64 UserContext)
+		const auto Handler = [&InRepositoryRoot, &OutFiles, &OutFilesFrom, &OutActions, bRaw](FLoreEventView Event, uint64 UserContext)
 		{
 			if (FLoreRevisionDiffFileEventDataView DiffEvent = Event.AsRevisionDiffFile())
 			{
@@ -7079,11 +7100,15 @@ bool RunRevisionDiff(
 
 				const FString RelativePath = DiffEvent.GetPath().ToString();
 				const FString AbsolutePath = FPaths::Combine(InRepositoryRoot, RelativePath);
+				const FString RelativePathFrom = DiffEvent.GetFromPath().ToString();
+				const FString AbsolutePathFrom = RelativePathFrom.IsEmpty() ? FString() : FPaths::Combine(InRepositoryRoot, RelativePathFrom);
 
-				bool bIsFile = !FPathViews::GetExtension(AbsolutePath).IsEmpty();
+				// A deleted entry has no target side, so its kind comes from the source side.
+				const bool bIsFile = DiffEvent.GetAction() == LORE_FILE_ACTION_DELETE ? DiffEvent.IsOldFile() : DiffEvent.IsNewFile();
 				if (bIsFile)
 				{
 					OutFiles.Emplace(AbsolutePath);
+					OutFilesFrom.Emplace(AbsolutePathFrom);
 					OutActions.Emplace(ToString(DiffEvent.GetAction()));
 				}
 			}
@@ -7094,7 +7119,8 @@ bool RunRevisionDiff(
 		FLoreRevisionDiffArgs Args{};
 		Args
 			.SetRevisionSource(InSourceRevision)
-			.SetRevisionTarget(InTargetRevision);
+			.SetRevisionTarget(InTargetRevision)
+			.SetPaths(RepositoryFiles);
 
 		FLoreEventCallbackConfig Callback(Handler, 0, GetDefaultFoldChannels());
 

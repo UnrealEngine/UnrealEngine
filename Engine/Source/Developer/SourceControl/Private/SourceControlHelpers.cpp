@@ -3186,6 +3186,203 @@ UAsyncFunctionResultSourceControlStringMap* USourceControlHelpers::QueryProvider
 	return AsyncResult;
 }
 
+UAsyncFunctionResultSourceControlStringMap* USourceControlHelpers::QueryChangedFiles(const TArray<FString>& Files, const FString& BaseRevision, const FString& TargetRevision)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	if (BaseRevision.IsEmpty() || TargetRevision.IsEmpty())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(TEXT("base and target revisions must not be empty"));
+	}
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(TEXT("source control is not enabled or available"));
+	}
+
+	// Unlike ToLocalFiles, directories are accepted and no files means the whole workspace.
+	TArray<FString> LocalFiles;
+	TArray<FString> UnresolvedFiles;
+	for (const FString& File : Files)
+	{
+		FString LocalFile = SourceControlHelpersInternal::ConvertFileToQualifiedPath(File, /*bSilent=*/true, /*bAllowDirectories=*/true);
+		if (LocalFile.IsEmpty())
+		{
+			UnresolvedFiles.Add(File);
+			continue;
+		}
+
+		LocalFile = FPaths::ConvertRelativePathToFull(LocalFile);
+		FPaths::NormalizeFilename(LocalFile);
+
+		// FGetChangedFiles only treats paths ending with a '/' as directories.
+		const bool bIsDirectory = File.EndsWith(TEXT("/")) || File.EndsWith(TEXT("\\")) || FPaths::DirectoryExists(LocalFile);
+		if (bIsDirectory && !LocalFile.EndsWith(TEXT("/")))
+		{
+			LocalFile += TEXT("/");
+		}
+		LocalFiles.Add(MoveTemp(LocalFile));
+	}
+	if (!UnresolvedFiles.IsEmpty())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(FString::Printf(TEXT("cannot resolve these files: %s"), *FString::Join(UnresolvedFiles, TEXT(", "))));
+	}
+
+	UAsyncFunctionResultSourceControlStringMap* AsyncResult = NewObject<UAsyncFunctionResultSourceControlStringMap>();
+
+	TSharedRef<FGetChangedFiles, ESPMode::ThreadSafe> ChangedFilesOp = ISourceControlOperation::Create<FGetChangedFiles>();
+	ChangedFilesOp->SetRevisions(BaseRevision, TargetRevision);
+
+	ExecuteAsync(*AsyncResult, Provider, ChangedFilesOp, nullptr, LocalFiles, FString::Printf(TEXT("failed to query the files changed from %s to %s"), *BaseRevision, *TargetRevision),
+		[](UAsyncFunctionResultSourceControlStringMap& Result, const TSharedRef<FGetChangedFiles, ESPMode::ThreadSafe>& CompletedChangedFilesOp)
+		{
+			TMap<FString, FString> ActionByFile;
+			for (const FGetChangedFiles::FChangedFile& ChangedFile : CompletedChangedFilesOp->GetChangedFiles())
+			{
+				const TCHAR* Action = nullptr;
+				switch (ChangedFile.Action)
+				{
+					// The actions GetPendingAction and revision history report.
+					case FGetChangedFiles::EAction::Added:		Action = TEXT("add"); break;
+					case FGetChangedFiles::EAction::Modified:	Action = TEXT("edit"); break;
+					case FGetChangedFiles::EAction::Deleted:	Action = TEXT("delete"); break;
+				}
+				if (Action)
+				{
+					ActionByFile.Add(ChangedFile.Filename, Action);
+				}
+			}
+			Result.SetValue(MoveTemp(ActionByFile));
+		});
+
+	return AsyncResult;
+}
+
+UAsyncFunctionResultSourceControlStringMap* USourceControlHelpers::QueryFileLocations(const TArray<FString>& Files)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(TEXT("source control is not enabled or available"));
+	}
+
+	const TValueOrError<TArray<FString>, FString> LocalFilesOrError = ToLocalFiles(Files);
+	if (LocalFilesOrError.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(LocalFilesOrError.GetError());
+	}
+	const TArray<FString>& LocalFiles = LocalFilesOrError.GetValue();
+
+	UAsyncFunctionResultSourceControlStringMap* AsyncResult = NewObject<UAsyncFunctionResultSourceControlStringMap>();
+
+	TSharedRef<FWhere, ESPMode::ThreadSafe> WhereOp = ISourceControlOperation::Create<FWhere>();
+
+	ExecuteAsync(*AsyncResult, Provider, WhereOp, nullptr, LocalFiles, TEXT("failed to locate the files in revision control"),
+		[LocalFiles](UAsyncFunctionResultSourceControlStringMap& Result, const TSharedRef<FWhere, ESPMode::ThreadSafe>& CompletedWhereOp)
+		{
+			TMap<FString, FString> RemotePathByFile;
+			for (const FWhere::FileInfo& FileInfo : CompletedWhereOp->GetFiles())
+			{
+				FString LocalPath = FPaths::ConvertRelativePathToFull(FileInfo.LocalPath);
+				FPaths::NormalizeFilename(LocalPath);
+				RemotePathByFile.Add(MoveTemp(LocalPath), FileInfo.RemotePath);
+			}
+
+			// A provider can leave out a file it has no mapping for (eg, one outside every repository) rather than fail.
+			TArray<FString> UnmappedFiles;
+			for (const FString& LocalFile : LocalFiles)
+			{
+				if (!RemotePathByFile.Contains(LocalFile))
+				{
+					UnmappedFiles.Add(LocalFile);
+				}
+			}
+			if (!UnmappedFiles.IsEmpty())
+			{
+				Result.SetError(FString::Printf(TEXT("these files are not in a repository: %s"), *FString::Join(UnmappedFiles, TEXT(", "))));
+				return;
+			}
+
+			Result.SetValue(MoveTemp(RemotePathByFile));
+		});
+
+	return AsyncResult;
+}
+
+UAsyncFunctionResultString* USourceControlHelpers::QueryWorkspaceRevision(const FString& Repository)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT("source control is not enabled or available"));
+	}
+
+	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository);
+	if (RepositoryFilesOrError.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(RepositoryFilesOrError.GetError());
+	}
+	const TArray<FString>& RepositoryFiles = RepositoryFilesOrError.GetValue();
+
+	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
+
+	TSharedRef<FGetWorkspaceRevision, ESPMode::ThreadSafe> RevisionOp = ISourceControlOperation::Create<FGetWorkspaceRevision>();
+
+	ExecuteAsync(*AsyncResult, Provider, RevisionOp, nullptr, RepositoryFiles, TEXT("failed to query the workspace revision"),
+		[](UAsyncFunctionResultString& Result, const TSharedRef<FGetWorkspaceRevision, ESPMode::ThreadSafe>& CompletedRevisionOp)
+		{
+			Result.SetValue(CompletedRevisionOp->GetRevision());
+		});
+
+	return AsyncResult;
+}
+
+UAsyncFunctionResultString* USourceControlHelpers::QueryRevisionOrder(const FString& Revision, const FString& OtherRevision, const FString& Repository)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	if (Revision.IsEmpty() || OtherRevision.IsEmpty())
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT("revisions must not be empty"));
+	}
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT("source control is not enabled or available"));
+	}
+
+	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository);
+	if (RepositoryFilesOrError.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(RepositoryFilesOrError.GetError());
+	}
+	const TArray<FString>& RepositoryFiles = RepositoryFilesOrError.GetValue();
+
+	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
+
+	TSharedRef<FCompareRevisions, ESPMode::ThreadSafe> CompareOp = ISourceControlOperation::Create<FCompareRevisions>();
+	CompareOp->SetRevisions(Revision, OtherRevision);
+
+	ExecuteAsync(*AsyncResult, Provider, CompareOp, nullptr, RepositoryFiles, FString::Printf(TEXT("failed to compare %s to %s"), *Revision, *OtherRevision),
+		[](UAsyncFunctionResultString& Result, const TSharedRef<FCompareRevisions, ESPMode::ThreadSafe>& CompletedCompareOp)
+		{
+			switch (CompletedCompareOp->GetOrder())
+			{
+				case FCompareRevisions::EOrder::Older:	Result.SetValue(TEXT("older")); break;
+				case FCompareRevisions::EOrder::Same:	Result.SetValue(TEXT("same")); break;
+				case FCompareRevisions::EOrder::Newer:	Result.SetValue(TEXT("newer")); break;
+			}
+		});
+
+	return AsyncResult;
+}
+
 UAsyncFunctionResultSourceControlRevisions* USourceControlHelpers::QueryHistory(const FString& File)
 {
 	using namespace UE::AsyncFunctionResult;
@@ -3217,7 +3414,8 @@ UAsyncFunctionResultSourceControlRevisions* USourceControlHelpers::QueryHistory(
 		[LocalFile](UAsyncFunctionResultSourceControlRevisions& Result, const TSharedRef<FUpdateStatus, ESPMode::ThreadSafe>&)
 		{
 			const FSourceControlStatePtr State = ISourceControlModule::Get().GetProvider().GetState(LocalFile, EStateCacheUsage::Use);
-			if (State.IsValid() && !State->IsUnknown())
+			// A provider can report a deleted file's state as unknown while still having its history.
+			if (State.IsValid() && (!State->IsUnknown() || State->GetHistorySize() > 0))
 			{
 				TArray<FSourceControlRevisionInfo> Revisions;
 				Revisions.Reserve(State->GetHistorySize());

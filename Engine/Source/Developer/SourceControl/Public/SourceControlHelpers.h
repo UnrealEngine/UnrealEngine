@@ -1109,6 +1109,50 @@ public:
 	static UE_API UAsyncFunctionResultSourceControlStringMap* QueryProvider(const FString& Repository = TEXT(""));
 
 	/**
+	 * Lists the files that changed between two revisions, for example as listed by ListSubmittedChangelists. Async: await the result.
+	 * A move is reported as the old file being deleted and the new file being added.
+	 *
+	 * @param Files Files and directories to consider, as absolute or relative paths, or content paths. Empty considers the whole workspace.
+	 * @param BaseRevision The revision to compare from. Must be older than TargetRevision.
+	 * @param TargetRevision The revision to compare to.
+	 * @return Awaits how each file changed by absolute file path: add, edit or delete, as in the action of a revision or changelist file. Fails when a file cannot be resolved, a revision is unknown, BaseRevision is not older than TargetRevision or the provider fails the operation.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API UAsyncFunctionResultSourceControlStringMap* QueryChangedFiles(const TArray<FString>& Files, const FString& BaseRevision, const FString& TargetRevision);
+
+	/**
+	 * Gets where files are in revision control: their path on the revision control server. Async: await the result.
+	 * A provider without a separate remote form reports the absolute local path. The files don't need to be tracked, or even exist.
+	 *
+	 * @param Files Files to locate, as absolute or relative file paths, or content paths. Must not be empty.
+	 * @return Awaits the remote path of each file by its absolute local path. Fails when a file cannot be resolved, is not in a repository, or the provider fails the operation.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API UAsyncFunctionResultSourceControlStringMap* QueryFileLocations(const TArray<FString>& Files);
+
+	/**
+	 * Gets the revision the workspace is synced to, for example to pass to QueryChangedFiles. Async: await the result.
+	 * The revision is opaque: don't assume anything about its format. This can be slow for providers that look at every synced file.
+	 *
+	 * @param Repository The root directory of the repository. Empty uses the repository of the project.
+	 * @return Awaits the revision, empty when nothing is synced. Fails when source control is unavailable, the repository does not exist or the provider fails the operation.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API UAsyncFunctionResultString* QueryWorkspaceRevision(const FString& Repository = TEXT(""));
+
+	/**
+	 * Compares two revisions to know which one is older. Async: await the result.
+	 * Revisions are passed to the provider as-is, so any form it understands works, not just the identifiers other functions return.
+	 *
+	 * @param Revision The revision to compare. Must not be empty.
+	 * @param OtherRevision The revision to compare it to. Must not be empty.
+	 * @param Repository The root directory of the repository. Empty uses the repository of the project.
+	 * @return Awaits how Revision compares to OtherRevision: older, same or newer. Fails when source control is unavailable, the repository does not exist, a revision is unknown or the provider fails the operation.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API UAsyncFunctionResultString* QueryRevisionOrder(const FString& Revision, const FString& OtherRevision, const FString& Repository = TEXT(""));
+
+	/**
 	 * Gets the revision history of any file, such as a Verse file, a project file or an asset, newest first. Async: await the result.
 	 *
 	 * @param File The file, as an absolute or relative file path, or a content path. Must not be empty.
