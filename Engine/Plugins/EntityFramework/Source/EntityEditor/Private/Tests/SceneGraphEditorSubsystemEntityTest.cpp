@@ -5,6 +5,9 @@
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Editor.h"
+#include "Elements/Framework/TypedElementHandle.h"
+#include "Elements/Framework/TypedElementRegistry.h"
+#include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "Engine/Level.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -12,6 +15,7 @@
 #include "Entity.h"
 #include "EntityNameHelpers.h"
 #include "EntityPrefab.h"
+#include "EntityTypedElementSupport.h"
 #include "FileHelpers.h"
 #include "Interfaces/IPluginManager.h"
 #include "LevelEditorSubsystem.h"
@@ -1052,6 +1056,40 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			{
 				LevelEntityActor->DestroyEntity(Nested);
 			}
+		});
+
+		It(TEXT("Raises on a prefab's root mounted in the level, which the editor's delete refuses too"), [this]()
+		{
+			// Edit-in-place mounts the prefab's class default object under a wrapper entity, and asserts on
+			// step-out if it left, so no delete path may detach it.
+			verse::entity* Wrapper = Cast<verse::entity>(CreateScratchEntity());
+			ExpectNoException();
+			UEntityPrefab* Prefab = nullptr;
+			verse::entity* PrefabRoot = Cast<verse::entity>(CreateScratchPrefab(Prefab));
+			ON_SCOPE_EXIT
+			{
+				DeleteScratchPrefab(Prefab);
+				DeleteScratchEntity(Wrapper);
+			};
+			if (!TestNotNull(TEXT("Wrapper entity"), Wrapper) || !TestNotNull(TEXT("Prefab root"), PrefabRoot)
+				|| !TestTrue(TEXT("Prefab root mounted"), UE::SceneGraphAPI::AddEntity(Wrapper, PrefabRoot)))
+			{
+				return;
+			}
+
+			ExpectRaise(TEXT("it is a prefab's root entity"), [this, PrefabRoot]() { Subsystem->DeleteEntity(PrefabRoot); });
+
+			const FTypedElementHandle Handle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(PrefabRoot, /*bAllowCreate*/ true);
+			TTypedElement<ITypedElementWorldInterface> RootElement = UTypedElementRegistry::GetInstance()->GetElement<ITypedElementWorldInterface>(Handle);
+			if (TestTrue(TEXT("Prefab root world element"), RootElement.IsSet()))
+			{
+				TestFalse(TEXT("CanDeleteElement(prefab root)"), RootElement.CanDeleteElement());
+				TestFalse(TEXT("DeleteElement(prefab root)"), RootElement.DeleteElement(Wrapper->GetWorld(), nullptr, FTypedElementDeletionOptions()));
+			}
+			TestTrue(TEXT("Prefab root is still under its wrapper"), PrefabRoot->GetParentNative() == Wrapper);
+
+			// Unmount the way edit-in-place does; the class default object is detached, not destroyed.
+			ALevelEntity::GetLevelEntityActorChecked(Wrapper)->DestroyEntity(PrefabRoot);
 		});
 
 		It(TEXT("Deletes a root the engine does not own"), [this]()

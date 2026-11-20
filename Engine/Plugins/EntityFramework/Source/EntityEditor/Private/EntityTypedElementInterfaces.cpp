@@ -1369,8 +1369,9 @@ void FEntityElementEditorViewportInteractionCustomization::GizmoManipulationStop
 bool UEntityElementWorldInterface::CanDeleteElement(const FTypedElementHandle& InElementHandle)
 {
 	// TODO: Actors call GUnrealEd->CanDeleteActor(Actor) here, or allow it if they are marked as "editor preview actor"
+	// A class default object is a prefab's root, in a world only while the prefab is being edited. It goes away with the asset.
 	const verse::entity* Entity = UE::EntityTypedElementSupport::GetEntity(InElementHandle);
-	return Entity && !Entity->IsA<verse::level_entity>();
+	return Entity && !Entity->IsA<verse::level_entity>() && !Entity->HasAnyFlags(RF_ClassDefaultObject);
 }
 
 bool UEntityElementWorldInterface::DeleteElements(TArrayView<const FTypedElementHandle> InElementHandles, UWorld* InWorld, UTypedElementSelectionSet* InSelectionSet, const FTypedElementDeletionOptions& InDeletionOptions)
@@ -1384,12 +1385,18 @@ bool UEntityElementWorldInterface::DeleteElements(TArrayView<const FTypedElement
 	for (const FTypedElementHandle& Handle : InElementHandles)
 	{
 		verse::entity* Entity = UE::EntityTypedElementSupport::GetEntity(Handle);
+		// Delete commands are enabled when any selected element can be deleted, so the ones that can't still get here.
 		if (!ensureMsgf(Entity, TEXT("We don't expect to be dealing with an element that isn't representing an entity, "
-			"or trying to delete an already-deleted entity.")))
+			"or trying to delete an already-deleted entity.")) || !CanDeleteElement(Handle))
 		{
 			continue;
 		}
 		Entities.Add(Entity);
+	}
+
+	if (Entities.IsEmpty())
+	{
+		return false;
 	}
 
 	UE::SceneGraphEditorUtil::FDeleteEntitiesActionOptions Options;
