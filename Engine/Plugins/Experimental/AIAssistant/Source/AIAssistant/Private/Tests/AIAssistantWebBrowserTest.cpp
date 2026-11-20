@@ -151,6 +151,11 @@ namespace UE::AIAssistant
 		}
 		/** Calls the browser's navigation handling directly, not through an embedded browser callback. */
 		static bool HandleBeforeNavigation(SAIAssistantWebBrowser& Browser, const FString& Url, const FWebNavigationRequest& Request) { return Browser.HandleBeforeNavigation(Url, Request); }
+		/** Calls the browser's popup handling directly, not through an embedded browser. */
+		static bool HandleBeforePopup(SAIAssistantWebBrowser& Browser, const FString& Url)
+		{
+			return Browser.HandleBeforePopup(Url);
+		}
 		static void SetAgentProcessBridgeConfig(SAIAssistantWebBrowser& Browser, const TSharedPtr<const FConfig>& Config)
 		{
 			UE::TUniqueLock WebApplicationLock(Browser.WebApplicationMutex);
@@ -305,6 +310,17 @@ namespace UE::AIAssistant
 		{
 			ResetState();
 		}
+	};
+
+	class FPopupRecordingTestBrowser : public SAIAssistantWebBrowser
+	{
+	public:
+		void OpenInSystemBrowser(const FString& Url) const override
+		{
+			OpenedUrls.Add(Url);
+		}
+
+		mutable TArray<FString> OpenedUrls;
 	};
 
 	class FConversationSelectionTestBrowser : public SAIAssistantWebBrowser
@@ -978,6 +994,7 @@ void FAIAssistantWebBrowserSelectionSpec::Define()
 BEGIN_DEFINE_SPEC(FAIAssistantWebBrowserPageLoadTimerSpec, "AIAssistant.Assistant.WebBrowser.PageLoadTimer", AIAssistantTest::Flags | EAutomationTestFlags::ProgramContext)
 	FSimpleMulticastDelegate OnPreExit;
 	TSharedPtr<UE::AIAssistant::FCurrentConfig> CurrentConfig;
+	TSharedPtr<UE::AIAssistant::FPopupRecordingTestBrowser> PopupBrowser;
 	TSharedPtr<SAIAssistantWebBrowser> Browser;
 	TSharedPtr<UE::AIAssistant::FFakeWebApiEnvironment> Environment;
 	TSharedPtr<UE::AIAssistant::FWebApplication> WebApplication;
@@ -1041,7 +1058,8 @@ void FAIAssistantWebBrowserPageLoadTimerSpec::Define()
 		FCurrentConfig::FConstructorArgs ConstructorArgs;
 		ConstructorArgs.OnPreExit = &OnPreExit;
 		CurrentConfig = MakeShared<FCurrentConfig>(ConstructorArgs);
-		Browser = MakeShared<SAIAssistantWebBrowser>();
+		PopupBrowser = MakeShared<FPopupRecordingTestBrowser>();
+		Browser = PopupBrowser;
 		FWebBrowserSelectionTestAccessor::SetCurrentConfig(*Browser, CurrentConfig);
 		Environment = MakeShared<FFakeWebApiEnvironment>();
 		WebApplication = MakeFakeWebApiApplication(*Browser, Environment.ToSharedRef());
@@ -1051,6 +1069,7 @@ void FAIAssistantWebBrowserPageLoadTimerSpec::Define()
 	{
 		OnPreExit.Broadcast();
 		Browser.Reset();
+		PopupBrowser.Reset();
 		WebApplication.Reset();
 		Environment.Reset();
 		CurrentConfig.Reset();
@@ -1059,6 +1078,93 @@ void FAIAssistantWebBrowserPageLoadTimerSpec::Define()
 
 	Describe(TEXT("The page load timer"), [this]()
 	{
+		It(TEXT("keeps running when the page opens a popup during the load"), [this]()
+		{
+			// A popup the agent bridge refuses.
+			FConfig BridgeConfig;
+			BridgeConfig.MainUrl = TEXT("http://localhost:4206/embed-view");
+			BridgeConfig.Agent.Emplace().Command = TEXT("run-agent");
+			FWebBrowserSelectionTestAccessor::SetAgentProcessBridgeConfig(
+				*Browser, MakeShared<const FConfig>(BridgeConfig));
+			StartPageLoad();
+
+			TestTrue(TEXT("the popup does not open in this browser"),
+				FWebBrowserSelectionTestAccessor::HandleBeforePopup(
+					*Browser, TEXT("custom-scheme:elsewhere")));
+
+			TestTrue(TEXT("the timer is still running"),
+				FWebBrowserSelectionTestAccessor::IsPageLoadTimerRunning(*Browser));
+			TestEqual(TEXT("the timeout is unchanged"),
+				FWebBrowserSelectionTestAccessor::GetPageLoadTimeoutSeconds(*Browser),
+				LoadTimeoutInSeconds);
+			TestEqual(TEXT("the page is still loading"),
+				FWebBrowserSelectionTestAccessor::DescribePageLoadState(*Browser),
+				FString(TEXT("Loading")));
+			TestTrue(TEXT("a frame keeps the timer ticking"),
+				FWebBrowserSelectionTestAccessor::TickPageLoadTimer(
+					*Browser, LoadTimeoutInSeconds * 0.5f));
+		});
+
+		It(TEXT("waits for Reconnect when a load that opened a popup times out"), [this]()
+		{
+			if (!CanUseSlate()
+				|| !TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			ExpectTimeoutMessage();
+			AddExpectedMessage(TEXT("stopped reconnecting"),
+				EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+			int32 ReconnectCount = 0;
+			const TSharedRef<SAIAssistantWebConnectionWidget> WebConnectionWidget =
+				FWebBrowserSelectionTestAccessor::SetUpWebConnectionWidget(
+					*Browser, [&ReconnectCount]() { ++ReconnectCount; });
+			StartPageLoad();
+
+			FWebBrowserSelectionTestAccessor::HandleBeforePopup(
+				*Browser, TEXT("https://signin.example/"));
+			TestFalse(TEXT("the load times out"),
+				TickPageLoadTimerFor(LoadTimeoutInSeconds + 1.0f, 0.1f));
+
+			TestEqual(TEXT("the popup opened once"), PopupBrowser->OpenedUrls.Num(), 1);
+			TestEqual(TEXT("the panel does not reconnect"), ReconnectCount, 0);
+			TestEqual(TEXT("the connection widget waits for Reconnect"),
+				WebConnectionWidget->GetConnectionState(),
+				SAIAssistantWebConnectionWidget::EConnectionState::Disconnected);
+			const FString Detail = WebConnectionWidget->GetDetail().ToString();
+			TestTrue(FString::Printf(TEXT("internal builds say why: %s"), *Detail),
+				ShowsDetailForBuild(Detail,
+					Detail.StartsWith(TEXT("The page opened a window in the system browser"))));
+		});
+
+		It(TEXT("reconnects when a later load times out after an earlier load opened a popup"),
+			[this]()
+		{
+			if (!CanUseSlate()
+				|| !TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			ExpectTimeoutMessage();
+			int32 ReconnectCount = 0;
+			FWebBrowserSelectionTestAccessor::SetUpWebConnectionWidget(
+				*Browser, [&ReconnectCount]() { ++ReconnectCount; });
+			StartPageLoad();
+			FWebBrowserSelectionTestAccessor::HandleBeforePopup(
+				*Browser, TEXT("https://signin.example/"));
+
+			FWebNavigationRequest MainFrameRequest{};
+			MainFrameRequest.bIsMainFrame = true;
+			FWebBrowserSelectionTestAccessor::HandleBeforeNavigation(
+				*Browser, FConfig::Load().MainUrl, MainFrameRequest);
+			LoadTimeoutInSeconds =
+				FWebBrowserSelectionTestAccessor::GetPageLoadTimeoutSeconds(*Browser);
+			TestFalse(TEXT("the later load times out"),
+				TickPageLoadTimerFor(LoadTimeoutInSeconds + 1.0f, 0.1f));
+
+			TestEqual(TEXT("the panel reconnects"), ReconnectCount, 1);
+		});
+
 		It(TEXT("does not count a game thread stall longer than the timeout as load time"), [this]()
 		{
 			if (!TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))

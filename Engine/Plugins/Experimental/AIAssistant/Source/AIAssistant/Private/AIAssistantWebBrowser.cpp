@@ -251,18 +251,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 		})
 		.OnBeforePopup_Lambda([this](/*no const&*/FString Url, /*no const&*/FString Frame) -> bool
 		{
-			ResetPageLoadTimer();
-			const TSharedPtr<const FConfig> BridgeConfig = GetAgentProcessBridgeConfig();
-			if (BridgeConfig.IsValid() &&
-				GetMainFrameNavigation(*BridgeConfig, Url) == EMainFrameNavigation::Refuse)
-			{
-				UE_LOGF(LogAIAssistant, Display, "Refused to open %ls", *Url);
-				return true;
-			}
-			UE_LOGF(LogAIAssistant, Display, "Opening %ls in external browser", *Url);
-			// 'Popup' means an attempt to open a new browser window.
-			LoadUrl(Url, EOpenBrowserMode::System);
-			return true; // ..means block navigation in THIS browser
+			return HandleBeforePopup(Url);
 		})
 		.OnConsoleMessage_Lambda([](
 			const FString& Message, const FString& Source, int32 Line,
@@ -396,6 +385,32 @@ void SAIAssistantWebBrowser::LoadMainUrl()
 	LoadUrl(BridgeConfig.IsValid() ? BridgeConfig->MainUrl : CurrentConfig->Load()->MainUrl, EOpenBrowserMode::Embedded);
 }
 
+bool SAIAssistantWebBrowser::HandleBeforePopup(const FString& Url)
+{
+	const TSharedPtr<const FConfig> BridgeConfig = GetAgentProcessBridgeConfig();
+	if (BridgeConfig.IsValid() &&
+		GetMainFrameNavigation(*BridgeConfig, Url) == EMainFrameNavigation::Refuse)
+	{
+		UE_LOGF(LogAIAssistant, Display, "Refused to open %ls", *Url);
+		return true;
+	}
+	UE_LOGF(LogAIAssistant, Display, "Opening %ls in external browser", *Url);
+	// A load still waiting on its timer would reload the page when it times out, and the page
+	// would open this popup again.
+	if (PageLoadTickerHandle.IsValid())
+	{
+		bPopupOpenedDuringLoad = true;
+	}
+	// 'Popup' means an attempt to open a new browser window.
+	OpenInSystemBrowser(Url);
+	return true; // ..means block navigation in THIS browser
+}
+
+void SAIAssistantWebBrowser::OpenInSystemBrowser(const FString& Url) const
+{
+	LoadUrl(Url, EOpenBrowserMode::System);
+}
+
 void SAIAssistantWebBrowser::OnPageLoadError(bool bTimedOut)
 {
 	check(IsInGameThread());
@@ -407,6 +422,15 @@ void SAIAssistantWebBrowser::OnPageLoadError(bool bTimedOut)
 	else
 	{
 		UE_LOGF(LogAIAssistant, Error, "Load failed");
+	}
+	if (bTimedOut && bPopupOpenedDuringLoad && !PageLoadFailure.IsSet())
+	{
+		PageLoadFailure = FPageLoadFailure{
+			FString::Printf(
+				TEXT("The page opened a window in the system browser and did not report ready ")
+				TEXT("within %.0f seconds. Reconnect once you have finished there."),
+				PageLoadTimeoutSeconds),
+			false};
 	}
 	const FString Detail = PageLoadFailure.IsSet() ? PageLoadFailure->Detail
 		: !bTimedOut ? FString(TEXT("The page failed to load."))
@@ -517,8 +541,9 @@ bool SAIAssistantWebBrowser::HandleBeforeNavigation(const FString& Url, const FW
 	if (Request.bIsMainFrame)
 	{
 		PageLoadState = EPageLoadState::Loading;
-		// A failure recorded for the replaced page does not describe the new one.
+		// A failure or a popup recorded for the replaced page does not describe the new one.
 		PageLoadFailure.Reset();
+		bPopupOpenedDuringLoad = false;
 		StartPageLoadTimer();
 		OnPageReplaced.Broadcast();
 	}
@@ -1334,9 +1359,6 @@ SAIAssistantWebBrowser::EConnectionState SAIAssistantWebBrowser::GetConnectionSt
 		{
 			switch (WebApplication->GetLoadState())
 			{
-			case FWebApplication::ELoadState::NotLoaded:
-				// Report the page load state.
-				break;
 			case FWebApplication::ELoadState::AwaitingChallenge:
 				// The loaded bot check shows, so the user can pass it.
 				ConnectionState = EConnectionState::Connected;
@@ -1346,6 +1368,9 @@ SAIAssistantWebBrowser::EConnectionState SAIAssistantWebBrowser::GetConnectionSt
 				break;
 			case FWebApplication::ELoadState::Complete:
 				ConnectionState = EConnectionState::Connected;
+				break;
+			default:
+				// Still loading or not loaded: report the page load state.
 				break;
 			}
 		},

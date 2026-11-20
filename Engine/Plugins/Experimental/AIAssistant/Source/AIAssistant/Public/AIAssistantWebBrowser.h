@@ -248,6 +248,10 @@ private:
 	void HandlePageLoadCompleted(EWebBrowserDocumentState DocumentState, const FString& PageUrl);
 	// Applies the navigation policy. Returns true to block the navigation.
 	bool HandleBeforeNavigation(const FString& Url, const FWebNavigationRequest& Request);
+	// Applies the popup policy: refuses a popup the agent bridge forbids and opens any other in the
+	// system browser. Always returns true, because a popup never opens inside this browser. A load
+	// in progress keeps its page load timer.
+	bool HandleBeforePopup(const FString& Url);
 
 	// Initialize this object to its initial state.
 	// This is used on construction and when reloading the page after the system has gone offline.
@@ -279,6 +283,8 @@ private:
 	// Sends the route change, then broadcasts OnConversationSelectionSucceeded if SelectionGeneration is still current.
 	void NavigateToSelectedConversation(uint64 SelectionGeneration, const UE::AIAssistant::FConversationId& ConversationId);
 	AIASSISTANT_API virtual void NavigateToConversation(const UE::AIAssistant::FConversationId& ConversationId);
+	// Opens Url in the system browser. Virtual so a test can record the launch instead.
+	AIASSISTANT_API virtual void OpenInSystemBrowser(const FString& Url) const;
 	AIASSISTANT_API static float GetConversationSelectionRetryDelay(int32 ConsecutiveFailures);
 	AIASSISTANT_API static FString GetConversationRouteSegment(const UE::AIAssistant::FConversationId& ConversationId);
 
@@ -351,6 +357,9 @@ private:
 	// Timeout of the running page load timer, and the frame time credited to it so far.
 	float PageLoadTimeoutSeconds = 0.0f;
 	float PageLoadElapsedSeconds = 0.0f;
+	// Whether the current load opened a popup in the system browser, such as a sign-in page. Its
+	// timeout waits for the user's reconnect, because reloading would open the popup again.
+	bool bPopupOpenedDuringLoad = false;
 
 	// Page load state.
 	std::atomic<EPageLoadState> PageLoadState = EPageLoadState::NotLoaded;
