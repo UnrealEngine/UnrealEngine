@@ -580,8 +580,8 @@ private:
 	/** The argument pin that this layout reflects */
 	TWeakPtr<FUserPinInfo> ParamItemPtr;
 
-	/** The target node that this argument is on */
-	UK2Node_EditablePinBase* TargetNode;
+	/** The target node that this argument is on; weak since the node can be deleted while this layout is alive */
+	TWeakObjectPtr<UK2Node_EditablePinBase> TargetNode;
 
 	/** Whether or not this builder should have a default value edit control (input args only) */
 	bool bHasDefaultValue;

@@ -3638,9 +3638,13 @@ static bool ShouldAllowWildcard(UK2Node_EditablePinBase* TargetNode)
 
 FBlueprintGraphArgumentLayout::~FBlueprintGraphArgumentLayout()
 {
-	if (IsValid(TargetNode) && TargetNode->HasValidBlueprint() && GraphChangedHandler != FDelegateHandle())
+	UK2Node_EditablePinBase* const Node = TargetNode.Get();
+	if (Node != nullptr && Node->HasValidBlueprint() && GraphChangedHandler != FDelegateHandle())
 	{
-		TargetNode->GetGraph()->RemoveOnGraphChangedHandler(GraphChangedHandler);
+		if (UEdGraph* const Graph = Node->GetGraph())
+		{
+			Graph->RemoveOnGraphChangedHandler(GraphChangedHandler);
+		}
 	}
 }
 
@@ -3654,7 +3658,7 @@ void FBlueprintGraphArgumentLayout::GenerateHeaderRowContent( FDetailWidgetRow& 
 		TypeTreeFilter |= ETypeTreeFilter::AllowExec;
 	}
 
-	if (ShouldAllowWildcard(TargetNode))
+	if (ShouldAllowWildcard(TargetNode.Get()))
 	{
 		TypeTreeFilter |= ETypeTreeFilter::AllowWildcard;
 	}
@@ -3724,7 +3728,7 @@ void FBlueprintGraphArgumentLayout::GenerateHeaderRowContent( FDetailWidgetRow& 
 		]
 
 	]
-	.DragDropHandler(MakeShared<FBlueprintGraphArgumentDragDropHandler>(GraphActionDetailsPtr, TargetNode, ParamItemPtr));
+	.DragDropHandler(MakeShared<FBlueprintGraphArgumentDragDropHandler>(GraphActionDetailsPtr, TargetNode.Get(), ParamItemPtr));
 }
 
 void FBlueprintGraphArgumentLayout::GenerateChildContent( IDetailChildrenBuilder& ChildrenBuilder )
@@ -3773,7 +3777,7 @@ void FBlueprintGraphArgumentLayout::GenerateChildContent( IDetailChildrenBuilder
 		}
 
 		bool bMacroGraph = false;
-		if (TargetNode && TargetNode->HasValidBlueprint())
+		if (TargetNode.IsValid() && TargetNode->HasValidBlueprint())
 		{
 			if (const UBlueprint* Blueprint = TargetNode->GetBlueprint())
 			{
@@ -3835,7 +3839,7 @@ void FBlueprintGraphArgumentLayout::GenerateChildContent( IDetailChildrenBuilder
 	if(bMadePinWidgets)
 	{
 		// add a listener to the owning graph so we can clean up our pin widgets:
-		if (TargetNode && TargetNode->HasValidBlueprint())
+		if (TargetNode.IsValid() && TargetNode->HasValidBlueprint())
 		{
 			GraphChangedHandler = TargetNode->GetGraph()->AddOnGraphChangedHandler(
 				FOnGraphChanged::FDelegate::CreateSP(this, &FBlueprintGraphArgumentLayout::OnArgumentGraphChanged));
@@ -3851,7 +3855,7 @@ void FBlueprintGraphArgumentLayout::OnRemoveClicked()
 		const FScopedTransaction Transaction( LOCTEXT( "RemoveParam", "Remove Parameter" ) );
 
 		TSharedPtr<FBaseBlueprintGraphActionDetails> GraphActionDetails = GraphActionDetailsPtr.Pin();
-		TArray<UK2Node_EditablePinBase*> TargetNodes = GatherAllResultNodes(TargetNode);
+		TArray<UK2Node_EditablePinBase*> TargetNodes = GatherAllResultNodes(TargetNode.Get());
 		for (UK2Node_EditablePinBase* Node : TargetNodes)
 		{
 			Node->Modify();
@@ -3877,7 +3881,7 @@ void FBlueprintGraphArgumentLayout::OnArgumentGraphChanged(const FEdGraphEditAct
 
 bool FBlueprintGraphArgumentLayout::ShouldPinBeReadOnly(bool bIsEditingPinType/* = false*/) const
 {
-	if (TargetNode && ParamItemPtr.IsValid())
+	if (TargetNode.IsValid() && ParamItemPtr.IsValid())
 	{
 		// Right now, we only care that the user is unable to edit the auto-generated "then" pin
 		if ((ParamItemPtr.Pin()->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec) && (!TargetNode->CanModifyExecutionWires()))
@@ -3944,7 +3948,7 @@ void FBlueprintGraphArgumentLayout::OnArgNameChange(const FText& InNewText)
 	}
 	else
 	{
-		bVerified = GraphActionDetailsPtr.Pin()->OnVerifyPinRename(TargetNode, ParamItemPtr.Pin()->PinName, InNewText.ToString(), ErrorMessage);
+		bVerified = GraphActionDetailsPtr.Pin()->OnVerifyPinRename(TargetNode.Get(), ParamItemPtr.Pin()->PinName, InNewText.ToString(), ErrorMessage);
 	}
 
 	if(!bVerified)
@@ -3959,13 +3963,13 @@ void FBlueprintGraphArgumentLayout::OnArgNameChange(const FText& InNewText)
 
 void FBlueprintGraphArgumentLayout::OnArgNameTextCommitted(const FText& NewText, ETextCommit::Type InTextCommit)
 {
-	if (!NewText.IsEmpty() && TargetNode && ParamItemPtr.IsValid() && GraphActionDetailsPtr.IsValid() && !ShouldPinBeReadOnly())
+	if (!NewText.IsEmpty() && TargetNode.IsValid() && ParamItemPtr.IsValid() && GraphActionDetailsPtr.IsValid() && !ShouldPinBeReadOnly())
 	{
 		const FName OldName = ParamItemPtr.Pin()->PinName;
 		const FString& NewName = NewText.ToString();
 		if (!OldName.ToString().Equals(NewName))
 		{
-			GraphActionDetailsPtr.Pin()->OnPinRenamed(TargetNode, OldName, NewName);
+			GraphActionDetailsPtr.Pin()->OnPinRenamed(TargetNode.Get(), OldName, NewName);
 		}
 	}
 }
@@ -3981,7 +3985,7 @@ FEdGraphPinType FBlueprintGraphArgumentLayout::OnGetPinInfo() const
 
 UEdGraphPin* FBlueprintGraphArgumentLayout::GetPin() const
 {
-	if (ParamItemPtr.IsValid() && TargetNode)
+	if (ParamItemPtr.IsValid() && TargetNode.IsValid())
 	{
 		return TargetNode->FindPin(ParamItemPtr.Pin()->PinName, ParamItemPtr.Pin()->DesiredPinDirection);
 	}
@@ -4034,7 +4038,7 @@ bool FBlueprintGraphArgumentLayout::ShouldBeForceConst() const
 	// which are implicitly passed by reference. If we have a reference pin type (implicit or
 	// otherwise) we want to honor ShouldUseConstRefParams:
 	FEdGraphPinType PinType = OnGetPinInfo();
-	return (PinType.bIsReference || PinType.IsArray()) && TargetNode && TargetNode->ShouldUseConstRefParams();
+	return (PinType.bIsReference || PinType.IsArray()) && TargetNode.IsValid() && TargetNode->ShouldUseConstRefParams();
 }
 
 bool FBlueprintGraphArgumentLayout::CanChangeConst() const
@@ -4057,7 +4061,7 @@ void FBlueprintGraphArgumentLayout::PinInfoChanged(const FEdGraphPinType& PinTyp
 			}
 			if( !ShouldPinBeReadOnly(true) )
 			{
-				TArray<UK2Node_EditablePinBase*> TargetNodes = GatherAllResultNodes(TargetNode);
+				TArray<UK2Node_EditablePinBase*> TargetNodes = GatherAllResultNodes(TargetNode.Get());
 				for (UK2Node_EditablePinBase* Node : TargetNodes)
 				{
 					if (Node)
@@ -4110,7 +4114,7 @@ void FBlueprintGraphArgumentLayout::OnPrePinInfoChange(const FEdGraphPinType& Pi
 {
 	if (!ShouldPinBeReadOnly(true))
 	{
-		TArray<UK2Node_EditablePinBase*> TargetNodes = GatherAllResultNodes(TargetNode);
+		TArray<UK2Node_EditablePinBase*> TargetNodes = GatherAllResultNodes(TargetNode.Get());
 		for (UK2Node_EditablePinBase* Node : TargetNodes)
 		{
 			if (Node)
