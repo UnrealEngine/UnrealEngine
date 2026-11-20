@@ -2,17 +2,26 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "ConsoleToolset.h"
+#include "Console/ConsoleSubsystem.h"
 
 #include "Dom/JsonObject.h"
+#include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
-#include "ToolsetRegistry/ToolCallExceptionHandler.h"
+#include "Blueprint/ScriptExceptionCapture.h"
 
 namespace
 {
+	// The tools dispatch on the live engine subsystem, which exists in every non-Shipping editor.
+	UConsoleSubsystem& Console()
+	{
+		UConsoleSubsystem* Subsystem = GEngine ? GEngine->GetEngineSubsystem<UConsoleSubsystem>() : nullptr;
+		check(Subsystem);
+		return *Subsystem;
+	}
+
 	TSharedPtr<FJsonObject> ParseJsonObject(const FString& JsonString)
 	{
 		TSharedPtr<FJsonObject> JsonObject;
@@ -56,7 +65,7 @@ namespace
 		TSharedPtr<FJsonObject> FindCVarJsonData() const
 		{
 			TSharedPtr<FJsonObject> CVarJsonData =
-				ParseJsonObject(UConsoleToolset::SearchCVars(CVarNamespace));
+				ParseJsonObject(Console().SearchCVars(CVarNamespace));
 			if (!CVarJsonData)
 			{
 				return nullptr;
@@ -72,11 +81,11 @@ namespace
 	};
 }
 
-BEGIN_DEFINE_SPEC(FConsoleToolsetSpec, "AIAssistant.Toolsets.ConsoleToolset.ConsoleToolsetSpec",
+BEGIN_DEFINE_SPEC(FConsoleSubsystemSpec, "AIAssistant.Toolsets.ConsoleSubsystem",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-END_DEFINE_SPEC(FConsoleToolsetSpec)
+END_DEFINE_SPEC(FConsoleSubsystemSpec)
 
-void FConsoleToolsetSpec::Define()
+void FConsoleSubsystemSpec::Define()
 {
 	It(TEXT("Can find a bool cvar"), [this]()
 	{
@@ -154,7 +163,7 @@ void FConsoleToolsetSpec::Define()
 		const uint32 BitNumber = 0;
 		IConsoleVariable* CVar = ConsoleManager.RegisterConsoleVariableBitRef(
 			*CVarName, TEXT("MyFlag"), BitNumber, Force0Mask, Force1Mask, TEXT("Test"));
-		TestTrue("CVar", !UConsoleToolset::SearchCVars(CVarName).IsEmpty());
+		TestTrue("CVar", !Console().SearchCVars(CVarName).IsEmpty());
 		ConsoleManager.UnregisterConsoleObject(CVar);
 	});
 
@@ -163,7 +172,7 @@ void FConsoleToolsetSpec::Define()
 	{
 		FString CVarName(TEXT("toolset.test.TestDisabled"));
 		TAutoConsoleVariable<bool> CVar(*CVarName, true, TEXT("A disabled cvar."), ECVF_Unregistered);
-		FString CVarJsonString = UConsoleToolset::SearchCVars(CVarName);
+		FString CVarJsonString = Console().SearchCVars(CVarName);
 		TSharedPtr<FJsonObject> CVarJsonData = ParseJsonObject(CVarJsonString);
 		TestTrue("CVar", CVarJsonData.IsValid());
 		TestEqual("CVar", CVarJsonData->Values.Num(), 0);
@@ -172,55 +181,55 @@ void FConsoleToolsetSpec::Define()
 	It(TEXT("GetCVarValue returns the value of a bool cvar"), [this]()
 	{
 		FCVarTestFixture<bool> Fixture(true);
-		TestEqual("Value", UConsoleToolset::GetCVarValue(Fixture.CVarName), FString(TEXT("true")));
+		TestEqual("Value", Console().GetCVarValue(Fixture.CVarName), FString(TEXT("true")));
 	});
 
 	It(TEXT("GetCVarValue returns the value of an int cvar"), [this]()
 	{
 		FCVarTestFixture<int> Fixture(42);
-		TestEqual("Value", UConsoleToolset::GetCVarValue(Fixture.CVarName), FString(TEXT("42")));
+		TestEqual("Value", Console().GetCVarValue(Fixture.CVarName), FString(TEXT("42")));
 	});
 
 	It(TEXT("GetCVarValue returns the value of a float cvar"), [this]()
 	{
 		FCVarTestFixture<float> Fixture(1.5f);
-		TestEqual("Value", UConsoleToolset::GetCVarValue(Fixture.CVarName), FString(TEXT("1.5")));
+		TestEqual("Value", Console().GetCVarValue(Fixture.CVarName), FString(TEXT("1.5")));
 	});
 
 	It(TEXT("GetCVarValue returns the value of a string cvar"), [this]()
 	{
 		FCVarTestFixture<FString> Fixture(TEXT("hello"));
-		TestEqual("Value", UConsoleToolset::GetCVarValue(Fixture.CVarName), FString(TEXT("hello")));
+		TestEqual("Value", Console().GetCVarValue(Fixture.CVarName), FString(TEXT("hello")));
 	});
 
 	It(TEXT("GetCVarValue raises a script error for a non-existent cvar"), [this]()
 	{
-		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-		Handler.CaptureErrorsIn([]
+		FScopedScriptExceptionCapture Handler;
+		Handler.CallWithinScriptContext([]
 		{
-			UConsoleToolset::GetCVarValue(TEXT("toolset.test.DoesNotExist"));
+			Console().GetCVarValue(TEXT("toolset.test.DoesNotExist"));
 		});
-		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("not found")));
+		TestTrue("Script error raised", Handler.GetCapturedMessage().Contains(TEXT("not found")));
 	});
 
 	It(TEXT("SetCVarValue updates a bool cvar"), [this]()
 	{
 		FCVarTestFixture<bool> Fixture(false);
-		UConsoleToolset::SetCVarValue(Fixture.CVarName, TEXT("true"));
+		Console().SetCVarValue(Fixture.CVarName, TEXT("true"));
 		TestEqual("Value", Fixture.CVar->AsVariable()->GetBool(), true);
 	});
 
 	It(TEXT("SetCVarValue updates an int cvar"), [this]()
 	{
 		FCVarTestFixture<int> Fixture(0);
-		UConsoleToolset::SetCVarValue(Fixture.CVarName, TEXT("123"));
+		Console().SetCVarValue(Fixture.CVarName, TEXT("123"));
 		TestEqual("Value", Fixture.CVar->AsVariable()->GetInt(), 123);
 	});
 
 	It(TEXT("SetCVarValue updates an int cvar with a negative value"), [this]()
 	{
 		FCVarTestFixture<int> Fixture(0);
-		UConsoleToolset::SetCVarValue(Fixture.CVarName, TEXT("-7"));
+		Console().SetCVarValue(Fixture.CVarName, TEXT("-7"));
 		TestEqual("Value", Fixture.CVar->AsVariable()->GetInt(), -7);
 	});
 
@@ -229,12 +238,12 @@ void FConsoleToolsetSpec::Define()
 		FCVarTestFixture<int> Fixture(5);
 		for (const TCHAR* Text : { TEXT("0x10"), TEXT("010") })
 		{
-			UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-			Handler.CaptureErrorsIn([&Fixture, Text]
+			FScopedScriptExceptionCapture Handler;
+			Handler.CallWithinScriptContext([&Fixture, Text]
 			{
-				UConsoleToolset::SetCVarValue(Fixture.CVarName, Text);
+				Console().SetCVarValue(Fixture.CVarName, Text);
 			});
-			TestTrue(FString::Printf(TEXT("Script error raised for %s"), Text), Handler.GetException().Contains(TEXT("Expected int")));
+			TestTrue(FString::Printf(TEXT("Script error raised for %s"), Text), Handler.GetCapturedMessage().Contains(TEXT("Expected int")));
 			TestEqual(FString::Printf(TEXT("Value unchanged for %s"), Text), Fixture.CVar->AsVariable()->GetInt(), 5);
 		}
 	});
@@ -242,37 +251,37 @@ void FConsoleToolsetSpec::Define()
 	It(TEXT("SetCVarValue updates a float cvar"), [this]()
 	{
 		FCVarTestFixture<float> Fixture(0.f);
-		UConsoleToolset::SetCVarValue(Fixture.CVarName, TEXT("2.5"));
+		Console().SetCVarValue(Fixture.CVarName, TEXT("2.5"));
 		TestEqual("Value", Fixture.CVar->AsVariable()->GetFloat(), 2.5f);
 	});
 
 	It(TEXT("SetCVarValue updates a string cvar"), [this]()
 	{
 		FCVarTestFixture<FString> Fixture(TEXT("before"));
-		UConsoleToolset::SetCVarValue(Fixture.CVarName, TEXT("after"));
+		Console().SetCVarValue(Fixture.CVarName, TEXT("after"));
 		TestEqual("Value", Fixture.CVar->AsVariable()->GetString(), FString(TEXT("after")));
 	});
 
 	It(TEXT("SetCVarValue raises a script error for a non-existent cvar"), [this]()
 	{
-		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-		Handler.CaptureErrorsIn([]
+		FScopedScriptExceptionCapture Handler;
+		Handler.CallWithinScriptContext([]
 		{
-			UConsoleToolset::SetCVarValue(TEXT("toolset.test.DoesNotExist"), TEXT("1"));
+			Console().SetCVarValue(TEXT("toolset.test.DoesNotExist"), TEXT("1"));
 		});
-		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("not found")));
+		TestTrue("Script error raised", Handler.GetCapturedMessage().Contains(TEXT("not found")));
 	});
 
 	It(TEXT("SetCVarValue raises a script error for a read-only cvar"), [this]()
 	{
 		FString CVarName(TEXT("toolset.test.TestReadOnly"));
 		TAutoConsoleVariable<int> CVar(*CVarName, 7, TEXT("A read-only cvar."), ECVF_ReadOnly);
-		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-		Handler.CaptureErrorsIn([&CVarName]
+		FScopedScriptExceptionCapture Handler;
+		Handler.CallWithinScriptContext([&CVarName]
 		{
-			UConsoleToolset::SetCVarValue(CVarName, TEXT("9"));
+			Console().SetCVarValue(CVarName, TEXT("9"));
 		});
-		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("read-only")));
+		TestTrue("Script error raised", Handler.GetCapturedMessage().Contains(TEXT("read-only")));
 		// Underlying value is unchanged.
 		TestEqual("Value", CVar->AsVariable()->GetInt(), 7);
 	});
@@ -280,12 +289,12 @@ void FConsoleToolsetSpec::Define()
 	It(TEXT("SetCVarValue rejects non-bool input for a bool cvar"), [this]()
 	{
 		FCVarTestFixture<bool> Fixture(true);
-		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-		Handler.CaptureErrorsIn([&Fixture]
+		FScopedScriptExceptionCapture Handler;
+		Handler.CallWithinScriptContext([&Fixture]
 		{
-			UConsoleToolset::SetCVarValue(Fixture.CVarName, TEXT("yes"));
+			Console().SetCVarValue(Fixture.CVarName, TEXT("yes"));
 		});
-		TestTrue("Script error mentions bool", Handler.GetException().Contains(TEXT("bool")));
+		TestTrue("Script error mentions bool", Handler.GetCapturedMessage().Contains(TEXT("bool")));
 		// Underlying value is unchanged.
 		TestEqual("Value", Fixture.CVar->AsVariable()->GetBool(), true);
 	});
@@ -293,21 +302,21 @@ void FConsoleToolsetSpec::Define()
 	It(TEXT("SetCVarValue accepts numeric forms for a bool cvar"), [this]()
 	{
 		FCVarTestFixture<bool> Fixture(true);
-		UConsoleToolset::SetCVarValue(Fixture.CVarName, TEXT("0"));
+		Console().SetCVarValue(Fixture.CVarName, TEXT("0"));
 		TestEqual("0 sets false", Fixture.CVar->AsVariable()->GetBool(), false);
-		UConsoleToolset::SetCVarValue(Fixture.CVarName, TEXT("1"));
+		Console().SetCVarValue(Fixture.CVarName, TEXT("1"));
 		TestEqual("1 sets true", Fixture.CVar->AsVariable()->GetBool(), true);
 	});
 
 	It(TEXT("SetCVarValue rejects non-int input for an int cvar"), [this]()
 	{
 		FCVarTestFixture<int> Fixture(42);
-		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-		Handler.CaptureErrorsIn([&Fixture]
+		FScopedScriptExceptionCapture Handler;
+		Handler.CallWithinScriptContext([&Fixture]
 		{
-			UConsoleToolset::SetCVarValue(Fixture.CVarName, TEXT("abc"));
+			Console().SetCVarValue(Fixture.CVarName, TEXT("abc"));
 		});
-		TestTrue("Script error mentions int", Handler.GetException().Contains(TEXT("int")));
+		TestTrue("Script error mentions int", Handler.GetCapturedMessage().Contains(TEXT("int")));
 		// Underlying value is unchanged (would silently coerce to 0 without validation).
 		TestEqual("Value", Fixture.CVar->AsVariable()->GetInt(), 42);
 	});
@@ -315,12 +324,12 @@ void FConsoleToolsetSpec::Define()
 	It(TEXT("SetCVarValue rejects non-float input for a float cvar"), [this]()
 	{
 		FCVarTestFixture<float> Fixture(1.5f);
-		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-		Handler.CaptureErrorsIn([&Fixture]
+		FScopedScriptExceptionCapture Handler;
+		Handler.CallWithinScriptContext([&Fixture]
 		{
-			UConsoleToolset::SetCVarValue(Fixture.CVarName, TEXT("abc"));
+			Console().SetCVarValue(Fixture.CVarName, TEXT("abc"));
 		});
-		TestTrue("Script error mentions float", Handler.GetException().Contains(TEXT("float")));
+		TestTrue("Script error mentions float", Handler.GetCapturedMessage().Contains(TEXT("float")));
 		// Underlying value is unchanged.
 		TestEqual("Value", Fixture.CVar->AsVariable()->GetFloat(), 1.5f);
 	});
@@ -328,12 +337,12 @@ void FConsoleToolsetSpec::Define()
 	It(TEXT("RunConsoleCommand runs a console command"), [this]()
 	{
 		FCVarTestFixture<int> Fixture(1);
-		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-		Handler.CaptureErrorsIn([&Fixture]
+		FScopedScriptExceptionCapture Handler;
+		Handler.CallWithinScriptContext([&Fixture]
 		{
-			UConsoleToolset::RunConsoleCommand(FString::Printf(TEXT("%s 7"), *Fixture.CVarName));
+			Console().RunConsoleCommand(FString::Printf(TEXT("%s 7"), *Fixture.CVarName));
 		});
-		TestTrue("No script error", Handler.GetException().IsEmpty());
+		TestTrue("No script error", Handler.GetCapturedMessage().IsEmpty());
 		TestEqual("Value", Fixture.CVar->AsVariable()->GetInt(), 7);
 	});
 
@@ -364,12 +373,12 @@ void FConsoleToolsetSpec::Define()
 		};
 		for (const FString& Command : Commands)
 		{
-			UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-			Handler.CaptureErrorsIn([&Command]
+			FScopedScriptExceptionCapture Handler;
+			Handler.CallWithinScriptContext([&Command]
 			{
-				UConsoleToolset::RunConsoleCommand(Command);
+				Console().RunConsoleCommand(Command);
 			});
-			TestTrue(*FString::Printf(TEXT("Refused: %s"), *Command), Handler.GetException().Contains(TEXT("Python scripting tool")));
+			TestTrue(*FString::Printf(TEXT("Refused: %s"), *Command), Handler.GetCapturedMessage().Contains(TEXT("Python scripting tool")));
 		}
 		// A refused line runs none of its commands.
 		TestEqual("Value", Fixture.CVar->AsVariable()->GetInt(), 1);
@@ -384,12 +393,12 @@ void FConsoleToolsetSpec::Define()
 		};
 		for (const FString& Value : Values)
 		{
-			UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-			Handler.CaptureErrorsIn([&Fixture, &Value]
+			FScopedScriptExceptionCapture Handler;
+			Handler.CallWithinScriptContext([&Fixture, &Value]
 			{
-				UConsoleToolset::RunConsoleCommand(FString::Printf(TEXT("%s %s"), *Fixture.CVarName, *Value));
+				Console().RunConsoleCommand(FString::Printf(TEXT("%s %s"), *Fixture.CVarName, *Value));
 			});
-			TestTrue(*FString::Printf(TEXT("No script error: %s"), *Value), Handler.GetException().IsEmpty());
+			TestTrue(*FString::Printf(TEXT("No script error: %s"), *Value), Handler.GetCapturedMessage().IsEmpty());
 			TestEqual(*FString::Printf(TEXT("Value set: %s"), *Value), Fixture.CVar->AsVariable()->GetString(), Value);
 		}
 	});
@@ -410,12 +419,12 @@ void FConsoleToolsetSpec::Define()
 		};
 		for (const FString& Command : Commands)
 		{
-			UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-			Handler.CaptureErrorsIn([&Command]
+			FScopedScriptExceptionCapture Handler;
+			Handler.CallWithinScriptContext([&Command]
 			{
-				UConsoleToolset::RunConsoleCommand(Command);
+				Console().RunConsoleCommand(Command);
 			});
-			TestTrue(*FString::Printf(TEXT("Refused: %s"), *Command), Handler.GetException().Contains(TEXT("EXEC isn't supported")));
+			TestTrue(*FString::Printf(TEXT("Refused: %s"), *Command), Handler.GetCapturedMessage().Contains(TEXT("EXEC isn't supported")));
 		}
 		// A refused line runs none of its commands.
 		TestEqual("Value", Fixture.CVar->AsVariable()->GetInt(), 1);
@@ -430,12 +439,12 @@ void FConsoleToolsetSpec::Define()
 		};
 		for (const FString& Value : Values)
 		{
-			UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-			Handler.CaptureErrorsIn([&Fixture, &Value]
+			FScopedScriptExceptionCapture Handler;
+			Handler.CallWithinScriptContext([&Fixture, &Value]
 			{
-				UConsoleToolset::RunConsoleCommand(FString::Printf(TEXT("%s %s"), *Fixture.CVarName, *Value));
+				Console().RunConsoleCommand(FString::Printf(TEXT("%s %s"), *Fixture.CVarName, *Value));
 			});
-			TestTrue(*FString::Printf(TEXT("No script error: %s"), *Value), Handler.GetException().IsEmpty());
+			TestTrue(*FString::Printf(TEXT("No script error: %s"), *Value), Handler.GetCapturedMessage().IsEmpty());
 			TestEqual(*FString::Printf(TEXT("Value set: %s"), *Value), Fixture.CVar->AsVariable()->GetString(), Value);
 		}
 	});
