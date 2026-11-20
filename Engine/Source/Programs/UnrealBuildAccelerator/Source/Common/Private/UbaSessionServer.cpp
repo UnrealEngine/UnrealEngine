@@ -22,6 +22,7 @@ namespace uba
 	struct SessionServer::ReceivedFile
 	{
 		u32 processId;
+		u32 clientId;
 		CasKey casKey;
 		StringKey destinationKey;
 		TString destination;
@@ -98,6 +99,19 @@ namespace uba
 				func(kv.first);
 		}
 
+		Vector<ReceivedFile> TakeReceivedFiles()
+		{
+			SCOPED_FUTEX(m_receivedFilesLock, lock);
+			return std::move(m_receivedFiles);
+		}
+
+		void ClearTrackedInputsAndOutputs()
+		{
+			SCOPED_FUTEX(m_trackedLock, lock);
+			m_trackedInputs.clear();
+			m_trackedOutputs.clear();
+		}
+
 		void CallProcessExit(ProcessHandle& h)
 		{
 			SCOPED_FUTEX(m_exitedLock, lock);
@@ -126,6 +140,7 @@ namespace uba
 		Vector<ProcessLogLine> m_logLines;
 		Futex m_receivedFilesLock;
 		Vector<ReceivedFile> m_receivedFiles;
+		Futex m_trackedLock; // Orders appends to m_trackedInputs and m_trackedOutputs against clears; readers only run once the action is done
 		Vector<u8> m_trackedInputs;
 		Vector<u8> m_trackedOutputs;
 		Atomic<bool> m_cancelled = false;
@@ -135,7 +150,8 @@ namespace uba
 		bool m_canCrossPlatform = false;
 		CrossCapabilities m_crossCapabilities = 0;
 		bool m_isIdle = false;
-		u32 m_clientId = ~0u;
+		Atomic<u32> m_clientId = ~0u; // Read by HandleSendFileToServer without the session lock
+		Atomic<u32> m_attempt = 0; // Bumped on each dequeue, so a file in flight from an earlier attempt on the same helper is told apart
 		u32 m_sessionId = 0;
 		// Kind of the helper this is dequeued to. GetProcessMachineKind reads these without the session lock,
 		// so m_arch is the atomic that publishes m_os, and Any means not dequeued.
@@ -1935,7 +1951,7 @@ namespace uba
 			if (startInfo.trackInputs)
 			{
 				u64 bytes = GetStringWriteSize(destination.data, destination.count);
-				SCOPED_WRITE_LOCK(m_receivedFilesLock, lock); // Abuse of existing lock (could use its own lock but not worth it)
+				SCOPED_FUTEX(process->m_trackedLock, trackedLock);
 				u64 prevSize = process->m_trackedOutputs.size();
 				process->m_trackedOutputs.resize(prevSize + bytes);
 				BinaryWriter w2(process->m_trackedOutputs.data(), prevSize, prevSize + bytes);
@@ -1984,8 +2000,15 @@ namespace uba
 		file.destination = reader.ReadString();
 		file.destinationKey = reader.ReadStringKey();
 		file.attributes = reader.ReadU32();
+		file.clientId = clientId;
 		file.casRefcounted = false;
 		CasKey casKey = reader.ReadCasKey();
+
+		// Sampled before the retrieve, which can take long enough for the attempt to be returned and dequeued again on this helper
+		u32 attempt = ~0u;
+		if (file.processId)
+			if (ProcessHandle sampled = GetProcess(file.processId); sampled.IsValid())
+				attempt = ((RemoteProcess*)sampled.m_process)->m_attempt;
 
 		Storage::RetrieveResult res;
 		bool success = m_storage.RetrieveCasFile(res, casKey, file.destinationKey, file.destination.c_str(), nullptr, false, 1, true, clientId);
@@ -2030,7 +2053,16 @@ namespace uba
 
 		auto& process = *(RemoteProcess*)h.m_process;
 
+		// Every path that changes m_clientId or m_attempt drains m_receivedFiles later under this lock, so a file that passes this check is drained with its attempt
 		SCOPED_FUTEX(process.m_receivedFilesLock, lock);
+		if (process.m_clientId != clientId || process.m_attempt != attempt)
+		{
+			lock.Leave();
+			success = false;
+			m_storage.SkipWrite(res.casKey, clientId);
+			m_storage.ReleaseRef(res.casKey, true);
+			return true;
+		}
 		process.m_receivedFiles.push_back(file);
 		return true;
 	}
@@ -2275,6 +2307,18 @@ namespace uba
 			if (process == nullptr)
 				break;
 
+			// A rerun must not write or report anything of an earlier attempt, such as files received before a disconnect requeued it
+			{
+				Vector<ReceivedFile> staleFiles = process->TakeReceivedFiles();
+				for (auto& file : staleFiles)
+					m_storage.SkipWrite(file.casKey, file.clientId);
+				ReleaseReceivedFiles(staleFiles);
+				SCOPED_WRITE_LOCK(process->m_writtenFilesLock, writtenLock);
+				process->m_writtenFiles.clear();
+				writtenLock.Leave();
+				process->ClearTrackedInputsAndOutputs();
+			}
+
 			// Must undo everything DequeueProcess did, or a helper refused every poll drains
 			// m_availableRemoteSlotCount until it wraps and starts disabling healthy sessions
 			auto returnProcess = [this, &session, process]()
@@ -2508,6 +2552,7 @@ namespace uba
 		auto& process = *(RemoteProcess*)h.m_process;
 		auto& inputs = process.m_trackedInputs;
 		u64 inputsSize = reader.Read7BitEncoded();
+		SCOPED_FUTEX(process.m_trackedLock, trackedLock);
 		u64 prevSize = inputs.size();
 		inputs.resize(prevSize + inputsSize);
 		reader.ReadBytesCompressed(inputs.data() + prevSize, inputsSize);
@@ -2680,6 +2725,11 @@ namespace uba
 		m_queuedRemoteProcesses.push_front(h);
 		cs2.Leave();
 
+		// Unflushed files of the returned attempt must not be written by its rerun
+		Vector<ReceivedFile> receivedFiles = process->TakeReceivedFiles();
+		SkipReceivedFiles(receivedFiles, connectionInfo);
+		ReleaseReceivedFiles(receivedFiles);
+
 		CallRemoteProcessReturnedEvent(&h, 1);
 		return true;
 	}
@@ -2811,10 +2861,6 @@ namespace uba
 			auto receivedFiles = std::move(remoteProcess.m_receivedFiles);
 			filesLock.Leave();
 
-			SCOPED_WRITE_LOCK(remoteProcess.m_writtenFilesLock, writtenLock);
-			remoteProcess.m_writtenFiles.clear();
-			writtenLock.Leave();
-
 			if (isFirstGet)
 				remoteProcess.m_logLines = std::move(prevLogLines);
 
@@ -2842,9 +2888,13 @@ namespace uba
 			remoteProcess.m_done.Set();
 			bool success = GetNextProcess(remoteProcess, newProcess, shouldExit, nextProcess, prevExitCode, prevStats, timeoutMs);
 			remoteProcess.m_exitCode = ~0u;
-			// Without a next action the finished action may only complete when the process exits, which still needs the inputs
+			// Without a next action the finished action may only complete when the process exits, which still needs the inputs and outputs
 			if (success && newProcess)
-				remoteProcess.m_trackedInputs.clear();
+			{
+				remoteProcess.ClearTrackedInputsAndOutputs();
+				SCOPED_WRITE_LOCK(remoteProcess.m_writtenFilesLock, writtenLock);
+				remoteProcess.m_writtenFiles.clear();
+			}
 			remoteProcess.m_done.Reset();
 			exitedLock.Leave();
 
@@ -3134,6 +3184,7 @@ namespace uba
 				++session.usedSlotCount;
 
 				process->m_clientId = clientId;
+				++process->m_attempt;
 				process->m_sessionId = sessionId;
 				process->m_os = session.os;
 				process->m_arch = session.isArm ? ProcessorArchitecture::Arm64 : ProcessorArchitecture::X64;

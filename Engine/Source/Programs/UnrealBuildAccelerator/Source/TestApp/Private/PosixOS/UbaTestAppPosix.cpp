@@ -2146,11 +2146,17 @@ int main(int argc, char* argv[])
 		auto requestNext = (NextProcess*)dlsym(RTLD_DEFAULT, "UbaRequestNextProcess");
 		return RunVisibilityReuse(argv[1], requestNext, VRunVerb);
 	}
-	else if (strncmp(argv[1], "-requestNextOnce=", 17) == 0)
+	else if (strncmp(argv[1], "-requestNextOnce=", RequestNextPrefixLength) == 0)
 	{
 		using NextProcess = bool(unsigned int, char*, unsigned int);
 		auto requestNext = (NextProcess*)dlsym(RTLD_DEFAULT, "UbaRequestNextProcess");
 		return RunRequestNextOnce(argv[1], requestNext, VRunVerb);
+	}
+	else if (strncmp(argv[1], "-requestNextWait=", RequestNextPrefixLength) == 0)
+	{
+		using NextProcess2 = bool(unsigned int, char*, unsigned int, unsigned int, bool*);
+		auto requestNext2 = (NextProcess2*)dlsym(RTLD_DEFAULT, "UbaRequestNextProcess2");
+		return RunRequestNextWait(argv[1], requestNext2, VRunVerb);
 	}
 	else if (strncmp(argv[1], "-reuseAny=", 10) == 0)
 	{

@@ -684,9 +684,13 @@ int wmain(int argc, wchar_t* argv[])
 		{
 			return RunVisibilityReuse(arg, requestNextProcess, VRunVerb);
 		}
-		else if (wcsncmp(arg, L"-requestNextOnce=", 17) == 0)
+		else if (wcsncmp(arg, L"-requestNextOnce=", RequestNextPrefixLength) == 0)
 		{
 			return RunRequestNextOnce(arg, requestNextProcess, VRunVerb);
+		}
+		else if (wcsncmp(arg, L"-requestNextWait=", RequestNextPrefixLength) == 0)
+		{
+			return RunRequestNextWait(arg, requestNextProcess2, VRunVerb);
 		}
 		else if (wcsncmp(arg, L"-reuseAny=", 10) == 0)
 		{

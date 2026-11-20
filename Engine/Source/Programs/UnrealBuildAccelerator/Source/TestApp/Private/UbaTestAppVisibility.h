@@ -75,6 +75,20 @@ int CopyArguments(Char (&arguments)[1024], const Char* arg)
 	return 0;
 }
 
+constexpr unsigned int RequestNextPrefixLength = 17;
+static_assert(sizeof("-requestNextOnce=") - 1 == RequestNextPrefixLength && sizeof("-requestNextWait=") - 1 == RequestNextPrefixLength);
+
+// Must outlast SessionClient's longest poll wait (3 s)
+constexpr unsigned int RequestNextIdleWaitMs = 5'000;
+
+template<typename Char>
+int RunRequestNextVerbs(Char (&arguments)[1024], const Char* arg, int (*runVerb)(const Char*))
+{
+	if (int result = CopyArguments(arguments, arg))
+		return result;
+	return RunVerbList(arguments + RequestNextPrefixLength, runVerb);
+}
+
 // One action that asks for a next action once and expects none: "-requestNextOnce=verb;verb". Used where the scheduler
 // refuses the request (process reuse disabled, or a keyless process), so the action completes when the process exits.
 template<typename Char>
@@ -83,11 +97,23 @@ int RunRequestNextOnce(const Char* arg, bool (*requestNext)(unsigned int, Char*,
 	if (!requestNext)
 		return 90;
 	Char arguments[1024];
-	if (int result = CopyArguments(arguments, arg))
-		return result;
-	if (int result = RunVerbList(arguments + 17, runVerb)) // Past "-requestNextOnce="
+	if (int result = RunRequestNextVerbs(arguments, arg, runVerb))
 		return result;
 	return requestNext(0, arguments, 1024) ? 95 : 0;
+}
+
+// One action that waits for a next action like a worker started with -TimeToLive, and expects none: "-requestNextWait=verb;verb".
+// A remote keyless process gets idle next-process requests before it exits.
+template<typename Char>
+int RunRequestNextWait(const Char* arg, bool (*requestNext2)(unsigned int, Char*, unsigned int, unsigned int, bool*), int (*runVerb)(const Char*))
+{
+	if (!requestNext2)
+		return 90;
+	Char arguments[1024];
+	if (int result = RunRequestNextVerbs(arguments, arg, runVerb))
+		return result;
+	bool shouldExit = false;
+	return requestNext2(0, arguments, 1024, RequestNextIdleWaitMs, &shouldExit) ? 95 : 0;
 }
 
 // Runs actions for as long as the scheduler hands them to this process, in whatever order: "-reuseAny=verb;verb".

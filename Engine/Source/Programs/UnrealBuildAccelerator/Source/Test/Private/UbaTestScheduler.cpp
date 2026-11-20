@@ -1198,6 +1198,148 @@ namespace uba
 			});
 	}
 
+	// A keyless process is refused reuse and completes when it exits, so the next-process requests it sends while waiting must keep its outputs
+	static bool RunSchedulerKeylessIdleOutputs(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, bool remote)
+	{
+		Event done(EventResetType_Manual); // Declared before the scheduler, which can still run the callback when it is destroyed after a cancel
+		Atomic<bool> ok = false;
+		SchedulerCreateInfo info(session);
+		info.enableProcessReuse = true;
+		info.maxLocalProcessors = remote ? 0 : 1;
+		Scheduler scheduler(info);
+		scheduler.SetProcessFinishedCallback([&](u32, const ProcessHandle& process)
+			{
+				bool hasOutput = false;
+				process.TraverseOutputFiles([&](StringView file) { hasOutput |= file.EndsWith(TCV("idle-output.txt")); });
+				bool hasTrackedOutput = false;
+				BinaryReader trackedReader(process.GetTrackedOutputs());
+				StringBuffer<MaxPath> trackedOutput;
+				while (trackedReader.GetLeft() && trackedReader.TryReadString(trackedOutput.Clear()))
+					hasTrackedOutput |= trackedOutput.EndsWith(TCV("idle-output.txt"));
+				ok = process.GetExitCode() == 0 && hasOutput && hasTrackedOutput;
+				if (!ok)
+				{
+					logger.Error(TC("Keyless action exited with %u (output reported: %u, output tracked: %u)"), process.GetExitCode(), u32(hasOutput), u32(hasTrackedOutput));
+					for (auto& line : process.GetLogLines())
+						logger.Error(line.text.c_str());
+				}
+				done.Set();
+			});
+		StringBuffer<> testApp;
+		GetTestAppPath(logger, testApp);
+		ProcessStartInfo processInfo;
+		processInfo.application = testApp.data;
+		processInfo.workingDir = workingDir;
+		processInfo.arguments = TC("-requestNextWait=write=idle-output.txt,output");
+		processInfo.processReuseKey = 0;
+		processInfo.trackInputs = true;
+		EnqueueProcessInfo enqueue(processInfo);
+		enqueue.canExecuteRemotely = remote;
+		scheduler.EnqueueProcess(enqueue);
+		scheduler.Start();
+		if (!done.IsSet(30'000))
+		{
+			scheduler.Cancel();
+			return logger.Error(TC("Keyless action did not finish"));
+		}
+		scheduler.Stop();
+		return ok;
+	}
+
+	UBA_TEST(Scheduler, KeylessIdleOutputs)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t extraData)
+			{
+				return RunSchedulerKeylessIdleOutputs(logger, session, workingDir, false);
+			});
+	}
+
+	UBA_TEST(Scheduler, KeylessIdleOutputsRemote)
+	{
+		return RunRemote(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t extraData)
+			{
+				return RunSchedulerKeylessIdleOutputs(logger, session, workingDir, true);
+			});
+	}
+
+	// A reused remote process reports the outputs and tracked outputs of its current action only
+	static bool RunSchedulerRemoteReuseTrackedOutputs(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir)
+	{
+		Event allFinished(EventResetType_Manual); // Declared before the scheduler, which can still run the callback when it is destroyed after a cancel
+		Atomic<u32> finishedCount = 0;
+		Atomic<bool> failed = false;
+		u32 second = ~0u;
+		u32 firstProcessId = 0;
+		u32 secondProcessId = 0;
+		SchedulerCreateInfo info(session);
+		info.enableProcessReuse = true;
+		info.maxLocalProcessors = 0;
+		Scheduler scheduler(info);
+		scheduler.SetProcessFinishedCallback([&](u32 processIndex, const ProcessHandle& process)
+			{
+				bool isSecond = processIndex == second;
+				(isSecond ? secondProcessId : firstProcessId) = process.GetId();
+				bool reportsFirst = false;
+				bool reportsSecond = false;
+				process.TraverseOutputFiles([&](StringView file)
+					{
+						reportsFirst |= file.EndsWith(TCV("reuse-first.txt"));
+						reportsSecond |= file.EndsWith(TCV("reuse-second.txt"));
+					});
+				bool tracksFirst = false;
+				bool tracksSecond = false;
+				BinaryReader trackedReader(process.GetTrackedOutputs());
+				StringBuffer<MaxPath> trackedOutput;
+				while (trackedReader.GetLeft() && trackedReader.TryReadString(trackedOutput.Clear()))
+				{
+					tracksFirst |= trackedOutput.EndsWith(TCV("reuse-first.txt"));
+					tracksSecond |= trackedOutput.EndsWith(TCV("reuse-second.txt"));
+				}
+				if (process.GetExitCode() != 0 || reportsFirst == isSecond || reportsSecond != isSecond || tracksFirst == isSecond || tracksSecond != isSecond)
+				{
+					failed = true;
+					logger.Error(TC("%s action exited with %u (first output reported: %u, tracked: %u, second output reported: %u, tracked: %u)"), isSecond ? TC("Second") : TC("First"), process.GetExitCode(), u32(reportsFirst), u32(tracksFirst), u32(reportsSecond), u32(tracksSecond));
+				}
+				if (++finishedCount == 2)
+					allFinished.Set();
+			});
+		StringBuffer<> testApp;
+		GetTestAppPath(logger, testApp);
+		ProcessStartInfo processInfo;
+		processInfo.application = testApp.data;
+		processInfo.workingDir = workingDir;
+		processInfo.arguments = TC("-reuseAny=write=reuse-first.txt,first");
+		processInfo.processReuseKey = 1;
+		processInfo.trackInputs = true;
+		EnqueueProcessInfo epi(processInfo);
+		epi.canExecuteRemotely = true;
+		u32 first = scheduler.EnqueueProcess(epi);
+		processInfo.arguments = TC("-reuseAny=write=reuse-second.txt,second");
+		EnqueueProcessInfo epi2(processInfo);
+		epi2.canExecuteRemotely = true;
+		epi2.dependencies = &first;
+		epi2.dependencyCount = 1;
+		second = scheduler.EnqueueProcess(epi2);
+		scheduler.Start();
+		if (!allFinished.IsSet(30'000))
+		{
+			scheduler.Cancel();
+			return logger.Error(TC("Reused remote actions did not finish (%u of 2)"), u32(finishedCount));
+		}
+		scheduler.Stop();
+		CHECK_TRUE(!failed);
+		CHECK_TRUEF(secondProcessId == firstProcessId, TC("Second action ran in process %u instead of reusing process %u"), secondProcessId, firstProcessId);
+		return true;
+	}
+
+	UBA_TEST(Scheduler, RemoteReuseTrackedOutputs)
+	{
+		return RunRemote(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t extraData)
+			{
+				return RunSchedulerRemoteReuseTrackedOutputs(logger, session, workingDir);
+			});
+	}
+
 	// The only configuration that reaches the group bookkeeping on the hand-off, the id cached on the process record, and the watchdog walk reading both
 	UBA_TEST(Scheduler, LocalReuseMemWatchdog)
 	{
