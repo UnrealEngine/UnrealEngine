@@ -945,6 +945,7 @@ bool LoadTranslucencyPassPipeline(
 		Pipeline.TranslucencyPassData->MaterialProxy = MaterialProxy;
 		Pipeline.TranslucencyPassData->Material = MaterialProxy->GetMaterialNoFallback(FeatureLevel);
 		check(Pipeline.TranslucencyPassData->Material != nullptr);
+		Pipeline.TranslucencyPassData->ShaderMap = Pipeline.TranslucencyPassData->Material->GetRenderingThreadShaderMap();
 
 		TBasePassShaderElementData<FUniformLightMapPolicy> ShaderElementData(LightCacheInterface);
 		ShaderElementData.InitializeMeshMaterialData();
@@ -1145,6 +1146,7 @@ bool LoadTranslucencyPassPipeline(
 				int32 BindingDataOffset = 0;
 
 				FMeshMaterialShaderElementData ExtinctionShaderElementData;
+				ExtinctionShaderElementData.InitializeMeshMaterialData();
 
 				// Vertex
 				{
@@ -1170,6 +1172,66 @@ bool LoadTranslucencyPassPipeline(
 						*Pipeline.TranslucencyPassData->MaterialProxy,
 						*Pipeline.TranslucencyPassData->Material,
 						ExtinctionShaderElementData,
+						SingleShaderBindings
+					);
+				}
+
+				ShaderBindings.Finalize(&MeshProcessorShaders);
+			}
+		}
+
+		// AVBOIT exact front layer shaders (vertex shader cluster path only). Loaded whenever the project supports AVBOIT,
+		// like the extinction shaders, so r.AVBOIT.ExactFrontLayer toggles without a pipeline cache rebuild.
+		if (AVBOIT::IsSupportedForProject(GetFeatureLevelShaderPlatform(FeatureLevel))
+			&& ShouldRenderInAVBOITFrontLayerPass(true /*bShouldRenderInMainPass*/, *Pipeline.TranslucencyPassData->Material))
+		{
+			TShaderRef<FAVBOITFrontLayerVS> AVBOITFrontLayerVertexShader;
+			TShaderRef<FAVBOITFrontLayerPS> AVBOITFrontLayerPixelShader;
+			if (GetAVBOITFrontLayerShaders(
+					*Pipeline.TranslucencyPassData->Material,
+					NaniteTranslucencyFactoryType,
+					AVBOITFrontLayerVertexShader,
+					AVBOITFrontLayerPixelShader))
+			{
+				Pipeline.TranslucencyPassData->AVBOITFrontLayerVertexShader = AVBOITFrontLayerVertexShader;
+				Pipeline.TranslucencyPassData->AVBOITFrontLayerPixelShader = AVBOITFrontLayerPixelShader;
+
+				FMeshProcessorShaders MeshProcessorShaders;
+				MeshProcessorShaders.VertexShader = AVBOITFrontLayerVertexShader;
+				MeshProcessorShaders.PixelShader = AVBOITFrontLayerPixelShader;
+
+				FMeshDrawShaderBindings& ShaderBindings = Pipeline.TranslucencyPassData->ShaderBindingsAVBOITFrontLayerVSPS;
+				ShaderBindings.Initialize(MeshProcessorShaders);
+
+				int32 BindingDataOffset = 0;
+
+				FAVBOITFrontLayerShaderElementData FrontLayerShaderElementData;	// Bucket stays AVBOIT_FRONT_LAYER_ANY_BUCKET: the replay filters bins per bucket
+				FrontLayerShaderElementData.InitializeMeshMaterialData();
+
+				// Vertex
+				{
+					FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Vertex, BindingDataOffset);
+					AVBOITFrontLayerVertexShader->GetShaderBindings(
+						&Scene,
+						FeatureLevel,
+						SceneProxy,
+						*Pipeline.TranslucencyPassData->MaterialProxy,
+						*Pipeline.TranslucencyPassData->Material,
+						FrontLayerShaderElementData,
+						SingleShaderBindings
+					);
+				}
+
+				// Pixel
+				{
+					FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Pixel, BindingDataOffset);
+					AVBOITFrontLayerPixelShader->GetShaderBindings(
+						&Scene,
+						FeatureLevel,
+						SceneProxy,
+						*Pipeline.TranslucencyPassData->MaterialProxy,
+						*Pipeline.TranslucencyPassData->Material,
+						FrontLayerShaderElementData,
 						SingleShaderBindings
 					);
 				}
@@ -1205,6 +1267,7 @@ bool LoadTranslucencyPassPipeline(
 				int32 BindingDataOffset = 0;
 
 				FMeshMaterialShaderElementData FrontLayerShaderElementData;
+				FrontLayerShaderElementData.InitializeMeshMaterialData();
 
 				{
 					FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Vertex, BindingDataOffset);
@@ -3099,6 +3162,22 @@ static bool HasFrontLayerShaders(const FNaniteRasterPipeline& RasterPipeline)
 	return RasterPipeline.TranslucencyPassData.IsValid() && RasterPipeline.TranslucencyPassData->FrontLayerVertexShader.IsValid();
 }
 
+// A re-registration carries newer translucency pass data when its material was recompiled (another shader map) or gained its
+// front layer permutations.
+static bool ShouldReplaceTranslucencyPassData(const FNaniteRasterPipeline& Existing, const FNaniteRasterPipeline& Incoming)
+{
+	if (!Incoming.TranslucencyPassData.IsValid())
+	{
+		return false;
+	}
+	if (!Existing.TranslucencyPassData.IsValid())
+	{
+		return true;
+	}
+	return Existing.TranslucencyPassData->ShaderMap != Incoming.TranslucencyPassData->ShaderMap
+		|| (!HasFrontLayerShaders(Existing) && HasFrontLayerShaders(Incoming));
+}
+
 FNaniteRasterBin FNaniteRasterPipelines::Register(const FNaniteRasterPipeline& InRasterPipeline)
 {
 	FNaniteRasterBin RasterBin;
@@ -3116,16 +3195,26 @@ FNaniteRasterBin FNaniteRasterPipelines::Register(const FNaniteRasterPipeline& I
 		RasterEntry.RasterPipeline = InRasterPipeline;
 		RasterEntry.BinIndex = AllocateBin(InRasterPipeline.bPerPixelEval);
 	}
-	else if (!bHadFrontLayerShaders && HasFrontLayerShaders(InRasterPipeline))
+	else if (ShouldReplaceTranslucencyPassData(RasterEntry.RasterPipeline, InRasterPipeline))
 	{
-		// Entry identity ignores TranslucencyPassData, so without this the first registration's snapshot pins the
-		// entry for its lifetime - including one that landed while the front layer permutations were still compiling.
+		// Entry identity ignores TranslucencyPassData, so without this the first registration's snapshot pins the entry for its
+		// lifetime: across a material recompile (primitives re-register while the bin is still referenced) it would keep drawing the
+		// old shaders, and it would keep missing front layer permutations that were still compiling when it was taken.
 		RasterEntry.RasterPipeline.TranslucencyPassData = InRasterPipeline.TranslucencyPassData;
 	}
 
-	if (!bHadFrontLayerShaders && HasFrontLayerShaders(RasterEntry.RasterPipeline))
+	const bool bHasFrontLayerShaders = HasFrontLayerShaders(RasterEntry.RasterPipeline);
+	if (bHasFrontLayerShaders != bHadFrontLayerShaders)
 	{
-		++FrontLayerBinCount;
+		if (bHasFrontLayerShaders)
+		{
+			++FrontLayerBinCount;
+		}
+		else
+		{
+			check(FrontLayerBinCount > 0);
+			--FrontLayerBinCount;
+		}
 	}
 
 	++RasterEntry.ReferenceCount;

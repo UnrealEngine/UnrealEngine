@@ -123,6 +123,7 @@ float4 DepthCurve;
 int2 TileGridSize;
 int TileSizeInPixels;
 int PixelSize;
+uint EdgeSliceRange;
 Texture2D<uint> ZeroTransmittanceSlice;
 Buffer<uint> PhysicalToVirtual;
 Buffer<uint> DepthWarpLUT;
@@ -147,7 +148,7 @@ void EarlyOutSpawnCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	}
 
 	// Conservative reduction: the tile can only be culled from the farthest zero-transmittance slice of all froxel columns it touches
-	// (padded by one texel to be safe against splat footprint rounding).
+	// (padded by one column, which on a continuous surface holds a sample past every pixel of the tile).
 	const int2 TilePixelMin = TileCoord * TileSizeInPixels;
 	const int2 TilePixelMax = TilePixelMin + TileSizeInPixels - 1;
 	const int2 GridMin = max(TilePixelMin / PixelSize - 1, int2(0, 0));
@@ -155,16 +156,28 @@ void EarlyOutSpawnCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 	// TODO: reduce with wave ops (one lane per froxel column, WaveActiveMax)
 	// instead of this serial loop over the tile's covered froxel columns.
+	uint MinZeroSlice = AVBOIT_NO_ZERO_SLICE;
 	uint MaxZeroSlice = 0;
 	for (int Y = GridMin.y; Y <= GridMax.y; ++Y)
 	{
 		for (int X = GridMin.x; X <= GridMax.x; ++X)
 		{
-			MaxZeroSlice = max(MaxZeroSlice, ZeroTransmittanceSlice[uint2(X, Y)]);
+			const uint ZeroSlice = ZeroTransmittanceSlice[uint2(X, Y)];
+			MinZeroSlice = min(MinZeroSlice, ZeroSlice);
+			MaxZeroSlice = max(MaxZeroSlice, ZeroSlice);
 		}
 	}
 
 	if (MaxZeroSlice == AVBOIT_NO_ZERO_SLICE)
+	{
+		return;
+	}
+
+	// Occlusion edge: a column only knows the opaque depth at its center. Next to a near opaque edge, the pixels beside it see a
+	// farther surface that can keep receding behind the near one, so its visible part lies past every depth the neighborhood
+	// sampled (its deeper continuation is hidden at the near columns' centers) and the plane would cull it. On a continuous
+	// surface neighboring depths stay close; a jump this large means an edge, where the tile keeps no early out.
+	if (MaxZeroSlice - MinZeroSlice > EdgeSliceRange)
 	{
 		return;
 	}

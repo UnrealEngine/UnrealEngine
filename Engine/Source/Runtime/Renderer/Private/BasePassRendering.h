@@ -764,6 +764,15 @@ public:
 		}
 
 		const bool bIsTranslucent = IsTranslucentBlendMode(Parameters.MaterialParameters);
+
+		// Materials drawing without a depth test are never captured by the AVBOIT exact front layer (it depth tests against the
+		// opaque depth), so they must not be matched against it either: they keep their froxel weight.
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (bIsTranslucent && PermutationVector.template Get<FSupportAVBOITDim>() && Parameters.MaterialParameters.bShouldDisableDepthTest)
+		{
+			OutEnvironment.SetDefine(TEXT("AVBOIT_NO_FRONT_LAYER"), 1);
+		}
+
 		if (bIsTranslucent && DoesPlatformSupportHeterogeneousVolumes(Parameters.Platform) && ShouldCompositeHeterogeneousVolumesWithTranslucency())
 		{
 			OutEnvironment.SetDefine(TEXT("ADAPTIVE_VOLUMETRIC_SHADOW_MAP"), TEXT("1"));
@@ -971,7 +980,12 @@ public:
 		// Suppresses the AVBOIT weighted-accumulation permutation even when the view/pass would otherwise select it.
 		// Used by passes (e.g. view/editor mesh elements) that deliberately render onto the color target with
 		// conventional blending instead of binding the accumulation MRTs.
-		ForceDisableAVBOIT = (1 << 2)
+		ForceDisableAVBOIT = (1 << 2),
+
+		// AVBOIT opt-out pass of a translucency bucket (built per frame from FAVBOITViewResources::OptOutMeshBatches): draws only
+		// materials that opt out of AVBOIT (UMaterial::bDisableAVBOIT), conventionally, and only when the bucket's regular pass would
+		// apply AVBOIT. Use together with ForceDisableAVBOIT.
+		AVBOITOptOutOnly = (1 << 3)
 	};
 
 	FBasePassMeshProcessor(
@@ -1070,7 +1084,8 @@ private:
 
 	bool TryAddMeshBatch(const FMeshBatch& RESTRICT MeshBatch, uint64 BatchElementMask, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy, int32 StaticMeshId, const FMaterialRenderProxy& MaterialRenderProxy, const FMaterial& Material);
 	bool ShouldDraw(const FMaterial& Material);
-	
+	bool PassesAVBOITOptOutFilter(const FMaterial& Material) const;
+
 	template<typename LightMapPolicyType>
 	bool Process(
 		const FMeshBatch& RESTRICT MeshBatch,
@@ -1117,6 +1132,13 @@ private:
 	const bool bTranslucentBasePass;
 	const bool bOITBasePass;
 	const bool bAVBOITBasePass;
+	// AVBOITOptOutOnly processors: whether the bucket's regular pass is an AVBOIT pass for this view, i.e. whether there are
+	// opted-out materials to draw here at all.
+	const bool bAVBOITOptOutOnly;
+	const bool bAVBOITOptOutActive;
+	// Modulate buckets whose color bucket renders non-Nanite translucency through AVBOIT: the accumulating draws carry their
+	// own colored transmittance, so only materials opting out of AVBOIT (which blend conventionally) draw here.
+	const bool bAVBOITModulateOptOutOnly;
 	const bool bEnableReceiveDecalOutput;
 	EDepthDrawingMode EarlyZPassMode;
 	bool bRequiresExplicit128bitRT;
@@ -1124,6 +1146,10 @@ private:
 };
 
 ENUM_CLASS_FLAGS(FBasePassMeshProcessor::EFlags);
+
+// With an auto before-DOF boundary (FViewInfo::AutoBeforeDOFTranslucencyBoundary > 0): whether the primitive lies behind it, which moves
+// its after-DOF translucency into the standard translucency bucket (FBasePassMeshProcessor::TryAddMeshBatch).
+bool IsInAutoBeforeDOFTranslucencyBackground(const FPrimitiveSceneProxy& PrimitiveSceneProxy, const FSceneView& View, float AutoBeforeDOFTranslucencyBoundary);
 
 extern void SetupBasePassState(FExclusiveDepthStencil::Type BasePassDepthStencilAccess, const bool bShaderComplexity, FMeshPassProcessorRenderState& DrawRenderState);
 extern FMeshDrawCommandSortKey CalculateTranslucentMeshStaticSortKey(const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy, uint16 MeshIdInPrimitive);

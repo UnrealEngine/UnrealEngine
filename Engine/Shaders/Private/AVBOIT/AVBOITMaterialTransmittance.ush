@@ -1,0 +1,66 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*
+	Per-channel transmittance of a translucent material event, as the AVBOIT base pass composites it. Shared by the
+	extinction splat (AVBOITExtinctionSplat.ush) and the exact front layer pass (AVBOITFrontLayerPass.usf), so both
+	agree with each other and with the base pass.
+
+	Requires /Engine/Generated/Material.ush (GetMaterialOpacity, GetMaterialEmissive, GetThinTranslucentMaterialOutput*,
+	MATERIALBLENDING_* / MATERIAL_SHADINGMODEL_*) and AVBOITCommon.ush (AVBOIT_MIN_TRANSMITTANCE).
+*/
+
+#pragma once
+
+// Thin translucent derives its transmittance exactly as the base pass does.
+#include "../ShadingCommon.ush"			// ComputeF0
+#include "../ThinTranslucentTransmittance.ush"
+
+//   - Modulate: the emissive color is the filter.
+//   - Thin translucent: coverage-weighted transmittance color.
+//   - Everything else: scalar 1 - opacity.
+// bChromatic is true when the result can differ per channel.
+// TODO: Substrate materials need their own transmittance evaluation (the legacy pins below do not exist there).
+float3 AVBOITEvaluateMaterialTransmittance(
+	in FMaterialPixelParameters MaterialParameters,
+	in FPixelMaterialInputs PixelMaterialInputs,
+	out bool bChromatic)
+{
+	const float Opacity = saturate(GetMaterialOpacity(PixelMaterialInputs));
+
+	float3 TransmittanceMul = 1.0f - Opacity;
+	bChromatic = false;
+
+#if MATERIALBLENDING_MODULATE
+	TransmittanceMul = saturate(GetMaterialEmissive(PixelMaterialInputs));
+	bChromatic = true;
+#elif MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT && !TEMPLATE_USES_SUBSTRATE
+	{
+		// Same derivation as the base pass dual source term, then lerp by surface coverage. Opacity is the top
+		// layer coverage here, not the coverage - the base pass overwrites it with 1 after accumulating.
+		const float3 TransmittanceColor = saturate(GetThinTranslucentMaterialOutput0(MaterialParameters));
+		const float SurfaceCoverage = saturate(GetThinTranslucentMaterialOutput1(MaterialParameters));
+		const float NoV = saturate(abs(dot(MaterialParameters.WorldNormal, MaterialParameters.CameraVector)) + 1e-5f);
+		float3 F0 = ComputeF0(
+			GetMaterialSpecular(PixelMaterialInputs),
+			GetMaterialBaseColor(PixelMaterialInputs),
+			GetMaterialMetallic(PixelMaterialInputs));
+	#if MATERIAL_FULLY_ROUGH
+		// The base pass removes specular from fully rough materials before the thin translucent model sees it
+		// (EnvBRDFApproxFullyRough), so their F0 is 0 there.
+		F0 = 0.0f;
+	#endif
+
+		const float3 Transmittance = GetThinTranslucentTransmittance(max(TransmittanceColor, AVBOIT_MIN_TRANSMITTANCE), F0, NoV, Opacity);
+
+		TransmittanceMul = lerp(1.0f.xxx, Transmittance, SurfaceCoverage);
+	#if DUAL_SOURCE_COLOR_BLENDING_ENABLED
+		bChromatic = true;
+	#else
+		// Without dual source blending the base pass falls back to alpha blending with the mean transmittance.
+		TransmittanceMul = dot(TransmittanceMul, 1.0f / 3.0f).xxx;
+	#endif
+	}
+#endif
+
+	return TransmittanceMul;
+}

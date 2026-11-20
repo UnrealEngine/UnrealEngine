@@ -829,6 +829,7 @@ private:
 	TArray<FVolumetricMeshBatch, SceneRenderingAllocator> HeterogeneousVolumesMeshBatches;
 	TArray<FSkyMeshBatch, SceneRenderingAllocator> SkyMeshBatches;
 	TArray<FSortedTrianglesMeshBatch, SceneRenderingAllocator> SortedTrianglesMeshBatches;
+	TArray<AVBOIT::FAVBOITOptOutMeshBatch, SceneRenderingAllocator> AVBOITOptOutMeshBatches;
 	FDrawCommandRelevancePacket DrawCommandPacket;
 	TSet<uint32, DefaultKeyFuncs<uint32>, SceneRenderingSetAllocator> CustomDepthStencilValues;
 	FRelevancePrimSet<FPrimitiveInstanceRange> NaniteCustomDepthInstances;

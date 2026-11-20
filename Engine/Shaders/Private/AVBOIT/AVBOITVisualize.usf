@@ -392,9 +392,9 @@ void PrintOverlay(uint2 PixelCoord)
 			const float3 CursorT = exp(-CursorExt);
 			const float3 CursorOneMinusT = 1.0f - CursorT;
 			const float3 CursorScale = float3(
-				CursorNorm.r > 1e-5f ? CursorOneMinusT.r / CursorNorm.r : 1.0f,
-				CursorNorm.g > 1e-5f ? CursorOneMinusT.g / CursorNorm.g : 1.0f,
-				CursorNorm.b > 1e-5f ? CursorOneMinusT.b / CursorNorm.b : 1.0f);
+				CursorNorm.r > 0.0f ? CursorOneMinusT.r / CursorNorm.r : 1.0f,
+				CursorNorm.g > 0.0f ? CursorOneMinusT.g / CursorNorm.g : 1.0f,
+				CursorNorm.b > 0.0f ? CursorOneMinusT.b / CursorNorm.b : 1.0f);
 			const float3 CursorOut = CursorColor * CursorScale;
 
 			// Two newlines: the first line below the HUD is occupied by the
@@ -530,9 +530,9 @@ void VisualizePS(
 		const float3 Transmittance = exp(-DebugAccumExtinction.Load(int3(PixelCoord, 0)).rgb);
 		const float3 OneMinusT = 1.0f - Transmittance;
 		const float3 Scale = float3(
-			Norm.r > 1e-5f ? OneMinusT.r / Norm.r : 1.0f,
-			Norm.g > 1e-5f ? OneMinusT.g / Norm.g : 1.0f,
-			Norm.b > 1e-5f ? OneMinusT.b / Norm.b : 1.0f);
+			Norm.r > 0.0f ? OneMinusT.r / Norm.r : 1.0f,
+			Norm.g > 0.0f ? OneMinusT.g / Norm.g : 1.0f,
+			Norm.b > 0.0f ? OneMinusT.b / Norm.b : 1.0f);
 		OutColor = float4(Color * Scale, dot(Transmittance, 1.0f / 3.0f));
 	}
 

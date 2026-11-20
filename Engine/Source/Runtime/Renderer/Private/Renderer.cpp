@@ -620,7 +620,7 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 						&View,
 						DrawRenderState,
 						DynamicMeshPassContext,
-						bUse128bitRT ? FBasePassMeshProcessor::EFlags::bRequires128bitRT : FBasePassMeshProcessor::EFlags::None,
+						FBasePassMeshProcessor::EFlags::ForceDisableAVBOIT | (bUse128bitRT ? FBasePassMeshProcessor::EFlags::bRequires128bitRT : FBasePassMeshProcessor::EFlags::None),
 						ETranslucencyPass::TPT_AllTranslucency);
 
 					const uint64 DefaultBatchElementMask = ~0ull;

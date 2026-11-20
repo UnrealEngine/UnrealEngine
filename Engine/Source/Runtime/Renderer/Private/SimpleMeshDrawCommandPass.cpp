@@ -6,6 +6,18 @@
 
 #include "SimpleMeshDrawCommandPass.h"
 #include "ScenePrivate.h"
+#include "TranslucentPassResource.h"
+
+// MeshDrawCommands.cpp
+void UpdateTranslucentMeshSortKeys(
+	ETranslucentSortPolicy::Type TranslucentSortPolicy,
+	const FVector& TranslucentSortAxis,
+	const FVector& ViewOrigin,
+	const FMatrix& ViewMatrix,
+	const FScenePrimitiveData::TReadViewDirect<FPrimitiveBounds>& PrimitiveBounds,
+	ETranslucencyPass::Type TranslucencyPass,
+	bool bInverseSorting,
+	FMeshCommandOneFrameArray& VisibleMeshCommands);
 
 FSimpleMeshDrawCommandPass::FSimpleMeshDrawCommandPass(const FSceneView& View, FInstanceCullingManager* InstanceCullingManager, bool bEnableStereo) :
 	DynamicPassMeshDrawListContext(DynamicMeshDrawCommandStorage, VisibleMeshDrawCommands, GraphicsMinimalPipelineStateSet, bNeedsInitialization)
@@ -31,6 +43,20 @@ void FSimpleMeshDrawCommandPass::BuildRenderingCommands(FRDGBuilder& GraphBuilde
 {
 	// NOTE: Everything up to InstanceCullingContext.BuildRenderingCommands could be peeled off into an async task.
 	ApplyViewOverridesToMeshDrawCommands(View, VisibleMeshDrawCommands, DynamicMeshDrawCommandStorage, GraphicsMinimalPipelineStateSet, bNeedsInitialization);
+
+	if (bTranslucentSort)
+	{
+		// The pass argument only identifies the caller there; the distance comes from the view and the primitive bounds.
+		UpdateTranslucentMeshSortKeys(
+			View.TranslucentSortPolicy,
+			View.TranslucentSortAxis,
+			View.ViewMatrices.GetViewOrigin(),
+			View.ViewMatrices.GetWorldToView(),
+			GPUScene.GetScene().PrimitiveData.PrimitiveBounds.GetReadView(),
+			ETranslucencyPass::TPT_AllTranslucency,
+			false /*bInverseSorting*/,
+			VisibleMeshDrawCommands);
+	}
 
 	VisibleMeshDrawCommands.Sort(FCompareFMeshDrawCommands());
 

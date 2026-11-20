@@ -32,7 +32,28 @@ public:
 	RENDERER_API void BuildRenderingCommands(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScene& Scene, FInstanceCullingDrawParams& OutInstanceCullingDrawParams);
 	RENDERER_API void SubmitDraw(FRHICommandList& RHICmdList, const FInstanceCullingDrawParams& InstanceCullingDrawParams) const;
 
+	/**
+	 * Sort the commands back to front for a translucency pass, like the parallel translucency mesh passes (view sort policy and
+	 * primitive translucency sort priority / distance offset). Off by default. Set before BuildRenderingCommands.
+	 */
+	void EnableTranslucentSort() { bTranslucentSort = true; }
+
 	FDynamicPassMeshDrawListContext* GetDynamicPassMeshDrawListContext() { return &DynamicPassMeshDrawListContext; }
+
+	/** Number of draw commands the processors fed through GetDynamicPassMeshDrawListContext have emitted so far. */
+	int32 GetNumDrawCommands() const { return VisibleMeshDrawCommands.Num(); }
+
+	/**
+	 * Culling payload flags (per-instance LOD screen size culling) for the commands emitted from FirstCommandIndex on, as the
+	 * parallel passes patch them per static mesh batch (GenerateDynamicMeshDrawCommands).
+	 */
+	void SetCullingPayloadFlags(int32 FirstCommandIndex, EMeshDrawCommandCullingPayloadFlags CullingPayloadFlags)
+	{
+		for (int32 CommandIndex = FirstCommandIndex; CommandIndex < VisibleMeshDrawCommands.Num(); ++CommandIndex)
+		{
+			VisibleMeshDrawCommands[CommandIndex].CullingPayloadFlags = CullingPayloadFlags;
+		}
+	}
 
 	EInstanceCullingMode GetInstanceCullingMode() const { return InstanceCullingContext.GetInstanceCullingMode(); }
 
@@ -54,6 +75,8 @@ private:
 	bool bWasDrawCommandsSetup = false;
 
 	uint32 InstanceFactor = 1;
+
+	bool bTranslucentSort = false;
 
 	// GPUCULL_TODO: Only for legacy path
 	FRHIBuffer* PrimitiveIdVertexBuffer = nullptr;

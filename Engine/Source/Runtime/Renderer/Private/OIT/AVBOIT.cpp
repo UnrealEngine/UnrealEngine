@@ -17,6 +17,7 @@
 #include "DeferredShadingRenderer.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "Nanite/NaniteTranslucency.h"
+#include "NaniteSceneProxy.h"
 #include "PixelShaderUtils.h"
 #include "RenderGraphUtils.h"
 #include "RenderUtils.h"
@@ -148,6 +149,32 @@ static TAutoConsoleVariable<float> CVarAVBOITEarlyOutThreshold(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarAVBOITEarlyOutEdgeSlices(
+	TEXT("r.AVBOIT.EarlyOutEdgeSlices"),
+	8,
+	TEXT("Early-out tiles whose froxel neighborhood spans more than this many physical slices of zero-transmittance depth are\n")
+	TEXT("treated as occlusion edges and not culled: each column only knows the depth at its center, so next to a near opaque\n")
+	TEXT("edge the farther surface's visible pixels can lie behind every sampled depth. Lower = safer, higher = more culling."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarAVBOITExactFrontLayer(
+	TEXT("r.AVBOIT.ExactFrontLayer"),
+	0,
+	TEXT("Render the nearest AVBOIT surface per pixel exactly (depth + transmittance) before the base pass. That surface gets\n")
+	TEXT("weight 1 and everything behind it is capped at its transmittance, which fixes stacks of near-coincident layers the\n")
+	TEXT("froxel volume cannot order (layered cloth, foliage cards). Costs one depth-tested material pass over AVBOIT translucency."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarAVBOITExactFrontLayerDepthTolerance(
+	TEXT("r.AVBOIT.ExactFrontLayer.DepthTolerance"),
+	1e-5f,
+	TEXT("Relative device depth tolerance for a base pass fragment to count as the front layer surface. Covers the Nanite\n")
+	TEXT("mesh shader base pass against the vertex shader front layer replay."),
+	ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarAVBOITHighPrecisionLUT(
 	TEXT("r.AVBOIT.HighPrecisionLUT"),
 	0,
@@ -211,8 +238,53 @@ static TAutoConsoleVariable<int32> CVarAVBOITDebugWeightOutput(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarAVBOITWeightedBlended(
+	TEXT("r.AVBOIT.WeightedBlended"),
+	0,
+	TEXT("Weighted blended OIT mode (McGuire & Bavoil 2013) for the AVBOIT translucency paths.\n")
+	TEXT(" 0: AVBOIT (default): per-event weights sampled from the froxel transmittance integral.\n")
+	TEXT(" 1: Weighted blended: per-event weights from a depth heuristic (see r.AVBOIT.WeightedBlended.DepthStart / .DepthExponent);\n")
+	TEXT("    no froxel volume, extinction splat, integration, early out or exact front layer. Same accumulation targets and\n")
+	TEXT("    resolve, so translucency stays order independent (stable Nanite cluster raster order) without froxel sampling\n")
+	TEXT("    artifacts, but layers blend by weight instead of being ordered. Runtime toggle, no recook."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarAVBOITWeightedBlendedDepthStart(
+	TEXT("r.AVBOIT.WeightedBlended.DepthStart"),
+	100.0f,
+	TEXT("Weighted blended mode: view depth (cm) below which every event gets the full weight of 1. Beyond it the weight\n")
+	TEXT("falls as (DepthStart / depth)^DepthExponent down to the 1/255 floor."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarAVBOITWeightedBlendedDepthExponent(
+	TEXT("r.AVBOIT.WeightedBlended.DepthExponent"),
+	1.5f,
+	TEXT("Weighted blended mode: falloff exponent of the depth weight. Higher favors the nearer of two layers more strongly\n")
+	TEXT("(a 2x depth ratio weighs 2^Exponent), but reaches the 1/255 floor sooner - at DepthStart * 255^(1 / Exponent),\n")
+	TEXT("40 m with the defaults - beyond which layers average evenly."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarAVBOITWeightedBlendedAdditiveDepthWeight(
+	TEXT("r.AVBOIT.WeightedBlended.AdditiveDepthWeight"),
+	0,
+	TEXT("Weighted blended mode: weight of purely additive events.\n")
+	TEXT(" 0: 1 (default). Exact wherever additive content is alone in a pixel; where it overlaps attenuating layers it is\n")
+	TEXT("    brightened by the inverse of their depth weight.\n")
+	TEXT(" 1: The depth weight. Overlaps stay bounded, but additive content alone in a pixel dims with distance."),
+	ECVF_RenderThreadSafe
+);
+
 namespace AVBOIT
 {
+
+bool IsWeightedBlendedEnabled()
+{
+	// AnyThread: IsExactFrontLayerEnabled (below) is read from parallel relevance tasks.
+	return CVarAVBOITWeightedBlended.GetValueOnAnyThread() != 0;
+}
 
 bool IsSupportedForProject(EShaderPlatform Platform)
 {
@@ -241,6 +313,12 @@ bool IsNonNaniteTranslucencyEnabled()
 	return CVarAVBOITNonNanite.GetValueOnAnyThread() != 0;
 }
 
+bool IsExactFrontLayerEnabled()
+{
+	// The front layer corrects froxel weights; weighted blended mode has none to correct.
+	return CVarAVBOITExactFrontLayer.GetValueOnAnyThread() != 0 && !IsWeightedBlendedEnabled();
+}
+
 bool IsEnabledForView(const FSceneViewFamily& ViewFamily, EShaderPlatform Platform)
 {
 	// AnyThread: called from parallel relevance tasks as well as the render thread.
@@ -255,8 +333,12 @@ bool IsEnabled(const FViewInfo& View)
 {
 	// The accumulation targets are single-sample. Mirror the MLAB OIT path (OIT::IsSortedPixelsEnabled) and disable
 	// under MSAA rather than binding single-sample color against the MSAA translucency depth target.
+	// Instanced stereo / mobile multi-view draw both eyes from the primary view, which AVBOIT does not support: the froxel
+	// grid, occupancy gather, splat and front layer are all built for one view rect (sequential stereo views work).
 	return IsEnabledForView(*View.Family, View.GetShaderPlatform())
-		&& View.AntiAliasingMethod != EAntiAliasingMethod::AAM_MSAA;
+		&& View.AntiAliasingMethod != EAntiAliasingMethod::AAM_MSAA
+		&& !View.bIsInstancedStereoEnabled
+		&& !View.bIsMobileMultiViewEnabled;
 }
 
 FRHIBlendState* GetAccumulationBlendState()
@@ -267,6 +349,16 @@ FRHIBlendState* GetAccumulationBlendState()
 		CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
 		CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
 		CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
+}
+
+bool IsOptOutMeshBatch(const FMeshBatch& MeshBatch, ERHIFeatureLevel::Type FeatureLevel)
+{
+	if (!MeshBatch.bUseForMaterial || !MeshBatch.MaterialRenderProxy)
+	{
+		return false;
+	}
+	const FMaterial& Material = MeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
+	return IsTranslucentBlendMode(Material) && Material.IsAVBOITDisabled();
 }
 
 bool ShouldApplyToTranslucencyPass(ETranslucencyPass::Type TranslucencyPass)
@@ -282,6 +374,19 @@ bool ShouldApplyToTranslucencyPass(ETranslucencyPass::Type TranslucencyPass)
 		// Modulate buckets keep dual blending against the parent bucket's color texture.
 		// Holdout keeps its background-visibility accumulation.
 		return false;
+	}
+}
+
+ETranslucencyPass::Type GetModulateParentPass(ETranslucencyPass::Type TranslucencyPass)
+{
+	switch (TranslucencyPass)
+	{
+	case ETranslucencyPass::TPT_TranslucencyStandardModulate:
+		return ETranslucencyPass::TPT_TranslucencyStandard;
+	case ETranslucencyPass::TPT_TranslucencyAfterDOFModulate:
+		return ETranslucencyPass::TPT_TranslucencyAfterDOF;
+	default:
+		return ETranslucencyPass::TPT_MAX;
 	}
 }
 
@@ -424,9 +529,48 @@ static bool ShouldDumpGather()
 	return GAVBOITDumpGatherFrame.load() == GFrameNumberRenderThread;
 }
 
+// Always-visible primitives (FScene::ShouldSkipAlwaysVisible) skip view relevance, so the gather cannot use
+// PrimitiveViewRelevanceMap for them. Only Nanite proxies opt into always visible (Nanite::FSceneProxyBase::SupportsAlwaysVisible).
+static const FPrimitiveSceneProxy* GetAlwaysVisibleNaniteProxy(const FScene& Scene, SceneData::FPrimitiveId ScenePrimitiveId)
+{
+	const FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.GetPrimitiveSceneInfo(ScenePrimitiveId);
+	const FPrimitiveSceneProxy* Proxy = PrimitiveSceneInfo ? PrimitiveSceneInfo->Proxy : nullptr;
+	return Proxy && Proxy->IsNaniteMesh() ? Proxy : nullptr;
+}
+
+// Same test as FPrimitiveViewRelevance::HasTranslucency, on the material relevance the Nanite proxy copies into its
+// view relevance (Nanite::FSceneProxy::GetViewRelevance).
+static bool HasAlwaysVisibleTranslucency(const FScene& Scene, SceneData::FPrimitiveId ScenePrimitiveId)
+{
+	const FPrimitiveSceneProxy* Proxy = GetAlwaysVisibleNaniteProxy(Scene, ScenePrimitiveId);
+	if (!Proxy)
+	{
+		return false;
+	}
+	const FMaterialRelevance& MaterialRelevance = static_cast<const Nanite::FSceneProxyBase*>(Proxy)->GetCombinedMaterialRelevance();
+	return MaterialRelevance.bNormalTranslucency || MaterialRelevance.bSeparateTranslucency
+		|| MaterialRelevance.bTranslucencyModulate || MaterialRelevance.bPostMotionBlurTranslucency;
+}
+
+// Stands in for bDrawRelevance and the CPU frustum cull the always-visible path skips. Nanite still culls these on the
+// GPU, but the CPU depth ranges (and with them the froxel far plane) must not include primitives outside the view.
+static bool IsAlwaysVisiblePrimitiveDrawn(const FScene& Scene, const FViewInfo& View, SceneData::FPrimitiveId ScenePrimitiveId)
+{
+	const FPrimitiveSceneProxy* Proxy = GetAlwaysVisibleNaniteProxy(Scene, ScenePrimitiveId);
+	if (!Proxy || !View.Family->EngineShowFlags.NaniteMeshes || !Proxy->IsShown(&View))
+	{
+		return false;
+	}
+	const FBoxSphereBounds& Bounds = Proxy->GetBounds();
+	return View.ViewFrustum.IntersectBox(Bounds.Origin, Bounds.BoxExtent);
+}
+
 void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo& View, const Nanite::FRasterResults* NaniteRasterResults)
 {
+	// Reset everything but the opt-out list, which view relevance filled before this runs.
+	TArray<FAVBOITOptOutMeshBatch, SceneRenderingAllocator> OptOutMeshBatches = MoveTemp(View.AVBOIT.OptOutMeshBatches);
 	View.AVBOIT = FAVBOITViewResources();
+	View.AVBOIT.OptOutMeshBatches = MoveTemp(OptOutMeshBatches);
 
 	if (!Scene || !IsEnabled(View) || !View.ShouldRenderView())
 	{
@@ -478,20 +622,38 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 	TArray<uint32, SceneRenderingAllocator> PrimitiveIDs;
 	float FarthestZ = 0.0f;
 
+	const bool bSkipAlwaysVisible = Scene->ShouldSkipAlwaysVisible();
+
 	for (FSceneRendererPrimitiveBitArray::FIterator BitIt(View.PrimitiveVisibilityMap); BitIt; ++BitIt)
 	{
 		const SceneData::FPrimitiveId ScenePrimitiveId = BitIt.GetIndex();
+
+		// Always-visible primitives (r.Visibility.SkipAlwaysVisible, non-editor builds only) bypass frustum culling and
+		// relevance: their visibility bits are set wholesale and their PrimitiveViewRelevanceMap entries stay default, so
+		// HasTranslucency() would reject every one of them. Rebuild the relevance tests below from the proxy instead.
+		const bool bAlwaysVisible = bSkipAlwaysVisible && Scene->PrimitiveData.AlwaysVisible[ScenePrimitiveId];
 		const FPrimitiveViewRelevance& Relevance = View.PrimitiveViewRelevanceMap[ScenePrimitiveId];
 		// Mirrors ShouldRenderInAVBOITExtinctionPass as closely as primitive
 		// granularity allows: the material-level filters there (domain,
 		// non-additive blend mode) cannot apply here because one primitive can
 		// mix materials, so those primitives stay conservatively occupied.
 		// Purely dynamic primitives are the exception, see HasAnyDynamicExtinctionMesh.
-		if (!Relevance.HasTranslucency())
+		if (bAlwaysVisible ? !HasAlwaysVisibleTranslucency(*Scene, ScenePrimitiveId) : !Relevance.HasTranslucency())
 		{
 			continue;
 		}
-		if (!Relevance.bDrawRelevance || !Relevance.bRenderInMainPass || Relevance.bEditorPrimitiveRelevance)
+		if (bAlwaysVisible)
+		{
+			if (!IsAlwaysVisiblePrimitiveDrawn(*Scene, View, ScenePrimitiveId))
+			{
+				if (bDumpGather)
+				{
+					DumpPrimitive(ScenePrimitiveId, TEXT("skipped (always visible: hidden / outside frustum)"));
+				}
+				continue;
+			}
+		}
+		else if (!Relevance.bDrawRelevance || !Relevance.bRenderInMainPass || Relevance.bEditorPrimitiveRelevance)
 		{
 			if (bDumpGather)
 			{
@@ -520,6 +682,7 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 			continue;
 		}
 
+		// Always-visible primitives are Nanite, so their default Relevance never reaches this test.
 		if (!bIsNanite && Relevance.bDynamicRelevance && !Relevance.bStaticRelevance && !HasAnyDynamicExtinctionMesh(View, ScenePrimitiveId))
 		{
 			if (bDumpGather)
@@ -566,7 +729,36 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 	}
 
 	FAVBOITViewResources& Resources = View.AVBOIT;
-	Resources.PixelSize = GetPixelSize();
+
+	// Weighted blended OIT: the base pass weights by depth, so nothing froxel-related is built. The gather above still decides
+	// whether the view has translucency to accumulate at all. Dummy LUT/buffers keep IsValid() true and every SRV bound.
+	if (IsWeightedBlendedEnabled())
+	{
+		Resources.Flags = EAVBOITFlags::Enabled | EAVBOITFlags::WeightedBlended;
+		if (CVarAVBOITWeightedBlendedAdditiveDepthWeight.GetValueOnRenderThread() != 0)
+		{
+			Resources.Flags |= EAVBOITFlags::WeightedBlendedAdditiveDepth;
+		}
+		Resources.NearPlane = NearPlane;
+		Resources.FarPlane = FMath::Clamp(FarthestZ, NearPlane * 4.0f, MaxDistance);
+		Resources.GridSizeXY = FIntPoint(1, 1);
+		Resources.PhysicalSliceCount = 1;
+		Resources.VirtualSliceCount = 1;
+		Resources.DepthCurve = FVector4f(1.0f, 0.0f, 1.0f, 1.0f);
+		Resources.TransmittanceLUT = GSystemTextures.GetVolumetricBlackDummy(GraphBuilder);
+		Resources.DepthWarpLUT = GSystemTextures.GetDefaultBuffer(GraphBuilder, sizeof(uint32), 0u);
+		// Same 4-entry layout as the froxel paths (the visualizer binds it in every mode): nothing occupied, 1 virtual slice.
+		static const uint32 EmptyStats[4] = { 0u, 0u, 0u, 1u };
+		Resources.OccupancyStats = CreateVertexBuffer(GraphBuilder, TEXT("AVBOIT.OccupancyStats"),
+			FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 4), EmptyStats, sizeof(EmptyStats), ERDGInitialDataFlags::NoCopy);
+		return;
+	}
+
+	// The froxel volumes are 3D textures: small pixel sizes at high resolutions exceed the RHI's volume texture limit
+	// (2048 on D3D12), so raise the pixel size until the grid fits.
+	const int32 MaxVolumeTextureDimension = FMath::Max(int32(GMaxVolumeTextureDimensions), 1);
+	const int32 MinPixelSize = FMath::DivideAndRoundUp(FMath::Max(View.ViewRect.Width(), View.ViewRect.Height()), MaxVolumeTextureDimension);
+	Resources.PixelSize = FMath::Max(GetPixelSize(), MinPixelSize);
 	Resources.PhysicalSliceCount = FMath::Clamp((CVarAVBOITPhysicalSlices.GetValueOnRenderThread() + 3) & ~3, 8, 1024);
 	Resources.NearPlane = NearPlane;
 	Resources.FarPlane = FMath::Clamp(FarthestZ, NearPlane * 4.0f, MaxDistance);
@@ -831,6 +1023,16 @@ void SetParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FAVBOITPara
 
 	OutParameters.TransmittanceSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
+	// Replaced below while a front layer is bound (AVBOIT_FLAG_FRONT_LAYER).
+	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
+	OutParameters.FrontLayerDepth = SystemTextures.Black;
+	OutParameters.FrontLayerTransmittance = SystemTextures.White;
+	OutParameters.FrontLayerDepthTolerance = FMath::Max(CVarAVBOITExactFrontLayerDepthTolerance.GetValueOnRenderThread(), 0.0f);
+
+	const float WeightedBlendedDepthStart = FMath::Max(CVarAVBOITWeightedBlendedDepthStart.GetValueOnRenderThread(), 1.0f);
+	const float WeightedBlendedDepthExponent = FMath::Max(CVarAVBOITWeightedBlendedDepthExponent.GetValueOnRenderThread(), 0.0f);
+	OutParameters.WeightedBlendedParams = FVector2f(1.0f / WeightedBlendedDepthStart, WeightedBlendedDepthExponent);
+
 	if (Resources.IsValid())
 	{
 		EAVBOITFlags Flags = Resources.Flags;
@@ -855,6 +1057,14 @@ void SetParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FAVBOITPara
 		OutParameters.Flags = uint32(Flags);
 		OutParameters.DepthWarpLUT = GraphBuilder.CreateSRV(Resources.DepthWarpLUT, PF_R32_UINT);
 		OutParameters.TransmittanceLUT = Resources.TransmittanceLUT;
+
+		if (Resources.bFrontLayerBound)
+		{
+			Flags |= EAVBOITFlags::FrontLayer;
+			OutParameters.Flags = uint32(Flags);
+			OutParameters.FrontLayerDepth = Resources.FrontLayerDepth;
+			OutParameters.FrontLayerTransmittance = Resources.FrontLayerTransmittance;
+		}
 	}
 	else
 	{
@@ -933,6 +1143,7 @@ class FAVBOITEarlyOutSpawnCS : public FGlobalShader
 		SHADER_PARAMETER(FIntPoint, TileGridSize)
 		SHADER_PARAMETER(int32, TileSizeInPixels)
 		SHADER_PARAMETER(int32, PixelSize)
+		SHADER_PARAMETER(uint32, EdgeSliceRange)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, ZeroTransmittanceSlice)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, PhysicalToVirtual)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, DepthWarpLUT)
@@ -995,6 +1206,7 @@ static void AddEarlyOutDepthPass(
 		PassParameters->TileGridSize = TileGridSize;
 		PassParameters->TileSizeInPixels = TileSizeInPixels;
 		PassParameters->PixelSize = Resources.PixelSize;
+		PassParameters->EdgeSliceRange = uint32(FMath::Max(CVarAVBOITEarlyOutEdgeSlices.GetValueOnRenderThread(), 0));
 		PassParameters->ZeroTransmittanceSlice = Resources.ZeroTransmittanceSlice;
 		PassParameters->PhysicalToVirtual = GraphBuilder.CreateSRV(Resources.PhysicalToVirtual, PF_R32_UINT);
 		PassParameters->DepthWarpLUT = GraphBuilder.CreateSRV(Resources.DepthWarpLUT, PF_R32_UINT);
@@ -1055,7 +1267,8 @@ void RenderExtinctionPrepass(
 	int32 ViewIndex,
 	const TArrayView<Nanite::FRasterResults>& NaniteRasterResults)
 {
-	if (!View.AVBOIT.IsValid())
+	// Weighted blended mode has no froxel volume to splat into or integrate (Nanite SW/HW extinction culls included).
+	if (!View.AVBOIT.IsValid() || View.AVBOIT.IsWeightedBlended())
 	{
 		return;
 	}
@@ -1106,7 +1319,7 @@ void RenderEarlyOutDepth(
 	const FViewInfo& View,
 	const FMinimalSceneTextures& SceneTextures)
 {
-	if (!View.AVBOIT.IsValid() || CVarAVBOITEarlyOut.GetValueOnRenderThread() == 0)
+	if (!View.AVBOIT.IsValid() || View.AVBOIT.IsWeightedBlended() || CVarAVBOITEarlyOut.GetValueOnRenderThread() == 0)
 	{
 		return;
 	}
@@ -1186,7 +1399,7 @@ static void AddResolvePassInternal(
 	check(Resources.HasAccumulationTargets());
 
 	FAVBOITResolvePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAVBOITResolvePS::FParameters>();
-	if (IsPixelOverlayVisualizeActive())
+	if (IsPixelOverlayVisualizeActive(View))
 	{
 		// Resolve to color 0, T = 1 so the later translucency composite cannot cover the visualizer overlay.
 		const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
@@ -1212,7 +1425,9 @@ static void AddResolvePassInternal(
 		PassParameters->RenderTargets[1] = FRenderTargetBinding(ModulateTexture, ModulateLoadAction);
 	}
 
-	const bool bChromaSkew = IsChromaSkewEnabled();
+	// Per view, not the cvar: chroma skew recovers the hue the monochrome froxel volume dropped, and weighted blended views
+	// have no volume (their accumulation is already per channel), so they never set it.
+	const bool bChromaSkew = EnumHasAnyFlags(Resources.Flags, EAVBOITFlags::ChromaSkew);
 
 	FAVBOITResolvePS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FAVBOITResolvePS::FSeparateTargetDim>(bSeparateTarget);

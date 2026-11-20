@@ -402,6 +402,31 @@ struct TNaniteWritePixel
 };
 
 #if EXTINCTION_SPLAT
+#if AVBOIT_SPLAT_COVERAGE
+// Fraction of the pixel square on the inside of an edge. ConservativeC is the edge function at the pixel center plus the
+// square's L1 half-extent along the edge gradient, i.e. measured from the square's outermost corner: 0 = no coverage,
+// |Gradient.x| + |Gradient.y| = full. Area of a half-plane clipping a unit square: quadratic past each corner, linear in
+// between (a linear ramp over the whole extent over-reports diagonal edges by up to 2x near the corners). Symmetric
+// about the center, so the two triangles sharing an edge still sum to 1.
+float ExtinctionSplatEdgeCoverage( float ConservativeC, float2 Gradient )
+{
+	const float A = max( abs( Gradient.x ), abs( Gradient.y ) );
+	const float B = min( abs( Gradient.x ), abs( Gradient.y ) );
+	const float T = clamp( ConservativeC, 0.0f, A + B );
+	const float TwoAB = max( 2.0f * A * B, 1e-12f );
+	if( T <= B )
+	{
+		return T * T / TwoAB;
+	}
+	if( T >= A )
+	{
+		const float Remaining = A + B - T;
+		return 1.0f - Remaining * Remaining / TwoAB;
+	}
+	return ( T - 0.5f * B ) / max( A, 1e-6f );
+}
+#endif
+
 // Software-raster write functor for the AVBOIT extinction splat. Unlike TNaniteWritePixel it performs
 // NO depth test and NO visbuffer write: every rasterized fragment contributes extinction to the froxel
 // volume (order-independent accumulation), so there is nothing to depth-reject and no pixel to output.
@@ -417,11 +442,21 @@ struct TNaniteExtinctionSplatPixel
 #if AVBOIT_SPLAT_COVERAGE
 	void operator()( uint2 PixelPos, float3 ConservativeC, FRasterTri Tri )
 	{
-		// Undo SetupTriangle's conservative offsets. C / |Edge| is the signed distance to each edge in pixels.
-		const float3 TrueC = ConservativeC - GetExtinctionSplatEdgeOffsets( Tri );
-		const float3 EdgeLengths = float3( length( Tri.Edge12 ), length( Tri.Edge20 ), length( Tri.Edge01 ) );
-		const float3 EdgeCoverage = saturate( 0.5f + TrueC / max( EdgeLengths, 1e-6f ) );
-		float Coverage = EdgeCoverage.x * EdgeCoverage.y * EdgeCoverage.z;
+		// Undo SetupTriangle's conservative offsets (the pixel square's L1 half-extent along each edge normal).
+		const float3 EdgeOffsets = GetExtinctionSplatEdgeOffsets( Tri );
+		const float3 TrueC = ConservativeC - EdgeOffsets;
+		// The true edge functions sum to twice the (winding-corrected) triangle area at every pixel. A zero-area triangle survives
+		// SetupTriangle when two-sided (DetXY == 0 counts as a back face and is flipped), but has no valid depth plane to splat with.
+		if( TrueC.x + TrueC.y + TrueC.z <= 0.0f )
+		{
+			return;
+		}
+		// Exact area of the pixel square on the inside of each edge, over that same extent: every pixel the expansion admits
+		// gets nonzero coverage (up to 0.707 px out on diagonal edges) and the two sides of a shared edge still sum to 1.
+		float Coverage =
+			ExtinctionSplatEdgeCoverage( ConservativeC.x, Tri.Edge12 ) *
+			ExtinctionSplatEdgeCoverage( ConservativeC.y, Tri.Edge20 ) *
+			ExtinctionSplatEdgeCoverage( ConservativeC.z, Tri.Edge01 );
 		if( !( AVBOITFlags & AVBOIT_FLAG_SPLAT_COVERAGE ) )
 		{
 			// r.AVBOIT.SplatCoverage 0: binary center test.
@@ -444,10 +479,13 @@ struct TNaniteExtinctionSplatPixel
 		// Interpolated device Z at this fragment (same plane equation TNaniteWritePixel uses).
 		const float DeviceZ = Tri.DepthPlane.x + Tri.DepthPlane.y * C.y + Tri.DepthPlane.z * C.z;
 
-		// Device Z -> view-space (perspective w) depth. Matches GetdViewPosdXY (NaniteDataDecode.ush):
-		// ViewDepth = ViewToClip[3][2] / (DeviceZ - ViewToClip[2][2]). This is the Sv_Position.w the
-		// full-resolution mesh pixel shader feeds to the same splat.
-		const float ViewDepth = Shader.NaniteView.ViewToClip[3][2] / (DeviceZ - Shader.NaniteView.ViewToClip[2][2]);
+		// Device Z -> view-space depth, the depth the mesh extinction pass and the base pass sample with (ConvertFromDeviceZ).
+		// Perspective: ViewDepth = ViewToClip[3][2] / (DeviceZ - ViewToClip[2][2]), as GetdViewPosdXY (NaniteDataDecode.ush).
+		// Orthographic (ViewToClip[2][3] == 0): DeviceZ = ViewDepth * ViewToClip[2][2] + ViewToClip[3][2].
+		const float4x4 ViewToClip = Shader.NaniteView.ViewToClip;
+		const float ViewDepth = ViewToClip[2][3] == 0.0f
+			? (DeviceZ - ViewToClip[3][2]) / ViewToClip[2][2]
+			: ViewToClip[3][2] / (DeviceZ - ViewToClip[2][2]);
 
 		// Perspective-correct barycentrics; no perspective-correct derivatives (opacity-only eval, as for masked/PDO).
 		FBarycentrics Barycentrics = CalculateBarycentrics( Tri, C, false );

@@ -46,10 +46,13 @@ void ResolvePS(
 	// Redistribute occluded energy over the weighted color sum; Norm ~ 0 means additive-only, pass through.
 	// Pixels mixing additive + translucent events scale the additive part too - an accepted approximation of
 	// the compact 3-MRT representation (a true fix needs a separate additive target).
+	// Any nonzero Norm normalizes: a lone low-opacity event at the 1/255 weight floor (distant, or weighted blended) has
+	// Norm ~ a / 255, below any fixed epsilon, and would otherwise pass through at 1/255 of its color. The ratio stays
+	// bounded there, since 1 - T ~ sum(a) and Norm >= sum(a) / 255.
 	const float3 Scale = float3(
-		Norm.r > 1e-5f ? OneMinusT.r / Norm.r : 1.0f,
-		Norm.g > 1e-5f ? OneMinusT.g / Norm.g : 1.0f,
-		Norm.b > 1e-5f ? OneMinusT.b / Norm.b : 1.0f);
+		Norm.r > 0.0f ? OneMinusT.r / Norm.r : 1.0f,
+		Norm.g > 0.0f ? OneMinusT.g / Norm.g : 1.0f,
+		Norm.b > 0.0f ? OneMinusT.b / Norm.b : 1.0f);
 	float3 ResolvedColor = Color * Scale;
 
 	// Composite AVBOIT over the disabled path's conventional content (premult colors add through T, the two
@@ -67,7 +70,7 @@ void ResolvePS(
 	const float TransmittanceLuma = Luminance(Transmittance);
 	const float3 ChromaSkew = TransmittanceLuma > 0.0f ? Transmittance * rcp(TransmittanceLuma) : float3(1.0f, 1.0f, 1.0f);
 	const float NormLuma = Luminance(Norm);
-	const float NormFactor = NormLuma > 1e-5f ? (1.0f - TransmittanceLuma) * rcp(NormLuma) : 1.0f;
+	const float NormFactor = NormLuma > 0.0f ? (1.0f - TransmittanceLuma) * rcp(NormLuma) : 1.0f;
 	ResolvedColor = Color * NormFactor * ChromaSkew;
 	Transmittance = TransmittanceLuma.xxx;
 #endif

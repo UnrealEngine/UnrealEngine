@@ -66,7 +66,9 @@ bool ShouldRenderInAVBOITExtinctionPass(bool bShouldRenderInMainPass, const FMat
 	return bShouldRenderInMainPass
 		&& ShouldIncludeDomainInMeshPass(Material.GetMaterialDomain())
 		&& IsTranslucentBlendMode(Material)
-		&& Material.GetBlendMode() != BLEND_Additive;
+		&& Material.GetBlendMode() != BLEND_Additive
+		// Opted-out materials composite conventionally behind the AVBOIT layer and must not occlude it.
+		&& !Material.IsAVBOITDisabled();
 }
 
 bool GetAVBOITExtinctionShaders(

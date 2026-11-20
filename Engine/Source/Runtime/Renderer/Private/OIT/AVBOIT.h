@@ -8,13 +8,18 @@
 #include "RenderGraphFwd.h"
 #include "ShaderParameterMacros.h"
 #include "TranslucentPassResource.h"
+#include "SceneRenderingAllocator.h"
 
+class FInstanceCullingDrawParams;
+class FPrimitiveSceneProxy;
 class FRHIBlendState;
 class FScene;
 class FSceneRenderer;
 class FViewInfo;
 class FRDGBuilder;
 struct FMinimalSceneTextures;
+struct FMeshBatch;
+enum class EMeshDrawCommandCullingPayloadFlags : uint8;
 enum EShaderPlatform : uint16;
 
 namespace Nanite
@@ -34,6 +39,10 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAVBOITParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, DepthWarpLUT)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TransmittanceLUT)
 	SHADER_PARAMETER_SAMPLER(SamplerState, TransmittanceSampler)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, FrontLayerDepth)			// Exact front layer (AVBOIT_FLAG_FRONT_LAYER), translucency resolution
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, FrontLayerTransmittance)
+	SHADER_PARAMETER(float, FrontLayerDepthTolerance)						// Relative device depth tolerance of the front layer match
+	SHADER_PARAMETER(FVector2f, WeightedBlendedParams)						// AVBOIT_FLAG_WEIGHTED_BLENDED: X = 1 / DepthStart, Y = DepthExponent
 END_SHADER_PARAMETER_STRUCT()
 
 enum class EAVBOITFlags : uint32
@@ -52,13 +61,35 @@ enum class EAVBOITFlags : uint32
 #if AVBOIT_SPLAT_COVERAGE
 	SplatCoverage	= AVBOIT_FLAG_SPLAT_COVERAGE,
 #endif
+	FrontLayer	= AVBOIT_FLAG_FRONT_LAYER,
+	WeightedBlended				= AVBOIT_FLAG_WEIGHTED_BLENDED,
+	WeightedBlendedAdditiveDepth	= AVBOIT_FLAG_WEIGHTED_BLENDED_ADDITIVE_DEPTH,
 };
 ENUM_CLASS_FLAGS(EAVBOITFlags);
+
+namespace AVBOIT
+{
+	// A visible mesh batch whose material opts out of AVBOIT (UMaterial::bDisableAVBOIT). Gathered by view relevance (static and
+	// dynamic) while non-Nanite AVBOIT is on, and drawn conventionally per bucket by AddAVBOITOptOutPass (TranslucentRendering.cpp):
+	// a few escape-hatch materials do not justify per-bucket cached mesh passes.
+	struct FAVBOITOptOutMeshBatch
+	{
+		const FMeshBatch* Mesh = nullptr;
+		const FPrimitiveSceneProxy* Proxy = nullptr;
+		int32 StaticMeshId = INDEX_NONE;
+		// Per-instance LOD screen size culling of a static mesh (FAddCommandsForMeshContext), patched onto its draw commands as
+		// GenerateDynamicMeshDrawCommands does; otherwise every instance would draw at every visible LOD.
+		EMeshDrawCommandCullingPayloadFlags CullingPayloadFlags{};
+	};
+}
 
 // Per-view AVBOIT frame resources. Built once per view before translucency and stored on FViewInfo.
 struct FAVBOITViewResources
 {
+	// Valid in both modes. Weighted blended views (r.AVBOIT.WeightedBlended) bind dummy froxel resources: everything that
+	// builds or reads the froxel volume (extinction splat, integration, early out, front layer) must check IsWeightedBlended().
 	bool IsValid() const { return TransmittanceLUT != nullptr; }
+	bool IsWeightedBlended() const { return EnumHasAnyFlags(Flags, EAVBOITFlags::WeightedBlended); }
 	bool HasAccumulationTargets() const { return AccumColor != nullptr; }
 
 	// Grid configuration (CPU mirror of FAVBOITParameters).
@@ -104,6 +135,20 @@ struct FAVBOITViewResources
 	FRDGTextureRef DebugAccumColor = nullptr;
 	FRDGTextureRef DebugAccumNorm = nullptr;
 	FRDGTextureRef DebugAccumExtinction = nullptr;
+
+	// Exact front layer (r.AVBOIT.ExactFrontLayer): nearest AVBOIT surface per pixel, at the viewport of the bucket it was
+	// rendered for. Rendered again when a bucket uses another viewport or depth; bound only while bFrontLayerBound.
+	FRDGTextureRef FrontLayerDepth = nullptr;		// Device Z
+	FRDGTextureRef FrontLayerTransmittance = nullptr;// RGB = the surface's own transmittance
+	FRDGTextureRef FrontLayerSourceDepth = nullptr;
+	FIntRect FrontLayerViewRect;
+	ETranslucencyPass::Type FrontLayerPass = ETranslucencyPass::TPT_MAX;	// Bucket the front layer was rendered for (only its own surfaces)
+	const FInstanceCullingDrawParams* FrontLayerInstanceCullingDrawParams = nullptr;	// BuildRenderingCommands runs once per pass and frame
+	bool bFrontLayerBound = false;
+
+	// Visible mesh batches opting out of AVBOIT, every bucket (filtered per bucket when drawn). Filled by view relevance, so
+	// InitViewResources keeps it.
+	TArray<AVBOIT::FAVBOITOptOutMeshBatch, SceneRenderingAllocator> OptOutMeshBatches;
 };
 
 namespace AVBOIT
@@ -120,6 +165,12 @@ namespace AVBOIT
 	// normalized chromaticity skew, monochrome background). Mutually exclusive with the RGB volume.
 	bool IsChromaSkewEnabled();
 
+	// r.AVBOIT.WeightedBlended. Weighted blended OIT: same accumulation targets and resolve, but the per-event weight is a
+	// depth heuristic instead of the froxel transmittance integral, and no froxel volume is built. No froxel sampling
+	// artifacts, and still order independent (no raster-order flicker for Nanite clusters), at the cost of blending layers
+	// by weight rather than ordering them.
+	bool IsWeightedBlendedEnabled();
+
 	// Runtime global toggle (r.AVBOIT) plus per-view validity.
 	bool IsEnabled(const FViewInfo& View);
 	bool IsEnabledForView(const FSceneViewFamily& ViewFamily, EShaderPlatform Platform);
@@ -128,8 +179,19 @@ namespace AVBOIT
 	bool IsNaniteTranslucencyEnabled();
 	bool IsNonNaniteTranslucencyEnabled();
 
+	// r.AVBOIT.ExactFrontLayer.
+	bool IsExactFrontLayerEnabled();
+
 	// Buckets AVBOIT takes over. Modulate and holdout buckets keep their stock behavior.
 	bool ShouldApplyToTranslucencyPass(ETranslucencyPass::Type TranslucencyPass);
+
+	// Whether a mesh batch belongs in FAVBOITViewResources::OptOutMeshBatches: a translucent material opting out of AVBOIT.
+	bool IsOptOutMeshBatch(const FMeshBatch& MeshBatch, ERHIFeatureLevel::Type FeatureLevel);
+
+	// Color bucket a modulate bucket (TPT_TranslucencyStandardModulate / AfterDOFModulate) belongs to; TPT_MAX otherwise.
+	// An AVBOIT color bucket owns the colored transmittance of its accumulating draws, so its modulate bucket only draws
+	// what composites conventionally: the disabled path and materials opting out of AVBOIT.
+	ETranslucencyPass::Type GetModulateParentPass(ETranslucencyPass::Type TranslucencyPass);
 
 	// Additive weighted accumulation over the three MRTs (color / norm / extinction),
 	// replacing per-material translucent blending when AVBOIT is active.
@@ -198,9 +260,9 @@ namespace AVBOIT
 	// to allocate the per-froxel SW/HW splat marker (RasterModeMarker) that the overlay reads later.
 	bool IsRasterModeVisualizeActive();
 
-	// Whether r.AVBOIT.Visualize selects a per-pixel overlay. The resolve is then suppressed so separate translucency,
-	// composited later in post processing, cannot cover it.
-	bool IsPixelOverlayVisualizeActive();
+	// Whether r.AVBOIT.Visualize will draw a per-pixel overlay for this view. The resolve is then suppressed so separate
+	// translucency, composited later in post processing, cannot cover it.
+	bool IsPixelOverlayVisualizeActive(const FViewInfo& View);
 
 	// r.AVBOIT.Visualize overlays (slice viewers, transmittance curve at cursor,
 	// warp LUT, zero-transmittance heatmap, stats HUD).

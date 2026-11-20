@@ -2655,7 +2655,8 @@ void FPixelShaderInOut_MainPS(
 	//   MRT1 = (1 - EventMul) * Weight  (Normalization denominator)
 	//   MRT2 = -log(EventMul)     		 (Full resolution extinction, per channel)
 	//
-	// With Weight = pre-integrated transmittance sampled from the froxel LUT at this pixel's depth.
+	// With Weight = pre-integrated transmittance sampled from the froxel LUT at this pixel's depth, or in weighted blended
+	// mode (r.AVBOIT.WeightedBlended) a depth heuristic - the same MRTs and resolve are then plain weighted blended OIT.
 	// The resolve pass composites the sums onto scene color. Note: Out.MRT[0] already has view pre-exposition applied.
 #if AVBOIT_ENABLED
 	{
@@ -2686,10 +2687,47 @@ void FPixelShaderInOut_MainPS(
 
 	#endif
 
-		const float3 Weight = AVBOITSampleTransmittance(In.SvPosition, MaterialParameters.ScreenPosition.w);
+		// Depth of the fragment as the passes it is matched against see it, pixel depth offset applied (the front layer pass records
+		// it too). View depth is ScreenPosition.w for perspective views (exact for any projection; ConvertFromDeviceZ assumes device
+		// Z depends on view Z alone), and ConvertFromDeviceZ for orthographic ones, where w is 1.
+		// STORE_CLIP_ZW_IN_INTERPOLATOR (Xbox mesh shading + VRS) rebuilds SvPosition.zw from interpolated clip Z/W, so z is
+		// clip-space Z there, not device Z.
+	#if OUTPUT_PIXEL_DEPTH_OFFSET
+		const float AVBOITDeviceZ = Out.Depth;
+	#elif STORE_CLIP_ZW_IN_INTERPOLATOR
+		const float AVBOITDeviceZ = In.SvPosition.z / In.SvPosition.w;
+	#else
+		const float AVBOITDeviceZ = In.SvPosition.z;
+	#endif
+		const float AVBOITSceneDepth = IsOrthoProjection() ? ConvertFromDeviceZ(AVBOITDeviceZ) : MaterialParameters.ScreenPosition.w;
+
+		float3 Weight;
+		if (AVBOITIsWeightedBlended())
+		{
+			// Weighted blended OIT: depth heuristic weight, no froxel LUT. Purely additive events (no attenuation) default to
+			// weight 1, so a pixel holding only additive content resolves exactly (Norm ~ 0 passes MRT0 straight through)
+			// instead of dimming with distance. Where additive and attenuating events overlap, the resolve scales the additive
+			// part by (1 - T) / Norm, i.e. by its weight relative to the attenuating layers'; the depth weight
+			// (AVBOIT_FLAG_WEIGHTED_BLENDED_ADDITIVE_DEPTH) keeps that ratio bounded there instead.
+			const bool bAdditiveEvent = all(EventMul >= 1.0f);
+			Weight = (bAdditiveEvent && (AVBOITFlags & AVBOIT_FLAG_WEIGHTED_BLENDED_ADDITIVE_DEPTH) == 0)
+				? 1.0f
+				: AVBOITWeightedBlendedWeight(AVBOITSceneDepth);
+		}
+		else
+		{
+			// The exact front layer (when bound) overrides the froxel weight of the nearest surface and caps what lies behind it.
+			// Materials without a depth test (AVBOIT_NO_FRONT_LAYER) are never part of it, so they are not matched against it either.
+		#if AVBOIT_NO_FRONT_LAYER
+			Weight = AVBOITSampleTransmittance(In.SvPosition, AVBOITSceneDepth);
+		#else
+			Weight = AVBOITApplyFrontLayer(In.SvPosition, AVBOITDeviceZ, AVBOITSampleTransmittance(In.SvPosition, AVBOITSceneDepth));
+		#endif
+		}
 
 		float3 EventExtinction = -log(max(EventMul, AVBOIT_MIN_TRANSMITTANCE));
-		if (AVBOITFlags & AVBOIT_FLAG_CHROMA_SKEW)
+		// Chroma skew fades colored extinction by the froxel visibility; the weighted blended weight is not a visibility.
+		if ((AVBOITFlags & AVBOIT_FLAG_CHROMA_SKEW) && !AVBOITIsWeightedBlended())
 		{
 			// Weighted chromaticity skew (Drobot 2025, p.132-133): where the background is already
 			// occluded, fade the colored extinction toward its monochrome value so heavily-hidden
@@ -2723,7 +2761,7 @@ void FPixelShaderInOut_MainPS(
 			}
 			else if (AVBOITFlags & AVBOIT_FLAG_DEBUG_SLICE)
 			{
-				const float NormalizedSlice = AVBOITPhysicalSliceFromDepth(MaterialParameters.ScreenPosition.w) / float(AVBOITGridSize.z);
+				const float NormalizedSlice = AVBOITPhysicalSliceFromDepth(AVBOITSceneDepth) / float(AVBOITGridSize.z);
 				DebugValue = saturate(
 					float3(
 						1.0f - NormalizedSlice * 3.0f,

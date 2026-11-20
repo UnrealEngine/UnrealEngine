@@ -52,10 +52,27 @@
 #define AVBOITDepthWarpLUT         (AVBOIT_PARAMETERS.DepthWarpLUT)
 #define AVBOITTransmittanceLUT     (AVBOIT_PARAMETERS.TransmittanceLUT)
 #define AVBOITTransmittanceSampler (AVBOIT_PARAMETERS.TransmittanceSampler)
+#define AVBOITWeightedBlendedParams (AVBOIT_PARAMETERS.WeightedBlendedParams) // X = 1 / DepthStart, Y = DepthExponent
 
 bool AVBOITIsEnabled()
 {
 	return (AVBOITFlags & AVBOIT_FLAG_ENABLED) != 0;
+}
+
+bool AVBOITIsWeightedBlended()
+{
+	return (AVBOITFlags & AVBOIT_FLAG_WEIGHTED_BLENDED) != 0;
+}
+
+// Weighted blended OIT weight (r.AVBOIT.WeightedBlended, McGuire & Bavoil 2013): a monotonically decreasing function of
+// view depth stands in for the froxel transmittance integral, w(z) = (DepthStart / z)^DepthExponent, 1 in front of
+// DepthStart. Clamped to the same [1/255, 1] range as the LUT weights so the R11G11B10 accumulation keeps its precision
+// (the resolve divides the range back out: only weight ratios between layers matter). Nearer layers dominate the
+// weighted average, but layers are blended, not ordered - the trade for a result with no froxel sampling artifacts.
+float AVBOITWeightedBlendedWeight(float SceneDepth)
+{
+	const float RelativeDepth = max(SceneDepth * AVBOITWeightedBlendedParams.x, 1.0f);
+	return max(pow(RelativeDepth, -AVBOITWeightedBlendedParams.y), AVBOIT_MIN_TRANSMITTANCE);
 }
 
 #endif
@@ -145,6 +162,48 @@ float3 AVBOITSampleTransmittance(float4 SvPosition, float SceneDepth)
 
 	// Floor at the 8-bit LUT's smallest step: if every layer of a pixel read 0, the resolve could not normalize (black).
 	return max(Transmittance, AVBOIT_MIN_TRANSMITTANCE);
+}
+
+// Exact front layer (r.AVBOIT.ExactFrontLayer, see AVBOITFrontLayerPass.usf). The froxel weight cannot order layers that
+// share a slice, so a stack of near-coincident layers all read ~1 and the resolve averages them. Instead:
+//   - the nearest surface (depth match) gets weight 1;
+//   - anything behind it is capped at that surface's exact transmittance; the froxel ratio past the front layer still
+//     orders layers further back (min, as the froxel integral already holds some of the front layer's own extinction);
+//   - anything in front of it (additive, not part of the front layer) keeps the froxel weight.
+// SvPosition must be at the resolution the front layer was rendered at (the bucket's translucency viewport).
+// DeviceZ is the fragment depth the front layer pass would record for it (pixel depth offset applied).
+float3 AVBOITApplyFrontLayer(float4 SvPosition, float DeviceZ, float3 Weight)
+{
+	if ((AVBOITFlags & AVBOIT_FLAG_FRONT_LAYER) == 0)
+	{
+		return Weight;
+	}
+
+	const int2 PixelPos = int2(SvPosition.xy);
+	const float FrontDeviceZ = AVBOIT_PARAMETERS.FrontLayerDepth.Load(int3(PixelPos, 0));
+	const float3 FrontTransmittance = AVBOIT_PARAMETERS.FrontLayerTransmittance.Load(int3(PixelPos, 0)).rgb;
+
+	// Nothing recorded: the seed depth is the opaque depth and the transmittance stays cleared to 1.
+	if (all(FrontTransmittance >= 1.0f))
+	{
+		return Weight;
+	}
+
+	const float Tolerance = max(FrontDeviceZ, DeviceZ) * AVBOIT_PARAMETERS.FrontLayerDepthTolerance;
+	if (abs(DeviceZ - FrontDeviceZ) <= Tolerance)
+	{
+		return 1.0f;
+	}
+
+	// Reverse Z: smaller is further.
+	const bool bBehind = DeviceZ < FrontDeviceZ;
+	if (!bBehind)
+	{
+		return Weight;
+	}
+
+	const float3 FrontWeight = AVBOITSampleTransmittance(SvPosition, ConvertFromDeviceZ(FrontDeviceZ));
+	return max(min(FrontTransmittance, Weight / FrontWeight), AVBOIT_MIN_TRANSMITTANCE);
 }
 
 #endif // !AVBOIT_PARAMETERS_LOOSE

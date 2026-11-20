@@ -1276,6 +1276,7 @@ void UMaterial::SetInitialValues()
 	bEnableResponsiveAA = false;
 	bScreenSpaceReflections = false;
 	bContactShadows = false;
+	bDisableAVBOIT = false;
 	bTangentSpaceNormal = true;
 	bUseLightmapDirectionality = true;
 	bAutomaticallySetUsageInEditor = true;
@@ -5746,6 +5747,13 @@ bool UMaterial::CanEditChange(const FProperty* InProperty) const
 		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, RefractionCoverageMode))
 		{
 			return bSubstrateEnabled && !bSubstrateHiddenMaterialAssetConversion;
+		}
+
+		// Not gated on the blend mode: material instances can override an opaque parent's blend mode to translucent, and
+		// the opt-out only lives on the parent.
+		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, bDisableAVBOIT))
+		{
+			return MaterialDomain != MD_DeferredDecal;
 		}
 
 		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, bHasPixelAnimation))

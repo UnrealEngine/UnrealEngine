@@ -1,0 +1,150 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*
+	Exact front layer for AVBOIT.
+
+	Renders every AVBOIT translucent draw at the translucency resolution with depth test + write, keeping per pixel the
+	nearest translucent surface: its depth and its per-channel transmittance (AVBOITEvaluateMaterialTransmittance, the
+	same derivation the extinction splat uses). The base pass then gives that surface weight exactly 1 and caps the
+	weight of everything behind it at its exact transmittance, which the froxel volume cannot resolve when many layers
+	share a slice or a froxel column (see AVBOITApplyFrontLayer in AVBOITCommon.ush).
+*/
+
+#if defined(MainPS) && !OUTPUT_PIXEL_DEPTH_OFFSET
+	// Early depth test with late write: EARLYDEPTHSTENCIL is not safe with the clip below.
+	// Must be defined before including Platform.ush.
+	#define COMPILER_FORCE_DEPTHSTENCIL_EARLYTEST_LATEWRITE 1
+#endif
+
+#include "../Common.ush"
+
+// Only the pure math helpers (AVBOIT_MIN_TRANSMITTANCE); this pass binds no froxel volume.
+#define AVBOIT_PARAMETERS_LOOSE 1
+#include "AVBOITCommon.ush"
+
+#if defined(MainVS) || defined(MainPS)
+
+// Material pass reroutes (see FAVBOITFrontLayerPassUniformParameters).
+#define SceneTexturesStruct AVBOITFrontLayerPass.SceneTextures
+
+#include "/Engine/Generated/Material.ush"
+#include "/Engine/Generated/VertexFactory.ush"
+
+#include "AVBOITMaterialTransmittance.ush"
+
+struct FAVBOITFrontLayerVSToPS
+{
+	FVertexFactoryInterpolantsVSToPS FactoryInterpolants;
+	INVARIANT_OUTPUT float4 Position : SV_POSITION;
+};
+
+#endif
+
+#ifdef MainVS
+
+// Same position math as the base pass vertex shader, so the recorded depth matches the base pass fragment depth.
+void MainVS(
+	FVertexFactoryInput Input,
+	out FAVBOITFrontLayerVSToPS Output
+#if USE_GLOBAL_CLIP_PLANE
+	, out float OutGlobalClipPlaneDistance : SV_ClipDistance
+#endif
+	)
+{
+	ResolvedView = ResolveView();
+
+	FVertexFactoryIntermediates VFIntermediates = GetVertexFactoryIntermediates(Input);
+	float4 WorldPosition = VertexFactoryGetWorldPosition(Input, VFIntermediates);
+
+	float3x3 TangentToLocal = VertexFactoryGetTangentToLocal(Input, VFIntermediates);
+	FMaterialVertexParameters VertexParameters = GetMaterialVertexParameters(Input, VFIntermediates, WorldPosition.xyz, TangentToLocal);
+
+	ISOLATE
+	{
+		WorldPosition.xyz += GetMaterialWorldPositionOffset(VertexParameters);
+		ApplyMaterialFirstPersonTransform(VertexParameters, WorldPosition.xyz);
+		float4 RasterizedWorldPosition = VertexFactoryGetRasterizedWorldPosition(Input, VFIntermediates, WorldPosition);
+		Output.Position = INVARIANT(mul(RasterizedWorldPosition, ResolvedView.TranslatedWorldToClip));
+	}
+
+	// Same clip as the base pass (planar reflections), so clipped geometry never becomes the front layer.
+#if USE_GLOBAL_CLIP_PLANE
+	OutGlobalClipPlaneDistance = dot(ResolvedView.GlobalClippingPlane, float4(WorldPosition.xyz, 1));
+#endif
+
+	Output.FactoryInterpolants = VertexFactoryGetInterpolantsVSToPS(Input, VFIntermediates, VertexParameters);
+}
+
+#endif // MainVS
+
+#ifdef MainPS
+
+// Translucency bucket of this draw (FAVBOITFrontLayerShaderElementData), or AVBOIT_FRONT_LAYER_ANY_BUCKET.
+uint FrontLayerBucket;
+
+#if !OUTPUT_PIXEL_DEPTH_OFFSET
+	#define PIXELSHADER_EARLYDEPTHSTENCIL DEPTHSTENCIL_EARLYTEST_LATEWRITE
+#else
+	#define PIXELSHADER_EARLYDEPTHSTENCIL
+#endif
+
+PIXELSHADER_EARLYDEPTHSTENCIL
+void MainPS(
+	FVertexFactoryInterpolantsVSToPS Interpolants,
+	in INPUT_POSITION_QUALIFIERS float4 SvPosition : SV_Position
+	OPTIONAL_IsFrontFace,
+	out float4 OutTransmittance : SV_Target0
+	OPTIONAL_OutDepthConservative)
+{
+	// The mesh pass holds every bucket's draws: a bucket's front layer keeps only its own surfaces, or another bucket's nearest surface
+	// would cap this bucket's layers behind it (Nanite bins are filtered per bucket on the CPU).
+	if (FrontLayerBucket != AVBOIT_FRONT_LAYER_ANY_BUCKET && FrontLayerBucket != AVBOITFrontLayerPass.CurrentBucket)
+	{
+		discard;
+	}
+
+	ResolvedView = ResolveView();
+	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(Interpolants, SvPosition);
+
+	FPixelMaterialInputs PixelMaterialInputs;
+	{
+		float4 ScreenPosition = SvPositionToResolvedScreenPosition(SvPosition);
+		float3 TranslatedWorldPosition = SvPositionToResolvedTranslatedWorld(SvPosition);
+		CalcMaterialParametersEx(MaterialParameters, PixelMaterialInputs, SvPosition, ScreenPosition, bIsFrontFace, TranslatedWorldPosition, TranslatedWorldPosition);
+	}
+
+	// Pixel depth offset first, as in the base pass: the material inputs below see the offset position.
+#if OUTPUT_PIXEL_DEPTH_OFFSET
+	ApplyPixelDepthOffsetToMaterialParameters(MaterialParameters, PixelMaterialInputs, OutDepth);
+#endif
+
+	GetMaterialCoverageAndClipping(MaterialParameters, PixelMaterialInputs);
+
+	bool bChromatic;
+	const float3 Transmittance = AVBOITEvaluateMaterialTransmittance(MaterialParameters, PixelMaterialInputs, bChromatic);
+
+	// Fully transparent texels (sprite borders, masked-out cloth) must not become the front layer.
+	clip(min3(Transmittance.r, Transmittance.g, Transmittance.b) < (1.0f - AVBOIT_MIN_TRANSMITTANCE) ? 1.0f : -1.0f);
+
+	OutTransmittance = float4(Transmittance, 1.0f);
+}
+
+#endif // MainPS
+
+#ifdef ClearPS
+
+Texture2D<float> SourceDepthTexture;
+
+// Seeds the front layer depth with the depth the translucency passes test against (opaque, or the downsampled shared
+// translucency depth), so translucency hidden by opaque geometry never becomes the front layer, and clears the
+// transmittance to "nothing in front" (1).
+void ClearPS(
+	in float4 SvPosition : SV_Position,
+	out float4 OutTransmittance : SV_Target0,
+	out float OutDepth : SV_Depth)
+{
+	OutTransmittance = 1.0f;
+	OutDepth = SourceDepthTexture.Load(int3(uint2(SvPosition.xy), 0));
+}
+
+#endif // ClearPS

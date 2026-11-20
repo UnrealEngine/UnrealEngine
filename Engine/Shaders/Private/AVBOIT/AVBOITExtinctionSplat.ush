@@ -26,9 +26,8 @@
 
 #pragma once
 
-// Thin translucent derives its transmittance exactly as the base pass does.
-#include "../ShadingCommon.ush"			// ComputeF0
-#include "../ThinTranslucentTransmittance.ush"
+// Per-channel event transmittance, shared with the exact front layer pass.
+#include "AVBOITMaterialTransmittance.ush"
 
 /*
 	Wave-coherent atomic merging
@@ -173,8 +172,12 @@ void AVBOITSplatScalarExtinction(uint2 GridCoord, float PhysicalSlice, uint Exti
 	const uint Slice1 = min(Slice0 + 1, uint(AVBOITGridSize.z) - 1);
 	const float Weight1 = frac(PhysicalSlice);
 
-	const uint Value0 = uint(float(Extinction8) * (1.0f - Weight1) + 0.5f);
-	const uint Value1 = uint(float(Extinction8) * Weight1 + 0.5f);
+	// Round one half and give the other the remainder, so the two slices always sum to exactly Extinction8 (rounding
+	// each half separately deposits one extra step near mid-slice, which matters for low-opacity layers). Ties round half
+	// down, toward the slice holding the event: rounding them up moves a one-step event at mid-slice entirely into the next
+	// slice, where the LUT only counts it from the slice after, so a surface behind it in its own slice is not attenuated.
+	const uint Value1 = uint(max(ceil(float(Extinction8) * Weight1 - 0.5f), 0.0f));
+	const uint Value0 = Extinction8 - Value1;
 
 	const uint Word0 = Slice0 >> 2;
 	const uint Word1 = Slice1 >> 2;
@@ -207,8 +210,9 @@ void AVBOITSplatRGBExtinction(uint2 GridCoord, float PhysicalSlice, uint3 Extinc
 	const uint Slice1 = min(Slice0 + 1, uint(AVBOITGridSize.z) - 1);
 	const float Weight1 = frac(PhysicalSlice);
 
-	const uint3 Value0 = uint3(float3(Extinction8) * (1.0f - Weight1) + 0.5f);
-	const uint3 Value1 = uint3(float3(Extinction8) * Weight1 + 0.5f);
+	// Remainder split, as in AVBOITSplatScalarExtinction.
+	const uint3 Value1 = uint3(max(ceil(float3(Extinction8) * Weight1 - 0.5f), 0.0f));
+	const uint3 Value0 = Extinction8 - Value1;
 	const bool bWaveMerge = (AVBOITFlags & AVBOIT_FLAG_WAVE_MERGE) != 0;
 
 	// Both halves collapse onto the clamped last slice.
@@ -228,15 +232,10 @@ void AVBOITSplatRGBExtinction(uint2 GridCoord, float PhysicalSlice, uint3 Extinc
 	}
 }
 
-// Evaluate the material's per-channel transmittance and splat extinction into the froxel volume.
+// Evaluate the material's per-channel transmittance (AVBOITEvaluateMaterialTransmittance) and splat extinction into the froxel volume.
 //   GridCoord  : froxel column (grid-space pixel); clamped to the grid here.
 //   SceneDepth : view-space linear depth of the fragment (perspective w).
 //   Coverage   : (AVBOIT_SPLAT_COVERAGE) covered froxel fraction. Scales extinction, so shared edges sum to the full amount.
-// Mirrors the transmittance derivation in AVBOITExtinctionPass.usf::MainPS.
-//   - Modulate: the emissive color is the filter.
-//   - Thin translucent: coverage-weighted transmittance color.
-//   - Everything else: scalar 1 - opacity.
-// TODO: Substrate materials need their own transmittance evaluation (the legacy pins below do not exist there).
 void AVBOITSplatMaterialExtinction(
 	in FMaterialPixelParameters MaterialParameters,
 	in FPixelMaterialInputs PixelMaterialInputs,
@@ -247,32 +246,8 @@ void AVBOITSplatMaterialExtinction(
 #endif
 	)
 {
-	const float Opacity = saturate(GetMaterialOpacity(PixelMaterialInputs));
-
-	float3 TransmittanceMul = 1.0f - Opacity;
-	bool bChromatic = false;
-
-#if MATERIALBLENDING_MODULATE
-	TransmittanceMul = saturate(GetMaterialEmissive(PixelMaterialInputs));
-	bChromatic = true;
-#elif MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT && !TEMPLATE_USES_SUBSTRATE
-	{
-		// Same derivation as the base pass dual source term, then lerp by surface coverage. Opacity is the top
-		// layer coverage here, not the coverage - the base pass overwrites it with 1 after accumulating.
-		const float3 TransmittanceColor = saturate(GetThinTranslucentMaterialOutput0(MaterialParameters));
-		const float SurfaceCoverage = saturate(GetThinTranslucentMaterialOutput1(MaterialParameters));
-		const float NoV = saturate(abs(dot(MaterialParameters.WorldNormal, MaterialParameters.CameraVector)) + 1e-5f);
-		const float3 F0 = ComputeF0(
-			GetMaterialSpecular(PixelMaterialInputs),
-			GetMaterialBaseColor(PixelMaterialInputs),
-			GetMaterialMetallic(PixelMaterialInputs));
-
-		const float3 Transmittance = GetThinTranslucentTransmittance(max(TransmittanceColor, AVBOIT_MIN_TRANSMITTANCE), F0, NoV, Opacity);
-
-		TransmittanceMul = lerp(1.0f.xxx, Transmittance, SurfaceCoverage);
-		bChromatic = true;
-	}
-#endif
+	bool bChromatic;
+	float3 TransmittanceMul = AVBOITEvaluateMaterialTransmittance(MaterialParameters, PixelMaterialInputs, bChromatic);
 
 #if AVBOIT_SPLAT_COVERAGE
 	// T^Coverage == exp(-Coverage * extinction).

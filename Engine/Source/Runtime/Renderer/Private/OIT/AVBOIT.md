@@ -163,6 +163,21 @@ monochrome composite-back path). With no disabled path present, `BackgroundColor
 `(0,0,0,1)` system dummy and the composite degenerates exactly to the plain resolve, keeping the
 pure-AVBOIT path unchanged.
 
+### Per-material opt-out (`Disable AVBOIT`)
+
+Materials with `UMaterial::bDisableAVBOIT` blend conventionally (sorted) into the bucket's color target, behind the AVBOIT
+layer (the resolve composites over them, as over the disabled path above), and never splat extinction or become the front layer.
+The non-AVBOIT modulate passes keep only their modulate draws.
+
+- **Nanite**: the translucency bin replay draws opted-out bins in a second, conventional call. Clusters have no draw order, so
+  opted-out Nanite translucency blends unsorted, as with `r.AVBOIT.Nanite 0`.
+- **Non-Nanite**: no cached mesh passes. View relevance gathers the visible opted-out mesh batches (static and dynamic) into
+  `FAVBOITViewResources::OptOutMeshBatches` while `r.AVBOIT.NonNanite` is on, and each AVBOIT bucket builds its draws from that list
+  on the render thread with an `FSimpleMeshDrawCommandPass`: `FBasePassMeshProcessor` (`AVBOITOptOutOnly`) keeps the bucket's
+  draws, view-dependent arguments and per-instance LOD culling flags are applied as for the regular passes' dynamic build
+  requests, and the pass sorts back to front (`EnableTranslucentSort`). When the bucket does not accumulate (AVBOIT invalid for
+  the view, or only the disabled path drew), it draws before the conventional content instead of after it.
+
 ## Resources (per view, transient RDG)
 
 | Resource | Format | Size (example: 1080p, PixelSize 8) |
@@ -203,10 +218,43 @@ pure-AVBOIT path unchanged.
 | `r.AVBOIT.NaniteSWExtinction` | 2 | Nanite extinction splat: 0 = main-pass bin replay, 1 = grid-resolution cull, software except clipping clusters, 2 = hybrid (see above). `.ShowStats` prints the cull's SW/HW cluster counts |
 | `r.AVBOIT.SplatCoverage` | 1 | Coverage-weighted splat on/off; only exists when `AVBOIT_SPLAT_COVERAGE` is compiled in |
 | `r.AVBOIT.EarlyOutThreshold` | 0.004 | Transmittance considered "zero" |
+| `r.AVBOIT.EarlyOutEdgeSlices` | 8 | Early-out tiles whose neighborhood spans more zero-transmittance slices than this are occlusion edges and are not culled |
 | `r.AVBOIT.HighPrecisionLUT` | 0 | FP16 transmittance LUT instead of RGBA8 (banding comparisons) |
 | `r.AVBOIT.Visualize` | 0 | Debug overlays (see below). `.Slice` selects the viewed slice; `.ProbeX` / `.ProbeY` pin the curve/readout pixel (-1 = follow the mouse) |
 | `r.AVBOIT.DebugWeightOutput` | 0 | Accumulation term output, as the mean over the layers at each pixel: 1 weight, 2 EventAdd, 3 EventMul, 4 slice heat |
 | `r.AVBOIT.DumpGather` | command | Logs (`LogAVBOIT`) every translucent primitive the occupancy gather considers in the next frame, with its depth range or skip reason |
+| `r.AVBOIT.WeightedBlended` | 0 | 1 = weighted blended OIT mode (see below): depth heuristic weights, no froxel volume |
+| `r.AVBOIT.WeightedBlended.DepthStart` | 100 | Weighted blended: depth (cm) below which the weight is 1 |
+| `r.AVBOIT.WeightedBlended.DepthExponent` | 1.5 | Weighted blended: weight falloff `(DepthStart / z)^Exponent`, floored at 1/255 (40 m with the defaults) |
+| `r.AVBOIT.WeightedBlended.AdditiveDepthWeight` | 0 | Weighted blended: 0 = additive events weigh 1, 1 = they use the depth weight too |
+
+## Weighted blended mode (`r.AVBOIT.WeightedBlended`)
+
+A fallback for content where froxel sampling artifacts (slice stepping, silhouette steps at froxel size, near-coincident
+layers) look worse than plain blending, while conventional blending is not an option either: Nanite translucency has no
+draw order between clusters, so without OIT the cluster raster races and flickers. The accumulation MRTs and the resolve
+are already the weighted blended OIT formulation (McGuire & Bavoil 2013) - `sum(C_i w_i)`, `sum(a_i w_i)`,
+`sum(-log(1 - a_i))`, composited as `C = Accum * (1 - T) / Norm + Background * T` - so the mode only replaces where the
+weight comes from:
+
+- `w_i = clamp((DepthStart / z_i)^DepthExponent, 1/255, 1)` instead of the froxel LUT sample. The range matches the LUT
+  weights, so the R11G11B10 targets keep the precision they already have (the resolve divides the scale back out; only the
+  ratios between layers matter).
+- Purely additive events (no attenuation) weigh 1 by default, so a pixel with only additive content resolves exactly.
+  Where they overlap attenuating layers, the resolve scales them by `(1 - T) / Norm` - their weight relative to the
+  attenuating layers' - which brightens them behind distant glass; `.AdditiveDepthWeight 1` bounds that but dims lone
+  additive content with distance.
+- `InitViewResources` still runs the gather (so views without translucency skip accumulation), then binds dummy froxel
+  resources and returns: no occupancy, warp LUT, extinction splat (mesh pass or Nanite SW/HW cull), integration, early-out
+  depth or exact front layer. `FAVBOITViewResources::IsWeightedBlended()` gates each of them. `r.AVBOIT.ChromaSkew` does not
+  apply: it recovers hue the monochrome froxel volume dropped, and the per-pixel accumulation here is already per channel.
+- Runtime toggle: the weight is selected by a uniform flag (`AVBOIT_FLAG_WEIGHTED_BLENDED`) in the existing AVBOIT base pass
+  permutation, so no extra permutations, recook or render state recreation.
+- `r.AVBOIT.Visualize` only offers the accumulation overlays (8, 9) in this mode; the others read froxel data.
+
+Layers are blended by weight, not ordered: a near layer dominates a far one by `(z_far / z_near)^DepthExponent`, and layers
+at similar depth average. The non-AVBOIT mesh draws for `EMeshPass::AVBOITExtinction` are still gathered (the occupancy
+gather reads them to detect non-Nanite translucency) but never submitted.
 
 ## Debug visualization (`r.AVBOIT.Visualize`)
 
@@ -275,3 +323,13 @@ visible inside the lit color term, the material self-composites.
 - The paper's per-word carry-over guard bits (10-bit fields for 8-bit values) are used for
   the RGB volume; the scalar volume accepts rare inter-word carry (saturation makes it
   benign past the overflow slice).
+- The extinction splat and the exact front layer derive transmittance with `AVBOITEvaluateMaterialTransmittance`, which
+  sees no fog (the base pass fogs modulate and thin translucent multipliers), evaluates Substrate materials from the legacy
+  opacity pins, and binds no scene color copy, eye adaptation, precomputed AO mask or WPO-excluded position (those
+  material inputs read 0 / the displaced position). Materials driving opacity from them splat and cap slightly differently
+  from what the base pass composites.
+- The exact front layer is rendered per translucency bucket from its own surfaces: mesh draws carry their bucket
+  (`FAVBOITFrontLayerShaderElementData`, discarded in other buckets' front layers) and the Nanite replay filters bins like the base
+  pass replay. Materials without a depth test are never captured and never matched against it (`AVBOIT_NO_FRONT_LAYER`).
+- Instanced stereo and mobile multi-view views fall back to standard translucency (`AVBOIT::IsEnabled`): the froxel grid,
+  gather, splat and front layer are built for a single view rect.

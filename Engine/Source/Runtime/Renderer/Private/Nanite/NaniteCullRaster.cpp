@@ -5911,7 +5911,10 @@ void FRenderer::PrepareRasterizerPasses(
 							// off the binning shader remaps them to fixed function bins instead.
 							const bool bCanDispatch = !RasterizerPass.bHidden;
 
-							if (bCanDispatch && bExtinctionSplat && RasterizerPass.bExtinctionSplatShader)
+							// Materials opting out of AVBOIT (UMaterial::bDisableAVBOIT) never splat extinction.
+							const bool bAVBOITOptOut = RasterizerPass.ComputeMaterial && RasterizerPass.ComputeMaterial->IsAVBOITDisabled();
+
+							if (bCanDispatch && bExtinctionSplat && RasterizerPass.bExtinctionSplatShader && !bAVBOITOptOut)
 							{
 								// AVBOIT: SW-classified translucent clusters splat via the EXTINCTION_SPLAT compute
 								// permutation here. HW-classified (large) clusters get no dispatch - they carry no

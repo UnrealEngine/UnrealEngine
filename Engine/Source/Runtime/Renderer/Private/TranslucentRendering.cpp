@@ -38,6 +38,7 @@
 #include "MultiGPU.h"
 #include "Nanite/NaniteTranslucency.h"
 #include "OIT/AVBOIT.h"
+#include "OIT/AVBOITFrontLayerPass.h"
 #include "OIT/OIT.h"
 #include "OIT/OITParameters.h"
 #include "PixelShaderUtils.h"
@@ -68,6 +69,7 @@
 #include "ShaderParameterMacros.h"
 #include "ShaderParameterStruct.h"
 #include "ShowFlags.h"
+#include "SimpleMeshDrawCommandPass.h"
 #include "StateStream/StateStreamGameInterface.h"
 #include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "Stats/Stats.h"
@@ -1709,6 +1711,31 @@ static void AddTranslucencyMeshElementsPass(
 	});
 }
 
+// Binds (rendering it if needed) the AVBOIT exact front layer for the bucket about to render, or unbinds it. Must run before
+// the bucket's translucent base pass uniform buffer is created.
+static void PrepareAVBOITFrontLayer(
+	FRDGBuilder& GraphBuilder,
+	const FSceneRenderer& SceneRenderer,
+	FViewInfo& View,
+	int32 ViewIndex,
+	ETranslucencyPass::Type TranslucencyPass,
+	const FScreenPassTextureViewport& Viewport,
+	float ViewportScale,
+	FRDGTextureRef SceneDepthTexture,
+	const TArrayView<Nanite::FRasterResults>& NaniteRasterResults)
+{
+	View.AVBOIT.bFrontLayerBound = false;
+	if (!AVBOIT::IsExactFrontLayerEnabled() || !View.AVBOIT.IsValid())
+	{
+		return;
+	}
+
+	AVBOIT::PrepareFrontLayer(
+		GraphBuilder, SceneRenderer, View, ViewIndex, TranslucencyPass, Viewport, ViewportScale,
+		GetSeparateTranslucencyViewParameters(View, Viewport.Extent, ViewportScale, TranslucencyPass),
+		SceneDepthTexture, NaniteRasterResults);
+}
+
 static void RenderTranslucencyViewInner(
 	FRDGBuilder& GraphBuilder,
 	const FSceneRenderer& SceneRenderer,
@@ -1799,26 +1826,101 @@ static void RenderTranslucencyViewInner(
 	// zero, so it arbitrarily uses the first element.
 	PassParameters->VirtualShadowMapSamplingParameters = SceneRenderer.VirtualShadowMapArray.GetSamplingParameters(GraphBuilder, View.CustomRenderPass == nullptr ? ViewIndex : 0);
 
+	// Whether a pass generated any draw command. HasAnyDraw() is only an upper bound: it counts build requests before the
+	// processor filters them (an AVBOIT pass drops the materials opting out of it, for example).
+	auto HasGeneratedDraws = [](FParallelMeshDrawCommandPass* InPass)
+	{
+		if (!InPass)
+		{
+			return false;
+		}
+		InPass->WaitForSetupTask();
+		return InPass->GetMeshDrawCommands().Num() > 0;
+	};
+
+	// Non-Nanite materials opting out of AVBOIT (UMaterial::bDisableAVBOIT): built here per bucket from the view's opt-out list
+	// rather than as cached mesh passes, since only a few escape-hatch materials use it. They blend conventionally into the color
+	// target and are composited behind the AVBOIT layer by the resolve. The processor keeps this bucket's draws (blend mode, auto
+	// before-DOF boundary) and only while the regular pass renders through AVBOIT; the pass sorts them back to front.
+	FSimpleMeshDrawCommandPass* OptOutPass = nullptr;
+	if (AVBOIT::ShouldApplyToTranslucencyPass(TranslucencyPass) && !View.AVBOIT.OptOutMeshBatches.IsEmpty() && !View.Family->UseDebugViewPS())
+	{
+		OptOutPass = GraphBuilder.AllocObject<FSimpleMeshDrawCommandPass>(View, &InstanceCullingManager);
+		OptOutPass->EnableTranslucentSort();
+
+		// Same render state as the regular translucency passes.
+		FMeshPassProcessorRenderState DrawRenderState;
+		FBasePassMeshProcessor::EFlags Flags = FBasePassMeshProcessor::EFlags::ForceDisableAVBOIT | FBasePassMeshProcessor::EFlags::AVBOITOptOutOnly;
+		if (TranslucencyPass == ETranslucencyPass::TPT_TranslucencyAfterMotionBlur)
+		{
+			DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Always>::GetRHI());
+			DrawRenderState.SetDepthStencilAccess(FExclusiveDepthStencil::DepthNop_StencilNop);
+		}
+		else
+		{
+			DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI());
+			Flags |= FBasePassMeshProcessor::EFlags::CanUseDepthStencil;
+		}
+
+		FBasePassMeshProcessor PassMeshProcessor(
+			EMeshPass::Num,
+			SceneRenderer.Scene,
+			View.GetFeatureLevel(),
+			&View,
+			DrawRenderState,
+			OptOutPass->GetDynamicPassMeshDrawListContext(),
+			Flags,
+			TranslucencyPass);
+
+		// Same per-batch handling as the dynamic build requests of the regular passes (GenerateDynamicMeshDrawCommands).
+		for (const AVBOIT::FAVBOITOptOutMeshBatch& OptOutMeshBatch : View.AVBOIT.OptOutMeshBatches)
+		{
+			const int32 FirstCommandIndex = OptOutPass->GetNumDrawCommands();
+			const bool bStaticMesh = OptOutMeshBatch.StaticMeshId != INDEX_NONE;
+			if (bStaticMesh && OptOutMeshBatch.Mesh->bViewDependentArguments)
+			{
+				FMeshBatch ViewDependentMeshBatch(*OptOutMeshBatch.Mesh);
+				OptOutMeshBatch.Proxy->ApplyViewDependentMeshArguments(View, ViewDependentMeshBatch);
+				PassMeshProcessor.AddMeshBatch(ViewDependentMeshBatch, ~0ull, OptOutMeshBatch.Proxy, OptOutMeshBatch.StaticMeshId);
+			}
+			else
+			{
+				PassMeshProcessor.AddMeshBatch(*OptOutMeshBatch.Mesh, ~0ull, OptOutMeshBatch.Proxy, OptOutMeshBatch.StaticMeshId);
+			}
+
+			if (OptOutMeshBatch.CullingPayloadFlags != EMeshDrawCommandCullingPayloadFlags::NoScreenSizeCull)
+			{
+				OptOutPass->SetCullingPayloadFlags(FirstCommandIndex, OptOutMeshBatch.CullingPayloadFlags);
+			}
+		}
+
+		if (OptOutPass->GetNumDrawCommands() == 0)
+		{
+			OptOutPass = nullptr;
+		}
+	}
+	const bool bHasOptOutDraws = OptOutPass != nullptr;
+
 	// Per-path AVBOIT: enabled path accumulates into the MRTs, disabled path blends into scene color as the background.
 	const bool bAVBOITActive = AVBOIT::ShouldApplyToTranslucencyPass(TranslucencyPass) && View.AVBOIT.IsValid();
-	const bool bHasNonNaniteDraws = View.ParallelMeshDrawCommandPasses[TranslucencyPassToMeshPass(TranslucencyPass)] != nullptr;
+	// Only needed while the bucket renders through AVBOIT: HasGeneratedDraws waits for the pass setup task.
+	const bool bHasNonNaniteDraws = bAVBOITActive && HasGeneratedDraws(View.ParallelMeshDrawCommandPasses[TranslucencyPassToMeshPass(TranslucencyPass)]);
 	const bool bHasNaniteDraws = NaniteRasterResults.IsValidIndex(ViewIndex) && NaniteRasterResults[ViewIndex].TranslucencyContext.TranslucencyBins.Num() > 0;
 	const bool bAVBOITNonNanite = bAVBOITActive && bHasNonNaniteDraws && AVBOIT::IsNonNaniteTranslucencyEnabled();
 	const bool bAVBOITNanite = bAVBOITActive && bHasNaniteDraws && AVBOIT::IsNaniteTranslucencyEnabled();
 
-	// AVBOIT modulate bucket: only the conventional path draws here; skip the accumulating path (its transmittance is
-	// already in the modulate texture) to avoid double attenuation.
-	const bool bIsModulatePass = TranslucencyPass == ETranslucencyPass::TPT_TranslucencyStandardModulate || TranslucencyPass == ETranslucencyPass::TPT_TranslucencyAfterDOFModulate;
-	const bool bAVBOITModulateBucket = bIsModulatePass && View.AVBOIT.IsValid();
-	const bool bSkipNonNaniteDraws = bAVBOITModulateBucket && AVBOIT::IsNonNaniteTranslucencyEnabled();
-	const bool bSkipNaniteDraws = bAVBOITModulateBucket && AVBOIT::IsNaniteTranslucencyEnabled();
+	// AVBOIT modulate bucket: the accumulating path's colored transmittance is already in the modulate texture, so only
+	// conventional content draws here - the disabled path, and materials opting out of AVBOIT. The non-Nanite modulate
+	// mesh pass is filtered to those when building commands (FBasePassMeshProcessor::bAVBOITModulateOptOutOnly), the
+	// Nanite replay when drawing (Nanite::RenderTranslucency).
 
 	// True when one path accumulates and the other blends conventionally, so the resolve must composite over it.
 	if (OutHasConventionalBackground)
 	{
 		const bool bConventionalNonNanite = bHasNonNaniteDraws && !bAVBOITNonNanite;
 		const bool bConventionalNanite = bHasNaniteDraws && !bAVBOITNanite;
-		*OutHasConventionalBackground = (bAVBOITNonNanite || bAVBOITNanite) && (bConventionalNonNanite || bConventionalNanite);
+		const bool bNaniteOptOutBins = bAVBOITNanite && Nanite::HasAVBOITOptOutTranslucencyBins(NaniteRasterResults[ViewIndex].TranslucencyContext);
+		*OutHasConventionalBackground = (bAVBOITNonNanite || bAVBOITNanite) && (bConventionalNonNanite || bConventionalNanite || bHasOptOutDraws || bNaniteOptOutBins);
 	}
 
 	// Bind color targets: accumulation MRTs (AVBOIT) or scene color.
@@ -1857,11 +1959,37 @@ static void RenderTranslucencyViewInner(
 	}
 	PassParameters->RenderTargets.ResolveRect = FResolveRect(Viewport.Rect);
 
-	const EMeshPass::Type MeshPass = TranslucencyPassToMeshPass(TranslucencyPass);
+	// Opted-out materials composite behind the AVBOIT layer. When the non-Nanite path accumulates that is the resolve's
+	// doing; otherwise this pass blends straight into the color target, so it must draw before the conventional draws
+	// (additive content, the disabled path) or it would attenuate those in front of it.
+	auto AddOptOutPass = [&]()
+	{
+		// Own parameter struct, bound to the color target (see the Nanite note below on why bindings are never shared).
+		FTranslucentBasePassParameters* OptOutPassParameters = GraphBuilder.AllocParameters<FTranslucentBasePassParameters>();
+		*OptOutPassParameters = *PassParameters;
+		BindColorTargets(OptOutPassParameters, false);
+		OptOutPass->BuildRenderingCommands(GraphBuilder, View, *SceneRenderer.Scene, OptOutPassParameters->InstanceCullingDrawParams);
 
-	// bSkipNonNaniteDraws: this is the AVBOIT modulate bucket and the non-Nanite path is accumulating, so its colored
-	// transmittance is already in the AVBOIT modulate texture - drop its modulate draws to avoid double attenuation.
-	FParallelMeshDrawCommandPass* Pass = bSkipNonNaniteDraws ? nullptr : View.ParallelMeshDrawCommandPasses[MeshPass];
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("Translucency(%s NoAVBOIT) %dx%d",
+				TranslucencyPassToString(TranslucencyPass),
+				int32(View.ViewRect.Width() * ViewportScale),
+				int32(View.ViewRect.Height() * ViewportScale)),
+			OptOutPassParameters,
+			ERDGPassFlags::Raster,
+			[&View, OptOutPass, OptOutPassParameters, ViewportScale](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			FSceneRenderer::SetStereoViewport(RHICmdList, View, ViewportScale);
+			OptOutPass->SubmitDraw(RHICmdList, OptOutPassParameters->InstanceCullingDrawParams);
+		});
+	};
+	if (bHasOptOutDraws && !bAVBOITNonNanite)
+	{
+		AddOptOutPass();
+	}
+
+	const EMeshPass::Type MeshPass = TranslucencyPassToMeshPass(TranslucencyPass);
+	FParallelMeshDrawCommandPass* Pass = View.ParallelMeshDrawCommandPasses[MeshPass];
 	if (Pass)
 	{
 		Pass->BuildRenderingCommands(GraphBuilder, SceneRenderer.Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
@@ -1904,9 +2032,12 @@ static void RenderTranslucencyViewInner(
 		InstanceCullingManager.SetDummyCullingParams(GraphBuilder, PassParameters->InstanceCullingDrawParams);
 	}
 
-	// bSkipNaniteDraws: AVBOIT modulate bucket with the Nanite path accumulating - its colored transmittance is already
-	// in the AVBOIT modulate texture, so skip the Nanite modulate draws to avoid double attenuation.
-	if (NaniteRaster && !bSkipNaniteDraws)
+	if (bHasOptOutDraws && bAVBOITNonNanite)
+	{
+		AddOptOutPass();
+	}
+
+	if (NaniteRaster)
 	{
 		// Nanite always gets its own parameter struct: the non-Nanite pass is a parallel dispatch whose deferred draw
 		// reads PassParameters at execute time, and the Nanite manual pass re-applies cached render targets. Sharing one
@@ -1932,6 +2063,32 @@ static void RenderTranslucencyViewInner(
 			NaniteRaster->RasterBinArgs,
 			NaniteRaster->TranslucencyContext
 		);
+
+		// Bins of materials opting out of AVBOIT: conventional blending into the color target, behind the AVBOIT layer.
+		if (bAVBOITNanite && Nanite::HasAVBOITOptOutTranslucencyBins(NaniteRaster->TranslucencyContext))
+		{
+			FTranslucentBasePassParameters* NaniteOptOutPassParameters = GraphBuilder.AllocParameters<FTranslucentBasePassParameters>();
+			*NaniteOptOutPassParameters = *PassParameters;
+			BindColorTargets(NaniteOptOutPassParameters, false);
+
+			Nanite::RenderTranslucency(
+				GraphBuilder,
+				SceneRenderer,
+				View,
+				ViewIndex,
+				Viewport,
+				ViewportScale,
+				SceneColorTexture,
+				SceneColorLoadAction,
+				SceneDepthTexture,
+				NaniteOptOutPassParameters,
+				BasePassParameters,
+				TranslucencyPass,
+				NaniteRaster->RasterBinArgs,
+				NaniteRaster->TranslucencyContext,
+				true /*bAVBOITOptOutBinsOnly*/
+			);
+		}
 	}
 
 	if (bDeferMeshElements)
@@ -2042,13 +2199,23 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 			FOITData OITData = OIT::CreateOITData(GraphBuilder, View, OITPass_SeparateTranslucency);
 
 			// OIT/AVBOIT accumulating objects own their colored transmittance, so skip the modulate bucket for them.
-			// AVBOIT still runs it for a conventionally-rendered path (one cvar off); with both paths accumulating
-			// there is no conventional content, so it is skipped.
+			// AVBOIT still runs it for conventional content: a conventionally-rendered path (one cvar off), or materials
+			// opting out of AVBOIT, the only draws its modulate passes keep while both paths accumulate.
 			bool bRenderTranslucencyViewInner;
+			// Set when an AVBOIT view's modulate bucket draws into its own texture, because its color bucket produced no AVBOIT modulate
+			// texture to multiply into (opted-out or conventional content only). That texture must then be registered like a non-AVBOIT one.
+			bool bAVBOITModulateIntoOwnTexture = false;
 			if (View.AVBOIT.IsValid())
 			{
 				const bool bBothPathsAccumulate = AVBOIT::IsNaniteTranslucencyEnabled() && AVBOIT::IsNonNaniteTranslucencyEnabled();
-				bRenderTranslucencyViewInner = bIsModulate ? !bBothPathsAccumulate : true;
+				bool bHasOptOutModulate = false;
+				if (bIsModulate && bBothPathsAccumulate)
+				{
+					const FParallelMeshDrawCommandPass* ModulatePass = View.ParallelMeshDrawCommandPasses[TranslucencyPassToMeshPass(TranslucencyPass)];
+					bHasOptOutModulate = (ModulatePass && ModulatePass->HasAnyDraw())
+						|| (NaniteRasterResults.IsValidIndex(ViewIndex) && Nanite::HasAVBOITOptOutTranslucencyBins(NaniteRasterResults[ViewIndex].TranslucencyContext));
+				}
+				bRenderTranslucencyViewInner = bIsModulate ? (!bBothPathsAccumulate || bHasOptOutModulate) : true;
 			}
 			else if (OIT::IsSortedPixelsEnabled(View))
 			{
@@ -2080,7 +2247,15 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 						ViewInnerColorTexture = AVBOITModulate;
 						ViewInnerColorLoadAction = ERenderTargetLoadAction::ELoad;
 					}
+					else
+					{
+						bAVBOITModulateIntoOwnTexture = true;
+					}
 				}
+
+				PrepareAVBOITFrontLayer(
+					GraphBuilder, Renderer, View, ViewIndex, TranslucencyPass,
+					SeparateTranslucencyViewport, SeparateTranslucencyDimensions.Scale, SeparateTranslucencyDepthTexture.Target, NaniteRasterResults);
 
 				RenderTranslucencyViewInner(
 					GraphBuilder,
@@ -2276,8 +2451,8 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 			else
 			{
 				// AVBOIT handles colored transmittance in its own accumulation and skipped the modulate draws, so the modulate texture was never
-				// written: leave it unset and downstream composition falls back to its neutral dummy.
-				const bool bRegisterModulateTexture = !View.AVBOIT.IsValid();
+				// written: leave it unset and downstream composition falls back to its neutral dummy. Unless the modulate bucket drew into it.
+				const bool bRegisterModulateTexture = !View.AVBOIT.IsValid() || bAVBOITModulateIntoOwnTexture;
 
 				if (TranslucencyPass == ETranslucencyPass::TPT_TranslucencyAfterDOFModulate)
 				{
@@ -2356,6 +2531,10 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 
 			FOITData OITData = OIT::CreateOITData(GraphBuilder, View, OITPass_SeparateTranslucency);
 
+			PrepareAVBOITFrontLayer(
+				GraphBuilder, Renderer, View, ViewIndex, TranslucencyPass,
+				SeparateTranslucencyViewport, ViewportScale, SeparateTranslucencyDepthTexture.Target, NaniteRasterResults);
+
 			RenderTranslucencyViewInner(
 				GraphBuilder,
 				Renderer,
@@ -2420,6 +2599,10 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 			const bool bLumenGIEnabled = Renderer.GetViewPipelineState(View).DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen;
 
 			FOITData OITData = OIT::CreateOITData(GraphBuilder, View, OITPass_RegularTranslucency);
+
+			PrepareAVBOITFrontLayer(
+				GraphBuilder, Renderer, View, ViewIndex, TranslucencyPass,
+				Viewport, ViewportScale, SceneTextures.Depth.Target, NaniteRasterResults);
 
 			RenderTranslucencyViewInner(
 				GraphBuilder,

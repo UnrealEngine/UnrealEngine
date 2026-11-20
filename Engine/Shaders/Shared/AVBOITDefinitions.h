@@ -29,6 +29,14 @@
 #define AVBOIT_FLAG_CHROMA_SKEW     0x100u
 #define AVBOIT_FLAG_SAMPLE_POINT_Z  0x200u
 #define AVBOIT_FLAG_SPLAT_COVERAGE  0x400u
+#define AVBOIT_FLAG_FRONT_LAYER     0x800u
+
+// Exact front layer draw tag for "every bucket" (Nanite bins, filtered per bucket on the CPU). Mesh draws carry their ETranslucencyPass.
+#define AVBOIT_FRONT_LAYER_ANY_BUCKET 0xFFFFFFFFu
+// r.AVBOIT.WeightedBlended: weights come from a depth heuristic (weighted blended OIT) instead of the froxel LUT,
+// and no froxel resource is built. ADDITIVE_DEPTH_WEIGHT makes additive events use that heuristic too (default: weight 1).
+#define AVBOIT_FLAG_WEIGHTED_BLENDED              0x1000u
+#define AVBOIT_FLAG_WEIGHTED_BLENDED_ADDITIVE_DEPTH 0x2000u
 
 // Coverage-weighted extinction splat (r.AVBOIT.SplatCoverage): MSAA SV_Coverage on the HW paths, conservative raster
 // with analytic coverage in the Nanite SW path. 0 (default) compiles it out, leaving the binary splat.

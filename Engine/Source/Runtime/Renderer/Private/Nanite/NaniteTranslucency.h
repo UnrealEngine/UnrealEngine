@@ -12,6 +12,7 @@
 #include "BasePassRendering.h"
 #include "MeshPassProcessor.h"
 #include "OIT/AVBOITExtinctionPass.h"
+#include "OIT/AVBOITFrontLayerPass.h"
 #include "FrontLayerTranslucency.h"
 
 // Vertex factory that performs Nanite translucent material shading.
@@ -60,8 +61,14 @@ void RenderTranslucency(
 	TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> BasePassParameters,
 	ETranslucencyPass::Type TranslucencyPass,
 	FRDGBufferRef RasterBinArgs,
-	const FNaniteTranslucencyContext& TranslucencyContext
+	const FNaniteTranslucencyContext& TranslucencyContext,
+	// AVBOIT active for Nanite: false draws every bin except materials opting out of AVBOIT (UMaterial::bDisableAVBOIT)
+	// through AVBOIT; true draws only those, conventionally (bind the color target). No-op when AVBOIT is not active.
+	bool bAVBOITOptOutBinsOnly = false
 );
+
+// Whether any translucency bin's material opts out of AVBOIT (UMaterial::bDisableAVBOIT).
+bool HasAVBOITOptOutTranslucencyBins(const FNaniteTranslucencyContext& TranslucencyContext);
 
 // AVBOIT extinction splat: replays the translucent raster bins at the froxel grid resolution
 // with the extinction shaders, accumulating into the froxel volume through UAV atomics.
@@ -108,6 +115,21 @@ FTranslucencyBinReplay PrepareTranslucencyBinReplay(
 	const TCHAR* TranscodeDebugName
 );
 
+// AVBOIT exact front layer: replays the main cull's translucency bins at the bucket's translucency viewport with the
+// front layer shaders (depth test + write into FrontLayerDepth, transmittance into FrontLayerTransmittance).
+void RenderAVBOITFrontLayer(
+	FRDGBuilder& GraphBuilder,
+	const FSceneRenderer& SceneRenderer,
+	FViewInfo& View,
+	const FViewShaderParameters& ViewParameters,
+	float ViewportScale,
+	ETranslucencyPass::Type TranslucencyPass,	// Only bins this translucency bucket draws
+	TRDGUniformBufferRef<FAVBOITFrontLayerPassUniformParameters> FrontLayerPassUniformBuffer,
+	const FRasterResults& RasterResults,
+	FRDGTextureRef FrontLayerTransmittance,
+	FRDGTextureRef FrontLayerDepth
+);
+
 // On-screen SW/HW cluster split of the translucent extinction population, via ShaderPrint. Scoped to the raster
 // groups backing the cull's translucent bins (opaque clusters share the group meta), so it stays consistent with
 // the extinction overlay and works in every mode - pass the extinction cull's results in the SW/hybrid modes, or
@@ -136,6 +158,10 @@ extern TGlobalResource<FTranslucencyFactoryResource> GTranslucencyFactoryResourc
 
 struct FNaniteTranslucencyPassData
 {
+	// The material shader map every shader reference below points into. Held so a raster bin that outlives a recompile (its
+	// entry keeps the first registration's pass data, see FNaniteRasterPipelines::Register) never dereferences freed shaders.
+	TRefCountPtr<FMaterialShaderMap> ShaderMap;
+
 	TShaderRef<TBasePassMeshShaderPolicyParamType<FUniformLightMapPolicy>> TypedMeshShader;
 	TShaderRef<TBasePassVertexShaderPolicyParamType<FUniformLightMapPolicy>> TypedVertexShader;
 	TShaderRef<TBasePassPixelShaderPolicyParamType<FUniformLightMapPolicy>> TypedPixelShader;
@@ -156,6 +182,11 @@ struct FNaniteTranslucencyPassData
 	TShaderRef<FAVBOITExtinctionVS> AVBOITExtinctionVertexShader;
 	TShaderRef<FAVBOITExtinctionPS> AVBOITExtinctionPixelShader;
 	FMeshDrawShaderBindings ShaderBindingsAVBOITExtinctionVSPS;
+
+	// AVBOIT exact front layer shaders. Invalid when the material is not part of the front layer.
+	TShaderRef<FAVBOITFrontLayerVS> AVBOITFrontLayerVertexShader;
+	TShaderRef<FAVBOITFrontLayerPS> AVBOITFrontLayerPixelShader;
+	FMeshDrawShaderBindings ShaderBindingsAVBOITFrontLayerVSPS;
 
 	// Front layer GBuffer shaders, for the Lumen reflection / MegaLights front layer.
 	// Invalid when Lumen is unsupported for the platform.

@@ -1511,6 +1511,7 @@ void FRelevancePacket::Finalize()
 	WriteView.HeterogeneousVolumesMeshBatches.Append(HeterogeneousVolumesMeshBatches);
 	WriteView.SkyMeshBatches.Append(SkyMeshBatches);
 	WriteView.SortedTrianglesMeshBatches.Append(SortedTrianglesMeshBatches);
+	WriteView.AVBOIT.OptOutMeshBatches.Append(AVBOITOptOutMeshBatches);
 
 	for (FPrimitiveLODMask PrimitiveLODMask : PrimitivesLODMask.Prims)
 	{
@@ -1625,7 +1626,10 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 	const bool bIsLumenTranslucencyRadianceCacheEnabled = ShouldRenderLumenDiffuseGI(&Scene, View);
 	const bool bIsTLVUsingVoxelMarking = IsTranslucencyLightingVolumeUsingVoxelMarking();
 	const bool bIsFrontLayerTranslucencyEnabled = ShouldRenderFrontLayerTranslucency(View);
-	const bool bIsAVBOITExtinctionEnabled = AVBOIT::IsEnabledForView(*View.Family, View.GetShaderPlatform()) && AVBOIT::IsNonNaniteTranslucencyEnabled();
+	// Non-Nanite AVBOIT: the extinction splat, the exact front layer, and the opt-out list (AVBOIT::FAVBOITOptOutMeshBatch).
+	const bool bIsAVBOITNonNaniteEnabled = AVBOIT::IsEnabled(View) && AVBOIT::IsNonNaniteTranslucencyEnabled();
+	const bool bIsAVBOITExtinctionEnabled = bIsAVBOITNonNaniteEnabled;
+	const bool bIsAVBOITFrontLayerEnabled = bIsAVBOITNonNaniteEnabled && AVBOIT::IsExactFrontLayerEnabled();
 
 	int32 NumVisibleStaticMeshElements = 0;
 	const FSceneViewState* ViewState = GetSceneViewState(View);
@@ -2061,6 +2065,17 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 							if (bIsAVBOITExtinctionEnabled)
 							{
 								DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::AVBOITExtinction);
+							}
+
+							if (bIsAVBOITFrontLayerEnabled)
+							{
+								DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::AVBOITFrontLayer);
+							}
+
+							// Materials opting out of AVBOIT: drawn conventionally by a per-bucket pass built from this list.
+							if (bIsAVBOITNonNaniteEnabled && AVBOIT::IsOptOutMeshBatch(StaticMesh, View.FeatureLevel))
+							{
+								AVBOITOptOutMeshBatches.Add({ &StaticMesh, PrimitiveSceneProxy, StaticMesh.Id, MeshContext.CullingPayloadFlags });
 							}
 						}
 
@@ -2670,6 +2685,9 @@ static void ComputeDynamicMeshRelevance(
 		&& !ViewRelevance.bEditorPrimitiveRelevance
 		&& ViewRelevance.bRenderInMainPass)
 	{
+		// Non-Nanite AVBOIT: the extinction splat, the exact front layer, and the opt-out list (AVBOIT::FAVBOITOptOutMeshBatch).
+		const bool bIsAVBOITNonNaniteEnabled = AVBOIT::IsEnabled(View) && AVBOIT::IsNonNaniteTranslucencyEnabled();
+
 		if (View.Family->AllowTranslucencyAfterDOF())
 		{
 			if ((ViewRelevance.bNormalTranslucency || (View.AutoBeforeDOFTranslucencyBoundary > 0.0f && ViewRelevance.bSeparateTranslucency)))
@@ -2731,10 +2749,22 @@ static void ComputeDynamicMeshRelevance(
 			View.NumVisibleDynamicMeshElements[EMeshPass::Distortion] += NumElements;
 		}
 
-		if (AVBOIT::IsEnabledForView(*View.Family, View.GetShaderPlatform()) && AVBOIT::IsNonNaniteTranslucencyEnabled())
+		if (bIsAVBOITNonNaniteEnabled)
 		{
 			PassMask.Set(EMeshPass::AVBOITExtinction);
 			View.NumVisibleDynamicMeshElements[EMeshPass::AVBOITExtinction] += NumElements;
+
+			if (AVBOIT::IsExactFrontLayerEnabled())
+			{
+				PassMask.Set(EMeshPass::AVBOITFrontLayer);
+				View.NumVisibleDynamicMeshElements[EMeshPass::AVBOITFrontLayer] += NumElements;
+			}
+
+			// Materials opting out of AVBOIT: drawn conventionally by a per-bucket pass built from this list.
+			if (AVBOIT::IsOptOutMeshBatch(*MeshBatch.Mesh, View.FeatureLevel))
+			{
+				View.AVBOIT.OptOutMeshBatches.Add({ MeshBatch.Mesh, MeshBatch.PrimitiveSceneProxy, INDEX_NONE });
+			}
 		}
 	}
 

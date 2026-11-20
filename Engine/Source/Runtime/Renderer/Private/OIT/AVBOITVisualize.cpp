@@ -125,13 +125,31 @@ IMPLEMENT_GLOBAL_SHADER(FAVBOITVisualizePS, "/Engine/Private/AVBOIT/AVBOITVisual
 namespace AVBOIT
 {
 
+// Weighted blended views build no froxel resources (dummies are bound), so only the overlays that read the accumulation
+// targets show anything meaningful there.
+static bool IsVisualizeModeAvailable(const FViewInfo& View, int32 Mode)
+{
+	return !View.AVBOIT.IsWeightedBlended() || Mode == AVBOIT_VIS_ACCUM || Mode == AVBOIT_VIS_RESOLVE;
+}
+
 bool IsRasterModeVisualizeActive()
 {
 	return CVarAVBOITVisualize.GetValueOnRenderThread() == AVBOIT_VIS_RASTERMODE;
 }
 
-bool IsPixelOverlayVisualizeActive()
+bool IsPixelOverlayVisualizeActive(const FViewInfo& View)
 {
+	// Mirror AddVisualizationPasses' early-outs: if the overlay will not draw, the resolve must not be suppressed.
+	if (!View.ShouldRenderView() || !ShaderPrint::IsEnabled(View.ShaderPrintData))
+	{
+		return false;
+	}
+
+	if (!IsVisualizeModeAvailable(View, CVarAVBOITVisualize.GetValueOnRenderThread()))
+	{
+		return false;
+	}
+
 	// The stats HUD and the curve / warp graphs go through ShaderPrint, which draws on the final output.
 	switch (CVarAVBOITVisualize.GetValueOnRenderThread())
 	{
@@ -151,7 +169,7 @@ bool IsPixelOverlayVisualizeActive()
 void AddVisualizationPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FMinimalSceneTextures& SceneTextures, FRDGTextureRef SceneColorTexture)
 {
 	const int32 Mode = CVarAVBOITVisualize.GetValueOnRenderThread();
-	if (Mode <= 0 || !View.AVBOIT.IsValid() || !View.ShouldRenderView())
+	if (Mode <= 0 || !View.AVBOIT.IsValid() || !View.ShouldRenderView() || !IsVisualizeModeAvailable(View, Mode))
 	{
 		return;
 	}
@@ -238,11 +256,13 @@ void AddVisualizationPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, co
 			(ProbeInViewport.X * View.ViewRect.Width()) / UnscaledSize.X,
 			(ProbeInViewport.Y * View.ViewRect.Height()) / UnscaledSize.Y)
 		: FIntPoint(-1, -1);
-	PassParameters->ScalarExtinction = Resources.ScalarExtinction;
+	// The froxel resources are absent in weighted blended mode (only the accumulation overlays run there).
+	PassParameters->ScalarExtinction = Resources.ScalarExtinction ? Resources.ScalarExtinction : SystemTextures.VolumetricBlackUint;
 	PassParameters->RGBExtinction = Resources.RGBExtinction ? Resources.RGBExtinction : SystemTextures.VolumetricBlackUint;
-	PassParameters->OverflowSlice = Resources.OverflowSlice;
-	PassParameters->ZeroTransmittanceSlice = Resources.ZeroTransmittanceSlice;
-	PassParameters->PhysicalToVirtual = GraphBuilder.CreateSRV(Resources.PhysicalToVirtual, PF_R32_UINT);
+	PassParameters->OverflowSlice = Resources.OverflowSlice ? Resources.OverflowSlice : GSystemTextures.GetZeroUIntArrayDummy(GraphBuilder);
+	PassParameters->ZeroTransmittanceSlice = Resources.ZeroTransmittanceSlice ? Resources.ZeroTransmittanceSlice : GSystemTextures.GetZeroUIntDummy(GraphBuilder);
+	PassParameters->PhysicalToVirtual = GraphBuilder.CreateSRV(
+		Resources.PhysicalToVirtual ? Resources.PhysicalToVirtual : GSystemTextures.GetDefaultBuffer(GraphBuilder, sizeof(uint32), 0u), PF_R32_UINT);
 	PassParameters->RasterModeMarker = Resources.RasterModeMarker ? Resources.RasterModeMarker : GSystemTextures.GetZeroUIntDummy(GraphBuilder);
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, ERenderTargetLoadAction::ELoad);
 

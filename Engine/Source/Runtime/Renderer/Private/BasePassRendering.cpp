@@ -2020,11 +2020,11 @@ bool FBasePassMeshProcessor::ShouldDraw(const FMaterial& Material)
 	// Determine the mesh's material and blend mode.
 	const EBlendMode BlendMode = Material.GetBlendMode();
 	const bool bIsTranslucent = IsTranslucentBlendMode(BlendMode);
-	
+
 	bool bShouldDraw = false;
 	if (bTranslucentBasePass)
 	{
-		bShouldDraw = ShouldDrawInTranslucentBasePass(Material, TranslucencyPassType, AutoBeforeDOFTranslucencyBoundary);
+		bShouldDraw = ShouldDrawInTranslucentBasePass(Material, TranslucencyPassType, AutoBeforeDOFTranslucencyBoundary) && PassesAVBOITOptOutFilter(Material);
 	}
 	else
 	{
@@ -2032,6 +2032,21 @@ bool FBasePassMeshProcessor::ShouldDraw(const FMaterial& Material)
 	}
 
 	return bShouldDraw;
+}
+
+bool FBasePassMeshProcessor::PassesAVBOITOptOutFilter(const FMaterial& Material) const
+{
+	// An AVBOIT pass leaves materials that opt out of AVBOIT to the bucket's opt-out pass (built per frame from
+	// FAVBOITViewResources::OptOutMeshBatches), which draws only those.
+	if (bAVBOITOptOutOnly)
+	{
+		return bAVBOITOptOutActive && Material.IsAVBOITDisabled();
+	}
+	if (bAVBOITModulateOptOutOnly)
+	{
+		return Material.IsAVBOITDisabled();
+	}
+	return !(bAVBOITBasePass && Material.IsAVBOITDisabled());
 }
 
 // Light map policy for the indirect lighting of lit translucent primitives casting volumetric translucent shadows, with simpler rules than
@@ -2048,6 +2063,18 @@ static ELightMapPolicyType GetVolumetricTranslucentShadowLightMapPolicyType(ERHI
 	}
 
 	return LMP_NO_LIGHTMAP;
+}
+
+bool IsInAutoBeforeDOFTranslucencyBackground(const FPrimitiveSceneProxy& PrimitiveSceneProxy, const FSceneView& View, float AutoBeforeDOFTranslucencyBoundary)
+{
+	const FVector& BoundsOrigin = PrimitiveSceneProxy.GetBounds().Origin;
+
+	const FVector& ViewOrigin = View.ViewMatrices.GetViewOrigin();
+	const FVector ViewForward = View.ViewMatrices.GetOverriddenTranslatedViewMatrix().GetColumn(2);
+
+	const FVector CameraToObject = BoundsOrigin - ViewOrigin;
+	const float Distance = FVector::DotProduct(CameraToObject, ViewForward);
+	return Distance > AutoBeforeDOFTranslucencyBoundary;
 }
 
 bool FBasePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT MeshBatch, uint64 BatchElementMask, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy, int32 StaticMeshId, const FMaterialRenderProxy& MaterialRenderProxy, const FMaterial& Material)
@@ -2068,14 +2095,7 @@ bool FBasePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT MeshBatc
 		check(ViewIfDynamicMeshCommand);
 		check(TranslucencyPassType != ETranslucencyPass::TPT_MAX);
 
-		const FVector& BoundsOrigin = PrimitiveSceneProxy->GetBounds().Origin;
-
-		const FVector& ViewOrigin = ViewIfDynamicMeshCommand->ViewMatrices.GetViewOrigin();
-		const FVector ViewForward = ViewIfDynamicMeshCommand->ViewMatrices.GetOverriddenTranslatedViewMatrix().GetColumn(2);
-
-		const FVector CameraToObject = BoundsOrigin - ViewOrigin;
-		float Distance = FVector::DotProduct(CameraToObject, ViewForward);
-		bool bIsInDOFBackground = Distance > AutoBeforeDOFTranslucencyBoundary;
+		const bool bIsInDOFBackground = IsInAutoBeforeDOFTranslucencyBackground(*PrimitiveSceneProxy, *ViewIfDynamicMeshCommand, AutoBeforeDOFTranslucencyBoundary);
 
 		bool bIsStandardTranslucency = !Material.IsTranslucencyAfterDOFEnabled() && !Material.IsTranslucencyAfterMotionBlurEnabled();
 		bool bIsAfterDOF = Material.IsTranslucencyAfterDOFEnabled() && !Material.IsTranslucencyAfterMotionBlurEnabled() && BlendMode != BLEND_ColoredTransmittanceOnly;
@@ -2120,6 +2140,12 @@ bool FBasePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT MeshBatc
 		{
 			bShouldDraw = bIsValidTranslucentNonDeferredDecal && IsPrimitiveAlphaHoldoutEnabled();
 		}
+	}
+
+	// The auto before-DOF branch above bypasses ShouldDraw, which applies this filter otherwise.
+	if (bTranslucentBasePass)
+	{
+		bShouldDraw = bShouldDraw && PassesAVBOITOptOutFilter(Material);
 	}
 
 	// Only draw opaque materials.
@@ -2703,6 +2729,16 @@ void FBasePassMeshProcessor::CollectPSOInitializers(
 	}
 }
 
+// Whether a non-Nanite translucency pass renders through AVBOIT for this view (before any per-processor override).
+static bool WouldTranslucencyPassApplyAVBOIT(ETranslucencyPass::Type TranslucencyPassType, const FSceneView* View)
+{
+	return TranslucencyPassType != ETranslucencyPass::TPT_MAX
+		&& AVBOIT::ShouldApplyToTranslucencyPass(TranslucencyPassType)
+		&& View && View->bIsViewInfo
+		&& AVBOIT::IsEnabled(*(const FViewInfo*)View)
+		&& AVBOIT::IsNonNaniteTranslucencyEnabled();
+}
+
 FBasePassMeshProcessor::FBasePassMeshProcessor(
 	EMeshPass::Type InMeshPassType,
 	const FScene* Scene,
@@ -2718,13 +2754,10 @@ FBasePassMeshProcessor::FBasePassMeshProcessor(
 	, TranslucencyPassType(InTranslucencyPassType)
 	, bTranslucentBasePass(InTranslucencyPassType != ETranslucencyPass::TPT_MAX)
 	, bOITBasePass(InTranslucencyPassType != ETranslucencyPass::TPT_MAX && OIT::IsSortedPixelsEnabled(GetFeatureLevelShaderPlatform(InFeatureLevel)))
-	, bAVBOITBasePass(
-		InTranslucencyPassType != ETranslucencyPass::TPT_MAX
-		&& AVBOIT::ShouldApplyToTranslucencyPass(InTranslucencyPassType)
-		&& InViewIfDynamicMeshCommand && InViewIfDynamicMeshCommand->bIsViewInfo
-		&& AVBOIT::IsEnabled(*(const FViewInfo*)InViewIfDynamicMeshCommand)
-		&& AVBOIT::IsNonNaniteTranslucencyEnabled()
-		&& !EnumHasAnyFlags(Flags, EFlags::ForceDisableAVBOIT))
+	, bAVBOITBasePass(WouldTranslucencyPassApplyAVBOIT(InTranslucencyPassType, InViewIfDynamicMeshCommand) && !EnumHasAnyFlags(Flags, EFlags::ForceDisableAVBOIT))
+	, bAVBOITOptOutOnly(EnumHasAnyFlags(Flags, EFlags::AVBOITOptOutOnly))
+	, bAVBOITOptOutActive(EnumHasAnyFlags(Flags, EFlags::AVBOITOptOutOnly) && WouldTranslucencyPassApplyAVBOIT(InTranslucencyPassType, InViewIfDynamicMeshCommand))
+	, bAVBOITModulateOptOutOnly(WouldTranslucencyPassApplyAVBOIT(AVBOIT::GetModulateParentPass(InTranslucencyPassType), InViewIfDynamicMeshCommand))
 	, bEnableReceiveDecalOutput((Flags & EFlags::CanUseDepthStencil) == EFlags::CanUseDepthStencil)
 	, EarlyZPassMode(Scene ? Scene->GetEarlyZPassMode() : DDM_None)
 	, bRequiresExplicit128bitRT((Flags & EFlags::bRequires128bitRT) == EFlags::bRequires128bitRT)

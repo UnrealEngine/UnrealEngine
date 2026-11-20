@@ -5,6 +5,7 @@
 #include "Nanite/NaniteMaterialsSceneExtension.h"
 #include "OIT/AVBOIT.h"
 #include "OIT/AVBOITExtinctionPass.h"
+#include "OIT/AVBOITFrontLayerPass.h"
 #include "Rendering/NaniteStreamingManager.h"
 #include "RenderingThread.h"
 #include "PrimitiveViewRelevance.h"
@@ -93,13 +94,14 @@ void FNaniteTranslucencyFactory::InitRHI(FRHICommandListBase& RHICmdList)
 
 bool FNaniteTranslucencyFactory::ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters)
 {
-	// This factory only implements the translucency base pass draw and the AVBOIT extinction splat. Any other mesh
-	// pass compiled against it pulls in the raster headers without the defines the raster path supplies, and one
+	// This factory only implements the translucency base pass draw, the AVBOIT extinction splat and front layer and the
+	// Lumen front layer. Any other mesh pass compiled against it pulls in the raster headers without the defines the raster path supplies, and one
 	// failed permutation drops the whole material to the default material.
 	const TCHAR* ShaderFilename = Parameters.ShaderType->GetShaderFilename();
 	const bool bSupportedPass =
 		FCString::Stristr(ShaderFilename, TEXT("BasePass")) != nullptr ||
 		FCString::Stristr(ShaderFilename, TEXT("AVBOITExtinctionPass")) != nullptr ||
+		FCString::Stristr(ShaderFilename, TEXT("AVBOITFrontLayerPass")) != nullptr ||
 		FCString::Stristr(ShaderFilename, TEXT("FrontLayerTranslucency")) != nullptr;
 
 	bool bShouldCompile =
@@ -275,13 +277,29 @@ void RenderTranslucency(
 	TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> BasePassParameters,
 	ETranslucencyPass::Type TranslucencyPass,
 	FRDGBufferRef RasterBinArgs,
-	const FNaniteTranslucencyContext& TranslucencyContext
+	const FNaniteTranslucencyContext& TranslucencyContext,
+	bool bAVBOITOptOutBinsOnly
 )
 {
 	if (!NaniteTranslucencySupported() || TranslucencyContext.TranslucencyBins.Num() == 0)
 	{
 		return;
 	}
+
+	// AVBOIT accumulates additively into the weighted MRTs. Per-path (r.AVBOIT.Nanite): off = conventional blending.
+	// Bins of materials opting out of AVBOIT are left to a second, conventional call (bAVBOITOptOutBinsOnly).
+	// A modulate bucket follows its color bucket: when that accumulates through AVBOIT, the accumulating bins' colored
+	// transmittance is already in the AVBOIT modulate texture, and only the opted-out bins (blending conventionally there)
+	// draw their modulate term here.
+	const ETranslucencyPass::Type ModulateParentPass = AVBOIT::GetModulateParentPass(TranslucencyPass);
+	const bool bModulatePass = ModulateParentPass != ETranslucencyPass::TPT_MAX;
+	const bool bAVBOITPath = AVBOIT::ShouldApplyToTranslucencyPass(bModulatePass ? ModulateParentPass : TranslucencyPass) && View.AVBOIT.IsValid() && AVBOIT::IsNaniteTranslucencyEnabled();
+	bAVBOITOptOutBinsOnly = bAVBOITOptOutBinsOnly || (bModulatePass && bAVBOITPath);
+	if (bAVBOITOptOutBinsOnly && (!bAVBOITPath || !HasAVBOITOptOutTranslucencyBins(TranslucencyContext)))
+	{
+		return;
+	}
+	const bool bAVBOIT = bAVBOITPath && !bAVBOITOptOutBinsOnly;
 
 	const ERHIFeatureLevel::Type FeatureLevel = SceneRenderer.FeatureLevel;
 	const ERasterHardwarePath RasterHardwarePath = GetRasterHardwarePath(SceneRenderer.ShaderPlatform, ERasterPipeline::Primary);
@@ -295,9 +313,6 @@ void RenderTranslucency(
 	Context = TranslucencyContext; // Need to take a copy for RDG thread safety
 
 	const bool bShowDrawEvents = GShowMaterialDrawEvents != 0;
-
-	// AVBOIT accumulates additively into the weighted MRTs. Per-path (r.AVBOIT.Nanite): off = conventional blending.
-	const bool bAVBOIT = AVBOIT::ShouldApplyToTranslucencyPass(TranslucencyPass) && View.AVBOIT.IsValid() && AVBOIT::IsNaniteTranslucencyEnabled();
 
 	// Transcode the indirect arguments when the input and output indirect layouts differ
 	if (RasterHardwarePath != HardwarePath)
@@ -373,13 +388,14 @@ void RenderTranslucency(
 	}
 
 	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("NaniteTranslucency(%s) %dx%d",
+		RDG_EVENT_NAME("NaniteTranslucency(%s%s) %dx%d",
 			TranslucencyPassToString(TranslucencyPass),
+			bAVBOITOptOutBinsOnly ? TEXT(" NoAVBOIT") : TEXT(""),
 			int32(View.ViewRect.Width() * ViewportScale),
 			int32(View.ViewRect.Height() * ViewportScale)),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[&View, &Context, TranslucencyPass, PassParameters, ViewportScale, HardwarePath, bRemapPrimitiveToMeshShader, bAllowHardwareVRS, bShowDrawEvents, bAVBOIT](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[&View, &Context, TranslucencyPass, PassParameters, ViewportScale, HardwarePath, bRemapPrimitiveToMeshShader, bAllowHardwareVRS, bShowDrawEvents, bAVBOIT, bAVBOITPath, bAVBOITOptOutBinsOnly](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			PassParameters->NaniteIndirectArgs->MarkResourceAsUsed();
 
@@ -430,6 +446,12 @@ void RenderTranslucency(
 
 				const bool bShouldDraw = ShouldDrawInTranslucentBasePass(*Material, TranslucencyPass, View.AutoBeforeDOFTranslucencyBoundary);
 				if (!bShouldDraw)
+				{
+					continue;
+				}
+
+				// With AVBOIT active, opted-out materials draw only in the conventional opt-out call and everything else only in the AVBOIT one.
+				if (bAVBOITPath && Material->IsAVBOITDisabled() != bAVBOITOptOutBinsOnly)
 				{
 					continue;
 				}
@@ -555,6 +577,19 @@ void RenderTranslucency(
 			}
 		}
 	);
+}
+
+bool HasAVBOITOptOutTranslucencyBins(const FNaniteTranslucencyContext& TranslucencyContext)
+{
+	for (const FNaniteTranslucencyBin& TranslucencyBin : TranslucencyContext.TranslucencyBins)
+	{
+		const FNaniteTranslucencyPassData* PassData = TranslucencyBin.RasterPipeline.TranslucencyPassData.Get();
+		if (PassData && PassData->Material && PassData->Material->IsAVBOITDisabled())
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FNaniteExtinctionPassParameters, )
@@ -789,6 +824,129 @@ void RenderTranslucencyExtinction(
 				{
 					FRHIBatchedShaderParameters& ShaderParameters = RHICmdList.GetScratchShaderParameters();
 					PassData->AVBOITExtinctionPixelShader->SetParameters(ShaderParameters, PassData->MaterialProxy, *PassData->Material, View);
+					RHICmdList.SetBatchedShaderParameters(GraphicsPSOInit.BoundShaderState.PixelShaderRHI, ShaderParameters);
+				}
+
+				const FUintVector4 RootConstants(TranslucencyBin.RasterGroup, 0, 0, 0);
+				if (GRHISupportsShaderRootConstants)
+				{
+					RHICmdList.SetShaderRootConstants(RootConstants);
+				}
+
+				RHICmdList.DrawPrimitiveIndirect(PassParameters->NaniteIndirectArgs->GetIndirectRHICallBuffer(), TranslucencyBin.IndirectOffset + 16);
+			}
+		});
+}
+
+BEGIN_SHADER_PARAMETER_STRUCT(FNaniteAVBOITFrontLayerPassParameters, )
+	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAVBOITFrontLayerPassUniformParameters, AVBOITFrontLayerPass)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteRasterUniformParameters, NaniteRaster)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteShadingUniformParameters, NaniteShading)
+	RDG_BUFFER_ACCESS(NaniteIndirectArgs, ERHIAccess::IndirectArgs)
+	RENDER_TARGET_BINDING_SLOTS()
+END_SHADER_PARAMETER_STRUCT()
+
+void RenderAVBOITFrontLayer(
+	FRDGBuilder& GraphBuilder,
+	const FSceneRenderer& SceneRenderer,
+	FViewInfo& View,
+	const FViewShaderParameters& ViewParameters,
+	float ViewportScale,
+	ETranslucencyPass::Type TranslucencyPass,
+	TRDGUniformBufferRef<FAVBOITFrontLayerPassUniformParameters> FrontLayerPassUniformBuffer,
+	const FRasterResults& RasterResults,
+	FRDGTextureRef FrontLayerTransmittance,
+	FRDGTextureRef FrontLayerDepth
+)
+{
+	const FNaniteTranslucencyContext& TranslucencyContext = RasterResults.TranslucencyContext;
+	if (!NaniteTranslucencySupported() || TranslucencyContext.TranslucencyBins.Num() == 0)
+	{
+		return;
+	}
+
+	const bool bShowDrawEvents = GShowMaterialDrawEvents != 0;
+
+	FNaniteTranslucencyContext& Context = *GraphBuilder.AllocObject<FNaniteTranslucencyContext>();
+	Context = TranslucencyContext; // Need to take a copy for RDG thread safety
+
+	FNaniteAVBOITFrontLayerPassParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteAVBOITFrontLayerPassParameters>();
+	PassParameters->View = ViewParameters;
+	PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
+	PassParameters->AVBOITFrontLayerPass = FrontLayerPassUniformBuffer;
+
+	const FTranslucencyBinReplay Replay = PrepareTranslucencyBinReplay(
+		GraphBuilder, SceneRenderer, View, Context, RasterResults, TEXT("Nanite.AVBOITFrontLayerTranscodedIndirectArgs"));
+
+	PassParameters->NaniteIndirectArgs = Replay.IndirectArgs;
+	PassParameters->NaniteRaster = Replay.NaniteRaster;
+	PassParameters->NaniteShading = Replay.NaniteShading;
+
+	PassParameters->RenderTargets[0] = FRenderTargetBinding(FrontLayerTransmittance, ERenderTargetLoadAction::ELoad);
+	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(FrontLayerDepth, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ENoAction, FExclusiveDepthStencil::DepthWrite_StencilNop);
+
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("AVBOIT::FrontLayer(Nanite)"),
+		PassParameters,
+		ERDGPassFlags::Raster,
+		[&View, &Context, PassParameters, ViewportScale, TranslucencyPass, bShowDrawEvents](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			PassParameters->NaniteIndirectArgs->MarkResourceAsUsed();
+
+			FSceneRenderer::SetStereoViewport(RHICmdList, View, ViewportScale);
+			RHICmdList.SetStreamSource(0, nullptr, 0);
+
+			FGraphicsPipelineStateInitializer GraphicsPSOInit;
+			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+			GraphicsPSOInit.PrimitiveType = PT_TriangleList;
+			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI;
+			GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
+			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI();
+
+			for (const FNaniteTranslucencyBin& TranslucencyBin : Context.TranslucencyBins)
+			{
+				FNaniteTranslucencyPassData* PassData = TranslucencyBin.RasterPipeline.TranslucencyPassData.Get();
+				if (PassData == nullptr || !PassData->AVBOITFrontLayerVertexShader.IsValid() || !PassData->AVBOITFrontLayerPixelShader.IsValid())
+				{
+					// Not part of the front layer (additive, opted out of AVBOIT, after motion blur) or no shaders.
+					continue;
+				}
+
+				// Only this bucket's surfaces, by the same rule as the Nanite translucency base pass replay.
+				if (!ShouldDrawInTranslucentBasePass(*PassData->Material, TranslucencyPass, View.AutoBeforeDOFTranslucencyBoundary))
+				{
+					continue;
+				}
+
+				// Same cull mode as the base pass replay.
+				const bool bCullModeNone = TranslucencyBin.RasterPipeline.bIsTwoSided;
+				GraphicsPSOInit.RasterizerState = GetStaticRasterizerState<true>(FM_Solid, bCullModeNone ? CM_None : CM_CW);
+
+			#if WANTS_DRAW_MESH_EVENTS
+				SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, AVBOITFrontLayer, bShowDrawEvents != 0, TEXT("%s"), PassData->Material->GetFriendlyName());
+			#endif
+
+				struct FStateCache
+				{
+					FShaderBindingState ShaderBindings[SF_NumStandardFrequencies];
+				} StateCache;
+
+				GraphicsPSOInit.BoundShaderState.VertexShaderRHI = PassData->AVBOITFrontLayerVertexShader.GetVertexShader();
+				GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PassData->AVBOITFrontLayerPixelShader.GetPixelShader();
+				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+
+				PassData->ShaderBindingsAVBOITFrontLayerVSPS.SetOnCommandList(RHICmdList, GraphicsPSOInit.BoundShaderState, StateCache.ShaderBindings);
+
+				{
+					FRHIBatchedShaderParameters& ShaderParameters = RHICmdList.GetScratchShaderParameters();
+					PassData->AVBOITFrontLayerVertexShader->SetParameters(ShaderParameters, PassData->MaterialProxy, *PassData->Material, View);
+					RHICmdList.SetBatchedShaderParameters(GraphicsPSOInit.BoundShaderState.VertexShaderRHI, ShaderParameters);
+				}
+				{
+					FRHIBatchedShaderParameters& ShaderParameters = RHICmdList.GetScratchShaderParameters();
+					PassData->AVBOITFrontLayerPixelShader->SetParameters(ShaderParameters, PassData->MaterialProxy, *PassData->Material, View);
 					RHICmdList.SetBatchedShaderParameters(GraphicsPSOInit.BoundShaderState.PixelShaderRHI, ShaderParameters);
 				}
 

@@ -2601,6 +2601,7 @@ public:
 	virtual	bool ShouldDisableDepthTest() const { return false; }
 	virtual	bool ShouldWriteOnlyAlpha() const { return false; }
 	virtual	bool ShouldEnableResponsiveAA() const { return false; }
+	virtual bool IsAVBOITDisabled() const { return false; }
 	virtual bool ShouldDoSSR() const { return false; }
 	virtual bool ShouldDoContactShadows() const { return false; }
 	virtual	bool HasPixelAnimation() const { return false; }
@@ -3540,6 +3541,7 @@ public:
 	ENGINE_API virtual bool ShouldDisableDepthTest() const override;
 	ENGINE_API virtual bool ShouldWriteOnlyAlpha() const override;
 	ENGINE_API virtual bool ShouldEnableResponsiveAA() const override;
+	ENGINE_API virtual bool IsAVBOITDisabled() const override;
 	ENGINE_API virtual bool ShouldDoSSR() const override;
 	ENGINE_API virtual bool ShouldDoContactShadows() const override;
 	ENGINE_API virtual bool HasPixelAnimation() const override;
