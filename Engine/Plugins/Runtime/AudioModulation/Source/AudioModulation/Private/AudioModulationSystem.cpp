@@ -21,6 +21,7 @@
 #include "CoreGlobals.h"
 #include "Engine/Engine.h"
 #include "Generators/SoundModulationLFO.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTLS.h"
 #include "IAudioModulation.h"
 #include "Interfaces/IPluginManager.h"
@@ -34,6 +35,17 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/WeakObjectPtr.h"
+
+namespace AudioModulation
+{
+	static int32 LightGlobalBusMixUpdateCVar = 1;
+	static FAutoConsoleVariableRef CVarLightGlobalBusMixUpdate(
+		TEXT("au.Perf.LightGlobalBusMixUpdate"),
+		LightGlobalBusMixUpdateCVar,
+		TEXT("0: SetGlobalBusMixValue on an active global mix rebuilds and replaces the whole mix proxy (previous behavior).\n")
+		TEXT("1: Update only the target value, attack/release times and fade of the existing mix stage. Default: 1"),
+		ECVF_Default);
+}
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("Bus Count"),	STAT_AudioModulationBusCount, STATGROUP_AudioModulation)
 DECLARE_DWORD_COUNTER_STAT(TEXT("Generator Count"),	STAT_AudioModulationGeneratorCount, STATGROUP_AudioModulation)
@@ -365,7 +377,57 @@ namespace AudioModulation
 			if (ensure(!GlobalMix->MixStages.IsEmpty()))
 			{
 				GlobalMix->MixStages[0].Value.TargetValue = InValue;
-				UpdateMix(*GlobalMix, InFadeTime);
+
+				// The light path reproduces what UpdateMix does to a single-stage, non-retriggering mix with
+				// no duration. Anything else (including a fade time that is neither positive nor zero) takes the full path.
+				const bool bUseLightUpdate = LightGlobalBusMixUpdateCVar != 0
+					&& GlobalMix->MixStages.Num() == 1
+					&& GlobalMix->MixStages[0].Bus == &InBus
+					&& GlobalMix->Duration < 0.0
+					&& !GlobalMix->bRetriggerOnActivation
+					&& (InFadeTime > 0.0f || FMath::IsNearlyZero(InFadeTime));
+				if (bUseLightUpdate)
+				{
+					// Mirrors the result of UpdateMix(*GlobalMix, InFadeTime) for a mix with a single stage on InBus, no duration and
+					// no retrigger, without rebuilding the proxy. UpdateMix replaces the stage proxy from the UObject (value state
+					// reset, attack/release/target copied, current value carried over from the old stage), then sets an override fade.
+					RunCommandOnProcessingThread([this,
+						MixId = static_cast<FBusMixId>(GlobalMix->GetUniqueID()),
+						BusId = static_cast<FBusId>(InBus.GetUniqueID()),
+						TargetValue = GlobalMix->MixStages[0].Value.TargetValue,
+						AttackTime = GlobalMix->MixStages[0].Value.AttackTime,
+						ReleaseTime = GlobalMix->MixStages[0].Value.ReleaseTime,
+						bBypass = GlobalMix->bBypass,
+						InFadeTime]()
+					{
+						FModulatorBusMixProxy* MixProxy = RefProxies.BusMixes.Find(MixId);
+						if (!MixProxy || MixProxy->GetStatus() != FModulatorBusMixProxy::EStatus::Enabled)
+						{
+							return;
+						}
+
+						if (FModulatorBusMixStageProxy* StageProxy = MixProxy->Stages.Find(BusId))
+						{
+							MixProxy->SetBypass(bBypass);
+
+							// Full replace also takes duration and retrigger from the mix object (none, for a global mix), which drops
+							// a timer or retrigger that was set on the proxy without updating the object.
+							MixProxy->ResetToUntimedSingleStage(TargetValue);
+
+							// Full replace carries the stage's current value over into a fresh value state.
+							FSoundModulationMixValue& Value = StageProxy->Value;
+							Value.SetCurrentValue(Value.GetCurrentValue());
+							Value.TargetValue = TargetValue;
+							Value.AttackTime = AttackTime;
+							Value.ReleaseTime = ReleaseTime;
+							Value.SetActiveFade(FSoundModulationMixValue::EActiveFade::Override, InFadeTime);
+						}
+					});
+				}
+				else
+				{
+					UpdateMix(*GlobalMix, InFadeTime);
+				}
 
 				UE_LOGF(LogAudioModulation, VeryVerbose, "GlobalBusMix for ControlBus '%ls' updated, target set to '%0.4f'.", *InBus.GetName(), InValue);
 			}

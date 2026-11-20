@@ -89,6 +89,11 @@ namespace AudioModulation
 		void SetMixData(const TArray<FModulatorBusMixStageSettings>& InStages, float InFadeTime, const FString& BusMixName, double InDuration, bool bInRetriggerOnActivation);
 
 		void SetMixDataAndEnable(FModulatorBusMixSettings&& InSettings);
+
+		// Puts the mix's config into the state SetMixDataAndEnable leaves for a single-stage mix with no duration and no
+		// retrigger (no timer, no retrigger on activation, the stage's cached activation value is InStageTargetValue),
+		// without rebuilding the stages. Does not touch the stage proxy or the mix status.
+		void ResetToUntimedSingleStage(float InStageTargetValue);
 		
 		// Set the stage values of all buses which satisfy the input filter data. If any of the filters (Address, Parameter type, or specific parameter) are satisfied, that stage's value will be set 
 		void SetMixByFilter(const FString& InAddressFilter, uint32 InParamClassId, uint32 InParamId, float InValue, float InFadeTime);

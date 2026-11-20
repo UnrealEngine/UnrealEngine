@@ -113,6 +113,14 @@ namespace AudioModulation
 		SetEnabled();
 	}
 
+	void FModulatorBusMixProxy::ResetToUntimedSingleStage(float InStageTargetValue)
+	{
+		Duration = -1.0;
+		bRetriggerOnActivation = false;
+		StageValues.Reset();
+		StageValues.Add(InStageTargetValue);
+	}
+
 	void FModulatorBusMixProxy::SetEnabled()
 	{
 		check(ModSystem);
