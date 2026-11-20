@@ -4708,7 +4708,12 @@ void FSlateApplication::GotoLineInSource(const FString& FileName, int32 LineNumb
 	{
 		if(SourceCodeAccessDelegate.IsBound())
 		{
-			SourceCodeAccessDelegate.Execute(FileName, LineNumber, 0);
+			// EngineSourceDir is relative to project dir
+			const FString AbsEngingSource = FPaths::ConvertRelativePathToFull(FPaths::EngineSourceDir());
+			// Source may be relative to EngineSource with some compilers, otherwise it's already absolute
+			const FString AbsSourceFileName = FPaths::ConvertRelativePathToFull(AbsEngingSource, *FileName);
+
+			SourceCodeAccessDelegate.Execute(AbsSourceFileName, LineNumber, 0);
 		}
 	}
 }

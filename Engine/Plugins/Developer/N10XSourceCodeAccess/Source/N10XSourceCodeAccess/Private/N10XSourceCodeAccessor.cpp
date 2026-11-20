@@ -100,12 +100,11 @@ bool F10XSourceCodeAccessor::OpenSourceFiles(const TArray<FString>& AbsoluteSour
 {
 	if (CanAccessSourceCode())
 	{
-		FString SolutionDir = GetSolutionPath();
 		TArray<FString> Args;
 
 		for (const FString& SourcePath : AbsoluteSourcePaths)
 		{
-			Args.Add(SourcePath);
+			Args.Add(FString::Printf(TEXT("N10X.Editor.OpenFile(\"%s\")"), *SourcePath));
 		}
 
 		return Launch(Args);
@@ -128,11 +127,11 @@ bool F10XSourceCodeAccessor::OpenFileAtLine(const FString& FullPath, int32 LineN
 		LineNumber = FMath::Max(LineNumber - 1, 0);
 		ColumnNumber = FMath::Max(ColumnNumber - 1, 0);
 
-		TArray<FString> Args;
-		Args.Add(GetSolutionPath());
-		Args.Add(FullPath);
-		Args.Add(FString::Printf(TEXT("N10X.Editor.SetCursorPos((%d,%d))"), ColumnNumber, LineNumber));
-		return Launch(Args);
+		return Launch({
+			FString::Printf(TEXT("\"%s\""), *GetSolutionPath()),
+			FString::Printf(TEXT("N10X.Editor.OpenFile(\"%s\")"), *FullPath),
+			FString::Printf(TEXT("N10X.Editor.SetCursorPos((%d,%d))"), ColumnNumber, LineNumber)
+		});
 	}
 
 	return false;
@@ -184,9 +183,7 @@ bool F10XSourceCodeAccessor::OpenSolutionAtPath(const FString& InSolutionPath)
 			SolutionPath = SolutionPath + G10XWorkspaceExtension;
 		}
 
-		TArray<FString> Args;
-		Args.Add(SolutionPath);
-		return Launch(Args);
+		return Launch( { FString::Printf(TEXT("\"%s\""), *SolutionPath) });
 	}
 
 	return false;
@@ -206,15 +203,8 @@ bool F10XSourceCodeAccessor::Launch(const TArray<FString>& InArgs)
 {
 	if (CanAccessSourceCode())
 	{
-		FString ArgsString;
-		for (const FString& Arg : InArgs)
-		{
-			ArgsString.Append(FString::Printf(TEXT("\"%s\""), *Arg));
-			ArgsString.Append(TEXT(" "));
-		}
-
 		uint32 ProcessID;
-		FProcHandle hProcess = FPlatformProcess::CreateProc(*ApplicationFilePath, *ArgsString, true, false, false, &ProcessID, 0, nullptr, nullptr, nullptr);
+		FProcHandle hProcess = FPlatformProcess::CreateProc(*ApplicationFilePath, *FString::Join(InArgs, TEXT(" ")), true, false, false, &ProcessID, 0, nullptr, nullptr, nullptr);
 		return hProcess.IsValid();
 	}
 	
