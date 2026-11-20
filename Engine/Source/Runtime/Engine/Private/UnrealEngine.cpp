@@ -2778,7 +2778,10 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 	CSV_METADATA(TEXT("LargeWorldCoordinates"), TEXT("1"));	// LWC_TODO: Remove
 
 	// Finish asset manager loading
-	check(AssetManager);
+	if (!AssetManager)
+	{
+		UE_LOGF(LogEngine, Fatal, "The project did not configure an AssetManager; Engine.ini:[/Script/Engine.Engine]:AssetManagerClassName is empty. An AssetManager instance is required when running the engine.");
+	}
 	AssetManager->FinishInitialLoading();
 
 	bool bIsRHS = true;
@@ -4178,13 +4181,11 @@ void UEngine::InitializeObjectReferences()
 		}
 	}
 
-	if (AssetManager == nullptr)
+	// Construct the AssetManager if specified. The AssetManager is required for Engine code (asserted in UEngine::Init),
+	// but programs not running the engine (e.g. just loading assets in isolation) are allowed to run without one.
+	if (AssetManager == nullptr && AssetManagerClassName.ToString().Len() > 0)
 	{
-		UClass* SingletonClass = nullptr;
-		if (AssetManagerClassName.ToString().Len() > 0)
-		{
-			SingletonClass = LoadClass<UObject>(nullptr, *AssetManagerClassName.ToString());
-		}
+		UClass* SingletonClass = LoadClass<UObject>(nullptr, *AssetManagerClassName.ToString());
 		if (!SingletonClass)
 		{
 			UE_LOGF(LogEngine, Fatal, "Engine config value AssetManagerClassName '%ls' is not a valid class name.", *AssetManagerClassName.ToString());
