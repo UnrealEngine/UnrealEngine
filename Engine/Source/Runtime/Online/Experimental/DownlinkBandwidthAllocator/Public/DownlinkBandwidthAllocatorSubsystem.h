@@ -694,6 +694,9 @@ private:
 	// Toggled when a state change occurs (such as Idle -> Gameplay) which means we should push a Service Bandwidth Callback even if the bandwidth value is the same
 	bool bForceServiceBandwidthCallback = true;
 
+	// Enforcement state seen by the last distribution pass, so a change can push one callback to every service
+	bool bWasEnforcingAllocations = false;
+
 	// Central config that other configs pass into, and BandwidthAllocator reads from
 	FBandwidthAllocatorDefinedConfig DefinedConfig;
 

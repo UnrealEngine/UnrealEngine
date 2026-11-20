@@ -304,10 +304,10 @@ namespace Electra
 				BAInterface->InitiateAllocatorSignup(MoveTemp(TestConfig));
 
 				BAInterface->SetServiceCallback(BAServiceName,
-					[](int32 AllottedBandwidthKbps)
+					[](int32 AllottedBandwidthKbps, bool bIsEnforcing)
 					{
 						UE_LOGF(LogElectraPlayer, Log, "FAdaptiveStreamSelector: Bandwidth allocator assigned %d Kbps, asked for %d Kbps", AllottedBandwidthKbps, (int32)(BARequestedBW / 1000));
-						BAUpdatedAllocatedBW = static_cast<int64>(AllottedBandwidthKbps) * 1000;
+						BAUpdatedAllocatedBW = bIsEnforcing ? static_cast<int64>(AllottedBandwidthKbps) * 1000 : -1;
 					});
 
 				bChanged = true;
@@ -329,7 +329,8 @@ namespace Electra
 		{
 			const bool bIgnoreBA = CVarElectraABRIgnoreBA.GetValueOnAnyThread() || !CVarElectraABREnableBA.GetValueOnAnyThread();
 			FScopeLock lock(&BALock);
-			if (bIgnoreBA)
+			// A negative allotment means the allocator stopped enforcing, so drop the ceiling the same as when ignoring it
+			if (bIgnoreBA || BAUpdatedAllocatedBW < 0)
 			{
 				for(auto &It : BAInstanceConfigs)
 				{

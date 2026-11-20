@@ -932,6 +932,7 @@ void UDownlinkBandwidthAllocatorSubsystem::ResetInternalState()
 
 		bCanPriorityBucketBandwidthCapErrorLog = true;
 		bForceServiceBandwidthCallback = true;
+		bWasEnforcingAllocations = false;
 
 		CachedDynamicConfig = FBandwidthAllocatorDynamicConfig{};
 
@@ -2238,7 +2239,7 @@ void UDownlinkBandwidthAllocatorSubsystem::UpdateServiceAllocationCallback(const
 
 	if (TrackedServices[ServiceID].bActiveConnection && TrackedServices[ServiceID].AllotedBandwidthKbps > 0)
 	{
-		TrackedServices[ServiceID].OnBandwidthUpdate(MoveTemp(TrackedServices[ServiceID].AllotedBandwidthKbps));
+		TrackedServices[ServiceID].OnBandwidthUpdate(MoveTemp(TrackedServices[ServiceID].AllotedBandwidthKbps), HasValueEnforcementPassed());
 	}
 }
 
@@ -2563,7 +2564,14 @@ void UDownlinkBandwidthAllocatorSubsystem::CalculatePriorityBucketsAndDistribute
 	UE::TScopeLock Lock(Mutex);
 
 	TelemetryDecisionCount++;
-	
+
+	const bool bIsEnforcing = HasValueEnforcementPassed();
+	const bool bEnforcementChanged = bIsEnforcing != bWasEnforcingAllocations;
+	if (bEnforcementChanged)
+	{
+		bForceServiceBandwidthCallback = true;
+	}
+
 	int32 CurrentBandwidthBudgetInBytes = GetCurrentMaxAvailableBandwidthInBytes();
 	LastDistributionBudgetKbps = CurrentBandwidthBudgetInBytes / KilobitsToBytesConversionValue;
 	if (CurrentBandwidthBudgetInBytes <= 0 && GameplayBandwidthQualityPaddingKbps <= 0)
@@ -2600,7 +2608,7 @@ void UDownlinkBandwidthAllocatorSubsystem::CalculatePriorityBucketsAndDistribute
 			if (ServiceRef.OnBandwidthUpdate.IsSet() && bBandwidthNeedsUpdate)
 			{
 				ServiceRef.AllotedBandwidthKbps = UE::BandwidthAllocatorInterface::MinimumEnforcementBandwidthKbps;
-				ServiceRef.OnBandwidthUpdate(MoveTemp(ServiceRef.AllotedBandwidthKbps));
+				ServiceRef.OnBandwidthUpdate(MoveTemp(ServiceRef.AllotedBandwidthKbps), bIsEnforcing);
 			}
 			continue;
 		}
@@ -2655,9 +2663,10 @@ void UDownlinkBandwidthAllocatorSubsystem::CalculatePriorityBucketsAndDistribute
 			Bucket.BandwidthAllocatedForPriorityBucketBytes += BandwidthForServiceBytes;
 			
 			const bool bBandwidthNeedsUpdate = bForceServiceBandwidthCallback || ServiceRef.AllotedBandwidthKbps != PreviousAllocatedBandwidthKbps;
-			if (HasValueEnforcementPassed() && ServiceRef.OnBandwidthUpdate.IsSet() && bBandwidthNeedsUpdate)
+			// The pass where enforcement turns off still runs the callback once, so services can drop their limits
+			if ((bIsEnforcing || bEnforcementChanged) && ServiceRef.OnBandwidthUpdate.IsSet() && bBandwidthNeedsUpdate)
 			{
-				ServiceRef.OnBandwidthUpdate(MoveTemp(ServiceRef.AllotedBandwidthKbps));
+				ServiceRef.OnBandwidthUpdate(MoveTemp(ServiceRef.AllotedBandwidthKbps), bIsEnforcing);
 				TelemetryReallocationCount++;
 			}
 			
@@ -2675,7 +2684,15 @@ void UDownlinkBandwidthAllocatorSubsystem::CalculatePriorityBucketsAndDistribute
 		PriorityStatesRemaining--;
 	}
 
-	if (HasValueEnforcementPassed())
+	// Recorded only after the callbacks run, so a pass that returns early for lack of budget retries the transition
+	if (bEnforcementChanged)
+	{
+		bWasEnforcingAllocations = bIsEnforcing;
+		UE_LOGF(LogDownlinkBandwidthAllocator, Log, "%ls - Enforcement changed to %ls, pushed allocations to all services",
+			UE_SOURCE_LOCATION, bIsEnforcing ? TEXT("enabled") : TEXT("disabled"));
+	}
+
+	if (bIsEnforcing)
 	{
 		bForceServiceBandwidthCallback = false;
 	}

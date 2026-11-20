@@ -13,8 +13,9 @@
 
 namespace UE::BandwidthAllocatorInterface
 {
-	// Usage for this callback will receive a parameter in Kbps
-	using FOnBandwidthUpdateCallback = TUniqueFunction<void(int32&&)>;
+	// Receives the service's allotment in Kbps, and whether the allocator is enforcing allotments.
+	// When bIsEnforcing is false the service should drop any limit it took from earlier allotments.
+	using FOnBandwidthUpdateCallback = TUniqueFunction<void(int32&& AllottedBandwidthKbps, bool bIsEnforcing)>;
 
 	enum EBandwidthPriority : uint8
 	{
@@ -118,6 +119,7 @@ public:
 	virtual void InitiateAllocatorSignup(UE::BandwidthAllocatorInterface::FBandwidthServiceInitialData&& ServiceData) = 0;
 
 	// Sets the callback that receives the service's allocation. Held until the service is registered.
+	// When enforcement turns off, the callback runs once with bIsEnforcing false, and then stays silent until enforcement turns back on.
 	virtual void SetServiceCallback(const FString& ServiceName, UE::BandwidthAllocatorInterface::FOnBandwidthUpdateCallback&& AllocationCallback) = 0;
 
 	// Updates the active state for the provided service on the Allocator

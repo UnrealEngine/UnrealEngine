@@ -2206,7 +2206,7 @@ void FHttpDispatcher::SubscribeToBandwidthManager(const FName& FeatureName, IMod
 		});
 
 	BAInterface->SetServiceCallback(ServiceName,
-		[this](int32 AllottedBandwidthKbps)
+		[this](int32 AllottedBandwidthKbps, bool bIsEnforcing)
 		{
 			IDownlinkBandwidthAllocatorInterface* BAInterface = SubscribedBandwidthAllocator.load();
 			if (!BAInterface)
@@ -2214,7 +2214,7 @@ void FHttpDispatcher::SubscribeToBandwidthManager(const FName& FeatureName, IMod
 				return;
 			}
 
-			bool bShouldApplyBandwidthLimit = GameState == EGameState::Gameplay || GApplyHttpRateLimitDuringNonGameplayForDLBW;
+			bool bShouldApplyBandwidthLimit = bIsEnforcing && (GameState == EGameState::Gameplay || GApplyHttpRateLimitDuringNonGameplayForDLBW);
 
 			if (bShouldApplyBandwidthLimit)
 			{
@@ -2259,9 +2259,9 @@ void FHttpDispatcher::SubscribeToBandwidthManager(const FName& FeatureName, IMod
 			}
 			else
 			{
-				//If we're not in gameplay, fall back to the value used if Bandwidth Allocator is disabled
+				//If we're not in gameplay or the allocator isn't enforcing, fall back to the value used if Bandwidth Allocator is disabled
 				DLBWHttpRateLimitKiBPerSecond = GIasHttpRateLimitKiBPerSecond;
-				UE_LOGF(LogHttpIoDispatcher, Log, "Setting Non-Gameplay DLBWHttpRateLimitKiBPerSecond: %i", DLBWHttpRateLimitKiBPerSecond.load());
+				UE_LOGF(LogHttpIoDispatcher, Log, "Setting Non-Gameplay or Non-Enforced DLBWHttpRateLimitKiBPerSecond: %i", DLBWHttpRateLimitKiBPerSecond.load());
 			}
 			
 		});

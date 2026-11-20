@@ -156,6 +156,7 @@ bool FDLBWRegisteredServiceReceivesAllocation::RunTest(const FString& Parameters
 	UTEST_TRUE("Allocator notified the service", ResponseData->UpdateCount >= 1);
 	// Check that the ResponseData passed via RegisterMonitoredService matches what the BandwidthAllocator distributed
 	UTEST_EQUAL("Reported value matches the allocator state", ResponseData->LastAllocationKbps, AllocationKbps);
+	UTEST_TRUE("Allocator reported that it is enforcing", ResponseData->bLastIsEnforcing);
 
 	return true;
 }
@@ -442,6 +443,93 @@ bool FDLBWInactiveServiceGetsMinimumBandwidth::RunTest(const FString& Parameters
 	const FServiceResponseData* ResponseData = Fixture.GetServiceResponseData(Handle);
 	UTEST_NOT_NULL("Service has response data", ResponseData);
 	UTEST_EQUAL("Allocator reported the minimum to the service", ResponseData->LastAllocationKbps, static_cast<int32>(UE::BandwidthAllocatorInterface::MinimumEnforcementBandwidthKbps));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWEnforcementDisableSendsOneReleaseCallback, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.Enforcement.DisableSendsOneReleaseCallback", DLBWTests::DLBWTestFlags)
+
+bool FDLBWEnforcementDisableSendsOneReleaseCallback::RunTest(const FString& Parameters)
+{
+	FBandwidthAllocatorTestFixture Fixture(*this);
+
+	const UE::BandwidthAllocatorInterface::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.EnforcementRelease"), DLBWTests::MakeServiceConfig(UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority), true);
+	UTEST_NOT_EQUAL("Registered the service", Handle, DLBWTests::InvalidServiceHandle);
+
+	Fixture.Tick();
+
+	const FServiceResponseData* ResponseData = Fixture.GetServiceResponseData(Handle);
+	UTEST_NOT_NULL("Service has response data", ResponseData);
+	UTEST_TRUE("Enforced allocation reached the service", ResponseData->bLastIsEnforcing);
+	const int32 EnforcedUpdateCount = ResponseData->UpdateCount;
+
+	Fixture.SetCVar(TEXT("net.DLBW.Enforcement"), TEXT("0"));
+	FDownlinkBandwidthAllocatorTestAccessor::UpdateDefinedConfigFromCVars();
+	Fixture.Tick();
+
+	UTEST_EQUAL("Disabling enforcement sent one callback", ResponseData->UpdateCount, EnforcedUpdateCount + 1);
+	UTEST_FALSE("The callback reported that enforcement is off", ResponseData->bLastIsEnforcing);
+	UTEST_EQUAL("The callback carried the current allocation", ResponseData->LastAllocationKbps, Fixture.GetServiceAllocationKbps(Handle));
+
+	Fixture.Tick();
+
+	UTEST_EQUAL("Later passes stay silent while enforcement is off", ResponseData->UpdateCount, EnforcedUpdateCount + 1);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWEnforcementReenableForcesCallback, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.Enforcement.ReenableForcesCallback", DLBWTests::DLBWTestFlags)
+
+bool FDLBWEnforcementReenableForcesCallback::RunTest(const FString& Parameters)
+{
+	FBandwidthAllocatorTestFixture Fixture(*this);
+
+	const UE::BandwidthAllocatorInterface::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.EnforcementReenable"), DLBWTests::MakeServiceConfig(UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority), true);
+	UTEST_NOT_EQUAL("Registered the service", Handle, DLBWTests::InvalidServiceHandle);
+
+	Fixture.Tick();
+
+	Fixture.SetCVar(TEXT("net.DLBW.Enforcement"), TEXT("0"));
+	FDownlinkBandwidthAllocatorTestAccessor::UpdateDefinedConfigFromCVars();
+	Fixture.Tick();
+
+	const FServiceResponseData* ResponseData = Fixture.GetServiceResponseData(Handle);
+	UTEST_NOT_NULL("Service has response data", ResponseData);
+	UTEST_FALSE("The service saw enforcement turn off", ResponseData->bLastIsEnforcing);
+	const int32 DisabledUpdateCount = ResponseData->UpdateCount;
+
+	// The budget is unchanged, so only the enforcement change can trigger this callback
+	Fixture.SetCVar(TEXT("net.DLBW.Enforcement"), TEXT("1"));
+	FDownlinkBandwidthAllocatorTestAccessor::UpdateDefinedConfigFromCVars();
+	Fixture.Tick();
+
+	UTEST_EQUAL("Re-enabling enforcement sent one callback", ResponseData->UpdateCount, DisabledUpdateCount + 1);
+	UTEST_TRUE("The callback reported that enforcement is on", ResponseData->bLastIsEnforcing);
+	UTEST_EQUAL("The callback carried the current allocation", ResponseData->LastAllocationKbps, Fixture.GetServiceAllocationKbps(Handle));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWEnforcementNoCallbacksWhileDisabled, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.Enforcement.NoCallbacksWhileDisabled", DLBWTests::DLBWTestFlags)
+
+bool FDLBWEnforcementNoCallbacksWhileDisabled::RunTest(const FString& Parameters)
+{
+	FBandwidthAllocatorTestFixture Fixture(*this);
+
+	Fixture.SetCVar(TEXT("net.DLBW.Enforcement"), TEXT("0"));
+	FDownlinkBandwidthAllocatorTestAccessor::UpdateDefinedConfigFromCVars();
+
+	const UE::BandwidthAllocatorInterface::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.EnforcementNeverOn"), DLBWTests::MakeServiceConfig(UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority), true);
+	UTEST_NOT_EQUAL("Registered the service", Handle, DLBWTests::InvalidServiceHandle);
+
+	Fixture.Tick();
+	Fixture.Tick();
+
+	UTEST_TRUE("The allocator still computed an allocation", Fixture.GetServiceAllocationKbps(Handle) > 0);
+
+	const FServiceResponseData* ResponseData = Fixture.GetServiceResponseData(Handle);
+	UTEST_NOT_NULL("Service has response data", ResponseData);
+	UTEST_EQUAL("No callbacks while enforcement was never on", ResponseData->UpdateCount, 0);
 
 	return true;
 }

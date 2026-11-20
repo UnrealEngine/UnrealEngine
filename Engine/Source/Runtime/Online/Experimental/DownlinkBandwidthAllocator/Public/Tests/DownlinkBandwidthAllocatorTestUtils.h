@@ -20,6 +20,7 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 	{
 		int32 LastAllocationKbps = 0;
 		int32 UpdateCount = 0;
+		bool bLastIsEnforcing = false;
 	};
 
 	/** Console variables the fixture owns for the lifetime of one test. */
@@ -327,9 +328,10 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 		/** A callback that records every allocation it receives into ResponseData. */
 		static UE::BandwidthAllocatorInterface::FOnBandwidthUpdateCallback MakeResponseCallback(const TSharedRef<FServiceResponseData>& ResponseData)
 		{
-			return [ResponseData](int32&& AllocatedKbps)
+			return [ResponseData](int32&& AllocatedKbps, bool bIsEnforcing)
 				{
 					ResponseData->LastAllocationKbps = AllocatedKbps;
+					ResponseData->bLastIsEnforcing = bIsEnforcing;
 					ResponseData->UpdateCount++;
 				};
 		}
