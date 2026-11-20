@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AssetDefinitions/AssetDefinition_CatSoundWaveContainer.h"
+#include "HAL/IConsoleManager.h"
 #include "IMetaSoundGraphPanelPinFactory.h"
 #include "MetasoundEditorModule.h"
 #include "MetasoundExampleNodeConfiguration.h"
@@ -29,6 +30,15 @@ private:
 void FMetasoundExperimentalEditorModule::StartupModule()
 {
 	using namespace Metasound::Editor;
+
+	// Enabling this plugin opts in to Experimental nodes. A project setting, ini, device profile or the console can still
+	// turn them off, and is left alone rather than overridden, which would log a warning for some sources.
+	IConsoleVariable* ShowExperimentalNodes = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MetaSound.Editor.ShowExperimentalNodes"));
+	if (ShowExperimentalNodes && (ShowExperimentalNodes->GetFlags() & ECVF_SetByMask) < ECVF_SetByProjectSetting)
+	{
+		ShowExperimentalNodes->Set(true, ECVF_SetByProjectSetting);
+	}
+
 	IMetasoundEditorModule& MetasoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
 	MetasoundEditorModule.RegisterCustomNodeConfigurationDetailsCustomization(
 		FMetaSoundWidgetExampleNodeConfiguration::StaticStruct()->GetFName(),

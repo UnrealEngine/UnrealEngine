@@ -10,6 +10,7 @@
 #include "EdGraph/EdGraphSchema.h"
 #include "Editor.h"
 #include "HAL/IConsoleManager.h"
+#include "Interfaces/IPluginManager.h"
 #include "Metasound.h"
 #include "MetasoundAssetKey.h"
 #include "MetasoundBuilderSubsystem.h"
@@ -27,6 +28,7 @@
 #include "MetasoundNodeInterface.h"
 #include "MetasoundNodeRegistrationMacro.h"
 #include "MetasoundUObjectRegistry.h"
+#include "Misc/Optional.h"
 #include "Modules/ModuleManager.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Package.h"
@@ -133,6 +135,10 @@ BEGIN_DEFINE_SPEC(
 
 	IConsoleVariable* CVar = nullptr;
 	FString OriginalValue;
+
+	// Taken before this spec first sets the CVar: its restores are SetByCode and would hide who set it at startup.
+	TOptional<bool> StartupValue;
+	uint32 StartupSetBy = 0;
 	UMetaSoundEditorSubsystem* Subsystem = nullptr;
 	bool bWasRestricted = false;
 
@@ -326,6 +332,11 @@ void FMetasoundEditorExperimentalNodesSpec::Define()
 		CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MetaSound.Editor.ShowExperimentalNodes"));
 		TestNotNull(TEXT("au.MetaSound.Editor.ShowExperimentalNodes exists"), CVar);
 		OriginalValue = CVar ? CVar->GetString() : FString();
+		if (CVar && !StartupValue.IsSet())
+		{
+			StartupValue = CVar->GetBool();
+			StartupSetBy = CVar->GetFlags() & ECVF_SetByMask;
+		}
 
 		Subsystem = GEditor ? GEditor->GetEditorSubsystem<UMetaSoundEditorSubsystem>() : nullptr;
 		TestNotNull(TEXT("Subsystem"), Subsystem);
@@ -351,6 +362,27 @@ void FMetasoundEditorExperimentalNodesSpec::Define()
 		{
 			CVar->Set(*OriginalValue, ECVF_SetByCode);
 		}
+	});
+
+	It(TEXT("is on by default exactly when the MetaSound Experimental plugin is enabled"), [this]()
+	{
+		if (!StartupValue.IsSet())
+		{
+			return;
+		}
+
+		// An ini, device profile, command line or the console overriding it is a supported opt-out, so there's no default
+		// left to check. Code and Temp are other tests, which restore the value they found.
+		const bool bConfigOverride = (StartupSetBy > ECVF_SetByProjectSetting && StartupSetBy < ECVF_SetByCode) || StartupSetBy == ECVF_SetByConsole;
+		if (bConfigOverride)
+		{
+			AddInfo(TEXT("au.MetaSound.Editor.ShowExperimentalNodes was overridden at startup; skipping the default check."));
+			return;
+		}
+
+		const TSharedPtr<IPlugin> ExperimentalPlugin = IPluginManager::Get().FindPlugin(TEXT("MetasoundExperimental"));
+		const bool bPluginEnabled = ExperimentalPlugin.IsValid() && ExperimentalPlugin->IsEnabled();
+		TestEqual(TEXT("Default matches whether MetasoundExperimental is enabled"), StartupValue.GetValue(), bPluginEnabled);
 	});
 
 	It(TEXT("keeps experimental nodes out of the add menus until the CVar is set, and hidden ones always"), [this]()
