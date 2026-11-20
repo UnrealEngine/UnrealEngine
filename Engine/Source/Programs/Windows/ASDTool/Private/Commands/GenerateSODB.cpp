@@ -80,6 +80,7 @@ struct FCachedShaderEntry
 	TArray<uint8> DXBCData;    // Raw DXBC (ShaderCode view -- after SRT)
 	TArray<uint8> FullBlob;    // Full uncompressed UE shader blob (for root sig extraction)
 	EShaderCodeFeatures CodeFeatures = EShaderCodeFeatures::None;
+	EShaderPipelineUsageFlags PipelineUsage = EShaderPipelineUsageFlags::None;
 
 	// DXIL entry point, read from the EntryPoint optional-data record the shader compiler writes for
 	// the frequencies that can back a partial program. Empty when the record is absent (older cooked
@@ -100,6 +101,7 @@ struct FGenerateSODBStats
 	int32  ComputePSOsWritten  = 0;
 	int32  ComputePSOsFailed   = 0;
 	int32  PartialProgramsWritten = 0;
+	int32  PartialProgramsExcludePSWritten = 0;
 	int32  PartialProgramsSkippedUnsupportedInputs = 0;
 	int32  PartialProgramsFailed  = 0;
 	int32  GraphicsPSOsWritten = 0;
@@ -453,7 +455,7 @@ static bool PreloadShaderCache(
 			return false;
 		}
 
-		// Retain the existing within-source selection, excluding hashes supplied by later sources.
+		// Keep the last source's bytecode while unioning pipeline usage from every archive.
 		TArray<int32> SelectedIndices;
 		SelectedIndices.Reserve(Hashes.Num());
 		for (int32 Index = 0; Index < Hashes.Num(); ++Index)
@@ -468,7 +470,16 @@ static bool PreloadShaderCache(
 		{
 			return Hashes[Index];
 		}), EAllowShrinking::No);
-		SelectedIndices.RemoveAll([&](int32 Index) { return OutCache.Contains(Hashes[Index]); });
+		SelectedIndices.RemoveAll([&](int32 Index)
+		{
+			FCachedShaderEntry* ExistingEntry = OutCache.Find(Hashes[Index]);
+			if (ExistingEntry == nullptr)
+			{
+				return false;
+			}
+			EnumAddFlags(ExistingEntry->PipelineUsage, Entries[Index].GetPipelineUsage());
+			return true;
+		});
 		if (SelectedIndices.IsEmpty())
 		{
 			++ArchivesProcessed;
@@ -501,6 +512,7 @@ static bool PreloadShaderCache(
 			}
 			FCachedShaderEntry Cached;
 			Cached.Frequency = Entry.GetFrequency();
+			Cached.PipelineUsage = Entry.GetPipelineUsage();
 			TArrayView64<const uint8> ShaderCode, SRTData;
 			DecompressAndExtract(Entry, static_cast<const uint8*>(Stored.GetData()),
 				Cached.FullBlob, ShaderCode, SRTData);
@@ -945,8 +957,8 @@ static int32 CollectPipelineFileCachePSOs(
 
 //--------------------------------------------------------------------------------------------------
 // CollectPartialPrograms
-// Collects a partial program for each eligible vertex and pixel shader in the cache into the
-// default group. Candidates are sorted by hash so SODB content is deterministic across runs.
+// Collects partial programs for each eligible vertex and pixel shader in the cache into the
+// default group, including usage-selected variants. Candidates are sorted by hash for deterministic output.
 // The DXIL entry point (ExportToRename) comes from the EntryPoint optional-data record; shaders
 // lacking it are skipped, since a guessed name yields a state object that fails deep inside the
 // compiler with no useful diagnostic.
@@ -967,23 +979,25 @@ static int32 CollectPartialPrograms(
 	}
 	FSODBGroup* Group = DefaultGroup.Get();
 
-	// Salt the shader hash with the partial type so a VS entry and a PS entry can never collide
-	// on the 8-byte group key even if they were ever derived from the same shader.
-	auto MakePartialKeyHash = [](const FShaderHash& Hash, bool bIsVertex) -> FShaderHash
+	// Salt the shader hash with the partial type and variant so entries cannot collide on the 8-byte
+	// group key, even when derived from the same shader (for example VS and VS ExcludePS).
+	auto MakePartialKeyHash = [](const FShaderHash& Hash, ESODBPartialProgramType PartialType, EShaderPipelineUsageFlags Variant) -> FShaderHash
 	{
-		const uint64 KeySource[2] = { Hash.Hash, bIsVertex ? 0ull : 1ull };
+		const uint64 KeySource[3] = { Hash.Hash, static_cast<uint64>(PartialType), static_cast<uint64>(Variant) };
 		return FXxHash64::HashBuffer(KeySource, sizeof(KeySource));
 	};
 
-	auto AddPartialEntry = [&](const FShaderHash& Hash, const FCachedShaderEntry& Cached, ESODBPartialProgramType PartialType) -> bool
+	auto AddPartialEntry = [&](const FShaderHash& Hash, const FCachedShaderEntry& Cached, ESODBPartialProgramType PartialType, EShaderPipelineUsageFlags Variant) -> bool
 	{
 		const bool bIsVertex = PartialType == ESODBPartialProgramType::Vertex;
 		const EShaderFrequency Frequency = bIsVertex ? SF_Vertex : SF_Pixel;
+		check(IsValidPartialProgramVariant(Frequency, Variant));
 
-		FSODBEntry Entry(MakePartialKeyHash(Hash, bIsVertex));
+		FSODBEntry Entry(MakePartialKeyHash(Hash, PartialType, Variant));
 
-		Entry.EntryType            = ESODBEntryType::Partial;
-		Entry.PartialProgramType = PartialType;
+		Entry.EntryType             = ESODBEntryType::Partial;
+		Entry.PartialProgramType    = PartialType;
+		Entry.PartialProgramVariant = Variant;
 		// The program name is part of the state-object description the PSDB matches, so derive it
 		// from the DXIL exactly like the runtime collection does.
 		const uint64 NameHash = GetPartialProgramNameHash(Cached.DXBCData.GetData(), Cached.DXBCData.Num());
@@ -994,7 +1008,7 @@ static int32 CollectPartialPrograms(
 			return false;
 		}
 		wchar_t ProgramName[32];
-		BuildPartialProgramName(ProgramName, NameHash);
+		BuildPartialProgramName(ProgramName, NameHash, Variant);
 
 		Entry.PartialExportName  = Cached.EntryPointName;
 		Entry.PartialProgramName = ProgramName;
@@ -1048,14 +1062,22 @@ static int32 CollectPartialPrograms(
 		const ESODBPartialProgramType PartialType = Cached.Frequency == SF_Vertex
 			? ESODBPartialProgramType::Vertex
 			: ESODBPartialProgramType::Pixel;
-		if (AddPartialEntry(Hash, Cached, PartialType))
+		// Match the variants created at runtime for this shader's pipeline usages.
+		ForEachPartialProgramVariant(Cached.Frequency, Cached.PipelineUsage, [&](EShaderPipelineUsageFlags Variant)
 		{
-			++OutStats.PartialProgramsWritten;
-		}
-		else
-		{
-			++OutStats.PartialProgramsFailed;
-		}
+			if (AddPartialEntry(Hash, Cached, PartialType, Variant))
+			{
+				++OutStats.PartialProgramsWritten;
+				if (EnumHasAnyFlags(Variant, EShaderPipelineUsageFlags::SupportsNullPixelShader))
+				{
+					++OutStats.PartialProgramsExcludePSWritten;
+				}
+			}
+			else
+			{
+				++OutStats.PartialProgramsFailed;
+			}
+		});
 	}
 
 	if (MissingEntryPointCount > 0)
@@ -1067,7 +1089,8 @@ static int32 CollectPartialPrograms(
 		UE_LOGF(LogASDTool, Display, "  Partial collection: skipped %d pixel shader(s) with unsupported input semantics.", UnsupportedPixelSemanticCount);
 		OutStats.PartialProgramsSkippedUnsupportedInputs += UnsupportedPixelSemanticCount;
 	}
-	UE_LOGF(LogASDTool, Display, "  Partial collection: collected %d partial program(s).", OutStats.PartialProgramsWritten);
+	UE_LOGF(LogASDTool, Display, "  Partial collection: collected %d partial program(s) (%d vertex ExcludePS).",
+		OutStats.PartialProgramsWritten, OutStats.PartialProgramsExcludePSWritten);
 	return OutStats.PartialProgramsWritten > 0 || (CandidateHashes.IsEmpty() && MissingEntryPointCount == 0 && UnsupportedPixelSemanticCount > 0) ? 0 : 6;
 }
 
@@ -1104,7 +1127,8 @@ static void ValidateCollectedPSOs(const TMap<FString, TUniquePtr<FSODBGroup>>& G
 			{
 				Kind = Entry.PartialProgramType == ESODBPartialProgramType::Vertex ? TEXT("vs") : TEXT("ps");
 			}
-			const FString Label = FString::Printf(TEXT("%s/%s"), Kind,
+			const FString VariantTag = Entry.EntryType == ESODBEntryType::Partial ? GetPartialProgramVariantTag(Entry.PartialProgramVariant) : FString();
+			const FString Label = FString::Printf(TEXT("%s%s%s/%s"), Kind, VariantTag.IsEmpty() ? TEXT("") : TEXT("-"), *VariantTag,
 				*FString::FromHexBlob(Entry.Key.GetData(), Entry.Key.Num()));
 
 			// Partial programs are state objects with no pipeline stream; they go through CreateStateObject.
@@ -1292,8 +1316,8 @@ static void PrintStats(
 	UE_LOGF(LogASDTool, Display, "  Graphics PSOs:          %d written  (%d failed)",  Stats.GraphicsPSOsWritten, Stats.GraphicsPSOsFailed);
 	if (Args.bAllPartial)
 	{
-		UE_LOGF(LogASDTool, Display, "  Partial programs:       %d written  (%d skipped unsupported, %d failed)",
-			Stats.PartialProgramsWritten, Stats.PartialProgramsSkippedUnsupportedInputs, Stats.PartialProgramsFailed);
+		UE_LOGF(LogASDTool, Display, "  Partial programs:       %d written  (%d vertex ExcludePS, %d skipped unsupported, %d failed)",
+			Stats.PartialProgramsWritten, Stats.PartialProgramsExcludePSWritten, Stats.PartialProgramsSkippedUnsupportedInputs, Stats.PartialProgramsFailed);
 	}
 	UE_LOGF(LogASDTool, Display, "  Total time:             %.1f s", Stats.ElapsedSeconds);
 }
@@ -1365,7 +1389,7 @@ int32 GenerateSODBs(const ASDCore::FApplicationDesc& AppDesc)
 	FShaderCacheMap ShaderCache;
 	if (!PreloadShaderCache(Args, ShaderCache))
 	{
-		return 1;
+		return 7;
 	}
 
 	// -------------------------------------------------------------------------

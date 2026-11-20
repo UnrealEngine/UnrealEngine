@@ -397,6 +397,11 @@ void FSerializedShaderArchive::RemoveLastAddedShader()
 #endif
 }
 
+void FSerializedShaderArchive::AddShaderPipelineUsage(int32 ShaderIndex, EShaderPipelineUsageFlags PipelineUsage)
+{
+	ShaderEntries[ShaderIndex].AddPipelineUsage(PipelineUsage);
+}
+
 #if WITH_EDITORONLY_DATA
 FCbWriter& operator<<(FCbWriter& Writer, const FSerializedShaderArchive& Archive)
 {
@@ -2017,7 +2022,7 @@ TRefCountPtr<FRHIShader> FShaderCodeArchive::CreateShader(int32 Index, bool bReq
 	// detect the breach of contract early
 	ensureAlwaysMsgf(IsInRenderingThread() || GRHISupportsMultithreadedShaderCreation, TEXT("More than one thread is creating shaders, but GRHISupportsMultithreadedShaderCreation is false."));
 
-	FRHICreateShaderDesc CreateShaderDesc = FRHICreateShaderDesc(MakeArrayView(ShaderCode, ShaderEntry.GetUncompressedSize()), this);
+	const FRHICreateShaderDesc CreateShaderDesc = FRHICreateShaderDesc(MakeArrayView(ShaderCode, ShaderEntry.GetUncompressedSize()), this, SerializedShaders.GetShaderPipelineUsage(Index));
 
 	switch (ShaderEntry.GetFrequency())
 	{
@@ -2359,6 +2364,7 @@ void FShaderCodeArchiveProcessor::ProcessSerializedShaders(const FSerializedShad
 	{
 		FIoStoreShaderCodeEntry& IoStoreShaderEntry = OutHeader.ShaderEntries.AddDefaulted_GetRef();
 		IoStoreShaderEntry.Frequency = ShaderEntry.GetFrequency();
+		IoStoreShaderEntry.PipelineUsage = static_cast<uint64>(ShaderEntry.GetPipelineUsage());
 	}
 
 	BuildShaderToShadermapsArray();
@@ -2685,7 +2691,7 @@ void FShaderCodeArchiveProcessor::AddNewShaderGroup(TArray<uint32>& ShaderIndice
 		int32 ShaderIndex = ShaderIndicesInGroup[ShaderIdxIdx];
 		FIoStoreShaderCodeEntry& IoStoreShaderEntry = OutHeader.ShaderEntries[ShaderIndex];
 		IoStoreShaderEntry.ShaderGroupIndex = CurrentGroupIdx;
-		IoStoreShaderEntry.UncompressedOffsetInGroup = CurrentGroupSize;
+		IoStoreShaderEntry.SetUncompressedOffsetInGroup(CurrentGroupSize);
 
 		// group hash is constructed from hashing the shaders in the group.
 		GroupHasher.Update(reinterpret_cast<const uint8*>(&ShaderHashes[ShaderIndex].Hash), sizeof(FShaderHash));
@@ -3938,7 +3944,7 @@ void FIoStoreShaderCodeArchive::VisitCreateShaderDesc(int32 ShaderIndex, bool bR
 	{
 		if (IsGroupCompressed)
 		{
-			return FRHICreateShaderDesc(MakeArrayView(ShaderCode, ShaderSize), this);
+			return FRHICreateShaderDesc(MakeArrayView(ShaderCode, ShaderSize), this, Header.GetShaderPipelineUsage(ShaderIndex));
 		}
 		OnShaderGroupDataOwnerCreated();
 		return FRHICreateShaderDesc(
@@ -3953,7 +3959,8 @@ void FIoStoreShaderCodeArchive::VisitCreateShaderDesc(int32 ShaderIndex, bool bR
 					ReleaseTarget->Archive->OnShaderGroupDataOwnerReleased();
 				}
 			},
-			this
+			this,
+			Header.GetShaderPipelineUsage(ShaderIndex)
 		);
 	};
 	

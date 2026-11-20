@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Utils/ASDD3D12Utils.h"
+#include "D3D12ShaderUtils.h"
 #include "ShaderCodeArchive.h"
 
 namespace ASDCore
@@ -24,6 +25,7 @@ enum class ESODBEntryType : uint8
 	Partial = 2
 };
 
+// The values salt the partial-program group key; do not renumber.
 enum class ESODBPartialProgramType : uint8
 {
 	Vertex,
@@ -51,6 +53,7 @@ struct FSODBEntry
 
 	// Fields only valid for Partial entries
 	ESODBPartialProgramType PartialProgramType = ESODBPartialProgramType::Vertex;
+	EShaderPipelineUsageFlags PartialProgramVariant = EShaderPipelineUsageFlags::None;	// See ForEachPartialProgramVariant.
 	FString PartialProgramName;
 	FString PartialExportName;    // Entry point inside the DXIL library (e.g. Main); renamed on export.
 

@@ -683,7 +683,7 @@ bool FPartialProgramDesc::Build(const FSODBEntry& Entry)
 			? Entry.RootSigBlob->GetBufferSize() : (SIZE_T)Entry.RootSigData.Num();
 	}
 
-	VertexFields.ExcludePS = false;
+	ApplyPreRasterPartialProgramVariant(VertexFields, Entry.PartialProgramVariant);
 	VertexFields.LateLinkInputLayoutSubobject = true;
 	PixelFields.LateLinkRasterizerSubobject = true;
 	PixelFields.LateLinkBlendSubobject = true;

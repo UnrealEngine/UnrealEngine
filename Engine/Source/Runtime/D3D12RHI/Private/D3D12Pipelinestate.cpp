@@ -33,6 +33,17 @@ static FAutoConsoleVariableRef CVarLowLevelCacheKeepUsedPSOs(
 	ECVF_ReadOnly
 );
 
+#if !UE_BUILD_SHIPPING
+static bool GD3D12LogPSOShaderHashes = false;
+static FAutoConsoleVariableRef CVarD3D12LogPSOShaderHashes(
+	TEXT("r.D3D12.LogPSOShaderHashes"),
+	GD3D12LogPSOShaderHashes,
+	TEXT("Log the DXIL checksum and the shader library hash of every shader stage when a graphics PSO description is built.\n")
+	TEXT("PSO and partial-program logs identify shaders by DXIL checksum; the shader library hash maps them to shader types through SHK files.\n"),
+	ECVF_Default
+);
+#endif
+
 /// @cond DOXYGEN_WARNINGS
 
 static void TranslateRenderTargetFormats(
@@ -58,6 +69,26 @@ static void TranslateRenderTargetFormats(
 
 	DSVFormat = UE::DXGIUtilities::FindDepthStencilFormat(UE::DXGIUtilities::GetPlatformTextureResourceFormat(PlatformFormat, PsoInit.DepthStencilTargetFlag));
 }
+
+#if !UE_BUILD_SHIPPING
+static void LogPSOShaderHashes(const FGraphicsPipelineStateInitializer& Initializer)
+{
+	auto LogShaderHash = [](const TCHAR* StageName, const FRHIShader* RHIShader, const FD3D12ShaderData* ShaderData)
+	{
+		if (RHIShader && ShaderData)
+		{
+			UE_LOGF(LogD3D12RHI, Log, "PSOShaderHash %ls=%016llX Hash=%ls", StageName, ShaderData->GetBytecodeHash().Hash[0], *RHIShader->GetHash().ToString());
+		}
+	};
+
+	const FBoundShaderStateInput& BoundShaderState = Initializer.BoundShaderState;
+	LogShaderHash(TEXT("VS"), BoundShaderState.GetVertexShader(), static_cast<const FD3D12VertexShader*>(BoundShaderState.GetVertexShader()));
+	LogShaderHash(TEXT("MS"), BoundShaderState.GetMeshShader(), static_cast<const FD3D12MeshShader*>(BoundShaderState.GetMeshShader()));
+	LogShaderHash(TEXT("AS"), BoundShaderState.GetAmplificationShader(), static_cast<const FD3D12AmplificationShader*>(BoundShaderState.GetAmplificationShader()));
+	LogShaderHash(TEXT("PS"), BoundShaderState.GetPixelShader(), static_cast<const FD3D12PixelShader*>(BoundShaderState.GetPixelShader()));
+	LogShaderHash(TEXT("GS"), BoundShaderState.GetGeometryShader(), static_cast<const FD3D12GeometryShader*>(BoundShaderState.GetGeometryShader()));
+}
+#endif
 
 static FD3D12LowLevelGraphicsPipelineStateDesc GetLowLevelGraphicsPipelineStateDesc(const FGraphicsPipelineStateInitializer& Initializer, const FD3D12RootSignature* RootSignature)
 {
@@ -102,6 +133,13 @@ static FD3D12LowLevelGraphicsPipelineStateDesc GetLowLevelGraphicsPipelineStateD
 	COPY_SHADER(G, Geometry);
 #undef COPY_SHADER
 
+#if !UE_BUILD_SHIPPING
+	if (GD3D12LogPSOShaderHashes)
+	{
+		LogPSOShaderHashes(Initializer);
+	}
+#endif
+
 #if D3D12_SUPPORTS_PARTIAL_PROGRAMS
 
 	// Populate partial state object pointers directly from the shader objects.
@@ -109,47 +147,54 @@ static FD3D12LowLevelGraphicsPipelineStateDesc GetLowLevelGraphicsPipelineStateD
 	// are kept alive by the PSO initializer for the duration of this call.
 	// A collection is only usable when it was built with the root signature this PSO binds: the
 	// generic program that links the collections adds no root signature of its own.
-	auto GetUsablePartialCollection = [RootSignature](const FD3D12ShaderData* ShaderData) -> ID3D12StateObject*
+	auto GetUsablePartialCollection = [RootSignature](const FD3D12ShaderData& ShaderData, ID3D12StateObject* Collection) -> ID3D12StateObject*
 	{
-		if (!ShaderData || !ShaderData->PartialStateObject)
+		if (!Collection)
 		{
 			return nullptr;
 		}
 
-		if (ShaderData->PartialRootSignature != RootSignature)
+		if (ShaderData.PartialRootSignature != RootSignature)
 		{
 			RecordPartialProgramRootSignatureMismatch();
-			static bool bLoggedPartialRootSignatureMismatch = false;
-			if (!bLoggedPartialRootSignatureMismatch)
+			// PSOs are created on multiple threads.
+			static std::atomic<bool> bLoggedPartialRootSignatureMismatch = false;
+			if (!bLoggedPartialRootSignatureMismatch.exchange(true, std::memory_order_relaxed))
 			{
-				bLoggedPartialRootSignatureMismatch = true;
 				UE_LOGF(LogD3D12RHI, Warning, "Partial program root signature does not match the PSO root signature; using classic PSO path.");
 			}
 			return nullptr;
 		}
 
-		return ShaderData->PartialStateObject.GetReference();
+		return Collection;
 	};
 
+	const FD3D12PixelShader* PS = static_cast<const FD3D12PixelShader*>(Initializer.BoundShaderState.GetPixelShader());
+	if (PS)
+	{
+		Desc.PSPartial = GetUsablePartialCollection(*PS, PS->GetPartialStateObject());
+		Desc.PSFeatures = PS->GetFeatures();
+	}
+
+	// Without a pixel shader only the pre-rasterization variant built with ExcludePS can be linked; it is only
+	// created for tagged vertex shaders.
+	const EShaderPipelineUsageFlags PreRasterVariant = GetPreRasterPartialProgramVariant(PS != nullptr);
 	if (const FD3D12MeshShader* MS = static_cast<const FD3D12MeshShader*>(Initializer.BoundShaderState.GetMeshShader()))
 	{
-		Desc.PreRasterPartial = GetUsablePartialCollection(MS);
+		// Mesh shaders have no variants, so a PSO without a pixel shader takes the classic path.
+		ID3D12StateObject* const Collection = (PreRasterVariant == EShaderPipelineUsageFlags::None) ? MS->GetPartialStateObject() : nullptr;
+		Desc.PreRasterPartial = GetUsablePartialCollection(*MS, Collection);
 		Desc.PreRasterFeatures = MS->GetFeatures();
 	}
 	else if (const FD3D12VertexShader* VS = static_cast<const FD3D12VertexShader*>(Initializer.BoundShaderState.GetVertexShader()))
 	{
-		Desc.PreRasterPartial = GetUsablePartialCollection(VS);
+		Desc.PreRasterPartial = GetUsablePartialCollection(*VS, VS->GetPartialStateObject(PreRasterVariant));
 		Desc.PreRasterFeatures = VS->GetFeatures();
 	}
 
-	if (const FD3D12PixelShader* PS = static_cast<const FD3D12PixelShader*>(Initializer.BoundShaderState.GetPixelShader()))
-	{
-		Desc.PSPartial = GetUsablePartialCollection(PS);
-		Desc.PSFeatures = PS->GetFeatures();
-	}
-
-	// The generic program requires both collections. A missing collection disables the partial path.
-	if (!Desc.PreRasterPartial || !Desc.PSPartial)
+	// The generic program requires the pre-rasterization collection, plus the PS collection when a
+	// pixel shader is bound. A missing collection disables the partial path.
+	if (!Desc.PreRasterPartial || (PS && !Desc.PSPartial))
 	{
 		Desc.PreRasterPartial = nullptr;
 		Desc.PSPartial = nullptr;

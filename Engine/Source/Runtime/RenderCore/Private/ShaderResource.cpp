@@ -311,7 +311,7 @@ void FShaderMapResourceCode::FShaderEditorOnlyDataEntry::ConditionalSetSymbolFil
 }
 #endif
 
-void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput& Output, const FShaderCompileJobKey& Key, FString DebugInfo)
+void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput& Output, const FShaderCompileJobKey& Key, FString DebugInfo, EShaderPipelineUsageFlags PipelineUsage)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderMapResourceCode::AddShaderCode);
 
@@ -358,6 +358,13 @@ void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput
 		ValidateShaderStatisticsEditorOnlyData(Index, ShaderStatsSorted);
 	}
 #endif
+
+	// Identical code can be produced for different usages (e.g. by several materials), so the usages are ORed.
+	if (PipelineUsage != EShaderPipelineUsageFlags::None)
+	{
+		const int32 ShaderIndex = (Index == INDEX_NONE) ? ShaderHashes.Num() - 1 : Index;
+		ShaderCodeResources[ShaderIndex].AddPipelineUsage(PipelineUsage);
+	}
 }
 
 #if WITH_EDITOR
@@ -571,8 +578,9 @@ void FShaderMapResourceCode::ToString(FStringBuilderBase& OutString) const
 		}
 #endif
 		const FShaderCodeResource& Res = ShaderCodeResources[i];
-		OutString.Appendf(TEXT("    [%d]: { Hash: %s, Freq: %s, Size: %llu, UncompressedSize: %d }\n"),
-			i, *ShaderHashes[i].ToString(), GetShaderFrequencyString(Res.GetFrequency()), Res.GetCodeBuffer().GetSize(), Res.GetUncompressedSize());
+		OutString.Appendf(TEXT("    [%d]: { Hash: %s, Freq: %s, Size: %llu, UncompressedSize: %d, PipelineUsage: 0x%x }\n"),
+			i, *ShaderHashes[i].ToString(), GetShaderFrequencyString(Res.GetFrequency()), Res.GetCodeBuffer().GetSize(), Res.GetUncompressedSize(),
+			static_cast<uint32>(Res.GetPipelineUsage()));
 	}
 }
 
@@ -969,7 +977,7 @@ FRHIShader* FShaderMapResource_InlineCode::CreateRHIShaderOrCrash(int32 ShaderIn
 		ShaderCodeView = MakeArrayView(reinterpret_cast<const uint8*>(UncompressedCode), UncompressedSize);
 	}
 
-	FRHICreateShaderDesc CreateShaderDesc = FRHICreateShaderDesc(ShaderCodeView);
+	const FRHICreateShaderDesc CreateShaderDesc = FRHICreateShaderDesc(ShaderCodeView, nullptr, Code->GetShaderPipelineUsage(ShaderIndex));
 	const EShaderFrequency Frequency = ShaderCodeResource.GetFrequency();
 
 	TRefCountPtr<FRHIShader> RHIShader;

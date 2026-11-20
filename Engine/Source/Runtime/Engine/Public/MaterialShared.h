@@ -1293,6 +1293,8 @@ struct FMaterialShaderParametersBase
 			uint16 bIsUsedWithNaniteAssemblies : 1;
 			uint16 bIsUsedWithGridSampleGrass : 1;
 			uint16 bLayoutParamsFromCompOutput : 1;
+			// bWritesEveryPixel for a vertex factory that supports a null pixel shader, instead of one guessed from ISM usage.
+			uint16 bWritesEveryPixelForNullPixelShaderVF : 1;
 		};
 	};
 	EBlendMode BlendMode;

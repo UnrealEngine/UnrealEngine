@@ -29,7 +29,7 @@ namespace ASDTool
 // pointers.
 
 inline constexpr uint32 SODB_SHARED_MAGIC   = 0x42444F53; // 'SODB' little-endian
-inline constexpr uint32 SODB_SHARED_VERSION = 6; // v6: partial programs
+inline constexpr uint32 SODB_SHARED_VERSION = 7; // v7: partial program pixel shader mode
 
 // Assumed cache line for false-sharing avoidance on the mutable counters.
 inline constexpr uint64 SODB_CACHELINE = 64;
@@ -40,7 +40,7 @@ inline constexpr uint32 SODB_MAX_FAILURE_RECORDS = 1024;
 // Layout is byte-controlled by explicit padding and verified by the static_asserts below.
 // No #pragma pack is needed. Blob sizes remain 32-bit; shared-region offsets are 64-bit.
 inline constexpr uint64 SODB_DESC_NARROW_BYTES =
-	sizeof(uint32) * (7 + static_cast<uint64>(SF_NumStandardFrequencies)) + 2 * sizeof(uint8);
+	sizeof(uint32) * (7 + static_cast<uint64>(SF_NumStandardFrequencies)) + 3 * sizeof(uint8);
 inline constexpr uint64 SODB_DESC_TAIL_PAD = (8 - SODB_DESC_NARROW_BYTES % 8) % 8;
 
 // Per-failure record written by workers, read by the dispatcher after the queue drains.
@@ -102,6 +102,7 @@ struct FSODBSharedDesc
 
 	uint8 EntryType;                 // ESODBEntryType
 	uint8 PartialProgramType;        // ESODBPartialProgramType; partial programs only.
+	uint8 PartialProgramVariant;     // EShaderPipelineUsageFlags; partial programs only.
 	uint8 _pad[SODB_DESC_TAIL_PAD];
 };
 

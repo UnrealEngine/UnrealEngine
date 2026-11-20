@@ -218,13 +218,14 @@ TShaderType* InitStandardShader(TShaderType* InShader, TArrayView<const uint8> I
 
 #if D3D12_SUPPORTS_PARTIAL_PROGRAMS
 
-// Creates a vertex or pixel shader collection for the partial-program path. Mesh and
-// amplification collections are currently disabled. Records the collection and root signature
-// on success.
-static bool CreatePartialProgramStateObject(
-	FD3D12ShaderData& Shader,
+// Creates a vertex or pixel shader collection for the partial-program path, or returns null when the
+// shader can't use it. Mesh and amplification collections are currently disabled.
+// Variant selects the partial program variant (see ForEachPartialProgramVariant).
+static TRefCountPtr<ID3D12StateObject> CreatePartialProgramStateObject(
+	const FD3D12ShaderData& Shader,
 	const TCHAR* ShaderName,
 	EShaderFrequency Frequency,
+	EShaderPipelineUsageFlags Variant,
 	const FString& EntryPointName,
 	FD3D12Adapter& Adapter,
 	const FD3D12RootSignature* InRootSignature)
@@ -240,13 +241,14 @@ static bool CreatePartialProgramStateObject(
 	if (!bIsPreRaster && !bIsPixelShader)
 	{
 		// Only VS, MS, AS and PS support partial programs.
-		return false;
+		return nullptr;
 	}
+	check(IsValidPartialProgramVariant(Frequency, Variant));
 
 	if (bIsPixelShader && EnumHasAnyFlags(Shader.GetFeatures(), FShaderCodeFeatures::PartialProgramUnsupportedInputSemantics))
 	{
 		RecordUnsupportedPixelShaderPartialProgram();
-		return false;
+		return nullptr;
 	}
 
 	const D3D12_PARTIAL_GRAPHICS_PROGRAM_TYPE ProgramType = bIsPreRaster
@@ -257,13 +259,13 @@ static bool CreatePartialProgramStateObject(
 	{
 		UE_LOGF(LogD3D12RHI, Warning,
 			"CreatePartialProgramStateObject: No entry point name available -- shader was likely compiled without entry point storage. Falling back to classic path.");
-		return false;
+		return nullptr;
 	}
 
 	const D3D12_SHADER_BYTECODE Bytecode = Shader.GetShaderBytecode();
 	if (Bytecode.BytecodeLength == 0 || !Bytecode.pShaderBytecode)
 	{
-		return false;
+		return nullptr;
 	}
 
 	// Hash[0] is the DXBC checksum prefix, the same name hash offline ASD compiles use
@@ -271,7 +273,7 @@ static bool CreatePartialProgramStateObject(
 	const uint64 NameHash = Shader.GetBytecodeHash().Hash[0];
 	wchar_t ProgramName[32];
 	wchar_t ExportName[32];
-	BuildPartialProgramName(ProgramName, NameHash);
+	BuildPartialProgramName(ProgramName, NameHash, Variant);
 	BuildPartialProgramExportName(ExportName, NameHash);
 
 	// Build the collection's state subobjects in declaration order.
@@ -326,7 +328,7 @@ static bool CreatePartialProgramStateObject(
 		// If an input layout is provided, bake it in. Otherwise late-link it (deferred to PSO creation).
 		// Mesh shaders have no input assembler; only VS collections late-link input layout.
 		PreRasterFields.LateLinkInputLayoutSubobject = !bIsMeshShader;
-		PreRasterFields.ExcludePS = false;
+		ApplyPreRasterPartialProgramVariant(PreRasterFields, Variant);
 		Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_PRERASTERIZATION_SHADERS_PARTIAL_PROGRAM_FIELDS, &PreRasterFields };
 	}
 	else // PIXEL_SHADER
@@ -391,13 +393,13 @@ static bool CreatePartialProgramStateObject(
 
 		const uint64 StartCycles = FPlatformTime::Cycles64();
 		const HRESULT HR = Device9->CreateStateObject(&SODesc, IID_PPV_ARGS(StateObject.GetInitReference()));
-		RecordPartialProgramCollection(ProgramName, ShaderName, Frequency, HR, FPlatformTime::Cycles64() - StartCycles);
+		RecordPartialProgramCollection(ProgramName, ShaderName, Frequency, Variant, HR, FPlatformTime::Cycles64() - StartCycles);
 		if (FAILED(HR))
 		{
 			UE_LOGF(LogD3D12RHI, Warning,
 					"CreatePartialProgramStateObject failed for '%ls' (hr=0x%08X) -- PSOs using this shader will use the classic path",
 					ProgramName, (uint32)HR);
-			return false;
+			return nullptr;
 		}
 
 #if !UE_BUILD_SHIPPING
@@ -405,11 +407,7 @@ static bool CreatePartialProgramStateObject(
 #endif
 	}
 
-	// PartialStateObject is written before the shader is returned to callers.
-	Shader.PartialStateObject = MoveTemp(StateObject);
-	Shader.PartialRootSignature = InRootSignature;
-
-	return true;
+	return StateObject;
 }
 
 // A collection is only linked into PSOs whose root signature matches, so pick the static root
@@ -424,6 +422,41 @@ static const FD3D12RootSignature* GetPartialProgramRootSignature(const FD3D12Ada
 	return Adapter.GetStaticGraphicsRootSignature();
 }
 
+// Creates the collections of every partial program variant in PipelineUsage. Called before the shader is returned
+// to callers, so the collections need no synchronization. OutVariants receives the non-default variants and may only
+// be null for frequencies without variant flags.
+static void CreatePartialProgramStateObjects(
+	FD3D12ShaderData& Shader,
+	const TCHAR* ShaderName,
+	EShaderFrequency Frequency,
+	EShaderPipelineUsageFlags PipelineUsage,
+	const FString& EntryPointName,
+	FD3D12Adapter& Adapter,
+	TArray<TPair<EShaderPipelineUsageFlags, TRefCountPtr<ID3D12StateObject>>>* OutVariants)
+{
+	const FD3D12RootSignature* RootSig = GetPartialProgramRootSignature(Adapter, Shader);
+	if (!RootSig)
+	{
+		return;
+	}
+
+	// All variants use the same root signature.
+	ForEachPartialProgramVariant(Frequency, PipelineUsage, [&](EShaderPipelineUsageFlags Variant)
+	{
+		TRefCountPtr<ID3D12StateObject> StateObject = CreatePartialProgramStateObject(Shader, ShaderName, Frequency, Variant, EntryPointName, Adapter, RootSig);
+		if (Variant == EShaderPipelineUsageFlags::None)
+		{
+			Shader.PartialStateObject = MoveTemp(StateObject);
+		}
+		else if (StateObject)
+		{
+			check(OutVariants);
+			OutVariants->Emplace(Variant, MoveTemp(StateObject));
+		}
+	});
+	Shader.PartialRootSignature = RootSig;
+}
+
 #endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
 
 FVertexShaderRHIRef FD3D12DynamicRHI::RHICreateVertexShader(const FRHICreateShaderDesc& CreateShaderDesc)
@@ -432,13 +465,7 @@ FVertexShaderRHIRef FD3D12DynamicRHI::RHICreateVertexShader(const FRHICreateShad
 #if D3D12_SUPPORTS_PARTIAL_PROGRAMS
 	if (Shader && GRHISupportsPartialPrograms)
 	{
-		// Create the collection after shader loading with the static root signature.
-		FD3D12Adapter& Adapter = GetAdapter();
-		const FD3D12RootSignature* RootSig = GetPartialProgramRootSignature(Adapter, *Shader);
-		if (RootSig)
-		{
-			CreatePartialProgramStateObject(*Shader, Shader->GetShaderName(), SF_Vertex, Shader->EntryPoint, Adapter, RootSig);
-		}
+		CreatePartialProgramStateObjects(*Shader, Shader->GetShaderName(), SF_Vertex, CreateShaderDesc.PipelineUsage, Shader->EntryPoint, GetAdapter(), &Shader->PartialStateObjectVariants);
 	}
 #endif
 	return Shader;
@@ -463,17 +490,7 @@ FPixelShaderRHIRef FD3D12DynamicRHI::RHICreatePixelShader(const FRHICreateShader
 #if D3D12_SUPPORTS_PARTIAL_PROGRAMS
 	if (Shader && GRHISupportsPartialPrograms)
 	{
-		FD3D12Adapter& Adapter = GetAdapter();
-		const FD3D12RootSignature* RootSig = GetPartialProgramRootSignature(Adapter, *Shader);
-		if (RootSig)
-		{
-			CreatePartialProgramStateObject(*Shader,
-				Shader->GetShaderName(),
-				(EShaderFrequency)FD3D12PixelShader::StaticFrequency,
-				Shader->EntryPoint,
-				Adapter,
-				RootSig);
-		}
+		CreatePartialProgramStateObjects(*Shader, Shader->GetShaderName(), SF_Pixel, CreateShaderDesc.PipelineUsage, Shader->EntryPoint, GetAdapter(), nullptr);
 	}
 #endif
 	return Shader;

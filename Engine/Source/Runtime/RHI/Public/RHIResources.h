@@ -798,21 +798,25 @@ struct FRHICreateShaderDesc
 	TSharedPtr<void> CodeOwner;
 	// Optional pointer to the shader library this shader is being created from
 	class FRHIShaderLibrary* Library;
+	// Pipeline usage recorded for this shader at cook time; None when unknown or unused.
+	EShaderPipelineUsageFlags PipelineUsage = EShaderPipelineUsageFlags::None;
 
-	FRHICreateShaderDesc(TConstArrayView<uint8> InCode, class FRHIShaderLibrary* InLibrary = nullptr)
+	FRHICreateShaderDesc(TConstArrayView<uint8> InCode, class FRHIShaderLibrary* InLibrary = nullptr, EShaderPipelineUsageFlags InPipelineUsage = EShaderPipelineUsageFlags::None)
 	: Code(InCode)
 	, Library(InLibrary)
+	, PipelineUsage(InPipelineUsage)
 	{
 	}
 
 	template<typename DeleterType, typename = std::enable_if_t<!std::is_pointer_v<std::decay_t<DeleterType>>>>
-	FRHICreateShaderDesc(TConstArrayView<uint8> InCode, DeleterType&& InDeleter, class FRHIShaderLibrary* InLibrary = nullptr)
+	FRHICreateShaderDesc(TConstArrayView<uint8> InCode, DeleterType&& InDeleter, class FRHIShaderLibrary* InLibrary = nullptr, EShaderPipelineUsageFlags InPipelineUsage = EShaderPipelineUsageFlags::None)
 	 : Code(InCode)
 	// Giving the view data here serve two purposes:
 	// - Hints on the intent that this ownership correspond to the data behind the View
 	// - Make the Owner valid to differentiate between data that stay valid as long as we keep a reference to it versus temporary data
 	 , CodeOwner(MakeShareable((void*)InCode.GetData(), Forward<DeleterType>(InDeleter)))
 	 , Library(InLibrary)
+	 , PipelineUsage(InPipelineUsage)
 	{
 	}
 };

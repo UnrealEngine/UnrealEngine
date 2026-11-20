@@ -80,6 +80,7 @@ static FIoHash ComputePSODescHash(const FSODBEntry& Entry)
 		// The export and program names are part of the state-object description, so they change
 		// the compiled output just like the DXIL does.
 		UpdatePOD(Hasher, static_cast<uint8>(Entry.PartialProgramType));
+		UpdatePOD(Hasher, static_cast<uint8>(Entry.PartialProgramVariant));
 		UpdateLenString(Hasher, Entry.PartialExportName);
 		UpdateLenString(Hasher, Entry.PartialProgramName);
 	}

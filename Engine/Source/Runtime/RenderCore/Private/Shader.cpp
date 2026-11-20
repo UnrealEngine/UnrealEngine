@@ -1833,6 +1833,13 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 	// Key should be kept as short as possible while being somewhat human readable for debugging
 
 	{
+		// Version of the FShaderMapResourceCode serialization. Every shader map type (material, global, Niagara,
+		// compute kernel, ...) appends this key to its DDC key, so bumping it invalidates all cached shader maps.
+		KeyGen.AppendSeparator();
+		KeyGen.Append(TEXT("SMRC2"));
+	}
+
+	{
 		static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("Compat.UseDXT5NormalMaps"));
 		KeyGen.AppendSeparator();
 		KeyGen.Append((CVar && CVar->GetValueOnAnyThread() != 0) ? TEXT("DXTN") : TEXT("BC5N"));

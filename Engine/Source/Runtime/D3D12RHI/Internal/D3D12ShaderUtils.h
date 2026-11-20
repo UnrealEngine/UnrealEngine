@@ -80,12 +80,123 @@ inline uint64 GetPartialProgramNameHash(const void* Bytecode, SIZE_T BytecodeSiz
 	return NameHash;
 }
 
-/** Partial program name: PP_<name hash>. */
-template <uint32 NameCapacity>
-inline void BuildPartialProgramName(wchar_t (&OutName)[NameCapacity], uint64 NameHash)
+/**
+ * Partial program variants. Each partial program is built for a variant: a subset of the shader's
+ * EShaderPipelineUsageFlags that changes code generation. None is the default program; every other
+ * variant is a separate program. Runtime collections and offline ASD compiles enumerate and build the
+ * variants with these helpers so both produce the same programs.
+ */
+
+/** Pipeline usage flags that select a partial program variant for a shader frequency. */
+inline EShaderPipelineUsageFlags GetPartialProgramVariantFlags(EShaderFrequency Frequency)
 {
-	static_assert(NameCapacity >= 20, "Partial program name buffer is too small");
-	FCStringWide::Sprintf(OutName, L"PP_%016llX", NameHash);
+	// Every supported flag currently changes partial program code generation.
+	return GetSupportedShaderPipelineUsageFlags(Frequency);
+}
+
+/** Whether Variant is a valid partial program variant for Frequency. */
+inline bool IsValidPartialProgramVariant(EShaderFrequency Frequency, EShaderPipelineUsageFlags Variant)
+{
+	return !EnumHasAnyFlags(Variant, ~GetPartialProgramVariantFlags(Frequency));
+}
+
+/**
+ * Calls Visitor(EShaderPipelineUsageFlags Variant) for the default variant (None) and for every non-empty
+ * subset of the variant flags in PipelineUsage.
+ */
+template <typename VisitorType>
+inline void ForEachPartialProgramVariant(EShaderFrequency Frequency, EShaderPipelineUsageFlags PipelineUsage, VisitorType&& Visitor)
+{
+	const uint8 VariantMask = static_cast<uint8>(PipelineUsage & GetPartialProgramVariantFlags(Frequency));
+	Visitor(EShaderPipelineUsageFlags::None);
+	for (uint8 Subset = VariantMask; Subset != 0; Subset = static_cast<uint8>((Subset - 1) & VariantMask))
+	{
+		Visitor(static_cast<EShaderPipelineUsageFlags>(Subset));
+	}
+}
+
+/** Pre-rasterization partial program variant a PSO links. */
+inline EShaderPipelineUsageFlags GetPreRasterPartialProgramVariant(bool bHasPixelShader)
+{
+	return bHasPixelShader ? EShaderPipelineUsageFlags::None : EShaderPipelineUsageFlags::SupportsNullPixelShader;
+}
+
+/**
+ * Applies the code-generation fields of a pre-rasterization variant.
+ * FieldsType is D3D12_PRERASTERIZATION_SHADERS_PARTIAL_PROGRAM_FIELDS_DESC; a template so this header does not
+ * require an SDK with partial programs.
+ */
+template <typename FieldsType>
+inline void ApplyPreRasterPartialProgramVariant(FieldsType& Fields, EShaderPipelineUsageFlags Variant)
+{
+	Fields.ExcludePS = EnumHasAnyFlags(Variant, EShaderPipelineUsageFlags::SupportsNullPixelShader);
+}
+
+/** Inverse of ApplyPreRasterPartialProgramVariant. */
+template <typename FieldsType>
+inline EShaderPipelineUsageFlags GetPartialProgramVariantFromPreRasterFields(const FieldsType& Fields)
+{
+	return Fields.ExcludePS ? EShaderPipelineUsageFlags::SupportsNullPixelShader : EShaderPipelineUsageFlags::None;
+}
+
+/** Name tag of a single variant flag, used in partial program names and diagnostics. */
+inline const TCHAR* GetPartialProgramVariantFlagTag(EShaderPipelineUsageFlags Flag)
+{
+	switch (Flag)
+	{
+	case EShaderPipelineUsageFlags::SupportsNullPixelShader:
+		return TEXT("ExcludePS");
+	default:
+		checkNoEntry();
+		return TEXT("");
+	}
+}
+
+/** Sum of the lengths of all GetPartialProgramVariantFlagTag tags; bounds the tag of any variant. */
+inline constexpr uint32 PartialProgramVariantTagMaxLength = 9;
+
+/** Calls Visitor(const TCHAR* FlagTag) for each flag in Variant, lowest bit first. */
+template <typename VisitorType>
+inline void ForEachPartialProgramVariantFlagTag(EShaderPipelineUsageFlags Variant, VisitorType&& Visitor)
+{
+	for (uint8 Bits = static_cast<uint8>(Variant); Bits != 0; Bits = static_cast<uint8>(Bits & (Bits - 1)))
+	{
+		const uint8 LowestBit = static_cast<uint8>(Bits & (0u - Bits));
+		Visitor(GetPartialProgramVariantFlagTag(static_cast<EShaderPipelineUsageFlags>(LowestBit)));
+	}
+}
+
+/** Concatenated tags of the flags in Variant; empty for the default variant. For diagnostics. */
+inline FString GetPartialProgramVariantTag(EShaderPipelineUsageFlags Variant)
+{
+	FString Tag;
+	ForEachPartialProgramVariantFlagTag(Variant, [&Tag](const TCHAR* FlagTag)
+	{
+		Tag += FlagTag;
+	});
+	return Tag;
+}
+
+/**
+ * Partial program name: PP<variant tag>_<name hash>, e.g. PP_<name hash> for the default variant and
+ * PPExcludePS_<name hash> for SupportsNullPixelShader. Each variant is a separate program, so it needs its own name.
+ */
+template <uint32 NameCapacity>
+inline void BuildPartialProgramName(wchar_t (&OutName)[NameCapacity], uint64 NameHash, EShaderPipelineUsageFlags Variant)
+{
+	// "PP" + tag + "_" + 16 hex digits + terminator. Built in place: this runs on the PSO creation path.
+	static_assert(NameCapacity >= 2 + PartialProgramVariantTagMaxLength + 1 + 16 + 1, "Partial program name buffer is too small");
+	uint32 Length = 0;
+	OutName[Length++] = L'P';
+	OutName[Length++] = L'P';
+	ForEachPartialProgramVariantFlagTag(Variant, [&OutName, &Length](const TCHAR* FlagTag)
+	{
+		for (; *FlagTag; ++FlagTag)
+		{
+			OutName[Length++] = *FlagTag;
+		}
+	});
+	FCStringWide::Sprintf(OutName + Length, L"_%016llX", NameHash);
 }
 
 /**

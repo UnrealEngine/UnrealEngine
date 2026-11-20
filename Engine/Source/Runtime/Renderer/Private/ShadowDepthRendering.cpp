@@ -483,7 +483,7 @@ public:
 			&& !Parameters.VertexFactoryType->SupportsNaniteRendering();
 	}
 
-	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	static void ModifyCompilationEnvironment(const FMeshMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FShadowDepthVS::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
@@ -515,6 +515,15 @@ public:
 		{
 			// TODO: This is possibly harmful for other shadow depth modes in the combined case
 			OutEnvironment.CompilerFlags.Add(CFLAG_VertexUseAutoCulling);
+		}
+
+		// Tag permutations GetShadowDepthPassShaders may bind without a pixel shader. In the shadow pass
+		// FMaterial::WritesEveryPixel does not depend on the vertex factory, so bWritesEveryPixelShadowPass is exact.
+		if (Parameters.VertexFactoryType->SupportsNullPixelShader()
+			&& Parameters.MaterialParameters.bWritesEveryPixelShadowPass
+			&& EnumHasAnyFlags(Types, ~GetShadowDepthTypesThatRequirePS()))
+		{
+			OutEnvironment.AddPipelineUsage(EShaderPipelineUsageFlags::SupportsNullPixelShader);
 		}
 	}
 

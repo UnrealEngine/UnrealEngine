@@ -685,9 +685,15 @@ public:
 
 	RENDERCORE_API uint32 GetSizeBytes() const;
 
-	RENDERCORE_API void AddShaderCompilerOutput(const FShaderCompilerOutput& Output, const FShaderCompileJobKey& Key, FString DebugInfo = FString());
+	/** PipelineUsage is ORed into the existing flags when the same code was already added (see FShaderCompilerInput::GetPipelineUsage). */
+	RENDERCORE_API void AddShaderCompilerOutput(const FShaderCompilerOutput& Output, const FShaderCompileJobKey& Key, FString DebugInfo = FString(), EShaderPipelineUsageFlags PipelineUsage = EShaderPipelineUsageFlags::None);
 
 	int32 FindShaderIndex(const FShaderHash& InHash) const;
+
+	EShaderPipelineUsageFlags GetShaderPipelineUsage(int32 ShaderIndex) const
+	{
+		return ShaderCodeResources[ShaderIndex].GetPipelineUsage();
+	}
 
 #if WITH_EDITORONLY_DATA
 

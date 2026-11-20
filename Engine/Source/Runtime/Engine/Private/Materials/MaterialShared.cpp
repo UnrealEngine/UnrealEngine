@@ -6889,6 +6889,7 @@ void FMaterialShaderParameters::InitializeShaderLayoutParamsFromMaterial(const F
 	const bool bVFTypeSupportsNullPixelShader = !InMaterial->IsUsedWithInstancedStaticMeshes();
 	bWritesEveryPixel = InMaterial->WritesEveryPixel(/*bShadowPass*/false, bVFTypeSupportsNullPixelShader, false);
 	bWritesEveryPixelShadowPass = InMaterial->WritesEveryPixel(/*bShadowPass*/true, bVFTypeSupportsNullPixelShader, false);
+	bWritesEveryPixelForNullPixelShaderVF = InMaterial->WritesEveryPixel(/*bShadowPass*/false, /*bVFTypeSupportsNullPixelShader*/true, false);
 
 	bLayoutParamsFromCompOutput = false;
 }
@@ -6912,6 +6913,7 @@ void FMaterialShaderParameters::InitializeShaderLayoutParamsFromCompOutput(const
 
 	bWritesEveryPixel = InMaterial->WritesEveryPixel(/*bShadowPass*/false, bVFTypeSupportsNullPixelShader, bOpacityMaskIsOpaque);
 	bWritesEveryPixelShadowPass = InMaterial->WritesEveryPixel(/*bShadowPass*/true, bVFTypeSupportsNullPixelShader, bOpacityMaskIsOpaque);
+	bWritesEveryPixelForNullPixelShaderVF = InMaterial->WritesEveryPixel(/*bShadowPass*/false, /*bVFTypeSupportsNullPixelShader*/true, bOpacityMaskIsOpaque);
 
 	bLayoutParamsFromCompOutput = true;
 }
@@ -8085,6 +8087,7 @@ FString DescribeShaderParameterDifferences(
 	COMPARE_BOOL(bShouldCastDynamicShadows);
 	COMPARE_BOOL(bWritesEveryPixel);
 	COMPARE_BOOL(bWritesEveryPixelShadowPass);
+	COMPARE_BOOL(bWritesEveryPixelForNullPixelShaderVF);
 
 	// --- Property connected flags ---
 	COMPARE_BOOL(bHasDiffuseAlbedoConnected);

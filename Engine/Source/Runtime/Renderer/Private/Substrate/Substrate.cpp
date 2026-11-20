@@ -1248,6 +1248,7 @@ void FSubstrateTilePassVS::ModifyCompilationEnvironment(const FGlobalShaderPermu
 {
 	FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 	OutEnvironment.SetDefine(TEXT("SHADER_TILE_VS"), 1);
+	OutEnvironment.AddPipelineUsage(EShaderPipelineUsageFlags::SupportsNullPixelShader);
 }
 
 class FSubstrateMaterialStencilTaggingPassPS : public FGlobalShader

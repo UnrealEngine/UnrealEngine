@@ -852,6 +852,15 @@ static bool ReadStateObjectDesc(
 			}
 			break;
 		}
+		case D3D12_STATE_SUBOBJECT_TYPE_PRERASTERIZATION_SHADERS_PARTIAL_PROGRAM_FIELDS:
+		{
+			const D3D12_PRERASTERIZATION_SHADERS_PARTIAL_PROGRAM_FIELDS_DESC* Fields = static_cast<const D3D12_PRERASTERIZATION_SHADERS_PARTIAL_PROGRAM_FIELDS_DESC*>(Subobject.pDesc);
+			if (Fields && Entry.PartialProgramType == ESODBPartialProgramType::Vertex)
+			{
+				Entry.PartialProgramVariant |= GetPartialProgramVariantFromPreRasterFields(*Fields);
+			}
+			break;
+		}
 		default:
 			break;
 		}

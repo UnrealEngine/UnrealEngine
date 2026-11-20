@@ -121,13 +121,19 @@ struct FD3D12ShaderData
 	bool InitCommon(TArrayView<const uint8> InCode);
 
 #if D3D12_SUPPORTS_PARTIAL_PROGRAMS
-	// Partial Graphics Program state object (COLLECTION) created at shader load time.
+	// Returns the partial program collection of the default variant, or null when it was not created.
+	ID3D12StateObject* GetPartialStateObject() const
+	{
+		return PartialStateObject.GetReference();
+	}
+
+	// Partial Graphics Program state object (COLLECTION) for the default variant, created at shader load time.
 	// Currently populated only for vertex and pixel shaders; mesh partials are disabled.
 	TRefCountPtr<ID3D12StateObject> PartialStateObject;
 
-	// Root signature baked into PartialStateObject. The generic program that links these
-	// collections adds no root signature of its own, so a PSO may only take the partial path
-	// when it binds this same signature -- see GetLowLevelGraphicsPipelineStateDesc().
+	// Root signature baked into all partial program collections of this shader. The
+	// generic program that links these collections adds no root signature of its own, so a PSO may only take
+	// the partial path when it binds this same signature -- see GetLowLevelGraphicsPipelineStateDesc().
 	const FD3D12RootSignature* PartialRootSignature = nullptr;
 #endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
 
@@ -140,7 +146,31 @@ public:
 	enum { StaticFrequency = SF_Vertex };
 
 #if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+	using FD3D12ShaderData::GetPartialStateObject;
+
+	// Returns the partial program collection of a variant (see ForEachPartialProgramVariant), or null when the
+	// variant was not created.
+	ID3D12StateObject* GetPartialStateObject(EShaderPipelineUsageFlags Variant) const
+	{
+		if (Variant == EShaderPipelineUsageFlags::None)
+		{
+			return GetPartialStateObject();
+		}
+		for (const TPair<EShaderPipelineUsageFlags, TRefCountPtr<ID3D12StateObject>>& Pair : PartialStateObjectVariants)
+		{
+			if (Pair.Key == Variant)
+			{
+				return Pair.Value.GetReference();
+			}
+		}
+		return nullptr;
+	}
+
 	FString EntryPoint;
+
+	// Collections of the non-default variants, created for the variant flags in the shader's pipeline usage (e.g.
+	// ExcludePS for SupportsNullPixelShader). Only vertex shaders have variants (GetSupportedShaderPipelineUsageFlags).
+	TArray<TPair<EShaderPipelineUsageFlags, TRefCountPtr<ID3D12StateObject>>> PartialStateObjectVariants;
 #endif
 };
 

@@ -1298,6 +1298,7 @@ void FShaderCompilerEnvironment::Merge(const FShaderCompilerEnvironment& Other)
 	check(Other.IncludeVirtualPathToSharedContentsMap.Num() == 0);
 
 	CompilerFlags.Append(Other.CompilerFlags);
+	EnumAddFlags(PipelineUsage, Other.PipelineUsage);
 	ResourceTableMap.Append(Other.ResourceTableMap);
 	{
 		// Append, but don't overwrite the value of existing elements, to preserve MemberNameBuffer which is pointed to by ResourceTableMap entries
@@ -1679,6 +1680,26 @@ FSharedBuffer FSharedShaderCompilerEnvironment::GetSerializedCompilationDependen
 		SerializedCompilationDependencies = MakeSharedBufferFromArray(MoveTemp(Bytes));
 	}
 	return SerializedCompilationDependencies;
+}
+
+EShaderPipelineUsageFlags FShaderCompilerInput::GetPipelineUsage() const
+{
+	// Only PC SM6 RHIs consume the flags (partial programs). Other platforms keep none, so their shader maps and
+	// libraries do not carry the per-shader usage table.
+	const EShaderPlatform Platform = Target.GetPlatform();
+	if (!IsPCPlatform(Platform) || !IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM6))
+	{
+		return EShaderPipelineUsageFlags::None;
+	}
+
+	// The shared environment is only merged on the compile side, so check both.
+	EShaderPipelineUsageFlags PipelineUsage = Environment.PipelineUsage;
+	if (SharedEnvironment)
+	{
+		EnumAddFlags(PipelineUsage, SharedEnvironment->PipelineUsage);
+	}
+
+	return PipelineUsage & GetSupportedShaderPipelineUsageFlags(static_cast<EShaderFrequency>(Target.GetFrequency()));
 }
 
 void FShaderCompilerOutput::GenerateOutputHash()

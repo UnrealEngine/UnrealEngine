@@ -13,6 +13,7 @@
 #include "MeshPassProcessor.h"
 #include "RenderGraphDefinitions.h"
 #include "RenderUtils.h"
+#include "ShaderCompilerCore.h"
 
 class FPrimitiveSceneProxy;
 class FScene;
@@ -100,7 +101,7 @@ public:
 			&& !Parameters.VertexFactoryType->SupportsNaniteRendering();
 	}
 
-	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	static void ModifyCompilationEnvironment(const FMeshMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FMeshMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
@@ -108,6 +109,35 @@ public:
 		{
 			OutEnvironment.SetCompileArgument(TEXT("USING_VARIABLE_RATE_SHADING"), true);
 		}
+
+		// Tag permutations GetDepthPassShaders may bind without a pixel shader. Must not under-tag: an untagged
+		// shader has no ExcludePS partial program. Pixel depth offset is not checked because the compile parameter
+		// can come from the material graph instead of the compilation output used at runtime.
+		if (ShouldTagSupportsNullPixelShader(Parameters))
+		{
+			OutEnvironment.AddPipelineUsage(EShaderPipelineUsageFlags::SupportsNullPixelShader);
+		}
+	}
+
+	static bool ShouldTagSupportsNullPixelShader(const FMeshMaterialShaderPermutationParameters& Parameters)
+	{
+		if (bUsePositionOnlyStream)
+		{
+			return true;
+		}
+
+		const FMaterialShaderParameters& MaterialParameters = Parameters.MaterialParameters;
+		if (MaterialParameters.bIsTranslucencyWritingCustomDepth)
+		{
+			return false;
+		}
+
+		// Applies the vertex factory term of FMaterial::WritesEveryPixel for the vertex factory compiled here, which
+		// only matters for stencil dithered LOD.
+		const bool bVertexFactoryNeedsPixelShader = !Parameters.VertexFactoryType->SupportsNullPixelShader()
+			&& IsStencilForLODDitherEnabled(Parameters.Platform)
+			&& MaterialParameters.bIsDitheredLODTransition;
+		return MaterialParameters.bWritesEveryPixelForNullPixelShaderVF && !bVertexFactoryNeedsPixelShader;
 	}
 
 	void GetShaderBindings(

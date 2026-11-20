@@ -1120,10 +1120,13 @@ static const TCHAR* GetPartialProgramFallbackName(EPartialProgramFallback Reason
 
 struct FPartialProgramStats
 {
-	std::atomic<uint32> CollectionsCreated[2] = {};	// pre-raster, pixel
+	std::atomic<uint32> PreRasterCollectionsCreated = 0;
+	std::atomic<uint32> PreRasterExcludePSCollectionsCreated = 0;
+	std::atomic<uint32> PixelCollectionsCreated = 0;
 	std::atomic<uint32> CollectionsFailed = 0;
 	std::atomic<uint64> CollectionCycles = 0;
 	std::atomic<uint32> GenericProgramsCreated = 0;
+	std::atomic<uint32> GenericProgramsWithoutPixelShader = 0;
 	std::atomic<uint32> GenericProgramsFailed = 0;
 	std::atomic<uint64> GenericProgramCycles = 0;
 	std::atomic<uint32> Fallbacks[(uint32)EPartialProgramFallback::Num] = {};
@@ -1140,17 +1143,18 @@ static constexpr uint32 PartialProgramStatsSummaryInterval = 256;
 static void LogPartialProgramStats()
 {
 	const FPartialProgramStats& Stats = GPartialProgramStats;
-	const uint32 PreRasterCollections = Stats.CollectionsCreated[0].load();
-	const uint32 PixelCollections = Stats.CollectionsCreated[1].load();
+	const uint32 PreRasterCollections = Stats.PreRasterCollectionsCreated.load();
+	const uint32 PreRasterExcludePSCollections = Stats.PreRasterExcludePSCollectionsCreated.load();
+	const uint32 PixelCollections = Stats.PixelCollectionsCreated.load();
 	const uint32 GenericPrograms = Stats.GenericProgramsCreated.load();
 
 	UE_LOGF(LogD3D12PipelineCreation, Log,
-		"Stats: state objects %u = collections %u (pre-raster %u, pixel %u, failed %u, %.1f ms) + generic programs %u (failed %u, %.1f ms)",
+		"Stats: state objects %u = collections %u (pre-raster %u, pre-raster ExcludePS %u, pixel %u, failed %u, %.1f ms) + generic programs %u (without PS %u, failed %u, %.1f ms)",
 		Stats.StateObjectsCreated.load(),
-		PreRasterCollections + PixelCollections + Stats.CollectionsFailed.load(),
-		PreRasterCollections, PixelCollections, Stats.CollectionsFailed.load(),
+		PreRasterCollections + PreRasterExcludePSCollections + PixelCollections + Stats.CollectionsFailed.load(),
+		PreRasterCollections, PreRasterExcludePSCollections, PixelCollections, Stats.CollectionsFailed.load(),
 		FPlatformTime::ToMilliseconds64(Stats.CollectionCycles.load()),
-		GenericPrograms + Stats.GenericProgramsFailed.load(), Stats.GenericProgramsFailed.load(),
+		GenericPrograms + Stats.GenericProgramsFailed.load(), Stats.GenericProgramsWithoutPixelShader.load(), Stats.GenericProgramsFailed.load(),
 		FPlatformTime::ToMilliseconds64(Stats.GenericProgramCycles.load()));
 	UE_LOGF(LogD3D12PipelineCreation, Log,
 		"Stats: pixel partial programs skipped for unsupported input semantics %u",
@@ -1183,12 +1187,23 @@ static void CountPartialProgramStateObject()
 }
 #endif // D3D12_PARTIAL_PROGRAM_STATS
 
-void RecordPartialProgramCollection(const wchar_t* ProgramName, const TCHAR* ShaderName, EShaderFrequency Frequency, HRESULT Result, uint64 DurationCycles)
+void RecordPartialProgramCollection(const wchar_t* ProgramName, const TCHAR* ShaderName, EShaderFrequency Frequency, EShaderPipelineUsageFlags Variant, HRESULT Result, uint64 DurationCycles)
 {
 #if D3D12_PARTIAL_PROGRAM_STATS
 	if (SUCCEEDED(Result))
 	{
-		GPartialProgramStats.CollectionsCreated[Frequency == SF_Pixel ? 1 : 0].fetch_add(1);
+		if (Frequency == SF_Pixel)
+		{
+			GPartialProgramStats.PixelCollectionsCreated.fetch_add(1);
+		}
+		else if (EnumHasAnyFlags(Variant, EShaderPipelineUsageFlags::SupportsNullPixelShader))
+		{
+			GPartialProgramStats.PreRasterExcludePSCollectionsCreated.fetch_add(1);
+		}
+		else
+		{
+			GPartialProgramStats.PreRasterCollectionsCreated.fetch_add(1);
+		}
 	}
 	else
 	{
@@ -1203,12 +1218,16 @@ void RecordPartialProgramCollection(const wchar_t* ProgramName, const TCHAR* Sha
 #endif
 }
 
-static void RecordGenericProgram(const wchar_t* ProgramName, HRESULT Result, uint64 DurationCycles)
+static void RecordGenericProgram(const wchar_t* ProgramName, bool bHasPixelShader, HRESULT Result, uint64 DurationCycles)
 {
 #if D3D12_PARTIAL_PROGRAM_STATS
 	if (SUCCEEDED(Result))
 	{
 		GPartialProgramStats.GenericProgramsCreated.fetch_add(1);
+		if (!bHasPixelShader)
+		{
+			GPartialProgramStats.GenericProgramsWithoutPixelShader.fetch_add(1);
+		}
 	}
 	else
 	{
@@ -1298,22 +1317,22 @@ static bool CanUsePartialProgramPath(const GraphicsPipelineCreationArgs_POD* Cre
 		return false;
 	}
 
-	// Pixel shader must be present. Depth-only / shadow PSOs with no PS use ExcludePS=TRUE
-	// in the pre-raster partial program, which requires a separate pre-raster collection
-	// built with ExcludePS=TRUE. That path is not yet implemented -- fall back for now.
-	if (Desc.Desc.PS.BytecodeLength == 0)
+	// Collections are created after shader loading. If one is unavailable, use the classic PSO path
+	// rather than creating a partial lazily during PSO creation.
+	const bool bHasPixelShader = (Desc.Desc.PS.BytecodeLength > 0);
+	if (!bHasPixelShader && !Desc.PreRasterPartial)
 	{
+		// Only vertex shaders tagged SupportsNullPixelShader get an ExcludePS collection, so the vertex
+		// shader is untagged or its ExcludePS collection could not be created.
 		OutReason = EPartialProgramFallback::NoPixelShader;
 		return false;
 	}
 
-	// Collections are created after shader loading. If either is unavailable, use the
-	// classic PSO path rather than creating a partial lazily during PSO creation. No collection
-	// is created for pixel shaders reading unsupported input semantics; any other missing
-	// collection means creation failed or the root signature did not match. Both pointers are
-	// cleared when either is missing, so the reason comes from the PS features.
-	if (!Desc.PreRasterPartial || !Desc.PSPartial)
+	if (bHasPixelShader && (!Desc.PreRasterPartial || !Desc.PSPartial))
 	{
+		// No collection is created for pixel shaders reading unsupported input semantics; any other
+		// missing collection means creation failed or the root signature did not match. Both pointers
+		// are cleared when either is missing, so the reason comes from the PS features.
 		OutReason = EnumHasAnyFlags(Desc.PSFeatures, FShaderCodeFeatures::PartialProgramUnsupportedInputSemantics)
 			? EPartialProgramFallback::UnsupportedInputs
 			: EPartialProgramFallback::MissingCollection;
@@ -1391,7 +1410,8 @@ static bool CanUsePartialProgramPath(const GraphicsPipelineCreationArgs_POD* Cre
 	return true;
 }
 
-// Creates an EXECUTABLE state object by linking the pre-raster and pixel shader collections.
+// Creates an EXECUTABLE state object by linking the pre-raster and pixel shader collections, or
+// only the ExcludePS pre-raster collection when no pixel shader is bound.
 bool FD3D12PipelineState::CreateGenericPipelineStateWrapper(
 	FD3D12Adapter* Adapter,
 	const GraphicsPipelineCreationArgs_POD* CreationArgs)
@@ -1401,13 +1421,18 @@ bool FD3D12PipelineState::CreateGenericPipelineStateWrapper(
 	const FD3D12LowLevelGraphicsPipelineStateDesc& Desc = CreationArgs->Desc;
 	const FD3D12_GRAPHICS_PIPELINE_STATE_DESC& PSODesc = Desc.Desc;
 
+	// Same check as CanUsePartialProgramPath, which guarantees PSPartial is set when a pixel shader is bound.
+	const bool bHasPixelShader = (PSODesc.PS.BytecodeLength > 0);
+	check(!bHasPixelShader || Desc.PSPartial);
+
 	// Derive program names from bytecode hashes (Hash[0] is the partial program name hash).
 	const ShaderBytecodeHash& PreRasterHash = Desc.UsesMeshShaders() ? Desc.MSHash : Desc.VSHash;
+	const uint64 PSNameHash = bHasPixelShader ? Desc.PSHash.Hash[0] : 0;
 	wchar_t PreRasterName[32], PSName[32], ProgramName[72];
-	BuildPartialProgramName(PreRasterName, PreRasterHash.Hash[0]);
-	BuildPartialProgramName(PSName, Desc.PSHash.Hash[0]);
+	BuildPartialProgramName(PreRasterName, PreRasterHash.Hash[0], GetPreRasterPartialProgramVariant(bHasPixelShader));
+	BuildPartialProgramName(PSName, PSNameHash, EShaderPipelineUsageFlags::None);
 	FCStringWide::Sprintf(ProgramName, L"GP_%016llX_%016llX",
-		PreRasterHash.Hash[0], Desc.PSHash.Hash[0]);
+		PreRasterHash.Hash[0], PSNameHash);
 
 	// Two collections plus variable state and the generic program.
 	static constexpr uint32 MaxSubobjects = 12;
@@ -1422,9 +1447,12 @@ bool FD3D12PipelineState::CreateGenericPipelineStateWrapper(
 
 	// ---- PS partial collection ----
 	D3D12_EXISTING_COLLECTION_DESC PSCollectionDesc = {};
-	PSCollectionDesc.pExistingCollection = Desc.PSPartial;
-	PSCollectionDesc.NumExports = 0;
-	Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_EXISTING_COLLECTION, &PSCollectionDesc };
+	if (bHasPixelShader)
+	{
+		PSCollectionDesc.pExistingCollection = Desc.PSPartial;
+		PSCollectionDesc.NumExports = 0;
+		Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_EXISTING_COLLECTION, &PSCollectionDesc };
+	}
 
 	// ---- Variable state on the generic program ----
 	// Each subobject is added to the top-level Subobjects array (so the state object contains
@@ -1507,7 +1535,7 @@ bool FD3D12PipelineState::CreateGenericPipelineStateWrapper(
 	const wchar_t* Exports[] = { PreRasterName, PSName };
 	D3D12_GENERIC_PROGRAM_DESC GenericProgram = {};
 	GenericProgram.ProgramName   = ProgramName;
-	GenericProgram.NumExports    = 2;
+	GenericProgram.NumExports    = bHasPixelShader ? 2 : 1;
 	GenericProgram.pExports      = Exports;
 	GenericProgram.NumSubobjects = NumGenericSubobjects;
 	GenericProgram.ppSubobjects  = GenericSubobjectPtrs;
@@ -1529,7 +1557,7 @@ bool FD3D12PipelineState::CreateGenericPipelineStateWrapper(
 
 		const uint64 StartCycles = FPlatformTime::Cycles64();
 		const HRESULT HR = Device9->CreateStateObject(&SODesc, IID_PPV_ARGS(NewStateObject.GetInitReference()));
-		RecordGenericProgram(ProgramName, HR, FPlatformTime::Cycles64() - StartCycles);
+		RecordGenericProgram(ProgramName, bHasPixelShader, HR, FPlatformTime::Cycles64() - StartCycles);
 		if (FAILED(HR))
 		{
 			UE_LOGF(LogD3D12RHI, Warning,

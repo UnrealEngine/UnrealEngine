@@ -127,7 +127,7 @@ void CompressShaderGroupRuntimes(
 	for (uint32 IdxShader = 0; IdxShader < Group.NumShaders; ++IdxShader)
 	{
 		const int32 ShaderIndex = IoStoreLibraryHeader.ShaderIndices[Group.ShaderIndicesOffset + IdxShader];
-		IoStoreLibraryHeader.ShaderEntries[ShaderIndex].UncompressedOffsetInGroup = UncompressedGroupMemory.Num();
+		IoStoreLibraryHeader.ShaderEntries[ShaderIndex].SetUncompressedOffsetInGroup(UncompressedGroupMemory.Num());
 		UncompressedGroupMemory.Append(Shaders[IdxShader]);
 	}
 
@@ -198,7 +198,7 @@ void ClusterShaderGroup(
 	for (uint32 IdxShader = 0; IdxShader < Group.NumShaders; ++IdxShader)
 	{
 		const int32 ShaderIndex = IoStoreLibraryHeader.ShaderIndices[Group.ShaderIndicesOffset + IdxShader];
-		IoStoreLibraryHeader.ShaderEntries[ShaderIndex].UncompressedOffsetInGroup = UncompressedGroupMemory.Num();
+		IoStoreLibraryHeader.ShaderEntries[ShaderIndex].SetUncompressedOffsetInGroup(UncompressedGroupMemory.Num());
 		UncompressedGroupMemory.Append(Shaders[IdxShader]);
 	}
 
@@ -272,7 +272,7 @@ void LayoutShaderGroupColumns(
 	for (uint32 IdxShader = 0; IdxShader < Group.NumShaders; ++IdxShader)
 	{
 		const int32 ShaderIndex = IoStoreLibraryHeader.ShaderIndices[Group.ShaderIndicesOffset + IdxShader];
-		IoStoreLibraryHeader.ShaderEntries[ShaderIndex].UncompressedOffsetInGroup = IdxShader;
+		IoStoreLibraryHeader.ShaderEntries[ShaderIndex].SetUncompressedOffsetInGroup(IdxShader);
 	}
 
 	Stats.AccumulatedRows += UncompressedGroupMemory.Num();

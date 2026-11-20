@@ -74,17 +74,10 @@ static FArchive& operator <<(FArchive& Ar, FFileCachePreloadEntry& Ref)
 #endif
 struct FShaderCodeEntry
 {
-	// If the corresponding shader is part of the library,
-	// it is stored uncompressed and assigned an index within
-	// the library.
-	static constexpr uint8  HasLibraryIndexTag   = 1u << SF_NumBits;
-	static constexpr uint32 FrequencyPayloadMask = HasLibraryIndexTag - 1u;
-
 	uint64 Offset = 0;
 	uint32 Size   = 0;
-	
-	// The active member is specified by the tag stored
-	// in the TagAndFrequency field. Rely on access methods.
+
+	// The active member is specified by bHasLibraryIndex. Rely on access methods.
 	struct
 	{
 		union
@@ -92,18 +85,46 @@ struct FShaderCodeEntry
 			uint32 UncompressedSize;
 			uint32 LibraryIndex;
 		};
-	} Payload {};	
-	uint8 TagAndFrequency = 0;
+	} Payload {};
+
+	// Serialized and memory mapped as the single byte Packed, so the field order and widths are part of the format.
+	union
+	{
+		uint8 Packed = 0;
+		struct
+		{
+			uint8 Frequency : SF_NumBits;
+
+			// If the corresponding shader is part of the library, it is stored uncompressed and assigned an index within
+			// the library.
+			uint8 bHasLibraryIndex : 1;
+
+			// Older archives have zeros here (no pipeline usage).
+			uint8 PipelineUsage : ShaderPipelineUsageNumBits;
+		};
+	};
+	static_assert(SF_NumBits + 1 + ShaderPipelineUsageNumBits <= 8, "FShaderCodeEntry::Packed does not fit in a byte");
 	
 	EShaderFrequency GetFrequency() const
 	{
-		return (EShaderFrequency)(TagAndFrequency & FrequencyPayloadMask);
+		return (EShaderFrequency)Frequency;
 	}
-	
-	void SetFrequency(EShaderFrequency Frequency)
+
+	void SetFrequency(EShaderFrequency InFrequency)
 	{
-		check(Frequency <= FrequencyPayloadMask);
-		TagAndFrequency = (TagAndFrequency & HasLibraryIndexTag) | Frequency;
+		check(InFrequency < (1u << SF_NumBits));
+		Frequency = InFrequency;
+	}
+
+	EShaderPipelineUsageFlags GetPipelineUsage() const
+	{
+		return (EShaderPipelineUsageFlags)PipelineUsage;
+	}
+
+	/** ORs InPipelineUsage into the entry; identical code shared by several shader maps keeps every usage. */
+	void AddPipelineUsage(EShaderPipelineUsageFlags InPipelineUsage)
+	{
+		PipelineUsage |= static_cast<uint8>(InPipelineUsage);
 	}
 	
 	uint32 GetUncompressedSize() const
@@ -125,8 +146,8 @@ struct FShaderCodeEntry
 	void SetLibraryIndex(int32 Index)
 	{
 		check(Index >= 0);
-		Payload.LibraryIndex  = Index;
-		TagAndFrequency      |= HasLibraryIndexTag;
+		Payload.LibraryIndex = Index;
+		bHasLibraryIndex = 1;
 	}
 	
 	bool IsCompressed() const
@@ -136,12 +157,12 @@ struct FShaderCodeEntry
 	
 	bool IsPartOfLibrary() const
 	{
-		return (TagAndFrequency & HasLibraryIndexTag) != 0;
+		return bHasLibraryIndex != 0;
 	}
 	
 	friend FArchive& operator <<(FArchive& Ar, FShaderCodeEntry& Ref)
 	{
-		return Ar << Ref.Offset << Ref.Size << (Ref.IsPartOfLibrary() ? Ref.Payload.LibraryIndex : Ref.Payload.UncompressedSize) << Ref.TagAndFrequency;
+		return Ar << Ref.Offset << Ref.Size << (Ref.IsPartOfLibrary() ? Ref.Payload.LibraryIndex : Ref.Payload.UncompressedSize) << Ref.Packed;
 	}
 };
 #if USE_MMAPPED_SHADERARCHIVE
@@ -267,6 +288,11 @@ public:
 	const TArrayView<const FShaderMapEntry> GetShaderMapEntries() const { return ShaderMapEntries; }
 	const TArrayView<const FShaderHash> GetShaderHashes() const { return ShaderHashes; }
 	const TArrayView<const FShaderHash> GetShaderMapHashes() const { return ShaderMapHashes; }
+
+	EShaderPipelineUsageFlags GetShaderPipelineUsage(int32 ShaderIndex) const
+	{
+		return ShaderEntries[ShaderIndex].GetPipelineUsage();
+	}
 
 	FHashTable ShaderMapHashTable;
 	FHashTable ShaderHashTable;
@@ -437,6 +463,7 @@ public:
 	RENDERCORE_API bool FindOrAddShaderMapNonEditor(const FShaderHash& Hash, int32& OutIndex);
 #endif
 	RENDERCORE_API void RemoveLastAddedShader();
+	RENDERCORE_API void AddShaderPipelineUsage(int32 ShaderIndex, EShaderPipelineUsageFlags PipelineUsage);
 	RENDERCORE_API void Finalize();
 #endif // !USE_MMAPPED_SHADERARCHIVE
 
@@ -729,6 +756,8 @@ struct FIoStoreShaderMapEntry
 /** Descriptor of an individual shader. */
 struct FIoStoreShaderCodeEntry
 {
+	static constexpr uint32 UncompressedOffsetInGroupNumBits = 30 - ShaderPipelineUsageNumBits;
+
 	union
 	{
 		uint64 Packed;
@@ -740,8 +769,11 @@ struct FIoStoreShaderCodeEntry
 			/** Each shader belongs to a (one and only) shader group (even if it is the only one shader in that group) that is compressed and decompressed together. */
 			uint64 ShaderGroupIndex : 30;
 
-			/** Offset of the uncompressed shader in a group of shaders that are compressed / decompressed together. */
-			uint64 UncompressedOffsetInGroup : 30;
+			/** Offset in the shader group. Column groups store the shader's ordinal instead. */
+			uint64 UncompressedOffsetInGroup : UncompressedOffsetInGroupNumBits;
+
+			/** EShaderPipelineUsageFlags */
+			uint64 PipelineUsage : ShaderPipelineUsageNumBits;
 		};
 	};
 
@@ -753,6 +785,17 @@ struct FIoStoreShaderCodeEntry
 	EShaderFrequency GetFrequency() const
 	{
 		return (EShaderFrequency)Frequency;
+	}
+
+	EShaderPipelineUsageFlags GetPipelineUsage() const
+	{
+		return (EShaderPipelineUsageFlags)PipelineUsage;
+	}
+
+	void SetUncompressedOffsetInGroup(uint64 InOffset)
+	{
+		checkf(InOffset < (1ull << UncompressedOffsetInGroupNumBits), TEXT("Shader offset in group %llu does not fit in %u bits"), InOffset, UncompressedOffsetInGroupNumBits);
+		UncompressedOffsetInGroup = InOffset;
 	}
 
 	friend FArchive& operator <<(FArchive& Ar, FIoStoreShaderCodeEntry& Ref)
@@ -847,6 +890,11 @@ public:
 	 * shaders are skipped. Needs only the header, so tools can resolve shader maps without an RHI shader library.
 	 */
 	RENDERCORE_API void ForEachShaderGroupChunkInShaderMap(int32 ShaderMapIndex, bool bSkipRayTracingOnlyGroups, TFunctionRef<void(const FIoChunkId&)> Callback) const;
+
+	EShaderPipelineUsageFlags GetShaderPipelineUsage(int32 ShaderIndex) const
+	{
+		return ShaderEntries[ShaderIndex].GetPipelineUsage();
+	}
 
 	inline uint64 GetShaderUncompressedSize(int ShaderIndex) const
 	{
@@ -1093,7 +1141,8 @@ protected:
 	/** debug visualizer - in Shipping compiles out to an empty struct with no-op functions */
 	FShaderUsageVisualizer DebugVisualizer;
 
-	static constexpr uint32 CurrentVersion = 3;
+	// 4: FIoStoreShaderCodeEntry::PipelineUsage (UncompressedOffsetInGroup shrunk to make room)
+	static constexpr uint32 CurrentVersion = 4;
 
 private:
 

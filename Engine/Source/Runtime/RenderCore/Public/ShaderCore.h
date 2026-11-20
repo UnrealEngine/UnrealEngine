@@ -591,6 +591,9 @@ struct FShaderCompilerEnvironment
 	TMap<FString, FThreadSafeSharedAnsiStringPtr> IncludeVirtualPathToSharedContentsMap;
 
 	FShaderCompilerFlags CompilerFlags;
+
+	EShaderPipelineUsageFlags PipelineUsage = EShaderPipelineUsageFlags::None;
+
 	TMap<uint32,uint8> RenderTargetOutputFormatsMap;
 	FShaderResourceTableMap ResourceTableMap;
 	TMap<FString, FUniformBufferEntry> UniformBufferMap;
@@ -689,6 +692,11 @@ struct FShaderCompilerEnvironment
 			return true;
 		}
 		return false;
+	}
+
+	void AddPipelineUsage(EShaderPipelineUsageFlags InPipelineUsage)
+	{
+		EnumAddFlags(PipelineUsage, InPipelineUsage);
 	}
 
 	// If a compile argument with the given name exists and is of the specified type, returns its value. Otherwise, 
@@ -1392,7 +1400,7 @@ class FShaderCodeResource
 		int32 UncompressedSize = 0;		// full size of code array before compression
 		int32 ShaderCodeSize = 0;		// uncompressed size excluding optional data
 		EShaderFrequency Frequency = EShaderFrequency::SF_NumFrequencies;
-		uint8 _Pad0 = 0;
+		EShaderPipelineUsageFlags PipelineUsage = EShaderPipelineUsageFlags::None;	// see AddPipelineUsage
 		uint16 _Pad1 = 0;
 	};
 	// header is cloned into shared buffer to avoid needing to determine what offsets FArchive serialization wrote everything at
@@ -1487,6 +1495,27 @@ public:
 	{
 		check(Header);
 		return reinterpret_cast<const FHeader*>(Header.GetData())->Frequency;
+	}
+
+	/* Retrieves the pipeline usage as stored in the FHeader buffer. */
+	EShaderPipelineUsageFlags GetPipelineUsage() const
+	{
+		check(Header);
+		return reinterpret_cast<const FHeader*>(Header.GetData())->PipelineUsage;
+	}
+
+	/* ORs InPipelineUsage into the header. The usage is not a property of the compiled code: the job output (and the
+	 * job cache entry keyed without it) shares the header buffer and keeps None, so this replaces the buffer with a copy.
+	 */
+	void AddPipelineUsage(EShaderPipelineUsageFlags InPipelineUsage)
+	{
+		check(Header);
+		FHeader HeaderData = *reinterpret_cast<const FHeader*>(Header.GetData());
+		if (!EnumHasAllFlags(HeaderData.PipelineUsage, InPipelineUsage))
+		{
+			EnumAddFlags(HeaderData.PipelineUsage, InPipelineUsage);
+			Header = FSharedBuffer::Clone(&HeaderData, sizeof(HeaderData));
+		}
 	}
 
 };

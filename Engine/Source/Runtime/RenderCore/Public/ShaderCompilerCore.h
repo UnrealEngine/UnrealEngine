@@ -335,6 +335,10 @@ struct FShaderCompilerInput
 		return Environment.CompilerFlags.Contains(CFLAG_GenerateSymbolsInfo) ? DebugGroupName : FString();
 	}
 
+	// Pipeline usage set in the compilation environment (FShaderCompilerEnvironment::PipelineUsage), stored next to
+	// the compiled shader in the shader map and shader library rather than in the code. Evaluated in the main process.
+	RENDERCORE_API EShaderPipelineUsageFlags GetPipelineUsage() const;
+
 	void GatherSharedInputs(
 		TArray<TRefCountPtr<FSharedShaderCompilerEnvironment>>& SharedEnvironments,
 		TArray<const FShaderParametersMetadata*>& ParametersStructures)

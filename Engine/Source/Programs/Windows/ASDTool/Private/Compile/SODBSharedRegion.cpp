@@ -234,6 +234,7 @@ bool FSODBSharedRegionWriter::SerializeSubset(
 		{
 			// Len() <= MAX_int32, so the byte count fits uint32; ReserveBlob rejects anything over MAX_int32.
 			Desc.PartialProgramType = static_cast<uint8>(Entry.PartialProgramType);
+			Desc.PartialProgramVariant = static_cast<uint8>(Entry.PartialProgramVariant);
 			Desc.PartialProgramNameSize = static_cast<uint32>(static_cast<uint64>(Entry.PartialProgramName.Len()) * sizeof(TCHAR));
 			Desc.PartialProgramNameOffset = AppendBlob(*Entry.PartialProgramName, Desc.PartialProgramNameSize);
 			Desc.PartialExportNameSize = static_cast<uint32>(static_cast<uint64>(Entry.PartialExportName.Len()) * sizeof(TCHAR));
@@ -381,6 +382,16 @@ bool FSODBSharedView::BuildPartialEntry(int32 Index, FSODBEntry& OutEntry) const
 
 	const FSODBSharedDesc& Desc = Descs[Index];
 
+	// Reject values the writer never produces.
+	const ESODBPartialProgramType PartialProgramType = static_cast<ESODBPartialProgramType>(Desc.PartialProgramType);
+	const EShaderPipelineUsageFlags PartialProgramVariant = static_cast<EShaderPipelineUsageFlags>(Desc.PartialProgramVariant);
+	const bool bValidProgramType = PartialProgramType == ESODBPartialProgramType::Vertex || PartialProgramType == ESODBPartialProgramType::Pixel;
+	const EShaderFrequency Frequency = PartialProgramType == ESODBPartialProgramType::Vertex ? SF_Vertex : SF_Pixel;
+	if (!bValidProgramType || !IsValidPartialProgramVariant(Frequency, PartialProgramVariant))
+	{
+		return false;
+	}
+
 	auto CopyBlob = [this](uint64 Offset, uint32 BlobSize, TArray<uint8>& OutBytes) -> bool
 	{
 		OutBytes.Reset();
@@ -412,7 +423,8 @@ bool FSODBSharedView::BuildPartialEntry(int32 Index, FSODBEntry& OutEntry) const
 	};
 
 	OutEntry.EntryType = ESODBEntryType::Partial;
-	OutEntry.PartialProgramType = static_cast<ESODBPartialProgramType>(Desc.PartialProgramType);
+	OutEntry.PartialProgramType = PartialProgramType;
+	OutEntry.PartialProgramVariant = PartialProgramVariant;
 	OutEntry.Version = Desc.Version;
 	OutEntry.RootSigBlob = nullptr;
 	OutEntry.StreamData.Reset();

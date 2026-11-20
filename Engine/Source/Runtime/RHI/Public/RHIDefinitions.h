@@ -245,6 +245,32 @@ inline bool IsComputeShaderFrequency(EShaderFrequency ShaderFrequency)
 	return false;
 }
 
+// How the renderer may bind a shader in a pipeline, decided at compile time through
+// FShaderCompilerEnvironment::PipelineUsage. Not derived from the compiled code, so shaders with identical code share
+// one set of flags: the union over every use. Stored in spare bits of the per-shader entries of shader maps and shader
+// libraries and passed to the RHI through FRHICreateShaderDesc. RHIs may build one pipeline variant per subset of the
+// flags (e.g. D3D12 partial programs, where SupportsNullPixelShader selects the variant without a pixel shader).
+// Values are serialized; do not renumber.
+enum class EShaderPipelineUsageFlags : uint8
+{
+	None                    = 0,
+	SupportsNullPixelShader = 1 << 0,	// Vertex shader may be bound without a pixel shader.
+
+	All                     = SupportsNullPixelShader,
+};
+ENUM_CLASS_FLAGS(EShaderPipelineUsageFlags);
+
+// Bits reserved for the flags in FShaderCodeEntry and FIoStoreShaderCodeEntry; adding more needs a format change there.
+constexpr uint32 ShaderPipelineUsageNumBits = 3;
+static_assert(static_cast<uint32>(EShaderPipelineUsageFlags::All) < (1u << ShaderPipelineUsageNumBits), "EShaderPipelineUsageFlags does not fit in ShaderPipelineUsageNumBits");
+
+// Pipeline usage flags that apply to a shader frequency; other flags are dropped when the shader is compiled.
+inline EShaderPipelineUsageFlags GetSupportedShaderPipelineUsageFlags(EShaderFrequency Frequency)
+{
+	// Only vertex shaders can be bound without a pixel shader.
+	return Frequency == SF_Vertex ? EShaderPipelineUsageFlags::SupportsNullPixelShader : EShaderPipelineUsageFlags::None;
+}
+
 enum ERenderQueryType
 {
 	// e.g. WaitForFrameEventCompletion()

@@ -61,6 +61,9 @@ public:
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("OUTPUT_GAMMA_SPACE"), IsMobileHDR() == false && !bMobileUseHWsRGBEncoding);
 		OutEnvironment.SetDefine(TEXT("OUTPUT_MOBILE_HDR"), IsMobileHDR() == true);
+
+		// Occlusion queries only bind FOcclusionQueryPS for the OcclusionMeshes show flag.
+		OutEnvironment.AddPipelineUsage(EShaderPipelineUsageFlags::SupportsNullPixelShader);
 	}
 
 	FOcclusionQueryVS(const ShaderMetaType::CompiledShaderInitializerType& Initializer):

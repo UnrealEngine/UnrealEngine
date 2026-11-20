@@ -71,6 +71,22 @@ static bool ShaderCodeBytesAreEqual(
 	return CodeA.EqualBytes(CodeB);
 }
 
+// ORs the pipeline usages of every shader of a source shader map into the matching shaders of the target shader map.
+// Needed where an already-known shader map is added again, since those paths do not visit its shaders otherwise.
+static void MergeShaderMapPipelineUsages(FSerializedShaderArchive& TargetArchive, int32 TargetShaderMapIndex,
+	const FSerializedShaderArchive& SourceArchive, int32 SourceShaderMapIndex)
+{
+	const FShaderMapEntry& TargetEntry = TargetArchive.ShaderMapEntries[TargetShaderMapIndex];
+	const FShaderMapEntry& SourceEntry = SourceArchive.ShaderMapEntries[SourceShaderMapIndex];
+	check(TargetEntry.NumShaders == SourceEntry.NumShaders);
+	for (uint32 Index = 0; Index < SourceEntry.NumShaders; ++Index)
+	{
+		const int32 SourceShaderIndex = SourceArchive.ShaderIndices[SourceEntry.ShaderIndicesOffset + Index];
+		const int32 TargetShaderIndex = TargetArchive.ShaderIndices[TargetEntry.ShaderIndicesOffset + Index];
+		TargetArchive.AddShaderPipelineUsage(TargetShaderIndex, SourceArchive.GetShaderPipelineUsage(SourceShaderIndex));
+	}
+}
+
 // Returns the shader format interface for the specified format and platform name.
 // This is used to determine whether native shader libraries are supported in FEditorShaderCodeArchive::SupportsShaderArchives().
 static const IShaderFormat* GetShaderFormatFromName(FName InFormatAndPlatformName)
@@ -211,6 +227,9 @@ int32 FEditorShaderCodeArchive::AddShaderCode(const FShaderMapResourceCode* Code
 
 	for (int32 i = 0; i < NumShaders; ++i)
 	{
+		// Runs for new and already-known shader maps alike, so usages from every material sharing the code are kept.
+		SerializedShaders.AddShaderPipelineUsage(SerializedShaders.FindShader(Code->ShaderHashes[i]), Code->GetShaderPipelineUsage(i));
+
 		for (uint64 ShaderTypeHash : Code->ShaderEditorOnlyDataEntries[i].ShaderTypeHashes)
 		{
 			int32 ShaderIndex = SerializedShaders.FindShader(Code->ShaderHashes[i]);
@@ -312,6 +331,7 @@ void FEditorShaderCodeArchive::CopyToArchiveAndClear(FSerializedShaderArchive& T
 			SourceAssetPaths, CookSource);
 		if (!bIsNewShaderMap)
 		{
+			MergeShaderMapPipelineUsages(TargetArchive, TargetShaderMapIndex, SourceArchive, SourceShaderMapIndex);
 			continue;
 		}
 		FShaderMapEntry& TargetEntry = TargetArchive.ShaderMapEntries[TargetShaderMapIndex];
@@ -375,6 +395,8 @@ void FEditorShaderCodeArchive::CopyToArchiveAndClear(FSerializedShaderArchive& T
 				}
 			}
 
+			TargetArchive.AddShaderPipelineUsage(TargetShaderIndex, SourceArchive.GetShaderPipelineUsage(SourceShaderIndex));
+
 			for (uint64 ShaderTypeHash : SourceArchive.ShaderTypes[SourceShaderIndex].Data)
 			{
 				TArray<uint64>& TargetShaderTypes = TargetArchive.ShaderTypes[TargetShaderIndex].Data;
@@ -404,6 +426,7 @@ bool FEditorShaderCodeArchive::AppendFromArchive(
 		const FShaderHash& SourceShaderHash = SourceArchive.ShaderHashes[SourceShaderIndex];
 		int32 TargetShaderIndex = INDEX_NONE;
 		const bool bShaderIsNew = TargetArchive.FindOrAddShader(SourceShaderHash, TargetShaderIndex);
+		TargetArchive.AddShaderPipelineUsage(TargetShaderIndex, SourceArchive.GetShaderPipelineUsage(SourceShaderIndex));
 		const TArray<uint64>& ShaderTypeHashes = SourceArchive.ShaderTypes[SourceShaderIndex].Data;
 		const FShaderCodeEntry& SourceShaderEntry = SourceArchive.ShaderEntries[SourceShaderIndex];
 
@@ -674,6 +697,7 @@ int32 FEditorShaderCodeArchive::AddShaderCode(int32 OtherShaderMapIndex, const F
 			SerializedShaders.ShaderIndices[ShaderMapEntry.ShaderIndicesOffset + i] = ShaderIndex;
 		}
 	}
+	MergeShaderMapPipelineUsages(SerializedShaders, ShaderMapIndex, OtherShaders, OtherShaderMapIndex);
 	// always mark the shadermap dirty, because it might have gotten new asset associations
 	MarkShaderMapDirty(ShaderMapIndex);
 	return ShaderMapIndex;
@@ -738,6 +762,7 @@ int32 FEditorShaderCodeArchive::PrepareAddShaderCode(
 			SerializedShaders.ShaderIndices[ShaderMapEntry.ShaderIndicesOffset + i] = ShaderIndex;
 		}
 	}
+	MergeShaderMapPipelineUsages(SerializedShaders, ShaderMapIndex, OtherShaders, OtherShaderMapIndex);
 	// always mark the shadermap dirty, because it might have gotten new asset associations
 	MarkShaderMapDirty(ShaderMapIndex);
 	return ShaderMapIndex;
