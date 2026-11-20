@@ -1557,6 +1557,7 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 		FExecState& S = Exec();
 		TArray<WGPURenderPassColorAttachment, TInlineAllocator<8>> Attachments;
 		S.ColorFormats.Reset();
+		S.BackBufferTargets = 0;
 		S.SampleCount = 1;
 		// a pass the engine times with its timestamp queries (the GPU benchmark) draws everything: a draw skipped while its
 		// pipeline compiles would make the measured time near zero, and the benchmark would scale its work far up
@@ -1614,6 +1615,10 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 			const FLinearColor Clear = Load == ERenderTargetLoadAction::EClear && Desc.ClearValue.ColorBinding == EClearBinding::EColorBound ? Desc.ClearValue.GetClearColor() : FLinearColor::Transparent;
 			Attachment.clearValue = { Clear.R, Clear.G, Clear.B, Clear.A };
 			Attachments.Add(Attachment);
+			if (Color.Target->bIsBackBuffer)
+			{
+				S.BackBufferTargets |= 1u << S.ColorFormats.Num();
+			}
 			S.ColorFormats.Add(Color.Target->bIsBackBuffer ? Color.Target->Viewport->SurfaceFormat : Color.Target->Format);
 			S.SampleCount = Desc.NumSamples;
 			S.PassWidth = FMath::Max(Desc.Extent.X >> Color.Mip, 1);

@@ -562,7 +562,14 @@ namespace
 		{
 			Line += FString::Printf(TEXT("%s%d"), Index ? TEXT(",") : TEXT(""), int32(S.ColorFormats[Index]));
 		}
-		Line += TEXT("],\"elements\":[");
+		Line += TEXT("]");
+		// The targets that were the back buffer (a mask by target index), drawn in the recording browser's canvas format: the
+		// replay (WasmPipelinePrewarm.cpp) gives them this device's back-buffer format (UE-413628)
+		if (S.BackBufferTargets != 0)
+		{
+			Line += FString::Printf(TEXT(",\"bb\":%u"), S.BackBufferTargets);
+		}
+		Line += TEXT(",\"elements\":[");
 		if (FWebGPUVertexDeclaration* Declaration = static_cast<FWebGPUVertexDeclaration*>(Init.BoundShaderState.VertexDeclarationRHI))
 		{
 			for (int32 Index = 0; Index < Declaration->Elements.Num(); ++Index)
@@ -726,6 +733,8 @@ namespace
 	std::atomic<int32> GPrewarmUnboundCreated{0};
 	std::atomic<int32> GPrewarmUnboundStorage{0};
 	std::atomic<int32> GPrewarmUnboundDrawn{0};
+	std::atomic<int32> GPrewarmDrawn{0};          // pipelines a prewarm created (list or PSO cache) that a draw asked for since
+	std::atomic<int32> GDrawCreated{0};           // render pipelines a draw created (not in the cache: no prewarm made its key)
 
 	WGPUPrimitiveTopology Topology(EPrimitiveType Type)
 	{
@@ -1358,9 +1367,10 @@ namespace UE::WebGPU
 				Cached->bWanted = false;
 				GWantedRenderPipelines.fetch_sub(1);
 			}
-			if (Cached->bUnboundPrewarm && !Cached->bDrawn)
+			if (Cached->bPrewarm && !Cached->bDrawn)
 			{
-				++GPrewarmUnboundDrawn;   // a draw asked for it (still compiling), as counted below for entries that stay
+				++GPrewarmDrawn;   // a draw asked for it (still compiling), as counted below for entries that stay
+				if (Cached->bUnboundPrewarm) { ++GPrewarmUnboundDrawn; }
 			}
 			Pipelines().Remove(Key);
 			Cached = nullptr;
@@ -1375,10 +1385,11 @@ namespace UE::WebGPU
 		// worked out while recording: no draw on a player's machine pays for it
 		const bool bUseWaits = Recording() && !GInRenderPrewarm
 			&& (GPassKeptFrame || GKeptWorkDepth > 0 || WritesDepthOrStencil(Init, S.DepthFormat));
-		if (Cached && Cached->bUnboundPrewarm && !Cached->bDrawn && !GInRenderPrewarm)
+		if (Cached && Cached->bPrewarm && !Cached->bDrawn && !GInRenderPrewarm)
 		{
-			Cached->bDrawn = true;   // a draw asked for a pipeline that a PSO cache entry made (ready or still compiling)
-			++GPrewarmUnboundDrawn;
+			Cached->bDrawn = true;   // a draw asked for a pipeline that a prewarm made (ready or still compiling)
+			++GPrewarmDrawn;
+			if (Cached->bUnboundPrewarm) { ++GPrewarmUnboundDrawn; }
 		}
 		if (Cached && Cached->bPending && bMustDraw)
 		{
@@ -1758,9 +1769,14 @@ namespace UE::WebGPU
 			if (Recording())
 			{
 				Cached->bSyncRecorded = bUseWaits;
+				Cached->RecordedBackBufferTargets = S.BackBufferTargets;
 				FString Line = RecordLine(Key, Init, Groups, bUseWaits, UseSeconds);
 				FScopeLock Lock(&PipelineRecord().Lock);
 				PipelineRecord().Lines.Add(MoveTemp(Line));
+			}
+			if (!GInRenderPrewarm)
+			{
+				++GDrawCreated;
 			}
 			if (++PipelineStats().Created % 50 == 0 && !Cached->bPending)
 			{
@@ -1798,7 +1814,17 @@ namespace UE::WebGPU
 			// A pipeline a skippable draw made, used now by a draw that cannot wait for it: on a player's machine, where the
 			// prewarm may still be compiling it, this use makes it synchronously, so it is recorded once more with "sync"
 			Cached->bSyncRecorded = true;
+			Cached->RecordedBackBufferTargets |= S.BackBufferTargets;
 			FString Line = RecordLine(Key, Init, Groups, true, UseSeconds);
+			FScopeLock Lock(&PipelineRecord().Lock);
+			PipelineRecord().Lines.Add(MoveTemp(Line));
+		}
+		if (Recording() && !GInRenderPrewarm && (S.BackBufferTargets & ~Cached->RecordedBackBufferTargets) != 0)
+		{
+			// A pipeline made for an off-screen target, used now on the back buffer (its key does not say which target is the
+			// back buffer): recorded once more with "bb", so a replay on another canvas format prewarms this use too
+			Cached->RecordedBackBufferTargets |= S.BackBufferTargets;
+			FString Line = RecordLine(Key, Init, Groups, Cached->bSyncRecorded, UseSeconds);
 			FScopeLock Lock(&PipelineRecord().Lock);
 			PipelineRecord().Lines.Add(MoveTemp(Line));
 		}
@@ -2002,6 +2028,8 @@ void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc)
 		const TArray<WGPUTextureFormat, TInlineAllocator<8>> SavedColors = S.ColorFormats;
 		const WGPUTextureFormat SavedDepth = S.DepthFormat;
 		const uint32 SavedSamples = S.SampleCount;
+		const uint32 SavedBackBufferTargets = S.BackBufferTargets;
+		S.BackBufferTargets = 0;
 		S.ColorFormats.Reset();
 		for (uint32 Format : Desc.ColorFormats) { S.ColorFormats.Add(WGPUTextureFormat(Format)); }
 		S.DepthFormat = WGPUTextureFormat(Desc.DepthFormat);
@@ -2038,6 +2066,7 @@ void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc)
 			}
 		}
 		S.ColorFormats = SavedColors;
+		S.BackBufferTargets = SavedBackBufferTargets;
 		S.DepthFormat = SavedDepth;
 		S.SampleCount = SavedSamples;
 	};
@@ -2218,6 +2247,11 @@ void WebGPUPrewarmStats(int32& OutQueued, int32& OutCreated, int32& OutSkipped)
 		GPrewarmQueued.load(), GPrewarmCreated.load(), GPrewarmSkipped.load(), GPrewarmNoModule.load(), GPrewarmVertexMismatch.load(), GPrewarmPixelMismatch.load(),
 		GPrewarmRebuiltLayouts.load(), GPrewarmOtherDynamicOffsets.load(), WebGPUDynamicUniformsPerStageInUse(), GPrewarmInFlightPeak.load(),
 		CVarPrewarmMaxInFlight.GetValueOnAnyThread());
+	// Of the pipelines the prewarm created, how many a draw has asked for so far; the rest were compiled for nothing (or not
+	// yet drawn), and the draws' own creations are the pipelines no prewarm made (UE-413628: a recorded key no draw of this
+	// device asks for shows as created and never asked for)
+	UE_LOGF(LogWebGPU, Display, "WebGPU prewarm use: %d of %d created asked for by a draw so far; %d render pipelines created by draws",
+		GPrewarmDrawn.load(), GPrewarmCreated.load(), GDrawCreated.load());
 	if (GPrewarmUnboundQueued.load() > 0)
 	{
 		UE_LOGF(LogWebGPU, Display, "WebGPU prewarm with unbound layouts (PSO cache): %d queued, %d created, %d skipped for a storage texture; %d of the created asked for by a draw so far",

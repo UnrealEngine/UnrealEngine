@@ -19,10 +19,11 @@ namespace UE::WebGPU
 		bool bWanted = false;    // a draw was skipped while it compiled (WebGPUWantedRenderPipelines counts these)
 		bool bPrewarm = false;   // UE 5.9: made by the prewarm (a failure leaves the cache instead of blocking the draw)
 		bool bUnboundPrewarm = false;   // made by a prewarm with unbound layouts (a PSO cache entry): counted once a draw uses it
-		bool bDrawn = false;            // a draw has used it (set for bUnboundPrewarm pipelines only)
+		bool bDrawn = false;            // a draw has used it (set for bPrewarm pipelines only: WebGPUPrewarmStats counts them)
 		bool bFailed = false;    // its creation failed validation, or it was never created (a compute shader over the device's
 		                         // workgroup size limits): its draws and dispatches are skipped (WebGPUPipelines.cpp MarkFailed)
 		bool bSyncRecorded = false;   // -WebGPUPipelineRecord: a record of it carries "sync" (a use that could not wait for it)
+		uint32 RecordedBackBufferTargets = 0;   // -WebGPUPipelineRecord: the back-buffer targets its records marked ("bb")
 	};
 
 	/** The render pipeline for the context's graphics state and pass, from the cache or created now (async: Cached->bPending
