@@ -562,6 +562,8 @@ public:
 
 	INTCExtensionContext* GetIntelExtensionContext() { return IntelExtensionContext; }
 
+	bool IsNvAPIInitialized() const { return bNvAPIInitialized; }
+
 	ASDCore::FShaderCacheRegistration* GetOrCreateASDShaderCacheRegistration();
 
 protected:
