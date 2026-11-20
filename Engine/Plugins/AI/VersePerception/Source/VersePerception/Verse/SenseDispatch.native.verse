@@ -21,6 +21,8 @@ sense_event_update<internal> := class<abstract>:
 @available{MinUploadedAtFNVersion := 4300}
 sense_dispatch_queue<internal> := class:
     # Queued (Receiver, Event, Update) deliveries. When set, Update changes Event just before it is sent.
+    # Depends on `/Verse.org/Perception/sense_event_update`, which is gated at `44.20`.
+    @available{MinUploadedAtFNVersion := 4420}
     var Pending<private>:[]tuple(entity, scene_event, ?sense_event_update) = array{}
 
     # A plain event suffices: the loop only awaits, and the raise happens in C++.
@@ -37,6 +39,8 @@ sense_dispatch_queue<internal> := class:
         Wake()
 
     @doc("Queues an event that has already been delivered for delivery again. Update is applied just before it is sent, so earlier deliveries of the event that are still queued see it unchanged.")
+    # Depends on `/Verse.org/Perception/sense_event_update`, which is gated at `44.20`.
+    @available{MinUploadedAtFNVersion := 4420}
     EnqueueUpdated<internal>(Receiver:entity, Event:scene_event, Update:sense_event_update)<transacts>:void =
         set Pending = Pending + array{(Receiver, Event, option{Update})}
         Wake()

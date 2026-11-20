@@ -105,6 +105,8 @@ touch_detector_component<public> := class<final_super>(component, sense_subscrip
 
     # Receivers listening to this detector. Not to be confused with MeshSubscriptions below, which are
     # this detector's own listeners on its meshes' collide events.
+    # Depends on `/Verse.org/Perception/touch_subscription`, which is gated at `44.00`.
+    @available{MinUploadedAtFNVersion := 4400}
     var Subscriptions<private>:[]touch_subscription = array{}
     # Monotonic source for sense_subscription.Id.
     var NextSubscriptionId<private>:int = 0
@@ -351,6 +353,8 @@ touch_detector_component<public> := class<final_super>(component, sense_subscrip
 
     # Active is delivered if the filter accepts it and the subscriber is not already holding one for TouchEmitter.
     # Inactive resends the held Active with its state and data updated. It skips the filter, so every delivered Active is ended.
+    # Depends on `/Verse.org/Perception/touch_subscription`, which is gated at `44.00`.
+    @available{MinUploadedAtFNVersion := 4400}
     EnqueueEventTo<private>(Sub:touch_subscription, TouchEmitter:touch_emitter_component, State:sense_detection_state, Data:touch_data)<transacts>:void =
         case (State):
             sense_detection_state.Active =>
