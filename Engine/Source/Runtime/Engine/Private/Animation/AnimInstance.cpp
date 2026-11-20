@@ -13,6 +13,7 @@
 #include "Animation/AnimStats.h"
 #include "UObject/Package.h"
 #include "Engine/Engine.h"
+#include "Engine/World.h"
 #include "AnimationUtils.h"
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimMontageEvaluationState.h"
@@ -151,6 +152,40 @@ namespace UE::Anim::Private
 	static uint32 GetNextAnimInstanceID()
 	{
 		return NextAnimInstanceID++;
+	}
+
+	// True once the owner has ended play in a world that is being torn down for good.
+	static bool HasOwnerEndedPlayInTearingDownWorld(const UAnimInstance& AnimInstance)
+	{
+		const UWorld* World = AnimInstance.GetWorld();
+		if (!World || !World->bIsTearingDown)
+		{
+			return false;
+		}
+
+		// Seamless travel also tears the old world down, but carries some actors over to the new one. Listeners on those,
+		// such as an ability owned by a player state, wait on montages played by the actors left behind, so those keep
+		// their events.
+		const FWorldContext* WorldContext = GEngine ? GEngine->GetWorldContextFromWorld(World) : nullptr;
+		if (WorldContext && WorldContext->SeamlessTravelHandler.IsInTransition())
+		{
+			return false;
+		}
+
+		// Actors that are unregistered without ending play may live on as well.
+		const AActor* OwningActor = AnimInstance.GetOwningActor();
+		return !OwningActor || !OwningActor->HasActorBegunPlay();
+	}
+
+	// Firing montage stop events during migration mutates an actor that has already migrated, so the writes are lost.
+	// They re-fire on the destination.
+	static bool IsMigratingRemoteObject()
+	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		return FUObjectMigrationContext::GetCurrentMigrationContext() != nullptr;
+#else
+		return false;
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 	}
 }
 
@@ -457,10 +492,13 @@ void UAnimInstance::UninitializeAnimation()
 		GetProxyOnGameThread<FAnimInstanceProxy>().Uninitialize(this);
 	}
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	// Keep migration teardown gameplay-silent: firing montage stop events here mutates an actor that
-	// has already migrated, so the writes are lost. Queue them, then drop them; they re-fire on the destination.
-	if (FUObjectMigrationContext::GetCurrentMigrationContext() != nullptr)
+	// A montage handler that destroys its owner here would re-enter UnregisterComponent on our skeletal mesh component
+	// while its OnUnregister is still running, so montage handlers are not told. Notify states are still ended below,
+	// because NotifyEnd is where they release what they hold.
+	const bool bIsOwnerTornDown = UE::Anim::Private::HasOwnerEndedPlayInTearingDownWorld(*this);
+
+	// Queue the montage stop events, then drop them.
+	if (bIsOwnerTornDown || UE::Anim::Private::IsMigratingRemoteObject())
 	{
 		const bool bPreviousQueueMontageEvents = bQueueMontageEvents;
 		bQueueMontageEvents = true;
@@ -473,7 +511,6 @@ void UAnimInstance::UninitializeAnimation()
 		QueuedMontageEndedEvents.Reset();
 	}
 	else
-#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 	{
 		StopAllMontages(0.f);
 	}
@@ -493,7 +530,10 @@ void UAnimInstance::UninitializeAnimation()
 		MontageInstances.Empty();
 		ActiveMontagesMap.Empty();
 
-		OnAllMontageInstancesEnded.Broadcast();
+		if (!bIsOwnerTornDown)
+		{
+			OnAllMontageInstancesEnded.Broadcast();
+		}
 	}
 
 	USkeletalMeshComponent* SkelMeshComp = GetSkelMeshComponent();
@@ -504,6 +544,10 @@ void UAnimInstance::UninitializeAnimation()
 	{
 		if (SkelMeshComp)
 		{
+			// If a NotifyEnd unregisters the component we are uninitializing for, usually by destroying its owner, the
+			// unregister that called us asserts once we return. Name the notify state before that happens.
+			bool bReportUnregister = SkelMeshComp->IsRegistered();
+
 			// Tick currently active AnimNotifyState
 			for(int32 Index=0; Index<ActiveAnimNotifyState.Num(); Index++)
 			{
@@ -517,7 +561,14 @@ void UAnimInstance::UninitializeAnimation()
 #endif
 					{
 						TRACE_ANIM_NOTIFY(this, AnimNotifyEvent, End);
-						AnimNotifyEvent.NotifyStateClass->NotifyEnd(SkelMeshComp, Cast<UAnimSequenceBase>(AnimNotifyEvent.NotifyStateClass->GetOuter()), EventReference);
+						UAnimNotifyState* NotifyState = AnimNotifyEvent.NotifyStateClass;
+						NotifyState->NotifyEnd(SkelMeshComp, Cast<UAnimSequenceBase>(NotifyState->GetOuter()), EventReference);
+
+						if (bReportUnregister && !SkelMeshComp->IsRegistered())
+						{
+							bReportUnregister = false;
+							ensureMsgf(false, TEXT("NotifyEnd on %s unregistered %s while its animation was being uninitialized. Owning Actor: %s"), *GetPathNameSafe(NotifyState), *GetNameSafe(SkelMeshComp), *GetNameSafe(SkelMeshComp->GetOwner()));
+						}
 					}
 				}
 			}
