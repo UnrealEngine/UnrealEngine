@@ -126,7 +126,8 @@ namespace UE::UAF::AnimNode::Tests
 
 		for (const FProperty* Property = Struct->PropertyLink; Property != nullptr; Property = Property->PropertyLinkNext)
 		{
-			if (IsChildNodeEntryProperty(Property))
+			// A compiled descriptor names the node it came from, which a source tree does not
+			if (IsChildNodeEntryProperty(Property) || Property->GetFName() == GET_MEMBER_NAME_CHECKED(FUAFAnimNodeDesc, NodeName))
 			{
 				continue;
 			}

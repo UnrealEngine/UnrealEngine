@@ -18,6 +18,7 @@ namespace UnrealBuildTool.Rules
 					"UAFAnimNode",
 					"RigVM",
 					"RigVMDeveloper",
+					"PropertyBindingUtils",
 					"Slate",
 					"ToolMenus",
 					"InputCore",

@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Modules/ModuleManager.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimNodes/UAFModifierInputNode.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectGlobals.h"
@@ -86,5 +87,13 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 
 		// Returned by value: a module load can drop the cache at any time, so no caller gets to hold a view into it.
 		return Cache.Get();
+	}
+
+	FText GetDescStructCategory(const UScriptStruct* DescStruct)
+	{
+		// Keyed under the schema, which listed these before the controller needed them too
+		return DescStruct != nullptr && DescStruct->IsChildOf(FUAFModifierAnimNodeDesc::StaticStruct())
+			? NSLOCTEXT("UAFAnimTreeEdGraphSchema", "ModifierCategory", "Modifiers")
+			: NSLOCTEXT("UAFAnimTreeEdGraphSchema", "AnimNodeCategory", "Anim Nodes");
 	}
 }

@@ -47,17 +47,11 @@ namespace RigVMPythonUtils
 		inline constexpr TCHAR GraphController[] = TEXT("controller");
 	}
 
-	/** Returns the Python expression that names InStruct, such as unreal.RigElementKey. Returns an empty name without Python. */
-	RIGVMDEVELOPER_API FString StructToPythonName(const UScriptStruct* InStruct);
-
 	/** Returns the Python expression that names InClass, such as unreal.RigVMController. Returns an empty name without Python. */
 	RIGVMDEVELOPER_API FString ClassToPythonName(const UClass* InClass);
 
 	/** Returns the Python name of the UFunction InFunctionName on InClass, such as add_link. Returns an empty name when InClass has no such UFunction, or without Python. */
 	RIGVMDEVELOPER_API FString FunctionToPythonName(const UClass* InClass, const FName& InFunctionName);
-
-	/** Returns the Python name of the property InPropertyName on InStruct, such as tool_tip. Returns an empty name when InStruct has no such property, or without Python. */
-	RIGVMDEVELOPER_API FString PropertyToPythonName(const UStruct* InStruct, const FName& InPropertyName);
 
 	/**
 	 * Returns InValue as one Python constructor call of InStruct, such as unreal.RigElementKey(type=unreal.RigElementType.BONE, name="root"). Returns an empty string without Python.

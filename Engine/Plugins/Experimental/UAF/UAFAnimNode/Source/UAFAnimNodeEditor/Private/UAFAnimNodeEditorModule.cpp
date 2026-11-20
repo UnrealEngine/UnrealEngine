@@ -96,9 +96,7 @@ namespace Private
 				if (UUAFAnimTreeEdGraph* CommentGraph = Cast<UUAFAnimTreeEdGraph>(Comment->GetGraph()))
 				{
 					Graph = CommentGraph;
-					Graph->Modify();
-					Comment->Modify();
-					Graph->RemoveNode(Comment);
+					UncookedOnly::AnimTreeGraph::RemoveNodeFromGraph(*Comment);
 				}
 			}
 		}
@@ -437,6 +435,13 @@ void FModule::RegisterAnimTreeGraphEditor()
 	// And the schema's comment action reaches the panel's selection, to wrap a new comment around it.
 	FEditorHooks::GetSelectionBounds.BindStatic(&AnimTreeGraph::GetSelectionBounds);
 
+	// The scripting controller lays out with measured sizes when the graph is open, and reaches the clipboard format.
+	FEditorHooks::GetMeasuredNodeSize.BindStatic(&AnimTreeGraph::GetMeasuredNodeSize);
+	FEditorHooks::ExportNodesToText.BindStatic(&AnimTreeGraph::ExportNodesToText);
+	FEditorHooks::PasteText.BindStatic(&AnimTreeGraph::PasteText);
+	FEditorHooks::GetSelectedNodes.BindStatic(&AnimTreeGraph::GetRecordedSelection);
+	FEditorHooks::FocusNodes.BindStatic(&AnimTreeGraph::FocusNodes);
+
 	// Opening the asset opens its graph. This is also where a tree authored before the graph editor existed gets
 	// migrated, so the cost is only paid by assets someone actually edits.
 	Workspace::FObjectDocumentArgs AnimTreeDocumentArgs(
@@ -449,7 +454,7 @@ void FModule::RegisterAnimTreeGraphEditor()
 				return nullptr;
 			}
 
-			// Migration builds the nodes with no positions, and the layout lives on this side of the module split.
+			// Migration lays the nodes out with estimated sizes, and the layout with measured sizes lives on this side of the module split.
 			const bool bNeedsMigration = EditorData->GetGraph() == nullptr;
 			UUAFAnimTreeEdGraph* Graph = EditorData->GetOrCreateGraph();
 			if (bNeedsMigration && Graph != nullptr)
@@ -609,6 +614,12 @@ void FModule::RegisterAnimTreeGraphEditor()
 			if (const UUAFAnimTreeEdGraph* Graph = InContext.Document.GetTypedObject<UUAFAnimTreeEdGraph>())
 			{
 				AnimTreeGraph::ClearRecordedSelection(*Graph);
+
+				// Scripts select and frame nodes in the panels the workspace made, never in another editor of the graph
+				if (InGraphWidget.IsValid() && InGraphWidget->GetType() == TEXT("SGraphEditor"))
+				{
+					AnimTreeGraph::RecordGraphPanel(*Graph, StaticCastSharedRef<SGraphEditor>(InGraphWidget.ToSharedRef()));
+				}
 			}
 		});
 
@@ -782,6 +793,11 @@ void FModule::UnregisterAnimTreeGraphEditor()
 	FEditorHooks::LayoutGraph.Unbind();
 	FEditorHooks::LayoutSubtreeInPlace.Unbind();
 	FEditorHooks::GetSelectionBounds.Unbind();
+	FEditorHooks::GetMeasuredNodeSize.Unbind();
+	FEditorHooks::ExportNodesToText.Unbind();
+	FEditorHooks::PasteText.Unbind();
+	FEditorHooks::GetSelectedNodes.Unbind();
+	FEditorHooks::FocusNodes.Unbind();
 
 	if (AnimTreeNodeFactory.IsValid())
 	{
