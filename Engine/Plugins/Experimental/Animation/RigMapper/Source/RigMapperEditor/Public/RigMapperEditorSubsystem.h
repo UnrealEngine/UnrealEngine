@@ -198,9 +198,25 @@ private:
 
 	static UE_API bool LoadCurveValuesFromAnimSequence(const UAnimSequence* Source, TArray<FString>& CurveNames, TArray<FFrameTime>& FrameTimes, FFrameValues& CurveValuesPerFrame);
 	
-	static UE_API bool ConvertCurveValuesToControlRigSection(TArray<FString>& CurveNames, const TArray<FFrameTime>& FrameTimes, FFrameValues& CurveValuesPerFrame, UMovieSceneControlRigParameterSection* Target, const TArray<URigMapperDefinition*>& Definitions);
+	static UE_API bool ConvertCurveValuesToControlRigSection(
+		TArray<FString>& CurveNames,
+		const TArray<FFrameTime>& FrameTimes,
+		FFrameValues& CurveValuesPerFrame,
+		UMovieSceneControlRigParameterSection* Target,
+		const TArray<URigMapperDefinition*>& Definitions);
+
+	static UE_API bool ConvertCurveValuesToExistingControlRigSection(
+		TArray<FString>& CurveNames,
+		const TArray<FFrameTime>& FrameTimes,
+		FFrameValues& CurveValuesPerFrame,
+		UMovieSceneControlRigParameterSection* Target,
+		const TArray<URigMapperDefinition*>& Definitions);
 	
-	static UE_API bool AddCurveValuesToControlRigSection(UMovieSceneControlRigParameterSection* Target, const TArray<FString>& CurveNames, const TArray<FFrameTime>& FrameTimes, const FFrameValues& CurveValuesPerFrame);
+	static UE_API bool AddCurveValuesToControlRigSection(
+		UMovieSceneControlRigParameterSection* Target,
+		const TArray<FString>& CurveNames,
+		const TArray<FFrameTime>& FrameTimes,
+		const FFrameValues& CurveValuesPerFrame);
 
 	static UE_API bool LoadCurveValuesFromControlRigSection(const UMovieSceneControlRigParameterSection* Source, TArray<FString>& CurveNames, TArray<FFrameTime>& FrameTimes, FFrameValues& CurveValuesPerFrame, const TArray<FString>& InputNames);
 

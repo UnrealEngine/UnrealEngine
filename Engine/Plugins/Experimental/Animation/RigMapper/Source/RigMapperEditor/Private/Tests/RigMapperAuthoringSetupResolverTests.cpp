@@ -87,6 +87,10 @@ bool FRigMapperAuthoringSetupMeshDefaultsCacheTest::RunTest(const FString& Param
 {
 	using namespace UE::RigMapper::PoseAuthoring;
 
+	// The editor binds this delegate to the user's Allow Incompatible Skeleton Selection preference, which makes every
+	// skeleton compatible and would hide the incompatible-skeleton check at the end of this test.
+	TGuardValue<FAreAllSkeletonsCompatible> AllSkeletonsCompatibleGuard(USkeleton::AreAllSkeletonsCompatibleDelegate, FAreAllSkeletonsCompatible());
+
 	USkeleton* Skeleton = NewObject<USkeleton>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
 	USkeletalMesh* Mesh = NewObject<USkeletalMesh>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
 	UPoseAsset* PoseA = NewObject<UPoseAsset>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
@@ -322,6 +326,9 @@ bool FRigMapperAuthoringSetupPostProcessAutoFillTest::RunTest(const FString& Par
 	{
 		return false;
 	}
+	// The fixture mesh has no LODs, so loading it back can log an out-of-range Min LOD. It is not required:
+	// automation can suppress warnings, and the engine message is not what this test checks.
+	AddExpectedMessagePlain(TEXT("Min LOD value of 0 is out of range"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 	FRigMapperAuthoringRigSettings FromDisk;
 	FromDisk.Mesh = WithoutPath;
 	FromDisk.PostProcessAnimBlueprint = MeshPostProcess;

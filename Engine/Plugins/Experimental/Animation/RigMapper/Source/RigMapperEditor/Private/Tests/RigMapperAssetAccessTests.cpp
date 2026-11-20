@@ -1232,9 +1232,19 @@ bool FRigMapperAssetAccessEditorEntryPointsTest::RunTest(const FString& Paramete
 	{
 		return false;
 	}
+	FRigMapperScriptRigSettings SourceDraft;
+	SourceDraft.Mesh = FSoftObjectPath(SkeletalCubePath);
+	if (!TestTrue(TEXT("The source draft takes a mesh"), Authoring->SetRigDraft(Definition, true, SourceDraft).bSucceeded))
+	{
+		return false;
+	}
 	Definition->GetPackage()->SetDirtyFlag(false);
 
 	Permissions.MakeFolderReadOnly(Folder);
+
+	const FRigMapperScriptSessionInfo MeshCleared = Authoring->ClearRigDraftFields(Definition, true, { ERigMapperScriptRigDraftField::Mesh });
+	TestFalse(TEXT("Clearing the draft mesh of a read-only definition is refused"), MeshCleared.bSucceeded);
+	TestEqual(TEXT("The refused clear keeps the draft mesh"), MeshCleared.DraftSource.Mesh, SourceDraft.Mesh);
 
 	AddExpectedErrorPlain(TEXT("Cannot convert curves:"), EAutomationExpectedErrorFlags::Contains, 1);
 	TestFalse(TEXT("Converting into a read-only anim sequence is refused"),
@@ -1250,7 +1260,8 @@ bool FRigMapperAssetAccessEditorEntryPointsTest::RunTest(const FString& Paramete
 		CsvFile, Mesh, TArray<URigMapperDefinition*>(), FFrameRate(30, 1), NewAssetFolder, FName(*NewAnimName)));
 	TestNull(TEXT("The refused creation left no package"), FindPackage(nullptr, *NewAnimPackageName));
 
-	AddExpectedMessagePlain(TEXT("Cannot create a draft definition:"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	// Once here and once for the refused mesh reference below.
+	AddExpectedMessagePlain(TEXT("Cannot create a draft definition:"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
 	TestNull(TEXT("Creating a draft in a read-only folder is refused"), FRigMapperCrossRigPairFinder::CreateDraftDefinition(SourceRig, TargetRig, Folder));
 	TestNull(TEXT("The refused draft left no package"), FindPackage(nullptr, *DraftPackageName));
 
@@ -1276,6 +1287,27 @@ bool FRigMapperAssetAccessEditorEntryPointsTest::RunTest(const FString& Paramete
 
 	// Lifting the permissions shows that they caused each refusal.
 	Permissions.Lift();
+
+	// The mesh pair a draft stores must pass the reference filter, as a preview mesh change does.
+	{
+		const FRigMapperRigDescriptor CubeRig = MakeRigDescriptor(SkeletalCubePath, TEXT("SourceCurve"));
+		const FString CubeDraftName = FRigMapperCrossRigPairFinder::BuildDraftAssetName(CubeRig, TargetRig);
+		const UEditorEngine::FOnMakeAssetReferenceFilter PreviousFilter = GEditor->OnMakeAssetReferenceFilter();
+		ON_SCOPE_EXIT
+		{
+			GEditor->OnMakeAssetReferenceFilter() = PreviousFilter;
+			ReleaseTestPackage(Folder / CubeDraftName);
+		};
+		GEditor->OnMakeAssetReferenceFilter().BindLambda([](const FAssetReferenceFilterContext&) -> TSharedPtr<IAssetReferenceFilter>
+		{
+			return MakeShared<FRefusePackageReferenceFilter>(FName(TEXT("/Engine/EngineMeshes/SkeletalCube")));
+		});
+		TestNull(TEXT("A draft whose source mesh the reference filter refuses is not created"),
+			FRigMapperCrossRigPairFinder::CreateDraftDefinition(CubeRig, TargetRig, Folder));
+		const FString CubeDraftObjectPath = Folder / CubeDraftName + TEXT(".") + CubeDraftName;
+		TestFalse(TEXT("The refused draft is not left as a usable asset"),
+			IsValid(FindObject<URigMapperDefinition>(nullptr, *CubeDraftObjectPath)));
+	}
 	URigMapperEditorSubsystem::SetAnimSequenceRate(Target, FFrameRate(60, 1), false);
 	TestTrue(TEXT("Setting the frame rate dirties the package once the folder is writable"), Target->GetPackage()->IsDirty());
 	TestNotNull(TEXT("Creating a draft succeeds once the folder is writable"),

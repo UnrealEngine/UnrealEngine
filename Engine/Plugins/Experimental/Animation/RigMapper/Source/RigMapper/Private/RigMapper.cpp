@@ -15,6 +15,13 @@ namespace FacialRigMapping
 	void FRigMapper::Reset()
 	{
 		Nodes.Empty();
+		// LoadDefinition appends to these and indexes them from 0, so stale nodes left here would be evaluated
+		// in place of the new definition's (and read past the end of its features while initializing).
+		NodeCollection.InputNodes.Empty();
+		NodeCollection.WeightedSumNodes.Empty();
+		NodeCollection.PiecewiseLinearNodes.Empty();
+		NodeCollection.MultiplyNodes.Empty();
+		NodeCollection.MathOpNodes.Empty();
     		
     	OutputNodes.Empty();
     	OutputNames.Empty();

@@ -40,7 +40,14 @@ bool FRigMapperFeature::IsValid(const TArray<FString>& InputNames, bool bWarn, F
 		TArray<FString> FeatureInputs;
 		GetInputs(FeatureInputs);
 
-		if (FeatureInputs.Contains(Name))
+		// A MathOp operand the evaluator never reads cannot recurse, so it is ignored here as in FindDependencyCycle.
+		TArray<FString> EvaluatedInputs = FeatureInputs;
+		if (GetFeatureType() == ERigMapperFeatureType::MathOp)
+		{
+			const int32 NumEvaluatedInputs = static_cast<const FRigMapperMathFeature*>(this)->GetEvaluatedInputCount();
+			EvaluatedInputs.SetNum(FMath::Min(EvaluatedInputs.Num(), NumEvaluatedInputs));
+		}
+		if (EvaluatedInputs.Contains(Name))
 		{
 			const FString Message = FString::Printf(TEXT("Feature %ls is referencing itself"), *Name);
 			if (OutContext)
@@ -880,46 +887,51 @@ void URigMapperDefinition::Empty()
 
 bool URigMapperDefinition::LoadFromJsonString(const FString& JsonString)
 {
-	TSharedPtr<FJsonObject> JsonObject = MakeShareable(new FJsonObject());
+	TSharedPtr<FJsonObject> JsonObject;
 	const TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(JsonString);
 	
-	if (!FJsonSerializer::Deserialize(JsonReader, JsonObject) && JsonObject.IsValid())
+	if (!FJsonSerializer::Deserialize(JsonReader, JsonObject) || !JsonObject.IsValid())
 	{
 		UE_LOGF(LogRigMapper, Warning, "Could not deserialize json data to load definition")
 		return false;
 	}
 
-	Empty();
+	// Loaded into a staging definition first: a file that parses but does not describe a valid definition must
+	// leave this one as it was, rather than emptied or half loaded. The staging object is not transactional.
+	URigMapperDefinition* Staging = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+	Staging->bValidated = true;
+
+	// Every section is loaded, even after a failure, so that all of the problems are logged at once.
+	TArray<FString> FeatureNames;
+	bool bValid = Staging->LoadInputsFromJsonObject(JsonObject);
+	bValid &= Staging->LoadFeaturesFromJsonObject(JsonObject, FeatureNames);
+	bValid &= Staging->LoadOutputsFromJsonObject(JsonObject, FeatureNames);
+	bValid &= Staging->LoadNullOutputsFromJsonObject(JsonObject);
+
+	// The section loaders do not perform every check of the full validation (e.g. the key count of an SDK feature is
+	// only warned about), so the staged data must also pass it before it can replace the current content.
+	if (bValid && Staging->WasDefinitionValidated())
+	{
+		bValid = Staging->IsDefinitionValid(nullptr, true, true);
+	}
+	if (!bValid || !Staging->WasDefinitionValidated())
+	{
+		UE_LOGF(LogRigMapper, Warning, "Definition %ls was not loaded from json: the data does not describe a valid definition", *GetName())
+		return false;
+	}
+
+	Modify();
 
 	// The definition's contents are about to change completely, but its identity (this object, this
 	// FSoftObjectPath) is not - the singleton cache is keyed by path, so without this it would keep
 	// serving the FRigMapper compiled from whatever was here before this call, silently stale.
 	FRigMapperDefinitionsSingleton::Get().ClearFromCache(this);
 
+	Inputs = MoveTemp(Staging->Inputs);
+	Features = MoveTemp(Staging->Features);
+	Outputs = MoveTemp(Staging->Outputs);
+	NullOutputs = MoveTemp(Staging->NullOutputs);
 	SetDefinitionValid(true);
-	
-	TArray<FString> FeatureNames;
-
-	const bool bValidInputs = LoadInputsFromJsonObject(JsonObject);
-	if (!bValidInputs)
-	{
-		SetDefinitionValid(false);
-	}
-	const bool bValidFeatures = LoadFeaturesFromJsonObject(JsonObject, FeatureNames);
-	if (!bValidFeatures)
-	{
-		SetDefinitionValid(false);
-	}
-	const bool bValidOutputs = LoadOutputsFromJsonObject(JsonObject, FeatureNames);
-	if (!bValidOutputs)
-	{
-		SetDefinitionValid(false);
-	}
-	const bool bValidNullOutputs = LoadNullOutputsFromJsonObject(JsonObject);
-	if (!bValidNullOutputs)
-	{
-		SetDefinitionValid(false);
-	}
 
 	OnRigMapperDefinitionCreated.Broadcast();
 

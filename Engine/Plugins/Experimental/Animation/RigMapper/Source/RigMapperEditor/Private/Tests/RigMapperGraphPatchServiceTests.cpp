@@ -1057,6 +1057,9 @@ bool FRigMapperGraphPatchDefinitionUndoTest::RunTest(const FString& InParameters
 	Feature.Inputs.Add(TEXT("SourceA"), 0.5);
 	Definition->Features.WeightedSums.Add(Feature);
 	Definition->Outputs.Add(TEXT("TargetA"), TEXT("WsA"));
+	// Not validated on purpose: validating clears the runtime cache, which would hide whether undo and redo clear it.
+	// FRigMapperProcessor warns about the unvalidated definition each time it compiles it.
+	AddExpectedMessagePlain(TEXT("was not validated"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 	const TFunction<void(float)> CheckEvaluation = [this, Definition](float Expected)
 	{
 		FRigMapperProcessor Processor(Definition);
@@ -1288,6 +1291,9 @@ bool FRigMapperGraphPatchMathConnectionsTest::RunTest(const FString& InParameter
 	Definition->Features.MathOps.Add(Divide);
 	Definition->Outputs.Add(TEXT("TargetA"), TEXT("DivideA"));
 	const uint32 BeforeHash = Definition->ComputeContentHash();
+	// Not validated on purpose: validating clears the runtime cache, which would hide whether undo and redo clear it.
+	// FRigMapperProcessor warns about the unvalidated definition each time it compiles it.
+	AddExpectedMessagePlain(TEXT("was not validated"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 	const TFunction<void(float)> CheckEvaluation = [this, Definition](float Expected)
 	{
 		FRigMapperProcessor Processor(Definition);

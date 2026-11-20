@@ -104,6 +104,7 @@ namespace UE::RigMapper::AIToolTests::Private
 					{ TEXT("ListChannels"), Read },
 					{ TEXT("ConfigureRigs"), Write },
 					{ TEXT("SetRigDraft"), Write },
+					{ TEXT("ClearRigDraftFields"), Write },
 					{ TEXT("ConfigureRigsFromDrafts"), Write },
 					{ TEXT("SuggestChannelMatches"), Read },
 					{ TEXT("SuggestChannelMatchesWithConfig"), Read },
@@ -280,7 +281,7 @@ bool FRigMapperAIToolSurfaceTest::RunTest(const FString& Parameters)
 		TestEqual(*FString::Printf(TEXT("%s exposes exactly the reviewed tools"), *ClassName), ToolCount, Expected.Tools.Num());
 		TotalToolCount += ToolCount;
 	}
-	TestEqual(TEXT("Total RigMapper AI tool count"), TotalToolCount, 78);
+	TestEqual(TEXT("Total RigMapper AI tool count"), TotalToolCount, 79);
 
 	// Defaults are part of the tool contract: the registry makes defaulted parameters optional.
 	const UFunction* CreateDefinition = URigMapperAssetService::StaticClass()->FindFunctionByName(TEXT("CreateDefinition"));
