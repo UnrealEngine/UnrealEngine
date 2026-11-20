@@ -152,20 +152,34 @@ void FEnumColumn::Filter(FChooserEvaluationContext& Context, const FChooserIndex
 		if (FStructView* StructView = Result.TryGetValue())
 		{
 			const UScriptStruct* StructDefinition = StructView->GetScriptStruct();
+			uint8 Value = RowValues[RowIndex].Value;
 			if (const FEnumProperty* ValueEnumProperty = CastField<FEnumProperty>(StructDefinition->FindPropertyByName("Value")))
 			{
-				ValueEnumProperty->GetValue_InContainer(StructView->GetMemory(), &RowValues[RowIndex].Value);
+				const void* ValuePtr = ValueEnumProperty->ContainerPtrToValuePtr<void>(StructView->GetMemory());
+				Value = static_cast<uint8>(ValueEnumProperty->GetUnderlyingProperty()->GetUnsignedIntPropertyValue(ValuePtr));	
+				SetValue(Value, RowIndex);
 			}
 			else if (const FByteProperty* ValueByteProperty = CastField<FByteProperty>(StructDefinition->FindPropertyByName("Value")))
-            {
-            	ValueByteProperty->GetValue_InContainer(StructView->GetMemory(), &RowValues[RowIndex].Value);
-            }
-			
+			{
+				ValueByteProperty->GetValue_InContainer(StructView->GetMemory(), &Value);
+				SetValue(Value, RowIndex);
+			}
+
 			if (const FEnumProperty* ComparisonProperty = CastField<FEnumProperty>(StructDefinition->FindPropertyByName("Comparison")))
 			{
 				ComparisonProperty->GetValue_InContainer(StructView->GetMemory(), &RowValues[RowIndex].Comparison);
 			}
 		}
+	}
+
+	void FEnumColumn::SetValue(uint8 Value, int32 RowIndex)
+	{
+		FChooserEnumRowData& CellData = RowValues[RowIndex];
+		CellData.Value = Value;
+
+		// with no enum, clear the name so PostLoad regenerates it from Value instead of trusting a stale one
+		const UEnum* Enum = GetEnum();
+		CellData.ValueName = Enum ? Enum->GetNameByValue(Value) : NAME_None;
 	}
 
 	void FEnumColumn::EnumChanged(const UEnum* Enum)
