@@ -847,158 +847,6 @@ void FRayTracingInstanceBufferBuilder::Init(FRayTracingInstanceBufferBuilderInit
 		*Data);
 }
 
-void FRayTracingInstanceBufferBuilder::FillRayTracingInstanceUploadBuffer(FRHICommandList& RHICmdList)
-{
-	// Round up buffer sizes to some multiple to avoid pathological growth reallocations.
-	static constexpr uint32 AllocationGranularity = 8 * 1024;
-	static constexpr uint64 BufferAllocationGranularity = 16 * 1024 * 1024;
-
-	const uint32 NumInstanceGroups = Data->NumGPUInstanceGroups + Data->NumCPUInstanceGroups;
-	const uint32 NumInstanceGroupsAligned = FMath::DivideAndRoundUp(FMath::Max(NumInstanceGroups, 1U), AllocationGranularity) * AllocationGranularity;
-
-	const uint32 NumInstanceDescriptors = Data->NumGPUInstanceDescriptors + Data->NumCPUInstanceDescriptors;
-	const uint32 NumInstanceDescriptorsAligned = FMath::DivideAndRoundUp(FMath::Max(NumInstanceDescriptors, 1U), AllocationGranularity) * AllocationGranularity;
-
-	const uint32 NumTransformsAligned = FMath::DivideAndRoundUp(FMath::Max(Data->NumTransformsToUpload, 1U), AllocationGranularity) * AllocationGranularity;
-
-	{
-		// Create/resize instance group upload buffer (if necessary)
-		const uint32 UploadBufferSize = NumInstanceGroupsAligned * sizeof(FRayTracingInstanceGroup);
-
-		if (!InstanceGroupUploadBuffer.IsValid()
-			|| UploadBufferSize > InstanceGroupUploadBuffer->GetSize()
-			|| UploadBufferSize < InstanceGroupUploadBuffer->GetSize() / 2)
-		{
-			const FRHIBufferCreateDesc CreateDesc =
-				FRHIBufferCreateDesc::CreateStructured(TEXT("FRayTracingScene::InstanceGroupUploadBuffer"), UploadBufferSize, sizeof(FRayTracingInstanceGroup))
-				.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Volatile)
-				.DetermineInitialState();
-
-			InstanceGroupUploadBuffer = RHICmdList.CreateBuffer(CreateDesc);
-			InstanceGroupUploadSRV = RHICmdList.CreateShaderResourceView(InstanceGroupUploadBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(InstanceGroupUploadBuffer));
-		}
-	}
-
-	{
-		// Create/resize instance upload buffer (if necessary)
-		const uint32 UploadBufferSize = NumInstanceDescriptorsAligned * sizeof(FRayTracingInstanceDescriptor);
-
-		if (!InstanceUploadBuffer.IsValid()
-			|| UploadBufferSize > InstanceUploadBuffer->GetSize()
-			|| UploadBufferSize < InstanceUploadBuffer->GetSize() / 2)
-		{
-			const FRHIBufferCreateDesc CreateDesc =
-				FRHIBufferCreateDesc::CreateStructured(TEXT("FRayTracingScene::InstanceUploadBuffer"), UploadBufferSize, sizeof(FRayTracingInstanceDescriptor))
-				.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Volatile)
-				.DetermineInitialState();
-
-			InstanceUploadBuffer = RHICmdList.CreateBuffer(CreateDesc);
-			InstanceUploadSRV = RHICmdList.CreateShaderResourceView(InstanceUploadBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(InstanceUploadBuffer));
-		}
-	}
-
-	{
-		const uint32 UploadBufferSize = NumTransformsAligned * sizeof(FVector4f) * 3;
-
-		// Create/resize transform upload buffer (if necessary)
-		if (!TransformUploadBuffer.IsValid()
-			|| UploadBufferSize > TransformUploadBuffer->GetSize()
-			|| UploadBufferSize < TransformUploadBuffer->GetSize() / 2)
-		{
-			const FRHIBufferCreateDesc CreateDesc =
-				FRHIBufferCreateDesc::CreateStructured(TEXT("FRayTracingScene::TransformUploadBuffer"), UploadBufferSize, sizeof(FVector4f))
-				.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Volatile)
-				.DetermineInitialState();
-
-			TransformUploadBuffer = RHICmdList.CreateBuffer(CreateDesc);
-			TransformUploadSRV = RHICmdList.CreateShaderResourceView(TransformUploadBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(TransformUploadBuffer));
-		}
-	}
-
-	const uint32 InstanceGroupUploadBytes = NumInstanceGroups * sizeof(FRayTracingInstanceGroup);
-	const uint32 InstanceUploadBytes = NumInstanceDescriptors * sizeof(FRayTracingInstanceDescriptor);
-	const uint32 TransformUploadBytes = Data->NumTransformsToUpload * 3 * sizeof(FVector4f);
-
-	FRayTracingInstanceGroup* InstanceGroupUploadData = (FRayTracingInstanceGroup*)RHICmdList.LockBuffer(InstanceGroupUploadBuffer, 0, InstanceGroupUploadBytes, RLM_WriteOnly);
-	FRayTracingInstanceDescriptor* InstanceUploadData = (FRayTracingInstanceDescriptor*)RHICmdList.LockBuffer(InstanceUploadBuffer, 0, InstanceUploadBytes, RLM_WriteOnly);
-	FVector4f* TransformUploadData = (Data->NumTransformsToUpload > 0) ? (FVector4f*)RHICmdList.LockBuffer(TransformUploadBuffer, 0, TransformUploadBytes, RLM_WriteOnly) : nullptr;
-
-	::FillRayTracingInstanceUploadBuffer(
-		*Data,
-		MakeArrayView(InstanceGroupUploadData, NumInstanceGroups),
-		MakeArrayView(InstanceUploadData, NumInstanceDescriptors),
-		MakeArrayView(TransformUploadData, Data->NumTransformsToUpload * 3));
-
-	RHICmdList.UnlockBuffer(InstanceGroupUploadBuffer);
-	RHICmdList.UnlockBuffer(InstanceUploadBuffer);
-
-	if (Data->NumTransformsToUpload > 0)
-	{
-		RHICmdList.UnlockBuffer(TransformUploadBuffer);
-	}
-}
-
-void FRayTracingInstanceBufferBuilder::FillAccelerationStructureAddressesBuffer(FRHICommandList& RHICmdList)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FillAccelerationStructureAddressesBuffer);
-
-	const uint32 NumGeometries = FMath::RoundUpToPowerOfTwo(Data->ReferencedGeometries.Num());
-
-	{
-		// Round to PoT to avoid resizing too often
-		const uint32 NumGeometriesAligned = FMath::RoundUpToPowerOfTwo(NumGeometries);
-		const uint32 AccelerationStructureAddressesBufferSize = NumGeometriesAligned * sizeof(uint64);
-
-		if (AccelerationStructureAddressesBuffer.NumBytes < AccelerationStructureAddressesBufferSize)
-		{
-			// Need to pass "BUF_MultiGPUAllocate", as virtual addresses are different per GPU
-			AccelerationStructureAddressesBuffer.Initialize(RHICmdList, TEXT("FRayTracingScene::AccelerationStructureAddressesBuffer"), AccelerationStructureAddressesBufferSize, BUF_Volatile | BUF_MultiGPUAllocate);
-		}
-	}
-
-	TConstArrayView<FRHIResource*> ReferencedResources = MakeConstArrayView(reinterpret_cast<FRHIResource**>(Data->ReferencedGeometries.GetData()), Data->ReferencedGeometries.Num());
-	
-
-	RHICmdList.WriteResourceGPUAddresses(ReferencedResources, AccelerationStructureAddressesBuffer.Buffer);
-}
-
-void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(
-	FRHICommandList& RHICmdList,
-	const FGPUScene* GPUScene,
-	const FGPUSceneResourceParametersRHI* GPUSceneParameters,
-	const FRayTracingCullingParameters* CullingParameters,
-	FRHIUnorderedAccessView* InstancesUAV,
-	FRHIUnorderedAccessView* HitGroupContributionsUAV,
-	uint32 MaxNumInstances,
-	FRHIShaderResourceView* NaniteBLASDataSRV,
-	bool bCompactOutput,
-	FRHIUnorderedAccessView* OutputStatsUAV,
-	uint32 OutputStatsOffset,
-	FRHIUnorderedAccessView* InstanceExtraDataUAV)
-{
-	::BuildRayTracingInstanceBuffer(
-		RHICmdList,
-		GPUSceneParameters,
-		FDFVector3(Data->PreViewTranslation),
-		InstancesUAV,
-		HitGroupContributionsUAV,
-		InstanceGroupUploadSRV,
-		InstanceUploadSRV,
-		AccelerationStructureAddressesBuffer.SRV,
-		TransformUploadSRV,
-		MaxNumInstances,
-		Data->NumGPUInstanceGroups,
-		Data->NumCPUInstanceGroups,
-		Data->NumGPUInstanceDescriptors,
-		Data->NumCPUInstanceDescriptors,
-		CullingParameters,
-		/*BaseOutputInstanceIndex*/ 0,
-		bCompactOutput,
-		OutputStatsUAV,
-		OutputStatsOffset,
-		InstanceExtraDataUAV);
-}
-
 BEGIN_SHADER_PARAMETER_STRUCT(FBuildRayTracingInstanceBufferPassParams, )
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, InstanceBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, HitGroupContributionsBuffer)
@@ -1010,12 +858,96 @@ END_SHADER_PARAMETER_STRUCT()
 void FRayTracingInstanceBufferBuilder::FillRayTracingInstanceUploadBuffer(FRDGBuilder& GraphBuilder)
 {
 	// Fill the upload buffers on a separate thread since results are only needed on the RHI thread.
-	// This uses the same zero-copy LockBuffer/ParallelFill path as the deprecated RHI entrypoint.
 	GraphBuilder.AddCommandListSetupTask([this](FRHICommandList& RHICmdList)
 		{
 			FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
 
-			FillRayTracingInstanceUploadBuffer(RHICmdList);
+			// Round up buffer sizes to some multiple to avoid pathological growth reallocations.
+			static constexpr uint32 AllocationGranularity = 8 * 1024;
+
+			const uint32 NumInstanceGroups = Data->NumGPUInstanceGroups + Data->NumCPUInstanceGroups;
+			const uint32 NumInstanceGroupsAligned = FMath::DivideAndRoundUp(FMath::Max(NumInstanceGroups, 1U), AllocationGranularity) * AllocationGranularity;
+
+			const uint32 NumInstanceDescriptors = Data->NumGPUInstanceDescriptors + Data->NumCPUInstanceDescriptors;
+			const uint32 NumInstanceDescriptorsAligned = FMath::DivideAndRoundUp(FMath::Max(NumInstanceDescriptors, 1U), AllocationGranularity) * AllocationGranularity;
+
+			const uint32 NumTransformsAligned = FMath::DivideAndRoundUp(FMath::Max(Data->NumTransformsToUpload, 1U), AllocationGranularity) * AllocationGranularity;
+
+			{
+				// Create/resize instance group upload buffer (if necessary)
+				const uint32 UploadBufferSize = NumInstanceGroupsAligned * sizeof(FRayTracingInstanceGroup);
+
+				if (!InstanceGroupUploadBuffer.IsValid()
+					|| UploadBufferSize > InstanceGroupUploadBuffer->GetSize()
+					|| UploadBufferSize < InstanceGroupUploadBuffer->GetSize() / 2)
+				{
+					const FRHIBufferCreateDesc CreateDesc =
+						FRHIBufferCreateDesc::CreateStructured(TEXT("FRayTracingScene::InstanceGroupUploadBuffer"), UploadBufferSize, sizeof(FRayTracingInstanceGroup))
+						.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Volatile)
+						.DetermineInitialState();
+
+					InstanceGroupUploadBuffer = RHICmdList.CreateBuffer(CreateDesc);
+					InstanceGroupUploadSRV = RHICmdList.CreateShaderResourceView(InstanceGroupUploadBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(InstanceGroupUploadBuffer));
+				}
+			}
+
+			{
+				// Create/resize instance upload buffer (if necessary)
+				const uint32 UploadBufferSize = NumInstanceDescriptorsAligned * sizeof(FRayTracingInstanceDescriptor);
+
+				if (!InstanceUploadBuffer.IsValid()
+					|| UploadBufferSize > InstanceUploadBuffer->GetSize()
+					|| UploadBufferSize < InstanceUploadBuffer->GetSize() / 2)
+				{
+					const FRHIBufferCreateDesc CreateDesc =
+						FRHIBufferCreateDesc::CreateStructured(TEXT("FRayTracingScene::InstanceUploadBuffer"), UploadBufferSize, sizeof(FRayTracingInstanceDescriptor))
+						.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Volatile)
+						.DetermineInitialState();
+
+					InstanceUploadBuffer = RHICmdList.CreateBuffer(CreateDesc);
+					InstanceUploadSRV = RHICmdList.CreateShaderResourceView(InstanceUploadBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(InstanceUploadBuffer));
+				}
+			}
+
+			{
+				const uint32 UploadBufferSize = NumTransformsAligned * sizeof(FVector4f) * 3;
+
+				// Create/resize transform upload buffer (if necessary)
+				if (!TransformUploadBuffer.IsValid()
+					|| UploadBufferSize > TransformUploadBuffer->GetSize()
+					|| UploadBufferSize < TransformUploadBuffer->GetSize() / 2)
+				{
+					const FRHIBufferCreateDesc CreateDesc =
+						FRHIBufferCreateDesc::CreateStructured(TEXT("FRayTracingScene::TransformUploadBuffer"), UploadBufferSize, sizeof(FVector4f))
+						.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Volatile)
+						.DetermineInitialState();
+
+					TransformUploadBuffer = RHICmdList.CreateBuffer(CreateDesc);
+					TransformUploadSRV = RHICmdList.CreateShaderResourceView(TransformUploadBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(TransformUploadBuffer));
+				}
+			}
+
+			const uint32 InstanceGroupUploadBytes = NumInstanceGroups * sizeof(FRayTracingInstanceGroup);
+			const uint32 InstanceUploadBytes = NumInstanceDescriptors * sizeof(FRayTracingInstanceDescriptor);
+			const uint32 TransformUploadBytes = Data->NumTransformsToUpload * 3 * sizeof(FVector4f);
+
+			FRayTracingInstanceGroup* InstanceGroupUploadData = (FRayTracingInstanceGroup*)RHICmdList.LockBuffer(InstanceGroupUploadBuffer, 0, InstanceGroupUploadBytes, RLM_WriteOnly);
+			FRayTracingInstanceDescriptor* InstanceUploadData = (FRayTracingInstanceDescriptor*)RHICmdList.LockBuffer(InstanceUploadBuffer, 0, InstanceUploadBytes, RLM_WriteOnly);
+			FVector4f* TransformUploadData = (Data->NumTransformsToUpload > 0) ? (FVector4f*)RHICmdList.LockBuffer(TransformUploadBuffer, 0, TransformUploadBytes, RLM_WriteOnly) : nullptr;
+
+			::FillRayTracingInstanceUploadBuffer(
+				*Data,
+				MakeArrayView(InstanceGroupUploadData, NumInstanceGroups),
+				MakeArrayView(InstanceUploadData, NumInstanceDescriptors),
+				MakeArrayView(TransformUploadData, Data->NumTransformsToUpload * 3));
+
+			RHICmdList.UnlockBuffer(InstanceGroupUploadBuffer);
+			RHICmdList.UnlockBuffer(InstanceUploadBuffer);
+
+			if (Data->NumTransformsToUpload > 0)
+			{
+				RHICmdList.UnlockBuffer(TransformUploadBuffer);
+			}
 		});
 }
 
@@ -1025,7 +957,25 @@ void FRayTracingInstanceBufferBuilder::FillAccelerationStructureAddressesBuffer(
 		{
 			FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
 
-			FillAccelerationStructureAddressesBuffer(RHICmdList);
+			TRACE_CPUPROFILER_EVENT_SCOPE(FillAccelerationStructureAddressesBuffer);
+
+			const uint32 NumGeometries = FMath::RoundUpToPowerOfTwo(Data->ReferencedGeometries.Num());
+
+			{
+				// Round to PoT to avoid resizing too often
+				const uint32 NumGeometriesAligned = FMath::RoundUpToPowerOfTwo(NumGeometries);
+				const uint32 AccelerationStructureAddressesBufferSize = NumGeometriesAligned * sizeof(uint64);
+
+				if (AccelerationStructureAddressesBuffer.NumBytes < AccelerationStructureAddressesBufferSize)
+				{
+					// Need to pass "BUF_MultiGPUAllocate", as virtual addresses are different per GPU
+					AccelerationStructureAddressesBuffer.Initialize(RHICmdList, TEXT("FRayTracingScene::AccelerationStructureAddressesBuffer"), AccelerationStructureAddressesBufferSize, BUF_Volatile | BUF_MultiGPUAllocate);
+				}
+			}
+
+			TConstArrayView<FRHIResource*> ReferencedResources = MakeConstArrayView(reinterpret_cast<FRHIResource**>(Data->ReferencedGeometries.GetData()), Data->ReferencedGeometries.Num());
+
+			RHICmdList.WriteResourceGPUAddresses(ReferencedResources, AccelerationStructureAddressesBuffer.Buffer);
 		});
 }
 
