@@ -13,7 +13,7 @@ using UnrealBuildTool;
 [Help("Promoted", "Value for whether this is a promoted build (defaults to 1).")]
 [Help("Branch", "Overrides the branch string.")]
 [Help("Licensee", "When updating version files, store the changelist number in licensee format")]
-[RequireP4]
+[RequireSourceControl]
 public class UpdateLocalVersion : BuildCommand
 {
 	public override void ExecuteBuild()
@@ -22,9 +22,9 @@ public class UpdateLocalVersion : BuildCommand
 		int? ChangelistOverride = ParseParamNullableInt("cl");
 		int? CompatibleChangelistOverride = ParseParamNullableInt("compatiblecl");
   		// If override is not provided, try to read compatible CL value from p4 if enabled
-		if (!CompatibleChangelistOverride.HasValue && P4Enabled)
+		if (!CompatibleChangelistOverride.HasValue && (P4Enabled || LoreEnabled))
 		{
-			CompatibleChangelistOverride = P4Env.CodeChangelist;
+			CompatibleChangelistOverride = CurrentCodeChangelist;
 		}
 		string Build = ParseParamValue("Build", null);
 		UnrealBuild.UpdateVersionFiles(ChangelistNumberOverride: ChangelistOverride, CompatibleChangelistNumberOverride: CompatibleChangelistOverride, Build: Build);

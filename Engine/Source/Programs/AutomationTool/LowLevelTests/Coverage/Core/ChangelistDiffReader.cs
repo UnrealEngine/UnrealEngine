@@ -16,7 +16,12 @@ namespace LowLevelTests.Coverage.Core
 		{
 			List<ChangedFile> Result = new List<ChangedFile>();
 
-			if (!CommandUtils.P4.DescribeChangelist(ChangelistNumber, out P4Connection.DescribeRecord Describe, AllowSpew: false))
+			ChangeInfo Change;
+			try
+			{
+				Change = CommandUtils.SourceControl.GetChange(SourceRevision.AtChange(ChangelistNumber));
+			}
+			catch (AutomationException)
 			{
 				Logger.LogError("Could not describe CL {CL} - is it a valid pending or submitted changelist on this workspace?", ChangelistNumber);
 				return Result;
@@ -24,44 +29,52 @@ namespace LowLevelTests.Coverage.Core
 
 			// Diffing against "have" is only correct while pending; once submitted, "have" includes this
 			// CL and a plain diff goes empty. Need Pending to pin submitted CLs to their own revisions.
-			if (!CommandUtils.P4.ChangeExists(ChangelistNumber, out bool Pending, AllowSpew: false))
+			// Lore has no pending changes: a revision is always submitted.
+			bool Pending = false;
+			if (!CommandUtils.LoreEnabled && !CommandUtils.P4.ChangeExists(ChangelistNumber, out Pending, AllowSpew: false))
 			{
 				Logger.LogError("Could not determine whether CL {CL} is pending or submitted.", ChangelistNumber);
 				return Result;
 			}
 
-			foreach (P4Connection.DescribeRecord.DescribeFile File in Describe.Files)
+			foreach (ChangeFile File in Change.Files)
 			{
-				string Extension = Path.GetExtension(File.File);
+				string Extension = Path.GetExtension(File.Path);
 				if (!SourceExtensions.Contains(Extension, StringComparer.OrdinalIgnoreCase))
 				{
 					continue;
 				}
 
 				// Deleted files have nothing to check.
-				if (string.Equals(File.ChangeType, "delete", StringComparison.OrdinalIgnoreCase) ||
-					string.Equals(File.ChangeType, "move/delete", StringComparison.OrdinalIgnoreCase))
+				if (File.Action == ChangeAction.Delete)
 				{
 					continue;
 				}
 
-				P4WhereRecord[] WhereRecords = CommandUtils.P4.Where(File.File, AllowSpew: false);
-				if (WhereRecords == null || WhereRecords.Length == 0 || string.IsNullOrEmpty(WhereRecords[0].Path))
+				string LocalPath;
+				if (CommandUtils.LoreEnabled)
 				{
-					Logger.LogWarning("Could not resolve a local path for {DepotFile}; skipping.", File.File);
-					continue;
+					LocalPath = CommandUtils.CombinePaths(CommandUtils.CmdEnv.LocalRoot, File.Path.Substring(CommandUtils.CurrentDepotBranch.Length + 1));
+				}
+				else
+				{
+					P4WhereRecord[] WhereRecords = CommandUtils.P4.Where(File.Path, AllowSpew: false);
+					if (WhereRecords == null || WhereRecords.Length == 0 || string.IsNullOrEmpty(WhereRecords[0].Path))
+					{
+						Logger.LogWarning("Could not resolve a local path for {DepotFile}; skipping.", File.Path);
+						continue;
+					}
+
+					LocalPath = WhereRecords[0].Path;
 				}
 
-				string LocalPath = WhereRecords[0].Path;
 				if (!System.IO.File.Exists(LocalPath))
 				{
 					Logger.LogWarning("Local file not found, skipping: {LocalPath}", LocalPath);
 					continue;
 				}
 
-				bool IsNewFile = string.Equals(File.ChangeType, "add", StringComparison.OrdinalIgnoreCase) ||
-					string.Equals(File.ChangeType, "branch", StringComparison.OrdinalIgnoreCase) ||
-					string.Equals(File.ChangeType, "move/add", StringComparison.OrdinalIgnoreCase);
+				bool IsNewFile = File.Action is ChangeAction.Add or ChangeAction.Move;
 
 				SortedSet<int> ChangedLines;
 				if (IsNewFile)
@@ -82,16 +95,16 @@ namespace LowLevelTests.Coverage.Core
 				}
 				else
 				{
-					// Submitted: diff depot pre/post revisions directly, since "have" already includes
-					// this CL and a local-file diff would go empty.
-					ChangedLines = DiffUtils.GetChangedLinesFromDiff2(File.File, File.Revision - 1, File.Revision, Logger);
+					// Submitted: diff the depot file before and after this CL directly, since "have" already
+					// includes this CL and a local-file diff would go empty.
+					ChangedLines = DiffUtils.GetChangedLinesFromDiff2(File.Path, ChangelistNumber - 1, ChangelistNumber, Logger);
 					if (ChangedLines.Count == 0)
 					{
 						continue;
 					}
 				}
 
-				Result.Add(new ChangedFile(File.File, LocalPath, IsNewFile, ChangedLines));
+				Result.Add(new ChangedFile(File.Path, LocalPath, IsNewFile, ChangedLines));
 			}
 
 			return Result;

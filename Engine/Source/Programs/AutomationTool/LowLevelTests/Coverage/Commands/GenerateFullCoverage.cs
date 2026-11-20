@@ -38,7 +38,7 @@ namespace LowLevelTests.Coverage.Commands
 	/// Engine/Restricted/NotForLicensees/Build/LowLevelTests/CodeCoverage/&lt;TargetNameFinal&gt;/ (see
 	/// PersistLcovToPerforce). Off by default; submits only if -Submit is also passed.
 	/// </summary>
-	[RequireP4]
+	[RequireSourceControl]
 	public class GenerateFullCoverage : BuildCommand
 	{
 		public override ExitCode Execute()
@@ -129,7 +129,7 @@ namespace LowLevelTests.Coverage.Commands
 				}
 
 				bool CacheAvailable = ModuleCoverageCache.IsAvailable(Logger);
-				int CurrentCL = CommandUtils.P4Enabled ? CommandUtils.P4Env.Changelist : 0;
+				int CurrentCL = (CommandUtils.P4Enabled || CommandUtils.LoreEnabled) ? CommandUtils.CurrentChangelist : 0;
 
 				// Functions (per file) each module's run actually executed, incl. other modules' files
 				// exercised indirectly. Written to module-coverage-index.json after the loop.
@@ -240,9 +240,9 @@ namespace LowLevelTests.Coverage.Commands
 				return;
 			}
 
-			if (!CommandUtils.P4Enabled)
+			if (!CommandUtils.LoreEnabled && !CommandUtils.P4Enabled)
 			{
-				Logger.LogInformation("P4 is not enabled; leaving the newly generated lcov at {LocalLcovPath} without archiving it.", LocalLcovPath);
+				Logger.LogInformation("Neither P4 nor Lore is enabled; leaving the newly generated lcov at {LocalLcovPath} without archiving it.", LocalLcovPath);
 				return;
 			}
 
@@ -252,26 +252,13 @@ namespace LowLevelTests.Coverage.Commands
 				string ArchiveDir = Path.Combine(Unreal.RootDirectory.FullName, "Engine", "Restricted", "NotForLicensees", "Build", "LowLevelTests", "CodeCoverage", TargetNameFinal);
 				string ArchiveLcovPath = Path.Combine(ArchiveDir, "coverage.lcov");
 				string ArchiveMetaPath = ArchiveLcovPath + LcovMetadata.MetaFileSuffix;
-				string DepotLcovPath = $"{CommandUtils.P4Env.Branch}/Engine/Restricted/NotForLicensees/Build/LowLevelTests/CodeCoverage/{TargetNameFinal}/coverage.lcov";
+				string DepotLcovPath = $"{CommandUtils.CurrentDepotBranch}/Engine/Restricted/NotForLicensees/Build/LowLevelTests/CodeCoverage/{TargetNameFinal}/coverage.lcov";
 
 				string LocalIndexPath = Path.Combine(CoverageDir, ModuleCoverageIndex.FileName);
 				string ArchiveIndexPath = Path.Combine(ArchiveDir, ModuleCoverageIndex.FileName);
-				string DepotIndexPath = $"{CommandUtils.P4Env.Branch}/Engine/Restricted/NotForLicensees/Build/LowLevelTests/CodeCoverage/{TargetNameFinal}/{ModuleCoverageIndex.FileName}";
 				bool HasIndex = File.Exists(LocalIndexPath);
 
 				Directory.CreateDirectory(ArchiveDir);
-
-				bool ExistsInDepot = CommandUtils.P4.FileExistsInDepot(DepotLcovPath, AllowSpew: false);
-				if (ExistsInDepot)
-				{
-					Logger.LogInformation("Syncing existing archived coverage from {DepotLcovPath} (about to be overwritten, not merged)...", DepotLcovPath);
-					CommandUtils.P4.Sync($"-f \"{DepotLcovPath}\"", AllowSpew: false);
-				}
-				bool IndexExistsInDepot = HasIndex && CommandUtils.P4.FileExistsInDepot(DepotIndexPath, AllowSpew: false);
-				if (IndexExistsInDepot)
-				{
-					CommandUtils.P4.Sync($"-f \"{DepotIndexPath}\"", AllowSpew: false);
-				}
 
 				File.Copy(LocalLcovPath, ArchiveLcovPath, overwrite: true);
 				CoverageMerger.WriteLcovMetadata(ArchiveLcovPath);
@@ -280,45 +267,28 @@ namespace LowLevelTests.Coverage.Commands
 					File.Copy(LocalIndexPath, ArchiveIndexPath, overwrite: true);
 				}
 
-				int CL = CommandUtils.P4.CreateChange(CommandUtils.P4Env.Client,
-					$"[AUTO-GENERATED] Nightly code coverage for {TargetNameFinal}\n#nocheckin verify before resubmitting if this lands outside a build machine\n#rb none\n#tests none");
-				try
+				if (Submit)
 				{
-					// Edit what's already in the depot, Add what's new - lcov and index can independently be new.
-					List<string> ToEdit = new List<string>();
-					List<string> ToAdd = new List<string>();
-					(ExistsInDepot ? ToEdit : ToAdd).Add($"\"{ArchiveLcovPath}\"");
-					(ExistsInDepot ? ToEdit : ToAdd).Add($"\"{ArchiveMetaPath}\"");
+					// The provider adds or edits each file as the depot needs, and drops its pending state if the commit fails.
+					string Description = $"[AUTO-GENERATED] Nightly code coverage for {TargetNameFinal}\n#nocheckin verify before resubmitting if this lands outside a build machine\n#rb none\n#tests none";
+					List<string> ArchivePaths = [ArchiveLcovPath, ArchiveMetaPath];
 					if (HasIndex)
 					{
-						(IndexExistsInDepot ? ToEdit : ToAdd).Add($"\"{ArchiveIndexPath}\"");
+						ArchivePaths.Add(ArchiveIndexPath);
 					}
-
-					if (ToEdit.Count > 0)
+					int? SubmittedChange = CommandUtils.SourceControl.CommitFiles(ArchivePaths, Description, new CommitOptions { Force = true });
+					if (SubmittedChange.HasValue)
 					{
-						CommandUtils.P4.Edit(CL, string.Join(" ", ToEdit));
-					}
-					if (ToAdd.Count > 0)
-					{
-						CommandUtils.P4.Add(CL, string.Join(" ", ToAdd));
-					}
-
-					if (Submit)
-					{
-						CommandUtils.P4.Submit(CL, Force: true, RevertIfFail: true);
-						Logger.LogInformation("Submitted coverage archive for {TargetNameFinal} to {DepotLcovPath}.", TargetNameFinal, DepotLcovPath);
+						Logger.LogInformation("Submitted coverage archive for {TargetNameFinal} to {DepotLcovPath} in change {Change}.", TargetNameFinal, DepotLcovPath, SubmittedChange.Value);
 					}
 					else
 					{
-						Logger.LogInformation("-Submit not passed; leaving the coverage archive open for edit in CL {CL} at {ArchiveLcovPath} instead of submitting.", CL, ArchiveLcovPath);
+						Logger.LogInformation("Nothing to submit for the coverage archive of {TargetNameFinal}.", TargetNameFinal);
 					}
 				}
-				catch
+				else
 				{
-					// Don't leave a half-open changelist behind for the next run to trip over.
-					CommandUtils.P4.RevertAll(CL);
-					CommandUtils.P4.DeleteChange(CL, RevertFiles: false);
-					throw;
+					Logger.LogInformation("-Submit not passed; leaving the coverage archive at {ArchiveLcovPath} instead of submitting.", ArchiveLcovPath);
 				}
 			}
 			catch (Exception Ex)

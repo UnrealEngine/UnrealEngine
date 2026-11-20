@@ -65,11 +65,11 @@ namespace AutomationTool
 				AllowTags.Add(AllowTag);
 			}
 
-			if(P4Enabled)
+			if(P4Enabled || LoreEnabled)
 			{
-				AllowTags.Add(P4Env.Branch);
-				AllowTags.Add(P4Env.Branch.Trim('/'));
-				AllowTags.UnionWith(P4Env.Branch.Split(new char[] { '/' }, StringSplitOptions.RemoveEmptyEntries));
+				AllowTags.Add(CurrentDepotBranch);
+				AllowTags.Add(CurrentDepotBranch.Trim('/'));
+				AllowTags.UnionWith(CurrentDepotBranch.Split(new char[] { '/' }, StringSplitOptions.RemoveEmptyEntries));
 			}
 
 			// Enumerate all the files in the workspace

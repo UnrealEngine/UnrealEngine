@@ -21,14 +21,20 @@ class MegaXGE : BuildCommand
 	public override void ExecuteBuild()
 	{
 		int WorkingCL = -1;
-		if (P4Enabled && AllowSubmit)
+		string ChangeDescription = null;
+		if ((P4Enabled || LoreEnabled) && AllowSubmit)
 		{
 			string CmdLine = "";
 			foreach (var Arg in Params)
 			{
 				CmdLine += Arg.ToString() + " ";
 			}
-			WorkingCL = P4.CreateChange(P4Env.Client, String.Format("MegaXGE build from changelist {0} - Params: {1}", P4Env.Changelist, CmdLine));
+			ChangeDescription = String.Format("MegaXGE build from changelist {0} - Params: {1}", CurrentChangelist, CmdLine);
+			// Lore has no pending change: the build products are committed together at the end
+			if (!LoreEnabled)
+			{
+				WorkingCL = P4.CreateChange(P4Env.Client, ChangeDescription);
+			}
 		}
 
 		string UbtArgs = ParseParamValue("ubtargs", "");
@@ -157,7 +163,7 @@ class MegaXGE : BuildCommand
 
 		UnrealBuild.CheckBuildProducts(UnrealBuild.BuildProductFiles);
 
-		if (WorkingCL > 0)
+		if (WorkingCL > 0 || (LoreEnabled && ChangeDescription != null))
 		{
 			// Sign everything we built
 			CodeSign.SignMultipleIfEXEOrDLL(UnrealBuild.BuildProductFiles, ParseParam("NoSign"));
@@ -166,7 +172,14 @@ class MegaXGE : BuildCommand
 			UnrealBuild.AddBuildProductsToChangelist(WorkingCL, UnrealBuild.BuildProductFiles);
 
 			int SubmittedCL;
-			P4.Submit(WorkingCL, out SubmittedCL, true, true);
+			if (LoreEnabled)
+			{
+				SubmittedCL = SourceControl.CommitFiles(UnrealBuild.BuildProductFiles, ChangeDescription) ?? 0;
+			}
+			else
+			{
+				P4.Submit(WorkingCL, out SubmittedCL, true, true);
+			}
 		}
 
 		PrintRunTime();

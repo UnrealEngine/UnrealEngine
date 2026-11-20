@@ -320,7 +320,11 @@ namespace UnrealBuildTool
 										logger.LogInformation("Updating {IncludePath}", inputFile.FullName);
 										try
 										{
-											if (CheckoutWithP4)
+											if (CheckoutWithP4 && LoreWorkspace.IsLore)
+											{
+												LoreWorkspace.MakeWritable(inputFile);
+											}
+											else if (CheckoutWithP4)
 											{
 												using System.Diagnostics.Process process = new();
 												process.StartInfo.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden;

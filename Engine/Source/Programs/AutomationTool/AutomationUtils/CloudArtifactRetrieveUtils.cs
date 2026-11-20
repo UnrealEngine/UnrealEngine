@@ -232,10 +232,10 @@ public static class CloudArtifactRetrieveUtils
 			{
 				try
 				{
-					int change = CommandUtils.P4Env.Changelist;
+					int change = CommandUtils.CurrentHordeChange;
 					if (change > 0)
 					{
-						requiredCommitId = CommitId.FromPerforceChange(CommandUtils.P4Env.Changelist);
+						requiredCommitId = CommitId.FromPerforceChange(change);
 					}
 				}
 				catch (AutomationException)

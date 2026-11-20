@@ -33,8 +33,8 @@ using System.Runtime.InteropServices;
 [Help("SkipCreateChangelist", "Do not create a P4 changelist for source or libs. If this argument is not supplied source and libs will be added to a Perforce changelist.")]
 [Help("SkipSubmit", "Do not perform P4 submit of source or libs. If this argument is not supplied source and libs will be automatically submitted to Perforce. If SkipCreateChangelist is specified, this argument applies by default.")]
 [Help("RoboMerge", "Which RoboMerge action to apply to the submission. If we're skipping submit, this is not used.")]
-[RequireP4]
-[DoesNotNeedP4CL]
+[RequireSourceControl]
+[DoesNotNeedSourceControlCL]
 public sealed class BuildCMakeLib : BuildCommand
 {
 	public class TargetLib
@@ -734,9 +734,6 @@ public sealed class BuildCMakeLib : BuildCommand
 			Platform.CleanupTargetLib(TargetLib, null);
 		}
 
-		const int InvalidChangeList = -1;
-		int P4ChangeList = InvalidChangeList;
-
 		if (bAutoCreateChangelist)
 		{
 			string LibDeploymentDesc = TargetLib.Name + " " + Platform.FriendlyName;
@@ -753,27 +750,17 @@ public sealed class BuildCMakeLib : BuildCommand
 				Builder.AppendLine(RobomergeCommand);
 			}
 
-			P4ChangeList = P4.CreateChange(P4Env.Client, Builder.ToString());
-		}
-
-		if (P4ChangeList != InvalidChangeList)
-		{
-			foreach (FileReference FileToReconcile in FilesToReconcile)
-			{
-				P4.Reconcile(P4ChangeList, FileToReconcile.FullName);
-			}
-
 			if (bAutoSubmit)
 			{
-				if (!P4.TryDeleteEmptyChange(P4ChangeList))
+				SourceControl.CommitFiles(FilesToReconcile.Select(x => x.FullName).ToList(), Builder.ToString(), new CommitOptions { RevertUnchanged = true, DeleteMissing = true });
+			}
+			else if (!CommandUtils.LoreEnabled)
+			{
+				// SkipSubmit leaves the reconciled files in a pending changelist, which the source control interface cannot express
+				int P4ChangeList = P4.CreateChange(P4Env.Client, Builder.ToString());
+				foreach (FileReference FileToReconcile in FilesToReconcile)
 				{
-					Logger.LogInformation("{Text}", "Submitting changelist " + P4ChangeList.ToString());
-					int SubmittedChangeList = InvalidChangeList;
-					P4.Submit(P4ChangeList, out SubmittedChangeList);
-				}
-				else
-				{
-					Logger.LogInformation("Nothing to submit!");
+					P4.Reconcile(P4ChangeList, FileToReconcile.FullName);
 				}
 			}
 		}

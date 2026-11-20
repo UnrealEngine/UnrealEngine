@@ -232,13 +232,14 @@ namespace Gauntlet
 
 			if (InBuildReference.Equals("AutoP4", StringComparison.InvariantCultureIgnoreCase))
 			{
-				if (!CommandUtils.P4Enabled)
+				if (!CommandUtils.P4Enabled && !CommandUtils.LoreEnabled)
 				{
-					throw new AutomationException("-Build=AutoP4 requires -P4");
+					throw new AutomationException("-Build=AutoP4 requires -P4 or -Lore");
 				}
-				if (CommandUtils.P4Env.Changelist < 1000)
+				int CurrentChange = CommandUtils.CurrentChangelist;
+				if (CurrentChange < 1000)
 				{
-					throw new AutomationException("-Build=AutoP4 requires a CL from P4 and we have {0}", CommandUtils.P4Env.Changelist);
+					throw new AutomationException("-Build=AutoP4 requires a CL from P4 or Lore and we have {0}", CurrentChange);
 				}
 
 				string BuildRoot = CommandUtils.CombinePaths(CommandUtils.RootBuildStorageDirectory());
@@ -259,8 +260,8 @@ namespace Gauntlet
 					SrcBuildPath = SrcBuildPath2;
 					SrcBuildPath_Cache = SrcBuildPath2_Cache;
 				}
-				string SrcCLPath = CommandUtils.CombinePaths(SrcBuildPath, CommandUtils.EscapePath(CommandUtils.P4Env.Branch) + "-CL-" + CommandUtils.P4Env.Changelist.ToString());
-				string SrcCLPath_Cache = CommandUtils.CombinePaths(SrcBuildPath_Cache, CommandUtils.EscapePath(CommandUtils.P4Env.Branch) + "-CL-" + CommandUtils.P4Env.Changelist.ToString());
+				string SrcCLPath = CommandUtils.CombinePaths(SrcBuildPath, CommandUtils.EscapePath(CommandUtils.CurrentDepotBranch) + "-CL-" + CurrentChange.ToString());
+				string SrcCLPath_Cache = CommandUtils.CombinePaths(SrcBuildPath_Cache, CommandUtils.EscapePath(CommandUtils.CurrentDepotBranch) + "-CL-" + CurrentChange.ToString());
 				if (!InternalUtils.SafeDirectoryExists(SrcCLPath))
 				{
 					throw new AutomationException("-Build=AutoP4: {0} does not exist.", SrcCLPath);

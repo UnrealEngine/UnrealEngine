@@ -74,7 +74,7 @@ namespace LowLevelTests.Coverage.Commands
 		/// </summary>
 		internal static StreamId? DeriveLocalStreamId(ILogger Logger)
 		{
-			string Branch = CommandUtils.P4Enabled ? CommandUtils.P4Env.Branch : null;
+			string Branch = (CommandUtils.P4Enabled || CommandUtils.LoreEnabled) ? CommandUtils.CurrentDepotBranch : null;
 			if (string.IsNullOrEmpty(Branch))
 			{
 				return null;

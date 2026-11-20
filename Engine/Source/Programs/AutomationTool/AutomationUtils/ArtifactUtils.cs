@@ -77,10 +77,10 @@ public partial class CommandUtils
 
 		if (commitId == null)
 		{
-			int change = P4Env.Changelist;
+			int change = CurrentHordeChange;
 			if (change <= 0)
 			{
-				throw new AutomationException("Unknown changelist. Please run with -P4.");
+				throw new AutomationException("Unknown changelist. Please run with -P4 or -Lore.");
 			}
 			commitId = CommitId.FromPerforceChange(change);
 		}

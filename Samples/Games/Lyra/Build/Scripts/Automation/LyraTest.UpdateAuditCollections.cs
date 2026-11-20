@@ -17,7 +17,7 @@ using static AutomationTool.CommandUtils;
 namespace LyraTest
 {
 	[Help("Updates the Audit_InCook collections.")]
-	[RequireP4]
+	[RequireSourceControl]
 	public class Lyra_UpdateAuditCollections : BuildCommand
 	{
 		public override void ExecuteBuild()
@@ -60,10 +60,10 @@ namespace LyraTest
 				return;
 			}
 
-			int WorkingCL = -1;
-			if (CommandUtils.P4Enabled)
+			string CommitDescription = null;
+			if (CommandUtils.P4Enabled || CommandUtils.LoreEnabled)
 			{
-				WorkingCL = CommandUtils.P4.CreateChange(CommandUtils.P4Env.Client, String.Format("Updated " + CollectionName + " collection using CL {0}\n#skipci\n#okforgithub public", P4Env.Changelist));
+				CommitDescription = String.Format("Updated " + CollectionName + " collection using CL {0}\n#skipci\n#okforgithub public", CommandUtils.GetCurrentChange());
 			}
 
 			var CollectionFilenameLocal = CommandUtils.CombinePaths(CommandUtils.CmdEnv.LocalRoot, GameProjectDirectory, "Content", "Collections", CollectionName + ".collection");
@@ -73,20 +73,10 @@ namespace LyraTest
 				return;
 			}
 
-			bool bNeedsAdd = false;
-			if (WorkingCL > 0)
+			if (CommandUtils.FileExists_NoExceptions(CollectionFilenameLocal))
 			{
-				
-				if (!CommandUtils.FileExists_NoExceptions(CollectionFilenameLocal))
-				{
-					bNeedsAdd = true;
-				}
-				else
-				{
-					CommandUtils.P4.Edit(WorkingCL, CollectionFilenameLocal);
-				}
+				CommandUtils.SetFileAttributes(CollectionFilenameLocal, ReadOnly: false);
 			}
-
 
 			StreamReader ManifestFile = null;
 			StreamWriter CollectionFile = null;
@@ -202,18 +192,13 @@ namespace LyraTest
 				if (CollectionFile != null)
 				{
 					CollectionFile.Close();
-					if (bNeedsAdd)
-					{
-						CommandUtils.P4.Add(WorkingCL, CollectionFilenameLocal);
-					}
 				}
 			}
 
-			if (WorkingCL > 0)
+			if (CommitDescription != null)
 			{
 				// Check in the collection
-				int SubmittedCL;
-				CommandUtils.P4.Submit(WorkingCL, out SubmittedCL, true, true);
+				CommandUtils.SourceControl.CommitFiles([CollectionFilenameLocal], CommitDescription, new CommitOptions { Force = true });
 			}
 
 		}

@@ -33,6 +33,7 @@
 	<Property Name="HLODBuilderSCC_None" Value="-SCCProvider=None"/>
 	<Property Name="HLODBuilderSCC_P4" Value="-SCCProvider=Perforce"/>
 	<Property Name="HLODBuilderSCC_P4" Value="$(HLODBuilderSCC_P4) -P4Port=$(uebp_PORT) -P4User=$(uebp_USER) -P4Client=$(uebp_CLIENT)" If="$(IsBuildMachine)"/>
+	<Property Name="HLODBuilderSCC_P4" Value="-SCCProvider=Lore" If="$(IsLore)"/>
 
 
 	<!-- Prerequisites -->
@@ -90,7 +91,7 @@
 	<Property Name="SCCOperationArgs" Value="-ShelveUser=$(ShelveUser) -ShelveWorkspace=$(ShelveWorkspace)" If="$(ShelveHLODs) and '$(ShelveUser)' != '' and '$(ShelveWorkspace)' != ''"/>
 	<Agent Name="HLOD Finalize" Type="Win64">
 		<Node Name="HLOD Finalize" Requires="$(HLODBuildNodes);$(HLODBuildCompleteNodes);HLOD Setup">
-			<Command Name="WorldPartitionBuilder" Arguments="-Project=$(ProjectName) -Builder=$(HLODBuilder) -P4 $(SCCOperationArgs) -CommandletArgs=&quot;$(HLODCommonBuilderArgs) $(HLODBuilderSCC_P4) -FinalizeHLODs&quot;"/>
+			<Command Name="WorldPartitionBuilder" Arguments="-Project=$(ProjectName) -Builder=$(HLODBuilder) $(VcsArg) $(SCCOperationArgs) -CommandletArgs=&quot;$(HLODCommonBuilderArgs) $(HLODBuilderSCC_P4) -FinalizeHLODs&quot;"/>
 		</Node>
 	</Agent>
 

@@ -5774,13 +5774,13 @@ namespace AutomationScripts
 		{
 			Logger.LogInformation("Copying paks from network.");
 
-			if (!CommandUtils.P4Enabled)
+			if (!CommandUtils.P4Enabled && !CommandUtils.LoreEnabled)
 			{
-				throw new AutomationException("-PrePak requires -P4");
+				throw new AutomationException("-PrePak requires -P4 or -Lore");
 			}
-			if (CommandUtils.P4Env.Changelist < 1000)
+			if (CommandUtils.CurrentChangelist < 1000)
 			{
-				throw new AutomationException("-PrePak requires a CL from P4 and we have {0}", CommandUtils.P4Env.Changelist);
+				throw new AutomationException("-PrePak requires a CL from {0} and we have {1}", CommandUtils.LoreEnabled ? "Lore" : "P4", CommandUtils.CurrentChangelist);
 			}
 
 			string BuildRoot = CombinePaths(CommandUtils.RootBuildStorageDirectory());
@@ -5801,8 +5801,8 @@ namespace AutomationScripts
 				SrcBuildPath = SrcBuildPath2;
 				SrcBuildPath_Cache = SrcBuildPath2_Cache;
 			}
-			string SrcCLPath = CombinePaths(SrcBuildPath, CommandUtils.EscapePath(CommandUtils.P4Env.Branch) + "-CL-" + CommandUtils.P4Env.Changelist.ToString());
-			string SrcCLPath_Cache = CombinePaths(SrcBuildPath_Cache, CommandUtils.EscapePath(CommandUtils.P4Env.Branch) + "-CL-" + CommandUtils.P4Env.Changelist.ToString());
+			string SrcCLPath = CombinePaths(SrcBuildPath, CommandUtils.EscapePath(CommandUtils.CurrentDepotBranch) + "-CL-" + CommandUtils.CurrentChangelist.ToString());
+			string SrcCLPath_Cache = CombinePaths(SrcBuildPath_Cache, CommandUtils.EscapePath(CommandUtils.CurrentDepotBranch) + "-CL-" + CommandUtils.CurrentChangelist.ToString());
 			if (!InternalUtils.SafeDirectoryExists(SrcCLPath))
 			{
 				throw new AutomationException("PrePak: {0} does not exist.", SrcCLPath);

@@ -392,7 +392,7 @@ namespace EpicGames.MCP.Automation
         /// <returns></returns>
         static public string GetBuildRootPath()
         {
-            return CommandUtils.P4Enabled && CommandUtils.AllowSubmit
+            return (CommandUtils.P4Enabled || CommandUtils.LoreEnabled) && CommandUtils.AllowSubmit
                 ? CommandUtils.RootBuildStorageDirectory()
                 : CommandUtils.CombinePaths(CommandUtils.CmdEnv.LocalRoot, "LocalBuilds");
         }

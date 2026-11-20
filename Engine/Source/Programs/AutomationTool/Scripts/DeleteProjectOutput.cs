@@ -21,6 +21,7 @@ namespace AutomationTool
 		protected enum EDetectionType
 		{
 			P4,
+			Lore,
 			ReadOnly
 		};
 
@@ -103,6 +104,17 @@ namespace AutomationTool
 						Logger.LogDebug("{FilePath} exists in P4. Skipping", FilePath);
 					}
 				}
+				else if (DetectionType == EDetectionType.Lore)
+				{
+					if (!SourceControl.FileExists(GetCurrentDepotPath(FilePath)))
+					{
+						RemoveFile(FilePath);
+					}
+					else
+					{
+						Logger.LogDebug("{FilePath} exists in Lore. Skipping", FilePath);
+					}
+				}
 				else if (DetectionType == EDetectionType.ReadOnly)
 				{
 					if (new FileInfo(FilePath).IsReadOnly == false)
@@ -136,7 +148,7 @@ namespace AutomationTool
 	[Help("pathdepth", "When path is specified this is how many levels deep we look for uproject files (default=3)")]
 	[Help("nop4", "Don't query P4. WARNING: every *writable* file in the scanned paths is then treated as a deletable artifact. On non-Perforce workspaces (e.g. Git), or where source/content is checked out writable, this can delete files you want to keep. Always run with -preview first.")]
 	[Help("preview", "List what would occur but don't do anything.")]
-	[RequireP4]
+	[RequireSourceControl]
 	class DeleteProjectOutput : ArtifactCleanupCommand
 	{
 		public override ExitCode Execute()
@@ -151,6 +163,10 @@ namespace AutomationTool
 			bool DeleteEngineFiles = ParseParam("engine");
 
 			DetectionType = ParseParam("nop4") ? EDetectionType.ReadOnly : EDetectionType.P4;
+			if (CommandUtils.LoreEnabled && DetectionType == EDetectionType.P4)
+			{
+				DetectionType = EDetectionType.Lore;
+			}
 
 			if (!DeleteBinaries && !DeleteIntermediate && !DeleteSaved && !DeleteDDC)
 			{
@@ -174,7 +190,7 @@ namespace AutomationTool
 			}
 			else
 			{
-				if (DetectionType == EDetectionType.P4)
+				if (DetectionType == EDetectionType.P4 || DetectionType == EDetectionType.Lore)
 				{
 					throw new AutomationException("When using -path -nop4 must also be specified (and care should be taken!)");
 				}

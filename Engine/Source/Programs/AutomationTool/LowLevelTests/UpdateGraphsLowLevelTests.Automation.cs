@@ -17,7 +17,7 @@ namespace LowLevelTests
 	using Log = Gauntlet.Log;
 	using LogLevel = Gauntlet.LogLevel;
 
-	[RequireP4]
+	[RequireSourceControl]
 	[Help("Perforce helper to checkout all related LowLevelTest Build.xml files into perforce.")]
 	[Help("EditCl=<CL>","(optional) the CL we wish to append graph changes to. Defaults to 'default'")]
 	public class UpdateGraphsLowLevelTests : BuildCommand
@@ -49,13 +49,17 @@ namespace LowLevelTests
 				}
 			}
 
-			if(EditCL == 0)
+			// Lore needs no checkout: files are edited in place
+			if (!CommandUtils.LoreEnabled)
 			{
-				P4.BatchedCommand("edit", LowLevelTestXml);
-			}
-			else
-			{
-				P4.BatchedCommand($"edit -c {EditCL}", LowLevelTestXml);
+				if(EditCL == 0)
+				{
+					P4.BatchedCommand("edit", LowLevelTestXml);
+				}
+				else
+				{
+					P4.BatchedCommand($"edit -c {EditCL}", LowLevelTestXml);
+				}
 			}
 
 			//TODO(SMA): Enable bUpdateBuildGraphPropertiesFile in config and run UpdateBuildGraphPropertiesFile on all relevant .Build.cs files.

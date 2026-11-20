@@ -24,11 +24,9 @@ using Microsoft.Extensions.Logging;
 [Help("SkipCreateChangelist", "Do not create a P4 changelist for source or libs. If this argument is not supplied source and libs will be added to a Perforce changelist.")]
 [Help("SkipSubmit", "Do not perform P4 submit of source or libs. If this argument is not supplied source and libs will be automatically submitted to Perforce. If SkipCreateChangelist is specified, this argument applies by default.")]
 [Help("Robomerge", "Which robomerge action to apply to the submission. If we're skipping submit, this is not used.")]
-[RequireP4]
+[RequireSourceControl]
 class BuildHlslcc : BuildCommand
 {
-	const int InvalidChangeList = -1;
-
 	private struct TargetPlatformData
 	{
 		public UnrealTargetPlatform Platform;
@@ -874,7 +872,6 @@ class BuildHlslcc : BuildCommand
 			}
 		}
 
-		int P4ChangeList = InvalidChangeList;
 		if (bAutoCreateChangelist)
 		{
 			string RobomergeLine = string.Empty;
@@ -882,11 +879,8 @@ class BuildHlslcc : BuildCommand
 			{
 				RobomergeLine = Environment.NewLine + RobomergeCommand;
 			}
-			P4ChangeList = P4.CreateChange(P4Env.Client, "BuildHlslcc.Automation: Deploying hlslcc libs." + Environment.NewLine + "#rb none" + Environment.NewLine + "#lockdown Nick.Penwarden" + Environment.NewLine + "#tests none" + Environment.NewLine + "#jira none" + Environment.NewLine + "#okforgithub ignore" + RobomergeLine);
-		}
+			string Description = "BuildHlslcc.Automation: Deploying hlslcc libs." + Environment.NewLine + "#rb none" + Environment.NewLine + "#lockdown Nick.Penwarden" + Environment.NewLine + "#tests none" + Environment.NewLine + "#jira none" + Environment.NewLine + "#okforgithub ignore" + RobomergeLine;
 
-		if (P4ChangeList != InvalidChangeList)
-		{
 			foreach (string TargetConfiguration in TargetConfigurations)
 			{
 				//Add any new files that p4 is not yet tracking.
@@ -911,23 +905,18 @@ class BuildHlslcc : BuildCommand
 				}
 			}
 
-			foreach (FileReference FileToReconcile in FilesToReconcile)
+			if (bAutoSubmit)
 			{
-				P4.Reconcile(P4ChangeList, FileToReconcile.ToString());
+				SourceControl.CommitFiles(FilesToReconcile.Select(x => x.ToString()).ToList(), Description, new CommitOptions { RevertUnchanged = true, DeleteMissing = true });
 			}
-		}
-
-		if (bAutoSubmit && (P4ChangeList != InvalidChangeList))
-		{
-			if (!P4.TryDeleteEmptyChange(P4ChangeList))
+			else if (!CommandUtils.LoreEnabled)
 			{
-				Logger.LogInformation("{Text}", "Submitting changelist " + P4ChangeList.ToString());
-				int SubmittedChangeList = InvalidChangeList;
-				P4.Submit(P4ChangeList, out SubmittedChangeList);
-			}
-			else
-			{
-				Logger.LogInformation("Nothing to submit!");
+				// Without a submit the reconciled files stay in a pending changelist, which the source control interface cannot express
+				int P4ChangeList = P4.CreateChange(P4Env.Client, Description);
+				foreach (FileReference FileToReconcile in FilesToReconcile)
+				{
+					P4.Reconcile(P4ChangeList, FileToReconcile.ToString());
+				}
 			}
 		}
 	}

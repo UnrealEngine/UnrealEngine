@@ -310,6 +310,9 @@ namespace AutomationToolDriver
 		}
 		static partial void RegisterGlobalOptions(Dictionary<string, string> Options);
 
+		/// <summary>Rejects combinations of the options RegisterGlobalOptions added.</summary>
+		static partial void ValidateAdditionalGlobalOptions();
+
 		/// <summary>
 		/// Parse the command line and create a list of commands to execute.
 		/// </summary>
@@ -400,6 +403,7 @@ namespace AutomationToolDriver
 			{
 				throw new Exception("'-NoP4' and '-P4' can't be set simultaneously.");
 			}
+			ValidateAdditionalGlobalOptions();
 			if (AutomationToolCommandLine.IsSetGlobal("-NoSubmit") && AutomationToolCommandLine.IsSetGlobal("-Submit"))
 			{
 				throw new Exception("'-NoSubmit' and '-Submit' can't be set simultaneously.");

@@ -99,6 +99,13 @@ namespace UnrealBuildTool
 			else
 			{
 				ISourceFileWorkingSet? workingSet;
+#pragma warning disable CA2000 // False positive, the TryCreate methods only return false with a null working set
+				// A Lore preflight syncs the CR revision into a Lore workspace; never open a P4 connection from one
+				if (Unreal.IsBuildMachine() && HordeEnvVars.IsPreflight && TryCreateLoreWorkingSet(rootDir, projectDirs, logger, out workingSet))
+				{
+					return workingSet;
+				}
+#pragma warning restore CA2000
 				if (Unreal.IsBuildMachine() && HordeEnvVars.IsPreflight)
 				{
 					return new HordePreflightSourceFileWorkingSet();

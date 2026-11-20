@@ -12,8 +12,8 @@ using Microsoft.Extensions.Logging;
 class CopySharedCookedBuild : BuildCommand
 {
 	[Help("Copies the current shared cooked build from the network to the local PC")]
-	[RequireP4]
-	[DoesNotNeedP4CL]
+	[RequireSourceControl]
+	[DoesNotNeedSourceControlCL]
 
 	FileReference ProjectFile
 	{

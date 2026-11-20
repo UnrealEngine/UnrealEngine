@@ -11,8 +11,8 @@ using UnrealBuildBase;
 namespace AutomationTool
 {
 	[Help("Creates a temporary client and syncs a path from Perforce.")]
-	[RequireP4]
-	[DoesNotNeedP4CL]
+	[RequireSourceControl]
+	[DoesNotNeedSourceControlCL]
 	class SyncDepotPath : BuildCommand
 	{
 		public override void ExecuteBuild()
@@ -28,6 +28,17 @@ namespace AutomationTool
 			if (OutputDir == null)
 			{
 				throw new AutomationException("Missing -OutputDir=... parameter");
+			}
+
+			if (LoreEnabled)
+			{
+				// No temp client: write the files of the path, relative to it, into the output directory
+				string PathRoot = DepotPath.EndsWith("...", StringComparison.Ordinal) ? DepotPath.Substring(0, DepotPath.Length - 3) : DepotPath.Substring(0, DepotPath.LastIndexOf('/') + 1);
+				foreach (string DepotFile in SourceControl.ListFiles(DepotPath))
+				{
+					SourceControl.ReadFile(DepotFile, CombinePaths(OutputDir, DepotFile.Substring(PathRoot.Length)));
+				}
+				return;
 			}
 
 			// Create a temporary client to sync down the folder

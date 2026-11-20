@@ -1515,13 +1515,14 @@ namespace AutomationTool
 			ValidateAndLog();
             if (this.PrePak)
             {
-                if (!CommandUtils.P4Enabled)
+                if (!CommandUtils.P4Enabled && !CommandUtils.LoreEnabled)
                 {
-                    throw new AutomationException("-PrePak requires -P4");
+                    throw new AutomationException("-PrePak requires -P4 or -Lore");
                 }
-                if (CommandUtils.P4Env.Changelist < 1000)
+                int Changelist = CommandUtils.CurrentChangelist;
+                if (Changelist < 1000)
                 {
-                    throw new AutomationException("-PrePak requires a CL from P4 and we have {0}", CommandUtils.P4Env.Changelist);
+                    throw new AutomationException("-PrePak requires a change number from P4 or Lore and we have {0}", Changelist);
                 }
 
                 string SrcBuildPath = CommandUtils.CombinePaths(CommandUtils.RootBuildStorageDirectory(), ShortProjectName);
@@ -1535,7 +1536,7 @@ namespace AutomationTool
                     }
                     SrcBuildPath = SrcBuildPath2;
                 }
-                string SrcCLPath = CommandUtils.CombinePaths(SrcBuildPath, CommandUtils.EscapePath(CommandUtils.P4Env.Branch) + "-CL-" + CommandUtils.P4Env.Changelist.ToString());
+                string SrcCLPath = CommandUtils.CombinePaths(SrcBuildPath, CommandUtils.EscapePath(CommandUtils.CurrentDepotBranch) + "-CL-" + Changelist.ToString());
                 if (!InternalUtils.SafeDirectoryExists(SrcCLPath))
                 {
                     throw new AutomationException("PrePak: {0} does not exist.", SrcCLPath);

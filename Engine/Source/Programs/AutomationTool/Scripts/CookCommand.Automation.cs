@@ -398,10 +398,10 @@ namespace AutomationScripts
 				Branch = CurrentBuildVersion.BranchName.Replace('+','/');
 				Changelist = CurrentBuildVersion.Changelist;
 			}
-			else if (P4Enabled)
+			else if (P4Enabled || LoreEnabled)
 			{
-				Branch = P4Env.Branch;
-				Changelist = P4Env.Changelist;
+				Branch = CurrentDepotBranch;
+				Changelist = CurrentChangelist;
 			}
 			else
 			{
@@ -615,7 +615,7 @@ namespace AutomationScripts
 						RootFailedContentDirectory = "\\\\epicgames.net\\root\\Developers\\Hongyi.Yu";
 					}
 
-					string FailedContentDirectory = CombinePaths(RootFailedContentDirectory, CommandUtils.P4Env.Branch + CommandUtils.P4Env.Changelist.ToString(), Params.ShortProjectName, CookPlatformString);
+					string FailedContentDirectory = CombinePaths(RootFailedContentDirectory, CommandUtils.CurrentDepotBranch + CommandUtils.CurrentChangelist.ToString(), Params.ShortProjectName, CookPlatformString);
 
 					Directory.CreateDirectory(FailedContentDirectory);
 

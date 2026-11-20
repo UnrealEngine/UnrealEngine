@@ -32,7 +32,14 @@ namespace AutomationTool
 			// Run the command
 			string CommandArguments = Arguments ?? String.Empty;
 			StringBuilder CommandLine = new StringBuilder();
-			if (Arguments == null || (!Contains(CommandArguments, "-p4") && !Contains(CommandArguments, "-nop4")))
+			if (CommandUtils.LoreEnabled)
+			{
+				if (!Contains(CommandArguments, "-lore"))
+				{
+					CommandLine.Append("-lore ");
+				}
+			}
+			else if (Arguments == null || (!Contains(CommandArguments, "-p4") && !Contains(CommandArguments, "-nop4")))
 			{
 				CommandLine.AppendFormat("{0} ", CommandUtils.P4Enabled ? "-p4" : "-nop4");
 			}

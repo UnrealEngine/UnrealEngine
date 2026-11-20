@@ -4299,7 +4299,14 @@ namespace UnrealBuildTool
 						readOnlyFileInfos.Add(info);
 					}
 				}
-				if (readOnlyFileInfos.Count > 0)
+				if (readOnlyFileInfos.Count > 0 && LoreWorkspace.IsLore)
+				{
+					foreach (IWYUInfo info in readOnlyFileInfos)
+					{
+						LoreWorkspace.MakeWritable(new FileReference(info.File));
+					}
+				}
+				else if (readOnlyFileInfos.Count > 0)
 				{
 					// Check out files in batches
 					_logger.LogInformation("Opening {ReadOnlyCount} files for edit in P4...", readOnlyFileInfos.Count);
@@ -4428,7 +4435,14 @@ namespace UnrealBuildTool
 				{
 					foreach (IWYUFile failedSource in failedSources)
 					{
-						AddP4Process($"revert {String.Join(' ', failedSource.Files.Select(f => f.File))}");
+						if (LoreWorkspace.IsLore)
+						{
+							_logger.LogError("Lore workspace: not reverted, restore with 'lore reset': {Files}", String.Join(' ', failedSource.Files.Select(f => f.File)));
+						}
+						else
+						{
+							AddP4Process($"revert {String.Join(' ', failedSource.Files.Select(f => f.File))}");
+						}
 					}
 				}
 				// Waiting for reverts

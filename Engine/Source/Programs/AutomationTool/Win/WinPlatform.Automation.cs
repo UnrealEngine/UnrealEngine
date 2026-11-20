@@ -913,11 +913,15 @@ public class Win64Platform : Platform
 
 		// On Windows we get real (non-virtualized) paths as SourceFiles. We pass null as VFSMapping to BuildSourceDatabase
 		// so that our source database was indexed with these real paths. We only need to virtualize them when adding source info into PDB for the debugger.
-		Dictionary<string, P4HaveRecord> SourceDatabase = SourceIndexingUtils.BuildSourceDatabase(DepotFilter, null);
-
-		if (SourceDatabase == null)
+		Dictionary<string, P4HaveRecord> SourceDatabase = null;
+		if (!CommandUtils.LoreEnabled)
 		{
-			throw new AutomationException($"Failed to query the source code information for '{DepotFilter}'.");
+			SourceDatabase = SourceIndexingUtils.BuildSourceDatabase(DepotFilter, null);
+
+			if (SourceDatabase == null)
+			{
+				throw new AutomationException($"Failed to query the source code information for '{DepotFilter}'.");
+			}
 		}
 
 		var VFSMapping = SourceIndexingUtils.ParseVFSMapping(VFSMappingString);
@@ -932,37 +936,44 @@ public class Win64Platform : Platform
 		DirectoryReference.CreateDirectory(SrcSrvIni.Directory);
 
 		// Generate the SRCSRV.INI file
-		using (StreamWriter Writer = new StreamWriter(SrcSrvIni.FullName))
+		if (CommandUtils.LoreEnabled)
 		{
-			int MissingFilesCount = 0;
-
-			Writer.WriteLine("SRCSRV: ini------------------------------------------------");
-			Writer.WriteLine("VERSION=1");
-			Writer.WriteLine("VERCTRL=Perforce");
-			Writer.WriteLine("SRCSRV: variables------------------------------------------");
-			Writer.WriteLine("SRCSRVTRG=%sdtrg%");
-			Writer.WriteLine("SRCSRVCMD=%sdcmd%");
-			Writer.WriteLine("SDCMD=p4.exe print -o %srcsrvtrg% \"//%var2%#%var3%\"");
-			Writer.WriteLine("SDTRG=%targ%\\%fnbksl%(%var2%)#%var3%");
-			Writer.WriteLine("SRCSRV: source files ---------------------------------------");
-			foreach (FileReference SourceFile in SourceFiles)
+			Lore.Features.WriteSourceIndex(SrcSrvIni, SourceFiles, VFSMapping);
+		}
+		else
+		{
+			using (StreamWriter Writer = new StreamWriter(SrcSrvIni.FullName))
 			{
-				P4HaveRecord SourceInfo;
+				int MissingFilesCount = 0;
 
-				if (SourceDatabase.TryGetValue(SourceFile.FullName, out SourceInfo))
+				Writer.WriteLine("SRCSRV: ini------------------------------------------------");
+				Writer.WriteLine("VERSION=1");
+				Writer.WriteLine("VERCTRL=Perforce");
+				Writer.WriteLine("SRCSRV: variables------------------------------------------");
+				Writer.WriteLine("SRCSRVTRG=%sdtrg%");
+				Writer.WriteLine("SRCSRVCMD=%sdcmd%");
+				Writer.WriteLine("SDCMD=p4.exe print -o %srcsrvtrg% \"//%var2%#%var3%\"");
+				Writer.WriteLine("SDTRG=%targ%\\%fnbksl%(%var2%)#%var3%");
+				Writer.WriteLine("SRCSRV: source files ---------------------------------------");
+				foreach (FileReference SourceFile in SourceFiles)
 				{
-					Writer.WriteLine("{0}*{1}*{2}", SourceIndexingUtils.ConvertLocalToVirtualized(SourceFile.FullName, VFSMapping), SourceInfo.DepotFile.Replace("//", ""), SourceInfo.Revision);
-				}
-				else
-				{
-					++MissingFilesCount;
-				}
-			}
-			Writer.WriteLine("SRCSRV: end------------------------------------------------");
+					P4HaveRecord SourceInfo;
 
-			if (MissingFilesCount > 0)
-			{
-				Logger.LogInformation("Skipped {MissingFilesCount} files (out of {SourceFileCount}) for which source control files couldn't be located.", MissingFilesCount, SourceFiles.Count());
+					if (SourceDatabase.TryGetValue(SourceFile.FullName, out SourceInfo))
+					{
+						Writer.WriteLine("{0}*{1}*{2}", SourceIndexingUtils.ConvertLocalToVirtualized(SourceFile.FullName, VFSMapping), SourceInfo.DepotFile.Replace("//", ""), SourceInfo.Revision);
+					}
+					else
+					{
+						++MissingFilesCount;
+					}
+				}
+				Writer.WriteLine("SRCSRV: end------------------------------------------------");
+
+				if (MissingFilesCount > 0)
+				{
+					Logger.LogInformation("Skipped {MissingFilesCount} files (out of {SourceFileCount}) for which source control files couldn't be located.", MissingFilesCount, SourceFiles.Count());
+				}
 			}
 		}
 

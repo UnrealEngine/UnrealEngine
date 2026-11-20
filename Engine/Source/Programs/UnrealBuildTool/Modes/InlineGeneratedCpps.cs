@@ -229,7 +229,11 @@ namespace UnrealBuildTool
 
 										if (!NoOutput)
 										{
-											if (CheckoutWithP4)
+											if (CheckoutWithP4 && LoreWorkspace.IsLore)
+											{
+												LoreWorkspace.MakeWritable(inputFile.Location);
+											}
+											else if (CheckoutWithP4)
 											{
 												using System.Diagnostics.Process process = new();
 												process.StartInfo.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden;

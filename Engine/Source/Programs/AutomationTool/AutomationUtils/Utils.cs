@@ -1000,7 +1000,7 @@ namespace AutomationTool
 			Version = InVersion;
 			if (InChangelist <= 0)
 			{
-				Changelist = CommandUtils.P4Enabled ? CommandUtils.P4Env.Changelist : 0;
+				Changelist = CommandUtils.P4Enabled ? CommandUtils.P4Env.Changelist : CommandUtils.TryGetLoreChangelist(out int LoreChangelist) ? LoreChangelist : 0;
 			}
 			else
 			{
@@ -1008,7 +1008,7 @@ namespace AutomationTool
 			}
 			if (String.IsNullOrEmpty(InBranchName))
 			{
-				BranchName = CommandUtils.P4Enabled ? CommandUtils.EscapePath(CommandUtils.P4Env.Branch) : "UnknownBranch";
+				BranchName = (CommandUtils.P4Enabled || CommandUtils.LoreEnabled) ? CommandUtils.EscapePath(CommandUtils.CurrentDepotBranch) : "UnknownBranch";
 			}
 			else
 			{

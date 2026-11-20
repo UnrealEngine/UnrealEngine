@@ -44,7 +44,7 @@ using Microsoft.Extensions.Logging;
 [Help("Libs", "[Optional] + separated list of libraries to compile; if not specified this job will build all libraries it can find builder scripts for")]
 [Help("Changelist", "[Optional] a changelist to check out into; if not specified, a changelist will be created")]
 [Help("SearchDir", "[Optional] Directory to search for the specified Libs")]
-[RequireP4]
+[RequireSourceControl]
 class BuildThirdPartyLibs : BuildCommand
 {
 	// path to the third party directory
@@ -82,11 +82,16 @@ class BuildThirdPartyLibs : BuildCommand
 		int WorkingCL = Int32.Parse(ParseParamValue("Changelist", "-1"));
 		
 		// if not specified, make one
+		string Description = String.Format("Third party libs built from changelist {0}", CurrentChangelist);
 		if (WorkingCL == -1)
 		{
-			WorkingCL = P4.CreateChange(P4Env.Client, String.Format("Third party libs built from changelist {0}", P4Env.Changelist));
+			// Lore has no pending change: the libraries are committed together at the end
+			if (!CommandUtils.LoreEnabled)
+			{
+				WorkingCL = P4.CreateChange(P4Env.Client, Description);
+			}
 		}
-		Logger.LogInformation("Build from {Arg0}    Working in {WorkingCL}", P4Env.Changelist, WorkingCL);
+		Logger.LogInformation("Build from {Arg0}    Working in {WorkingCL}", CurrentChangelist, WorkingCL);
 
 		// go to the third party lib dir
 		string SearchLibraryDir = ParseParamValue("SearchDir", DefaultLibraryDir);
@@ -133,7 +138,17 @@ class BuildThirdPartyLibs : BuildCommand
 		}
 
 		// set an envvar so that the inner batch files can check out files into a shared changelist
-		Environment.SetEnvironmentVariable("THIRD_PARTY_CHANGELIST", string.Format("-c {0}", WorkingCL));
+		if (CommandUtils.LoreEnabled)
+		{
+			// No P4 changelist for the inner scripts' "p4 edit"; libraries are made writable before each build and committed at the end
+			CommandUtils.SetEnvVar("THIRD_PARTY_CHANGELIST", "");
+		}
+		else
+		{
+			Environment.SetEnvironmentVariable("THIRD_PARTY_CHANGELIST", string.Format("-c {0}", WorkingCL));
+		}
+
+		List<string> LoreLibDirs = new List<string>();
 
 		// now go through and run each batch file, 
 		foreach (string Lib in LibsToCompile)
@@ -142,9 +157,24 @@ class BuildThirdPartyLibs : BuildCommand
 
 			// go into the lib dir
 			CommandUtils.PushDir(Lib);
+			EpicGames.Core.DirectoryReference LoreLibDir = CommandUtils.LoreEnabled ? EpicGames.Core.DirectoryReference.GetCurrentDirectory() : null;
+			if (LoreLibDir != null)
+			{
+				foreach (string LibFile in CommandUtils.FindFiles("*", true, LoreLibDir.FullName))
+				{
+					if (!CommandUtils.SetFileAttributes_NoExceptions(LibFile, ReadOnly: false))
+					{
+						Logger.LogWarning("Could not make {LibFile} writable for the {Lib} build", LibFile, Lib);
+					}
+				}
+			}
 
 			// run the builder batch file
 			CommandUtils.RunAndLog(CmdEnv, CompileScriptName, "", "ThirdPartyLib_" + Lib);
+			if (LoreLibDir != null)
+			{
+				LoreLibDirs.Add(LoreLibDir.FullName);
+			}
 
 			// go back to ThirdParty dir
 			CommandUtils.PopDir();
@@ -156,12 +186,22 @@ class BuildThirdPartyLibs : BuildCommand
 		PrintRunTime();			
 
 		// revert any unchanged files
-		P4.RevertUnchanged(WorkingCL);
+		if (!CommandUtils.LoreEnabled)
+		{
+			P4.RevertUnchanged(WorkingCL);
+		}
 
 		if (AllowSubmit)
 		{
 			int SubmittedCL;
-			P4.Submit(WorkingCL, out SubmittedCL, true, true);
+			if (LoreEnabled)
+			{
+				SubmittedCL = SourceControl.CommitFiles(LoreLibDirs, Description) ?? 0;
+			}
+			else
+			{
+				P4.Submit(WorkingCL, out SubmittedCL, true, true);
+			}
 			Logger.LogInformation("Submitted changelist {SubmittedCL}", SubmittedCL);
 		}
 	}

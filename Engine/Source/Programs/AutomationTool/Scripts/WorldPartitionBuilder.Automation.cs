@@ -28,7 +28,16 @@ namespace AutomationScripts.Automation
 			string ShelveWorkspace = ParseOptionalStringParam("ShelveWorkspace");
 			bool bShelveResult = !String.IsNullOrEmpty(ShelveUser) && !String.IsNullOrEmpty(ShelveWorkspace);
 
-			if (!P4Enabled && (bSubmitResult || bShelveResult))
+			if (LoreEnabled)
+			{
+				// Lore has no shelf to hand to another user; -Submit is the editor's -AutoSubmit
+				if (bShelveResult)
+				{
+					Logger.LogError("Shelving build results is not available in Lore mode");
+					return;
+				}
+			}
+			else if (!P4Enabled && (bSubmitResult || bShelveResult))
 			{
 				Logger.LogError("P4 required to submit or shelve build results");
 				return;

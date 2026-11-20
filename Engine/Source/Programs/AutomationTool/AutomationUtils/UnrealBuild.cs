@@ -325,6 +325,11 @@ namespace AutomationTool
 			{
 				CommandUtils.P4.Sync(String.Format("-f \"{0}@{1}\"", BuildVersionFile, ChangelistNumber), false, false);
 			}
+			else if (CommandUtils.LoreEnabled && ChangelistNumber > 0 && !CommandUtils.IsBuildMachine)
+			{
+				// Lore: the provider syncs just this file at the change (no force option, so P4 keeps its own call)
+				CommandUtils.SourceControl.Sync(CommandUtils.GetCurrentDepotPath(BuildVersionFile.FullName), SourceRevision.AtChange(ChangelistNumber));
+			}
 
 			BuildVersion Version;
 			if(!BuildVersion.TryRead(BuildVersionFile, out Version))
@@ -631,12 +636,18 @@ namespace AutomationTool
 			Logger.LogInformation("Adding {Arg0} build products to changelist {WorkingCL}...", Files.Count(), WorkingCL);
 			foreach (var File in Files)
 			{
-				CommandUtils.P4.Sync("-f -k " + CommandUtils.MakePathSafeToUseWithCommandLine(File) + "#head"); // sync the file without overwriting local one
 				if (!CommandUtils.FileExists(File))
 				{
 					throw new UnrealBuildException("{0} was a build product but no longer exists", File);
 				}
 
+				if (CommandUtils.LoreEnabled)
+				{
+					// Lore: no have table, file types or pending change here; the caller commits the products with SourceControl.CommitFiles
+					continue;
+				}
+
+				CommandUtils.P4.Sync("-f -k " + CommandUtils.MakePathSafeToUseWithCommandLine(File) + "#head"); // sync the file without overwriting local one
 				CommandUtils.P4.ReconcileNoDeletes(WorkingCL, CommandUtils.MakePathSafeToUseWithCommandLine(File));
 
 				// Change file type on binary files to be always writeable.

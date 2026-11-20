@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging;
 
 namespace AutomationScripts.Automation
 {
-	[RequireP4]
+	[RequireSourceControl]
 	// BuildCommand is the base class for all commands.
 	public abstract class VirtualizationBase : BuildCommand
 	{
@@ -79,7 +79,7 @@ namespace AutomationScripts.Automation
 
 				ProjectP4 = new P4Connection(P4Env.User, ProjectP4Client, P4Env.ServerAndPort);
 			}
-			else
+			else if (!LoreEnabled)
 			{
 				ProjectP4Client = P4Env.Client;
 				ProjectP4 = P4;
@@ -90,9 +90,18 @@ namespace AutomationScripts.Automation
 		{
 			Logger.LogInformation("Running Step:- CreateChangelist");
 
-			string Description = String.Format("{0}: Running '{1} on the project project from engine changelist {2}\n#rb None", Params.ShortProjectName, CommandletName, P4Env.Changelist);
-			WorkingCL = ProjectP4.CreateChange(ProjectP4Client, Description);
-			Logger.LogInformation("Working in {WorkingCL}", WorkingCL);
+			string Description = String.Format("{0}: Running '{1} on the project project from engine changelist {2}\n#rb None", Params.ShortProjectName, CommandletName, CurrentChangelist);
+			if (LoreEnabled)
+			{
+				// UAT collects and commits what the editor changed
+				WorkingCLDescription = Description;
+				Lore.Features.BeginEditorChanges(ProjectPath);
+			}
+			else
+			{
+				WorkingCL = ProjectP4.CreateChange(ProjectP4Client, Description);
+				Logger.LogInformation("Working in {WorkingCL}", WorkingCL);
+			}
 		}
 
 		private void SubmitPackages()
@@ -100,14 +109,22 @@ namespace AutomationScripts.Automation
 			Logger.LogInformation("Running Step:- SubmitResavedPackages");
 
 			// Check everything in!
-			if (WorkingCL != -1)
+			if (WorkingCL != -1 || WorkingCLDescription != null)
 			{
-				Logger.LogInformation("{Text}", "Running Step:- Submitting CL " + WorkingCL);
 				int SubmittedCL;
-				ProjectP4.Submit(WorkingCL, out SubmittedCL, true, true);
+				if (LoreEnabled)
+				{
+					SubmittedCL = Lore.Features.SubmitEditorChanges(WorkingCLDescription, GetType().Name);
+				}
+				else
+				{
+					Logger.LogInformation("{Text}", "Running Step:- Submitting CL " + WorkingCL);
+					ProjectP4.Submit(WorkingCL, out SubmittedCL, true, true);
+				}
 				Logger.LogInformation("{Text}", "INFO: Packages successfully submitted in cl " + SubmittedCL.ToString());
 
 				WorkingCL = -1;
+				WorkingCLDescription = null;
 			}
 		}
 
@@ -115,7 +132,12 @@ namespace AutomationScripts.Automation
 		{
 			try
 			{
-				if (WorkingCL != -1)
+				if (LoreEnabled)
+				{
+					Lore.Features.RevertEditorChanges();
+					WorkingCLDescription = null;
+				}
+				else if (WorkingCL != -1)
 				{
 					ProjectP4.RevertAll(WorkingCL);
 					ProjectP4.DeleteChange(WorkingCL);
@@ -160,6 +182,9 @@ namespace AutomationScripts.Automation
 		private FileReference ProjectFullPath;
 
 		protected int WorkingCL = -1;
+
+		// Commit description in Lore mode, which has no changelist; non-null marks a change as open
+		private string WorkingCLDescription = null;
 	}
 
 	public class RehydrateProject : VirtualizationBase
@@ -185,7 +210,9 @@ namespace AutomationScripts.Automation
 				throw new AutomationException("Missing " + EditorExe + " executable. Needs to be built first.");
 			}
 
-			string CommandletParams = String.Format(" -SCCProvider={0} -P4Port={1} -P4User={2} -P4Client={3} -P4Changelist={4} -P4Passwd={5}", "Perforce", P4Env.ServerAndPort, P4Env.User, ProjectP4Client, WorkingCL.ToString(), P4.GetAuthenticationToken());
+			string CommandletParams = LoreEnabled
+				? " " + Lore.Features.GetEditorSCCArgs()
+				: String.Format(" -SCCProvider={0} -P4Port={1} -P4User={2} -P4Client={3} -P4Changelist={4} -P4Passwd={5}", "Perforce", P4Env.ServerAndPort, P4Env.User, ProjectP4Client, WorkingCL.ToString(), P4.GetAuthenticationToken());
 
 			RunCommandlet(Params.RawProjectPath, Params.UnrealExe, "VirtualizationEditor.RehydrateProject", CommandletParams);
 		}
@@ -214,7 +241,9 @@ namespace AutomationScripts.Automation
 				throw new AutomationException("Missing " + EditorExe + " executable. Needs to be built first.");
 			}
 
-			string CommandletParams = String.Format(" -SCCProvider={0} -P4Port={1} -P4User={2} -P4Client={3} -P4Changelist={4} -P4Passwd={5}", "Perforce", P4Env.ServerAndPort, P4Env.User, ProjectP4Client, WorkingCL.ToString(), P4.GetAuthenticationToken());
+			string CommandletParams = LoreEnabled
+				? " " + Lore.Features.GetEditorSCCArgs()
+				: String.Format(" -SCCProvider={0} -P4Port={1} -P4User={2} -P4Client={3} -P4Changelist={4} -P4Passwd={5}", "Perforce", P4Env.ServerAndPort, P4Env.User, ProjectP4Client, WorkingCL.ToString(), P4.GetAuthenticationToken());
 
 			RunCommandlet(Params.RawProjectPath, Params.UnrealExe, "VirtualizationEditor.VirtualizeProject", CommandletParams);
 		}

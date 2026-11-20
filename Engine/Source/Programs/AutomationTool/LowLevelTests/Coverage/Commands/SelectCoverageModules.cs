@@ -36,7 +36,7 @@ namespace LowLevelTests.Coverage.Commands
 	/// coverageGaps lists changed lines with no covering test, grouped by enclosing function, each with a
 	/// suggested (unverified) test file location.
 	/// </summary>
-	[RequireP4]
+	[RequireSourceControl]
 	public class SelectCoverageModules : BuildCommand
 	{
 		// Same set CheckCoverage uses - headers get SF: entries too (inline functions, .generated.h).

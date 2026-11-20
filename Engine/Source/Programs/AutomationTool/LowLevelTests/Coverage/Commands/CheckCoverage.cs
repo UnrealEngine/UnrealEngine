@@ -22,7 +22,7 @@ namespace LowLevelTests.Coverage.Commands
 	/// enclosing function by name via a real clang compile database instead of discarding the match.
 	/// -Platform/-Configuration only matter with -Target.
 	/// </summary>
-	[RequireP4]
+	[RequireSourceControl]
 	public class CheckCoverage : BuildCommand
 	{
 		// Headers included too - inline functions/.generated.h get their own SF: entries.

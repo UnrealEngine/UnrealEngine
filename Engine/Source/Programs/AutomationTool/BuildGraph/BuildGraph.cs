@@ -230,6 +230,13 @@ namespace AutomationTool
 			string? branch = P4Enabled ? P4Env.Branch : GetEnvVarOrNull(EnvVarNames.BuildRootP4);
 			int? change = P4Enabled ? P4Env.Changelist : GetEnvVarIntOrNull(EnvVarNames.Changelist);
 			int? codeChange = P4Enabled ? P4Env.CodeChangelist : GetEnvVarIntOrNull(EnvVarNames.CodeChangelist);
+			if (LoreEnabled)
+			{
+				// Branch is the P4-shaped stream the Lore branch mirrors, so $(Branch)/$(Depot)/$(EscapedBranch) keep their P4 meaning
+				branch = CurrentDepotBranch;
+				change = TryGetLoreChangelist(out int loreChange) ? loreChange : change;
+				codeChange = TryGetLoreCodeChangelist(out int loreCodeChange) ? loreCodeChange : codeChange;
+			}
 
 			// Set up the standard properties which build scripts might need
 			Dictionary<string, string?> defaultProperties = new Dictionary<string, string?>(StringComparer.InvariantCultureIgnoreCase);
@@ -239,6 +246,8 @@ namespace AutomationTool
 			defaultProperties["Change"] = (change ?? 0).ToString();
 			defaultProperties["CodeChange"] = (codeChange ?? 0).ToString();
 			defaultProperties["IsBuildMachine"] = IsBuildMachine ? "true" : "false";
+			defaultProperties["IsLore"] = LoreEnabled ? "true" : "false";
+			defaultProperties["VcsArg"] = VcsArg;
 			defaultProperties["HostPlatform"] = HostPlatform.Current.HostEditorPlatform.ToString();
 			defaultProperties["HostArchitecture"] = RuntimeInformation.ProcessArchitecture.ToString();
 			defaultProperties["RestrictedFolderNames"] = String.Join(";", RestrictedFolder.GetNames());
@@ -329,6 +338,12 @@ namespace AutomationTool
 						Logger.LogWarning("Missing value for '{Arg0}'", param.Substring(AppendPrefix.Length));
 					}
 				}
+			}
+
+			// A Lore preflight's PreflightChange comes from its revision, not a P4 shelf
+			if (LoreEnabled)
+			{
+				Lore.Features.ApplyBuildGraphDefaults(arguments, defaultProperties);
 			}
 
 			// Find all the tasks from the loaded assemblies

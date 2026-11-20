@@ -162,6 +162,9 @@ namespace AutomationTool
 					return ExitCode.Success;
 				}
 
+				// Lore support goes first: InitP4Support has to know whether this is a Lore run
+				PreExecute(AutomationToolCommandLine, Tracer);
+
 				// Enable or disable P4 support
 				CommandUtils.InitP4Support(AutomationToolCommandLine.CommandsToExecute, ScriptManager.Commands);
 				if (CommandUtils.P4Enabled)
@@ -173,8 +176,6 @@ namespace AutomationTool
 						CommandUtils.InitDefaultP4Connection();
 					}
 				}
-
-				PreExecute(AutomationToolCommandLine, Tracer);
 
 				try
 				{
@@ -378,7 +379,7 @@ namespace AutomationTool
 			HelpUtils.PrintHelp("Automation Help:",
 @"Executes scripted commands
 
-AutomationTool [-verbose] [-Help|-List|-CompileOnly] [-p4] Command0 [-Arg0 -Arg1 -Arg2 ...] Command1 [-Arg0 -Arg1 ...] Command2 [-Arg0 ...] CommandN ... [EnvVar0=MyValue0 ... EnvVarN=MyValueN]",
+AutomationTool [-verbose] [-Help|-List|-CompileOnly] [-p4|-lore] Command0 [-Arg0 -Arg1 -Arg2 ...] Command1 [-Arg0 -Arg1 ...] Command2 [-Arg0 ...] CommandN ... [EnvVar0=MyValue0 ... EnvVarN=MyValueN]",
 				ParamDict.ToList());
 			CommandUtils.LogHelp(typeof(Automation));
 		}

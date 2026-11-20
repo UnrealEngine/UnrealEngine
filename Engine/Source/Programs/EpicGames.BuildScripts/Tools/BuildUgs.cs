@@ -571,13 +571,14 @@ public class BuildUgs : BgGraphBuilder
 	private static int GetChange()
 	{
 		return CommandUtils.P4Enabled ? CommandUtils.P4Env.Changelist
+			: CommandUtils.TryGetLoreChangelist(out int mirroredChangelist) ? mirroredChangelist
 			: (Int32.TryParse(Environment.GetEnvironmentVariable(EnvVarNames.Changelist), out int change) ? change : 0);
 	}
 
 	internal static string GetInformationalVersion()
 	{
-		string? branch = CommandUtils.P4Enabled
-			? CommandUtils.P4Env.Branch
+		string? branch = CommandUtils.P4Enabled || CommandUtils.LoreEnabled
+			? CommandUtils.CurrentDepotBranch
 			: Environment.GetEnvironmentVariable(EnvVarNames.BuildRootP4);
 		
 		string escapedBranch = string.IsNullOrEmpty(branch) ? "Unknown" : CommandUtils.EscapePath(branch);

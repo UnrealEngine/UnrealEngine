@@ -178,14 +178,14 @@ namespace AutomationTool.Tasks
 			}
 			else
 			{
-				int change = CommandUtils.P4Env.Changelist;
+				int change = CommandUtils.CurrentHordeChange;
 				if (change > 0)
 				{
-					minCommitId = maxCommitId = CommitId.FromPerforceChange(CommandUtils.P4Env.Changelist);
+					minCommitId = maxCommitId = CommitId.FromPerforceChange(change);
 				}
 				else
 				{
-					throw new AutomationException("Unknown changelist. Please run with -P4.");
+					throw new AutomationException("Unknown changelist. Please run with -P4 or -Lore.");
 				}
 			}
 

@@ -2,8 +2,10 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Xml;
 using EpicGames.Core;
@@ -76,6 +78,12 @@ namespace AutomationTool.Tasks
 		/// <param name="tagNameToFileSet">Mapping from tag names to the set of files they include</param>
 		public override async Task ExecuteAsync(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet)
 		{
+			if (CommandUtils.LoreEnabled)
+			{
+				await ExecuteLoreAsync();
+				return;
+			}
+
 			using IPerforceConnection connection = await PerforceConnection.CreateAsync(CommandUtils.P4Settings, Log.Logger);
 
 			SortedSet<string> allLocalFiles = new SortedSet<string>();
@@ -129,6 +137,60 @@ namespace AutomationTool.Tasks
 				allLocalFiles.UnionWith(localFiles);
 			}
 
+			await WriteOutputAsync(allLocalFiles);
+		}
+
+		/// <summary>
+		/// Lore mode: the files changed by the job's preflight, or by revisions MinChange..MaxChange of the workspace branch,
+		/// that match each path spec. Paths are repo-relative and deletes are included, as in p4 files.
+		/// </summary>
+		async Task ExecuteLoreAsync()
+		{
+			List<string> changedFiles = new List<string>();
+			if (_parameters.Change > 0)
+			{
+				changedFiles.AddRange(Lore.Features.GetPreflightFiles().Select(file => new FileReference(file).MakeRelativeTo(UnrealBuildBase.Unreal.RootDirectory).Replace('\\', '/')));
+			}
+			else if (_parameters.MinChange > 0)
+			{
+				// Each change up to the synced one with its own delta (a move also lists its source as a delete); MinChange and MaxChange are change numbers, like CurrentChangelist
+				int syncedChange = CommandUtils.CurrentChangelist;
+				int maxChange = (_parameters.MaxChange > 0) ? Math.Min(_parameters.MaxChange, syncedChange) : syncedChange;
+				if (maxChange >= _parameters.MinChange)
+				{
+					string depotBranch = CommandUtils.CurrentDepotBranch;
+					foreach (ChangeInfo change in CommandUtils.SourceControl.GetChanges(depotBranch + "/...", FirstChange: _parameters.MinChange, LastChange: maxChange))
+					{
+						ChangeInfo delta = CommandUtils.SourceControl.GetChange(SourceRevision.AtChange(Int32.Parse(change.Id, CultureInfo.InvariantCulture)));
+						changedFiles.AddRange(delta.Files.Select(file => file.Path.Substring(depotBranch.Length + 1)));
+					}
+				}
+			}
+			else
+			{
+				throw new AutomationException("Change or MinChange must be specified to FindModifiedFiles task");
+			}
+
+			SortedSet<string> allLocalFiles = new SortedSet<string>();
+			foreach (string path in _parameters.Path.Split(";"))
+			{
+				// P4 path spec relative to the workspace root: "..." matches any depth, "*" within one path segment
+				Regex pattern = new Regex("^" + Regex.Escape(path.Replace('\\', '/').TrimStart('/')).Replace(@"\.\.\.", ".*", StringComparison.Ordinal).Replace(@"\*", "[^/]*", StringComparison.Ordinal) + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+				HashSet<string> localFiles = changedFiles.Where(file => pattern.IsMatch(file)).ToHashSet();
+
+				Logger.LogInformation("Found {NumFiles} modified files matching {Filter}", localFiles.Count, path);
+				foreach (string localFile in localFiles)
+				{
+					Logger.LogInformation("  {LocalFile}", localFile);
+				}
+				allLocalFiles.UnionWith(localFiles);
+			}
+
+			await WriteOutputAsync(allLocalFiles);
+		}
+
+		async Task WriteOutputAsync(SortedSet<string> allLocalFiles)
+		{
 			Logger.LogInformation("Found {NumFiles} total modified files", allLocalFiles.Count);
 			if (_parameters.Output != null)
 			{

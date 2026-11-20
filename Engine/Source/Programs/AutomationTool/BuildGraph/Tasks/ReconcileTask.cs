@@ -4,6 +4,7 @@ using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -124,6 +125,43 @@ namespace AutomationTool.Tasks
 			if (!CommandUtils.AllowSubmit)
 			{
 				Logger.LogWarning("Submitting to Perforce is disabled by default. Run with the -submit argument to allow.");
+			}
+
+			if (CommandUtils.LoreEnabled)
+			{
+				// Lore has no pending changelist: the commit reconciles the files and directories on disk and pushes them through a side workspace
+				List<string> lorePaths = files.Select(x => x.FullName).ToList();
+				foreach (string directory in SplitDelimitedList(_parameters.Directories ?? ""))
+				{
+					string directoryPath = directory.Trim();
+					bool bWildcard = directoryPath.EndsWith("...", StringComparison.Ordinal);
+					if (bWildcard)
+					{
+						directoryPath = directoryPath.Substring(0, directoryPath.Length - 3);
+					}
+
+					if (bWildcard && directoryPath.Length > 0 && !directoryPath.EndsWith('/') && !directoryPath.EndsWith('\\'))
+					{
+						// "win-..." is a prefix wildcard: it matches the existing directories and files whose names start with "win-"
+						FileReference prefix = new FileReference(directoryPath);
+						string pattern = prefix.GetFileName() + "*";
+						lorePaths.AddRange(CommandUtils.FindDirectories(true, pattern, false, prefix.Directory.FullName));
+						lorePaths.AddRange(CommandUtils.FindFiles(pattern, false, prefix.Directory.FullName));
+					}
+					else
+					{
+						lorePaths.Add(new DirectoryReference(directoryPath.TrimEnd('/', '\\')).FullName);
+					}
+				}
+				if (CommandUtils.AllowSubmit && !_parameters.Preview)
+				{
+					CommandUtils.SourceControl.CommitFiles(lorePaths, _parameters.Description, new CommitOptions { Stream = _parameters.Stream, Branch = _parameters.Branch, Workspace = _parameters.Workspace, RootDir = _parameters.RootDir, TypeMap = _parameters.TypeMap, DeleteMissing = true });
+				}
+				else
+				{
+					Logger.LogInformation("Reconcile preview: nothing committed for {Paths}", String.Join(" ", lorePaths));
+				}
+				return Task.CompletedTask;
 			}
 			
 			try

@@ -74,17 +74,14 @@ namespace AutomationTool
 
 			ChangeDescription += " for project " + Params.ShortProjectName;
 
-			P4Connection SubmitP4 = null;
-			int NewCL = 0;
-			if (CommandUtils.P4Enabled)
+			bool bCommit = CommandUtils.P4Enabled || CommandUtils.LoreEnabled;
+			if (bCommit)
 			{
-				SubmitP4 = CommandUtils.P4;
-
-				NewCL = SubmitP4.CreateChange(Description: ChangeDescription);
-				SubmitP4.Revert(String.Format("-k \"{0}\"", DestinationFile.FullName));
-				SubmitP4.Sync(String.Format("-k \"{0}\"", DestinationFile.FullName), AllowSpew: false);
-				SubmitP4.Add(NewCL, String.Format("\"{0}\"", DestinationFile.FullName));
-				SubmitP4.Edit(NewCL, String.Format("\"{0}\"", DestinationFile.FullName));
+				// Edited in place, so it only needs to be writable; the output is committed below
+				if (CommandUtils.FileExists(true, DestinationFile.FullName))
+				{
+					FileReference.MakeWriteable(DestinationFile);
+				}
 			}
 			else
 			{
@@ -105,10 +102,9 @@ namespace AutomationTool
 				FileReference.Move(OutputFile, DestinationFile);
 			}
 
-			if (SubmitP4 != null)
+			if (bCommit)
 			{
-				int ActualCL;
-				SubmitP4.Submit(NewCL, out ActualCL);
+				SourceControl.CommitFiles([DestinationFile.FullName], ChangeDescription);
 			}
 		}
 

@@ -117,11 +117,24 @@ namespace Gauntlet
 
 		/// <summary>
 		/// Submit time of the given changelist, or null (after a warning) when Perforce is unavailable or the describe fails
+		/// (in Lore mode: the commit time of that revision)
 		/// </summary>
 		static public DateTime? GetChangelistDateTime(int Changelist)
 		{
 			try
 			{
+				if (CommandUtils.LoreEnabled)
+				{
+					// The "timestamp" metadata of lore revision info is the commit time in Unix milliseconds
+					string RevisionSpec = Lore.Features.GetRevisionSpec(Changelist);
+					LoreMetadata Timestamp = Lore.Run("revision", "info", RevisionSpec).Get<LoreMetadata>("metadata").FirstOrDefault(x => x.Key == "timestamp");
+					if (Timestamp == null || !long.TryParse(Timestamp.Text, out long Milliseconds))
+					{
+						Log.Warning("Telemetry - Cannot look up the submit time of CL {0}: Lore revision {1} has no timestamp.", Changelist, RevisionSpec);
+						return null;
+					}
+					return DateTimeOffset.FromUnixTimeMilliseconds(Milliseconds).LocalDateTime;
+				}
 				// P4Enabled throws when UAT has not initialized it, so it belongs inside the try
 				if (!CommandUtils.P4Enabled)
 				{

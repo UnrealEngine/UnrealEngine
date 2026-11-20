@@ -157,6 +157,11 @@ public class BuildCookRun : BuildCommand, IProjectParamsHelpers
 		{
 			WorkingCL = P4.CreateChange(P4Env.Client, String.Format("{0} build from changelist {1}", Params.ShortProjectName, P4Env.Changelist));
 		}
+		else if (LoreEnabled && GlobalCommandLine.Submit && AllowSubmit)
+		{
+			// Lore has no pending change to collect the build products in
+			throw new AutomationException("BuildCookRun -Submit (checking in the build products) is not supported in Lore mode.");
+		}
 
         Project.Build(this, Params, WorkingCL, ProjectBuildTargets.All);
 		Project.Cook(Params);

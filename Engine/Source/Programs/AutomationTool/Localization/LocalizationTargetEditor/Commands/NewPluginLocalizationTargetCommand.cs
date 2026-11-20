@@ -214,6 +214,11 @@ namespace EpicGames.Localization
 
 		private void CreatePerforceChangeList()
 		{
+			if (LoreEnabled)
+			{
+				Logger.LogInformation("Lore has no change list. The generated and edited files are left in the workspace to be committed.");
+				return;
+			}
 			if (!P4Enabled)
 			{
 				Logger.LogInformation("Perfordce is not enabled. No files will be added to a change list.");

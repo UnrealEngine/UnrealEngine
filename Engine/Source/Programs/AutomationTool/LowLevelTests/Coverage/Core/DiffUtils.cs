@@ -53,25 +53,30 @@ namespace LowLevelTests.Coverage.Core
 			return ChangedLines;
 		}
 
-		/// <summary>Same as <see cref="GetChangedLinesFromDiff"/> but diffs two depot revisions
-		/// directly ("p4 diff2") - for a submitted CL, where "have" already includes the change.</summary>
-		public static SortedSet<int> GetChangedLinesFromDiff2(string DepotFile, int OldRevision, int NewRevision, ILogger Logger)
+		/// <summary>Same as <see cref="GetChangedLinesFromDiff"/> but diffs the depot file at two
+		/// changes directly ("p4 diff2") - for a submitted CL, where "have" already includes the change.</summary>
+		public static SortedSet<int> GetChangedLinesFromDiff2(string DepotFile, int OldChange, int NewChange, ILogger Logger)
 		{
 			SortedSet<int> ChangedLines = new SortedSet<int>();
 
-			if (OldRevision < 1)
+			if (OldChange < 1)
 			{
-				// Revision 0 isn't diffable; return empty rather than fail. First-revision adds route
+				// Change 0 isn't diffable; return empty rather than fail. First-revision adds route
 				// through the caller's IsNewFile path - this only covers edge cases like a re-add.
 				return ChangedLines;
 			}
 
-			string CommandLine = string.Format("diff2 -du0 \"{0}#{1}\" \"{0}#{2}\"", DepotFile, OldRevision, NewRevision);
+			if (CommandUtils.LoreEnabled)
+			{
+				return GetLoreChangedLines(CommandUtils.SourceControl.ReadText(DepotFile, SourceRevision.AtChange(OldChange)), CommandUtils.SourceControl.ReadText(DepotFile, SourceRevision.AtChange(NewChange)));
+			}
+
+			string CommandLine = string.Format("diff2 -du0 \"{0}@{1}\" \"{0}@{2}\"", DepotFile, OldChange, NewChange);
 			IProcessResult Result = CommandUtils.P4.P4(CommandLine, AllowSpew: false);
 
 			if (Result.ExitCode != 0)
 			{
-				Logger.LogWarning("p4 diff2 failed for {DepotFile}#{OldRevision}->#{NewRevision} (exit code {ExitCode}); treating as unchanged.", DepotFile, OldRevision, NewRevision, Result.ExitCode);
+				Logger.LogWarning("p4 diff2 failed for {DepotFile}@{OldChange}->@{NewChange} (exit code {ExitCode}); treating as unchanged.", DepotFile, OldChange, NewChange, Result.ExitCode);
 				return ChangedLines;
 			}
 
@@ -94,6 +99,13 @@ namespace LowLevelTests.Coverage.Core
 		public static Dictionary<int, int> BuildOldToNewLineMapping(string DepotFile, int AtChangelist, ILogger Logger, out bool IsIdentical)
 		{
 			IsIdentical = false;
+
+			if (CommandUtils.LoreEnabled)
+			{
+				string OldText = CommandUtils.SourceControl.ReadText(DepotFile, SourceRevision.AtChange(AtChangelist));
+				string NewText = CommandUtils.ReadAllText(CommandUtils.CombinePaths(CommandUtils.CmdEnv.LocalRoot, DepotFile.Substring(CommandUtils.CurrentDepotBranch.Length + 1)));
+				return BuildLoreLineMapping(OldText, NewText, out IsIdentical);
+			}
 
 			string CommandLine = string.Format("diff -du{0} \"{1}@{2}\"", FullContextLines, DepotFile, AtChangelist);
 			IProcessResult Result = CommandUtils.P4.P4(CommandLine, AllowSpew: false);
@@ -156,6 +168,126 @@ namespace LowLevelTests.Coverage.Core
 			}
 
 			return OldToNew;
+		}
+
+		/// <summary>Lore: the new-file line numbers that are added or changed between the two texts.</summary>
+		private static SortedSet<int> GetLoreChangedLines(string OldText, string NewText)
+		{
+			SortedSet<int> ChangedLines = new SortedSet<int>();
+			int NewLine = 0;
+			foreach ((char Op, string _) in DiffLines(SplitLines(OldText), SplitLines(NewText)))
+			{
+				if (Op != '-')
+				{
+					++NewLine;
+				}
+				if (Op == '+')
+				{
+					ChangedLines.Add(NewLine);
+				}
+			}
+			return ChangedLines;
+		}
+
+		/// <summary>Lore: the old-to-new line mapping between the two texts; empty with IsIdentical set when they are equal.</summary>
+		private static Dictionary<int, int> BuildLoreLineMapping(string OldText, string NewText, out bool IsIdentical)
+		{
+			Dictionary<int, int> OldToNew = new Dictionary<int, int>();
+			IsIdentical = true;
+			int OldLine = 0;
+			int NewLine = 0;
+			foreach ((char Op, string _) in DiffLines(SplitLines(OldText), SplitLines(NewText)))
+			{
+				if (Op != '+')
+				{
+					++OldLine;
+				}
+				if (Op != '-')
+				{
+					++NewLine;
+				}
+				if (Op == ' ')
+				{
+					OldToNew[OldLine] = NewLine;
+				}
+				else
+				{
+					IsIdentical = false;
+				}
+			}
+			return IsIdentical ? new Dictionary<int, int>() : OldToNew;
+		}
+
+		private static string[] SplitLines(string Text)
+		{
+			if (string.IsNullOrEmpty(Text))
+			{
+				return Array.Empty<string>();
+			}
+			string Normalized = Text.Replace("\r", "", StringComparison.Ordinal);
+			return (Normalized.EndsWith('\n') ? Normalized.Substring(0, Normalized.Length - 1) : Normalized).Split('\n');
+		}
+
+		/// <summary>Myers shortest edit script: ' ' keep, '-' delete from A, '+' insert from B, in order.</summary>
+		private static List<(char Op, string Line)> DiffLines(string[] A, string[] B)
+		{
+			int N = A.Length;
+			int M = B.Length;
+			int Max = N + M;
+			int Offset = Max + 1;
+			int[] V = new int[2 * Max + 3];
+
+			// Trace[D] = V[-D-1..D+1] before step D (only the slice backtracking reads, so memory is O(D^2))
+			List<int[]> Trace = new List<int[]>();
+			bool bDone = Max == 0;
+			for (int D = 0; !bDone; D++)
+			{
+				int[] Slice = new int[2 * D + 3];
+				Array.Copy(V, Offset - D - 1, Slice, 0, Slice.Length);
+				Trace.Add(Slice);
+				for (int K = -D; K <= D; K += 2)
+				{
+					int X = (K == -D || (K != D && V[Offset + K - 1] < V[Offset + K + 1])) ? V[Offset + K + 1] : V[Offset + K - 1] + 1;
+					int Y = X - K;
+					while (X < N && Y < M && A[X] == B[Y])
+					{
+						X++;
+						Y++;
+					}
+					V[Offset + K] = X;
+					if (X >= N && Y >= M)
+					{
+						bDone = true;
+						break;
+					}
+				}
+			}
+
+			List<(char Op, string Line)> Script = new List<(char Op, string Line)>();
+			int CurX = N;
+			int CurY = M;
+			for (int D = Trace.Count - 1; D >= 0; D--)
+			{
+				int[] Slice = Trace[D];
+				int K = CurX - CurY;
+				int PrevK = (K == -D || (K != D && Slice[K - 1 + D + 1] < Slice[K + 1 + D + 1])) ? K + 1 : K - 1;
+				int PrevX = Slice[PrevK + D + 1];
+				int PrevY = PrevX - PrevK;
+				while (CurX > PrevX && CurY > PrevY)
+				{
+					Script.Add((' ', A[CurX - 1]));
+					CurX--;
+					CurY--;
+				}
+				if (D > 0)
+				{
+					Script.Add(CurX == PrevX ? ('+', B[CurY - 1]) : ('-', A[CurX - 1]));
+				}
+				CurX = PrevX;
+				CurY = PrevY;
+			}
+			Script.Reverse();
+			return Script;
 		}
 
 		private struct Hunk

@@ -117,11 +117,11 @@ public class SharedCookedBuild
 	public static BuildVersion GetLocalSync()
 	{
 		BuildVersion P4Version = new BuildVersion();
-		if (CommandUtils.P4Enabled)
+		if (CommandUtils.P4Enabled || CommandUtils.LoreEnabled)
 		{
-			P4Version.BranchName = CommandUtils.P4Env.Branch.Replace("/", "+");
-			P4Version.Changelist = CommandUtils.P4Env.Changelist;
-			P4Version.CompatibleChangelist = CommandUtils.P4Env.CodeChangelist;
+			P4Version.BranchName = CommandUtils.CurrentDepotBranch.Replace("/", "+");
+			P4Version.Changelist = CommandUtils.CurrentChangelist;
+			P4Version.CompatibleChangelist = CommandUtils.CurrentCodeChangelist;
 		}
 
 		BuildVersion UGSVersion;
@@ -130,7 +130,7 @@ public class SharedCookedBuild
 			return UGSVersion;
 		}
 		
-		if (!CommandUtils.P4Enabled)
+		if (!CommandUtils.P4Enabled && !CommandUtils.LoreEnabled)
 		{
 			throw new AutomationException("Cannot determine local sync");
 		}

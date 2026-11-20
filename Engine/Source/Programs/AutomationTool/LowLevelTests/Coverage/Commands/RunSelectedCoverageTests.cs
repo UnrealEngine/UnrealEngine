@@ -58,9 +58,9 @@ namespace LowLevelTests.Coverage.Commands
 	///
 	/// Reuses FetchCoverageLcov and SelectCoverageModules' logic in-process rather than shelling out.
 	/// </summary>
-	[RequireP4]
-	// Only P4Env.Branch is read, not Changelist/CodeChangelist (CL comes from the cmdline arg) - saves ~a minute at startup.
-	[DoesNotNeedP4CL]
+	[RequireSourceControl]
+	// Only CurrentDepotBranch is read, not Changelist/CodeChangelist (CL comes from the cmdline arg) - saves ~a minute at startup.
+	[DoesNotNeedSourceControlCL]
 	public class RunSelectedCoverageTests : BuildCommand
 	{
 		public override ExitCode Execute()
@@ -87,7 +87,7 @@ namespace LowLevelTests.Coverage.Commands
 
 			if (!string.IsNullOrEmpty(RequireStreamContains))
 			{
-				string Branch = CommandUtils.P4Enabled ? CommandUtils.P4Env.Branch : null;
+				string Branch = (CommandUtils.P4Enabled || CommandUtils.LoreEnabled) ? CommandUtils.CurrentDepotBranch : null;
 				if (Branch == null || Branch.IndexOf(RequireStreamContains, StringComparison.OrdinalIgnoreCase) < 0)
 				{
 					Logger.LogInformation("Current stream ('{Branch}') doesn't contain '{RequireStreamContains}'; nightly coverage isn't available here yet, so there's nothing to select or run. Skipping.",
@@ -347,7 +347,7 @@ namespace LowLevelTests.Coverage.Commands
 			}
 
 			string LogFilePath = Path.Combine(LogSubdir, "RunSelectedCoverageTests-Console.txt");
-			string CommandLine = $"\"{CommandUtils.CmdEnv.AutomationToolDll}\" -nop4 -NoCompile BuildGraph {Args}";
+			string CommandLine = $"\"{CommandUtils.CmdEnv.AutomationToolDll}\" {(CommandUtils.LoreEnabled ? CommandUtils.VcsArg : "-nop4")} -NoCompile BuildGraph {Args}";
 
 			// Both compile and run happen inside this one nested invocation, so bound it by their sum.
 			int TimeoutMinutes = BuildTimeoutMinutes + TestTimeoutMinutes;

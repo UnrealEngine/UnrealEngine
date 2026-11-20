@@ -24,7 +24,7 @@ namespace AutomationScripts.Automation
 	/// -StakeholdersEmailAddresses	- Users to notify of completion
 	/// 
 	/// </remarks>
-	[RequireP4]
+	[RequireSourceControl]
 	public class ResavePackages : BuildCommand
 	{
         public override void ExecuteBuild()
@@ -90,6 +90,10 @@ namespace AutomationScripts.Automation
 
 		private int GetLatestCodeChange()
 		{
+			if (CommandUtils.LoreEnabled)
+			{
+				return CurrentCodeChangelist;
+			}
 			List<P4Connection.ChangeRecord> ChangeRecords;
 			if(!P4.Changes(out ChangeRecords, String.Format("-m 1 //{0}/....cpp@<{1} //{0}/....h@<{1} //{0}/....cs@<{1} //{0}/....usf@<{1} //{0}/....ush@<{1}", P4Env.Client, P4Env.Changelist), WithClient: true))
 			{
@@ -102,8 +106,16 @@ namespace AutomationScripts.Automation
 		{
 			Logger.LogInformation("Running Step:- RebuildLightMaps::CheckOutMaps");
 			// Setup a P4 Cl we will use to submit the new lightmaps
-			WorkingCL = P4.CreateChange(P4Env.Client, String.Format("{0} rebuilding lightmaps from changelist {1}\n#rb None\n#tests None", Params.ShortProjectName, P4Env.Changelist));
-			Logger.LogInformation("Working in {WorkingCL}", WorkingCL);
+			string Description = String.Format("{0} rebuilding lightmaps from changelist {1}\n#rb None\n#tests None", Params.ShortProjectName, CurrentChangelist);
+			if (LoreEnabled)
+			{
+				WorkingCLDescription = Description;
+			}
+			else
+			{
+				WorkingCL = P4.CreateChange(P4Env.Client, Description);
+				Logger.LogInformation("Working in {WorkingCL}", WorkingCL);
+			}
 
 		}
 
@@ -127,6 +139,12 @@ namespace AutomationScripts.Automation
                 if (P4Enabled)
                 {
                     CommandletParams += String.Format(" -SCCProvider={0} -P4Port={1} -P4User={2} -P4Client={3} -P4Changelist={4} -P4Passwd={5}", "Perforce", P4Env.ServerAndPort, P4Env.User, P4Env.Client, WorkingCL.ToString(), P4.GetAuthenticationToken());
+                }
+                else if (LoreEnabled)
+                {
+                    // UAT collects and submits what the editor changed
+                    CommandletParams += " " + Lore.Features.GetEditorSCCArgs();
+                    Lore.Features.BeginEditorChanges(Params.RawProjectPath);
                 }
 				ResavePackagesCommandlet(Params.RawProjectPath, Params.UnrealExe, Params.MapsToRebuildLightMaps.ToArray(), CommandletParams);
 			}
@@ -174,11 +192,18 @@ namespace AutomationScripts.Automation
 			Logger.LogInformation("Running Step:- ResavePackages::SubmitResavedPackages");
 
 			// Check everything in!
-			if (WorkingCL != -1)
+			if (WorkingCL != -1 || WorkingCLDescription != null)
 			{
-                Logger.LogInformation("{Text}", "Running Step:- Submitting CL " + WorkingCL);
 				int SubmittedCL;
-				P4.Submit(WorkingCL, out SubmittedCL, true, true);
+				if (LoreEnabled)
+				{
+					SubmittedCL = Lore.Features.SubmitEditorChanges(WorkingCLDescription, "ResavePackages");
+				}
+				else
+				{
+					Logger.LogInformation("{Text}", "Running Step:- Submitting CL " + WorkingCL);
+					P4.Submit(WorkingCL, out SubmittedCL, true, true);
+				}
 				Logger.LogInformation("{Text}", "INFO: Packages successfully submitted in cl "+ SubmittedCL.ToString());
 			}
 		}
@@ -190,7 +215,11 @@ namespace AutomationScripts.Automation
 		{
 			try
 			{
-				if (WorkingCL != -1)
+				if (LoreEnabled)
+				{
+					Lore.Features.RevertEditorChanges();
+				}
+				else if (WorkingCL != -1)
 				{
 					P4.RevertAll(WorkingCL);
 					P4.DeleteChange(WorkingCL);
@@ -238,6 +267,10 @@ namespace AutomationScripts.Automation
 				{
 					Branch = P4Env.Branch;
 				}
+				else if (LoreEnabled)
+				{
+					Branch = CurrentDepotBranch;
+				}
 
 				foreach (String NextStakeHolder in StakeholdersEmailAddresses)
 				{
@@ -279,6 +312,9 @@ namespace AutomationScripts.Automation
 
 		// The Changelist used when doing the work.
 		private int WorkingCL = -1;
+
+		// Commit description in Lore mode, which has no changelist; non-null marks a change as open
+		private string WorkingCLDescription = null;
 
 		// The target name of the commandlet binary we wish to build and run.
 		private String CommandletTargetName

@@ -394,10 +394,10 @@ namespace AutomationTool.Tasks
 			{
 				try
 				{
-					int change = CommandUtils.P4Env.Changelist;
+					int change = CommandUtils.CurrentHordeChange;
 					if (change > 0)
 					{
-						commitId = CommitId.FromPerforceChange(CommandUtils.P4Env.Changelist);
+						commitId = CommitId.FromPerforceChange(change);
 						metadata.Add("commit", commitId.GetPerforceChange());
 					}
 				}

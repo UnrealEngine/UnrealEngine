@@ -1148,25 +1148,33 @@ namespace LowLevelTests.Coverage.Core
 		{
 			try
 			{
-				if (!CommandUtils.P4Enabled)
+				int SyncedChangelist;
+				if (CommandUtils.LoreEnabled)
 				{
-					Log.Verbose("P4 not enabled; skipping lcov metadata sidecar.");
-					return;
+					SyncedChangelist = CommandUtils.CurrentChangelist;
 				}
-
-				string ClientSpec = CommandUtils.P4Env.Client;
-				IProcessResult Result = CommandUtils.P4.P4(string.Format("changes -m1 @{0}", ClientSpec), AllowSpew: false);
-				if (Result.ExitCode != 0 || string.IsNullOrWhiteSpace(Result.Output))
+				else
 				{
-					Log.Verbose("Could not determine current sync changelist; skipping lcov metadata sidecar.");
-					return;
-				}
+					if (!CommandUtils.P4Enabled)
+					{
+						Log.Verbose("P4 not enabled; skipping lcov metadata sidecar.");
+						return;
+					}
 
-				string[] Tokens = Result.Output.Trim().Split(' ');
-				if (Tokens.Length < 2 || !int.TryParse(Tokens[1], out int SyncedChangelist))
-				{
-					Log.Verbose("Unexpected 'p4 changes' output; skipping lcov metadata sidecar: {0}", Result.Output);
-					return;
+					string ClientSpec = CommandUtils.P4Env.Client;
+					IProcessResult Result = CommandUtils.P4.P4(string.Format("changes -m1 @{0}", ClientSpec), AllowSpew: false);
+					if (Result.ExitCode != 0 || string.IsNullOrWhiteSpace(Result.Output))
+					{
+						Log.Verbose("Could not determine current sync changelist; skipping lcov metadata sidecar.");
+						return;
+					}
+
+					string[] Tokens = Result.Output.Trim().Split(' ');
+					if (Tokens.Length < 2 || !int.TryParse(Tokens[1], out SyncedChangelist))
+					{
+						Log.Verbose("Unexpected 'p4 changes' output; skipping lcov metadata sidecar: {0}", Result.Output);
+						return;
+					}
 				}
 
 				string MetaPath = LcovReportPath + ".meta.json";

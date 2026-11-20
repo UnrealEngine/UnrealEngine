@@ -1107,6 +1107,12 @@ namespace AutomationTool
 				P4Enabled = !GlobalCommandLine.NoP4;
 				P4CLRequired = P4Enabled;
 			}
+			else if (LoreEnabled)
+			{
+				// Lore mode implies -NoP4, which also overrides [RequireP4]
+				P4Enabled = false;
+				P4CLRequired = false;
+			}
 			else
 			{
 				bool bRequireP4;
