@@ -26,10 +26,10 @@ namespace AutomationTool.Tasks
 		public string Path { get; set; } = "...";
 
 		/// <summary>
-		/// The configuration to compile.
+		/// The change to find the files of: a change number, or in Lore mode also the job's preflight commit id (a revision signature).
 		/// </summary>
 		[TaskParameter(Optional = true)]
-		public int Change { get; set; }
+		public string Change { get; set; } = "";
 
 		/// <summary>
 		/// The configuration to compile.
@@ -84,15 +84,21 @@ namespace AutomationTool.Tasks
 				return;
 			}
 
+			int perforceChange = 0;
+			if (!String.IsNullOrEmpty(_parameters.Change) && !Int32.TryParse(_parameters.Change, NumberStyles.Integer, CultureInfo.InvariantCulture, out perforceChange))
+			{
+				throw new AutomationException($"Change '{_parameters.Change}' is not a Perforce changelist number");
+			}
+
 			using IPerforceConnection connection = await PerforceConnection.CreateAsync(CommandUtils.P4Settings, Log.Logger);
 
 			SortedSet<string> allLocalFiles = new SortedSet<string>();
 			foreach (string path in _parameters.Path.Split(";"))
 			{
 				StringBuilder filter = new StringBuilder($"//{connection.Settings.ClientName}/{path}");
-				if (_parameters.Change > 0)
+				if (perforceChange > 0)
 				{
-					filter.Append($"@={_parameters.Change}");
+					filter.Append($"@={perforceChange}");
 				}
 				else if (_parameters.MinChange > 0)
 				{
@@ -141,14 +147,20 @@ namespace AutomationTool.Tasks
 		}
 
 		/// <summary>
-		/// Lore mode: the files changed by the job's preflight, or by revisions MinChange..MaxChange of the workspace branch,
+		/// Lore mode: the files changed by revision Change, by the job's preflight (Change is its commit id), or by revisions MinChange..MaxChange of the workspace branch,
 		/// that match each path spec. Paths are repo-relative and deletes are included, as in p4 files.
 		/// </summary>
 		async Task ExecuteLoreAsync()
 		{
 			List<string> changedFiles = new List<string>();
-			if (_parameters.Change > 0)
+			bool isChangeNumber = Int32.TryParse(_parameters.Change, NumberStyles.Integer, CultureInfo.InvariantCulture, out int change);
+			if (isChangeNumber && change > 0)
 			{
+				changedFiles.AddRange(GetRevisionFiles(change));
+			}
+			else if (!isChangeNumber && !String.IsNullOrEmpty(_parameters.Change))
+			{
+				// Not a change number: the preflight commit id (a revision signature), which names the job's preflight
 				changedFiles.AddRange(Lore.Features.GetPreflightFiles().Select(file => new FileReference(file).MakeRelativeTo(UnrealBuildBase.Unreal.RootDirectory).Replace('\\', '/')));
 			}
 			else if (_parameters.MinChange > 0)
@@ -158,11 +170,9 @@ namespace AutomationTool.Tasks
 				int maxChange = (_parameters.MaxChange > 0) ? Math.Min(_parameters.MaxChange, syncedChange) : syncedChange;
 				if (maxChange >= _parameters.MinChange)
 				{
-					string depotBranch = CommandUtils.CurrentDepotBranch;
-					foreach (ChangeInfo change in CommandUtils.SourceControl.GetChanges(depotBranch + "/...", FirstChange: _parameters.MinChange, LastChange: maxChange))
+					foreach (ChangeInfo info in CommandUtils.SourceControl.GetChanges(CommandUtils.CurrentDepotBranch + "/...", FirstChange: _parameters.MinChange, LastChange: maxChange))
 					{
-						ChangeInfo delta = CommandUtils.SourceControl.GetChange(SourceRevision.AtChange(Int32.Parse(change.Id, CultureInfo.InvariantCulture)));
-						changedFiles.AddRange(delta.Files.Select(file => file.Path.Substring(depotBranch.Length + 1)));
+						changedFiles.AddRange(GetRevisionFiles(Int32.Parse(info.Id, CultureInfo.InvariantCulture)));
 					}
 				}
 			}
@@ -187,6 +197,13 @@ namespace AutomationTool.Tasks
 			}
 
 			await WriteOutputAsync(allLocalFiles);
+		}
+
+		/// <summary>The branch-relative paths a change number's own delta touches (a move also lists its source as a delete).</summary>
+		static IEnumerable<string> GetRevisionFiles(int change)
+		{
+			string depotBranch = CommandUtils.CurrentDepotBranch;
+			return CommandUtils.SourceControl.GetChange(SourceRevision.AtChange(change)).Files.Select(file => file.Path.Substring(depotBranch.Length + 1));
 		}
 
 		async Task WriteOutputAsync(SortedSet<string> allLocalFiles)

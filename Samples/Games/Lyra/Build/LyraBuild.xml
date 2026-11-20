@@ -8,7 +8,7 @@
 	<Option Name="OutputDir" DefaultValue="$(RootDir)\LocalBuilds\LyraBinaries" Description ="Output directory for compiled binaries"/>
 	<Option Name="Versioned" Restrict="true|false" DefaultValue="$(IsBuildMachine)" Description="Whether to embed changelist number into binaries"/>
 	<Option Name="PCBSubmitPath" Restrict="(?://.*)?" DefaultValue="" Description="Where in Perforce to submit the PCBs to."/>
-	<Option Name="PreflightChange" Restrict="\d*" DefaultValue="" Description="The shelved changelist number in a preflight build; empty otherwise"/>
+	<Option Name="PreflightChange" Restrict="[0-9a-fA-F]*" DefaultValue="" Description="The shelved changelist number in a preflight build; empty otherwise"/>
 	<Property Name="IsPreflight" Value="true" If="'$(PreflightChange)' != ''"/>
 	<Property Name="IsPreflight" Value="false" If="'$(PreflightChange)' == ''"/>
 
