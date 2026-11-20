@@ -411,6 +411,8 @@ class FVoxelAddIndirectBufferCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, MacroGroupId)
 		SHADER_PARAMETER(uint32, MacroGroupCount)
 		SHADER_PARAMETER(uint32, PageResolution)
+		SHADER_PARAMETER(FIntVector, PageCountResolution)
+		SHADER_PARAMETER(uint32, MaxDispatchCountZ)
 		SHADER_PARAMETER(FIntVector, IndirectGroupSize)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, PageIndexGlobalCounter)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer, OutIndirectArgsBuffer)
@@ -488,9 +490,15 @@ IMPLEMENT_GLOBAL_SHADER(FVoxelAddIndirectBufferCS, "/Engine/Private/HairStrands/
 IMPLEMENT_GLOBAL_SHADER(FVoxelIndPageClearCS, "/Engine/Private/HairStrands/HairStrandsVoxelRasterCompute.usf", "VoxelIndPageClearCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FVoxelAdaptiveFeedbackCS, "/Engine/Private/HairStrands/HairStrandsVoxelRasterCompute.usf", "FeedbackCS", SF_Compute);
 
-inline FIntVector CeilToInt(const FVector& V)
+// PackVoxelNode stores 8 bits per axis. Clamped in double: huge bounds would overflow int32 and the dispatch limits, NaN gives 0
+static FIntVector GetPageIndexResolution(const FVector& MacroGroupSize, float PageWorldSize)
 {
-	return FIntVector(FMath::CeilToInt(V.X), FMath::CeilToInt(V.Y), FMath::CeilToInt(V.Z));
+	auto GetAxisResolution = [](double Resolution) -> int32
+	{
+		return Resolution > 0.0 ? int32(FMath::Min(FMath::CeilToDouble(Resolution), 255.0)) : 0;
+	};
+	const FVector Resolution = MacroGroupSize / PageWorldSize;
+	return FIntVector(GetAxisResolution(Resolution.X), GetAxisResolution(Resolution.Y), GetAxisResolution(Resolution.Z));
 }
 
 static void AddAllocateVoxelPagesPass(
@@ -543,7 +551,7 @@ static void AddAllocateVoxelPagesPass(
 
 		// Allocate enough pages to cover the AABB, where page (0,0,0) origin sit on MinAABB.
 		FVector MacroGroupSize = TranslatedMaxAABB - TranslatedMinAABB;
-		const FIntVector PageIndexResolution = CeilToInt(MacroGroupSize / CPUPageWorldSize);
+		const FIntVector PageIndexResolution = GetPageIndexResolution(MacroGroupSize, CPUPageWorldSize);
 		MacroGroupSize = FVector(PageIndexResolution) * CPUPageWorldSize;
 		TranslatedMaxAABB = MacroGroupSize + TranslatedMinAABB;
 
@@ -566,8 +574,9 @@ static void AddAllocateVoxelPagesPass(
 		const uint32 MaxPageIndexCount = GHairVirtualVoxelGPUDrivenMaxPageIndexRes * GHairVirtualVoxelGPUDrivenMaxPageIndexRes * GHairVirtualVoxelGPUDrivenMaxPageIndexRes;
 		OutTotalPageIndexCount = FMath::Clamp(OutTotalPageIndexCount, MinPageIndexCount, MaxPageIndexCount);
 	}
-	check(OutTotalPageIndexCount > 0);
-	
+	// Zero when every CPU-driven macro group has empty or NaN bounds; the buffers below still need an element
+	OutTotalPageIndexCount = FMath::Max(OutTotalPageIndexCount, 1u);
+
 	FRDGBufferRef PageIndexBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), OutTotalPageIndexCount), TEXT("Hair.PageIndexBuffer"));
 	FRDGBufferRef PageIndexCoordBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), OutTotalPageIndexCount), TEXT("Hair.PageIndexCoordBuffer"));
 	FRDGBufferRef PageIndexGlobalCounter = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), MacroGroupCount + 1), TEXT("Hair.PageIndexGlobalCounter")); // First entry store global count
@@ -579,11 +588,9 @@ static void AddAllocateVoxelPagesPass(
 
 	FRDGBufferRef ReadBackBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), TEXT("ReadBackAllocations"));
 
-	const uint32 PageIndexBufferSizeInBytes = 4 * sizeof(uint32) * OutTotalPageIndexCount;
-	const uint32 TotalPageIndexBufferSizeInBytes = PageIndexBufferSizeInBytes * PageIndexBufferSizeInBytes;
-
-	FRDGBufferRef PageIndexResolutionBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(MacroGroupCount * 4 * sizeof(uint32), OutTotalPageIndexCount), TEXT("Hair.PageIndexResolutionBuffer"));
-	FRDGBufferRef PageIndexAllocationIndirectBufferArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(MacroGroupCount+1), TEXT("Hair.PageIndexAllocationIndirectBufferArgs"));
+	// One entry per AllocatePageIndex thread: threads past MacroGroupCount still clear theirs
+	FRDGBufferRef PageIndexResolutionBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(4 * sizeof(uint32), FVoxelAllocatePageIndexCS::GetGroupSize()), TEXT("Hair.PageIndexResolutionBuffer"));
+	FRDGBufferRef PageIndexAllocationIndirectBufferArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(FVoxelAllocatePageIndexCS::GetGroupSize()), TEXT("Hair.PageIndexAllocationIndirectBufferArgs"));
 	
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(PageIndexBuffer, PF_R32_UINT), 0u);
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(PageIndexGlobalCounter, PF_R32_UINT), 0u);
@@ -805,6 +812,8 @@ static void AddAllocateVoxelPagesPass(
 		FVoxelAddIndirectBufferCS::FParameters* Parameters = GraphBuilder.AllocParameters<FVoxelAddIndirectBufferCS::FParameters>();
 		Parameters->MacroGroupCount = MacroGroupCount;
 		Parameters->PageResolution = PageResolution;
+		Parameters->PageCountResolution = PageCountResolution;
+		Parameters->MaxDispatchCountZ = GRHIMaxDispatchThreadGroupsPerDimension.Z;
 		Parameters->IndirectGroupSize = FVirtualVoxelInjectOpaqueCS::GetGroupSize();
 		Parameters->PageIndexGlobalCounter = GraphBuilder.CreateSRV(PageIndexGlobalCounter, PF_R32_UINT);
 		Parameters->OutIndirectArgsBuffer = GraphBuilder.CreateUAV(IndirectArgsBuffer);
