@@ -27,7 +27,7 @@ typedef struct BINK
   U32 FrameSize;              // The current frame's size in bytes
 
   U32 SndSize;                // The current frame sound tracks' size in bytes
-  U32 FrameChangePercent;     // very rough percentage of the frame that changed
+  U32 PlayingTracks;          // how many of the tracks are playing
   S32 NumTracks;              // how many tracks
 
 } BINK;
@@ -88,6 +88,7 @@ typedef struct BINKHLINFO
   U32 NumTracksOpened;
   U32 PlaybackState;         // 0 = playing, 1 = paused, 2 = gotoing, 3 = at end (stopped)
   F32 cs0, cs1, cs2, cs3, cs4, cs5, cs6, cs7, cs8, cs9, cs10, cs11, cs12, cs13, cs14, cs15;
+  S32 MsToSoundStart;        // ms until the sound for the frame just decoded is heard (0 once the sound is playing, -1 while the sound device hasn't started)
 } BINKHLINFO;
 
 RADEXPFUNC void RADEXPLINK BinkHLGetInfo( HBINK b, BINKHLINFO * info );
