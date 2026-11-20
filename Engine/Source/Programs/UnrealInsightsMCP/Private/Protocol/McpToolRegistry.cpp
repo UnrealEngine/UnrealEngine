@@ -159,6 +159,18 @@ namespace
 		return Out;
 	}
 
+	// The first word of a trace stream, read as the analysis engine reads it: a native uint32, compared with the
+	// multi-character constants spelt out. "TRCE" and "TRC2" start a header; the earliest traces had none and start
+	// with their protocol and transport versions.
+	constexpr uint32 MagicTRCE = (uint32('T') << 24) | (uint32('R') << 16) | (uint32('C') << 8) | uint32('E');
+	constexpr uint32 MagicTRC2 = (uint32('T') << 24) | (uint32('R') << 16) | (uint32('C') << 8) | uint32('2');
+	constexpr uint32 MagicEarly = 0x00000001; // protocol 0, transport 1
+
+	bool IsTraceMagic(uint32 Magic)
+	{
+		return Magic == MagicTRCE || Magic == MagicTRC2 || Magic == MagicEarly;
+	}
+
 	/**
 	 * Whether the file starts like a trace stream: one of the magic words the analysis engine accepts ("TRCE",
 	 * "TRC2", or the bare protocol/transport word of the earliest traces, which had no header). trace_open checks
@@ -181,12 +193,8 @@ namespace
 			OutError = FString::Printf(TEXT("Not a trace file (empty or too short): %s"), *FilePath);
 			return false;
 		}
-		// Read as the engine reads it: a native uint32, compared with the multi-character constants spelt out.
 		Reader->Serialize(&Magic, sizeof(Magic));
-		constexpr uint32 MagicTRCE = (uint32('T') << 24) | (uint32('R') << 16) | (uint32('C') << 8) | uint32('E');
-		constexpr uint32 MagicTRC2 = (uint32('T') << 24) | (uint32('R') << 16) | (uint32('C') << 8) | uint32('2');
-		constexpr uint32 MagicEarly = 0x00000001; // protocol 0, transport 1
-		if (Magic != MagicTRCE && Magic != MagicTRC2 && Magic != MagicEarly)
+		if (!IsTraceMagic(Magic))
 		{
 			OutError = FString::Printf(TEXT("Not a trace file (no trace header): %s"), *FilePath);
 			return false;
@@ -1875,7 +1883,7 @@ void FMcpToolRegistry::PopulateTools()
 		Props->SetObjectField(TEXT("end_time"), MakeNumberProp(TEXT("Window end in seconds, CLI -timeB= value. Omitted = trace end.")));
 		Props->SetObjectField(TEXT("timer_filter"), MakeStringProp(TEXT("CPU profiler scope name substring filter, CLI -timers= value.")));
 		Props->SetObjectField(TEXT("counter_filter"), MakeStringProp(TEXT("Counter name substring filter, CLI -counter= value.")));
-		Props->SetObjectField(TEXT("output_path"), MakeStringProp(TEXT("File the exported records are written to. Omitted = a unique temp file is generated; the result reports the path used either way.")));
+		Props->SetObjectField(TEXT("output_path"), MakeStringProp(TEXT("File the exported records are written to; an existing file is overwritten, unless it is a trace file. Omitted = a unique temp file is generated; the result reports the path used either way.")));
 
 		Register(
 			"trace_export_stream",
@@ -2008,8 +2016,32 @@ void FMcpToolRegistry::PopulateTools()
 
 				// An unwritable path is invalid-params detected BEFORE the child is spawned;
 				// the open handle is handed to the tool so the validated file is the one used.
-				TUniquePtr<IFileHandle> OutputFile(IPlatformFile::GetPlatformPhysical().OpenWrite(*OutputPath));
+				// The export writes JSON lines or CSV over output_path, so a trace file there would be lost, the loaded
+				// trace under any spelling of its path included (the child would then read an empty file). The file is
+				// opened for reading too and not truncated, and its first word is read through that handle: the check
+				// sees the file the export writes, whatever path or link names it, and only a file that is no trace is
+				// emptied. A file that cannot be read is refused by the open, as it could be a trace.
+				TUniquePtr<IFileHandle> OutputFile(IPlatformFile::GetPlatformPhysical().OpenWrite(*OutputPath, /*bAppend*/ true, /*bAllowRead*/ true));
 				if (!OutputFile.IsValid())
+				{
+					return FMcpToolResult::MakeProtocolError(-32602,
+						FString::Printf(TEXT("Invalid params: output_path cannot be created or written: %s"), *OutputPath));
+				}
+				uint32 Magic = 0;
+				if (OutputFile->Size() >= static_cast<int64>(sizeof(Magic)))
+				{
+					if (!OutputFile->Seek(0) || !OutputFile->Read(reinterpret_cast<uint8*>(&Magic), sizeof(Magic)))
+					{
+						return FMcpToolResult::MakeProtocolError(-32602,
+							FString::Printf(TEXT("Invalid params: output_path cannot be read, so it could be a trace file, which the export would overwrite: %s"), *OutputPath));
+					}
+					if (IsTraceMagic(Magic))
+					{
+						return FMcpToolResult::MakeProtocolError(-32602,
+							FString::Printf(TEXT("Invalid params: output_path is a trace file, which the export would overwrite: %s"), *OutputPath));
+					}
+				}
+				if (!OutputFile->Truncate(0) || !OutputFile->Seek(0))
 				{
 					return FMcpToolResult::MakeProtocolError(-32602,
 						FString::Printf(TEXT("Invalid params: output_path cannot be created or written: %s"), *OutputPath));
