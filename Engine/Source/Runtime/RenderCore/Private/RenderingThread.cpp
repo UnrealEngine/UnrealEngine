@@ -436,6 +436,14 @@ static void StartRenderingThread(ERHIThreadMode RHIThreadMode)
 		return;
 	}
 
+	// The rendering thread takes ownership of the RHI, so there must be one. Stay single-threaded so a later request can retry.
+	if (GDynamicRHI == nullptr)
+	{
+		UE_LOGF(LogRendererCore, Error, "Cannot start the rendering thread: no RHI has been initialized");
+		GUseThreadedRendering = false;
+		return;
+	}
+
 	check(!IsRHIThreadRunning() && !GIsRunningRHIInSeparateThread_InternalUseOnly && !GIsRunningRHIInDedicatedThread_InternalUseOnly && !GIsRunningRHIInTaskThread_InternalUseOnly);
 
 	// Pause asset streaming to prevent rendercommands from being enqueued.
