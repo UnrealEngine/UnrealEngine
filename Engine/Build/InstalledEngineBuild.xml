@@ -229,7 +229,7 @@
 			<Tag Files="Engine/Source/Programs/LiveLinkHub/Binaries/Win64/LiveLinkHub.target" With="#UnrealEditor Win64"/>
 
 			<!-- UnrealCanvasApp shares the editor's modular build environment the same way. Its post-build step copies the receipt into the app's project Binaries folder, where startup reads the enabled plugins. -->
-			<Compile Target="UnrealCanvasApp" Configuration="Development" Platform="Win64" Tag="#UnrealEditor Win64" Arguments="-precompile $(ExtraCompileArgs) $(Win64NoPCHArg) $(VS2022Arg)" />
+			<Compile Target="UnrealCanvasApp" Configuration="Development" Platform="Win64" Tag="#UnrealEditor Win64" Arguments="-precompile $(ExtraCompileArgs) $(Win64NoPCHArg) $(VS2022Arg)" Clean="false" />
 			<Tag Files="Engine/Source/Programs/UnrealCanvasApp/Binaries/Win64/UnrealCanvasApp.target" With="#UnrealEditor Win64"/>
 
 			<Do If="$(EmbedSrcSrvInfo)">
@@ -283,7 +283,7 @@
 			<Tag Files="Engine/Source/Programs/LiveLinkHub/Binaries/Mac/LiveLinkHub.target" With="#UnrealEditor Mac"/>
 
 			<!-- UnrealCanvasApp shares the editor's modular build environment the same way. Its post-build step copies the receipt into the app's project Binaries folder, where startup reads the enabled plugins. -->
-			<Compile Target="UnrealCanvasApp" Configuration="Development" Platform="Mac" Tag="#UnrealEditor Mac" Arguments="-precompile -EnableDSYM $(ExtraCompileArgsMac) $(MacArchitectureArg)" />
+			<Compile Target="UnrealCanvasApp" Configuration="Development" Platform="Mac" Tag="#UnrealEditor Mac" Arguments="-precompile -EnableDSYM $(ExtraCompileArgsMac) $(MacArchitectureArg)" Clean="false" />
 			<Tag Files="Engine/Source/Programs/UnrealCanvasApp/Binaries/Mac/UnrealCanvasApp.target" With="#UnrealEditor Mac"/>
 
 			<Property Name="UnrealEditorExceptions" Value=""/>
@@ -326,7 +326,7 @@
 			<Tag Files="Engine/Source/Programs/LiveLinkHub/Binaries/Linux/LiveLinkHub.target" With="#UnrealEditor Linux"/>
 
 			<!-- UnrealCanvasApp shares the editor's modular build environment the same way. Its post-build step copies the receipt into the app's project Binaries folder, where startup reads the enabled plugins. -->
-			<Compile Target="UnrealCanvasApp" Configuration="Development" Platform="Linux" Tag="#UnrealEditor Linux" Arguments="-precompile $(ExtraCompileArgs)" />
+			<Compile Target="UnrealCanvasApp" Configuration="Development" Platform="Linux" Tag="#UnrealEditor Linux" Arguments="-precompile $(ExtraCompileArgs)" Clean="false" />
 			<Tag Files="Engine/Source/Programs/UnrealCanvasApp/Binaries/Linux/UnrealCanvasApp.target" With="#UnrealEditor Linux"/>
 
 			<Tag Files="#UnrealEditor Linux" Filter="$(LinuxStripFilter)" With="#UnrealEditor Linux Unstripped"/>
