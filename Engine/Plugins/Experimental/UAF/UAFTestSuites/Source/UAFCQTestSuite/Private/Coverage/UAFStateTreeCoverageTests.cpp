@@ -212,6 +212,8 @@ namespace UE::UAF::Coverage::StateTree
 		Cond.Operator = InOperator;
 		Cond.CompareValue.SetConstantValue(InSeconds);
 		Cond.Tolerance = 0.0;
+		// Coverage measures the raw clip time; subtracting the transition's blend time is covered by the payload tests
+		Cond.bEarlyOutForBlending = false;
 		return Node;
 	}
 
