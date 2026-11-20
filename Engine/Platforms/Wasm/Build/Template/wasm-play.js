@@ -341,9 +341,43 @@ function stopLead(kind, message) {
 // reaches C++ (a wasm trap, an Emscripten abort, a script error) gets the engine's session template (the same XML with the
 // message and the call stack left open) filled from the JavaScript stack, or a minimal context when the engine never ran.
 // What leaves under "minimal" is rebuilt from a list of fields (reportContext, crashJson): the report's ids and type, the build, the error's
-// location, the call stacks, the memory figures, the web graphics tier and the browser's name; every other field of the
-// context (the ids the engine keeps for this browser and the account, the user name, the command line, folders, the activity
+// location, the call stacks, the memory figures, the web graphics tier, the browser's name and the switches the page chose for
+// this device (reportCommandLine); every other field of the context (the ids the engine keeps for this browser and the
+// account, the user name, the rest of the command line, folders, the activity
 // hint, engine and game data, the CPU and the GPU's name) and every free text (an error's message, a script's text) is left out
+// The crash report's CommandLine: only the switches on this list, each with the value the page writes (the engine's arguments,
+// window.Module.arguments, filtered; the engine's own value, "[command line removed]", is not read). They are the page's
+// decisions for this device: threading and sound (wasm-compat.js threading), the canvas size, the graphics tier and its
+// texture set, the GPU check's quality, screen percentage and workers, the frame rate cap and the language. Every other
+// argument is left out whatever its source (the link's ?args=, the staged command line, a page script), so a new switch that
+// carries a credential or a token of the page's address never reaches a report; a switch is reported only once it is added
+// here. null: a switch without a value
+const reportSwitches = new Map(Object.entries({
+  nothreading: null, nosound: null, WebAudioThread: null, NoWebAudioThread: null, WebGPUASTC: null,
+  WebGPUSM5: null, WebGPUNoSM5: null, WebGPUMobileDeferred: null, WebGPUNoMobileDeferred: null, windowed: null, ForceRes: null,
+  resx: /^\d{1,5}$/, resy: /^\d{1,5}$/, WebFrameRateLimit: /^\d{1,3}$/, WebWorkerThreads: /^\d{1,3}$/, WebScreenPercentage: /^\d{2,3}$/,
+  WebQualityPreset: /^(?:Low|Medium|High|Epic|Cinematic)$/i,
+  // (a language, its script and its region only: no private-use or extension subtags, which can hold any text)
+  WebBrowserLang: /^[a-z]{2,3}(?:-[a-z]{4})?(?:-(?:[a-z]{2}|\d{3}))?$/i, culture: /^[a-z]{2,3}(?:-[a-z]{4})?(?:-(?:[a-z]{2}|\d{3}))?$/i,
+}).map(([key, value]) => [key.toLowerCase(), value]));
+function reportSwitch(arg) {
+  // (a key may hold digits, as -WebGPUSM5 does, and a tier switch may be written with '/', as the engine also reads it)
+  const m = /^[-/]([A-Za-z][A-Za-z0-9]*)(?:=(.*))?$/s.exec(String(arg));
+  if (!m || !reportSwitches.has(m[1].toLowerCase())) return false;
+  const value = reportSwitches.get(m[1].toLowerCase());
+  return value === null ? m[2] === undefined : m[2] !== undefined && value.test(m[2]);
+}
+function reportCommandLine() {
+  let all = [];
+  const kept = [];
+  // (each argument converted to text once, and the text checked is the text sent; an argument that cannot be read leaves the
+  // field out)
+  try {
+    all = window.Module && Array.isArray(window.Module.arguments) ? window.Module.arguments : [];
+    for (const arg of all) { const text = String(arg); if (reportSwitch(text)) kept.push(text); }
+  } catch (e) { return null; }
+  return kept.length ? kept.join(' ') : null;
+}
 const engineLines = [];
 // The page's one line mask (redactLine), for every line the page writes out of what the engine or the page printed: the stop
 // card's fatal line, the engine lines (wasm-debug.js), each line of "Download the log" (its first line, the card's message, the
@@ -694,7 +728,7 @@ const reportFields = {
     IsInternalBuild: flag, IsPerforceBuild: flag, IsWithDebugInfo: flag, IsSourceDistribution: flag, IsUERelease: flag, IsRequestingExit: flag,
     GameName: name, ExecutableName: name, BuildConfiguration: /^(?:Debug|DebugGame|Development|Test|Shipping)$/, PlatformName: name,
     PlatformFullName: name, PlatformNameIni: name, EngineMode: /^(?:Game|Editor|Server|Commandlet)$/, EngineModeEx: /^(?:Unset|Dirty|Vanilla)$/, EngineVersion: version, EngineCompatibleVersion: version, BuildVersion: version, Symbols: version,
-    CrashDumpMode: num, NumMinidumpFramesToIgnore: num, 'MemoryStats.*': num, CallStack: reportStack,
+    CommandLine: reportCommandLine, CrashDumpMode: num, NumMinidumpFramesToIgnore: num, 'MemoryStats.*': num, CallStack: reportStack,
     PCallStack: (v) => '\n' + v.split('\n').filter((l) => /^\s*[\w.+-]{1,128}\s+0x[0-9a-f]{16} \+ [0-9a-f]{1,16}\s*$/i.test(l)).join('\n') + '\n',
     PCallStackHash: /^(?:[0-9A-F]{40})?$/i },
   PlatformProperties: { 'Wasm.Module': /^[\w.+-]{1,100}\.wasm$/, 'Wasm.Symbols': /^[\w.+-]{1,256}$/, 'Wasm.ContextSource': /^(?:engine|session|page)$/,
@@ -768,7 +802,10 @@ function standardContext(xml, contact) {
   const internal = /^(true|1)$/i.test(xmlField(xml, 'IsInternalBuild'));
   // (masked as one text, so a key and its value on two lines are masked too)
   const masked = (v) => (v.trim() ? redactLine(v) : v);
-  const set = { UserName: internal ? null : '', EpicAccountId: contact ? null : '', CommandLine: internal ? null : 'CommandLineRemoved' };
+  // (the command line: the page's own options, as a minimal report has them (reportCommandLine); with none, CrashReportClient's
+  // CommandLineRemoved outside an internal build)
+  const options = reportCommandLine();
+  const set = { UserName: internal ? null : '', EpicAccountId: contact ? null : '', CommandLine: options || (internal ? null : 'CommandLineRemoved') };
   const out = ['<?xml version="1.0" encoding="UTF-8"?>', '<FGenericCrashContext>'];
   const root = (/<FGenericCrashContext>([^]*)<\/FGenericCrashContext>/.exec(xml) || ['', ''])[1];
   for (const sec of root.matchAll(/<([A-Za-z]\w*)>([^]*?)<\/\1>/g)) {
@@ -1212,7 +1249,7 @@ function reportNote(url, log) {
   note.textContent = (crashDetail() === 'standard'
     ? T("Sends this to {host}: the game's error report (where the error happened and its call stack, the game's name and version, its settings and memory figures, the ID the game keeps for this browser, and your account ID if you signed in and allow us to contact you), your browser's name and version, the game files' checksums{log}.")
       .replace('{log}', () => (sendsLog ? T(" and the game's log") : ''))
-    : T("Sends this to {host}: where the error happened and its call stack, the game's name and version, your browser's name and version, the web graphics tier, memory figures, the game files' checksums and random IDs for this report.")).replace('{host}', () => host);
+    : T("Sends this to {host}: where the error happened and its call stack, the game's name and version, your browser's name and version, the web graphics tier, memory figures, the settings the page chose for this device (threading, sound, resolution, graphics tier), the game files' checksums and random IDs for this report.")).replace('{host}', () => host);
   if (!added) return;
   card.appendChild(note);
   // (the button's description too, so a screen reader reads it with the button)
