@@ -28,6 +28,7 @@
 #include "KeyState.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Math/UnrealMathUtility.h"
+#include "Misc/EnumClassFlags.h"
 #include "Misc/NotNull.h"
 #include "Templates/Casts.h"
 #include "Templates/Function.h"
@@ -39,7 +40,10 @@
 
 /**
  * Holds input until the target world has played for DurationSeconds and at least MinHeldTicks ticks, then releases it
- * and completes after one more tick of that world, so a trigger that fires on release is sampled too.
+ * and completes after one more tick of that world, so a handler that runs on release is sampled too. It samples further
+ * ticks, up to MaxTicksAfterRelease after the release, while OnSample reports the input still active: a trigger that
+ * fires on release (e.g. Released or Tap) triggers on the tick after it, and Enhanced Input then runs the action's
+ * Completed handlers one tick later.
  *
  * All of it runs at FWorldDelegates::OnWorldTickEnd of the target world: that fires after actor tick, so after the
  * player controller has processed that tick's input. Only ticks that started after the hold count: a hold started
@@ -61,8 +65,9 @@ class FDelayedHoldWatcher : public TSharedFromThis<FDelayedHoldWatcher>
 {
 public:
 	/**
-	 * OnSample runs at the end of each target world tick, given that world and whether the input was held on that tick.
-	 * OnRelease stops the input. OnComplete completes the result once the tick after the release has been sampled.
+	 * OnSample runs at the end of each target world tick, given that world and whether the input was held on that tick,
+	 * and returns whether the game is still processing the input, which keeps a released hold sampling.
+	 * OnRelease stops the input. OnComplete completes the result once the ticks after the release have been sampled.
 	 * OnFinish runs once when the hold is over, right before its result completes or fails.
 	 */
 	static TWeakPtr<FDelayedHoldWatcher> Start(
@@ -70,7 +75,7 @@ public:
 		double InDurationSeconds,
 		int32 InMinHeldTicks,
 		TNotNull<UWorld*> InTargetWorld,
-		TFunction<void(const UWorld&, bool)> InOnSample,
+		TFunction<bool(const UWorld&, bool)> InOnSample,
 		TFunction<void()> InOnRelease,
 		TFunction<void()> InOnComplete,
 		TFunction<void()> InOnFinish)
@@ -143,9 +148,14 @@ private:
 		// Stop removes the ticker that owns this watcher, so hold a reference until this call returns.
 		const TSharedRef<FDelayedHoldWatcher> KeepAlive = AsShared();
 
-		OnSample(*World, !bIsReleased);
+		const bool bIsInputActive = OnSample(*World, !bIsReleased);
 		if (bIsReleased)
 		{
+			++TicksAfterRelease;
+			if (bIsInputActive && TicksAfterRelease < MaxTicksAfterRelease)
+			{
+				return;
+			}
 			Stop();
 			OnFinish();
 			OnComplete();
@@ -232,17 +242,23 @@ private:
 	bool bHasSeenTickStart = false;
 	bool bIsReleased = false;
 	bool bIsDone = false;
-	TFunction<void(const UWorld&, bool)> OnSample;
+	TFunction<bool(const UWorld&, bool)> OnSample;
 	TFunction<void()> OnRelease;
 	TFunction<void()> OnComplete;
 	TFunction<void()> OnFinish;
 	/** A debugger break or a hitch is one long tick: it counts at most this much play time. */
 	static constexpr double MaxCountedTickSeconds = 0.5;
+	/**
+	 * Ticks sampled after the release at most. The engine's release triggers need two. The limit ends a hold whose
+	 * action something else keeps active, e.g. a key the player holds, or a trigger that waits for more input.
+	 */
+	static constexpr int32 MaxTicksAfterRelease = 4;
 	double DurationSeconds = 0.0;
 	/** Play time and ticks held so far, without ticks paused from the editor. */
 	double PlayedSeconds = 0.0;
 	int32 MinHeldTicks = 1;
 	int32 PlayedTicks = 0;
+	int32 TicksAfterRelease = 0;
 };
 
 namespace
@@ -468,6 +484,17 @@ namespace
 			OutIgnoredActions->RemoveAll(
 				[&NotIgnoredActions](const UInputAction* Action) { return NotIgnoredActions.Contains(Action); });
 		}
+	}
+
+	/**
+	 * Whether Action's triggers were still running on Input's last input pass: started, ongoing or triggered. Enhanced
+	 * Input then has an event left to raise for it, Completed or Canceled, on a later tick.
+	 */
+	bool IsActionActive(const UEnhancedPlayerInput& Input, const UInputAction* Action)
+	{
+		const FInputActionInstance* ActionData = Action ? Input.FindActionInstanceData(Action) : nullptr;
+		return ActionData
+			&& EnumHasAnyFlags(ActionData->GetTriggerEvent(), ETriggerEvent::Started | ETriggerEvent::Ongoing | ETriggerEvent::Triggered);
 	}
 
 	/** Legacy names a key is mapped to. Action bindings only read action names, axis bindings only axis names. */
@@ -772,6 +799,14 @@ namespace
 			TSet<FString> LegacyAxes;
 			/** The key and its paired axis, which axis key and vector axis bindings report. */
 			TSet<FString> Keys;
+			/**
+			 * Enhanced Input actions the key drove on the previous tick whose triggers still ran on its input pass. Once
+			 * the key is up, their end is still the key's: a trigger that fires on release (e.g. Released or Tap)
+			 * completes its action one tick after the tick of the release. Known limit: neither input system reports
+			 * which key drove a handler, so if another key drives one of these actions too and is released on those
+			 * ticks, that end counts for this key as well.
+			 */
+			TArray<TWeakObjectPtr<const UInputAction>> EndingActions;
 		};
 
 		void RefreshMatchNames()
@@ -782,6 +817,13 @@ namespace
 			{
 				FEntryNames& Names = EntryNames[Index];
 				TSet<FString> PreviousIgnoredActions = MoveTemp(Names.IgnoredEnhancedActions);
+				/**
+				 * Read before RefreshKeyStates, so the key's state is still the one the previous tick started with. A key
+				 * that was down then drove the actions it maps to, except through a mapping Enhanced Input ignored. Once
+				 * it is up, only the actions already ending stay, so one another input starts meanwhile does not join.
+				 */
+				const bool bWasKeyDown = bKeyDownAtTickStart[Index];
+				const TArray<TWeakObjectPtr<const UInputAction>> PreviousEndingActions = MoveTemp(Names.EndingActions);
 				Names = FEntryNames();
 				if (const UInputAction* Action = EntryActions[Index].Get())
 				{
@@ -806,7 +848,15 @@ namespace
 					FindActionsMappedToKey(*EnhancedInput, Key, Actions, &IgnoredActions);
 					for (const UInputAction* Action : Actions)
 					{
-						Names.EnhancedActions.Add(Action->GetPathName());
+						FString ActionPath = Action->GetPathName();
+						const bool bDroveAction = bWasKeyDown
+							? !(IgnoredActions.Contains(Action) || PreviousIgnoredActions.Contains(ActionPath))
+							: PreviousEndingActions.Contains(Action);
+						if (bDroveAction && IsActionActive(*EnhancedInput, Action))
+						{
+							Names.EndingActions.Add(Action);
+						}
+						Names.EnhancedActions.Add(MoveTemp(ActionPath));
 					}
 					for (const UInputAction* Action : IgnoredActions)
 					{
@@ -879,10 +929,13 @@ namespace
 				 * Neither input system reports which key drove a handler, so a key entry only counts while its key is down or
 				 * had an event on this tick. While it is, a handler of an action it maps to counts even if another key also
 				 * drives that action, since the action's value then includes this key's input. Down is read when the tick
-				 * started too, since a handler may flush the keys before it is reported.
+				 * started too, since a handler may flush the keys before it is reported. Once the key is up, only the end
+				 * of an action it drove still counts, Completed or Canceled, not what another key goes on triggering.
 				 */
 				const bool bKeyHadEvent = Key.IsValid() && HadKeyEvent(*TargetInput, Key);
-				if (Key.IsValid() && !(bKeyDownAtTickStart[Index] || bKeyHadEvent || TargetInput->IsPressed(Key)))
+				const bool bIsKeyActive = bKeyDownAtTickStart[Index] || bKeyHadEvent || TargetInput->IsPressed(Key);
+				if (Key.IsValid() && !bIsKeyActive
+					&& !(bIsEnhancedInputEvent && IsEndOfDrivenAction(*TargetInput, EntryNames[Index], Args.ActionName)))
 				{
 					continue;
 				}
@@ -925,6 +978,23 @@ namespace
 			return (Names.Keys.Contains(ActionName) && HasAxisKeyBindingNamed(Component, ActionName))
 				|| (Names.LegacyActions.Contains(ActionName) && HasActionBindingNamed(KeyInput, Key, Component, ActionName))
 				|| (Names.LegacyAxes.Contains(ActionName) && HasAxisBindingNamed(Component, ActionName));
+		}
+
+		/** Whether ActionName is one of Names' ending actions and Enhanced Input ended it on this input pass. */
+		static bool IsEndOfDrivenAction(const UPlayerInput& KeyInput, const FEntryNames& Names, const FString& ActionName)
+		{
+			const UEnhancedPlayerInput* EnhancedInput = Cast<UEnhancedPlayerInput>(&KeyInput);
+			for (const TWeakObjectPtr<const UInputAction>& WeakAction : Names.EndingActions)
+			{
+				const UInputAction* Action = WeakAction.Get();
+				const FInputActionInstance* ActionData = EnhancedInput && Action ? EnhancedInput->FindActionInstanceData(Action) : nullptr;
+				if (ActionData && EnumHasAnyFlags(ActionData->GetTriggerEvent(), ETriggerEvent::Completed | ETriggerEvent::Canceled)
+					&& Action->GetPathName() == ActionName)
+				{
+					return true;
+				}
+			}
+			return false;
 		}
 
 		/** Whether Key had a press, release, repeat or double-click event on this tick. Events survive a flush of keys. */
@@ -1248,7 +1318,9 @@ UInputToolsetApplyInputResult* UInputToolset::StartHold(const TArray<FInputTools
 	 */
 	UEnhancedPlayerInput* EnhancedInput = Cast<UEnhancedPlayerInput>(Input);
 	TArray<FKey> EntryKeys;
+	TArray<TWeakObjectPtr<const UInputAction>> EntryActions;
 	EntryKeys.Reserve(Entries.Num());
+	EntryActions.Reserve(Entries.Num());
 	Report->Entries.Reserve(Entries.Num());
 	for (const FInputToolsetEntry& Entry : Entries)
 	{
@@ -1282,6 +1354,7 @@ UInputToolsetApplyInputResult* UInputToolset::StartHold(const TArray<FInputTools
 		EntryReport.bHasHandler = HasHandler(*PC, Actions, Entry.Key, LegacyNames);
 		EntryReport.HandledTicks = FHandlerCounter::bIsAvailable ? 0 : INDEX_NONE;
 		EntryKeys.Add(Entry.Action ? FKey() : Entry.Key);
+		EntryActions.Add(Entry.Action);
 	}
 
 	// Started before the press, so only handlers that run from here on count for it.
@@ -1315,7 +1388,7 @@ UInputToolsetApplyInputResult* UInputToolset::StartHold(const TArray<FInputTools
 	HeldActions.Append(ActionKeys);
 	HeldKeys.Append(Keys);
 	/**
-	 * Frees them once the hold is over, not at its release: the tick after the release still samples it, so another
+	 * Frees them once the hold is over, not at its release: the ticks after the release still sample it, so another
 	 * hold of the same action or key would overlap that tick. Actions go by the identity stored above, which an action
 	 * collected since still has.
 	 */
@@ -1352,9 +1425,16 @@ UInputToolsetApplyInputResult* UInputToolset::StartHold(const TArray<FInputTools
 	const int32 MinHeldTicks = bActionsConsumedNextTick ? 2 : 1;
 
 	TWeakPtr<FDelayedHoldWatcher> Watcher = FDelayedHoldWatcher::Start(Result, DurationSeconds, MinHeldTicks, TargetWorld,
-		[Report, EntryKeys = MoveTemp(EntryKeys), WeakEnhancedInput, Counter](const UWorld& World, bool bIsHeld)
+		[Report, EntryKeys = MoveTemp(EntryKeys), EntryActions = MoveTemp(EntryActions), WeakEnhancedInput, Counter](
+			const UWorld& World, bool bIsHeld)
 		{
 			const UEnhancedPlayerInput* PlayerInput = WeakEnhancedInput.Get();
+			/**
+			 * Whether an entry's action, or an action its key maps to, still runs its triggers. After the release that
+			 * means a handler can still run for it, so the hold samples another tick. A key's actions are read from
+			 * its current mappings, so one whose mapping a handler removed meanwhile is not waited for.
+			 */
+			bool bIsInputActive = false;
 			for (int32 Index = 0; Index < Report->Entries.Num(); ++Index)
 			{
 				FInputToolsetEntryResult& EntryReport = Report->Entries[Index];
@@ -1384,10 +1464,17 @@ UInputToolsetApplyInputResult* UInputToolset::StartHold(const TArray<FInputTools
 						for (const UInputAction* Action : CurrentActions)
 						{
 							EntryReport.MappedTo.AddUnique(Action->GetPathName());
+							bIsInputActive = bIsInputActive || IsActionActive(*PlayerInput, Action);
 						}
 					}
 				}
+				else if (PlayerInput)
+				{
+					bIsInputActive = bIsInputActive || IsActionActive(*PlayerInput, EntryActions[Index].Get());
+				}
 			}
+			// Without the handler counter there is nothing to count on those ticks, so the hold does not wait for them.
+			return FHandlerCounter::bIsAvailable && bIsInputActive;
 		},
 		[WeakSubsystem, WeakPC, WeakInput, WeakActions = MoveTemp(WeakActions), Keys = MoveTemp(Keys)]()
 		{
