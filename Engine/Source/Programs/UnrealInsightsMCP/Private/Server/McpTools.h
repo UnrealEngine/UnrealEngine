@@ -113,10 +113,12 @@ namespace McpTools
 	FString TraceVerseTimeline(const FInsightsTraceSession& Session, double StartTime, double EndTime, double BinSeconds, bool& bOutIsError);
 
 	/**
-	 * Hot Verse source lines (bytecode samples), attributed to the executing function.
+	 * Hot Verse source lines from bytecode samples and from native samples carrying the line of
+	 * their Verse call. A line is attributed to the function executing it, or for a native call to
+	 * the function making the call; native_samples counts only the native samples with a line.
 	 * Requires trace_open include_verse=true.
 	 *
-	 * @return JSON: {start_time, end_time, bytecode_samples, line_count, returned, note,
+	 * @return JSON: {start_time, end_time, bytecode_samples, native_samples, line_count, returned, note,
 	 *               lines:[{function, line, samples, time_ms}]}.
 	 */
 	FString TraceVerseLines(const FInsightsTraceSession& Session, double StartTime, double EndTime, int32 TopN, const FString& FunctionName, bool& bOutIsError);
