@@ -1235,7 +1235,7 @@ void FShadowSceneRenderer::CreateNaniteRenderPasses(
 	// Don't want to run this more than once in a given frame.
 	check(NaniteRenderPasses.IsEmpty());
 
-	FSceneCullingRenderer* SceneCullingRenderer = SceneRenderer.GetSceneExtensionsRenderers().GetRendererPtr<FSceneCullingRenderer>();
+	FSceneCullingRenderer* SceneCullingRenderer = SceneRenderer.GetSceneExtensionRendererPtr<FSceneCullingRenderer>();
 	if (ensure(SceneCullingRenderer))
 	{
 		FRDGBufferRef ExplicitChunkDrawInstanceIdsRDG = !ExplicitChunkDrawInstanceIds.IsEmpty() ? CreateStructuredBuffer(GraphBuilder, TEXT("Shadow.Virtual.ExplicitChunkDrawInstanceIds"), ExplicitChunkDrawInstanceIds) : nullptr;

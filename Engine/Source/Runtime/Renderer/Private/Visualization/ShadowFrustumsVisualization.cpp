@@ -195,7 +195,7 @@ namespace UE::Renderer::ShadowFrustums
 			return nullptr;
 		}
 
-		const FShadowSceneExtension::FRenderer* Renderer = SceneRenderer.GetSceneExtensionsRenderers().GetRendererPtr<FShadowSceneExtension::FRenderer>();
+		const FShadowSceneExtension::FRenderer* Renderer = SceneRenderer.GetSceneExtensionRendererPtr<FShadowSceneExtension::FRenderer>();
 		if (!Renderer)
 		{
 			return nullptr;

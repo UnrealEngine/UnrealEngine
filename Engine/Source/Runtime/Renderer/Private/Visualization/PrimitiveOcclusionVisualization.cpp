@@ -460,13 +460,13 @@ namespace UE::Renderer::PrimitiveOcclusion
 
 	bool ShouldRecordBounds(FSceneRenderer& SceneRenderer)
 	{
-		const FPrimitiveOcclusionVisualizationExtension::FRenderer* Renderer = SceneRenderer.GetSceneExtensionsRenderers().GetRendererPtr<FPrimitiveOcclusionVisualizationExtension::FRenderer>();
+		const FPrimitiveOcclusionVisualizationExtension::FRenderer* Renderer = SceneRenderer.GetSceneExtensionRendererPtr<FPrimitiveOcclusionVisualizationExtension::FRenderer>();
 		return Renderer && Renderer->ShouldRecordBounds();
 	}
 
 	FBoundsRecords* GetBoundsRecords(FSceneRenderer& SceneRenderer, const FViewInfo& View)
 	{
-		FPrimitiveOcclusionVisualizationExtension::FRenderer* Renderer = SceneRenderer.GetSceneExtensionsRenderers().GetRendererPtr<FPrimitiveOcclusionVisualizationExtension::FRenderer>();
+		FPrimitiveOcclusionVisualizationExtension::FRenderer* Renderer = SceneRenderer.GetSceneExtensionRendererPtr<FPrimitiveOcclusionVisualizationExtension::FRenderer>();
 		return Renderer ? Renderer->GetBoundsRecords(View) : nullptr;
 	}
 
@@ -482,7 +482,7 @@ namespace UE::Renderer::PrimitiveOcclusion
 			return nullptr;
 		}
 
-		const FPrimitiveOcclusionVisualizationExtension::FRenderer* Renderer = SceneRenderer.GetSceneExtensionsRenderers().GetRendererPtr<FPrimitiveOcclusionVisualizationExtension::FRenderer>();
+		const FPrimitiveOcclusionVisualizationExtension::FRenderer* Renderer = SceneRenderer.GetSceneExtensionRendererPtr<FPrimitiveOcclusionVisualizationExtension::FRenderer>();
 		return Renderer ? Renderer->GetOverlayElementDrawer(ViewIndex) : nullptr;
 	}
 }

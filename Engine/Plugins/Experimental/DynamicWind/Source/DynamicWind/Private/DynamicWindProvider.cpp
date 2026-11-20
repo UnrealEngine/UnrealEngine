@@ -4020,7 +4020,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		// then per-instance OBB test indirect-dispatched over surviving chunks.
 		FSceneRendererBase* SceneRenderer = FSceneRendererBase::GetActiveInstance(GraphBuilder);
 		FSceneCullingRenderer* SceneCullingRenderer = SceneRenderer
-			? SceneRenderer->GetSceneExtensionsRenderers().GetRendererPtr<FSceneCullingRenderer>()
+			? SceneRenderer->GetSceneExtensionRendererPtr<FSceneCullingRenderer>()
 			: nullptr;
 		
 		FRDGBufferRef CullVolumesRDG = CreateStructuredBuffer(GraphBuilder,

@@ -1557,7 +1557,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	// Query for the bounds of the first person geometry visible in this view. The extension may not be enabled in certain cases (e.g. "Allow Static Lighting" is enabled).
 	// Passing zero-sized bounds is valid and implies that there are no first person relevant primitives in the view.
 	FBoxSphereBounds FirstPersonWorldSpaceRepresentationBounds = FBoxSphereBounds(ForceInit);
-	if (const FFirstPersonSceneExtensionRenderer* FPRenderer = GetSceneExtensionsRenderers().GetRendererPtr<FFirstPersonSceneExtensionRenderer>())
+	if (const FFirstPersonSceneExtensionRenderer* FPRenderer = GetSceneExtensionRendererPtr<FFirstPersonSceneExtensionRenderer>())
 	{
 		FirstPersonWorldSpaceRepresentationBounds = FPRenderer->GetFirstPersonViewBounds(View).WorldSpaceRepresentationBounds;
 	}

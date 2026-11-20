@@ -5144,7 +5144,7 @@ void FSceneRenderer::SetupMeshPass(FViewInfo& View, FExclusiveDepthStencil::Type
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSceneRenderer::SetupMeshPass);
 
 	const EShadingPath ShadingPath = GetFeatureLevelShadingPath(Scene->GetFeatureLevel());
-	FSceneCullingRenderer* SceneCullingRenderer = GetSceneExtensionsRenderers().GetRendererPtr<FSceneCullingRenderer>();
+	FSceneCullingRenderer* SceneCullingRenderer = GetSceneExtensionRendererPtr<FSceneCullingRenderer>();
 
 	for (int32 PassIndex = 0; PassIndex < EMeshPass::Num; PassIndex++)
 	{
@@ -5307,7 +5307,7 @@ TRDGUniformBufferRef<FSceneUniformParameters> GetSceneUniformBufferRef(FRDGBuild
 UE::Renderer::Private::IShadowInvalidatingInstances *FSceneRenderer::GetShadowInvalidatingInstancesInterface(const FSceneView *SceneView)
 {
 	checkf(IsInRenderingThread(), TEXT("Accessing the ShadowInvalidatingInstancesInterface should only be allowed from the rendering thread!"));
-	if (FShadowSceneRenderer* ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRendererPtr<FShadowSceneRenderer>())
+	if (FShadowSceneRenderer* ShadowSceneRenderer = GetSceneExtensionRendererPtr<FShadowSceneRenderer>())
 	{
 		return ShadowSceneRenderer->GetInvalidatingInstancesInterface(SceneView);
 	}

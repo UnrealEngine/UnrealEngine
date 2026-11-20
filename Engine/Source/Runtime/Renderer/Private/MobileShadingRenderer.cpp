@@ -639,7 +639,7 @@ void FMobileSceneRenderer::SetupMobileBasePassAfterShadowInit(FExclusiveDepthSte
 			Pass.SetDumpInstancingStats(GetMeshPassName(EMeshPass::BasePass));
 		}
 
-		FSceneCullingRenderer* SceneCullingRenderer = GetSceneExtensionsRenderers().GetRendererPtr<FSceneCullingRenderer>();
+		FSceneCullingRenderer* SceneCullingRenderer = GetSceneExtensionRendererPtr<FSceneCullingRenderer>();
 		FSceneCullingRendererHierarchicalCullingQuery* HierarchicalCullingQuery = SceneCullingRenderer ? SceneCullingRenderer->GetPrimaryViewHierarchicalCullingQuery(View.SceneRendererPrimaryViewId) : nullptr;
 		Pass.DispatchPassSetup(
 			Scene,

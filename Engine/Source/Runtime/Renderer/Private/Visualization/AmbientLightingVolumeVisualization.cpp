@@ -391,7 +391,7 @@ namespace UE::Renderer::AmbientLightingVolume
 	TBitArray<>* GetSubmittedMaskForVisualization(FRDGBuilder& GraphBuilder, int32 ViewIndex)
 	{
 		FSceneRendererBase* SceneRenderer = FSceneRendererBase::GetActiveInstance(GraphBuilder);
-		FAmbientLightingVolumeVisualizationRenderer* Renderer = SceneRenderer ? SceneRenderer->GetSceneExtensionsRenderers().GetRendererPtr<FAmbientLightingVolumeVisualizationRenderer>() : nullptr;
+		FAmbientLightingVolumeVisualizationRenderer* Renderer = SceneRenderer ? SceneRenderer->GetSceneExtensionRendererPtr<FAmbientLightingVolumeVisualizationRenderer>() : nullptr;
 		return Renderer ? &Renderer->GetSubmittedMask(ViewIndex) : nullptr;
 	}
 }

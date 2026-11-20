@@ -231,7 +231,7 @@ bool ShouldRenderFirstPersonSelfShadowForLight(const FSceneRendererBase& SceneRe
 	const bool bLightCastsSelfShadow = LightCastsFirstPersonSelfShadow(LightSceneInfo);
 	if (bSelfShadowSupported && bLightCastsSelfShadow)
 	{
-		const FFirstPersonSceneExtensionRenderer* FPRenderer = SceneRenderer.GetSceneExtensionsRenderers().GetRendererPtr<FFirstPersonSceneExtensionRenderer>();
+		const FFirstPersonSceneExtensionRenderer* FPRenderer = SceneRenderer.GetSceneExtensionRendererPtr<FFirstPersonSceneExtensionRenderer>();
 		if (ensure(FPRenderer))
 		{
 			// Return true if any view is relevant, not only if all views are relevant. We can filter out individual views later.
@@ -308,7 +308,7 @@ void RenderFirstPersonSelfShadow(FRDGBuilder& GraphBuilder, const FSceneRenderer
 	check(ScreenShadowMaskTexture);
 	check(LightCastsFirstPersonSelfShadow(LightSceneInfo));
 
-	const FFirstPersonSceneExtensionRenderer* FPRenderer = SceneRenderer.GetSceneExtensionsRenderers().GetRendererPtr<FFirstPersonSceneExtensionRenderer>();
+	const FFirstPersonSceneExtensionRenderer* FPRenderer = SceneRenderer.GetSceneExtensionRendererPtr<FFirstPersonSceneExtensionRenderer>();
 	if (!ensure(FPRenderer))
 	{
 		return;

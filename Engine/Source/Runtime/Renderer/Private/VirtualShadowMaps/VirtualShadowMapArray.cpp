@@ -2815,7 +2815,7 @@ void FVirtualShadowMapArray::BeginMarkPages(
 
 	const FMinimalSceneTextures& SceneTextures = SceneRenderer.GetActiveSceneTextures();
 	const TConstArrayView<FViewInfo>& Views = SceneRenderer.Views;
-	const FShadowSceneRenderer& ShadowSceneRenderer = SceneRenderer.GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
+	const FShadowSceneRenderer& ShadowSceneRenderer = SceneRenderer.GetSceneExtensionRenderer<FShadowSceneRenderer>();
 
 	check(Views.Num() > 0);
 

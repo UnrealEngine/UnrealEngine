@@ -1674,7 +1674,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 						TiledVSMProjection.TileSize = TiledScreenSpaceReflection.TileSize;
 					}
 
-					GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>().RenderVirtualShadowMapProjection(
+					GetSceneExtensionRenderer<FShadowSceneRenderer>().RenderVirtualShadowMapProjection(
 						GraphBuilder,
 						SceneTextures,
 						SceneLightId,

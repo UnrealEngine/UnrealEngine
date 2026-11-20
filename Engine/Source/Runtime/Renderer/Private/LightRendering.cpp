@@ -1960,7 +1960,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 		}
 
 		// The shadow scene renderer is not optional in the deferred renderer
-		FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
+		FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionRenderer<FShadowSceneRenderer>();
 		FHairStrandsSceneRenderer& HairStrandsRenderer = GetSceneExtensionRenderer<FHairStrandsSceneRenderer>();
 
 		if(ViewFamily.EngineShowFlags.DirectLighting)

@@ -2310,7 +2310,7 @@ FComputeAndMarkRelevance::FComputeAndMarkRelevance(FVisibilityTaskData& InTaskDa
 	, bLaunchOnAddPrimitive(TaskData.TaskConfig.Schedule == EVisibilityTaskSchedule::Parallel)
 	, bFinished(!bLaunchOnAddPrimitive)
 {
-	if (FSceneCullingRenderer* SceneCullingRenderer = TaskData.SceneRenderer.GetSceneExtensionsRenderers().GetRendererPtr<FSceneCullingRenderer>())
+	if (FSceneCullingRenderer* SceneCullingRenderer = TaskData.SceneRenderer.GetSceneExtensionRendererPtr<FSceneCullingRenderer>())
 	{
 		SceneCullingQuery = SceneCullingRenderer->GetPrimaryViewHierarchicalCullingQuery(View.SceneRendererPrimaryViewId);
 	}
@@ -4202,7 +4202,7 @@ void FVisibilityViewPacket::BeginInitVisibility()
 		TRACE_CPUPROFILER_EVENT_SCOPE(HLODInit);
 
 		// Update HLOD transition/visibility states to allow use during distance culling
-		FLODHierarchySceneExtensionRenderer& LODHierarchy = TaskData.SceneRenderer.GetSceneExtensionsRenderers().GetRenderer<FLODHierarchySceneExtensionRenderer>();
+		FLODHierarchySceneExtensionRenderer& LODHierarchy = TaskData.SceneRenderer.GetSceneExtensionRenderer<FLODHierarchySceneExtensionRenderer>();
 
 		if (LODHierarchy.IsActive())
 		{

@@ -2256,7 +2256,7 @@ TSharedPtr<FMegaLightsFrameTemporaries> FMegaLightsSceneRenderer::CreateMegaLigh
 
 	TSharedPtr<FMegaLightsFrameTemporaries> MegaLightsFrameTemporaries(new FMegaLightsFrameTemporaries);
 
-	FShadowSceneRenderer& ShadowSceneRenderer = GetSceneRenderer().GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
+	FShadowSceneRenderer& ShadowSceneRenderer = GetSceneRenderer().GetSceneExtensionRenderer<FShadowSceneRenderer>();
 	const bool bUseVSM = ShadowSceneRenderer.AreAnyLightsUsingMegaLightsVSM();
 
 	FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
@@ -2440,7 +2440,7 @@ void FMegaLightsSceneRenderer::RenderMegaLights(
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, MegaLights, "MegaLights");
 
-	const FFirstPersonSceneExtensionRenderer* FirstPersonRenderer = GetSceneRenderer().GetSceneExtensionsRenderers().GetRendererPtr<FFirstPersonSceneExtensionRenderer>();
+	const FFirstPersonSceneExtensionRenderer* FirstPersonRenderer = GetSceneRenderer().GetSceneExtensionRendererPtr<FFirstPersonSceneExtensionRenderer>();
 	for (int32 ViewIndex = 0; ViewIndex < MegaLightsFrameTemporaries->ViewContexts.Num(); ++ViewIndex)
 	{
 		FViewInfo& View = Views[ViewIndex];
@@ -2504,7 +2504,7 @@ void FMegaLightsSceneRenderer::RenderMegaLightsFrontLayerTranslucency(
 		FRDGTextureDesc::Create2D(ViewFamily->SceneTexturesConfig.Extent, MegaLights::GetLightingDataFormat(), FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 		TEXT("MegaLights.FrontLayerTranslucency"));
 
-	const FFirstPersonSceneExtensionRenderer* FirstPersonRenderer = GetSceneRenderer().GetSceneExtensionsRenderers().GetRendererPtr<FFirstPersonSceneExtensionRenderer>();
+	const FFirstPersonSceneExtensionRenderer* FirstPersonRenderer = GetSceneRenderer().GetSceneExtensionRendererPtr<FFirstPersonSceneExtensionRenderer>();
 	for (int32 ViewIndex = 0; ViewIndex < MegaLightsFrameTemporaries->ViewContexts.Num(); ++ViewIndex)
 	{
 		FViewInfo& View = Views[ViewIndex];

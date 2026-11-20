@@ -1621,7 +1621,7 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 				// TODO: there's really no need for a separate query, it also doesn't really do anything anymore for the broad cases, just grabs all the chunks.
 				TArray<FConvexVolume> ViewsToRenderCullingVolumesHZB;
 				ViewsToRenderCullingVolumesHZB.Add(View.ViewFrustum);
-				FSceneInstanceCullingQuery* SceneInstanceCullQueryHZB = GetSceneExtensionsRenderers().GetRenderer<FSceneCullingRenderer>().CullInstances(GraphBuilder, ViewsToRenderCullingVolumesHZB);
+				FSceneInstanceCullingQuery* SceneInstanceCullQueryHZB = GetSceneExtensionRenderer<FSceneCullingRenderer>().CullInstances(GraphBuilder, ViewsToRenderCullingVolumesHZB);
 
 				TUniquePtr< Nanite::IRenderer > NaniteHLODRenderer = Nanite::IRenderer::Create(
 					GraphBuilder,
@@ -1686,7 +1686,7 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 					HZBToUse
 				);
 
-				FSceneInstanceCullingQuery* SceneInstanceCullQuery = GetSceneExtensionsRenderers().GetRenderer<FSceneCullingRenderer>().CullInstances(GraphBuilder, ViewsToRenderCullingVolumes);
+				FSceneInstanceCullingQuery* SceneInstanceCullQuery = GetSceneExtensionRenderer<FSceneCullingRenderer>().CullInstances(GraphBuilder, ViewsToRenderCullingVolumes);
 				NaniteRenderer->DrawGeometry(
 					NaniteMaterials.GetRasterPipelines(ENaniteMeshPass::BasePass),
 					RasterResults.VisibilityQuery,
@@ -1863,7 +1863,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		});
 	}
 
-	FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
+	FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionRenderer<FShadowSceneRenderer>();
 	{
 		// 1. Update global distance field view origin
 		// This needs to be done prior to start Lumen scene lighting to ensure GlobalDistanceFieldData->CameraVelocityOffset is updated
@@ -2139,7 +2139,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	}
 
 
-	if (FSceneCullingRenderer* SceneCullingRenderer = GetSceneExtensionsRenderers().GetRendererPtr<FSceneCullingRenderer>())
+	if (FSceneCullingRenderer* SceneCullingRenderer = GetSceneExtensionRendererPtr<FSceneCullingRenderer>())
 	{
 		SceneCullingRenderer->DebugRender(GraphBuilder);
 	}

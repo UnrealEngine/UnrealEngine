@@ -3328,7 +3328,7 @@ FCullingVolume FProjectedShadowInfo::GetCullingVolume() const
 
 void FProjectedShadowInfo::SetupCullingQuery(FSceneRenderer& SceneRenderer)
 {
-	if (FSceneCullingRenderer* SceneCullingRenderer = SceneRenderer.GetSceneExtensionsRenderers().GetRendererPtr<FSceneCullingRenderer>())
+	if (FSceneCullingRenderer* SceneCullingRenderer = SceneRenderer.GetSceneExtensionRendererPtr<FSceneCullingRenderer>())
 	{
 		if (SceneCullingRenderer->UseHierarchicalCPUCulling())
 		{
@@ -5280,7 +5280,7 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 							0, // no border
 							SelectedViewIndex
 						);
-						FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
+						FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionRenderer<FShadowSceneRenderer>();
 
 						TSharedPtr<FVirtualShadowMapPerLightCacheEntry> VirtualSmPerLightCacheEntry = ShadowSceneRenderer.AddLocalLightShadow(ProjectedShadowInitializer, ProjectedShadowInfo, LightSceneInfo, MaxScreenRadius);
 
@@ -6371,7 +6371,7 @@ void FSceneRenderer::BeginGatherShadowPrimitives(FDynamicShadowsTaskData* TaskDa
 		ShadowSetupPrerequisites.AddPrerequisites(VisibilityTaskData->GetLightVisibilityTask());
 	}
 
-	if (FShadowSceneRenderer* ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRendererPtr<FShadowSceneRenderer>())
+	if (FShadowSceneRenderer* ShadowSceneRenderer = GetSceneExtensionRendererPtr<FShadowSceneRenderer>())
 	{
 		ShadowSetupPrerequisites.AddPrerequisites(ShadowSceneRenderer->GetRendererSetupTask());
 	}
@@ -6882,7 +6882,7 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 			{
 				if (ensure(VirtualShadowMapArray.IsEnabled()))
 				{
-					FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
+					FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionRenderer<FShadowSceneRenderer>();
 					ShadowSceneRenderer.AddDirectionalLightShadow(LightSceneInfo, View, MaxNonFarCascadeDistance, ShadowInfosThatNeedCulling);
 				}
 			}
@@ -7409,7 +7409,7 @@ void FSceneRenderer::CreateDynamicShadows(FDynamicShadowsTaskData& TaskData)
 	TRACE_CPUPROFILER_EVENT_SCOPE(CreateDynamicShadows);
 
 	// Before any cache mode decision: HLOD transitions recorded during visibility invalidate the cached shadow maps they affect.
-	GetSceneExtensionsRenderers().GetRenderer<FLODHierarchySceneExtensionRenderer>().FlushCachedShadowMaps();
+	GetSceneExtensionRenderer<FLODHierarchySceneExtensionRenderer>().FlushCachedShadowMaps();
 
 	const bool bMobile = FeatureLevel < ERHIFeatureLevel::SM5;
 	const bool bHairStrands = Scene->GetExtension<FHairStrandsSceneExtension>().HasInstances();
@@ -7665,7 +7665,7 @@ void FSceneRenderer::CreateDynamicShadows(FDynamicShadowsTaskData& TaskData)
 	// Clear old preshadows and attempt to add new ones to the cache
 	UpdatePreshadowCache();
 
-	if (FShadowSceneRenderer* ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRendererPtr<FShadowSceneRenderer>())
+	if (FShadowSceneRenderer* ShadowSceneRenderer = GetSceneExtensionRendererPtr<FShadowSceneRenderer>())
 	{
 		ShadowSceneRenderer->PostInitDynamicShadowsSetup();
 	}
@@ -7979,7 +7979,7 @@ void FSceneRenderer::FinishInitDynamicShadows(FRDGBuilder& GraphBuilder, FDynami
 
 	FinishGatherShadowPrimitives(TaskData);
 
-	if (FShadowSceneRenderer* ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRendererPtr<FShadowSceneRenderer>())
+	if (FShadowSceneRenderer* ShadowSceneRenderer = GetSceneExtensionRendererPtr<FShadowSceneRenderer>())
 	{
 		ShadowSceneRenderer->DispatchVirtualShadowMapViewAndCullingSetup(GraphBuilder, SortedShadowsForShadowDepthPass.VirtualShadowMapShadows);
 		ShadowSceneRenderer->PostSetupDebugRender();
