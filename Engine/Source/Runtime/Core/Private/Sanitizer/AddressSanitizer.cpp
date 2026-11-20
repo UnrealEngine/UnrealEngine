@@ -241,23 +241,29 @@ namespace UE::Sanitizer::AddressSanitizer {
 	// ------------------------------------------------------------------------------
 	// Heap block metadata.
 	//
-	// Inner block layout: [ left redzone >= 16 bytes | user data | right redzone ].
-	// The last 16 bytes of the left redzone are the header. The user pointer stays aligned because
-	// the left redzone is max(16, Alignment) and the inner block is allocated with that alignment.
+	// Inner block layout: [ left redzone >= 32 bytes | user data | right redzone ].
+	// The last 32 bytes of the left redzone are the header. The user pointer stays aligned because
+	// the left redzone is max(32, Alignment) and the inner block is allocated with that alignment.
 	// ------------------------------------------------------------------------------
 
 	struct FASanBlockHeader
 	{
+		// Magic and FreeStackId share the first 64-bit word so a free publishes both with one CAS.
 		uint32 Magic;
-		uint32 LeftRedzoneSize;
+		uint32 FreeStackId;
 		uint64 RequestedSize;
+		uint32 LeftRedzoneSize;
+		uint32 AllocStackId;
+		uint32 AllocThreadId;
+		uint32 FreeThreadId;
 	};
-	static_assert(sizeof(FASanBlockHeader) == 16, "The block header must fit the minimum left redzone");
+	static_assert(sizeof(FASanBlockHeader) == 32, "The block header must fit the minimum left redzone");
+	static_assert(offsetof(FASanBlockHeader, Magic) == 0 && offsetof(FASanBlockHeader, FreeStackId) == 4, "Magic and FreeStackId must form the first 64-bit word");
 
 	static constexpr uint32 BlockMagicAllocated = 0xA5A110C5u;
 	static constexpr uint32 BlockMagicFreed = 0xA5F6EED1u;
 	static constexpr uint64 RightRedzoneBytes = 16;
-	static constexpr uint32 MinLeftRedzoneBytes = 16;
+	static constexpr uint32 MinLeftRedzoneBytes = 32;
 	static constexpr uint32 MaxLeftRedzoneBytes = 1u << 20;
 
 	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES uint64 GetBlockSpan(uint32 LeftRedzoneSize, uint64 RequestedSize)
@@ -270,25 +276,25 @@ namespace UE::Sanitizer::AddressSanitizer {
 	// Allocations that predate the proxy install have untouched shadow and classify as foreign.
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES static FASanBlockHeader* TryGetBlockHeader(UPTRINT UserAddress)
 	{
-		// Our user pointers are always at least 16-aligned (the left redzone is a power of two >= 16).
-		if (ShadowMemorySize == 0 || UserAddress < MinLeftRedzoneBytes || (UserAddress & 15) != 0)
+		// Our user pointers are always at least 32-aligned (the left redzone is a power of two >= 32).
+		if (ShadowMemorySize == 0 || UserAddress < MinLeftRedzoneBytes || (UserAddress & 31) != 0)
 		{
 			return nullptr;
 		}
 
 		UPTRINT HeaderGranule = (UserAddress - sizeof(FASanBlockHeader)) >> 3;
-		if (HeaderGranule + 1 >= ShadowMemorySize)
+		if (HeaderGranule + 3 >= ShadowMemorySize)
 		{
 			return nullptr;
 		}
 
 		const int8* Shadow = (const int8*)(ShadowMemoryBase + HeaderGranule);
-		if (Shadow[0] != ShadowHeapRedzone || Shadow[1] != ShadowHeapRedzone)
+		if (Shadow[0] != ShadowHeapRedzone || Shadow[1] != ShadowHeapRedzone || Shadow[2] != ShadowHeapRedzone || Shadow[3] != ShadowHeapRedzone)
 		{
 			return nullptr;
 		}
 
-		// The two granules before the pointer are redzone, so reading them as a header is safe.
+		// The four granules before the pointer are redzone, so reading them as a header is safe.
 		// The magic plus the left redzone sanity checks make a stray match astronomically unlikely.
 		FASanBlockHeader* Header = (FASanBlockHeader*)(UserAddress - sizeof(FASanBlockHeader));
 		if (Header->Magic != BlockMagicAllocated && Header->Magic != BlockMagicFreed)
@@ -304,6 +310,178 @@ namespace UE::Sanitizer::AddressSanitizer {
 
 		return Header;
 	}
+
+	// ------------------------------------------------------------------------------
+	// Breadcrumb stack depot: hash-consed callstacks captured at alloc and free so reports can show
+	// where a block was allocated and freed. The block header stores the ids. Published stacks are
+	// never moved or freed, so the report path reads them without the lock.
+	// ------------------------------------------------------------------------------
+
+	// Captures allocation/free callstacks for error reports, disabled by -asannobreadcrumbs.
+	static bool bBreadcrumbs = true;
+
+	// Shadow call stack maintained by the FuncEntry/FuncExit hooks while breadcrumbs are on.
+	// Capturing a breadcrumb is then a copy of the innermost entries: no unwind tables, and only
+	// instrumented (user) frames appear since the allocator internals are instrumentation-disabled.
+	struct FShadowCallStack
+	{
+		static constexpr uint32 Capacity = 192;
+
+		// Total live call depth. Only the first Capacity frames are recorded, deeper calls just count.
+		uint32 Depth = 0;
+		void* Frames[Capacity];
+	};
+	static thread_local FShadowCallStack GShadowCallStack;
+
+	// Per-thread memo of the last captured stack, to skip the locked lookup when a thread captures
+	// the same stack repeatedly (the common allocation pattern).
+	static thread_local uint64 GLastBreadcrumbHash = 0;
+	static thread_local uint32 GLastBreadcrumbId = 0;
+
+	class FASanStackDepot
+	{
+	public:
+		// Capture depth: with the shadow call stack the capture is a copy, so this is purely a
+		// report-quality and depot-size knob.
+		static constexpr uint32 MaxFrames = 12;
+
+		// Captures the current callstack and returns its depot id, 0 if nothing was captured.
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES uint32 CaptureStack()
+		{
+			void* Frames[MaxFrames];
+			uint32 NumFrames = 0;
+
+			// Copy the innermost recorded frames, innermost first to match the depot layout.
+			// Past Capacity the innermost frames were only counted, so those stacks go to the OS walker
+			// below instead of passing off outer frames as the capture site.
+			const FShadowCallStack& ShadowStack = GShadowCallStack;
+			uint32 Recorded = (ShadowStack.Depth <= FShadowCallStack::Capacity) ? ShadowStack.Depth : 0;
+			while (NumFrames < MaxFrames && NumFrames < Recorded)
+			{
+				Frames[NumFrames] = ShadowStack.Frames[Recorded - 1 - NumFrames];
+				NumFrames++;
+			}
+
+			if (NumFrames == 0)
+			{
+				// No usable shadow frames (OS threads, early boot, stacks deeper than Capacity): use the OS walker.
+				NumFrames = Platform::CaptureStackBackTrace(0, MaxFrames, Frames);
+				if (NumFrames == 0)
+				{
+					return 0;
+				}
+			}
+
+			uint64 Hash = CityHash64((const char*)Frames, NumFrames * sizeof(void*));
+
+			// Fast path: the same thread just captured this stack, so reuse its id without the lock.
+			if (Hash == GLastBreadcrumbHash && GLastBreadcrumbId != 0)
+			{
+				return GLastBreadcrumbId;
+			}
+
+			{
+				CommonBase::TReadScopeLock<CommonBase::FRWSpinLock> ScopeLock(Lock);
+				if (const uint32* Id = HashToId.Find(Hash))
+				{
+					GLastBreadcrumbHash = Hash;
+					GLastBreadcrumbId = *Id;
+					return *Id;
+				}
+			}
+
+			CommonBase::TWriteScopeLock<CommonBase::FRWSpinLock> ScopeLock(Lock);
+			if (const uint32* Id = HashToId.Find(Hash))
+			{
+				GLastBreadcrumbHash = Hash;
+				GLastBreadcrumbId = *Id;
+				return *Id;
+			}
+
+			// Ids are 1-based so that 0 can mean "not recorded".
+			uint32 Id = NumStacks + 1;
+			uint32 ChunkIndex = NumStacks / StacksPerChunk;
+			if (ChunkIndex >= MaxChunks)
+			{
+				return 0;
+			}
+
+			if (Chunks[ChunkIndex] == nullptr)
+			{
+				Chunks[ChunkIndex] = (FStack*)TInstrumentationSafeBaseAllocator::Realloc(nullptr, StacksPerChunk * sizeof(FStack), 0);
+				if (Chunks[ChunkIndex] == nullptr)
+				{
+					// Out of memory: leave this stack unrecorded.
+					return 0;
+				}
+			}
+
+			FStack& Stack = Chunks[ChunkIndex][NumStacks % StacksPerChunk];
+			Stack.NumFrames = NumFrames;
+			FMemory::Memcpy(Stack.Frames, Frames, NumFrames * sizeof(void*));
+			HashToId.Add(Hash, Id);
+
+			// Publish last: GetStack rejects ids beyond NumStacks, so a stack is only readable once fully written.
+			NumStacks = Id;
+			GLastBreadcrumbHash = Hash;
+			GLastBreadcrumbId = Id;
+			return Id;
+		}
+
+		// Returns the recorded callstack in the outer-to-inner order FCallstackLocation expects.
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FCallstackLocation GetStack(uint32 Id)
+		{
+			if (Id == 0 || Id > NumStacks)
+			{
+				return FCallstackLocation();
+			}
+
+			const FStack& Stack = Chunks[(Id - 1) / StacksPerChunk][(Id - 1) % StacksPerChunk];
+			void* Reversed[MaxFrames];
+			for (uint32 Index = 0; Index < Stack.NumFrames; ++Index)
+			{
+				Reversed[Index] = Stack.Frames[Stack.NumFrames - 1 - Index];
+			}
+
+			return FCallstackLocation(Reversed, Stack.NumFrames);
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES void GetStats(uint64& OutStacks, uint64& OutBytes)
+		{
+			CommonBase::TReadScopeLock<CommonBase::FRWSpinLock> ScopeLock(Lock);
+			OutStacks = NumStacks;
+			uint64 NumChunks = ((uint64)NumStacks + StacksPerChunk - 1) / StacksPerChunk;
+			OutBytes = NumChunks * StacksPerChunk * sizeof(FStack) + HashToId.GetAllocatedSize();
+		}
+
+	private:
+		struct FStack
+		{
+			uint32 NumFrames;
+			void* Frames[MaxFrames];
+		};
+
+		static constexpr uint32 StacksPerChunk = 2048;
+		static constexpr uint32 MaxChunks = 8192;
+
+		CommonBase::FRWSpinLock Lock;
+		TSafeMap<uint64, uint32> HashToId;
+		FStack* Chunks[MaxChunks] = {};
+		volatile uint32 NumStacks = 0;
+	};
+
+	// Held in a union so the depot is never destructed: the allocator proxy outlives static destruction
+	// and keeps capturing stacks for frees made by destructors that run after this file's own.
+	union FASanStackDepotStorage
+	{
+		FASanStackDepot Depot;
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FASanStackDepotStorage() : Depot() {}
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES ~FASanStackDepotStorage() {}
+	};
+
+	static FASanStackDepotStorage GStackDepotStorage;
+	static FASanStackDepot& GStackDepot = GStackDepotStorage.Depot;
 
 	// ------------------------------------------------------------------------------
 	// Error reporting.
@@ -369,6 +547,31 @@ namespace UE::Sanitizer::AddressSanitizer {
 		}
 	}
 
+	// Logs where the block was allocated and, for freed blocks, where it was freed.
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES static void LogBlockBreadcrumbs(const FASanBlockHeader* Header)
+	{
+		if (Header->AllocStackId != 0)
+		{
+			UE_LOGF(LogAddressSanitizer, Error, "    block allocated by thread %u here:", Header->AllocThreadId);
+			LogSymbolizedBacktrace(GStackDepot.GetStack(Header->AllocStackId));
+		}
+
+		if (Header->Magic == BlockMagicFreed && Header->FreeStackId != 0)
+		{
+			if (Header->FreeThreadId != 0)
+			{
+				UE_LOGF(LogAddressSanitizer, Error, "    block freed by thread %u here:", Header->FreeThreadId);
+			}
+			else
+			{
+				// A racing free stores its thread id right after publishing the freed state.
+				UE_LOGF(LogAddressSanitizer, Error, "    block freed by another thread here:");
+			}
+
+			LogSymbolizedBacktrace(GStackDepot.GetStack(Header->FreeStackId));
+		}
+	}
+
 	// Best-effort identification of the heap block an address belongs to by walking the shadow.
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES static FASanBlockHeader* TryFindNearbyBlock(UPTRINT BadAddress, UPTRINT& OutUserAddress)
 	{
@@ -395,16 +598,50 @@ namespace UE::Sanitizer::AddressSanitizer {
 
 		if (ShadowValue == ShadowHeapRedzone)
 		{
-			// Could be a left or a right redzone. Walk right to the first non-redzone granule and check
-			// for a block header there (adjacent blocks resolve to the right-hand one).
+			// Could be the right redzone of the block on the left or the left redzone of the block on the
+			// right. Resolve both neighbors and attribute the hit to the redzone that owns the address.
+			UPTRINT RunEnd = Granule;
 			UPTRINT Steps = 0;
-			while (Steps++ < MaxScanGranules && Granule + 1 < ShadowMemorySize && *(int8*)(ShadowMemoryBase + Granule + 1) == ShadowHeapRedzone)
+			while (Steps++ < MaxScanGranules && RunEnd + 1 < ShadowMemorySize && *(int8*)(ShadowMemoryBase + RunEnd + 1) == ShadowHeapRedzone)
 			{
-				++Granule;
+				++RunEnd;
 			}
 
-			OutUserAddress = (Granule + 1) << 3;
-			return TryGetBlockHeader(OutUserAddress);
+			UPTRINT RunStart = Granule;
+			Steps = 0;
+			while (RunStart > 0 && Steps++ < MaxScanGranules && *(int8*)(ShadowMemoryBase + RunStart - 1) == ShadowHeapRedzone)
+			{
+				--RunStart;
+			}
+
+			// Left candidate: walk left over the preceding user range (live or freed) to its block start.
+			FASanBlockHeader* LeftHeader = nullptr;
+			UPTRINT LeftUserAddress = 0;
+			if (RunStart > 0)
+			{
+				UPTRINT Cursor = RunStart - 1;
+				int8 Interior = *(int8*)(ShadowMemoryBase + Cursor) == ShadowHeapFreed ? ShadowHeapFreed : (int8)0;
+				Steps = 0;
+				while (Cursor > 0 && Steps++ < MaxScanGranules && *(int8*)(ShadowMemoryBase + Cursor - 1) == Interior)
+				{
+					--Cursor;
+				}
+
+				LeftUserAddress = Cursor << 3;
+				LeftHeader = TryGetBlockHeader(LeftUserAddress);
+			}
+
+			// The left block owns the first RightRedzoneBytes of the run, the rest belongs to the right
+			// block. With no valid right block any hit in the run is an overflow off the left block.
+			FASanBlockHeader* RightHeader = TryGetBlockHeader((RunEnd + 1) << 3);
+			if (LeftHeader && (!RightHeader || BadAddress < LeftUserAddress + Platform::Align(LeftHeader->RequestedSize, 8) + RightRedzoneBytes))
+			{
+				OutUserAddress = LeftUserAddress;
+				return LeftHeader;
+			}
+
+			OutUserAddress = (RunEnd + 1) << 3;
+			return RightHeader;
 		}
 
 		if (ShadowValue > 0)
@@ -450,12 +687,22 @@ namespace UE::Sanitizer::AddressSanitizer {
 				ShadowValue > 0 ? "heap-buffer-overflow" :
 				"bad-access";
 
+			// Resolve the block and copy its header before logging anything: the log path frees through
+			// the proxy, which can evict the block from the quarantine and release its header.
+			UPTRINT UserAddress = 0;
+			FASanBlockHeader HeaderCopy = {};
+			const FASanBlockHeader* Header = TryFindNearbyBlock(BadAddress, UserAddress);
+			if (Header)
+			{
+				HeaderCopy = *Header;
+				Header = &HeaderCopy;
+			}
+
 			UE_LOGF(LogAddressSanitizer, Error,
 				"====== AddressSanitizer: %hs on %hs of size %llu at %p (first bad byte %p, shadow 0x%02x) ======",
 				Kind, bIsWrite ? "write" : "read", (unsigned long long)AccessSize, (void*)AccessAddress, (void*)BadAddress, (uint8)ShadowValue);
 
-			UPTRINT UserAddress = 0;
-			if (FASanBlockHeader* Header = TryFindNearbyBlock(BadAddress, UserAddress))
+			if (Header)
 			{
 				int64 Offset = (int64)(BadAddress - UserAddress);
 				const char* Where = NULL;
@@ -484,6 +731,11 @@ namespace UE::Sanitizer::AddressSanitizer {
 
 			LogSymbolizedBacktrace(Callstack);
 
+			if (Header)
+			{
+				LogBlockBreadcrumbs(Header);
+			}
+
 			BreakIntoDebuggerIfRequested();
 
 			if (bFatalReports)
@@ -510,11 +762,16 @@ namespace UE::Sanitizer::AddressSanitizer {
 		FCallstackLocation Callstack = CaptureReportCallstack();
 		if (ShouldLogSite(Callstack))
 		{
+			// Report from a copy for the same reason as ReportBadAccess: logging can evict the block.
+			const FASanBlockHeader HeaderCopy = *Header;
+
 			UE_LOGF(LogAddressSanitizer, Error,
 				"====== AddressSanitizer: %hs on %p (%llu-byte block already freed) ======",
-				Operation, (void*)UserAddress, (unsigned long long)Header->RequestedSize);
+				Operation, (void*)UserAddress, (unsigned long long)HeaderCopy.RequestedSize);
 
 			LogSymbolizedBacktrace(Callstack);
+
+			LogBlockBreadcrumbs(&HeaderCopy);
 
 			BreakIntoDebuggerIfRequested();
 
@@ -626,14 +883,26 @@ extern "C" {
 		CheckAccessFast((UPTRINT)Address, sizeof(void*), true);
 	}
 
-	// Never activated: this backend has no use for per-function tracking, so these thunks are
-	// permanently RET-bypassed. They exist only so the prepare path has an address to stage.
-	INSTRUMENTATION_ASAN_FUNCTION_PREFIX void __ASan__Instrument_FuncEntry(void* ReturnAddress)
+	// Maintain the per-thread shadow call stack for breadcrumbs. Hooked only when breadcrumbs are on,
+	// otherwise these stay RET-bypassed. Depth counts past Capacity so deep stacks stay balanced.
+	INSTRUMENTATION_ASAN_FUNCTION_PREFIX __attribute__((hot)) void __ASan__Instrument_FuncEntry(void* ReturnAddress)
 	{
+		FShadowCallStack& Stack = GShadowCallStack;
+		if (Stack.Depth < FShadowCallStack::Capacity)
+		{
+			Stack.Frames[Stack.Depth] = ReturnAddress;
+		}
+
+		Stack.Depth++;
 	}
 
-	INSTRUMENTATION_ASAN_FUNCTION_PREFIX void __ASan__Instrument_FuncExit()
+	INSTRUMENTATION_ASAN_FUNCTION_PREFIX __attribute__((hot)) void __ASan__Instrument_FuncExit()
 	{
+		FShadowCallStack& Stack = GShadowCallStack;
+		if (Stack.Depth > 0)
+		{
+			Stack.Depth--;
+		}
 	}
 
 #define ASAN_CHECK_ATOMIC(Atomic, Type, bIsWrite) \
@@ -1000,6 +1269,10 @@ private:
 			Header->Magic = BlockMagicAllocated;
 			Header->LeftRedzoneSize = LeftRedzoneSize;
 			Header->RequestedSize = Size;
+			Header->AllocStackId = bBreadcrumbs ? GStackDepot.CaptureStack() : 0;
+			Header->FreeStackId = 0;
+			Header->AllocThreadId = Platform::GetCurrentThreadId();
+			Header->FreeThreadId = 0;
 
 			PoisonNewBlock((UPTRINT)Block, LeftRedzoneSize, Size);
 		}
@@ -1066,12 +1339,20 @@ private:
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void FreeOurBlock(void* User, FASanBlockHeader* Header)
 	{
-		// Arm the freed state exactly once: losing this CAS means a concurrent double-free.
-		if (FPlatformAtomics::InterlockedCompareExchange((volatile int32*)&Header->Magic, (int32)BlockMagicFreed, (int32)BlockMagicAllocated) != (int32)BlockMagicAllocated)
+		// Captured ahead of the CAS so the free site is published together with the freed state.
+		uint32 FreeStackId = bBreadcrumbs ? GStackDepot.CaptureStack() : 0;
+
+		// Arm the freed state exactly once: losing this CAS means a concurrent double-free. Magic and
+		// FreeStackId are swapped as one word so a racing double-free report always finds the free site.
+		const int64 AllocatedWord = (int64)BlockMagicAllocated;
+		const int64 FreedWord = (int64)((uint64)BlockMagicFreed | ((uint64)FreeStackId << 32));
+		if (FPlatformAtomics::InterlockedCompareExchange((volatile int64*)Header, FreedWord, AllocatedWord) != AllocatedWord)
 		{
 			ReportBadFree((UPTRINT)User, Header, "double-free");
 			return;
 		}
+
+		Header->FreeThreadId = Platform::GetCurrentThreadId();
 
 		uint32 LeftRedzoneSize = Header->LeftRedzoneSize;
 		uint64 RequestedSize = Header->RequestedSize;
@@ -1165,7 +1446,11 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES static void InstallMallocProxy(uint64 Quaran
 static TArray<TPair<void*, void*>> HotpatchInstrumentationFunctions;
 // Hottest no-op thunks: RET-bypassed when checks are inactive.
 static TArray<TPair<void*, void*>> HotpatchInstrumentationFunctionsFast;
-// FuncEntry/FuncExit: prepared with the RET bypass and never activated (no per-function tracking needed).
+// FuncEntry/FuncExit when breadcrumbs are on: hooked from Initialize to Shutdown whatever the checks
+// toggle says. The proxy captures stacks while checks are off, and a shadow call stack that missed
+// entries or exits no longer matches the real one.
+static TArray<TPair<void*, void*>> BreadcrumbFunctions;
+// FuncEntry/FuncExit when breadcrumbs are off: prepared with the RET bypass and never activated.
 static TArray<TPair<void*, void*>> PermanentlyBypassedFunctions;
 
 INSTRUMENTATION_FUNCTION_ATTRIBUTES static void PopulateHotPatchFunctions()
@@ -1175,8 +1460,17 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES static void PopulateHotPatchFunctions()
 		return;
 	}
 
-	PermanentlyBypassedFunctions.Emplace(__Thunk__Instrument_FuncEntry, __ASan__Instrument_FuncEntry);
-	PermanentlyBypassedFunctions.Emplace(__Thunk__Instrument_FuncExit, __ASan__Instrument_FuncExit);
+	if (bBreadcrumbs)
+	{
+		// The shadow call stack needs every instrumented function entry and exit.
+		BreadcrumbFunctions.Emplace(__Thunk__Instrument_FuncEntry, __ASan__Instrument_FuncEntry);
+		BreadcrumbFunctions.Emplace(__Thunk__Instrument_FuncExit, __ASan__Instrument_FuncExit);
+	}
+	else
+	{
+		PermanentlyBypassedFunctions.Emplace(__Thunk__Instrument_FuncEntry, __ASan__Instrument_FuncEntry);
+		PermanentlyBypassedFunctions.Emplace(__Thunk__Instrument_FuncExit, __ASan__Instrument_FuncExit);
+	}
 
 	HotpatchInstrumentationFunctionsFast.Emplace(__Thunk__Instrument_Store, __ASan__Instrument_Store);
 	HotpatchInstrumentationFunctionsFast.Emplace(__Thunk__Instrument_Load, __ASan__Instrument_Load);
@@ -1238,6 +1532,11 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES static void PrepareHotPatchFunctions()
 		Platform::PrepareTrampoline(ThunkFn, DetouredFn, true /* bUseRETBypass */);
 	}
 
+	for (const auto [ThunkFn, DetouredFn] : BreadcrumbFunctions)
+	{
+		Platform::PrepareTrampoline(ThunkFn, DetouredFn, true /* bUseRETBypass */);
+	}
+
 	// Preparing with the RET bypass immediately places RETs at the thunk entry.
 	// Since these are never activated, this is their permanent state.
 	for (const auto [ThunkFn, DetouredFn] : PermanentlyBypassedFunctions)
@@ -1256,6 +1555,11 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES static void CleanupHotPatchFunctions()
 	}
 
 	for (const auto [ThunkFn, DetouredFn] : HotpatchInstrumentationFunctionsFast)
+	{
+		Platform::CleanupTrampoline(ThunkFn);
+	}
+
+	for (const auto [ThunkFn, DetouredFn] : BreadcrumbFunctions)
 	{
 		Platform::CleanupTrampoline(ThunkFn);
 	}
@@ -1298,6 +1602,26 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES static void UnhookInstrumentation()
 	Platform::FlushInstructionCache();
 }
 
+INSTRUMENTATION_FUNCTION_ATTRIBUTES static void HookBreadcrumbs()
+{
+	for (const auto [ThunkFn, DetouredFn] : BreadcrumbFunctions)
+	{
+		Platform::ActivateTrampoline(ThunkFn);
+	}
+
+	Platform::FlushInstructionCache();
+}
+
+INSTRUMENTATION_FUNCTION_ATTRIBUTES static void UnhookBreadcrumbs()
+{
+	for (const auto [ThunkFn, DetouredFn] : BreadcrumbFunctions)
+	{
+		Platform::DeactivateTrampoline(ThunkFn, true /* bUseRETBypass */);
+	}
+
+	Platform::FlushInstructionCache();
+}
+
 // ------------------------------------------------------------------------------
 // Public API.
 // ------------------------------------------------------------------------------
@@ -1311,11 +1635,17 @@ INSTRUMENTATION_ENTRYPOINT_ATTRIBUTES void DumpStats()
 		GMallocASan->GetQuarantineStats(QuarantineBytes, QuarantineBlocks);
 	}
 
+	uint64 BreadcrumbStacks = 0;
+	uint64 BreadcrumbBytes = 0;
+	GStackDepot.GetStats(BreadcrumbStacks, BreadcrumbBytes);
+
 	UE_LOGF(LogAddressSanitizer, Log,
-		"ASan stats: shadow committed=%llu KB, quarantine=%llu KB in %llu blocks, reported errors=%lld",
+		"ASan stats: shadow committed=%llu KB, quarantine=%llu KB in %llu blocks, breadcrumbs=%llu stacks in %llu KB, reported errors=%lld",
 		(unsigned long long)(Platform::GetShadowMemoryUsage() >> 10),
 		(unsigned long long)(QuarantineBytes >> 10),
 		(unsigned long long)QuarantineBlocks,
+		(unsigned long long)BreadcrumbStacks,
+		(unsigned long long)(BreadcrumbBytes >> 10),
 		(long long)ReportedErrorCount);
 }
 
@@ -1356,6 +1686,9 @@ INSTRUMENTATION_ENTRYPOINT_ATTRIBUTES bool Initialize()
 		return true;
 	}
 
+	// Parsed before the hotpatch tables are built: breadcrumbs decide whether FuncEntry/FuncExit hook.
+	bBreadcrumbs = !FParse::Param(Platform::GetCommandLine(), TEXT("asannobreadcrumbs"));
+
 	PopulateHotPatchFunctions();
 
 	PrepareHotPatchFunctions();
@@ -1383,8 +1716,11 @@ INSTRUMENTATION_ENTRYPOINT_ATTRIBUTES bool Initialize()
 	bRuntimeInitialized = true;
 
 	UE_LOGF(LogAddressSanitizer, Log,
-		"Address sanitizer backend initialized (shadow reserved=%llu GB, quarantine limit=%llu MB, reports are %hs)",
-		(unsigned long long)(ShadowMemorySize >> 30), (unsigned long long)QuarantineMB, bFatalReports ? "fatal" : "non-fatal");
+		"Address sanitizer backend initialized (shadow reserved=%llu GB, quarantine limit=%llu MB, reports are %hs, breadcrumbs %hs)",
+		(unsigned long long)(ShadowMemorySize >> 30), (unsigned long long)QuarantineMB, bFatalReports ? "fatal" : "non-fatal",
+		bBreadcrumbs ? "on" : "off");
+
+	HookBreadcrumbs();
 
 	ToggleAddressSanitizer(true);
 
@@ -1406,6 +1742,10 @@ INSTRUMENTATION_ENTRYPOINT_ATTRIBUTES bool Shutdown()
 			AddressSanitizerActive = 0;
 		}
 	}
+
+	// The shadow call stacks freeze once unhooked, so the proxy stops capturing from them.
+	bBreadcrumbs = false;
+	UnhookBreadcrumbs();
 
 	CleanupHotPatchFunctions();
 
@@ -1463,7 +1803,7 @@ FORCENOINLINE static void ASanTestCopy(void* Dst, const void* Src, SIZE_T Num) {
 
 static FAutoConsoleCommand GAsanSelfTestCommand(
 	TEXT("asan.SelfTest"),
-	TEXT("Trigger one heap-buffer-overflow, one use-after-free and one double-free on a scratch allocation to verify detection (reports are forced non-fatal for the test)"),
+	TEXT("Trigger heap-buffer-overflows on unaligned and 8-aligned block sizes, a use-after-free and a double-free on scratch allocations to verify detection (reports are forced non-fatal for the test)"),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args) INSTRUMENTATION_FUNCTION_ATTRIBUTES
 		{
 			using namespace UE::Sanitizer::AddressSanitizer;
@@ -1484,7 +1824,22 @@ static FAutoConsoleCommand GAsanSelfTestCommand(
 			uint8* Data = (uint8*)FMemory::Malloc(13);
 			uint8 ValidByte = ASanSelfTestReadByte(Data);            // in bounds: no report
 			uint8 OverflowByte = ASanSelfTestReadByte(Data + 13);    // one past the end: heap-buffer-overflow
+
+			// 8-aligned size: the first bad byte lands in the right redzone instead of a partial granule,
+			// exercising the left-block attribution of the redzone walk.
+			uint8* Aligned = (uint8*)FMemory::Malloc(16);
+			uint8 AlignedOverflowByte = ASanSelfTestReadByte(Aligned + 16);
+			FMemory::Free(Aligned);
+
+			// The breadcrumbs recorded for this block must point at this thread.
+			const FASanBlockHeader* Header = TryGetBlockHeader((UPTRINT)Data);
+			const bool bAllocBreadcrumbOk = Header && Header->AllocThreadId == Platform::GetCurrentThreadId()
+				&& (Header->AllocStackId != 0) == bBreadcrumbs && Header->FreeStackId == 0;
+
 			FMemory::Free(Data);
+			const bool bFreeBreadcrumbOk = Header && Header->Magic == BlockMagicFreed
+				&& Header->FreeThreadId == Platform::GetCurrentThreadId() && (Header->FreeStackId != 0) == bBreadcrumbs;
+
 			uint8 StaleByte = ASanSelfTestReadByte(Data);            // heap-use-after-free
 			FMemory::Free(Data);                                     // double-free
 
@@ -1493,8 +1848,9 @@ static FAutoConsoleCommand GAsanSelfTestCommand(
 			GAsanBreakOnError = SavedBreakOnError;
 
 			UE_LOGF(LogAddressSanitizer, Log,
-				"asan.SelfTest: raised %lld report(s), expected 3 (bytes read: %u %u %u)",
-				(long long)NumReports, ValidByte, OverflowByte, StaleByte);
+				"asan.SelfTest: raised %lld report(s), expected 4 (bytes read: %u %u %u %u), breadcrumbs %hs",
+				(long long)NumReports, ValidByte, OverflowByte, AlignedOverflowByte, StaleByte,
+				(bAllocBreadcrumbOk && bFreeBreadcrumbOk) ? "ok" : "BAD");
 		}));
 
 static FAutoConsoleCommand GAsanCheckTestCommand(

@@ -12,8 +12,10 @@
 // Consumes the same compiler instrumentation callbacks as the race detector but performs shadow-based
 // addressability checks: heap buffer overflow, use-after-free and double/invalid free.
 // Heap only: stacks, globals and foreign allocations read as addressable.
+// Reports include the callstacks that allocated and freed the affected block (breadcrumbs).
 //
-// Selected by the -asan launch switch. Options: -asanquarantinemb=N (default 256) and -asannonfatal.
+// Selected by the -asan launch switch. Options: -asanquarantinemb=N (default 256), -asannonfatal
+// and -asannobreadcrumbs.
 // Runtime: asan.Activate 0|1, asan.DumpStats, asan.SelfTest.
 namespace UE::Sanitizer::AddressSanitizer
 {
@@ -26,7 +28,7 @@ namespace UE::Sanitizer::AddressSanitizer
 	// Toggle the addressability checks on or off (refcounted).
 	// Poisoning is always maintained and only the checks toggle, so enabling mid-session is immediate.
 	INSTRUMENTATION_ENTRYPOINT_ATTRIBUTES CORE_API void ToggleAddressSanitizer(bool bEnable);
-	// Logs shadow memory usage, quarantine occupancy and the reported error count.
+	// Logs shadow memory usage, quarantine occupancy, breadcrumb depot size and the reported error count.
 	INSTRUMENTATION_ENTRYPOINT_ATTRIBUTES CORE_API void DumpStats();
 } // UE::Sanitizer::AddressSanitizer
 
