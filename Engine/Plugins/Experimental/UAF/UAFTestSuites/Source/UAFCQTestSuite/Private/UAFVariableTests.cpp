@@ -16,6 +16,8 @@
 #include "Variables/AnimNextUniversalObjectLocatorBindingData.h"
 #include "Entries/AnimNextVariableEntry.h"
 #include "AnimNextRigVMAssetEditorData.h"
+#include "AnimNextStateTree.h"
+#include "AnimNextStateTreeFactory.h"
 #include "UncookedOnlyUtils.h"
 
 TEST_CLASS(FAssetVariableTests, "Animation.UAF.Functional")
@@ -125,6 +127,66 @@ TEST_CLASS(FAssetVariableTests, "Animation.UAF.Functional")
 				ASSERT_THAT(IsTrue(VariableEntry->SetVariableScope(EUAFVariableScope::Local)));
 				ASSERT_THAT(AreEqual(EUAFVariableScope::Local, VariableEntry->Scope));
 				ASSERT_THAT(IsFalse(UE::UAF::IsCrossAssetVisible(VariableEntry->Scope)));
+			});
+	}
+
+	// Parameter is only declarable on assets that a node instances (Anim Trees, State Trees, Layer Stacks).
+	// The anim node test suite covers Anim Trees, since it can build anim tree editor data.
+	TEST_METHOD(UAFVariables_Parameter_Scope_Capability)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Create UAF Shared Variables Asset"), [&]()
+			{
+				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSharedVariablesFactory>(), UUAFSharedVariables::StaticClass(), "NewAnimNextSharedVariables");
+				AnimNextSharedVariablesAsset = CastChecked<UUAFSharedVariables>(FactoryObject);
+				ASSERT_THAT(IsNotNull(AnimNextSharedVariablesAsset));
+			})
+			.Then(TEXT("Parameter scope is rejected on Shared Variables assets"), [&]()
+			{
+				TestRunner->AddExpectedError(TEXT("is not allowed on asset type"), EAutomationExpectedErrorFlags::Contains, 1);
+
+				FAnimNextParamType Type = FAnimNextParamType::GetType<float>();
+				VariableEntry = UAFTestsUtilities::AddVariable(AnimNextSharedVariablesAsset, Type, "SharedVarsParameter", "0.0");
+				ASSERT_THAT(IsNotNull(VariableEntry));
+				ASSERT_THAT(IsFalse(VariableEntry->SetVariableScope(EUAFVariableScope::Parameter)));
+				ASSERT_THAT(AreEqual(EUAFVariableScope::Internal, VariableEntry->Scope));
+			})
+			.Then(TEXT("Moving a Parameter into Shared Variables lands on Internal"), [&]()
+			{
+				UUAFRigVMAssetEditorData* SharedVariablesEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(AnimNextSharedVariablesAsset);
+				ASSERT_THAT(IsNotNull(SharedVariablesEditorData));
+				ASSERT_THAT(AreEqual(EUAFVariableScope::Internal, SharedVariablesEditorData->GetClosestDeclarableVariableScope(EUAFVariableScope::Parameter)));
+			})
+			.Then(TEXT("Create UAF System Asset"), [&]()
+			{
+				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSystemFactory>(), UUAFSystem::StaticClass(), "NewUAFSystem");
+				AnimNextAsset = CastChecked<UUAFSystem>(FactoryObject);
+				ASSERT_THAT(IsNotNull(AnimNextAsset));
+			})
+			.Then(TEXT("Parameter scope is rejected on System assets"), [&]()
+			{
+				TestRunner->AddExpectedError(TEXT("is not allowed on asset type"), EAutomationExpectedErrorFlags::Contains, 1);
+
+				FAnimNextParamType Type = FAnimNextParamType::GetType<float>();
+				VariableEntry = UAFTestsUtilities::AddVariable(AnimNextAsset, Type, "SystemParameter", "0.0");
+				ASSERT_THAT(IsNotNull(VariableEntry));
+				ASSERT_THAT(IsFalse(VariableEntry->SetVariableScope(EUAFVariableScope::Parameter)));
+				ASSERT_THAT(AreEqual(EUAFVariableScope::Internal, VariableEntry->Scope));
+			})
+			.Then(TEXT("Create UAF State Tree Asset"), [&]()
+			{
+				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextStateTreeFactory>(), UAnimNextStateTree::StaticClass(), "NewAnimNextStateTree");
+				AnimNextAsset = CastChecked<UAnimNextStateTree>(FactoryObject);
+				ASSERT_THAT(IsNotNull(AnimNextAsset));
+			})
+			.Then(TEXT("Parameter scope is allowed on State Tree assets"), [&]()
+			{
+				FAnimNextParamType Type = FAnimNextParamType::GetType<float>();
+				VariableEntry = UAFTestsUtilities::AddVariable(AnimNextAsset, Type, "StateTreeParameter", "0.0");
+				ASSERT_THAT(IsNotNull(VariableEntry));
+				ASSERT_THAT(IsTrue(VariableEntry->SetVariableScope(EUAFVariableScope::Parameter)));
+				ASSERT_THAT(AreEqual(EUAFVariableScope::Parameter, VariableEntry->Scope));
+				ASSERT_THAT(IsTrue(UE::UAF::IsCrossAssetVisible(VariableEntry->Scope)));
 			});
 	}
 

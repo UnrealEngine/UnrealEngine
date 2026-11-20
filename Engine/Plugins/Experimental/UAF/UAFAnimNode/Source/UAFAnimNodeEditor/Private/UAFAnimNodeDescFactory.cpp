@@ -9,6 +9,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDescHasParameterBindings.h"
 #include "Templates/SubclassOf.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -267,6 +268,12 @@ TInstancedStruct<FUAFAnimNodeDesc> FUAFAnimNodeDataFactory::CreateUAFAnimNodeDat
 			return TInstancedStruct<FUAFAnimNodeDesc>();
 		}
 
+		// A new node offers a binding for each Parameter variable of its asset.
+		if (Result.IsValid())
+		{
+			RefreshParameterBindings(Result.GetMutable());
+		}
+
 		return Result;
 	}
 
@@ -302,6 +309,7 @@ TInstancedStruct<FUAFAnimNodeDesc> FUAFAnimNodeDataFactory::CreateUAFAnimNodeDes
 		if (Private::TrySetDescAsset(KeptDesc, Asset))
 		{
 			KeptDesc.GetMutable().PostAssetReplaced();
+			RefreshParameterBindings(KeptDesc.GetMutable());
 			return KeptDesc;
 		}
 	}
@@ -333,6 +341,9 @@ TInstancedStruct<FUAFAnimNodeDesc> FUAFAnimNodeDataFactory::CreateUAFAnimNodeDes
 	// The copy takes a value from the asset only where that value differs from the default, so data that the
 	// previous asset derived can survive it. The descriptor rebuilds that data from its new asset
 	Result.GetMutable().PostAssetReplaced();
+
+	// The copy keeps the previous asset's parameter bindings wherever the new asset's bindings are empty, which is their default.
+	RefreshParameterBindings(Result.GetMutable());
 
 	return Result;
 }

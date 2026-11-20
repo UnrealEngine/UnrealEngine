@@ -32,6 +32,7 @@
 #include "Tasks/AnimNextStateTreeRigVMTaskBase.h"
 #include "TraitCore/TraitRegistry.h"
 #include "TraitCore/Trait.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDescHasParameterBindings.h"
 #include "UAFNavigationToken.h"
 #include "UAFStateTreeNavigationRequest.h"
 #include "PropertyBindingPath.h"
@@ -95,6 +96,17 @@ TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> UAnimNextStateTree_EditorData:
 	return Classes;
 }
 
+TConstArrayView<EUAFVariableScope> UAnimNextStateTree_EditorData::GetAllowedVariableScopes() const
+{
+	// Derived asset types opt in to Parameter with their own override.
+	if (GetClass() == UAnimNextStateTree_EditorData::StaticClass())
+	{
+		static const EUAFVariableScope StateTreeScopes[] = { EUAFVariableScope::Internal, EUAFVariableScope::Parameter, EUAFVariableScope::Local };
+		return StateTreeScopes;
+	}
+	return Super::GetAllowedVariableScopes();
+}
+
 void UAnimNextStateTree_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSettings)
 {
 	Super::OnPreCompileAsset(InSettings);
@@ -111,9 +123,28 @@ void UAnimNextStateTree_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InS
 		return;
 	}
 
-	// Refresh any cached property bag on Call-Function nodes whose function signature has changed since the node was last edited.
-	StateTreeEditorData->VisitHierarchy([](UStateTreeState& State, UStateTreeState* /*ParentState*/)
+	FCompilerResultsLog& Log = UE::UAF::UncookedOnly::FCompilationScope::GetLogForObject(AnimStateTree);
+
+	// Pick up Parameter variables added, removed or retyped on the assets that the anim nodes play.
+	// The walk doesn't follow object references, so the editor data covers the global tasks and evaluators, and each state covers its own nodes.
+	auto RefreshOwnerParameterBindings = [&Log](UObject& InOwner)
 	{
+		TArray<FName> DroppedBindings;
+		UE::UAF::RefreshParameterBindingsIn(InOwner, &DroppedBindings);
+
+		for (const FName DroppedBinding : DroppedBindings)
+		{
+			const FText Message = FText::Format(NSLOCTEXT("AnimNextStateTree_EditorData", "DroppedParameterBinding", "@@ lost its binding for parameter '{0}', because the parameter changed on the asset its anim node plays."), FText::FromName(DroppedBinding));
+			Log.Warning(*Message.ToString(), &InOwner);
+		}
+	};
+	RefreshOwnerParameterBindings(*StateTreeEditorData);
+
+	// Refresh any cached property bag on Call-Function nodes whose function signature has changed since the node was last edited.
+	StateTreeEditorData->VisitHierarchy([&RefreshOwnerParameterBindings](UStateTreeState& State, UStateTreeState* /*ParentState*/)
+	{
+		RefreshOwnerParameterBindings(State);
+
 		for (FStateTreeEditorNode& Node : State.EnterConditions)
 		{
 			if (FAnimNextStateTreeRigVMConditionBase* Condition = Node.Node.GetMutablePtr<FAnimNextStateTreeRigVMConditionBase>())

@@ -85,6 +85,25 @@ public:
 	/** Flags the graph as needing a rebake and lets the asset auto-recompile if that is enabled. */
 	UE_API void MarkGraphModifiedForCompile();
 
+	/**
+	 * Brings the descriptor's parameter bindings in line with the Parameter variables of the asset it references.
+	 * Does nothing for descriptors without parameter bindings.
+	 * Anim Tree, State Tree and Layer Stack nodes have parameter bindings.
+	 * A descriptor with a null asset clears its bindings.
+	 * Calls Modify before it changes the node, so the change dirties the package, and a transaction around the refresh can undo it.
+	 * @param	OutDroppedBindings	Receives the names of the parameters that lost their binding. May be null.
+	 * @return true if the bindings changed.
+	 */
+	bool RefreshParameterBindings(TArray<FName>* OutDroppedBindings = nullptr);
+
+	/**
+	 * Refreshes the parameter bindings as RefreshParameterBindings does, but keeps them when the descriptor's asset is null.
+	 * A compile can't tell a cleared asset from one that failed to load.
+	 * @param	OutDroppedBindings	Receives the names of the parameters that lost their binding. May be null.
+	 * @return true if the bindings changed.
+	 */
+	bool RefreshParameterBindingsForCompile(TArray<FName>* OutDroppedBindings = nullptr);
+
 	/** The graph this node belongs to. */
 	UE_API UUAFAnimTreeEdGraph* GetAnimTreeGraph() const;
 
@@ -135,6 +154,9 @@ public:
 private:
 	/** Mirrors CompilerMessages onto the single message UEdGraphNode understands. */
 	void RefreshInheritedCompilerMessage();
+
+	// Runs InRefresh on a copy of NodeData, and calls Modify before it replaces NodeData with a changed copy.
+	bool RefreshParameterBindingsWith(bool (*InRefresh)(UE::UAF::FUAFAnimNodeDesc&, TArray<FName>*), TArray<FName>* OutDroppedBindings);
 
 	UPROPERTY()
 	TArray<FUAFAnimTreeNodeMessage> CompilerMessages;

@@ -15,6 +15,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodeCore/UAFModifierListController.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDescHasParameterBindings.h"
 #include "UAFAnimNodeDescFactory.h"
 #include "UObject/UObjectIterator.h"
 
@@ -274,6 +275,13 @@ namespace UE::UAF::AnimNodeEditor
 		DataListHandle->EnumerateRawData([](void* RawData, const int32 DataIndex, const int32 NumDatas)
 			{
 				FUAFAnimNodeDescEx* DataList = static_cast<FUAFAnimNodeDescEx*>(RawData);
+
+				// The edit may have changed the asset the base node references.
+				if (FUAFAnimNodeDesc* BaseNode = DataList->GetBase().GetMutablePtr<FUAFAnimNodeDesc>())
+				{
+					RefreshParameterBindings(*BaseNode);
+				}
+
 				DataList->Refresh();
 
 				return true;

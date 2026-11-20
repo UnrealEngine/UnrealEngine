@@ -19,13 +19,16 @@
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "StructUtils/InstancedStruct.h"
+#include "StructUtils/PropertyBag.h"
 #include "Styling/AppStyle.h"
 #include "ThumbnailRendering/ThumbnailManager.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFAssetParameterBindings.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimTree/UAFAnimTreeGraphEditorUtils.h"
 #include "UObject/UnrealType.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -148,6 +151,12 @@ namespace UE::UAF::AnimNodeEditor
 			return OwnerStruct != nullptr && OwnerStruct->IsChildOf(FUAFAnimNodeDesc::StaticStruct());
 		}
 
+		// Indent per level of nesting for the rows inside a struct or property bag.
+		static constexpr float RowIndentPerDepth = 10.0f;
+
+		// Width reserved for the expander, so rows with and without one line up.
+		static constexpr float RowExpanderWidth = 12.0f;
+
 		/** Collects the rows for the descriptor's own properties out of the tree the generator built for the node. */
 		void GatherDescriptorRows(TConstArrayView<TSharedRef<IDetailTreeNode>> InNodes, TArray<TSharedRef<IDetailTreeNode>>& OutRows)
 		{
@@ -167,6 +176,21 @@ namespace UE::UAF::AnimNodeEditor
 				Node->GetChildren(Children);
 				GatherDescriptorRows(Children, OutRows);
 			}
+		}
+
+		// A row that shows a property bag, such as a node's parameters or input bindings.
+		bool IsPropertyBagRow(const TSharedRef<IDetailTreeNode>& InRow)
+		{
+			const TSharedPtr<IPropertyHandle> Handle = InRow->CreatePropertyHandle();
+			const FStructProperty* StructProperty = Handle.IsValid() ? CastField<FStructProperty>(Handle->GetProperty()) : nullptr;
+			return StructProperty != nullptr
+				&& (StructProperty->Struct == FInstancedPropertyBag::StaticStruct() || StructProperty->Struct == FUAFAssetParameterBindings::StaticStruct());
+		}
+
+		// A property bag row with nothing in it, e.g. the parameters of an asset that declares none.
+		bool IsEmptyPropertyBagRow(const TSharedRef<IDetailTreeNode>& InRow, bool bInHasChildren)
+		{
+			return !bInHasChildren && IsPropertyBagRow(InRow);
 		}
 	}
 
@@ -437,39 +461,7 @@ namespace UE::UAF::AnimNodeEditor
 				continue;
 			}
 
-			const FNodeWidgets RowWidgets = Row->CreateNodeWidgets();
-			if (RowWidgets.WholeRowWidget.IsValid())
-			{
-				Grid->AddSlot(0, GridRow)
-					.ColumnSpan(2)
-					.VAlign(VAlign_Center)
-					.Padding(0.0f, 1.0f)
-					[
-						RowWidgets.WholeRowWidget.ToSharedRef()
-					];
-			}
-			else if (RowWidgets.NameWidget.IsValid() && RowWidgets.ValueWidget.IsValid())
-			{
-				Grid->AddSlot(0, GridRow)
-					.VAlign(VAlign_Center)
-					.Padding(0.0f, 1.0f, 8.0f, 1.0f)
-					[
-						RowWidgets.NameWidget.ToSharedRef()
-					];
-
-				Grid->AddSlot(1, GridRow)
-					.VAlign(VAlign_Center)
-					.Padding(0.0f, 1.0f)
-					[
-						RowWidgets.ValueWidget.ToSharedRef()
-					];
-			}
-			else
-			{
-				continue;
-			}
-
-			++GridRow;
+			AddPropertyRow(Row, FString(), 0, *Grid, GridRow);
 		}
 
 		if (GridRow == 0)
@@ -484,6 +476,141 @@ namespace UE::UAF::AnimNodeEditor
 				[
 					Grid
 				]);
+	}
+
+	void SUAFAnimTreeGraphNode::AddPropertyRow(const TSharedRef<IDetailTreeNode>& InRow, const FString& InParentKey, int32 InDepth, SGridPanel& InGrid, int32& InOutGridRow)
+	{
+		TArray<TSharedRef<IDetailTreeNode>> ChildRows;
+		InRow->GetChildren(ChildRows);
+		const bool bHasChildren = !ChildRows.IsEmpty();
+
+		if (Private::IsEmptyPropertyBagRow(InRow, bHasChildren))
+		{
+			return;
+		}
+
+		const FString RowKey = InParentKey / InRow->GetNodeName().ToString();
+		const FNodeWidgets RowWidgets = InRow->CreateNodeWidgets();
+		const bool bHasOwnRow = RowWidgets.WholeRowWidget.IsValid() || (RowWidgets.NameWidget.IsValid() && RowWidgets.ValueWidget.IsValid());
+
+		if (!bHasOwnRow)
+		{
+			// The row has nothing to draw itself (e.g. a custom builder that only adds children), so its children stand in for it.
+			for (const TSharedRef<IDetailTreeNode>& Child : ChildRows)
+			{
+				AddPropertyRow(Child, RowKey, InDepth, InGrid, InOutGridRow);
+			}
+			return;
+		}
+
+		// A node is placed to edit its top-level property bags, such as its parameters, so those start expanded.
+		const bool bExpandedByDefault = InDepth == 0 && Private::IsPropertyBagRow(InRow);
+		const bool bExpanded = bHasChildren && IsRowExpanded(RowKey, bExpandedByDefault);
+
+		TSharedRef<SWidget> Expander = SNullWidget::NullWidget;
+		if (bHasChildren)
+		{
+			Expander = SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "NoBorder")
+				.ContentPadding(0.0f)
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Center)
+				.ClickMethod(EButtonClickMethod::MouseDown)
+				.OnClicked_Lambda([WeakThis = TWeakPtr<SUAFAnimTreeGraphNode>(SharedThis(this)), RowKey, bExpandedByDefault]()
+					{
+						// The click rebuilds the rows, this button included, so nothing may touch the button after it.
+						if (TSharedPtr<SUAFAnimTreeGraphNode> This = WeakThis.Pin())
+						{
+							This->ToggleRowExpanded(RowKey, bExpandedByDefault);
+						}
+						return FReply::Handled();
+					})
+				[
+					SNew(SImage)
+						.Image(FAppStyle::GetBrush(bExpanded ? "TreeArrow_Expanded" : "TreeArrow_Collapsed"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+				];
+		}
+
+		const TSharedRef<SHorizontalBox> RowLead = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(InDepth * Private::RowIndentPerDepth, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(SBox)
+					.WidthOverride(Private::RowExpanderWidth)
+					[
+						Expander
+					]
+			];
+
+		if (RowWidgets.WholeRowWidget.IsValid())
+		{
+			RowLead->AddSlot()
+				.FillWidth(1.0f)
+				.VAlign(VAlign_Center)
+				[
+					RowWidgets.WholeRowWidget.ToSharedRef()
+				];
+
+			InGrid.AddSlot(0, InOutGridRow)
+				.ColumnSpan(2)
+				.VAlign(VAlign_Center)
+				.Padding(0.0f, 1.0f)
+				[
+					RowLead
+				];
+		}
+		else
+		{
+			RowLead->AddSlot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					RowWidgets.NameWidget.ToSharedRef()
+				];
+
+			InGrid.AddSlot(0, InOutGridRow)
+				.VAlign(VAlign_Center)
+				.Padding(0.0f, 1.0f, 8.0f, 1.0f)
+				[
+					RowLead
+				];
+
+			InGrid.AddSlot(1, InOutGridRow)
+				.VAlign(VAlign_Center)
+				.Padding(0.0f, 1.0f)
+				[
+					RowWidgets.ValueWidget.ToSharedRef()
+				];
+		}
+
+		++InOutGridRow;
+
+		if (bExpanded)
+		{
+			for (const TSharedRef<IDetailTreeNode>& Child : ChildRows)
+			{
+				AddPropertyRow(Child, RowKey, InDepth + 1, InGrid, InOutGridRow);
+			}
+		}
+	}
+
+	bool SUAFAnimTreeGraphNode::IsRowExpanded(const FString& InRowKey, bool bInExpandedByDefault) const
+	{
+		if (const bool* Override = RowExpansionOverrides.Find(InRowKey))
+		{
+			return *Override;
+		}
+
+		return bInExpandedByDefault;
+	}
+
+	void SUAFAnimTreeGraphNode::ToggleRowExpanded(const FString& InRowKey, bool bInExpandedByDefault)
+	{
+		RowExpansionOverrides.Add(InRowKey, !IsRowExpanded(InRowKey, bInExpandedByDefault));
+		RefreshInlineProperties();
 	}
 
 	EVisibility SUAFAnimTreeGraphNode::GetExpansionToggleVisibility() const

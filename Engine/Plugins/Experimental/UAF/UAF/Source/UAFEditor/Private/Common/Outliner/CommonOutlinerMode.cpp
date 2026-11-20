@@ -30,6 +30,7 @@
 #include "OutlinerDragDropOps.h"
 #include "SCommonOutliner.h"
 #include "Variables/Outliner/VariablesOutlinerCategoryItem.h"
+#include "Variables/UAFVariableScope.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "FCommonOutlinerMode"
@@ -700,6 +701,12 @@ void FCommonOutlinerMode::SetEntryExportScopesOnSelection(EUAFVariableScope InSc
 
 		Selection.ForEachItem<FOutlinerAccessSpecifierItem>([InScope](const FOutlinerAccessSpecifierItem& SelectedItem)
 		{
+			// A Parameter is already public, and making it Internal would drop its node bindings.
+			if (InScope == EUAFVariableScope::Internal && UE::UAF::IsParameter(SelectedItem.GetExportScope()))
+			{
+				return;
+			}
+
 			SelectedItem.SetExportScope(InScope);
 		});
 	}
