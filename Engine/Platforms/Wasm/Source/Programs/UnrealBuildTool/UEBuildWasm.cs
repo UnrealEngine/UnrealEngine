@@ -330,6 +330,12 @@ namespace UnrealBuildTool
 			Target.LinkType = TargetLinkType.Monolithic;
 		}
 
+		/// <summary>The AutoSDK line of UBT's SDK error: skipped, not "not found", while WASM_EMSDK_ROOT or EMSDK names the emsdk</summary>
+		public override string? GetAutoSDKSkippedReason() => WasmPlatformSDK.GetAutoSdkSkippedReason();
+
+		/// <summary>How to get the emsdk (WASM_EMSDK_ROOT, EMSDK or AutoSDK; GettingStarted.md section 2), in UBT's SDK error</summary>
+		public override string? GetSDKInstallHint() => WasmPlatformSDK.GetInstallHint();
+
 		public override bool CanUseXGE() => false;
 		public override bool CanUseFASTBuild() => false;
 

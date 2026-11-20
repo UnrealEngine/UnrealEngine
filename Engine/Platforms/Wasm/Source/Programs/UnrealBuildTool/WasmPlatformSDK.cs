@@ -166,7 +166,39 @@ namespace UnrealBuildTool
 				+ $"add --permanent to the activate (sets EMSDK for new processes) or set WASM_EMSDK_ROOT to that emsdk folder "
 				+ $"(keeps another EMSDK for other projects), and restart the editor. With AutoSDK, place it at {AutoSdkDir} "
 				+ $"(or its {AutoSdkEmsdkSubfolder} subfolder) and leave both unset. See Engine/Platforms/Wasm/Docs/GettingStarted.md section 2. "
-				+ $"Looked at: {GetEmsdkRoot()}";
+				+ $"Looked at: {DescribeLookedAt()}";
+		}
+
+		/// <summary>
+		/// The emsdk folder UBT checked, or, when nothing names one, what it looked for: WASM_EMSDK_ROOT and EMSDK unset, and
+		/// UE_SDKS_ROOT unset or its version folder without an emsdk
+		/// </summary>
+		static string DescribeLookedAt()
+		{
+			if (!String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WASM_EMSDK_ROOT"))
+				|| !String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("EMSDK"))
+				|| GetAutoSdkEmsdkRoot() != null)
+			{
+				return GetEmsdkRoot().FullName;
+			}
+			string? VersionDir = GetAutoSdkVersionDir();
+			return "no emsdk (WASM_EMSDK_ROOT and EMSDK are not set; "
+				+ (VersionDir == null ? $"{SDKRootEnvVar} is not set)" : $"no emsdk in {VersionDir} or its {AutoSdkEmsdkSubfolder} subfolder)");
+		}
+
+		/// <summary>
+		/// Why the AutoSDK folder was not checked: WASM_EMSDK_ROOT or EMSDK, as the user set them, names the emsdk (the platform then
+		/// does not take part in the AutoSDK flow, PlatformSupportsAutoSDKs). Null when neither is set, or when the variables
+		/// came from the AutoSDK setup hook
+		/// </summary>
+		public static string? GetAutoSdkSkippedReason()
+		{
+			if (bUseAutoSdkHook.Value)
+			{
+				return null;
+			}
+			string[] SetNames = ManualSdkVariables.Where(x => !String.IsNullOrWhiteSpace(x.Value)).Select(x => x.Name).ToArray();
+			return SetNames.Length == 0 ? null : $"{String.Join(" and ", SetNames)} {(SetNames.Length == 1 ? "is" : "are")} set";
 		}
 
 		public static DirectoryReference GetEmscriptenDir() => DirectoryReference.Combine(GetEmsdkRoot(), "upstream", "emscripten");

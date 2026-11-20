@@ -638,6 +638,17 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Why the platform did not check AutoSDK although UE_SDKS_ROOT is set (for example, a variable naming a manual SDK is set),
+		/// for the AutoSDK line of GetPlatformUnavailableReason. Null (the default) keeps the standard "found"/"not found" line.
+		/// </summary>
+		public virtual string? GetAutoSDKSkippedReason() => null;
+
+		/// <summary>
+		/// How to get a valid SDK for this platform, added to GetPlatformUnavailableReason. Null (the default) adds nothing.
+		/// </summary>
+		public virtual string? GetSDKInstallHint() => null;
+
+		/// <summary>
 		/// Returns a detailed reason string explaining why a platform is not available to build.
 		/// </summary>
 		public static string GetPlatformUnavailableReason(UnrealTargetPlatform Platform)
@@ -673,6 +684,12 @@ namespace UnrealBuildTool
 					if (UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out DirectoryReference? HostAutoSdkDir))
 					{
 						LocationHint = $" at {DirectoryReference.Combine(HostAutoSdkDir, Sdk.GetAutoSDKPlatformName())}";
+						string? SkippedReason = BuildPlatformDictionary[Platform].GetAutoSDKSkippedReason();
+						if (SkippedReason != null)
+						{
+							Message.AppendLine($"  {DisplayName}: skipped ({SkippedReason}), not checked{LocationHint}.");
+							continue;
+						}
 					}
 					else if (ReadOnlyBuildVersion.Current.IsLicenseeVersion
 						|| !DirectoryReference.Exists(DirectoryReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Restricted", "NotForLicensees")))
@@ -695,6 +712,12 @@ namespace UnrealBuildTool
 					string Required = Desc.Min != null ? $" Required version {Desc.Min}." : "";
 					Message.AppendLine($"  {DisplayName}: not found{LocationHint}.{Required}");
 				}
+			}
+
+			string? InstallHint = BuildPlatformDictionary[Platform].GetSDKInstallHint();
+			if (!String.IsNullOrEmpty(InstallHint))
+			{
+				Message.AppendLine($"  {InstallHint}");
 			}
 
 			return Message.ToString().TrimEnd();
