@@ -152,7 +152,6 @@ TArray<UE::Online::FAuthLogin::Params> OnlineTestBase::GetIniCredentials(int32 T
 	TArray<FString> LoginCredentialSplit;
 	LoginCredentialsRaw[TestAccountIndex].ParseIntoArray(LoginCredentialSplit, TEXT(","), true);
 
-	INFO(*FString::Printf(TEXT("Logging in with type %s, id %s, password %s"), *LoginCredentialSplit[0], LoginCredentialSplit.Num() > 1 ? *LoginCredentialSplit[1] : TEXT("UNSET"), LoginCredentialSplit.Num() > 2 ? *LoginCredentialSplit[2] : TEXT("UNSET")));
 	FAuthLogin::Params Params;
 	Params.CredentialsType = *LoginCredentialSplit[0];
 	if (LoginCredentialSplit.Num() > 1)
