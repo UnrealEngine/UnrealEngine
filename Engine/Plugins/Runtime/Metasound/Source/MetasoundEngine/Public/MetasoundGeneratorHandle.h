@@ -34,8 +34,18 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnMetasoundOutputValueChangedNativeMultica
 
 namespace Metasound
 {
+	/** Which of a generator's ids a handle created from its MetaSound Source finds it by. */
+	enum class EGeneratorHandleID : uint8
+	{
+		/** The id the generator was created with, as given in FSoundGeneratorInitParams, i.e. Audio::GetTransmitterID(...). */
+		Instance,
+
+		/** The audio component id the sound plays under, whether or not a UAudioComponent is behind it. */
+		AudioComponent
+	};
+
 	/**
-	 * User-facing interface to a FMetasoundGenerator on a UAudioComponent.
+	 * User-facing interface to a FMetasoundGenerator on a UAudioComponent, or on a sound addressed by id.
 	 */
 	class FMetasoundGeneratorHandle : public TSharedFromThis<FMetasoundGeneratorHandle>
 	{
@@ -54,7 +64,7 @@ namespace Metasound
 		 * (see TIntrusiveReferenceController for explanation)
 		 * Use FMetasoundGeneratorHandle::Create instead
 		 */
-		UE_API explicit FMetasoundGeneratorHandle(FPrivateToken, TWeakObjectPtr<UMetaSoundSource>&& InSource, uint64 InInstanceID);
+		UE_API explicit FMetasoundGeneratorHandle(FPrivateToken, TWeakObjectPtr<UMetaSoundSource>&& InSource, uint64 InID, EGeneratorHandleID InIDType = EGeneratorHandleID::Instance);
 
 		/**
 		 * Create a handle to a MetaSound generator on the given audio component
@@ -65,30 +75,35 @@ namespace Metasound
 		static UE_API TSharedPtr<FMetasoundGeneratorHandle> Create(TWeakObjectPtr<UAudioComponent>&& InAudioComponent);
 
 		/**
-		 * Create a handle to a MetaSound generator by instance id rather than by audio component. Addresses
-		 * exactly one generator, so use this for sounds played without a component
+		 * Create a handle to a MetaSound generator by id rather than by audio component.
+		 * By instance id it addresses exactly one generator, so use this for sounds played without a component
 		 * (FAudioDevice::PlaySoundAtLocation) or where one component plays several instances.
+		 * By audio component id it finds the generator a UAudioComponent's handle would, for a sound started straight on
+		 * the device under an id of its own, with no UAudioComponent behind it.
 		 *
 		 * @param InSource The MetaSound source being played
-		 * @param InInstanceID As given to the generator in FSoundGeneratorInitParams, i.e. Audio::GetTransmitterID(...)
+		 * @param InID The id the generator is found by
+		 * @param InIDType Which id InID is: the instance id given to the generator in FSoundGeneratorInitParams
+		 *                 (i.e. Audio::GetTransmitterID(...)), or the audio component id the sound plays under
 		 * @return The generator handle, if successfully created
 		 */
-		static UE_API TSharedPtr<FMetasoundGeneratorHandle> Create(TWeakObjectPtr<UMetaSoundSource>&& InSource, uint64 InInstanceID);
+		static UE_API TSharedPtr<FMetasoundGeneratorHandle> Create(TWeakObjectPtr<UMetaSoundSource>&& InSource, uint64 InID, EGeneratorHandleID InIDType = EGeneratorHandleID::Instance);
 		
 		UE_API ~FMetasoundGeneratorHandle();
 
 		/**
-		 * Find out if this handle is still valid.
-		 * 
+		 * Find out if this handle is still valid: while the MetaSound Source it follows is alive and, for a handle created
+		 * from a UAudioComponent, the component is too.
+		 *
 		 * @return Whether this handle is still valid
 		 */
 		UE_API bool IsValid() const;
 
 		/**
-		 * Get the id for the UAudioComponent associated with this handle.
+		 * Get the audio component id this handle finds its generator by, whether or not a UAudioComponent is behind it.
 		 * NOTE: Be sure to check IsValid() before expecting a valid return from this method.
 		 *
-		 * @returns The audio component's id, or INDEX_NONE if the component is no longer valid.
+		 * @returns The audio component id, or INDEX_NONE for a handle created by instance id.
 		 */
 		UE_API uint64 GetAudioComponentId() const;
 
@@ -232,8 +247,6 @@ namespace Metasound
 
 		UE_API void UnregisterGeneratorEvents() const;
 
-		UE_API TWeakObjectPtr<UMetaSoundSource> GetMetaSoundSource() const;
-
 		UE_API void SendParametersToGenerator() const;
 		
 		struct FWatchOutputUnifiedDelegate
@@ -271,11 +284,13 @@ namespace Metasound
 			const Frontend::FAnalyzerAddress& AnalyzerAddress,
 			const FWatchOutputUnifiedDelegate& OnOutputValueChanged);
 
+		// Set only for a handle created from a UAudioComponent, which stays valid no longer than the component does.
 		TWeakObjectPtr<UAudioComponent> AudioComponent;
 		const uint64 AudioComponentId;
 
-		// Set only in instance-keyed mode, where there may be no audio component to read the source from.
-		TWeakObjectPtr<UMetaSoundSource> InstanceSource;
+		// The source whose generators the handle follows, taken when the handle is created. A handle created from a
+		// UAudioComponent takes the component's sound then, and doesn't read it again.
+		TWeakObjectPtr<UMetaSoundSource> Source;
 		uint64 InstanceID = INDEX_NONE;
 		bool bIsInstanceKeyed = false;
 
@@ -447,7 +462,7 @@ namespace Metasound
 }
 
 /**
- * Blueprint-facing interface to a FMetasoundGenerator on a UAudioComponent.
+ * Blueprint-facing interface to a FMetasoundGenerator on a UAudioComponent, or on a sound addressed by audio component id.
  */
 UCLASS(MinimalAPI, BlueprintType, Category = "MetaSound", meta = (DisplayName = "MetaSound Generator Handle"))
 class UMetasoundGeneratorHandle : public UObject
@@ -458,15 +473,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category="MetaSound")
 	static UE_API UMetasoundGeneratorHandle* CreateMetaSoundGeneratorHandle(UAudioComponent* OnComponent);
 
+	/**
+	 * Create a handle to the generator of Source playing under an audio component id, with no UAudioComponent behind it,
+	 * such as a sound started straight on the audio device under an id of its own. Not available to Blueprint, which has
+	 * no uint64.
+	 */
+	static UE_API UMetasoundGeneratorHandle* CreateMetaSoundGeneratorHandle(UMetaSoundSource* Source, uint64 AudioComponentId);
+
 	UE_API virtual void BeginDestroy() override;
 
 	UE_API bool IsValid() const;
 
 	/**
-	 * Get the id for the UAudioComponent associated with this handle.
+	 * Get the audio component id this handle finds its generator by, whether or not a UAudioComponent is behind it.
 	 * NOTE: Be sure to check IsValid() before expecting a valid return from this method.
 	 *
-	 * @returns The audio component's id, or INDEX_NONE if the component is no longer valid.
+	 * @returns The audio component id, or INDEX_NONE if the handle is no longer valid.
 	 */
 	UE_API uint64 GetAudioComponentId() const;
 
@@ -577,7 +599,7 @@ public:
 	UE_API float GetRelativeRenderCost() const;
 
 private:
-	bool InitGeneratorHandle(TWeakObjectPtr<UAudioComponent>&& AudioComponent);
+	bool InitGeneratorHandle(TSharedPtr<Metasound::FMetasoundGeneratorHandle>&& InGeneratorHandle);
 	
 	TSharedPtr<Metasound::FMetasoundGeneratorHandle> GeneratorHandle;
 	

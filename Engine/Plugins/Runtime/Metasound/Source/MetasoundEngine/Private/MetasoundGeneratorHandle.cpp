@@ -23,16 +23,26 @@ namespace Metasound
 	TWeakObjectPtr<UAudioComponent>&& InAudioComponent)
 		: AudioComponent(MoveTemp(InAudioComponent))
 		, AudioComponentId(AudioComponent.IsValid() ? AudioComponent->GetAudioComponentID() : INDEX_NONE)
+		, Source(AudioComponent.IsValid() ? Cast<UMetaSoundSource>(AudioComponent->GetSound()) : nullptr)
 	{
 		METASOUND_LLM_SCOPE;
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetasoundGeneratorHandle::FMetasoundGeneratorHandle);
-		
+
+		check(IsInGameThread()); // UAudioComponent::GetSound() isn't thread-safe.
+
 		if (!AudioComponent.IsValid())
 		{
 			UE_LOGF(LogMetaSound, Error, "Created a FMetaSoundGeneratorHandle with an invalid UAudioComponent.");
 			return;
 		}
-		
+
+		// A handle with no source isn't valid, so Create stops before Initialize; say why here.
+		if (!Source.IsValid())
+		{
+			UE_LOGF(LogMetaSound, Error, "FMetaSoundGeneratorHandle missing source: %ls.", *ToString());
+			return;
+		}
+
 		if (AudioComponent->bCanPlayMultipleInstances)
 		{
 			UE_LOGF(
@@ -43,20 +53,17 @@ namespace Metasound
 	}
 
 	FMetasoundGeneratorHandle::FMetasoundGeneratorHandle(FPrivateToken,
-	TWeakObjectPtr<UMetaSoundSource>&& InSource, uint64 InInstanceID)
-		: AudioComponentId(INDEX_NONE)
-		, InstanceSource(MoveTemp(InSource))
-		, InstanceID(InInstanceID)
-		, bIsInstanceKeyed(true)
+	TWeakObjectPtr<UMetaSoundSource>&& InSource, uint64 InID, EGeneratorHandleID InIDType)
+		: AudioComponentId(InIDType == EGeneratorHandleID::AudioComponent ? InID : INDEX_NONE)
+		, Source(MoveTemp(InSource))
+		, InstanceID(InIDType == EGeneratorHandleID::Instance ? InID : INDEX_NONE)
+		, bIsInstanceKeyed(InIDType == EGeneratorHandleID::Instance)
 	{
 		METASOUND_LLM_SCOPE;
-		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetasoundGeneratorHandle::FMetasoundGeneratorHandle_Instance);
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetasoundGeneratorHandle::FMetasoundGeneratorHandle_ID);
 
-		// INDEX_NONE is the "instance id unknown" sentinel used when matching generators, so it cannot also be a real ID.
-		check(InInstanceID != INDEX_NONE);
-
-		// No bCanPlayMultipleInstances warning: an instance id addresses exactly one generator.
-		if (!InstanceSource.IsValid())
+		// No bCanPlayMultipleInstances warning: there is no component to ask, and an instance id addresses exactly one generator.
+		if (!Source.IsValid())
 		{
 			UE_LOGF(LogMetaSound, Error, "Created a FMetaSoundGeneratorHandle with an invalid UMetaSoundSource.");
 		}
@@ -78,12 +85,21 @@ namespace Metasound
 	}
 
 	TSharedPtr<FMetasoundGeneratorHandle> FMetasoundGeneratorHandle::Create(
-		TWeakObjectPtr<UMetaSoundSource>&& InSource, uint64 InInstanceID)
+		TWeakObjectPtr<UMetaSoundSource>&& InSource, uint64 InID, EGeneratorHandleID InIDType)
 	{
+		// INDEX_NONE is the "id unknown" sentinel used when matching generators, so it can't also be a real id. Every
+		// sound started with no audio component id at all plays under zero, so matching that would follow all of them.
+		if (InID == INDEX_NONE || (InIDType == EGeneratorHandleID::AudioComponent && InID == 0))
+		{
+			UE_LOGF(LogMetaSound, Error, "Can't create a FMetaSoundGeneratorHandle for %ls with id %llu, which no one sound has.", *GetNameSafe(InSource.Get()), InID);
+			return nullptr;
+		}
+
 		TSharedRef<FMetasoundGeneratorHandle> Handle = MakeShared<FMetasoundGeneratorHandle>(
 			FPrivateToken{},
 			MoveTemp(InSource),
-			InInstanceID);
+			InID,
+			InIDType);
 
 		if (Handle->IsValid() && Handle->Initialize())
 		{
@@ -95,29 +111,14 @@ namespace Metasound
 
 	bool FMetasoundGeneratorHandle::Initialize()
 	{
-		const TWeakObjectPtr<UMetaSoundSource> Source = GetMetaSoundSource();
-
 		if (!Source.IsValid())
 		{
 			UE_LOGF(LogMetaSound, Error, "FMetaSoundGeneratorHandle missing source: %ls.", *ToString());
 			return false;
 		}
 
-		// If the generator already exists, bind it now; otherwise the subscriptions below catch it.
-		TWeakPtr<FMetasoundGenerator> ExistingGenerator = bIsInstanceKeyed
-			? Source->GetGeneratorForInstanceID(InstanceID)
-			: Source->GetGeneratorForAudioComponent(AudioComponentId);
-
-		if (ExistingGenerator.IsValid())
-		{
-			// The component-keyed lookup can't report an instance id, so it stays INDEX_NONE - see HandleGeneratorDestroyed.
-			if (bIsInstanceKeyed)
-			{
-				CurrentGeneratorInstanceID = InstanceID;
-			}
-
-			SetGenerator(MoveTemp(ExistingGenerator));
-		}
+		// Subscribed before looking for an existing generator, so a generator the audio render thread creates in between
+		// isn't missed by both. One found both ways is attached once: SetGenerator ignores the generator it already has.
 
 		// Marshal to the game thread before pinning.
 		// AddSP pins this handle on the broadcasting thread; TrackGenerator/ForgetGenerator broadcast from the audio render thread.
@@ -148,6 +149,22 @@ namespace Metasound
 				});
 			});
 
+		// If the generator already exists, bind it now.
+		TWeakPtr<FMetasoundGenerator> ExistingGenerator = bIsInstanceKeyed
+			? Source->GetGeneratorForInstanceID(InstanceID)
+			: Source->GetGeneratorForAudioComponent(AudioComponentId);
+
+		if (ExistingGenerator.IsValid())
+		{
+			// The component-keyed lookup can't report an instance id, so it stays INDEX_NONE - see HandleGeneratorDestroyed.
+			if (bIsInstanceKeyed)
+			{
+				CurrentGeneratorInstanceID = InstanceID;
+			}
+
+			SetGenerator(MoveTemp(ExistingGenerator));
+		}
+
 		return true;
 	}
 
@@ -160,8 +177,6 @@ namespace Metasound
 		
 		// unsubscribe from source events
 		{
-			const TWeakObjectPtr<UMetaSoundSource> Source = GetMetaSoundSource();
-			
 			if (Source.IsValid())
 			{
 				// Must stay in sync with what Initialize() subscribes to, or subscriptions accumulate on the source.
@@ -185,7 +200,11 @@ namespace Metasound
 
 	bool FMetasoundGeneratorHandle::IsValid() const
 	{
-		return bIsInstanceKeyed ? InstanceSource.IsValid() : AudioComponent.IsValid();
+		// Nothing is left to follow once the source the handle subscribed to is gone. A handle created from a UAudioComponent
+		// also lasts no longer than the component, as it always has. GetGenerator may ask from another thread, where only the
+		// thread-safe test is reliable while garbage collection runs.
+		const bool bThreadsafeTest = !IsInGameThread();
+		return Source.IsValid(false, bThreadsafeTest) && (AudioComponent.IsExplicitlyNull() || AudioComponent.IsValid(false, bThreadsafeTest));
 	}
 
 	uint64 FMetasoundGeneratorHandle::GetAudioComponentId() const
@@ -303,11 +322,15 @@ namespace Metasound
 
 		if (bIsInstanceKeyed)
 		{
-			return FString::Printf(TEXT("%s [InstanceId:%llu]"), *GetNameSafe(InstanceSource.Get()), InstanceID);
+			return FString::Printf(TEXT("%s [InstanceId:%llu]"), *GetNameSafe(Source.Get()), InstanceID);
 		}
 
-		check(AudioComponent.IsValid());
-		return FString::Printf(TEXT("%s [Id:%lld] with owner %s"), *GetNameSafe(AudioComponent.Get()), AudioComponentId, *GetNameSafe(AudioComponent->GetOwner()));
+		if (AudioComponent.IsValid())
+		{
+			return FString::Printf(TEXT("%s [Id:%lld] with owner %s"), *GetNameSafe(AudioComponent.Get()), AudioComponentId, *GetNameSafe(AudioComponent->GetOwner()));
+		}
+
+		return FString::Printf(TEXT("%s [Id:%llu]"), *GetNameSafe(Source.Get()), AudioComponentId);
 	}
 
 	void FMetasoundGeneratorHandle::SetGenerator(TWeakPtr<FMetasoundGenerator>&& InGenerator)
@@ -412,27 +435,6 @@ namespace Metasound
 			PinnedGenerator->RemoveGraphSetCallback(GeneratorGraphSetDelegateHandle);
 			PinnedGenerator->OnVertexInterfaceDataUpdatedWithChanges.Remove(GeneratorVertexInterfaceChangedDelegateHandle);
 		}
-	}
-
-	TWeakObjectPtr<UMetaSoundSource> FMetasoundGeneratorHandle::GetMetaSoundSource() const
-	{
-		METASOUND_LLM_SCOPE;
-		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetasoundGeneratorHandle::GetMetaSoundSource);
-
-		if (bIsInstanceKeyed)
-		{
-			// Held directly, so no UAudioComponent::GetSound() and no game thread requirement.
-			return InstanceSource;
-		}
-
-		check(IsInGameThread()); // UAudioComponent::GetSound() isn't thread-safe.
-
-		if (!IsValid())
-		{
-			return nullptr;
-		}
-
-		return Cast<UMetaSoundSource>(AudioComponent->GetSound());
 	}
 
 	void FMetasoundGeneratorHandle::SendParametersToGenerator() const
@@ -562,8 +564,6 @@ namespace Metasound
 
 		// Find the output node and get the data type/node id from that
 		{
-			const TWeakObjectPtr<UMetaSoundSource> Source = GetMetaSoundSource();
-
 			if (!Source.IsValid())
 			{
 				UE_LOGF(LogMetaSound, Warning, "Couldn't find the MetaSound Source");
@@ -832,7 +832,22 @@ UMetasoundGeneratorHandle* UMetasoundGeneratorHandle::CreateMetaSoundGeneratorHa
 	}
 
 	UMetasoundGeneratorHandle* Handle = NewObject<UMetasoundGeneratorHandle>();
-	return Handle->InitGeneratorHandle(OnComponent) ? Handle : nullptr;
+	return Handle->InitGeneratorHandle(Metasound::FMetasoundGeneratorHandle::Create(OnComponent)) ? Handle : nullptr;
+}
+
+UMetasoundGeneratorHandle* UMetasoundGeneratorHandle::CreateMetaSoundGeneratorHandle(UMetaSoundSource* Source, uint64 AudioComponentId)
+{
+	METASOUND_LLM_SCOPE;
+	METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(UMetasoundGeneratorHandle::CreateMetaSoundGeneratorHandle_ID);
+
+	// Zero is the id every sound started with no audio component id plays under, and INDEX_NONE the one no sound has.
+	if (!Source || AudioComponentId == 0 || AudioComponentId == INDEX_NONE)
+	{
+		return nullptr;
+	}
+
+	UMetasoundGeneratorHandle* Handle = NewObject<UMetasoundGeneratorHandle>();
+	return Handle->InitGeneratorHandle(Metasound::FMetasoundGeneratorHandle::Create(Source, AudioComponentId, Metasound::EGeneratorHandleID::AudioComponent)) ? Handle : nullptr;
 }
 
 void UMetasoundGeneratorHandle::BeginDestroy()
@@ -974,9 +989,9 @@ float UMetasoundGeneratorHandle::GetRelativeRenderCost() const
 	return 0.f;
 }
 
-bool UMetasoundGeneratorHandle::InitGeneratorHandle(TWeakObjectPtr<UAudioComponent>&& AudioComponent)
+bool UMetasoundGeneratorHandle::InitGeneratorHandle(TSharedPtr<Metasound::FMetasoundGeneratorHandle>&& InGeneratorHandle)
 {
-	GeneratorHandle = Metasound::FMetasoundGeneratorHandle::Create(MoveTemp(AudioComponent));
+	GeneratorHandle = MoveTemp(InGeneratorHandle);
 
 	if (!GeneratorHandle.IsValid())
 	{
