@@ -386,6 +386,9 @@ public:
 	/** Refreshes the primitive's indirect lighting cache uniform buffer contents and clears the dirty state. */
 	void UpdateBufferContents(FRHICommandListBase& RHICmdList, const FPrimitiveSceneInfo* PrimitiveSceneInfo);
 
+	/** Refreshes the uniform buffers of the primitives the views marked dirty. */
+	void UpdatePrimitiveBuffers(FRHICommandListBase& RHICmdList, TConstArrayView<FViewInfo> Views);
+
 	/** Declared-read handles for tasks that consume the extension's arrays (e.g. cached mesh draw command building). */
 	FUniformBuffersArray& GetUniformBuffersArray() { return UniformBuffers; }
 	FAllocationsArray& GetAllocationsArray() { return Allocations; }

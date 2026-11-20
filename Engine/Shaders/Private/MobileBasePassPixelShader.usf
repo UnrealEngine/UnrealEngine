@@ -1227,7 +1227,7 @@ void Main(
 		float3 SeparatedWaterMainDirLightLuminance = float3(0, 0, 0);
 
 		const bool CameraIsUnderWater = false;	// Fade out the material contribution over to water contribution according to material opacity.
-		float3 SunIlluminance = ResolvedView.DirectionalLightColor.rgb * PI;			// times PI because it is divided by PI on CPU (=luminance) and we want illuminance here. 
+		float3 SunIlluminance = Scene.DirectionalLight.Color.rgb * PI;			// times PI because it is divided by PI on CPU (=luminance) and we want illuminance here. 
 		float3 WaterDiffuseIndirectIlluminance = WaterDiffuseIndirectLuminance * PI;	// DiffuseIndirectLighting is luminance. So we need to multiply by PI to get illuminance.
 #if MOBILE_EMULATION
 		SunIlluminance = lerp(SunIlluminance, 0.0f, View.UnlitViewmodeMask);

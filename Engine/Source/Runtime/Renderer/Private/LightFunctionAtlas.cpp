@@ -747,6 +747,7 @@ void FLightFunctionAtlas::AllocateTexture2DAtlas(FRDGBuilder& GraphBuilder)
 
 BEGIN_SHADER_PARAMETER_STRUCT(FLightFunctionAtlasRenderParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
@@ -760,6 +761,7 @@ void FLightFunctionAtlas::RenderAtlasSlots(FRDGBuilder& GraphBuilder, const TArr
 	
 	FLightFunctionAtlasRenderParameters* PassParameters = GraphBuilder.AllocParameters<FLightFunctionAtlasRenderParameters>();
 	PassParameters->View = Views[0].GetShaderParameters();
+	PassParameters->Scene = Views[0].GetSceneUniforms().GetBuffer(GraphBuilder);
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(RDGAtlasTexture2D, ERenderTargetLoadAction::ENoAction);
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("LightFunctionAtlas Generation"),

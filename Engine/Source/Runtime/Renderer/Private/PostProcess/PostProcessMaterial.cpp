@@ -20,6 +20,7 @@
 #include "PostProcess/SceneRenderTargets.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "SceneRendering.h"
+#include "ScenePrivate.h"
 #include "ClearQuad.h"
 #include "Materials/MaterialExpressionSceneTexture.h"
 #include "Materials/MaterialExpressionUserSceneTexture.h"
@@ -477,6 +478,18 @@ FPostProcessMaterialParameters* GetPostProcessMaterialParameters(
 	FPostProcessMaterialParameters* PostProcessMaterialParameters = GraphBuilder.AllocParameters<FPostProcessMaterialParameters>();
 	PostProcessMaterialParameters->SceneTextures = Inputs.SceneTextures;
 	PostProcessMaterialParameters->View = View.ViewUniformBuffer;
+	if (Inputs.bStandalonePass)
+	{
+		const FScene* Scene = View.Family->Scene ? View.Family->Scene->GetRenderScene() : nullptr;
+		FSceneUniformBuffer SceneUniforms;
+		FScene::SetSceneUniformsNoRenderer(Scene, SceneUniforms);
+		PostProcessMaterialParameters->Scene = SceneUniforms.GetBuffer(GraphBuilder);
+	}
+	else
+	{
+		PostProcessMaterialParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
+	}
+
 	PostProcessMaterialParameters->EyeAdaptationBuffer = GraphBuilder.CreateSRV(GetEyeAdaptationBuffer(GraphBuilder, View));
 	PostProcessMaterialParameters->PostProcessOutput = GetScreenPassTextureViewportParameters(OutputViewport);
 	PostProcessMaterialParameters->RenderTargets[0] = Output.GetRenderTargetBinding();

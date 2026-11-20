@@ -5,6 +5,7 @@
 #include "RenderUtils.h"
 #include "SceneCore.h"
 #include "ScenePrivate.h"
+#include "SceneRendering.h"
 #include "VolumetricLightmapSceneExtension.h"
 
 IMPLEMENT_SCENE_EXTENSION(FIndirectLightingSceneExtension);
@@ -145,6 +146,18 @@ void FIndirectLightingSceneExtension::UpdateBufferContents(FRHICommandListBase& 
 	}
 
 	BufferDirty[ScenePrimitiveId] = false;
+}
+
+void FIndirectLightingSceneExtension::UpdatePrimitiveBuffers(FRHICommandListBase& RHICmdList, TConstArrayView<FViewInfo> Views)
+{
+	for (const FViewInfo& View : Views)
+	{
+		for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : View.DirtyIndirectLightingCacheBufferPrimitives)
+		{
+			// A primitive listed by several views is updated once: the first update clears its dirty state.
+			UpdateBufferContents(RHICmdList, PrimitiveSceneInfo);
+		}
+	}
 }
 
 void FIndirectLightingSceneExtension::UpdateBufferContents(

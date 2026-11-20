@@ -17,6 +17,7 @@
 #include "SceneTextureParameters.h"
 #include "DynamicPrimitiveDrawing.h"
 #include "ShaderPrint.h"
+#include "SceneUniformBuffer.h"
 
 // Console variables
 int32 GPhysicsFieldTargetType = EFieldPhysicsType::Field_PhysicsType_Max;
@@ -66,6 +67,7 @@ class FPhysicsFieldRayMarchingCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
 		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintParameters)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_SRV(Buffer<float4>, BoundsMin)
 		SHADER_PARAMETER_SRV(Buffer<float4>, BoundsMax)
 		SHADER_PARAMETER(uint32, BoundsOffset)
@@ -105,6 +107,7 @@ static FPhysicsFieldRayMarchingCS::FParameters* CreateShaderParameters(FRDGBuild
 	Parameters->OutputTexture = GraphBuilder.CreateUAV(OutputTexture);
 	Parameters->OutputResolution = OutputResolution;
 	Parameters->ViewUniformBuffer = View.ViewUniformBuffer;
+	Parameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 	Parameters->SceneTextures = SceneTextures;
 
 	ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, Parameters->ShaderPrintParameters);

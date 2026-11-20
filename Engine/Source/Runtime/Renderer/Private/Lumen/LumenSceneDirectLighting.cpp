@@ -810,6 +810,7 @@ class FLumenDirectLightingShadowMaskFromLightAttenuationWithLightFunctionCS : pu
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenDirectLightingNonRayTracedShadowsParameters, Common)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLightFunctionParameters, LightFunctionParameters)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FThreadGroupSize32 : SHADER_PERMUTATION_BOOL("THREADGROUP_SIZE_32");
@@ -1242,6 +1243,7 @@ static int32 ComputeShadowMaskFromLightAttenuation(
 		if (LightFunctionMaterialProxy)
 		{
 			FLumenDirectLightingShadowMaskFromLightAttenuationWithLightFunctionCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenDirectLightingShadowMaskFromLightAttenuationWithLightFunctionCS::FParameters>();
+			PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 			SetCommonParameters(PassParameters->Common, true);
 			SetPerLightParameters(PassParameters->Common.LightParameters, Light, ViewIndex);
 			const bool bUseCloudTransmittance = SetupLightCloudTransmittanceParameters(

@@ -2689,8 +2689,6 @@ protected:
 		TConstArrayView<Nanite::FRasterResults> PrimaryNaniteRasterResults,
 		TConstArrayView<Nanite::FPackedView> PrimaryNaniteViews);
 
-	void UpdatePrimitiveIndirectLightingCacheBuffers(FRHICommandListBase& RHICmdList);
-
 	/**
 	 * Rounds up lights and sorts them according to what type of renderer supports them. The result is stored in OutSortedLights 
 	 * NOTE: Also extracts the SimpleLights AND adds them to the sorted range (first sub-range). 

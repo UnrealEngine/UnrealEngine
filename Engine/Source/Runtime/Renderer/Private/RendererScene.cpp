@@ -1847,6 +1847,12 @@ void FScene::ResetPhysicsField()
 	GetExtension<FPhysicsFieldSceneExtension>().ResetPhysicsField();
 }
 
+void FScene::SetSceneUniformsNoRenderer(const FScene* Scene, FSceneUniformBuffer& SceneUniforms)
+{
+	SceneUniforms.Set(SceneUB::PhysicsField, FPhysicsFieldSceneExtension::GetSceneParameters(Scene));
+	SceneUniforms.Set(SceneUB::DirectionalLight, FDirectionalLightSceneExtension::GetSceneParameters(Scene));
+}
+
 void FScene::AddHairStrands(FHairStrandsInstance* Proxy)
 {
 	if (Proxy)

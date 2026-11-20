@@ -486,6 +486,7 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 		FRDGBuilder& GraphBuilder = RenderContext.GraphBuilder;
 		
 		FSceneUniformBuffer& SceneUniforms = *CreateSinglePrimitiveSceneUniformBuffer(GraphBuilder, FeatureLevel, Mesh);
+		FScene::SetSceneUniformsNoRenderer(Scene, SceneUniforms);
 
 		if (!FRDGSystemTextures::IsValid(GraphBuilder))
 		{
