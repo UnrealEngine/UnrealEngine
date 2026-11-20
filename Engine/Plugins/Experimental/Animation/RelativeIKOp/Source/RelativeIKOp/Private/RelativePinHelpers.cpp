@@ -111,7 +111,7 @@ FTransform ComputePinBoneTransform(
 	case EPinBoneRotationMode::MaintainOffsetFromBoneToCopyFrom:
 		{
 			// apply "copy from" rotation plus delta
-			TargetTransform.SetRotation(PinData.RefRotDelta * SourceTransform.GetRotation());
+			TargetTransform.SetRotation(SourceTransform.GetRotation() * PinData.RefRotDelta);
 			break;
 		}
 

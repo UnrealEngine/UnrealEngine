@@ -742,7 +742,7 @@ void FIKRetargetRelativeIKOp::InitializePinData(const FIKRetargetProcessor& Proc
 		PinData.SourceTargetOffsetTfm = PropBoneRefPoseGlobal.GetRelativeTransform(TargetBoneRefPoseGlobal);
 		PinData.SourceLocalRefTfm = PropBoneParentRefPoseGlobal.GetRelativeTransform(PropBoneRefPoseGlobal);
 		PinData.TargetLocalRefTfm = TargetBoneParentRefPoseGlobal.GetRelativeTransform(TargetBoneRefPoseGlobal);
-		PinData.RefRotDelta = TargetBoneRefPoseGlobal.GetRotation() * PropBoneRefPoseGlobal.GetRotation().Inverse();
+		PinData.RefRotDelta = PropBoneRefPoseGlobal.GetRotation().Inverse() * TargetBoneRefPoseGlobal.GetRotation();
 		
 		PinData.bIsForceFixed = PinBoneInfo.bPropIsForceFixed;
 		PinData.RuntimeOffsetAdjust = PinBoneInfo.RuntimeOffsetAdjust;
@@ -1359,7 +1359,9 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 				const FQuat SourceRot = SourceInitPose->GlobalPose[SourceBoneIdx].GetRotation();
 				const FQuat TargetInvRot = TargetInitPose->GlobalPose[TargetBoneIdx].GetRotation().Inverse();
 				
-				const bool bValidRot = (!SourceRot.ContainsNaN() && !TargetInvRot.ContainsNaN());
+				// Drop ref-delta on global-rotation attach bones as we don't keep ref relative pose
+				const bool bPinGlobalRot = (PinIdx != INDEX_NONE) && (PinBoneData[PinIdx].RotationMode == EPinBoneRotationMode::CopyGlobalRotation); 
+				const bool bValidRot = (!SourceRot.ContainsNaN() && !TargetInvRot.ContainsNaN() && !bPinGlobalRot);
 				NodeFrameData[NodeIdx].TargetDeltaRot = (bValidRot) ? TargetInvRot * SourceRot : FQuat::Identity;
 			}
 			
