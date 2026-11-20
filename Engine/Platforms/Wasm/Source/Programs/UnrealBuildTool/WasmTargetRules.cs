@@ -52,7 +52,8 @@ namespace UnrealBuildTool
 		/// An Android device on the desktop tier starts its threads past the pool one Worker load at a time. The page's choice comes
 		/// first, window.ueProfile.poolSize: a device profile's (Build/Template/wasm-profile.js, the page's ue-profile-[class] meta,
 		/// content "pool=N"), else the threading settings' (wasm-compat.js threading(): the class's ue-pool-[class] override, 1 on a
-		/// class set single-threaded off iOS, 3 on an iOS set threaded); without one the rules above apply (bracket names: the
+		/// class set single-threaded off iOS (plus 1 for the audio thread and 1 for the OPFS proxy thread where Saved is on OPFS),
+		/// 3 on an iOS set threaded); without one the rules above apply (bracket names: the
 		/// closure pass keeps them). The page's value is used only when it is a whole number from 1 to 128 (the pool is made by
 		/// counting it down, so a negative or fractional size would make Workers until the tab dies), and a value that cannot be
 		/// read or converted counts as none; otherwise the rules apply</summary>
