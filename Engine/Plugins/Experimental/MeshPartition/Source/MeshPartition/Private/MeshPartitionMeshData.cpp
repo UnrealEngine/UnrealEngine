@@ -800,10 +800,23 @@ void FMeshData::ConvertToMeshDescription(FMeshDescription& OutMeshDescription) c
 	TArray<FVertexID> VertexMapping;
 	VertexMapping.SetNum(MaxVertexID());
 
+	TArray<TArray<FUVID>> VertexUVIDs;
+	VertexUVIDs.SetNum(TotalUVLayers);
+	for (TArray<FUVID>& LayerUVIDs : VertexUVIDs)
+	{
+		LayerUVIDs.SetNumUninitialized(MaxVertexID());
+	}
+
 	int NextVertexID = 0;
 	for (int VertexID : VertexIndicesItr())
 	{
 		VertexMapping[VertexID] = Builder.AppendVertex(GetVertex(VertexID));
+
+		for (int32 UVLayer = 0; UVLayer < TotalUVLayers; ++UVLayer)
+		{
+			const FVector2f UV = (UVLayer == CHANNEL_UV_INDEX) ? GetChannelUV(VertexID) : GetVertexUV(VertexID, UVLayer - SOURCE_UV_OFFSET);
+			VertexUVIDs[UVLayer][VertexID] = Builder.AppendUV(FVector2D(UV), UVLayer);
+		}
 	}
 
 	FPolygonGroupID ZeroGroupID = Builder.AppendPolygonGroup();
@@ -821,28 +834,10 @@ void FMeshData::ConvertToMeshDescription(FMeshDescription& OutMeshDescription) c
 
 		const FTriangleID NewTriangle = Builder.AppendTriangle(TriVertInstances[0], TriVertInstances[1], TriVertInstances[2], ZeroGroupID);
 
+		for (int32 UVLayer = 0; UVLayer < TotalUVLayers; ++UVLayer)
 		{
-			FUVID UVIDs[3] = {};
-
-			for (int Index = 0; Index < 3; ++Index)
-			{
-				const FVector2f ChannelUV = GetChannelUV(Triangle[Index]);
-				UVIDs[Index] = Builder.AppendUV(FVector2D(ChannelUV), CHANNEL_UV_INDEX);
-			}
-
-			Builder.AppendUVTriangle(NewTriangle, UVIDs[0], UVIDs[1], UVIDs[2], CHANNEL_UV_INDEX);
-		}
-
-		for (int32 ChannelIdx = 0; ChannelIdx < NumSourceUVChannels; ++ChannelIdx)
-		{
-			FUVID UVIDs[3] = {};
-
-			for (int Index = 0; Index < 3; ++Index)
-			{
-				UVIDs[Index] = Builder.AppendUV(FVector2D(GetVertexUV(Triangle[Index], ChannelIdx)), ChannelIdx + SOURCE_UV_OFFSET);
-			}
-
-			Builder.AppendUVTriangle(NewTriangle, UVIDs[0], UVIDs[1], UVIDs[2], ChannelIdx + SOURCE_UV_OFFSET);
+			const TArray<FUVID>& LayerUVIDs = VertexUVIDs[UVLayer];
+			Builder.AppendUVTriangle(NewTriangle, LayerUVIDs[Triangle[0]], LayerUVIDs[Triangle[1]], LayerUVIDs[Triangle[2]], UVLayer);
 		}
 
 		for (int Index = 0; Index < 3; ++Index)
