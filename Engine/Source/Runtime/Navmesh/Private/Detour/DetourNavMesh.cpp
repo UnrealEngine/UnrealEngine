@@ -1235,7 +1235,7 @@ void dtNavMesh::connectExtLinks(dtMeshTile* tile, dtMeshTile* target, int side, 
 {
 	if (!tile) return;
 	
-	dtChunkArray<FConnectingPolyData> cons(16);
+	dtChunkArray<FConnectingPolyData>& cons = m_connectingPolysScratch; //@UE
 
 	// Connect border links.
 	for (int i = 0; i < tile->header->polyCount; ++i)

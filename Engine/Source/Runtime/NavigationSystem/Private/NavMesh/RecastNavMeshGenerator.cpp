@@ -1971,19 +1971,7 @@ FRecastTileGenerator::FRecastTileGenerator(FRecastNavMeshGenerator& ParentGenera
 
 FRecastTileGenerator::~FRecastTileGenerator()
 {
-	if (FakeSpanStorage)
-	{
-		// Fake HFs built by BuildFakeHeightfields — free via dedicated path
-		// to avoid rcFreeHeightField trying to free our FMemory arrays.
-		FreeFakeHeightfields();
-	}
-	else
-	{
-		rcFreeHeightField(SolidHF);
-		rcFreeCompactHeightfield(CompactHF);
-	}
-
-	rcFreeHeightField(ModifiersHF);
+	ReleaseGenerationScratchData();
 
 	GenNavDataTimeSlicedGenerationContext.Reset();
 	GenNavDataTimeSlicedAllocator.Reset();
@@ -2199,9 +2187,37 @@ bool FRecastTileGenerator::DoWork()
 		bSuccess = GenerateTile();
 
 		DumpAsyncData();
+
+		if (bReleaseGenerationScratchData)
+		{
+			ReleaseGenerationScratchData();
+		}
 	}
 
 	return bSuccess;
+}
+
+void FRecastTileGenerator::ReleaseGenerationScratchData()
+{
+	if (FakeSpanStorage)
+	{
+		FreeFakeHeightfields();
+	}
+	else
+	{
+		rcFreeHeightField(SolidHF);
+		SolidHF = nullptr;
+		rcFreeCompactHeightfield(CompactHF);
+		CompactHF = nullptr;
+	}
+
+	rcFreeHeightField(ModifiersHF);
+	ModifiersHF = nullptr;
+
+	RasterizeGeomRecastTriAreas.Empty();
+	RasterizeGeomRecastTris.Empty();
+	RasterizeGeometryWorldRecastCoords.Empty();
+	RasterizeGeometryFlippedIndices.Empty();
 }
 
 void FRecastTileGenerator::DumpAsyncData()
@@ -9343,7 +9359,9 @@ TSharedRef<FRecastTileGenerator> FRecastNavMeshGenerator::CreateTileGenerator(co
 {
 	SCOPE_CYCLE_COUNTER(STAT_Navigation_CreateTileGenerator);
 
-	return ConstructTileGeneratorImpl<FRecastTileGenerator>(Coord, DirtyAreas, PendingTileCreationTime);
+	TSharedRef<FRecastTileGenerator> TileGenerator = ConstructTileGeneratorImpl<FRecastTileGenerator>(Coord, DirtyAreas, PendingTileCreationTime);
+	TileGenerator->bReleaseGenerationScratchData = true;
+	return TileGenerator;
 }
 
 void FRecastNavMeshGenerator::RemoveAllTiles(TArray<FNavTileRef>& UpdatedTiles)

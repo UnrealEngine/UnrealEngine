@@ -678,6 +678,13 @@ private:
 	void AddConvexShapeToModifiersHeightField(const FAreaNavModifier& ModifierArea);
 	void AddInstancedConvexShapeToModifiersHeightField(const FAreaNavModifier& ModifierArea, const FTransform& LocalToWorld);
 	void AddConvexDataToModifiersHeightField(const FConvexNavAreaData& ConvexData);
+
+	/** Frees the heightfields and the rasterization scratch arrays; a second call does nothing. Call it only when no generation step is running. */
+	void ReleaseGenerationScratchData();
+
+	/** When true, DoWork frees the heightfields and the rasterization scratch arrays once the tile is generated.
+	 *  DoWorkTimeSliced does not read the flag: its tiles keep them until the destructor. */
+	bool bReleaseGenerationScratchData = false;
 };
 
 struct FRecastTileGeneratorWrapper : public FNonAbandonableTask

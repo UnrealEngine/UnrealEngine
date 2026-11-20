@@ -1084,6 +1084,12 @@ private:
 	NAVMESH_API bool isTileLocInValidRange(const dtReal tx, const dtReal ty) const;
 	NAVMESH_API void calcTileLoc(const dtReal* pos, dtReal* tx, dtReal* ty) const;
 
+	//@UE BEGIN
+	/// Holds the result of findConnectingPolys for connectExtLinks. The navmesh keeps it between calls, so adding a tile does not
+	/// allocate one per neighbor tile. It allocates with DT_ALLOC_TEMP, because findConnectingPolys takes an array of that type.
+	dtChunkArray<FConnectingPolyData> m_connectingPolysScratch;
+	//@UE END
+
 public:
 	dtNavMeshParams m_params;			///< Current initialization params.
 	dtReal m_orig[3];					///< Origin of the tile (0,0)
