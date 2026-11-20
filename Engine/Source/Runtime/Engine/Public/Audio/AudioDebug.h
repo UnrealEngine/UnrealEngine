@@ -151,6 +151,26 @@ namespace Audio
 		void QuerySoloMuteSoundCue(const FName Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
 		ENGINE_API void QuerySoloMuteSubmix(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
 
+		/*
+		  * Extra solo and mute rules
+		  * FSoundSource::GetDebugVolume() asks each registered predicate about each wave instance, on the audio thread, after the wave, cue and class checks.
+		  * A predicate sets bOutIsSoloed or bOutIsMuted and OutReason (shown by Audio Insights) when its rule applies, and leaves them unchanged otherwise.
+		  * A predicate runs under a lock: it must not add or remove predicates, and should be cheap when it has nothing soloed or muted.
+		*/
+		using FSoloMutePredicate = TFunction<void(const FWaveInstance& InWaveInstance, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason)>;
+
+		// (any thread)
+		ENGINE_API FDelegateHandle AddSoloMutePredicate(FSoloMutePredicate&& InPredicate);
+
+		// (any thread) Waits for a query that is running, so the state that the predicate captured can be released after this returns.
+		ENGINE_API void RemoveSoloMutePredicate(FDelegateHandle InHandle);
+
+		// (any thread)
+		bool HasSoloMutePredicates() const { return NumSoloMutePredicates.load(std::memory_order_relaxed) > 0; }
+
+		// Asks each registered predicate in order (audio thread, or any thread in tests)
+		ENGINE_API void QuerySoloMutePredicates(const FWaveInstance& InWaveInstance, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
+
 		UE_DEPRECATED(6.0, "Use the FName overload instead to avoid an FString/FName round trip.")
 		ENGINE_API void QuerySoloMuteSoundClass(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
 		UE_DEPRECATED(6.0, "Use the FName overload instead to avoid an FString/FName round trip.")
@@ -252,6 +272,16 @@ namespace Audio
 		/** Sound Classes directly soloed/muted by the user (game thread). DebugNames holds the audio thread's copy. */
 		TSet<FName> ExplicitlySoloedSoundClasses;
 		TSet<FName> ExplicitlyMutedSoundClasses;
+
+		// Registered solo and mute predicates (see AddSoloMutePredicate). Read on the audio thread under a read lock.
+		struct FSoloMutePredicateEntry
+		{
+			FDelegateHandle Handle;
+			FSoloMutePredicate Predicate;
+		};
+		TArray<FSoloMutePredicateEntry> SoloMutePredicates;
+		mutable FRWLock SoloMutePredicatesLock;
+		std::atomic<int32> NumSoloMutePredicates { 0 };
 
 		/** Draw color per ActiveSound play order explicitly shown in world (audio thread). */
 		TMap<uint32, FColor> SoundsShownInWorld;

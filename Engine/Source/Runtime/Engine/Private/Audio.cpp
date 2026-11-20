@@ -746,6 +746,16 @@ float FSoundSource::GetDebugVolume(const float InVolume)
 		}
 	}
 
+	// Registered solo/mute predicates
+	if (OutVolume != 0.0f && Debugger.HasSoloMutePredicates())
+	{
+		Debugger.QuerySoloMutePredicates(*WaveInstance, Info.bIsSoloed, Info.bIsMuted, Info.MuteSoloReason);
+		if (Info.bIsMuted)
+		{
+			OutVolume = 0.0f;
+		}
+	}
+
 	// Update State.
 	FScopeLock Lock(&DebugInfo->CS);
 	{

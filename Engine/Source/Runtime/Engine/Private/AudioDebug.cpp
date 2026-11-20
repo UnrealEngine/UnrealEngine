@@ -12,6 +12,7 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "GameFramework/SpectatorPawn.h"
+#include "Misc/ScopeRWLock.h"
 #include "Slate/SceneViewport.h"
 #include "Sound/AudioSettings.h"
 #include "Sound/ReverbEffect.h"
@@ -2877,6 +2878,51 @@ namespace Audio
 	bool FAudioDebugger::IsMuteOrSoloActive() const
 	{
 		return bMuteOrSoloActive.load(std::memory_order_relaxed);
+	}
+
+	FDelegateHandle FAudioDebugger::AddSoloMutePredicate(FSoloMutePredicate&& InPredicate)
+	{
+		if (!InPredicate)
+		{
+			return FDelegateHandle();
+		}
+
+		FDelegateHandle Handle(FDelegateHandle::GenerateNewHandle);
+		FWriteScopeLock Lock(SoloMutePredicatesLock);
+		SoloMutePredicates.Add(FSoloMutePredicateEntry{ Handle, MoveTemp(InPredicate) });
+		NumSoloMutePredicates.store(SoloMutePredicates.Num(), std::memory_order_relaxed);
+		return Handle;
+	}
+
+	void FAudioDebugger::RemoveSoloMutePredicate(FDelegateHandle InHandle)
+	{
+		if (!InHandle.IsValid())
+		{
+			return;
+		}
+
+		// The write lock waits for a query that holds the read lock
+		FWriteScopeLock Lock(SoloMutePredicatesLock);
+		SoloMutePredicates.RemoveAll([&InHandle](const FSoloMutePredicateEntry& Entry) { return Entry.Handle == InHandle; });
+		NumSoloMutePredicates.store(SoloMutePredicates.Num(), std::memory_order_relaxed);
+	}
+
+	void FAudioDebugger::QuerySoloMutePredicates(const FWaveInstance& InWaveInstance, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const
+	{
+		if (!HasSoloMutePredicates())
+		{
+			return;
+		}
+
+		FReadScopeLock Lock(SoloMutePredicatesLock);
+		for (const FSoloMutePredicateEntry& Entry : SoloMutePredicates)
+		{
+			Entry.Predicate(InWaveInstance, bOutIsSoloed, bOutIsMuted, OutReason);
+			if (bOutIsMuted)
+			{
+				return;
+			}
+		}
 	}
 
 	void FAudioDebugger::UpdateMuteOrSoloActiveFlag()
