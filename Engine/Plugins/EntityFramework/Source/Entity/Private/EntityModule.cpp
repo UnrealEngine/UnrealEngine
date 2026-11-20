@@ -184,13 +184,14 @@ void FEntityModule::RegisterPredictsTypes()
 			{
 				return;
 			}
-			UWorld* World = GetWorldForEntityOrComponent(Obj);
-			if (!World)
-			{
-				return;
-			}
 
-			UE::Net::FNetRefHandle NetRefHandle = FindNetRefHandle(Obj, World);
+			// An entity out of the scene has no world and so no Iris handle; its stable name still identifies it,
+			// and ServerGetIrisRelevancyInfo reports it AlwaysRelevant on that name alone.
+			UE::Net::FNetRefHandle NetRefHandle;
+			if (UWorld* World = GetWorldForEntityOrComponent(Obj))
+			{
+				NetRefHandle = FindNetRefHandle(Obj, World);
+			}
 
 			uint8 bHasNetRefHandle = NetRefHandle.IsValid();
 			// Full name: a stable name under a spawned outer is not a path a client can find.
