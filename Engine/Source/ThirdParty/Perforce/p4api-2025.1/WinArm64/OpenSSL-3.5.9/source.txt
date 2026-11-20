@@ -1,0 +1,8 @@
+https://filehost.perforce.com/perforce/r25.1/bin.ntarm64/p4api_vs2022_dyn_openssl3.5.zip
+https://filehost.perforce.com/perforce/r25.1/bin.ntarm64/p4api_vs2022_dyn_vsdebug_openssl3.5.zip
+
+Package p4api-2025.1.3138991. lib\arm64\Release is the dyn package, lib\arm64\Debug the dyn_vsdebug one.
+
+SHA256
+df13c12e2ffa4a506fd4cd32ec3f3b4b6679355e76056a3d29787e729b5caf07 *p4api_vs2022_dyn_vsdebug_openssl3.5.zip
+770c5350d650d0f704080e318527979a5c4d434e20068426675ca99380b435e9 *p4api_vs2022_dyn_openssl3.5.zip
