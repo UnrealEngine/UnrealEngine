@@ -163,6 +163,9 @@ public:
 
 	DATAFLOWENGINE_API void RefreshSubGraphName();
 
+	/** Call from the PostLoad of the owning Dataflow asset, binds the handlers skipped by a load off the game thread */
+	void PostLoad();
+
 private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	virtual void PostSerialize(const FArchive& Ar) override;
@@ -209,6 +212,7 @@ private:
 
 	TWeakObjectPtr<UDataflow> DataflowAssetWeakPtr;
 	FDelegateHandle OnGraphChangedHandle;
+	bool bHandlersRegistered = false;
 };
 
 namespace UE::Dataflow
