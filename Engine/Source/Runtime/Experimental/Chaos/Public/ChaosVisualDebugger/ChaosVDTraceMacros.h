@@ -253,13 +253,13 @@
 	 *   CVD_TRACE_PARTICLE_EXTRA_DATA(SolverID, ParticleID, "MyCategory", FMyStruct, MyData, EChaosVDExtraDataSerializationMode::NativeSerialization);
 	 */
 	#ifndef CVD_TRACE_PARTICLE_EXTRA_DATA
-		#define CVD_TRACE_PARTICLE_EXTRA_DATA(SolverID, ParticleID, CategoryName, StructType, Data, ...) \
+		#define CVD_TRACE_PARTICLE_EXTRA_DATA(SolverID, ParticleID, InCategoryName, StructType, Data, ...) \
 		{ \
 			if (FChaosVisualDebuggerTrace::IsTracing()) \
 			{ \
 				Chaos::VisualDebugger::FChaosVDParticleExtraData CVDParticleExtraData__; \
 				Chaos::VisualDebugger::FChaosVDExtraDataCategory& CVDCategory__ = CVDParticleExtraData__.Categories.AddDefaulted_GetRef(); \
-				CVDCategory__.CategoryName = (CategoryName); \
+				CVDCategory__.CategoryName = (InCategoryName); \
 				CVDCategory__.AddEntry(StructType::StaticStruct(), &(Data), ##__VA_ARGS__); \
 				Chaos::VisualDebugger::TraceChaosVDParticleExtraData((SolverID), (ParticleID), CVDParticleExtraData__); \
 			} \
@@ -271,13 +271,13 @@
 	 *  Records which CVD optional data channel this entry was traced from so the
 	 *  post-load native-serialization dialog can name the source channel. */
 	#ifndef CVD_TRACE_PARTICLE_EXTRA_DATA_IN_CHANNEL
-		#define CVD_TRACE_PARTICLE_EXTRA_DATA_IN_CHANNEL(SolverID, ParticleID, ChannelId, CategoryName, StructType, Data, ...) \
+		#define CVD_TRACE_PARTICLE_EXTRA_DATA_IN_CHANNEL(SolverID, ParticleID, ChannelId, InCategoryName, StructType, Data, ...) \
 		{ \
 			if (FChaosVisualDebuggerTrace::IsTracing()) \
 			{ \
 				Chaos::VisualDebugger::FChaosVDParticleExtraData CVDParticleExtraData__; \
 				Chaos::VisualDebugger::FChaosVDExtraDataCategory& CVDCategory__ = CVDParticleExtraData__.Categories.AddDefaulted_GetRef(); \
-				CVDCategory__.CategoryName = (CategoryName); \
+				CVDCategory__.CategoryName = (InCategoryName); \
 				CVDCategory__.SourceChannelId = (ChannelId); \
 				CVDCategory__.AddEntry(StructType::StaticStruct(), &(Data), ##__VA_ARGS__); \
 				Chaos::VisualDebugger::TraceChaosVDParticleExtraData((SolverID), (ParticleID), CVDParticleExtraData__); \
@@ -426,11 +426,11 @@
 	#endif
 
 	#ifndef CVD_TRACE_PARTICLE_EXTRA_DATA
-		#define CVD_TRACE_PARTICLE_EXTRA_DATA(SolverID, ParticleID, CategoryName, StructType, Data, ...)
+		#define CVD_TRACE_PARTICLE_EXTRA_DATA(SolverID, ParticleID, InCategoryName, StructType, Data, ...)
 	#endif
 
 	#ifndef CVD_TRACE_PARTICLE_EXTRA_DATA_IN_CHANNEL
-		#define CVD_TRACE_PARTICLE_EXTRA_DATA_IN_CHANNEL(SolverID, ParticleID, ChannelId, CategoryName, StructType, Data, ...)
+		#define CVD_TRACE_PARTICLE_EXTRA_DATA_IN_CHANNEL(SolverID, ParticleID, ChannelId, InCategoryName, StructType, Data, ...)
 	#endif
 
 #endif // WITH_CHAOS_VISUAL_DEBUGGER
