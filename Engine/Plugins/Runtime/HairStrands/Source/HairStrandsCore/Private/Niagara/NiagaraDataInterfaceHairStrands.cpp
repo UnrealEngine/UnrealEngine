@@ -3565,7 +3565,7 @@ void UNiagaraDataInterfaceHairStrands::SetShaderParameters(const FNiagaraDataInt
 
 		// Projection Buffers
 		const bool bHasSkinnedInterpolation = InstanceRDG.IsRootValid();
-		const EHairSimulationInterpolationMode InterpolationModeValue = bHasSkinnedInterpolation ? (ProxyData->GlobalInterpolation ?
+		const EHairSimulationInterpolationMode InterpolationModeValue = bHasSkinnedInterpolation ? ((ProxyData->GlobalInterpolation && InstanceRDG.SampleCount > 0) ?
 			EHairSimulationInterpolationMode::RBF : EHairSimulationInterpolationMode::Skinned) : EHairSimulationInterpolationMode::Rigid;
 
 		// Simulation setup (we update the rest configuration based on the deformed positions 
