@@ -2465,6 +2465,26 @@ void FUtils::ProcessPinAssetReferences(const URigVMPin* InPin, FWorkspaceOutline
 				}
 			}
 		}
+		else if (const UScriptStruct* PinStruct = Cast<UScriptStruct>(TypeObject);
+			PinStruct != nullptr && !InPin->IsArray() && InPin->GetSubPins().IsEmpty())
+		{
+			// A struct pin with the HideSubPins meta data has no sub-pins to visit below, so the instanced structs
+			// that it holds are only reachable by importing the pin's value back into a struct.
+			const FString PinDefaultValue = InPin->GetDefaultValue();
+
+			FInstancedStruct PinValue(PinStruct);
+			if (!PinDefaultValue.IsEmpty()
+				&& PinStruct->ImportText(*PinDefaultValue, PinValue.GetMutableMemory(), nullptr, PPF_None, nullptr, PinStruct->GetName()) != nullptr)
+			{
+				TArray<FSoftObjectPath> ReferencedAssetPaths;
+				GetStructAssetReferences(PinStruct, PinValue.GetMemory(), ReferencedAssetPaths);
+
+				for (const FSoftObjectPath& ReferencedAssetPath : ReferencedAssetPaths)
+				{
+					HandleSoftObjectPath(ReferencedAssetPath);
+				}
+			}
+		}
 
 		for (const URigVMPin* SubPin : InPin->GetSubPins())
 		{

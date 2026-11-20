@@ -35,9 +35,11 @@
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "UAF/AnimNodes/UAFUseExternalPoseNode.h"
 #include "UncookedOnlyUtils.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "WorkspaceAssetRegistryInfo.h"
 
 // The AnimNode pin of a Run Anim Node has no value widget and no sub-pins on the graph node, since it is edited in the details panel.
 // The node subtitle is the only place on the graph that names the base node.
@@ -48,6 +50,7 @@ TEST_CLASS(FUAFRunAnimNodeSubTitleTests, "Animation.UAF.RunAnimNode.SubTitle")
 	URigVMEdGraphNode* EdGraphNode = nullptr;
 	URigVMUnitNode* ModelNode = nullptr;
 	TStrongObjectPtr<UAnimSequence> FirstSequence;
+	TArray<TStrongObjectPtr<UObject>> OutlinerAssets;
 
 	BEFORE_EACH()
 	{
@@ -81,6 +84,18 @@ TEST_CLASS(FUAFRunAnimNodeSubTitleTests, "Animation.UAF.RunAnimNode.SubTitle")
 		EdGraphNode = nullptr;
 		ModelNode = nullptr;
 		FirstSequence.Reset();
+
+		for (TStrongObjectPtr<UObject>& Asset : OutlinerAssets)
+		{
+			if (UObject* AssetToRelease = Asset.Get())
+			{
+				Asset.Reset();
+				AssetToRelease->ClearFlags(RF_Standalone | RF_Public);
+				AssetToRelease->MarkAsGarbage();
+			}
+		}
+		OutlinerAssets.Reset();
+
 		if (UUAFSystem* SystemToDelete = System.Get())
 		{
 			System.Reset();
@@ -103,6 +118,39 @@ TEST_CLASS(FUAFRunAnimNodeSubTitleTests, "Animation.UAF.RunAnimNode.SubTitle")
 		Player.InitializeAs<UE::UAF::FUAFSequencePlayerNodeDesc>();
 		Player.GetMutable<UE::UAF::FUAFSequencePlayerNodeDesc>().Sequence = InSequence;
 		return Player;
+	}
+
+	// The workspace outliner only lists a reference to an asset, and an object in the transient package is not one.
+	// So each sequence made here is public and in a /Temp package of its own.
+	UAnimSequence* MakeSequenceAsset(const TCHAR* InBaseName)
+	{
+		const FString PackageName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), FName(FString(TEXT("/Temp/")) + InBaseName)).ToString();
+		UPackage* Package = CreatePackage(*PackageName);
+		UAnimSequence* Sequence = NewObject<UAnimSequence>(Package, FName(InBaseName), RF_Public | RF_Standalone);
+		OutlinerAssets.Emplace(Sequence);
+		return Sequence;
+	}
+
+	// Returns the assets that the workspace outliner lists as references below the system, in export order.
+	// Builds the exports the way UAnimNextAssetWorkspaceAssetUserData does for the asset registry tag.
+	TArray<FSoftObjectPath> GetOutlinerAssetReferences() const
+	{
+		FWorkspaceOutlinerItemExports Exports;
+		Exports.Exports.Add(FWorkspaceOutlinerItemExport(System->GetFName(), System.Get()));
+
+		const UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(System.Get());
+		FAssetRegistryTagsContextData ContextData(EditorData, EAssetRegistryTagsCaller::Uncategorized);
+		UE::UAF::UncookedOnly::FUtils::GetAssetWorkspaceExports(EditorData, Exports, FAssetRegistryTagsContext(ContextData));
+
+		TArray<FSoftObjectPath> ReferencedAssets;
+		for (const FWorkspaceOutlinerItemExport& Export : Exports.Exports)
+		{
+			if (const FWorkspaceOutlinerAssetReferenceItemData* ReferenceData = Export.GetData().GetPtr<FWorkspaceOutlinerAssetReferenceItemData>())
+			{
+				ReferencedAssets.Add(ReferenceData->ReferredObjectPath);
+			}
+		}
+		return ReferencedAssets;
 	}
 
 	// A Control Rig blueprint of the kind the Control Rig editor authors, in a unique /Temp package.
@@ -288,6 +336,59 @@ TEST_CLASS(FUAFRunAnimNodeSubTitleTests, "Animation.UAF.RunAnimNode.SubTitle")
 		ASSERT_THAT(IsTrue(SetAnimNode(RigNode)));
 
 		ASSERT_THAT(AreEqual(RigBlueprint->GetName(), ModelNode->GetNodeSubTitle()));
+	}
+
+	// The workspace outliner lists the assets that the AnimNode references under the system.
+	// The AnimNode pin has no sub-pins, so the outliner exports must find those assets in the value of the pin.
+	TEST_METHOD(NoAnimNode_OutlinerListsNoAsset)
+	{
+		ASSERT_THAT(AreEqual(0, GetOutlinerAssetReferences().Num()));
+	}
+
+	TEST_METHOD(AssetBaseNode_OutlinerListsTheAsset)
+	{
+		UAnimSequence* Sequence = MakeSequenceAsset(TEXT("UAFRunAnimNodeOutliner_Base"));
+		ASSERT_THAT(IsTrue(SetAnimNode(MakeSequencePlayer(Sequence))));
+
+		const TArray<FSoftObjectPath> ReferencedAssets = GetOutlinerAssetReferences();
+		ASSERT_THAT(AreEqual(1, ReferencedAssets.Num()));
+		ASSERT_THAT(AreEqual(FSoftObjectPath(Sequence), ReferencedAssets[0]));
+
+		AssertAnimNodePinHasNoSubPins();
+	}
+
+	TEST_METHOD(ModifiedAssetBaseNode_OutlinerListsTheBaseAsset)
+	{
+		UAnimSequence* Sequence = MakeSequenceAsset(TEXT("UAFRunAnimNodeOutliner_Modified"));
+		TArray<TInstancedStruct<UE::UAF::FUAFModifierAnimNodeDesc>> Modifiers;
+		Modifiers.Emplace_GetRef().InitializeAs<UE::UAF::FUAFScalePlayRateNodeDesc>();
+		ASSERT_THAT(IsTrue(SetAnimNode(MakeSequencePlayer(Sequence), Modifiers)));
+
+		const TArray<FSoftObjectPath> ReferencedAssets = GetOutlinerAssetReferences();
+		ASSERT_THAT(AreEqual(1, ReferencedAssets.Num()));
+		ASSERT_THAT(AreEqual(FSoftObjectPath(Sequence), ReferencedAssets[0]));
+	}
+
+	TEST_METHOD(ChangingTheAsset_OutlinerListsOnlyTheNewAsset)
+	{
+		UAnimSequence* PreviousSequence = MakeSequenceAsset(TEXT("UAFRunAnimNodeOutliner_Previous"));
+		UAnimSequence* NewSequence = MakeSequenceAsset(TEXT("UAFRunAnimNodeOutliner_New"));
+
+		ASSERT_THAT(IsTrue(SetAnimNode(MakeSequencePlayer(PreviousSequence))));
+		ASSERT_THAT(IsTrue(SetAnimNode(MakeSequencePlayer(NewSequence))));
+
+		const TArray<FSoftObjectPath> ReferencedAssets = GetOutlinerAssetReferences();
+		ASSERT_THAT(AreEqual(1, ReferencedAssets.Num()));
+		ASSERT_THAT(AreEqual(FSoftObjectPath(NewSequence), ReferencedAssets[0]));
+	}
+
+	TEST_METHOD(BaseNodeWithoutAsset_OutlinerListsNoAsset)
+	{
+		TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> ExternalPose;
+		ExternalPose.InitializeAs<UE::UAF::FUAFUseExternalPoseNodeDesc>();
+		ASSERT_THAT(IsTrue(SetAnimNode(ExternalPose)));
+
+		ASSERT_THAT(AreEqual(0, GetOutlinerAssetReferences().Num()));
 	}
 };
 
