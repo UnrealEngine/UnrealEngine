@@ -16,13 +16,28 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailWidgetRow.h"
+#include "IDetailPropertyRow.h"
+#include "PropertyCustomizationHelpers.h"
+#include "PropertyHandle.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "AssetThumbnail.h"
+#include "ContentBrowserModule.h"
+#include "IContentBrowserSingleton.h"
+#include "Editor/AssetReferenceFilter.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "HAL/IConsoleManager.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Widgets/Text/STextBlock.h"
 #include "SWarningOrErrorBox.h"
 #include "Misc/MessageDialog.h"
 #include "PropertyRestriction.h"
@@ -270,6 +285,302 @@ void AddSuspiciousFrameRateBanner(IDetailLayoutBuilder& InDetailBuilder, UMetaHu
 		];
 }
 
+// The objects the body tracker plugin provides for visualizing the animation. An asset picker only lists what the
+// editor lets a project reference, which in UEFN leaves these out unless they are exposed. They are named here rather
+// than asked of the body tracker so that the picker is the same with or without it: when the plugin is not enabled
+// its objects are not in the asset registry and so are not listed.
+const TCHAR* const BodyTrackerVisualizationObjectAssetPaths[] =
+{
+	TEXT("/MetaHumanBodyTracker/SMPLFN/BP_MHA_UEFN_Preview.BP_MHA_UEFN_Preview"),
+};
+
+bool IsBodyTrackerVisualizationObject(const FAssetData& InAssetData)
+{
+	const FSoftObjectPath AssetPath = InAssetData.GetSoftObjectPath();
+
+	for (const TCHAR* VisualizationObjectAssetPath : BodyTrackerVisualizationObjectAssetPaths)
+	{
+		if (AssetPath == FSoftObjectPath(VisualizationObjectAssetPath))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/**
+ * The value widget for the Performance's Visualization Object. It takes the place of the stock object picker, which
+ * cannot be given assets to list beyond those the editor finds, so that the body tracker's visualization objects
+ * appear in the same list as everything else.
+ */
+class SMetaHumanPerformanceVisualizationObjectPicker : public SCompoundWidget
+{
+public:
+
+	SLATE_BEGIN_ARGS(SMetaHumanPerformanceVisualizationObjectPicker) {}
+		SLATE_ARGUMENT(TSharedPtr<FAssetThumbnailPool>, ThumbnailPool)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, UMetaHumanPerformance* InPerformance, const TSharedRef<IPropertyHandle>& InVisualizationObjectProperty)
+	{
+		Performance = InPerformance;
+		VisualizationObjectProperty = InVisualizationObjectProperty;
+
+		// The stock picker applies the asset filter the property names in its metadata. The filter is private to the
+		// Performance, so it is found here the same way, by name.
+		const FName FilterFunctionName(*InVisualizationObjectProperty->GetMetaData(TEXT("GetAssetFilter")));
+		if (InPerformance->FindFunction(FilterFunctionName))
+		{
+			ShouldFilterVisualizationObject = FOnShouldFilterAsset::CreateUFunction(InPerformance, FilterFunctionName);
+		}
+
+		ThumbnailObject = GetVisualizationObject();
+		Thumbnail = MakeShared<FAssetThumbnail>(FAssetData(ThumbnailObject.Get()), ThumbnailSize, ThumbnailSize, InArgs._ThumbnailPool);
+
+		ChildSlot
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.0f, 3.0f, 5.0f, 3.0f)
+			[
+				SNew(SBox)
+				.WidthOverride(static_cast<float>(ThumbnailSize))
+				.HeightOverride(static_cast<float>(ThumbnailSize))
+				[
+					Thumbnail->MakeThumbnailWidget()
+				]
+			]
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SAssignNew(ComboButton, SComboButton)
+					.IsEnabled(this, &SMetaHumanPerformanceVisualizationObjectPicker::IsEditable)
+					.OnGetMenuContent(this, &SMetaHumanPerformanceVisualizationObjectPicker::MakePickerMenu)
+					.OnMenuOpenChanged(this, &SMetaHumanPerformanceVisualizationObjectPicker::OnMenuOpenChanged)
+					.ButtonContent()
+					[
+						SNew(STextBlock)
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+						.Text(this, &SMetaHumanPerformanceVisualizationObjectPicker::GetVisualizationObjectName)
+						.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
+					]
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.HAlign(HAlign_Left)
+				.Padding(0.0f, 2.0f, 4.0f, 2.0f)
+				[
+					PropertyCustomizationHelpers::MakeBrowseButton(FSimpleDelegate::CreateSP(this, &SMetaHumanPerformanceVisualizationObjectPicker::BrowseToVisualizationObject))
+				]
+			]
+		];
+	}
+
+	virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override
+	{
+		SCompoundWidget::Tick(InAllottedGeometry, InCurrentTime, InDeltaTime);
+
+		// Polled rather than notified, as the Performance also changes its visualization object itself, eg when body
+		// tracking is switched on or off
+		const UObject* VisualizationObject = GetVisualizationObject();
+
+		if (ThumbnailObject.Get() != VisualizationObject)
+		{
+			ThumbnailObject = VisualizationObject;
+			Thumbnail->SetAsset(FAssetData(VisualizationObject));
+		}
+	}
+
+private:
+
+	UObject* GetVisualizationObject() const
+	{
+		return Performance.IsValid() ? Performance->VisualizationObject.Get() : nullptr;
+	}
+
+	FText GetVisualizationObjectName() const
+	{
+		const UObject* VisualizationObject = GetVisualizationObject();
+
+		return VisualizationObject ? FText::FromString(VisualizationObject->GetName()) : LOCTEXT("VisualizationObjectNone", "None");
+	}
+
+	bool IsEditable() const
+	{
+		return Performance.IsValid() && Performance->CanEditChange(VisualizationObjectProperty->GetProperty());
+	}
+
+	TSharedRef<SWidget> MakePickerMenu()
+	{
+		const bool bShouldCloseWindowAfterMenuSelection = true;
+		const bool bCloseSelfOnly = true;
+		const bool bSearchable = false;
+		FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr, nullptr, bCloseSelfOnly, &FCoreStyle::Get(), bSearchable);
+
+		const UObject* VisualizationObject = GetVisualizationObject();
+
+		if (VisualizationObject)
+		{
+			MenuBuilder.BeginSection(NAME_None, LOCTEXT("VisualizationObjectCurrentSection", "Current Asset"));
+
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("VisualizationObjectClear", "Clear"),
+				LOCTEXT("VisualizationObjectClearTooltip", "Clears the visualization object"),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Delete"),
+				FUIAction(FExecuteAction::CreateSP(this, &SMetaHumanPerformanceVisualizationObjectPicker::ClearVisualizationObject)));
+
+			MenuBuilder.EndSection();
+		}
+
+		// The picker is not handed the property. With it the picker drops everything a project may not reference, the
+		// body tracker's objects included. That rule is applied in ShouldFilterAsset instead, to all but those objects.
+		FAssetReferenceFilterContext ReferenceFilterContext;
+		ReferenceFilterContext.AddReferencingAssetsFromPropertyHandle(VisualizationObjectProperty);
+		ReferenceFilter = GEditor ? GEditor->MakeAssetReferenceFilter(ReferenceFilterContext) : nullptr;
+
+		FAssetPickerConfig AssetPickerConfig;
+		AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
+		AssetPickerConfig.InitialAssetSelection = FAssetData(VisualizationObject);
+		AssetPickerConfig.bAllowDragging = false;
+		AssetPickerConfig.SaveSettingsName = TEXT("AssetPropertyPicker"); // the view settings the stock property pickers share
+		AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateSP(this, &SMetaHumanPerformanceVisualizationObjectPicker::SetVisualizationObject);
+		AssetPickerConfig.OnAssetEnterPressed = FOnAssetEnterPressed::CreateSP(this, &SMetaHumanPerformanceVisualizationObjectPicker::SetVisualizationObjectToFirstOf);
+		AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateSP(this, &SMetaHumanPerformanceVisualizationObjectPicker::ShouldFilterAsset);
+		AssetPickerConfig.OnGetCustomSourceAssets = FOnGetCustomSourceAssets::CreateSP(this, &SMetaHumanPerformanceVisualizationObjectPicker::GetBodyTrackerVisualizationObjects);
+
+		FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+
+		MenuBuilder.BeginSection(NAME_None, LOCTEXT("VisualizationObjectBrowseSection", "Browse"));
+
+		const bool bNoIndent = true;
+		MenuBuilder.AddWidget(
+			SNew(SBox)
+			.WidthOverride(PickerSize)
+			.HeightOverride(PickerSize)
+			[
+				ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig)
+			],
+			FText::GetEmpty(),
+			bNoIndent);
+
+		MenuBuilder.EndSection();
+
+		return MenuBuilder.MakeWidget();
+	}
+
+	void OnMenuOpenChanged(bool bInIsOpen)
+	{
+		if (!bInIsOpen)
+		{
+			ComboButton->SetMenuContent(SNullWidget::NullWidget);
+		}
+	}
+
+	/** Adds the body tracker's visualization objects to the assets the picker found for itself */
+	void GetBodyTrackerVisualizationObjects(const FARFilter& InSourceFilter, TArray<FAssetData>& OutAssets) const
+	{
+		const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+
+		// InSourceFilter is not applied: it carries the folders the editor lets the picker look in, which is what
+		// leaves these objects out. The picker still passes them through ShouldFilterAsset and its search box.
+		for (const TCHAR* VisualizationObjectAssetPath : BodyTrackerVisualizationObjectAssetPaths)
+		{
+			const FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(VisualizationObjectAssetPath));
+
+			if (AssetData.IsValid())
+			{
+				OutAssets.Add(AssetData);
+			}
+		}
+	}
+
+	bool ShouldFilterAsset(const FAssetData& InAssetData) const
+	{
+		if (ShouldFilterVisualizationObject.IsBound() && ShouldFilterVisualizationObject.Execute(InAssetData))
+		{
+			return true;
+		}
+
+		if (IsBodyTrackerVisualizationObject(InAssetData))
+		{
+			return false;
+		}
+
+		return ReferenceFilter.IsValid() && !ReferenceFilter->PassesFilter(InAssetData);
+	}
+
+	void SetVisualizationObject(const FAssetData& InAssetData)
+	{
+		ComboButton->SetIsOpen(false);
+
+		VisualizationObjectProperty->SetValue(InAssetData);
+	}
+
+	void SetVisualizationObjectToFirstOf(const TArray<FAssetData>& InAssetData)
+	{
+		if (!InAssetData.IsEmpty())
+		{
+			SetVisualizationObject(InAssetData[0]);
+		}
+	}
+
+	void ClearVisualizationObject()
+	{
+		SetVisualizationObject(FAssetData());
+	}
+
+	void BrowseToVisualizationObject() const
+	{
+		UObject* VisualizationObject = GetVisualizationObject();
+
+		if (VisualizationObject && GEditor)
+		{
+			TArray<UObject*> ObjectsToBrowseTo = { VisualizationObject };
+			GEditor->SyncBrowserToObjects(ObjectsToBrowseTo);
+		}
+	}
+
+	// The sizes the stock object picker uses
+	static constexpr uint32 ThumbnailSize = 48;
+	static constexpr float PickerSize = 300.0f;
+
+	TWeakObjectPtr<UMetaHumanPerformance> Performance;
+	TSharedPtr<IPropertyHandle> VisualizationObjectProperty;
+	FOnShouldFilterAsset ShouldFilterVisualizationObject;
+	TSharedPtr<IAssetReferenceFilter> ReferenceFilter;
+	TSharedPtr<SComboButton> ComboButton;
+	TSharedPtr<FAssetThumbnail> Thumbnail;
+	TWeakObjectPtr<const UObject> ThumbnailObject;
+};
+
+void AddVisualizationObjectPicker(IDetailLayoutBuilder& InDetailBuilder, UMetaHumanPerformance* InPerformance)
+{
+	const TSharedRef<IPropertyHandle> VisualizationObjectProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, VisualizationObject));
+
+	IDetailPropertyRow* VisualizationObjectRow = InDetailBuilder.EditDefaultProperty(VisualizationObjectProperty);
+	check(VisualizationObjectRow);
+
+	VisualizationObjectRow->CustomWidget()
+		.NameContent()
+		[
+			VisualizationObjectProperty->CreatePropertyNameWidget()
+		]
+		.ValueContent()
+		.MinDesiredWidth(250.0f)
+		.MaxDesiredWidth(350.0f)
+		[
+			SNew(SMetaHumanPerformanceVisualizationObjectPicker, InPerformance, VisualizationObjectProperty)
+			.ThumbnailPool(InDetailBuilder.GetThumbnailPool())
+		];
+}
+
 } // namespace UE::MetaHuman::Private
 
 TSharedRef<IDetailCustomization> FMetaHumanPerformanceCustomization::MakeInstance()
@@ -294,6 +605,7 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 	}
 
 	AddSuspiciousFrameRateBanner(InDetailBuilder, Performance);
+	AddVisualizationObjectPicker(InDetailBuilder, Performance);
 
 	TSharedPtr<SWidget> NameWidget;
 	TSharedPtr<SWidget> ValueWidget;
