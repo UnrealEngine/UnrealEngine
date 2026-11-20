@@ -612,6 +612,17 @@ FVTDataAndStatus FUploadingVirtualTexture::ReadData(FGraphEventArray& OutComplet
 			}
 			return EVTRequestPageStatus::Invalid;
 		}
+		// CreateFileCacheHandle asserts if the chunk is not in any mounted container, so a build that is missing
+		// the chunk would crash instead of leaving these tiles unstreamed.
+		if (!BulkData.DoesExist())
+		{
+			if (!ChunkLogState[ChunkIndex].bLoggedInvalid)
+			{
+				UE_LOGF(LogVirtualTexturing, Error, "BulkData '%ls' for chunk %u of '%ls' is not in any mounted container.", *BulkData.GetDebugName(), ChunkIndex, *Name.ToString());
+				ChunkLogState[ChunkIndex].bLoggedInvalid = true;
+			}
+			return Priority == EVTRequestPagePriority::High ? EVTRequestPageStatus::Saturated : EVTRequestPageStatus::Invalid;
+		}
 		ChunkSource = EChunkSource::BulkData;
 #endif // !WITH_EDITOR
 		// If we have a valid file name then we can create a file handle directly to it.
