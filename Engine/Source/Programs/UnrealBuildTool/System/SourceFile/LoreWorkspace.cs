@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using EpicGames.Core;
 using UnrealBuildBase;
 
@@ -17,9 +16,9 @@ namespace UnrealBuildTool
 		public static bool IsLore { get; } = DirectoryReference.Exists(DirectoryReference.Combine(Unreal.RootDirectory, ".lore")) || !String.IsNullOrEmpty(Environment.GetEnvironmentVariable("LORE_WORKSPACE"));
 
 		/// <summary>Clears the read-only attribute so the mode can write the file.</summary>
-		public static void MakeWritable(FileReference File)
+		public static void MakeWritable(FileReference file)
 		{
-			FileReference.MakeWriteable(File);
+			FileReference.MakeWriteable(file);
 		}
 	}
 }
