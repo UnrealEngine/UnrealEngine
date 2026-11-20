@@ -203,6 +203,11 @@ static int32 GNaniteRayTracingMode = 0;
 static Nanite::ERayTracingMode ResolveNaniteRayTracingMode(int32 RequestedMode)
 {
 	const Nanite::ERayTracingMode Mode = (Nanite::ERayTracingMode)RequestedMode;
+	if (Mode != Nanite::ERayTracingMode::Fallback && !FDataDrivenShaderPlatformInfo::GetSupportsNaniteRayTracing(GMaxRHIShaderPlatform))
+	{
+		return Nanite::ERayTracingMode::Fallback;
+	}
+
 	if (Mode == Nanite::ERayTracingMode::CLAS && !GRHIGlobals.RayTracing.SupportsClusterOps)
 	{
 		return Nanite::ERayTracingMode::Fallback;
@@ -220,7 +225,14 @@ static void WarnIfNaniteRayTracingModeUnsupported(int32 RequestedMode)
 	const bool bUnsupported = ResolveNaniteRayTracingMode(RequestedMode) != (Nanite::ERayTracingMode)RequestedMode;
 	if (bUnsupported && RequestedMode != LastWarnedMode)
 	{
-		UE_LOGF(LogNanite, Warning, "Unable to use ERayTracingMode::CLAS because device doesn't support ray tracing cluster operations.");
+		if (!FDataDrivenShaderPlatformInfo::GetSupportsNaniteRayTracing(GMaxRHIShaderPlatform))
+		{
+			UE_LOGF(LogNanite, Warning, "Unable to use r.RayTracing.Nanite.Mode %d because the shader platform doesn't support Nanite ray tracing (bSupportsNaniteRayTracing).", RequestedMode);
+		}
+		else
+		{
+			UE_LOGF(LogNanite, Warning, "Unable to use ERayTracingMode::CLAS because device doesn't support ray tracing cluster operations.");
+		}
 	}
 
 	LastWarnedMode = bUnsupported ? RequestedMode : INDEX_NONE;
@@ -3703,8 +3715,10 @@ void FNaniteVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 
 bool FNaniteVertexFactory::ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters)
 {
+	const bool bRayTracingHitGroup = Parameters.ShaderType->GetFrequency() == SF_RayHitGroup && FDataDrivenShaderPlatformInfo::GetSupportsNaniteRayTracing(Parameters.Platform);
+
 	bool bShouldCompile =
-		(Parameters.ShaderType->GetFrequency() == SF_Compute || Parameters.ShaderType->GetFrequency() == SF_RayHitGroup) &&
+		(Parameters.ShaderType->GetFrequency() == SF_Compute || bRayTracingHitGroup) &&
 		(Parameters.MaterialParameters.bIsUsedWithNanite || Parameters.MaterialParameters.bIsSpecialEngineMaterial) &&
 		Nanite::IsSupportedMaterialDomain(Parameters.MaterialParameters.MaterialDomain) &&
 		Nanite::IsSupportedBlendMode(Parameters.MaterialParameters) &&

@@ -162,6 +162,10 @@ public:
 			{ \
 				return false; \
 			} \
+			if (PermutationVector.Get<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>().Get<FNaniteRayTracing>() && !FDataDrivenShaderPlatformInfo::GetSupportsNaniteRayTracing(Parameters.Platform)) \
+			{ \
+				return false; \
+			} \
 			return ShaderClass::ShouldCompilePermutation(Parameters, Lumen::ERayTracingShaderDispatchType::Inline); \
 		}\
 		static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters) \
@@ -333,6 +337,10 @@ static void AddStochasticLightingRayTraceDispatchIndirectPass(
 			if (PermutationVector.Get<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>().Get<FUseTracingFeedback>() || (!(bNaniteRayTracing) && PermutationVector.Get<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>().Get<FNaniteRayTracing>())) \
 			{ \
 				return false; /*Only relevant for inline ray tracing*/ \
+			} \
+			if (PermutationVector.Get<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>().Get<FNaniteRayTracing>() && !FDataDrivenShaderPlatformInfo::GetSupportsNaniteRayTracing(Parameters.Platform)) \
+			{ \
+				return false; \
 			} \
 			return ShaderClass::ShouldCompilePermutation(Parameters, Lumen::ERayTracingShaderDispatchType::RayGen); \
 		} \
