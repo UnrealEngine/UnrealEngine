@@ -34,13 +34,13 @@ FOverrideBadgeStyle FOutlinerIconWidgetLogic::GetOverrideBadgeStyle(EOverriddenS
 			FAppStyle::GetBrush("SceneOutliner.OverrideAdded")
 		};
 
+	case EOverriddenState::HasOverrides:
 	case EOverriddenState::AllOverridden:
 		return {
 			FAppStyle::GetBrush("SceneOutliner.OverrideBase"),
 			FAppStyle::GetBrush("SceneOutliner.OverrideHere")
 		};
 
-	case EOverriddenState::HasOverrides:
 	case EOverriddenState::SubObjectsHasOverrides:
 		return {
 			FAppStyle::GetBrush("SceneOutliner.OverrideInsideBase"),
@@ -79,8 +79,10 @@ FText FOutlinerIconWidgetLogic::GetOverrideTooltip(const UE::Editor::DataStorage
 		return LOCTEXT("OverrideAllTooltip", "This entity has all its properties overridden.");
 
 	case EOverriddenState::HasOverrides:
+		return LOCTEXT("OverrideHereTooltip", "At least one property has an override.");
+
 	case EOverriddenState::SubObjectsHasOverrides:
-		return LOCTEXT("OverrideInsideTooltip", "At least one property or child has an override.");
+		return LOCTEXT("OverrideInsideTooltip", "At least one child was added, removed or has an override.");
 
 	case EOverriddenState::NoOverrides:
 		// No icon for no overrides
