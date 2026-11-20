@@ -82,6 +82,13 @@ void FLiveLinkHubMessageBusSource::PostInitializeMessageEndpoint(const TSharedPt
 
 void FLiveLinkHubMessageBusSource::SendConnectMessage()
 {
+	// The endpoint fails to build once the default message bus is released (ie. during engine exit).
+	if (!MessageEndpoint)
+	{
+		UE_LOGF(LogLiveLinkHubMessaging, Verbose, "LiveLinkHubMessageBusSource: Skipping connect message to %ls, message endpoint is not available.", *GetConnectionAddress().ToString());
+		return;
+	}
+
 	UE_LOGF(LogLiveLinkHubMessaging, Verbose, "LiveLinkHubMessageBusSource (%ls): Sending connect message to %ls", *GetAddress().ToString(), *GetConnectionAddress().ToString());
 
 	FLiveLinkHubConnectMessage* ConnectMessage = FMessageEndpoint::MakeMessage<FLiveLinkHubConnectMessage>();
