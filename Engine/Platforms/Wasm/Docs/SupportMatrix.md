@@ -13,7 +13,7 @@ fails gets a message, not a broken page.
 | Chrome (macOS) | supported and tested | |
 | Firefox (Windows, 141 and later) | runs, slower start | WebGPU on Windows only; the forward tier; shaders compile one at a time, so the first start takes longer; the page advises Chrome |
 | Safari (macOS) | supported and tested | under investigation: Safari 26.6 does not load a large project's Test build (the JavaScript engine's memory passes about 5 GB and the tab is closed) |
-| Safari (iOS) | a phone browser | see Phones and tablets; use a Shipping build (a Development build's code alone holds about 913 MiB and the tab is closed; the installed engine builds no Test, a source build's Test works too); under investigation: the 3D scene draws black with no WebGPU errors |
+| Safari (iOS) | a phone browser | see Phones and tablets; use a Shipping build (a Development build's code alone holds about 913 MiB and the tab is closed; the installed engine builds no Test, a source build's Test works too for testing on your own devices; release only Shipping); under investigation: the 3D scene draws black with no WebGPU errors |
 | Phones and tablets | `warn` by default | the forward tier; the setting `MobileDevices` (`ue-mobile`) can `block` before the download or `allow` |
 
 | GPU class | Tier the page picks |

@@ -704,7 +704,7 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
 - iOS: use a Shipping build for gameplay. The installed (Launcher) engine builds games in DebugGame, Development and
   Shipping only; a source build can also build Test. With a Development build, compiling the game's code alone holds
   about 913 MiB and Safari closes the tab about 12 s in; a Shipping build's takes about 540 MiB (Lyra). A Test build runs
-  a large map but peaks at about 1.8 GiB. Moving from Test to Shipping loses the map on the command line (Shipping ignores it, so set the **Game Default Map** in
+  a large map but peaks at about 1.8 GiB; it is for your own devices only, never for players ([Shipping.md](Shipping.md)). Moving from Test to Shipping loses the map on the command line (Shipping ignores it, so set the **Game Default Map** in
   **Project Settings > Maps & Modes**) and the console (unless the target sets `bUseConsoleInShipping`). Logging is off in
   both Test and Shipping unless the target sets `bUseLoggingInShipping`; the `WebGPU tier:` line prints in every
   configuration.

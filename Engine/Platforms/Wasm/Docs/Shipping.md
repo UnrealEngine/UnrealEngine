@@ -5,10 +5,16 @@
 | Configuration | Use | Page `?args=` from links | Release scan |
 |---|---|---|---|
 | Development | daily work, profiling, the harness | all (`QueryArgs` default) | blocked: source paths and asserts with file names are in the wasm |
-| Test | measuring a near-final build, from a source build (the installed engine builds DebugGame, Development and Shipping only) | safe list only | as Shipping |
+| Test | measuring a near-final build in-house, from a source build (the installed engine builds DebugGame, Development and Shipping only). **Not for players** | safe list only | as Shipping |
 | Shipping | anything public; phones with the installed engine | safe list only (a `/Game/` map, `-culture=`, `-WebQualityPreset=`, `-WebScreenPercentage=`; the engine ignores the map) | must pass |
 
-Package a public build with `-clientconfig=Shipping`. Development stages are blocked by `deploy.py` on purpose.
+Package a public build with `-clientconfig=Shipping`, and release only Shipping builds. Development stages are blocked by
+`deploy.py` on purpose.
+
+**A Test build is not secure for players.** It keeps developer access that Shipping compiles out: `window.ueExec`, which runs
+any console command for any script on the page (an extension, a third-party script, a compromised host), the engine's
+console and debug commands, checks and their messages, and switches such as tracing. It is for measuring a near-final build
+on your own machines and devices, not for a public site.
 
 With the installed engine, test on phones with Shipping. Moving from Test to Shipping loses the map on the command line (Shipping ignores it, so set the **Game Default Map** in
 **Project Settings > Maps & Modes**) and the console (unless the target sets `bUseConsoleInShipping`). Logging is off in
