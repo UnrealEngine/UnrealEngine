@@ -369,7 +369,7 @@ namespace UE::UAF::Editor
 		const TArray<const UClass*> AllowedClasses = { UControlRigBlueprint::StaticClass(), UControlRigRuntimeAsset::StaticClass() };
 
 		// This row changes the rig and keeps the descriptor, so it offers only rigs of the kind that the descriptor
-		// runs. The node asset selector replaces the node instead, and offers either kind
+		// runs. The node asset selector offers either kind, and replaces the node only while the kind is enforced
 		const UScriptStruct* DescStruct = ControlRigDescStruct;
 		const FOnShouldFilterAsset ShouldFilterAsset = FOnShouldFilterAsset::CreateLambda([DescStruct](const FAssetData& AssetData)
 			{

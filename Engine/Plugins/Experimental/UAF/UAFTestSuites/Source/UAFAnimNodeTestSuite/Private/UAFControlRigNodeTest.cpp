@@ -893,7 +893,8 @@ namespace UE::UAF::AnimNode::Tests::ControlRigNode
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_KindNotEnforcedAllowsAnyRig, "Animation.UAF.AnimNode.ControlRig.Picker.KindNotEnforcedAllowsAnyRig", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 	// The kind is a proxy that misses rigs which modify the pose without a Backwards Solve event, so a console
-	// variable turns its limits off. Then every slot and both Control Rig nodes take any rig, and the compile is silent.
+	// variable turns its limits off. Then every slot and both Control Rig nodes take any rig, a rig that replaces the
+	// rig of a Control Rig node keeps that node, and the compile is silent.
 	bool FControlRigNode_KindNotEnforcedAllowsAnyRig::RunTest(const FString& InParameters)
 	{
 		IConsoleVariable* EnforceRigKind = IConsoleManager::Get().FindConsoleVariable(TEXT("UAF.ControlRig.EnforceRigKind"));
@@ -934,6 +935,27 @@ namespace UE::UAF::AnimNode::Tests::ControlRigNode
 
 		const TInstancedStruct<FUAFAnimNodeDesc> InGraph = FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectForSlot(ModifierAsset.Get(), TInstancedStruct<FUAFAnimNodeDesc>(), /*bAllowModifiers*/ true);
 		TestTrue(TEXT("The kind still picks the node that a modifier rig makes"), InGraph.GetScriptStruct() == FUAFControlRigModifierDesc::StaticStruct());
+
+		const TStrongObjectPtr<UControlRigRuntimeAsset> GeneratorAsset = MakeRigAsset({});
+		const TInstancedStruct<FUAFAnimNodeDesc> GeneratorInGraph = FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectForSlot(GeneratorAsset.Get(), TInstancedStruct<FUAFAnimNodeDesc>(), /*bAllowModifiers*/ true);
+		TestTrue(TEXT("The kind still picks the node that a generator rig makes"), GeneratorInGraph.GetScriptStruct() == FUAFControlRigDesc::StaticStruct());
+
+		// The author chose the node, so a rig that replaces the rig of a Control Rig node keeps that node, whatever its kind
+		const TInstancedStruct<FUAFAnimNodeDesc> ModifierNode = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFControlRigModifierDesc>();
+		const TInstancedStruct<FUAFAnimNodeDesc> GeneratorOverModifier = FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectForSlot(GeneratorAsset.Get(), ModifierNode, /*bAllowModifiers*/ true);
+		TestTrue(TEXT("A generator rig keeps a Control Rig Modifier node"), GeneratorOverModifier.GetScriptStruct() == FUAFControlRigModifierDesc::StaticStruct());
+		if (const FUAFControlRigModifierDesc* KeptModifier = GeneratorOverModifier.GetPtr<FUAFControlRigModifierDesc>())
+		{
+			TestTrue(TEXT("The kept Control Rig Modifier node runs the new rig"), KeptModifier->GetControlRigReference().GetControlRigAsset() == GeneratorAsset.Get());
+		}
+
+		const TInstancedStruct<FUAFAnimNodeDesc> GeneratorNode = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFControlRigDesc>();
+		const TInstancedStruct<FUAFAnimNodeDesc> ModifierOverGenerator = FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectForSlot(ModifierAsset.Get(), GeneratorNode, /*bAllowModifiers*/ true);
+		TestTrue(TEXT("A modifier rig keeps a Control Rig node"), ModifierOverGenerator.GetScriptStruct() == FUAFControlRigDesc::StaticStruct());
+		if (const FUAFControlRigDesc* KeptGenerator = ModifierOverGenerator.GetPtr<FUAFControlRigDesc>())
+		{
+			TestTrue(TEXT("The kept Control Rig node runs the new rig"), KeptGenerator->GetControlRigReference().GetControlRigAsset() == ModifierAsset.Get());
+		}
 		return true;
 	}
 

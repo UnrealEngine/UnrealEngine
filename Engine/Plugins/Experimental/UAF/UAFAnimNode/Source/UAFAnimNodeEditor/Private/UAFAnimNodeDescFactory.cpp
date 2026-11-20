@@ -282,6 +282,7 @@ TInstancedStruct<FUAFAnimNodeDesc> FUAFAnimNodeDataFactory::CreateUAFAnimNodeDes
 {
 	FAssetFilterContext Context;
 	Context.bAllowModifiers = bAllowModifiers;
+	Context.CurrentDescType = CurrentDesc.GetScriptStruct();
 
 	TInstancedStruct<FUAFAnimNodeDesc> FromAsset = CreateUAFAnimNodeDataFromObjectForSlot(Asset, Context);
 

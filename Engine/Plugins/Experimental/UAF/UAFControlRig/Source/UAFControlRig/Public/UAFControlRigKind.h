@@ -63,12 +63,14 @@ namespace UE::UAF::ControlRig
 	[[nodiscard]] UE_API bool IsRigModule(const FAssetData& AssetData);
 
 	/**
-	 * Whether the kind of a rig limits where it may go, set by the console variable UAF.ControlRig.EnforceRigKind.
+	 * Whether the kind of a rig limits where it may go, set by the console variable UAF.ControlRig.EnforceRigKind
+	 * (off by default).
 	 *
 	 * The kind is a proxy: many rigs modify the incoming pose without a Backwards Solve event, and read as a
 	 * Generator. Turning this off lets either Control Rig node take any rig, lets a slot that allows no modifier take
-	 * any rig, and stops the compile from reporting a rig of the wrong kind. The kind still picks the node that a
-	 * dropped rig makes, and a rig module is still refused.
+	 * any rig, and stops the compile from reporting a rig of the wrong kind. A rig that replaces the rig of a Control
+	 * Rig node then keeps that node. The kind still picks the node that a rig dropped in an empty slot makes, and a
+	 * rig module is still refused.
 	 */
 	[[nodiscard]] UE_API bool IsRigKindEnforced();
 
@@ -91,11 +93,12 @@ namespace UE::UAF::ControlRig
 
 #if WITH_EDITOR
 	/**
-	 * Whether an author may place a rig of Kind in a slot, where the rig then picks its node.
+	 * Whether an author may place a rig of Kind in a slot.
 	 *
-	 * The rig replaces whatever node the slot holds, so the current node does not matter: like any other asset, a
-	 * rig can turn a Control Rig Modifier node into a Control Rig node, and the reverse. A slot that allows no
-	 * modifier, such as a FUAFAnimNodeDescEx base, takes a Generator only, unless IsRigKindEnforced is false.
+	 * The answer does not depend on the node that the slot holds. While the kind is enforced, the rig picks its node,
+	 * so like any other asset it can turn a Control Rig Modifier node into a Control Rig node, and the reverse. A slot
+	 * that allows no modifier, such as a FUAFAnimNodeDescEx base, takes a Generator only, unless IsRigKindEnforced is
+	 * false.
 	 *
 	 * An unset Kind is a rig saved before the registry tags existed. It counts as a Generator, like any rig with
 	 * no known Backwards Solve event.
