@@ -10,6 +10,7 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
+#include "SEnumCombo.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "InteractiveToolManager.h"
 #include "ModelingToolsEditorModeStyle.h"
@@ -964,7 +965,7 @@ void FSkeletonEditingToolDetailCustomization::CustomizeComponentSelection(IDetai
 			{
 				const bool bCreate = Tool.IsValid() && Tool->GetOperation() == EEditingOperation::Create;
 				return bCreate ? LOCTEXT("SnapCreateButtonTooltip", "Create a new bone and snap it to the selected components. (V)") :
-								LOCTEXT("SnapButtonTooltip", "Snap the selected bone to the selected components. (V)");
+								LOCTEXT("SnapButtonTooltip", "Snap the selected bone to the selected components using the Snap Mode. (V) Shift+V snaps position only, Alt+V rotation only.");
 			})
 			.IsEnabled_Lambda([this]()
 			{
@@ -977,13 +978,49 @@ void FSkeletonEditingToolDetailCustomization::CustomizeComponentSelection(IDetai
 			})
 			.OnClicked_Lambda([this]()
 			{
-				const bool bCreate = Tool.IsValid() && Tool->GetOperation() == EEditingOperation::Create;
-				Tool->SnapBoneToComponentSelection(bCreate);
+				if (Tool.IsValid())
+				{
+					const bool bCreate = Tool->GetOperation() == EEditingOperation::Create;
+					Tool->SnapBoneToComponentSelection(bCreate, bCreate ? ESkeletonSnapMode::Full : Tool->GetSnapMode());
+				}
 				return FReply::Handled();
 			})
 		]
 	]
 	.Visibility(VisibilityAttribute);
+
+	const TAttribute<EVisibility> SnapModeVisibility = TAttribute<EVisibility>::CreateLambda([this]()
+	{
+		const bool bVisible = Tool.IsValid() && Tool->Properties->bEnableComponentSelection && Tool->GetOperation() != EEditingOperation::Create;
+		return bVisible ? EVisibility::Visible : EVisibility::Hidden;
+	});
+
+	SnapCategory.AddCustomRow(LOCTEXT("SnapModeRow", "Snap Mode"), false)
+	.NameContent()
+	[
+		SNew(STextBlock)
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+		.Text(LOCTEXT("SnapModeLabel", "Snap Mode"))
+		.ToolTipText(LOCTEXT("SnapModeTooltip", "Which part of the transform computed from the selected components is applied to the selected bone."))
+	]
+	.ValueContent()
+	[
+		SNew(SEnumComboBox, StaticEnum<ESkeletonSnapMode>())
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+		.CurrentValue_Lambda([this]()
+		{
+			return Tool.IsValid() ? static_cast<int32>(Tool->GetSnapMode()) : static_cast<int32>(ESkeletonSnapMode::Full);
+		})
+		.OnEnumSelectionChanged_Lambda([this](const int32 InValue, ESelectInfo::Type)
+		{
+			if (Tool.IsValid())
+			{
+				Tool->SetSnapMode(static_cast<ESkeletonSnapMode>(InValue));
+			}
+		})
+	]
+	.Visibility(SnapModeVisibility)
+	.IsEnabled(IsEnabledBySelection);
 }
 
 void FSkeletonEditingToolDetailCustomization::CustomizeEditAction(IDetailCategoryBuilder& InActionCategory) const
