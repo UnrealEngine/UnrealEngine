@@ -37,7 +37,6 @@ struct FToggleOverlayButtonArgs
 /**
  * Makes the button that toggles a doodle overlay, as viewport toolbars show it.
  * With more than one mode, the button gets a menu of modes. Picking one opens the overlay in it.
- * From then on, every button opens in that mode where its host supports it.
  */
 UE_API TSharedRef<SWidget> MakeToggleOverlayButton(const FToggleOverlayButtonArgs& InArgs);
 

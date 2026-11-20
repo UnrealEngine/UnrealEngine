@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DoodleEditorSettings.h"
-
 #include "DoodleLog.h"
+#include "Modes/DoodleEditorContext.h"
 #include "Styling/StyleColors.h"
 
 namespace UE::Doodle
@@ -42,6 +42,30 @@ FCaptureSceneOptions UDoodleEditorSettings::GetCaptureSceneOptions() const
 void UDoodleEditorSettings::SetLastToolSettings(const FDoodleSlateToolSettings& InToolSettings)
 {
 	LastToolSettings = InToolSettings;
+	SaveConfig();
+}
+
+FName UDoodleEditorSettings::GetLastModeName(const IEditorContext& InContext) const
+{
+	const FName* const ModeName = LastModeNames.Find(InContext.GetDescription());
+	return ModeName ? *ModeName : NAME_None;
+}
+
+void UDoodleEditorSettings::SetLastModeName(const IEditorContext& InContext, FName InModeName)
+{
+	FString ContextName = InContext.GetDescription();
+	if (ContextName.IsEmpty())
+	{
+		return;
+	}
+
+	FName& LastModeName = LastModeNames.FindOrAdd(MoveTemp(ContextName));
+	if (LastModeName == InModeName)
+	{
+		return;
+	}
+
+	LastModeName = InModeName;
 	SaveConfig();
 }
 

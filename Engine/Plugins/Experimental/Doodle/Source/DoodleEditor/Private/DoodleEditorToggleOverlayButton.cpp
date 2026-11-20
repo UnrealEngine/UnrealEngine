@@ -3,6 +3,7 @@
 #include "DoodleEditorToggleOverlayButton.h"
 #include "DoodleEditorCommands.h"
 #include "DoodleEditorFunctions.h"
+#include "DoodleEditorSettings.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Internationalization/Text.h"
@@ -24,7 +25,6 @@ namespace
 {
 
 const FLazyName ToggleOverlayButtonStyleName = "ViewportToolbar.Raised";
-FName LastPickedModeName;
 
 TSharedPtr<const IEditorContext> GetContext(const FToggleOverlayButtonArgs& InArgs)
 {
@@ -57,11 +57,16 @@ FName GetShownModeName(const FToggleOverlayButtonArgs& InArgs)
 	}
 
 	const FModeRegistry* const ModeRegistry = FModeRegistry::GetPtr();
+	const UDoodleEditorSettings* const Settings = GetDefault<UDoodleEditorSettings>();
 
 	const TSharedPtr<const IEditorContext> Context = GetContext(InArgs);
-	if (ModeRegistry && Context.IsValid() && ModeRegistry->IsModeSupported(LastPickedModeName, *Context))
+	if (ModeRegistry && Settings && Context.IsValid())
 	{
-		return LastPickedModeName;
+		const FName LastModeName = Settings->GetLastModeName(*Context);
+		if (ModeRegistry->IsModeSupported(LastModeName, *Context))
+		{
+			return LastModeName;
+		}
 	}
 	return TModeTraits<FDefaultMode>::GetModeName();
 }
@@ -99,8 +104,6 @@ FText GetModeToggleToolTip()
 /** Opens the overlay if it is closed, and switches it to the given mode */
 void PickMode(const FToggleOverlayButtonArgs& InArgs, FName InModeName)
 {
-	LastPickedModeName = InModeName;
-
 	if (!GetOpenOverlay(InArgs).IsValid())
 	{
 		InArgs.ToggleAction.Execute();

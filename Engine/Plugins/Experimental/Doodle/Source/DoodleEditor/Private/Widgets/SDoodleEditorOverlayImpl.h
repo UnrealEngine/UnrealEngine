@@ -79,6 +79,9 @@ private:
 	/** Moves the drawings as far as the cursor moved since the last pan event. Does nothing when the overlay has a host. */
 	void PanDefaultView(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
 
+	/** Activates the mode with the given mode name, creating it if needed, and saves it as the host's last mode if asked. Null if the mode is not supported. */
+	TSharedPtr<FMode> ActivateModeInternal(FName InModeName, bool bInSaveAsLastMode);
+
 	/** Exits the active mode, then shows the content, commands and toolbox of the given mode and enters it */
 	void SetActiveMode(TSharedRef<FMode> InMode);
 

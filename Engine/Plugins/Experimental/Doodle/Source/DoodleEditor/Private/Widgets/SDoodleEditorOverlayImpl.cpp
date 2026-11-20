@@ -6,6 +6,7 @@
 #include "Containers/UnrealString.h"
 #include "DoodleEditorAnalytics.h"
 #include "DoodleEditorCommands.h"
+#include "DoodleEditorSettings.h"
 #include "DoodleEditorToolbox.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -191,7 +192,7 @@ void SEditorOverlayImpl::Construct(const FArguments& InArgs)
 		]
 	];
 
-	const TSharedPtr<FMode> DefaultMode = ActivateMode(TModeTraits<FDefaultMode>::GetModeName());
+	const TSharedPtr<FMode> DefaultMode = ActivateModeInternal(TModeTraits<FDefaultMode>::GetModeName(), /*bInSaveAsLastMode*/false);
 	if (!DefaultMode.IsValid())
 	{
 		ClearActiveMode();
@@ -200,15 +201,28 @@ void SEditorOverlayImpl::Construct(const FArguments& InArgs)
 
 TSharedPtr<FMode> SEditorOverlayImpl::ActivateMode(FName InModeName)
 {
-	if (TSharedPtr<FMode> ExistingMode = CastActiveMode(InModeName))
+	return ActivateModeInternal(InModeName, /*bInSaveAsLastMode*/true);
+}
+
+TSharedPtr<FMode> SEditorOverlayImpl::ActivateModeInternal(FName InModeName, bool bInSaveAsLastMode)
+{
+	TSharedPtr<FMode> Mode = CastActiveMode(InModeName);
+	if (!Mode.IsValid())
 	{
-		return ExistingMode;
+		Mode = FindOrCreateMode(InModeName);
+		if (!Mode.IsValid())
+		{
+			return nullptr;
+		}
+		SetActiveMode(Mode.ToSharedRef());
 	}
 
-	const TSharedPtr<FMode> Mode = FindOrCreateMode(InModeName);
-	if (Mode.IsValid())
+	if (bInSaveAsLastMode)
 	{
-		SetActiveMode(Mode.ToSharedRef());
+		if (UDoodleEditorSettings* const Settings = GetMutableDefault<UDoodleEditorSettings>())
+		{
+			Settings->SetLastModeName(*OverlayContext, InModeName);
+		}
 	}
 	return Mode;
 }
@@ -329,7 +343,7 @@ void SEditorOverlayImpl::HandleModeUnregistered(FName InModeName)
 	if (CastActiveMode(InModeName).IsValid())
 	{
 		const FName DefaultModeName = TModeTraits<FDefaultMode>::GetModeName();
-		if (InModeName == DefaultModeName || !ActivateMode(DefaultModeName).IsValid())
+		if (InModeName == DefaultModeName || !ActivateModeInternal(DefaultModeName, /*bInSaveAsLastMode*/false).IsValid())
 		{
 			ClearActiveMode();
 		}
