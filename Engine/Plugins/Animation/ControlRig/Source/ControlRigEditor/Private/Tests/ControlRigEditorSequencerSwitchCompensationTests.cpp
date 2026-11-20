@@ -9,6 +9,7 @@
 #include "Channels/MovieSceneFloatChannel.h"
 #include "ConstraintsManager.h"
 #include "ConstraintsScripting.h"
+#include "IControlRigObjectBinding.h"
 #include "Constraints/ControlRigTransformableHandle.h"
 #include "ISequencer.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
@@ -16,10 +17,12 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "MovieScene.h"
+#include "MovieSceneToolHelpers.h"
 #include "RigSpacePickerBakeSettings.h"
 #include "Rigs/RigHierarchy.h"
 #include "Sections/MovieScene3DTransformSection.h"
 #include "Tests/ControlRigEditorSequencerTestUtilities.h"
+#include "Tools/EvaluateSequencerTools.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
 #include "Transform/TransformConstraint.h"
 #include "Transform/TransformConstraintUtil.h"
@@ -150,6 +153,26 @@ namespace UE::ControlRigEditor::Tests::SwitchCompensation
 		}
 	}
 
+	/** Evaluates the sequence, its constraints and the rig at a display-rate frame and leaves them there. */
+	void EvaluateAtFrame(const FControlRigSequenceFixture& InFixture, FName InControl, int32 InDisplayFrame)
+	{
+		const TSharedPtr<ISequencer> Sequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer();
+		const TSharedPtr<IControlRigObjectBinding> ObjectBinding = InFixture.ControlRig ? InFixture.ControlRig->GetObjectBinding() : nullptr;
+		USceneComponent* Component = ObjectBinding ? Cast<USceneComponent>(ObjectBinding->GetBoundObject()) : nullptr;
+		AActor* Actor = Component ? Component->GetOwner() : nullptr;
+		if (!Sequencer || !Actor)
+		{
+			return;
+		}
+		const double DisplayRate = InFixture.Sequence->GetMovieScene()->GetDisplayRate().AsDecimal();
+		const UE::AIE::FControlRigWorldTransformProvider Provider(Actor, Component, InFixture.ControlRig, DisplayRate > 0.0 ? static_cast<float>(1.0 / DisplayRate) : 1.f / 30.f);
+		MovieSceneToolHelpers::RunSequencerTask(Sequencer.Get(), InFixture.World, { ToTick(InFixture, InDisplayFrame) }, [&Provider, InControl](int32)
+		{
+			constexpr bool bUpdateAnimation = true;
+			Provider.GetTransform(InControl, bUpdateAnimation);
+		});
+	}
+
 	TArray<FFrameNumber> ToFrameNumbers(const TArray<int32>& InFrames)
 	{
 		TArray<FFrameNumber> Frames;
@@ -258,7 +281,7 @@ namespace UE::ControlRigEditor::Tests::SwitchCompensation
 	 */
 	FTransform ExpectedLocal(const FControlRigSequenceFixture& InFixture, FName InControl, int32 InFrame, const FTransform& InWorld)
 	{
-		UControlRigSequencerEditorLibrary::GetControlRigWorldTransform(InFixture.Sequence.Get(), InFixture.ControlRig, InControl, FFrameNumber(InFrame));
+		EvaluateAtFrame(InFixture, InControl, InFrame);
 		const FTransform ComponentToWorld = InFixture.Actor->GetSkeletalMeshComponent()->GetComponentTransform();
 		const FRigControlElement* ControlElement = InFixture.ControlRig->FindControl(InControl);
 		if (!ControlElement)
@@ -713,7 +736,7 @@ namespace UE::ControlRigEditor::Tests::SwitchCompensation
 			{
 				const double Seconds = DisplayRate.AsSeconds(FFrameTime(Frame));
 				const FTransform Exported = GetExportedComponentTransform(Animation, ReferenceSkeleton, Controls.ChildBone, Seconds);
-				UControlRigSequencerEditorLibrary::GetControlRigWorldTransform(Fixture.Sequence.Get(), Fixture.ControlRig, Controls.Child, FFrameNumber(Frame));
+				EvaluateAtFrame(Fixture, Controls.Child, Frame);
 				const FTransform Evaluated = Fixture.ControlRig->GetHierarchy()->GetGlobalTransform(BoneKey);
 				if (!Test.TestTrue(FString::Printf(TEXT("%s %s matches the evaluated %s at frame %d"), *Label, InStep, *Controls.ChildBone.ToString(), Frame), IsNearlyEqual(Exported, Evaluated)))
 				{

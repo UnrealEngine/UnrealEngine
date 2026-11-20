@@ -6,6 +6,7 @@
 #include "MovieSceneCaptureDialogModule.h"
 #include "MovieSceneBindingProxy.h"
 #include "MovieSceneTrack.h"
+#include "MovieSceneTimeUnit.h"
 #include "ToolsetCore/ToolsetProvider.h"
 #include "SequencerTools.generated.h"
 
@@ -22,6 +23,8 @@ class UAnimSequenceExportOption;
 class UAnimSequence;
 class UPoseAsset;
 class UMovieSceneSequencePlayer;
+class UMovieScene3DTransformSection;
+class UMovieScene3DTransformTrack;
 
 class UMovieSceneEventSectionBase;
 class UK2Node_CustomEvent;
@@ -218,6 +221,21 @@ public:
 	 * Returns false and fills OutError with the error LinkAnimSequence would raise. Null ExportOptions means the default settings.
 	 */
 	static UE_API bool CanLinkAnimSequence(ULevelSequence* Sequence, UAnimSequence* AnimSequence, const UAnimSeqExportOption* ExportOptions, const FMovieSceneBindingProxy& Binding, FString& OutError);
+
+	/**
+	 * Imports an Anim Sequence's root bone animation as keys on a new additive section of a Transform track, as the Transform track's
+	 * Import Anim Sequence menu does, with the first key at StartFrame instead of the current time.
+	 * Raises a script error, adding nothing, if the track is null, read-only or not in a movie scene, or the Anim Sequence is null, not visible
+	 * (as in UEFN) or has no bone tracks.
+	 * @param TransformTrack Transform track to add the section to.
+	 * @param AnimSequence Anim Sequence whose root bone animation to import.
+	 * @param StartFrame Frame of the first key.
+	 * @param TimeUnit Unit of StartFrame.
+	 * @return The new section, or null on failure.
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API UMovieScene3DTransformSection* ImportAnimSequenceTransforms(UMovieScene3DTransformTrack* TransformTrack, UAnimSequence* AnimSequence, FFrameNumber StartFrame,
+		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
 
 	/*
 	 * Clear all linked anim sequences between this level sequence and any linked anim sequences
