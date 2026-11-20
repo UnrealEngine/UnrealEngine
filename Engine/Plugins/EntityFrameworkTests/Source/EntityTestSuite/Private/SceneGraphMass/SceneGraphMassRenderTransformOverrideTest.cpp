@@ -6,6 +6,7 @@
 
 #include "Entity.h"
 #include "EntityMassHelper.h"
+#include "EntityTestUtils.h"
 #include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
 #include "Mass/EntityView.h"
@@ -21,10 +22,12 @@
 #include "MeshEntityComponentImpl.h"
 #include "SceneGraphMassCVarNames.h"
 #include "SceneGraphTestFixtures.h"
+#include "TransformEntityComponent.h"
 
 #define TEST_NAME_ROOT "System.Engine.SceneGraph.Mass.RenderTransformOverride"
 
-// The render transform override and the render offset live on mesh_component, while the simulated pose stays untouched.
+// The render transform override lives on mesh_component and the render offset comes from the world's movement handler,
+// while the simulated pose stays untouched.
 namespace SceneGraphMassTests::RenderTransformOverride
 {
 
@@ -51,6 +54,18 @@ static FTransform OffsetPose(const FTransform& BasePose)
 	Pose.SetLocation(BasePose.GetLocation() + OffsetTranslation);
 	Pose.SetRotation((OffsetRotation * BasePose.GetRotation()).GetNormalized());
 	return Pose;
+}
+
+/**
+ * Has the handler draw Transform at the offset pose over SimulatedTransform.
+ * A handler that fades a correction out of view draws a transform away from where it is simulated the same way.
+ */
+static void DrawAtOffsetPose(FEntityTestHelpers::FScopedRenderOffsetHandler& Handler, const verse::transform_component* Transform, const FTransform& SimulatedTransform)
+{
+	Handler.Drawn = Transform;
+	// The handler draws the pose it is given, moved by its offset: the whole offset pose goes in the pose.
+	Handler.Simulated = OffsetPose(SimulatedTransform);
+	Handler.Offset = FVector::ZeroVector;
 }
 
 static verse::material* CreateWrappedSlotMaterial(const bool bTwoSided)
@@ -246,11 +261,13 @@ bool FSceneGraphMassRenderTransformOverridePerMeshTest::RunTest(const FString& P
 }
 
 //-----------------------------------------------------------------------------
-// A render offset composes over the simulated pose, and over the override while one is set, on the component and on the per-mesh primitive path.
+// While the world's movement handler draws an entity away from where it is simulated, a render signal of its transform has the mesh stage that as the fragment's offset.
+// The mesh stages it at the end of the frame, from the node the transform changed connector signals.
+// The offset composes over the simulated pose, on the component and on the per-mesh primitive path.
 // It rides the live pose: a simulated move under an offset is drawn with the offset still applied.
-// Gameplay bounds keep the simulated pose, and clearing both removes the fragment.
+// Gameplay bounds keep the simulated pose, and the render signal that ends the offset clears it.
 //-----------------------------------------------------------------------------
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassRenderOffsetPerMeshTest, TEST_NAME_ROOT ".OffsetComposesOverSimulatedPoseAndOverride", WorldTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassRenderOffsetPerMeshTest, TEST_NAME_ROOT ".OffsetComposesOverSimulatedPose", WorldTestFlags)
 bool FSceneGraphMassRenderOffsetPerMeshTest::RunTest(const FString& Parameters)
 {
 	const UE::Mass::Test::FInProgressTestScope TestScope;
@@ -270,12 +287,19 @@ bool FSceneGraphMassRenderOffsetPerMeshTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	UTEST_TRUE(TEXT("Adding the mesh child outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+	// The node the mesh registered at world entry is placed in the graph by the first Execute: a signal raised before it waits a frame.
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
 
 	const FTransform SimulatedTransform = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentData<FTransformFragment>().GetTransform();
 	FBoundedBox SimulatedBounds;
 	MeshComponent->GetBoundedGlobalBox(SimulatedBounds);
 
-	MeshComponent->SetRenderOffset(OffsetTranslation, OffsetRotation);
+	verse::transform_component* TransformComponent = Child->GetComponentByType<verse::transform_component>();
+	UTEST_NOT_NULL(TEXT("The mesh child has a transform"), TransformComponent);
+	FEntityTestHelpers::FScopedRenderOffsetHandler Handler(*Fixture.WorldWrapper.GetTestWorld());
+	DrawAtOffsetPose(Handler, TransformComponent, SimulatedTransform);
+	TransformComponent->SignalRenderTransformChanged();
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
 	UTEST_TRUE(TEXT("The offset counts as a render pose override"), MeshComponent->HasRenderPoseOverride());
 	UTEST_TRUE(TEXT("GetRenderTransform composes the offset over the simulated pose"), MeshComponent->GetRenderTransform().Equals(OffsetPose(SimulatedTransform)));
 	UTEST_TRUE(TEXT("GetTransform keeps the simulated pose"), MeshComponent->GetTransform().Equals(SimulatedTransform));
@@ -312,24 +336,76 @@ bool FSceneGraphMassRenderOffsetPerMeshTest::RunTest(const FString& Parameters)
 	UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentData<FTransformFragment>().SetTransform(MovedSimulatedTransform);
 	UTEST_TRUE(TEXT("The helper draws the offset over a moved simulated pose"), Helper.GetRenderMatrix().Equals(OffsetPose(MovedSimulatedTransform).ToMatrixWithScale()));
 
-	UMassProcessor* DirtyUpdateProcessor = CreateSignalProcessorByPath(*this, Fixture, DirtyUpdateProcessorClassPath);
-	if (!DirtyUpdateProcessor)
+	Handler.Drawn = nullptr;
+	TransformComponent->SignalRenderTransformChanged();
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	UTEST_FALSE(TEXT("Nothing overrides the drawn pose once the handler draws the entity where it is simulated"), MeshComponent->HasRenderPoseOverride());
+	const FMassRenderTransformOverrideFragment* ClearedFragment = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderTransformOverrideFragment>();
+	UTEST_TRUE(TEXT("The render signal that ends the offset clears it"), ClearedFragment == nullptr || !ClearedFragment->bApplyOffset);
+	UTEST_TRUE(TEXT("The helper draws the simulated pose once the offset is cleared"), Helper.GetRenderMatrix().Equals(MovedSimulatedTransform.ToMatrixWithScale()));
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// A render transform override is drawn as it is while the world's movement handler draws the entity away from where it is simulated:
+// no offset composes over it, whichever of the two came first, as mesh_component::GetRenderTransform answers.
+// Once the override is cleared, the offset is drawn again at once.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassRenderOverrideWithoutOffsetTest, TEST_NAME_ROOT ".OverrideIsDrawnWithoutOffset", WorldTestFlags)
+bool FSceneGraphMassRenderOverrideWithoutOffsetTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	// Keeps the mesh off the ISM candidacy, so the setup pass is the one that builds its render state.
+	const FScopedBoolCVar DisableAutoISM{UE::SceneGraphConfig::MassAutoISMRenderingEnabledCVarName, false};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
 	{
 		return false;
 	}
-	MeshComponent->SetRenderTransformOverride(OverrideTransform);
-	UTEST_TRUE(TEXT("GetRenderTransform composes the offset over the override"), MeshComponent->GetRenderTransform().Equals(OffsetPose(OverrideTransform)));
-	UTEST_TRUE(TEXT("The helper draws the offset over the override"), Helper.GetRenderMatrix().Equals(OffsetPose(OverrideTransform).ToMatrixWithScale()));
-	RunProcessor(Fixture, DirtyUpdateProcessor);
-	UTEST_TRUE(TEXT("The dirty pass moves the world bounds to the offset over the override"),
-		RenderPrimitiveFragment->WorldBounds.Origin.Equals(RenderPrimitiveFragment->LocalBounds.TransformBy(OffsetPose(OverrideTransform)).Origin));
 
-	MeshComponent->ClearRenderOffset();
-	UTEST_TRUE(TEXT("The helper draws the override alone once the offset is cleared"), Helper.GetRenderMatrix().Equals(OverrideTransform.ToMatrixWithScale()));
+	verse::entity* Child = nullptr;
+	verse::mesh_component* MeshComponent = Fixture.CreateDetachedMeshChild(*this, Child);
+	if (!MeshComponent)
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("Adding the mesh child outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+	// The node the mesh registered at world entry is placed in the graph by the first Execute: a signal raised before it waits a frame.
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	verse::transform_component* TransformComponent = Child->GetComponentByType<verse::transform_component>();
+	UTEST_NOT_NULL(TEXT("The mesh child has a transform"), TransformComponent);
+	const FTransform SimulatedTransform = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentData<FTransformFragment>().GetTransform();
+
+	UMassProcessor* SetupProcessor = CreateProcessorByPath(*this, Fixture, SetupProcessorClassPath);
+	if (!SetupProcessor)
+	{
+		return false;
+	}
+	RunProcessor(Fixture, SetupProcessor);
+	const FMassPrimitiveRenderStateFragment* RenderStateFragment = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassPrimitiveRenderStateFragment>();
+	UTEST_NOT_NULL(TEXT("The setup pass builds the render state fragment"), RenderStateFragment);
+	UTEST_TRUE(TEXT("The render state fragment holds a helper"), RenderStateFragment->HasRenderStateHelper());
+	// The helper outlives the archetype changes below, which move the fragment that points at it.
+	const FMassPrimitiveRenderStateHelper& Helper = RenderStateFragment->GetRenderStateHelper<FMassPrimitiveRenderStateHelper>();
+
+	FEntityTestHelpers::FScopedRenderOffsetHandler Handler(*Fixture.WorldWrapper.GetTestWorld());
+	DrawAtOffsetPose(Handler, TransformComponent, SimulatedTransform);
+	TransformComponent->SignalRenderTransformChanged();
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	UTEST_TRUE(TEXT("The helper draws the offset over the simulated pose"), Helper.GetRenderMatrix().Equals(OffsetPose(SimulatedTransform).ToMatrixWithScale()));
+
+	MeshComponent->SetRenderTransformOverride(OverrideTransform);
+	UTEST_TRUE(TEXT("GetRenderTransform answers the override alone"), MeshComponent->GetRenderTransform().Equals(OverrideTransform));
+	UTEST_TRUE(TEXT("The helper draws the override with no offset over it"), Helper.GetRenderMatrix().Equals(OverrideTransform.ToMatrixWithScale()));
+
+	// A fade goes on signaling under the override.
+	TransformComponent->SignalRenderTransformChanged();
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	UTEST_TRUE(TEXT("A render signal under the override leaves it drawn alone"), Helper.GetRenderMatrix().Equals(OverrideTransform.ToMatrixWithScale()));
 
 	MeshComponent->ClearRenderTransformOverride();
-	UTEST_FALSE(TEXT("Nothing overrides the drawn pose once both are cleared"), MeshComponent->HasRenderPoseOverride());
-	UTEST_NULL(TEXT("Clearing both removes the fragment"), UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderTransformOverrideFragment>());
+	UTEST_TRUE(TEXT("The helper draws the offset again as soon as the override is cleared"), Helper.GetRenderMatrix().Equals(OffsetPose(SimulatedTransform).ToMatrixWithScale()));
 	return true;
 }
 
@@ -427,7 +503,14 @@ bool FSceneGraphMassRenderOffsetISMSlotTest::RunTest(const FString& Parameters)
 	const FTransform SimulatedTransform = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentData<FTransformFragment>().GetTransform();
 	UTEST_NOT_NULL(TEXT("The mesh batches into an ISM group"), FindInstanceSlotMatrix(Fixture, Child));
 
-	MeshComponent->SetRenderOffset(OffsetTranslation, OffsetRotation);
+	verse::transform_component* TransformComponent = Child->GetComponentByType<verse::transform_component>();
+	UTEST_NOT_NULL(TEXT("The mesh child has a transform"), TransformComponent);
+	// The node the mesh registered at world entry is placed in the graph by the first Execute: a signal raised before it waits a frame.
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	FEntityTestHelpers::FScopedRenderOffsetHandler Handler(*Fixture.WorldWrapper.GetTestWorld());
+	DrawAtOffsetPose(Handler, TransformComponent, SimulatedTransform);
+	TransformComponent->SignalRenderTransformChanged();
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
 	RunProcessor(Fixture, DirtyProcessor);
 	const FMatrix* OffsetSlot = FindInstanceSlotMatrix(Fixture, Child);
 	UTEST_NOT_NULL(TEXT("The offset instance stays in its group"), OffsetSlot);
@@ -441,11 +524,115 @@ bool FSceneGraphMassRenderOffsetISMSlotTest::RunTest(const FString& Parameters)
 	UTEST_NOT_NULL(TEXT("The moved instance stays in its group"), MovedSlot);
 	UTEST_TRUE(TEXT("A simulated move under the offset is drawn with the offset still applied"), MovedSlot->Equals(OffsetPose(MovedSimulatedTransform).ToMatrixWithScale()));
 
-	MeshComponent->ClearRenderOffset();
+	Handler.Drawn = nullptr;
+	TransformComponent->SignalRenderTransformChanged();
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
 	RunProcessor(Fixture, DirtyProcessor);
 	const FMatrix* RestoredSlot = FindInstanceSlotMatrix(Fixture, Child);
 	UTEST_NOT_NULL(TEXT("The restored instance stays in its group"), RestoredSlot);
-	UTEST_TRUE(TEXT("Clearing the offset writes the simulated pose back"), RestoredSlot->Equals(MovedSimulatedTransform.ToMatrixWithScale()));
+	UTEST_TRUE(TEXT("The render signal that ends the offset writes the simulated pose back"), RestoredSlot->Equals(MovedSimulatedTransform.ToMatrixWithScale()));
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// A transform that follows another is drawn away from where it is simulated when what it follows is, a child under a corrected parent.
+// The render signal is raised on the transform at the head of the chain only, and reaches each follower's changed connector as a move does:
+// the follower's mesh stages its own offset on it, at any depth, and takes it back on the signal that ends it.
+// A move of what it follows, with nothing drawn away from where it is simulated, stages nothing.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassRenderOffsetFollowerTest, TEST_NAME_ROOT ".FollowerStagesItsOffset", WorldTestFlags)
+bool FSceneGraphMassRenderOffsetFollowerTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	// The mesh follows a transform that itself follows the head of the chain.
+	verse::entity* Head = Fixture.CreateDetachedChild(*this);
+	verse::entity* Middle = Fixture.CreateDetachedChild(*this);
+	verse::entity* Child = nullptr;
+	verse::mesh_component* MeshComponent = Fixture.CreateDetachedMeshChild(*this, Child);
+	if (!Head || !Middle || !MeshComponent)
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("Adding the head of the chain outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ Head }));
+	UTEST_TRUE(TEXT("Adding the middle of the chain under its head succeeds"), Head->AddEntitiesNative({ Middle }));
+	UTEST_TRUE(TEXT("Adding the mesh child under the middle of the chain succeeds"), Middle->AddEntitiesNative({ Child }));
+	verse::transform_component* HeadTransform = Head->GetComponentByType<verse::transform_component>();
+	verse::transform_component* ChildTransform = Child->GetComponentByType<verse::transform_component>();
+	UTEST_NOT_NULL(TEXT("The head of the chain has a transform"), HeadTransform);
+	UTEST_NOT_NULL(TEXT("The mesh child has a transform"), ChildTransform);
+
+	// The nodes registered at scene entry are placed in the graph by the first Execute: a signal raised before it waits a frame.
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+
+	HeadTransform->SetLocalFTransform(FTransform(FVector(50.0, 0.0, 0.0)));
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	const FTransform SimulatedTransform = ChildTransform->GetGlobalFTransform();
+	UTEST_TRUE(TEXT("The mesh child follows the head of the chain"), SimulatedTransform.GetLocation().Equals(FVector(50.0, 0.0, 0.0)));
+	UTEST_NULL(TEXT("A move of what the mesh child follows stages no render-only pose")
+		, UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderTransformOverrideFragment>());
+
+	FEntityTestHelpers::FScopedRenderOffsetHandler Handler(*Fixture.WorldWrapper.GetTestWorld());
+	DrawAtOffsetPose(Handler, ChildTransform, SimulatedTransform);
+	HeadTransform->SignalRenderTransformChanged();
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+
+	const FMassRenderTransformOverrideFragment* OffsetFragment = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderTransformOverrideFragment>();
+	UTEST_NOT_NULL(TEXT("The mesh child stages its offset on the render signal of the head of its chain"), OffsetFragment);
+	UTEST_TRUE(TEXT("The mesh child's fragment carries its offset"), OffsetFragment->bApplyOffset
+		&& OffsetFragment->OffsetTranslation.Equals(OffsetTranslation) && OffsetFragment->OffsetRotation.Equals(OffsetRotation));
+
+	Handler.Drawn = nullptr;
+	HeadTransform->SignalRenderTransformChanged();
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	const FMassRenderTransformOverrideFragment* ClearedFragment = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderTransformOverrideFragment>();
+	UTEST_TRUE(TEXT("The render signal that ends the offset clears the mesh child's"), ClearedFragment == nullptr || !ClearedFragment->bApplyOffset);
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// A mesh that enters the world while the movement handler draws its entity away from where it is simulated stages the offset as it enters.
+// It does not wait for the next render signal of its transform.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassRenderOffsetWorldEntryTest, TEST_NAME_ROOT ".WorldEntryStagesOffset", WorldTestFlags)
+bool FSceneGraphMassRenderOffsetWorldEntryTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* Child = nullptr;
+	verse::mesh_component* MeshComponent = Fixture.CreateDetachedMeshChild(*this, Child);
+	if (!MeshComponent)
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("Adding the mesh child outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+	verse::transform_component* TransformComponent = Child->GetComponentByType<verse::transform_component>();
+	UTEST_NOT_NULL(TEXT("The mesh child has a transform"), TransformComponent);
+	const FTransform SimulatedTransform = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentData<FTransformFragment>().GetTransform();
+
+	// A disabled mesh stays in the scene but leaves the world, and its presentation fragments leave with it.
+	MeshComponent->Disable();
+	FEntityTestHelpers::FScopedRenderOffsetHandler Handler(*Fixture.WorldWrapper.GetTestWorld());
+	DrawAtOffsetPose(Handler, TransformComponent, SimulatedTransform);
+	UTEST_NULL(TEXT("A mesh outside the world stages no render-only pose"), UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderTransformOverrideFragment>());
+
+	MeshComponent->Enable();
+	const FMassRenderTransformOverrideFragment* OffsetFragment = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderTransformOverrideFragment>();
+	UTEST_NOT_NULL(TEXT("The mesh stages its offset as it enters the world, with no render signal raised"), OffsetFragment);
+	UTEST_TRUE(TEXT("The fragment carries the offset"), OffsetFragment->bApplyOffset
+		&& OffsetFragment->OffsetTranslation.Equals(OffsetTranslation) && OffsetFragment->OffsetRotation.Equals(OffsetRotation));
 	return true;
 }
 
@@ -500,7 +687,7 @@ bool FSceneGraphMassRenderTransformOverrideMirrorTest::RunTest(const FString& Pa
 }
 
 //-----------------------------------------------------------------------------
-// With Mass rendering off the proxy implementation presents the mesh, and it reads the override and the offset from the same component state.
+// With Mass rendering off the proxy implementation presents the mesh, and it reads the override from the same component state.
 //-----------------------------------------------------------------------------
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassRenderTransformOverrideProxyTest, TEST_NAME_ROOT ".ProxyImplementationDrawsOverride", WorldTestFlags)
 bool FSceneGraphMassRenderTransformOverrideProxyTest::RunTest(const FString& Parameters)
@@ -531,17 +718,11 @@ bool FSceneGraphMassRenderTransformOverrideProxyTest::RunTest(const FString& Par
 	const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
 	UTEST_TRUE(TEXT("The proxy path stages no Mass fragment"), !View.IsValid() || View.GetFragmentDataPtr<FMassRenderTransformOverrideFragment>() == nullptr);
 
-	MeshComponent->SetRenderOffset(OffsetTranslation, OffsetRotation);
-	UTEST_TRUE(TEXT("The proxy implementation draws the offset over the override"), ProxyImpl->GetRenderMatrix().Equals(OffsetPose(OverrideTransform).ToMatrixWithScale()));
 	FBoundedBox PosedBounds;
 	MeshComponent->GetBoundedGlobalBox(PosedBounds);
 	UTEST_TRUE(TEXT("The gameplay bounds keep the simulated pose on the proxy implementation"), FBoundedBox::ToFBox(PosedBounds).Equals(FBoundedBox::ToFBox(SimulatedBounds)));
 
 	MeshComponent->ClearRenderTransformOverride();
-	UTEST_TRUE(TEXT("The proxy implementation draws the offset over the simulated pose"),
-		ProxyImpl->GetRenderMatrix().Equals(OffsetPose(MeshComponent->GetTransform()).ToMatrixWithScale()));
-
-	MeshComponent->ClearRenderOffset();
 	UTEST_TRUE(TEXT("The proxy implementation draws the simulated pose once cleared"), ProxyImpl->GetRenderMatrix().Equals(MeshComponent->GetTransform().ToMatrixWithScale()));
 	return true;
 }

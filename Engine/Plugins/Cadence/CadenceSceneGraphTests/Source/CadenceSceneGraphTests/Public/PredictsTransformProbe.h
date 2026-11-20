@@ -21,8 +21,9 @@
 // the origin read target read through a C++ native rather than the Verse getter, once a spec exposes that,
 // the scale write target, grown by the specs that create it,
 // the probe's own entity hidden by the collect of a pickup probe, in the run that set its Collected var,
-// or the entity whose sound the handler played, once a spec hands the probe one.
-enum class EPredictedTransformTarget : uint8 { Read, Write, UnreplicatedWrite, DescendantRead, SelfWrite, LateRead, OriginRead, OneShotWrite, NoTransformWrite, NativeWrite, OriginWrite, OriginNativeRead, ScaleWrite, Collect, SoundPlay };
+// the entity whose sound the handler played, once a spec hands the probe one,
+// or the entity whose mesh the handler asked for its bounds, once a spec hands the probe one.
+enum class EPredictedTransformTarget : uint8 { Read, Write, UnreplicatedWrite, DescendantRead, SelfWrite, LateRead, OriginRead, OneShotWrite, NoTransformWrite, NativeWrite, OriginWrite, OriginNativeRead, ScaleWrite, Collect, SoundPlay, BoundsQuery };
 
 namespace UE::CadenceSceneGraphTests::PredictedTransformTargets
 {
@@ -133,6 +134,10 @@ public:
 	// Held by pointer: a spec gives the sound to whichever target it wants played.
 	TWeakObjectPtr<entity> SoundEntity;
 
+	// The entity whose mesh the handler asks for its bounds, handed to the handler while set.
+	// Held by pointer: a spec gives the mesh to whichever target it wants asked.
+	TWeakObjectPtr<entity> BoundsEntity;
+
 	// The event whose <predicts> handler collects the pickup,
 	// signaled by a test on the server from outside any tick handler.
 	TVal<TInterfaceInstance<verse::listenable>> CollectEvent{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
@@ -157,6 +162,7 @@ public:
 	TOptional<TNonNullPtr<entity>> ScaleWriteTarget();
 	TOptional<TNonNullPtr<entity>> UnitTarget();
 	TOptional<TNonNullPtr<entity>> SoundTarget();
+	TOptional<TNonNullPtr<entity>> BoundsTarget();
 	void BeginRun(double DeltaTime);
 	void EndRun(double DeltaTime);
 	void RecordAccess(int64 Target, double X, double DeltaTime);
@@ -166,6 +172,9 @@ public:
 	double MoveNatively(TNonNullPtr<entity> Target, double DeltaTime);
 	// The target's global X through the Scene Graph API: a native read on behalf of <predicts> code.
 	double ReadGlobalX(TNonNullPtr<entity> Target);
+	// The X the world bounds of the target's mesh end at, asked of its mesh component: a native bounds query on behalf of <predicts> code.
+	// Zero for a target without a mesh.
+	double ReadGlobalBoundsX(TNonNullPtr<entity> Target);
 
 private:
 	// Parent's child at local Y, or null: the probe's own children for the targets, its entity's siblings for the unit.

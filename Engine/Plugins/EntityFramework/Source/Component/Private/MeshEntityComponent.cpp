@@ -21,7 +21,6 @@
 #include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "Materials/MaterialInterface.h"
-#include "Mesh/MassRenderTransformFragments.h"
 #include "MeshEntityComponentBaseImpl.h"
 #include "MeshEntityComponentImpl.h"
 #include "MeshEntityComponentPhysicsImpl.h"
@@ -30,6 +29,7 @@
 #include "MeshPartPhysicsAssociation.h"
 #include "NaniteSceneProxy.h"
 #include "Net/Core/PushModel/PushModel.h"
+#include "Net/ReplicatedMovementHandler.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsEngine/AggregateGeom.h"
@@ -1332,37 +1332,28 @@ namespace verse {
 		}
 	}
 
-	void mesh_component::SetRenderOffset(const FVector& InTranslation, const FQuat& InRotation)
+	bool mesh_component::HasRenderPoseOverride() const
 	{
-		RenderOffset = TPair<FVector, FQuat>(InTranslation, InRotation);
-		if (Impl)
+		if (RenderTransformOverride.IsSet())
 		{
-			Impl->OnRenderTransformOverrideChanged();
+			return true;
 		}
-	}
-
-	void mesh_component::ClearRenderOffset()
-	{
-		if (!RenderOffset.IsSet())
-		{
-			return;
-		}
-
-		RenderOffset.Reset();
-		if (Impl)
-		{
-			Impl->OnRenderTransformOverrideChanged();
-		}
+		// Asked of the world's movement handler, with no read of the transform: GetBoundedGlobalBox asks on every call.
+		const transform_component* EntityTransform = IsInGameThread() ? TransformComponent.Get() : nullptr;
+		const UWorld* World = EntityTransform != nullptr ? EntityTransform->GetWorld() : nullptr;
+		const IReplicatedMovementHandler* MovementHandler = World != nullptr ? World->GetReplicatedMovementHandler() : nullptr;
+		FTransform Drawn;
+		return MovementHandler != nullptr && MovementHandler->GetRenderTransform(EntityTransform, Drawn);
 	}
 
 	FTransform mesh_component::GetRenderTransform() const
 	{
-		FTransform Transform = RenderTransformOverride.IsSet() ? RenderTransformOverride.GetValue() : GetTransform();
-		if (RenderOffset.IsSet())
+		if (RenderTransformOverride.IsSet())
 		{
-			UE::MassEngine::Mesh::ApplyRenderOffset(Transform, RenderOffset->Key, RenderOffset->Value);
+			return RenderTransformOverride.GetValue();
 		}
-		return Transform;
+		// Off the game thread its transform as last computed, as GetTransform() answers there.
+		return IsInGameThread() ? UE::SceneGraphAPI::GetRenderGlobalFTransform(GetEntityChecked()) : GetTransform();
 	}
 
 	void mesh_component::OnEnableChanged()

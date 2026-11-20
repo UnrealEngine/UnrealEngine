@@ -311,7 +311,7 @@ namespace verse
 		ProxyLightComponent->SetUseIESBrightness(UseIESIntensity.Get());
 		ProxyLightComponent->SetIESBrightnessScale(static_cast<float>(IESIntensityScale.Get()));
 
-		LightProxy->SetActorTransform(TransformComponent->GetGlobalFTransform());
+		LightProxy->SetActorTransform(UE::SceneGraphAPI::GetRenderGlobalFTransform(GetEntityChecked()));
 #if WITH_EDITOR
 		LightProxy->SetSelectionEntity(GetEntity());
 		// A re-added light spawns a fresh proxy, which must come back as the light left.
@@ -750,7 +750,7 @@ namespace verse
 	{
 		if (LightProxy)
 		{
-			LightProxy->SetActorTransform(TransformComponent->GetGlobalFTransform());
+			LightProxy->SetActorTransform(UE::SceneGraphAPI::GetRenderGlobalFTransform(GetEntityChecked()));
 		}
 	}
 

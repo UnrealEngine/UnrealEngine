@@ -2,12 +2,21 @@
 
 #include "ComponentTestSuiteClasses.h"
 #include "ComponentTestUtils.h"
+#include "Components/LightComponent.h"
+#include "CoreGlobals.h"
+#include "DecalEntityComponent.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Entity.h"
 #include "EntityTestUtils.h"
 #include "ExecutionManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopedCVar.h"
 #include "Misc/ScopeExit.h"
+#include "ParticleSystemEntityComponent.h"
+#include "SceneGraphMassCVarNames.h"
+#include "SphereLightEntityComponent.h"
 #include "TransformEntityComponent.h"
 
 #if WITH_EDITOR
@@ -382,6 +391,23 @@ namespace FCoreComponentTest
 						FExecutionManager::Get().GetSignalSerial(ChildTransComp->GetTransformChangedConnector()), QuietSerial);
 				});
 
+				It("Render transform signal reaches a follower without a move", [this]()
+				{
+					const FTransform StartTransform(FVector(10.0f, 20.0f, 30.0f));
+
+					TransComp->SetGlobalFTransform(StartTransform);
+					FExecutionManager::Get().Execute();
+
+					// Consumed and quiet: the child's dependency chain has nothing pending
+					const uint64 QuietSerial = FExecutionManager::Get().GetSignalSerial(ChildTransComp->GetTransformChangedConnector());
+
+					// Where the parent is drawn changed, not the parent: what draws the child must hear of it all the same
+					TransComp->SignalRenderTransformChanged();
+
+					ENTITY_TEST_NOT_EQUAL(TEXT("Expecting the render transform signal to reach the follower's TransformChanged"),
+						FExecutionManager::Get().GetSignalSerial(ChildTransComp->GetTransformChangedConnector()), QuietSerial);
+				});
+
 				It("Add a Parent transform", [this, Iterator]()
 				{
 					// @Todo support when dependency is done with through the origin
@@ -635,6 +661,147 @@ namespace FCoreComponentTest
 				const TSubclassOf<verse::component> ComponentKeySubtypeB = verse::component::GetComponentKeyType(verse::test_component_key_component_b::StaticClass());
 				ENTITY_TEST_TRUE(TEXT("Expecting to get base component key for base component type"), ComponentKeySubtypeA ==  ComponentKeySubtype);
 				ENTITY_TEST_TRUE(TEXT("Expecting to get base component key for base component type"), ComponentKeySubtypeB == ComponentKeySubtype);
+			});
+		});
+	}
+
+	BEGIN_DEFINE_SPEC(FDrawnPoseTestFixture, "SceneGraph.Entity.Component.DrawnPose", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+		TUniquePtr<FEntityTestHelpers::FEntityTestContext> TestContext;
+		UWorld* World = nullptr;
+		verse::entity* Entity = nullptr;
+		verse::transform_component* TransComp = nullptr;
+		bool bEntityInScene = false;
+
+		void TickWorld()
+		{
+			// Tick functions run at most once per GFrameCounter.
+			// The ExecutionManager and the end-of-frame updates hang off the engine loop, which a test world never reaches.
+			++GFrameCounter;
+			World->Tick(LEVELTICK_All, 0.016f);
+			FExecutionManager::Get().Execute();
+			World->SendAllEndOfFrameUpdates();
+		}
+
+		/** Where the first actor of the given class in the test world is, unset when it has none: a proxy actor has no accessor outside the editor */
+		template <typename TProxyActor>
+		TOptional<FVector> FindProxyActorLocation() const
+		{
+			const TActorIterator<TProxyActor> ProxyActor(World);
+			return ProxyActor ? TOptional<FVector>(ProxyActor->GetActorLocation()) : NullOpt;
+		}
+
+		/**
+		 * Adds the entity to the scene while the world's movement handler draws it away from where it is simulated, then moves and ends that offset.
+		 * What presents the entity is expected where the entity is drawn: when it is created, and on every signal of the transform after that.
+		 */
+		void TestPresentationFollowsDrawnPose(TFunctionRef<TOptional<FVector>()> GetPresentedLocation)
+		{
+			const FVector SimulatedLocation = TransComp->GetGlobalFTransform().GetLocation();
+
+			FEntityTestHelpers::FScopedRenderOffsetHandler Handler(*World);
+			Handler.Drawn = TransComp;
+			Handler.Simulated = TransComp->GetGlobalFTransform();
+			Handler.Offset = FVector(300.0, 0.0, 0.0);
+
+			FEntityAutomationAccess::NotifyInitialize(Entity, World);
+			FEntityAutomationAccess::NotifyAddedToScene(Entity, World);
+			bEntityInScene = true;
+
+			// Read before anything ticks, so only the creation placed it
+			TOptional<FVector> Presented = GetPresentedLocation();
+			ENTITY_TEST_TRUE(TEXT("Expecting the entity to be presented once it is in the scene"), Presented.IsSet());
+			TestTrue(TEXT("Expecting the presentation to be created where the entity is drawn"), Presented->Equals(SimulatedLocation + Handler.Offset));
+
+			// The nodes registered at scene entry are placed in the graph by the first Execute: a signal raised before it waits a frame
+			TickWorld();
+
+			Handler.Offset = FVector(0.0, 150.0, 0.0);
+			TransComp->SignalRenderTransformChanged();
+			TickWorld();
+
+			Presented = GetPresentedLocation();
+			ENTITY_TEST_TRUE(TEXT("Expecting the entity to still be presented"), Presented.IsSet());
+			TestTrue(TEXT("Expecting the presentation to move to where the entity is drawn, on the transform's signal alone"), Presented->Equals(SimulatedLocation + Handler.Offset));
+
+			Handler.Drawn = nullptr;
+			TransComp->SignalRenderTransformChanged();
+			TickWorld();
+
+			Presented = GetPresentedLocation();
+			ENTITY_TEST_TRUE(TEXT("Expecting the entity to be presented to the end"), Presented.IsSet());
+			TestTrue(TEXT("Expecting the presentation to be back where the entity is simulated"), Presented->Equals(SimulatedLocation));
+		}
+	END_DEFINE_SPEC(FDrawnPoseTestFixture)
+
+	void FDrawnPoseTestFixture::Define()
+	{
+		BeforeEach([this]()
+		{
+			TestContext = MakeUnique<FEntityTestHelpers::FEntityTestContext>(EWorldType::Game);
+			World = TestContext->TestWorld;
+			check(World);
+			UE::SceneGraphUtil::SetIsTestingRuntimeFlow(true);
+
+			// Away from the origin, where a proxy actor spawns, so one that was never placed can't pass for one that was
+			Entity = NewObject<verse::entity>(World);
+			check(Entity);
+			UE::SceneGraphAPI::SetGlobalFTransform(Entity, FTransform(FVector(100.0, 200.0, 300.0)));
+			TransComp = Entity->GetComponentByType<verse::transform_component>();
+			check(TransComp);
+		});
+
+		AfterEach([this]()
+		{
+			if (bEntityInScene)
+			{
+				FEntityTestHelpers::RemoveTedsEntityData(Entity);
+				FEntityAutomationAccess::Shutdown(Entity, World);
+			}
+			bEntityInScene = false;
+			Entity = nullptr;
+			TransComp = nullptr;
+			UE::SceneGraphUtil::SetIsTestingRuntimeFlow(false);
+			World = nullptr;
+			TestContext.Reset();
+		});
+
+		It("Light proxy follows its drawn entity", [this]()
+		{
+			// This spec checks the light proxy, which a light only gets with Mass light rendering off
+			const FScopedCVar<bool> MassLightsCVar(UE::SceneGraphConfig::MassLightsRenderingEnabledCVarName, false);
+			const IConsoleVariable* MassLights = IConsoleManager::Get().FindConsoleVariable(UE::SceneGraphConfig::MassLightsRenderingEnabledCVarName);
+			ENTITY_TEST_NOT_NULL(TEXT("Expecting the Mass light rendering cvar"), MassLights);
+			ENTITY_TEST_TRUE(TEXT("Expecting the scope to turn Mass light rendering off"), !MassLights->GetBool());
+
+			const verse::sphere_light_component* Light = Entity->GetOrCreateComponentByType<verse::sphere_light_component>();
+			ENTITY_TEST_NOT_NULL(TEXT("Expecting a light component"), Light);
+
+			TestPresentationFollowsDrawnPose([Light]() -> TOptional<FVector>
+			{
+				const ULightComponent* ProxyLight = Light->GetProxyLightComponent();
+				return ProxyLight ? TOptional<FVector>(ProxyLight->GetComponentLocation()) : NullOpt;
+			});
+		});
+
+		It("Particle system proxy follows its drawn entity", [this]()
+		{
+			const verse::particle_system_component* ParticleSystem = Entity->GetOrCreateComponentByType<verse::particle_system_component>();
+			ENTITY_TEST_NOT_NULL(TEXT("Expecting a particle system component"), ParticleSystem);
+
+			TestPresentationFollowsDrawnPose([this]() -> TOptional<FVector>
+			{
+				return FindProxyActorLocation<AParticleSystemProxyActor>();
+			});
+		});
+
+		It("Decal proxy follows its drawn entity", [this]()
+		{
+			const verse::decal_component* Decal = Entity->GetOrCreateComponentByType<verse::decal_component>();
+			ENTITY_TEST_NOT_NULL(TEXT("Expecting a decal component"), Decal);
+
+			TestPresentationFollowsDrawnPose([this]() -> TOptional<FVector>
+			{
+				return FindProxyActorLocation<ADecalProxyActor>();
 			});
 		});
 	}

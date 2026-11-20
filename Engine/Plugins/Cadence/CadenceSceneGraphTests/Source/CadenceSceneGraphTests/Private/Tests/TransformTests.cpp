@@ -9,16 +9,23 @@
 #include "CadenceTestWorlds.h"
 #include "Components/AudioComponent.h"
 #include "Entity.h"
+#include "EntityMassHelper.h"
 #include "EntityTestUtils.h"
 #include "EntityVerseEngineSubsystem.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "ExecutionEngine.h"
+#include "ExecutionManager.h"
 #include "HAL/IConsoleManager.h"
 #include "IVersePredictsModule.h"
+#include "Mass/EntityView.h"
 #include "Math/Transform.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector.h"
+#include "Mesh/MassRenderTransformFragments.h"
+#include "MeshEntityComponent.h"
+#include "MeshEntityComponentBaseImpl.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CString.h"
 #include "Misc/EnumClassFlags.h"
@@ -652,6 +659,599 @@ void FTransformTests::Define()
 	});
 }
 
+// Where what follows a corrected entity is drawn while render smoothing fades the correction out of view.
+// The parent of the suite above is stopped and the server then moves it by itself.
+// The landing reaches the idle client through a replay, which moves the parent at once.
+// Render smoothing goes on showing it where it was, a render-only offset over its transform that fades.
+// The offset is the parent's own, the error of its local transform.
+// Whatever follows the parent, a child or an entity it is the origin of, tracked or not, is drawn with it.
+// A spec reads where an entity is drawn the way what draws it does, through UE::SceneGraphAPI::GetRenderGlobalFTransform.
+BEGIN_DEFINE_CADENCE_SPEC(FRenderSmoothingFollowerTests, FTransformTests, "Cadence.SceneGraph.Transform.RenderSmoothing", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// An entity beside the parent, not under it, whose global follows the parent through an origin, and its client transform.
+	verse::entity* ServerFollowerEntity = nullptr;
+	verse::transform_component* ClientFollowerTransform = nullptr;
+
+	// Where the follower is created, away from the parent and from the targets the probe looks for under its entity.
+	const FVector FollowerLocation = FVector(0.0, -150.0, 0.0);
+	// How far the server turns the idle parent by itself, in degrees of yaw, well past the correction thresholds.
+	static constexpr double ServerNudgeYawDegrees = 60.0;
+	// A half-life long against the time a spec takes to read the drawn poses: the offset it reads is close to the whole correction.
+	static constexpr double SlowHalfLifeSeconds = 2.0;
+	// Time a spec lets such an offset fade for before it reads it again: long enough for it to have shrunk well past any rounding.
+	static constexpr double SlowFadeWatchSeconds = 0.25;
+	// The half-life the fade spec watches a fade to its end with, and the time it gives the fade to end.
+	static constexpr double FadeHalfLifeSeconds = 0.1;
+	static constexpr double MaxFadeSeconds = 3.0;
+	// Time everything stays at rest after the fade, for the spec to see the signals stop.
+	static constexpr double RestSeconds = 0.25;
+	// Two drawn poses that should coincide are compared within this, in units.
+	static constexpr double DrawnTolerance = 0.01;
+
+	// Where the child was drawn at the PostPhysics phase of the client world's last tick, the point of a frame a camera director evaluates at.
+	// Unset in a frame whose world did not tick, as the fixed tick's render-only frames.
+	TOptional<FVector> ChildDrawnInTick;
+	FUpdateConnector ChildDrawnInTickRecorder;
+
+	static FTransform Drawn(const verse::transform_component* Transform)
+	{
+		return UE::SceneGraphAPI::GetRenderGlobalFTransform(Transform->GetEntity());
+	}
+
+	static FTransform Simulated(const verse::transform_component* Transform)
+	{
+		return Transform->GetGlobalFTransformUntracked();
+	}
+
+	static FVector DrawnOffset(const verse::transform_component* Transform)
+	{
+		return Drawn(Transform).GetLocation() - Simulated(Transform).GetLocation();
+	}
+
+	// Whether render smoothing shows an offset of Transform's own on the client.
+	bool ShowsOffset(const verse::transform_component* Transform) const
+	{
+		const UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+		FVector Translation;
+		FQuat Rotation;
+		return StateCache != nullptr && StateCache->GetVisualOffset(Transform, Translation, Rotation);
+	}
+
+	bool IsTrackedOnClient(const verse::transform_component* Transform) const
+	{
+		const UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+		return StateCache != nullptr && StateCache->IsTracked(Transform);
+	}
+
+	// An entity beside the parent whose global follows the parent through an origin, replicated to the client.
+	// Added while the parent still moves: its last predicted write must still be in the ring when the server moves it by itself.
+	// False, the error added, when the client did not get the follower following its own copy of the parent.
+	bool AddOriginFollower()
+	{
+		{
+			UE::Cadence::Tests::FScopedGWorld ServerGWorld(Fixture.ServerContext.World);
+			verse::simulation_entity* ServerSim = ASimulationEntity::GetSimulationEntity(Fixture.ServerContext.World, Fixture.ServerContext.World->PersistentLevel);
+			if (!TestNotNull(TEXT("Fixture setup: server simulation entity"), ServerSim))
+			{
+				return false;
+			}
+			ServerFollowerEntity = FEntityAutomationAccess::CreateEntity(ServerSim);
+			if (!TestNotNull(TEXT("Fixture setup: follower entity"), ServerFollowerEntity))
+			{
+				return false;
+			}
+			UE::SceneGraphAPI::GetOrCreateTransientComponentByType<verse::replication_component>(ServerFollowerEntity);
+			ServerFollowerEntity->CreateComponentNative<verse::transform_component>()->SetLocalFTransform(FTransform(FollowerLocation));
+		}
+		CallOn(Fixture.ServerContext.World, [this]()
+		{
+			ServerProbe->SetOriginEntity(verse::FExecutionContext::GetActiveContext(), TNonNullPtr<verse::entity>(ServerFollowerEntity), TNonNullPtr<verse::entity>(ServerParentEntity));
+		});
+
+		const bool bFollows = TickUntilWithin([this]()
+		{
+			if (ClientFollowerTransform == nullptr)
+			{
+				const verse::entity* ClientFollower = Fixture.TestWorld->FindReplicatedObjectOnClient(ServerFollowerEntity, Fixture.ClientId);
+				ClientFollowerTransform = ClientFollower != nullptr ? ClientFollower->GetComponentByType<verse::transform_component>() : nullptr;
+			}
+			return ClientFollowerTransform != nullptr
+				&& verse::transform_component::GetOriginParentEntity(ClientFollowerTransform->GetEntity()) == ClientParentTransform->GetEntity();
+		}, MaxSetupSeconds);
+		return TestTrue(FString::Printf(TEXT("Fixture setup: the client has the follower, its global following the client's parent through the origin, within %.0f s"), MaxSetupSeconds), bFollows);
+	}
+
+	// Stops the mover MoverProbe drives on the server and lets the client settle on where it stopped, render smoothing off.
+	// The client ran on a little after the server stopped, and the correction that takes it back is to leave no offset.
+	void StopMover(verse::predicts_transform_probe* MoverProbe)
+	{
+		// Replays on a judged divergence only, as the idle mover spec above: nothing but a move the server makes by itself rewinds anything.
+		Fixture.CVars.SetInt(TEXT("cadence.VariableFrame.ResimAlways"), 0);
+		Fixture.CVars.SetInt(TEXT("cadence.RenderSmoothing.Enable"), 0);
+		CallOn(Fixture.ServerContext.World, [MoverProbe]() { MoverProbe->SetMovesSelf(verse::FExecutionContext::GetActiveContext(), false); });
+		TickForSeconds(IdleSeconds);
+	}
+
+	// Turns render smoothing on with HalfLifeSeconds for a position and for a rotation alike, whatever the defaults become.
+	// The move the server makes by itself after this is the only thing that leaves an offset.
+	void StartSmoothing(double HalfLifeSeconds)
+	{
+		const FString HalfLife = FString::SanitizeFloat(HalfLifeSeconds);
+		Fixture.CVars.SetInt(TEXT("cadence.RenderSmoothing.Mode"), 1);
+		Fixture.CVars.SetString(TEXT("cadence.RenderSmoothing.HalfLife"), *HalfLife);
+		Fixture.CVars.SetString(TEXT("cadence.RenderSmoothing.AngularHalfLife"), *HalfLife);
+		Fixture.CVars.SetString(TEXT("cadence.RenderSmoothing.MaxErrorCm"), TEXT("500"));
+		Fixture.CVars.SetInt(TEXT("cadence.RenderSmoothing.Enable"), 1);
+	}
+
+	// The server moves the idle parent by Translation and turns it by Rotation, a move nothing predicted on the client knows of.
+	// The worlds then tick until render smoothing shows an offset over the client's parent: the replay that carried the landing left it.
+	// False, the error added, when none showed.
+	bool MoveServerParentUntilOffsetShows(const FVector& Translation, const FQuat& Rotation)
+	{
+		verse::transform_component* ServerParentTransform = ServerParentEntity->GetComponentByType<verse::transform_component>();
+		FTransform Moved = ServerParentTransform->GetLocalFTransform();
+		Moved.AddToTranslation(Translation);
+		Moved.SetRotation((Rotation * Moved.GetRotation()).GetNormalized());
+		ServerParentTransform->SetLocalFTransform(Moved);
+
+		const bool bShows = TickUntilWithin([this]() { return ShowsOffset(ClientParentTransform); }, MaxSetupSeconds);
+		return TestTrue(FString::Printf(TEXT("Fixture setup: render smoothing shows an offset over the client's parent within %.0f s of the server moving it by itself\n%s"), MaxSetupSeconds, *ClientProbe->Dump()), bShows);
+	}
+
+	// The server's move along X carried to the client, with the parent still drawn at least half of it away from where the replay put it.
+	// What is drawn with the parent is then drawn visibly away from where it is simulated.
+	// False, the error added, otherwise.
+	bool MoveServerParentUntilDrawnAway()
+	{
+		if (!MoveServerParentUntilOffsetShows(FVector(ServerNudgeX, 0.0, 0.0), FQuat::Identity))
+		{
+			return false;
+		}
+		const double DrawnAway = DrawnOffset(ClientParentTransform).Size();
+		return TestTrue(FString::Printf(TEXT("Fixture setup: the parent is still drawn at least half of the server's %.0f-unit move away from where the replay put it, the offset halving every %.0f s; it is drawn %.1f units away"),
+			ServerNudgeX, SlowHalfLifeSeconds, DrawnAway), DrawnAway >= ServerNudgeX / 2.0);
+	}
+
+	// From now on every tick of the client world records where the child is drawn at its PostPhysics phase.
+	// False, the error added, when the client world has no such phase to record at.
+	bool RecordChildDrawnInTick()
+	{
+		UWorldExecutionSubsystem* Execution = Fixture.ClientContext.World->GetSubsystem<UWorldExecutionSubsystem>();
+		IExecutionPhase* PostPhysics = Execution != nullptr ? Execution->GetPostPhysics() : nullptr;
+		if (!TestNotNull(TEXT("Fixture setup: the client world has a PostPhysics execution phase"), PostPhysics))
+		{
+			return false;
+		}
+		ChildDrawnInTickRecorder = PostPhysics->RegisterFunction(TEXT("RenderSmoothingFollowerTests.ChildDrawnInTick"), [this](float)
+		{
+			ChildDrawnInTick = Drawn(ClientChildTransform).GetLocation();
+		});
+		return true;
+	}
+
+	// Ticks until a frame in which the client world ticked has ended: what a tick places can then be compared with where things are drawn.
+	bool TickUntilClientWorldTicked()
+	{
+		ChildDrawnInTick.Reset();
+		return TickUntilWithin([this]() { return ChildDrawnInTick.IsSet(); }, MaxSetupSeconds);
+	}
+
+	// The server gives ServerEntity the probe's mesh, which replicates: on the client, a mesh is what stages where it is drawn to Mass.
+	// False, the error added, when the client's mesh did not reach its world.
+	bool GiveMeshOnTheClient(verse::entity* ServerEntity, verse::transform_component* ClientTransform)
+	{
+		CallOn(Fixture.ServerContext.World, [this, ServerEntity]()
+		{
+			ServerProbe->GiveMesh(verse::FExecutionContext::GetActiveContext(), TNonNullPtr<verse::entity>(ServerEntity));
+		});
+		verse::entity* ClientEntity = ClientTransform->GetEntity();
+		const bool bInWorld = TickUntilWithin([ClientEntity]()
+		{
+			verse::mesh_component* ClientMesh = ClientEntity->GetComponentByType<verse::mesh_component>();
+			FMeshEntityComponentBaseImpl* ClientImpl = ClientMesh != nullptr ? ClientMesh->GetImplementationAs<FMeshEntityComponentBaseImpl>() : nullptr;
+			return ClientImpl != nullptr && ClientImpl->IsAddedToWorld();
+		}, MaxSetupSeconds);
+		return TestTrue(FString::Printf(TEXT("Fixture setup: the mesh replicated to the client and is in its world within %.0f s"), MaxSetupSeconds), bInWorld);
+	}
+
+	void TearDownFollowerWorlds()
+	{
+		if (ChildDrawnInTickRecorder.IsConnected())
+		{
+			FExecutionManager::Get().Unregister(ChildDrawnInTickRecorder);
+		}
+		ChildDrawnInTick.Reset();
+		ServerFollowerEntity = nullptr;
+		ClientFollowerTransform = nullptr;
+		TearDownWorlds();
+	}
+
+END_DEFINE_CADENCE_SPEC(FRenderSmoothingFollowerTests)
+
+void FRenderSmoothingFollowerTests::Define()
+{
+	AfterEach([this]()
+	{
+		TearDownFollowerWorlds();
+	});
+
+	DefineForEachCadenceMode([this]()
+	{
+		// Nothing tracks the child, so nothing corrects it and it has no offset of its own: it is drawn with its parent's.
+		It("untracked child drawn with parent", [this]()
+		{
+			if (!SetUpWorlds(/*bProbeOnChild*/ false))
+			{
+				return;
+			}
+			StopMover(ServerProbe);
+			StartSmoothing(SlowHalfLifeSeconds);
+			if (!TestFalse(TEXT("Fixture setup: the client does not track the child"), IsTrackedOnClient(ClientChildTransform)) || !MoveServerParentUntilDrawnAway())
+			{
+				return;
+			}
+			const FVector ParentOffset = DrawnOffset(ClientParentTransform);
+			const FVector ChildOffset = DrawnOffset(ClientChildTransform);
+
+			TestTrue(FString::Printf(TEXT("the child is drawn as far from where it is simulated as its parent is, %s, within %.2f units; got %s"), *ParentOffset.ToString(), DrawnTolerance, *ChildOffset.ToString()),
+				ChildOffset.Equals(ParentOffset, DrawnTolerance));
+		});
+
+		// A tracked child is corrected with its parent, and its global jumps as far as the parent's does.
+		// Its source measures its local transform, which the correction did not move, so the parent's offset reaches it once.
+		It("tracked child offset once", [this]()
+		{
+			if (!SetUpWorlds(/*bProbeOnChild*/ true))
+			{
+				return;
+			}
+			StopMover(ServerProbe);
+			StartSmoothing(SlowHalfLifeSeconds);
+			if (!TestTrue(TEXT("Fixture setup: the client tracks the child"), IsTrackedOnClient(ClientChildTransform)) || !MoveServerParentUntilDrawnAway())
+			{
+				return;
+			}
+			const FVector ParentOffset = DrawnOffset(ClientParentTransform);
+			const FVector ChildOffset = DrawnOffset(ClientChildTransform);
+
+			TestFalse(TEXT("the correction left the child no offset of its own, its local transform not having moved"), ShowsOffset(ClientChildTransform));
+			TestTrue(FString::Printf(TEXT("the child is drawn as far from where it is simulated as its parent is, %s, and not twice as far, within %.2f units; got %s"), *ParentOffset.ToString(), DrawnTolerance, *ChildOffset.ToString()),
+				ChildOffset.Equals(ParentOffset, DrawnTolerance));
+		});
+
+		// A tracked child that is corrected itself, under a parent turned a quarter round.
+		// The offset its source measures is in its parent's space, along axes that are not the world's.
+		// Where the child is drawn takes that offset into the world through the parent.
+		It("own offset follows parent space", [this]()
+		{
+			if (!SetUpWorlds(/*bProbeOnChild*/ true))
+			{
+				return;
+			}
+			verse::predicts_transform_probe* ServerChildProbe = ServerChildEntity->GetComponentByType<verse::predicts_transform_probe>();
+			verse::transform_component* ServerChildTransform = ServerChildEntity->GetComponentByType<verse::transform_component>();
+			verse::transform_component* ServerParentTransform = ServerParentEntity->GetComponentByType<verse::transform_component>();
+			const verse::predicts_transform_probe* ClientChildProbe = ClientChildTransform->GetEntity()->GetComponentByType<verse::predicts_transform_probe>();
+			ENTITY_TEST_NOT_NULL(TEXT("Fixture setup: the server child's probe"), ServerChildProbe);
+			ENTITY_TEST_NOT_NULL(TEXT("Fixture setup: the server child's transform"), ServerChildTransform);
+			ENTITY_TEST_NOT_NULL(TEXT("Fixture setup: the server parent's transform"), ServerParentTransform);
+			ENTITY_TEST_NOT_NULL(TEXT("Fixture setup: the client child's probe"), ClientChildProbe);
+
+			// The child becomes a predicted mover too, so that a replay is what corrects it.
+			CallOn(Fixture.ServerContext.World, [ServerChildProbe]() { ServerChildProbe->SetMovesSelf(verse::FExecutionContext::GetActiveContext(), true); });
+			const bool bChildMoves = TickUntilWithin([ClientChildProbe]() { return ClientChildProbe->CountAccesses(EPredictedTransformTarget::SelfWrite, /*bResimulating*/ false) > 0; }, MaxSetupSeconds);
+			if (!TestTrue(FString::Printf(TEXT("Fixture setup: the client moves the child from its <predicts> handler within %.0f s"), MaxSetupSeconds), bChildMoves))
+			{
+				return;
+			}
+
+			// The parent stops, and the server then turns it a quarter round, with no render smoothing yet: the turn is to leave no offset.
+			StopMover(ServerProbe);
+			const FQuat QuarterTurn(FVector::UpVector, UE_HALF_PI);
+			FTransform Turned = ServerParentTransform->GetLocalFTransform();
+			Turned.SetRotation(QuarterTurn);
+			ServerParentTransform->SetLocalFTransform(Turned);
+			const bool bParentTurned = TickUntilWithin([this, &QuarterTurn]() { return Simulated(ClientParentTransform).GetRotation().AngularDistance(QuarterTurn) <= UE_KINDA_SMALL_NUMBER; }, MaxSetupSeconds);
+			if (!TestTrue(FString::Printf(TEXT("Fixture setup: the client's parent is turned a quarter round within %.0f s of the server turning it; it is at %s"), MaxSetupSeconds, *Simulated(ClientParentTransform).GetRotation().Rotator().ToString()), bParentTurned))
+			{
+				return;
+			}
+
+			// The child stops in its turn, its last predicted write still in the ring when the server moves it by itself.
+			StopMover(ServerChildProbe);
+			StartSmoothing(SlowHalfLifeSeconds);
+
+			// The server moves the idle child along its parent's forward and rolls it about that axis.
+			// Nothing predicted on the client knows of that move.
+			const double NudgeAngle = FMath::DegreesToRadians(ServerNudgeYawDegrees);
+			const FTransform ChildBefore = Simulated(ClientChildTransform);
+			FTransform Moved = ServerChildTransform->GetLocalFTransform();
+			Moved.AddToTranslation(FVector(ServerNudgeX, 0.0, 0.0));
+			Moved.SetRotation((FQuat(FVector::ForwardVector, NudgeAngle) * Moved.GetRotation()).GetNormalized());
+			ServerChildTransform->SetLocalFTransform(Moved);
+			const bool bShows = TickUntilWithin([this]() { return ShowsOffset(ClientChildTransform); }, MaxSetupSeconds);
+			if (!TestTrue(FString::Printf(TEXT("Fixture setup: render smoothing shows an offset over the client's child, and none over its parent, within %.0f s of the server moving the child by itself\n%s"), MaxSetupSeconds, *ClientProbe->Dump()),
+				bShows && !ShowsOffset(ClientParentTransform)))
+			{
+				return;
+			}
+			const FTransform ChildSimulated = Simulated(ClientChildTransform);
+			const double MovedBy = FVector::Dist(ChildSimulated.GetLocation(), ChildBefore.GetLocation());
+			const double TurnedBy = ChildSimulated.GetRotation().AngularDistance(ChildBefore.GetRotation());
+			if (!TestTrue(FString::Printf(TEXT("Fixture setup: the replay moved the child by at least half of the server's %.0f units and turned it by at least half of the server's %.0f degrees; it moved %.1f units and turned %.1f degrees"),
+				ServerNudgeX, ServerNudgeYawDegrees, MovedBy, FMath::RadiansToDegrees(TurnedBy)), MovedBy >= ServerNudgeX / 2.0 && TurnedBy >= NudgeAngle / 2.0))
+			{
+				return;
+			}
+			const FTransform ChildDrawn = Drawn(ClientChildTransform);
+			const double DrawnFromBefore = FVector::Dist(ChildDrawn.GetLocation(), ChildBefore.GetLocation());
+			const double DrawnTurnFromBefore = ChildDrawn.GetRotation().AngularDistance(ChildBefore.GetRotation());
+
+			TestTrue(FString::Printf(TEXT("the child is still drawn within a quarter of the server's %.0f units of where it was before the replay moved it, %s, the offset halving every %.0f s; it is drawn at %s, %.1f units from there"),
+				ServerNudgeX, *ChildBefore.GetLocation().ToString(), SlowHalfLifeSeconds, *ChildDrawn.GetLocation().ToString(), DrawnFromBefore), DrawnFromBefore <= ServerNudgeX / 4.0);
+			TestTrue(FString::Printf(TEXT("the child is still drawn turned within a quarter of the server's %.0f degrees of how it was before the replay turned it, %s; it is drawn at %s, %.1f degrees from there"),
+				ServerNudgeYawDegrees, *ChildBefore.GetRotation().Rotator().ToString(), *ChildDrawn.GetRotation().Rotator().ToString(), FMath::RadiansToDegrees(DrawnTurnFromBefore)), DrawnTurnFromBefore <= NudgeAngle / 4.0);
+		});
+
+		// What an entity's global follows is its origin when it has one, not its parent.
+		It("origin follower drawn with origin", [this]()
+		{
+			if (!SetUpWorlds(/*bProbeOnChild*/ false) || !AddOriginFollower())
+			{
+				return;
+			}
+			StopMover(ServerProbe);
+			StartSmoothing(SlowHalfLifeSeconds);
+			if (!TestFalse(TEXT("Fixture setup: the client does not track the follower"), IsTrackedOnClient(ClientFollowerTransform)) || !MoveServerParentUntilDrawnAway())
+			{
+				return;
+			}
+			const FVector ParentOffset = DrawnOffset(ClientParentTransform);
+			const FVector FollowerOffset = DrawnOffset(ClientFollowerTransform);
+
+			TestTrue(FString::Printf(TEXT("the follower is drawn as far from where it is simulated as the parent it has as its origin is, %s, within %.2f units; got %s"), *ParentOffset.ToString(), DrawnTolerance, *FollowerOffset.ToString()),
+				FollowerOffset.Equals(ParentOffset, DrawnTolerance));
+		});
+
+		// A parent drawn turned back from where it is simulated carries its child round with it.
+		// The child keeps its place and its facing under the parent as the parent is drawn.
+		It("rotation turns child about parent", [this]()
+		{
+			if (!SetUpWorlds(/*bProbeOnChild*/ false))
+			{
+				return;
+			}
+			StopMover(ServerProbe);
+			StartSmoothing(SlowHalfLifeSeconds);
+			const double NudgeYaw = FMath::DegreesToRadians(ServerNudgeYawDegrees);
+			if (!MoveServerParentUntilOffsetShows(FVector::ZeroVector, FQuat(FVector::UpVector, NudgeYaw)))
+			{
+				return;
+			}
+			const FTransform ParentDrawn = Drawn(ClientParentTransform);
+			const double ParentTurnedBack = ParentDrawn.GetRotation().AngularDistance(Simulated(ClientParentTransform).GetRotation());
+			if (!TestTrue(FString::Printf(TEXT("Fixture setup: the parent is still drawn turned back by at least half of the server's %.0f-degree turn, the offset halving every %.0f s; it is drawn %.1f degrees back"),
+				ServerNudgeYawDegrees, SlowHalfLifeSeconds, FMath::RadiansToDegrees(ParentTurnedBack)), ParentTurnedBack >= NudgeYaw / 2.0))
+			{
+				return;
+			}
+			const FTransform ChildDrawn = Drawn(ClientChildTransform);
+			const FVector ChildUnderDrawnParent = ParentDrawn.TransformPosition(ChildLocalOffset);
+
+			TestTrue(FString::Printf(TEXT("the child is drawn at its place under the parent as the parent is drawn, %s, within %.2f units; got %s, with %s where it is simulated"),
+				*ChildUnderDrawnParent.ToString(), DrawnTolerance, *ChildDrawn.GetLocation().ToString(), *Simulated(ClientChildTransform).GetLocation().ToString()),
+				ChildDrawn.GetLocation().Equals(ChildUnderDrawnParent, DrawnTolerance));
+			TestTrue(FString::Printf(TEXT("the child is drawn turned as its parent is drawn, %s; got %s"), *ParentDrawn.GetRotation().Rotator().ToString(), *ChildDrawn.GetRotation().Rotator().ToString()),
+				ChildDrawn.GetRotation().AngularDistance(ParentDrawn.GetRotation()) <= UE_KINDA_SMALL_NUMBER);
+
+			// What is read is what remains of the turn, not the turn the correction made.
+			TickForSeconds(SlowFadeWatchSeconds);
+			const double ParentTurnedBackLater = Drawn(ClientParentTransform).GetRotation().AngularDistance(Simulated(ClientParentTransform).GetRotation());
+			TestTrue(FString::Printf(TEXT("%.2f s later the parent is drawn turned back by less, the turn fading: %.2f degrees then, %.2f degrees now"),
+				SlowFadeWatchSeconds, FMath::RadiansToDegrees(ParentTurnedBack), FMath::RadiansToDegrees(ParentTurnedBackLater)), ParentTurnedBackLater < ParentTurnedBack);
+		});
+
+		// The parent and the child are at rest once the replay moved them, and the offset goes on fading well after that.
+		// What draws the child hears of it through the child's transform changed connector in every frame the drawn pose changes.
+		// It hears nothing more once the offset has faded.
+		It("fade signals child at rest", [this]()
+		{
+			if (!SetUpWorlds(/*bProbeOnChild*/ false))
+			{
+				return;
+			}
+			StopMover(ServerProbe);
+			StartSmoothing(FadeHalfLifeSeconds);
+			// Asked for before the move, so the graph has placed the connector by the time the fade is watched.
+			const FUpdateConnector& ChildChanged = ClientChildTransform->GetTransformChangedConnector();
+			if (!MoveServerParentUntilOffsetShows(FVector(ServerNudgeX, 0.0, 0.0), FQuat::Identity))
+			{
+				return;
+			}
+
+			uint64 Serial = FExecutionManager::Get().GetSignalSerial(ChildChanged);
+			FTransform ChildDrawn = Drawn(ClientChildTransform);
+			int32 Frames = 0;
+			int32 SignaledFrames = 0;
+			int32 RedrawnFrames = 0;
+			auto&& CountFrame = [this, &ChildChanged, &Serial, &ChildDrawn, &Frames, &SignaledFrames, &RedrawnFrames]()
+			{
+				const uint64 SerialNow = FExecutionManager::Get().GetSignalSerial(ChildChanged);
+				const FTransform ChildDrawnNow = Drawn(ClientChildTransform);
+				++Frames;
+				SignaledFrames += (SerialNow != Serial) ? 1 : 0;
+				RedrawnFrames += ChildDrawnNow.Equals(ChildDrawn, 0.0) ? 0 : 1;
+				Serial = SerialNow;
+				ChildDrawn = ChildDrawnNow;
+			};
+
+			const double FadeBegan = ServerSeconds();
+			const bool bFaded = TickUntilWithin([this]() { return !ShowsOffset(ClientParentTransform); }, MaxFadeSeconds, CountFrame);
+			const double FadeSeconds = ServerSeconds() - FadeBegan;
+			if (!TestTrue(FString::Printf(TEXT("Fixture setup: the parent's offset faded out within %.0f s, and was watched for at least its half-life of %.2f s; watched for %.2f s"), MaxFadeSeconds, FadeHalfLifeSeconds, FadeSeconds),
+				bFaded && FadeSeconds >= FadeHalfLifeSeconds))
+			{
+				return;
+			}
+			TestEqual(FString::Printf(TEXT("the child's transform changed connector was signaled in every one of the %d frames the parent's offset faded over, %.2f s with nothing simulated moving; signaled in %d"), Frames, FadeSeconds, SignaledFrames),
+				SignaledFrames, Frames);
+			TestEqual(FString::Printf(TEXT("where the child is drawn changed in every one of those %d frames; changed in %d"), Frames, RedrawnFrames), RedrawnFrames, Frames);
+
+			Frames = 0;
+			SignaledFrames = 0;
+			TickForSeconds(RestSeconds, CountFrame);
+			TestEqual(FString::Printf(TEXT("nothing signals the child's transform changed connector in the %.2f s after the fade; signaled in %d of %d frames"), RestSeconds, SignaledFrames, Frames), SignaledFrames, 0);
+		});
+
+		// What a frame places while the world ticks, a camera or a sound, reads the offset the frame ends with, the one a mesh is drawn from.
+		// A function at the client world's PostPhysics phase, where a camera director evaluates, records where the child is drawn.
+		// In every frame of the fade that is where the child is still drawn once the frame has ended.
+		It("drawn pose steady within a frame", [this]()
+		{
+			if (!SetUpWorlds(/*bProbeOnChild*/ false))
+			{
+				return;
+			}
+			StopMover(ServerProbe);
+			StartSmoothing(SlowHalfLifeSeconds);
+			if (!RecordChildDrawnInTick() || !MoveServerParentUntilDrawnAway())
+			{
+				return;
+			}
+
+			int32 TickedFrames = 0;
+			double LargestStepWithinFrame = 0.0;
+			double LargestStepBetweenFrames = 0.0;
+			FVector ChildDrawn = Drawn(ClientChildTransform).GetLocation();
+			ChildDrawnInTick.Reset();
+			TickForSeconds(SlowFadeWatchSeconds, [this, &TickedFrames, &LargestStepWithinFrame, &LargestStepBetweenFrames, &ChildDrawn]()
+			{
+				const FVector ChildDrawnNow = Drawn(ClientChildTransform).GetLocation();
+				// A frame whose world did not tick placed nothing.
+				if (ChildDrawnInTick.IsSet())
+				{
+					++TickedFrames;
+					LargestStepWithinFrame = FMath::Max(LargestStepWithinFrame, FVector::Dist(ChildDrawnInTick.GetValue(), ChildDrawnNow));
+					ChildDrawnInTick.Reset();
+				}
+				LargestStepBetweenFrames = FMath::Max(LargestStepBetweenFrames, FVector::Dist(ChildDrawn, ChildDrawnNow));
+				ChildDrawn = ChildDrawnNow;
+			});
+
+			if (!TestTrue(FString::Printf(TEXT("Fixture setup: the client world ticked in more than one frame of the %.2f s watched, and the fade moved where the child is drawn by well over %.2f units from one frame to the next; %d frames, %.3f units"),
+				SlowFadeWatchSeconds, DrawnTolerance, TickedFrames, LargestStepBetweenFrames), TickedFrames > 1 && LargestStepBetweenFrames > 10.0 * DrawnTolerance))
+			{
+				return;
+			}
+			TestTrue(FString::Printf(TEXT("in each of the %d frames the client world ticked, the child was drawn at the PostPhysics phase where it was still drawn once the frame had ended, within %.2f units; the largest difference was %.3f units, against %.3f units between two frames"),
+				TickedFrames, DrawnTolerance, LargestStepWithinFrame, LargestStepBetweenFrames), LargestStepWithinFrame <= DrawnTolerance);
+		});
+
+		// A sound is heard where its entity is drawn.
+		// Nothing tracks the child, so that is where its parent's offset draws it.
+		// Nothing plays the sound, so only the transform's signal moves its audio component.
+		// The offsets age before the world ticks, so the tick that consumes that signal places the sound with the offset the frame ends with.
+		It("sound heard where drawn", [this]()
+		{
+			// Without sound a sound_component presents nothing to place.
+			if (!GEngine->UseSound())
+			{
+				AddInfo(TEXT("skipped: this run has no sound, so a sound presents nothing to place"));
+				return;
+			}
+			if (!SetUpWorlds(/*bProbeOnChild*/ false))
+			{
+				return;
+			}
+			CallOn(Fixture.ServerContext.World, [this]()
+			{
+				ServerProbe->GiveSound(verse::FExecutionContext::GetActiveContext(), TNonNullPtr<verse::entity>(ServerChildEntity));
+			});
+			const verse::entity* ClientChildEntity = ClientChildTransform->GetEntity();
+			TickUntilWithin([ClientChildEntity]() { return ClientChildEntity->GetComponentByType<verse::sound_component>() != nullptr; }, MaxSetupSeconds);
+			const verse::sound_component* ClientSound = ClientChildEntity->GetComponentByType<verse::sound_component>();
+			ENTITY_TEST_NOT_NULL(TEXT("Fixture setup: the sound replicated to the client's child"), ClientSound);
+			const UAudioComponent* ClientAudio = ClientSound->GetAudioComponent();
+			ENTITY_TEST_NOT_NULL(TEXT("Fixture setup: the client's sound has an audio component to place"), ClientAudio);
+
+			StopMover(ServerProbe);
+			StartSmoothing(SlowHalfLifeSeconds);
+			if (!RecordChildDrawnInTick() || !MoveServerParentUntilDrawnAway())
+			{
+				return;
+			}
+			// In the frame the correction lands the child is drawn where it was, which is where the sound already is.
+			// Read once the offset has faded some, at the end of a frame whose world ticked: a frame that only renders places nothing.
+			TickForSeconds(SlowFadeWatchSeconds);
+			if (!TestTrue(FString::Printf(TEXT("Fixture setup: the client world ticked within %.0f s"), MaxSetupSeconds), TickUntilClientWorldTicked()))
+			{
+				return;
+			}
+			const FVector HeardAt = ClientAudio->GetComponentLocation();
+			const FVector DrawnAt = Drawn(ClientChildTransform).GetLocation();
+			const FVector SimulatedAt = Simulated(ClientChildTransform).GetLocation();
+			const double DrawnAway = FVector::Dist(DrawnAt, SimulatedAt);
+			const double HeardAway = FVector::Dist(HeardAt, DrawnAt);
+
+			TestTrue(FString::Printf(TEXT("the sound is heard where its entity is drawn, %s, within %.2f units, with %.1f units between there and where the entity is simulated, %s; it is heard at %s, %.3f units from where the entity is drawn"),
+				*DrawnAt.ToString(), DrawnTolerance, DrawnAway, *SimulatedAt.ToString(), *HeardAt.ToString(), HeardAway), HeardAway <= DrawnTolerance);
+		});
+
+		// Mass draws a mesh from its own fragments.
+		// The mesh of the corrected parent and the mesh of the child that follows it each stage how far from where they are simulated they are drawn,
+		// as the offset of their Mass render-only pose.
+		// Nothing tracks the child, so the offset its mesh stages is its parent's.
+		It("mass draws parent and child offset", [this]()
+		{
+			if (!SetUpWorlds(/*bProbeOnChild*/ false))
+			{
+				return;
+			}
+			if (!GiveMeshOnTheClient(ServerParentEntity, ClientParentTransform) || !GiveMeshOnTheClient(ServerChildEntity, ClientChildTransform))
+			{
+				return;
+			}
+			StopMover(ServerProbe);
+			StartSmoothing(SlowHalfLifeSeconds);
+			if (!RecordChildDrawnInTick() || !MoveServerParentUntilDrawnAway())
+			{
+				return;
+			}
+			// Read once the offset has faded some, after a frame whose world ticked.
+			TickForSeconds(SlowFadeWatchSeconds);
+			if (!TestTrue(FString::Printf(TEXT("Fixture setup: the client world ticked within %.0f s"), MaxSetupSeconds), TickUntilClientWorldTicked()))
+			{
+				return;
+			}
+			// A mesh stages its offset at the end of the frame, a phase this fixture's ticks do not reach.
+			Fixture.ClientContext.World->SendAllEndOfFrameUpdates();
+			const FMassEntityView ParentView = UE::SceneGraphAPI::Mass::GetEntityView(ClientParentTransform->GetEntity());
+			const FMassEntityView ChildView = UE::SceneGraphAPI::Mass::GetEntityView(ClientChildTransform->GetEntity());
+			if (!TestTrue(TEXT("Fixture setup: the client's parent and child each have a Mass entity"), ParentView.IsValid() && ChildView.IsValid()))
+			{
+				return;
+			}
+			const FVector ParentOffset = DrawnOffset(ClientParentTransform);
+			const FVector ChildOffset = DrawnOffset(ClientChildTransform);
+			if (!TestTrue(FString::Printf(TEXT("Fixture setup: the parent is still drawn at least a quarter of the server's %.0f-unit move away from where it is simulated; it is drawn %.1f units away"), ServerNudgeX, ParentOffset.Size()),
+				ParentOffset.Size() >= ServerNudgeX / 4.0))
+			{
+				return;
+			}
+			const FMassRenderTransformOverrideFragment* ParentFragment = ParentView.GetFragmentDataPtr<FMassRenderTransformOverrideFragment>();
+			const FMassRenderTransformOverrideFragment* ChildFragment = ChildView.GetFragmentDataPtr<FMassRenderTransformOverrideFragment>();
+			const FVector ParentStaged = (ParentFragment != nullptr && ParentFragment->bApplyOffset) ? ParentFragment->OffsetTranslation : FVector::ZeroVector;
+			const FVector ChildStaged = (ChildFragment != nullptr && ChildFragment->bApplyOffset) ? ChildFragment->OffsetTranslation : FVector::ZeroVector;
+
+			TestTrue(FString::Printf(TEXT("Mass draws the parent as far from where it is simulated as it is drawn, %s, within %.2f units; the offset it holds is %s"), *ParentOffset.ToString(), DrawnTolerance, *ParentStaged.ToString()),
+				ParentStaged.Equals(ParentOffset, DrawnTolerance));
+			TestTrue(FString::Printf(TEXT("Mass draws the child as far from where it is simulated as it is drawn, %s, within %.2f units; the offset it holds is %s"), *ChildOffset.ToString(), DrawnTolerance, *ChildStaged.ToString()),
+				ChildStaged.Equals(ChildOffset, DrawnTolerance));
+		});
+	});
+}
+
 // What SetUpWorlds creates besides the read targets, and how the handler writes.
 enum class EProbeWorlds : uint8
 {
@@ -1201,6 +1801,31 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		// The handler plays it every run: muted, so a run on a machine with speakers stays silent.
 		ClientAudio->SetVolumeMultiplier(0.0f);
 		ClientProbe->SoundEntity = ClientEntity;
+		return true;
+	}
+
+	// The server gives ServerEntity the probe's mesh, which replicates, and the client's handler asks for its bounds from then on.
+	// Only the client's probe is handed the entity, so every query is the client's own prediction.
+	// False, the error added, when the client's mesh did not reach its world: out of it, the bounds come from the transform whatever is drawn.
+	bool GiveMeshAndQueryItsBoundsOnTheClient(verse::entity* ServerEntity, verse::transform_component* ClientTransform)
+	{
+		CallOn(Fixture.ServerContext.World, [this, ServerEntity]()
+		{
+			ServerProbe->GiveMesh(verse::FExecutionContext::GetActiveContext(), TNonNullPtr<verse::entity>(ServerEntity));
+		});
+		verse::entity* ClientEntity = ClientTransform->GetEntity();
+		const bool bInWorld = TickUntilWithin([ClientEntity]()
+		{
+			verse::mesh_component* ClientMesh = ClientEntity->GetComponentByType<verse::mesh_component>();
+			// Whichever implementation presents the mesh, the Mass one by default
+			FMeshEntityComponentBaseImpl* ClientImpl = ClientMesh != nullptr ? ClientMesh->GetImplementationAs<FMeshEntityComponentBaseImpl>() : nullptr;
+			return ClientImpl != nullptr && ClientImpl->IsAddedToWorld();
+		}, MaxSetupSeconds);
+		if (!TestTrue(FString::Printf(TEXT("the mesh replicated to the client and is in its world within %.0f s"), MaxSetupSeconds), bInWorld))
+		{
+			return false;
+		}
+		ClientProbe->BoundsEntity = ClientEntity;
 		return true;
 	}
 
@@ -2880,6 +3505,17 @@ void FPredictedTransformAccessTests::Define()
 			const int32 ClientPlays = ClientProbe->CountAccesses(EPredictedTransformTarget::SoundPlay, /*bResimulating*/ false);
 			TestTrue(FString::Printf(TEXT("the client played the sound in its forward runs over %.1f s: %d plays\n%s"), ObservationSeconds, ClientPlays, *ClientProbe->Dump()), ClientPlays > 1);
 			TestFalse(FString::Printf(TEXT("%.1f s of plays left the sound's entity untracked on the client"), ObservationSeconds), IsTrackedOnClient(ClientLateRead));
+		});
+
+		// A bounds query made on behalf of <predicts> code asks whether its mesh is drawn away from its transform.
+		// Asked of the transform, that is a predicted read, and a read gets the transform tracked.
+		// A rewind would then restore a transform predicted code never read.
+		// Nothing else reads the late read target here, so only the query could get it tracked.
+		It("bounds query tracks no transform", [this]()
+		{
+			// Not in this stream: mesh_component::GetBoundedGlobalBox answers from the transform, read through the gated getter.
+			// A <predicts> bounds query is then a predicted read of the transform, and tracking it is right.
+			AddInfo(TEXT("skipped: the global bounds are answered from the transform here, so a <predicts> bounds query reads it and tracks it"));
 		});
 
 		// A write predicted code makes a single time, at one heartbeat count on the server

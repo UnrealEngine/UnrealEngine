@@ -350,13 +350,40 @@ public:
 		return false;
 	}
 
-	/** The world pose of what this source draws, read before and after a correction to measure what the eye would see jump; false when it draws nothing. */
+	/**
+	 * The simulated world pose of what this source draws.
+	 * False when it draws nothing.
+	 */
 	virtual bool GetVisualTransform_GameThread(FTransform& OutWorld) const
 	{
 		return false;
 	}
 
-	/** Apply, or clear with null, a render-only offset over whatever the simulation writes: a world translation and a rotation about the drawn pose; the simulation state is untouched. */
+	/**
+	 * The pose of what this source draws in the space its own state is in, read before and after a correction to measure what the eye would see jump.
+	 * A source whose state is relative to something it follows, as an entity's is to its parent, answers with that relative pose.
+	 * It names what it follows in OutFollowed.
+	 * The render offset it then shows is its own error alone, and what draws it adds the offset of what it follows.
+	 * See ICadenceTrackingProvider::GetRenderTransform_GameThread.
+	 * A correction across which OutFollowed changed has no jump to measure.
+	 * The world pose and null by default.
+	 * False when the source draws nothing.
+	 */
+	virtual bool GetVisualLocalTransform_GameThread(FTransform& OutLocal, const UObject*& OutFollowed) const
+	{
+		OutFollowed = nullptr;
+		return GetVisualTransform_GameThread(OutLocal);
+	}
+
+	/**
+	 * The render-only offset this source shows over whatever the simulation writes changed.
+	 * What is left of it is a translation and a rotation about the drawn pose, in the space of GetVisualLocalTransform_GameThread.
+	 * Null once none is left.
+	 * Called on every frame of a fade.
+	 * The simulation state is untouched.
+	 * The state cache holds the offset, so a source whose drawing reads the drawn pose there need only tell it to read again.
+	 * See UCadenceStateCacheSubsystem::GetVisualOffset.
+	 */
 	virtual void SetVisualOffset_GameThread(const FVector* Translation, const FQuat* Rotation)
 	{
 	}
@@ -469,6 +496,18 @@ public:
 	 */
 	virtual void TrackPredictedState_GameThread(UObject& Object)
 	{
+	}
+
+	/**
+	 * Render smoothing: where Object is drawn while render offsets fade.
+	 * Its world pose with the offset of its own source and of every source it follows composed in.
+	 * See UCadenceStateCacheSubsystem::GetVisualOffset.
+	 * Object need not be tracked: one that follows a tracked object is drawn with it.
+	 * False when the provider does not know Object or no offset reaches it.
+	 */
+	virtual bool GetRenderTransform_GameThread(const UObject& Object, FTransform& OutWorld) const
+	{
+		return false;
 	}
 };
 
@@ -652,6 +691,23 @@ public:
 
 	/** Render smoothing: age every render offset by DeltaSeconds and push what remains, clearing those that have faded; once per frame on the client. */
 	CADENCE_API void DecayVisualOffsets(float DeltaSeconds);
+
+	/**
+	 * Render smoothing: what remains of the render offset Object's source shows.
+	 * A translation and a rotation about the drawn pose, in the space of the source's GetVisualLocalTransform_GameThread.
+	 * False when Object is not tracked or its source shows none.
+	 * GT.
+	 */
+	CADENCE_API bool GetVisualOffset(const UObject* Object, FVector& OutTranslation, FQuat& OutRotation) const;
+
+	/**
+	 * Render smoothing: where Object is drawn when that is not where it is simulated.
+	 * Its world pose with the render offset of its own source and of every source it follows composed in, as a tracking provider resolves them.
+	 * Object need not be tracked.
+	 * False, with OutWorld not written, while no offset fades or none reaches Object.
+	 * GT.
+	 */
+	CADENCE_API bool GetRenderTransform(const UObject* Object, FTransform& OutWorld) const;
 
 	/** Map a server frame onto this client's slot: ServerFrame minus the tick offset under fixed sub-ticks; under the variable frame the earliest slot whose stamp is at or past it, the live slot when it is past every recorded one, or with bAtOrBefore the newest slot whose stamp is at or before it, none when every held clock is past it. False when no mapping exists yet. GT. */
 	CADENCE_API bool MapServerFrameToLocal(int64 ServerFrame, uint64& OutLocalFrame, bool bAtOrBefore = false) const;
@@ -883,11 +939,16 @@ private:
 		 */
 		uint64 PlaybackLandedFrame = TNumericLimits<uint64>::Max();
 
-		/** Render smoothing: the jump the last correction made as the eye would have seen it, shown as a render-only offset that fades with age. */
+		/**
+		 * Render smoothing: the jump the last correction made as the eye would have seen it, shown as a render-only offset that fades with age.
+		 * It is in the space of the source's GetVisualLocalTransform_GameThread.
+		 */
 		FVector VisualErrorTranslation = FVector::ZeroVector;
 		FQuat VisualErrorRotation = FQuat::Identity;
 		double VisualErrorAge = 0.0;
 		bool bVisualErrorActive = false;
+		/** What the source followed when the current correction began, which the poses kept below are relative to. */
+		TObjectKey<const UObject> VisualFollowedBeforeCorrection;
 
 		/** What the source showed when the current correction began, remainder included, and its simulated pose then; unset outside a correction. */
 		TOptional<FTransform> VisualBeforeCorrection;

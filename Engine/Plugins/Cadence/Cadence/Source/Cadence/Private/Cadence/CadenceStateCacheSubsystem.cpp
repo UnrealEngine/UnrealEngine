@@ -174,7 +174,7 @@ namespace
 		TEXT("cadence.RenderSmoothing.Enable"),
 		GCadenceRenderSmoothingEnable,
 		TEXT("Client: when a game-thread correction moves a tracked object, show the pre-correction pose plus a render-only offset that\n")
-		TEXT("fades out, instead of snapping. Transform only, the object's own mesh only; the simulation state is corrected at once."),
+		TEXT("fades out, instead of snapping. Transform only; what follows the object, as an entity's children do, is shown with it; the simulation state is corrected at once."),
 		ECVF_Default);
 	int32 GCadenceRenderSmoothingMode = 1;
 	FAutoConsoleVariableRef CVarCadenceRenderSmoothingMode(
@@ -3968,10 +3968,12 @@ void UCadenceStateCacheSubsystem::BeginVisualCorrection()
 		Reg.VisualBeforeCorrection.Reset();
 		Reg.VisualSimBeforeCorrection.Reset();
 		FTransform Simulated;
-		if (GCadenceRenderSmoothingEnable == 0 || !Reg.Source.IsValid() || !Reg.Source->IsValid_GameThread() || !Reg.Source->GetVisualTransform_GameThread(Simulated))
+		const UObject* Followed = nullptr;
+		if (GCadenceRenderSmoothingEnable == 0 || !Reg.Source.IsValid() || !Reg.Source->IsValid_GameThread() || !Reg.Source->GetVisualLocalTransform_GameThread(Simulated, Followed))
 		{
 			continue;
 		}
+		Reg.VisualFollowedBeforeCorrection = TObjectKey<const UObject>(Followed);
 
 		/** What is on screen is the simulated pose plus the remainder of the previous correction. */
 		FTransform Shown = Simulated;
@@ -4017,21 +4019,44 @@ void UCadenceStateCacheSubsystem::EndVisualCorrection()
 		Reg.VisualBeforeCorrection.Reset();
 		Reg.VisualSimBeforeCorrection.Reset();
 
-		FTransform Now;
-		if (!Reg.Source.IsValid() || !Reg.Source->IsValid_GameThread() || !Reg.Source->GetVisualTransform_GameThread(Now))
+		FTransform SimulatedNow;
+		const UObject* Followed = nullptr;
+		if (!Reg.Source.IsValid() || !Reg.Source->IsValid_GameThread() || !Reg.Source->GetVisualLocalTransform_GameThread(SimulatedNow, Followed))
 		{
 			continue;
 		}
 
+		/**
+		 * A correction that changed what the source follows left the poses on either side of it in two spaces: there is no jump to measure.
+		 * What was still fading was relative to what it followed before.
+		 */
+		if (Reg.VisualFollowedBeforeCorrection != TObjectKey<const UObject>(Followed))
+		{
+			if (Reg.bVisualErrorActive)
+			{
+				SetVisualErrorActive(Reg, false);
+				Reg.Source->SetVisualOffset_GameThread(nullptr, nullptr);
+			}
+			continue;
+		}
+
 		/** The jump is what the correction moved the simulation by; the offset to show is that jump plus whatever of the previous correction was still showing. */
-		const FVector Jump = SimulatedBefore.GetLocation() - Now.GetLocation();
+		const FVector Jump = SimulatedBefore.GetLocation() - SimulatedNow.GetLocation();
 		const double JumpCm = Jump.Size();
-		const double JumpDeg = QuatAngleDegrees((SimulatedBefore.GetRotation() * Now.GetRotation().Inverse()).GetNormalized());
-		const FVector Translation = Shown.GetLocation() - Now.GetLocation();
-		const FQuat Rotation = (Shown.GetRotation() * Now.GetRotation().Inverse()).GetNormalized();
+		const double JumpDeg = QuatAngleDegrees((SimulatedBefore.GetRotation() * SimulatedNow.GetRotation().Inverse()).GetNormalized());
+		const FVector Translation = Shown.GetLocation() - SimulatedNow.GetLocation();
+		const FQuat Rotation = (Shown.GetRotation() * SimulatedNow.GetRotation().Inverse()).GetNormalized();
 		const double Distance = Translation.Size();
 		const double AngleDeg = QuatAngleDegrees(Rotation);
 		const double PriorCm = (Shown.GetLocation() - SimulatedBefore.GetLocation()).Size();
+#if ENABLE_DRAW_DEBUG
+		/** The draws below are in the world, where the poses measured above are relative to what the source follows. */
+		FTransform Now = SimulatedNow;
+		if (bDraw)
+		{
+			Reg.Source->GetVisualTransform_GameThread(Now);
+		}
+#endif
 
 		/** A bracket that moved nothing, such as a declined replay, keeps the fade it found rather than restarting it. */
 		if (Reg.bVisualErrorActive && JumpCm < MinErrorCm && JumpDeg < MinErrorDeg)
@@ -4078,8 +4103,14 @@ void UCadenceStateCacheSubsystem::EndVisualCorrection()
 		if (bDraw)
 		{
 			const FVector ZOffset(0.0, 0.0, GCadenceRenderSmoothingDebugDrawZOffset);
+			/**
+			 * Where the source is still drawn, the offsets of what it follows included.
+			 * One no provider draws follows nothing, and its offset is a world one.
+			 */
+			FTransform Drawn((Rotation * Now.GetRotation()).GetNormalized(), Now.GetLocation() + Translation);
+			GetRenderTransform(TrackedObjectsById.FindRef(Pair.Key).Get(), Drawn);
 			DrawDebugBox(GetWorld(), ZOffset + Now.GetLocation(), FVector(4.0, 2.0, 2.0), Now.GetRotation(), FColor::Red, false, GCadenceRenderSmoothingDebugDrawSeconds, 0, 0.5f);
-			DrawDebugDirectionalArrow(GetWorld(), ZOffset + Now.GetLocation(), ZOffset + Shown.GetLocation(), 1.0f, FColor::Red, false, GCadenceRenderSmoothingDebugDrawSeconds, 0, 0.5f);
+			DrawDebugDirectionalArrow(GetWorld(), ZOffset + Now.GetLocation(), ZOffset + Drawn.GetLocation(), 1.0f, FColor::Red, false, GCadenceRenderSmoothingDebugDrawSeconds, 0, 0.5f);
 		}
 #endif
 	}
@@ -4133,14 +4164,52 @@ void UCadenceStateCacheSubsystem::DecayVisualOffsets(float DeltaSeconds)
 		if (bDraw && Reg.Source->GetVisualTransform_GameThread(Simulated))
 		{
 			const FVector ZOffset(0.0, 0.0, GCadenceRenderSmoothingDebugDrawZOffset);
-			const FVector Rendered = Simulated.GetLocation() + Translation;
-			const FQuat RenderedRotation = (Rotation * Simulated.GetRotation()).GetNormalized();
+			/**
+			 * Where the source is drawn, the offsets of what it follows included.
+			 * One no provider draws follows nothing, and its offset is a world one.
+			 */
+			FTransform Rendered((Rotation * Simulated.GetRotation()).GetNormalized(), Simulated.GetLocation() + Translation);
+			GetRenderTransform(TrackedObjectsById.FindRef(Pair.Key).Get(), Rendered);
 			DrawDebugBox(GetWorld(), ZOffset + Simulated.GetLocation(), FVector(2.0, 1.0, 1.0), Simulated.GetRotation(), FColor::Yellow, false, GCadenceRenderSmoothingDebugDrawSeconds, 0, 0.5f);
-			DrawDebugBox(GetWorld(), ZOffset + Rendered, FVector(2.0, 1.0, 1.0), RenderedRotation, FColor::Green, false, GCadenceRenderSmoothingDebugDrawSeconds, 0, 0.5f);
-			DrawDebugDirectionalArrow(GetWorld(), ZOffset + Simulated.GetLocation(), ZOffset + Rendered, 1.0f, FColor::Blue, false, GCadenceRenderSmoothingDebugDrawSeconds, 0, 0.5f);
+			DrawDebugBox(GetWorld(), ZOffset + Rendered.GetLocation(), FVector(2.0, 1.0, 1.0), Rendered.GetRotation(), FColor::Green, false, GCadenceRenderSmoothingDebugDrawSeconds, 0, 0.5f);
+			DrawDebugDirectionalArrow(GetWorld(), ZOffset + Simulated.GetLocation(), ZOffset + Rendered.GetLocation(), 1.0f, FColor::Blue, false, GCadenceRenderSmoothingDebugDrawSeconds, 0, 0.5f);
 		}
 #endif
 	}
+}
+
+bool UCadenceStateCacheSubsystem::GetVisualOffset(const UObject* Object, FVector& OutTranslation, FQuat& OutRotation) const
+{
+	check(IsInGameThread());
+
+	const int32 SourceId = (NumVisualOffsetsActive > 0) ? FindSourceIdForObject(Object) : INDEX_NONE;
+	const FRegisteredSource* Reg = (SourceId != INDEX_NONE) ? Sources.Find(SourceId) : nullptr;
+	if (Reg == nullptr || !Reg->bVisualErrorActive)
+	{
+		return false;
+	}
+	OutTranslation = Reg->VisualErrorTranslation * VisualErrorRemaining(Reg->VisualErrorAge, /*bAngular*/ false);
+	OutRotation = FQuat::Slerp(FQuat::Identity, Reg->VisualErrorRotation, VisualErrorRemaining(Reg->VisualErrorAge, /*bAngular*/ true)).GetNormalized();
+	return true;
+}
+
+bool UCadenceStateCacheSubsystem::GetRenderTransform(const UObject* Object, FTransform& OutWorld) const
+{
+	check(IsInGameThread());
+
+	/** Whatever draws asks on every frame it does, and most frames nothing fades. */
+	if (NumVisualOffsetsActive <= 0 || Object == nullptr)
+	{
+		return false;
+	}
+	for (const ICadenceTrackingProvider* Provider : TrackingProviders)
+	{
+		if (Provider->GetRenderTransform_GameThread(*Object, OutWorld))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void UCadenceStateCacheSubsystem::RecaptureFrame(uint64 Frame, const TArray<UObject*>& Objects, uint64 LiveSlotFrame)

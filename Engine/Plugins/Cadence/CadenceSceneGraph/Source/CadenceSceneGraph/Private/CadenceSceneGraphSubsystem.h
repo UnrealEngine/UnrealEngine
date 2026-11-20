@@ -53,6 +53,11 @@ public:
 	//~ Begin ICadenceTrackingProvider interface
 	virtual void GatherTracked_GameThread(UWorld& World, TArray<FCadenceTrackedCandidate>& OutCandidates) override;
 	virtual void TrackPredictedState_GameThread(UObject& Object) override;
+	/**
+	 * Object is an entity's transform_component, tracked or not.
+	 * Its global with the render offset of every tracked transform up the chain it follows, parent or origin, composed in, its own first.
+	 */
+	virtual bool GetRenderTransform_GameThread(const UObject& Object, FTransform& OutWorld) const override;
 	//~ End interface
 
 	/** Clients: the players whose input_events carry a <predicts> handler bound to Entity or one of its components, as of the last gather, appended to OutPlayers each once. */

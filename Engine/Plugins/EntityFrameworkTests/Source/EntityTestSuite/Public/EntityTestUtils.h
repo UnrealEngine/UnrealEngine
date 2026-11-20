@@ -28,6 +28,7 @@
 #include "Tests/NetTestHelpers.h"
 
 #include "Net/Core/Connection/NetEnums.h"
+#include "Net/ReplicatedMovementHandler.h"
 
 #if WITH_EDITOR
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -89,6 +90,59 @@ namespace FEntityTestHelpers
 		FScopedCVar<int32> AsyncCompilationCVar;
 	};
 #endif // WITH_EDITOR
+
+	/**
+	 * A world's movement handler for its lifetime, which draws one object Offset away from the pose a spec gives it.
+	 * A handler that smooths a correction out of view does the same.
+	 * Puts back the handler it displaced on destruction.
+	 */
+	class FScopedRenderOffsetHandler final : public IReplicatedMovementHandler
+	{
+	public:
+		explicit FScopedRenderOffsetHandler(UWorld& InWorld)
+			: World(InWorld)
+			, Displaced(InWorld.GetReplicatedMovementHandler())
+		{
+			if (Displaced != nullptr)
+			{
+				World.ClearReplicatedMovementHandler(Displaced);
+			}
+			World.SetReplicatedMovementHandler(this);
+		}
+
+		virtual ~FScopedRenderOffsetHandler() override
+		{
+			World.ClearReplicatedMovementHandler(this);
+			if (Displaced != nullptr)
+			{
+				World.SetReplicatedMovementHandler(Displaced);
+			}
+		}
+
+		virtual bool GetRenderTransform(const UObject* Replicated, FTransform& OutWorld) const override
+		{
+			if (Drawn == nullptr || Replicated != Drawn)
+			{
+				return false;
+			}
+			OutWorld = Simulated;
+			OutWorld.AddToTranslation(Offset);
+			return true;
+		}
+
+		/**
+		 * What the handler draws away from where it is simulated, an entity's transform component.
+		 * Null draws nothing away.
+		 */
+		const UObject* Drawn = nullptr;
+		/** Where Drawn is simulated, and how far from there it is drawn. */
+		FTransform Simulated = FTransform::Identity;
+		FVector Offset = FVector::ZeroVector;
+
+	private:
+		UWorld& World;
+		IReplicatedMovementHandler* Displaced = nullptr;
+	};
 
 	/**
 	 * Load a prefab asset file so it can be used to create entities from its template 

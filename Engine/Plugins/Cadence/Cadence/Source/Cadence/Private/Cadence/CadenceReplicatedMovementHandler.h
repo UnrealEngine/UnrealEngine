@@ -65,6 +65,11 @@ public:
 		return (static_cast<uint32>(Cadence.GetCadenceFrameNumber()) << 1) | 1;
 	}
 
+	virtual bool GetRenderTransform(const UObject* Replicated, FTransform& OutWorld) const override
+	{
+		return StateCache.GetRenderTransform(Replicated, OutWorld);
+	}
+
 private:
 	const UCadenceSubsystem& Cadence;
 	UCadenceStateCacheSubsystem& StateCache;

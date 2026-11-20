@@ -1856,6 +1856,15 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 	ForwardFrameStepSeconds = StepSeconds;
 	ForwardFrameStepCap = StepCap;
 
+	/**
+	 * The render offsets of earlier corrections age by this frame before the world ticks.
+	 * What the tick places, a camera or a sound, then reads the offset the mesh is drawn with when the frame ends.
+	 */
+	if (UCadenceStateCacheSubsystem* DecayStateCache = bIsClient ? UCadenceStateCacheSubsystem::GetActiveFor(World) : nullptr)
+	{
+		DecayStateCache->DecayVisualOffsets(OuterDt);
+	}
+
 	{
 		const UE::Cadence::VD::FScopedGameThreadStage WorldTickStage(TEXT("WorldTick"));
 		UE::Cadence::FCadencePerfScope WorldTickScope(&PerfCounters, UE::Cadence::EPerfPhase::WorldTick);
@@ -2029,9 +2038,6 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 
 		/** No queued divergence may outlive the slots that could honour it. */
 		StateCache->AgeOutPendingGTResims(StateCache->GetOldestRestorableFrame(CadenceFrameNumber + 1), CadenceFrameNumber + 1);
-
-		/** The render offsets of earlier corrections age by this frame before a new correction measures what is shown. */
-		StateCache->DecayVisualOffsets(OuterDt);
 
 		GameThreadTrackFrame.Reset();
 		DriveGameThreadResim(World);
@@ -2379,6 +2385,15 @@ void UCadenceSubsystem::RunFixedTicks(UWorld* World, float OuterDt)
 		SubTickTraceScratch.Reset(NumSubticks);
 	}
 
+	/**
+	 * The render offsets of earlier corrections age by every frame, render-only ones included, before the world ticks.
+	 * What a sub-tick places, a camera or a sound, then reads the offset the mesh is drawn with when the frame ends.
+	 */
+	if (UCadenceStateCacheSubsystem* DecayStateCache = UCadenceStateCacheSubsystem::GetActiveFor(World))
+	{
+		DecayStateCache->DecayVisualOffsets(OuterDt);
+	}
+
 	for (int32 SubTickIndex = 0; SubTickIndex < NumSubticks; ++SubTickIndex)
 	{
 		if (SubTickIndex > 0)
@@ -2590,12 +2605,6 @@ void UCadenceSubsystem::RunFixedTicks(UWorld* World, float OuterDt)
 				}
 			}
 		}
-	}
-
-	/** The render offsets of earlier corrections age by every frame, render-only ones included, before a new correction measures what is shown. */
-	if (UCadenceStateCacheSubsystem* DecayStateCache = UCadenceStateCacheSubsystem::GetActiveFor(World))
-	{
-		DecayStateCache->DecayVisualOffsets(OuterDt);
 	}
 
 	/** A render-only frame received nothing (net receive happens only inside a sub-tick), so it has nothing to resimulate. */

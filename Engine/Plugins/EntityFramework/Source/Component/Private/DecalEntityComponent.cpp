@@ -118,7 +118,7 @@ namespace verse
 					DecalComponent->SetDecalMaterial(DecalMaterial);
 				}
 
-				DecalProxyActor->SetActorTransform(TransformComponent->GetGlobalFTransform());
+				DecalProxyActor->SetActorTransform(UE::SceneGraphAPI::GetRenderGlobalFTransform(GetEntityChecked()));
 			#if WITH_EDITOR
 				DecalProxyActor->SelectionEntity = Entity;
 			#endif // WITH_EDITOR
@@ -154,7 +154,7 @@ namespace verse
 	{
 		if (DecalProxyActor)
 		{
-			DecalProxyActor->SetActorTransform(TransformComponent->GetGlobalFTransform());
+			DecalProxyActor->SetActorTransform(UE::SceneGraphAPI::GetRenderGlobalFTransform(GetEntityChecked()));
 		}
 	}
 

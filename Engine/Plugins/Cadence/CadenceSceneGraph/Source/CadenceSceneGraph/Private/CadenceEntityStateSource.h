@@ -238,23 +238,33 @@ public:
 		return true;
 	}
 
-	/** The entity's own mesh only: child entities draw from their own transforms and are not offset. */
-	virtual void SetVisualOffset_GameThread(const FVector* Translation, const FQuat* Rotation) override
+	/**
+	 * The local transform, the space this source's state is in, and the entity the global follows, parent or origin.
+	 * The offset shown is this transform's own error, whatever moved what it follows.
+	 */
+	virtual bool GetVisualLocalTransform_GameThread(FTransform& OutLocal, const UObject*& OutFollowed) const override
 	{
 		const verse::transform_component* TransformComponent = Transform.Get();
-		const verse::entity* Entity = TransformComponent ? TransformComponent->GetEntity() : nullptr;
-		verse::mesh_component* Mesh = Entity ? Entity->GetComponentByType<verse::mesh_component>() : nullptr;
-		if (Mesh == nullptr)
+		if (TransformComponent == nullptr)
 		{
-			return;
+			return false;
 		}
-		if (Translation != nullptr && Rotation != nullptr)
+		const verse::entity* Entity = TransformComponent->GetEntity();
+		OutLocal = TransformComponent->GetLocalFTransformUntracked();
+		OutFollowed = Entity ? verse::transform_component::GetOriginParentEntity(Entity) : nullptr;
+		return true;
+	}
+
+	/**
+	 * Whatever draws from this transform or from one that follows it reads the drawn pose when the transform changed connector is signaled.
+	 * So the offset is not handed to anything here.
+	 * See UE::SceneGraphAPI::GetRenderGlobalFTransform, which UCadenceSceneGraphSubsystem::GetRenderTransform_GameThread answers.
+	 */
+	virtual void SetVisualOffset_GameThread(const FVector* Translation, const FQuat* Rotation) override
+	{
+		if (verse::transform_component* TransformComponent = Transform.Get())
 		{
-			Mesh->SetRenderOffset(*Translation, *Rotation);
-		}
-		else
-		{
-			Mesh->ClearRenderOffset();
+			TransformComponent->SignalRenderTransformChanged();
 		}
 	}
 

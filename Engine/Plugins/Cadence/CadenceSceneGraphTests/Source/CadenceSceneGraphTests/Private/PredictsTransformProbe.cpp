@@ -2,10 +2,12 @@
 
 #include "PredictsTransformProbe.h"
 
+#include "Bounded.h"
 #include "Cadence/CadenceSubsystem.h"
 #include "Engine/World.h"
 #include "Entity.h"
 #include "Math/UnrealMathUtility.h"
+#include "MeshEntityComponent.h"
 #include "TransformEntityComponent.h"
 #include "WorldTickDriver.h"
 
@@ -31,6 +33,7 @@ namespace UE::CadenceSceneGraphTests::Private
 		case EPredictedTransformTarget::ScaleWrite: return TEXT("ScaleWrite");
 		case EPredictedTransformTarget::Collect: return TEXT("Collect");
 		case EPredictedTransformTarget::SoundPlay: return TEXT("SoundPlay");
+		case EPredictedTransformTarget::BoundsQuery: return TEXT("BoundsQuery");
 		default: return TEXT("SelfWrite");
 		}
 	}
@@ -219,6 +222,11 @@ TOptional<TNonNullPtr<entity>> predicts_transform_probe::SoundTarget()
 	return AsTarget(SoundEntity.Get());
 }
 
+TOptional<TNonNullPtr<entity>> predicts_transform_probe::BoundsTarget()
+{
+	return AsTarget(BoundsEntity.Get());
+}
+
 void predicts_transform_probe::FrameAndResimulating(uint64& OutFrame, bool& bOutResimulating) const
 {
 	const UWorld* World = GetWorld();
@@ -262,9 +270,19 @@ double predicts_transform_probe::ReadGlobalX(TNonNullPtr<entity> Target)
 	return UE::SceneGraphAPI::GetGlobalFTransform(Target.Get()).GetLocation().X;
 }
 
+double predicts_transform_probe::ReadGlobalBoundsX(TNonNullPtr<entity> Target)
+{
+	FBoundedBox Box;
+	if (const mesh_component* Mesh = Target->GetComponentByType<mesh_component>())
+	{
+		Mesh->GetBoundedGlobalBox(Box);
+	}
+	return Box.bValid ? FBoundedBox::ToFBox(Box).Max.X : 0.0;
+}
+
 void predicts_transform_probe::RecordAccess(int64 Target, double X, double DeltaTime)
 {
-	if (Target < 0 || Target > static_cast<int64>(EPredictedTransformTarget::SoundPlay))
+	if (Target < 0 || Target > static_cast<int64>(EPredictedTransformTarget::BoundsQuery))
 	{
 		return;
 	}

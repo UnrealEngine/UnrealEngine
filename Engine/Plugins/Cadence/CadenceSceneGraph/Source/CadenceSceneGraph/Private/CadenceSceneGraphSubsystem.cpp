@@ -1094,3 +1094,54 @@ void UCadenceSceneGraphSubsystem::TrackPredictedState_GameThread(UObject& Object
 		}
 	}
 }
+
+bool UCadenceSceneGraphSubsystem::GetRenderTransform_GameThread(const UObject& Object, FTransform& OutWorld) const
+{
+	const verse::transform_component* Transform = Cast<verse::transform_component>(&Object);
+	const UCadenceStateCacheSubsystem* StateCache = RegisteredWith.Get();
+	if (Transform == nullptr || StateCache == nullptr)
+	{
+		return false;
+	}
+
+	/**
+	 * A source's offset is the error of its own local transform.
+	 * So a transform is drawn where it is simulated, moved by the offset of every transform up the chain it follows, parent or origin, its own first.
+	 * Each moves what follows it rigidly, about where that transform itself is simulated.
+	 * The presentation's reads, and a corrupt hierarchy must not hang the draw.
+	 */
+	bool bOffset = false;
+	/** Read once an offset is found: most walks find none, and their caller then reads the transform itself. */
+	FTransform Drawn;
+	const verse::transform_component* Followed = Transform;
+	for (int32 Depth = 0; Followed != nullptr && Depth <= 64; ++Depth)
+	{
+		FVector Translation;
+		FQuat Rotation;
+		if (StateCache->GetVisualOffset(Followed, Translation, Rotation))
+		{
+			if (!bOffset)
+			{
+				Drawn = Transform->GetGlobalFTransformUntracked();
+				bOffset = true;
+			}
+			/** The offset is in the space Followed's local transform is in, the transform of what it follows. */
+			const FTransform Space = Followed->GetDependentTransform();
+			const FVector WorldTranslation = Space.TransformVector(Translation);
+			const FQuat WorldRotation = Space.GetRotation() * Rotation * Space.GetRotation().Inverse();
+			const FVector Pivot = Followed->GetGlobalFTransformUntracked().GetLocation();
+			Drawn.SetLocation(Pivot + WorldTranslation + WorldRotation.RotateVector(Drawn.GetLocation() - Pivot));
+			Drawn.SetRotation((WorldRotation * Drawn.GetRotation()).GetNormalized());
+		}
+
+		const verse::entity* Entity = Followed->GetEntity();
+		const verse::entity* FollowedEntity = Entity ? verse::transform_component::GetOriginParentEntity(Entity) : nullptr;
+		Followed = FollowedEntity ? UE::SceneGraphAPI::GetRelevantTransformComponent(FollowedEntity) : nullptr;
+	}
+
+	if (bOffset)
+	{
+		OutWorld = Drawn;
+	}
+	return bOffset;
+}

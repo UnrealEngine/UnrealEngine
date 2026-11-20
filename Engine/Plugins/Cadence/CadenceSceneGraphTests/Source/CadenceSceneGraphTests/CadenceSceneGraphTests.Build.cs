@@ -35,6 +35,9 @@ namespace UnrealBuildTool.Rules
 					"Execution",
 					/** UReplicationSystem and FNetRefHandle: the replication spec reads an entity's server frame stamp. */
 					"IrisCore",
+					/** FMassEntityView and FMassRenderTransformOverrideFragment: the render smoothing spec reads the offset an entity's Mass render-only pose holds. */
+					"MassCore",
+					"MassEngine",
 					"NetCore",
 					"Verse",
 					/** /Verse.org/Assets: MakeAsset and the metasound type the transform probe's sound names its asset with. */

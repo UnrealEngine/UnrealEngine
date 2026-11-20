@@ -158,6 +158,19 @@ public:
 	/** return the transform changed connector */
 	ENTITY_API const FUpdateConnector& GetTransformChangedConnector() const; 
 
+	/**
+	 * Signals the transform changed connector though the transform did not change: where it is drawn did.
+	 * A render-only offset over it does that, such as the one a correction fades out of view.
+	 * See UE::SceneGraphAPI::GetRenderGlobalFTransform.
+	 * The signal reaches what listens to this transform and to every transform that follows it, as a move does.
+	 * Whatever draws from them then reads where to draw again.
+	 * Mass and replication are not told: nothing they hold changed.
+	 * A listener cannot tell the signal from a move.
+	 * One that takes it for a write of the transform sees a write pending for as long as the offset moves.
+	 * The actor transform bridge does, where it pushes entity writes to its actor.
+	 */
+	ENTITY_API void SignalRenderTransformChanged();
+
 #if WITH_EDITOR
 	ENTITY_API virtual void OnTearDownForReInstantiation(TNotNull<UWorld*> InWorld) override;
 	ENTITY_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
@@ -384,6 +397,21 @@ namespace UE::SceneGraphAPI
 	 * @return the global transform of this entity
 	 */
 	ENTITY_API FTransform GetGlobalFTransform(TNotNull<const verse::entity*> Entity);
+
+	/**
+	 * Returns where this entity is drawn: its global transform, moved by whatever render-only offset the world's movement handler shows.
+	 * The offset is over the entity or over what it follows, parent or origin.
+	 * See IReplicatedMovementHandler::GetRenderTransform.
+	 * The global transform itself when nothing offsets it.
+	 * In the case the entity does not have a transform_component, it will return where the parent is drawn.
+	 * A presentation's read, with no <predicts> gate and no tracking: what it returns must not reach simulation code.
+	 * Read it again when the transform changed connector is signaled.
+	 * See transform_component::SignalRenderTransformChanged, which signals it while an offset moves.
+	 * Game thread.
+	 * @param Entity querying where it is drawn.
+	 * @return the global transform this entity is drawn at
+	 */
+	ENTITY_API FTransform GetRenderGlobalFTransform(TNotNull<const verse::entity*> Entity);
 
 	/**
 	 * Sets the transform on the specify component. The transform is expected to be global,

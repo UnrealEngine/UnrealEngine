@@ -67,4 +67,16 @@ public:
 	{
 		return 0;
 	}
+
+	/**
+	 * The world pose a client draws Replicated at when that is not where it is simulated, as while a handler fades a correction out of view.
+	 * False, the default, when it is drawn where it is simulated, and OutWorld is then not written.
+	 * Replicated is what the handler correlates by, as for TrackPredictedState, and need not be an object it tracks.
+	 * One that follows a tracked object is drawn with it.
+	 * Game thread.
+	 */
+	virtual bool GetRenderTransform(const UObject* Replicated, FTransform& OutWorld) const
+	{
+		return false;
+	}
 };

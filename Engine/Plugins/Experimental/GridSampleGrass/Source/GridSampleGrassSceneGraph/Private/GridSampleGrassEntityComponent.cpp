@@ -180,14 +180,12 @@ void GridSampleGrassSceneGraph::FMeshObserver::Stop()
 
 bool GridSampleGrassSceneGraph::FMeshObserver::UpdateRenderOverrides(const verse::mesh_component& Mesh, FMeshSubscription& Subscription)
 {
-	const TOptional<FTransform>& Override = Mesh.GetRenderTransformOverride();
-	const TOptional<TPair<FVector, FQuat>>& Offset = Mesh.GetRenderOffset();
-	const bool bOverrideChanged = Override.IsSet() != Subscription.RenderOverride.IsSet() || (Override.IsSet() && !Override->Equals(*Subscription.RenderOverride, UE_DOUBLE_SMALL_NUMBER));
-	const bool bOffsetChanged = Offset.IsSet() != Subscription.RenderOffset.IsSet() || (Offset.IsSet() && (!Offset->Key.Equals(Subscription.RenderOffset->Key, UE_DOUBLE_SMALL_NUMBER) || !Offset->Value.Equals(Subscription.RenderOffset->Value, UE_DOUBLE_SMALL_NUMBER)));
-	if (bOverrideChanged || bOffsetChanged)
+	// Where the mesh is drawn, kept only while that is not where it is simulated.
+	const TOptional<FTransform> RenderTransform = Mesh.HasRenderPoseOverride() ? TOptional<FTransform>(Mesh.GetRenderTransform()) : TOptional<FTransform>();
+	const bool bRenderTransformChanged = RenderTransform.IsSet() != Subscription.RenderTransform.IsSet() || (RenderTransform.IsSet() && !RenderTransform->Equals(*Subscription.RenderTransform, UE_DOUBLE_SMALL_NUMBER));
+	if (bRenderTransformChanged)
 	{
-		Subscription.RenderOverride = Override;
-		Subscription.RenderOffset = Offset;
+		Subscription.RenderTransform = RenderTransform;
 		return true;
 	}
 	return false;

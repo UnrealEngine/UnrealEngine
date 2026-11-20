@@ -6,7 +6,7 @@
 // Batch primitives, bounds, transforms, effective descriptors, detail-mode gating, PSO precache, lifetime.
 // Each test builds a transient packed mesh on a detached entity in a Game world (Editor for Visibility).
 //
-// Tests (54):
+// Tests (55):
 // +-------+-------------------------------------------------------------------------------------------------------------+----------------------------------------------------------+-----------+--------------------+
 // | Group | Test                                                                                                        | What it verifies                                         | World     | Packed mesh        |
 // +-------+-------------------------------------------------------------------------------------------------------------+----------------------------------------------------------+-----------+--------------------+
@@ -21,6 +21,7 @@
 // | 3     | Bounds.RefreshesTheCachedFallbackAfterARebuildInPlaceMadeWhileInTheWorld                                    | Rebuild in world, leave -> fallback bounds are new       | Game      | Builder, transient |
 // +-------+-------------------------------------------------------------------------------------------------------------+----------------------------------------------------------+-----------+--------------------+
 // | 4     | Transform.MovingTheEntityMovesEveryPrimitiveAndKeepsAProxy                                                  | Move entity -> every primitive follows, proxies kept     | Game      | Builder, transient |
+// | 4     | Transform.DrawsEveryPrimitiveWithTheEntitysRenderOffset                                                     | Entity drawn away, transform signal -> primitives follow | Game      | Builder, transient |
 // +-------+-------------------------------------------------------------------------------------------------------------+----------------------------------------------------------+-----------+--------------------+
 // | 5     | TextureStreaming.ScalesByBothInstanceAndComponentScaleLikeAnEquivalentISM                                   | Instance+component scale -> streaming scale = ISM's      | Game      | Builder, transient |
 // | 5     | TextureStreaming.FollowsARebuildThatChangesTheBakedInstanceScales                                           | Visual refresh keeps scale; rebuild at 4x -> scale 4     | Game      | Builder, transient |
@@ -756,6 +757,40 @@ namespace FPackedMeshRenderTests
 					{
 						ENTITY_TEST_NOT_NULL(TEXT("Proxy still present after the recreate"), Primitive.GetSceneProxy());
 					}
+					++PrimitiveIndex;
+				});
+			});
+
+			It("DrawsEveryPrimitiveWithTheEntitysRenderOffset", [this]()
+			{
+				UPackedMesh* PackedMesh = nullptr;
+				verse::mesh_component* MeshComponent = MakePackedMeshEntity(2, 1, PackedMesh);
+				ENTITY_TEST_NOT_NULL(TEXT("The packed mesh entity is created"), MeshComponent);
+				AddToScene();
+				UE::PackedMeshTests::TickWorld(*World, 1);
+
+				// Every batch keeps its own bounds, so each primitive is compared against its own box where the entity is simulated.
+				const FVector Offset(300.0, 0.0, 0.0);
+				TArray<FBox> ExpectedBoxes;
+				UE::PackedMeshTests::ForEachPrimitive(*MeshComponent, [&ExpectedBoxes, &Offset](IPrimitiveComponent& Primitive)
+				{
+					ExpectedBoxes.Add(Primitive.GetBounds().GetBox().ShiftBy(Offset));
+				});
+				ENTITY_TEST_EQUAL(TEXT("Two batches to follow"), 2, ExpectedBoxes.Num());
+
+				verse::transform_component* TransformComponent = Entity->GetComponentByType<verse::transform_component>();
+				ENTITY_TEST_NOT_NULL(TEXT("The entity has a transform"), TransformComponent);
+				FEntityTestHelpers::FScopedRenderOffsetHandler Handler(*World);
+				Handler.Drawn = TransformComponent;
+				Handler.Simulated = TransformComponent->GetGlobalFTransform();
+				Handler.Offset = Offset;
+				TransformComponent->SignalRenderTransformChanged();
+				UE::PackedMeshTests::TickWorld(*World, 2);
+
+				int32 PrimitiveIndex = 0;
+				UE::PackedMeshTests::ForEachPrimitive(*MeshComponent, [this, &ExpectedBoxes, &PrimitiveIndex](IPrimitiveComponent& Primitive)
+				{
+					ENTITY_TEST_TRUE(TEXT("Primitive bounds follow where the entity is drawn, on the transform's signal alone"), Primitive.GetBounds().GetBox().Equals(ExpectedBoxes[PrimitiveIndex], 1.0));
 					++PrimitiveIndex;
 				});
 			});

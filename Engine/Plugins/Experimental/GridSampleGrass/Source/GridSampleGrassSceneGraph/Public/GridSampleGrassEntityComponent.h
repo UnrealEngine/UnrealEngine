@@ -66,8 +66,7 @@ namespace GridSampleGrassSceneGraph
 			TWeakObjectPtr<verse::mesh_component> Mesh;
 			FDelegateHandle EnabledChangedHandle;
 			int32 RenderCheckIndex = INDEX_NONE;
-			TOptional<FTransform> RenderOverride;
-			TOptional<TPair<FVector, FQuat>> RenderOffset;
+			TOptional<FTransform> RenderTransform;
 		};
 
 		TConstArrayView<FMeshSubscription> GetMeshes() const

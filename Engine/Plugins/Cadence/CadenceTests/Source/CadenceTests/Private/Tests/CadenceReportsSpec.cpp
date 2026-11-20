@@ -158,6 +158,48 @@ namespace UE::Cadence::Tests::Private::ReportsSpec
 		TWeakObjectPtr<AActor> Actor;
 	};
 
+	/**
+	 * A drawn source whose pose is relative to something it follows, as an entity's transform is to its parent.
+	 * A rewind can leave it following something else.
+	 */
+	class FFollowingSource : public FDrawnSource
+	{
+	public:
+		FFollowingSource(AActor* InActor, const UObject* InFollowed)
+			: FDrawnSource(InActor)
+			, Followed(InFollowed)
+		{
+		}
+
+		/** What the next rewind leaves the source following, once a spec sets it. */
+		TWeakObjectPtr<const UObject> FollowedAfterRewind;
+		/** The times the source was told its offset is gone. */
+		int32 NumClears = 0;
+
+		virtual bool RestoreState_GameThread(const FCadenceBodyState& State) override
+		{
+			if (const UObject* Next = FollowedAfterRewind.Get())
+			{
+				Followed = Next;
+				FollowedAfterRewind.Reset();
+			}
+			return FDrawnSource::RestoreState_GameThread(State);
+		}
+		virtual bool GetVisualLocalTransform_GameThread(FTransform& OutLocal, const UObject*& OutFollowed) const override
+		{
+			OutFollowed = Followed.Get();
+			return GetVisualTransform_GameThread(OutLocal);
+		}
+		virtual void SetVisualOffset_GameThread(const FVector* Translation, const FQuat* Rotation) override
+		{
+			NumClears += (Translation == nullptr || Rotation == nullptr) ? 1 : 0;
+			FDrawnSource::SetVisualOffset_GameThread(Translation, Rotation);
+		}
+
+	private:
+		TWeakObjectPtr<const UObject> Followed;
+	};
+
 	static AActor* SpawnTrackableActor(UWorld& World, const FVector& Location)
 	{
 		AActor* Actor = World.SpawnActor<AActor>();
@@ -1056,6 +1098,60 @@ void FCadenceReportsSpec::Define()
 
 			TestEqual(FString::Printf(TEXT("No render offset handed over for a correction of 5,800 cm (the longest was %.1f cm)"), Source->LongestOffsetCm), Source->NumOffsets, 0);
 			TestEqual(TEXT("One visual snap counted"), static_cast<int64>(StateCache->GetCounters().NumVisualSnaps - SnapsBefore), static_cast<int64>(1));
+		});
+
+		It("changed followed object drops fade", [this]()
+		{
+			const FVector Location(500.0, 0.0, 50.0);
+			UWorld& ClientWorld = *Fixture.ClientContext.World;
+			AActor* Actor = SpawnTrackableActor(ClientWorld, Location);
+			AActor* Followed = SpawnTrackableActor(ClientWorld, FVector::ZeroVector);
+			AActor* FollowedNext = SpawnTrackableActor(ClientWorld, FVector::ZeroVector);
+			const TSharedRef<FFollowingSource> Source = MakeShared<FFollowingSource>(Actor, Followed);
+			if (Actor == nullptr || Followed == nullptr || FollowedNext == nullptr || StateCache->RegisterSource(Source, Actor) == INDEX_NONE)
+			{
+				AddError(TEXT("Couldn't track a following source on the client"));
+				return;
+			}
+			// A fade long against the spec: the first correction's offset is still close to whole when the second lands.
+			Fixture.CVars.SetInt(TEXT("cadence.RenderSmoothing.Mode"), 1);
+			Fixture.CVars.SetString(TEXT("cadence.RenderSmoothing.HalfLife"), TEXT("2.0"));
+			Fixture.Tick(10);
+			uint64 LocalFrame = 0;
+			int32 ServerFrame = 0;
+			if (!FindStampedFrame(2, LocalFrame, ServerFrame))
+			{
+				AddError(TEXT("No recent client frame with a server stamp"));
+				return;
+			}
+			StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(200.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			Fixture.Tick(3);
+			FVector Translation;
+			FQuat Rotation;
+			if (!TestTrue(TEXT("A correction across which the source follows the same object leaves it a fading offset"), StateCache->GetVisualOffset(Actor, Translation, Rotation)))
+			{
+				return;
+			}
+
+			// The next correction's rewind leaves the source following another object.
+			// Its poses on either side of the correction are relative to two things.
+			Source->FollowedAfterRewind = FollowedNext;
+			if (!FindStampedFrame(2, LocalFrame, ServerFrame))
+			{
+				AddError(TEXT("No recent client frame with a server stamp for the second correction"));
+				return;
+			}
+			const int32 ClearsBefore = Source->NumClears;
+			StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(400.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			Fixture.Tick(3);
+
+			if (Source->FollowedAfterRewind.IsValid())
+			{
+				AddError(TEXT("The second correction didn't rewind the source"));
+				return;
+			}
+			TestFalse(TEXT("No offset is left fading, 2 s of half-life or not: neither the first correction's nor one for the second"), StateCache->GetVisualOffset(Actor, Translation, Rotation));
+			TestEqual(TEXT("The source was told once that its offset is gone"), Source->NumClears - ClearsBefore, 1);
 		});
 	});
 

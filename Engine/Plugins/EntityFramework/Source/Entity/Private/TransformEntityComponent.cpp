@@ -855,6 +855,15 @@ const FUpdateConnector& transform_component::GetTransformChangedConnector() cons
 	return TransformChangedConnector;
 }
 
+void transform_component::SignalRenderTransformChanged()
+{
+	// Not connected: nothing listens to this transform and nothing follows it
+	if (TransformChangedConnector.IsConnected())
+	{
+		FExecutionManager::Get().Signal(TransformChangedConnector);
+	}
+}
+
 void transform_component::OnTransformUpdated(ETransformChangedSignal TransformChangedSignal)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(transform_component::OnTransformUpdated);
@@ -1766,6 +1775,24 @@ FTransform UE::SceneGraphAPI::GetGlobalFTransform(TNotNull<const verse::entity*>
 		return TransComp->GetGlobalFTransform();
 	}
 	return FTransform::Identity;
+}
+
+FTransform UE::SceneGraphAPI::GetRenderGlobalFTransform(TNotNull<const verse::entity*> Entity)
+{
+	const verse::transform_component* TransComp = GetRelevantTransformComponent(Entity);
+	if (TransComp == nullptr)
+	{
+		return FTransform::Identity;
+	}
+
+	const UWorld* World = TransComp->GetWorld();
+	const IReplicatedMovementHandler* MovementHandler = World != nullptr ? World->GetReplicatedMovementHandler() : nullptr;
+	FTransform RenderTransform;
+	if (MovementHandler != nullptr && MovementHandler->GetRenderTransform(TransComp, RenderTransform))
+	{
+		return RenderTransform;
+	}
+	return TransComp->GetGlobalFTransformUntracked();
 }
 
 void UE::SceneGraphAPI::SetGlobalFTransform(TNotNull<verse::entity*> Entity, const FTransform& NewGlobalTransform,

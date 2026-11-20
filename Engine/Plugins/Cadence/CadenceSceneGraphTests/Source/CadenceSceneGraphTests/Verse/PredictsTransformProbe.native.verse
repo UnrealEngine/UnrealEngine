@@ -18,7 +18,8 @@ using { /Verse.org/SpatialMath }
 # or, when told to, moves the write target through a C++ native and the Scene Graph API instead,
 # and reads the origin read target through a C++ native once a spec exposes that.
 # The exposed origin accesses come last: a client refuses them, and a refusal can end the run.
-# After them it plays the sound of the entity a spec hands it, through the sound_component Play that carries <predicts>.
+# After them it plays the sound of the entity a spec hands it, through the sound_component Play that carries <predicts>,
+# and asks the mesh of the entity a spec hands it for its bounds, through a C++ native.
 # Told its entity is a pickup, it collects that entity
 # once the server-driven unit sibling has come forward of UnitCollectX,
 # setting Collected and hiding the entity in the same run, on the false-to-true transition alone,
@@ -71,6 +72,13 @@ HiddenYaw<epic_internal>:float = 90.0
 predicts_transform_probe_sound<epic_internal> := class(sound_component):
     var AutoPlay<override>:logic = false
     InternalMetaSoundAssetPath<override>:metasound = MakeAsset(metasound, "/Metasound/DefaultAssets/Sources/MSS_PlayRandom_Oneshot.MSS_PlayRandom_Oneshot")
+
+# The mesh a spec gives one of the targets, whose bounds the handler asks for once the spec hands the probe that target.
+# Its asset is a real static mesh: a mesh without one never reaches the world, and its bounds then come from the transform alone.
+@experimental
+@hide_in_editor
+predicts_transform_probe_mesh<epic_internal> := class(mesh_component):
+    Mesh<override>:mesh = MakeAsset(mesh, "/Engine/BasicShapes/Cube.Cube")
 
 @experimental
 @hide_in_editor
@@ -141,6 +149,10 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
     GiveSound<native_callable>(Target:entity):void =
         Target.AddComponents(array{predicts_transform_probe_sound{Entity := Target}})
 
+    # The specs call this on the server: Target gets the probe's mesh, which replicates to the client.
+    GiveMesh<native_callable>(Target:entity):void =
+        Target.AddComponents(array{predicts_transform_probe_mesh{Entity := Target}})
+
     OnTick(DeltaTime:float)<predicts>:void =
         set Heartbeat += 1
         BeginRun(DeltaTime)
@@ -179,6 +191,8 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
         if (Target := SoundTarget[], Sound := Target.GetComponent[sound_component]):
             Sound.Play()
             RecordAccess(14, 0.0, DeltaTime)
+        if (Target := BoundsTarget[]):
+            RecordAccess(15, ReadGlobalBoundsX(Target), DeltaTime)
         EndRun(DeltaTime)
 
     # The collect through the event: Collected and the hide in one run, on the false-to-true transition alone,
@@ -243,6 +257,10 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
     # as a native called on behalf of <predicts> code reads it.
     ReadGlobalX<private><native>(Target:entity)<predicts><transacts>:float
 
+    # Implemented in C++: the forward end of the world bounds of the target's mesh, asked of its mesh component,
+    # as a native called on behalf of <predicts> code asks for bounds.
+    ReadGlobalBoundsX<private><native>(Target:entity)<predicts><transacts>:float
+
     # Implemented in C++: each target among the children of this probe's entity, failing while there is none.
     ReadTarget<private><native>()<predicts><transacts><decides>:entity
     WriteTarget<private><native>()<predicts><transacts><decides>:entity
@@ -274,6 +292,8 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
     UnitTarget<private><native>()<predicts><transacts><decides>:entity
     # The entity whose sound the handler plays, handed out while a spec has set it.
     SoundTarget<private><native>()<predicts><transacts><decides>:entity
+    # The entity whose mesh the handler asks for its bounds, handed out while a spec has set it.
+    BoundsTarget<private><native>()<predicts><transacts><decides>:entity
 
     # Called first and last in every run, around every access:
     # a spec's way to read the world at the instant a replayed frame first runs,
@@ -286,6 +306,7 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
     # 8 the write to the target without a transform component, 9 the write target moved by the C++ native,
     # 10 origin write, 11 the origin read target read by the C++ native, 12 the scale write, X then being the forward scale,
     # 13 the probe's own entity hidden by the collect, X being the Up it was hidden at,
-    # 14 the entity whose sound the handler played, X unused.
+    # 14 the entity whose sound the handler played, X being unused,
+    # 15 the entity whose mesh the handler asked for its bounds, X being the forward end of the box.
     # DeltaTime tells a run of the variable frame's partial step, a fraction of a frame, from a whole frame's run.
     RecordAccess<private><native>(Target:int, X:float, DeltaTime:float)<predicts><transacts>:void

@@ -363,7 +363,7 @@ void particle_system_component::OnAddedToSceneInternal()
 		ParticleSystemProxy = Cast<AParticleSystemProxyActor>(GetWorldChecked()->SpawnActor(AParticleSystemProxyActor::StaticClass(), nullptr, SpawnParameters));
 		if (ParticleSystemProxy)
 		{
-			ParticleSystemProxy->SetActorTransform(TransformComponent->GetGlobalFTransform());
+			ParticleSystemProxy->SetActorTransform(UE::SceneGraphAPI::GetRenderGlobalFTransform(GetEntityChecked()));
 		#if WITH_EDITOR
 			ParticleSystemProxy->SelectionEntity = Entity;
 		#endif
@@ -637,7 +637,7 @@ void particle_system_component::UpdateTransform(/*const*/ float DeltaTime)
 {
 	if (ParticleSystemProxy)
 	{
-		ParticleSystemProxy->SetActorTransform(TransformComponent->GetGlobalFTransform());
+		ParticleSystemProxy->SetActorTransform(UE::SceneGraphAPI::GetRenderGlobalFTransform(GetEntityChecked()));
 	}
 }
 

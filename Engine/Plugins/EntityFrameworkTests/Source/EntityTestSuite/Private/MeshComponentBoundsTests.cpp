@@ -285,6 +285,60 @@ namespace FMeshComponentBoundsTests
 				ENTITY_TEST_TRUE(TEXT("The out-of-world fallback keeps the last built bounds"), GetLocalBox().Equals(GrownBox, 1.0));
 			});
 		});
+
+		Describe("RenderOffset", [this]()
+		{
+			It("LeavesTheGlobalBoundsAtTheTransform", [this]()
+			{
+				Mesh = MakeRebuildableMesh();
+				ENTITY_TEST_NOT_NULL(TEXT("Mesh created"), Mesh);
+				MakeEntity(Mesh);
+				TickWorld(1);
+				const FMeshEntityComponentImpl* Impl = MeshComponent->GetImplementationAs<FMeshEntityComponentImpl>();
+				ENTITY_TEST_NOT_NULL(TEXT("The static implementation is a single render primitive"), Impl);
+				const IPrimitiveComponent* Primitive = Impl;
+				verse::transform_component* TransformComponent = Entity->GetComponentByType<verse::transform_component>();
+				ENTITY_TEST_NOT_NULL(TEXT("The entity has a transform"), TransformComponent);
+				const FBox SimulatedBox = GetGlobalBox();
+				ENTITY_TEST_TRUE(TEXT("The render state's bounds start where the transform is"), Primitive->GetBounds().GetBox().Equals(SimulatedBox, 1.0));
+
+				FEntityTestHelpers::FScopedRenderOffsetHandler Handler(*World);
+				Handler.Drawn = TransformComponent;
+				Handler.Simulated = TransformComponent->GetGlobalFTransform();
+				Handler.Offset = FVector(300.0, 0.0, 0.0);
+				TransformComponent->SignalRenderTransformChanged();
+				TickWorld(1);
+
+				ENTITY_TEST_TRUE(TEXT("The mesh is drawn where the handler says"), MeshComponent->GetRenderTransform().GetLocation().Equals(Handler.Simulated.GetLocation() + Handler.Offset));
+				ENTITY_TEST_TRUE(TEXT("The render state's bounds moved there, on the transform's signal alone"), Primitive->GetBounds().GetBox().Equals(SimulatedBox.ShiftBy(Handler.Offset), 1.0));
+				ENTITY_TEST_TRUE(TEXT("The global bounds stay where the transform is"), GetGlobalBox().Equals(SimulatedBox, 1.0));
+
+				Handler.Drawn = nullptr;
+				TransformComponent->SignalRenderTransformChanged();
+				TickWorld(1);
+
+				ENTITY_TEST_TRUE(TEXT("The render state's bounds are back where the transform is, on the transform's signal alone"), Primitive->GetBounds().GetBox().Equals(SimulatedBox, 1.0));
+			});
+
+			It("KeepsARenderTransformOverride", [this]()
+			{
+				Mesh = MakeRebuildableMesh();
+				ENTITY_TEST_NOT_NULL(TEXT("Mesh created"), Mesh);
+				MakeEntity(Mesh);
+				TickWorld(1);
+				verse::transform_component* TransformComponent = Entity->GetComponentByType<verse::transform_component>();
+				ENTITY_TEST_NOT_NULL(TEXT("The entity has a transform"), TransformComponent);
+
+				const FTransform Override(FVector(0.0, 1000.0, 0.0));
+				MeshComponent->SetRenderTransformOverride(Override);
+				FEntityTestHelpers::FScopedRenderOffsetHandler Handler(*World);
+				Handler.Drawn = TransformComponent;
+				Handler.Simulated = TransformComponent->GetGlobalFTransform();
+				Handler.Offset = FVector(300.0, 0.0, 0.0);
+
+				ENTITY_TEST_TRUE(TEXT("The mesh is drawn where the override says, not where the handler draws the entity"), MeshComponent->GetRenderTransform().GetLocation().Equals(Override.GetLocation()));
+			});
+		});
 	}
 }
 

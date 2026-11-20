@@ -47,6 +47,16 @@ public:
 		return bClaims;
 	}
 
+	virtual bool GetRenderTransform(const UObject* Replicated, FTransform& OutWorld) const override
+	{
+		if (Replicated == nullptr || Replicated != DrawnElsewhere)
+		{
+			return false;
+		}
+		OutWorld = DrawnAt;
+		return true;
+	}
+
 	int32 CountReceived(const UObject* Replicated, int32 ServerFrame) const
 	{
 		return Algo::CountIf(Received, [Replicated, ServerFrame](const FReceivedMovement& Entry) { return Entry.Replicated == Replicated && Entry.ServerFrame == ServerFrame; });
@@ -60,6 +70,9 @@ public:
 	int32 CurrentFrame = INDEX_NONE;
 	bool bClaims = false;
 	TArray<FReceivedMovement> Received;
+	/** The object the handler draws elsewhere than where it is simulated, and where. */
+	const UObject* DrawnElsewhere = nullptr;
+	FTransform DrawnAt = FTransform::Identity;
 };
 
 /** Sets a bool cvar above the priority CadenceSceneGraph mirrors cadence.Enable at, and unsets it on destruction. */
@@ -516,6 +529,23 @@ void FEntityReplication_ServerFrameStamp::Define()
 
 		TestWorld->TickAll();
 		ENTITY_TEST_TRUE(TEXT("Client: the child follows its parent"), ClientChild.TransformComponent->GetGlobalFTransform().Equals(ChildLocal * ParentMove));
+	});
+
+	It("Reads where an entity is drawn from the handler", [this]()
+	{
+		FTestEntity Parent = CreateServerEntity(FTransform(FVector(100.0, 0.0, 0.0)));
+		// No transform of its own: it is where its parent is, and drawn where its parent is drawn.
+		verse::entity* Child = NewObject<verse::entity>(ServerContext.World);
+		Parent.Entity->AddEntitiesNative({ Child });
+		const FTransform Simulated = Parent.TransformComponent->GetGlobalFTransform();
+		const FTransform DrawnAt(FQuat(FVector::UpVector, UE_HALF_PI), FVector(100.0, 250.0, 0.0));
+
+		ENTITY_TEST_TRUE(TEXT("An entity the handler draws where it is simulated reads its global transform"), UE::SceneGraphAPI::GetRenderGlobalFTransform(Parent.Entity).Equals(Simulated));
+
+		ServerHandler.DrawnElsewhere = Parent.TransformComponent;
+		ServerHandler.DrawnAt = DrawnAt;
+		ENTITY_TEST_TRUE(TEXT("An entity the handler draws elsewhere reads where that is"), UE::SceneGraphAPI::GetRenderGlobalFTransform(Parent.Entity).Equals(DrawnAt));
+		ENTITY_TEST_TRUE(TEXT("An entity without a transform is drawn where its parent is"), UE::SceneGraphAPI::GetRenderGlobalFTransform(Child).Equals(DrawnAt));
 	});
 }
 

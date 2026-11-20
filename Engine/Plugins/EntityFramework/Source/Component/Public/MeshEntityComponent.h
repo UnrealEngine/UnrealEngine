@@ -372,22 +372,11 @@ namespace verse {
 			return RenderTransformOverride;
 		}
 
-		// Render-only offset composed over the override or the simulated pose: a world translation, and a rotation about the drawn pose.
-		// For smoothing a simulation correction out of view; GetTransform(), bounds, physics and gameplay keep the simulated pose.
-		UE_API void SetRenderOffset(const FVector& InTranslation, const FQuat& InRotation);
-		UE_API void ClearRenderOffset();
-		const TOptional<TPair<FVector, FQuat>>& GetRenderOffset() const
-		{
-			return RenderOffset;
-		}
-
 		// True while the drawn pose differs from GetTransform(), through an override or an offset.
-		bool HasRenderPoseOverride() const
-		{
-			return RenderTransformOverride.IsSet() || RenderOffset.IsSet();
-		}
+		UE_API bool HasRenderPoseOverride() const;
 
-		// The transform the mesh is drawn with: the render override when set, GetTransform() otherwise, with the render offset composed over either.
+		// The transform the mesh is drawn with: the render override when set, else where the entity is drawn.
+		// See UE::SceneGraphAPI::GetRenderGlobalFTransform.
 		UE_API FTransform GetRenderTransform() const;
 
 	protected:
@@ -407,9 +396,6 @@ namespace verse {
 
 		// Client-only, never replicated: see SetRenderTransformOverride.
 		TOptional<FTransform> RenderTransformOverride;
-
-		// Client-only, never replicated: see SetRenderOffset.
-		TOptional<TPair<FVector, FQuat>> RenderOffset;
 
 		/** Cache pointer of this entity transform component */
 		TWeakObjectPtr<transform_component> TransformComponent;
