@@ -3123,7 +3123,6 @@ public class WasmPlatform : Platform
 			("CrashReportFormat", "ue-crash-format", x => x.Trim().EndsWith("Json", StringComparison.OrdinalIgnoreCase) || x.Trim() == "1" ? "json" : "crc"),
 			("bCrashReportEnsures", "ue-crash-ensures", BoolMeta),
 			("bCrashReportOutOfMemory", "ue-crash-oom", BoolMeta),
-			("bCrashReportIncludeLog", "ue-crash-log", BoolMeta),
 			// EWasmCrashReportDetail: the name (also qualified) or its index (1 = Standard); anything else is the default, Minimal
 			("CrashReportDetail", "ue-crash-detail", x => new[] { "1", "Standard", "EWasmCrashReportDetail::Standard" }.Contains(x.Trim(), StringComparer.OrdinalIgnoreCase) ? "standard" : "minimal"),
 			("MinLogicalCpus", "ue-min-cpus", x => x),

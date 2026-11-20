@@ -36,7 +36,6 @@ Project Settings > Platforms > Wasm > Error reports (`[/Script/WasmTargetPlatfor
 | `CrashReportFormat` | `ue-crash-format` | `Json` (default, `json`): one JSON POST, for an endpoint of your own (the format the page sent before). `CrashReportClient` (`crc`): CrashReportClient's Data Router upload, for the engine's crash pipeline |
 | `bCrashReportEnsures` | `ue-crash-ensures` | also report the engine's first four distinct ensures, as non-fatal reports (only with `bCrashReportAsksFirst` False: the game goes on, so nobody is asked). Default False |
 | (none: the page's own) | `ue-crash-contact` | `0` leaves "Allow us to contact you" out of the send dialog (CrashReportClient's `bHideAllowToBeContactedOption`); a project sets it in its own `Build/Wasm/Template/index.html`. Default `1`: the option is there, unticked |
-| `bCrashReportIncludeLog` | `ue-crash-log` | not read in UE 5.9: a minimal report never carries the game's log, the context's game data or the engine lines; a standard one sends the log as `bSendLogFile` says. UAT still writes the meta |
 | `bCrashReportOutOfMemory` | `ue-crash-oom` | also report a stop that ran out of memory: the page's out-of-memory card, or an engine context of type `OutOfMemory`. Default False: on phones and tablets most of them are the browser's memory limit for the tab, not a bug, so they are not uploaded (the console says `PAGE CRASH_REPORT not sent: out of memory (ue-crash-oom 0)`) |
 
 ```ini
