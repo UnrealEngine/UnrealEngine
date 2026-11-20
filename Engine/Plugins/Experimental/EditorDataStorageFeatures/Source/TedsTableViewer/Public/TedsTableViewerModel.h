@@ -94,6 +94,9 @@ namespace UE::Editor::DataStorage
 		// (after, before relations, aka FColumnPriorityRelation)
 		TEDSTABLEVIEWER_API void AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn, bool bPlaceAtFront = true);
 
+		// Remove a column added through AddCustomRowWidget. The caller must refresh the header row, whose widgets bind to the column
+		TEDSTABLEVIEWER_API void RemoveCustomRowWidget(const FName& ColumnName);
+
 		TEDSTABLEVIEWER_API ICoreProvider* GetDataStorageInterface() const;
 
 		TEDSTABLEVIEWER_API IUiProvider* GetDataStorageUiProvider() const;

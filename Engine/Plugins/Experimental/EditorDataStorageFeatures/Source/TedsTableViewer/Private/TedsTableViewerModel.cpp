@@ -246,6 +246,37 @@ namespace UE::Editor::DataStorage
 			});
 	}
 
+	void FTedsTableViewerModel::RemoveCustomRowWidget(const FName& ColumnName)
+	{
+		ColumnsView.RemoveAll([&ColumnName](const TSharedRef<FTedsTableViewerColumn>& Column)
+		{
+			if (Column->GetColumnName() != ColumnName)
+			{
+				return false;
+			}
+			// Cleared so the column doesn't bring its old sort back if it's added again
+			Column->ClearSort();
+			return true;
+		});
+
+		if (ColumnName == PrimarySortColumnName)
+		{
+			const TSharedPtr<FTedsTableViewerColumn> PrimaryUIColumn = GetColumn(PrimaryUIColumnName);
+			if (PrimaryUIColumn && PrimaryUIColumn->HasSortInfo())
+			{
+				PrimaryUIColumn->OnSortCallback(EColumnSortPriority::Primary, PrimaryUIColumnName, EColumnSortMode::None);
+			}
+			else
+			{
+				OnSort(NAME_None, nullptr, EColumnSortMode::Ascending, EColumnSortPriority::Primary);
+			}
+		}
+		else if (ColumnName == SecondarySortColumnName)
+		{
+			OnSort(NAME_None, nullptr, EColumnSortMode::Ascending, EColumnSortPriority::Secondary);
+		}
+	}
+
 	ICoreProvider* FTedsTableViewerModel::GetDataStorageInterface() const
 	{
 		return Storage;

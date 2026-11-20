@@ -216,13 +216,14 @@ namespace UE::Editor::DataStorage
 			}
 		}
 
-		const bool* bAllowSorting;
 		const bool* bColumnInitialSortIsAscending;
 		const bool* bUseDisplayNameTooltipPtr;
+		bool bPersistManualSort = false;
 
 		{
 			UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = GetMetaData().FindGeneric("bAllowSorting");
-		    bAllowSorting = MetaDataEntryView.TryGetExact<bool>();
+			const bool* bValue = MetaDataEntryView.TryGetExact<bool>();
+			bCanManuallySort = bValue ? *bValue : true;
 		}
 		{
 			UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = GetMetaData().FindForColumnsOrGeneric(ColumnTypes, "bColumnInitialSortIsAscending");
@@ -231,6 +232,13 @@ namespace UE::Editor::DataStorage
 		{
 			UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = GetMetaData().FindGeneric("bUseDisplayNameTooltip");
 			bUseDisplayNameTooltipPtr = MetaDataEntryView.TryGetExact<bool>();
+		}
+		{
+			UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = GetMetaData().FindGeneric("bPersistManualSort");
+			if (const bool* bValue = MetaDataEntryView.TryGetExact<bool>())
+			{
+				bPersistManualSort = *bValue;
+			}
 		}
 		// Controls only whether the backing column types are named, as those are of interest to a developer rather than
 		// to whoever is reading the table.
@@ -426,9 +434,9 @@ namespace UE::Editor::DataStorage
 			.SortMode_Raw(this, &FTedsTableViewerColumn::GetSortMode)
 			.SortPriority_Raw(this, &FTedsTableViewerColumn::GetSortPriority)
 			.IsSorting_Raw(this, &FTedsTableViewerColumn::IsSorting)
-			.OnSort_Raw(this, &FTedsTableViewerColumn::OnSortCallback)
+			.OnSort_Raw(this, &FTedsTableViewerColumn::OnHeaderSort)
 			.InitialSortMode(InitialSortMode)
-			.CanManuallySort(bAllowSorting ? *bAllowSorting : true)
+			.CanManuallySort(bCanManuallySort)
 			.HeaderContent()
 			[
 				SNew(SHorizontalBox)
@@ -454,6 +462,10 @@ namespace UE::Editor::DataStorage
 		if (TooltipWidget.IsValid())
 		{
 			Column.ToolTip(TooltipWidget);
+		}
+		if (bPersistManualSort)
+		{
+			Column.IsManuallySorted_Raw(this, &FTedsTableViewerColumn::IsManuallySorted);
 		}
 
 		// Also read from the factory rows, so a column can be sized without a dedicated header constructor.
@@ -547,6 +559,7 @@ namespace UE::Editor::DataStorage
 		ColumnSorterIndex = 0;
 		ActiveSorterIndex = INDEX_NONE;
 		bIsSorted = false;
+		bIsManuallySorted = false;
 		SortPriority = EColumnSortPriority::None;
 	}
 
@@ -786,6 +799,17 @@ namespace UE::Editor::DataStorage
 	bool FTedsTableViewerColumn::IsSorting() const
 	{
 		return (bIsSorted && SortDelegates.IsSortingHandler.IsBound()) ? SortDelegates.IsSortingHandler.Execute() : false;
+	}
+
+	bool FTedsTableViewerColumn::IsManuallySorted() const
+	{
+		return bIsSorted && bIsManuallySorted;
+	}
+
+	void FTedsTableViewerColumn::OnHeaderSort(EColumnSortPriority::Type InSortPriority, const FName& InColumnId, EColumnSortMode::Type InSortDirection)
+	{
+		OnSortCallback(InSortPriority, InColumnId, InSortDirection);
+		bIsManuallySorted = bIsSorted && bCanManuallySort;
 	}
 
 	EVisibility FTedsTableViewerColumn::GetSortTextVisibility() const

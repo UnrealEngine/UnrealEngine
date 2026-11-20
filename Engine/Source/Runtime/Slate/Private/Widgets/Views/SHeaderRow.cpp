@@ -68,6 +68,7 @@ public:
 		SortPriority = Column.SortPriority;
 		IsSorting = Column.IsSorting;
 		CanManuallySort = Column.CanManuallySort;
+		IsManuallySorted = Column.IsManuallySorted;
 
 		OnSortModeChanged = Column.OnSortModeChanged;
 		ContextMenuContent = OverrideHeaderMenuContent;
@@ -433,7 +434,8 @@ private:
 	EVisibility GetSortModeVisibility() const
 	{
 		EColumnSortMode::Type ColumnSortMode = GetSortMode();
-		const bool bShow = ColumnSortMode != EColumnSortMode::None && bHasBeenManuallySorted && !IsSorting.Get();
+		const bool bManuallySorted = IsManuallySorted.IsSet() ? IsManuallySorted.Get() : bHasBeenManuallySorted;
+		const bool bShow = ColumnSortMode != EColumnSortMode::None && bManuallySorted && !IsSorting.Get();
 		return bShow ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
 	}
 
@@ -529,6 +531,9 @@ private:
 
 	/** Whether or not the sorting mode should be under manual user control. */
 	TAttribute< bool > CanManuallySort;
+
+	/** Whether the user chose this column's sort. Unset falls back to bHasBeenManuallySorted */
+	TAttribute< bool > IsManuallySorted;
 
 	TSharedRef< SWidget > ContextMenuContent;
 

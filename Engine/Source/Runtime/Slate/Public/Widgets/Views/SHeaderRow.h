@@ -140,6 +140,7 @@ public:
 			SLATE_ATTRIBUTE( EColumnSortPriority::Type, SortPriority )
 			SLATE_ATTRIBUTE( bool, IsSorting )
 			SLATE_ATTRIBUTE( bool, CanManuallySort)
+			SLATE_ATTRIBUTE( bool, IsManuallySorted )
 			SLATE_EVENT( FOnSortModeChanged, OnSort )
 
 			SLATE_ATTRIBUTE(bool, ShouldGenerateWidget)
@@ -173,6 +174,7 @@ public:
 			, SortPriority( InArgs._SortPriority )
 			, IsSorting( InArgs._IsSorting)
 			, CanManuallySort(InArgs._CanManuallySort)
+			, IsManuallySorted(InArgs._IsManuallySorted)
 			, OnSortModeChanged( InArgs._OnSort )
 			, ShouldGenerateWidget(InArgs._ShouldGenerateWidget)
 			, ShouldGenerateEmptyWidgetForSpacing(InArgs._ShouldGenerateEmptyWidgetForSpacing)
@@ -267,6 +269,7 @@ public:
 		TAttribute< EColumnSortPriority::Type > SortPriority;
 		TAttribute< bool > IsSorting;
 		TAttribute< bool > CanManuallySort;
+		TAttribute< bool > IsManuallySorted;
 		FOnSortModeChanged OnSortModeChanged;
 
 		TAttribute<bool> ShouldGenerateWidget;

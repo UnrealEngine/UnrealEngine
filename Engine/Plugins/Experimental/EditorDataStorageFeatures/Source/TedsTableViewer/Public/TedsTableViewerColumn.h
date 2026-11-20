@@ -114,6 +114,8 @@ namespace UE::Editor::DataStorage
 		EColumnSortMode::Type GetSortMode() const;
 		EColumnSortPriority::Type GetSortPriority() const;
 		bool IsSorting() const;
+		bool IsManuallySorted() const;
+		void OnHeaderSort(EColumnSortPriority::Type InSortPriority, const FName& InColumnId, EColumnSortMode::Type InSortDirection);
 		EVisibility GetSortTextVisibility() const;
 		FText GetSortText() const;
 
@@ -175,6 +177,10 @@ namespace UE::Editor::DataStorage
 		EColumnSortMode::Type InitialSortMode = EColumnSortMode::Ascending;
 		EColumnSortPriority::Type SortPriority = EColumnSortPriority::None;
 		bool bIsSorted = false;
+		// The current sort was chosen by manually clicking the header
+		bool bIsManuallySorted = false;
+		// Whether the header can be clicked to sort, from the bAllowSorting metadata
+		bool bCanManuallySort = true;
 		
 		// Delegate to check if a row is visible in the owning table viewer
 		FIsRowVisible IsRowVisibleDelegate;
