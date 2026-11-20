@@ -2,29 +2,23 @@
 
 #include "UnrealCanvasDropPaths.h"
 
-#include "AssetImportTask.h"
 #include "AssetSelection.h"
-#include "AssetToolsModule.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
-#include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
-#include "IAssetTools.h"
 #include "Input/DragAndDrop.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
-#include "ObjectTools.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "SWebBrowser.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "Styling/AppStyle.h"
-#include "Subsystems/EditorAssetSubsystem.h"
-#include "UObject/StrongObjectPtr.h"
 #include "UnrealCanvasBridgeModule.h"
+#include "UnrealCanvasRemoteDrag.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
@@ -37,6 +31,7 @@ namespace UnrealCanvasDropPathDefs
 
 	/** Window CustomEvents the page listens for (src/lib/unreal/assetDrop.ts, src/lib/unreal/dragOut.ts). */
 	constexpr const TCHAR* AssetDropEvent = TEXT("ue:asset-drop");
+	constexpr const TCHAR* DragOutMoveEvent = TEXT("ue:drag-out-move");
 	constexpr const TCHAR* DragOutEndEvent = TEXT("ue:drag-out-end");
 
 	/** The drag-out label sits below and right of the cursor, clear of what the cursor points at. */
@@ -57,14 +52,8 @@ void UUnrealCanvasDropBinding::BeginDestroy()
 		FTSTicker::GetCoreTicker().RemoveTicker(DragOutTicker);
 		DragOutTicker.Reset();
 	}
-	if (GEditor)
-	{
-		if (UEditorAssetSubsystem* EditorAssets = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>())
-		{
-			EditorAssets->GetOnExtractAssetFromFile().Remove(ExtractAssetHandle);
-		}
-		GEditor->OnLevelActorAdded().Remove(ActorAddedHandle);
-	}
+	// Stops listening without deleting: assets are not deleted while the editor tears down.
+	DragOutImports.Reset();
 	if (DragOutDecorator.IsValid() && FSlateApplication::IsInitialized())
 	{
 		DragOutDecorator->RequestDestroyWindow();
@@ -176,22 +165,8 @@ bool UUnrealCanvasDropBinding::BeginDragOut(const FString& Request)
 	}
 
 	DragOut = Operation;
-	DragOutFiles = MoveTemp(RequestFiles);
-	DragOutFolder = MoveTemp(Folder);
-	DragOutAssets.Reset();
-	DragOutImported.Reset();
-	DragOutUnplaceable.Reset();
-	bDragOutImportTried = false;
-	bDragOutPlacedActor = false;
-
-	if (GEditor)
-	{
-		if (UEditorAssetSubsystem* EditorAssets = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>())
-		{
-			ExtractAssetHandle = EditorAssets->GetOnExtractAssetFromFile().AddUObject(this, &UUnrealCanvasDropBinding::ExtractAssetsFromFiles);
-		}
-		ActorAddedHandle = GEditor->OnLevelActorAdded().AddUObject(this, &UUnrealCanvasDropBinding::HandleLevelActorAdded);
-	}
+	DragOutImports = MakeUnique<FUnrealCanvasDragImports>(MoveTemp(RequestFiles), MoveTemp(Folder));
+	DragOutCursor = Cursor;
 
 	// A drag of files draws nothing at the cursor. Without a label the drag looks like nothing is held.
 	if (!Label.IsEmpty())
@@ -202,7 +177,7 @@ bool UUnrealCanvasDropBinding::BeginDragOut(const FString& Request)
 			.BorderImage(FAppStyle::GetBrush("Menu.Background"))
 			.Padding(FMargin(8.0f, 4.0f))
 			[
-				SNew(STextBlock)
+				SAssignNew(DragOutLabel, STextBlock)
 				.Text(FText::FromString(Label))
 			]);
 		Slate.AddWindow(DragOutDecorator.ToSharedRef(), /*bShowImmediately*/ true);
@@ -213,74 +188,22 @@ bool UUnrealCanvasDropBinding::BeginDragOut(const FString& Request)
 	return true;
 }
 
-void UUnrealCanvasDropBinding::ExtractAssetsFromFiles(const TArray<FString>& InFiles, TArray<FAssetData>& OutAssets)
+void UUnrealCanvasDropBinding::SetDragOutLabel(const FString& Label)
 {
-	// Another listener made something of the files already (Media Plate's, for a video): the viewport places that.
-	if (!OutAssets.IsEmpty() || !DragOut.IsValid() || InFiles != DragOutFiles)
+	if (DragOutLabel.IsValid())
 	{
-		return;
+		DragOutLabel->SetText(FText::FromString(Label));
 	}
-
-	// The viewport asks on every drag-over, and places only what it was given while the cursor moved over it, so the
-	// first ask imports and every later one gets the same assets.
-	if (!bDragOutImportTried)
-	{
-		bDragOutImportTried = true;
-
-		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-		TArray<TStrongObjectPtr<UAssetImportTask>> Tasks;
-		TArray<UAssetImportTask*> TaskList;
-		for (const FString& File : DragOutFiles)
-		{
-			FString PackageName;
-			FString AssetName;
-			AssetTools.CreateUniqueAssetName(DragOutFolder / FPaths::GetBaseFilename(File), FString(), PackageName, AssetName);
-
-			UAssetImportTask* Task = NewObject<UAssetImportTask>();
-			Task->Filename = File;
-			Task->DestinationPath = DragOutFolder;
-			Task->DestinationName = AssetName;
-			Task->bAutomated = true;
-			Task->bSave = false;
-			Task->bAsync = false;
-			TaskList.Add(Task);
-			Tasks.Emplace(Task);
-		}
-		AssetTools.ImportAssetTasks(TaskList);
-
-		for (const TStrongObjectPtr<UAssetImportTask>& Task : Tasks)
-		{
-			// The level is given what an actor factory places (a mesh, a splat); the materials and textures an import
-			// makes beside it come along. An import with nothing placeable (a picture) is not given, and goes at the
-			// end: another listener may place the file its own way (Media Plate's, for a picture or a video).
-			UObject* Placeable = nullptr;
-			for (UObject* Object : Task->GetObjects())
-			{
-				if (Object != nullptr && Placeable == nullptr && FActorFactoryAssetProxy::GetFactoryForAssetObject(Object) != nullptr)
-				{
-					Placeable = Object;
-				}
-			}
-			TArray<TWeakObjectPtr<UObject>>& Made = Placeable != nullptr ? DragOutImported : DragOutUnplaceable;
-			for (UObject* Object : Task->GetObjects())
-			{
-				if (Object != nullptr)
-				{
-					Made.Add(Object);
-				}
-			}
-			if (Placeable != nullptr)
-			{
-				DragOutAssets.Emplace(Placeable);
-			}
-		}
-	}
-	OutAssets.Append(DragOutAssets);
 }
 
-void UUnrealCanvasDropBinding::HandleLevelActorAdded(AActor* Actor)
+FString UUnrealCanvasDropBinding::CursorDetail() const
 {
-	bDragOutPlacedActor = true;
+	const FVector2D Cursor = FSlateApplication::Get().GetCursorPos();
+	const TSharedRef<FJsonObject> Detail = MakeShared<FJsonObject>();
+	Detail->SetNumberField(TEXT("x"), Cursor.X);
+	Detail->SetNumberField(TEXT("y"), Cursor.Y);
+	Detail->SetBoolField(TEXT("outside"), !UE::UnrealCanvasBridge::IsOnOwnWindow(Cursor));
+	return UnrealCanvasDropPathDefs::ToJson(Detail);
 }
 
 bool UUnrealCanvasDropBinding::TickDragOut(float DeltaTime)
@@ -288,9 +211,18 @@ bool UUnrealCanvasDropBinding::TickDragOut(float DeltaTime)
 	const TSharedPtr<FDragDropOperation> Operation = DragOut.Pin();
 	if (Operation.IsValid() && FSlateApplication::IsInitialized() && FSlateApplication::Get().GetDragDroppingContent() == Operation)
 	{
+		const FVector2D Cursor = FSlateApplication::Get().GetCursorPos();
 		if (DragOutDecorator.IsValid())
 		{
-			DragOutDecorator->MoveWindowTo(FSlateApplication::Get().GetCursorPos() + UnrealCanvasDropPathDefs::DecoratorOffset);
+			DragOutDecorator->MoveWindowTo(Cursor + UnrealCanvasDropPathDefs::DecoratorOffset);
+		}
+		if (Cursor != DragOutCursor)
+		{
+			DragOutCursor = Cursor;
+			if (const TSharedPtr<SUnrealCanvasDropPathTap> PanelWidget = Panel.Pin())
+			{
+				PanelWidget->DispatchPageEvent(UnrealCanvasDropPathDefs::DragOutMoveEvent, CursorDetail());
+			}
 		}
 		return true;
 	}
@@ -303,57 +235,24 @@ bool UUnrealCanvasDropBinding::TickDragOut(float DeltaTime)
 
 void UUnrealCanvasDropBinding::EndDragOut()
 {
-	if (GEditor)
-	{
-		if (UEditorAssetSubsystem* EditorAssets = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>())
-		{
-			EditorAssets->GetOnExtractAssetFromFile().Remove(ExtractAssetHandle);
-		}
-		GEditor->OnLevelActorAdded().Remove(ActorAddedHandle);
-	}
-	ExtractAssetHandle.Reset();
-	ActorAddedHandle.Reset();
 	if (DragOutDecorator.IsValid())
 	{
 		DragOutDecorator->RequestDestroyWindow();
 		DragOutDecorator.Reset();
 	}
-
-	// The viewport imports while the cursor is over it, before anything is dropped. A drag that then went elsewhere,
-	// or was let go of, leaves nothing behind, and neither does an import the level was never given.
-	TArray<UObject*> Unused;
-	const auto CollectLive = [&Unused](const TArray<TWeakObjectPtr<UObject>>& Made)
+	DragOutLabel.Reset();
+	if (DragOutImports.IsValid())
 	{
-		for (const TWeakObjectPtr<UObject>& Imported : Made)
-		{
-			if (UObject* Object = Imported.Get())
-			{
-				Unused.Add(Object);
-			}
-		}
-	};
-	CollectLive(DragOutUnplaceable);
-	if (!bDragOutPlacedActor)
-	{
-		CollectLive(DragOutImported);
+		DragOutImports->Finish();
+		DragOutImports.Reset();
 	}
-	if (!Unused.IsEmpty())
-	{
-		ObjectTools::DeleteObjects(Unused, /*bShowConfirmation*/ false);
-	}
-
 	DragOut.Reset();
-	DragOutFiles.Reset();
-	DragOutFolder.Reset();
-	DragOutAssets.Reset();
-	DragOutImported.Reset();
-	DragOutUnplaceable.Reset();
-	bDragOutImportTried = false;
-	bDragOutPlacedActor = false;
 
+	// Where the drag ended: a drop off this process's windows is one the page may hand to another program.
 	if (const TSharedPtr<SUnrealCanvasDropPathTap> PanelWidget = Panel.Pin())
 	{
-		PanelWidget->DispatchPageEvent(UnrealCanvasDropPathDefs::DragOutEndEvent, TEXT("{}"));
+		PanelWidget->DispatchPageEvent(UnrealCanvasDropPathDefs::DragOutEndEvent,
+			FSlateApplication::IsInitialized() ? CursorDetail() : FString(TEXT("{}")));
 	}
 }
 

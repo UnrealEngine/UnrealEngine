@@ -3,8 +3,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "AssetRegistry/AssetData.h"
 #include "Containers/Ticker.h"
+#include "Templates/UniquePtr.h"
+#include "UnrealCanvasDragImports.h"
 #include "UObject/Object.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -12,8 +13,8 @@
 
 #include "UnrealCanvasDropPaths.generated.h"
 
-class AActor;
 class FDragDropOperation;
+class STextBlock;
 class SUnrealCanvasDropPathTap;
 class SWebBrowser;
 class SWindow;
@@ -28,7 +29,8 @@ class SWindow;
  *
  * Out of the page: a drag the page started, handed to Unreal as a drag of the files it prepared (BeginDragOut).
  *
- * Bound on the browser as `drop`: window.ue.drop.takedroppedfiles(), window.ue.drop.begindragout(request).
+ * Bound on the browser as `drop`: window.ue.drop.takedroppedfiles(), window.ue.drop.begindragout(request),
+ * window.ue.drop.setdragoutlabel(label).
  */
 UCLASS()
 class UUnrealCanvasDropBinding : public UObject
@@ -51,13 +53,21 @@ public:
 	 * import it made for a drag that then ended elsewhere is deleted.
 	 *
 	 * Request is JSON: {"files": [absolute paths], "folder": "/Game/...", "label": "what the cursor shows"}.
-	 * Refused unless the left mouse button is down: the page asks in the middle of the user's own drag. The page hears
-	 * `ue:drag-out-end` once the drag is over, whatever took it.
+	 * Refused unless the left mouse button is down: the page asks in the middle of the user's own drag.
+	 *
+	 * While the drag lasts the page hears `ue:drag-out-move` {x, y, outside} whenever the cursor moves: its desktop
+	 * position, and whether it is off every window of this process (over another program, such as the editor Unreal
+	 * Canvas App is connected to, which the page can hand the drop to). It hears `ue:drag-out-end` {x, y, outside} once
+	 * the drag is over, whatever took it.
 	 *
 	 * @return Whether the drag started.
 	 */
 	UFUNCTION()
 	bool BeginDragOut(const FString& Request);
+
+	/** JS-callable: what the cursor label of the drag in progress says, such as where a drop there would go. */
+	UFUNCTION()
+	void SetDragOutLabel(const FString& Label);
 
 	void SetDraggedFiles(const TArray<FString>& InFiles);
 
@@ -65,10 +75,10 @@ public:
 	void SetPanel(const TSharedRef<SUnrealCanvasDropPathTap>& InPanel);
 
 private:
-	void ExtractAssetsFromFiles(const TArray<FString>& InFiles, TArray<FAssetData>& OutAssets);
-	void HandleLevelActorAdded(AActor* Actor);
 	bool TickDragOut(float DeltaTime);
 	void EndDragOut();
+	/** The cursor's desktop position, and whether it is off every window of this process, as JSON. */
+	FString CursorDetail() const;
 
 	TArray<FString> Files;
 	double CapturedAt = 0.0;
@@ -77,20 +87,12 @@ private:
 
 	/** The drag BeginDragOut started, while it lasts. */
 	TWeakPtr<FDragDropOperation> DragOut;
-	TArray<FString> DragOutFiles;
-	FString DragOutFolder;
-	/** What the level viewport was given for DragOutFiles: imported on its first ask, given again on every later one. */
-	TArray<FAssetData> DragOutAssets;
-	/** Every object those imports made, deleted at the end unless the drag placed an actor. */
-	TArray<TWeakObjectPtr<UObject>> DragOutImported;
-	/** What an import with nothing a level places made: never given to the level, deleted at the end. */
-	TArray<TWeakObjectPtr<UObject>> DragOutUnplaceable;
-	bool bDragOutImportTried = false;
-	bool bDragOutPlacedActor = false;
+	TUniquePtr<FUnrealCanvasDragImports> DragOutImports;
 	TSharedPtr<SWindow> DragOutDecorator;
+	TSharedPtr<STextBlock> DragOutLabel;
+	/** Where the cursor was when the page last heard it move. */
+	FVector2D DragOutCursor = FVector2D::ZeroVector;
 	FTSTicker::FDelegateHandle DragOutTicker;
-	FDelegateHandle ExtractAssetHandle;
-	FDelegateHandle ActorAddedHandle;
 };
 
 /**
