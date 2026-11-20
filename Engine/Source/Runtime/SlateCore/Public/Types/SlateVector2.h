@@ -7,6 +7,9 @@
 #include "Math/IntPoint.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/Optional.h"
+#include "Templates/Requires.h"
+
+#include <type_traits>
 
 #include "SlateVector2.generated.h"
 
@@ -26,17 +29,18 @@
 
 
 /**
- * When a module enables UE_REPORT_SLATE_VECTOR_DEPRECATION through PrivateDefines.Add("UE_REPORT_SLATE_VECTOR_DEPRECATION=1"),
- * deprecation mechanisms will be enabled on that module for Slate double/single vector APIs
+ * Deprecation warnings for Slate double/single vector APIs are reported by default.
+ * A module can temporarily opt out through PrivateDefinitions.Add("UE_REPORT_SLATE_VECTOR_DEPRECATION=0"),
+ * but the double-precision interop will be removed in a future release.
  */
 #ifndef UE_REPORT_SLATE_VECTOR_DEPRECATION
-	#define UE_REPORT_SLATE_VECTOR_DEPRECATION 0
+	#define UE_REPORT_SLATE_VECTOR_DEPRECATION 1
 #endif
 
 static_assert(UE_ENABLE_SLATE_VECTOR_DEPRECATION_MECHANISMS || !UE_REPORT_SLATE_VECTOR_DEPRECATION, "UE_REPORT_SLATE_VECTOR_DEPRECATION should never be specified where UE_ENABLE_SLATE_VECTOR_DEPRECATION_MECHANISMS is disabled.");
 
 #ifndef UE_REPORT_SLATE_VECTOR_DEPRECATION_VERSION
-	#define UE_REPORT_SLATE_VECTOR_DEPRECATION_VERSION all
+	#define UE_REPORT_SLATE_VECTOR_DEPRECATION_VERSION 6.0
 #endif
 
 
@@ -165,10 +169,24 @@ struct FDeprecateSlateVector2D : public FVector2f
 	}
 
 	/**
-	 * Deprecated conversion to a double-precision vector for interoperability with legacy code
+	 * Explicit conversion to a double-precision vector, i.e. FVector2d(Value) or static_cast<FVector2d>(Value).
+	 * This is not deprecated: it is how calling code that needs doubles should convert, and it keeps compiling
+	 * unchanged once this type is replaced by FVector2f.
+	 * Compilers that consider conversion functions for direct-initialization (Clang) select this overload
+	 * over the deprecated implicit one below, since a non-template is preferred over a template.
 	 */
+	explicit operator FVector2d() const
+	{
+		return FVector2d(X, Y);
+	}
+
+	/**
+	 * Deprecated implicit conversion to a double-precision vector for interoperability with legacy code.
+	 * A template constrained to FVector2d so that it can coexist with the explicit conversion above.
+	 */
+	template <typename VectorType UE_REQUIRES(std::is_same_v<VectorType, FVector2d>)>
 	UE_SLATE_VECTOR_DEPRECATED_DEFAULT()
-	operator FVector2d() const
+	operator VectorType() const
 	{
 		return FVector2d(X, Y);
 	}
