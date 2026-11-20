@@ -164,13 +164,33 @@ namespace UE::Renderer::ColorScopes::ViewModes
 				}
 				const bool bVectorScope = DrawScope(GetResponse(Renderer, ScopeRequests.VectorScope), Layout.VectorScope);
 				const bool bHistogram = DrawScope(GetResponse(Renderer, ScopeRequests.Histogram), Layout.Histogram);
-				if (!ParadeScale && !bVectorScope && !bHistogram)
+
+				TArray<FString, TInlineAllocator<3>> Failures;
+				for (const TSharedPtr<const Requests::FRequest>& Request : { ScopeRequests.Parade, ScopeRequests.VectorScope, ScopeRequests.Histogram })
+				{
+					FString Failure = GetResponseFailure(Renderer, Request);
+					if (!Failure.IsEmpty())
+					{
+						Failures.Add(MoveTemp(Failure));
+					}
+				}
+
+				if (!ParadeScale && !bVectorScope && !bHistogram && Failures.IsEmpty())
 				{
 					return;
 				}
 
-				AddDrawViewCanvasPass(GraphBuilder, RDG_EVENT_NAME("Scales"), View, Output, [Layout, ParadeScale, bVectorScope, bHistogram](FCanvas& Canvas)
+				AddDrawViewCanvasPass(GraphBuilder, RDG_EVENT_NAME("Scales"), View, Output, [Layout, ParadeScale, bVectorScope, bHistogram, Failures](FCanvas& Canvas)
 				{
+					// In the top left corner, which the scopes leave free.
+					UFont* Font = GEngine->GetSmallFont();
+					float Y = 10.0f;
+					for (const FString& Failure : Failures)
+					{
+						Canvas.DrawShadowedString(10.0f, Y, *Failure, Font, FLinearColor(1.0f, 0.3f, 0.3f));
+						Y += Font->GetMaxCharHeight();
+					}
+
 					if (ParadeScale)
 					{
 						DrawParadeScale(Canvas, Layout.Parade, *ParadeScale);

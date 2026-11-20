@@ -16,6 +16,14 @@ class UCurveFloat;
 struct FPostProcessSettings;
 enum EAutoExposureMethod : int;
 
+/** See r.EyeAdaptation.VisualizeDebugType and EYE_ADAPTATION_VISUALIZE_DEBUG_TYPE_* */
+enum class EEyeAdaptationVisualizeDebugType : int32
+{
+	SceneColor = 0,
+	Histogram = 1,
+	Luminance = 2,
+};
+
 namespace AutoExposurePermutation
 {
 	class FUsePrecalculatedLuminanceDim : SHADER_PERMUTATION_BOOL("USE_PRECALCULATED_LUMINANCE");

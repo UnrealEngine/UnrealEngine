@@ -3,12 +3,21 @@
 #include "Common.ush"
 #include "ScreenPass.ush"
 #include "DisplayEncoding.ush"
+#include "EyeAdaptationCommon.ush"
+#include "ACES/ACESTonescale.ush"
 
-// Display-referred color to composite over, texel for texel with the output's view rect: SvPosition + BackgroundOffset. Without a
-// background, the foreground is composited over opaque black.
+// DISPLAY_COMPOSITE_FLAG_*: EDisplayCompositeFlags, and the flags FDisplayCompositePS derives above them.
+uint Flags;
+
+bool HasFlag(uint Flag)
+{
+	return (Flags & Flag) != 0;
+}
+
+// Display-referred color to composite over, texel for texel with the output's view rect: SvPosition + BackgroundOffset. Without
+// DISPLAY_COMPOSITE_FLAG_HAS_BACKGROUND, the foreground is composited over opaque black.
 Texture2D BackgroundTexture;
 int2 BackgroundOffset;
-uint bHasBackground;
 
 // See EDisplayCompositeFlags.
 Texture2D ForegroundTexture;
@@ -19,15 +28,11 @@ float2 ForegroundMin;
 float2 ForegroundMax;
 float2 ForegroundExtentInverse;
 
-uint bStraightAlpha;
-uint bOpaque;
-uint bSRGB;
-uint bMonochrome;
-uint bDisplayGamma;
-uint bOutputDevice;
+// Of a scene-referred foreground: the exposure applied this frame is EyeAdaptationBuffer[0].x, and the tone scale's peak is in nits of 100 nit white.
+float OneOverPreExposure;
+float SceneReferredPeakLuminance;
 
-// Without alpha propagation, the background's alpha is passed through. OpaqueAlpha is the alpha of full coverage.
-uint bProcessAlpha;
+// Without DISPLAY_COMPOSITE_FLAG_PROCESS_ALPHA, the background's alpha is passed through. OpaqueAlpha is the alpha of full coverage.
 float OpaqueAlpha;
 
 float4 sRGBToLinear4(float4 Color)
@@ -51,26 +56,26 @@ float4 SampleForeground(float2 SvPosition)
 	float4 Red = ForegroundTexture.GatherRed(ForegroundSampler, GatherUV);
 	float4 Green = Red;
 	float4 Blue = Red;
-	if (!bMonochrome)
+	if (!HasFlag(DISPLAY_COMPOSITE_FLAG_MONOCHROME))
 	{
 		Green = ForegroundTexture.GatherGreen(ForegroundSampler, GatherUV);
 		Blue = ForegroundTexture.GatherBlue(ForegroundSampler, GatherUV);
 	}
 	float4 Alpha = 1.0;
 
-	if (bSRGB)
+	if (HasFlag(DISPLAY_COMPOSITE_FLAG_SRGB))
 	{
 		Red = sRGBToLinear4(saturate(Red));
 		Green = sRGBToLinear4(saturate(Green));
 		Blue = sRGBToLinear4(saturate(Blue));
 	}
-	else if (bDisplayGamma)
+	else if (HasFlag(DISPLAY_COMPOSITE_FLAG_DISPLAY_GAMMA))
 	{
 		Red = pow(max(Red, 0.0), rcp(InverseGamma.x));
 		Green = pow(max(Green, 0.0), rcp(InverseGamma.x));
 		Blue = pow(max(Blue, 0.0), rcp(InverseGamma.x));
 	}
-	else if (bOutputDevice)
+	else if (HasFlag(DISPLAY_COMPOSITE_FLAG_OUTPUT_DEVICE))
 	{
 		UNROLL
 		for (int Texel = 0; Texel < 4; Texel++)
@@ -82,10 +87,10 @@ float4 SampleForeground(float2 SvPosition)
 		}
 	}
 
-	if (!bOpaque)
+	if (!HasFlag(DISPLAY_COMPOSITE_FLAG_OPAQUE))
 	{
 		Alpha = ForegroundTexture.GatherAlpha(ForegroundSampler, GatherUV);
-		if (bStraightAlpha)
+		if (HasFlag(DISPLAY_COMPOSITE_FLAG_STRAIGHT_ALPHA))
 		{
 			Red *= Alpha;
 			Green *= Alpha;
@@ -101,17 +106,43 @@ float4 SampleForeground(float2 SvPosition)
 	return float4(dot(Red, Weights), dot(Green, Weights), dot(Blue, Weights), dot(Alpha, Weights));
 }
 
+/** Exposes pre-exposed scene-referred color, and maps it to display-referred linear color with a fixed neutral tone scale. */
+float3 ToneMapSceneReferred(float3 PreExposedColor)
+{
+	// Clamped to keep infinite input finite.
+	const float3 Color = min(max(PreExposedColor, 0.0), 65504.0) * (EyeAdaptationLookupBuffer(EyeAdaptationBuffer).x * OneOverPreExposure);
+
+	// Hue preserving, like the Filmic HDR remap of PostProcessCombineLUTsInner.usf: a common scale from the tone scale of a norm, between
+	// max RGB (which whitens) and luminance (which dulls).
+	const float Level = lerp(max3(Color.r, Color.g, Color.b), dot(Color, float3(0.2126, 0.7152, 0.0722)), 2.0 / 3.0);
+	if (Level <= 0.0)
+	{
+		return 0.0;
+	}
+
+	const TSParams Params = init_TSParams(SceneReferredPeakLuminance);
+	const float3 ToneMapped = Color * (tonescale_fwd(Level, Params) / (Params.n_r * Level));
+
+	// Channels above the norm can still exceed the peak.
+	const float Peak = Params.n / Params.n_r;
+	return ToneMapped * min(1.0, Peak / max3(ToneMapped.r, ToneMapped.g, ToneMapped.b));
+}
+
 void MainPS(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
 {
-	const float4 Background = bHasBackground ? BackgroundTexture.Load(int3(int2(SvPosition.xy) + BackgroundOffset, 0)) : float4(0.0, 0.0, 0.0, OpaqueAlpha);
-	const float4 Foreground = SampleForeground(SvPosition.xy);
+	const float4 Background = HasFlag(DISPLAY_COMPOSITE_FLAG_HAS_BACKGROUND) ? BackgroundTexture.Load(int3(int2(SvPosition.xy) + BackgroundOffset, 0)) : float4(0.0, 0.0, 0.0, OpaqueAlpha);
+	float4 Foreground = SampleForeground(SvPosition.xy);
+	if (HasFlag(DISPLAY_COMPOSITE_FLAG_SCENE_REFERRED))
+	{
+		Foreground.rgb = ToneMapSceneReferred(Foreground.rgb);
+	}
 
 	OutColor.rgb = Background.rgb;
 	if (any(Foreground != 0))
 	{
 		// Output device values decode to the output device's linear color already.
-		const float3 ForegroundDisplayLinear = bOutputDevice ? Foreground.rgb : LinearRec709ToDisplayLinear(Foreground.rgb);
+		const float3 ForegroundDisplayLinear = HasFlag(DISPLAY_COMPOSITE_FLAG_OUTPUT_DEVICE) ? Foreground.rgb : LinearRec709ToDisplayLinear(Foreground.rgb);
 		OutColor.rgb = EncodeDisplayColor(DecodeDisplayColor(Background.rgb) * (1 - Foreground.a) + ForegroundDisplayLinear);
 	}
-	OutColor.a = bProcessAlpha ? lerp(Background.a, OpaqueAlpha, Foreground.a) : Background.a;
+	OutColor.a = HasFlag(DISPLAY_COMPOSITE_FLAG_PROCESS_ALPHA) ? lerp(Background.a, OpaqueAlpha, Foreground.a) : Background.a;
 }

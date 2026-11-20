@@ -37,6 +37,17 @@ struct FSceneColorResponseData
 	EDisplayColorEncoding Encoding = EDisplayColorEncoding::OutputDevice;
 };
 
+/** FResponse::Data of PostProcess.SceneColorBeforeTonemap. */
+USTRUCT()
+struct FSceneColorBeforeTonemapResponseData
+{
+	GENERATED_BODY()
+
+	/** The scale applied to the color: divide by it for luminance. */
+	UPROPERTY()
+	float PreExposure = 1.0f;
+};
+
 namespace UE::Renderer::PostProcess::Endpoints
 {
 	/**
@@ -44,6 +55,9 @@ namespace UE::Renderer::PostProcess::Endpoints
 	 * chain at that point. Output: Color. Data: FSceneColorResponseData.
 	 */
 	inline const FLazyName SceneColor(TEXT("PostProcess.SceneColor"));
+
+	/** Output: Color. Data: FSceneColorBeforeTonemapResponseData. */
+	inline const FLazyName SceneColorBeforeTonemap(TEXT("PostProcess.SceneColorBeforeTonemap"));
 
 	/**
 	 * Selection outlines, editor and debug primitives, before they're composited onto scene color: linear premultiplied color

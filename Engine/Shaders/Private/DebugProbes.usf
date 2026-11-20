@@ -266,7 +266,7 @@ void MainPS(
 
 	const float DeviceZ = 0.999999f;
 
-	// IlluminanceMeter variables must match the one in PostProcessVisualizeHDR.usf
+	// IlluminanceMeter variables must match the ones in PostProcessVisualizeHDR.usf and IlluminanceMeterOffsetY in HDRVisualization.cpp
 	const float  IlluminanceMeterSize = 20 * View.ResolutionFractionAndInv.x;
 	const float  IlluminanceMeterHalfSize = IlluminanceMeterSize / 2;
 	const float2 IlluminanceMeterPixelCenter = View.ViewRectMin.xy + View.ViewSizeAndInvSize.xy * 0.5f - float2(0, 100) * View.ResolutionFractionAndInv.x;

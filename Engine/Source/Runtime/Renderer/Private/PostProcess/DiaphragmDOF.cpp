@@ -9,7 +9,6 @@
 #include "SceneUtils.h"
 #include "PostProcess/SceneRenderTargets.h"
 #include "PostProcess/SceneFilterRendering.h"
-#include "PostProcess/PostProcessBokehDOF.h"
 #include "SceneRenderTargetParameters.h"
 #include "PostProcess/PostProcessing.h"
 #include "DeferredShadingRenderer.h"

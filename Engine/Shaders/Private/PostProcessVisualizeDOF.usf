@@ -1,43 +1,52 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Common.ush"
-#include "ScreenPass.ush"
 #include "DepthOfFieldCommon.ush"
-
-Texture2D ColorTexture;
-SamplerState ColorSampler;
+#include "DisplayEncoding.ush"
 
 Texture2D DepthTexture;
-SamplerState DepthSampler;
+int2 ViewRectMin;
 
-FScreenTransform SvPositionToColorUV;
-FScreenTransform SvPositionToDepthUV;
+// DepthOfField.Focus: how far out of focus each pixel is, in front of (R) and behind (G) the focal distance.
+void FocusPS(
+	float4 SvPosition : SV_POSITION,
+	out float2 OutFocus : SV_Target0)
+{
+	const float SceneDeviceZ = DepthTexture.Load(int3(int2(SvPosition.xy) + ViewRectMin, 0)).r;
+	const float SceneDepth = ConvertFromDeviceZ(SceneDeviceZ);
 
+	OutFocus.x = CalcUnfocusedPercentCustomBound(SceneDepth, 1, 0);
+	OutFocus.y = CalcUnfocusedPercentCustomBound(SceneDepth, 0, 1);
+}
+
+Texture2D FocusTexture;
+// Scene color, in DisplayColorEncoding. The output is in the same encoding.
+Texture2D ColorTexture;
+SamplerState PointSampler;
+
+// Output pixel position to view UV in xy scale, zw bias; view UV to each texture's UV.
+float4 OutputToViewUV;
+float4 FocusUVScaleBias;
+float4 ColorUVScaleBias;
+
+// sRGB encoded.
 float4 NearColor;
 float4 FarColor;
 
-// render in fullres to visualize the half res DOF input from the setup pass
 void VisualizeDOFPS(
-	in noperspective float4 UVAndScreenPos : TEXCOORD0,
 	float4 SvPosition : SV_POSITION,
 	out float4 OutColor : SV_Target0)
 {
-	OutColor = 0;
+	const float2 ViewUV = SvPosition.xy * OutputToViewUV.xy + OutputToViewUV.zw;
+	const float2 Focus = FocusTexture.SampleLevel(PointSampler, ViewUV * FocusUVScaleBias.xy + FocusUVScaleBias.zw, 0).rg;
+	const half3 SceneColor = ColorTexture.SampleLevel(PointSampler, ViewUV * ColorUVScaleBias.xy + ColorUVScaleBias.zw, 0).rgb;
 
-	float SceneDeviceZ = DepthTexture.SampleLevel(DepthSampler, ApplyScreenTransform(SvPosition.xy, SvPositionToDepthUV), 0).r;
-	half3 SceneColor = Texture2DSample(ColorTexture, ColorSampler, ApplyScreenTransform(SvPosition.xy, SvPositionToColorUV)).rgb;
+	float3 FocusColor = 0;
+	FocusColor = lerp(FocusColor, NearColor.rgb, Focus.x);
+	FocusColor = lerp(FocusColor, FarColor.rgb, Focus.y);
+	const float3 EncodedFocusColor = EncodeDisplayColor(LinearRec709ToDisplayLinear(sRGBToLinear(saturate(FocusColor))));
 
-	float SceneDepth = ConvertFromDeviceZ(SceneDeviceZ);
-
-	// 0..1
-	half Near = CalcUnfocusedPercentCustomBound(SceneDepth, 1, 0);
-	// 0..1
-	half Far = CalcUnfocusedPercentCustomBound(SceneDepth, 0, 1);
-
-	OutColor = 0;
-	OutColor.rgb = lerp(OutColor.rgb, NearColor.rgb, Near);
-	OutColor.rgb = lerp(OutColor.rgb, FarColor.rgb, Far);
-
-	// blend in a bit of the scene color to make navigation easier
-	OutColor.rgb = lerp(saturate(OutColor.rgb), Luminance(SceneColor), 0.1f);
+	// Blend in a bit of the scene's luminance to make navigation easier. Both are blended encoded, so the scene stays faint.
+	const float3 EncodedSceneLuminance = EncodeDisplayColor(Luminance(DecodeDisplayColor(SceneColor)).xxx);
+	OutColor = float4(lerp(EncodedFocusColor, EncodedSceneLuminance, 0.1f), 1);
 }

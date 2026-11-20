@@ -52,6 +52,14 @@ enum class EDisplayCompositeFlags : uint8
 	 * redrawn scaled. Decoded after mip selection, like DisplayGamma.
 	 */
 	OutputDevice = 1 << 5,
+
+	/**
+	 * Color is scene-referred linear (Rec.709 primaries) multiplied by the PreExposure passed with it, e.g. lighting, as the scene-referred
+	 * endpoints report it. It's shown with the exposure the view's tonemapper applied this frame and a fixed neutral tone scale: the ACES 2.0
+	 * tone scale for the output's peak luminance, applied to a hue preserving norm of the color. The view's color grading, tone curve and
+	 * other artistic settings don't apply, so the visualization doesn't depend on them. Applied after filtering.
+	 */
+	SceneReferred = 1 << 6,
 };
 ENUM_CLASS_FLAGS(EDisplayCompositeFlags);
 
@@ -61,7 +69,7 @@ ENUM_CLASS_FLAGS(EDisplayCompositeFlags);
  * the same size as Output's and maps to it texel for texel; without a background, the foreground is composited over opaque black. Output
  * isn't read, so it can be a back buffer that can be neither sampled nor copied from. Foreground.ViewRect is stretched over
  * ForegroundDestRect, in texels of Output's texture, or over Output.ViewRect when it's empty, filtered from the foreground's mips when it's
- * minified, from those its view rect is aligned to. Only Output.ViewRect is drawn.
+ * minified, from those its view rect is aligned to. Only Output.ViewRect is drawn. PreExposure is that of a SceneReferred foreground.
  */
 void AddDisplayCompositePass(
 	FRDGBuilder& GraphBuilder,
@@ -71,4 +79,5 @@ void AddDisplayCompositePass(
 	EDisplayColorEncoding OutputEncoding,
 	EDisplayCompositeFlags Flags = EDisplayCompositeFlags::None,
 	const FIntRect& ForegroundDestRect = FIntRect(),
-	const FScreenPassTexture& Background = FScreenPassTexture());
+	const FScreenPassTexture& Background = FScreenPassTexture(),
+	float PreExposure = 1.0f);

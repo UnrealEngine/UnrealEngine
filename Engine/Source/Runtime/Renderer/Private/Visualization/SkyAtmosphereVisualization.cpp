@@ -172,16 +172,16 @@ namespace UE::Renderer::SkyAtmosphere::ViewModes
 				const FViewInfo& View = Renderer.Views[ViewIndex];
 				const FChartLayout Layout(Output.ViewRect.Size(), ChartRequests.SunElevationPreviewCount);
 
-				// The charts are linear, the sky charts pre-exposed like scene color: the display transform maps 1 to SDR reference white.
-				auto DrawChart = [&](const FScreenPassTexture& Chart, const FIntRect& Rect)
+				// The extinction chart's colors are display-referred linear; the sky charts are scene-referred luminance, exposed and tone mapped.
+				auto DrawChart = [&](const FScreenPassTexture& Chart, const FIntRect& Rect, EDisplayCompositeFlags Flags = EDisplayCompositeFlags::Opaque)
 				{
 					if (Chart.IsValid() && Rect.Area() > 0)
 					{
-						AddClippedDisplayCompositePass(GraphBuilder, View, Chart, Rect + Output.ViewRect.Min, Output, OutputEncoding, EDisplayCompositeFlags::Opaque);
+						AddClippedDisplayCompositePass(GraphBuilder, View, Chart, Rect + Output.ViewRect.Min, Output, OutputEncoding, Flags, Data->PreExposure);
 					}
 				};
-				DrawChart(Hemisphere, Layout.Hemisphere);
-				DrawChart(SunElevation, Layout.SunElevation);
+				DrawChart(Hemisphere, Layout.Hemisphere, EDisplayCompositeFlags::Opaque | EDisplayCompositeFlags::SceneReferred);
+				DrawChart(SunElevation, Layout.SunElevation, EDisplayCompositeFlags::Opaque | EDisplayCompositeFlags::SceneReferred);
 				// The atmosphere and the ground band of the extinction chart scale separately, keeping the ground level at its label.
 				if (Extinction.IsValid())
 				{

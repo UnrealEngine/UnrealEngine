@@ -15,8 +15,18 @@ StructuredBuffer<float4> EyeAdaptationBuffer;
 Texture2D SceneColorTexture;
 SamplerState SceneColorSampler;
 
+// Covers the whole view, while SceneColorTexture shows the view as presented.
 Texture2D HDRSceneColorTexture;
 SamplerState HDRSceneColorSampler;
+FScreenTransform ColorUVToHDRSceneColorUV;
+// Bounds of the view in HDRSceneColorTexture: xy min, zw max.
+float4 HDRSceneColorUVBounds;
+
+// The illuminance meter's patch, stamped by DebugProbes.usf: its center in HDRSceneColorTexture. And the meter's center in output pixels, above the luminance meter.
+float2 IlluminanceMeterHDRSceneColorUV;
+// HDRSceneColorTexture UV per pixel of the stamp.
+float2 IlluminanceMeterHDRSceneColorUVPerPixel;
+int2 IlluminanceMeterCenter;
 
 FScreenTransform ColorUVToLuminanceUV;
 Texture2D LuminanceTexture;
@@ -49,6 +59,13 @@ float ComputeHistogramSumForVis()
 
 SCREEN_PASS_TEXTURE_VIEWPORT(Input)
 SCREEN_PASS_TEXTURE_VIEWPORT(Output)
+
+// Scene luminance, without pre-exposure.
+float3 SampleHDRSceneColor(float2 HDRSceneColorUV)
+{
+	HDRSceneColorUV = clamp(HDRSceneColorUV, HDRSceneColorUVBounds.xy, HDRSceneColorUVBounds.zw);
+	return Texture2DSampleLevel(HDRSceneColorTexture, HDRSceneColorSampler, HDRSceneColorUV, 0).rgb * View.OneOverPreExposure;
+}
 
 float IlluminanceMeterEnabled;
 float UsingIlluminance;
@@ -244,14 +261,13 @@ void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, FStereoPSInput Ster
 				for (float OffsetY = -MeterSize; OffsetY <= MeterSize; OffsetY++)
 				{
 					float2 UV = UVViewportCenter + float2(OffsetX, OffsetY) * Input_ExtentInverse;
-					HDRSceneColorAvg  += Texture2DSample(HDRSceneColorTexture, HDRSceneColorSampler, UV).rgb;
+					HDRSceneColorAvg  += SampleHDRSceneColor(ApplyScreenTransform(UV, ColorUVToHDRSceneColorUV));
 					SceneColorAvg += Texture2DSample(SceneColorTexture, SceneColorSampler, UV).rgb;
 					SampleCount++;
 				}
 			}
 			HDRSceneColorAvg  = HDRSceneColorAvg / SampleCount;
 			SceneColorAvg = SceneColorAvg / SampleCount;
-			HDRSceneColorAvg *= View.OneOverPreExposure;
 
 			if (PixelDx < MeterSize && PixelDy < MeterSize)
 			{
@@ -314,11 +330,9 @@ void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, FStereoPSInput Ster
 	{
 		OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
 
-		// IlluminanceMeter variables must match the one in DebugProbes.usf
+		// Must match the stamp's size in DebugProbes.usf.
 		const float  IlluminanceMeterSize = 20;
 		const float  IlluminanceMeterHalfSize = IlluminanceMeterSize / 2;
-		const float2 IlluminanceMeterCenter = OutputViewportCenter - uint2(0, 100);
-		const float2 IlluminanceMeterCenterUV = IlluminanceMeterCenter * Input_ExtentInverse;
 
 		const float PixelDx = PixelPos.x - IlluminanceMeterCenter.x;
 		const float PixelDy = PixelPos.y - IlluminanceMeterCenter.y;
@@ -333,13 +347,11 @@ void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, FStereoPSInput Ster
 			{
 				for (float OffsetY = (-IlluminanceMeterHalfSize + 2); OffsetY < (IlluminanceMeterHalfSize-2); OffsetY++)
 				{
-					float2 UV = IlluminanceMeterCenterUV + float2(OffsetX, OffsetY) * Input_ExtentInverse;
-					HDRSceneColorAvg += Texture2DSampleLevel(HDRSceneColorTexture, HDRSceneColorSampler, UV, 0).rgb;
+					HDRSceneColorAvg += SampleHDRSceneColor(IlluminanceMeterHDRSceneColorUV + float2(OffsetX, OffsetY) * IlluminanceMeterHDRSceneColorUVPerPixel);
 					SampleCount++;
 				}
 			}
 			HDRSceneColorAvg = HDRSceneColorAvg / SampleCount;
-			HDRSceneColorAvg *= View.OneOverPreExposure;
 
 			OutColor = Texture2DSample(SceneColorTexture, SceneColorSampler, UV); // Influenced area default scene color
 			const int IlluminanceMeterHalfSizeInt = int(IlluminanceMeterHalfSize);
@@ -421,16 +433,11 @@ void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, FStereoPSInput Ster
 		}
 	}
 
-	if (EyeAdaptation_VisualizeDebugType == 0)
+	// The debug types replace the color, but keep its alpha.
+	OutColor = Texture2DSample(SceneColorTexture, SceneColorSampler, UV);
+	if (EyeAdaptation_VisualizeDebugType == EYE_ADAPTATION_VISUALIZE_DEBUG_TYPE_HISTOGRAM)
 	{
-		OutColor = Texture2DSample(SceneColorTexture, SceneColorSampler, UV);
-	}
-	else if (EyeAdaptation_VisualizeDebugType == 1)
-	{
-		float4 SceneColor = Texture2DSample(HDRSceneColorTexture, HDRSceneColorSampler, UV);
-		SceneColor.xyz *= View.OneOverPreExposure;
-
-		float Percentile = ComputePlaceInHistogram(SceneColor.xyz);
+		float Percentile = ComputePlaceInHistogram(SampleHDRSceneColor(ApplyScreenTransform(UV, ColorUVToHDRSceneColorUV)));
 
 		OutColor.rgb = Percentile;
 		if (Percentile < EyeAdaptation_ExposureLowPercent)
@@ -442,7 +449,7 @@ void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, FStereoPSInput Ster
 			OutColor.rgb = float3(0,0,.5);
 		}
 	}
-	else if (EyeAdaptation_VisualizeDebugType == 2)
+	else if (EyeAdaptation_VisualizeDebugType == EYE_ADAPTATION_VISUALIZE_DEBUG_TYPE_LUMINANCE)
 	{
 		float Luminance;
 
@@ -455,15 +462,12 @@ void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, FStereoPSInput Ster
 		}
 		else
 		{
-			float4 SceneColor = Texture2DSample(HDRSceneColorTexture, HDRSceneColorSampler, UV);
-			SceneColor.xyz *= View.OneOverPreExposure;
-
-			Luminance = CalculateEyeAdaptationLuminance(SceneColor.xyz);
+			Luminance = CalculateEyeAdaptationLuminance(SampleHDRSceneColor(ApplyScreenTransform(UV, ColorUVToHDRSceneColorUV)));
 		}
 
 		OutColor.rgb = Luminance * LuminanceScale;
 	}
-	else // should never happen?
+	else if (EyeAdaptation_VisualizeDebugType != EYE_ADAPTATION_VISUALIZE_DEBUG_TYPE_SCENE_COLOR) // should never happen?
 	{
 		OutColor.rgb = float3(0,0,0);
 	}

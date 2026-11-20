@@ -54,7 +54,6 @@
 #include "PostProcess/PostProcessAA.h"
 #include "PostProcess/PostProcessAuthoringOverlay.h"
 #include "PostProcess/PostProcessBloomSetup.h"
-#include "PostProcess/PostProcessBokehDOF.h"
 #include "PostProcess/PostProcessCombineLUTs.h"
 #include "PostProcess/PostProcessDeviceEncodingOnly.h"
 #include "PostProcess/PostProcessDOF.h"
@@ -80,7 +79,6 @@
 #include "PostProcess/PostProcessUpscale.h"
 #include "PostProcess/PostProcessVisualizeBuffer.h"
 #include "PostProcess/PostProcessVisualizeComplexity.h"
-#include "PostProcess/PostProcessVisualizeHDR.h"
 #include "PostProcess/PostProcessVisualizeLevelInstance.h"
 #include "PostProcess/PostProcessVisualizeLocalExposure.h"
 #include "PostProcess/PostProcessVisualizeNanite.h"
@@ -131,6 +129,7 @@
 #include "UnrealClient.h"
 #include "UnrealEngine.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
+#include "Visualization/HDRVisualization.h"
 #include "Visualization/RenderTargetViewModeCompositor.h"
 #include "Visualization/VisualizeTexture.h"
 #include "SceneViewState.h"
@@ -356,6 +355,50 @@ static void RespondToSceneColorRequest(FRDGBuilder& GraphBuilder, const FViewInf
 }
 
 /**
+ * Answers requests for PostProcess.SceneColorBeforeTonemap. Called right before the tonemapper, which, when replaced by a material, can
+ * reuse and overwrite its input. The requests fail when scene color is still Metal's encoded MSAA scene color.
+ */
+static void RespondToSceneColorBeforeTonemapRequest(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTextureSlice& SceneColor, bool bIsMetalMSAAHDREncoded)
+{
+	using namespace UE::Renderer::Requests;
+	static const FText Description = INVTEXT(
+		"Scene-referred linear color right before tonemapping, in the working color space, at the view's resolution after temporal\n"
+		"upscaling. Pre-exposed: divide by Data.PreExposure for luminance.");
+
+	FBroker& Broker = FBroker::Get(View);
+	const TConstArrayView<const FRequest*> Requests = Broker.Offer(View, {
+		.EndpointName = UE::Renderer::PostProcess::Endpoints::SceneColorBeforeTonemap,
+		.PrimaryOutput = TEXT("Color"),
+		.Description = Description });
+	if (Requests.IsEmpty())
+	{
+		return;
+	}
+
+	if (bIsMetalMSAAHDREncoded)
+	{
+		for (const FRequest* Request : Requests)
+		{
+			Broker.Fail(*Request, EResultCode::Unavailable, NSLOCTEXT("Renderer", "SceneColorBeforeTonemapEncoded", "Scene color is multisampled and still encoded."));
+		}
+		return;
+	}
+
+	FSceneColorBeforeTonemapResponseData Data;
+	Data.PreExposure = View.PreExposure;
+
+	// Every request gets the same texture: the broker crops and scales it into each request's output.
+	const FScreenPassTexture SceneColorBeforeTonemap = FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColor);
+	for (const FRequest* Request : Requests)
+	{
+		FResponseBuilder Response;
+		Response.Textures.Add({ .Name = TEXT("Color"), .Texture = SceneColorBeforeTonemap });
+		Response.Data = FInstancedStruct::Make(Data);
+		Broker.Respond(GraphBuilder, *Request, MoveTemp(Response));
+	}
+}
+
+/**
  * Whether endpoints are requested that read scene color right before the authoring overlay. Scene color mustn't be the view family's
  * output then, which can be a back buffer that can't be sampled or copied from: the chain draws into its own texture and copies it out.
  */
@@ -365,13 +408,14 @@ static bool HasSceneColorEndpointRequests(const FViewInfo& View)
 }
 
 /**
- * Answers the endpoints that read scene color right before the authoring overlay. The local exposure and motion vectors endpoints also need
- * intermediates of the chain; chains that don't provide them don't offer those endpoints. Then copies scene color into the view family's
+ * Answers the endpoints that read scene color right before the authoring overlay. The local exposure, motion vectors and eye adaptation
+ * endpoints also need intermediates of the chain; chains that don't provide them don't offer those endpoints. Then copies scene color into the view family's
  * output when the scene color endpoints were the last pass, see HasSceneColorEndpointRequests.
  */
 template<typename TPassSequence, typename EPassType>
 static void AddSceneColorEndpointsPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, TPassSequence& PassSequence, EPassType Pass, FScreenPassTexture& SceneColor,
-	EDisplayColorEncoding SceneColorEncoding, const FVisualizeLocalExposureInputs* LocalExposureInputs = nullptr, const FVisualizeMotionVectorsInputs* MotionVectorsInputs = nullptr)
+	EDisplayColorEncoding SceneColorEncoding, const UE::Renderer::EyeAdaptation::FEndpointInputs& EyeAdaptationInputs,
+	const FVisualizeLocalExposureInputs* LocalExposureInputs = nullptr, const FVisualizeMotionVectorsInputs* MotionVectorsInputs = nullptr)
 {
 	RespondToSceneColorRequest(GraphBuilder, View, SceneColor, SceneColorEncoding);
 	if (LocalExposureInputs)
@@ -383,6 +427,7 @@ static void AddSceneColorEndpointsPass(FRDGBuilder& GraphBuilder, const FViewInf
 		UE::Renderer::MotionVectors::RespondToEndpointRequests(GraphBuilder, View, *MotionVectorsInputs, SceneColorEncoding);
 	}
 	UE::Renderer::ColorScopes::RespondToEndpointRequests(GraphBuilder, View, SceneColor);
+	UE::Renderer::EyeAdaptation::RespondToEndpointRequests(GraphBuilder, View, EyeAdaptationInputs);
 
 	FScreenPassRenderTarget OverrideOutput;
 	if (PassSequence.IsEnabled(Pass) && PassSequence.AcceptOverrideIfLastPass(Pass, OverrideOutput))
@@ -571,8 +616,8 @@ void AddPostProcessingPasses(
 
 	FLocalExposureParameters LocalExposureParameters;
 
-	// Histogram defaults to black because the histogram eye adaptation pass is used for the manual metering mode.
-	FRDGTextureRef HistogramTexture = BlackDummy.Texture;
+	// Computed when auto exposure or the eye adaptation endpoint needs it.
+	FRDGTextureRef HistogramTexture = nullptr;
 
 	FRDGTextureRef LocalExposureBilateralGridTexture = nullptr;
 	FRDGTextureRef LocalExposureBlurredLogLumTexture = BlackDummy.Texture;
@@ -624,7 +669,6 @@ void AddPostProcessingPasses(
 		VisualizeLumenSceneOverview,
 		VisualizeMegaLightsOverview,
 		VisualizeLumenPTOverview,
-		VisualizeHDR,
 		VisualizeTemporalUpscaler,
 		HMDDistortion,
 		HighResolutionScreenshotMask,
@@ -679,7 +723,6 @@ void AddPostProcessingPasses(
 		TEXT("VisualizeLumenSceneOverview"),
 		TEXT("VisualizeMegaLightsOverview"),
 		TEXT("VisualizeLumenPTOverview"),
-		TEXT("VisualizeHDR"),
 		TEXT("VisualizeTemporalUpscaler"),
 		TEXT("HMDDistortion"),
 		TEXT("HighResolutionScreenshotMask"),
@@ -723,7 +766,6 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeLumenSceneOverview, (LumenVisualizeMode == VISUALIZE_MODE_OVERVIEW || LumenVisualizeMode == VISUALIZE_MODE_PERFORMANCE_OVERVIEW) && bPostProcessingEnabled && !EngineShowFlags.PathTracing);
 	PassSequence.SetEnabled(EPass::VisualizeMegaLightsOverview, MegaLights::ShouldAddVisualizePostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries, /*bOverview*/ true));
 	PassSequence.SetEnabled(EPass::VisualizeLumenPTOverview, LumenPT::ShouldAddVisualizePostProcessingPass(View, ViewIndex, LumenPTFrameTemporaries, /*bOverview*/ true));
-	PassSequence.SetEnabled(EPass::VisualizeHDR, bVisualizeHDR);
 	PassSequence.SetEnabled(EPass::VisualizeTemporalUpscaler, EngineShowFlags.VisualizeTemporalUpscaler);
 	PassSequence.SetEnabled(EPass::HMDDistortion, EngineShowFlags.StereoRendering && EngineShowFlags.HMDDistortion);
 	PassSequence.SetEnabled(EPass::HighResolutionScreenshotMask, IsHighResolutionScreenshotMaskEnabled(View));
@@ -812,12 +854,11 @@ void AddPostProcessingPasses(
 		const bool bPrimaryView = IStereoRendering::IsAPrimaryView(View);
 		const bool bHasViewState = View.ViewState != nullptr;
 		const bool bDepthOfFieldEnabled = DiaphragmDOF::IsEnabled(View);
-		const bool bVisualizeDepthOfField = bDepthOfFieldEnabled && EngineShowFlags.VisualizeDOF;
 		const bool bVisualizeMotionBlur = IsVisualizeMotionBlurEnabled(View);
 		const bool bVisualizeTSR = IsVisualizeTSREnabled(View);
 
 		const EAutoExposureMethod AutoExposureMethod = GetAutoExposureMethod(View);
-		const EAntiAliasingMethod AntiAliasingMethod = !bVisualizeDepthOfField ? View.AntiAliasingMethod : AAM_None;
+		const EAntiAliasingMethod AntiAliasingMethod = View.AntiAliasingMethod;
 		const EDownsampleQuality DownsampleQuality = GetDownsampleQuality(CVarDownsampleQuality);
 		const EDownsampleQuality DownsampleChainQuality = GetDownsampleQuality(CVarDownsampleChainQuality);
 		const EPixelFormat DownsampleOverrideFormat = PF_FloatRGB;
@@ -840,11 +881,8 @@ void AddPostProcessingPasses(
 			// Skip for secondary views in a stereo setup.
 			bPrimaryView;
 
-		const bool bHistogramEnabled =
-			// Force the histogram on when we are visualizing HDR.
-			bVisualizeHDR ||
-			// Skip if not using histogram eye adaptation.
-			(bEyeAdaptationEnabled && AutoExposureMethod == EAutoExposureMethod::AEM_Histogram);
+		const bool bHistogramUsedByEyeAdaptation = bEyeAdaptationEnabled && AutoExposureMethod == EAutoExposureMethod::AEM_Histogram;
+		const bool bHistogramEnabled = bHistogramUsedByEyeAdaptation || UE::Renderer::EyeAdaptation::IsEyeAdaptationEndpointRequested(View);
 
 		const bool bLocalExposureAppliedToScene =
 			EngineShowFlags.VisualizeLocalExposure ||
@@ -874,7 +912,8 @@ void AddPostProcessingPasses(
 		PassSequence.SetEnabled(EPass::PostProcessMaterialAfterTonemapping, PostProcessMaterialAfterTonemappingChain.Num() != 0 || bVisualizeGBuffer);
 		PassSequence.SetEnabled(EPass::AfterTonemapMaterialsToHDR, bTonemapEnabled && !PostProcessMaterialAfterTonemappingChain.IsEmpty() && !bVisualizeGBuffer && IsSDRReferredAfterTonemapMaterials(*View.Family));
 		PassSequence.SetEnabled(EPass::SDRSceneToHDR, bTonemapEnabled && IsSDRSceneInHDROutput(*View.Family));
-		PassSequence.SetEnabled(EPass::VisualizeDepthOfField, bVisualizeDepthOfField);
+		// Only the scene view extensions' hook after it: the view mode is drawn by DepthOfField::ViewModes.
+		PassSequence.SetEnabled(EPass::VisualizeDepthOfField, false);
 
 		static_assert(static_cast<int32>(EPass::MotionBlur) == 0);
 		constexpr int32 FirstAfterPass = static_cast<int32>(ISceneViewExtension::EPostProcessingPass::MotionBlur);
@@ -1283,6 +1322,7 @@ void AddPostProcessingPasses(
 			}
 		}
 
+
 		ensure(SceneColorSlice.ViewRect.Size() == PostTAAViewSize);
 
 		// SVE/Post Process Material Chain - SSR Input
@@ -1532,11 +1572,13 @@ void AddPostProcessingPasses(
 		// Add histogram eye adaptation pass even if no histogram exists to support the manual clamping mode.
 		else if (bEyeAdaptationEnabled)
 		{
+			// The manual mode reads the histogram too (e.g. for the average local exposure): it gets black even when the eye adaptation
+			// endpoint computed one, so requesting the endpoint doesn't change the image.
 			EyeAdaptationBuffer = AddHistogramEyeAdaptationPass(
 				GraphBuilder, View,
 				EyeAdaptationParameters,
 				LocalExposureParameters,
-				HistogramTexture,
+				bHistogramUsedByEyeAdaptation ? HistogramTexture : BlackDummy.Texture,
 				bLocalExposureAppliedToScene && View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Bilateral);
 		}
 
@@ -1670,6 +1712,7 @@ void AddPostProcessingPasses(
 		}
 
 		SceneColorBeforeTonemapSlice = SceneColorSlice;
+		RespondToSceneColorBeforeTonemapRequest(GraphBuilder, View, SceneColorBeforeTonemapSlice, false);
 
 		// Work for the next frame (early async compute) can overlap with tone mapping and the rest of post processing.
 		// Mesh passes after tone mapping read skinned vertex data through raw views, so they keep the fork at the graph end.
@@ -1842,16 +1885,6 @@ void AddPostProcessingPasses(
 			SceneColor = LumenPT::AddVisualizePass(GraphBuilder, View, ViewIndex, SceneColor, SceneDepth, OverrideOutput, LumenPTFrameTemporaries);
 		}
 
-		if (PassSequence.IsEnabled(EPass::VisualizeDepthOfField))
-		{
-			FVisualizeDOFInputs PassInputs;
-			PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeDepthOfField, PassInputs.OverrideOutput);
-			PassInputs.SceneColor = SceneColor;
-			PassInputs.SceneDepth = SceneDepth;
-
-			SceneColor = AddVisualizeDOFPass(GraphBuilder, View, PassInputs);
-		}
-
 		SceneColor = AddAfterPass(EPass::VisualizeDepthOfField, SceneColor);
 	}
 	// Minimal PostProcessing - Separate translucency composition and gamma-correction only.
@@ -1904,6 +1937,7 @@ void AddPostProcessingPasses(
 		}
 
 		SceneColorBeforeTonemapSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor);
+		RespondToSceneColorBeforeTonemapRequest(GraphBuilder, View, SceneColorBeforeTonemapSlice, false);
 
 		if (PassSequence.IsEnabled(EPass::Tonemap))
 		{
@@ -2069,7 +2103,13 @@ void AddPostProcessingPasses(
 			MotionVectorsInputs.LensDistortionLUT = View.LensDistortionLUT;
 		}
 
-		AddSceneColorEndpointsPass(GraphBuilder, View, PassSequence, EPass::SceneColorEndpoints, SceneColor, SceneColorEncoding, &LocalExposureInputs, &MotionVectorsInputs);
+		UE::Renderer::EyeAdaptation::FEndpointInputs EyeAdaptationInputs;
+		EyeAdaptationInputs.EyeAdaptationBuffer = EyeAdaptationBuffer;
+		EyeAdaptationInputs.HistogramTexture = HistogramTexture;
+		EyeAdaptationInputs.Illuminance = ExposureIlluminance;
+
+		AddSceneColorEndpointsPass(GraphBuilder, View, PassSequence, EPass::SceneColorEndpoints, SceneColor, SceneColorEncoding, EyeAdaptationInputs,
+			&LocalExposureInputs, &MotionVectorsInputs);
 	}
 
 #if UE_ENABLE_DEBUG_DRAWING
@@ -2122,20 +2162,6 @@ void AddPostProcessingPasses(
 		FScreenPassRenderTarget OverrideOutput;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLumenPTOverview, OverrideOutput);
 		SceneColor = LumenPT::AddVisualizePass(GraphBuilder, View, ViewIndex, SceneColor, SceneDepth, OverrideOutput, LumenPTFrameTemporaries);
-	}
-
-	if (PassSequence.IsEnabled(EPass::VisualizeHDR))
-	{
-		FVisualizeHDRInputs PassInputs;
-		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeHDR, PassInputs.OverrideOutput);
-		PassInputs.SceneColor = SceneColor;
-		PassInputs.SceneColorBeforeTonemap = FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColorBeforeTonemapSlice);
-		PassInputs.Luminance = ExposureIlluminance;
-		PassInputs.HistogramTexture = HistogramTexture;
-		PassInputs.EyeAdaptationBuffer = GetEyeAdaptationBuffer(GraphBuilder, View);
-		PassInputs.EyeAdaptationParameters = &EyeAdaptationParameters;
-
-		SceneColor = AddVisualizeHDRPass(GraphBuilder, View, PassInputs);
 	}
 
 	if (PassSequence.IsEnabled(EPass::VisualizeTemporalUpscaler))
@@ -2562,7 +2588,7 @@ void AddDebugViewPostProcessingPasses(
 
 	// Debug view modes only use the gamma-only tonemapper, if any.
 	UE::Renderer::ViewModes::SetPostProcessingOutput(View, EDisplayColorEncoding::DisplayGamma, PassSequence.IsEnabled(EPass::SecondaryUpscale));
-	AddSceneColorEndpointsPass(GraphBuilder, View, PassSequence, EPass::SceneColorEndpoints, SceneColor, EDisplayColorEncoding::DisplayGamma);
+	AddSceneColorEndpointsPass(GraphBuilder, View, PassSequence, EPass::SceneColorEndpoints, SceneColor, EDisplayColorEncoding::DisplayGamma, {});
 
 #if UE_ENABLE_DEBUG_DRAWING
 	if (PassSequence.IsEnabled(EPass::AuthoringOverlay))
@@ -2745,8 +2771,8 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 	const FEyeAdaptationParameters EyeAdaptationParameters = GetEyeAdaptationParameters(GraphBuilder, View);
 	FRDGBufferRef LastEyeAdaptationBuffer = GetEyeAdaptationBuffer(GraphBuilder, View);
 
-	// Histogram SRV for the VisualizeHDR overlay; populated by the eye-adaptation setup pass.
-	FRDGBufferSRVRef VisualizeHDRHistogramSRV = nullptr;
+	// Histogram for the eye adaptation endpoint; populated by the eye-adaptation setup pass.
+	FRDGBufferRef MobileHistogramBuffer = nullptr;
 
 	FVisualizeBufferContext VisualizeBufferContext{};
 
@@ -2774,7 +2800,6 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		PostProcessMaterialAfterTonemapping,
 		AfterTonemapMaterialsToHDR,
 		SDRSceneToHDR,
-		VisualizeHDR,
 		HighResolutionScreenshotMask,
 		VisualizeGBuffer,
 		ChannelMask,
@@ -2823,7 +2848,6 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		TEXT("FXAA"),
 		TEXT("AfterTonemapMaterialsToHDR"),
 		TEXT("SDRSceneToHDR"),
-		TEXT("VisualizeHDR"),
 		TEXT("HighResolutionScreenshotMask"),
 		TEXT("VisualizeGBuffer"),
 		TEXT("ChannelMask"),
@@ -2877,7 +2901,6 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 	bool bShouldPrimaryUpscale = (View.PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::SpatialUpscale && View.GetSecondaryViewRectSize() != View.ViewRect.Size()) || View.LensDistortionLUT.IsEnabled();
 
 	const bool bVisualizeGBuffer = IsVisualizeGBufferEnabled(View);
-	const bool bVisualizeHDR = View.Family->EngineShowFlags.VisualizeHDR && !View.Family->EngineShowFlags.Wireframe;
 	const bool bOutputInHDR = IsPostProcessingOutputInHDR();
 
 	PassSequence.SetEnabled(EPass::Tonemap, bUseToneMapper);
@@ -3035,8 +3058,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		PassSequence.SetEnabled(EPass::PostProcessMaterialAfterTonemapping, PostProcessMaterialAfterTonemappingChain.Num() != 0);
 		PassSequence.SetEnabled(EPass::AfterTonemapMaterialsToHDR, bUseToneMapper && !PostProcessMaterialAfterTonemappingChain.IsEmpty() && !bVisualizeGBuffer && IsSDRReferredAfterTonemapMaterials(*View.Family));
 		PassSequence.SetEnabled(EPass::SDRSceneToHDR, bUseToneMapper && IsSDRSceneInHDROutput(*View.Family));
-		PassSequence.SetEnabled(EPass::VisualizeHDR, bVisualizeHDR);
-
+	
 		for (const TSharedRef<ISceneViewExtension>& ViewExtension : View.Family->ViewExtensions)
 		{
 			for (int32 SceneViewPassId = 0; SceneViewPassId < FirstAfterPass; SceneViewPassId++)
@@ -3387,8 +3409,8 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 			
 			EyeAdaptationSetupInputs.bUseBasicEyeAdaptation = bUseBasicEyeAdaptation;
 			EyeAdaptationSetupInputs.bUseHistogramEyeAdaptation = bUseHistogramEyeAdaptation;
-			// AEM_Basic doesn't produce a histogram; ask for one when the VisualizeHDR overlay is on.
-			EyeAdaptationSetupInputs.bGenerateHistogramForVisualize = bVisualizeHDR && bUseBasicEyeAdaptation;
+			// AEM_Basic doesn't produce a histogram; ask for one for the eye adaptation endpoint.
+			EyeAdaptationSetupInputs.bGenerateHistogramForVisualize = bUseBasicEyeAdaptation && UE::Renderer::EyeAdaptation::IsEyeAdaptationEndpointRequested(View);
 			EyeAdaptationSetupInputs.BloomSetup_EyeAdaptation = FScreenPassTexture(TryRegisterExternalTexture(GraphBuilder, View.PrevViewInfo.MobileBloomSetup_EyeAdaptation), View.PrevViewInfo.MobileBloomSetup_EyeAdaptationViewSize);
 			if (!EyeAdaptationSetupInputs.BloomSetup_EyeAdaptation.IsValid())
 			{
@@ -3397,8 +3419,10 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 
 			FMobileEyeAdaptationSetupOutputs EyeAdaptationSetupOutputs = AddMobileEyeAdaptationSetupPass(GraphBuilder, View, EyeAdaptationParameters, EyeAdaptationSetupInputs);
 
-			// Buffer for VisualizeHDR.
-			VisualizeHDRHistogramSRV = EyeAdaptationSetupOutputs.VisualizeHDRHistogramSRV;
+			if (EyeAdaptationSetupOutputs.VisualizeHDRHistogramSRV)
+			{
+				MobileHistogramBuffer = EyeAdaptationSetupOutputs.VisualizeHDRHistogramSRV->Desc.Buffer;
+			}
 
 			FMobileEyeAdaptationInputs EyeAdaptationInputs;
 			EyeAdaptationInputs.bUseBasicEyeAdaptation = bUseBasicEyeAdaptation;
@@ -3540,9 +3564,9 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		PassSequence.SetEnabled(EPass::PostProcessMaterialAfterTonemapping, false);
 		PassSequence.SetEnabled(EPass::AfterTonemapMaterialsToHDR, false);
 		PassSequence.SetEnabled(EPass::SDRSceneToHDR, false);
-		PassSequence.SetEnabled(EPass::VisualizeHDR, false);
 		PassSequence.Finalize();
 	}
+
 
 	AddPostProcessMaterialPass(BL_SceneColorBeforeBloom);
 
@@ -3552,6 +3576,9 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 	}
 
 	SceneColorBeforeTonemapSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor);
+
+	// Until a pass decodes it, Metal's MSAA scene color is encoded, not linear.
+	RespondToSceneColorBeforeTonemapRequest(GraphBuilder, View, SceneColorBeforeTonemapSlice, bMetalMSAAHDRDecode);
 	
 	if (PassSequence.IsEnabled(EPass::Tonemap))
 	{
@@ -3702,18 +3729,6 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 			AddVisualizeBufferMaterialPass(GraphBuilder, View, BL_SceneColorAfterTonemapping, PostProcessMaterialInputs, bOutputInHDR, VisualizeBufferContext);
 		}
 
-		if (PassSequence.IsEnabled(EPass::VisualizeHDR))
-		{
-			FVisualizeHDRInputs PassInputs;
-			PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeHDR, PassInputs.OverrideOutput);
-			PassInputs.SceneColor = SceneColor;
-			PassInputs.SceneColorBeforeTonemap = FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColorBeforeTonemapSlice);
-			PassInputs.HistogramBuffer = VisualizeHDRHistogramSRV;
-			PassInputs.EyeAdaptationBuffer = LastEyeAdaptationBuffer;
-			PassInputs.EyeAdaptationParameters = &EyeAdaptationParameters;
-			SceneColor = AddVisualizeHDRPass(GraphBuilder, View, PassInputs);
-		}
-
 	}
 
 	if (PassSequence.IsEnabled(EPass::HighResolutionScreenshotMask))
@@ -3764,7 +3779,10 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 			: EDisplayColorEncoding::DisplayGamma;
 	}
 	UE::Renderer::ViewModes::SetPostProcessingOutput(View, SceneColorEncoding, PassSequence.IsEnabled(EPass::SecondaryUpscale));
-	AddSceneColorEndpointsPass(GraphBuilder, View, PassSequence, EPass::SceneColorEndpoints, SceneColor, SceneColorEncoding);
+	UE::Renderer::EyeAdaptation::FEndpointInputs EyeAdaptationInputs;
+	EyeAdaptationInputs.EyeAdaptationBuffer = LastEyeAdaptationBuffer;
+	EyeAdaptationInputs.HistogramBuffer = MobileHistogramBuffer;
+	AddSceneColorEndpointsPass(GraphBuilder, View, PassSequence, EPass::SceneColorEndpoints, SceneColor, SceneColorEncoding, EyeAdaptationInputs);
 
 #if UE_ENABLE_DEBUG_DRAWING
 	if (PassSequence.IsEnabled(EPass::AuthoringOverlay))

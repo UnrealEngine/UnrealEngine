@@ -52,6 +52,9 @@ namespace UE::Renderer::ViewModes
 	/** The response to a request, or null if there's no request, or it wasn't answered or failed. */
 	const Requests::FPendingResponse* GetResponse(const FSceneRenderer& Renderer, const TSharedPtr<const Requests::FRequest>& Request);
 
+	/** Why GetResponse returns null for a request, prefixed with its endpoint, or empty if there's no request or it was served. */
+	FString GetResponseFailure(const FSceneRenderer& Renderer, const TSharedPtr<const Requests::FRequest>& Request);
+
 	/** The first texture of a response, or an invalid texture. */
 	FScreenPassTexture GetTexture(const Requests::FPendingResponse* Response);
 
@@ -79,6 +82,9 @@ namespace UE::Renderer::ViewModes
 
 	/** The texture output of that name of a response, or an invalid texture. */
 	FScreenPassTexture GetTexture(const Requests::FPendingResponse* Response, FName Output);
+
+	/** The buffer output of that name of a response, or null. */
+	FRDGBufferRef GetBuffer(const Requests::FPendingResponse* Response, FName Output);
 
 	/**
 	 * Tells the view mode compositor about the view's final image: its encoding, and whether the secondary upscale produced it, cropping
@@ -123,12 +129,15 @@ namespace UE::Renderer::ViewModes
 	 */
 	void AddDesaturatePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& Input, const FScreenPassRenderTarget& Output);
 
+	/** The AddDisplayCompositePass flags that decode a foreground holding color in Encoding. */
+	EDisplayCompositeFlags GetDisplayCompositeFlags(EDisplayColorEncoding Encoding);
+
 	/**
 	 * AddDisplayCompositePass of Source stretched over DestRect, clipped to Output's view rect so it can't draw over a neighboring view.
-	 * DestRect is in texels of Output's texture.
+	 * DestRect is in texels of Output's texture. PreExposure is that of a SceneReferred Source.
 	 */
 	void AddClippedDisplayCompositePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& Source, const FIntRect& DestRect,
-		const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding, EDisplayCompositeFlags Flags);
+		const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding, EDisplayCompositeFlags Flags, float PreExposure = 1.0f);
 
 	/**
 	 * Draws Source, display-referred color in SourceEncoding covering the whole view, into Output's view rect, replacing what's there: a copy

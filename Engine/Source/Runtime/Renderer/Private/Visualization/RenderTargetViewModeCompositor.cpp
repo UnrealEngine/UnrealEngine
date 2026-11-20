@@ -6,9 +6,11 @@
 #include "ColorScopesVisualization.h"
 #include "CSMDepthBuffersVisualization.h"
 #include "CSMOverlayVisualization.h"
+#include "DepthOfFieldVisualization.h"
 #include "DistanceFieldVisualization.h"
 #include "GBufferHintsVisualization.h"
 #include "GlobalShader.h"
+#include "HDRVisualization.h"
 #include "IESAtlasVisualization.h"
 #include "IlluminanceMeterVisualization.h"
 #include "LightFunctionAtlasVisualization.h"
@@ -113,6 +115,15 @@ namespace UE::Renderer::ViewModes
 		return Request;
 	}
 
+	namespace
+	{
+		// Limited responses hold the outputs of another request, e.g. a client's crop of the endpoint.
+		bool IsServed(const Requests::FPendingResponse& Response)
+		{
+			return !Requests::IsError(Response.ResultCode) && Response.ResultCode != Requests::EResultCode::Limited;
+		}
+	}
+
 	const Requests::FPendingResponse* GetResponse(const FSceneRenderer& Renderer, const TSharedPtr<const Requests::FRequest>& Request)
 	{
 		if (!Request)
@@ -121,8 +132,34 @@ namespace UE::Renderer::ViewModes
 		}
 
 		const Requests::FPendingResponse* Response = Renderer.RenderBroker->GetPendingResponse(*Request);
-		const bool bIsServed = Response && !Requests::IsError(Response->ResultCode) && Response->ResultCode != Requests::EResultCode::Limited;
-		return bIsServed ? Response : nullptr;
+		return Response && IsServed(*Response) ? Response : nullptr;
+	}
+
+	FString GetResponseFailure(const FSceneRenderer& Renderer, const TSharedPtr<const Requests::FRequest>& Request)
+	{
+		if (!Request)
+		{
+			return FString();
+		}
+
+		const Requests::FPendingResponse* Response = Renderer.RenderBroker->GetPendingResponse(*Request);
+		FString Reason;
+		if (!Response)
+		{
+			// Requests still pending once the render is done weren't offered.
+			Reason = TEXT("This render doesn't offer the endpoint.");
+		}
+		else if (IsServed(*Response))
+		{
+			return FString();
+		}
+		else
+		{
+			Reason = Response->Reason.IsEmpty()
+				? StaticEnum<ERenderRequestResult>()->GetNameStringByValue(int64(Response->ResultCode))
+				: Response->Reason.ToString();
+		}
+		return FString::Printf(TEXT("%s: %s"), *Request->Endpoint.ToString(), *Reason);
 	}
 
 	FScreenPassTexture GetTexture(const Requests::FPendingResponse* Response)
@@ -145,6 +182,15 @@ namespace UE::Renderer::ViewModes
 		return Texture ? FScreenPassTexture(Texture->Texture, Texture->Transform.Viewport) : FScreenPassTexture();
 	}
 
+	FRDGBufferRef GetBuffer(const Requests::FPendingResponse* Response, FName Output)
+	{
+		const Requests::FPendingResponseBuffer* Buffer = Response ? Response->Buffers.FindByPredicate([Output](const Requests::FPendingResponseBuffer& Candidate)
+		{
+			return Candidate.Name == Output;
+		}) : nullptr;
+		return Buffer ? Buffer->Buffer : nullptr;
+	}
+
 	void AddDesaturatePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& Input, const FScreenPassRenderTarget& Output)
 	{
 		TShaderMapRef<FDesaturatePS> PixelShader(View.ShaderMap);
@@ -162,7 +208,7 @@ namespace UE::Renderer::ViewModes
 	}
 
 	void AddClippedDisplayCompositePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& Source, const FIntRect& DestRect,
-		const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding, EDisplayCompositeFlags Flags)
+		const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding, EDisplayCompositeFlags Flags, float PreExposure)
 	{
 		FIntRect ClippedRect = DestRect;
 		ClippedRect.Clip(Output.ViewRect);
@@ -176,7 +222,14 @@ namespace UE::Renderer::ViewModes
 		ClippedOutput.ViewRect = ClippedRect;
 		ClippedOutput.LoadAction = ERenderTargetLoadAction::ELoad;
 		// Source stays mapped to the whole DestRect: only the clipped part of it is drawn.
-		AddDisplayCompositePass(GraphBuilder, View, Source, ClippedOutput, OutputEncoding, Flags, DestRect);
+		AddDisplayCompositePass(GraphBuilder, View, Source, ClippedOutput, OutputEncoding, Flags, DestRect, FScreenPassTexture(), PreExposure);
+	}
+
+	EDisplayCompositeFlags GetDisplayCompositeFlags(EDisplayColorEncoding Encoding)
+	{
+		return Encoding == EDisplayColorEncoding::Linear ? EDisplayCompositeFlags::None
+			: Encoding == EDisplayColorEncoding::DisplayGamma ? EDisplayCompositeFlags::DisplayGamma
+			: EDisplayCompositeFlags::OutputDevice;
 	}
 
 	void AddDrawDisplayTexturePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& Source, EDisplayColorEncoding SourceEncoding,
@@ -190,10 +243,7 @@ namespace UE::Renderer::ViewModes
 		}
 		else
 		{
-			const EDisplayCompositeFlags Flags = EDisplayCompositeFlags::Opaque | (SourceEncoding == EDisplayColorEncoding::Linear ? EDisplayCompositeFlags::None
-				: SourceEncoding == EDisplayColorEncoding::DisplayGamma ? EDisplayCompositeFlags::DisplayGamma
-				: EDisplayCompositeFlags::OutputDevice);
-			AddDisplayCompositePass(GraphBuilder, View, Source, Output, OutputEncoding, Flags, DestRect);
+			AddDisplayCompositePass(GraphBuilder, View, Source, Output, OutputEncoding, EDisplayCompositeFlags::Opaque | GetDisplayCompositeFlags(SourceEncoding), DestRect);
 		}
 	}
 
@@ -305,7 +355,9 @@ namespace UE::Renderer::ViewModes
 			DistanceField::ViewModes::CreateRenderTargetCompositor(),
 			LocalExposure::ViewModes::CreateRenderTargetCompositor(),
 			MotionVectors::ViewModes::CreateRenderTargetCompositor(),
+			EyeAdaptation::ViewModes::CreateRenderTargetCompositor(),
 			ColorScopes::ViewModes::CreateRenderTargetCompositor(),
+			DepthOfField::ViewModes::CreateRenderTargetCompositor(),
 			ShadingModels::ViewModes::CreateRenderTargetCompositor(),
 			GBufferHints::ViewModes::CreateRenderTargetCompositor(),
 			IlluminanceMeter::ViewModes::CreateRenderTargetCompositor(),

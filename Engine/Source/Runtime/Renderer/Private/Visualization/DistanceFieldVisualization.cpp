@@ -370,13 +370,13 @@ namespace UE::Renderer::DistanceField::ViewModes
 				if (EngineShowFlags.VisualizeGlobalDistanceField)
 				{
 					Endpoint = GlobalSDFEndpoint;
-					CompositeFlags = EDisplayCompositeFlags::Opaque;
+					CompositeFlags = EDisplayCompositeFlags::Opaque | EDisplayCompositeFlags::SceneReferred;
 				}
 				else if (EngineShowFlags.VisualizeMeshDistanceFields)
 				{
 					Endpoint = MeshSDFEndpoint;
 					Parameters = FInstancedStruct::Make(FMeshDistanceFieldVisualizationParameters{ .bMonochrome = CVarDistanceFieldsVisualizeMonochrome.GetValueOnRenderThread() != 0 });
-					CompositeFlags = EDisplayCompositeFlags::Opaque;
+					CompositeFlags = EDisplayCompositeFlags::Opaque | EDisplayCompositeFlags::SceneReferred;
 				}
 				else if (EngineShowFlags.VisualizeDistanceFieldAO)
 				{
@@ -403,15 +403,18 @@ namespace UE::Renderer::DistanceField::ViewModes
 					return;
 				}
 
-				const FScreenPassTexture Texture = GetTexture(GetResponse(Renderer, ViewRequests[ViewIndex]));
-				if (!Texture.IsValid())
+				const Requests::FPendingResponse* Response = GetResponse(Renderer, ViewRequests[ViewIndex]);
+				const FScreenPassTexture Texture = GetTexture(Response);
+				if (!Response || !Texture.IsValid())
 				{
 					return;
 				}
 
-				// Linear values, shown without tone mapping, replacing the view.
+				// Replacing the view. The SDF views are lit, so scene-referred; AO is a bounded [0, 1] value, shown as is.
+				const FDistanceFieldVisualizationResponseData* Data = Response->Data.GetPtr<FDistanceFieldVisualizationResponseData>();
 				const FViewInfo& View = Renderer.Views[ViewIndex];
-				AddDisplayCompositePass(GraphBuilder, View, Texture, Output, OutputEncoding, CompositeFlags, GetUncroppedViewRect(View, Output.ViewRect));
+				AddDisplayCompositePass(GraphBuilder, View, Texture, Output, OutputEncoding, CompositeFlags, GetUncroppedViewRect(View, Output.ViewRect),
+					FScreenPassTexture(), Data ? Data->PreExposure : 1.0f);
 			}
 
 		private:

@@ -6,6 +6,7 @@
 #include "PostProcess/PostProcessCombineLUTs.h"
 #include "PostProcess/PostProcessing.h" // IsPostProcessingWithAlphaChannelSupported
 #include "SceneRendering.h"
+#include "SceneTextureParameters.h"
 #include "SystemTextures.h"
 
 FDisplayEncodingParameters GetDisplayEncodingParameters(const FViewInfo& View, EDisplayColorEncoding Encoding)
@@ -26,27 +27,42 @@ public:
 	DECLARE_GLOBAL_SHADER(FDisplayCompositePS);
 	SHADER_USE_PARAMETER_STRUCT(FDisplayCompositePS, FGlobalShader);
 
+	/** Flags the pass derives itself, in the bits above EDisplayCompositeFlags. */
+	static constexpr uint32 FlagHasBackground = 1u << 8;
+	static constexpr uint32 FlagProcessAlpha = 1u << 9;
+	static_assert(sizeof(EDisplayCompositeFlags) == 1, "The derived flags must not overlap EDisplayCompositeFlags.");
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BackgroundTexture)
 		SHADER_PARAMETER(FIntPoint, BackgroundOffset)
-		SHADER_PARAMETER(uint32, bHasBackground)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, ForegroundTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, ForegroundSampler)
 		SHADER_PARAMETER(FScreenTransform, SvPositionToForegroundTexel)
 		SHADER_PARAMETER(FVector2f, ForegroundMin)
 		SHADER_PARAMETER(FVector2f, ForegroundMax)
 		SHADER_PARAMETER(FVector2f, ForegroundExtentInverse)
-		SHADER_PARAMETER(uint32, bStraightAlpha)
-		SHADER_PARAMETER(uint32, bOpaque)
-		SHADER_PARAMETER(uint32, bSRGB)
-		SHADER_PARAMETER(uint32, bMonochrome)
-		SHADER_PARAMETER(uint32, bOutputDevice)
-		SHADER_PARAMETER(uint32, bDisplayGamma)
-		SHADER_PARAMETER(uint32, bProcessAlpha)
+		SHADER_PARAMETER(uint32, Flags)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, EyeAdaptationBuffer)
+		SHADER_PARAMETER(float, OneOverPreExposure)
+		SHADER_PARAMETER(float, SceneReferredPeakLuminance)
 		SHADER_PARAMETER(float, OpaqueAlpha)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDisplayEncodingParameters, DisplayEncoding)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("DISPLAY_COMPOSITE_FLAG_STRAIGHT_ALPHA"), uint32(EDisplayCompositeFlags::StraightAlpha));
+		OutEnvironment.SetDefine(TEXT("DISPLAY_COMPOSITE_FLAG_OPAQUE"), uint32(EDisplayCompositeFlags::Opaque));
+		OutEnvironment.SetDefine(TEXT("DISPLAY_COMPOSITE_FLAG_SRGB"), uint32(EDisplayCompositeFlags::SRGB));
+		OutEnvironment.SetDefine(TEXT("DISPLAY_COMPOSITE_FLAG_MONOCHROME"), uint32(EDisplayCompositeFlags::Monochrome));
+		OutEnvironment.SetDefine(TEXT("DISPLAY_COMPOSITE_FLAG_DISPLAY_GAMMA"), uint32(EDisplayCompositeFlags::DisplayGamma));
+		OutEnvironment.SetDefine(TEXT("DISPLAY_COMPOSITE_FLAG_OUTPUT_DEVICE"), uint32(EDisplayCompositeFlags::OutputDevice));
+		OutEnvironment.SetDefine(TEXT("DISPLAY_COMPOSITE_FLAG_SCENE_REFERRED"), uint32(EDisplayCompositeFlags::SceneReferred));
+		OutEnvironment.SetDefine(TEXT("DISPLAY_COMPOSITE_FLAG_HAS_BACKGROUND"), FlagHasBackground);
+		OutEnvironment.SetDefine(TEXT("DISPLAY_COMPOSITE_FLAG_PROCESS_ALPHA"), FlagProcessAlpha);
+	}
 };
 
 IMPLEMENT_GLOBAL_SHADER(FDisplayCompositePS, "/Engine/Private/DisplayComposite.usf", "MainPS", SF_Pixel);
@@ -59,13 +75,16 @@ void AddDisplayCompositePass(
 	EDisplayColorEncoding OutputEncoding,
 	EDisplayCompositeFlags Flags,
 	const FIntRect& ForegroundDestRect,
-	const FScreenPassTexture& Background)
+	const FScreenPassTexture& Background,
+	float PreExposure)
 {
 	check(Foreground.IsValid() && Output.IsValid());
+	check(!EnumHasAnyFlags(Flags, EDisplayCompositeFlags::SceneReferred)
+		|| (!EnumHasAnyFlags(Flags, EDisplayCompositeFlags::SRGB | EDisplayCompositeFlags::DisplayGamma | EDisplayCompositeFlags::OutputDevice) && PreExposure > 0.0f));
 	check(!Background.IsValid() || Background.ViewRect.Size() == Output.ViewRect.Size());
 
 	const FIntPoint OutputSize = Output.ViewRect.Size();
-	const bool bOpaque = EnumHasAnyFlags(Flags, EDisplayCompositeFlags::Opaque);
+	const bool bSceneReferred = EnumHasAnyFlags(Flags, EDisplayCompositeFlags::SceneReferred);
 
 	// Bilinear filtering skips texels when minifying more than 2x: sample the smallest mip that isn't magnified.
 	const FIntRect DestRect = ForegroundDestRect.Area() > 0 ? ForegroundDestRect : Output.ViewRect;
@@ -97,7 +116,7 @@ void AddDisplayCompositePass(
 	FDisplayCompositePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDisplayCompositePS::FParameters>();
 	PassParameters->BackgroundTexture = Background.IsValid() ? Background.Texture : GSystemTextures.GetBlackDummy(GraphBuilder);
 	PassParameters->BackgroundOffset = Background.ViewRect.Min - Output.ViewRect.Min;
-	PassParameters->bHasBackground = Background.IsValid();
+
 	PassParameters->ForegroundTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(Foreground.Texture, MipIndex));
 	PassParameters->ForegroundSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	PassParameters->SvPositionToForegroundTexel = FScreenTransform::SvPositionToViewportUV(DestRect)
@@ -106,16 +125,21 @@ void AddDisplayCompositePass(
 	PassParameters->ForegroundMin = FVector2f(MipViewRect.Min);
 	PassParameters->ForegroundMax = FVector2f(MipViewRect.Max);
 	PassParameters->ForegroundExtentInverse = FVector2f(1.0f / MipExtent.X, 1.0f / MipExtent.Y);
-	PassParameters->bStraightAlpha = EnumHasAnyFlags(Flags, EDisplayCompositeFlags::StraightAlpha);
-	PassParameters->bOpaque = bOpaque;
-	PassParameters->bSRGB = EnumHasAnyFlags(Flags, EDisplayCompositeFlags::SRGB);
-	PassParameters->bMonochrome = EnumHasAnyFlags(Flags, EDisplayCompositeFlags::Monochrome);
-	PassParameters->bDisplayGamma = EnumHasAnyFlags(Flags, EDisplayCompositeFlags::DisplayGamma);
-	PassParameters->bOutputDevice = EnumHasAnyFlags(Flags, EDisplayCompositeFlags::OutputDevice);
-	PassParameters->bProcessAlpha = IsPostProcessingWithAlphaChannelSupported();
+	PassParameters->Flags = uint32(Flags)
+		| (Background.IsValid() ? FDisplayCompositePS::FlagHasBackground : 0u)
+		| (IsPostProcessingWithAlphaChannelSupported() ? FDisplayCompositePS::FlagProcessAlpha : 0u);
 	// Scene color alpha is inverted (0 is opaque), unless post processing inverted it back, see EngineShowFlags.AlphaInvert.
 	PassParameters->OpaqueAlpha = View.Family->EngineShowFlags.AlphaInvert ? 1.0f : 0.0f;
 	PassParameters->DisplayEncoding = GetDisplayEncodingParameters(View, OutputEncoding);
+
+	PassParameters->EyeAdaptationBuffer = GraphBuilder.CreateSRV(bSceneReferred ? GetEyeAdaptationBuffer(GraphBuilder, View)
+		: GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FVector4f)));
+	PassParameters->OneOverPreExposure = 1.0f / PreExposure;
+	// The tone scale takes the peak in nits of 100 nit white, while the composite shows 1.0 at UILuminance on HDR output devices.
+	const bool bOutputIsHDR = OutputEncoding == EDisplayColorEncoding::OutputDevice && PassParameters->DisplayEncoding.OutputDevice.bOutputDeviceIsHDR;
+	PassParameters->SceneReferredPeakLuminance = bOutputIsHDR
+		? FMath::Clamp(100.0f * PassParameters->DisplayEncoding.OutputDevice.OutputMaxLuminance / PassParameters->DisplayEncoding.UILuminance, 100.0f, 10000.0f)
+		: 100.0f;
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(Output.Texture, ERenderTargetLoadAction::ELoad);
 
 	TShaderMapRef<FDisplayCompositePS> PixelShader(View.ShaderMap);
