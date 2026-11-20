@@ -721,7 +721,7 @@ TSharedRef<SWidget> SUnrealCanvasPanel::BuildBrowserContent()
 				.Covers_Lambda([WeakBinding]() -> TArray<FBox2f>
 				{
 					const UUnrealCanvasHolePunchBinding* Binding = WeakBinding.Get();
-					return Binding ? Binding->GetDelayed(UUnrealCanvasHolePunchBinding::GetConfiguredDelay()).Covers : TArray<FBox2f>();
+					return Binding ? Binding->GetDelayedCovers(0, UUnrealCanvasHolePunchBinding::GetConfiguredDelay()) : TArray<FBox2f>();
 				})
 				.Visibility_Lambda([WeakBinding]() -> EVisibility
 				{

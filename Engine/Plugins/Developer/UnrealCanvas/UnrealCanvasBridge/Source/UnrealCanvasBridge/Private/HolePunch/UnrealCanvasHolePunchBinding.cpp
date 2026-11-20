@@ -1092,6 +1092,68 @@ bool UUnrealCanvasHolePunchBinding::GetDelayedSurfaceInSlot(int32 Slot, float De
 	return true;
 }
 
+TArray<FBox2f> UUnrealCanvasHolePunchBinding::GetDelayedCovers(int32 Slot, float DelaySeconds) const
+{
+	FUnrealCanvasHolePunchRect Own;
+	if (Slot == 0)
+	{
+		Own = GetDelayed(DelaySeconds);
+	}
+	else if (!GetDelayedSurfaceInSlot(Slot, DelaySeconds, Own))
+	{
+		return TArray<FBox2f>();
+	}
+	TArray<FBox2f> Covers = Own.Covers;
+	if (Own.Size.X <= 0.0 || Own.Size.Y <= 0.0)
+	{
+		return Covers;
+	}
+
+	TArray<int32> SlotsAbove;
+	{
+		FScopeLock ScopeLock(&Lock);
+		// Extra surfaces stack in list order, the first at the bottom, all over the primary.
+		const int32 OwnIndex = Slot == 0 ? INDEX_NONE
+			: Surfaces.IndexOfByPredicate([Slot](const FUnrealCanvasHolePunchRect& Surface) { return Surface.SurfaceSlot == Slot; });
+		if (Slot != 0 && OwnIndex == INDEX_NONE)
+		{
+			return Covers;
+		}
+		for (int32 Index = OwnIndex + 1; Index < Surfaces.Num(); ++Index)
+		{
+			SlotsAbove.Add(Surfaces[Index].SurfaceSlot);
+		}
+	}
+	for (const int32 Above : SlotsAbove)
+	{
+		FUnrealCanvasHolePunchRect Over;
+		if (!IsSurfaceInSlotFailed(Above) || !GetDelayedSurfaceInSlot(Above, DelaySeconds, Over) || !Over.bVisible)
+		{
+			continue;
+		}
+		// A timeline's track is drawn only inside its window and while not fully transparent, as its media tier draws it
+		// (UpdateTimelineState); what lies under it shows through it when it is off, and before its timeline has a clock.
+		if (!Over.Group.IsEmpty())
+		{
+			FUnrealCanvasPunchSyncGroup::FClock Clock;
+			if (!PeekGroupClock(Over.Group, Clock)
+				|| !FUnrealCanvasPunchSyncGroup::IsInWindow(Clock.Time, Over.bHasWindow, Over.WindowStart, Over.WindowEnd)
+				|| Over.Opacity.Evaluate(FUnrealCanvasPunchSyncGroup::LocalSecondsAt(Clock.Time, Over.bHasWindow, Over.WindowStart)) <= 0.0)
+			{
+				continue;
+			}
+		}
+		const FVector2D Min = (Over.Pos - Own.Pos) / Own.Size;
+		const FVector2D Max = (Over.Pos + Over.Size - Own.Pos) / Own.Size;
+		// One past the surface's edge is kept as a page cover is: the cutout clips it.
+		if (Max.X > 0.0 && Max.Y > 0.0 && Min.X < 1.0 && Min.Y < 1.0)
+		{
+			Covers.Emplace(FVector2f(Min), FVector2f(Max));
+		}
+	}
+	return Covers;
+}
+
 void UUnrealCanvasHolePunchBinding::SetSlotContentState(int32 Slot, uint64 Client, const FString& Sig, bool bReady)
 {
 	SlotContentStates.Add(Slot, FSlotContentState{Client, Sig, bReady});

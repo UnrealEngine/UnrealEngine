@@ -40,12 +40,18 @@ public:
 		/** The window's top left relative to the host's, in pixels. */
 		FIntPoint Offset = FIntPoint::ZeroValue;
 		float Opacity = 1.0f;
+		/** The window and the run of plans it has been in without a gap; its pixels and copies are kept by this. A new
+		 *  window can have the address of one that went, and a window shown again (Slate's tooltip window) still has
+		 *  pixels from before; each of those gets a new serial. */
+		uint64 Serial = 0;
 	};
 
 	/** What to capture for one share this frame. Layers run bottom to top; the first is the host. */
 	struct FPlan
 	{
 		uint32 ShareId = 0;
+		/** Counts the plans as they are made: a frame of a later plan has the newer layout of the popups and cursor. */
+		uint64 Seq = 0;
 		TArray<FLayer> Layers;
 		uint32 AppliedSeq = 0;
 		double AppliedTime = 0.0;

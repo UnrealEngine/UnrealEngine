@@ -51,9 +51,11 @@ namespace UE::UnrealCanvasBridge::WindowShare
 	/** Resizes a share's window, and rescales its UI when DpiScale is set. False with a sentence for a user in OutError. */
 	bool ResizeShare(uint32 WindowId, int32 Width, int32 Height, TOptional<float> DpiScale, FShareInfo& OutShare, FString& OutError);
 
-	/** Closes a share and its asset editor; false when no share has that id. bOutUnsaved: the asset had changes not
-	 *  saved, which stay in memory (opening it again shows them). */
-	bool CloseShare(uint32 WindowId, bool& bOutUnsaved);
+	/** Closes a share and its asset editor; false when no share has that id, or when bOutKept: the editor asks about
+	 *  changes before it closes (the Material Editor's not applied yet), so it and its window stay open, and opening
+	 *  the asset in a card again shows them. bOutUnsaved: the asset had changes not saved, which stay in memory
+	 *  (opening it again shows them). */
+	bool CloseShare(uint32 WindowId, bool& bOutUnsaved, bool& bOutKept);
 
 	TArray<FShareInfo> ListShares();
 

@@ -72,6 +72,8 @@ namespace UE::UnrealCanvasBridge::WindowShare
 	{
 		TArray<FColor> Pixels;
 		FIntPoint Size = FIntPoint::ZeroValue;
+		/** When the copy they came from was queued. */
+		double CopyTime = 0.0;
 	};
 
 	static bool IsSameLayers(TConstArrayView<FUnrealCanvasWindowCapture::FLayer> A, TConstArrayView<FUnrealCanvasWindowCapture::FLayer> B)
@@ -82,7 +84,7 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		}
 		for (int32 Index = 0; Index < A.Num(); ++Index)
 		{
-			if (A[Index].Window != B[Index].Window || A[Index].Offset != B[Index].Offset || A[Index].Opacity != B[Index].Opacity)
+			if (A[Index].Serial != B[Index].Serial || A[Index].Offset != B[Index].Offset || A[Index].Opacity != B[Index].Opacity)
 			{
 				return false;
 			}
@@ -178,13 +180,13 @@ struct FUnrealCanvasWindowCapture::FShared : public TSharedFromThis<FUnrealCanva
 		FIntPoint Size = FIntPoint::ZeroValue;
 	};
 
-	// Render thread only.
+	// Render thread only. Windows go by their layer's serial (FLayer::Serial).
 	TArray<FPlan> Plans;
-	TMap<const SWindow*, TUniquePtr<FRing>> Rings;
+	TMap<uint64, TUniquePtr<FRing>> Rings;
 	/** When each share's host was last drawn. Slate draws only the modal (and tooltips, notifications) while one is
 	 *  up, so a host can stop being drawn while the windows over it still change. */
 	TMap<uint32, double> LastHostDrawTime;
-	TMap<const SWindow*, FGpuLayer> GpuLayers;
+	TMap<uint64, FGpuLayer> GpuLayers;
 	TMap<uint32, FGpuShare> GpuShares;
 	uint64 NextGpuCopySerial = 0;
 	TArray<FPendingGpuShot> PendingGpuShots;
@@ -199,9 +201,10 @@ struct FUnrealCanvasWindowCapture::FShared : public TSharedFromThis<FUnrealCanva
 	std::atomic<uint64> GpuComposites{0};
 	std::atomic<uint64> GpuPublishes{0};
 
-	// Every planned window's latest pixels, written and read by worker tasks.
+	// Every planned window's latest pixels, by serial, written and read by worker tasks. A conversion that lands after
+	// its window left the plans adds pixels no plan names, which the next plan drops.
 	FCriticalSection PixelsLock;
-	TMap<const SWindow*, TSharedPtr<UE::UnrealCanvasBridge::WindowShare::FPixels, ESPMode::ThreadSafe>> LatestPixels;
+	TMap<uint64, TSharedPtr<UE::UnrealCanvasBridge::WindowShare::FPixels, ESPMode::ThreadSafe>> LatestPixels;
 	/** What the last composite with more than the host did with each layer, for the log. Under PixelsLock. */
 	FString LastLayerReport;
 
@@ -251,17 +254,17 @@ void FUnrealCanvasWindowCapture::FShared::SetPlans_RenderThread(TArray<FPlan>&& 
 {
 	Plans = MoveTemp(InPlans);
 
-	TSet<const SWindow*> Planned;
-	TSet<const SWindow*> GpuPlanned;
+	TSet<uint64> Planned;
+	TSet<uint64> GpuPlanned;
 	TSet<uint32> GpuPlannedShares;
 	for (const FPlan& Plan : Plans)
 	{
 		for (const FLayer& Layer : Plan.Layers)
 		{
-			Planned.Add(Layer.Window);
+			Planned.Add(Layer.Serial);
 			if (Plan.bGpuComposite)
 			{
-				GpuPlanned.Add(Layer.Window);
+				GpuPlanned.Add(Layer.Serial);
 			}
 		}
 		if (Plan.bGpuComposite)
@@ -336,6 +339,7 @@ void FUnrealCanvasWindowCapture::FShared::OnBackBufferReady(SWindow& Window, ISl
 	PollReadbacks();
 
 	const FPlan* OwningPlan = nullptr;
+	uint64 Serial = 0;
 	bool bIsHost = false;
 	for (const FPlan& Plan : Plans)
 	{
@@ -348,6 +352,7 @@ void FUnrealCanvasWindowCapture::FShared::OnBackBufferReady(SWindow& Window, ISl
 			if (Plan.Layers[Index].Window == &Window)
 			{
 				OwningPlan = &Plan;
+				Serial = Plan.Layers[Index].Serial;
 				bIsHost = Index == 0;
 			}
 		}
@@ -391,7 +396,7 @@ void FUnrealCanvasWindowCapture::FShared::OnBackBufferReady(SWindow& Window, ISl
 	FSlot* Free = nullptr;
 	if (IsConvertible(Format) && (!bIsHost || OwningPlan->bReadback))
 	{
-		TUniquePtr<FRing>& Ring = Rings.FindOrAdd(&Window);
+		TUniquePtr<FRing>& Ring = Rings.FindOrAdd(Serial);
 		if (!Ring.IsValid())
 		{
 			Ring = MakeUnique<FRing>();
@@ -427,7 +432,7 @@ void FUnrealCanvasWindowCapture::FShared::OnBackBufferReady(SWindow& Window, ISl
 		FRDGTextureRef Source = RegisterExternalTexture(GraphBuilder, BackBuffer, TEXT("UnrealCanvasWindowShareSource"));
 		if (bGpuCopy)
 		{
-			FGpuLayer& Layer = GpuLayers.FindOrAdd(&Window);
+			FGpuLayer& Layer = GpuLayers.FindOrAdd(Serial);
 			if (!Layer.Texture.IsValid() || Layer.Texture->GetDesc().Extent != Size || Layer.Texture->GetDesc().Format != Format)
 			{
 				Layer.Texture = AllocatePooledTexture(FRDGTextureDesc::Create2D(Size, Format, FClearValueBinding::None, TexCreate_ShaderResource),
@@ -471,7 +476,7 @@ void FUnrealCanvasWindowCapture::FShared::SubmitIfStalled()
 {
 	static constexpr double StalledSeconds = 0.01;
 	const double Now = FPlatformTime::Seconds();
-	for (const TPair<const SWindow*, TUniquePtr<FRing>>& Entry : Rings)
+	for (const TPair<uint64, TUniquePtr<FRing>>& Entry : Rings)
 	{
 		for (const FSlot& Slot : Entry.Value->Slots)
 		{
@@ -489,9 +494,9 @@ void FUnrealCanvasWindowCapture::FShared::PollReadbacks()
 {
 	using namespace UE::UnrealCanvasBridge::WindowShare;
 
-	for (TPair<const SWindow*, TUniquePtr<FRing>>& Entry : Rings)
+	for (TPair<uint64, TUniquePtr<FRing>>& Entry : Rings)
 	{
-		const SWindow* Window = Entry.Key;
+		const uint64 Serial = Entry.Key;
 		for (FSlot& Slot : Entry.Value->Slots)
 		{
 			if (!Slot.bCopyPending || !Slot.Readback->IsReady())
@@ -514,13 +519,14 @@ void FUnrealCanvasWindowCapture::FShared::PollReadbacks()
 			const uint32 PitchBytes = static_cast<uint32>(RowPitchPixels) * GPixelFormats[Slot.Format].BlockBytes;
 			FSlot* SlotPtr = &Slot;
 			UE::Tasks::Launch(TEXT("UnrealCanvasWindowShareConvert"),
-				[Shared = AsShared(), SlotPtr, Window, Mapped, PitchBytes, Format = Slot.Format, Size = Slot.Size,
+				[Shared = AsShared(), SlotPtr, Serial, Mapped, PitchBytes, Format = Slot.Format, Size = Slot.Size,
 					CopyTime = Slot.CopyTime, CompositePlan = Slot.CompositePlan]()
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(UnrealCanvas::WindowShareConvert);
 					const double ConvertStart = FPlatformTime::Seconds();
 					TSharedRef<FPixels, ESPMode::ThreadSafe> Pixels = MakeShared<FPixels, ESPMode::ThreadSafe>();
 					Pixels->Size = Size;
+					Pixels->CopyTime = CopyTime;
 					Pixels->Pixels.SetNumUninitialized(Size.X * Size.Y);
 					const bool bConverted = ConvertRAWSurfaceDataToFColor(Format, Size.X, Size.Y, const_cast<uint8*>(Mapped), PitchBytes,
 						Pixels->Pixels.GetData(), FReadSurfaceDataFlags());
@@ -542,11 +548,19 @@ void FUnrealCanvasWindowCapture::FShared::PollReadbacks()
 					{
 						return;
 					}
+					bool bLatest = false;
 					{
+						// Conversions finish out of order: an older copy does not take the place of a newer one.
 						FScopeLock Lock(&Shared->PixelsLock);
-						Shared->LatestPixels.Add(Window, Pixels);
+						TSharedPtr<FPixels, ESPMode::ThreadSafe>& Latest = Shared->LatestPixels.FindOrAdd(Serial);
+						if (!Latest.IsValid() || Latest->CopyTime <= Pixels->CopyTime)
+						{
+							Latest = Pixels;
+							bLatest = true;
+						}
 					}
-					if (CompositePlan.IsSet())
+					// Nor does its composite, which would lay the newer pixels out by its older plan: a later one shows them.
+					if (bLatest && CompositePlan.IsSet())
 					{
 						Shared->Composite(CompositePlan.GetValue(), CopyTime);
 					}
@@ -564,7 +578,7 @@ void FUnrealCanvasWindowCapture::FShared::Composite(const FPlan& Plan, double Co
 	TSharedPtr<FPixels, ESPMode::ThreadSafe> HostPixels;
 	{
 		FScopeLock Lock(&PixelsLock);
-		HostPixels = LatestPixels.FindRef(Plan.Layers[0].Window);
+		HostPixels = LatestPixels.FindRef(Plan.Layers[0].Serial);
 	}
 	if (!HostPixels.IsValid())
 	{
@@ -574,11 +588,13 @@ void FUnrealCanvasWindowCapture::FShared::Composite(const FPlan& Plan, double Co
 
 	TSharedRef<FUnrealCanvasWindowFrame, ESPMode::ThreadSafe> Frame = MakeShared<FUnrealCanvasWindowFrame, ESPMode::ThreadSafe>();
 	Frame->ShareId = Plan.ShareId;
+	Frame->PlanSeq = Plan.Seq;
 	Frame->Width = Host.Size.X;
 	Frame->Height = Host.Size.Y;
 	Frame->AppliedSeq = Plan.AppliedSeq;
 	Frame->AppliedTime = Plan.AppliedTime;
 	Frame->CopyTime = CopyTime;
+	Frame->NewestCopyTime = Host.CopyTime;
 	Frame->Cursor = Plan.Cursor;
 	Frame->Layers = 1;
 
@@ -606,7 +622,7 @@ void FUnrealCanvasWindowCapture::FShared::Composite(const FPlan& Plan, double Co
 		TSharedPtr<FPixels, ESPMode::ThreadSafe> Popup;
 		{
 			FScopeLock Lock(&PixelsLock);
-			Popup = LatestPixels.FindRef(Layer.Window);
+			Popup = LatestPixels.FindRef(Layer.Serial);
 		}
 		if (!Popup.IsValid())
 		{
@@ -623,6 +639,7 @@ void FUnrealCanvasWindowCapture::FShared::Composite(const FPlan& Plan, double Co
 				Layer.Offset.X, Layer.Offset.Y, Layer.Opacity, Popup->Pixels.Num() > 0 ? double(AlphaSum) / Popup->Pixels.Num() : 0.0);
 		}
 		++Frame->Layers;
+		Frame->NewestCopyTime = FMath::Max(Frame->NewestCopyTime, Popup->CopyTime);
 		const int32 X0 = FMath::Max(0, Layer.Offset.X);
 		const int32 Y0 = FMath::Max(0, Layer.Offset.Y);
 		const int32 X1 = FMath::Min(Host.Size.X, Layer.Offset.X + Popup->Size.X);
@@ -695,7 +712,7 @@ FRDGTextureRef FUnrealCanvasWindowCapture::FShared::AddGpuComposite(FRDGBuilder&
 	{
 		const FLayer& Layer = Plan.Layers[LayerIndex];
 		const float Opacity = FMath::Min(Layer.Opacity, 1.0f);
-		const FGpuLayer* Popup = GpuLayers.Find(Layer.Window);
+		const FGpuLayer* Popup = GpuLayers.Find(Layer.Serial);
 		if (Opacity <= 0.0f || !Popup || !Popup->Texture.IsValid())
 		{
 			continue;
@@ -734,7 +751,7 @@ void FUnrealCanvasWindowCapture::FShared::CompositeGpu_RenderThread(FRHICommandL
 		{
 			continue;
 		}
-		const FGpuLayer* Host = GpuLayers.Find(Plan.Layers[0].Window);
+		const FGpuLayer* Host = GpuLayers.Find(Plan.Layers[0].Serial);
 		if (!Host || !Host->Texture.IsValid())
 		{
 			continue;
@@ -742,7 +759,7 @@ void FUnrealCanvasWindowCapture::FShared::CompositeGpu_RenderThread(FRHICommandL
 		uint64 NewestCopy = 0;
 		for (const FLayer& Layer : Plan.Layers)
 		{
-			if (const FGpuLayer* Copied = GpuLayers.Find(Layer.Window))
+			if (const FGpuLayer* Copied = GpuLayers.Find(Layer.Serial))
 			{
 				NewestCopy = FMath::Max(NewestCopy, Copied->CopySerial);
 			}
@@ -890,7 +907,7 @@ void FUnrealCanvasWindowCapture::Stop()
 		Shared->GpuShares.Reset();
 		Shared->PendingGpuShots.Reset();
 		Shared->PendingCopies.store(0, std::memory_order_relaxed);
-		for (TPair<const SWindow*, TUniquePtr<FShared::FRing>>& Entry : Shared->Rings)
+		for (TPair<uint64, TUniquePtr<FShared::FRing>>& Entry : Shared->Rings)
 		{
 			for (FShared::FSlot& Slot : Entry.Value->Slots)
 			{

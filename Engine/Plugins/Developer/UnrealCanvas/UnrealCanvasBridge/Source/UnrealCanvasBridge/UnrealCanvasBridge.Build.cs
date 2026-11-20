@@ -59,6 +59,8 @@ public class UnrealCanvasBridge : ModuleRules
 			"UnrealCanvasRender",
 				"UnrealCanvasClient",
 			"EditorSubsystem",
+			// FToolkitManager: whether a shared asset editor closed or kept itself open (WindowShare).
+			"EditorFramework",
 			// FScopedDisableValidateOnSave around the cache's import saves.
 			"DataValidation",
 			"ApplicationCore",
