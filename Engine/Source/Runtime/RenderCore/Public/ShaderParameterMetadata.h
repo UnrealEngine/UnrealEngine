@@ -80,6 +80,12 @@ struct FUniformBufferEntry
 	ERHIUniformBufferFlags Flags{ ERHIUniformBufferFlags::None };
 };
 
+namespace UE::ShaderParameters
+{
+	/** Prefix of the standalone cbuffer declared for a uniform block member on UBO platforms (see UB_UNIFORM_BLOCK_DECL in Platform.ush). */
+	inline constexpr TCHAR UniformBlockCBufferPrefix[] = TEXT("UBO_");
+}
+
 /** Parse the shader resource binding from the binding type used in shader code. */
 EShaderCodeResourceBindingType ParseShaderResourceBindingType(const TCHAR* ShaderType);
 

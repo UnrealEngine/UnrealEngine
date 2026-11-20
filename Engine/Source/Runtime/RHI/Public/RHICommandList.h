@@ -2565,7 +2565,7 @@ public:
 	{
 		if (Bypass())
 		{
-			GetContext().RHISetUniformBlockOffset(SRV, Offset);
+			GetComputeContext().RHISetUniformBlockOffset(SRV, Offset);
 			return;
 		}
 		ALLOC_COMMAND(FRHICommandSetUniformBlockOffset)(SRV, Offset);

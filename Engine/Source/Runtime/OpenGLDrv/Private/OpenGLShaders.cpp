@@ -17,6 +17,7 @@
 #include "SceneUtils.h"
 #include "PsoLruCache.h"
 #include "RHICoreShader.h"
+#include "RHIUniformBufferUtilities.h"
 #include "OpenGLProgramBinaryFileCache.h"
 #include "OpenGLBinaryProgramUtils.h"
 #include "HAL/PlatformFramePacer.h"
@@ -1235,14 +1236,18 @@ static void MarkShaderParameterCachesDirty(FOpenGLShaderParameterCache* ShaderPa
 	}
 }
 
-void FOpenGLDynamicRHI::BindUniformBufferBase(int32 NumUniformBuffers, FRHIUniformBuffer** BoundUniformBuffers, FRHIShaderResourceView** BoundUniformBlocks, uint32* DynamicOffsets, uint32 FirstUniformBuffer, bool ForceUpdate)
+void FOpenGLDynamicRHI::BindUniformBufferBase(int32 NumUniformBuffers, FRHIUniformBuffer** BoundUniformBuffers, FRHIShaderResourceView** BoundUniformBlocks, uint32* DynamicOffsets, uint32 FirstUniformBuffer, uint32 DirtyMask)
 {
 	SCOPE_CYCLE_COUNTER_DETAILED(STAT_OpenGLUniformBindTime);
 	VERIFY_GL_SCOPE();
 	checkSlow(IsInRenderingThread() || IsInRHIThread());
 
-	for (int32 BufferIndex = 0; BufferIndex < NumUniformBuffers; ++BufferIndex)
+	uint32 RemainingMask = DirtyMask & ((1u << NumUniformBuffers) - 1u);
+	while (RemainingMask)
 	{
+		const int32 BufferIndex = int32(FMath::CountTrailingZeros(RemainingMask));
+		RemainingMask &= ~(1u << BufferIndex);
+
 		GLuint Buffer = 0;
 		uint32 Offset = 0;
 		uint32 Size = ZERO_FILLED_DUMMY_UNIFORM_BUFFER_SIZE;
@@ -1264,14 +1269,11 @@ void FOpenGLDynamicRHI::BindUniformBufferBase(int32 NumUniformBuffers, FRHIUnifo
 			// make sure range is within bounds of the buffer
 			ensure(GLUB->AllocatedSize >= (Offset + Size));
 		}
-		else if (BoundUniformBlocks[BufferIndex])
+		else if (FRHIShaderResourceView* BlockSRV = BoundUniformBlocks[BufferIndex])
 		{
-			FOpenGLBuffer* GLBuf = ResourceCast(BoundUniformBlocks[BufferIndex]->GetBuffer());
-			check(GLBuf->Resource);
-			Buffer = GLBuf->Resource;
-			Offset = DynamicOffsets[BufferIndex];
-			Size   = PLATFORM_MAX_UNIFORM_BUFFER_RANGE;
-			ensure(GLBuf->GetSize() >= (Offset + Size));
+			Buffer = ResourceCast(BlockSRV->GetBuffer())->Resource;
+			Offset = BlockSRV->GetDesc().Buffer.SRV.OffsetInBytes + DynamicOffsets[BufferIndex];
+			Size   = UE::RHI::Private::GetUniformBlockBindSize(*BlockSRV);
 		}
 		else
 		{
@@ -1291,11 +1293,14 @@ void FOpenGLDynamicRHI::BindUniformBufferBase(int32 NumUniformBuffers, FRHIUnifo
 			Buffer = PendingState.ZeroFilledDummyUniformBuffer;
 		}
 
-		if (ForceUpdate || (Buffer != 0 && ContextState.UniformBuffers[BindIndex] != Buffer) || ContextState.UniformBufferOffsets[BindIndex] != Offset)
+		if ((Buffer != 0 && ContextState.UniformBuffers[BindIndex] != Buffer)
+			|| ContextState.UniformBufferOffsets[BindIndex] != Offset
+			|| ContextState.UniformBufferSizes[BindIndex] != Size)
 		{
 			FOpenGL::BindBufferRange(GL_UNIFORM_BUFFER, BindIndex, Buffer, Offset, Size);
 			ContextState.UniformBuffers[BindIndex] = Buffer;
 			ContextState.UniformBufferOffsets[BindIndex] = Offset;
+			ContextState.UniformBufferSizes[BindIndex] = Size;
 			ContextState.UniformBufferBound = Buffer;	// yes, calling glBindBufferRange also changes uniform buffer binding.
 		}
 	}
@@ -2985,6 +2990,12 @@ void FOpenGLDynamicRHI::BindPendingShaderState()
 		MarkShaderParameterCachesDirty(PendingState.ShaderParameters, false);
 		PendingState.LinkedProgramAndDirtyFlag = nullptr;
 
+		// Graphics and compute share binding points from OGL_FIRST_UNIFORM_BUFFER, and the slot each stage maps to
+		// moves with the program, so every slot has to be revisited rather than just the ones the renderer re-set.
+		PendingState.DirtyRealUniformBuffers[SF_Vertex] = MAX_uint16;
+		PendingState.DirtyRealUniformBuffers[SF_Pixel] = MAX_uint16;
+		PendingState.DirtyRealUniformBuffers[SF_Geometry] = MAX_uint16;
+
 #if PLATFORM_ANDROID
 		// Disable non-coherent framebuffer fetch if it's being used for programmable blending to make sure that we actually fetch the last pixel value in draw order
 		if (ContextState.bNonCoherentFramebufferFetchEnabled)
@@ -3164,6 +3175,7 @@ void FOpenGLDynamicRHI::BindPendingComputeShaderState(FOpenGLComputeShader* Comp
 
 		// force re-bind
 		FMemory::Memzero(ContextState.UniformBuffers, sizeof(ContextState.UniformBuffers));
+		PendingState.DirtyRealUniformBuffers[SF_Compute] = MAX_uint16;
 	}
 }
 

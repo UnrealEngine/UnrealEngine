@@ -12,6 +12,7 @@
 #include "DecalRenderingShared.h"
 #include "DynamicRenderScaling.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
+#include "GlobalRenderResources.h"
 #include "ExtensibleUniformBuffer.h"
 #include "FrontLayerTranslucency.h"
 #include "Froxel/Froxel.h"
@@ -5007,8 +5008,8 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 		InstanceCullingGlobalUniforms->InstanceIdsBuffer = GraphBuilder.CreateSRV(CullingResult.InstanceIdsBuffer);
 		InstanceCullingGlobalUniforms->PageInfoBuffer = GraphBuilder.CreateSRV(CullingResult.PageInfoBuffer);
 		InstanceCullingGlobalUniforms->BufferCapacity = CullingResult.MaxNumInstancesPerPass;
-		InstanceCullingGlobalUniforms->BatchedPrimitiveData = GraphBuilder.CreateSRV(CullingResult.InstanceIdsBuffer, PF_A32B32G32R32F);
-		InstanceCullingGlobalUniforms->BatchedInstanceData = GraphBuilder.CreateSRV(CullingResult.InstanceIdsBuffer, PF_A32B32G32R32F);
+		InstanceCullingGlobalUniforms->BatchedPrimitiveData = GUniformBlockDummyBuffer->GetSRV(GraphBuilder, PF_A32B32G32R32F);
+		InstanceCullingGlobalUniforms->BatchedInstanceData = InstanceCullingGlobalUniforms->BatchedPrimitiveData;
 		TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> InstanceCullingUniformBuffer = GraphBuilder.CreateUniformBuffer(InstanceCullingGlobalUniforms);
 
 		if(!BatchedVirtualSmMeshCommandPasses.IsEmpty())
@@ -5143,7 +5144,8 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 			InstanceCullingGlobalUniforms->InstanceIdsBuffer = GraphBuilder.CreateSRV(CullingResult.InstanceIdsBuffer);
 			InstanceCullingGlobalUniforms->PageInfoBuffer = GraphBuilder.CreateSRV(CullingResult.PageInfoBuffer);
 			InstanceCullingGlobalUniforms->BufferCapacity = CullingResult.MaxNumInstancesPerPass;
-			InstanceCullingGlobalUniforms->BatchedPrimitiveData = GraphBuilder.CreateSRV(CullingResult.InstanceIdsBuffer, PF_A32B32G32R32F);
+			InstanceCullingGlobalUniforms->BatchedPrimitiveData = GUniformBlockDummyBuffer->GetSRV(GraphBuilder, PF_A32B32G32R32F);
+			InstanceCullingGlobalUniforms->BatchedInstanceData = InstanceCullingGlobalUniforms->BatchedPrimitiveData;
 			TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> InstanceCullingUniformBuffer = GraphBuilder.CreateUniformBuffer(InstanceCullingGlobalUniforms);
 
 			FVirtualShadowDepthPassParameters* DepthPassParams = GraphBuilder.AllocParameters<FVirtualShadowDepthPassParameters>();

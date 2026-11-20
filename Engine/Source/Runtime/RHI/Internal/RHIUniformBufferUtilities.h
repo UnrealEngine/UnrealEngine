@@ -4,7 +4,9 @@
 
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/App.h"
+#include "Templates/AlignmentTemplates.h"
 #include "RHIDefinitions.h"
 #include "RHIResources.h"
 #include "RHIResourceCollection.h"
@@ -12,6 +14,36 @@
 
 namespace UE::RHI::Private
 {
+
+/** Size in bytes to bind for a uniform block view. Views smaller than the max range (fixed-size blocks) bind their whole size. */
+inline uint32 GetUniformBlockBindSize(uint64 ViewSizeInBytes)
+{
+	return uint32(FMath::Min<uint64>(ViewSizeInBytes, PLATFORM_MAX_UNIFORM_BUFFER_RANGE));
+}
+
+inline uint32 GetUniformBlockBindSize(const FRHIShaderResourceView& SRV)
+{
+	return GetUniformBlockBindSize(SRV.GetDesc().Buffer.SRV.GetViewInfo(SRV.GetBuffer()).SizeInBytes);
+}
+
+inline void ValidateUniformBlockBind(const FRHIShaderResourceView& SRV, uint64 ViewBase, uint32 DynamicOffset, uint64 OffsetAlignment)
+{
+#if DO_CHECK
+	FRHIBuffer* Buffer = SRV.GetBuffer();
+	checkf(EnumHasAnyFlags(Buffer->GetUsage(), EBufferUsageFlags::UniformBuffer)
+		, TEXT("Buffer '%s' is bound as a uniform block but was not created with EBufferUsageFlags::UniformBuffer.")
+		, *Buffer->GetName().ToString());
+
+	const uint64 ViewSize = SRV.GetDesc().Buffer.SRV.GetViewInfo(Buffer).SizeInBytes;
+	const uint32 BindSize = GetUniformBlockBindSize(ViewSize);
+
+	checkf(IsAligned(ViewBase, OffsetAlignment), TEXT("Uniform block view base %llu is not aligned to %llu."), ViewBase, OffsetAlignment);
+	checkf(IsAligned(DynamicOffset, OffsetAlignment), TEXT("Uniform block dynamic offset %u is not aligned to %llu."), DynamicOffset, OffsetAlignment);
+	checkf(uint64(DynamicOffset) + BindSize <= ViewSize
+		, TEXT("Uniform block view for '%s' is %llu bytes, too small to bind %u bytes at dynamic offset %u. A uniform block view must leave min(view size, PLATFORM_MAX_UNIFORM_BUFFER_RANGE) addressable past the highest offset it is bound at.")
+		, *Buffer->GetName().ToString(), ViewSize, BindSize, DynamicOffset);
+#endif
+}
 
 template<typename TResourceType> struct TResourceTypeStr {};
 template<> struct TResourceTypeStr<FRHISamplerState> { static constexpr TCHAR String[] = TEXT("Sampler State"); };

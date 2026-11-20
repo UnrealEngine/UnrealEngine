@@ -348,6 +348,11 @@ public:
 		RHIContext->RHISetStaticUniformBuffer(Slot, UniformBuffer);
 	}
 
+	virtual void RHISetUniformBlockOffset(FRHIShaderResourceView* SRV, uint32 Offset) override final
+	{
+		RHIContext->RHISetUniformBlockOffset(SRV, Offset);
+	}
+
 #if WITH_RHI_BREADCRUMBS
 	virtual void RHIBeginBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb) final override
 	{

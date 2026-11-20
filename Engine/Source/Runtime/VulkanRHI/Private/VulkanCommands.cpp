@@ -18,6 +18,7 @@
 #include "VulkanResourceCollection.h"
 #include "RHICoreShader.h"
 #include "RHIUniformBufferUtilities.h"
+#include "Algo/IndexOf.h"
 
 // make sure what the hardware expects matches what we give it for indirect arguments
 static_assert(sizeof(FRHIDrawIndirectParameters) == sizeof(VkDrawIndirectCommand), "FRHIDrawIndirectParameters size is wrong.");
@@ -148,6 +149,12 @@ void FVulkanCommandListContext::RHISetStreamSource(uint32 StreamIndex, FRHIBuffe
 	}
 }
 
+static void ValidateUniformBlockView(const FVulkanDevice& Device, const FRHIShaderResourceView& SRV, uint32 DynamicOffset)
+{
+	const uint32 ViewOffset = ResourceCast(SRV.GetBuffer())->GetOffset() + SRV.GetDesc().Buffer.SRV.OffsetInBytes;
+	UE::RHI::Private::ValidateUniformBlockBind(SRV, ViewOffset, DynamicOffset, Device.GetLimits().minUniformBufferOffsetAlignment);
+}
+
 struct FVulkanResourceBinder
 {
 	FVulkanCommandListContext& Context;
@@ -238,9 +245,11 @@ struct FVulkanResourceBinder
 
 	void SetUniformBlock(FRHIShaderResourceView* SRV, uint8 BindIndex)
 	{
-		const uint32 ResolvedOffset = State.GetPendingUniformBlockOffset(SRV);
+		const int32 StagedIndex = Context.FindOrAddPendingUniformBlockOffset(SRV);
+		const uint32 ResolvedOffset = Context.GetPendingUniformBlockOffset(StagedIndex);
+		ValidateUniformBlockView(Context.Device, *SRV, ResolvedOffset);
 		State.SetUniformBlock(Stage, BindIndex, ResourceCast(SRV), ResolvedOffset);
-		State.RecordBoundUniformBlock((uint8)Stage, BindIndex, SRV);
+		State.RecordBoundUniformBlock((uint8)Stage, BindIndex, SRV, StagedIndex, ResolvedOffset);
 	}
 };
 
@@ -664,39 +673,28 @@ void FVulkanCommandListContext::RHISetComputePipelineState(FRHIComputePipelineSt
 	);
 }
 
-static void ApplyUniformBlockOffsetToState(FVulkanCommonPipelineDescriptorState* State, FRHIShaderResourceView* InSRV, uint32 InDynamicOffset)
+int32 FVulkanCommandListContext::FindOrAddPendingUniformBlockOffset(FRHIShaderResourceView* InSRV)
 {
-	State->SetPendingUniformBlockOffset(InSRV, InDynamicOffset);
-	for (const FVulkanCommonPipelineDescriptorState::FBoundUniformBlock& Entry : State->BoundUniformBlocks)
+	const int32 Existing = Algo::IndexOfBy(PendingUniformBlockOffsets, InSRV, &FPendingUniformBlockOffset::SRV);
+	if (Existing != INDEX_NONE)
 	{
-		if (Entry.SRV == InSRV)
-		{
-			if (State->GetDescriptorType(Entry.Stage, Entry.BindingIndex) == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)
-			{
-				State->SetUniformBufferDynamicOffset(Entry.Stage, Entry.BindingIndex, InDynamicOffset);
-			}
-			else
-			{
-				// Static fallback (see SetUniformBlock): the binding has no dynamic offset slot, so re-bind it
-				// to fold the new offset into the descriptor instead of writing into the dynamic offset array.
-				State->SetUniformBlock(Entry.Stage, Entry.BindingIndex, ResourceCast(InSRV), InDynamicOffset);
-			}
-		}
+		return Existing;
 	}
+
+	return PendingUniformBlockOffsets.Add({ InSRV, 0u });
 }
 
 void FVulkanCommandListContext::RHISetUniformBlockOffset(FRHIShaderResourceView* InSRV, uint32 InDynamicOffset)
 {
 	check(InSRV);
-	check(IsAligned(InDynamicOffset, Device.GetLimits().minUniformBufferOffsetAlignment));
+	ValidateUniformBlockView(Device, *InSRV, InDynamicOffset);
 
-	if (PendingGfxState && PendingGfxState->CurrentState)
+	const int32 StagedIndex = FindOrAddPendingUniformBlockOffset(InSRV);
+	if (PendingUniformBlockOffsets[StagedIndex].Offset != InDynamicOffset)
 	{
-		ApplyUniformBlockOffsetToState(PendingGfxState->CurrentState, InSRV, InDynamicOffset);
-	}
-	if (PendingComputeState && PendingComputeState->CurrentState)
-	{
-		ApplyUniformBlockOffsetToState(PendingComputeState->CurrentState, InSRV, InDynamicOffset);
+		PendingUniformBlockOffsets[StagedIndex].Offset = InDynamicOffset;
+		bUniformBlockOffsetsDirty[0] = true;
+		bUniformBlockOffsetsDirty[1] = true;
 	}
 }
 
