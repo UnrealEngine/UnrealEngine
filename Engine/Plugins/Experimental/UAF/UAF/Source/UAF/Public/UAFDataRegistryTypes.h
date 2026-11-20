@@ -136,6 +136,19 @@ struct FDataHandle
 		return Data;
 	}
 
+	/** Returns nullptr for an invalid handle, where GetPtr asserts. */
+	template<typename DataType>
+	inline DataType* GetPtrOrNull()
+	{
+		return IsValid() ? static_cast<DataType*>(AllocatedBlock->Memory) : nullptr;
+	}
+
+	template<typename DataType>
+	inline const DataType* GetPtrOrNull() const
+	{
+		return IsValid() ? static_cast<const DataType*>(AllocatedBlock->Memory) : nullptr;
+	}
+
 	template<typename DataType>
 	inline DataType& GetRef()
 	{

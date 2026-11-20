@@ -73,6 +73,12 @@ namespace UE::UAF
 					{
 						Context.AppendTask(FAnimNextPushPoseTask::Make(LODPose));
 					}
+					else
+					{
+						// The tasks after this trait expect one keyframe from this input.
+						// A system output has no valid pose before its first valid write, or after a write on an empty reference pose.
+						Context.AppendTask(FAnimNextPushReferenceKeyframeTask::MakeFromSkeleton());
+					}
 				}
 
 				bEvaluated = true;

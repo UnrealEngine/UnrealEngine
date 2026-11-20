@@ -15,6 +15,13 @@
 
 void FUAFSystemOutputComponent::OnBeginExecution(float InDeltaTime)
 {
+	// After a write prepares a valid Pose for the current reference pose, release the old reference pose.
+	// While Pose is not valid, ReadOutput does not refresh the copies that readers made of Pose, and those copies can still point to the old reference pose.
+	if (PreviousReferencePose.IsValid() && Pose.LODPose.IsValid() && Pose.LODPose.RefPose != PreviousReferencePose.GetPtr<UE::UAF::FReferencePose>())
+	{
+		PreviousReferencePose = UE::UAF::FDataHandle();
+	}
+
 	// Grab all the info we need to run the system this time around & generate/get the reference pose
 	if (SystemOutputAdapter != nullptr)
 	{
@@ -24,25 +31,66 @@ void FUAFSystemOutputComponent::OnBeginExecution(float InDeltaTime)
 		MeshComponent = InputData.SkeletalMeshComponent;
 		LOD = InputData.LOD;
 
+#if WITH_EDITOR
+		// In the editor, the registry drops a pose from its cache when a skeleton hierarchy change makes the pose no longer match its mesh.
+		// The inputs then get the new pose that the next request generates.
+		// Get the current pose each time, so that the output does not remap between the new pose and an old pose with mesh bone indices that the mesh no longer has.
+		const bool bGetReferencePose = true;
+#else
+		const bool bGetReferencePose = (MeshComponent != nullptr) ? (MeshComponent->GetSkeletalMeshAsset() != OldMesh) : (Mesh != OldMesh);
+#endif
+
 		if (MeshComponent)
 		{
-			if (MeshComponent->GetSkeletalMeshAsset() != OldMesh)
+			if (bGetReferencePose)
 			{
-				RefPose.ReferencePose = UE::UAF::FDataRegistry::Get()->GetOrGenerateReferencePose(MeshComponent);
+				SetReferencePose(UE::UAF::FDataRegistry::Get()->GetOrGenerateReferencePose(MeshComponent));
 			}
 		}
 		else if (Mesh)
 		{
-			if (Mesh != OldMesh)
+			if (bGetReferencePose)
 			{
-				RefPose.ReferencePose = UE::UAF::FDataRegistry::Get()->GetOrGenerateReferencePose(Mesh);
+				SetReferencePose(UE::UAF::FDataRegistry::Get()->GetOrGenerateReferencePose(Mesh));
 			}
 		}
 		else
 		{
-			RefPose.ReferencePose = UE::UAF::FDataHandle();
+			SetReferencePose(UE::UAF::FDataHandle());
 		}
 	}
+}
+
+void FUAFSystemOutputComponent::SetReferencePose(UE::UAF::FDataHandle&& InReferencePose)
+{
+	const UE::UAF::FReferencePose* CurrentReferencePose = RefPose.ReferencePose.GetPtrOrNull<UE::UAF::FReferencePose>();
+	const UE::UAF::FReferencePose* NewReferencePose = InReferencePose.GetPtrOrNull<UE::UAF::FReferencePose>();
+	if (NewReferencePose == CurrentReferencePose)
+	{
+		return;
+	}
+
+	// Pose points to the current reference pose with a raw pointer, and this call replaces the handle to the current reference pose.
+	if (CurrentReferencePose != nullptr && Pose.LODPose.RefPose == CurrentReferencePose)
+	{
+		if (!PreviousReferencePose.IsValid())
+		{
+			// Readers can read Pose until a write prepares Pose for the new reference pose.
+			PreviousReferencePose = MoveTemp(RefPose.ReferencePose);
+		}
+		else if (Pose.LODPose.RefPose != PreviousReferencePose.GetPtr<UE::UAF::FReferencePose>())
+		{
+			// OnBeginExecution released PreviousReferencePose before this call if Pose was valid, so Pose is not valid here.
+			// ReadOutput and GenerateRenderData give readers only a valid Pose, so no reader copy points to the current reference pose.
+			ensure(!Pose.LODPose.IsValid());
+
+			// Clear Pose.LODPose.RefPose, so that Pose does not point to a released reference pose.
+			// The next write with a valid reference pose prepares Pose again.
+			Pose.LODPose.RefPose = nullptr;
+		}
+	}
+
+	RefPose.ReferencePose = MoveTemp(InReferencePose);
 }
 
 void FUAFSystemOutputComponent::OnEndExecution(float InDeltaTime)
@@ -80,7 +128,7 @@ void FUAFSystemOutputComponent::WriteOutput(const FUAFValueBundle& InValue)
 	if (InValue.IsRefPose())
 	{
 		// Laid out for the current reference pose first, since the pose may still be laid out for a previous mesh
-		const UE::UAF::FReferencePose* OutputRefPose = RefPose.ReferencePose.IsValid() ? RefPose.ReferencePose.GetPtr<UE::UAF::FReferencePose>() : nullptr;
+		const UE::UAF::FReferencePose* OutputRefPose = RefPose.ReferencePose.GetPtrOrNull<UE::UAF::FReferencePose>();
 		if (OutputRefPose != nullptr && Pose.LODPose.RefPose != OutputRefPose)
 		{
 			Pose.LODPose.PrepareForLOD(*OutputRefPose, OutputRefPose->GetSourceLODLevel(), true, false);
@@ -242,6 +290,24 @@ bool FUAFSystemOutputComponent::ReadOutput(uint32 InSerialNumber, FReadOutputFun
 	return true;
 }
 
+bool FUAFSystemOutputComponent::RefreshPoseCopy(uint32& InOutSerialNumber, FAnimNextGraphLODPose& InOutPose) const
+{
+	// While Pose is not valid, ReadOutput does not refresh the copy, and OnBeginExecution can release the reference pose of the copy.
+	// This happens to a reader that skips the frame of a write on a new reference pose, when a later write leaves Pose not valid.
+	if (!Pose.LODPose.IsValid())
+	{
+		InOutPose = FAnimNextGraphLODPose();
+		InOutSerialNumber = 0;
+		return false;
+	}
+
+	return ReadOutput(InOutSerialNumber, [&InOutSerialNumber, &InOutPose](uint32 InSerialNumber, const FAnimNextGraphLODPose& InPose, const FAnimNextGraphReferencePose& InRefPose)
+	{
+		InOutSerialNumber = InSerialNumber;
+		InOutPose = InPose;
+	});
+}
+
 void FUAFSystemOutputComponent::BindSystemOutputAdapter(UE::UAF::ISystemOutputAdapter& InSystemOutputAdapter)
 {
 	ensure(SystemOutputAdapter == nullptr);	// Should unbind first
@@ -257,7 +323,7 @@ void FUAFSystemOutputComponent::UnbindSystemOutputAdapter()
 bool FUAFSystemOutputComponent::RemapLODPoseToOutput(const FAnimNextGraphLODPose& InInputPose, FAnimNextGraphLODPose& InOutputPose)
 {
 	const UE::UAF::FReferencePose* InputRefPose = InInputPose.LODPose.RefPose;
-	const UE::UAF::FReferencePose* OutputRefPose = RefPose.ReferencePose.IsValid() ? RefPose.ReferencePose.GetPtr<UE::UAF::FReferencePose>() : nullptr;
+	const UE::UAF::FReferencePose* OutputRefPose = RefPose.ReferencePose.GetPtrOrNull<UE::UAF::FReferencePose>();
 	if (InputRefPose == nullptr || OutputRefPose == nullptr)
 	{
 		return false;
