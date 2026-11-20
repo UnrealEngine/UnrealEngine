@@ -142,6 +142,7 @@ void FObjectProfilerManager::BindCommands()
 {
 	ActionManager.Map_ToggleObjectTableTreeViewVisibility();
 	ActionManager.Map_ToggleObjectDetailsViewVisibility();
+	ActionManager.Map_ToggleSnapshotMetricsViewVisibility();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -387,6 +388,19 @@ void FObjectProfilerManager::ShowHideObjectDetailsView(bool bIsVisible)
 	if (Wnd)
 	{
 		Wnd->ShowHideTab(FObjectProfilerTabs::ObjectDetailsViewId, bIsVisible);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FObjectProfilerManager::ShowHideSnapshotMetricsView(bool bIsVisible)
+{
+	bIsSnapshotMetricsViewVisible = bIsVisible;
+
+	TSharedPtr<SObjectProfilerWindow> Wnd = GetProfilerWindow();
+	if (Wnd)
+	{
+		Wnd->ShowHideTab(FObjectProfilerTabs::SnapshotMetricsViewId, bIsVisible);
 	}
 }
 

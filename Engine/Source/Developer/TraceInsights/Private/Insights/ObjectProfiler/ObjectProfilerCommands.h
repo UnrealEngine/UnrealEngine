@@ -30,6 +30,8 @@ public:
 
 	/** Toggles visibility for the Object Details view. */
 	TSharedPtr<FUICommandInfo> ToggleObjectDetailsViewVisibility;
+
+	TSharedPtr<FUICommandInfo> ToggleSnapshotMetricsViewVisibility;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -52,6 +54,7 @@ private:
 
 	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleObjectTableTreeViewVisibility)
 	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleObjectDetailsViewVisibility)
+	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleSnapshotMetricsViewVisibility)
 
 	//////////////////////////////////////////////////
 

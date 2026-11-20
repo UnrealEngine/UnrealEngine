@@ -5,6 +5,7 @@
 #include "Styling/AppStyle.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -35,29 +36,55 @@ void SAsyncOperationStatus::Construct(const FArguments& InArgs, TSharedRef<IAsyn
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Fill)
 			[
-				SNew(SHorizontalBox)
+				SNew(SVerticalBox)
 
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
+				+ SVerticalBox::Slot()
+				.AutoHeight()
 				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
 				[
-					SNew(STextBlock)
-					.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
-					.Text(this, &SAsyncOperationStatus::GetText)
-					.ColorAndOpacity(this, &SAsyncOperationStatus::GetTextColorAndOpacity)
+					SNew(SHorizontalBox)
+
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
+						.Text(this, &SAsyncOperationStatus::GetText)
+						.ColorAndOpacity(this, &SAsyncOperationStatus::GetTextColorAndOpacity)
+					]
+
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.MinDesiredWidth(16.0f)
+						.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
+						.Text(this, &SAsyncOperationStatus::GetAnimatedText)
+						.ColorAndOpacity(this, &SAsyncOperationStatus::GetTextColorAndOpacity)
+					]
 				]
 
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0.0f, 6.0f, 0.0f, 0.0f)
 				[
-					SNew(STextBlock)
-					.MinDesiredWidth(16.0f)
-					.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
-					.Text(this, &SAsyncOperationStatus::GetAnimatedText)
-					.ColorAndOpacity(this, &SAsyncOperationStatus::GetTextColorAndOpacity)
+					SNew(SBox)
+					.Visibility(this, &SAsyncOperationStatus::GetProgressVisibility)
+					.MinDesiredWidth(200.0f)
+					[
+						SNew(SBorder)
+						.BorderImage(FAppStyle::Get().GetBrush("NoBorder"))
+						.Padding(0.0f)
+						.ColorAndOpacity_Lambda([this]() { return GetProgressColorAndOpacity().GetSpecifiedColor(); })
+						[
+							SNew(SProgressBar)
+							.Percent(this, &SAsyncOperationStatus::GetProgress)
+						]
+					]
 				]
 			]
 		]
@@ -163,6 +190,29 @@ FText SAsyncOperationStatus::GetTooltipText() const
 	}
 
 	return FText::FromString(TEXT(""));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FSlateColor SAsyncOperationStatus::GetProgressColorAndOpacity() const
+{
+	const float Opacity = ComputeOpacity();
+	return FSlateColor(FLinearColor(1.0f, 1.0f, 1.0f, Opacity));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+EVisibility SAsyncOperationStatus::GetProgressVisibility() const
+{
+	return GetProgress().IsSet() ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TOptional<float> SAsyncOperationStatus::GetProgress() const
+{
+	TSharedPtr<IAsyncOperationStatusProvider> StatusProviderSharedPtr = StatusProvider.Pin();
+	return StatusProviderSharedPtr.IsValid() ? StatusProviderSharedPtr->GetCurrentOperationProgress() : TOptional<float>();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

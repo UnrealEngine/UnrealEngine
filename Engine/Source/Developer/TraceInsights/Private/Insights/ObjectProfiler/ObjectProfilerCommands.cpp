@@ -53,6 +53,12 @@ void FObjectProfilerCommands::RegisterCommands()
 		"Toggles the visibility of the Object Details view.",
 		EUserInterfaceActionType::ToggleButton,
 		FInputChord());
+
+	UI_COMMAND(ToggleSnapshotMetricsViewVisibility,
+		"Snapshot Metrics",
+		"Toggles the visibility of the Snapshot Metrics view.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord());
 }
 UE_ENABLE_OPTIMIZATION_SHIP
 
@@ -60,8 +66,9 @@ UE_ENABLE_OPTIMIZATION_SHIP
 // Toggle Commands
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FObjectProfilerActionManager, This, ToggleObjectTableTreeViewVisibility, IsObjectTableTreeViewVisible, ShowHideObjectTableTreeView)
-INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FObjectProfilerActionManager, This, ToggleObjectDetailsViewVisibility, IsObjectDetailsViewVisible, ShowHideObjectDetailsView)
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND_WITH_CAN_EXECUTE(FObjectProfilerActionManager, This, ToggleObjectTableTreeViewVisibility, IsObjectTableTreeViewVisible, ShowHideObjectTableTreeView, This->GetProfilerWindow().IsValid())
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND_WITH_CAN_EXECUTE(FObjectProfilerActionManager, This, ToggleObjectDetailsViewVisibility, IsObjectDetailsViewVisible, ShowHideObjectDetailsView, This->GetProfilerWindow().IsValid())
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND_WITH_CAN_EXECUTE(FObjectProfilerActionManager, This, ToggleSnapshotMetricsViewVisibility, IsSnapshotMetricsViewVisible, ShowHideSnapshotMetricsView, This->GetProfilerWindow().IsValid())
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 

@@ -14,6 +14,9 @@
 		ECheckBoxState CmdName##_GetCheckState() const; /**< Handles FGetActionCheckState for CmdName. */
 
 #define INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(Class, This, CmdName, IsEnabled, SetIsEnabled) \
+	INSIGHTS_IMPLEMENT_TOGGLE_COMMAND_WITH_CAN_EXECUTE(Class, This, CmdName, IsEnabled, SetIsEnabled, FInsightsManager::Get()->GetSession().IsValid())
+
+#define INSIGHTS_IMPLEMENT_TOGGLE_COMMAND_WITH_CAN_EXECUTE(Class, This, CmdName, IsEnabled, SetIsEnabled, CanExecuteExpr) \
 	void Class::Map_##CmdName() \
 	{ \
 		This->GetCommandList()->MapAction(This->GetCommands().CmdName, GetAction_##CmdName()); \
@@ -32,7 +35,7 @@
 	} \
 	bool Class::CmdName##_CanExecute() const \
 	{ \
-		return FInsightsManager::Get()->GetSession().IsValid(); \
+		return CanExecuteExpr; \
 	} \
 	ECheckBoxState Class::CmdName##_GetCheckState() const \
 	{ \

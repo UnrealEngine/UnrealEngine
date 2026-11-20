@@ -14,6 +14,8 @@
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/IUnrealInsightsModule.h"
+#include "Insights/ObjectProfiler/ObjectProfilerCommands.h"
+#include "Insights/ObjectProfiler/Widgets/SObjectProfilerWindow.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -36,6 +38,44 @@ SObjectProfilerToolbar::~SObjectProfilerToolbar()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void SObjectProfilerToolbar::AddPanelSelector(FToolMenuSection& Section, const FInsightsMajorTabConfig& Config)
+{
+	const FName MenuName("ObjectProfiler.MainToolBar.PanelSelectorMenu");
+	UToolMenu* PanelsMenu = UToolMenus::Get()->RegisterMenu(MenuName, NAME_None, EMultiBoxType::Menu);
+	if (PanelsMenu == nullptr)
+	{
+		return;
+	}
+
+	FToolMenuSection& PanelsSection = PanelsMenu->AddSection("InsightsTabs");
+	if (Config.ShouldRegisterMinorTab(FObjectProfilerTabs::ObjectTableTreeViewId))
+	{
+		PanelsSection.AddMenuEntry(FObjectProfilerCommands::Get().ToggleObjectTableTreeViewVisibility, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.ObjectTableTreeView"));
+	}
+	if (Config.ShouldRegisterMinorTab(FObjectProfilerTabs::ObjectDetailsViewId))
+	{
+		PanelsSection.AddMenuEntry(FObjectProfilerCommands::Get().ToggleObjectDetailsViewVisibility, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.ObjectDetailsView"));
+	}
+	if (Config.ShouldRegisterMinorTab(FObjectProfilerTabs::SnapshotMetricsViewId))
+	{
+		PanelsSection.AddMenuEntry(FObjectProfilerCommands::Get().ToggleSnapshotMetricsViewVisibility, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.ObjectDetailsView"));
+	}
+
+	Section.AddEntry(FToolMenuEntry::InitComboButton(
+		"PanelSelector",
+		FUIAction(),
+		FNewToolMenuChoice(FNewToolMenuWidget::CreateLambda([MenuName](const FToolMenuContext& Context)
+		{
+			return UToolMenus::Get()->GenerateWidget(MenuName, Context);
+		})),
+		LOCTEXT("PanelsText", "Panels"),
+		LOCTEXT("PanelsToolTip", "Open/Close the available panels."),
+		FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.PanelMenu.Toolbar"),
+		false));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void SObjectProfilerToolbar::Construct(const FArguments& InArgs, const FInsightsMajorTabConfig& Config)
 {
 	const FName ToolBarName = FName("ObjectProfiler.MainToolBar");
@@ -47,7 +87,8 @@ void SObjectProfilerToolbar::Construct(const FArguments& InArgs, const FInsights
 		if (!ToolMenus->IsMenuRegistered(ToolBarName))
 		{
 			UToolMenu* MainToolBar = UToolMenus::Get()->RegisterMenu(ToolBarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
-			MainToolBar->AddSection(FName("Main"));
+			FToolMenuSection& MainSection = MainToolBar->AddSection(FName("Main"));
+			AddPanelSelector(MainSection, Config);
 		}
 		if (!ToolMenus->IsMenuRegistered(RightSideToolBarName))
 		{
@@ -56,7 +97,7 @@ void SObjectProfilerToolbar::Construct(const FArguments& InArgs, const FInsights
 		}
 	}
 
-	FToolMenuContext MenuContext(nullptr);
+	FToolMenuContext MenuContext(FInsightsManager::Get()->GetCommandList());
 
 	ChildSlot
 	[

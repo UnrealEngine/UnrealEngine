@@ -2,6 +2,10 @@
 
 #pragma once
 
+#include "Templates/SharedPointer.h"
+
+namespace UE::Insights { class IAsyncOperationStatusProvider; }
+
 namespace UE::Insights::ObjectProfiler
 {
 
@@ -25,6 +29,9 @@ public:
 	/** Toggle the "show only the Verse Scene Graph objects" tree-view filter. */
 	virtual void SetShowOnlySceneGraphObjects(bool bShowOnly) = 0;
 	virtual bool IsShowOnlySceneGraphObjects() const = 0;
+
+	/** Shows an operation running outside the Objects view in its floating status while the provider reports it running. Pass nullptr to remove it. */
+	virtual void SetExternalOperationStatusProvider(TSharedPtr<UE::Insights::IAsyncOperationStatusProvider> InStatusProvider) = 0;
 };
 
 } // namespace UE::Insights::ObjectProfiler

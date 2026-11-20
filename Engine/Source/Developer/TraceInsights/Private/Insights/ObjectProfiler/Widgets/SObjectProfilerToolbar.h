@@ -9,6 +9,7 @@
 
 class FExtender;
 struct FInsightsMajorTabConfig;
+struct FToolMenuSection;
 
 namespace UE::Insights::ObjectProfiler
 {
@@ -32,6 +33,9 @@ public:
 	 * @param InArgs The declaration data for this widget
 	 */
 	void Construct(const FArguments& InArgs, const FInsightsMajorTabConfig& Config);
+
+private:
+	static void AddPanelSelector(FToolMenuSection& Section, const FInsightsMajorTabConfig& Config);
 };
 
 } // namespace UE::Insights::ObjectProfiler

@@ -35,6 +35,10 @@ private:
 	UE_API FText GetAnimatedText() const;
 	UE_API FText GetTooltipText() const;
 
+	UE_API FSlateColor GetProgressColorAndOpacity() const;
+	UE_API EVisibility GetProgressVisibility() const;
+	UE_API TOptional<float> GetProgress() const;
+
 private:
 	TWeakPtr<IAsyncOperationStatusProvider> StatusProvider;
 };

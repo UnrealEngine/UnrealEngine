@@ -143,7 +143,21 @@ public:
 	virtual void SetShowOnlyPersistentLevelObjects(bool bShowOnly) override;
 	virtual bool IsShowOnlySceneGraphObjects() const override { return bShowOnlySceneGraphObjects; }
 	virtual void SetShowOnlySceneGraphObjects(bool bShowOnly) override;
+	virtual void SetExternalOperationStatusProvider(TSharedPtr<IAsyncOperationStatusProvider> InStatusProvider) override;
 	// End IObjectProfilerSession
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// IAsyncOperationStatusProvider implementation
+
+	virtual bool IsRunning() const override;
+
+	virtual double GetAllOperationsDuration() override;
+	virtual double GetCurrentOperationDuration() override;
+	virtual uint32 GetOperationCount() const override;
+	virtual FText GetCurrentOperationName() const override;
+	virtual TOptional<float> GetCurrentOperationProgress() const override;
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	bool HasTotalEstimatedMemory() const { return bHasTotalEstimatedMemory; }
 
@@ -205,6 +219,8 @@ private:
 
 	void InitAvailableViewPresets() override;
 
+	TSharedPtr<IAsyncOperationStatusProvider> GetRunningExternalStatusProvider() const;
+
 private:
 	TSharedPtr<SComboBox<TSharedRef<FObjectSnapshotInfo>>> SnapshotComboBox;
 	TArray<TSharedRef<FObjectSnapshotInfo>> AvailableSnapshots;
@@ -238,6 +254,8 @@ private:
 
 	bool bShowOnlyPersistentLevelObjects = false; // shows only the objects whose outer chain reaches the Persistent Level
 	bool bShowOnlySceneGraphObjects = false; // shows only the Scene Graph objects
+
+	TWeakPtr<IAsyncOperationStatusProvider> ExternalStatusProvider;
 
 	TSharedPtr<FObjectGroupingByClassCategory> ClassCategoryGrouping; // owns the category filter set from the Estimated Memory Breakdown bar
 

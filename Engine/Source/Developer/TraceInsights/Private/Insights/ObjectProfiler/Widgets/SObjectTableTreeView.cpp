@@ -703,6 +703,68 @@ void SObjectTableTreeView::SetShowOnlySceneGraphObjects(bool bShowOnly)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void SObjectTableTreeView::SetExternalOperationStatusProvider(TSharedPtr<IAsyncOperationStatusProvider> InStatusProvider)
+{
+	ExternalStatusProvider = InStatusProvider;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedPtr<IAsyncOperationStatusProvider> SObjectTableTreeView::GetRunningExternalStatusProvider() const
+{
+	TSharedPtr<IAsyncOperationStatusProvider> StatusProvider = ExternalStatusProvider.Pin();
+	return StatusProvider.IsValid() && StatusProvider->IsRunning() ? StatusProvider : nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool SObjectTableTreeView::IsRunning() const
+{
+	return GetRunningExternalStatusProvider().IsValid() || SSessionTableTreeView::IsRunning();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+double SObjectTableTreeView::GetAllOperationsDuration()
+{
+	const TSharedPtr<IAsyncOperationStatusProvider> StatusProvider = GetRunningExternalStatusProvider();
+	return StatusProvider.IsValid() ? StatusProvider->GetAllOperationsDuration() : SSessionTableTreeView::GetAllOperationsDuration();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+double SObjectTableTreeView::GetCurrentOperationDuration()
+{
+	const TSharedPtr<IAsyncOperationStatusProvider> StatusProvider = GetRunningExternalStatusProvider();
+	return StatusProvider.IsValid() ? StatusProvider->GetCurrentOperationDuration() : SSessionTableTreeView::GetCurrentOperationDuration();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+uint32 SObjectTableTreeView::GetOperationCount() const
+{
+	const TSharedPtr<IAsyncOperationStatusProvider> StatusProvider = GetRunningExternalStatusProvider();
+	return StatusProvider.IsValid() ? StatusProvider->GetOperationCount() : SSessionTableTreeView::GetOperationCount();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SObjectTableTreeView::GetCurrentOperationName() const
+{
+	const TSharedPtr<IAsyncOperationStatusProvider> StatusProvider = GetRunningExternalStatusProvider();
+	return StatusProvider.IsValid() ? StatusProvider->GetCurrentOperationName() : SSessionTableTreeView::GetCurrentOperationName();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TOptional<float> SObjectTableTreeView::GetCurrentOperationProgress() const
+{
+	const TSharedPtr<IAsyncOperationStatusProvider> StatusProvider = GetRunningExternalStatusProvider();
+	return StatusProvider.IsValid() ? StatusProvider->GetCurrentOperationProgress() : SSessionTableTreeView::GetCurrentOperationProgress();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 TArray<FString> SObjectTableTreeView::GetCategoryFilter() const
 {
 	return ClassCategoryGrouping ? ClassCategoryGrouping->GetCategoryFilter() : TArray<FString>();

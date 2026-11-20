@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Misc/Optional.h"
 
 class FText;
 
@@ -19,6 +20,8 @@ public:
 	virtual uint32 GetOperationCount() const = 0;
 
 	virtual FText GetCurrentOperationName() const = 0;
+
+	virtual TOptional<float> GetCurrentOperationProgress() const { return TOptional<float>(); }
 };
 
 } // namespace UE::Insights

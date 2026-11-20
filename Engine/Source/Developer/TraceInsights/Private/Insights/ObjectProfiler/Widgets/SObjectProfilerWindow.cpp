@@ -225,6 +225,8 @@ void SObjectProfilerWindow::OnTabClosed_ObjectDetailsView(TSharedRef<SDockTab> T
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<SDockTab> SObjectProfilerWindow::SpawnTab_SnapshotMetricsView(const FSpawnTabArgs& Args)
 {
+	FObjectProfilerManager::Get()->SetSnapshotMetricsViewVisible(true);
+
 	check(SnapshotMetricsView == nullptr);
 	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.ShouldAutosize(false)
@@ -251,6 +253,8 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 void SObjectProfilerWindow::OnTabClosed_SnapshotMetricsView(TSharedRef<SDockTab> TabBeingClosed)
 {
+	FObjectProfilerManager::Get()->SetSnapshotMetricsViewVisible(false);
+
 	SnapshotMetricsView = nullptr;
 	if (ObjectTableTreeView)
 	{

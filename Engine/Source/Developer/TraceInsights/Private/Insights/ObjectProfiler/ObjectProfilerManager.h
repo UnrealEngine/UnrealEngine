@@ -99,6 +99,10 @@ public:
 	void SetObjectDetailsViewVisible(bool bIsVisible) { bIsObjectDetailsViewVisible = bIsVisible; }
 	void ShowHideObjectDetailsView(bool bIsVisible);
 
+	bool IsSnapshotMetricsViewVisible() const { return bIsSnapshotMetricsViewVisible; }
+	void SetSnapshotMetricsViewVisible(bool bIsVisible) { bIsSnapshotMetricsViewVisible = bIsVisible; }
+	void ShowHideSnapshotMetricsView(bool bIsVisible);
+
 	/** @return true, if the Segmented Bar Graph is visible (in toolbar) */
 	bool IsSegmentedBarGraphVisible() const { return bIsSegmentedBarGraphVisible; }
 	void SetSegmentedBarGraphVisible(bool bIsVisible) { bIsSegmentedBarGraphVisible = bIsVisible; }
@@ -165,6 +169,8 @@ private:
 
 	/** If the Object Details view is visible or hidden. */
 	bool bIsObjectDetailsViewVisible = false;
+
+	bool bIsSnapshotMetricsViewVisible = false;
 
 	/** If the Segmented Bar Graph is visible or hidden. */
 	bool bIsSegmentedBarGraphVisible = false;
