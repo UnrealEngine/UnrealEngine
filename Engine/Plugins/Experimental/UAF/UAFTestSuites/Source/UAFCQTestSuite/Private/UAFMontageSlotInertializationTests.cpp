@@ -6,6 +6,7 @@
 #include "UAFMontageSlotInertializationTestTypes.h"
 #include "NotifyHandlerTestTypes.h"
 
+#include "AlphaBlend.h"
 #include "AnimNode/UAFRunAnimNodeComponent.h"
 #include "Animation/AnimData/IAnimationDataController.h"
 #include "Animation/AnimData/IAnimationDataModel.h"
@@ -64,9 +65,9 @@ namespace UE::UAF::Tests::MontageSlotInertialization
 		}
 	};
 
-	// Creates a transient sequence holding every bone at its reference pose moved by InOffset.
+	// Creates a transient sequence holding every bone at its reference pose moved by InOffset, and by InVelocity over time.
 	// Every bone is keyed, so whichever bone the probe reads first carries the offset.
-	UAnimSequence* CreateOffsetPoseSequence(USkeleton* InSkeleton, const FVector& InOffset, float InDurationSeconds)
+	UAnimSequence* CreateOffsetPoseSequence(USkeleton* InSkeleton, const FVector& InOffset, float InDurationSeconds, const FVector& InVelocity = FVector::ZeroVector)
 	{
 		const FScopedLegacyAnimDataModel ScopedLegacyModel;
 
@@ -93,7 +94,8 @@ namespace UE::UAF::Tests::MontageSlotInertialization
 			TArray<FVector3f> ScaleKeys;
 			for (int32 Key = 0; Key <= NumFrames; ++Key)
 			{
-				PosKeys.Add(FVector3f(RefTransform.GetTranslation() + InOffset));
+				const double KeyTime = static_cast<double>(Key) / FramesPerSecond;
+				PosKeys.Add(FVector3f(RefTransform.GetTranslation() + InOffset + InVelocity * KeyTime));
 				RotKeys.Add(FQuat4f(RefTransform.GetRotation()));
 				ScaleKeys.Add(FVector3f(RefTransform.GetScale3D()));
 			}
@@ -112,7 +114,8 @@ namespace UE::UAF::Tests::MontageSlotInertialization
 		return Sequence;
 	}
 
-	TInstancedStruct<FUAFAnimNodeDesc> MakeProbedSlotDesc(UAnimSequence* InInputSequence, bool bInSupportInertialization)
+	TInstancedStruct<FUAFAnimNodeDesc> MakeProbedSlotDesc(UAnimSequence* InInputSequence, bool bInSupportInertialization, EUAFMontageSlotInertializationMode InInertializationMode,
+		const FUAFExtrapolateTowardsSettings& InDeadBlendSettings)
 	{
 		TInstancedStruct<FUAFAnimNodeDesc> InputDesc;
 		FUAFSequencePlayerNodeDesc& Input = InputDesc.InitializeAs<FUAFSequencePlayerNodeDesc>();
@@ -123,6 +126,8 @@ namespace UE::UAF::Tests::MontageSlotInertialization
 		FUAFMontageSlotNodeDesc& Slot = SlotDesc.InitializeAs<FUAFMontageSlotNodeDesc>();
 		Slot.SlotName = FAnimSlotGroup::DefaultSlotName;
 		Slot.bSupportInertialization = bInSupportInertialization;
+		Slot.InertializationMode = InInertializationMode;
+		Slot.DeadBlendSettings = InDeadBlendSettings;
 		Slot.Input = FUAFAnimNodeDescEx::Make(InputDesc, {});
 
 		TInstancedStruct<FUAFAnimNodeDesc> ProbeDesc;
@@ -131,11 +136,19 @@ namespace UE::UAF::Tests::MontageSlotInertialization
 		return ProbeDesc;
 	}
 
-	FMontageBlendSettings MakeInertialBlendSettings()
+	FMontageBlendSettings MakeInertialBlendSettings(EAlphaBlendOption InBlendOption = EAlphaBlendOption::Linear)
 	{
 		FMontageBlendSettings Settings(InertializationDuration);
 		Settings.BlendMode = EMontageBlendMode::Inertialization;
+		Settings.Blend.BlendOption = InBlendOption;
 		return Settings;
+	}
+
+	// The dead blend weight of the montage pose after the given number of updates into the blend.
+	// A Linear montage blend does not ask for a blend option, so the dead blend uses the default one.
+	double GetExpectedDeadBlendAlpha(int32 InNumUpdates, EAlphaBlendOption InBlendOption = UE::Anim::DefaultBlendOption)
+	{
+		return FAlphaBlend::AlphaToBlendOption(FMath::Clamp(InNumUpdates * DeltaTime / InertializationDuration, 0.0f, 1.0f), InBlendOption);
 	}
 
 	// How far the slot output has moved from the input pose towards the montage pose, 0 at the input pose and 1 at the montage pose
@@ -216,14 +229,15 @@ TEST_CLASS(FUAFMontageSlotInertializationTests, "Animation.UAF.Montage")
 	}
 
 	// The helpers below return false once they recorded a failure, so the test method can stop with ASSERT_THAT
-	[[nodiscard]] bool StartSystem(bool bSupportInertialization)
+	[[nodiscard]] bool StartSystem(bool bSupportInertialization, UE::UAF::EUAFMontageSlotInertializationMode InertializationMode = UE::UAF::EUAFMontageSlotInertializationMode::Inertialize,
+		const UE::UAF::FUAFExtrapolateTowardsSettings& DeadBlendSettings = UE::UAF::FUAFExtrapolateTowardsSettings())
 	{
 		using namespace UE::UAF::Tests::MontageSlotInertialization;
 
 		UUAFComponent* UAFComponent = NewObject<UUAFComponent>(Actor);
 		Actor->AddInstanceComponent(UAFComponent);
 		UAFComponent->SetAsset(TInstancedStruct<FUAFSystemFactoryAsset>::Make<FUAFSystemFactoryAsset_AnimNode>(
-			UE::UAF::FUAFAnimNodeDescEx::Make(MakeProbedSlotDesc(InputSequence.Get(), bSupportInertialization), {})));
+			UE::UAF::FUAFAnimNodeDescEx::Make(MakeProbedSlotDesc(InputSequence.Get(), bSupportInertialization, InertializationMode, DeadBlendSettings), {})));
 		// The actor has begun play, so registering also begins play on the component, which activates it
 		UAFComponent->RegisterComponent();
 
@@ -256,22 +270,22 @@ TEST_CLASS(FUAFMontageSlotInertializationTests, "Animation.UAF.Montage")
 		}
 	}
 
-	// Ticks once and returns how far the slot output is towards the montage pose, and whether the slot was inertializing
-	[[nodiscard]] bool TickAndRecord(double& OutMontagePoseAlpha, bool& bOutInertializing)
+	// Ticks once and returns how far the slot output is towards the montage pose, and which inertialization transition the slot blended through.
+	[[nodiscard]] bool TickAndRecord(double& OutMontagePoseAlpha, UE::UAF::ETestInertializationTransition& OutTransition)
 	{
 		using namespace UE::UAF::Tests::MontageSlotInertialization;
 
-		const int32 NumUpdatesBefore = UE::UAF::FUAFTestMontageSlotProbeNode::RecordedInertialTransitions.Num();
+		const int32 NumUpdatesBefore = UE::UAF::FUAFTestMontageSlotProbeNode::RecordedInertializationTransitions.Num();
 		const int32 NumEvaluationsBefore = UE::UAF::FUAFTestMontageSlotProbeAnimOp::RecordedTranslations.Num();
 		Tick(1);
-		if (!Assert.IsTrue(UE::UAF::FUAFTestMontageSlotProbeNode::RecordedInertialTransitions.Num() > NumUpdatesBefore, TEXT("The slot did not update this tick"))
+		if (!Assert.IsTrue(UE::UAF::FUAFTestMontageSlotProbeNode::RecordedInertializationTransitions.Num() > NumUpdatesBefore, TEXT("The slot did not update this tick"))
 			|| !Assert.IsTrue(UE::UAF::FUAFTestMontageSlotProbeAnimOp::RecordedTranslations.Num() > NumEvaluationsBefore, FString::Printf(TEXT("The slot output had no bone transforms on update %d"), NumUpdatesBefore)))
 		{
 			return false;
 		}
 
 		OutMontagePoseAlpha = GetMontagePoseAlpha(UE::UAF::FUAFTestMontageSlotProbeAnimOp::RecordedTranslations.Last(), InputPoseTranslation);
-		bOutInertializing = UE::UAF::FUAFTestMontageSlotProbeNode::RecordedInertialTransitions.Last();
+		OutTransition = UE::UAF::FUAFTestMontageSlotProbeNode::RecordedInertializationTransitions.Last();
 		return true;
 	}
 
@@ -282,16 +296,16 @@ TEST_CLASS(FUAFMontageSlotInertializationTests, "Animation.UAF.Montage")
 
 		// The transition completes once its duration elapsed and the slot prunes it on the following update
 		const int32 NumTicks = FMath::CeilToInt(InertializationDuration / DeltaTime) + 3;
-		bool bInertializing = true;
+		UE::UAF::ETestInertializationTransition Transition = UE::UAF::ETestInertializationTransition::None;
 		for (int32 TickIndex = 0; TickIndex < NumTicks; ++TickIndex)
 		{
-			if (!TickAndRecord(OutMontagePoseAlpha, bInertializing))
+			if (!TickAndRecord(OutMontagePoseAlpha, Transition))
 			{
 				return false;
 			}
 		}
 
-		return Assert.IsFalse(bInertializing, TEXT("The inertial transition was not pruned after its duration"));
+		return Assert.IsTrue(Transition == UE::UAF::ETestInertializationTransition::None, TEXT("The inertialization transition was not pruned after its duration"));
 	}
 
 	// Puts a spawn modifier notify state with no SiteTag on the sequence the montage plays, over [InStart, InStart + InDuration].
@@ -366,15 +380,15 @@ TEST_CLASS(FUAFMontageSlotInertializationTests, "Animation.UAF.Montage")
 
 		// The montage is at full weight right away, the inertial transition hides the snap
 		double MontagePoseAlpha = 1.0;
-		bool bInertializing = false;
-		ASSERT_THAT(IsTrue(TickAndRecord(MontagePoseAlpha, bInertializing)));
-		ASSERT_THAT(IsTrue(bInertializing, TEXT("The slot did not create an inertial transition for an inertializing montage")));
+		UE::UAF::ETestInertializationTransition Transition = UE::UAF::ETestInertializationTransition::None;
+		ASSERT_THAT(IsTrue(TickAndRecord(MontagePoseAlpha, Transition)));
+		ASSERT_THAT(IsTrue(Transition == UE::UAF::ETestInertializationTransition::Inertial, TEXT("The slot did not create an inertial transition for an inertializing montage")));
 		ASSERT_THAT(IsTrue(MontagePoseAlpha < 0.1, FString::Printf(TEXT("The first update after the play should stay at the input pose, was %.3f of the way to the montage pose"), MontagePoseAlpha)));
 
 		// Moving towards the montage pose while the offset decays
 		double NextMontagePoseAlpha = 0.0;
-		ASSERT_THAT(IsTrue(TickAndRecord(NextMontagePoseAlpha, bInertializing)));
-		ASSERT_THAT(IsTrue(bInertializing));
+		ASSERT_THAT(IsTrue(TickAndRecord(NextMontagePoseAlpha, Transition)));
+		ASSERT_THAT(IsTrue(Transition == UE::UAF::ETestInertializationTransition::Inertial));
 		ASSERT_THAT(IsTrue(NextMontagePoseAlpha > MontagePoseAlpha, TEXT("The slot output did not move towards the montage pose")));
 
 		double SettledMontagePoseAlpha = 0.0;
@@ -397,9 +411,9 @@ TEST_CLASS(FUAFMontageSlotInertializationTests, "Animation.UAF.Montage")
 
 		AnimInstance->Montage_StopWithBlendSettings(MakeInertialBlendSettings(), Montage.Get());
 
-		bool bInertializing = false;
-		ASSERT_THAT(IsTrue(TickAndRecord(MontagePoseAlpha, bInertializing)));
-		ASSERT_THAT(IsTrue(bInertializing, TEXT("The slot did not create an inertial transition for a montage that stopped inertializing")));
+		UE::UAF::ETestInertializationTransition Transition = UE::UAF::ETestInertializationTransition::None;
+		ASSERT_THAT(IsTrue(TickAndRecord(MontagePoseAlpha, Transition)));
+		ASSERT_THAT(IsTrue(Transition == UE::UAF::ETestInertializationTransition::Inertial, TEXT("The slot did not create an inertial transition for a montage that stopped inertializing")));
 		ASSERT_THAT(IsTrue(MontagePoseAlpha > 0.9, FString::Printf(TEXT("The first update after the stop should stay at the montage pose, was %.3f of the way there"), MontagePoseAlpha)));
 
 		ASSERT_THAT(IsTrue(TickUntilSettled(MontagePoseAlpha)));
@@ -415,10 +429,176 @@ TEST_CLASS(FUAFMontageSlotInertializationTests, "Animation.UAF.Montage")
 		ASSERT_THAT(IsTrue(MeshComponent->GetAnimInstance()->Montage_PlayWithBlendSettings(Montage.Get(), MakeInertialBlendSettings()) > 0.0f));
 
 		double MontagePoseAlpha = 0.0;
-		bool bInertializing = true;
-		ASSERT_THAT(IsTrue(TickAndRecord(MontagePoseAlpha, bInertializing)));
-		ASSERT_THAT(IsFalse(bInertializing, TEXT("A slot that does not support inertialization created an inertial transition")));
+		UE::UAF::ETestInertializationTransition Transition = UE::UAF::ETestInertializationTransition::Inertial;
+		ASSERT_THAT(IsTrue(TickAndRecord(MontagePoseAlpha, Transition)));
+		ASSERT_THAT(IsTrue(Transition == UE::UAF::ETestInertializationTransition::None, TEXT("A slot that does not support inertialization created an inertialization transition")));
 		ASSERT_THAT(IsNear(1.0, MontagePoseAlpha, 0.01));
+	}
+
+	TEST_METHOD(DeadBlendPlay_BlendsFromInput)
+	{
+		using namespace UE::UAF::Tests::MontageSlotInertialization;
+
+		ASSERT_THAT(IsTrue(StartSystem(/*bSupportInertialization*/ true, UE::UAF::EUAFMontageSlotInertializationMode::DeadBlend)));
+		ASSERT_THAT(IsTrue(MeshComponent->GetAnimInstance()->Montage_PlayWithBlendSettings(Montage.Get(), MakeInertialBlendSettings()) > 0.0f));
+
+		// The poses don't move, so the dead blend is a plain cross-fade following the blend curve.
+		for (int32 NumUpdates = 1; NumUpdates <= 2; ++NumUpdates)
+		{
+			double MontagePoseAlpha = 0.0;
+			UE::UAF::ETestInertializationTransition Transition = UE::UAF::ETestInertializationTransition::None;
+			ASSERT_THAT(IsTrue(TickAndRecord(MontagePoseAlpha, Transition)));
+			ASSERT_THAT(IsTrue(Transition == UE::UAF::ETestInertializationTransition::DeadBlend, TEXT("The slot did not create a dead blend transition for an inertializing montage")));
+			ASSERT_THAT(IsNear(GetExpectedDeadBlendAlpha(NumUpdates), MontagePoseAlpha, 0.02));
+		}
+
+		double SettledMontagePoseAlpha = 0.0;
+		ASSERT_THAT(IsTrue(TickUntilSettled(SettledMontagePoseAlpha)));
+		ASSERT_THAT(IsNear(1.0, SettledMontagePoseAlpha, 0.01));
+	}
+
+	TEST_METHOD(DeadBlendStop_BlendsFromMontage)
+	{
+		using namespace UE::UAF::Tests::MontageSlotInertialization;
+
+		ASSERT_THAT(IsTrue(StartSystem(/*bSupportInertialization*/ true, UE::UAF::EUAFMontageSlotInertializationMode::DeadBlend)));
+
+		UAnimInstance* AnimInstance = MeshComponent->GetAnimInstance();
+		ASSERT_THAT(IsTrue(AnimInstance->Montage_PlayWithBlendSettings(Montage.Get(), MakeInertialBlendSettings()) > 0.0f));
+
+		double MontagePoseAlpha = 0.0;
+		ASSERT_THAT(IsTrue(TickUntilSettled(MontagePoseAlpha)));
+		ASSERT_THAT(IsNear(1.0, MontagePoseAlpha, 0.01));
+
+		AnimInstance->Montage_StopWithBlendSettings(MakeInertialBlendSettings(), Montage.Get());
+
+		UE::UAF::ETestInertializationTransition Transition = UE::UAF::ETestInertializationTransition::None;
+		ASSERT_THAT(IsTrue(TickAndRecord(MontagePoseAlpha, Transition)));
+		ASSERT_THAT(IsTrue(Transition == UE::UAF::ETestInertializationTransition::DeadBlend, TEXT("The slot did not create a dead blend transition for a montage that stopped inertializing")));
+		ASSERT_THAT(IsNear(1.0 - GetExpectedDeadBlendAlpha(1), MontagePoseAlpha, 0.02));
+
+		ASSERT_THAT(IsTrue(TickUntilSettled(MontagePoseAlpha)));
+		ASSERT_THAT(IsNear(0.0, MontagePoseAlpha, 0.01));
+	}
+
+	TEST_METHOD(DeadBlendPlay_ExtrapolatesMovingInput)
+	{
+		using namespace UE::UAF::Tests::MontageSlotInertialization;
+
+		// The input rises, away from the montage pose, long enough not to loop during the test.
+		const FVector InputVelocity(0.0, 0.0, 300.0);
+		InputSequence.Reset(CreateOffsetPoseSequence(MeshComponent->GetSkeletalMeshAsset()->GetSkeleton(), InputPoseOffset, 10.0f, InputVelocity));
+
+		ASSERT_THAT(IsTrue(StartSystem(/*bSupportInertialization*/ true, UE::UAF::EUAFMontageSlotInertializationMode::DeadBlend)));
+		const FVector LastInputTranslation = UE::UAF::FUAFTestMontageSlotProbeAnimOp::RecordedTranslations.Last();
+
+		ASSERT_THAT(IsTrue(MeshComponent->GetAnimInstance()->Montage_PlayWithBlendSettings(Montage.Get(), MakeInertialBlendSettings()) > 0.0f));
+
+		double MontagePoseAlpha = 0.0;
+		UE::UAF::ETestInertializationTransition Transition = UE::UAF::ETestInertializationTransition::None;
+		ASSERT_THAT(IsTrue(TickAndRecord(MontagePoseAlpha, Transition)));
+		ASSERT_THAT(IsTrue(Transition == UE::UAF::ETestInertializationTransition::DeadBlend));
+
+		// Cross-fading the last recorded input would pull it down towards the montage pose.
+		// Extrapolating carries it on upwards.
+		const FVector OutputTranslation = UE::UAF::FUAFTestMontageSlotProbeAnimOp::RecordedTranslations.Last();
+		ASSERT_THAT(IsTrue(OutputTranslation.Z > LastInputTranslation.Z,
+			FString::Printf(TEXT("The first update after the play should continue the input's motion, went from %.2f to %.2f"), LastInputTranslation.Z, OutputTranslation.Z)));
+	}
+
+	TEST_METHOD(DeadBlendPlay_UsesSlotSettings)
+	{
+		using namespace UE::UAF::Tests::MontageSlotInertialization;
+
+		const FVector InputVelocity(0.0, 0.0, 300.0);
+		InputSequence.Reset(CreateOffsetPoseSequence(MeshComponent->GetSkeletalMeshAsset()->GetSkeleton(), InputPoseOffset, 10.0f, InputVelocity));
+
+		// Without any translation velocity the slot output is not extrapolated, only cross-faded.
+		UE::UAF::FUAFExtrapolateTowardsSettings Frozen;
+		Frozen.MaxTranslationVelocity = 0.0f;
+		ASSERT_THAT(IsTrue(StartSystem(/*bSupportInertialization*/ true, UE::UAF::EUAFMontageSlotInertializationMode::DeadBlend, Frozen)));
+		const FVector LastInputTranslation = UE::UAF::FUAFTestMontageSlotProbeAnimOp::RecordedTranslations.Last();
+
+		ASSERT_THAT(IsTrue(MeshComponent->GetAnimInstance()->Montage_PlayWithBlendSettings(Montage.Get(), MakeInertialBlendSettings()) > 0.0f));
+
+		double MontagePoseAlpha = 0.0;
+		UE::UAF::ETestInertializationTransition Transition = UE::UAF::ETestInertializationTransition::None;
+		ASSERT_THAT(IsTrue(TickAndRecord(MontagePoseAlpha, Transition)));
+		ASSERT_THAT(IsTrue(Transition == UE::UAF::ETestInertializationTransition::DeadBlend));
+
+		// The cross-fade pulls the last recorded input down towards the montage pose.
+		const FVector OutputTranslation = UE::UAF::FUAFTestMontageSlotProbeAnimOp::RecordedTranslations.Last();
+		ASSERT_THAT(IsTrue(OutputTranslation.Z < LastInputTranslation.Z,
+			FString::Printf(TEXT("The slot's dead blend settings should stop the extrapolation, went from %.2f to %.2f"), LastInputTranslation.Z, OutputTranslation.Z)));
+	}
+
+	TEST_METHOD(DeadBlendPlay_UsesMontageBlendMode)
+	{
+		using namespace UE::UAF::Tests::MontageSlotInertialization;
+
+		ASSERT_THAT(IsTrue(StartSystem(/*bSupportInertialization*/ true, UE::UAF::EUAFMontageSlotInertializationMode::DeadBlend)));
+
+		// A non-Linear montage blend asks the inertialization for its blend option.
+		// CircularIn stays well clear of the default curve, so ignoring the request's blend option would fail.
+		const EAlphaBlendOption BlendOption = EAlphaBlendOption::CircularIn;
+		ASSERT_THAT(IsTrue(MeshComponent->GetAnimInstance()->Montage_PlayWithBlendSettings(Montage.Get(), MakeInertialBlendSettings(BlendOption)) > 0.0f));
+
+		for (int32 NumUpdates = 1; NumUpdates <= 3; ++NumUpdates)
+		{
+			ASSERT_THAT(IsTrue(FMath::Abs(GetExpectedDeadBlendAlpha(NumUpdates, BlendOption) - GetExpectedDeadBlendAlpha(NumUpdates)) > 0.02,
+				TEXT("The montage blend option must differ from the default one by more than the tolerance")));
+
+			double MontagePoseAlpha = 0.0;
+			UE::UAF::ETestInertializationTransition Transition = UE::UAF::ETestInertializationTransition::None;
+			ASSERT_THAT(IsTrue(TickAndRecord(MontagePoseAlpha, Transition)));
+			ASSERT_THAT(IsTrue(Transition == UE::UAF::ETestInertializationTransition::DeadBlend));
+			ASSERT_THAT(IsNear(GetExpectedDeadBlendAlpha(NumUpdates, BlendOption), MontagePoseAlpha, 0.02));
+		}
+	}
+
+	TEST_METHOD(DeadBlendWithoutSupport_Snaps)
+	{
+		using namespace UE::UAF::Tests::MontageSlotInertialization;
+
+		ASSERT_THAT(IsTrue(StartSystem(/*bSupportInertialization*/ false, UE::UAF::EUAFMontageSlotInertializationMode::DeadBlend)));
+		ASSERT_THAT(IsTrue(MeshComponent->GetAnimInstance()->Montage_PlayWithBlendSettings(Montage.Get(), MakeInertialBlendSettings()) > 0.0f));
+
+		double MontagePoseAlpha = 0.0;
+		UE::UAF::ETestInertializationTransition Transition = UE::UAF::ETestInertializationTransition::DeadBlend;
+		ASSERT_THAT(IsTrue(TickAndRecord(MontagePoseAlpha, Transition)));
+		ASSERT_THAT(IsTrue(Transition == UE::UAF::ETestInertializationTransition::None, TEXT("The mode alone made a slot without inertialization support create an inertialization transition")));
+		ASSERT_THAT(IsNear(1.0, MontagePoseAlpha, 0.01));
+	}
+
+	TEST_METHOD(DeadBlendStopMidBlend_DoesNotJump)
+	{
+		using namespace UE::UAF::Tests::MontageSlotInertialization;
+
+		ASSERT_THAT(IsTrue(StartSystem(/*bSupportInertialization*/ true, UE::UAF::EUAFMontageSlotInertializationMode::DeadBlend)));
+
+		UAnimInstance* AnimInstance = MeshComponent->GetAnimInstance();
+		ASSERT_THAT(IsTrue(AnimInstance->Montage_PlayWithBlendSettings(Montage.Get(), MakeInertialBlendSettings()) > 0.0f));
+
+		// Halfway into the blend in.
+		double MontagePoseAlpha = 0.0;
+		UE::UAF::ETestInertializationTransition Transition = UE::UAF::ETestInertializationTransition::None;
+		for (int32 TickIndex = 0; TickIndex < 3; ++TickIndex)
+		{
+			ASSERT_THAT(IsTrue(TickAndRecord(MontagePoseAlpha, Transition)));
+		}
+		ASSERT_THAT(IsTrue(MontagePoseAlpha > 0.3, FString::Printf(TEXT("The blend in should be under way, was %.3f of the way to the montage pose"), MontagePoseAlpha)));
+
+		// Snapping back to the input would drop all of that in one update.
+		AnimInstance->Montage_StopWithBlendSettings(MakeInertialBlendSettings(), Montage.Get());
+
+		const double MontagePoseAlphaBeforeStop = MontagePoseAlpha;
+		ASSERT_THAT(IsTrue(TickAndRecord(MontagePoseAlpha, Transition)));
+		ASSERT_THAT(IsTrue(Transition == UE::UAF::ETestInertializationTransition::DeadBlend));
+		ASSERT_THAT(IsTrue(FMath::Abs(MontagePoseAlpha - MontagePoseAlphaBeforeStop) < 0.2,
+			FString::Printf(TEXT("The stop jumped from %.3f to %.3f of the way to the montage pose"), MontagePoseAlphaBeforeStop, MontagePoseAlpha)));
+
+		ASSERT_THAT(IsTrue(TickUntilSettled(MontagePoseAlpha)));
+		ASSERT_THAT(IsNear(0.0, MontagePoseAlpha, 0.01));
 	}
 };
 

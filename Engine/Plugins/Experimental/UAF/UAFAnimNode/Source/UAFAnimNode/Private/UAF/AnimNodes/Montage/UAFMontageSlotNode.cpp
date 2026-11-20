@@ -2,7 +2,9 @@
 
 #include "UAF/AnimNodes/Montage/UAFMontageSlotNode.h"
 
+#include "AlphaBlend.h"
 #include "Animation/ActiveMontageInstanceScope.h"
+#include "Animation/AnimInertializationRequest.h"
 #include "Animation/BlendProfile.h"
 #include "Animation/Skeleton.h"
 #include "Injection/UAFMontageComponent.h"
@@ -15,6 +17,7 @@
 #include "UAF/AnimNodes/Montage/UAFAnimNodeMontageTypes.h"
 #include "UAF/AnimNodes/Montage/UAFMontageAdditiveTransitionNode.h"
 #include "UAF/AnimNodes/Montage/UAFMontageBlendTransitionNode.h"
+#include "UAF/AnimNodes/Montage/UAFMontageDeadBlendTransitionNode.h"
 #include "UAF/AnimNodes/Montage/UAFMontageInertialTransitionNode.h"
 #include "UAF/AnimNodes/Montage/UAFMontagePlayerNode.h"
 
@@ -80,7 +83,7 @@ namespace UE::UAF
 
 		if (Data.bSupportInertialization)
 		{
-			// Unsigned to match the inertial transition, which measures velocity over the elapsed time regardless of play direction
+			// Unsigned to match the inertialization transitions, which measure velocity over the elapsed time regardless of play direction.
 			RecordSlotOutputOp.SetDeltaTime(FMath::Abs(Context.GetDeltaTime()));
 		}
 
@@ -407,11 +410,12 @@ namespace UE::UAF
 	{
 		TArray<FActiveMontageEntry>& TrackedMontageData = MontageSlotData.GetMontageEntries();
 
-		const float InertialSwitchDuration = FindInertializationDuration(Context);
-		const bool bPerformInertialSwitch = InertialSwitchDuration > 0.0f && SlotPoseBuffer.Num() > 0;
-		if (bPerformInertialSwitch)
+		const TOptional<FSlotInertialization> Inertialization = FindInertialization(Context);
+		const bool bPerformInertialization = Inertialization.IsSet() && SlotPoseBuffer.Num() > 0;
+		if (bPerformInertialization)
 		{
-			// The old tree is abandoned and rebuilt from the up to date montage data, the inertial transition hides the switch.
+			// The slot abandons the old tree and rebuilds it from the up-to-date montage data.
+			// The inertialization transition hides the change.
 			// On blending in a montage with inertialization this is most likely only that montage, unless it was played with bStopAllMontages == false.
 			// The input is kept rather than recreated, it may still be visible under the montages and has state of its own (e.g. a state machine).
 			FUAFAnimNodePtr InputNode = DetachInputNode(Context);
@@ -522,17 +526,17 @@ namespace UE::UAF
 		}
 
 		// Wrapped last so the transition's target is the finished rebuilt tree
-		if (bPerformInertialSwitch)
+		if (bPerformInertialization)
 		{
-			CreateInertialTransition(Context, InertialSwitchDuration);
+			CreateInertializationTransition(Context, Inertialization.GetValue());
 		}
 	}
 
-	float FUAFMontageSlotNode::FindInertializationDuration(const FUAFAnimGraphUpdateContext& Context) const
+	TOptional<FUAFMontageSlotNode::FSlotInertialization> FUAFMontageSlotNode::FindInertialization(const FUAFAnimGraphUpdateContext& Context) const
 	{
 		if (!Data.bSupportInertialization || !bMontagesChangedThisUpdate || SlotGroupName.IsNone())
 		{
-			return 0.0f;
+			return {};
 		}
 
 		FUAFAssetInstance* VariablesOwner = Context.GetVariablesOwner();
@@ -540,14 +544,23 @@ namespace UE::UAF
 		const FUAFMontageComponent* MontageComponent = ModuleInstance ? ModuleInstance->TryGetComponent<FUAFMontageComponent>() : nullptr;
 		if (MontageComponent == nullptr)
 		{
-			return 0.0f;
+			return {};
 		}
 
-		const FInertializationRequest* SlotRequest = MontageComponent->FindInertializationRequestForGroup(SlotGroupName);
-		return SlotRequest ? SlotRequest->Duration : 0.0f;
+		// The game thread rewrites the montage component's requests, so copy what the transition needs instead of holding the request.
+		const ::FInertializationRequest* SlotRequest = MontageComponent->FindInertializationRequestForGroup(SlotGroupName);
+		if (SlotRequest == nullptr || SlotRequest->Duration <= 0.0f)
+		{
+			return {};
+		}
+
+		FSlotInertialization Inertialization;
+		Inertialization.Duration = SlotRequest->Duration;
+		Inertialization.BlendOption = SlotRequest->bUseBlendMode ? SlotRequest->BlendMode : UE::Anim::DefaultBlendOption;
+		return Inertialization;
 	}
 
-	void FUAFMontageSlotNode::CreateInertialTransition(FUAFAnimGraphUpdateContext& Context, const float Duration)
+	void FUAFMontageSlotNode::CreateInertializationTransition(FUAFAnimGraphUpdateContext& Context, const FSlotInertialization& Inertialization)
 	{
 		const FUAFAnimNodePtr RebuiltTree = GetFirstChild();
 		SetChildAt(SourceChildIndex, nullptr);
@@ -555,22 +568,43 @@ namespace UE::UAF
 		const FUAFRecordedPose* NewestOutput = SlotPoseBuffer.GetRecordedPose(0);
 		check(NewestOutput);
 
-		// Measure the source velocity from the previous recording when there is one, otherwise the source starts at rest
+		// Measure the source velocity from the previous recording when there is one, otherwise the source starts at rest.
+		// A previous recording from another named set can't be combined with the newest one, so the source starts at rest then too.
 		const FUAFRecordedPose* PreviousOutput = SlotPoseBuffer.GetRecordedPose(1);
-		const FPoseValueBundleSnapshot& VelocityReferencePose = PreviousOutput ? PreviousOutput->Pose : NewestOutput->Pose;
+		const bool bPreviousOutputIsUsable = PreviousOutput && PreviousOutput->Pose.GetNamedSet() == NewestOutput->Pose.GetNamedSet();
+		const FPoseValueBundleSnapshot& VelocityReferencePose = bPreviousOutputIsUsable ? PreviousOutput->Pose : NewestOutput->Pose;
 
 		const FUAFAnimNodePtr RecordedSource = MakeAnimNode<FUAFReadPoseFromSnapshotNode>(Context, NewestOutput->Pose);
-		const FUAFAnimNodePtr NewTransition = MakeAnimNode<FUAFMontageInertialTransitionNode>(Context, RecordedSource, RebuiltTree, VelocityReferencePose, Duration, NewestOutput->DeltaTime);
+		FUAFAnimNodePtr NewTransition;
+		switch (Data.InertializationMode)
+		{
+		case EUAFMontageSlotInertializationMode::DeadBlend:
+			NewTransition = MakeAnimNode<FUAFMontageDeadBlendTransitionNode>(Context, RecordedSource, RebuiltTree, VelocityReferencePose, NewestOutput->Pose, Inertialization.Duration, NewestOutput->DeltaTime,
+				Inertialization.BlendOption, Data.DeadBlendSettings);
+			break;
+
+		default:
+			// An unknown mode name loads as the enum's max value.
+			// Inertializing instead keeps the rebuilt tree in the slot.
+			ensureMsgf(false, TEXT("Unknown montage slot inertialization mode %d, inertializing instead."), static_cast<int32>(Data.InertializationMode));
+			[[fallthrough]];
+
+		case EUAFMontageSlotInertializationMode::Inertialize:
+			NewTransition = MakeAnimNode<FUAFMontageInertialTransitionNode>(Context, RecordedSource, RebuiltTree, VelocityReferencePose, Inertialization.Duration, NewestOutput->DeltaTime);
+			break;
+		}
+
 		SetChildAt(SourceChildIndex, NewTransition);
 	}
 
 	FUAFAnimNodePtr FUAFMontageSlotNode::GetMontageTreeRoot() const
 	{
-		// An inertial transition only ever sits directly below the slot, its source is the recorded slot output
+		// An inertialization transition only ever sits directly below the slot.
+		// Its source is the recorded slot output.
 		const FUAFAnimNodePtr& Child = GetFirstChild();
-		if (const FUAFMontageInertialTransitionNode* InertialTransition = Cast<FUAFMontageInertialTransitionNode>(Child))
+		if (const IUAFMontageInertializationTransitionNode* InertializationTransition = Cast<IUAFMontageInertializationTransitionNode>(Child))
 		{
-			return InertialTransition->GetTarget();
+			return InertializationTransition->GetMontageTree();
 		}
 
 		return Child;
@@ -578,9 +612,9 @@ namespace UE::UAF
 
 	void FUAFMontageSlotNode::SetMontageTreeRoot(const FUAFAnimNodePtr& NewRoot)
 	{
-		if (FUAFMontageInertialTransitionNode* InertialTransition = Cast<FUAFMontageInertialTransitionNode>(GetFirstChild()))
+		if (IUAFMontageInertializationTransitionNode* InertializationTransition = Cast<IUAFMontageInertializationTransitionNode>(GetFirstChild()))
 		{
-			InertialTransition->SetMontageTree(NewRoot);
+			InertializationTransition->SetMontageTree(NewRoot);
 			return;
 		}
 

@@ -7,6 +7,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
+#include "UAF/AnimNodes/Montage/UAFMontageDeadBlendTransitionNode.h"
 #include "UAF/AnimNodes/Montage/UAFMontageInertialTransitionNode.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
@@ -44,6 +45,14 @@ namespace UE::UAF
 
 	struct FUAFTestMontageSlotProbeNode;
 
+	// Which inertialization transition a slot blends through in an update.
+	enum class ETestInertializationTransition : uint8
+	{
+		None,
+		Inertial,
+		DeadBlend,
+	};
+
 	// Desc for the probe below, wrap a montage slot desc in it
 	USTRUCT()
 	struct FUAFTestMontageSlotProbeNodeDesc : public FUAFModifierAnimNodeDesc
@@ -53,7 +62,7 @@ namespace UE::UAF
 		virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 	};
 
-	// Sits directly above a montage slot and records, per update, whether the slot blends through an inertial transition and the output pose of the slot.
+	// Sits directly above a montage slot and records, per update, which inertialization transition the slot blends through and the output pose of the slot.
 	// The recordings are statics, since the system that owns the probe is only reachable from the test through its component.
 	// The system writes them on a worker thread, but World->Tick blocks until the tick groups it runs in have completed.
 	// The test only reads and resets them between ticks, so they need no lock.
@@ -73,16 +82,25 @@ namespace UE::UAF
 		{
 			const FUAFAnimNodePtr& SlotNode = GetChild();
 			const FUAFAnimNodePtr SlotChild = (SlotNode && SlotNode->HasChildren()) ? SlotNode->GetFirstChild() : FUAFAnimNodePtr();
-			RecordedInertialTransitions.Add(Cast<FUAFMontageInertialTransitionNode>(SlotChild) != nullptr);
+			ETestInertializationTransition Transition = ETestInertializationTransition::None;
+			if (Cast<FUAFMontageInertialTransitionNode>(SlotChild) != nullptr)
+			{
+				Transition = ETestInertializationTransition::Inertial;
+			}
+			else if (Cast<FUAFMontageDeadBlendTransitionNode>(SlotChild) != nullptr)
+			{
+				Transition = ETestInertializationTransition::DeadBlend;
+			}
+			RecordedInertializationTransitions.Add(Transition);
 		}
 
 		static void ResetRecordings()
 		{
-			RecordedInertialTransitions.Reset();
+			RecordedInertializationTransitions.Reset();
 			FUAFTestMontageSlotProbeAnimOp::RecordedTranslations.Reset();
 		}
 
-		inline static TArray<bool> RecordedInertialTransitions;
+		inline static TArray<ETestInertializationTransition> RecordedInertializationTransitions;
 
 	private:
 		FUAFTestMontageSlotProbeAnimOp ProbeOp;

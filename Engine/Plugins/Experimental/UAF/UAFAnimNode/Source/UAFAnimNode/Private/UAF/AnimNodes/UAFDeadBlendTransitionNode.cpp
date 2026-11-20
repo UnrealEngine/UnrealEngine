@@ -54,10 +54,49 @@ namespace UE::UAF
 			PoseExtrapolateOps.Get<4>().SetExtrapolationSettings(ExtrapolationSettings);
 			PoseExtrapolateOps.Get<6>().SetBlendOption(InBlendOption);
 
+			// SetHistory sets up the rest of PoseRecordAndExtrapolateOps, which only a transition with history uses.
+			PoseRecordAndExtrapolateOps.Get<RecordAndExtrapolateExtrapolateOp>().SetExtrapolationSettings(ExtrapolationSettings);
+			PoseRecordAndExtrapolateOps.Get<RecordAndExtrapolateBlendOp>().SetBlendOption(InBlendOption);
+
 			SetPostAnimOp(&PoseRecordOps);
 
 			UpdateStage = 0;
 		}
+	}
+
+	void FUAFDeadBlendTransitionNode::SetHistory(const FPoseValueBundleSnapshot& InPrevSource, const FPoseValueBundleSnapshot& InCurrSource, const FPoseValueBundleSnapshot* InPrevTarget, float InPoseDeltaTime)
+	{
+		check(UpdateStage == 0 && GetSource() && GetTarget() && Duration > 0.0f);
+
+		PrevSource = InPrevSource;
+		CurrSource = InCurrSource;
+		CurrDeltaTime = InPoseDeltaTime;
+		bHasHistory = true;
+
+		PoseRecordAndExtrapolateOps.SetDebugOwner(this);
+		PoseRecordAndExtrapolateOps.Get<0>().SetPoseSnapshot(&CurrTarget); // Pop & Store Target.
+		// Get<1> pops and discards the source.
+		PoseRecordAndExtrapolateOps.Get<2>().SetPoseSnapshot(&CurrTarget); // Push Target to blend towards.
+		PoseRecordAndExtrapolateOps.Get<3>().SetPoseSnapshot(&PrevSource); // Push for Extrapolation PrevSource.
+		PoseRecordAndExtrapolateOps.Get<4>().SetPoseSnapshot(&CurrSource); // Push for Extrapolation CurrSource.
+		PoseRecordAndExtrapolateOps.Get<RecordAndExtrapolatePrevTargetOp>().SetPoseSnapshot(&PrevTarget); // Push for Extrapolation PrevTarget.
+		PoseRecordAndExtrapolateOps.Get<6>().SetPoseSnapshot(&CurrTarget); // Push for Extrapolation CurrTarget.
+		PoseRecordAndExtrapolateOps.Get<RecordAndExtrapolateExtrapolateOp>().SetPoseDeltaTime(CurrDeltaTime);
+
+		if (InPrevTarget)
+		{
+			PrevTarget = *InPrevTarget;
+		}
+		else
+		{
+			// There is only one frame of the target, so the current target stands in for the previous one.
+			PoseRecordAndExtrapolateOps.Get<RecordAndExtrapolatePrevTargetOp>().SetPoseSnapshot(&CurrTarget);
+			PoseExtrapolateOps.Get<2>().SetPoseSnapshot(&CurrTarget);
+		}
+
+		// Recording the source for an update first would freeze the output on it for that update.
+		UpdateStage = 1;
+		SetPostAnimOp(&PoseRecordAndExtrapolateOps);
 	}
 
 	void FUAFDeadBlendTransitionNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
@@ -75,7 +114,14 @@ namespace UE::UAF
 		}
 
 		const float TargetWeight = DeadBlendTransitionNode::Private::bShowExtrapolations ? 0.0f :
-			Duration > 0.0f && !IsComplete() ? 1.0f - TimeRemaining / Duration : 1.0f;
+			Duration > 0.0f ? 1.0f - TimeRemaining / Duration : 1.0f;
+
+		// The time since the "Curr" source was recorded.
+		// With history the "Curr" source was recorded the update before this transition started.
+		// Without history it was recorded on our second update.
+		const float ExtrapolationTime = bHasHistory
+			? Duration - TimeRemaining
+			: Duration - TimeRemaining - PrevDeltaTime - CurrDeltaTime;
 
 		if (UpdateStage == 0)
 		{
@@ -92,14 +138,23 @@ namespace UE::UAF
 		}
 		else if (UpdateStage == 1)
 		{
-			CurrDeltaTime = GetTransitionDeltaTime(Context);
+			if (bHasHistory)
+			{
+				// The history already holds the "Prev" source, so the first update extrapolates.
+				PoseRecordAndExtrapolateOps.Get<RecordAndExtrapolateExtrapolateOp>().SetExtrapolationTime(ExtrapolationTime);
+				PoseRecordAndExtrapolateOps.Get<RecordAndExtrapolateBlendOp>().SetInterpolationAlpha(TargetWeight);
+			}
+			else
+			{
+				CurrDeltaTime = GetTransitionDeltaTime(Context);
 
-			// Store and then re-load Source and Target poses into "Curr" buffers and set blend weight
-			PoseRecordOps.Get<0>().SetPoseSnapshot(&CurrTarget);
-			PoseRecordOps.Get<1>().SetPoseSnapshot(&CurrSource);
-			PoseRecordOps.Get<2>().SetPoseSnapshot(&CurrSource);
-			PoseRecordOps.Get<3>().SetPoseSnapshot(&CurrTarget);
-			PoseRecordOps.Get<4>().SetInterpolationAlpha(TargetWeight);
+				// Store and then re-load Source and Target poses into "Curr" buffers and set blend weight
+				PoseRecordOps.Get<0>().SetPoseSnapshot(&CurrTarget);
+				PoseRecordOps.Get<1>().SetPoseSnapshot(&CurrSource);
+				PoseRecordOps.Get<2>().SetPoseSnapshot(&CurrSource);
+				PoseRecordOps.Get<3>().SetPoseSnapshot(&CurrTarget);
+				PoseRecordOps.Get<4>().SetInterpolationAlpha(TargetWeight);
+			}
 
 			UpdateStage++;
 		}
@@ -112,7 +167,7 @@ namespace UE::UAF
 			PoseExtrapolateOps.Get<4>().SetPoseDeltaTime(CurrDeltaTime);
 
 			// Set the extrapolation time based on the time since "Curr" was recorded
-			PoseExtrapolateOps.Get<4>().SetExtrapolationTime(Duration - TimeRemaining - PrevDeltaTime - CurrDeltaTime);
+			PoseExtrapolateOps.Get<4>().SetExtrapolationTime(ExtrapolationTime);
 
 			// Set the blend weight
 			PoseExtrapolateOps.Get<6>().SetInterpolationAlpha(TargetWeight);

@@ -29,23 +29,7 @@ namespace UE::UAF
 	{
 		SCOPED_NAMED_EVENT(AnimNode_Update_UAFMontageInertialTransitionNode, FColor::Blue);
 
-		// The rebuilt montage tree is our target, so completed montage transitions inside it are pruned here.
-		// The source is the recorded slot output and holds no transitions.
-		if (FUAFAnimNode* TargetChild = GetTarget())
-		{
-			const IUAFTransitionNode* NestedTransition = Cast<IUAFTransitionNode>(TargetChild);
-			if (NestedTransition && NestedTransition->IsComplete())
-			{
-				if (IUAFMontageTransitionNode* NestedMontageTransition = Cast<IUAFMontageTransitionNode>(TargetChild))
-				{
-					const FUAFAnimNodePtr NewTarget = (NestedMontageTransition->GetMontageTransitionState() == EUAFMontageTransitionState::BlendCompleteToSource)
-						? NestedMontageTransition->PruneSource()
-						: NestedMontageTransition->PruneTarget();
-
-					SetTarget(NewTarget);
-				}
-			}
-		}
+		PruneCompletedMontageTransition();
 
 		FUAFInertialBlendTransitionNode::PreUpdate(Context);
 	}
@@ -55,6 +39,11 @@ namespace UE::UAF
 		if (Id == IUAFMontageTransitionNode::InterfaceId)
 		{
 			return static_cast<IUAFMontageTransitionNode*>(this);
+		}
+
+		if (Id == IUAFMontageInertializationTransitionNode::InterfaceId)
+		{
+			return static_cast<IUAFMontageInertializationTransitionNode*>(this);
 		}
 
 		if (Id == FUAFMontageInertialTransitionNode::InterfaceId)

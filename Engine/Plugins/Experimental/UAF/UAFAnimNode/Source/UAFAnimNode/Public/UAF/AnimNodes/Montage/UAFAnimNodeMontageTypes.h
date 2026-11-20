@@ -209,8 +209,57 @@ namespace UE::UAF
 			return Node;
 		}
 	};
-	
-	struct IUAFMontageDataNode 
+
+	/**
+	 * A transition the slot wraps its whole montage tree in while a montage inertializes in or out.
+	 * Its source is the recorded slot output.
+	 * Its target is the montage tree the slot keeps editing.
+	 */
+	struct IUAFMontageInertializationTransitionNode
+	{
+		static constexpr FUAFAnimNodeInterfaceId InterfaceId = FUAFAnimNodeInterfaceId::MakeFromString(TEXT("IUAFMontageInertializationTransitionNode"));
+
+		virtual ~IUAFMontageInertializationTransitionNode() = default;
+
+		/**
+		 * Returns the montage tree this transition blends towards.
+		 * Copy it before passing it to SetMontageTree.
+		 */
+		[[nodiscard]] virtual const FUAFAnimNodePtr& GetMontageTree() const = 0;
+
+		/**
+		 * Replaces the montage tree.
+		 * The slot calls it to insert montages that start during the inertialization.
+		 */
+		virtual void SetMontageTree(const FUAFAnimNodePtr& NewMontageTree) = 0;
+
+	protected:
+		// Replaces a completed montage transition at the root of the montage tree with whichever side it resolved to.
+		// Implementers call it before their own update, because nested montage transitions report completion to them rather than to the slot.
+		void PruneCompletedMontageTransition()
+		{
+			FUAFAnimNode* MontageTree = GetMontageTree();
+			if (MontageTree == nullptr)
+			{
+				return;
+			}
+
+			const IUAFTransitionNode* NestedTransition = Cast<IUAFTransitionNode>(MontageTree);
+			if (NestedTransition == nullptr || !NestedTransition->IsComplete())
+			{
+				return;
+			}
+
+			if (IUAFMontageTransitionNode* NestedMontageTransition = Cast<IUAFMontageTransitionNode>(MontageTree))
+			{
+				SetMontageTree((NestedMontageTransition->GetMontageTransitionState() == EUAFMontageTransitionState::BlendCompleteToSource)
+					? NestedMontageTransition->PruneSource()
+					: NestedMontageTransition->PruneTarget());
+			}
+		}
+	};
+
+	struct IUAFMontageDataNode
 	{
 		static constexpr FUAFAnimNodeInterfaceId InterfaceId = FUAFAnimNodeInterfaceId::MakeFromString(TEXT("IUAFMontageDataNode"));
 
