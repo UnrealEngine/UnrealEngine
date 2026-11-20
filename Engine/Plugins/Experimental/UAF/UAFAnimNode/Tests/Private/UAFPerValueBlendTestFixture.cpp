@@ -72,6 +72,11 @@ namespace UE::UAF::Tests::PerValueBlend
 		return static_cast<float>(Private::GetBlendedValue<FBoneTransformAnimationAttribute>(Output, BoneName).Value.GetTranslation().X);
 	}
 
+	FTransform GetBoneTransform(const FPoseValueBundle& Pose, FName BoneName)
+	{
+		return Private::GetBlendedValue<FBoneTransformAnimationAttribute>(Pose, BoneName).Value;
+	}
+
 	float GetCurveWeightB(const FPoseValueBundle& Output, FName CurveName)
 	{
 		return Private::GetBlendedValue<FFloatAnimationAttribute>(Output, CurveName).Value;
@@ -185,8 +190,13 @@ namespace UE::UAF::Tests::PerValueBlend
 
 	FPoseValueBundleCoWRef FPerValueEvaluatorFixture::Blend(FUAFBlendTwoPerValueAnimOp& Op)
 	{
-		Evaluator->GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MakePose(0.0f)));
-		Evaluator->GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MakePose(1.0f)));
+		return Blend(Op, FPoseValueBundleCoWRef::MakeFrom(MakePose(0.0f)), FPoseValueBundleCoWRef::MakeFrom(MakePose(1.0f)));
+	}
+
+	FPoseValueBundleCoWRef FPerValueEvaluatorFixture::Blend(FUAFAnimOp& Op, FPoseValueBundleCoWRef&& InputA, FPoseValueBundleCoWRef&& InputB)
+	{
+		Evaluator->GetEvaluationStack().Push(MoveTemp(InputA));
+		Evaluator->GetEvaluationStack().Push(MoveTemp(InputB));
 		Op.EvaluateValues(*Evaluator);
 
 		REQUIRE(Evaluator->GetEvaluationStack().Num() == 1);

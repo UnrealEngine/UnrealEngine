@@ -87,7 +87,6 @@ namespace UE::UAF
 	void FUAFApplyAdditiveAnimOp::ApplyInAdditiveSpace(const FUAFAnimOpValueEvaluator& Evaluator, FPoseValueBundle& Base, const FPoseValueBundle& Additive,
 		const FValueBundle* PerValueWeights, float DefaultWeight)
 	{
-		constexpr EMixedSpaceFlags RotationSpaceFlags = EMixedSpaceFlags::MeshRotation | EMixedSpaceFlags::RootRotation;
 		const FValueSpace BaseSpace = Base.GetValueSpace();
 		const FValueSpace AdditiveSpace = Additive.GetValueSpace();
 		const EMixedSpaceFlags BaseRotationSpace = BaseSpace.GetMixedSpaceFlags() & RotationSpaceFlags;
