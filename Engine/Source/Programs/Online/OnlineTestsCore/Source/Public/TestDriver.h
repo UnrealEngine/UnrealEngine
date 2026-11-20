@@ -158,8 +158,9 @@ public:
 				FuturePtr = MakeShared<TFuture<bool>>(ResultPromise->GetFuture());
 				FuturePtr->Next([this](bool bResult)
 				{
+					// Only record here, as in FAsyncTestStep::Tick: this can run inside an online callback. Tick checks the result.
+					bStepResult = bResult;
 					bComplete = true;
-					REQUIRE(bResult);
 				});
 				
 				Lambda(ResultPromise, Services);
@@ -167,6 +168,8 @@ public:
 
 			if (bComplete == true)
 			{
+				const bool bResult = bStepResult;
+				REQUIRE(bResult);
 				return EContinuance::Done;
 			}
 
@@ -177,6 +180,7 @@ public:
 		TUniqueFunction<void(FAsyncLambdaResult, IOnlineServicesPtr)> Lambda;
 		bool bRan = false;
 		TAtomic<bool> bComplete = false;
+		TAtomic<bool> bStepResult = false;
 		FAsyncLambdaResult ResultPromise{};
 		TSharedPtr<TFuture<bool>> FuturePtr{};
 	};

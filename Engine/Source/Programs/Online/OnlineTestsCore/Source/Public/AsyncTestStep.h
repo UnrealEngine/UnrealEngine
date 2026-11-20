@@ -65,7 +65,9 @@ public:
 			FuturePtr = MakeShared<TFuture<bool>>(ResultPromise->GetFuture());
 			FuturePtr->Next([this](bool bResult)
 			{
-				REQUIRE(bResult);
+				// Runs inside whatever sets the promise, usually an online completion callback (TFuture continuations, core ticker).
+				// Only record here: a failed REQUIRE would throw through those and abort the process. Tick checks the result.
+				bStepResult = bResult;
 				bComplete = true;
 			});
 
@@ -74,6 +76,9 @@ public:
 
 		if (bComplete == true)
 		{
+			// Pipeline tick, outside any online callback: a step that reports false ends the test cleanly
+			const bool bResult = bStepResult;
+			REQUIRE(bResult);
 			return EContinuance::Done;
 		}
 		
@@ -83,6 +88,7 @@ public:
 protected:
 	bool bInitialized = false;
 	TAtomic<bool> bComplete = false;
+	TAtomic<bool> bStepResult = false;
 	FAsyncStepResult ResultPromise{};
 	TSharedPtr<TFuture<bool>> FuturePtr{};
 };
