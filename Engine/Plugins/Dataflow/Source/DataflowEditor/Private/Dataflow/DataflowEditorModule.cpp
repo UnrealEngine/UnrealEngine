@@ -39,6 +39,7 @@
 #include "Dataflow/DataflowColorRampCustomization.h"
 #include "Dataflow/DataflowTemplateRegistry.h"
 
+#include "DataflowRendering/DataflowDebugMeshSettingsCustomization.h"
 #include "DataflowRendering/DataflowStaticMeshRenderableType.h"
 #include "DataflowRendering/DataflowSkeletalMeshRenderableType.h"
 #include "DataflowRendering/DataflowDynamicMeshRenderableType.h"
@@ -74,6 +75,7 @@ namespace UE::Dataflow::Private
 	static const FName DataflowFreezeActionsName = TEXT("DataflowFreezeActions");
 	static const FName DataflowColorRampName = TEXT("DataflowColorRamp");
 	static const FName DataflowLinearColorRampName = TEXT("DataflowLinearColorRamp");
+	static const FName DataflowDebugMeshRenderElementSettingsName = TEXT("DataflowDebugMeshRenderElementSettings");
 
 	static const FName HasDataflowRegistryTag = TEXT("HasDataflow");
 	static const FName IsDataflowEmbeddedRegistryTag = TEXT("IsDataflowEmbedded");
@@ -321,6 +323,8 @@ void FDataflowEditorModule::StartupModule()
 		PropertyModule->RegisterCustomPropertyTypeLayout(DataflowColorRampName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&UE::Dataflow::FDataflowColorRampCustomization::MakeInstance));
 		PropertyModule->RegisterCustomPropertyTypeLayout(DataflowLinearColorRampName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&UE::Dataflow::FDataflowLinearColorRampCustomization::MakeInstance));
 
+		PropertyModule->RegisterCustomPropertyTypeLayout(DataflowDebugMeshRenderElementSettingsName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&UE::Dataflow::FDataflowDebugMeshRenderElementSettingsCustomization::MakeInstance));
+
 		UE::Dataflow::RegisterAnyTypeCustomizations(*PropertyModule);
 	}
 
@@ -462,6 +466,7 @@ void FDataflowEditorModule::ShutdownModule()
 		PropertyModule->UnregisterCustomPropertyTypeLayout(DataflowFreezeActionsName);
 		PropertyModule->UnregisterCustomPropertyTypeLayout(DataflowColorRampName);
 		PropertyModule->UnregisterCustomPropertyTypeLayout(DataflowLinearColorRampName);
+		PropertyModule->UnregisterCustomPropertyTypeLayout(DataflowDebugMeshRenderElementSettingsName);
 
 		UE::Dataflow::UnregisterAnyTypeCustomizations(*PropertyModule);
 	}

@@ -16,7 +16,7 @@ struct FDataflowDebugMeshRenderElementSettings
 	GENERATED_BODY()
 
 	/** Show Ids */
-	UPROPERTY(EditAnywhere, Category = "IDs", meta = (InlineEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "IDs")
 	bool bShowIDs = false;
 
 	/** Color of the IDs text */
