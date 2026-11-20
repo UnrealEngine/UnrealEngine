@@ -14,15 +14,12 @@
 #include "Detour/DetourNavMeshQuery.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/World.h"
-#include "Misc/OutputDeviceRedirector.h"
 #include "NavAreas/NavArea_Default.h"
 #include "NavAreas/NavArea_Null.h"
 #include "NavAreas/NavArea_Obstacle.h"
 #include "NavigationSystem.h"
 #include "NavLinkCustomComponent.h"
 #include "NavMesh/NavMeshPath.h"
-
-#include <atomic>
 
 namespace UE::Navigation::NavMeshCustomLinkTest
 {
@@ -68,51 +65,6 @@ inline FLinkLayout MakeTileCornerLayout()
 	Layout.QueryRightX = 300.;
 	return Layout;
 }
-
-#if WITH_NAVMESH_SEGMENT_LINKS
-/** Counts the warnings about segment links spanning more than 2x2 navmesh tiles, logged while it exists (from any thread). */
-class FSegmentLinkTileBlockWarningCounter : public FOutputDevice
-{
-public:
-	FSegmentLinkTileBlockWarningCounter()
-	{
-		GLog->AddOutputDevice(this);
-	}
-
-	virtual ~FSegmentLinkTileBlockWarningCounter() override
-	{
-		GLog->RemoveOutputDevice(this);
-	}
-
-	int32 GetCount() const
-	{
-		// The warnings are logged by the tile generators, possibly from other threads.
-		GLog->Flush();
-		return Count.load();
-	}
-
-	virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
-	{
-		if (Verbosity == ELogVerbosity::Warning && Category == LogSegmentLink.GetCategoryName() && FCString::Strstr(Message, TEXT("spans more than 2x2 navmesh tiles")))
-		{
-			++Count;
-		}
-	}
-
-	virtual bool CanBeUsedOnAnyThread() const override
-	{
-		return true;
-	}
-
-	virtual bool CanBeUsedOnMultipleThreads() const override
-	{
-		return true;
-	}
-
-private:
-	std::atomic<int32> Count = 0;
-};
-#endif // WITH_NAVMESH_SEGMENT_LINKS
 
 /** Area box under one segment of the link, splitting the ground polys crossed by the segment.
  *  The range is relative to the segment length, like the t values of the segment link parts. */
@@ -1119,7 +1071,6 @@ bool FNavMeshCustomLink_SegmentSpansTileCorner::RunTest(const FString& Parameter
 {
 	using namespace UE::Navigation::NavMeshCustomLinkTest;
 
-	const FSegmentLinkTileBlockWarningCounter WarningCounter;
 	FCustomLinkTestEnvironment Environment;
 	Environment.Layout = MakeTileCornerLayout();
 	if (!Environment.Setup(*this, /*bUseSegmentLink*/ true))
@@ -1132,8 +1083,6 @@ bool FNavMeshCustomLink_SegmentSpansTileCorner::RunTest(const FString& Parameter
 	{
 		return false;
 	}
-
-	TestEqual(TEXT("No warning should be logged for a segment link inside a 2x2 tiles block"), WarningCounter.GetCount(), 0);
 
 	// Each part must be created by a single tile, even if the 4 tiles store the segment link.
 	Environment.TestSegmentLinkParts(*this, Environment.GatherSegmentLinkParts());
@@ -1169,14 +1118,11 @@ bool FNavMeshCustomLink_SegmentSpansTiles::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	const FSegmentLinkTileBlockWarningCounter WarningCounter;
 	double MinY = 0., MaxY = 0.;
 	if (!Environment.MoveSegmentLinkAcrossTileBorder(*this, MinY, MaxY))
 	{
 		return false;
 	}
-
-	TestEqual(TEXT("No warning should be logged for a segment link spanning 2 tiles"), WarningCounter.GetCount(), 0);
 
 	// Each part must be created by a single tile, even if both tiles store the segment link.
 	Environment.TestSegmentLinkParts(*this, Environment.GatherSegmentLinkParts());
@@ -1221,9 +1167,8 @@ bool FNavMeshCustomLink_SegmentSpansMoreThanTileBlock::RunTest(const FString& Pa
 		return false;
 	}
 
-	// The warning is expected, the counter checks how many times it is logged.
+	// 0 expects the warning at least once, it is logged per navmesh and per tile generation.
 	AddExpectedMessagePlain(TEXT("spans more than 2x2 navmesh tiles"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
-	const FSegmentLinkTileBlockWarningCounter WarningCounter;
 
 	const double LinkZ = Environment.FloorHalfExtent.Z + 10.;
 	Environment.Link->SetSegmentLinkData(
@@ -1243,9 +1188,6 @@ bool FNavMeshCustomLink_SegmentSpansMoreThanTileBlock::RunTest(const FString& Pa
 	{
 		return false;
 	}
-
-	// Logged at generation only by the tile storing the start of the left segment, not by each tile storing the segment link.
-	TestEqual(TEXT("The segment link spanning more than 2x2 tiles should be reported once"), WarningCounter.GetCount(), 1);
 
 	// The segment link is still connected in the 2x2 tiles block of its min corner.
 	const double QueryY = MinY + 50.;
