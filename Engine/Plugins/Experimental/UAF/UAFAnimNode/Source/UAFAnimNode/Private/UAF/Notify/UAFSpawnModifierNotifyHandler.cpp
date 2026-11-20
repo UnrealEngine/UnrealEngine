@@ -47,8 +47,13 @@ void UUAFSpawnModifierNotifyHandler::HandleNotifyBegin(UAnimNotifyState* NotifyS
 		return;
 	}
 
-	if (!ensureMsgf(SpawnNotify->SiteTag.IsValid(),
-		TEXT("UAF Spawn Modifier Notify '%s' has no injection site tag. A tagged site is required. Anim: '%s'"),
+	// The nearest site around the player that takes the notify's tag claims the request. With no tag, that is the implicit site of the player.
+	// The payload's site is always a site node, and it is alive while its Begin is dispatched.
+	const FUAFNotifyInjectionSiteAnimNode* NearestSite = static_cast<const FUAFNotifyInjectionSiteAnimNode*>(Payload.GetInjectionSite());
+	const FUAFNotifyInjectionSiteAnimNode* TargetSite = NearestSite != nullptr ? NearestSite->FindSiteWithTag(SpawnNotify->SiteTag) : nullptr;
+	if (!SpawnNotify->SiteTag.IsValid() && !ensureMsgf(TargetSite != nullptr,
+		TEXT("UAF Spawn Modifier Notify '%s' names no injection site tag, and no implicit site encloses the node that fired it. ")
+		TEXT("Give the notify a SiteTag. Anim: '%s'"),
 		*GetNameSafe(SpawnNotify), *GetNameSafe(Payload.GetAnimation())))
 	{
 		return;
@@ -66,12 +71,7 @@ void UUAFSpawnModifierNotifyHandler::HandleNotifyBegin(UAnimNotifyState* NotifyS
 	Request.NodeDesc = static_cast<const FInstancedStruct&>(NodeDesc);
 	Request.SpanIdentity = Payload.GetEventReference();
 
-	// The nearest site around the player with the notify's tag claims the request. With none, any site with the tag may.
-	// The payload's site is always a site node, and it is alive while its Begin is dispatched.
-	if (const FUAFNotifyInjectionSiteAnimNode* NearestSite = static_cast<const FUAFNotifyInjectionSiteAnimNode*>(Payload.GetInjectionSite()))
-	{
-		Request.TargetInjectionSite = NearestSite->FindSiteWithTag(Request.SiteTag);
-	}
+	Request.TargetInjectionSite = TargetSite;
 
 	// Queue the spawn request for the next frame begin so the site spawns that frame, matching the old begin-execution dispatch.
 	ModuleInstance->QueueTaskNextBeginAnimTick([ModuleInstance, Request = MoveTemp(Request)]() mutable

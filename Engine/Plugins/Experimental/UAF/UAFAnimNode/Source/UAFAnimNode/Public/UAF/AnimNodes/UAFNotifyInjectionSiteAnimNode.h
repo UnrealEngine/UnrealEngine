@@ -31,6 +31,9 @@ namespace UE::UAF
 
 		// ~Begin FUAFAnimNodeDesc API
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+#if WITH_EDITORONLY_DATA
+		UE_API virtual void Validate(IUAFAnimNodeDescValidationSink& Sink) const override;
+#endif
 		// ~End FUAFAnimNodeDesc API
 
 	public:
@@ -51,18 +54,36 @@ namespace UE::UAF
 	 * 
 	 * Injected modifiers exist on this injection node which is a parent to the base node.
 	 * This ensures that modifiers update appropriately w.r.t. the base node.
+	 *
+	 * An authored site comes from a desc and takes the requests that name its tag.
+	 * An implicit site is made around a player by MakeAnimNode and takes the requests of that player that name no tag.
 	 */
 	class FUAFNotifyInjectionSiteAnimNode : public FUAFAnimNode, public IUAFNodeComponentCaches<FUAFNotifyDispatcherComponent>
 	{
 	public:
+		// Lets Cast find a site among anim nodes: Cast<FUAFNotifyInjectionSiteAnimNode>(Node).
+		static constexpr FUAFAnimNodeInterfaceId InterfaceId = FUAFAnimNodeInterfaceId::MakeFromString(TEXT("FUAFNotifyInjectionSiteAnimNode"));
+
 		UE_API FUAFNotifyInjectionSiteAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFNotifyInjectionSiteAnimNodeDesc& InDesc);
 
-		// Removes the queued despawns of its live slots, and marks the queued spawns aimed at it so no site claims them.
+		// Makes an implicit site over Base.
+		UE_API FUAFNotifyInjectionSiteAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Base);
+
+		// Removes the queued despawns of its live slots, and leaves the spawns aimed at it and its unfinished spans for the span End to cancel.
 		UE_API virtual ~FUAFNotifyInjectionSiteAnimNode() override;
 
-		// Returns this site, or the nearest site around it, whose tag is InSiteTag, or nullptr when there is none.
+		// Returns this site, or the nearest site around it, that takes a request for InSiteTag, or nullptr when there is none.
 		// It follows the sites that the last notify evaluation recorded, so call it only while those notifies are dispatched inline, before the next update.
 		UE_API const FUAFNotifyInjectionSiteAnimNode* FindSiteWithTag(const FGameplayTag& InSiteTag) const;
+
+		// Whether this is an implicit site.
+		bool IsImplicit() const
+		{
+			return PushInjectionSiteAnimOp.AcceptsUntagged();
+		}
+
+		// Moves Modifier, which has no parent and has this site below it, to directly below this site.
+		UE_API void MoveModifierInside(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Modifier);
 
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;
@@ -72,6 +93,7 @@ namespace UE::UAF
 	protected:
 		//~ Begin FUAFAnimNode API
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
+		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 		UE_API virtual void BeginDestroy(FUAFAnimGraphUpdateContext& Context) override;
 		//~ End FUAFAnimNode API
 
@@ -96,14 +118,17 @@ namespace UE::UAF
 		// Opens this site for the notify evaluation of its sub-graph. Called by the constructor.
 		void InitInjectionSiteScopeAnimOps();
 
-		// Whether this site may claim the request: it is aimed at this site or at no site, and its tag is the tag of this site.
+		// Whether this site may claim the request.
 		bool CanClaimSpawnRequest(const FUAFNotifyModifierSpawnRequest& Request) const;
 
-		// Returns the site tag from the desc, which the push holds.
+		// Returns the site tag from the desc, which the push holds. Empty for the implicit site.
 		const FGameplayTag& GetSiteTag() const
 		{
 			return PushInjectionSiteAnimOp.GetSiteTag();
 		}
+
+		// Names the site in messages: its tag, or "implicit".
+		FString GetSiteLabel() const;
 
 	private:
 

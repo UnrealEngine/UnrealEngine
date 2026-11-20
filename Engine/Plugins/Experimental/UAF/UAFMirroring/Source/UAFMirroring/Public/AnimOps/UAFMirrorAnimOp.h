@@ -14,8 +14,13 @@ class USkeletalMesh;
 class USkeleton;
 class UMirrorDataTable;
 
+struct FTransformAnimationAttribute;
+
 namespace UE::UAF
 {
+	template<class InValueType> class TUnboundValueMap;
+	struct FUAFPoseAttributeRequestsView;
+
 	class FPoseValueBundle;
 	
 	// Mirror pass cache
@@ -97,6 +102,9 @@ namespace UE::UAF
 
 		// FUAFAnimOp impl
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
+
+		// The requests whose results this op mirrors with the pose. See FUAFMirrorNode.
+		void SetPoseAttributeRequestsView(const FUAFPoseAttributeRequestsView* InRequestsView) { PoseAttributeRequestsView = InRequestsView; }
 		UE_API virtual void EvaluateNotifies(FUAFAnimOpNotifyEvaluator& Evaluator) override;
 		UE_API virtual void EvaluateSynchronization(FUAFAnimOpSyncEvaluator& Synchronization) override;
 
@@ -143,8 +151,12 @@ namespace UE::UAF
 		// Swaps FFloatAnimationAttribute values for each mirrored curve pair in Cache.MirrorCurvePairs.
 		void MirrorCurves(FPoseValueBundle& Pose);
 
-		// Mirrors FTransformAnimationAttribute entries: simple axis-reflection for the root motion delta atm.
+		// Mirrors FTransformAnimationAttribute entries with an axis reflection: the root motion delta, and the results of
+		// the pose attribute requests made above this op, which are relative to the current root as well.
 		void MirrorAttributes(FPoseValueBundle& Pose, const USkeleton* Skeleton) const;
+
+		// The pose attribute requests made above the owning node, whose results pass through this op. Set by the node each update.
+		const FUAFPoseAttributeRequestsView* PoseAttributeRequestsView = nullptr;
 	};
 
 	//////////////////////////////////////////////////////////////////////////

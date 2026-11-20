@@ -5,7 +5,12 @@
 #include "CoreMinimal.h"
 #include "UAFAnimNodeMontageTypes.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
+#include "UAF/AnimOpCore/UAFAnimOpArrayView.h"
+#include "UAF/AnimOps/UAFAppendNotifiesAnimOp.h"
 #include "UAF/AnimOps/UAFDecompressAnimSequenceAnimOp.h"
+#include "UObject/ObjectPtr.h"
+
+class UAnimMontage;
 
 #define UE_API UAFANIMNODE_API
 
@@ -17,7 +22,11 @@ namespace UE::UAF
 	class FUAFMontagePlayerNode : public FUAFAnimNode, public IUAFMontageDataNode
 	{
 	public:
-		UE_API explicit FUAFMontagePlayerNode(FUAFAnimGraphUpdateContext& Context, const int32 InMontageInstanceID, const FName& InMontageName);
+		UE_API explicit FUAFMontagePlayerNode(FUAFAnimGraphUpdateContext& Context, const int32 InMontageInstanceID, const FName& InMontageName,
+			const UAnimMontage* InMontage = nullptr);
+
+		// Called by MakeAnimNode. Puts an implicit notify injection site around the node when its montage asks for one.
+		UE_API static void PostMakeAnimNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr& InOutNode);
 		
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
@@ -35,7 +44,15 @@ namespace UE::UAF
 	private:
 		int32 MontageInstanceID = INDEX_NONE;
 		FName MontageName = NAME_None;
+		TObjectPtr<const UAnimMontage> Montage;
 		FUAFDecompressAnimSequenceAnimOp DecompressAnimOp;
+
+		// Emits the notifies of this montage instance, which the slot gathers.
+		FUAFAppendNotifiesAnimOp AppendNotifiesAnimOp;
+
+		// The decompress op followed by the notify op, used on the updates that have notifies.
+		FUAFAnimOp* MontagePlayerOpsArray[2] = {};
+		FUAFAnimOpArrayView MontagePlayerOps;
 	};
 }
 

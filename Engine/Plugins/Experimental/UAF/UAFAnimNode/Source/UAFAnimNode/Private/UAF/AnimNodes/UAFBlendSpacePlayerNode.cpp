@@ -67,7 +67,12 @@ namespace UE::UAF
 					SequencePlayerNode.LoopMode = LoopMode;
 					SequencePlayerNode.StartTime = StartPosition;
 
-					SampleStates[SampleIndex].RootNode = ScalePlayRateNode.CreateInstance(Context);
+					// Each sample is a node bundle of its own, so its implicit notify injection site is not part of the bundle this node is made in
+					FSampleState& SampleState = SampleStates[SampleIndex];
+					TUAFScopedTypeGuard<FUAFNodeBundleScope> SampleBundleGuard(Context, &SampleState.NodeBundle);
+
+					SampleState.RootNode = ScalePlayRateNode.CreateInstance(Context);
+					SampleState.PlayRateNode = static_cast<FUAFScalePlayRateNode*>(SampleState.RootNode.GetReference());
 				}
 			}
 
@@ -99,6 +104,28 @@ namespace UE::UAF
 		for (FSampleState& SampleState : SampleStates)
 		{
 			SampleState.RootNode = nullptr;
+			SampleState.NodeBundle = FUAFNodeBundleScope();
+		}
+	}
+
+	void FUAFBlendSpacePlayerNode::AddSampleModifier(FUAFAnimGraphUpdateContext& Context, TFunctionRef<FUAFAnimNodePtr(FUAFAnimGraphUpdateContext&, const FUAFAnimNodePtr&)> MakeModifier)
+	{
+		for (FSampleState& SampleState : SampleStates)
+		{
+			if (SampleState.RootNode.IsValid())
+			{
+				// Made in the bundle of the sample, so that the modifier can join it. What comes back is the root of the sample.
+				TUAFScopedTypeGuard<FUAFNodeBundleScope> SampleBundleGuard(Context, &SampleState.NodeBundle);
+				SampleState.RootNode = MakeModifier(Context, SampleState.RootNode);
+			}
+		}
+	}
+
+	void FUAFBlendSpacePlayerNode::PostMakeAnimNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr& InOutNode)
+	{
+		if (FUAFNodeBundleScope* NodeBundle = Context.FindScoped<FUAFNodeBundleScope>())
+		{
+			NodeBundle->Add(IUAFAnimNodeBlendSpacePlayer::InterfaceId, InOutNode);
 		}
 	}
 
@@ -139,8 +166,7 @@ namespace UE::UAF
 				FSampleState& SampleState = SampleStates[Sample.SampleDataIndex];
 				checkf(SampleState.RootNode.IsValid(), TEXT("Blend space selected a sample without an animation sequence."));
 
-				FUAFScalePlayRateNode* ScalePlayRateNode = static_cast<FUAFScalePlayRateNode*>(SampleState.RootNode.GetReference());
-				ScalePlayRateNode->SetPlayRate(Sample.SamplePlayRate * AxisScaleFactor);
+				SampleState.PlayRateNode->SetPlayRate(Sample.SamplePlayRate * AxisScaleFactor);
 
 				if (!SampleState.bIsActive && JoinInitParams.Type != EUAFAnimNodeTimelineInitType::None)
 				{

@@ -119,6 +119,10 @@ namespace UE::UAF
 
 		UE_API explicit FUAFAnimGenControllerNode(FUAFAnimGraphUpdateContext& Context, const FUAFAnimGenControllerNodeDesc& InDesc);
 
+		// Called by MakeAnimNode. Puts an implicit notify injection site around the node when a notify state output
+		// is a spawn modifier state with no SiteTag.
+		UE_API static void PostMakeAnimNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr& InOutNode);
+
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);

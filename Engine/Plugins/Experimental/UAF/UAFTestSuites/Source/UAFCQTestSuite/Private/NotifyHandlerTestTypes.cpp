@@ -31,6 +31,13 @@ namespace UE::UAF
 			}
 		}
 
+		if (!UnrequestedTransformName.IsNone())
+		{
+			TUnboundValueMap<FTransformAnimationAttribute>* OutMap = ValueBundle.GetUnboundValueMaps().FindOrAdd<FTransformAnimationAttribute>();
+			OutMap->Remove(UnrequestedTransformName);
+			OutMap->Add(UnrequestedTransformName, FTransformAnimationAttribute{ UnrequestedTransform });
+		}
+
 		if (RequestsView == nullptr)
 		{
 			return;

@@ -348,6 +348,11 @@ void FMotionMatchingNode::JumpToSelectedAnim(FUAFAnimGraphUpdateContext& Context
 	const EAnimAssetLoopMode LoopMode = MotionMatchingState.SearchResult.bLoop ? EAnimAssetLoopMode::ForceLoop : EAnimAssetLoopMode::ForceNonLoop;
 	const float SelectedTime = MotionMatchingState.SearchResult.SelectedTime;
 
+	// The player and the nodes added over it below are made as one. The scope lets them see each other.
+	// This exists so that a dynamically generated notify injection site can come after the nodes that ask for it, such as the mirror.
+	FUAFNodeBundleScope NodeBundle;
+	TUAFScopedTypeGuard<FUAFNodeBundleScope> NodeBundleGuard(Context, &NodeBundle);
+
 	FUAFAnimNodePtr PlayerNode;
 	if (UBlendSpace* BlendSpace = Cast<UBlendSpace>(AnimationAsset))
 	{
