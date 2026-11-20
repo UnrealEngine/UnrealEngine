@@ -55,6 +55,29 @@ namespace UE::AIAssistant
 		}
 	}
 
+	namespace
+	{
+		const TCHAR* DescribeLoadState(FWebApplication::ELoadState LoadState)
+		{
+			switch (LoadState)
+			{
+			case FWebApplication::ELoadState::NotLoaded:
+				return TEXT("NotLoaded");
+			case FWebApplication::ELoadState::Error:
+				return TEXT("Error");
+			case FWebApplication::ELoadState::Complete:
+				return TEXT("Complete");
+			case FWebApplication::ELoadState::AwaitingChallenge:
+				return TEXT("AwaitingChallenge");
+			case FWebApplication::ELoadState::PageLoaded:
+				return TEXT("PageLoaded");
+			case FWebApplication::ELoadState::Available:
+				return TEXT("Available");
+			}
+			return TEXT("Unknown");
+		}
+	}
+
 	const FString FWebApplication::WebApplicationShutDownMessage = TEXT("WebApplication Shut Down");
 	const FString FWebApplication::WebApplicationNotLoadedMessage =
 		TEXT("WebApplication is not loaded");
@@ -340,7 +363,7 @@ namespace UE::AIAssistant
 			{
 				// Extend the conversation ready executor to query the current URL and block
 				// execution if an error has occurred.
-				return LoadState == ELoadState::Error
+				return GetLoadState() == ELoadState::Error
 					? FExecuteWhenReady::EExecuteWhenReadyState::Reject
 					: IsLoaded()
 						? FExecuteWhenReady::EExecuteWhenReadyState::Execute
@@ -568,7 +591,6 @@ namespace UE::AIAssistant
 		}
 		UE::TUniqueLock StateLock(StateMutex);
 		ResetPageState();
-		LoadState = ELoadState::NotLoaded;
 	}
 
 	void FWebApplication::OnPageLoadComplete(bool bAllowAgentProcessBridge, bool bIsAssistantPage)
@@ -578,21 +600,27 @@ namespace UE::AIAssistant
 		uint32 CheckedPageStateGeneration = 0;
 		{
 			UE::TUniqueLock StateLock(StateMutex);
+			// A failed application answers nothing until a main-frame navigation resets it or the
+			// browser replaces it, so a frame that finishes loading inside the failed page leaves
+			// it failed.
+			if (LoadState == ELoadState::Error)
+			{
+				return;
+			}
 			// The browser reports a load again whenever a frame inside the page finishes loading. The page itself
 			// was checked already, or is being checked.
-			if (bPageLoaded && bLoadedPageIsAssistantPage == bIsAssistantPage)
+			if (HasPageLoaded() && bLoadedPageIsAssistantPage == bIsAssistantPage)
 			{
 				return;
 			}
 			// If a load changes whether the page is under main_url, discard the earlier page's state.
 			// The browser already displays the replacement page. Disable API calls before draining queued tool responses.
-			if (bPageLoaded)
+			if (HasPageLoaded())
 			{
-				bApplicationAvailable = false;
+				SetLoadState(ELoadState::NotLoaded);
 				ResetPageState();
-				LoadState = ELoadState::NotLoaded;
 			}
-			bPageLoaded = true;
+			SetLoadState(ELoadState::PageLoaded);
 			bLoadedPageIsAssistantPage = bIsAssistantPage;
 			CheckedPageStateGeneration = PageStateGeneration;
 		}
@@ -635,7 +663,7 @@ namespace UE::AIAssistant
 					// Resetting would hide the check behind the Reconnect button and reload it, so it could never pass.
 					UE_LOGF(LogAIAssistant, Display, "The page is a bot check. Showing it until it passes");
 					UE::TUniqueLock StateLock(This->StateMutex);
-					This->LoadState = ELoadState::AwaitingChallenge;
+					This->SetLoadState(ELoadState::AwaitingChallenge);
 					return;
 				}
 				if (!(IsAvailable.HasValue() && IsAvailable.GetValue()))
@@ -646,7 +674,7 @@ namespace UE::AIAssistant
 				}
 
 				UE::TUniqueLock StateLock(This->StateMutex);
-				This->bApplicationAvailable = true;
+				This->SetLoadState(ELoadState::Available);
 
 				// Configure the assistant and execute any pending operations.
 				This->OnCultureChanged();
@@ -686,6 +714,8 @@ namespace UE::AIAssistant
 
 	void FWebApplication::TryUpdateAgentEnvironment(bool bUseUefnMode, bool bForce)
 	{
+		// Most callers hold the lock already; the mode subscription's does not.
+		UE::TUniqueLock StateLock(StateMutex);
 		bRequestedAgentEnvironmentIsUefn = bUseUefnMode;
 		// If the mode hasn't changed and the agent environment has been configured, do nothing.
 		bool bUefnModeChanged =
@@ -697,15 +727,17 @@ namespace UE::AIAssistant
 		ConversationReadyExecutor->NotifyAgentEnvironmentReconfiguring();
 
 		const uint32 AgentUpdateGeneration = ++AgentEnvironmentUpdateGeneration;
+		const uint32 CheckedPageStateGeneration = PageStateGeneration;
 
 		if (!WithWebApi(
-			[this, bUseUefnMode, AgentUpdateGeneration](FWebApi& WebApi) -> void
+			[this, bUseUefnMode, AgentUpdateGeneration, CheckedPageStateGeneration](
+				FWebApi& WebApi) -> void
 			{
 				UE_LOGF(LogAIAssistant, Log, "Update agent environment...");
 				// Configure the agent's environment.
 				WebApi.AddAgentEnvironment(*GetAgentEnvironment(bUseUefnMode)).Next(
-					[WeakThis = SharedThis(this).ToWeakPtr(), bUseUefnMode, AgentUpdateGeneration](
-						const auto& Result) mutable -> void
+					[WeakThis = SharedThis(this).ToWeakPtr(), bUseUefnMode, AgentUpdateGeneration,
+						CheckedPageStateGeneration](const auto& Result) mutable -> void
 					{
 						auto This = WeakThis.Pin();
 						UE_LOGF(
@@ -713,6 +745,18 @@ namespace UE::AIAssistant
 							This ? "complete" : "aborted");
 						if (!This) return;
 
+						{
+							// A reset since the update started replaced the page it configured,
+							// so its environment and its failure belong to that page alone.
+							UE::TUniqueLock StateLock(This->StateMutex);
+							if (This->PageStateGeneration != CheckedPageStateGeneration)
+							{
+								UE_LOGF(
+									LogAIAssistant, Log,
+									"Ignored the agent environment of a page that was replaced");
+								return;
+							}
+						}
 						if (This->HandleErrorResult(TEXT("UpdateAgentEnvironment"), Result))
 						{
 							return;
@@ -725,13 +769,14 @@ namespace UE::AIAssistant
 									LogAIAssistant, Log,
 									"Set agent environment to %ls", *EnvironmentId.Id);
 								WebApi.SetAgentEnvironment(EnvironmentId);
+								UE::TUniqueLock StateLock(This->StateMutex);
 								This->bAgentEnvironmentIsUefn.Emplace(bUseUefnMode);
 
 								// notify agent configured when all in-flight updates are completed
 								if (AgentUpdateGeneration == This->AgentEnvironmentUpdateGeneration)
 								{
 									This->ConversationReadyExecutor->NotifyAgentEnvironmentConfigured();
-									This->LoadState = ELoadState::Complete;
+									This->SetLoadState(ELoadState::Complete);
 								}
 							}))
 						{
@@ -848,7 +893,11 @@ namespace UE::AIAssistant
 
 		// Copied because the continuation below outlives this call and captures the id.
 		const FName ToolCallId = Record.ToolCallId;
-		RunningToolCallConversations.Add(ToolCallId.ToString(), Record.ConversationId.ToString());
+		// A page reset empties the processed ids, so the reloaded page can dispatch a call whose
+		// tool is still out again. Its record keeps what is known of that call: a fresh one would
+		// forget an early answer or a stop the tool has not noticed yet.
+		DispatchedToolCalls.FindOrAdd(ToolCallId.ToString()).ConversationId =
+			Record.ConversationId.ToString();
 
 		FToolCallContent ToolCall;
 		ToolCall.Name = Record.ToolName;
@@ -877,22 +926,22 @@ namespace UE::AIAssistant
 				// stopped call's slot held while its tool may still be editing: retiring it
 				// here would start the next call beside it, over the same edits.
 				//
-				// Both have to be asked, and both are answered from this object rather than
-				// from the scheduler's record: a page reset drains that record, and after
-				// one neither the window's answer nor the stop's would still be readable
-				// there.
-				const bool bWindowAnswered =
-					This->WindowAnsweredToolCallIds.Contains(ToolCallId.ToString());
-				const bool bStopAnswered =
-					This->AbortedToolCallIds.Contains(ToolCallId.ToString());
-				if (bWindowAnswered || bStopAnswered)
+				// Read from this object's record rather than from the scheduler's: a page
+				// reset drains that one, and after one the answer would not be readable
+				// there. The handler that recorded the answer ran before the future that
+				// brought this continuation here was set (see FBackgroundableToolCall::Run),
+				// so the record is current. A tool that settled took its record out in
+				// OnToolCallSettled, so none is found for it and the scheduler is told.
+				const FDispatchedToolCall* DispatchedCall =
+					This->DispatchedToolCalls.Find(ToolCallId.ToString());
+				if (DispatchedCall && DispatchedCall->EarlyAnswer != EEarlyToolCallAnswer::None)
 				{
 					return;
 				}
-				// Paired with the Add above rather than left to OnToolCallSettled, which
-				// ProcessToolCallContent's early returns never reach. The set is never
+				// Paired with the FindOrAdd above rather than left to OnToolCallSettled, which
+				// ProcessToolCallContent's early returns never reach. The map is never
 				// cleared wholesale, so an id dropped here would stay for good.
-				This->RunningToolCallConversations.Remove(ToolCallId.ToString());
+				This->DispatchedToolCalls.Remove(ToolCallId.ToString());
 				// Always the game thread: FBackgroundableToolCall settles the answer
 				// inside RunOnGameThread, and the scheduler is game-thread only.
 				// The scheduler only needs to know whether the round may continue;
@@ -917,7 +966,8 @@ namespace UE::AIAssistant
 			return;
 		}
 		const FString ToolCallId = Record.ToolCallId.ToString();
-		const bool bToolStillRunning = RunningToolCallConversations.Contains(ToolCallId);
+		FDispatchedToolCall* DispatchedCall = DispatchedToolCalls.Find(ToolCallId);
+		const bool bToolStillRunning = DispatchedCall != nullptr;
 
 		// A page reset is not a request to be answered. The tool outlives the page and
 		// posts its own result, and the conversation takes one response per call.
@@ -931,7 +981,7 @@ namespace UE::AIAssistant
 		// becoming a second response to the same call.
 		if (bToolStillRunning)
 		{
-			AbortedToolCallIds.Add(ToolCallId);
+			DispatchedCall->EarlyAnswer = EEarlyToolCallAnswer::Stop;
 		}
 
 		AddUserMessageToConversation(CreateToolResponseMessage(
@@ -1083,7 +1133,8 @@ namespace UE::AIAssistant
 		// A stopped call was answered when the user asked, and the scheduler moved it out
 		// of Running then. The conversation takes one response per call, so the window
 		// expiring has no answer left to post.
-		if (AbortedToolCallIds.Contains(ToolCallId))
+		FDispatchedToolCall* DispatchedCall = DispatchedToolCalls.Find(ToolCallId);
+		if (DispatchedCall && DispatchedCall->EarlyAnswer == EEarlyToolCallAnswer::Stop)
 		{
 			UE_LOGF(LogAIAssistant, Verbose,
 				"Stopped tool call '%ls' (id %ls) outlasted its blocking window; it was "
@@ -1099,10 +1150,13 @@ namespace UE::AIAssistant
 		// Answered, so it must not be dispatched again if the conversation is re-fetched
 		// before the tool lands.
 		ProcessedToolCallIds.Add(ToolCallId);
-		// Recorded here as well as on the record, because a page reset inside the window
-		// drains the record before this runs and the dispatch continuation would then read
-		// the window's answer as the tool's own.
-		WindowAnsweredToolCallIds.Add(ToolCallId);
+		// Recorded here as well as on the scheduler's record, because a page reset inside
+		// the window drains that record before this runs and the dispatch continuation
+		// would then read the window's answer as the tool's own.
+		if (DispatchedCall)
+		{
+			DispatchedCall->EarlyAnswer = EEarlyToolCallAnswer::Window;
+		}
 		// Told before the answer is posted, so the record reads as Backgrounded rather than
 		// as a call still inside its blocking window. It stays that way until its tool
 		// lands: the slot is given up here, but the call remains something the agent can
@@ -1132,15 +1186,19 @@ namespace UE::AIAssistant
 		const TValueOrError<FString, FString>& ToolResult,
 		bool bWasBackgrounded)
 	{
-		const bool bWasAborted = AbortedToolCallIds.Remove(ToolCallId) > 0;
-		const bool bAgentStopped = AgentStoppedToolCallIds.Remove(ToolCallId) > 0;
-		// Read before the record is retired below, which completes it. Three answers to the
-		// same question, because a stop reaches this point by three different routes: a
-		// user's stop of a call still inside its window went through Answer, which recorded
-		// it; a stop the agent asked for is in the set above; and the record itself says so
-		// while it lasts, which covers a stop that has not been answered at all yet. Between
-		// them a stop means the same thing however it was asked for and whatever has
-		// happened to the record since.
+		// Taken out first: the tool has landed, so nothing is left for the record to stand
+		// in for, and the dispatch continuation that follows a settled tool must find it gone.
+		FDispatchedToolCall DispatchedCall;
+		DispatchedToolCalls.RemoveAndCopyValue(ToolCallId, DispatchedCall);
+		const bool bWasAborted = DispatchedCall.EarlyAnswer == EEarlyToolCallAnswer::Stop;
+		const bool bAgentStopped = DispatchedCall.bAgentStopped;
+		// Read before the scheduler's record is retired below, which completes it. Three
+		// answers to the same question, because a stop reaches this point by three different
+		// routes: a user's stop of a call still inside its window went through Answer, which
+		// recorded it; a stop the agent asked for is on the record taken out above; and the
+		// scheduler's record itself says so while it lasts, which covers a stop that has not
+		// been answered at all yet. Between them a stop means the same thing however it was
+		// asked for and whatever has happened to the record since.
 		const TOptional<EToolCallState> SchedulerState =
 			ToolCallScheduler.GetState(FName(*ToolCallId));
 		const bool bWasStopped = bWasAborted
@@ -1179,16 +1237,10 @@ namespace UE::AIAssistant
 
 		if (bWasBackgrounded)
 		{
-			// Paired with the Add in Dispatch. Unconditional because the set is never
-			// cleared wholesale, so an id left here would stay for good.
-			RunningToolCallConversations.Remove(ToolCallId);
-			// Paired with the Add in OnToolCallBackgrounded. The tool has landed, so the
-			// window's answer has nothing left to stand in for.
-			WindowAnsweredToolCallIds.Remove(ToolCallId);
-			// The only place a call answered by anything other than its tool is retired.
-			// The dispatch continuation returns early for both of them - the window's and
-			// the stop's - so a record that is still holding its slot is let go here and
-			// nowhere else. Removing this would leave a stopped call's slot held for good.
+			// The window expired before this tool settled. Its dispatch continuation ran then,
+			// found the call already answered - by the window, or by a stop that came first -
+			// and told the scheduler nothing, so a record that is still holding its slot is let
+			// go here and nowhere else.
 			//
 			// Guarded because the record may already be terminal or gone: a page reset
 			// drains the scheduler, and a tool that settles before its window leaves the
@@ -1470,7 +1522,7 @@ namespace UE::AIAssistant
 			AgentProcessHost->SetConfig(*BridgeConfig);
 		}
 		// Otherwise the next page load inside main_url creates the host.
-		else if (bPageLoaded && bBindCurrentPage && HostServices.CreateAgentProcessHost)
+		else if (HasPageLoaded() && bBindCurrentPage && HostServices.CreateAgentProcessHost)
 		{
 			AgentProcessHost = HostServices.CreateAgentProcessHost();
 		}
@@ -1525,8 +1577,8 @@ namespace UE::AIAssistant
 	bool FWebApplication::HasRunningToolCall(
 		const FString& ConversationId, const FString& ToolCallId) const
 	{
-		const FString* Conversation = RunningToolCallConversations.Find(ToolCallId);
-		return Conversation && *Conversation == ConversationId;
+		const FDispatchedToolCall* DispatchedCall = DispatchedToolCalls.Find(ToolCallId);
+		return DispatchedCall && DispatchedCall->ConversationId == ConversationId;
 	}
 
 	void FWebApplication::RequestCancelToolCall(const FString& ToolCallId)
@@ -1539,9 +1591,9 @@ namespace UE::AIAssistant
 		// Only for a call whose tool actually started. One stopped while still queued never
 		// runs, so nothing ever settles for it and nothing would take its id back out
 		// again; it also has no changes for the answer to protect.
-		if (RunningToolCallConversations.Contains(ToolCallId))
+		if (FDispatchedToolCall* DispatchedCall = DispatchedToolCalls.Find(ToolCallId))
 		{
-			AgentStoppedToolCallIds.Add(ToolCallId);
+			DispatchedCall->bAgentStopped = true;
 		}
 		// Looked up, not interned; see FindToolCallConversation.
 		ToolCallScheduler.RequestCancel(FName(*ToolCallId, FNAME_Find));
@@ -2279,8 +2331,7 @@ namespace UE::AIAssistant
 		StagingBackend.Reset();
 		bAgentEnvironmentIsUefn.Reset();
 		ConversationReadyExecutor->Reset();
-		bPageLoaded = false;
-		bApplicationAvailable = false;
+		SetLoadState(ELoadState::NotLoaded);
 	}
 
 	void FWebApplication::ResetState(const TOptional<ELoadState>&& NewLoadState)
@@ -2290,7 +2341,10 @@ namespace UE::AIAssistant
 		OnToolsetRegisteredCallbackHandle.Reset();
 		FTSTicker::GetCoreTicker().RemoveTicker(AgentEnvironmentUpdateTickerHandle);
 		AgentEnvironmentUpdateTickerHandle.Reset();
-		if (NewLoadState.IsSet()) LoadState = NewLoadState.GetValue();
+		if (NewLoadState.IsSet())
+		{
+			SetLoadState(NewLoadState.GetValue());
+		}
 	}
 
 	bool FWebApplication::IsLoaded() const
@@ -2300,9 +2354,50 @@ namespace UE::AIAssistant
 			return false;
 		}
 
-		// Ensure the assistant application is loaded.
-		return bApplicationAvailable && bPageLoaded &&
-			GetLoadState() != ELoadState::Error;
+		const ELoadState State = GetLoadState();
+		return State == ELoadState::Available || State == ELoadState::Complete;
+	}
+
+	bool FWebApplication::HasPageLoaded() const
+	{
+		const ELoadState State = GetLoadState();
+		return State != ELoadState::NotLoaded && State != ELoadState::Error;
+	}
+
+	bool FWebApplication::IsLegalLoadTransition(ELoadState From, ELoadState To)
+	{
+		// A page reset or a failure interrupts any state, and a configured page is configured
+		// again when its toolsets or mode change.
+		if (To == ELoadState::NotLoaded || To == ELoadState::Error || From == To)
+		{
+			return true;
+		}
+		switch (To)
+		{
+		case ELoadState::PageLoaded:
+			return From == ELoadState::NotLoaded;
+		case ELoadState::AwaitingChallenge:
+		case ELoadState::Available:
+			return From == ELoadState::PageLoaded;
+		case ELoadState::Complete:
+			return From == ELoadState::Available;
+		default:
+			return false;
+		}
+	}
+
+	bool FWebApplication::SetLoadState(ELoadState NewLoadState)
+	{
+		UE::TUniqueLock StateLock(StateMutex);
+		if (!IsLegalLoadTransition(LoadState, NewLoadState))
+		{
+			UE_LOGF(
+				LogAIAssistant, Warning, "Ignored a load state change from %ls to %ls",
+				DescribeLoadState(LoadState), DescribeLoadState(NewLoadState));
+			return false;
+		}
+		LoadState = NewLoadState;
+		return true;
 	}
 
 	TFunction<TSharedPtr<FWebApi>()> FWebApplication::CreateWebApiFactory(

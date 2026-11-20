@@ -39,6 +39,8 @@ namespace UE::AIAssistant
 		 * only holds the returned future.
 		 *
 		 * Both handlers run on the game thread, so they may touch editor state directly.
+		 * Whichever of them answers the call runs before the returned future is set, so what
+		 * it records about the call is in place when the future's continuation reads it.
 		 *
 		 * @param ToolFuture The tool's result. A tool that has already finished is
 		 *        reported straight away, with no waiting and no timer.

@@ -141,9 +141,9 @@ namespace UE::AIAssistant
 			WebApplication->OnBeforeNavigation(
 				Config.MainUrl, CreateWebNavigationRequestForLink());
 			WebApplication->OnPageLoadComplete();
-			(void)TestBase.TestEqual(
-				TEXT("NotLoaded"), WebApplication->GetLoadState(),
-				FWebApplication::ELoadState::NotLoaded);
+			TestBase.TestEqual(
+				TEXT("PageLoaded"), WebApplication->GetLoadState(),
+				FWebApplication::ELoadState::PageLoaded);
 		}
 
 		// Get the most recently created fake web API and report an error if one isn't found.
@@ -217,8 +217,8 @@ namespace UE::AIAssistant
 			bIsInitialized = TestExpectIsInitialized() && bIsInitialized;
 			bIsInitialized = TestExpectUpdateGlobalLocale() && bIsInitialized;
 			bIsInitialized = TestBase.TestEqual(
-				TEXT("StillNotLoaded"), WebApplication->GetLoadState(),
-				FWebApplication::ELoadState::NotLoaded) && bIsInitialized;
+				TEXT("AvailableNotConfigured"), WebApplication->GetLoadState(),
+				FWebApplication::ELoadState::Available) && bIsInitialized;
 
 			auto AgentEnvironmentHandle = TestExpectAddAgentEnvironment();
 			bIsInitialized =
@@ -420,10 +420,21 @@ namespace UE::AIAssistant
 			return App.GetToolAccessMode(ToolName);
 		}
 
-		static const TMap<FString, FString>& GetRunningToolCallConversations(
-			const FWebApplication& App)
+		// Whether any dispatched call's tool is still out.
+		static bool HasDispatchedToolCalls(const FWebApplication& App)
 		{
-			return App.RunningToolCallConversations;
+			return !App.DispatchedToolCalls.IsEmpty();
+		}
+
+		static bool IsLegalLoadTransition(
+			FWebApplication::ELoadState From, FWebApplication::ELoadState To)
+		{
+			return FWebApplication::IsLegalLoadTransition(From, To);
+		}
+
+		static bool IsLoaded(const FWebApplication& App)
+		{
+			return App.IsLoaded();
 		}
 
 		// The toolset the application registered, so a test can drive the same instance
@@ -1459,6 +1470,152 @@ namespace UE::AIAssistant
 		return true;
 	}
 
+	BEGIN_DEFINE_SPEC(
+		FAIAssistantWebApplicationLoadStateSpec,
+		"AIAssistant.Assistant.WebApplication.LoadState",
+		AIAssistantTest::Flags)
+
+		using ELoadState = FWebApplication::ELoadState;
+
+		TUniquePtr<FWebApplicationWithTracker> WebApplicationWithTracker;
+
+		static bool IsLegal(ELoadState From, ELoadState To)
+		{
+			return FAIAssistantWebApplicationAccessor::IsLegalLoadTransition(From, To);
+		}
+
+		// Availability checks across every web API the application has created, since a reset
+		// replaces the web API a later check would run on.
+		int32 CountAvailabilityChecks() const
+		{
+			int32 Checks = 0;
+			for (const TSharedPtr<FFakeWebApiWithFakeJavaScriptEnvironment>& Environment :
+				WebApplicationWithTracker->WebApiTracker.WebApis)
+			{
+				Checks += Environment->WebApi->FindExecutedAsyncFunctions(
+					TEXT(""), FFakeWebApi::GetWebApiAvailableFunction()).Num();
+			}
+			return Checks;
+		}
+
+	END_DEFINE_SPEC(FAIAssistantWebApplicationLoadStateSpec)
+
+	void FAIAssistantWebApplicationLoadStateSpec::Define()
+	{
+		BeforeEach([this]
+		{
+			WebApplicationWithTracker = MakeUnique<FWebApplicationWithTracker>(*this);
+		});
+
+		AfterEach([this]
+		{
+			WebApplicationWithTracker.Reset();
+		});
+
+		Describe(TEXT("IsLegalLoadTransition"), [this]
+		{
+			It(TEXT("allows each step of a load in order"), [this]
+			{
+				TestTrue(TEXT("NotLoadedToPageLoaded"),
+					IsLegal(ELoadState::NotLoaded, ELoadState::PageLoaded));
+				TestTrue(TEXT("PageLoadedToAvailable"),
+					IsLegal(ELoadState::PageLoaded, ELoadState::Available));
+				TestTrue(TEXT("PageLoadedToAwaitingChallenge"),
+					IsLegal(ELoadState::PageLoaded, ELoadState::AwaitingChallenge));
+				TestTrue(TEXT("AvailableToComplete"),
+					IsLegal(ELoadState::Available, ELoadState::Complete));
+				TestTrue(TEXT("CompleteToComplete"),
+					IsLegal(ELoadState::Complete, ELoadState::Complete));
+			});
+
+			It(TEXT("allows a reset or a failure from any state"), [this]
+			{
+				for (ELoadState From : { ELoadState::NotLoaded, ELoadState::PageLoaded,
+					ELoadState::AwaitingChallenge, ELoadState::Available, ELoadState::Complete,
+					ELoadState::Error })
+				{
+					TestTrue(TEXT("ToNotLoaded"), IsLegal(From, ELoadState::NotLoaded));
+					TestTrue(TEXT("ToError"), IsLegal(From, ELoadState::Error));
+				}
+			});
+
+			It(TEXT("refuses a step that skips the one before it"), [this]
+			{
+				TestFalse(TEXT("NotLoadedToAvailable"),
+					IsLegal(ELoadState::NotLoaded, ELoadState::Available));
+				TestFalse(TEXT("PageLoadedToComplete"),
+					IsLegal(ELoadState::PageLoaded, ELoadState::Complete));
+				TestFalse(TEXT("ErrorToPageLoaded"),
+					IsLegal(ELoadState::Error, ELoadState::PageLoaded));
+				TestFalse(TEXT("ErrorToComplete"),
+					IsLegal(ELoadState::Error, ELoadState::Complete));
+				TestFalse(TEXT("AwaitingChallengeToComplete"),
+					IsLegal(ELoadState::AwaitingChallenge, ELoadState::Complete));
+			});
+		});
+
+		Describe(TEXT("OnPageLoadComplete"), [this]
+		{
+			It(TEXT("leaves a failed application failed when a frame inside its page loads"),
+				[this]
+			{
+				const TSharedPtr<FSpyWebApplication> WebApplication =
+					WebApplicationWithTracker->WebApplication;
+				WebApplicationWithTracker->NavigateToMainUrl();
+				WebApplication->OnPageLoadError();
+				const int32 WebApisBeforeFrameLoad =
+					WebApplicationWithTracker->WebApiTracker.WebApis.Num();
+				const int32 ChecksBeforeFrameLoad = CountAvailabilityChecks();
+
+				WebApplication->OnPageLoadComplete();
+
+				TestEqual(TEXT("StillFailed"), WebApplication->GetLoadState(), ELoadState::Error);
+				TestFalse(TEXT("NotLoaded"),
+					FAIAssistantWebApplicationAccessor::IsLoaded(*WebApplication));
+				TestEqual(TEXT("NoNewWebApi"),
+					WebApplicationWithTracker->WebApiTracker.WebApis.Num(), WebApisBeforeFrameLoad);
+				TestEqual(TEXT("NoNewAvailabilityCheck"),
+					CountAvailabilityChecks(), ChecksBeforeFrameLoad);
+			});
+		});
+
+		Describe(TEXT("TryUpdateAgentEnvironment"), [this]
+		{
+			It(TEXT("ignores the canceled configuration of a page that a navigation replaced"),
+				[this]
+			{
+				const TSharedPtr<FSpyWebApplication> WebApplication =
+					WebApplicationWithTracker->WebApplication;
+				WebApplicationWithTracker->NavigateToMainUrl();
+				if (!TestTrue(TEXT("Available"),
+					WebApplicationWithTracker->TestExpectIsInitialized()
+					&& WebApplicationWithTracker->TestExpectUpdateGlobalLocale()))
+				{
+					return;
+				}
+				const TSharedPtr<FFakeWebApi> FakeWebApi = WebApplicationWithTracker->GetWebApi();
+				if (!TestTrue(TEXT("HasWebApi"), FakeWebApi.IsValid()))
+				{
+					return;
+				}
+				const TArray<FFakeWebApi::FExecutedAsyncFunction> Configurations =
+					FakeWebApi->FindExecutedAsyncFunctions(nullptr, TEXT("addAgentEnvironment"));
+				if (!TestEqual(TEXT("OneConfiguration"), Configurations.Num(), 1))
+				{
+					return;
+				}
+
+				WebApplication->OnBeforeNavigation(
+					WebApplicationWithTracker->Config.MainUrl, CreateWebNavigationRequestForLink());
+				FakeWebApi->CompleteAsyncFunction(
+					Configurations[0], UAIAssistantWebJavaScriptResultDelegate::CanceledError,
+					true);
+
+				TestEqual(TEXT("NotLoaded"), WebApplication->GetLoadState(), ELoadState::NotLoaded);
+			});
+		});
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestPageLoadNonMainPage,
 		"AIAssistant.Assistant.WebApplication.PageLoadNonMainPage",
@@ -1473,9 +1630,10 @@ namespace UE::AIAssistant
 		(void)WebApplication->OnBeforeNavigation(
 			NonAssistantPage, CreateWebNavigationRequestForLink());
 		WebApplication->OnPageLoadComplete();
-		(void)TestEqual(
-			TEXT("NotLoaded"), WebApplication->GetLoadState(),
-			FWebApplication::ELoadState::NotLoaded);
+		TestFalse(TEXT("NotLoaded"), FAIAssistantWebApplicationAccessor::IsLoaded(*WebApplication));
+		TestEqual(
+			TEXT("PageLoadedWithoutTheAssistant"), WebApplication->GetLoadState(),
+			FWebApplication::ELoadState::PageLoaded);
 		return true;
 	}
 
@@ -1568,6 +1726,8 @@ namespace UE::AIAssistant
 		(void)TestEqual(
 			TEXT("AwaitingChallenge"), WebApplication->GetLoadState(),
 			FWebApplication::ELoadState::AwaitingChallenge);
+		// The bot check is not the assistant, so no web API call may reach it.
+		TestFalse(TEXT("NotLoaded"), FAIAssistantWebApplicationAccessor::IsLoaded(*WebApplication));
 
 		// Passing the check loads the main URL again, which runs the assistant.
 		return WebApplicationWithTracker.EnsureInitialized();
@@ -2822,7 +2982,8 @@ namespace UE::AIAssistant
 
 		AddExpectedMessage(TEXT("so the editor does not connect it to the assistant"), EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
 		WebApplication->OnPageLoadComplete(/*bAllowAgentProcessBridge=*/true, /*bIsAssistantPage=*/false);
-		TestEqual(TEXT("NotLoadedOutsideMainUrl"), WebApplication->GetLoadState(), FWebApplication::ELoadState::NotLoaded);
+		TestEqual(TEXT("PageLoadedOutsideMainUrl"),
+			WebApplication->GetLoadState(), FWebApplication::ELoadState::PageLoaded);
 
 		WebApplicationWithTracker.WebApiCountBeforeNavigation = WebApplicationWithTracker.WebApiTracker.WebApis.Num();
 		WebApplication->OnPageLoadComplete(/*bAllowAgentProcessBridge=*/true, /*bIsAssistantPage=*/true);
@@ -2859,7 +3020,8 @@ namespace UE::AIAssistant
 		Available.bValue = true;
 		FakeWebApi->CompleteAsyncFunction(Checks[0], Available.ToJson(false), false);
 
-		TestEqual(TEXT("NotLoaded"), WebApplication->GetLoadState(), FWebApplication::ELoadState::NotLoaded);
+		TestEqual(TEXT("PageLoadedOutsideMainUrl"),
+			WebApplication->GetLoadState(), FWebApplication::ELoadState::PageLoaded);
 		return TestEqual(TEXT("NoLocaleUpdate"), FakeWebApi->FindExecutedAsyncFunctions(nullptr, TEXT("updateGlobalLocale")).Num(), 0);
 	}
 
@@ -3148,9 +3310,8 @@ namespace UE::AIAssistant
 			{
 				return;
 			}
-			TestTrue(TEXT("NoCallsTrackedAsRunning"),
-				FAIAssistantWebApplicationAccessor::GetRunningToolCallConversations(
-					*WebApplication).IsEmpty());
+			TestFalse(TEXT("NoCallsTrackedAsRunning"),
+				FAIAssistantWebApplicationAccessor::HasDispatchedToolCalls(*WebApplication));
 		});
 
 		It(TEXT("answers a tool call normally when it settles inside the blocking window"), [this]
@@ -3595,6 +3756,37 @@ namespace UE::AIAssistant
 				WebApplication->ProcessToolCallContentCalls.Num(), 2);
 		});
 
+		It(TEXT("hands on a stopped call's slot when its tool settles inside the window"), [this]
+		{
+			// The stop answered the call, so the tool settling inside its window is the only
+			// thing left to release the slot. One slot and a second conversation, as above.
+			BuildApplication(TEXT(
+				R"({"EnableToolCallBackgrounding": true, "MaxConcurrentToolCalls": 1})"));
+			AddToolCall(TEXT("SpreadJelly"));
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(1, {
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1))}),
+				TEXT("conv-1"));
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(2, {
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadJelly"), TEXT("{}"), MakeTuple(2, 1))}),
+				TEXT("conv-2"));
+			if (!TestEqual(TEXT("OnlyTheFirstDispatched"),
+				WebApplication->ProcessToolCallContentCalls.Num(), 1))
+			{
+				return;
+			}
+
+			WebApplication->OnStopGenerating(MakeConversationId(TEXT("conv-1")));
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+			TestEqual(
+				TEXT("HandedOnOnceTheStoppedToolFinished"),
+				WebApplication->ProcessToolCallContentCalls.Num(), 2);
+		});
+
 		It(TEXT("leaves a backgrounded tool running when the user stops generating"), [this]
 		{
 			// Stop ends the generation, not the work the agent put in the background. The
@@ -3660,6 +3852,56 @@ namespace UE::AIAssistant
 
 			TestEqual(TEXT("AbortCount"), Backend->AbortCount, 0);
 			TestEqual(TEXT("CompleteCount"), Backend->CompleteCount, 1);
+		});
+
+		It(TEXT("keeps a backgrounded call running when the reloaded page dispatches it again"),
+			[this]
+		{
+			// The reset empties the processed ids, so the reloaded page's next fetch of the
+			// conversation dispatches the call again, and the window's answer already in the
+			// conversation answers it at once. Its tool is still out, so it must still be
+			// running for the agent to ask after.
+			const FString ToolCallId = MakeToolCallId(1, 1);
+			const FToolCallContent ToolCall = MakeToolCallContent(
+				TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1));
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(1, { ToolCall }), TEXT("conv-1"));
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+			if (!TestTrue(TEXT("Backgrounded"),
+				WebApplication->HasRunningToolCall(TEXT("conv-1"), ToolCallId)))
+			{
+				return;
+			}
+
+			if (!TestTrue(TEXT("Reloaded"), Tracker->EnsureInitialized()))
+			{
+				return;
+			}
+			const TSharedPtr<FFakeWebApi> WebApi = Tracker->GetWebApi();
+			if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+			{
+				return;
+			}
+			FConversation Conversation;
+			Conversation.Descriptor.ConversationId = MakeConversationId(TEXT("conv-1"));
+			Conversation.Messages.Add(MakeAgentToolCallMessage(1, { ToolCall }));
+			Conversation.Messages.Add(MakeUserToolResponseMessage(2, {
+				MakeToolResponseContent(
+					ToolCallId, ToolCall.Name, TEXT("{}"), TOptional(true),
+					TOptional<FString>()) }));
+			TFuture<TValueOrError<void, FString>> Update =
+				WebApplication->OnConversationUpdate(MakeConversationId(TEXT("conv-1")));
+			WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this, nullptr, TEXT("getConversation"),
+				*MakeConversationId(TEXT("conv-1")).ToJson(false), *Conversation.ToJson(false),
+				false);
+			if (!TestTrue(TEXT("Updated"), Update.IsReady() && Update.Get().HasValue()))
+			{
+				return;
+			}
+
+			TestTrue(TEXT("StillRunning"),
+				WebApplication->HasRunningToolCall(TEXT("conv-1"), ToolCallId));
 		});
 
 		It(TEXT("keeps a stopped call's changes when the page resets before its tool lands"),

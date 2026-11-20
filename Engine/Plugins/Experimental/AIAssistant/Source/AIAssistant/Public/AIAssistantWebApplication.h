@@ -55,14 +55,27 @@ namespace UE::AIAssistant
 		// option is absent or unusable.
 		static constexpr bool DefaultEnableToolCallBackgrounding = true;
 
-		// Load state of the AI Assistant URL.
+		// Load state of the AI Assistant URL. SetLoadState is the only writer and refuses a move
+		// the lifecycle does not allow. A failed application answers nothing until a main-frame
+		// navigation resets it or the browser replaces it, so a frame that finishes loading inside
+		// the failed page leaves it failed.
 		enum class ELoadState
 		{
+			// No page has finished loading since construction or the last page reset.
 			NotLoaded,
-			Error,
-			Complete,
-			// The page is a bot check, which loads the URL again once it passes, by itself or with the user's help.
+			// The page finished loading, and the assistant's availability on it is being checked.
+			PageLoaded,
+			// The page is a bot check, which loads the URL again once it passes, by itself or with
+			// the user's help.
 			AwaitingChallenge,
+			// The assistant is available on the page, and its agent environment is being
+			// configured.
+			Available,
+			// The agent environment is configured. Reconfiguring it, on a toolset or mode change,
+			// keeps this state.
+			Complete,
+			// A load or a web API call failed.
+			Error,
 		};
 
 		/**
@@ -348,6 +361,15 @@ namespace UE::AIAssistant
 		// Whether the assistant application has been loaded.
 		bool IsLoaded() const;
 
+		// Whether a page has finished loading and not failed since: every state but NotLoaded and
+		// Error.
+		bool HasPageLoaded() const;
+
+		// Moves the load state to NewLoadState when the lifecycle allows the move, and returns
+		// whether it did. A refused move is logged and leaves the state as it was.
+		bool SetLoadState(ELoadState NewLoadState);
+		static bool IsLegalLoadTransition(ELoadState From, ELoadState To);
+
 	protected:
 		AIASSISTANT_API FWebApplication();
 
@@ -496,37 +518,35 @@ namespace UE::AIAssistant
 		TSet<FMessageId> ProcessedMessageIds;
 		// Set of tool call IDs that have been processed.
 		TSet<FString> ProcessedToolCallIds;
-		// The conversation of each tool call whose tool is still running. A tool outlives the
-		// page that started it, so this deliberately survives a page reset, where it is what
-		// tells the abandon path that the tool will answer for itself. On a user's stop it
-		// means the opposite: the answer is owed now, so the tool's own result does not go
-		// to the conversation when it lands - it is kept for GetResult instead.
-		//
-		// The conversation is carried alongside because a reset takes the scheduler's records
-		// with it, and this is then the only thing left that knows whose call an id was. The
-		// ToolCalls tools answer only for their caller's conversation, so an id they cannot
-		// place is one they must refuse.
-		TMap<FString, FString> RunningToolCallConversations;
-		// Tool calls already answered as aborted while their tool kept running. The tool's
-		// own result arrives later and would be a second response to the same call, so it
-		// is kept for GetResult rather than posted - and lost only when nothing is offered
-		// that could read it back. An id is removed when that result lands, and for the same
-		// reason as the map above this survives a page reset: the answer it is there to
-		// suppress was already posted, and the tool outlives the page that asked for it.
-		TSet<FString> AbortedToolCallIds;
-		// Tool calls the agent asked to stop through ToolCalls.Cancel or CancelAll. A stop
-		// means the tool's partial changes are kept rather than rolled back as a failure's
-		// would be, and that has to hold however long the tool takes to notice. The
-		// scheduler's record says the same thing while it lasts, but a page reset drains it,
-		// so this is what carries the answer across one. An id is removed when the tool
-		// settles; one whose tool never settles stays, as in AbortedToolCallIds.
-		TSet<FString> AgentStoppedToolCallIds;
-		// Tool calls their blocking window answered, so the tool is still out and will
-		// report for itself. Kept here rather than read off the scheduler's record, because
-		// a page reset inside the window drains that record before the window expires: the
-		// window's answer would then look like the tool's own, and the call would be retired
-		// while its tool was still running. An id is removed when the tool lands.
-		TSet<FString> WindowAnsweredToolCallIds;
+		// How a dispatched call was answered before its tool settled, if it was. The conversation
+		// takes one response per call, so the tool's own result is not posted after either.
+		enum class EEarlyToolCallAnswer : uint8
+		{
+			None,
+			// Its blocking window expired, so it was answered as backgrounded and its tool reports
+			// for itself.
+			Window,
+			// A stop answered it as aborted while its tool kept running. The tool's result is kept
+			// for GetResult, and lost only when nothing is offered that could read it back.
+			Stop,
+		};
+		// What this application remembers of a dispatched call, beyond the scheduler's record. A
+		// tool outlives the page that started it, so this deliberately survives a page reset,
+		// which drains that record: after one, this is the only thing left that knows whose call
+		// an id was, whether it was answered already and whether a stop asked for it. The
+		// ToolCalls tools answer only for their caller's conversation, so an id they cannot place
+		// is one they must refuse. An entry is added when its call is dispatched and removed when
+		// its tool settles or its dispatch finishes with no early answer, so one answered early
+		// whose tool never settles stays.
+		struct FDispatchedToolCall
+		{
+			FString ConversationId;
+			EEarlyToolCallAnswer EarlyAnswer = EEarlyToolCallAnswer::None;
+			// Whether the agent asked to stop it through ToolCalls.Cancel or CancelAll. A stopped
+			// call keeps the tool's partial changes, however long the tool takes to notice.
+			bool bAgentStopped = false;
+		};
+		TMap<FString, FDispatchedToolCall> DispatchedToolCalls;
 		// The toolset answering for this application's calls, shared with every other
 		// application on the same registry. Held so this one can detach from it; once the
 		// last application has, the toolset reads as invalid and the registry stops offering
@@ -551,9 +571,7 @@ namespace UE::AIAssistant
 		// * MaybeWebApi
 		// * bAgentEnvironmentIsUefn
 		// * bRequestedAgentEnvironmentIsUefn
-		// * bPageLoaded
 		// * bLoadedPageIsAssistantPage
-		// * bApplicationAvailable
 		// * LoadState
 		// * PageStateGeneration
 		// * CancelledConversationIds
@@ -568,13 +586,9 @@ namespace UE::AIAssistant
 		// Requested agent environment mode.
 		bool bRequestedAgentEnvironmentIsUefn = false;
 
-		// Whether a page load is complete.
-		bool bPageLoaded = false;
-		// Whether the loaded page is under main_url. Valid while bPageLoaded is true.
+		// Whether the loaded page is under main_url. Valid while HasPageLoaded() is true.
 		bool bLoadedPageIsAssistantPage = false;
-		// Whether the application is available on the loaded page.
-		bool bApplicationAvailable = false;
-		// State of the application.
+		// State of the application. Written only by SetLoadState, which checks the transition.
 		ELoadState LoadState = ELoadState::NotLoaded;
 		// Advances with each page state reset, so a check that started before it is not taken for the current page.
 		uint32 PageStateGeneration = 0;

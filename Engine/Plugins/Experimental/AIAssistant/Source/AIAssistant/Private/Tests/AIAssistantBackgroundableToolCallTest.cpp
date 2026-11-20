@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Containers/Array.h"
 #include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
 #include "Misc/AutomationTest.h"
@@ -19,7 +20,11 @@ namespace UE::AIAssistant
 		{
 			TUniqueFunction<void()> OnWindowExpired()
 			{
-				return [this]() { ++WindowExpiredCount; };
+				return [this]()
+				{
+					++WindowExpiredCount;
+					Events.Add(TEXT("window"));
+				};
 			}
 
 			FBackgroundableToolCall::FOnToolSettled OnToolSettled()
@@ -28,6 +33,7 @@ namespace UE::AIAssistant
 					[this](const TValueOrError<FString, FString>& ToolResult, bool bWasBackgrounded)
 					{
 						++ToolSettledCount;
+						Events.Add(TEXT("settled"));
 						bSettledWasBackgrounded = bWasBackgrounded;
 						SettledResult = ToolResult.HasError()
 							? TValueOrError<FString, FString>(MakeError(ToolResult.GetError()))
@@ -35,10 +41,25 @@ namespace UE::AIAssistant
 					};
 			}
 
+			// Records the caller's answer among the handler calls, so a test can read their order.
+			void RecordAnswer(TFuture<TValueOrError<void, FString>>& Answer)
+			{
+				Answer.Next([this](const TValueOrError<void, FString>&)
+				{
+					Events.Add(TEXT("answered"));
+				});
+			}
+
+			FString DescribeEvents() const
+			{
+				return FString::Join(Events, TEXT(","));
+			}
+
 			int32 WindowExpiredCount = 0;
 			int32 ToolSettledCount = 0;
 			bool bSettledWasBackgrounded = false;
 			TOptional<TValueOrError<FString, FString>> SettledResult;
+			TArray<FString> Events;
 		};
 
 		const FString ToolSucceeded = TEXT(R"({"result": "success"})");
@@ -171,6 +192,29 @@ namespace UE::AIAssistant
 			}
 			(void)TestEqual(
 				TEXT("SettledResult"), Handlers.SettledResult->GetValue(), ToolSucceeded);
+		});
+
+		It(TEXT("runs the settled handler before answering the caller inside the window"), [this]
+		{
+			TFuture<TValueOrError<void, FString>> Answer = Run();
+			Handlers.RecordAnswer(Answer);
+
+			SettleTool(MakeValue(ToolSucceeded));
+
+			TestEqual(
+				TEXT("Events"), Handlers.DescribeEvents(), FString(TEXT("settled,answered")));
+		});
+
+		It(TEXT("runs the window handler before answering the caller when the window expires"),
+			[this]
+		{
+			TFuture<TValueOrError<void, FString>> Answer = Run(1.0f);
+			Handlers.RecordAnswer(Answer);
+
+			FTSTicker::GetCoreTicker().Tick(1.5f);
+
+			TestEqual(
+				TEXT("Events"), Handlers.DescribeEvents(), FString(TEXT("window,answered")));
 		});
 
 		It(TEXT("fails the caller's answer when the tool fails inside the window"), [this]
