@@ -662,6 +662,81 @@ bool FCharacterMaterialEditToolScriptParametersTest::RunTest(const FString& Para
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterMaterialEditToolScriptValueChecksTest,
+	"CharacterCreationTools.MaterialEdit.ScriptValueChecks",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCharacterMaterialEditToolScriptValueChecksTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::CharacterEditTools::MaterialEditToolTests;
+
+	if (GUndo)
+	{
+		AddWarning(TEXT("Skipped: a transaction is already active, and canceling this test's transaction would cancel it too."));
+		return true;
+	}
+
+	FScopedTransaction TestTransaction(FText::FromString(TEXT("Material edit tool script value checks test")));
+	TStrongObjectPtr<UCharacterMaterialEditConfigSet> ConfigSet = MakeConfigSet();
+	UCharacterMaterialEditConfig* SkinConfig = NewObject<UCharacterMaterialEditConfig>(ConfigSet.Get());
+	FPropertyBagPropertyDesc GlossDesc(TEXT("Gloss"), EPropertyBagPropertyType::Float);
+	GlossDesc.SetMetaData(TEXT("ClampMin"), TEXT("0"));
+	GlossDesc.SetMetaData(TEXT("ClampMax"), TEXT("0.1"));
+	FPropertyBagPropertyDesc CountDesc(TEXT("Count"), EPropertyBagPropertyType::UInt64);
+	CountDesc.SetMetaData(TEXT("ClampMax"), TEXT("100"));
+	const FPropertyBagPropertyDesc TintDesc(TEXT("Tint"), EPropertyBagPropertyType::Struct, TBaseStructure<FLinearColor>::Get());
+	SkinConfig->CustomPropertiesStruct.AddProperties({ GlossDesc, CountDesc, TintDesc });
+	ConfigSet->Configs.Add(TEXT("Skin"), SkinConfig);
+
+	FInstancedStruct InitialState;
+	InitialState.InitializeAs(SkinConfig->CustomPropertiesStruct.GetPropertyBagStruct(), SkinConfig->CustomPropertiesStruct.GetValue().GetMemory());
+
+	TStrongObjectPtr<UCharacterMaterialEditTool> Tool(NewObject<UCharacterMaterialEditTool>());
+	UCharacterMaterialEditTool::FInitParams InitParams;
+	InitParams.ConfigSet = ConfigSet.Get();
+	InitParams.InitialParameterStates.Add(TEXT("Skin"), InitialState);
+	Tool->Initialize(InitParams);
+	const TSharedRef<FCharacterEditAssetLock> AssetLock = MakeShared<FCharacterEditAssetLock>(ConfigSet.Get());
+	Tool->SetAssetLock(AssetLock);
+
+	int32 Commits = 0;
+	Tool->OnCommitted.AddLambda([&Commits]()
+		{
+			++Commits;
+		});
+
+	// 0.1 has no exact float, and the nearest float is above the double the clamp text parses to.
+	FInstancedPropertyBag Values = Tool->GetValues(TEXT("Skin"));
+	Values.SetValueFloat(TEXT("Gloss"), 0.1f);
+	const FInstancedPropertyBag StoredAtBound = Tool->SetValues(TEXT("Skin"), Values);
+	TestEqual(TEXT("A float at its decimal clamp bound commits"), Commits, 1);
+	TestTrue(TEXT("A float at its decimal clamp bound is stored"),
+		StoredAtBound.GetValueFloat(TEXT("Gloss")).HasValue() && StoredAtBound.GetValueFloat(TEXT("Gloss")).GetValue() == 0.1f);
+
+	Values.SetValueFloat(TEXT("Gloss"), 0.11f);
+	TestFalse(TEXT("A float above its clamp is refused"), Tool->SetValues(TEXT("Skin"), Values).IsValid());
+	TestEqual(TEXT("A refused float commits nothing"), Commits, 1);
+
+	// Read as signed, this value is negative and passes the upper clamp.
+	Values = Tool->GetValues(TEXT("Skin"));
+	Values.SetValueUInt64(TEXT("Count"), TNumericLimits<uint64>::Max() - 5);
+	TestFalse(TEXT("An unsigned 64-bit value above its clamp is refused"), Tool->SetValues(TEXT("Skin"), Values).IsValid());
+	TestEqual(TEXT("A refused unsigned value commits nothing"), Commits, 1);
+
+	TestTrue(TEXT("A repeated struct member is refused"),
+		Tool->SetFieldValues(TEXT("Skin"), { { TEXT("Tint"), TEXT("(R=0.1,R=0.9,G=0.2,B=0.3,A=1)") } }).IsEmpty());
+	TestEqual(TEXT("A refused struct commits nothing"), Commits, 1);
+	TestEqual(TEXT("A struct with each member once is set"),
+		Tool->SetFieldValues(TEXT("Skin"), { { TEXT("Tint"), TEXT("(R=0.1,G=0.2,B=0.3,A=1)") } }).Num(), 1);
+	TestEqual(TEXT("A set struct commits once"), Commits, 2);
+
+	Tool->SetAssetLock(nullptr);
+	Tool->OnCommitted.Clear();
+	Tool->Shutdown();
+	TestTransaction.Cancel();
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterMaterialEditToolDuplicateSlotSeedingTest,
 	"CharacterCreationTools.MaterialEdit.DuplicateSlotSeeding",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

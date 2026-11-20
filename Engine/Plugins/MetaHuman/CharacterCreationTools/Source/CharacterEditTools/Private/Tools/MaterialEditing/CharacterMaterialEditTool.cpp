@@ -257,7 +257,9 @@ namespace
 		if (StructProperty && !(StructProperty->Struct->StructFlags & STRUCT_ImportTextItemNative))
 		{
 			const UScriptStruct* Struct = StructProperty->Struct;
-			return ParseList([&InOutText, Struct]()
+			// The importer keeps the first value given for a member, so a repeated member would be silently dropped.
+			TArray<const FProperty*, TInlineAllocator<8>> SeenMembers;
+			return ParseList([&InOutText, Struct, &SeenMembers]()
 			{
 				const TCHAR* NameStart = InOutText;
 				while (FChar::IsAlnum(*InOutText) || *InOutText == TEXT('_'))
@@ -278,6 +280,11 @@ namespace
 						|| It->GetAuthoredName().Equals(MemberName, ESearchCase::IgnoreCase);
 					if (bIsMember && It->ArrayDim == 1)
 					{
+						if (SeenMembers.Contains(*It))
+						{
+							return false;
+						}
+						SeenMembers.Add(*It);
 						return ParseStrictValue(*It, InOutText);
 					}
 				}
@@ -435,7 +442,15 @@ namespace
 	{
 		const TOptional<double> Min = GetMetaDataNumber(InDesc, ClampMinKey);
 		const TOptional<double> Max = GetMetaDataNumber(InDesc, ClampMaxKey);
-		return (!Min.IsSet() || InValue >= Min.GetValue()) && (!Max.IsSet() || InValue <= Max.GetValue());
+		// A float field holds the nearest float to a decimal bound such as 0.1, which as a double lies just outside it,
+		// so both sides are compared as the field stores them.
+		const bool bIsSinglePrecision = InDesc.ContainerTypes.IsEmpty() && InDesc.ValueType == EPropertyBagPropertyType::Float;
+		auto AsStored = [bIsSinglePrecision](const double InNumber)
+		{
+			return bIsSinglePrecision ? static_cast<double>(static_cast<float>(InNumber)) : InNumber;
+		};
+		const double Value = AsStored(InValue);
+		return (!Min.IsSet() || Value >= AsStored(Min.GetValue())) && (!Max.IsSet() || Value <= AsStored(Max.GetValue()));
 	}
 
 	/** A plain numeric field's value, for range checks; unset for any other field. */
@@ -446,8 +461,12 @@ namespace
 		{
 			return TOptional<double>();
 		}
-		return NumericProperty->IsFloatingPoint()
-			? NumericProperty->GetFloatingPointPropertyValue(InValue)
+		if (NumericProperty->IsFloatingPoint())
+		{
+			return NumericProperty->GetFloatingPointPropertyValue(InValue);
+		}
+		return NumericProperty->IsA<FUInt64Property>()
+			? static_cast<double>(NumericProperty->GetUnsignedIntPropertyValue(InValue))
 			: static_cast<double>(NumericProperty->GetSignedIntPropertyValue(InValue));
 	}
 

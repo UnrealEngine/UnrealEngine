@@ -183,20 +183,25 @@ void UCharacterEditAssemblyInteractiveTool::Setup()
 	RefreshPropertiesFromHost();
 
 	// The host's selection can change under the panel: re-seeded from the asset, or restored by undo. Only a changed
-	// selection refreshes it, since the host also notifies as a run starts and ends, and a refresh rebuilds the details
-	// rows, losing a field the user is typing in.
+	// pipeline instance refreshes it, since the host also notifies as a run starts and ends, and a refresh rebuilds the
+	// details rows, losing a field the user is typing in. The other rows show a new value without one.
 	if (IsValid(HostTool))
 	{
 		HostTool->OnChanged.AddWeakLambda(this, [this]()
 		{
-			if (IsValid(Properties) && IsValid(HostTool)
-				&& (Properties->PipelineClass != HostTool->AssemblyState.SelectedPipelineClass
-					|| Properties->Appearance != HostTool->AssemblyState.AppearanceName
-					|| Properties->bBakeMaterials != HostTool->AssemblyState.bBakeMaterials
-					|| Properties->Pipeline != HostTool->GetSelectedPipelineInstance()))
+			if (!IsValid(Properties) || !IsValid(HostTool))
+			{
+				return;
+			}
+			if (Properties->Pipeline != HostTool->GetSelectedPipelineInstance())
 			{
 				RefreshPropertiesFromHost();
+				return;
 			}
+			Properties->PipelineClass = HostTool->AssemblyState.SelectedPipelineClass;
+			Properties->Appearance = HostTool->AssemblyState.AppearanceName;
+			Properties->bBakeMaterials = HostTool->AssemblyState.bBakeMaterials;
+			Properties->bCanBakeAppearance = CanBakeAppearance();
 		});
 	}
 }
@@ -266,7 +271,7 @@ void UCharacterEditAssemblyInteractiveTool::OnPropertyModified(UObject* Property
 
 bool UCharacterEditAssemblyInteractiveTool::IsAppearanceValid() const
 {
-	if (!IsValid(Properties) || !IsValid(BuildInputAPI))
+	if (!IsValid(HostTool) || !IsValid(BuildInputAPI))
 	{
 		return true;
 	}
@@ -281,7 +286,9 @@ bool UCharacterEditAssemblyInteractiveTool::IsAppearanceValid() const
 		return true;
 	}
 
-	return Algo::ContainsBy(Options, Properties->Appearance, &UCharacterEditAssemblyBuildInputAPI::FAppearanceOption::Key);
+	// Read from the host, which holds the selection: listeners to the host's OnChanged can ask before this tool's
+	// own listener has copied a changed appearance onto Properties.
+	return Algo::ContainsBy(Options, HostTool->AssemblyState.AppearanceName, &UCharacterEditAssemblyBuildInputAPI::FAppearanceOption::Key);
 }
 
 bool UCharacterEditAssemblyInteractiveTool::CanBakeAppearance() const

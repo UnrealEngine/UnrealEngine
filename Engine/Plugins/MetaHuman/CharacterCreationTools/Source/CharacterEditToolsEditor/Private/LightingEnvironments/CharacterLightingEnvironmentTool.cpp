@@ -283,6 +283,7 @@ bool UCharacterLightingEnvironmentTool::SetActiveScenario(FName ScenarioName)
 	// Genuine user edits only (reconcile paths set bSuppressCommit).
 	if (!bSuppressCommit)
 	{
+		bIsShowingFallbackScenario = false;
 		UE_LOGF(LogCharacterEditTools, Display, "Lighting tool: set active scenario '%ls'", *ScenarioName.ToString());
 	}
 
@@ -364,8 +365,9 @@ void UCharacterLightingEnvironmentTool::ScriptSetActiveScenario(const FName Scen
 		return;
 	}
 
-	// Unchanged: selecting again would record and dirty the asset for nothing.
-	if (GetActiveScenario() == ScenarioName)
+	// Unchanged: selecting again would record and dirty the asset for nothing. A scenario the tool fell back to is
+	// still selected, since the asset holds the name it fell back from.
+	if (GetActiveScenario() == ScenarioName && !bIsShowingFallbackScenario)
 	{
 		return;
 	}
@@ -412,10 +414,11 @@ void UCharacterLightingEnvironmentTool::RestorePersistedEnvironment()
 		}
 	}
 
-	// Nothing resolvable: show the default scenario.
+	// Nothing resolvable: show the default scenario. This path does not commit, so the host keeps the persisted name.
 	if (const UCharacterLightingEnvironmentConfig* Set = GetEnvironmentSet())
 	{
-		SetActiveScenario(Set->DefaultScenario);
+		const bool bIsDefaultShown = SetActiveScenario(Set->DefaultScenario);
+		bIsShowingFallbackScenario = bIsDefaultShown && PersistedName != Set->DefaultScenario;
 	}
 }
 
@@ -438,6 +441,7 @@ void UCharacterLightingEnvironmentTool::SetCustomEnvironment(FName InName, const
 
 	if (!bSuppressCommit)
 	{
+		bIsShowingFallbackScenario = false;
 		UE_LOGF(LogCharacterEditTools, Display, "Lighting tool: set custom environment '%ls'", *InName.ToString());
 	}
 
@@ -494,6 +498,7 @@ void UCharacterLightingEnvironmentTool::ClearCustomEnvironment()
 
 	if (!bSuppressCommit)
 	{
+		bIsShowingFallbackScenario = false;
 		UE_LOGF(LogCharacterEditTools, Display, "Lighting tool: cleared custom environment (now scenario '%ls')", *ScenarioToShow.ToString());
 	}
 
@@ -714,6 +719,7 @@ void UCharacterLightingEnvironmentTool::SetState(const FCharacterLightingEnviron
 	// Seed/restore a value the host already holds. Undo/redo bypass this (the engine calls PostEditUndo()).
 	// Overwrite the working copy, then reconcile without a transaction or OnCommitted.
 	State = InState;
+	bIsShowingFallbackScenario = false;
 
 	TGuardValue<bool> SuppressCommitGuard(bSuppressCommit, true);
 	ReconcilePreviewToState();

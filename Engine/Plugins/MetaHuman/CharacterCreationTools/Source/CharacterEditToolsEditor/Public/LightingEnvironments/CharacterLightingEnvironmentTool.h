@@ -312,6 +312,10 @@ private:
 	UPROPERTY(VisibleAnywhere, NonTransactional, Category = "Debug")
 	FName StreamedEnvironmentName;
 
+	/** True while State names the default scenario only because the persisted environment could not be shown. Nothing was committed, so the host still holds the persisted name. */
+	UPROPERTY(VisibleAnywhere, NonTransactional, Category = "Debug")
+	bool bIsShowingFallbackScenario = false;
+
 	/** Post-process base levels (kept resident, toggled visible). Owned by the preview world. */
 	UPROPERTY(VisibleAnywhere, NonTransactional, Category = "Debug")
 	TArray<TObjectPtr<ULevelStreaming>> PostProcessLevels;

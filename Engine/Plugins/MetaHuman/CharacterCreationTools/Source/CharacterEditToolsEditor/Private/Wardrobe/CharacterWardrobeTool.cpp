@@ -978,10 +978,19 @@ TArray<FString> UCharacterWardrobeTool::WearInSlot(
 		return TakenOffIds;
 	}
 
-	// An item added while another slot already held it gets a generated variation, so its ID no longer matches the
-	// catalog's or the asset's: wear that entry rather than adding another.
+	// The entry named as the item itself comes first, since the slot can also hold the item under authored variations.
+	// Failing that, an item added while another slot already held it gets a generated variation, so its ID no longer
+	// matches the catalog's or the asset's: wear that entry rather than adding another.
 	const TArray<FMetaHumanCharacterPaletteItem> SlotItems = GetSlotItems(InSlotName);
-	const FMetaHumanCharacterPaletteItem* Existing = InExisting ? InExisting : FindItemByWardrobeItem(SlotItems, InWardrobeItem);
+	const FMetaHumanCharacterPaletteItem* Existing = InExisting;
+	if (!Existing)
+	{
+		Existing = FindItemById(SlotItems, InWardrobeItem->GetPathName());
+	}
+	if (!Existing)
+	{
+		Existing = FindItemByWardrobeItem(SlotItems, InWardrobeItem);
+	}
 	const TArray<FString> WornBefore = GetWornItemIds(InSlotName);
 
 	// A refusal below leaves the Collection unchanged, so the transaction is left to close rather than canceled: a
@@ -1004,9 +1013,10 @@ TArray<FString> UCharacterWardrobeTool::WearInSlot(
 			return TakenOffIds;
 		}
 		// Tested first: AddWardrobeItem records the Collection, and the asset through this tool, before it tests, which
-		// would dirty the asset for a refused item.
+		// would dirty the asset for a refused item. A Collection only takes an external item.
 		const UMetaHumanCollectionEditorPipeline* EditorPipeline = GetEditorPipeline();
 		const bool bIsCompatible = EditorPipeline
+			&& InWardrobeItem->IsExternal()
 			&& EditorPipeline->TestWardrobeItemCompatibilityWithSlot(InSlotName, InWardrobeItem) != EMetaHumanWardrobeItemCompatibility::None;
 		const bool bIsAdded = bIsCompatible && AddWardrobeItem(InSlotName, InWardrobeItem, Key);
 		if (!bIsAdded)
