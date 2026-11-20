@@ -1110,8 +1110,7 @@ void RenderWithPreshadingHardwareRayTracing(
 #if RHI_RAYTRACING
 	RDG_EVENT_SCOPE(GraphBuilder, "Hardware Ray Tracing");
 
-	// WARNING: Currently works, but I'm skeptical if all RHI resources have the correct lifetime management
-	TArray<FRayTracingGeometryRHIRef, SceneRenderingAllocator> RayTracingGeometries = GraphBuilder.AllocArray<FRayTracingGeometryRHIRef>();
+	TArray<FRayTracingGeometryRHIRef, SceneRenderingAllocator>& RayTracingGeometries = GraphBuilder.AllocArray<FRayTracingGeometryRHIRef>();
 	TArray<FMatrix> RayTracingTransforms;
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "Acceleration Structure Build");

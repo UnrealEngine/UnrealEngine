@@ -410,7 +410,7 @@ void AddCopyBufferPass(FRDGBuilder& GraphBuilder, FRDGBufferRef DstBuffer, uint6
 		RDG_EVENT_NAME("CopyBuffer(%s Size=%ubytes)", SrcBuffer->Name, SrcBuffer->Desc.GetSize()),
 		Parameters,
 		ERDGPassFlags::Copy,
-		[&Parameters, SrcBuffer, DstBuffer, SrcOffset, DstOffset, NumBytes](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
+		[SrcBuffer, DstBuffer, SrcOffset, DstOffset, NumBytes](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 		{
 			RHICmdList.CopyBufferRegion(DstBuffer->GetRHI(), DstOffset, SrcBuffer->GetRHI(), SrcOffset, NumBytes);
 		});
@@ -441,7 +441,7 @@ void AddClearUAVPass(FRDGBuilder& GraphBuilder, FRDGBufferUAVRef BufferUAV, uint
 		RDG_EVENT_NAME("ClearBuffer(%s Size=%ubytes)", BufferUAV->GetParent()->Name, BufferUAV->GetParent()->Desc.GetSize()),
 		Parameters,
 		ComputePassFlags,
-		[&Parameters, BufferUAV, Value](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
+		[BufferUAV, Value](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 		{
 			RHICmdList.ClearUAVUint(BufferUAV->GetRHI(), FUintVector4(Value, Value, Value, Value));
 			BufferUAV->MarkResourceAsUsed();
@@ -457,7 +457,7 @@ void AddClearUAVFloatPass(FRDGBuilder& GraphBuilder, FRDGBufferUAVRef BufferUAV,
 		RDG_EVENT_NAME("ClearBuffer(%s Size=%ubytes)", BufferUAV->GetParent()->Name, BufferUAV->GetParent()->Desc.GetSize()),
 		Parameters,
 		ComputePassFlags,
-		[&Parameters, BufferUAV, Value](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
+		[BufferUAV, Value](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 		{
 			RHICmdList.ClearUAVFloat(BufferUAV->GetRHI(), FVector4f(Value, Value, Value, Value));
 			BufferUAV->MarkResourceAsUsed();
@@ -485,10 +485,8 @@ void AddClearUAVPass(FRDGBuilder& GraphBuilder, FRDGTextureUAVRef TextureUAV, co
 			int32(TextureUAV->Desc.MipLevel)),
 		Parameters,
 		ComputePassFlags,
-		[&Parameters, TextureUAV, ClearValues](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
+		[TextureUAV, ClearValues](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 		{
-			const FRDGTextureDesc& LocalTextureDesc = TextureUAV->GetParent()->Desc;
-
 			FRHIUnorderedAccessView* RHITextureUAV = TextureUAV->GetRHI();
 
 			RHICmdList.ClearUAVUint(RHITextureUAV, ClearValues);
@@ -509,10 +507,8 @@ void AddClearUAVPass(FRDGBuilder& GraphBuilder, FRDGTextureUAVRef TextureUAV, co
 		RDG_EVENT_NAME("ClearTextureFloat(%s) %dx%d", TextureUAV->GetParent()->Name, TextureDesc.Extent.X, TextureDesc.Extent.Y),
 		Parameters,
 		ComputePassFlags,
-		[&Parameters, TextureUAV, ClearValues](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
+		[TextureUAV, ClearValues](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 		{
-			const FRDGTextureDesc& LocalTextureDesc = TextureUAV->GetParent()->Desc;
-
 			FRHIUnorderedAccessView* RHITextureUAV = TextureUAV->GetRHI();
 
 			RHICmdList.ClearUAVFloat(RHITextureUAV, ClearValues);
@@ -1077,7 +1073,7 @@ void AddBarrierPass(FRDGBuilder& GraphBuilder, ERDGPassFlags PassFlags, FRDGText
 		FBarrierPassParameters* Parameters = GraphBuilder.AllocParameters<FBarrierPassParameters>();
 		Parameters->Textures = MoveTemp(Textures);
 		Parameters->Buffers  = MoveTemp(Buffers);
-		GraphBuilder.AddPass(RDG_EVENT_NAME("BarrierPass"), Parameters, ERDGPassFlags::NeverCull | PassFlags, [&Parameters](FRDGAsyncTask, FRHICommandList& RHICmdList) {});
+		GraphBuilder.AddPass(RDG_EVENT_NAME("BarrierPass"), Parameters, ERDGPassFlags::NeverCull | PassFlags, [](FRDGAsyncTask, FRHICommandList& RHICmdList) {});
 	}
 }
 
