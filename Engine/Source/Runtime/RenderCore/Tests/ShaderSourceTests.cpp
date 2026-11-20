@@ -3,17 +3,22 @@
 #if WITH_LOW_LEVEL_TESTS
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "HAL/UnrealMemory.h"
+#include "Hash/ShaderHash.h"
 #include "Math/RandomStream.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/CString.h"
+#include "Misc/Paths.h"
+#include "RHIShaderPlatform.h"
 #include "ShaderCompilerCore.h"
+#include "ShaderCore.h"
 #include "TestHarness.h"
 
-namespace UE::ShaderConvertAndStripCommentsTests
+namespace UE::ShaderSourceTests
 {
 	// Character-at-a-time statement of the expected output: comments removed, every CRLF, CR or LF emitted as one LF,
 	// including those inside block comments.
@@ -73,6 +78,26 @@ namespace UE::ShaderConvertAndStripCommentsTests
 		return FString::ConstructFromPtrSize(Characters.GetData(), FMath::Min(Count, Characters.Num())).ReplaceCharWithEscapedChar();
 	}
 
+	// Rewrites the LF line endings of Source, cycling through LineEndings line by line
+	static FString WithLineEndings(const FString& Source, TConstArrayView<const TCHAR*> LineEndings)
+	{
+		FString Result;
+		Result.Reserve(Source.Len() * 2);
+		int32 LineIndex = 0;
+		for (const TCHAR Char : Source)
+		{
+			if (Char == TEXT('\n'))
+			{
+				Result += LineEndings[LineIndex++ % LineEndings.Num()];
+			}
+			else
+			{
+				Result += Char;
+			}
+		}
+		return Result;
+	}
+
 	// Strips Source with and without SIMD padding and compares against ExplicitExpected, or ReferenceStrip when that is null
 	static void CheckSource(const FString& Source, const ANSICHAR* ExplicitExpected, int32& NumFailures)
 	{
@@ -112,7 +137,7 @@ namespace UE::ShaderConvertAndStripCommentsTests
 
 TEST_CASE("Shaders::RenderCore::ConvertAndStripComments", "[RenderCore]")
 {
-	using namespace UE::ShaderConvertAndStripCommentsTests;
+	using namespace UE::ShaderSourceTests;
 
 	int32 NumFailures = 0;
 
@@ -164,6 +189,55 @@ TEST_CASE("Shaders::RenderCore::ConvertAndStripComments", "[RenderCore]")
 		}
 	}
 
+	SECTION("Line ending conventions strip to the same text")
+	{
+		// Authored with LF line endings; each is long enough to reach the vectorized path
+		const TCHAR* const Sources[] =
+		{
+			TEXT("float A;\nfloat B;\n\n\nfloat C = A / B;\nfloat4 LongerLineOfCodeToCrossABlock = float4(A, B, C, 1.0f);\n"),
+			TEXT("// leading comment\nfloat A; // trailing comment\n\n/* block\n\ncomment */ float B;\n#define X(a) \\\n\t(a + 1)\n/* unterminated\n\n"),
+			TEXT("\n\n#include \"/Engine/Public/Platform.ush\"\n/**/float A;/* a */\n//\n//\n\nfloat B; // no line ending at the end of the file"),
+		};
+
+		const TArray<const TCHAR*> Variants[] =
+		{
+			{ TEXT("\r\n") },
+			{ TEXT("\r") },
+			{ TEXT("\n"), TEXT("\r\n") },
+		};
+
+		TArray<ANSICHAR> StrippedLf;
+		for (const TCHAR* Source : Sources)
+		{
+			for (int32 Padding = 0; Padding <= 16; ++Padding)
+			{
+				const FString LfSource = FString::ChrN(Padding, TEXT(' ')) + Source;
+				CheckSource(LfSource, nullptr, NumFailures);
+
+				ShaderConvertAndStripComments(LfSource, StrippedLf);
+				for (const TArray<const TCHAR*>& Variant : Variants)
+				{
+					CheckSource(WithLineEndings(LfSource, Variant), StrippedLf.GetData(), NumFailures);
+				}
+			}
+		}
+	}
+
+	SECTION("Only code and line breaks reach the stripped text")
+	{
+		const auto Strip = [](const TCHAR* Source)
+		{
+			TArray<ANSICHAR> Stripped;
+			ShaderConvertAndStripComments(Source, Stripped);
+			return Stripped;
+		};
+
+		CHECK(Strip(TEXT("float A; // one\n/* two\nthree */ float B;\n")) == Strip(TEXT("float A; // 1\n/*\n*/ float B;\n")));
+		// Line breaks inside comments are kept so the line numbers of the code that follows do not move
+		CHECK(Strip(TEXT("float A; /* one */ float B;\n")) != Strip(TEXT("float A; /* one\n */ float B;\n")));
+		CHECK(Strip(TEXT("float A; // one\n")) != Strip(TEXT("float B; // one\n")));
+	}
+
 	SECTION("Random sources match the reference")
 	{
 		FRandomStream Random(0x5eed);
@@ -183,5 +257,32 @@ TEST_CASE("Shaders::RenderCore::ConvertAndStripComments", "[RenderCore]")
 
 	CHECK(NumFailures == 0);
 }
+
+#if WITH_EDITORONLY_DATA
+
+TEST_CASE("Shaders::RenderCore::FileHashCoversStrippedSource", "[RenderCore]")
+{
+	// Nothing maps the engine shader directory in a test program unless another test got here first
+	if (!AllShaderSourceDirectoryMappings().Contains(TEXT("/Engine")))
+	{
+		AddShaderSourceDirectoryMapping(TEXT("/Engine"), FPaths::Combine(FPaths::EngineDir(), TEXT("Shaders")));
+	}
+
+	// A file with no includes, so its hash covers this one file only
+	const TCHAR* const VirtualFilePath = TEXT("/Engine/Public/OverloadMacros.ush");
+
+	FShaderSharedAnsiStringPtr StrippedSource;
+	const bool bLoaded = LoadShaderSourceFile(VirtualFilePath, EShaderPlatform::SP_InvalidPlatform, nullptr, nullptr, nullptr, &StrippedSource);
+	REQUIRE(bLoaded);
+	REQUIRE(StrippedSource.IsValid());
+
+	FShaderHashBuilder HashBuilder;
+	HashBuilder.Update(StrippedSource->GetData(), StrippedSource->Num() * sizeof(ANSICHAR));
+	const FShaderHash StrippedSourceHash = HashBuilder.Finalize();
+
+	CHECK(GetShaderFileHashPlatformInvariant(VirtualFilePath) == StrippedSourceHash);
+}
+
+#endif // WITH_EDITORONLY_DATA
 
 #endif // WITH_LOW_LEVEL_TESTS
