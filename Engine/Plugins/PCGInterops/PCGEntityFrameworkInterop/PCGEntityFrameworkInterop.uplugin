@@ -11,12 +11,7 @@
 	"MarketplaceURL": "",
 	"SupportURL": "",
 	"EnabledByDefault": false,
-	"CanContainContent": true,
-	"CanContainVerse": true,
-	"VersePath": "/UnrealEngine.com/PCGEntityFrameworkInterop",
-	"VerseScope": "InternalUser",
-	"EnableVerseAssetReflection": true,
-	"EnableSceneGraph": true,
+	"CanContainContent": false,
 	"IsBetaVersion": true,
 	"Installed": false,
 	"Modules": [

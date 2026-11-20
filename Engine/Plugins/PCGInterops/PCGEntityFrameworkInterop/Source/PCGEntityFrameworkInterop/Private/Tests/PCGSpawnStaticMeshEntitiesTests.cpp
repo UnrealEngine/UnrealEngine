@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 // Executes the Spawn Static Mesh Entities element, and its legacy version, directly on point data and inspects the generated mesh entities.
-// Fixture: a fresh Editor world per test, with a root entity to generate under. The meshes are test assets of this plugin, for
-// which Verse asset reflection generates the mesh_component classes.
+// Fixture: a fresh Editor world per test, with a root entity to generate under. The meshes are the VerseEngineAssets basic shapes,
+// whose hand-written mesh_component classes have no material field.
 
 #include "Misc/Build.h"
 
@@ -53,9 +53,7 @@
 #include "Tests/PCGEntityTestHelpers.h"
 #include "Tests/PCGTestsCommon.h"
 #include "TransformEntityComponent.h"
-#include "UObject/OverridableManager.h"
 #include "UObject/Package.h"
-#include "UObject/PropertyVisitor.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/StrongObjectPtr.h"
@@ -64,16 +62,11 @@
 
 namespace PCGSpawnStaticMeshEntitiesTests
 {
-	// Meshes with two material slots. Their generated mesh_component classes have a material field for each slot.
-	static const FSoftObjectPath CubePath(TEXT("/PCGEntityFrameworkInterop/Tests/PCGEntityFramework_Cube.PCGEntityFramework_Cube"));
-	static const FSoftObjectPath SpherePath(TEXT("/PCGEntityFrameworkInterop/Tests/PCGEntityFramework_Sphere.PCGEntityFramework_Sphere"));
+	static const FSoftObjectPath CubePath(TEXT("/VerseEngineAssets/Cube.Cube"));
+	static const FSoftObjectPath SpherePath(TEXT("/VerseEngineAssets/Sphere.Sphere"));
 
-	/** A mesh whose mesh_component class is written by hand, without any material field. Only there with VerseEngineAssets enabled. */
-	static const FSoftObjectPath FieldlessCubePath(TEXT("/VerseEngineAssets/Cube.Cube"));
-
-	// Neither is the material of a slot of the meshes above.
+	// Not the material of a slot of the meshes above.
 	static const FSoftObjectPath MaterialPath(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	static const FSoftObjectPath OtherMaterialPath(TEXT("/Engine/EngineMaterials/DefaultMaterial.DefaultMaterial"));
 
 	BEGIN_DEFINE_SPEC(FPCGSpawnStaticMeshEntitiesSpec, "Plugins.PCG.SceneGraph.SpawnStaticMeshEntities", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		TUniquePtr<PCGTestsCommon::FTestData> TestData;
@@ -232,20 +225,6 @@ namespace PCGSpawnStaticMeshEntitiesTests
 			return Material ? FSoftObjectPath(Material->GetAssetPath().ToString()) : FSoftObjectPath();
 		}
 
-		/** The field of the component's class that holds a material wrapping InMaterialPath, or nullptr. */
-		static const FObjectProperty* FindMaterialField(const verse::mesh_component& MeshComponent, const FSoftObjectPath& InMaterialPath)
-		{
-			for (TFieldIterator<FObjectProperty> PropertyIt(MeshComponent.GetClass()); PropertyIt; ++PropertyIt)
-			{
-				const verse::material* Material = Cast<verse::material>(PropertyIt->GetObjectPropertyValue_InContainer(&MeshComponent));
-				if (Material != nullptr && FSoftObjectPath(Material->GetAssetPath().ToString()) == InMaterialPath)
-				{
-					return *PropertyIt;
-				}
-			}
-			return nullptr;
-		}
-
 		static FVector LocalLocationOf(verse::entity* Entity)
 		{
 			const verse::transform_component* TransformComponent = Entity ? Entity->GetComponentByType<verse::transform_component>() : nullptr;
@@ -351,22 +330,11 @@ namespace PCGSpawnStaticMeshEntitiesTests
 		Describe("Fixture", [this]()
 		{
 			// Every test that spawns relies on these classes; without them the node rightly spawns nothing.
-			It("TheTestMeshesHaveAMeshComponentClassWithAFieldForEachMaterialSlot", [this]()
+			It("TheTestMeshesHaveAMeshComponentClass", [this]()
 			{
 				for (const FSoftObjectPath& MeshPath : { CubePath, SpherePath })
 				{
-					const UClass* MeshComponentClass = MeshComponentClassFor(MeshPath);
-					if (!TestNotNull(*FString::Printf(TEXT("%s has a mesh_component class"), *MeshPath.GetAssetName()), MeshComponentClass))
-					{
-						continue;
-					}
-
-					int32 NumMaterialFields = 0;
-					for (TFieldIterator<FObjectProperty> PropertyIt(MeshComponentClass, EFieldIteratorFlags::ExcludeSuper); PropertyIt; ++PropertyIt)
-					{
-						NumMaterialFields += (PropertyIt->PropertyClass && PropertyIt->PropertyClass->IsChildOf<verse::material>()) ? 1 : 0;
-					}
-					TestEqual(*FString::Printf(TEXT("%s has a material field for each of its slots"), *MeshPath.GetAssetName()), NumMaterialFields, 2);
+					TestNotNull(*FString::Printf(TEXT("%s has a mesh_component class (is VerseEngineAssets enabled?)"), *MeshPath.GetAssetName()), MeshComponentClassFor(MeshPath));
 				}
 			});
 		});
@@ -571,60 +539,6 @@ namespace PCGSpawnStaticMeshEntitiesTests
 
 		Describe("Materials", [this]()
 		{
-			It("AppliesEachMaterialOverrideToItsOwnSlot", [this]()
-			{
-				AddPointsWithMaterialOverrides({ FVector(0.0), FVector(200.0, 0.0, 0.0) }, { MaterialPath, OtherMaterialPath });
-				Execute();
-
-				const TArray<verse::entity*> Entities = GeneratedEntities();
-				TestEqual(TEXT("One entity per point"), Entities.Num(), 2);
-				for (verse::entity* Entity : Entities)
-				{
-					TestTrue(TEXT("Slot 0 draws the material of its attribute"), SlotMaterialOf(Entity, 0) == MaterialPath);
-					TestTrue(TEXT("Slot 1 draws the material of its attribute"), SlotMaterialOf(Entity, 1) == OtherMaterialPath);
-				}
-			});
-
-			It("LeavesASlotWithoutAnOverrideAlone", [this]()
-			{
-				AddPointsWithMaterialOverrides({ FVector(0.0) }, { FSoftObjectPath(), MaterialPath });
-				Execute();
-
-				const TArray<verse::entity*> Entities = GeneratedEntities();
-				if (!TestEqual(TEXT("One entity"), Entities.Num(), 1))
-				{
-					return;
-				}
-				TestTrue(TEXT("Slot 0 does not draw the override of slot 1"), SlotMaterialOf(Entities[0], 0) != MaterialPath);
-				TestTrue(TEXT("Slot 1 draws the material of its attribute"), SlotMaterialOf(Entities[0], 1) == MaterialPath);
-			});
-
-			It("RecordsTheMaterialOverridesAsOverridden", [this]()
-			{
-				AddPointsWithMaterialOverrides({ FVector(0.0) }, { MaterialPath, OtherMaterialPath });
-				Execute();
-
-				const TArray<verse::entity*> Entities = GeneratedEntities();
-				verse::mesh_component* MeshComponent = Entities.Num() == 1 ? MeshComponentOf(Entities[0]) : nullptr;
-				if (!TestNotNull(TEXT("One mesh entity"), MeshComponent))
-				{
-					return;
-				}
-				
-				check(MeshComponent);
-
-				// A save only keeps the fields their component recorded as overridden.
-				for (const FSoftObjectPath& OverridePath : { MaterialPath, OtherMaterialPath })
-				{
-					const FObjectProperty* MaterialField = FindMaterialField(*MeshComponent, OverridePath);
-					if (TestNotNull(TEXT("A field of the component holds the material of the attribute"), MaterialField))
-					{
-						const FPropertyVisitorPath FieldPath((FPropertyVisitorInfo(MaterialField)));
-						TestTrue(TEXT("The field is recorded as overridden"), FOverridableManager::Get().GetOverriddenPropertyOperation(MeshComponent, FieldPath) != EOverriddenPropertyOperation::None);
-					}
-				}
-			});
-
 			It("WarnsOncePerMeshAboutAnOverrideForASlotItDoesNotHave", [this]()
 			{
 				// One input each, so the node comes across the override twice.
@@ -638,15 +552,9 @@ namespace PCGSpawnStaticMeshEntitiesTests
 
 			It("LeavesOutAnOverrideItCannotSaveAndWarnsOncePerMesh", [this]()
 			{
-				if (!MeshComponentClassFor(FieldlessCubePath))
-				{
-					AddInfo(TEXT("Skipped: the VerseEngineAssets cube has no mesh_component class (is the plugin enabled?)"));
-					return;
-				}
-
 				// One input each, so the node comes across the override twice.
-				AddPointsWithMaterialOverrides({ FVector(0.0) }, { MaterialPath }, FieldlessCubePath);
-				AddPointsWithMaterialOverrides({ FVector(200.0, 0.0, 0.0) }, { MaterialPath }, FieldlessCubePath);
+				AddPointsWithMaterialOverrides({ FVector(0.0) }, { MaterialPath });
+				AddPointsWithMaterialOverrides({ FVector(200.0, 0.0, 0.0) }, { MaterialPath });
 				AddExpectedError(TEXT("cannot be saved and was not applied"), EAutomationExpectedErrorFlags::Contains, 1);
 				Execute();
 
