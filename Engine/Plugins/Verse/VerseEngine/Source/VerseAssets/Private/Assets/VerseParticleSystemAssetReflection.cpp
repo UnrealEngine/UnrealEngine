@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Assets/VerseParticleSystemAssetReflection.h"
-#include "Assets/VerseLegacyParticleSystemAssetReflection.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "Assets/AssetTypes.h"
@@ -31,14 +30,6 @@ namespace verse::ParticleReflection
 		TEXT("Reflect parameterized particle systems in asset digest (true/false)")
 	);
 
-	bool bUseCommonParticleReflection = true;
-	FAutoConsoleVariableRef CVarUseCommonParticleReflection(
-		TEXT("Valkyrie.ParticleReflection.UseCommonReflection"),
-		bUseCommonParticleReflection,
-		TEXT("false = legacy bespoke reflection, true = common reflection path consuming VCE data"),
-		ECVF_ReadOnly
-	);
-
 	int32 GEnableVerseClassEditorReflection = 1;
 	FAutoConsoleVariableRef CVarEnableVerseClassEditorReflection(
 		TEXT("Valkyrie.ParticleReflection.EnableVerseClassEditorReflection"),
@@ -52,15 +43,6 @@ namespace verse::ParticleReflection
 	static bool EnableVerseClassEditorReflection(const Verse::AssetReflection::FRootModule* RootModule)
 	{
 		return GEnableVerseClassEditorReflection == 2 || (GEnableVerseClassEditorReflection == 1 && RootModule && RootModule->CanHackPublicAccess());
-	}
-
-	TSharedRef<Verse::AssetReflection::IInstancedAsset> MakeParticleSystemAssetReflection(const FString& AssetTypeName)
-	{
-		if (bUseCommonParticleReflection)
-		{
-			return MakeShared<FParticleSystemAssetReflection>(AssetTypeName);
-		}
-		return MakeShared<FLegacyParticleSystemAssetReflection>(AssetTypeName);
 	}
 
 	FParticleSystemAssetReflection::FParticleSystemAssetReflection(const FString& AssetTypeName)

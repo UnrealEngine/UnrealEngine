@@ -84,9 +84,6 @@ uaf_shared_variables<native><epic_internal> := class<epic_internal>(asset, anima
 particle_system<native><public> := class<computes><final><epic_internal>(client_asset) {}
 
 @predicts_compatible
-particle_data_channel<native><epic_internal> := class<computes><epic_internal>(client_asset) { }
-
-@predicts_compatible
 skeletal_mesh<native><epic_internal> := class<computes><final><epic_internal>(mesh) {}
 
 @predicts_compatible

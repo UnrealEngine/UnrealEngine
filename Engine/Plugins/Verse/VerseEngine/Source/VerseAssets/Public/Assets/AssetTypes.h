@@ -34,7 +34,6 @@
 #include "Assets.metasound.gen.h"
 #include "Assets.network_physics_settings_data.gen.h"
 #include "Assets.particle_system.gen.h"
-#include "Assets.particle_data_channel.gen.h"
 #include "Assets.skeletal_mesh.gen.h"
 #include "Assets.sound.gen.h"
 #include "Assets.sound_wave.gen.h"
@@ -457,16 +456,6 @@ class particle_system : public client_asset
 
 public:
 	particle_system();
-
-	UE_API virtual UClass* GetAssetStaticClass() const override;
-};
-
-class particle_data_channel : public client_asset
-{
-	PARTICLE_DATA_CHANNEL_DEF()
-
-public:
-	particle_data_channel();
 
 	UE_API virtual UClass* GetAssetStaticClass() const override;
 };

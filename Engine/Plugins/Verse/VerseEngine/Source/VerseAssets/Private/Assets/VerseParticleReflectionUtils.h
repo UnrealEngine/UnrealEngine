@@ -96,24 +96,11 @@ public:
 
 	const uLang::TSet<uLang::CUTF8String> GetReservedIdentifiers() const;
 
-	TOptional<FConvertedVariable> TryConvertVariable(const FNiagaraVariable& InVariable) const;
 	TOptional<FConvertedVariable> TryConvertVariable(const FNiagaraParameterStore& ParameterStore, FNiagaraVariableBase InVariable) const;
 
-	void AddDependenciesForPackage(const TSharedRef<const FVersePackageInfo>& PackageInfo, Verse::AssetReflection::FInstancedAssetReflectionOutput& Output) const;
-	void AddDependenciesForVariable(const FConvertedVariable& Variable, Verse::AssetReflection::FInstancedAssetReflectionOutput& Output) const;
-	void AddDependenciesForVariables(TConstArrayView<FConvertedVariable> Variables, Verse::AssetReflection::FInstancedAssetReflectionOutput& Output) const;
-
-private:
-	void WriteCodeForVariablesInternal(uLang::CUTF8StringBuilder& StringBuilder, TSet<uLang::CUTF8String>& UsingPaths, TSet<uLang::CUTF8String>& DependencyPackages, Verse::FIndent Indent, TConstArrayView<FConvertedVariable> VerseVariables, const TSharedPtr<const FVersePackageInfo>& InterfacePackage) const;
-public:
-	void WriteCodeForVariables(uLang::CUTF8StringBuilder& StringBuilder, Verse::AssetReflection::FInstancedAssetReflectionOutput& Output, Verse::FIndent Indent, TConstArrayView<FConvertedVariable> VerseVariables) const;
-	void WriteCodeForInterfaceVariables(uLang::CUTF8StringBuilder& StringBuilder, Verse::AssetReflection::FInstancedAssetReflectionOutput& Output, Verse::FIndent Indent, TConstArrayView<FConvertedVariable> VerseVariables, const TSharedRef<const FVersePackageInfo>& InterfacePackage) const;
-	uLang::CUTF8String WriteFunctionArgumentsForVariables(TConstArrayView<FConvertedVariable> Variables) const;
-
-	static const FVerseParticleReflectionUtils* Get();
 	static bool ForceEnableReflection();
 
-	// Registers the runtime Niagara<->Verse struct type converters. Called by both reflection paths.
+	// Registers the runtime Niagara<->Verse struct type converters.
 	static void RegisterRuntimeTypeConverters();
 
 private:

@@ -7,7 +7,6 @@
 #include "Assets/SoundAssetReflection.h"
 #include "Assets/VerseMeshReflection.h"
 #include "Assets/VerseParticleSystemAssetReflection.h"
-#include "Assets/VerseParticleDataChannelReflection.h"
 #include "ISolarisModule.h"
 #include "Assets/VerseAnimationReflection.h"
 #include "Assets/VerseSkeletalMeshReflection.h"
@@ -45,8 +44,7 @@ namespace VerseAssetsReflection
 				MakeShared<MeshReflection::SkeletalMeshInstancedReflection>(skeletal_mesh::StaticClass()->GetName()),
 				MakeShared<SoundReflection::InstancedReflection>(metasound::StaticClass()->GetName()),
 				MakeShared<SoundReflection::InstancedReflection>(sound_wave::StaticClass()->GetName()),
-				ParticleReflection::MakeParticleSystemAssetReflection(verse::particle_system::StaticClass()->GetName()),
-				MakeShared<ParticleReflection::FParticleDataChannelReflection>(verse::particle_data_channel::StaticClass()->GetName()),
+				MakeShared<ParticleReflection::FParticleSystemAssetReflection>(particle_system::StaticClass()->GetName()),
 				MakeShared<AnimationReflection::FAnimationReflection>(animation_sequence::StaticClass()->GetName()),
 				MakeShared<FInstancedPropertyInterfaceAssetReflection>(property_interface_UE5_definition::StaticClass()->GetName()),
 				MakeShared<TextureReflection::FTextureReflection>(texture::StaticClass()->GetName()),

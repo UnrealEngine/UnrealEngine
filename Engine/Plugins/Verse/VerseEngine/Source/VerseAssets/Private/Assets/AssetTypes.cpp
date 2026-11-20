@@ -39,7 +39,6 @@
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/UnrealNetwork.h"
 #include "NiagaraSystem.h"
-#include "NiagaraDataChannelAsset.h"
 #include "ObjectCacheContext.h"
 #include "Physics/NetworkPhysicsSettingsComponent.h"
 #include "Sound/SoundBase.h"
@@ -74,7 +73,6 @@
 #include "Assets.metasound.gen.ipp"
 #include "Assets.network_physics_settings_data.gen.ipp"
 #include "Assets.particle_system.gen.ipp"
-#include "Assets.particle_data_channel.gen.ipp"
 #include "Assets.skeletal_mesh.gen.ipp"
 #include "Assets.sound.gen.ipp"
 #include "Assets.sound_wave.gen.ipp"
@@ -153,7 +151,6 @@ namespace verse {
 	INPUT_MAPPING_IMPL()
 	MATERIAL_IMPL()
 	PARTICLE_SYSTEM_IMPL()
-	PARTICLE_DATA_CHANNEL_IMPL()
 	SKELETAL_MESH_IMPL()
 	LANDSCAPE_MESH_IMPL()
 	MESH_IMPL()
@@ -1500,15 +1497,6 @@ verse::particle_system::particle_system()
 UClass* verse::particle_system::GetAssetStaticClass() const
 {
 	return UNiagaraSystem::StaticClass();
-}
-
-verse::particle_data_channel::particle_data_channel()
-{
-}
-
-UClass* verse::particle_data_channel::GetAssetStaticClass() const
-{
-	return UNiagaraDataChannelAsset::StaticClass();
 }
 
 verse::skeletal_mesh::skeletal_mesh()

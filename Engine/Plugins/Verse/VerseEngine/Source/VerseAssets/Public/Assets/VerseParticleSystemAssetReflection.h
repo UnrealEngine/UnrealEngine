@@ -42,8 +42,5 @@ namespace verse::ParticleReflection
 
 		TSharedPtr<FVerseParticleReflectionUtils> VerseParticleReflectionUtils;
 	};
-
-	// Returns the legacy or common/VCE reflector based on the Valkyrie.ParticleReflection.UseCommonReflection cvar.
-	TSharedRef<Verse::AssetReflection::IInstancedAsset> MakeParticleSystemAssetReflection(const FString& AssetTypeName);
 #endif //WITH_VERSE_COMPILER
 }
