@@ -834,7 +834,12 @@ function crashJson(kind, xml) {
   const bin = crashBinaries();
   return { version: 3, project: pageMeta('ue-project'), kind, crash_type: xmlField(xml, 'CrashType'), crash_guid: xmlField(xml, 'CrashGUID'),
     error_message: xmlField(xml, 'ErrorMessage'), callstack: xmlField(xml, 'CallStack'), context_source: xmlField(xml, 'Wasm.ContextSource') || (kind === 'ensure' ? 'engine' : 'page'),
-    files: bin.files.map((f) => ({ url: urlFile(f.url), ...(/^[0-9a-f]{1,128}$/i.test(f.sha1 || '') ? { sha1: f.sha1 } : {}) })), symbols: bin.symbols };
+    files: bin.files.map((f) => ({ url: urlFile(f.url), ...(/^[0-9a-f]{1,128}$/i.test(f.sha1 || '') ? { sha1: f.sha1 } : {}) })), symbols: bin.symbols,
+    // what the player gave in the send dialog (withPlayer): the opt-in to be contacted (false unless the player ticked it), and
+    // the comment and the address only when there are any
+    allow_contact: xmlField(xml, 'bAllowToBeContacted') === 'true',
+    ...(xmlField(xml, 'UserDescription') ? { user_comment: xmlField(xml, 'UserDescription') } : {}),
+    ...(xmlField(xml, 'Wasm.UserContact') ? { contact: xmlField(xml, 'Wasm.UserContact') } : {}) };
 }
 // What an upload's log line says, so the receiver can find the report: its CrashGUID, the endpoint (origin and path; never
 // its query) and the response's own request id. A cross-origin response shows the page a header only when it lists it in
@@ -887,13 +892,50 @@ async function crashPost(r) {
   if (!response || response.status < 200 || response.status >= 300) throw new Error('the endpoint answered HTTP ' + (response && response.status));
 }
 let crashSent = false;
-let crashPending = null;   // the stop's report as it is built: a promise of crashBuild's result, or of null when none is sent
+let crashPending = null;   // the stop's report as it is assembled: a promise of { url, kind, xml } (prepared), or of null when none is sent
 // Out-of-memory stops are reported only when the project asks for them (ue-crash-oom 1, setting bCrashReportOutOfMemory): on
 // phones and tablets the browser's memory limit, not a bug, ends most of them
 const reportsOutOfMemory = () => pageMeta('ue-crash-oom', '0') === '1';
-// The stop's report is settled and built at the stop under either consent, from what the page has then (its crash block, the
-// JavaScript stacks), so a later error (a render-fence timeout after a main-thread stop, say) cannot supply its context; under
-// consent "ask" the click only uploads it, and nothing leaves before the click
+// What the player adds in the send dialog (consent "ask" only; UE-415554), as CrashReportClient's dialog has it: a comment
+// (UserDescription, at most CrashReportClient's UserCommentSizeLimit default of 4000 characters) and "Allow us to contact you"
+// (bAllowToBeContacted), which is off until the player ticks it (the InfoSec review of web crash reports); with it ticked, the
+// email address the player types (Wasm.UserContact: the page has no account ID to send, which is what CrashReportClient's
+// opt-in adds). The comment passes the page's line mask (redactLine), as every line the page writes out does, so a pasted
+// address's query or a token in it is masked (as one text, so a key and its value on two lines are masked too); the dialog's details show the report as it leaves. A report sent without the
+// dialog (consent "always", an ensure) says bAllowToBeContacted false and carries no comment and no address
+const COMMENT_LIMIT = 4000;
+const CONTACT_SHAPE = /^(?=[^@]{1,64}@)[^\s@<>"()[\],;:\\.]+(?:\.[^\s@<>"()[\],;:\\.]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
+// (at most COMMENT_LIMIT UTF-16 units, never cut between the two halves of a character)
+const clipComment = (t) => t.length <= COMMENT_LIMIT ? t : t.slice(0, COMMENT_LIMIT).replace(/[\uD800-\uDBFF]$/, '');
+function playerInput(comment, allowContact, address) {
+  const text = clipComment(String(comment || '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim());
+  const contact = allowContact ? String(address || '').trim() : '';
+  const valid = !!allowContact && contact.length <= 254 && CONTACT_SHAPE.test(contact);
+  return { comment: text ? clipComment(redactLine(text)) : '', allowContact: valid, contact: valid ? contact : '',
+    // (ticked without a usable address: the dialog asks for one instead of sending)
+    contactMissing: !!allowContact && !valid };
+}
+// A report's context (as cleanContext left it) with the player's fields, in CrashReportClient's places: UserDescription and
+// bAllowToBeContacted in RuntimeProperties; the page's own Wasm.UserContact in PlatformProperties
+function withPlayer(xml, player) {
+  const p = player || { comment: '', allowContact: false, contact: '' };
+  let out = xml.replace('</RuntimeProperties>', () => (p.comment ? '<UserDescription>' + xmlEscape(p.comment) + '</UserDescription>\n' : '')
+    + '<bAllowToBeContacted>' + (p.allowContact ? 'true' : 'false') + '</bAllowToBeContacted>\n</RuntimeProperties>');
+  if (p.allowContact && p.contact) out = out.replace('</PlatformProperties>', () => '<Wasm.UserContact>' + xmlEscape(p.contact) + '</Wasm.UserContact>\n</PlatformProperties>');
+  return out;
+}
+// What the dialog's "Show details" shows: the files the report is made of, as they leave (the json format's body, or the crc
+// container's two files), and where they go (the endpoint's origin and path)
+function reportPreview(prepared, xml) {
+  const format = pageMeta('ue-crash-format', 'json') === 'crc' ? 'crc' : 'json';
+  const report = crashJson(prepared.kind, xml);
+  const to = 'POST ' + crashEndpoint(prepared.url) + '\n\n';
+  return format === 'json' ? to + JSON.stringify({ ...report, context: xml }, null, 1)
+    : to + 'CrashContext.runtime-xml\n' + xml + '\nWasmCrashInfo.json\n' + JSON.stringify(report, null, 1);
+}
+// The stop's report is settled and assembled at the stop under either consent, from what the page has then (its crash block,
+// the JavaScript stacks), so a later error (a render-fence timeout after a main-thread stop, say) cannot supply its context;
+// under consent "ask" the button opens the send dialog, and nothing leaves before its Send
 function crashReport(kind, message) {
   const url = crashUrl();
   if (!url || crashPending) return;
@@ -910,37 +952,47 @@ function crashReport(kind, message) {
     if (xmlField(xml, 'CrashType') === 'OutOfMemory' && !reportsOutOfMemory()) { console.log('PAGE CRASH_REPORT not sent: out of memory (ue-crash-oom 0)'); return null; }
     console.log('PAGE CRASH_CONTEXT ' + JSON.stringify({ source: xmlField(xml, 'Wasm.ContextSource') === 'engine' ? 'engine' : block && block.session ? 'session' : 'page',
       type: xmlField(xml, 'CrashType'), guid: xmlField(xml, 'CrashGUID'), frames: (xml.match(/^.* 0x0{16} \+ /gm) || []).length }));
-    return crashBuild(url, kind, xml);
+    return { url, kind, xml };
   })().catch((e) => { console.log('PAGE CRASH_REPORT failed, CrashGUID ' + guid + ': ' + e); return null; });
   const b = $('report');
-  // (a report that will not be sent is not offered: the button and its note are withdrawn)
+  // (a report that will not be sent is not offered: the button, its note and the dialog are withdrawn, and the dialog no longer opens)
+  let withdrawn = false;
   crashPending.then((r) => {
     if (r) return;
-    if (b) b.hidden = true;
-    const note = $('report-note');
-    if (note) note.hidden = true;
+    withdrawn = true;
+    for (const id of ['report', 'report-note', 'report-dialog']) { const e = $(id); if (e) e.hidden = true; }
   });
-  const send = async () => {
-    if (crashSent) return;
+  // one built report per player input: a retry of the same input sends the same bytes
+  const built = new Map();
+  // (true: uploaded; false: not uploaded; null: one was uploaded already or is on its way, so this asks for nothing)
+  const send = async (player) => {
+    if (crashSent) return null;
     crashSent = true;
-    if (b) { b.disabled = true; b.textContent = T('Send a report'); }
-    const report = await crashPending;
-    if (!report) { if (b) b.textContent = 'Report not sent'; return; }
+    const prepared = await crashPending;
+    if (!prepared) { if (b) { b.disabled = true; b.textContent = 'Report not sent'; } return false; }
+    const key = JSON.stringify(player || null);
+    let report = null;
     try {
+      if (!built.has(key)) built.set(key, crashBuild(prepared.url, prepared.kind, withPlayer(prepared.xml, player)));
+      report = await built.get(key);
       await crashPost(report);
-      if (b) b.textContent = 'Report sent';
+      if (b) { b.hidden = false; b.disabled = true; b.textContent = T('Report sent'); b.onclick = null; }
+      return true;
     } catch (e) {
-      console.log('PAGE CRASH_REPORT failed, CrashGUID ' + report.guid + ': ' + e);
-      // a failed upload can be sent again from the card (with consent always too)
+      // (a build that failed is not kept: a retry builds it again; a built report that failed to upload is sent again as is)
+      if (!report) built.delete(key);
+      console.log('PAGE CRASH_REPORT failed, CrashGUID ' + (report ? report.guid : crashGuid(prepared.xml)) + ': ' + e);
+      // a failed upload can be sent again (with consent always from the card's button, under ask from the dialog)
       crashSent = false;
-      if (b) { b.disabled = false; b.hidden = false; b.onclick = send; }
+      if (b && !player) { b.disabled = false; b.hidden = false; b.onclick = () => send(null); }
+      return false;
     }
   };
-  if (pageMeta('ue-crash-consent', 'ask') === 'always') { send(); return; }
-  if (b) { b.hidden = false; b.onclick = send; reportNote(url); }
+  if (pageMeta('ue-crash-consent', 'ask') === 'always') { send(null); return; }
+  if (b) { b.hidden = false; b.disabled = false; b.onclick = () => { if (!withdrawn) reportDialog(send); }; reportNote(url); }
 }
 // One line under the error card's buttons (consent "ask" only): what the report holds (reportContext, crashJson) and the
-// endpoint's host, so the player sees what the click sends before it
+// endpoint's host, so the player sees what is sent before opening the dialog
 function reportNote(url) {
   const card = $('error');
   if (!card || $('report-note')) return;
@@ -956,6 +1008,118 @@ function reportNote(url) {
   const button = $('report');
   if (button) button.setAttribute('aria-describedby', 'report-note');
 }
+// The send dialog (consent "ask"), CrashReportClient's in the error card: "Show details" (the report as it leaves), a comment,
+// "Allow us to contact you" (off by default, and the dialog says so; with it ticked, an email address), Send and Don't send.
+// Built here rather than in index.html, so a project's own template without it gets it too; ue-crash-contact "0" leaves the
+// contact option out (CrashReportClient's bHideAllowToBeContactedOption). Its texts go through the page strings (T)
+function reportDialog(send) {
+  const card = $('error');
+  const button = $('report');
+  if (!card) return;
+  let dialog = $('report-dialog');
+  if (dialog) {
+    dialog.hidden = false;
+    if (button) button.hidden = true;
+    const title = $('report-dialog-title');
+    if (title && title.focus) title.focus();
+    return;
+  }
+  const el = (tag, props, style) => { const e = document.createElement(tag); Object.assign(e, props || {}); if (style) Object.assign(e.style, style); return e; };
+  const field = { width: '100%', boxSizing: 'border-box', font: 'inherit', fontSize: '14px', padding: '8px', marginTop: '4px', borderRadius: '6px',
+    border: '1px solid var(--line)', background: '#1b1b1b', color: 'var(--text)' };
+  const small = { margin: '4px 0 0', fontSize: '12px', color: 'var(--muted)' };
+  dialog = el('div', { id: 'report-dialog' }, { marginTop: '12px', paddingTop: '12px', borderTop: '1px solid var(--line)', textAlign: 'left' });
+  dialog.setAttribute('role', 'group');
+  dialog.setAttribute('aria-labelledby', 'report-dialog-title');
+  const title = el('strong', { id: 'report-dialog-title', textContent: T('Send an error report'), tabIndex: -1 }, { display: 'block', marginBottom: '8px', outline: 'none' });
+  // Show details: the report as Send would upload it now (the comment and contact as they are typed, after the mask)
+  const details = el('pre', { id: 'report-details', hidden: true });
+  const toggle = el('button', { id: 'report-details-toggle', type: 'button', textContent: T('Show details') });
+  toggle.setAttribute('aria-expanded', 'false');
+  toggle.setAttribute('aria-controls', 'report-details');
+  const commentLabel = el('label', { id: 'report-comment-label', htmlFor: 'report-comment', textContent: T('What were you doing when the game stopped? (optional)') }, { display: 'block', marginTop: '10px', fontSize: '14px' });
+  const comment = el('textarea', { id: 'report-comment', rows: 3, maxLength: COMMENT_LIMIT, value: '' }, { ...field, resize: 'vertical' });
+  comment.setAttribute('aria-describedby', 'report-comment-note');
+  const commentNote = el('p', { id: 'report-comment-note', textContent: T('Your comment is sent with the report. Do not include passwords or other personal information.') }, small);
+  const showContact = pageMeta('ue-crash-contact', '1') !== '0';
+  const contact = el('input', { id: 'report-contact', type: 'checkbox', checked: false }, { margin: '0 8px 0 0' });
+  contact.setAttribute('aria-describedby', 'report-contact-note');
+  const contactLabel = el('label', { id: 'report-contact-label', htmlFor: 'report-contact', textContent: T('Allow us to contact you about this report') });
+  const contactRow = el('div', { id: 'report-contact-row' }, { display: 'flex', alignItems: 'center', marginTop: '10px', fontSize: '14px' });
+  const contactNote = el('p', { id: 'report-contact-note', textContent: T('Off by default. Unless you tick this, the report has no way to contact you.') }, small);
+  const emailLabel = el('label', { id: 'report-email-label', htmlFor: 'report-email', textContent: T('Your email address'), hidden: true }, { display: 'none', marginTop: '8px', fontSize: '14px' });
+  const email = el('input', { id: 'report-email', type: 'email', autocomplete: 'email', maxLength: 254, value: '', hidden: true, disabled: true }, field);
+  const status = el('p', { id: 'report-status', textContent: '' }, { ...small, minHeight: '1em' });
+  status.setAttribute('aria-live', 'polite');
+  const sendButton = el('button', { id: 'report-send', type: 'button', className: 'primary', textContent: T('Send') });
+  const cancel = el('button', { id: 'report-cancel', type: 'button', textContent: T("Don't send") });
+  const actions = el('div', { className: 'row' }, { marginTop: '10px' });
+  const input = () => playerInput(comment.value, showContact && !!contact.checked, email.value);
+  const refresh = async () => {
+    if (details.hidden) return;
+    const prepared = await crashPending;
+    details.textContent = prepared ? reportPreview(prepared, withPlayer(prepared.xml, input())) : '';
+  };
+  toggle.onclick = () => {
+    details.hidden = !details.hidden;
+    toggle.textContent = T(details.hidden ? 'Show details' : 'Hide details');
+    toggle.setAttribute('aria-expanded', details.hidden ? 'false' : 'true');
+    return refresh();
+  };
+  comment.oninput = () => refresh();
+  email.oninput = () => { status.textContent = ''; return refresh(); };
+  contact.onchange = () => {
+    // the address is asked for only while the box is ticked, and is not kept when it is unticked
+    const on = !!contact.checked;
+    emailLabel.hidden = email.hidden = !on;
+    // (the label's style says block, which would show it in spite of hidden)
+    emailLabel.style.display = on ? 'block' : 'none';
+    email.disabled = !on;
+    if (!on) email.value = '';
+    status.textContent = '';
+    return refresh();
+  };
+  sendButton.onclick = async () => {
+    const player = input();
+    if (player.contactMissing) { status.textContent = T('Enter your email address, or untick "Allow us to contact you about this report".'); return false; }
+    // (the inputs Send took are locked until it is done, so the details and the boxes show what leaves)
+    sendButton.disabled = cancel.disabled = comment.disabled = contact.disabled = email.disabled = true;
+    status.textContent = T('Sending...');
+    const ok = await send({ comment: player.comment, allowContact: player.allowContact, contact: player.contact });
+    sendButton.disabled = cancel.disabled = comment.disabled = contact.disabled = false;
+    email.disabled = !contact.checked;
+    if (ok !== false) { dialog.hidden = true; status.textContent = ''; } else status.textContent = T('The report could not be sent. Try again.');
+    return ok;
+  };
+  cancel.onclick = () => {
+    // nothing leaves: the dialog closes and the card's button offers it again
+    dialog.hidden = true;
+    if (button) { button.hidden = false; if (button.focus) button.focus(); }
+    console.log('PAGE CRASH_REPORT dialog closed without sending');
+  };
+  dialog.appendChild(title);
+  dialog.appendChild(toggle);
+  dialog.appendChild(details);
+  dialog.appendChild(commentLabel);
+  dialog.appendChild(comment);
+  dialog.appendChild(commentNote);
+  if (showContact) {
+    contactRow.appendChild(contact);
+    contactRow.appendChild(contactLabel);
+    dialog.appendChild(contactRow);
+    dialog.appendChild(contactNote);
+    dialog.appendChild(emailLabel);
+    dialog.appendChild(email);
+  }
+  dialog.appendChild(status);
+  actions.appendChild(sendButton);
+  actions.appendChild(cancel);
+  dialog.appendChild(actions);
+  card.appendChild(dialog);
+  if (button) button.hidden = true;
+  console.log('PAGE CRASH_REPORT dialog opened' + (showContact ? ', contact off' : ', no contact option'));
+  if (title.focus) title.focus();
+}
 // The engine's ensures ('ue-ensure' {context}, WasmPlatformCrashContext.cpp): non-fatal reports, only with ue-crash-ensures 1
 // and consent always (the game goes on, so nobody is asked); the engine sends its first four distinct ones
 window.addEventListener('ue-ensure', (event) => {
@@ -963,7 +1127,7 @@ window.addEventListener('ue-ensure', (event) => {
   const d = event.detail || {};
   if (!url || pageMeta('ue-crash-ensures', '0') !== '1' || pageMeta('ue-crash-consent', 'ask') !== 'always' || typeof d.context !== 'string') return;
   const xml = cleanContext(pageFields(d.context, [['Wasm.ContextSource', 'engine'], ['Wasm.PageKind', 'ensure']]));
-  crashBuild(url, 'ensure', xml).then(crashPost)
+  crashBuild(url, 'ensure', withPlayer(xml, null)).then(crashPost)
     .catch((e) => console.log('PAGE CRASH_REPORT ensure failed, CrashGUID ' + crashGuid(xml) + ': ' + e));
 });
 // The end card. The engine says it is ending ('ue-exit' {code}, WasmPage at engine exit: QuitGame, the console's
