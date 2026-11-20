@@ -76,6 +76,7 @@
 #include "Animation/DebugSkelMeshComponent.h"
 #include "TrackEditors/CommonAnimationTrackEditor.h"
 #include "Tools/ControlRigPose.h"
+#include "Sequencer/ControlRigSelectedKeys.h"
 #include "Materials/Material.h"
 #include "ControlRigEditorStyle.h"
 #include "DragTool_BoxSelect.h"
@@ -3743,6 +3744,16 @@ void FControlRigEditMode::BindCommands()
 		FCanExecuteAction::CreateRaw(this, &FControlRigEditMode::HasStoredPose, 0));
 
 	CommandBindings->MapAction(
+		Commands.PasteSelectedWorldPose,
+		FExecuteAction::CreateRaw(this, &FControlRigEditMode::PasteSelectedWorldPose, 0),
+		FCanExecuteAction::CreateRaw(this, &FControlRigEditMode::HasStoredWorldPose, 0));
+
+	CommandBindings->MapAction(
+		Commands.PasteSelectedWorldPoseRelative,
+		FExecuteAction::CreateRaw(this, &FControlRigEditMode::PasteSelectedWorldPoseRelative, 0),
+		FCanExecuteAction::CreateRaw(this, &FControlRigEditMode::CanPasteWorldPoseRelative, 0));
+
+	CommandBindings->MapAction(
 		Commands.SetAnimLayerPassthroughKey,
 		FExecuteAction::CreateRaw(this, &FControlRigEditMode::SetAnimLayerPassthroughKey));
 
@@ -4107,15 +4118,40 @@ void FControlRigEditMode::OpenTabMenu()
 	const bool bHasPoseSection = !GetControlRigsForPoseOperation(GetControlRigsArray(false), GetModeManager(), bUnusedBoundObject).IsEmpty();
 	if (bHasPoseSection)
 	{
+		//paste labels end in (Key) for a pose saved from selected keys, or (Pose) for a single saved pose
+		auto GetPasteLabel = [](const TSharedPtr<FUICommandInfo>& InCommand, bool bHasPose, bool bSavedOnKeys) -> FText
+		{
+			if (!bHasPose)
+			{
+				return InCommand->GetLabel();
+			}
+			return bSavedOnKeys
+				? FText::Format(LOCTEXT("PasteSavedFromKeysLabel", "{0} (Key)"), InCommand->GetLabel())
+				: FText::Format(LOCTEXT("PasteSavedPoseLabel", "{0} (Pose)"), InCommand->GetLabel());
+		};
+		const FControlRigEditModeCommands& PoseCommands = FControlRigEditModeCommands::Get();
+		const FText PastePoseLabel = GetPasteLabel(PoseCommands.PastePose, StoredPose.HasPose(0), StoredPose.HasFramedEntries());
+		const FText PasteWorldPoseLabel = GetPasteLabel(PoseCommands.PasteSelectedWorldPose, StoredWorldPose.HasPose(), StoredWorldPose.IsSavedOnKeys());
+		FText PasteWorldPoseRelativeLabel = GetPasteLabel(PoseCommands.PasteSelectedWorldPoseRelative, StoredWorldPose.HasPose(), StoredWorldPose.IsSavedOnKeys());
+		//the relative paste also names the control it pastes relative to
+		const FControlRigWorldPoseAnchor RelativeAnchor = FControlRigWorldPoseController::FindRelativeAnchor(GetControlRigsArray(false));
+		if (RelativeAnchor.IsValid())
+		{
+			PasteWorldPoseRelativeLabel = FText::Format(LOCTEXT("PasteRelativeToAnchorLabel", "{0} : {1}"), PasteWorldPoseRelativeLabel, FText::FromName(RelativeAnchor.ControlName));
+		}
+
 		MenuBuilder.AddSubMenu(
 			LOCTEXT("PoseSubMenu", "Pose"),
 			LOCTEXT("PoseSubMenuTooltip", "Save and paste the quick pose buffer"),
-			FNewMenuDelegate::CreateLambda([](FMenuBuilder& InPoseMenuBuilder)
+			FNewMenuDelegate::CreateLambda([PastePoseLabel, PasteWorldPoseLabel, PasteWorldPoseRelativeLabel](FMenuBuilder& InPoseMenuBuilder)
 			{
-				//drive the entries off the registered commands so labels, tooltips and the saved-pose gate stay in one place
+				//drive the entries off the registered commands so tooltips and the saved-pose gate stay in one place
 				const FControlRigEditModeCommands& Commands = FControlRigEditModeCommands::Get();
 				InPoseMenuBuilder.AddMenuEntry(Commands.SaveWholePose);
-				InPoseMenuBuilder.AddMenuEntry(Commands.PastePose);
+				InPoseMenuBuilder.AddMenuEntry(Commands.PastePose, NAME_None, PastePoseLabel);
+				InPoseMenuBuilder.AddMenuSeparator();
+				InPoseMenuBuilder.AddMenuEntry(Commands.PasteSelectedWorldPose, NAME_None, PasteWorldPoseLabel);
+				InPoseMenuBuilder.AddMenuEntry(Commands.PasteSelectedWorldPoseRelative, NAME_None, PasteWorldPoseRelativeLabel);
 			}));
 	}
 
@@ -4155,6 +4191,26 @@ void FControlRigEditMode::OpenTabMenu()
 			MenuBuilder.MakeWidget(),
 		FSlateApplication::Get().GetCursorPos(),
 		FPopupTransitionEffect( FPopupTransitionEffect::ContextMenu ) );
+}
+
+bool FControlRigEditMode::CanOpenTabMenu()
+{
+	// keep in sync with OpenTabMenu: the space picker and the Pose submenu need selected controls or a selected bound object.
+	// Utility actions are only offered for a rig selected that way, so they need no check of their own.
+	if (HasPoseTarget())
+	{
+		return true;
+	}
+
+	if (!OnExtendTabMenu().IsBound())
+	{
+		return false;
+	}
+
+	constexpr bool bCloseAfterSelection = true;
+	FMenuBuilder MenuBuilder(bCloseAfterSelection, CommandBindings);
+	OnExtendTabMenu().Broadcast(MenuBuilder, *this);
+	return MenuBuilder.GetMultiBox()->GetBlocks().Num() > 0;
 }
 
 void FControlRigEditMode::OpenSpacePickerWidget()
@@ -7650,40 +7706,119 @@ void FControlRigEditMode::SelectAllControls()
 	}
 }
 
-/** Save a pose of selected controls*/
-void FControlRigEditMode::SavePose(int32 PoseNum)
+//saves one pose per selected key frame (Curve Editor first, then Sequencer) of the first rig with selected keys;
+//returns false when no keys are selected
+static bool SavePoseFromSelectedKeys(FControlRigPoseController& InOutPose, const TArray<UControlRig*>& InControlRigs, const TSharedPtr<ISequencer>& InSequencer, bool bUseAll)
 {
-	TArray<UControlRig*> ControlRigs = GetControlRigsArray(false);
-	ControlRigs = GetControlRigsWithSelectedControls(ControlRigs);
-	for (UControlRig* ControlRig : ControlRigs)
+	if (!InSequencer.IsValid() || InControlRigs.IsEmpty())
 	{
-		if (ControlRig)
+		return false;
+	}
+	const FControlRigSelectedKeysResult Keys = FControlRigSelectedKeys::Gather(InSequencer, InControlRigs);
+	for (UControlRig* ControlRig : InControlRigs)
+	{
+		if (ControlRig && Keys.HasKeysForRig(ControlRig))
 		{
-			StoredPose.SavePose(ControlRig, false);
-			return;
+			InOutPose.SavePoseOnKeys(ControlRig, InSequencer, Keys, bUseAll);
+			return true;
 		}
 	}
+	return false;
 }
 
-/** Save a pose of every control on the rig indicated by the current selection (selected controls, else the selected bound object)*/
+/** Save a pose of selected controls (or of the keyed controls at each selected key frame), plus the world pose of their rigs */
+void FControlRigEditMode::SavePose(int32 PoseNum)
+{
+	const TArray<UControlRig*> SelectedControlRigs = GetControlRigsWithSelectedControls(GetControlRigsArray(false));
+	if (SelectedControlRigs.IsEmpty())
+	{
+		return;
+	}
+	const TSharedPtr<ISequencer> Sequencer = GetWeakSequencer().Pin();
+
+	//local pose of one rig: one per selected key frame, else its selected controls now
+	if (!SavePoseFromSelectedKeys(StoredPose, SelectedControlRigs, Sequencer, /*bUseAll*/false))
+	{
+		StoredPose.SavePose(SelectedControlRigs[0], /*bUseAll*/false);
+	}
+
+	//world pose of the same rigs
+	StoredWorldPose.SaveWholeWorldPose(SelectedControlRigs, SelectedControlRigs, Sequencer);
+}
+
+/** Save the whole pose of the rigs with selected controls (else the selected bound object's rig), both local and world */
 void FControlRigEditMode::SaveWholePose(int32 PoseNum)
 {
-	const TArray<UControlRig*> ControlRigs = GetControlRigsArray(false);
 	bool bUsedBoundObject = false;
-	const TArray<UControlRig*> TargetControlRigs = GetControlRigsForPoseOperation(ControlRigs, GetModeManager(), bUsedBoundObject);
-	for (UControlRig* ControlRig : TargetControlRigs)
+	const TArray<UControlRig*> TargetControlRigs = GetControlRigsForPoseOperation(GetControlRigsArray(false), GetModeManager(), bUsedBoundObject);
+	if (TargetControlRigs.IsEmpty())
 	{
-		if (ControlRig)
-		{
-			StoredPose.SavePose(ControlRig, /*bUseAll*/true);
-			return;
-		}
+		return;
 	}
+	const TSharedPtr<ISequencer> Sequencer = GetWeakSequencer().Pin();
+
+	//local pose of one rig: one per selected key frame, else its current pose
+	if (!SavePoseFromSelectedKeys(StoredPose, TargetControlRigs, Sequencer, /*bUseAll*/true))
+	{
+		StoredPose.SavePose(TargetControlRigs[0], /*bUseAll*/true);
+	}
+
+	//world pose of the target rigs: per selected key frame of each rig with keys, else now
+	StoredWorldPose.SaveWholeWorldPose(TargetControlRigs, TargetControlRigs, Sequencer);
 }
 
 bool FControlRigEditMode::HasStoredPose(int32 PoseNum) const
 {
 	return StoredPose.HasPose(PoseNum);
+}
+
+/** Paste the saved world-space pose onto the selected controls, or the whole pose with the bound object selected (keyed from the current time when saved from keys, else onto selected keys or the current time) */
+void FControlRigEditMode::PasteSelectedWorldPose(int32 PoseNum)
+{
+	if (!StoredWorldPose.HasPose())
+	{
+		return;
+	}
+	bool bPasteEntirePose = false;
+	const TArray<UControlRig*> TargetControlRigs = GetControlRigsForPoseOperation(GetControlRigsArray(false), GetModeManager(), bPasteEntirePose);
+	if (TargetControlRigs.IsEmpty())
+	{
+		return;
+	}
+	FScopedTransaction ScopedTransaction(LOCTEXT("PasteSelectedWorldPose", "Paste Selected World Pose"), !GIsTransacting);
+	StoredWorldPose.PasteSelectedWorldPose(TargetControlRigs, GetWeakSequencer().Pin(), bPasteEntirePose);
+}
+
+/** Paste the saved world-space pose onto the selected controls relative to the last selected control */
+void FControlRigEditMode::PasteSelectedWorldPoseRelative(int32 PoseNum)
+{
+	if (!StoredWorldPose.HasPose())
+	{
+		return;
+	}
+	const TArray<UControlRig*> SelectedControlRigs = GetControlRigsWithSelectedControls(GetControlRigsArray(false));
+	if (SelectedControlRigs.IsEmpty())
+	{
+		return;
+	}
+	FScopedTransaction ScopedTransaction(LOCTEXT("PasteSelectedWorldPoseRelative", "Paste Selected World Pose Relative"), !GIsTransacting);
+	StoredWorldPose.PasteSelectedWorldPoseRelative(SelectedControlRigs, GetWeakSequencer().Pin());
+}
+
+bool FControlRigEditMode::HasStoredWorldPose(int32 PoseNum) const
+{
+	return StoredWorldPose.HasPose();
+}
+
+bool FControlRigEditMode::CanPasteWorldPoseRelative(int32 PoseNum)
+{
+	return StoredWorldPose.HasPose() && FControlRigWorldPoseController::FindRelativeAnchor(GetControlRigsArray(false)).IsValid();
+}
+
+bool FControlRigEditMode::HasPoseTarget()
+{
+	bool bUnusedBoundObject = false;
+	return !GetControlRigsForPoseOperation(GetControlRigsArray(false), GetModeManager(), bUnusedBoundObject).IsEmpty();
 }
 
 /** Select controls in saved pose*/
@@ -7741,8 +7876,15 @@ void FControlRigEditMode::PastePose(bool bMirror, int32 PoseNum)
 	{
 		if (ControlRig)
 		{
-			ControlRig->Modify();
-			StoredPose.PastePose(ControlRig, /*bDoKey*/false, bMirror, /*bDoAdditive*/false, SelectedControls);
+			//a pose saved from selected keys is keyed relative to the current time, keeping the saved key spacing
+			if (StoredPose.HasFramedEntries())
+			{
+				StoredPose.PasteEntriesFromCurrentTime(ControlRig, GetWeakSequencer().Pin(), bMirror, SelectedControls);
+			}
+			else
+			{
+				StoredPose.PastePose(ControlRig, /*bDoKey*/false, bMirror, /*bDoAdditive*/false, SelectedControls);
+			}
 			return;
 		}
 	}

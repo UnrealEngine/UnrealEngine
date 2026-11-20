@@ -5,6 +5,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Channels/MovieSceneFloatChannel.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "ConstraintsScripting.h"
 #include "EditMode/ControlRigEditMode.h"
 #include "EditMode/ControlShapeActorHelper.h"
@@ -606,6 +607,123 @@ bool FControlRigEditorSequencerPosesTest::RunTest(const FString& Parameters)
 	};
 	Errors = CaptureScriptErrors([MissingControlPose, ControlRig]() { UControlRigSequencerEditorLibrary::SelectControlRigPoseAssetControls(MissingControlPose, ControlRig); });
 	TestTrue(TEXT("Selecting a pose whose controls are not on the rig raises"), IsSingleError(Errors, TEXT("None of the pose's controls exist on Control Rig")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerWorldPosesTest,
+	"AI.ControlRigEditorSequencer.WorldPoses",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FControlRigEditorSequencerWorldPosesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ControlRigEditor::Tests;
+	using namespace UE::ControlRigEditor::Tests::AnimationMode;
+	const TPair<USkeletalMesh*, UObject*> MeshAndRig = LoadMannequinMeshAndRig();
+	if (!MeshAndRig.Key)
+	{
+		AddWarning(TEXT("No Mannequin mesh and Control Rig pair loads; skipping"));
+		return true;
+	}
+	FControlRigSequenceFixture Fixture(MeshAndRig.Key, FControlRigAssetStrongReference(MeshAndRig.Value));
+	if (!TestTrue(TEXT("Fixture is open with the Mannequin Control Rig track"), Fixture.IsValid())
+		|| !HasMannequinControls(*this, Fixture, { TEXT("hand_l_fk_ctrl"), TEXT("lowerarm_l_fk_ctrl") }))
+	{
+		return Fixture.IsValid();
+	}
+	UControlRig* ControlRig = Fixture.ControlRig;
+	const FName HandL(TEXT("hand_l_fk_ctrl")), LowerarmL(TEXT("lowerarm_l_fk_ctrl"));
+
+	// A world pose only saves the controls shown in the viewport, so it skips FK controls while the arm is in IK.
+	URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+	for (const FName& Control : { HandL, LowerarmL })
+	{
+		const FRigControlElement* ControlElement = ControlRig->FindControl(Control);
+		if (!ControlElement || !Hierarchy->GetControlSettingsShapeData(ControlElement).IsVisible(Hierarchy->GetControlSettingsTopology(ControlElement)))
+		{
+			AddWarning(FString::Printf(TEXT("%s is hidden in the viewport, so a world pose leaves it out; skipping"), *Control.ToString()));
+			return true;
+		}
+	}
+	if (!TestNotNull(TEXT("Animation Mode is active"), EnsureAnimationMode(Fixture)))
+	{
+		return false;
+	}
+	USkeletalMeshComponent* Component = Fixture.Actor->GetSkeletalMeshComponent();
+	TestNotNull(TEXT("The fixture actor has a skeletal mesh component"), Component);
+	if (Component == nullptr)
+	{
+		return false;
+	}
+	Component->SetMobility(EComponentMobility::Movable);
+	auto GetControlWorld = [ControlRig, Component](FName InControl)
+	{
+		return ControlRig->GetControlGlobalTransform(InControl) * Component->GetComponentTransform();
+	};
+	ON_SCOPE_EXIT
+	{
+		GEditor->SelectNone(false, true);
+	};
+
+	if (!UControlRigSequencerEditorLibrary::HasControlRigWorldPoseInClipboard())
+	{
+		const TArray<FString> EmptyClipboardErrors = CaptureScriptErrors([]() { UControlRigSequencerEditorLibrary::PasteControlRigWorldPoseFromClipboard(); });
+		TestTrue(TEXT("Pasting an empty world pose clipboard raises"),
+			IsSingleError(EmptyClipboardErrors, TEXT("PasteControlRigWorldPoseFromClipboard: The world pose clipboard is empty; save a pose first")));
+	}
+	else
+	{
+		AddInfo(TEXT("The world pose clipboard already holds a pose; the empty clipboard raise is not covered"));
+	}
+
+	const FTransform HandPose(FRotator(10.0, 20.0, 30.0), FVector(3.0, -2.0, 1.0));
+	const FTransform OtherHandPose(FRotator(-15.0, 5.0, 0.0), FVector(-1.0, 1.0, 2.0));
+	TArray<FString> Errors = CaptureScriptErrors([this, &Fixture, ControlRig, HandL, LowerarmL, &HandPose, &OtherHandPose, &GetControlWorld]()
+	{
+		SetRigValue(ControlRig, HandL, HandPose);
+		UControlRigSequencerEditorLibrary::SelectControlRigControls(ControlRig, { HandL });
+		UControlRigSequencerEditorLibrary::SaveControlRigPoseToClipboard();
+		TestTrue(TEXT("Saving a pose fills the world pose clipboard"), UControlRigSequencerEditorLibrary::HasControlRigWorldPoseInClipboard());
+		const FTransform SavedHandWorld = GetControlWorld(HandL);
+		const FTransform SavedLowerarmWorld = GetControlWorld(LowerarmL);
+
+		// Absolute: the selected control goes back to its saved world transform after the actor moved.
+		Fixture.Actor->SetActorLocation(Fixture.Actor->GetActorLocation() + FVector(100.0, 50.0, 0.0));
+		SetRigValue(ControlRig, HandL, OtherHandPose);
+		UControlRigSequencerEditorLibrary::PasteControlRigWorldPoseFromClipboard();
+		if (!TestTrue(TEXT("A world paste restores the saved world transform after the actor moved"), IsNearlyEqual(GetControlWorld(HandL), SavedHandWorld)))
+		{
+			AddInfo(FString::Printf(TEXT("Expected %s, got %s"), *SavedHandWorld.ToString(), *GetControlWorld(HandL).ToString()));
+		}
+		TestFalse(TEXT("The world paste sets a new local value to make up for the actor's move"), IsNearlyEqual(ControlRig->GetControlLocalTransform(HandL), HandPose));
+
+		// Relative: the hand keeps its saved offset from the anchor, the last selected control, which is not pasted.
+		const FTransform MovedLowerarm = FTransform(FRotator(0.0, 25.0, -10.0)) * ControlRig->GetControlLocalTransform(LowerarmL);
+		SetRigValue(ControlRig, LowerarmL, MovedLowerarm);
+		SetRigValue(ControlRig, HandL, OtherHandPose);
+		UControlRigSequencerEditorLibrary::SelectControlRigControls(ControlRig, { HandL, LowerarmL });
+		const FTransform AnchorWorld = GetControlWorld(LowerarmL);
+		const FTransform ExpectedHandWorld = SavedHandWorld.GetRelativeTransform(SavedLowerarmWorld) * AnchorWorld;
+		UControlRigSequencerEditorLibrary::PasteControlRigWorldPoseFromClipboard(true);
+		if (!TestTrue(TEXT("A relative paste keeps the saved offset from the anchor"), IsNearlyEqual(GetControlWorld(HandL), ExpectedHandWorld)))
+		{
+			AddInfo(FString::Printf(TEXT("Expected %s, got %s"), *ExpectedHandWorld.ToString(), *GetControlWorld(HandL).ToString()));
+		}
+		TestTrue(TEXT("A relative paste leaves the anchor where it is"), IsNearlyEqual(ControlRig->GetControlLocalTransform(LowerarmL), MovedLowerarm));
+	});
+	if (!TestEqual(TEXT("World pose operations raise nothing"), Errors.Num(), 0))
+	{
+		AddInfo(FString::Join(Errors, TEXT(" | ")));
+	}
+
+	Errors = CaptureScriptErrors([]()
+	{
+		UControlRigSequencerEditorLibrary::ClearSelection();
+		UControlRigSequencerEditorLibrary::PasteControlRigWorldPoseFromClipboard();
+		UControlRigSequencerEditorLibrary::PasteControlRigWorldPoseFromClipboard(true);
+	});
+	TestTrue(TEXT("Pasting with nothing selected raises, plain and relative"), Errors.Num() == 2
+		&& HasError(Errors, TEXT("PasteControlRigWorldPoseFromClipboard: No control or Control Rig actor is selected"))
+		&& HasError(Errors, TEXT("PasteControlRigWorldPoseFromClipboard: No control is selected to paste relative to")));
 	return true;
 }
 

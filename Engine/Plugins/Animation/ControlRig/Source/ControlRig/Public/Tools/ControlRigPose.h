@@ -111,6 +111,9 @@ struct FControlRigPastePoseContext
 	* forced additive solve. The caller is expected to key separately (e.g. one batched pass). Overrides bDoKey.
 	*/
 	bool bSuppressAutoKey = false;
+
+	/** When true, control values are set with undo (the hierarchy's transform undo stack). */
+	bool bSetupUndo = false;
 };
 
 /** Per-local-axis value flip signs (+1/-1) that mirroring applies to a control's translation, rotation and scale channels. */
