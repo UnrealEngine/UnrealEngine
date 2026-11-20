@@ -113,41 +113,14 @@ void FEntityPrefabEditorContextMenu::RegisterMenuIfNeeded()
 		// Read-only prefabs (e.g. a cooked prefab opened for viewing) can't have entities added at all
 		if (bIsEditingEnabled && Selection.Num() < 2)
 		{
-			// Snapshot the ambient scope now; the submenu is built on hover, after the scope push has unwound
-			const UE::Editor::DataStorage::RowHandle EditingScopeRow = UE::Editor::DataStorage::Scope::GetCurrentScope();
-
-			EntitySection.AddSubMenu(
-				"AddEntityMenu",
-				LOCTEXT("AddEntityMenu_Title", "Add Entity"),
-				LOCTEXT("AddEntityMenu_Tooltip", "Add a new child owned entity to the selected entity,"),
-				FNewToolMenuDelegate::CreateLambda(
-					[ToolkitWeak, EditingScopeRow](UToolMenu* InMenu)
+			UE::SceneGraphEditorUIUtil::AddAddEntitySubMenu(EntitySection, Selection.Num() == 1 ? Selection[0].Get() : nullptr,
+				[ToolkitWeak](verse::entity* ParentEntity, verse::entity* /*NewEntity*/)
+				{
+					if (const TSharedPtr<FEntityPrefabToolkit> Toolkit = ToolkitWeak.Pin())
 					{
-						if(const TSharedPtr<FEntityPrefabToolkit> Toolkit = ToolkitWeak.Pin())
-						{
-							const TArray<TWeakObjectPtr<verse::entity>> Selection = Toolkit->QuerySelectedEntities();
-							verse::entity* OwningEntityToUse = (Selection.Num() == 1 && Selection[0].IsValid()) ? Selection[0].Get() : Toolkit->GetRootEntity();
-							if (ensure(OwningEntityToUse))
-							{
-								UE::SceneGraphEditorUIUtil::FillAddEntityMenu(InMenu, OwningEntityToUse,
-									[ToolkitWeak, OwningEntityToUse](verse::entity* NewEntity)
-								{
-									if (const TSharedPtr<FEntityPrefabToolkit> Toolkit = ToolkitWeak.Pin())
-									{
-										Toolkit->ExpandWithParentsInOutliner(OwningEntityToUse);
-										if (NewEntity)
-										{
-											Toolkit->SelectEntity(NewEntity, FEntityPrefabToolkit::ESelectionType::Replace);
-										}
-									}
-								}, EditingScopeRow);
-							}
-						}
-					}),
-				false,
-				FSlateIconFinder::FindIconForClass(verse::entity::StaticClass()),
-				true, // bShouldCloseWindowAfterMenuSelection
-				TEXT("AddEntity"));
+						Toolkit->ExpandWithParentsInOutliner(ParentEntity);
+					}
+				});
 		}
 
 		// The SceneGraphUtil functions want an ArrayView of const TNotNull<verse::entity*>, and we are provided with an array of TWeakObjectPtr<verse::entity>

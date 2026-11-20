@@ -6,6 +6,7 @@
 #include "EditorDataScopeColumns.generated.h"
 
 class FEditorModeTools;
+class UWorld;
 
 /**
  * Tag applied to all scope rows created via AddScopeRow.
@@ -75,6 +76,18 @@ struct FEditorModeToolsScope : public FEditorDataStorageColumn
 	GENERATED_BODY()
 
 	TWeakPtr<FEditorModeTools> ModeTools;
+};
+
+/**
+ * The world shown by the surface that owns this scope row, e.g. the world a Scene Outliner represents. Read by descendants that create
+ * content for that surface, since it can differ from the world the editing session was opened on (e.g. an Outliner showing a PIE world).
+ */
+USTRUCT(meta = (DisplayName = "Editor World Scope"))
+struct FEditorWorldScope : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	TWeakObjectPtr<UWorld> World;
 };
 
 namespace UE::Editor::DataStorage

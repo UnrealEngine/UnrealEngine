@@ -22,8 +22,5 @@ public:
 
 private:
 	void FillMenu(UToolMenu* InMenu);
-	void FillEmptySelectionMenu(UToolMenu* InMenu);
 	bool GetSelectionData(UToolMenu* InMenu, TArray<TNotNull<verse::entity*>>& OutSelectedEntities, bool& bOutOnlySelectedEntities);
-	void AddAddEntitySubMenu(FToolMenuSection& InSection, TNotNull<verse::entity*> ParentEntity);
-	void CreateAddEntitySubmenu(UToolMenu* InMenu, verse::entity* SelectedEntity, UE::Editor::DataStorage::RowHandle EditingScopeRow);
 };

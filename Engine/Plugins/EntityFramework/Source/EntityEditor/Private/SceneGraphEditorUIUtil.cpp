@@ -12,13 +12,16 @@
 #include "Context/TedsPickerContextUtil.h" // SObjectReferenceContextView
 #include "DataStorage/Features.h"
 #include "DataStorage/Scope/EditorDataScope.h"
+#include "DataStorage/Scope/EditorDataScopeColumns.h" // FEditorModeToolsScope
 #include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
 #include "Editor.h" // GEditor
+#include "EditorModeManager.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h" // FTypedElementWorldColumn
 #include "Elements/Framework/TypedElementQueryContext.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Engine/Blueprint.h"
+#include "Engine/World.h"
 #include "Entity.h"
 #include "EntityEditorModule.h"
 #include "EntityTypedElementSupport.h"
@@ -484,6 +487,72 @@ void UE::SceneGraphEditorUIUtil::FillAddEntityMenu(UToolMenu* InMenu, verse::ent
 	};
 
 	FillEntityClassMenu(InMenu, OwningEntity, EditingScopeRow, Params);
+}
+
+void UE::SceneGraphEditorUIUtil::AddAddEntitySubMenu(FToolMenuSection& InSection, verse::entity* ParentEntity,
+	TFunction<void(verse::entity* ParentEntity, verse::entity* CreatedEntity)> OnEntityCreated)
+{
+	using namespace UE::Editor::DataStorage;
+
+	// Snapshot the scope now since the submenu is built on hover, after the push has unwound
+	const RowHandle EditingScopeRow = Scope::GetCurrentScope();
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	const FEditorModeToolsScope* ModeToolsScope = Storage && Storage->IsRowAvailable(EditingScopeRow) ? Storage->GetScopeData<FEditorModeToolsScope>(EditingScopeRow) : nullptr;
+	TWeakPtr<FEditorModeTools> WeakModeTools = ModeToolsScope ? ModeToolsScope->ModeTools : nullptr;
+
+	if (!ParentEntity)
+	{
+		const RowHandle RootRow = Storage && Storage->IsRowAvailable(EditingScopeRow) ? UE::SceneGraphEditorUtil::ResolveEditingScopeRootRow(*Storage, EditingScopeRow) : InvalidRowHandle;
+		const FTypedElementUObjectColumn* RootObject = Storage && Storage->IsRowAvailable(RootRow) ? Storage->GetColumn<FTypedElementUObjectColumn>(RootRow) : nullptr;
+		ParentEntity = RootObject ? Cast<verse::entity>(RootObject->Object.Get()) : nullptr;
+
+		// A surface showing a different world than the one the session edits, e.g. an outliner showing a PIE world, adds to that world's level
+		const FEditorWorldScope* WorldScope = ParentEntity ? Storage->GetScopeData<FEditorWorldScope>(EditingScopeRow) : nullptr;
+		if (UWorld* World = WorldScope ? WorldScope->World.Get() : nullptr; World && World != ParentEntity->GetWorld())
+		{
+			ALevelEntity* LevelEntityActor = World->PersistentLevel ? ALevelEntity::GetLevelEntityActor(World->PersistentLevel) : nullptr;
+			ParentEntity = LevelEntityActor ? static_cast<verse::entity*>(LevelEntityActor->GetLevelEntity()) : nullptr;
+		}
+
+		if (!ParentEntity)
+		{
+			return;
+		}
+	}
+
+	InSection.AddSubMenu(
+		"AddEntityMenu",
+		LOCTEXT("AddEntityMenu_Title", "Add Entity"),
+		LOCTEXT("AddEntityMenu_Tooltip", "Create a new child entity or prefab instance."),
+		FNewToolMenuDelegate::CreateLambda([WeakParent = TWeakObjectPtr<verse::entity>(ParentEntity), OnEntityCreated = MoveTemp(OnEntityCreated), EditingScopeRow, WeakModeTools](UToolMenu* InMenu)
+		{
+			if (verse::entity* Parent = WeakParent.Get())
+			{
+				Scope::FPushScopeGuard ScopeGuard(EditingScopeRow, Scope::EPushScope::OnlyIfValid);
+				FillAddEntityMenu(InMenu, Parent, [Parent, OnEntityCreated, WeakModeTools](verse::entity* CreatedEntity)
+				{
+					// The selection set carries its surface's TEDS selection name, so this selects in whichever editor owns the scope
+					const TSharedPtr<FEditorModeTools> ModeTools = WeakModeTools.Pin();
+					if (UTypedElementSelectionSet* SelectionSet = ModeTools ? ModeTools->GetEditorSelectionSet() : nullptr)
+					{
+						const FTypedElementHandle Handle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(CreatedEntity, /*bAllowCreate=*/ true);
+						if (Handle.IsSet())
+						{
+							SelectionSet->SetSelection(MakeArrayView(&Handle, 1), FTypedElementSelectionOptions());
+						}
+					}
+
+					if (OnEntityCreated)
+					{
+						OnEntityCreated(Parent, CreatedEntity);
+					}
+				});
+			}
+		}),
+		false, // bInOpenSubMenuOnClick
+		FSlateIconFinder::FindIconForClass(verse::entity::StaticClass()),
+		true, // bShouldCloseWindowAfterMenuSelection
+		TEXT("EntityContextMenu_AddEntity"));
 }
 
 FToolMenuEntry& UE::SceneGraphEditorUIUtil::AddNYIMenuEntry(FToolMenuSection& InSection, const TSharedPtr<const FUICommandInfo>& InCommand)

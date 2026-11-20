@@ -36,6 +36,17 @@ namespace UE::SceneGraphEditorUIUtil
 		const TFunction<void(verse::entity* CreatedEntity)>& OnEntityCreated = TFunction<void(verse::entity*)>(),
 		FTedsRowHandle EditingScopeRow = FTedsRowHandle{});
 
+	/**
+	 * Adds the "Add Entity" submenu to InSection. Without a ParentEntity, new entities go under the root of the current editing scope: the
+	 * level entity in the level editor, the archetype while a prefab is edited in place, the root entity in the prefab editor.
+	 * The new entity is selected in the editing scope's selection set. Must be called while the surface's editing scope is pushed, i.e. from
+	 * the context menu fill.
+	 *
+	 * @param OnEntityCreated Optional callback to run after creating an entity via the menu, e.g. to reveal it in the surface's tree.
+	 */
+	ENTITYEDITOR_API void AddAddEntitySubMenu(FToolMenuSection& InSection, verse::entity* ParentEntity,
+		TFunction<void(verse::entity* ParentEntity, verse::entity* CreatedEntity)> OnEntityCreated = nullptr);
+
 	/*
 	 * Util function to add a command that has not been implemented yet to a menu section. This automatically disables
 	 * the menu entry with a tooltip explaining it has not been implemented yet.

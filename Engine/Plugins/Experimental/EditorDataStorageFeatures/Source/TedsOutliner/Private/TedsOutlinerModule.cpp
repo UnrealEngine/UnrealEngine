@@ -23,6 +23,7 @@
 #include "WorldPartition/WorldPartition.h"
 #include "TedsAlertColumns.h"
 #include "DataStorage/Features.h"
+#include "DataStorage/Scope/EditorDataScopeColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Framework/TypedElementQueryContext.h"
 #include "Modules/ModuleManager.h"
@@ -369,6 +370,12 @@ void FTedsSceneOutlinerWorldFilter::BuildWorldFilter()
 				if (ICoreProvider* Storage = TedsOutlinerImplPin->GetStorage())
 				{
 					Storage->AddColumn(TedsOutlinerImplPin->GetOutlinerRowHandle(), FTypedElementWorldColumn{ .World = RepresentingWorld });
+
+					// Publish it on the outliner's editing scope too, for content created from this outliner
+					if (const RowHandle ScopeRow = TedsOutlinerImplPin->GetEditingScopeRowIfAvailable(); Storage->IsRowAvailable(ScopeRow))
+					{
+						Storage->SetScopeData<FEditorWorldScope>(ScopeRow, FEditorWorldScope{ .World = RepresentingWorld });
+					}
 				}
 
 				// Drive World Partition column availability off the newly-represented world.

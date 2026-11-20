@@ -7,12 +7,9 @@
 #include "EntityTypeRegistry.h"
 #include "EntityStreamingSubsystem.h"
 #include "ISceneOutliner.h"
+#include "SSceneOutliner.h"
 #include "LevelEditorMenuContext.h"
 #include "LevelEntity.h"
-#include "SSceneOutliner.h"
-#include "TedsOutlinerHelpers.h"
-#include "TedsOutlinerItem.h"
-#include "TedsOutlinerMode.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
@@ -28,7 +25,6 @@
 #include "Columns/TedsOutlinerColumns.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/Scope/EditorDataScope.h"
-#include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateIconFinder.h"
@@ -50,72 +46,28 @@ TAutoConsoleVariable<bool> CVarShowLogOverridesContextMenu(
 
 namespace EntityContextMenuLocals
 {
-	// Creates a callback to call after creating an entity via the "Add Entity" submenu.
-	//  Specifically, it gets the outliner and teds handle needed for expanding the parent
-	//  and the parent chain upwards.
-	TFunction<void(verse::entity* CreatedEntity)> CreatePostAddEntityCallback(UToolMenu* InMenu, verse::entity* SelectedEntity)
+	// Asks the most recently used outliner to select the new entity and scroll to it, expanding its parents, once its row reaches the tree
+	void RevealInOutliner(verse::entity* /*ParentEntity*/, verse::entity* CreatedEntity)
 	{
-		// We will create a callback that expands the parent entity in the outliner.
-
 		using namespace UE::Editor::DataStorage;
 
-		const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
-		const ICoreProvider* Storage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
-		if (!ensure(Compatibility && Storage && SelectedEntity))
+		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		ICompatibilityProvider* Compatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+		const TSharedPtr<ILevelEditor> LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor")).GetLevelEditorInstance().Pin();
+		const TSharedPtr<ISceneOutliner> Outliner = LevelEditor ? LevelEditor->GetMostRecentlyUsedSceneOutliner() : nullptr;
+		if (!Storage || !Compatibility || !Outliner)
 		{
-			return nullptr;
+			return;
 		}
 
-		RowHandle Row = Compatibility->FindRowWithCompatibleObject(SelectedEntity);
-		if (!ensure(Row != InvalidRowHandle))
+		const RowHandle OutlinerRow = Storage->LookupMappedRow(UE::Editor::Outliner::MappingDomain, FMapKey(Outliner->GetOutlinerIdentifier()));
+		const FTedsOutlinerPendingItemActionsColumn* Column = Storage->IsRowAvailable(OutlinerRow) ? Storage->GetColumn<FTedsOutlinerPendingItemActionsColumn>(OutlinerRow) : nullptr;
+		if (Column && Column->OnRegisterPendingItemActions)
 		{
-			return nullptr;
+			// Idempotent, so this returns the row the entity registered on creation
+			Column->OnRegisterPendingItemActions->Broadcast(Compatibility->AddCompatibleObject(CreatedEntity),
+				SceneOutliner::ENewItemAction::Select | SceneOutliner::ENewItemAction::ScrollIntoView);
 		}
-
-		ULevelEditorContextMenuContext* LevelEditorContext = InMenu->Context.FindContext<ULevelEditorContextMenuContext>();
-		ILevelEditor* LevelEditor = LevelEditorContext ? LevelEditorContext->LevelEditor.Pin().Get() : nullptr;
-		if (!LevelEditor)
-		{
-			return nullptr;
-		}
-
-		TSharedPtr<ISceneOutliner> Outliner = LevelEditor->GetMostRecentlyUsedSceneOutliner();
-		if (!Outliner)
-		{
-			return nullptr;
-		}
-
-		UTypedElementSelectionSet* SelectionSet = LevelEditor->GetEditorModeManager().GetEditorSelectionSet();
-		TWeakObjectPtr<UTypedElementSelectionSet> SelectionSetWeak(SelectionSet);
-
-		return [OutlinerWeak = Outliner.ToWeakPtr(), Row, Storage, SelectionSetWeak](verse::entity* NewEntity)
-		{
-			if (TSharedPtr<ISceneOutliner> Outliner = OutlinerWeak.Pin())
-			{
-				int32 SanityCheckCount = 0;
-				constexpr int32 SANITY_CHECK_LIMIT = 1000;
-
-				FSceneOutlinerTreeItemPtr TreeItem = UE::Editor::Outliner::Helpers::GetTreeItemFromRowHandle(Storage, Outliner.ToSharedRef(), Row);
-				while (TreeItem && ensure(SanityCheckCount++ < SANITY_CHECK_LIMIT))
-				{
-					Outliner->SetItemExpansion(TreeItem, true);
-					TreeItem = TreeItem->GetParent();
-				}
-			}
-
-			// Select the newly created entity 
-			if (NewEntity)
-			{
-				if (UTypedElementSelectionSet* SelectionSet = SelectionSetWeak.Get())
-				{
-					FTypedElementHandle Handle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(NewEntity, /*bAllowCreate=*/ true);
-					if (Handle.IsSet())
-					{
-						SelectionSet->SetSelection(MakeArrayView(&Handle, 1), FTypedElementSelectionOptions());
-					}
-				}
-			}
-		};
 	}
 }
 
@@ -148,9 +100,11 @@ void FEntityContextMenu::RegisterContextMenu()
 	// The outliner falls back to this menu when nothing is selected (empty space, or the world row when it does not select the level entity)
 	if(UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.SceneOutlinerContextMenu"))
 	{
-		Menu->AddDynamicSection("EntityContextMenuDynamic", FNewToolMenuDelegate::CreateLambda([this](UToolMenu* InMenu)
+		Menu->AddDynamicSection("EntityContextMenuDynamic", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
 		{
-			FillEmptySelectionMenu(InMenu);
+			// Nothing is selected, so add at the root of the editing scope SSceneOutliner::OnOpenContextMenu pushed
+			UE::SceneGraphEditorUIUtil::AddAddEntitySubMenu(InMenu->AddSection("EntitySection", LOCTEXT("EntitySectionName", "Entity"), FToolMenuInsert(NAME_None, EToolMenuInsertType::First)),
+				nullptr, &EntityContextMenuLocals::RevealInOutliner);
 		}));
 	}
 
@@ -371,7 +325,8 @@ void FEntityContextMenu::FillMenu(UToolMenu* InMenu)
 		{
 			if (SelectedEntities.Num() == 1)
 			{
-				AddAddEntitySubMenu(InMenu->AddSection("EntitySection", LOCTEXT("EntitySectionName", "Entity"), FToolMenuInsert(NAME_None, EToolMenuInsertType::First)), LevelEntity);
+				UE::SceneGraphEditorUIUtil::AddAddEntitySubMenu(InMenu->AddSection("EntitySection", LOCTEXT("EntitySectionName", "Entity"), FToolMenuInsert(NAME_None, EToolMenuInsertType::First)),
+					LevelEntity, &EntityContextMenuLocals::RevealInOutliner);
 
 				if (UE::LevelEntityStatics::bAllowLevelEntityPrefabs)
 				{
@@ -387,7 +342,7 @@ void FEntityContextMenu::FillMenu(UToolMenu* InMenu)
 
 	if(SelectedEntities.Num() == 1)
 	{
-		AddAddEntitySubMenu(EntitySection, SelectedEntities[0]);
+		UE::SceneGraphEditorUIUtil::AddAddEntitySubMenu(EntitySection, SelectedEntities[0], &EntityContextMenuLocals::RevealInOutliner);
 	}
 
 	EntitySection.AddMenuEntry(
@@ -786,63 +741,6 @@ void FEntityContextMenu::FillMenu(UToolMenu* InMenu)
 	UE::SceneGraphEditorUIUtil::AddEntityOverrideOperationsMenuOptions(PrefabSection, SelectedEntities);
 
 	UE::SceneGraphEditorUIUtil::AddReplaceEntitySubMenu(PrefabSection, SelectedEntities);
-}
-
-void FEntityContextMenu::FillEmptySelectionMenu(UToolMenu* InMenu)
-{
-	using namespace UE::Editor::DataStorage;
-
-	const UTedsOutlinerMenuContext* TedsContext = InMenu->FindContext<UTedsOutlinerMenuContext>();
-	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-	if (!TedsContext || !TedsContext->OwningSceneOutliner || !Storage)
-	{
-		return;
-	}
-
-	// Folder and unloaded actor rows also land on this menu; only empty space and the world row add at the root
-	SSceneOutliner& Outliner = *TedsContext->OwningSceneOutliner;
-	for (const FSceneOutlinerTreeItemPtr& Item : Outliner.GetTree().GetSelectedItems())
-	{
-		const UE::Editor::Outliner::FTedsOutlinerTreeItem* TedsItem = Item ? Item->CastTo<UE::Editor::Outliner::FTedsOutlinerTreeItem>() : nullptr;
-		if (!TedsItem || !Storage->HasColumns<FWorldTag>(TedsItem->GetRowHandle()))
-		{
-			return;
-		}
-	}
-
-	// The outliner's own row says which world it shows, which is the PIE world while playing
-	const RowHandle OutlinerRow = Storage->LookupMappedRow(UE::Editor::Outliner::MappingDomain, FMapKey(Outliner.GetOutlinerIdentifier()));
-	const FTypedElementWorldColumn* WorldColumn = Storage->IsRowAvailable(OutlinerRow) ? Storage->GetColumn<FTypedElementWorldColumn>(OutlinerRow) : nullptr;
-	const UWorld* World = WorldColumn ? WorldColumn->World.Get() : nullptr;
-	ALevelEntity* LevelEntityActor = World && World->PersistentLevel ? ALevelEntity::GetLevelEntityActor(World->PersistentLevel) : nullptr;
-	if (!LevelEntityActor)
-	{
-		return;
-	}
-
-	AddAddEntitySubMenu(InMenu->AddSection("EntitySection", LOCTEXT("EntitySectionName", "Entity"), FToolMenuInsert(NAME_None, EToolMenuInsertType::First)), LevelEntityActor->GetLevelEntity());
-}
-
-void FEntityContextMenu::AddAddEntitySubMenu(FToolMenuSection& InSection, TNotNull<verse::entity*> ParentEntity)
-{
-	// Snapshot the ambient scope now since the submenu is built on hover, after the push has unwound
-	const UE::Editor::DataStorage::RowHandle EditingScopeRow = UE::Editor::DataStorage::Scope::GetCurrentScope();
-
-	InSection.AddSubMenu(
-	"AddEntityMenu",
-	LOCTEXT("AddEntityMenu_Title", "Add Entity"),
-	LOCTEXT("AddEntityMenu_Tooltip", "Create a new child entity or prefab instance."),
-	FNewToolMenuDelegate::CreateRaw(this, &FEntityContextMenu::CreateAddEntitySubmenu, static_cast<verse::entity*>(ParentEntity), EditingScopeRow),
-	false, // bInOpenSubMenuOnClick
-	TAttribute<FSlateIcon>(),
-	true, // bShouldCloseWindowAfterMenuSelection
-	TEXT("EntityContextMenu_AddEntity"));
-}
-
-void FEntityContextMenu::CreateAddEntitySubmenu(UToolMenu* InMenu, verse::entity* SelectedEntity, UE::Editor::DataStorage::RowHandle EditingScopeRow)
-{
-	UE::SceneGraphEditorUIUtil::FillAddEntityMenu(InMenu, SelectedEntity,
-		EntityContextMenuLocals::CreatePostAddEntityCallback(InMenu, SelectedEntity), EditingScopeRow);
 }
 
 bool FEntityContextMenu::GetSelectionData(UToolMenu* InMenu, TArray<TNotNull<verse::entity*>>& OutSelectedEntities, bool& bOutOnlySelectedEntities)
