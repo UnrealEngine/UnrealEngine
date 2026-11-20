@@ -11,14 +11,25 @@
 #include "SequencerUtilities.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Misc/FileHelper.h"
+#include "Misc/ScopeExit.h"
+#include "Misc/TransactionCommon.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Constraints/ControlRigTransformableHandle.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
+#include "Transform/TransformConstraint.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Tracks/MovieSceneSpawnTrack.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
+#include "Rigs/RigHierarchy.h"
 #include "Interfaces//ITargetPlatformManagerModule.h"
 #include "RigMapperAssetAccess.h"
 #include "RigMapperEditorLog.h"
 #include "RigMapperProcessor.h"
+#include "ScopedTransaction.h"
+#include "Serialization/ObjectWriter.h"
+#include "UObject/UObjectIterator.h"
+#include "UObject/Package.h"
+#include "UObject/SoftObjectPath.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigMapperEditorSubsystem)
 
@@ -664,6 +675,19 @@ bool URigMapperEditorSubsystem::ConvertAnimSequenceToCsv(const UAnimSequence* So
 	return ConvertCurveValuesToCsv(CurveNames, FrameTimes, CurveValuesPerFrame, OutputFile, Definitions, bOutputIntermediateCsvFiles);
 }
 
+// The write into an existing section as one undo step. The New conversions skip this: their section belongs to
+// an asset the call just created, so there is nothing to undo into.
+bool URigMapperEditorSubsystem::ConvertCurveValuesToExistingControlRigSection(
+	TArray<FString>& CurveNames,
+	const TArray<FFrameTime>& FrameTimes,
+	FFrameValues& CurveValuesPerFrame,
+	UMovieSceneControlRigParameterSection* Target,
+	const TArray<URigMapperDefinition*>& Definitions)
+{
+	const FScopedTransaction Transaction(LOCTEXT("ConvertToControlRigSection", "Convert to Control Rig Section"));
+	return ConvertCurveValuesToControlRigSection(CurveNames, FrameTimes, CurveValuesPerFrame, Target, Definitions);
+}
+
 bool URigMapperEditorSubsystem::ConvertAnimSequenceToControlRigSection(const UAnimSequence* Source, UMovieSceneControlRigParameterSection* Target, const TArray<URigMapperDefinition*>& Definitions)
 {
 	TArray<FString> CurveNames;
@@ -675,7 +699,7 @@ bool URigMapperEditorSubsystem::ConvertAnimSequenceToControlRigSection(const UAn
 		return false;
 	}
 
-	return ConvertCurveValuesToControlRigSection(CurveNames, FrameTimes, CurveValuesPerFrame, Target, Definitions);
+	return ConvertCurveValuesToExistingControlRigSection(CurveNames, FrameTimes, CurveValuesPerFrame, Target, Definitions);
 }
 
 UMovieSceneControlRigParameterSection* URigMapperEditorSubsystem::ConvertAnimSequenceToControlRigSectionNew(const UAnimSequence* Source, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const TSubclassOf<UControlRig>& ControlRigClass, const FDirectoryPath& NewAssetPath, const FName NewAssetName)
@@ -746,10 +770,274 @@ bool URigMapperEditorSubsystem::ConvertCurveValuesToControlRigSection(TArray<FSt
 	return AddCurveValuesToControlRigSection(Target, CurveNames, FrameTimes, CurveValuesPerFrame);
 }
 
-int32 GetChannelIndexFromCurveName(const FString& CurveName, const TArrayView<const FMovieSceneChannelMetaData> MetaData)
+struct FRigMapperControlHandleState
+{
+	FName ControlName;
+	FSoftObjectPath ControlRigPath;
+};
+
+struct FRigMapperConstructionSnapshots
+{
+	TMap<TWeakObjectPtr<UMovieSceneSignedObject>, TArray<uint8>> SequenceObjects;
+	TMap<TWeakObjectPtr<UTransformableControlHandle>, FRigMapperControlHandleState> Handles;
+};
+
+template<typename ArchiveType>
+class TRigMapperSnapshotWriter : public ArchiveType
+{
+public:
+	template<typename StorageType>
+	explicit TRigMapperSnapshotWriter(StorageType& InStorage)
+		: ArchiveType(InStorage)
+	{
+	}
+
+	using ArchiveType::operator<<;
+
+	virtual FArchive& operator<<(FSoftObjectPath& Value) override
+	{
+		// Inspect literal paths without save-time redirects mutating live objects before Modify().
+		FSoftObjectPath Path = Value;
+		FSoftObjectPath SavedPath = Value;
+		if (SavedPath.PreSavePath() && !SavedPath.ToString().Equals(Path.ToString(), ESearchCase::CaseSensitive))
+		{
+			bHasSaveRedirects = true;
+		}
+		Path.SerializePathWithoutFixup(*this);
+		return *this;
+	}
+
+	virtual FArchive& operator<<(FText& Value) override
+	{
+		// Persistent archives without a linker assign a fresh key to keyless text on every pass, so compare stable content.
+		FString Namespace = FTextInspector::GetNamespace(Value).Get(FString());
+		FString Key = FTextInspector::GetKey(Value).Get(FString());
+		FString SourceString = FTextInspector::GetSourceStringRef(Value);
+		FString DisplayString = Value.ToString();
+		uint32 Flags = FTextInspector::GetFlags(Value);
+		*this << Namespace << Key << SourceString << DisplayString << Flags;
+		return *this;
+	}
+
+	/** True when native transaction serialization would rewrite at least one visited soft path. */
+	bool bHasSaveRedirects = false;
+};
+
+static TArray<uint8> CapturePersistentSequenceState(UMovieSceneSignedObject& Object)
+{
+	TArray<uint8> State;
+	TRigMapperSnapshotWriter<FObjectWriter> Writer(State);
+	Writer.SetIsPersistent(true);
+	Writer.ArNoDelta = true;
+	Object.Serialize(Writer);
+	return State;
+}
+
+static bool IsPlayInEditorObject(const UObject& Object)
+{
+	return Object.GetOutermost()->HasAnyPackageFlags(PKG_PlayInEditor);
+}
+
+struct FRigMapperTransactionInspection
+{
+	bool bHasPlayInEditorReferences = false;
+	bool bHasSaveRedirects = false;
+};
+
+static FRigMapperTransactionInspection InspectTransactionObject(UObject& Object)
+{
+	FRigMapperTransactionInspection Inspection;
+	Inspection.bHasPlayInEditorReferences = IsPlayInEditorObject(Object);
+
+	// A PIE reference also makes the whole transaction transient, even when its owner is an editor object.
+	UE::Transaction::FSerializedObject SerializedObject;
+	TRigMapperSnapshotWriter<UE::Transaction::FSerializedObjectDataWriter> Writer(SerializedObject);
+	Writer.SetIsTransacting(true);
+	Object.Serialize(Writer);
+	// Native transaction capture applies save-time redirects to live soft paths, and undo cannot restore the literal path.
+	Inspection.bHasSaveRedirects = Writer.bHasSaveRedirects;
+	for (const UE::Transaction::FPersistentObjectRef& Reference : SerializedObject.ReferencedObjects)
+	{
+		const UObject* ReferencedObject = Reference.Get();
+		if (ReferencedObject && IsPlayInEditorObject(*ReferencedObject))
+		{
+			Inspection.bHasPlayInEditorReferences = true;
+			break;
+		}
+	}
+	return Inspection;
+}
+
+static bool ModifySectionsBeforeControlRigConstruction(
+	UMovieSceneControlRigParameterSection& Target, UControlRig& ControlRig, FRigMapperConstructionSnapshots& OutSnapshots)
+{
+	URigHierarchy* Hierarchy = ControlRig.GetHierarchy();
+	TSet<UObject*> TransactionObjects = { &Target, &ControlRig };
+	if (Hierarchy)
+	{
+		TransactionObjects.Add(Hierarchy);
+	}
+	const auto SharesHierarchy = [&ControlRig, Hierarchy](const UControlRig* OtherRig)
+	{
+		return OtherRig && (OtherRig == &ControlRig || (Hierarchy && OtherRig->GetHierarchy() == Hierarchy));
+	};
+	TSet<UMovieSceneSignedObject*> SequenceObjects;
+	TSet<UObject*> PieObjects;
+	TSet<UMovieSceneControlRigParameterSection*> Sections = { &Target };
+	// Module instances can share a hierarchy, and several tracks can retain the same rig instance.
+	for (TObjectIterator<UMovieSceneControlRigParameterTrack> It; It; ++It)
+	{
+		UMovieSceneControlRigParameterTrack* Track = *It;
+		if (SharesHierarchy(Track->GetControlRig()))
+		{
+			// ReconstructControlRig calls CheckForNameChanges, which remaps the track's rotation-order maps.
+			if (IsPlayInEditorObject(*Track))
+			{
+				PieObjects.Add(Track);
+			}
+			else
+			{
+				SequenceObjects.Add(Track);
+				TransactionObjects.Add(Track);
+			}
+			for (UMovieSceneSection* BaseSection : Track->GetAllSections())
+			{
+				if (UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(BaseSection))
+				{
+					Sections.Add(Section);
+				}
+			}
+		}
+	}
+	// A section can bind the rig without a matching track; SetControlRig still broadcasts override changes to it.
+	// Sections already marked for collection are skipped: a lingering PIE section would otherwise veto the conversion.
+	for (TObjectIterator<UMovieSceneControlRigParameterSection> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
+	{
+		if (SharesHierarchy(It->GetControlRig()))
+		{
+			Sections.Add(*It);
+		}
+	}
+
+	TSet<UTransformableControlHandle*> Handles;
+	const auto CollectHandle = [&Handles, &PieObjects](UTransformableControlHandle* Handle)
+	{
+		if (Handle)
+		{
+			if (IsPlayInEditorObject(*Handle))
+			{
+				PieObjects.Add(Handle);
+			}
+			else
+			{
+				Handles.Add(Handle);
+			}
+		}
+	};
+	for (UMovieSceneControlRigParameterSection* Section : Sections)
+	{
+		if (IsPlayInEditorObject(*Section))
+		{
+			PieObjects.Add(Section);
+		}
+		else
+		{
+			SequenceObjects.Add(Section);
+			TransactionObjects.Add(Section);
+		}
+		for (const FConstraintAndActiveChannel& ConstraintChannel : Section->GetConstraintsChannels())
+		{
+			UTickableTransformConstraint* Constraint = Cast<UTickableTransformConstraint>(ConstraintChannel.GetConstraint());
+			if (!Constraint)
+			{
+				continue;
+			}
+			if (IsPlayInEditorObject(*Constraint))
+			{
+				PieObjects.Add(Constraint);
+			}
+
+			for (UTransformableHandle* BaseHandle : { Constraint->ChildTRSHandle.Get(), Constraint->ParentTRSHandle.Get() })
+			{
+				CollectHandle(Cast<UTransformableControlHandle>(BaseHandle));
+			}
+		}
+	}
+
+	// Constraints outside these sections can also listen to this hierarchy's rename notifications.
+	for (TObjectIterator<UTransformableControlHandle> It; It; ++It)
+	{
+		if (SharesHierarchy(It->ControlRig.Get()))
+		{
+			CollectHandle(*It);
+		}
+	}
+	for (UTransformableControlHandle* Handle : Handles)
+	{
+		TransactionObjects.Add(Handle);
+	}
+	// Reject unsafe state before recording anything or running construction callbacks.
+	TArray<FString> RedirectedObjects;
+	for (UObject* Object : TransactionObjects)
+	{
+		const FRigMapperTransactionInspection Inspection = InspectTransactionObject(*Object);
+		if (Inspection.bHasPlayInEditorReferences)
+		{
+			UE_LOGF(LogRigMapperEditor, Error,
+				"Cannot write curves: Play-in-Editor objects cannot participate in the conversion transaction.");
+			return false;
+		}
+		// Construction can change every participant, and the packages of those that change are dirtied, so all must be editable.
+		FString PermissionError;
+		if (!UE::RigMapper::EditorSubsystem::Private::CanEditOwningAsset(*Object, PermissionError))
+		{
+			UE_LOGF(LogRigMapperEditor, Error, "Cannot write curves: %ls", *PermissionError);
+			return false;
+		}
+		if (Inspection.bHasSaveRedirects)
+		{
+			RedirectedObjects.Add(Object->GetPathName());
+		}
+	}
+	// Construction callbacks would mutate PIE participants outside the editor transaction, so undo could not restore them.
+	if (!PieObjects.IsEmpty())
+	{
+		UE_LOGF(LogRigMapperEditor, Error,
+			"Cannot write curves: Play-in-Editor objects use the target Control Rig hierarchy. Stop Play-in-Editor and retry.");
+		return false;
+	}
+	if (!RedirectedObjects.IsEmpty())
+	{
+		UE_LOGF(LogRigMapperEditor, Error,
+			"Cannot write curves: soft object paths in %ls have pending redirects that undo cannot preserve. Fix up redirectors and retry.",
+			*FString::Join(RedirectedObjects, TEXT(", ")));
+		return false;
+	}
+	for (UMovieSceneSignedObject* Object : SequenceObjects)
+	{
+		OutSnapshots.SequenceObjects.Add(Object, CapturePersistentSequenceState(*Object));
+		Object->Modify(false);
+	}
+	for (UTransformableControlHandle* Handle : Handles)
+	{
+		OutSnapshots.Handles.Add(Handle, { Handle->ControlName, Handle->ControlRig.ToSoftObjectPath() });
+		Handle->Modify(false);
+	}
+	return true;
+}
+
+int32 GetChannelIndexFromCurveName(
+	const FString& CurveName,
+	const UMovieSceneControlRigParameterSection& Section,
+	const TArrayView<FMovieSceneChannel* const> Channels,
+	const TArrayView<const FMovieSceneChannelMetaData> MetaData)
 {
 	TArray<FString> Parts;
 	CurveName.ParseIntoArray(Parts, TEXT("."));
+	if (Parts.IsEmpty())
+	{
+		return INDEX_NONE;
+	}
 	
 	const FString ControlName = Parts[0];
 
@@ -761,90 +1049,143 @@ int32 GetChannelIndexFromCurveName(const FString& CurveName, const TArrayView<co
 				TEXT("S"), TEXT(".Scale."));
 	const FString Channel2dName = ChannelTmName.Replace(TEXT(".Location"), TEXT(""));
 
-	int32 ChannelIndex = INDEX_NONE;
-	for (int32 MetaDataIndex = 0; MetaDataIndex < MetaData.Num(); MetaDataIndex++)
+	for (int32 ChannelIndex = 0; ChannelIndex < MetaData.Num(); ChannelIndex++)
 	{
-		const FString ChannelName = MetaData[MetaDataIndex].Name.ToString();
-		
+		if (!Channels.IsValidIndex(ChannelIndex) || !Channels[ChannelIndex]
+			|| !Section.GetChannelMetaData(Channels[ChannelIndex]))
+		{
+			// The section's own Weight channel has float metadata but is not a Control Rig parameter channel.
+			continue;
+		}
+
+		const FString ChannelName = MetaData[ChannelIndex].Name.ToString();
 		if (ChannelName == ControlName || ChannelName == ChannelTmName || ChannelName == Channel2dName)
 		{
-			ChannelIndex = MetaDataIndex;
-			break;
+			return ChannelIndex;
 		}
 	}
 	
-	return ChannelIndex;
+	return INDEX_NONE;
 }
 
-bool URigMapperEditorSubsystem::AddCurveValuesToControlRigSection(UMovieSceneControlRigParameterSection* Target, const TArray<FString>& CurveNames, const TArray<FFrameTime>& FrameTimes, const FFrameValues& CurveValuesPerFrame)
+bool URigMapperEditorSubsystem::AddCurveValuesToControlRigSection(
+	UMovieSceneControlRigParameterSection* Target,
+	const TArray<FString>& CurveNames,
+	const TArray<FFrameTime>& FrameTimes,
+	const FFrameValues& CurveValuesPerFrame)
 {
-	const UMovieScene* MovieScene = Target->GetTypedOuter<UMovieScene>();
-
-	check(MovieScene);
-	
-	if (CurveNames.IsEmpty() || FrameTimes.IsEmpty() || CurveValuesPerFrame.IsEmpty())
+	const UMovieScene* MovieScene = Target ? Target->GetTypedOuter<UMovieScene>() : nullptr;
+	if (!MovieScene || !Target->GetControlRig())
 	{
+		UE_LOGF(LogRigMapperEditor, Error, "Cannot write curves: the target control rig section is invalid");
 		return false;
 	}
 
-	FString PermissionError;
-	if (!UE::RigMapper::EditorSubsystem::Private::CanEditOwningAsset(*Target, PermissionError))
+	if (CurveNames.IsEmpty() || FrameTimes.IsEmpty() || CurveValuesPerFrame.Num() != FrameTimes.Num())
 	{
-		UE_LOGF(LogRigMapperEditor, Error, "Cannot write curves: %ls", *PermissionError);
+		UE_LOGF(LogRigMapperEditor, Error, "Cannot write curves: curve names and frame values are empty or inconsistent");
 		return false;
 	}
+	for (const FRigMapperProcessor::FPoseValues& FrameValues : CurveValuesPerFrame)
+	{
+		if (FrameValues.Num() != CurveNames.Num())
+		{
+			UE_LOGF(LogRigMapperEditor, Error, "Cannot write curves: curve and value counts do not match");
+			return false;
+		}
+	}
 
-	Target->Modify();
-	// Target->ClearAllParameters();
-	// Target->GetControlRig()->RequestInit();
-	//Target->GetControlRig()->Initialize();
-	UControlRig* ControlRig = Target->GetControlRig(); // NewObject<UControlRig>(Target->GetOuter(), ->GetClass(), *Target->GetControlRig()->GetName(), RF_Transactional);
+	// Initialization and channel recreation can populate the section's parameter channels. Do this before
+	// resolving the output names so a freshly assigned Control Rig is treated like an initialized section.
+	UControlRig* ControlRig = Target->GetControlRig();
+	// Initialization can synchronously reconstruct other tracks and handles sharing this hierarchy.
+	FRigMapperConstructionSnapshots Snapshots;
+	if (!ModifySectionsBeforeControlRigConstruction(*Target, *ControlRig, Snapshots))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		// Recording shared objects for undo must not dirty unrelated packages unless their persistent state changed.
+		for (const TPair<TWeakObjectPtr<UMovieSceneSignedObject>, TArray<uint8>>& Snapshot : Snapshots.SequenceObjects)
+		{
+			if (UMovieSceneSignedObject* Object = Snapshot.Key.Get())
+			{
+				if (CapturePersistentSequenceState(*Object) != Snapshot.Value)
+				{
+					Object->MarkPackageDirty();
+					Object->MarkAsChanged();
+				}
+			}
+		}
+		for (const TPair<TWeakObjectPtr<UTransformableControlHandle>, FRigMapperControlHandleState>& Snapshot : Snapshots.Handles)
+		{
+			if (UTransformableControlHandle* Handle = Snapshot.Key.Get())
+			{
+				if (!Handle->ControlName.IsEqual(Snapshot.Value.ControlName, ENameCase::CaseSensitive)
+					|| !Handle->ControlRig.ToSoftObjectPath().ToString().Equals(
+						Snapshot.Value.ControlRigPath.ToString(), ESearchCase::CaseSensitive))
+				{
+					Handle->MarkPackageDirty();
+				}
+			}
+		}
+	};
 	ControlRig->Modify();
+	// The live hierarchy is a separate transient, transactional UObject; ControlRig::Modify does not snapshot its pose.
+	if (URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+	{
+		Hierarchy->Modify();
+	}
 	ControlRig->Initialize();
 	ControlRig->RequestInit();
 	ControlRig->Execute(FRigUnit_PrepareForExecution::EventName);
 	Target->RecreateWithThisControlRig(ControlRig, true);
-	// Target->ReconstructChannelProxy();
-	// Target->CacheChannelProxy();
 
-	if (const FMovieSceneChannelEntry* Entry = Target->GetChannelProxy().FindEntry(FMovieSceneFloatChannel::StaticStruct()->GetFName()))
+	const FMovieSceneChannelEntry* Entry = Target->GetChannelProxy().FindEntry(FMovieSceneFloatChannel::StaticStruct()->GetFName());
+	if (!Entry || Entry->GetChannels().IsEmpty())
 	{
-		const TArrayView<FMovieSceneChannel* const> Channels = Entry->GetChannels();
-		if (Channels.IsEmpty())
+		UE_LOGF(LogRigMapperEditor, Error, "Rig Mapper conversion failed: initialized target section has no float channels");
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Cannot write curves: the initialized target section has no float channels."));
+		return false;
+	}
+
+	const TArrayView<FMovieSceneChannel* const> Channels = Entry->GetChannels();
+	const TArrayView<const FMovieSceneChannelMetaData> MetaData = Entry->GetMetaData();
+	// A matched curve with only unset values still intentionally clears its previous keys.
+	bool bMatchedAnyCurve = false;
+	for (int32 CurveIndex = 0; CurveIndex < CurveNames.Num(); CurveIndex++)
+	{
+		const int32 ChannelIndex = GetChannelIndexFromCurveName(CurveNames[CurveIndex], *Target, Channels, MetaData);
+		if (!Channels.IsValidIndex(ChannelIndex) || !Channels[ChannelIndex])
 		{
-			return false;
+			continue;
 		}
-		const TArrayView<const FMovieSceneChannelMetaData> MetaData = Entry->GetMetaData();
-		
-		for (int32 CurveIndex = 0; CurveIndex < CurveNames.Num(); CurveIndex++)
+
+		bMatchedAnyCurve = true;
+		FMovieSceneFloatChannel* Channel = static_cast<FMovieSceneFloatChannel*>(Channels[ChannelIndex]);
+		// DeleteKeysFrom inserts a boundary key; reset key data to replace all keys while retaining the channel default.
+		Channel->GetData().Reset();
+
+		for (int32 FrameIndex = 0; FrameIndex < FrameTimes.Num(); FrameIndex++)
 		{
-			const int32 ChannelIndex = GetChannelIndexFromCurveName(CurveNames[CurveIndex], MetaData);
-			// todo: remap from outputs
-
-			if (Channels.IsValidIndex(ChannelIndex)) // todo: else log
+			const TOptional<float>& CurveValue = CurveValuesPerFrame[FrameIndex][CurveIndex];
+			if (CurveValue.IsSet())
 			{
-				FMovieSceneFloatChannel* Channel = static_cast<FMovieSceneFloatChannel*>(Channels[ChannelIndex]);
-
-				// todo: do we want to clear the section?
-				if (Channel->GetNumKeys() > 0)
-				{
-					Channel->DeleteKeysFrom(Channel->GetTimes()[0] - 1, false);
-				}
-				
-				for (int32 FrameIndex = 0; FrameIndex < FrameTimes.Num(); FrameIndex++)
-				{
-					const TOptional<float> CurveValue = CurveValuesPerFrame[FrameIndex][CurveIndex];
-
-					if (CurveValue.IsSet())
-					{
-						const FFrameNumber FrameNumber = MovieScene->GetTickResolution().AsFrameNumber(MovieScene->GetDisplayRate().AsSeconds(FrameTimes[FrameIndex]));
-						Channel->AddCubicKey(FrameNumber, CurveValuesPerFrame[FrameIndex][CurveIndex].GetValue());
-					}
-				}
+				const FFrameNumber FrameNumber = MovieScene->GetTickResolution().AsFrameNumber(
+					MovieScene->GetDisplayRate().AsSeconds(FrameTimes[FrameIndex]));
+				Channel->AddCubicKey(FrameNumber, CurveValue.GetValue());
 			}
 		}
 	}
-	return true;
+
+	if (!bMatchedAnyCurve)
+	{
+		UE_LOGF(LogRigMapperEditor, Error, "Rig Mapper conversion failed: no output curves match a float channel in the initialized target section");
+		UKismetSystemLibrary::RaiseScriptError(
+			TEXT("Cannot write curves: none of the output curves match a float channel in the initialized target section."));
+	}
+	return bMatchedAnyCurve;
 }
 
 FString ChannelNameToCurveName(const FString& ChannelName, const TArray<FString>& CurveNames)
@@ -856,6 +1197,10 @@ FString ChannelNameToCurveName(const FString& ChannelName, const TArray<FString>
 	
 	TArray<FString> Parts;
 	ChannelName.ParseIntoArray(Parts, TEXT("."));
+	if (Parts.IsEmpty())
+	{
+		return FString();
+	}
 	
 	const FString ControlName = Parts[0];
 	FString ChannelToCurve;
@@ -964,7 +1309,7 @@ bool URigMapperEditorSubsystem::ConvertControlRigSection(const UMovieSceneContro
 		return false;
 	}
 	
-	return ConvertCurveValuesToControlRigSection(CurveNames, FrameTimes, CurveValuesPerFrame, Target, Definitions);
+	return ConvertCurveValuesToExistingControlRigSection(CurveNames, FrameTimes, CurveValuesPerFrame, Target, Definitions);
 }
 
 UMovieSceneControlRigParameterSection* URigMapperEditorSubsystem::ConvertControlRigSectionNew(const UMovieSceneControlRigParameterSection* Source, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const TSubclassOf<UControlRig>& ControlRigClass, const FDirectoryPath& NewAssetPath, const FName NewAssetName)
@@ -1021,7 +1366,7 @@ bool URigMapperEditorSubsystem::ConvertCsvToControlRigSection(const FFilePath& I
 		return false;
 	}
 
-	return ConvertCurveValuesToControlRigSection(CurveNames, FrameTimes, CurveValuesPerFrame, Target, Definitions);
+	return ConvertCurveValuesToExistingControlRigSection(CurveNames, FrameTimes, CurveValuesPerFrame, Target, Definitions);
 }
 
 UMovieSceneControlRigParameterSection* URigMapperEditorSubsystem::ConvertCsvToControlRigSectionNew(const FFilePath& InputFile, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const FFrameRate& FrameRate, const TSubclassOf<UControlRig>& ControlRigClass, const FDirectoryPath& NewAssetPath, const FName NewAssetName)

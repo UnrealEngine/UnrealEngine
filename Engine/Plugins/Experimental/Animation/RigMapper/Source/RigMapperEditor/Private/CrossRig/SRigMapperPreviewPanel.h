@@ -69,8 +69,13 @@ private:
 	float GetNormalizedPlaybackPosition() const;
 	void OnPlaybackSliderMoved(float InNormalizedPosition);
 
-	/** @return Setup problems followed by mapping stats; neither is allowed to hide the other. */
+	/** @return Isolate state, setup problem and mapping stats on one line; the tooltip has the full text. */
 	FText GetStatusText() const;
+
+	/** @return The status parts one per line, plus the live override count. */
+	FText GetStatusToolTipText() const;
+
+	TArray<FString> GetStatusParts() const;
 
 	/** Strong - see the co-ownership note in the class comment. */
 	TSharedPtr<FRigMapperPreviewViewModel> ViewModel;

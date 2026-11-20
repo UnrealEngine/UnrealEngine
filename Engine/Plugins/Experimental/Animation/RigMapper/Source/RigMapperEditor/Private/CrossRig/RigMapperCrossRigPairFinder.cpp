@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
+#include "Engine/SkeletalMesh.h"
 #include "IAssetTools.h"
 #include "Misc/PackageName.h"
 #include "RigMapperAssetAccess.h"
@@ -164,6 +165,19 @@ URigMapperDefinition* FRigMapperCrossRigPairFinder::CreateDraftDefinition(
 		return nullptr;
 	}
 
+	// The mesh pair is stored on the draft below, so both meshes must pass the reference check a preview mesh change does.
+	// The check needs the referencing asset, so it runs once the definition exists, before it is registered.
+	for (const FSoftObjectPath& MeshPath : { SourceRig.SkeletalMesh, TargetRig.SkeletalMesh })
+	{
+		if (!UE::RigMapper::AssetAccess::CanReferenceAsset(Definition, MeshPath, AccessError))
+		{
+			UE_LOGF(LogRigMapperEditor, Warning, "Cannot create a draft definition: %ls", *AccessError);
+			Definition->ClearFlags(RF_Public | RF_Standalone);
+			Definition->MarkAsGarbage();
+			return nullptr;
+		}
+	}
+
 	/**
 	 * Populate through the definition's own API rather than assigning Inputs/Outputs directly. These are
 	 * the same calls the "Populate from Mesh" toolbar buttons make, so they also clear the definitions
@@ -184,6 +198,13 @@ URigMapperDefinition* FRigMapperCrossRigPairFinder::CreateDraftDefinition(
 
 	Definition->LoadInputsFromSkeletalMesh(SourceCurveNames);
 	Definition->LoadOutputsFromSkeletalMesh(TargetCurveNames);
+
+#if WITH_EDITORONLY_DATA
+	// The selected mesh pair is part of the draft's authoring identity as well as its initial channel
+	// inventory. Persisting both paths lets the definition editor open with the same pair selected.
+	Definition->SourceSkeletalMesh = TSoftObjectPtr<USkeletalMesh>(SourceRig.SkeletalMesh);
+	Definition->TargetSkeletalMesh = TSoftObjectPtr<USkeletalMesh>(TargetRig.SkeletalMesh);
+#endif
 
 	FAssetRegistryModule::AssetCreated(Definition);
 	Package->MarkPackageDirty();
