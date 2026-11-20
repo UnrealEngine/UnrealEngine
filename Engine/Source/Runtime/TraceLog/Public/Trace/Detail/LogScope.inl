@@ -129,8 +129,7 @@ inline void FLogScope::EnterNoSync(uint32 Uid, uint32 Size)
 	uint16 Uid16 = uint16(Uid) | int32(EKnownEventUids::Flag_TwoByteUid);
 
 	// Event header FEventHeader
-	auto* Header = (uint16*)(Ptr);
-	memcpy(Header - 1, &Uid16, sizeof(Uid16)); /* FEventHeader::Uid */
+	memcpy(Ptr - sizeof(Uid16), &Uid16, sizeof(Uid16)); /* FEventHeader::Uid */
 }
 
 ////////////////////////////////////////////////////////////////////////////////

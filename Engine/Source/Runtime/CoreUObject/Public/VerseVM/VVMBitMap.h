@@ -40,7 +40,7 @@ struct AUTORTFM_DISABLE VBitMap
 			int32 Int32 = 0;
 			if (bSet)
 			{
-				Int32 = (1 << InSize) - 1;
+				Int32 = int32((uint32(1) << InSize) - 1u);
 			}
 			Storage.Set(Context, VInt(Int32));
 		}
@@ -55,7 +55,7 @@ struct AUTORTFM_DISABLE VBitMap
 				{
 					HeapInt->SetDigit(Index, UINT32_MAX);
 				}
-				HeapInt->SetDigit(HeapInt->GetLength() - 1, InSize % NumDigitBits == 0 ? UINT32_MAX : (1 << InSize % NumDigitBits) - 1);
+				HeapInt->SetDigit(HeapInt->GetLength() - 1, InSize % NumDigitBits == 0 ? UINT32_MAX : (uint32(1) << InSize % NumDigitBits) - 1u);
 			}
 			Storage.Set(Context, VInt(VValue(*HeapInt))); // We need to construct this way to avoid having the VInt ctor convert the heap int into a plain VValue
 		}

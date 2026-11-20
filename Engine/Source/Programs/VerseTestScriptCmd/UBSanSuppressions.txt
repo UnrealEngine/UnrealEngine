@@ -25,7 +25,6 @@ object-size:CpuProfilerTrace.cpp
 object-size:TraceAuxiliary.cpp
 object-size:Channel.cpp
 object-size:Trace.cpp
-alignment:LogScope.inl
-signed-integer-overflow:VVMBitMap.h
-alignment:Cache.cpp
-alignment:Tail.cpp
+object-size:VVMSamplingProfiler.cpp
+alignment:TraceAnalysis/Private/Analysis/Engine.cpp
+alignment:TraceAnalysis/Public/Trace/Analyzer.h

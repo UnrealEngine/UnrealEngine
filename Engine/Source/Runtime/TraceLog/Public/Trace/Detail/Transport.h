@@ -37,6 +37,9 @@ namespace Private
 {
 
 ////////////////////////////////////////////////////////////////////////////////
+// Packet headers are written into and read from the byte stream at whatever offset the preceding packet ends, so they
+// must not require alignment.
+#pragma pack(push, 1)
 struct FTidPacketBase
 {
 	enum : uint16
@@ -65,6 +68,7 @@ struct TTidPacketEncoded
 	uint16	DecodedSize;
 	uint8	Data[DataSize];
 };
+#pragma pack(pop)
 
 using FTidPacket		= TTidPacket<0>;
 using FTidPacketEncoded = TTidPacketEncoded<0>;
