@@ -9,6 +9,7 @@
 #include "Engine/NetConnection.h"
 #include "Engine/NetDriver.h"
 #include "GameFramework/PlayerController.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "VerseNativeCVars.h"
@@ -22,6 +23,7 @@
 
 using FRepContext = VersePredictsNet::FReplicationContext;
 using VersePredictsNet::EFieldRecordFlags;
+using VersePredictsNet::FFieldRecordEntry;
 
 
 namespace UE::VersePredicts::Private
@@ -836,7 +838,9 @@ int32 FVersePredictsReplication::ServerWriteFieldPacket(uint32 ParentConnectionI
 	{
 		return 0;
 	}
-	VersePredictsNet::FFieldPacketWriter Packet{FieldPacketWriterBuffers, OutBytes, MaxBytes, Verse::GPredictsFieldLaneCompress};
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FVersePredictsReplication::ServerWriteFieldPacket);
+	VersePredictsNet::FFieldPacketWriter Packet{FieldPacketWriterBuffers, OutBytes, MaxBytes, Verse::GPredictsFieldLaneCompress, Verse::CVarPredictsFieldLaneColumns.GetValueOnAnyThread()};
 	if (!Packet.BeginSection(Lane.NodeID, Lane.ServerFrame))
 	{
 		OutBytes.Reset();
@@ -923,7 +927,7 @@ int32 FVersePredictsReplication::ServerWriteLaneRecords(FFieldLane& Lane, VerseP
 			if (Packet.MightFit(RecordBytes))
 			{
 				ServerWriteFieldRecord(Lane, ObjectCellID, Object->NextSeq, bFull ? EFieldRecordFlags::Full : EFieldRecordFlags::None, 0, 0, Entries, Packet.BeginRecord(), Lane.NextSerial);
-				if (Packet.TryCommitRecord())
+				if (Packet.TryCommitRecord(FieldRecordOverheadBytes, Entries))
 				{
 					const uint32 Seq = Object->NextSeq++;
 					++Lane.NextSerial;
@@ -968,10 +972,10 @@ int32 FVersePredictsReplication::ServerWriteLaneRecords(FFieldLane& Lane, VerseP
 
 		FFieldLaneGroup& Group = Object->Group;
 		const bool bFirstValueContinued = Group.NextValueOffset > 0;
-		const int32 FixedRecordBytes = FieldRecordOverheadBytes + FieldRecordOwnFrameBytes + (Group.ResendSerial != 0 ? static_cast<int32>(sizeof(uint32)) : 0);
+		const int32 PartHeaderBytes = FieldRecordOverheadBytes + FieldRecordOwnFrameBytes + (Group.ResendSerial != 0 ? static_cast<int32>(sizeof(uint32)) : 0);
 		const uint32 GroupSerial = Group.ResendSerial != 0 ? Group.ResendSerial : Group.Serial;
 		uint32 WrittenSerial = GroupSerial;
-		auto TryWritePart = [this, &Lane, &Packet, &Group, ObjectCellID, bFirstValueContinued, GroupSerial, &WrittenSerial](TConstArrayView<FFieldRecordEntry> PartEntries, bool bPartIsLast, bool bPartValueContinues)
+		auto&& TryWritePart = [this, &Lane, &Packet, &Group, ObjectCellID, bFirstValueContinued, GroupSerial, PartHeaderBytes, &WrittenSerial](TConstArrayView<FFieldRecordEntry> PartEntries, bool bPartIsLast, bool bPartValueContinues)
 		{
 			EFieldRecordFlags Flags = EFieldRecordFlags::OwnServerFrame;
 			Flags |= Group.bFull ? EFieldRecordFlags::Full : EFieldRecordFlags::None;
@@ -981,11 +985,11 @@ int32 FVersePredictsReplication::ServerWriteLaneRecords(FFieldLane& Lane, VerseP
 			Flags |= bPartValueContinues ? EFieldRecordFlags::LastValueContinues : EFieldRecordFlags::None;
 			Flags |= Group.bOnReliableStream ? EFieldRecordFlags::OnReliableStream : EFieldRecordFlags::None;
 			WrittenSerial = ServerWriteFieldRecord(Lane, ObjectCellID, Group.Seq, Flags, Group.ServerFrame, Group.NextPartIndex, PartEntries, Packet.BeginRecord(), GroupSerial, Group.SupersededSeq);
-			return Packet.TryCommitRecord();
+			return Packet.TryCommitRecord(PartHeaderBytes, PartEntries);
 		};
 
 		TArray<FFieldRecordEntry, TInlineAllocator<8>> Entries;
-		int32 RecordBytes = FixedRecordBytes;
+		int32 RecordBytes = PartHeaderBytes;
 		for (int32 ValueIndex = Group.NextValue; ValueIndex < Group.Values.Num(); ++ValueIndex)
 		{
 			RecordBytes += FieldEntryOverheadBytes + Group.Values[ValueIndex].Value.Num() - (ValueIndex == Group.NextValue ? Group.NextValueOffset : 0);
@@ -1007,7 +1011,7 @@ int32 FVersePredictsReplication::ServerWriteLaneRecords(FFieldLane& Lane, VerseP
 		{
 			const int32 BytesLeft = Packet.MakeRoom();
 			Entries.Reset();
-			RecordBytes = FixedRecordBytes;
+			RecordBytes = PartHeaderBytes;
 			bool bLastValueContinues = false;
 			EndValue = Group.NextValue;
 			EndOffset = Group.NextValueOffset;

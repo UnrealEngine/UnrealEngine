@@ -4,12 +4,15 @@
 
 #include "Containers/AnsiString.h"
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "CoreTypes.h"
 
 class FArchive;
+class FProperty;
 class UClass;
 class UVerseClass;
+class UVerseStruct;
 
 namespace VersePredictsNet
 {
@@ -65,8 +68,17 @@ namespace VersePredictsNet
 		}
 	};
 
+	struct FStructField
+	{
+		FAnsiString MemberName;
+		FProperty* Property = nullptr;
+	};
+
 	/** The cached layout of Class. Game thread only. */
 	const FClassFieldLayout& GetClassFieldLayout(const UVerseClass& Class);
+
+	/** Members sorted by name, like FClassFieldLayout. Values carry no names; the field's type hash uses this same order. Game thread only. */
+	TConstArrayView<FStructField> GetStructFieldLayout(const UVerseStruct& Struct);
 
 	/** The layout the server indexes Class's fields by on the wire: GetClassFieldLayout, unless Verse.Predicts.Debug.FieldLayoutSkew reorders it (not in Shipping). Game thread only. */
 	const FClassFieldLayout& GetServerWireFieldLayout(const UVerseClass& Class);
@@ -77,9 +89,9 @@ namespace VersePredictsNet
 	/** Client: reads a layout SaveFieldLayout wrote and matches it against ClientClass, logging a warning for each field this client can't take. */
 	FReceivedFieldLayout LoadFieldLayout(FArchive& Ar, const UClass* ClientClass);
 
-	/** Drops every cached layout, for classes that were reinstanced or unloaded. Game thread only. */
-	void ResetClassFieldLayouts();
+	/** Drops every cached layout, for classes and structs that were reinstanced or unloaded. Game thread only. */
+	void ResetFieldLayouts();
 
-	/** Drops the cached layouts of classes that no longer exist, after a garbage collection. Game thread only. */
-	void PruneClassFieldLayouts();
+	/** Drops the cached layouts of classes and structs that no longer exist, after a garbage collection. Game thread only. */
+	void PruneFieldLayouts();
 }

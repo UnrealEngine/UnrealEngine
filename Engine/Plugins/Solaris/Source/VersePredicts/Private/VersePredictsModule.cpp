@@ -3790,7 +3790,7 @@ bool IVersePredictsModule::IsBlockedForWorld(const UWorld* World) const
 
 void IVersePredictsModule::ResetAllDataAndCallbacks()
 {
-	VersePredictsNet::ResetClassFieldLayouts();
+	VersePredictsNet::ResetFieldLayouts();
 	if (_Server)
 	{
 		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), "!!! ResetAllDataAndCallbacks");
@@ -3936,7 +3936,7 @@ void IVersePredictsModule::StartupModule()
 	_PostGCDelegateHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddLambda([this]
 	{
 		check(IsInGameThread());
-		VersePredictsNet::PruneClassFieldLayouts();
+		VersePredictsNet::PruneFieldLayouts();
 		RETURN_UNLESS(_Server);
 		_Server->bGCRan = true;
 		if (_Server->_CachedRep)

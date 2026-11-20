@@ -9,8 +9,19 @@
 #include "VerseNativeCVars.h"
 #include "VersePredictsFieldLayout.h"
 #include "VersePredictsLogging.h"
+#include "VersePredictsUtils.h"
 #include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMVerseClass.h"
+
+#if PLATFORM_ENABLE_VECTORINTRINSICS_NEON
+#if PLATFORM_WINDOWS && !PLATFORM_COMPILER_CLANG
+#include <arm64_neon.h>
+#else
+#include <arm_neon.h>
+#endif
+#elif PLATFORM_CPU_X86_FAMILY && PLATFORM_ENABLE_VECTORINTRINSICS
+#include <emmintrin.h>
+#endif
 
 using FValueRef = VersePredictsNet::FValueRef;
 using FRepContext = VersePredictsNet::FReplicationContext;
@@ -141,10 +152,7 @@ void PredictsSerializeTopLevelSave(FRepContext& RepContext)
 					check(Cell);
 					PredictsSerialize(CellID, RepContext);
 					PredictsSerialize(Cell->Class.PathStringID, RepContext);
-					if (RepContext.bServerWriteFieldLayouts)
-					{
-						VersePredictsNet::SaveFieldLayout(Ar, Cast<UVerseClass>(Cell->Class.Ptr.Get()));
-					}
+					VersePredictsNet::SaveFieldLayout(Ar, Cast<UVerseClass>(Cell->Class.Ptr.Get()));
 				}
 				break;
 
@@ -181,14 +189,10 @@ void PredictsSerializeTopLevelSave(FRepContext& RepContext)
 					FPatch<uint32> SkipFieldsOffset{Ar, 0};
 					FPatch<uint32> NumFields{Ar, 0};
 
-					// A client that matches fields by layout gets each by wire index, with where it ends so a field it can't take is skipped.
-					const VersePredictsNet::FClassFieldLayout* WireLayout = nullptr;
-					if (RepContext.bServerWriteFieldLayouts)
-					{
-						const UVerseClass* VerseClass = Cast<UVerseClass>(Obj->GetClass());
-						check(VerseClass);
-						WireLayout = &VersePredictsNet::GetServerWireFieldLayout(*VerseClass);
-					}
+					// Each field goes by its wire index in the class's layout, with where it ends, so the client can skip a field it can't take.
+					const UVerseClass* VerseClass = Cast<UVerseClass>(Obj->GetClass());
+					check(VerseClass);
+					const VersePredictsNet::FClassFieldLayout& WireLayout = VersePredictsNet::GetServerWireFieldLayout(*VerseClass);
 
 					for (auto& [VarKey, Nodes] : *Fields)
 					{
@@ -197,30 +201,20 @@ void PredictsSerializeTopLevelSave(FRepContext& RepContext)
 							continue;
 						}
 
-						if (WireLayout)
+						const uint32 WireIndex = WireLayout.FindIndex(VarKey);
+						if (WireIndex == VersePredictsNet::FClassFieldLayout::InvalidIndex)
 						{
-							const uint32 WireIndex = WireLayout->FindIndex(VarKey);
-							if (WireIndex == VersePredictsNet::FClassFieldLayout::InvalidIndex)
-							{
-								continue;
-							}
-							++(*NumFields);
-							uint16 Index = static_cast<uint16>(WireIndex);
-							Ar << Index;
-							FPatch<uint32> FieldEndOffset{Ar, 0};
-							PredictsSaveFieldValue(CellID, VarKey, RepContext);
-							*FieldEndOffset = Ar.Tell();
-							FieldEndOffset.Commit();
 							continue;
 						}
-
 						++(*NumFields);
-
-						Ar << VarKey;
+						uint16 Index = static_cast<uint16>(WireIndex);
+						Ar << Index;
+						FPatch<uint32> FieldEndOffset{Ar, 0};
 						PredictsSaveFieldValue(CellID, VarKey, RepContext);
+						*FieldEndOffset = Ar.Tell();
+						FieldEndOffset.Commit();
 					}
 
-					check(*NumFields > 0 || WireLayout);
 					NumFields.Commit();
 					*SkipFieldsOffset = Ar.Tell();
 					SkipFieldsOffset.Commit();
@@ -296,10 +290,7 @@ bool PredictsSerializeTopLevelLoadDefinitions(FRepContext& RepContext)
 				return false;
 			}
 
-			if (RepContext.ClientReceivedFieldLayouts)
-			{
-				RepContext.ClientReceivedFieldLayouts->Add(CellID, VersePredictsNet::LoadFieldLayout(Ar, LoadedClass));
-			}
+			Pending.FieldLayouts.Add(CellID, VersePredictsNet::LoadFieldLayout(Ar, LoadedClass));
 
 			Pending.Classes.Add(CellID, FPredictsCell::FClass{LoadedClass, PathStringID});
 		}
@@ -366,37 +357,26 @@ void PredictsSerializeTopLevelLoadState(FRepContext& RepContext)
 				break;
 			}
 
-			check(RepContext.Cells->Contains(
-				RepContext.Cells->FindChecked(HeaderCellIDFrom(CellID)).ObjectHeader.ClassCellID));
+			const FVersePredictsID ClassCellID = RepContext.Cells->FindChecked(HeaderCellIDFrom(CellID)).ObjectHeader.ClassCellID;
+			check(RepContext.Cells->Contains(ClassCellID));
 
-			uint32 NumKeys;
-			Ar << NumKeys;
-			if (RepContext.ClientReceivedFieldLayouts)
+			uint32 NumFields;
+			Ar << NumFields;
+			const VersePredictsNet::FReceivedFieldLayout* Layout = RepContext.ClientReceivedFieldLayouts->Find(ClassCellID);
+			for (uint32 FieldNumber = 0; FieldNumber < NumFields && !Ar.IsError(); ++FieldNumber)
 			{
-				const FVersePredictsID ClassCellID = RepContext.Cells->FindChecked(HeaderCellIDFrom(CellID)).ObjectHeader.ClassCellID;
-				const VersePredictsNet::FReceivedFieldLayout* Layout = RepContext.ClientReceivedFieldLayouts->Find(ClassCellID);
-				for (uint32 J = 0; J < NumKeys && !Ar.IsError(); ++J)
+				uint16 WireIndex = 0;
+				uint32 FieldEndOffset = 0;
+				Ar << WireIndex;
+				Ar << FieldEndOffset;
+				const FAnsiString* VarKey = Layout ? Layout->FindName(WireIndex) : nullptr;
+				if (!VarKey)
 				{
-					uint16 WireIndex = 0;
-					uint32 FieldEndOffset = 0;
-					Ar << WireIndex;
-					Ar << FieldEndOffset;
-					const FAnsiString* VarKey = Layout ? Layout->FindName(WireIndex) : nullptr;
-					if (!VarKey)
-					{
-						PREDICTS_LOG(Verbose, RepContext.CallerNode, "%ls: field index %u has no matching var on this client; dropped", *DebugStr(CellID), WireIndex);
-						Ar.Seek(FieldEndOffset);
-						continue;
-					}
-					PredictsLoadFieldValue(CellID, *VarKey, RepContext);
+					PREDICTS_LOG(Verbose, RepContext.CallerNode, "%ls: field index %u has no matching var on this client; dropped", *DebugStr(CellID), WireIndex);
+					Ar.Seek(FieldEndOffset);
+					continue;
 				}
-				break;
-			}
-			for (uint32 J = 0; J < NumKeys; ++J)
-			{
-				FAnsiString VarKey;
-				Ar << VarKey;
-				PredictsLoadFieldValue(CellID, VarKey, RepContext);
+				PredictsLoadFieldValue(CellID, *VarKey, RepContext);
 			}
 		}
 		break;
@@ -603,42 +583,11 @@ static void PredictsSerializeStruct(FValueRef& Value, FRepContext& RepContext)
 		TEXT("%s has no <predicts> members and replicates nothing; if its UPROPERTYs are its value, give it the predicts_native_value Verse specifier"),
 		*VerseStruct->GetName());
 
-	FArchive& Ar = *RepContext.Ar;
-	if (Ar.IsSaving())
+	for (const VersePredictsNet::FStructField& Member : VersePredictsNet::GetStructFieldLayout(*VerseStruct))
 	{
-		uint32 NumFields = VerseStruct->PredictsVars.Num();
-		Ar << NumFields;
-
-		PREDICTS_LOG(VeryVerbose, RepContext.CallerNode, "serializing struct %ls with %u fields",
-					 *DebugStr(VerseStruct), NumFields);
-
-		for (auto& [VarKey, PropertyName] : VerseStruct->PredictsVars)
-		{
-			Ar << VarKey;
-
-			FProperty* FieldProp = VerseStruct->FindPropertyByName(PropertyName);
-			check(FieldProp);
-			FValueRef FieldValue{FieldProp, FieldProp->ContainerPtrToValuePtr<void>(Value.Data)};
-			PredictsSerializeValue(FieldValue, RepContext);
-		}
-	}
-	else
-	{
-		uint32 NumFields = 0;
-		Ar << NumFields;
-
-		for (uint32 FieldIndex = 0; FieldIndex < NumFields; ++FieldIndex)
-		{
-			FAnsiString VarKey;
-			Ar << VarKey;
-
-			FName* PropertyName = VerseStruct->PredictsVars.Find(VarKey);
-			check(PropertyName);
-			FProperty* FieldProp = VerseStruct->FindPropertyByName(*PropertyName);
-			check(FieldProp);
-			FValueRef FieldValue{FieldProp, FieldProp->ContainerPtrToValuePtr<void>(Value.Data)};
-			PredictsSerializeValue(FieldValue, RepContext);
-		}
+		check(Member.Property);
+		FValueRef MemberValue{Member.Property, Member.Property->ContainerPtrToValuePtr<void>(Value.Data)};
+		PredictsSerializeValue(MemberValue, RepContext);
 	}
 }
 
@@ -1021,4 +970,222 @@ bool PredictsSerializeClientErrorReport(VersePredictsNet::FClientErrorReport& Re
 	}
 	PredictsSerializeClientErrorReportSave(Report, Ar);
 	return true;
+}
+
+namespace
+{
+#if PLATFORM_ENABLE_VECTORINTRINSICS_NEON
+template <int32 Width, bool bUnshuffle>
+FORCEINLINE void TransposeByteTile(const uint8* Source, uint8* Dest, SIZE_T Stride)
+{
+	if constexpr (bUnshuffle)
+	{
+		if constexpr (Width == 2)
+		{
+			const uint8x16x2_t Planes{{vld1q_u8(Source), vld1q_u8(Source + Stride)}};
+			vst2q_u8(Dest, Planes);
+		}
+		else
+		{
+			const uint8x16x4_t Planes{{vld1q_u8(Source), vld1q_u8(Source + Stride), vld1q_u8(Source + 2 * Stride), vld1q_u8(Source + 3 * Stride)}};
+			vst4q_u8(Dest, Planes);
+		}
+	}
+	else if constexpr (Width == 2)
+	{
+		const uint8x16x2_t Planes = vld2q_u8(Source);
+		vst1q_u8(Dest, Planes.val[0]);
+		vst1q_u8(Dest + Stride, Planes.val[1]);
+	}
+	else
+	{
+		const uint8x16x4_t Planes = vld4q_u8(Source);
+		for (int32 Plane = 0; Plane < 4; ++Plane)
+		{
+			vst1q_u8(Dest + Plane * Stride, Planes.val[Plane]);
+		}
+	}
+}
+
+FORCEINLINE void TransposeStridedByteTile(const uint8* Source, uint8* Dest, SIZE_T SourceStride, SIZE_T DestStride)
+{
+	uint8x8_t Pairs[8];
+	for (int32 Row = 0; Row < 8; Row += 2)
+	{
+		const uint8x8x2_t Pair = vtrn_u8(vld1_u8(Source + Row * SourceStride), vld1_u8(Source + (Row + 1) * SourceStride));
+		Pairs[Row] = Pair.val[0];
+		Pairs[Row + 1] = Pair.val[1];
+	}
+
+	uint16x4_t Quads[8];
+	for (int32 Row = 0; Row < 8; Row += 4)
+	{
+		for (int32 Parity = 0; Parity < 2; ++Parity)
+		{
+			const uint16x4x2_t Quad = vtrn_u16(vreinterpret_u16_u8(Pairs[Row + Parity]), vreinterpret_u16_u8(Pairs[Row + Parity + 2]));
+			Quads[Row + Parity] = Quad.val[0];
+			Quads[Row + Parity + 2] = Quad.val[1];
+		}
+	}
+
+	for (int32 Plane = 0; Plane < 4; ++Plane)
+	{
+		const uint32x2x2_t Planes = vtrn_u32(vreinterpret_u32_u16(Quads[Plane]), vreinterpret_u32_u16(Quads[Plane + 4]));
+		vst1_u8(Dest + Plane * DestStride, vreinterpret_u8_u32(Planes.val[0]));
+		vst1_u8(Dest + (Plane + 4) * DestStride, vreinterpret_u8_u32(Planes.val[1]));
+	}
+}
+#elif PLATFORM_CPU_X86_FAMILY && PLATFORM_ENABLE_VECTORINTRINSICS
+template <int32 Width, bool bUnshuffle>
+FORCEINLINE void TransposeByteTile(const uint8* Source, uint8* Dest, SIZE_T Stride)
+{
+	__m128i Blocks[Width];
+	for (int32 Block = 0; Block < Width; ++Block)
+	{
+		Blocks[Block] = _mm_loadu_si128(reinterpret_cast<const __m128i*>(Source + Block * (bUnshuffle ? Stride : 16)));
+	}
+
+	// Each split moves one low bit of the byte index to the top. A zip moves it back.
+	for (int32 Bit = 1; Bit < Width; Bit *= 2)
+	{
+		__m128i Next[Width];
+		for (int32 Pair = 0; Pair < Width / 2; ++Pair)
+		{
+			if constexpr (bUnshuffle)
+			{
+				Next[2 * Pair] = _mm_unpacklo_epi8(Blocks[Pair], Blocks[Pair + Width / 2]);
+				Next[2 * Pair + 1] = _mm_unpackhi_epi8(Blocks[Pair], Blocks[Pair + Width / 2]);
+			}
+			else
+			{
+				const __m128i First = Blocks[2 * Pair];
+				const __m128i Second = Blocks[2 * Pair + 1];
+				const __m128i LowByte = _mm_set1_epi16(0xff);
+				Next[Pair] = _mm_packus_epi16(_mm_and_si128(First, LowByte), _mm_and_si128(Second, LowByte));
+				Next[Pair + Width / 2] = _mm_packus_epi16(_mm_srli_epi16(First, 8), _mm_srli_epi16(Second, 8));
+			}
+		}
+		FMemory::Memcpy(Blocks, Next, sizeof(Blocks));
+	}
+
+	for (int32 Block = 0; Block < Width; ++Block)
+	{
+		_mm_storeu_si128(reinterpret_cast<__m128i*>(Dest + Block * (bUnshuffle ? 16 : Stride)), Blocks[Block]);
+	}
+}
+
+FORCEINLINE void TransposeStridedByteTile(const uint8* Source, uint8* Dest, SIZE_T SourceStride, SIZE_T DestStride)
+{
+	__m128i Pairs[4];
+	for (int32 Pair = 0; Pair < 4; ++Pair)
+	{
+		const __m128i First = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(Source + 2 * Pair * SourceStride));
+		const __m128i Second = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(Source + (2 * Pair + 1) * SourceStride));
+		Pairs[Pair] = _mm_unpacklo_epi8(First, Second);
+	}
+
+	const __m128i TopLow = _mm_unpacklo_epi16(Pairs[0], Pairs[1]);
+	const __m128i TopHigh = _mm_unpackhi_epi16(Pairs[0], Pairs[1]);
+	const __m128i BottomLow = _mm_unpacklo_epi16(Pairs[2], Pairs[3]);
+	const __m128i BottomHigh = _mm_unpackhi_epi16(Pairs[2], Pairs[3]);
+	const __m128i PlanePairs[] = {
+		_mm_unpacklo_epi32(TopLow, BottomLow), _mm_unpackhi_epi32(TopLow, BottomLow),
+		_mm_unpacklo_epi32(TopHigh, BottomHigh), _mm_unpackhi_epi32(TopHigh, BottomHigh)
+	};
+
+	for (int32 Pair = 0; Pair < 4; ++Pair)
+	{
+		_mm_storel_epi64(reinterpret_cast<__m128i*>(Dest + 2 * Pair * DestStride), PlanePairs[Pair]);
+		_mm_storel_epi64(reinterpret_cast<__m128i*>(Dest + (2 * Pair + 1) * DestStride), _mm_srli_si128(PlanePairs[Pair], 8));
+	}
+}
+#endif
+
+template <bool bUnshuffle>
+void TransposeColumn(const uint8* RESTRICT Source, uint8* RESTRICT Dest, SIZE_T Count, SIZE_T ElementSize)
+{
+	if (Count == 0 || ElementSize == 0)
+	{
+		return;
+	}
+	if (ElementSize == 1 || Count == 1)
+	{
+		FMemory::Memcpy(Dest, Source, ElementSize * Count);
+		return;
+	}
+
+	auto&& TransposeBytes = [&](SIZE_T FirstElement, SIZE_T EndElement, SIZE_T FirstByte)
+	{
+		if constexpr (bUnshuffle)
+		{
+			for (SIZE_T Byte = FirstByte; Byte < ElementSize; ++Byte)
+			{
+				for (SIZE_T Element = FirstElement; Element < EndElement; ++Element)
+				{
+					Dest[Element * ElementSize + Byte] = Source[Byte * Count + Element];
+				}
+			}
+		}
+		else
+		{
+			for (SIZE_T Element = FirstElement; Element < EndElement; ++Element)
+			{
+				for (SIZE_T Byte = FirstByte; Byte < ElementSize; ++Byte)
+				{
+					Dest[Byte * Count + Element] = Source[Element * ElementSize + Byte];
+				}
+			}
+		}
+	};
+
+	SIZE_T NumTransposedElements = 0;
+#if PLATFORM_ENABLE_VECTORINTRINSICS_NEON || (PLATFORM_CPU_X86_FAMILY && PLATFORM_ENABLE_VECTORINTRINSICS)
+	auto&& TransposePackedTiles = [&]<int32 Width>()
+	{
+		for (; Count - NumTransposedElements >= 16; NumTransposedElements += 16)
+		{
+			TransposeByteTile<Width, bUnshuffle>(Source + NumTransposedElements * (bUnshuffle ? 1 : Width),
+				Dest + NumTransposedElements * (bUnshuffle ? Width : 1), Count);
+		}
+	};
+	switch (ElementSize)
+	{
+	case 2: TransposePackedTiles.template operator()<2>(); break;
+	case 4: TransposePackedTiles.template operator()<4>(); break;
+	}
+
+	constexpr SIZE_T TileSize = 8;
+	const SIZE_T TiledWidth = ElementSize - ElementSize % TileSize;
+	if (TiledWidth > 0 && Count - NumTransposedElements >= TileSize)
+	{
+		const SIZE_T SourceStride = bUnshuffle ? Count : ElementSize;
+		const SIZE_T DestStride = bUnshuffle ? ElementSize : Count;
+		for (; Count - NumTransposedElements >= TileSize; NumTransposedElements += TileSize)
+		{
+			for (SIZE_T Byte = 0; Byte < TiledWidth; Byte += TileSize)
+			{
+				const SIZE_T RowOffset = NumTransposedElements * ElementSize + Byte;
+				const SIZE_T PlaneOffset = Byte * Count + NumTransposedElements;
+				TransposeStridedByteTile(Source + (bUnshuffle ? PlaneOffset : RowOffset), Dest + (bUnshuffle ? RowOffset : PlaneOffset), SourceStride, DestStride);
+			}
+		}
+		if (TiledWidth != ElementSize)
+		{
+			TransposeBytes(0, NumTransposedElements, TiledWidth);
+		}
+	}
+#endif
+
+	TransposeBytes(NumTransposedElements, Count, 0);
+}
+}
+
+void PredictsByteShuffle(const uint8* Source, uint8* Dest, SIZE_T Count, SIZE_T ElementSize)
+{
+	TransposeColumn<false>(Source, Dest, Count, ElementSize);
+}
+
+void PredictsByteUnshuffle(const uint8* Source, uint8* Dest, SIZE_T Count, SIZE_T ElementSize)
+{
+	TransposeColumn<true>(Source, Dest, Count, ElementSize);
 }

@@ -7,6 +7,7 @@
 #include "Containers/ArrayView.h"
 #include "CoreTypes.h"
 #include "Templates/Function.h"
+#include "Templates/Tuple.h"
 #include "Templates/UniquePtr.h"
 
 class FArchive;
@@ -20,7 +21,8 @@ namespace VersePredictsNet
 		Raw,
 		/** One section: node ID and server frame, then LZ4 stream blocks, each a varint size and its bytes, that decode to its records; a zero size ends them. */
 		LZ4,
-		Count
+		/** Node ID and frame, then the decoded layout size and one LZ4 block: group descriptions, fragment order and byte planes. */
+		LZ4FieldColumns = 3, // Wire value 2 is reserved.
 	};
 
 	/** Most record bytes one compressed field packet decodes to: the LZ4 stream window. */
@@ -28,6 +30,9 @@ namespace VersePredictsNet
 
 	/** Most bytes a compressed fields payload decodes to; fixed, so a server and client with different settings agree on it. */
 	inline constexpr int64 MaxFieldPayloadRawBytes = 64 * 1024 * 1024;
+
+	/** The wire index and the serialized bytes of a field value, or the slice this record carries. */
+	using FFieldRecordEntry = TPair<uint16, TConstArrayView<uint8>>;
 
 	/**
 	 * Server: the buffers field packet writers work in, kept between packets. Connections can send in parallel, so each writer takes a scratch
@@ -65,12 +70,13 @@ namespace VersePredictsNet
 	 *
 	 * Compressed, records gather in a pending LZ4 block while the worst case of the whole block still fits; the block is compressed when the
 	 * next record wouldn't, which frees most of its room, and every block matches against the packet's earlier ones. A record that doesn't
-	 * fit by the worst case is tried compressed on its own, until one of those doesn't fit.
+	 * fit by the worst case is tried compressed on its own, until one of those doesn't fit. Once the packet is complete, the same records
+	 * can be tried once in byte planes; only a smaller complete packet replaces the row packet.
 	 */
 	class FFieldPacketWriter
 	{
 	public:
-		FFieldPacketWriter(FFieldPacketWriterBuffers& InBuffers, TArray<uint8>& InOutBytes, int32 InMaxBytes, bool bInCompress);
+		FFieldPacketWriter(FFieldPacketWriterBuffers& InBuffers, TArray<uint8>& InOutBytes, int32 InMaxBytes, bool bInCompress, bool bInAllowColumns);
 		~FFieldPacketWriter();
 
 		FFieldPacketWriter(const FFieldPacketWriter&) = delete;
@@ -91,8 +97,8 @@ namespace VersePredictsNet
 		/** The archive the next record is written to, empty. */
 		FArchive& BeginRecord();
 
-		/** Takes the record written since BeginRecord when it fits; otherwise drops it and the packet is as before. */
-		bool TryCommitRecord();
+		/** Takes the record written since BeginRecord when it fits. A zero HeaderBytes means to treat the whole record as opaque. */
+		bool TryCommitRecord(int32 HeaderBytes = 0, TConstArrayView<FFieldRecordEntry> Fields = {});
 
 		/** Ends the section; false when it has no record, and the packet is left empty. */
 		bool EndSection();
@@ -104,6 +110,7 @@ namespace VersePredictsNet
 		void FlushPending();
 		bool TryCommitAlone(int32 RecordBytes);
 		void AppendBlock(int32 CompressedBytes);
+		void TryWriteFieldColumns();
 
 		FFieldPacketWriterBuffers& Buffers;
 		TArray<uint8>& Bytes;
@@ -113,6 +120,7 @@ namespace VersePredictsNet
 		int32 PendingStart{0};
 		int32 NumRecords{0};
 		bool bCompress;
+		bool bAllowColumns;
 		bool bAloneFailed{false};
 	};
 

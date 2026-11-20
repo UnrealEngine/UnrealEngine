@@ -31,6 +31,7 @@ VERSENATIVE_API extern int32 GPredictsFieldLaneMaxInlineValueBytes;
 VERSENATIVE_API extern FAutoConsoleVariableRef CVarPredictsFieldLaneMaxInlineValueBytes;
 VERSENATIVE_API extern bool GPredictsFieldLaneCompress;
 VERSENATIVE_API extern FAutoConsoleVariableRef CVarPredictsFieldLaneCompress;
+VERSENATIVE_API extern TAutoConsoleVariable<bool> CVarPredictsFieldLaneColumns;
 VERSENATIVE_API extern bool GPredictsFieldLaneCoalesceFrames;
 VERSENATIVE_API extern FAutoConsoleVariableRef CVarPredictsFieldLaneCoalesceFrames;
 VERSENATIVE_API extern int32 GPredictsFieldLaneMaxQueuedFrames;

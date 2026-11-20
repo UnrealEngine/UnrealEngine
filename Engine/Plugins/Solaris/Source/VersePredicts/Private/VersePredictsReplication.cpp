@@ -835,7 +835,6 @@ void FVersePredictsReplication::ServerReplicateToClients()
 #if WITH_ENGINE
 				FClientInfo& Client = AllClients.FindChecked(Payload.Node);
 				RepContext.KindMask = Client.bUsesStreams ? static_cast<uint8>(~(1u << static_cast<uint32>(EPredictsKind::Object))) : 0xFF;
-				RepContext.bServerWriteFieldLayouts = Client.bUsesStreams;
 				ServerMakeOutgoingPayload(Payload, RepContext);
 				const FStreamConnection* StreamConnection = FindStreamConnection(Client);
 				if (StreamConnection && StreamConnection->Lead == Payload.Node)
@@ -849,7 +848,6 @@ void FVersePredictsReplication::ServerReplicateToClients()
 #if WITH_ENGINE
 			ServerMatchFollowersToLeads(RepContext);
 			RepContext.KindMask = 0xFF;
-			RepContext.bServerWriteFieldLayouts = false;
 			ServerEncodeFieldValues(RepContext, FieldsToEncode);
 #endif
 			PredictsHooks::PostReplication(RepContext);
@@ -1744,10 +1742,6 @@ bool AVersePredictsClientConnection::ClientHandleNetUpdate(FArchive& Ar)
 		OutRef = PendingRef;
 	};
 
-#if WITH_ENGINE
-	ClientRepContext.ClientReceivedFieldLayouts = bDefinitionsOverStreams ? &Pending.FieldLayouts : nullptr;
-#endif
-
 	// Resolve again the headers whose objects were missing, before continuing from the saved read position.
 	RepContext.ClientRetryPendingHeaders();
 	const bool bDefinitionsRead = PredictsSerializeTopLevelLoadDefinitions(ClientRepContext);
@@ -1771,13 +1765,8 @@ bool AVersePredictsClientConnection::ClientHandleNetUpdate(FArchive& Ar)
 	}
 
 	// The payload's tombstones, cells and bindings are live from here on; the rest of it is read and applied without stopping.
-#if WITH_ENGINE
-	if (bDefinitionsOverStreams)
-	{
-		ReceivedFieldLayouts.Append(MoveTemp(Pending.FieldLayouts));
-		ClientRepContext.ClientReceivedFieldLayouts = &ReceivedFieldLayouts;
-	}
-#endif
+	ReceivedFieldLayouts.Append(MoveTemp(Pending.FieldLayouts));
+	ClientRepContext.ClientReceivedFieldLayouts = &ReceivedFieldLayouts;
 
 	PredictsSerializeTopLevelLoadState(ClientRepContext);
 
@@ -1888,9 +1877,10 @@ void AVersePredictsClientConnection::ApplyPendingClientUpdateTo(FRepContext& Rep
 		}
 	}
 
-#if WITH_ENGINE
 	for (FVersePredictsID DeadCellID : Pending.DeadCells)
 	{
+		ReceivedFieldLayouts.Remove(DeadCellID);
+#if WITH_ENGINE
 		PendingFields.Remove(DeadCellID);
 		PendingRecords.Remove(DeadCellID);
 		ReliableRecords.Remove(DeadCellID);
@@ -1899,14 +1889,13 @@ void AVersePredictsClientConnection::ApplyPendingClientUpdateTo(FRepContext& Rep
 		ClientForgetMissingRecords(DeadCellID);
 		UnframedFields.Remove(DeadCellID);
 		AppliedFieldSerials.Remove(DeadCellID);
-		ReceivedFieldLayouts.Remove(DeadCellID);
 		IrrelevantRefFields.Remove(DeadCellID);
 		if (bDefinitionsOverStreams && DeadCellID.Kind() == EPredictsKind::Object)
 		{
 			RemovedObjectCells.Add(DeadCellID, FPlatformTime::Seconds());
 		}
-	}
 #endif
+	}
 
 	{
 		TArray<TFunction<void()>> Thunks = ::MoveTemp(Pending.PostReplicationThunks);

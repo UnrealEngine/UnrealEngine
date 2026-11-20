@@ -909,12 +909,6 @@ namespace VersePredictsNet
 		/** Server: the cell kinds PredictsSerializeTopLevelSave writes, one bit per EPredictsKind; kinds left out keep their dirty bits. */
 		uint8 KindMask = 0xFF;
 
-		/** Server: each Class cell carries the class's field layout, for a client whose object fields arrive by wire index. */
-		bool bServerWriteFieldLayouts = false;
-
-		/** Client: where Class cells' field layouts go; null when the server doesn't send them. */
-		TMap<FVersePredictsID, FReceivedFieldLayout>* ClientReceivedFieldLayouts = nullptr;
-
 		/**
 		 * Server: the Object slots whose cell a stream client's definitions payload carries although KindMask leaves Object cells to the
 		 * field stream: objects sent with their header, so the client gets an object's state together with the object.
@@ -949,6 +943,8 @@ namespace VersePredictsNet
 		// client-only data
 		/** The payload being loaded; owned by the client's state. */
 		FPendingClientUpdate* ClientPendingUpdate = {};
+		/** The live layouts used to read state after the payload's definitions commit. */
+		const TMap<FVersePredictsID, FReceivedFieldLayout>* ClientReceivedFieldLayouts = nullptr;
 		FClientObjectRelevancy* ClientObjectRelevancy = {};
 		TMap<FVersePredictsID, TArray<FVersePredictsID>>* ClientFuncIDsByContext = {};
 

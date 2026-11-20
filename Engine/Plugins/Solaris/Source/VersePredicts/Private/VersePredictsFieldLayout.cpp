@@ -34,6 +34,8 @@ namespace VersePredictsNet
 #endif
 
 	static TMap<TObjectKey<UVerseClass>, FClassFieldLayout> GClassFieldLayouts;
+	// Views point to the array's members, which stay in place when serializing a nested struct grows the map.
+	static TMap<TObjectKey<UVerseStruct>, TArray<FStructField>> GStructFieldLayouts;
 
 #if WITH_ENGINE && UE_WITH_IRIS
 	static uint32 GetEnumValuesHash(const UEnum* Enum)
@@ -83,16 +85,13 @@ namespace VersePredictsNet
 			{
 				Hash = HashCombine(Hash, GetPropertyTypeHash(*It, Depth + 1));
 			}
-			// The <predicts> serializer writes a Verse struct's <predicts> members by name, or its native value, not its reflected members.
+			// The <predicts> serializer writes a Verse struct's <predicts> members in layout order, or its native value, not its reflected members.
 			if (const UVerseStruct* VerseStruct = Cast<UVerseStruct>(StructProperty->Struct))
 			{
 				Hash = HashCombine(Hash, VerseStruct->PredictsAsNativeValue() ? 1U : 0U);
-				TArray<FAnsiString> PredictsNames;
-				VerseStruct->PredictsVars.GetKeys(PredictsNames);
-				PredictsNames.Sort();
-				for (const FAnsiString& Name : PredictsNames)
+				for (const FStructField& Field : GetStructFieldLayout(*VerseStruct))
 				{
-					Hash = HashCombine(Hash, FCrc::StrCrc32(*Name));
+					Hash = HashCombine(Hash, FCrc::StrCrc32(*Field.MemberName));
 				}
 			}
 		}
@@ -184,6 +183,26 @@ namespace VersePredictsNet
 		return GClassFieldLayouts.Add(&Class, BuildClassFieldLayout(Class));
 	}
 
+	TConstArrayView<FStructField> GetStructFieldLayout(const UVerseStruct& Struct)
+	{
+		check(IsInGameThread());
+		if (const TArray<FStructField>* Cached = GStructFieldLayouts.Find(&Struct))
+		{
+			return *Cached;
+		}
+
+		TArray<FStructField> Members;
+		Members.Reserve(Struct.PredictsVars.Num());
+		for (const auto& [MemberName, PropertyName] : Struct.PredictsVars)
+		{
+			FProperty* Property = Struct.FindPropertyByName(PropertyName);
+			check(Property);
+			Members.Add({MemberName, Property});
+		}
+		Algo::SortBy(Members, &FStructField::MemberName);
+		return GStructFieldLayouts.Add(&Struct, MoveTemp(Members));
+	}
+
 	const FClassFieldLayout& GetServerWireFieldLayout(const UVerseClass& Class)
 	{
 #if !UE_BUILD_SHIPPING
@@ -254,7 +273,7 @@ namespace VersePredictsNet
 					*GetNameSafe(ClientClass), *Name);
 				Received.FieldNames.AddDefaulted();
 			}
-			else if (!ClientLayout || ClientLayout->FieldTypeHashes[ClientIndex - 1] != TypeHash)
+			else if (ClientLayout->FieldTypeHashes[ClientIndex - 1] != TypeHash)
 			{
 				UE_LOGF(LogVersePredicts, Warning, "%ls.%s: the server's <predicts> var has another type than this client's; its values are dropped",
 					*GetNameSafe(ClientClass), *Name);
@@ -268,18 +287,20 @@ namespace VersePredictsNet
 		return Received;
 	}
 
-	void ResetClassFieldLayouts()
+	void ResetFieldLayouts()
 	{
 		check(IsInGameThread());
 		GClassFieldLayouts.Reset();
+		GStructFieldLayouts.Reset();
 #if !UE_BUILD_SHIPPING
 		GSkewedFieldLayouts.Reset();
 #endif
 	}
 
-	static void RemoveLayoutsOfDeadClasses(TMap<TObjectKey<UVerseClass>, FClassFieldLayout>& Layouts)
+	template<typename TypeType, typename LayoutType>
+	static void RemoveLayoutsOfDeadTypes(TMap<TObjectKey<TypeType>, LayoutType>& Layouts)
 	{
-		for (TMap<TObjectKey<UVerseClass>, FClassFieldLayout>::TIterator It = Layouts.CreateIterator(); It; ++It)
+		for (typename TMap<TObjectKey<TypeType>, LayoutType>::TIterator It = Layouts.CreateIterator(); It; ++It)
 		{
 			if (!It.Key().ResolveObjectPtr())
 			{
@@ -288,12 +309,13 @@ namespace VersePredictsNet
 		}
 	}
 
-	void PruneClassFieldLayouts()
+	void PruneFieldLayouts()
 	{
 		check(IsInGameThread());
-		RemoveLayoutsOfDeadClasses(GClassFieldLayouts);
+		RemoveLayoutsOfDeadTypes(GClassFieldLayouts);
+		RemoveLayoutsOfDeadTypes(GStructFieldLayouts);
 #if !UE_BUILD_SHIPPING
-		RemoveLayoutsOfDeadClasses(GSkewedFieldLayouts);
+		RemoveLayoutsOfDeadTypes(GSkewedFieldLayouts);
 #endif
 	}
 }

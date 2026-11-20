@@ -4,10 +4,13 @@
 
 #include "Async/UniqueLock.h"
 #include "Compression/lz4.h"
+#include "Containers/Map.h"
 #include "HAL/LowLevelMemStats.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/MemoryWriter.h"
 #include "VersePredictsContext.h"
+#include "VersePredictsUtils.h"
 
 DECLARE_LLM_MEMORY_STAT(TEXT("VersePredicts"), STAT_VersePredictsLLM, STATGROUP_LLMFULL);
 DECLARE_LLM_MEMORY_STAT(TEXT("VersePredictsFieldCompression"), STAT_VersePredictsFieldCompressionLLM, STATGROUP_LLMFULL);
@@ -33,6 +36,26 @@ namespace VersePredictsNet
 		/** A record tried compressed on its own is tried only when it needs at most this ratio to fit: past it, the trial costs more than it can win. */
 		constexpr int32 MaxAloneRatio = 8;
 		constexpr int32 Acceleration = 1;
+		constexpr int32 FieldEntryHeaderBytes = sizeof(uint16) + sizeof(uint32);
+		constexpr int32 MaxFieldLayoutBytes = 2 * MaxFieldPacketRecordBytes;
+
+		constexpr uint32 LiteralTag = 0;
+
+		constexpr int32 FieldHeaderBytesForTag(uint32 Tag)
+		{
+			return Tag == LiteralTag ? 0 : FieldEntryHeaderBytes;
+		}
+
+		/** A field's tag is its wire index plus one; the tag and width rebuild its entry header. */
+		struct FColumnGroup
+		{
+			uint32 Tag;
+			int32 Width;
+			int32 Count = 0;
+			int32 ValueOffset = 0;
+			int32 NextValueOffset = 0;
+			bool bShuffled = false;
+		};
 
 		static_assert(LZ4_COMPRESSBOUND(MaxFieldPacketRecordBytes) < (1 << (7 * MaxVarIntBytes)));
 
@@ -102,6 +125,81 @@ namespace VersePredictsNet
 			}
 			return RawBytes;
 		}
+
+		int32 DecodeFieldColumns(TConstArrayView<uint8> Block, TArrayView<uint8> Layout, uint8* Values, uint8* Records)
+		{
+			const int32 Decoded = LZ4_decompress_safe(reinterpret_cast<const char*>(Block.GetData()), reinterpret_cast<char*>(Layout.GetData()), Block.Num(), Layout.Num());
+			int32 Offset = 0;
+			uint32 NumGroups = 0;
+			if (Decoded != Layout.Num() || !ReadVarInt(Layout, Offset, NumGroups) || NumGroups == 0 || NumGroups > static_cast<uint32>(Decoded - Offset) / 3)
+			{
+				return 0;
+			}
+
+			TArray<FColumnGroup, TInlineAllocator<32>> Groups;
+			int32 RowBytes = 0;
+			int32 ValueBytes = 0;
+			int32 NumFragments = 0;
+			for (uint32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
+			{
+				uint32 Tag = 0;
+				uint32 Width = 0;
+				uint32 Count = 0;
+				if (!ReadVarInt(Layout, Offset, Tag) || Tag > uint32{MAX_uint16} + 1 || !ReadVarInt(Layout, Offset, Width)
+					|| !ReadVarInt(Layout, Offset, Count) || Count == 0)
+				{
+					return 0;
+				}
+				const uint32 RowWidth = Width + FieldHeaderBytesForTag(Tag);
+				if (RowWidth == 0 || Count > static_cast<uint32>(MaxFieldPacketRecordBytes - RowBytes) / RowWidth)
+				{
+					return 0;
+				}
+				const bool bShuffled = Count > 1 && Width > 1;
+				Groups.Add({Tag, static_cast<int32>(Width), static_cast<int32>(Count), ValueBytes, ValueBytes, bShuffled});
+				RowBytes += static_cast<int32>(Count * RowWidth);
+				ValueBytes += static_cast<int32>(Count * Width);
+				NumFragments += static_cast<int32>(Count);
+			}
+			const int32 PlaneStart = Decoded - ValueBytes;
+			if (NumFragments > PlaneStart - Offset)
+			{
+				return 0;
+			}
+			for (const FColumnGroup& Group : Groups)
+			{
+				if (Group.bShuffled)
+				{
+					PredictsByteUnshuffle(Layout.GetData() + PlaneStart + Group.ValueOffset, Values + Group.ValueOffset, Group.Count, Group.Width);
+				}
+			}
+
+			const TConstArrayView<uint8> Order = Layout.Left(PlaneStart);
+			uint8* Dest = Records;
+			for (int32 Fragment = 0; Fragment < NumFragments; ++Fragment)
+			{
+				uint32 GroupIndex = 0;
+				if (!ReadVarInt(Order, Offset, GroupIndex) || GroupIndex >= NumGroups || Groups[GroupIndex].Count == 0)
+				{
+					return 0;
+				}
+				FColumnGroup& Group = Groups[GroupIndex];
+				--Group.Count;
+				if (Group.Tag != LiteralTag)
+				{
+					const uint16 Index = static_cast<uint16>(Group.Tag - 1);
+					const uint32 Width = static_cast<uint32>(Group.Width);
+					FMemory::Memcpy(Dest, &Index, sizeof(Index));
+					FMemory::Memcpy(Dest + sizeof(Index), &Width, sizeof(Width));
+					Dest += FieldEntryHeaderBytes;
+				}
+				const uint8* ValueSource = Group.bShuffled ? Values + Group.NextValueOffset : Layout.GetData() + PlaneStart + Group.NextValueOffset;
+				FMemory::Memcpy(Dest, ValueSource, Group.Width);
+				Dest += Group.Width;
+				Group.NextValueOffset += Group.Width;
+			}
+			return Offset == PlaneStart ? RowBytes : 0;
+		}
 	}
 
 	/** One writer's buffers. The compression ones, LZ4 state included, are allocated by the first compressed packet. */
@@ -127,10 +225,62 @@ namespace VersePredictsNet
 		TUniquePtr<LZ4_stream_t> Stream;
 		/** The records in the packet so far, contiguous and never reallocated: LZ4 matches against them where they are. */
 		TArray<uint8> Raw;
+		TArray<FieldCompressionPrivate::FColumnGroup> Groups;
+		TArray<uint16> FragmentGroups;
+		TMap<uint64, uint16> GroupByShape;
+		TArray<uint16> LatestGroup;
+		TArray<uint8> GroupedValues;
+		TArray<uint8> Columns;
 		TArray<uint8> Record;
 		/** At least the largest packet budget seen: a block that doesn't fit the packet is refused anyway. */
 		TArray<uint8> Block;
 		FRecordWriter RecordWriter{Record};
+		bool bHasRepeatedValueGroup = false;
+
+		void AddFragment(uint32 Tag, int32 Width, bool bValueGroup)
+		{
+			const int32 Slot = Tag == FieldCompressionPrivate::LiteralTag ? Width * 2 + 1 : static_cast<int32>(Tag) * 2;
+			if (!LatestGroup.IsValidIndex(Slot))
+			{
+				LatestGroup.SetNumZeroed(Slot + 1);
+			}
+			// The index can be from a previous packet. Checking both parts of the key saves clearing the table on every send.
+			uint16& GroupIndex = LatestGroup[Slot];
+			if (!Groups.IsValidIndex(GroupIndex) || Groups[GroupIndex].Tag != Tag || Groups[GroupIndex].Width != Width)
+			{
+				const uint64 Shape = (static_cast<uint64>(Tag) << 32) | static_cast<uint32>(Width);
+				GroupIndex = GroupByShape.FindOrAdd(Shape, static_cast<uint16>(Groups.Num()));
+				if (GroupIndex == Groups.Num())
+				{
+					Groups.Add({Tag, Width});
+				}
+			}
+			FragmentGroups.Add(GroupIndex);
+			const int32 GroupCount = ++Groups[GroupIndex].Count;
+			bHasRepeatedValueGroup |= bValueGroup && GroupCount > 1;
+		}
+
+		void AddRecordFragments(int32 HeaderBytes, TConstArrayView<FFieldRecordEntry> Fields)
+		{
+			using FieldCompressionPrivate::LiteralTag;
+
+			LLM_SCOPE_BYTAG(VersePredictsFieldCompression);
+			if (HeaderBytes == 0)
+			{
+				AddFragment(LiteralTag, Record.Num(), /*bValueGroup*/ true);
+				return;
+			}
+
+			// Cell IDs line up even when only some records carry a frame or a resend sequence.
+			constexpr int32 CellIDBytes = sizeof(uint64);
+			check(HeaderBytes > CellIDBytes);
+			AddFragment(LiteralTag, CellIDBytes, /*bValueGroup*/ false);
+			AddFragment(LiteralTag, HeaderBytes - CellIDBytes, /*bValueGroup*/ false);
+			for (const FFieldRecordEntry& Field : Fields)
+			{
+				AddFragment(static_cast<uint32>(Field.Key) + 1, Field.Value.Num(), /*bValueGroup*/ true);
+			}
+		}
 
 		void PrepareToCompress(int32 MaxBytes)
 		{
@@ -205,12 +355,13 @@ namespace VersePredictsNet
 		FreeScratches.Add(&Scratch);
 	}
 
-	FFieldPacketWriter::FFieldPacketWriter(FFieldPacketWriterBuffers& InBuffers, TArray<uint8>& InOutBytes, int32 InMaxBytes, bool bInCompress)
+	FFieldPacketWriter::FFieldPacketWriter(FFieldPacketWriterBuffers& InBuffers, TArray<uint8>& InOutBytes, int32 InMaxBytes, bool bInCompress, bool bInAllowColumns)
 		: Buffers(InBuffers)
 		, Bytes(InOutBytes)
 		, Scratch(InBuffers.Acquire())
 		, MaxBytes(InMaxBytes)
 		, bCompress(bInCompress)
+		, bAllowColumns(bInAllowColumns)
 	{
 	}
 
@@ -244,6 +395,13 @@ namespace VersePredictsNet
 			Scratch.PrepareToCompress(MaxBytes);
 			LZ4_resetStream_fast(Scratch.Stream.Get());
 			Scratch.Raw.Reset();
+			if (bAllowColumns)
+			{
+				Scratch.Groups.Reset();
+				Scratch.GroupByShape.Reset();
+				Scratch.FragmentGroups.Reset();
+				Scratch.bHasRepeatedValueGroup = false;
+			}
 			PendingStart = 0;
 			bAloneFailed = false;
 		}
@@ -305,7 +463,7 @@ namespace VersePredictsNet
 		return Scratch.RecordWriter;
 	}
 
-	bool FFieldPacketWriter::TryCommitRecord()
+	bool FFieldPacketWriter::TryCommitRecord(int32 HeaderBytes, TConstArrayView<FFieldRecordEntry> Fields)
 	{
 		using namespace FieldCompressionPrivate;
 
@@ -330,16 +488,28 @@ namespace VersePredictsNet
 		{
 			return false;
 		}
-		if (!FitsCompressed(Scratch.Raw.Num() - PendingStart + RecordBytes))
+		if (FitsCompressed(Scratch.Raw.Num() - PendingStart + RecordBytes))
+		{
+			Scratch.Raw.Append(Scratch.Record);
+		}
+		else
 		{
 			FlushPending();
-			if (!FitsCompressed(RecordBytes))
+			if (FitsCompressed(RecordBytes))
 			{
-				return TryCommitAlone(RecordBytes);
+				Scratch.Raw.Append(Scratch.Record);
+			}
+			else if (!TryCommitAlone(RecordBytes))
+			{
+				return false;
 			}
 		}
-		Scratch.Raw.Append(Scratch.Record);
+
 		++NumRecords;
+		if (bAllowColumns)
+		{
+			Scratch.AddRecordFragments(HeaderBytes, Fields);
+		}
 		return true;
 	}
 
@@ -355,6 +525,10 @@ namespace VersePredictsNet
 		{
 			FlushPending();
 			FieldCompressionPrivate::WriteVarInt(Bytes, 0);
+			if (bAllowColumns && NumRecords > 1 && Scratch.bHasRepeatedValueGroup)
+			{
+				TryWriteFieldColumns();
+			}
 		}
 		else
 		{
@@ -404,7 +578,6 @@ namespace VersePredictsNet
 		if (CompressedBytes > 0 && Bytes.Num() + FieldCompressionPrivate::VarIntBytes(CompressedBytes) + CompressedBytes <= MaxBytes - FieldCompressionPrivate::EndOfBlocksBytes)
 		{
 			AppendBlock(CompressedBytes);
-			++NumRecords;
 			return true;
 		}
 
@@ -422,17 +595,111 @@ namespace VersePredictsNet
 		PendingStart = Scratch.Raw.Num();
 	}
 
+	void FFieldPacketWriter::TryWriteFieldColumns()
+	{
+		using namespace FieldCompressionPrivate;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FFieldPacketWriter::TryWriteFieldColumns);
+		LLM_SCOPE_BYTAG(VersePredictsFieldCompression);
+		Scratch.Columns.Reset();
+		WriteVarInt(Scratch.Columns, Scratch.Groups.Num());
+		int32 ValueBytes = 0;
+		int32 ShuffledBytes = 0;
+		int32 RowBytes = 0;
+		for (FColumnGroup& Group : Scratch.Groups)
+		{
+			WriteVarInt(Scratch.Columns, Group.Tag);
+			WriteVarInt(Scratch.Columns, Group.Width);
+			WriteVarInt(Scratch.Columns, Group.Count);
+			const int32 GroupBytes = Group.Count * Group.Width;
+			Group.ValueOffset = ValueBytes;
+			ValueBytes += GroupBytes;
+			RowBytes += Group.Count * (Group.Width + FieldHeaderBytesForTag(Group.Tag));
+			Group.bShuffled = Group.Count > 1 && Group.Width > 1;
+			if (Group.bShuffled)
+			{
+				Group.NextValueOffset = ShuffledBytes;
+				ShuffledBytes += GroupBytes;
+			}
+			else
+			{
+				Group.NextValueOffset = Group.ValueOffset;
+			}
+		}
+		check(RowBytes == Scratch.Raw.Num());
+
+		int32 OrderBytes = 0;
+		for (const uint16 GroupIndex : Scratch.FragmentGroups)
+		{
+			OrderBytes += VarIntBytes(GroupIndex);
+		}
+		const int32 PlaneStart = Scratch.Columns.Num() + OrderBytes;
+		const int32 LayoutBytes = PlaneStart + ValueBytes;
+		constexpr int32 HeaderBytes = sizeof(uint8) + CompressedSectionHeaderBytes;
+		const int32 BlockBudget = Bytes.Num() - HeaderBytes - VarIntBytes(LayoutBytes) - 1;
+		if (BlockBudget <= 0 || LayoutBytes > MaxFieldLayoutBytes)
+		{
+			return;
+		}
+
+		Scratch.Columns.Reserve(LayoutBytes);
+		Scratch.Columns.SetNumUninitialized(LayoutBytes, EAllowShrinking::No);
+		Scratch.Columns.SetNum(PlaneStart - OrderBytes, EAllowShrinking::No);
+		Scratch.GroupedValues.SetNumUninitialized(ShuffledBytes, EAllowShrinking::No);
+
+		uint8* const Planes = Scratch.Columns.GetData() + PlaneStart;
+		int32 SourceOffset = 0;
+		int32 ShuffledOffset = 0;
+		for (const uint16 GroupIndex : Scratch.FragmentGroups)
+		{
+			WriteVarInt(Scratch.Columns, GroupIndex);
+			FColumnGroup& Group = Scratch.Groups[GroupIndex];
+			SourceOffset += FieldHeaderBytesForTag(Group.Tag);
+			uint8* const Dest = Group.bShuffled
+				? Scratch.GroupedValues.GetData() + Group.NextValueOffset
+				: Planes + Group.NextValueOffset;
+			FMemory::Memcpy(Dest, Scratch.Raw.GetData() + SourceOffset, Group.Width);
+			Group.NextValueOffset += Group.Width;
+			SourceOffset += Group.Width;
+		}
+		check(Scratch.Columns.Num() == PlaneStart);
+		Scratch.Columns.SetNumUninitialized(LayoutBytes, EAllowShrinking::No);
+
+		for (const FColumnGroup& Group : Scratch.Groups)
+		{
+			if (Group.bShuffled)
+			{
+				PredictsByteShuffle(Scratch.GroupedValues.GetData() + ShuffledOffset, Planes + Group.ValueOffset, Group.Count, Group.Width);
+				ShuffledOffset += Group.Count * Group.Width;
+			}
+		}
+		check(ShuffledOffset == ShuffledBytes);
+
+		const int32 BlockBytes = LZ4_compress_fast_extState(Scratch.Stream.Get(), reinterpret_cast<const char*>(Scratch.Columns.GetData()),
+			reinterpret_cast<char*>(Scratch.Block.GetData()), LayoutBytes, BlockBudget, Acceleration);
+		if (BlockBytes <= 0)
+		{
+			return;
+		}
+
+		Bytes.SetNum(HeaderBytes, EAllowShrinking::No);
+		Bytes[0] = static_cast<uint8>(EFieldPacketFormat::LZ4FieldColumns);
+		WriteVarInt(Bytes, LayoutBytes);
+		Bytes.Append(Scratch.Block.GetData(), BlockBytes);
+	}
+
 	bool DecodeFieldPacket(TConstArrayView<uint8> Packet, TArray<uint8>& DecodeBuffer, TFunctionRef<void(int32 NodeID, TConstArrayView<uint8> Section)> OnSection)
 	{
 		using namespace FieldCompressionPrivate;
 
-		if (Packet.IsEmpty() || Packet[0] >= static_cast<uint8>(EFieldPacketFormat::Count))
+		if (Packet.IsEmpty())
 		{
 			return false;
 		}
 
+		const EFieldPacketFormat Format = static_cast<EFieldPacketFormat>(Packet[0]);
 		int32 Offset = 1;
-		if (Packet[0] == static_cast<uint8>(EFieldPacketFormat::Raw))
+		if (Format == EFieldPacketFormat::Raw)
 		{
 			for (;;)
 			{
@@ -455,6 +722,12 @@ namespace VersePredictsNet
 			}
 		}
 
+		const bool bFieldColumns = Format == EFieldPacketFormat::LZ4FieldColumns;
+		if (Format != EFieldPacketFormat::LZ4 && !bFieldColumns)
+		{
+			return false;
+		}
+
 		int32 NodeID = FVersePredictsNode::InvalidID;
 		uint64 ServerFrame = 0;
 		if (!ReadPod(Packet, Offset, NodeID) || !ReadPod(Packet, Offset, ServerFrame) || NodeID == FVersePredictsNode::InvalidID)
@@ -463,37 +736,57 @@ namespace VersePredictsNet
 		}
 
 		constexpr int32 MaxSectionBytes = sizeof(uint64) + MaxFieldPacketRecordBytes + sizeof(uint64);
-		if (DecodeBuffer.Num() < MaxSectionBytes)
+		uint32 LayoutBytes = 0;
+		if (bFieldColumns && (!ReadVarInt(Packet, Offset, LayoutBytes) || LayoutBytes == 0 || LayoutBytes > MaxFieldLayoutBytes || Offset >= Packet.Num()))
+		{
+			return false;
+		}
+		const int32 ColumnScratchBytes = static_cast<int32>(LayoutBytes) + FMath::Min(static_cast<int32>(LayoutBytes), MaxFieldPacketRecordBytes);
+		const int32 BufferBytes = MaxSectionBytes + ColumnScratchBytes;
+		if (DecodeBuffer.Num() < BufferBytes)
 		{
 			LLM_SCOPE_BYTAG(VersePredictsFieldCompression);
-			DecodeBuffer.SetNumUninitialized(MaxSectionBytes);
+			DecodeBuffer.SetNumUninitialized(BufferBytes);
 		}
 		FMemory::Memcpy(DecodeBuffer.GetData(), &ServerFrame, sizeof(uint64));
 		char* const Records = reinterpret_cast<char*>(DecodeBuffer.GetData() + sizeof(uint64));
 		int32 RecordBytes = 0;
-		LZ4_streamDecode_t DecodeStream;
-		LZ4_setStreamDecode(&DecodeStream, nullptr, 0);
-		for (;;)
+		if (bFieldColumns)
 		{
-			uint32 BlockBytes = 0;
-			if (!ReadVarInt(Packet, Offset, BlockBytes) || BlockBytes > static_cast<uint32>(Packet.Num() - Offset))
-			{
-				return false;
-			}
-			if (BlockBytes == 0)
-			{
-				break;
-			}
-			const int32 Decoded = LZ4_decompress_safe_continue(&DecodeStream, reinterpret_cast<const char*>(Packet.GetData() + Offset), Records + RecordBytes,
-				static_cast<int32>(BlockBytes), MaxFieldPacketRecordBytes - RecordBytes);
-			if (Decoded <= 0)
-			{
-				return false;
-			}
-			RecordBytes += Decoded;
-			Offset += static_cast<int32>(BlockBytes);
+			TArrayView<uint8> Layout = MakeArrayView(DecodeBuffer.GetData() + MaxSectionBytes, static_cast<int32>(LayoutBytes));
+			RecordBytes = DecodeFieldColumns(Packet.RightChop(Offset), Layout, Layout.GetData() + Layout.Num(), reinterpret_cast<uint8*>(Records));
 		}
-		if (RecordBytes == 0 || Offset != Packet.Num())
+		else
+		{
+			LZ4_streamDecode_t DecodeStream;
+			LZ4_setStreamDecode(&DecodeStream, nullptr, 0);
+			for (;;)
+			{
+				uint32 BlockBytes = 0;
+				if (!ReadVarInt(Packet, Offset, BlockBytes) || BlockBytes > static_cast<uint32>(Packet.Num() - Offset))
+				{
+					return false;
+				}
+				if (BlockBytes == 0)
+				{
+					break;
+				}
+				const int32 Decoded = LZ4_decompress_safe_continue(&DecodeStream, reinterpret_cast<const char*>(Packet.GetData() + Offset), Records + RecordBytes,
+					static_cast<int32>(BlockBytes), MaxFieldPacketRecordBytes - RecordBytes);
+				if (Decoded <= 0)
+				{
+					return false;
+				}
+				RecordBytes += Decoded;
+				Offset += static_cast<int32>(BlockBytes);
+			}
+			if (Offset != Packet.Num())
+			{
+				return false;
+			}
+		}
+
+		if (RecordBytes == 0)
 		{
 			return false;
 		}

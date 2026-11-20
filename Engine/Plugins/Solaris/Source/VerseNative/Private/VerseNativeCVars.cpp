@@ -76,6 +76,11 @@ FAutoConsoleVariableRef CVarPredictsFieldLaneCompress(
 	TEXT("Server: LZ4-compress <predicts> field packets and the field records sent on the definitions stream. A compressed packet carries more records in the same bytes. ")
 	TEXT("A client reads either form, so only the server's value matters."));
 
+TAutoConsoleVariable<bool> CVarPredictsFieldLaneColumns(
+	TEXT("Verse.Predicts.FieldLane.Columns"),
+	true,
+	TEXT("Server: 1 (default) tries field columns on LZ4 field packets and sends them only when smaller than rows. 0 leaves LZ4 field packets in rows."));
+
 bool GPredictsFieldLaneCoalesceFrames = false;
 FAutoConsoleVariableRef CVarPredictsFieldLaneCoalesceFrames(
 	TEXT("Verse.Predicts.FieldLane.CoalesceFrames"),

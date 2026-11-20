@@ -6,6 +6,10 @@
 
 #define UE_API VERSEPREDICTS_API
 
+/** Transpose Count elements of ElementSize bytes into ElementSize consecutive byte planes, or back. Source and Dest must not overlap. */
+UE_API void PredictsByteShuffle(const uint8* Source, uint8* Dest, SIZE_T Count, SIZE_T ElementSize);
+UE_API void PredictsByteUnshuffle(const uint8* Source, uint8* Dest, SIZE_T Count, SIZE_T ElementSize);
+
 class FPredictedBool
 {
 public:

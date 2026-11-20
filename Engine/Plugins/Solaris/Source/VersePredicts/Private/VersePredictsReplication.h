@@ -9,10 +9,10 @@
 #include "VersePredictsNetTypes.h"
 #include "VersePredictsSeqRanges.h"
 #include "VersePredictsFieldCompression.h"
+#include "VersePredictsFieldLayout.h"
 
 #if WITH_ENGINE
 #include "Net/DataReplication.h"
-#include "VersePredictsFieldLayout.h"
 #else
 #include "VersePredictsTesting.h"
 #endif
@@ -339,14 +339,11 @@ private:
 	/** With Verse.Predicts.FieldLane.CoalesceFrames on: stamps the changes the pass harvested, so the network circuit breaker sees how long they wait. */
 	void ServerStampCoalescedFieldChanges(FFieldLane& Lane, double NowSeconds);
 
-	/** One field of a record: its wire index and encoded value, or the slice of it this part carries. */
-	using FFieldRecordEntry = TPair<uint16, TConstArrayView<uint8>>;
-
 	/**
 	 * Writes one record of ObjectCellID's Entries under GivenSerial, or a new serial of Lane when it is 0, and returns the serial written.
 	 * ServerFrame and PartIndex are written only with EFieldRecordFlags::OwnServerFrame.
 	 */
-	uint32 ServerWriteFieldRecord(FFieldLane& Lane, FVersePredictsID ObjectCellID, uint32 Seq, VersePredictsNet::EFieldRecordFlags Flags, uint64 ServerFrame, uint8 PartIndex, TConstArrayView<FFieldRecordEntry> Entries, FArchive& Writer, uint32 GivenSerial = 0, uint32 SupersededSeq = 0);
+	uint32 ServerWriteFieldRecord(FFieldLane& Lane, FVersePredictsID ObjectCellID, uint32 Seq, VersePredictsNet::EFieldRecordFlags Flags, uint64 ServerFrame, uint8 PartIndex, TConstArrayView<VersePredictsNet::FFieldRecordEntry> Entries, FArchive& Writer, uint32 GivenSerial = 0, uint32 SupersededSeq = 0);
 
 	/**
 	 * Writes the field-lane section of a stream client's definitions payload and fills OutObjectsWithHeader: every object whose header the
@@ -566,6 +563,9 @@ private:
 	TIndirectArray<TArray<uint8>> QueuedCompressedPayloads;
 	bool bRetryScheduled{false};
 
+	/** Client: the server's field layout of each class, per Class cell. */
+	TMap<FVersePredictsID, VersePredictsNet::FReceivedFieldLayout> ReceivedFieldLayouts;
+
 	// reads one chunk from the archive into the given pending buffer and sets `bOutIsComplete` when the last chunk
 	// has been received (data is ready to decompress). returns `false` if the chunk doesn't continue the pending one
 	// or doesn't fit in the packet; the pending buffer is then left as it was.
@@ -689,8 +689,6 @@ private:
 	double NextRemovedObjectCellsPruneSeconds{0.0};
 	void ClientPruneRemovedObjectCells(double NowSeconds);
 
-	/** Client: the server's field layout of each class, per Class cell; filled when definitions come over the data stream. */
-	TMap<FVersePredictsID, VersePredictsNet::FReceivedFieldLayout> ReceivedFieldLayouts;
 	bool bDefinitionsOverStreams{false};
 
 	/** Applies the fields of one object that resolve now and removes them from Fields. */
