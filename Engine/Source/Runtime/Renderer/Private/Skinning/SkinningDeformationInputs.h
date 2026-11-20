@@ -197,7 +197,7 @@ private:
 	void ReleaseRange(FMorphDeltaRange& Range);
 	void ReleasePrimitive(TUniquePtr<FPrimitive>& Primitive);
 
-	UE::SkinningCache::FTypedStorage Storage;
+	UE::SkinningCache::FStorage Storage;
 	UE::SkinningCache::FReleaseList DeferredReleases;
 	TArray<TUniquePtr<FPrimitive>> Primitives;
 	FRHIBuffer* ViewBuffer = nullptr;

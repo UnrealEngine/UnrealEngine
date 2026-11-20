@@ -77,17 +77,6 @@ namespace UE::SkinningCache
 		virtual void FreeBlock(const FBlock& Block) = 0;
 	};
 
-	/** Typed 32-bit words, for storage read through typed views. */
-	struct FTypedWordBufferTraits
-	{
-		static FRDGBufferDesc CreateDesc(uint32 BytesPerElement, uint32 NumElements)
-		{
-			return FRDGBufferDesc::CreateBufferDesc(BytesPerElement, NumElements);
-		}
-
-		static constexpr uint32 OverrideBytesPerElement = 0;
-	};
-
 	/** 32-bit words read through raw and typed views: byte address usage without the structured flag, which forbids typed views. */
 	struct FRawWordBufferTraits
 	{
@@ -254,7 +243,6 @@ namespace UE::SkinningCache
 	};
 
 	using FStorage = TStorage<FRawWordBufferTraits>;
-	using FTypedStorage = TStorage<FTypedWordBufferTraits>;
 
 	/**
 	 * A buffer of Desc's kind, sized and filled from Elements when the graph executes, so Elements may still be written by setup tasks until then.

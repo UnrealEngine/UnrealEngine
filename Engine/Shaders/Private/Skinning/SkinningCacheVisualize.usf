@@ -8,7 +8,7 @@
 // (GPU scene instance, entry byte offset or ~0u for the reference pose, FColor of the entry state and flags, morph delta offset)
 StructuredBuffer<uint4> Instances;
 Buffer<float> ReferencePositions;
-Buffer<float> MorphDeltas;
+ByteAddressBuffer DeformationInputs;
 Buffer<float4> ClothMapping;
 float3 MorphColor;
 float3 ClothColor;
@@ -33,7 +33,7 @@ bool HasMorphDelta(uint MorphDeltaOffset, uint VertexId)
 	}
 
 	const uint Index = MorphDeltaOffset + VertexId * SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS;
-	const float3 PositionDelta = float3(MorphDeltas[Index + 0], MorphDeltas[Index + 1], MorphDeltas[Index + 2]);
+	const float3 PositionDelta = asfloat(DeformationInputs.Load3(Index * 4));
 	return any(PositionDelta != 0.0f);
 }
 

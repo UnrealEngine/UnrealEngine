@@ -64,7 +64,7 @@ class FSkinningCacheVisualizeVS : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, Instances)
 		SHADER_PARAMETER_SRV(Buffer<float>, ReferencePositions)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, MorphDeltas)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, DeformationInputs)
 		SHADER_PARAMETER_SRV(Buffer<float4>, ClothMapping)
 		SHADER_PARAMETER(FVector3f, MorphColor)
 		SHADER_PARAMETER(FVector3f, ClothColor)
@@ -331,10 +331,10 @@ void UE::SkinningCache::AddVisualizationPass(
 		FRDGBufferRef DeformationInputBuffer = DeformationInputs ? DeformationInputs->RegisterStorage(GraphBuilder) : nullptr;
 		if (!DeformationInputBuffer)
 		{
-			DeformationInputBuffer = GSystemTextures.GetDefaultBuffer(GraphBuilder, sizeof(float));
+			DeformationInputBuffer = GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, sizeof(uint32));
 		}
 
-		PassParameters->VSParameters.MorphDeltas = GraphBuilder.CreateSRV(DeformationInputBuffer, PF_R32_FLOAT);
+		PassParameters->VSParameters.DeformationInputs = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(DeformationInputBuffer));
 		PassParameters->VSParameters.MorphColor = FVector3f(VisualizeMorphColor.ReinterpretAsLinear());
 		PassParameters->VSParameters.ClothColor = FVector3f(VisualizeClothColor.ReinterpretAsLinear());
 		PassParameters->VSParameters.RecomputeColor = FVector3f(VisualizeRecomputeColor.ReinterpretAsLinear());

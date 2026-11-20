@@ -315,7 +315,6 @@ namespace UE::SkinningCache
 	}
 
 	template class TStorage<FRawWordBufferTraits>;
-	template class TStorage<FTypedWordBufferTraits>;
 
 	void FSlotEntries::ReleaseEntry(FEntry& Entry, IBlockSource& Source, FReleaseList& OutReleases)
 	{

@@ -13,6 +13,17 @@ uint FirstSlotWrite;
 uint NumPoseBytes;
 uint bHasHighPrecisionTangents;
 
+/** A source tangent, signed: OpenGL has no SNORM buffer formats, so its tangent views read UNORM (as the legacy skin cache's TangentBias_SkinCache). */
+float4 LoadSourceTangent(uint Index)
+{
+	const float4 Tangent = SourceTangents[Index];
+#if OPENGL_PROFILE
+	return (bHasHighPrecisionTangents != 0u) ? ConvertTangentUnormToSnorm16(Tangent) : ConvertTangentUnormToSnorm8(Tangent);
+#else
+	return Tangent;
+#endif
+}
+
 float3 SafeNormalizeTangent(float3 Tangent)
 {
 	return Tangent * rsqrt(max(dot(Tangent, Tangent), 1e-12f));

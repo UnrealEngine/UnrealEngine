@@ -8,7 +8,9 @@
 #include "Misc/AutomationTest.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "RHIGlobals.h"
 #include "SkeletalRenderPublic.h"
+#include "SkinningCacheDefinitions.h"
 #include "SkinningCacheEligibility.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheInstancedRenderDataTest,
@@ -21,6 +23,7 @@ bool FSkinningCacheInstancedRenderDataTest::RunTest(const FString& Parameters)
 
 	// Fits every case below, independent of the running RHI.
 	constexpr uint32 MaxDispatchThreadGroups = 65535;
+	TGuardValue<TRHIGlobal<int32>, int32> MaxComputeStorageBuffers(GRHIGlobals.MaxComputeStorageBuffers, SKINNING_CACHE_CLOTH_SKIN_NUM_STORAGE_BUFFERS);
 
 	struct FTestCase
 	{
@@ -251,6 +254,54 @@ bool FSkinningCacheRenderDataWithoutVerticesTest::RunTest(const FString& Paramet
 	EmptyLODs.LODRenderData.Add(new FSkeletalMeshLODRenderData());
 	EmptyLODs.LODRenderData.Add(new FSkeletalMeshLODRenderData());
 	TestFalse(TEXT("Render data whose LODs have no vertices"), CanServeRenderData(EmptyLODs, 65535));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheDeviceStorageBuffersTest,
+	"System.Renderer.SkinningCache.Eligibility.DeviceStorageBuffers",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningCacheDeviceStorageBuffersTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SkinningCache;
+
+	const TArray<FVector3f> Positions = { FVector3f::ZeroVector };
+	const bool bNeedsCPUAccess = false;
+
+	FSkeletalMeshRenderData SkinnedRenderData;
+	FSkeletalMeshLODRenderData* SkinnedLODData = new FSkeletalMeshLODRenderData();
+	SkinnedLODData->StaticVertexBuffers.PositionVertexBuffer.Init(Positions, bNeedsCPUAccess);
+	SkinnedRenderData.LODRenderData.Add(SkinnedLODData);
+
+	FSkeletalMeshRenderData ClothRenderData;
+	FSkeletalMeshLODRenderData* ClothLODData = new FSkeletalMeshLODRenderData();
+	ClothLODData->StaticVertexBuffers.PositionVertexBuffer.Init(Positions, bNeedsCPUAccess);
+	ClothLODData->RenderSections.AddDefaulted_GetRef().ClothMappingDataLODs.AddDefaulted_GetRef().AddDefaulted();
+	ClothRenderData.LODRenderData.Add(ClothLODData);
+
+	struct FTestCase
+	{
+		const TCHAR* Description;
+		int32 MaxComputeStorageBuffers;
+		bool bExpectedSkinned;
+		bool bExpectedCloth;
+	};
+
+	const FTestCase TestCases[] =
+	{
+		{ TEXT("Fewer storage buffers than the skin pass binds"), SKINNING_CACHE_SKIN_NUM_STORAGE_BUFFERS - 1, false, false },
+		{ TEXT("The skin pass's storage buffers"), SKINNING_CACHE_SKIN_NUM_STORAGE_BUFFERS, true, false },
+		{ TEXT("The cloth skin pass's storage buffers"), SKINNING_CACHE_CLOTH_SKIN_NUM_STORAGE_BUFFERS, true, true },
+	};
+
+	for (const FTestCase& TestCase : TestCases)
+	{
+		TGuardValue<TRHIGlobal<int32>, int32> MaxComputeStorageBuffers(GRHIGlobals.MaxComputeStorageBuffers, TestCase.MaxComputeStorageBuffers);
+
+		TestEqual(FString::Printf(TEXT("%s: mesh without cloth"), TestCase.Description), CanServeRenderData(SkinnedRenderData, 65535), TestCase.bExpectedSkinned);
+		TestEqual(FString::Printf(TEXT("%s: mesh with cloth"), TestCase.Description), CanServeRenderData(ClothRenderData, 65535), TestCase.bExpectedCloth);
+	}
 
 	return true;
 }

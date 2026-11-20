@@ -290,8 +290,8 @@ public:
 	SHADER_USE_PARAMETER_STRUCT(FScatterUploadsCS, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float>, Destination)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, Uploads)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, Destination)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, Uploads)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUploadScatterHeader>, Scatters)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ScatterGroups)
 		SHADER_PARAMETER(uint32, NumScatterGroups)
@@ -314,7 +314,7 @@ public:
 	SHADER_USE_PARAMETER_STRUCT(FClearMorphDeltasCS, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, MorphDeltas)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, MorphDeltas)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FMorphRangeHeader>, Ranges)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, RangeGroups)
 		SHADER_PARAMETER(uint32, NumRangeGroups)
@@ -349,7 +349,7 @@ public:
 	SHADER_USE_PARAMETER_STRUCT(FAccumulateMorphDeltasCS, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_UAV(RWBuffer<uint>, MorphDeltas)
+		SHADER_PARAMETER_UAV(RWByteAddressBuffer, MorphDeltas)
 		SHADER_PARAMETER_SRV(StructuredBuffer<FMorphRangeHeader>, Ranges)
 		SHADER_PARAMETER_SRV(StructuredBuffer<FMorphAccumulateHeader>, Accumulates)
 		SHADER_PARAMETER_SRV(Buffer<uint>, AccumulateGroups)
@@ -373,24 +373,31 @@ public:
 IMPLEMENT_GLOBAL_SHADER(FAccumulateMorphDeltasCS, "/Engine/Private/Skinning/SkinningMorphDeltas.usf", "AccumulateMorphDeltasCS", SF_Compute);
 
 BEGIN_SHADER_PARAMETER_STRUCT(FAccumulateMorphDeltasPassParameters, )
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, MorphDeltas)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, MorphDeltas)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FMorphRangeHeader>, Ranges)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FMorphAccumulateHeader>, Accumulates)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, AccumulateGroups)
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FInitializeDeformationInputsPassParameters, )
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float>, ScatterDestination)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, Uploads)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, Storage)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, Uploads)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUploadScatterHeader>, UploadScatters)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, UploadScatterGroups)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, MorphDeltas)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FMorphRangeHeader>, Ranges)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, RangeGroups)
 END_SHADER_PARAMETER_STRUCT()
 
+/** The vertex factories view the whole storage typed and the skinning cache views it raw, so it stays within both view sizes. */
+static uint64 GetStorageReservedBytes()
+{
+	const uint64 ReservedBytes = uint64(FMath::Max(GSkinningDeformationInputsReservedMB, 1)) << 20;
+	const uint64 MaxTypedViewBytes = UE::SkinningCache::GetMaxTypedViewElements() * sizeof(float);
+	return FMath::Min3(ReservedBytes, MaxTypedViewBytes, uint64(GRHIGlobals.MaxViewSizeBytesForNonTypedBuffer));
+}
+
 FSkinningDeformationInputs::FSkinningDeformationInputs(EShaderPlatform InShaderPlatform)
-	: Storage(SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES, FMath::Min(uint64(FMath::Max(GSkinningDeformationInputsReservedMB, 1)) << 20, UE::SkinningCache::GetMaxTypedViewElements() * sizeof(float)), TEXT("Skinning.DeformationInputs"))
+	: Storage(SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES, GetStorageReservedBytes(), TEXT("Skinning.DeformationInputs"))
 	, ShaderPlatform(InShaderPlatform)
 {
 }
@@ -1186,16 +1193,16 @@ bool FSkinningDeformationInputs::AddPasses(FRDGBuilder& GraphBuilder)
 
 		// Uploads and morph clears write disjoint ranges, so the dispatches overlap.
 		{
-			FRDGBufferRef UploadBuffer = UE::SkinningCache::CreateDeferredUploadBuffer(GraphBuilder, TEXT("Skinning.DeformationInputUploads"), Packet.Uploads);
+			const FRDGBufferDesc UploadDesc = FRDGBufferDesc::CreateByteAddressUploadDesc(sizeof(float));
+			FRDGBufferRef UploadBuffer = UE::SkinningCache::CreateDeferredUploadBuffer(GraphBuilder, UploadDesc, TEXT("Skinning.DeformationInputUploads"), Packet.Uploads);
 			FRDGBufferRef ScatterBuffer = UE::SkinningCache::CreateDeferredStructuredUploadBuffer(GraphBuilder, TEXT("Skinning.DeformationInputUploadScatters"), Packet.UploadScatters);
 			FRDGBufferRef ScatterGroupBuffer = UE::SkinningCache::CreateDeferredUploadBuffer(GraphBuilder, TEXT("Skinning.DeformationInputUploadScatterGroups"), Packet.UploadScatterGroups);
 
 			FInitializeDeformationInputsPassParameters* PassParameters = GraphBuilder.AllocParameters<FInitializeDeformationInputsPassParameters>();
-			PassParameters->ScatterDestination = GraphBuilder.CreateUAV(StorageBuffer, PF_R32_FLOAT);
-			PassParameters->Uploads = GraphBuilder.CreateSRV(UploadBuffer, PF_R32_FLOAT);
+			PassParameters->Storage = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(StorageBuffer));
+			PassParameters->Uploads = GraphBuilder.CreateSRV(UploadBuffer);
 			PassParameters->UploadScatters = GraphBuilder.CreateSRV(ScatterBuffer);
 			PassParameters->UploadScatterGroups = GraphBuilder.CreateSRV(ScatterGroupBuffer, PF_R32_UINT);
-			PassParameters->MorphDeltas = GraphBuilder.CreateUAV(StorageBuffer, PF_R32_UINT);
 			PassParameters->Ranges = GraphBuilder.CreateSRV(RangeBuffer);
 			PassParameters->RangeGroups = GraphBuilder.CreateSRV(RangeGroupBuffer, PF_R32_UINT);
 
@@ -1227,7 +1234,7 @@ bool FSkinningDeformationInputs::AddPasses(FRDGBuilder& GraphBuilder)
 					RHI_BREADCRUMB_EVENT(RHICmdList, "ScatterUploads");
 
 					FScatterUploadsCS::FParameters Parameters;
-					Parameters.Destination = PassParameters->ScatterDestination;
+					Parameters.Destination = PassParameters->Storage;
 					Parameters.Uploads = PassParameters->Uploads;
 					Parameters.Scatters = PassParameters->UploadScatters;
 					Parameters.ScatterGroups = PassParameters->UploadScatterGroups;
@@ -1240,7 +1247,7 @@ bool FSkinningDeformationInputs::AddPasses(FRDGBuilder& GraphBuilder)
 					RHI_BREADCRUMB_EVENT(RHICmdList, "ClearMorphDeltas");
 
 					FClearMorphDeltasCS::FParameters Parameters;
-					Parameters.MorphDeltas = PassParameters->MorphDeltas;
+					Parameters.MorphDeltas = PassParameters->Storage;
 					Parameters.Ranges = PassParameters->Ranges;
 					Parameters.RangeGroups = PassParameters->RangeGroups;
 					Parameters.NumRangeGroups = NumRangeGroups;
@@ -1257,7 +1264,7 @@ bool FSkinningDeformationInputs::AddPasses(FRDGBuilder& GraphBuilder)
 			// Accumulation
 			{
 				FAccumulateMorphDeltasPassParameters* PassParameters = GraphBuilder.AllocParameters<FAccumulateMorphDeltasPassParameters>();
-				PassParameters->MorphDeltas = GraphBuilder.CreateUAV(StorageBuffer, PF_R32_UINT, ERDGUnorderedAccessViewFlags::SkipBarrier);
+				PassParameters->MorphDeltas = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(StorageBuffer), ERDGUnorderedAccessViewFlags::SkipBarrier);
 				PassParameters->Ranges = GraphBuilder.CreateSRV(RangeBuffer);
 				PassParameters->Accumulates = GraphBuilder.CreateSRV(AccumulateBuffer);
 				PassParameters->AccumulateGroups = GraphBuilder.CreateSRV(AccumulateGroupBuffer, PF_R32_UINT);
@@ -1290,7 +1297,7 @@ bool FSkinningDeformationInputs::AddPasses(FRDGBuilder& GraphBuilder)
 			// Normalization
 			{
 				FNormalizeMorphDeltasCS::FParameters* Parameters = GraphBuilder.AllocParameters<FNormalizeMorphDeltasCS::FParameters>();
-				Parameters->MorphDeltas = GraphBuilder.CreateUAV(StorageBuffer, PF_R32_UINT);
+				Parameters->MorphDeltas = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(StorageBuffer));
 				Parameters->Ranges = GraphBuilder.CreateSRV(RangeBuffer);
 				Parameters->RangeGroups = GraphBuilder.CreateSRV(RangeGroupBuffer, PF_R32_UINT);
 

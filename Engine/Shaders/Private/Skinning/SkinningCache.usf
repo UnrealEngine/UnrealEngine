@@ -9,9 +9,10 @@ ByteAddressBuffer SkinningHeaders;
 FCompressedBoneTransformBuffer BoneTransforms;
 
 Buffer<float> SourcePositions;
-Buffer<float> MorphDeltas;
 
-Buffer<float2> ClothPoses;
+// The scene's morph deltas (floats) and cloth poses (float2), read raw: one storage buffer for both on devices that bind few.
+ByteAddressBuffer DeformationInputs;
+
 StructuredBuffer<FClothSectionHeader> ClothSections;
 Buffer<float4> ClothMapping;
 
@@ -137,16 +138,17 @@ struct FClothVertex
 	float Weight;
 };
 
+// A simulated vertex is three float2 from PoseOffset (in float2): its position, then its normal.
 float3 LoadClothPosePosition(uint PoseOffset, uint Index)
 {
-	const uint Offset = PoseOffset + Index * 3;
-	return float3(ClothPoses[Offset], ClothPoses[Offset + 1].x);
+	const uint Address = (PoseOffset + Index * 3) * 8;
+	return asfloat(DeformationInputs.Load3(Address));
 }
 
 float3 LoadClothPoseNormal(uint PoseOffset, uint Index)
 {
-	const uint Offset = PoseOffset + Index * 3;
-	return float3(ClothPoses[Offset + 1].y, ClothPoses[Offset + 2]);
+	const uint Address = (PoseOffset + Index * 3) * 8;
+	return asfloat(DeformationInputs.Load3(Address + 12));
 }
 
 FClothVertex DeformClothVertex(FClothSectionHeader Section, uint PoseOffset, float4x4 ClothToLocal, uint VertexIndex)
@@ -260,7 +262,7 @@ uint GetSlotTransformOffset(FSkinningHeader Header, uint Slot, bool bPrevious)
 float3 LoadMorphDelta(uint MorphDeltaOffset, uint VertexIndex, uint FirstFloat)
 {
 	const uint Index = MorphDeltaOffset + VertexIndex * SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS + FirstFloat;
-	return float3(MorphDeltas[Index + 0], MorphDeltas[Index + 1], MorphDeltas[Index + 2]);
+	return asfloat(DeformationInputs.Load3(Index * 4));
 }
 
 float3 LoadDeformedPosition(uint MorphDeltaOffset, uint VertexIndex)
@@ -291,8 +293,8 @@ float3 SkinPreviousPosition(FSkinningHeader Header, uint Slot, uint MorphDeltaOf
 FSkinnedVertex SkinVertex(FSkinningHeader Header, uint MorphDeltaOffset, uint TransformOffset, uint VertexIndex)
 {
 	float3 Position = LoadDeformedPosition(MorphDeltaOffset, VertexIndex);
-	float4 TangentX = SourceTangents[VertexIndex * 2 + 0];
-	float4 TangentZ = SourceTangents[VertexIndex * 2 + 1];
+	float4 TangentX = LoadSourceTangent(VertexIndex * 2 + 0);
+	float4 TangentZ = LoadSourceTangent(VertexIndex * 2 + 1);
 
 	BRANCH
 	if (MorphDeltaOffset != SKINNING_CACHE_NO_MORPH_DELTAS)

@@ -93,11 +93,22 @@ namespace UE::SkinningCache
 			return false;
 		}
 
+		if (!HasDeviceStorageBuffers(SKINNING_CACHE_SKIN_NUM_STORAGE_BUFFERS))
+		{
+			return false;
+		}
+
+		const bool bHasClothStorageBuffers = HasDeviceStorageBuffers(SKINNING_CACHE_CLOTH_SKIN_NUM_STORAGE_BUFFERS);
 		const uint64 MaxDispatchVertices = uint64(MaxDispatchThreadGroups) * SKINNING_CACHE_THREAD_GROUP_SIZE;
 		const uint64 MaxTypedViewElements = GetMaxTypedViewElements();
 
 		for (const FSkeletalMeshLODRenderData& LODData : RenderData.LODRenderData)
 		{
+			if (LODData.HasClothData() && !bHasClothStorageBuffers)
+			{
+				return false;
+			}
+
 			const uint64 NumVertices = uint64(LODData.GetNumVertices());
 			const bool bHasHighPrecisionTangents = LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis();
 			const uint64 NumVertexBytes = SKINNING_CACHE_NUM_POSITION_BYTES + UE::HLSL::GetSkinningCacheNumTangentBytes(bHasHighPrecisionTangents);
@@ -255,7 +266,7 @@ namespace UE::SkinningCache
 
 			if (!bIsAlreadyReported)
 			{
-				UE_LOGF(LogSkeletalMesh, Error, "%ls: the instanced skinning cache cannot serve it (no LOD vertices, too many LODs or vertices, incompatible bone transform layout, or skeleton batching), and this platform has no inline skinning shaders for instanced skinned meshes.",
+				UE_LOGF(LogSkeletalMesh, Error, "%ls: the instanced skinning cache cannot serve it (no LOD vertices, too many LODs or vertices, too few compute storage buffers on this device, incompatible bone transform layout, or skeleton batching), and this platform has no inline skinning shaders for instanced skinned meshes.",
 					*AssetPath.ToString());
 			}
 		}

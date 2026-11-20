@@ -4,8 +4,8 @@
 #include "/Engine/Private/ComputeShaderUtils.ush"
 #include "/Engine/Shared/SkinningCacheDefinitions.h"
 
-RWBuffer<float> Destination;
-Buffer<float> Uploads;
+RWByteAddressBuffer Destination;
+ByteAddressBuffer Uploads;
 StructuredBuffer<FUploadScatterHeader> Scatters;
 Buffer<uint> ScatterGroups;
 uint NumScatterGroups;
@@ -26,5 +26,5 @@ void ScatterUploadsCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_Gro
 		return;
 	}
 
-	Destination[Scatter.DestinationOffset + FloatIndex] = Uploads[Scatter.SourceOffset + FloatIndex];
+	Destination.Store((Scatter.DestinationOffset + FloatIndex) * 4, Uploads.Load((Scatter.SourceOffset + FloatIndex) * 4));
 }

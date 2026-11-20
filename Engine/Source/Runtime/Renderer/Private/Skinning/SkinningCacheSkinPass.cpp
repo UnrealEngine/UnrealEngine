@@ -32,8 +32,7 @@ public:
 		SHADER_PARAMETER_SRV(StructuredBuffer<uint>, SlotWrites)
 		SHADER_PARAMETER_SRV(Buffer<float>, SourcePositions)
 		SHADER_PARAMETER_SRV(Buffer<float4>, SourceTangents)
-		SHADER_PARAMETER_SRV(Buffer<float>, MorphDeltas)
-		SHADER_PARAMETER_SRV(Buffer<float2>, ClothPoses)
+		SHADER_PARAMETER_SRV(ByteAddressBuffer, DeformationInputs)
 		SHADER_PARAMETER_SRV(StructuredBuffer<FClothSectionHeader>, ClothSections)
 		SHADER_PARAMETER_SRV(Buffer<float4>, ClothMapping)
 		SHADER_PARAMETER_SRV(Buffer<uint>, Weights)
@@ -74,8 +73,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FSkinningCacheSkinPassParameters, )
 	SHADER_PARAMETER_RDG_COMPRESSED_BONE_TRANSFORM_SRV(SceneBoneTransforms)
 	SHADER_PARAMETER_RDG_COMPRESSED_BONE_TRANSFORM_SRV(GatheredBoneTransforms)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, SlotWrites)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, MorphDeltas)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float2>, ClothPoses)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, DeformationInputs)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FClothSectionHeader>, ClothSections)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, OutVertices)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<int4>, OutDynamicMeshBounds)
@@ -160,9 +158,8 @@ FRDGBufferRef UE::SkinningCache::AddSkinPass(
 	PassParameters->SceneBoneTransforms = SceneInputs.BoneTransforms;
 	PassParameters->SlotWrites = GraphBuilder.CreateSRV(SlotWriteBuffer);
 
-	FRDGBufferRef DeformationInputBuffer = DeformationInputs ? DeformationInputs : GSystemTextures.GetDefaultBuffer(GraphBuilder, 2 * sizeof(float));
-	PassParameters->MorphDeltas = GraphBuilder.CreateSRV(DeformationInputBuffer, PF_R32_FLOAT);
-	PassParameters->ClothPoses = GraphBuilder.CreateSRV(DeformationInputBuffer, PF_G32R32F);
+	FRDGBufferRef DeformationInputBuffer = DeformationInputs ? DeformationInputs : GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, sizeof(uint32));
+	PassParameters->DeformationInputs = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(DeformationInputBuffer));
 	PassParameters->ClothSections = GraphBuilder.CreateSRV(ClothSectionBuffer);
 	PassParameters->GatheredBoneTransforms = GetCompressedBoneTransformSRV(GraphBuilder, GatheredTransformBuffer);
 	PassParameters->OutVertices = GraphBuilder.CreateUAV(Output);
@@ -194,8 +191,7 @@ FRDGBufferRef UE::SkinningCache::AddSkinPass(
 		FSkinningCacheSkinCS::FParameters Parameters;
 		Parameters.SkinningHeaders = PassParameters->SkinningHeaders->GetRHI();
 		Parameters.SlotWrites = PassParameters->SlotWrites->GetRHI();
-		Parameters.MorphDeltas = PassParameters->MorphDeltas->GetRHI();
-		Parameters.ClothPoses = PassParameters->ClothPoses->GetRHI();
+		Parameters.DeformationInputs = PassParameters->DeformationInputs->GetRHI();
 		Parameters.ClothSections = PassParameters->ClothSections->GetRHI();
 		Parameters.OutVertices = PassParameters->OutVertices->GetRHI();
 		Parameters.OutDynamicMeshBounds = PassParameters->OutDynamicMeshBounds->GetRHI();

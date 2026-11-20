@@ -115,7 +115,7 @@ FFace MakeFace(uint PoseAddress, uint TriangleIndex, uint VertexIndex)
 		Face.TangentX = SafeNormalizeTangent((EdgeA * -TexCoordB.y + EdgeB * TexCoordA.y) / Determinant);
 	}
 
-	const float Corner0Orientation = (SourceTangents[Corners.x * 2 + 1].w <= 0.0f) ? -1.0f : 1.0f;
+	const float Corner0Orientation = (LoadSourceTangent(Corners.x * 2 + 1).w <= 0.0f) ? -1.0f : 1.0f;
 	Face.Orientation = ((Determinant > 0.0f) ? 1.0f : -1.0f) * Corner0Orientation;
 
 	const float3 Next = Positions[(VertexCorner + 1) % 3] - Positions[VertexCorner];
@@ -245,7 +245,7 @@ void SkinningCacheGatherTangentsCS(uint3 GroupId : SV_GroupID, uint3 DispatchThr
 
 		RecomputedTangentX.xyz = SafeNormalizeTangent(lerp(SkinnedTangentX.xyz, TangentX, BlendFactor));
 		RecomputedTangentZ.xyz = SafeNormalizeTangent(lerp(SkinnedTangentZ.xyz, TangentZ, BlendFactor));
-		RecomputedTangentZ.w = (BlendFactor < 0.5f) ? SourceTangents[VertexIndex * 2 + 1].w : SumOrientation;
+		RecomputedTangentZ.w = (BlendFactor < 0.5f) ? LoadSourceTangent(VertexIndex * 2 + 1).w : SumOrientation;
 	}
 
 	StoreTangents(TangentAddress, RecomputedTangentX, RecomputedTangentZ);

@@ -10,7 +10,8 @@
 #define POSITION_MAX_BITS			28
 #define TANGENTZ_MAX_BITS			16
 
-RWBuffer<uint> MorphDeltas;
+// Six 32-bit words per vertex from the range's first word: ints while accumulating, floats once normalized.
+RWByteAddressBuffer MorphDeltas;
 
 StructuredBuffer<FMorphRangeHeader> Ranges;
 Buffer<uint> RangeGroups;
@@ -39,13 +40,9 @@ void ClearMorphDeltasCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_G
 		return;
 	}
 
-	const uint Index = Range.Offset + VertexIndex * SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS;
-
-	UNROLL
-	for (uint Component = 0; Component < SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS; ++Component)
-	{
-		MorphDeltas[Index + Component] = 0;
-	}
+	const uint Address = (Range.Offset + VertexIndex * SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS) * 4;
+	MorphDeltas.Store3(Address, 0);
+	MorphDeltas.Store3(Address + 12, 0);
 }
 
 struct FBatchHeader
@@ -122,10 +119,10 @@ void AccumulateMorphDeltasCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex :
 	const float3 PositionDelta = float3(LocalPosition + Header.PositionMin) * Precision.x;
 	const int3 QuantizedPosition = (int3)round(PositionDelta * Accumulate.Weight * Range.Scale.xyz);
 
-	const uint Index = Range.Offset + VertexIndex * SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS;
-	InterlockedAdd(MorphDeltas[Index + 0], asuint(QuantizedPosition.x));
-	InterlockedAdd(MorphDeltas[Index + 1], asuint(QuantizedPosition.y));
-	InterlockedAdd(MorphDeltas[Index + 2], asuint(QuantizedPosition.z));
+	const uint Address = (Range.Offset + VertexIndex * SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS) * 4;
+	MorphDeltas.InterlockedAdd(Address + 0, asuint(QuantizedPosition.x));
+	MorphDeltas.InterlockedAdd(Address + 4, asuint(QuantizedPosition.y));
+	MorphDeltas.InterlockedAdd(Address + 8, asuint(QuantizedPosition.z));
 
 	BRANCH
 	if (Header.bTangents)
@@ -134,9 +131,9 @@ void AccumulateMorphDeltasCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex :
 		const float3 TangentZDelta = float3(LocalTangentZ + Header.TangentZMin) * Precision.y;
 		const int3 QuantizedTangentZ = (int3)round(TangentZDelta * Accumulate.Weight * Range.Scale.w);
 
-		InterlockedAdd(MorphDeltas[Index + 3], asuint(QuantizedTangentZ.x));
-		InterlockedAdd(MorphDeltas[Index + 4], asuint(QuantizedTangentZ.y));
-		InterlockedAdd(MorphDeltas[Index + 5], asuint(QuantizedTangentZ.z));
+		MorphDeltas.InterlockedAdd(Address + 12, asuint(QuantizedTangentZ.x));
+		MorphDeltas.InterlockedAdd(Address + 16, asuint(QuantizedTangentZ.y));
+		MorphDeltas.InterlockedAdd(Address + 20, asuint(QuantizedTangentZ.z));
 	}
 }
 
@@ -156,12 +153,9 @@ void NormalizeMorphDeltasCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : 
 		return;
 	}
 
-	const uint Index = Range.Offset + VertexIndex * SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS;
-
-	UNROLL
-	for (uint Axis = 0; Axis < 3; ++Axis)
-	{
-		MorphDeltas[Index + Axis] = asuint(float(asint(MorphDeltas[Index + Axis])) * Range.InvScale[Axis]);
-		MorphDeltas[Index + 3 + Axis] = asuint(float(asint(MorphDeltas[Index + 3 + Axis])) * Range.InvScale.w);
-	}
+	const uint Address = (Range.Offset + VertexIndex * SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS) * 4;
+	const int3 Position = asint(MorphDeltas.Load3(Address));
+	const int3 TangentZ = asint(MorphDeltas.Load3(Address + 12));
+	MorphDeltas.Store3(Address, asuint(float3(Position) * Range.InvScale.xyz));
+	MorphDeltas.Store3(Address + 12, asuint(float3(TangentZ) * Range.InvScale.w));
 }
