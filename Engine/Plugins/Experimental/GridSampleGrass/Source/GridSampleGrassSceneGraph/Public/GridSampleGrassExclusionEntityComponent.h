@@ -33,10 +33,14 @@ public:
 	GRIDSAMPLEGRASSSCENEGRAPH_API void SetOnlyAffectNearGround(Eaccessor, bool Value);
 	GRIDSAMPLEGRASSSCENEGRAPH_API double GetMaxGroundGap(Eaccessor);
 	GRIDSAMPLEGRASSSCENEGRAPH_API void SetMaxGroundGap(Eaccessor, double Value);
+	GRIDSAMPLEGRASSSCENEGRAPH_API double GetFadeStartGap(Eaccessor);
+	GRIDSAMPLEGRASSSCENEGRAPH_API void SetFadeStartGap(Eaccessor, double Value);
 	const FGridSampleGrassEntityOutline& GetOutline() const { return _Outline.Get(); }
 	GRIDSAMPLEGRASSSCENEGRAPH_API void SetOutline(const FGridSampleGrassEntityOutline& Outline);
 	GRIDSAMPLEGRASSSCENEGRAPH_API Egrid_sample_grass_exclusion_shape GetShape(Eaccessor);
 	GRIDSAMPLEGRASSSCENEGRAPH_API void SetShape(Eaccessor, Egrid_sample_grass_exclusion_shape Value);
+	GRIDSAMPLEGRASSSCENEGRAPH_API Egrid_sample_grass_exclusion_update_rate GetUpdateRate(Eaccessor);
+	GRIDSAMPLEGRASSSCENEGRAPH_API void SetUpdateRate(Eaccessor, Egrid_sample_grass_exclusion_update_rate Value);
 	/** True when the authored outline was chosen as the shape, even while it has too few points to be used. */
 	GRIDSAMPLEGRASSSCENEGRAPH_API bool HasCustomOutlineShape() const;
 	/** Trace the real shape of the tracked meshes seen from above, in the entity's own space. False when there is nothing to trace. */
@@ -60,9 +64,12 @@ private:
 	TPtr<bool> TightFootprint;
 	TPtr<bool> OnlyNearGround;
 	TPtr<double> MaxGroundGapCm;
+	TPtr<double> FadeStartGapCm;
 	TPtr<FGridSampleGrassEntityOutline> _Outline;
 	TPtr<Egrid_sample_grass_exclusion_shape> ShapeSource;
 	void OnRep_ShapeSource();
+	TPtr<Egrid_sample_grass_exclusion_update_rate> UpdateRateSetting;
+	void OnRep_UpdateRateSetting();
 
 	void OnRep__Outline();
 	void UpdateExclusion();
@@ -72,6 +79,7 @@ private:
 	void OnRep_TightFootprint();
 	void OnRep_OnlyNearGround();
 	void OnRep_MaxGroundGapCm();
+	void OnRep_FadeStartGapCm();
 	void StopExclusion();
 	void GatherExclusion();
 	GridSampleGrassSceneGraph::FMeshObserver MeshObserver;

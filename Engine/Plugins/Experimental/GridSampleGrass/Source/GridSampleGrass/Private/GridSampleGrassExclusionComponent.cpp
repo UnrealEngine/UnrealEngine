@@ -91,6 +91,12 @@ void UGridSampleGrassExclusionComponent::SetShape(EGridSampleGrassExclusionShape
 	}
 }
 
+void UGridSampleGrassExclusionComponent::SetUpdateRate(EGridSampleGrassExclusionUpdateRate InUpdateRate)
+{
+	// Read on the next move, so nothing needs a refresh here.
+	UpdateRate = InUpdateRate;
+}
+
 void UGridSampleGrassExclusionComponent::SetTightFootprint(bool bInTightFootprint)
 {
 	// Stored only so old Blueprints read back what they set.
@@ -159,6 +165,16 @@ void UGridSampleGrassExclusionComponent::SetOnlyNearGround(bool bInOnlyNearGroun
 	}
 }
 
+void UGridSampleGrassExclusionComponent::SetFadeStartGap(float InFadeStartGapCm)
+{
+	const float NewFadeStartGapCm = FMath::Max(InFadeStartGapCm, 0.0f);
+	if (FadeStartGapCm != NewFadeStartGapCm)
+	{
+		FadeStartGapCm = NewFadeStartGapCm;
+		RefreshExclusion();
+	}
+}
+
 void UGridSampleGrassExclusionComponent::RefreshOnNextTick(FTimerManager& TimerManager)
 {
 	TimerManager.SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
@@ -174,7 +190,7 @@ void UGridSampleGrassExclusionComponent::RefreshOnNextTick(FTimerManager& TimerM
 void UGridSampleGrassExclusionComponent::RefreshExclusion()
 {
 	UpdateMovementSubscriptions();
-	GridSampleGrassExclusion::RequestActorRebuild(GetOwner());
+	GridSampleGrassExclusion::RequestActorRebuild(GetOwner(), GridSampleGrassExclusion::GetUpdateFrameInterval(UpdateRate));
 }
 
 void UGridSampleGrassExclusionComponent::UpdateMovementSubscriptions()
@@ -190,27 +206,24 @@ void UGridSampleGrassExclusionComponent::UpdateMovementSubscriptions()
 	for (UMeshComponent* Mesh : Meshes)
 	{
 		ObservedMeshes.Add(Mesh);
-		// Moving a disabled exclusion does not need a footprint scan.
-		Mesh->TransformUpdated.AddWeakLambda(this, [this](USceneComponent*, EUpdateTransformFlags, ETeleportType)
-		{
-			if (bEnabled)
-			{
-				GridSampleGrassExclusion::RequestActorRebuild(GetOwner());
-			}
-		});
+		Mesh->TransformUpdated.AddWeakLambda(this, [this](USceneComponent*, EUpdateTransformFlags, ETeleportType) { OnOwnerMoved(); });
 	}
 	USceneComponent* Root = GetOwner()->GetRootComponent();
 	if (Root && !Root->IsA<UMeshComponent>())
 	{
 		ObservedRoot = Root;
-		Root->TransformUpdated.AddWeakLambda(this, [this](USceneComponent*, EUpdateTransformFlags, ETeleportType)
-		{
-			if (bEnabled)
-			{
-				GridSampleGrassExclusion::RequestActorRebuild(GetOwner());
-			}
-		});
+		Root->TransformUpdated.AddWeakLambda(this, [this](USceneComponent*, EUpdateTransformFlags, ETeleportType) { OnOwnerMoved(); });
 	}
+}
+
+void UGridSampleGrassExclusionComponent::OnOwnerMoved()
+{
+	// Moving a disabled exclusion does not need a footprint scan.
+	if (!bEnabled)
+	{
+		return;
+	}
+	GridSampleGrassExclusion::RequestActorRebuild(GetOwner(), GridSampleGrassExclusion::GetUpdateFrameInterval(UpdateRate));
 }
 
 void UGridSampleGrassExclusionComponent::ClearMovementSubscriptions()

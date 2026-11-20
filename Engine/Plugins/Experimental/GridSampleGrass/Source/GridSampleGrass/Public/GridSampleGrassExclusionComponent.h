@@ -19,6 +19,18 @@ enum class EGridSampleGrassExclusionShape : uint8
 	CustomOutline,
 };
 
+/** How often the grass is updated while an exclusion moves. The two frame choices count rendered frames, so they follow the frame rate of each platform. */
+UENUM(BlueprintType)
+enum class EGridSampleGrassExclusionUpdateRate : uint8
+{
+	/** At most one update every 0.25 seconds, on every platform. Right for props that rarely move. */
+	FourTimesPerSecond,
+	/** One update every second frame, which is 30 a second at 60 FPS and 15 a second at 30 FPS. Half the cost of Every Frame. */
+	EverySecondFrame,
+	/** One update every frame, which is 60 a second at 60 FPS and 30 a second at 30 FPS. Right for fast things the player watches, like a ball. */
+	EveryFrame,
+};
+
 /** Remove grass beneath this actor's visible meshes, including each instance of an instanced mesh. */
 UCLASS(MinimalAPI, ClassGroup = Rendering, meta = (BlueprintSpawnableComponent, DisplayName = "Grid Sample Grass Exclusion"))
 class UGridSampleGrassExclusionComponent : public UActorComponent
@@ -69,12 +81,26 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Grass Exclusion")
 	bool bOnlyNearGround = false;
 
+	/** Gap between the mesh bottom and the ground where the cut starts as a point. It grows as the mesh comes down and reaches full size at Max Ground Gap. At 0, or any value not above Max Ground Gap, the grass switches off at once, and so do outlines that bend around their own middle, like a U shape. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Grass Exclusion", meta = (EditCondition = "bOnlyNearGround", ClampMin = "0", Units = "cm"))
+	float FadeStartGapCm = 0.0f;
+
 	/** Maximum gap between the mesh bottom and the ground under it that still clears grass. Landscape fields measure to the lowest loaded collision under the outline, plane fields to the grass plane. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Grass Exclusion", meta = (EditCondition = "bOnlyNearGround", ClampMin = "0", Units = "cm"))
 	float MaxGroundGapCm = 50.0f;
 
 	UFUNCTION(BlueprintCallable, Category = "Grass Exclusion")
 	GRIDSAMPLEGRASS_API void SetOnlyNearGround(bool bInOnlyNearGround, float InMaxGroundGapCm);
+
+	UFUNCTION(BlueprintCallable, Category = "Grass Exclusion")
+	GRIDSAMPLEGRASS_API void SetFadeStartGap(float InFadeStartGapCm);
+
+	/** How often the grass is updated while this actor moves: 4 times a second, every second frame, or every frame. Each update redraws every exclusion in the level, so use the two frame choices only for the few things that need them. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Grass Exclusion")
+	EGridSampleGrassExclusionUpdateRate UpdateRate = EGridSampleGrassExclusionUpdateRate::FourTimesPerSecond;
+
+	UFUNCTION(BlueprintCallable, Category = "Grass Exclusion")
+	GRIDSAMPLEGRASS_API void SetUpdateRate(EGridSampleGrassExclusionUpdateRate InUpdateRate);
 
 	/** Call after adding, removing, showing or hiding meshes, changing mesh instances or geometry, or setting exclusion properties directly from C++. */
 	UFUNCTION(BlueprintCallable, Category = "Grass Exclusion")
@@ -92,6 +118,8 @@ private:
 	/** Listen for movement on every mesh of the owner, since each mesh's own transform places its footprint. */
 	void UpdateMovementSubscriptions();
 	void ClearMovementSubscriptions();
+	/** Movement asks for an update at the chosen rate. */
+	void OnOwnerMoved();
 	/** Subscribe and update again next tick, after meshes added later this frame have registered. */
 	void RefreshOnNextTick(FTimerManager& TimerManager);
 

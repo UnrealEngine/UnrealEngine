@@ -18,6 +18,7 @@
 #endif
 
 #include "GridSampleGrass.grid_sample_grass_exclusion_shape.gen.ipp"
+#include "GridSampleGrass.grid_sample_grass_exclusion_update_rate.gen.ipp"
 #include "GridSampleGrass.grid_sample_grass_exclusion_component.gen.ipp"
 
 
@@ -173,6 +174,21 @@ void grid_sample_grass_exclusion_component::SetMaxGroundGap(Eaccessor, double Va
 
 void grid_sample_grass_exclusion_component::OnRep_MaxGroundGapCm() { RefreshExclusion(); }
 
+double grid_sample_grass_exclusion_component::GetFadeStartGap(Eaccessor)
+{
+	return FadeStartGapCm.Get();
+}
+void grid_sample_grass_exclusion_component::SetFadeStartGap(Eaccessor, double Value)
+{
+	if (FadeStartGapCm.Get() != Value)
+	{
+		FadeStartGapCm.Set(Value, this);
+		RefreshExclusion();
+	}
+}
+
+void grid_sample_grass_exclusion_component::OnRep_FadeStartGapCm() { RefreshExclusion(); }
+
 void grid_sample_grass_exclusion_component::SetOutline(const FGridSampleGrassEntityOutline& Outline)
 {
 	_Outline.Set(Outline, this);
@@ -195,6 +211,21 @@ void grid_sample_grass_exclusion_component::SetShape(Eaccessor, Egrid_sample_gra
 }
 
 void grid_sample_grass_exclusion_component::OnRep_ShapeSource() { RefreshExclusion(); }
+
+Egrid_sample_grass_exclusion_update_rate grid_sample_grass_exclusion_component::GetUpdateRate(Eaccessor)
+{
+	return UpdateRateSetting.Get();
+}
+void grid_sample_grass_exclusion_component::SetUpdateRate(Eaccessor, Egrid_sample_grass_exclusion_update_rate Value)
+{
+	// Read on the next move, so nothing needs a refresh here.
+	if (UpdateRateSetting.Get() != Value)
+	{
+		UpdateRateSetting.Set(Value, this);
+	}
+}
+
+void grid_sample_grass_exclusion_component::OnRep_UpdateRateSetting() {}
 
 bool grid_sample_grass_exclusion_component::HasCustomOutlineShape() const
 {
@@ -287,6 +318,9 @@ void grid_sample_grass_exclusion_component::GatherExclusion()
 	{
 		const float Gap = (float)MaxGroundGapCm.Get();
 		Settings.MaxGroundGapCm = FMath::IsFinite(Gap) ? FMath::Max(0.0f, Gap) : 50.0f;
+		const float FadeStart = (float)FadeStartGapCm.Get();
+		// A fade start that is not above the max gap does nothing, so it counts as 0 and changing it does not redo the exclusion.
+		Settings.FadeStartGapCm = (FMath::IsFinite(FadeStart) && FadeStart > Settings.MaxGroundGapCm) ? FadeStart : 0.0f;
 	}
 	Meshes.Reset();
 	for (const GridSampleGrassSceneGraph::FMeshObserver::FMeshSubscription& Entry : MeshObserver.GetMeshes())
@@ -316,6 +350,6 @@ void grid_sample_grass_exclusion_component::GatherExclusion()
 		}
 		Settings.SetOutline(OutlinePoints, GetOutlineTransform(), BottomZCm);
 	}
-	GridSampleGrassExclusion::SetMeshSource(this, Settings, Meshes);
+	GridSampleGrassExclusion::SetMeshSource(this, Settings, Meshes, GridSampleGrassExclusion::GetUpdateFrameInterval(UpdateRateSetting.Get()));
 }
 }

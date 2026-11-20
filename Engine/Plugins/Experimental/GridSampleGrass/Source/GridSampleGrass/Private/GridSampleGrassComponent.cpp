@@ -769,6 +769,7 @@ void AppendOutlineFootprint(const GridSampleGrassExclusion::FSettings& Settings,
 	GridSampleGrassExclusion::FFootprint& Footprint = Footprints.AddDefaulted_GetRef();
 	Footprint.EdgeOffsetCm = Settings.EdgeOffsetCm;
 	Footprint.MaxGroundGapCm = Settings.MaxGroundGapCm;
+	Footprint.FadeStartGapCm = Settings.FadeStartGapCm;
 	double MinZCm = TNumericLimits<double>::Max();
 	Footprint.PolygonCm.Reserve(Settings.OutlineCm.Num());
 	for (const FVector& Point : Settings.OutlineCm)
@@ -849,6 +850,7 @@ void AppendMeshFootprints(FWorldExclusionCache& Cache, UStaticMesh* StaticMesh, 
 			Footprint.EdgeOffsetCm = Settings.EdgeOffsetCm;
 			Footprint.MinZCm = (float)MinZCm;
 			Footprint.MaxGroundGapCm = Settings.MaxGroundGapCm;
+			Footprint.FadeStartGapCm = Settings.FadeStartGapCm;
 			Footprint.PolygonCm.Reserve(Hull.Num());
 			for (const int32 PointIndex : Hull)
 			{
@@ -887,6 +889,7 @@ void AppendMeshFootprints(FWorldExclusionCache& Cache, UStaticMesh* StaticMesh, 
 					Footprint.EdgeOffsetCm = Settings.EdgeOffsetCm;
 					Footprint.MinZCm = MinZCm;
 					Footprint.MaxGroundGapCm = Settings.MaxGroundGapCm;
+					Footprint.FadeStartGapCm = Settings.FadeStartGapCm;
 					Footprint.PolygonCm.Reserve(Outline.Num());
 					for (const FVector2D& Point : Outline)
 					{
@@ -928,7 +931,9 @@ void BuildActorFootprints(FWorldExclusionCache& Cache, const TWeakObjectPtr<cons
 			if (Exclusion->IsRegistered() && !Exclusion->IsEditorOnly() && Exclusion->bEnabled)
 			{
 				const float MaxGroundGapCm = Exclusion->bOnlyNearGround ? Exclusion->MaxGroundGapCm : TNumericLimits<float>::Max();
-				GridSampleGrassExclusion::FSettings Settings{ Exclusion->EdgeOffsetCm, MaxGroundGapCm };
+				// A fade start that is not in use counts as 0, otherwise two components that cut the same shape would both be added.
+				const float FadeStartGapCm = (Exclusion->bOnlyNearGround && FMath::IsFinite(Exclusion->FadeStartGapCm) && Exclusion->FadeStartGapCm > Exclusion->MaxGroundGapCm) ? Exclusion->FadeStartGapCm : 0.0f;
+				GridSampleGrassExclusion::FSettings Settings{ Exclusion->EdgeOffsetCm, MaxGroundGapCm, FadeStartGapCm };
 				if (Exclusion->Shape == EGridSampleGrassExclusionShape::CustomOutline)
 				{
 					// The near ground test measures from the lowest mesh point, as it does for mesh footprints.
@@ -1056,7 +1061,7 @@ bool GridSampleGrassExclusion::TraceMeshOutline(TConstArrayView<FMeshInstance> M
 	return TraceTopDownOutline(Corners, OutPoints);
 }
 
-void GridSampleGrassExclusion::SetMeshSource(const UObject* Source, const FSettings& Settings, const TArray<FMeshInstance>& Meshes)
+void GridSampleGrassExclusion::SetMeshSource(const UObject* Source, const FSettings& Settings, const TArray<FMeshInstance>& Meshes, int32 UpdateFrameInterval)
 {
 	check(IsInGameThread());
 	const UWorld* World = Source ? Source->GetWorld() : nullptr;
@@ -1078,7 +1083,7 @@ void GridSampleGrassExclusion::SetMeshSource(const UObject* Source, const FSetti
 	Entry.Settings = Settings;
 	Entry.Meshes = Meshes;
 	Entry.bDirty = true;
-	RequestMovementRebuild(World);
+	RequestMovementRebuild(World, UpdateFrameInterval);
 }
 
 void GridSampleGrassExclusion::RemoveMeshSource(const UObject* Source)
@@ -3337,16 +3342,46 @@ namespace
 		TMap<const ULandscapeHeightfieldCollisionComponent*, FTile> Tiles;
 	};
 
-	/** Check the mesh against the grass plane, or the lowest loaded Landscape collision beneath its outline. */
-	bool IsFootprintNearGround(const GridSampleGrassExclusion::FFootprint& Footprint, double PlaneZCm, FLandscapeGroundSampler* LandscapeGround)
+	/** How much of the cut applies at a gap above ground: all of it up to the max gap, less and less up to the fade start, none above. */
+	float GetCutStrength(const GridSampleGrassExclusion::FFootprint& Footprint, double GapCm)
+	{
+		if (GapCm <= Footprint.MaxGroundGapCm)
+		{
+			return 1.0f;
+		}
+		if (GapCm >= Footprint.FadeStartGapCm)
+		{
+			return 0.0f;
+		}
+		return (float)((Footprint.FadeStartGapCm - GapCm) / (Footprint.FadeStartGapCm - Footprint.MaxGroundGapCm));
+	}
+
+	/** True when a straight line from the point reaches every part of the outline without leaving it, which convex outlines always allow from their middle. */
+	bool CanSeeWholeOutlineFrom(TConstArrayView<FVector2f> PolygonCm, const FVector2f& PointCm)
+	{
+		float Winding = 0.0f;
+		for (int32 Index = 0, Previous = PolygonCm.Num() - 1; Index < PolygonCm.Num(); Previous = Index++)
+		{
+			const float Side = FVector2f::CrossProduct(PolygonCm[Index] - PolygonCm[Previous], PointCm - PolygonCm[Previous]);
+			if (Side * Winding < 0.0f)
+			{
+				return false;
+			}
+			Winding = Side != 0.0f ? Side : Winding;
+		}
+		return PolygonCm.Num() >= 3;
+	}
+
+	/** Measure the mesh against the grass plane, or the lowest loaded Landscape collision beneath its outline. Returns how much of the cut applies, from 0 to 1. */
+	float GetFootprintCutStrength(const GridSampleGrassExclusion::FFootprint& Footprint, double PlaneZCm, FLandscapeGroundSampler* LandscapeGround)
 	{
 		if (Footprint.MaxGroundGapCm == TNumericLimits<float>::Max())
 		{
-			return true;
+			return 1.0f;
 		}
 		if (!LandscapeGround)
 		{
-			return Footprint.MinZCm - PlaneZCm <= Footprint.MaxGroundGapCm;
+			return GetCutStrength(Footprint, Footprint.MinZCm - PlaneZCm);
 		}
 		LandscapeGround->Focus(Footprint.BoundsCm);
 		TOptional<float> GroundZCm;
@@ -3378,7 +3413,7 @@ namespace
 			}
 		}
 		// Wait for collision before deciding whether this footprint is close enough to the ground to clear grass.
-		return GroundZCm.IsSet() && Footprint.MinZCm - *GroundZCm <= Footprint.MaxGroundGapCm;
+		return GroundZCm.IsSet() ? GetCutStrength(Footprint, Footprint.MinZCm - *GroundZCm) : 0.0f;
 	}
 }
 
@@ -3413,18 +3448,18 @@ void UGridSampleGrassComponent::PublishExclusions()
 		// No grass actor under the prop means no grass to clear.
 		return (double)(CenterGroundZCm != TNumericLimits<float>::Lowest() ? CenterGroundZCm : EdgeGroundZCm);
 	};
-	TMap<uint32, bool> UsedGroundResults;
+	TMap<uint32, float> UsedGroundResults;
 	GridSampleGrassExclusion::FPackedShapes Packed;
 	for (const GridSampleGrassExclusion::FFootprint& Footprint : ReachingFootprints)
 	{
-		bool bNearGround = true;
+		float CutStrength = 1.0f;
 		if (Footprint.MaxGroundGapCm != TNumericLimits<float>::Max())
 		{
 			// Unchanged footprints keep their last answer, so one moving prop does not re-sample the ground under every other one.
-			const uint32 Key = FCrc::MemCrc32(Footprint.PolygonCm.GetData(), Footprint.PolygonCm.Num() * sizeof(FVector2f), HashCombine(GetTypeHash(Footprint.MinZCm), GetTypeHash(Footprint.MaxGroundGapCm)));
-			if (const bool* Cached = NearGroundCache.Find(Key))
+			const uint32 Key = FCrc::MemCrc32(Footprint.PolygonCm.GetData(), Footprint.PolygonCm.Num() * sizeof(FVector2f), HashCombine(GetTypeHash(Footprint.MinZCm), HashCombine(GetTypeHash(Footprint.MaxGroundGapCm), GetTypeHash(Footprint.FadeStartGapCm))));
+			if (const float* Cached = NearGroundCache.Find(Key))
 			{
-				bNearGround = *Cached;
+				CutStrength = *Cached;
 			}
 			else
 			{
@@ -3433,14 +3468,39 @@ void UGridSampleGrassComponent::PublishExclusions()
 					LandscapeGround.Emplace(GatherLandscapeCollision());
 				}
 				const bool bChunkPlaneGround = UsesChunkShapes() && !bLandscapeGround;
-				bNearGround = IsFootprintNearGround(Footprint, bChunkPlaneGround ? GetChunkGroundZCm(Footprint.BoundsCm) : PlaneZCm, LandscapeGround.GetPtrOrNull());
+				CutStrength = GetFootprintCutStrength(Footprint, bChunkPlaneGround ? GetChunkGroundZCm(Footprint.BoundsCm) : PlaneZCm, LandscapeGround.GetPtrOrNull());
 			}
-			UsedGroundResults.Add(Key, bNearGround);
+			UsedGroundResults.Add(Key, CutStrength);
 		}
-		if (bNearGround)
+		if (CutStrength <= 0.0f)
+		{
+			continue;
+		}
+		if (CutStrength == 1.0f)
 		{
 			Packed.Add(Footprint.PolygonCm, Footprint.BoundsCm, Footprint.EdgeOffsetCm);
+			continue;
 		}
+		// A partial cut is the same outline scaled down around its middle, a point at zero strength.
+		FVector2d PointSumCm = FVector2d::ZeroVector;
+		for (const FVector2f& PointCm : Footprint.PolygonCm)
+		{
+			PointSumCm += FVector2d(PointCm);
+		}
+		const FVector2f CenterCm = FVector2f(PointSumCm / (double)FMath::Max(Footprint.PolygonCm.Num(), 1));
+		// An outline that bends around its own middle would be scaled into places it never covered, so it waits for the full cut.
+		if (!CanSeeWholeOutlineFrom(Footprint.PolygonCm, CenterCm))
+		{
+			continue;
+		}
+		TArray<FVector2f, TInlineAllocator<64>> ScaledPolygonCm;
+		ScaledPolygonCm.Reserve(Footprint.PolygonCm.Num());
+		FBox2f ScaledBoundsCm(ForceInit);
+		for (const FVector2f& PointCm : Footprint.PolygonCm)
+		{
+			ScaledBoundsCm += ScaledPolygonCm.Add_GetRef(CenterCm + (PointCm - CenterCm) * CutStrength);
+		}
+		Packed.Add(ScaledPolygonCm, ScaledBoundsCm, Footprint.EdgeOffsetCm * CutStrength);
 	}
 	// Keep only answers for current footprints, so moving props do not grow the cache.
 	NearGroundCache = MoveTemp(UsedGroundResults);

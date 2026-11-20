@@ -272,8 +272,8 @@ private:
 	bool bHasGroundTestedExclusions = false;
 	/** Send footprints that pass the ground check to the proxy, only when the result changes. */
 	void PublishExclusions();
-	/** Ground check answers by footprint, cleared when the ground changes. */
-	TMap<uint32, bool> NearGroundCache;
+	/** Ground check answers by footprint, as how much of the cut applies from 0 to 1. Cleared when the ground changes. */
+	TMap<uint32, float> NearGroundCache;
 	double NearGroundCachePlaneZCm = 0.0;
 	bool bNearGroundCacheUsesLandscape = false;
 

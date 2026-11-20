@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
+#include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -291,14 +292,42 @@ static TSet<TWeakObjectPtr<const UWorld>> PendingCoverageWorlds;
 static TSet<TWeakObjectPtr<const UWorld>> FullRebuildWorlds;
 // Actors whose footprints are rebuilt when their world next updates.
 static TSet<TWeakObjectPtr<const AActor>> DirtyActors;
-static TSet<TWeakObjectPtr<const UWorld>> PendingMovedWorlds;
-static TMap<TWeakObjectPtr<const UWorld>, double> LastMovementRebuildSecondsByWorld;
-// Limit moving props to a few updates per second because each update scans footprints and rebuilds coverage.
+// Worlds waiting for a movement update, with the frame interval of the fastest request. Zero means the timed default.
+using FMovedWorlds = TMap<TWeakObjectPtr<const UWorld>, int32>;
+static FMovedWorlds PendingMovedWorlds;
+struct FLastMovementRebuild
+{
+	double Seconds = 0.0;
+	uint64 Frame = 0;
+};
+static TMap<TWeakObjectPtr<const UWorld>, FLastMovementRebuild> LastMovementRebuildByWorld;
+// Moving props get one update every 0.25 seconds unless they ask for a frame interval, because each update scans footprints and rebuilds coverage.
 static constexpr double MovementRebuildIntervalSeconds = 0.25;
 // Worker-thread movement requests wait here until the end-of-frame update moves them to PendingMovedWorlds.
 static FCriticalSection WorkerMovedWorldsLock;
-static TSet<TWeakObjectPtr<const UWorld>> WorkerMovedWorlds;
+static FMovedWorlds WorkerMovedWorlds;
 static TSet<TWeakObjectPtr<const AActor>> WorkerDirtyActors;
+
+/** Queue a world for a movement update. The fastest request waiting for a world sets how soon it runs. */
+static void AddMovedWorld(FMovedWorlds& Worlds, const TWeakObjectPtr<const UWorld>& World, int32 UpdateFrameInterval)
+{
+	int32& Pending = Worlds.FindOrAdd(World, 0);
+	if (UpdateFrameInterval > 0 && (Pending == 0 || UpdateFrameInterval < Pending))
+	{
+		Pending = UpdateFrameInterval;
+	}
+}
+
+/** True while a world waits for a movement update that asked for a frame interval. */
+static bool HasFrameIntervalRequest(const UWorld* World)
+{
+	if (PendingMovedWorlds.FindRef(World) > 0)
+	{
+		return true;
+	}
+	FScopeLock Lock(&WorkerMovedWorldsLock);
+	return WorkerMovedWorlds.FindRef(World) > 0;
+}
 
 void RequestRebuild(const UWorld* World)
 {
@@ -310,7 +339,7 @@ void RequestRebuild(const UWorld* World)
 	}
 }
 
-void RequestActorRebuild(const AActor* Actor)
+void RequestActorRebuild(const AActor* Actor, int32 UpdateFrameInterval)
 {
 	const UWorld* World = Actor ? Actor->GetWorld() : nullptr;
 	if (!World || !FApp::CanEverRender())
@@ -321,14 +350,14 @@ void RequestActorRebuild(const AActor* Actor)
 	{
 		FScopeLock Lock(&WorkerMovedWorldsLock);
 		WorkerDirtyActors.Add(Actor);
-		WorkerMovedWorlds.Add(World);
+		AddMovedWorld(WorkerMovedWorlds, World, UpdateFrameInterval);
 		return;
 	}
 	DirtyActors.Add(Actor);
-	PendingMovedWorlds.Add(World);
+	AddMovedWorld(PendingMovedWorlds, World, UpdateFrameInterval);
 }
 
-void RequestMovementRebuild(const UWorld* World)
+void RequestMovementRebuild(const UWorld* World, int32 UpdateFrameInterval)
 {
 	if (!World || !FApp::CanEverRender())
 	{
@@ -338,10 +367,10 @@ void RequestMovementRebuild(const UWorld* World)
 	{
 		// The callback can run on a worker thread, so leave the world for the end-of-frame update instead of queuing a task.
 		FScopeLock Lock(&WorkerMovedWorldsLock);
-		WorkerMovedWorlds.Add(World);
+		AddMovedWorld(WorkerMovedWorlds, World, UpdateFrameInterval);
 		return;
 	}
-	PendingMovedWorlds.Add(World);
+	AddMovedWorld(PendingMovedWorlds, World, UpdateFrameInterval);
 }
 
 // Actors with registered exclusion components, counted per component. The instance delegate is bound only while this is not empty.
@@ -984,7 +1013,9 @@ namespace
 			Category.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UGridSampleGrassExclusionComponent, OutlinePoints)));
 			Category.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UGridSampleGrassExclusionComponent, EdgeOffsetCm)));
 			Category.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UGridSampleGrassExclusionComponent, bOnlyNearGround)));
+			Category.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UGridSampleGrassExclusionComponent, FadeStartGapCm)));
 			Category.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UGridSampleGrassExclusionComponent, MaxGroundGapCm)));
+			Category.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UGridSampleGrassExclusionComponent, UpdateRate)));
 		}
 	};
 }
@@ -1018,6 +1049,8 @@ public:
 		FWorldDelegates::LevelAddedToWorld.AddRaw(this, &FGridSampleGrassModule::OnLevelAdded);
 		FWorldDelegates::LevelRemovedFromWorld.AddRaw(this, &FGridSampleGrassModule::OnLevelRemoved);
 		FCoreDelegates::OnEndFrame.AddRaw(this, &FGridSampleGrassModule::ProcessPendingUpdates);
+		// Bound before any world exists, so the entity update bound later per world on the same delegate runs first.
+		FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.AddRaw(this, &FGridSampleGrassModule::OnWorldPreSendAllEndOfFrameUpdates);
 #if WITH_EDITOR
 		FWorldDelegates::OnPostWorldInitialization.AddRaw(this, &FGridSampleGrassModule::OnPostWorldInitialization);
 		// This module loads at PostConfigInit, so GEditor does not exist yet to subscribe to.
@@ -1037,6 +1070,7 @@ public:
 		FWorldDelegates::LevelAddedToWorld.RemoveAll(this);
 		FWorldDelegates::LevelRemovedFromWorld.RemoveAll(this);
 		FCoreDelegates::OnEndFrame.RemoveAll(this);
+		FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.RemoveAll(this);
 		FInstancedStaticMeshDelegates::OnInstanceIndexUpdated.Remove(GridSampleGrassExclusion::InstancesChangedHandle);
 		GridSampleGrassExclusion::InstancesChangedHandle.Reset();
 		GridSampleGrassExclusion::ExclusionOwners.Reset();
@@ -1050,7 +1084,7 @@ public:
 			GridSampleGrassExclusion::WorkerDirtyActors.Reset();
 		}
 		GridSampleGrassExclusion::ForgetWorld(nullptr);
-		GridSampleGrassExclusion::LastMovementRebuildSecondsByWorld.Reset();
+		GridSampleGrassExclusion::LastMovementRebuildByWorld.Reset();
 		PendingHeightWorlds.Reset();
 #if WITH_EDITOR
 		ExclusionMeshesByWorld.Reset();
@@ -1160,7 +1194,7 @@ private:
 			GridSampleGrassExclusion::WorkerMovedWorlds.Remove(World);
 			PruneActors(GridSampleGrassExclusion::WorkerDirtyActors);
 		}
-		GridSampleGrassExclusion::LastMovementRebuildSecondsByWorld.Remove(World);
+		GridSampleGrassExclusion::LastMovementRebuildByWorld.Remove(World);
 		GridSampleGrassExclusion::FullRebuildWorlds.Remove(World);
 		GridSampleGrassExclusion::ForgetWorld(World);
 		PendingHeightWorlds.Remove(World);
@@ -1257,22 +1291,42 @@ private:
 
 	TSet<TWeakObjectPtr<const UWorld>> PendingHeightWorlds;
 
+	/** Exclusions with a frame interval update after actors and entities moved and before this frame is drawn, otherwise the cut trails a fast object by one frame. */
+	void OnWorldPreSendAllEndOfFrameUpdates(UWorld* World)
+	{
+		// A flush in the middle of the tick is too early, objects can still move this frame.
+		if (World && !World->bInTick && GridSampleGrassExclusion::HasFrameIntervalRequest(World))
+		{
+			// Other worlds wait for their own flush, their objects may not have moved yet this frame.
+			TGuardValue<const UWorld*> OnlyThisWorld(MovedWorldToProcess, World);
+			ProcessPendingUpdates();
+		}
+	}
+
+	/** Set while one world's flush runs the update, so movement in other worlds stays queued. */
+	const UWorld* MovedWorldToProcess = nullptr;
+
 	/** Handle height and coverage requests in one component scan. Gather footprints once per world that needs coverage. */
 	void ProcessPendingUpdates()
 	{
 		// Keep delayed movement requests so a prop that stops still gets its final exclusion update.
 		{
 			FScopeLock Lock(&GridSampleGrassExclusion::WorkerMovedWorldsLock);
-			GridSampleGrassExclusion::PendingMovedWorlds.Append(GridSampleGrassExclusion::WorkerMovedWorlds);
+			for (const TPair<TWeakObjectPtr<const UWorld>, int32>& Moved : GridSampleGrassExclusion::WorkerMovedWorlds)
+			{
+				GridSampleGrassExclusion::AddMovedWorld(GridSampleGrassExclusion::PendingMovedWorlds, Moved.Key, Moved.Value);
+			}
 			GridSampleGrassExclusion::WorkerMovedWorlds.Reset();
 			GridSampleGrassExclusion::DirtyActors.Append(GridSampleGrassExclusion::WorkerDirtyActors);
 			GridSampleGrassExclusion::WorkerDirtyActors.Reset();
 		}
 		const double NowSeconds = FPlatformTime::Seconds();
+		// The engine frame counts drawn frames only, GFrameCounter also counts the extra steps of a fixed sub-tick.
+		const uint64 EngineFrame = UEngine::GetEngineFrameCounter();
 		if (!GridSampleGrassExclusion::PendingMovedWorlds.IsEmpty())
 		{
 			// A component unregistering during world cleanup can queue a world after OnWorldCleanup purged it.
-			for (auto It = GridSampleGrassExclusion::LastMovementRebuildSecondsByWorld.CreateIterator(); It; ++It)
+			for (auto It = GridSampleGrassExclusion::LastMovementRebuildByWorld.CreateIterator(); It; ++It)
 			{
 				if (!It.Key().IsValid())
 				{
@@ -1282,11 +1336,18 @@ private:
 		}
 		for (auto It = GridSampleGrassExclusion::PendingMovedWorlds.CreateIterator(); It; ++It)
 		{
-			const double* LastSeconds = GridSampleGrassExclusion::LastMovementRebuildSecondsByWorld.Find(*It);
-			if (!LastSeconds || NowSeconds - *LastSeconds >= GridSampleGrassExclusion::MovementRebuildIntervalSeconds)
+			if (MovedWorldToProcess && It.Key() != MovedWorldToProcess)
 			{
-				GridSampleGrassExclusion::PendingCoverageWorlds.Add(*It);
-				GridSampleGrassExclusion::LastMovementRebuildSecondsByWorld.Add(*It, NowSeconds);
+				continue;
+			}
+			const GridSampleGrassExclusion::FLastMovementRebuild* Last = GridSampleGrassExclusion::LastMovementRebuildByWorld.Find(It.Key());
+			// A frame interval follows the frame rate of the platform, and nothing ever waits longer than the default 0.25 seconds.
+			const int32 FrameInterval = It.Value();
+			const bool bDue = !Last || (FrameInterval > 0 && EngineFrame - Last->Frame >= (uint64)FrameInterval) || NowSeconds - Last->Seconds >= GridSampleGrassExclusion::MovementRebuildIntervalSeconds;
+			if (bDue)
+			{
+				GridSampleGrassExclusion::PendingCoverageWorlds.Add(It.Key());
+				GridSampleGrassExclusion::LastMovementRebuildByWorld.Add(It.Key(), {NowSeconds, EngineFrame});
 				It.RemoveCurrent();
 			}
 		}

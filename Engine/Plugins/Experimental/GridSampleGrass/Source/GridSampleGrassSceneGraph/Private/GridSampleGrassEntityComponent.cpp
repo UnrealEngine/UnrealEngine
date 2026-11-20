@@ -1173,8 +1173,13 @@ namespace
 			}
 			AddRow(TEXT("EdgeOffsetCm"));
 			AddRow(TEXT("OnlyNearGround"));
-			if (IDetailPropertyRow* GapRow = AddRow(TEXT("MaxGroundGapCm")))
+			for (const TCHAR* GapName : { TEXT("FadeStartGapCm"), TEXT("MaxGroundGapCm") })
 			{
+				IDetailPropertyRow* GapRow = AddRow(GapName);
+				if (!GapRow)
+				{
+					continue;
+				}
 				// Greyed out while the near ground test is off, like the actor's edit condition.
 				GapRow->IsEnabled(TAttribute<bool>::CreateLambda([Objects]()
 				{
@@ -1189,6 +1194,7 @@ namespace
 					return true;
 				}));
 			}
+			AddRow(TEXT("UpdateRateSetting"));
 		}
 	};
 }

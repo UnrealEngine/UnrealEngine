@@ -35,6 +35,8 @@ namespace GridSampleGrassExclusion
 		float MinZCm = 0.0f;
 		/** Maximum gap above ground that still clears grass. Max float disables the ground check. */
 		float MaxGroundGapCm = TNumericLimits<float>::Max();
+		/** Gap above ground where the cut starts as a point, growing to full size at MaxGroundGapCm. Values not above MaxGroundGapCm keep the hard switch. */
+		float FadeStartGapCm = 0.0f;
 	};
 
 	/** Footprints of actors and other exclusion sources in one world, kept between updates. */
@@ -45,6 +47,7 @@ namespace GridSampleGrassExclusion
 	{
 		float EdgeOffsetCm = 0.0f;
 		float MaxGroundGapCm = TNumericLimits<float>::Max();
+		float FadeStartGapCm = 0.0f;
 		bool bTightFootprint = true;
 		/** A closed outline needs at least this many points. */
 		static constexpr int32 MinOutlinePoints = 3;
@@ -88,8 +91,15 @@ namespace GridSampleGrassExclusion
 		}
 	};
 
-	/** Update a non-actor source on the game thread. Unchanged meshes do not rebuild coverage. */
-	GRIDSAMPLEGRASS_API void SetMeshSource(const UObject* Source, const FSettings& Settings, const TArray<FMeshInstance>& Meshes);
+	/** Frames between updates for an update rate enum, zero for the default of one update every 0.25 seconds. */
+	template <typename RateType>
+	int32 GetUpdateFrameInterval(RateType Rate)
+	{
+		return Rate == RateType::EveryFrame ? 1 : (Rate == RateType::EverySecondFrame ? 2 : 0);
+	}
+
+	/** Update a non-actor source on the game thread. Unchanged meshes do not rebuild coverage. A moved source updates the grass once every UpdateFrameInterval frames, zero keeps the default of one update every 0.25 seconds. */
+	GRIDSAMPLEGRASS_API void SetMeshSource(const UObject* Source, const FSettings& Settings, const TArray<FMeshInstance>& Meshes, int32 UpdateFrameInterval = 0);
 	GRIDSAMPLEGRASS_API void RemoveMeshSource(const UObject* Source);
 
 	/** Trace the real outline of some meshes seen from above, in the XY plane of OutlineSpace. */
@@ -169,11 +179,11 @@ namespace GridSampleGrassExclusion
 	/** Queue a rebuild of every footprint in one world at end of frame. Use after mesh or collision asset edits, undo and Blueprint recompiles. */
 	GRIDSAMPLEGRASS_API void RequestRebuild(const UWorld* World);
 
-	/** Queue an update of one actor's footprints from any thread. Updates are rate limited per world, but the final state is always applied. */
-	GRIDSAMPLEGRASS_API void RequestActorRebuild(const AActor* Actor);
+	/** Queue an update of one actor's footprints from any thread. Updates are rate limited per world, but the final state is always applied. UpdateFrameInterval works as in SetMeshSource. */
+	GRIDSAMPLEGRASS_API void RequestActorRebuild(const AActor* Actor, int32 UpdateFrameInterval = 0);
 
-	/** Queue a field refresh from any thread for field moves. Updates are rate limited, but the final position is always applied. */
-	GRIDSAMPLEGRASS_API void RequestMovementRebuild(const UWorld* World);
+	/** Queue a field refresh from any thread for field moves. Updates are rate limited, but the final position is always applied. UpdateFrameInterval works as in SetMeshSource. */
+	GRIDSAMPLEGRASS_API void RequestMovementRebuild(const UWorld* World, int32 UpdateFrameInterval = 0);
 
 	/** Count the actors that own exclusion components, which keeps instance changes watched only while any exist. */
 	void AddExclusionOwner(const AActor* Owner);

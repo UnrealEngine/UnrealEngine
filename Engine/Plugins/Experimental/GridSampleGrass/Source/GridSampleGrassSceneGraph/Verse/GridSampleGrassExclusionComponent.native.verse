@@ -14,6 +14,15 @@ GridSampleGrass<epic_internal> := module:
         @doc("Uses the authored outline, which moves with the entity. Use this for props that slide and turn on the ground.")
         CustomOutline
 
+    @doc("How often the grass is updated while an exclusion moves. The two frame choices count rendered frames, so they follow the frame rate of each platform.")
+    grid_sample_grass_exclusion_update_rate<native><epic_internal> := enum<open>:
+        @doc("At most one update every 0.25 seconds, on every platform. Use this for props that rarely move.")
+        FourTimesPerSecond
+        @doc("One update every second frame, which is 30 a second at 60 FPS and 15 a second at 30 FPS. Half the cost of `EveryFrame`.")
+        EverySecondFrame
+        @doc("One update every frame, which is 60 a second at 60 FPS and 30 a second at 30 FPS. Use this for fast things the player watches, like a ball.")
+        EveryFrame
+
     @doc("Clears every Grid Sample Grass field beneath this entity's meshes, regardless of preset. Descendant meshes can cover a whole prefab.")
     grid_sample_grass_exclusion_component<native><epic_internal> := class<final_super>(component, enableable):
 
@@ -87,6 +96,17 @@ GridSampleGrass<epic_internal> := module:
         var _Outline<private><native>:grid_sample_grass_outline = grid_sample_grass_outline{}
         OnRep__Outline<native>():void
 
+        @doc("Selects how often the grass is updated while this entity moves: 4 times a second, every second frame, or every frame. Each update redraws every exclusion in the level, so use the two frame choices only for the few things that need them.")
+        var UpdateRate<epic_internal><getter(GetUpdateRate)><setter(SetUpdateRate)>:grid_sample_grass_exclusion_update_rate = external{}
+        GetUpdateRate<private><native>(:accessor)<transacts>:grid_sample_grass_exclusion_update_rate
+        SetUpdateRate<private><native>(:accessor, Value:grid_sample_grass_exclusion_update_rate)<transacts>:void
+        @editable{EditorIgnoreAccessSpecifiers := true}
+        @display_name("Update Rate")
+        @tool_tip("How often the grass is updated while this entity moves: 4 times a second, every second frame, or every frame. Each update redraws every exclusion in the level, so use the two frame choices only for the few things that need them.")
+        @replicated("RepNotify")
+        var UpdateRateSetting<private><native>:grid_sample_grass_exclusion_update_rate = grid_sample_grass_exclusion_update_rate.FourTimesPerSecond
+        OnRep_UpdateRateSetting<native>():void
+
         @doc("Keeps grass under elevated meshes whose bottom is farther than MaxGroundGap from the grass surface.")
         var OnlyAffectNearGround<epic_internal><getter(GetOnlyAffectNearGround)><setter(SetOnlyAffectNearGround)>:logic = external{}
         GetOnlyAffectNearGround<private><native>(:accessor)<transacts>:logic
@@ -97,6 +117,19 @@ GridSampleGrass<epic_internal> := module:
         @replicated("RepNotify")
         var OnlyNearGround<private><native>:logic = false
         OnRep_OnlyNearGround<native>():void
+
+        @doc("Distance in centimeters from the grass surface to the mesh bottom where the cut starts as a point. The cut grows as the mesh comes down and reaches full size at `MaxGroundGap`. At `0.0`, or any value not above `MaxGroundGap`, the grass switches off at once, and so do outlines that bend around their own middle, like a U shape. Used when `OnlyAffectNearGround` is enabled.")
+        var FadeStartGap<epic_internal><getter(GetFadeStartGap)><setter(SetFadeStartGap)>:float = external{}
+        GetFadeStartGap<private><native>(:accessor)<transacts>:float
+        SetFadeStartGap<private><native>(:accessor, Value:float)<transacts>:void
+        @editable_number(float):
+            EditorIgnoreAccessSpecifiers := true
+            MinValue := option{0.0}
+        @display_name("Fade Start Gap (cm)")
+        @tool_tip("Distance in centimeters from the grass surface to the mesh bottom where the cut starts as a point. It grows as the mesh comes down and reaches full size at Max Ground Gap. At 0, or any value not above Max Ground Gap, the grass switches off at once, and so do outlines that bend around their own middle, like a U shape. Used when Only Near Ground is enabled.")
+        @replicated("RepNotify")
+        var FadeStartGapCm<private><native>:float = 0.0
+        OnRep_FadeStartGapCm<native>():void
 
         @doc("Maximum distance in centimeters from the grass surface to the mesh bottom. Used when OnlyAffectNearGround is enabled.")
         var MaxGroundGap<epic_internal><getter(GetMaxGroundGap)><setter(SetMaxGroundGap)>:float = external{}
