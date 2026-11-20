@@ -3521,8 +3521,35 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			Scripting->ImportInstanceParameters(Instance, *Text);
 			TestTrue(TEXT("Imported"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(nullptr));
 
+			// The import gives the values their parameter Ids, which the export leaves out: the same values give the same text
+			const FString TextAgain = Scripting->ExportInstanceParameters(Instance).Get(FString());
+			TestEqual(TEXT("Import then export gives the same text"), TextAgain, *Text);
+			TestFalse(TEXT("No parameter Ids exported"), TextAgain.Contains(TEXT("Id=")));
+
 			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
 			TestTrue(TEXT("Value before the import"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+		});
+
+		It(TEXT("exports the same values set in another order as the same text, in parameter name order"), [this]()
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_ParameterTextOrder"));
+			UCustomizableObjectInstance* First = Object ? CreateInstance(Object, TEXT("COI_ParameterTextOrderA")) : nullptr;
+			UCustomizableObjectInstance* Second = Object ? CreateInstance(Object, TEXT("COI_ParameterTextOrderB")) : nullptr;
+			if (!First || !Second)
+			{
+				return;
+			}
+
+			Scripting->SetFloatParameter(First, TEXT("Width"), 0.5f);
+			Scripting->SetFloatParameter(First, TEXT("Age"), 0.25f);
+			Scripting->SetFloatParameter(Second, TEXT("Age"), 0.25f);
+			Scripting->SetFloatParameter(Second, TEXT("Width"), 0.5f);
+			const FString FirstText = Scripting->ExportInstanceParameters(First).Get(FString());
+			const FString SecondText = Scripting->ExportInstanceParameters(Second).Get(FString());
+			TestEqual(TEXT("Same values in another order, same text"), SecondText, FirstText);
+			const int32 AgePosition = FirstText.Find(TEXT("\"Age\""));
+			const int32 WidthPosition = FirstText.Find(TEXT("\"Width\""));
+			TestTrue(TEXT("In parameter name order"), AgePosition != INDEX_NONE && AgePosition < WidthPosition);
 		});
 
 		It(TEXT("imports the parameters of an instance of another object by name, keeping the instance's object"), [this]()

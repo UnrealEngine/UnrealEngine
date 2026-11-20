@@ -3045,6 +3045,72 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
+	/** Clears the Ids of the parameter values of Descriptor: they belong to one compilation of its object, not to the values. */
+	void ClearParameterIds(FCustomizableObjectInstanceDescriptor& Descriptor)
+	{
+		for (TFieldIterator<FMapProperty> It(FCustomizableObjectInstanceDescriptor::StaticStruct()); It; ++It)
+		{
+			const FStructProperty* ValueProperty = CastField<FStructProperty>(It->ValueProp);
+			if (!ValueProperty)
+			{
+				continue;
+			}
+
+			const FStructProperty* IdProperty = FindFProperty<FStructProperty>(ValueProperty->Struct, TEXT("Id"));
+			if (!IdProperty || IdProperty->Struct != TBaseStructure<FGuid>::Get())
+			{
+				continue;
+			}
+
+			FScriptMapHelper Values(*It, It->ContainerPtrToValuePtr<void>(&Descriptor));
+			for (FScriptMapHelper::FIterator ValueIt(Values); ValueIt; ++ValueIt)
+			{
+				FGuid* Id = IdProperty->ContainerPtrToValuePtr<FGuid>(Values.GetValuePtr(ValueIt));
+				Id->Invalidate();
+			}
+		}
+	}
+
+
+	/** Sorts the parameter values of Descriptor by parameter name, which neither the order they were set in nor a reload changes. */
+	void SortParameterValuesByName(FCustomizableObjectInstanceDescriptor& Descriptor)
+	{
+		for (TFieldIterator<FMapProperty> It(FCustomizableObjectInstanceDescriptor::StaticStruct()); It; ++It)
+		{
+			if (!It->KeyProp->IsA<FStrProperty>())
+			{
+				continue;
+			}
+
+			void* Map = It->ContainerPtrToValuePtr<void>(&Descriptor);
+			FScriptMapHelper Values(*It, Map);
+			TArray<int32> Indices;
+			Indices.Reserve(Values.Num());
+			for (FScriptMapHelper::FIterator ValueIt(Values); ValueIt; ++ValueIt)
+			{
+				Indices.Add(ValueIt.GetInternalIndex());
+			}
+
+			Indices.Sort([&Values](int32 First, int32 Second) -> bool
+				{
+					const FString& FirstName = FStrProperty::GetPropertyValue(Values.GetKeyPtr(First));
+					const FString& SecondName = FStrProperty::GetPropertyValue(Values.GetKeyPtr(Second));
+					return FirstName < SecondName;
+				});
+
+			void* Sorted = It->AllocateAndInitializeValue();
+			FScriptMapHelper SortedValues(*It, Sorted);
+			for (const int32 Index : Indices)
+			{
+				SortedValues.AddPair(Values.GetKeyPtr(Index), Values.GetValuePtr(Index));
+			}
+
+			It->CopyCompleteValue(Map, Sorted);
+			It->DestroyAndFreeValue(Sorted);
+		}
+	}
+
+
 	/** A compiled object's default value of a parameter, as GetCustomizableObjectInfo shows it. Empty for types without a setter. */
 	FString ExportParameterDefaultValue(const UCustomizableObject& Object, const FString& Name, EMutableParameterType Type)
 	{
@@ -6040,6 +6106,8 @@ TOptional<FString> UCustomizableObjectScriptingSubsystem::ExportInstanceParamete
 	// keeps that instance's object. ToString's text, also the editor's, is what ImportInstanceParameters reads (with PPF_None).
 	FCustomizableObjectInstanceDescriptor Descriptor = Instance->GetPrivate()->GetDescriptor();
 	Descriptor.SetCustomizableObject(nullptr);
+	ClearParameterIds(Descriptor);
+	SortParameterValuesByName(Descriptor);
 	return Descriptor.ToString();
 }
 

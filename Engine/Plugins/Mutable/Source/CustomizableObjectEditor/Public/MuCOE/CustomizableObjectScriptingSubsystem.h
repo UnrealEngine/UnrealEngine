@@ -690,7 +690,9 @@ public:
 
 	/**
 	 * Returns all the parameter values of an instance and its state as text, as the instance editor's "Copy All Parameters"
-	 * copies them but without the instance's object, to set them back or on another instance with ImportInstanceParameters.
+	 * copies them but without the instance's object or the parameters' Ids, which belong to one compilation of the object,
+	 * and with the values in parameter name order: the same values always give the same text. Set them back, or on another
+	 * instance, with ImportInstanceParameters.
 	 * Only the values the instance set are listed: "()" for an instance at its defaults.
 	 * @param Instance The instance to read.
 	 * @return No value if it raises.
