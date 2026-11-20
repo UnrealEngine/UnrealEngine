@@ -21,6 +21,7 @@
 #include "RayTracingShaderBindingTable.h"
 #include "RayTracingInstanceBufferUtil.h"
 #include "RayTracingInstanceBuffer.h"
+#include "RayTracingGeometryTable.h"
 #include "RayTracingGeometryInstance.h"
 #include "RayTracingGeometryManagerTypes.h"
 #include "RayTracingDebugTypes.h"
@@ -203,7 +204,13 @@ public:
 
 	TConstArrayView<FRayTracingGeometryInstance> GetInstances(ERayTracingSceneLayer Layer) const { return MakeArrayView(Layers[uint8(Layer)].Instances); }
 
-	FRayTracingGeometryInstance& GetInstance(FInstanceHandle Handle) { return Layers[uint8(Handle.Layer)].Instances[Handle.Index]; }
+	// Transient instances only: changing the geometry of a cached instance must go through UpdateCachedInstanceGeometry() to keep its GeometryTable slot.
+	FRayTracingGeometryInstance& GetInstance(FInstanceHandle Handle)
+	{
+		FLayer& Layer = Layers[uint8(Handle.Layer)];
+		check(Handle.Index >= Layer.GetCachedInstanceSectionSize());
+		return Layer.Instances[Handle.Index];
+	}
 
 	uint32 GetNumTLASInstances(ERayTracingSceneLayer Layer, FViewHandle ViewHandle) const;
 
@@ -287,6 +294,10 @@ private:
 		// Used to speed up MarkInstanceVisibleInStream(...) by avoiding reading from Instances array.
 		TBitArray<> NaniteInstanceMask;
 
+		// GeometryTable slot of each cached instance, FRayTracingGeometryTable::InvalidSlot for free entries and Nanite ray tracing instances.
+		// Covers the cached section of Instances only.
+		TArray<uint32> CachedGeometrySlots;
+
 		TArray<FRayTracingInstanceDebugData> InstancesDebugData;
 
 		TArray<int32> CachedInstancesFreeList;
@@ -303,6 +314,9 @@ private:
 	};
 
 	TArray<FLayer> Layers;
+
+	// Shared by all layers. Changes only while cached instances are unlocked.
+	FRayTracingGeometryTable GeometryTable;
 
 	static void MarkInstanceVisibleInStream(const FLayer& Layer, FLayerView& LayerView, int32 InstanceIndex);
 

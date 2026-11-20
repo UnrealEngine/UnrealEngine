@@ -179,6 +179,10 @@ UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(32, TransientDynamicInstances,       "   
 // Unique geometries of each layer/view's regular instance stream; each is a per-frame hash insert and a BLAS address write.
 // Nanite ray tracing BLASes are resolved on the GPU and are not counted.
 UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(40, ReferencedGeometries,            "Referenced Geometries");
+// Geometry table slots, including free ones. Each geometry referenced by a cached instance has a slot; Nanite ray tracing instances hold none.
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(41, GeometryTableSize,               "Geometry Table Size");
+// Slots in use: unique geometries of all cached instances, visible or not.
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(42, GeometryTableUsedSlots,          "   Used");
 
 // Instance descriptors, instance groups and CPU transforms, excluding BLAS addresses (8 bytes per referenced geometry).
 UE_RAYTRACING_SCENE_DECLARE_FLOAT_STAT(50, InstanceUploadKB,                "Instance Upload (KB)");
@@ -215,6 +219,8 @@ namespace UE::RayTracingScene::Private
 		uint64 NumTransientDynamicInstances = 0;
 
 		uint64 NumReferencedGeometries = 0;
+		uint64 NumGeometryTableSlots = 0;
+		uint64 NumUsedGeometryTableSlots = 0;
 		uint64 InstanceUploadBytes = 0;
 	};
 
@@ -271,6 +277,8 @@ namespace UE::RayTracingScene::Private
 		UE_RAYTRACING_SCENE_SET_DWORD_STAT(32, TransientDynamicInstances, Stats.NumTransientDynamicInstances);
 
 		UE_RAYTRACING_SCENE_SET_DWORD_STAT(40, ReferencedGeometries, Stats.NumReferencedGeometries);
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(41, GeometryTableSize, Stats.NumGeometryTableSlots);
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(42, GeometryTableUsedSlots, Stats.NumUsedGeometryTableSlots);
 
 		UE_RAYTRACING_SCENE_SET_FLOAT_STAT(50, InstanceUploadKB, double(Stats.InstanceUploadBytes) / 1024.0);
 
@@ -402,6 +410,12 @@ void FRayTracingScene::SubmitStats(const RayTracing::FGatherStats& GatherStats)
 
 	const bool bCountCachedInstances = StatsFrame != GStatsFrame;
 	StatsFrame = GStatsFrame;
+
+	if (bCountCachedInstances)
+	{
+		Stats.NumGeometryTableSlots += GeometryTable.GetNumSlots();
+		Stats.NumUsedGeometryTableSlots += GeometryTable.GetNumLiveSlots();
+	}
 
 	for (const FLayer& Layer : Layers)
 	{
@@ -1352,10 +1366,17 @@ FRayTracingScene::FInstanceHandle FRayTracingScene::AddCachedInstance(FRayTracin
 
 	uint32 InstanceIndex = UINT32_MAX;
 
+	// Nanite ray tracing instances resolve their geometry on the GPU, so they don't hold a slot.
+	const uint32 GeometrySlot = bNaniteRayTracing ? FRayTracingGeometryTable::InvalidSlot : GeometryTable.Acquire(GeometryRHI);
+
 	if (Layer.CachedInstancesFreeList.IsEmpty())
 	{
 		InstanceIndex = Layer.Instances.Add(MoveTemp(Instance));
 		Layer.NaniteInstanceMask.Add(bNaniteRayTracing);
+
+		// Fails if transient instances were added first, which would also misplace this instance.
+		check(InstanceIndex == uint32(Layer.CachedGeometrySlots.Num()));
+		Layer.CachedGeometrySlots.Add(GeometrySlot);
 	}
 	else
 	{
@@ -1365,6 +1386,9 @@ FRayTracingScene::FInstanceHandle FRayTracingScene::AddCachedInstance(FRayTracin
 		// The slot is being reused, so the previous occupant's flag is overwritten rather than accumulated.
 		check(Layer.NaniteInstanceMask.IsValidIndex(InstanceIndex));
 		Layer.NaniteInstanceMask[InstanceIndex] = bNaniteRayTracing;
+
+		check(Layer.CachedGeometrySlots[InstanceIndex] == FRayTracingGeometryTable::InvalidSlot);
+		Layer.CachedGeometrySlots[InstanceIndex] = GeometrySlot;
 	}
 
 	check(Layer.Instances.Num() == Layer.NaniteInstanceMask.Num());
@@ -1409,6 +1433,10 @@ void FRayTracingScene::FreeCachedInstance(FInstanceHandle Handle)
 
 	Layer.Instances[Handle.Index] = {};
 	Layer.NaniteInstanceMask[Handle.Index] = false;
+
+	GeometryTable.Release(Layer.CachedGeometrySlots[Handle.Index]);
+	Layer.CachedGeometrySlots[Handle.Index] = FRayTracingGeometryTable::InvalidSlot;
+
 	Layer.CachedInstancesFreeList.Push(Handle.Index);
 	--Layer.NumCachedInstances;
 
@@ -1435,6 +1463,15 @@ void FRayTracingScene::UpdateCachedInstanceGeometry(FInstanceHandle Handle, FRHI
 
 	Layer.Instances[Handle.Index].GeometryRHI = GeometryRHI;
 	Layer.Instances[Handle.Index].InstanceContributionToHitGroupIndex = InstanceContributionToHitGroupIndex;
+
+	if (!Layer.NaniteInstanceMask[Handle.Index])
+	{
+		// Acquire before releasing, so updating to the same geometry keeps its slot.
+		uint32& GeometrySlot = Layer.CachedGeometrySlots[Handle.Index];
+		const uint32 PreviousGeometrySlot = GeometrySlot;
+		GeometrySlot = GeometryTable.Acquire(GeometryRHI);
+		GeometryTable.Release(PreviousGeometrySlot);
+	}
 
 	if (bInstanceDebugDataEnabled)
 	{
@@ -1598,6 +1635,7 @@ void FRayTracingScene::Reset()
 
 		Layer.Instances.SetNum(CachedInstanceSectionSize);
 		Layer.NaniteInstanceMask.SetNum(CachedInstanceSectionSize, false);
+		check(Layer.CachedGeometrySlots.Num() == int32(CachedInstanceSectionSize));
 		Layer.NumTransientStaticInstances = 0;
 		Layer.NumTransientDynamicInstances = 0;
 		Layer.InstancesDebugData.SetNum(bInstanceDebugDataEnabled ? CachedInstanceSectionSize : 0);
