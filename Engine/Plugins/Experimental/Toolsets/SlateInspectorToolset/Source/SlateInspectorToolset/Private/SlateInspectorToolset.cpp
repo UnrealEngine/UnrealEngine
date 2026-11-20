@@ -241,7 +241,8 @@ bool HasArrangedSize(TSharedRef<SWidget> Widget, FString& OutReason)
  * top-level windows). A hit on the widget or any descendant counts. A hit on an ancestor counts
  * only when the widget itself is not hit-test visible, since Slate then routes to the ancestor,
  * and nothing between them clips the point away. A Hidden or Collapsed widget, or one under such
- * an ancestor, is never reached.
+ * an ancestor, is never reached, even while the hit test still finds it because its window has not
+ * painted since it was hidden.
  *
  * @param Windows    Interactive top-level windows, from FSlateApplication::GetInteractiveTopLevelWindows.
  * @param OutReason  When not null, filled in with what is in the way.
@@ -263,6 +264,27 @@ bool PointReachesWidget(TSharedRef<SWidget> Widget, const FVector2D& Point, cons
 		return false;
 	}
 
+	// Unlike HitTestInvisible, nothing of a Hidden or Collapsed target is painted, so an ancestor hit must not count.
+	for (TSharedPtr<SWidget> Walk = Widget; Walk.IsValid(); Walk = Walk->GetParentWidget())
+	{
+		if (Walk->GetVisibility().IsVisible())
+		{
+			continue;
+		}
+		if (OutReason)
+		{
+			*OutReason = Walk == Widget
+				? FString::Printf(
+					TEXT("%s is %s, so it cannot receive input"),
+					*DescribeWidget(Widget), *Walk->GetVisibility().ToString())
+				: FString::Printf(
+					TEXT("%s is inside %s, which is %s, so nothing inside it can receive input"),
+					*DescribeWidget(Widget), *DescribeWidget(Walk.ToSharedRef()),
+					*Walk->GetVisibility().ToString());
+		}
+		return false;
+	}
+
 	// The target is on the path: it either receives the event itself, or a descendant of it does
 	// because the point is deeper inside. Both are hits on the target's own branch.
 	if (PathUnderPoint.ContainsWidget(&Widget.Get()))
@@ -276,7 +298,6 @@ bool PointReachesWidget(TSharedRef<SWidget> Widget, const FVector2D& Point, cons
 	const TSharedRef<SWidget> HitWidget = PathUnderPoint.GetLastWidget();
 	const bool bTargetIsHitTestVisible = Widget->GetVisibility().IsHitTestVisible();
 	TSharedPtr<SWidget> DisabledWidget;
-	TSharedPtr<SWidget> HiddenWidget;
 	bool bPointIsOutsideAnIntermediate = false;
 	bool bHitIsAncestorOfTarget = false;
 	for (TSharedPtr<SWidget> Walk = Widget; Walk.IsValid(); Walk = Walk->GetParentWidget())
@@ -291,10 +312,6 @@ bool PointReachesWidget(TSharedRef<SWidget> Widget, const FVector2D& Point, cons
 		{
 			DisabledWidget = Walk;
 		}
-		if (!HiddenWidget.IsValid() && !Walk->GetVisibility().IsVisible())
-		{
-			HiddenWidget = Walk;
-		}
 
 		// A widget between the target and the hit that clips, or that would itself have been hit,
 		// hides the target wherever the point is outside it (e.g. a scroll panel with the target
@@ -304,24 +321,6 @@ bool PointReachesWidget(TSharedRef<SWidget> Widget, const FVector2D& Point, cons
 		{
 			bPointIsOutsideAnIntermediate = true;
 		}
-	}
-
-	// Hidden and Collapsed also fail IsHitTestVisible, but unlike HitTestInvisible nothing of the target is
-	// painted, so the ancestor hit below would take the event alone. Collapsed also keeps stale geometry.
-	if (HiddenWidget.IsValid())
-	{
-		if (OutReason)
-		{
-			*OutReason = HiddenWidget == Widget
-				? FString::Printf(
-					TEXT("%s is %s, so it cannot receive input"),
-					*DescribeWidget(Widget), *HiddenWidget->GetVisibility().ToString())
-				: FString::Printf(
-					TEXT("%s is inside %s, which is %s, so nothing inside it can receive input"),
-					*DescribeWidget(Widget), *DescribeWidget(HiddenWidget.ToSharedRef()),
-					*HiddenWidget->GetVisibility().ToString());
-		}
-		return false;
 	}
 
 	if (bHitIsAncestorOfTarget && DisabledWidget.IsValid())
