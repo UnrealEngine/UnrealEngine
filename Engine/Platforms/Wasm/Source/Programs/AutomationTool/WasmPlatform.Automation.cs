@@ -3068,7 +3068,13 @@ public class WasmPlatform : Platform
 
 		public string Get(string Key)
 		{
-			if (!Config.TryGetValue(Section, Key, out string Value))
+			return Get(Section, Key);
+		}
+
+		/// <summary>A key of the given section of the project's Engine config (the [CrashReportClient] settings, say)</summary>
+		public string Get(string FromSection, string Key)
+		{
+			if (!Config.TryGetValue(FromSection, Key, out string Value))
 			{
 				return null;
 			}
@@ -3118,6 +3124,8 @@ public class WasmPlatform : Platform
 			("bCrashReportEnsures", "ue-crash-ensures", BoolMeta),
 			("bCrashReportOutOfMemory", "ue-crash-oom", BoolMeta),
 			("bCrashReportIncludeLog", "ue-crash-log", BoolMeta),
+			// EWasmCrashReportDetail: the name (also qualified) or its index (1 = Standard); anything else is the default, Minimal
+			("CrashReportDetail", "ue-crash-detail", x => new[] { "1", "Standard", "EWasmCrashReportDetail::Standard" }.Contains(x.Trim(), StringComparer.OrdinalIgnoreCase) ? "standard" : "minimal"),
 			("MinLogicalCpus", "ue-min-cpus", x => x),
 			("MinDeviceMemoryGB", "ue-min-memory-gb", x => x),
 			("RequiredTextureFeatures", "ue-texture-formats", x => x),
@@ -3141,10 +3149,21 @@ public class WasmPlatform : Platform
 			("DesktopPthreadPoolSize", "ue-pool-desktop", PoolMeta),
 		};
 
-		/// <summary>A bool setting as the page reads it: 1 or 0, from the spellings the engine's config reader takes as true</summary>
+		/// <summary>The project's CrashReportClient settings ([CrashReportClient] in its Engine config: the section the engine
+		/// hands CrashReportClient with a crash, FGenericCrashContext::ConfigSectionName) that a standard web report follows
+		/// (CrashReportCoreConfig.cpp; Docs/CrashReporting.md). Unset: the template's meta, CrashReportClient's own default. The
+		/// player's comment and the contact opt-in come from the page's send dialog, not from these settings</summary>
+		static readonly (string Key, string Meta, Func<string, string> Convert)[] CrashReportClientKeys =
+		{
+			("bSendLogFile", "ue-crash-send-log", BoolMeta),
+		};
+
+		/// <summary>A bool setting as the page reads it: 1 or 0, from the spellings the engine's config reader takes as true
+		/// (FCString::ToBool: true, yes, on, or any nonzero number)</summary>
 		static string BoolMeta(string Value)
 		{
-			return new[] { "True", "Yes", "On", "1" }.Contains(Value.Trim(), StringComparer.OrdinalIgnoreCase) ? "1" : "0";
+			string Trimmed = Value.Trim();
+			return new[] { "True", "Yes", "On" }.Contains(Trimmed, StringComparer.OrdinalIgnoreCase) || (int.TryParse(Trimmed, out int Number) && Number != 0) ? "1" : "0";
 		}
 
 		/// <summary>EWasmThreadingMode as the page reads it: single or threaded. The ini may hold the name (also qualified,
@@ -3166,9 +3185,10 @@ public class WasmPlatform : Platform
 		/// such tag, e.g. ue-native-build)</summary>
 		public string ApplyToPage(string Page)
 		{
-			foreach ((string Key, string Meta, Func<string, string> Convert) in MetaKeys)
+			foreach ((string FromSection, string Key, string Meta, Func<string, string> Convert) in MetaKeys.Select(x => (Section, x.Key, x.Meta, x.Convert))
+				.Concat(CrashReportClientKeys.Select(x => ("CrashReportClient", x.Key, x.Meta, x.Convert))))
 			{
-				string Value = Get(Key);
+				string Value = Get(FromSection, Key);
 				if (Value == null)
 				{
 					continue;

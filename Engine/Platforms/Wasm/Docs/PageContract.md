@@ -87,7 +87,16 @@ an unhandled wasm rejection does not stop the page. `ue-crash-format` (setting `
 context: written by the engine before it aborts, or completed by the page from the JavaScript stack for a wasm trap or an
 Emscripten abort) and `WasmCrashInfo.json`, posted as `application/octet-stream` with the query
 `AppID=CrashReporter&AppVersion=<engine version>&AppEnvironment=<Dev|Release>&UploadType=crashreports&UserID=||`; `json` is
-one JSON POST of `WasmCrashInfo.json`'s fields and `context`. `credentials: 'omit'` and no Referer either way. What leaves is
+one JSON POST of `WasmCrashInfo.json`'s fields and `context`. `credentials: 'omit'` and no Referer either way.
+`ue-crash-detail` (setting `CrashReportDetail`) says what a report holds, with CrashReportClient's meaning: `minimal` (the
+setting's and the template's default, and a page without the meta) is the allowlisted report below; `standard` is what
+CrashReportClient sends from a desktop game: the engine's whole context with its IDs (`LoginId`, `MachineId`; `EpicAccountId`
+only when the player ticked "Allow us to contact you" in the send dialog, so never under consent `always` or for an ensure),
+the user name and command line only for an internal build (else empty and `CommandLineRemoved`), the game's log of this page
+load as `<Project>.log` (`crc`) or `log_text` (`json`), masked by the page's line mask, as the project's `[CrashReportClient]`
+`bSendLogFile` says (UAT writes it as `ue-crash-send-log`, default `1`), and `UserID=<LoginId>|<EpicAccountId>|`
+([CrashReporting.md](CrashReporting.md#what-leaves-standard)). Under either, `UserDescription` and `bAllowToBeContacted` are
+the send dialog's, once each. What leaves under `minimal` is
 a list of fields ([CrashReporting.md](CrashReporting.md#what-leaves)): the context is rebuilt from the report's IDs and
 type, the build, the memory figures, `RHI.RHIName` and `RHI.FeatureLevel`, the browser's name, major version and OS, the
 `<ErrorMessage>` reduced to the engine's `[File:] [Line:]` line (or a wasm trap's kind in words; any other message is sent
@@ -98,15 +107,17 @@ game data, GPU name, log, engine line, page address or `mismatches` list leaves.
 errors are reported (kind `abort` or `page`) as well as the classified kinds. The report is built when the game stops, under
 both consents. `ue-crash-consent` `ask` (default, `bCrashReportAsksFirst`): the error card offers "Send a report" and nothing
 leaves before the click, which uploads the report built at the stop, with one muted line under the buttons (`#report-note`)
-naming what the report holds ("where the error happened and its call stack, the game's name and version, your browser's name
+naming what the report holds (standard: "the game's error report (where the error happened and its call stack, the game's
+name and version, its settings and memory figures, the ID the game keeps for this browser, and your account ID if you signed
+in and allow us to contact you), your browser's name and version, the game files' checksums[ and the game's log]"; minimal: "where the error happened and its call stack, the game's name and version, your browser's name
 and version, the web graphics tier, memory figures, the game files' checksums and random IDs for this report"; translated
 through the page strings, the button's `aria-describedby`) and the endpoint's host; a report that will not be sent
 (`-nocrashreports`, an out-of-memory context without `ue-crash-oom` `1`) withdraws the button and the line. `always`: sent
 at once, no line. Each upload logs `PAGE CRASH_REPORT sent <format> <kind> <bytes> bytes, status <n>, CrashGUID <guid>,
 endpoint <origin and path>, request id <id or none>`, a failure `PAGE CRASH_REPORT failed, CrashGUID <guid or none>: ...`.
 `ue-crash-ensures` `1` (setting `bCrashReportEnsures`, with `always` only): the engine's first four distinct ensures are
-non-fatal reports too (event `ue-ensure`). `ue-crash-log` (setting `bCrashReportIncludeLog`) is not read: no log, game data
-or engine line is ever sent. `ue-crash-oom` `1` (setting `bCrashReportOutOfMemory`; default `0`): an out-of-memory stop (the page's
+non-fatal reports too (event `ue-ensure`). `ue-crash-log` (setting `bCrashReportIncludeLog`) is not read: a minimal report
+never sends a log, game data or engine line; a standard one sends the log as `ue-crash-send-log` says. `ue-crash-oom` `1` (setting `bCrashReportOutOfMemory`; default `0`): an out-of-memory stop (the page's
 `out-of-memory` card, or an engine context of type `OutOfMemory`) is reported too; with `0` it is never uploaded. A lost GPU
 device the page completes the context for is `CrashType` `GPUCrash`. `-nocrashreports` on the command line: no report. Symbolizing: `Build/Tools/deploy/symbolize.py` with the
 `.js.symbols` in `Wasm-Debug` (every configuration) reads the upload body, its `CrashContext.runtime-xml` or the JSON.

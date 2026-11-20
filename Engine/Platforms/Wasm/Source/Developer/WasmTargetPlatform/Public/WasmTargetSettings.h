@@ -46,6 +46,18 @@ enum class EWasmCrashReportFormat : uint8
 };
 
 UENUM(BlueprintType)
+enum class EWasmCrashReportDetail : uint8
+{
+	/** The allowlisted report: the error's location, the call stacks, the build, memory figures, the web graphics tier and the
+	 *  browser's name; no ID of the player or the browser, no command line, log, game data or free text */
+	Minimal,
+	/** What CrashReportClient sends from a desktop game: the engine's crash context with its IDs (LoginId; EpicAccountId only
+	 *  when the player allows contact in the page's send dialog) and the game's log (the project's [CrashReportClient]
+	 *  bSendLogFile) */
+	Standard,
+};
+
+UENUM(BlueprintType)
 enum class EWasmPersistentStorage : uint8
 {
 	/** Ask the browser to keep the game's files at page load */
@@ -256,9 +268,7 @@ public:
 	// ---- Error reports ---------------------------------------------------------------------------------------
 
 	/** An https endpoint that takes the crash report when the game stops with an error, in every build configuration
-	 *  (Shipping too): a list of the crash context's fields (the error's location, the call stacks, the build, memory figures,
-	 *  the web graphics tier, the browser's name); no player or browser IDs, command line, log or free text
-	 *  (Docs/CrashReporting.md). Empty: nothing is ever uploaded */
+	 *  (Shipping too); CrashReportDetail says what the report holds (Docs/CrashReporting.md). Empty: nothing is ever uploaded */
 	UPROPERTY(EditAnywhere, config, Category = "Error reports")
 	FString CrashReportUrl;
 
@@ -271,6 +281,14 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Error reports")
 	EWasmCrashReportFormat CrashReportFormat = EWasmCrashReportFormat::Json;
 
+	/** What a report holds. Minimal (the default): an allowlist of the context's fields, no ID of the player or the browser, no
+	 *  command line, log or free text. Standard: what CrashReportClient sends from a desktop game (the crash context with its
+	 *  IDs, the account ID only when the player allows contact in the send dialog, and the game's log as the project's
+	 *  [CrashReportClient] bSendLogFile says). Either way the player's comment and the contact opt-in come only from the send
+	 *  dialog (Docs/CrashReporting.md) */
+	UPROPERTY(EditAnywhere, config, Category = "Error reports")
+	EWasmCrashReportDetail CrashReportDetail = EWasmCrashReportDetail::Minimal;
+
 	/** Also report the engine's first four distinct ensures, as non-fatal reports (only when bCrashReportAsksFirst is False:
 	 *  the game goes on, so nobody is asked) */
 	UPROPERTY(EditAnywhere, config, Category = "Error reports")
@@ -281,8 +299,8 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Error reports")
 	bool bCrashReportOutOfMemory = false;
 
-	/** Not read in UE 5.9: a report never carries the game's log, the crash context's game data or the engine lines
-	 *  (Docs/CrashReporting.md) */
+	/** Not read in UE 5.9: a minimal report never carries the game's log, the crash context's game data or the engine lines; a
+	 *  standard one sends the log as [CrashReportClient] bSendLogFile says (Docs/CrashReporting.md) */
 	UPROPERTY(EditAnywhere, config, Category = "Error reports")
 	bool bCrashReportIncludeLog = false;
 	// (the crash symbols' bWritePsym and bPsymLines are UnrealBuildTool's, in the ini's own [WasmCrashSymbols] section: saving
