@@ -109,9 +109,16 @@ struct FDataflowPolygroupProxy: public FDataflowAttributeProxy
 {
 	GENERATED_BODY()
 	
-	/** Determines whether all polygroup layers (and the default polygroup) are transferred or only the one named by Source. */
+	/** Determines whether all polygroup layers are transferred or only the one named by Source. */
 	UPROPERTY(EditAnywhere, Category = AttributeProxy)
 	EProxySourceType SourceType = EProxySourceType::All;
+
+	/**
+	 * When transferring all polygroup layers, also transfer the default polygroup.
+	 * Off by default: the default polygroup usually holds the imported polygon (quad) topology, which is specific to each mesh.
+	 */
+	UPROPERTY(EditAnywhere, Category = AttributeProxy, meta = (EditCondition = "SourceType==EProxySourceType::All"))
+	bool bIncludeDefaultPolygroup = false;
 
 	/** Name of the polygroup layer to read from the source mesh. None reads the default polygroup. */
 	UPROPERTY(EditAnywhere, Category = AttributeProxy, meta = (EditCondition = "SourceType!=EProxySourceType::All"))

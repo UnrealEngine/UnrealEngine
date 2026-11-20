@@ -288,7 +288,15 @@ void FTransferMeshAttributesDataflowNode::BuildProxies(FTransferAttributes& Tran
 					AddPolygroupProxy(Polygroup, Polygroup->GetName());
 				}
 			}
-			SetDefaultPolygroupSource(nullptr);
+
+			const bool bIncludeDefaultPolygroup = Polygroups.ContainsByPredicate([](const FDataflowPolygroupProxy* Proxy)
+			{
+				return Proxy->SourceType == EProxySourceType::All && Proxy->bIncludeDefaultPolygroup;
+			});
+			if (bIncludeDefaultPolygroup)
+			{
+				SetDefaultPolygroupSource(nullptr);
+			}
 		}
 		else
 		{
