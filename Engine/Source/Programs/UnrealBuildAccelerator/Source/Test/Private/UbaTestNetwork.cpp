@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaBinaryReaderWriter.h"
+#include "UbaCrypto.h"
 #include "UbaPlatform.h"
 #include "UbaNetworkClient.h"
 #include "UbaNetworkServer.h"
@@ -479,7 +480,355 @@ namespace uba
 		return true;
 	}
 
+	class WarningCountingLogWriter final : public LogWriter
+	{
+	public:
+		WarningCountingLogWriter(LogWriter& writer) : m_writer(writer) {}
+		virtual void BeginScope() override { m_writer.BeginScope(); }
+		virtual void EndScope() override { m_writer.EndScope(); }
+		virtual void Log(LogEntryType type, const tchar* str, u32 strLen, const tchar* prefix, u32 prefixLen) override
+		{
+			if (type <= LogEntryType_Warning)
+				++m_warningCount;
+			m_writer.Log(type, str, strLen, prefix, prefixLen);
+		}
+
+		Atomic<u32> m_warningCount = 0;
+
+	private:
+		LogWriter& m_writer;
+	};
+
+	static constexpr u32 ProbeWaitTimeoutMs = 5000;
+	static constexpr u32 ProbeReceiveTimeoutSeconds = 2;
+	static constexpr u8 ProbeCryptoKey[] = { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f };
+	static constexpr char ProbeHttpGet[] = "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
+	static constexpr u8 ProbeTlsClientHelloPrefix[] = { 0x16, 0x03, 0x01, 0x02, 0x00, 0x01, 0x00, 0x01, 0xfc, 0x03, 0x03 };
+
+	static NetworkBackendTcpCreateInfo GracefulProbeInfo(LogWriter& writer)
+	{
+		NetworkBackendTcpCreateInfo info(writer);
+		info.lingerOnConnect = true;
+		return info;
+	}
+
+	static bool WaitUntil(const Function<bool()>& condition)
+	{
+		u64 start = GetTime();
+		while (!condition())
+		{
+			if (TimeToMs(GetTime() - start) > ProbeWaitTimeoutMs)
+				return false;
+			Sleep(10);
+		}
+		return true;
+	}
+
+	// Raw tcp peer that sends data, optionally closes, and keeps reading until the server closes so disconnected fires after the server's disconnect callback.
+	// disconnected must outlive probes, whose destructor can still run the disconnect callback.
+	static bool SendProbe(LoggerWithWriter& logger, NetworkBackendTcp& probes, u16 port, const void* data, u32 dataSize, bool close, Event* disconnected = nullptr)
+	{
+		void* probeConnection = nullptr;
+		if (!probes.Connect(logger, TC("127.0.0.1"), [&](void* connection, const sockaddr&, bool*)
+			{
+				probes.SetDisconnectCallback(connection, disconnected, [](void* context, const Guid&, void*) { if (context) ((Event*)context)->Set(); });
+				probes.SetRecvCallbacks(connection, nullptr, 1, [](void*, const Guid&, u8*, void*&, u8*&, u32&) { return true; }, nullptr, TC("Probe"));
+				probeConnection = connection;
+				return true;
+			}, port))
+			return false;
+		if (dataSize)
+		{
+			NetworkBackend::SendContext sendContext;
+			if (!probes.Send(logger, probeConnection, data, dataSize, sendContext, TC("Probe")))
+				return false;
+		}
+		if (close)
+			probes.Shutdown(probeConnection);
+		return true;
+	}
+
+	static bool PingServer(NetworkClient& client)
+	{
+		StackBinaryWriter<128> writer;
+		NetworkMessage msg(client, 1, SessionMessageType_Ping, writer);
+		writer.WriteByte(0);
+		StackBinaryReader<32> reader;
+		return msg.Send(reader) && reader.ReadByte() == 42;
+	}
+
+	static void RegisterPingService(NetworkServer& server)
+	{
+		server.RegisterService(1, [](const ConnectionInfo&, const WorkContext&, MessageInfo&, BinaryReader&, BinaryWriter& writer)
+			{
+				writer.WriteByte(42);
+				return true;
+			});
+	}
+
+	// Waits for one more non-UBA drop per probe and fails if a drop was counted twice
+	class NonUbaDropCounter
+	{
+	public:
+		NonUbaDropCounter(NetworkServer& server) : m_server(server) {}
+
+		bool WaitForNextDrop()
+		{
+			++m_expectedCount;
+			return WaitUntil([this]() { return m_server.GetNonUbaConnectionCount() >= m_expectedCount; }) && IsExpectedCount();
+		}
+
+		bool IsExpectedCount() { return m_server.GetNonUbaConnectionCount() == m_expectedCount; }
+
+	private:
+		NetworkServer& m_server;
+		u64 m_expectedCount = 0;
+	};
+
+	// Probes that plaintext and crypto listeners both drop as non-UBA peers.
+	// They close with FIN, because a reset can discard the unread bytes or fail the accept, and then the server never classifies the probe.
+	static bool SendSharedNonUbaProbes(LoggerWithWriter& logger, NetworkBackendTcp& gracefulProbes, u16 port, NonUbaDropCounter& drops)
+	{
+		CHECK_TRUE(SendProbe(logger, gracefulProbes, port, nullptr, 0, true));
+		CHECK_TRUEF(drops.WaitForNextDrop(), TC("Connect and close"));
+
+		CHECK_TRUE(SendProbe(logger, gracefulProbes, port, ProbeHttpGet, sizeof(ProbeHttpGet) - 1, true));
+		CHECK_TRUEF(drops.WaitForNextDrop(), TC("Http get"));
+
+		CHECK_TRUE(SendProbe(logger, gracefulProbes, port, ProbeTlsClientHelloPrefix, sizeof(ProbeTlsClientHelloPrefix), true));
+		CHECK_TRUEF(drops.WaitForNextDrop(), TC("Tls client hello"));
+
+		// On a crypto listener these are a non-marker first byte followed by a close before the rest of the version
+		static_assert((SystemNetworkVersion & 0xffu) != EncryptionHandshakeMarker); // Low byte, sent first
+		u32 version = SystemNetworkVersion;
+		for (u32 partialSize = 1; partialSize != sizeof(version); ++partialSize)
+		{
+			CHECK_TRUE(SendProbe(logger, gracefulProbes, port, &version, partialSize, true));
+			CHECK_TRUEF(drops.WaitForNextDrop(), TC("Partial version of %u bytes"), partialSize);
+		}
+		return true;
+	}
+
+	UBA_TEST(Network, NonUbaPeersLogNoWarnings)
+	{
+		WarningCountingLogWriter countingWriter(logger.m_writer);
+		NetworkBackendTcp serverBackend(countingWriter);
+		NetworkBackendTcp probes(logger.m_writer);
+		NetworkBackendTcp gracefulProbes(GracefulProbeInfo(logger.m_writer));
+		NetworkBackendTcp clientBackend(logger.m_writer);
+		NetworkServerCreateInfo nsci(countingWriter);
+		nsci.receiveTimeoutSeconds = ProbeReceiveTimeoutSeconds;
+		bool ctorSuccess = true;
+		NetworkServer server(ctorSuccess, nsci);
+		NetworkClient client(ctorSuccess, logger.m_writer);
+		CHECK_TRUE(ctorSuccess);
+		RegisterPingService(server);
+
+		constexpr u16 port = 1250;
+		auto ds = MakeGuard([&]() { serverBackend.StopListen(); server.DisconnectClients(); });
+		CHECK_TRUE(server.StartListen(serverBackend, port, TC("127.0.0.1")));
+
+		NonUbaDropCounter drops(server);
+		CHECK_TRUE(SendSharedNonUbaProbes(logger, gracefulProbes, port, drops));
+
+		u8 noise[64];
+		for (u32 i = 0; i != sizeof(noise); ++i)
+			noise[i] = u8(0xa5 ^ (i * 31));
+		u32 noiseVersion;
+		memcpy(&noiseVersion, noise, sizeof(noiseVersion));
+		CHECK_TRUE(noise[0] != EncryptionHandshakeMarker && noiseVersion > SystemNetworkVersionRoute + PlausibleNetworkVersionMargin);
+		CHECK_TRUE(SendProbe(logger, gracefulProbes, port, noise, sizeof(noise), true));
+		CHECK_TRUEF(drops.WaitForNextDrop(), TC("Noise"));
+
+		CHECK_TRUE(SendProbe(logger, probes, port, nullptr, 0, false));
+		CHECK_TRUEF(drops.WaitForNextDrop(), TC("Idle"));
+
+		CHECK_TRUEF(countingWriter.m_warningCount == 0, TC("Non-UBA peers logged %u warnings"), countingWriter.m_warningCount.load());
+
+		auto dg = MakeGuard([&]() { client.Disconnect(); });
+		CHECK_TRUE(client.Connect(clientBackend, TC("127.0.0.1"), port));
+		CHECK_TRUE(PingServer(client));
+		CHECK_TRUEF(drops.IsExpectedCount(), TC("Non-UBA count changed after the UBA client connected (%llu)"), server.GetNonUbaConnectionCount());
+		CHECK_TRUEF(countingWriter.m_warningCount == 0, TC("UBA client logged %u warnings"), countingWriter.m_warningCount.load());
+		return true;
+	}
+
+	UBA_TEST(Network, UbaPeerVersionMismatchWarns)
+	{
+		WarningCountingLogWriter countingWriter(logger.m_writer);
+		Event disconnected(EventResetType_Manual);
+		NetworkBackendTcp serverBackend(countingWriter);
+		NetworkBackendTcp probes(logger.m_writer);
+		bool ctorSuccess = true;
+		NetworkServer server(ctorSuccess, countingWriter);
+		CHECK_TRUE(ctorSuccess);
+
+		constexpr u16 port = 1251;
+		auto ds = MakeGuard([&]() { serverBackend.StopListen(); server.DisconnectClients(); });
+		CHECK_TRUE(server.StartListen(serverBackend, port, TC("127.0.0.1")));
+
+		u32 version = SystemNetworkVersionMin - 1;
+		CHECK_TRUE(SendProbe(logger, probes, port, &version, sizeof(version), false, &disconnected));
+		CHECK_TRUE(disconnected.IsSet(ProbeWaitTimeoutMs));
+		CHECK_TRUEF(countingWriter.m_warningCount == 1, TC("Expected 1 warning, got %u"), countingWriter.m_warningCount.load());
+		CHECK_TRUE(server.GetNonUbaConnectionCount() == 0);
+		return true;
+	}
+
+	UBA_TEST(Network, NonUbaPeersOnCryptoListener)
+	{
+		WarningCountingLogWriter countingWriter(logger.m_writer);
+		Event plainDisconnected(EventResetType_Manual);
+		Event wrongKeyDisconnected(EventResetType_Manual);
+		Event plainVersionDisconnected(EventResetType_Manual);
+		NetworkBackendTcp serverBackend(countingWriter);
+		NetworkBackendTcp probes(logger.m_writer);
+		NetworkBackendTcp gracefulProbes(GracefulProbeInfo(logger.m_writer));
+		NetworkBackendTcp clientBackend(logger.m_writer);
+		NetworkServerCreateInfo nsci(countingWriter);
+		nsci.receiveTimeoutSeconds = ProbeReceiveTimeoutSeconds;
+		NetworkClientCreateInfo ci(logger.m_writer);
+		ci.cryptoKey128 = ProbeCryptoKey;
+		bool ctorSuccess = true;
+		NetworkServer server(ctorSuccess, nsci);
+		NetworkClient client(ctorSuccess, ci);
+		CHECK_TRUE(ctorSuccess);
+		CHECK_TRUE(server.RegisterCryptoKey(ProbeCryptoKey));
+		RegisterPingService(server);
+
+		constexpr u16 port = 1252;
+		auto ds = MakeGuard([&]() { serverBackend.StopListen(); server.DisconnectClients(); });
+		CHECK_TRUE(server.StartListen(serverBackend, port, TC("127.0.0.1"), true));
+
+		NonUbaDropCounter drops(server);
+		CHECK_TRUE(SendSharedNonUbaProbes(logger, gracefulProbes, port, drops));
+
+		constexpr u32 PartialBodySize = 32;
+		u8 partialHandshake[1 + PartialBodySize] = { EncryptionHandshakeMarker };
+		CHECK_TRUE(SendProbe(logger, gracefulProbes, port, partialHandshake, sizeof(partialHandshake), true));
+		CHECK_TRUEF(drops.WaitForNextDrop(), TC("Partial handshake"));
+
+		CHECK_TRUEF(countingWriter.m_warningCount == 0, TC("Non-UBA peers logged %u warnings"), countingWriter.m_warningCount.load());
+
+		{
+			StackBinaryWriter<64> plainHandshake;
+			plainHandshake.WriteU32(SystemNetworkVersion);
+			plainHandshake.WriteGuid({});
+			CHECK_TRUE(SendProbe(logger, probes, port, plainHandshake.GetData(), u32(plainHandshake.GetPosition()), false, &plainDisconnected));
+			CHECK_TRUE(plainDisconnected.IsSet(ProbeWaitTimeoutMs));
+			CHECK_TRUEF(countingWriter.m_warningCount == 1, TC("Plain UBA handshake: expected 1 warning, got %u"), countingWriter.m_warningCount.load());
+		}
+
+		{
+			constexpr u8 wrongKey[] = { 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f };
+			CryptoKey key = Crypto::CreateKey(logger, wrongKey);
+			CHECK_TRUE(key != InvalidCryptoKey);
+			auto keyGuard = MakeGuard([&]() { Crypto::DestroyKey(key); });
+			u8 wrongKeyHandshake[1 + sizeof(EncryptionHandshakeString)];
+			wrongKeyHandshake[0] = EncryptionHandshakeMarker;
+			memcpy(wrongKeyHandshake + 1, EncryptionHandshakeString, sizeof(EncryptionHandshakeString));
+			Guid initVector;
+			CHECK_TRUE(Crypto::Encrypt(logger, key, wrongKeyHandshake + 1, sizeof(EncryptionHandshakeString), initVector));
+			CHECK_TRUE(SendProbe(logger, probes, port, wrongKeyHandshake, sizeof(wrongKeyHandshake), false, &wrongKeyDisconnected));
+			CHECK_TRUE(wrongKeyDisconnected.IsSet(ProbeWaitTimeoutMs));
+			CHECK_TRUEF(countingWriter.m_warningCount == 2, TC("Wrong key handshake: expected 2 warnings, got %u"), countingWriter.m_warningCount.load());
+		}
+
+		{
+			u32 version = SystemNetworkVersion;
+			CHECK_TRUE(SendProbe(logger, probes, port, &version, sizeof(version), false, &plainVersionDisconnected));
+			CHECK_TRUE(plainVersionDisconnected.IsSet(ProbeWaitTimeoutMs));
+			CHECK_TRUEF(countingWriter.m_warningCount == 3, TC("Plain version: expected 3 warnings, got %u"), countingWriter.m_warningCount.load());
+		}
+
+		CHECK_TRUEF(drops.IsExpectedCount(), TC("UBA peers changed the non-UBA count (%llu)"), server.GetNonUbaConnectionCount());
+
+		auto dg = MakeGuard([&]() { client.Disconnect(); });
+		CHECK_TRUE(client.Connect(clientBackend, TC("127.0.0.1"), port));
+		CHECK_TRUE(PingServer(client));
+		CHECK_TRUEF(drops.IsExpectedCount(), TC("Non-UBA count changed after the UBA client connected (%llu)"), server.GetNonUbaConnectionCount());
+		CHECK_TRUEF(countingWriter.m_warningCount == 3, TC("Expected 3 warnings in total, got %u"), countingWriter.m_warningCount.load());
+		return true;
+	}
+
+	UBA_TEST(Network, CryptoClientOnPlainListenerWarns)
+	{
+		WarningCountingLogWriter countingWriter(logger.m_writer);
+		NetworkBackendTcp serverBackend(countingWriter);
+		NetworkBackendTcp clientBackend(logger.m_writer);
+		NetworkClientCreateInfo ci(logger.m_writer);
+		ci.cryptoKey128 = ProbeCryptoKey;
+		bool ctorSuccess = true;
+		NetworkServer server(ctorSuccess, countingWriter);
+		NetworkClient client(ctorSuccess, ci);
+		CHECK_TRUE(ctorSuccess);
+
+		constexpr u16 port = 1253;
+		auto ds = MakeGuard([&]() { serverBackend.StopListen(); server.DisconnectClients(); });
+		CHECK_TRUE(server.StartListen(serverBackend, port, TC("127.0.0.1")));
+
+		auto dg = MakeGuard([&]() { client.Disconnect(); });
+		u64 connectStart = GetTime();
+		CHECK_TRUE(!client.Connect(clientBackend, TC("127.0.0.1"), port));
+		u64 connectTimeMs = TimeToMs(GetTime() - connectStart);
+		CHECK_TRUEF(connectTimeMs < ProbeWaitTimeoutMs, TC("Rejected connect took %llu ms"), connectTimeMs);
+		CHECK_TRUEF(countingWriter.m_warningCount == 1, TC("Expected 1 warning, got %u"), countingWriter.m_warningCount.load());
+		CHECK_TRUE(server.GetNonUbaConnectionCount() == 0);
+		return true;
+	}
+
+	UBA_TEST(Network, PlainClientOnCryptoListenerWarns)
+	{
+		WarningCountingLogWriter countingWriter(logger.m_writer);
+		WarningCountingLogWriter clientWriter(logger.m_writer);
+		NetworkBackendTcp serverBackend(countingWriter);
+		NetworkBackendTcp clientBackend(logger.m_writer);
+		bool ctorSuccess = true;
+		NetworkServer server(ctorSuccess, countingWriter);
+		NetworkClient client(ctorSuccess, clientWriter);
+		CHECK_TRUE(ctorSuccess);
+		CHECK_TRUE(server.RegisterCryptoKey(ProbeCryptoKey));
+
+		constexpr u16 port = 1254;
+		auto ds = MakeGuard([&]() { serverBackend.StopListen(); server.DisconnectClients(); });
+		CHECK_TRUE(server.StartListen(serverBackend, port, TC("127.0.0.1"), true));
+
+		auto dg = MakeGuard([&]() { client.Disconnect(); });
+		CHECK_TRUE(!client.Connect(clientBackend, TC("127.0.0.1"), port));
+		CHECK_TRUEF(clientWriter.m_warningCount == 1, TC("Client expected 1 error for the rejected connect, got %u"), clientWriter.m_warningCount.load());
+		CHECK_TRUEF(countingWriter.m_warningCount == 1, TC("Expected 1 warning, got %u"), countingWriter.m_warningCount.load());
+		CHECK_TRUE(server.GetNonUbaConnectionCount() == 0);
+		return true;
+	}
+
 	#if PLATFORM_WINDOWS
+	UBA_TEST(Network, NonUbaPeersOnIocpListeners)
+	{
+		WarningCountingLogWriter countingWriter(logger.m_writer);
+		NetworkBackendTcpCreateInfo serverInfo(countingWriter);
+		serverInfo.iocpWorkerCount = 1;
+		NetworkBackendTcp serverBackend(serverInfo);
+		NetworkBackendTcp gracefulProbes(GracefulProbeInfo(logger.m_writer));
+		bool ctorSuccess = true;
+		NetworkServer server(ctorSuccess, countingWriter);
+		CHECK_TRUE(ctorSuccess);
+		CHECK_TRUE(server.RegisterCryptoKey(ProbeCryptoKey));
+
+		constexpr u16 plainPort = 1255;
+		constexpr u16 cryptoPort = 1256;
+		auto ds = MakeGuard([&]() { serverBackend.StopListen(); server.DisconnectClients(); });
+		CHECK_TRUE(server.StartListen(serverBackend, plainPort, TC("127.0.0.1")));
+		CHECK_TRUE(server.StartListen(serverBackend, cryptoPort, TC("127.0.0.1"), true));
+
+		NonUbaDropCounter drops(server);
+		CHECK_TRUE(SendProbe(logger, gracefulProbes, plainPort, ProbeHttpGet, sizeof(ProbeHttpGet) - 1, true));
+		CHECK_TRUEF(drops.WaitForNextDrop(), TC("Http get on plain listener"));
+		CHECK_TRUE(SendProbe(logger, gracefulProbes, cryptoPort, ProbeHttpGet, sizeof(ProbeHttpGet) - 1, true));
+		CHECK_TRUEF(drops.WaitForNextDrop(), TC("Http get on crypto listener"));
+		CHECK_TRUEF(countingWriter.m_warningCount == 0, TC("Non-UBA peers logged %u warnings"), countingWriter.m_warningCount.load());
+		return true;
+	}
+
 	UBA_TEST(Network, BlockedSendTeardown)
 	{
 		// A peer that accepts but never reads parks the sender inside a blocking send() holding sendLock. Shutdown has to

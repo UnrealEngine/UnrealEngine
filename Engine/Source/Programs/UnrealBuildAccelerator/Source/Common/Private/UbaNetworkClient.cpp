@@ -247,7 +247,7 @@ namespace uba
 		StackBinaryWriter<1024> handshakeData;
 		if (m_cryptoKey != InvalidCryptoKey)
 		{
-			handshakeData.WriteByte(1);
+			handshakeData.WriteByte(EncryptionHandshakeMarker);
 			// If we have a crypto key we start by sending a predefined 128 bytes blob that is encrypted.
 			// If server decrypt it to the same blob, we're good on that part
 			u8* encryptedBuffer = handshakeData.AllocWrite(sizeof(EncryptionHandshakeString));//[1024];

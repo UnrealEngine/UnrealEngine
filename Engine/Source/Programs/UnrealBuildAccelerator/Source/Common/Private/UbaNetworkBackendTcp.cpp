@@ -370,6 +370,7 @@ namespace uba
 		: m_logger(info.logWriter, prefix)
 	{
 		m_disableNagle = info.disableNagle;
+		m_lingerOnConnect = info.lingerOnConnect;
 
 		#if PLATFORM_WINDOWS
 		m_useOverlappedSend = info.useOverlappedSend && EventIsNative && !IsRunningWine();
@@ -794,6 +795,69 @@ namespace uba
 			out.Appendf(TC(" [no listener on port %hu]"), port);
 	}
 
+	#if PLATFORM_WINDOWS
+	static constexpr int SocketErrorInterrupted = WSAEINTR;
+	#else
+	static constexpr int SocketErrorInterrupted = EINTR;
+	#endif
+
+	// Peer and Network errors belong to the pending connection (a peer that reset before the accept, or a network error on its socket). Each one consumes that connection, so the listener can keep accepting.
+	// Network errors can also come from a host-side network fault, so they are logged more visibly.
+	enum class AcceptErrorClass : u8 { Fatal, Peer, Network };
+
+	static AcceptErrorClass ClassifyAcceptError(int error)
+	{
+		#if PLATFORM_WINDOWS
+		if (error == WSAECONNRESET || error == WSAECONNABORTED)
+			return AcceptErrorClass::Peer;
+
+		// Winsock (Windows or Wine's own) can report WSAENETDOWN persistently, so the Linux error class only applies when the UbaWine shim forwards accept4 errors
+		if (!IsRunningWine() || !UsingNativeSockets())
+			return AcceptErrorClass::Fatal;
+
+		// Linux errno values that the UbaWine shim passes through unmapped
+		static constexpr int LinuxErrnoEPROTO = 71;
+		static constexpr int LinuxErrnoENONET = 64;
+
+		switch (error)
+		{
+		case SocketErrorInterrupted:
+		case WSAENOPROTOOPT:
+		case WSAEOPNOTSUPP:
+		case LinuxErrnoEPROTO:
+			return AcceptErrorClass::Peer;
+		case WSAENETDOWN:
+		case WSAENETUNREACH:
+		case WSAEHOSTDOWN:
+		case WSAEHOSTUNREACH:
+		case LinuxErrnoENONET:
+			return AcceptErrorClass::Network;
+		default:
+			return AcceptErrorClass::Fatal;
+		}
+		#else
+		switch (error)
+		{
+		case ECONNABORTED:
+		case SocketErrorInterrupted:
+		case EPROTO:
+		case ENOPROTOOPT:
+		case EOPNOTSUPP:
+			return AcceptErrorClass::Peer;
+		case ENETDOWN:
+		case ENETUNREACH:
+		case EHOSTDOWN:
+		case EHOSTUNREACH:
+		#if defined(ENONET)
+		case ENONET:
+		#endif
+			return AcceptErrorClass::Network;
+		default:
+			return AcceptErrorClass::Fatal;
+		}
+		#endif
+	}
+
 	bool NetworkBackendTcp::ThreadListen(Logger& logger, ListenEntry& entry)
 	{
 		entry.SetStage(ListenEntry::Starting);
@@ -883,6 +947,9 @@ namespace uba
 
 			if (pollRes < 0)
 			{
+				// poll returns EINTR after any handled signal, SA_RESTART or not (TraverseAllThreads sends SIGUSR1 to every thread)
+				if (pollError == SocketErrorInterrupted)
+					continue;
 				int lastError = pollError;
 				logger.Warning(TC("WSAPoll returned error %s"), LastErrorToText(lastError).data);
 				break;
@@ -905,8 +972,15 @@ namespace uba
 			{
 				int acceptError = SocketGetLastError();
 				entry.lastError = acceptError;
-				if (entry.socket != InvalidSocket)
+				if (entry.socket == InvalidSocket)
+					break;
+				AcceptErrorClass errorClass = ClassifyAcceptError(acceptError);
+				if (errorClass == AcceptErrorClass::Peer)
+					logger.Detail(TC("Accept failed with WSA error: %s"), LastErrorToText(acceptError).data);
+				else
 					logger.Info(TC("Accept failed with WSA error: %s"), LastErrorToText(acceptError).data);
+				if (errorClass != AcceptErrorClass::Fatal)
+					continue;
 				break;
 			}
 
@@ -1202,7 +1276,8 @@ namespace uba
 		if (!SetUserTimeout(logger, socketFd, UserTimeoutSeconds * 1000))
 			return false;
 
-		SetNoLinger(logger, socketFd);
+		if (!m_lingerOnConnect)
+			SetNoLinger(logger, socketFd);
 
 		// For some reason performance gets destroyed on wine when changing these
 		if (IsWindows && !IsRunningWine())
@@ -1216,9 +1291,8 @@ namespace uba
 		// Socket is good, cancel the socket close scope and break out of the loop.
 		socketClose.Cancel();
 
-		bool linger = false;
 		SCOPED_FUTEX(m_connectionsLock, lock);
-		auto it = m_connections.emplace(m_connections.end(), logger, socketFd, linger);
+		auto it = m_connections.emplace(m_connections.end(), logger, socketFd, m_lingerOnConnect);
 		auto& conn = *it;
 		conn.pollBeforeRecv = m_useBlockingSockets;
 		if (conn.pollBeforeRecv)
@@ -2071,8 +2145,12 @@ namespace uba
 				u32& bodySize = connection.bodySize;
 				bodyData = nullptr;
 				bodySize = 0;
+				// A rejecting callback leaves no read pending, so post the zero-byte completion that tears the connection down like ThreadRecv does
 				if (!hc(connection.recvContext, connection.uid, connection.header, connection.bodyContext, bodyData, bodySize))
+				{
+					PostQueuedCompletionStatus(m_iocpHandle, 0, (ULONG_PTR)&connection, &connection.overlapped);
 					continue;
+				}
 
 				if (connection.socket == InvalidSocket)
 					continue;
@@ -2097,7 +2175,10 @@ namespace uba
 
 				bool success = true;
 				if (!bc(connection.recvContext, !success, connection.header, connection.bodyContext, connection.bodyData, connection.bodySize))
+				{
+					PostQueuedCompletionStatus(m_iocpHandle, 0, (ULONG_PTR)&connection, &connection.overlapped);
 					continue;
+				}
 				if (!success)
 					continue;
 

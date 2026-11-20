@@ -187,6 +187,16 @@ namespace uba
 		static bool DefaultRecvTimeout(void* context, u32 timeoutMs, const tchar* recvHint, const tchar* hint)
 		{
 			auto& conn = *(Connection*)context;
+			if (!conn.m_isUbaPeer)
+			{
+				StringBuffer<64> addr;
+				conn.AppendRemoteAddr(addr);
+				if (timeoutMs)
+					conn.m_server.m_logger.Info(TC("Connection %u from %s ignored (no UBA handshake received, timed out after %u seconds in %s%s)"), conn.m_id, addr.data, timeoutMs/1000, recvHint, hint);
+				else
+					conn.m_server.m_logger.Info(TC("Connection %u from %s ignored (no UBA handshake received, tcp timed out in %s%s)"), conn.m_id, addr.data, recvHint, hint);
+				return false;
+			}
 			StringBuffer<320> who;
 			conn.AppendClientDesc(who);
 			const tchar* outgoingHint = (timeoutMs && !conn.m_client && !conn.m_connectFor.empty()) ? TC(". Tcp connected but the agent never sent its handshake; its listener thread is stuck or the agent is shutting down") : TC("");
@@ -207,12 +217,13 @@ namespace uba
 		}
 
 
-		Connection(NetworkServer& server, NetworkBackend& backend, void* backendConnection, const sockaddr& remoteSockAddr, bool requiresCrypto, CryptoKey cryptoKey, u32 id, const tchar* connectFor)
+		Connection(NetworkServer& server, NetworkBackend& backend, void* backendConnection, const sockaddr& remoteSockAddr, bool requiresCrypto, CryptoKey cryptoKey, u32 id, bool isAccepted, const tchar* connectFor)
 		:	m_server(server)
 		,	m_backend(backend)
 		,	m_remoteSockAddr(remoteSockAddr)
 		,	m_cryptoKey(cryptoKey)
 		,	m_disconnectCallbackCalled(EventResetType_Manual)
+		,	m_isUbaPeer(!isAccepted)
 		,	m_id(id)
 		,	m_backendConnection(backendConnection)
 		,	m_connectFor(connectFor ? connectFor : TC(""))
@@ -220,6 +231,8 @@ namespace uba
 			m_backend.SetDisconnectCallback(m_backendConnection, this, [](void* context, const Guid& connectionUid, void* connection)
 				{
 					auto& conn = *(Connection*)context;
+					if (!conn.m_isUbaPeer)
+						++conn.m_server.m_nonUbaConnectionCount;
 					conn.Disconnect(TC("Backend"));
 					conn.m_disconnectCallbackCalled.Set();
 				});
@@ -359,12 +372,58 @@ namespace uba
 			return AppendRemoteAddr(out);
 		}
 
+		static constexpr u32 PlainVersionRemainderSize = sizeof(u32) - 1;
+
+		static bool IsPlausibleNetworkVersion(u32 version)
+		{
+			static_assert(SystemNetworkVersionMin >= PlausibleNetworkVersionMargin);
+			static_assert((SystemNetworkVersionMin & 0xffu) != EncryptionHandshakeMarker && (SystemNetworkVersionRoute & 0xffu) != EncryptionHandshakeMarker);
+			return version >= SystemNetworkVersionMin - PlausibleNetworkVersionMargin && version <= SystemNetworkVersionRoute + PlausibleNetworkVersionMargin;
+		}
+
+		bool IgnoreNonUbaPeer(const u8* firstBytes, const tchar* reason)
+		{
+			StringBuffer<64> addr;
+			AppendRemoteAddr(addr);
+			m_server.m_logger.Info(TC("Connection %u from %s ignored (%s, first bytes %02x %02x %02x %02x)"), m_id, addr.data, reason, firstBytes[0], firstBytes[1], firstBytes[2], firstBytes[3]);
+			return false;
+		}
+
 		static bool ReceiveHandshakeHeader(void* context, const Guid& connectionUid, u8* headerData, void*& outBodyContext, u8*& outBodyData, u32& outBodySize)
 		{
+			auto& conn = *(Connection*)context;
+			// A plaintext client whose network version has the marker as low byte (0x501, inside the plausible window) is taken for a crypto handshake start
+			if (*headerData != EncryptionHandshakeMarker)
+			{
+				conn.m_handshakeFirstByte = *headerData;
+				conn.m_backend.SetRecvCallbacks(conn.m_backendConnection, &conn, PlainVersionRemainderSize, ReceivePlainVersionOnCryptoListener, nullptr, TC("ReceiveHandshake"));
+				return true;
+			}
 			u8* handshakeData = new u8[sizeof(EncryptionHandshakeString)];
 			outBodyData = handshakeData;
 			outBodySize = sizeof(EncryptionHandshakeString);
 			return true;
+		}
+
+		static bool ReceivePlainVersionOnCryptoListener(void* context, const Guid& connectionUid, u8* headerData, void*& outBodyContext, u8*& outBodyData, u32& outBodySize)
+		{
+			auto& conn = *(Connection*)context;
+			u8 versionBytes[sizeof(u32)];
+			versionBytes[0] = conn.m_handshakeFirstByte;
+			memcpy(versionBytes + 1, headerData, PlainVersionRemainderSize);
+			u32 clientVersion;
+			memcpy(&clientVersion, versionBytes, sizeof(u32));
+
+			if (!IsPlausibleNetworkVersion(clientVersion))
+				return conn.IgnoreNonUbaPeer(versionBytes, TC("no UBA crypto handshake"));
+
+			conn.m_isUbaPeer = true;
+			++conn.m_server.m_cryptoMismatchCount;
+			StringBuffer<64> addr;
+			conn.AppendRemoteAddr(addr);
+			conn.m_server.m_logger.Warning(TC("Connection %u from %s Crypto mismatch... (client sent no crypto handshake, network version %u)"), conn.m_id, addr.data, clientVersion);
+			conn.SendInitialResponse(1);
+			return false;
 		}
 
 		static bool ReceiveHandshakeBody(void* context, bool recvError, u8* headerData, void* bodyContext, u8* bodyData, u32 bodySize)
@@ -372,6 +431,12 @@ namespace uba
 			auto& conn = *(Connection*)context;
 			u8* handshakeData = bodyData;
 			auto g = MakeGuard([handshakeData]() { delete[] handshakeData; });
+
+			// A recv timeout was already reported by the timeout callback, and a close mid-handshake is a plain disconnect
+			if (recvError)
+				return false;
+
+			conn.m_isUbaPeer = true;
 
 			auto& logger = conn.m_server.m_logger;
 			StringBuffer<64> addr;
@@ -438,12 +503,24 @@ namespace uba
 
 			if (clientVersion < SystemNetworkVersionMin || clientVersion > SystemNetworkVersionRoute)
 			{
+				bool isCryptoHandshake = false;
+				if (!conn.m_isUbaPeer && !IsPlausibleNetworkVersion(clientVersion))
+				{
+					if (headerData[0] != EncryptionHandshakeMarker)
+						return conn.IgnoreNonUbaPeer(headerData, TC("not a UBA network version"));
+					isCryptoHandshake = true;
+				}
+				conn.m_isUbaPeer = true;
 				StringBuffer<64> addr;
 				conn.AppendRemoteAddr(addr);
-				conn.m_server.m_logger.Warning(TC("Connection %u from %s rejected (network version %u, supported %u-%u)"), conn.m_id, addr.data, clientVersion, SystemNetworkVersionMin, SystemNetworkVersionRoute);
+				if (isCryptoHandshake)
+					conn.m_server.m_logger.Warning(TC("Connection %u from %s rejected (client sent a crypto handshake to a listener without crypto)"), conn.m_id, addr.data);
+				else
+					conn.m_server.m_logger.Warning(TC("Connection %u from %s rejected (network version %u, supported %u-%u)"), conn.m_id, addr.data, clientVersion, SystemNetworkVersionMin, SystemNetworkVersionRoute);
 				conn.SendInitialResponse(1);
 				return false;
 			}
+			conn.m_isUbaPeer = true;
 			conn.m_clientVersion = clientVersion;
 
 			// Ok, we got a version, meaning that there is someone on the other side of the connection. Set to the actual timeout.. 10 minutes or so
@@ -747,6 +824,8 @@ namespace uba
 		Guid m_route;
 		u32 m_clientVersion = 0;
 		Event m_disconnectCallbackCalled;
+		Atomic<bool> m_isUbaPeer; // outbound, or inbound and identified itself through a plausible version or a full crypto handshake
+		u8 m_handshakeFirstByte = 0;
 		Atomic<int> m_refCount = 2; // Starts at 2: Disconnect() drops the connection ref, TestDisconnect() drops the guard ref on its way out.
 		Atomic<int> m_disconnectCalled = 0;
 		Atomic<bool> m_disconnected = false;
@@ -1085,7 +1164,7 @@ namespace uba
 	{
 		return backend.StartListen(m_logger, port, ip, [this, &backend, requiresCrypto](void* connection, const sockaddr& remoteSockAddr)
 			{
-				return AddConnection(backend, connection, remoteSockAddr, requiresCrypto, InvalidCryptoKey);
+				return AddConnection(backend, connection, remoteSockAddr, requiresCrypto, InvalidCryptoKey, true);
 			});
 	}
 	
@@ -1228,7 +1307,7 @@ namespace uba
 				// TODO: Should this retry?
 				success = backend.Connect(m_logger, ip2.c_str(), [this, &backend, cryptoKey](void* connection, const sockaddr& remoteSocketAddr, bool* timedOut)
 					{
-						return AddConnection(backend, connection, remoteSocketAddr, cryptoKey != InvalidCryptoKey, cryptoKey, TC("(AddClient)"));
+						return AddConnection(backend, connection, remoteSocketAddr, cryptoKey != InvalidCryptoKey, cryptoKey, false, TC("(AddClient)"));
 					}, port, nullptr);
 				if (!success)
 					Crypto::DestroyKey(cryptoKey);
@@ -1279,6 +1358,8 @@ namespace uba
 		logger.Info(TC("  WorkerStallTimeTotal        %9s"), TimeToText(m_workerStallTimeTotal.load()).str);
 		logger.Info(TC("  WorkerStallTimePeak         %9s"), TimeToText(m_workerStallTimePeak.load()).str);
 		logger.Info(TC("  SendSize Set/Max  %9s %9s"), BytesToText(m_sendSize).str, BytesToText(SendMaxSize).str);
+		if (u64 nonUbaConnectionCount = m_nonUbaConnectionCount.load())
+			logger.Info(TC("  NonUbaConnections           %9llu"), nonUbaConnectionCount);
 		logger.Info(TC(""));
 	}
 
@@ -2074,7 +2155,7 @@ namespace uba
 
 							bool success = backend.Connect(m_logger, remoteSockAddr, [this, &backend, &cryptoKey, &connectFor](void* connection, const sockaddr& remoteSocketAddr, bool* timedOut)
 								{
-									return AddConnection(backend, connection, remoteSocketAddr, cryptoKey != InvalidCryptoKey, cryptoKey, connectFor.c_str());
+									return AddConnection(backend, connection, remoteSocketAddr, cryptoKey != InvalidCryptoKey, cryptoKey, false, connectFor.c_str());
 								}, nullptr);
 
 							if (!success)
@@ -2111,7 +2192,7 @@ namespace uba
 		return false;
 	}
 
-	bool NetworkServer::AddConnection(NetworkBackend& backend, void* backendConnection, const sockaddr& remoteSocketAddr, bool requiresCrypto, CryptoKey cryptoKey, const tchar* connectFor)
+	bool NetworkServer::AddConnection(NetworkBackend& backend, void* backendConnection, const sockaddr& remoteSocketAddr, bool requiresCrypto, CryptoKey cryptoKey, bool isAccepted, const tchar* connectFor)
 	{
 		LOG_STALL_SCOPE(m_logger, 5, TC("NetworkServer::AddConnection took more than %s"));
 		List<Connection> removed;
@@ -2146,7 +2227,7 @@ namespace uba
 			}
 		}
 
-		m_connections.emplace_back(*this, backend, backendConnection, remoteSocketAddr, requiresCrypto, cryptoKey, m_connectionIdCounter++, connectFor);
+		m_connections.emplace_back(*this, backend, backendConnection, remoteSocketAddr, requiresCrypto, cryptoKey, m_connectionIdCounter++, isAccepted, connectFor);
 		m_maxActiveConnections = Max(m_maxActiveConnections, u32(m_connections.size()));
 		return true;
 	}

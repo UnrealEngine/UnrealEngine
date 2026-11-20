@@ -22,6 +22,7 @@ namespace uba
 		bool useOverlappedSend = true;
 		u32 iocpWorkerCount = 0; // Iocp is turned off by default
 		bool forceBlockingSockets = false; // Windows only, for tests. The socket mode arm64 Wine helpers use
+		bool lingerOnConnect = false; // For tests. Connected sockets close with FIN after the sent data instead of RST, so the peer reads everything sent before Shutdown
 
 		u32 recvBufferSize = 0; // 0 means default
 		u32 sendBufferSize = 0; // 0 means default
@@ -142,6 +143,7 @@ namespace uba
 
 		bool m_disableNagle;
 		bool m_useBlockingSockets = false;
+		bool m_lingerOnConnect;
 
 		#if PLATFORM_WINDOWS
 		Futex m_initLock;

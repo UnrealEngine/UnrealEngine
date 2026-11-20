@@ -161,5 +161,7 @@ namespace uba
 		SessionProcessAvailableResponse_RemoteExecutionDisabled = ~u32(0) - 1,
 	};
 
+	inline constexpr u8 EncryptionHandshakeMarker = 1; // First byte a crypto client sends, followed by EncryptionHandshakeString encrypted
+	inline constexpr u32 PlausibleNetworkVersionMargin = 100; // Versions this close to the supported range come from older/newer UBA builds and keep their Warning; anything else is not UBA (port scanners etc)
 	inline constexpr const char EncryptionHandshakeString[] = "This is a test string used to check so encryption keys matches between client and server. This string is 128 characters long...";
 }
