@@ -23,6 +23,9 @@
 #include "RigVMModel/RigVMClient.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UncookedOnlyUtils.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonLabelCollection.h"
+#include "UAF/AbstractSkeleton/LabelReference.h"
 #include "UObject/Class.h"
 #include "UObject/PropertyVisitor.h"
 #include "UObject/UnrealType.h"
@@ -160,6 +163,7 @@ void BindingPropertyUtils::HandleBindingProperty(const UStruct* InStructType, co
 
 	const bool bIsBindable = InStructType->IsChildOf(FBindableValueBase::StaticStruct());
 	const bool bIsBindingType = bIsBindable
+		|| InStructType == InMatchType
 		|| InStructType == FAnimNextFunctionReference::StaticStruct()
 		|| InStructType == FUAFFunctionCall::StaticStruct()
 		|| InStructType == FUAFPropertyBinding::StaticStruct()
@@ -398,6 +402,34 @@ void BindingPropertyUtils::Visit(const FInstancedStruct& InInstancedStruct, cons
 	}
 }
 
+int32 BindingPropertyUtils::RemapDuplicatedFunctionReferenceGuids(UObject& InObject, const TMap<FGuid, FGuid>& InFunctionGuidOldToNew, const TMap<FGuid, FRigVMGraphFunctionHeader>& InPublishedHeaders, const UUAFRigVMAsset* InPreferredAsset)
+{
+	return RemapDuplicatedFunctionReferenceGuids(InObject.GetClass(), &InObject, InFunctionGuidOldToNew, InPublishedHeaders, InPreferredAsset);
+}
+
+int32 BindingPropertyUtils::RemapDuplicatedFunctionReferenceGuids(const UStruct* InStructType, void* InStructMemory, const TMap<FGuid, FGuid>& InFunctionGuidOldToNew, const TMap<FGuid, FRigVMGraphFunctionHeader>& InPublishedHeaders, const UUAFRigVMAsset* InPreferredAsset)
+{
+	if (InFunctionGuidOldToNew.IsEmpty())
+	{
+		return 0;
+	}
+
+	int32 NumRemapped = 0;
+	FUAFBindingSite BaseBindingSite;
+	VisitStruct(InStructType, InStructMemory, FAnimNextFunctionReference::StaticStruct(),
+		[&NumRemapped, &InFunctionGuidOldToNew, &InPublishedHeaders, InPreferredAsset](const void* NodeMemory, const FUAFBindingSite& Site)
+		{
+			FAnimNextFunctionReference& Reference = *static_cast<FAnimNextFunctionReference*>(const_cast<void*>(NodeMemory));
+			if (FUtils::RemapDuplicatedFunctionReferenceGuid(Reference, InFunctionGuidOldToNew, InPublishedHeaders, InPreferredAsset))
+			{
+				++NumRemapped;
+			}
+		},
+		BaseBindingSite, /*bInVisitSkippedProperties*/true);
+
+	return NumRemapped;
+}
+
 int32 BindingPropertyUtils::ReStampStaleFunctionReferences(UObject& InObject)
 {
 	return ReStampStaleFunctionReferences(InObject.GetClass(), &InObject);
@@ -415,7 +447,7 @@ int32 BindingPropertyUtils::ReStampStaleFunctionReferences(const UStruct* InStru
 		{
 			// The walk operates on the caller's mutable memory; the const view is an artifact of the shared read path.
 			FAnimNextFunctionReference& Reference = *static_cast<FAnimNextFunctionReference*>(const_cast<void*>(NodeMemory));
-			if (FUtils::ReStampStaleFunctionReferenceGuid(Reference))
+			if (FUtils::ReStampStaleFunctionReferenceGuid(Reference) || FUtils::RepairFunctionReferenceByNameOnOwner(Reference))
 			{
 				++NumReStamped;
 			}
@@ -424,6 +456,100 @@ int32 BindingPropertyUtils::ReStampStaleFunctionReferences(const UStruct* InStru
 
 	return NumReStamped;
 }
+
+bool BindingPropertyUtils::TranslateLabelReferenceFromDuplicateSource(FUAFLabelReference& InOutReference, const FLabelCollectionSources& InSources)
+{
+	const UAbstractSkeletonLabelCollection* Copy = InOutReference.LabelCollection;
+	const UAbstractSkeletonLabelCollection* const* Source = Copy ? InSources.Find(Copy) : nullptr;
+	if (Source == nullptr)
+	{
+		return false;
+	}
+
+	const FName LabelName = (*Source)->FindLabelName(InOutReference.LabelGuid);
+	if (LabelName.IsNone())
+	{
+		return false;
+	}
+
+	for (const FUAFLabel& Label : Copy->GetLabels())
+	{
+		if (Label.Label == LabelName)
+		{
+			InOutReference.LabelGuid = Label.Guid;
+			return true;
+		}
+	}
+	return false;
+}
+
+int32 BindingPropertyUtils::RemapLabelReferencesToDuplicatedCollections(const UStruct* InStructType, void* InStructMemory, const FLabelCollectionSources& InSources)
+{
+	int32 NumRemapped = 0;
+
+	// Baked copies are visited for the same reason as in ReStampStaleFunctionReferences: runtime reads them.
+	FUAFBindingSite BaseBindingSite;
+	VisitStruct(InStructType, InStructMemory, FUAFLabelReference::StaticStruct(),
+		[&NumRemapped, &InSources](const void* ReferenceMemory, const FUAFBindingSite& Site)
+		{
+			FUAFLabelReference& Reference = *static_cast<FUAFLabelReference*>(const_cast<void*>(ReferenceMemory));
+			if (TranslateLabelReferenceFromDuplicateSource(Reference, InSources))
+			{
+				++NumRemapped;
+			}
+		},
+		BaseBindingSite, /*bInVisitSkippedProperties*/true);
+
+	return NumRemapped;
+}
+
+#if WITH_EDITOR
+int32 BindingPropertyUtils::RemapLabelBindingsToDuplicatedCollections(const TArray<TMap<TSoftObjectPtr<UObject>, TSoftObjectPtr<UObject>>>& InDuplicatedObjects)
+{
+	FLabelCollectionSources Sources;
+	TArray<UAbstractSkeletonLabelBinding*> CopiedBindings;
+	for (const TMap<TSoftObjectPtr<UObject>, TSoftObjectPtr<UObject>>& PackageDuplications : InDuplicatedObjects)
+	{
+		for (const TPair<TSoftObjectPtr<UObject>, TSoftObjectPtr<UObject>>& Duplication : PackageDuplications)
+		{
+			UObject* Copy = Duplication.Value.Get();
+			if (const UAbstractSkeletonLabelCollection* CopiedCollection = Cast<UAbstractSkeletonLabelCollection>(Copy))
+			{
+				if (const UAbstractSkeletonLabelCollection* SourceCollection = Cast<UAbstractSkeletonLabelCollection>(Duplication.Key.Get()))
+				{
+					Sources.Add(CopiedCollection, SourceCollection);
+				}
+			}
+			else if (UAbstractSkeletonLabelBinding* CopiedBinding = Cast<UAbstractSkeletonLabelBinding>(Copy))
+			{
+				CopiedBindings.Add(CopiedBinding);
+			}
+		}
+	}
+
+	int32 NumRemapped = 0;
+	if (Sources.IsEmpty())
+	{
+		return NumRemapped;
+	}
+
+	for (UAbstractSkeletonLabelBinding* Binding : CopiedBindings)
+	{
+		// Through the public bind API; iterate a copy, as rebinding edits the array
+		const TArray<FAbstractSkeleton_LabelBinding> LabelBindings(Binding->GetLabelBindings());
+		for (const FAbstractSkeleton_LabelBinding& LabelBinding : LabelBindings)
+		{
+			FUAFLabelReference Translated = LabelBinding.Label;
+			if (TranslateLabelReferenceFromDuplicateSource(Translated, Sources) && Binding->UnbindAttribute(LabelBinding.Label))
+			{
+				Binding->BindAttribute(Translated, LabelBinding.AttributeName);
+				++NumRemapped;
+			}
+		}
+	}
+	return NumRemapped;
+}
+#endif // WITH_EDITOR
 
 bool BindingPropertyUtils::IsCallerSuppliedInput(const FRigVMGraphFunctionArgument& InArgument)
 {

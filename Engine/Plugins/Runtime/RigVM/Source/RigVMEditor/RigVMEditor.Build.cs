@@ -21,6 +21,7 @@ public class RigVMEditor : ModuleRules
                 "UnrealEd",
                 "Slate",
                 "SlateCore",
+                "AssetTools",
                 "RenderCore",
                 "RHI",
                 "UMG",

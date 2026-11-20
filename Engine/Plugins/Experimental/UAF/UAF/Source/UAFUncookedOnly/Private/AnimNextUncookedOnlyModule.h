@@ -47,6 +47,9 @@ private:
 #if WITH_EDITOR
 	FDelegateHandle AssetRenamedHandle;
 	FDelegateHandle AssetPostRenameHandle;
+	FDelegateHandle AdvancedCopyBeginHandle;
+	FDelegateHandle AdvancedCopyCompleteHandle;
+	FDelegateHandle AdvancedCopyPreSaveHandle;
 
 	// Old -> new object paths of every asset moved by the current rename batch.
 	TArray<TPair<FString, FString>> MovedObjectPaths;

@@ -27,7 +27,12 @@ private:
 	UAFUNCOOKEDONLY_API virtual void PreloadRequiredAssets() override;
 	//~ End K2Node Interface
 
-	void CachePinType();
+	/**
+	 * Re-derives CachedPinType from the Variable pin's reference. With bInKeepResolvedTypeObject (reconstruction: load and
+	 * compile), a derived type that lost its type object does not replace a cached type that has one; an explicit variable pick
+	 * passes false and takes whatever the variable declares.
+	 */
+	void CachePinType(bool bInKeepResolvedTypeObject = true);
 	void PropagateCachedTypeToPin();
 
 	// Cached type of the pin used for regenerating after wildcard is reconstructed

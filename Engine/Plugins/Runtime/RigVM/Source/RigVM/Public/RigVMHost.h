@@ -77,6 +77,11 @@ public:
 #if WITH_EDITOR
 	UE_API virtual void PostEditImport() override;
 #endif
+#if WITH_EDITORONLY_DATA
+	/** The editor-only data object holding this host's authored graphs and models, if the host has one */
+	virtual UObject* GetEditorOnlyData() { return nullptr; }
+	virtual const UObject* GetEditorOnlyData() const { return nullptr; }
+#endif
 
 	/** Gets the current absolute time */
 	UFUNCTION(BlueprintPure, Category = "RigVM")

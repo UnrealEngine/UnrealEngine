@@ -778,6 +778,30 @@ protected:
 	// Rewrites graph pin defaults that hold legacy bindable text in the current format
 	UE_API void UpgradeLegacyBindableTextOnLoad();
 
+	// IRigVMClientHost interface
+	UE_API virtual bool OnAdvancedCopyComplete(const TMap<FSoftObjectPath, FSoftObjectPath>& Redirects) override;
+
+	/**
+	 * Re-aims this asset's function references after duplication, using the old -> new function Guid map and the headers of the
+	 * new identities (see FUtils::RemapDuplicatedFunctionReferenceGuid). Returns the number rewritten.
+	 */
+	UE_API int32 RemapDuplicatedFunctionReferenceGuids(const TMap<FGuid, FGuid>& InFunctionGuidOldToNew, const TMap<FGuid, FRigVMGraphFunctionHeader>& InPublishedHeaders);
+
+	/**
+	 * Re-points this asset's label references after an Advanced Copy: the copy redirected their collections to the copied ones,
+	 * which regenerated their label Guids. InRedirects (source -> copy paths) names the source each copied collection came from.
+	 * Covers instanced data, pin defaults and trait defaults. Returns the number rewritten.
+	 */
+	UE_API int32 RemapLabelReferencesToDuplicatedCollections(const TMap<FSoftObjectPath, FSoftObjectPath>& InRedirects);
+
+	// Applies InFixer to the asset, its non-graph sub-objects, each whole pin default of InMatchType or of a bindable, and each
+	// trait default. InFixer returns the number of values it changed; a text value is written back only when that is positive.
+	// InExportedTextMarker is text every exported value that could need fixing contains, so most pin defaults skip the import.
+	UE_API void FixUpStructValues(const UScriptStruct* InMatchType, const TCHAR* InExportedTextMarker, TFunctionRef<int32(const UStruct*, void*)> InFixer);
+
+	// FixUpStructValues for function references
+	UE_API void FixUpFunctionReferences(TFunctionRef<int32(const UStruct*, void*)> InFixer);
+
 	// Conditionally calls PatchFunctionReferencesOnLoad and PatchFunctionsOnLoad on the RigVMClient
 	void ConditionalPatchFunctionsOnLoad();
 

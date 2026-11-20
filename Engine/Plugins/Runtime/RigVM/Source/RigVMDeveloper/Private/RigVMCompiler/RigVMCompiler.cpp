@@ -30,6 +30,8 @@
 #include "UObject/UnrealType.h"
 #include "Misc/Crc.h"
 #include "RigVMModel/RigVMPin.h"
+#include "Engine/UserDefinedEnum.h"
+#include "StructUtils/UserDefinedStruct.h"
 #include "RigVMModel/RigVMLink.h"
 #include "RigVMModel/Nodes/RigVMCollapseNode.h"
 #include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
@@ -4326,7 +4328,18 @@ bool URigVMCompiler::CompileCallable(FRigVMCompilerWorkData& WorkData, URigVM* O
 
     	const FRigVMPropertyDescription& InterfaceDescription = WorkData.PropertyDescriptions[ERigVMMemoryType::Work][Argument.InterfaceOperand.GetRegisterIndex()];
     	check(InterfaceDescription.CPPTypeObject != FRigVMForwardedMemoryHandle::StaticStruct());
-    	check(InterfaceDescription.CPPType == Argument.TypeString);
+
+    	// A user-defined type name embeds its asset path, so a rename or copy can leave a cached TypeString behind the interface
+    	// property rebuilt from the type object. The property is what the VM uses: reconcile to it for those types. Any other
+    	// mismatch (float against double, a different struct) is a compiler fault and stays visible.
+    	if (InterfaceDescription.CPPType != Argument.TypeString)
+    	{
+    		const bool bUserDefinedType = InterfaceDescription.CPPTypeObject != nullptr
+    			&& (InterfaceDescription.CPPTypeObject->IsA<UUserDefinedEnum>() || InterfaceDescription.CPPTypeObject->IsA<UUserDefinedStruct>());
+    		ensureMsgf(bUserDefinedType, TEXT("Forwarded argument '%s': cached type '%s' does not match its interface property type '%s'."),
+    			*Argument.Name.ToString(), *Argument.TypeString, *InterfaceDescription.CPPType);
+    		Argument.TypeString = InterfaceDescription.CPPType;
+    	}
 
     	static const FString ForwardedHandleSuffix = TEXT("_ForwardedHandle");
     	const FString ForwardedNewName = InterfaceDescription.Name.ToString() + ForwardedHandleSuffix;
@@ -5189,8 +5202,13 @@ bool URigVMCompiler::TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, F
 		// resolves; fail the compile gracefully instead of asserting (backstop to the on-load reconcile).
 		if (Function == nullptr)
 		{
-			WorkData.ReportErrorf(TEXT("Could not find function for node %s in package %s (a referenced user-defined type may be unresolved after a move/rename)."),
-				*Node->GetPathName(), *GetPackage()->GetPathName());
+			// Name the signature that failed to resolve: it is the only way to tell a stale type token from a missing permutation.
+			const FString ResolvedName = DispatchNode != nullptr ? DispatchNode->ResolvedFunctionName
+				: (UnitNode != nullptr && UnitNode->GetScriptStruct() != nullptr
+					? UnitNode->GetScriptStruct()->GetName() + TEXT("::") + UnitNode->GetMethodName().ToString()
+					: FString(TEXT("<unit node without a loaded struct>")));
+			WorkData.ReportErrorf(TEXT("Could not find function for node %s in package %s (resolved function '%s'; a referenced user-defined type may be unresolved after a move/rename)."),
+				*Node->GetPathName(), *GetPackage()->GetPathName(), *ResolvedName);
 			return false;
 		}
 

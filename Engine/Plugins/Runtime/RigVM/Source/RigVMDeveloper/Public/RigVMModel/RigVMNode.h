@@ -559,6 +559,7 @@ private:
 	friend class URigVMCompiler;
 	friend class FRigVMLexer;
 	friend class URigVMSchema;
+	friend struct FRigVMClient;
 };
 
 #undef UE_API

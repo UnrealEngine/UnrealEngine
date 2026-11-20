@@ -62,16 +62,26 @@ void UAbstractSkeletonLabelBinding::PostEditChangeProperty(FPropertyChangedEvent
 
 	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 
+	// A redirect (reference replacement after an Advanced Copy or a consolidation) keeps the bindings: they still describe the same
+	// labels, now on the redirected collection or skeleton. Only an edit of these properties clears them.
+	const bool bRedirected = PropertyChangedEvent.ChangeType == EPropertyChangeType::Redirected;
+
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UAbstractSkeletonLabelBinding, Skeleton))
 	{
-		// TODO: We should try keep the existing bindings instead of always clearing them
-		ClearBindings();
+		if (!bRedirected)
+		{
+			// TODO: We should try keep the existing bindings instead of always clearing them
+			ClearBindings();
+		}
 		RegisterSkeletonDelegates();
 		OnSkeletonChanged();
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UAbstractSkeletonLabelBinding, LabelCollections))
 	{
-		ClearBindings();
+		if (!bRedirected)
+		{
+			ClearBindings();
+		}
 		RegisterLabelCollectionDelegates();
 	}
 }
