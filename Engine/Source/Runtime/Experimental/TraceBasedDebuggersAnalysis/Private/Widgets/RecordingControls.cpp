@@ -234,9 +234,48 @@ TSharedRef<SWidget> FRecordingControls::GenerateTargetSessionDropdown()
 	{
 		if (const TSharedPtr<FRemoteSessionsManager> RemoteSessionManager = RemoteSessionManagerWeakPtr.Pin())
 		{
-			RemoteSessionManager->EnumerateActiveSessions([this, &MenuBuilder, bIsRecording = IsRecording()](const TSharedRef<FSessionInfo>& InSessionInfoRef)
+			// Every target entry is built here, so all of them show the selection state the same way
+			auto AddSessionEntry = [this, &MenuBuilder, bIsRecording = IsRecording()](const TSharedRef<FSessionInfo>& InSessionInfoRef)
+			{
+				const FText SessionNameAsText = FText::AsCultureInvariant(InSessionInfoRef->SessionName);
+				FUIAction Action(
+					FExecuteAction::CreateSP(this, &FRecordingControls::SelectTargetSession, InSessionInfoRef->InstanceId),
+					FCanExecuteAction(),
+					FGetActionCheckState::CreateSPLambda(this, [this, InstanceId = InSessionInfoRef->InstanceId]()
+					{
+						return InstanceId == CurrentSelectedSessionId ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					}),
+					EUIActionRepeatMode::RepeatDisabled
+				);
+
+				MenuBuilder.AddMenuEntry(
+					SessionNameAsText,
+					FText::Format(LOCTEXT("SingleTargetItemTooltip", "Select {0} session as current target"), SessionNameAsText),
+					GetIconForSession(InSessionInfoRef->InstanceId),
+					Action,
+					NAME_None,
+					bIsRecording ? EUserInterfaceActionType::Button : EUserInterfaceActionType::RadioButton
+				);
+			};
+
+			// Always list the local editor session first if available, so it is easy to find and select
+			const TSharedPtr<FSessionInfo> LocalEditorSession = RemoteSessionManager->GetSessionInfo(FRemoteSessionsManager::LocalEditorSessionID).Pin();
+			if (LocalEditorSession
+				&& !EnumHasAnyFlags(LocalEditorSession->GetSessionTypeAttributes(), ERemoteSessionAttributes::IsMultiSessionWrapper)
+				&& !ShouldFilterOutSessionInternal(LocalEditorSession.ToSharedRef()))
+			{
+				AddSessionEntry(LocalEditorSession.ToSharedRef());
+			}
+
+			RemoteSessionManager->EnumerateActiveSessions([this, &AddSessionEntry](const TSharedRef<FSessionInfo>& InSessionInfoRef)
 				{
 					if (EnumHasAnyFlags(InSessionInfoRef->GetSessionTypeAttributes(), ERemoteSessionAttributes::IsMultiSessionWrapper))
+					{
+						return true;
+					}
+
+					// Skip the local editor session: it was already added first above
+					if (InSessionInfoRef->InstanceId == FRemoteSessionsManager::LocalEditorSessionID)
 					{
 						return true;
 					}
@@ -247,26 +286,7 @@ TSharedRef<SWidget> FRecordingControls::GenerateTargetSessionDropdown()
 						return true;
 					}
 
-					const FText SessionNameAsText = FText::AsCultureInvariant(InSessionInfoRef->SessionName);
-					FUIAction Action(
-						FExecuteAction::CreateSP(this, &FRecordingControls::SelectTargetSession, InSessionInfoRef->InstanceId),
-						FCanExecuteAction(),
-						FGetActionCheckState::CreateSPLambda(this, [CurrentSelectedSessionId = CurrentSelectedSessionId, InstanceId = InSessionInfoRef->InstanceId]()
-						{
-							return InstanceId == CurrentSelectedSessionId ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-						}),
-						EUIActionRepeatMode::RepeatDisabled
-					);
-					
-					MenuBuilder.AddMenuEntry(
-						SessionNameAsText,
-						FText::Format(LOCTEXT("SingleTargetItemTooltip", "Select {0} session as current target"), SessionNameAsText),
-						GetIconForSession(InSessionInfoRef->InstanceId),
-						Action,
-						NAME_None,
-						bIsRecording ? EUserInterfaceActionType::Button : EUserInterfaceActionType::RadioButton
-					);
-					
+					AddSessionEntry(InSessionInfoRef);
 					return true;
 				});
 		}
@@ -515,26 +535,41 @@ void FRecordingControls::HandleRemoteSessionsUpdated()
 		// if the session that is currently selected is not valid, try to find a valid session and select that as default target session
 		if (const TSharedPtr<FRemoteSessionsManager> RemoteSessionManager = RemoteSessionManagerWeakPtr.Pin())
 		{
-			RemoteSessionManager->EnumerateActiveSessions([this, &bValidSessionSelected](const TSharedRef<FSessionInfo>& InSessionInfoRef)
-				{
-					if (EnumHasAnyFlags(InSessionInfoRef->GetSessionTypeAttributes(), ERemoteSessionAttributes::IsMultiSessionWrapper))
+			// Prefer the local editor session as the default target so it does not get displaced by remote instances
+			const TSharedPtr<FSessionInfo> LocalEditorSession = RemoteSessionManager->GetSessionInfo(FRemoteSessionsManager::LocalEditorSessionID).Pin();
+			if (LocalEditorSession
+				&& !EnumHasAnyFlags(LocalEditorSession->GetSessionTypeAttributes(), ERemoteSessionAttributes::IsMultiSessionWrapper)
+				&& !ShouldFilterOutSessionInternal(LocalEditorSession.ToSharedRef()))
+			{
+				UE_LOGF_REF(LogCategory, Verbose, "[%s] Selecting local editor session as default target.", __func__);
+				SelectTargetSession(FRemoteSessionsManager::LocalEditorSessionID);
+				bValidSessionSelected = true;
+			}
+
+			if (!bValidSessionSelected)
+			{
+				// Fall back to the first valid session if the local editor is not available
+				RemoteSessionManager->EnumerateActiveSessions([this, &bValidSessionSelected](const TSharedRef<FSessionInfo>& InSessionInfoRef)
 					{
-						return true;
-					}
+						if (EnumHasAnyFlags(InSessionInfoRef->GetSessionTypeAttributes(), ERemoteSessionAttributes::IsMultiSessionWrapper))
+						{
+							return true;
+						}
 
-					// Allow derived classes to ignore some sessions
-					if (ShouldFilterOutSessionInternal(InSessionInfoRef))
-					{
-						return true;
-					}
+						// Allow derived classes to ignore some sessions
+						if (ShouldFilterOutSessionInternal(InSessionInfoRef))
+						{
+							return true;
+						}
 
-					UE_LOGF_REF(LogCategory, Verbose, "[%s] Selecting first valid session [%ls: %ls].", __func__, *InSessionInfoRef->SessionName, LexToString(InSessionInfoRef->BuildTargetType));
-					SelectTargetSession(InSessionInfoRef->InstanceId);
-					bValidSessionSelected = true;
+						UE_LOGF_REF(LogCategory, Verbose, "[%s] Selecting first valid session [%ls: %ls].", __func__, *InSessionInfoRef->SessionName, LexToString(InSessionInfoRef->BuildTargetType));
+						SelectTargetSession(InSessionInfoRef->InstanceId);
+						bValidSessionSelected = true;
 
-					// Stop the iteration
-					return false;
-				});
+						// Stop the iteration
+						return false;
+					});
+			}
 		}
 
 		if (!bValidSessionSelected)
