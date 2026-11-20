@@ -86,7 +86,7 @@ namespace UE::StateTree::TransitionPayload
 	template<typename T>
 	const T* Find(TConstArrayView<FInstancedStruct> Payloads)
 	{
-		static_assert(TIsDerivedFrom<T, FStateTreeTransitionPayloadBase>::IsDerived, "T must derive from FStateTreeTransitionPayloadBase.");
+		static_assert(std::is_base_of_v<FStateTreeTransitionPayloadBase, T>, "T must derive from FStateTreeTransitionPayloadBase.");
 		const FInstancedStruct* Found = Find(Payloads, TBaseStructure<T>::Get());
 		return Found ? Found->template GetPtr<const T>() : nullptr;
 	}
