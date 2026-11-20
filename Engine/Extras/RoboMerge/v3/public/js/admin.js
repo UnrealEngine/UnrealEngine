@@ -206,18 +206,26 @@ function formatMs(ms) {
 const byP4Time = entries => Object.keys(entries || {})
 	.sort((a, b) => entries[b].p4Ms - entries[a].p4Ms || entries[b].requests - entries[a].requests);
 
+// The breakdown's columns, shown or hidden along with the caller table's column of the same key
+const BREAKDOWN_COLUMNS = [
+	{ key: 'requests', label: 'Requests', request: true, show: c => c.requests },
+	{ key: 'requestMs', label: 'Request time', request: true, show: c => formatMs(c.requestMs) },
+	{ key: 'requestFailures', label: 'Request failures', request: true, show: c => c.requestFailures },
+	{ key: 'p4Commands', label: 'p4 commands', show: c => c.p4Commands },
+	{ key: 'p4Ms', label: 'p4 time', show: c => formatMs(c.p4Ms) },
+	{ key: 'p4Failures', label: 'p4 failures', show: c => c.p4Failures }
+];
+
 // One caller's operations, most p4 time first, each followed by the p4 commands it ran. p4 commands run under no
 // operation come last. The request columns only show when an operation made requests (core's never do).
 function callerBreakdown(r) {
 	const ops = r.ops || {};
 	const opCommands = r.opCommands || {};
 	const withRequests = Object.keys(ops).some(op => ops[op].requests > 0);
-	const $table = $('<table class="table table-sm">').css('margin-bottom', '0.5em');
+	const columns = BREAKDOWN_COLUMNS.filter(c => callerTable.shownColumns.has(c.key) && (withRequests || !c.request));
+	const $table = $('<table class="table table-sm">').css({ 'margin-bottom': '0.5em', width: 'auto' });
 	const $head = $('<tr>').append($('<th>').text('Operation / p4 command'));
-	if (withRequests) {
-		$head.append($('<th>').text('Requests'), $('<th>').text('Request time'), $('<th>').text('Request failures'));
-	}
-	$head.append($('<th>').text('p4 commands'), $('<th>').text('p4 time'), $('<th>').text('p4 failures'));
+	columns.forEach(c => $head.append($('<th>').text(c.label)));
 	$('<thead>').append($head).appendTo($table);
 	const $body = $('<tbody>').appendTo($table);
 	const addRow = (name, c, isCommand) => {
@@ -229,11 +237,8 @@ function callerBreakdown(r) {
 		if (!isCommand) {
 			$row.css('font-weight', 'bold');
 		}
-		if (withRequests) {
-			$row.append(isCommand ? $('<td colspan="3">') :
-				[$('<td>').text(c.requests), $('<td>').text(formatMs(c.requestMs)), $('<td>').text(c.requestFailures)]);
-		}
-		$row.append($('<td>').text(c.p4Commands), $('<td>').text(formatMs(c.p4Ms)), $('<td>').text(c.p4Failures));
+		// a command's requests are its operation's
+		columns.forEach(col => $('<td>').text(isCommand && col.request ? '' : col.show(c)).appendTo($row));
 		$body.append($row);
 	};
 	const addCommands = op => {
@@ -264,15 +269,16 @@ const CALLER_COLUMNS = [
 	{ key: 'agent', label: 'Agent', text: true, value: r => r.agent },
 	{ key: 'requests', label: 'Requests', value: r => r.totals.requests },
 	{ key: 'requestMs', label: 'Request time', value: r => r.totals.requestMs, show: formatMs },
-	{ key: 'requestFailures', label: 'Request failures', value: r => r.totals.requestFailures },
+	{ key: 'requestFailures', label: 'Request failures', value: r => r.totals.requestFailures, hidden: true },
 	{ key: 'p4Commands', label: 'p4 commands', value: r => r.totals.p4Commands },
 	{ key: 'p4Ms', label: 'p4 time', value: r => r.totals.p4Ms, show: formatMs },
 	{ key: 'share', label: 'Share of p4 time', value: r => r.share, show: v => v === null ? '' : v.toFixed(1) + '%' },
-	{ key: 'p4Failures', label: 'p4 failures', value: r => r.totals.p4Failures },
+	{ key: 'p4Failures', label: 'p4 failures', value: r => r.totals.p4Failures, hidden: true },
 	{ key: 'lastSeen', label: 'Last seen', value: r => r.lastSeen, show: v => v ? new Date(v).toLocaleString() : '' }
 ];
 
 const callerTable = {
+	shownColumns: new Set(CALLER_COLUMNS.filter(c => !c.hidden).map(c => c.key)),
 	view: null,
 	timeouts: [],
 	timingOut: null, // the row whose timeout editor is open
@@ -327,15 +333,33 @@ function updateChannelSummary() {
 	$('#callerChannelSummary').text(channels.length === CALLER_CHANNELS.length ? 'All channels' : channels.join(', '));
 }
 
+const shownCallerColumns = () => CALLER_COLUMNS.filter(c => callerTable.shownColumns.has(c.key));
+
+// Same checkbox dropdown as the channels
+function buildColumnMenu() {
+	const $group = $('#callerColumns').empty();
+	CALLER_COLUMNS.forEach(c => {
+		const $box = $('<input type="checkbox">').attr('value', c.key).prop('checked', callerTable.shownColumns.has(c.key));
+		$('<label>').addClass('level-chip').append($box).append(document.createTextNode(' ' + c.label)).appendTo($group);
+	});
+	updateColumnSummary();
+}
+
+function updateColumnSummary() {
+	const hidden = CALLER_COLUMNS.length - callerTable.shownColumns.size;
+	$('#callerColumnSummary').text(hidden === 0 ? 'All columns' : hidden + ' hidden');
+}
+
 function renderCallerHead() {
 	const $row = $('<tr>');
-	CALLER_COLUMNS.forEach(col => {
+	shownCallerColumns().forEach(col => {
 		const sorted = callerTable.sortKey === col.key;
 		const icon = sorted ? (callerTable.descending ? 'fa-sort-down' : 'fa-sort-up') : 'fa-sort';
 		$('<th>')
-			.css({ cursor: 'pointer', 'white-space': 'nowrap', 'user-select': 'none' })
+			.css({ cursor: 'pointer', 'user-select': 'none' })
 			.attr('aria-sort', sorted ? (callerTable.descending ? 'descending' : 'ascending') : 'none')
-			.text(col.label + ' ')
+			// the label may wrap, but the icon stays with its last word
+			.text(col.label + '\u00a0')
 			.append($('<i>').addClass('fas ' + icon).css('opacity', sorted ? 1 : 0.35))
 			.on('click', () => {
 				if (callerTable.sortKey === col.key) {
@@ -379,8 +403,9 @@ function renderCallerStats() {
 	rows.sort(order);
 
 	$('#callerShown').text(all.length === 0 ? '' : `Showing ${rows.length} of ${all.length}`);
+	const columns = shownCallerColumns();
 	if (rows.length === 0) {
-		$('<tr>').append($('<td>').attr('colspan', CALLER_COLUMNS.length + 1).addClass('text-muted')
+		$('<tr>').append($('<td>').attr('colspan', columns.length + 1).addClass('text-muted')
 			.text(all.length === 0 ? 'Nothing recorded in this window.' : 'No callers match the filter.')).appendTo($body);
 		return;
 	}
@@ -409,8 +434,9 @@ function renderCallerStats() {
 		share: totalP4Ms > 0 ? (100 * shownP4Ms / totalP4Ms).toFixed(1) + '%' : '',
 		p4Failures: sum('p4Failures'), lastSeen: ''
 	};
-	const $total = $('<tr>').css('font-weight', 'bold');
-	CALLER_COLUMNS.forEach(c => $('<td>').text(totals[c.key]).appendTo($total));
+	const $total = $('<tr>').addClass('caller-row').css('font-weight', 'bold');
+	// 'Total' goes in the first column shown, whichever it is
+	columns.forEach((c, index) => $('<td>').text(index === 0 ? 'Total' : totals[c.key]).appendTo($total));
 	$('<td>').appendTo($total);
 	$body.append($total);
 }
@@ -419,7 +445,8 @@ function renderCallerStats() {
 // under its agent's row.
 function appendCallerRow($body, r, nested) {
 	const key = callerRowKey(r);
-	const $row = $('<tr>').css('cursor', 'pointer');
+	const columns = shownCallerColumns();
+	const $row = $('<tr>').addClass('caller-row').css('cursor', 'pointer');
 	// rows that stand for many people rather than one, greyed out so they don't read as a user
 	const groupTooltip = isSharedWebRow(r)
 		? 'Every signed-in user\'s page loads and dashboard refreshes, counted together rather than per user. ' +
@@ -432,7 +459,7 @@ function appendCallerRow($body, r, nested) {
 	if (groupTooltip) {
 		$row.addClass('text-muted').css('font-style', 'italic').attr('title', groupTooltip);
 	}
-	CALLER_COLUMNS.forEach((c, index) => {
+	columns.forEach((c, index) => {
 		const v = c.value(r);
 		const $td = $('<td>').text(c.show ? c.show(v, r) : v).appendTo($row);
 		if (nested && index === 0) {
@@ -441,7 +468,7 @@ function appendCallerRow($body, r, nested) {
 	});
 	$row.append(timeoutCell(r, key));
 
-	const $cell = $('<td>').attr('colspan', CALLER_COLUMNS.length + 1).append(callerBreakdown(r));
+	const $cell = $('<td>').attr('colspan', columns.length + 1).append(callerBreakdown(r));
 	const $detail = $('<tr>').append($cell).toggle(callerTable.expanded.has(key));
 	$row.on('click', () => {
 		$detail.toggle();
@@ -479,13 +506,13 @@ function agentGroups(rows) {
 
 // An agent's row: click to show or hide its callers under it
 function agentRow(g, open) {
-	const $row = $('<tr>').css({ cursor: 'pointer', 'font-weight': 'bold' })
+	const $row = $('<tr>').addClass('caller-row').css({ cursor: 'pointer', 'font-weight': 'bold' })
 		.on('click', () => {
 			if (open) callerTable.expandedAgents.delete(g.agent);
 			else callerTable.expandedAgents.add(g.agent);
 			renderCallerStats();
 		});
-	CALLER_COLUMNS.forEach((c, index) => {
+	shownCallerColumns().forEach((c, index) => {
 		const v = c.value(g);
 		const $td = $('<td>').appendTo($row);
 		if (index === 0) {
@@ -643,20 +670,24 @@ function rowTimeout(r) {
 
 // Only agents (api and mcp: a Bearer token) can be timed out
 function timeoutCell(r, key) {
-	const $td = $('<td>').css('white-space', 'nowrap').on('click', e => e.stopPropagation());
+	const $td = $('<td>').addClass('caller-timeout').on('click', e => e.stopPropagation());
 	if ((r.channel !== 'api' && r.channel !== 'mcp') || !r.user) {
 		return $td;
 	}
 	const timeout = rowTimeout(r);
 	if (timeout) {
+		const $line = $('<div>').css('white-space', 'nowrap').appendTo($td);
 		$('<span>').addClass('badge badge-danger').css('margin-right', '0.5em')
-			.text(timeout.until ? 'Timed out until ' + new Date(timeout.until).toLocaleString() : 'Timed out permanently')
+			.text('Timed out')
 			.attr('title', 'Set by ' + timeout.by + ' on ' + describeTarget(timeout.user, timeout.agent))
-			.appendTo($td);
+			.appendTo($line);
 		$('<button>').addClass('btn btn-sm btn-secondary').text('Lift')
-			.on('click', () => liftCallerTimeout(timeout.user, timeout.agent)).appendTo($td);
+			.on('click', () => liftCallerTimeout(timeout.user, timeout.agent)).appendTo($line);
+		// under the badge rather than in it, so the column stays narrow
+		const $notes = $('<div>').addClass('text-muted').css('font-size', '0.85em').appendTo($td);
+		$('<div>').text(timeout.until ? 'until ' + new Date(timeout.until).toLocaleString() : 'permanently').appendTo($notes);
 		if (timeout.reason) {
-			$('<div>').addClass('text-muted').css({ 'font-size': '0.85em', 'white-space': 'normal' }).text(timeout.reason).appendTo($td);
+			$('<div>').text(timeout.reason).appendTo($notes);
 		}
 		return $td;
 	}
@@ -697,7 +728,7 @@ function timeoutEditor(r) {
 			renderCallerStats();
 		})
 		.appendTo($form);
-	return $('<tr>').append($('<td>').attr('colspan', CALLER_COLUMNS.length + 1).append($form));
+	return $('<tr>').append($('<td>').attr('colspan', shownCallerColumns().length + 1).append($form));
 }
 
 // done runs once the timeout is set, to close the form it came from
@@ -745,6 +776,7 @@ $(function() {
 	loadCollisionLog();
 	// before the first load, which filters on it
 	buildChannelMenu();
+	buildColumnMenu();
 	loadCallerStats();
 	loadCallerTimeouts();
 	$('#callerWindow').on('change', loadCallerStats);
@@ -765,11 +797,29 @@ $(function() {
 		updateChannelSummary();
 		renderCallerStats();
 	});
+	$('#callerColumns').on('change', 'input', function () {
+		const key = $(this).val();
+		if ($(this).prop('checked')) {
+			callerTable.shownColumns.add(key);
+		}
+		// at least one column stays on, otherwise there is nothing to show
+		else if (callerTable.shownColumns.size > 1) {
+			callerTable.shownColumns.delete(key);
+		}
+		else {
+			$(this).prop('checked', true);
+			return;
+		}
+		updateColumnSummary();
+		renderCallerStats();
+	});
 	$(document).on('click', e => {
-		if (!$(e.target).closest('#callerChannelMenu').length) $('#callerChannelMenu').removeAttr('open');
+		['#callerChannelMenu', '#callerColumnMenu'].forEach(menu => {
+			if (!$(e.target).closest(menu).length) $(menu).removeAttr('open');
+		});
 	});
 	$(document).on('keydown', e => {
-		if (e.key === 'Escape') $('#callerChannelMenu').removeAttr('open');
+		if (e.key === 'Escape') $('#callerChannelMenu, #callerColumnMenu').removeAttr('open');
 	});
 	$('#callerUserFilter, #callerAgentFilter').on('input', renderCallerStats);
 	$('#callerGroupByAgent').on('change', renderCallerStats);

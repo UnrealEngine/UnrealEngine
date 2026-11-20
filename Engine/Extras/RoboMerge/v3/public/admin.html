@@ -46,7 +46,7 @@
 	.tweak-switch[aria-checked="true"] .tweak-switch-track { background: #4a7eb5; }
 	.tweak-switch[aria-checked="true"] .tweak-switch-thumb { left: 18px; }
 
-	/* Channel dropdown: the same checkbox menu as the log page's level filter */
+	/* Channel and column dropdowns: the same checkbox menu as the log page's level filter */
 	.level-menu { position: relative; min-width: 11rem; }
 	.level-menu summary { position: relative; display: block; padding-right: 1.8em; cursor: pointer; user-select: none; list-style: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 	.level-menu summary::-webkit-details-marker { display: none; }
@@ -55,7 +55,13 @@
 	.level-list { position: absolute; z-index: 20; top: 100%; left: 0; min-width: 100%; margin-top: 2px; padding: 0.4em 0.7em; white-space: nowrap;
 		border: 1px solid var(--rm-table-border, #ccc); border-radius: 4px; background: var(--rm-card-bg, #fff); box-shadow: 0 2px 6px rgba(0,0,0,0.2); }
 	.level-shortcuts { display: flex; gap: 0.9em; padding-bottom: 0.3em; margin-bottom: 0.3em; border-bottom: 1px solid var(--rm-table-border, #ddd); font-size: 0.8rem; }
-	.level-chip { display: flex; align-items: center; gap: 0.3em; margin: 0; padding: 0.1em 0; font-size: 0.85rem; cursor: pointer; }
+	.level-list .level-chip { display: flex; align-items: center; justify-content: flex-start; gap: 0.3em; margin: 0; padding: 0.1em 0; font-size: 0.85rem; cursor: pointer; }
+
+	/* Caller table: tighter than bootstrap's .table; headers wrap, values don't */
+	#callerStatsTable th, #callerStatsTable td { padding: 0.3rem 0.5rem; }
+	#callerStatsTable th { vertical-align: bottom; }
+	#callerStatsTable tr.caller-row > td { white-space: nowrap; }
+	#callerStatsTable tr.caller-row > td.caller-timeout { white-space: normal; }
 </style>
 </head>
 <body>
@@ -187,6 +193,11 @@
 		<details id="callerChannelMenu" class="level-menu" style="margin-right: 1.5em;">
 			<summary id="callerChannelSummary" class="form-control form-control-sm"></summary>
 			<div id="callerChannels" class="level-list"></div>
+		</details>
+		<span style="margin-right: 0.5em;">Columns</span>
+		<details id="callerColumnMenu" class="level-menu" style="margin-right: 1.5em;">
+			<summary id="callerColumnSummary" class="form-control form-control-sm"></summary>
+			<div id="callerColumns" class="level-list"></div>
 		</details>
 		<label for="callerUserFilter" style="margin-right: 0.5em;">User</label>
 		<input type="text" id="callerUserFilter" class="form-control form-control-sm" placeholder="e.g. jane or j*doe" style="margin-right: 1em;">
