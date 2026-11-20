@@ -86391,6 +86391,7 @@
     <File Name="Engine/Platforms/Wasm/Build/Template/apple-touch-icon.png" Hash="646a14e0cf35323f2092ff20bc4758aae1bfa887" />
     <File Name="Engine/Platforms/Wasm/Build/Template/manifest.webmanifest" Hash="5dded300efb1d1959a38a01faaca86593486a585" />
     <File Name="Engine/Platforms/Wasm/Build/TemplateTests/bindings_lines.mjs" Hash="290e6b5c29738a839c83e0f0ec8ddbf727443713" />
+    <File Name="Engine/Platforms/Wasm/Build/TemplateTests/bink_webaudio_sync.mjs" Hash="1cc10cadc2eb034362e0cbe53f2c822229eca345" />
     <File Name="Engine/Platforms/Wasm/Build/TemplateTests/page_smoke.mjs" Hash="8bf7fae570eb3803e561ff5737f904bfb2782633" />
     <File Name="Engine/Platforms/Wasm/Build/TemplateTests/sw_smoke.mjs" Hash="0286f54dd43ca6e42ced266c35f9309765c1cb1b" />
     <File Name="Engine/Platforms/Wasm/Build/TemplateTests/syntax_floor.mjs" Hash="7c13a823944658d421ea7cfe0f52e10d1c7fe6ab" />
@@ -145392,6 +145393,7 @@
     <Blob Hash="1cbd336ae916e576b8165a5b2742ff15ec9e56d9" Size="14002" PackHash="ee3b6e8c8178b0659a89066d47d97f1489271a8f" PackOffset="665545" />
     <Blob Hash="1cbfc8388bad7487a7c9c2219df167f94c6cf527" Size="5204" PackHash="99f5d8c84af72e68b7918d660d155d1558712f87" PackOffset="2027920" />
     <Blob Hash="1cbfe4370e279a93a8e208b6b5daf2d657b31f57" Size="1308" PackHash="8f408f522f0df4be5383fb7b431c661323363a9f" PackOffset="1972303" />
+    <Blob Hash="1cc10cadc2eb034362e0cbe53f2c822229eca345" Size="14365" PackHash="995f938c593fa989fe39b05ce7e94518fdc1b05c" PackOffset="8" />
     <Blob Hash="1cc1727c4bc9d679ec64bad2b1ae5299c98521bc" Size="7746" PackHash="17f4947d778f050451699920ee4cb10ea80fd571" PackOffset="1315510" />
     <Blob Hash="1cc1a2422982279ff3d5a853b6f4ce42ae344399" Size="1392" PackHash="bcc4565fbdce6522eaa1e06bf8fe059d2ace64ea" PackOffset="74053" />
     <Blob Hash="1cc1f3cf07f84e346777c9b7cf4353f3e89769da" Size="468168" PackHash="b65b8828b6a782dbcd0021379bf7757b45cbb54c" PackOffset="1623760" />
@@ -231662,6 +231664,7 @@
     <Pack Hash="9958b6408c0f31e3e9d4986e14a67b9bb444142a" Size="11840936" CompressedSize="2416200" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="995a506ec0e2fafd98da6841b4f418a8bc0e936d" Size="12153382" CompressedSize="2659550" RemotePath="UnrealEngine-49058331" />
     <Pack Hash="995e45d0c19f9879aabea9ff1f29e0b340bc2055" Size="1853090" CompressedSize="741541" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="995f938c593fa989fe39b05ce7e94518fdc1b05c" Size="14373" CompressedSize="5384" RemotePath="UnrealEngine-60928699" />
     <Pack Hash="996d7f3fc817d292426b66849843b7a9c6dc215b" Size="700872" CompressedSize="231246" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="996de2d781576ecb628bb8918328350096c94062" Size="63640" CompressedSize="19622" RemotePath="UnrealEngine-60216478" />
     <Pack Hash="99704da83502a7ec6af11f831715cf6e4e8021c5" Size="2068749" CompressedSize="775786" RemotePath="UnrealEngine-25328963" />
