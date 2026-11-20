@@ -162,17 +162,91 @@ function stopLoads(why) {
   if (pageLoads) pageLoads.abort();
   const controller = navigator.serviceWorker && navigator.serviceWorker.controller;
   console.log('PAGE LOADS_STOPPED ' + why);
+  // once the kill switch turns the data cache off no message goes out: it would wake the worker, whose message handler opens
+  // the cache again
+  if (dataCacheOff) return;
   if (controller) controller.postMessage({ type: 'stop', why });
   // a page the data cache does not control yet (a first visit before its claim) counts as running there: it is told too, once
   // the worker is active
   else if (navigator.serviceWorker && navigator.serviceWorker.ready) {
-    navigator.serviceWorker.ready.then((r) => { if (r && r.active) r.active.postMessage({ type: 'stop', why }); }).catch(() => {});
+    navigator.serviceWorker.ready.then((r) => { if (r && r.active && !dataCacheOff) r.active.postMessage({ type: 'stop', why }); }).catch(() => {});
   }
 }
 window.addEventListener('ue-error', (event) => { const d = event.detail || {}; if (d.kind === 'page' && d.stop) stopLoads(d.stop); });
 // The host's kill switch for the data cache: wasm-cache.json is {"sw": "off"}
 async function swKilled() {
   try { const list = await (await fetch('wasm-cache.json', { cache: 'no-cache' })).json(); return !!(list && !Array.isArray(list) && list.sw === 'off'); } catch (e) { return false; }
+}
+// The kill switch turns the data cache off (turnOffDataCache): it unregisters the workers, then deletes this page's data cache,
+// sw.js CACHE, 'ue-data-v2:' + its scope, which is this page's folder. The worker deletes it itself only on a navigation it sees
+// and acts on (sw.js killSwitch), so a hard reload (the worker never sees it), a worker from before the kill switch or a worker
+// whose own fetch of wasm-cache.json fails leaves it. The page does it where it first reads the switch: the isolation fallback
+// below (a host without COOP/COEP: without the worker the page is not isolated, so the compat check stops every such visit) and
+// right after the page reads wasm-cache.json, before the texture-set stop. The GPU probe starts earlier, so the stop message of a
+// GPU card can reach the worker before the page knows the switch.
+// After the delete, a worker that is still alive could make the cache again (this tab's previous page's after a hard reload, another
+// open tab's): its queued stores, the prune after each stored file and the HTTP cache copy check 5 s after a visit's ready open
+// the cache by name. So the page first posts 'off' to the workers of its folder: a worker of this engine version then fails every
+// open of its cache for the rest of its life (sw.js turnOff, openStore), as its own kill switch does. A worker of an older
+// version ignores the message; it can make the cache again until its tabs close, and the next visit deletes it. Apart from that
+// one message, a page that turned the data cache off posts nothing more (stopLoads): an older worker's message handler opens
+// the cache.
+// A visit that stops before both (file://, an unsupported browser on a host that sends the isolation headers, no project, no
+// wasm-manifest.json) deletes nothing: none of those stops reads the cache or depends on the switch, and the next visit that
+// passes them deletes it.
+// The page waits for the turn-off at most SW_OFF_DELETE_MS, so a delete that never settles cannot hold it. The delete waits for
+// the unregisters (all at once) at most SW_OFF_UNREGISTER_MS: an unregister or a registration list that never settles (Chrome
+// holds unregister() while a visit is prerendered) does not keep the cache, and the delete still has the rest of the bound
+const SW_OFF_DELETE_MS = 2000;
+const SW_OFF_UNREGISTER_MS = 1000;
+let dataCacheOff = null;
+function turnOffDataCache() {
+  if (!dataCacheOff) {
+    dataCacheOff = (async () => {
+      // first the workers of this page's folder turn the data cache off themselves (sw.js 'off', handled before the worker opens
+      // its cache): one still alive, such as the previous page's after a hard reload, would otherwise make the cache again after
+      // the delete (its queued stores, the HTTP cache copy check after a ready). The controller is told at once, before the
+      // registration list that may never settle; a controller of a parent folder (whose own cache is another stage's) is not
+      const folder = new URL('.', location.href).href;
+      const told = new Set();
+      const tell = (w) => {
+        if (!w || told.has(w)) return;
+        told.add(w);
+        try { if (new URL('.', w.scriptURL).href === folder) w.postMessage({ type: 'off' }); } catch (e) { /* a worker that is gone */ }
+      };
+      tell(navigator.serviceWorker.controller);
+      const unregistered = (async () => {
+        const registrations = await navigator.serviceWorker.getRegistrations();
+        for (const r of registrations) if (r.scope === folder) for (const w of [r.installing, r.waiting, r.active]) tell(w);
+        const results = await Promise.allSettled(registrations.map((registration) => registration.unregister()));
+        const failed = results.find((r) => r.status === 'rejected');
+        if (failed) console.log('PAGE SW_OFF: a worker could not be unregistered: ' + failed.reason);
+        return true;
+      })().catch((e) => { console.log('PAGE SW_OFF: the workers could not be unregistered: ' + e); return true; });
+      let timer = 0;
+      const settled = await Promise.race([unregistered, new Promise((resolve) => { timer = setTimeout(() => resolve(false), SW_OFF_UNREGISTER_MS); })]);
+      clearTimeout(timer);
+      if (!settled) console.log('PAGE SW_OFF: the workers were not unregistered in ' + SW_OFF_UNREGISTER_MS + ' ms; deleting the data cache anyway');
+      await deleteDataCache();
+    })();
+  }
+  return dataCacheOff;
+}
+function turnedOff(next) {
+  return new Promise((resolve) => {
+    const late = setTimeout(() => { console.log('PAGE SW_OFF: the data cache delete did not finish in ' + SW_OFF_DELETE_MS + ' ms; ' + next); resolve(); }, SW_OFF_DELETE_MS);
+    turnOffDataCache().then(() => { clearTimeout(late); resolve(); });
+  });
+}
+async function deleteDataCache() {
+  const name = 'ue-data-v2:' + new URL('.', location.href).pathname;
+  // (reading caches throws where the browser blocks storage, a SecurityError: that is a delete that failed, not a hang)
+  let store;
+  try { store = typeof caches === 'undefined' ? undefined : caches; } catch (e) { console.log('PAGE SW_OFF: the data cache ' + name + ' could not be deleted: ' + e); return; }
+  if (!store) { console.log('PAGE SW_OFF: no Cache API, so no data cache to delete'); return; }
+  const [result] = await Promise.allSettled([Promise.resolve().then(() => store.delete(name))]);
+  console.log('PAGE SW_OFF: ' + (result.status === 'rejected' ? 'the data cache ' + name + ' could not be deleted: ' + result.reason
+    : result.value ? 'deleted ' + name : 'no data cache ' + name + ' to delete'));
 }
 
 (async () => {
@@ -192,8 +266,15 @@ async function swKilled() {
   if (pageMeta('ue-sw-isolation') === '1' && !window.crossOriginIsolated && 'serviceWorker' in navigator && query.get('sw') !== '0') {
     let tried = false;
     try { tried = sessionStorage.getItem('ue.isolation.reload') === '1'; } catch (e) { tried = true; }
-    // a host that turned the worker off ({"sw":"off"}) gets no register-and-reload loop
-    if (!tried && await swKilled()) { tried = true; console.log('PAGE ISOLATION skipped: the data cache is off for this site'); }
+    // a host that turned the worker off ({"sw":"off"}) gets no register-and-reload loop, and the data cache goes here, before
+    // the compat check: without the worker this visit is not isolated, so that check stops it (also after an earlier try)
+    // (after an earlier try the read is bounded: that visit went straight to the compat check before, and a read that does not
+    // answer must not hold it; a read that does not answer in time counts as no switch)
+    if (await (tried ? Promise.race([swKilled(), new Promise((resolve) => setTimeout(() => resolve(false), SW_OFF_DELETE_MS))]) : swKilled())) {
+      tried = true;
+      console.log('PAGE ISOLATION skipped: the data cache is off for this site');
+      await turnedOff('going on');
+    }
     if (!tried) {
       try {
         const registration = await navigator.serviceWorker.register(swUrl());
@@ -420,6 +501,11 @@ async function swKilled() {
     // a stage packaged before wasm-cache.json existed
   }
   if (!Array.isArray(files)) { swOff = !!(files && files.sw === 'off'); files = []; }   // {"sw": "off"}: the host's kill switch
+  // the kill switch turns the data cache off here, when this path has read wasm-cache.json, before the texture-set stop below can
+  // end the load (the isolation fallback has done it already when it read the switch). The GPU probe started earlier: a GPU card
+  // before this line has posted its stop message already on a controlled page; on an uncontrolled one the post waits for
+  // serviceWorker.ready and is dropped once the turn-off has started (stopLoads)
+  if (swOff && 'serviceWorker' in navigator) turnOffDataCache();
   // A stage with two texture sets (wasm-compat.js textureSet): the files tagged with a set ("set": "bc", "set": "astc", the
   // added set's below Content/Paks/ASTC/) are that set's; only the chosen set's go to the engine and the data cache, so the
   // engine mounts one set's containers and the other set's are never fetched. An adapter that fits no set stops here, before
@@ -476,11 +562,14 @@ async function swKilled() {
     if (query.get('sw') === '0' || swOff) {
       // a page the worker still controls would keep reading through it: reload once it is gone
       const controlled = !!navigator.serviceWorker.controller;
-      for (const registration of await navigator.serviceWorker.getRegistrations()) await registration.unregister();
+      // the kill switch's unregister and delete started where the page read it (turnOffDataCache); ?sw=0 only unregisters
+      if (!swOff) for (const registration of await navigator.serviceWorker.getRegistrations()) await registration.unregister();
       let reloaded = false;
       try { reloaded = sessionStorage.getItem('ue.sw.unregistered') === '1'; } catch (e) { reloaded = true; }
       if (controlled && !reloaded) {
         try { sessionStorage.setItem('ue.sw.unregistered', '1'); } catch (e) { /* private window */ }
+        // the reload waits for the delete, at most SW_OFF_DELETE_MS; a load that goes on uncached does not wait for it
+        if (swOff) await turnedOff('reloading');
         location.reload();
         return;
       }
