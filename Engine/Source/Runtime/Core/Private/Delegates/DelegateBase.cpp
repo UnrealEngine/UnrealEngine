@@ -373,7 +373,7 @@ void* UE::Core::Private::DelegateAllocate(size_t Size, FDelegateAllocation& Allo
 	return DelegateAllocate(Size, Allocation, 0);
 }
 
-void UE::Core::Private::DelegateFree(FDelegateAllocation& Allocation)
+FORCENOINLINE void UE::Core::Private::DelegateFree(FDelegateAllocation& Allocation)
 {
 	using namespace UE::Delegates::Private;
 

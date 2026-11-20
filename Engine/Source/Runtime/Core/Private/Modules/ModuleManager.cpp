@@ -190,7 +190,7 @@ FModuleManager::ModuleInfoRef FModuleManager::FindModuleChecked(FName InModuleNa
 }
 
 // Function level static to allow lazy construction during static initialization
-TOptional<FModuleManager>& UE::Core::Private::GetModuleManagerSingleton()
+FORCENOINLINE TOptional<FModuleManager>& UE::Core::Private::GetModuleManagerSingleton()
 {
 	static TOptional<FModuleManager> Singleton(InPlace, FModuleManager::FPrivateToken{});
 	return Singleton;
