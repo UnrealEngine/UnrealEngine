@@ -80,6 +80,7 @@ import { ResolveAfterSkip } from './tests/resolve-after-skip'
 import { ReconsiderPopulateRefused } from './tests/reconsider-populate-refused'
 import { TrackChangeIgnoreTag } from './tests/track-change-ignore-tag'
 import { WaitForOwnerChange } from './tests/wait-for-owner-change'
+import { ShelfOwnerNotAUser } from './tests/shelf-owner-not-a-user'
 import { RespectStreamPath } from './tests/respect-stream-path'
 import { SkipIfUnchanged } from './tests/skip-if-unchanged'
 import { StompBackoutRestoreAddAdd, StompBackoutRestoreBinary, StompBackoutRestoreBlocked, StompBackoutRestoreFollowupMerge, StompBackoutRestoreManual, StompBackoutRestoreMove, StompBackoutRestoreOriginalMissing, StompBackoutRestoreOversized, StompBackoutRestoreReconsiderRevisit, StompBackoutRestoreSkipBackout, StompBackoutRestoreSourceDelete, StompBackoutRestoreTargetDelete, StompBackoutRestoreTrackChange } from './tests/stomp-backout-restore'
@@ -411,7 +412,8 @@ async function go() {
 		new SubmitShelfUnblocksAtOnce(p4),
 		new ReconsiderPopulateRefused(p4),
 		new TrackChangeIgnoreTag(p4),
-		new WaitForOwnerChange(p4)
+		new WaitForOwnerChange(p4),
+		new ShelfOwnerNotAUser(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

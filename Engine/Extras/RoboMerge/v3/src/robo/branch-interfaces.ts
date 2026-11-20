@@ -218,7 +218,8 @@ export interface TargetInfo {
 	owner?: string
 	author: string
 
-	targetWorkspaceForShelf?: string // Filled in during the reconsider in case of a createShelf nodeop request
+	targetWorkspaceForShelf?: string // Filled in during the reconsider in case of a createShelf nodeop request; cleared if the shelf wasn't moved there
+	shelfOwner?: string // who a shelf was handed to; unset while robomerge still owns it
 	targetWorkspaceStream?: string // Stream of targetWorkspaceForShelf when RoboMerge chose it; compared against the target stream to warn on a mismatch
 	sendNoShelfNotification: boolean // Used for internal use shelves, such as stomp changes
 

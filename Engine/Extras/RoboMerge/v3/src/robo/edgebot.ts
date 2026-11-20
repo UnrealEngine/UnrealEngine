@@ -386,10 +386,21 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 		if (pending.change.userRequest) {
 			const owner = getIntegrationOwner(pending) || pending.change.author
-			const shelfMsg = `${owner}, please merge this change by hand.\nMore info at ${this.sourceNode.getBotUrl()}\n\n` + failure.description
+			const shelfMsg = (shelfOwner: string) =>
+				`${shelfOwner}, please merge this change by hand.\nMore info at ${this.sourceNode.getBotUrl()}\n\n` + failure.description
 			pending.change.additionalDescriptionText = `#ROBOMERGE-CONFLICT from-shelf\n`
-			await this.shelveChangelist(pending, {reason: shelfMsg})
-			this.edgeBotLogger.info(`${logMessage}. Shelved CL ${pending.newCl} for ${owner} to resolve manually (from reconsider).`)
+			try {
+				await this.shelveChangelist(pending, {reason: shelfMsg})
+			}
+			catch (err) {
+				// A requested merge's failed shelve must not take the bot down; the requester is told nothing was shelved
+				this.edgeBotLogger.printException(err, `${logMessage}. Shelving it for ${owner} failed; deleting CL ${pending.newCl}`)
+				await this.discardShelfCl(pending)
+				return
+			}
+			if (pending.newCl > 0) {
+				this.edgeBotLogger.info(`${logMessage}. Shelved CL ${pending.newCl} for ${owner} to resolve manually (from reconsider).`)
+			}
 			return
 		}
 
@@ -1453,7 +1464,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 					kind: 'Integration error',
 					description: operationResult.message
 				}
-				await this.sourceNode.handleMergeFailure(failure, pending, true)
+				// nothing is shelved
+				await this.sourceNode.handleMergeFailure(failure, pending)
 				return new EdgeIntegrationDetails('error', `${failure.kind}: ${failure.description}`)
 			}
 			result = await this.p4.resolve(
@@ -1861,26 +1873,22 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 	}
 
-	private async shelveChangelist(pending: PendingChange, shelveOpts?: {forApproval?: boolean, reason?: string, targetServerP4?: PerforceContext}) {
+	private async shelveChangelist(pending: PendingChange, shelveOpts?: {forApproval?: boolean, reason?: (shelfOwner: string) => string, targetServerP4?: PerforceContext}) {
 
 		const forApproval: boolean = shelveOpts?.forApproval || false
-		const reason: string | undefined = shelveOpts?.reason
+		const reason = shelveOpts?.reason
 		const p4 = shelveOpts?.targetServerP4 || this.p4
 
 		const changenum = pending.newCl
 		const owner = getIntegrationOwner(pending) || pending.change.author
 		this._log_action(`Shelving CL ${changenum} (change owned by ${owner})`)
 
-		// make final edits to the desc
-		let final_desc = ""
-		if (reason) {
-			final_desc += `\n${reason}\n`
-		}
-		final_desc += pending.action.description
+		// who gets the shelf (the author, for approval); null when nobody can
+		const shelfOwner = forApproval ? pending.change.author : await this.shelfOwner(p4, pending, owner)
 
-		if (pending.change.additionalDescriptionText) {
-			final_desc += pending.change.additionalDescriptionText
-		}
+		// make final edits to the desc, addressed to whoever gets the shelf
+		const final_desc = (reason && shelfOwner ? `\n${reason(shelfOwner)}\n` : '') + pending.action.description +
+			(pending.change.additionalDescriptionText || '')
 
 		const edgeServerAddress = pending.change.edgeServerToHostShelf && pending.change.edgeServerToHostShelf.address
 		const destRoboWorkspace = pending.change.targetWorkspace
@@ -1890,6 +1898,12 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		if (isUserAKnownBot(owner) && !pending.change.forceCreateAShelf && !forApproval) {
 			// revert the changes locally
 			this._log_action(`Reverting shelf due to '${owner}' being a known bot`)
+			await p4.revert(destRoboWorkspace, changenum, undefined, edgeServerAddress)
+			failed = true
+		}
+		else if (!shelfOwner) {
+			// an agent's gateway identity can't own a changelist: it has to name a workspace for the shelf
+			this._log_action(`Not shelving: '${owner}' isn't a Perforce user and named no workspace`)
 			await p4.revert(destRoboWorkspace, changenum, undefined, edgeServerAddress)
 			failed = true
 		}
@@ -1916,7 +1930,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			// the generic shelve-failure email in that mode to avoid a duplicate.
 			if (!pending.change.skipAfterShelf) {
 				const subject = `Error merging ${pending.change.source_cl} to ${this.targetBranch.name}`
-				const message = `Robomerge could not create a shelf for source CL ${pending.change.source_cl} (${this.fullName}).`
+				const message = `Robomerge could not create a shelf for source CL ${pending.change.source_cl} (${this.fullName}).` +
+					(shelfOwner ? '' : ` ${owner} isn't a Perforce user, so it has to name a workspace for the shelf.`)
 				await this.sourceNode.notifyUser({
 					who: owner,
 					cl: pending.change.source_cl,
@@ -1945,7 +1960,11 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		// Find a suitable workspace from one of the owner's workspaces
 		else if (!forApproval) {
 			// use p4.find_workspaces to find a workspace (owned by the user) for this change if this is a stream branch
-			const targetWorkspaceDef = await p4util.chooseBestWorkspaceForUser(p4, owner, branch_stream)
+			// the shelf exists by now: a failed lookup only means it isn't moved
+			const targetWorkspaceDef = await p4util.chooseBestWorkspaceForUser(p4, shelfOwner!, branch_stream).catch(err => {
+				this.edgeBotLogger.printException(err, `Looking up a workspace for ${shelfOwner} failed`)
+				return undefined
+			})
 			if (targetWorkspaceDef) {
 				targetWorkspace = targetWorkspaceDef.client
 				pending.change.targetWorkspaceStream = targetWorkspaceDef.Stream
@@ -1971,12 +1990,64 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			opts.newWorkspace = targetWorkspace
 		}
 		else if (!forApproval) {
-			this.edgeBotLogger.warn(`Unable to find appropriate workspace for ${owner} ` + (branch_stream || this.targetBranch.name))
+			this.edgeBotLogger.warn(`Unable to find appropriate workspace for ${shelfOwner} ` + (branch_stream || this.targetBranch.name))
 		}
 
-		// edit the owner to the author so they can resolve and submit themselves
-		let shelfOwner = forApproval ? pending.change.author : owner
-		await p4.editOwner(destRoboWorkspace, changenum, shelfOwner, opts)
+		// Hand it over so they can resolve and submit themselves. When that fails, try without the move:
+		// a shelf robomerge still owns is deleted when the bot next restarts (cleanWorkspace).
+		const attempts: EditChangeOpts[] = [opts]
+		if (opts.newWorkspace) {
+			attempts.push({edgeServerAddress})
+		}
+		for (const attemptOpts of attempts) {
+			try {
+				await p4.editOwner(destRoboWorkspace, changenum, shelfOwner!, attemptOpts)
+				pending.change.shelfOwner = shelfOwner!
+				if (!attemptOpts.newWorkspace) {
+					pending.change.targetWorkspaceForShelf = undefined
+				}
+				return
+			}
+			catch (err) {
+				this.edgeBotLogger.printException(err, `Could not hand shelf CL ${changenum} to ${shelfOwner}` +
+					(attemptOpts.newWorkspace ? ` in workspace ${attemptOpts.newWorkspace}` : ''))
+			}
+		}
+		pending.change.targetWorkspaceForShelf = undefined
+	}
+
+	// Deletes a requested shelf's CL, shelved files and all, after its shelve failed partway
+	private async discardShelfCl(pending: PendingChange, p4: PerforceContext = this.p4) {
+		const cl = pending.newCl
+		if (cl > 0) {
+			const edgeServer = pending.change.edgeServerToHostShelf && pending.change.edgeServerToHostShelf.address
+			// there may be nothing shelved yet, which fails this: the files still need reverting
+			await p4.delete_shelved(pending.change.targetWorkspace, cl, edgeServer).catch(() => {})
+			try {
+				await p4.revertAndDelete(coercePerforceWorkspace(pending.change.targetWorkspace)!.name, cl, edgeServer)
+			}
+			catch (err) {
+				this.edgeBotLogger.printException(err, `Failed to clean up shelf CL ${cl}`)
+			}
+		}
+		pending.newCl = -1
+	}
+
+	/**
+	 * Who a shelf goes to. A shelf put in a named workspace (create_shelf, or a reconsider that named
+	 * one) belongs to that workspace's owner: IPC only lets a caller name someone else's if privileged.
+	 * Otherwise the requester, unless the requester isn't a Perforce user (an agent's gateway
+	 * identity), which Perforce refuses as a changelist owner: then nobody, and no shelf is made.
+	 */
+	private async shelfOwner(p4: PerforceContext, pending: PendingChange, requester: string): Promise<string | null> {
+		const named = pending.change.targetWorkspaceForShelf
+		if (named) {
+			const workspace = await p4util.getWorkspaceByName(p4, named).catch(() => null)
+			if (workspace && workspace.Owner) {
+				return workspace.Owner
+			}
+		}
+		return await p4util.isPerforceUser(p4, requester) ? requester : null
 	}
 
 	onGlobalChange(info: ChangeInfo) {
@@ -2106,24 +2177,16 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		if (pending.change.skipAfterShelf) {
 			try {
 				await this.shelveChangelist(pending, shelveOpts)
+				// robomerge deletes a shelf it still owns when it restarts, so don't skip past one
+				if (pending.newCl > 0 && !pending.change.shelfOwner) {
+					this.edgeBotLogger.warn(`Shelve & Skip: shelf CL ${pending.newCl} for CL ${pending.change.source_cl} could not be handed over; leaving edge blocked`)
+					await this.discardShelfCl(pending, shelveOpts?.targetServerP4)
+				}
 			}
 			catch (err) {
 				this.edgeBotLogger.printException(err, `Shelve & Skip: shelve threw for CL ${pending.change.source_cl}; leaving edge blocked`)
-				// The shelf may have been created before the throw; best-effort clean it up so no
-				// orphaned shelved CL is left behind.
-				const orphanCl = pending.newCl
-				if (orphanCl > 0) {
-					const p4 = shelveOpts?.targetServerP4 || this.p4
-					const edgeServer = pending.change.edgeServerToHostShelf && pending.change.edgeServerToHostShelf.address
-					try {
-						await p4.delete_shelved(pending.change.targetWorkspace, orphanCl, edgeServer)
-						await p4.revertAndDelete(coercePerforceWorkspace(pending.change.targetWorkspace)!.name, orphanCl, edgeServer)
-					}
-					catch (cleanupErr) {
-						this.edgeBotLogger.printException(cleanupErr, `Shelve & Skip: failed to clean up orphaned shelf CL ${orphanCl}`)
-					}
-				}
-				pending.newCl = -1
+				// The shelf may have been created before the throw: clean it up so no orphaned shelved CL is left behind
+				await this.discardShelfCl(pending, shelveOpts?.targetServerP4)
 			}
 		}
 		else {
@@ -2134,8 +2197,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		// changes. performSkipAfterShelf notifies the requester when the shelve failed.
 		await this.performSkipAfterShelf(pending)
 
-		const shelveAndSkipFailed = pending.change.skipAfterShelf && pending.newCl <= 0
-		if (!pending.change.sendNoShelfNotification && !shelveAndSkipFailed) {
+		// a failed shelve has already said so (shelveChangelist, or performSkipAfterShelf)
+		if (!pending.change.sendNoShelfNotification && pending.newCl > 0) {
 			try {
 				await this.sourceNode.notifyShelfRequester(pending)
 			}

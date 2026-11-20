@@ -82,6 +82,9 @@ function validateArgs(tool: MCPTool, args: Args): string | null {
 			if (prop.maxLength !== undefined && value.length > prop.maxLength) {
 				return `Argument "${name}" must be at most ${prop.maxLength} characters`
 			}
+			if (prop.minLength !== undefined && value.length < prop.minLength) {
+				return `Argument "${name}" must be at least ${prop.minLength} character${prop.minLength === 1 ? '' : 's'}`
+			}
 		}
 		if (prop.enum && !prop.enum.includes(value)) {
 			return `Argument "${name}" must be one of: ${prop.enum.join(', ')}`
@@ -302,7 +305,11 @@ export async function dispatchTool(
 			if (args.silent !== undefined && !SILENT_EDGE_OPS.includes(args.operation)) {
 				return badRequest(`silent is only valid for ${SILENT_EDGE_OPS.join(', ')}`)
 			}
-			const query = withArgs(baseQuery(ctx), args, ['cl', 'msg', 'reason', 'skipReasonCode', 'acknowledgeAs', 'silent'])
+			// only a reconsider can leave a conflict shelf
+			if (args.workspace !== undefined && args.operation !== 'reconsider') {
+				return badRequest('workspace is only valid for reconsider')
+			}
+			const query = withArgs(baseQuery(ctx), args, ['cl', 'msg', 'reason', 'skipReasonCode', 'acknowledgeAs', 'silent', 'workspace'])
 			return await ctx.sendMessage('doEdgeOp', [args.bot, args.node, args.edge, args.operation, query])
 		}
 

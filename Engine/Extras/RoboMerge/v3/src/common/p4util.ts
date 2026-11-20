@@ -145,6 +145,43 @@ async function cleanPendingChangesAndReset(logger: ContextualLogger, p4: Perforc
 	await p4.sync(workspace, workspaceRoot + '#0', {edgeServerAddress})
 }
 
+// A name Perforce could have as a user: no Slack mention or group, no '...' wildcard
+export function isValidUserName(name: string) {
+	return /^(?!.*\.\.)[A-Za-z0-9][\w.-]{0,63}$/.test(name)
+}
+
+/**
+ * Whether a name is a Perforce user who can own a changelist. An agent's gateway identity (such as
+ * ai-robomerge-art-p) or a Slack group isn't: handing a changelist to one fails ("User ... doesn't
+ * exist"). When Perforce can't say (an error other than no such user), this answers yes, so a hiccup
+ * doesn't move a shelf away from the person who asked for it.
+ * Kept small and on its own on purpose: a registry of identities that aren't real users may take it over.
+ */
+export async function isPerforceUser(p4: PerforceContext, name: string): Promise<boolean> {
+	if (!isValidUserName(name)) {
+		return false
+	}
+	try {
+		const record = await p4.getUserStrict(name)
+		return !!record && typeof record.User === 'string' && record.User.toLowerCase() === name.toLowerCase()
+	}
+	catch {
+		return true
+	}
+}
+
+// One workspace by its exact name (edge servers included; the same case first), or null when there's
+// none. A name with wildcards matches nothing: it may come from a caller.
+export async function getWorkspaceByName(p4: PerforceContext, name: string): Promise<ClientSpec | null> {
+	if (!name || /[*%@#]|\.\.\./.test(name)) {
+		return null
+	}
+	const found: ClientSpec[] = await p4.find_workspace_by_name(name)
+	return found.find(ws => ws.client === name)
+		|| found.find(ws => typeof ws.client === 'string' && ws.client.toLowerCase() === name.toLowerCase())
+		|| null
+}
+
 export async function getWorkspacesForUser(p4: PerforceContext, user: string) {
 	return (await p4.find_workspaces(user))
 		.filter(ws => !USER_WORKSPACE_EXCLUDE_PATTERNS.some(entry => ws.client.match(entry)))

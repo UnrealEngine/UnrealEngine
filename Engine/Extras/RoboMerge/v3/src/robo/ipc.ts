@@ -7,7 +7,7 @@ import { getRunningPerforceCommands, PerforceContext } from '../common/perforce'
 import { AutoBranchUpdater } from './autobranchupdater';
 import { Trace } from './graph';
 import { IPCControls, EdgeBotInterface, NodeBotInterface, ReconsiderArgs } from './bot-interfaces';
-import { formerNames, OperationResult } from './branch-interfaces';
+import { Branch, formerNames, OperationResult } from './branch-interfaces';
 import { planFromBranchGraph } from './bot-migration';
 import { GraphBot } from './graphbot';
 import { RoboMerge } from './robo';
@@ -983,6 +983,30 @@ export class IPC {
 		return !!branch && formerNames(branch).indexOf(name) >= 0
 	}
 
+	// A workspace a shelf may go in, as Perforce spells it, or why not. Its owner gets the shelf, so it
+	// must be the caller's own unless they're privileged. onTargetStream: it must be on the target's stream.
+	private static async checkShelfWorkspace(name: string, target: Branch, query: Query, tags: Set<string> | undefined,
+			onTargetStream: boolean, logger: ContextualLogger): Promise<{workspace: string} | {statusCode: number, message: string}> {
+		const p4 = PerforceContext.getServerContext(logger, target.config.streamServer)
+		const workspace = await p4util.getWorkspaceByName(p4, name)
+		if (!workspace) {
+			return {statusCode: 400, message: `No workspace named '${name}'`}
+		}
+		if (!(tags && isPrivileged(tags))) {
+			// A Slack caller's Perforce user comes from their email (their Slack handle when that can't be looked up)
+			const mapped = query.whoEmail ? await p4.getUserByEmail(query.whoEmail) : undefined
+			const caller = mapped === undefined ? query.who : mapped
+			if (!caller || caller.toLowerCase() !== (workspace.Owner || '').toLowerCase()) {
+				return {statusCode: 403, message: `Workspace '${name}' isn't yours`}
+			}
+		}
+		const stream = (target.stream || '').toLowerCase()
+		if (onTargetStream && stream && (workspace.Stream || '').toLowerCase() !== stream) {
+			return {statusCode: 400, message: `Workspace '${name}' isn't on ${target.stream}`}
+		}
+		return {workspace: workspace.client}
+	}
+
 	private async doOperation(botname: string, nodeName: string, operation: string, query: Query, edgeName?: string)
 		: Promise<OperationReturnType> {
 		if (!query.who) {
@@ -1190,6 +1214,23 @@ export class IPC {
 				reconsiderArgs.commandOverride = commandText
 			}
 
+			// Where a conflict shelf goes, when the caller says: checked now, so a bad name is a refusal
+			// here rather than a failure in the middle of a merge.
+			if (query.workspace) {
+				const targetBranch = edgeName ? map.getBranch(edgeName) : null
+				if (!targetBranch) {
+					return {statusCode: 400, message: 'workspace needs one target: give it with an edge reconsider'}
+				}
+				if (reconsiderArgs.additionalFlags && reconsiderArgs.additionalFlags.includes('stomp')) {
+					return {statusCode: 400, message: 'workspace can\'t be given with #stomp'}
+				}
+				const checked = await IPC.checkShelfWorkspace(query.workspace, targetBranch, query, tags, true, this.ipcLogger)
+				if (!('workspace' in checked)) {
+					return checked
+				}
+				reconsiderArgs.workspace = checked.workspace
+			}
+
 			try {
 				generalOpTarget.reconsider(query.who, cl, reconsiderArgs)
 			}
@@ -1244,8 +1285,7 @@ export class IPC {
 			if (isNaN(cl)) {
 				return { statusCode: 400, message: 'Invalid CL parameter: ' + cl }
 			}
-			const workspace : string = query.workspace
-			if (!workspace) {
+			if (!query.workspace) {
 				return { statusCode: 400, message: 'Workspace parameter is required' }
 			}
 
@@ -1257,6 +1297,17 @@ export class IPC {
 			if (bot.getNumConflicts() === 0) {
 				return { statusCode: 400, message: 'No conflicts found.' }
 			}
+
+			const shelfTarget = map.getBranch(target)
+			if (!shelfTarget) {
+				return { statusCode: 400, message: `Unknown target ${target}` }
+			}
+			// any stream: the shelf notice warns when the workspace's isn't the target's
+			const checkedWorkspace = await IPC.checkShelfWorkspace(query.workspace, shelfTarget, query, tags, false, this.ipcLogger)
+			if (!('workspace' in checkedWorkspace)) {
+				return checkedWorkspace
+			}
+			const workspace = checkedWorkspace.workspace
 
 			// 'Shelve & Skip': once the shelf is created successfully, the edge bot also skips the CL
 			const skipAfterShelf = query.skipAfterShelf === 'true'

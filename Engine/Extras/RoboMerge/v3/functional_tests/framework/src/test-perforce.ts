@@ -8,6 +8,8 @@ class ExecOpts {
 export interface Change {
 	change: number
 	description: string
+	user?: string
+	client?: string
 }
 
 export interface DescribeResult {
@@ -219,7 +221,7 @@ export class Perforce {
 		const jsonResult = await this.execAndParse(['-c', client, 'changes', '-l', '-m', limit.toString(), '-s', pending ? 'pending' : 'submitted', stream + '/...'], undefined, {expected: {change: 'integer', desc: 'string'}})
 		const result: Change[] = []
 		for (const entry of jsonResult) {
-			result.push({change: entry.change as number, description: entry.desc as string})
+			result.push({change: entry.change as number, description: entry.desc as string, user: entry.user as string, client: entry.client as string})
 		}
 		return result
 	}

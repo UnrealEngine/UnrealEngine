@@ -281,6 +281,7 @@ export type RoboWorkspace = Workspace | string | null | undefined;
 export interface ClientSpec {
 	client: string
 	Access: number
+	Owner?: string
 	Stream?: string
 	IsUnloaded?: boolean
 }

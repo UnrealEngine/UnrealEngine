@@ -234,7 +234,7 @@ export const MCP_TOOLS: MCPTool[] = [
 - **pause**: Manually pause merges on a branch. Requires 'msg' (reason).
 - **unpause**: Resume a manually paused branch.
 - **retry**: Retry a blocked merge. Unblocks the branch and re-attempts the failed merge.
-- **reconsider**: Queue a changelist for re-evaluation for all of its targets from this branch. Requires 'cl'. Use edge_op reconsider for one edge.
+- **reconsider**: Queue a changelist for re-evaluation for all of its targets from this branch. Requires 'cl'. Use edge_op reconsider for one edge, or to name the workspace a conflict shelf goes in.
 - **acknowledge**: Acknowledge a blockage of the branch itself, such as a syntax error (marks it as seen, does not resolve). Requires 'cl'. A merge conflict blocks an edge, not the branch: acknowledge it with edge_op.
 - **unacknowledge**: Remove acknowledgement from a blockage of the branch itself. Requires 'cl'.
 
@@ -265,7 +265,7 @@ GOVERNANCE: These operations affect merge pipelines across the organization. Pau
 - **pause**: Manually pause merges on this edge. Requires 'msg' (reason).
 - **unpause**: Resume a manually paused edge.
 - **retry**: Retry a blocked edge merge.
-- **reconsider**: Queue a changelist for re-evaluation on this edge only. Requires 'cl'.
+- **reconsider**: Queue a changelist for re-evaluation on this edge only. Requires 'cl'. Optional 'workspace': where the shelf goes if the merge conflicts, a workspace on the edge's target stream, which must be the caller's own unless the caller is privileged; its owner owns the shelf. A privileged agent whose gateway identity owns no workspace passes one its service account owns (from its own configuration: get_workspaces lists only the caller's). Without it RoboMerge picks one of the requester's workspaces; a requester who isn't a Perforce user gets no shelf. This returns once queued; on a conflict the shelf is a pending changelist whose description holds '#ROBOMERGE-CONFLICT from-shelf', in that workspace (p4 changes -s pending -c <workspace>, on the workspace's server), or, if it couldn't be moved there, still on that server, owned by the workspace's owner (p4 changes -s pending -u <owner>).
 - **acknowledge**: Acknowledge a conflict blocking this edge (marks it as seen, does not resolve). Requires 'cl', the blocked changelist. Other edges blocked by the same changelist are not affected.
 - **unacknowledge**: Remove acknowledgement from a conflict blocking this edge. Requires 'cl'.
 - **skip**: Skip the changelist blocking this edge, so it is never merged to the target, and clear the blockage (a manual pause stays). Requires 'cl' (the blocked changelist) and 'reason'; 'skipReasonCode' is optional. Refused unless this edge is blocked at that changelist, allows skipping, and the changelist has not already been merged to the target (by a stomp, approve, submitted shelf or the like) while the edge waits to pick it up.
@@ -289,6 +289,7 @@ GOVERNANCE: set_last_cl is particularly dangerous as it can cause changelists to
 				cl: {type: 'integer', minimum: MIN_CL, maximum: MAX_CL, description: 'Changelist number. Required for every operation except pause, unpause, retry and remove_temp_gate.'},
 				msg: {type: 'string', maxLength: MAX_TEXT, description: 'Reason. Required for pause.'},
 				reason: {type: 'string', maxLength: MAX_TEXT, description: 'Reason. Required for skip, set_last_cl, set_gate_cl, set_temp_gate and remove_temp_gate.'},
+				workspace: {type: 'string', minLength: 1, maxLength: 255, description: "For reconsider: the workspace a conflict shelf goes in, on the edge's target stream; the caller's own unless privileged. Its owner owns the shelf."},
 				skipReasonCode: {
 					type: 'string',
 					enum: ['willredo', 'notrelevant'],
@@ -345,7 +346,7 @@ GOVERNANCE: set_last_cl is particularly dangerous as it can cause changelists to
 	},
 	{
 		name: 'create_shelf',
-		description: 'Shelve a blocked merge into one of the caller\'s own Perforce workspaces so the conflict can be resolved by hand. The workspace must belong to the caller and match the target stream: read serverID from get_branch, pass it to get_workspaces, and choose from those. Fails when the node has no conflicts.',
+		description: 'Shelve a blocked merge into one of the caller\'s own Perforce workspaces so the conflict can be resolved by hand. The workspace must belong to the caller (a privileged caller may name anyone\'s; its owner owns the shelf) and should match the target stream: read serverID from get_branch, pass it to get_workspaces, and choose from those. Fails when the node has no conflicts.',
 		inputSchema: {
 			type: 'object',
 			properties: {
@@ -353,7 +354,7 @@ GOVERNANCE: set_last_cl is particularly dangerous as it can cause changelists to
 				node: nodeArg,
 				cl: clArg,
 				target: targetArg,
-				workspace: {type: 'string', description: "One of the caller's own workspaces, from get_workspaces."},
+				workspace: {type: 'string', minLength: 1, maxLength: 255, description: "One of the caller's own workspaces, from get_workspaces."},
 				skipAfterShelf: {
 					type: 'boolean',
 					description: 'Also skip the changelist on this edge once the shelf is created. This leaves the change unmerged, so the shelf is the only remaining record of it.'

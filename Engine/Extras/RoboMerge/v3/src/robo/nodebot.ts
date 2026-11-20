@@ -61,6 +61,25 @@ function isStompableNonBinary(filename: string) {
 	return false
 }
 
+// Where a requested shelf went, for the person told: " in workspace W", plus who owns it when that isn't them
+function shelfPlace(pending: PendingChange, notified: string) {
+	const change = pending.change
+	const workspace = change.targetWorkspaceForShelf ? ` in workspace ${change.targetWorkspaceForShelf}` : ''
+	const owner = change.shelfOwner && change.shelfOwner.toLowerCase() !== notified.toLowerCase() ? ` (owned by ${change.shelfOwner})` : ''
+	return workspace + owner
+}
+
+function shelfNotHandedOver(pending: PendingChange) {
+	if (pending.change.shelfOwner) {
+		return ''
+	}
+	// a shelf on an edge server is only there
+	const edge = pending.change.edgeServerToHostShelf
+	const p4 = edge && edge.address ? `p4 -p ${edge.address}` : 'p4'
+	return ` RoboMerge could not hand it over, so it still owns it and deletes it when it next restarts: ` +
+		`unshelve it into a workspace of yours on ${pending.action.branch.stream || pending.action.branch.name} now (${p4} unshelve -s ${pending.newCl}).`
+}
+
 
 type InfoResult = { info?: ChangeInfo, errors: any[], defer?: boolean, syntaxError?: boolean, filterRefusals?: string[] }
 
@@ -2605,14 +2624,15 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		let showStillBlockedMessage = pendingChange.change.forceCreateAShelf && pendingChange.action.mergeMode !== 'manual'
 			&& !pendingChange.change.skipAfterShelf
 
-		const created = `Robomerge has created shelf CL ${pendingChange.newCl} in workspace ${pendingChange.change.targetWorkspaceForShelf} ` +
-			`for merging source CL ${pendingChange.change.source_cl} (${this.fullName}).`
+		const created = `Robomerge has created shelf CL ${pendingChange.newCl}${shelfPlace(pendingChange, owner)} ` +
+			`for merging source CL ${pendingChange.change.source_cl} (${this.fullName}).${shelfNotHandedOver(pendingChange)}`
 		const stillBlocked = 'Creating a shelf does not skip or unblock robomerge. It is still time sensitive that you resolve the conflict and submit, or skip the conflict.'
 
 		await this.notifyUser({
 			who: owner,
 			cl: pendingChange.newCl,
-			subject: `Robomerge created Shelf CL ${pendingChange.newCl} in ${pendingChange.change.targetWorkspaceForShelf}`,
+			subject: `Robomerge created Shelf CL ${pendingChange.newCl}` +
+				(pendingChange.change.targetWorkspaceForShelf ? ` in ${pendingChange.change.targetWorkspaceForShelf}` : ''),
 			// a backtick run in the description would end the code block early and let it inject Slack markup
 			slackText: `${created}\n\`\`\`\n${slackEscape(pendingChange.change.description).replace(/`{3,}/g, "'''")}\n\`\`\`` +
 				(showStillBlockedMessage ? `\n\n*${stillBlocked}*` : ''),
@@ -3561,10 +3581,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				// details are sent separately, so still say what kind of failure it was
 				message += '\n' + (failure.details ? `${failure.kind} merging to ${targetBranch.name}` : failure.description)
 
+				if (postIntegrate) {
+					message += `\n\nShelved ${link(pending.newCl, swarmURLForBranch(pending.action.branch))}${shelfPlace(pending, owner)}.${shelfNotHandedOver(pending)}`
+				}
 				if (postIntegrate && pending.change.targetWorkspaceForShelf) {
 					const workspace = pending.change.targetWorkspaceForShelf
-					message += `\n\nShelved ${link(pending.newCl, swarmURLForBranch(pending.action.branch))} in workspace ${workspace}`
-
 					const workspaceStream = pending.change.targetWorkspaceStream
 					const targetStream = targetBranch.stream
 					if (workspaceStream && targetStream && workspaceStream.toLowerCase() != targetStream.toLowerCase()) {

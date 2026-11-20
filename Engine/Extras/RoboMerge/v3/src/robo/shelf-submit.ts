@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { DescribeResult } from '../common/perforce'
+import { isValidUserName } from '../common/p4util'
 import { isSourceTagLine } from './source-tags'
 import { FailureKind, SHELF_SUBMIT_KINDS } from './status-types'
 
@@ -188,8 +189,7 @@ export function resolvedByName(resolvedBy: string): string {
 
 // A Perforce user name, as it goes into the description
 export function checkShelfOwnerName(user: string): string | null {
-	// no '...', a Perforce wildcard
-	return /^(?!.*\.\.)[A-Za-z0-9][\w.-]{0,63}$/.test(user) ? null : `"${user}" is not a valid Perforce user name`
+	return isValidUserName(user) ? null : `"${user}" is not a valid Perforce user name`
 }
 
 // The shelf's description without any RoboMerge tags or source lines it carries, which would

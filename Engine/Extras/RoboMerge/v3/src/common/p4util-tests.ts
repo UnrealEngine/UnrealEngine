@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { ContextualLogger } from './logger'
-import { chunkByArgLength, cleanWorkspace, clearCleanedWorkspaces, decodeP4Path } from './p4util'
+import { chunkByArgLength, cleanWorkspace, clearCleanedWorkspaces, decodeP4Path, getWorkspaceByName, isPerforceUser } from './p4util'
 import { checkTaggedResult, isExecP4Error, P4PathError, PerforceContext } from './perforce'
 import { currentCoreOp, p4ProgramArgs, runAsCoreOp, runAsRoboMerge } from './caller'
 import { CallerStats } from './caller-stats'
@@ -256,6 +256,45 @@ export async function runTests(parentLogger: ContextualLogger) {
 		}
 		await p4.fstat('ws', paths).catch(() => { runningWhenRejected = running })
 		expect('a failed command is passed on only once the others have stopped', runningWhenRejected === 0, runningWhenRejected)
+	}
+
+	// isPerforceUser: Slack names never ask p4; only an exact user record is a yes; p4 not answering is a yes
+	{
+		const asked: string[] = []
+		let reply: () => Promise<any[]> = async () => []
+		const p4: any = Object.create(PerforceContext.prototype)
+		p4.execAndParse = async (_ws: any, args: string[]) => {
+			asked.push(args[args.length - 1])
+			return reply()
+		}
+		for (const name of ['', '<@U1|someone>', '@some-group', 'a...b']) {
+			expect(`isPerforceUser('${name}') is no without asking p4`, !await isPerforceUser(p4, name) && asked.length === 0, asked)
+		}
+		reply = async () => [{User: 'some.user'}]
+		expect('a user record with the same name is a yes', await isPerforceUser(p4, 'Some.User'), asked)
+		reply = async () => [{User: 'other.user'}]
+		expect('a user record with another name is a no', !await isPerforceUser(p4, 'some.user'), asked)
+		reply = async () => { throw [new Error('P4 Error'), 'agent-id - no such user(s).\n'] }
+		expect('no such user is a no', !await isPerforceUser(p4, 'agent-id'), asked)
+		reply = async () => { throw [new Error('P4 Error'), 'Connect to server failed\n'] }
+		expect('p4 failing to answer is a yes', await isPerforceUser(p4, 'some.user'), asked)
+	}
+
+	// getWorkspaceByName: wildcards never reach p4; the match is exact, whatever the case
+	{
+		const asked: string[][] = []
+		const p4: any = Object.create(PerforceContext.prototype)
+		p4.execAndParse = async (_ws: any, args: string[]) => {
+			asked.push(args)
+			return [{client: 'Some_WS_Longer', Owner: 'x'}, {client: 'Some_WS', Owner: 'some.user', Stream: '//S/Main'}]
+		}
+		for (const name of ['', 'ws*', 'ws...', 'ws@1', 'ws#1', 'ws%%1']) {
+			expect(`getWorkspaceByName('${name}') is null without asking p4`, await getWorkspaceByName(p4, name) === null && asked.length === 0, asked)
+		}
+		const found = await getWorkspaceByName(p4, 'some_ws')
+		expect('getWorkspaceByName finds the exact name whatever its case, with its owner',
+			found !== null && found.client === 'Some_WS' && found.Owner === 'some.user' && asked[0].includes('-a'), found)
+		expect('getWorkspaceByName is null when only longer names match', await getWorkspaceByName(p4, 'some') === null, null)
 	}
 
 	if (fails === 0) {

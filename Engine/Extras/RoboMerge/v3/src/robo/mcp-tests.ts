@@ -311,6 +311,24 @@ export async function runTests(parentLogger: ContextualLogger) {
 	const ackAsSkip = await dispatch('edge_op', {bot: 'UE5', node: 'Main', edge: 'Dev', operation: 'skip', cl: 7, reason: 'r', acknowledgeAs: '<@U1|x>'}, ctx())
 	assert(ackAsSkip.statusCode === 400 && lastCall === null, 'any other operation refuses acknowledgeAs')
 
+	testName = 'edge_op workspace is forwarded for reconsider only'
+	lastCall = null
+	await dispatch('edge_op', {bot: 'UE5', node: 'Main', edge: 'Dev', operation: 'reconsider', cl: 7, workspace: 'agent-fix-dev'}, ctx())
+	assert(lastCall?.msg === 'doEdgeOp' && lastCall?.args[4].workspace === 'agent-fix-dev', 'workspace reaches the edge op')
+	lastCall = null
+	const wsSkip = await dispatch('edge_op', {bot: 'UE5', node: 'Main', edge: 'Dev', operation: 'skip', cl: 7, reason: 'r', workspace: 'w'}, ctx())
+	assert(wsSkip.statusCode === 400 && wsSkip.message.includes('workspace') && lastCall === null, 'any other operation refuses workspace')
+	const wsPause = await dispatch('edge_op', {bot: 'UE5', node: 'Main', edge: 'Dev', operation: 'pause', msg: 'm', workspace: 'w'}, ctx())
+	assert(wsPause.statusCode === 400 && wsPause.message.includes('workspace') && lastCall === null, 'pause refuses workspace')
+	const wsEmpty = await dispatch('edge_op', {bot: 'UE5', node: 'Main', edge: 'Dev', operation: 'reconsider', cl: 7, workspace: ''}, ctx())
+	assert(wsEmpty.statusCode === 400 && wsEmpty.message.includes('at least') && lastCall === null, 'an empty workspace is refused, not ignored')
+	const wsLong = await dispatch('edge_op', {bot: 'UE5', node: 'Main', edge: 'Dev', operation: 'reconsider', cl: 7, workspace: 'w'.repeat(256)}, ctx())
+	assert(wsLong.statusCode === 400 && wsLong.message.includes('at most') && lastCall === null, 'a workspace name over 255 characters is refused')
+	const wsSilent = await dispatch('edge_op', {bot: 'UE5', node: 'Main', edge: 'Dev', operation: 'reconsider', cl: 7, workspace: 'w', silent: true}, ctx())
+	assert(wsSilent.statusCode === 400 && wsSilent.message.includes('silent') && lastCall === null, 'reconsider with a workspace still refuses silent')
+	const wsNode = await dispatch('node_op', {bot: 'UE5', node: 'Main', operation: 'reconsider', cl: 7, workspace: 'w'}, ctx())
+	assert(wsNode.statusCode === 400 && lastCall === null, 'node_op has no workspace: a conflict shelf needs one target')
+
 	testName = 'unfilterable branch status fails closed'
 	const brokenCtx: MCPContext = {
 		...ctxFor(['fte']),
