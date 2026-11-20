@@ -118,6 +118,9 @@ public:
 	/** Manually refresh the tree filter */
 	virtual void RefreshFilter() = 0;
 
+	/** Clears the search text, which prevents selecting the bones it hides */
+	virtual void ClearSearchText() {}
+
 	/** Get editable skeleton that this widget is editing */
 	virtual TSharedRef<class IEditableSkeleton> GetEditableSkeleton() const = 0;
 
