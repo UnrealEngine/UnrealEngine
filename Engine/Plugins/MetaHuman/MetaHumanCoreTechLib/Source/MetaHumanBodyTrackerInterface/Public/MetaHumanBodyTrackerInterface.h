@@ -101,6 +101,11 @@ public:
 
 		TSharedPtr<UE::MetaHuman::Pipeline::FNode> ImageSrcNode;
 		TSharedPtr<UE::MetaHuman::Pipeline::FNode> FaceAnimSrcNode;
+		/** Caller-provided DropFrame node in the current pipeline. Optional when no frames are excluded.
+		 * Drops excluded frames before the restored image source in stages 1-3 and both animation readers in stage 4.
+		 * A caller supplying an image chain must already connect this DropFrame node ahead of that chain.
+		 */
+		TSharedPtr<UE::MetaHuman::Pipeline::FNode> DropFrameNode;
 
 		TArray64<FFrameAnimationData> AnimationData;
 
