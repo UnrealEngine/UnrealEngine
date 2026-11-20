@@ -17,13 +17,10 @@
 #include "Serialization/CustomVersion.h"
 #include "Templates/Casts.h"
 #include "UObject/LinkerLoad.h"
+#include "UObject/ObjectMacros.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/StrongObjectPtr.h"
-#include "UObject/UObjectHash.h"
-
-#if WITH_EDITOR
-#include "Interfaces/ITargetPlatform.h"
-#endif
+#include "UObject/WeakObjectPtr.h"
 
 DEFINE_LOG_CATEGORY(LogVersePathRegistry);
 LLM_DEFINE_STATIC_TAG(VersePathRegistry);
@@ -2722,46 +2719,25 @@ void UVersePathRegistryEditorOnlyData::Serialize(FArchive& Ar)
 		StrippedDataPaths.Add(Desc.Path.ToWeak()); // grab the weak handle before the move
 		StrippedDataDescs.Add(MoveTemp(Desc));
 	}
-}
 
 #if WITH_EDITORONLY_DATA
-static bool ShouldWriteEditorOnlyData(const FObjectPreSaveContext& ObjectSaveContext)
-{
-#if WITH_EDITOR
-	// Create the editor-only delta for any non-server cook. The runtime payload is stripped for every cook target, and a
-	// cooked editor recovers the stripped Data from this delta. Server runtimes never need it. The delta is editor-only
-	// data: a client/server cook filters the reference and strips it, while an editor-allowing cook keeps it inline.
-	const ITargetPlatform* CookTarget = ObjectSaveContext.GetTargetPlatform();
-	return CookTarget && !CookTarget->IsServerOnly();
-#else
-	return false;
+	// Cooks filter the payload's editor-only reference to this sidecar, so restore it for the payload's registration.
+	GetOuterUVersePathRegistryPayload()->EditorOnlyData = this;
 #endif
 }
-#endif
 
 void UVersePathRegistryPayload::Serialize(FArchive& Ar)
 {
-	// Serialize the editor-only EditorOnlyData reference the cooked editor loads. This must be an unconditional Super call,
-	// instead of a WITH_EDITORONLY_DATA special case. The cooker always runs with editor-only data compiled in, so only
-	// Super::Serialize's editor-only property filtering keeps the stream aligned between the cooker (writes the delta for
-	// editor-allowing targets, filters it for client/server) and the runtime that reads it.
-	//
-	// Adding this call changes the payload's serialized layout. This is safe here because the payload
-	// is only ever persisted during a cook -- it is created with a transient outer at compile time and is re-outered into the
-	// Verse UPackage and made saveable solely when IsRunningCookCommandlet()/IsRunningCookOnTheFly() (SolarisIde.cpp). There
-	// are no versioned/uncooked payloads on disk, and cooked packages are unversioned (CustomVer returns the current binary's
-	// LatestVersion), so a custom-version gate cannot distinguish old cooked data from new. The standard mitigation for any
-	// cooked-serialization change therefore applies: re-cook.
 	Super::Serialize(Ar);
 
 	if (Ar.IsSaving())
 	{
 		// Any cook strips Kind::Data from the runtime payload so its resident FWeakVersePaths and path strings are dropped and
-		// a cooked editor recovers them from the editor-only delta. In-editor saves, duplication, and transactions are not
-		// cooking, so they keep the full registry inline (there is no delta to recover from). Published indices are unchanged
-		// either way. The payload is never itself an optional object, so !IsSavingOptionalObject() is defensive.
-		// The builtins payload is never stripped, so it needs no delta and registers its complete paths while it serializes,
-		// before any payload that depends on it.
+		// a cooked editor recovers them from the editor-optional sidecar. In-editor saves, duplication, and transactions are
+		// not cooking, so they keep the full registry inline (there is no sidecar to recover from). Published indices are
+		// unchanged either way. The payload is never itself an optional object, so !IsSavingOptionalObject() is defensive.
+		// For builtins, the payload is never stripped so it has no sidecar to wait for and registers while it serializes before
+		// any payload that depends on it.
 		const ESerializeStripMode StripMode = (Ar.IsCooking() && !Ar.IsSavingOptionalObject() && !IsBuiltinsPayload())
 			? ESerializeStripMode::StripData
 			: ESerializeStripMode::None;
@@ -2775,8 +2751,8 @@ void UVersePathRegistryPayload::Serialize(FArchive& Ar)
 	if (Ar.IsLoading())
 	{
 		// GetPreloadDependencies orders the builtins payload's serialize before this one, and the builtins payload registers
-		// within its serialize, so this payload's references to builtin paths resolve when it registers below. The explicit
-		// Preload only matters on the FLinkerLoad path.
+		// within its serialize, so this payload's references to builtin paths resolve whether it registers below or from the
+		// external read callback. The explicit Preload only matters on the FLinkerLoad path.
 		if (BuiltinsPayload)
 		{
 			if (FLinkerLoad* BuiltinsLinker = BuiltinsPayload->GetLinker())
@@ -2791,64 +2767,72 @@ void UVersePathRegistryPayload::Serialize(FArchive& Ar)
 			*GetPathName(), BuiltinsPackageName);
 
 #if WITH_EDITORONLY_DATA
-		// The editor-only forward pointer does not reliably restore on load for cooked data -- Super::Serialize can leave
-		// EditorOnlyData null even though the delta sub-object itself loaded. Recover it by its outer instead of trusting the
-		// forward pointer (UVerseDigest likewise links its editor-only sub-object via GetOuter rather than the owner pointer).
-		if (!EditorOnlyData)
+		// A cooked editor may also load the sidecar from this package's optional (.o) segment. This runtime export cannot
+		// declare a dependency on an optional one, and the sidecar may not even exist yet: with multithreaded loading off,
+		// the zen loader creates and serializes the runtime segment before creating the optional one. The loader runs
+		// external read callbacks only once every export of both segments has serialized, and before this package or any
+		// package importing it can PostLoad, so register from there with whichever sidecar has loaded.
+		// The builtins payload has no sidecar and must register before the payloads that depend on it. Their serialize, not
+		// their external read callbacks, waits for its serialize, so it registers here.
+		if (!IsBuiltinsPayload())
 		{
-			ForEachObjectWithOuter(this, [this](UObject* Inner)
+			FExternalReadCallback RegisterOnceExportsSerialized = [WeakThis = TWeakObjectPtr<UVersePathRegistryPayload>(this)](double /*RemainingTime*/)
 			{
-				if (UVersePathRegistryEditorOnlyData* Delta = Cast<UVersePathRegistryEditorOnlyData>(Inner))
+				if (UVersePathRegistryPayload* Payload = WeakThis.Get())
 				{
-					EditorOnlyData = Delta;
+					Payload->RegisterLoadedPackagePaths();
 				}
-			}, EGetObjectsFlags::None);
-		}
-		if (EditorOnlyData)
-		{
-			// GetPreloadDependencies declares the delta as a serialize-before-serialize dependency, so every loader has fully
-			// deserialized its descriptors by now. The explicit Preload is a belt for the FLinkerLoad path only; it is a no-op
-			// under AsyncLoading2 (GetLinker() is null there), which relies on that preload dependency for the ordering instead.
-			if (FLinkerLoad* Linker = GetLinker())
+				return true;
+			};
+			if (Ar.AttachExternalReadDependency(RegisterOnceExportsSerialized))
 			{
-				Linker->Preload(EditorOnlyData);
+				return;
 			}
-			EditorOnlyData->AppendDataDescsTo(Builder);
 		}
 #endif
-		// Registration happens during serialize as Verse code can execute during PostLoad and we need the registry to be
-		// populated by the time Verse code from this package can be executed since it may rely on the registry for access checks.
-		// A single registration covers survivors (and the appended Data in a cooked editor) so parents resolve before children.
-		FVersePathRegistry::Get().RegisterPackagePaths(Builder);
-
-		// Drop the path data now that it is registered, but keep the package name so BeginDestroy can unregister on unmount.
-		Builder.ResetAfterLoad();
-#if WITH_EDITORONLY_DATA
-		if (EditorOnlyData)
-		{
-			EditorOnlyData->ResetAfterLoad();
-		}
-#endif
+		RegisterLoadedPackagePaths();
 	}
+}
+
+void UVersePathRegistryPayload::RegisterLoadedPackagePaths()
+{
+	// Registration happens before any PostLoad, as Verse code can execute during PostLoad and may rely on the registry for access checks.
+	// Append the editoronly data to the builder before registration as we must register a single complete builder to the registry per payload.
+#if WITH_EDITORONLY_DATA
+	if (EditorOnlyData)
+	{
+		EditorOnlyData->AppendDataDescsTo(Builder);
+	}
+#endif
+	FVersePathRegistry::Get().RegisterPackagePaths(Builder);
+
+	// Drop the path data now that it is registered, but keep the package name so BeginDestroy can unregister on unmount.
+	Builder.ResetAfterLoad();
+#if WITH_EDITORONLY_DATA
+	if (EditorOnlyData)
+	{
+		EditorOnlyData->ResetAfterLoad();
+	}
+#endif
 }
 
 void UVersePathRegistryPayload::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
 #if WITH_EDITORONLY_DATA
-	// Plain editor saves keep the full builder inline, so no delta is needed; only non-server cooks carry the delta. The
-	// builtins payload is never stripped, so it needs no delta either.
-	if (ObjectSaveContext.IsCooking() && ShouldWriteEditorOnlyData(ObjectSaveContext) && !IsBuiltinsPayload())
+	// Only a cook that writes optional packages (-editoroptional) produces the .o segment a cooked editor loads next to
+	// the stripped runtime payload. Plain editor saves keep the full builder inline and need no sidecar. The builtins payload
+	// is never stripped, so it needs no sidecar either.
+	if (ObjectSaveContext.IsCooking() && (ObjectSaveContext.GetSaveFlags() & SAVE_Optional) && !IsBuiltinsPayload())
 	{
 		if (!EditorOnlyData)
 		{
-			// Create the delta as an editor-only sub-object of this payload. It is not RF_Standalone as it must be kept only
-			// by the editor-only EditorOnlyData reference so that a client/server cook (which filters that reference) strips
-			// it, while an editor-allowing cook keeps it inline. A stable name lets it round-trip as a package sub-object.
-			const EObjectFlags DeltaFlags = GetMaskedFlags(RF_PropagateToSubObjects) & ~RF_Standalone;
-			EditorOnlyData = NewObject<UVersePathRegistryEditorOnlyData>(this, TEXT("EditorOnlyData"), DeltaFlags);
+			// RF_Public makes the sidecar a harvest root of the cook. Nothing in the runtime package references it, as the
+			// cook filters the editor-only EditorOnlyData reference. A stable name lets it round-trip as a package sub-object.
+			const EObjectFlags SidecarFlags = GetMaskedFlags(RF_PropagateToSubObjects) | RF_Public;
+			EditorOnlyData = NewObject<UVersePathRegistryEditorOnlyData>(this, TEXT("EditorOnlyData"), SidecarFlags);
 		}
-		// Always re-snapshot the stripped data from the current builder. SetBuilder can change the paths after the delta
+		// Always re-snapshot the stripped data from the current builder. SetBuilder can change the paths after the sidecar
 		// was first created (e.g. a prefab/link pass or a recompile before a later cook); a stale snapshot would describe a
 		// different path set than the builder being serialized here, so the stripped-index clear-ranks would resolve wrongly.
 		EditorOnlyData->InitFromBuilder(Builder);
@@ -2865,17 +2849,6 @@ void UVersePathRegistryPayload::GetPreloadDependencies(TArray<UObject*>& OutDeps
 	{
 		OutDeps.Add(BuiltinsPayload);
 	}
-#if WITH_EDITORONLY_DATA
-	// Declare the editor-only delta as a serialize-before-serialize preload dependency. This guarantees every loader fully 
-	// deserializes the delta's descriptors before this payload runs its single RegisterPackagePaths. 
-	ForEachObjectWithOuter(this, [&OutDeps](UObject* Inner)
-	{
-		if (Inner->IsA<UVersePathRegistryEditorOnlyData>())
-		{
-			OutDeps.Add(Inner);
-		}
-	}, EGetObjectsFlags::None);
-#endif
 }
 
 void UVersePathRegistryPayload::BeginDestroy()
