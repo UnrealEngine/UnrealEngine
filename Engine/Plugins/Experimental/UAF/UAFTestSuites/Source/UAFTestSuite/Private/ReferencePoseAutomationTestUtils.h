@@ -11,9 +11,23 @@
 
 namespace UE::UAF::Tests::ReferencePoseTestUtils
 {
-	// Creates a transient skeletal mesh with a chain of bones and a single LOD that requires every bone.
+	// Gives a skeletal mesh render data with a single LOD that requires every bone of the mesh, as a build of the mesh does.
+	inline void AddRenderData(USkeletalMesh* SkeletalMesh)
+	{
+		FSkeletalMeshLODRenderData* LODRenderData = new FSkeletalMeshLODRenderData();
+		for (int32 BoneIndex = 0; BoneIndex < SkeletalMesh->GetRefSkeleton().GetNum(); ++BoneIndex)
+		{
+			LODRenderData->RequiredBones.Add(static_cast<FBoneIndexType>(BoneIndex));
+		}
+
+		SkeletalMesh->AllocateResourceForRendering();
+		SkeletalMesh->GetResourceForRendering()->LODRenderData.Add(LODRenderData);
+	}
+
+	// Creates a transient skeletal mesh with a chain of bones and a single LOD.
 	// With bParentToRoot, every bone after the first is a child of the first bone.
-	inline USkeletalMesh* CreateSkeletalMesh(TConstArrayView<FName> BoneNames, bool bParentToRoot = false)
+	// Without bAddRenderData, the mesh has no render data, as a mesh that is not built yet, so a reference pose generation fails.
+	inline USkeletalMesh* CreateSkeletalMesh(TConstArrayView<FName> BoneNames, bool bParentToRoot = false, bool bAddRenderData = true)
 	{
 		USkeletalMesh* SkeletalMesh = NewObject<USkeletalMesh>(GetTransientPackage());
 
@@ -26,14 +40,10 @@ namespace UE::UAF::Tests::ReferencePoseTestUtils
 			}
 		}
 
-		FSkeletalMeshLODRenderData* LODRenderData = new FSkeletalMeshLODRenderData();
-		for (int32 BoneIndex = 0; BoneIndex < BoneNames.Num(); ++BoneIndex)
+		if (bAddRenderData)
 		{
-			LODRenderData->RequiredBones.Add(static_cast<FBoneIndexType>(BoneIndex));
+			AddRenderData(SkeletalMesh);
 		}
-
-		SkeletalMesh->AllocateResourceForRendering();
-		SkeletalMesh->GetResourceForRendering()->LODRenderData.Add(LODRenderData);
 
 		// FRemapPoseData reads the LOD count from the LOD info, not from the render data.
 		SkeletalMesh->AddLODInfo();

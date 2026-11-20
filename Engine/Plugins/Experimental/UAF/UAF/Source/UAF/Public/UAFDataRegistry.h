@@ -10,13 +10,17 @@
 
 #if WITH_EDITOR
 #include "Async/SharedMutex.h"
+
+#include <atomic>
 #endif
 
 #define UE_API UAF_API
 
+class UObject;
 class USkeletalMeshComponent;
 class USkeleton;
 struct FAnimNextReferencePose;
+struct FPropertyChangedEvent;
 struct FReferenceSkeleton;
 
 namespace UE::UAF
@@ -262,6 +266,10 @@ private:
 	// Lock for the tracked reference poses and the skeleton containers.
 	mutable UE::FSharedMutex TrackedReferencePosesLock;
 
+	// Increments before each removal of the cached poses of a skeletal mesh.
+	// A registration compares the value before the generation and under the cache lock, and does not cache a pose generated across a mesh change.
+	std::atomic<uint32> SkeletalMeshChangeSerialNumber = 0;
+
 	// Starts to track a registered reference pose, so that it is updated when the hierarchy of its skeleton changes.
 	// SkeletonHierarchyGuid is the hierarchy GUID of the skeleton before the generation of the pose.
 	// The function can run on any thread, so it only marks a new skeleton for subscription.
@@ -284,6 +292,11 @@ private:
 
 	// Unregisters from all the skeletons and stops tracking all reference poses.
 	void UnregisterSkeletonDelegates();
+
+	// Removes the cached reference poses of a skeletal mesh, for the mesh and for the components that use it.
+	// An edit or a reimport rebuilds the LOD bones and the bones of a mesh with no change to its skeleton, and no skeleton delegate reports it.
+	// The next request generates a pose from the rebuilt mesh. A system that holds an old pose keeps it alive.
+	void RemoveReferencePosesOfSkeletalMesh(const USkeletalMesh& SkeletalMesh);
 #endif
 
 	// Registers a type and sets the allocation block size
@@ -344,6 +357,12 @@ private:
 
 private:
 	static UE_API void HandlePostGarbageCollect();
+
+#if WITH_EDITOR
+	// The editor broadcasts a property change for a skeletal mesh after a synchronous build,
+	// and again after an asynchronous build, when the rebuilt data is available.
+	static void HandleObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
+#endif
 };
 
 } // namespace UE::UAF
