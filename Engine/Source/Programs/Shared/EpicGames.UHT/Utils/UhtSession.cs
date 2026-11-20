@@ -1709,36 +1709,6 @@ namespace EpicGames.UHT.Utils
 			}
 		}
 
-		/// <summary>
-		/// Execute the given action on all the source files
-		/// </summary>
-		/// <param name="action">Action to be executed</param>
-		/// <param name="allowGoWide">If true, go wide if enabled.  Otherwise single threaded</param>
-		public void ForEachSource(Action<UhtSourceFile> action, bool allowGoWide = true)
-		{
-			ForEach(_sourceFiles, action, allowGoWide);
-		}
-
-		/// <summary>
-		/// Execute the given action on all the headers
-		/// </summary>
-		/// <param name="action">Action to be executed</param>
-		/// <param name="allowGoWide">If true, go wide if enabled.  Otherwise single threaded</param>
-		public void ForEachHeader(Action<UhtHeaderFile> action, bool allowGoWide = true)
-		{
-			ForEach(_headerFiles, action, allowGoWide);
-		}
-
-		/// <summary>
-		/// Invoke the given action on all modules
-		/// </summary>
-		/// <param name="action">Action to be invoked</param>
-		/// <param name="allowGoWide">If true, go wide if enabled.  Otherwise single threaded</param>
-		public void ForEachModule(Action<UhtModule> action, bool allowGoWide = true)
-		{
-			ForEach(Modules, action, allowGoWide);
-		}
-
 		#region File manager forwarding methods
 		/// <summary>
 		/// Read the given source file
@@ -2436,6 +2406,7 @@ namespace EpicGames.UHT.Utils
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Bind verse super and bases");
 			Logger.LogTrace("Step - Bind verse super and bases");
 			ForEach(VerseFiles, sourceFile => sourceFile.Resolve(UhtResolvePhase.Bind), true);
+			ForEach(Modules, module => module.VerseRootModule?.Resolve(UhtResolvePhase.Bind), true);
 		}
 
 		private void StepResolveVerseBases()
@@ -2443,24 +2414,23 @@ namespace EpicGames.UHT.Utils
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Resolve verse bases");
 			Logger.LogTrace("Step - Resolve verse bases");
 			ForEach(VerseFiles, sourceFile => sourceFile.Resolve(UhtResolvePhase.Bases), true);
-			
-			// For non-module types, we bind them to UE types in the base resolve phase, so piggyback 
-			// off this step to bind the modules.
-			ForEach(Modules, module => module.BindToUETypes(), true);
+			ForEach(Modules, module => module.VerseRootModule?.Resolve(UhtResolvePhase.Bases), true);
 		}
 
 		private void StepResolveVerseProperties()
 		{
-			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Resolve properties");
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Resolve verse properties");
 			Logger.LogTrace("Step - Resolve properties");
 			ForEach(VerseFiles, sourceFile => sourceFile.Resolve(UhtResolvePhase.Properties), true);
+			ForEach(Modules, module => module.VerseRootModule?.Resolve(UhtResolvePhase.Properties), true);
 		}
 
 		private void StepResolveVerseFinal()
 		{
-			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Resolve final");
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Resolve vesre final");
 			Logger.LogTrace("Step - Resolve final");
 			ForEach(VerseFiles, sourceFile => sourceFile.Resolve(UhtResolvePhase.Final), true);
+			ForEach(Modules, module => module.VerseRootModule?.Resolve(UhtResolvePhase.Final), true);
 		}
 
 		private void StepBindSuperAndBases()

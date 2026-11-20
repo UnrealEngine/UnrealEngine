@@ -3,6 +3,8 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Text.RegularExpressions;
+using EpicGames.Core;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 using EpicGames.UHT.Verse.Types.Properties;
@@ -19,8 +21,37 @@ namespace EpicGames.UHT.Verse.Types;
 /// <param name="outer">Containing type</param>
 /// <param name="name">Name of the data</param>
 /// <param name="lineNumber">Line number</param>
-public sealed class UhtVerseData(UhtVerseType outer, string name, int lineNumber) : UhtVerseType(outer, name, lineNumber)
+public sealed partial class UhtVerseData(UhtVerseType outer, string name, int lineNumber) : UhtVerseType(outer, name, lineNumber)
 {
+	/// <summary>
+	/// Matches a decimal or hexadecimal integer literal
+	/// </summary>
+	[GeneratedRegex(@"^-?([0-9]+|0x[0-9A-Fa-f]+)$", RegexOptions.CultureInvariant)]
+	private static partial Regex IntLiteral { get; }
+
+	/// <summary>
+	/// Matches a float literal (a fraction and/or exponent with an optional f64 suffix)
+	/// </summary>
+	[GeneratedRegex(@"^-?[0-9]+(\.[0-9]+([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)(f64)?$", RegexOptions.CultureInvariant)]
+	private static partial Regex FloatLiteral { get; }
+
+	/// <summary>
+	/// Matches a char literal
+	/// </summary>
+	[GeneratedRegex(@"^'(\\.|[^'\\])'$", RegexOptions.CultureInvariant)]
+	private static partial Regex CharLiteral { get; }
+
+	/// <summary>
+	/// Matches the start of an archetype instantiation, i.e. "my_class{" or "my_module.my_struct{"
+	/// </summary>
+	[GeneratedRegex(@"^(?<Name>[A-Za-z_][A-Za-z0-9_]*(\s*\.\s*[A-Za-z_][A-Za-z0-9_]*)*)\s*\{", RegexOptions.CultureInvariant)]
+	private static partial Regex ArchetypeStart { get; }
+
+	/// <summary>
+	/// Names followed by braces that aren't archetype instantiations of a class or struct: type macros (which make the
+	/// definition a type alias), containers whose element types can't be inferred, and control flow
+	/// </summary>
+	private static readonly HashSet<string> s_nonArchetypeNames = ["type", "array", "map", "option", "block", "if", "for", "case", "spawn", "sync", "race", "rush", "branch", "defer", "profile", "external"];
 
 	/// <summary>
 	/// True if the data is mutable (var)
@@ -71,9 +102,15 @@ public sealed class UhtVerseData(UhtVerseType outer, string name, int lineNumber
 	public string CppVerseOnlySourceName => $"{UhtNames.VerseNotNativePrefix}{Name}";
 
 	/// <summary>
-	/// Return the C++ source name for the data (i.e. the property name)
+	/// Return the C++ source name for the data (i.e. the property name).  Like VNI (GetDataMemberCppName), data that isn't
+	/// native has the Verse only prefix.  Module data always has the prefix, even when native (WriteModuleDataMember).
 	/// </summary>
-	public string CppSourceName => this.IsNative ? Name : CppVerseOnlySourceName;
+	public string CppSourceName => this.IsNative && !IsModuleData ? Name : CppVerseOnlySourceName;
+
+	/// <summary>
+	/// True if the data is a member of a module
+	/// </summary>
+	private bool IsModuleData => Outer != null && Outer.TypeKind.IsModule;
 
 	/// <summary>
 	/// True if VNI exports the data to C++, so it needs a property that matches the C++ declaration.  VNI exports every
@@ -103,9 +140,13 @@ public sealed class UhtVerseData(UhtVerseType outer, string name, int lineNumber
 			case UhtResolvePhase.Bases:
 				// Only data exported to C++ needs a property.  Data that only exists in Verse can use types that have no C++
 				// representation, i.e. a <closed> function used as a type in a class that isn't native.
-				if (Type != null && IsExported)
+				if (IsExported)
 				{
-					Property = UhtVersePropertyFactory.CreateProperty(Session.VerseSymbolTable, Type.Value, this, this);
+					UhtVerseExpression? type = Type ?? InferValueType();
+					if (type != null)
+					{
+						Property = UhtVersePropertyFactory.CreateProperty(Session.VerseSymbolTable, type.Value, this, this);
+					}
 				}
 				ResolveOverride();
 				break;
@@ -127,6 +168,70 @@ public sealed class UhtVerseData(UhtVerseType outer, string name, int lineNumber
 		Property?.Resolve(phase);
 	}
 	#endregion
+
+	/// <summary>
+	/// Infer the type of data without an explicit type (i.e. Value := 42) from its value.  UHT doesn't perform type
+	/// inference, so only values that are unambiguously data are inferred: int, float, char, and string literals, true
+	/// and false (logic), and archetype instantiations of a class or struct (my_class{...}).  Other values, such as type
+	/// expressions (my_alias := int, which makes the definition a type alias), function calls, and containers, aren't
+	/// inferred.
+	/// </summary>
+	/// <returns>The inferred type expression or null if the type can't be inferred</returns>
+	private UhtVerseExpression? InferValueType()
+	{
+		if (Value == null)
+		{
+			return null;
+		}
+		UhtVerseExpression value = Value.Value;
+		string text = value.Text.ToString().Trim();
+		string? typeText = null;
+		if (IntLiteral.IsMatch(text))
+		{
+			typeText = "int";
+		}
+		else if (FloatLiteral.IsMatch(text))
+		{
+			typeText = "float";
+		}
+		else if (CharLiteral.IsMatch(text))
+		{
+			typeText = "char";
+		}
+		else if (text.Length >= 2 && text[0] == '"' && text[^1] == '"')
+		{
+			typeText = "string";
+		}
+		else if (text is "true" or "false")
+		{
+			typeText = "logic";
+		}
+		else if (ArchetypeStart.Match(text) is { Success: true } match &&
+			!s_nonArchetypeNames.Contains(match.Groups["Name"].Value) &&
+			IsBracedToEnd(text, match.Length - 1))
+		{
+			typeText = match.Groups["Name"].Value;
+		}
+		return typeText != null ? new UhtVerseExpression(new StringView(typeText), value.LineNumber, value.InputStartPos) : null;
+
+		// True if the brace at the given index is closed by the last character of the text
+		static bool IsBracedToEnd(string text, int openIndex)
+		{
+			int depth = 0;
+			for (int index = openIndex; index < text.Length; index++)
+			{
+				if (text[index] == '{')
+				{
+					depth++;
+				}
+				else if (text[index] == '}' && --depth == 0)
+				{
+					return index == text.Length - 1;
+				}
+			}
+			return false;
+		}
+	}
 
 	/// <summary>
 	/// This mirrors LinkDataDefinitionOverride in the uLang compiler.  A data member of a class overrides the inherited
@@ -159,9 +264,11 @@ public sealed class UhtVerseData(UhtVerseType outer, string name, int lineNumber
 			properties = resolvables.FindCppType($"b{Name}");
 		}
 
-		if (properties.Count == 0 && !this.IsNative)
+		// Data that isn't native, and all module data, has the Verse only prefix
+		string cppSourceName = CppSourceName;
+		if (properties.Count == 0 && !cppSourceName.Equals(Name, StringComparison.Ordinal))
 		{
-			properties = resolvables.FindCppType(CppSourceName);
+			properties = resolvables.FindCppType(cppSourceName);
 		}
 		return properties.Count == 1 ? properties[0] : null;
 	}

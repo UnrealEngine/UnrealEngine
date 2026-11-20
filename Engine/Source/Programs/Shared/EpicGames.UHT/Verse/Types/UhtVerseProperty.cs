@@ -192,7 +192,12 @@ public abstract class UhtVerseProperty(UhtVerseType outerType) : UhtResolvable
 	/// isn't bound to a UE type.</returns>
 	public UhtProperty? CreateProperty(UhtType outer, string sourceName)
 	{
-		return CreateProperty(outer, sourceName, CreateTypeTokens(outer));
+		UhtProperty? property = CreateProperty(outer, sourceName, CreateTypeTokens(outer));
+
+		// Like the header parser (UhtPropertyParser), set the Verse mangled engine name.  The engine name of the outer must
+		// already be set.
+		property?.OnOwnersVerseEngineNameChanged();
+		return property;
 	}
 
 	/// <summary>
@@ -215,10 +220,84 @@ public abstract class UhtVerseProperty(UhtVerseType outerType) : UhtResolvable
 	/// <returns>Type tokens of the declaration</returns>
 	private UhtTypeTokensRef CreateTypeTokens(IUhtMessageSite messageSite)
 	{
-		// The terminator ends the type the same way the property name or ';' does in a header
-		UhtTokenBufferReader tokenReader = new(messageSite, $"{this.WrappedCppType};".AsMemory());
-		UhtTypeTokensRef typeTokens = new(UhtTypeTokens.Gather(tokenReader), 0);
+		UhtTypeTokensRef typeTokens = GatherTypeTokens(messageSite, $"{this.WrappedCppType}");
 		return this.GetPropertyExportFlags().HasAnyFlags(UhtPropertyExportFlags.TVal | UhtPropertyExportFlags.TPtr) ? GetWrappedType(typeTokens) : typeTokens;
+	}
+
+	/// <summary>
+	/// Gather the type tokens of a C++ type the way the header parser does (UhtTypeTokens.Gather)
+	/// </summary>
+	/// <param name="messageSite">Message site for errors</param>
+	/// <param name="cppType">C++ type of the declaration</param>
+	/// <returns>Type tokens where the declaration is the whole type</returns>
+	internal static UhtTypeTokensRef GatherTypeTokens(IUhtMessageSite messageSite, string cppType)
+	{
+		// The terminator ends the type the same way the property name or ';' does in a header
+		UhtTokenBufferReader tokenReader = new(messageSite, $"{cppType};".AsMemory());
+		return new(UhtTypeTokens.Gather(tokenReader), 0);
+	}
+
+	/// <summary>
+	/// Create the UHT property for a parameter or the return value of the C++ function VNI generates (see
+	/// UhtVerseFunction.GetCppDeclaration).  Like the header parser, the property is a parameter (CPF_Parm), the return
+	/// value is also an output (CPF_OutParm | CPF_ReturnParm), and parameters passed by const reference are const reference
+	/// parameters (CPF_ConstParm | CPF_OutParm | CPF_ReferenceParm).  The property is not added to the function.
+	/// </summary>
+	/// <param name="function">Function that will contain the property</param>
+	/// <param name="sourceName">Source name of the property</param>
+	/// <param name="category">Parameter or return value</param>
+	/// <param name="wrapper">Optional template wrapping the type that doesn't create a property, i.e. TVerseCall for the
+	/// result of a coroutine</param>
+	/// <param name="isReference">If true, the parameter is passed by non-const reference, i.e. the trailing result
+	/// argument of a function returning EVerseNativeCallResult</param>
+	/// <returns>The new property or null when a referenced Verse type isn't bound to a UE type</returns>
+	public UhtProperty? CreateFunctionProperty(UhtFunction function, string sourceName, UhtPropertyCategory category, string? wrapper = null, bool isReference = false)
+	{
+		bool isConstReference = category != UhtPropertyCategory.Return && !isReference && wrapper == null && IsPassedByConstReference;
+		string cppType = wrapper != null ? $"{wrapper}<{this.CppType}>" : $"{this.CppType}";
+		string referenceSuffix = isConstReference ? " const&" : isReference ? "&" : String.Empty;
+		UhtTypeTokensRef typeTokens = GatherTypeTokens(function, $"{cppType}{referenceSuffix}");
+		if (wrapper != null)
+		{
+			typeTokens = GetWrappedType(typeTokens);
+		}
+
+		UhtProperty? property = CreateProperty(function, sourceName, typeTokens);
+		if (property == null)
+		{
+			return null;
+		}
+
+		property.PropertyCategory = category;
+		property.PropertyFlags &= ~EPropertyFlags.NativeAccessSpecifierPublic;
+		property.PropertyFlags |= EPropertyFlags.Parm;
+
+		// The member initializer created by CreatePropertySettings doesn't apply to parameters.  Like the header parser, a
+		// parameter only has default value tokens when the declaration has an initializer (VNI doesn't write any).  Verse
+		// default arguments are marked with UhtPropertyExportFlags.VerseDefaultValue (UPARAM(Verse = (hasdefault))).
+		property.DefaultValueTokens = null;
+		if (category == UhtPropertyCategory.Return)
+		{
+			property.PropertyFlags |= EPropertyFlags.OutParm | EPropertyFlags.ReturnParm;
+		}
+		else if (isConstReference)
+		{
+			property.PropertyFlags |= EPropertyFlags.ConstParm | EPropertyFlags.OutParm | EPropertyFlags.ReferenceParm;
+			property.RefQualifier = UhtPropertyRefQualifier.ConstRef;
+			property.MetaData.Add(UhtNames.NativeConst, "");
+		}
+		else if (isReference)
+		{
+			property.PropertyFlags |= EPropertyFlags.OutParm;
+			property.RefQualifier = UhtPropertyRefQualifier.NonConstRef;
+		}
+
+		// Like the header parser (UhtPropertyParser), the engine name starts as the source name and is then replaced by the
+		// Verse mangled engine name.  CreatePropertySettings has already mangled the name, so restore the source name first
+		// since return values aren't mangled.  This must follow setting the flags.
+		property.EngineName = sourceName;
+		property.OnOwnersVerseEngineNameChanged();
+		return property;
 	}
 
 	/// <summary>

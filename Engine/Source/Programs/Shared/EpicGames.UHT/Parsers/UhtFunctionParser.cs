@@ -646,7 +646,12 @@ namespace EpicGames.UHT.Parsers
 		/// <param name="outer">Outer to assign the properties to</param>
 		/// <param name="options">Property parsing options</param>
 		/// <param name="tokenReader">Token reader</param>
-		public static void ParseFunctionSignature(UhtType outer, List<UhtProperty> properties, UhtAccessSpecifier accessSpecifier, UhtPropertyParseOptions options, IUhtTokenReader tokenReader)
+		/// <param name="allowDecidesContext">If true, the argument list can begin with FDecidesContext, which marks the
+		/// signature of a failable Verse function (i.e. TVerseFunction&lt;R(FDecidesContext, ...)&gt;).  No property is
+		/// created for it.</param>
+		/// <returns>True if the argument list began with FDecidesContext</returns>
+		public static bool ParseFunctionSignature(UhtType outer, List<UhtProperty> properties, UhtAccessSpecifier accessSpecifier, UhtPropertyParseOptions options, IUhtTokenReader tokenReader,
+			bool allowDecidesContext = false)
 		{
 			UhtPropertyParseArgs args = new(outer, tokenReader, accessSpecifier);
 
@@ -663,13 +668,22 @@ namespace EpicGames.UHT.Parsers
 			// Now parse the macro body
 			tokenReader.Require('(');
 
-			ParseParameterList(args, options, false, properties);
+			bool hasDecidesContext = allowDecidesContext && tokenReader.TryOptional("FDecidesContext");
+			if (hasDecidesContext && !tokenReader.TryOptional(','))
+			{
+				tokenReader.Require(')');
+			}
+			else
+			{
+				ParseParameterList(args, options, false, properties);
+			}
 
 			// Add back in the return value
 			if (returnValueProperty != null && returnValueProperty is not UhtVoidProperty)
 			{
 				properties.Add(returnValueProperty);
 			}
+			return hasDecidesContext;
 		}
 
 		private static void FinalizeFunctionSpecifiers(UhtFunction function)

@@ -784,6 +784,11 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 		// If we couldn't find a UE type for the verse types
 		if (ueType == null)
 		{
+			// If we can't find a module but we are applying the Verse compiler results, then we can just ignore the missing definiton.
+			if (TypeKind.IsModule && Module.ApplyVerseTypes)
+			{
+				return;
+			}
 			this.LogError($"Verse definition \"{Name}\" references the UE type \"{GetUEBindingSourceName()}\" that doesn't exist the module \"{Module.ShortName}\".  Expected the following code: {GetCppDeclaration()}");
 			return;
 		}

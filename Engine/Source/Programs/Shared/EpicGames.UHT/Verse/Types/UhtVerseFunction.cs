@@ -160,6 +160,215 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 	/// </summary>
 	public UhtVerseFunction BaseOverriddenFunction => BaseOverriddenDefinition as UhtVerseFunction ?? this;
 
+	#region Generate UhtFunction
+	/// <summary>
+	/// Create the UHT function for a native or native_callable function of the module.  This is the static function VNI
+	/// generates (UhtVerseFunction.GetCppDeclaration) with the flags the header parser sets for it (UhtFunctionParser and
+	/// UhtFunctionSpecifiers.VerseSpecifier):
+	/// <list type="bullet">
+	/// <item><description>&lt;suspends&gt; verse_callable functions return FVerseResult and the result is the TVerseCall&lt;R&gt;
+	/// argument, which the header parser converts into the return value.  The result of &lt;suspends&gt; native_callable
+	/// functions (TVerseTask&lt;R&gt;) is the unwrapped return value since the generated code adds the wrappers.</description></item>
+	/// <item><description>The result of &lt;decides&gt; functions is an option, which is TOptional&lt;EVerseTrue&gt; for
+	/// void</description></item>
+	/// <item><description>Results that are incomplete types are returned in a trailing reference argument and the function
+	/// returns EVerseNativeCallResult</description></item>
+	/// <item><description>Tuple patterns are flattened into their elements</description></item>
+	/// </list>
+	/// </summary>
+	/// <param name="classObj">Class containing the function</param>
+	/// <param name="suffix">Suffix to be applied to the function source name</param>
+	/// <returns>The new function or null if a property couldn't be created</returns>
+	/// <remarks>The native and native_callable flags are treated as mutually exclusive.  A &lt;native_callable&gt; function
+	/// is created as a native_callable function (C++ calling Verse) even if it is also &lt;native&gt;.  Otherwise a
+	/// &lt;native&gt; function is created as a verse_callable function (Verse calling the native implementation).</remarks>
+	public UhtFunction? CreateFunction(UhtClass classObj, string? suffix = null)
+	{
+		bool isNativeCallable = this.IsNativeCallable;
+		UhtSession session = classObj.Session;
+		UhtVerseFunction baseFunction = BaseOverriddenFunction;
+		UhtVerseEffects effects = baseFunction.Effects;
+		bool isSuspends = effects.HasAnyFlags(UhtVerseEffects.Suspends);
+		bool isDecides = effects.HasAnyFlags(UhtVerseEffects.Decides);
+		bool isNoRollback = effects.ToEffectSet(UhtVerseEffectSet.FunctionDefault)?.HasAnyFlags(UhtVerseEffectSet.NoRollback) ?? false;
+
+		UhtFunction function = new(classObj.HeaderFile, session.GlobalNamespace, classObj, LineNumber)
+		{
+			SourceName = $"{baseFunction.CppFunctionName}{suffix}",
+			FunctionType = UhtFunctionType.Function,
+			FunctionFlags = EFunctionFlags.Native | EFunctionFlags.Public | EFunctionFlags.Static | EFunctionFlags.Final,
+		};
+		function.VerseName = baseFunction.OpName;
+		function.FieldExportFlags |= UhtFieldExportFlags.VerseField;
+		function.FunctionExportFlags |= UhtFunctionExportFlags.CppStatic | UhtFunctionExportFlags.Final | UhtFunctionExportFlags.AutoFinal |
+			(isNativeCallable ? UhtFunctionExportFlags.VerseNativeCallable : UhtFunctionExportFlags.VerseCallable);
+		if (isDecides)
+		{
+			function.FunctionExportFlags |= UhtFunctionExportFlags.VerseDecides;
+		}
+		if (isNoRollback)
+		{
+			function.FunctionExportFlags |= UhtFunctionExportFlags.VerseNoRollback;
+		}
+		if (isSuspends)
+		{
+			function.FunctionExportFlags |= UhtFunctionExportFlags.VerseSuspends;
+		}
+		if (!isNativeCallable)
+		{
+			// Like UFUNCTION(Verse = (rtfm_always_open, no_effect, read_only))
+			(bool isAlwaysOpen, bool isNoEffect, bool isReadOnly) = GetVerseCallableEffectSpecifiers(baseFunction);
+			if (isAlwaysOpen)
+			{
+				function.FunctionExportFlags |= UhtFunctionExportFlags.VerseRTFMAlwaysOpen;
+			}
+			if (isNoEffect)
+			{
+				function.FunctionExportFlags |= UhtFunctionExportFlags.VerseNoEffect;
+			}
+			if (isReadOnly)
+			{
+				function.FunctionExportFlags |= UhtFunctionExportFlags.VerseReadOnly;
+			}
+		}
+		if (baseFunction.IsExtensionMethod)
+		{
+			function.FunctionExportFlags |= UhtFunctionExportFlags.VerseExtensionMethod;
+		}
+		else if (baseFunction.IsOperator)
+		{
+			function.FunctionExportFlags |= UhtFunctionExportFlags.VerseOperator;
+		}
+
+		// Like UhtFunctionParser.SetFunctionNames for a function that isn't an event, delegate, or network function
+		function.UnMarshalAndCallName = $"exec{function.SourceName}";
+		function.CppImplName = baseFunction.CppFunctionName;
+
+		// Parameters
+		IReadOnlyList<UhtVerseParameter> cppParameters = CppParameters;
+		IReadOnlyList<UhtVerseParameter> declaredParameters = baseFunction.CppParameters;
+		for (int index = 0; index < cppParameters.Count; index++)
+		{
+			UhtVerseParameter? declaredParameter = index < declaredParameters.Count ? declaredParameters[index] : null;
+			UhtProperty? property = cppParameters[index].Property?.CreateFunctionProperty(function, declaredParameter?.Name ?? $"Param{index}", UhtPropertyCategory.RegularParameter);
+			if (property == null)
+			{
+				return null;
+			}
+
+			// Like UPARAM(Verse = (named, hasdefault))
+			if (declaredParameter != null && declaredParameter.IsNamed)
+			{
+				property.PropertyExportFlags |= UhtPropertyExportFlags.VerseNamed;
+			}
+			if (declaredParameter != null && declaredParameter.DefaultValue != null)
+			{
+				property.PropertyExportFlags |= UhtPropertyExportFlags.VerseDefaultValue;
+			}
+			function.AddChild(property);
+		}
+
+		// The result of failable functions is an option and the value of a void result is EVerseTrue
+		UhtVerseProperty? result = ReturnProperty;
+		if (isDecides)
+		{
+			result = new UhtVerseOptionalProperty(this, result ?? new UhtVerseBuiltInEnumProperty(this, true));
+		}
+
+		UhtProperty? returnProperty = null;
+		if (isSuspends)
+		{
+			// The return value of a coroutine is its result (void coroutines don't have one).  A verse_callable coroutine takes
+			// the result as a TVerseCall<R> argument, which the header parser converts into the return value.  The code generated
+			// for native_callable coroutines adds the TVerseTask<R> and TVerseCall<R> wrappers itself, so the result isn't wrapped.
+			if (result != null)
+			{
+				returnProperty = result.CreateFunctionProperty(function, "ReturnValue", UhtPropertyCategory.Return, isNativeCallable ? null : "TVerseCall");
+				if (returnProperty == null)
+				{
+					return null;
+				}
+				if (!isNativeCallable)
+				{
+					returnProperty.PropertyExportFlags |= UhtPropertyExportFlags.TVerseCall;
+				}
+			}
+		}
+		else if (result != null && ReturnProperty != null && ReturnProperty.IsIncompleteType)
+		{
+			// Incomplete results are returned in the trailing Result argument and the function returns EVerseNativeCallResult
+			UhtProperty? resultProperty = result.CreateFunctionProperty(function, "Result", UhtPropertyCategory.RegularParameter, isReference: true);
+			returnProperty = CreateNativeCallResultProperty(function);
+			if (resultProperty == null || returnProperty == null)
+			{
+				return null;
+			}
+			function.AddChild(resultProperty);
+		}
+		else if (result != null)
+		{
+			returnProperty = result.CreateFunctionProperty(function, "ReturnValue", UhtPropertyCategory.Return);
+			if (returnProperty == null)
+			{
+				return null;
+			}
+		}
+
+		// Like the header parser, the return value is the last property
+		if (returnProperty != null)
+		{
+			function.AddChild(returnProperty);
+		}
+		return function;
+	}
+
+	/// <summary>
+	/// Return the effect related specifiers VNI adds to the UFUNCTION of verse_callable functions (see
+	/// FNativeInterfaceWriter::WriteFunctionUhtDecl).  Like FDefinitionInfoCache::GetInfo, the effects come from the
+	/// signature of the base overridden function while the attributes come from this function.
+	/// </summary>
+	/// <param name="baseFunction">Base overridden function</param>
+	/// <returns>
+	/// <list type="bullet">
+	/// <item><description>IsAlwaysOpen: The function has the @rtfm_always_open attribute (rtfm_always_open)</description></item>
+	/// <item><description>IsNoEffect: The function has no effects or the @vm_no_effect_token attribute (no_effect)</description></item>
+	/// <item><description>IsReadOnly: The effects don't include writes (read_only)</description></item>
+	/// </list>
+	/// </returns>
+	private (bool IsAlwaysOpen, bool IsNoEffect, bool IsReadOnly) GetVerseCallableEffectSpecifiers(UhtVerseFunction baseFunction)
+	{
+		bool isAlwaysOpen = HasAttribute(UhtVerseAttributeNames.RtfmAlwaysOpen);
+
+		// An invalid effect set has already been reported, so assume the defaults
+		UhtVerseEffectSet effectSet = baseFunction.Effects.ToEffectSet(UhtVerseEffectSet.FunctionDefault) ?? UhtVerseEffectSet.FunctionDefault;
+		bool isEffectful = effectSet != UhtVerseEffectSet.None && !HasAttribute(UhtVerseAttributeNames.VmNoEffectToken);
+		bool isReadOnly = !effectSet.HasAnyFlags(UhtVerseEffectSet.Writes);
+		return (isAlwaysOpen, !isEffectful, isReadOnly);
+	}
+
+	/// <summary>
+	/// Create the EVerseNativeCallResult return value of a function (or function type) returning an incomplete type
+	/// </summary>
+	/// <param name="outer">Function or function property that will contain the property</param>
+	/// <returns>The return value or null if the EVerseNativeCallResult enumeration wasn't found</returns>
+	internal static UhtProperty? CreateNativeCallResultProperty(UhtType outer)
+	{
+		UhtEnum? callResultEnum = outer.Session.EVerseNativeCallResult;
+		if (callResultEnum == null)
+		{
+			return null;
+		}
+
+		UhtPropertySettings settings = new();
+		settings.Reset(outer, outer.LineNumber, UhtPropertyCategory.Return, EPropertyFlags.None);
+		settings.SourceName = "ReturnValue";
+		settings.EngineName = "ReturnValue";
+		settings.TypeTokens = UhtVerseProperty.GatherTypeTokens(outer, "EVerseNativeCallResult");
+		settings.PropertyFlags |= EPropertyFlags.Parm | EPropertyFlags.OutParm | EPropertyFlags.ReturnParm;
+		return new UhtEnumProperty(settings, callResultEnum);
+	}
+	#endregion	#endregion
+
 	/// <inheritdoc/>
 	protected override UhtVerseFindAliasResult FindAliasInternal(string name, int nameIndex)
 	{
@@ -263,7 +472,9 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 		bool isNoRollback = effects.ToEffectSet(UhtVerseEffectSet.FunctionDefault)?.HasAnyFlags(UhtVerseEffectSet.NoRollback) ?? false;
 		bool isInterface = Outer is UhtVerseClass { ClassKind: UhtVerseClassKind.Interface };
 		bool isMember = Outer is UhtVerseClass;
-		bool isNativeCallable = TypeFlags.HasAnyFlags(UhtVerseTypeFlags.NativeCallable);
+
+		// The native and native_callable flags are mutually exclusive, and native_callable takes precedence
+		bool isNativeCallable = this.IsNativeCallable;
 
 		// The result of failable functions is an option.  The value of a void result is EVerseTrue (?void is TOptional<EVerseTrue>).
 		bool isDecides = effects.HasAnyFlags(UhtVerseEffects.Decides);
@@ -294,6 +505,22 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 		if (isNoRollback)
 		{
 			builder.Append(", no_rollback");
+		}
+		if (!isNativeCallable)
+		{
+			(bool isAlwaysOpen, bool isNoEffect, bool isReadOnly) = GetVerseCallableEffectSpecifiers(baseFunction);
+			if (isAlwaysOpen)
+			{
+				builder.Append(", rtfm_always_open");
+			}
+			if (isNoEffect)
+			{
+				builder.Append(", no_effect");
+			}
+			if (isReadOnly)
+			{
+				builder.Append(", read_only");
+			}
 		}
 		if (needImplName)
 		{
@@ -486,6 +713,13 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 			}
 			functionReturn = functionParameters[^1];
 			functionParameters = functionParameters[..^1];
+
+			// The result must be writable by the function
+			if (functionReturn.RefQualifier != UhtPropertyRefQualifier.NonConstRef)
+			{
+				mismatchReason = $"the C++ function returns EVerseNativeCallResult but the result argument ('{functionReturn.SourceName}') isn't passed by non-const reference";
+				return false;
+			}
 		}
 
 		// Parameters, where tuple patterns are flattened into their elements

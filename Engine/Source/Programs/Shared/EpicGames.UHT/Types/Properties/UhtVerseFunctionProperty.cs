@@ -10,6 +10,7 @@ using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Utils;
+using EpicGames.UHT.Verse.Types;
 
 namespace EpicGames.UHT.Types
 {
@@ -86,12 +87,34 @@ namespace EpicGames.UHT.Types
 		public override bool ChildPropertiesShareTokens => false;
 
 		/// <summary>
+		/// True if the signature is of a failable (&lt;decides&gt;) function, i.e. TVerseFunction&lt;R(FDecidesContext, ...)&gt;.
+		/// FDecidesContext isn't a property of the signature.
+		/// </summary>
+		[UhtElement]
+		public bool IsDecides { get; internal set; } = false;
+
+		/// <summary>
 		/// Construct a new property
 		/// </summary>
 		/// <param name="propertySettings">Property settings</param>
 		public UhtVerseFunctionProperty(UhtPropertySettings propertySettings) : base(propertySettings)
 		{
 			PropertyCaps |= UhtPropertyCaps.SupportsVerse;
+		}
+
+		/// <summary>
+		/// Add a parameter or the return value to the signature.  Like UhtFunctionParser.ParseFunctionSignature, the
+		/// parameters must be added in order followed by the return value.  The property's outer must be this property.
+		/// </summary>
+		/// <param name="property">Parameter or return value property</param>
+		/// <exception cref="UhtIceException">Thrown if the signature delegate has already been created</exception>
+		internal void AddSignatureProperty(UhtProperty property)
+		{
+			if (_delegate != null)
+			{
+				throw new UhtIceException("Attempt to add a signature property after the delegate has been created");
+			}
+			_properties.Add(property);
 		}
 
 		/// <inheritdoc/>
@@ -117,6 +140,12 @@ namespace EpicGames.UHT.Types
 				}
 				builder.Append('(');
 				bool first = true;
+				if (IsDecides)
+				{
+					// Failable signatures must not share the delegate of the signature without FDecidesContext
+					builder.Append("FDecidesContext");
+					first = false;
+				}
 				foreach (UhtType property in ParameterProperties.Span)
 				{
 					UhtProperty? arg = property as UhtProperty;
@@ -171,6 +200,34 @@ namespace EpicGames.UHT.Types
 		{
 			switch (textType)
 			{
+				case UhtPropertyTextType.VerseMangledType when IsDecides:
+					{
+						// Like the compiler (CFunctionType::AsCodeRecursive and BuildParameterBlockCode), function types with
+						// effects other than the default are printed as type{_(:P1,:P2)<effects>:R}
+						builder.Append("type{_(");
+						ReadOnlySpan<UhtType> parameterSpan = ParameterProperties.Span;
+						for (int index = 0; index < parameterSpan.Length; index++)
+						{
+							if (index != 0)
+							{
+								builder.Append(',');
+							}
+							builder.Append(':').AppendPropertyText((UhtProperty)parameterSpan[index], textType, false);
+						}
+						builder.Append(')').AppendFunctionEffectSpecifiers(UhtVerseEffects.Decides).Append(':');
+						UhtProperty? returnProperty = ReturnProperty;
+						if (returnProperty != null)
+						{
+							builder.AppendPropertyText(returnProperty, textType, false);
+						}
+						else
+						{
+							builder.Append("void");
+						}
+						builder.Append('}');
+					}
+					break;
+
 				case UhtPropertyTextType.VerseMangledType:
 					{
 						builder.Append("tuple(");
@@ -210,11 +267,15 @@ namespace EpicGames.UHT.Types
 							builder.Append("void");
 						}
 						builder.Append('(');
+						if (IsDecides)
+						{
+							builder.Append("FDecidesContext");
+						}
 
 						ReadOnlySpan<UhtType> parameterSpan = ParameterProperties.Span;
 						for (int index = 0; index < parameterSpan.Length; index++)
 						{
-							if (index != 0)
+							if (index != 0 || IsDecides)
 							{
 								builder.Append(',');
 							}
@@ -311,6 +372,11 @@ namespace EpicGames.UHT.Types
 				return false;
 			}
 
+			if (IsDecides != otherFunction.IsDecides)
+			{
+				return false;
+			}
+
 			IReadOnlyList<UhtProperty> lhs = Properties;
 			IReadOnlyList<UhtProperty> rhs = otherFunction.Properties;
 			if (lhs.Count != rhs.Count)
@@ -352,7 +418,7 @@ namespace EpicGames.UHT.Types
 
 			// If this property appears in a function, then args.RootOuter will be function.
 			UhtVerseFunctionProperty property = new(args.PropertySettings);
-			UhtFunctionParser.ParseFunctionSignature(property, property._properties, UhtAccessSpecifier.Private, GetPropertyParseOptions(), args.TokenReader);
+			property.IsDecides = UhtFunctionParser.ParseFunctionSignature(property, property._properties, UhtAccessSpecifier.Private, GetPropertyParseOptions(), args.TokenReader, true);
 			property.LineNumber = args.TokenReader.GetLineNumber();
 			args.TokenReader.Require('>');
 			return property;

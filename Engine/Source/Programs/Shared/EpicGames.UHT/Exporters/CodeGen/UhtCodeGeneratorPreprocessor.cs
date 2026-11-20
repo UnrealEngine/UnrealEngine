@@ -265,9 +265,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return MakeInternal(builder, GetMacroLineNumber(type), suffix, defineScope, includeSuffix, true);
 		}
 
+		public static string MakeMacroName(string fileID, int lineNumber, UhtSuffix suffix, UhtDefineScope defineScope = UhtDefineScope.None, bool includeSuffix = false)
+			=> $"{fileID}_{lineNumber}_{suffix.Name}{GetScopeSuffix(includeSuffix ? defineScope : UhtDefineScope.None)}";
+
 		private UhtPreprocessorDefine MakeInternal(StringBuilder builder, int lineNumber, UhtSuffix suffix, UhtDefineScope defineScope, bool includeSuffix, bool add)
 		{
-			string macroName = $"{FileID}_{lineNumber}_{suffix.Name}{GetScopeSuffix(includeSuffix ? defineScope : UhtDefineScope.None)}";
+			string macroName = MakeMacroName(FileID, lineNumber, suffix, defineScope, includeSuffix);
 			if (add && suffix.Disposition != UhtSuffixDisposition.None)
 			{
 				ref List<UhtSuffix>? list = ref CollectionsMarshal.GetValueRefOrAddDefault(_dictionary, lineNumber, out bool _);

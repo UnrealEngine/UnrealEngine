@@ -725,14 +725,6 @@ namespace EpicGames.UHT.Types
 			VerseRootModule?.PopulateSymbolTable(verseSymbolTable);
 		}
 
-		/// <summary>
-		/// Associate all modules with their UE classes
-		/// </summary>
-		public void BindToUETypes()
-		{
-			VerseRootModule?.BindToUEType();
-		}
-
 		#region IUhtMessageSite implementation
 
 		/// <inheritdoc/>

@@ -29,6 +29,16 @@ public static class UhtVerseAttributeNames
 	/// Name of the attribute marking a class as replicatable
 	/// </summary>
 	public const string Replicatable = "replicatable";
+
+	/// <summary>
+	/// Name of the attribute marking a function as always running in the open (outside of the AutoRTFM transaction)
+	/// </summary>
+	public const string RtfmAlwaysOpen = "rtfm_always_open";
+
+	/// <summary>
+	/// Name of the attribute marking a function as not requiring an effect token
+	/// </summary>
+	public const string VmNoEffectToken = "vm_no_effect_token";
 }
 
 /// <summary>

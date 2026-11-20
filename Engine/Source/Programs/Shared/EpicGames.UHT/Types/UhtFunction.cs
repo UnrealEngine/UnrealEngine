@@ -995,9 +995,23 @@ namespace EpicGames.UHT.Types
 					// Verse validations
 					if (IsVerseField)
 					{
+						// Functions with an incomplete result return EVerseNativeCallResult and take the result as the last argument,
+						// which must be passed by non-const reference so the function can write the result
+						bool isIncompleteResult = Session.IsIncompleteReturn(ReturnProperty) && !FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends);
+						UhtProperty? resultProperty = ReturnProperty;
+						if (isIncompleteResult)
+						{
+							ReadOnlySpan<UhtProperty> parameterProperties = ParameterProperties.Span;
+							resultProperty = parameterProperties.IsEmpty ? null : parameterProperties[^1];
+							if (resultProperty == null || resultProperty.RefQualifier != UhtPropertyRefQualifier.NonConstRef)
+							{
+								this.LogError($"Verse function '{SourceName}' returns 'EVerseNativeCallResult' and must take the result as a last argument passed by non-const reference");
+							}
+						}
+
 						if (FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseDecides))
 						{
-							UhtProperty? returnProperty = ReturnProperty;
+							UhtProperty? returnProperty = resultProperty;
 							if (returnProperty == null || returnProperty is not UhtOptionalProperty)
 							{
 								this.LogError($"Verse function '{SourceName}' marked as 'decides' must have a 'TOptional<...>' return value");
