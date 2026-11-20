@@ -136,6 +136,9 @@ F3DTransformTrackEditor::~F3DTransformTrackEditor()
 		GEditor->UnregisterForUndo(this);
 	}
 
+	// Removes the raw constraint bindings left on this editor's sections.
+	ClearOutConstraintDelegates();
+
 	if (TSharedPtr<ISequencer> SequencerPtr = FMovieSceneTrackEditor::GetSequencer())
 	{
 		ISequencerObjectChangeListener& ObjectChangeListener = SequencerPtr->GetObjectChangeListener();
@@ -164,6 +167,7 @@ void F3DTransformTrackEditor::OnInitialize()
 	if (UMovieScene* MovieScene = OwnerSequence ? OwnerSequence->GetMovieScene() : nullptr)
 	{
 		OnMovieSceneChannelChangedHandle = MovieScene->OnChannelChangedWithTime().AddRaw(this, &F3DTransformTrackEditor::OnChannelChanged);
+		ChannelChangedMovieScene = MovieScene;
 	}
 }
 
@@ -182,9 +186,6 @@ void F3DTransformTrackEditor::OnChannelChanged(const TArray<FFrameNumber>& Frame
 	}
 }
 
-//for 5.2 we will move this over to the header
-static TSet<TWeakObjectPtr<UMovieScene3DTransformSection>> SectionsToClear;
-
 void F3DTransformTrackEditor::OnRelease()
 {
 	ClearOutConstraintDelegates();
@@ -199,16 +200,14 @@ void F3DTransformTrackEditor::OnRelease()
 			Sequencer->OnChannelChangedWithTime().Remove(OnChannelChangedHandle);
 			OnChannelChangedHandle.Reset();
 		}
-		if (OnMovieSceneChannelChangedHandle.IsValid())
-		{
-			UMovieSceneSequence* OwnerSequence = Sequencer->GetFocusedMovieSceneSequence();
-			if (UMovieScene* MovieScene = OwnerSequence ? OwnerSequence->GetMovieScene() : nullptr)
-			{
-				MovieScene->OnChannelChangedWithTime().Remove(OnMovieSceneChannelChangedHandle);
-			}
-			OnMovieSceneChannelChangedHandle.Reset();
-		}
 	}
+	// Unbinds from the movie scene OnInitialize bound.
+	if (UMovieScene* MovieScene = ChannelChangedMovieScene.Get(true))
+	{
+		MovieScene->OnChannelChangedWithTime().Remove(OnMovieSceneChannelChangedHandle);
+	}
+	OnMovieSceneChannelChangedHandle.Reset();
+	ChannelChangedMovieScene.Reset();
 	FCoreUObjectDelegates::OnPreObjectPropertyChanged.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 
@@ -316,14 +315,16 @@ TSharedRef<ISequencerSection> F3DTransformTrackEditor::MakeSectionInterface(UMov
 	{
 		if (!Section->ConstraintChannelAdded().IsBoundToObject(this))
 		{
-			Section->ConstraintChannelAdded().AddRaw(this, &F3DTransformTrackEditor::HandleOnConstraintAdded);
+			Section->ConstraintChannelAdded().AddSP(this, &F3DTransformTrackEditor::HandleOnConstraintAdded);
 		}
-	}
-	//if there are channels already we need to act like they were added
-	TArray<FConstraintAndActiveChannel>& Channels = Section->GetConstraintsChannels();
-	for (FConstraintAndActiveChannel& Channel : Channels)
-	{
-		HandleOnConstraintAdded(Section, &Channel.ActiveChannel);
+		SectionsToClear.Add(Section);
+
+		//if there are channels already we need to act like they were added
+		TArray<FConstraintAndActiveChannel>& Channels = Section->GetConstraintsChannels();
+		for (FConstraintAndActiveChannel& Channel : Channels)
+		{
+			HandleOnConstraintAdded(Section, &Channel.ActiveChannel);
+		}
 	}
 	return MakeShared<FTransformSection>(SectionObject, GetSequencer());
 }
