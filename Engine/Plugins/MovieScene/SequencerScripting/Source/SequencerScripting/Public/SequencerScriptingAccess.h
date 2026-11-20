@@ -21,8 +21,9 @@ namespace UE::SequencerScripting
 
 	/**
 	 * Checks the editor policy of the first asset in Object's outer chain: its path must be allowed and visible
-	 * and, when bRequireWritable is set, writable. Objects in the transient package always pass; an object with no
-	 * asset in its outer chain is judged by its own package path.
+	 * and, when bRequireWritable is set, writable. Objects in the transient package always pass, and so does reading a
+	 * native type (a class, struct or enum in a /Script package); an object with no asset in its outer chain is judged
+	 * by its own package path.
 	 * The decision is cached per asset and access mode until the frame advances or an asset permission list changes,
 	 * and is re-evaluated when the asset is renamed, moved or its package flags change. Changing the state a registered
 	 * object-path delegate reads does not invalidate it; call InvalidateAssetAccessCache after such a change.
