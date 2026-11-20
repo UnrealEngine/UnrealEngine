@@ -123,17 +123,17 @@ FModifierGrouping::FModifierGrouping(const MeshPartition::FCompiledSectionBuildV
 
 MeshPartition::FModifierGroup FCachedDescriptors::BuildModifierGroupForBaseModifierPaths(TConstArrayView<FSoftObjectPath> BaseModifierPaths) const
 {
-	// convert BaseModifierPaths into Descriptors
+	// convert BaseModifierPaths into Descriptors, in AllModifiersGroup's modifier order
+	// NOTE that the base modifier paths passed in have to correspond to serialized paths (they cannot be temporary PIE paths)
 	TArray<MeshPartition::FModifierDesc> BaseSet;
+	for (const MeshPartition::FModifierDesc& Desc : AllModifiersGroup.AllModifierDescs())
 	{
-		for (FSoftObjectPath Path : BaseModifierPaths)
+		if (BaseModifierPaths.Contains(Desc.ModifierPath))
 		{
-			// NOTE that the base modifier paths passed in have to correspond to serialized paths (they cannot be temporary PIE paths)
-			const MeshPartition::FModifierDesc* Desc = AllModifiersGroup.AllModifierDescs().FindByPredicate([&Path](const MeshPartition::FModifierDesc& Desc) { return Desc.ModifierPath == Path; });
-			check(Desc);
-			BaseSet.Add(*Desc);
+			BaseSet.Add(Desc);
 		}
 	}
+	check(BaseSet.Num() == BaseModifierPaths.Num());
 
 	return BuildModifierGroupForBase(BaseSet, AllModifiersGroup.ModifierDescs());
 }

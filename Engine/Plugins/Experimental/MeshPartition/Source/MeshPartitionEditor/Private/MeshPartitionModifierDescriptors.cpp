@@ -1129,6 +1129,12 @@ TArray<MeshPartition::FModifierGroup> BuildModifierGroups(TConstArrayView<MeshPa
 	}
 	Private::MergeContiguousModifierGroups(ContiguousModifierDescriptors, ModifierDescriptors, Results);
 
+	// Give each group one base order, however its modifiers were gathered
+	for (MeshPartition::FModifierGroup& Group : Results)
+	{
+		Group.Sort(InSettings.TypePriorities);
+	}
+
 	return Results;
 }
 } // namespace UE::MeshPartition

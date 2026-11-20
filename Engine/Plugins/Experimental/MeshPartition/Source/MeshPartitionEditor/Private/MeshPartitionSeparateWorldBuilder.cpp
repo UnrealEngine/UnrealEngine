@@ -637,10 +637,6 @@ bool FSeparateWorldBuilder::PrepareCompiledSectionBuild(MeshPartition::ACompiled
 		{
 			PIEPathFixer.FixInPlace(ModifierPath);
 		}
-
-		// Re-sort after PIE-fixing: FixInPlace changes path strings, which can break the
-		// lexicographic order that HashBaseModifierPaths requires for deterministic hashing.
-		BuildInfo.BaseModifierPaths.Sort([](const FSoftObjectPath& A, const FSoftObjectPath& B) { return A.GetAssetPath().Compare(B.GetAssetPath()) < 0; });
 	}
 
 	MeshPartition::FModifierDescriptorCache* DescriptorCache = UMeshPartitionEditorSubsystem::GetDescriptorCache();
