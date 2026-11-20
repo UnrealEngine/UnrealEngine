@@ -7,12 +7,9 @@
 #include "Engine/GameInstance.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/IConsoleManager.h"
-#include "HAL/PlatformTime.h"
-#include "HttpModule.h"
-#include "Interfaces/IHttpRequest.h"
-#include "Interfaces/IHttpResponse.h"
 #include "Math/NumericLimits.h"
-#include "Misc/ConfigCacheIni.h"
+#include "Methods/BaseBandwidthMeasurementMethod.h"
+#include "Methods/HTTPMeasurementMethod.h"
 #include "Templates/UniquePtr.h"
 
 DEFINE_LOG_CATEGORY(LogDownlinkBandwidthMeasurementTool);
@@ -33,34 +30,6 @@ namespace BWMT
 		TEXT("net.BWMT.HistoryCount"),
 		GMaxThroughputHistory,
 		TEXT("Value used to denote the maximum number of previous measurements the tool can average against."),
-		ECVF_Default);
-
-	static int32 GMaxNumHttpRequests = 5;
-	static FAutoConsoleVariableRef CVarBWMTMaxNumHttpRequests(
-		TEXT("net.BWMT.RequestCount"),
-		GMaxNumHttpRequests,
-		TEXT("The number of network requests to send out to flood the network for measurement."),
-		ECVF_Default);
-
-	static float GMaxTimeInSecondsToMeasure = 5.0f;
-	static FAutoConsoleVariableRef CVarBWMTMaxTimeInSecondsToMeasure(
-		TEXT("net.BWMT.MeasurementTime"),
-		GMaxTimeInSecondsToMeasure,
-		TEXT("The time in seconds that we want to allow the measurement tool to collect data from the download requests."),
-		ECVF_Default);
-
-	static float GWarmupPeriodTimeInSeconds = 0.0f; 
-	static FAutoConsoleVariableRef CVarBWMTWarmupPeriodTimeInSeconds(
-		TEXT("net.BWMT.WarmupPeriod"),
-		GWarmupPeriodTimeInSeconds,
-		TEXT("The time in seconds we want to not capture download data to let the CDN warmup and provide a more accurate measurement."),
-		ECVF_Default);
-
-	static FString GMeasurementURL = TEXT("");
-	static FAutoConsoleVariableRef CVarBWMTMeasurementURL(
-		TEXT("net.BWMT.MeasurementURL"),
-		GMeasurementURL,
-		TEXT("The CDN URL to download from when measuring bandwidth."),
 		ECVF_Default);
 
 	static bool GAllowMeasurementInPIE = false;
@@ -111,9 +80,9 @@ void UDownlinkBandwidthMeasurementToolSubsystem::Deinitialize()
 {
 	//No call to Super needed
 
-	if (IsBandwidthBeingMeasured())
+	if (ActiveMethod)
 	{
-		StopMeasuring();
+		ActiveMethod->Cancel();
 	}
 
 	OnBandwidthMeasurementComplete.Clear();
@@ -121,7 +90,31 @@ void UDownlinkBandwidthMeasurementToolSubsystem::Deinitialize()
 	BWMT::CVarBWMTEnableMeasurementTool->OnChangedDelegate().Remove(EnableChangedDelegate);
 	EnableChangedDelegate.Reset();
 
+	HttpMethod.Reset();
+	ActiveMethod = nullptr;
+
 	IModularFeatures::Get().UnregisterModularFeature(IBandwidthMeasurementToolFeature::GetModuleFeatureName(), this);
+}
+
+bool UDownlinkBandwidthMeasurementToolSubsystem::IsBandwidthBeingMeasured() const
+{
+	if (ActiveMethod)
+	{
+		return ActiveMethod->IsRunning();
+	}
+
+	return false;
+}
+
+float UDownlinkBandwidthMeasurementToolSubsystem::GetTimeNeededForMeasurement() const
+{
+	if (ActiveMethod)
+	{
+		return ActiveMethod->GetTimeNeeded();
+	}
+
+	// prevents invalid data for system checks that occur prior to ActiveMethod initialization
+	return FHttpMeasurementMethod::GetConfiguredMeasurementTime();
 }
 
 bool UDownlinkBandwidthMeasurementToolSubsystem::IsConfigured()
@@ -173,9 +166,15 @@ void UDownlinkBandwidthMeasurementToolSubsystem::PerformInitialConfiguration()
 		}),
 		ECVF_Cheat);
 
-	FString MeasurementUrl;
-	GConfig->GetString(TEXT("BandwidthMeasurementTool"), TEXT("MeasurementUrl"), MeasurementUrl, GEngineIni);
-	BWMT::CVarBWMTMeasurementURL->Set(*MeasurementUrl, ECVF_SetByCode);
+	// Static load for configuration will handle any possible construction needs for data
+	FHttpMeasurementMethod::LoadConfiguration();
+	if (!HttpMethod.IsValid())
+	{
+		HttpMethod = MakeShared<FHttpMeasurementMethod>(TelemetryData);
+
+		// Hard setting here will be changed to a selection type later when we have other measurement options
+		ActiveMethod = HttpMethod.Get();
+	}
 
 	if (!EnableChangedDelegate.IsValid())
 	{
@@ -198,22 +197,12 @@ void UDownlinkBandwidthMeasurementToolSubsystem::SetDownloadingAllowed(const boo
 	bIsDownloadingAllowed = bCanDownload;
 }
 
-bool UDownlinkBandwidthMeasurementToolSubsystem::IsBandwidthBeingMeasured() const
-{
-	return bIsMeasuring.load();
-}
-
 void UDownlinkBandwidthMeasurementToolSubsystem::RegisterForCompletedMeasurement(TFunction<void(uint64)>&& FunctionPtr)
 {
 	if (FunctionPtr.IsSet())
 	{
 		OnBandwidthMeasurementComplete.AddLambda(MoveTemp(FunctionPtr));
 	}
-}
-
-float UDownlinkBandwidthMeasurementToolSubsystem::GetTimeNeededForMeasurement() const
-{
-	return BWMT::GMaxTimeInSecondsToMeasure;
 }
 
 const FBandwidthSnapshotData& UDownlinkBandwidthMeasurementToolSubsystem::GetTelemetryData() const
@@ -252,200 +241,47 @@ void UDownlinkBandwidthMeasurementToolSubsystem::BeginMeasurement()
 		return;
 	}
 
-	CreateRequestTraffic();
-
-	// We only want this tick to finish when we meet our requirements for stopping
-	MeasurementTimer = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float InDeltaSeconds)->bool
+	if (!ActiveMethod)
 	{
-		bool bTimeToStop = bHasTheLastRequestFinishedEarly.load();
-		const double StartTime = MeasurementStartTimestamp.load();
-		if (!bTimeToStop && StartTime > 0.0)
-		{
-			const double ElapsedMeasurementTime = FPlatformTime::Seconds() - StartTime;
-			bTimeToStop = ElapsedMeasurementTime >= GetTimeNeededForMeasurement();
-		}
-	
-		if (bTimeToStop)
-		{
-			StopMeasuring();
-		}
-	
-		return !bTimeToStop;
-	}));
-
-	bIsMeasuring.store(MeasurementTimer.IsValid());
-
-	// This will create the delay time we want to allow the CDN to warm up
-	WarmupTimer = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float InDeltaSeconds)->bool
-																					 {
-																						 bReadyToMeasureAfterWarmupPeriod.store(true);
-																						 MeasurementStartTimestamp.store(FPlatformTime::Seconds());
-																						 return false;
-																					 }), BWMT::GWarmupPeriodTimeInSeconds);
-}
-
-uint64 UDownlinkBandwidthMeasurementToolSubsystem::SafeIncrementForUInt64(const uint64 Base, const uint64 Increase) const
-{
-	if (Base <= TNumericLimits<uint64>::Max() - Increase)
-	{
-		// adding is within or at numerical max
-		return Base + Increase;
+		UE_LOGF(LogDownlinkBandwidthMeasurementTool, Log, "Bandwidth Measurement attempted with no measurement method available. No Measurement will be performed.");
+		return;
 	}
-	else
+
+	if (!ActiveMethod->Start([this](const FBandwidthMeasurementResult& Result)
+		{
+			HandleMethodDone(Result);
+		}))
 	{
-		// adding the average would take us outside the max, so we are capping
-		return TNumericLimits<uint64>::Max();
+		UE_LOGF(LogDownlinkBandwidthMeasurementTool, Warning, "%ls measurement refused to start. No Measurement will be performed.",
+			*ActiveMethod->GetName().ToString());
 	}
 }
 
-void UDownlinkBandwidthMeasurementToolSubsystem::CreateRequestTraffic()
+void UDownlinkBandwidthMeasurementToolSubsystem::HandleMethodDone(const FBandwidthMeasurementResult& Result)
 {
-	TelemetryData.FinishRequestCount.store(0);
-	TelemetryData.CompleteRequestCount.store(0);
-	TelemetryData.PostWarmupCompleteRequestCount.store(0);
-
-	UE_LOGF(LogDownlinkBandwidthMeasurementTool, Log, "Bandwidth Measurement Triggered with %i requests sent to %ls", BWMT::GMaxNumHttpRequests, *BWMT::GMeasurementURL);
-
-	// Need to repeatedly send requests to fill line
-	int32 LastFailedRequest = 0;
-	constexpr int32 SpamPreventingRange = 0;
-	for (int32 RequestCount = 0; RequestCount < BWMT::GMaxNumHttpRequests; RequestCount++)
+	if (!Result.bValid)
 	{
-		TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = FHttpModule::Get().CreateRequest();
-		HttpRequest->SetVerb(TEXT("GET"));
-		HttpRequest->SetURL(BWMT::GMeasurementURL);
-		HttpRequest->SetTimeout(GetTimeNeededForMeasurement());
-		HttpRequest->SetResponseBodyReceiveStreamDelegateV2(FHttpRequestStreamDelegateV2::CreateLambda([this](void* Ptr, int64& Length)
-			{
-			   if (bReadyToMeasureAfterWarmupPeriod.load() && IsBandwidthBeingMeasured())
-			   {
-				   uint64 Old = TotalBytesReceived.load(std::memory_order_relaxed);
-				   while (!TotalBytesReceived.compare_exchange_weak(Old, SafeIncrementForUInt64(Old, Length), std::memory_order_relaxed, std::memory_order_relaxed))
-				   {
-					   // Old is refreshed by compare_exchange_weak on failure; retry.
-				   }
-
-				   UE_LOGF(LogDownlinkBandwidthMeasurementTool, Verbose, "Packet Data received! BytesReceived: %llu \t CurrentTotal: %llu", Length, TotalBytesReceived.load());
-			   }
-			}));
-
-		HttpRequest->OnProcessRequestComplete().BindLambda(
-			[WeakThis = TWeakObjectPtr<UDownlinkBandwidthMeasurementToolSubsystem>(this)](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bProcessedSuccessfully)
-			{
-				UDownlinkBandwidthMeasurementToolSubsystem* StrongThis = WeakThis.Get();
-				if (!StrongThis)
-				{
-					return;
-				}
-
-				if (StrongThis->IsBandwidthBeingMeasured())
-				{
-					StrongThis->TelemetryData.FinishRequestCount.fetch_add(1);
-
-					if (bProcessedSuccessfully)
-					{
-						StrongThis->TelemetryData.CompleteRequestCount.fetch_add(1);
-
-						if (StrongThis->bReadyToMeasureAfterWarmupPeriod.load())
-						{
-							StrongThis->TelemetryData.PostWarmupCompleteRequestCount.fetch_add(1);
-						}
-					}
-
-					if (StrongThis->TelemetryData.FinishRequestCount.load() >= static_cast<uint64>(StrongThis->ActiveRequests.Num()))
-					{
-						StrongThis->bHasTheLastRequestFinishedEarly.store(true);
-					}
-				}
-			});
-
-		if (HttpRequest->ProcessRequest())
-		{
-			ActiveRequests.Add(HttpRequest);
-		}
-		else
-		{
-			if (RequestCount >= LastFailedRequest + SpamPreventingRange)
-			{
-				// Log a failed processing attempt
-				UE_LOGF(LogDownlinkBandwidthMeasurementTool, Warning, "%ls - Request attempt %i Failed to process!",
-						UE_SOURCE_LOCATION, RequestCount);
-
-				LastFailedRequest = RequestCount;
-			}
-		}
-	}
-}
-
-void UDownlinkBandwidthMeasurementToolSubsystem::StopMeasuring()
-{
-	// We have had the data collection period and need to remove the timers to prevent unnecessary execution
-	FTSTicker::GetCoreTicker().RemoveTicker(MeasurementTimer);
-	MeasurementTimer.Reset();
-	FTSTicker::GetCoreTicker().RemoveTicker(WarmupTimer);
-	WarmupTimer.Reset();
-
-	for (TSharedRef<IHttpRequest, ESPMode::ThreadSafe>& HttpRequest : ActiveRequests)
-	{
-		// Cancelled requests still complete on a later HTTP manager tick, which must not count toward the next measurement.
-		HttpRequest->OnProcessRequestComplete().Unbind();
-
-		if (HttpRequest->GetStatus() == EHttpRequestStatus::Processing)
-		{
-			HttpRequest->CancelRequest();
-		}
+		UE_LOGF(LogDownlinkBandwidthMeasurementTool, Log, "Discarded %ls measurement (%ls) after %.2f s.",
+			*Result.MethodName.ToString(), *Result.TerminationReason, Result.DurationSeconds);
+		return;
 	}
 
-	CalculateAverageBandwidth();
+	TelemetryData.RecentReportedBytesReceived.store(Result.BytesConsumed);
+	TelemetryData.RecentMeasurementTime.store(Result.DurationSeconds);
+	TelemetryData.RecentMeasurementInBps.store(Result.BytesPerSecond);
+
+	uint64 BytesPerSecond = Result.BytesPerSecond;
+	AugmentBandwidthMeasurement(BytesPerSecond);
+
+	ensureMsgf(!Result.MethodName.IsNone(), TEXT("Measurement method returned a result without a name"));
+	const uint64 AverageBps = RecordAndAverageHistory(Result.MethodName, BytesPerSecond);
+
+	CurrentBandwidthMeasurementInBps.store(AverageBps);
+
 	// Broadcast the measurement to any subscribers
 	OnBandwidthMeasurementComplete.Broadcast(CurrentBandwidthMeasurementInBps.load());
 	Log(false);
 	UE_LOGF(LogDownlinkBandwidthMeasurementTool, Log, "UDownlinkBandwidthMeasurementToolSubsystem has measured a bandwidth of %llu Bps.", CurrentBandwidthMeasurementInBps.load());
-
-	// Reset Values for next cycle
-	ActiveRequests.Empty();
-	MeasurementStartTimestamp.store(0.0);
-	bHasTheLastRequestFinishedEarly.store(false);
-	bReadyToMeasureAfterWarmupPeriod.store(false);
-	TotalBytesReceived.store(0);
-	bIsMeasuring.store(false);
-}
-
-void UDownlinkBandwidthMeasurementToolSubsystem::CalculateAverageBandwidth()
-{
-	// Calculate raw throughput for this measurement window
-	const double StartTime = MeasurementStartTimestamp.load();
-	double ActualMeasurementWindowInSeconds = (StartTime > 0.0)
-		? (FPlatformTime::Seconds() - StartTime)
-	: 0.0;
-	ActualMeasurementWindowInSeconds = FMath::Max(ActualMeasurementWindowInSeconds, UE_DOUBLE_SMALL_NUMBER);
-	uint64 RawThroughputBps = static_cast<uint64>(static_cast<double>(TotalBytesReceived.load()) / ActualMeasurementWindowInSeconds);
-
-	TelemetryData.RecentReportedBytesReceived.store(TotalBytesReceived.load());
-	TelemetryData.RecentMeasurementTime.store(ActualMeasurementWindowInSeconds);
-	TelemetryData.RecentMeasurementInBps.store(RawThroughputBps);
-
-	AugmentBandwidthMeasurement(RawThroughputBps);
-	RecordBandwidthHistory(RawThroughputBps);
-
-	// Get history for averaging
-	const uint64 Count = static_cast<uint64>(RequestMemoryThroughputHistory.Num());
-	uint64 AverageBps = 0;
-
-	{
-		UE::TScopeLock Lock(HistoryMutex);
-		for (uint64 Measurement : RequestMemoryThroughputHistory)
-		{
-			// Divide each entry before accumulating to prevent rollover on the sum
-			AverageBps = SafeIncrementForUInt64(AverageBps, Measurement / Count);
-		}
-		TelemetryData.RecentHistory = RequestMemoryThroughputHistory;
-	}
-
-	TelemetryData.RecentMeasurementCount.store(Count);
-	TelemetryData.RecentAverageInBps.store(AverageBps);
-
-	CurrentBandwidthMeasurementInBps.store(AverageBps);
 }
 
 void UDownlinkBandwidthMeasurementToolSubsystem::AugmentBandwidthMeasurement(uint64& MeasurementToAlterInBytes) const
@@ -454,33 +290,60 @@ void UDownlinkBandwidthMeasurementToolSubsystem::AugmentBandwidthMeasurement(uin
 	// like platform considerations, they will go here
 }
 
-void UDownlinkBandwidthMeasurementToolSubsystem::RecordBandwidthHistory(const uint64 CalculatedBytesPerSecond)
+uint64 UDownlinkBandwidthMeasurementToolSubsystem::RecordAndAverageHistory(const FName MethodName, const uint64 CalculatedBytesPerSecond)
 {
-	if (CalculatedBytesPerSecond == 0)
 	{
-		return;
+		UE::TScopeLock Lock(HistoryMutex);
+
+		FMeasurementSamples& History = HistoryByMethod.FindOrAdd(MethodName);
+
+		// Zero results are not recorded, as before
+		if (CalculatedBytesPerSecond != 0)
+		{
+			if (History.Samples.Num() >= BWMT::GMaxThroughputHistory)
+			{
+				// If we are at the limit we need to remove the oldest elements
+				const int32 ReductionAmount = FMath::Min(History.Samples.Num(), History.Samples.Num() - BWMT::GMaxThroughputHistory + 1);
+				History.Samples.RemoveAt(0, ReductionAmount);
+			}
+			History.Samples.Add(CalculatedBytesPerSecond);
+		}
+
+		TelemetryData.RecentHistory = History.Samples;
 	}
 
-	UE::TScopeLock Lock(HistoryMutex);
-
-	if (RequestMemoryThroughputHistory.Num() >= BWMT::GMaxThroughputHistory)
+	const uint64 Count = static_cast<uint64>(TelemetryData.RecentHistory.Num());
+	uint64 AverageBps = 0;
+	for (uint64 Measurement : TelemetryData.RecentHistory)
 	{
-		// If we are at the limit we need to remove the oldest element
-		RequestMemoryThroughputHistory.RemoveAt(0);
+		// Divide each entry before accumulating to prevent rollover on the sum
+		AverageBps = BandwidthHelpers::SafeIncrementForUInt64(AverageBps, Measurement / Count);
 	}
 
-	RequestMemoryThroughputHistory.Add(CalculatedBytesPerSecond);
+	TelemetryData.RecentMeasurementCount.store(Count);
+	TelemetryData.RecentAverageInBps.store(AverageBps);
+
+	return AverageBps;
 }
 
 void UDownlinkBandwidthMeasurementToolSubsystem::ClearHistory()
 {
 	UE::TScopeLock Lock(HistoryMutex);
-	RequestMemoryThroughputHistory.Empty(BWMT::GMaxThroughputHistory);
+
+	for (TPair<FName, FMeasurementSamples>& Pair : HistoryByMethod)
+	{
+		Pair.Value.Samples.Empty();
+	}
 }
 
 TOptional<IBandwidthMeasurementToolFeature::FMeasurementQualityStats> UDownlinkBandwidthMeasurementToolSubsystem::ComputeMeasurementQuality() const
 {
-	const TArray<uint64>& History = TelemetryData.RecentHistory;
+	TArray<uint64> History;
+	{
+		UE::TScopeLock Lock(HistoryMutex);
+		History = TelemetryData.RecentHistory;
+	}
+
 	if (History.Num() < 2)
 	{
 		return {};
@@ -551,7 +414,13 @@ void UDownlinkBandwidthMeasurementToolSubsystem::Log(bool bPrint)
 	PrintMsg = TEXT("UDownlinkBandwidthMeasurementToolSubsystem Historical Measurements:");
 	WriteLogEntry(PrintMsg, CategoryScale, CategoryColor, true);
 
-	for (const uint64& Measurement : TelemetryData.RecentHistory)
+	TArray<uint64> History;
+	{
+		UE::TScopeLock Lock(HistoryMutex);
+		History = TelemetryData.RecentHistory;
+	}
+
+	for (const uint64& Measurement : History)
 	{
 		PrintMsg = FString::Printf(TEXT("Previous Bps: %llu"), Measurement);
 		WriteLogEntry(PrintMsg, EntryScale, EntryColor);

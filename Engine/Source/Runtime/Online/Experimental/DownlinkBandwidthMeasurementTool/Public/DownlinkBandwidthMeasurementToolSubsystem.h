@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 #include "BandwidthMeasurementToolFeature.h"
-#include "Containers/Ticker.h"
-#include "Templates/UnrealTemplate.h"
-#include "Subsystems/GameInstanceSubsystem.h"
+#include "Containers/Map.h"
 #include "HAL/IConsoleManager.h"
+#include "Subsystems/GameInstanceSubsystem.h"
 #include "Templates/UniquePtr.h"
+#include "Templates/UnrealTemplate.h"
 
 #include "DownlinkBandwidthMeasurementToolSubsystem.generated.h"
 
@@ -13,7 +13,9 @@
 
 UE_API DECLARE_LOG_CATEGORY_EXTERN(LogDownlinkBandwidthMeasurementTool, Log, All);
 
-class IHttpRequest;
+class IBandwidthMeasurementMethod;
+class FHttpMeasurementMethod;
+struct FBandwidthMeasurementResult;
 
 /**
  * UDownlinkBandwidthMeasurementToolSubsystem
@@ -69,23 +71,14 @@ public:
 private:
 	// --- Internal Functions ---
 	
-	// Request Traffic from CDN
-	void CreateRequestTraffic();
-
-	// Tick-able Stop to call after time for measurement has passed
-	void StopMeasuring();
-
-	// Queue up bandwidth history
-	void RecordBandwidthHistory(const uint64 CalculatedBytesPerSecond);
-
-	// Calculate base average throughput
-	void CalculateAverageBandwidth();
+	// Queue up bandwidth history and return the average
+	uint64 RecordAndAverageHistory(const FName MethodName, const uint64 CalculatedBytesPerSecond);
 
 	// Apply any alterations to average throughput on case basis, maybe? Think platform needs
 	void AugmentBandwidthMeasurement(uint64& MeasurementToAlterInBytes) const;
 
-	// Helper function to manage uint64 rollover
-	uint64 SafeIncrementForUInt64(const uint64 Base, const uint64 Increase) const;
+	// Manages measuring tools response after bandwidth measurement method has completed
+	void HandleMethodDone(const FBandwidthMeasurementResult& Result);
 
 	// --- Internal Members ---
 
@@ -95,8 +88,13 @@ private:
 	// If the network type and settings allow downloads, we can perform a Measurement
 	std::atomic<bool> bIsDownloadingAllowed = false;
 
-	// Queue of fixed size for history average
-	TArray<uint64> RequestMemoryThroughputHistory;
+	struct FMeasurementSamples
+	{
+		TArray<uint64> Samples;
+	};
+
+	// Collection of bandwidth measurement samples per method
+	TMap<FName, FMeasurementSamples> HistoryByMethod;
 
 	// External reporting callback
 	UE::BandwidthMeasurement::FOnMeasurementComplete OnBandwidthMeasurementComplete;
@@ -104,29 +102,11 @@ private:
 	// Current average throughput
 	std::atomic<uint64> CurrentBandwidthMeasurementInBps = 0;
 
-	// The total number of bytes received via http requests this measurement
-	std::atomic<uint64> TotalBytesReceived = 0;
+	// Reference Pointer for HTTP method of measurement
+	TSharedPtr<FHttpMeasurementMethod, ESPMode::ThreadSafe> HttpMethod;
 
-	// Fixed array of TSharedRef<IHttpRequest> to track request states
-	TArray<TSharedRef<IHttpRequest, ESPMode::ThreadSafe>> ActiveRequests;
-
-	// Tick handle needed to track current measurements time passage
-	FTSTicker::FDelegateHandle MeasurementTimer;
-
-	// Used to tell if the final request finished before hitting the maximum run time
-	std::atomic<bool> bHasTheLastRequestFinishedEarly = false;
-
-	// Denotes whether the Measurement Timer is running
-	std::atomic<bool> bIsMeasuring = false;
-
-	// Tick handle to track time for the "warm up" period
-	FTSTicker::FDelegateHandle WarmupTimer;
-
-	// State Tracking used to allow for communication line warmup
-	std::atomic<bool> bReadyToMeasureAfterWarmupPeriod = false;
-
-	// Wall-clock timestamp (FPlatformTime::Seconds) when post-warmup measurement began
-	std::atomic<double> MeasurementStartTimestamp = 0.0;
+	// Current measurement method for bandwidth
+	IBandwidthMeasurementMethod* ActiveMethod = nullptr;
 
 	// Mutex to keep data consistent across multiple potential thread executions
 	mutable FTransactionallySafeCriticalSection HistoryMutex;
