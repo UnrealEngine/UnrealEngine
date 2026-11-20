@@ -2,6 +2,7 @@
 
 #include "ExtensionLibraries/MovieSceneSectionExtensions.h"
 #include "Containers/UnrealString.h"
+#include "Decorations/IMovieSceneSectionProviderDecoration.h"
 #include "Evaluation/MovieSceneSequenceTransform.h"
 #include "Evaluation/MovieSceneTimeTransform.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -26,6 +27,7 @@
 #include "Math/Range.h"
 #include "Misc/FrameNumber.h"
 #include "Misc/FrameRate.h"
+#include "Misc/QualifiedFrameTime.h"
 #include "MovieSceneTrack.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Channels/MovieSceneTimeWarpChannel.h"
@@ -597,6 +599,104 @@ void UMovieSceneSectionExtensions::SetEndFrameBounded(UMovieSceneSection* Sectio
 		Section->Modify();
 		Section->SectionRange.Value.SetUpperBound(NewBound);
 	}
+}
+
+/**
+ * Converts a display-rate frame on a writable, bounded section to a tick-resolution time. Raises and returns false
+ * when the section is null, inaccessible, orphaned or open on either side, or when the frame overflows the tick resolution.
+ */
+static bool TryGetBoundedSectionTickTime(UMovieSceneSection* const InSection, const int32 InFrame, const TCHAR* const InNullMessage, FQualifiedFrameTime& OutTime)
+{
+	const UMovieScene* const MovieScene = GetAccessibleSectionMovieScene(InSection, true, InNullMessage);
+	if (!MovieScene)
+	{
+		return false;
+	}
+
+	// Skeletal animation sections recompute their source offset from the section size, which has no value for an open bound
+	if (!InSection->HasStartFrame() || !InSection->HasEndFrame())
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("The section must have a start and end frame"));
+		return false;
+	}
+
+	const FFrameRate TickResolution = MovieScene->GetTickResolution();
+
+	FFrameNumber Tick;
+	if (!UE::SequencerScripting::Private::TryConvertDisplayFrameToTicks(InFrame, MovieScene->GetDisplayRate(), TickResolution, Tick))
+	{
+		return false;
+	}
+
+	OutTime = FQualifiedFrameTime(Tick, TickResolution);
+
+	return true;
+}
+
+UMovieSceneSection* UMovieSceneSectionExtensions::SplitSection(UMovieSceneSection* const Section, const int32 Frame, const bool bDeleteKeys)
+{
+	using namespace UE::SequencerScripting;
+
+	FQualifiedFrameTime SplitTime;
+	if (!TryGetBoundedSectionTickTime(Section, Frame, TEXT("Cannot call SplitSection on a null section"), SplitTime))
+	{
+		return nullptr;
+	}
+
+	// The first included tick is compared rather than the bound, which sits one tick earlier when the start is exclusive
+	const FFrameNumber SplitTick = SplitTime.Time.FrameNumber;
+	const TRange<FFrameNumber> Range = Section->GetRange();
+	if (!Range.Contains(SplitTick)
+		|| UE::MovieScene::DiscreteInclusiveLower(Range) == SplitTick
+		|| Range.GetUpperBoundValue() == SplitTick)
+	{
+		RaiseScriptingChannelError(FString::Printf(TEXT("Frame %d does not lie strictly inside the section's range"), Frame));
+		return nullptr;
+	}
+
+	// Checked here because the native split marks the section modified before it looks for an owner to register the new section with
+	UObject* const Owner = Section->GetOuter();
+	if (!Cast<UMovieSceneTrack>(Owner) && !Cast<IMovieSceneSectionProviderDecoration>(Owner))
+	{
+		RaiseScriptingChannelError(TEXT("The section's owner cannot hold the new section"));
+		return nullptr;
+	}
+
+	UMovieSceneSection* const NewSection = Section->SplitSection(SplitTime, bDeleteKeys);
+	if (!NewSection)
+	{
+		RaiseScriptingChannelError(TEXT("The section's owner cannot hold the new section"));
+	}
+
+	return NewSection;
+}
+
+void UMovieSceneSectionExtensions::TrimSection(UMovieSceneSection* const Section, const int32 Frame, const bool bTrimLeft, const bool bDeleteKeys)
+{
+	using namespace UE::SequencerScripting;
+
+	FQualifiedFrameTime TrimTime;
+	if (!TryGetBoundedSectionTickTime(Section, Frame, TEXT("Cannot call TrimSection on a null section"), TrimTime))
+	{
+		return;
+	}
+
+	const FFrameNumber TrimTick = TrimTime.Time.FrameNumber;
+	const TRange<FFrameNumber> Range = Section->GetRange();
+	if (!Range.Contains(TrimTick))
+	{
+		RaiseScriptingChannelError(FString::Printf(TEXT("Frame %d lies outside the section's range"), Frame));
+		return;
+	}
+
+	// The end becomes exclusive at the frame, so an end trim at the first included tick leaves a section with no length
+	if (!bTrimLeft && UE::MovieScene::DiscreteInclusiveLower(Range) == TrimTick)
+	{
+		RaiseScriptingChannelError(FString::Printf(TEXT("Frame %d is the start of the section's range, so trimming the end there would leave it empty"), Frame));
+		return;
+	}
+
+	Section->TrimSection(TrimTime, bTrimLeft, bDeleteKeys);
 }
 
 int32 UMovieSceneSectionExtensions::GetPreRollFrames(UMovieSceneSection* Section)

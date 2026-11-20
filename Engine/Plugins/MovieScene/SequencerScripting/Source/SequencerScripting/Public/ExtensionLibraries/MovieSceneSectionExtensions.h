@@ -390,6 +390,27 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod, AICallable, AIAccessMode="Write"))
 	static UE_API void SetEndFrameBounded(UMovieSceneSection* Section, bool bIsBounded);
 
+	/**
+	 * Split the section at a display-rate frame strictly inside its range and return the new section that starts there.
+	 * Both parts keep every key unless bDeleteKeys is set, which drops the section's keys after Frame and the new
+	 * section's keys before it, after each channel keys its value at Frame. Sections that carry an offset into their
+	 * source, such as skeletal animation and sub-sequence sections, keep that offset in step. Raises when the section is
+	 * open on either side or Frame is not strictly inside its range.
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API UMovieSceneSection* SplitSection(UMovieSceneSection* const Section, const int32 Frame, const bool bDeleteKeys = false);
+
+	/**
+	 * Move the section's start (bTrimLeft) or exclusive end to a display-rate frame inside its range. Keys on the trimmed
+	 * side of Frame are kept unless bDeleteKeys is set, which drops them after each channel keys its value at Frame.
+	 * Sections that carry an offset into their source, such as skeletal animation and sub-sequence sections, keep that
+	 * offset in step. Raises when the section is open on either side, Frame is outside its range, or an end trim at its
+	 * start would leave it empty. Open a bound or move it past the range with SetStartFrame, SetEndFrame or the bounded
+	 * setters instead.
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API void TrimSection(UMovieSceneSection* const Section, const int32 Frame, const bool bTrimLeft, const bool bDeleteKeys = false);
+
 	/** Return the section's pre-roll in tick-resolution frames. */
 	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
 	static UE_API int32 GetPreRollFrames(UMovieSceneSection* Section);
