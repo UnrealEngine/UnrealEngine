@@ -2277,6 +2277,10 @@ float UEngine::GetIncrementalGCTimePerFrame()
 		float MBFree = float(PlatformMemoryHelpers::GetFrameMemoryStats().AvailablePhysical / 1024 / 1024);
 #if !UE_BUILD_SHIPPING
 		MBFree -= float(FPlatformMemory::GetExtraDevelopmentMemorySize() / 1024 / 1024);
+		if (GLowMemoryIncludeBallast)
+		{
+			MBFree -= float(FPlatformMemory::GetMemoryFreeBallastSize() / 1024 / 1024);
+		}
 #endif
 		if (MBFree <= GLowMemoryMemoryThresholdMB && GLowMemoryIncrementalGCTimePerFrame > GIncrementalGCTimePerFrame)
 		{
