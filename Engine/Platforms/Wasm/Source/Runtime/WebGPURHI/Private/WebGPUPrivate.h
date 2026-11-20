@@ -971,6 +971,11 @@ public:
 	/** Not on the executor (the executor delivers the map callback this waits for): reads a texture region into RGBA8/BGRA8
 	 *  or float16 rows; blocks the calling thread until mapped */
 	void ReadTextureRegion(FWebGPUTexture* Texture, FIntRect Rect, uint32 MipIndex, uint32 ArraySlice, TArray<uint8>& OutBytes, uint32& OutBytesPerPixel, uint32 Depth = 1);
+	/** UE-415364. Not on the executor: decodes Rect of a block-compressed texture's mip and slice on the GPU into Out, zeroed by
+	 *  the caller, Width x Height FColors (bHalf: FFloat16Colors), blocking until read. False, leaving the zeros, with a warning
+	 *  naming Function and the reason when it cannot (3D textures, a rect, mip or slice outside the texture, a rect larger than
+	 *  one buffer) */
+	bool ReadCompressedRegion(FWebGPUTexture* Texture, FIntRect Rect, uint32 MipIndex, uint32 ArraySlice, bool bHalf, uint8* Out, const TCHAR* Function);
 };
 
 extern FWebGPUDynamicRHI* GWebGPURHI;
