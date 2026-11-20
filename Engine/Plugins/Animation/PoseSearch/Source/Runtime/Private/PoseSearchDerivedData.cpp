@@ -4,6 +4,7 @@
 
 #include "PoseSearch/PoseSearchDerivedData.h"
 #include "Animation/AnimComposite.h"
+#include "Animation/AnimCompress.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
@@ -14,6 +15,7 @@
 #include "DerivedDataRequestOwner.h"
 #include "Editor.h"
 #include "Editor/EditorEngineDelegates.h"
+#include "HAL/Event.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/CoreMisc.h"
@@ -37,6 +39,7 @@
 #include "ScopedTransaction.h"
 #include "Serialization/BulkDataRegistry.h"
 #include "StructUtils/InstancedStruct.h"
+#include "UObject/DevObjectVersion.h"
 #include "UObject/NoExportTypes.h"
 #include "UObject/Package.h"
 #include "UObject/PackageReload.h"
@@ -92,6 +95,9 @@ static FAutoConsoleVariableRef CVarMotionMatchTestDeterminismAssetSamplerFromPre
 static bool GVarMotionMatchTestDeterminismDDCKey = false;
 static FAutoConsoleVariableRef CVarMotionMatchTestDeterminismDDCKey(TEXT("a.MotionMatch.Test.Determinism.DDCKey"), GVarMotionMatchTestDeterminismDDCKey, TEXT("test DDC key generation determinism"));
 
+static bool GVarMotionMatchTestCorruptSearchIndexBases = false;
+static FAutoConsoleVariableRef CVarMotionMatchTestCorruptSearchIndexBases(TEXT("a.MotionMatch.Test.CorruptSearchIndexBases"), GVarMotionMatchTestCorruptSearchIndexBases, TEXT("Store truncated FSearchIndexBase records in the DDC, to test they are detected and rebuilt"));
+
 static int32 GVarMotionMatchTestNumIterations = 10;
 static FAutoConsoleVariableRef CVarMotionMatchTestNumIterations(TEXT("a.MotionMatch.Test.NumIterations"), GVarMotionMatchTestNumIterations, TEXT("Test Motion Matching Num Iterations"));
 
@@ -115,8 +121,12 @@ static FAutoConsoleVariableRef CVarMotionMatchUseRawAnimationData(TEXT("a.Motion
 static bool GVarMotionMatchReindexAllReferencedDatabases = true;
 static FAutoConsoleVariableRef CVarMotionMatchReindexAllReferencedDatabases(TEXT("a.MotionMatch.ReindexAllReferencedDatabases"), GVarMotionMatchReindexAllReferencedDatabases, TEXT("Reindex All Referenced Databases"));
 
+static bool GVarMotionMatchCacheSearchIndexBases = true;
+static FAutoConsoleVariableRef CVarMotionMatchCacheSearchIndexBases(TEXT("a.MotionMatch.CacheSearchIndexBases"), GVarMotionMatchCacheSearchIndexBases, TEXT("Store the FSearchIndexBase of each database (indexed with a given schema) in its own DDC record, and share it in memory between the databases of a normalization set being built at the same time. When false, each database indexes every database of its normalization set itself"));
+
 static const UE::DerivedData::FValueId Id(UE::DerivedData::FValueId::FromName("Data"));
 static const UE::DerivedData::FCacheBucket Bucket("PoseSearchDatabase");
+static const UE::DerivedData::FCacheBucket SearchIndexBaseBucket("PoseSearchDatabaseBase");
 
 #if ENABLE_COOK_STATS
 static FCookStats::FDDCResourceUsageStats UsageStats;
@@ -1483,6 +1493,25 @@ static void CompareChannelValues(int32 RecursionIndex, int32 PoseIndex, const TC
 	}
 }
 
+#if ENABLE_ANIM_DEBUG
+// The repeatability checks compare the serialized bytes, which is what the DDC stores. FSearchIndexBase::operator== compares
+// the float arrays bytewise but MinCostAddend and FSearchStats with ==, which treats +0 and -0 as equal and a NaN as different.
+template<typename SearchIndexType>
+static bool AreSerializedBytesEqual(const SearchIndexType& A, const SearchIndexType& B)
+{
+	TArray<uint8> BytesA;
+	FMemoryWriter WriterA(BytesA);
+	// serializing with a saving archive doesn't modify the index, so the const_cast is safe
+	WriterA << const_cast<SearchIndexType&>(A);
+
+	TArray<uint8> BytesB;
+	FMemoryWriter WriterB(BytesB);
+	WriterB << const_cast<SearchIndexType&>(B);
+
+	return BytesA == BytesB;
+}
+#endif // ENABLE_ANIM_DEBUG
+
 static void CompareSearchIndexBase(const FSearchIndexBase& A, const FSearchIndexBase& B, const UPoseSearchSchema* Schema, FStringBuilderBase& StringBuilder)
 {
 	check(Schema);
@@ -1595,16 +1624,14 @@ static void CompareSearchIndex(const FSearchIndex& A, const FSearchIndex& B, con
 
 #endif // ENABLE_ANIM_DEBUG
 
-static bool IndexDatabase(const UPoseSearchDatabase* DependentDatabase, const UPoseSearchSchema* DependentDatabaseSchema, FSearchIndexBase& SearchIndexBase, 
+// checks that DependentDatabase can be indexed with DependentDatabaseSchema, logging the reason if it can't. It's cheap and it reads
+// state the FSearchIndexBase keys don't cover (garbage or unpackaged assets), so it runs even when the FSearchIndexBase comes from the cache
+static bool ValidateIndexDatabaseInputs(const UPoseSearchDatabase* DependentDatabase, const UPoseSearchSchema* DependentDatabaseSchema,
 	const UPoseSearchDatabase* MainDatabase, const UE::DerivedData::FCacheKey& FullIndexKey)
 {
 	check(DependentDatabase);
 
 	const FString DependentDatabaseName = GetDatabaseAndOuterName(DependentDatabase);
-
-	const FAssetSamplingContext DependentSamplingContext(*DependentDatabase);
-	const FFloatInterval& DependentExcludeFromDatabaseParameters = DependentDatabase->ExcludeFromDatabaseParameters;
-	const FFloatInterval& DependentAdditionalExtrapolationTime = DependentDatabase->AdditionalExtrapolationTime;
 
 	// early out for invalid indexing conditions
 	if (!DependentDatabaseSchema || DependentDatabaseSchema->SchemaCardinality <= 0)
@@ -1727,6 +1754,19 @@ static bool IndexDatabase(const UPoseSearchDatabase* DependentDatabase, const UP
 		}
 	}
 
+	return true;
+}
+
+// builds the FSearchIndexBase of DependentDatabase sampled with DependentDatabaseSchema: the expensive part of the indexing, and the
+// only one whose result is stored in the SearchIndexBaseBucket. It reads DependentDatabase, DependentDatabaseSchema and the animation
+// assets they reference, but nothing of MainDatabase except its name for logging
+static bool BuildSearchIndexBase(const UPoseSearchDatabase* DependentDatabase, const UPoseSearchSchema* DependentDatabaseSchema, FSearchIndexBase& SearchIndexBase,
+	const UPoseSearchDatabase* MainDatabase, const UE::DerivedData::FCacheKey& FullIndexKey)
+{
+	const FAssetSamplingContext DependentSamplingContext(*DependentDatabase);
+	const FFloatInterval& DependentExcludeFromDatabaseParameters = DependentDatabase->ExcludeFromDatabaseParameters;
+	const FFloatInterval& DependentAdditionalExtrapolationTime = DependentDatabase->AdditionalExtrapolationTime;
+
 	// Building all the related FPoseSearchBaseIndex first
 	if (!InitSearchIndexAssets(SearchIndexBase, DependentDatabase, DependentDatabaseSchema, DependentExcludeFromDatabaseParameters))
 	{
@@ -1748,7 +1788,7 @@ static bool IndexDatabase(const UPoseSearchDatabase* DependentDatabase, const UP
 			FSearchIndexBase TestSearchIndexBase = SearchIndexBase;
 			if (IndexDatabase(TestSearchIndexBase, DependentDatabase, DependentDatabaseSchema, DependentSamplingContext, DependentAdditionalExtrapolationTime))
 			{
-				if (TestSearchIndexBase != SearchIndexBase)
+				if (!AreSerializedBytesEqual(TestSearchIndexBase, SearchIndexBase))
 				{
 					TStringBuilder<0> Message;
 					CompareSearchIndexBase(TestSearchIndexBase, SearchIndexBase, DependentDatabaseSchema, Message);
@@ -1759,6 +1799,502 @@ static bool IndexDatabase(const UPoseSearchDatabase* DependentDatabase, const UP
 	}
 #endif //ENABLE_ANIM_DEBUG
 
+	return true;
+}
+
+//////////////////////////////////////////////////////////////////////////
+// FSearchIndexBase caching
+//
+// Building the search index of a database of a normalization set requires the FSearchIndexBase of every database of the set (to
+// compute the common deviation), but only keeps its own. The bases are therefore stored in the DDC under keys of their own, which cover
+// only what BuildSearchIndexBase reads (the database, its animation assets and the schema used), so that they survive edits to the
+// other databases of the set and to the settings read by the later stages, and they are shared in memory between the databases
+// of a set built at the same time, so each one is built at most once.
+
+// collects the databases whose FSearchIndexBase is needed to build the search index of MainDatabase, and the schema each of them
+// is indexed with. The first one is always MainDatabase. The order matters, since FMeanDeviationCalculator stacks the bases in this order
+static void CollectIndexBaseDatabases(const UPoseSearchDatabase* MainDatabase, TArray<const UPoseSearchDatabase*>& IndexBaseDatabases, TArray<const UPoseSearchSchema*>& Schemas)
+{
+	check(MainDatabase);
+	IndexBaseDatabases.Reset();
+	IndexBaseDatabases.Add(MainDatabase);
+	if (MainDatabase->NormalizationSet)
+	{
+		MainDatabase->NormalizationSet->AddUniqueDatabases(IndexBaseDatabases);
+	}
+
+	const UPoseSearchSchema* MainDatabaseSchema = MainDatabase->Schema;
+	const bool bNormalizeWithCommonSchema = MainDatabaseSchema && MainDatabaseSchema->DataPreprocessor == EPoseSearchDataPreprocessor::NormalizeWithCommonSchema;
+
+	Schemas.Reset();
+	for (const UPoseSearchDatabase* IndexBaseDatabase : IndexBaseDatabases)
+	{
+		Schemas.Add(bNormalizeWithCommonSchema ? MainDatabaseSchema : IndexBaseDatabase->Schema.Get());
+	}
+}
+
+// hashes the properties of a database that BuildSearchIndexBase reads. References to other objects are not followed (the key walks
+// their FPartialKeyHashes instead), and the properties read only by the stages after BuildSearchIndexBase are skipped, so changing them
+// doesn't invalidate the cached FSearchIndexBase. A property missing from LastStageProperties only costs a rebuild, while a property
+// wrongly added to it gives stale search indexes, so this list must only name properties BuildSearchIndexBase provably never reads
+class FSearchIndexBaseDatabaseKeyBuilder : public FKeyBuilder
+{
+public:
+	explicit FSearchIndexBaseDatabaseKeyBuilder(const UPoseSearchDatabase* Database)
+	{
+		// FKeyBuilder is a saving only archiver, so it doesn't modify the database
+		const_cast<UPoseSearchDatabase*>(Database)->Serialize(*this);
+	}
+
+	HashDigestType GetHash()
+	{
+		return Hasher.Finalize();
+	}
+
+	virtual FArchive& operator<<(UObject*& Object) override
+	{
+		return *this;
+	}
+
+	virtual bool ShouldSkipProperty(const FProperty* InProperty) const override
+	{
+		static const FName LastStageProperties[] =
+		{
+			GET_MEMBER_NAME_CHECKED(UPoseSearchDatabase, NormalizationSet),
+			GET_MEMBER_NAME_CHECKED(UPoseSearchDatabase, PoseSearchMode),
+			GET_MEMBER_NAME_CHECKED(UPoseSearchDatabase, NumberOfPrincipalComponents),
+			GET_MEMBER_NAME_CHECKED(UPoseSearchDatabase, KDTreeMaxLeafSize),
+			GET_MEMBER_NAME_CHECKED(UPoseSearchDatabase, KDTreeQueryNumNeighbors),
+			GET_MEMBER_NAME_CHECKED(UPoseSearchDatabase, PosePruningSimilarityThreshold),
+			GET_MEMBER_NAME_CHECKED(UPoseSearchDatabase, PCAValuesPruningSimilarityThreshold),
+			GET_MEMBER_NAME_CHECKED(UPoseSearchDatabase, KDTreeQueryNumNeighborsWithDuplicates),
+		};
+
+		if (InProperty && InProperty->GetOwnerClass() == UPoseSearchDatabase::StaticClass() && MakeArrayView(LastStageProperties).Contains(InProperty->GetFName()))
+		{
+			return true;
+		}
+		return FKeyBuilder::ShouldSkipProperty(InProperty);
+	}
+};
+
+// FSearchIndexBaseDatabaseKeyBuilder hash of Database, remembered with the partial hash of Database it was computed with: the partial
+// hash covers every byte the database serializes, of which the FSearchIndexBaseDatabaseKeyBuilder hash covers a subset, so while the
+// partial hash is the same so is this hash. Serializing the database is most of the cost of composing a key, and a database of a set
+// is keyed once per schema it is indexed with
+static HashDigestType GetSearchIndexBaseDatabaseHash(const UPoseSearchDatabase* Database, const FPartialKeyHashes::FEntry& DatabaseEntry)
+{
+	check(IsInGameThread());
+
+	struct FDatabaseHash
+	{
+		HashDigestType PartialHash;
+		HashDigestType DatabaseHash;
+	};
+	static TMap<FObjectKey, FDatabaseHash> DatabaseHashes;
+	static int32 NumDatabaseHashesToPrune = 64;
+
+	const FObjectKey DatabaseKey(Database);
+	if (DatabaseHashes.Num() >= NumDatabaseHashesToPrune && !DatabaseHashes.Contains(DatabaseKey))
+	{
+		// forgetting the databases destroyed in the meantime, so DatabaseHashes doesn't grow with every database ever keyed
+		for (auto It = DatabaseHashes.CreateIterator(); It; ++It)
+		{
+			if (!It.Key().ResolveObjectPtr())
+			{
+				It.RemoveCurrent();
+			}
+		}
+		NumDatabaseHashesToPrune = FMath::Max(64, DatabaseHashes.Num() * 2);
+	}
+
+	FDatabaseHash& DatabaseHash = DatabaseHashes.FindOrAdd(DatabaseKey);
+	if (DatabaseHash.DatabaseHash.IsZero() || DatabaseHash.PartialHash != DatabaseEntry.Hash)
+	{
+		FSearchIndexBaseDatabaseKeyBuilder DatabaseKeyBuilder(Database);
+		DatabaseHash.DatabaseHash = DatabaseKeyBuilder.GetHash();
+		DatabaseHash.PartialHash = DatabaseEntry.Hash;
+	}
+	return DatabaseHash.DatabaseHash;
+}
+
+// composes the key of the FSearchIndexBase of Database indexed with Schema from the PartialKeyHashes the FKeyBuilder of the final
+// search index just filled. It walks the same dependency graph as FKeyBuilder::Finalize, but starting from Database and Schema, and
+// without entering any UPoseSearchNormalizationSet or other UPoseSearchDatabase, so the other databases of the set (and their
+// animations) are not part of the key.
+// Returns FIoHash::Zero if any entry is missing, in which case the FSearchIndexBase is built without caching
+static FIoHash ComposeSearchIndexBaseKey(const UPoseSearchDatabase* Database, const UPoseSearchSchema* Schema, const FPartialKeyHashes& PartialKeyHashes, bool bPerformSequenceResidencyRequests)
+{
+	check(IsInGameThread() && Database);
+
+	if (!Schema)
+	{
+		return FIoHash::Zero;
+	}
+
+	const FPartialKeyHashes::FEntry* DatabaseEntry = PartialKeyHashes.Find(FObjectKey(Database));
+	if (!DatabaseEntry)
+	{
+		return FIoHash::Zero;
+	}
+
+	HashBuilderType Hasher;
+	auto HashString = [&Hasher](const FString& String)
+		{
+			Hasher.Update(*String, String.Len() * sizeof(TCHAR));
+		};
+
+	const FGuid VersionGuid = FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().POSESEARCHDB_DERIVEDDATA_VER);
+	Hasher.Update(&VersionGuid, sizeof(VersionGuid));
+	HashString(UE::Anim::Compression::AnimationCompressionVersionString);
+	Hasher.Update(&DatabaseIndexDerivedDataCacheKeyVersion, sizeof(DatabaseIndexDerivedDataCacheKeyVersion));
+	Hasher.Update(&bPerformSequenceResidencyRequests, sizeof(bPerformSequenceResidencyRequests));
+
+	// the names are not needed for correctness (the content of the objects is), but they make each record belong to one database and
+	// one schema, which keeps the records easy to reason about at the cost of not sharing them between identical copies
+	HashString(Database->GetPathName());
+	HashString(Schema->GetPathName());
+
+	const HashDigestType DatabaseHash = GetSearchIndexBaseDatabaseHash(Database, *DatabaseEntry);
+	Hasher.Update(DatabaseHash.GetBytes(), sizeof(HashDigestType::ByteArray));
+
+	TSet<FObjectKey> VisitedObjectKeys;
+	VisitedObjectKeys.Reserve(1024);
+	// Database itself is hashed with DatabaseHash, without its last stage properties: its partial hash is never used
+	const FObjectKey DatabaseObjectKey(Database);
+	VisitedObjectKeys.Add(DatabaseObjectKey);
+
+	TArray<FObjectKey> ObjectKeysToVisit;
+	ObjectKeysToVisit.Reserve(256);
+	ObjectKeysToVisit.Add(FObjectKey(Schema));
+	ObjectKeysToVisit.Append(DatabaseEntry->Dependencies);
+	if (UObject* NonPackageOuter = GetNonPackageOuter(Database))
+	{
+		// UPoseSearchDatabase::GetDatabaseAnimationAsset can read the animation assets from the outer chooser table
+		ObjectKeysToVisit.Add(FObjectKey(NonPackageOuter));
+	}
+
+	// as in FKeyBuilder::Finalize, an object visited again is hashed again (its dependencies are not), so that the order and the
+	// multiplicity of the references (for example two entries of the database swapping their animations) are part of the key
+	while (!ObjectKeysToVisit.IsEmpty())
+	{
+		const FObjectKey CurrentObjectKey = ObjectKeysToVisit.Pop(EAllowShrinking::No);
+		const UObject* CurrentObject = CurrentObjectKey.ResolveObjectPtr();
+		if (!CurrentObject)
+		{
+			return FIoHash::Zero;
+		}
+
+		if (CurrentObjectKey == DatabaseObjectKey)
+		{
+			Hasher.Update(DatabaseHash.GetBytes(), sizeof(HashDigestType::ByteArray));
+			continue;
+		}
+
+		// BuildSearchIndexBase never reads a database other than Database (nor a normalization set), so the walk doesn't enter them.
+		// The animations reach other databases through UAnimNotifyState_PoseSearchBranchIn::Database, which only the game thread reads,
+		// to synchronize the BranchInId and SamplingRange of the database entries, that DatabaseHash covers
+		if (CurrentObject->IsA<UPoseSearchNormalizationSet>() || CurrentObject->IsA<UPoseSearchDatabase>())
+		{
+			continue;
+		}
+
+		const FPartialKeyHashes::FEntry* Entry = PartialKeyHashes.Find(CurrentObjectKey);
+		if (!Entry)
+		{
+			return FIoHash::Zero;
+		}
+
+		Hasher.Update(Entry->Hash.GetBytes(), sizeof(HashDigestType::ByteArray));
+
+		bool bAlreadyVisited = false;
+		VisitedObjectKeys.Add(CurrentObjectKey, &bAlreadyVisited);
+		if (!bAlreadyVisited)
+		{
+			ObjectKeysToVisit.Append(Entry->Dependencies);
+		}
+	}
+
+	return FIoHash(Hasher.Finalize());
+}
+
+// ComposeSearchIndexBaseKey, remembered until an entry of PartialKeyHashes is removed (see FPartialKeyHashes::GetGeneration): every
+// database of a set requires the bases of all the others, so without this a set of N databases would compose N x N keys per request
+static FIoHash BuildSearchIndexBaseKey(const UPoseSearchDatabase* Database, const UPoseSearchSchema* Schema, const FPartialKeyHashes& PartialKeyHashes, bool bPerformSequenceResidencyRequests)
+{
+	check(IsInGameThread());
+
+	typedef TTuple<FObjectKey, FObjectKey, bool> FCachedKeyId;
+	static TMap<FCachedKeyId, FIoHash> CachedKeys;
+	static const FPartialKeyHashes* CachedPartialKeyHashes = nullptr;
+	static uint32 CachedGeneration = 0;
+	if (CachedPartialKeyHashes != &PartialKeyHashes || CachedGeneration != PartialKeyHashes.GetGeneration())
+	{
+		CachedKeys.Reset();
+		CachedPartialKeyHashes = &PartialKeyHashes;
+		CachedGeneration = PartialKeyHashes.GetGeneration();
+	}
+
+	const FCachedKeyId CachedKeyId(FObjectKey(Database), FObjectKey(Schema), bPerformSequenceResidencyRequests);
+	if (const FIoHash* CachedKey = CachedKeys.Find(CachedKeyId))
+	{
+		return *CachedKey;
+	}
+
+	const FIoHash Key = ComposeSearchIndexBaseKey(Database, Schema, PartialKeyHashes, bPerformSequenceResidencyRequests);
+	if (!Key.IsZero())
+	{
+		CachedKeys.Add(CachedKeyId, Key);
+	}
+	return Key;
+}
+
+// sanity check of a FSearchIndexBase read back from the DDC: a record that doesn't pass it is ignored and the base is rebuilt
+static bool IsSearchIndexBaseConsistent(const FSearchIndexBase& SearchIndexBase, const UPoseSearchSchema* Schema)
+{
+	if (!Schema || Schema->SchemaCardinality <= 0 || SearchIndexBase.Values.Num() != SearchIndexBase.GetNumPoses() * Schema->SchemaCardinality)
+	{
+		return false;
+	}
+
+	for (const FPoseMetadata& PoseMetadata : SearchIndexBase.PoseMetadata)
+	{
+		if (!SearchIndexBase.Assets.IsValidIndex(PoseMetadata.GetAssetIndex()) || PoseMetadata.GetValueOffset() + Schema->SchemaCardinality > uint32(SearchIndexBase.Values.Num()))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+// FSearchIndexBase shared by all the FPoseSearchDatabaseAsyncCacheTask requiring it with the same key. The first task to claim it builds it
+// (or reads it from the DDC), the others wait for it. Claiming happens on the DDC worker threads executing PoseSearchDatabaseBuild
+class FSharedSearchIndexBase
+{
+public:
+	enum class EState : uint8
+	{
+		Unclaimed,	// nobody is building it yet
+		Building,	// a task is building it: the others wait for BuiltEvent
+		Built,		// SearchIndexBase is valid
+		Failed		// the build failed: every task builds its own (and fails the same way, logging why, as when caching is disabled)
+	};
+
+	// returns true if the caller has to build it (and call Publish), false if it's already being built or done
+	bool TryClaim()
+	{
+		FScopeLock Lock(&CriticalSection);
+		if (State == EState::Unclaimed)
+		{
+			State = EState::Building;
+			return true;
+		}
+		return false;
+	}
+
+	void Publish(FSearchIndexBase* InSearchIndexBase)
+	{
+		{
+			FScopeLock Lock(&CriticalSection);
+			check(State == EState::Building);
+			if (InSearchIndexBase)
+			{
+				SearchIndexBase = *InSearchIndexBase;
+				State = EState::Built;
+			}
+			else
+			{
+				State = EState::Failed;
+			}
+		}
+		BuiltEvent->Trigger();
+	}
+
+	// copies the shared SearchIndexBase into OutSearchIndexBase, waiting for the task building it if bWait. Returns false if not available
+	bool TryCopy(FSearchIndexBase& OutSearchIndexBase, bool bWait)
+	{
+		{
+			FScopeLock Lock(&CriticalSection);
+			if (State == EState::Unclaimed || State == EState::Failed || (State == EState::Building && !bWait))
+			{
+				return false;
+			}
+		}
+
+		// the claiming task never waits for anything while building (it doesn't hold any other claim and it doesn't need the game thread),
+		// so waiting here can't deadlock, and the claiming task completes the build even if its owner gets cancelled meanwhile
+		BuiltEvent->Wait();
+
+		FScopeLock Lock(&CriticalSection);
+		if (State == EState::Built)
+		{
+			OutSearchIndexBase = SearchIndexBase;
+			return true;
+		}
+		return false;
+	}
+
+private:
+	FCriticalSection CriticalSection;
+	EState State = EState::Unclaimed;
+	FSearchIndexBase SearchIndexBase;
+	FEventRef BuiltEvent{ EEventMode::ManualReset };
+};
+
+// registry of the FSharedSearchIndexBase currently referenced by any FPoseSearchDatabaseAsyncCacheTask. It holds them weakly: a
+// FSharedSearchIndexBase lives as long as a task that requested it hasn't completed, so the databases of a set requested together share
+// their bases in memory, and nothing is kept once they're done (the DDC records serve the later requests)
+class FSharedSearchIndexBases
+{
+public:
+	static FSharedSearchIndexBases& Get()
+	{
+		static FSharedSearchIndexBases SharedSearchIndexBases;
+		return SharedSearchIndexBases;
+	}
+
+	TSharedRef<FSharedSearchIndexBase> FindOrAdd(const FIoHash& Key)
+	{
+		check(IsInGameThread());
+		if (TSharedPtr<FSharedSearchIndexBase> Existing = Entries.FindRef(Key).Pin())
+		{
+			return Existing.ToSharedRef();
+		}
+
+		if (Entries.Num() >= CompactThreshold)
+		{
+			for (TMap<FIoHash, TWeakPtr<FSharedSearchIndexBase>>::TIterator It = Entries.CreateIterator(); It; ++It)
+			{
+				if (!It.Value().IsValid())
+				{
+					It.RemoveCurrent();
+				}
+			}
+			CompactThreshold = FMath::Max(64, Entries.Num() * 2);
+		}
+
+		TSharedRef<FSharedSearchIndexBase> New = MakeShared<FSharedSearchIndexBase>();
+		Entries.Add(Key, New);
+		return New;
+	}
+
+private:
+	TMap<FIoHash, TWeakPtr<FSharedSearchIndexBase>> Entries;
+	int32 CompactThreshold = 64;
+};
+
+// a FSearchIndexBase required by a FPoseSearchDatabaseAsyncCacheTask, keyed on the game thread together with the final search index key
+struct FSearchIndexBaseRequest
+{
+	// only used to check the worker thread is building the same list of databases the keys were composed for
+	const UPoseSearchDatabase* Database = nullptr;
+	const UPoseSearchSchema* Schema = nullptr;
+	FIoHash Key = FIoHash::Zero;
+	TSharedPtr<FSharedSearchIndexBase> Shared;
+};
+
+// OutNumBytes, if provided, is set to the size of the loaded record
+static bool LoadSearchIndexBase(const FIoHash& Key, const UPoseSearchDatabase* Database, const UPoseSearchSchema* Schema, FSearchIndexBase& OutSearchIndexBase, int64* OutNumBytes = nullptr)
+{
+	using namespace UE::DerivedData;
+
+	bool bLoaded = false;
+	FRequestOwner BlockingOwner(EPriority::Blocking);
+	const FCacheGetRequest CacheRequest = { { Database->GetPathName() }, FCacheKey{ SearchIndexBaseBucket, Key }, ECachePolicy::Default };
+	GetCache().Get(MakeArrayView(&CacheRequest, 1), BlockingOwner, [&bLoaded, &OutSearchIndexBase, &Key, Database, Schema, OutNumBytes](FCacheGetResponse&& Response)
+		{
+			if (Response.Status == EStatus::Ok)
+			{
+				const FSharedBuffer RawData = Response.Record.GetValue(Id).GetData().Decompress();
+				FMemoryReaderView Reader(RawData);
+				FSearchIndexBase LoadedSearchIndexBase;
+				Reader << LoadedSearchIndexBase;
+				if (!Reader.IsError() && Reader.AtEnd() && IsSearchIndexBaseConsistent(LoadedSearchIndexBase, Schema))
+				{
+					OutSearchIndexBase = MoveTemp(LoadedSearchIndexBase);
+					if (OutNumBytes)
+					{
+						*OutNumBytes = RawData.GetSize();
+					}
+					bLoaded = true;
+				}
+				else
+				{
+					UE_LOGF(LogPoseSearch, Warning, "%ls - %ls cached SearchIndexBase is unreadable and will be rebuilt", *LexToString(Key), *GetDatabaseAndOuterName(Database));
+				}
+			}
+		});
+	BlockingOwner.Wait();
+	return bLoaded;
+}
+
+// returns the size of the stored record
+static int64 StoreSearchIndexBase(const FIoHash& Key, const UPoseSearchDatabase* Database, FSearchIndexBase& SearchIndexBase, const TSharedPtr<FSharedSearchIndexBase>& Shared, UE::DerivedData::FRequestOwner& Owner)
+{
+	using namespace UE::DerivedData;
+
+	TArray<uint8> RawBytes;
+	FMemoryWriter Writer(RawBytes);
+	Writer << SearchIndexBase;
+
+#if ENABLE_ANIM_DEBUG
+	if (GVarMotionMatchTestCorruptSearchIndexBases && !RawBytes.IsEmpty())
+	{
+		RawBytes.Pop();
+	}
+#endif // ENABLE_ANIM_DEBUG
+
+	const int64 NumBytes = RawBytes.Num();
+	FCacheRecordBuilder Builder(FCacheKey{ SearchIndexBaseBucket, Key });
+	Builder.AddValue(Id, MakeSharedBufferFromArray(MoveTemp(RawBytes)));
+	// the callback keeps Shared alive until the record is stored, so a task requesting it in the meantime finds it in memory
+	GetCache().Put({ { { Database->GetPathName() }, Builder.Build() } }, Owner, [Shared](FCachePutResponse&& Response) {});
+	return NumBytes;
+}
+
+// gets the FSearchIndexBase of Request from the DDC, or builds it and stores it in the DDC. Called by the task that claimed Request.Shared
+static bool LoadOrBuildSearchIndexBase(const FSearchIndexBaseRequest& Request, FSearchIndexBase& SearchIndexBase, const UPoseSearchDatabase* MainDatabase,
+	const UE::DerivedData::FCacheKey& FullIndexKey, bool bForceBuildIndex, UE::DerivedData::FRequestOwner& Owner)
+{
+	// a.MotionMatch.Test.Determinism.IndexDatabase tests BuildSearchIndexBase, so the cached FSearchIndexBase is not used while it's enabled
+	bool bLoadSearchIndexBase = !bForceBuildIndex;
+#if ENABLE_ANIM_DEBUG
+	bLoadSearchIndexBase &= !GVarMotionMatchTestDeterminismIndexDatabase;
+#endif // ENABLE_ANIM_DEBUG
+
+	// the FSearchIndexBase records are accounted in the same UsageStats of the search indexes: a hit for a base read from the DDC, a miss for
+	// a base built. This timer is nested in the one of the search index requiring the base, so the time of a base is also part of the time of
+	// that search index
+	COOK_STAT(auto Timer = UsageStats.TimeSyncWork());
+
+	int64 NumBytes = 0;
+	if (bLoadSearchIndexBase && LoadSearchIndexBase(Request.Key, Request.Database, Request.Schema, SearchIndexBase, &NumBytes))
+	{
+		COOK_STAT(Timer.AddHit(NumBytes));
+		UE_LOGF(LogPoseSearch, Log, "%ls - %ls SearchIndexBase From Cache", *LexToString(Request.Key), *GetDatabaseAndOuterName(Request.Database));
+		return true;
+	}
+
+	if (!BuildSearchIndexBase(Request.Database, Request.Schema, SearchIndexBase, MainDatabase, FullIndexKey))
+	{
+		COOK_STAT(Timer.Cancel());
+		return false;
+	}
+
+#if ENABLE_ANIM_DEBUG
+	// with a.MotionMatch.Test.ForceIndexing the cached FSearchIndexBase is compared with the one just built, to detect stale records
+	FSearchIndexBase CachedSearchIndexBase;
+	if (bForceBuildIndex && LoadSearchIndexBase(Request.Key, Request.Database, Request.Schema, CachedSearchIndexBase) && !AreSerializedBytesEqual(CachedSearchIndexBase, SearchIndexBase))
+	{
+		TStringBuilder<0> Message;
+		CompareSearchIndexBase(CachedSearchIndexBase, SearchIndexBase, Request.Schema, Message);
+		UE_LOGF(LogPoseSearch, Warning, "%ls - %ls SearchIndexBase mismatch with DDC\n%ls", *LexToString(Request.Key), *GetDatabaseAndOuterName(Request.Database), *Message);
+	}
+#endif // ENABLE_ANIM_DEBUG
+
+	NumBytes = StoreSearchIndexBase(Request.Key, Request.Database, SearchIndexBase, Request.Shared, Owner);
+	COOK_STAT(Timer.AddMiss(NumBytes));
+	UE_LOGF(LogPoseSearch, Log, "%ls - %ls SearchIndexBase Built", *LexToString(Request.Key), *GetDatabaseAndOuterName(Request.Database));
 	return true;
 }
 
@@ -1819,6 +2355,8 @@ private:
 	UE::DerivedData::FRequestOwner Owner;
 	FIoHash DerivedDataKey = FIoHash::Zero;
 	TSet<TWeakObjectPtr<const UObject>> DatabaseDependencies;
+	// composed with DerivedDataKey, on the game thread, and empty if a.MotionMatch.CacheSearchIndexBases is false
+	TArray<FSearchIndexBaseRequest> SearchIndexBaseRequests;
 		
 	FThreadSafeCounter ThreadSafeState = int32(EState::Notstarted);
 	TOptional<EAsyncBuildIndexResult> PendingCompletionResult;
@@ -1882,6 +2420,7 @@ FPoseSearchDatabaseAsyncCacheTask::~FPoseSearchDatabaseAsyncCacheTask()
 
 	DerivedDataKey = FIoHash::Zero;
 	DatabaseDependencies.Reset();
+	SearchIndexBaseRequests.Reset();
 }
 
 void FPoseSearchDatabaseAsyncCacheTask::ResetSearchIndex()
@@ -1941,6 +2480,29 @@ void FPoseSearchDatabaseAsyncCacheTask::StartNewRequestIfNeeded(bool bPerformCon
 				SetState(EState::Prestarted);
 				
 				UE_LOGF(LogPoseSearch, Log, "%ls - %ls BeginCache", *LexToString(DerivedDataKey), *GetDatabaseAndOuterName(Database.Get()));
+
+				// the FSearchIndexBase keys are composed here, while PartialKeyHashes holds the entries KeyBuilder just used, since
+				// composing keys requires the game thread. They are not needed if the search index is found in the DDC, but by then
+				// we're no longer on the game thread
+				SearchIndexBaseRequests.Reset();
+				if (GVarMotionMatchCacheSearchIndexBases)
+				{
+					TArray<const UPoseSearchDatabase*> IndexBaseDatabases;
+					TArray<const UPoseSearchSchema*> Schemas;
+					CollectIndexBaseDatabases(Database.Get(), IndexBaseDatabases, Schemas);
+					SearchIndexBaseRequests.SetNum(IndexBaseDatabases.Num());
+					for (int32 IndexBaseIdx = 0; IndexBaseIdx < IndexBaseDatabases.Num(); ++IndexBaseIdx)
+					{
+						FSearchIndexBaseRequest& Request = SearchIndexBaseRequests[IndexBaseIdx];
+						Request.Database = IndexBaseDatabases[IndexBaseIdx];
+						Request.Schema = Schemas[IndexBaseIdx];
+						Request.Key = BuildSearchIndexBaseKey(Request.Database, Request.Schema, PartialKeyHashes, !GVarMotionMatchUseRawAnimationData);
+						if (!Request.Key.IsZero())
+						{
+							Request.Shared = FSharedSearchIndexBases::Get().FindOrAdd(Request.Key);
+						}
+					}
+				}
 
 				Owner = FRequestOwner(EPriority::Normal);
 				RequestSearchIndex(ECachePolicy::Default);
@@ -2005,6 +2567,7 @@ void FPoseSearchDatabaseAsyncCacheTask::Cancel()
 	bValidateCachedSearchIndex = false;
 
 	DerivedDataKey = FIoHash::Zero;
+	SearchIndexBaseRequests.Reset();
 	SetState(EState::Cancelled);
 	ClearAnimSequenceResidency();
 }
@@ -2069,6 +2632,9 @@ void FPoseSearchDatabaseAsyncCacheTask::Wait(FCriticalSection& OuterMutex)
 			}
 		}
 	}
+
+	// releasing the shared FSearchIndexBase(s): the other tasks still building hold their own references
+	SearchIndexBaseRequests.Reset();
 
 	const bool bFailedIndexing = SearchIndex.IsEmpty() || !Database.IsValid() || !Database->Schema;
 	if (!bFailedIndexing)
@@ -2155,17 +2721,12 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 #endif // ENABLE_ANIM_DEBUG
 
 		// we didn't find the cached data associated to the PendingDerivedDataKey: we'll BuildIndex to update SearchIndex and "Put" the data over the DDC
-		Owner.LaunchTask(TEXT("PoseSearchDatabaseBuild"), [this, FullIndexKey, bCompareSearchIndex]
+		Owner.LaunchTask(TEXT("PoseSearchDatabaseBuild"), [this, FullIndexKey, bCompareSearchIndex, bForceBuildIndex]
 			{
 				COOK_STAT(auto Timer = UsageStats.TimeSyncWork());
 
 				const UPoseSearchDatabase* MainDatabase = Database.Get();
 
-				// collecting all the databases that need to be built to gather their FSearchIndexBase
-				// the first one is always the main database (the one we're calculating the index on)
-				TArray<const UPoseSearchDatabase*> IndexBaseDatabases;
-				IndexBaseDatabases.Reserve(64);
-				IndexBaseDatabases.Add(MainDatabase);
 				if (!MainDatabase)
 				{
 					UE_LOGF(LogPoseSearch, Log, "%ls - BuildIndex Cancelled because associated Database weak pointer has been released.", *LexToString(FullIndexKey.Hash));
@@ -2173,10 +2734,13 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 					return;
 				}
 
-				if (MainDatabase->NormalizationSet)
-				{
-					MainDatabase->NormalizationSet->AddUniqueDatabases(IndexBaseDatabases);
-				}
+				// collecting all the databases that need to be built to gather their FSearchIndexBase
+				// the first one is always the main database (the one we're calculating the index on)
+				TArray<const UPoseSearchDatabase*> IndexBaseDatabases;
+				TArray<const UPoseSearchSchema*> Schemas;
+				IndexBaseDatabases.Reserve(64);
+				Schemas.Reserve(64);
+				CollectIndexBaseDatabases(MainDatabase, IndexBaseDatabases, Schemas);
 
 				const UPoseSearchSchema* MainDatabaseSchema = MainDatabase->Schema;
 				if (!MainDatabaseSchema || MainDatabaseSchema->SchemaCardinality <= 0)
@@ -2186,21 +2750,58 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 					return;
 				}
 
-				const bool bNormalizeWithCommonSchema = MainDatabaseSchema->DataPreprocessor == EPoseSearchDataPreprocessor::NormalizeWithCommonSchema;
+				// the requests composed on the game thread are used only if they match the databases and schemas collected here
+				bool bUseSearchIndexBaseRequests = SearchIndexBaseRequests.Num() == IndexBaseDatabases.Num();
+				for (int32 IndexBaseIdx = 0; bUseSearchIndexBaseRequests && IndexBaseIdx < IndexBaseDatabases.Num(); ++IndexBaseIdx)
+				{
+					bUseSearchIndexBaseRequests = SearchIndexBaseRequests[IndexBaseIdx].Database == IndexBaseDatabases[IndexBaseIdx] && SearchIndexBaseRequests[IndexBaseIdx].Schema == Schemas[IndexBaseIdx];
+				}
 
-				// @todo: DDC or parallelize this code
+				// the bases claimed by this task are built first, then the ones being built by other tasks are waited for
 				TArray<FSearchIndexBase> SearchIndexBases;
-				TArray<const UPoseSearchSchema*> Schemas;
 				SearchIndexBases.AddDefaulted(IndexBaseDatabases.Num());
-				Schemas.AddDefaulted(IndexBaseDatabases.Num());
+				TArray<int32, TInlineAllocator<64>> IndexBasesBuiltByOtherTasks;
 				for (int32 IndexBaseIdx = 0; IndexBaseIdx < IndexBaseDatabases.Num(); ++IndexBaseIdx)
 				{
 					const UPoseSearchDatabase* DependentDatabase = IndexBaseDatabases[IndexBaseIdx];
 					check(DependentDatabase);
 
-					Schemas[IndexBaseIdx] = bNormalizeWithCommonSchema ? MainDatabaseSchema : DependentDatabase->Schema.Get();
+					if (!ValidateIndexDatabaseInputs(DependentDatabase, Schemas[IndexBaseIdx], MainDatabase, FullIndexKey))
+					{
+						ResetSearchIndex();
+						return;
+					}
 
-					if (!IndexDatabase(DependentDatabase, Schemas[IndexBaseIdx], SearchIndexBases[IndexBaseIdx], MainDatabase, FullIndexKey))
+					const FSearchIndexBaseRequest* Request = bUseSearchIndexBaseRequests && SearchIndexBaseRequests[IndexBaseIdx].Shared ? &SearchIndexBaseRequests[IndexBaseIdx] : nullptr;
+					if (!Request)
+					{
+						if (!BuildSearchIndexBase(DependentDatabase, Schemas[IndexBaseIdx], SearchIndexBases[IndexBaseIdx], MainDatabase, FullIndexKey))
+						{
+							ResetSearchIndex();
+							return;
+						}
+					}
+					else if (Request->Shared->TryClaim())
+					{
+						const bool bSucceeded = LoadOrBuildSearchIndexBase(*Request, SearchIndexBases[IndexBaseIdx], MainDatabase, FullIndexKey, bForceBuildIndex, Owner);
+						Request->Shared->Publish(bSucceeded ? &SearchIndexBases[IndexBaseIdx] : nullptr);
+						if (!bSucceeded)
+						{
+							ResetSearchIndex();
+							return;
+						}
+					}
+					else if (!Request->Shared->TryCopy(SearchIndexBases[IndexBaseIdx], false))
+					{
+						IndexBasesBuiltByOtherTasks.Add(IndexBaseIdx);
+					}
+				}
+
+				for (int32 IndexBaseIdx : IndexBasesBuiltByOtherTasks)
+				{
+					// if the task building it failed, this task builds its own, to log the reason as it would without caching
+					if (!SearchIndexBaseRequests[IndexBaseIdx].Shared->TryCopy(SearchIndexBases[IndexBaseIdx], true) &&
+						!BuildSearchIndexBase(IndexBaseDatabases[IndexBaseIdx], Schemas[IndexBaseIdx], SearchIndexBases[IndexBaseIdx], MainDatabase, FullIndexKey))
 					{
 						ResetSearchIndex();
 						return;
@@ -2304,6 +2905,7 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 				}
 #endif // ENABLE_ANIM_DEBUG
 
+				// the determinism test above, when enabled, is not part of any stage
 				SearchIndex.PruneDuplicatePCAValues(MainDatabase->PCAValuesPruningSimilarityThreshold, MainDatabase->GetNumberOfPrincipalComponents());
 				if (Owner.IsCanceled())
 				{
@@ -2345,7 +2947,7 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 				UE_LOGF(LogPoseSearch, Log, "%ls - %ls BuildIndex Succeeded", *LexToString(FullIndexKey.Hash), *GetDatabaseAndOuterName(MainDatabase));
 
 #if ENABLE_ANIM_DEBUG
-				if (bCompareSearchIndex && SearchIndexCompare != SearchIndex)
+				if (bCompareSearchIndex && !AreSerializedBytesEqual(SearchIndexCompare, SearchIndex))
 				{
 					TStringBuilder<0> Message;
 					CompareSearchIndex(SearchIndexCompare, SearchIndex, MainDatabaseSchema, Message);
@@ -2403,7 +3005,7 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 											FSearchIndex TestSearchIndex;
 											Reader << TestSearchIndex;
 
-											if (TestSearchIndex != SearchIndex)
+											if (!AreSerializedBytesEqual(TestSearchIndex, SearchIndex))
 											{
 												TStringBuilder<0> Message;
 												CompareSearchIndex(TestSearchIndex, SearchIndex, MainDatabaseSchema, Message);
