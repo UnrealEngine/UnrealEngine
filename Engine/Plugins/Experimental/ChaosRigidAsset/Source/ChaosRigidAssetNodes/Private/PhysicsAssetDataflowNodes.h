@@ -14,6 +14,7 @@
 #include "Generators/ConstraintGenerators.h"
 #include "Generators/SimulationAffector.h"
 #include "BoneSelection.h"
+#include "EditBodyShapesNode.h"
 #include "RigidDataflowNode.h"
 #include "ShapeElemNodes.h"
 
@@ -402,8 +403,9 @@ USTRUCT()
 struct FDataflowCreateGeometryForBones : public FRigidDataflowNode
 {
 	GENERATED_BODY()
+	// Render type omitted on purpose, so the State output goes to
+	// FPhysicsAssetStateSurfaceRenderableType and matches what Edit Body Shapes shows downstream.
 	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowCreateGeometryForBones, "Create Geometry for Bones", "PhysicsAsset", "")
-	DATAFLOW_NODE_RENDER_TYPE("GeomRender", FName("FPhysicsAssetDataflowState"), "State")
 
 public:
 

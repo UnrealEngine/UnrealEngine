@@ -1,0 +1,33 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "DataflowRendering/DataflowRenderableTypeSettings.h"
+#include "DataflowRendering/DataflowRenderableTypeUtils.h"
+
+#include "PhysicsAssetStateRenderableType.generated.h"
+
+UCLASS(MinimalAPI)
+class UDataflowPhysicsAssetStateRenderSettings : public UDataflowRenderableTypeSettings
+{
+	GENERATED_BODY()
+
+	UDataflowPhysicsAssetStateRenderSettings(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+
+public:
+	UPROPERTY(EditAnywhere, Category = "Surface", meta = (ShowOnlyInnerProperties))
+	FDataflowSimpleColorCommonRenderSettings ColorSettings;
+
+	/**
+	 * Draw the skeletal mesh the bodies belong to, in its reference pose, so colliders can be judged
+	 * against it. It renders with its own materials, so switch it off to reach a collider that sits
+	 * entirely inside the surface.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Mesh")
+	bool bShowSkeletalMesh = true;
+};
+
+namespace UE::Chaos::RigidAsset
+{
+	void RegisterPhysicsAssetStateRenderableTypes();
+}

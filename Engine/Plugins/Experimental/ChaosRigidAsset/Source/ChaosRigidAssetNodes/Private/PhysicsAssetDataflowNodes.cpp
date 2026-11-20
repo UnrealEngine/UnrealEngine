@@ -78,6 +78,7 @@ void UE::Dataflow::RegisterPhysicsAssetNodes()
 	// Body Geometry
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowAggGeomAddShape);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCreateGeometryForBones);
+	RegisterEditBodyShapesNode();
 
 	// Bone Selections
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowNewBoneSelection);

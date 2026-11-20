@@ -22,7 +22,10 @@ public class ChaosRigidAssetEditor : ModuleRules
 				"DataflowEditor",
 				"ChaosRigidAssetEngine",
 				"ChaosRigidAssetNodes",
-				"PhysicsAssetEditor"
+				"PhysicsAssetEditor",
+				"InteractiveToolsFramework",
+				"GeometryCore",
+				"ModelingComponents"
 			}
 		);
 		

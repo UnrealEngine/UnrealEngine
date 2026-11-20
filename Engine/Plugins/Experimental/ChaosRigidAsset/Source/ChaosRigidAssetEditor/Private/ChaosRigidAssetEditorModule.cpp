@@ -13,8 +13,32 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "PhysicsAssetDataflowAttachment.h"
+#include "DataflowEditBodyShapesTool.h"
+#include "Dataflow/DataflowToolRegistry.h"
+#include "EditBodyShapesNode.h"
+#include "PhysicsAssetStateRenderableType.h"
+#include "Styling/AppStyle.h"
+
+#define LOCTEXT_NAMESPACE "ChaosRigidAssetEditorModule"
 
 IMPLEMENT_MODULE(FChaosRigidAssetEditorModule, ChaosRigidAssetEditor);
+
+namespace UE::Chaos::RigidAsset::Private
+{
+	/** The shape editing tool binds no hotkeys of its own. */
+	class FEditBodyShapesToolActionCommands : public UE::Dataflow::FDataflowToolRegistry::IDataflowToolActionCommands
+	{
+	public:
+
+		virtual void UnbindActiveCommands(const TSharedPtr<FUICommandList>& UICommandList) const override
+		{
+		}
+
+		virtual void BindCommandsForCurrentTool(const TSharedPtr<FUICommandList>& UICommandList, UInteractiveTool* Tool) const override
+		{
+		}
+	};
+}
 
 bool GRigidAssetModuleOverridePhysicsAssetEditor = false;
 static FAutoConsoleVariableRef GRigidAssetModuleOverridePhysicsAssetEditorCVar(
@@ -85,12 +109,31 @@ void FChaosRigidAssetEditorModule::StartupModule()
 	UE::Dataflow::FRenderingFactory::GetInstance()->RegisterCallbacks(MakeUnique<UE::Chaos::RigidAsset::FBoneSelectionRenderCallbacks>());
 	UE::Dataflow::FRenderingFactory::GetInstance()->RegisterCallbacks(MakeUnique<UE::Chaos::RigidAsset::FPhysAssetStateRenderCallbacks>());
 
+	// Draws the asset state's bodies as translucent solids over the skeletal mesh. Nodes that output
+	// a state reach this by declaring no render type of their own.
+	UE::Chaos::RigidAsset::RegisterPhysicsAssetStateRenderableTypes();
+
 	FDataflowAttachmentFactory::Get().Register(UPhysicsAsset::StaticClass()->GetFName(), [](UObject* Owner) { return NewObject<UPhysicsAssetDataflowAttachment>(Owner); });
 	DataflowMenusHandle = UE::DataflowAssetDefinitionHelpers::RegisterDataflowAssetMenus(UPhysicsAsset::StaticClass());
+
+	// Has to happen here: FDataflowEditorCommandsImpl::RegisterCommands walks the registry once and
+	// builds a UI command per entry, so a tool registered later never gets a button.
+	UE::Dataflow::FDataflowToolRegistry::Get().AddNodeToToolMapping(
+		FDataflowEditBodyShapes::StaticType(),
+		NewObject<UDataflowEditBodyShapesToolBuilder>(),
+		MakeShared<const UE::Chaos::RigidAsset::Private::FEditBodyShapesToolActionCommands>(),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"),
+		LOCTEXT("AddEditBodyShapesNodeButtonText", "Edit Body Shapes"),
+		FName("General"),
+		// Lets the toolbar button drop a node straight onto an upstream State output.
+		FName("FPhysicsAssetDataflowState"),
+		FName("State"));
 }
 
 void FChaosRigidAssetEditorModule::ShutdownModule()
 {
+	UE::Dataflow::FDataflowToolRegistry::Get().RemoveNodeToToolMapping(FDataflowEditBodyShapes::StaticType());
+
 	IModularFeatures::Get().UnregisterModularFeature(IPhysicsAssetEditorOverride::ModularFeatureName, EditorFeature.Get());
 	EditorFeature = nullptr;
 
@@ -118,3 +161,5 @@ bool FDataflowPhysicsAssetEditorOverride::OpenAsset(UPhysicsAsset* InAsset)
 
 	return false;
 }
+
+#undef LOCTEXT_NAMESPACE
