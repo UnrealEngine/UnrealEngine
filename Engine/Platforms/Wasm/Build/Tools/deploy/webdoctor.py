@@ -26,16 +26,25 @@
     -Test.js and -DebugGame.js the host answers a HEAD for (else <Game>.js, UE-412638); and loaded as the page loads it: from its fetch() Blob when the script reads
     Module.mainScriptUrlOrBlob (CORS for the page when it is on another origin), else by URL, which needs a JavaScript type
     and the page's origin (the engine's pthread Workers start from that URL, and a Worker loads only its own origin's);
-    a listed script hashes to its listed sha1
+    a listed script with a 40-hex sha1 matches it and its listed size (code_differs(): wasm-loader.js bodyDiffers(), sw.js
+    differs()), or the page fetches it once more and stops
   - the game's .wasm, the one the glue asks for (locateFile("<name>.wasm") in the script, else the script's name with
     .wasm), as the list gives it or at its own URL: application/wasm; the page fetches it with CORS, so on the page's
     origin nothing more, on another origin (a redirect) Access-Control-Allow-Origin for the page; a whole-file GET whose
-    decoded length is its listed size
-  - not yet judged: webdoctor does not hash a whole .wasm or compare a whole game script's listed size, and without
-    --hash-containers it reads a game script listed with parts as 2-byte ranges, unhashed. With the data cache, the
-    page refuses each of these when the file is listed with a 40-hex sha1: a code file (a .js or .wasm under
-    Binaries/Wasm) whose size or sha1 differs from the list is fetched once more, and the page stops if it still
-    differs; without the data cache the page itself checks only the game script
+    decoded length is its listed size, and whose bytes match its listed size and a 40-hex sha1 (UE-413209: sw.js fill()
+    hashes a code file listed so as it arrives, differs() compares a set size and the sha1, and a copy that still differs
+    once fetched again stops the page; under ?sw=0 the page does not check the module, and a stale one fails too)
+  - not judged: a code file without a 40-hex sha1 (the page compares nothing either), and without --hash-containers a
+    game script listed with parts, read as 2-byte ranges, unhashed
+  - every URL as the page or the engine asks it (UE-413202, page_request_url()): a listed url (a relative path, a
+    root-relative path or an absolute http(s) URL with an ASCII host; dot segments removed, percent-encoded, the fragment
+    dropped) resolved against the page's document base for the page's own fetches, location.href for the engine's reads;
+    with the data cache (a list, a page without ?sw=0) every read of a file it serves (a url and a sha1) asks the worker's
+    key new URL(url, scope).href + '?v=' + sha1 (the sha1 of the last entry listed at that key), else the bare URL. A url
+    the parser rejects, or one of another form (a backslash, an escaped dot segment, 'http:x', '//host', a non-ASCII host,
+    an empty query), fails by name without a request
+  - a range read on another origin than the page's (an absolute url, or a redirect) needs Access-Control-Allow-Origin for
+    the page: the engine's reads are CORS fetches
   - bodies webdoctor hashes or sizes (the game script, the whole .wasm, whole .wasm parts) are requested offering gzip and
     deflate only and decoded, so every Python reads the same bytes; a coding webdoctor did not offer is noted, not judged,
     and a body that does not decode fails. A gzip body is decoded to its first member, as Chromium and Firefox decode it
@@ -46,8 +55,8 @@
     browsers get) and is a note on one that compressed it on the fly
   - every entry listed with "parts" (a host's per-file limit) is hosted only as its parts, which the data cache fetches in
     order and joins (sw.js fetchWhole()), so the entry needs a url and a sha1, a list of parts and no "late" tag (the page
-    stops on a late file in parts). Each part webdoctor can build as the page does (a url of plain segments and a
-    40-hex sha1; any other part fails by name) answers at <folder><url>?v=<sha1>, not with an HTML page, with its listed
+    stops on a late file in parts). Each part answers at new URL(url, scope).href + '?v=' + sha1 (part_url(); a part whose
+    sha1 is not 40 hex digits or whose url the URL parser rejects fails by name), not with an HTML page, with its listed
     size, on the page's origin or allowing the page, and the parts add up to the entry's listed size. The .wasm's parts
     are read whole (each decoded to its listed size, at most the .wasm's, and one byte) and joined, and the joined bytes
     hash to the .wasm's sha1 when it is 40 hex digits (sw.js fill() hashes a code file as it arrives: its hasher gate
@@ -70,7 +79,10 @@
     to the range and one byte, judged on its length), never a 416 for a non-empty file (the engine would read it as empty)
   - a request that fails, is cut short or answers another status than the one asked for fails every check made from it,
     with the reason
-  - a <dir>//<name> URL (the engine's fetch backend asks for it) answers like the normal one
+  - the URL WasmFS's own fetch backend asks for a container (the engine's fallback when the page's IO worker does not
+    start; WasmStartup.cpp): <root URL>//<path below the root> for a file under a root mount of wasm-manifest.json, <dir
+    URL>//<name> for one its directory mounts (or one listed without a path), answers like the normal one. Not asked when
+    the data cache serves the file (its worker collapses the slashes and reads the key) or for a late file (its own URL)
 
     python webdoctor.py <the URL players open, e.g. https://game.example.com/v2/> [--json report.json] [--hash-containers]
     python webdoctor.py --self-test      (also runs the engine's ../web/serve.py as one of its correct hosts, and checks
@@ -241,23 +253,140 @@ def secure_context(url):
         return False
 
 
-# The part urls webdoctor checks: a relative path of plain segments (letters, digits, '_', '~', '-' and dots after the
-# first character), joined by single slashes. The stage folder ends in a slash, so the stage folder + that path is exactly
-# what new URL(part.url, scope).href gives in the page's data cache: no dot segment, escape, query, fragment or host to resolve
-PART_PATH = r'[A-Za-z0-9_~-][A-Za-z0-9._~-]*(?:/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*'
+# UE-413202: every probe asks the URL the request it stands for asks, built by page_request_url(): a listed url resolved
+# against what the page or the engine resolves it against (new URL(url, against).href), with "?v=<sha1>" appended where the
+# data cache appends it, and without the fragment, which fetch() never sends. Only the forms stages write are resolved: a
+# relative path, a root-relative path and an absolute http(s) URL with an ASCII host. Any other form is named (UNJUDGED)
+# rather than resolved by a copy of the browser's URL parser. The percent-encode sets of the WHATWG URL standard for an
+# http(s) URL's path and query (https://url.spec.whatwg.org/#percent-encoded-bytes); '%' itself is never encoded
+PATH_ENCODE = frozenset(map(chr, range(0x20))) | frozenset(' "#<>?`{}\x7f')
+QUERY_ENCODE = frozenset(map(chr, range(0x20))) | frozenset(' "#<>\'\x7f')
+UNJUDGED = 'a url form webdoctor does not resolve, so it cannot judge it'
+
+
+def js_string(value):
+    """value as JavaScript's String(value) writes it ('?v=' + entry.sha1), or None for a value webdoctor does not write
+    (an object, or a number String() writes in exponent form)."""
+    if isinstance(value, str):
+        return value
+    if value is None:
+        return 'null'
+    if isinstance(value, bool):
+        return 'true' if value else 'false'
+    if isinstance(value, int) and abs(value) < 10 ** 21:
+        return str(value)
+    if isinstance(value, float) and value == value and 1e-6 <= abs(value) < 1e21:
+        return str(int(value)) if value.is_integer() else repr(value)
+    return None
+
+
+def _encode(text, unsafe):
+    return ''.join(c if c not in unsafe and c.isascii() else urllib.parse.quote(c, safe='') for c in text)
+
+
+def _dot_free(path):
+    """path (starting with '/') without its '.' and '..' segments (RFC 3986 remove_dot_segments). It works on the path
+    alone, so a path that starts with '//' keeps its host."""
+    segments, out = path.split('/')[1:], []
+    for i, segment in enumerate(segments):
+        if segment in ('.', '..'):
+            if segment == '..' and out:
+                out.pop()
+            if i == len(segments) - 1:
+                out.append('')
+        else:
+            out.append(segment)
+    return '/' + '/'.join(out)
+
+
+def _unjudged(url, why):
+    return None, f'{url[:60]!r}: {UNJUDGED} ({why})'
+
+
+def page_request_url(url, against, version=None):
+    """(the URL a request for url asks for, '') or (None, why), url resolved as the page or the engine resolves it:
+    new URL(url, against).href, where against is what that request resolves against (the page's document base URL for its
+    own fetch(), location.href for the engine's manifest, the data cache's scope for its keys). version: the value the data
+    cache appends as '?v=' + version to that href (sw.js: its key, new URL(e.url, scope).href + '?v=' + e.sha1, which every
+    network read of a listed file asks for; fetchWhole(): a part's url and sha1), written as String() writes it. The result
+    has no fragment: fetch() never sends one (so a version appended after a fragment is never sent either). Resolved: a
+    relative path, a root-relative path, an absolute http(s) URL whose host is ASCII letters, digits, dots and hyphens or a
+    bracketed IPv6 address. A port out of range or another scheme gives (None, why), as the browser fails it; any other form
+    gives (None, why naming UNJUDGED)."""
+    if not isinstance(url, str):
+        return None, f'its url {json.dumps(url)[:40]} is not a string'
+    try:
+        url.encode('utf-8')
+    except UnicodeEncodeError:
+        return _unjudged(url, 'not UTF-8: an unpaired surrogate')
+    if any(c < ' ' or c == '\x7f' for c in url) or url != url.strip(' '):
+        return _unjudged(url, 'a control character, or a space at an end')
+    if '\\' in url:
+        return _unjudged(url, 'a backslash')
+    rest, hashed, _ = url.partition('#')
+    path_part, queried, query = rest.partition('?')
+    if any('%2e' in s.lower() and s.lower().replace('%2e', '.') in ('.', '..') for s in path_part.split('/')):
+        return _unjudged(url, 'a percent-encoded dot segment')
+    if queried and not query:
+        return _unjudged(url, 'an empty query')
+    scheme = re.match(r'([A-Za-z][A-Za-z0-9+.-]*):', url)
+    if scheme:
+        if scheme[1].lower() not in ('http', 'https'):
+            return None, f'{url[:60]!r} is a {scheme[1]}: URL, which webdoctor does not fetch'
+        if not url[scheme.end():].startswith('//'):
+            return _unjudged(url, f'{scheme[1]}: without //')
+        try:
+            p = urllib.parse.urlsplit(rest)
+            port = p.port   # (ValueError: not a number from 0 to 65535)
+        except ValueError as e:
+            return None, f'{url[:60]!r}: the browser\'s URL parser rejects it ({e})'
+        hostport = re.fullmatch(r'([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]*)?', p.netloc)
+        if not hostport:
+            return _unjudged(url, 'a host that is not ASCII letters, digits, dots and hyphens, or user info')
+        scheme = scheme[1].lower()
+        port = '' if port in (None, {'http': 80, 'https': 443}[scheme]) else f':{port}'
+        prefix, path = f'{scheme}://{hostport[1].lower()}{port}', p.path or '/'
+    elif url.startswith('//'):
+        return _unjudged(url, 'a scheme-relative url')
+    else:
+        a = urllib.parse.urlsplit(against)
+        prefix = f'{a.scheme}://{a.netloc}'
+        if path_part.startswith('/'):
+            path = path_part
+        elif path_part:
+            path = (a.path or '/').rsplit('/', 1)[0] + '/' + path_part
+        elif queried:   # '?q': the base's own path with the new query
+            path = a.path or '/'
+        else:   # '' or '#f': the base without its fragment
+            path, query, queried = a.path or '/', a.query, bool(a.query)
+    href = prefix + _dot_free(_encode(path, PATH_ENCODE)) + ('?' + _encode(query, QUERY_ENCODE) if queried else '')
+    if version is not None and not hashed:
+        v = js_string(version)
+        if v is None:
+            return None, f'its sha1 {json.dumps(version)[:40]} is no value webdoctor writes as String() does'
+        try:
+            v.encode('utf-8')
+        except UnicodeEncodeError:
+            return _unjudged(v, 'a sha1 that is not UTF-8')
+        href += '?v=' + _encode(v.partition('#')[0], QUERY_ENCODE)
+    return href, ''
+
+
+def collapsed(url):
+    """The URL the data cache looks a request up by (sw.js fetch handler): without its query and fragment, every run of
+    slashes in the path one slash (the fetch backend's <dir>//<name>)."""
+    url = url.split('?')[0].split('#')[0]
+    return re.sub(r'([^:/])/{2,}', r'\1/', url)
 
 
 def part_url(base, part):
     """(the URL the data cache fetches for a part, '') or (None, why). sw.js fetchWhole() fetches
-    new URL(part.url, scope).href + '?v=' + part.sha1; webdoctor reproduces it only for a url of plain segments and a
-    40-hex sha1, where it is provably the same URL, and names any other part instead of approximating the browser's URL
-    parser."""
-    url, sha1 = part.get('url'), part.get('sha1')
+    new URL(part.url, scope).href + '?v=' + part.sha1 (page_request_url(), the page's URL rules); a part whose sha1 is not
+    40 hex digits (check_stage.py writes no other) or whose url page_request_url() does not resolve is named."""
+    sha1 = part.get('sha1')
     if not (isinstance(sha1, str) and re.fullmatch(r'[0-9A-Fa-f]{40}', sha1)):
-        return None, 'its sha1 is not 40 hex digits'
-    if not (isinstance(url, str) and re.fullmatch(PART_PATH, url)):
-        return None, "its url is not a plain relative path (segments of letters, digits, '.', '_', '~', '-')"
-    return base + url + '?v=' + sha1, ''
+        return None, f'{part.get("url")!r}: its sha1 is not 40 hex digits'
+    return page_request_url(part.get('url'), base, version=sha1)
 
 
 # What webdoctor offers on a request it hashes or tests the body of (the game script, a whole .wasm part, the whole .wasm):
@@ -381,6 +510,37 @@ def sha1_of(entry):
     first, such as a list of one 40-hex string, is not read (no list UAT writes holds one)."""
     sha1 = entry.get('sha1')
     return sha1.lower() if isinstance(sha1, str) and re.fullmatch(r'[0-9A-Fa-f]{40}', sha1) else None
+
+
+# the check of the URL WasmFS's own fetch backend asks for (fallback_url())
+DOUBLE_CHECK = ('a <root>//<path> or <dir>//<name> URL answers (WasmFS\'s own fetch backend, the engine\'s fallback without the '
+                'page\'s IO worker, asks for it)')
+# the check of a code file as the page checks it (code_differs()), for the game script and the whole .wasm
+CODE_CHECK = '{} hashes to its sha1 and has its listed size (the page fetches a code file that differs once more, then stops)'
+
+
+def refetched(first, differs):
+    """The note on a code file whose first copy differed (first: code_differs()'s detail of it, '' for none)."""
+    return f'; its first copy differed ({first}) and was fetched again (cache: reload), which ' + \
+        ('still differs' if differs else 'matches') if first else ''
+
+
+def code_differs(data, entry):
+    """The page's check of a code file's decoded bytes (UE-413209): sw.js differs() for the data cache (fill()'s hasher gate:
+    a code file listed with a 40-hex sha1) and wasm-loader.js bodyDiffers() for the game script. (judged, differs, detail):
+    judged False when the entry's sha1 is not 40 hex digits (the page compares nothing then); differs when a set size
+    (!!entry.size) is not the length (compared with ===, so a size that is not a byte count always differs) or the sha1 is
+    not the bytes' (either case). A code file that differs is fetched once more with cache: 'reload', and the page stops if
+    it still differs."""
+    sha1 = sha1_of(entry)
+    if sha1 is None:
+        return False, False, ''
+    got = hashlib.sha1(data).hexdigest()
+    size = entry.get('size')
+    wrong_size = truthy(size) and count(size) != len(data)
+    detail = (f'{len(data)} bytes, listed {json.dumps(size)}; ' if truthy(size) else f'{len(data)} bytes, no size listed; ') + \
+        f'sha1 {got}, listed {sha1}'
+    return True, wrong_size or got != sha1, detail
 
 
 def truthy(value):
@@ -541,7 +701,12 @@ def doctor(url, hash_containers=False):
     r = (s, h, (200,))
     page_ok = is_page(s, h)
     base_href = page_base_href(page) if page_ok and s == 200 else ''
-    base = urllib.parse.urljoin(urllib.parse.urljoin(page_url, base_href), '.') if page_ok else anchor_of(given)
+    # what the page's own fetch() resolves a relative URL against (document.baseURI: the page's URL, or its <base href>
+    # resolved against it; a <base href> the URL parser rejects is ignored), and the engine's manifest URLs (location.href,
+    # WasmStartup.cpp). A page that failed is taken in its anchor folder for both
+    doc_base = (page_request_url(base_href, page_url)[0] if base_href else None) or page_url if page_ok else anchor_of(given)
+    engine_base = page_url if page_ok else doc_base
+    base = urllib.parse.urljoin(doc_base, '.')
     scope_path = urllib.parse.urlsplit(base).path or '/'
     page_split = urllib.parse.urlsplit(page_url)
     page_path = page_split.path or '/'
@@ -579,14 +744,14 @@ def doctor(url, hash_containers=False):
     # A page with this meta registers sw.js?isolate=1 (wasm-loader.js swUrl())
     meta = metas.get('ue-sw-isolation') == '1'
     unreadable = f'; its HTML cannot be read past a point ({error})' if error and 'ue-sw-isolation' not in metas else ''
-    sw_url = base + ('sw.js?isolate=1' if meta else 'sw.js')
+    sw_url = page_request_url('sw.js?isolate=1' if meta else 'sw.js', doc_base)[0]   # (register(swUrl()), against the document base)
     sw_s, sw_h, _, sw_final = request(sw_url, final_url=True)
     # The browser fetches a service worker script with redirect mode "error": a redirect fails its registration
     sw_moved = sw_final != sw_url
     sw_js = sw_s == 200 and ERROR not in sw_h and sw_h.get('content-type', '').split(';')[0].strip() in JS_TYPES and not sw_moved
     # wasm-loader.js (files = await (await fetch('wasm-cache.json', ...)).json()) and sw.js manifest() fetch() the list: a final
     # URL on another origin needs CORS for the page, else the page reads no list
-    list_s, list_h, body, list_final = request(base + 'wasm-cache.json', page=page_url, headers={'Origin': origin(page_url)}, final_url=True)
+    list_s, list_h, body, list_final = request(page_request_url('wasm-cache.json', doc_base)[0], page=page_url, headers={'Origin': origin(page_url)}, final_url=True)
     list_cors = cors_refused(list_final, list_h, origin(page_url)) if list_s == 200 else ''
     files = decode_list(list_s, body) if not list_cors else None
     # Cross-origin isolation needs a secure context and COOP/COEP on the page, from the host or from the service worker
@@ -633,7 +798,7 @@ def doctor(url, hash_containers=False):
     # agree), first on every load and stops without it. The files the engine reads from the host: with a list, the data
     # cache's; with the kill switch or no list the page runs without the data cache, and every engine read goes to the host
     # for the files of wasm-manifest.json
-    man_s, man_h, man_body, man_final = request(base + 'wasm-manifest.json', page=page_url, headers={'Origin': origin(page_url)}, final_url=True)
+    man_s, man_h, man_body, man_final = request(page_request_url('wasm-manifest.json', doc_base)[0], page=page_url, headers={'Origin': origin(page_url)}, final_url=True)
     man_cors = cors_refused(man_final, man_h, origin(page_url)) if man_s == 200 else ''
     manifest, man_dropped = read_listing(decode_list(man_s, man_body) if not man_cors else None)
     add(bool(manifest) and not man_dropped, 'wasm-manifest.json lists the files the engine mounts (the page stops without it)',
@@ -641,8 +806,100 @@ def doctor(url, hash_containers=False):
         (f'; {man_cors}' if man_cors else ''), (man_s, man_h, (200,)))
     engine_files = files if cache_list else manifest
     page_origin = origin(page_url)
+    # UE-413202: each probe asks the URL the request it stands for asks (page_request_url()). With the data cache (a list,
+    # and a page not opened with ?sw=0), every network read of a file the cache serves (indexed()) asks for that file's key,
+    # new URL(url, scope).href + '?v=' + sha1 (sw.js: its whole-file load, a range read that goes to the network, the code
+    # check; "a read that falls back to the network never asks for the bare URL"), whatever URL the page or the engine asked
+    # the worker for. Without it (the kill switch, no list, ?sw=0), or for a file the cache does not serve, a request goes
+    # out as made: the page's fetch() of the url against its document base, the engine's new URL(url, location.href).
+    # (A load the worker does not control, such as a hard reload that it does not claim within 2 s, also goes out as made:
+    # webdoctor judges the controlled load, the page's default.)
+    data_cache = cache_list and page_query.get('sw') != '0'
+    # the worker's entry for each key: sw.js map.set()s the entries in listing order, so the last one listed at a key wins
+    served = {k: f for f in files if indexed(f) and '#' not in f['url'] for k in (page_request_url(f['url'], base)[0],) if k}
 
-    def br_copy(url, entry, name, plain):
+    def request_url(entry, engine=False):
+        """(the URL the host sees for a read of entry, '') or (None, why: the browser cannot build one)."""
+        asked, why = page_request_url(entry['url'], engine_base if engine else doc_base)
+        if asked is None or not (data_cache and indexed(entry)) or '#' in entry['url']:
+            return asked, why   # (a listed url with a fragment is a key no request URL matches: read as asked)
+        key, _ = page_request_url(entry['url'], base)
+        # the worker looks a request up by its URL without query or fragment, slashes collapsed; one it finds no entry for (a
+        # listed url with a query or '//', an engine URL resolved against another folder than the scope) goes out as asked
+        if key is None or collapsed(asked) != key:
+            return asked, ''
+        return page_request_url(entry['url'], base, version=served.get(key, entry)['sha1'])
+
+    def ranged(url, rng, read):
+        """An engine range read of url: a CORS fetch, so a final URL on another origin without Access-Control-Allow-Origin
+        for the page gives the engine nothing; that answer is a failed request (headers[ERROR]) for every check made from it."""
+        s, h, body, final = request(url, page=page_url, headers={'Range': rng, 'Origin': page_origin, **RANGE_HEADERS},
+                                    read=read, final_url=True)
+        refused = cors_refused(final, h, page_origin) if s and ERROR not in h else ''
+        return s, (dict(h, **{ERROR: refused}) if refused else h), body
+
+    def code_get(url, entry, retry):
+        """The GET of a code file the page checks, decoded and judged (code_differs()): (status, headers, body, final URL,
+        decoded bytes, coding, kind, (judged, differs, detail), the first copy's detail or ''). With retry, a copy that differs
+        is fetched once more as cache: 'reload' asks (Cache-Control and Pragma no-cache), as the page does, and that copy is
+        the one judged."""
+        first = ''
+        for again in (False, True):
+            reload = {'Cache-Control': 'no-cache', 'Pragma': 'no-cache'} if again else {}
+            s, h, body, final = request(url, page=page_url, final_url=True,
+                                        headers={'Origin': page_origin, 'Accept-Encoding': OFFERED_ENCODINGS, **reload})
+            data, coding, kind = decode_body(body, h) if s == 200 else (body, '', '')
+            code = code_differs(data, entry) if entry and s == 200 and ERROR not in h and data is not None and kind != UNDECODABLE \
+                else (False, False, '')
+            # (a copy the page could not read, CORS, never reaches its check, so the page makes no second fetch either)
+            if again or not (retry and code[1]) or cors_refused(final, h, page_origin):
+                return s, h, body, final, data, coding, kind, code, first
+            first = code[2]
+
+    def fallback_url(entry):
+        """(the URL WasmFS's own fetch backend asks for entry's file, how it is mounted) or (None, why not asked), as
+        WasmStartup.cpp mounts wasm-manifest.json: each entry with a path and a url at new URL(url, location.href).href; a file
+        under a root (its path /<Root>/<below>, its URL ending in /<below>, the root's base URL the first such entry's) is
+        asked at <root URL>//<below>, another at <its URL's folder>//<name>, a late file at its own URL. Entries are matched to
+        the probed one by their engine URL. Without a path for it (a list webdoctor builds, or a stage before paths) the
+        file is taken as one its directory mounts."""
+        asked = page_request_url(entry['url'], engine_base)[0]
+        roots, dirs = {}, {}
+        for m in manifest:
+            path, href = m.get('path'), page_request_url(m['url'], engine_base)[0] if truthy(m.get('url')) else None
+            if not (isinstance(path, str) and path and href):
+                continue
+            slash, url_slash = path.rfind('/'), href.rfind('/')
+            mounted = slash > 0 and not any(c in path for c in '#?%') and \
+                urllib.parse.unquote(href[url_slash + 1:]) == path[slash + 1:]
+            rooted, below, root_url = False, path[path.find('/', 1) + 1:], ''
+            if mounted and path.find('/', 1) != -1:
+                decoded = urllib.parse.unquote(href)
+                if len(decoded) > len(below) + 1 and decoded.endswith('/' + below):
+                    end = len(href)   # DropUrlComponents(): the URL without its last (slashes in below + 1) components
+                    for _ in range(below.count('/') + 1):
+                        end = href.rfind('/', 0, end) if end > 0 else -1
+                    root_url = href[:end] if end >= 0 else ''
+                    rooted = roots.setdefault(path[:path.find('/', 1)], root_url) == root_url
+            if mounted and not rooted:
+                mounted = dirs.setdefault(path[:slash], href[:url_slash]) == href[:url_slash]
+            if href != asked:
+                continue
+            if not mounted:
+                return None, (f'the engine does not mount {path} from {m["url"]} (a manifest directory maps to one URL directory '
+                              'and keeps file names), so it never reads it')
+            if truthy(m.get('late')):
+                return None, 'a late file has a fetch backend of its own, which asks for its own URL (probed above)'
+            # the engine joins the raw path (WasmFetchBackend.cpp, WasmFS's fetch_backend.cpp: Url + "/" + Name); fetch()
+            # percent-encodes it as the URL parser encodes a path, so a space reaches the host as %20
+            return ((root_url + '//' + _encode(below, PATH_ENCODE), f'{path}: <root>//<path below the root>') if rooted else
+                    (href[:url_slash] + '//' + _encode(path[slash + 1:], PATH_ENCODE), f'{path}: <dir>//<name>'))
+        p = urllib.parse.urlsplit(asked)
+        d, name = p.path.rsplit('/', 1)
+        return urllib.parse.urlunsplit((p.scheme, p.netloc, d + '//' + name, '', '')), \
+            'wasm-manifest.json gives no path for it: taken as <dir>//<name>'
+
+    def br_copy(url, asked, entry, name, plain):
         """A listed "br" is the staged .br sibling's size (check_stage.py); the page itself never compares it (sw.js and
         wasm-loader.js read it only for progress and the HTTP-cache estimate: sw.js wire = entry.br || entry.size,
         wasm-loader.js wire(f)). plain: the headers of the GET that offered only gzip and deflate. When that answer came
@@ -655,7 +912,7 @@ def doctor(url, hash_containers=False):
         listed_br = count(entry.get('br'))
         if not listed_br:
             return
-        s, h, body = request(base + url, page=page_url, headers={'Accept-Encoding': 'br', 'Origin': page_origin}, read=listed_br + 1)
+        s, h, body = request(asked, page=page_url, headers={'Accept-Encoding': 'br', 'Origin': page_origin}, read=listed_br + 1)
         if s != 200 or ERROR in h:
             return   # the GET above judged the file; this one only compares a sibling
         coded = h.get('content-encoding', '').strip().lower() == 'br'
@@ -695,10 +952,12 @@ def doctor(url, hash_containers=False):
     if not listed_script and project and '%' not in project:
         for config in ('', 'Shipping', 'Test', 'DebugGame'):
             name = f'{project}/Binaries/Wasm/{game}' + (f'-Wasm-{config}' if config else '') + '.js'
-            if not re.fullmatch(PART_PATH, name):
+            head_url, why = page_request_url(name, doc_base)   # (not listed: the worker passes it on as asked)
+            if head_url is None:   # the page's fetch() throws: its search ends
+                ended = f'{name}: {why}'
                 break
             # (as the page asks: cache: 'no-cache', and an answer after 5 s ends its search)
-            head_s, head_h, _, head_final = request(base + name, method='HEAD', page=page_url, read=False, final_url=True,
+            head_s, head_h, _, head_final = request(head_url, method='HEAD', page=page_url, read=False, final_url=True,
                                                     headers={'Origin': page_origin, 'Cache-Control': 'no-cache', 'Pragma': 'no-cache'},
                                                     timeout=5)
             if head_s and cors_refused(head_final, head_h, page_origin):
@@ -712,18 +971,21 @@ def doctor(url, hash_containers=False):
     fallback = '' if found else (f' (the page\'s name when its list names no script: its HEAD search ended at {ended}, UE-412638)' if ended
                                  else ' (the page\'s name when its list names no script and the host has none of '
                                  '<Game>.js, <Game>-Wasm-Shipping.js, -Test.js or -DebugGame.js: UE-412638)')
+    # the URL the host sees for the script (the data cache's key for a listed one it serves; else fetch(scriptUrl) as made)
+    js_url, js_why = request_url(listed_script) if listed_script else page_request_url(script, doc_base)
     if not project or '%' in project:
         add(False, what, 'the page names no project (<meta name="ue-project">), so it stops before the game script', r)
     elif listed_script and split(listed_script):   # a script listed with parts is checked through them (through_parts)
         glue_wasm = f'{project}/Binaries/Wasm/' + script.split('/')[-1][:-3] + '.wasm'
-    elif not re.fullmatch(PART_PATH, script):
-        add(False, what, f'{script!r}: webdoctor checks only a script path of plain segments', None)
+    elif js_url is None:   # the browser cannot build its URL: the page's fetch() and its script load fail
+        add(False, what, f'{script!r}: {js_why}', None)
     else:
-        js_s, js_h, js_body, js_final = request(base + script, page=page_url, final_url=True,
-                                                headers={'Origin': page_origin, 'Accept-Encoding': OFFERED_ENCODINGS})
+        # the bytes the page gets: fetch() and the script load decode its Content-Encoding (decode_body()). The page's own check
+        # (code_differs(): wasm-loader.js bodyDiffers(), and sw.js differs() for the data cache's read) fetches a listed
+        # script that differs once more with cache: 'reload', and goes on with that copy
+        js_s, js_h, js_body, js_final, js_data, js_coding, js_kind, (judged, differ, code_detail), js_first = \
+            code_get(js_url, listed_script, True)
         js_type = js_h.get('content-type', '').split(';')[0].strip()
-        # the bytes the page gets: fetch() and the script load decode its Content-Encoding (decode_body())
-        js_data, js_coding, js_kind = decode_body(js_body, js_h) if js_s == 200 else (js_body, '', '')
         js_text, quote = (js_data or b'').decode('utf-8', 'replace'), "[\"']"   # the page's readsBlob test (none on bytes it cannot read)
         blob = bool(re.search(r'Module\[' + quote + r'mainScriptUrlOrBlob' + quote + r'\]|Module\.mainScriptUrlOrBlob\b', js_text)) and \
             not re.search(r'ignoredModuleProp\(' + quote + r'mainScriptUrlOrBlob' + quote + r'\)', js_text)
@@ -747,26 +1009,25 @@ def doctor(url, hash_containers=False):
         else:
             ok, route = js_type in JS_TYPES, 'by URL' + ('' if js_type in JS_TYPES else ', which needs a JavaScript type')
         bad_coding = js_kind == UNDECODABLE
-        listed_sha1 = sha1_of(listed_script) if listed_script else None
-        digest = hashlib.sha1(js_data).hexdigest() if listed_sha1 and js_s == 200 and ERROR not in js_h and js_data is not None else None
-        # bytes after the first gzip member, which browsers drop: judged by the listed sha1 below when there is one; without
-        # one nothing shows that the first member is the whole script, so the script fails (UE-413193)
-        unjudged_extra = js_kind == EXTRA and digest is None
+        # bytes after the first gzip member, which browsers drop: judged by the listed size and sha1 below when the list gives
+        # a 40-hex sha1; without one nothing shows that the first member is the whole script, so the script fails (UE-413193)
+        unjudged_extra = js_kind == EXTRA and not judged
         extra_why = js_coding if js_kind == EXTRA else ''
-        if js_kind == EXTRA and (digest is None or digest == listed_sha1):   # (a stale hash names the cause in its own check)
-            js_coding = extra_note(js_coding, digest is not None)
+        if js_kind == EXTRA and not differ:   # (a stale copy names the cause in its own check)
+            js_coding = extra_note(js_coding, judged)
         add(js_s == 200 and ok and not bad_coding and not unjudged_extra, what,
             f'{script}: {js_s} {js_h.get("content-type")} {len(js_body)} bytes' + fallback +
             (f'; loads {route}' if js_s == 200 and not bad_coding else '') + (f'; {js_coding}' if js_coding else ''), (js_s, js_h, (200,)))
-        # A listed script read whole is hashed as the .wasm's parts are (the decoded bytes, a 40-hex sha1 only): the page
-        # refuses a stale copy (wasm-loader.js bodyDiffers(); sw.js differs() for the data cache's): it fetches it once more
-        # with cache: 'reload' and stops if it still differs. A script without such a sha1, or served with a coding
-        # webdoctor does not decode, is not hashed (the script check says so)
-        if digest is not None:
-            add(digest == listed_sha1, 'the listed game script hashes to its sha1 (the page fetches a stale copy once more, then stops)',
-                f'{script}: sha1 {digest}, listed {listed_sha1}' + (f'; {extra_why}' if extra_why and digest != listed_sha1 else ''), None)
+        # A listed script read whole is judged as the page judges it (code_differs(): its decoded bytes against the listed
+        # size and a 40-hex sha1): the page fetches a copy that differs once more with cache: 'reload' and stops if it still
+        # differs (wasm-loader.js bodyDiffers(), with or without the data cache; sw.js differs() for the data cache's read). A
+        # script without such a sha1 is not judged, by the page either; one served with a coding webdoctor does not decode
+        # is not hashed (the script check says so)
+        if judged:
+            add(not differ, CODE_CHECK.format('the listed game script'),
+                f'{script}: {code_detail}' + (f'; {extra_why}' if extra_why and differ else '') + refetched(js_first, differ), None)
         if listed_script and js_s == 200:
-            br_copy(script, listed_script, 'the game script', js_h)
+            br_copy(script, js_url, listed_script, 'the game script', js_h)
         # The .wasm the glue asks for: the Emscripten glue loads locateFile("<name>.wasm") (findWasmBinary()), which the
         # page maps to <ue-project>/Binaries/Wasm/<name> (wasm-loader.js locateFile); <name> is the linked output's, the
         # script's own name with .wasm, which a glue whose text cannot be read is taken to ask for. A script that does not
@@ -828,9 +1089,8 @@ def doctor(url, hash_containers=False):
         for i, part in enumerate(parts):
             part = part if isinstance(part, dict) else {}
             purl, why = part_url(base, part)
-            if purl is None:   # webdoctor checks only part urls it can build exactly as the page does
-                problems.append(f'part {i}: {part.get("url")!r}: {why}; webdoctor checks only part urls of plain segments '
-                                'with a 40-hex sha1')
+            if purl is None:   # no URL the page can fetch, a url form webdoctor does not resolve, or a sha1 no stage tool writes
+                problems.append(f'part {i}: {why}')
                 if failed is None:
                     failed = (0, {ERROR: f'part {i}: {part.get("url")!r} is not a part webdoctor can check'}, expect)
                 continue
@@ -948,9 +1208,14 @@ def doctor(url, hash_containers=False):
 
     if wasm and split(wasm):
         through_parts(wasm)
+    elif wasm and request_url(wasm)[0] is None:   # the browser cannot build its URL: the page's fetch() of it fails
+        add(False, 'the .wasm is served as application/wasm', f'{wasm["url"]!r}: {request_url(wasm)[1]}', None)
     elif wasm:
-        s, h, body, wasm_url = request(base + wasm['url'], page=page_url, headers={'Accept-Encoding': OFFERED_ENCODINGS, 'Origin': page_origin},
-                                       read=True, final_url=True)
+        wasm_asked = request_url(wasm)[0]
+        # UE-413209: the whole .wasm is judged as the page judges a code file (code_differs(): sw.js fill() hashes it as it
+        # arrives when the list gives a 40-hex sha1, and differs() compares a set size and the sha1; a copy that differs is
+        # fetched once more with cache: 'reload', refetchCode()). Under ?sw=0 nothing checks or fetches it again
+        s, h, body, wasm_url, data, coding, kind, (judged, differ, code_detail), wasm_first = code_get(wasm_asked, wasm, data_cache)
         r = (s, h, (200,))
         add(h.get('content-type', '').split(';')[0].strip() == 'application/wasm', 'the .wasm is served as application/wasm', f'{s} {h.get("content-type")}', r)
         # The page fetches the .wasm with CORS (wasm-loader.js, the Emscripten loader: fetch(url, {credentials:
@@ -963,25 +1228,32 @@ def doctor(url, hash_containers=False):
             'same origin' if same else f'{wasm_url}: Access-Control-Allow-Origin={h.get("access-control-allow-origin")}' +
             ('; it contains multiple values' if ',' in acao else ''), r)
         enc = h.get('content-encoding', '')
-        data, coding, kind = decode_body(body, h) if s == 200 else (body, '', '')
         expect = listed_size(wasm)[0]
         bad = kind == UNDECODABLE
-        # bytes after the first gzip member, which browsers drop: the listed size judges the first member; without one
-        # nothing shows that it is the whole .wasm, so the GET fails (UE-413193)
+        # bytes after the first gzip member, which browsers drop: the listed size or a 40-hex sha1 judges the first member;
+        # without either nothing shows that it is the whole .wasm, so the GET fails (UE-413193)
         sized = data is not None and bool(expect) and len(data) == expect
-        add(not bad and (data is None or not expect or len(data) == expect) and not (kind == EXTRA and not expect),
+        add(not bad and (data is None or not expect or len(data) == expect) and not (kind == EXTRA and not expect and not judged),
             f'the whole-file .wasm GET is complete ({enc or "identity"})',
-            (f'{len(data)} bytes, expected {expect}' if data is not None else coding) + ('; contents not hashed' if data is not None else '') +
-            (f'; {coding if expect and not sized else extra_note(coding, sized)}' if kind == EXTRA else ''), r)
+            (f'{len(data)} bytes, expected {expect}' if data is not None else coding) +
+            ('; contents not hashed (no 40-hex sha1 listed)' if s == 200 and data is not None and sha1_of(wasm) is None else '') +
+            (f'; {coding if (expect and not sized) or differ else extra_note(coding, sized or judged)}' if kind == EXTRA else ''), r)
+        if judged:
+            add(not differ, CODE_CHECK.format('the whole .wasm'), f'{wasm["url"]}: {code_detail}' +
+                ('' if not differ or data_cache else '; the page is opened with ?sw=0, which does not check the module: it would '
+                 'compile these bytes and run them with the listed game script') +
+                (f'; {coding}' if kind == EXTRA and differ else '') + refetched(wasm_first, differ), None)
         if s == 200:
-            br_copy(wasm['url'], wasm, 'the .wasm', h)
+            br_copy(wasm['url'], wasm_asked, wasm, 'the .wasm', h)
     for entry in files:   # every other entry listed with parts, in listing order
         if entry is not wasm and split(entry):
             through_parts(entry)
     if (ucas or paks) and not container:
         add(False, 'a listed container can be read in ranges', 'no listed .ucas or Content/Paks file has a usable size (a byte count above 0, and not listed with parts), so the Range checks cannot run', None)
-    if container:
-        url = base + container['url']
+    if container and request_url(container, engine=True)[0] is None:   # the engine cannot build its URL: its reads fail
+        add(False, 'a listed container can be read in ranges', f'{container["url"]!r}: {request_url(container, engine=True)[1]}', None)
+    elif container:
+        url = request_url(container, engine=True)[0]
         size = container['size']
         # Each answer is judged on the bytes that arrived and against the size the stage lists, the total after the slash
         # included (FirstFetch takes a container's size from it). A server ends a range at the file's last byte (RFC 9110,
@@ -989,7 +1261,7 @@ def doctor(url, hash_containers=False):
         # 1) FetchRanges' largest request, a merged 4 MiB read: 206 and that many bytes. Its body is read only on a 206, so
         # a host that ignores Range costs nothing here
         n = min(MERGED_BYTES, size)
-        s, h, body = request(url, page=page_url, headers={'Range': f'bytes=0-{MERGED_BYTES - 1}', **RANGE_HEADERS}, read=lambda status: n + 1 if status == 206 else False)
+        s, h, body = ranged(url, f'bytes=0-{MERGED_BYTES - 1}', lambda status: n + 1 if status == 206 else False)
         cr, enc = h.get('content-range', ''), h.get('content-encoding')
         add(cr.strip() == f'bytes 0-{n - 1}/{size}' and len(body) == n and not enc,
             'a 4 MiB Range read (the engine\'s merged reads) answers 206 with its range, its bytes and no compression',
@@ -997,7 +1269,7 @@ def doctor(url, hash_containers=False):
         # 2) one 256 KiB block, read to one byte more than the range: enough to see a longer answer, and a whole-file 200
         # costs no more than that
         n = min(BLOCK_BYTES, size)
-        s, h, body = request(url, page=page_url, headers={'Range': f'bytes=0-{BLOCK_BYTES - 1}', **RANGE_HEADERS}, read=n + 1)
+        s, h, body = ranged(url, f'bytes=0-{BLOCK_BYTES - 1}', n + 1)
         r = (s, h, (206,))
         cr = h.get('content-range', '')
         add(s == 206, 'a Range read answers 206 (a 200 of the whole file needs the service worker everywhere)',
@@ -1008,7 +1280,7 @@ def doctor(url, hash_containers=False):
         block = body if s == 206 and ERROR not in h and cr.strip() == f'bytes 0-{n - 1}/{size}' and len(body) == n and \
             not h.get('content-encoding') else None
         # 3) FirstFetch's size read of a .ucas
-        s, h, body = request(url, page=page_url, headers={'Range': 'bytes=0-0', **RANGE_HEADERS}, read=2)
+        s, h, body = ranged(url, 'bytes=0-0', 2)
         cr = h.get('content-range', '')
         enc = h.get('content-encoding')
         add(cr.strip() == f'bytes 0-0/{size}' and len(body) == 1 and not enc, 'the size read (bytes=0-0) answers bytes 0-0/<listed size>',
@@ -1018,8 +1290,7 @@ def doctor(url, hash_containers=False):
         # which covers them, when that read passed. A host that answers from byte 0 or from the wrong offset fails
         a = UNALIGNED_OFFSET if size > UNALIGNED_OFFSET + 1 else size // 2
         n = min(UNALIGNED_BYTES, size - a)
-        s, h, body = request(url, page=page_url, headers={'Range': f'bytes={a}-{a + n - 1}', **RANGE_HEADERS},
-                             read=lambda status: n + 1 if status == 206 else False)
+        s, h, body = ranged(url, f'bytes={a}-{a + n - 1}', lambda status: n + 1 if status == 206 else False)
         cr, enc = h.get('content-range', ''), h.get('content-encoding')
         judged = s == 206 and ERROR not in h and cr.strip() == f'bytes {a}-{a + n - 1}/{size}' and len(body) == n and not enc
         same = not judged or block is None or body == block[a:a + n]
@@ -1028,11 +1299,17 @@ def doctor(url, hash_containers=False):
             f'{container["url"]}: {s} Content-Range={cr} {len(body)} bytes Content-Encoding={enc}' +
             ('; bytes not compared (the 256 KiB read from byte 0 did not pass)' if judged and block is None else
              '' if same else f'; not the bytes at {a} (the 256 KiB read from byte 0 differs there)'), (s, h, (206,)))
-        parts = urllib.parse.urlsplit(url)
-        d, name = parts.path.rsplit('/', 1)
-        double = urllib.parse.urlunsplit((parts.scheme, parts.netloc, d + '//' + name, '', ''))
-        s, h, _ = request(double, page=page_url, headers={'Range': 'bytes=0-15', **RANGE_HEADERS}, read=False)
-        add(s in (200, 206), 'a <dir>//<name> URL answers (the engine\'s fetch backend asks for it)', f'{s}', (s, h, (200, 206)))
+        # WasmFS's own fetch backend (the engine's fallback when the page's IO worker does not start) joins the base URL of a
+        # mount with '/' and a child path that starts with '/': <root URL>//<path below the root> for a file under a root
+        # mount, <dir URL>//<name> for one its directory mounts (WasmStartup.cpp; fallback_url()). That URL reaches the host
+        # as asked without the data cache; with it the worker collapses the slashes and reads the key probed above
+        double, how = fallback_url(container) if url == page_request_url(container['url'], engine_base)[0] else \
+            (None, 'the data cache serves this file: its worker collapses the slashes of that URL and reads the key probed above')
+        if double:
+            s, h, _ = ranged(double, 'bytes=0-15', False)
+            add(s in (200, 206), DOUBLE_CHECK, f'{double[len(base):] if double.startswith(base) else double}: {s} ({how})', (s, h, (200, 206)))
+        elif how:
+            add(True, DOUBLE_CHECK, f'not asked: {how}', None)
     # 5) the fetch backend's first read of a file it serves (FirstFetch): two chunks from byte 0. On a file shorter than
     # that the range runs past its end, which a server answers with the file's bytes up to its end (RFC 9110, 14.1.2);
     # FirstFetch also takes a 200 of the whole file, and reads a 416 as an empty file. The body is read to the range and
@@ -1040,11 +1317,13 @@ def doctor(url, hash_containers=False):
     fetched = [f for f in usable(paks) if not f['url'].endswith('.ucas')]
     chunk_of = lambda f: LATE_CHUNK_BYTES if f.get('late') is True else FETCH_CHUNK_BYTES
     first = next((f for f in fetched if f['size'] < 2 * chunk_of(f)), None) or next(iter(fetched), None)
-    if first:
-        url, size, chunk = base + first['url'], first['size'], chunk_of(first)
+    if first and request_url(first, engine=True)[0] is None:
+        add(False, 'the fetch backend\'s first read (two chunks from byte 0, past the end of a shorter file) answers the file\'s start',
+            f'{first["url"]!r}: {request_url(first, engine=True)[1]}', None)
+    elif first:
+        url, size, chunk = request_url(first, engine=True)[0], first['size'], chunk_of(first)
         n = min(2 * chunk, size)
-        s, h, body = request(url, page=page_url, headers={'Range': f'bytes=0-{2 * chunk - 1}', **RANGE_HEADERS},
-                             read=lambda status: n + 1 if status in (200, 206) else False)
+        s, h, body = ranged(url, f'bytes=0-{2 * chunk - 1}', lambda status: n + 1 if status in (200, 206) else False)
         cr, enc = h.get('content-range', ''), h.get('content-encoding')
         whole = len(body) == size if size <= n else (len(body) == n + 1 and h.get('content-length') in (None, str(size)))
         good = not enc and ((s == 206 and cr.strip() == f'bytes 0-{n - 1}/{size}' and len(body) == n) or (s == 200 and whole))
@@ -1899,7 +2178,8 @@ def wasm_parts_test():
 
 
 def browser_rules_test():
-    """The part urls webdoctor checks (plain segments) and the ones it names instead, mixed content on redirects (a
+    """The part urls webdoctor requests as the data cache does (UE-413202) and the ones it names (a URL the browser's
+    URL parser rejects, or a form webdoctor does not resolve), mixed content on redirects (a
     part's and the whole .wasm's), and a redirect to a port the socket API rejects, on local hosts. A page on 127.0.0.1 is a
     secure context; http://0.0.0.0 is not trustworthy."""
     ok = True
@@ -1937,19 +2217,29 @@ def browser_rules_test():
     named = (lambda words: {kparts: words, korigin: stage_tool, ksum: stage_tool})
     cases = ((plain, hexa, True, None, None, {}, f'/G/Binaries/Wasm/G.wasm.1?v={hexa}',
               'a part url of plain segments is requested at <stage folder>/<url>?v=<sha1> and passes'),
-             ('../G/G.wasm.1', hexa, True, None, None, named('not a plain relative path'), '', 'a part url with a dot segment fails by name'),
-             ('//cdn.example/G.wasm.1', hexa, True, None, None, named('not a plain relative path'), '', 'a scheme-relative part url fails by name'),
-             ('https://\u4f8b\u3048.\u30c6\u30b9\u30c8/G/G.wasm.1', hexa, True, None, None, named('not a plain relative path'), '',
-              'a part url on a Unicode host fails by name, without a request'),
-             ('G/Binaries/Wasm/G%20wasm.1', hexa, True, None, None, named('not a plain relative path'), '',
-              'a part url with % fails by name'),
-             ('G\\Binaries\\Wasm\\G.wasm.1', hexa, True, None, None, named('not a plain relative path'), '',
-              'a part url with a backslash fails by name'),
-             (plain + '?x=1', hexa, True, None, None, named('not a plain relative path'), '', 'a part url with a query fails by name'),
-             (plain + '#f', hexa, True, None, None, named('not a plain relative path'), '', 'a part url with a fragment fails by name'),
-             ('https://127.0.0.1:99999/G/Binaries/Wasm/G.wasm.1', hexa, True, None, None, named('not a plain relative path'), '',
+             # UE-413202: a relative, root-relative or absolute part url is requested as the data cache requests it
+             # (page_request_url()); another form is named without a request
+             ('x/../G/Binaries/Wasm/G.wasm.1', hexa, True, None, None, {}, f'/G/Binaries/Wasm/G.wasm.1?v={hexa}',
+              'a part url with a dot segment is resolved as the page resolves it, and passes'),
+             ('/G/Binaries/Wasm/G.wasm.1', hexa, True, None, None, {}, f'/G/Binaries/Wasm/G.wasm.1?v={hexa}',
+              'a root-relative part url is requested from the origin\'s root, and passes'),
+             ('//0.0.0.0:9/G.wasm.1', hexa, True, None, None, named(UNJUDGED), '',
+              'a scheme-relative part url is named as a form webdoctor does not resolve, without a request'),
+             ('G/Binaries/Wasm/G%2Ewasm.1', hexa, True, None, None, {}, f'/G/Binaries/Wasm/G%2Ewasm.1?v={hexa}',
+              'a part url with % is requested with the escape as written, and passes'),
+             ('G/Binaries/Wasm/G wasm.1', hexa, True, None, None, {}, f'/G/Binaries/Wasm/G%20wasm.1?v={hexa}',
+              'a part url with a space is requested percent-encoded, as the browser sends it, and passes'),
+             ('G\\Binaries\\Wasm\\G.wasm.1', hexa, True, None, None, named(UNJUDGED), '',
+              'a part url with backslashes is named as a form webdoctor does not resolve, without a request'),
+             ('G/Binaries/Wasm/G\ud800.wasm.1', hexa, True, None, None, named(UNJUDGED), '',
+              'a part url with an unpaired surrogate is named, without a request or a traceback'),
+             (plain + '?x=1', hexa, True, None, None, {}, f'/G/Binaries/Wasm/G.wasm.1?x=1?v={hexa}',
+              'a part url with a query is requested at <url>?x=1?v=<sha1>, as the data cache writes it'),
+             (plain + '#f', hexa, True, None, None, {}, '/G/Binaries/Wasm/G.wasm.1',
+              'a part url with a fragment is requested without ?v=<sha1>, which the data cache appends to the fragment fetch() drops'),
+             ('https://127.0.0.1:99999/G/Binaries/Wasm/G.wasm.1', hexa, True, None, None, named("the browser's URL parser rejects it"), '',
               'a part url with an invalid port fails by name, without a request or a traceback'),
-             ('http://[bad/G/Binaries/Wasm/G.wasm.1', hexa, True, None, None, named('not a plain relative path'), '',
+             ('http://[bad/G/Binaries/Wasm/G.wasm.1', hexa, True, None, None, named("the browser's URL parser rejects it"), '',
               'a part url the browser\'s URL parser rejects fails by name, without a request or a traceback'),
              (plain, 'z' * 40, True, None, None, named('its sha1 is not 40 hex digits'), '', 'a part sha1 that is not 40 hex digits fails by name'),
              (plain, hexa, True, '.1', None, {kparts: 'mixed content', korigin: 'mixed content', ksum: 'mixed content'}, '',
@@ -1982,7 +2272,7 @@ def browser_rules_test():
             write_page(d)
             with open(os.path.join(d, 'sw.js'), 'w') as f:
                 f.write('//')
-            for name, data in (('G.wasm', body), ('G.wasm.0', body[:cut]), ('G.wasm.1', body[cut:])):
+            for name, data in (('G.wasm', body), ('G.wasm.0', body[:cut]), ('G.wasm.1', body[cut:]), ('G wasm.1', body[cut:])):
                 with open(os.path.join(w, name), 'wb') as f:
                     f.write(data)
             with open(os.path.join(d, 'G', 'Content', 'Paks', 'p.ucas'), 'wb') as f:
@@ -2371,8 +2661,9 @@ def listing_test():
                {'the whole-file .wasm GET is complete': 'no listed size or sha1 judges it'}, None,
                'an unlisted whole .wasm (the kill switch) served as two gzip members fails by itself'),
               ([wasm_entry(parts=drop), pak_entry], None, {}, {'coded': {'/G.wasm': 'gzip2'}},
-               {'the whole-file .wasm GET is complete': f'{len(wasm_body) // 2} bytes, expected {len(wasm_body)}; contents not hashed; '}, None,
-               'a listed whole .wasm served as two gzip members fails its size on the first member, naming why'),
+               {'the whole-file .wasm GET is complete': f'{len(wasm_body) // 2} bytes, expected {len(wasm_body)}; ',
+                CODE_CHECK.format('the whole .wasm'): f'{len(wasm_body) // 2} bytes, listed {len(wasm_body)}; sha1 '}, None,
+               'a listed whole .wasm served as two gzip members fails its size and its code check on the first member, naming why'),
               ([wasm_entry(parts=drop), pak_entry], None, {}, {'coded': {'/G.wasm': 'gzip+member'}}, {},
                ('the whole-file .wasm GET is complete', "(Safari's decoder was not checked)"),
                'a listed whole .wasm whose first gzip member has the listed size passes, with a note'),
@@ -2475,9 +2766,11 @@ def gzip_members_test():
 
 
 def page_rules_test():
-    """The page rules webdoctor copies, tied to the shipped template (../../Template): when one of these lines changes,
-    the copy named beside it must be checked again."""
+    """The page rules webdoctor copies, tied to the shipped template (../../Template) and the engine's file backend
+    (Engine/Platforms/Wasm/Source, as paths relative to the template): when one of these lines changes, the copy named
+    beside it must be checked again."""
     template = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'Template')
+    WASM_STARTUP = '../../Source/Runtime/Core/Private/WasmStartup.cpp'
     rules = (('sw.js', 'if (e.url && e.sha1) map.set(', 'indexed()'),
              ('sw.js', 'if (!entry.parts) return fetch(key', 'split()'),
              ('sw.js', "await fetch(new URL(part.url, scope).href + '?v=' + part.sha1, stoppable({ cache: 'no-store' }));", 'part_url()'),
@@ -2502,7 +2795,7 @@ def page_rules_test():
               'doctor(): the listed game script that differs is fetched once more (the page\'s own check)'),
              ('sw.js', 'const differs = (got, entry) => (!!entry.size && got.size !== entry.size) || got.sha1 !== String(entry.sha1).toLowerCase();',
               'through_parts(), doctor(), listed_size(): a code file that differs in size or sha1, differs()'),
-             ('sw.js', '(Array.isArray(list) ? keepList(list) : killSwitch(list))', 'doctor(): the kill switch'),
+             ('sw.js', '.then(async (list) => { if (!Array.isArray(list)) await killSwitch(list); return list; });', 'doctor(): the kill switch'),
              ('wasm-loader.js', "if (!Array.isArray(files)) { swOff = !!(files && files.sw === 'off'); files = []; }", 'doctor(): the kill switch'),
              ('wasm-loader.js', 'const splitLate = splitFiles.find((f) => f.late);', 'through_parts(): a late file in parts'),
              ('wasm-loader.js', "if (pageMeta('ue-sw-isolation') === '1' && !window.crossOriginIsolated && 'serviceWorker' in navigator && query.get('sw') !== '0') {",
@@ -2511,7 +2804,22 @@ def page_rules_test():
              ('sw.js', 'const MAX_CACHED_FILE_BYTES = 1024 * 1024 * 1024;', 'DATA_CACHE_MAX_BYTES'),
              ('sw.js', "if (cacheable(href, entry) && await fits(entry.size)) await fill(href, entry);", 'through_parts(): over the limit'),
              ('wasm-loader.js', "files = await (await fetch('wasm-cache.json', { cache: 'no-cache' })).json();", 'doctor(): wasm-cache.json (CORS)'),
-             ('sw.js', "manifestPromise = fetch(new URL('wasm-cache.json', self.registration.scope), { cache: 'no-cache' })", 'doctor(): wasm-cache.json (CORS)'),
+             ('sw.js', "const listed = fetch(new URL('wasm-cache.json', self.registration.scope), { cache: 'no-cache' })", 'doctor(): wasm-cache.json (CORS)'),
+             # UE-413202: the URLs the page and the engine ask for (page_request_url(), request_url(), fallback_url())
+             ('sw.js', 'for (const e of entries) { if (e.url && e.sha1) map.set(new URL(e.url, self.registration.scope).href, e); }',
+              'request_url(): the data cache serves an entry at its url resolved against its scope'),
+             ('sw.js', "const url = request.url.split('?')[0].split('#')[0].replace(/([^:\\/])\\/{2,}/g, '$1/');",
+              'collapsed(), request_url(): the worker looks a request up without its query, slashes collapsed'),
+             ('sw.js', "const key = url + '?v=' + entry.sha1;", 'request_url(): the key every network read of a listed file asks for'),
+             ('sw.js', 'if (failed.has(key)) return toNetwork(key, range);', 'request_url(): a read that goes to the network asks the key'),
+             ('wasm-loader.js', '      let response = await fetch(scriptUrl);', 'request_url(): the script fetched against the document base'),
+             (WASM_STARTUP, 'new URL(Entry.url, (typeof location !== "undefined") ? location.href : "http://localhost/").href',
+              'request_url(engine=True), fallback_url(): the engine resolves its manifest against location.href'),
+             (WASM_STARTUP, '&& PercentDecode(Url.substr(UrlSlash + 1)) == Path.substr(PathSlash + 1);', 'fallback_url(): which entries the engine mounts'),
+             (WASM_STARTUP, 'Entry.bRooted = RootUrls.emplace(Root, Base).first->second == Base;', 'fallback_url(): a root mount\'s base URL'),
+             (WASM_STARTUP, "// Note: the backend requests <base>//<path> (it joins with '/' and child paths start with '/'); hosts must accept it.",
+              'fallback_url(): WasmFS\'s own backend asks <root>//<path below it>'),
+             ('../../Source/Runtime/Core/Private/WasmFetchBackend.cpp', 'Url + "/" + Name', 'fallback_url(): the IO worker\'s backend joins with one slash'),
              ('wasm-loader.js', "manifest = await (await fetch('wasm-manifest.json', { cache: 'no-cache' })).json();",
               'doctor(): wasm-manifest.json'),
              ('wasm-loader.js', "const project = pageMeta('ue-project');", 'doctor(): the game script'),
@@ -2671,8 +2979,304 @@ def page_url_test():
     return ok
 
 
+def stage_with(root, entries, manifest, files):
+    """A test stage at root: index.html naming project G, sw.js, files {url path: bytes}, wasm-cache.json entries and
+    wasm-manifest.json manifest (None: the listing's engine files)."""
+    os.makedirs(root, exist_ok=True)
+    with open(os.path.join(root, 'index.html'), 'w') as f:
+        f.write('<html><head><meta name="ue-project" content="G"></head></html>')
+    with open(os.path.join(root, 'sw.js'), 'w') as f:
+        f.write('//')
+    for url, data in files.items():
+        os.makedirs(os.path.join(root, *url.split('/')[:-1]), exist_ok=True)
+        with open(os.path.join(root, *url.split('/')), 'wb') as f:
+            f.write(data)
+    write_lists(root, entries, manifest)
+
+
+def request_url_test():
+    """UE-413202: every probe asks the URL the page or the engine asks (page_request_url(), request_url(), fallback_url()):
+    the URL parser's rules on a table, then local hosts that answer one form of a URL and not another. Each host case
+    names the checks that must fail (words their detail holds), the requests the hosts must have seen, and whether no
+    other check may fail."""
+    ok = True
+    h40 = 'ab' * 20
+    # (url, against, version) -> the URL the request asks for, None (the browser fails it too) or UNJUDGED (a form webdoctor
+    # names instead of resolving)
+    table = {('G/Content/Paks/p.ucas', 'http://h/v2/', None): 'http://h/v2/G/Content/Paks/p.ucas',
+             ('G/Content/Paks/p.ucas', 'http://h/v2/index.html?sw=0', h40): f'http://h/v2/G/Content/Paks/p.ucas?v={h40}',
+             ('/G/p.ucas', 'http://h/v2/', None): 'http://h/G/p.ucas',   # root-relative: the origin's root
+             ('https://CDN.example:443/G/p.ucas', 'http://h/v2/', h40): f'https://cdn.example/G/p.ucas?v={h40}',
+             ('http://[::1]:8080/G/p.ucas', 'http://h/', None): 'http://[::1]:8080/G/p.ucas',
+             ('G/Content/Paks/p q.ucas', 'http://h/v2/', None): 'http://h/v2/G/Content/Paks/p%20q.ucas',
+             ('G/Content/Paks/p%20q.ucas', 'http://h/v2/', None): 'http://h/v2/G/Content/Paks/p%20q.ucas',   # an escape as written
+             ('G/G%2Ewasm', 'http://h/v2/', None): 'http://h/v2/G/G%2Ewasm',   # an escaped dot inside a name
+             ('G/' + chr(0xe9) + '.ucas', 'http://h/v2/', None): 'http://h/v2/G/%C3%A9.ucas',
+             ('x/../G/./p.ucas', 'http://h/v2/', None): 'http://h/v2/G/p.ucas',
+             ('http://h/a/../G/p.ucas', 'http://h/v2/', None): 'http://h/G/p.ucas',
+             ('../../../G/p.ucas', 'http://h/v2/', None): 'http://h/G/p.ucas',
+             # dot segments are removed from the path alone: a path starting with '//' keeps its host
+             ('http://h//assets/.hidden/part', 'http://h/', None): 'http://h//assets/.hidden/part',
+             ('x/../part', 'http://h//assets/', None): 'http://h//assets/part',
+             ('G/p.ucas?x=1', 'http://h/v2/', h40): f'http://h/v2/G/p.ucas?x=1?v={h40}',   # href + '?v=' + sha1, as the worker writes it
+             ('G/p.ucas#f', 'http://h/v2/', h40): 'http://h/v2/G/p.ucas',   # '?v=' lands in the fragment, which fetch() drops
+             ('?variant=1', 'http://h/stage/index.html', None): 'http://h/stage/index.html?variant=1',   # a query alone keeps the base's path
+             ('G/p.ucas', 'http://h/v2/', h40.upper()): f'http://h/v2/G/p.ucas?v={h40.upper()}',   # the sha1 as listed
+             ('G/p.ucas', 'http://h/v2/', 7): 'http://h/v2/G/p.ucas?v=7',
+             ('https://127.0.0.1:99999/G/p.ucas', 'http://h/', None): None, ('http://[bad/G/p.ucas', 'http://h/', None): None,
+             ('data:,x', 'http://h/', None): None, (7, 'http://h/', None): None,
+             ('//cdn.example/G/p.ucas', 'https://h/v2/', None): UNJUDGED,
+             ('G\\Content\\p.ucas', 'http://h/v2/', None): UNJUDGED, ('G/p.ucas?a=\\', 'http://h/v2/', None): UNJUDGED,
+             ('%2e%2e/G/p.ucas', 'http://h/v2/', None): UNJUDGED, ('G/.%2E/p.ucas', 'http://h/v2/', None): UNJUDGED,
+             ('http:G/p.ucas', 'http://h/v2/', None): UNJUDGED,
+             ('https://fa' + chr(0xdf) + '.de/G/p.ucas', 'http://h/', None): UNJUDGED, ('http://a b/G/p.ucas', 'http://h/', None): UNJUDGED,
+             ('http://u@h/G/p.ucas', 'http://h/', None): UNJUDGED,
+             ('G/p\ud800.ucas', 'http://h/v2/', None): UNJUDGED, ('G/p.ucas', 'http://h/v2/', 'a\udc00'): UNJUDGED,
+             ('G/p.ucas?', 'http://h/v2/', h40): UNJUDGED, ('G/p.ucas?#f', 'http://h/v2/', None): UNJUDGED,
+             ('  G/p.ucas\n', 'http://h/v2/', None): UNJUDGED}
+
+    def resolved(k, want):
+        try:
+            got, why = page_request_url(*k)
+        except Exception as e:
+            return False, repr(e)
+        return (got is None and UNJUDGED in why) if want is UNJUDGED else (got == want and (got is not None or UNJUDGED not in why)), got or why
+    wrong = {k: (got, want) for k, want in table.items() for good, got in (resolved(k, want),) if not good}
+    ok &= not wrong
+    print(('pass' if not wrong else 'FAIL') + ' page_request_url() resolves, encodes and versions the url forms stages write as the page does, '
+          'rejects what the browser rejects and names any other form, without raising' + (f' ({wrong})' if wrong else ''))
+
+    sha = lambda data: hashlib.sha1(data).hexdigest()
+    js, wasm, pak = b'//', b'\0asm' + bytes(range(256)) * 20, bytes(range(256)) * 20
+    P = 'G/Content/Paks/p.ucas'
+    script_check, wasm_check, k4, kfirst = 'the game script the page names', 'the .wasm is served as application/wasm', '4 MiB Range read', 'answers 206 (a 200'
+    asked, other_asked = [], []
+
+    def entries(pak_url=P, folder=''):
+        return [{'url': 'G/Binaries/Wasm/G.js', 'size': len(js), 'sha1': sha(js)},
+                {'url': 'G/Binaries/Wasm/G.wasm', 'size': len(wasm), 'sha1': sha(wasm)},
+                {'url': pak_url, 'size': len(pak), 'sha1': sha(pak)}]
+
+    def host(refuse=None):
+        # refuse(path, query) -> a status the host answers instead of the file (a CDN or firewall rule), else None
+        def make(root):
+            class V(make_handler(root, True)):
+                def translate_path(self, path):   # (no slash folding: a rule on '//' is the host's to make)
+                    return http.server.SimpleHTTPRequestHandler.translate_path(self, path.replace('//', '/'))
+
+                def do_GET(self):
+                    asked.append(self.path)
+                    p = urllib.parse.urlsplit(self.path)
+                    code = refuse(p.path, p.query) if refuse else None
+                    if code:
+                        self.send_response(code)
+                        self.send_header('Content-Length', '0')
+                        self.end_headers()
+                        return
+                    return super().do_GET()
+            return V
+        return make
+
+    def other_host(root, cors):
+        class O(make_handler(root, True)):
+            def do_GET(self):
+                other_asked.append((self.path, self.headers.get('Origin')))
+                return super().do_GET()
+
+            def end_headers(self):
+                if cors:
+                    self.send_header('Access-Control-Allow-Origin', '*')
+                super().end_headers()
+        return O
+    refuse_v = host(lambda path, query: 403 if 'v=' in query else None)   # a CDN or firewall that refuses unknown query strings
+    need_v = host(lambda path, query: 404 if path.startswith('/G/') and 'v=' not in query else None)   # only versioned objects
+    rooted_rule = host(lambda path, query: 404 if '//' in path and not path.startswith('/G/Content/') else None)   # a prefix rule
+    plain = host()
+    bare = lambda path: f'/{path}'
+    keyed = lambda path, data: f'/{path}?v={sha(data)}'
+    # (what, host, stage folder, entries (None: entries()), manifest (None: the listing's), files beside the defaults,
+    #  page path, {check: words its detail holds} that must fail, requests the host must have seen, exact)
+    with_path = [{'url': P, 'size': len(pak), 'path': '/G/' + P[2:]}]
+    cases = (
+        ('a host that refuses ?v= fails: with the data cache every read of a listed file asks <url>?v=<sha1> (a PASS before)',
+         refuse_v, '', None, None, {}, '/', {script_check: '403', wasm_check: '403', k4: '403', kfirst: '403'},
+         [keyed('G/Binaries/Wasm/G.js', js), keyed('G/Binaries/Wasm/G.wasm', wasm), keyed(P, pak)], False),
+        ('the same host passes a page opened with ?sw=0: without the data cache every read asks the bare URL',
+         refuse_v, '', None, None, {}, '/?sw=0', {}, [bare('G/Binaries/Wasm/G.js'), bare('G/Binaries/Wasm/G.wasm'), bare(P)], True),
+        ('a host that serves only versioned objects passes with the data cache (a false FAIL before)',
+         need_v, '', None, None, {}, '/', {}, [keyed(P, pak)], True),
+        ('the same host fails a page opened with ?sw=0, whose reads ask the bare URLs',
+         need_v, '', None, None, {}, '/?sw=0', {script_check: '404', wasm_check: '404', k4: '404'}, [bare(P)], False),
+        ('a root-relative url is asked at the origin\'s root, as the page resolves it (a false FAIL before: <folder>//<url>)',
+         plain, 'v2', entries('/v2/' + P), [{'url': '/v2/' + P, 'size': len(pak)}], {}, '/v2/', {}, [f'/v2/{P}?v={sha(pak)}'], True),
+        ('a url with a space is asked percent-encoded, as the browser sends it (a false FAIL before: InvalidURL)',
+         plain, '', entries('G/Content/Paks/p q.ucas'), None, {'G/Content/Paks/p q.ucas': pak}, '/', {},
+         [f'/G/Content/Paks/p%20q.ucas?v={sha(pak)}'], True),
+        ('the WasmFS fallback\'s URL for a file under a root is <root>//<path below it>: a host rule on the prefix /G/Content/ '
+         'that does not match it fails (a PASS before, which asked <dir>//<name>)',
+         rooted_rule, '', None, with_path, {}, '/?sw=0', {DOUBLE_CHECK: '404'}, ['/G//Content/Paks/p.ucas'], True),
+        ('the same file with a correct host passes, the fallback\'s URL asked in its own shape',
+         plain, '', None, with_path, {}, '/?sw=0', {}, ['/G//Content/Paks/p.ucas'], True),
+        ('a file its directory mounts (its URL does not end in its path below the root) is asked at <dir>//<name>',
+         plain, '', entries('data/p.ucas'), [{'url': 'data/p.ucas', 'size': len(pak), 'path': '/G/Content/Paks/p.ucas'}],
+         {'data/p.ucas': pak}, '/?sw=0', {}, ['/data//p.ucas'], True),
+        ('the fallback\'s URL is percent-encoded as fetch() sends it: a space in the path is asked as %20',
+         plain, '', entries('G/Content/Paks/p q.ucas'),
+         [{'url': 'G/Content/Paks/p q.ucas', 'size': len(pak), 'path': '/G/Content/Paks/p q.ucas'}],
+         {'G/Content/Paks/p q.ucas': pak}, '/?sw=0', {}, ['/G//Content/Paks/p%20q.ucas'], True),
+        ('the same in <dir>//<name>: a space in the name is asked as %20',
+         plain, '', entries('data/p q.ucas'), [{'url': 'data/p q.ucas', 'size': len(pak), 'path': '/G/Content/Paks/p q.ucas'}],
+         {'data/p q.ucas': pak}, '/?sw=0', {}, ['/data//p%20q.ucas'], True),
+        ('a url listed twice is asked with the last entry\'s sha1, as the worker\'s map keeps the last entry for a key',
+         plain, '', entries() + [{'url': P, 'size': len(pak), 'sha1': 'cd' * 20}], None, {}, '/', {},
+         [f'/{P}?v={"cd" * 20}'], False),
+    )
+    for what, make, folder, listing, manifest, extra, path, want, seen, exact in cases:
+        asked.clear()
+        with tempfile.TemporaryDirectory() as root:
+            stage = os.path.join(root, folder) if folder else root
+            stage_with(stage, listing or entries(), manifest,
+                       dict({'G/Binaries/Wasm/G.js': js, 'G/Binaries/Wasm/G.wasm': wasm, P: pak}, **extra))
+            srv = None
+            try:
+                srv = serve(make(root))
+                r = doctor(f'http://127.0.0.1:{srv.server_address[1]}{path}')
+            except Exception as e:
+                r = {'checks': [{'pass': False, 'check': 'doctor() raised', 'detail': repr(e)}]}
+            finally:
+                if srv:
+                    srv.stop()
+        failed = [c for c in r['checks'] if not c['pass']]
+        hit = all(any(k in c['check'] and words in c['detail'] for c in failed) for k, words in want.items()) and \
+            (not exact or len(failed) == len(want)) and all(s in asked for s in seen)
+        ok &= hit
+        print(('pass ' if hit else 'FAIL ') + what + ('' if hit else f' ({[(c["check"], c["detail"]) for c in failed]}; asked {asked})'))
+    # an absolute url on another origin: the probes ask that origin, at the key the data cache asks (a false FAIL before:
+    # <folder><absolute url>), with the page's Origin; that origin must allow the page (CORS), as the engine's fetches need
+    for cors in (True, False):
+        asked.clear()
+        other_asked.clear()
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as cdn:
+            srv = other = None
+            try:
+                other = serve(other_host(cdn, cors))
+                far = f'http://127.0.0.1:{other.server_address[1]}/{P}'
+                stage_with(cdn, [], False, {P: pak})
+                stage_with(root, entries(far), [{'url': far, 'size': len(pak)}], {'G/Binaries/Wasm/G.js': js, 'G/Binaries/Wasm/G.wasm': wasm})
+                srv = serve(plain(root))
+                page = f'http://127.0.0.1:{srv.server_address[1]}'
+                r = doctor(page + '/')
+            except Exception as e:
+                page, r = '', {'checks': [{'pass': False, 'check': 'doctor() raised', 'detail': repr(e)}]}
+            finally:
+                for x in (srv, other):
+                    if x:
+                        x.stop()
+        failed = [c for c in r['checks'] if not c['pass']]
+        if cors:
+            hit = not failed and (f'/{P}?v={sha(pak)}', page) in other_asked and not any(a.startswith('/http') for a in asked)
+            what = 'an absolute url on another origin is asked there with the page\'s Origin, at the key the data cache asks (a false FAIL before)'
+        else:
+            hit = all('without Access-Control-Allow-Origin for the page' in c['detail'] for c in failed) and \
+                all(any(k in c['check'] for c in failed) for k in (k4, kfirst, 'the size read', 'an unaligned Range read'))
+            what = 'the same origin without Access-Control-Allow-Origin fails every range read: the engine\'s CORS fetches cannot read it (a PASS before)'
+        ok &= hit
+        print(('pass ' if hit else 'FAIL ') + what +
+              ('' if hit else f' ({[(c["check"], c["detail"]) for c in failed]}; asked {asked}; other {other_asked})'))
+    return ok
+
+
+def code_file_test():
+    """UE-413209: the game script and a whole .wasm are judged as the page judges a code file (code_differs(): sw.js
+    differs() under its fill() hasher gate, wasm-loader.js bodyDiffers()): a set size and a 40-hex sha1, compared on the
+    decoded bytes; without a 40-hex sha1 neither the page nor webdoctor compares them. Each case names every check that
+    must fail and one that must pass with words its detail holds."""
+    ok = True
+    sha = lambda data: hashlib.sha1(data).hexdigest()
+    js, wasm, pak = b'// the game script', b'\0asm' + bytes(range(256)) * 20, bytes(range(256)) * 20
+    stale_wasm = wasm[:-4] + b'\xff' * 4   # the same size, other bytes: a stale copy a host or a CDN edge keeps
+    P = 'G/Content/Paks/p.ucas'
+    KW, KJ = CODE_CHECK.format('the whole .wasm'), CODE_CHECK.format('the listed game script')
+    KGET, KSIZE = 'the whole-file .wasm GET is complete', 'every size the data cache compares'
+
+    def listing(script=None, module=None):
+        e = [{'url': 'G/Binaries/Wasm/G.js', 'size': len(js), 'sha1': sha(js)},
+             {'url': 'G/Binaries/Wasm/G.wasm', 'size': len(wasm), 'sha1': sha(wasm)},
+             {'url': P, 'size': len(pak), 'sha1': sha(pak)}]
+        for i, changes in ((0, script), (1, module)):
+            for k, v in (changes or {}).items():
+                if v is None:
+                    e[i].pop(k, None)
+                else:
+                    e[i][k] = v
+        return e
+    # (what, entries, the .wasm the host serves, page path, {check: words} that must fail, (check, words) that must pass)
+    cases = (
+        ('a whole .wasm with its listed size and another sha1 fails: the page fetches it again, gets the same copy and stops '
+         '(a PASS before)', listing(), stale_wasm, '/', {KW: f'{len(wasm)} bytes, listed {len(wasm)}; sha1 {sha(stale_wasm)}, listed {sha(wasm)}'},
+         (KGET, f'{len(wasm)} bytes, expected {len(wasm)}')),
+        ('the same stale .wasm under ?sw=0 fails too, saying the page does not check the module there', listing(), stale_wasm,
+         '/?sw=0', {KW: 'does not check the module'}, None),
+        ('a whole .wasm whose bytes match its listed size and sha1 passes', listing(), wasm, '/', {}, (KW, f'sha1 {sha(wasm)}, listed {sha(wasm)}')),
+        ('a whole .wasm without a 40-hex sha1 is not hashed (the page compares nothing either)', listing(module={'sha1': 'v7'}), stale_wasm,
+         '/', {}, (KGET, 'contents not hashed (no 40-hex sha1 listed)')),
+        ('a listed script with its sha1 and another listed size fails: the page compares the size too (a PASS before)',
+         listing(script={'size': len(js) + 1}), wasm, '/', {KJ: f'{len(js)} bytes, listed {len(js) + 1}'}, None),
+        ('a listed script whose size is a string fails (the page compares with ===), as does the size check',
+         listing(script={'size': str(len(js))}), wasm, '/', {KJ: f'listed "{len(js)}"', KSIZE: 'G/Binaries/Wasm/G.js'}, None),
+        ('a listed script with another size and no sha1 is not judged: bodyDiffers() and the data cache need a 40-hex sha1',
+         listing(script={'size': len(js) + 1, 'sha1': None}), wasm, '/', {}, ('the game script the page names', 'G/Binaries/Wasm/G.js: 200')),
+        ('a listed script and a whole .wasm that both match pass', listing(), wasm, '/', {}, (KJ, f'sha1 {sha(js)}, listed {sha(js)}')),
+        # (the .wasm, {url: a stale copy an edge serves to a request without Cache-Control: no-cache}): the page's second
+        # fetch, cache: 'reload', gets the host's copy
+        ('a whole .wasm whose first copy differs and whose reload matches passes: the data cache fetches it again (a FAIL before)',
+         listing(), (wasm, {'G/Binaries/Wasm/G.wasm': stale_wasm}), '/', {}, (KW, 'was fetched again (cache: reload), which matches')),
+        ('the same edge under ?sw=0 fails: without the data cache nothing fetches the module again',
+         listing(), (wasm, {'G/Binaries/Wasm/G.wasm': stale_wasm}), '/?sw=0', {KW: 'does not check the module'}, None),
+        ('a listed script whose first copy differs and whose reload matches passes, under ?sw=0 too (wasm-loader.js fetches it again)',
+         listing(), (wasm, {'G/Binaries/Wasm/G.js': js[:-1] + b'x'}), '/?sw=0', {}, (KJ, 'was fetched again (cache: reload), which matches')),
+        ('a listed script that still differs after its reload fails, naming both copies',
+         listing(script={'sha1': '0' * 40}), wasm, '/', {KJ: 'still differs'}, None),
+    )
+
+    def edge_host(root, edge):
+        class E(make_handler(root, True)):
+            def do_GET(self):
+                stale = edge.get(urllib.parse.urlsplit(self.path).path.lstrip('/'))
+                if stale is None or 'no-cache' in (self.headers.get('Cache-Control') or ''):
+                    return super().do_GET()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/wasm' if self.path.split('?')[0].endswith('.wasm') else 'text/javascript')
+                self.send_header('Content-Length', str(len(stale)))
+                self.end_headers()
+                self.wfile.write(stale)
+        return E
+    for what, entries, served, path, want, must_pass in cases:
+        served, edge = served if isinstance(served, tuple) else (served, {})
+        with tempfile.TemporaryDirectory() as root:
+            stage_with(root, entries, None, {'G/Binaries/Wasm/G.js': js, 'G/Binaries/Wasm/G.wasm': served, P: pak})
+            srv = None
+            try:
+                srv = serve(edge_host(root, edge))
+                r = doctor(f'http://127.0.0.1:{srv.server_address[1]}{path}')
+            except Exception as e:
+                r = {'checks': [{'pass': False, 'check': 'doctor() raised', 'detail': repr(e)}]}
+            finally:
+                if srv:
+                    srv.stop()
+        failed = [c for c in r['checks'] if not c['pass']]
+        hit = len(failed) == len(want) and all(any(k in c['check'] and words in c['detail'] for c in failed) for k, words in want.items())
+        if must_pass:
+            hit &= any(must_pass[0] in c['check'] and c['pass'] and must_pass[1] in c['detail'] for c in r['checks'])
+        ok &= hit
+        print(('pass ' if hit else 'FAIL ') + what + ('' if hit else f' ({[(c["check"], c["detail"]) for c in failed]})'))
+    return ok
+
+
 def self_test():
     ok = page_rules_test()
+    ok &= request_url_test()
+    ok &= code_file_test()
     ok &= page_url_test()
     ok &= range_probe_test()
     ok &= gzip_members_test()
