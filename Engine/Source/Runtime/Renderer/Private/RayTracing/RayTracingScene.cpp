@@ -367,12 +367,8 @@ void FRayTracingScene::BuildInitializationData(bool bUseLightingChannels, bool b
 				FRayTracingInstanceStreamRecords& PersistentRecords = RegularInitializer.PersistentRecords.Emplace();
 				PersistentRecords.MultiTransformMask = &Layer.MultiTransformMask;
 				PersistentRecords.GeometryTable = &GeometryTable;
-				PersistentRecords.ReferencedGeometrySlots = MoveTemp(LayerView.ReferencedGeometrySlots);
-
-				if (bTracingFeedbackEnabled)
-				{
-					PersistentRecords.CachedGeometrySlots = Layer.CachedGeometrySlots;
-				}
+				PersistentRecords.CachedGeometrySlots = Layer.CachedGeometrySlots;
+				PersistentRecords.bWriteRecordGeometryIndices = bTracingFeedbackEnabled;
 
 				LayerView.InstanceStream.Init(MoveTemp(RegularInitializer));
 			}
@@ -1646,19 +1642,6 @@ void FRayTracingScene::MarkInstanceVisible(FInstanceHandle Handle, FViewHandle I
 	FLayerView& LayerView = Layer.Views[InViewHandle];
 
 	MarkInstanceVisibleInStream(Layer, LayerView, Handle.Index);
-
-	const uint32 GeometrySlot = Layer.CachedGeometrySlots[Handle.Index];
-
-	if (GeometrySlot != FRayTracingGeometryTable::InvalidSlot)
-	{
-		// Slots can be allocated after Reset() sized this.
-		if (LayerView.ReferencedGeometrySlots.Num() <= int32(GeometrySlot))
-		{
-			LayerView.ReferencedGeometrySlots.SetNum(GeometrySlot + 1, false);
-		}
-
-		LayerView.ReferencedGeometrySlots[GeometrySlot] = true;
-	}
 }
 
 void FRayTracingScene::MarkInstanceVisibleInStream(const FLayer& Layer, FLayerView& LayerView, int32 InstanceIndex)
@@ -1760,7 +1743,6 @@ void FRayTracingScene::Reset()
 	TransientViewIndices.Empty();
 
 	const bool bNaniteRayTracingCLAS = Nanite::GetRayTracingMode() == Nanite::ERayTracingMode::CLAS;
-	const int32 NumGeometrySlots = int32(GeometryTable.GetNumSlots());
 
 	for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
 	{
@@ -1791,8 +1773,6 @@ void FRayTracingScene::Reset()
 
 			LayerView.VisibleNaniteInstances.Reset();
 			LayerView.VisibleNaniteInstances.SetNum(bNaniteRayTracingCLAS ? CachedInstanceSectionSize : 0, false);
-
-			LayerView.ReferencedGeometrySlots.Init(false, NumGeometrySlots);
 
 			LayerView.InstanceStream = {};
 			LayerView.NaniteInstanceStreamData = {};

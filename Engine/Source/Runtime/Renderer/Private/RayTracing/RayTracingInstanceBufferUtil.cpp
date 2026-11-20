@@ -123,15 +123,17 @@ struct FGroupHelper
 // Turns the visible instances of the cached section into FRayTracingPersistentInstanceGroups and removes them from Data.VisibleInstances, so the rest of the stream skips them.
 // Each 64-record window gets one group for its visible single-transform records, then RLE groups for its visible multi-transform records.
 // TLAS instances therefore don't follow record order, which nothing relies on (compacted output reorders them anyway).
-// With CachedGeometrySlots (one per record), also writes the geometry index of the written instances, which is their slot.
-static void BuildPersistentInstanceGroups(const TBitArray<>& MultiTransformMask, TConstArrayView<uint32> CachedGeometrySlotsView, FRayTracingInstanceStreamData& Data)
+// With OutReferencedGeometrySlots (sized to the slot range), also marks the geometry slot of every written record, and with bWriteRecordGeometryIndices
+// writes the geometry index of the written instances, which is their slot. Both need CachedGeometrySlots (one per record).
+static void BuildPersistentInstanceGroups(const TBitArray<>& MultiTransformMask, TConstArrayView<uint32> CachedGeometrySlotsView, bool bWriteRecordGeometryIndices,
+	TBitArray<>* OutReferencedGeometrySlots, FRayTracingInstanceStreamData& Data)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(BuildPersistentInstanceGroups);
 
 	const uint32 BaseNumTLASInstances = Data.NumTLASInstances;
 
-	const bool bWriteRecordGeometryIndices = !CachedGeometrySlotsView.IsEmpty();
-	check(!bWriteRecordGeometryIndices || CachedGeometrySlotsView.Num() == MultiTransformMask.Num());
+	const bool bVisitRecordGeometrySlots = OutReferencedGeometrySlots != nullptr || bWriteRecordGeometryIndices;
+	check(!bVisitRecordGeometrySlots || CachedGeometrySlotsView.Num() == MultiTransformMask.Num());
 
 	const int32 NumBits = FMath::Min(Data.VisibleInstances.Num(), MultiTransformMask.Num());
 	const int32 NumWords = FMath::DivideAndRoundUp(NumBits, 32);
@@ -139,16 +141,33 @@ static void BuildPersistentInstanceGroups(const TBitArray<>& MultiTransformMask,
 	uint32* VisibleWords = Data.VisibleInstances.GetData();
 	const uint32* MultiTransformWords = MultiTransformMask.GetData();
 	const uint32* CachedGeometrySlots = CachedGeometrySlotsView.GetData();
+	uint32* ReferencedGeometrySlotWords = OutReferencedGeometrySlots != nullptr ? OutReferencedGeometrySlots->GetData() : nullptr;
+	const uint32 NumReferencedGeometrySlots = OutReferencedGeometrySlots != nullptr ? uint32(OutReferencedGeometrySlots->Num()) : 0;
 	uint32* InstanceGeometryIndices = Data.InstanceGeometryIndices.GetData();
 	const FRayTracingGeometryInstance* Instances = Data.Instances.GetData();
 
+	// Visible records are visited in record order, so the slots are read sequentially and only the small slot bit array is written at random.
 	// A record's geometry index is its geometry slot.
-	auto WriteRecordGeometryIndex = [bWriteRecordGeometryIndices, CachedGeometrySlots, InstanceGeometryIndices](uint32 RecordIndex)
+	auto VisitRecordGeometrySlot = [bWriteRecordGeometryIndices, CachedGeometrySlots, ReferencedGeometrySlotWords, NumReferencedGeometrySlots, InstanceGeometryIndices](uint32 RecordIndex)
 	{
+		const uint32 Slot = CachedGeometrySlots[RecordIndex];
+
+		if (ReferencedGeometrySlotWords != nullptr)
+		{
+			// Visible regular cached instances always have a geometry, so a slot. Nanite ray tracing instances, which hold none, are in their own stream.
+			// The write stays guarded where checks are compiled out, since an invalid slot would land far outside the bit array.
+			check(Slot < NumReferencedGeometrySlots);
+
+			if (Slot < NumReferencedGeometrySlots)
+			{
+				ReferencedGeometrySlotWords[Slot / 32] |= 1u << (Slot % 32);
+			}
+		}
+
 		if (bWriteRecordGeometryIndices)
 		{
-			check(CachedGeometrySlots[RecordIndex] != FRayTracingGeometryTable::InvalidSlot);
-			InstanceGeometryIndices[RecordIndex] = CachedGeometrySlots[RecordIndex];
+			check(Slot != FRayTracingGeometryTable::InvalidSlot);
+			InstanceGeometryIndices[RecordIndex] = Slot;
 		}
 	};
 
@@ -191,11 +210,11 @@ static void BuildPersistentInstanceGroups(const TBitArray<>& MultiTransformMask,
 
 		if (SingleTransformBits != 0)
 		{
-			if (bWriteRecordGeometryIndices)
+			if (bVisitRecordGeometrySlots)
 			{
 				for (uint64 Bits = SingleTransformBits; Bits != 0; Bits &= Bits - 1)
 				{
-					WriteRecordGeometryIndex(BaseRecordIndex + uint32(FMath::CountTrailingZeros64(Bits)));
+					VisitRecordGeometrySlot(BaseRecordIndex + uint32(FMath::CountTrailingZeros64(Bits)));
 				}
 			}
 
@@ -209,7 +228,10 @@ static void BuildPersistentInstanceGroups(const TBitArray<>& MultiTransformMask,
 			const uint32 RecordIndex = BaseRecordIndex + uint32(FMath::CountTrailingZeros64(Bits));
 			const uint32 NumTransforms = Instances[RecordIndex].NumTransforms;
 
-			WriteRecordGeometryIndex(RecordIndex);
+			if (bVisitRecordGeometrySlots)
+			{
+				VisitRecordGeometrySlot(RecordIndex);
+			}
 
 			for (uint32 FirstTransform = 0; FirstTransform < NumTransforms; FirstTransform += GRayTracingInstanceGroupSize)
 			{
@@ -254,8 +276,8 @@ void BuildRayTracingInstanceStreamData(FRayTracingInstanceStreamInitializer Init
 	// With persistent records, the geometry index of a geometry with a slot is the slot itself, so records index the acceleration structure addresses directly.
 	// Geometries without a slot are indexed after the whole slot range.
 	FRayTracingInstanceStreamRecords* PersistentRecords = Initializer.PersistentRecords.GetPtrOrNull();
-	checkf(PersistentRecords == nullptr || (PersistentRecords->MultiTransformMask != nullptr && PersistentRecords->GeometryTable != nullptr),
-		TEXT("Persistent records need a MultiTransformMask and a GeometryTable."));
+	checkf(PersistentRecords == nullptr || (PersistentRecords->MultiTransformMask != nullptr && PersistentRecords->GeometryTable != nullptr && PersistentRecords->CachedGeometrySlots.Num() == PersistentRecords->MultiTransformMask->Num()),
+		TEXT("Persistent records need a MultiTransformMask, a GeometryTable and the geometry slot of every record."));
 
 	const FRayTracingGeometryTable* GeometryTable = PersistentRecords != nullptr ? PersistentRecords->GeometryTable : nullptr;
 	const uint32 NumGeometrySlots = GeometryTable != nullptr ? GeometryTable->GetNumSlots() : 0;
@@ -266,15 +288,14 @@ void BuildRayTracingInstanceStreamData(FRayTracingInstanceStreamInitializer Init
 
 	if (PersistentRecords != nullptr)
 	{
-		ReferencedGeometrySlots = MoveTemp(PersistentRecords->ReferencedGeometrySlots);
-		ReferencedGeometrySlots.SetNum(NumGeometrySlots, false);
+		ReferencedGeometrySlots.Init(false, NumGeometrySlots);
+
+		BuildPersistentInstanceGroups(*PersistentRecords->MultiTransformMask, PersistentRecords->CachedGeometrySlots, PersistentRecords->bWriteRecordGeometryIndices, &ReferencedGeometrySlots, Data);
 
 		for (TConstSetBitIterator BitIt(ReferencedGeometrySlots); BitIt; ++BitIt)
 		{
 			Data.ReferencedGeometries.Add(GeometryTable->GetGeometry(uint32(BitIt.GetIndex())));
 		}
-
-		BuildPersistentInstanceGroups(*PersistentRecords->MultiTransformMask, PersistentRecords->CachedGeometrySlots, Data);
 	}
 
 	FGroupHelper GPUGroupHelper;

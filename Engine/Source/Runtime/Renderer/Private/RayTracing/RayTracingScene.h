@@ -271,9 +271,6 @@ private:
 		TBitArray<> VisibleInstances;
 		TBitArray<> VisibleNaniteInstances;
 
-		// GeometryTable slots referenced by the visible cached instances. Moved into the regular instance stream by BuildInitializationData().
-		TBitArray<> ReferencedGeometrySlots;
-
 		uint32 NumActiveInstances = 0;
 		uint32 MaxNumInstances = 0;
 	};

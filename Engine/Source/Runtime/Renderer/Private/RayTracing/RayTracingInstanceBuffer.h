@@ -57,11 +57,11 @@ struct FRayTracingInstanceStreamRecords
 	// Records index the acceleration structure addresses by geometry slot, so geometries with a slot use it as their geometry index, and other geometries come after the slot range.
 	const FRayTracingGeometryTable* GeometryTable = nullptr;
 
-	// Geometry table slots referenced by the visible cached instances. Can be shorter than GeometryTable->GetNumSlots().
-	TBitArray<> ReferencedGeometrySlots;
-
-	// Optional. The slot of each cached instance, to also fill InstanceGeometryIndices for the instances written from records (tracing feedback reads it).
+	// The geometry table slot of each record. The slots of the visible records give the stream's cached referenced geometries.
 	TConstArrayView<uint32> CachedGeometrySlots;
+
+	// Also fill InstanceGeometryIndices for the instances written from records (tracing feedback reads it).
+	bool bWriteRecordGeometryIndices = false;
 };
 
 struct FRayTracingInstanceStreamInitializer
@@ -100,7 +100,7 @@ struct FRayTracingInstanceStreamData
 
 	// One entry per instance of the stream (indexed by SceneInstanceIndex, not by TLAS instance): 
 	// - the index of its geometry in GetAccelerationStructureAddressGeometries(), which with persistent records is the geometry's table slot when it has one.
-	// Only visible instances get a valid value, and instances written from persistent records only when CachedGeometrySlots is set (tracing feedback reads them). Other entries are uninitialized.
+	// Only visible instances get a valid value, and instances written from persistent records only with bWriteRecordGeometryIndices (tracing feedback reads them). Other entries are uninitialized.
 	TArray<uint32> InstanceGeometryIndices;
 	// base offset of each instance entries in the instance upload buffer
 	TArray<uint32> BaseUploadBufferOffsets;
