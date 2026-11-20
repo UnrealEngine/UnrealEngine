@@ -48,6 +48,8 @@ bool FControlRigEditorSequencerSpaceChannelTest::RunTest(const FString& Paramete
 		return false;
 	}
 	TestEqual(TEXT("Channel has one key"), Channel->GetKeys().Num(), 1);
+	const UMovieSceneScriptingChannel* BaseChannel = Channel;
+	TestEqual(TEXT("GetNumKeys through the base channel counts the key"), BaseChannel->GetNumKeys(), 1);
 	TestTrue(TEXT("Key stores the world space"), Key->GetValue().SpaceType == EMovieSceneControlRigSpaceType::World);
 
 	FMovieSceneControlRigSpaceBaseKey ParentKey;
@@ -80,6 +82,7 @@ bool FControlRigEditorSequencerSpaceChannelTest::RunTest(const FString& Paramete
 
 	TestEqual(TEXT("RemoveKey succeeds"), CaptureScriptErrors([Channel, Key]() { Channel->RemoveKey(Key); }).Num(), 0);
 	TestEqual(TEXT("RemoveKey removes the key"), Channel->GetKeys().Num(), 0);
+	TestEqual(TEXT("GetNumKeys counts no keys after RemoveKey"), Channel->GetNumKeys(), 0);
 	return true;
 }
 
@@ -97,6 +100,7 @@ bool FControlRigEditorSequencerSpaceChannelMissingOwnerTest::RunTest(const FStri
 	TestTrue(TEXT("RemoveKey raises without an owner"), IsSingleError(CaptureScriptErrors([&Channel, &Key]() { Channel->RemoveKey(Key.Get()); }), MissingOwnerError));
 	TestTrue(TEXT("GetKeys raises without an owner"), IsSingleError(CaptureScriptErrors([&Channel]() { Channel->GetKeys(); }), MissingOwnerError));
 	TestTrue(TEXT("GetKeysByIndex raises without an owner"), IsSingleError(CaptureScriptErrors([&Channel]() { Channel->GetKeysByIndex({ 0 }); }), MissingOwnerError));
+	TestTrue(TEXT("GetNumKeys raises without an owner"), IsSingleError(CaptureScriptErrors([this, &Channel]() { TestEqual(TEXT("GetNumKeys returns 0"), Channel->GetNumKeys(), 0); }), MissingOwnerError));
 	TestTrue(TEXT("EvaluateKeys raises without an owner"), IsSingleError(CaptureScriptErrors([&Channel]() { Channel->EvaluateKeys(FSequencerScriptingRange(), FFrameRate(30, 1)); }), MissingOwnerError));
 	TestTrue(TEXT("SetDefault raises without an owner"), IsSingleError(CaptureScriptErrors([&Channel, &SpaceKey]() { Channel->SetDefault(SpaceKey); }), MissingOwnerError));
 	TestTrue(TEXT("GetDefault raises without an owner"), IsSingleError(CaptureScriptErrors([&Channel]() { Channel->GetDefault(); }), MissingOwnerError));
@@ -105,6 +109,7 @@ bool FControlRigEditorSequencerSpaceChannelMissingOwnerTest::RunTest(const FStri
 	TestTrue(TEXT("Transform raises without an owner"), IsSingleError(CaptureScriptErrors([&Channel]() { Channel->Transform(FFrameNumber(1), 1.0, FFrameNumber(0), FSequencerScriptingRange()); }), MissingOwnerError));
 	TestTrue(TEXT("Key SetTime raises without an owner"), IsSingleError(CaptureScriptErrors([&Key]() { Key->SetTime(FFrameNumber(1)); }), MissingOwnerError));
 	TestTrue(TEXT("Key SetValue raises without an owner"), IsSingleError(CaptureScriptErrors([&Key, &SpaceKey]() { Key->SetValue(SpaceKey); }), MissingOwnerError));
+	TestEqual(TEXT("GetNumKeys on the abstract channel class's default object returns 0"), GetDefault<UMovieSceneScriptingChannel>()->GetNumKeys(), 0);
 	return true;
 }
 
@@ -121,6 +126,7 @@ bool FControlRigEditorSequencerConstraintChannelMissingOwnerTest::RunTest(const 
 	TestTrue(TEXT("RemoveKey raises without an owner"), IsSingleError(CaptureScriptErrors([&Channel, &Key]() { Channel->RemoveKey(Key.Get()); }), MissingOwnerError));
 	TestTrue(TEXT("GetKeys raises without an owner"), IsSingleError(CaptureScriptErrors([&Channel]() { Channel->GetKeys(); }), MissingOwnerError));
 	TestTrue(TEXT("GetKeysByIndex raises without an owner"), IsSingleError(CaptureScriptErrors([&Channel]() { Channel->GetKeysByIndex({ 0 }); }), MissingOwnerError));
+	TestTrue(TEXT("GetNumKeys raises without an owner"), IsSingleError(CaptureScriptErrors([this, &Channel]() { TestEqual(TEXT("GetNumKeys returns 0"), Channel->GetNumKeys(), 0); }), MissingOwnerError));
 	TestTrue(TEXT("EvaluateKeys raises without an owner"), IsSingleError(CaptureScriptErrors([&Channel]() { Channel->EvaluateKeys(FSequencerScriptingRange(), FFrameRate(30, 1)); }), MissingOwnerError));
 	TestTrue(TEXT("SetDefault raises without an owner"), IsSingleError(CaptureScriptErrors([&Channel]() { Channel->SetDefault(true); }), MissingOwnerError));
 	TestTrue(TEXT("GetDefault raises without an owner"), IsSingleError(CaptureScriptErrors([this, &Channel]() { TestFalse(TEXT("GetDefault returns false"), Channel->GetDefault()); }), MissingOwnerError));

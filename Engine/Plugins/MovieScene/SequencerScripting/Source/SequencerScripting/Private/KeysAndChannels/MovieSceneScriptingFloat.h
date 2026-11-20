@@ -537,8 +537,7 @@ public:
 	/**
 	 * Returns number of keys in this channel.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Num Keys (Float)"))
-	int32 GetNumKeys() const
+	virtual int32 GetNumKeys() const override
 	{
 		if (!CheckScriptingAccess(false))
 		{

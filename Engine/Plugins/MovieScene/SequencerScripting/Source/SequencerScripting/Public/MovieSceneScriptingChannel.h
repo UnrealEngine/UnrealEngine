@@ -83,6 +83,16 @@ public:
 	*/
 	virtual TArray<UMovieSceneScriptingKey*> GetKeysByIndex(const TArray<int32> &Indices) const PURE_VIRTUAL(UMovieSceneScriptingChannel::GetKeysByIndex, return TArray<UMovieSceneScriptingKey*>(););
 
+	/**
+	* Gets the number of keys in this channel.
+	* @return	The number of keys contained by this channel, even if clipped by the owning section's boundaries or outside of the current sequence play range.
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
+	virtual int32 GetNumKeys() const
+	{
+		return GetClass()->HasAnyClassFlags(CLASS_Abstract) ? 0 : GetKeys().Num();
+	}
+
 
 	UPROPERTY(BlueprintReadOnly, Category="Sequencer|Keys")
 	FName ChannelName;
