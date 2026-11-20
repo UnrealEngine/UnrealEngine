@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "CoreTypes.h"
+
 #define UE_API UAFANIMNODE_API
 
 // When enabled, anim nodes will be aggregated into clusters to improve performance
@@ -20,7 +22,14 @@
 #if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
 namespace UE::UAF
 {
+	// UAF.EnableAnimNodeClusters
 	UE_API extern bool bEnableAnimNodeClusters;
+
+	// UAF.AnimNodeClusters.SkipIdleFrames
+	UE_API extern bool bSkipIdleAnimNodeClusterFrames;
+
+	// UAF.AnimNodeClusters.Prefetch
+	UE_API extern bool bPrefetchAnimNodeClusterMembers;
 }
 #endif
 

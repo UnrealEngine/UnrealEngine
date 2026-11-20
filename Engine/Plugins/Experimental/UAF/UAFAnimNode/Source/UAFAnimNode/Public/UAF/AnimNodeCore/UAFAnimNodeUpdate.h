@@ -340,12 +340,9 @@ namespace UE::UAF
 		FDeltaTimeStackEntry DeltaTimeStackTop;
 
 		// The AnimOps that the current traversal appends to, only valid within an update pass. Read through
-		// GetNumAnimOps. The cluster traversal uses a different allocator, so it has a pointer of its own
+		// GetNumAnimOps. The cluster traversal appends the AnimOps of a cluster in blocks, so the count is exact
+		// only for a node outside of a cluster.
 		const TArray<FUAFAnimOp*>* AnimOps = nullptr;
-
-#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
-		const TArray<FUAFAnimOp*, TMemStackAllocator<>>* ClusterAnimOps = nullptr;
-#endif
 
 		struct FWeightStackEntry
 		{
@@ -443,6 +440,7 @@ namespace UE::UAF
 
 #if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
 		friend UE_API TArray<FUAFAnimOp*> UpdateGraphWithClusters(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode& RootNode);
+		friend struct FUAFAnimNodeClusterUpdater;
 #endif
 	};
 
@@ -697,13 +695,6 @@ namespace UE::UAF
 
 	inline int32 FUAFAnimGraphUpdateContext::GetNumAnimOps() const
 	{
-#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
-		if (ClusterAnimOps != nullptr)
-		{
-			return ClusterAnimOps->Num();
-		}
-#endif
-
 		return AnimOps != nullptr ? AnimOps->Num() : 0;
 	}
 
