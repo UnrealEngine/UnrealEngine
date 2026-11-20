@@ -1502,21 +1502,9 @@ namespace RayTracing
 
 			const FPrimitiveRayTracingDataLookup RayTracingData(Scene);
 
-			TArray<FGatherRelevantPrimitivesContext> Contexts;
-			const int32 MinBatchSize = 128;
-			ParallelForWithTaskContext(
-				TEXT("GatherRayTracingRelevantPrimitives_Parallel"),
-				Contexts,
-				Scene.PrimitiveSceneProxies.Num(),
-				MinBatchSize,
-				[&Scene, &View, RayTracingData, bGameView, ActiveRayTracingProxyTypes, bUsingReferenceBasedResidency](FGatherRelevantPrimitivesContext& Context, int32 PrimitiveIndex)
+			// Called for primitives visible after culling.
+			auto GatherPrimitive = [&View, RayTracingData, bGameView, ActiveRayTracingProxyTypes, bUsingReferenceBasedResidency](FGatherRelevantPrimitivesContext& Context, int32 PrimitiveIndex)
 			{
-				// Get primitive visibility state from culling
-				if (!View.PrimitiveRayTracingVisibilityMap[PrimitiveIndex])
-				{
-					return;
-				}
-
 				const int32 PersistentIndex = RayTracingData.GetPersistentIndex(PrimitiveIndex);
 				const ERayTracingPrimitiveFlags Flags = RayTracingData.PrimitiveRayTracingFlags[PersistentIndex];
 				const FRayTracingSceneExtension::FPrimitiveRayTracingData& PrimitiveRayTracingData = RayTracingData.PrimitiveRayTracingDatas[PersistentIndex];
@@ -1570,6 +1558,35 @@ namespace RayTracing
 				else
 				{
 					Context.StaticPrimitives.AddElement(PrimitiveIndex);
+				}
+			};
+
+			// Split by words of the culling visibility mask, so a word without visible primitives costs a single test.
+			const int32 NumPrimitives = Scene.PrimitiveSceneProxies.Num();
+			check(View.PrimitiveRayTracingVisibilityMap.Num() >= NumPrimitives);
+			const uint32* VisibleWords = View.PrimitiveRayTracingVisibilityMap.GetData();
+			const int32 NumVisibleWords = FMath::DivideAndRoundUp(NumPrimitives, 32);
+
+			TArray<FGatherRelevantPrimitivesContext> Contexts;
+			const int32 MinBatchSize = 4;
+			ParallelForWithTaskContext(
+				TEXT("GatherRayTracingRelevantPrimitives_Parallel"),
+				Contexts,
+				NumVisibleWords,
+				MinBatchSize,
+				[&GatherPrimitive, VisibleWords, NumPrimitives](FGatherRelevantPrimitivesContext& Context, int32 WordIndex)
+			{
+				uint32 Word = VisibleWords[WordIndex];
+
+				const int32 NumValidBits = NumPrimitives - WordIndex * 32;
+				if (NumValidBits < 32)
+				{
+					Word &= (1u << NumValidBits) - 1;
+				}
+
+				for (; Word != 0; Word &= Word - 1)
+				{
+					GatherPrimitive(Context, WordIndex * 32 + int32(FMath::CountTrailingZeros(Word)));
 				}
 			}, GRayTracingParallelPrimitiveGather ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
 
