@@ -144,6 +144,14 @@ private:
 	curl_slist* List = nullptr;
 };
 
+enum class ECurlHttpTransfer : uint8
+{
+	/** The easy handle performed a transfer for the response, which may have ended early. */
+	Started,
+	/** The easy handle performed no transfer for the response, and its info may be from an earlier transfer. */
+	NotStarted,
+};
+
 class FCurlHttpManager final : public IHttpManager
 {
 public:
@@ -178,6 +186,7 @@ private:
 
 	void ThreadLoop();
 	void CompleteRequest(CURL* Curl, CURLcode ReturnCode);
+	static void FinishRequest(CURL* Curl, CURLcode ReturnCode, ECurlHttpTransfer Transfer);
 
 	static void CurlLock(CURL* Curl, curl_lock_data Data, curl_lock_access Access, void* Param);
 	static void CurlUnlock(CURL* Curl, curl_lock_data Data, void* Param);
@@ -255,7 +264,7 @@ public:
 	void Send(TNotNull<IHttpReceiver*> Receiver, THttpUniquePtr<IHttpResponse>& OutResponse) final;
 	void SendAsync(TNotNull<IHttpReceiver*> Receiver, THttpUniquePtr<IHttpResponse>& OutResponse) final;
 
-	void OnComplete(CURLcode Code);
+	void OnComplete(CURLcode Code, ECurlHttpTransfer Transfer);
 
 	inline bool IsIdle() const { return !Response.load(std::memory_order_relaxed); }
 
@@ -267,7 +276,7 @@ private:
 
 	void SetDefaultOptions();
 
-	FCurlHttpResponse* CreateResponse(TNotNull<IHttpReceiver*> Receiver, THttpUniquePtr<IHttpResponse>& OutResponse);
+	[[nodiscard]] TRefCountPtr<FCurlHttpResponse> CreateResponse(TNotNull<IHttpReceiver*> Receiver, THttpUniquePtr<IHttpResponse>& OutResponse);
 
 	static size_t CurlRead(void* Ptr, size_t SizeInBlocks, size_t BlockSizeInBytes, void* Param);
 	static size_t CurlSeek(void* Param, curl_off_t Offset, int Origin);
@@ -304,15 +313,19 @@ public:
 	bool Create();
 
 	CURL* GetCurl() const { return Curl.load(std::memory_order_relaxed); }
-	void SetClient(FCurlHttpClient* InClient) { Client.store(InClient, std::memory_order_release); }
-	void SetComplete(CURLcode Code);
+	void SetClient(FCurlHttpClient* InClient) { Client.store(InClient, std::memory_order_seq_cst); }
+	void SetComplete(CURLcode Code, ECurlHttpTransfer Transfer);
 
 	TRefCountPtr<IHttpResponseMonitor> GetMonitor() final { return this; }
 
 	void Cancel() final;
 	void Wait() const final { CompleteEvent.Wait(); }
 	bool Poll() const final { return EnumHasAnyFlags(State.load(), ECurlHttpResponseState::Complete); }
-	bool IsCanceled() const { return EnumHasAnyFlags(State.load(std::memory_order_relaxed), ECurlHttpResponseState::Canceled); }
+
+	bool IsCanceled(std::memory_order MemoryOrder = std::memory_order_relaxed) const
+	{
+		return EnumHasAnyFlags(State.load(MemoryOrder), ECurlHttpResponseState::Canceled);
+	}
 
 	FAnsiStringView GetUri() const final { return Uri; }
 	EHttpMethod GetMethod() const final { return Method; }
@@ -536,7 +549,19 @@ void FCurlHttpConnectionPool::ThreadLoop()
 				switch (Command.Type)
 				{
 				case EThreadCommandType::Begin:
-					AssertMultiCodeOk(curl_multi_add_handle(CurlMulti, Curl));
+					// Cancel() can only queue a command once the client is set, which happens just before this
+					// command is queued. A cancel from before then is completed here because the transfer would
+					// otherwise run until its first header or body callback, or until it times out.
+					// This load, the store in SetClient(), and the load in Cancel() are sequentially consistent
+					// to ensure that a cancel that does not observe the client is observed here.
+					if (Command.Response->IsCanceled(std::memory_order_seq_cst))
+					{
+						FinishRequest(Curl, CURLE_OK, ECurlHttpTransfer::NotStarted);
+					}
+					else
+					{
+						AssertMultiCodeOk(curl_multi_add_handle(CurlMulti, Curl));
+					}
 					break;
 				case EThreadCommandType::Cancel:
 					CompleteRequest(Curl, CURLE_OK);
@@ -564,9 +589,14 @@ void FCurlHttpConnectionPool::ThreadLoop()
 void FCurlHttpConnectionPool::CompleteRequest(CURL* Curl, CURLcode ReturnCode)
 {
 	AssertMultiCodeOk(curl_multi_remove_handle(CurlMulti, Curl));
+	FinishRequest(Curl, ReturnCode, ECurlHttpTransfer::Started);
+}
+
+void FCurlHttpConnectionPool::FinishRequest(CURL* Curl, CURLcode ReturnCode, ECurlHttpTransfer Transfer)
+{
 	void* Request = nullptr;
 	curl_easy_getinfo(Curl, CURLINFO_PRIVATE, &Request);
-	((FCurlHttpRequest*)Request)->OnComplete(ReturnCode);
+	((FCurlHttpRequest*)Request)->OnComplete(ReturnCode, Transfer);
 }
 
 void FCurlHttpConnectionPool::CurlLock(CURL* Curl, curl_lock_data Data, curl_lock_access Access, void* Param)
@@ -857,9 +887,9 @@ void FCurlHttpRequest::Send(TNotNull<IHttpReceiver*> Receiver, THttpUniquePtr<IH
 {
 	UE_CLOGFMT(!IsIdle(), LogHttp, Fatal, "{Method} {Uri}: {FunctionName} requires the request to be idle.",
 		LexToString(Method), Uri, "Send");
-	if (CreateResponse(Receiver, OutResponse))
+	if (TRefCountPtr<FCurlHttpResponse> LocalResponse = CreateResponse(Receiver, OutResponse))
 	{
-		OnComplete(curl_easy_perform(Curl));
+		OnComplete(curl_easy_perform(Curl), ECurlHttpTransfer::Started);
 	}
 }
 
@@ -867,16 +897,16 @@ void FCurlHttpRequest::SendAsync(TNotNull<IHttpReceiver*> Receiver, THttpUniqueP
 {
 	UE_CLOGFMT(!IsIdle(), LogHttp, Fatal, "{Method} {Uri}: {FunctionName} requires the request to be idle.",
 		LexToString(Method), Uri, "SendAsync");
-	if (FCurlHttpResponse* LocalResponse = CreateResponse(Receiver, OutResponse))
+	if (TRefCountPtr<FCurlHttpResponse> LocalResponse = CreateResponse(Receiver, OutResponse))
 	{
 		if (!Client.BeginAsyncRequest(LocalResponse))
 		{
-			OnComplete(curl_easy_perform(Curl));
+			OnComplete(curl_easy_perform(Curl), ECurlHttpTransfer::Started);
 		}
 	}
 }
 
-FCurlHttpResponse* FCurlHttpRequest::CreateResponse(TNotNull<IHttpReceiver*> Receiver, THttpUniquePtr<IHttpResponse>& OutResponse)
+TRefCountPtr<FCurlHttpResponse> FCurlHttpRequest::CreateResponse(TNotNull<IHttpReceiver*> Receiver, THttpUniquePtr<IHttpResponse>& OutResponse)
 {
 	BodyOffset = 0;
 
@@ -900,21 +930,21 @@ FCurlHttpResponse* FCurlHttpRequest::CreateResponse(TNotNull<IHttpReceiver*> Rec
 
 	curl_easy_setopt(Curl, CURLOPT_HTTPHEADER, Headers.GetList());
 
-	FCurlHttpResponse* LocalResponse = new FCurlHttpResponse(Curl, Method, Uri, Receiver);
-	OutResponse = THttpUniquePtr<IHttpResponse>(LocalResponse);
+	TRefCountPtr<FCurlHttpResponse> LocalResponse(new FCurlHttpResponse(Curl, Method, Uri, Receiver));
+	OutResponse = THttpUniquePtr<IHttpResponse>(LocalResponse.GetReference());
 
 	if (LocalResponse->Create())
 	{
-		UE_CLOGFMT(Response.exchange(LocalResponse, std::memory_order_release),
+		UE_CLOGFMT(Response.exchange(LocalResponse.GetReference(), std::memory_order_release),
 			LogHttp, Fatal, "{Method} {Uri}: CreateResponse called for a request that has a response.",
 			LexToString(Method), Uri);
 		return LocalResponse;
 	}
-	LocalResponse->SetComplete(CURLE_OK);
+	LocalResponse->SetComplete(CURLE_OK, ECurlHttpTransfer::NotStarted);
 	return nullptr;
 }
 
-void FCurlHttpRequest::OnComplete(CURLcode Code)
+void FCurlHttpRequest::OnComplete(CURLcode Code, ECurlHttpTransfer Transfer)
 {
 	if (FCurlHttpResponse* LocalResponse = Response.exchange(nullptr, std::memory_order_acquire))
 	{
@@ -922,7 +952,7 @@ void FCurlHttpRequest::OnComplete(CURLcode Code)
 			"{Method} {Uri}: OnComplete for request {Request} with Curl {Curl} found response {Response} "
 			"with Curl {ResponseCurl} was reused while in flight.",
 			LexToString(Method), Uri, uint64(this), uint64(Curl), uint64(LocalResponse), uint64(LocalResponse->GetCurl()));
-		LocalResponse->SetComplete(Code);
+		LocalResponse->SetComplete(Code, Transfer);
 	}
 }
 
@@ -1187,7 +1217,7 @@ bool FCurlHttpResponse::WriteBody(FMemoryView Body)
 	return !IsCanceled();
 }
 
-void FCurlHttpResponse::SetComplete(CURLcode Code)
+void FCurlHttpResponse::SetComplete(CURLcode Code, ECurlHttpTransfer Transfer)
 {
 	CURL* const LocalCurl = GetCurl();
 
@@ -1221,28 +1251,31 @@ void FCurlHttpResponse::SetComplete(CURLcode Code)
 		StatusCode = 0;
 	}
 
-	const auto GetSizeInfo = [LocalCurl](CURLINFO Info)
+	if (Transfer == ECurlHttpTransfer::Started)
 	{
-		curl_off_t Value;
-		curl_easy_getinfo(LocalCurl, Info, &Value);
-		return uint64(Value);
-	};
-	const auto GetDoubleInfo = [LocalCurl](CURLINFO Info)
-	{
-		double Value;
-		curl_easy_getinfo(LocalCurl, Info, &Value);
-		return Value;
-	};
-	Stats.SendSize = GetSizeInfo(CURLINFO_SIZE_UPLOAD_T);
-	Stats.RecvSize = GetSizeInfo(CURLINFO_SIZE_DOWNLOAD_T);
-	Stats.SendRate = GetSizeInfo(CURLINFO_SPEED_UPLOAD_T);
-	Stats.RecvRate = GetSizeInfo(CURLINFO_SPEED_DOWNLOAD_T);
-	Stats.NameResolveTime = GetDoubleInfo(CURLINFO_NAMELOOKUP_TIME);
-	Stats.ConnectTime = GetDoubleInfo(CURLINFO_CONNECT_TIME);
-	Stats.TlsConnectTime = GetDoubleInfo(CURLINFO_APPCONNECT_TIME);
-	Stats.PreTransferTime = GetDoubleInfo(CURLINFO_PRETRANSFER_TIME);
-	Stats.StartTransferTime = GetDoubleInfo(CURLINFO_STARTTRANSFER_TIME);
-	Stats.TotalTime = GetDoubleInfo(CURLINFO_TOTAL_TIME);
+		const auto GetSizeInfo = [LocalCurl](CURLINFO Info)
+		{
+			curl_off_t Value;
+			curl_easy_getinfo(LocalCurl, Info, &Value);
+			return uint64(Value);
+		};
+		const auto GetDoubleInfo = [LocalCurl](CURLINFO Info)
+		{
+			double Value;
+			curl_easy_getinfo(LocalCurl, Info, &Value);
+			return Value;
+		};
+		Stats.SendSize = GetSizeInfo(CURLINFO_SIZE_UPLOAD_T);
+		Stats.RecvSize = GetSizeInfo(CURLINFO_SIZE_DOWNLOAD_T);
+		Stats.SendRate = GetSizeInfo(CURLINFO_SPEED_UPLOAD_T);
+		Stats.RecvRate = GetSizeInfo(CURLINFO_SPEED_DOWNLOAD_T);
+		Stats.NameResolveTime = GetDoubleInfo(CURLINFO_NAMELOOKUP_TIME);
+		Stats.ConnectTime = GetDoubleInfo(CURLINFO_CONNECT_TIME);
+		Stats.TlsConnectTime = GetDoubleInfo(CURLINFO_APPCONNECT_TIME);
+		Stats.PreTransferTime = GetDoubleInfo(CURLINFO_PRETRANSFER_TIME);
+		Stats.StartTransferTime = GetDoubleInfo(CURLINFO_STARTTRANSFER_TIME);
+		Stats.TotalTime = GetDoubleInfo(CURLINFO_TOTAL_TIME);
+	}
 
 	Curl.store(nullptr, std::memory_order_release);
 	Client.store(nullptr, std::memory_order_release);
@@ -1296,7 +1329,8 @@ void FCurlHttpResponse::Cancel()
 		// Queue cancellation of an async request when called from outside of a receiver function.
 		// Cancellation within a receiver is handled by WriterHeader or WriteBody returning false,
 		// which causes an error in curl that causes the request to complete immediately.
-		FCurlHttpClient* const LocalClient = Client.load(std::memory_order_acquire);
+		// An async request that has not set its client yet is completed by its Begin command.
+		FCurlHttpClient* const LocalClient = Client.load(std::memory_order_seq_cst);
 		if (LocalClient && LocalReceiverFunction == EHttpReceiverFunction::None)
 		{
 			LocalClient->CancelAsyncRequest(this);
