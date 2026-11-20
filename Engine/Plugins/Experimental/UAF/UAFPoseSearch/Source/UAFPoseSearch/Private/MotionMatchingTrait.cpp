@@ -199,7 +199,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			//MotionMatchingState.SearchResult.bIsMirrored = GetMirror();
 			//MotionMatchingState.SearchResult.BlendParameters = GetBlendParameters();
 
-			const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> DatabasesToSearch = SharedData->GetDatabases(Binding);
+			const TConstArrayView<TObjectPtr<const UObject>> DatabasesToSearch = SharedData->GetDatabases(Binding);
 			
 			FFloatInterval PoseSearchPlayRate = SharedData->GetPlayRate(Binding);
 #if ENABLE_ANIM_DEBUG
@@ -233,10 +233,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				MotionMatchingState.ElapsedPoseSearchTime = 0.f;
 			
 				TArrayView<const UObject*> AssetsToSearch((const UObject**)FMemory_Alloca(DatabasesToSearch.Num() * sizeof(UObject*)), (int32)DatabasesToSearch.Num());
+				// an entry with no database would only make MotionMatch look at the playing animation's UAnimNotifyState_PoseSearchBranchIn
+				int32 NumAssetsToSearch = 0;
 				for (int32 DatabaseToSearchIndex = 0; DatabaseToSearchIndex < DatabasesToSearch.Num(); ++DatabaseToSearchIndex)
 				{
-					AssetsToSearch[DatabaseToSearchIndex] = DatabasesToSearch[DatabaseToSearchIndex].Get();
+					if (GetDatabaseFromAsset(DatabasesToSearch[DatabaseToSearchIndex]))
+					{
+						AssetsToSearch[NumAssetsToSearch++] = DatabasesToSearch[DatabaseToSearchIndex].Get();
+					}
 				}
+				AssetsToSearch = AssetsToSearch.Left(NumAssetsToSearch);
 
 				FPoseSearchContinuingProperties ContinuingProperties;
 				ContinuingProperties.InitFrom(MotionMatchingState.SearchResult, SharedData->GetNextUpdateInterruptMode(Binding));
@@ -254,9 +260,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if UE_POSE_SEARCH_TRACE_ENABLED
 				// in case we skipped the search, we still have to track we would have requested to evaluate DatabasesToSearch and SearchResult.Database
-				for (const TObjectPtr<const UPoseSearchDatabase>& DatabaseToSearch : DatabasesToSearch)
+				for (const TObjectPtr<const UObject>& DatabaseToSearch : DatabasesToSearch)
 				{
-					SearchContext.Track(DatabaseToSearch.Get());
+					if (const UPoseSearchDatabase* Database = GetDatabaseFromAsset(DatabaseToSearch))
+					{
+						SearchContext.Track(Database);
+					}
 				}
 
 				SearchContext.Track(SearchResult.Database.Get());
