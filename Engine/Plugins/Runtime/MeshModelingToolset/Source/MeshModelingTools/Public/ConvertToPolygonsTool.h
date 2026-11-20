@@ -252,6 +252,12 @@ protected:
 	
 	// updates the group layer data to the mesh 
 	void DoUpdateMeshAttribute(const FDynamicMesh3& InMesh) const;
+
+	// True if the skeletal mesh source has non-triangle polygons (e.g. imported quads), which are stored in the Default PolyGroup layer
+	bool bSourceHasImportedPolygons = false;
+
+	// Warns that writing to the Default PolyGroup layer will replace the imported polygons, or clears the warning otherwise
+	void UpdateImportedPolygonsWarning();
 };
 
 #undef UE_API
