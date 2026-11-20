@@ -463,6 +463,81 @@ FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::SetRigDraft(URigMapper
 	return FinishWrite(Definition, *Session, true);
 }
 
+FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::ClearRigDraftFields(URigMapperDefinition* Definition, bool bSource,
+	const TArray<ERigMapperScriptRigDraftField>& Fields, int64 ExpectedRevision)
+{
+	FRigMapperScriptSessionInfo Failure;
+	const TSharedPtr<FRigMapperPoseAuthoringViewModel> Session = AcquireSession(Definition, ExpectedRevision, Failure);
+	if (!Session)
+	{
+		return Failure;
+	}
+
+	if (Fields.IsEmpty())
+	{
+		return FailWrite(Definition, *Session, TEXT("Fields must contain at least one draft asset field to clear."));
+	}
+
+	TSet<uint8> SeenFields;
+	for (const ERigMapperScriptRigDraftField Field : Fields)
+	{
+		switch (Field)
+		{
+		case ERigMapperScriptRigDraftField::Mesh:
+		case ERigMapperScriptRigDraftField::ControlRig:
+		case ERigMapperScriptRigDraftField::PostProcessAnimBlueprint:
+		case ERigMapperScriptRigDraftField::PoseAsset:
+		case ERigMapperScriptRigDraftField::Animation:
+			break;
+		default:
+			return FailWrite(Definition, *Session, TEXT("Fields contains an unknown draft asset field."));
+		}
+
+		bool bAlreadySeen = false;
+		SeenFields.Add(static_cast<uint8>(Field), &bAlreadySeen);
+		if (bAlreadySeen)
+		{
+			return FailWrite(Definition, *Session, TEXT("Fields contains the same draft asset field more than once."));
+		}
+	}
+
+	// Apply the picker transition first. SetDraftMesh is a no-op for an already-empty mesh, so clear
+	// its mesh-bound deformation picks explicitly in either case; the empty mesh has no defaults to refill.
+	if (Fields.Contains(ERigMapperScriptRigDraftField::Mesh))
+	{
+		if (!Session->SetDraftMesh(bSource, FSoftObjectPath()))
+		{
+			// Nothing else is cleared: the other fields belong to the mesh the draft still holds.
+			return FinishWrite(Definition, *Session, false);
+		}
+		Session->SetDraftPostProcessAnimBlueprint(bSource, FSoftObjectPath());
+		Session->SetDraftPoseAsset(bSource, FSoftObjectPath());
+	}
+	for (const ERigMapperScriptRigDraftField Field : Fields)
+	{
+		switch (Field)
+		{
+		case ERigMapperScriptRigDraftField::Mesh:
+			break;
+		case ERigMapperScriptRigDraftField::ControlRig:
+			Session->SetDraftControlRig(bSource, FSoftObjectPath());
+			break;
+		case ERigMapperScriptRigDraftField::PostProcessAnimBlueprint:
+			Session->SetDraftPostProcessAnimBlueprint(bSource, FSoftObjectPath());
+			break;
+		case ERigMapperScriptRigDraftField::PoseAsset:
+			Session->SetDraftPoseAsset(bSource, FSoftObjectPath());
+			break;
+		case ERigMapperScriptRigDraftField::Animation:
+			Session->SetDraftAnimation(bSource, FSoftObjectPath(), 0.0);
+			break;
+		default:
+			break;
+		}
+	}
+	return FinishWrite(Definition, *Session, true);
+}
+
 FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::ConfigureRigsFromDrafts(URigMapperDefinition* Definition,
 	int64 ExpectedRevision, bool bDiscardExisting)
 {

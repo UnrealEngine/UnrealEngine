@@ -35,6 +35,17 @@ enum class ERigMapperScriptRule : uint8
 	CombinedExpression
 };
 
+/** Draft asset field that ClearRigDraftFields can explicitly clear. */
+UENUM(BlueprintType)
+enum class ERigMapperScriptRigDraftField : uint8
+{
+	Mesh,
+	ControlRig,
+	PostProcessAnimBlueprint,
+	PoseAsset,
+	Animation
+};
+
 /** Assets that set up one rig of a Pose Pairs session. Empty fields mean "none", except ControlRig for Control Curves. */
 USTRUCT(MinimalAPI, BlueprintType)
 struct FRigMapperScriptRigSettings

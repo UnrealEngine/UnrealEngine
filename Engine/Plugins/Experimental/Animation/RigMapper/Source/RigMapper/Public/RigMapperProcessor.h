@@ -49,7 +49,11 @@ struct FRigMapperProcessor
 	/** Evaluates a set of frames all at once */
 	UE_API bool EvaluateFrames(const TArray<FName>& CurveNames, const TArray<FPoseValues>& InFrameValues, TArray<FName>& OutCurveNames, TArray<FPoseValues>& OutFrameValues);
 
-	/** Evaluates a set of frames all at once, interpolating between them using the given frame times */
+	/**
+	 * Evaluates a set of frames all at once, first filling each curve's unset values from its keys in the other frames:
+	 * linearly by FrameTimes between two keys, holding the nearest key before the first or after the last.
+	 * A curve with no key stays unset. FrameTimes needs one entry per frame, in any order; the output keeps the input order.
+	 */
 	UE_API bool EvaluateFrames_Interp(const TArray<FName>& CurveNames, const TArray<FPoseValues>& InFrameValues, TArray<FPoseValues>& OutFrameValues, const TArray<FFrameTime>& FrameTimes);
 
 	/** Evaluates a single frame - retrieve and/or cache curve names using @GetOutputNames for performance */

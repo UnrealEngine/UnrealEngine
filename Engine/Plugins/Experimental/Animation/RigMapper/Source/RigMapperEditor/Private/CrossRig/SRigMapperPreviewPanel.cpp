@@ -66,7 +66,8 @@ void SRigMapperPreviewPanel::Construct(
 			[
 				SNew(STextBlock)
 				.Text(this, &SRigMapperPreviewPanel::GetStatusText)
-				.AutoWrapText(true)
+				.ToolTipText(this, &SRigMapperPreviewPanel::GetStatusToolTipText)
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			]
 		]
 	];
@@ -356,6 +357,33 @@ void SRigMapperPreviewPanel::OnPlaybackSliderMoved(float InNormalizedPosition)
 	ViewModel->SetPlaybackPosition(InNormalizedPosition * Length);
 }
 
+TArray<FString> SRigMapperPreviewPanel::GetStatusParts() const
+{
+	/**
+	 * Up to three parts, none allowed to hide another, because they answer three different questions that
+	 * all present as "why does the target look wrong": what mode the preview is in, whether the setup can
+	 * possibly work, and what the mapping actually did.
+	 */
+	TArray<FString> Parts;
+
+	const FString InjectionSummary = ViewModel->GetInjectionSummary();
+	if (!InjectionSummary.IsEmpty())
+	{
+		// First: while isolate is on, the target is deliberately NOT showing the animation, and every other
+		// number after it has to be read in that light.
+		Parts.Add(InjectionSummary);
+	}
+
+	const FString SetupWarning = ViewModel->GetSetupWarning();
+	if (!SetupWarning.IsEmpty())
+	{
+		Parts.Add(SetupWarning);
+	}
+
+	Parts.Add(ViewModel->GetLastStats().ToString());
+	return Parts;
+}
+
 FText SRigMapperPreviewPanel::GetStatusText() const
 {
 	if (!ViewModel.IsValid())
@@ -363,28 +391,27 @@ FText SRigMapperPreviewPanel::GetStatusText() const
 		return FText::GetEmpty();
 	}
 
-	/**
-	 * Up to three lines, none allowed to hide another, because they answer three different questions that
-	 * all present as "why does the target look wrong": what mode the preview is in, whether the setup can
-	 * possibly work, and what the mapping actually did.
-	 */
-	TArray<FString> Lines;
-
-	const FString InjectionSummary = ViewModel->GetInjectionSummary();
-	if (!InjectionSummary.IsEmpty())
+	// A validation message or an input name can span lines; the status bar must stay one line. Every character
+	// Slate breaks lines on is replaced, including the Unicode line and paragraph separators.
+	FString Line = FString::Join(GetStatusParts(), TEXT(" | "));
+	for (int32 Index = 0; Index < Line.Len(); ++Index)
 	{
-		// First: while isolate is on, the target is deliberately NOT showing the animation, and every other
-		// number below has to be read in that light.
-		Lines.Add(InjectionSummary);
+		if (FChar::IsLinebreak(Line[Index]))
+		{
+			Line[Index] = TEXT(' ');
+		}
+	}
+	return FText::FromString(Line);
+}
+
+FText SRigMapperPreviewPanel::GetStatusToolTipText() const
+{
+	if (!ViewModel.IsValid())
+	{
+		return FText::GetEmpty();
 	}
 
-	const FString SetupWarning = ViewModel->GetSetupWarning();
-	if (!SetupWarning.IsEmpty())
-	{
-		Lines.Add(SetupWarning);
-	}
-
-	Lines.Add(ViewModel->GetLastStats().ToString());
+	TArray<FString> Lines = GetStatusParts();
 
 	/**
 	 * Diagnostic line. Reports how many curve overrides the evaluator believes are live on the target,

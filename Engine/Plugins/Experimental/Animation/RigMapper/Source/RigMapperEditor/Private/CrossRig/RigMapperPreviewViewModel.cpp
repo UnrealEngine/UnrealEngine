@@ -411,16 +411,16 @@ FString FRigMapperPreviewViewModel::GetInjectionSummary() const
 
 	if (InjectionSelection.IsEmpty())
 	{
-		return TEXT("Isolate is on: select a node in the graph to drive it.");
+		return TEXT("Isolate: select a node.");
 	}
 
 	if (InjectedInputNames.IsEmpty())
 	{
-		return TEXT("The selected node does not trace back to any Input, so there is nothing to drive.");
+		return TEXT("Isolate: selection drives no inputs.");
 	}
 
 	return FString::Printf(
-		TEXT("Isolating %d input(s) at %.2f: %s"),
+		TEXT("Isolating %d input(s) at %.2f: %s."),
 		InjectedInputNames.Num(),
 		InjectionValue,
 		*FString::Join(InjectedInputNames, TEXT(", ")));
@@ -609,18 +609,18 @@ FString FRigMapperPreviewViewModel::GetSetupWarning() const
 
 	if (!GetSourceMesh())
 	{
-		return TEXT("No source rig selected.");
+		return TEXT("No source rig.");
 	}
 
 	if (!GetTargetMesh())
 	{
-		return TEXT("No target rig selected.");
+		return TEXT("No target rig.");
 	}
 
 	// The source animation is irrelevant while isolating.
 	if (!bInjectionEnabled && !SourceAnimation.IsValid())
 	{
-		return TEXT("No source animation selected - the source rig is holding its reference pose, so every curve reads zero.");
+		return TEXT("No source animation; inputs read zero.");
 	}
 
 	// Output curves can be written correctly with nothing consuming them; deliberately does not name
@@ -628,7 +628,7 @@ FString FRigMapperPreviewViewModel::GetSetupWarning() const
 	const USkeletalMesh* TargetMesh = GetTargetMesh();
 	if (TargetMesh && !TargetMesh->GetPostProcessAnimBlueprint())
 	{
-		return TEXT("The target mesh has no post-process anim blueprint. Output curves will be written but nothing will turn them into deformation - the target needs whatever consumes curves for its rig type (RigLogic on a MetaHuman, a deformation PoseAsset, morph targets elsewhere).");
+		return TEXT("Target has no post-process AnimBP; outputs won't deform it.");
 	}
 
 	return FString();

@@ -10,11 +10,38 @@
 #include "UObject/Package.h"
 #include "Animation/AnimSequence.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Misc/ScopeExit.h"
+#include "Templates/Function.h"
+#include "Misc/PackageName.h"
 
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 DEFINE_LOG_CATEGORY_STATIC(LogRigMapperTest, Verbose, All)
+
+/** FRigMapperProcessor warns about every definition that was not validated, so tests validate what they compile. */
+static bool ValidateDefinitions(const TArray<URigMapperDefinition*>& InDefinitions)
+{
+	bool bAllValid = !InDefinitions.IsEmpty();
+	for (URigMapperDefinition* Definition : InDefinitions)
+	{
+		bAllValid &= Definition && Definition->Validate();
+	}
+	return bAllValid;
+}
+
+/**
+ * The test animations exist only in the Beehive project. Checking the package first keeps LoadObject from
+ * logging a missing object in every other project.
+ */
+static UAnimSequence* LoadOptionalTestAnimSequence(const FString& InObjectPath)
+{
+	if (!FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(InObjectPath)))
+	{
+		return nullptr;
+	}
+	return LoadObject<UAnimSequence>((UObject*)GetTransientPackage(), *InObjectPath);
+}
 
 
 TArray<URigMapperDefinition*> CreateValidRigMapperDefinitions1()
@@ -300,6 +327,12 @@ bool FRigMapperDefinitionTest::RunTest(const FString& InParameters)
 	
 	// construct a couple of invalid definitions and check these are flagged as invalid
 	TArray<URigMapperDefinition*> Definitions2 = CreateInvalidRigMapperDefinitions2();
+	AddExpectedMessagePlain(TEXT("Undefined input or feature InputVal5 referenced in feature TestWSFeature2"), ELogVerbosity::Warning,
+		EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessagePlain(TEXT("Undefined input or feature InputVal5 referenced in feature TestSDKFeature2"), ELogVerbosity::Warning,
+		EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessagePlain(TEXT("Output is also defined as a NullOutput OutputVal11"), ELogVerbosity::Warning,
+		EAutomationExpectedMessageFlags::Contains, 1);
 	
 	if (Definitions2[0]->IsDefinitionValid())
 	{
@@ -594,6 +627,11 @@ bool FRigMapperProcessorTest::RunTest(const FString& InParameters)
 		UE_LOGF(LogRigMapperTest, Error, "Failed to create RigMapperDefinition assets");
 		return false;
 	}
+	if (!ValidateDefinitions(RigMapperDefinitions))
+	{
+		UE_LOGF(LogRigMapperTest, Error, "RigMapperDefinition assets failed to validate");
+		return false;
+	}
 
 	FRigMapperProcessor Processor(RigMapperDefinitions);
 	if (!Processor.IsValid())
@@ -808,9 +846,12 @@ bool RigMapperLinkedDefinitionsTest::RunTest(const FString& InParameters)
 
 	// no explicit test for GetBakedInputRec here
 
-	UE_LOGF(LogRigMapperTest, Log, "Starting RigMapperLinkedDefinitionsTest2: No error or warning expected");
+	UE_LOGF(LogRigMapperTest, Log, "Starting RigMapperLinkedDefinitionsTest2: One warning expected, validation should still pass");
 	
-	// test for a case where one of the NullOutputs is used; this should still be valid
+	// test for a case where one of the NullOutputs is used; this should still be valid, but the validation warns
+	// that the input will have no value at runtime
+	AddExpectedMessagePlain(TEXT("Input OutputVal8 in definition 1 is sourced from a NullOutput in definition 0"), ELogVerbosity::Warning,
+		EAutomationExpectedMessageFlags::Contains, 1);
 	TArray<URigMapperDefinition*> RigMapperDefinitions2 = CreateValidRigMapperDefinitions2();
 
 	URigMapperLinkedDefinitions* LinkedDefinitions2 = NewObject<URigMapperLinkedDefinitions>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
@@ -916,6 +957,8 @@ bool RigMapperLinkedDefinitionsTest::RunTest(const FString& InParameters)
 
 	LinkedDefinitions4->SourceDefinitions = RigMapperDefinitions4;
 
+	// The runtime logs this whenever the baked definition fails, alongside the context it fills.
+	AddExpectedMessagePlain(TEXT("Failed to validate the baked definition"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	FRigMapperValidationContext BakeContext4;
 	bBaked = LinkedDefinitions4->BakeDefinitions(&BakeContext4);
 
@@ -1502,7 +1545,7 @@ bool FTestRigMapperTestRawDefinitionsRoundTrip::RunTest(const FString& InParamet
 		return false;
 	}
 
-	TestAnimSequence = LoadObject<UAnimSequence>((UObject*)GetTransientPackage(), *TestAnimSequencePath);
+	TestAnimSequence = LoadOptionalTestAnimSequence(TestAnimSequencePath);
 
 	if (TestAnimSequence)
 	{
@@ -1605,8 +1648,9 @@ bool FTestRigMapperTestRawDefinitionsRoundTrip::RunTest(const FString& InParamet
 	}
 	else
 	{
-		// warn, but don't fail, as this test will only work in Beehive project
-		UE_LOGF(LogRigMapperTest, Warning, "Failed to load test animation sequence from path: %ls . Note that this test data is only available in project Sandbox/Anim/Beehive", *TestAnimSequencePath);
+		// skipped, not failed: the test data is only available in the Beehive project
+		AddInfo(FString::Printf(TEXT("SKIPPED: test animation sequence %s not found. This test data is only available in project Sandbox/Anim/Beehive."),
+			*TestAnimSequencePath));
 	}
 
 	return bResult;
@@ -1692,7 +1736,7 @@ bool FTestRigMapperCompareBakedVsUnbakedPluginDefinitions::RunTest(const FString
 		}
 	}
 
-	TestAnimSequence = LoadObject<UAnimSequence>((UObject*)GetTransientPackage(), *TestAnimSequencePath);
+	TestAnimSequence = LoadOptionalTestAnimSequence(TestAnimSequencePath);
 
 	if (TestAnimSequence)
 	{
@@ -1753,8 +1797,9 @@ bool FTestRigMapperCompareBakedVsUnbakedPluginDefinitions::RunTest(const FString
 	}
 	else
 	{
-		// warn, but don't fail, as this test will only work in Beehive project
-		UE_LOGF(LogRigMapperTest, Warning, "Failed to load test animation sequence from path: %ls . Note that this test data is only available in project Sandbox/Anim/Beehive", *TestAnimSequencePath);
+		// skipped, not failed: the test data is only available in the Beehive project
+		AddInfo(FString::Printf(TEXT("SKIPPED: test animation sequence %s not found. This test data is only available in project Sandbox/Anim/Beehive."),
+			*TestAnimSequencePath));
 	}
 
 	return bResult;
@@ -2042,6 +2087,11 @@ bool FRigMapperProcessorRegressionTest::RunTest(const FString& InParameters)
 			UE_LOGF(LogRigMapperTest, Error, "Failed to create chained RigMapperDefinition assets");
 			return false;
 		}
+		if (!ValidateDefinitions(Definitions))
+		{
+			UE_LOGF(LogRigMapperTest, Error, "Chained RigMapperDefinition assets failed to validate");
+			return false;
+		}
 
 		FRigMapperProcessor Processor(Definitions);
 		if (!Processor.IsValid())
@@ -2135,9 +2185,9 @@ bool FRigMapperProcessorRegressionTest::RunTest(const FString& InParameters)
 	 */
 	{
 		const TArray<URigMapperDefinition*> Definitions = CreateValidRigMapperDefinitions1();
-		if (Definitions.IsEmpty())
+		if (!ValidateDefinitions(Definitions))
 		{
-			UE_LOGF(LogRigMapperTest, Error, "Failed to create RigMapperDefinition assets for the index cache test");
+			UE_LOGF(LogRigMapperTest, Error, "Failed to create valid RigMapperDefinition assets for the index cache test");
 			return false;
 		}
 
@@ -2208,9 +2258,9 @@ bool FRigMapperProcessorRegressionTest::RunTest(const FString& InParameters)
 	 */
 	{
 		const TArray<URigMapperDefinition*> Definitions = CreateValidRigMapperDefinitions1();
-		if (Definitions.IsEmpty())
+		if (!ValidateDefinitions(Definitions))
 		{
-			UE_LOGF(LogRigMapperTest, Error, "Failed to create RigMapperDefinition assets for the return value test");
+			UE_LOGF(LogRigMapperTest, Error, "Failed to create valid RigMapperDefinition assets for the return value test");
 			return false;
 		}
 
@@ -2243,7 +2293,10 @@ bool FRigMapperProcessorRegressionTest::RunTest(const FString& InParameters)
 		Definition->Outputs.Add(TEXT("OutputVal1"), TEXT("EmptySdk"));
 
 		// Deliberately not validated: the point is that an unvalidated definition with an empty key table
-		// is still loadable and must not crash when evaluated.
+		// is still loadable and must not crash when evaluated. Both warnings are part of that path.
+		AddExpectedMessagePlain(TEXT("was not validated"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		AddExpectedMessagePlain(TEXT("PiecewiseLinear could not calculate the output value"), ELogVerbosity::Warning,
+			EAutomationExpectedMessageFlags::Contains, 1);
 		FRigMapperProcessor Processor(Definition);
 
 		const TArray<FName> SdkInputNames = { TEXT("InputVal1") };
@@ -2368,6 +2421,30 @@ bool FRigMapperDependencyCycleTest::RunTest(const FString& InParameters)
 		// The same link in an evaluated operand is still a cycle.
 		Features.MathOps[0].Inputs[1].NodeName = TEXT("Sum");
 		TestTrue(TEXT("A link in an evaluated MathOp operand is a cycle"), Features.FindDependencyCycle(Cycle));
+	}
+	{
+		// Abs reads only its first operand, so a self-reference in an ignored second operand cannot recurse either.
+		FRigMapperFeatureDefinitions Features;
+		FRigMapperMathFeature Abs(TEXT("Abs"));
+		Abs.Operation = ERigMapperMathOperation::Abs;
+		Abs.Inputs = { FRigMapperMathInput(TEXT("In"), 0.0), FRigMapperMathInput(TEXT("Abs"), 0.0) };
+		Features.MathOps.Add(Abs);
+
+		URigMapperDefinition* Definition = MakeDefinition(Features, TEXT("Abs"));
+		FRigMapperValidationContext Context;
+		TestTrue(TEXT("A self-reference in an ignored MathOp operand is valid"), Definition->IsDefinitionValid(&Context, false, true));
+		FString Json;
+		if (TestTrue(TEXT("A definition with an ignored self-reference exports"), Definition->ExportAsJsonString(Json)))
+		{
+			URigMapperDefinition* Loaded = NewObject<URigMapperDefinition>(GetTransientPackage(), NAME_None, RF_Transient);
+			AddExpectedMessagePlain(TEXT("Extra inputs will be ignored"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			TestTrue(TEXT("A definition with an ignored self-reference loads from JSON"), Loaded->LoadFromJsonString(Json));
+		}
+
+		// The same self-reference in the evaluated operand is still refused.
+		Definition->Features.MathOps[0].Inputs[0].NodeName = TEXT("Abs");
+		FRigMapperValidationContext SelfContext;
+		TestFalse(TEXT("A self-reference in an evaluated MathOp operand is invalid"), Definition->IsDefinitionValid(&SelfContext, false, true));
 	}
 	{
 		// Multiply stops once its running result is zero, so a link after a zero constant cannot loop.
@@ -2627,6 +2704,354 @@ bool FRigMapperExportUnsupportedMathOpTest::RunTest(const FString& Parameters)
 	Definition->Features.MathOps[0].Operation = static_cast<ERigMapperMathOperation>(MAX_uint8);
 	TestTrue(TEXT("The flag still reports the old validation"), Definition->WasDefinitionValidated());
 	TestFalse(TEXT("An operation the importer rejects is not exported"), Definition->ExportAsJsonString(Json));
+	return true;
+}
+
+namespace UE::RigMapper::Tests::Private
+{
+	/**
+	 * One input scaled by a single weighted sum: Out = Weight * In. The upper bound equals the weight, so a unit
+	 * input is not clamped, and the loader does not warn about a weight total above 1 without a bound.
+	 */
+	static URigMapperDefinition* MakeScaleDefinition(double InWeight)
+	{
+		const FString Json = FString::Printf(TEXT(R"({
+			"inputs": ["In"],
+			"features": {
+				"Scale": { "type": "weighted_sum", "input_features": ["In"], "params": { "weights": [%f], "max": %f } }
+			},
+			"outputs": { "Out": "Scale" }
+		})"), InWeight, InWeight);
+
+		URigMapperDefinition* Definition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		return Definition->LoadFromJsonString(Json) ? Definition : nullptr;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperReloadDefinitionTest, "RigMapper.RigMapperReloadDefinition",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperReloadDefinitionTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::RigMapper::Tests::Private;
+
+	const URigMapperDefinition* Doubling = MakeScaleDefinition(2.0);
+	const URigMapperDefinition* Tripling = MakeScaleDefinition(3.0);
+	if (!TestNotNull(TEXT("The doubling definition loads"), Doubling) || !TestNotNull(TEXT("The tripling definition loads"), Tripling))
+	{
+		return false;
+	}
+
+	const FName InputName(TEXT("In"));
+	const FName OutputName(TEXT("Out"));
+
+	FacialRigMapping::FRigMapper RigMapper;
+	if (!TestTrue(TEXT("The first definition loads into the rig mapper"), RigMapper.LoadDefinition(Doubling)))
+	{
+		return false;
+	}
+	RigMapper.SetDirectValue(InputName, 1.0);
+	const TMap<FName, double> FirstOutputs = RigMapper.GetOutputValues();
+	const double* FirstOutput = FirstOutputs.Find(OutputName);
+	if (TestNotNull(TEXT("The first definition evaluates"), FirstOutput))
+	{
+		TestEqual(TEXT("The first definition doubles its input"), *FirstOutput, 2.0);
+	}
+
+	// The same rig mapper reloaded: its nodes must come from the second definition only.
+	if (!TestTrue(TEXT("The second definition loads into the same rig mapper"), RigMapper.LoadDefinition(Tripling)))
+	{
+		return false;
+	}
+	RigMapper.SetDirty();
+	RigMapper.SetDirectValue(InputName, 1.0);
+	const TMap<FName, double> ReloadedOutputs = RigMapper.GetOutputValues();
+	const double* ReloadedOutput = ReloadedOutputs.Find(OutputName);
+	if (TestNotNull(TEXT("The reloaded rig mapper evaluates"), ReloadedOutput))
+	{
+		TestEqual(TEXT("The reloaded rig mapper evaluates the second definition, not the first"), *ReloadedOutput, 3.0);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperFailedJsonLoadTest, "RigMapper.RigMapperFailedJsonLoad",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperFailedJsonLoadTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::RigMapper::Tests::Private;
+
+	URigMapperDefinition* Definition = MakeScaleDefinition(2.0);
+	if (!TestNotNull(TEXT("The original definition loads"), Definition))
+	{
+		return false;
+	}
+	FString OriginalJson;
+	if (!TestTrue(TEXT("The original definition exports"), Definition->ExportAsJsonString(OriginalJson)))
+	{
+		return false;
+	}
+	const uint32 OriginalHash = Definition->ComputeContentHash();
+
+	// A processor compiles the definition into the shared cache, so the failed loads below have a compiled rig mapper
+	// to keep, and each evaluation shows whether the cached one still matches the content.
+	const TFunction<float()> EvaluateScale = [Definition]()
+	{
+		FRigMapperProcessor Processor(Definition);
+		FRigMapperProcessor::FPoseValues OutValues;
+		if (!Processor.IsValid() || !Processor.EvaluateFrame({ TEXT("In") }, { 1.0f }, OutValues) || OutValues.Num() != 1)
+		{
+			return -1.0f;
+		}
+		return OutValues[0].Get(-1.0f);
+	};
+	ON_SCOPE_EXIT
+	{
+		FRigMapperDefinitionsSingleton::Get().ClearFromCache(Definition);
+	};
+	if (!TestEqual(TEXT("The original definition doubles its input"), EvaluateScale(), 2.0f))
+	{
+		return false;
+	}
+	const uint32 OriginalCacheRevision = Definition->GetCacheRevision();
+
+	int32 CreatedBroadcasts = 0;
+	const FDelegateHandle CreatedHandle = Definition->OnRigMapperDefinitionCreated.AddLambda([&CreatedBroadcasts]()
+	{
+		++CreatedBroadcasts;
+	});
+	ON_SCOPE_EXIT
+	{
+		Definition->OnRigMapperDefinitionCreated.Remove(CreatedHandle);
+	};
+
+	const TFunction<void(const TCHAR*)> ExpectUnchanged =
+		[this, Definition, &OriginalJson, OriginalHash, OriginalCacheRevision, &CreatedBroadcasts, &EvaluateScale](const TCHAR* InCase)
+	{
+		FString Json;
+		TestTrue(FString::Printf(TEXT("%s: the definition is still valid"), InCase), Definition->WasDefinitionValidated());
+		TestTrue(FString::Printf(TEXT("%s: the definition still exports"), InCase), Definition->ExportAsJsonString(Json));
+		TestEqual(FString::Printf(TEXT("%s: the content is unchanged"), InCase), Json, OriginalJson);
+		TestEqual(FString::Printf(TEXT("%s: the content hash is unchanged"), InCase),
+			static_cast<int64>(Definition->ComputeContentHash()), static_cast<int64>(OriginalHash));
+		TestEqual(FString::Printf(TEXT("%s: the compiled rig mapper is kept"), InCase),
+			static_cast<int64>(Definition->GetCacheRevision()), static_cast<int64>(OriginalCacheRevision));
+		TestEqual(FString::Printf(TEXT("%s: the definition still doubles its input"), InCase), EvaluateScale(), 2.0f);
+		TestEqual(FString::Printf(TEXT("%s: no load is announced"), InCase), CreatedBroadcasts, 0);
+	};
+
+	AddExpectedMessagePlain(TEXT("Could not deserialize json data"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	TestFalse(TEXT("Text that is not JSON is rejected"), Definition->LoadFromJsonString(TEXT("not json")));
+	ExpectUnchanged(TEXT("Not JSON"));
+
+	// Parseable, but the outputs reference a feature that does not exist.
+	const FString InvalidJson = TEXT(R"({
+		"inputs": ["Other"],
+		"features": {
+			"Half": { "type": "weighted_sum", "input_features": ["Other"], "params": { "weights": [0.5] } }
+		},
+		"outputs": { "Out": "Missing" }
+	})");
+	AddExpectedMessagePlain(TEXT("Could not find corresponding input/feature for output"), ELogVerbosity::Warning,
+		EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessagePlain(TEXT("was not loaded from json"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	TestFalse(TEXT("Parseable but invalid JSON is rejected"), Definition->LoadFromJsonString(InvalidJson));
+	ExpectUnchanged(TEXT("Invalid definition"));
+
+	// Every section loads, but the SDK feature has no keys: only the full validation rejects it.
+	const FString NoKeysJson = TEXT(R"({
+		"inputs": ["Other"],
+		"features": {
+			"Curve": { "type": "sdk", "input_features": ["Other"], "params": { "in_val": [], "out_val": [] } }
+		},
+		"outputs": { "Out": "Curve" }
+	})");
+	// Warned about by the SDK loader and again by the full validation.
+	AddExpectedMessagePlain(TEXT("Not enough keys for SDK feature"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+	AddExpectedMessagePlain(TEXT("was not loaded from json"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	TestFalse(TEXT("JSON that only fails the full validation is rejected"), Definition->LoadFromJsonString(NoKeysJson));
+	ExpectUnchanged(TEXT("SDK feature without keys"));
+
+	// A valid load still replaces the content.
+	const URigMapperDefinition* Tripling = MakeScaleDefinition(3.0);
+	FString TriplingJson;
+	if (TestNotNull(TEXT("The replacement definition loads"), Tripling)
+		&& TestTrue(TEXT("The replacement exports"), Tripling->ExportAsJsonString(TriplingJson)))
+	{
+		TestTrue(TEXT("Valid JSON loads"), Definition->LoadFromJsonString(TriplingJson));
+		FString LoadedJson;
+		TestTrue(TEXT("The reloaded definition exports"), Definition->ExportAsJsonString(LoadedJson));
+		TestEqual(TEXT("A valid load replaces the content"), LoadedJson, TriplingJson);
+		TestNotEqual(TEXT("A valid load clears the compiled rig mapper"),
+			static_cast<int64>(Definition->GetCacheRevision()), static_cast<int64>(OriginalCacheRevision));
+		TestEqual(TEXT("After a valid load the definition triples its input"), EvaluateScale(), 3.0f);
+		TestEqual(TEXT("A valid load is announced once"), CreatedBroadcasts, 1);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperProcessorInterpTest, "RigMapper.RigMapperProcessorInterp",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperProcessorInterpTest::RunTest(const FString& Parameters)
+{
+	// Each output passes its input through, so the outputs show the input values after gap filling.
+	const FString Json = TEXT(R"({
+		"inputs": ["A", "B", "C"],
+		"features": {
+			"PassA": { "type": "weighted_sum", "input_features": ["A"], "params": { "weights": [1.0] } },
+			"PassB": { "type": "weighted_sum", "input_features": ["B"], "params": { "weights": [1.0] } },
+			"PassC": { "type": "weighted_sum", "input_features": ["C"], "params": { "weights": [1.0] } }
+		},
+		"outputs": { "OutA": "PassA", "OutB": "PassB", "OutC": "PassC" }
+	})");
+	URigMapperDefinition* Definition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+	if (!TestTrue(TEXT("The pass-through definition loads"), Definition->LoadFromJsonString(Json)))
+	{
+		return false;
+	}
+	// The processor compiles the definition into the process-wide cache; this transient one must not stay there.
+	ON_SCOPE_EXIT
+	{
+		FRigMapperDefinitionsSingleton::Get().ClearFromCache(Definition);
+	};
+	FRigMapperProcessor Processor(Definition);
+	if (!TestTrue(TEXT("The processor is valid"), Processor.IsValid()))
+	{
+		return false;
+	}
+
+	const TArray<FName> CurveNames = { TEXT("A"), TEXT("B"), TEXT("C") };
+	// Out of time order on purpose: interpolation follows the frame times, the output keeps the input order.
+	const TArray<FFrameTime> FrameTimes = { FFrameTime(0), FFrameTime(20), FFrameTime(5), FFrameTime(30) };
+	TArray<FRigMapperProcessor::FPoseValues> InFrameValues;
+	InFrameValues.SetNum(FrameTimes.Num());
+	for (FRigMapperProcessor::FPoseValues& Frame : InFrameValues)
+	{
+		Frame.SetNum(CurveNames.Num());
+	}
+	// A is keyed at times 0 and 30, B only at time 20, and C never.
+	InFrameValues[0][0] = 0.0f;
+	InFrameValues[3][0] = 3.0f;
+	InFrameValues[1][1] = 4.0f;
+
+	TArray<FRigMapperProcessor::FPoseValues> OutFrameValues;
+	if (!TestTrue(TEXT("Interpolated evaluation succeeds"),
+			Processor.EvaluateFrames_Interp(CurveNames, InFrameValues, OutFrameValues, FrameTimes))
+		|| !TestEqual(TEXT("One output frame per input frame"), OutFrameValues.Num(), InFrameValues.Num()))
+	{
+		return false;
+	}
+
+	const TArray<FName>& OutputNames = Processor.GetOutputNames();
+	const int32 OutA = OutputNames.Find(TEXT("OutA"));
+	const int32 OutB = OutputNames.Find(TEXT("OutB"));
+	const int32 OutC = OutputNames.Find(TEXT("OutC"));
+	if (!TestTrue(TEXT("All outputs are present"), OutA != INDEX_NONE && OutB != INDEX_NONE && OutC != INDEX_NONE))
+	{
+		return false;
+	}
+
+	// Checked before any output value is indexed, so a short pose fails the test instead of reading out of bounds.
+	const auto HasValuePerOutput = [this, &OutputNames](const TArray<FRigMapperProcessor::FPoseValues>& InFrames, const TCHAR* InWhat)
+	{
+		for (int32 FrameIndex = 0; FrameIndex < InFrames.Num(); ++FrameIndex)
+		{
+			if (!TestEqual(FString::Printf(TEXT("%s frame %d has one value per output"), InWhat, FrameIndex), InFrames[FrameIndex].Num(), OutputNames.Num()))
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+	if (!HasValuePerOutput(OutFrameValues, TEXT("Interpolated")))
+	{
+		return false;
+	}
+
+	const TFunction<void(const TCHAR*, int32, int32, float)> TestValue =
+		[this, &OutFrameValues](const TCHAR* InWhat, int32 InFrame, int32 InOutput, float InExpected)
+	{
+		const TOptional<float>& Value = OutFrameValues[InFrame][InOutput];
+		if (TestTrue(FString::Printf(TEXT("%s is set"), InWhat), Value.IsSet()))
+		{
+			TestEqual(InWhat, Value.GetValue(), InExpected, KINDA_SMALL_NUMBER);
+		}
+	};
+	TestValue(TEXT("A keyed at time 0"), 0, OutA, 0.0f);
+	TestValue(TEXT("A at time 5 is interpolated by time"), 2, OutA, 0.5f);
+	TestValue(TEXT("A at time 20 is interpolated by time"), 1, OutA, 2.0f);
+	TestValue(TEXT("A keyed at time 30"), 3, OutA, 3.0f);
+	TestValue(TEXT("B holds its only key before it (time 0)"), 0, OutB, 4.0f);
+	TestValue(TEXT("B holds its only key before it (time 5)"), 2, OutB, 4.0f);
+	TestValue(TEXT("B keyed at time 20"), 1, OutB, 4.0f);
+	TestValue(TEXT("B holds its only key after it (time 30)"), 3, OutB, 4.0f);
+	for (int32 FrameIndex = 0; FrameIndex < OutFrameValues.Num(); ++FrameIndex)
+	{
+		TestFalse(FString::Printf(TEXT("C, never keyed, stays unset in frame %d"), FrameIndex), OutFrameValues[FrameIndex][OutC].IsSet());
+	}
+	TestFalse(TEXT("The input frames are not modified"), InFrameValues[2][0].IsSet());
+
+	// Subframes at a large frame number: 2^29 + 2^-24 does not fit a double, so converting the times before
+	// subtracting them would make the first two times equal and leave the middle value at its previous key.
+	const FFrameNumber LargeFrame(1 << 29);
+	const TArray<FFrameTime> SubframeTimes =
+	{
+		FFrameTime(LargeFrame, 0.0f),
+		FFrameTime(LargeFrame, 1.0f / 16777216.0f),
+		FFrameTime(LargeFrame, 1.0f / 8388608.0f)
+	};
+	TArray<FRigMapperProcessor::FPoseValues> SubframeValues;
+	SubframeValues.SetNum(SubframeTimes.Num());
+	for (FRigMapperProcessor::FPoseValues& Frame : SubframeValues)
+	{
+		Frame.SetNum(CurveNames.Num());
+	}
+	SubframeValues[0][0] = 0.0f;
+	SubframeValues[2][0] = 1.0f;
+	TArray<FRigMapperProcessor::FPoseValues> SubframeOutValues;
+	if (TestTrue(TEXT("Subframe evaluation succeeds"), Processor.EvaluateFrames_Interp(CurveNames, SubframeValues, SubframeOutValues, SubframeTimes))
+		&& TestEqual(TEXT("One subframe output frame per input frame"), SubframeOutValues.Num(), SubframeValues.Num())
+		&& HasValuePerOutput(SubframeOutValues, TEXT("Subframe")))
+	{
+		const TOptional<float>& MiddleValue = SubframeOutValues[1][OutA];
+		if (TestTrue(TEXT("The middle subframe value is set"), MiddleValue.IsSet()))
+		{
+			TestEqual(TEXT("A subframe between two keys is interpolated at a large frame number"), MiddleValue.GetValue(), 0.5f, KINDA_SMALL_NUMBER);
+		}
+	}
+
+	// Keys further apart than a 32 bit frame number can express: their difference must not wrap around.
+	const TArray<FFrameTime> WideTimes =
+	{
+		FFrameTime(FFrameNumber(TNumericLimits<int32>::Min())),
+		FFrameTime(FFrameNumber(0)),
+		FFrameTime(FFrameNumber(TNumericLimits<int32>::Max()))
+	};
+	TArray<FRigMapperProcessor::FPoseValues> WideValues;
+	WideValues.SetNum(WideTimes.Num());
+	for (FRigMapperProcessor::FPoseValues& Frame : WideValues)
+	{
+		Frame.SetNum(CurveNames.Num());
+	}
+	WideValues[0][0] = 0.0f;
+	WideValues[2][0] = 1.0f;
+	TArray<FRigMapperProcessor::FPoseValues> WideOutValues;
+	if (TestTrue(TEXT("Evaluation over a wide time range succeeds"), Processor.EvaluateFrames_Interp(CurveNames, WideValues, WideOutValues, WideTimes))
+		&& TestEqual(TEXT("One wide output frame per input frame"), WideOutValues.Num(), WideValues.Num())
+		&& HasValuePerOutput(WideOutValues, TEXT("Wide range")))
+	{
+		const TOptional<float>& WideMiddleValue = WideOutValues[1][OutA];
+		if (TestTrue(TEXT("The middle value over a wide time range is set"), WideMiddleValue.IsSet()))
+		{
+			TestEqual(TEXT("Keys further apart than 32 bits of frames are interpolated"), WideMiddleValue.GetValue(), 0.5f, KINDA_SMALL_NUMBER);
+		}
+	}
+
+	AddExpectedMessagePlain(TEXT("frame times were given for"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	const TArray<FFrameTime> TooFewFrameTimes = { FFrameTime(0) };
+	TestFalse(TEXT("A frame time count that does not match the frames is rejected"),
+		Processor.EvaluateFrames_Interp(CurveNames, InFrameValues, OutFrameValues, TooFewFrameTimes));
 	return true;
 }
 

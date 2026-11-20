@@ -166,6 +166,11 @@ bool FRigMapperDefinitionSyncConflictTest::RunTest(const FString& Parameters)
 	Definition->Inputs.Add(TEXT("ExternalInput"));
 	TestTrue(TEXT("External mutation plus unapplied work is a conflict"), Graph->HasSyncConflictWithDefinition());
 
+	// Both conflict warnings are the behavior under test: one from the refused sync, one from the save.
+	AddExpectedMessagePlain(TEXT("changed outside the graph while the graph has unapplied edits"), ELogVerbosity::Warning,
+		EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessagePlain(TEXT("Skipped applying the unapplied RigMapper graph"), ELogVerbosity::Warning,
+		EAutomationExpectedMessageFlags::Contains, 1);
 	Graph->SyncGraphFromDefinition();
 	TestTrue(TEXT("A conflicting sync keeps the existing nodes"), Graph->FindFeatureNodeByName(TEXT("Blend")) == BlendNode);
 	TestNotNull(TEXT("A conflicting sync keeps the unapplied artist node"), Graph->FindFeatureNodeByName(TEXT("ArtistInput")));
