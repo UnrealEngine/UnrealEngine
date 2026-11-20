@@ -6,6 +6,7 @@
 
 #include "ShaderParameterMetadata.h"
 
+#include "Algo/Reverse.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/CommandLine.h"
@@ -19,6 +20,19 @@
 #include "ShaderParameters.h"
 #include "ShaderParameterMacros.h"
 #include "HLSLReservedSpaces.h"
+
+FORCENOINLINE TArray<FShaderParametersMetadata::FMember> UE::ShaderParameterMetadata::GetShaderParameterMembers(FShaderParameterMemberFunc InLastAppendFunc)
+{
+	TArray<FShaderParametersMetadata::FMember> Members;
+
+	for (FShaderParameterMemberFunc Func = InLastAppendFunc; Func; )
+	{
+		Func = reinterpret_cast<FShaderParameterMemberFunc>(Func(&Members));
+	}
+
+	Algo::Reverse(Members);
+	return Members;
+}
 
 FORCENOINLINE void* UE::ShaderParameterMetadata::AppendShaderParameterMember(
 	TArray<FShaderParametersMetadata::FMember>* OutMembers,

@@ -596,6 +596,9 @@ namespace UE::ShaderParameterMetadata
 	static_assert(sizeof(FShaderParameterMemberDesc) <= 16,
 		"FShaderParameterMemberDesc must stay within the two-register AAPCS64 composite limit.");
 
+	/** One link of a shader parameter structure's member chain: appends its member and returns the previous link, null after the first member. */
+	using FShaderParameterMemberFunc = void* (*)(TArray<FShaderParametersMetadata::FMember>*);
+
 	/**
 	 * Appends one member to a shader parameter structure's member list and returns PrevFunc unchanged.
 	 *
@@ -613,4 +616,10 @@ namespace UE::ShaderParameterMetadata
 		FShaderParameterMemberDesc InDesc,
 		const FShaderParametersMetadata* InStruct,
 		void* InPrevFunc);
+
+	/**
+	 * The members of a shader parameter structure in declaration order, from the append function of its last
+	 * member (END_SHADER_PARAMETER_STRUCT). One copy of the walk instead of one per structure.
+	 */
+	RENDERCORE_API TArray<FShaderParametersMetadata::FMember> GetShaderParameterMembers(FShaderParameterMemberFunc InLastAppendFunc);
 }

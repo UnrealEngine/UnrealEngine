@@ -10,13 +10,16 @@
 #include "ShaderParameterStructDeclaration.h"
 #include "ShaderParameterMetadata.h"
 #include "RenderGraphAllocator.h"
-#include "Algo/Reverse.h"
 #include "Templates/IsArrayOrRefOfTypeByPredicate.h"
 #include "Traits/IsCharEncodingCompatibleWith.h"
 #include "Misc/AlignedElement.h"
 #include "Misc/AssertionMacros.h"
 #include "RHICommandList.h"
 #include "RenderGraphTextureSubresource.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Algo/Reverse.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 
 PGO_LINK_DISABLE_WARNINGS
 
@@ -1355,10 +1358,15 @@ struct TShaderParameterStructTypeInfo<StructType[InNumElements]>
 		typedef StructTypeName zzTThisStruct; \
 		struct zzFirstMemberId { enum { HasDeclaredResource = 0 }; }; \
 		typedef void* zzFuncPtr; \
-		typedef zzFuncPtr(*zzMemberFunc)(zzFirstMemberId, TArray<FShaderParametersMetadata::FMember>*); \
 		static zzFuncPtr zzAppendMemberGetPrev(zzFirstMemberId, TArray<FShaderParametersMetadata::FMember>*) \
 		{ \
 			return nullptr; \
+		} \
+		/* The member chain links point at these, so every link has the type FShaderParameterMemberFunc. */ \
+		template <typename TMemberId> \
+		static zzFuncPtr zzAppendMember(TArray<FShaderParametersMetadata::FMember>* Members) \
+		{ \
+			return zzAppendMemberGetPrev(TMemberId(), Members); \
 		} \
 		typedef zzFirstMemberId
 
@@ -1376,8 +1384,7 @@ struct TShaderParameterStructTypeInfo<StructType[InNumElements]>
 			static_assert(\
 				(STRUCT_OFFSET(zzTThisStruct, MemberName) & (TypeInfo::Alignment - 1)) == 0, \
 				"Misaligned uniform buffer struct member " #MemberName "."); \
-			zzFuncPtr(*PrevFunc)(zzMemberId##MemberName, TArray<FShaderParametersMetadata::FMember>*); \
-			PrevFunc = zzAppendMemberGetPrev; \
+			UE::ShaderParameterMetadata::FShaderParameterMemberFunc PrevFunc = &zzAppendMember<zzMemberId##MemberName>; \
 			return UE::ShaderParameterMetadata::AppendShaderParameterMember( \
 				Members, \
 				TEXT(#MemberName), \
@@ -1420,16 +1427,7 @@ extern RENDERCORE_API void BuildShaderBindingLayout(TConstArrayView<FShaderParam
 		zzLastMemberId; \
 	public: \
 		static TArray<FShaderParametersMetadata::FMember> zzGetMembers() { \
-			TArray<FShaderParametersMetadata::FMember> Members; \
-			zzFuncPtr(*LastFunc)(zzLastMemberId, TArray<FShaderParametersMetadata::FMember>*); \
-			LastFunc = zzAppendMemberGetPrev; \
-			zzFuncPtr Ptr = (zzFuncPtr)LastFunc; \
-			do \
-			{ \
-				Ptr = reinterpret_cast<zzMemberFunc>(Ptr)(zzFirstMemberId(), &Members); \
-			} while (Ptr); \
-			Algo::Reverse(Members); \
-			return Members; \
+			return UE::ShaderParameterMetadata::GetShaderParameterMembers(&zzAppendMember<zzLastMemberId>); \
 		} \
 	} GCC_ALIGN(SHADER_PARAMETER_STRUCT_ALIGNMENT);
 
