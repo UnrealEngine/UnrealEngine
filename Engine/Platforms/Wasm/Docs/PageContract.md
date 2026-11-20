@@ -92,7 +92,7 @@ one JSON POST of `WasmCrashInfo.json`'s fields and `context`. `credentials: 'omi
 setting's and the template's default, and a page without the meta) is the allowlisted report below; `standard` is what
 CrashReportClient sends from a desktop game: the engine's whole context with its IDs (`LoginId`, `MachineId`; `EpicAccountId`
 only when the player ticked "Allow us to contact you" in the send dialog, so never under consent `always` or for an ensure),
-the user name and command line only for an internal build (else empty and `CommandLineRemoved`), the game's log of this page
+the user name only for an internal build (else empty), the command line as the page's own options (as a minimal report; `CommandLineRemoved` when there are none outside an internal build), the game's log of this page
 load as `<Project>.log` (`crc`) or `log_text` (`json`), masked by the page's line mask, as the project's `[CrashReportClient]`
 `bSendLogFile` says (UAT writes it as `ue-crash-send-log`, default `1`), and `UserID=<LoginId>|<EpicAccountId>|`
 ([CrashReporting.md](CrashReporting.md#what-leaves-standard)). Under either, `UserDescription` and `bAllowToBeContacted` are
@@ -100,9 +100,11 @@ the send dialog's, once each. What leaves under `minimal` is
 a list of fields ([CrashReporting.md](CrashReporting.md#what-leaves)): the context is rebuilt from the report's IDs and
 type, the build, the memory figures, `RHI.RHIName` and `RHI.FeatureLevel`, the browser's name, major version and OS, the
 `<ErrorMessage>` reduced to the engine's `[File:] [Line:]` line (or a wasm trap's kind in words; any other message is sent
-empty) and the `<CallStack>`'s frames with each URL as its file name, plus `<PCallStack>`; `WasmCrashInfo.json` (version 3)
+empty), the `<CallStack>`'s frames with each URL as its file name, plus `<PCallStack>`, and a `<CommandLine>` of only the
+switches the page chose for the device, each with the value shape the page writes (threading, sound, canvas size, tier,
+quality, frame rate, workers, language: [CrashReporting.md](CrashReporting.md#command-line), `reportSwitches`); `WasmCrashInfo.json` (version 3)
 holds the kind, the context's type, GUID, error message and call stack, the project's name and the staged binaries' file
-names and sha1s. No LoginId, MachineId, EpicAccountId, user name, command line, folders, activity hint, session, engine or
+names and sha1s. No LoginId, MachineId, EpicAccountId, user name, any other argument, folders, activity hint, session, engine or
 game data, GPU name, log, engine line, page address or `mismatches` list leaves. Wasm traps, Emscripten aborts and script
 errors are reported (kind `abort` or `page`) as well as the classified kinds. The report is built when the game stops, under
 both consents. `ue-crash-consent` `ask` (default, `bCrashReportAsksFirst`): the error card offers "Send a report" and nothing
