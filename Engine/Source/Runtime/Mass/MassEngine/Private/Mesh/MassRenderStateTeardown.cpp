@@ -18,6 +18,7 @@
 #include "Misc/Optional.h"
 #include "Misc/NotNull.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "RHIDefinitions.h"
 #include "StructUtils/StructView.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassRenderStateTeardown)
@@ -138,9 +139,9 @@ void UMassRenderStateTeardownSubsystem::Initialize(FSubsystemCollectionBase& Col
 	Super::Initialize(Collection);
 
 	PostWorldCleanupHandle = FWorldDelegates::OnPostWorldCleanup.AddUObject(this, &UMassRenderStateTeardownSubsystem::OnPostWorldCleanup);
-#if WITH_EDITOR
+#if WITH_EDITOR || WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 	PreRecreateSceneHandle = FWorldDelegates::OnPreRecreateScene.AddUObject(this, &UMassRenderStateTeardownSubsystem::OnPreRecreateScene);
-#endif // WITH_EDITOR
+#endif // WITH_EDITOR || WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 	GlobalReregisterDestroyedHandle = FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextDestroyed().AddUObject(this
 		, &UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidation);
 	GlobalRecreateRenderStateDestroyedHandle = FGlobalComponentRecreateRenderStateContext::OnGlobalComponentRecreateRenderStateContextDestroyed().AddUObject(this
@@ -176,9 +177,9 @@ void UMassRenderStateTeardownSubsystem::PreDeinitialize()
 void UMassRenderStateTeardownSubsystem::Deinitialize()
 {
 	FWorldDelegates::OnPostWorldCleanup.Remove(PostWorldCleanupHandle);
-#if WITH_EDITOR
+#if WITH_EDITOR || WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 	FWorldDelegates::OnPreRecreateScene.Remove(PreRecreateSceneHandle);
-#endif // WITH_EDITOR
+#endif // WITH_EDITOR || WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 
 	Super::Deinitialize();
 }
@@ -204,11 +205,9 @@ void UMassRenderStateTeardownSubsystem::OnPostWorldCleanup(UWorld* World, bool b
 	}
 }
 
-#if WITH_EDITOR
 void UMassRenderStateTeardownSubsystem::OnPreRecreateScene(UWorld* World)
 {
-	// Fires inside UWorld::RecreateScene before ReleaseScene, with World->Scene still the scene the proxies were added to.
-	// The refresh binds its removal batch to that scene and queues the removals ahead of the scene's release on the render thread.
+	// Queue proxy removals against the old scene before its render-thread release.
 	if (World != GetWorld() || World->Scene == nullptr)
 	{
 		return;
@@ -219,7 +218,6 @@ void UMassRenderStateTeardownSubsystem::OnPreRecreateScene(UWorld* World)
 		UE::MassEngine::Mesh::RefreshAllRenderStateEntities(EntitySubsystem->GetMutableEntityManager());
 	}
 }
-#endif // WITH_EDITOR
 
 void UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidation()
 {

@@ -9,6 +9,7 @@
 #include "Engine/World.h"
 #include "Engine/TextureRenderTargetVolume.h"
 #include "RenderingThread.h"
+#include "RHIDefinitions.h"
 #include "ScenePrivate.h"
 #include "SceneInterface.h"
 #include "UObject/UObjectIterator.h"
@@ -108,7 +109,7 @@ void UDynamicWindSubsystem::PostInitialize()
 	OnPostGarbageCollectHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddUObject(
 		this, &UDynamicWindSubsystem::SweepStaleExternalVolumes);
 
-#if WITH_EDITOR
+#if WITH_EDITOR || WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 	OnPreRecreateScene = FWorldDelegates::OnPreRecreateScene.AddLambda(
 		[this](UWorld* InWorld)
 		{
@@ -121,7 +122,7 @@ void UDynamicWindSubsystem::PostInitialize()
 	OnPostRecreateScene = FWorldDelegates::OnPostRecreateScene.AddLambda(
 		[this](UWorld* InWorld)
 		{
-			if (InWorld == GetWorld())
+			if (InWorld == GetWorld() && InWorld->GetFeatureLevel() >= ERHIFeatureLevel::SM6)
 			{
 				CreateTransformProvider(*InWorld);
 			}
@@ -262,10 +263,12 @@ void UDynamicWindSubsystem::PreDeinitialize()
 	ExternalVolumes.Reset();
 	ReferencedVolumeTextures.Reset();
 	ComponentToAssetId.Reset();
+	WindParameters = FDynamicWindParameters();
+	bHasWindParameters = false;
 
 	ReleaseTransformProvider();
 
-#if WITH_EDITOR
+#if WITH_EDITOR || WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 	if (OnPreRecreateScene.IsValid())
 	{
 		FWorldDelegates::OnPreRecreateScene.Remove(OnPreRecreateScene);
@@ -299,13 +302,20 @@ void UDynamicWindSubsystem::UpdateWindParameters(const FDynamicWindParameters& P
 		Grid->SetGlobalWind(Parameters);
 	}
 
-	if (!TransformProvider.IsValid())
+	WindParameters = Parameters;
+	bHasWindParameters = true;
+	PushWindParametersToProvider();
+}
+
+void UDynamicWindSubsystem::PushWindParametersToProvider()
+{
+	if (!TransformProvider.IsValid() || !bHasWindParameters)
 	{
 		return;
 	}
 
 	ENQUEUE_RENDER_COMMAND(DynamicWindUpdateParameters)(
-		[Provider = TransformProvider, Parameters](FRHICommandListImmediate&)
+		[Provider = TransformProvider, Parameters = WindParameters](FRHICommandListImmediate&)
 		{
 			Provider->UpdateParameters(Parameters);
 		});
@@ -380,6 +390,17 @@ void UDynamicWindSubsystem::OnComponentUnregistered(UInstancedSkinnedMeshCompone
 	if (ComponentToAssetId.RemoveAndCopyValue(Component, RegisteredAssetId))
 	{
 		SendRemoveComponentId(RegisteredAssetId, Component->GetPrimitiveSceneId());
+	}
+}
+
+void UDynamicWindSubsystem::PushComponentIdsToProvider()
+{
+	for (const TPair<TWeakObjectPtr<UInstancedSkinnedMeshComponent>, uint32>& Entry : ComponentToAssetId)
+	{
+		if (const UInstancedSkinnedMeshComponent* Component = Entry.Key.Get())
+		{
+			SendAddComponentId(Entry.Value, Component->GetPrimitiveSceneId());
+		}
 	}
 }
 
@@ -752,11 +773,12 @@ void UDynamicWindSubsystem::CreateTransformProvider(UWorld& World)
 					ProviderToRegister->Register();
 				});
 
-			// A new provider starts with nothing, and registrations only push on change, so anything registered
-			// before this point (or before a scene recreate) has to be re-sent now or it stays dropped.
+			// Restore cached state because scene recreation may not re-register components.
 			PushForcesToProvider();
 			PushCapsulesToProvider();
 			PushExternalVolumesToProvider();
+			PushComponentIdsToProvider();
+			PushWindParametersToProvider();
 		}
 	}
 }

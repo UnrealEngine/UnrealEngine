@@ -74,15 +74,14 @@ protected:
 
 	void OnPostWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
 	void OnGlobalRenderStateInvalidation();
+	void OnPreRecreateScene(UWorld* World);
 
 	FDelegateHandle PostWorldCleanupHandle;
 	FDelegateHandle GlobalReregisterDestroyedHandle;
 	FDelegateHandle GlobalRecreateRenderStateDestroyedHandle;
+	FDelegateHandle PreRecreateSceneHandle;
 
 #if WITH_EDITOR
-	void OnPreRecreateScene(UWorld* World);
-
-	FDelegateHandle PreRecreateSceneHandle;
 	FDelegateHandle GlobalReregisterCreatedHandle;
 	FDelegateHandle GlobalRecreateRenderStateCreatedHandle;
 #endif // WITH_EDITOR

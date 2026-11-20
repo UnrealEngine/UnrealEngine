@@ -156,6 +156,8 @@ private:
 	void PushForcesToProvider();
 	void PushCapsulesToProvider();
 	void PushExternalVolumesToProvider();
+	void PushComponentIdsToProvider();
+	void PushWindParametersToProvider();
 
 	void SendAddComponentId(uint32 AssetUniqueId, FPrimitiveComponentId ComponentId);
 	void SendRemoveComponentId(uint32 AssetUniqueId, FPrimitiveComponentId ComponentId);
@@ -163,6 +165,11 @@ private:
 	using FTransformProviderPtr = TSharedPtr<FDynamicWindTransformProvider, ESPMode::ThreadSafe>;
 
 	FTransformProviderPtr TransformProvider;
+
+	UPROPERTY(Transient)
+	FDynamicWindParameters WindParameters;
+
+	bool bHasWindParameters = false;
 
 	/** Per-component memory of which asset id it was registered against, so we can
 	 *  unregister cleanly after the component's transform provider or skinned asset has
@@ -220,9 +227,6 @@ private:
 	FDelegateHandle OnRegisteredHandle;
 	FDelegateHandle OnUnregisteredHandle;
 	FDelegateHandle OnTransformProviderChangedHandle;
-
-#if WITH_EDITORONLY_DATA
 	FDelegateHandle OnPreRecreateScene;
 	FDelegateHandle OnPostRecreateScene;
-#endif
 };
