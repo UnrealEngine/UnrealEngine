@@ -7,6 +7,7 @@
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/Ticker.h"
+#include "CoreGlobals.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
@@ -384,6 +385,16 @@ FString MakeConnectErrorMessage(const FCaptureManagerDeviceEndpoint& InEndpoint,
 			return FString::Printf(TEXT("Could not connect to %s (%s: %s). Check the device is on, on the same network, and its capture app is open, then retry."),
 				*Where, *DeviceErrorName(InRaw), *InRawMessage.ToString());
 	}
+}
+
+/**
+ * Whether the engine has begun exiting. A completion continuation then returns without touching its result: the exit
+ * may already have destroyed it, as the worker ended its tracking before the continuation ran, and a result no longer
+ * completes during the exit anyway (UAsyncFunctionResult).
+ */
+bool IsExitUnderway()
+{
+	return GExitPurge || IsEngineExitRequested();
 }
 
 /**
@@ -1022,10 +1033,18 @@ UCaptureManagerDeviceDiscoverAsyncResult* UCaptureManagerDeviceBlueprintLibrary:
 	UE::Tasks::FTask Task = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Result, Outcome, ListenTimeoutSeconds, MaxResults]()
 	{
 		Outcome->Emplace(RunDiscoveryOnWorker(*Result, ListenTimeoutSeconds, MaxResults));
+
+		// Here rather than in the continuation: the exit waits for this on the game thread.
+		Result->EndWork();
 	}, UE::Tasks::ETaskPriority::BackgroundNormal);
 
 	UE::Tasks::Launch(UE_SOURCE_LOCATION, [Result, Outcome]()
 	{
+		if (IsExitUnderway())
+		{
+			return;
+		}
+
 		FOutcome& Settled = Outcome->GetValue();
 		if (Settled.HasError())
 		{
@@ -1071,10 +1090,18 @@ UCaptureManagerDeviceListTakesAsyncResult* UCaptureManagerDeviceBlueprintLibrary
 	UE::Tasks::FTask Task = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Result, Job, Endpoint, MaxResults, Offset]()
 	{
 		Job->Outcome.Emplace(RunListTakesOnWorker(*Result, Job->Session.Get(), Endpoint, MaxResults, Offset));
+
+		// Here rather than in the continuation: the exit waits for this on the game thread.
+		Result->EndWork();
 	}, UE::Tasks::ETaskPriority::BackgroundNormal);
 
 	UE::Tasks::Launch(UE_SOURCE_LOCATION, [Result, Job]()
 	{
+		if (IsExitUnderway())
+		{
+			return;
+		}
+
 		FOutcome& Settled = Job->Outcome.GetValue();
 		if (Settled.HasError())
 		{
@@ -1166,6 +1193,16 @@ UCaptureManagerDeviceDownloadAsyncResult* UCaptureManagerDeviceBlueprintLibrary:
 
 	Job->Session.Reset(NewObject<UCaptureManagerDeviceSession>());
 	Job->Result = Result;
+
+	// Forwards Cancel() to the session at once. The ticker below cannot be relied on for that: the exit resets it
+	// before canceling this call, and then waits for the take being downloaded.
+	Result->SetCancelHandler([WeakJob = TWeakPtr<FDownloadJob>(Job)]()
+	{
+		if (TSharedPtr<FDownloadJob> PinnedJob = WeakJob.Pin())
+		{
+			RequestDownloadCancel(*PinnedJob);
+		}
+	});
 	Result->Start();
 
 	Job->ToastTitle = FText::Format(LOCTEXT("DownloadTitle", "Downloading takes from {0}"), FText::FromString(Request.Endpoint.IpAddress));
@@ -1175,8 +1212,8 @@ UCaptureManagerDeviceDownloadAsyncResult* UCaptureManagerDeviceBlueprintLibrary:
 	FormatConfig.ProgressFormat = LOCTEXT("DownloadProgressNoTotal", "Progress {0}%");
 	Job->Toast = Result->OpenProgressToast(Job->ToastTitle, FormatConfig);
 
-	// Forwards Cancel(), the toast's Cancel and the tool's cancellation token to the session, and retries canceling a
-	// take that was not yet registered with the session. Holds the job weakly; the completion continuation removes it.
+	// Forwards the tool's cancellation token to the session, and retries canceling a take that was not yet registered
+	// with the session. Holds the job weakly; the completion continuation removes it.
 	Job->TickerHandle = FTSTicker::GetCoreTicker().AddTicker(
 		FTickerDelegate::CreateLambda([WeakJob = TWeakPtr<FDownloadJob>(Job)](float)
 		{
@@ -1203,10 +1240,18 @@ UCaptureManagerDeviceDownloadAsyncResult* UCaptureManagerDeviceBlueprintLibrary:
 	{
 		RunDownloadOnWorker(*Job);
 		Finalize(Job->Batch);
+
+		// Here rather than in the continuation: the exit waits for this on the game thread.
+		Job->Result->EndWork();
 	}, UE::Tasks::ETaskPriority::BackgroundNormal);
 
 	UE::Tasks::Launch(UE_SOURCE_LOCATION, [Job]()
 	{
+		if (IsExitUnderway())
+		{
+			return;
+		}
+
 		if (Job->TickerHandle.IsValid())
 		{
 			FTSTicker::GetCoreTicker().RemoveTicker(Job->TickerHandle);

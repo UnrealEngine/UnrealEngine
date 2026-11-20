@@ -21,6 +21,8 @@ public:
 	UE::CaptureManager::FCaptureManagerIngestDispatcher& GetDispatcher();
 
 private:
+	void OnEnginePreExit();
+
 	TUniquePtr<UE::CaptureManager::FCaptureManagerIngestDispatcher> Dispatcher;
 
 	/** Expose the AICallable functions over MCP while a toolset registrar is loaded. */

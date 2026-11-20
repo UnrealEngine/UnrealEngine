@@ -6,6 +6,7 @@
 #include "CaptureUtilsEditorModule.h"
 
 #include "Async/Async.h"
+#include "CoreGlobals.h"
 #include "Misc/App.h"
 #include "Misc/CoreMisc.h"
 
@@ -16,6 +17,19 @@
 void UCaptureCancellableAsyncResult::Cancel()
 {
 	bCancelRequested = true;
+
+	if (IsInGameThread() && CancelHandler)
+	{
+		// A copy, in case the handler settles this result and so resets it.
+		TFunction<void()> Handler = CancelHandler;
+		Handler();
+	}
+}
+
+void UCaptureCancellableAsyncResult::SetCancelHandler(TFunction<void()> InHandler)
+{
+	check(IsInGameThread());
+	CancelHandler = MoveTemp(InHandler);
 }
 
 float UCaptureCancellableAsyncResult::GetProgress() const
@@ -45,7 +59,8 @@ void UCaptureCancellableAsyncResult::Start()
 		{
 			Tracker = Module->GetAsyncCallTracker();
 
-			// Rooted until Finish() removes it, so the raw capture stays valid for as long as the tracker can call it.
+			// Removed by EndWork() before Finish() drops the root, which only happens on the game thread, where the
+			// exit waits. So the raw capture stays valid for as long as the tracker can call it.
 			if (!Tracker->Add(this, GetClass()->GetName(), [this]() { Cancel(); }))
 			{
 				Tracker.Reset();
@@ -55,23 +70,40 @@ void UCaptureCancellableAsyncResult::Start()
 	}
 }
 
-void UCaptureCancellableAsyncResult::Finish()
+void UCaptureCancellableAsyncResult::EndWork()
 {
-	// At once, on the worker: the exit waits for this on the game thread, so it must not wait for the game thread.
 	if (Tracker.IsValid())
 	{
 		Tracker->Remove(this);
 	}
+}
+
+bool UCaptureCancellableAsyncResult::IsTrackedForExit() const
+{
+	return Tracker.IsValid() && Tracker->Contains(this);
+}
+
+void UCaptureCancellableAsyncResult::Finish()
+{
+	// At once, on the worker: the exit waits for this on the game thread, so it must not wait for the game thread.
+	EndWork();
 
 	if (!IsInGameThread())
 	{
-		// Still rooted until this runs, so the raw capture is safe.
+		// Still rooted until this runs, so the raw capture is safe, unless the exit has destroyed every UObject by then;
+		// nothing needs the root released once the exit has begun.
 		AsyncTask(ENamedThreads::GameThread, [this]()
 		{
-			Finish();
+			if (!GExitPurge && !IsEngineExitRequested())
+			{
+				Finish();
+			}
 		});
 		return;
 	}
+
+	// The handler may capture the operation's state, which is no longer needed.
+	CancelHandler.Reset();
 
 	if (bRooted)
 	{

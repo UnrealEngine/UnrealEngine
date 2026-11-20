@@ -2,8 +2,12 @@
 
 #include "CaptureManagerDeviceBlueprintLibrary.h"
 
+#include "HAL/PlatformProcess.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
+#include "Tasks/Task.h"
+
+#include <atomic>
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -108,6 +112,48 @@ bool FCaptureManagerDeviceResultCancelAndProgressTest::RunTest(const FString& Pa
 	Result->Finish();
 	Result->Finish();
 	TestFalse(TEXT("Unrooted by Finish, idempotent"), Result->IsRooted());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerDeviceResultEndWorkAndCancelHandlerTest,
+	"CaptureManager.Scripting.Device.Operations.ResultEndWorkAndCancelHandler", DeviceOperationsTestFlags)
+bool FCaptureManagerDeviceResultEndWorkAndCancelHandlerTest::RunTest(const FString& Parameters)
+{
+	UCaptureManagerDeviceDownloadAsyncResult* Result = NewObject<UCaptureManagerDeviceDownloadAsyncResult>();
+
+	int32 HandlerCalls = 0;
+	Result->SetCancelHandler([&HandlerCalls]() { ++HandlerCalls; });
+	Result->Start();
+	TestTrue(TEXT("Tracked for exit once started"), Result->IsTrackedForExit());
+
+	// The worker ends the tracking itself; the game-thread continuation that settles the result comes later.
+	std::atomic<bool> bEndedOnWorker = false;
+	UE::Tasks::FTask Worker = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Result, &bEndedOnWorker]()
+	{
+		bEndedOnWorker = !IsInGameThread();
+		Result->EndWork();
+	});
+
+	// Not Wait(), which may run the task here, on the game thread.
+	while (!Worker.IsCompleted())
+	{
+		FPlatformProcess::Sleep(0.001f);
+	}
+
+	TestTrue(TEXT("EndWork ran on a worker"), bEndedOnWorker.load());
+	TestFalse(TEXT("No longer tracked for exit after EndWork"), Result->IsTrackedForExit());
+	TestTrue(TEXT("Still rooted after EndWork, until Finish"), Result->IsRooted());
+
+	Result->Cancel();
+	Result->Cancel();
+	TestEqual(TEXT("Cancel() calls the handler each time"), HandlerCalls, 2);
+	TestTrue(TEXT("Cancel() is observed"), Result->ShouldCancel());
+
+	Result->Finish();
+	TestFalse(TEXT("Unrooted by Finish after EndWork"), Result->IsRooted());
+
+	Result->Cancel();
+	TestEqual(TEXT("Finish() drops the handler"), HandlerCalls, 2);
 	return true;
 }
 

@@ -4,6 +4,7 @@
 
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "CaptureProgressNotifier.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 
 #include <atomic>
@@ -70,9 +71,10 @@ inline FString StripAsyncErrorLabel(const FString& InError)
 
 //~ Lifecycle: the work runs off the game thread and this object is returned immediately. Nothing else is guaranteed
 //~ to keep it alive across the async gap, so it roots itself in Start() and unroots in Finish(). Completion is
-//~ first-wins (base class). Between Start() and Finish() the call is also tracked, so it is canceled and waited for
-//~ before the engine exits and destroys the UObjects its worker uses. Kept as a plain comment so it stays out of the
-//~ model-visible schema.
+//~ first-wins (base class). Between Start() and EndWork() the call is also tracked, so it is canceled and waited for
+//~ before the engine exits and destroys the UObjects its worker uses. The exit waits on the game thread, so the worker
+//~ ends the tracking itself rather than leaving it to a game-thread continuation. Kept as a plain comment so it stays
+//~ out of the model-visible schema.
 /** Shared lifecycle, progress and cancellation for the Capture Manager async results. */
 UCLASS(Abstract, MinimalAPI)
 class UCaptureCancellableAsyncResult : public UAsyncFunctionResult
@@ -105,10 +107,24 @@ public:
 	CAPTUREUTILSEDITOR_API void Start();
 
 	/**
-	 * Ends the tracking begun in Start() and releases the root. Call it when the worker is done with every UObject;
-	 * the exit waits for it. Any thread; idempotent.
+	 * Ends the tracking begun in Start(), so the exit stops waiting for this call. Call it from the worker once it no
+	 * longer touches any UObject: the exit waits on the game thread, so it must not be left to a game-thread
+	 * continuation. Any thread; idempotent.
 	 */
+	CAPTUREUTILSEDITOR_API void EndWork();
+
+	/** Whether the engine exit cancels this call and waits for it, that is between Start() and EndWork(). Any thread. */
+	CAPTUREUTILSEDITOR_API bool IsTrackedForExit() const;
+
+	/** Calls EndWork() if not done yet, then releases the root taken in Start(). Any thread; idempotent. */
 	CAPTUREUTILSEDITOR_API void Finish();
+
+	/**
+	 * Sets a function Cancel() also calls, on the game thread, for an operation that must forward the request itself
+	 * rather than wait to poll it. Also called when the exit cancels the call, when nothing ticks anymore. May be
+	 * called more than once. Set it before Start(), which cancels at once when the exit has begun. Game thread.
+	 */
+	CAPTUREUTILSEDITOR_API void SetCancelHandler(TFunction<void()> InHandler);
 
 	/**
 	 * Opens the non-modal progress toast for this call, with a Cancel button wired to Cancel(). Returns null for
@@ -122,6 +138,12 @@ private:
 
 	bool bRooted = false;
 	std::atomic<bool> bCancelRequested = false;
+
+	/** Written by Start() before the worker is launched, then only read. */
 	TSharedPtr<FCaptureAsyncCallTracker> Tracker;
+
+	/** Game thread only. */
+	TFunction<void()> CancelHandler;
+
 	TSharedRef<FCaptureAsyncProgress> Progress = MakeShared<FCaptureAsyncProgress>();
 };

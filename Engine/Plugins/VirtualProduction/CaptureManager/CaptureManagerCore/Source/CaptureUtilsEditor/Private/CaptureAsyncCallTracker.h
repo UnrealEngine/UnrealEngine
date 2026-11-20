@@ -16,8 +16,8 @@ class FCaptureAsyncCallTracker
 {
 public:
 	/**
-	 * Records a running call under InKey. InCancel must only ask the call to stop. Returns false, recording nothing, once
-	 * CancelAllAndWait has begun. Any thread.
+	 * Records a running call under InKey. InCancel must only ask the call to stop, and may be called more than once.
+	 * Returns false, recording nothing, once CancelAllAndWait has begun. Any thread.
 	 */
 	bool Add(const void* InKey, FString InName, TFunction<void()> InCancel);
 
@@ -27,9 +27,13 @@ public:
 	/** Number of calls recorded. Any thread. */
 	int32 Num() const;
 
+	/** Whether a call is recorded under InKey. Any thread. */
+	bool Contains(const void* InKey) const;
+
 	/**
-	 * Refuses further calls, cancels every recorded one and blocks until each has been removed, logging the ones still
-	 * running every InLogInterval. The calls must be able to finish without the calling thread.
+	 * Refuses further calls, and cancels every recorded one, again on each poll, until each has been removed, logging
+	 * the ones still running every InLogInterval. The calls must be removed without the calling thread: one removed
+	 * by a continuation on the calling thread is waited for forever.
 	 */
 	void CancelAllAndWait(FTimespan InLogInterval = FTimespan::FromSeconds(5.0));
 
