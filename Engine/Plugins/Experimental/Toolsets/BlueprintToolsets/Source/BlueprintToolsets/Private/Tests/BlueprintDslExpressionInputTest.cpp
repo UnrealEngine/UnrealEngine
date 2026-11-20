@@ -86,6 +86,7 @@ namespace BlueprintDslExpressionInputTestScope
 			{
 				return;
 			}
+			check(Blueprint);
 			FEdGraphPinType RealType;
 			RealType.PinCategory = UEdGraphSchema_K2::PC_Real;
 			RealType.PinSubCategory = UEdGraphSchema_K2::PC_Double;
@@ -95,7 +96,7 @@ namespace BlueprintDslExpressionInputTestScope
 			Test.TestTrue(TEXT("the bFlag variable is added"), FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("bFlag"), BoolType));
 			FKismetEditorUtilities::CompileBlueprint(Blueprint);
 			Graph = Blueprint->UbergraphPages.IsEmpty() ? nullptr : Blueprint->UbergraphPages[0].Get();
-			if (Test.TestNotNull(TEXT("the event graph"), Graph))
+			if (Test.TestNotNull(TEXT("the event graph"), Graph) && Graph)
 			{
 				FString Error;
 				InputNode = UE::BlueprintReferences::CreateNodeFromReference(*Graph, ExpressionInputReference, FVector2D(0.0, 0.0), Error);

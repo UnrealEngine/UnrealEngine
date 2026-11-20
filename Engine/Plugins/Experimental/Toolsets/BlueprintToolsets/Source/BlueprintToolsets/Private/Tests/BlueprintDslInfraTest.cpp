@@ -107,14 +107,16 @@ void FBlueprintDslInfraSpec::Define()
 			{
 				return;
 			}
+			check(EventGraph);
 			UK2Node_Composite* Outer = AddComposite(*EventGraph);
 			UEdGraph* OuterGraph = Outer ? Outer->BoundGraph.Get() : nullptr;
 			if (!TestNotNull(TEXT("collapsed graph"), OuterGraph))
 			{
 				return;
 			}
+			check(OuterGraph);
 			UK2Node_Composite* Inner = AddComposite(*OuterGraph);
-			if (!TestNotNull(TEXT("nested composite"), Inner) || !TestNotNull(TEXT("nested collapsed graph"), Inner->BoundGraph.Get()))
+			if (!TestNotNull(TEXT("nested composite"), Inner) || !Inner || !TestNotNull(TEXT("nested collapsed graph"), Inner->BoundGraph.Get()))
 			{
 				return;
 			}

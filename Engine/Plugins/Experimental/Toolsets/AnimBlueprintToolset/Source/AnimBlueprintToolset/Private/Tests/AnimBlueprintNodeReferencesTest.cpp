@@ -77,6 +77,7 @@ bool FAnimBlueprintAnimNodeReferenceTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	check(EventGraph);
 
 	FString Error;
 	UEdGraphNode* Node = CreateFromReference(*EventGraph, TEXT("AnimNodeReference|RootOffset"), Error);
@@ -124,6 +125,7 @@ bool FAnimBlueprintNodesInPlainBlueprintTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	check(EventGraph);
 
 	// Animation nodes belong in an Animation Blueprint, so a plain Blueprint refuses each of them and does not place half a node.
 	const int32 NodesBefore = EventGraph->Nodes.Num();
@@ -155,6 +157,7 @@ bool FAnimBlueprintPropertyAccessReferenceTest::RunTest(const FString& Parameter
 	{
 		return false;
 	}
+	check(EventGraph);
 
 	for (const FString& Reference : { FString(TEXT("PropertyAccess|Speed")), FString(TEXT("PropertyAccess|Owner.Velocity")), FString(TEXT("PropertyAccess|Owner.Velocity@Update")) })
 	{
@@ -199,12 +202,14 @@ bool FAnimBlueprintAnimGetterReferenceTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	check(AnimGraph);
 	UAnimGraphNode_StateMachine* Machine = SpawnNode<UAnimGraphNode_StateMachine>(*AnimGraph);
 	UEdGraph* MachineGraph = Machine ? Cast<UEdGraph>(Machine->EditorStateMachineGraph) : nullptr;
 	if (!TestNotNull(TEXT("the state machine graph"), MachineGraph))
 	{
 		return false;
 	}
+	check(MachineGraph);
 	UAnimStateNode* Idle = SpawnNode<UAnimStateNode>(*MachineGraph);
 	UAnimStateNode* Walk = SpawnNode<UAnimStateNode>(*MachineGraph);
 	UAnimStateTransitionNode* Transition = SpawnNode<UAnimStateTransitionNode>(*MachineGraph);
@@ -212,6 +217,7 @@ bool FAnimBlueprintAnimGetterReferenceTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	check(Idle && Walk && Transition);
 	Idle->OnRenameNode(TEXT("Idle"));
 	Walk->OnRenameNode(TEXT("Walk"));
 	Transition->CreateConnections(Idle, Walk);
@@ -221,6 +227,7 @@ bool FAnimBlueprintAnimGetterReferenceTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	check(RuleGraph && Player);
 
 	// The getters the Animation Blueprint's native class declares read a machine, a state or an asset player, named by where they are.
 	const FString MachineName = MachineGraph->GetName();

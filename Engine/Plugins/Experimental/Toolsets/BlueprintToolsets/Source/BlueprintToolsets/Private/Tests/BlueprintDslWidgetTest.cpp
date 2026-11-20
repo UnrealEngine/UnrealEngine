@@ -305,6 +305,7 @@ void FBlueprintDslWidgetSpec::Define()
 		{
 			return;
 		}
+		check(Entry);
 		const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
 		Schema->TryCreateConnection(Entry->FindPinChecked(UEdGraphSchema_K2::PN_Then), Print->GetExecPin());
 		Schema->TrySetDefaultValue(*Print->FindPinChecked(TEXT("InString"), EGPD_Input), TEXT("hello"));

@@ -156,6 +156,7 @@ BEGIN_DEFINE_SPEC(FBlueprintDslDomainSpec, "GraphDsl.Blueprint.Domain", Blueprin
 		{
 			return false;
 		}
+		check(Blueprint);
 		Blueprint->SetFlags(RF_Transient);
 		const TArray<FBlueprintDslGraphInfo> Infos = Ops().GetGraphInfos(Blueprint);
 		if (!TestTrue(TEXT("GetGraphInfos returned target graphs"), Infos.Num() > 0))
@@ -185,6 +186,7 @@ BEGIN_DEFINE_SPEC(FBlueprintDslDomainSpec, "GraphDsl.Blueprint.Domain", Blueprin
 		{
 			return false;
 		}
+		check(Blueprint);
 		// CreateBlueprint supplies RF_Public, and the fixture's package is no longer transient.
 		if (!TestTrue(TEXT("the scratch Blueprint counts as an asset"), Blueprint->IsAsset()))
 		{
