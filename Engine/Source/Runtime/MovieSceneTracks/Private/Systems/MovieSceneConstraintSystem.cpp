@@ -180,12 +180,7 @@ struct FEvaluateConstraintChannels
 
 			if (Value && TransformableHandleUtils::SkipTicking())
 			{
-				if (UTransformableComponentHandle* ParentHandle = Cast<UTransformableComponentHandle>(TransformConstraint->ParentTRSHandle))
-				{
-					constexpr bool bRecursive = true;
-					USceneComponent* ParentComponent = TransformableHandleUtils::GetTarget<USceneComponent>(TransformConstraint->ParentTRSHandle);
-					TransformableHandleUtils::MarkComponentForEvaluation(ParentComponent, bRecursive);
-				}
+				TransformableHandleUtils::MarkParentForEvaluation(TransformConstraint->ParentTRSHandle);
 			}
 			
 			if (UTransformableComponentHandle* ChildHandle = Cast<UTransformableComponentHandle>(TransformConstraint->ChildTRSHandle))
