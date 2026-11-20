@@ -98,8 +98,14 @@ other engine data value, the game data (`FGenericCrashContext::SetGameData`), th
   is reduced to its file name (`<file>` when that is not a source file name), so the message still says where. The reduced
   line then passes the page's line mask ([PageContract.md](PageContract.md), Log masking): a token-like run is masked.
 - `CallStack` keeps only its frames: `at <function> (<file>:<line>:<column>)`, `at <file>:wasm-function[<n>]:0x<offset>` (V8)
-  or `<function>@<file>:<location>` (SpiderMonkey, JavaScriptCore), each URL reduced to its file name (no host, folders or
-  query); a function name that is not an identifier path reads `<function>`. An exception's message lines are left out.
+  or `<function>@<file>:<location>` (SpiderMonkey, JavaScriptCore), each URL of the page's own origin reduced to its file name
+  (no host, folders or query; the game's files load from the page's folder); a frame of another host's script (a portal's ad or
+  analytics tag that wraps a callback) reads `<other>`, and one of a browser extension's script (`chrome-extension:`,
+  `moz-extension:`, `safari-web-extension:`, Safari's `webkit-masked-url:`, any scheme but http and https) `<extension>`, so a
+  report names no other site's file and no installed extension (UE-415553). A URL is read against the page's address, so a
+  protocol-relative `//host/file.js` is another host's. Such a frame keeps no function name either (`at <function> (<other>:…)`,
+  `@<extension>:…`), since a script's names can identify it; on the page's own frames a function name that is not an
+  identifier path reads `<function>`. An exception's message lines are left out.
   `PCallStack` is what the crash pipeline symbolicates.
 
 Nothing else leaves: no cookies (`credentials: 'omit'`), no Referer, no storage contents, no log, no engine lines, no page

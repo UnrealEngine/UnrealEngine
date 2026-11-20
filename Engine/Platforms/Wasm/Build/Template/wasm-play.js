@@ -44,6 +44,8 @@ window.ueWorkers = ueWorkers;
 const coverStates = ['loading', 'engine', 'level', 'ready', 'click', 'lifted'];
 let coverState = 'loading';
 let engineRan = false;   // the cover got past 'loading' (failed aside): the engine started, so it wrote a log, in OPFS or in memory
+let stoppedAt = 0;       // Date.now() when the engine exited (gameEnded) or stopGame ended its Workers, the earlier (0: running)
+const markEngineDone = () => { if (!stoppedAt) stoppedAt = Date.now(); };
 function coverTo(state) {
   if (coverState === 'failed' || coverState === 'ended') return;
   const terminal = state === 'failed' || state === 'ended';
@@ -191,6 +193,9 @@ function stopGame() {
   ueWorkers.stopped = true;
   const workers = ueWorkers.alive;
   for (const worker of [...ueWorkers.live]) { try { worker.terminate(); } catch (e) { /* already gone */ } }
+  // (the log download's bound: this load's engine writes nothing after its Workers end, and they let go of its log file, which a
+  // tab opened later may then take and write; an exit that came first keeps its earlier time)
+  markEngineDone();
   const context = audioContext();
   const audio = context ? context.state : 'none';
   if (context && context.state !== 'closed') context.close().catch(() => {});
@@ -556,13 +561,20 @@ const stackLines = (stack) => String(stack).split('\n').map((l) => l.trim()).fil
 const urlFile = (u) => String(u).replace(/[?#].*$/, '').replace(/\/+$/, '').split('/').pop();
 // A stack frame's file as a report names it: the URL's last path segment only when it is a script, module or page file name
 // (Game.js, Game.wasm, index.html); a frame whose URL names no file (an inline script of the page, at its folder URL), a host,
-// credentials or a path token reads <page>, and a wasm: or blob: URL <wasm> or <blob>
+// credentials or a path token reads <page>, and a wasm: or blob: URL <wasm> or <blob>. Only the page's own origin names a file
+// (the game's files load from the page's folder, wasm-loader.js locateFile): a frame of another host's script (a portal's ad
+// or analytics tag) reads <other>, and one of a browser extension's script (chrome-extension:, moz-extension:,
+// safari-web-extension:, Safari's webkit-masked-url:, any scheme but http and https) <extension>, so the report names no
+// other site's file and no installed extension (a fingerprint of the player's browser) (UE-415553)
 function frameFile(u) {
   let path = String(u).replace(/[?#].*$/, '');
   try {
-    const parsed = new URL(path);
+    // (against the page's address, so a protocol-relative //host/file.js is another host's and a relative path is the page's)
+    const parsed = new URL(path, location.href);
     if (parsed.protocol === 'wasm:') return '<wasm>';
     if (parsed.protocol === 'blob:') return '<blob>';
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '<extension>';
+    if (parsed.origin !== location.origin) return '<other>';
     path = parsed.pathname;
   } catch (e) { /* not an absolute URL: its last segment, checked the same way */ }
   // (a path that ends in a folder names no file, also after the URL parser resolved its dot segments)
@@ -584,11 +596,16 @@ function reportStack(stack) {
   for (const l of stackLines(stack).split('\n')) {
     let m = v8Frame.exec(l);
     // (a named frame closes its parenthesis, an unnamed one has none)
+    // (a frame of another host's or an extension's script keeps no function name either: its names can identify that script)
     if (m && (m[1] === undefined) === (m[5] === '')) {
-      const at = m[4] || frameFile(m[2]) + m[3];
-      out.push(m[1] === undefined ? 'at ' + at : 'at ' + (frameName(m[1]) || '<function>') + ' (' + at + ')');
+      const file = m[4] ? '' : frameFile(m[2]);
+      const at = m[4] || file + m[3];
+      const foreign = file === '<other>' || file === '<extension>';
+      out.push(m[1] === undefined ? 'at ' + at : 'at ' + ((!foreign && frameName(m[1])) || '<function>') + ' (' + at + ')');
     } else if ((m = otherFrame.exec(l))) {
-      out.push(frameName(m[1]) + '@' + (m[4] || frameFile(m[2]) + m[3]));
+      const file = m[4] ? '' : frameFile(m[2]);
+      const foreign = file === '<other>' || file === '<extension>';
+      out.push((foreign ? '' : frameName(m[1])) + '@' + (m[4] || file + m[3]));
     }
   }
   return out.slice(0, 200).join('\n');
@@ -932,6 +949,8 @@ window.addEventListener('ue-ensure', (event) => {
 // "The game has ended."
 function gameEnded(code, doneLogged, message, question) {
   if (failed || coverState === 'ended') return;
+  // (the engine closed its log file as it exited: a later error card's log download takes no file written after this)
+  markEngineDone();
   message = String(message || '').trim().slice(0, 1000);
   if (code) { failKind('abort', 'The game ended with code ' + code + '.' + (message ? '\n\n' + message : '')); return; }
   coverTo('ended');
@@ -1769,28 +1788,50 @@ $('log').addEventListener('click', async () => {
   // UE's log lives in OPFS (Saved/Logs/<Project>.log, lowercased by the icase backend), unless Saved is in memory. A page that stopped before the game ran
   // (an unsupported browser) has none: the file is then the card's message and the page's own log (index.html pageLog), with a
   // line that says so instead of the storage error. The page's address goes without its query (it can carry ?args= and tokens).
-  // The engine names its file in globalThis.ueLogFile: <Project>_2.log when another tab of this site holds <Project>.log
-  const name = (window.ueLogFile || (pageMeta('ue-project') || 'game') + '.log').toLowerCase();
+  // The engine names its file in globalThis.ueLogFile (WasmPlatformOutputDevices.cpp, when it picks the file at start-up):
+  // <Project>_2.log when another tab of this site holds <Project>.log
+  const named = typeof window.ueLogFile === 'string' && window.ueLogFile ? window.ueLogFile : '';
+  const name = (named || (pageMeta('ue-project') || 'game') + '.log').toLowerCase();
+  // Saved in memory this load: the browser refused OPFS (wasm-loader.js set ueSavedInMemory), or the engine's rule keeps it there
+  // (?saved=memory, iOS: wasm-compat.js threading().savedOnOpfs, the rule WasmStartup.cpp applies)
+  const refusedOpfs = window.ueSavedInMemory === true;
+  const savedInMemory = refusedOpfs || !!(window.ueCompat && typeof window.ueCompat.threading === 'function' && window.ueCompat.threading().savedOnOpfs === false);
   let game = '';
   let why = '';
   try {
-    // only this page load's log: the engine opens its log anew when it starts, so a file there when the engine did not start
-    // in this load is an earlier session's
-    if (!engineRan) throw Object.assign(new Error('the game did not start in this page load'), { name: 'NotFoundError' });
+    // Only this page load's log (UE-415553). OPFS is shared by every page of this site, so a file there is this load's only when
+    // this load's engine wrote it: the engine started, named its log (a stop before it picked its log, a module that did not
+    // compile or a memory the browser refused, leaves the file of an earlier session, or of another tab running the game now),
+    // and keeps Saved on OPFS (with Saved in memory the OPFS file of that name is an earlier session's, or another tab's that
+    // writes it now). The engine holds the file it named with the one sync access handle OPFS gives a file
+    // (WasmPlatformOutputDevices.cpp: another tab's engine takes <Project>_2.log), so no other page writes it while it runs. Its
+    // Workers end when the game stops (stopGame), which lets go of the file: a tab opened after that may take the name and write
+    // it, so a file last written after the stop is that tab's
+    if (!engineRan) throw Object.assign(new Error('the game did not start in this page load'), { name: 'NotStarted' });
+    if (!named) throw Object.assign(new Error('the game stopped before it opened its log'), { name: 'NotNamed' });
+    if (savedInMemory) throw Object.assign(new Error('the game keeps Saved in memory in this page load'), { name: 'SavedInMemory' });
     const root = await navigator.storage.getDirectory();
     const logs = await (await root.getDirectoryHandle('logs')).getFileHandle(name);
+    const file = await logs.getFile();
+    // (no margin: a write after the stop may be another tab's, so it fails closed, as does a file with no time; an engine still
+    // running holds the file, so no other page has written it)
+    if (!(typeof file.lastModified === 'number' && file.lastModified <= (stoppedAt || Date.now()))) {
+      throw Object.assign(new Error('the log file was written after the game stopped (it may be another tab\'s)'), { name: 'NotThisSession' });
+    }
     // without the engine's start-up line of the ID it keeps for this browser (App.cpp: "MachineId=<LoginId>", the field a crash
     // report leaves out), and any line that names the login or Epic account ID
-    game = (await (await logs.getFile()).text()).split('\n').filter((l) => !/\b(?:MachineId|LoginId|EpicAccountId)\s*[=:]/i.test(l)).join('\n');
+    game = (await file.text()).split('\n').filter((l) => !/\b(?:MachineId|LoginId|EpicAccountId)\s*[=:]/i.test(l)).join('\n');
   } catch (e) {
-    // No OPFS log: the game never started, or it did and keeps Saved in memory (?saved=memory, iOS, or the browser refused
-    // OPFS: wasm-loader.js set ueSavedInMemory), out of the page's reach
-    why = window.ueSavedInMemory === true && engineRan
-      ? 'The game\'s log is kept in memory in this browser (it does not let the game store files here, e.g. in private browsing), so the page cannot read it.'
-      : e && e.name === 'NotFoundError'
-      ? (engineRan ? 'The game\'s log is kept in memory in this browser (Saved is in memory: iOS, or ?saved=memory), so the page cannot read it.'
-        : 'The game did not start, so it wrote no log of its own.')
+    const kind = e && e.name;
+    why = kind === 'NotStarted' ? 'The game did not start, so it wrote no log of its own.'
+      : kind === 'NotNamed' ? 'The game stopped before it opened its log, so this file has no log of the game.'
+      : kind === 'SavedInMemory' ? (refusedOpfs
+        ? 'The game\'s log is kept in memory in this browser (it does not let the game store files here, e.g. in private browsing), so the page cannot read it.'
+        : 'The game\'s log is kept in memory in this browser (Saved is in memory: iOS, or ?saved=memory), so the page cannot read it.')
+      : kind === 'NotFoundError' ? 'The game\'s log (' + name + ') is not in this site\'s storage.'
+      : kind === 'NotThisSession' ? 'The game\'s log file in this site\'s storage was written after the game stopped, so it may be another tab\'s and this file has no log of the game.'
       : 'The game\'s log could not be read (' + e + ').';
+    console.log('PAGE LOG_DOWNLOAD no game log: ' + (e && e.message ? e.message : e));
   }
   // Every part of the file passes the page's line mask (redactLine), as the card's and the debug panel's lines do: its first
   // line, the card's message and the game's log line by line, the page's log entry by entry (no command line, query, key=value
