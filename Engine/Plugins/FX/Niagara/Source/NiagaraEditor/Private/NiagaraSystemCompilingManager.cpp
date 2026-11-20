@@ -82,6 +82,7 @@ FNiagaraShaderMapId BuildShaderMapId(FNiagaraShaderType* ShaderType, const ITarg
 {
 	FNiagaraShaderMapId ShaderMapId;
 	ShaderMapId.FeatureLevel = FeatureLevel;
+	ShaderMapId.ShaderPlatformName = FDataDrivenShaderPlatformInfo::GetName(ShaderPlatform);
 	ShaderMapId.bUsesRapidIterationParams = BaseScriptId.bUsesRapidIterationParams;
 	ShaderMapId.BaseCompileHash = BaseScriptId.BaseScriptCompileHash;
 	ShaderMapId.CompilerVersionID = BaseScriptId.CompilerVersionID;

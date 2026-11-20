@@ -337,6 +337,9 @@ public:
 	/** Feature level that the shader map is going to be compiled for.  */
 	LAYOUT_FIELD(ERHIFeatureLevel::Type, FeatureLevel);
 
+	/** Name of the shader platform that the shader map is going to be compiled for. */
+	LAYOUT_FIELD(FMemoryImageName, ShaderPlatformName);
+
 	/** Configuration options */
 	LAYOUT_FIELD(TMemoryImageArray<FMemoryImageString>, AdditionalDefines);
 
@@ -484,8 +487,8 @@ class FNiagaraShaderMapContent : public FShaderMapContent
 private:
 	explicit FNiagaraShaderMapContent(const EShaderPlatform InPlatform) : Super(InPlatform) {}
 
-	/** The static parameter set that this shader map was compiled with */
-	LAYOUT_FIELD(FNiagaraShaderMapId, ShaderMapId);
+	/** The static parameter set that this shader map was compiled with. Only the editor and cook identify shader maps by id, so it isn't cooked. */
+	LAYOUT_FIELD_EDITORONLY(FNiagaraShaderMapId, ShaderMapId);
 };
 
 /**
@@ -498,12 +501,14 @@ public:
 
 	enum EWorkerThread { WorkerThread };
 
+#if WITH_EDITOR
 	/**
 	* Finds the shader map for a script.
 	* @param Platform - The platform to lookup for
 	* @return NULL if no cached shader map was found.
 	*/
 	static FNiagaraShaderMap* FindId(const FNiagaraShaderMapId& ShaderMapId, EShaderPlatform Platform);
+#endif
 
 	// ShaderMap interface
 	template<typename ShaderType> TNiagaraShaderRef<ShaderType> GetShader(int32 PermutationId) const { return TNiagaraShaderRef<ShaderType>(GetContent()->GetShader<ShaderType>(PermutationId), *this); }
@@ -587,8 +592,10 @@ public:
 	NIAGARASHADER_API virtual void GetShaderList(TMap<FHashedName, TShaderRef<FShader>>& OutShaders) const override;
 	NIAGARASHADER_API virtual void GetShaderPipelineList(TArray<FShaderPipelineRef>& OutShaderPipelines) const override;
 
+#if WITH_EDITOR
 	/** Registers a niagara shader map in the global map so it can be used by Niagara scripts. */
 	void Register(EShaderPlatform InShaderPlatform);
+#endif
 
 	// Reference counting.
 	NIAGARASHADER_API  void AddRef();
@@ -613,7 +620,9 @@ public:
 #endif // WITH_EDITOR
 
 	// Accessors.
+#if WITH_EDITORONLY_DATA
 	const FNiagaraShaderMapId& GetShaderMapId() const		{ return GetContent()->ShaderMapId; }
+#endif
 	EShaderPlatform GetShaderPlatform() const				{ return GetContent()->GetShaderPlatform(); }
 	uint32 GetCompilingId() const							{ return CompilingId; }
 	bool IsCompilationFinalized() const						{ return bCompilationFinalized; }
@@ -642,6 +651,7 @@ public:
 
 private:
 
+#if WITH_EDITOR
 	/**
 	* A global map from a script's ID and static switch set to any shader map cached for that script.
 	* Note: this does not necessarily contain all script shader maps in memory.  Shader maps with the same key can evict each other.
@@ -649,7 +659,6 @@ private:
 	*/
 	static TMap<FNiagaraShaderMapId, FNiagaraShaderMap*> GIdToNiagaraShaderMap[SP_NumPlatforms];
 
-#if WITH_EDITOR
 	/** Tracks resources and their shader maps that need to be compiled but whose compilation is being deferred. */
 	static TMap<FNiagaraShaderMapRef, TArray<FNiagaraShaderScript*> > NiagaraShaderMapsBeingCompiled;
 #endif
@@ -837,8 +846,10 @@ public:
 		{
 			GameThreadShaderMap->GetResource()->SetOwnerName(GetOwnerFName());
 		}
+#if WITH_EDITORONLY_DATA
 		bLoadedCookedShaderMapId = true;
 		CookedShaderMapId = InShaderMap->GetShaderMapId();
+#endif
 	}
 
 #if WITH_EDITOR
@@ -987,7 +998,9 @@ private:
 	ERHIFeatureLevel::Type FeatureLevel;
 	EShaderPlatform ShaderPlatform;
 
-	uint32 bLoadedCookedShaderMapId : 1;
+#if WITH_EDITORONLY_DATA
+	uint32 bLoadedCookedShaderMapId : 1 = false;
+#endif
 	uint32 bLoadedFromCookedMaterial : 1;
 	uint32 bQueuedForRelease : 1;
 
@@ -995,7 +1008,9 @@ private:
 
 	FNiagaraShaderMapCachedData CachedData_RenderThread;
 
+#if WITH_EDITORONLY_DATA
 	FNiagaraShaderMapId CookedShaderMapId;
+#endif
 
 	FOnNiagaraScriptCompilationComplete OnCompilationCompleteDelegate;
 

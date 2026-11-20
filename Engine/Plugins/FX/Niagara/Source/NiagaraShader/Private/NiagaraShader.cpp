@@ -83,9 +83,9 @@ namespace NiagaraShaderCookStats
 // Globals
 //
 FCriticalSection GIdToNiagaraShaderMapCS;
-TMap<FNiagaraShaderMapId, FNiagaraShaderMap*> FNiagaraShaderMap::GIdToNiagaraShaderMap[SP_NumPlatforms];
 
 #if WITH_EDITOR
+TMap<FNiagaraShaderMapId, FNiagaraShaderMap*> FNiagaraShaderMap::GIdToNiagaraShaderMap[SP_NumPlatforms];
 TMap<FNiagaraShaderMapRef, TArray<FNiagaraShaderScript*>> FNiagaraShaderMap::NiagaraShaderMapsBeingCompiled;
 
 static inline bool ShouldCacheNiagaraShader(const FNiagaraShaderType* ShaderType, EShaderPlatform Platform, const FNiagaraShaderScript* Script)
@@ -194,7 +194,8 @@ bool FNiagaraShaderMapId::operator==(const FNiagaraShaderMapId& ReferenceSet) co
 {
 	if (   BaseCompileHash != ReferenceSet.BaseCompileHash
 		|| FeatureLevel != ReferenceSet.FeatureLevel
-		|| CompilerVersionID != ReferenceSet.CompilerVersionID 
+		|| ShaderPlatformName != ReferenceSet.ShaderPlatformName
+		|| CompilerVersionID != ReferenceSet.CompilerVersionID
 		|| bUsesRapidIterationParams != ReferenceSet.bUsesRapidIterationParams
 		|| LayoutParams != ReferenceSet.LayoutParams)
 	{
@@ -264,6 +265,8 @@ void FNiagaraShaderMapId::AppendKeyString(EShaderPlatform Platform, FUtf8StringB
 	GetFeatureLevelName(FeatureLevel, FeatureLevelName);
 
 	FeatureLevelName.AppendString(KeyString);
+	KeyString << '_';
+	KeyString << ShaderPlatformName.ToString();
 	KeyString << '_';
 	CompilerVersionID.AppendString(KeyString, EGuidFormats::Digits);
 	KeyString << '_';
@@ -496,7 +499,6 @@ FShader* FNiagaraShaderType::FinishCompileShader(
 
 	return Shader;
 }
-#endif // WITH_EDITOR
 
 /**
 * Finds the shader map for a script.
@@ -510,8 +512,6 @@ FNiagaraShaderMap* FNiagaraShaderMap::FindId(const FNiagaraShaderMapId& ShaderMa
 	check(Result == nullptr || !Result->bDeletedThroughDeferredCleanup);
 	return Result;
 }
-
-#if WITH_EDITOR
 
 void NiagaraShaderMapAppendKeyString(EShaderPlatform Platform, FUtf8StringBuilderBase& KeyString)
 {
@@ -939,6 +939,7 @@ void FNiagaraShaderMap::GetShaderPipelineList(TArray<FShaderPipelineRef>& OutSha
 	GetContent()->GetShaderPipelineList(*this, OutShaderPipelines, FShaderPipeline::EAll);
 }
 
+#if WITH_EDITOR
 /**
  * Registers a Niagara shader map in the global map so it can be used by scripts.
  */
@@ -961,6 +962,7 @@ void FNiagaraShaderMap::Register(EShaderPlatform InShaderPlatform)
 		bRegistered = true;
 	}
 }
+#endif // WITH_EDITOR
 
 void FNiagaraShaderMap::AddRef()
 {
@@ -981,7 +983,9 @@ void FNiagaraShaderMap::Release()
 			{
 				DEC_DWORD_STAT(STAT_Shaders_NumShaderMaps);
 
+#if WITH_EDITOR
 				GIdToNiagaraShaderMap[GetShaderPlatform()].Remove(GetContent()->ShaderMapId);
+#endif
 				bRegistered = false;
 			}
 
@@ -1172,6 +1176,15 @@ void FNiagaraShader::AppendLayoutKeyString(const FPlatformTypeLayoutParameters& 
 	{
 		const FSHAHash LayoutHash = GetShaderTypeLayoutHash(*TypeDesc, LayoutParams);
 		KeyString << '_';
+		UE::String::BytesToHex(LayoutHash.Hash, KeyString);
+		KeyString << '_';
+	}
+
+	{
+		// Hash of the payload layout to account for editor-only fields
+		FPlatformTypeLayoutParameters PayloadLayoutParams;
+		PayloadLayoutParams.InitializeForCurrent();
+		const FSHAHash LayoutHash = GetShaderTypeLayoutHash(StaticGetTypeLayoutDesc<FNiagaraShaderMapContent>(), PayloadLayoutParams);
 		UE::String::BytesToHex(LayoutHash.Hash, KeyString);
 		KeyString << '_';
 	}

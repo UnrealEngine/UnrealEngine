@@ -6,6 +6,7 @@
 
 #include "NiagaraShared.h"
 #include "NiagaraShaderModule.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "NiagaraShaderParametersBuilder.h"
 #include "NiagaraShaderType.h"
 #include "NiagaraShader.h"
@@ -62,7 +63,6 @@ FNiagaraShaderScript::FNiagaraShaderScript()
 	, ScriptParametersMetadata_RT(ScriptParametersMetadata)
 	, FeatureLevel(GMaxRHIFeatureLevel)
 	, ShaderPlatform(SP_NumPlatforms)
-	, bLoadedCookedShaderMapId(false)
 	, bLoadedFromCookedMaterial(false)
 	, bQueuedForRelease(false)
 {
@@ -191,8 +191,8 @@ bool FNiagaraShaderScript::IsSame(const FNiagaraShaderMapId& InId) const
 	}
 
 	return
-		InId.FeatureLevel == FeatureLevel &&/*
-		InId.BaseScriptID == BaseScriptId &&*/
+		InId.FeatureLevel == FeatureLevel &&
+		ShaderPlatform < SP_NumPlatforms && InId.ShaderPlatformName == FMemoryImageName(FDataDrivenShaderPlatformInfo::GetName(ShaderPlatform)) &&
 		InId.bUsesRapidIterationParams == bUsesRapidIterationParams &&
 		InId.BaseCompileHash == BaseCompileHash &&
 		InId.CompilerVersionID == CompilerVersionId;
@@ -254,7 +254,8 @@ void FNiagaraShaderScript::GetShaderMapId(EShaderPlatform Platform, const ITarge
 		INiagaraShaderModule* Module = INiagaraShaderModule::Get();
 
 		OutId.FeatureLevel = GetFeatureLevel();
-		OutId.bUsesRapidIterationParams = bUsesRapidIterationParams;		
+		OutId.ShaderPlatformName = FDataDrivenShaderPlatformInfo::GetName(Platform);
+		OutId.bUsesRapidIterationParams = bUsesRapidIterationParams;
 		OutId.BaseCompileHash = BaseCompileHash;
 		OutId.CompilerVersionID = FNiagaraCustomVersion::GetLatestScriptCompileVersion();
 
