@@ -14,6 +14,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/FileHelper.h"
 #include "Misc/ScopeExit.h"
+#include "Provenance/Settings/ConfiguredPathUtilsC2PA.h"
 #include "Settings/SigningSettingsC2PA.h"
 #include "Templates/UniquePtr.h"
 
@@ -50,13 +51,16 @@ C2paFFI::FC2paSigner* CreateSigner(const FSigningSettingsC2PA& InSettings)
 		return nullptr;
 	}
 
-	const FString CertificateChainPath = InSettings.CertificateChainFile.FilePath;
-	const FString PrivateKeyPath = InSettings.PrivateKeyFile.FilePath;
-	if (CertificateChainPath.IsEmpty() || PrivateKeyPath.IsEmpty())
+	const FString& ConfiguredCertificateChain = InSettings.CertificateChainFile.FilePath;
+	const FString& ConfiguredPrivateKey = InSettings.PrivateKeyFile.FilePath;
+	if (ConfiguredCertificateChain.IsEmpty() || ConfiguredPrivateKey.IsEmpty())
 	{
 		UE_LOGF(LogProvenanceC2PA, Warning, "Signing needs both a certificate chain and a private key. Set them in Editor Preferences under Provenance C2PA.");
 		return nullptr;
 	}
+
+	const FString CertificateChainPath = ConfiguredPathUtils::ToAbsolute(ConfiguredCertificateChain);
+	const FString PrivateKeyPath = ConfiguredPathUtils::ToAbsolute(ConfiguredPrivateKey);
 
 	FString CertificateChain;
 	FString PrivateKey;

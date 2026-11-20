@@ -4,6 +4,7 @@
 
 #include "LogProvenanceC2PA.h"
 #include "Misc/Paths.h"
+#include "Provenance/Settings/ConfiguredPathUtilsC2PA.h"
 #include "Provenance/Signing/LocalCredentialUtilsC2PA.h"
 #include "Settings/ProvenanceSettingsPerUserC2PA.h"
 
@@ -17,8 +18,9 @@ namespace UE::ProvenanceC2PA::StandardSigningSetupDetail
 /** @return Whether the signing settings name exactly the generated certificate and key. */
 static bool PointsAtGeneratedFiles(const FSigningSettingsC2PA& InSettings, const LocalCredentialUtils::FLocalCredentialPaths& InPaths)
 {
-	return FPaths::IsSamePath(InSettings.CertificateChainFile.FilePath, InPaths.CertificateChain)
-		&& FPaths::IsSamePath(InSettings.PrivateKeyFile.FilePath, InPaths.PrivateKey);
+	const FString CertificateChain = ConfiguredPathUtils::ToAbsolute(InSettings.CertificateChainFile.FilePath);
+	const FString PrivateKey = ConfiguredPathUtils::ToAbsolute(InSettings.PrivateKeyFile.FilePath);
+	return FPaths::IsSamePath(CertificateChain, InPaths.CertificateChain) && FPaths::IsSamePath(PrivateKey, InPaths.PrivateKey);
 }
 
 /**
@@ -34,11 +36,11 @@ static bool IsSigningSetUp(const FSigningSettingsC2PA& InSettings, const LocalCr
 static void WriteSettings(UProvenanceSettingsPerUserC2PA& InSettings, const LocalCredentialUtils::FLocalCredentialPaths& InPaths)
 {
 	InSettings.SigningSettings.Algorithm = ESigningAlgorithmC2PA::Es256;
-	InSettings.SigningSettings.CertificateChainFile.FilePath = InPaths.CertificateChain;
-	InSettings.SigningSettings.PrivateKeyFile.FilePath = InPaths.PrivateKey;
+	InSettings.SigningSettings.CertificateChainFile.FilePath = ConfiguredPathUtils::ToConfigured(InPaths.CertificateChain);
+	InSettings.SigningSettings.PrivateKeyFile.FilePath = ConfiguredPathUtils::ToConfigured(InPaths.PrivateKey);
 
 	// Appended, never replacing: the anchors already listed keep trusting what earlier generations and other signers signed.
-	InSettings.TrustSettings.TrustAnchorFiles.AddDefaulted_GetRef().FilePath = InPaths.TrustAnchor;
+	InSettings.TrustSettings.TrustAnchorFiles.AddDefaulted_GetRef().FilePath = ConfiguredPathUtils::ToConfigured(InPaths.TrustAnchor);
 }
 }
 
