@@ -10,13 +10,16 @@ import { GateInfo } from './branch-interfaces'
 type Heads = {asked: Set<string>, revs: Map<string, number>, failed: Map<string, unknown>}
 
 // What a gate file says. 'unreadable': what the gate is isn't known; alert is true for the first reader since the
-// file became unreadable, for a problem with the file itself rather than with Perforce as a whole.
+// file became unreadable, for a problem with the file itself rather than with Perforce as a whole. A p4 error on
+// the file alerts only once it has lasted PATH_ERROR_ALERT_AFTER_MS, as an overloaded server errors on some paths.
 export type GateFileRead =
 	| {kind: 'gate', gate: GateInfo}
 	| {kind: 'none'}
 	| {kind: 'unreadable', reason: string, alert: boolean}
 
 type Parsed = {kind: 'gate', gate: GateInfo} | {kind: 'none'} | {kind: 'bad', reason: string}
+
+export const PATH_ERROR_ALERT_AFTER_MS = 10 * 60 * 1000
 
 // The gate files (lastGoodCLPath) of every edge on one p4 server, wherever they are, read together: one fstat of
 // all of them says which changed, and a changed file is printed, parsed and its CL described once for every edge
@@ -42,10 +45,10 @@ export class GateFiles {
 	private readonly readerFile = new Map<string, string>()
 	private readonly heads: SharedAnswer<Heads>
 	private readonly parsed = new Map<string, {rev: number, result: Promise<Parsed>}>()
-	// files that are unreadable now, why, and whether that has been alerted
-	private readonly unreadable = new Map<string, {reason: string, alerted: boolean}>()
+	// files that are unreadable now, why and since when, and whether that has been alerted
+	private readonly unreadable = new Map<string, {reason: string, since: number, alerted: boolean}>()
 
-	constructor(private readonly p4: PerforceContext, now?: () => number) {
+	constructor(private readonly p4: PerforceContext, private readonly now: () => number = Date.now) {
 		this.heads = new SharedAnswer(() => this.queryHeads(), now)
 	}
 
@@ -67,18 +70,18 @@ export class GateFiles {
 			}
 		}
 		catch (err) {
-			return this.unreadableNow(key, depotPath, 'Perforce did not answer', false, logger, claimAlert, err)
+			return this.unreadableNow(key, depotPath, 'Perforce did not answer', null, logger, claimAlert, err)
 		}
 		if (heads.failed.has(key)) {
-			return this.unreadableNow(key, depotPath, 'Perforce reported an error for it', true, logger, claimAlert, heads.failed.get(key))
+			return this.unreadableNow(key, depotPath, 'Perforce reported an error for it', PATH_ERROR_ALERT_AFTER_MS, logger, claimAlert, heads.failed.get(key))
 		}
 		const rev = heads.revs.get(key)
 		const parsed = rev === undefined ? {kind: 'none'} as Parsed : await this.parsedAt(key, depotPath, rev, logger)
 		if ('printFailed' in parsed) {
-			return this.unreadableNow(key, depotPath, 'it could not be printed', false, logger, claimAlert, parsed.printFailed)
+			return this.unreadableNow(key, depotPath, 'it could not be printed', null, logger, claimAlert, parsed.printFailed)
 		}
 		if (parsed.kind === 'bad') {
-			return this.unreadableNow(key, depotPath, parsed.reason, true, logger, claimAlert)
+			return this.unreadableNow(key, depotPath, parsed.reason, 0, logger, claimAlert)
 		}
 		this.unreadable.delete(key)
 		return parsed
@@ -104,14 +107,15 @@ export class GateFiles {
 		readers.add(reader)
 	}
 
-	private unreadableNow(key: string, path: string, reason: string, alertable: boolean, logger: ContextualLogger, claimAlert: boolean, err?: unknown): GateFileRead {
+	// alertAfterMs: how long it must stay unreadable for this reason before it alerts; null never alerts
+	private unreadableNow(key: string, path: string, reason: string, alertAfterMs: number | null, logger: ContextualLogger, claimAlert: boolean, err?: unknown): GateFileRead {
 		let state = this.unreadable.get(key)
 		if (!state || state.reason !== reason) {
 			logger.warn(sanitizeError(`Gate file ${path} unreadable: ${reason}${err ? `: ${err}` : ''}`))
-			state = {reason, alerted: state ? state.alerted : false}
+			state = {reason, since: this.now(), alerted: state ? state.alerted : false}
 			this.unreadable.set(key, state)
 		}
-		const alert = alertable && claimAlert && !state.alerted
+		const alert = alertAfterMs !== null && this.now() - state.since >= alertAfterMs && claimAlert && !state.alerted
 		if (alert) {
 			state.alerted = true
 		}

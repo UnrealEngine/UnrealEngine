@@ -7,7 +7,7 @@ import { P4_FORCE, Change, P4PathError, PerforceContext, Workspace } from "../co
 import { gatesSame, GateEventContext, GateInfo } from "./branch-interfaces"
 import { DAYS_OF_THE_WEEK, CommonOptionFields, IntegrationWindowPane } from "./branchdefs"
 import { BotEventTriggers } from "./events"
-import { GateFileRead, GateFiles } from "./gate-files"
+import { GateFileRead, GateFiles, PATH_ERROR_ALERT_AFTER_MS } from "./gate-files"
 import { Context } from "./settings"
 
 
@@ -26,6 +26,8 @@ export type GateContext = {
 	name?: string
 	// alerts that a gate file has become unreadable
 	alertUnreadable?: (path: string, reason: string, readers: string[]) => Promise<void>
+	// Perforce is failing across the service: the outage alert covers it, so a read leaves the alert for later
+	p4Failing?: () => boolean
 }
 
 // What the configured gate is (null: no gate), or why that isn't known. Only a gate file that no longer exists,
@@ -187,7 +189,7 @@ export class Gate {
 			// The configured (branchmap) gate is the base; the temporary gate clamps it
 			// downward (and acts as the sole gate when none is configured). The effective
 			// gate is the lower of the two -- see clampGate.
-			const requested = await getRequestedGate(this.context, this.readMaxAgeMs)
+			const requested = await getRequestedGate(this.context, this.readMaxAgeMs, !this.context.p4Failing?.())
 			const unreadable = requested !== null && 'unreadable' in requested
 			if (unreadable) {
 				// closed until the file reads again (see getGateClosedMessage), with the gates left as they are
@@ -1400,7 +1402,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 		files.set('//gates/c.json', {rev: 1, text: gateText(30)})
 		p4.errorPath = '//gone/bad.json'
 		const bad = unreadable(await gateFiles.read('//gone/bad.json', 30000, 'e5', logger))
-		assert(bad === 'Perforce reported an error for it (alert)' && gateCl(await gateFiles.read('//gates/c.json', 30000, 'e6', logger)) === 30
+		assert(bad === 'Perforce reported an error for it' && gateCl(await gateFiles.read('//gates/c.json', 30000, 'e6', logger)) === 30
 			&& gateCl(await gateFiles.read('//other/b.json', 30000, 'e2', logger)) === 21, `an error on one path costs only that path: ${bad}`)
 
 		// a read that won't alert, e.g. setting the gate CL, leaves the alert to the next reader
@@ -1422,6 +1424,32 @@ export async function runTests(parentLogger: ContextualLogger) {
 		const expired = unreadable(await allFailFiles.read('//gates/x.json', 0, 'ex', logger))
 		allFail.p4.fstat = realFstat
 		assert(expired === 'Perforce did not answer', `not alerted for every file: ${expired}`)
+
+		// an overloaded server errors on some paths and not others: an error on a path alerts only once it lasts
+		testName = 'gate files: a p4 error on a path'
+		const pathError = gateFilesP4('gatefiles:patherror', new Map([['//gates/p.json', {rev: 1, text: gateText(1)}], ['//gates/q.json', {rev: 1, text: gateText(2)}]]))
+		let errorNow = 0
+		const pathErrorFiles = new GateFiles(pathError.p4 as any as PerforceContext, () => errorNow)
+		await pathErrorFiles.read('//gates/p.json', 0, 'ep', logger)
+		await pathErrorFiles.read('//gates/q.json', 0, 'eq', logger)
+		pathError.p4.errorPath = '//gates/p.json'
+		const refused = unreadable(await pathErrorFiles.read('//gates/p.json', 0, 'ep', logger))
+		errorNow = PATH_ERROR_ALERT_AFTER_MS - 1
+		const stillRefused = unreadable(await pathErrorFiles.read('//gates/p.json', 0, 'ep', logger))
+		pathError.p4.errorPath = ''
+		const cleared = gateCl(await pathErrorFiles.read('//gates/p.json', 0, 'ep', logger))
+		assert(refused === 'Perforce reported an error for it' && stillRefused === refused && cleared === 1,
+			`an error that clears within the window doesn't alert: ${refused} / ${stillRefused} / ${cleared}`)
+
+		pathError.p4.errorPath = '//gates/p.json'
+		errorNow += 1000
+		const again = unreadable(await pathErrorFiles.read('//gates/p.json', 0, 'ep', logger))
+		errorNow += PATH_ERROR_ALERT_AFTER_MS
+		const lasted = unreadable(await pathErrorFiles.read('//gates/p.json', 0, 'ep', logger))
+		const after = unreadable(await pathErrorFiles.read('//gates/p.json', 0, 'ep', logger))
+		pathError.p4.errorPath = ''
+		assert(again === 'Perforce reported an error for it' && lasted === 'Perforce reported an error for it (alert)' && after === again,
+			`the window starts again after a clean read, and an error that lasts alerts once: ${again} / ${lasted} / ${after}`)
 
 		testName = 'gate files: paths'
 		files.set('//gates/c.json', {rev: 3, text: gateText(31)})
@@ -1454,10 +1482,10 @@ export async function runTests(parentLogger: ContextualLogger) {
 		const files = new Map<string, {rev: number, text: string, action?: string}>([[gateFile, {rev: 1, text: gateText(100)}]])
 		const {p4} = gateFilesP4('gatefileread:1', files)
 		const alerts: string[] = []
-		const makeGate = (name: string) => {
+		const makeGate = (name: string, p4Failing?: () => boolean) => {
 			const et = new DummyEventTriggers(50)
 			return new Gate(et, {options: {lastGoodCLPath: gateFile}, p4: p4 as any as PerforceContext, logger, name,
-				alertUnreadable: async (path, reason, readers) => { alerts.push(`${path}: ${reason} [${readers.join()}]`) }})
+				alertUnreadable: async (path, reason, readers) => { alerts.push(`${path}: ${reason} [${readers.join()}]`) }, p4Failing})
 		}
 		const status = (gate: Gate) => {
 			const out: {[key: string]: any} = {}
@@ -1513,5 +1541,16 @@ export async function runTests(parentLogger: ContextualLogger) {
 		files.set(gateFile, {rev: 6, text: gateText(130)})
 		await restarted.tick()
 		assert(restarted.isGateOpen() && restarted.getMostRecentGate()?.cl === 130, 'and open again once the file reads')
+
+		testName = 'gate file: no alert while Perforce is failing'
+		let p4Failing = true
+		const duringOutage = makeGate('edge D', () => p4Failing)
+		files.set(gateFile, {rev: 7, text: 'not json'})
+		await duringOutage.tick()
+		assert(!duringOutage.isGateOpen() && alerts.length === 2, `closed, and the outage alert covers it: ${alerts.join(' | ')}`)
+		p4Failing = false
+		await duringOutage.tick()
+		assert(alerts.length === 3 && alerts[2].startsWith(`${gateFile}: it is not valid JSON [`),
+			`alerted once Perforce is back, if the file is still bad: ${alerts.join(' | ')}`)
 	}
 }

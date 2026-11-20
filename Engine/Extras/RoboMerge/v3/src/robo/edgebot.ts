@@ -176,7 +176,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			, eventTriggers: this.eventTriggers
 			},
 			{options, p4: this.p4, logger: this.edgeBotLogger.createChild('gate'), name: this.fullName,
-				alertUnreadable: (path, reason, readers) => alertGateFileUnreadable(this.p4, sourceNode.getSlackMessages(), path, reason, readers)},
+				alertUnreadable: (path, reason, readers) => alertGateFileUnreadable(this.p4, sourceNode.getSlackMessages(), path, reason, readers),
+				p4Failing: () => NodeBot.isP4Failing()},
 			this.settings
 		)
 

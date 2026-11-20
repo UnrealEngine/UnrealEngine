@@ -162,6 +162,12 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	// Sustained failures for this long => post one alert.
 	private static readonly QUERY_FAILURE_ALERT_AFTER_MS = 10 * 60 * 1000
 
+	// Whether queries for changes are failing now, i.e. the outage above hasn't cleared
+	static isP4Failing() {
+		const lastFailure = NodeBot.globalLastQueryFailureAt
+		return lastFailure !== null && Date.now() - lastFailure.getTime() <= NodeBot.QUERY_FAILURE_RECOVERY_GAP_MS
+	}
+
 	// required by Bot interface
 	public isActive = false
 
