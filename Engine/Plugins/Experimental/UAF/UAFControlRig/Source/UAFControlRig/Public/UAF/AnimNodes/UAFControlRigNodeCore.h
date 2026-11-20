@@ -14,6 +14,7 @@
 
 class USkeletalMeshComponent;
 class URigVMHost;
+class UUAFScaledDeltaTimeDataSource;
 
 namespace UE::UAF
 {
@@ -96,7 +97,15 @@ namespace UE::UAF
 
 		void EvaluateInputBindings(const FUAFAnimGraphUpdateContext& Context, const FUAFControlRigDescView& Desc);
 
+		// Registers the scaled delta time data source with the rig when its VM calls the node that reads it, and drops it otherwise.
+		// Call whenever the rig is created or initialized again, as a recompile can add or remove the node.
+		void RefreshScaledDeltaTimeDataSource(TNonNullPtr<UControlRig> ControlRig);
+
 		bool bIsFirstUpdate = true;
+
+		// Only set for a rig whose VM reads the scaled delta time, so other rigs pay nothing for it
+		// A TObjectPtr because FReferenceCollector needs one to report it while incremental GC runs.
+		TObjectPtr<UUAFScaledDeltaTimeDataSource> ScaledDeltaTimeDataSource;
 
 		FDelegateHandle OnInitializedHandle;
 

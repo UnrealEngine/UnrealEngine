@@ -12,7 +12,9 @@
 #include "Animation/AnimData/IAnimationDataController.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
+#include "BindableValue/UAFPropertyBinding.h"
 #include "Engine/SkeletalMesh.h"
+#include "AnimNode/RigUnit_UAFGetScaledDeltaTime.h"
 #include "Graph/RigUnit_UAFWriteSystemOutput.h"
 #include "Graph/UAFSystemOutputComponent.h"
 #include "ISystemOutputAdapter.h"
@@ -26,14 +28,21 @@
 #include "Module/UAFSystemAssetData.h"
 #include "ObjectTools.h"
 #include "Param/ParamType.h"
+#include "RigVMFunctions/Animation/RigVMFunction_GetDeltaTime.h"
 #include "RigVMModel/RigVMClient.h"
 #include "RigVMModel/RigVMController.h"
+#include "RigVMModel/Nodes/RigVMUnitNode.h"
+#include "RigVMModel/Nodes/RigVMVariableNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodeCore/UAFAnimTree.h"
+#include "UAF/AnimNodes/UAFAnimTreeNode.h"
 #include "UAF/AnimNodes/UAFBlendLayerNode.h"
 #include "UAF/AnimNodes/UAFModifyCurveNode.h"
+#include "UAF/AnimNodes/UAFScalePlayRateNode.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "UObject/UObjectGlobals.h"
 #include "UncookedOnlyUtils.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Variables/UAFInputVariableContext.h"
 
 namespace UE::UAF::Tests::AnimNodeEval
@@ -182,6 +191,63 @@ namespace UE::UAF::Tests::AnimNodeEval
 		Desc.LoopMode = UE::UAF::EAnimAssetLoopMode::ForceLoop;
 		return DescStruct;
 	}
+
+	// Creates an anim tree that plays InRootDesc.
+	// The tree is compiled before its desc is set, so its instance gets its own RigVM entry and calls from it cross into the System.
+	static UE::UAF::UUAFAnimTree* CreateCompiledAnimTree(const TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& InRootDesc)
+	{
+		UE::UAF::UUAFAnimTree* AnimTree = Cast<UE::UAF::UUAFAnimTree>(UUAFTestBlueprintLibrary::CreateAsset(
+			LoadClass<UFactory>(nullptr, TEXT("/Script/UAFAnimNodeEditor.UAFAnimTreeAssetFactory")), NAME_None));
+		if (AnimTree == nullptr)
+		{
+			return nullptr;
+		}
+		UUAFRigVMAssetLibrary::RecompileVM(AnimTree);
+		if (AnimTree->GetRigVM() == nullptr)
+		{
+			return nullptr;
+		}
+
+		AnimTree->NodeDesc = UE::UAF::FUAFAnimNodeDescEx::Make(InRootDesc, {});
+		return AnimTree;
+	}
+
+	// Sets InVariableName on InSystem to Delta Time after Write System Output, so it reads the delta once the anim graph has updated
+	static bool AddDeltaTimeWriteAfterRunAnimNode(UUAFSystem* InSystem, FName InVariableName)
+	{
+		URigVMController* Controller = UUAFRigVMAssetLibrary::GetControllerByName(InSystem, TEXT("RigVMGraph"));
+		if (Controller == nullptr)
+		{
+			return false;
+		}
+		URigVMGraph* Graph = Controller->GetGraph();
+
+		const URigVMNode* WriteNode = nullptr;
+		for (const URigVMNode* Node : Graph->GetNodes())
+		{
+			const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(Node);
+			if (UnitNode != nullptr && UnitNode->GetScriptStruct() == FRigUnit_UAFWriteSystemOutput::StaticStruct())
+			{
+				WriteNode = UnitNode;
+				break;
+			}
+		}
+
+		URigVMVariableNode* SetNode = Controller->AddVariableNode(InVariableName, TEXT("float"), nullptr, /*bIsGetter=*/ false, FString(),
+			FVector2D(800.0, 0.0), FString(), false);
+		URigVMUnitNode* DeltaTimeNode = Controller->AddUnitNode(FRigVMFunction_GetDeltaTime::StaticStruct(), TEXT("Execute"), FVector2D(600.0, 200.0),
+			FString(), false);
+		if (WriteNode == nullptr || SetNode == nullptr || DeltaTimeNode == nullptr
+			|| !UAFTestsUtilities::LinkPinsInGraph(InSystem, Graph, WriteNode->GetName() + TEXT(".ExecuteContext"),
+				SetNode->GetName() + TEXT(".ExecuteContext"))
+			|| !UAFTestsUtilities::LinkPinsInGraph(InSystem, Graph, DeltaTimeNode->GetName() + TEXT(".Result"), SetNode->GetName() + TEXT(".Value")))
+		{
+			return false;
+		}
+
+		UUAFRigVMAssetLibrary::RecompileVM(InSystem);
+		return true;
+	}
 }
 
 // End-to-end evaluation coverage for UAF anim nodes: a small node tree evaluates through
@@ -216,6 +282,22 @@ TEST_CLASS(FUAFAnimNodeEvalCQTests, "Animation.UAF.AnimNode")
 	// FUAFSystemOutputComponent expose their test seams through friendship with it.
 	FString RunAndReadCurve(UUAFSystem* InSystem, USkeletalMesh* InSkeletalMesh, FName InCurveName, float& OutValue, bool& bOutFound)
 	{
+		bOutFound = false;
+		OutValue = 0.0f;
+		return RunSystem(InSystem, InSkeletalMesh, /*NumFrames=*/ 3, [&](const UE::UAF::FSystemReference& InSystemRef)
+		{
+			InSystemRef.ReadComponent<FUAFSystemOutputComponent>(
+				[&](TConstStructView<FUAFSystemOutputComponent> InView)
+				{
+					OutValue = InView.Get().GetCurrentPose().Curves.Get(InCurveName, bOutFound);
+				});
+		});
+	}
+
+	// Runs InNumFrames PrePhysics frames with a stub output adapter, then passes the system to InRead before tearing it down
+	FString RunSystem(UUAFSystem* InSystem, USkeletalMesh* InSkeletalMesh, int32 InNumFrames,
+		TFunctionRef<void(const UE::UAF::FSystemReference&)> InRead)
+	{
 		using namespace UE::UAF::Tests::AnimNodeEval;
 
 		UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
@@ -240,18 +322,12 @@ TEST_CLASS(FUAFAnimNodeEvalCQTests, "Animation.UAF.AnimNode")
 		});
 
 		const FName PrePhysics = FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName;
-		for (int32 Step = 0; Step < 3; ++Step)
+		for (int32 Step = 0; Step < InNumFrames; ++Step)
 		{
 			SystemRef.RunEvent(PrePhysics, 0.1f);
 		}
 
-		bOutFound = false;
-		OutValue = 0.0f;
-		SystemRef.ReadComponent<FUAFSystemOutputComponent>(
-			[&](TConstStructView<FUAFSystemOutputComponent> InView)
-			{
-				OutValue = InView.Get().GetCurrentPose().Curves.Get(InCurveName, bOutFound);
-			});
+		InRead(SystemRef);
 
 		SystemRef.Reset();
 		return FString();
@@ -434,6 +510,131 @@ TEST_CLASS(FUAFAnimNodeEvalCQTests, "Animation.UAF.AnimNode")
 		ASSERT_THAT(AreEqual(FString(), Error));
 		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System),
 			TEXT("Run Anim Node with Blend Layer compiles with no warnings or errors")));
+	}
+
+	// The results of RunAnimTreeWithSystemFunctionBinding
+	struct FSystemFunctionBindingResult
+	{
+		float CurveValue = 0.0f;
+		bool bCurveFound = false;
+		float ObservedDelta = -2.0f;
+		EPropertyBagResult ReadResult = EPropertyBagResult::PropertyNotFound;
+	};
+
+	// Runs an anim tree whose Modify Curve node binds its value to the System function GetFrameDelta, under Scale Play Rate when
+	// InPlayRate is set. GetFrameDelta returns Delta Time, or Get Scaled Delta Time when bInReadScaledDeltaTime is set.
+	// Reads the curve, and the System's Delta Time as written after Run Anim Node.
+	// The curve's constant is a 0.25 sentinel, so a binding that never calls the System fails the curve check.
+	// The variable starts at -1, so a write after Run Anim Node that never ran fails the delta check.
+	FString RunAnimTreeWithSystemFunctionBinding(TOptional<float> InPlayRate, FSystemFunctionBindingResult& OutResult,
+		bool bInReadScaledDeltaTime = false)
+	{
+		using namespace UE::UAF::Tests::AnimNodeEval;
+
+		USkeletalMesh* SkeletalMesh = LoadTestSkeletalMesh();
+		UAnimSequence* Sequence = SkeletalMesh != nullptr ? MakeTestSequence(SkeletalMesh->GetSkeleton()) : nullptr;
+		if (Sequence == nullptr)
+		{
+			return TEXT("Test mesh or sequence creation failed");
+		}
+
+		const FName TestCurveName(TEXT("TestCurve"));
+		const FName ObservedDeltaName(TEXT("ObservedDelta"));
+		TStrongObjectPtr<UE::UAF::UUAFAnimTree> AnimTree;
+		bool bAddedDeltaTimeFunction = false;
+
+		UUAFSystem* System = nullptr;
+		FString Error = BuildAnimNodeTestSystem(
+			[&](UUAFSystem* InSystem) -> TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>
+			{
+				UAFTestsUtilities::AddVariable(InSystem, FAnimNextParamType::GetType<float>(), ObservedDeltaName.ToString(), TEXT("-1.0"));
+				bAddedDeltaTimeFunction = bInReadScaledDeltaTime
+					? UAFTestsUtilities::AddUnitOutputFunction(InSystem, TEXT("GetFrameDelta"), FRigUnit_UAFGetScaledDeltaTime::StaticStruct(),
+						GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_UAFGetScaledDeltaTime, ScaledDeltaTime))
+					: UAFTestsUtilities::AddDeltaTimeFunction(InSystem);
+
+				TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> TreeRoot = MakeModifyCurveDesc(
+					UE::UAF::EUAFModifyCurveApplyMode::Overwrite, TestCurveName, /*sentinel constant*/0.25f, /*Alpha=*/1.0f,
+					MakeSequencePlayerDesc(Sequence));
+				TreeRoot.GetMutable<UE::UAF::FUAFModifyCurveNodeDesc>().ModifyCurveParameters[0].CurveValue.SetBinding(
+					UAFTestsUtilities::MakeSystemFunctionBinding(InSystem, TEXT("GetFrameDelta")));
+				if (InPlayRate.IsSet())
+				{
+					TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> ScalePlayRate;
+					UE::UAF::FUAFScalePlayRateNodeDesc& ScalePlayRateDesc = ScalePlayRate.InitializeAs<UE::UAF::FUAFScalePlayRateNodeDesc>();
+					ScalePlayRateDesc.PlayRateMultiplier.SetConstantValue(InPlayRate.GetValue());
+					ScalePlayRateDesc.Input = MoveTemp(TreeRoot);
+					TreeRoot = MoveTemp(ScalePlayRate);
+				}
+				AnimTree.Reset(CreateCompiledAnimTree(TreeRoot));
+
+				TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Tree;
+				Tree.InitializeAs<UE::UAF::FUAFAnimTreeNodeDesc>();
+				Tree.GetMutable<UE::UAF::FUAFAnimTreeNodeDesc>().AnimTree = AnimTree.Get();
+				return Tree;
+			},
+			System);
+		if (!Error.IsEmpty())
+		{
+			return Error;
+		}
+		if (!bAddedDeltaTimeFunction || AnimTree.Get() == nullptr || !AddDeltaTimeWriteAfterRunAnimNode(System, ObservedDeltaName))
+		{
+			return TEXT("Building the delta time function, the anim tree or the delta time write failed");
+		}
+
+		return RunSystem(System, SkeletalMesh, /*NumFrames=*/ 3, [&](const UE::UAF::FSystemReference& InSystemRef)
+		{
+			InSystemRef.ReadComponent<FUAFSystemOutputComponent>([&](TConstStructView<FUAFSystemOutputComponent> InView)
+			{
+				OutResult.CurveValue = InView.Get().GetCurrentPose().Curves.Get(TestCurveName, OutResult.bCurveFound);
+			});
+			OutResult.ReadResult = InSystemRef.DebugReadInternalVariable(FAnimNextVariableReference::FromName(ObservedDeltaName, System),
+				FAnimNextParamType::GetType<float>(), [&OutResult](TConstArrayView<uint8> InData)
+				{
+					if (InData.Num() == sizeof(float))
+					{
+						FMemory::Memcpy(&OutResult.ObservedDelta, InData.GetData(), sizeof(float));
+					}
+				});
+		});
+	}
+
+	// An anim tree's instance has no frame delta of its own. A System function bound inside it must see the System's delta,
+	// and must not zero the System's Delta Time for the nodes after Run Anim Node.
+	TEST_METHOD(AnimTree_SystemFunctionBinding_KeepsSystemDeltaTimeAfterRunAnimNode)
+	{
+		FSystemFunctionBindingResult Result;
+		ASSERT_THAT(AreEqual(FString(), RunAnimTreeWithSystemFunctionBinding({}, Result)));
+
+		ASSERT_THAT(IsTrue(Result.bCurveFound));
+		ASSERT_THAT(IsNear(0.1f, Result.CurveValue, UE_KINDA_SMALL_NUMBER));
+		ASSERT_THAT(IsTrue(Result.ReadResult == EPropertyBagResult::Success));
+		ASSERT_THAT(IsNear(0.1f, Result.ObservedDelta, UE_KINDA_SMALL_NUMBER));
+	}
+
+	// Under a play rate the bound function still runs on the System's Delta Time, which is unchanged after the update
+	TEST_METHOD(AnimTree_SystemFunctionBindingUnderAPlayRate_SeesTheSystemDeltaTime)
+	{
+		FSystemFunctionBindingResult Result;
+		ASSERT_THAT(AreEqual(FString(), RunAnimTreeWithSystemFunctionBinding(2.0f, Result)));
+
+		ASSERT_THAT(IsTrue(Result.bCurveFound));
+		ASSERT_THAT(IsNear(0.1f, Result.CurveValue, UE_KINDA_SMALL_NUMBER));
+		ASSERT_THAT(IsTrue(Result.ReadResult == EPropertyBagResult::Success));
+		ASSERT_THAT(IsNear(0.1f, Result.ObservedDelta, UE_KINDA_SMALL_NUMBER));
+	}
+
+	// A bound function reads the node's play-rate-scaled delta through Get Scaled Delta Time
+	TEST_METHOD(AnimTree_SystemFunctionBindingUnderAPlayRate_GetScaledDeltaTimeSeesThePlayRate)
+	{
+		FSystemFunctionBindingResult Result;
+		ASSERT_THAT(AreEqual(FString(), RunAnimTreeWithSystemFunctionBinding(2.0f, Result, /*bInReadScaledDeltaTime*/ true)));
+
+		ASSERT_THAT(IsTrue(Result.bCurveFound));
+		ASSERT_THAT(IsNear(0.2f, Result.CurveValue, UE_KINDA_SMALL_NUMBER));
+		ASSERT_THAT(IsTrue(Result.ReadResult == EPropertyBagResult::Success));
+		ASSERT_THAT(IsNear(0.1f, Result.ObservedDelta, UE_KINDA_SMALL_NUMBER));
 	}
 };
 
