@@ -40,11 +40,6 @@ namespace UE::UAF
 		// True if the cache was built from these assets and from the current hierarchy of the skeleton
 		UE_API bool IsUpToDate(const USkeletalMesh* InSkeletalMesh, const UMirrorDataTable* InMirrorTable, const FGuid& InSkeletonGuid, const FGuid& InVirtualBoneGuid) const;
 
-		bool HasBoneMirrorData() const
-		{
-			return !MeshSpaceRefRotations.IsEmpty();
-		}
-
 		void Clear()
 		{
 			SkeletonBoneIndexToMirroredMap.Reset();

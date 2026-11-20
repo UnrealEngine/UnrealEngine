@@ -81,7 +81,7 @@ namespace UE::UAF
 		FPoseValueBundle& MutablePose = PoseRef.GetMutable();
 		const USkeleton* Skeleton = SkeletalMesh ? SkeletalMesh->GetSkeleton() : EvalContext.GetSkeleton();
 
-		if (bShouldMirrorBones && Cache.HasBoneMirrorData() && Skeleton)
+		if (bShouldMirrorBones && Skeleton)
 		{
 			MirrorBones(MutablePose, Skeleton);
 		}
@@ -171,6 +171,14 @@ namespace UE::UAF
 		const FReferenceSkeleton& RefSkel = Skeleton->GetReferenceSkeleton();
 		const int32 NumBones = RefSkel.GetNum();
 
+		// The ref rotation build writes the root bone, so a skeleton with no bones cannot have a cache.
+		// An empty bone map makes the cache invalid, and the mirror pass then leaves the pose unchanged.
+		if (NumBones == 0)
+		{
+			Cache.Clear();
+			return;
+		}
+
 		// Build bone cache.
 		{
 			TCustomBoneIndexArray<FSkeletonPoseBoneIndex, FSkeletonPoseBoneIndex> MirrorBoneIndexes;
@@ -184,7 +192,8 @@ namespace UE::UAF
 		}
 
 		// Ref rotations are needed for local-space bone mirroring math (bones and bone-indexed transform attributes).
-		if (bShouldMirrorBones || bShouldMirrorAttributes)
+		// Build them whatever the channel flags are. The up-to-date check ignores the flags, so a channel that turns on
+		// later uses this data, and it must match the size of the bone map.
 		{
 			const TArray<FTransform>& RefBonePose = RefSkel.GetRefBonePose();
 			Cache.MeshSpaceRefRotations.SetNumUninitialized(NumBones);
@@ -214,7 +223,7 @@ namespace UE::UAF
 			}
 		}
 		
-		if (bShouldMirrorCurves)
+		// Build curve mirror pairs whatever the channel flags are, for the same reason as the ref rotations.
 		{
 			Cache.MirrorCurvePairs.Reset();
 
