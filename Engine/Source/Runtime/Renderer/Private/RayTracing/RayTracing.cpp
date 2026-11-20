@@ -161,14 +161,14 @@ static TAutoConsoleVariable<int32> CVarRayTracingExcludeDecals(
 
 static int32 GRayTracingDebugDisableTriangleCull = 0;
 static FAutoConsoleVariableRef CVarRayTracingDebugDisableTriangleCull(
-	TEXT("r.RayTracing.DebugDisableTriangleCull"),
+	TEXT("r.RayTracing.Debug.DisableTriangleCull"),
 	GRayTracingDebugDisableTriangleCull,
 	TEXT("Forces all ray tracing geometry instances to be double-sided by disabling back-face culling. This is useful for debugging and profiling. (default = 0)")
 );
 
 static int32 GRayTracingDebugForceOpaque = 0;
 static FAutoConsoleVariableRef CVarRayTracingDebugForceOpaque(
-	TEXT("r.RayTracing.DebugForceOpaque"),
+	TEXT("r.RayTracing.Debug.ForceOpaque"),
 	GRayTracingDebugForceOpaque,
 	TEXT("Forces all ray tracing geometry instances to be opaque, effectively disabling any-hit shaders. This is useful for debugging and profiling. (default = 0)")
 );
