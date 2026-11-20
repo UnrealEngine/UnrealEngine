@@ -5,14 +5,13 @@ set LIBCURL_VERSION=8.17.0
 set ZLIB_VERSION=1.3
 set NGHTTP2_VERSION=1.64.0
 
-rem OpenSSL is migrated per-architecture (see OpenSSL.Build.cs). x86_64 is on the
-rem 3.5 LTS series; aarch64 stays on 1.1.1t until a 3.x build of it exists. These
-rem must stay in step with TargetUsesOpenSSL3() in OpenSSL.Build.cs: libcurl is
+rem OpenSSL is migrated per-architecture (see OpenSSL.Build.cs). Both are on the
+rem 3.5 LTS series. These must stay in step with TargetUsesOpenSSL3(): libcurl is
 rem compiled against OpenSSL's headers, and the 3.x headers turned
 rem SSL_get_peer_certificate/EVP_PKEY_id into macros, so a libcurl built against
 rem 1.1.1t will not link against 3.x (and vice versa).
 set OPENSSL_VERSION_X64=3.5.9
-set OPENSSL_VERSION_ARM64=1.1.1t
+set OPENSSL_VERSION_ARM64=3.5.9
 
 rem Optional first argument limits which architecture is built: "x64", "arm64",
 rem or omitted for both. UAT_ARGS, if set, is passed to RunUAT before the command
@@ -49,53 +48,43 @@ call :ApplyPatches || goto :PatchFailed
 rem Common CMake arguments (without ENABLE_DEBUG)
 set CMAKE_COMMON_ARGUMENTS=-DCMAKE_C_FLAGS="-DNGHTTP2_STATICLIB=1" -DUSE_NGHTTP2=ON -DCURL_USE_OPENSSL=ON -DBUILD_CURL_EXE=OFF -DCURL_DISABLE_LDAP=ON -DCURL_DISABLE_LDAPS=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH=OFF -DCURL_USE_LIBPSL=OFF
 
-if /i "%TARGET_ARCH%"=="arm64" goto :Arm64
-
-rem x86_64-unknown-linux-gnu builds
-set ARCH=x86_64-unknown-linux-gnu
-set CMAKE_OPENSSL_ARGUMENTS=-DOPENSSL_CRYPTO_LIBRARY=%THIRDPARTY_ROOT%\OpenSSL\%OPENSSL_VERSION_X64%\lib\Unix\%ARCH%\libcrypto.a -DOPENSSL_SSL_LIBRARY=%THIRDPARTY_ROOT%\OpenSSL\%OPENSSL_VERSION_X64%\lib\Unix\%ARCH%\libssl.a -DOPENSSL_INCLUDE_DIR=%THIRDPARTY_ROOT%\OpenSSL\%OPENSSL_VERSION_X64%\include\Unix -DOPENSSL_USE_STATIC_LIBS=ON
-set CMAKE_ZLIB_ARGUMENTS=-DZLIB_LIBRARY=%THIRDPARTY_ROOT%\zlib\%ZLIB_VERSION%\lib\Unix\%ARCH%\Release\libz.a -DZLIB_INCLUDE_DIR=%THIRDPARTY_ROOT%\zlib\%ZLIB_VERSION%\include
-set CMAKE_NGHTTP2_ARGUMENTS=-DNGHTTP2_LIBRARY=%THIRDPARTY_ROOT%\nghttp2\%NGHTTP2_VERSION%\lib\Unix\%ARCH%\Release\libnghttp2.a -DNGHTTP2_INCLUDE_DIR=%THIRDPARTY_ROOT%\nghttp2\%NGHTTP2_VERSION%\include
-
 rem BuildCMakeLib writes into <LibOutputPath>\Unix\<Arch>\<Config>, which for
 rem "lib" is where the 1.1.1t libraries live. Build into a staging folder instead
 rem and copy the results into the OpenSSL-<version> subfolder that libcurl.Build.cs
 rem reads through OpenSSL.GetDependentLibrarySubdirectory(). The staging folder
 rem sits next to the unpacked source, so each workspace has its own.
 set STAGE_DIR=%SOURCE_ROOT%\stage
-if exist "%STAGE_DIR%" rmdir /s /q "%STAGE_DIR%"
 
-rem Build Debug with ENABLE_DEBUG=ON (enables DEBUGBUILD macro and curl_global_assert_handler)
-call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" %UAT_ARGS% BuildCMakeLib -TargetPlatform=Unix -TargetArchitecture=%ARCH% -TargetLib=libcurl -TargetLibVersion=%LIBCURL_VERSION% -TargetLibSourcePath="%SOURCE_DIR%" -TargetConfigs=Debug -LibOutputPath="%STAGE_DIR%" -CMakeGenerator=Makefile -CMakeAdditionalArguments="%CMAKE_COMMON_ARGUMENTS% -DENABLE_DEBUG=ON %CMAKE_OPENSSL_ARGUMENTS% %CMAKE_ZLIB_ARGUMENTS% %CMAKE_NGHTTP2_ARGUMENTS%" -SkipCreateChangelist || exit /b
+if /i not "%TARGET_ARCH%"=="arm64" call :BuildArch x86_64-unknown-linux-gnu %OPENSSL_VERSION_X64% || exit /b 1
+if /i not "%TARGET_ARCH%"=="x64" call :BuildArch aarch64-unknown-linux-gnueabi %OPENSSL_VERSION_ARM64% || exit /b 1
+goto :Done
 
-rem Build Release without ENABLE_DEBUG
-call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" %UAT_ARGS% BuildCMakeLib -TargetPlatform=Unix -TargetArchitecture=%ARCH% -TargetLib=libcurl -TargetLibVersion=%LIBCURL_VERSION% -TargetLibSourcePath="%SOURCE_DIR%" -TargetConfigs=Release -LibOutputPath="%STAGE_DIR%" -CMakeGenerator=Makefile -CMakeAdditionalArguments="%CMAKE_COMMON_ARGUMENTS% %CMAKE_OPENSSL_ARGUMENTS% %CMAKE_ZLIB_ARGUMENTS% %CMAKE_NGHTTP2_ARGUMENTS%" -SkipCreateChangelist || exit /b
-
-set LIBCURL_X64_OUT=%THIRDPARTY_ROOT%\libcurl\%LIBCURL_VERSION%\lib\Unix\%ARCH%
-for %%C in (Debug Release) do (
-	if not exist "%LIBCURL_X64_OUT%\%%C\OpenSSL-%OPENSSL_VERSION_X64%" mkdir "%LIBCURL_X64_OUT%\%%C\OpenSSL-%OPENSSL_VERSION_X64%"
-	rem Previously built libraries are read-only until opened in Perforce, and copy
-	rem cannot overwrite a read-only file.
-	attrib -r "%LIBCURL_X64_OUT%\%%C\OpenSSL-%OPENSSL_VERSION_X64%\*" >nul 2>nul
-	copy /y "%STAGE_DIR%\Unix\%ARCH%\%%C\*.a" "%LIBCURL_X64_OUT%\%%C\OpenSSL-%OPENSSL_VERSION_X64%\" >nul || exit /b 1
-)
-rmdir /s /q "%STAGE_DIR%"
-
-:Arm64
-if /i "%TARGET_ARCH%"=="x64" goto :Done
-
-rem aarch64-unknown-linux-gnueabi builds. aarch64 has only ever had one OpenSSL
-rem version and keeps the flat layout.
-set ARCH=aarch64-unknown-linux-gnueabi
-set CMAKE_OPENSSL_ARGUMENTS=-DOPENSSL_CRYPTO_LIBRARY=%THIRDPARTY_ROOT%\OpenSSL\%OPENSSL_VERSION_ARM64%\lib\Unix\%ARCH%\libcrypto.a -DOPENSSL_SSL_LIBRARY=%THIRDPARTY_ROOT%\OpenSSL\%OPENSSL_VERSION_ARM64%\lib\Unix\%ARCH%\libssl.a -DOPENSSL_INCLUDE_DIR=%THIRDPARTY_ROOT%\OpenSSL\%OPENSSL_VERSION_ARM64%\include\Unix -DOPENSSL_USE_STATIC_LIBS=ON
+rem :BuildArch <LinuxArch> <OpenSSLVersion>
+:BuildArch
+set ARCH=%~1
+set OPENSSL_VERSION=%~2
+set CMAKE_OPENSSL_ARGUMENTS=-DOPENSSL_CRYPTO_LIBRARY=%THIRDPARTY_ROOT%\OpenSSL\%OPENSSL_VERSION%\lib\Unix\%ARCH%\libcrypto.a -DOPENSSL_SSL_LIBRARY=%THIRDPARTY_ROOT%\OpenSSL\%OPENSSL_VERSION%\lib\Unix\%ARCH%\libssl.a -DOPENSSL_INCLUDE_DIR=%THIRDPARTY_ROOT%\OpenSSL\%OPENSSL_VERSION%\include\Unix -DOPENSSL_USE_STATIC_LIBS=ON
 set CMAKE_ZLIB_ARGUMENTS=-DZLIB_LIBRARY=%THIRDPARTY_ROOT%\zlib\%ZLIB_VERSION%\lib\Unix\%ARCH%\Release\libz.a -DZLIB_INCLUDE_DIR=%THIRDPARTY_ROOT%\zlib\%ZLIB_VERSION%\include
 set CMAKE_NGHTTP2_ARGUMENTS=-DNGHTTP2_LIBRARY=%THIRDPARTY_ROOT%\nghttp2\%NGHTTP2_VERSION%\lib\Unix\%ARCH%\Release\libnghttp2.a -DNGHTTP2_INCLUDE_DIR=%THIRDPARTY_ROOT%\nghttp2\%NGHTTP2_VERSION%\include
 
-rem Build Debug with ENABLE_DEBUG=ON for aarch64
-call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" %UAT_ARGS% BuildCMakeLib -TargetPlatform=Unix -TargetArchitecture=%ARCH% -TargetLib=libcurl -TargetLibVersion=%LIBCURL_VERSION% -TargetLibSourcePath="%SOURCE_DIR%" -TargetConfigs=Debug -LibOutputPath=lib -CMakeGenerator=Makefile -CMakeAdditionalArguments="%CMAKE_COMMON_ARGUMENTS% -DENABLE_DEBUG=ON %CMAKE_OPENSSL_ARGUMENTS% %CMAKE_ZLIB_ARGUMENTS% %CMAKE_NGHTTP2_ARGUMENTS%" -SkipCreateChangelist || exit /b
+if exist "%STAGE_DIR%" rmdir /s /q "%STAGE_DIR%"
 
-rem Build Release without ENABLE_DEBUG for aarch64
-call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" %UAT_ARGS% BuildCMakeLib -TargetPlatform=Unix -TargetArchitecture=%ARCH% -TargetLib=libcurl -TargetLibVersion=%LIBCURL_VERSION% -TargetLibSourcePath="%SOURCE_DIR%" -TargetConfigs=Release -LibOutputPath=lib -CMakeGenerator=Makefile -CMakeAdditionalArguments="%CMAKE_COMMON_ARGUMENTS% %CMAKE_OPENSSL_ARGUMENTS% %CMAKE_ZLIB_ARGUMENTS% %CMAKE_NGHTTP2_ARGUMENTS%" -SkipCreateChangelist || exit /b
+rem Build Debug with ENABLE_DEBUG=ON (enables DEBUGBUILD macro and curl_global_assert_handler)
+call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" %UAT_ARGS% BuildCMakeLib -TargetPlatform=Unix -TargetArchitecture=%ARCH% -TargetLib=libcurl -TargetLibVersion=%LIBCURL_VERSION% -TargetLibSourcePath="%SOURCE_DIR%" -TargetConfigs=Debug -LibOutputPath="%STAGE_DIR%" -CMakeGenerator=Makefile -CMakeAdditionalArguments="%CMAKE_COMMON_ARGUMENTS% -DENABLE_DEBUG=ON %CMAKE_OPENSSL_ARGUMENTS% %CMAKE_ZLIB_ARGUMENTS% %CMAKE_NGHTTP2_ARGUMENTS%" -SkipCreateChangelist || exit /b 1
+
+rem Build Release without ENABLE_DEBUG
+call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" %UAT_ARGS% BuildCMakeLib -TargetPlatform=Unix -TargetArchitecture=%ARCH% -TargetLib=libcurl -TargetLibVersion=%LIBCURL_VERSION% -TargetLibSourcePath="%SOURCE_DIR%" -TargetConfigs=Release -LibOutputPath="%STAGE_DIR%" -CMakeGenerator=Makefile -CMakeAdditionalArguments="%CMAKE_COMMON_ARGUMENTS% %CMAKE_OPENSSL_ARGUMENTS% %CMAKE_ZLIB_ARGUMENTS% %CMAKE_NGHTTP2_ARGUMENTS%" -SkipCreateChangelist || exit /b 1
+
+set LIBCURL_OUT=%THIRDPARTY_ROOT%\libcurl\%LIBCURL_VERSION%\lib\Unix\%ARCH%
+for %%C in (Debug Release) do (
+	if not exist "%LIBCURL_OUT%\%%C\OpenSSL-%OPENSSL_VERSION%" mkdir "%LIBCURL_OUT%\%%C\OpenSSL-%OPENSSL_VERSION%"
+	rem Previously built libraries are read-only until opened in Perforce, and copy
+	rem cannot overwrite a read-only file.
+	attrib -r "%LIBCURL_OUT%\%%C\OpenSSL-%OPENSSL_VERSION%\*" >nul 2>nul
+	copy /y "%STAGE_DIR%\Unix\%ARCH%\%%C\*.a" "%LIBCURL_OUT%\%%C\OpenSSL-%OPENSSL_VERSION%\" >nul || exit /b 1
+)
+rmdir /s /q "%STAGE_DIR%"
+exit /b 0
 
 :Done
 exit /b 0

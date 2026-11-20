@@ -19,8 +19,9 @@ public class OpenSSL : ModuleRules
 	///
 	/// To roll a single platform back, remove it from here; to roll the whole
 	/// engine back to 1.1.1t, return false. A platform can only be added once
-	/// 3.x libraries for it have been built and checked in - each platform reads
-	/// from its own directory, so having 3.x on one says nothing about another.
+	/// 3.x libraries for it have been built and checked in. Platforms that share a
+	/// library directory move together, as the Windows group does with Win64's;
+	/// otherwise having 3.x on one says nothing about another.
 	///
 	/// Deliberately static and not virtual, and the version strings above are
 	/// constants for the same reason. libcurl, libWebSockets and libstrophe are
@@ -34,10 +35,12 @@ public class OpenSSL : ModuleRules
 	/// </summary>
 	public static bool TargetUsesOpenSSL3(ReadOnlyTargetRules Target)
 	{
-		// Linux here is x86_64 only: LinuxArm64 is a separate platform and stays
-		// on 1.1.1t.
-		return (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture != UnrealArch.Arm64)
-			|| Target.Platform == UnrealTargetPlatform.Linux;
+		// The Windows group rather than Win64 alone: the other members of the
+		// group share the Win64 library folders. Arm64 Windows stays on 1.1.1t
+		// until its libraries are built. Linux is on 3.x for both architectures.
+		return (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Architecture != UnrealArch.Arm64)
+			|| Target.Platform == UnrealTargetPlatform.Linux
+			|| Target.Platform == UnrealTargetPlatform.LinuxArm64;
 	}
 
 	/// <summary>

@@ -222,6 +222,17 @@ def main():
                 info(f"  [ok]    {ver_path}  ({len(symbols)} symbols)")
             continue
 
+        # Leave an up-to-date file alone: it is read-only until checked out, and
+        # building one architecture must not need the others opened.
+        # A file that cannot be read as text is not up to date; rewrite it.
+        try:
+            up_to_date = ver_path.is_file() and ver_path.read_text() == content
+        except (OSError, UnicodeError):
+            up_to_date = False
+        if up_to_date:
+            info(f"  [ok]    {ver_path}  ({len(symbols)} symbols)")
+            continue
+
         try:
             ver_path.write_text(content)
         except OSError as e:

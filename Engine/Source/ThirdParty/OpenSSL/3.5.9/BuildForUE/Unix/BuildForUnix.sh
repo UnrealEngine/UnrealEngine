@@ -1,10 +1,12 @@
 #!/bin/bash
 # Copyright Epic Games, Inc. All Rights Reserved.
 #
-# Cross-compiles OpenSSL 3.5.9 for Linux x86_64 from a Windows host, using the UE
-# Linux toolchain. Run it from Git Bash (MSYS), with LINUX_MULTIARCH_ROOT set:
+# Cross-compiles OpenSSL 3.5.9 for Linux from a Windows host, using the UE Linux
+# toolchain. Run it from Git Bash (MSYS), with LINUX_MULTIARCH_ROOT set:
 #
-#   LINUX_MULTIARCH_ROOT='C:\UnrealToolchains\v26_clang-20.1.8-rockylinux8\' ./BuildForUnix.sh
+#   LINUX_MULTIARCH_ROOT='C:\UnrealToolchains\v26_clang-20.1.8-rockylinux8\' ./BuildForUnix.sh [x64|arm64]
+#
+# The argument picks the architecture and defaults to x64.
 #
 # Requirements:
 #   * Git Bash's perl, which runs Configure and the Makefile's generator scripts.
@@ -19,21 +21,27 @@
 #
 # Output, matching what OpenSSL.Build.cs reads:
 #   ../../include/Unix/openssl/*.h
-#   ../../lib/Unix/x86_64-unknown-linux-gnu/lib{crypto,ssl}.a
-#   ../../lib/Unix/x86_64-unknown-linux-gnu/UE_OpenSSL.ver
+#   ../../lib/Unix/<arch>/lib{crypto,ssl}.a
+#   ../../lib/Unix/<arch>/UE_OpenSSL.ver
 #
-# aarch64 is not built: LinuxArm64 stays on 1.1.1t until it migrates.
+# Both architectures share include/Unix. Only the x64 build writes it; the arm64
+# build checks that its own headers are the same and fails if they are not.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OPENSSL_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 OPENSSL_VERSION=3.5.9
-ARCH=x86_64-unknown-linux-gnu
+
+case "${1:-x64}" in
+	x64)   ARCH=x86_64-unknown-linux-gnu;     CONFIGURE_TARGET=linux-x86_64-clang ;;
+	arm64) ARCH=aarch64-unknown-linux-gnueabi; CONFIGURE_TARGET=UE-linux-aarch64 ;;
+	*)     echo "ERROR: unknown architecture '$1' (expected x64 or arm64)." >&2; exit 1 ;;
+esac
 
 STRAWBERRY_PERL_LIB=${STRAWBERRY_PERL_LIB:-/c/Strawberry/perl/lib}
 GMAKE=${GMAKE:-/c/Strawberry/c/bin/gmake.exe}
-WORK_DIR=${WORK_DIR:-/c/Temp/openssl-${OPENSSL_VERSION}-linux}
+WORK_DIR=${WORK_DIR:-/c/Temp/openssl-${OPENSSL_VERSION}-linux-${ARCH}}
 
 if [ -z "${LINUX_MULTIARCH_ROOT:-}" ]; then
 	echo "ERROR: LINUX_MULTIARCH_ROOT is not set." >&2
@@ -65,10 +73,25 @@ export MSYS2_ARG_CONV_EXCL='*'
 
 cd "${WORK_DIR}/openssl-${OPENSSL_VERSION}"
 
+# OpenSSL's linux-aarch64 target sets RC4_CHAR, which makes RC4_INT an unsigned
+# char in configuration.h where x86_64 has an unsigned int. That is the only
+# difference between the two architectures' headers, and it changes the layout
+# of RC4_KEY, so sharing include/Unix would leave one of them with the wrong
+# struct. Build aarch64 without it: RC4 has no assembly there, and the C code
+# works with either type. Configure reads every .conf in Configurations.
+cat > Configurations/90-ue-linux.conf <<'EOF'
+my %targets = (
+    "UE-linux-aarch64" => {
+        inherit_from => [ "linux-aarch64" ],
+        bn_ops       => "SIXTY_FOUR_BIT_LONG",
+    },
+);
+EOF
+
 # Same options as Win64 (see ../Windows/BuildForWindows.bat). --prefix and
 # --openssldir match the 1.1.1t Linux build: "/" is root-owned, so the baked-in
 # configuration path is not writable by an ordinary user.
-/usr/bin/perl ./Configure linux-x86_64-clang \
+/usr/bin/perl ./Configure "${CONFIGURE_TARGET}" \
 	no-shared no-tests no-apps no-docs no-module \
 	--prefix=/ --openssldir=/ \
 	CC="${TOOLCHAIN}/bin/clang.exe" \
@@ -88,8 +111,13 @@ if ! strings libcrypto.a | grep -x 'OPENSSLDIR: "/"' >/dev/null; then
 fi
 
 mkdir -p "${OPENSSL_ROOT}/include/Unix" "${OPENSSL_ROOT}/lib/Unix/${ARCH}"
-rm -rf "${OPENSSL_ROOT}/include/Unix/openssl"
-cp -r "${WORK_DIR}/stage/include/openssl" "${OPENSSL_ROOT}/include/Unix/"
+if [ "${ARCH}" = x86_64-unknown-linux-gnu ]; then
+	rm -rf "${OPENSSL_ROOT}/include/Unix/openssl"
+	cp -r "${WORK_DIR}/stage/include/openssl" "${OPENSSL_ROOT}/include/Unix/"
+elif ! diff -r --strip-trailing-cr "${WORK_DIR}/stage/include/openssl" "${OPENSSL_ROOT}/include/Unix/openssl"; then
+	echo "ERROR: the ${ARCH} headers differ from include/Unix, which both architectures share." >&2
+	exit 1
+fi
 # -f: synced archives are read-only until checked out.
 cp -f libcrypto.a libssl.a "${OPENSSL_ROOT}/lib/Unix/${ARCH}/"
 

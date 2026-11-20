@@ -3,13 +3,14 @@
 setlocal
 
 rem ---------------------------------------------------------------------------
-rem Cross-compiles libWebSockets 3.0 for Linux x86_64, Release and Debug, from a
+rem Cross-compiles libWebSockets 3.0 for Linux, Release and Debug, from a
 rem Windows host. Needs LINUX_MULTIARCH_ROOT pointing at the UE Linux toolchain.
 rem
 rem libWebSockets source is not checked in - only the built libraries and
-rem headers are. Pass the path to an extracted source tree as the first argument:
+rem headers are. Pass the path to an extracted source tree as the first argument,
+rem and optionally the architecture, "x64" (the default) or "arm64", as the second:
 rem
-rem   BuildForUnix.bat D:\src\libwebsockets
+rem   BuildForUnix.bat D:\src\libwebsockets arm64
 rem
 rem Build from the Epic source tree, not from an upstream checkout:
 rem
@@ -20,12 +21,10 @@ rem libraries are from a later revision than the Win64 ones: they include the
 rem HTTP result code (11642422) and redirect (14356126) changes, so their
 rem libwebsockets.h differs from the Win64 one. Verify after fetching that
 rem lib\libwebsockets.h matches include\Unix\x86_64-unknown-linux-gnu\libwebsockets.h.
+rem The aarch64 header is the same file.
 rem
 rem UAT_ARGS, if set, is passed to RunUAT before the command (for example
 rem "-NoCompile" when other script projects in the workspace do not build).
-rem
-rem aarch64 is not built here: it stays on OpenSSL 1.1.1t with its existing
-rem libraries until it migrates.
 rem ---------------------------------------------------------------------------
 
 rem Keep in step with TargetUsesOpenSSL3() in OpenSSL.Build.cs. libWebSockets
@@ -33,7 +32,15 @@ rem bakes the OpenSSL it was compiled against into the library: 3.x turned
 rem SSL_get_peer_certificate and EVP_PKEY_id into macros, so a library built
 rem against 1.1.1t will not link against 3.x, and vice versa.
 set OPENSSL_VERSION=3.5.9
-set ARCH=x86_64-unknown-linux-gnu
+set TARGET_ARCH=%~2
+if not defined TARGET_ARCH set TARGET_ARCH=x64
+set ARCH=
+if /i "%TARGET_ARCH%"=="x64" set ARCH=x86_64-unknown-linux-gnu
+if /i "%TARGET_ARCH%"=="arm64" set ARCH=aarch64-unknown-linux-gnueabi
+if not defined ARCH (
+	echo ERROR: unknown architecture "%TARGET_ARCH%" ^(expected x64 or arm64^).
+	exit /b 1
+)
 
 for %%I in ("%~dp0..\..\..\..\..\..") do set ENGINE_ROOT=%%~fI
 set THIRDPARTY_ROOT=%ENGINE_ROOT%\Source\ThirdParty

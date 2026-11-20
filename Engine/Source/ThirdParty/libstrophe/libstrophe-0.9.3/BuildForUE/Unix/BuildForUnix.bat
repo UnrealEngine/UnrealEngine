@@ -28,19 +28,20 @@ REM exports; the source rename that avoids the clash only reaches a platform onc
 REM that platform's libraries are rebuilt. These versions must stay in step with
 REM TargetUsesOpenSSL3() in OpenSSL.Build.cs.
 set OPENSSL_VERSION_X64=3.5.9
-set OPENSSL_VERSION_ARM64=1.1.1t
+set OPENSSL_VERSION_ARM64=3.5.9
+
+set STAGE_DIR=%TEMP%\libstrophe-unix-stage
 
 if /i "%TARGET_ARCH%"=="arm64" goto :Arm64
 
 REM BuildCMakeLib writes into <LibOutputPath>\Unix\<Arch>\<Config>, which for the
-REM default path is where the 1.1.1t libraries live. Build x86_64 into a staging
-REM folder instead and copy the results into the OpenSSL-<version> subfolder that
+REM default path is where the 1.1.1t libraries live. Build into a staging folder
+REM instead and copy the results into the OpenSSL-<version> subfolder that
 REM libstrophe.Build.cs reads through OpenSSL.GetDependentLibrarySubdirectory().
 set TARGET_ARCHITECTURE=x86_64-unknown-linux-gnu
-set STAGE_DIR=%TEMP%\libstrophe-unix-stage
 if exist "%STAGE_DIR%" rmdir /s /q "%STAGE_DIR%"
 set CMAKE_ADDITIONAL_ARGUMENTS="-DBUILD_PIC_LIBRARY:BOOL=ON -DEXPAT_PATH=%UE4_EXPAT_ROOT_DIR%/Lib -DOPENSSL_PATH=%ENGINE_ROOT%/Source/ThirdParty/OpenSSL/%OPENSSL_VERSION_X64%/include/Unix"
-call "%ENGINE_ROOT%/Build/BatchFiles/RunUAT.bat" %UAT_ARGS% BuildCMakeLib -TargetLib=%TARGET_LIB% -TargetLibVersion=%TARGET_LIB_VERSION% -TargetPlatform=%TARGET_PLATFORM% -TargetArchitecture=%TARGET_ARCHITECTURE% -TargetConfigs=%TARGET_CONFIGS% -LibOutputPath=%STAGE_DIR% -CMakeGenerator=%CMAKE_GENERATOR% -CMakeAdditionalArguments=%CMAKE_ADDITIONAL_ARGUMENTS% -MakeTarget=%MAKE_TARGET% -SkipSubmit || exit /b
+call "%ENGINE_ROOT%/Build/BatchFiles/RunUAT.bat" %UAT_ARGS% BuildCMakeLib -TargetLib=%TARGET_LIB% -TargetLibVersion=%TARGET_LIB_VERSION% -TargetPlatform=%TARGET_PLATFORM% -TargetArchitecture=%TARGET_ARCHITECTURE% -TargetConfigs=%TARGET_CONFIGS% -LibOutputPath=%STAGE_DIR% -CMakeGenerator=%CMAKE_GENERATOR% -CMakeAdditionalArguments=%CMAKE_ADDITIONAL_ARGUMENTS% -MakeTarget=%MAKE_TARGET% -SkipCreateChangelist || exit /b
 for %%C in (Debug Release) do (
 	if not exist "%~dp0..\..\Lib\Unix\%TARGET_ARCHITECTURE%\%%C\OpenSSL-%OPENSSL_VERSION_X64%" mkdir "%~dp0..\..\Lib\Unix\%TARGET_ARCHITECTURE%\%%C\OpenSSL-%OPENSSL_VERSION_X64%"
 	attrib -r "%~dp0..\..\Lib\Unix\%TARGET_ARCHITECTURE%\%%C\OpenSSL-%OPENSSL_VERSION_X64%\*" >nul 2>nul
@@ -51,10 +52,16 @@ rmdir /s /q "%STAGE_DIR%"
 :Arm64
 if /i "%TARGET_ARCH%"=="x64" goto Exit
 
-REM aarch64 has only ever had one OpenSSL version and keeps the flat layout.
 set TARGET_ARCHITECTURE=aarch64-unknown-linux-gnueabi
+if exist "%STAGE_DIR%" rmdir /s /q "%STAGE_DIR%"
 set CMAKE_ADDITIONAL_ARGUMENTS="-DBUILD_PIC_LIBRARY:BOOL=ON -DEXPAT_PATH=%UE4_EXPAT_ROOT_DIR%/Lib -DOPENSSL_PATH=%ENGINE_ROOT%/Source/ThirdParty/OpenSSL/%OPENSSL_VERSION_ARM64%/include/Unix"
-call "%ENGINE_ROOT%/Build/BatchFiles/RunUAT.bat" %UAT_ARGS% BuildCMakeLib -TargetLib=%TARGET_LIB% -TargetLibVersion=%TARGET_LIB_VERSION% -TargetPlatform=%TARGET_PLATFORM% -TargetArchitecture=%TARGET_ARCHITECTURE% -TargetConfigs=%TARGET_CONFIGS% -LibOutputPath=%LIB_OUTPUT_PATH% -CMakeGenerator=%CMAKE_GENERATOR% -CMakeAdditionalArguments=%CMAKE_ADDITIONAL_ARGUMENTS% -MakeTarget=%MAKE_TARGET% -SkipSubmit || exit /b
+call "%ENGINE_ROOT%/Build/BatchFiles/RunUAT.bat" %UAT_ARGS% BuildCMakeLib -TargetLib=%TARGET_LIB% -TargetLibVersion=%TARGET_LIB_VERSION% -TargetPlatform=%TARGET_PLATFORM% -TargetArchitecture=%TARGET_ARCHITECTURE% -TargetConfigs=%TARGET_CONFIGS% -LibOutputPath=%STAGE_DIR% -CMakeGenerator=%CMAKE_GENERATOR% -CMakeAdditionalArguments=%CMAKE_ADDITIONAL_ARGUMENTS% -MakeTarget=%MAKE_TARGET% -SkipCreateChangelist || exit /b
+for %%C in (Debug Release) do (
+	if not exist "%~dp0..\..\Lib\Unix\%TARGET_ARCHITECTURE%\%%C\OpenSSL-%OPENSSL_VERSION_ARM64%" mkdir "%~dp0..\..\Lib\Unix\%TARGET_ARCHITECTURE%\%%C\OpenSSL-%OPENSSL_VERSION_ARM64%"
+	attrib -r "%~dp0..\..\Lib\Unix\%TARGET_ARCHITECTURE%\%%C\OpenSSL-%OPENSSL_VERSION_ARM64%\*" >nul 2>nul
+	copy /y "%STAGE_DIR%\Unix\%TARGET_ARCHITECTURE%\%%C\*.a" "%~dp0..\..\Lib\Unix\%TARGET_ARCHITECTURE%\%%C\OpenSSL-%OPENSSL_VERSION_ARM64%\" >nul || exit /b 1
+)
+rmdir /s /q "%STAGE_DIR%"
 
 goto Exit
 
