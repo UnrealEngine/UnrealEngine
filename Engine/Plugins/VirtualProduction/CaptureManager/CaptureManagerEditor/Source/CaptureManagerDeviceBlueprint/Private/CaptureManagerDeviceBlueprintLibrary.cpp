@@ -6,7 +6,6 @@
 
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Async/TaskGraphInterfaces.h"
-#include "Containers/Ticker.h"
 #include "CoreGlobals.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
@@ -513,99 +512,31 @@ struct FDownloadJob
 	/** Set by the worker when the device could not be reached; the call then settles with an Error. */
 	bool bConnectFailed = false;
 
-	/** Guards the handoff between bCancelRequested and DownloadingTakeName. */
-	FCriticalSection CancelMutex;
-	FString DownloadingTakeName;
-	std::atomic<bool> bCancelRequested = false;
-
-	//~ Game thread only.
-	bool bCancelReported = false;
-	FString CanceledTakeName;
-	FTSTicker::FDelegateHandle TickerHandle;
+	/** Worker only. Whether the toast already shows that the download is being canceled. */
+	bool bCancelShown = false;
 };
 
-void SetDownloadingTakeName(FDownloadJob& Job, const FString& InTakeName)
-{
-	FScopeLock Lock(&Job.CancelMutex);
-	Job.DownloadingTakeName = InTakeName;
-}
-
 /**
- * Publishes InTakeName as the active take unless cancellation was already requested. Paired with
- * RequestDownloadCancel under CancelMutex, so either the worker sees the request or the game thread sees the take.
+ * Worker. Whether Cancel(), the toast or the tool's cancellation token asked the download to stop; shows it on the
+ * toast the first time. The session polls this while it connects and downloads, so a request stops the current take.
  */
-bool TryBeginTakeDownload(FDownloadJob& Job, const FString& InTakeName)
+bool ShouldCancelDownload(FDownloadJob& Job)
 {
-	FScopeLock Lock(&Job.CancelMutex);
-	if (Job.bCancelRequested)
+	if (!Job.Result->ShouldCancel())
 	{
 		return false;
 	}
-	Job.DownloadingTakeName = InTakeName;
-	return true;
-}
 
-/**
- * Game thread. Shows the request on the toast once and cancels the active take on the session. A take whose
- * download is not registered with the session yet is retried on the next call. Once registered, the session
- * latches the request until its export has started, so a take is handed to CancelDownload at most once.
- */
-void ServiceDownloadCancel(FDownloadJob& Job)
-{
-	check(IsInGameThread());
-
-	if (!Job.bCancelRequested)
+	if (!Job.bCancelShown)
 	{
-		return;
-	}
-
-	if (!Job.bCancelReported)
-	{
-		Job.bCancelReported = true;
+		Job.bCancelShown = true;
 		if (Job.Toast)
 		{
 			Job.Toast->SetTitle(FText::Format(LOCTEXT("DownloadCanceling", "Canceling: {0}"), Job.ToastTitle));
 		}
 	}
 
-	if (!Job.Session)
-	{
-		return;
-	}
-
-	FString TakeName;
-	{
-		FScopeLock Lock(&Job.CancelMutex);
-		TakeName = Job.DownloadingTakeName;
-	}
-
-	if (TakeName.IsEmpty() || TakeName == Job.CanceledTakeName)
-	{
-		return;
-	}
-
-	FText CancelMessage;
-	if (Job.Session->CancelDownload(TakeName, CancelMessage))
-	{
-		Job.CanceledTakeName = TakeName;
-	}
-	else
-	{
-		UE_LOGF(LogCaptureManagerDeviceBPLibrary, Verbose, "Cancel of take '%ls' not applied yet: %ls", *TakeName, *CancelMessage.ToString());
-	}
-}
-
-/** Game thread. Latches the request from Cancel(), the toast or the tool's cancellation token. */
-void RequestDownloadCancel(FDownloadJob& Job)
-{
-	check(IsInGameThread());
-
-	{
-		FScopeLock Lock(&Job.CancelMutex);
-		Job.bCancelRequested = true;
-	}
-
-	ServiceDownloadCancel(Job);
+	return true;
 }
 
 void RunDownloadOnWorker(FDownloadJob& Job)
@@ -647,10 +578,11 @@ void RunDownloadOnWorker(FDownloadJob& Job)
 	}
 
 	UCaptureManagerDeviceSession* Session = Job.Session.Get();
+	const UCaptureManagerDeviceSession::FShouldCancel ShouldCancel = [&Job]() { return ShouldCancelDownload(Job); };
 
 	ECaptureManagerDeviceError ConnectError = ECaptureManagerDeviceError::NoError;
 	FText ConnectMessage;
-	const bool bConnected = Session->Connect(Job.Request.Endpoint.IpAddress, Job.Request.Endpoint.Port, Job.Request.ConnectionTimeoutSeconds, ConnectError, ConnectMessage);
+	const bool bConnected = Session->Connect(Job.Request.Endpoint.IpAddress, Job.Request.Endpoint.Port, Job.Request.ConnectionTimeoutSeconds, ConnectError, ConnectMessage, ShouldCancel);
 
 	ON_SCOPE_EXIT
 	{
@@ -661,9 +593,9 @@ void RunDownloadOnWorker(FDownloadJob& Job)
 	{
 		Job.bConnectFailed = true;
 
-		// Connect cannot be interrupted, so a cancel requested while it ran is reported here rather than as a
-		// connection failure the caller would be told to retry.
-		if (Job.bCancelRequested || Job.Result->ShouldCancel())
+		// Also when the connect failed for another reason just as cancellation was requested, so the caller is not
+		// told to retry.
+		if (ConnectError == ECaptureManagerDeviceError::Canceled || ShouldCancelDownload(Job))
 		{
 			Batch.ErrorCode = ECaptureManagerDeviceToolError::Canceled;
 			Batch.ErrorMessage = TEXT("The download was canceled before the device was reached. Do not retry unless the user asks.");
@@ -711,7 +643,7 @@ void RunDownloadOnWorker(FDownloadJob& Job)
 		FCaptureManagerTakeDownloadResult& Take = Takes[ToDownload[Ordinal]];
 		const FString Destination = FPaths::Combine(Job.Root, Take.TakeName);
 
-		if (Job.bCancelRequested)
+		if (ShouldCancelDownload(Job))
 		{
 			Batch.ErrorCode = ECaptureManagerDeviceToolError::Canceled;
 			Batch.ErrorMessage = TEXT("The download was canceled. Do not retry unless the user asks.");
@@ -765,15 +697,7 @@ void RunDownloadOnWorker(FDownloadJob& Job)
 		FString StagedTakeDirectory;
 		ECaptureManagerDeviceError DownloadError = ECaptureManagerDeviceError::NoError;
 		FText DownloadMessage;
-		if (!TryBeginTakeDownload(Job, Take.TakeName))
-		{
-			Batch.ErrorCode = ECaptureManagerDeviceToolError::Canceled;
-			Batch.ErrorMessage = TEXT("The download was canceled. Do not retry unless the user asks.");
-			MarkRemainingAborted(Takes, ToDownload, Ordinal, Batch.ErrorCode);
-			break;
-		}
-		const bool bDownloaded = Session->DownloadTake(Take.TakeName, StagingRoot, StagedTakeDirectory, DownloadError, DownloadMessage, MoveTemp(OnProgress));
-		SetDownloadingTakeName(Job, FString());
+		const bool bDownloaded = Session->DownloadTake(Take.TakeName, StagingRoot, StagedTakeDirectory, DownloadError, DownloadMessage, MoveTemp(OnProgress), ShouldCancel);
 
 		if (!bDownloaded)
 		{
@@ -789,7 +713,7 @@ void RunDownloadOnWorker(FDownloadJob& Job)
 			if (DownloadError == ECaptureManagerDeviceError::Canceled)
 			{
 				Batch.ErrorCode = ECaptureManagerDeviceToolError::Canceled;
-				Batch.ErrorMessage = Job.bCancelRequested
+				Batch.ErrorMessage = ShouldCancelDownload(Job)
 					? FString::Printf(TEXT("The download of '%s' was canceled. Do not retry unless the user asks."), *Take.TakeName)
 					: FString::Printf(TEXT("The device canceled the download of '%s' (%s). Do not retry unless the user asks."), *Take.TakeName, *DownloadMessage.ToString());
 				MarkRemainingAborted(Takes, ToDownload, Ordinal, Batch.ErrorCode);
@@ -947,9 +871,10 @@ TValueOrError<FCaptureManagerListDeviceTakesResult, FString> RunListTakesOnWorke
 
 	ECaptureManagerDeviceError ConnectError = ECaptureManagerDeviceError::NoError;
 	FText ConnectMessage;
-	if (!Session->Connect(Endpoint.IpAddress, Endpoint.Port, ListTakesConnectTimeoutSeconds, ConnectError, ConnectMessage))
+	if (!Session->Connect(Endpoint.IpAddress, Endpoint.Port, ListTakesConnectTimeoutSeconds, ConnectError, ConnectMessage,
+		[&InResult]() { return InResult.ShouldCancel(); }))
 	{
-		if (InResult.ShouldCancel())
+		if (ConnectError == ECaptureManagerDeviceError::Canceled || InResult.ShouldCancel())
 		{
 			return MakeError(CanceledMessage);
 		}
@@ -1193,16 +1118,6 @@ UCaptureManagerDeviceDownloadAsyncResult* UCaptureManagerDeviceBlueprintLibrary:
 
 	Job->Session.Reset(NewObject<UCaptureManagerDeviceSession>());
 	Job->Result = Result;
-
-	// Forwards Cancel() to the session at once. The ticker below cannot be relied on for that: the exit resets it
-	// before canceling this call, and then waits for the take being downloaded.
-	Result->SetCancelHandler([WeakJob = TWeakPtr<FDownloadJob>(Job)]()
-	{
-		if (TSharedPtr<FDownloadJob> PinnedJob = WeakJob.Pin())
-		{
-			RequestDownloadCancel(*PinnedJob);
-		}
-	});
 	Result->Start();
 
 	Job->ToastTitle = FText::Format(LOCTEXT("DownloadTitle", "Downloading takes from {0}"), FText::FromString(Request.Endpoint.IpAddress));
@@ -1211,30 +1126,6 @@ UCaptureManagerDeviceDownloadAsyncResult* UCaptureManagerDeviceBlueprintLibrary:
 	FormatConfig.ProgressRatioFormat = LOCTEXT("DownloadProgress", "Progress {0}%");
 	FormatConfig.ProgressFormat = LOCTEXT("DownloadProgressNoTotal", "Progress {0}%");
 	Job->Toast = Result->OpenProgressToast(Job->ToastTitle, FormatConfig);
-
-	// Forwards the tool's cancellation token to the session, and retries canceling a take that was not yet registered
-	// with the session. Holds the job weakly; the completion continuation removes it.
-	Job->TickerHandle = FTSTicker::GetCoreTicker().AddTicker(
-		FTickerDelegate::CreateLambda([WeakJob = TWeakPtr<FDownloadJob>(Job)](float)
-		{
-			TSharedPtr<FDownloadJob> PinnedJob = WeakJob.Pin();
-			if (!PinnedJob)
-			{
-				return false;
-			}
-
-			if (!PinnedJob->bCancelRequested && PinnedJob->Result->ShouldCancel())
-			{
-				RequestDownloadCancel(*PinnedJob);
-			}
-			else
-			{
-				ServiceDownloadCancel(*PinnedJob);
-			}
-
-			return true;
-		})
-	);
 
 	UE::Tasks::FTask Task = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Job]()
 	{
@@ -1250,12 +1141,6 @@ UCaptureManagerDeviceDownloadAsyncResult* UCaptureManagerDeviceBlueprintLibrary:
 		if (IsExitUnderway())
 		{
 			return;
-		}
-
-		if (Job->TickerHandle.IsValid())
-		{
-			FTSTicker::GetCoreTicker().RemoveTicker(Job->TickerHandle);
-			Job->TickerHandle.Reset();
 		}
 
 		const FCaptureManagerBatchDownloadTakesResult& Outcome = Job->Batch;

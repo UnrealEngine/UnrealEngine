@@ -27,6 +27,9 @@ static TAutoConsoleVariable<float> CVarDownloadTimeoutSeconds(
 	1800.0f,
 	TEXT("Maximum seconds to wait for a single take download before giving up."));
 
+/** How often a wait checks its FShouldCancel. */
+static constexpr double SessionCancelPollSeconds = 0.1;
+
 #define LOCTEXT_NAMESPACE "CaptureManagerDeviceBlueprint"
 
 namespace UE::CaptureManager
@@ -155,7 +158,7 @@ UCaptureManagerDeviceSession::~UCaptureManagerDeviceSession()
 	Disconnect();
 }
 
-bool UCaptureManagerDeviceSession::Connect(const FString& IpAddress, int32 Port, int32 TimeoutSeconds, ECaptureManagerDeviceError& OutErrorCode, FText& OutErrorMessage)
+bool UCaptureManagerDeviceSession::Connect(const FString& IpAddress, int32 Port, int32 TimeoutSeconds, ECaptureManagerDeviceError& OutErrorCode, FText& OutErrorMessage, FShouldCancel InShouldCancel)
 {
 	using namespace UE::CaptureManager;
 
@@ -211,9 +214,40 @@ bool UCaptureManagerDeviceSession::Connect(const FString& IpAddress, int32 Port,
 
 	NewImpl->Device->InitiateConnect();
 
-	const bool bConnected = (*ConnectedEvent)->Wait(FTimespan::FromSeconds(TimeoutSeconds));
+	bool bConnected = false;
+	bool bCanceled = false;
+	if (InShouldCancel)
+	{
+		const double Deadline = FPlatformTime::Seconds() + TimeoutSeconds;
+		for (double Remaining = TimeoutSeconds; Remaining > 0.0; Remaining = Deadline - FPlatformTime::Seconds())
+		{
+			if ((*ConnectedEvent)->Wait(FTimespan::FromSeconds(FMath::Min(Remaining, SessionCancelPollSeconds))))
+			{
+				bConnected = true;
+				break;
+			}
+
+			if (InShouldCancel())
+			{
+				bCanceled = true;
+				break;
+			}
+		}
+	}
+	else
+	{
+		bConnected = (*ConnectedEvent)->Wait(FTimespan::FromSeconds(TimeoutSeconds));
+	}
 
 	NewImpl->Device->UnsubscribeAll();
+
+	if (bCanceled)
+	{
+		OutErrorCode = ECaptureManagerDeviceError::Canceled;
+		OutErrorMessage = LOCTEXT("ConnectCanceledByCaller", "Connect was canceled before the device answered");
+		NewImpl->Device->Stop();
+		return false;
+	}
 
 	if (!bConnected)
 	{
@@ -309,7 +343,7 @@ bool UCaptureManagerDeviceSession::FetchTakes(TArray<FCaptureManagerDeviceTakeIn
 	return true;
 }
 
-bool UCaptureManagerDeviceSession::DownloadTake(const FString& TakeName, const FString& DownloadRootDirectory, FString& OutTakeDirectory, ECaptureManagerDeviceError& OutErrorCode, FText& OutErrorMessage, FOnDownloadProgress OnProgress)
+bool UCaptureManagerDeviceSession::DownloadTake(const FString& TakeName, const FString& DownloadRootDirectory, FString& OutTakeDirectory, ECaptureManagerDeviceError& OutErrorCode, FText& OutErrorMessage, FOnDownloadProgress OnProgress, FShouldCancel InShouldCancel)
 {
 	using namespace UE::CaptureManager;
 
@@ -439,7 +473,7 @@ bool UCaptureManagerDeviceSession::DownloadTake(const FString& TakeName, const F
 		)
 	);
 
-	if (Op->Downloads.IsCancelRequested(TakeName))
+	if (Op->Downloads.IsCancelRequested(TakeName) || (InShouldCancel && InShouldCancel()))
 	{
 		Op->Device->RemoveTakeMetadata(TakeId);
 		OutErrorCode = ECaptureManagerDeviceError::Canceled;
@@ -457,10 +491,19 @@ bool UCaptureManagerDeviceSession::DownloadTake(const FString& TakeName, const F
 
 	bool bDisconnected = false;
 	bool bTimedOut = false;
+	bool bCancelApplied = false;
 	const double TimeoutSeconds = CVarDownloadTimeoutSeconds.GetValueOnAnyThread();
 	const double StartTime = FPlatformTime::Seconds();
-	while (!(*ExportCompleteEvent)->Wait(FTimespan::FromSeconds(1.0)))
+	const FTimespan WaitStep = FTimespan::FromSeconds(InShouldCancel ? SessionCancelPollSeconds : 1.0);
+	while (!(*ExportCompleteEvent)->Wait(WaitStep))
 	{
+		// The export then finishes as aborted, which reports Canceled below.
+		if (!bCancelApplied && InShouldCancel && InShouldCancel())
+		{
+			bCancelApplied = true;
+			Op->Device->CancelExport(TakeId);
+		}
+
 		if (!Op->Device->IsConnected())
 		{
 			bDisconnected = true;

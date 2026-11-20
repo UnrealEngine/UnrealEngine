@@ -17,19 +17,6 @@
 void UCaptureCancellableAsyncResult::Cancel()
 {
 	bCancelRequested = true;
-
-	if (IsInGameThread() && CancelHandler)
-	{
-		// A copy, in case the handler settles this result and so resets it.
-		TFunction<void()> Handler = CancelHandler;
-		Handler();
-	}
-}
-
-void UCaptureCancellableAsyncResult::SetCancelHandler(TFunction<void()> InHandler)
-{
-	check(IsInGameThread());
-	CancelHandler = MoveTemp(InHandler);
 }
 
 float UCaptureCancellableAsyncResult::GetProgress() const
@@ -101,9 +88,6 @@ void UCaptureCancellableAsyncResult::Finish()
 		});
 		return;
 	}
-
-	// The handler may capture the operation's state, which is no longer needed.
-	CancelHandler.Reset();
 
 	if (bRooted)
 	{

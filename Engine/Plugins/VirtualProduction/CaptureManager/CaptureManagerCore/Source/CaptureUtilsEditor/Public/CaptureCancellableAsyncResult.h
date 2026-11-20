@@ -4,7 +4,6 @@
 
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "CaptureProgressNotifier.h"
-#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 
 #include <atomic>
@@ -120,13 +119,6 @@ public:
 	CAPTUREUTILSEDITOR_API void Finish();
 
 	/**
-	 * Sets a function Cancel() also calls, on the game thread, for an operation that must forward the request itself
-	 * rather than wait to poll it. Also called when the exit cancels the call, when nothing ticks anymore. May be
-	 * called more than once. Set it before Start(), which cancels at once when the exit has begun. Game thread.
-	 */
-	CAPTUREUTILSEDITOR_API void SetCancelHandler(TFunction<void()> InHandler);
-
-	/**
 	 * Opens the non-modal progress toast for this call, with a Cancel button wired to Cancel(). Returns null for
 	 * commandlets and unattended runs, where nobody is watching. Game thread.
 	 */
@@ -141,9 +133,6 @@ private:
 
 	/** Written by Start() before the worker is launched, then only read. */
 	TSharedPtr<FCaptureAsyncCallTracker> Tracker;
-
-	/** Game thread only. */
-	TFunction<void()> CancelHandler;
 
 	TSharedRef<FCaptureAsyncProgress> Progress = MakeShared<FCaptureAsyncProgress>();
 };

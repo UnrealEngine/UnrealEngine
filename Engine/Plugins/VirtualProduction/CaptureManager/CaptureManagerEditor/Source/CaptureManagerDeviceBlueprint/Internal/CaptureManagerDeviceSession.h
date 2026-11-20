@@ -73,13 +73,19 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Device")
 	FString Name;
 
-	UE_API bool Connect(const FString& IpAddress, int32 Port, int32 TimeoutSeconds, ECaptureManagerDeviceError& OutErrorCode, FText& OutErrorMessage);
+	/**
+	 * Polled on the calling thread while Connect or DownloadTake waits; returning true stops the call with Canceled.
+	 * Leave it unset when nothing but CancelDownload or Disconnect needs to stop the call.
+	 */
+	using FShouldCancel = TFunction<bool()>;
+
+	UE_API bool Connect(const FString& IpAddress, int32 Port, int32 TimeoutSeconds, ECaptureManagerDeviceError& OutErrorCode, FText& OutErrorMessage, FShouldCancel InShouldCancel = nullptr);
 	UE_API void Disconnect();
 
 	UE_API bool FetchTakes(TArray<FCaptureManagerDeviceTakeInfo>& OutTakes, ECaptureManagerDeviceError& OutErrorCode, FText& OutErrorMessage);
 
 	using FOnDownloadProgress = TFunction<void(float Progress)>;
-	UE_API bool DownloadTake(const FString& TakeName, const FString& DownloadRootDirectory, FString& OutTakeDirectory, ECaptureManagerDeviceError& OutErrorCode, FText& OutErrorMessage, FOnDownloadProgress OnProgress = nullptr);
+	UE_API bool DownloadTake(const FString& TakeName, const FString& DownloadRootDirectory, FString& OutTakeDirectory, ECaptureManagerDeviceError& OutErrorCode, FText& OutErrorMessage, FOnDownloadProgress OnProgress = nullptr, FShouldCancel InShouldCancel = nullptr);
 
 	UE_API bool CancelDownload(const FString& TakeName, FText& OutErrorMessage);
 

@@ -1,11 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CaptureManagerDeviceBlueprintLibrary.h"
+#include "CaptureManagerDeviceSession.h"
 
+#include "Async/TaskGraphInterfaces.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Tasks/Task.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include <atomic>
 
@@ -31,6 +38,27 @@ static bool TestRejected(FAutomationTestBase& InTest, const TCHAR* InWhat, UAsyn
 		InResult->Error.StartsWith(TEXT("[InvalidArgument] ")));
 	InTest.TestFalse(FString::Printf(TEXT("%s: not rooted"), InWhat), InResult->IsRooted());
 	return bComplete && bLabeled;
+}
+
+/** A local port nothing listens on, so a connect only ends when it is canceled or times out. */
+static FCaptureManagerDeviceEndpoint MakeUnreachableEndpoint()
+{
+	FCaptureManagerDeviceEndpoint Endpoint;
+	Endpoint.IpAddress = TEXT("127.0.0.1");
+	Endpoint.Port = 1;
+	return Endpoint;
+}
+
+/** Runs game-thread tasks, where the result settles, until it completes or InTimeoutSeconds pass. */
+static bool PumpGameThreadUntilComplete(const UAsyncFunctionResult& InResult, double InTimeoutSeconds)
+{
+	const double Deadline = FPlatformTime::Seconds() + InTimeoutSeconds;
+	while (!InResult.bIsComplete && FPlatformTime::Seconds() < Deadline)
+	{
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+		FPlatformProcess::Sleep(0.01f);
+	}
+	return InResult.bIsComplete;
 }
 
 }
@@ -115,14 +143,12 @@ bool FCaptureManagerDeviceResultCancelAndProgressTest::RunTest(const FString& Pa
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerDeviceResultEndWorkAndCancelHandlerTest,
-	"CaptureManager.Scripting.Device.Operations.ResultEndWorkAndCancelHandler", DeviceOperationsTestFlags)
-bool FCaptureManagerDeviceResultEndWorkAndCancelHandlerTest::RunTest(const FString& Parameters)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerDeviceResultEndWorkTest,
+	"CaptureManager.Scripting.Device.Operations.ResultEndWork", DeviceOperationsTestFlags)
+bool FCaptureManagerDeviceResultEndWorkTest::RunTest(const FString& Parameters)
 {
 	UCaptureManagerDeviceDownloadAsyncResult* Result = NewObject<UCaptureManagerDeviceDownloadAsyncResult>();
 
-	int32 HandlerCalls = 0;
-	Result->SetCancelHandler([&HandlerCalls]() { ++HandlerCalls; });
 	Result->Start();
 	TestTrue(TEXT("Tracked for exit once started"), Result->IsTrackedForExit());
 
@@ -144,16 +170,100 @@ bool FCaptureManagerDeviceResultEndWorkAndCancelHandlerTest::RunTest(const FStri
 	TestFalse(TEXT("No longer tracked for exit after EndWork"), Result->IsTrackedForExit());
 	TestTrue(TEXT("Still rooted after EndWork, until Finish"), Result->IsRooted());
 
-	Result->Cancel();
-	Result->Cancel();
-	TestEqual(TEXT("Cancel() calls the handler each time"), HandlerCalls, 2);
-	TestTrue(TEXT("Cancel() is observed"), Result->ShouldCancel());
-
 	Result->Finish();
 	TestFalse(TEXT("Unrooted by Finish after EndWork"), Result->IsRooted());
+	return true;
+}
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerDeviceSessionConnectCancelTest,
+	"CaptureManager.Scripting.Device.Session.ConnectStopsWhenCanceled", DeviceOperationsTestFlags)
+bool FCaptureManagerDeviceSessionConnectCancelTest::RunTest(const FString& Parameters)
+{
+	const FCaptureManagerDeviceEndpoint Endpoint = MakeUnreachableEndpoint();
+	UCaptureManagerDeviceSession* Session = NewObject<UCaptureManagerDeviceSession>();
+
+	{
+		ECaptureManagerDeviceError Error = ECaptureManagerDeviceError::NoError;
+		FText Message;
+		const double Start = FPlatformTime::Seconds();
+		const bool bConnected = Session->Connect(Endpoint.IpAddress, Endpoint.Port, 30, Error, Message,
+			[Start]() { return FPlatformTime::Seconds() - Start > 0.2; });
+		const double Elapsed = FPlatformTime::Seconds() - Start;
+
+		TestFalse(TEXT("Not connected"), bConnected);
+		TestEqual(TEXT("Stopped as canceled"), Error, ECaptureManagerDeviceError::Canceled);
+		TestTrue(FString::Printf(TEXT("Stopped soon after the cancel, not at the 30 s timeout (took %.1f s)"), Elapsed), Elapsed < 5.0);
+	}
+
+	{
+		ECaptureManagerDeviceError Error = ECaptureManagerDeviceError::NoError;
+		FText Message;
+		const bool bConnected = Session->Connect(Endpoint.IpAddress, Endpoint.Port, 1, Error, Message);
+
+		TestFalse(TEXT("Without a cancel callback: not connected"), bConnected);
+		TestEqual(TEXT("Without a cancel callback: times out as before"), Error, ECaptureManagerDeviceError::ConnectionTimeout);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerDeviceDownloadCancelWhileConnectingTest,
+	"CaptureManager.Scripting.Device.Operations.DownloadCanceledWhileConnecting", DeviceOperationsTestFlags)
+bool FCaptureManagerDeviceDownloadCancelWhileConnectingTest::RunTest(const FString& Parameters)
+{
+	FCaptureManagerBatchDownloadRequest Request = MakeValidRequest();
+	Request.Endpoint = MakeUnreachableEndpoint();
+	Request.ConnectionTimeoutSeconds = 30;
+	Request.DownloadRootDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()
+		/ FString::Printf(TEXT("CaptureManagerDownloadCancelTest_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+
+	// Owned by this test only. The worker creates it just before it connects.
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().DeleteDirectory(*Request.DownloadRootDirectory, false, true);
+	};
+
+	const TStrongObjectPtr<UCaptureManagerDeviceDownloadAsyncResult> Result(UCaptureManagerDeviceBlueprintLibrary::DownloadDeviceTakes(Request));
+
+	const double ConnectDeadline = FPlatformTime::Seconds() + 10.0;
+	while (!IFileManager::Get().DirectoryExists(*Request.DownloadRootDirectory) && FPlatformTime::Seconds() < ConnectDeadline)
+	{
+		FPlatformProcess::Sleep(0.01f);
+	}
+	TestTrue(TEXT("The worker reached the connect"), IFileManager::Get().DirectoryExists(*Request.DownloadRootDirectory));
+	FPlatformProcess::Sleep(0.3f);
+
+	// Cancel() alone must stop the connect in progress: nothing ticks to forward the request.
+	const double CancelTime = FPlatformTime::Seconds();
 	Result->Cancel();
-	TestEqual(TEXT("Finish() drops the handler"), HandlerCalls, 2);
+
+	const bool bComplete = PumpGameThreadUntilComplete(*Result, 10.0);
+	const double Elapsed = FPlatformTime::Seconds() - CancelTime;
+
+	TestTrue(TEXT("Settled"), bComplete);
+	TestTrue(FString::Printf(TEXT("Settled soon after the cancel, not at the 30 s connect timeout (took %.1f s)"), Elapsed), Elapsed < 5.0);
+	TestTrue(FString::Printf(TEXT("[Canceled] error, got '%s'"), *Result->Error), Result->Error.StartsWith(TEXT("[Canceled] ")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerDeviceListTakesCancelWhileConnectingTest,
+	"CaptureManager.Scripting.Device.Operations.ListDeviceTakesCanceledWhileConnecting", DeviceOperationsTestFlags)
+bool FCaptureManagerDeviceListTakesCancelWhileConnectingTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UCaptureManagerDeviceListTakesAsyncResult> Result(UCaptureManagerDeviceBlueprintLibrary::ListDeviceTakes(MakeUnreachableEndpoint()));
+
+	// Long enough for the worker to be waiting in the 30 s connect.
+	FPlatformProcess::Sleep(0.5f);
+
+	const double CancelTime = FPlatformTime::Seconds();
+	Result->Cancel();
+
+	const bool bComplete = PumpGameThreadUntilComplete(*Result, 10.0);
+	const double Elapsed = FPlatformTime::Seconds() - CancelTime;
+
+	TestTrue(TEXT("Settled"), bComplete);
+	TestTrue(FString::Printf(TEXT("Settled soon after the cancel, not at the 30 s connect timeout (took %.1f s)"), Elapsed), Elapsed < 5.0);
+	TestTrue(FString::Printf(TEXT("[Canceled] error, got '%s'"), *Result->Error), Result->Error.StartsWith(TEXT("[Canceled] ")));
 	return true;
 }
 
