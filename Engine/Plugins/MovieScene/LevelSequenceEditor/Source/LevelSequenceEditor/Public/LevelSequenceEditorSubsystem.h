@@ -590,6 +590,18 @@ public:
 	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
 	UE_API void ApplyCurveEditorFilter(TSubclassOf<UCurveEditorFilterBase> FilterClass, const TMap<FName, FString>& FilterSettings);
 
+	/** Whether the active Sequencer limits viewport selection to the objects it binds, as its Limit Viewport Selection
+	 * toggle shows. Raises when no level sequence is open in Sequencer, the sequence is hidden from scripting, or the host
+	 * does not support limiting selection. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	UE_API bool IsViewportSelectionLimited() const;
+
+	/** Limit viewport selection to the objects the active Sequencer binds, or lift the limit, like its Limit Viewport
+	 * Selection toggle. Raises when no level sequence is open in Sequencer, the sequence is hidden from scripting, or the
+	 * host does not support limiting selection. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void SetViewportSelectionLimited(const bool bLimited);
+
 	/** Called when the global time changes in the active sequencer */
 	UPROPERTY(BlueprintAssignable, Category = "Level Sequence Editor")
 	FOnLevelSequenceGlobalTimeChanged OnGlobalTimeChanged;
