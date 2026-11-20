@@ -104,7 +104,14 @@ bool GetPathTracingIsIndirectVolume() { return false; }
 
 #include "NeuralPostProcessCommon.usf"
 
-#define EYE_ADAPTATION_LOOSE_PARAMETERS 1
+#if VERTEXSHADER && COMPILER_GLSL_ES3_1
+	// GLES has no SSBO in the vertex stage, so the vertex stage
+	// material code (VertexInterpolators, CustomizedUVs) cannot read the EyeAdaptationBuffer StructuredBuffer.
+	// Read last frame's exposure instead, like the mobile base pass does.
+	#define EYE_ADAPTATION_PREV_FRAME_EXPOSURE 1
+#else
+	#define EYE_ADAPTATION_LOOSE_PARAMETERS 1
+#endif
 
 #include "/Engine/Generated/Material.ush"
 
@@ -143,6 +150,8 @@ void SetUV(inout FPostProcessMaterialVSToPS Interpolants, int UVIndex, float2 In
 
 FMaterialVertexParameters GetPostProcessMaterialVSParameters(float2 UV)
 {
+	ResolvedView = ResolveView();
+
 	// Most params irrelevant so not a lot to fill out here
 	FMaterialVertexParameters Result = MakeInitializedMaterialVertexParameters();
 	Result.VertexColor = 1.f.xxxx;
@@ -159,7 +168,6 @@ FMaterialVertexParameters GetPostProcessMaterialVSParameters(float2 UV)
 #if ENABLE_NEW_HLSL_GENERATOR
 	// Custom vertex interpolators are written to Parameters by the vertex stage evaluation, and may read ResolvedView
 	// and the LWC view data (camera and view origins), like in the vertex factories.
-	ResolvedView = ResolveView();
 	Result.LWCData = MakeMaterialLWCData(Result);
 	EvaluateVertexMaterialAttributes(Result);
 #endif
