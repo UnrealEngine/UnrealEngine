@@ -491,7 +491,7 @@ struct FDesiredFoliageInstance
 	FQuat Rotation;
 	float TraceRadius;
 	float Age;
-	const struct FBodyInstance* ProceduralVolumeBodyInstance;
+	const struct FBodyInstance* ProceduralVolumeBodyInstance = nullptr;
 	EFoliagePlacementMode::Type PlacementMode;
 };
 

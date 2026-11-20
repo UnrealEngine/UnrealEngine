@@ -543,8 +543,16 @@ public:
 	/** Adjusts the unpainting (erasing) density of the foliage brush, using the given multiplier to adjust speed */
 	void AdjustUnpaintDensity(float Multiplier);
 
-	/** Add desired instances. Uses foliage settings to determine location/scale/rotation and whether instances should be ignored */
+	/**
+	 * Add desired instances. Uses foliage settings to determine location/scale/rotation and whether instances should be ignored.
+	 * With InRebuildFoliageTree false, the caller owns refreshing the affected foliage: no brush stroke rebuilds it later.
+	 */
 	static void AddInstances(UWorld* InWorld, const TArray<FDesiredFoliageInstance>& DesiredInstances, const FFoliagePaintingGeometryFilter& OverrideGeometryFilter, bool InRebuildFoliageTree = true);
+
+#if WITH_DEV_AUTOMATION_TESTS
+	/** Number of foliage actors the current brush stroke has touched, which get their tree rebuilt when the stroke ends */
+	static int32 GetNumBrushAffectedIFAsForTesting();
+#endif
 
 	/** Called as PIE ends */
 	void OnEndPIE(const bool bIsSimulating);
