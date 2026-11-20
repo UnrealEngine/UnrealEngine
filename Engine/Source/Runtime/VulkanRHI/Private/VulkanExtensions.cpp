@@ -966,12 +966,29 @@ public:
 		ExtensionFlags.HasEXTDescriptorIndexing = bRequirementsPassed;
 	}
 
+	virtual void PrePhysicalDeviceProperties(VkPhysicalDeviceProperties2KHR& PhysicalDeviceProperties2) override final
+	{
+		ZeroVulkanStruct(DescriptorIndexingProperties, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES);
+		AddToPNext(PhysicalDeviceProperties2, DescriptorIndexingProperties);
+	}
+
 	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
 	{
-		if (bRequirementsPassed)
+		if (!bRequirementsPassed)
 		{
-			AddToPNext(DeviceCreateInfo, DescriptorIndexingFeatures);
+			return;
 		}
+
+		const bool bIsUpdateAfterBindAllowed = !Device->GetPhysicalDeviceFeatures().GetCore10().robustBufferAccess || DescriptorIndexingProperties.robustBufferAccessUpdateAfterBind;
+		if (!bIsUpdateAfterBindAllowed)
+		{
+			DescriptorIndexingFeatures.descriptorBindingUniformBufferUpdateAfterBind = VK_FALSE;
+			DescriptorIndexingFeatures.descriptorBindingStorageBufferUpdateAfterBind = VK_FALSE;
+			DescriptorIndexingFeatures.descriptorBindingUniformTexelBufferUpdateAfterBind = VK_FALSE;
+			DescriptorIndexingFeatures.descriptorBindingStorageTexelBufferUpdateAfterBind = VK_FALSE;
+		}
+
+		AddToPNext(DeviceCreateInfo, DescriptorIndexingFeatures);
 	}
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
@@ -986,6 +1003,7 @@ public:
 
 private:
 	VkPhysicalDeviceDescriptorIndexingFeaturesEXT DescriptorIndexingFeatures;
+	VkPhysicalDeviceDescriptorIndexingPropertiesEXT DescriptorIndexingProperties;
 };
 
 
