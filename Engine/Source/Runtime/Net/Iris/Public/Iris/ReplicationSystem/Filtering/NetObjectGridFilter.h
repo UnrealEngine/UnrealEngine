@@ -216,9 +216,23 @@ private:
 		}
 	};
 
+	struct FCellObject
+	{
+		UE::Net::FInternalNetRefIndex ObjectIndex = UE::Net::InvalidInternalNetRefIndex;
+		// Index of the object's FPerObjectInfo, stored here so that filtering doesn't need a lookup through the object index.
+		uint32 InfoIndex = 0U;
+	};
+
+	struct FCellObjectKeyFuncs : BaseKeyFuncs<FCellObject, UE::Net::FInternalNetRefIndex>
+	{
+		static UE::Net::FInternalNetRefIndex GetSetKey(const FCellObject& Element) { return Element.ObjectIndex; }
+		static bool Matches(UE::Net::FInternalNetRefIndex A, UE::Net::FInternalNetRefIndex B) { return A == B; }
+		static uint32 GetKeyHash(UE::Net::FInternalNetRefIndex Key) { return ::GetTypeHash(Key); }
+	};
+
 	struct FCellObjects
 	{
-		TSet<UE::Net::FInternalNetRefIndex> ObjectIndices;
+		TSet<FCellObject, FCellObjectKeyFuncs> Objects;
 	};
 
 	struct FCellAndTimestamp
@@ -238,8 +252,18 @@ private:
 		// We don't expect a lot of view positions from a single connection
 		TArray<FCellAndTimestamp, TInlineAllocator<32>> RecentCells;
 		
-		// Objects that have been recently visible to the connection and the frame countdown.
-		TMap<UE::Net::FInternalNetRefIndex, uint16> RecentObjectFrameCount;
+		// Objects that have been recently visible to the connection. Unordered.
+		TArray<UE::Net::FInternalNetRefIndex> RecentObjects;
+
+		// Set for the objects in RecentObjects.
+		UE::Net::FNetBitArray RecentObjectsSet;
+
+		// Frame countdown by object index. Only valid for the objects in RecentObjects.
+		TArray<uint16> RecentObjectFrameCount;
+
+		void SetNumObjects(uint32 MaxInternalIndex);
+		void SetRecentObjectFrameCount(UE::Net::FInternalNetRefIndex ObjectIndex, uint16 FrameCount);
+		uint16 GetRecentObjectFrameCount(UE::Net::FInternalNetRefIndex ObjectIndex) const;
 	};
 
 	/** Aggregator for stats */

@@ -43,6 +43,15 @@ void UNetObjectGridFilter::OnDeinit()
 void UNetObjectGridFilter::OnMaxInternalNetRefIndexIncreased(uint32 NewMaxInternalIndex)
 {
 	AssignedObjectInfoIndices.SetNumBits(NewMaxInternalIndex);
+
+	for (FPerConnectionInfo& ConnectionInfo : PerConnectionInfos)
+	{
+		// Only connections that were filtered have storage.
+		if (ConnectionInfo.RecentObjectsSet.GetNumBits() > 0)
+		{
+			ConnectionInfo.SetNumObjects(NewMaxInternalIndex);
+		}
+	}
 }
 
 void UNetObjectGridFilter::AddConnection(uint32 ConnectionId)
@@ -134,10 +143,13 @@ bool UNetObjectGridFilter::AddObject(UE::Net::FInternalNetRefIndex ObjectNetInde
 
 void UNetObjectGridFilter::RemoveObject(UE::Net::FInternalNetRefIndex ObjectNetIndex, const FNetObjectFilteringInfo& Info)
 {
-	// Remove the object from connection lists
+	// Remove the object from connection lists. A count of zero drops it at the next Filter() without allowing it.
 	for (FPerConnectionInfo& ConnectionInfo : PerConnectionInfos)
 	{
-		ConnectionInfo.RecentObjectFrameCount.Remove(ObjectNetIndex);
+		if (ConnectionInfo.RecentObjectsSet.GetNumBits() > ObjectNetIndex && ConnectionInfo.RecentObjectsSet.GetBit(ObjectNetIndex))
+		{
+			ConnectionInfo.RecentObjectFrameCount[ObjectNetIndex] = 0;
+		}
 	}
 
 	const FObjectLocationInfo& ObjectLocationInfo = static_cast<const FObjectLocationInfo&>(Info);
@@ -147,6 +159,28 @@ void UNetObjectGridFilter::RemoveObject(UE::Net::FInternalNetRefIndex ObjectNetI
 
 	const uint32 InfoIndex = ObjectLocationInfo.GetInfoIndex();
 	FreeObjectInfo(InfoIndex);
+}
+
+void UNetObjectGridFilter::FPerConnectionInfo::SetNumObjects(uint32 MaxInternalIndex)
+{
+	RecentObjectsSet.SetNumBits(MaxInternalIndex);
+	RecentObjectFrameCount.SetNumUninitialized(MaxInternalIndex);
+}
+
+void UNetObjectGridFilter::FPerConnectionInfo::SetRecentObjectFrameCount(UE::Net::FInternalNetRefIndex ObjectIndex, uint16 FrameCount)
+{
+	if (!RecentObjectsSet.GetBit(ObjectIndex))
+	{
+		RecentObjectsSet.SetBit(ObjectIndex);
+		RecentObjects.Add(ObjectIndex);
+	}
+	RecentObjectFrameCount[ObjectIndex] = FrameCount;
+}
+
+uint16 UNetObjectGridFilter::FPerConnectionInfo::GetRecentObjectFrameCount(UE::Net::FInternalNetRefIndex ObjectIndex) const
+{
+	const bool bIsRecentObject = ObjectIndex < RecentObjectsSet.GetNumBits() && RecentObjectsSet.GetBit(ObjectIndex);
+	return bIsRecentObject ? RecentObjectFrameCount[ObjectIndex] : 0;
 }
 
 void UNetObjectGridFilter::PreFilter(FNetObjectPreFilteringParams&)
@@ -219,6 +253,12 @@ void UNetObjectGridFilter::Filter(FNetObjectFilteringParams& Params)
 
 	if (Config->bUseExactCullDistance)
 	{
+		if (ConnectionInfo.RecentObjectsSet.GetNumBits() == 0)
+		{
+			// Allocated on first use, so that filters without objects cost no memory per connection.
+			ConnectionInfo.SetNumObjects(GetFilteredObjects().GetNumBits());
+		}
+
 #if UE_NET_IRIS_CSV_STATS
 		const uint64 StartTimeInCycles = FPlatformTime::Cycles64();
 		uint32 CullTestedObjects = 0;
@@ -227,10 +267,9 @@ void UNetObjectGridFilter::Filter(FNetObjectFilteringParams& Params)
 		{
 			if (FCellObjects* Objects = Cells.Find(CellAndTimestamp.Cell))
 			{
-				for (const UE::Net::FInternalNetRefIndex ObjectIndex : Objects->ObjectIndices)
+				for (const FCellObject& CellObject : Objects->Objects)
 				{
-					const FObjectLocationInfo& ObjectLocationInfo = static_cast<const FObjectLocationInfo&>(Params.FilteringInfos[ObjectIndex]);
-					const FPerObjectInfo& PerObjectInfo = ObjectInfos[ObjectLocationInfo.GetInfoIndex()];
+					const FPerObjectInfo& PerObjectInfo = ObjectInfos[CellObject.InfoIndex];
 
 					for (const FReplicationView::FView& View : Params.View.Views)
 					{
@@ -241,13 +280,13 @@ void UNetObjectGridFilter::Filter(FNetObjectFilteringParams& Params)
 
 						if (ObjectToViewDistSq <= DistSq)
 						{
-							ConnectionInfo.RecentObjectFrameCount.Add(ObjectIndex, PerObjectInfo.FrameCountBeforeCulling);
+							ConnectionInfo.SetRecentObjectFrameCount(CellObject.ObjectIndex, PerObjectInfo.FrameCountBeforeCulling);
 							break; // Don't need to test all connections once one is within Distance
 						}
 					}
 				}
 #if UE_NET_IRIS_CSV_STATS
-				Stats.CullTestedObjects += Objects->ObjectIndices.Num();
+				Stats.CullTestedObjects += Objects->Objects.Num();
 #endif
 			}
 		}
@@ -257,16 +296,20 @@ void UNetObjectGridFilter::Filter(FNetObjectFilteringParams& Params)
 #endif
 
 		// Set the AllowedObjects and decrease their frame count
-		for (TMap<uint32, uint16>::TIterator It = ConnectionInfo.RecentObjectFrameCount.CreateIterator(); It; ++It)
+		for (int32 RecentIt = 0; RecentIt < ConnectionInfo.RecentObjects.Num(); )
 		{
-			if (It->Value > 0)
+			const FInternalNetRefIndex ObjectIndex = ConnectionInfo.RecentObjects[RecentIt];
+			uint16& FrameCount = ConnectionInfo.RecentObjectFrameCount[ObjectIndex];
+			if (FrameCount > 0)
 			{
-				It->Value--;
-				AllowedObjects.SetBit(It->Key);
+				--FrameCount;
+				AllowedObjects.SetBit(ObjectIndex);
+				++RecentIt;
 			}
 			else
 			{
-				It.RemoveCurrent();
+				ConnectionInfo.RecentObjectsSet.ClearBit(ObjectIndex);
+				ConnectionInfo.RecentObjects.RemoveAtSwap(RecentIt, EAllowShrinking::No);
 			}
 		}
 	}
@@ -276,9 +319,9 @@ void UNetObjectGridFilter::Filter(FNetObjectFilteringParams& Params)
 		{
 			if (FCellObjects* Objects = Cells.Find(CellAndTimestamp.Cell))
 			{
-				for (const uint32 ObjectIndex : Objects->ObjectIndices)
+				for (const FCellObject& CellObject : Objects->Objects)
 				{
-					AllowedObjects.SetBit(ObjectIndex);
+					AllowedObjects.SetBit(CellObject.ObjectIndex);
 				}
 			}
 		}
@@ -337,6 +380,7 @@ bool UNetObjectGridFilter::AddCellInfoForObject(const FObjectLocationInfo& Objec
 	}
 
 	const UE::Net::FInternalNetRefIndex ObjectIndex = PerObjectInfo.ObjectIndex;
+	const uint32 InfoIndex = ObjectLocationInfo.GetInfoIndex();
 
 	// Add object to new cells.
 	{
@@ -348,7 +392,7 @@ bool UNetObjectGridFilter::AddCellInfoForObject(const FObjectLocationInfo& Objec
 			{
 				Coord.Y = Y;
 				FCellObjects& Cell = Cells.FindOrAdd(Coord);
-				Cell.ObjectIndices.Add(ObjectIndex);
+				Cell.Objects.Add({ObjectIndex, InfoIndex});
 			}
 		}
 	}
@@ -376,7 +420,7 @@ void UNetObjectGridFilter::RemoveCellInfoForObject(const FObjectLocationInfo& Ob
 				checkSlow(Cell != nullptr);
 				if (Cell)
 				{
-					Cell->ObjectIndices.Remove(ObjectIndex);
+					Cell->Objects.Remove(ObjectIndex);
 				}
 			}
 		}
@@ -396,6 +440,7 @@ void UNetObjectGridFilter::UpdateCellInfoForObject(const FObjectLocationInfo& Ob
 	if (NewCellBox != PrevCellBox)
 	{
 		const UE::Net::FInternalNetRefIndex ObjectIndex = PerObjectInfo.ObjectIndex;
+		const uint32 InfoIndex = ObjectLocationInfo.GetInfoIndex();
 		PerObjectInfo.CellBox = NewCellBox;
 
 		// Special case for disjoint cells
@@ -412,7 +457,7 @@ void UNetObjectGridFilter::UpdateCellInfoForObject(const FObjectLocationInfo& Ob
 						Coord.Y = Y;
 						FCellObjects* Cell = Cells.Find(Coord);
 						checkSlow(Cell != nullptr);
-						Cell->ObjectIndices.Remove(ObjectIndex);
+						Cell->Objects.Remove(ObjectIndex);
 					}
 				}
 			}
@@ -442,7 +487,7 @@ void UNetObjectGridFilter::UpdateCellInfoForObject(const FObjectLocationInfo& Ob
 #endif
 
 						FCellObjects& Cell = Cells.FindOrAdd(Coord);
-						Cell.ObjectIndices.Add(ObjectIndex);
+						Cell.Objects.Add({ObjectIndex, InfoIndex});
 					}
 				}
 			}
@@ -480,7 +525,7 @@ void UNetObjectGridFilter::UpdateCellInfoForObject(const FObjectLocationInfo& Ob
 
 						FCellObjects* Cell = Cells.Find(Coord);
 						checkSlow(Cell != nullptr);
-						Cell->ObjectIndices.Remove(ObjectIndex);
+						Cell->Objects.Remove(ObjectIndex);
 					}
 				}
 			}
@@ -515,7 +560,7 @@ void UNetObjectGridFilter::UpdateCellInfoForObject(const FObjectLocationInfo& Ob
 #endif
 
 						FCellObjects& Cell = Cells.FindOrAdd(Coord);
-						Cell.ObjectIndices.Add(ObjectIndex);
+						Cell.Objects.Add({ObjectIndex, InfoIndex});
 					}
 				}
 			}
@@ -588,8 +633,7 @@ FString UNetObjectGridFilter::PrintDebugInfoForObject(const FDebugInfoParams& Pa
 	const FPerObjectInfo& PerObjectInfo = ObjectInfos[ObjectLocationInfo.GetInfoIndex()];
 
 	const FPerConnectionInfo* const PerConnectionInfo = PerConnectionInfos.IsValidIndex(Params.ConnectionId) ? &PerConnectionInfos[Params.ConnectionId] : nullptr;
-	const uint16* CulledFrameCountPtr = PerConnectionInfo ? PerConnectionInfo->RecentObjectFrameCount.Find(ObjectIndex) : nullptr;
-	const uint16 CulledFrameCount = CulledFrameCountPtr ? *CulledFrameCountPtr : 0;
+	const uint16 CulledFrameCount = PerConnectionInfo ? PerConnectionInfo->GetRecentObjectFrameCount(ObjectIndex) : 0;
 
 	double Dist2d = DOUBLE_BIG_NUMBER;
 	double DistZ = DOUBLE_BIG_NUMBER;

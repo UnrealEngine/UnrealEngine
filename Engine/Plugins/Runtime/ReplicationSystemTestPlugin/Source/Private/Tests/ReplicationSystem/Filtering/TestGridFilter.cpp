@@ -2,7 +2,9 @@
 
 #include "NetworkAutomationTest.h"
 #include "NetworkAutomationTestMacros.h"
+#include "Iris/ReplicationSystem/NetRefHandleManager.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilter.h"
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilterDefinitions.h"
 #include "Iris/ReplicationSystem/Filtering/NetObjectGridFilter.h"
@@ -69,6 +71,24 @@ private:
 			{
 				.FilterProfileName = TEXT("CullDistanceTest"),
 				.FrameCountBeforeCulling = 1,
+				.bUse2DCullDistance = false,
+			});
+
+		GridFilterConfig->FilterProfiles.Add(
+			// Keeps an object relevant for a few frames after it leaves the cull distance.
+			FNetObjectGridFilterProfile
+			{
+				.FilterProfileName = TEXT("FrameCountTest"),
+				.FrameCountBeforeCulling = 3,
+				.bUse2DCullDistance = false,
+			});
+
+		GridFilterConfig->FilterProfiles.Add(
+			// Keeps an object relevant long after it leaves the cull distance.
+			FNetObjectGridFilterProfile
+			{
+				.FilterProfileName = TEXT("LongFrameCountTest"),
+				.FrameCountBeforeCulling = 200,
 				.bUse2DCullDistance = false,
 			});
 
@@ -397,6 +417,98 @@ UE_NET_TEST_FIXTURE(FTestGridFilterFixture, TestWorldLocCullDistance)
 	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerObjectTest->NetRefHandle), nullptr);
 
 	Server->DestroyObject(ServerObjectTest);
+}
+
+// Test that an object stays relevant for FrameCountBeforeCulling frames after it leaves the cull distance, and
+// that a destroyed object's countdown does not carry over to an object that reuses its internal index.
+UE_NET_TEST_FIXTURE(FTestGridFilterFixture, TestWorldLocFrameCountBeforeCulling)
+{
+	Server->GetReplicationBridge()->SetExternalWorldLocationUpdateFunctor([&](FNetRefHandle NetHandle, const UObject* ReplicatedObject, FVector& OutLocation, float& OutCullDistance)
+	{
+		const FObjectWorldInfo& Info = GetWorldInfo(ReplicatedObject);
+		OutLocation = Info.Loc;
+		OutCullDistance = Info.CullDistance;
+	});
+
+	UObjectReplicationBridge::FRootObjectReplicationParams Params;
+	Params.bNeedsWorldLocationUpdate = true;
+	Params.bUseClassConfigDynamicFilter = true;
+
+	WorldInfoToBeAssigned.Add(FObjectWorldInfo{ .Loc = FVector::ZeroVector, .CullDistance = 1500.f });
+	UReplicatedTestObject* ServerObject = Server->CreateObject(Params);
+	Server->ReplicationSystem->SetFilter(ServerObject->NetRefHandle, WorldLocFilterHandle, TEXT("FrameCountTest"));
+
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	FReplicationView ReplicationView;
+	FReplicationView::FView& View = ReplicationView.Views.Emplace_GetRef();
+	View.Pos = FVector::ZeroVector;
+	Server->ReplicationSystem->SetReplicationView(Client->ConnectionIdOnServer, ReplicationView);
+
+	Server->UpdateAndSend({ Client });
+	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
+
+	// Move the view out of the cull distance. The frame count of 3 includes the frame the object was last in range.
+	const FVector FarAway(100000.0f, 100000.0f, 0.0f);
+	View.Pos = FarAway;
+	Server->ReplicationSystem->SetReplicationView(Client->ConnectionIdOnServer, ReplicationView);
+
+	for (int32 FrameIt = 0; FrameIt < 2; ++FrameIt)
+	{
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
+	}
+
+	Server->UpdateAndSend({ Client });
+	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
+
+	Server->DestroyObject(ServerObject);
+
+	// Destroy an object while it counts down. An object that later gets its internal index must not inherit the countdown.
+	WorldInfoToBeAssigned.Add(FObjectWorldInfo{ .Loc = FVector::ZeroVector, .CullDistance = 1500.f });
+	UReplicatedTestObject* CountingDownObject = Server->CreateObject(Params);
+	Server->ReplicationSystem->SetFilter(CountingDownObject->NetRefHandle, WorldLocFilterHandle, TEXT("LongFrameCountTest"));
+
+	View.Pos = FVector::ZeroVector;
+	Server->ReplicationSystem->SetReplicationView(Client->ConnectionIdOnServer, ReplicationView);
+	Server->UpdateAndSend({ Client });
+	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(CountingDownObject->NetRefHandle), nullptr);
+
+	View.Pos = FarAway;
+	Server->ReplicationSystem->SetReplicationView(Client->ConnectionIdOnServer, ReplicationView);
+	Server->UpdateAndSend({ Client });
+
+	const FNetRefHandleManager& NetRefHandleManager = Server->GetReplicationSystem()->GetReplicationSystemInternal()->GetNetRefHandleManager();
+	const FInternalNetRefIndex DestroyedObjectIndex = NetRefHandleManager.GetInternalIndex(CountingDownObject->NetRefHandle);
+	Server->DestroyObject(CountingDownObject);
+
+	TArray<UReplicatedTestObject*> NewServerObjects;
+	UReplicatedTestObject* ReusingObject = nullptr;
+	for (int32 CreateIt = 0; CreateIt < 64 && ReusingObject == nullptr; ++CreateIt)
+	{
+		Server->UpdateAndSend({ Client });
+
+		WorldInfoToBeAssigned.Add(FObjectWorldInfo{ .Loc = FVector::ZeroVector, .CullDistance = 1500.f });
+		UReplicatedTestObject* NewServerObject = Server->CreateObject(Params);
+		Server->ReplicationSystem->SetFilter(NewServerObject->NetRefHandle, WorldLocFilterHandle, TEXT("FrameCountTest"));
+		NewServerObjects.Add(NewServerObject);
+		if (NetRefHandleManager.GetInternalIndex(NewServerObject->NetRefHandle) == DestroyedObjectIndex)
+		{
+			ReusingObject = NewServerObject;
+		}
+	}
+	UE_NET_ASSERT_NE(ReusingObject, nullptr);
+
+	for (int32 FrameIt = 0; FrameIt < 4; ++FrameIt)
+	{
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ReusingObject->NetRefHandle), nullptr);
+	}
+
+	for (UReplicatedTestObject* NewServerObject : NewServerObjects)
+	{
+		Server->DestroyObject(NewServerObject);
+	}
 }
 
 // Test that 2D cull distance ignores Z axis when determining relevancy
