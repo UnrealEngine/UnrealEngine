@@ -427,7 +427,12 @@ void FSoundFactoryImportFailureSpec::Define()
 		});
 
 		// The reimport manager doesn't mark the run unattended the way an automated import task does.
+		// A reimport asks every reimport handler, and one of them loads a library ASan aborts on.
+#if USING_ADDRESS_SANITISER
+		xIt(TEXT("logs a reimport over the length limit"), [this]()
+#else
 		It(TEXT("logs a reimport over the length limit"), [this]()
+#endif
 		{
 			USoundWave* Wave = ImportAutomated(WriteWaveFile(MakeWave()));
 			if (!TestNotNull(TEXT("Imported wave"), Wave))
