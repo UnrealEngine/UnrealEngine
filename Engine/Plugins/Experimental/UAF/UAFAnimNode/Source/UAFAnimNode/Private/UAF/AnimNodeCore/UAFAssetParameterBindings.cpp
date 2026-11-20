@@ -185,6 +185,32 @@ bool FUAFAssetParameterBindings::Refresh(const UUAFRigVMAsset* InAsset, TArray<F
 
 	return bChanged;
 }
+
+TInstancedStruct<FBindableValueBase> FUAFAssetParameterBindings::MakeDefaultEntry(const UUAFRigVMAsset* InAsset, FName InName)
+{
+	using namespace UE::UAF;
+
+	const UPropertyBag* VariablesStruct = InAsset != nullptr ? InAsset->GetInternalVariableDefaults().GetPropertyBagStruct() : nullptr;
+	const FPropertyBagPropertyDesc* VariableDesc = VariablesStruct != nullptr ? VariablesStruct->FindPropertyDescByName(InName) : nullptr;
+	if (VariableDesc == nullptr || VariableDesc->CachedProperty == nullptr || !IsParameter(InAsset->GetVariableScope(InName)))
+	{
+		return TInstancedStruct<FBindableValueBase>();
+	}
+
+	const UScriptStruct* BindableStruct = BindableValue::FindBindableStructForProperty(VariableDesc->CachedProperty);
+	if (BindableStruct == nullptr)
+	{
+		return TInstancedStruct<FBindableValueBase>();
+	}
+
+	TInstancedStruct<FBindableValueBase> Entry;
+	Entry.InitializeAsScriptStruct(BindableStruct);
+	BindableValue::ConfigureBindableForType(Entry.GetMutable(), BindableStruct, FAnimNextParamType::FromProperty(VariableDesc->CachedProperty));
+
+	const uint8* DefaultValue = InAsset->GetInternalVariableDefaults().GetValue().GetMemory() + VariableDesc->CachedProperty->GetOffset_ForInternal();
+	BindableValue::SetBindableConstantFromMemory(Entry.GetMutable(), BindableStruct, VariableDesc->CachedProperty, DefaultValue);
+	return Entry;
+}
 #endif // WITH_EDITOR
 
 namespace UE::UAF

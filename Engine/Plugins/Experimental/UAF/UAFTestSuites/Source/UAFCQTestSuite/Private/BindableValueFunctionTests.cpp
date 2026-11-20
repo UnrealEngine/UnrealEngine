@@ -13,6 +13,8 @@
 #include "AnimNextRigVMAsset.h"
 #include "BindingPropertyUtils.h"
 #include "Editor.h"
+#include "DetailWidgetRow.h"
+#include "IDetailPropertyRow.h"
 #include "IDetailTreeNode.h"
 #include "IPropertyRowGenerator.h"
 #include "Modules/ModuleManager.h"
@@ -478,6 +480,28 @@ TSharedPtr<IPropertyHandle> FindTestValueHandle(const TArray<TSharedRef<IDetailT
 		TArray<TSharedRef<IDetailTreeNode>> Children;
 		Node->GetChildren(Children);
 		if (const TSharedPtr<IPropertyHandle> Found = FindTestValueHandle(Children))
+		{
+			return Found;
+		}
+	}
+	return nullptr;
+}
+
+/** Finds the row of the first function argument, Arguments[0] of the first FUAFFunctionCall, among a property row generator's rows. */
+TSharedPtr<IDetailTreeNode> FindFirstArgumentNode(const TArray<TSharedRef<IDetailTreeNode>>& InNodes)
+{
+	for (const TSharedRef<IDetailTreeNode>& Node : InNodes)
+	{
+		const TSharedPtr<IPropertyHandle> Handle = Node->CreatePropertyHandle();
+		if (Handle.IsValid() && Handle->GetProperty() != nullptr && Handle->GetIndexInArray() == 0
+			&& Handle->GetProperty()->GetOwnerStruct() == FUAFFunctionCall::StaticStruct())
+		{
+			return Node;
+		}
+
+		TArray<TSharedRef<IDetailTreeNode>> Children;
+		Node->GetChildren(Children);
+		if (const TSharedPtr<IDetailTreeNode> Found = FindFirstArgumentNode(Children))
 		{
 			return Found;
 		}
@@ -2341,6 +2365,52 @@ TEST_CLASS(FFunctionArgumentValidationTests, "Animation.UAF.Functional")
 			Generator->SetObjects(Objects);
 			ASSERT_THAT(IsNotNull(FindTestValueHandle(Generator->GetRootTreeNodes()).Get()));
 		});
+	}
+
+	TEST_METHOD(DetailsPanel_ArgumentResetGivesTheInputDefault)
+	{
+		// The argument row resets through FUAFFunctionArgumentCustomization, which gives the function input's default and keeps the argument's name.
+		TStrongObjectPtr<UUAFSystem> Asset(CreateAssetWithIdentityFunction(TEXT("int32"), TEXT("0")));
+		ASSERT_THAT(IsNotNull(Asset.Get()));
+		TStrongObjectPtr<UUAFBindableFunctionTestObject> Object(NewObject<UUAFBindableFunctionTestObject>(Asset.Get(), NAME_None, RF_Transactional));
+		Object->Value.SetBinding(MakeFunctionBinding("Identity", Asset.Get(), { MakeArgument("Input", FBindableInt32(9)) }));
+
+		FPropertyEditorModule& PropertyEditor = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		const TSharedRef<IPropertyRowGenerator> Generator = PropertyEditor.CreatePropertyRowGenerator(FPropertyRowGeneratorArgs());
+		Generator->SetObjects({ Object.Get() });
+
+		const TSharedPtr<IDetailTreeNode> ArgumentNode = FindFirstArgumentNode(Generator->GetRootTreeNodes());
+		ASSERT_THAT(IsNotNull(ArgumentNode.Get()));
+		const TSharedPtr<IDetailPropertyRow> Row = ArgumentNode->GetRow();
+		ASSERT_THAT(IsNotNull(Row.Get()));
+
+		FDetailWidgetRow WidgetRow;
+		TSharedPtr<SWidget> NameWidget;
+		TSharedPtr<SWidget> ValueWidget;
+		Row->GetDefaultWidgets(NameWidget, ValueWidget, WidgetRow);
+		const TOptional<FResetToDefaultOverride> Override = WidgetRow.GetCustomResetToDefault();
+		ASSERT_THAT(IsTrue(Override.IsSet()));
+
+		const TSharedPtr<IPropertyHandle> ArgumentHandle = ArgumentNode->CreatePropertyHandle();
+		ASSERT_THAT(IsTrue(Override->IsResetToDefaultVisible(ArgumentHandle)));
+		Override->OnResetToDefaultClicked(ArgumentHandle);
+
+		auto GetArgument = [Object]() -> const FUAFFunctionArgument&
+		{
+			return Object->Value.GetBinding()->FunctionCall.GetArguments()[0];
+		};
+
+		// The reset runs on the row generator's next tick, so the generator stays alive until it has run.
+		TestCommandBuilder
+			.Until(TEXT("The argument changes"), [GetArgument, Generator]()
+			{
+				return GetArgument().GetValue().Get<FBindableInt32>().GetConstantValue() != 9;
+			})
+			.Then(TEXT("The argument has the input's default and keeps its name"), [this, GetArgument]()
+			{
+				ASSERT_THAT(AreEqual(0, GetArgument().GetValue().Get<FBindableInt32>().GetConstantValue()));
+				ASSERT_THAT(IsTrue(GetArgument().GetName() == FName("Input")));
+			});
 	}
 
 	TEST_METHOD(DetailsPanel_WritesEachObjectsArgumentAsText)

@@ -8,14 +8,23 @@
 #include "BindableValue/UAFBindableTypes.h"
 #include "BindableValue/UAFBindableUtils.h"
 #include "BindableValue/UAFPropertyBinding.h"
+#include "DetailWidgetRow.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/EngineTypes.h"
+#include "IDetailPropertyRow.h"
+#include "IDetailTreeNode.h"
+#include "IPropertyRowGenerator.h"
+#include "Modules/ModuleManager.h"
 #include "Param/ParamType.h"
+#include "PropertyEditorModule.h"
+#include "PropertyHandle.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
 #include "UAF/AnimNodeCore/UAFAssetParameterBindings.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasParameterBindings.h"
 #include "UAF/AnimNodes/UAFAnimTreeNode.h"
 #include "UObject/Package.h"
+#include "UObject/StructOnScope.h"
 #include "Variables/AnimNextSharedVariables.h"
 #include "Variables/UAFVariableScope.h"
 
@@ -105,6 +114,27 @@ namespace UE::UAF::AnimNode::Tests
 				return nullptr;
 			}
 			return Result.GetValue();
+		}
+
+		// The first row, depth first, that shows InProperty.
+		static TSharedPtr<IDetailTreeNode> FindNode(const TArray<TSharedRef<IDetailTreeNode>>& InNodes, const FProperty* InProperty)
+		{
+			for (const TSharedRef<IDetailTreeNode>& Node : InNodes)
+			{
+				const TSharedPtr<IPropertyHandle> Handle = Node->CreatePropertyHandle();
+				if (Handle.IsValid() && Handle->GetProperty() == InProperty)
+				{
+					return Node;
+				}
+
+				TArray<TSharedRef<IDetailTreeNode>> Children;
+				Node->GetChildren(Children, /*bInIgnoreVisibility=*/true);
+				if (TSharedPtr<IDetailTreeNode> Found = FindNode(Children, InProperty))
+				{
+					return Found;
+				}
+			}
+			return nullptr;
 		}
 
 		// Gives entry InName a binding, or reports a test failure.
@@ -372,6 +402,108 @@ namespace UE::UAF::AnimNode::Tests
 		TestNull(TEXT("A class gets no binding"), BindableValue::FindBindableStructForType(FAnimNextParamType(EValueType::Class, EContainerType::None, UObject::StaticClass())));
 		TestNull(TEXT("An array of classes gets no binding"), BindableValue::FindBindableStructForType(FAnimNextParamType(EValueType::Class, EContainerType::Array, UObject::StaticClass())));
 		TestNull(TEXT("A string gets no binding"), BindableValue::FindBindableStructForType(FAnimNextParamType(EValueType::String)));
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FParameterBindings_MakeDefaultEntryMatchesANewEntry, "Animation.AnimNext.Editor.ParameterBindings.MakeDefaultEntry.MatchesANewEntry", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FParameterBindings_MakeDefaultEntryMatchesANewEntry::RunTest(const FString& InParameters)
+	{
+		const UUAFSharedVariables* Asset = ParameterBindingsRefresh::CreateParameterAsset();
+		FUAFAssetParameterBindings Bindings;
+		Bindings.Refresh(Asset);
+
+		for (const FName Name : { FName(TEXT("Speed")), FName(TEXT("Count")) })
+		{
+			const TInstancedStruct<FBindableValueBase> Entry = FUAFAssetParameterBindings::MakeDefaultEntry(Asset, Name);
+			TValueOrError<FBindableValueBase*, EPropertyBagResult> NewEntry = Bindings.Bindings.GetValueStruct<FBindableValueBase>(Name);
+			if (!TestTrue(*FString::Printf(TEXT("%s has a default entry and a new entry"), *Name.ToString()), Entry.IsValid() && NewEntry.HasValue()))
+			{
+				return false;
+			}
+			TestTrue(*FString::Printf(TEXT("%s's default entry is its new entry"), *Name.ToString()), Entry.GetScriptStruct()->CompareScriptStruct(Entry.GetMemory(), NewEntry.GetValue(), PPF_None));
+		}
+
+		TestFalse(TEXT("An Internal variable has no entry"), FUAFAssetParameterBindings::MakeDefaultEntry(Asset, TEXT("Hidden")).IsValid());
+		TestFalse(TEXT("A missing variable has no entry"), FUAFAssetParameterBindings::MakeDefaultEntry(Asset, TEXT("Missing")).IsValid());
+		TestFalse(TEXT("A null asset has no entry"), FUAFAssetParameterBindings::MakeDefaultEntry(nullptr, TEXT("Speed")).IsValid());
+
+		// An enum entry has the variable's enum and default.
+		const UEnum* ChannelEnum = StaticEnum<ECollisionChannel>();
+		const UUAFSharedVariables* EnumAsset = ParameterBindingsRefresh::CreateEnumParameterAsset(ChannelEnum, ECC_Pawn);
+		const TInstancedStruct<FBindableValueBase> ModeEntry = FUAFAssetParameterBindings::MakeDefaultEntry(EnumAsset, TEXT("Mode"));
+		const FBindableEnum* Mode = ModeEntry.GetPtr<FBindableEnum>();
+		if (!TestNotNull(TEXT("Mode has an enum entry"), Mode))
+		{
+			return false;
+		}
+		TestTrue(TEXT("Mode has the variable's enum"), Mode->GetEnumClass() == ChannelEnum);
+		TestEqual(TEXT("Mode has the variable's default"), Mode->GetConstantValue(), static_cast<int32>(ECC_Pawn));
+		TestFalse(TEXT("Mode has no binding"), Mode->HasBinding());
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FParameterBindings_DetailsEntryResetGivesTheVariableDefault, "Animation.AnimNext.Editor.ParameterBindings.Details.EntryResetGivesTheVariableDefault", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FParameterBindings_DetailsEntryResetGivesTheVariableDefault::RunTest(const FString& InParameters)
+	{
+		using FFixture = UE::UAF::Tests::FAssetParameterBindingsRefreshTestFixture;
+
+		// An Anim Tree with one enum Parameter, played by an Anim Tree node desc that a details panel shows on its own.
+		const UEnum* ChannelEnum = StaticEnum<ECollisionChannel>();
+		UUAFAnimTree* AnimTree = FFixture::CreateAsset<UUAFAnimTree>({ { TEXT("Mode"), EPropertyBagPropertyType::Enum, EUAFVariableScope::Parameter, ChannelEnum } });
+		FFixture::GetVariableDefaults(*AnimTree).SetValueEnum(TEXT("Mode"), ECC_Pawn, ChannelEnum);
+
+		const TSharedRef<FStructOnScope> DescScope = MakeShared<FStructOnScope>(FUAFAnimTreeNodeDesc::StaticStruct());
+		FUAFAnimTreeNodeDesc& Desc = *reinterpret_cast<FUAFAnimTreeNodeDesc*>(DescScope->GetStructMemory());
+		Desc.AnimTree = AnimTree;
+		RefreshParameterBindings(Desc);
+		FBindableEnum* Mode = ParameterBindingsRefresh::GetEntry<FBindableEnum>(*this, Desc.Parameters, TEXT("Mode"));
+		const FProperty* ModeProperty = Desc.Parameters.Bindings.GetPropertyBagStruct() != nullptr ? Desc.Parameters.Bindings.GetPropertyBagStruct()->FindPropertyByName(TEXT("Mode")) : nullptr;
+		if (Mode == nullptr || !TestNotNull(TEXT("Mode has a property"), ModeProperty))
+		{
+			return false;
+		}
+
+		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		const TSharedRef<IPropertyRowGenerator> RowGenerator = PropertyEditorModule.CreatePropertyRowGenerator(FPropertyRowGeneratorArgs());
+		RowGenerator->SetStructure(DescScope);
+
+		const TSharedPtr<IDetailTreeNode> ModeNode = ParameterBindingsRefresh::FindNode(RowGenerator->GetRootTreeNodes(), ModeProperty);
+		if (!TestNotNull(TEXT("Mode has a row"), ModeNode.Get()) || !TestNotNull(TEXT("Mode's row is a property row"), ModeNode->GetRow().Get()))
+		{
+			return false;
+		}
+
+		FDetailWidgetRow WidgetRow;
+		TSharedPtr<SWidget> NameWidget;
+		TSharedPtr<SWidget> ValueWidget;
+		ModeNode->GetRow()->GetDefaultWidgets(NameWidget, ValueWidget, WidgetRow);
+		const TOptional<FResetToDefaultOverride> Override = WidgetRow.GetCustomResetToDefault();
+		if (!TestTrue(TEXT("Mode's row has its own reset"), Override.IsSet()))
+		{
+			return false;
+		}
+
+		const TSharedPtr<IPropertyHandle> ModeHandle = ModeNode->CreatePropertyHandle();
+		TestFalse(TEXT("An untouched entry shows no reset"), Override->IsResetToDefaultVisible(ModeHandle));
+
+		Mode->SetConstantValue(static_cast<int32>(ECC_Camera));
+		Mode->SetBinding(FUAFPropertyBinding());
+		TestTrue(TEXT("A changed entry shows the reset"), Override->IsResetToDefaultVisible(ModeHandle));
+
+		// The reset button runs the handler on the next tick, so call it directly.
+		Override->GetPropertyResetToDefaultDelegate().ExecuteIfBound(ModeHandle);
+
+		Mode = ParameterBindingsRefresh::GetEntry<FBindableEnum>(*this, Desc.Parameters, TEXT("Mode"));
+		if (Mode == nullptr)
+		{
+			return false;
+		}
+		TestFalse(TEXT("The reset entry has no binding"), Mode->HasBinding());
+		TestTrue(TEXT("The reset entry keeps the variable's enum"), Mode->GetEnumClass() == ChannelEnum);
+		TestEqual(TEXT("The reset entry has the variable's default"), Mode->GetConstantValue(), static_cast<int32>(ECC_Pawn));
+		TestFalse(TEXT("The reset hides"), Override->IsResetToDefaultVisible(ModeHandle));
 		return true;
 	}
 }

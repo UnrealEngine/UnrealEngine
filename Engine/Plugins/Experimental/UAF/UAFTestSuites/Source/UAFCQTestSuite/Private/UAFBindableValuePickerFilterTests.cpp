@@ -302,6 +302,52 @@ TEST_CLASS(FBindableValuePickerFilterTests, "Animation.UAF.Editor.BindableValueP
 		ASSERT_THAT(IsTrue(Condition.Value.GetEnumClass() == EnumA));
 	}
 
+	TEST_METHOD(EnumCompareCondition_CompareValueEdit_TakesTheEnumOfValue)
+	{
+		using UE::UAF::StateTree::FUAFEnumCompareCondition;
+		using UE::UAF::StateTree::EUAFEqualityOperator;
+
+		UEnum* const ValueEnum = StaticEnum<EUAFEqualityOperator>();
+
+		FUAFEnumCompareCondition Condition;
+		Condition.Value.SetEnumClass(ValueEnum);
+
+		// Reset to Default leaves CompareValue without an enum.
+		FirePropertyChangeChain(&Condition, TEXT("CompareValue"));
+
+		ASSERT_THAT(IsTrue(Condition.CompareValue.GetEnumClass() == ValueEnum));
+	}
+
+	TEST_METHOD(EnumCompareCondition_CompareValueEditWithoutValueEnum_KeepsCompareValue)
+	{
+		using UE::UAF::StateTree::FUAFEnumCompareCondition;
+		using UE::UAF::StateTree::EUAFEqualityOperator;
+
+		// An unbound Value has no enum to give, so a CompareValue edit, such as binding it, keeps the enum it has.
+		FUAFEnumCompareCondition Condition;
+		Condition.CompareValue = FBindableEnum(EUAFEqualityOperator::NotEqual);
+
+		FirePropertyChangeChain(&Condition, TEXT("CompareValue"));
+
+		ASSERT_THAT(IsTrue(Condition.CompareValue.GetEnumClass() == StaticEnum<EUAFEqualityOperator>()));
+		ASSERT_THAT(AreEqual(static_cast<int32>(EUAFEqualityOperator::NotEqual), Condition.CompareValue.GetConstantValue()));
+	}
+
+	TEST_METHOD(EnumCompareCondition_ValueLosingItsEnum_ResetsCompareValue)
+	{
+		using UE::UAF::StateTree::FUAFEnumCompareCondition;
+		using UE::UAF::StateTree::EUAFEqualityOperator;
+
+		FUAFEnumCompareCondition Condition;
+		Condition.CompareValue = FBindableEnum(EUAFEqualityOperator::NotEqual);
+
+		// Value has no enum, as after Reset to Default.
+		FirePropertyChangeChain(&Condition, TEXT("Value"));
+
+		ASSERT_THAT(IsNull(Condition.CompareValue.GetEnumClass()));
+		ASSERT_THAT(AreEqual(0, Condition.CompareValue.GetConstantValue()));
+	}
+
 protected:
 	// Asset data of an asset that is never loaded, with a UAFTestKind tag of the specified value
 	static FAssetData MakeAssetWithKind(const TCHAR* Kind)

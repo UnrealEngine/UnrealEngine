@@ -5,6 +5,7 @@
 #include "BindableValue/UAFBindableUtils.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
@@ -39,6 +40,15 @@ struct FUAFAssetParameterBindings
 	 * @return true if the bag changed.
 	 */
 	UE_API bool Refresh(const UUAFRigVMAsset* InAsset, TArray<FName>* OutDroppedBindings = nullptr);
+
+	/**
+	 * Returns the entry that Refresh gives a new Parameter variable: a bindable of the variable's type with the variable's default as its constant, and no binding.
+	 * Reset to Default on an entry gives this value.
+	 * @param	InAsset		The asset that declares the variable.
+	 * @param	InName		The name of the variable and of its entry.
+	 * @return The entry, or an empty struct when InAsset is null or has no Parameter variable InName that a bindable can hold.
+	 */
+	[[nodiscard]] static UE_API TInstancedStruct<FBindableValueBase> MakeDefaultEntry(const UUAFRigVMAsset* InAsset, FName InName);
 #endif
 
 	/** The details customization shows these entries directly under the owning property's row. */

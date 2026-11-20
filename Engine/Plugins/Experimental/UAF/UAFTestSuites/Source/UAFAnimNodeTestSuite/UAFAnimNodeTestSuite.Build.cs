@@ -33,6 +33,7 @@ namespace UnrealBuildTool.Rules
 						"UAFUncookedOnly",
 						"UAFAnimNodeUncookedOnly",
 						"UAFAnimNodeEditor",
+						"PropertyEditor",
 						"UAFAnimNodeTestData",
 						"UAFEditor",
 						"WorkspaceEditor",
