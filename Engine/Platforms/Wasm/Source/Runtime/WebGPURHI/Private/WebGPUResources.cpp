@@ -78,7 +78,10 @@ namespace
 
 	uint64 Align4(uint64 Value) { return (Value + 3) & ~uint64(3); }
 
-	void WriteBufferPadded(WGPUBuffer Buffer, uint64 Offset, const void* Data, uint64 Size)
+	/** A queue write of Size bytes of Data at Offset of Buffer. KeepEnd: the end of the buffer's own bytes, when the write may
+	 *  share its first or last 4-byte word with bytes it does not cover (a lock's range); 0 for a write that covers them all
+	 *  from offset 0 (creation, uniform buffers), whose partial last word is only padding */
+	void WriteBufferPadded(WGPUBuffer Buffer, uint64 Offset, const void* Data, uint64 Size, uint64 KeepEnd = 0)
 	{
 		if (Size == 0)
 		{
@@ -90,8 +93,21 @@ namespace
 			wgpuQueueWriteBuffer(GWebGPU.Queue, Buffer, Offset, Data, size_t(Size));
 			return;
 		}
-		// WebGPU writes whole 4-byte words: widen the write to the words it touches, the data at its own offset in them (it was written at the aligned-down offset). The other bytes of the first and last word are
-		// written as zero: correct for a buffer's own padding, wrong for a neighbour's bytes sharing the word
+		if (WebGPUWriteSharesWords(Offset, Size, KeepEnd))
+		{
+			// UE-413119: the first or last word holds other elements' bytes, which the CPU does not have. They are merged on the
+			// GPU (WebGPUCopyWordsInOrder) in a command buffer of its own, submitted now: where this queue write would land, after
+			// every earlier queue write and submission and before the command buffer recorded next
+			WGPUCommandEncoder Encoder = wgpuDeviceCreateCommandEncoder(GWebGPU.Device, nullptr);
+			WebGPUCopyWordsInOrder(Buffer, Encoder, Offset, Data, Size, KeepEnd);
+			WGPUCommandBuffer Commands = wgpuCommandEncoderFinish(Encoder, nullptr);
+			wgpuQueueSubmit(GWebGPU.Queue, 1, &Commands);
+			wgpuCommandBufferRelease(Commands);
+			wgpuCommandEncoderRelease(Encoder);
+			return;
+		}
+		// WebGPU writes whole 4-byte words: widen the write to the words it touches, the data at its own offset in them (it was
+		// written at the aligned-down offset). The other bytes of the last word are written as zero: only the buffer's own padding
 		const uint64 Start = Offset & ~uint64(3);
 		TArray<uint8> Padded;
 		Padded.SetNumZeroed(int32(Align4(Offset + Size) - Start));
@@ -522,7 +538,9 @@ void FWebGPUDynamicRHI::UnlockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdLis
 	{
 		TArray<uint8> Data = MoveTemp(Buffer->LockMemory);
 		const uint32 Offset = Buffer->LockOffset;
-		GWebGPUExecutor.Enqueue([Keep = TRefCountPtr<FWebGPUBuffer>(Buffer), Offset, Data = MoveTemp(Data)]() mutable
+		// read now: a later RHIReplaceResources sets the new size before its swap of the handle runs on the executor
+		const uint64 BufferSize = Buffer->GetSize();
+		GWebGPUExecutor.Enqueue([Keep = TRefCountPtr<FWebGPUBuffer>(Buffer), Offset, BufferSize, Data = MoveTemp(Data)]() mutable
 		{
 			ON_SCOPE_EXIT { DeferRelease(Keep); };   // released once the GPU work that uses it is done
 			WebGPUNoteBufferWrite(Keep.GetReference());   // an expanded twin refills
@@ -542,7 +560,7 @@ void FWebGPUDynamicRHI::UnlockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdLis
 					EndPassIfOpen();
 					EnsureEncoder();
 					VolatileArenaCopyInOrder(Exec().Encoder, PreviousOffset, Keep->ArenaOffset, Keep->AllocatedSize);
-					WebGPUWriteBufferInOrder(Keep.GetReference(), Exec().Encoder, Keep->ArenaOffset + Offset, Data.GetData(), Data.Num());
+					WebGPUWriteBufferInOrder(Keep.GetReference(), Exec().Encoder, Keep->ArenaOffset + Offset, Data.GetData(), Data.Num(), BufferSize);
 					VolatileArenaNoteGpuWrite(Keep->ArenaOffset, Keep->AllocatedSize);
 					return;
 				}
@@ -560,10 +578,10 @@ void FWebGPUDynamicRHI::UnlockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdLis
 			if (Exec().Encoder)
 			{
 				EndPassIfOpen();
-				WebGPUWriteBufferInOrder(Keep.GetReference(), Exec().Encoder, Offset, Data.GetData(), Data.Num());
+				WebGPUWriteBufferInOrder(Keep.GetReference(), Exec().Encoder, Offset, Data.GetData(), Data.Num(), BufferSize);
 				return;
 			}
-			WriteBufferPadded(Keep->Buffer, Offset, Data.GetData(), Data.Num());
+			WriteBufferPadded(Keep->Buffer, Offset, Data.GetData(), Data.Num(), BufferSize);
 		});
 	}
 	Buffer->LockMemory.Empty();

@@ -799,19 +799,113 @@ WGPUBuffer WebGPUCreateBufferWithPattern(WGPUBufferUsage Usage, uint64 Size, con
 	return Buffer;
 }
 
-void WebGPUWriteBufferInOrder(FWebGPUBuffer* Buffer, WGPUCommandEncoder Encoder, uint64 Offset, const void* Data, uint64 Size)
+namespace
 {
-	if (Size == 0 || !Buffer->Buffer)
+	/** The edge words of a sub-word write (WebGPUCopyWordsInOrder): t[0], t[1] the destination's first and last word (copied
+	 *  in), t[2], t[3] the written image's, t[4], t[5] the masks of the written bytes; the merged words go to t[0], t[1] */
+	const char* MergeWordsWGSL = R"WGSL(
+@group(0) @binding(0) var<storage, read_write> t : array<u32, 8>;
+@compute @workgroup_size(1)
+fn main() {
+	t[0] = (t[0] & ~t[4]) | (t[2] & t[4]);
+	t[1] = (t[1] & ~t[5]) | (t[3] & t[5]);
+}
+)WGSL";
+}
+
+void WebGPUCopyWordsInOrder(WGPUBuffer Buffer, WGPUCommandEncoder Encoder, uint64 Offset, const void* Data, uint64 Size, uint64 KeepEnd)
+{
+	if (Size == 0 || !Buffer)
 	{
 		return;
 	}
 	// whole 4-byte words, the data at its own offset in them (as WriteBufferPadded)
 	const uint64 Start = Offset & ~uint64(3);
-	const uint64 Bytes = Align(Offset + Size, 4) - Start;
+	const uint64 End = Offset + Size;
+	const uint64 Bytes = Align(End, 4) - Start;
 	// the data written straight from the caller's memory (no wasm-heap copy of the mapping on the web); the words' other bytes zero
 	WGPUBuffer Staging = WebGPUCreateBufferWithData(WGPUBufferUsage_CopySrc, Bytes, Offset - Start, Data, Size);
-	wgpuCommandEncoderCopyBufferToBuffer(Encoder, Staging, 0, Buffer->Buffer, Start, Bytes);
-	wgpuBufferRelease(Staging);   // the encoder keeps it until the copy ran
+	if (!WebGPUWriteSharesWords(Offset, Size, KeepEnd))
+	{
+		wgpuCommandEncoderCopyBufferToBuffer(Encoder, Staging, 0, Buffer, Start, Bytes);
+		wgpuBufferRelease(Staging);   // the encoder keeps it until the copy ran
+		return;
+	}
+	// UE-413119: the edge words hold bytes of other elements. Merged on the GPU, in the encoder's order: a word's bytes the write
+	// covers come from the data, the others from the buffer. The last word is merged too when it is also the first, or when its
+	// bytes past the write are below KeepEnd (from KeepEnd on they are the buffer's own padding, written as zero)
+	const uint64 Last = Start + Bytes - 4;
+	const bool bOneWord = Bytes == 4;
+	const bool bHead = (Offset & 3) != 0 || bOneWord;
+	const bool bTail = !bOneWord && (End & 3) != 0 && End < KeepEnd;
+	auto ByteMask = [](uint64 From, uint64 To) { uint32 Mask = 0; for (uint64 At = From; At < To; ++At) { Mask |= 0xFFu << (At * 8); } return Mask; };
+	auto ImageWord = [Data, Offset, Size](uint64 WordStart)
+	{
+		uint32 Word = 0;
+		for (uint64 At = FMath::Max(WordStart, Offset); At < FMath::Min(WordStart + 4, Offset + Size); ++At)
+		{
+			Word |= uint32(static_cast<const uint8*>(Data)[At - Offset]) << ((At - WordStart) * 8);
+		}
+		return Word;
+	};
+	const uint32 Words[8] = { 0, 0, ImageWord(Start), ImageWord(Last),
+		ByteMask(Offset - Start, FMath::Min<uint64>(End - Start, 4)), ByteMask(0, End - Last), 0, 0 };
+	WGPUBuffer Edges = WebGPUCreateBufferWithData(WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst, 32, 0, Words, sizeof(Words));
+	if (bHead)
+	{
+		wgpuCommandEncoderCopyBufferToBuffer(Encoder, Buffer, Start, Edges, 0, 4);
+	}
+	if (bTail)
+	{
+		wgpuCommandEncoderCopyBufferToBuffer(Encoder, Buffer, Last, Edges, 4, 4);
+	}
+	static WGPUComputePipeline Pipeline = nullptr;   // executor only
+	static WGPUBindGroupLayout Layout = nullptr;
+	if (!Pipeline)
+	{
+		Pipeline = MakePipeline(MergeWordsWGSL, "UE59MergeEdgeWords", Layout);
+	}
+	WGPUBindGroupEntry Entry = WGPU_BIND_GROUP_ENTRY_INIT;
+	Entry.binding = 0; Entry.buffer = Edges; Entry.offset = 0; Entry.size = 32;
+	WGPUBindGroupDescriptor GroupDesc = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+	GroupDesc.layout = Layout;
+	GroupDesc.entryCount = 1;
+	GroupDesc.entries = &Entry;
+	WGPUBindGroup Group = wgpuDeviceCreateBindGroup(GWebGPU.Device, &GroupDesc);
+	WGPUComputePassEncoder Pass = wgpuCommandEncoderBeginComputePass(Encoder, nullptr);
+	wgpuComputePassEncoderSetPipeline(Pass, Pipeline);
+	wgpuComputePassEncoderSetBindGroup(Pass, 0, Group, 0, nullptr);
+	wgpuComputePassEncoderDispatchWorkgroups(Pass, 1, 1, 1);
+	wgpuComputePassEncoderEnd(Pass);
+	wgpuComputePassEncoderRelease(Pass);
+	wgpuBindGroupRelease(Group);
+	// the words between the merged ones from the staging image, then the merged words
+	const uint64 InnerStart = Start + (bHead ? 4 : 0);
+	const uint64 InnerEnd = Start + Bytes - (bTail ? 4 : 0);
+	if (InnerEnd > InnerStart)
+	{
+		wgpuCommandEncoderCopyBufferToBuffer(Encoder, Staging, InnerStart - Start, Buffer, InnerStart, InnerEnd - InnerStart);
+	}
+	if (bHead)
+	{
+		wgpuCommandEncoderCopyBufferToBuffer(Encoder, Edges, 0, Buffer, Start, 4);
+	}
+	if (bTail)
+	{
+		wgpuCommandEncoderCopyBufferToBuffer(Encoder, Edges, 4, Buffer, Last, 4);
+	}
+	wgpuBufferRelease(Edges);     // the encoder keeps them until the copies ran
+	wgpuBufferRelease(Staging);
+}
+
+void WebGPUWriteBufferInOrder(FWebGPUBuffer* Buffer, WGPUCommandEncoder Encoder, uint64 Offset, const void* Data, uint64 Size, uint64 BufferSize)
+{
+	if (Size == 0 || !Buffer->Buffer)
+	{
+		return;
+	}
+	// the buffer's own bytes end at its size (from its arena range's start for a volatile buffer): past it, padding
+	WebGPUCopyWordsInOrder(Buffer->Buffer, Encoder, Offset, Data, Size, Buffer->ArenaOffset + BufferSize);
 	WebGPURefillTwinInOrder(Buffer, Encoder);
 }
 
