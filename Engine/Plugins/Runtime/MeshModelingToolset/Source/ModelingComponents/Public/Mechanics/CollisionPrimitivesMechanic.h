@@ -29,6 +29,7 @@ class FPhysicsDataCollection;
 struct FKAggregateGeom;
 struct FKBoxElem;
 struct FKSphylElem;
+struct FKShapeElem;
 
 UCLASS(MinimalAPI)
 class UCollisionPrimitivesMechanic : 
@@ -79,6 +80,28 @@ public:
 
 	DECLARE_DELEGATE_RetVal(bool, FShouldHideGizmo);
 	FShouldHideGizmo ShouldHideGizmo;
+
+	/**
+	 * Resize one side at a time rather than symmetrically about the center: boxes gain a handle per face, capsules one per end.
+	 * Wires the interval gizmo's negative-axis handles as well as its positive ones, and moves the element's center to compensate so the opposite side stays put.
+	 *
+	 * Off by default, because it changes what dragging an existing handle does. Must be set before Setup(), which is where the gizmos are built.
+	 */
+	UE_API void SetPerFaceResize(bool bEnabled);
+
+	/**
+	 * Color for the interval resize handles. Left unset, they keep the gizmo's own pale green, which does not read well against a lit surface.
+	 * Must be set before Setup(): the color is baked into each handle's scene proxy as the gizmo actor is built, and UIntervalGizmo keeps that actor to itself afterwards.
+	 */
+	UE_API void SetIntervalHandleColor(const FLinearColor& InColor);
+
+	/**
+	 * Let a click anywhere on a shape's surface select it, not just near its drawn outline.
+	 *
+	 * Each shape is ray cast against its own implicit form, so there is nothing cached and nothing to keep in sync.
+	 * Off by default, so picking stays outline-only unless asked for. Safe to toggle while the mechanic is running.
+	 */
+	UE_API void SetSolidHitTesting(bool bEnabled);
 
 protected:
 
@@ -168,12 +191,31 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UGizmoLocalFloatParameterSource> BoxZIntervalSource;
 
+	/**
+	 * Negative-axis box handles, only created when per-face resizing is on.
+	 * The interval gizmo gives these the [-FLT_MAX, 0] range, so they hold the box's minimum extent along each axis while the three above hold the maximum.
+	 */
+	UPROPERTY()
+	TObjectPtr<UGizmoLocalFloatParameterSource> BoxMinXIntervalSource;
+	UPROPERTY()
+	TObjectPtr<UGizmoLocalFloatParameterSource> BoxMinYIntervalSource;
+	UPROPERTY()
+	TObjectPtr<UGizmoLocalFloatParameterSource> BoxMinZIntervalSource;
+
+	bool bPerFaceResize = false;
+
+	TOptional<FLinearColor> IntervalHandleColor;
+
 	UPROPERTY()
 	TObjectPtr<UIntervalGizmo> CapsuleIntervalGizmo = nullptr;
 	UPROPERTY()
 	TObjectPtr<UGizmoLocalFloatParameterSource> CapsuleRadiusIntervalSource;
 	UPROPERTY()
 	TObjectPtr<UGizmoLocalFloatParameterSource> CapsuleLengthIntervalSource;
+
+	/** Negative-Z capsule end, only created for per-side resizing. Holds a value <= 0. */
+	UPROPERTY()
+	TObjectPtr<UGizmoLocalFloatParameterSource> CapsuleMinLengthIntervalSource;
 
 	// Used to make it easy to tell whether the gizmo was moved by the user or by undo/redo or
 	// some other change that we shouldn't respond to. Basing our movement undo/redo on the
@@ -210,6 +252,20 @@ protected:
 	FVector GizmoStartPosition;
 	FQuat	GizmoStartRotation;
 	FVector GizmoStartScale;
+
+	bool bSolidHitTesting = false;
+
+	/**
+	 * Ray cast one element, analytically, in its own local frame. OutRayParam is a world distance.
+	 * Level sets and tapered capsules have no closed form here and are left to the outline test.
+	 */
+	UE_API bool RayCastElement(const FKShapeElem& Elem, const FRay3d& WorldRay, double& OutRayParam) const;
+
+	/**
+	 * The primitive under the cursor, from its outline and, when enabled, its surface.
+	 * Shared by the hit test and the click so the two cannot disagree about what was hit.
+	 */
+	UE_API bool FindHitPrimitive(const FInputDeviceRay& ClickPos, int32& OutPrimitiveID, double& OutRayParam) const;
 
 	// All of the following do not issue undo/redo change objects.
 	UE_API bool HitTest(const FInputDeviceRay& ClickPos, FInputRayHit& ResultOut);
@@ -287,8 +343,14 @@ private:
 	// Helper to get a 'safe' copy of scale in which no elements are zero, so we can divide by each dimension
 	UE_API FVector3d GetSafeAbsScale(FVector3d Scale3D) const;
 	
-	UE_API void SetBoxShapeFromIntervals(FKBoxElem* BoxElem) const;
-	UE_API void SetCapsuleShapeFromIntervals(FKSphylElem* CapsuleElem) const;
+	/**
+	 * Size BoxElem from the interval handle values.
+	 * BaseCenter is where the box sits when its handles are symmetric, which is the gizmo's own position.
+	 * Only per-face resizing reads it, to offset the center by half the handle imbalance.
+	 */
+	UE_API void SetBoxShapeFromIntervals(FKBoxElem* BoxElem, const FVector& BaseCenter) const;
+	/** BaseCenter means the same thing as it does for SetBoxShapeFromIntervals. */
+	UE_API void SetCapsuleShapeFromIntervals(FKSphylElem* CapsuleElem, const FVector& BaseCenter) const;
 };
 
 #undef UE_API

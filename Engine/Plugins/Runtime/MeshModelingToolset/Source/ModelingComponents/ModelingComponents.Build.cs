@@ -30,6 +30,7 @@ public class ModelingComponents : ModuleRules
 			{
 				"CoreUObject",
 				"Chaos",
+				"ChaosCore",
 				"Engine",
 				"RenderCore",
 				"RHI",

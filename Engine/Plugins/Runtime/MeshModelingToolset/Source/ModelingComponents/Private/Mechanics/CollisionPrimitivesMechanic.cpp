@@ -4,9 +4,12 @@
 
 #include "BaseBehaviors/SingleClickOrDragBehavior.h"
 #include "BaseBehaviors/MouseHoverBehavior.h"
+#include "BaseGizmos/GizmoLineHandleComponent.h"
+#include "BaseGizmos/GizmoViewContext.h"
 #include "BaseGizmos/IntervalGizmo.h"
 #include "BaseGizmos/TransformGizmoUtil.h"
 #include "BaseGizmos/TransformProxy.h"
+#include "ContextObjectStore.h"
 #include "Drawing/PreviewGeometryActor.h"
 #include "Drawing/LineSetComponent.h"
 #include "Engine/World.h"
@@ -14,7 +17,11 @@
 #include "ToolSceneQueriesUtil.h"
 #include "ToolSetupUtil.h"
 #include "Transforms/MultiTransformer.h"
+#include "Chaos/Convex.h"
+#include "Chaos/Raycasts.h"
 #include "Physics/PhysicsDataCollection.h"
+#include "PhysicsEngine/ConvexElem.h"
+#include "PhysicsEngine/SphereElem.h"
 #include "Util/ColorConstants.h"
 #include "Generators/LineSegmentGenerators.h"
 
@@ -27,6 +34,53 @@ namespace CollisionPrimitivesMechanicLocals
 	static const FText CollisionPrimitiveDeselectionTransactionText = LOCTEXT("CollisionPrimitiveDeselection", "Collision Primitive Deselection");
 	static const FText CollisionPrimitiveSelectionTransactionText = LOCTEXT("CollisionPrimitiveSelection", "Collision Primitive Selection");
 	static const FText CollisionPrimitiveMovementTransactionText = LOCTEXT("CollisionPrimitiveGeometryChange", "Collision Primitive Geometry Change");
+
+	/**
+	 * Repaints the interval handles as the gizmo actor is built.
+	 * Doing it here rather than afterwards is not a preference: UIntervalGizmo keeps its actor protected, so once the gizmo owns it the handles are out of reach.
+	 */
+	class FColoredIntervalGizmoActorFactory : public FIntervalGizmoActorFactory
+	{
+	public:
+
+		FColoredIntervalGizmoActorFactory(UGizmoViewContext* InGizmoViewContext, const FLinearColor& InColor)
+			: FIntervalGizmoActorFactory(InGizmoViewContext)
+			, Color(InColor)
+		{
+		}
+
+		virtual AIntervalGizmoActor* CreateNewGizmoActor(UWorld* World) const override
+		{
+			AIntervalGizmoActor* const Actor = FIntervalGizmoActorFactory::CreateNewGizmoActor(World);
+
+			if (Actor)
+			{
+				UGizmoLineHandleComponent* const Handles[] =
+				{
+					Actor->UpIntervalComponent, Actor->DownIntervalComponent,
+					Actor->ForwardIntervalComponent, Actor->BackwardIntervalComponent,
+					Actor->RightIntervalComponent, Actor->LeftIntervalComponent
+				};
+
+				for (UGizmoLineHandleComponent* const Handle : Handles)
+				{
+					if (Handle)
+					{
+						Handle->Color = Color;
+
+						// The scene proxy copies Color when it is built, so it has to be told.
+						Handle->NotifyExternalPropertyUpdates();
+					}
+				}
+			}
+
+			return Actor;
+		}
+
+	private:
+
+		FLinearColor Color;
+	};
 
 	void Toggle(TSet<int>& Selection, const TSet<int>& NewSelection)
 	{
@@ -108,13 +162,37 @@ void UCollisionPrimitivesMechanic::Setup(UInteractiveTool* ParentToolIn)
 	CapsuleLengthIntervalSource = NewObject< UGizmoLocalFloatParameterSource >(this);
 
 	// add the interval gizmo
-	GizmoManager->RegisterGizmoType(UIntervalGizmo::GizmoName, NewObject<UIntervalGizmoBuilder>());
+	UIntervalGizmoBuilder* const IntervalGizmoBuilder = NewObject<UIntervalGizmoBuilder>();
+
+	if (IntervalHandleColor.IsSet())
+	{
+		// CreateGizmo runs UIntervalGizmo::Setup straight away, and that is where the actor is spawned, so the factory has to be on the builder before the calls below.
+		UGizmoViewContext* const GizmoViewContext =
+			GetParentTool()->GetToolManager()->GetContextObjectStore()->FindContext<UGizmoViewContext>();
+
+		IntervalGizmoBuilder->GizmoActorBuilder =
+			MakeShared<CollisionPrimitivesMechanicLocals::FColoredIntervalGizmoActorFactory>(GizmoViewContext, IntervalHandleColor.GetValue());
+	}
+
+	GizmoManager->RegisterGizmoType(UIntervalGizmo::GizmoName, IntervalGizmoBuilder);
 	BoxIntervalGizmo = GizmoManager->CreateGizmo<UIntervalGizmo>(UIntervalGizmo::GizmoName, TEXT("BoxSizeInterval"), this);
 
 	UIntervalGizmo::FParameterSources BoxIntervalSources;
 	BoxIntervalSources.RightInterval = BoxXIntervalSource;
 	BoxIntervalSources.ForwardInterval = BoxYIntervalSource;
 	BoxIntervalSources.UpInterval = BoxZIntervalSource;
+
+	if (bPerFaceResize)
+	{
+		BoxMinXIntervalSource = NewObject< UGizmoLocalFloatParameterSource >(this);
+		BoxMinYIntervalSource = NewObject< UGizmoLocalFloatParameterSource >(this);
+		BoxMinZIntervalSource = NewObject< UGizmoLocalFloatParameterSource >(this);
+
+		BoxIntervalSources.LeftInterval = BoxMinXIntervalSource;
+		BoxIntervalSources.BackwardInterval = BoxMinYIntervalSource;
+		BoxIntervalSources.DownInterval = BoxMinZIntervalSource;
+	}
+
 	BoxIntervalGizmo->SetActiveTarget(BoxTransformProxy, BoxIntervalSources);
 
 	CapsuleTransformGizmo = UE::TransformGizmoUtil::CreateCustomTransformGizmo(GizmoManager,
@@ -124,6 +202,14 @@ void UCollisionPrimitivesMechanic::Setup(UInteractiveTool* ParentToolIn)
 	UIntervalGizmo::FParameterSources CapsuleIntervalSources;
 	CapsuleIntervalSources.RightInterval = CapsuleRadiusIntervalSource;
 	CapsuleIntervalSources.UpInterval = CapsuleLengthIntervalSource;
+
+	if (bPerFaceResize)
+	{
+		// Only the length axis splits. Radius keeps its single handle because a capsule has one radius
+		CapsuleMinLengthIntervalSource = NewObject< UGizmoLocalFloatParameterSource >(this);
+		CapsuleIntervalSources.DownInterval = CapsuleMinLengthIntervalSource;
+	}
+
 	CapsuleIntervalGizmo->SetActiveTarget(CapsuleTransformProxy, CapsuleIntervalSources);
 
 	FullTransformGizmo = UE::TransformGizmoUtil::CreateCustomTransformGizmo(GizmoManager,
@@ -583,15 +669,26 @@ void UCollisionPrimitivesMechanic::IntervalGizmoValueChanged(UIntervalGizmo* Int
 	{
 		FKShapeElem* Prim = AggGeom.GetElement(PrimitiveID);
 
+		// Per-side resizing rewrites the center, so it has to start from where the element was when the drag began.
+		// Falling back to the element's current center would re-apply the offset every tick and walk the shape away,
+		// so give up on the element instead. GizmoTransformStarted always sets this before a drag can reach here.
+		const FKShapeElem* const PreDragPrim = PrimitivePreTransform.IsValid() ? PrimitivePreTransform->GetElement(PrimitiveID) : nullptr;
+		if (!ensure(PreDragPrim && PreDragPrim->GetShapeType() == Prim->GetShapeType()))
+		{
+			continue;
+		}
+
+		const FVector BaseCenter = PreDragPrim->GetTransform().GetTranslation();
+
 		switch (Prim->GetShapeType())
 		{
 		case EAggCollisionShape::Sphere:
 			break;
 		case EAggCollisionShape::Box:
-			SetBoxShapeFromIntervals(StaticCast<FKBoxElem*>(Prim));
+			SetBoxShapeFromIntervals(StaticCast<FKBoxElem*>(Prim), BaseCenter);
 			break;
 		case EAggCollisionShape::Sphyl:
-			SetCapsuleShapeFromIntervals(StaticCast<FKSphylElem*>(Prim));
+			SetCapsuleShapeFromIntervals(StaticCast<FKSphylElem*>(Prim), BaseCenter);
 			break;
 		case EAggCollisionShape::Convex:
 			break;
@@ -633,6 +730,10 @@ void UCollisionPrimitivesMechanic::GizmoTransformChanged(UTransformProxy* Proxy,
 		return;
 	}
 
+	// The interval handles carry one size between them, and UpdateGizmoLocation only seeds them for a single selection - which is also the only time UpdateGizmoVisibility shows them. 
+	// Applying them across a multi-selection would stamp that one size onto every shape in it.
+	const bool bIntervalsGovernSelection = (SelectedPrimitiveIDs.Num() == 1);
+
 	FTransform LocalTransform = Transform * LocalToWorldTransform.Inverse();
 
 
@@ -668,17 +769,24 @@ void UCollisionPrimitivesMechanic::GizmoTransformChanged(UTransformProxy* Proxy,
 			ElemTM = StaticCast<FKBoxElem*>(PreTransformPrim)->GetTransform();
 			ElemTM.Accumulate(DeltaTransform, ScalarRegister(1.0));
 			ElemTM.NormalizeRotation();
-			SetBoxShapeFromIntervals(StaticCast<FKBoxElem*>(Prim));
 			ElemTM.SetScale3D(FVector::One());
+			// Sized after being placed, so that a per-side offset is measured from where the drag has just put the element rather than being overwritten by SetTransform.
 			StaticCast<FKBoxElem*>(Prim)->SetTransform(ElemTM);
+			if (bIntervalsGovernSelection)
+			{
+				SetBoxShapeFromIntervals(StaticCast<FKBoxElem*>(Prim), ElemTM.GetTranslation());
+			}
 			break;
 		case EAggCollisionShape::Sphyl:
 			ElemTM = StaticCast<FKSphylElem*>(PreTransformPrim)->GetTransform();
 			ElemTM.Accumulate(DeltaTransform, ScalarRegister(1.0));
 			ElemTM.NormalizeRotation();
-			SetCapsuleShapeFromIntervals(StaticCast<FKSphylElem*>(Prim));
 			ElemTM.SetScale3D(FVector::One());
 			StaticCast<FKSphylElem*>(Prim)->SetTransform(ElemTM);
+			if (bIntervalsGovernSelection)
+			{
+				SetCapsuleShapeFromIntervals(StaticCast<FKSphylElem*>(Prim), ElemTM.GetTranslation());
+			}
 			break;
 		case EAggCollisionShape::Convex:
 			ElemTM = StaticCast<FKConvexElem*>(PreTransformPrim)->GetTransform();
@@ -703,19 +811,56 @@ void UCollisionPrimitivesMechanic::GizmoTransformChanged(UTransformProxy* Proxy,
 	OnCollisionGeometryChanged.Broadcast();
 }
 
-void UCollisionPrimitivesMechanic::SetBoxShapeFromIntervals(FKBoxElem* BoxElem) const
+void UCollisionPrimitivesMechanic::SetBoxShapeFromIntervals(FKBoxElem* BoxElem, const FVector& BaseCenter) const
 {
 	FVector ExternalScale = GetSafeAbsScale(LocalToWorldTransform.GetScale3D());
-	BoxElem->X = FMath::Abs(BoxXIntervalSource->GetParameter() * 2 / ExternalScale.X);
-	BoxElem->Y = FMath::Abs(BoxYIntervalSource->GetParameter() * 2 / ExternalScale.Y);
-	BoxElem->Z = FMath::Abs(BoxZIntervalSource->GetParameter() * 2 / ExternalScale.Z);
+
+	if (!bPerFaceResize)
+	{
+		BoxElem->X = FMath::Abs(BoxXIntervalSource->GetParameter() * 2 / ExternalScale.X);
+		BoxElem->Y = FMath::Abs(BoxYIntervalSource->GetParameter() * 2 / ExternalScale.Y);
+		BoxElem->Z = FMath::Abs(BoxZIntervalSource->GetParameter() * 2 / ExternalScale.Z);
+		return;
+	}
+
+	// The gizmo gives the positive handles a [0, FLT_MAX] range and the negative ones
+	// [-FLT_MAX, 0], so each axis arrives as a Min <= 0 <= Max pair measured from the gizmo.
+	const FVector Max(
+		BoxXIntervalSource->GetParameter() / ExternalScale.X,
+		BoxYIntervalSource->GetParameter() / ExternalScale.Y,
+		BoxZIntervalSource->GetParameter() / ExternalScale.Z);
+
+	const FVector Min(
+		BoxMinXIntervalSource->GetParameter() / ExternalScale.X,
+		BoxMinYIntervalSource->GetParameter() / ExternalScale.Y,
+		BoxMinZIntervalSource->GetParameter() / ExternalScale.Z);
+
+	BoxElem->X = FMath::Abs(Max.X - Min.X);
+	BoxElem->Y = FMath::Abs(Max.Y - Min.Y);
+	BoxElem->Z = FMath::Abs(Max.Z - Min.Z);
+
+	// Moving only one face leaves the box lopsided about the gizmo; shifting the center by half the imbalance is what keeps the opposite face where the user left it.
+	BoxElem->Center = BaseCenter + BoxElem->Rotation.RotateVector((Max + Min) * 0.5);
 }
 
-void UCollisionPrimitivesMechanic::SetCapsuleShapeFromIntervals(FKSphylElem* CapsuleElem) const
+void UCollisionPrimitivesMechanic::SetCapsuleShapeFromIntervals(FKSphylElem* CapsuleElem, const FVector& BaseCenter) const
 {
 	FVector ExternalScale = GetSafeAbsScale(LocalToWorldTransform.GetScale3D());
 	CapsuleElem->Radius = FMath::Abs(CapsuleRadiusIntervalSource->GetParameter() / FMath::Max(ExternalScale.X, ExternalScale.Y));
-	CapsuleElem->Length = FMath::Abs(CapsuleLengthIntervalSource->GetParameter() * 2 / ExternalScale.Z);
+
+	if (!bPerFaceResize)
+	{
+		CapsuleElem->Length = FMath::Abs(CapsuleLengthIntervalSource->GetParameter() * 2 / ExternalScale.Z);
+		return;
+	}
+
+	// Length measures the cylindrical section between the two caps, so these handles sit where the
+	// caps begin rather than at the capsule's tips, same as the symmetric handle above.
+	const double Max = CapsuleLengthIntervalSource->GetParameter() / ExternalScale.Z;
+	const double Min = CapsuleMinLengthIntervalSource->GetParameter() / ExternalScale.Z;
+
+	CapsuleElem->Length = FMath::Abs(Max - Min);
+	CapsuleElem->Center = BaseCenter + CapsuleElem->Rotation.RotateVector(FVector(0.0, 0.0, (Max + Min) * 0.5));
 }
 
 FVector3d UCollisionPrimitivesMechanic::GetSafeAbsScale(FVector3d Scale3D) const
@@ -728,6 +873,9 @@ FVector3d UCollisionPrimitivesMechanic::GetSafeAbsScale(FVector3d Scale3D) const
 
 void UCollisionPrimitivesMechanic::GizmoTransformEnded(UTransformProxy* Proxy)
 {
+	// See GizmoTransformChanged: the interval handles only speak for a single selection.
+	const bool bIntervalsGovernSelection = (SelectedPrimitiveIDs.Num() == 1);
+
 	FKAggregateGeom& AggGeom = PhysicsData->AggGeom;
 	for (int32 PrimitiveID : SelectedPrimitiveIDs)
 	{
@@ -740,12 +888,19 @@ void UCollisionPrimitivesMechanic::GizmoTransformEnded(UTransformProxy* Proxy)
 			StaticCast<FKSphereElem*>(Prim)->Radius *= ElemTM.GetScale3D().GetAbsMax();
 			break;
 		case EAggCollisionShape::Box:
+			// SetTransform has just put the box back on the gizmo, so that is the symmetric center any per-face offset is measured from.
 			StaticCast<FKBoxElem*>(Prim)->SetTransform(ElemTM);
-			SetBoxShapeFromIntervals(StaticCast<FKBoxElem*>(Prim));
+			if (bIntervalsGovernSelection)
+			{
+				SetBoxShapeFromIntervals(StaticCast<FKBoxElem*>(Prim), ElemTM.GetTranslation());
+			}
 			break;
 		case EAggCollisionShape::Sphyl:
 			StaticCast<FKSphylElem*>(Prim)->SetTransform(ElemTM);
-			SetCapsuleShapeFromIntervals(StaticCast<FKSphylElem*>(Prim));
+			if (bIntervalsGovernSelection)
+			{
+				SetCapsuleShapeFromIntervals(StaticCast<FKSphylElem*>(Prim), ElemTM.GetTranslation());
+			}
 			break;
 		case EAggCollisionShape::Convex:
 			StaticCast<FKConvexElem*>(Prim)->SetTransform(ElemTM);
@@ -779,16 +934,180 @@ void UCollisionPrimitivesMechanic::GizmoTransformEnded(UTransformProxy* Proxy)
 
 	PrimitivePreTransform.Reset();
 	bGizmoBeingDragged = false;
+
+	if (bPerFaceResize)
+	{
+		// A per-face drag moves the center out from under the gizmo. Re-seating it here leaves the handles back on the faces, ready for the next drag.
+		// Only safe once bGizmoBeingDragged is clear, or the gizmo being re-initialized feeds back in as another transform edit.
+		UpdateGizmoLocation();
+	}
+}
+
+void UCollisionPrimitivesMechanic::SetPerFaceResize(bool bEnabled)
+{
+	ensureMsgf(BoxIntervalGizmo == nullptr, TEXT("SetPerFaceResize must be called before Setup(), which builds the gizmos."));
+	bPerFaceResize = bEnabled;
+}
+
+void UCollisionPrimitivesMechanic::SetIntervalHandleColor(const FLinearColor& InColor)
+{
+	ensureMsgf(BoxIntervalGizmo == nullptr, TEXT("SetIntervalHandleColor must be called before Setup(), which builds the gizmos."));
+	IntervalHandleColor = InColor;
+}
+
+void UCollisionPrimitivesMechanic::SetSolidHitTesting(bool bEnabled)
+{
+	bSolidHitTesting = bEnabled;
+}
+
+bool UCollisionPrimitivesMechanic::RayCastElement(const FKShapeElem& Elem, const FRay3d& WorldRay, double& OutRayParam) const
+{
+	using namespace Chaos;
+
+	// These shapes are all implicit and all centered on the origin of their own frame, so the work is
+	// the same for each: bring the ray into that frame and use the closed form.
+	const FTransform ElemToWorld = Elem.GetTransform() * (FTransform)LocalToWorldTransform;
+
+	FVec3 LocalDirection = ElemToWorld.InverseTransformVector(WorldRay.Direction);
+	const FReal LocalDirectionLength = LocalDirection.Size();
+
+	if (LocalDirectionLength < UE_SMALL_NUMBER)
+	{
+		return false;
+	}
+
+	LocalDirection /= LocalDirectionLength;
+
+	const FVec3 LocalOrigin = ElemToWorld.InverseTransformPosition(WorldRay.Origin);
+
+	// A scaled frame stretches distances, so the ray length goes in and the hit time comes back out
+	// through the same factor.
+	constexpr FReal WorldRayLength = 1.0e8;
+	const FReal LocalRayLength = WorldRayLength * LocalDirectionLength;
+
+	FReal Time = 0;
+	FVec3 Position(0);
+	FVec3 Normal(0);
+
+	switch (Elem.GetShapeType())
+	{
+	case EAggCollisionShape::Sphere:
+	{
+		const FKSphereElem& Sphere = static_cast<const FKSphereElem&>(Elem);
+		if (!Raycasts::RaySphere(LocalOrigin, LocalDirection, LocalRayLength, (FReal)0,
+			FVec3f(0, 0, 0), (FRealSingle)Sphere.Radius, Time, Position, Normal))
+		{
+			return false;
+		}
+		break;
+	}
+	case EAggCollisionShape::Box:
+	{
+		const FKBoxElem& Box = static_cast<const FKBoxElem&>(Elem);
+		const FVec3 HalfExtents(Box.X * 0.5, Box.Y * 0.5, Box.Z * 0.5);
+
+		FVec3 InverseDirection(0);
+		bool bRayParallel[3];
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			bRayParallel[Axis] = FMath::IsNearlyZero(LocalDirection[Axis]);
+			InverseDirection[Axis] = bRayParallel[Axis] ? 0 : 1.0 / LocalDirection[Axis];
+		}
+
+		FReal ExitTime = 0;
+		if (!Raycasts::RayAabb(LocalOrigin, LocalDirection, InverseDirection, bRayParallel,
+			LocalRayLength, -HalfExtents, HalfExtents, Time, ExitTime))
+		{
+			return false;
+		}
+		break;
+	}
+	case EAggCollisionShape::Sphyl:
+	{
+		const FKSphylElem& Capsule = static_cast<const FKSphylElem&>(Elem);
+
+		// FKSphylElem::Length is the cylindrical section, which is what sits between X1 and X2 here.
+		const FReal HalfLength = Capsule.Length * 0.5;
+		if (!Raycasts::RayCapsule(LocalOrigin, LocalDirection, LocalRayLength, (FReal)0,
+			Capsule.Radius, Capsule.Length, FVec3(0, 0, 1),
+			FVec3(0, 0, -HalfLength), FVec3(0, 0, HalfLength), Time, Position, Normal))
+		{
+			return false;
+		}
+		break;
+	}
+	case EAggCollisionShape::Convex:
+	{
+		const FKConvexElem& Convex = static_cast<const FKConvexElem&>(Elem);
+		const Chaos::FConvexPtr& Hull = Convex.GetChaosConvexMesh();
+
+		int32 FaceIndex = INDEX_NONE;
+		if (!Hull || !Hull->Raycast(LocalOrigin, LocalDirection, LocalRayLength, (FReal)0, Time, Position, Normal, FaceIndex))
+		{
+			return false;
+		}
+		break;
+	}
+	default:
+		return false;
+	}
+
+	// all of these report time zero when the ray starts inside the shape, so a shape the camera sits
+	// in would beat every real hit and swallow the click
+	// there is nothing to aim at from in there anyway, so let the ray carry on to what is inside
+	if (Time <= 0)
+	{
+		return false;
+	}
+
+	OutRayParam = Time / LocalDirectionLength;
+	return true;
+}
+
+bool UCollisionPrimitivesMechanic::FindHitPrimitive(const FInputDeviceRay& ClickPos, int32& OutPrimitiveID, double& OutRayParam) const
+{
+	const FRay3d Ray = (FRay3d)ClickPos.WorldRay;
+	bool bFound = false;
+
+	FGeometrySet3::FNearest Nearest;
+	if (GeometrySet.FindNearestCurveToRay(Ray, Nearest, GeometrySetToleranceTest))
+	{
+		OutPrimitiveID = CurveToPrimitiveLookup[Nearest.ID];
+		OutRayParam = Nearest.RayParam;
+		bFound = true;
+	}
+
+	if (bSolidHitTesting && PhysicsData)
+	{
+		// Bounded by the drawables so the IDs stay the ones the rest of the mechanic works in.
+		for (int32 PrimitiveID = 0; PrimitiveID < PrimitiveRenderData.Num(); ++PrimitiveID)
+		{
+			const FKShapeElem* const Elem = PhysicsData->AggGeom.GetElement(PrimitiveID);
+			double SolidRayParam = 0;
+
+			// Outlines win a tie: they are what the eye is aiming at, and a shape's own surface is
+			// never nearer than the silhouette drawn around it.
+			if (Elem && RayCastElement(*Elem, Ray, SolidRayParam)
+				&& (!bFound || SolidRayParam < OutRayParam))
+			{
+				OutPrimitiveID = PrimitiveID;
+				OutRayParam = SolidRayParam;
+				bFound = true;
+			}
+		}
+	}
+
+	return bFound;
 }
 
 bool UCollisionPrimitivesMechanic::HitTest(const FInputDeviceRay& ClickPos, FInputRayHit& ResultOut)
 {
-	FGeometrySet3::FNearest Nearest;
+	int32 PrimitiveID = INDEX_NONE;
+	double RayParam = 0;
 
-	// See if we hit a curve for selection
-	if (GeometrySet.FindNearestCurveToRay((FRay3d)ClickPos.WorldRay, Nearest, GeometrySetToleranceTest))
+	if (FindHitPrimitive(ClickPos, PrimitiveID, RayParam))
 	{
-		ResultOut = FInputRayHit(Nearest.RayParam);
+		ResultOut = FInputRayHit(RayParam);
 		return true;
 	}
 	return false;
@@ -814,28 +1133,30 @@ void UCollisionPrimitivesMechanic::OnClicked(const FInputDeviceRay& ClickPos)
 	
 	const TSet<int32> PreClickSelection = SelectedPrimitiveIDs;
 	
-	FGeometrySet3::FNearest Nearest;
-	if (GeometrySet.FindNearestCurveToRay((FRay3d)ClickPos.WorldRay, Nearest, GeometrySetToleranceTest))
+	int32 HitPrimitiveID = INDEX_NONE;
+	double HitRayParam = 0;
+
+	if (FindHitPrimitive(ClickPos, HitPrimitiveID, HitRayParam))
 	{
 		if (ShouldAddToSelectionFunc())
 		{
 			if (ShouldRemoveFromSelectionFunc())
 			{
-				Toggle(SelectedPrimitiveIDs, TSet<int>{CurveToPrimitiveLookup[Nearest.ID]});
+				Toggle(SelectedPrimitiveIDs, TSet<int>{HitPrimitiveID});
 			}
 			else
 			{
-				SelectedPrimitiveIDs.Add(CurveToPrimitiveLookup[Nearest.ID]);
+				SelectedPrimitiveIDs.Add(HitPrimitiveID);
 			}
 		}
 		else if (ShouldRemoveFromSelectionFunc())
 		{
-			SelectedPrimitiveIDs.Remove(CurveToPrimitiveLookup[Nearest.ID]);
+			SelectedPrimitiveIDs.Remove(HitPrimitiveID);
 		}
 		else
 		{
 			// Neither key pressed.
-			SelectedPrimitiveIDs = TSet<int>{ CurveToPrimitiveLookup[Nearest.ID] };
+			SelectedPrimitiveIDs = TSet<int>{ HitPrimitiveID };
 		}
 	}
 	else
@@ -910,6 +1231,15 @@ void UCollisionPrimitivesMechanic::UpdateGizmoLocation()
 			BoxXIntervalSource->SetParameter(BoxElem->X * .5 * ExternalScale.X);
 			BoxYIntervalSource->SetParameter(BoxElem->Y * .5 * ExternalScale.Y);
 			BoxZIntervalSource->SetParameter(BoxElem->Z * .5 * ExternalScale.Z);
+
+			if (bPerFaceResize)
+			{
+				// The gizmo has been re-seated on the box's center, so both faces of each axis are
+				// again equidistant from it.
+				BoxMinXIntervalSource->SetParameter(BoxElem->X * -.5 * ExternalScale.X);
+				BoxMinYIntervalSource->SetParameter(BoxElem->Y * -.5 * ExternalScale.Y);
+				BoxMinZIntervalSource->SetParameter(BoxElem->Z * -.5 * ExternalScale.Z);
+			}
 		}
 		if (Shape->GetShapeType() == EAggCollisionShape::Sphyl)
 		{
@@ -918,6 +1248,11 @@ void UCollisionPrimitivesMechanic::UpdateGizmoLocation()
 			const float RadiusScale = FMath::Max(ExternalScaleAbs.X, ExternalScaleAbs.Y);
 			CapsuleRadiusIntervalSource->SetParameter(CapsuleElem->Radius * RadiusScale);
 			CapsuleLengthIntervalSource->SetParameter(CapsuleElem->Length * .5 * ExternalScaleAbs.Z);
+
+			if (bPerFaceResize)
+			{
+				CapsuleMinLengthIntervalSource->SetParameter(CapsuleElem->Length * -.5 * ExternalScaleAbs.Z);
+			}
 		}
 	}
 
@@ -1040,34 +1375,34 @@ void UCollisionPrimitivesMechanic::ClearHover()
 
 bool UCollisionPrimitivesMechanic::OnUpdateHover(const FInputDeviceRay& DevicePos)
 {
-	FGeometrySet3::FNearest Nearest;
+	// Same test the click uses, so that what highlights is what would be selected. BeginHoverSequenceHitTest
+	// already goes through HitTest, so hovering a shell would otherwise open a sequence this ends straight away.
+	int32 HitPrimitiveID = INDEX_NONE;
+	double HitRayParam = 0;
 
-	// see if we're hovering a curve for selection
-	if (GeometrySet.FindNearestCurveToRay((FRay3d)DevicePos.WorldRay, Nearest, GeometrySetToleranceTest))
-	{
-		// Only need to update the hover if we changed the curve
-		if (Nearest.ID != HoveredPrimitiveID)
-		{
-			ClearHover();
-			HoveredPrimitiveID = CurveToPrimitiveLookup[Nearest.ID];
-			if (SelectedPrimitiveIDs.Contains(HoveredPrimitiveID))
-			{
-				PreHoverPrimitiveColor = SelectedColor;
-			}
-			else
-			{
-				PreHoverPrimitiveColor = PrimitiveRenderData[HoveredPrimitiveID].RenderColor;
-			}
-			for (int32 CurveId = PrimitiveRenderData[HoveredPrimitiveID].LineIndexStart; CurveId < PrimitiveRenderData[HoveredPrimitiveID].LineIndexEnd; ++CurveId)
-			{
-				DrawnPrimitiveEdges->SetLineColor(CurveId, HoverColor);
-			}
-		}
-	}
-	else
+	if (!FindHitPrimitive(DevicePos, HitPrimitiveID, HitRayParam))
 	{
 		// Not hovering anything, so done hovering
 		return false;
+	}
+
+	// Only need to update the hover if we changed primitive
+	if (HitPrimitiveID != HoveredPrimitiveID)
+	{
+		ClearHover();
+		HoveredPrimitiveID = HitPrimitiveID;
+		if (SelectedPrimitiveIDs.Contains(HoveredPrimitiveID))
+		{
+			PreHoverPrimitiveColor = SelectedColor;
+		}
+		else
+		{
+			PreHoverPrimitiveColor = PrimitiveRenderData[HoveredPrimitiveID].RenderColor;
+		}
+		for (int32 CurveId = PrimitiveRenderData[HoveredPrimitiveID].LineIndexStart; CurveId < PrimitiveRenderData[HoveredPrimitiveID].LineIndexEnd; ++CurveId)
+		{
+			DrawnPrimitiveEdges->SetLineColor(CurveId, HoverColor);
+		}
 	}
 
 	return true;
