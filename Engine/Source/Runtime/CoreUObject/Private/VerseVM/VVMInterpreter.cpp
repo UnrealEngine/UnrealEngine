@@ -6871,8 +6871,9 @@ public:
 
 		FOpResult::EKind Result = Interpreter.Execute(StackPointer);
 
-		// We must have a concrete effect token when returning to C++, unless that C++ is the VM or never had one to begin with.
-		if (bRequireConcreteEffectToken && !NativeFrame->EffectToken.IsPlaceholder())
+		// Error unwinding, including an AutoRTFM retry, can abandon an unresolved effect token.
+		// Otherwise C++ requires a concrete token unless it is the VM or entered with a placeholder.
+		if (Result != FOpResult::Error && bRequireConcreteEffectToken && !NativeFrame->EffectToken.IsPlaceholder())
 		{
 			V_DIE_IF(Interpreter.EffectToken.Get(Context).IsPlaceholder());
 		}
@@ -6932,8 +6933,9 @@ public:
 
 			Result = Interpreter.Execute(StackPointer);
 
-			// We must have a concrete effect token when returning to C++, unless we never had one to begin with.
-			if (!NativeFrame->EffectToken.IsPlaceholder())
+			// Error unwinding can abandon an unresolved effect token.
+			// Normal execution cannot introduce one.
+			if (Result != FOpResult::Error && !NativeFrame->EffectToken.IsPlaceholder())
 			{
 				V_DIE_IF(Interpreter.EffectToken.Get(Context).IsPlaceholder());
 			}
@@ -7049,8 +7051,9 @@ public:
 			Result = Interpreter.Execute(Context.GetStackPointer());
 		}
 
-		// We must have a concrete effect token when returning to C++, unless we never had one to begin with.
-		if (!NativeFrame->EffectToken.IsPlaceholder())
+		// Error unwinding can abandon an unresolved effect token.
+		// Normal execution cannot introduce one.
+		if (Result != FOpResult::Error && !NativeFrame->EffectToken.IsPlaceholder())
 		{
 			V_DIE_IF(Interpreter.EffectToken.Get(Context).IsPlaceholder());
 		}

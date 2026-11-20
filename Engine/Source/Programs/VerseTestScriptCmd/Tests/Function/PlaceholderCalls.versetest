@@ -334,4 +334,12 @@ assert:
     R := PlaceholderTwiceIfPositive[X]
     X = 4
     R = 8
+
+PlaceholderErrIfPositive(X:int)<transacts>:int = if (X > 0) then Err("positive") else 0
+
+# A runtime error raised by a callee that runs only once its placeholder is bound is reported as a runtime error.
+assert_runtime_error("ErrorRequested"):
+    X := MakePlaceholder(int)
+    R := PlaceholderErrIfPositive(X)
+    X = 1
 }

@@ -131,15 +131,6 @@ assert:
     X = 1
     R = 1
 
-PlaceholderErrIfPositive(X:int)<transacts>:int = if (X > 0) then Err("positive") else 0
-
-# A runtime error raised by code that runs only once the placeholder is bound is reported as a runtime error. This is
-# currently fatal.
-assert_runtime_error("ErrorRequested"):
-    X := MakePlaceholder(int)
-    R := PlaceholderErrIfPositive(X)
-    X = 1
-
 placeholder_resume_cell := class:
     var Contents:int = 0
 

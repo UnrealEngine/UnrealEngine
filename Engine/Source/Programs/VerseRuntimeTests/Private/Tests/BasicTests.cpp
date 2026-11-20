@@ -3,6 +3,7 @@
 #include "AutoRTFM.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "TestHelpers.h"
+#include "VerseContentScope.h"
 #include "VerseVM/Inline/VVMClassInline.h"
 #include "VerseVM/Inline/VVMEqualInline.h"
 #include "VerseVM/Inline/VVMIntInline.h"
@@ -37,6 +38,7 @@
 #include "VerseVM/VVMMap.h"
 #include "VerseVM/VVMMarkStackVisitor.h"
 #include "VerseVM/VVMMutableArray.h"
+#include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMPlaceholder.h"
 #include "VerseVM/VVMRational.h"
 #include "VerseVM/VVMRef.h"
@@ -492,6 +494,53 @@ void VVerseVMTestWBox::VisitReferencesImpl<Verse::FMarkStackVisitor>(Verse::FMar
 
 DEFINE_DERIVED_VCPPCLASSINFO(VVerseVMTestWBox);
 Verse::TGlobalTrivialEmergentTypePtr<&VVerseVMTestWBox::StaticCppClassInfo> VVerseVMTestWBox::GlobalTrivialEmergentType;
+
+namespace ErrorUnwindTest
+{
+using namespace Verse;
+
+// The thunk is a plain function pointer, so its state is file-static. Every It resets it.
+int32 NumConcreteCalls = 0;
+bool bDoRetry = true;
+
+AUTORTFM_DISABLE void Reset()
+{
+	NumConcreteCalls = 0;
+	bDoRetry = true;
+}
+
+// Blocks on a placeholder argument, then retries the transaction the first time it runs with a concrete one.
+// NumConcreteCalls counts the runs with a concrete argument.
+// The NumConcreteCalls == 2 assertions rely on the default retry mode: under RetryNestedToo the thunk does not retry.
+AUTORTFM_DISABLE FNativeCallResult RetryOnceBlockThunk(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
+{
+	V_REQUIRE_CONCRETE(Arguments[0]);
+	++NumConcreteCalls;
+	return Context.Close([] {
+		if (AutoRTFM::ForTheRuntime::GetRetryTransaction() == AutoRTFM::ForTheRuntime::RetryNestedToo)
+		{
+			return;
+		}
+
+		if (bDoRetry)
+		{
+			AutoRTFM::OnRetry([] { bDoRetry = false; });
+			AutoRTFM::CascadingRetryTransaction();
+		}
+		else
+		{
+			AutoRTFM::OnAbort([] { bDoRetry = true; });
+			AutoRTFM::OnCommit([] { bDoRetry = true; });
+		}
+	});
+}
+
+AUTORTFM_DISABLE VFunction& NewRetryOnceBlockFunction(FRunningContext Context)
+{
+	VNativeProcedure& Procedure = VNativeProcedure::New(Context, 1, RetryOnceBlockThunk, VUniqueString::New(Context, "RetryOnceBlock"));
+	return VFunction::New(Context, Procedure, GlobalFalse());
+}
+} // namespace ErrorUnwindTest
 
 void FVerseVMBasicTestFixture::Define()
 {
@@ -4121,6 +4170,93 @@ void FVerseVMBasicTestFixture::Define()
 						check(Array1.GetValue(J).AsInt32() == J % Capacity);
 					}
 				}
+			});
+		});
+	});
+
+	Describe("Error unwinding with an unresolved effect token", [this]() {
+		// The native function suspends on an unbound argument, so it runs from the Move that binds it, leniently and outside
+		// any failure context. Retrying the transaction from there unwinds the interpreter with an error while its effect
+		// token is still unresolved.
+		It("should produce the expected value when a native retries its transaction from a lenient suspension", [this]() {
+			WithRunningContextAndFrankenGC([this](FRunningContext Context) {
+				ErrorUnwindTest::Reset();
+				VFunction& RetryOnceBlockFunction = ErrorUnwindTest::NewRetryOnceBlockFunction(Context);
+
+				VRef& Ref = VRef::New(Context);
+				Ref.SetNonTransactionally(Context, VInt(0));
+
+				FEmptyLocationOpEmitter Emitter(Context, 1, 0);
+				const FRegisterIndex ArgumentRegister = Emitter.Argument(0);
+				const FRegisterIndex PlaceholderRegister = Emitter.AllocateRegister();
+				const FRegisterIndex ScratchRegister = Emitter.AllocateRegister();
+				const FRegisterIndex ResultRegister = Emitter.AllocateRegister();
+				const FRegisterIndex OldRegister = Emitter.AllocateRegister();
+				const FRegisterIndex NewRegister = Emitter.AllocateRegister();
+				const FConstantIndex RefConstant = Emitter.AllocateConstant(Ref);
+				const FConstantIndex RetryOnceBlockConstant = Emitter.AllocateConstant(RetryOnceBlockFunction);
+				const FConstantIndex FiveConstant = Emitter.AllocateConstant(VInt(5));
+
+				// An effect before the call, so that the effect token the call returns to is not the entry token.
+				Emitter.RefGet(OldRegister, RefConstant);
+				Emitter.Add(NewRegister, OldRegister, FiveConstant);
+				Emitter.RefSet(RefConstant, NewRegister);
+				Emitter.Call(
+					ScratchRegister, RetryOnceBlockConstant, TArray<FValueOperand>{PlaceholderRegister},
+					TArray<TWriteBarrier<VUniqueString>>{}, TArray<FValueOperand>{}, /*bCalleeYields*/ false);
+				Emitter.Move(PlaceholderRegister, ArgumentRegister);
+				Emitter.Add(ResultRegister, ArgumentRegister, FiveConstant);
+				Emitter.Return(ResultRegister);
+				VFunction& Function = MakeFunction(Context, Emitter);
+
+				FOpResult Result = TransactThenInvoke(Context, Function, VInt(3));
+				TestTrue("The function returned 8", Result.IsReturn() && Result.Value.IsInt32() && Result.Value.AsInt32() == 8);
+				TestEqual("The native function ran again after the retry", ErrorUnwindTest::NumConcreteCalls, 2);
+				TestTrue(
+					"The retry rolled back the write before the call, leaving exactly one",
+					Ref.Get(Context).IsInt32() && Ref.Get(Context).AsInt32() == 5);
+			});
+		});
+
+		It("should produce the expected value when a spawned function's native retries its transaction from a lenient suspension", [this]() {
+			WithRunningContextAndFrankenGC([this](FRunningContext Context) {
+				ErrorUnwindTest::Reset();
+				VFunction& RetryOnceBlockFunction = ErrorUnwindTest::NewRetryOnceBlockFunction(Context);
+
+				VRef& Ref = VRef::New(Context);
+				Ref.SetNonTransactionally(Context, VInt(0));
+
+				FEmptyLocationOpEmitter Emitter(Context, 0, 0);
+				const FRegisterIndex PlaceholderRegister = Emitter.AllocateRegister();
+				const FRegisterIndex ScratchRegister = Emitter.AllocateRegister();
+				const FRegisterIndex OldRegister = Emitter.AllocateRegister();
+				const FRegisterIndex NewRegister = Emitter.AllocateRegister();
+				const FConstantIndex RefConstant = Emitter.AllocateConstant(Ref);
+				const FConstantIndex RetryOnceBlockConstant = Emitter.AllocateConstant(RetryOnceBlockFunction);
+				const FConstantIndex FiveConstant = Emitter.AllocateConstant(VInt(5));
+
+				// An effect before the call, so that the effect token the call returns to is not the entry token.
+				Emitter.RefGet(OldRegister, RefConstant);
+				Emitter.Add(NewRegister, OldRegister, FiveConstant);
+				Emitter.RefSet(RefConstant, NewRegister);
+				Emitter.Call(
+					ScratchRegister, RetryOnceBlockConstant, TArray<FValueOperand>{PlaceholderRegister},
+					TArray<TWriteBarrier<VUniqueString>>{}, TArray<FValueOperand>{}, /*bCalleeYields*/ false);
+				Emitter.Move(PlaceholderRegister, FiveConstant);
+				Emitter.Return(FiveConstant);
+				VFunction& Function = MakeFunction(Context, Emitter);
+
+				auto Scope = verse::MakeContentScope(nullptr);
+				verse::FContentScopeGuard ScopeGuard(Scope);
+				FOpResult Result{FOpResult::Error};
+				Context.TransactThenEnterVM([&] {
+					Result = Function.Spawn(Context, VFunction::Args{});
+				});
+				TestFalse("The spawn did not end with an error", Result.IsError());
+				TestEqual("The native function ran again after the retry", ErrorUnwindTest::NumConcreteCalls, 2);
+				TestTrue(
+					"The retry rolled back the write before the call, leaving exactly one",
+					Ref.Get(Context).IsInt32() && Ref.Get(Context).AsInt32() == 5);
 			});
 		});
 	});
