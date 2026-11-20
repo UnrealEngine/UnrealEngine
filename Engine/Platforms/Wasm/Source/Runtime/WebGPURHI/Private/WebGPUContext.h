@@ -85,6 +85,18 @@ namespace UE::WebGPU
 
 	void EndPassIfOpen();
 
+	/** Ends an open compute pass only (consecutive dispatches share one) */
+	void EndComputePass();
+
+	/** Where a buffer upload recorded now stands against the render passes (UnlockBuffer_BottomOfPipe). Executor */
+	enum class EUploadPassState : uint8
+	{
+		None,       // no render pass of the engine is open: the upload goes on the encoder after EndPassIfOpen
+		NotBegun,   // an RHI render pass whose WebGPU pass has not begun (no draw yet): the upload goes on the encoder before it
+		Open,       // between draws of an open WebGPU render pass, which ending would split (UE-413118)
+	};
+	EUploadPassState UploadPassState();
+
 	FWebGPUTexture* AsTexture(FRHIResource* Resource);
 
 	/** -WebGPUTraceFrame=N: logs the passes, draws, dispatches and their bindings of render frames N and N+1 (debugging) */
