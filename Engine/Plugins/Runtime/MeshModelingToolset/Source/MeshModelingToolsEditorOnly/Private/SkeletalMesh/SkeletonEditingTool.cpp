@@ -585,6 +585,8 @@ void USkeletonEditingTool::RegisterActions(FInteractiveToolActionSet& InOutActio
 	RegisterSelectComponentsAction(InOutActionSet, GetActionId());
 	RegisterSelectionFilterCyclingAction(InOutActionSet, GetActionId());
 	RegisterSnapAction(InOutActionSet, GetActionId());
+	RegisterSnapTranslationAction(InOutActionSet, GetActionId());
+	RegisterSnapOrientationAction(InOutActionSet, GetActionId());
 }
 
 namespace SkeletonEditingTool::Private
@@ -607,6 +609,8 @@ namespace SkeletonEditingTool::Private
 		constexpr const TCHAR* SelectComponents            = TEXT("SelectComponents");
 		constexpr const TCHAR* ComponentCycling            = TEXT("ComponentCycling");
 		constexpr const TCHAR* SnapBone                    = TEXT("SnapBone");
+		constexpr const TCHAR* SnapBoneTranslation         = TEXT("SnapBoneTranslation");
+		constexpr const TCHAR* SnapBoneOrientation         = TEXT("SnapBoneOrientation");
 	}
 }
 
@@ -888,13 +892,47 @@ void USkeletonEditingTool::RegisterSnapAction(FInteractiveToolActionSet& InOutAc
 	using namespace SkeletonEditingTool::Private;
 	InOutActionSet.RegisterAction(this, InActionId, Commands::SnapBone,
 		LOCTEXT("SnapBone", "Snap Bone"),
-		LOCTEXT("SnapBoneBonesDesc", "Snap Bone"),
+		LOCTEXT("SnapBoneBonesDesc", "Snap the bone to the selected components using the Snap Mode."),
 		EModifierKey::None, EKeys::V,
 		[this]()
 		{
 			if (Properties->bEnableComponentSelection)
 			{
-				SnapBoneToComponentSelection(Operation == EEditingOperation::Create);
+				SnapBoneToComponentSelection(Operation == EEditingOperation::Create, SnapMode);
+				UpdateGizmo();
+			}
+		});
+}
+
+void USkeletonEditingTool::RegisterSnapTranslationAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
+{
+	using namespace SkeletonEditingTool::Private;
+	InOutActionSet.RegisterAction(this, InActionId, Commands::SnapBoneTranslation,
+		LOCTEXT("SnapBoneTranslation", "Snap Bone Translation"),
+		LOCTEXT("SnapBoneTranslationDesc", "Snap the bone location to the selected components, keeping its rotation."),
+		EModifierKey::Shift, EKeys::V,
+		[this]()
+		{
+			if (Properties->bEnableComponentSelection)
+			{
+				SnapBoneToComponentSelection(Operation == EEditingOperation::Create, ESkeletonSnapMode::Translation);
+				UpdateGizmo();
+			}
+		});
+}
+
+void USkeletonEditingTool::RegisterSnapOrientationAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
+{
+	using namespace SkeletonEditingTool::Private;
+	InOutActionSet.RegisterAction(this, InActionId, Commands::SnapBoneOrientation,
+		LOCTEXT("SnapBoneOrientation", "Snap Bone Orientation"),
+		LOCTEXT("SnapBoneOrientationDesc", "Snap the bone rotation to the selected components, keeping its location."),
+		EModifierKey::Alt, EKeys::V,
+		[this]()
+		{
+			if (Properties->bEnableComponentSelection)
+			{
+				SnapBoneToComponentSelection(Operation == EEditingOperation::Create, ESkeletonSnapMode::Orientation);
 				UpdateGizmo();
 			}
 		});
@@ -1099,7 +1137,7 @@ void USkeletonEditingTool::UnParentBones()
 	CancelChange();
 }
 
-void USkeletonEditingTool::SnapBoneToComponentSelection(const bool bCreate)
+void USkeletonEditingTool::SnapBoneToComponentSelection(const bool bCreate, const ESkeletonSnapMode InSnapMode)
 {
 	const TArray<int32> IDs = GetSelectedComponents();
 	if (IDs.IsEmpty())
@@ -1127,6 +1165,21 @@ void USkeletonEditingTool::SnapBoneToComponentSelection(const bool bCreate)
 	const int32 ParentBoneIndex = bCreate ? BoneIndex : RefSkeleton.GetRawParentIndex(BoneIndex);
 	
 	FTransform NewTransform = ComputeTransformFromComponents(IDs);
+	if (!bCreate)
+	{
+		// Snapping never changes the bone scale
+		FTransform CurrentGlobal = Modifier->GetTransform(BoneIndex, true);
+		if (InSnapMode != ESkeletonSnapMode::Orientation)
+		{
+			CurrentGlobal.SetLocation(NewTransform.GetLocation());
+		}
+		if (InSnapMode != ESkeletonSnapMode::Translation)
+		{
+			CurrentGlobal.SetRotation(NewTransform.GetRotation());
+		}
+		NewTransform = CurrentGlobal;
+	}
+
 	const FTransform& ParentGlobal = Modifier->GetTransform(ParentBoneIndex, true);
 	NewTransform = NewTransform.GetRelativeTransform(ParentGlobal);
 
