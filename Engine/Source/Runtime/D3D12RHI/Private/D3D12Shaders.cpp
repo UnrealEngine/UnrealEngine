@@ -218,8 +218,8 @@ TShaderType* InitStandardShader(TShaderType* InShader, TArrayView<const uint8> I
 
 #if D3D12_SUPPORTS_PARTIAL_PROGRAMS
 
-// Creates a vertex or pixel shader collection for the partial-program path, or returns null when the
-// shader can't use it. Mesh and amplification collections are currently disabled.
+// Creates a vertex, mesh or pixel shader collection for the partial-program path, or returns null when the
+// shader can't use it. Amplification shaders get no collection (see CanUsePartialProgramPath).
 // Variant selects the partial program variant (see ForEachPartialProgramVariant).
 static TRefCountPtr<ID3D12StateObject> CreatePartialProgramStateObject(
 	const FD3D12ShaderData& Shader,
@@ -474,8 +474,14 @@ FVertexShaderRHIRef FD3D12DynamicRHI::RHICreateVertexShader(const FRHICreateShad
 FMeshShaderRHIRef FD3D12DynamicRHI::RHICreateMeshShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
 	FD3D12MeshShader* Shader = InitStandardShader(new FD3D12MeshShader(), CreateShaderDesc.Code);
-	// Mesh partial programs are disabled because they currently fail on supported drivers.
-	// Only vertex and pixel shader partial programs are supported for now.
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS && D3D12_PARTIAL_PROGRAMS_SUPPORT_MESH_SHADERS
+	if (Shader && GRHISupportsPartialPrograms)
+	{
+		// FD3D12MeshShader stores no variant collections, so mesh shaders must not have variant flags.
+		check(GetPartialProgramVariantFlags(SF_Mesh) == EShaderPipelineUsageFlags::None);
+		CreatePartialProgramStateObjects(*Shader, Shader->GetShaderName(), SF_Mesh, CreateShaderDesc.PipelineUsage, Shader->EntryPoint, GetAdapter(), nullptr);
+	}
+#endif
 	return Shader;
 }
 

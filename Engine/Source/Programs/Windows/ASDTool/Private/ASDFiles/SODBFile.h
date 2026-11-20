@@ -29,8 +29,43 @@ enum class ESODBEntryType : uint8
 enum class ESODBPartialProgramType : uint8
 {
 	Vertex,
-	Pixel
+	Pixel,
+	Mesh
 };
+
+/** Shader frequency whose DXIL a partial program of the given type holds. */
+inline EShaderFrequency GetPartialProgramFrequency(ESODBPartialProgramType Type)
+{
+	switch (Type)
+	{
+	case ESODBPartialProgramType::Pixel:
+		return SF_Pixel;
+	case ESODBPartialProgramType::Mesh:
+		return SF_Mesh;
+	default:
+		return SF_Vertex;
+	}
+}
+
+/** Whether the partial program is a pre-rasterization program (vertex or mesh). */
+inline bool IsPreRasterPartialProgram(ESODBPartialProgramType Type)
+{
+	return Type != ESODBPartialProgramType::Pixel;
+}
+
+/** Lowercase name of the partial program type for logs and labels. */
+inline const TCHAR* GetPartialProgramTypeName(ESODBPartialProgramType Type)
+{
+	switch (Type)
+	{
+	case ESODBPartialProgramType::Pixel:
+		return TEXT("pixel");
+	case ESODBPartialProgramType::Mesh:
+		return TEXT("mesh");
+	default:
+		return TEXT("vertex");
+	}
+}
 
 struct FSODBEntry
 {

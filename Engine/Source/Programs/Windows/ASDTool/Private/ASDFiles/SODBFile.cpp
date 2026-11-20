@@ -792,8 +792,22 @@ static bool ReadStateObjectDesc(
 				return false;
 			}
 			Entry.PartialProgramName = Partial->ProgramName ? Partial->ProgramName : L"";
-			Entry.PartialProgramType = Partial->ProgramType == D3D12_PARTIAL_GRAPHICS_PROGRAM_TYPE_PRERASTERIZATION_SHADER
-				? ESODBPartialProgramType::Vertex : ESODBPartialProgramType::Pixel;
+			Entry.PartialProgramType = ESODBPartialProgramType::Pixel;
+			if (Partial->ProgramType == D3D12_PARTIAL_GRAPHICS_PROGRAM_TYPE_PRERASTERIZATION_SHADER)
+			{
+				// Vertex programs always carry a topology subobject (FPartialProgramDesc::Build); mesh programs never do.
+				// Scan the collection's own subobject list rather than following the partial desc's pointers.
+				bool bHasTopology = false;
+				for (UINT TopologySubobjectIndex = 0; TopologySubobjectIndex < Desc.NumSubobjects; ++TopologySubobjectIndex)
+				{
+					if (Desc.pSubobjects[TopologySubobjectIndex].Type == D3D12_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY)
+					{
+						bHasTopology = true;
+						break;
+					}
+				}
+				Entry.PartialProgramType = bHasTopology ? ESODBPartialProgramType::Vertex : ESODBPartialProgramType::Mesh;
+			}
 			break;
 		}
 	}
@@ -812,7 +826,7 @@ static bool ReadStateObjectDesc(
 				{
 					return false;
 				}
-				const int32 Frequency = Entry.PartialProgramType == ESODBPartialProgramType::Vertex ? SF_Vertex : SF_Pixel;
+				const int32 Frequency = GetPartialProgramFrequency(Entry.PartialProgramType);
 				Entry.StageDXBC[Frequency].SetNumUninitialized((int32)Library->DXILLibrary.BytecodeLength);
 				FMemory::Memcpy(Entry.StageDXBC[Frequency].GetData(), Library->DXILLibrary.pShaderBytecode, Library->DXILLibrary.BytecodeLength);
 				if (Library->NumExports > 0 && Library->pExports && Library->pExports[0].ExportToRename)
@@ -855,7 +869,7 @@ static bool ReadStateObjectDesc(
 		case D3D12_STATE_SUBOBJECT_TYPE_PRERASTERIZATION_SHADERS_PARTIAL_PROGRAM_FIELDS:
 		{
 			const D3D12_PRERASTERIZATION_SHADERS_PARTIAL_PROGRAM_FIELDS_DESC* Fields = static_cast<const D3D12_PRERASTERIZATION_SHADERS_PARTIAL_PROGRAM_FIELDS_DESC*>(Subobject.pDesc);
-			if (Fields && Entry.PartialProgramType == ESODBPartialProgramType::Vertex)
+			if (Fields && IsPreRasterPartialProgram(Entry.PartialProgramType))
 			{
 				Entry.PartialProgramVariant |= GetPartialProgramVariantFromPreRasterFields(*Fields);
 			}
@@ -867,7 +881,7 @@ static bool ReadStateObjectDesc(
 	}
 
 	Entry.EntryType = (!Entry.PartialProgramName.IsEmpty() &&
-		!Entry.StageDXBC[Entry.PartialProgramType == ESODBPartialProgramType::Vertex ? SF_Vertex : SF_Pixel].IsEmpty())
+		!Entry.StageDXBC[GetPartialProgramFrequency(Entry.PartialProgramType)].IsEmpty())
 		? ESODBEntryType::Partial
 		: ESODBEntryType::Graphics;
 	return Entry.EntryType == ESODBEntryType::Partial;

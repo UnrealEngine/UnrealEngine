@@ -385,8 +385,10 @@ bool FSODBSharedView::BuildPartialEntry(int32 Index, FSODBEntry& OutEntry) const
 	// Reject values the writer never produces.
 	const ESODBPartialProgramType PartialProgramType = static_cast<ESODBPartialProgramType>(Desc.PartialProgramType);
 	const EShaderPipelineUsageFlags PartialProgramVariant = static_cast<EShaderPipelineUsageFlags>(Desc.PartialProgramVariant);
-	const bool bValidProgramType = PartialProgramType == ESODBPartialProgramType::Vertex || PartialProgramType == ESODBPartialProgramType::Pixel;
-	const EShaderFrequency Frequency = PartialProgramType == ESODBPartialProgramType::Vertex ? SF_Vertex : SF_Pixel;
+	const bool bValidProgramType = PartialProgramType == ESODBPartialProgramType::Vertex
+		|| PartialProgramType == ESODBPartialProgramType::Pixel
+		|| PartialProgramType == ESODBPartialProgramType::Mesh;
+	const EShaderFrequency Frequency = GetPartialProgramFrequency(PartialProgramType);
 	if (!bValidProgramType || !IsValidPartialProgramVariant(Frequency, PartialProgramVariant))
 	{
 		return false;

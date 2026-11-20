@@ -57,7 +57,7 @@ struct FGenerateSODBArgs
 	// signature, so this must match the client's r.D3D12.StaticRootSignatureMode.
 	ED3D12StaticRootSignatureMode PartialRootSignatureMode = ED3D12StaticRootSignatureMode::StaticRootCBVPerStage;
 	bool bAllCompute     = false;  // Include all compute shaders from bytecode archives (no SHK required)
-	bool bAllPartial     = false;  // -AllPartial: emit every eligible vertex and pixel partial program
+	bool bAllPartial     = false;  // -AllPartial: emit every eligible vertex, mesh and pixel partial program
 	bool bSingleThreaded = false;
 	bool bCleanOutput    = false;
 	bool bSplitSODB      = false;
@@ -101,7 +101,10 @@ struct FGenerateSODBStats
 	int32  ComputePSOsWritten  = 0;
 	int32  ComputePSOsFailed   = 0;
 	int32  PartialProgramsWritten = 0;
-	int32  PartialProgramsExcludePSWritten = 0;
+	int32  PartialProgramsVertexWritten = 0;	// Subset of PartialProgramsWritten.
+	int32  PartialProgramsExcludePSWritten = 0;	// Subset of PartialProgramsVertexWritten.
+	int32  PartialProgramsPixelWritten = 0;		// Subset of PartialProgramsWritten.
+	int32  PartialProgramsMeshWritten = 0;		// Subset of PartialProgramsWritten.
 	int32  PartialProgramsSkippedUnsupportedInputs = 0;
 	int32  PartialProgramsFailed  = 0;
 	int32  GraphicsPSOsWritten = 0;
@@ -126,7 +129,7 @@ static void PrintGenerateSODBUsage()
 	UE_LOGF(LogASDTool, Display, "    -ExeFilename=<string>: application exe filename (e.g. MyGame-Win64-Test.exe)");
 	UE_LOGF(LogASDTool, Display, "At least one collection source (required):");
 	UE_LOGF(LogASDTool, Display, "    -AllCompute: collect all compute shaders from bytecode archives");
-	UE_LOGF(LogASDTool, Display, "    -AllPartial: collect all eligible vertex and pixel partial programs");
+	UE_LOGF(LogASDTool, Display, "    -AllPartial: collect all eligible vertex, mesh and pixel partial programs");
 	UE_LOGF(LogASDTool, Display, "    -BundleDir=<dir>: directory of .upipelinecache files (graphics + compute PSOs)");
 	UE_LOGF(LogASDTool, Display, "Optional grouping:");
 	UE_LOGF(LogASDTool, Display, "    -ShkDir=<dir>: directory of SHK files -- routes compute shaders into named groups");
@@ -957,7 +960,7 @@ static int32 CollectPipelineFileCachePSOs(
 
 //--------------------------------------------------------------------------------------------------
 // CollectPartialPrograms
-// Collects partial programs for each eligible vertex and pixel shader in the cache into the
+// Collects partial programs for each eligible vertex, mesh and pixel shader in the cache into the
 // default group, including usage-selected variants. Candidates are sorted by hash for deterministic output.
 // The DXIL entry point (ExportToRename) comes from the EntryPoint optional-data record; shaders
 // lacking it are skipped, since a guessed name yields a state object that fails deep inside the
@@ -989,8 +992,7 @@ static int32 CollectPartialPrograms(
 
 	auto AddPartialEntry = [&](const FShaderHash& Hash, const FCachedShaderEntry& Cached, ESODBPartialProgramType PartialType, EShaderPipelineUsageFlags Variant) -> bool
 	{
-		const bool bIsVertex = PartialType == ESODBPartialProgramType::Vertex;
-		const EShaderFrequency Frequency = bIsVertex ? SF_Vertex : SF_Pixel;
+		const EShaderFrequency Frequency = GetPartialProgramFrequency(PartialType);
 		check(IsValidPartialProgramVariant(Frequency, Variant));
 
 		FSODBEntry Entry(MakePartialKeyHash(Hash, PartialType, Variant));
@@ -1004,7 +1006,7 @@ static int32 CollectPartialPrograms(
 		if (NameHash == 0)
 		{
 			UE_LOGF(LogASDTool, Error, "  Partial: %ls shader %ls has no DXBC checksum to name it",
-				bIsVertex ? TEXT("vertex") : TEXT("pixel"), *Hash.ToString());
+				GetPartialProgramTypeName(PartialType), *Hash.ToString());
 			return false;
 		}
 		wchar_t ProgramName[32];
@@ -1023,7 +1025,7 @@ static int32 CollectPartialPrograms(
 		if (!BuildGraphicsShaderRootSignature(StageBlob, D3D12_RESOURCE_BINDING_TIER_3, /*bHasInputLayout=*/true, RootSignatureMode, RootSigBlob))
 		{
 			UE_LOGF(LogASDTool, Error, "  Partial: root signature build failed for %ls shader %ls",
-				bIsVertex ? TEXT("vertex") : TEXT("pixel"), *Hash.ToString());
+				GetPartialProgramTypeName(PartialType), *Hash.ToString());
 			return false;
 		}
 		Entry.RootSigBlob = RootSigBlob;
@@ -1038,7 +1040,9 @@ static int32 CollectPartialPrograms(
 	for (const TPair<FShaderHash, FCachedShaderEntry>& Pair : ShaderCache)
 	{
 		const FCachedShaderEntry& Cached = Pair.Value;
-		if ((Cached.Frequency != SF_Vertex && Cached.Frequency != SF_Pixel) || Cached.DXBCData.IsEmpty() || Cached.FullBlob.IsEmpty())
+		const bool bIsPartialFrequency = Cached.Frequency == SF_Vertex || Cached.Frequency == SF_Pixel
+			|| (D3D12_PARTIAL_PROGRAMS_SUPPORT_MESH_SHADERS && Cached.Frequency == SF_Mesh);
+		if (!bIsPartialFrequency || Cached.DXBCData.IsEmpty() || Cached.FullBlob.IsEmpty())
 		{
 			continue;
 		}
@@ -1059,18 +1063,36 @@ static int32 CollectPartialPrograms(
 	for (const FShaderHash& Hash : CandidateHashes)
 	{
 		const FCachedShaderEntry& Cached = ShaderCache.FindChecked(Hash);
-		const ESODBPartialProgramType PartialType = Cached.Frequency == SF_Vertex
-			? ESODBPartialProgramType::Vertex
-			: ESODBPartialProgramType::Pixel;
+		ESODBPartialProgramType PartialType = ESODBPartialProgramType::Vertex;
+		if (Cached.Frequency == SF_Pixel)
+		{
+			PartialType = ESODBPartialProgramType::Pixel;
+		}
+		else if (Cached.Frequency == SF_Mesh)
+		{
+			PartialType = ESODBPartialProgramType::Mesh;
+		}
 		// Match the variants created at runtime for this shader's pipeline usages.
 		ForEachPartialProgramVariant(Cached.Frequency, Cached.PipelineUsage, [&](EShaderPipelineUsageFlags Variant)
 		{
 			if (AddPartialEntry(Hash, Cached, PartialType, Variant))
 			{
 				++OutStats.PartialProgramsWritten;
-				if (EnumHasAnyFlags(Variant, EShaderPipelineUsageFlags::SupportsNullPixelShader))
+				switch (PartialType)
 				{
-					++OutStats.PartialProgramsExcludePSWritten;
+				case ESODBPartialProgramType::Vertex:
+					++OutStats.PartialProgramsVertexWritten;
+					if (EnumHasAnyFlags(Variant, EShaderPipelineUsageFlags::SupportsNullPixelShader))
+					{
+						++OutStats.PartialProgramsExcludePSWritten;
+					}
+					break;
+				case ESODBPartialProgramType::Pixel:
+					++OutStats.PartialProgramsPixelWritten;
+					break;
+				case ESODBPartialProgramType::Mesh:
+					++OutStats.PartialProgramsMeshWritten;
+					break;
 				}
 			}
 			else
@@ -1082,15 +1104,16 @@ static int32 CollectPartialPrograms(
 
 	if (MissingEntryPointCount > 0)
 	{
-		UE_LOGF(LogASDTool, Warning, "  Partial collection: skipped %d vertex/pixel shader(s) without EntryPoint optional data.", MissingEntryPointCount);
+		UE_LOGF(LogASDTool, Warning, "  Partial collection: skipped %d vertex/mesh/pixel shader(s) without EntryPoint optional data.", MissingEntryPointCount);
 	}
 	if (UnsupportedPixelSemanticCount > 0)
 	{
 		UE_LOGF(LogASDTool, Display, "  Partial collection: skipped %d pixel shader(s) with unsupported input semantics.", UnsupportedPixelSemanticCount);
 		OutStats.PartialProgramsSkippedUnsupportedInputs += UnsupportedPixelSemanticCount;
 	}
-	UE_LOGF(LogASDTool, Display, "  Partial collection: collected %d partial program(s) (%d vertex ExcludePS).",
-		OutStats.PartialProgramsWritten, OutStats.PartialProgramsExcludePSWritten);
+	UE_LOGF(LogASDTool, Display, "  Partial collection: collected %d partial program(s) (%d vertex incl. %d ExcludePS, %d pixel, %d mesh).",
+		OutStats.PartialProgramsWritten, OutStats.PartialProgramsVertexWritten, OutStats.PartialProgramsExcludePSWritten,
+		OutStats.PartialProgramsPixelWritten, OutStats.PartialProgramsMeshWritten);
 	return OutStats.PartialProgramsWritten > 0 || (CandidateHashes.IsEmpty() && MissingEntryPointCount == 0 && UnsupportedPixelSemanticCount > 0) ? 0 : 6;
 }
 
@@ -1125,7 +1148,18 @@ static void ValidateCollectedPSOs(const TMap<FString, TUniquePtr<FSODBGroup>>& G
 			}
 			else if (Entry.EntryType == ESODBEntryType::Partial)
 			{
-				Kind = Entry.PartialProgramType == ESODBPartialProgramType::Vertex ? TEXT("vs") : TEXT("ps");
+				switch (Entry.PartialProgramType)
+				{
+				case ESODBPartialProgramType::Pixel:
+					Kind = TEXT("ps");
+					break;
+				case ESODBPartialProgramType::Mesh:
+					Kind = TEXT("ms");
+					break;
+				default:
+					Kind = TEXT("vs");
+					break;
+				}
 			}
 			const FString VariantTag = Entry.EntryType == ESODBEntryType::Partial ? GetPartialProgramVariantTag(Entry.PartialProgramVariant) : FString();
 			const FString Label = FString::Printf(TEXT("%s%s%s/%s"), Kind, VariantTag.IsEmpty() ? TEXT("") : TEXT("-"), *VariantTag,
@@ -1316,8 +1350,10 @@ static void PrintStats(
 	UE_LOGF(LogASDTool, Display, "  Graphics PSOs:          %d written  (%d failed)",  Stats.GraphicsPSOsWritten, Stats.GraphicsPSOsFailed);
 	if (Args.bAllPartial)
 	{
-		UE_LOGF(LogASDTool, Display, "  Partial programs:       %d written  (%d vertex ExcludePS, %d skipped unsupported, %d failed)",
-			Stats.PartialProgramsWritten, Stats.PartialProgramsExcludePSWritten, Stats.PartialProgramsSkippedUnsupportedInputs, Stats.PartialProgramsFailed);
+		UE_LOGF(LogASDTool, Display, "  Partial programs:       %d written  (%d vertex incl. %d ExcludePS, %d pixel, %d mesh, %d skipped unsupported, %d failed)",
+			Stats.PartialProgramsWritten, Stats.PartialProgramsVertexWritten, Stats.PartialProgramsExcludePSWritten,
+			Stats.PartialProgramsPixelWritten, Stats.PartialProgramsMeshWritten,
+			Stats.PartialProgramsSkippedUnsupportedInputs, Stats.PartialProgramsFailed);
 	}
 	UE_LOGF(LogASDTool, Display, "  Total time:             %.1f s", Stats.ElapsedSeconds);
 }

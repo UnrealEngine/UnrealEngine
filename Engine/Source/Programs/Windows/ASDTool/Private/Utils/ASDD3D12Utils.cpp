@@ -652,8 +652,9 @@ bool FPartialProgramDesc::Build(const FSODBEntry& Entry)
 		return false;
 	}
 
+	const bool bIsPreRasterProgram = IsPreRasterPartialProgram(Entry.PartialProgramType);
 	const bool bIsVertexProgram = Entry.PartialProgramType == ESODBPartialProgramType::Vertex;
-	const TArray<uint8>& DXIL = bIsVertexProgram ? Entry.StageDXBC[SF_Vertex] : Entry.StageDXBC[SF_Pixel];
+	const TArray<uint8>& DXIL = Entry.StageDXBC[GetPartialProgramFrequency(Entry.PartialProgramType)];
 	if (DXIL.IsEmpty())
 	{
 		return false;
@@ -684,7 +685,8 @@ bool FPartialProgramDesc::Build(const FSODBEntry& Entry)
 	}
 
 	ApplyPreRasterPartialProgramVariant(VertexFields, Entry.PartialProgramVariant);
-	VertexFields.LateLinkInputLayoutSubobject = true;
+	// Mesh shaders have no input assembler; matches the runtime collection.
+	VertexFields.LateLinkInputLayoutSubobject = bIsVertexProgram;
 	PixelFields.LateLinkRasterizerSubobject = true;
 	PixelFields.LateLinkBlendSubobject = true;
 	PixelFields.LateLinkSampleMaskSubobject = true;
@@ -705,12 +707,12 @@ bool FPartialProgramDesc::Build(const FSODBEntry& Entry)
 	PartialDesc.ProgramName = *Entry.PartialProgramName;
 	PartialDesc.NumExports = 1;
 	PartialDesc.pExports = &ExportNamePtr;
-	PartialDesc.ProgramType = bIsVertexProgram
+	PartialDesc.ProgramType = bIsPreRasterProgram
 		? D3D12_PARTIAL_GRAPHICS_PROGRAM_TYPE_PRERASTERIZATION_SHADER
 		: D3D12_PARTIAL_GRAPHICS_PROGRAM_TYPE_PIXEL_SHADER;
 
 	const uint32 FieldsIndex = NumSubobjects;
-	if (bIsVertexProgram)
+	if (bIsPreRasterProgram)
 	{
 		Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_PRERASTERIZATION_SHADERS_PARTIAL_PROGRAM_FIELDS, &VertexFields };
 	}
@@ -720,6 +722,7 @@ bool FPartialProgramDesc::Build(const FSODBEntry& Entry)
 	}
 	PartialSubobjects[NumPartialSubobjects++] = &Subobjects[FieldsIndex];
 
+	// Mesh shaders define their output topology, so only vertex programs take a topology subobject.
 	if (bIsVertexProgram)
 	{
 		const uint32 TopologyIndex = NumSubobjects;

@@ -81,6 +81,13 @@ inline uint64 GetPartialProgramNameHash(const void* Bytecode, SIZE_T BytecodeSiz
 }
 
 /**
+ * Whether mesh shaders get partial programs, both as runtime collections and as offline ASD entries.
+ */
+#ifndef D3D12_PARTIAL_PROGRAMS_SUPPORT_MESH_SHADERS
+	#define D3D12_PARTIAL_PROGRAMS_SUPPORT_MESH_SHADERS 0
+#endif
+
+/**
  * Partial program variants. Each partial program is built for a variant: a subset of the shader's
  * EShaderPipelineUsageFlags that changes code generation. None is the default program; every other
  * variant is a separate program. Runtime collections and offline ASD compiles enumerate and build the

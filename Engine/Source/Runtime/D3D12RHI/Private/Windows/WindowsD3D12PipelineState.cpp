@@ -1080,7 +1080,8 @@ static void RecordClassicGraphicsPipelineState(const FD3D12LowLevelGraphicsPipel
 // Why a graphics PSO uses the classic path instead of a generic program linking partial programs.
 enum class EPartialProgramFallback : uint8
 {
-	MeshOrAmplificationShader,
+	AmplificationShader,
+	MeshShader,
 	NoPixelShader,
 	MissingCollection,
 	UnsupportedInputs,
@@ -1102,7 +1103,8 @@ static const TCHAR* GetPartialProgramFallbackName(EPartialProgramFallback Reason
 {
 	switch (Reason)
 	{
-	case EPartialProgramFallback::MeshOrAmplificationShader:	return TEXT("MeshOrAmplificationShader");
+	case EPartialProgramFallback::AmplificationShader:			return TEXT("AmplificationShader");
+	case EPartialProgramFallback::MeshShader:					return TEXT("MeshShader");
 	case EPartialProgramFallback::NoPixelShader:				return TEXT("NoPixelShader");
 	case EPartialProgramFallback::MissingCollection:			return TEXT("MissingCollection");
 	case EPartialProgramFallback::UnsupportedInputs:			return TEXT("UnsupportedInputs");
@@ -1309,13 +1311,21 @@ static bool CanUsePartialProgramPath(const GraphicsPipelineCreationArgs_POD* Cre
 
 	const FD3D12LowLevelGraphicsPipelineStateDesc& Desc = CreationArgs->Desc;
 
-	// Mesh and amplification shader partial programs are currently unsupported because the
-	// mesh path fails on supported drivers. Only VS + PS partial programs are enabled.
-	if (Desc.UsesMeshShaders() || Desc.Desc.AS.BytecodeLength > 0)
+	// A pre-rasterization partial program holds the amplification and mesh shader together, so per-shader
+	// collections cannot cover AS + MS pairs.
+	if (Desc.Desc.AS.BytecodeLength > 0)
 	{
-		OutReason = EPartialProgramFallback::MeshOrAmplificationShader;
+		OutReason = EPartialProgramFallback::AmplificationShader;
 		return false;
 	}
+
+#if !D3D12_PARTIAL_PROGRAMS_SUPPORT_MESH_SHADERS
+	if (Desc.Desc.MS.BytecodeLength > 0)
+	{
+		OutReason = EPartialProgramFallback::MeshShader;
+		return false;
+	}
+#endif
 
 	// Collections are created after shader loading. If one is unavailable, use the classic PSO path
 	// rather than creating a partial lazily during PSO creation.
@@ -1323,7 +1333,7 @@ static bool CanUsePartialProgramPath(const GraphicsPipelineCreationArgs_POD* Cre
 	if (!bHasPixelShader && !Desc.PreRasterPartial)
 	{
 		// Only vertex shaders tagged SupportsNullPixelShader get an ExcludePS collection, so the vertex
-		// shader is untagged or its ExcludePS collection could not be created.
+		// shader is untagged or its ExcludePS collection could not be created. Mesh shaders have none.
 		OutReason = EPartialProgramFallback::NoPixelShader;
 		return false;
 	}
