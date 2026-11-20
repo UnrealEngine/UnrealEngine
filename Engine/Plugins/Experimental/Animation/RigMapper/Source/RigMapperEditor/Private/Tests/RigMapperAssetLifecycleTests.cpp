@@ -10,6 +10,9 @@
 #include "Animation/Skeleton.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "ContentBrowserModule.h"
+#include "ControlRig.h"
+#include "ControlRigBlueprintGeneratedClass.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "EdGraphNode_Comment.h"
@@ -19,6 +22,7 @@
 #include "Framework/Docking/TabManager.h"
 #include "HAL/FileManager.h"
 #include "IContentBrowserSingleton.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
@@ -36,6 +40,7 @@
 #include "RigMapperGraph/SRigMapperDefinitionGraphEditor.h"
 #include "RigMapperGraphScriptTypes.h"
 #include "RigMapperGraphService.h"
+#include "RigVMBlueprintGeneratedClass.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/Linker.h"
 #include "UObject/Package.h"
@@ -808,6 +813,58 @@ bool FRigMapperAssetLifecycleUnsavedReferencerTest::RunTest(const FString& Param
 
 	const FRigMapperScriptAssetInfo Deleted = URigMapperAssetService::DeleteDefinition(Created.Definition, false, true);
 	TestTrue(*FString::Printf(TEXT("Delete succeeds once the reference is gone: %s"), *Deleted.Status), Deleted.bSucceeded);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperAssetLifecycleUnsavedControlRigTest,
+	"RigMapper.AssetLifecycle.UnsavedControlRig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperAssetLifecycleUnsavedControlRigTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::RigMapper::EditorGraph::Tests::AssetLifecycle;
+
+	const FString AssetPath = MakeAssetPath(TEXT("RM_UnsavedRig"));
+	const FString RigPackageName = MakeAssetPath(TEXT("CR_UnsavedRig"));
+	ON_SCOPE_EXIT
+	{
+		if (UPackage* RigPackage = FindPackage(nullptr, *RigPackageName))
+		{
+			RigPackage->SetDirtyFlag(false);
+		}
+		ReleaseTestPackage(RigPackageName);
+		ReleaseTestPackage(AssetPath);
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		DeleteSavedFile(AssetPath);
+	};
+
+	const FRigMapperScriptAssetInfo Created = URigMapperAssetService::CreateDefinition(AssetPath, false);
+	if (!TestTrue(*FString::Printf(TEXT("CreateDefinition succeeds: %s"), *Created.Status), Created.bSucceeded))
+	{
+		return false;
+	}
+
+	// An unsaved Control Rig Blueprint that does not reference the definition. Delete serializes the objects of every
+	// unsaved package to look for soft references, and this class creates a temporary VM each time it is serialized.
+	UPackage* RigPackage = CreatePackage(*RigPackageName);
+	const UBlueprint* RigBlueprint = FKismetEditorUtilities::CreateBlueprint(
+		UControlRig::StaticClass(),
+		RigPackage,
+		*FPackageName::GetLongPackageAssetName(RigPackageName),
+		BPTYPE_Normal,
+		UControlRigBlueprint::StaticClass(),
+		URigVMBlueprintGeneratedClass::StaticClass());
+	if (!TestNotNull(TEXT("A Control Rig Blueprint is created"), RigBlueprint))
+	{
+		return false;
+	}
+	TestNotNull(TEXT("Its class is the one that creates a VM when serialized"),
+		Cast<UControlRigBlueprintGeneratedClass>(RigBlueprint->GeneratedClass.Get()));
+	RigPackage->MarkPackageDirty();
+	TestTrue(TEXT("The Control Rig Blueprint is unsaved"), RigPackage->IsDirty());
+
+	const FRigMapperScriptAssetInfo Deleted = URigMapperAssetService::DeleteDefinition(Created.Definition, false, true);
+	TestTrue(*FString::Printf(TEXT("Delete succeeds while a Control Rig Blueprint is unsaved: %s"), *Deleted.Status), Deleted.bSucceeded);
 	return true;
 }
 

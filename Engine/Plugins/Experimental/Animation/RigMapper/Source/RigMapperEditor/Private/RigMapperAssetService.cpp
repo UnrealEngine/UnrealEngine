@@ -301,7 +301,11 @@ namespace UE::RigMapper::AssetService::Private
 			{
 				bReferencesDefinition |= InPath.GetAssetPath() == DefinitionAssetPath;
 			});
-			ForEachObjectWithPackage(Package, [InDefinition, &bReferencesDefinition, &SoftReferenceVisitor](UObject* Object)
+			// Gathered first: iterating a package locks the object hash tables, and a serializer may create objects
+			// (a Control Rig Blueprint class creates a temporary VM), which is fatal while they are locked.
+			TArray<UObject*> PackageObjects;
+			GetObjectsWithPackage(Package, PackageObjects);
+			for (UObject* Object : PackageObjects)
 			{
 				TArray<UObject*> ObjectReferences;
 				FReferenceFinder Finder(ObjectReferences, nullptr, /*bInRequireDirectOuter=*/false, /*bInShouldIgnoreArchetype=*/true);
@@ -311,8 +315,11 @@ namespace UE::RigMapper::AssetService::Private
 				{
 					Object->Serialize(SoftReferenceVisitor);
 				}
-				return !bReferencesDefinition;
-			});
+				if (bReferencesDefinition)
+				{
+					break;
+				}
+			}
 			if (bReferencesDefinition)
 			{
 				OutNames.Add(ScannedPackageName);
