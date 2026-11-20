@@ -112,6 +112,12 @@ FAutoConsoleVariableRef CVarPredictsFieldLaneDebugSkipPassChance(
 	TEXT("Server, for tests: chance, 0 to 1, that a replication pass sends no field values to a data-stream client, drawn from a fixed seed per client."),
 	ECVF_Cheat);
 
+TAutoConsoleVariable<int32> CVarPredictsNativeClassCompatibilityEnforcement(
+	TEXT("Verse.Predicts.NativeClassCompatibilityEnforcement"),
+	static_cast<int32>(EPredictsNativeClassCompatibilityEnforcement::WarnAndIgnoreObject),
+	TEXT("How the server responds when <predicts> would replicate an object whose native class, or a native ancestor, lacks @predicts_compatible: ")
+	TEXT("0 no check, 1 don't replicate it and warn, 2 also raise a Verse runtime error."));
+
 bool GPredictsCircuitBreakerCutOffServerData = true;
 FAutoConsoleVariableRef CVarPredictsCircuitBreakerCutOffServerData(
 	TEXT("Verse.Predicts.CircuitBreaker.CutOffServerData"),

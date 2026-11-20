@@ -231,6 +231,11 @@ void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugSetPredictsEnabl
 	Verse::CVarPredictsEnabled->Set(bEnabled, ECVF_SetByCode);
 }
 
+void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugSetNativeClassCompatibilityEnforcementCVar(int64 Mode)
+{
+	Verse::CVarPredictsNativeClassCompatibilityEnforcement->Set(static_cast<int32>(Mode), ECVF_SetByCode);
+}
+
 void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugReplicateToClients()
 {
 	VersePredicts().DebugReplicateToClients();
@@ -368,6 +373,14 @@ void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugResetAllDataAndC
 	ResetCVarToDefault(&*Verse::CVarPredictsFieldLaneDebugSkipPassPeriod);
 	ResetCVarToDefault(&*Verse::CVarPredictsFieldLaneDebugSkipPassCount);
 	ResetCVarToDefault(&*Verse::CVarPredictsFieldLaneDebugSkipPassChance);
+#if WITH_ENGINE
+	ResetCVarToDefault(Verse::CVarPredictsNativeClassCompatibilityEnforcement.AsVariable());
+#else
+	// The check is off by default in the engine, so unit tests enforce it: a test fixture class that <predicts>
+	// replicates without @predicts_compatible fails its test.
+	Verse::CVarPredictsNativeClassCompatibilityEnforcement->Set(
+		static_cast<int32>(Verse::EPredictsNativeClassCompatibilityEnforcement::RuntimeErrorAndIgnoreObject), ECVF_SetByCode);
+#endif
 }
 
 int64 VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugRegisterFunc(int64 Context, TVerseFunction<void()> F)

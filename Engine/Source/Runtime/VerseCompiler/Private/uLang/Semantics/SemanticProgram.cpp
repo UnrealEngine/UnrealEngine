@@ -1258,6 +1258,11 @@ void CSemanticProgram::PopulateCoreAPI()
         _predictsExternClass->AddAttributeClass(_attributeScopeData);
     }
 
+    _predictsCompatibleClass = CreateAttributeClass(VerseModuleBuiltInPart, "predicts_compatible", _attributeClass, SAccessLevel::EKind::EpicInternal);
+    {
+        _predictsCompatibleClass->AddAttributeClass(_attributeScopeClass);
+    }
+
     // TODO-Verse: Likely future attributes:
     // - [deprecated] - gives warning when used
 

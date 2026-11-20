@@ -13,6 +13,7 @@ TestPredictsManagedObjects<public> := module:
 
         CheckContentScopeWorldContext<public><native>()<predicts>:void
 
+    @predicts_compatible
     managed_with_setobjectid<public><native> := class:
         Event<predicts><native>:subscribable_event_intrnl(int) = subscribable_event_intrnl(int){}
         GetSecretInt<native><public>()<predicts>:int
@@ -100,6 +101,7 @@ TestPredictsManagedObjects<public> := module:
     ClientPinTestDismountContent<public><native>()<transacts>:void
 
 TestPredictsNativeEvent<public> := module:
+    @predicts_compatible
     some_class<public><native> := class:
         NativeSignalSomeEvent<public><native>(:int)<predicts>:void
         GetSomeEventSubscriptionCount<public><native>()<predicts>:int
@@ -107,6 +109,7 @@ TestPredictsNativeEvent<public> := module:
 
 TestPredictsPredictedBool<public> := module:
     # wraps a C++ FPredictedBool so unit tests can drive and inspect every state transition
+    @predicts_compatible
     predicted_bool_test_class<public><native> := class:
         ServerSet<public><native>(:logic)<predicts>:void
         ClientSet<public><native>(:logic)<predicts>:void
@@ -124,10 +127,39 @@ TestPredictsNativeStruct<public> := module:
         Marked<public><native><predicts>:int = 0
         Unmarked<public><native>:int = 0
 
+    @predicts_compatible
     native_predicts_struct_holder<public><native> := class:
         var S<public><predicts><native>:native_predicts_struct = native_predicts_struct{}
         # a field that is no <predicts> var, which the native field tests register and mark by hand
         var PlainS<public><native>:native_predicts_struct = native_predicts_struct{}
+
+TestPredictsNativeCompatibility<public> := module:
+    @predicts_compatible
+    compatible_native_class<public><native> := class {}
+
+    # Opted in, as is its native parent: replication sends it, also through a field typed as the parent.
+    @predicts_compatible
+    compatible_native_subclass<public><native> := class(compatible_native_class) {}
+
+    # Not opted in, though its native parent is. A field typed as the parent can hold it; replication refuses it.
+    incompatible_native_subclass<public><native> := class(compatible_native_class) {}
+
+    incompatible_native_class<public><native> := class {}
+
+    # Opted in, but its native parent is not: every native class in the hierarchy must opt in.
+    @predicts_compatible
+    compatible_native_subclass_of_incompatible<public><native> := class(incompatible_native_class) {}
+
+    # Replicates to clients as the engine's replication ticker does: once the content scope running this tick ends,
+    # outside any content scope and transaction. Yield the tick (NextTick) to let it run.
+    ReplicateToClientsFromTicker<public><native>()<transacts>:void
+
+    # Record the Verse runtime errors reported since the last reset. A block cannot otherwise see an error raised after
+    # it has finished, such as one raised by the replication ticker.
+    ResetRuntimeErrors<public><native>()<transacts>:void
+    GetRuntimeErrorCount<public><native>()<transacts>:int
+    # Fails if no runtime error was reported since the last reset.
+    GetLastRuntimeErrorDiagnosticName<public><native>()<transacts><decides>:string
 
 TestPredictsClientErrorReport<public> := module:
     ResetClientErrorReport<public><native>()<transacts>:void

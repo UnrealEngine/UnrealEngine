@@ -5,11 +5,13 @@ using { /Verse.org/Native }
 
 # Name mangled to avoid collision with creator code despite epic_internal SOL-7898
 @cpp_name("verse::event_base_intrnl")
+@predicts_compatible
 event_base_intrnl<native><epic_internal> := class{}
 
 @doc("A *recurring*, successively signaled parametric `event` with a `payload` allowing a {
       }simple mechanism to coordinate between concurrent tasks.")
 @cpp_name("verse::event")
+@predicts_compatible
 event<native><public>(t:type) := class(event_base_intrnl, signalable(t), awaitable(t), @available{MinUploadedAtFNVersion:=4300} listenable(t)):
 
     @doc("Suspends the current task until another task calls `Signal`.\n{
@@ -38,6 +40,7 @@ event<public>() := event(tuple())
 # Name mangled to avoid collision with creator code despite epic_internal SOL-7898.
 # This type should be deleted and use event instead once we get event API changes complete
 @cpp_name("verse::subscribable_event_intrnl")
+@predicts_compatible
 subscribable_event_intrnl<native><epic_internal>(t:type) := class(event(t), listenable(t)):
  
      @doc("Registers `Callback` to be invoked each time `Signal` is called.\n{

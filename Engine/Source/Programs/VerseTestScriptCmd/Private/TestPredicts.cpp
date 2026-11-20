@@ -7,6 +7,12 @@
 #include "VerseTestScriptCmd.TestPredictsManagedObjects.managed_with_net_relevancy.gen.ipp"
 #include "VerseTestScriptCmd.TestPredictsManagedObjects.managed_with_setobjectid.gen.ipp"
 #include "VerseTestScriptCmd.TestPredictsManagedObjects.some_managed_class.gen.ipp"
+#include "VerseTestScriptCmd.TestPredictsNativeCompatibility.compatible_native_class.gen.ipp"
+#include "VerseTestScriptCmd.TestPredictsNativeCompatibility.compatible_native_subclass.gen.ipp"
+#include "VerseTestScriptCmd.TestPredictsNativeCompatibility.compatible_native_subclass_of_incompatible.gen.ipp"
+#include "VerseTestScriptCmd.TestPredictsNativeCompatibility.gen.ipp"
+#include "VerseTestScriptCmd.TestPredictsNativeCompatibility.incompatible_native_class.gen.ipp"
+#include "VerseTestScriptCmd.TestPredictsNativeCompatibility.incompatible_native_subclass.gen.ipp"
 #include "VerseTestScriptCmd.TestPredictsNativeEvent.some_class.gen.ipp"
 #include "VerseTestScriptCmd.TestPredictsNativeStruct.native_predicts_struct.gen.ipp"
 #include "VerseTestScriptCmd.TestPredictsNativeStruct.native_predicts_struct_holder.gen.ipp"
@@ -22,6 +28,7 @@
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
+#include "VerseContentScope.h"
 #include "VerseEvent.h"
 #include "VersePredicts.h"
 #include "VersePredictsTesting.h"
@@ -929,6 +936,60 @@ namespace TestPredictsPredictedBool {
 TNonNullPtr<predicted_bool_test_class> ServerMakePredictedBoolTestObject()
 {
     return NewObject<predicted_bool_test_class>();
+}
+}
+
+namespace TestPredictsNativeCompatibility {
+struct FReportedRuntimeErrors
+{
+    int64 Count = 0;
+    Verse::ERuntimeDiagnostic LastDiagnostic{};
+};
+static FReportedRuntimeErrors ReportedRuntimeErrors;
+
+void ReplicateToClientsFromTicker()
+{
+    // The engine replicates from FTSTicker, which runs after Verse content scopes have ended and outside any
+    // transaction. The harness's equivalent is the moment the root content scope of this tick is popped.
+    AutoRTFM::OnCommit([]
+    {
+        verse::FContentScopeGuard::OnInactive([]
+        {
+            check(!verse::FContentScopeGuard::IsActive() && !AutoRTFM::IsTransactional());
+            VersePredicts().DebugReplicateToClients();
+        });
+    });
+}
+
+void ResetRuntimeErrors()
+{
+    UE_AUTORTFM_OPEN
+    {
+        [[maybe_unused]] static const FDelegateHandle ObserverHandle{
+            FVerseRuntimeErrorDelegates::OnVerseRuntimeError.AddLambda(
+                [](const Verse::ERuntimeDiagnostic Diagnostic, const FText&, const FString&)
+                {
+                    ++ReportedRuntimeErrors.Count;
+                    ReportedRuntimeErrors.LastDiagnostic = Diagnostic;
+                })};
+
+        ReportedRuntimeErrors = {};
+    };
+}
+
+int64 GetRuntimeErrorCount()
+{
+    return ReportedRuntimeErrors.Count;
+}
+
+TOptional<verse::string> GetLastRuntimeErrorDiagnosticName()
+{
+    if (ReportedRuntimeErrors.Count == 0)
+    {
+        return NullOpt;
+    }
+
+    return verse::string{FString{Verse::GetRuntimeDiagnosticInfo(ReportedRuntimeErrors.LastDiagnostic).Name}};
 }
 }
 

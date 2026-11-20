@@ -484,6 +484,8 @@ public:
 	bool IsBPVerseDialect() const { return (SolClassFlags & VCLASS_BPVerseDialect) != VCLASS_None; }
 	bool OverridesSceneEventOnReceive() const { return (SolClassFlags & VCLASS_OverridesSceneEventOnReceive) != VCLASS_None; }
 	bool IsSceneEventOnReceiveClientRunnable() const { return (SolClassFlags & VCLASS_SceneEventOnReceiveClientRunnable) != VCLASS_None; }
+	/** True if this class itself has the @predicts_compatible attribute. Subclasses do not inherit it. */
+	bool IsPredictsCompatible() const { return (SolClassFlags & VCLASS_PredictsCompatible) != VCLASS_None; }
 
 	void SetNativeBound() { SolClassFlags |= VCLASS_NativeBound; }
 	void SetHasTransientSubobjects() { SolClassFlags |= VCLASS_HasTransientSubobjects; }

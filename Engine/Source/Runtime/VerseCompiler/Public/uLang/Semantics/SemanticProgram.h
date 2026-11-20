@@ -417,6 +417,7 @@ public:
     CClass* _setterClass{nullptr};
     CClass* _predictsClass{nullptr};      // <predicts> - data definition that should be accessible from <predicts> contexts
     CClass* _predictsExternClass{nullptr};  // @predicts_extern - marks a <predicts> field whose value is replicated by another system
+    CClass* _predictsCompatibleClass{nullptr}; // @predicts_compatible - <native> class whose native implementation supports being replicated by <predicts>
     CClass* _uhtComparableClass{nullptr}; // <uht_comparable> - native UHT structure that supports equality
 
     CClass* _attributeScopeAttribute{ nullptr };    // @attribscope_attribute - attribute which can be used with prefix @attr syntax

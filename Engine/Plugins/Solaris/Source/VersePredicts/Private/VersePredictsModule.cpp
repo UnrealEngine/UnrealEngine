@@ -21,6 +21,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectInstancingGraph.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/Script.h"
 #include "UObject/SoftObjectPath.h"
@@ -525,6 +526,10 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 	 */
 	TSet<FVersePredictsID> NativeFieldRoots;
 	FPredictsReachabilityCollector ReachabilityCollector{*this};
+
+	/** Classes ReportIncompatibleObject has already reported, so each incompatible class is reported once. */
+	TSet<TObjectKey<UClass>> ReportedPredictsIncompatibleClasses;
+
 	UE::Net::FNetBitArray SendableHeaders[VersePredictsNet::Config::MaxClients];
 	UE::Net::FNetBitArray SendableObjects[VersePredictsNet::Config::MaxClients];
 
@@ -844,6 +849,64 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		return InternedClass.ClassID;
 	}
 
+	/**
+	 * Native classes were written for the server, so a client shell of one is undefined behavior unless every native
+	 * Verse class in its hierarchy opted in with @predicts_compatible. Returns the first one in Class's super chain,
+	 * Class included, that did not, or null. Non-native Verse classes and plain C++ classes (such as `@import_as`
+	 * bases) need no opt-in.
+	 */
+	static const UVerseClass* FindIncompatibleNativeClass(const UVerseClass& Class)
+	{
+		for (const UClass* ChainClass = &Class; ChainClass != nullptr; ChainClass = ChainClass->GetSuperClass())
+		{
+			const UVerseClass* VerseClass = Cast<UVerseClass>(ChainClass);
+			if (VerseClass != nullptr && (VerseClass->IsNativeBound() || VerseClass->IsUHTNative()) && !VerseClass->IsPredictsCompatible())
+			{
+				return VerseClass;
+			}
+		}
+		return nullptr;
+	}
+
+	/** Logs that Obj is not replicated, and raises a Verse runtime error in RuntimeErrorAndIgnoreObject, once per class. */
+	void ReportIncompatibleObject(
+		const UObject& Obj,
+		const UVerseClass& Class,
+		const UVerseClass& IncompatibleNativeClass,
+		Verse::EPredictsNativeClassCompatibilityEnforcement Enforcement)
+	{
+		bool bAlreadyReported = false;
+		ReportedPredictsIncompatibleClasses.Add(TObjectKey<UClass>(&Class), &bAlreadyReported);
+		if (bAlreadyReported)
+		{
+			return;
+		}
+
+		PREDICTS_LOG(Warning, FVersePredictsNode::Server(), "%ls cannot be replicated: native class %ls lacks @predicts_compatible",
+			*DebugStr(&Obj), *IncompatibleNativeClass.GetName());
+		if (Enforcement != Verse::EPredictsNativeClassCompatibilityEnforcement::RuntimeErrorAndIgnoreObject)
+		{
+			return;
+		}
+
+		// Replication runs from a ticker with no active content scope, and RaiseVerseRuntimeError only reports to the
+		// user while one is active. The transient scope is what gets terminated, so the session keeps running.
+		TOptional<verse::FTransientContentScopeGuard> ContentScopeGuard;
+		if (!verse::FContentScopeGuard::IsActive())
+		{
+#if WITH_ENGINE
+			ContentScopeGuard.Emplace(Obj.GetWorld());
+#else
+			ContentScopeGuard.Emplace(nullptr);
+#endif
+		}
+		RAISE_VERSE_RUNTIME_ERROR_FORMAT(
+			Verse::ERuntimeDiagnostic::ErrRuntime_NativeInternal,
+			TEXT("An object of class `%s` cannot be replicated by <predicts> because its native class `%s` does not support prediction."),
+			*Class.GetName(),
+			*IncompatibleNativeClass.GetName());
+	}
+
 	FVersePredictsID RegisterObject(UObject* Obj, bool bMarkDirty = true)
 	{
 		if (const FVersePredictsID* ExistingID = Node.IDFromObject.Find(Obj))
@@ -858,26 +921,44 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 			return {};
 		}
 
-		++Stats.NumObjectsRegistered;
-
 		uint32 ObjHandlerContext = 0;
+		const FVersePredictsManagedObjectHandler* ObjHandler = nullptr;
 		for (const auto& [Context, Handler] : Node.Module._ManagedObjectHandlers)
 		{
 			check(Handler.ServerClaimObject);
 			if (Handler.ServerClaimObject(Obj))
 			{
 				ObjHandlerContext = Context;
+				ObjHandler = &Handler;
 				break;
 			}
 		}
+
+		// A handler with ClientFindObjectWithID resolves the client's own object and never falls back to a shell, so
+		// only objects the client builds as shells need @predicts_compatible.
+		const bool bClientBuildsShell = !ObjHandler || !ObjHandler->ClientFindObjectWithID;
+		UVerseClass* VerseClass = Cast<UVerseClass>(Obj->GetClass());
+		const Verse::EPredictsNativeClassCompatibilityEnforcement Enforcement =
+			static_cast<Verse::EPredictsNativeClassCompatibilityEnforcement>(Verse::CVarPredictsNativeClassCompatibilityEnforcement.GetValueOnAnyThread());
+		if (bClientBuildsShell && VerseClass && Enforcement != Verse::EPredictsNativeClassCompatibilityEnforcement::None)
+		{
+			if (const UVerseClass* IncompatibleNativeClass = FindIncompatibleNativeClass(*VerseClass))
+			{
+				ReportIncompatibleObject(*Obj, *VerseClass, *IncompatibleNativeClass, Enforcement);
+				PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), "%ls not registered: refused by native class compatibility", *DebugStr(Obj));
+				return {};
+			}
+		}
+
+		++Stats.NumObjectsRegistered;
 
 		const FVersePredictsID HeaderCellID = Node.AllocateID(EPredictsKind::ObjectHeader);
 		const FVersePredictsID ObjectCellID = ObjectCellIDFrom(HeaderCellID);
 
 		FPredictsCell HeaderCell{FPredictsCell::FObjectHeader{ObjHandlerContext}};
-		if (UVerseClass* Class = Cast<UVerseClass>(Obj->GetClass()))
+		if (VerseClass)
 		{
-			HeaderCell.ObjectHeader.ClassCellID = RegisterClass(Class, bMarkDirty);
+			HeaderCell.ObjectHeader.ClassCellID = RegisterClass(VerseClass, bMarkDirty);
 		}
 		Node.Cells.Add(HeaderCellID, HeaderCell);
 

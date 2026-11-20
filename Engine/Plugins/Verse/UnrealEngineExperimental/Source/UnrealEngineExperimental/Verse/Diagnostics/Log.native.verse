@@ -43,6 +43,7 @@ log_level<native><public> := enum:
 log_channel<native><public> := class<abstract>(){}
 
 @doc("log class to send messages to the default log")
+@predicts_compatible
 log<native><public> := class:
 
     @doc("Channel class name will be added as a prefix used when printing the message e.g. '[log_channel]: #Message")

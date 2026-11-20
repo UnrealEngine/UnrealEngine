@@ -10017,6 +10017,12 @@ private:
                                 AttributePropagationTarget->GetAttributes().AddAttribute(Move(*CustomAttribute));
                             }
 
+                            if (TOptional<SAttribute> PredictsCompatibleAttribute = Function->GetAttributes().FindAttribute(_Program->_predictsCompatibleClass, *_Program))
+                            {
+                                AttributePropagationTarget->GetAttributes().AddAttribute(Move(*PredictsCompatibleAttribute));
+                                Function->GetAttributes().RemoveAttributeClass(_Program->_predictsCompatibleClass, *_Program);
+                            }
+
                             if (TOptional<SAttribute> ScopeClassAttribute = Function->GetAttributes().FindAttribute(_Program->_attributeScopeClass, *_Program))
                             {
                                 AttributePropagationTarget->GetAttributes().AddAttribute(Move(*ScopeClassAttribute));

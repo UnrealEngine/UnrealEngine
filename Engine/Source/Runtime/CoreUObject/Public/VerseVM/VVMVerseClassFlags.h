@@ -31,6 +31,7 @@ enum EVerseClassFlags
 	VCLASS_SceneEventOnReceiveClientRunnable = 0x00400000u, // Effective component.OnReceive is native, Epic-scope, <predicts>, or the default no-op
 	VCLASS_EmptyBlock = 0x00800000u,              // This class has no block clause: its $Block function runs nothing
 	VCLASS_PredictsNativeValue = 0x01000000u,     // Predicts replicates this UHT struct's UPROPERTYs as its value; set by the `predicts_native_value` USTRUCT Verse specifier
+	VCLASS_PredictsCompatible = 0x02000000u,     // This class has the @predicts_compatible attribute
 
 	// @TODO: this should be a per-function flag; a class flag is not granular enough
 	VCLASS_Err_Inoperable = 0x40000000u, // One or more of the class's functions contain mis-linked (malformed) bytecode

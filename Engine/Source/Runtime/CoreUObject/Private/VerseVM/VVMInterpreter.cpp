@@ -3257,6 +3257,7 @@ class AUTORTFM_DISABLE FInterpreter
 			Op.bNativeBound,
 			Op.ClassKind,
 			Flags,
+			Op.ExtraFlags,
 			InheritedClasses,
 			*Op.Archetype,
 			*Op.ConstructorBody,

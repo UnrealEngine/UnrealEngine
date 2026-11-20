@@ -9,6 +9,7 @@ test_phases<native> := class():
     var Counter:int = 0
 
 
+@predicts_compatible
 test_phase_user<native> := class():
     var ExecuteCounter<public><native>:int = 0
     var ExecuteTime<public><native>:float = 0.0

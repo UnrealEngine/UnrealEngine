@@ -9,6 +9,7 @@ execution_subscription<epic_internal><native> := class(cancelable):
     RunBefore<epic_internal><native>(:execution_subscription):void
 
 @doc("Users to subscribe to, or await on, a DeltaTime based callback from one of the phases in a component's `TickEvents` object.")
+@predicts_compatible
 execution_listenable<public><native> := class<epic_internal>(listenable(float)):
 
     @doc("Suspends the current task until resumed by a matching call to `signalable.Signal`. Returns the event `payload`.")

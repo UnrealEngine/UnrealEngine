@@ -47,6 +47,7 @@ PredictsDebugSetCircuitBreakerWarnOnly<epic_internal><native>(WarnOnly:logic)<tr
 PredictsDebugGetClientExecutionTimeLimit<epic_internal><native>()<predicts><transacts>:float
 PredictsDebugGetClientExecutionTimeRemaining<epic_internal><native>()<predicts><transacts>:float
 PredictsDebugSetPredictsEnabledCVar<epic_internal><native>(Enabled:logic)<transacts>:void
+PredictsDebugSetNativeClassCompatibilityEnforcementCVar<epic_internal><native>(Mode:int)<transacts>:void
 
 PredictsDebugRegisterFunc<epic_internal><native>(:int, :type{_()<predicts>:void})<transacts>:int
 PredictsDebugUnregisterFunc<epic_internal><native>(:int)<transacts>:void

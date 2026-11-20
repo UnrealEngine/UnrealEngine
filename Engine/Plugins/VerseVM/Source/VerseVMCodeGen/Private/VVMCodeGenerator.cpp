@@ -5211,6 +5211,7 @@ public:
 
 		VClass::EKind Kind;
 		VClass::EFlags Flags = VClass::EFlags::None;
+		VClass::EExtraFlags ExtraFlags = VClass::EExtraFlags::None;
 
 		if (Definition.IsDeprecated())
 		{
@@ -5303,6 +5304,10 @@ public:
 		if (uLangUtils::IsSceneEventOnReceiveClientRunnable(Class))
 		{
 			EnumAddFlags(Flags, VClass::EFlags::SceneEventOnReceiveClientRunnable);
+		}
+		if (Class.IsPredictsCompatible())
+		{
+			EnumAddFlags(ExtraFlags, VClass::EExtraFlags::PredictsCompatible);
 		}
 
 		TypeVariableSubstitutions = &Class._TypeVariableSubstitutions;
@@ -5498,6 +5503,7 @@ public:
 				bNativeBound,
 				Kind,
 				Flags,
+				ExtraFlags,
 				MoveTemp(InheritedClasses),
 				*Archetype,
 				*Constructor,
@@ -5584,7 +5590,8 @@ public:
 				Blocks,
 				bNativeBound,
 				Kind,
-				Flags);
+				Flags,
+				ExtraFlags);
 
 			// TODO: (yiliang.siew) See if there is a way to arrange the order of unifying these placeholders
 			// so that we minimize the number of supensions being created.

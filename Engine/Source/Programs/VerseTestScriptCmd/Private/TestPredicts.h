@@ -7,6 +7,11 @@
 #include "VerseTestScriptCmd.TestPredictsManagedObjects.managed_with_net_relevancy.gen.h"
 #include "VerseTestScriptCmd.TestPredictsManagedObjects.managed_with_setobjectid.gen.h"
 #include "VerseTestScriptCmd.TestPredictsManagedObjects.some_managed_class.gen.h"
+#include "VerseTestScriptCmd.TestPredictsNativeCompatibility.compatible_native_class.gen.h"
+#include "VerseTestScriptCmd.TestPredictsNativeCompatibility.compatible_native_subclass.gen.h"
+#include "VerseTestScriptCmd.TestPredictsNativeCompatibility.compatible_native_subclass_of_incompatible.gen.h"
+#include "VerseTestScriptCmd.TestPredictsNativeCompatibility.incompatible_native_class.gen.h"
+#include "VerseTestScriptCmd.TestPredictsNativeCompatibility.incompatible_native_subclass.gen.h"
 #include "VerseTestScriptCmd.TestPredictsNativeEvent.some_class.gen.h"
 #include "VerseTestScriptCmd.TestPredictsNativeStruct.native_predicts_struct.gen.h"
 #include "VerseTestScriptCmd.TestPredictsNativeStruct.native_predicts_struct_holder.gen.h"
@@ -178,6 +183,31 @@ class native_predicts_struct_holder : public UObject
 public:
     TPtr<native_predicts_struct> S;
     TPtr<native_predicts_struct> PlainS;
+};
+
+class compatible_native_class : public UObject
+{
+    COMPATIBLE_NATIVE_CLASS_BODY()
+};
+
+class compatible_native_subclass : public compatible_native_class
+{
+    COMPATIBLE_NATIVE_SUBCLASS_BODY()
+};
+
+class incompatible_native_subclass : public compatible_native_class
+{
+    INCOMPATIBLE_NATIVE_SUBCLASS_BODY()
+};
+
+class incompatible_native_class : public UObject
+{
+    INCOMPATIBLE_NATIVE_CLASS_BODY()
+};
+
+class compatible_native_subclass_of_incompatible : public incompatible_native_class
+{
+    COMPATIBLE_NATIVE_SUBCLASS_OF_INCOMPATIBLE_BODY()
 };
 
 }

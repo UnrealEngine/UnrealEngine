@@ -54,4 +54,17 @@ VERSENATIVE_API extern float GPredictsNetBreakerRearmHealthySeconds;
 VERSENATIVE_API extern FAutoConsoleVariableRef CVarPredictsNetBreakerRearmHealthySeconds;
 VERSENATIVE_API extern int32 GPredictsNetBreakerDebugAssumeOverloadedLink;
 VERSENATIVE_API extern FAutoConsoleVariableRef CVarPredictsNetBreakerDebugAssumeOverloadedLink;
+
+/** How the server responds when <predicts> would replicate an object whose native class, or a native ancestor, lacks @predicts_compatible. */
+enum class EPredictsNativeClassCompatibilityEnforcement : int32
+{
+	/** No check. */
+	None = 0,
+	/** Never replicate the object, and log a warning; fields that reference it reach clients as null. */
+	WarnAndIgnoreObject = 1,
+	/** As WarnAndIgnoreObject, and also raise a Verse runtime error. */
+	RuntimeErrorAndIgnoreObject = 2,
+};
+/** Value is an EPredictsNativeClassCompatibilityEnforcement. */
+VERSENATIVE_API extern TAutoConsoleVariable<int32> CVarPredictsNativeClassCompatibilityEnforcement;
 }

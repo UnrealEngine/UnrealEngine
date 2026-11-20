@@ -9,6 +9,7 @@ using { /Verse.org/Concurrency }
 #   - another task sets the event signal state and resumes any waiting tasks
 # See `event` for a version of an event that is designed to be successively signaled
 # and stateless.
+@predicts_compatible
 sticky_event<native><public>(t:type) := class(event(t)):
 
   # Returns true if the event is in a signaled state. [There will also be no `Await()`

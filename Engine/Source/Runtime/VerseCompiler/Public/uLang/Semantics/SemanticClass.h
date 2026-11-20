@@ -215,6 +215,9 @@ public:
 
     UE_API bool IsModuleScopedVarWeakMapKey() const;
 
+    /// Does this class itself carry @predicts_compatible? Not inherited: each <native> class must opt in.
+    UE_API bool IsPredictsCompatible() const;
+
     UE_API bool IsUnique() const;
 
     UE_API bool HasOrInheritsVar() const;

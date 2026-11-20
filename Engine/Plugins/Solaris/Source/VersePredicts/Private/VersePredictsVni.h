@@ -102,6 +102,9 @@ public:
 	UFUNCTION(Verse = (verse_callable))
 	static void PredictsDebugSetPredictsEnabledCVar(bool bEnabled);
 
+	UFUNCTION(Verse = (verse_callable))
+	static void PredictsDebugSetNativeClassCompatibilityEnforcementCVar(int64 Mode);
+
 	UFUNCTION(Verse = (verse_callable, name = "PredictsDebugRegisterFunc(:int,:type{_()<predicts>:void})"))
 	static int64 PredictsDebugRegisterFunc(int64 __0, TVerseFunction<void()> __1);
 

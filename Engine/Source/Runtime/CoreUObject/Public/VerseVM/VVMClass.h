@@ -207,6 +207,12 @@ struct AUTORTFM_DISABLE VClass : VNamedType
 		Deprecated = 1 << 14,
 		SceneEventOnReceiveClientRunnable = 1 << 15,
 	};
+	// Lives in what would otherwise be padding between Kind and Flags; EFlags has no spare bits.
+	enum class EExtraFlags : uint8
+	{
+		None = 0,
+		PredictsCompatible = 1 << 0,
+	};
 
 	AUTORTFM_ENABLE EKind GetKind() const { return Kind; }
 	AUTORTFM_ENABLE bool IsStruct() const { return GetKind() == EKind::Struct; }
@@ -278,6 +284,7 @@ struct AUTORTFM_DISABLE VClass : VNamedType
 	   @param bNativeBound
 	   @param InKind                Class, Struct or Interface.
 	   @param InFlags
+	   @param InExtraFlags
 	   @param InInherited           An array of base classes, in order of inheritance.
 	   @param InArchetype           The sequence of fields and blocks in the class body.
 	   @param InConstructor         The class body's bytecode that initializes its fields.
@@ -293,6 +300,7 @@ struct AUTORTFM_DISABLE VClass : VNamedType
 		bool bNativeBound,
 		EKind InKind,
 		EFlags InFlags,
+		EExtraFlags InExtraFlags,
 		const TArray<VClass*>& InInherited,
 		VArchetype& InArchetype,
 		VProcedure& InConstructor,
@@ -330,6 +338,7 @@ private:
 		bool bInNativeBound,
 		EKind InKind,
 		EFlags InFlags,
+		EExtraFlags InExtraFlags,
 		const TArray<VClass*>& InInherited,
 		VArchetype& InArchetype,
 		VProcedure& InConstructor,
@@ -364,6 +373,7 @@ private:
 	static FOpResult InitSuperDefaultObject(FRunningContext Context, VValue Self, TArrayView<VValue> Arguments);
 
 	EKind Kind;
+	EExtraFlags ExtraFlags;
 	EFlags Flags;
 
 	// Super classes and interfaces. The single superclass is always first.
@@ -399,5 +409,6 @@ private:
 };
 
 ENUM_CLASS_FLAGS(VClass::EFlags)
+ENUM_CLASS_FLAGS(VClass::EExtraFlags)
 } // namespace Verse
 #endif // WITH_VERSE_VM

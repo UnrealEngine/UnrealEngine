@@ -72,7 +72,7 @@ AUTORTFM_DISABLE inline VClass& MakeTestClass(FRunningContext Context, const TAr
 	return VClass::New(Context, &Package, &VArray::New(Context, ""), &VArray::New(Context, "cache_test"),
 		nullptr, nullptr, NativeStruct ? VValue(NativeStruct) : VValue(), false,
 		NativeStruct ? VClass::EKind::Struct : VClass::EKind::Class,
-		NativeStruct ? VClass::EFlags::NativeRepresentation : VClass::EFlags::None, {}, Archetype, Body,
+		NativeStruct ? VClass::EFlags::NativeRepresentation : VClass::EFlags::None, VClass::EExtraFlags::None, {}, Archetype, Body,
 		CVarUObjectLeniency.GetValueOnAnyThread() ? nullptr : &Body);
 }
 

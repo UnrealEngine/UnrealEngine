@@ -19,6 +19,7 @@ test_player_primitive_data_mesh_component<native><epic_internal> := class<final>
 # the compute callback reads them back off the context's user data.
 @experimental
 @hide_in_editor
+@predicts_compatible
 test_player_primitive_data_payload<native><epic_internal> := class<final><concrete><epic_internal>(player_primitive_data_payload):
     Red<epic_internal><native><predicts>:float = 0.0
     Green<epic_internal><native><predicts>:float = 0.0

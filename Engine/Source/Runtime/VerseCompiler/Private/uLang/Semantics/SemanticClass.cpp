@@ -306,6 +306,12 @@ bool CClass::IsModuleScopedVarWeakMapKey() const
     return GetEffectAttributable().HasAttributeClass(GetProgram()._moduleScopedVarWeakMapKeyClass, GetProgram());
 }
 
+bool CClass::IsPredictsCompatible() const
+{
+    // Read through the prototype like `CDefinition::IsNative` so parametric instantiations see attributes propagated to their class.
+    return _Generalized->GetPrototypeDefinition()->HasAttributeClass(GetProgram()._predictsCompatibleClass, GetProgram());
+}
+
 // Only callable Phase > Deferred_Attributes
 bool CClass::IsUnique() const
 {

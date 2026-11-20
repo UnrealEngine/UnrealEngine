@@ -24,6 +24,7 @@ MakeTextureAsset<native><epic_internal>(AssetPath:string, Width:float, Height:fl
 @ignore_constructor_access_specifier
 asset_base<native> := class<computes><epic_internal>{}
 
+@predicts_compatible
 asset<native><epic_internal> := class<computes><epic_internal>(asset_base):
 
     GetAssetType<native><epic_internal>()<transacts><decides>:subtype(asset)
@@ -33,13 +34,16 @@ asset<native><epic_internal> := class<computes><epic_internal>(asset_base):
     SetPath<native><epic_internal>(InPath:string)<transacts>:void
 
 
+@predicts_compatible
 client_asset<native><epic_internal> := class<abstract><computes><epic_internal>(asset) {}
 
 animation_asset<native><epic_internal> := interface<computes><epic_internal> {}
 
+@predicts_compatible
 animation_sequence<native><public> := class<computes><final><epic_internal>(asset, animation_asset) {}
 
 material_like<native><epic_internal> := interface<epic_internal><computes>{}
+@predicts_compatible
 material<native><public> := class<epic_internal>(asset, property_changed_interface, material_like):
     @transient
     MaterialPath<epic_internal><native>:string = ""	
@@ -61,44 +65,60 @@ material<native><public> := class<epic_internal>(asset, property_changed_interfa
             SetPath(MaterialPath)
 
 @available{MinUploadedAtFNVersion := 4100}
+@predicts_compatible
 control_rig<native><epic_internal> := class<final><epic_internal>(asset, animation_asset) {}
 
 @available{MinUploadedAtFNVersion := 4100}
+@predicts_compatible
 control_rig_blueprint<native><epic_internal> := class<final><epic_internal>(asset, animation_asset) {}
 
 @available{MinUploadedAtFNVersion := 4220}
+@predicts_compatible
 uaf_system<native><epic_internal> := class<final><epic_internal>(asset, animation_asset) {}
 
 @available{MinUploadedAtFNVersion := 4240}
+@predicts_compatible
 uaf_shared_variables<native><epic_internal> := class<epic_internal>(asset, animation_asset) {}
 
+@predicts_compatible
 particle_system<native><public> := class<computes><final><epic_internal>(client_asset) {}
 
+@predicts_compatible
 particle_data_channel<native><epic_internal> := class<computes><epic_internal>(client_asset) { }
 
+@predicts_compatible
 skeletal_mesh<native><epic_internal> := class<computes><final><epic_internal>(mesh) {}
 
+@predicts_compatible
 landscape_mesh<native><epic_internal> := class<computes><final><epic_internal>(mesh) {}
 
+@predicts_compatible
 mesh<native><public> := class<computes><epic_internal>(asset) {}
 
 # todo: deprecate
+@predicts_compatible
 sound<native><epic_internal> := class<computes><final><epic_internal>(client_asset) {}
 
+@predicts_compatible
 sound_wave<native><public> := class<epic_internal><computes><final>(client_asset) {}
 
+@predicts_compatible
 metasound<native><epic_internal> := class<epic_internal><computes><final>(client_asset) {}
 
+@predicts_compatible
 font<native><epic_internal> := class<computes><final><epic_internal>(client_asset) {}
 
 
+@predicts_compatible
 level<native><epic_internal> := class<computes><final><epic_internal>(asset) {}
 
 image_dimensions<native><epic_internal> := interface<computes>:
     Height<epic_internal>:float
     Width<epic_internal>:float
 
+@predicts_compatible
 texture_base<native><epic_internal> := class<computes><epic_internal>(asset) {}
+@predicts_compatible
 texture<native><public> := class<computes><final><epic_internal>(texture_base, material_like, image_dimensions):
     @validator_ignore_access_specifiers
     Height<native><override>:float = 0.0
@@ -114,9 +134,12 @@ input_action<native><public>(t:type) := class<epic_internal><allocates><unique><
     block:
         OnInputActionConstructed()
 
+@predicts_compatible
 input_mapping<native><public> := class<epic_internal><computes>(asset) {}
 
+@predicts_compatible
 camera_rig_asset<native><epic_internal> := class<computes><epic_internal>(asset) {}
 
 #This is a Coro hack (not entirely a "hack" but not something we should ever ship in its current form) do not remove <epic_internal> EVER unless otherwise told.
+@predicts_compatible
 network_physics_settings_data<native><epic_internal> := class<computes><epic_internal>(asset){}

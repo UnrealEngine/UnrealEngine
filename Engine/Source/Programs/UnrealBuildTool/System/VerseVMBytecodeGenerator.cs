@@ -1255,6 +1255,7 @@ namespace UnrealBuildTool
 				.Const("bNativeBound", "bool")
 				.Const("ClassKind", "VClass::EKind")
 				.Const("Flags", "VClass::EFlags")
+				.Const("ExtraFlags", "VClass::EExtraFlags")
 				.Arg("Inherited", Role.Use, Arity.Variadic)
 				.Arg("Archetype", Role.Immediate, Arity.Fixed, "VArchetype")
 				// This is the `VProcedure` that actually contains the bytecode for creating/initializing the class fields.

@@ -25,6 +25,7 @@ native_persistable_fields<public><native> := struct<computes><persistable>:
     # Not a container: comparing native structs with non-native container fields raises a runtime error.
     NonNative<public>:int = 0
 
+@predicts_compatible
 native_deeply_mutable<public><native> := class:
     var Array<public><native><predicts>:[]int = array{}
     var String<public><native>:string = ""

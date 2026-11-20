@@ -4,6 +4,7 @@ using { /Verse.org/Native }
 
 @doc("An opaque diagnostic message that only shows up in diagnostic logs. The format of the diagnostic may change at any time without warning and may not be inspected by Verse code.")
 @cpp_name("verse::diagnostic")
+@predicts_compatible
 diagnostic<public><native> := class<epic_internal><computes>(diagnosable):
      String<native><epic_internal>:string
      GetDiagnostic<override>()<reads>:diagnostic=Self

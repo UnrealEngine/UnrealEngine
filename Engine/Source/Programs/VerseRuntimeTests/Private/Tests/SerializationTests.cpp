@@ -231,6 +231,7 @@ VProcedure& CreateSample<VProcedure>(FRunningContext Context)
 		false,
 		VClass::EKind::Class,
 		VClass::EFlags::None,
+		VClass::EExtraFlags::None,
 		{},
 		DummyConstructor,
 		DummyProc,
@@ -1051,6 +1052,7 @@ AUTORTFM_DISABLE VValueObject& CreateStructWithObjectField(FRunningContext Conte
 		false,
 		VClass::EKind::Struct,
 		VClass::EFlags::None,
+		VClass::EExtraFlags::None,
 		{},
 		NewArchetype,
 		Constructor);

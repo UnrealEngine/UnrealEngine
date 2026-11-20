@@ -9,6 +9,7 @@ using{ /Verse.org/Native }
 # frames of the Verse runtime system before it completes.
 # A task is usually obtained from the result of a unstructured concurrency `spawn` expression.
 @cpp_name("verse::task")
+@predicts_compatible
 task<native><public>(t:type) := class<abstract><final>(awaitable(t)):
 
     # Phase query methods

@@ -5,6 +5,7 @@ using { /Verse.org/SceneGraph }
 
 @doc("This class is used for the per-player primitive data feature on mesh_components. Users can derive from it and add <predicts> fields {
     } and access this user data in callbacks subscribed to ComputePlayerPrimitiveDataEvent.")
+@predicts_compatible
 player_primitive_data_payload<native><epic_internal> := class:
     # Empty dummy function so this object can subscribe to the PlayerPrimitiveDataTransportEvent on the mesh_component
     # and thereby replicate any <predicts> fields on derived classes to the client.
@@ -14,6 +15,7 @@ player_primitive_data_payload<native><epic_internal> := class:
     SubscribeToEvent<epic_internal>(Event:subscribable_event_intrnl())<transacts>:cancelable =
         Event.Subscribe(PredictsTransport)
 
+@predicts_compatible
 player_primitive_data_context<native><epic_internal> := class:
     Player<native><epic_internal><predicts>:player
     Entity<native><epic_internal><predicts>:entity

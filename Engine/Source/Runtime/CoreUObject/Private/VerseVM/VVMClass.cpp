@@ -228,6 +228,7 @@ void VClass::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor
 	VNamedType::SerializeImpl(Context, Visitor);
 	Visitor.Visit(reinterpret_cast<std::underlying_type_t<EKind>&>(Kind), TEXT("Kind"));
 	Visitor.Visit(reinterpret_cast<std::underlying_type_t<EFlags>&>(Flags), TEXT("Flags"));
+	Visitor.Visit(reinterpret_cast<std::underlying_type_t<EExtraFlags>&>(ExtraFlags), TEXT("ExtraFlags"));
 	Visitor.Visit(Archetype, TEXT("Archetype"));
 	Visitor.Visit(Constructor, TEXT("Constructor"));
 	Visitor.Visit(Blocks, TEXT("Blocks"));
@@ -246,6 +247,7 @@ VClass::VClass(
 	bool bInNativeBound,
 	EKind InKind,
 	EFlags InFlags,
+	EExtraFlags InExtraFlags,
 	const TArray<VClass*>& InInherited,
 	VArchetype& InArchetype,
 	VProcedure& InConstructor,
@@ -261,6 +263,7 @@ VClass::VClass(
 		InImportStruct,
 		bInNativeBound)
 	, Kind(InKind)
+	, ExtraFlags(InExtraFlags)
 	, Flags(InFlags)
 	, NumInherited(InInherited.Num())
 {
@@ -319,6 +322,7 @@ VClass::VClass(
 
 VClass::VClass(FAllocationContext Context, int32 InNumInherited)
 	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), nullptr, nullptr, nullptr, nullptr, nullptr, VValue(), false)
+	, ExtraFlags(EExtraFlags::None)
 	, NumInherited(InNumInherited)
 {
 	for (int32 Index = 0; Index < NumInherited; ++Index)
@@ -968,6 +972,7 @@ void VClass::Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& Ini
 	InitOrValidate.ForceVerseClassFlags(VCLASS_PersonaConstructible, EnumHasAllFlags(Flags, EFlags::PersonaConstructible));
 	InitOrValidate.ForceVerseClassFlags(VCLASS_OverridesSceneEventOnReceive, EnumHasAllFlags(Flags, EFlags::OverridesSceneEventOnReceive));
 	InitOrValidate.ForceVerseClassFlags(VCLASS_SceneEventOnReceiveClientRunnable, EnumHasAllFlags(Flags, EFlags::SceneEventOnReceiveClientRunnable));
+	InitOrValidate.ForceVerseClassFlags(VCLASS_PredictsCompatible, EnumHasAllFlags(ExtraFlags, EExtraFlags::PredictsCompatible));
 
 	if (GetKind() == VClass::EKind::Class)
 	{
