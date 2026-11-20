@@ -288,6 +288,10 @@ void FMegaMeshTessellateBackgroundOp::GetInstancesInBounds(const FBox& InBounds,
 	{
 		OutInstanceInfos[0].ReadViewComponents = EMeshViewComponents::DynamicSubmesh;
 		OutInstanceInfos[0].WriteViewComponents = EMeshViewComponents::DynamicSubmesh;
+		if (bUseDensityWeightChannel && !DensityWeightChannelName.GetName().IsNone())
+		{
+			OutInstanceInfos[0].UsedChannels.Add(DensityWeightChannelName.GetName());
+		}
 	}
 }
 

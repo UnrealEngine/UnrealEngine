@@ -20,6 +20,10 @@ void FMegaMeshSimplifyBackgroundOp::GetInstancesInBounds(const FBox& InBounds, T
 	Desc.Bounds = GlobalBounds;
 	Desc.ReadViewComponents = EMeshViewComponents::DynamicSubmesh;
 	Desc.WriteViewComponents = EMeshViewComponents::DynamicSubmesh;
+	if (bUseDensityWeightChannel && !DensityWeightChannelName.GetName().IsNone())
+	{
+		Desc.UsedChannels.Add(DensityWeightChannelName.GetName());
+	}
 
 	if (Desc.Bounds.Intersect(InBounds))
 	{

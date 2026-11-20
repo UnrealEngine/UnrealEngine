@@ -300,7 +300,7 @@ namespace MegaMeshSplineRemeshModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static constexpr FGuid VersionKey(TEXT("d50aa3ac-4f5c-4b48-a409-d329eef9ee89"));
+			static constexpr FGuid VersionKey(TEXT("e0fc2914-cbf8-4675-8eaa-8b5136a5a494"));
 			return VersionKey;
 		}
 
@@ -341,6 +341,10 @@ namespace MegaMeshSplineRemeshModifierLocals
 		InstanceInfo.Bounds = GlobalBounds;
 		InstanceInfo.ReadViewComponents = EMeshViewComponents::DynamicSubmesh;
 		InstanceInfo.WriteViewComponents = EMeshViewComponents::DynamicSubmesh;
+		if (bUseDensityWeightChannel && !DensityWeightChannelName.GetName().IsNone())
+		{
+			InstanceInfo.UsedChannels.Add(DensityWeightChannelName.GetName());
+		}
 
 		if (InstanceInfo.Bounds.Intersect(InBounds))
 		{

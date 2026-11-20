@@ -219,6 +219,30 @@ void URemeshModifierBase::SetRelativeDensity(const float InDensity)
 	}
 }
 
+void URemeshModifierBase::SetUseWeightThreshold(const bool bUse)
+{
+	if (bUseWeightThreshold != bUse)
+	{
+		bUseWeightThreshold = bUse;
+		OnChanged(ComputeBounds(), EChangeType::StateChange);
+	}
+}
+
+void URemeshModifierBase::SetMinWeightThreshold(const float InThreshold)
+{
+	if (MinWeightThreshold != InThreshold)
+	{
+		MinWeightThreshold = InThreshold;
+		OnChanged(ComputeBounds(), EChangeType::StateChange);
+	}
+}
+
+void URemeshModifierBase::SetSimplifyCoreParams(const FMeshPartitionSimplifyCoreParams& InParams)
+{
+	SimplifyCoreParams = InParams;
+	OnChanged(ComputeBounds(), EChangeType::StateChange);
+}
+
 void URemeshModifierBase::GatherDependencies(MeshPartition::IDependencyInterface& Dependencies) const
 {
 	Super::GatherDependencies(Dependencies);

@@ -128,6 +128,19 @@ public:
 	float GetRelativeDensity() const { return RelativeDensity; }
 	UE_API void SetRelativeDensity(const float InDensity);
 
+	bool GetUseWeightThreshold() const { return bUseWeightThreshold; }
+	UE_API void SetUseWeightThreshold(const bool bUse);
+
+	float GetMinWeightThreshold() const { return MinWeightThreshold; }
+	UE_API void SetMinWeightThreshold(const float InThreshold);
+
+	//
+	// Simplification Properties
+	//
+
+	const FMeshPartitionSimplifyCoreParams& GetSimplifyCoreParams() const { return SimplifyCoreParams; }
+	UE_API void SetSimplifyCoreParams(const FMeshPartitionSimplifyCoreParams& InParams);
+
 protected:
 
 	UE_API virtual void GatherDependencies(MeshPartition::IDependencyInterface& Dependencies) const override;
@@ -253,23 +266,22 @@ protected:
 	* EdgeLength or ErrorTolerance). Negative RelativeDensity inverts the effect; zero disables
 	* it. Weights are clamped to [0, 1].
 	*/
-	UPROPERTY(EditAnywhere, Category = DensityWeightChannel, meta = (EditCondition = "CurrentOperation == ERemeshModifierOperation::Remesh || bUseTargetEdgeLength || CurrentOperation == ERemeshModifierOperation::Simplify"))
+	UPROPERTY(EditAnywhere, Category = DensityWeightChannel)
 	bool bUseDensityWeightChannel = false;
 
 	/** Name of the channel used to modulate the relative mesh density */
-	UPROPERTY(EditAnywhere, Category = DensityWeightChannel, meta = (GetOptions = "GetMegaMeshDefinitionChannels", NoResetToDefault,
-		EditCondition = "CurrentOperation == ERemeshModifierOperation::Remesh || bUseTargetEdgeLength || CurrentOperation == ERemeshModifierOperation::Simplify"))
+	UPROPERTY(EditAnywhere, Category = DensityWeightChannel, meta = (GetOptions = "GetMegaMeshDefinitionChannels", NoResetToDefault))
 	MeshPartition::FChannelName DensityWeightChannelName;
 
 	UPROPERTY(EditAnywhere, Category = DensityWeightChannel, meta = (EditCondition = "CurrentOperation == ERemeshModifierOperation::Remesh || bUseTargetEdgeLength || CurrentOperation == ERemeshModifierOperation::Simplify", UIMin = "-2.0", UIMax = "2.0"))
 	float RelativeDensity = 0.f;
 
 	// Whether to only change the mesh where weight values are above the MinWeightThreshold
-	UPROPERTY(EditAnywhere, Category = DensityWeightChannel, meta = (EditCondition = "CurrentOperation == ERemeshModifierOperation::Remesh || bUseTargetEdgeLength || CurrentOperation == ERemeshModifierOperation::Simplify"))
+	UPROPERTY(EditAnywhere, Category = DensityWeightChannel)
 	bool bUseWeightThreshold = false;
 
 	// Min weight threshold below which the mesh will not be changed
-	UPROPERTY(EditAnywhere, Category = DensityWeightChannel, meta = (EditCondition = "bUseWeightThreshold && (CurrentOperation == ERemeshModifierOperation::Remesh || bUseTargetEdgeLength || CurrentOperation == ERemeshModifierOperation::Simplify)", UIMin = "0.0", UIMax = "1.0"))
+	UPROPERTY(EditAnywhere, Category = DensityWeightChannel, meta = (EditCondition = "bUseWeightThreshold", UIMin = "0.0", UIMax = "1.0"))
 	float MinWeightThreshold = 0.01f;
 
 	/** When true, draws a box showing affected volume in editor */
