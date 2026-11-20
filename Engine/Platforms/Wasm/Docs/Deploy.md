@@ -109,6 +109,9 @@ python Engine\Platforms\Wasm\Build\Tools\web\webrun.py run --url https://game.ex
 ## 6. Host notes
 
 - **nginx / Apache / IIS:** the `static` profile; no file limit. Turn off gzip/deflate for the game's files.
+- **Precompressed `.gz` files** (`gzip_static`, a CDN's stored objects): compress each file as one gzip member (`gzip -k`).
+  A file of several members (`bgzip`, `pigz --independent`, `cat a.gz b.gz`) is valid gzip, but Chromium and Firefox decode
+  only its first member and drop the rest, so the page gets a cut file; `webdoctor.py` reports the bytes after the first member.
 - **Cloudflare Pages:** 25 MiB per file and 20,000 files; Range requests get 200 with the whole body, so the page relies on its
   service worker; Pages compresses at the edge (no `.br` objects). Large stages fit better on R2 behind `worker.js`.
 - **S3 + CloudFront:** a response headers policy carries the `_headers` rules; CloudFront compresses only 1 KB-10 MB files;
