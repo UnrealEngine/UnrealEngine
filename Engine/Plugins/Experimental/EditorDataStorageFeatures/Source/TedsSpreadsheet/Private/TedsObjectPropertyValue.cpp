@@ -2189,7 +2189,7 @@ namespace UE::Editor::DataStorage::ObjectPropertyValue::Private
 						DeferredValuePtrs.RemoveSingle(PairedValuePtr);
 					}
 				}
-				if (!bFailedClosed && !DeferredValuePtrs.IsEmpty())
+				if (!bFailedClosed && ValueStruct && !DeferredValuePtrs.IsEmpty())
 				{
 					bChanged |= ResolveRemainingContainerElements(Object, ValueStruct->Struct, DeferredValuePtrs, OriginalHelper.GetMaxIndex(),
 						IsValidOriginal, GetOriginalValue, OriginalIndices, ParentChain, IsFieldWritable, bIsNewEntry, bFailedClosed);
