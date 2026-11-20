@@ -824,6 +824,182 @@ void FBindableValueCustomization::HandleRemoveBinding()
 	RefreshDetailsView();
 }
 
+bool FBindableValueCustomization::ForEachResetDefault(TFunctionRef<bool(const FBindableValueBase& InBindable, const FStructOnScope& InDefault)> InFunc) const
+{
+	const UScriptStruct* BindableStruct = GetBindableValueScriptStruct();
+	const FProperty* Property = PropertyHandle.IsValid() ? PropertyHandle->GetProperty() : nullptr;
+	if (BindableStruct == nullptr || Property == nullptr)
+	{
+		return false;
+	}
+
+	const int32 ArrayIndex = Property->ArrayDim > 1 ? FMath::Max(PropertyHandle->GetArrayIndex(), 0) : 0;
+	const UScriptStruct* DeclaringStruct = Property->GetOwner<UScriptStruct>();
+	const UClass* DeclaringClass = Property->GetOwner<UClass>();
+
+	TArray<UObject*> OuterObjects;
+	if (DeclaringClass != nullptr)
+	{
+		PropertyHandle->GetOuterObjects(OuterObjects);
+	}
+
+	// The defaults come from the struct that holds each bindable, so a derived struct's constructor defaults apply to the members it inherits.
+	TArray<const UScriptStruct*> ContainingStructs;
+	const TSharedPtr<IPropertyHandle> ParentHandle = DeclaringStruct != nullptr ? PropertyHandle->GetParentHandle() : nullptr;
+	const FProperty* ParentProperty = ParentHandle.IsValid() ? ParentHandle->GetProperty() : nullptr;
+	if (const FStructProperty* ParentStructProperty = CastField<FStructProperty>(ParentProperty))
+	{
+		ParentHandle->EnumerateConstRawData([ParentStructProperty, &ContainingStructs](const void* RawData, const int32, const int32) -> bool
+		{
+			const bool bIsInstancedStruct = ParentStructProperty->Struct == FInstancedStruct::StaticStruct();
+			const UScriptStruct* ParentStruct = bIsInstancedStruct && RawData != nullptr ? static_cast<const FInstancedStruct*>(RawData)->GetScriptStruct() : ParentStructProperty->Struct.Get();
+			ContainingStructs.Add(ParentStruct);
+			return true;
+		});
+	}
+	else if (ParentHandle.IsValid() && ParentProperty == nullptr)
+	{
+		// Inside an FInstancedStruct the parent row is the struct that the instance holds, which has no property.
+		TArray<TSharedPtr<FStructOnScope>> OuterStructs;
+		PropertyHandle->GetOuterStructs(OuterStructs);
+		for (const TSharedPtr<FStructOnScope>& OuterStruct : OuterStructs)
+		{
+			ContainingStructs.Add(OuterStruct.IsValid() ? Cast<UScriptStruct>(OuterStruct->GetStruct()) : nullptr);
+		}
+	}
+
+	bool bHasMissingData = false;
+	PropertyHandle->EnumerateConstRawData([this, &InFunc, BindableStruct, Property, ArrayIndex, DeclaringStruct, DeclaringClass, &OuterObjects, &ContainingStructs, &bHasMissingData](const void* RawData, const int32 DataIndex, const int32) -> bool
+	{
+		const FBindableValueBase* Bindable = BindableHandle.ResolveRaw(RawData);
+		if (Bindable == nullptr)
+		{
+			bHasMissingData = true;
+			return false;
+		}
+
+		const uint8* DefaultMemory = nullptr;
+		if (DeclaringStruct != nullptr)
+		{
+			const UScriptStruct* ContainingStruct = ContainingStructs.IsValidIndex(DataIndex) ? ContainingStructs[DataIndex] : nullptr;
+			if (ContainingStruct == nullptr || !ContainingStruct->IsChildOf(DeclaringStruct))
+			{
+				ContainingStruct = DeclaringStruct;
+			}
+			DefaultMemory = Property->ContainerPtrToValuePtr<uint8>(FindOrAddStructDefaults(ContainingStruct), ArrayIndex);
+		}
+		else if (DeclaringClass != nullptr)
+		{
+			const UObject* OuterObject = OuterObjects.IsValidIndex(DataIndex) ? OuterObjects[DataIndex] : nullptr;
+			const UObject* Archetype = OuterObject != nullptr && OuterObject->IsA(DeclaringClass) ? OuterObject->GetArchetype() : DeclaringClass->GetDefaultObject();
+
+			// The archetype of a class default object is the superclass's default object, which does not hold the property.
+			if (Archetype != nullptr && Archetype->IsA(DeclaringClass))
+			{
+				DefaultMemory = Property->ContainerPtrToValuePtr<uint8>(Archetype, ArrayIndex);
+			}
+		}
+
+		FStructOnScope Default(BindableStruct);
+		if (DefaultMemory != nullptr)
+		{
+			BindableStruct->CopyScriptStruct(Default.GetStructMemory(), DefaultMemory);
+		}
+
+		// A default without a type takes the type that CustomizeHeader gives from the meta tag.
+		// Without one, an unbound bindable keeps its type, which its node, a sibling bindable or its owner gave it.
+		// A bound bindable got its type from the binding that the reset removes, and a RequireBinding one only ever gets it from a binding.
+		const bool bKeepsCurrentType = !Bindable->HasBinding() && !bHasRequiredBindingMetadataTag;
+		if (BindableStruct == FBindableEnum::StaticStruct())
+		{
+			FBindableEnum* DefaultEnum = reinterpret_cast<FBindableEnum*>(Default.GetStructMemory());
+			if (DefaultEnum->GetEnumClass() == nullptr && bKeepsCurrentType)
+			{
+				DefaultEnum->SetEnumClass(static_cast<const FBindableEnum*>(Bindable)->GetEnumClass());
+			}
+		}
+		else if (BindableStruct == FBindableStruct::StaticStruct())
+		{
+			FBindableStruct* DefaultStruct = reinterpret_cast<FBindableStruct*>(Default.GetStructMemory());
+			if (DefaultStruct->GetStructClass() == nullptr)
+			{
+				DefaultStruct->SetStructClass(MetaTagStructType.Get());
+			}
+			if (DefaultStruct->GetStructClass() == nullptr && bKeepsCurrentType)
+			{
+				DefaultStruct->SetStructClass(static_cast<const FBindableStruct*>(Bindable)->GetStructClass());
+			}
+		}
+		else if (BindableStruct == FBindableObject::StaticStruct())
+		{
+			FBindableObject* DefaultObject = reinterpret_cast<FBindableObject*>(Default.GetStructMemory());
+			if (DefaultObject->GetObjectClass() == nullptr)
+			{
+				DefaultObject->SetObjectClass(MetaTagObjectClass.Get());
+			}
+			if (DefaultObject->GetObjectClass() == nullptr && bKeepsCurrentType)
+			{
+				DefaultObject->SetObjectClass(static_cast<const FBindableObject*>(Bindable)->GetObjectClass());
+			}
+		}
+
+		return InFunc(*Bindable, Default);
+	});
+
+	return !bHasMissingData;
+}
+
+const uint8* FBindableValueCustomization::FindOrAddStructDefaults(TNotNull<const UScriptStruct*> InStruct) const
+{
+	const UScriptStruct* Struct = InStruct;
+	for (const TSharedPtr<FStructOnScope>& Defaults : StructDefaults)
+	{
+		if (Defaults->GetStruct() == Struct)
+		{
+			return Defaults->GetStructMemory();
+		}
+	}
+
+	return StructDefaults.Add_GetRef(MakeShared<FStructOnScope>(Struct))->GetStructMemory();
+}
+
+bool FBindableValueCustomization::IsResetToDefaultVisible(TSharedPtr<IPropertyHandle> /*InPropertyHandle*/) const
+{
+	if (!PropertyHandle.IsValid() || PropertyHandle->IsEditConst())
+	{
+		return false;
+	}
+
+	const UScriptStruct* BindableStruct = GetBindableValueScriptStruct();
+	bool bDiffersFromDefault = false;
+	ForEachResetDefault([BindableStruct, &bDiffersFromDefault](const FBindableValueBase& InBindable, const FStructOnScope& InDefault) -> bool
+	{
+		bDiffersFromDefault = !BindableStruct->CompareScriptStruct(&InBindable, InDefault.GetStructMemory(), PPF_None);
+		return !bDiffersFromDefault;
+	});
+	return bDiffersFromDefault;
+}
+
+void FBindableValueCustomization::ResetToDefault(TSharedPtr<IPropertyHandle> /*InPropertyHandle*/)
+{
+	const UScriptStruct* BindableStruct = GetBindableValueScriptStruct();
+	TArray<FString> PerObjectValues;
+	const bool bHasAllData = ForEachResetDefault([this, BindableStruct, &PerObjectValues](const FBindableValueBase&, const FStructOnScope& InDefault) -> bool
+	{
+		PerObjectValues.Add(BindableHandle.ExportText(BindableStruct, InDefault.GetStructMemory()));
+		return true;
+	});
+
+	// SetPerObjectValues stops at an object without data, so write nothing rather than reset only some of them.
+	if (!bHasAllData)
+	{
+		return;
+	}
+
+	PropertyHandle->SetPerObjectValues(PerObjectValues);
+	RefreshDetailsView();
+}
+
 void FBindableValueCustomization::HandleGoToBinding() const
 {
 	if (!PropertyHandle.IsValid())
@@ -1116,9 +1292,12 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 	// default-constructed (null StructClass/ObjectClass), so the type must come from a property meta tag.
 	// HasMetaData/GetMetaData on an element handle transparently reads from the parent array property. The struct
 	// and object tags are mutually exclusive, so only the one matching the bindable type is resolved.
+	MetaTagStructType.Reset();
+	MetaTagObjectClass.Reset();
 	if (IsBindableA<FBindableStruct>())
 	{
 		UScriptStruct* StructBasedMetadataBindableType = ResolveTypeFromMetaTag<UScriptStruct>(PropertyHandle, BindableStructTypeMetaKey);
+		MetaTagStructType = StructBasedMetadataBindableType;
 
 		// Align StructClass + constant to the effective type; SetStructClass reports no change when already matching,
 		// so ApplyBindableViaFormattedString only writes (and notifies) when something actually changes.
@@ -1135,6 +1314,7 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 		// the runtime GetValue<T> check are restricted like a single property; a no-op when ObjectClass is already set.
 		if (UClass* ClassBasedMetadataBindableType = ResolveTypeFromMetaTag<UClass>(PropertyHandle, BindableObjectTypeMetaKey))
 		{
+			MetaTagObjectClass = ClassBasedMetadataBindableType;
 			ApplyBindableViaFormattedString<FBindableObject>([ClassBasedMetadataBindableType](FBindableObject* CopyData) -> bool
 			{
 				UClass* EffectiveClass = CopyData->GetObjectClass() ? CopyData->GetObjectClass() : ClassBasedMetadataBindableType;
@@ -1251,6 +1431,30 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 	}
 
 	const FProperty* Property = PropertyHandle->GetProperty();
+
+	// The details panel keeps its own reset where it knows a better default than this override does.
+	// A function argument resets through FUAFFunctionArgumentCustomization.
+	// An overridable property bag gives its rows a reset of its own, which this override would replace.
+	// An element of a container that a class declares resets to the archetype's element.
+	StructDefaults.Reset();
+	if (Property != nullptr && !BindableHandle.IsInstancedStructBindable() && !PropertyHandle->HasMetaData(TEXT("NoResetToDefault")))
+	{
+		const FProperty* OutermostProperty = Property;
+		while (const FProperty* OwnerProperty = OutermostProperty->GetOwner<FProperty>())
+		{
+			OutermostProperty = OwnerProperty;
+		}
+
+		const bool bIsInPropertyBag = Cast<UPropertyBag>(OutermostProperty->GetOwner<UScriptStruct>()) != nullptr;
+		const bool bIsClassContainerElement = OutermostProperty != Property && OutermostProperty->GetOwner<UClass>() != nullptr;
+		if (!bIsInPropertyBag && !bIsClassContainerElement)
+		{
+			InHeaderRow.OverrideResetToDefault(FResetToDefaultOverride::Create(
+				FIsResetToDefaultVisible::CreateSP(this, &FBindableValueCustomization::IsResetToDefaultVisible),
+				FResetToDefaultHandler::CreateSP(this, &FBindableValueCustomization::ResetToDefault)));
+		}
+	}
+
 	const bool bIsBoolValue = ConstantValueHandle.IsValid() && ConstantValueHandle->GetPropertyClass() == FBoolProperty::StaticClass();
 	if (Property && bIsBoolValue && !PropertyHandle->HasMetaData(TEXT("DisplayName")) && PropertyHandle->GetPropertyDisplayName().EqualTo(Property->GetDisplayNameText()))
 	{

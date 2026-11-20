@@ -31,7 +31,7 @@ struct FUAFEnumCompareCondition : public FUAFVariableConditionBase
 		EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 
 	// Keeps CompareValue.EnumClass in sync with Value.EnumClass when the user changes
-	// the Value binding. Value is authoritative (RequireBinding); CompareValue is a
+	// Value or CompareValue. Value is authoritative (RequireBinding); CompareValue is a
 	// constant compared against it and must resolve to the same UEnum.
 	UAFSTATETREE_API virtual void PostEditNodeChangeChainProperty(const FPropertyChangedChainEvent& PropertyChangedEvent,
 		FStateTreeDataView InstanceDataView) override;

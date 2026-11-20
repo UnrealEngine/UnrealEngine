@@ -11,6 +11,7 @@
 #include "PropertyHandle.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "Styling/SlateColor.h"
+#include "UObject/StructOnScope.h"
 
 struct FAssetData;
 struct FBindableValueBase;
@@ -252,6 +253,25 @@ private:
 	
 	void HandleGoToBinding() const;
 	void HandleRemoveBinding();
+
+	// Reset to Default gives the property's value in the defaults of the struct that holds it, or in the archetype for a property of a class.
+	// The details panel finds no archetype for a State Tree node, so it would give the bindable type's defaults.
+	bool IsResetToDefaultVisible(TSharedPtr<IPropertyHandle> InPropertyHandle) const;
+	void ResetToDefault(TSharedPtr<IPropertyHandle> InPropertyHandle);
+
+	// Calls InFunc with each selected bindable and the bindable that Reset to Default gives it, until InFunc returns false.
+	// Returns false when the handle has no bindable property or a selected object has no data.
+	bool ForEachResetDefault(TFunctionRef<bool(const FBindableValueBase& InBindable, const FStructOnScope& InDefault)> InFunc) const;
+
+	// The defaults of InStruct, made on first use.
+	const uint8* FindOrAddStructDefaults(TNotNull<const UScriptStruct*> InStruct) const;
+
+	// Defaults of the structs that hold the customized property, which Reset to Default reads.
+	mutable TArray<TSharedPtr<FStructOnScope>> StructDefaults;
+
+	// The types that the BindableStructType and BindableObjectType meta tags give an untyped bindable.
+	TWeakObjectPtr<UScriptStruct> MetaTagStructType;
+	TWeakObjectPtr<UClass> MetaTagObjectClass;
 
 	void BuildFunctionArgumentRows(IDetailChildrenBuilder& ChildBuilder);
 

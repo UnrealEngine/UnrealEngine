@@ -65,18 +65,30 @@ void FUAFEnumCompareCondition::PostEditNodeChangeChainProperty(
 	}
 
 	static const FName ValuePropertyName = GET_MEMBER_NAME_CHECKED(FUAFEnumCompareCondition, Value);
-	if (PropertyChangedEvent.MemberProperty->GetFName() != ValuePropertyName)
-	{
-		return;
-	}
+	static const FName CompareValuePropertyName = GET_MEMBER_NAME_CHECKED(FUAFEnumCompareCondition, CompareValue);
+	const FName ChangedPropertyName = PropertyChangedEvent.MemberProperty->GetFName();
 
 	UEnum* const SourceEnum = Value.GetEnumClass();
-	if (SourceEnum == CompareValue.GetEnumClass())
+	if (ChangedPropertyName == ValuePropertyName)
 	{
-		return;
-	}
+		if (SourceEnum == CompareValue.GetEnumClass())
+		{
+			return;
+		}
 
-	CompareValue.SetEnumClass(SourceEnum);
+		CompareValue.SetEnumClass(SourceEnum);
+
+		// A Value without an enum, such as after Reset to Default, leaves CompareValue as a new condition has it.
+		if (SourceEnum == nullptr)
+		{
+			CompareValue.SetConstantValue(0);
+		}
+	}
+	else if (ChangedPropertyName == CompareValuePropertyName && SourceEnum != nullptr)
+	{
+		// Reset to Default gives CompareValue its declared default, which has no enum.
+		CompareValue.SetEnumClass(SourceEnum);
+	}
 }
 
 #endif // WITH_EDITOR
