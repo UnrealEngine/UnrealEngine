@@ -5,9 +5,11 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -1785,10 +1787,144 @@ namespace AutomationTool
 			return retval;
 		}
 
+		// Regular app uids of the primary user. Other users/profiles, isolated processes and SDK sandboxes fall outside
+		// this range and are not listed by "pm list packages -U", and they do not run the AFS server we connect to.
+		private static bool IsPrimaryUserAppUid(int Uid)
+		{
+			return Uid >= 10000 && Uid <= 19999;
+		}
+
+		// The AFS servers bind a specific address (127.0.0.1 for USB, the device IP for Wi-Fi), while unrelated app listeners
+		// normally bind the wildcard address, so wildcard listeners are ignored.
+		private static bool IsWildcardAddress_ss(string LocalAddress)
+		{
+			return LocalAddress.StartsWith("*:") || LocalAddress.StartsWith("0.0.0.0:") || LocalAddress.StartsWith("[::]:")
+				|| LocalAddress.StartsWith("[::ffff:0.0.0.0]:");
+		}
+
+		// Same as IsWildcardAddress_ss for the hex local_address column of /proc/net/tcp and tcp6.
+		private static bool IsWildcardAddress_proc(string LocalAddress)
+		{
+			return LocalAddress.StartsWith("00000000:") || LocalAddress.StartsWith("00000000000000000000000000000000:")
+				|| LocalAddress.StartsWith("0000000000000000FFFF000000000000:");
+		}
+
+		// Returns the app uids owning a non-wildcard TCP listen socket (any port) via ss, or null if ss is unavailable or omits the uid.
+		private static HashSet<int> GetListeningAppUids_ss(string Device)
+		{
+			// -e adds the owning uid, which is readable without root (unlike -p)
+			string ssResult = adb.Shell(Device, "ss -tlne");
+			if (ssResult.Contains("not found") || ssResult.Contains("FAIL") || !ssResult.Contains("Local Address"))
+			{
+				return null;
+			}
+
+			HashSet<int> Uids = new HashSet<int>();
+			foreach (string Line in ssResult.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+			{
+				if (Line.StartsWith("LISTEN"))
+				{
+					Match UidMatch = Regex.Match(Line, @"\buid:(\d+)");
+					if (!UidMatch.Success)
+					{
+						return null;
+					}
+
+					// columns: State Recv-Q Send-Q Local-Address:Port Peer-Address:Port ...
+					String[] parts = Line.Split(new char[0], StringSplitOptions.RemoveEmptyEntries);
+					bool bSpecificAddress = parts.Length > 3 && !IsWildcardAddress_ss(parts[3]);
+					int Uid = int.Parse(UidMatch.Groups[1].Value);
+					if (bSpecificAddress && IsPrimaryUserAppUid(Uid))
+					{
+						Uids.Add(Uid);
+					}
+				}
+			}
+			return Uids;
+		}
+
+		// Returns the app uids owning a non-wildcard TCP listen socket (any port) via /proc/net/tcp and tcp6, or null if either is unreadable.
+		private static HashSet<int> GetListeningAppUids_proc(string Device)
+		{
+			string procResult = adb.Shell(Device, "cat /proc/net/tcp /proc/net/tcp6");
+			if (Regex.Matches(procResult, "local_address").Count != 2)
+			{
+				return null;
+			}
+
+			// columns: sl local_address rem_address st tx:rx tr:when retrnsmt uid ...; st 0A is LISTEN
+			HashSet<int> Uids = new HashSet<int>();
+			foreach (string Line in procResult.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+			{
+				String[] parts = Line.Split(new char[0], StringSplitOptions.RemoveEmptyEntries);
+				int Uid;
+				if (parts.Length > 7 && parts[3] == "0A" && !IsWildcardAddress_proc(parts[1])
+					&& int.TryParse(parts[7], out Uid) && IsPrimaryUserAppUid(Uid))
+				{
+					Uids.Add(Uid);
+				}
+			}
+			return Uids;
+		}
+
+		// Returns the packages owning a non-wildcard TCP listen socket, or null if that cannot be determined.
+		// Ports are not matched on purpose: a package may already be serving on a different port than the one requested.
+		private static List<string> GetListeningPackages(string Device)
+		{
+			// ss is not present on every device, and may print only a header when it lacks permission, so an empty
+			// ss result is not trusted on its own: use the kernel's socket tables instead, or give up if those fail too
+			HashSet<int> Uids = GetListeningAppUids_ss(Device);
+			if (Uids == null || Uids.Count == 0)
+			{
+				Uids = GetListeningAppUids_proc(Device);
+			}
+			if (Uids == null)
+			{
+				return null;
+			}
+
+			List<string> Result = new List<string>();
+			if (Uids.Count == 0)
+			{
+				return Result;
+			}
+
+			// lines look like "package:com.example.app uid:10067"
+			HashSet<int> MappedUids = new HashSet<int>();
+			string pmResult = adb.Shell(Device, "pm list packages -U");
+			foreach (string Line in pmResult.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+			{
+				Match PackageMatch = Regex.Match(Line.Trim(), @"^package:(\S+) uid:(\d+)");
+				int Uid;
+				if (PackageMatch.Success && int.TryParse(PackageMatch.Groups[2].Value, out Uid) && Uids.Contains(Uid))
+				{
+					Result.Add(PackageMatch.Groups[1].Value);
+					MappedUids.Add(Uid);
+				}
+			}
+
+			// an unmapped app uid (e.g. another user or work profile, or no -U support) means the list is incomplete
+			return MappedUids.Count == Uids.Count ? Result : null;
+		}
+
 		public static bool StopAnyServers(string Device, int Port, bool bWaitForStop = true)
 		{
 			// get a list of installed receivers and verify package is available first
 			List<string> InstalledReceivers = GetInstalledReceivers(Device);
+
+			// get a list of installed activities and verify package is available first
+			List<string> InstalledActivities = GetInstalledActivities(Device);
+
+			// Only stop packages that are actually listening (i.e. may have a server running). Sending a stop launches
+			// an activity in each package, and several launches in quick succession put Samsung devices into a launch
+			// "buff" mode that freezes the target app right after its server starts, stalling transfers mid-file.
+			// Fall back to stopping every installed package if the listeners cannot be determined.
+			List<string> ListeningPackages = GetListeningPackages(Device);
+			if (ListeningPackages != null)
+			{
+				InstalledReceivers = InstalledReceivers.Where(Package => ListeningPackages.Contains(Package)).ToList();
+				InstalledActivities = InstalledActivities.Where(Package => ListeningPackages.Contains(Package)).ToList();
+			}
 
 			// deal with stopping all client servers if requested
 			bool bDidSendStops = false;
@@ -1798,8 +1934,6 @@ namespace AutomationTool
 				adb.Shell(Device, "am broadcast -a com.epicgames.unreal.RemoteFileManager.intent.COMMAND -n " + Receiver + "/com.epicgames.unreal.RemoteFileManagerReceiver -e cmd stop");
 			}
 
-			// get a list of installed activities and verify package is available first
-			List<string> InstalledActivities = GetInstalledActivities(Device);
 			foreach (string Activity in InstalledActivities)
 			{
 				bDidSendStops = true;
