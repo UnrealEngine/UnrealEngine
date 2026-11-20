@@ -7,6 +7,7 @@
 #include "ModelContextProtocolClientConfig.h"
 #include "ModelContextProtocolSettings.h"
 
+class FModelContextProtocolServer;
 class IDetailLayoutBuilder;
 
 class FModelContextProtocolSettingsCustomization final : public IDetailCustomization
@@ -20,7 +21,10 @@ public:
 
 	static MODELCONTEXTPROTOCOLEDITOR_API TSharedRef<IDetailCustomization> MakeInstance();
 	static MODELCONTEXTPROTOCOLEDITOR_API TOptional<EModelContextProtocolClient> ResolveClientSelection(EModelContextProtocolClientSelection ClientSelection);
-	static MODELCONTEXTPROTOCOLEDITOR_API FClientConfigurationConnection ResolveClientConfigurationConnection(const TOptional<FClientConfigurationConnection>& ActiveConnection, uint32 ConfiguredPort, const FString& ConfiguredUrlPath);
+
+	/** Returns the port and URL path that Server listens on, or no value while Server is null or not running. */
+	static MODELCONTEXTPROTOCOLEDITOR_API TOptional<FClientConfigurationConnection> ResolveClientConfigurationConnection(const FModelContextProtocolServer* Server);
+
 	static MODELCONTEXTPROTOCOLEDITOR_API FText GetServerActionText(bool bIsServerRunning);
 
 	//~ Begin IDetailCustomization interface
