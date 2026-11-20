@@ -586,47 +586,11 @@ USkinnedMeshComponent::~USkinnedMeshComponent() = default;
 
 void USkinnedMeshComponent::UpdateMorphMaterialUsageOnProxy()
 {
-	if (!SceneProxy)
+	if (!SceneProxy || ActiveMorphTargets.IsEmpty())
 	{
 		return;
 	}
-	TArray<IMaterial*> MaterialUsingMorphTarget;
 
-	// Collect all sections on the underlying mesh that are going to be modified by morph targets, 
-	if (!ActiveMorphTargets.IsEmpty())
-	{
-		TSet<int32> UsedMaterialIndices;
-
-		const TIndirectArray<FSkeletalMeshLODRenderData>& LODRenderData = GetSkinnedAsset()->GetResourceForRendering()->LODRenderData;
-		for (const TTuple<const UMorphTarget*, int32> ActiveMorphTargetInfo: ActiveMorphTargets)
-		{
-			const UMorphTarget* MorphTarget = ActiveMorphTargetInfo.Key;
-			if (!MorphTarget)
-			{
-				continue;
-			}
-
-			const TArray<FMorphTargetLODModel>& MorphLODModels = MorphTarget->GetMorphLODModels();
-			for (int32 LODIndex = 0; LODIndex < FMath::Min(LODRenderData.Num(), MorphLODModels.Num()); LODIndex++)
-			{
-				const FSkeletalMeshLODRenderData& RenderData = LODRenderData[LODIndex];
-				
-				for(const int32 MorphSectionIndex: MorphLODModels[LODIndex].SectionIndices)
-				{
-					if (RenderData.RenderSections.IsValidIndex(MorphSectionIndex))
-					{
-						UsedMaterialIndices.Add(RenderData.RenderSections[MorphSectionIndex].MaterialIndex);
-					}
-				}
-			}
-		}
-		for (const int32 MaterialIndex: UsedMaterialIndices)
-		{
-			MaterialUsingMorphTarget.Add(GetMaterial(MaterialIndex));
-		}
-	}
-
-	// If no morph targets are active, then this function needs to know that as well.
 	if (SceneProxy->IsNaniteMesh())
 	{
 		// Nanite::FSkinnedSceneProxy
@@ -634,7 +598,7 @@ void USkinnedMeshComponent::UpdateMorphMaterialUsageOnProxy()
 	}
 	else
 	{
-		static_cast<FSkeletalMeshSceneProxy*>(SceneProxy)->UpdateMorphMaterialUsage_GameThread(MaterialUsingMorphTarget);
+		static_cast<FSkeletalMeshSceneProxy*>(SceneProxy)->UpdateMorphMaterialUsage_GameThread(ActiveMorphTargets);
 	}
 }
 

@@ -151,14 +151,10 @@ public:
 #endif
 
 	virtual uint32 GetMemoryFootprint( void ) const override { return( sizeof( *this ) + GetAllocatedSize() ); }
-	SIZE_T GetAllocatedSize( void ) const { return( FPrimitiveSceneProxy::GetAllocatedSize() + LODSections.GetAllocatedSize() ); }
+	SIZE_T GetAllocatedSize( void ) const { return( FPrimitiveSceneProxy::GetAllocatedSize() + LODSections.GetAllocatedSize() + MaterialsPendingMorphCheck_GameThread.GetAllocatedSize() ); }
 
-	/**
-	* Updates morph material usage for materials referenced by each LOD entry
-	*
-	* @param bNeedsMorphUsage - true if the materials used by this skeletal mesh need morph target usage
-	*/
-	ENGINE_API void UpdateMorphMaterialUsage_GameThread(TArray<IMaterial*>& MaterialUsingMorphTarget);
+	/** Replaces the material of sections the active morph targets reach with the default material when it lacks morph target usage. Each material is checked once. */
+	ENGINE_API void UpdateMorphMaterialUsage_GameThread(const FMorphTargetWeightMap& ActiveMorphTargets);
 
 
 #if WITH_EDITORONLY_DATA
@@ -248,8 +244,6 @@ protected:
 	EInstanceLODSelection InstanceLODSelection = EInstanceLODSelection::None;
 	TEnumAsByte<ERHIFeatureLevel::Type> FeatureLevel;
 
-	bool bMaterialsNeedMorphUsage_GameThread;
-
 	FMaterialRelevance MaterialRelevance;
 
 
@@ -299,8 +293,7 @@ protected:
 	TArray<TPair<int32, FCapsuleShape>> ShadowCapsuleData;
 	TArray<uint16> ShadowCapsuleBoneIndices;
 
-	/** Set of materials used by this scene proxy, safe to access from the game thread. */
-	TSet<IMaterial*> MaterialsInUse_GameThread;
+	TSet<IMaterial*> MaterialsPendingMorphCheck_GameThread;
 	
 	/** The primitive's pre-skinned local space bounds. */
 	FBoxSphereBounds PreSkinnedLocalBounds;

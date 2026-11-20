@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SkeletalMeshSceneProxy.h"
+#include "Animation/MorphTarget.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "EngineModule.h"
 #include "PrimitiveSceneInfo.h"
@@ -141,7 +142,6 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 		,	bPreferTrianglesForWireframe(InMeshDesc.bPreferTrianglesForWireframe)
 #endif
 		,	FeatureLevel(GetScene().GetFeatureLevel())
-		,	bMaterialsNeedMorphUsage_GameThread(false)
 		,	MaterialRelevance(InMeshDesc.GetMaterialRelevance(GetScene().GetShaderPlatform()))
 #if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 		,	DebugDrawColor(InMeshDesc.GetDebugDrawColor())
@@ -206,6 +206,35 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 	bool bAnySectionHasSkelMeshUsage = false;
 	bool bAnySectionHasMeshDeformerUsage = false;
 	bool bAnySectionDrawsGlobalOverlay = false;
+
+	TArray<TBitArray<>> MorphedSectionsPerLOD;
+	MorphedSectionsPerLOD.SetNum(RenderData->LODRenderData.Num());
+	for (int32 LODIdx = 0; LODIdx < RenderData->LODRenderData.Num(); LODIdx++)
+	{
+		MorphedSectionsPerLOD[LODIdx].Init(false, RenderData->LODRenderData[LODIdx].RenderSections.Num());
+	}
+
+	for (const UMorphTarget* MorphTarget : InMeshDesc.GetSkinnedAsset()->GetMorphTargets())
+	{
+		if (!MorphTarget)
+		{
+			continue;
+		}
+
+		const TArray<FMorphTargetLODModel>& MorphLODModels = MorphTarget->GetMorphLODModels();
+		const int32 NumMorphedLODs = FMath::Min(MorphLODModels.Num(), MorphedSectionsPerLOD.Num());
+		for (int32 LODIdx = 0; LODIdx < NumMorphedLODs; LODIdx++)
+		{
+			for (const int32 MorphedSectionIndex : MorphLODModels[LODIdx].SectionIndices)
+			{
+				if (MorphedSectionsPerLOD[LODIdx].IsValidIndex(MorphedSectionIndex))
+				{
+					MorphedSectionsPerLOD[LODIdx][MorphedSectionIndex] = true;
+				}
+			}
+		}
+	}
+
 	LODSections.Reserve(RenderData->LODRenderData.Num());
 	LODSections.AddZeroed(RenderData->LODRenderData.Num());
 	for(int32 LODIdx=MinLODLevel; LODIdx < RenderData->LODRenderData.Num(); LODIdx++)
@@ -315,7 +344,11 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 					UseMaterialIndex,
 					SectionOverlayMaterial
 					));
-			MaterialsInUse_GameThread.Add(Material);
+			if (MorphedSectionsPerLOD[LODIdx][SectionIndex])
+			{
+				MaterialsPendingMorphCheck_GameThread.Add(Material);
+			}
+
 			bAnySectionDrawsGlobalOverlay |= (SectionOverlayMaterial == nullptr);
 		}
 	}
@@ -1871,73 +1904,78 @@ void FSkeletalMeshSceneProxy::DebugDrawStaticShadowIndicators(int32 ViewIndex, F
 #endif
 }
 
-/**
-* Updates morph material usage for materials referenced by each LOD entry
-*
-* @param bNeedsMorphUsage - true if the materials used by this skeletal mesh need morph target usage
-*/
-void FSkeletalMeshSceneProxy::UpdateMorphMaterialUsage_GameThread(TArray<IMaterial*>& MaterialUsingMorphTarget)
+void FSkeletalMeshSceneProxy::UpdateMorphMaterialUsage_GameThread(const FMorphTargetWeightMap& ActiveMorphTargets)
 {
-	bool bNeedsMorphUsage = MaterialUsingMorphTarget.Num() > 0;
-	if( bNeedsMorphUsage != bMaterialsNeedMorphUsage_GameThread )
+	if (MaterialsPendingMorphCheck_GameThread.IsEmpty())
 	{
-		// keep track of current morph material usage for the proxy
-		bMaterialsNeedMorphUsage_GameThread = bNeedsMorphUsage;
+		return;
+	}
 
-		TSet<IMaterial*> MaterialsToSwap;
-		for (auto It = MaterialsInUse_GameThread.CreateConstIterator(); It; ++It)
+	TSet<IMaterial*> MaterialsToSwap;
+	for (const TPair<const UMorphTarget*, int32>& ActiveMorphTarget : ActiveMorphTargets)
+	{
+		if (!ActiveMorphTarget.Key)
 		{
-			IMaterial* Material = *It;
-			if (Material)
-			{
-				// Usage flags are decided by the asset. A material whose asset no longer resolves gets
-				// swapped to the default, same as one missing the usage flag.
-				const UMaterialInterface* MaterialAsset = Material->GetSourceAsset();
+			continue;
+		}
 
-				const bool bCheckSkelUsage = MaterialAsset && MaterialAsset->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh);
-				if (!bCheckSkelUsage)
+		const TArray<FMorphTargetLODModel>& MorphLODModels = ActiveMorphTarget.Key->GetMorphLODModels();
+		const int32 NumMorphedLODs = FMath::Min(MorphLODModels.Num(), LODSections.Num());
+		for (int32 LODIndex = 0; LODIndex < NumMorphedLODs; LODIndex++)
+		{
+			const TArray<FSectionElementInfo>& SectionElements = LODSections[LODIndex].SectionElements;
+			for (const int32 SectionIndex : MorphLODModels[LODIndex].SectionIndices)
+			{
+				if (!SectionElements.IsValidIndex(SectionIndex))
+				{
+					continue;
+				}
+
+				IMaterial* Material = SectionElements[SectionIndex].StreamingMaterial;
+				if (!MaterialsPendingMorphCheck_GameThread.Remove(Material))
+				{
+					continue;
+				}
+
+				const UMaterialInterface* MaterialAsset = Material ? Material->GetSourceAsset() : nullptr;
+				const bool bHasMorphUsage = MaterialAsset && MaterialAsset->CheckMaterialUsage_Concurrent(MATUSAGE_MorphTargets);
+				if (!bHasMorphUsage)
 				{
 					MaterialsToSwap.Add(Material);
 				}
-				else if(MaterialUsingMorphTarget.Contains(Material))
+			}
+		}
+	}
+
+	if (MaterialsToSwap.IsEmpty())
+	{
+		return;
+	}
+
+	UMaterialInterface* DefaultMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+	const FMaterialRelevance DefaultRelevance = DefaultMaterial->GetRelevance(GetScene().GetShaderPlatform());
+	ENQUEUE_RENDER_COMMAND(UpdateSkelProxyLODSectionElementsCmd)(UE::RenderCommandPipe::SkeletalMesh,
+		[this, MaterialsToSwap = MoveTemp(MaterialsToSwap), DefaultMaterial, DefaultRelevance]
+		{
+			for (FLODSectionElements& LODSection : LODSections)
+			{
+				for (FSectionElementInfo& SectionElement : LODSection.SectionElements)
 				{
-					const bool bCheckMorphUsage = !bMaterialsNeedMorphUsage_GameThread || (bMaterialsNeedMorphUsage_GameThread && MaterialAsset->CheckMaterialUsage_Concurrent(MATUSAGE_MorphTargets));
-					// make sure morph material usage and default skeletal usage are both valid
-					if (!bCheckMorphUsage)
+					if (MaterialsToSwap.Contains(SectionElement.Material))
 					{
-						MaterialsToSwap.Add(Material);
+						SectionElement.Material = DefaultMaterial;
 					}
 				}
 			}
-		}
 
-		// update the new LODSections on the render thread proxy
-		if (MaterialsToSwap.Num())
-		{
-			TSet<IMaterial*> InMaterialsToSwap = MaterialsToSwap;
-			UMaterialInterface* DefaultMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
-			FSkeletalMeshSceneProxy* SkelMeshSceneProxy = this;
-			FMaterialRelevance DefaultRelevance = DefaultMaterial->GetRelevance(GetScene().GetShaderPlatform());
-			ENQUEUE_RENDER_COMMAND(UpdateSkelProxyLODSectionElementsCmd)(UE::RenderCommandPipe::SkeletalMesh,
-				[InMaterialsToSwap, DefaultMaterial, DefaultRelevance, SkelMeshSceneProxy]
-				{
-					for( int32 LodIdx=0; LodIdx < SkelMeshSceneProxy->LODSections.Num(); LodIdx++ )
-					{
-						FLODSectionElements& LODSection = SkelMeshSceneProxy->LODSections[LodIdx];
-						for( int32 SectIdx=0; SectIdx < LODSection.SectionElements.Num(); SectIdx++ )
-						{
-							FSectionElementInfo& SectionElement = LODSection.SectionElements[SectIdx];
-							if( InMaterialsToSwap.Contains(SectionElement.Material) )
-							{
-								// fallback to default material if needed
-								SectionElement.Material = DefaultMaterial;
-							}
-						}
-					}
-					SkelMeshSceneProxy->MaterialRelevance |= DefaultRelevance;
-				});
-		}
-	}
+			MaterialRelevance |= DefaultRelevance;
+			bOpaqueOrMasked = MaterialRelevance.bOpaque || MaterialRelevance.bMasked;
+
+			if (FPrimitiveSceneInfo* PrimitiveSceneInfo = GetPrimitiveSceneInfo())
+			{
+				GetScene().RequestStaticMeshRebuild(*PrimitiveSceneInfo);
+			}
+		});
 }
 
 #if WITH_EDITORONLY_DATA
