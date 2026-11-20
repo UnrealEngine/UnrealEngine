@@ -536,6 +536,12 @@ private:
 	
 #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 	TSharedRef<FSoundWaveData> WorkingSoundWaveData = MakeShared<FSoundWaveData>();
+
+	/**
+	 * Replaces WorkingSoundWaveData. Use this instead of assigning it directly: any async platform data
+	 * cache still running on the outgoing data reads this wave's RawData, and is finished here first.
+	 */
+	void SetWorkingSoundWaveData(TSharedRef<FSoundWaveData> InNewData);
 #endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 
 public:
