@@ -128,7 +128,7 @@ const CClass::SInheritanceClosure& CClass::GetOrComputeInheritanceClosure() cons
 
         auto VisitClass = [&Seen, &Pending](const CClass* Class, uint64_t AvailableAtVersion)
         {
-            ULANG_ASSERT(Class->_bInheritanceInitialized);
+            ULANG_ASSERT(Class->_Generalized->IsInheritanceInitialized());
 
             if (Class->_Superclass)
             {
@@ -187,8 +187,26 @@ const CClass::SInheritanceClosure& CClass::GetOrComputeInheritanceClosure() cons
 
 void CClass::SetInheritanceInitialized()
 {
+    ULANG_ASSERT(_Generalized == this);
     _bInheritanceInitialized = true;
-    _Negative->_bInheritanceInitialized = true;
+}
+
+void CClass::SetOverridesLinked() const
+{
+    ULANG_ASSERT(_Generalized == this);
+    _bOverridesLinked = true;
+}
+
+void CClass::SetMembersAdded() const
+{
+    ULANG_ASSERT(_Generalized == this);
+    _bMembersAdded = true;
+}
+
+void CClass::SetEffectAttributesAnalyzed() const
+{
+    ULANG_ASSERT(_Generalized == this);
+    _bEffectAttributesAnalyzed = true;
 }
 
 TArray<CClass*> CClass::GetImplementedInterfaces() const
@@ -363,28 +381,69 @@ bool CClass::HasConcreteAttribute() const
 
 bool CClass::IsConcrete() const
 {
+    // Concreteness does not depend on the type arguments, so is that of the
+    // generalized class, which holds the cache.
+    if (_Generalized != this)
+    {
+        return _Generalized->IsConcrete();
+    }
+    if (_bConcrete.IsSet())
+    {
+        return _bConcrete.GetValue();
+    }
+    // The kind of the class and its attributes are known from the outset.  The
+    // attributes may not have been analyzed yet (see
+    // `AreEffectAttributesAnalyzed`), in which case one is recognized by its
+    // plain name alone (see `HasAttributeClassHack`), and one named otherwise,
+    // e.g. qualified or through an alias, goes unnoticed.  Until then, a
+    // result that depends on the attributes is provisional.
     if (IsInterface())
     {
+        _bConcrete = false;
         return false;
     }
-    // The attribute may not have been analyzed yet; see `HasAttributeClassHack`.
     const CSemanticProgram& Program = GetProgram();
-    if (GetEffectAttributable().HasAttributeClassHack(Program._abstractClass, Program))
+    const CAttributable& Attributes = GetEffectAttributable();
+    const bool bAttributesAnalyzed = AreEffectAttributesAnalyzed();
+    auto HasAttribute = [&](const CClass* AttributeClass) {
+        // The attribute class is null until the core API is populated.
+        if (!AttributeClass)
+        {
+            return false;
+        }
+        if (bAttributesAnalyzed)
+        {
+            return Attributes.HasAttributeClass(AttributeClass, Program);
+        }
+        return Attributes.HasAttributeClassHack(AttributeClass, Program);
+    };
+    if (HasAttribute(Program._abstractClass))
     {
+        _bConcrete = false;
         return false;
     }
     // A class marked <concrete> is checked to be (see
     // `ValidateConcreteClassDataMemberValues`), so is, regardless of whether
     // its inheritance has been initialized.
-    if (HasConcreteAttribute())
+    if (HasAttribute(Program._concreteClass))
     {
+        _bConcrete = true;
         return true;
+    }
+    // Until then, an `abstract` named otherwise than plainly may yet go
+    // unnoticed, so is assumed, and the class is not concrete, provisionally.
+    if (!bAttributesAnalyzed)
+    {
+        return false;
     }
     // Every data member, including inherited ones and those of implemented
     // interfaces, must have an initializer, or be overridden by one that does.
     // Before FNv34.20 (see `EnforceConcreteInterfaceData`), those of interfaces
     // were not required to.  The hierarchy may be cyclic while an erroneous
-    // program is being analyzed.
+    // program is being analyzed.  Linking overrides only adds to the
+    // initialized members found, so a positive result is final, and a
+    // negative one once every class visited has its overrides linked.
+    bool bOverridesLinked = true;
     const CAstPackage* Package = GetPackage();
     const bool bAddInterfaces = !Package || VerseFN::UploadedAtFNVersion::EnforceConcreteInterfaceData(Package->_UploadedAtFNVersion);
     TSet<const CClass*> Visited;
@@ -400,12 +459,17 @@ bool CClass::IsConcrete() const
             continue;
         }
         Visited.Insert(Class);
-        // The inherited members are not known until the inheritance is
-        // initialized.  Until then, the class is not concrete.
-        if (!Class->IsInheritanceInitialized())
+        // The members are not known until the inheritance is initialized and
+        // they are all registered, e.g. this may be asked while a class is
+        // being defined.  Until then, the class is not concrete.  A visited
+        // superclass may be an instantiation, whose generalized class keeps
+        // the flags.
+        const CClass* Generalized = Class->_Generalized;
+        if (!Generalized->IsInheritanceInitialized() || !Generalized->AreMembersAdded())
         {
             return false;
         }
+        bOverridesLinked = bOverridesLinked && Generalized->AreOverridesLinked();
         if (Class->_Superclass)
         {
             Pending.Add(Class->_Superclass);
@@ -434,9 +498,14 @@ bool CClass::IsConcrete() const
     {
         if (!Overridden.Contains(DataMember))
         {
+            if (bOverridesLinked)
+            {
+                _bConcrete = false;
+            }
             return false;
         }
     }
+    _bConcrete = true;
     return true;
 }
 
@@ -456,7 +525,7 @@ bool CClass::IsCastable() const
         }
         // The superclass is not known until the inheritance is initialized.
         // Until then, the class is not castable, unless marked <castable>.
-        if (!Class->IsInheritanceInitialized())
+        if (!Class->_Generalized->IsInheritanceInitialized())
         {
             return HasCastableAttribute();
         }
@@ -945,10 +1014,6 @@ static CClass* InstantiatePositiveClass(const CClass& Class, const TArray<STypeV
         Generalized,
         Move(InstTypeVariables));
     CClass* InstClass = Generalized->_Instantiations[I];
-
-    // The instantiated class is built with its substituted super edges already final, so its
-    // inheritance closure may be cached from here.
-    InstClass->SetInheritanceInitialized();
 
     Class.InstantiateMembers(*InstClass, *InstClass->_Negative, *InstClass, Substitutions);
 

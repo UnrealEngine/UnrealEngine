@@ -873,12 +873,19 @@ void CSemanticProgram::PopulateCoreAPI()
     // TODO-Verse: Consider - C# attributes have `Attribute` suffix though allow just the root. So `nativeAttribute` class would allow `[native]`.
     // Could use prefix which would ensure starting with capital: `Attr_native`
     
-    auto CreateAttributeClass = [&](CModulePart& ParentScope, const char* Name, CClass* SuperClass = nullptr, SAccessLevel AccessLevel = SAccessLevel::EKind::Public) -> CClass*
+    // A class that adds members afterwards marks them added itself.  The
+    // attributes added to a class here are analyzed as added.
+    auto CreateAttributeClass = [&](CModulePart& ParentScope, const char* Name, CClass* SuperClass = nullptr, SAccessLevel AccessLevel = SAccessLevel::EKind::Public, bool bSetMembersAdded = true) -> CClass*
     {
         CClass* Class = &ParentScope.CreateClass(_Symbols->AddChecked(Name), SuperClass);
         Class->_ConstructorEffects = EffectSets::Computes;
         Class->SetAccessLevel(AccessLevel);
         Class->SetInheritanceInitialized();
+        Class->SetEffectAttributesAnalyzed();
+        if (bSetMembersAdded)
+        {
+            Class->SetMembersAdded();
+        }
         return Class;
     };
     _attributeClass  = CreateAttributeClass(VerseModuleBuiltInPart, "attribute", nullptr, SAccessLevel::EKind::EpicInternal);
@@ -1124,7 +1131,7 @@ void CSemanticProgram::PopulateCoreAPI()
         _ignore_unreachable->AddAttributeClass(_attributeScopeAttribute);
     }
 
-    _availableClass = CreateAttributeClass(NativeModuleBuiltInPart, "available", _attributeClass, SAccessLevel::EKind::EpicInternal);
+    _availableClass = CreateAttributeClass(NativeModuleBuiltInPart, "available", _attributeClass, SAccessLevel::EKind::EpicInternal, false);
     {
         _availableClass->AddAttributeClass(_attributeScopeClass);
         _availableClass->AddAttributeClass(_attributeScopeStruct);
@@ -1145,6 +1152,7 @@ void CSemanticProgram::PopulateCoreAPI()
         availableMinUploadedAtFNVersion->_NegativeType = _intType;
         availableMinUploadedAtFNVersion->SetAccessLevel(SAccessLevel(SAccessLevel::EKind::Public));
         availableMinUploadedAtFNVersion->SetHasInitializer();
+        _availableClass->SetMembersAdded();
     }
 
     _experimentalClass = CreateAttributeClass(VerseModuleBuiltInPart, "experimental", _attributeClass, SAccessLevel::EKind::EpicInternal);
@@ -1161,7 +1169,7 @@ void CSemanticProgram::PopulateCoreAPI()
         _experimentalClass->AddAttributeClass(_attributeScopeModule);
     }
 
-    _deprecatedClass = CreateAttributeClass(VerseModuleBuiltInPart, "deprecated", _attributeClass, SAccessLevel::EKind::EpicInternal);
+    _deprecatedClass = CreateAttributeClass(VerseModuleBuiltInPart, "deprecated", _attributeClass, SAccessLevel::EKind::EpicInternal, false);
     {
         _deprecatedClass->AddAttributeClass(_attributeScopeClass);
         _deprecatedClass->AddAttributeClass(_attributeScopeStruct);
@@ -1187,6 +1195,7 @@ void CSemanticProgram::PopulateCoreAPI()
         deprecatedDiscontinuedAtFNVersion->_NegativeType = _intType;
         deprecatedDiscontinuedAtFNVersion->SetAccessLevel(SAccessLevel(SAccessLevel::EKind::Public));
         deprecatedDiscontinuedAtFNVersion->SetHasInitializer();
+        _deprecatedClass->SetMembersAdded();
     }
 
     _persistentClass = CreateAttributeClass(VerseModuleBuiltInPart, "persistent", _attributeClass, SAccessLevel::EKind::EpicInternal);

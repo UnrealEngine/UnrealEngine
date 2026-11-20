@@ -2440,6 +2440,10 @@ public:
                     LinkDataDefinitionOverride(Class, DataDefinition);
                 }
             }
+            if (Class->_Generalized == Class)
+            {
+                Class->SetOverridesLinked();
+            }
             // Linking can add to `_Instantiations`. But, Instantiations added from here on copy their links from
             // this fully linked class so only the existing ones need linking.
             const int32_t NumInstantiations = Class->_Instantiations.Num();
@@ -5479,6 +5483,12 @@ private:
             Class->_EffectAttributable._Attributes = AccessEffectAttributes;
             int32_t EffectAttributesIndex = Class->_EffectAttributable._Attributes.Num();
             Class->_EffectAttributable._Attributes += EffectAttributes;
+            // The access attributes are analyzed below, at this phase.  If
+            // there are no others, that is all of them.
+            if (EffectAttributes.IsEmpty())
+            {
+                Class->SetEffectAttributesAnalyzed();
+            }
 
             DeferredAnalyzeAttributes(Deferred_AccessSpecifiers, Class->GetParentScope(), AccessEffectAttributes, [this, Class](TArray<SAttribute>& AnalyzedAttributes) {
                 EnqueueDeferredTask(Deferred_ValidateCycles, [this, Class, AnalyzedAttributes] {
@@ -5498,6 +5508,7 @@ private:
                 DeferredAnalyzeAttributes(ClassAttributesPri(*Class), Class->GetParentScope(), EffectAttributes, [this, Class, AttributedExprScope, EffectAttributesIndex](TArray<SAttribute>& Attributes) {
                     DeferredValidateAndPropagateAttributes(Attributes, AttributedExprScope, GetClassEffectAttributeSource(*Class));
                     Copy(Attributes.begin(), Attributes.end(), Class->_EffectAttributable._Attributes.GetData() + EffectAttributesIndex);
+                    Class->SetEffectAttributesAnalyzed();
                     // An access specifier not recognized as one until
                     // analyzed, e.g. one named through a type alias, applies
                     // from here on.
@@ -6208,6 +6219,7 @@ private:
             ULANG_ASSERTF(!_Context._Self, "Unexpected nested class");
             TGuardValue<const CTypeBase*> CurrentClassGuard(_Context._Self, Class);
             AnalyzeMemberDefinitions(Class, *DefinitionAst, ExprCtx.With(Class->_ConstructorEffects));
+            Class->SetMembersAdded();
             EnqueueDeferredTask(Deferred_Type, [Class]
             {
                 Class->SetNegativeMemberTypes(*Class->_Negative);

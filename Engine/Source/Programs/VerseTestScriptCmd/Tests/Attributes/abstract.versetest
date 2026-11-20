@@ -86,3 +86,27 @@ assert_valid:
     clazz14 := class(clazz13):
         Method<override>():int = 42
 
+# --- Concreteness ---
+
+# An abstract class is not concrete, however `abstract` is written.  Until the
+# attributes of a class are analyzed, only a plainly written one is recognized
+# (see `HasAttributeClassHack`), so this is asked from a function body, which
+# is analyzed afterwards.
+assert_semantic_error(3509):
+    clazz15 := class<abstract>:
+        X:int = 1
+    F(t:concrete_subtype(clazz15)):void = {}
+    G():void = F(clazz15)
+
+assert_semantic_error(3509):
+    clazz16 := class<(/Verse.org/Verse:)abstract>:
+        X:int = 1
+    F(t:concrete_subtype(clazz16)):void = {}
+    G():void = F(clazz16)
+
+assert_semantic_error(3509):
+    my_abstract := abstract
+    clazz17 := class<my_abstract>:
+        X:int = 1
+    F(t:concrete_subtype(clazz17)):void = {}
+    G():void = F(clazz17)

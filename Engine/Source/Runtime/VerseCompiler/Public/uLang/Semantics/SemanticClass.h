@@ -163,9 +163,48 @@ public:
     UE_API const SInheritanceClosure& GetOrComputeInheritanceClosure() const;
 
     // Mark this class's direct super edges (_Superclass/_SuperInterfaces) as final. A subtype query
-    // (which builds and caches the inheritance closure) must not run before this.
+    // (which builds and caches the inheritance closure) must not run before this.  Kept by the
+    // generalized class alone, whose instantiations substitute their super edges from it.
     UE_API void SetInheritanceInitialized();
-    bool IsInheritanceInitialized() const { return _bInheritanceInitialized; }
+    bool IsInheritanceInitialized() const
+    {
+        ULANG_ASSERT(_Generalized == this);
+        return _bInheritanceInitialized;
+    }
+
+    // Mark the override links of this class's members (see
+    // `CDefinition::GetOverriddenDefinition`) as final.  The semantic
+    // analyzer's `LinkOverrides` does so after linking the classes this class
+    // inherits.  Kept by the generalized class alone, whose instantiations
+    // copy their links from it.
+    UE_API void SetOverridesLinked() const;
+    bool AreOverridesLinked() const
+    {
+        ULANG_ASSERT(_Generalized == this);
+        return _bOverridesLinked;
+    }
+
+    // Mark the members of this class as all registered.  Whoever creates the
+    // class does so once it has added them.  Kept by the generalized class
+    // alone, whose instantiations copy their members from it.
+    UE_API void SetMembersAdded() const;
+    bool AreMembersAdded() const
+    {
+        ULANG_ASSERT(_Generalized == this);
+        return _bMembersAdded;
+    }
+
+    // Mark the effect attributes of this class, e.g. `abstract`, as analyzed.
+    // Until then, one is recognized by its plain name alone (see
+    // `HasAttributeClassHack`).  Whoever creates the class does so once they
+    // are, the semantic analyzer at `Deferred_AttributeClassAttributes`.
+    // Kept by the generalized class alone, whose instantiations share them.
+    UE_API void SetEffectAttributesAnalyzed() const;
+    bool AreEffectAttributesAnalyzed() const
+    {
+        ULANG_ASSERT(_Generalized == this);
+        return _bEffectAttributesAnalyzed;
+    }
 
     // The interfaces this type satisfies -- the interface entries of the inheritance closure, i.e. this
     // type itself if it is an interface, plus every transitively inherited interface.
@@ -228,8 +267,16 @@ public:
 
     /// May this class be constructed as `t{}`?  It may if it is not an
     /// interface, not abstract, and every data member (including inherited
-    /// ones and those of implemented interfaces) has an initializer.  Only
-    /// meaningful once the class's members and attributes have been analyzed.
+    /// ones and those of implemented interfaces) has an initializer.  Not
+    /// concrete until the inheritance of this class and every class it
+    /// inherits is initialized and their members are all registered (see
+    /// `AreMembersAdded`), nor until this class's effect attributes are
+    /// analyzed (see `AreEffectAttributesAnalyzed`), before which an
+    /// `abstract` named otherwise than plainly may yet go unnoticed.  A
+    /// negative result is provisional until the overrides of the classes are
+    /// linked (see `AreOverridesLinked`), before which an uninitialized data
+    /// member overridden by an initialized one may yet go unnoticed.  The
+    /// result is cached once final.
     UE_API bool IsConcrete() const;
 
     /// May this class be the target of a dynamic cast?  It may if it is a
@@ -331,8 +378,23 @@ private:
     mutable TOptional<SInheritanceClosure> _InheritanceClosure;
 
     // Whether this class's direct super edges (_Superclass/_SuperInterfaces) are final and won't
-    // change. Set via SetInheritanceInitialized, which syncs both polarities.
+    // change. Set via SetInheritanceInitialized on the generalized class alone.
     bool _bInheritanceInitialized{false};
+
+    // Whether the override links of this class's members are final.  Set via
+    // SetOverridesLinked on the generalized class alone.
+    mutable bool _bOverridesLinked{false};
+
+    // Whether the members of this class are all registered.  Set via
+    // SetMembersAdded on the generalized class alone.
+    mutable bool _bMembersAdded{false};
+
+    // Whether the effect attributes of this class are analyzed.  Set via
+    // SetEffectAttributesAnalyzed on the generalized class alone.
+    mutable bool _bEffectAttributesAnalyzed{false};
+
+    // `IsConcrete`, once final (see there).
+    mutable TOptional<bool> _bConcrete;
 
     mutable bool _bPersistenceCompatConstraint{false};
     mutable bool _bEntitlementCompatConstraint{false};

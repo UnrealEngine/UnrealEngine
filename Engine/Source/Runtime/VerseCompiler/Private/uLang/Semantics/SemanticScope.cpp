@@ -803,7 +803,7 @@ bool CScope::CanAccess(const CDefinition& Definition, const SAccessLevel& Defini
         // literal in the type of one of its members is analyzed (see
         // `SemanticTypeUtils::TypeLiteralConstraints`).  Until then, access is
         // not granted.
-        if (!ReferencingClass->IsInheritanceInitialized())
+        if (!ReferencingClass->_Generalized->IsInheritanceInitialized())
         {
             return false;
         }

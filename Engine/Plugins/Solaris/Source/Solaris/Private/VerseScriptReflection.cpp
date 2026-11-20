@@ -1348,11 +1348,13 @@ namespace Private
 			NewClass._EffectAttributable.AddAttributeClass(Program._abstractClass);
 		}
 		NewClass.SetInheritanceInitialized();
+		NewClass.SetEffectAttributesAnalyzed(); // Added analyzed, above.
 		NewClass.SetRevision(CurrentRevision(Program)); // The class generator processes classes whose revision differs from the package's, which is 0.
 		Build.Classes.FindChecked(Type) = &NewClass;
 		Build.TypesByClass.Add(&NewClass, Type);
 		Build.Objects.Add(&NewClass, const_cast<UStruct*>(Type));
 		EnsureFields(Build, NewClass, *Type); // Every class has its fields from the start; see EnsureFields.
+		NewClass.SetMembersAdded();
 		UE_LOGF(LogVerseScriptReflection, Verbose, "Materialized %ls as `%ls` (revision %u, package %hs).", *Type->GetPathName(), *Name, NewClass.GetRevision(), Part.GetIrPackage() ? Part.GetIrPackage()->_Name.AsCString() : "none");
 		return NewClass;
 	}

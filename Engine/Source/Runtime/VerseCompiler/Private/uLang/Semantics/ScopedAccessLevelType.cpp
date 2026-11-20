@@ -17,8 +17,12 @@ namespace uLang
             EnclosingScope.GetProgram()._scopedClass, {}, EffectSets::ClassAndInterfaceDefault, this)
         , _IsAnonymous(!ClassName.IsSet())
     {
-        // Built directly with _scopedClass as its fixed superclass, so its inheritance is final here.
+        // Built directly with _scopedClass as its fixed superclass and no
+        // members or attributes, so its inheritance is final here, its
+        // members added, and its attributes analyzed.
         SetInheritanceInitialized();
+        SetMembersAdded();
+        SetEffectAttributesAnalyzed();
     }
 
     // CDefinition interface
