@@ -664,19 +664,21 @@ FAutoConsoleVariableRef CVarbRemoveImplicitsInDynamicCollections(
 
 namespace GeometryCollectionPhysicsProxy::Private
 {
+	// Deferring children geometry creation relies on children being activated by a cluster break.
+	// Without clustering, all the pieces are active from the start, so the geometry must be created at initialization.
 	CHAOS_API bool BuildGeometryForChildrenOnPT(const FSimulationParameters& Params)
 	{
-		return bBuildGeometryForChildrenOnPT && !Params.bOptimizeForRuntimeMemory;
+		return !Params.EnableClustering || (bBuildGeometryForChildrenOnPT && !Params.bOptimizeForRuntimeMemory);
 	}
 
 	bool BuildGeometryForChildrenOnGT(const FSimulationParameters& Params)
 	{
-		return bBuildGeometryForChildrenOnGT && !Params.bOptimizeForRuntimeMemory;
+		return !Params.EnableClustering || (bBuildGeometryForChildrenOnGT && !Params.bOptimizeForRuntimeMemory);
 	}
 
 	bool CreateGTParticleForChildren(const FSimulationParameters& Params)
 	{
-		return bCreateGTParticleForChildren && !Params.bOptimizeForRuntimeMemory;
+		return !Params.EnableClustering || (bCreateGTParticleForChildren && !Params.bOptimizeForRuntimeMemory);
 	}
 
 	bool RemoveImplicitsInDynamicCollections(const FSimulationParameters& Params)
@@ -690,6 +692,41 @@ void FGeometryCollectionPhysicsProxy::Initialize(Chaos::FPBDRigidsEvolutionBase 
 	using namespace GeometryCollectionPhysicsProxy::Private;
 
 	check(IsInGameThread());
+
+	if (Parameters.RestCollectionShared)
+	{
+		// Validating the stored connection graph is linear in the number of connections, compute it once here and reuse it when initializing on the physics thread
+		const GeometryCollection::Facades::FCollectionConnectionGraphFacade ConnectionFacade(*Parameters.RestCollectionShared);
+		Parameters.bHasValidStoredConnectionGraph = ConnectionFacade.IsValid() && ConnectionFacade.HasValidConnections();
+
+		// Setting up the connection graph at initialization may require the children geometry and bounds, which would not exist yet if their creation is deferred
+		if (Parameters.bOptimizeForRuntimeMemory && Parameters.EnableClustering)
+		{
+			using EConnectionMethod = Chaos::FClusterCreationParameters::EConnectionMethod;
+			const bool bGenerateConnectionGraph = !Parameters.bHasValidStoredConnectionGraph || bGeometryCollectionAlwaysGenerateConnectionGraph;
+
+			// connection methods that use the children geometry / bounds to build the graph
+			const bool bGraphGenerationNeedsGeometry = bGenerateConnectionGraph && (
+				Parameters.ClusterConnectionMethod == EConnectionMethod::BoundsOverlapFilteredDelaunayTriangulation ||
+				Parameters.ClusterConnectionMethod == EConnectionMethod::PointImplicit ||
+				Parameters.ClusterConnectionMethod == EConnectionMethod::PointImplicitAugmentedWithMinimalDelaunay);
+
+			// material strength damage model derives contact areas from the children bounds, unless the stored graph provides them
+			const bool bContactAreasNeedBounds =
+				Parameters.DamageEvaluationModel == Chaos::EDamageEvaluationModel::StrainFromMaterialStrengthAndConnectivity &&
+				(bGenerateConnectionGraph || !ConnectionFacade.HasContactAreas());
+
+			if (bGraphGenerationNeedsGeometry || bContactAreasNeedBounds)
+			{
+				Parameters.bOptimizeForRuntimeMemory = false;
+				UE_LOGF(LogChaos, Log, "Geometry collection %ls - 'Optimize For Runtime Memory' is disabled for this collection: %ls",
+					Owner ? *Owner->GetFullName() : TEXT("Unknown"),
+					bGraphGenerationNeedsGeometry
+						? TEXT("the connection graph is generated at runtime (no valid stored connection graph, or p.GeometryCollection.AlwaysGenerateConnectionGraph is set) with a connection method that requires the children geometry")
+						: TEXT("the material strength and connectivity damage model requires the children bounds to compute the connection contact areas (no stored contact areas)"));
+			}
+		}
+	}
 	//
 	// Game thread initialization. 
 	//
@@ -1646,7 +1683,7 @@ void FGeometryCollectionPhysicsProxy::InitializeBodiesPT(Chaos::FPBDRigidsSolver
 			}
 
 			const GeometryCollection::Facades::FCollectionConnectionGraphFacade ConnectionFacade(*RestCollection);
-			const bool bGenerateConnectionGraph = !ConnectionFacade.IsValid() || bGeometryCollectionAlwaysGenerateConnectionGraph || !ConnectionFacade.HasValidConnections();
+			const bool bGenerateConnectionGraph = !Parameters.bHasValidStoredConnectionGraph || bGeometryCollectionAlwaysGenerateConnectionGraph;
 			if (bGenerateConnectionGraph)
 			{
 				// Set cluster connectivity.  TPBDRigidClustering::CreateClusterParticle() 
@@ -1835,6 +1872,10 @@ void FGeometryCollectionPhysicsProxy::CreateChildrenGeometry_Internal()
 						const FTransform WorldTransform = MassToLocal[TransformIndex] * Transform[TransformIndex] * Parameters.WorldTransform;
 						const FCollisionStructureManager::FSimplicial* Simplicial = Simplicials ? (*Simplicials)[TransformIndex].Get() : nullptr;
 						SetImplicitToPTParticles(Handle, Parameters.Shared, Simplicial, Implicits? (*Implicits)[TransformIndex]: nullptr, ShapeFilterData, ShapeInstanceData, WorldTransform, CollisionParticlesPerObjectFraction);
+						for (const TUniquePtr<Chaos::FPerShapeData>& Shape : Handle->ShapesArray())
+						{
+							Shape->SetMaterial(Parameters.PhysicalMaterialHandle);
+						}
 						check(Handle->GetGeometry() != nullptr);
 					}
 				}

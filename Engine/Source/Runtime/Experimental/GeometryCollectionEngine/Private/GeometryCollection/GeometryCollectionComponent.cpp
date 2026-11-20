@@ -44,6 +44,7 @@
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "PhysicsField/PhysicsFieldComponent.h"
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
+#include "PhysicsSettingsCore.h"
 #include "PhysicsSolver.h"
 #include "UObject/FortniteValkyrieBranchObjectVersion.h"
 #include "Chaos/PBDRigidClusteringAlgo.h"
@@ -4048,6 +4049,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		SimulationParameters.bUseStaticMeshCollisionForTraces = bUseStaticMeshCollisionForTraces;
 		SimulationParameters.bOptimizeConvexes = RestCollection ? RestCollection->bOptimizeConvexes : true;
 		SimulationParameters.bUseSimplicialsWhenAvailable = bUseSimplicialWhenAvailable;
+		const FChaosSolverConfiguration& SolverOptions = UPhysicsSettingsCore::Get()->SolverOptions;
+		SimulationParameters.bOptimizeForRuntimeMemory = SolverOptions.DestructionSettings.bOptimizeForRuntimeMemory;
 
 #if SIMULATIONPARAMETERS_CACHE_PARAMETERS
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
