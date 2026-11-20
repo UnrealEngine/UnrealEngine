@@ -36,6 +36,7 @@
 #include "Variables/Outliner/VariablesOutlinerEntryItem.h"
 #include "Variables/SVariablePicker.h"
 #include "Variables/StructDataCache.h"
+#include "Variables/UAFNativeInputVariables.h"
 #include "Variables/UAFVariableOverridesDefs.h"
 #include "Variables/VariablePickerArgs.h"
 #include "Common/Outliner/OutlinerDragDropOps.h"
@@ -138,8 +139,7 @@ static bool GetDraggedVariable(const FVariablesOutlinerEntryItem& InItem, FAnimN
 		OutVariable = FAnimNextVariableReference::FromProperty(Property, OwnerStruct);
 		OutType = FAnimNextParamType::FromProperty(Property);
 
-		// Native struct variables are shared across the asset tree, never external inputs
-		OutScope = EUAFVariableScope::Internal;
+		OutScope = IsNativeInputVariablesStruct(OwnerStruct) ? EUAFVariableScope::Input : EUAFVariableScope::Internal;
 		return true;
 	}
 
@@ -160,6 +160,11 @@ static EUAFVariableScope FindDeclaredScope(const FAnimNextVariableReference& InV
 	else if (const UScriptStruct* Struct = Cast<UScriptStruct>(InVariable.GetObject().Get()))
 	{
 		return FStructDataCache::GetStructInfo(Struct)->GetVariableScope(InVariable.GetName());
+	}
+
+	if (IsNativeInputVariablesStruct(Cast<UScriptStruct>(InVariable.GetObject().Get())))
+	{
+		return EUAFVariableScope::Input;
 	}
 
 	return EUAFVariableScope::Internal;
