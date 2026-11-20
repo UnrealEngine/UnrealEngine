@@ -877,7 +877,7 @@ FNetworkMetricsPendingSample* UNetworkReplicationSubsystem::FinishSampleIfEnded(
 	FNetworkMetricsPendingSample& Sample = PendingSamples[SampleIndex];
 	const UWorld* World = Sample.World.Get();
 	UNetDriver* Driver = Sample.NetDriver.Get();
-	const UNetworkMetricsDatabase* Database = Driver ? Driver->GetMetrics() : nullptr;
+	const UNetworkMetricsDatabase* Database = Driver ? Driver->GetMetrics().Get() : nullptr;
 
 	// A paused beacon clears its driver's world but stays active, so only a different world counts as a moved driver.
 	const UWorld* DriverWorld = Driver ? Driver->GetWorld() : nullptr;
