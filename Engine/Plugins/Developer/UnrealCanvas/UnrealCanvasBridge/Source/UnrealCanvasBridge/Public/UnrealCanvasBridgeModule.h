@@ -499,6 +499,7 @@ private:
 	FDelegateHandle OnMapChangeHandle;
 	FDelegateHandle OnPostSaveWorldHandle;
 	FDelegateHandle OnEditorPreExitHandle;
+	FDelegateHandle OnWindowSharePortChangedHandle;
 	/** Whether this process has a level editor, and so registers the level tools. */
 	bool bHasLevelEditor = false;
 	bool bMainFrameCreated = false;
