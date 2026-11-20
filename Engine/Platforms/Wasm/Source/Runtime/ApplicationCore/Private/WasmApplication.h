@@ -103,7 +103,10 @@ public:
 		bool bRepeat = false;
 		float X = 0.0f, Y = 0.0f;   // canvas pixels
 		float DX = 0.0f, DY = 0.0f; // MouseMove: movement in canvas pixels; Wheel: DY in notches
+		uint8 ClipboardKey = 0;     // KeyDown: UE::Wasm::Clipboard::EKey (a paste or copy shortcut), numbered ClipboardSeq
+		uint32 ClipboardSeq = 0;
 	};
+	/** The events of the next pump: the ones a paste key held (it first) and the ones that arrived since */
 	TArray<FEvent> Pending;
 	TSet<int32> KeysDown;
 
@@ -125,4 +128,7 @@ private:
 	bool bHighPrecisionMouse = false;
 	/** A mouse event has arrived (touches don't send them here: the canvas keeps its touches), so a mouse is attached */
 	bool bMouseSeen = false;
+	/** The paste key at the head of Pending that waits for its text, and since when (FPlatformTime::Seconds) */
+	uint32 HeldPasteKey = 0;
+	double HeldPasteSince = 0.0;
 };

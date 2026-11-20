@@ -189,6 +189,8 @@ Sent by the WasmPage module (`FWasmPageBridge`, `Source/Runtime/WasmPage`).
 | `ue-webgpu-tier` | the WebGPU RHI has decided its tier, after its fallbacks | `{tier}`: `forward`, `deferred` or `desktop`; the loader re-posts `prefetch-tier` when it differs from the page's pick | - |
 | `ue-error` | the page failed (sent by the page itself) | `{kind, message}` | - |
 | `ue-open-url` | `FPlatformProcess::LaunchURL` and the browser blocked the new tab | `{url, blocked}`: the page shows the http(s) link for a click | - |
+| `ue-clipboard-key` | a clipboard key's keydown (Slate's paste, copy and cut shortcuts), inside that event; not with the in-process clipboard | `{seq, kind}`: the key's number and `paste` or `copy` ([The clipboard](#the-clipboard)) | - |
+| `ue-clipboard-copy` | after Slate handled a copy key, or a copy outside one (`FPlatformApplicationMisc::ClipboardCopy`); not with the in-process clipboard | `{seq, text}`: the copy key's number (0 outside one) and the text, `null` when the key copied nothing ([The clipboard](#the-clipboard)) | - |
 | `ue-ensure` | an ensure failed (the engine's first four distinct ones; the game goes on) | `{context}`: its crash context XML (type `Ensure`), which the page reports with `ue-crash-ensures` 1 | - |
 | `ue-exit` | the engine is exiting (WasmPage at engine pre-exit; also Emscripten's exit) | `{code, done, message, question}` (0 normal, 3 critical error; `done`: the engine already printed `UE_RUN DONE`; `message`: why, when the engine exited on a message box the browser cannot show, e.g. a map that is not packaged, also printed as `UE_RUN EXIT_MESSAGE {code, question, message}`; `question`: that box asked something and got the default answer) | - |
 
@@ -409,6 +411,38 @@ forward renderer is true. Without a fallback such switches stand as before (a te
 - **Project template override**: files in `<Project>/Build/Wasm/Template/` replace the engine's template files of
   the same name and may add new ones (the shell's script, images).
 - `window.uePage.gesture()`: what a player's click does, for scripted checks.
+
+### The clipboard
+
+The engine keeps its own clipboard text (`FWasmPlatformApplicationMisc::ClipboardCopy`), and `wasm-play.js` moves text to and
+from the browser's clipboard in the page's copy, cut and paste events, with no permission prompt. A page that sets
+`window.uePage.clipboard` (1) before the engine starts answers paste keys; without it the engine names no key to the page and
+a paste reads the engine's own text.
+
+- **Clipboard keys** are Slate's shortcuts: paste Ctrl+V and Shift+Insert; copy and cut Ctrl+C, Ctrl+X, Ctrl+Insert and
+  Shift+Delete (Ctrl+C/V/X without Shift or Alt; Meta does not count, Slate does not see Command on the web). The engine numbers
+  them, repeats too, from 1, and names each one to the page inside its keydown: `ue-clipboard-key` {seq, kind}.
+- **Paste**: the page answers each paste key once with `Module.ueClipboardAnswer(seq, text)`: the text/plain of the paste event
+  that follows the key in the same task, or `null` when none came (Ctrl+V in Safari on a Mac). The page cancels that paste event
+  unless its target is a field of the page's own; a paste event for no named key (the browser's menu) is left alone. The engine
+  holds the key and every input event after it, in order, until its own answer is in, then Slate's paste on that key reads that
+  answer's text. An empty or `null` answer, no answer within `Wasm.ClipboardPasteWaitMs` (500), and a key whose answer is
+  overtaken by a later key's paste nothing; an answer for a number already resolved is dropped.
+- **Copy, cut**: after Slate handled a copy key the engine sends `ue-clipboard-copy` {seq, text} once, with the last text
+  Slate copied for it, or `null`; a copy outside a key goes with seq 0. The page raises a copy event
+  (`document.execCommand('copy')`) and writes the text with `clipboardData.setData`; where that is refused, with
+  `navigator.clipboard.writeText`. WebKit (Safari, every iOS browser) lets a page write only inside the key's own event, so
+  there a copy key starts `navigator.clipboard.write` with a `ClipboardItem` whose text is a promise that key's own
+  `ue-clipboard-copy` resolves (or refuses, for `null`: the clipboard is left alone). The key's own copy event, which comes
+  before the engine has the text, is left to the browser.
+- **In-process clipboard** (`Platform.UseInProcessClipboard` 1, or `-UseInProcessClipboard`): the page is out. No key is named
+  to it, no copy is sent, and every paste, a paste key's too, reads the engine's own text.
+- Lines: `PAGE CLIPBOARD paste <length> seq=<n>`, `PAGE CLIPBOARD paste none seq=<n>`, `PAGE CLIPBOARD copy event|writeText|ClipboardItem seq=<n>`,
+  `PAGE CLIPBOARD copy refused: <why>`; the engine logs `Wasm clipboard: paste key <n> goes with <answer>, <length> characters,
+  after <ms> ms`. The clipboard's text is never logged.
+- Not yet: Command+C/X/V on Apple devices (Slate does not see Command on the web; mapping it to Ctrl needs the key-up handling
+  macOS browsers skip while Command is held), a Slate menu's Paste reading the browser's clipboard (it reads the engine's text:
+  the browser gives a page the clipboard only in a paste event), and paste formats other than plain text.
 
 ## Installing the game (progressive web app)
 
