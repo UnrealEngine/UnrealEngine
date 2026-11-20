@@ -3436,7 +3436,7 @@ int64 UCustomizableObjectSystem::GetTextureMemoryUsed() const
 
 int32 UCustomizableObjectSystem::GetAverageBuildTime() const
 {
-	return GetPrivate()->LogBenchmarkUtil.InstanceBuildTimeAvrg.GetValue() * 1000;
+	return GetPrivate()->LogBenchmarkUtil.InstanceBuildTimeAvg.GetValue();
 }
 
 
