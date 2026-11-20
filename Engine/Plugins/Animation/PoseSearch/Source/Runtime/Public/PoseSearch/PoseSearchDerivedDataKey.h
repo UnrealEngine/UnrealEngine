@@ -67,6 +67,7 @@ struct FPartialKeyHashes
 	void Reset()
 	{
 		Entries.Reset();
+		++Generation;
 	}
 
 	void InvalidateKeysFor(UObject* Object)
@@ -76,6 +77,7 @@ struct FPartialKeyHashes
 			Entries.Remove(NonPackageOuter);
 		}
 		Entries.Remove(Object);
+		++Generation;
 	}
 
 	const FEntry* Add(FObjectKey& ObjectKey, const HashDigestType& Hash, TArrayView<UObject*> Dependencies)
@@ -103,6 +105,7 @@ struct FPartialKeyHashes
 			if (!Pair->Key.ResolveObjectPtr())
 			{
 				Entries.Remove(ObjectKey);
+				++Generation;
 				return nullptr;
 			}
 			
@@ -111,6 +114,7 @@ struct FPartialKeyHashes
 				if (!Dependency.ResolveObjectPtr())
 				{
 					Entries.Remove(ObjectKey);
+					++Generation;
 					return nullptr;
 				}
 			}
@@ -139,8 +143,16 @@ struct FPartialKeyHashes
 		return Entries;
 	}
 
+	// incremented whenever entries are removed. Entries are never modified while present, so a value composed from the entries
+	// (as the FSearchIndexBase keys in PoseSearchDerivedData.cpp) stays valid while the generation doesn't change
+	uint32 GetGeneration() const
+	{
+		return Generation;
+	}
+
 private:
 	FEntries Entries;
+	uint32 Generation = 0;
 };
 
 class FKeyBuilder : public FArchiveUObject
