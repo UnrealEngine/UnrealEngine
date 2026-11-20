@@ -24,6 +24,9 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/FileManager.h"
 #include "HAL/ThreadManager.h"
+#include "GenericPlatform/GenericPlatformFile.h"
+#include "Misc/FileHelper.h"
+#include "Misc/PathViews.h"
 #include "Misc/OutputDeviceError.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/StringBuilder.h"
@@ -1847,6 +1850,49 @@ uint32 FMacPlatformMisc::GetCPUInfo()
 FText FMacPlatformMisc::GetFileManagerName()
 {
 	return NSLOCTEXT("MacPlatform", "FileManagerName", "Finder");
+}
+
+/** Contents/Resources of the app bundle, or empty when the process does not run from an .app bundle (command line tools). */
+static const FString& GetMacBundleResourcesDir()
+{
+	static const FString ResourcesDir = []()
+	{
+		SCOPED_AUTORELEASE_POOL;
+		NSBundle* MainBundle = [NSBundle mainBundle];
+		if (![[[MainBundle bundlePath] pathExtension] isEqualToString:@"app"])
+		{
+			return FString();
+		}
+		return FString([MainBundle resourcePath]);
+	}();
+	return ResourcesDir;
+}
+
+FString FMacPlatformMisc::LoadTextFileFromPlatformPackage(const FString& RelativePath)
+{
+	const FString& ResourcesDir = GetMacBundleResourcesDir();
+	if (!ResourcesDir.IsEmpty() && FPathViews::IsRelativePath(RelativePath))
+	{
+		FString Result;
+		if (FFileHelper::LoadFileToString(Result, &IPlatformFile::GetPlatformPhysical(), *(ResourcesDir / RelativePath)))
+		{
+			return Result;
+		}
+	}
+
+	return FApplePlatformMisc::LoadTextFileFromPlatformPackage(RelativePath);
+}
+
+bool FMacPlatformMisc::FileExistsInPlatformPackage(const FString& RelativePath)
+{
+	const FString& ResourcesDir = GetMacBundleResourcesDir();
+	if (!ResourcesDir.IsEmpty() && FPathViews::IsRelativePath(RelativePath)
+		&& IPlatformFile::GetPlatformPhysical().FileExists(*(ResourcesDir / RelativePath)))
+	{
+		return true;
+	}
+
+	return FApplePlatformMisc::FileExistsInPlatformPackage(RelativePath);
 }
 
 bool FMacPlatformMisc::IsRunningOnBattery()

@@ -106,6 +106,13 @@ struct FMacPlatformMisc : public FApplePlatformMisc
 	static CORE_API IPlatformChunkInstall* GetPlatformChunkInstall();
 
 	/**
+	 * An app bundle keeps the files packaged with it in Contents/Resources, outside
+	 * RootDir (Contents/UE), so these look there first, then in RootDir like the generic versions.
+	 */
+	static CORE_API FString LoadTextFileFromPlatformPackage(const FString& RelativePath);
+	static CORE_API bool FileExistsInPlatformPackage(const FString& RelativePath);
+
+	/**
 	 * Returns if current < target returns 1, if current > target returns 1, else current == target and returns 0.
 	 */
 	static CORE_API int32 MacOSXVersionCompare(uint8 Major, uint8 Minor, uint8 Revision);
