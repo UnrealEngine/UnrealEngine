@@ -371,7 +371,7 @@ namespace UE::Editor::DataStorage
 					{
 						return bHovered ? FStyleColors::ForegroundHover : FStyleColors::Foreground;
 					}
-					return bHovered ? FStyleColors::Foreground : FSlateColor::UseSubduedForeground();
+					return bHovered ? FStyleColors::Foreground : FStyleColors::Foreground.GetSpecifiedColor().CopyWithNewOpacity(0.3f);
 				})
 				.IsChecked_Lambda([WeakPinnedColumns, Column]()
 				{
