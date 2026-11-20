@@ -9,6 +9,7 @@
 #include "SLoreSourceControlBranchExplorerRevisionDetails.h"
 #include "SLoreSourceControlBranchExplorerSidebar.h"
 #include "SWebBrowser.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Layout/SExpandableArea.h"
@@ -25,6 +26,7 @@
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SHyperlink.h"
+#include "Widgets/Input/SMenuAnchor.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Navigation/SBreadcrumbTrail.h"
@@ -1021,15 +1023,21 @@ private:
 		return FMath::Clamp(InWidth, BranchExplorerUtil::RevisionDetailsMinWidth, MaxWidth);
 	}
 
-	/** The consolidated view lets the tree and the revision details collapse behind sidebars */
+	/** The consolidated view lets the revision details collapse behind a sidebar */
 	bool AreSidebarsShown() const
 	{
 		return Controller->IsConsolidatedView();
 	}
 
+	/** The consolidated view only shows the tree in the open Branch Selector */
 	bool IsBranchTreeShown() const
 	{
-		return !AreSidebarsShown() || bIsBranchTreeExpanded;
+		return !Controller->IsConsolidatedView() || IsBranchSelectorOpen();
+	}
+
+	bool IsBranchSelectorOpen() const
+	{
+		return BranchSelector.IsValid() && BranchSelector->IsOpen();
 	}
 
 	bool IsRevisionHistoryShown() const
@@ -1097,69 +1105,64 @@ private:
 		TSharedRef<SScrollBar> VerticalScrollBar = SNew(SScrollBar)
 			.Orientation(Orient_Vertical);
 
-		TSharedRef<SWidget> Result = SNew(SBox)
-		.Visibility_Lambda([this]() { return IsBranchTreeShown() ? EVisibility::Visible : EVisibility::Collapsed; })
-		.Padding(0.0f)
-		.WidthOverride(this, &SLoreSourceControlBranchExplorerWidget::GetBranchTreeWidth)
+		TSharedRef<SWidget> Result = SNew(SBorder)
+		.Padding(2.0f)
+		.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
+		.BorderBackgroundColor(FStyleColors::Panel)
 		[
-			SNew(SBorder)
-			.Padding(2.0f)
-			.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(FStyleColors::Panel)
+			SNew(SGridPanel)
+			.FillColumn(0, 1.f)
+			.FillRow(1, 1.f)
+			+ SGridPanel::Slot(0, 0)
 			[
-				SNew(SGridPanel)
-				.FillColumn(0, 1.f)
-				.FillRow(1, 1.f)
-				+ SGridPanel::Slot(0, 0)
+				// Kept out of the tree so it stays put while the rows scroll
+				SNew(SHeaderRow)
+				+ SHeaderRow::Column(BranchExplorerUtil::BranchesColId)
+				.DefaultLabel(LOCTEXT("BranchList_Header", "Branches"))
+			]
+			+ SGridPanel::Slot(0, 1)
+			[
+				SAssignNew(BranchTreeScrollBox, SScrollBox)
+				.Orientation(Orient_Horizontal)
+				.ExternalScrollbar(HorizontalScrollBar)
+				.ConsumeMouseWheel(EConsumeMouseWheel::Never)
+				+ SScrollBox::Slot()
+				.AutoSize()
 				[
-					// Kept out of the tree so it stays put while the rows scroll
-					SNew(SHeaderRow)
-					+ SHeaderRow::Column(BranchExplorerUtil::BranchesColId)
-					.DefaultLabel(LOCTEXT("BranchList_Header", "Branches"))
-				]
-				+ SGridPanel::Slot(0, 1)
-				[
-					SAssignNew(BranchTreeScrollBox, SScrollBox)
-					.Orientation(Orient_Horizontal)
-					.ExternalScrollbar(HorizontalScrollBar)
-					.ConsumeMouseWheel(EConsumeMouseWheel::Never)
+					// Scrolling the tree through this box measures every row, keeping the horizontal extent steady
+					SAssignNew(BranchTreeVerticalScrollBox, SScrollBox)
+					.Orientation(Orient_Vertical)
+					.ExternalScrollbar(VerticalScrollBar)
 					+ SScrollBox::Slot()
 					.AutoSize()
 					[
-						// Scrolling the tree through this box measures every row, keeping the horizontal extent steady
-						SAssignNew(BranchTreeVerticalScrollBox, SScrollBox)
-						.Orientation(Orient_Vertical)
-						.ExternalScrollbar(VerticalScrollBar)
-						+ SScrollBox::Slot()
-						.AutoSize()
+						SNew(SBox)
+						.MinDesiredWidth(this, &SLoreSourceControlBranchExplorerWidget::GetBranchTreeViewportWidth)
 						[
-							SNew(SBox)
-							.MinDesiredWidth(this, &SLoreSourceControlBranchExplorerWidget::GetBranchTreeViewportWidth)
-							[
-								SAssignNew(BranchTreeView, STreeView<TSharedPtr<FLoreBranchExplorerBranchData>>)
-								.TreeItemsSource(&ParentBranchListItems)
-								.OnGenerateRow(this, &SLoreSourceControlBranchExplorerWidget::GenerateBranchListRow)
-								.OnGetChildren(this, &SLoreSourceControlBranchExplorerWidget::GenerateChildItems)
-								.OnMouseButtonClick(this, &SLoreSourceControlBranchExplorerWidget::OnBranchTreeClick)
-								.OnMouseButtonDoubleClick(this, &SLoreSourceControlBranchExplorerWidget::OnBranchTreeDoubleClick)
-								.OnContextMenuOpening(this, &SLoreSourceControlBranchExplorerWidget::GenerateBranchListContextMenu)
-								.OnExpansionChanged(this, &SLoreSourceControlBranchExplorerWidget::OnBranchTreeExpansionChanged)
-								.OnSelectionChanged(this, &SLoreSourceControlBranchExplorerWidget::OnBranchTreeSelectionChanged)
-								.SelectionMode(ESelectionMode::Single)
-								.AllowInvisibleItemSelection(false)
-								.ClearSelectionOnClick(false)
-							]
+							SAssignNew(BranchTreeView, STreeView<TSharedPtr<FLoreBranchExplorerBranchData>>)
+							.TreeItemsSource(&ParentBranchListItems)
+							.OnGenerateRow(this, &SLoreSourceControlBranchExplorerWidget::GenerateBranchListRow)
+							.OnGetChildren(this, &SLoreSourceControlBranchExplorerWidget::GenerateChildItems)
+							.OnMouseButtonClick(this, &SLoreSourceControlBranchExplorerWidget::OnBranchTreeClick)
+							.OnMouseButtonDoubleClick(this, &SLoreSourceControlBranchExplorerWidget::OnBranchTreeDoubleClick)
+							.OnContextMenuOpening(this, &SLoreSourceControlBranchExplorerWidget::GenerateBranchListContextMenu)
+							.OnExpansionChanged(this, &SLoreSourceControlBranchExplorerWidget::OnBranchTreeExpansionChanged)
+							.OnSelectionChanged(this, &SLoreSourceControlBranchExplorerWidget::OnBranchTreeSelectionChanged)
+							.OnKeyDownHandler(this, &SLoreSourceControlBranchExplorerWidget::OnBranchTreeKeyDown)
+							.SelectionMode(ESelectionMode::Single)
+							.AllowInvisibleItemSelection(false)
+							.ClearSelectionOnClick(false)
 						]
 					]
 				]
-				+ SGridPanel::Slot(1, 1)
-				[
-					VerticalScrollBar
-				]
-				+ SGridPanel::Slot(0, 2)
-				[
-					HorizontalScrollBar
-				]
+			]
+			+ SGridPanel::Slot(1, 1)
+			[
+				VerticalScrollBar
+			]
+			+ SGridPanel::Slot(0, 2)
+			[
+				HorizontalScrollBar
 			]
 		];
 
@@ -1188,6 +1191,7 @@ private:
 		if (Controller->IsConsolidatedView())
 		{
 			AddSeparator(HorizontalBox);
+			HorizontalBox->AddSlot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f).VAlign(VAlign_Center)[MakeBranchSelector()];
 			HorizontalBox->AddSlot().FillWidth(1.f).Padding(8.f, 0.f).HAlign(HAlign_Left).VAlign(VAlign_Center)[MakeSyncedBranchIndicator()];
 		}
 		else
@@ -1279,6 +1283,150 @@ private:
 		}
 
 		return Result;
+	}
+
+	/** "Viewing: <branch>", opening the branch tree to pick the branch to view */
+	TSharedRef<SWidget> MakeBranchSelector()
+	{
+		const FComboButtonStyle& ComboButtonStyle = FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("ComboButton");
+
+		return SAssignNew(BranchSelector, SMenuAnchor)
+			.Placement(MenuPlacement_ComboBox)
+			.OnMenuOpenChanged(this, &SLoreSourceControlBranchExplorerWidget::OnBranchSelectorOpenChanged)
+			.MenuContent(
+				SNew(SBorder)
+				.BorderImage(&ComboButtonStyle.MenuBorderBrush)
+				.Padding(ComboButtonStyle.MenuBorderPadding)
+				[
+					SNew(SBox)
+					.WidthOverride(280.f)
+					.MaxDesiredHeight(448.f)
+					[
+						MakeBranchTree()
+					]
+				])
+			[
+				SNew(SBox)
+				.WidthOverride(200.f)
+				.HeightOverride(22.f)
+				[
+					SAssignNew(BranchSelectorButton, SButton)
+					.ButtonStyle(&ComboButtonStyle.ButtonStyle)
+					.ContentPadding(0.f)
+					.VAlign(VAlign_Center)
+					.ToolTipText_Lambda([this]() { return GetViewedBranchLabel(); })
+					// On mouse-down the click lands in the same tick as the popup's dismissal, so it doesn't reopen it
+					.ClickMethod(EButtonClickMethod::MouseDown)
+					.OnClicked(this, &SLoreSourceControlBranchExplorerWidget::OnBranchSelectorClicked)
+					[
+						SNew(SHorizontalBox)
+						// A fill sibling would take the name's space before it is sized, so the content gets its own box
+						+ SHorizontalBox::Slot()
+						.FillWidth(1.f)
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.VAlign(VAlign_Center)
+							.Padding(0.f, 0.f, 4.f, 0.f)
+							[
+								SNew(STextBlock)
+								.Text(LOCTEXT("BranchSelector_Label", "Viewing:"))
+								.ColorAndOpacity(FStyleColors::Foreground)
+							]
+							// Shrinks rather than grows, so a long name ends in an ellipsis and the backup dot stays next to it
+							+ SHorizontalBox::Slot()
+							.FillContentWidth(0.f, 1.f)
+							.VAlign(VAlign_Center)
+							[
+								SNew(STextBlock)
+								.Text_Lambda([this]() { return GetViewedBranchLabel(); })
+								.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+							]
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.VAlign(VAlign_Center)
+							[
+								SNew(SImage)
+								.Image(FAppStyle::Get().GetBrush("Icons.BulletPoint16"))
+								.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon12x12))
+								.ColorAndOpacity_Lambda([this]() { return IsCurrentPersonalBranch(GetViewedBranch()) ? FStyleColors::AccentGreen : FStyleColors::AccentOrange; })
+								.ToolTipText_Lambda([this]()
+									{
+										return IsCurrentPersonalBranch(GetViewedBranch())
+											? LOCTEXT("BranchSelector_CurrentBackup", "You are currently working on the changes in this personal backup.")
+											: LOCTEXT("BranchSelector_PendingBackup", "You have changes on personal backups here that are not yet committed.");
+									})
+								.Visibility_Lambda([this]()
+									{
+										const TSharedPtr<FLoreBranchExplorerBranchData> ViewedBranch = GetViewedBranch();
+										return IsCurrentPersonalBranch(ViewedBranch) || HasPersonalBranch(ViewedBranch) ? EVisibility::Visible : EVisibility::Collapsed;
+									})
+							]
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.VAlign(VAlign_Center)
+							.Padding(4.f, 0.f, 0.f, 0.f)
+							[
+								SNew(SImage)
+								.Image(FAppStyle::Get().GetBrush("Icons.Check"))
+								.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon12x12))
+								.ColorAndOpacity(FSlateColor::UseForeground())
+								.Visibility_Lambda([this]() { return IsCurrentLocalBranch(GetViewedBranch()) ? EVisibility::Visible : EVisibility::Collapsed; })
+							]
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(4.f, 0.f, 0.f, 0.f)
+						[
+							SNew(SImage)
+							.Image(&ComboButtonStyle.DownArrowImage)
+							.ColorAndOpacity(FSlateColor::UseForeground())
+						]
+					]
+				]
+			];
+	}
+
+	TSharedPtr<FLoreBranchExplorerBranchData> GetViewedBranch() const
+	{
+		return Controller->GetBranchData(Controller->GetSelectedBranchId());
+	}
+
+	FText GetViewedBranchLabel()
+	{
+		const TSharedPtr<FLoreBranchExplorerBranchData> ViewedBranch = GetViewedBranch();
+		return ViewedBranch.IsValid() ? GetBranchLabel(ViewedBranch) : FText::GetEmpty();
+	}
+
+	FReply OnBranchSelectorClicked()
+	{
+		// A click on the field while open has already dismissed the popup
+		return BranchSelector->ShouldOpenDueToClick() ? OpenBranchSelector() : FReply::Handled();
+	}
+
+	FReply OpenBranchSelector()
+	{
+		// Focused through the reply, as the popup's widgets only join the UI once it opens
+		BranchSelector->SetIsOpen(true, false);
+		return FReply::Handled().SetUserFocus(BranchTreeView.ToSharedRef(), EFocusCause::Navigation);
+	}
+
+	void OnBranchSelectorOpenChanged(bool bInIsOpen)
+	{
+		if (bInIsOpen)
+		{
+			if (const TSharedPtr<FLoreBranchExplorerBranchData> ViewedBranch = GetViewedBranch())
+			{
+				SelectBranchInTree(ViewedBranch.ToSharedRef());
+			}
+			// The popup lays its rows out on the next frame
+			RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SLoreSourceControlBranchExplorerWidget::ScrollSelectedBranchIntoView));
+			return;
+		}
+
+		FSlateApplication::Get().SetKeyboardFocus(BranchSelectorButton, EFocusCause::SetDirectly);
 	}
 
 	TSharedRef<SWidget> MakeBreadcrumbs()
@@ -1576,48 +1724,12 @@ private:
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				[
-					SNew(SLoreSourceControlBranchExplorerSidebar)
-					.Visibility(SidebarVisibility)
-					.Label(LOCTEXT("BranchTreeSidebar", "Branch List"))
-					.Edge(HAlign_Left)
-					.IsPanelExpanded_Lambda([this]() { return bIsBranchTreeExpanded; })
-					.OnClicked_Lambda([this]()
-					{
-						bIsBranchTreeExpanded = !bIsBranchTreeExpanded;
-						if (bIsBranchTreeExpanded && bScrollToSelectedBranchOnExpand)
-						{
-							bScrollToSelectedBranchOnExpand = false;
-							RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SLoreSourceControlBranchExplorerWidget::ScrollSelectedBranchIntoView));
-						}
-						return FReply::Handled();
-					})
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				[
-					SNew(SSeparator)
-					.Visibility(SidebarVisibility)
-					.SeparatorImage(DividerBrush)
-					.Thickness(1.f)
-					.Orientation(EOrientation::Orient_Vertical)
-				]
-				+ SHorizontalBox::Slot()
 				.FillWidth(1.f)
 				[
 					SAssignNew(Splitter, SSplitter)
 					.Orientation(EOrientation::Orient_Horizontal)
 					.PhysicalSplitterHandleSize(SplitterHandleSize)
 					.HitDetectionSplitterHandleSize(SplitterGrabSize)
-					+ SSplitter::Slot()
-					.SizeRule(SSplitter::ESizeRule::SizeToContent)
-					.MinSize(BranchExplorerUtil::BranchTreeMinWidth)
-					.Resizable(true)
-					.OnSlotResized(this, &SLoreSourceControlBranchExplorerWidget::OnBranchTreeResized)
-					[
-						MakeBranchTree()
-					]
 					+ SSplitter::Slot()
 					[
 						// The graph stays laid out under the history, so the CEF loads and fits at its real size
@@ -1669,6 +1781,23 @@ private:
 					.OnClicked(this, &SLoreSourceControlBranchExplorerWidget::OnRevisionDetailsSidebarClicked)
 				]
 			];
+
+		// The consolidated view keeps the tree in the Branch Selector instead
+		if (!Controller->IsConsolidatedView())
+		{
+			Splitter->AddSlot(0)
+			.SizeRule(SSplitter::ESizeRule::SizeToContent)
+			.MinSize(BranchExplorerUtil::BranchTreeMinWidth)
+			.Resizable(true)
+			.OnSlotResized(this, &SLoreSourceControlBranchExplorerWidget::OnBranchTreeResized)
+			[
+				SNew(SBox)
+				.WidthOverride(this, &SLoreSourceControlBranchExplorerWidget::GetBranchTreeWidth)
+				[
+					MakeBranchTree()
+				]
+			];
+		}
 
 		if (IsAvailableLoreSourceControl())
 		{
@@ -1969,11 +2098,17 @@ private:
 	}
 
 private:
+	/** Other users' personal branches are read-only in the tree */
+	bool IsBranchRowEnabled(const TSharedPtr<FLoreBranchExplorerBranchData>& InBranchData) const
+	{
+		return InBranchData.IsValid() && (InBranchData->WasCreatedBy(Controller->GetUserId()) || !InBranchData->IsPersonal());
+	}
+
 	TSharedRef<ITableRow> GenerateBranchListRow(TSharedPtr<FLoreBranchExplorerBranchData> BranchData, const TSharedRef<STableViewBase>& OwningWidget)
 	{
 		return SNew(STableRow<TSharedPtr<FLoreBranchExplorerBranchData>>, OwningWidget)
 		.Style(&BranchRowStyle)
-		.IsEnabled(BranchData.IsValid() && (BranchData->WasCreatedBy(Controller->GetUserId()) || !BranchData->IsPersonal()))
+		.IsEnabled(IsBranchRowEnabled(BranchData))
 		.ToolTipText_Lambda([BranchData]()
 		{
 			if (BranchData.IsValid())
@@ -2002,9 +2137,7 @@ private:
 				.AutoWidth()
 				[
 					SNew(STextBlock)
-					.Text(BranchData.IsValid() && BranchData->bDeletedRemote 
-						? FText::Format(LOCTEXT("ArchivedBranchLabel", "[Archived] {0}"), GetBranchDisplayName(BranchData))
-						: GetBranchDisplayName(BranchData))
+					.Text(GetBranchLabel(BranchData))
 					.ColorAndOpacity_Lambda([this, BranchData]() { return GetBranchNameColor(BranchData); })
 				]
 				+ SHorizontalBox::Slot()
@@ -2323,6 +2456,34 @@ private:
 	void OnBranchTreeDoubleClick(TSharedPtr<FLoreBranchExplorerBranchData> SelectedBranch)
 	{
 		SwitchToBranch(SelectedBranch);
+	}
+
+	FReply OnBranchTreeKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+	{
+		if (!IsBranchSelectorOpen())
+		{
+			return FReply::Unhandled();
+		}
+
+		if (InKeyEvent.GetKey() == EKeys::Enter)
+		{
+			const TArray<TSharedPtr<FLoreBranchExplorerBranchData>> SelectedItems = BranchTreeView->GetSelectedItems();
+			// Keyboard navigation still reaches disabled rows
+			if (!SelectedItems.IsEmpty() && IsBranchRowEnabled(SelectedItems[0]))
+			{
+				OnBranchTreeClick(SelectedItems[0]);
+			}
+			return FReply::Handled();
+		}
+
+		// Handled before the menu stack's own Escape, which would drop the focus the closing popup returns to the field
+		if (InKeyEvent.GetKey() == EKeys::Escape)
+		{
+			BranchSelector->SetIsOpen(false);
+			return FReply::Handled();
+		}
+
+		return FReply::Unhandled();
 	}
 
 	void OnViewFilterChanged()
@@ -2820,11 +2981,7 @@ private:
 			SaveExpandedBranches();
 		}
 		BranchTreeView->SetSelection(InBranch, ESelectInfo::Direct);
-		if (!IsBranchTreeShown())
-		{
-			bScrollToSelectedBranchOnExpand = true;
-		}
-		else if (!BranchTreeView->WidgetFromItem(InBranch).IsValid())
+		if (IsBranchTreeShown() && !BranchTreeView->WidgetFromItem(InBranch).IsValid())
 		{
 			RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SLoreSourceControlBranchExplorerWidget::ScrollSelectedBranchIntoView));
 		}
@@ -2839,11 +2996,13 @@ private:
 			return EActiveTimerReturnType::Stop;
 		}
 
-		// A branch the tree filters out gets no row once the tree refreshes
 		const TSharedPtr<ITableRow> BranchRow = BranchTreeView->WidgetFromItem(SelectedItems[0]);
 		if (!BranchRow.IsValid())
 		{
-			return BranchTreeView->IsPendingRefresh() ? EActiveTimerReturnType::Continue : EActiveTimerReturnType::Stop;
+			// The tree lays out at full height in its scroll box, so every row comes before scrolling; one still missing then is filtered out
+			const bool bRowsPending = BranchTreeView->IsPendingRefresh()
+				|| BranchTreeView->GetNumGeneratedChildren() < BranchTreeView->GetNumItemsBeingObserved();
+			return bRowsPending ? EActiveTimerReturnType::Continue : EActiveTimerReturnType::Stop;
 		}
 
 		BranchTreeVerticalScrollBox->ScrollDescendantIntoView(BranchRow->AsWidget(), false);
@@ -2961,6 +3120,13 @@ private:
 
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& KeyEvent) override
 	{
+		// Like a combo box, Up and Down open the Branch Selector
+		if ((KeyEvent.GetKey() == EKeys::Up || KeyEvent.GetKey() == EKeys::Down)
+			&& BranchSelectorButton.IsValid() && BranchSelectorButton->HasKeyboardFocus() && !IsBranchSelectorOpen())
+		{
+			return OpenBranchSelector();
+		}
+
 		if (KeyEvent.GetKey() == EKeys::F5)
 		{
 			// Like the Refresh View button, which only refreshes the graph
@@ -3021,6 +3187,13 @@ private:
 		}
 	}
 
+	FText GetBranchLabel(const TSharedPtr<FLoreBranchExplorerBranchData>& InBranchData)
+	{
+		return InBranchData.IsValid() && InBranchData->bDeletedRemote
+			? FText::Format(LOCTEXT("ArchivedBranchLabel", "[Archived] {0}"), GetBranchDisplayName(InBranchData))
+			: GetBranchDisplayName(InBranchData);
+	}
+
 	FSlateColor GetBranchNameColor(const TSharedPtr<FLoreBranchExplorerBranchData>& InBranchData)
 	{
 		if (InBranchData.IsValid())
@@ -3056,6 +3229,9 @@ private:
 
 	/** We hold the STreeView reference to update it when refresh is needed */
 	TSharedPtr<STreeView<TSharedPtr<FLoreBranchExplorerBranchData>>> BranchTreeView;
+	/** The consolidated view's "Viewing: <branch>" dropdown, holding the tree */
+	TSharedPtr<SMenuAnchor> BranchSelector;
+	TSharedPtr<SButton> BranchSelectorButton;
 	FTableRowStyle BranchRowStyle;
 	FHyperlinkStyle SyncedRevisionLinkStyle;
 	/** Scrolls the tree horizontally when a deep hierarchy grows wider than the panel */
@@ -3069,10 +3245,6 @@ private:
 	TSharedPtr<SSplitter> Splitter;
 	/** Width of the branch tree panel, updated as the splitter handle is dragged */
 	float BranchTreeWidth = BranchExplorerUtil::BranchTreeMinWidth;
-	/** Whether the tree is shown next to its sidebar, kept across view switches */
-	bool bIsBranchTreeExpanded = true;
-	/** A branch selected in the graph while the tree was collapsed, scrolled into view once it expands */
-	bool bScrollToSelectedBranchOnExpand = false;
 	float RevisionDetailsWidth = 350.f;
 	TSharedPtr<SLoreSourceControlBranchExplorerRevisionHistory> RevisionHistory;
 	TSharedPtr<SLoreSourceControlBranchExplorerRevisionDetails> RevisionDetails;
