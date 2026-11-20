@@ -20,6 +20,7 @@
 #include "MeshPassProcessor.h"
 #include "RayTracingShaderBindingTable.h"
 #include "RayTracingInstanceBufferUtil.h"
+#include "RayTracingInstanceBuffer.h"
 #include "RayTracingGeometryInstance.h"
 #include "RayTracingGeometryManagerTypes.h"
 #include "RayTracingDebugTypes.h"
@@ -228,8 +229,8 @@ private:
 	struct FLayerView
 	{
 		// Instances are split into independent streams, each built by its own dispatch into a disjoint range of InstanceBuffer.
-		FRayTracingInstanceBufferBuilder InstanceBufferBuilder;
-		TPimplPtr<FRayTracingInstanceStreamData> NaniteInstanceStreamData;
+		FRayTracingInstanceStream InstanceStream;
+		FRayTracingInstanceStreamData NaniteInstanceStreamData;
 
 		FRayTracingSceneRHIRef RayTracingSceneRHI;
 

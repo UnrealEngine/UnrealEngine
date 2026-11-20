@@ -18,7 +18,7 @@ struct FDFVector3;
 
 struct FRayTracingGeometryInstance;
 
-struct FRayTracingInstanceStreamData;
+class FRayTracingInstanceStream;
 
 struct FRayTracingInstanceBufferBuilderInitializer
 {
@@ -77,18 +77,7 @@ public:
 
 private:
 
-	TPimplPtr<FRayTracingInstanceStreamData> Data;
-
-	FBufferRHIRef InstanceGroupUploadBuffer;
-	FShaderResourceViewRHIRef InstanceGroupUploadSRV;
-
-	FBufferRHIRef InstanceUploadBuffer;
-	FShaderResourceViewRHIRef InstanceUploadSRV;
-
-	FBufferRHIRef TransformUploadBuffer;
-	FShaderResourceViewRHIRef TransformUploadSRV;
-
-	FByteAddressBuffer AccelerationStructureAddressesBuffer;
+	TPimplPtr<FRayTracingInstanceStream> Stream;
 };
 
 #endif // RHI_RAYTRACING

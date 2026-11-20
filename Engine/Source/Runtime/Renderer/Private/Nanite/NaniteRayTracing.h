@@ -25,6 +25,8 @@
 class FScene;
 class FGPUScene;
 class FRayTracingScene;
+struct FRayTracingInstanceStreamBuildParams;
+struct FRayTracingInstanceStreamData;
 
 namespace Nanite
 {
@@ -57,7 +59,7 @@ namespace Nanite
 
 		void EndFrame();
 
-		void AddInstancesToScene(FRDGBuilder& GraphBuilder, const FRayTracingInstanceStreamData& StreamData, const FRayTracingInstanceBufferBuildParams& Params, FSceneUniformBuffer& SceneUniformBuffer);
+		void AddInstancesToScene(FRDGBuilder& GraphBuilder, const FRayTracingInstanceStreamData& StreamData, const FRayTracingInstanceStreamBuildParams& Params, FSceneUniformBuffer& SceneUniformBuffer);
 
 		uint32 GetNumAppendInstances() const;
 
