@@ -17,6 +17,8 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ScopeLock.h"
+#include "Misc/ScopeExit.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -213,6 +215,76 @@ namespace
 			Shader->SetHash(FShaderHash(FXxHash64::HashBuffer(Code.GetData(), Code.Num())));
 		}
 		return Shader;
+	}
+
+	/**
+	 * T28 (UE-414091): the RHI's line for a shader whose device-scope barriers (DeviceMemoryBarrier, AllMemoryBarrier) the WGSL
+	 * translation wrote at workgroup scope. The shader format records that in the shader's code (WebGPUNarrowedBarriersOptionalDataKey),
+	 * which the shader cache and the DDC keep, unlike the compile's messages. The line must name each such shader once per run
+	 * (creating the same shader again adds none) and never a shader without the record. The lines are read on GLog, so the
+	 * check runs only where LogWebGPU logs Display; elsewhere one skip line stands for it.
+	 */
+	void T28NarrowedBarrierReport(FRHICommandListImmediate& RHICmdList)
+	{
+		GCurrentTest = TEXT("T28NarrowedBarrierReport");
+		struct FLines : public FOutputDevice
+		{
+			FCriticalSection Lock;
+			TArray<FString> Lines;
+			virtual void Serialize(const TCHAR* Text, ELogVerbosity::Type, const FName&) override
+			{
+				if (FCString::Strstr(Text, TEXT("device-scope barrier(s) written at workgroup scope")))
+				{
+					FScopeLock ScopeLock(&Lock);
+					Lines.Add(Text);
+				}
+			}
+			virtual bool CanBeUsedOnAnyThread() const override { return true; }
+			virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
+		} Lines;
+		GLog->AddOutputDevice(&Lines);
+		ON_SCOPE_EXIT { GLog->RemoveOutputDevice(&Lines); };
+		// A compute shader as the shader format finalizes one: the container, its optional data (key, size, value), the data's size
+		auto Make = [](const char* NarrowedReport)
+		{
+			TArray<uint8> Code = WebGPUWriteShaderCode(EWebGPUShaderStage::Compute, {}, {}, FAnsiStringView("main"), FAnsiStringView("@compute @workgroup_size(1) fn main() {}"));
+			int32 OptionalDataSize = sizeof(int32);
+			if (NarrowedReport)
+			{
+				const uint32 Size = uint32(FCStringAnsi::Strlen(NarrowedReport) + 1);
+				Code.Add(WebGPUNarrowedBarriersOptionalDataKey);
+				Code.Append(reinterpret_cast<const uint8*>(&Size), sizeof(Size));
+				Code.Append(reinterpret_cast<const uint8*>(NarrowedReport), Size);
+				OptionalDataSize += 1 + sizeof(Size) + Size;
+			}
+			Code.Append(reinterpret_cast<const uint8*>(&OptionalDataSize), sizeof(OptionalDataSize));
+			return RHICreateComputeShader(FRHICreateShaderDesc(Code));
+		};
+		FComputeShaderRHIRef First = Make("/Engine/Private/WebGPUHelloT28.usf|MainCS|2");
+		FComputeShaderRHIRef Again = Make("/Engine/Private/WebGPUHelloT28.usf|MainCS|2");
+		FComputeShaderRHIRef Other = Make("/Engine/Private/WebGPUHelloT28.usf|OtherCS|1");
+		FComputeShaderRHIRef Plain = Make(nullptr);
+		GLog->Flush();
+		Report(TEXT("T28-created"), First.IsValid() && Again.IsValid() && Other.IsValid() && Plain.IsValid(), TEXT("4 compute shaders, 3 with the report"));
+		if (UE_LOG_ACTIVE(LogWebGPU, Display))
+		{
+			TArray<FString> Seen;
+			{
+				FScopeLock ScopeLock(&Lines.Lock);
+				Seen = Lines.Lines;
+			}
+			auto Count = [&Seen](const TCHAR* What) { return Seen.FilterByPredicate([What](const FString& Line) { return Line.Contains(What); }).Num(); };
+			const int32 Main = Count(TEXT("shader /Engine/Private/WebGPUHelloT28.usf|MainCS (or another shader with the same code) has 2 device-scope barrier(s)"));
+			const int32 Others = Count(TEXT("shader /Engine/Private/WebGPUHelloT28.usf|OtherCS (or another shader with the same code) has 1 device-scope barrier(s)"));
+			Report(TEXT("T28-named-once"), Seen.Num() == 2 && Main == 1 && Others == 1,
+				FString::Printf(TEXT("%d line(s), MainCS %d, OtherCS %d (want 2, 1, 1): %s"), Seen.Num(), Main, Others, *FString::Join(Seen, TEXT(" || "))));
+		}
+		else
+		{
+			const FString Line = TEXT("WEBGPUHELLO test-skip T28-named-once skipped: LogWebGPU does not log Display here, so the RHI's lines cannot be read");
+			FPlatformMisc::LocalPrint(*Line);
+			UE_LOGF(LogWebGPUHello, Display, "%ls", *Line);
+		}
 	}
 
 	// Positions in clip space from a vertex buffer (attribute 0, float2) and a color from the packed globals
@@ -3746,6 +3818,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	T27UploadInPass(RHICmdList);
 	GCurrentTest = TEXT("T24SubwordLock");
 	T24SubwordLock(RHICmdList);
+	T28NarrowedBarrierReport(RHICmdList);
 	if (FParse::Param(FCommandLine::Get(), TEXT("present")))
 	{
 		GCurrentTest = TEXT("PresentTriangle");
