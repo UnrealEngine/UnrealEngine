@@ -5,6 +5,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimSequence.h"
 #include "Misc/FrameNumber.h"
+#include "AssetScriptingUtils.h"
 #include "AssetToolsModule.h"
 #include "LevelSequence.h"
 #include "SequencerUtilities.h"
@@ -15,12 +16,32 @@
 #include "Tracks/MovieSceneSpawnTrack.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
 #include "Interfaces//ITargetPlatformManagerModule.h"
+#include "RigMapperAssetAccess.h"
 #include "RigMapperEditorLog.h"
 #include "RigMapperProcessor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigMapperEditorSubsystem)
 
 #define LOCTEXT_NAMESPACE "RigMapperEditorSubsystem"
+
+namespace UE::RigMapper::EditorSubsystem::Private
+{
+	/**
+	 * Permissions apply to the asset an object belongs to, such as the level sequence that owns a section. An object that
+	 * belongs to no asset is in memory only, so there is nothing to refuse.
+	 */
+	static bool CanReadOwningAsset(const UObject& InObject, FString& OutError)
+	{
+		const UObject* Asset = AssetScriptingUtils::GetOwningAsset(&InObject);
+		return !Asset || AssetAccess::CanReadAsset(*Asset, OutError);
+	}
+
+	static bool CanEditOwningAsset(const UObject& InObject, FString& OutError)
+	{
+		const UObject* Asset = AssetScriptingUtils::GetOwningAsset(&InObject);
+		return !Asset || AssetAccess::CanEditAsset(*Asset, OutError);
+	}
+}
 
 UAnimSequence* CreateNewAnimSequence(const FString& BaseName, const FString& Path, USkeletalMesh* TargetMesh, bool& bOutCreatedSequence)
 {
@@ -39,6 +60,13 @@ UAnimSequence* CreateNewAnimSequence(const FString& BaseName, const FString& Pat
 	AssetToolsModule.Get().CreateUniqueAssetName(BasePackageName, "", /*out*/ UniquePackageName, /*out*/ UniqueAssetName);
 
 	const bool bCreatePackage = !UniquePackageName.IsEmpty() && !UniqueAssetName.IsEmpty();
+	FString PermissionError;
+	if (bCreatePackage && !UE::RigMapper::AssetAccess::CanCreateAsset(UniquePackageName + TEXT(".") + UniqueAssetName,
+		*UAnimSequence::StaticClass(), PermissionError))
+	{
+		UE_LOGF(LogRigMapperEditor, Error, "Cannot create anim sequence: %ls", *PermissionError)
+		return nullptr;
+	}
 	UPackage* Package = bCreatePackage ? CreatePackage(*UniquePackageName) : GetTransientPackage();
 	
 	UAnimSequence* AnimSequence = FindObject<UAnimSequence>(Package, *UniqueAssetName);
@@ -86,6 +114,13 @@ UMovieSceneControlRigParameterSection* CreateControlRigSequence(const FString& P
 	AssetToolsModule.Get().CreateUniqueAssetName(BasePackageName, "", /*out*/ UniquePackageName, /*out*/ UniqueAssetName);
 	
 	const bool bCreatePackage = !UniquePackageName.IsEmpty() && !UniqueAssetName.IsEmpty();
+	FString PermissionError;
+	if (bCreatePackage && !UE::RigMapper::AssetAccess::CanCreateAsset(UniquePackageName + TEXT(".") + UniqueAssetName,
+		*ULevelSequence::StaticClass(), PermissionError))
+	{
+		UE_LOGF(LogRigMapperEditor, Error, "Cannot create level sequence: %ls", *PermissionError)
+		return nullptr;
+	}
 	UPackage* Package = bCreatePackage ? CreatePackage(*UniquePackageName) : GetTransientPackage();
 
 	ULevelSequence* Sequence = FindObject<ULevelSequence>(Package, *UniqueAssetName);
@@ -242,6 +277,13 @@ void URigMapperEditorSubsystem::SetAnimSequenceRate(UAnimSequence* AnimSequence,
 {
 	if (AnimSequence && FrameRate.IsValid())
 	{
+		FString PermissionError;
+		if (!UE::RigMapper::EditorSubsystem::Private::CanEditOwningAsset(*AnimSequence, PermissionError))
+		{
+			UE_LOGF(LogRigMapperEditor, Error, "Cannot set the frame rate: %ls", *PermissionError)
+			return;
+		}
+
 		if (bSetImportProperties)
 		{
 			AnimSequence->ImportFileFramerate = FrameRate.AsDecimal();
@@ -308,6 +350,12 @@ bool URigMapperEditorSubsystem::ConvertCurveValuesToAnimSequence(TArray<FString>
 	if (!Target)
 	{
 		UE_LOGF(LogRigMapperEditor, Error, "Cannot convert curves: the target anim sequence is invalid")
+		return false;
+	}
+	FString PermissionError;
+	if (!UE::RigMapper::EditorSubsystem::Private::CanEditOwningAsset(*Target, PermissionError))
+	{
+		UE_LOGF(LogRigMapperEditor, Error, "Cannot convert curves: %ls", *PermissionError)
 		return false;
 	}
 
@@ -457,6 +505,12 @@ bool URigMapperEditorSubsystem::LoadCurveValuesFromAnimSequence(const UAnimSeque
 	if (!Source)
 	{
 		UE_LOGF(LogRigMapperEditor, Error, "Cannot load curves: the source anim sequence is invalid")
+		return false;
+	}
+	FString PermissionError;
+	if (!UE::RigMapper::EditorSubsystem::Private::CanReadOwningAsset(*Source, PermissionError))
+	{
+		UE_LOGF(LogRigMapperEditor, Error, "Cannot load curves: %ls", *PermissionError)
 		return false;
 	}
 
@@ -733,6 +787,13 @@ bool URigMapperEditorSubsystem::AddCurveValuesToControlRigSection(UMovieSceneCon
 		return false;
 	}
 
+	FString PermissionError;
+	if (!UE::RigMapper::EditorSubsystem::Private::CanEditOwningAsset(*Target, PermissionError))
+	{
+		UE_LOGF(LogRigMapperEditor, Error, "Cannot write curves: %ls", *PermissionError);
+		return false;
+	}
+
 	Target->Modify();
 	// Target->ClearAllParameters();
 	// Target->GetControlRig()->RequestInit();
@@ -835,6 +896,12 @@ bool URigMapperEditorSubsystem::LoadCurveValuesFromControlRigSection(const UMovi
 	if (!MovieScene)
 	{
 		UE_LOGF(LogRigMapperEditor, Error, "Cannot load curves: the source control rig section is invalid")
+		return false;
+	}
+	FString PermissionError;
+	if (!UE::RigMapper::EditorSubsystem::Private::CanReadOwningAsset(*Source, PermissionError))
+	{
+		UE_LOGF(LogRigMapperEditor, Error, "Cannot load curves: %ls", *PermissionError)
 		return false;
 	}
 	

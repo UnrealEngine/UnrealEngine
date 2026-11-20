@@ -12,6 +12,7 @@
 #include "RigMapperDefinitionEditorToolkit.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "ObjectTools.h"
 #include "RigMapperAssetAccess.h"
 #include "RigMapperAuthoringSubsystem.h"
@@ -76,7 +77,7 @@ namespace UE::RigMapper::AssetService::Private
 		Path = MoveTemp(InternalPath);
 		if (!Path.StartsWith(TEXT("/")))
 		{
-			OutError = TEXT("Asset path must be a long package path starting with /Game or /Temp.");
+			OutError = TEXT("Asset path must be a long package path, such as /Game/Folder/Name.");
 			return false;
 		}
 
@@ -109,7 +110,8 @@ namespace UE::RigMapper::AssetService::Private
 		}
 		if (!IsWritableRoot(Path))
 		{
-			OutError = TEXT("Definitions may only be created under /Game or /Temp.");
+			OutError = FString::Printf(
+				TEXT("'%s' is not under a writable content root: engine and read-only roots cannot hold definitions."), *Path);
 			return false;
 		}
 
@@ -124,10 +126,33 @@ namespace UE::RigMapper::AssetService::Private
 			OutPackageName + TEXT(".") + OutAssetName, *URigMapperDefinition::StaticClass(), OutError);
 	}
 
+	/**
+	 * Whether the package is under a content root a definition can be written to: /Temp, or a writable root whose
+	 * content does not ship with the engine. That includes /Game, project plugins and the mount point UEFN gives a
+	 * project's own content. Which folders inside such a root are writable is decided by the asset permission lists
+	 * (UE::RigMapper::AssetAccess), not here.
+	 */
 	static bool IsWritableRoot(const FString& InPackageName)
 	{
-		return InPackageName.StartsWith(TEXT("/Game/")) || InPackageName.StartsWith(TEXT("/Temp/"))
-			|| InPackageName == TEXT("/Game") || InPackageName == TEXT("/Temp");
+		// /Temp is registered as a read-only root, since its packages are normally never saved, but it is the
+		// conventional place for scratch definitions.
+		if (InPackageName.StartsWith(TEXT("/Temp/")) || InPackageName == TEXT("/Temp"))
+		{
+			return true;
+		}
+		// Excludes /Script, /Memory and the other read-only roots, whose packages are never saved to disk.
+		if (!FPackageName::IsValidLongPackageName(InPackageName, /*bIncludeReadOnlyRoots*/ false))
+		{
+			return false;
+		}
+		// Engine content, engine plugin content included, is shared by every project, so a project never writes to it.
+		FString Filename;
+		if (!FPackageName::TryConvertLongPackageNameToFilename(InPackageName, Filename))
+		{
+			return false;
+		}
+		return !FPaths::IsUnderDirectory(
+			FPaths::ConvertRelativePathToFull(Filename), FPaths::ConvertRelativePathToFull(FPaths::EngineDir()));
 	}
 
 	// Create/duplicate validate the target path up front; save/delete act on an already-loaded
@@ -387,7 +412,7 @@ FRigMapperScriptAssetInfo URigMapperAssetService::OpenPosePairs(URigMapperDefini
 		return Fail(TEXT("No RigMapper definition was given."));
 	}
 	FString Error;
-	if (!OpenEditor(Definition, Error))
+	if (!UE::RigMapper::AssetAccess::CanReadAsset(*Definition, Error) || !OpenEditor(Definition, Error))
 	{
 		return Fail(Error);
 	}
@@ -431,7 +456,7 @@ FRigMapperScriptAssetInfo URigMapperAssetService::OpenDefinition(URigMapperDefin
 		return Fail(TEXT("No RigMapper definition was given."));
 	}
 	FString Error;
-	if (!OpenEditor(Definition, Error))
+	if (!UE::RigMapper::AssetAccess::CanReadAsset(*Definition, Error) || !OpenEditor(Definition, Error))
 	{
 		return Fail(Error);
 	}
@@ -486,6 +511,11 @@ FRigMapperScriptAssetInfo URigMapperAssetService::CloseDefinition(URigMapperDefi
 	{
 		return Fail(TEXT("No RigMapper definition was given."));
 	}
+	FString Error;
+	if (!UE::RigMapper::AssetAccess::CanReadAsset(*Definition, Error))
+	{
+		return Fail(Error);
+	}
 	if (!UE::RigMapper::EditorGraph::IsDefinitionEditorOpen(Definition))
 	{
 		FRigMapperScriptAssetInfo Result = MakeInfo(Definition, TEXT("No definition editor was open."));
@@ -493,7 +523,6 @@ FRigMapperScriptAssetInfo URigMapperAssetService::CloseDefinition(URigMapperDefi
 		return Result;
 	}
 
-	FString Error;
 	if (bDiscardUnapplied)
 	{
 		DiscardUnappliedGraph(Definition);
@@ -527,11 +556,11 @@ FRigMapperScriptAssetInfo URigMapperAssetService::SaveDefinition(URigMapperDefin
 	UPackage* Package = Definition->GetOutermost();
 	if (!Package || Package == GetTransientPackage())
 	{
-		return Fail(TEXT("This definition is transient and cannot be saved. CreateDefinition with a /Game or /Temp path first."));
+		return Fail(TEXT("This definition is transient and cannot be saved. CreateDefinition with an asset path first."));
 	}
 	if (!IsWritablePackage(Package))
 	{
-		return Fail(FString::Printf(TEXT("Saving is restricted to /Game and /Temp content; '%s' is not writable."), *Package->GetName()));
+		return Fail(FString::Printf(TEXT("'%s' is not under a writable content root, so it cannot be saved."), *Package->GetName()));
 	}
 
 	FString Error;
@@ -694,7 +723,7 @@ FRigMapperScriptAssetInfo URigMapperAssetService::DeleteDefinition(URigMapperDef
 	const FString AssetPath = Definition->GetPathName();
 	if (!IsWritablePackage(Definition->GetOutermost()))
 	{
-		return Fail(FString::Printf(TEXT("Deleting is restricted to /Game and /Temp content; '%s' is not writable."), *AssetPath));
+		return Fail(FString::Printf(TEXT("'%s' is not under a writable content root, so it cannot be deleted."), *AssetPath));
 	}
 	FString AccessError;
 	if (!UE::RigMapper::AssetAccess::CanEditAsset(*Definition, AccessError))
