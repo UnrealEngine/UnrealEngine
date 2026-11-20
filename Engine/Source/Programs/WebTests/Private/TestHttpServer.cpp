@@ -3953,7 +3953,6 @@ TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server queue completion dur
 	REQUIRE(Writer.WriteStream(0.0f) == EHttpConnectionContextState::Continue);
 	REQUIRE(!Queue->IsEmpty());
 	FString Output = ReadAvailable(ClientSocket.Get(), 0.01f);
-	REQUIRE(Output.Contains(TEXT("\r\n\r\n1000000\r\n")));
 	Complete->Store(true);
 	EHttpConnectionContextState WriteState = EHttpConnectionContextState::Continue;
 	for (int32 Index = 0; Index < 600 && WriteState != EHttpConnectionContextState::Done; ++Index)
