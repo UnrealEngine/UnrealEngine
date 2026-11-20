@@ -183,6 +183,7 @@ bool IsHairStrandsGPUDrivenVoxelizationEnabled()
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FVirtualVoxelParameters, "VirtualVoxel");
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+// The voxel raster shaders do atomics on a volume texture: compiled only where voxelization can run (IsHairStrandsVoxelizationEnable)
 class FVirtualVoxelInjectOpaqueCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FVirtualVoxelInjectOpaqueCS);
@@ -203,7 +204,7 @@ class FVirtualVoxelInjectOpaqueCS : public FGlobalShader
 
 public:
 	static FIntVector GetGroupSize() { return GHairVoxel_GroupSize_NumVoxelPerPage_1_NumAllocatedPage; }
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform); }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform) && RHISupportsVolumeTextureAtomics(Parameters.Platform); }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -1083,7 +1084,7 @@ class FVoxelRasterComputeCS : public FGlobalShader
 
 public:
 	static uint32 GetGroupSize() { return HAIR_VERTEXCOUNT_GROUP_SIZE; }
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform); }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform) && RHISupportsVolumeTextureAtomics(Parameters.Platform); }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
