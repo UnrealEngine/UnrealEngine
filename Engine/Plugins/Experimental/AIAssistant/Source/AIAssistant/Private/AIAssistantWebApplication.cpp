@@ -1169,14 +1169,7 @@ namespace UE::AIAssistant
 
 		ProcessedToolCallIds.Add(ToolCallId);
 
-		// Kept only for a call answered without its result, and only when something can
-		// read it back - exactly the cases where the message below leaves it out. An
-		// ordinary call's result went to the conversation when it finished, so a second
-		// copy would buy the agent nothing.
-		//
-		// Kept on the toolset rather than here. This application is the shorter-lived of
-		// the two: a reconnect replaces it while the conversation, and the message saying
-		// the result is kept under this id, carry on.
+		// The toolset keeps results available after a page reconnect replaces this application.
 		const bool bResultCanBeFetched = CanFetchToolCallResults();
 		if ((bWasBackgrounded || bWasStopped) && bResultCanBeFetched)
 		{

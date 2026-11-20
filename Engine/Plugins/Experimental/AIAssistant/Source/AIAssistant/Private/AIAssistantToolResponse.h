@@ -30,8 +30,8 @@ namespace UE::AIAssistant
 	/**
 	 * Build a hidden user message containing one tool_outcome event.
 	 *
-	 * The original call already received its running response. The event reports
-	 * completion without requesting a tool response.
+	 * The editor has posted the call's running response to the page. The event
+	 * reports completion with the result or error and requests no tool response.
 	 *
 	 * @param ToolName The name of the tool that completed.
 	 * @param ToolCallId The completed call's ID, included in the event's arguments.
@@ -39,7 +39,8 @@ namespace UE::AIAssistant
 	 * @param ToolResult The tool's result or error.
 	 * @param bResultCanBeFetched Whether an offered tool can retrieve the stored result by ID.
 	 *        Project filtering can exclude a registered tool from the agent's schema.
-	 *        When false, the event includes the result or error.
+	 *        When true, `retained` tells the page to omit the result or error from a
+	 *        forwarded event. The page can use the output to replace an unsent running response.
 	 */
 	FAddMessageToConversationOptions CreateBackgroundedToolOutcomeMessage(
 		const FString& ToolName, const FString& ToolCallId,

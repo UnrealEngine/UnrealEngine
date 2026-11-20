@@ -92,18 +92,19 @@ namespace UE::AIAssistant
 		Arguments->SetStringField(TEXT("toolCallId"), ToolCallId);
 		Arguments->SetStringField(TEXT("toolName"), ToolName);
 		Arguments->SetBoolField(TEXT("succeeded"), ToolResult.HasValue());
-		// Fetchable results stay in the editor to keep large payloads out of model context.
-		// Otherwise the event is the agent's only way to receive the result or error.
-		if (!bResultCanBeFetched)
+		if (ToolResult.HasValue())
 		{
-			if (ToolResult.HasValue())
-			{
-				Arguments->SetStringField(TEXT("result"), ToolResult.GetValue());
-			}
-			else
-			{
-				Arguments->SetStringField(TEXT("error"), ToolResult.GetError());
-			}
+			Arguments->SetStringField(TEXT("result"), ToolResult.GetValue());
+		}
+		else
+		{
+			Arguments->SetStringField(TEXT("error"), ToolResult.GetError());
+		}
+		// The page can use this output to replace an unsent running response.
+		// A forwarded event omits retained output to keep large results out of model context.
+		if (bResultCanBeFetched)
+		{
+			Arguments->SetBoolField(TEXT("retained"), true);
 		}
 
 		// The event identifies the completed call in its arguments. TCS requires an unset

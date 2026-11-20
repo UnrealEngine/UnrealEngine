@@ -3290,7 +3290,10 @@ namespace UE::AIAssistant
 				Arguments->GetStringField(TEXT("toolName")),
 				FString(TEXT("Sandwich.SpreadPeanutButter")));
 			TestTrue(TEXT("Succeeded"), Arguments->GetBoolField(TEXT("succeeded")));
-			TestFalse(TEXT("WithoutTheResult"), Arguments->HasField(TEXT("result")));
+			TestEqual(TEXT("IncludesTheResult"),
+				Arguments->GetStringField(TEXT("result")),
+				FString(FFakeToolset::SUCCESSFUL_RESULT));
+			TestTrue(TEXT("MarksTheResultRetained"), Arguments->GetBoolField(TEXT("retained")));
 		});
 
 		It(TEXT("answers every unfinished call when the page resets"), [this]
@@ -3683,7 +3686,7 @@ namespace UE::AIAssistant
 			TestEqual(TEXT("CompleteCount"), Backend->CompleteCount, 1);
 		});
 
-		It(TEXT("includes the error in the event when no tool is registered to fetch it"),
+		It(TEXT("reports the error as not retained when no tool is registered to fetch it"),
 			[this]
 		{
 			FAIAssistantWebApplicationAccessor::DetachToolCallToolset(*WebApplication);
@@ -3712,9 +3715,10 @@ namespace UE::AIAssistant
 			TestEqual(TEXT("IncludesTheError"),
 				Arguments->GetStringField(TEXT("error")),
 				FString(TEXT("Sandwich caught fire, somehow")));
+			TestFalse(TEXT("NotRetained"), Arguments->HasField(TEXT("retained")));
 		});
 
-		It(TEXT("includes the result in the event when no tool is registered to fetch it"),
+		It(TEXT("reports the result as not retained when no tool is registered to fetch it"),
 			[this]
 		{
 			FAIAssistantWebApplicationAccessor::DetachToolCallToolset(*WebApplication);
@@ -3743,6 +3747,7 @@ namespace UE::AIAssistant
 			TestEqual(TEXT("IncludesTheResult"),
 				Arguments->GetStringField(TEXT("result")),
 				FString(FFakeToolset::SUCCESSFUL_RESULT));
+			TestFalse(TEXT("NotRetained"), Arguments->HasField(TEXT("retained")));
 		});
 
 		It(TEXT("reports a backgrounded call the agent stopped"), [this]
@@ -3790,7 +3795,10 @@ namespace UE::AIAssistant
 			TestFalse(TEXT("Failed"), Arguments->GetBoolField(TEXT("succeeded")));
 			TestEqual(TEXT("NamesTheCall"),
 				Arguments->GetStringField(TEXT("toolCallId")), MakeToolCallId(1, 1));
-			TestFalse(TEXT("WithoutTheError"), Arguments->HasField(TEXT("error")));
+			TestEqual(TEXT("IncludesTheError"),
+				Arguments->GetStringField(TEXT("error")),
+				FString(TEXT("Sandwich caught fire, somehow")));
+			TestTrue(TEXT("MarksTheErrorRetained"), Arguments->GetBoolField(TEXT("retained")));
 		});
 
 		It(TEXT("completes staging when a backgrounded tool actually finishes"), [this]
