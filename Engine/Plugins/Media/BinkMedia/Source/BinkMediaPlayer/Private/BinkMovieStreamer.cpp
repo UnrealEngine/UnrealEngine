@@ -217,8 +217,9 @@ bool FBinkMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 			if (PlayerBink != nullptr && PlayerTextures != nullptr)
 			{
 				int32 tonemap, out_nits;
-				BinkGetHDRSettings(tonemap, out_nits);
-				PlayerTextures->SetHDRSettings(tonemap, 1.0f, out_nits);
+				EBinkHDRColorConvert color_convert;
+				BinkGetHDRSettings(DrawPlayer->bHDRColorsAreRec709 != 0, tonemap, out_nits, color_convert);
+				PlayerTextures->SetHDRSettings(tonemap, 1.0f, out_nits, color_convert);
 
 				// Drawn with the movie's own settings, or the player's dark background shows up black.
 				PlayerTextures->SetAlphaSettings(1.0f, 0);
@@ -240,11 +241,12 @@ bool FBinkMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 			}
 
 			int32 tonemap, out_nits;
-			BinkGetHDRSettings(tonemap, out_nits);
+			EBinkHDRColorConvert color_convert;
+			BinkGetHDRSettings(GetDefault<UBinkMoviePlayerSettings>()->bHDRColorsAreRec709, tonemap, out_nits, color_convert);
 
 			// The movie streamer runs its own decode+draw loop (no DrawBinks involvement),
 			// so draw directly here rather than queuing to PendingBinkTextureDraws.
-			bink_textures->SetHDRSettings(tonemap, 1.0f, out_nits);
+			bink_textures->SetHDRSettings(tonemap, 1.0f, out_nits, color_convert);
 			bink_textures->SetDrawPosition(
 				destUpperLeft.X, destUpperLeft.Y,
 				destLowerRight.X, destLowerRight.Y);

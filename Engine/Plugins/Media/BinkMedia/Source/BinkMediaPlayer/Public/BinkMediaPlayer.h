@@ -474,6 +474,10 @@ public:
 	UPROPERTY(EditAnywhere, Category=Playback)
 	uint32 DuplicateIfLoaded:1;
 
+	/** For an HDR Bink that was compressed from Rec.709 colors. With this off, an HDR Bink is taken to hold Rec.2020 colors, which is what the Bink tools store. */
+	UPROPERTY(EditAnywhere, Category=Playback, meta=(DisplayName="Bink HDR is Rec.709"))
+	uint32 bHDRColorsAreRec709:1;
+
 	/** Used to specify the sounds to open at playback. */
 	UPROPERTY(EditAnywhere, Category=Playback)
 	FVector2D BinkDestinationUpperLeft;

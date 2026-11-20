@@ -72,9 +72,16 @@ extern TArray<FBinkOverlayJob> PendingBinkOverlays;
 // BinkFunctionLibrary, and BinkMovieStreamer.
 // ---------------------------------------------------------------------------
 
-// Queries HDR CVars on the render thread and returns tonemap mode + output nits.
+// Queries HDR CVars on the render thread and returns tonemap mode + output nits, and the color conversion
+// for that output (see BinkGetHDRColorConvert). bRec709Colors is the "Bink HDR is Rec.709" setting of the
+// player or the startup movies that the draw is for.
 // Call from the render thread only.
-BINKMEDIAPLAYER_API void BinkGetHDRSettings(int32& OutTonemap, int32& OutNits);
+BINKMEDIAPLAYER_API void BinkGetHDRSettings(bool bRec709Colors, int32& OutTonemap, int32& OutNits, EBinkHDRColorConvert& OutColorConvert);
+
+// The color conversion for drawing an HDR Bink to a Rec.2020 target (PQ) or to a Rec.709 one (SDR, scRGB, a texture
+// in the engine's working color space). bRec709Colors: the Bink was made from Rec.709 colors, not the Rec.2020
+// ones an HDR Bink is defined to store.
+BINKMEDIAPLAYER_API EBinkHDRColorConvert BinkGetHDRColorConvert(bool bRec2020Target, bool bRec709Colors);
 
 // Closes a Bink handle and frees its textures on the render thread.
 // Nulls out both pointers. Safe to call from the game thread.

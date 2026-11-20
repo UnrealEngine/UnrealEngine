@@ -40,10 +40,21 @@ TSharedPtr<IMovieStreamer, ESPMode::ThreadSafe> BinkGetMovieStreamer()
 	return GBinkMovieStreamer;
 }
 
-void BinkGetHDRSettings(int32& OutTonemap, int32& OutNits)
+EBinkHDRColorConvert BinkGetHDRColorConvert(bool bRec2020Target, bool bRec709Colors)
+{
+	if (bRec2020Target)
+	{
+		return bRec709Colors ? EBinkHDRColorConvert::Rec709ToRec2020 : EBinkHDRColorConvert::AsStored;
+	}
+
+	return bRec709Colors ? EBinkHDRColorConvert::AsStored : EBinkHDRColorConvert::Rec2020ToRec709;
+}
+
+void BinkGetHDRSettings(bool bRec709Colors, int32& OutTonemap, int32& OutNits, EBinkHDRColorConvert& OutColorConvert)
 {
 	static const auto CVarHDROutputEnabled    = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.EnableHDROutput"));
 	static const auto CVarDisplayOutputDevice = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Display.OutputDevice"));
+	static const auto CVarDisplayColorGamut   = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Display.ColorGamut"));
 
 	OutTonemap = 1;
 	OutNits    = 80;
@@ -82,6 +93,12 @@ void BinkGetHDRSettings(int32& OutTonemap, int32& OutNits)
 			break;
 		}
 	}
+
+	// A PQ output (tonemap 2) is in the display's color gamut: a Rec.2020 target, unless the gamut is set to Rec.709,
+	// which gets the conversion to Rec.709 before the PQ encode. The other gamuts are taken as Rec.2020 (Bink has no
+	// conversion to them). Every other output is a Rec.709 target.
+	const bool bRec2020Target = (OutTonemap == 2) && (CVarDisplayColorGamut->GetValueOnRenderThread() != (int32)EDisplayColorGamut::sRGB_D65);
+	OutColorConvert = BinkGetHDRColorConvert(bRec2020Target, bRec709Colors);
 }
 
 FCriticalSection GBinkHLProcessLock;

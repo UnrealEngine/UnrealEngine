@@ -13,5 +13,6 @@ UBinkMoviePlayerSettings::UBinkMoviePlayerSettings( const FObjectInitializer& Ob
 	, BinkDestinationLowerRight(1,1)
 	, BinkPixelFormat(PF_B8G8R8A8)
 	, BinkVolume(1.0f)
+	, bHDRColorsAreRec709(false)
 {
 }

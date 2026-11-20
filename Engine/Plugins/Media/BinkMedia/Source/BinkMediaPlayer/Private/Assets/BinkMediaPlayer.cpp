@@ -67,6 +67,7 @@ UBinkMediaPlayer::UBinkMediaPlayer( const FObjectInitializer& ObjectInitializer 
 	, DelayedOpen(true)
 	, PrimeFirstFrame(false)
 	, DuplicateIfLoaded(false)
+	, bHDRColorsAreRec709(false)
 	, BinkDestinationUpperLeft(0,0)
 	, BinkDestinationLowerRight(1,1)
 	, BinkBufferMode(BMASM_Bink_Stream)
@@ -671,7 +672,8 @@ void UBinkMediaPlayer::UpdateTexture(const UTexture *tex, FRHICommandListImmedia
 
 	bink_textures->SetRenderTarget(ref.GetReference(), ERenderTargetLoadAction::EClear);
 
-	bink_textures->SetHDRSettings(tonemap, 1.0f, output_nits);
+	// the texture drawn into is in the engine's working color space: a Rec.709 target
+	bink_textures->SetHDRSettings(tonemap, 1.0f, output_nits, BinkGetHDRColorConvert(false, bHDRColorsAreRec709 != 0));
 	bink_textures->SetAlphaSettings(alpha, draw_flags);
 	bink_textures->SetDrawPosition(
 		(float)BinkDestinationUpperLeft.X,  (float)BinkDestinationUpperLeft.Y,
