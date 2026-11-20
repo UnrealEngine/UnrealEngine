@@ -16,6 +16,11 @@ class UUAFAnimTreeAssetFactory;
 class UUAFAnimTreeEdGraph;
 struct FRigVMCompileSettings;
 
+namespace UE::UAF::UncookedOnly::AnimTreeGraph
+{
+	enum class ECompileReason : uint8;
+}
+
 /** Editor data for UAF Anim Node Trees */
 UCLASS(MinimalAPI)
 class UUAFAnimTree_EditorData : public UUAFSharedVariables_EditorData
@@ -61,7 +66,7 @@ private:
 	friend class UUAFAnimTreeAssetFactory;
 
 	/** Bakes the graph into the asset's NodeDesc. */
-	void BakeGraphToNodeDesc(FCompilerResultsLog& Log);
+	void BakeGraphToNodeDesc(FCompilerResultsLog& Log, UE::UAF::UncookedOnly::AnimTreeGraph::ECompileReason Reason);
 
 	/** The authoring graph. */
 	UPROPERTY()

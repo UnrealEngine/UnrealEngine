@@ -32,9 +32,22 @@ protected:
 	// Override to supply a representation the asset factory does not produce; false leaves the mesh un-animated
 	UE_API virtual bool ApplyAsset(UUAFComponent* InComponent, UObject* InAsset) const;
 
+	// Destroys the preview and builds it again at once, which spawns the preview actors.
+	// Call it after a change to what ApplyAsset produces, when no compile announces the change.
+	// Call it only between OnEnter and OnExit.
+	// Outside them, it logs a warning and builds nothing.
+	// Do not call it during a compile.
+	// A compile destroys the preview when the compile starts, and rebuilds the preview when the compile finishes.
+	UE_API void RebuildPreview();
+
+	// Returns the asset that the preview shows, or null outside OnEnter and OnExit.
+	const UObject* GetPreviewedAsset() const
+	{
+		return WeakPreviewedAsset.Get();
+	}
+
 private:
 	void BuildPreview();
-	void RebuildPreview();
 	void DestroyPreview(FAdvancedPreviewScene* InPreviewScene);
 	void AddMeshToPreview(UObject* InAsset, USkeletalMesh* InSkeletalMesh, bool bInRunAsset);
 	void StopListeningForChanges();

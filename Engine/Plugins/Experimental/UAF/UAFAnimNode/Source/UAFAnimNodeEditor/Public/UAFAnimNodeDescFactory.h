@@ -49,6 +49,9 @@ public:
 	// When CurrentDesc takes the Asset in its own asset property (IUAFAnimNodeDescHasAsset), it keeps its type and
 	// only its asset changes, even where the Asset's registration makes another type. A Sequence Sampler given a
 	// sequence stays a Sequence Sampler rather than becoming the Sequence Player that sequences make.
+	// A class registered with RegisterAssetWithChosenDesc is the exception.
+	// Its initializer picks the type for each asset.
+	// When that type differs from the type of CurrentDesc, the result replaces CurrentDesc.
 	static UAFANIMNODEEDITOR_API TInstancedStruct<FUAFAnimNodeDesc> CreateUAFAnimNodeDescFromObjectForSlot(UObject* Asset, const TInstancedStruct<FUAFAnimNodeDesc>& CurrentDesc, bool bAllowModifiers);
 
 	template<typename TAnimNodeDataType, typename TObjectType>
@@ -74,8 +77,9 @@ public:
 	/**
 	 * Registers an asset class whose descriptor type is chosen per asset.
 	 *
-	 * A Control Rig is the case this exists for: the same asset class becomes a generator descriptor or a
-	 * modifier descriptor depending on the events the rig exposes.
+	 * A Control Rig and an anim tree use it.
+	 * The same Control Rig asset class becomes a generator descriptor or a modifier descriptor, depending on the events the rig exposes.
+	 * The same anim tree asset class becomes an Anim Tree node or a Modifier Tree node, depending on the input kind of the tree.
 	 *
 	 * DeclaredDataType is what GetRegisteredObjectClasses filters on, so it must be a base of every
 	 * descriptor the initializer can return. The factory ensures on a result outside it, and refuses the asset.
@@ -87,6 +91,9 @@ public:
 	 * DeclaredDataType, which refuses no asset unless DeclaredDataType is a modifier.
 	 *
 	 * Whatever the initializer returns, the factory refuses a modifier for a slot that allows none.
+	 *
+	 * A node of another type that gets an asset of this class becomes the type that the initializer picks.
+	 * See CreateUAFAnimNodeDescFromObjectForSlot.
 	 *
 	 * LoadedAssetFilter answers for a loaded asset in place of AssetFilter, which saves gathering the registry tags. It must
 	 * give the same answer as AssetFilter for an asset whose registry data is up to date. It needs an AssetFilter: the
@@ -192,6 +199,10 @@ private:
 		// Set by RegisterAssetWithChosenDesc only, where it is optional. Null means that the loaded overload of
 		// IsAssetAllowed asks AssetFilter with the registry data of the asset
 		FLoadedAssetFilter LoadedAssetFilter;
+
+		// True for RegisterAssetWithChosenDesc, where the initializer picks the type for each asset.
+		// A node of another type then cannot keep its type when it gets the asset.
+		bool bChoosesDescPerAsset = false;
 	};
 
 	// The rule that both IsAssetAllowed overloads apply. MakeAssetData runs only for a class with an AssetFilter. When

@@ -27,10 +27,14 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.AddRange(
 					new string[]
 					{
+						"AssetRegistry",
 						"UnrealEd",
 						"UAFUncookedOnly",
 						"UAFAnimNodeUncookedOnly",
 						"UAFAnimNodeEditor",
+						"UAFAnimNodeTestData",
+						"UAFEditor",
+						"WorkspaceEditor",
 						"ControlRig",
 						"RigVM",
 						"RigVMDeveloper",

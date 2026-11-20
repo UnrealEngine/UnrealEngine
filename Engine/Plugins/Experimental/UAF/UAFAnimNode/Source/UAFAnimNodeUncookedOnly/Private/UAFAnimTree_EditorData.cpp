@@ -69,7 +69,7 @@ void UUAFAnimTree_EditorData::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	// This log is local so the bake does not leave stray messages in the compiler results tab.
 	FCompilerResultsLog Log;
 	Log.SetSilentMode(true);
-	BakeGraphToNodeDesc(Log);
+	BakeGraphToNodeDesc(Log, UE::UAF::UncookedOnly::AnimTreeGraph::ECompileReason::Save);
 
 	if (Log.NumErrors > 0)
 	{
@@ -89,7 +89,7 @@ void UUAFAnimTree_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSetting
 		return;
 	}
 
-	BakeGraphToNodeDesc(UE::UAF::UncookedOnly::FCompilationScope::GetLogForObject(Asset));
+	BakeGraphToNodeDesc(UE::UAF::UncookedOnly::FCompilationScope::GetLogForObject(Asset), UE::UAF::UncookedOnly::AnimTreeGraph::ECompileReason::Compile);
 }
 
 void UUAFAnimTree_EditorData::ForEachBindingProperty(const UStruct* InMatchType, UE::UAF::UncookedOnly::FBindableVisitor InVisitor) const
@@ -226,7 +226,7 @@ void UUAFAnimTree_EditorData::InitializeAssetUserData()
 	Super::InitializeAssetUserData();
 }
 
-void UUAFAnimTree_EditorData::BakeGraphToNodeDesc(FCompilerResultsLog& Log)
+void UUAFAnimTree_EditorData::BakeGraphToNodeDesc(FCompilerResultsLog& Log, UE::UAF::UncookedOnly::AnimTreeGraph::ECompileReason Reason)
 {
 	// An asset predating the graph editor has no graph until it is migrated
 	if (Graph)
@@ -237,7 +237,7 @@ void UUAFAnimTree_EditorData::BakeGraphToNodeDesc(FCompilerResultsLog& Log)
 			if (ensure(Asset))
 			{
 				const int32 WarningsBefore = Log.NumWarnings;
-				const bool bCompiled = UE::UAF::UncookedOnly::AnimTreeGraph::CompileGraphToNodeDesc(*Graph, *Asset, Log);
+				const bool bCompiled = UE::UAF::UncookedOnly::AnimTreeGraph::CompileGraphToNodeDesc(*Graph, *Asset, Log, Reason);
 
 				bErrorsDuringCompilation |= !bCompiled;
 				bWarningsDuringCompilation |= Log.NumWarnings > WarningsBefore;
