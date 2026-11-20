@@ -2,4 +2,5 @@
 
 using System.Runtime.CompilerServices;
 
+[assembly: InternalsVisibleTo("EpicGames.Build.Tests")]
 [assembly: InternalsVisibleTo("UnrealBuildTool")]

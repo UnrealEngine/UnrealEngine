@@ -55,11 +55,11 @@ namespace EpicGames.Core
 		DirectoryReference GetBuildRecordDirectory(DirectoryReference basePath);
 
 		/// <summary>
-		/// Validate the given build records for the project
+		/// Validate the given build records for the given projects
 		/// </summary>
 		/// <param name="buildRecords">Build records being validated.  This also includes build records for dependencies.</param>
-		/// <param name="projectPath">Path of the project</param>
-		void ValidateRecursively(Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords, FileReference projectPath);
+		/// <param name="projectPaths">Paths of the projects</param>
+		void ValidateRecursively(Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords, IReadOnlyCollection<FileReference> projectPaths);
 
 		/// <summary>
 		/// (Optional) Sets of existing build records that are valid

@@ -10,7 +10,9 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
+using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.MsBuild;
 using Microsoft.Extensions.FileSystemGlobbing;
@@ -56,7 +58,7 @@ namespace UnrealBuildBase
 			ForceCompile = 1 << 3,
 		}
 
-		class Hook : ICsProjBuildHook
+		internal class Hook : ICsProjBuildHook
 		{
 			private readonly ILogger _logger;
 			private readonly ConcurrentDictionary<string, DateTime> _writeTimes = [];
@@ -130,9 +132,9 @@ namespace UnrealBuildBase
 				return DirectoryReference.Combine(basePath, "Intermediate", _buildRecordDirectory);
 			}
 
-			public void ValidateRecursively(Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords, FileReference projectPath)
+			public void ValidateRecursively(Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords, IReadOnlyCollection<FileReference> projectPaths)
 			{
-				ValidateBuildRecordRecursively(buildRecords, projectPath, this, _logger);
+				ValidateBuildRecords(buildRecords, projectPaths, this, _logger);
 			}
 
 			public void SetValidBuildRecords(IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> records)
@@ -455,10 +457,7 @@ namespace UnrealBuildBase
 
 			// Load existing build records, validating them only if (re)compiling script projects is an option
 			Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords = LoadExistingBuildRecords(hook, baseDirectories, logger);
-			foreach (FileReference project in foundProjects)
-			{
-				ValidateBuildRecordRecursively(buildRecords, project, hook, logger);
-			}
+			ValidateBuildRecords(buildRecords, foundProjects, hook, logger);
 
 			// If all found records are valid, we can return their targets directly
 			Dictionary<FileReference, CsProjBuildRecordEntry> validBuildRecords = new(buildRecords.Where(x => x.Value.Status == CsProjBuildRecordStatus.Valid));
@@ -527,18 +526,12 @@ namespace UnrealBuildBase
 				if (Unreal.IsEngineInstalled())
 				{
 					// Validate build records only for projects to be compiled
-					foreach (FileReference project in foundProjects)
-					{
-						ValidateBuildRecordRecursively(buildRecords, project, hook, logger);
-					}
+					ValidateBuildRecords(buildRecords, foundProjects, hook, logger);
 				}
 				else
 				{
 					// Validate build records for all existing records
-					foreach (FileReference project in buildRecords.Keys)
-					{
-						ValidateBuildRecordRecursively(buildRecords, project, hook, logger);
-					}
+					ValidateBuildRecords(buildRecords, buildRecords.Keys, hook, logger);
 				}
 			}
 			else
@@ -843,9 +836,90 @@ namespace UnrealBuildBase
 			return true;
 		}
 
-		static void ValidateBuildRecordRecursively(
+		/// <summary>
+		/// Validates the build records of the given projects and their project dependencies.
+		/// </summary>
+		/// <param name="buildRecords">Build records of every project and of everything they reference</param>
+		/// <param name="projects">Projects whose records to validate</param>
+		/// <param name="hook">Hook object used to query file state</param>
+		/// <param name="logger">Logger for output</param>
+		internal static void ValidateBuildRecords(
 			Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords,
-			FileReference projectPath, ICsProjBuildHook hook, ILogger logger)
+			IReadOnlyCollection<FileReference> projects,
+			ICsProjBuildHook hook,
+			ILogger logger)
+		{
+			// The own checks of each record the ordered pass can reach run first, in parallel. Records it can't reach are left
+			// alone, since reading a file on Windows stops a concurrent build from deleting it. An exception is kept to be
+			// thrown where the ordered pass reaches the record
+			ConcurrentDictionary<FileReference, (string? Failure, ExceptionDispatchInfo? Exception)> ownResults = [];
+			Parallel.ForEach(FindReachableUnvalidatedRecords(buildRecords, projects), entry =>
+			{
+				try
+				{
+					bool valid = ValidateBuildRecord(entry.BuildRecord, entry.ProjectFile, out string failure, hook);
+					ownResults[entry.ProjectFile] = (valid ? null : failure, null);
+				}
+				catch (Exception ex)
+				{
+					ownResults[entry.ProjectFile] = (null, ExceptionDispatchInfo.Capture(ex));
+				}
+			});
+
+			foreach (FileReference project in projects)
+			{
+				ValidateBuildRecordRecursively(buildRecords, project, hook, ownResults, logger);
+			}
+		}
+
+		/// <summary>
+		/// Finds the unvalidated records that validating the given projects can reach: their own, and those of the projects
+		/// they reference.
+		/// </summary>
+		/// <param name="buildRecords">Build records of every project and of everything they reference</param>
+		/// <param name="projects">Projects whose records to validate</param>
+		/// <returns>The records, in no particular order</returns>
+		internal static List<CsProjBuildRecordEntry> FindReachableUnvalidatedRecords(
+			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> buildRecords,
+			IReadOnlyCollection<FileReference> projects)
+		{
+			List<CsProjBuildRecordEntry> unvalidatedRecords = [];
+			HashSet<FileReference> visitedProjects = [];
+			Stack<FileReference> pendingProjects = new(projects);
+			while (pendingProjects.TryPop(out FileReference? projectPath))
+			{
+				// Validation doesn't look past a record whose status is known, or one in an installed engine
+				if (!visitedProjects.Add(projectPath)
+					|| !buildRecords.TryGetValue(projectPath, out CsProjBuildRecordEntry? entry)
+					|| entry.Status != CsProjBuildRecordStatus.Unknown
+					|| (Unreal.IsEngineInstalled() && projectPath.IsUnderDirectory(Unreal.EngineDirectory)))
+				{
+					continue;
+				}
+				unvalidatedRecords.Add(entry);
+				foreach (CsProjBuildRecordRef reference in entry.BuildRecord.AllProjectReferences)
+				{
+					pendingProjects.Push(new FileReference(Path.GetFullPath(reference.ProjectPath, projectPath.Directory.FullName)));
+				}
+			}
+			return unvalidatedRecords;
+		}
+
+		/// <summary>
+		/// Validates the build record of a project and of every project it references, using the results of each
+		/// record's own checks from <see cref="ValidateBuildRecords"/>.
+		/// </summary>
+		/// <param name="buildRecords">Build records of every project and of everything they reference</param>
+		/// <param name="projectPath">Project whose record to validate</param>
+		/// <param name="hook">Hook object used to query file state</param>
+		/// <param name="ownResults">Each unvalidated record's own failure message or exception</param>
+		/// <param name="logger">Logger for output</param>
+		private static void ValidateBuildRecordRecursively(
+			Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords,
+			FileReference projectPath,
+			ICsProjBuildHook hook,
+			IReadOnlyDictionary<FileReference, (string? Failure, ExceptionDispatchInfo? Exception)> ownResults,
+			ILogger logger)
 		{
 			// Was a build record loaded for this project path? (relevant when considering referenced projects)
 			if (!buildRecords.TryGetValue(projectPath, out CsProjBuildRecordEntry? entry))
@@ -870,8 +944,10 @@ namespace UnrealBuildBase
 				return;
 			}
 
-			// Is this particular build record valid?
-			if (!ValidateBuildRecord(entry.BuildRecord, projectPath, out string validationFailureMessage, hook))
+			// Is this particular build record valid? A record whose status is still unknown here was too when its own checks ran
+			(string? validationFailureMessage, ExceptionDispatchInfo? validationException) = ownResults[projectPath];
+			validationException?.Throw();
+			if (validationFailureMessage is not null)
 			{
 				string projectRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, projectPath.FullName);
 				logger.LogTrace("[{ProjectRelativePath}] {ValidationFailureMessage}", projectRelativePath, validationFailureMessage);
@@ -884,7 +960,7 @@ namespace UnrealBuildBase
 			foreach (CsProjBuildRecordRef referencedProject in entry.BuildRecord.AllProjectReferences)
 			{
 				FileReference fullProjectPath = new(Path.GetFullPath(referencedProject.ProjectPath, projectPath.Directory.FullName));
-				ValidateBuildRecordRecursively(buildRecords, fullProjectPath, hook, logger);
+				ValidateBuildRecordRecursively(buildRecords, fullProjectPath, hook, ownResults, logger);
 
 				if (!buildRecords.TryGetValue(fullProjectPath, out CsProjBuildRecordEntry? refEntry))
 				{

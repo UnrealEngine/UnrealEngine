@@ -334,10 +334,7 @@ namespace EpicGames.MsBuild
 			else
 			{
 				stopwatch.Restart();
-				foreach (FileReference project in projects.Keys)
-				{
-					hook.ValidateRecursively(buildRecords.ToDictionary(), project);
-				}
+				hook.ValidateRecursively(buildRecords.ToDictionary(), [.. projects.Keys]);
 
 				// Projects whose previously recorded state was invalid must be rebuilt even when their freshly
 				// generated record validates: a fresh record is derived from the current on-disk state and
