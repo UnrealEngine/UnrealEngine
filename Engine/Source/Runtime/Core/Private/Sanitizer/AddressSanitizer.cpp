@@ -338,7 +338,7 @@ namespace UE::Sanitizer::AddressSanitizer {
 	static thread_local uint64 GLastBreadcrumbHash = 0;
 	static thread_local uint32 GLastBreadcrumbId = 0;
 
-	class FASanStackDepot
+	class AUTORTFM_DISABLE FASanStackDepot
 	{
 	public:
 		// Capture depth: with the shadow call stack the capture is a copy, so this is purely a
