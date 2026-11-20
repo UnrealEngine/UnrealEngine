@@ -204,6 +204,14 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 		ModuleInstance->ExecutingTickGroup.Reset();
 	};
 
+	// UWorld::Tick already applied world time dilation to InDeltaTime, the host's clock adds the rest (such as actor time dilation).
+	// Asked once per frame, by the first event, so every event of the frame runs on one clock.
+	if (bFirstUserEvent)
+	{
+		ModuleInstance->UpdateClockDeltaTime(InDeltaTime);
+	}
+	const float ClockDeltaTime = ModuleInstance->GetClockDeltaTime();
+
 	{
 		TUniqueFunction<void(const FModuleTaskContext&)> Function;
 		while (PreExecuteTasks.Dequeue(Function))
@@ -222,17 +230,17 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 #endif
 
 		// Execute any WT bindings, if the event is valid
-		ExecuteBindings_WT(InDeltaTime);
+		ExecuteBindings_WT(ClockDeltaTime);
 
 		// Run the pending initialize if required
 		if (ModuleInstance->InitState == FAnimNextModuleInstance::EInitState::PendingInitializeEvent)
 		{
-			Initialize(InDeltaTime);
+			Initialize(ClockDeltaTime);
 			ModuleInstance->TransitionToInitState(FAnimNextModuleInstance::EInitState::FirstUpdate);
 		}
 
 		// Call module component's extension points
-		ModuleInstance->BeginExecution(InDeltaTime);
+		ModuleInstance->BeginExecution(ClockDeltaTime);
 
 		// Components can push transforms from OnBeginExecution, so apply again before the graph runs
 		ModuleInstance->ApplyPendingTransforms();
@@ -242,7 +250,7 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 
 	OnPreModuleEvent.Broadcast(FModuleTaskContext(*ModuleInstance));
 
-	ModuleInstance->RunScriptEvent(Event, InDeltaTime);
+	ModuleInstance->RunScriptEvent(Event, ClockDeltaTime);
 
 	ModuleInstance->RaiseTraitEvents(ModuleInstance->OutputEventList);
 
@@ -256,7 +264,7 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 
 	if (bLastUserEvent)
 	{
-		EndTick(InDeltaTime);
+		EndTick(ClockDeltaTime);
 	}
 }
 

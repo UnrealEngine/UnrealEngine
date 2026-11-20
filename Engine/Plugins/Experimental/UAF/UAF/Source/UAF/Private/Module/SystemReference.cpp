@@ -360,6 +360,17 @@ void FSystemReference::BindOutputToAdapter(UE::UAF::ISystemOutputAdapter& InAdap
 	Ptr->GetOrAddComponent<FUAFSystemOutputComponent>().BindSystemOutputAdapter(InAdapter);
 }
 
+void FSystemReference::BindClockToProvider(const UE::UAF::IClockProvider& InProvider) const
+{
+	check(IsInGameThread());
+	if (!IsValid())
+	{
+		return;
+	}
+
+	Ptr->ClockProvider = &InProvider;
+}
+
 const UUAFSystem* FSystemReference::GetSystem() const
 {
 	if (IsValid())
@@ -702,6 +713,8 @@ bool FSystemReference::RunEventByName_Internal(FName InEventName, float InDeltaT
 		return false;
 	}
 
+	// The caller supplies the clock delta time. The stored clock is left as is so that the frame's events, such as pre and post
+	// physics, do not observe a different clock should time scaling change mid tick.
 	Ptr->ApplyPendingTransforms();
 	Ptr->RunScriptEventByName(InEventName, InDeltaTime, InArguments);
 	return true;

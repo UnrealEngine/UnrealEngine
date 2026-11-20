@@ -59,6 +59,15 @@
 #include "NativeInputVariableTestTypes.h"
 #include "Variables/AnimNextSharedVariables.h"
 #include "Variables/AnimNextSharedVariablesFactory.h"
+#include "AnimNextExecuteContext.h"
+#include "Component/AnimNextComponent.h"
+#include "Factory/UAFSystemFactoryParams.h"
+#include "Module/AnimNextModuleContextData.h"
+#include "Module/AnimNextModuleInstance.h"
+#include "Module/RigUnit_AnimNextModuleEvents.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "Variables/UAFInputVariableContext.h"
 
 // Enables the characterization test that pins the pre-fix bitfield-bool sub-property behavior.
 // It must pass against the unfixed resolver and fail against the fixed one; off by default.
@@ -84,6 +93,14 @@ struct FUAFBindingTestFixture
 		// Ensure the RigVM component exists — it may not be in the asset's default
 		// components, so GetComponent lazily creates it and calls OnBindToInstance
 		// which sets up the VM, execution context, and external variable runtime data.
+		[[maybe_unused]] FUAFRigVMComponent& RigVMComponent = InInstance.GetOrAddComponent<FUAFRigVMComponent>();
+	}
+
+	// Initializes a System instance as a root that hosted instances can call back into
+	static void InitModuleInstance(FAnimNextModuleInstance& InInstance)
+	{
+		InInstance.InputVariableContext = UE::UAF::FUAFInputVariableContext::Create();
+		InInstance.Initialize(FUAFSystemFactoryParams());
 		[[maybe_unused]] FUAFRigVMComponent& RigVMComponent = InInstance.GetOrAddComponent<FUAFRigVMComponent>();
 	}
 };
@@ -126,6 +143,26 @@ UUAFSystem* CreateAssetWithParameterlessFunction(
 	UUAFRigVMAssetLibrary::RecompileVM(Asset);
 
 	return Asset;
+}
+
+/** Creates a System with a public function GetFrameDelta that returns the Delta Time of the context it runs in. */
+UUAFSystem* CreateAssetWithDeltaTimeFunction()
+{
+	UUAFSystem* Asset = CreateEmptySystemAsset();
+	if (!UAFTestsUtilities::AddDeltaTimeFunction(Asset))
+	{
+		return nullptr;
+	}
+
+	UUAFRigVMAssetLibrary::RecompileVM(Asset);
+	return Asset;
+}
+
+/** Reads the Delta Time held by an instance's own RigVM context. */
+float GetContextDeltaTime(FUAFAssetInstance& InInstance)
+{
+	FRigVMExtendedExecuteContext& Context = InInstance.GetOrAddComponent<FUAFRigVMComponent>().GetExtendedExecuteContext();
+	return Context.GetPublicDataSafe<FAnimNextExecuteContext>().GetDeltaTime<float>();
 }
 
 /** A function binding to InReference, passing InArguments. */
@@ -3329,6 +3366,132 @@ TEST_CLASS(FBindableStructTests, "Animation.UAF.Functional")
 				Field.GetValue(&Instance, Value);
 				ASSERT_THAT(IsTrue(Value.Floats == TArray<float>{ 99.f }));
 			});
+	}
+};
+
+// A hosted instance (anim tree, State Tree, layer stack) has no frame delta of its own. Calls it makes into a System function
+// must run with the System's delta and must not change the System's delta for the rest of its event.
+TEST_CLASS(FFunctionCallDeltaTimeTests, "Animation.UAF.Functional")
+{
+	static constexpr float FrameDelta = 0.1f;
+
+	// The instances aren't reported to GC and live until AFTER_EACH, so the objects they point at are held here
+	TStrongObjectPtr<UUAFSystem> System;
+	TStrongObjectPtr<UUAFComponent> HostComponent;
+	TStrongObjectPtr<UUAFSystem> HostedAsset;
+	TUniquePtr<FAnimNextModuleInstance> SystemInstance;
+	TUniquePtr<FUAFAssetInstance> HostedInstance;
+
+	// Builds a System whose context holds FrameDelta after its PrePhysics event, and an instance hosted under it
+	bool BuildHostChain()
+	{
+		System.Reset(CreateAssetWithDeltaTimeFunction());
+		HostComponent.Reset(NewObject<UUAFComponent>());
+		HostedAsset.Reset(CreateEmptySystemAsset());
+		if (!System.IsValid() || !HostedAsset.IsValid())
+		{
+			return false;
+		}
+
+		SystemInstance = MakeUnique<FAnimNextModuleInstance>(System.Get(), HostComponent.Get(), EAnimNextModuleInitMethod::None);
+		FFixture::InitModuleInstance(*SystemInstance);
+		SystemInstance->GetOrAddComponent<FUAFRigVMComponent>().CallEventByName(
+			FAnimNextModuleContextData(*SystemInstance, FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName, FrameDelta));
+
+		HostedInstance = MakeUnique<FUAFAssetInstance>(HostedAsset.Get(), SystemInstance.Get());
+		[[maybe_unused]] FUAFRigVMComponent& HostedRigVMComponent = HostedInstance->GetOrAddComponent<FUAFRigVMComponent>();
+		return true;
+	}
+
+	AFTER_EACH()
+	{
+		// The hosted instance points at the System instance, so it goes first, and the objects outlive both instances
+		HostedInstance.Reset();
+		SystemInstance.Reset();
+		HostedAsset.Reset();
+		HostComponent.Reset();
+		System.Reset();
+	}
+
+	TEST_METHOD(HostedCallIntoSystemFunction_FunctionSeesSystemDeltaTime)
+	{
+		TestCommandBuilder.Do(TEXT("A System function bound on a hosted instance reads the System's frame delta"), [this]()
+		{
+			ASSERT_THAT(IsTrue(BuildHostChain()));
+			ASSERT_THAT(IsNear(GetContextDeltaTime(*SystemInstance), FrameDelta, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(GetContextDeltaTime(*HostedInstance), 0.0f, UE_KINDA_SMALL_NUMBER));
+
+			FBindableFloat Field;
+			Field.SetConstantValue(-2.0f);
+			Field.SetBinding(MakeFunctionBinding(TEXT("GetFrameDelta"), System.Get()));
+
+			ASSERT_THAT(IsNear(Field.GetValue(HostedInstance.Get()), FrameDelta, UE_KINDA_SMALL_NUMBER));
+		});
+	}
+
+	// Functions run on the System's delta, not the play-rate-scaled delta of the node they are bound on
+	TEST_METHOD(HostedCallUnderAPlayRate_FunctionSeesSystemDeltaTime)
+	{
+		TestCommandBuilder.Do(TEXT("A System function bound on a hosted instance ignores the update's play rates"), [this]()
+		{
+			ASSERT_THAT(IsTrue(BuildHostChain()));
+
+			FBindableFloat Field;
+			Field.SetConstantValue(-2.0f);
+			Field.SetBinding(MakeFunctionBinding(TEXT("GetFrameDelta"), System.Get()));
+
+			float Value = 0.0f;
+			{
+				UE::UAF::FUAFAnimNodeReferenceCollector GCReferences;
+				UE::UAF::FUAFAnimGraphUpdateContext Context(HostComponent.Get(), HostedInstance.Get(), GCReferences, FrameDelta);
+				Context.PushPlayRate(2.0f);
+				Value = Field.GetValue(HostedInstance.Get());
+				// The context checks on destruction that its stacks are empty
+				Context.PopPlayRate();
+			}
+
+			ASSERT_THAT(IsNear(Value, FrameDelta, UE_KINDA_SMALL_NUMBER));
+		});
+	}
+
+	TEST_METHOD(HostedCallIntoSystemFunction_LeavesSystemDeltaTimeIntact)
+	{
+		TestCommandBuilder.Do(TEXT("A System function bound on a hosted instance does not change the System's delta for later nodes"), [this]()
+		{
+			ASSERT_THAT(IsTrue(BuildHostChain()));
+
+			FBindableFloat Field;
+			Field.SetConstantValue(-2.0f);
+			Field.SetBinding(MakeFunctionBinding(TEXT("GetFrameDelta"), System.Get()));
+
+			float Value = 0.0f;
+			{
+				UE::UAF::FUAFAnimNodeReferenceCollector GCReferences;
+				UE::UAF::FUAFAnimGraphUpdateContext Context(HostComponent.Get(), HostedInstance.Get(), GCReferences, FrameDelta);
+				Context.PushPlayRate(2.0f);
+				Value = Field.GetValue(HostedInstance.Get());
+				Context.PopPlayRate();
+			}
+			// A call that fails to dispatch returns the -2 constant and never touches the System, so it must be ruled out first
+			ASSERT_THAT(IsNear(Value, FrameDelta, UE_KINDA_SMALL_NUMBER));
+
+			ASSERT_THAT(IsNear(GetContextDeltaTime(*SystemInstance), FrameDelta, UE_KINDA_SMALL_NUMBER));
+		});
+	}
+
+	TEST_METHOD(SameInstanceCallIntoSystemFunction_SeesSystemDeltaTime)
+	{
+		TestCommandBuilder.Do(TEXT("A System function bound on the System itself still reads the System's frame delta"), [this]()
+		{
+			ASSERT_THAT(IsTrue(BuildHostChain()));
+
+			FBindableFloat Field;
+			Field.SetConstantValue(-2.0f);
+			Field.SetBinding(MakeFunctionBinding(TEXT("GetFrameDelta"), System.Get()));
+
+			ASSERT_THAT(IsNear(Field.GetValue(SystemInstance.Get()), FrameDelta, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(GetContextDeltaTime(*SystemInstance), FrameDelta, UE_KINDA_SMALL_NUMBER));
+		});
 	}
 };
 

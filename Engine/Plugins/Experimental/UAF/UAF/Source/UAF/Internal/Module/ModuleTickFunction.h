@@ -42,6 +42,9 @@ struct FModuleEventTickFunction : public FTickFunction
 
 	void Initialize(float DeltaTime);
 	void ExecuteBindings_WT(float DeltaTime);
+
+	// Runs the event. DeltaTime is the tick delta, which already includes world time dilation. The frame's first event turns it into
+	// the System's clock delta through the host's IClockProvider, and every event of the frame then uses that.
 	void Run(float DeltaTime);
 	void EndTick(float DeltaTime);
 

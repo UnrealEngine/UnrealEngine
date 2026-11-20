@@ -4,19 +4,61 @@
 
 #include "AnimNextControlRigModule.h"
 #include "AnimNextControlRigVariableProvider.h"
+#include "AnimationDataSource.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "ControlRig.h"
 #include "ControlRigObjectBinding.h"
 #include "ControlRigRuntimeAsset.h"
 #include "Graph/UAFSystemOutputComponent.h"
+#include "HAL/IConsoleManager.h"
+#include "Module/AnimNextModuleInstance.h"
+#include "RigUnit_UAFControlRigGetScaledDeltaTime.h"
+#include "RigVMCore/RigVM.h"
 #include "RigVMRuntimeAsset.h"
 #include "UAFAssetInstance.h"
 #include "UAFControlRigUtils.h"
+#include "UAFScaledDeltaTimeDataSource.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 
 namespace UE::UAF
 {
+	namespace ControlRigNodeCore::Private
+	{
+		static TAutoConsoleVariable<int32> CVarUseScaledDeltaTime(
+			TEXT("a.UAF.ControlRig.UseScaledDeltaTime"),
+			0,
+			TEXT("0 = a Control Rig run by UAF advances at the clock delta time, ignoring the play rates above its node. ")
+			TEXT("1 = it advances at the delta time scaled by those play rates."));
+
+		// The delta time the rig advances at by default: the System's clock, without the play rates of the anim graph
+		// TODO: Consider Mixer DT propagation changes. Currently it only pushes directly to UAF.
+		static float GetClockDeltaTime(const FUAFAnimGraphUpdateContext& Context, const FAnimNextModuleInstance* ModuleInstance)
+		{
+			if (ModuleInstance != nullptr)
+			{
+				return ModuleInstance->GetClockDeltaTime();
+			}
+
+			// A graph updated outside a System has no clock, and the update's own delta is the nearest thing to one
+			return Context.GetUpdateDeltaTime();
+		}
+
+		// Whether the rig's byte code calls Get Scaled Delta Time. The compiler lists every function the byte code calls in the VM's
+		// function names, which are saved and cooked with the rig, so this is a lookup and does not need the function table resolved
+		// TODO: Rig modules run their own VMs and have no data source registry, so the node inside a module never gets the source.
+		static bool DoesRigReadScaledDeltaTime(TNonNullPtr<UControlRig> ControlRig)
+		{
+			// Keyed the way URigVM::AddRigVMFunction names a unit's method. Built once from the struct so a rename cannot leave
+			// it behind. The method is named by hand because RIGVM_METHOD overloads Execute, which the checked macros reject
+			static const FName ScaledDeltaTimeFunctionName(FString::Printf(TEXT("%s::Execute"),
+				*FRigUnit_UAFControlRigGetScaledDeltaTime::StaticStruct()->GetStructCPPName()));
+
+			const URigVM* VM = ControlRig->GetVM();
+			return VM != nullptr && VM->GetFunctionNames().Contains(ScaledDeltaTimeFunctionName);
+		}
+	}
+
 	FUAFControlRigNodeCore::FUAFControlRigNodeCore()
 	{
 #if WITH_EDITOR
@@ -72,6 +114,10 @@ namespace UE::UAF
 
 		InitializeControlRig(ControlRig);
 
+		// After Initialize, as the rig may only have its VM, which lists the functions it calls, once initialized.
+		// The construction event therefore sees no source, which is harmless as Update writes the first value.
+		RefreshScaledDeltaTimeDataSource(ControlRig);
+
 		return &AnimOp;
 	}
 
@@ -106,6 +152,7 @@ namespace UE::UAF
 
 			AnimOp.Initialize(*Desc.ControlRigReference, AnimOp.GetControlRig(), *Desc.Settings, &PropertyMappings);
 			InitializeControlRig(AnimOp.GetControlRig());
+			RefreshScaledDeltaTimeDataSource(AnimOp.GetControlRig());
 			bReinitializeControlRig = false;
 		}
 #endif
@@ -122,14 +169,21 @@ namespace UE::UAF
 
 			EvaluateInputBindings(Context, Desc);
 
-			const float DeltaTime = Context.GetDeltaTime();
-			ControlRig->SetDeltaTime(DeltaTime);
+			// The rig evaluates after the update has popped the play rates above this node, so the update hands the delta over
+			const float ScaledDeltaTime = Context.GetDeltaTime();
+			FAnimNextModuleInstance* ModuleInstance = ControlRig::Utils::GetModuleInstance(Context);
+			const bool bUseScaledDeltaTime = ControlRigNodeCore::Private::CVarUseScaledDeltaTime.GetValueOnAnyThread() != 0;
+			ControlRig->SetDeltaTime(bUseScaledDeltaTime ? ScaledDeltaTime : ControlRigNodeCore::Private::GetClockDeltaTime(Context, ModuleInstance));
+			if (ScaledDeltaTimeDataSource != nullptr)
+			{
+				ScaledDeltaTimeDataSource->SetScaledDeltaTime(ScaledDeltaTime);
+			}
 
 			AnimOp.GetControlRigVariableMappings().PropagateCustomInputProperties(ControlRig);
 
 			// The transform is used by the task to "transform" the debug drawings inside Control Rig
 #if UE_ENABLE_DEBUG_DRAWING
-			AnimOp.SetComponentTransform(ControlRig::Utils::GetMeshTransform(ControlRig::Utils::GetModuleInstance(Context), GetBindableObject(Context)));
+			AnimOp.SetComponentTransform(ControlRig::Utils::GetMeshTransform(ModuleInstance, GetBindableObject(Context)));
 #endif
 		}
 
@@ -140,6 +194,37 @@ namespace UE::UAF
 	{
 		Collector.AddPropertyReferencesWithStructARO(FInstancedPropertyBag::StaticStruct(), &CachedInputs);
 		Collector.AddPropertyReferencesWithStructARO(FUAFControlRigAnimOp::StaticStruct(), &AnimOp);
+
+		// The rig's data source registry holds its sources weakly
+		Collector.AddReferencedObject(ScaledDeltaTimeDataSource);
+	}
+
+	void FUAFControlRigNodeCore::RefreshScaledDeltaTimeDataSource(TNonNullPtr<UControlRig> ControlRig)
+	{
+		UAnimationDataSourceRegistry* Registry = ControlRig->GetDataSourceRegistry();
+		if (!ControlRigNodeCore::Private::DoesRigReadScaledDeltaTime(ControlRig))
+		{
+			if (ScaledDeltaTimeDataSource != nullptr)
+			{
+				Registry->UnregisterDataSource(UUAFScaledDeltaTimeDataSource::Key);
+				ScaledDeltaTimeDataSource = nullptr;
+			}
+			return;
+		}
+
+		if (ScaledDeltaTimeDataSource == nullptr)
+		{
+			// Rigs can be created on a worker, as in CreateControlRig, and an object made there must not be left flagged Async,
+			// which would keep it, and what it references, from ever being collected
+			FGCScopeGuard GCGuard;
+			ScaledDeltaTimeDataSource = NewObject<UUAFScaledDeltaTimeDataSource>(GetTransientPackage());
+			ScaledDeltaTimeDataSource->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
+		}
+
+		if (!Registry->ContainsSource(UUAFScaledDeltaTimeDataSource::Key))
+		{
+			Registry->RegisterDataSource(UUAFScaledDeltaTimeDataSource::Key, ScaledDeltaTimeDataSource);
+		}
 	}
 
 	UControlRig* FUAFControlRigNodeCore::CreateControlRig(UObject* AnimContext, USkeletalMeshComponent* BindableObject, const FControlRigAssetStrongReference& ControlRigAssetReference)
@@ -189,6 +274,7 @@ namespace UE::UAF
 			ControlRig->MarkAsGarbage();
 
 			AnimOp.Reset();
+			ScaledDeltaTimeDataSource = nullptr;
 		}
 	}
 

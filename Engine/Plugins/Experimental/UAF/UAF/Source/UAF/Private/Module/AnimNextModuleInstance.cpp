@@ -19,6 +19,7 @@
 #include "CrashReporter/CrashReporterHandler.h"
 #include "Factory/SystemFactory.h"
 #include "Factory/UAFSystemFactoryParams.h"
+#include "IClockProvider.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/EnumerateRange.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
@@ -434,6 +435,11 @@ void FAnimNextModuleInstance::SetEnabled(bool bInEnabled)
 
 		TransitionToRunState(bInEnabled ? ERunState::Running : ERunState::Paused);
 	}
+}
+
+void FAnimNextModuleInstance::UpdateClockDeltaTime(float InTickDeltaTime)
+{
+	ClockDeltaTime = ClockProvider != nullptr ? ClockProvider->GetClockDeltaTime(InTickDeltaTime) : InTickDeltaTime;
 }
 
 void FAnimNextModuleInstance::TransitionToInitState(EInitState InNewState)

@@ -47,6 +47,7 @@ namespace UE::UAF
 	struct FUAFInputVariableContext;
 	struct FUAFOutputVariableContext;
 	struct FUAFInputVariableProviderHandle;
+	class IClockProvider;
 }
 
 namespace UE::UAF::Debug
@@ -193,6 +194,13 @@ struct FAnimNextModuleInstance : public FUAFAssetInstance
 	TOptional<ETickingGroup> GetExecutingTickGroup() const
 	{
 		return ExecutingTickGroup;
+	}
+
+	// The delta time of the clock that drives this System, set by the frame's first event before anything in it runs.
+	// It is the tick delta as the host's IClockProvider sees it (for UUAFComponent, scaled by actor time dilation), without anim graph play rates.
+	float GetClockDeltaTime() const
+	{
+		return ClockDeltaTime;
 	}
 
 	UE::UAF::FUAFInternalVariableRegistry& GetInternalVariableRegistry()
@@ -421,6 +429,12 @@ private:
 	// Set by the event tick function for the duration of each event it runs
 	TOptional<ETickingGroup> ExecutingTickGroup;
 
+	// Bound by the host through FSystemReference::BindClockToProvider. The host owns this instance, so outlives it.
+	const UE::UAF::IClockProvider* ClockProvider = nullptr;
+
+	// Written by UpdateClockDeltaTime at the start of the frame's first event, see GetClockDeltaTime
+	float ClockDeltaTime = 0.0f;
+
 	enum class ERunState : uint8
 	{
 		NotInitialized,
@@ -435,6 +449,9 @@ private:
 
 	// Transition to the specified init state, verifying that the current state is valid
 	void TransitionToInitState(EInitState InNewState);
+
+	// Asks the clock provider for the clock delta and stores it for GetClockDeltaTime. Called on the event's thread.
+	void UpdateClockDeltaTime(float InTickDeltaTime);
 
 	// Transition to the specified run state, verifying that the current state is valid
 	void TransitionToRunState(ERunState InNewState);
