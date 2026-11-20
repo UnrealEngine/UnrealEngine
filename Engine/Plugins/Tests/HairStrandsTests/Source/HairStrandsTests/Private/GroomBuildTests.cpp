@@ -3,10 +3,17 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "CQTest.h"
+#include "Engine/StaticMesh.h"
 #include "GroomAsset.h"
+#include "GroomAssetCards.h"
+#include "GroomAssetMeshes.h"
 #include "GroomBuilder.h"
 #include "GroomTestUtils.h"
+#include "HairStrandsInterface.h"
 #include "RenderUtils.h"
+#include "Templates/Function.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UnrealType.h"
 
 namespace UE::Groom::Test
 {
@@ -148,6 +155,82 @@ namespace UE::Groom::Test
 				ASSERT_THAT(IsTrue(BuildCurves(10, 8, [Density](FHairGroupsInterpolation& Settings) { Settings.InterpolationSettings.HairToGuideDensity = Density; }, Strands, Guides)));
 				ASSERT_THAT(AreEqual(int32(Guides.GetNumCurves()), Case.Value, FString::Printf(TEXT("Guide count at density %.2f"), Density)));
 			}
+		}
+
+		/**
+		 * Three LODs of Type, each with its own source (AddSource), built through the editor path, then LOD 2 and LOD 0 removed as
+		 * FGroomRenderingDetails::OnRemoveLODClicked does (sources are not reindexed). PlatformLODs: the built LOD array of Type.
+		 */
+		template<typename FPlatformLOD>
+		void CheckRemoveLODs(UGroomAsset& Groom, EGroomGeometryType Type, TFunctionRef<void(int32)> AddSource, TFunctionRef<const TArray<FPlatformLOD>&()> PlatformLODs)
+		{
+			TArray<FHairLODSettings>& LODs = Groom.GetHairGroupsLOD()[0].LODs;
+			LODs.SetNum(3);
+			for (int32 LODIndex = 0; LODIndex < 3; ++LODIndex)
+			{
+				LODs[LODIndex].GeometryType = Type;
+				AddSource(LODIndex);
+			}
+			FPropertyChangedEvent AddEvent(FindFProperty<FProperty>(FHairGroupsLOD::StaticStruct(), GET_MEMBER_NAME_CHECKED(FHairGroupsLOD, LODs)), EPropertyChangeType::ArrayAdd);
+			Groom.PostEditChangeProperty(AddEvent);
+			ASSERT_THAT(AreEqual(PlatformLODs().Num(), 3));
+			// Unbuilt LODs are always rebuilt: the stale-count path needs built ones
+			ASSERT_THAT(IsTrue(PlatformLODs()[0].HasValidData(), TEXT("LOD 0 built")));
+
+			for (const int32 RemovedLOD : { 2, 0 })
+			{
+				LODs.RemoveAt(RemovedLOD);
+				FPropertyChangedEvent RemoveEvent(AddEvent.Property, EPropertyChangeType::ArrayRemove);
+				Groom.PostEditChangeProperty(RemoveEvent);
+				ASSERT_THAT(AreEqual(PlatformLODs().Num(), LODs.Num(), FString::Printf(TEXT("Platform LOD count after removing LOD %d"), RemovedLOD)));
+			}
+		}
+
+		// UE-396521 (fixed by UE-384404): when every remaining LOD keeps an unchanged source, HasChanged_Meshes ignored the LOD count drop,
+		// leaving the platform LODs at the old count: check in InitMeshesResources. Guards the HasChanged_* count check only.
+		TEST_METHOD(RemoveLODWithMeshes)
+		{
+			if (!IsHairStrandsEnabled(EHairStrandsShaderType::Meshes))
+			{
+				TestRunner->AddWarning(TEXT("Skipped: meshes disabled by r.HairStrands.Meshes"));
+				return;
+			}
+			const TStrongObjectPtr<UStaticMesh> HairMesh(CreateStaticMesh());
+			const TStrongObjectPtr<UGroomAsset> Groom(CreateGroomAsset(MakeHairDescription({ 4, 4, 4, 4 }, MakeDDCSalt())));
+			ASSERT_THAT(IsTrue(HairMesh && Groom));
+			UGroomAsset* G = Groom.Get();
+			CheckRemoveLODs<FHairGroupPlatformData::FMeshes::FLOD>(*G, EGroomGeometryType::Meshes,
+				[G, &HairMesh](int32 LODIndex)
+				{
+					FHairGroupsMeshesSourceDescription& Desc = G->GetHairGroupsMeshes().AddDefaulted_GetRef();
+					Desc.GroupIndex = 0;
+					Desc.LODIndex = LODIndex;
+					Desc.ImportedMesh = HairMesh.Get();
+				},
+				[G]() -> const TArray<FHairGroupPlatformData::FMeshes::FLOD>& { return G->GetHairGroupsPlatformData()[0].Meshes.LODs; });
+		}
+
+		// Cards counterpart: check in InitCardsResources
+		TEST_METHOD(RemoveLODWithCards)
+		{
+			if (!IsHairStrandsEnabled(EHairStrandsShaderType::Cards))
+			{
+				TestRunner->AddWarning(TEXT("Skipped: cards disabled by r.HairStrands.Cards"));
+				return;
+			}
+			const TStrongObjectPtr<UStaticMesh> CardsMesh(CreateStaticMesh());
+			const TStrongObjectPtr<UGroomAsset> Groom(CreateGroomAsset(MakeHairDescription({ 4, 4, 4, 4 }, MakeDDCSalt())));
+			ASSERT_THAT(IsTrue(CardsMesh && Groom));
+			UGroomAsset* G = Groom.Get();
+			CheckRemoveLODs<FHairGroupPlatformData::FCards::FLOD>(*G, EGroomGeometryType::Cards,
+				[G, &CardsMesh](int32 LODIndex)
+				{
+					FHairGroupsCardsSourceDescription& Desc = G->GetHairGroupsCards().AddDefaulted_GetRef();
+					Desc.GroupIndex = 0;
+					Desc.LODIndex = LODIndex;
+					Desc.ImportedMesh = CardsMesh.Get();
+				},
+				[G]() -> const TArray<FHairGroupPlatformData::FCards::FLOD>& { return G->GetHairGroupsPlatformData()[0].Cards.LODs; });
 		}
 	};
 
