@@ -61,7 +61,10 @@ namespace uba
 			return;
 		}
 
-		m_fileMappingBackend.UnmapPlaceholder(m_memory, m_capacity, m_mappedSize, m_additionalMappings.data(), m_additionalMappings.size());
+		{
+			IoTrackScope ioTrack(TC("UnmapViewOfFile"), nullptr, m_trackBackendIo);
+			m_fileMappingBackend.UnmapPlaceholder(m_memory, m_capacity, m_mappedSize, m_additionalMappings.data(), m_additionalMappings.size());
+		}
 		m_additionalMappings.clear();
 		m_mappedSize = 0;
 		m_memory = nullptr;
@@ -149,7 +152,11 @@ namespace uba
 		auto& kernelStats = KernelStats::GetCurrent();
 
 		TimerScope ts(kernelStats.mapViewOfFile3);
-		void* viewA = m_fileMappingBackend.MapPlaceholder(handle, (MemoryMapType)mapType, m_memory, m_mappedSize, m_capacity, offset, size);
+		void* viewA;
+		{
+			IoTrackScope ioTrack(TC("MapViewOfFile"), hint, m_trackBackendIo);
+			viewA = m_fileMappingBackend.MapPlaceholder(handle, (MemoryMapType)mapType, m_memory, m_mappedSize, m_capacity, offset, size);
+		}
 		UBA_ASSERTF(viewA == m_memory + m_mappedSize, TC("MapViewOfFile3 failed extending memory with %llu bytes at offset %llu - %s (%s)"), size, offset, LastErrorToText().data, hint);
 		if (!viewA)
 			return false;

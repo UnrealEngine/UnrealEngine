@@ -4,6 +4,11 @@
 
 // No includes in this file!
 
+// Claims an IoTrack entry for the rest of the block around a posix call that can block on the disk. Only defined by host TUs that link the stall detector; detours and the stub must not claim
+#ifndef UBA_FM_IO_TRACK
+#define UBA_FM_IO_TRACK(op, name, enabled)
+#endif
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #if 0
@@ -1041,15 +1046,21 @@ FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize,
 	// Anonymous fd: memfd or unlinked file (Linux), shm_open + immediate shm_unlink (mac). No name
 	// outlives this scope — recipients fetch the fd from our fd socket via the tagged handle.
 	int shmFd = -1;
+	[[maybe_unused]] bool isDiskBacked = false;
 #if PLATFORM_LINUX
 	if (const char* dir = FmBackingDir())
 	{
+		isDiskBacked = true;
 		static Atomic<u32> s_seq;
 		for (int retry = 0; shmFd == -1 && retry != 4; ++retry)
 		{
 			char path[1088];
 			snprintf(path, sizeof(path), "%s/uba_%u_%u", dir, u32(getpid()), u32(++s_seq));
-			int fd = open(path, O_CREAT | O_RDWR | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+			int fd;
+			{
+				UBA_FM_IO_TRACK(TC("CreateFileMapping"), hint, true);
+				fd = open(path, O_CREAT | O_RDWR | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+			}
 			if (fd == -1)
 			{
 				if (errno == EEXIST) // leftover from a crashed process with a recycled pid
@@ -1058,7 +1069,10 @@ FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize,
 				UBA_ASSERTF(false, "Failed to create backing file %s for %s (%s)", path, hint, strerror(errno));
 				return {};
 			}
-			unlink(path);
+			{
+				UBA_FM_IO_TRACK(TC("CreateFileMapping"), hint, true);
+				unlink(path);
+			}
 			shmFd = fd;
 		}
 	}
@@ -1099,11 +1113,20 @@ FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize,
 		SetLastError(EEXIST);
 		return {};
 	}
-	if (maxSize != 0 && ftruncate(shmFd, (s64)maxSize) == -1)
+	if (maxSize != 0)
 	{
-		SetLastError(errno);
-		FmClose(shmFd);
-		return {};
+		int res;
+		{
+			UBA_FM_IO_TRACK(TC("CreateFileMapping"), hint, isDiskBacked);
+			res = ftruncate(shmFd, (s64)maxSize);
+		}
+		if (res == -1)
+		{
+			SetLastError(errno);
+			UBA_FM_IO_TRACK(TC("CloseFileMapping"), hint, isDiskBacked);
+			FmClose(shmFd);
+			return {};
+		}
 	}
 	SetLastError(0);
 	FileMappingHandle h;
@@ -1140,7 +1163,12 @@ FileMappingHandle FileMapping_CreateFromFile(Logger& logger, FileHandle file, u3
 	if (maxSize && (protect & (~PAGE_READONLY)) != 0)
 	{
 #if PLATFORM_MAC // For some reason lseek+write does not work on apple silicon platform
-		if (ftruncate(fd, maxSize) == -1)
+		int res;
+		{
+			UBA_FM_IO_TRACK(TC("CreateFileMapping"), hint, true);
+			res = ftruncate(fd, maxSize);
+		}
+		if (res == -1)
 		{
 			int error = errno;
 			logger.Error("ftruncate to %llu on fd %i failed for %s: %s\n", maxSize, fd, hint, strerror(error));
@@ -1151,7 +1179,12 @@ FileMappingHandle FileMapping_CreateFromFile(Logger& logger, FileHandle file, u3
 		// Allocate the full range up front instead of growing the file sparse. Writes through the mapping
 		// allocate blocks at page-fault time, and on a full filesystem that fault is a SIGBUS with no error
 		// path; fallocate surfaces ENOSPC here instead. Callers write the whole range anyway
-		if (int error = Fd_Reserve(fd, 0, maxSize, true))
+		int error;
+		{
+			UBA_FM_IO_TRACK(TC("CreateFileMapping"), hint, true);
+			error = Fd_Reserve(fd, 0, maxSize, true);
+		}
+		if (error)
 		{
 			logger.Error("fallocate to %llu on fd %i failed for %s: %s\n", maxSize, fd, hint, strerror(error));
 			SetLastError(error);
@@ -1189,7 +1222,11 @@ u8* FileMapping_Map(Logger& logger, FileMappingHandle fileMappingObject, u32 des
 		prot |= PROT_WRITE;
 	UBA_ASSERT(fileMappingObject.IsValid());
 	int shmFd = fileMappingObject.shmFd;
-	void* rptr = mmap(NULL, bytesToMap, prot, MAP_SHARED, shmFd, s64(offset));
+	void* rptr;
+	{
+		UBA_FM_IO_TRACK(TC("MapViewOfFile"), nullptr, fileMappingObject.internal == ~0ull || FileMapping_IsDiskBacked());
+		rptr = mmap(NULL, bytesToMap, prot, MAP_SHARED, shmFd, s64(offset));
+	}
 	if (rptr == MAP_FAILED)
 	{
 		SetLastError(errno);
@@ -1242,7 +1279,12 @@ bool FileMapping_Commit2(Logger& logger, FileMappingHandle fileMappingObject, u6
 	#if PLATFORM_LINUX && !UBA_STUB_BUILD
 	if (!FmBackingDir())
 		return true;
-	if (int error = Fd_Reserve(fileMappingObject.shmFd, offset, size, false)) // filesystems without fallocate keep the old sparse behavior
+	int error;
+	{
+		UBA_FM_IO_TRACK(TC("MapViewCommit"), nullptr, true);
+		error = Fd_Reserve(fileMappingObject.shmFd, offset, size, false); // filesystems without fallocate keep the old sparse behavior
+	}
+	if (error)
 	{
 		SetLastError(error);
 		return false;
@@ -1284,7 +1326,12 @@ bool FileMapping_Unmap(Logger& logger, const void* address, u64 bytesToUnmap, co
 	return ::UnmapViewOfFile(address);
 #else
 	UBA_ASSERTF(bytesToUnmap, TC("bytesToUnmap is zero unmapping %p (%s)"), address, hint);
-	if (munmap((void*)address, bytesToUnmap) == 0)
+	int res;
+	{
+		UBA_FM_IO_TRACK(TC("UnmapViewOfFile"), hint, true);
+		res = munmap((void*)address, bytesToUnmap);
+	}
+	if (res == 0)
 		return true;
 	UBA_ASSERT(false);
 	return false;
@@ -1318,7 +1365,12 @@ bool FileMapping_Close(Logger& logger, FileMappingHandle h, const fmchar* hint)
 	if (h.shmFd != -1 && h.internal != ~0ull)
 	{
 		FmUnregisterMappingFd(u32(h.internal), h.shmFd);
-		if (FmClose(h.shmFd) != 0)
+		int res;
+		{
+			UBA_FM_IO_TRACK(TC("CloseFileMapping"), hint, FileMapping_IsDiskBacked()); // The last close frees the disk blocks of a disk-backed mapping
+			res = FmClose(h.shmFd);
+		}
+		if (res != 0)
 			UBA_ASSERTF(false, "Failed to close file mapping fd %d (%s)", h.shmFd, hint);
 	}
 	return true;
@@ -1408,7 +1460,11 @@ void* FileMapping_MapPlaceholder(FileMappingHandle handle, MemoryMapType mapType
 			protect |= PROT_WRITE;
 	}
 #endif
-	void* viewA = FmMmap((u8*)targetAddress+targetOffset, size, protect, mapFlags, handle.shmFd, handleOffset);
+	void* viewA;
+	{
+		UBA_FM_IO_TRACK(TC("MapViewOfFile"), nullptr, FileMapping_IsDiskBacked());
+		viewA = FmMmap((u8*)targetAddress+targetOffset, size, protect, mapFlags, handle.shmFd, handleOffset);
+	}
 	if (viewA == (void*)-1L)
 		viewA = nullptr;
 #endif
@@ -1447,7 +1503,11 @@ bool FileMapping_UnmapPlaceholder(void* memory, u64 capacity, u64 mappedSize, u6
 	if (!VirtualFree(memory, 0, MEM_RELEASE))
 		UBA_ASSERTF(false, TC("VirtualFree failed (%u)"), GetLastError());
 #else
-	int res = FmMunmap(memory, capacity);
+	int res;
+	{
+		UBA_FM_IO_TRACK(TC("UnmapViewOfFile"), nullptr, FileMapping_IsDiskBacked());
+		res = FmMunmap(memory, capacity);
+	}
 	UBA_ASSERT(res == 0); (void)res;
 #endif
 	return true;

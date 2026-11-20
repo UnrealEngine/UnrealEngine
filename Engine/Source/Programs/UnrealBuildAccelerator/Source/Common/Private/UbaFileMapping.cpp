@@ -8,6 +8,7 @@
 #include "UbaLogger.h"
 #include "UbaPlatform.h"
 #include "UbaProcessStats.h"
+#include "UbaTimer.h"
 
 #if !PLATFORM_WINDOWS
 #include <dirent.h>
@@ -39,10 +40,12 @@ namespace uba
 #if PLATFORM_WINDOWS
 #include "UbaFileMappingWin.inl"
 #else
+#define UBA_FM_IO_TRACK(op, name, enabled) IoTrackScope ioTrack(op, name, enabled)
 namespace uba
 {
 #include "UbaFileMapping.inl"
 }
+#undef UBA_FM_IO_TRACK
 #endif
 
 namespace uba

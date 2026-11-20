@@ -59,6 +59,7 @@ namespace uba
 		u8* m_memory = nullptr;
 		u64 m_mappedSize = 0;
 		u64 m_capacity = 0;
+		bool m_trackBackendIo = false; // Set by SharedMemoryAllocator for a disk-backed wine backend
 
 		Vector<u64> m_additionalMappings;
 

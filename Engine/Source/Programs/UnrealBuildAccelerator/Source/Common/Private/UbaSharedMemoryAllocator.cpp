@@ -5,6 +5,7 @@
 #include "UbaFile.h"
 #include "UbaFileMapping.h"
 #include "UbaHash.h"
+#include "UbaTimer.h"
 #include "UbaTrace.h"
 
 #if PLATFORM_WINDOWS
@@ -181,17 +182,25 @@ namespace uba
 		else
 		#endif
 		{
+			#if PLATFORM_WINDOWS
+			m_trackBackendIo = m_fileMappingBackend.linuxBackend && m_fileMappingBackend.IsDiskBacked();
+			#endif
+			IoTrackScope ioTrack(TC("CreateFileMapping"), TC("SharedMemoryAllocator"), m_trackBackendIo);
 			m_fileMapping = m_fileMappingBackend.Create(m_logger, PAGE_READWRITE|SEC_RESERVE, m_capacity, nullptr, TC("SharedMemoryAllocator"));
 		}
 		if (!m_fileMapping.IsValid())
 			return m_logger.Error(TC("Failed to create file mapping for SharedMemoryAllocator"));
 		m_isFileBacked = m_tempFile != InvalidFileHandle || m_fileMappingBackend.IsDiskBacked(); // A wine backend reports the backing of its own linux FileMapping_Create
 
-		m_memory = m_fileMappingBackend.Map(m_logger, m_fileMapping, FILE_MAP_READ|FILE_MAP_WRITE, 0, m_capacity, false);
+		{
+			IoTrackScope ioTrack(TC("MapViewOfFile"), TC("SharedMemoryAllocator"), m_trackBackendIo);
+			m_memory = m_fileMappingBackend.Map(m_logger, m_fileMapping, FILE_MAP_READ|FILE_MAP_WRITE, 0, m_capacity, false);
+		}
 		UBA_ASSERTF(m_memory, TC("MapViewOfFile failed trying to map %llu bytes (%s)"), m_capacity, LastErrorToText().data);
 
 		if (!m_memory)
 		{
+			IoTrackScope ioTrack(TC("CloseFileMapping"), TC("SharedMemoryAllocator"), m_trackBackendIo);
 			m_fileMappingBackend.Close(m_logger, m_fileMapping, TC("SharedMemoryAllocator"));
 			return false;
 		}
@@ -203,17 +212,24 @@ namespace uba
 	void SharedMemoryAllocator::Deinit(bool keepFileMapping)
 	{
 		if (m_memory)
+		{
+			IoTrackScope ioTrack(TC("UnmapViewOfFile"), TC("SharedMemoryAllocator"), m_trackBackendIo);
 			m_fileMappingBackend.Unmap(m_logger, m_memory, m_capacity, TC("SharedMemoryAllocator"), false);
+		}
 		m_memory = nullptr;
 
 		if (m_fileMapping.IsValid() && !keepFileMapping)
+		{
+			IoTrackScope ioTrack(TC("CloseFileMapping"), TC("SharedMemoryAllocator"), m_trackBackendIo);
 			m_fileMappingBackend.Close(m_logger, m_fileMapping, TC("SharedMemoryAllocator"));
+		}
 		m_fileMapping = {};
 
 		if (m_tempFile != InvalidFileHandle && !keepFileMapping)
 			CloseFile(TC(""), m_tempFile);
 		m_tempFile = InvalidFileHandle;
 		m_isFileBacked = false;
+		m_trackBackendIo = false;
 	}
 
 	void SharedMemoryAllocator::Reserve(u64 size)
@@ -366,6 +382,7 @@ namespace uba
 		u64 lastSliceSize = sliceCount ? slices.back().size : 0;
 		ExtendHandle(h, size, hint, zeroMemory);
 
+		view.m_trackBackendIo = m_trackBackendIo;
 		if (sliceCount && slices[sliceCount - 1].size != lastSliceSize)
 		{
 			const Slice& slice = slices[sliceCount - 1];
@@ -443,7 +460,10 @@ namespace uba
 		UBA_ASSERT(h.slices.size() == 1);
 		auto& slice = h.slices.back();
 		if (m_tempFile == InvalidFileHandle)
+		{
+			IoTrackScope ioTrack(TC("MapViewCommit"), TC("SharedMemoryAllocator"), m_trackBackendIo);
 			m_fileMappingBackend.Commit2(m_logger, m_fileMapping, slice.offset + offset, m_memory + slice.offset + offset, size, false);
+		}
 
 		SCOPED_FUTEX(m_lock, lock);
 		m_committed += size;
@@ -705,6 +725,7 @@ namespace uba
 		}
 
 		bool initialized = false;
+		view.m_trackBackendIo = m_trackBackendIo;
 
 		for (auto& slice : h.slices)
 		{
@@ -775,7 +796,11 @@ namespace uba
 			kernelStats.mapViewOfFile3.bytes += slice.size;
 			TimerScope ts2(kernelStats.mapViewOfFile3);
 
-			void* viewA = m_fileMappingBackend.MapPlaceholder(m_fileMapping, (MemoryMapType)mapType, memory, pos, committed, slice.offset, slice.size);
+			void* viewA;
+			{
+				IoTrackScope ioTrack(TC("MapViewOfFile"), hint, m_trackBackendIo);
+				viewA = m_fileMappingBackend.MapPlaceholder(m_fileMapping, (MemoryMapType)mapType, memory, pos, committed, slice.offset, slice.size);
+			}
 			UBA_ASSERTF(viewA == memory+pos, TC("MapViewOfFile3 failed in MapView 0x%p %llu for % s (%s)"), memory, pos, h.GetHint(), LastErrorToText().data); (void)viewA;
 			pos += slice.size;
 		}
@@ -808,7 +833,10 @@ namespace uba
 				subMappings.push_back(committed);
 			committed += slice.size;
 		}
-		m_fileMappingBackend.UnmapPlaceholder(memory, committed, committed, subMappings.data(), subMappings.size());
+		{
+			IoTrackScope ioTrack(TC("UnmapViewOfFile"), h.GetHint(), m_trackBackendIo);
+			m_fileMappingBackend.UnmapPlaceholder(memory, committed, committed, subMappings.data(), subMappings.size());
+		}
 
 		ReleaseHandle(handle);
 	}
@@ -1018,7 +1046,11 @@ namespace uba
 			UBA_SHIPPING_ASSERTF(m_reserved + toCommit <= m_capacity, TC("Not enough space in capacity for commit (Capacity: %llu, Reserved: %llu Requested: %llu, %s)"), m_capacity, m_reserved, toCommit, hint);
 			if (m_tempFile == InvalidFileHandle)
 			{
-				bool res = m_fileMappingBackend.Commit2(m_logger, m_fileMapping, m_reserved, m_memory + m_reserved, toCommit, false);
+				bool res;
+				{
+					IoTrackScope ioTrack(TC("MapViewCommit"), hint, m_trackBackendIo);
+					res = m_fileMappingBackend.Commit2(m_logger, m_fileMapping, m_reserved, m_memory + m_reserved, toCommit, false);
+				}
 				UBA_SHIPPING_ASSERTF(res, TC("VirtualAlloc failed commit %llu bytes at address 0x%llx + %llu %s (%s)"), toCommit, u64(m_memory), m_reserved, hint, LastErrorToText().data);
 			}
 			u64 offset = m_reserved;

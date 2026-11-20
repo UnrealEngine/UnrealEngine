@@ -268,7 +268,12 @@ namespace uba
 #elif PLATFORM_LINUX
 		if (isMemoryMap && fileSize != 0) // We want to make sure we allocate memory on the file system to catch out-of-diskspace
 		{
-			if (int error = Fd_Reserve(AsFileDescriptor(m_fileHandle), 0, fileSize, false))
+			int error;
+			{
+				IoTrackScope ioTrack(TC("SetEndOfFile"), realFileName);
+				error = Fd_Reserve(AsFileDescriptor(m_fileHandle), 0, fileSize, false);
+			}
+			if (error)
 				return m_logger.Error(TC("fallocate failed on %i %s (%s)"), AsFileDescriptor(m_fileHandle), realFileName, strerror(error));
 		}
 #endif

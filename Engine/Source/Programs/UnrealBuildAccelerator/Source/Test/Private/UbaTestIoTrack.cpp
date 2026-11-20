@@ -1,12 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaTest.h"
+#include "UbaFileMapping.h"
 #include "UbaLogger.h"
+#include "UbaLogWriter.h"
 #include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
 #include "UbaThread.h"
 #include "UbaTimer.h"
 #include "UbaVector.h"
+
+#if !PLATFORM_WINDOWS
+#include <errno.h>
+#include <fcntl.h>
+#include <string.h>
+#include <unistd.h>
+#endif
 
 UBA_DEFINE_TEST_GROUP(IoTrack, 15)
 
@@ -374,4 +383,130 @@ namespace uba
 		CHECK_TRUEF(describedCount.load(), TC("Watcher never described the entry in %llu iterations"), iterationCount);
 		return true;
 	}
+
+	#if !PLATFORM_WINDOWS
+	// Claimed calls are short, so a sampler spinning on the table only sees one in flight by chance. Callers repeat their call until HasSeen
+	class IoTrackSampler
+	{
+	public:
+		IoTrackSampler(const tchar* expectedDesc) : m_expectedDesc(expectedDesc), m_thread([this]() { return Run(); }) { m_started.IsSet(); }
+		~IoTrackSampler() { Stop(); }
+
+		bool HasSeen() { return m_seen.load(); }
+
+		void Stop()
+		{
+			m_done.store(true);
+			m_thread.Wait();
+		}
+
+	private:
+		u32 Run()
+		{
+			StringBuffer<512> desc;
+			m_started.Set();
+			while (!m_done.load() && !m_seen.load())
+			{
+				if (IoTrackGetOldest(desc, GetTime(), 0) && desc.Equals(m_expectedDesc, false))
+				{
+					m_seen.store(true);
+				}
+			}
+			return 0;
+		}
+
+		const tchar* m_expectedDesc;
+		Atomic<bool> m_done = false;
+		Atomic<bool> m_seen = false;
+		Event m_started{EventResetType_Manual};
+		Thread m_thread;
+	};
+
+	// The disk-backed part needs UBA_FILE_MAPPING_DIR set on linux and is skipped otherwise
+	UBA_TEST(IoTrack, PosixFileMapping)
+	{
+		constexpr u64 GrowSize = 64ull * 1024 * 1024;
+		constexpr u32 MaxGrowRounds = 1000;
+		StringBuffer<> growFile;
+		growFile.Append(testRootDir).Append(TC("IoTrackGrow.tmp"));
+		int growFd = open(growFile.data, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+		CHECK_TRUEF(growFd != -1, TC("Failed to create %s (%s)"), growFile.data, strerror(errno));
+		bool grown = true;
+		bool seenGrow = false;
+		u32 growRound = 0;
+		{
+			IoTrackSampler growSampler(TC("CreateFileMapping(IoTrackGrow)"));
+			for (; growRound != MaxGrowRounds && grown && !growSampler.HasSeen(); ++growRound)
+			{
+				grown = FileMapping_CreateFromFile(logger, FileHandle(u64(u32(growFd))), PAGE_READWRITE, GrowSize, TC("IoTrackGrow")).IsValid() && ftruncate(growFd, 0) == 0;
+			}
+			growSampler.Stop();
+			seenGrow = growSampler.HasSeen();
+		}
+		close(growFd);
+		unlink(growFile.data);
+		CHECK_TRUEF(grown, TC("Growing %s through CreateFromFile failed in round %u"), growFile.data, growRound);
+		CHECK_TRUEF(seenGrow, TC("No CreateFileMapping claim was seen in %u rounds"), growRound);
+
+		#if PLATFORM_LINUX
+		if (!FileMapping_IsDiskBacked())
+		{
+			return true;
+		}
+
+		LoggerWithWriter nullLogger(g_nullLogWriter);
+		CHECK_TRUE(!FileMapping_Commit2(nullLogger, FileMappingHandle(), 0, nullptr, 64 * 1024, false));
+		CHECK_TRUEF(GetLastError() == EBADF, TC("Commit2 on an invalid fd failed with %u, expected EBADF"), GetLastError());
+
+		constexpr u64 MappingSize = 512ull * 1024 * 1024;
+		constexpr u64 CommitSize = 32ull * 1024 * 1024;
+		constexpr u32 MaxRounds = 20;
+
+		bool success = true;
+		bool noFallocate = false;
+		bool seenCommit = false;
+		u32 error = 0;
+		u32 round = 0;
+		{
+			IoTrackSampler commitSampler(TC("MapViewCommit"));
+			for (; round != MaxRounds && success && !noFallocate && !commitSampler.HasSeen(); ++round)
+			{
+				FileMappingHandle mapping = FileMapping_Create(logger, PAGE_READWRITE | SEC_RESERVE, MappingSize, nullptr, TC("IoTrackPosixFileMapping"));
+				u8* memory = mapping.IsValid() ? FileMapping_Map(logger, mapping, FILE_MAP_READ | FILE_MAP_WRITE, 0, MappingSize) : nullptr;
+				success = memory != nullptr;
+				if (success && round == 0)
+				{
+					// Without fallocate Commit2 returns after one failing syscall, too short for the sampler to see
+					int res;
+					while ((res = fallocate(mapping.shmFd, 0, 0, 4096)) == -1 && errno == EINTR)
+					{
+					}
+					noFallocate = res == -1 && (errno == EOPNOTSUPP || errno == ENOSYS);
+				}
+				for (u64 offset = 0; offset != MappingSize && success && !noFallocate && !commitSampler.HasSeen(); offset += CommitSize)
+				{
+					success = FileMapping_Commit2(logger, mapping, offset, memory + offset, CommitSize, false);
+				}
+				if (!success)
+				{
+					error = GetLastError();
+				}
+				if (memory)
+				{
+					FileMapping_Unmap(logger, memory, MappingSize, TC("IoTrackPosixFileMapping"));
+				}
+				FileMapping_Close(logger, mapping, TC("IoTrackPosixFileMapping"));
+			}
+			commitSampler.Stop();
+			seenCommit = commitSampler.HasSeen();
+		}
+
+		CHECK_TRUEF(success, TC("Disk-backed mapping failed in round %u (%u)"), round, error);
+		CHECK_TRUEF(noFallocate || seenCommit, TC("No MapViewCommit claim was seen in %u rounds"), round);
+		StringBuffer<512> desc;
+		CHECK_TRUE(IoTrackWaitForNoClaim(desc, GetTime()));
+		#endif
+		return true;
+	}
+	#endif
 }

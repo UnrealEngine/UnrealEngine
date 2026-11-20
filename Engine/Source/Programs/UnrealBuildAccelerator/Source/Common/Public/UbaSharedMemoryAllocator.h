@@ -121,6 +121,7 @@ namespace uba
 		u64 m_commitStepSize;
 		FileHandle m_tempFile = InvalidFileHandle;
 		bool m_isFileBacked = false;
+		bool m_trackBackendIo = false; // Disk-backed wine backend. The wine dll does not claim IoTrack entries, so its disk calls are claimed here
 		FileMappingHandle m_fileMapping;
 		u64 m_capacity = 0; // Capacity is total reserved address space from system
 		u64 m_reserved = 0; // Reserved is the amount of address space used
