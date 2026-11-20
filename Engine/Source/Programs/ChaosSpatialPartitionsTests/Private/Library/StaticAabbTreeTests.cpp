@@ -9,6 +9,7 @@
 #include "SharedRaycastTests.h"
 #include "SharedSweepTests.h"
 #include "SharedSelfQueryTests.h"
+#include "SharedHandleTests.h"
 #include "StaticAabbTreeHelpers.h"
 
 #include "ChaosSpatialPartitions/Library/StaticAabbTree.h"
@@ -595,6 +596,35 @@ namespace Chaos::SpatialPartition
 			FOverlapQueryRuntimeData QueryData(TargetObject.Aabb);
 			SpatialPartition.Overlap(QueryData, Visitor);
 			CHECK(Visitor.Results == TArray<FUserDataType> {TargetObject.UserData});
+		}
+	}
+
+	TEST_CASE("StaticAabbTree - Stale and invalid handles", "[Chaos][StaticAabbTree][spatial-partition]")
+	{
+		FTestStaticAabbTree SpatialPartition;
+		SECTION("Stale handle: Update")
+		{
+			TestStaleHandleUpdate(SpatialPartition);
+		}
+		SECTION("Stale handle: UpdateIfWithinLeaf")
+		{
+			TArray<FObjectData> Objects;
+			BuildObjectList(Objects, 3);
+			BuildFromObjects(SpatialPartition, Objects);
+			FObjectData StaleObject = Objects[0];
+			RemoveObject(SpatialPartition, Objects[0]);
+
+			CheckBadHandleEnsure([&SpatialPartition, &StaleObject]() { CHECK_FALSE(SpatialPartition.UpdateIfWithinLeaf(99, StaleObject.Aabb, StaleObject.Handle)); });
+
+			CHECK_FALSE(StaleObject.Handle.IsValid());
+		}
+		SECTION("Stale handle: Remove")
+		{
+			TestStaleHandleRemove(SpatialPartition);
+		}
+		SECTION("Invalid handle")
+		{
+			TestInvalidHandle(SpatialPartition);
 		}
 	}
 } // namespace Chaos::SpatialPartition

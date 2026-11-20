@@ -58,8 +58,9 @@ namespace Chaos::SpatialPartition
 	bool FStaticAabbTree::UpdateIfWithinLeaf(const FUserDataType& UserData, const FAABB3& Aabb, FSpatialHandle& InOutHandle)
 	{
 		const int32 EntryIndex = (int32)InOutHandle.GetValue();
-		if (!ensure(EntryIndex != INDEX_NONE))
+		if (!ValidateHandleIndex(EntryIndex))
 		{
+			InOutHandle.SetValue(INDEX_NONE);
 			return false;
 		}
 
@@ -81,17 +82,20 @@ namespace Chaos::SpatialPartition
 	void FStaticAabbTree::UpdateDeferred(const FUserDataType& UserData, const FAABB3& Aabb, FSpatialHandle& InOutHandle)
 	{
 		const int32 EntryIndex = (int32)InOutHandle.GetValue();
-		if (ensure(EntryIndex != INDEX_NONE))
+		if (!ValidateHandleIndex(EntryIndex))
 		{
-			UpdateEntry(EntryIndex, UserData, Aabb);
+			InOutHandle.SetValue(INDEX_NONE);
+			return;
 		}
+
+		UpdateEntry(EntryIndex, UserData, Aabb);
 	}
 
 	void FStaticAabbTree::RemoveMinimal(FSpatialHandle& InOutHandle)
 	{
 		const int32 EntryIndex = (int32)InOutHandle.GetValue();
 		InOutHandle.SetValue(INDEX_NONE);
-		if (!ensure(EntryIndex != INDEX_NONE))
+		if (!ValidateHandleIndex(EntryIndex))
 		{
 			return;
 		}
@@ -222,6 +226,13 @@ namespace Chaos::SpatialPartition
 		Entries[EntryIndex].Aabb = FAABB3::EmptyAABB();
 		EntriesFreeListHead = EntryIndex;
 		UsedEntries[EntryIndex] = false;
+	}
+
+	bool FStaticAabbTree::ValidateHandleIndex(const int32 EntryIndex) const
+	{
+		const bool bIsValidIndex = UsedEntries.IsValidIndex(EntryIndex);
+		const bool bIsUsed = bIsValidIndex && UsedEntries[EntryIndex];
+		return ensureMsgf(bIsUsed, TEXT("FStaticAabbTree: bad handle. Index(%d), ValidIndex(%d), InUse(%d), NumEntries(%d)"), EntryIndex, bIsValidIndex, bIsUsed, Entries.Num());
 	}
 
 	int32 FStaticAabbTree::AllocateNode()

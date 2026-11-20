@@ -110,6 +110,8 @@ namespace Chaos::SpatialPartition
 		int32 AllocateEntry();
 		void UpdateEntry(const int32 EntryIndex, const FUserDataType& UserData, const FAABB3& Aabb);
 		void FreeEntry(const int32 EntryIndex);
+		// Returns true if the handle index refers to a used entry. Otherwise reports it with an ensure.
+		bool ValidateHandleIndex(const int32 EntryIndex) const;
 		int32 AllocateNode();
 		void FreeNode(const int32 NodeIndex);
 		int32 AllocateLeaf();
