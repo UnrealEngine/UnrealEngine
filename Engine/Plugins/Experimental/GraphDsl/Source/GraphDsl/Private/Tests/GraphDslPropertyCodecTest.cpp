@@ -5,6 +5,7 @@
 #include "UObject/Package.h"
 
 #include "GraphDsl/DslForm.h"
+#include "GraphDsl/DslFormArgs.h"
 #include "GraphDsl/DslValueForms.h"
 #include "GraphDsl/GraphDslPropertyCodec.h"
 #include "Tests/GraphDslCodecTestObject.h"
@@ -682,6 +683,147 @@ void FGraphDslPropertyCodecSpec::Define()
 				Payload->ContainerPtrToValuePtr<void>(Owner), &Other, &Hooks));
 			TestFalse(TEXT("the default rule sees the difference"), Props::IsPropertyAtDefault(Payload,
 				Payload->ContainerPtrToValuePtr<void>(Owner), &Other));
+		});
+	});
+
+	// An object path is held in names, and building a name longer than NAME_SIZE is fatal.
+	Describe(TEXT("PathsTooLongForAName"), [this]()
+	{
+		const FString TooLong = FString::ChrN(1100, TEXT('L'));
+
+		auto WriteReference = [](const TCHAR* PropertyName, const FString& Path, FString& OutError)
+		{
+			UGraphDslCodecTestReferences* Owner = NewObject<UGraphDslCodecTestReferences>(GetTransientPackage());
+			FProperty* Property = UGraphDslCodecTestReferences::StaticClass()->FindPropertyByName(PropertyName);
+			return Props::WriteProperty(Owner, Property, FDslForm::MakeString(Path), OutError);
+		};
+
+		It(TEXT("refuses an object path too long for a name"), [this, TooLong, WriteReference]()
+		{
+			FString Error;
+			TestFalse(TEXT("refused"), WriteReference(TEXT("ObjectRef"), TEXT("/Game/") + TooLong + TEXT(".") + TooLong, Error));
+			TestTrue(FString::Printf(TEXT("names the limit (got: %s)"), *Error.Left(300)), Error.Contains(TEXT("at most 1023")));
+		});
+
+		It(TEXT("refuses a class path too long for a name"), [this, TooLong, WriteReference]()
+		{
+			FString Error;
+			TestFalse(TEXT("refused"), WriteReference(TEXT("ClassRef"), TEXT("/Script/Engine.") + TooLong, Error));
+			TestTrue(FString::Printf(TEXT("names the limit (got: %s)"), *Error.Left(300)), Error.Contains(TEXT("at most 1023")));
+		});
+
+		It(TEXT("refuses a soft object path too long for a name"), [this, TooLong, WriteReference]()
+		{
+			FString Error;
+			TestFalse(TEXT("refused"), WriteReference(TEXT("SoftObjectRef"), TEXT("/Game/") + TooLong + TEXT(".") + TooLong, Error));
+			TestTrue(FString::Printf(TEXT("names the limit (got: %s)"), *Error.Left(300)), Error.Contains(TEXT("at most 1023")));
+		});
+
+		It(TEXT("refuses a soft class path too long for a name"), [this, TooLong, WriteReference]()
+		{
+			FString Error;
+			TestFalse(TEXT("refused"), WriteReference(TEXT("SoftClassRef"), TEXT("/Script/Engine.") + TooLong, Error));
+			TestTrue(FString::Printf(TEXT("names the limit (got: %s)"), *Error.Left(300)), Error.Contains(TEXT("at most 1023")));
+		});
+
+		It(TEXT("refuses an instanced struct type path too long for a name"), [this, TooLong]()
+		{
+			const FDslForm Value = FDslForm::MakeList({ FDslForm::MakeSymbol(TEXT("struct:/Script/GraphDsl.") + TooLong) });
+			FString Error;
+			TestFalse(TEXT("refused"), Write(TEXT("Instanced"), Value, &Error));
+			TestTrue(FString::Printf(TEXT("names the limit (got: %s)"), *Error.Left(300)), Error.Contains(TEXT("at most 1023")));
+		});
+
+		It(TEXT("refuses an instanced object class path too long for a name"), [this, TooLong]()
+		{
+			UGraphDslCodecTestSelectorOwner* Owner = NewObject<UGraphDslCodecTestSelectorOwner>(GetTransientPackage());
+			FProperty* Payload = UGraphDslCodecTestSelectorOwner::StaticClass()->FindPropertyByName(TEXT("Payload"));
+			const FDslForm Value = FDslForm::MakeList({ FDslForm::MakeSymbol(TEXT("class:/Script/GraphDsl.") + TooLong) });
+			FString Error;
+			TestFalse(TEXT("refused"), Props::WriteProperty(Owner, Payload, Value, Error));
+			TestTrue(FString::Printf(TEXT("names the limit (got: %s)"), *Error.Left(300)), Error.Contains(TEXT("at most 1023")));
+		});
+	});
+
+	// A soft path keeps its package and asset in separate names and its subobject part in a string,
+	// so only each of those names is limited, not the whole path.
+	Describe(TEXT("SoftPathsLongerThanAName"), [this]()
+	{
+		const FString Long = FString::ChrN(600, TEXT('L'));
+		const FString TooLong = FString::ChrN(1100, TEXT('L'));
+
+		// Writes Path into a fresh owner and reads the property back; OutRead is the text read back.
+		auto WriteAndRead = [](const TCHAR* PropertyName, const FString& Path, FString& OutRead, FString& OutError)
+		{
+			UGraphDslCodecTestReferences* Owner = NewObject<UGraphDslCodecTestReferences>(GetTransientPackage());
+			FProperty* Property = UGraphDslCodecTestReferences::StaticClass()->FindPropertyByName(PropertyName);
+			if (!Props::WriteProperty(Owner, Property, FDslForm::MakeString(Path), OutError))
+			{
+				return false;
+			}
+			FDslForm Form;
+			return Props::ReadProperty(Owner, Property, nullptr, Form, OutError) == Props::EReadResult::Value
+				&& Forms::TryValueText(Form, OutRead);
+		};
+
+		It(TEXT("keeps a soft object path longer than a name whose package and asset names fit"), [this, Long, WriteAndRead]()
+		{
+			const FString Path = TEXT("/Game/") + Long + TEXT(".") + Long;
+			FString ReadBack;
+			FString Error;
+			const bool bKept = WriteAndRead(TEXT("SoftObjectRef"), Path, ReadBack, Error);
+			TestTrue(FString::Printf(TEXT("accepted and read (error: %s)"), *Error.Left(300)), bKept);
+			TestTrue(TEXT("path is longer than a name"), Path.Len() >= NAME_SIZE);
+			TestEqual(TEXT("reads back as written"), ReadBack, Path);
+		});
+
+		It(TEXT("keeps a soft object path with a subobject part longer than a name"), [this, TooLong, WriteAndRead]()
+		{
+			const FString Path = TEXT("/Game/Package.Asset:") + TooLong;
+			FString ReadBack;
+			FString Error;
+			const bool bKept = WriteAndRead(TEXT("SoftObjectRef"), Path, ReadBack, Error);
+			TestTrue(FString::Printf(TEXT("accepted and read (error: %s)"), *Error.Left(300)), bKept);
+			TestEqual(TEXT("reads back as written"), ReadBack, Path);
+		});
+
+		It(TEXT("keeps a soft class path longer than a name whose package and asset names fit"), [this, Long, WriteAndRead]()
+		{
+			const FString Path = TEXT("/Game/") + Long + TEXT(".") + Long + TEXT("_C");
+			FString ReadBack;
+			FString Error;
+			const bool bKept = WriteAndRead(TEXT("SoftClassRef"), Path, ReadBack, Error);
+			TestTrue(FString::Printf(TEXT("accepted and read (error: %s)"), *Error.Left(300)), bKept);
+			TestTrue(TEXT("path is longer than a name"), Path.Len() >= NAME_SIZE);
+			TestEqual(TEXT("reads back as written"), ReadBack, Path);
+		});
+
+		It(TEXT("refuses a soft path whose package name alone is too long for a name"), [this, TooLong, WriteAndRead]()
+		{
+			for (const TCHAR* PropertyName : { TEXT("SoftObjectRef"), TEXT("SoftClassRef") })
+			{
+				for (const FString& Path : { TEXT("/Game/") + TooLong + TEXT(".Asset"), TEXT("/Game/") + TooLong })
+				{
+					FString ReadBack;
+					FString Error;
+					TestFalse(FString::Printf(TEXT("%s refused"), PropertyName), WriteAndRead(PropertyName, Path, ReadBack, Error));
+					TestTrue(FString::Printf(TEXT("%s names the limit (got: %s)"), PropertyName, *Error.Left(300)), Error.Contains(TEXT("at most 1023")));
+				}
+			}
+		});
+
+		It(TEXT("refuses a soft path whose asset name alone is too long for a name"), [this, TooLong, WriteAndRead]()
+		{
+			for (const TCHAR* PropertyName : { TEXT("SoftObjectRef"), TEXT("SoftClassRef") })
+			{
+				for (const FString& Path : { TEXT("/Game/Package.") + TooLong, TEXT("/Game/Package.") + TooLong + TEXT(":Sub") })
+				{
+					FString ReadBack;
+					FString Error;
+					TestFalse(FString::Printf(TEXT("%s refused"), PropertyName), WriteAndRead(PropertyName, Path, ReadBack, Error));
+					TestTrue(FString::Printf(TEXT("%s names the limit (got: %s)"), PropertyName, *Error.Left(300)), Error.Contains(TEXT("at most 1023")));
+				}
+			}
 		});
 	});
 }

@@ -4,6 +4,7 @@
 
 #include "GraphDsl/DslMetaKeywords.h"
 #include "GraphDsl/DslRefs.h"
+#include "GraphDsl/GraphDslStatementMatch.h"
 
 namespace UE::GraphDsl::Private
 {
@@ -194,17 +195,30 @@ namespace UE::GraphDsl::Private
 			const FScopeModel& Base = Ctx.Base;
 			const FScopeModel& New = Ctx.New;
 
-			if (Base.Statements.Num() != New.Statements.Num())
+			// Statements have no names, so their identity comes from aligning the two lists.
+			TArray<FDslForm> BaseStatements, NewStatements;
+			for (const FScopeStatement& Statement : Base.Statements) { BaseStatements.Add(*Statement.Form); }
+			for (const FScopeStatement& Statement : New.Statements) { NewStatements.Add(*Statement.Form); }
+			const TArray<FStatementMatch> Matches = AlignStatements(BaseStatements, NewStatements);
+			for (const FStatementMatch& Match : Matches)
 			{
-				OutFallbackReason = TEXT("statement forms were added or removed (statement edits re-lower)");
+				if (Match.Kind == EStatementMatchKind::Added || Match.Kind == EStatementMatchKind::Removed)
+				{
+					OutFallbackReason = TEXT("statement forms were added or removed (statement edits re-lower)");
+					return false;
+				}
+			}
+			if (Matches.Num() != New.Statements.Num())
+			{
+				OutFallbackReason = TEXT("statement forms changed in a way matching could not decide (statement edits re-lower)");
 				return false;
 			}
-			for (int32 Index = 0; Index < Base.Statements.Num(); ++Index)
+			for (const FStatementMatch& Match : Matches)
 			{
 				// Compare against the displayed baseline, stripping hidden raise-side positions only.
-				const FDslForm& NewForm = *New.Statements[Index].Form;
+				const FDslForm& NewForm = *New.Statements[Match.DesiredIndex].Form;
 				TArray<FDslForm> DisplayBase;
-				DisplayBase.Add(*Base.Statements[Index].Form);
+				DisplayBase.Add(*Base.Statements[Match.BaselineIndex].Form);
 				if (!Ctx.bBaselineHadPositions)
 				{
 					RemoveMetaKeywordPairs(DisplayBase, Meta::PosToken);

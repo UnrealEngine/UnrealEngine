@@ -30,6 +30,10 @@ namespace UE::GraphDsl
 
 		// True when the caller's input or patched baseline is already the canonical result.
 		bool bDslMatchesInput = false;
+
+		/** Entries rebuilt whole because statement matching could not decide how they changed,
+		 *  summed over the operation. */
+		int32 EntryFallbacks = 0;
 	};
 
 	/**
@@ -81,16 +85,19 @@ namespace UE::GraphDsl
 			UObject* Asset, const FString& AssetPath, const FString& Scope, IGraphDslDomain& Domain,
 			TArray<FDslForm> Forms, TArray<FGraphDslTombstone> Tombstones = TArray<FGraphDslTombstone>());
 
-		// Applies a granular plan, falling back to a whole-document Lower when necessary.
+		/** Applies a granular plan after deleting Tombstones' entries, falling back to a whole-document
+		 *  Lower when necessary. */
 		TValueOrError<FGraphDslResult, FGraphDslError> ApplyFastPath(
 			UObject* Asset, const FString& AssetPath, const FString& Scope, IGraphDslDomain& Domain,
-			const FGraphDslEditPlan& EditPlan, TArray<FDslForm> NewForms);
+			const FGraphDslEditPlan& EditPlan, TArray<FDslForm> NewForms, TArray<FGraphDslTombstone> Tombstones);
 
 		/** Plans NewForms against a current session and applies the plan, rebuilding the whole document
-		 *  when the planner cannot. bWarnOnRebuild reports that rebuild as an edit fallback. */
+		 *  when the planner cannot. bWarnOnRebuild reports that rebuild as an edit fallback. Tombstoned
+		 *  entries leave the baseline before planning, so only they are deleted. */
 		TValueOrError<FGraphDslResult, FGraphDslError> ApplyAgainstSession(
 			UObject* Asset, const FString& AssetPath, const FString& Scope, IGraphDslDomain& Domain,
-			const FGraphDslSession& Session, TArray<FDslForm> NewForms, bool bWarnOnRebuild);
+			const FGraphDslSession& Session, TArray<FDslForm> NewForms, bool bWarnOnRebuild,
+			TArray<FGraphDslTombstone> Tombstones = TArray<FGraphDslTombstone>());
 
 		// Reads back canonical post-mutation text and records its session before commit.
 		bool FinishBuild(

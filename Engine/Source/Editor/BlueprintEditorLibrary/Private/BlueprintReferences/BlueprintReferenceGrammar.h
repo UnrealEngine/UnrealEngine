@@ -71,6 +71,8 @@ namespace UE::BlueprintReferences
 	// handler may hold a '|', so creation tries each split and keeps the one whose Owner.Member resolves.
 	inline constexpr const TCHAR* CustomEventPrefix = TEXT("Custom|");
 	inline constexpr const TCHAR* SignatureEventPrefix = TEXT("Signature|");
+	// A UMG widget animation event spells "WidgetAnimation|<Animation>|<Started or Finished>", with "|<UserTag>" after it when it has one.
+	inline constexpr const TCHAR* WidgetAnimationEventPrefix = TEXT("WidgetAnimation|");
 
 	/** The word a reference spells before its body, one row per verb except None. */
 	struct FVerbWord

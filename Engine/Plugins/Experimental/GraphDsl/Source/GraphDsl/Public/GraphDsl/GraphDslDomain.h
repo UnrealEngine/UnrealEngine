@@ -7,6 +7,7 @@
 #include "GraphDsl/DslMetaKeywords.h"
 #include "GraphDsl/GraphDslError.h"
 #include "GraphDsl/GraphDslErrorCodes.h"
+#include "GraphDsl/GraphDslStatementMatch.h"
 #include "UObject/UObjectBaseUtility.h"
 
 class UObject;
@@ -82,6 +83,17 @@ namespace UE::GraphDsl
 		 *  planner treats (wire ...) values as unclassifiable. */
 		bool bWireValueForms = false;
 
+		/** Opts into statement-aligned entry edits. A changed entry the planner cannot express as
+		 *  granular operations reaches LowerEntryMatched with its body aligned against the baseline,
+		 *  an added entry rebuilds only itself, and an Edit or Write carrying (head Name :!delete)
+		 *  deletes only that entry instead of rebuilding the document. */
+		bool bStatementMatching = false;
+
+		/** The dialect accepts a statement of exactly (Head :!delete) inside an entry body and documents
+		 *  what it deletes. The service passes that form through to the dialect instead of refusing it as a
+		 *  misplaced tombstone; any other nested :!delete is still refused. */
+		bool bStatementDeleteForms = false;
+
 		/** The ':!' keywords this domain owns. Only this domain's lookups see them, so another
 		 *  domain may own the same name. The table must outlive the domain, so use static storage. */
 		TConstArrayView<Meta::FDslMetaKeywordDesc> MetaKeywords;
@@ -120,7 +132,8 @@ namespace UE::GraphDsl
 	};
 
 	/** Interface implemented by each graph domain. Raise and Lower are required; unsupported
-	 * incremental operations request a rebuild. All methods run on the game thread. */
+	 * incremental operations request a rebuild. All methods run on the game thread. A dialect derived
+	 * from another keeps its own domain and reuses the base dialect's public API. */
 	class IGraphDslDomain
 	{
 	public:
@@ -228,6 +241,28 @@ namespace UE::GraphDsl
 		/** Resets ParamName to the zero-init used when :default is absent. Same result contract as
 		 *  SetParamDefault. */
 		virtual EGraphDslOpResult ClearParamDefault(UObject* Asset, const FGraphDslOpContext& Ctx, const FString& ParamName, FGraphDslError& OutError)
+		{
+			return EGraphDslOpResult::NotImplemented;
+		}
+
+		/**
+		 * Applies one changed entry against its session baseline, keeping the graph objects of matched
+		 * statements. Called only for domains with bStatementMatching, before LowerEntry. BaselineEntry
+		 * is the annotated baseline form, so its statements carry the InternalNodeIds Raise stamped.
+		 * EntryForm is the prepared desired form, as LowerEntry would receive it. Matches aligns the two
+		 * bodies; its indices address BaselineEntry.Items and EntryForm.Items, and signature items are
+		 * never part of it. Unchanged statements keep their objects untouched, Changed ones keep their
+		 * objects and apply only the difference, Added ones are created and Removed ones deleted.
+		 * NotImplemented falls back to LowerEntry; return it only before mutating anything.
+		 */
+		virtual EGraphDslOpResult LowerEntryMatched(
+			UObject* Asset,
+			const FGraphDslOpContext& Ctx,
+			const FDslForm& BaselineEntry,
+			const FDslForm& EntryForm,
+			TConstArrayView<FStatementMatch> Matches,
+			TArray<FString>& OutWarnings,
+			FGraphDslError& OutError)
 		{
 			return EGraphDslOpResult::NotImplemented;
 		}

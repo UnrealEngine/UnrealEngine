@@ -4,6 +4,7 @@
 
 #include "GraphDsl/DslMetaKeywords.h"
 #include "GraphDsl/DslReservedHeads.h"
+#include "GraphDsl/GraphDslStatementMatch.h"
 #include "GraphDslScopeDiff.h"
 #include "GraphDslScopeModel.h"
 
@@ -196,6 +197,42 @@ namespace UE::GraphDsl
 			OutBuckets.Values.Append(MoveTemp(Pending));
 			return true;
 		}
+
+		/** Hands the domain the body alignment with entry-item indices and the baseline it indexes,
+		 * or marks the entry as a matching fallback when the alignment is undecidable. The service strips
+		 * textual :!id pairs before the domain sees the entry, so indices are taken on the stripped forms. */
+		void AlignEntryBodies(const FDslForm& InBaseEntry, const FDslForm& InNewEntry,
+			const TSet<FDslName>& StatementHeads, bool bExecStatementBodies, FGraphDslDelta& OutDelta)
+		{
+			TArray<FDslForm> Stripped;
+			Stripped.Add(InBaseEntry);
+			Stripped.Add(InNewEntry);
+			RemoveMetaKeywordPairs(Stripped, Meta::IdToken);
+			const FDslForm& BaseEntry = Stripped[0];
+			const FDslForm& NewEntry = Stripped[1];
+			const int32 BaseBody = BodyStart(BaseEntry, StatementHeads, bExecStatementBodies);
+			const int32 NewBody = BodyStart(NewEntry, StatementHeads, bExecStatementBodies);
+			const TConstArrayView<FDslForm> BaseItems = MakeArrayView(BaseEntry.Items).RightChop(BaseBody);
+			const TConstArrayView<FDslForm> NewItems = MakeArrayView(NewEntry.Items).RightChop(NewBody);
+			TArray<FStatementMatch> Matches = AlignStatements(BaseItems, NewItems);
+			if (Matches.IsEmpty())
+			{
+				if (!BaseItems.IsEmpty() || !NewItems.IsEmpty())
+				{
+					OutDelta.bMatchUndecided = true;
+					OutDelta.Text = FString::Printf(TEXT("statement matching could not decide how '%s' changed (%s)"),
+						*ContainerName(NewEntry), *OutDelta.Text);
+				}
+				return;
+			}
+			for (FStatementMatch& Match : Matches)
+			{
+				if (Match.BaselineIndex != INDEX_NONE) { Match.BaselineIndex += BaseBody; }
+				if (Match.DesiredIndex != INDEX_NONE) { Match.DesiredIndex += NewBody; }
+			}
+			OutDelta.StatementMatches = MoveTemp(Matches);
+			OutDelta.Form = BaseEntry;
+		}
 	}
 
 	FGraphDslEditPlan Plan(
@@ -250,6 +287,8 @@ namespace UE::GraphDsl
 		// Whole-entry additions and removals require a document rebuild.
 		auto SplitByName = [&Info, &OutPlan](const TArray<FDslForm>& Forms, TMap<FDslName, const FDslForm*>& OutMap) -> bool
 		{
+			// Domains may fold entry names, so names that differ only in case are left to the full lower to judge.
+			TSet<FString> FoldedKeys;
 			for (const FDslForm& F : Forms)
 			{
 				const FString Head = F.Head();
@@ -260,7 +299,9 @@ namespace UE::GraphDsl
 					return false;
 				}
 				const FDslName Key = EntryKey(F);
-				if (OutMap.Contains(Key))
+				bool bFoldedDuplicate = false;
+				FoldedKeys.Add(FString::Printf(TEXT("%s\x1f%s"), *Head, *ContainerName(F).ToLower()), &bFoldedDuplicate);
+				if (OutMap.Contains(Key) || bFoldedDuplicate)
 				{
 					OutPlan.FallbackReason = FString::Printf(TEXT("duplicate top-level entry '%s'"), *Head);
 					return false;
@@ -305,7 +346,7 @@ namespace UE::GraphDsl
 		}
 		for (const TPair<FDslName, const FDslForm*>& Pair : NewEntries)
 		{
-			if (!BaseEntries.Contains(Pair.Key))
+			if (!BaseEntries.Contains(Pair.Key) && !Info.bStatementMatching)
 			{
 				return Escalate(TEXT("a top-level container/entry was added"));
 			}
@@ -321,8 +362,13 @@ namespace UE::GraphDsl
 		// Incremental operations cannot reproduce entry order changes.
 		{
 			TArray<FDslName> BaseOrder, NewOrder;
+			// Added entries have no baseline place to keep, so only surviving entries are compared.
 			for (const FDslForm& F : BaselineAnnotated) { BaseOrder.Add(EntryKey(F)); }
-			for (const FDslForm& F : NewForms) { NewOrder.Add(EntryKey(F)); }
+			for (const FDslForm& F : NewForms)
+			{
+				const FDslName Key = EntryKey(F);
+				if (BaseEntries.Contains(Key)) { NewOrder.Add(Key); }
+			}
 			bool bReordered = BaseOrder.Num() != NewOrder.Num();
 			for (int32 Index = 0; !bReordered && Index < BaseOrder.Num(); ++Index)
 			{
@@ -334,12 +380,30 @@ namespace UE::GraphDsl
 			}
 		}
 
+		/** Per-entry lowering declares one entry at a time, so an entry that is added or changes its signature
+		 * cannot be lowered beside another rebuilt entry that may reference it. */
+		bool bDeclaresEntry = false;
 		for (const TPair<FDslName, const FDslForm*>& Pair : NewEntries)
 		{
-			const FDslForm& BaseEntry = *BaseEntries[Pair.Key];
 			const FDslForm& NewEntry = *Pair.Value;
 			const FString EntryName = ContainerName(NewEntry);
 			const FString EntryHead = NewEntry.Head();
+
+			const FDslForm* const* FoundBase = BaseEntries.Find(Pair.Key);
+			if (FoundBase == nullptr)
+			{
+				bDeclaresEntry = true;
+				// Only bStatementMatching domains get here; LowerEntry upserts the new entry.
+				FGraphDslDelta D;
+				D.Kind = EGraphDslDeltaKind::ReLowerEntry;
+				D.Entry = EntryName;
+				D.EntryHead = EntryHead;
+				D.Text = FString::Printf(TEXT("entry '%s' was added"), *EntryName);
+				D.Line = NewEntry.Line;
+				Buckets.ReLowers.Add(MoveTemp(D));
+				continue;
+			}
+			const FDslForm& BaseEntry = **FoundBase;
 
 			/** Skip unchanged displayed text before classification so opaque sibling entries stay untouched.
 			 * Strip baseline positions only when they were hidden from the displayed text. */
@@ -397,6 +461,7 @@ namespace UE::GraphDsl
 			}
 			if (bSignatureChanged)
 			{
+				bDeclaresEntry = true;
 				FGraphDslDelta D;
 				D.Kind = EGraphDslDeltaKind::ReLowerEntry;
 				D.Entry = EntryName;
@@ -426,6 +491,10 @@ namespace UE::GraphDsl
 				D.EntryHead = EntryHead;
 				D.Text = MoveTemp(Reason);
 				D.Line = NewEntry.Line;
+				if (Info.bStatementMatching)
+				{
+					AlignEntryBodies(BaseEntry, NewEntry, StatementHeads, Info.bExecStatementBodies, D);
+				}
 				Buckets.ReLowers.Add(MoveTemp(D));
 				continue;
 			}
@@ -436,6 +505,11 @@ namespace UE::GraphDsl
 			}
 			Buckets.Values.Append(MoveTemp(ParamBuckets.Values)); // param deltas are Values by construction
 			Buckets.Absorb(MoveTemp(EntryBuckets));
+		}
+
+		if (bDeclaresEntry && Buckets.ReLowers.Num() > 1)
+		{
+			return Escalate(TEXT("an added entry or a changed signature is rebuilt beside another entry, which may depend on it"));
 		}
 
 		Buckets.AppendTo(OutPlan.Deltas);

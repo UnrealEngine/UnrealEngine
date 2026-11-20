@@ -7,12 +7,16 @@
 
 namespace UE::GraphDsl
 {
-	// Last canonical baseline for one asset and scope, used for revision and staleness checks.
+	// Last canonical baseline for one asset, domain and scope, used for revision and staleness checks.
 	struct FGraphDslSession
 	{
 		// Session identity.
 		FString AssetPath;
 		FString Scope;
+
+		// The domain that read the baseline.
+		// Two domains can read one asset and scope, and each keeps its own baseline.
+		FName DomainName;
 
 		// Canonical text used as the next Edit baseline.
 		FString BaselineText;
@@ -30,20 +34,23 @@ namespace UE::GraphDsl
 		uint64 DomainChangeCounter = 0;
 	};
 
-	// Per-(asset, scope) sessions. Any asset write invalidates every scope.
+	// Per-(asset, domain, scope) sessions. Any asset write invalidates every domain and scope.
 	class FGraphDslSessionManager
 	{
 	public:
-		// Replaces the session for the same asset and scope.
+		// Replaces the session for the same asset, domain and scope.
 		GRAPHDSL_API void Record(FGraphDslSession Session);
 
 		// Returns the matching session, or null when none has been recorded.
-		GRAPHDSL_API const FGraphDslSession* Find(const FString& AssetPath, const FString& Scope) const;
+		// FGraphDslService records every session under its domain's name, so a lookup with NAME_None finds only a session recorded without a domain.
+		GRAPHDSL_API const FGraphDslSession* Find(const FString& AssetPath, const FString& Scope, FName DomainName = NAME_None) const;
 
-		// Removes the session for one asset and scope, if any.
-		GRAPHDSL_API void Remove(const FString& AssetPath, const FString& Scope);
+		// Removes the session for one asset, scope and domain, if any.
+		// Removes nothing when DomainName differs from the one the session was recorded under.
+		// InvalidateAsset drops every domain.
+		GRAPHDSL_API void Remove(const FString& AssetPath, const FString& Scope, FName DomainName = NAME_None);
 
-		// Invalidates every scope of the asset.
+		// Invalidates every domain and scope of the asset.
 		GRAPHDSL_API void InvalidateAsset(const FString& AssetPath);
 
 		// Removes all recorded sessions.
@@ -53,7 +60,7 @@ namespace UE::GraphDsl
 		GRAPHDSL_API static FString ComputeRevisionToken(const FString& Text);
 
 	private:
-		static FString MakeKey(const FString& AssetPath, const FString& Scope);
+		static FString MakeKey(const FString& AssetPath, const FString& Scope, FName DomainName);
 
 		TMap<FString, FGraphDslSession> Sessions;
 	};

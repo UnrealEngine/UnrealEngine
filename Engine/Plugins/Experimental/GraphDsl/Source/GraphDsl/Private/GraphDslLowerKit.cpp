@@ -94,9 +94,16 @@ namespace UE::GraphDsl::Forms
 	bool PartitionDocuments(const TArray<FDslForm>& Forms, const TArray<FString>& ContainerHeads,
 		TArray<FDslDocument>& OutDocuments, FGraphDslError& OutError)
 	{
+		return PartitionDocuments(Forms, ContainerHeads, [](const FString&, const FString&) { return false; }, OutDocuments, OutError);
+	}
+
+	bool PartitionDocuments(const TArray<FDslForm>& Forms, const TArray<FString>& ContainerHeads,
+		TFunctionRef<bool(const FString& Head, const FString& Name)> CanRepeat,
+		TArray<FDslDocument>& OutDocuments, FGraphDslError& OutError)
+	{
 		OutDocuments.Reset();
-		// The key combines the head with a case-folded name.
-		TSet<FString> Seen;
+		// The key combines the head with a case-folded name; the value says whether every spelling so far may repeat.
+		TMap<FString, bool> Seen;
 		for (const FDslForm& Form : Forms)
 		{
 			const FString Head = Form.Head();
@@ -127,7 +134,9 @@ namespace UE::GraphDsl::Forms
 				return false;
 			}
 			const FString Key = FString::Printf(TEXT("%s\x1f%s"), *Head, *Document.Name.ToLower());
-			if (Seen.Contains(Key))
+			const bool bCanRepeat = CanRepeat(Head, Document.Name);
+			const bool* EarlierCanRepeat = Seen.Find(Key);
+			if (EarlierCanRepeat && !(*EarlierCanRepeat && bCanRepeat))
 			{
 				OutError = FGraphDslError::Make(ErrorCodes::DuplicateDocument, EGraphDslErrorKind::BadArgs,
 					FString::Printf(TEXT("duplicate (%s %s ...) form (names compare case-insensitively)."),
@@ -135,7 +144,7 @@ namespace UE::GraphDsl::Forms
 					Document.Name.Left(128), Form.Line);
 				return false;
 			}
-			Seen.Add(Key);
+			Seen.Add(Key, bCanRepeat);
 			Document.Form = &Form;
 			OutDocuments.Add(MoveTemp(Document));
 		}

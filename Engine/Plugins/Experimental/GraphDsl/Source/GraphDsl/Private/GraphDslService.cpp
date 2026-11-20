@@ -7,6 +7,7 @@
 #include "GraphDsl/DslMetaKeywords.h"
 #include "GraphDsl/DslNames.h"
 #include "GraphDsl/DslParser.h"
+#include "GraphDsl/GraphDslAssetGuard.h"
 #include "GraphDsl/GraphDslDiffPlanner.h"
 #include "GraphDsl/GraphDslErrorCodes.h"
 #include "GraphDsl/GraphDslLowerKit.h"
@@ -15,13 +16,32 @@
 #include "Internationalization/Text.h"
 #include "Misc/Guid.h"
 #include "Misc/Parse.h"
-#include "UObject/Package.h"
+#include "UObject/Object.h"
 #include "UObject/UObjectGlobals.h"
+
+#define LOCTEXT_NAMESPACE "GraphDslService"
 
 namespace UE::GraphDsl
 {
 	namespace
 	{
+		// Loads the object at AssetPath, refusing without loading a path CheckAssetLoadOpensNoPackage refuses.
+		UObject* LoadAsset(const FString& AssetPath, FGraphDslError& OutError)
+		{
+			if (TOptional<FGraphDslError> Refusal = CheckAssetLoadOpensNoPackage(AssetPath))
+			{
+				OutError = MoveTemp(*Refusal);
+				return nullptr;
+			}
+			UObject* Asset = LoadObject<UObject>(nullptr, *AssetPath);
+			if (Asset == nullptr)
+			{
+				OutError = FGraphDslError::Make(ErrorCodes::AssetLoadFailed, EGraphDslErrorKind::BadArgs,
+					FString::Printf(TEXT("Could not load an asset at '%s'."), *AssetPath));
+			}
+			return Asset;
+		}
+
 		// Records that the failure's rollback was not confirmed, keeping the original reason first.
 		void AppendUnverifiedRollback(FGraphDslError& Error)
 		{
@@ -135,6 +155,7 @@ namespace UE::GraphDsl
 			FGraphDslSession Session;
 			Session.AssetPath = AssetPath;
 			Session.Scope = Scope;
+			Session.DomainName = Domain.GetInfo().DomainName;
 			Session.AnnotatedForms = MoveTemp(Doc.AnnotatedForms);
 			Session.bPositionsInText = Doc.bPositionsInText;
 			Session.BaselineText = MoveTemp(Doc.Dsl);
@@ -189,6 +210,47 @@ namespace UE::GraphDsl
 				InjectAutoLayout(Forms);
 			}
 			return true;
+		}
+
+		// Deletes tombstoned entries; a missing entry is an idempotent success with a warning.
+		bool DeleteTombstonedEntries(
+			IGraphDslDomain& Domain, UObject* Asset, const FString& Scope, const TArray<FGraphDslTombstone>& Tombstones,
+			TArray<FString>& OutWarnings, FGraphDslError& OutError)
+		{
+			for (const FGraphDslTombstone& Tombstone : Tombstones)
+			{
+				FGraphDslError DeleteError;
+				switch (Domain.DeleteEntry(Asset, Scope, Tombstone.Head, Tombstone.Name, DeleteError))
+				{
+				case EGraphDslDeleteEntry::Deleted:
+					break;
+				case EGraphDslDeleteEntry::NotFound:
+					OutWarnings.Add(FString::Printf(
+						TEXT("no (%s) named '%s' to delete; nothing changed"),
+						*Tombstone.Head, *Tombstone.Name));
+					break;
+				case EGraphDslDeleteEntry::Failed:
+				case EGraphDslDeleteEntry::NotSupported:
+					OutError = MoveTemp(DeleteError);
+					return false;
+				}
+			}
+			return true;
+		}
+
+		// Tombstone identity is the declared head and the case-folded entry name.
+		bool IsTombstoned(const FDslForm& Form, const TArray<FGraphDslTombstone>& Tombstones)
+		{
+			if (Form.Kind != EDslFormKind::List || Form.Items.Num() < 2 || Form.Items[1].Kind != EDslFormKind::Symbol)
+			{
+				return false;
+			}
+			const FString Head = Form.Head();
+			return Tombstones.ContainsByPredicate([&Head, &Form](const FGraphDslTombstone& Tombstone)
+			{
+				return Tombstone.Head.Equals(Head, ESearchCase::IgnoreCase)
+					&& Tombstone.Name.Equals(Form.Items[1].StringValue, ESearchCase::IgnoreCase);
+			});
 		}
 
 		const TCHAR* DeltaKindName(EGraphDslDeltaKind Kind)
@@ -325,11 +387,11 @@ namespace UE::GraphDsl
 		}
 		// Equivalent quoted and unquoted scope spellings share one session.
 		const FString Scope = Names::CanonicalScope(InScope);
-		UObject* Asset = LoadObject<UObject>(nullptr, *AssetPath);
+		FGraphDslError LoadError;
+		UObject* Asset = LoadAsset(AssetPath, LoadError);
 		if (Asset == nullptr)
 		{
-			return MakeError(FGraphDslError::Make(ErrorCodes::AssetLoadFailed, EGraphDslErrorKind::BadArgs,
-				FString::Printf(TEXT("Could not load an asset at '%s'."), *AssetPath)));
+			return MakeError(MoveTemp(LoadError));
 		}
 
 		FRaisedDocument Doc;
@@ -357,11 +419,11 @@ namespace UE::GraphDsl
 		}
 		// Equivalent quoted and unquoted scope spellings share one session.
 		const FString Scope = Names::CanonicalScope(InScope);
-		UObject* Asset = LoadObject<UObject>(nullptr, *AssetPath);
+		FGraphDslError LoadError;
+		UObject* Asset = LoadAsset(AssetPath, LoadError);
 		if (Asset == nullptr)
 		{
-			return MakeError(FGraphDslError::Make(ErrorCodes::AssetLoadFailed, EGraphDslErrorKind::BadArgs,
-				FString::Printf(TEXT("Could not load an asset at '%s'."), *AssetPath)));
+			return MakeError(MoveTemp(LoadError));
 		}
 
 		TArray<FDslDanglingComment> DanglingComments;
@@ -381,13 +443,34 @@ namespace UE::GraphDsl
 
 		// Diff against the caller's current session so entries whose text is unchanged keep their nodes and layout.
 		const FString SessionPath = Asset->GetPathName();
-		const FGraphDslSession* Session = Tombstones.IsEmpty() ? Sessions.Find(SessionPath, Scope) : nullptr;
+		const bool bPlanTombstones = Domain.GetInfo().bStatementMatching;
+		const FGraphDslSession* Session = (Tombstones.IsEmpty() || bPlanTombstones)
+			? Sessions.Find(SessionPath, Scope, Domain.GetInfo().DomainName) : nullptr;
 		bool bAssetChanged = true;
 		FGraphDslError DiscardedError;
-		const bool bSessionCurrent = Session != nullptr
+		bool bSessionCurrent = Session != nullptr
 			&& HasAssetChangedSince(Domain, Asset, Scope, *Session, bAssetChanged, DiscardedError) && !bAssetChanged;
+
+		/** A scope the caller has not read, inside a document it has: unchanged since that read, the scope's baseline
+		 * is what reading it now returns, so its entries keep their nodes as they would after reading the scope. */
+		FGraphDslSession DerivedSession;
+		if (!bSessionCurrent && Session == nullptr && Domain.GetInfo().bStatementMatching && !Scope.IsEmpty())
+		{
+			const FGraphDslSession* DocumentSession = Sessions.Find(SessionPath, FString(), Domain.GetInfo().DomainName);
+			bool bDocumentChanged = true;
+			FRaisedDocument Raised;
+			if (DocumentSession != nullptr
+				&& HasAssetChangedSince(Domain, Asset, FString(), *DocumentSession, bDocumentChanged, DiscardedError) && !bDocumentChanged
+				&& RaiseCanonical(Domain, Asset, Scope, DocumentSession->bPositionsInText, Raised, DiscardedError))
+			{
+				DerivedSession.AnnotatedForms = MoveTemp(Raised.AnnotatedForms);
+				DerivedSession.bPositionsInText = Raised.bPositionsInText;
+				Session = &DerivedSession;
+				bSessionCurrent = true;
+			}
+		}
 		TValueOrError<FGraphDslResult, FGraphDslError> Result = bSessionCurrent
-			? ApplyAgainstSession(Asset, SessionPath, Scope, Domain, *Session, MoveTemp(Forms), /*bWarnOnRebuild*/ false)
+			? ApplyAgainstSession(Asset, SessionPath, Scope, Domain, *Session, MoveTemp(Forms), /*bWarnOnRebuild*/ false, MoveTemp(Tombstones))
 			: BuildFromForms(Asset, SessionPath, Scope, Domain, MoveTemp(Forms), MoveTemp(Tombstones));
 		if (Result.HasValue())
 		{
@@ -406,15 +489,15 @@ namespace UE::GraphDsl
 		}
 		// Equivalent quoted and unquoted scope spellings share one session.
 		const FString Scope = Names::CanonicalScope(InScope);
-		UObject* Asset = LoadObject<UObject>(nullptr, *AssetPath);
+		FGraphDslError LoadError;
+		UObject* Asset = LoadAsset(AssetPath, LoadError);
 		if (Asset == nullptr)
 		{
-			return MakeError(FGraphDslError::Make(ErrorCodes::AssetLoadFailed, EGraphDslErrorKind::BadArgs,
-				FString::Printf(TEXT("Could not load an asset at '%s'."), *AssetPath)));
+			return MakeError(MoveTemp(LoadError));
 		}
 		const FString SessionPath = Asset->GetPathName();
 
-		const FGraphDslSession* Session = Sessions.Find(SessionPath, Scope);
+		const FGraphDslSession* Session = Sessions.Find(SessionPath, Scope, Domain.GetInfo().DomainName);
 		if (Session == nullptr)
 		{
 			return MakeError(FGraphDslError::Make(ErrorCodes::NoReadSession, EGraphDslErrorKind::StaleRevision,
@@ -452,14 +535,15 @@ namespace UE::GraphDsl
 		}
 		TArray<FDslForm> NewForms = Parsed.StealValue();
 
-		// Tombstones require the rebuild path so deletion and upsert happen in one mutation.
+		/** Tombstones take the rebuild path so deletion and upsert happen in one mutation, unless the
+		 * domain matches statements: then the plan deletes only the tombstoned entries. */
 		TArray<FGraphDslTombstone> Tombstones;
 		FGraphDslError TombstoneError;
 		if (!ExtractTombstones(NewForms, Domain.GetInfo(), Tombstones, TombstoneError))
 		{
 			return MakeError(MoveTemp(TombstoneError));
 		}
-		if (!Tombstones.IsEmpty())
+		if (!Tombstones.IsEmpty() && !Domain.GetInfo().bStatementMatching)
 		{
 			TValueOrError<FGraphDslResult, FGraphDslError> Result = BuildFromForms(
 				Asset, SessionPath, Scope, Domain, MoveTemp(NewForms), MoveTemp(Tombstones));
@@ -474,7 +558,7 @@ namespace UE::GraphDsl
 		}
 
 		TValueOrError<FGraphDslResult, FGraphDslError> Result = ApplyAgainstSession(
-			Asset, SessionPath, Scope, Domain, *Session, MoveTemp(NewForms), /*bWarnOnRebuild*/ true);
+			Asset, SessionPath, Scope, Domain, *Session, MoveTemp(NewForms), /*bWarnOnRebuild*/ true, MoveTemp(Tombstones));
 		if (Result.HasValue())
 		{
 			AppendDanglingCommentWarnings(DanglingComments, Result.GetValue().Warnings);
@@ -485,7 +569,8 @@ namespace UE::GraphDsl
 
 	TValueOrError<FGraphDslResult, FGraphDslError> FGraphDslService::ApplyAgainstSession(
 		UObject* Asset, const FString& AssetPath, const FString& Scope, IGraphDslDomain& Domain,
-		const FGraphDslSession& Session, TArray<FDslForm> NewForms, bool bWarnOnRebuild)
+		const FGraphDslSession& Session, TArray<FDslForm> NewForms, bool bWarnOnRebuild,
+		TArray<FGraphDslTombstone> Tombstones)
 	{
 		// Cache schema lookups per node type while planning this edit.
 		TMap<FString, TArray<FString>> SchemaCache;
@@ -512,13 +597,22 @@ namespace UE::GraphDsl
 			return false;
 		};
 
+		TArray<FDslForm> SurvivingBaseline;
+		if (!Tombstones.IsEmpty())
+		{
+			SurvivingBaseline = Session.AnnotatedForms;
+			SurvivingBaseline.RemoveAll([&Tombstones](const FDslForm& Form) { return IsTombstoned(Form, Tombstones); });
+		}
+
 		// The session dies with the mutation below, so nothing reads it past this plan.
 		const FGraphDslEditPlan EditPlan = Plan(
-			Session.AnnotatedForms, NewForms, Domain.GetInfo(), IsDeterminingKey, Session.bPositionsInText);
+			Tombstones.IsEmpty() ? Session.AnnotatedForms : SurvivingBaseline,
+			NewForms, Domain.GetInfo(), IsDeterminingKey, Session.bPositionsInText);
 
 		if (EditPlan.bFullReLower)
 		{
-			TValueOrError<FGraphDslResult, FGraphDslError> Result = BuildFromForms(Asset, AssetPath, Scope, Domain, MoveTemp(NewForms));
+			TValueOrError<FGraphDslResult, FGraphDslError> Result = BuildFromForms(
+				Asset, AssetPath, Scope, Domain, MoveTemp(NewForms), MoveTemp(Tombstones));
 			if (bWarnOnRebuild && Result.HasValue() && !EditPlan.FallbackReason.IsEmpty())
 			{
 				// Surface an otherwise invisible fallback with the shape that caused it.
@@ -527,7 +621,7 @@ namespace UE::GraphDsl
 			}
 			return Result;
 		}
-		return ApplyFastPath(Asset, AssetPath, Scope, Domain, EditPlan, MoveTemp(NewForms));
+		return ApplyFastPath(Asset, AssetPath, Scope, Domain, EditPlan, MoveTemp(NewForms), MoveTemp(Tombstones));
 	}
 
 	TValueOrError<FGraphDslResult, FGraphDslError> FGraphDslService::RunMutation(
@@ -593,42 +687,32 @@ namespace UE::GraphDsl
 		}
 
 		return RunMutation(Asset, AssetPath, Scope, Domain,
-			TEXT("GraphDslWrite"), FText::FromString(FString::Printf(TEXT("Graph DSL write: %s"), *AssetPath)),
+			TEXT("GraphDslWrite"), FText::Format(LOCTEXT("WriteTransaction", "Graph DSL write: {0}"), FText::FromString(AssetPath)),
 			/*bUsedFastPath*/ false,
 			[&](TArray<FString>& OutWarnings, bool&, FGraphDslError& OutError) -> bool
 			{
-				// Delete first so Lower can validate the final graph; missing entries are idempotent success.
-				for (const FGraphDslTombstone& Tombstone : Tombstones)
-				{
-					FGraphDslError DeleteError;
-					switch (Domain.DeleteEntry(Asset, Scope, Tombstone.Head, Tombstone.Name, DeleteError))
-					{
-					case EGraphDslDeleteEntry::Deleted:
-						break;
-					case EGraphDslDeleteEntry::NotFound:
-						OutWarnings.Add(FString::Printf(
-							TEXT("no (%s) named '%s' to delete; nothing changed"),
-							*Tombstone.Head, *Tombstone.Name));
-						break;
-					case EGraphDslDeleteEntry::Failed:
-					case EGraphDslDeleteEntry::NotSupported:
-						OutError = MoveTemp(DeleteError);
-						return false;
-					}
-				}
-				return Domain.Lower(Asset, Scope, Forms, OutWarnings, OutError);
+				// Delete first so Lower can validate the final graph.
+				return DeleteTombstonedEntries(Domain, Asset, Scope, Tombstones, OutWarnings, OutError)
+					&& Domain.Lower(Asset, Scope, Forms, OutWarnings, OutError);
 			});
 	}
 
 	TValueOrError<FGraphDslResult, FGraphDslError> FGraphDslService::ApplyFastPath(
 		UObject* Asset, const FString& AssetPath, const FString& Scope, IGraphDslDomain& Domain,
-		const FGraphDslEditPlan& EditPlan, TArray<FDslForm> NewForms)
+		const FGraphDslEditPlan& EditPlan, TArray<FDslForm> NewForms, TArray<FGraphDslTombstone> Tombstones)
 	{
-		return RunMutation(Asset, AssetPath, Scope, Domain,
-			TEXT("GraphDslEdit"), FText::FromString(FString::Printf(TEXT("Graph DSL edit: %s"), *AssetPath)),
+		int32 EntryFallbacks = 0;
+		TValueOrError<FGraphDslResult, FGraphDslError> Result = RunMutation(Asset, AssetPath, Scope, Domain,
+			TEXT("GraphDslEdit"), FText::Format(LOCTEXT("EditTransaction", "Graph DSL edit: {0}"), FText::FromString(AssetPath)),
 			/*bUsedFastPath*/ true,
 			[&](TArray<FString>& OutWarnings, bool& bInOutUsedFastPath, FGraphDslError& OutError) -> bool
 			{
+				// The plan excludes tombstoned entries, so deleting them first leaves its deltas valid.
+				if (!DeleteTombstonedEntries(Domain, Asset, Scope, Tombstones, OutWarnings, OutError))
+				{
+					return false;
+				}
+
 				// Prepare lazily but identically for entry and document rebuilds.
 				bool bFormsPrepared = false;
 				auto PrepareForms = [&]() -> bool
@@ -704,6 +788,24 @@ namespace UE::GraphDsl
 						{
 							const FGraphDslOpContext Ctx{ Scope, Delta.Entry, Delta.EntryHead };
 							FGraphDslError EntryError;
+							if (Delta.bMatchUndecided)
+							{
+								++EntryFallbacks;
+							}
+							if (!Delta.StatementMatches.IsEmpty())
+							{
+								const EGraphDslOpResult MatchedResult = Domain.LowerEntryMatched(
+									Asset, Ctx, Delta.Form, *EntryForm, Delta.StatementMatches, OutWarnings, EntryError);
+								if (MatchedResult == EGraphDslOpResult::Succeeded)
+								{
+									continue;
+								}
+								if (MatchedResult == EGraphDslOpResult::Failed)
+								{
+									OutError = MoveTemp(EntryError);
+									return false;
+								}
+							}
 							const EGraphDslOpResult EntryResult = Domain.LowerEntry(Asset, Ctx, *EntryForm, OutWarnings, EntryError);
 							if (EntryResult == EGraphDslOpResult::Succeeded)
 							{
@@ -885,6 +987,11 @@ namespace UE::GraphDsl
 				Domain.TakeMutationWarnings(Asset, OutWarnings);
 				return true;
 			});
+		if (Result.HasValue())
+		{
+			Result.GetValue().EntryFallbacks = EntryFallbacks;
+		}
+		return Result;
 	}
 
 	bool FGraphDslService::FinishBuild(
@@ -916,11 +1023,11 @@ namespace UE::GraphDsl
 			return MakeError(FGraphDslError::Make(ErrorCodes::MissingNodeType, EGraphDslErrorKind::BadArgs,
 				TEXT("NodeType is empty. Pass a node type spelled the way it appears as a call head in DSL text.")));
 		}
-		UObject* Asset = LoadObject<UObject>(nullptr, *AssetPath);
+		FGraphDslError LoadError;
+		UObject* Asset = LoadAsset(AssetPath, LoadError);
 		if (Asset == nullptr)
 		{
-			return MakeError(FGraphDslError::Make(ErrorCodes::AssetLoadFailed, EGraphDslErrorKind::BadArgs,
-				FString::Printf(TEXT("Could not load an asset at '%s'."), *AssetPath)));
+			return MakeError(MoveTemp(LoadError));
 		}
 		// Decode optional backticks before consulting the domain's node catalog.
 		FGraphDslNodeSchema Schema;
@@ -998,6 +1105,13 @@ namespace UE::GraphDsl
 			Forms.RemoveAt(Index);
 		}
 
+		// A dialect that opts in takes a nested (Head :!delete) statement itself.
+		auto IsStatementDelete = [&Info, &IsDeleteSymbol](const FDslForm& Item)
+		{
+			return Info.bStatementDeleteForms && Item.Kind == EDslFormKind::List && Item.Items.Num() == 2
+				&& Item.Items[0].Kind == EDslFormKind::Symbol && IsDeleteSymbol(Item.Items[1]);
+		};
+
 		// Reject contradictions and any :!delete that a dialect would otherwise drop silently.
 		TFunction<bool(const FDslForm&)> RejectStray = [&](const FDslForm& Form) -> bool
 		{
@@ -1005,10 +1119,18 @@ namespace UE::GraphDsl
 			{
 				if (IsDeleteSymbol(Item))
 				{
-					OutError = FGraphDslError::Make(ErrorCodes::MalformedDeleteTombstone, EGraphDslErrorKind::BadArgs, FString::Printf(
-						TEXT(":!delete marks a top-level entry for deletion; write it as its own (head Name :!delete) form at top level (near line %d)."),
-						Form.Line));
+					OutError = FGraphDslError::Make(ErrorCodes::MalformedDeleteTombstone, EGraphDslErrorKind::BadArgs, Info.bStatementDeleteForms
+						? FString::Printf(
+							TEXT(":!delete is either a top-level entry tombstone, (head Name :!delete), or a statement of exactly (Head :!delete) with nothing else in it (near line %d)."),
+							Form.Line)
+						: FString::Printf(
+							TEXT(":!delete marks a top-level entry for deletion; write it as its own (head Name :!delete) form at top level (near line %d)."),
+							Form.Line));
 					return false;
+				}
+				if (IsStatementDelete(Item))
+				{
+					continue;
 				}
 				if ((Item.Kind == EDslFormKind::List || Item.Kind == EDslFormKind::Array) && !RejectStray(Item))
 				{
@@ -1048,3 +1170,5 @@ namespace UE::GraphDsl
 		return true;
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

@@ -18,10 +18,11 @@ namespace UE::GraphDsl::BlueprintDsl
 	// The one production provider. Constructed on first use; editor-only by module gating.
 	FBlueprintDslOps& NativeOps();
 
-	// Accept only plain Blueprint assets.
+	/** Accept only Blueprints of a served class (see IsServedBlueprintClass) that are not macro libraries.
+	 *  A refused class with a known reason (see GetAssetClassRefusalReason) is refused with that reason. */
 	UBlueprint* RequireBlueprint(UObject* Asset, FGraphDslError& OutError);
 
-	// Null means the asset is not a plain Blueprint; the provider itself always exists.
+	// Null means RequireBlueprint refuses the asset or its running mutation is refused; the provider itself always exists.
 	FBlueprintDslOps* GranularOps(UObject* Asset);
 
 	// Resolve "", "GraphName", or "GraphName/EntryName" in canonical graph order.

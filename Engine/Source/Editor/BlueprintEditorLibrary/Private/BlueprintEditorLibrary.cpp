@@ -2,8 +2,11 @@
 
 #include "BlueprintEditorLibrary.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
+#include "Blueprint/BlueprintSupport.h"
 #include "BlueprintEditorLibrary/BlueprintGraphPin.h"
 #include "BlueprintReferences/BlueprintNodeReferences.h"
 #include "BlueprintReferences/BlueprintPaletteIndex.h"
@@ -11,6 +14,7 @@
 #include "BlueprintEditorModule.h"
 #include "BlueprintEditor.h"
 #include "Kismet2/CompilerResultsLog.h"
+#include "Misc/ITransaction.h"
 #include "AnimGraphNode_Base.h"
 #include "BlueprintFunctionNodeSpawner.h"
 #include "BlueprintNodeBinder.h"
@@ -28,6 +32,7 @@
 #include "Editor/EditorEngine.h"
 #include "Engine/Blueprint.h"
 #include "Engine/SimpleConstructionScript.h"
+#include "GameFramework/Actor.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformCrt.h"
 #include "HAL/PlatformMath.h"
@@ -51,6 +56,7 @@
 #include "Math/Vector2D.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/EngineVersion.h"
+#include "Misc/PackageName.h"
 #include "ObjectEditorUtils.h"
 #include "PackageTools.h"
 #include "ScopedTransaction.h"
@@ -62,6 +68,7 @@
 #include "UObject/Field.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/UnrealNames.h"
 #include "UObject/UnrealType.h"
 
@@ -650,9 +657,25 @@ bool UBlueprintEditorLibrary::CompileBlueprint(UBlueprint* Blueprint)
 	{
 		return false;
 	}
+	// A compile inside a caller's transaction would record the reinstanced actors, and undoing it
+	// would remove them from their level while the actors they replaced are already gone.
+	TGuardValue<ITransaction*> NoTransaction(GUndo, nullptr);
 	// Skip saving this to avoid possible tautologies when saving and allow the user to manually save
 	EBlueprintCompileOptions Flags = EBlueprintCompileOptions::SkipSave;
 	FKismetEditorUtilities::CompileBlueprint(Blueprint, Flags);
+	return Blueprint->Status != BS_Error;
+}
+
+bool UBlueprintEditorLibrary::CompileBlueprintWithResults(UBlueprint* Blueprint, FCompilerResultsLog& OutResults)
+{
+	if (!Blueprint)
+	{
+		return false;
+	}
+	// Kept out of a caller's transaction, as CompileBlueprint is.
+	TGuardValue<ITransaction*> NoTransaction(GUndo, nullptr);
+	// Skip saving this to avoid possible tautologies when saving and allow the user to manually save
+	FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipSave, &OutResults);
 	return Blueprint->Status != BS_Error;
 }
 
@@ -1116,6 +1139,7 @@ bool UBlueprintEditorLibrary::ImplementInterface(UBlueprint* Blueprint, UClass* 
 		return false;
 	}
 
+	Blueprint->Modify();
 	const bool bImplemented = FBlueprintEditorUtils::ImplementNewInterface(Blueprint, InterfaceClass->GetClassPathName());
 	if (bImplemented)
 	{
@@ -1211,7 +1235,8 @@ void UBlueprintEditorLibrary::RemoveFunctionGraph(UBlueprint* Blueprint, FName F
 	{
 		Blueprint->Modify();
 		InternalBlueprintEditorLibrary::CloseOpenEditors(Blueprint);
-		FBlueprintEditorUtils::RemoveGraph(Blueprint, FunctionGraph, EGraphRemoveFlags::MarkTransient);
+		// Recompile regenerates the skeleton class, which otherwise keeps the function and its name taken.
+		FBlueprintEditorUtils::RemoveGraph(Blueprint, FunctionGraph, EGraphRemoveFlags::Default);
 		UE::BlueprintReferences::InvalidatePalette(*Blueprint);
 	}
 	else
@@ -1278,7 +1303,7 @@ void UBlueprintEditorLibrary::RemoveGraph(UBlueprint* Blueprint, UEdGraph* Graph
 	}
 
 	InternalBlueprintEditorLibrary::CloseOpenEditors(Blueprint);
-	FBlueprintEditorUtils::RemoveGraph(Blueprint, Graph, EGraphRemoveFlags::MarkTransient);
+	FBlueprintEditorUtils::RemoveGraph(Blueprint, Graph, EGraphRemoveFlags::Default);
 }
 
 void UBlueprintEditorLibrary::RenameGraph(UEdGraph* Graph, const FString& NewNameStr)
@@ -1430,6 +1455,7 @@ void UBlueprintEditorLibrary::ReparentBlueprint(UBlueprint* Blueprint, UClass* N
 		UE_LOGF(LogBlueprintEditorLib, Warning, "'%ls' class hierarchy is changing, there could be possible data loss!", *Blueprint->GetFriendlyName());
 	}
 
+	Blueprint->Modify();
 	Blueprint->ParentClass = NewParentClass;
 
 	if (Blueprint->SimpleConstructionScript != nullptr)
@@ -1455,6 +1481,9 @@ void UBlueprintEditorLibrary::ReparentBlueprint(UBlueprint* Blueprint, UClass* N
 		CompileOptions |= EBlueprintCompileOptions::IncludeCDOInReferenceReplacement;
 	}
 
+	// Kept out of a caller's transaction, as CompileBlueprintWithResults is: undoing the recorded reinstancing would
+	// remove the replacement actors after their originals were destroyed.
+	TGuardValue<ITransaction*> NoTransaction(GUndo, nullptr);
 	FKismetEditorUtilities::CompileBlueprint(Blueprint, CompileOptions);
 }
 
@@ -1539,8 +1568,65 @@ int32 UBlueprintEditorLibrary::RemoveUnusedVariables(UBlueprint* Blueprint)
 	return NumRemovedVars;
 }
 
+namespace UE::BlueprintEditorLibrary::Private
+{
+	// The reparent picker's filter derives the allowed class family from the current parent. With that parent missing it
+	// takes every Blueprint for a non-Actor one and refuses all Actor classes, so the filter is given the native class
+	// the Blueprint last compiled against as its parent instead.
+	static bool CanReparentWithMissingParent(const UBlueprint& Blueprint, const UClass& NewParentClass)
+	{
+		const UClass* NativeParentClass = UBlueprintEditorLibrary::GetLastNativeParentClass(&Blueprint);
+		if (!NativeParentClass)
+		{
+			UE_LOGFMT(LogBlueprintEditorLib, Warning,
+				"Cannot reparent {BlueprintPath}: its parent class is missing and the native class it last compiled against is unknown.",
+				Blueprint.GetPathName());
+			return false;
+		}
+		UBlueprint& QueriedBlueprint = const_cast<UBlueprint&>(Blueprint);
+		TGuardValue<TSubclassOf<UObject>> NativeParent(QueriedBlueprint.ParentClass, TSubclassOf<UObject>(const_cast<UClass*>(NativeParentClass)));
+		return FBlueprintEditorUtils::IsValidBlueprintReparentTarget(&Blueprint, &NewParentClass);
+	}
+}
+
+const UClass* UBlueprintEditorLibrary::GetLastNativeParentClass(const UBlueprint* Blueprint)
+{
+	if (!Blueprint)
+	{
+		return nullptr;
+	}
+	// A parent that failed to load leaves ParentClass null, but the classes compiled from the Blueprint keep their super chain.
+	for (const UClass* CompiledClass : { Blueprint->GeneratedClass.Get(), Blueprint->SkeletonGeneratedClass.Get() })
+	{
+		for (const UClass* Super = CompiledClass ? CompiledClass->GetSuperClass() : nullptr; Super; Super = Super->GetSuperClass())
+		{
+			if (Super->HasAnyClassFlags(CLASS_Native))
+			{
+				return Super;
+			}
+		}
+	}
+	// The saved asset records its native parent class as an asset registry tag.
+	const IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	const FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(Blueprint), /*bIncludeOnlyOnDiskAssets*/ true);
+	FString NativeParentClassPath;
+	if (AssetData.IsValid() && AssetData.GetTagValue(FBlueprintTags::NativeParentClassPath, NativeParentClassPath))
+	{
+		const UClass* NativeParentClass = FSoftClassPath(FPackageName::ExportTextPathToObjectPath(NativeParentClassPath)).ResolveClass();
+		if (NativeParentClass && NativeParentClass->HasAnyClassFlags(CLASS_Native))
+		{
+			return NativeParentClass;
+		}
+	}
+	return nullptr;
+}
+
 bool UBlueprintEditorLibrary::CanReparentBlueprint(const UBlueprint* Blueprint, UClass* NewParentClass)
 {
+	if (Blueprint && NewParentClass && !Blueprint->ParentClass)
+	{
+		return UE::BlueprintEditorLibrary::Private::CanReparentWithMissingParent(*Blueprint, *NewParentClass);
+	}
 	return FBlueprintEditorUtils::IsValidBlueprintReparentTarget(Blueprint, NewParentClass);
 }
 
@@ -1599,7 +1685,6 @@ void UBlueprintEditorLibrary::ChangeMemberVariableType(UBlueprint* Blueprint, co
 	}
 	
 	Blueprint->Modify();
-	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 
 	if ((NewType.PinCategory == UEdGraphSchema_K2::PC_Object) ||
 		(NewType.PinCategory == UEdGraphSchema_K2::PC_Interface))
@@ -1657,6 +1742,9 @@ void UBlueprintEditorLibrary::ChangeMemberVariableType(UBlueprint* Blueprint, co
 		Variable.RepNotifyFunc = NAME_None;
 		Variable.ReplicationCondition = COND_None;
 	}
+
+	// After the change, so the regenerated skeleton holds the new type for the variable's nodes to take.
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 }
 
 void UBlueprintEditorLibrary::SetBlueprintVariableExposeOnSpawn(UBlueprint* Blueprint, const FName& VariableName, bool bExposeOnSpawn)
@@ -2034,6 +2122,7 @@ void UBlueprintEditorLibrary::SetBlueprintVariableInstanceEditable(UBlueprint* B
 		return;
 	}
 	
+	Blueprint->Modify();
 	FBlueprintEditorUtils::SetBlueprintOnlyEditableFlag(Blueprint, VariableName, !bInstanceEditable);
 }
 
@@ -2057,6 +2146,7 @@ void UBlueprintEditorLibrary::SetBlueprintVariableReadOnly(UBlueprint* Blueprint
 		return;
 	}
 
+	Blueprint->Modify();
 	FBlueprintEditorUtils::SetBlueprintPropertyReadOnlyFlag(Blueprint, VariableName, bReadOnly);
 }
 
@@ -2138,6 +2228,7 @@ void UBlueprintEditorLibrary::SetBlueprintVariableReplication(UBlueprint* Bluepr
 		UE_LOGF(LogBlueprintEditorLib, Warning, "Variable '%ls' not found in Blueprint.", *VariableName.ToString());
 		return;
 	}
+	Blueprint->Modify();
 
 	switch (Replication)
 	{
@@ -2205,8 +2296,10 @@ void UBlueprintEditorLibrary::SetBlueprintVariableCategory(UBlueprint* Blueprint
 	}
 	if (LocalScope)
 	{
-		if (FBPVariableDescription* LocalVar = FBlueprintEditorUtils::FindLocalVariable(Blueprint, LocalScope, VariableName))
+		UK2Node_FunctionEntry* FunctionEntry = nullptr;
+		if (FBPVariableDescription* LocalVar = FBlueprintEditorUtils::FindLocalVariable(Blueprint, LocalScope, VariableName, &FunctionEntry))
 		{
+			FunctionEntry->Modify();
 			LocalVar->Category = NewCategory.IsEmpty() ? UEdGraphSchema_K2::VR_DefaultCategory : NewCategory;
 			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 		}
@@ -2241,13 +2334,16 @@ void UBlueprintEditorLibrary::SetBlueprintVariableTooltip(UBlueprint* Blueprint,
 	}
 	if (LocalScope)
 	{
-		if (FBPVariableDescription* LocalVar = FBlueprintEditorUtils::FindLocalVariable(Blueprint, LocalScope, VariableName))
+		UK2Node_FunctionEntry* FunctionEntry = nullptr;
+		if (FBPVariableDescription* LocalVar = FBlueprintEditorUtils::FindLocalVariable(Blueprint, LocalScope, VariableName, &FunctionEntry))
 		{
+			FunctionEntry->Modify();
 			LocalVar->SetMetaData(FBlueprintMetadata::MD_Tooltip, *NewTooltip);
 			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 		}
 		return;
 	}
+	Blueprint->Modify();
 	FBlueprintEditorUtils::SetBlueprintVariableMetaData(Blueprint, VariableName, nullptr, FBlueprintMetadata::MD_Tooltip, NewTooltip);
 }
 
@@ -2637,6 +2733,11 @@ FEdGraphPinType UBlueprintEditorLibrary::GetBasicTypeByName(FName TypeName)
 		UEdGraphSchema_K2::PC_String,
 		UEdGraphSchema_K2::PC_Text,
 	};
+	// "float" and "double" name the two precisions of the real category.
+	if (TypeName == UEdGraphSchema_K2::PC_Float || TypeName == UEdGraphSchema_K2::PC_Double)
+	{
+		TypeName = UEdGraphSchema_K2::PC_Real;
+	}
 	if(!PrimitiveTypes.Contains(TypeName))
 	{
 		UE_LOGF(LogBlueprintEditorLib, Warning, "Primitive type: %ls not recognized, defaulting to int", *TypeName.ToString());

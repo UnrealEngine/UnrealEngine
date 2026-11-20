@@ -566,15 +566,15 @@ void FGraphDslServiceSpec::Define()
 			// Read at both the empty scope and a named scope so the write must invalidate both.
 			Service->Read(*Domain, Fixture.Path, FString(), false);
 			Service->Read(*Domain, Fixture.Path, TEXT("SubGraph"), false);
-			TestNotNull(TEXT("empty-scope session after read"), Service->GetSessionManager().Find(Fixture.Path, FString()));
-			TestNotNull(TEXT("scoped session after read"), Service->GetSessionManager().Find(Fixture.Path, TEXT("SubGraph")));
+			TestNotNull(TEXT("empty-scope session after read"), Service->GetSessionManager().Find(Fixture.Path, FString(), Domain->GetInfo().DomainName));
+			TestNotNull(TEXT("scoped session after read"), Service->GetSessionManager().Find(Fixture.Path, TEXT("SubGraph"), Domain->GetInfo().DomainName));
 
 			TValueOrError<FGraphDslResult, FGraphDslError> Write = Service->Write(*Domain, Fixture.Path, TEXT("(bind A (T))\n"), FString());
 			TestTrue(TEXT("write ok"), Write.IsValid());
 			// Any write invalidates every session for the asset, regardless of scope.
-			TestNull(TEXT("scoped session invalidated by write"), Service->GetSessionManager().Find(Fixture.Path, TEXT("SubGraph")));
+			TestNull(TEXT("scoped session invalidated by write"), Service->GetSessionManager().Find(Fixture.Path, TEXT("SubGraph"), Domain->GetInfo().DomainName));
 
-			const FGraphDslSession* Session = Service->GetSessionManager().Find(Fixture.Path, FString());
+			const FGraphDslSession* Session = Service->GetSessionManager().Find(Fixture.Path, FString(), Domain->GetInfo().DomainName);
 			TestNotNull(TEXT("fresh session after write"), Session);
 			if (Session && Write.IsValid())
 			{
