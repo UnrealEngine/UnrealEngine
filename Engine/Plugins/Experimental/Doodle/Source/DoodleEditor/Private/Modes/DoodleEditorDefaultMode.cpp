@@ -25,6 +25,7 @@
 #include "Modes/DoodleEditorContext.h"
 #include "ScopedTransaction.h"
 #include "ToolMenus.h"
+#include "Tools/DoodleSlatePressureCurve.h"
 #include "Tools/DoodleSlateToolSettings.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SBox.h"
@@ -240,6 +241,14 @@ void FDefaultMode::OnEnter()
 	OnProvidersChangedHandle = SceneProviderRegistry.OnProvidersChanged().AddSP(this, &FDefaultMode::RefreshSceneEntries);
 	OnSelectionChangedHandle = SceneProviderRegistry.OnSelectionChanged().AddSP(this, &FDefaultMode::RefreshSceneEntries);
 
+	if (UDoodleEditorSettings* const Settings = GetMutableDefault<UDoodleEditorSettings>())
+	{
+		OnPressureCurvesChangedHandle = Settings->OnPressureCurvesChanged().AddSP(this, &FDefaultMode::ReactivateActiveTool);
+	}
+
+	// The pressure curves can change while the mode is not active
+	ReactivateActiveTool();
+
 	RefreshSceneEntries();
 }
 
@@ -252,6 +261,16 @@ void FDefaultMode::OnExit()
 	}
 	OnProvidersChangedHandle.Reset();
 	OnSelectionChangedHandle.Reset();
+
+	if (UObjectInitialized())
+	{
+		if (UDoodleEditorSettings* const Settings = GetMutableDefault<UDoodleEditorSettings>())
+		{
+			Settings->OnPressureCurvesChanged().Remove(OnPressureCurvesChangedHandle);
+		}
+	}
+	OnPressureCurvesChangedHandle.Reset();
+
 	ConditionallySaveToolSettings();
 }
 
@@ -659,7 +678,13 @@ void FDefaultMode::ActivateTool(EDoodleSlateToolType InToolType)
 	ActiveToolType = InToolType;
 	ToolSettings.ToolType = InToolType;
 
-	DrawCanvas->SetCurrentTool(MakeSlateTool(ToolSettings));
+	const UDoodleEditorSettings* const Settings = GetDefault<UDoodleEditorSettings>();
+
+	const FSlatePressureCurves PressureCurves = Settings
+		? Settings->GetPressureCurves()
+		: MakeDefaultPressureCurves();
+
+	DrawCanvas->SetCurrentTool(MakeSlateTool(ToolSettings, PressureCurves));
 	UpdateToolboxLatestTools();
 
 	if (bToolTypeChanged)

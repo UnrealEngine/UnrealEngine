@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Curves/RichCurve.h"
 #include "HAL/Platform.h"
 
 #define UE_API DOODLESLATE_API
@@ -9,21 +10,27 @@
 namespace UE::Doodle
 {
 
-/** Curve mapping pressure to stroke scale, a multiple of the brush size */
-enum class ESlatePressureCurve : uint8
-{
-	None,
-	Linear,
-};
-
-/** Stroke scale at zero pressure, so light strokes never vanish */
+/** Lowest stroke scale a pressure maps to */
 inline constexpr float MinStrokeScale = 0.1f;
 
-/** Stroke scale at full pressure */
-inline constexpr float MaxStrokeScale = 1.5f;
+/** Highest stroke scale a pressure maps to */
+inline constexpr float MaxStrokeScale = 10.f;
 
-/** Returns the stroke scale for the pressure (0 to 1) on the given curve, or 1 for None */
-UE_API float EvaluatePressureCurve(ESlatePressureCurve InCurve, float InPressure);
+/** Curves that map stylus pressure, from 0 to 1, to how strokes are drawn */
+struct FSlatePressureCurves
+{
+	/** Multiple of the brush size at each pressure */
+	FRichCurve BrushSize;
+
+	/** Multiple of the eraser size at each pressure */
+	FRichCurve EraserSize;
+};
+
+/** Makes the curves strokes are drawn with by default */
+UE_API FSlatePressureCurves MakeDefaultPressureCurves();
+
+/** Returns the stroke scale the pressure (0 to 1) maps to on the given curve, from MinStrokeScale to MaxStrokeScale. A curve without keys returns its default value, or 1 when it has none. */
+UE_API float EvaluatePressureStrokeScale(const FRichCurve& InCurve, float InPressure);
 
 } // UE::Doodle
 

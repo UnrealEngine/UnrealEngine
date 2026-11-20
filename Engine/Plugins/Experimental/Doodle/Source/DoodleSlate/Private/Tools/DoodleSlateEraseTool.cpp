@@ -12,7 +12,6 @@
 #include "Math/UnrealMathUtility.h"
 #include "Primitives/DoodleEraser.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "Tools/DoodleSlatePressureCurve.h"
 #include "Tools/DoodleSlateToolContext.h"
 #include "Tools/DoodleSlateToolFunctions.h"
 
@@ -22,13 +21,13 @@ namespace UE::Doodle
 {
 
 FSlateEraseTool::FSlateEraseTool(FSlateEraseToolOptions InOptions)
-	: Options(InOptions)
+	: Options(MoveTemp(InOptions))
 {
 }
 
 void FSlateEraseTool::OnStart(const FSlateToolContext& InContext)
 {
-	if (!Stroke.Start(InContext, FSlateStrokeStartParams{ .BrushSize = Options.Size, .PressureCurve = ESlatePressureCurve::Linear }))
+	if (!Stroke.Start(InContext, FSlateStrokeStartParams{ .BrushSize = Options.Size, .SizeCurve = &Options.PressureSizeCurve }))
 	{
 		return;
 	}
