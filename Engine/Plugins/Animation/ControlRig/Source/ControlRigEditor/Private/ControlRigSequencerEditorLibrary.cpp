@@ -83,6 +83,9 @@
 #include "ExtensionLibraries/MovieSceneSectionExtensions.h"
 #include "TrackEditors/CommonAnimationTrackEditor.h"
 #include "IMovieSceneLinkedAnimTrackProvider.h"
+#include "Factories/AnimSequenceFactory.h"
+#include "IAssetTools.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Baker/SequencerBaker.h"
 #include "Baker/SequencerBakerSubsystem.h"
 #include "Sequencer/Scripting/ControlRigScriptingAccess.h"
@@ -1017,6 +1020,28 @@ static bool RunPendingConstruction(UControlRig* ControlRig)
 	return false;
 }
 
+/**
+ * Runs a construction requested since the rig last evaluated, then evaluates the focused Sequencer at its current time and the rig,
+ * so the rig holds its sequenced pose. Returns whether a construction ran. Call it before looking up any control element.
+ */
+static bool FlushPendingConstruction(UControlRig* ControlRig)
+{
+	if (!ControlRig || !ControlRig->IsConstructionRequired() || !RunPendingConstruction(ControlRig))
+	{
+		return false;
+	}
+	if (const TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset())
+	{
+		const FQualifiedFrameTime GlobalTime = Sequencer->GetGlobalTime();
+		const FMovieSceneContext Context = FMovieSceneContext(FMovieSceneEvaluationRange(GlobalTime.Time, GlobalTime.Rate), Sequencer->GetPlaybackStatus()).SetHasJumped(true);
+		Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
+		FConstraintsManagerController::Get(ControlRig->GetWorld()).EvaluateAllConstraints();
+	}
+	UE::TScopeLock EvaluateLock(ControlRig->GetEvaluateMutex());
+	ControlRig->Evaluate_AnyThread();
+	return true;
+}
+
 namespace UE::Private
 {
 	/** Set by SetInteraction while a tool drags controls through the setters. */
@@ -1040,10 +1065,17 @@ static FFrameNumber ToTickFrame(const UMovieScene& InMovieScene, FFrameNumber In
 class FRigValueCheck
 {
 public:
-	/** Sets InValue on the control without keying. Layered rigs, rigs with a pending construction and constrained controls are not checked. */
+	/**
+	 * Sets InValue on the control without keying. Layered rigs and constrained controls are not checked.
+	 * The caller runs FlushPendingConstruction before looking up the control.
+	 */
 	void Add(UControlRig* ControlRig, FRigControlElement* Control, const FRigControlValue& InValue, const FVector* InSpecifiedEulerAngle)
 	{
-		if (!ControlRig || !Control || ControlRig->IsAdditive() || ControlRig->IsConstructionRequired())
+		if (!ControlRig || !Control || ControlRig->IsAdditive())
+		{
+			return;
+		}
+		if (!ensureMsgf(!ControlRig->IsConstructionRequired(), TEXT("FRigValueCheck: call FlushPendingConstruction before looking up control '%s'"), *Control->GetFName().ToString()))
 		{
 			return;
 		}
@@ -1341,6 +1373,7 @@ void UControlRigSequencerEditorLibrary::TransformControlsAboutPivot(ULevelSequen
 		Scripting::RaiseError(FString::Printf(TEXT("%s: Control Rig '%s' has no hierarchy"), FunctionName, *ControlRig->GetName()));
 		return;
 	}
+	FlushPendingConstruction(ControlRig);
 	if (ControlNames.IsEmpty() || Frames.IsEmpty())
 	{
 		Scripting::RaiseError(FString::Printf(TEXT("%s: ControlNames and Frames must not be empty"), FunctionName));
@@ -2362,7 +2395,7 @@ static void LocalSetControlRigWorldTransforms(ULevelSequence* LevelSequence,UCon
 			Scripting::RaiseError(FString::Printf(TEXT("%s: Control Rig '%s' is not bound to a scene component in an actor"), FunctionName, *ControlRig->GetName()));
 			return;
 		}
-		RunPendingConstruction(ControlRig);
+		FlushPendingConstruction(ControlRig);
 		FRigControlElement* ControlElement = ControlRig->GetHierarchy()->Find<FRigControlElement>((FRigElementKey(ControlName, ERigElementType::Control)));
 		UMovieSceneSequence* FocusedSequence = SequencerPtr->GetFocusedMovieSceneSequence();
 		UMovieScene* MovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
@@ -2492,6 +2525,275 @@ bool UControlRigSequencerEditorLibrary::BakeKeys(FFrameNumber BakeInterval, UMov
 	return true;
 }
 
+namespace UE::ControlRigEditor::LinkedAnimScripting
+{
+	/** Raises "<FunctionName>: <error>" and returns false unless USequencerToolsFunctionLibrary::CanLinkAnimSequence allows the link. */
+	static bool CheckCanLinkAnimSequence(ULevelSequence* Sequence, UAnimSequence* AnimSequence, const UAnimSeqExportOption* ExportOptions,
+		const FMovieSceneBindingProxy& Binding, const TCHAR* FunctionName)
+	{
+		FString Error;
+		if (!USequencerToolsFunctionLibrary::CanLinkAnimSequence(Sequence, AnimSequence, ExportOptions, Binding, Error))
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: %s"), FunctionName, *Error));
+			return false;
+		}
+		return true;
+	}
+
+	/** The AnimSequence of the binding's last link with no custom time range, the link the linked anim track providers use, or null. */
+	static UAnimSequence* FindAutoBakeAnimSequence(const TSharedPtr<ISequencer>& Sequencer, const FGuid& BindingID)
+	{
+		const TArray<FLevelSequenceAnimSequenceLinkItem*> Items = UE::Sequencer::FCommonAnimationTrackEditor::GetLinkedAnimSequences(Sequencer, BindingID);
+		for (int32 Index = Items.Num() - 1; Index >= 0; --Index)
+		{
+			if (Items[Index] && !Items[Index]->bUseCustomTimeRange)
+			{
+				return Items[Index]->ResolveAnimSequence();
+			}
+		}
+		return nullptr;
+	}
+
+	/** Raises and returns false unless every binding is in the level sequence and none is repeated. */
+	static bool CheckBindings(ULevelSequence* LevelSequence, TConstArrayView<FMovieSceneBindingProxy> Bindings, const TCHAR* FunctionName)
+	{
+		for (int32 Index = 0; Index < Bindings.Num(); ++Index)
+		{
+			const FMovieSceneBindingProxy& Binding = Bindings[Index];
+			if (Binding.Sequence != LevelSequence || !LevelSequence->GetMovieScene()->FindBinding(Binding.BindingID))
+			{
+				Scripting::RaiseError(FString::Printf(TEXT("%s: The binding at index %d does not belong to the sequence focused in Sequencer"), FunctionName, Index));
+				return false;
+			}
+			for (int32 EarlierIndex = 0; EarlierIndex < Index; ++EarlierIndex)
+			{
+				if (Bindings[EarlierIndex].BindingID == Binding.BindingID)
+				{
+					Scripting::RaiseError(FString::Printf(TEXT("%s: The binding at index %d is repeated"), FunctionName, Index));
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	/** Where and from what skeleton a new linked AnimSequence is created. */
+	struct FNewLinkedAnimSequence
+	{
+		USkeleton* Skeleton = nullptr;
+		USkeletalMesh* SkeletalMesh = nullptr;
+		FString PackagePath;
+		FString AssetName;
+	};
+
+	/**
+	 * Resolves InPackagePath and InAssetName, or when empty the mesh's folder and a "<Mesh>_Sequence" name unique in the folder, as the
+	 * editor's Create Linked Animation Sequence dialog offers, and checks the asset can be created there. Raises and returns false otherwise.
+	 */
+	static bool ResolveNewLinkedAnimSequence(const TSharedPtr<ISequencer>& Sequencer, const FGuid& BindingID, const FString& InPackagePath,
+		const FString& InAssetName, FNewLinkedAnimSequence& OutNew, const TCHAR* FunctionName)
+	{
+		const USkeletalMeshComponent* Component = UE::Sequencer::FCommonAnimationTrackEditor::AcquireSkeletalMeshFromObjectGuid(BindingID, Sequencer);
+		OutNew.SkeletalMesh = Component ? Component->GetSkeletalMeshAsset() : nullptr;
+		OutNew.Skeleton = UE::Sequencer::FCommonAnimationTrackEditor::AcquireSkeletonFromObjectGuid(BindingID, Sequencer);
+		if (!OutNew.Skeleton)
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: The binding has no skeleton to create an AnimSequence for"), FunctionName));
+			return false;
+		}
+		const UObject* NameBase = OutNew.SkeletalMesh ? static_cast<const UObject*>(OutNew.SkeletalMesh) : OutNew.Skeleton;
+		const FString BasePackageName = NameBase->GetOutermost()->GetName();
+		OutNew.PackagePath = InPackagePath.IsEmpty() ? FPackageName::GetLongPackagePath(BasePackageName) : InPackagePath;
+		if (!FPackageName::IsValidPath(OutNew.PackagePath))
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: '%s' is not a valid package path"), FunctionName, *OutNew.PackagePath));
+			return false;
+		}
+		OutNew.AssetName = InAssetName;
+		if (OutNew.AssetName.IsEmpty())
+		{
+			FString UniquePackageName;
+			IAssetTools::Get().CreateUniqueAssetName(OutNew.PackagePath / FPackageName::GetShortName(BasePackageName), TEXT("_Sequence"), UniquePackageName, OutNew.AssetName);
+		}
+		FText InvalidReason;
+		if (!FName::IsValidXName(OutNew.AssetName, INVALID_OBJECTNAME_CHARACTERS, &InvalidReason))
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: '%s' is not a valid asset name: %s"), FunctionName, *OutNew.AssetName, *InvalidReason.ToString()));
+			return false;
+		}
+		const FString PackageName = OutNew.PackagePath / OutNew.AssetName;
+		if (!FPackageName::IsValidLongPackageName(PackageName, false, &InvalidReason))
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: '%s' is not a valid package name: %s"), FunctionName, *PackageName, *InvalidReason.ToString()));
+			return false;
+		}
+		// Counts a package in memory that holds any object as an existing asset.
+		bool bPackageHoldsObjects = false;
+		if (const UPackage* ExistingPackage = FindPackage(nullptr, *PackageName))
+		{
+			ForEachObjectWithPackage(ExistingPackage, [&bPackageHoldsObjects](UObject*)
+			{
+				bPackageHoldsObjects = true;
+				return false;
+			}, EGetObjectsFlags::None, RF_NoFlags, EInternalObjectFlags::Garbage);
+		}
+		if (bPackageHoldsObjects || FPackageName::DoesPackageExist(PackageName))
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: An asset already exists at '%s'"), FunctionName, *PackageName));
+			return false;
+		}
+		return Scripting::CheckNewAsset(PackageName + TEXT(".") + OutNew.AssetName, FunctionName);
+	}
+
+	/** Creates the AnimSequence with the factory the editor's Create Linked Animation Sequence dialog uses. Raises and returns null on failure. */
+	static UAnimSequence* CreateNewLinkedAnimSequence(const FNewLinkedAnimSequence& New, const TCHAR* FunctionName)
+	{
+		UAnimSequenceFactory* Factory = NewObject<UAnimSequenceFactory>();
+		Factory->TargetSkeleton = New.Skeleton;
+		Factory->PreviewSkeletalMesh = New.SkeletalMesh;
+		UAnimSequence* AnimSequence = Cast<UAnimSequence>(IAssetTools::Get().CreateAsset(New.AssetName, New.PackagePath, UAnimSequence::StaticClass(), Factory));
+		if (!AnimSequence)
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: Failed to create AnimSequence '%s'"), FunctionName, *(New.PackagePath / New.AssetName)));
+		}
+		return AnimSequence;
+	}
+
+	/** Removes the AnimSequence's links to the binding, removes it from the asset registry and moves it out of its package. */
+	static void DiscardLinkedAnimSequence(const FMovieSceneBindingProxy& Binding, UAnimSequence* AnimSequence)
+	{
+		UControlRigSequencerEditorLibrary::UnlinkAnimSequence(Binding, AnimSequence);
+		UPackage* Package = AnimSequence->GetPackage();
+		FAssetRegistryModule::AssetDeleted(AnimSequence);
+		AnimSequence->ClearFlags(RF_Standalone | RF_Public);
+		AnimSequence->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+		AnimSequence->MarkAsGarbage();
+		Package->SetDirtyFlag(false);
+	}
+
+	/** Discards the AnimSequences created for the bindings at their indices and empties Created. */
+	static void DiscardCreatedAnimSequences(TConstArrayView<FMovieSceneBindingProxy> Bindings, TArray<TPair<int32, UAnimSequence*>>& Created)
+	{
+		for (const TPair<int32, UAnimSequence*>& Pair : Created)
+		{
+			DiscardLinkedAnimSequence(Bindings[Pair.Key], Pair.Value);
+		}
+		Created.Reset();
+	}
+
+	/** The tracks on the binding. */
+	static TArray<UMovieSceneTrack*> GetBindingTracks(const ULevelSequence* LevelSequence, const FGuid& BindingID)
+	{
+		TArray<UMovieSceneTrack*> Tracks;
+		if (const FMovieSceneBinding* Binding = LevelSequence->GetMovieScene()->FindBinding(BindingID))
+		{
+			for (UMovieSceneTrack* Track : Binding->GetTracks())
+			{
+				Tracks.Add(Track);
+			}
+		}
+		return Tracks;
+	}
+
+	/** Raises and returns false unless every AnimSequence the binding's auto bake links bake into is writable. */
+	static bool CheckAutoBakeLinksWritable(const TSharedPtr<ISequencer>& Sequencer, const FGuid& BindingID, const TCHAR* FunctionName)
+	{
+		for (FLevelSequenceAnimSequenceLinkItem* Item : UE::Sequencer::FCommonAnimationTrackEditor::GetLinkedAnimSequences(Sequencer, BindingID))
+		{
+			UAnimSequence* AnimSequence = Item && Item->bAutoBake ? Item->ResolveAnimSequence() : nullptr;
+			if (AnimSequence && !Scripting::CheckAccess(AnimSequence, true, FunctionName, TEXT("The linked AnimSequence is null")))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Removes the tracks on the binding that are not in TracksBefore. */
+	static void RemoveAddedTracks(ULevelSequence* LevelSequence, const FGuid& BindingID, const TArray<UMovieSceneTrack*>& TracksBefore)
+	{
+		UMovieScene* MovieScene = LevelSequence->GetMovieScene();
+		for (UMovieSceneTrack* Track : GetBindingTracks(LevelSequence, BindingID))
+		{
+			if (!TracksBefore.Contains(Track))
+			{
+				MovieScene->RemoveTrack(*Track);
+			}
+		}
+	}
+
+	/**
+	 * Gives each binding, already checked with CheckBindings, an auto bake linked AnimSequence, creating a missing one with
+	 * CreateLinkedAnimSequence's defaults. Checks that every AnimSequence the linked track plays or an auto bake link bakes into is writable,
+	 * and that the level sequence may reference the AnimSequences the linked tracks play.
+	 * Creates no AnimSequence until every binding passes, and bakes the created ones only after their references pass.
+	 * OutCreated gets the created AnimSequences with their binding index. Raises and returns false on failure, discarding any it created.
+	 */
+	static bool PrepareAutoBake(const TSharedPtr<ISequencer>& Sequencer, ULevelSequence* LevelSequence, TConstArrayView<FMovieSceneBindingProxy> Bindings,
+		TArray<TPair<int32, UAnimSequence*>>& OutCreated, const TCHAR* FunctionName)
+	{
+		OutCreated.Reset();
+		TArray<int32> MissingLinks;
+		TArray<const UObject*> LinkedAnimSequences;
+		for (int32 Index = 0; Index < Bindings.Num(); ++Index)
+		{
+			const FGuid& BindingID = Bindings[Index].BindingID;
+			if (!CheckAutoBakeLinksWritable(Sequencer, BindingID, FunctionName))
+			{
+				return false;
+			}
+			if (UAnimSequence* Linked = FindAutoBakeAnimSequence(Sequencer, BindingID))
+			{
+				if (!Scripting::CheckAccess(Linked, true, FunctionName, TEXT("The linked AnimSequence is null")))
+				{
+					return false;
+				}
+				LinkedAnimSequences.Add(Linked);
+				continue;
+			}
+			FNewLinkedAnimSequence New;
+			if (!ResolveNewLinkedAnimSequence(Sequencer, BindingID, FString(), FString(), New, FunctionName))
+			{
+				return false;
+			}
+			MissingLinks.Add(Index);
+		}
+		// The linked tracks auto bake creates make the level sequence reference every linked AnimSequence.
+		if (!Scripting::CheckAssetReferences(LevelSequence, LinkedAnimSequences, FunctionName))
+		{
+			return false;
+		}
+
+		TArray<const UObject*> CreatedAnimSequences;
+		for (const int32 Index : MissingLinks)
+		{
+			// Resolved again so each default name is unique among the AnimSequences created here.
+			FNewLinkedAnimSequence New;
+			UAnimSequence* AnimSequence = ResolveNewLinkedAnimSequence(Sequencer, Bindings[Index].BindingID, FString(), FString(), New, FunctionName)
+				? CreateNewLinkedAnimSequence(New, FunctionName)
+				: nullptr;
+			if (!AnimSequence)
+			{
+				DiscardCreatedAnimSequences(Bindings, OutCreated);
+				return false;
+			}
+			OutCreated.Emplace(Index, AnimSequence);
+			CreatedAnimSequences.Add(AnimSequence);
+		}
+		bool bCreatedLinked = Scripting::CheckAssetReferences(LevelSequence, CreatedAnimSequences, FunctionName);
+		for (int32 CreatedIndex = 0; bCreatedLinked && CreatedIndex < OutCreated.Num(); ++CreatedIndex)
+		{
+			bCreatedLinked = UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer(OutCreated[CreatedIndex].Value, nullptr, Bindings[OutCreated[CreatedIndex].Key], true);
+		}
+		if (!bCreatedLinked)
+		{
+			DiscardCreatedAnimSequences(Bindings, OutCreated);
+			return false;
+		}
+		return true;
+	}
+}
+
 bool UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer(UAnimSequence* AnimSequence, UAnimSeqExportOption* ExportOptions, const FMovieSceneBindingProxy& Binding, bool bCreateLink)
 {
 	//get level sequence if one exists...
@@ -2524,9 +2826,8 @@ bool UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer(UAnimSeq
 	{
 		return false;
 	}
-	// The link edits the level sequence too, so it is checked before the export writes the AnimSequence.
-	if (bCreateLink && (!UE::ControlRigEditor::Scripting::CheckAccess(Sequence, true, TEXT("ExportAnimSequenceFromSequencer"), TEXT("The level sequence is null"))
-		|| !UE::ControlRigEditor::Scripting::CheckLinkReferences(Sequence, AnimSequence, TEXT("ExportAnimSequenceFromSequencer"))))
+	// Checks the link before the export writes the AnimSequence.
+	if (bCreateLink && !UE::ControlRigEditor::LinkedAnimScripting::CheckCanLinkAnimSequence(Sequence, AnimSequence, ExportOptions, Binding, TEXT("ExportAnimSequenceFromSequencer")))
 	{
 		return false;
 	}
@@ -2860,33 +3161,137 @@ UMovieSceneTrack* UControlRigSequencerEditorLibrary::GetLinkedAnimTrack(const FM
 
 UMovieSceneTrack* UControlRigSequencerEditorLibrary::GetOrCreateLinkedAnimTrack(const FMovieSceneBindingProxy& InBinding)
 {
-	TSharedPtr<ISequencer> Sequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireSequencer(TEXT("GetOrCreateLinkedAnimTrack"));
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("GetOrCreateLinkedAnimTrack");
+	TSharedPtr<ISequencer> Sequencer = SequencerLibraryScripting::RequireSequencer(FunctionName);
 	if (!Sequencer.IsValid())
 	{
 		return nullptr;
 	}
+	ULevelSequence* LevelSequence = Cast<ULevelSequence>(Sequencer->GetFocusedMovieSceneSequence());
+	const TConstArrayView<FMovieSceneBindingProxy> Bindings = MakeArrayView(&InBinding, 1);
+	if (!Scripting::CheckMovieScene(LevelSequence, false, FunctionName) || !LinkedAnimScripting::CheckBindings(LevelSequence, Bindings, FunctionName))
+	{
+		return nullptr;
+	}
+	const IMovieSceneLinkedAnimTrackProvider* Provider = UE::Sequencer::FCommonAnimationTrackEditor::FindProviderForBinding(Sequencer, InBinding.BindingID);
+	if (UMovieSceneTrack* ExistingTrack = Provider ? Provider->GetLinkedAnimTrack(Sequencer, InBinding.BindingID) : nullptr)
+	{
+		return ExistingTrack;
+	}
+	if (!Scripting::CheckMovieScene(LevelSequence, true, FunctionName))
+	{
+		return nullptr;
+	}
+	FScopedTransaction Transaction(LOCTEXT("GetOrCreateLinkedAnimTrack_Transaction", "Create Linked Anim Track"), !GIsTransacting);
+	TArray<TPair<int32, UAnimSequence*>> Created;
+	if (!LinkedAnimScripting::PrepareAutoBake(Sequencer, LevelSequence, Bindings, Created, FunctionName))
+	{
+		Transaction.Cancel();
+		return nullptr;
+	}
+	const TArray<UMovieSceneTrack*> TracksBefore = LinkedAnimScripting::GetBindingTracks(LevelSequence, InBinding.BindingID);
 	UMovieSceneTrack* Track = UE::Sequencer::FCommonAnimationTrackEditor::GetOrCreateLinkedAnimTrack(Sequencer, InBinding.BindingID);
 	if (!Track)
 	{
-		UE::ControlRigEditor::Scripting::RaiseError(TEXT("GetOrCreateLinkedAnimTrack: Failed to find or create a linked animation track for the binding"));
+		LinkedAnimScripting::RemoveAddedTracks(LevelSequence, InBinding.BindingID, TracksBefore);
+		LinkedAnimScripting::DiscardCreatedAnimSequences(Bindings, Created);
+		Transaction.Cancel();
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Failed to find or create a linked animation track for the binding"), FunctionName));
 	}
 	return Track;
 }
 
+UAnimSequence* UControlRigSequencerEditorLibrary::CreateLinkedAnimSequence(const FMovieSceneBindingProxy& Binding, const FString& PackagePath, const FString& AssetName)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("CreateLinkedAnimSequence");
+	ULevelSequence* LevelSequence = Cast<ULevelSequence>(Binding.Sequence);
+	const TSharedPtr<ISequencer> Sequencer = SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, FunctionName);
+	if (!Sequencer || !Scripting::CheckMovieScene(LevelSequence, true, FunctionName))
+	{
+		return nullptr;
+	}
+	if (!LevelSequence->GetMovieScene()->FindBinding(Binding.BindingID))
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: The binding does not belong to the level sequence"), FunctionName));
+		return nullptr;
+	}
+	if (!UE::Sequencer::FCommonAnimationTrackEditor::GetLinkedAnimSequences(Sequencer, Binding.BindingID).IsEmpty())
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: The binding already has a linked anim sequence, remove it first with UnlinkAnimSequence or DeleteLinkedAnimTrack"), FunctionName));
+		return nullptr;
+	}
+	LinkedAnimScripting::FNewLinkedAnimSequence New;
+	if (!LinkedAnimScripting::ResolveNewLinkedAnimSequence(Sequencer, Binding.BindingID, PackagePath, AssetName, New, FunctionName))
+	{
+		return nullptr;
+	}
+	FScopedTransaction Transaction(LOCTEXT("CreateLinkedAnimSequence_Transaction", "Create Linked Anim Sequence"), !GIsTransacting);
+	UAnimSequence* AnimSequence = LinkedAnimScripting::CreateNewLinkedAnimSequence(New, FunctionName);
+	if (AnimSequence && !ExportAnimSequenceFromSequencer(AnimSequence, nullptr, Binding, true))
+	{
+		LinkedAnimScripting::DiscardLinkedAnimSequence(Binding, AnimSequence);
+		AnimSequence = nullptr;
+	}
+	if (!AnimSequence)
+	{
+		Transaction.Cancel();
+	}
+	return AnimSequence;
+}
+
 void UControlRigSequencerEditorLibrary::AddAutoBake(const TArray<FMovieSceneBindingProxy>& InBindings)
 {
-	TSharedPtr<ISequencer> Sequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireSequencer(TEXT("AddAutoBake"));
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("AddAutoBake");
+	TSharedPtr<ISequencer> Sequencer = SequencerLibraryScripting::RequireSequencer(FunctionName);
 	if (!Sequencer.IsValid())
 	{
 		return;
 	}
+	ULevelSequence* LevelSequence = Cast<ULevelSequence>(Sequencer->GetFocusedMovieSceneSequence());
+	if (!Scripting::CheckMovieScene(LevelSequence, true, FunctionName) || !LinkedAnimScripting::CheckBindings(LevelSequence, InBindings, FunctionName))
+	{
+		return;
+	}
+	FScopedTransaction Transaction(LOCTEXT("AddAutoBake_Transaction", "Add Auto Bake"), !GIsTransacting);
+	TArray<TPair<int32, UAnimSequence*>> Created;
+	if (!LinkedAnimScripting::PrepareAutoBake(Sequencer, LevelSequence, InBindings, Created, FunctionName))
+	{
+		Transaction.Cancel();
+		return;
+	}
 	TArray<FGuid> Guids;
+	TArray<TArray<UMovieSceneTrack*>> TracksBefore;
 	Guids.Reserve(InBindings.Num());
+	TracksBefore.Reserve(InBindings.Num());
 	for (const FMovieSceneBindingProxy& Binding : InBindings)
 	{
 		Guids.Add(Binding.BindingID);
+		TracksBefore.Add(LinkedAnimScripting::GetBindingTracks(LevelSequence, Binding.BindingID));
 	}
 	UE::Sequencer::FCommonAnimationTrackEditor::ConfigureAutoBake(Sequencer, Guids);
+
+	// Removes the tracks and created AnimSequence of a binding that got no linked track.
+	TArray<FString> FailedIndices;
+	for (int32 Index = 0; Index < Guids.Num(); ++Index)
+	{
+		const IMovieSceneLinkedAnimTrackProvider* Provider = UE::Sequencer::FCommonAnimationTrackEditor::FindProviderForBinding(Sequencer, Guids[Index]);
+		if (!Provider || !Provider->GetLinkedAnimTrack(Sequencer, Guids[Index]))
+		{
+			LinkedAnimScripting::RemoveAddedTracks(LevelSequence, Guids[Index], TracksBefore[Index]);
+			if (const TPair<int32, UAnimSequence*>* CreatedForBinding = Created.FindByPredicate([Index](const TPair<int32, UAnimSequence*>& Pair) { return Pair.Key == Index; }))
+			{
+				LinkedAnimScripting::DiscardLinkedAnimSequence(InBindings[Index], CreatedForBinding->Value);
+			}
+			FailedIndices.Add(FString::FromInt(Index));
+		}
+	}
+	if (!FailedIndices.IsEmpty())
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Auto bake could not be set up for the bindings at indices %s"), FunctionName, *FString::Join(FailedIndices, TEXT(", "))));
+	}
 }
 
 void UControlRigSequencerEditorLibrary::AddAutoBakeWithAnimSequences(const TArray<FMovieSceneBindingProxy>& InBindings, const TArray<UAnimSequence*>& InAnimSequences)
@@ -4141,7 +4546,9 @@ namespace UE::Private
 			: ControlRig(InControlRig)
 			, ControlName(InControlName)
 			, FunctionName(InFunctionName)
-		{}
+		{
+			FlushPendingConstruction(InControlRig);
+		}
 
 		FRigControlElement* GetControl(const TFunctionRef<bool(const ERigControlType ControlType)>& InTypeFilter) const
 		{
@@ -6695,6 +7102,11 @@ bool UControlRigSequencerEditorLibrary::ReplaceControlRig(UMovieSceneTrack* InTr
 	if (OwnerTrack && OwnerTrack != CRTrack && OwnerTrack->GetControlRig() == InControlRig)
 	{
 		RaiseError(FString::Printf(TEXT("%s: Control Rig '%s' is on another track, '%s'"), FunctionName, *InControlRig->GetName(), *OwnerTrack->GetName()));
+		return false;
+	}
+	// Checks that the rig's current outer, which the track renames the rig out of, is writable.
+	if (!UE::ControlRigEditor::Scripting::CheckAccess(InControlRig->GetOuter(), true, FunctionName, TEXT("The Control Rig has no outer")))
+	{
 		return false;
 	}
 	if (OldControlRig && OldControlRig->IsAdditive() != InControlRig->IsAdditive())
@@ -9478,11 +9890,11 @@ UAsyncFunctionResultVoid* UControlRigSequencerEditorLibrary::ExportAnimSequenceF
 	using namespace UE::ControlRigEditor;
 	static const TCHAR* FunctionName = TEXT("ExportAnimSequenceFromSequencerAsync");
 	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
-	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [AnimSequence, &Binding, bCreateLink]()
+	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [AnimSequence, ExportOption, &Binding, bCreateLink]()
 	{
 		return Scripting::CheckAccess(AnimSequence, true, FunctionName, TEXT("The animation sequence is null"))
 			&& Scripting::CheckAccess(Binding.Sequence, bCreateLink, FunctionName, TEXT("The binding has no sequence"))
-			&& (!bCreateLink || Scripting::CheckLinkReferences(Binding.Sequence.Get(), AnimSequence, FunctionName));
+			&& (!bCreateLink || LinkedAnimScripting::CheckCanLinkAnimSequence(Cast<ULevelSequence>(Binding.Sequence.Get()), AnimSequence, ExportOption, Binding, FunctionName));
 	}))
 	{
 		SequencerLibraryAsync::EditAfterWorldTick(Result, FunctionName, { AnimSequence, ExportOption, Binding.Sequence.Get() },

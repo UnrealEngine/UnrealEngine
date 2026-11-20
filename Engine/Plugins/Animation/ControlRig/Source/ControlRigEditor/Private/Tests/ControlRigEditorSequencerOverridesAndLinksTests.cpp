@@ -10,7 +10,9 @@
 #include "AnimSequenceLevelSequenceLink.h"
 #include "Baker/SequencerBaker.h"
 #include "Baker/SequencerBakerSubsystem.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "ControlRigOverride.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
@@ -462,6 +464,116 @@ bool FControlRigEditorSequencerAutoBakeWithAnimSequencesTest::RunTest(const FStr
 	{
 		AddInfo(FString::Join(Errors, TEXT(" | ")));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerLinkedAnimTracksTest,
+	"AI.ControlRigEditorSequencer.LinkedAnimTracks",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FControlRigEditorSequencerLinkedAnimTracksTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ControlRigEditor::Tests;
+	using namespace UE::ControlRigEditor::Tests::OverridesAndLinks;
+	FControlRigSequenceFixture Fixture;
+	if (!TestTrue(TEXT("Fixture is open with an FK Control Rig track"), Fixture.IsValid()))
+	{
+		return false;
+	}
+	const FString Folder = FString::Printf(TEXT("/Game/Automation/ControlRigEditorSequencer/%s"), *FGuid::NewGuid().ToString());
+	const FMovieSceneBindingProxy& Binding = Fixture.Binding;
+	UAnimSequence* Created = nullptr;
+	UAnimSequence* Existing = NewAnimSequence(Folder, TEXT("Existing"));
+	ULevelSequence* OtherSequence = NewLevelSequence(Folder, TEXT("OtherSequence"));
+	ON_SCOPE_EXIT
+	{
+		if (Created)
+		{
+			UControlRigSequencerEditorLibrary::UnlinkAnimSequence(Binding, Created);
+			ReleaseAnimSequence(Created);
+		}
+		ReleaseAnimSequence(Existing);
+		ReleaseObject(OtherSequence);
+	};
+
+	// A repeated binding raises before anything is created.
+	const int32 NumTracksBefore = Fixture.Sequence->GetMovieScene()->FindBinding(Binding.BindingID)->GetTracks().Num();
+	TArray<FString> Errors = CaptureScriptErrors([&Binding]()
+	{
+		UControlRigSequencerEditorLibrary::AddAutoBake({ Binding, Binding });
+	});
+	TestTrue(TEXT("Adding auto bake for a repeated binding raises"), IsSingleError(Errors, TEXT("The binding at index 1 is repeated")));
+	TestTrue(TEXT("The repeated binding gets no link"), UControlRigSequencerEditorLibrary::GetLinkedAnimSequences(Binding).IsEmpty());
+	TestEqual(TEXT("The repeated binding gets no track"), Fixture.Sequence->GetMovieScene()->FindBinding(Binding.BindingID)->GetTracks().Num(), NumTracksBefore);
+
+	// An existing asset, an invalid path or an invalid asset name raises before anything is created.
+	UAnimSequence* Refused = nullptr;
+	Errors = CaptureScriptErrors([&Refused, &Binding, &Folder]()
+	{
+		Refused = UControlRigSequencerEditorLibrary::CreateLinkedAnimSequence(Binding, Folder, TEXT("Existing"));
+	});
+	TestTrue(TEXT("Creating over an existing asset raises"), !Refused && IsSingleError(Errors, TEXT("An asset already exists")));
+	Errors = CaptureScriptErrors([&Binding]()
+	{
+		UControlRigSequencerEditorLibrary::CreateLinkedAnimSequence(Binding, TEXT("NotAPath"), TEXT("Invalid"));
+	});
+	TestTrue(TEXT("An invalid package path raises"), IsSingleError(Errors, TEXT("is not a valid package path")));
+	Errors = CaptureScriptErrors([&Binding, &Folder]()
+	{
+		UControlRigSequencerEditorLibrary::CreateLinkedAnimSequence(Binding, Folder, TEXT("Walk(1)"));
+	});
+	TestTrue(TEXT("An invalid asset name raises"), IsSingleError(Errors, TEXT("is not a valid asset name")));
+	TestNull(TEXT("No package is created for an invalid asset name"), FindPackage(nullptr, *(Folder / TEXT("Walk(1)"))));
+	TestTrue(TEXT("The refused creates add no link"), UControlRigSequencerEditorLibrary::GetLinkedAnimSequences(Binding).IsEmpty());
+
+	// CreateLinkedAnimSequence creates the anim sequence at the path, bakes the binding into it and links it.
+	Errors = CaptureScriptErrors([&Created, &Binding, &Folder]()
+	{
+		Created = UControlRigSequencerEditorLibrary::CreateLinkedAnimSequence(Binding, Folder, TEXT("CreatedLinked"));
+	});
+	TestTrue(TEXT("Creating a linked anim sequence raises nothing"), Errors.IsEmpty());
+	TestNotNull(TEXT("Creating a linked anim sequence returns it"), Created);
+	if (!Created)
+	{
+		AddInfo(FString::Join(Errors, TEXT(" | ")));
+		return false;
+	}
+	TestEqual(TEXT("The anim sequence is created at the path"), Created->GetPathName(), Folder / TEXT("CreatedLinked.CreatedLinked"));
+	TestTrue(TEXT("The anim sequence uses the binding's skeleton"),
+		Created->GetSkeleton() && Created->GetSkeleton() == Fixture.Actor->GetSkeletalMeshComponent()->GetSkeletalMeshAsset()->GetSkeleton());
+	const TArray<FLevelSequenceAnimSequenceLinkItem> Links = UControlRigSequencerEditorLibrary::GetLinkedAnimSequences(Binding);
+	TestTrue(TEXT("The binding links the anim sequence"), Links.Num() == 1 && Links[0].PathToAnimSequence == FSoftObjectPath(Created));
+
+	// A binding that already has a link refuses a second one instead of replacing it.
+	UAnimSequence* Second = nullptr;
+	Errors = CaptureScriptErrors([&Second, &Binding, &Folder]()
+	{
+		Second = UControlRigSequencerEditorLibrary::CreateLinkedAnimSequence(Binding, Folder, TEXT("SecondLinked"));
+	});
+	TestTrue(TEXT("Creating a second linked anim sequence raises"), !Second && IsSingleError(Errors, TEXT("already has a linked anim sequence")));
+	TestNull(TEXT("No second anim sequence is created"), FindPackage(nullptr, *(Folder / TEXT("SecondLinked"))));
+	const TArray<FLevelSequenceAnimSequenceLinkItem> LinksAfter = UControlRigSequencerEditorLibrary::GetLinkedAnimSequences(Binding);
+	TestTrue(TEXT("The first link is kept"), LinksAfter.Num() == 1 && LinksAfter[0].PathToAnimSequence == FSoftObjectPath(Created));
+
+	// GetOrCreateLinkedAnimTrack makes the linked track for the existing link once.
+	UMovieSceneTrack* Track = nullptr;
+	UMovieSceneTrack* SameTrack = nullptr;
+	Errors = CaptureScriptErrors([&Track, &SameTrack, &Binding]()
+	{
+		Track = UControlRigSequencerEditorLibrary::GetOrCreateLinkedAnimTrack(Binding);
+		SameTrack = UControlRigSequencerEditorLibrary::GetOrCreateLinkedAnimTrack(Binding);
+	});
+	TestTrue(TEXT("Getting or creating the linked track raises nothing"), Errors.IsEmpty());
+	TestTrue(TEXT("The linked track is created once"), Track && Track == SameTrack && UControlRigSequencerEditorLibrary::GetLinkedAnimTrack(Binding) == Track);
+
+	// The same binding id in a sequence that is not focused raises instead of returning the focused sequence's track.
+	UMovieSceneTrack* ForeignTrack = nullptr;
+	Errors = CaptureScriptErrors([&ForeignTrack, &Binding, OtherSequence]()
+	{
+		ForeignTrack = UControlRigSequencerEditorLibrary::GetOrCreateLinkedAnimTrack(FMovieSceneBindingProxy(Binding.BindingID, OtherSequence));
+	});
+	TestTrue(TEXT("Getting the linked track of a binding in another sequence raises"),
+		!ForeignTrack && IsSingleError(Errors, TEXT("does not belong to the sequence focused in Sequencer")));
 	return true;
 }
 

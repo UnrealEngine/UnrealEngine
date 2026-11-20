@@ -57,7 +57,7 @@ namespace UE::ControlRigEditor::Tests
 			"RemoveSelectionFromSelectionSet", "SetSelectionSetProperties", "DeleteSelectionSet", "DeleteAllSelectionSets", "SelectSelectionSet", "SetSelectionSetVisibility",
 			"KeySelectionSet", "ExportSelectionSetsToJson", "ImportSelectionSetsFromJson", "GetSelectionSetActors", "SetSelectionSetActorActive",
 			"SetSelectionSetsUseViewportSelection", "ShowAllSelectionSetActorControls", "SaveControlRigPoseToClipboard", "HasControlRigPoseInClipboard",
-			"PasteControlRigPoseFromClipboard", "SelectControlRigPoseClipboardControls", "SelectAllControlRigControls", "CreateControlRigPoseAsset",
+			"PasteControlRigPoseFromClipboard", "SelectControlRigPoseClipboardControls", "SelectAllControlRigControls", "CreateControlRigPoseAsset", "CreateLinkedAnimSequence",
 			"UpdateControlRigPoseAsset", "PasteControlRigPoseAsset", "BlendControlRigPoseAsset", "SelectControlRigPoseAssetControls", "GetControlRigPoseAssetControls",
 			"RenameControlRigPoseAssetControl", "GetControlRigControlsVisible", "SetControlRigControlsVisible", "SetAnimationModeToolOpen", "IsAnimationModeToolOpen",
 			"SetActorWorldTransform", "SetActorWorldTransforms", "GetControlRigOverrides", "SetControlRigOverride", "RemoveControlRigOverride",
@@ -134,7 +134,7 @@ bool FControlRigEditorSequencerAIToolsSurfaceTest::RunTest(const FString& Parame
 	}
 
 	TestEqual(TEXT("Every read tool exists"), ReadCount, ReadNames.Num());
-	TestEqual(TEXT("AI tool count"), ToolCount, 230);
+	TestEqual(TEXT("AI tool count"), ToolCount, 231);
 
 	for (const FName& Name : UnexposedNames)
 	{
