@@ -19,9 +19,9 @@ FText FBlendProfileEditorToolkit::GetBaseToolkitName() const
 	return LOCTEXT("ToolkitName", "Blend Profile Editor");
 }
 
-void FBlendProfileEditorToolkit::InitEditor(const TArray<UObject*>& InObjects)
+void FBlendProfileEditorToolkit::InitEditor(TNonNullPtr<UUAFBlendProfile> InBlendProfile)
 {
-	BlendProfile = CastChecked<UUAFBlendProfile>(InObjects[0]);
+	BlendProfile = InBlendProfile.Get();
 	
 	BlendProfile->Table->SetFlags(RF_Transactional);
 	BlendProfile->UpdateHierarchy();
@@ -44,7 +44,7 @@ void FBlendProfileEditorToolkit::InitEditor(const TArray<UObject*>& InObjects)
 			)
 		);
 
-	FAssetEditorToolkit::InitAssetEditor(EToolkitMode::Standalone, {}, "BlendProfileEditor", Layout, true, true, InObjects);
+	FAssetEditorToolkit::InitAssetEditor(EToolkitMode::Standalone, {}, "BlendProfileEditor", Layout, true, true, InBlendProfile.Get());
 
 	ExtendToolbar();
 

@@ -26,9 +26,11 @@ EAssetCommandResult UAssetDefinition_AbstractSkeletonLabelCollection::OpenAssets
 {
 	if (OpenArgs.OpenMethod == EAssetOpenMethod::Edit)
 	{
-		TArray<UObject*> Assets = OpenArgs.LoadObjects<UObject>();
-		
-		MakeShared<UE::UAF::Editor::FLabelCollectionEditorToolkit>()->InitEditor(Assets);
+		// The toolkit can edit only one asset.
+		for (UAbstractSkeletonLabelCollection* LabelCollection : OpenArgs.LoadObjects<UAbstractSkeletonLabelCollection>())
+		{
+			MakeShared<UE::UAF::Editor::FLabelCollectionEditorToolkit>()->InitEditor(LabelCollection);
+		}
 	}
 
 	return EAssetCommandResult::Handled;

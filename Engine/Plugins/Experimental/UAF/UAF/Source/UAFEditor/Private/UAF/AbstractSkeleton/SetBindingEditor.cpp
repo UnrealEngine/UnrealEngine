@@ -47,11 +47,11 @@ namespace UE::UAF::Editor
 		SetBinding->UnregisterOnBindingsChanged(BindingsChangedHandle);
 	}
 
-	void FSetBindingEditor::InitEditor(const TArray<UObject*>& InObjects, const TSharedPtr<IToolkitHost> InToolkitHost)
+	void FSetBindingEditor::InitEditor(TNonNullPtr<UAbstractSkeletonSetBinding> InSetBinding, const TSharedPtr<IToolkitHost> InToolkitHost)
 	{
 		using namespace SetBindingEditorTabs;
 		
-		SetBinding = CastChecked<UAbstractSkeletonSetBinding>(InObjects[0]);
+		SetBinding = InSetBinding.Get();
 
 		FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
 		PersonaToolkit = PersonaModule.CreatePersonaToolkit(SetBinding.Get(), FPersonaToolkitArgs(), SetBinding->GetSkeleton());
@@ -104,7 +104,7 @@ namespace UE::UAF::Editor
 				)
 			);
 
-		FAssetEditorToolkit::InitAssetEditor(EToolkitMode::Standalone, InToolkitHost, "AbstractSkeletonEditor", Layout, true, true, InObjects);
+		FAssetEditorToolkit::InitAssetEditor(EToolkitMode::Standalone, InToolkitHost, "AbstractSkeletonEditor", Layout, true, true, InSetBinding.Get());
 
 		ExtendToolbar();
 		RegenerateMenusAndToolbars();

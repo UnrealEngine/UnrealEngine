@@ -98,6 +98,7 @@ public class UAFCQTestSuite : ModuleRules
 				"Projects",
 				"AssetDefinition",
 				"HierarchyTableRuntime",
+				"HierarchyTableAnimationRuntime",
 				"SceneOutliner",
 				"GraphEditor",
 				"Mover"
