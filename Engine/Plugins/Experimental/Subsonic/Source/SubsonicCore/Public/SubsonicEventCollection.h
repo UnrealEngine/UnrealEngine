@@ -24,6 +24,7 @@ struct FSlateBrush;
 namespace UE::Subsonic::Core
 {
 	// Forward Declarations
+	struct FDataStoreHandle;
 	struct FSubsonicEvent;
 	struct FSubsonicEventActionDefinition;
 	struct FSubsonicEventCollectionDefinition;
@@ -68,8 +69,9 @@ namespace UE::Subsonic::Core
 	 * of that menu while leaving already-authored instances working. A new
 	 * subclass is a new reflected type, so it requires a full rebuild rather than Live Coding.
 	 *
-	 * An FName member that names an object a data store owns carries meta = (NoBinding, SubsonicNameType = "<Type>").
-	 * The editor can then offer it the names its and any referenced collections author for that type.
+	 * A member that addresses an object a data store owns has the data store's handle type (see SubsonicDataStoreHandle.h),
+	 * is named Handle and carries meta = (NoBinding). Execute reads the handle's name with GetAudioHandleName. The editor
+	 * offers the member the handles its and any referenced collections declare for that type.
 	 *
 	 * Value resolution. GetParameter and ResolveParameter consult the context's ordered parameter
 	 * stores only when the property carries a binding; without one the action's own UPROPERTY is
@@ -109,13 +111,13 @@ namespace UE::Subsonic::Core
 
 		// Returns display info that is custom to the given action instance to be shown
 		// adjacent to the action, for example, in the Subsonic Event Editor action tree.
-		// The row header shows SubsonicNameType members, and the members GetHeaderFormat names, in widgets of their
-		// own, so this leaves them out.
+		// The row header shows handle members, and the members GetHeaderFormat names, in widgets of their own, so
+		// this leaves them out.
 		UE_API virtual FText GetDisplayInfo() const;
 
-		// The sentence the action's row header reads as, e.g. "{Type} of {Name} to {Modifier.Attenuation}". {Type} places
+		// The sentence the action's row header reads as, e.g. "{Type} of {Handle} to {Modifier.Attenuation}". {Type} places
 		// the action's type picker, and any other argument a member, by its action-relative path (see
-		// BindingUtils::MakePathName): a SubsonicNameType member shows its name selector, and an object member, or a set
+		// BindingUtils::MakePathName): a handle member shows its handle selector, and an object member, or a set
 		// of objects, an asset picker. Name members the sentence leaves out follow it. Empty text reads as the type alone,
 		// which the base implementation returns.
 		virtual FText GetHeaderFormat() const { return FText::GetEmpty(); }
@@ -125,7 +127,7 @@ namespace UE::Subsonic::Core
 
 		// Initializes default property names on a newly created action config.
 		// Computes a base name from context, then delegates to the virtual InitializeDefaultName.
-		// The editor does not call it for an action with a SubsonicNameType member: the user names those.
+		// The editor does not call it for an action with a handle member: the user names those.
 		UE_API static void InitializeDefaultActionName(TInstancedStruct<FSubsonicEventActionBase>& ActionConfig, const FEventHandle& OwnerHandle);
 
 		// Virtual hook for per-action-type customization of default property names.
@@ -172,7 +174,15 @@ namespace UE::Subsonic::Core
 		// produced by BindingUtils::MakePathName (e.g., "Context.Sound").
 		UE_API FName GetBoundParameterForProperty(FName PropertyPath) const;
 
+		// The name of the handle the member at MemberPath binds to (see SubsonicDataStoreHandle.h): the key its data store
+		// holds the addressed object under. NAME_None when the member has no handle.
+		UE_API FName GetAudioHandleName(FName MemberPath) const;
+
 #if WITH_EDITOR
+		// Binds the handle member at MemberPath to Name, stored as a parameter bag key, or unbinds it for NAME_None.
+		// The collection's next SyncAudioHandles declares a handle no entry holds yet.
+		UE_API void SetAudioHandleName(FName MemberPath, FName Name);
+
 		// Binds an action property to a named parameter, replacing any previous binding for that
 		// property path. PropertyPath is action-relative and dot-qualified (see GetBoundParameterForProperty).
 		UE_API void AddPropertyBinding(FName ParameterName, FName PropertyPath);
@@ -586,6 +596,11 @@ namespace UE::Subsonic::Core
 		// the leftmost ancestor that defines the name. Returns nullptr if none.
 		UE_API const FSubsonicEvent* FindEffectiveEvent(FName EventName) const;
 
+		// Visits each handle of exactly HandleType the effective collection declares (see SubsonicDataStoreHandle.h), by
+		// name: local handles first, then inherited ones, and an entry of any type shadows an inherited entry of the same
+		// name. Cooked builds fold inherited handles in at load, so every handle visits as local there.
+		UE_API void ForEachAudioHandle(const UScriptStruct& HandleType, TFunctionRef<void(FName /*Name*/, const FDataStoreHandle& /*Value*/, bool /*bIsInherited*/)> Func) const;
+
 		// Folds all inherited events / parameters into local Events / Parameters for runtime
 		// self-containment. Cooked builds call this once at PostLoad; the editor does not. With
 		// editor-only data, a folded parameter keeps its access, so a caller can read the flattened
@@ -665,12 +680,22 @@ namespace UE::Subsonic::Core
 		// If bPromptRemoval is set, the OnStaleBindingsDetected delegate chooses between removal,
 		// reverting the edit, and rebinding to a renamed parameter. Returns false when nothing was
 		// stale or the edit was reverted.
+		// Runs SyncAudioHandles first. Handle bindings are never stale: validation reports a handle whose entry has
+		// another type.
 		UE_INTERNAL UE_API bool RemoveStaleBindings(const FCollectionHandle& ParentHandle, bool bPromptRemoval = false);
 
-		// Copies into each value the collection's own events' actions bind the value of the parameter its binding reads:
-		// the event's own, the collection's or an ancestor's, as a cooked build reads them (see
+		// Runs SyncAudioHandles, then copies into each value the collection's own events' actions bind the value of the
+		// parameter its binding reads: the event's own, the collection's or an ancestor's, as a cooked build reads them (see
 		// BindingUtils::FindBindingSource), outermost first (see BindingUtils::SeedBindings).
 		UE_INTERNAL UE_API void BindAllParameters();
+
+		// Brings the local handle entries in line with the handles the collection's own actions bind (see
+		// SubsonicDataStoreHandle.h). Declares a Public entry for a bound name that no effective parameter holds, as
+		// after a paste or after an ancestor drops or renames the handle, and removes a local handle entry no local
+		// action binds. It first clears the binding of a handle member its action hides, such as a Control Bus Mix's
+		// handle while the action uses a mix asset. Every edit path reaches it through RemoveStaleBindings or
+		// BindAllParameters. Returns whether it changed the entries or a binding.
+		UE_INTERNAL UE_API bool SyncAudioHandles();
 #endif // WITH_EDITOR
 
 		// Unregisters collection, leaving it in clear, invalid state.

@@ -16,6 +16,7 @@
 #include "Misc/App.h"
 #include "Sound/SoundBase.h"
 #include "StandardDataStores/SubsonicRelay.h"
+#include "StandardDataStores/SubsonicStandardDataStoreHandles.h"
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicAudioParameterConversion.h"
 #include "SubsonicCoreLog.h"
@@ -436,6 +437,11 @@ namespace UE::Subsonic
 			GeneratorSourceDataStorePrivate::StopAllOnInstance(Instances, *Relay);
 		};
 		Sources.Empty(StopAll);
+	}
+
+	const UScriptStruct* USubsonicGeneratorSourceDataStore::GetAudioHandleType() const
+	{
+		return FGeneratorSourceHandle::StaticStruct();
 	}
 
 	void USubsonicGeneratorSourceDataStore::OnCollectionRegistered(const FCollectionHandle& InHandle)

@@ -2,9 +2,11 @@
 
 #include "SubsonicEventCollectionEditor.h"
 
+#include "Algo/AnyOf.h"
 #include "AudioDevice.h"
 #include "AudioDeviceHandle.h"
 #include "AudioDeviceManager.h"
+#include "CoreGlobals.h"
 #include "Editor/EditorEngineDelegates.h"
 #include "Editor/Transactor.h"
 #include "Engine/Engine.h"
@@ -16,15 +18,16 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "ISinglePropertyView.h"
 #include "Input/DragAndDrop.h"
+#include "Misc/ITransaction.h"
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "SSubsonicActionAssetPicker.h"
+#include "SSubsonicAudioHandleSelector.h"
 #include "SSubsonicCollectionReferences.h"
 #include "SSubsonicEventCard.h"
 #include "SSubsonicEventCollectionViewport.h"
 #include "SSubsonicEventPickerMenu.h"
-#include "SSubsonicNameSelector.h"
 #include "SSubsonicSelectActionMenu.h"
 #include "SSubsonicSubmixAnalyzer.h"
 #include "ScopedTransaction.h"
@@ -38,9 +41,11 @@
 #include "Styling/StyleColors.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "SubsonicActionHeader.h"
+#include "SubsonicAudioHandleTypes.h"
 #include "SubsonicBindingUtils.h"
 #include "SubsonicBuiltInParameters.h"
 #include "SubsonicCollectionUtilities.h"
+#include "SubsonicDataStoreHandle.h"
 #include "SubsonicDeviceUtils.h"
 #include "SubsonicEditorSubsystem.h"
 #include "SubsonicEditorUserSettings.h"
@@ -49,7 +54,6 @@
 #include "SubsonicEventCollectionObjects.h"
 #include "SubsonicEventCollectionEditorCommands.h"
 #include "SubsonicExecutor.h"
-#include "SubsonicNameTypes.h"
 #include "SubsonicPreviewScene.h"
 #include "SubsonicPropertyBindingExtension.h"
 #include "SubsonicSoundContainer.h"
@@ -80,7 +84,17 @@ namespace UE::Subsonic::Editor
 	{
 		FScopedTransaction Transaction(Description);
 		Collection.Modify();
+		const UPropertyBag* ParametersLayoutBefore = Collection.GetDefinition().GetParameters().GetConstParameters().GetPropertyBagStruct();
 		TransactionFunc(Collection.GetMutableDefinition());
+
+		// An edit that adds, removes or retypes actions changes which names they bind, and so the handles that loaded
+		// descendants inherit. The edit may have synced the handles itself, as a rebind does, so a change to the
+		// parameters' layout counts too.
+		const bool bSyncChanged = Collection.GetMutableDefinition().SyncAudioHandles();
+		if (bSyncChanged || Collection.GetDefinition().GetParameters().GetConstParameters().GetPropertyBagStruct() != ParametersLayoutBefore)
+		{
+			Collection.PropagateChangeToLoadedDescendants();
+		}
 	}
 
 	void CallOnPostDuplicate(USubsonicEventCollection& Collection, TConstArrayView<Core::FSubsonicEventActionDefinition*> CopiedActions)
@@ -97,6 +111,20 @@ namespace UE::Subsonic::Editor
 
 	namespace EventCollectionEditorPrivate
 	{
+		// The names of Definition's own collection parameters, names (see SubsonicDataStoreHandle.h) left out.
+		TSet<FName> GetLocalParameterNames(const Core::FSubsonicEventCollectionDefinition& Definition)
+		{
+			TSet<FName> Names;
+			Definition.GetParameters().ForEachParameter([&Names](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess)
+			{
+				if (!Core::DataStoreNames::IsAudioHandleParameter(Desc))
+				{
+					Names.Add(Desc.Name);
+				}
+			});
+			return Names;
+		}
+
 		const FName TabName_Analyzers = "SubsonicEventCollectionEditor_Analyzers";
 		const FName TabName_Details = "SubsonicEventCollectionEditor_Details";
 		const FName TabName_EventTree = "SubsonicEventCollectionEditor_EventTree";
@@ -124,6 +152,30 @@ namespace UE::Subsonic::Editor
 				}
 			}
 			return Actions;
+		}
+
+		// Undoes the edit being made, on the next tick: its transaction must finish before it can be undone. More than one
+		// check can ask to undo the same edit, and it is undone once, and only while it is still the last edit. bCanRedo is
+		// false, since redoing it would bring back what made the edit unacceptable.
+		void UndoEditNextTick(const TCHAR* TickerName)
+		{
+			// The edit's transaction is the open one, or the last one when the check runs after it closed.
+			const FGuid TransactionId = GUndo
+				? GUndo->GetContext().TransactionId
+				: (GEditor && GEditor->Trans ? GEditor->Trans->GetUndoContext().TransactionId : FGuid());
+			if (!TransactionId.IsValid())
+			{
+				return;
+			}
+
+			FTSTicker::GetCoreTicker().AddTicker(TickerName, 0.0f, [TransactionId](float)
+			{
+				if (GEditor && GEditor->Trans && GEditor->Trans->GetUndoContext().TransactionId == TransactionId)
+				{
+					GEditor->UndoTransaction(false /* bCanRedo */);
+				}
+				return false;
+			});
 		}
 
 		class FActionDragDropOp : public FDragDropOperation
@@ -577,15 +629,10 @@ namespace UE::Subsonic::Editor
 						SelectEventInTree(EventName);
 						return BuildEventTreeContextMenu();
 					})
-					.OnVerifyTextChanged_Lambda([](const FText& NewText, FText& OutError)
+					.OnVerifyTextChanged_Lambda([this, HandleRef = HandleVariant.ToSharedRef()](const FText& NewText, FText& OutError)
 					{
-						if (NewText.ToString().Len() >= NAME_SIZE)
-						{
-							OutError = FText::Format(LOCTEXT("EventNameTooLong", "Event name must be shorter than {0} characters."), FText::AsNumber(NAME_SIZE));
-							return false;
-						}
-
-						return true;
+						OutError = GetEventRenameError(NewText.ToString(), HandleRef->GetEvent().EventName);
+						return OutError.IsEmpty();
 					})
 					.OnTextCommitted_Lambda([this, HandleRef = HandleVariant.ToSharedRef(), EventNameProperty](const FText& NewText, ETextCommit::Type CommitType)
 					{
@@ -627,7 +674,7 @@ namespace UE::Subsonic::Editor
 
 					const USubsonicEventCollection* NamedCollection = GetEventCollection();
 					const FSubsonicEventActionDefinition* ReplacedAction = NamedCollection ? FindEffectiveAction(*NamedCollection, HandleRef->GetAction()) : nullptr;
-					const TArray<FName> Names = NameTypes::GetCarriedNames(ActionStruct, ReplacedAction ? &ReplacedAction->GetAction() : nullptr);
+					const TArray<FName> Names = AudioHandleTypes::GetCarriedNames(ActionStruct, ReplacedAction ? &ReplacedAction->GetAction() : nullptr);
 
 					bool bIsTypeSet = false;
 					TransactEventCollection(FText::Format(LOCTEXT("SetActionDescription", "Set action type to '{0}'"), ActionStruct.GetDisplayNameText()), [&HandleRef, &ActionStruct, &Names, &bIsTypeSet](FSubsonicEventCollectionDefinition& Definition)
@@ -636,8 +683,8 @@ namespace UE::Subsonic::Editor
 						{
 							TInstancedStruct<FSubsonicEventActionBase> NewConfig;
 							NewConfig.InitializeAsScriptStruct(&ActionStruct);
-							NameTypes::SetSlotNames(ActionStruct, NewConfig.GetMutableMemory(), Names);
-							if (NameTypes::FindUsedNameSlots(ActionStruct, NewConfig.Get()).IsEmpty())
+							AudioHandleTypes::SetSlotNames(ActionStruct, NewConfig.GetMutable(), Names);
+							if (AudioHandleTypes::FindUsedAudioHandleSlots(ActionStruct, NewConfig.Get()).IsEmpty())
 							{
 								FSubsonicEventActionBase::InitializeDefaultActionName(NewConfig, HandleRef->GetEvent());
 							}
@@ -911,6 +958,33 @@ namespace UE::Subsonic::Editor
 					}
 
 					return FText::GetEmpty();
+				})
+			];
+		}
+		else
+		{
+			// Findings that name the event but no action, such as a name it shares with a collection parameter.
+			NameBox->AddSlot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.f, 0.f, 4.0f, 0.f)
+			[
+				SNew(SImage)
+				.DesiredSizeOverride(FVector2D(16.0f, 16.0f))
+				.Image(&EventCollectionEditorPrivate::GetSlateBrushSafe("SubsonicEditor.Alert.Triangle"))
+				.Visibility_Lambda([this, HandleRef = HandleVariant.ToSharedRef()]()
+				{
+					return FindEventDiagnostic(HandleRef->GetEvent().EventName) ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				.ColorAndOpacity_Lambda([this, HandleRef = HandleVariant.ToSharedRef()]()
+				{
+					const FActionDiagnostic* Diagnostic = FindEventDiagnostic(HandleRef->GetEvent().EventName);
+					return Diagnostic ? EventCollectionEditorPrivate::GetSeverityColor(Diagnostic->Severity) : FSlateColor::UseForeground();
+				})
+				.ToolTipText_Lambda([this, HandleRef = HandleVariant.ToSharedRef()]()
+				{
+					const FActionDiagnostic* Diagnostic = FindEventDiagnostic(HandleRef->GetEvent().EventName);
+					return Diagnostic ? Diagnostic->Message : FText::GetEmpty();
 				})
 			];
 		}
@@ -1783,6 +1857,16 @@ namespace UE::Subsonic::Editor
 
 	void FEventCollectionEditor::OnEventTree_RowSelected(TSharedPtr<FHandleVariant> HandleVariant, ESelectInfo::Type SelectInfo)
 	{
+		// The Details panel shows one selection; an event or action takes it back from an audio object.
+		if (HandleVariant.IsValid() && bIsInspectingAudioObject)
+		{
+			if (VariablesView.IsValid())
+			{
+				VariablesView->ClearAudioObjectSelection();
+			}
+			ShowAudioObjectInDetails(NAME_None);
+		}
+
 		if (TreeDetailsView.IsValid())
 		{
 			if (!HandleVariant.IsValid())
@@ -1954,6 +2038,7 @@ namespace UE::Subsonic::Editor
 		using namespace UE::Subsonic::Core;
 
 		ActionDiagnostics.Reset();
+		EventDiagnostics.Reset();
 		bHasValidationFindings = false;
 
 		const USubsonicEventCollection* Collection = GetEventCollection();
@@ -1979,21 +2064,30 @@ namespace UE::Subsonic::Editor
 
 			bHasValidationFindings = true;
 
-			if (Finding.EventName.IsNone() || Finding.ActionIndex == INDEX_NONE)
+			if (Finding.EventName.IsNone())
 			{
 				continue;
 			}
 
-			const FActionHandle ActionHandle
+			// One row can collect several findings: it reports the worst severity and stacks the messages
+			// that carry text into its tooltip. Severity accumulates independently of the text, so a finding
+			// that carries no message still raises the row.
+			FActionDiagnostic* DiagnosticPtr = nullptr;
+			if (Finding.ActionIndex == INDEX_NONE)
 			{
-				.Event = { .Collection = CollectionHandle, .EventName = Finding.EventName },
-				.Index = Finding.ActionIndex
-			};
+				DiagnosticPtr = &EventDiagnostics.FindOrAdd(Finding.EventName);
+			}
+			else
+			{
+				const FActionHandle ActionHandle
+				{
+					.Event = { .Collection = CollectionHandle, .EventName = Finding.EventName },
+					.Index = Finding.ActionIndex
+				};
+				DiagnosticPtr = &ActionDiagnostics.FindOrAdd(ActionHandle);
+			}
 
-			// One action can produce several findings: the row reports the worst severity and stacks
-			// the messages that carry text into its tooltip. Severity accumulates independently of the
-			// text, so a finding that carries no message still raises the row.
-			FActionDiagnostic& Diagnostic = ActionDiagnostics.FindOrAdd(ActionHandle);
+			FActionDiagnostic& Diagnostic = *DiagnosticPtr;
 			if (Finding.Severity > Diagnostic.Severity)
 			{
 				Diagnostic.Severity = Finding.Severity;
@@ -2008,6 +2102,11 @@ namespace UE::Subsonic::Editor
 		}
 	}
 
+	const FEventCollectionEditor::FActionDiagnostic* FEventCollectionEditor::FindEventDiagnostic(FName EventName) const
+	{
+		return EventDiagnostics.Find(EventName);
+	}
+
 	const FEventCollectionEditor::FActionDiagnostic* FEventCollectionEditor::FindActionDiagnostic(const Core::FActionHandle& ActionHandle) const
 	{
 		return ActionDiagnostics.Find(ActionHandle);
@@ -2015,6 +2114,9 @@ namespace UE::Subsonic::Editor
 
 	void FEventCollectionEditor::RebuildEventTree(bool bRebuildListView)
 	{
+		// Renamed, added and removed events and actions change what the Variables tab's audio object rows show.
+		ScheduleAudioObjectsRefresh();
+
 		ActionListViews.Reset();
 		EventTreeRootHandles.Reset();
 		InheritedEventNames.Reset();
@@ -2193,7 +2295,7 @@ namespace UE::Subsonic::Editor
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
 		VariablesDetailsView = PropertyModule.CreateDetailView(DetailViewArgs);
-		InTabManager->RegisterTabSpawner(EventCollectionEditorPrivate::TabName_Variables, FOnSpawnTab::CreateLambda([ViewRef = VariablesDetailsView.ToSharedRef()](const FSpawnTabArgs&)
+		InTabManager->RegisterTabSpawner(EventCollectionEditorPrivate::TabName_Variables, FOnSpawnTab::CreateLambda([ViewRef = InitVariablesView()](const FSpawnTabArgs&)
 		{
 			return SNew(SDockTab).Label(LOCTEXT("SubsonicEventCollectionVariablesTitle", "Variables")) [ ViewRef ];
 		}))
@@ -2347,6 +2449,7 @@ namespace UE::Subsonic::Editor
 
 		FSubsonicEventCollectionDefinition& Definition = Collection->GetMutableDefinition();
 		Definition.RemoveStaleBindings(Collection->GetHandle());
+		KnownParameterNames = EventCollectionEditorPrivate::GetLocalParameterNames(Definition);
 		BindingUtils::FOnStaleBindingsDetected& StaleBindingsDelegate = Definition.GetOnStaleBindingsDetectedDelegate();
 		StaleBindingsDelegate.Remove(StaleBindingsDelegateHandle);
 
@@ -2379,6 +2482,15 @@ namespace UE::Subsonic::Editor
 				return;
 			}
 
+			// A Details edit to the Variables tab, or a name edit (see AudioHandleTypes), lands on the collection itself.
+			if (Object == EditedCollection)
+			{
+				RevertParameterNameClashes();
+				RefreshValidationDiagnostics();
+				ScheduleAudioObjectsRefresh();
+				return;
+			}
+
 			const UObject* Outer = Object->GetOuter();
 			const bool bIsCollectionSubobject = Outer == EditedCollection;
 			const bool bIsMix = Object->IsA<USoundControlBusMix>();
@@ -2402,21 +2514,11 @@ namespace UE::Subsonic::Editor
 					BindingUtils::PromptForStaleBindings(PinnedCol->GetDefinition(), StaleBindings, OutResponse);
 				}
 
-				// Deferred to next tick: the current transaction must finish posting before
-				// it can be rolled back. The lambda is intentionally fire-and-forget with
-				// no captures from the surrounding stack, so no lifetime concerns arise.
-				// bCanRedo is false because the reverted parameter change left stale bindings
-				// that were declined -- re-applying it would reintroduce the same stale state.
+				// Redoing the reverted parameter change would bring back the stale bindings that were declined. The same
+				// edit can also clash with an event name (see RevertParameterNameClashes), and is undone once.
 				if (OutResponse == EStaleBindingResponse::Revert)
 				{
-					FTSTicker::GetCoreTicker().AddTicker(TEXT("SubsonicEventCollectionEditor::UndoParameterTransaction"), 0.0f, [](float)
-					{
-						if (GEditor)
-						{
-							GEditor->UndoTransaction(false /* bCanRedo */);
-						}
-						return false;
-					});
+					EventCollectionEditorPrivate::UndoEditNextTick(TEXT("SubsonicEventCollectionEditor::UndoParameterTransaction"));
 				}
 			}
 		});
@@ -2504,6 +2606,8 @@ namespace UE::Subsonic::Editor
 		{
 			VariablesView.Reset(NewObject<USubsonicCollectionVariablesView>());
 			VariablesView->SetCollection(EventCollection);
+			VariablesView->OnRenameAudioObject = FOnSubsonicAudioObjectRenamed::CreateSP(this, &FEventCollectionEditor::RenameAudioObject);
+			VariablesView->OnAudioObjectSelectionChanged = FOnSubsonicAudioObjectAction::CreateSP(this, &FEventCollectionEditor::ShowAudioObjectInDetails);
 			VariablesDetailsView->SetObject(VariablesView.Get());
 		}
 
@@ -2512,6 +2616,9 @@ namespace UE::Subsonic::Editor
 			TreeDetailsView.Reset(NewObject<USubsonicEventTreeDetailsView>());
 			TreeDetailsView->SetCollection(EventCollection);
 			EventTreeInspectorView->SetObject(TreeDetailsView.Get());
+
+			AudioObjectDetailsView.Reset(NewObject<USubsonicAudioObjectDetailsView>());
+			AudioObjectDetailsView->SetCollection(EventCollection);
 		}
 
 		RegenerateMenusAndToolbars();
@@ -2693,6 +2800,157 @@ namespace UE::Subsonic::Editor
 		[
 			EventList
 		];
+	}
+
+	TSharedRef<SWidget> FEventCollectionEditor::InitVariablesView()
+	{
+		if (!VariablesDetailsView.IsValid())
+		{
+			return SNullWidget::NullWidget;
+		}
+
+		// Rows take the clicks meant for them, so a left click that reaches here landed beside them.
+		return SNew(SBorder)
+			.BorderImage(FAppStyle::GetNoBrush())
+			.Padding(0.0f)
+			.OnMouseButtonDown_Lambda([this](const FGeometry&, const FPointerEvent& MouseEvent)
+			{
+				if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && VariablesView.IsValid() && !VariablesView->GetSelectedAudioObject().IsNone())
+				{
+					VariablesView->SelectAudioObject(NAME_None);
+				}
+				return FReply::Unhandled();
+			})
+			[
+				VariablesDetailsView.ToSharedRef()
+			];
+	}
+
+	void FEventCollectionEditor::RenameAudioObject(const UScriptStruct& HandleType, FName OldName, FName NewName)
+	{
+		if (USubsonicEventCollection* Collection = GetEventCollection())
+		{
+			AudioHandleTypes::RenameHandle(*Collection, HandleType, OldName, NewName);
+		}
+	}
+
+	void FEventCollectionEditor::ScheduleAudioObjectsRefresh()
+	{
+		if (bIsAudioObjectsRefreshScheduled || !VariablesDetailsView.IsValid())
+		{
+			return;
+		}
+
+		bIsAudioObjectsRefreshScheduled = true;
+		FTSTicker::GetCoreTicker().AddTicker(TEXT("SubsonicEventCollectionEditor::RefreshAudioObjects"), 0.0f, [WeakThis = TWeakPtr<FEventCollectionEditor>(SharedThis(this))](float)
+		{
+			if (const TSharedPtr<FEventCollectionEditor> Editor = WeakThis.Pin())
+			{
+				Editor->bIsAudioObjectsRefreshScheduled = false;
+				Editor->RefreshAudioObjects();
+			}
+			return false;
+		});
+	}
+
+	void FEventCollectionEditor::RefreshAudioObjects()
+	{
+		const USubsonicEventCollection* Collection = GetEventCollection();
+		if (!Collection || !VariablesView.IsValid() || !VariablesDetailsView.IsValid())
+		{
+			return;
+		}
+
+		const TArray<FAudioObjectGroup> AudioObjects = CollectAudioObjects(*Collection);
+
+		// A rename elsewhere, an undo or a deleted action can take the selected name away.
+		const FName SelectedName = VariablesView->GetSelectedAudioObject();
+		const bool bIsSelectionShown = Algo::AnyOf(AudioObjects, [SelectedName](const FAudioObjectGroup& Group)
+		{
+			return Algo::AnyOf(Group.AudioObjects, [SelectedName](const FAudioObject& AudioObject)
+			{
+				return AudioObject.Name == SelectedName;
+			});
+		});
+		if (!SelectedName.IsNone() && !bIsSelectionShown)
+		{
+			VariablesView->SelectAudioObject(NAME_None);
+		}
+
+		// An edit can settle a name clash without changing an audio object, as an event rename away from a parameter's
+		// name does, which changes only the parameter rows' findings.
+		const TMap<FName, FRowDiagnostic> ParameterDiagnostics = CollectParameterDiagnostics(*Collection);
+		if (AudioObjects != VariablesView->ShownAudioObjects || !ParameterDiagnostics.OrderIndependentCompareEqual(VariablesView->ShownParameterDiagnostics))
+		{
+			VariablesDetailsView->ForceRefresh();
+		}
+
+		// The Event Tree's rows read their findings live, but an edit that rebuilt the tree inside its transaction did so
+		// before the handle sync that ends the transaction (see TransactEventCollection).
+		RefreshValidationDiagnostics();
+
+		if (bIsInspectingAudioObject && EventTreeInspectorView.IsValid())
+		{
+			EventTreeInspectorView->ForceRefresh();
+		}
+	}
+
+	void FEventCollectionEditor::ShowAudioObjectInDetails(FName Name)
+	{
+		if (!EventTreeInspectorView.IsValid() || !AudioObjectDetailsView.IsValid() || !TreeDetailsView.IsValid())
+		{
+			return;
+		}
+
+		if (Name.IsNone())
+		{
+			if (bIsInspectingAudioObject)
+			{
+				bIsInspectingAudioObject = false;
+				EventTreeInspectorView->SetObject(TreeDetailsView.Get(), true /* bForceRefresh */);
+			}
+			return;
+		}
+
+		// Cleared first: clearing reports an empty Event Tree selection, which would leave the panel showing nothing.
+		ClearEventTreeSelection();
+		AudioObjectDetailsView->Name = Name;
+		bIsInspectingAudioObject = true;
+		EventTreeInspectorView->SetObject(AudioObjectDetailsView.Get(), true /* bForceRefresh */);
+		ForegroundTab(EventCollectionEditorPrivate::TabName_Details);
+	}
+
+	void FEventCollectionEditor::RevertParameterNameClashes()
+	{
+		const USubsonicEventCollection* Collection = GetEventCollection();
+		if (!Collection)
+		{
+			return;
+		}
+
+		const FSubsonicEventCollectionDefinition& Definition = Collection->GetDefinition();
+		TSet<FName> ParameterNames = EventCollectionEditorPrivate::GetLocalParameterNames(Definition);
+		FName ClashingName;
+		for (const FName ParameterName : ParameterNames)
+		{
+			if (!KnownParameterNames.Contains(ParameterName) && Core::CollectionUtilities::FindNameInUse(Definition, ParameterName).Kind == Core::CollectionUtilities::FNameInUse::EKind::Event)
+			{
+				ClashingName = ParameterName;
+				break;
+			}
+		}
+
+		KnownParameterNames = MoveTemp(ParameterNames);
+		if (ClashingName.IsNone())
+		{
+			return;
+		}
+
+		FNotificationInfo Info(FText::Format(LOCTEXT("ParameterNameClashUndone", "\"{0}\" is already the name of an event, and events and collection parameters need different names, so the edit was undone."), FText::FromName(ClashingName)));
+		Info.ExpireDuration = 5.0f;
+		FSlateNotificationManager::Get().AddNotification(Info);
+
+		EventCollectionEditorPrivate::UndoEditNextTick(TEXT("SubsonicEventCollectionEditor::UndoParameterNameClash"));
 	}
 
 	TSharedRef<SWidget> FEventCollectionEditor::InitReferencesView()
@@ -2904,8 +3162,8 @@ namespace UE::Subsonic::Editor
 				TInstancedStruct<FSubsonicEventActionBase> NewConfig;
 				NewConfig.InitializeAsScriptStruct(ActionStruct);
 
-				// An action that uses a name member is named by the user rather than by default.
-				const bool bUsesName = !NameTypes::FindUsedNameSlots(*ActionStruct, NewConfig.Get()).IsEmpty();
+				// An action that uses a handle member is named by the user rather than by default.
+				const bool bUsesName = !AudioHandleTypes::FindUsedAudioHandleSlots(*ActionStruct, NewConfig.Get()).IsEmpty();
 				if (!bUsesName)
 				{
 					FSubsonicEventActionBase::InitializeDefaultActionName(NewConfig, EventHandle);
@@ -2944,10 +3202,10 @@ namespace UE::Subsonic::Editor
 		}
 
 		// One member is asked for at a time; any other member without a name is left for the user to fill on the card.
-		const TArray<NameTypes::FNameSlot> Slots = NameTypes::FindUsedNameSlots(*ActionStruct, ActionDefinition->GetAction().Get());
-		const NameTypes::FNameSlot* UnnamedSlot = Slots.FindByPredicate([ActionDefinition, ActionStruct](const NameTypes::FNameSlot& Slot)
+		const TArray<AudioHandleTypes::FAudioHandleSlot> Slots = AudioHandleTypes::FindUsedAudioHandleSlots(*ActionStruct, ActionDefinition->GetAction().Get());
+		const AudioHandleTypes::FAudioHandleSlot* UnnamedSlot = Slots.FindByPredicate([ActionDefinition](const AudioHandleTypes::FAudioHandleSlot& Slot)
 		{
-			return NameTypes::GetSlotName(*ActionStruct, ActionDefinition->GetAction().GetMemory(), Slot.PropertyName).IsNone();
+			return AudioHandleTypes::GetSlotName(ActionDefinition->GetAction().Get(), Slot.MemberPath).IsNone();
 		});
 		if (!UnnamedSlot)
 		{
@@ -2957,7 +3215,7 @@ namespace UE::Subsonic::Editor
 		ActionNameRequest = FActionNameRequest
 		{
 			.Action = ActionHandle,
-			.PropertyName = UnnamedSlot->PropertyName,
+			.PropertyName = UnnamedSlot->MemberPath,
 			.TransactionId = GEditor && GEditor->Trans ? GEditor->Trans->GetUndoContext().TransactionId : FGuid()
 		};
 
@@ -3003,16 +3261,26 @@ namespace UE::Subsonic::Editor
 		USubsonicEventCollection* Collection = GetEventCollection();
 		const FSubsonicEventActionDefinition* ActionDefinition = Collection ? FindEffectiveAction(*Collection, ActionHandle) : nullptr;
 		const UScriptStruct* ActionStruct = ActionDefinition ? ActionDefinition->GetAction().GetScriptStruct() : nullptr;
-		// Compared with case, which the pool ignores: picking the spelling the list offers corrects an action's display.
-		if (!ActionStruct || NameTypes::GetSlotName(*ActionStruct, ActionDefinition->GetAction().GetMemory(), PropertyName).IsEqual(NewName, ENameCase::CaseSensitive))
+		// Compared with case, which names ignore: picking the spelling the list offers corrects an action's display.
+		if (!ActionStruct || AudioHandleTypes::GetSlotName(ActionDefinition->GetAction().Get(), PropertyName).IsEqual(NewName, ENameCase::CaseSensitive))
 		{
 			return;
 		}
 
-		FScopedActionEdit Edit(MakeActionEditContext(ActionHandle), LOCTEXT("SetActionNameDescription", "Set action name"), EActionEventViewMutation::Value);
+		const TArray<AudioHandleTypes::FAudioHandleSlot> Slots = AudioHandleTypes::FindAudioHandleSlots(*ActionStruct);
+		const AudioHandleTypes::FAudioHandleSlot* Slot = Slots.FindByPredicate([PropertyName](const AudioHandleTypes::FAudioHandleSlot& Candidate)
+		{
+			return Candidate.MemberPath == PropertyName;
+		});
+		const FText EditDescription = Slot
+			? FText::Format(LOCTEXT("SetActionAudioHandleDescription", "Set {0}"), AudioHandleTypes::GetDisplayName(Slot->HandleType))
+			: LOCTEXT("SetActionAudioObjectDescription", "Set audio object");
+
+		// The edit's rebind declares a name no entry holds yet.
+		FScopedActionEdit Edit(MakeActionEditContext(ActionHandle), EditDescription, EActionEventViewMutation::Value);
 		if (FSubsonicEventActionBase* Action = Edit.GetMutableAction<FSubsonicEventActionBase>())
 		{
-			NameTypes::SetSlotName(*ActionStruct, Action, PropertyName, NewName);
+			AudioHandleTypes::SetSlotName(*Action, PropertyName, NewName);
 		}
 	}
 
@@ -3038,14 +3306,14 @@ namespace UE::Subsonic::Editor
 			return TypePicker;
 		}
 
-		const TArray<NameTypes::FNameSlot> Slots = NameTypes::FindNameSlots(*ActionStruct);
+		const TArray<AudioHandleTypes::FAudioHandleSlot> Slots = AudioHandleTypes::FindAudioHandleSlots(*ActionStruct);
 		const TSharedRef<SHorizontalBox> Header = SNew(SHorizontalBox);
 		for (const ActionHeader::FSegment& Segment : ActionHeader::GetSegments(*ActionStruct, *Action))
 		{
 			TSharedRef<SWidget> SegmentWidget = SNullWidget::NullWidget;
-			const NameTypes::FNameSlot* Slot = Slots.FindByPredicate([&Segment](const NameTypes::FNameSlot& Candidate)
+			const AudioHandleTypes::FAudioHandleSlot* Slot = Slots.FindByPredicate([&Segment](const AudioHandleTypes::FAudioHandleSlot& Candidate)
 			{
-				return Candidate.PropertyName == Segment.Argument;
+				return Candidate.MemberPath == Segment.Argument;
 			});
 			if (Segment.Argument.IsNone())
 			{
@@ -3059,7 +3327,7 @@ namespace UE::Subsonic::Editor
 			}
 			else if (Slot)
 			{
-				SegmentWidget = BuildActionNameSelector(ActionHandleRef, *Slot);
+				SegmentWidget = BuildActionHandleSelector(ActionHandleRef, *Slot);
 			}
 			else if (ActionHeader::GetArgumentKind(*ActionStruct, ActionDefinition->GetAction().GetMemory(), Segment.Argument) == ActionHeader::EArgumentKind::Asset)
 			{
@@ -3086,7 +3354,7 @@ namespace UE::Subsonic::Editor
 		return Header;
 	}
 
-	TSharedRef<SWidget> FEventCollectionEditor::BuildActionNameSelector(const TSharedRef<FHandleVariant>& ActionHandleRef, const NameTypes::FNameSlot& Slot)
+	TSharedRef<SWidget> FEventCollectionEditor::BuildActionHandleSelector(const TSharedRef<FHandleVariant>& ActionHandleRef, const AudioHandleTypes::FAudioHandleSlot& Slot)
 	{
 		constexpr float MaxSelectorWidth = 240.0f;
 
@@ -3095,42 +3363,64 @@ namespace UE::Subsonic::Editor
 		return SNew(SBox)
 			.MaxDesiredWidth(MaxSelectorWidth)
 			[
-				SNew(SSubsonicNameSelector)
-				.NameType(Slot.NameType)
+				SNew(SSubsonicAudioHandleSelector)
+				.HandleType(Slot.HandleType)
 				.SelectedName_Lambda([this, ActionHandleRef, Slot]()
 				{
 					const USubsonicEventCollection* NamedCollection = GetEventCollection();
 					const FSubsonicEventActionDefinition* Action = NamedCollection ? FindEffectiveAction(*NamedCollection, ActionHandleRef->GetAction()) : nullptr;
-					const UScriptStruct* Struct = Action ? Action->GetAction().GetScriptStruct() : nullptr;
-					return Struct ? NameTypes::GetSlotName(*Struct, Action->GetAction().GetMemory(), Slot.PropertyName) : FName();
+					const Core::FSubsonicEventActionBase* ActionBase = Action ? Action->GetAction().GetPtr() : nullptr;
+					return ActionBase ? AudioHandleTypes::GetSlotName(*ActionBase, Slot.MemberPath) : FName();
 				})
 				.OnGetNames_Lambda([this, Slot]()
 				{
 					const USubsonicEventCollection* NamedCollection = GetEventCollection();
-					return NamedCollection ? NameTypes::GetNamesToOffer(*NamedCollection, Slot.NameType) : TArray<FName>();
+					return NamedCollection ? AudioHandleTypes::GetNamesToOffer(*NamedCollection, *Slot.HandleType) : TArray<FName>();
+				})
+				.OnGetNameError_Lambda([this, Slot](const FString& Text, FName RenamedName)
+				{
+					const USubsonicEventCollection* NamedCollection = GetEventCollection();
+					if (!NamedCollection)
+					{
+						return AudioHandleTypes::GetNameError(Text);
+					}
+
+					return RenamedName.IsNone()
+						? AudioHandleTypes::GetNewNameError(NamedCollection->GetDefinition(), *Slot.HandleType, Text)
+						: AudioHandleTypes::GetRenameError(NamedCollection->GetDefinition(), Text, RenamedName);
+				})
+				.OnGetHandleDescription_Lambda([this](FName Name)
+				{
+					const USubsonicEventCollection* NamedCollection = GetEventCollection();
+					return NamedCollection ? AudioHandleTypes::GetHandleDescription(NamedCollection->GetDefinition(), Name) : FText::GetEmpty();
 				})
 				.OnNameCommitted_Lambda([this, ActionHandleRef, Slot](FName NewName)
 				{
-					if (IsActionNameRequested(ActionHandleRef->GetAction(), Slot.PropertyName))
+					if (IsActionNameRequested(ActionHandleRef->GetAction(), Slot.MemberPath))
 					{
 						ActionNameRequest.Reset();
 					}
 
-					NameTypes::NoteNameUsed(Slot.NameType, NewName);
-					SetActionName(ActionHandleRef->GetAction(), Slot.PropertyName, NewName);
+					AudioHandleTypes::NoteNameUsed(*Slot.HandleType, NewName);
+					SetActionName(ActionHandleRef->GetAction(), Slot.MemberPath, NewName);
 				})
 				// Asked again by the row's next selector when a rebuild replaces this one before the user answers.
-				.bRequestName(IsActionNameRequested(ActionHandleRef->GetAction(), Slot.PropertyName))
+				.bRequestName(IsActionNameRequested(ActionHandleRef->GetAction(), Slot.MemberPath))
 				.OnNameRequestDeclined_Lambda([this, ActionHandleRef, Slot]()
 				{
-					DeclineActionNameRequest(ActionHandleRef->GetAction(), Slot.PropertyName);
+					DeclineActionNameRequest(ActionHandleRef->GetAction(), Slot.MemberPath);
 				})
 				.OnNameRenamed_Lambda([this, Slot](FName OldName, FName NewName)
 				{
 					if (USubsonicEventCollection* RenamedCollection = GetEventCollection())
 					{
-						NameTypes::RenameName(*RenamedCollection, Slot.NameType, OldName, NewName);
+						AudioHandleTypes::RenameHandle(*RenamedCollection, *Slot.HandleType, OldName, NewName);
 					}
+				})
+				.OnCanRenameName_Lambda([this, Slot](FName Name)
+				{
+					const USubsonicEventCollection* RenamedCollection = GetEventCollection();
+					return RenamedCollection && AudioHandleTypes::IsLocalHandle(RenamedCollection->GetDefinition(), *Slot.HandleType, Name);
 				})
 			];
 	}
@@ -3185,13 +3475,14 @@ namespace UE::Subsonic::Editor
 		BeginInlineRename(NewEventName);
 	}
 
-	FName FEventCollectionEditor::GenerateUniqueEventName(FName BaseName) const
+	FName FEventCollectionEditor::GenerateUniqueEventName(FName BaseName, TConstArrayView<FName> ReservedNames) const
 	{
 		using namespace UE::Subsonic::Core;
 
 		// Check the effective set (local + inherited) so a new name can't collide with an inherited one,
-		// which would silently make the new event an override.
+		// which would silently make the new event an override, nor with a collection parameter.
 		TSet<FName> ExistingNames;
+		TSet<FName> ParameterNames;
 		if (const USubsonicEventCollection* Collection = GetEventCollection())
 		{
 			Collection->GetDefinition().ForEachEffectiveEvent(
@@ -3199,11 +3490,22 @@ namespace UE::Subsonic::Editor
 				{
 					ExistingNames.Add(ExistingName);
 				});
+			Collection->GetDefinition().ForEachEffectiveParameter(
+				[&ParameterNames](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess, bool, const FEventCollectionAncestorMetadata&)
+				{
+					ParameterNames.Add(Desc.Name);
+				});
 		}
+
+		auto IsFree = [&ExistingNames, &ParameterNames, ReservedNames](FName Candidate)
+		{
+			const FName BagName = FInstancedPropertyBag::SanitizePropertyName(Candidate);
+			return !ExistingNames.Contains(Candidate) && !ParameterNames.Contains(BagName) && !ReservedNames.Contains(BagName);
+		};
 
 		// A named base (e.g. a picked event's name) is used as-is when free; the generic
 		// blank-add base always takes a numeric suffix.
-		if (!BaseName.IsNone() && !ExistingNames.Contains(BaseName))
+		if (!BaseName.IsNone() && IsFree(BaseName))
 		{
 			return BaseName;
 		}
@@ -3215,11 +3517,35 @@ namespace UE::Subsonic::Editor
 			// plus a suffix is NAME_SIZE or longer, which is a fatal check rather than a soft failure.
 			const FString SuffixString = FString::Printf(TEXT("_%d"), Suffix);
 			const FName Candidate = *(BaseString.Left(NAME_SIZE - 1 - SuffixString.Len()) + SuffixString);
-			if (!ExistingNames.Contains(Candidate))
+			if (IsFree(Candidate))
 			{
 				return Candidate;
 			}
 		}
+	}
+
+	FText FEventCollectionEditor::GetEventRenameError(const FString& Text, FName OldName) const
+	{
+		if (Text.Len() >= NAME_SIZE)
+		{
+			return FText::Format(LOCTEXT("EventNameTooLong", "Event name must be shorter than {0} characters."), FText::AsNumber(NAME_SIZE));
+		}
+
+		// Checked as CommitEventRename spells the name, untrimmed: " Play " holds the parameter _Play_.
+		const USubsonicEventCollection* Collection = GetEventCollection();
+		const FName NewName(*Text);
+		if (!Collection || NewName.IsNone() || NewName == OldName)
+		{
+			return FText::GetEmpty();
+		}
+
+		const Core::CollectionUtilities::FNameInUse Use = Core::CollectionUtilities::FindParameterInUse(Collection->GetDefinition(), NewName);
+		if (Use.IsSet())
+		{
+			return FText::Format(LOCTEXT("EventNameInUse", "\"{0}\" is already {1}. Events and collection parameters need different names."), FText::FromString(Text), Core::CollectionUtilities::DescribeNameInUse(Use));
+		}
+
+		return FText::GetEmpty();
 	}
 
 	void FEventCollectionEditor::BeginInlineRename(FName EventName)
@@ -3281,7 +3607,7 @@ namespace UE::Subsonic::Editor
 		}
 
 		const FName NewName(*NewNameString);
-		if (NewName.IsNone() || NewName == OldName)
+		if (NewName.IsNone() || NewName == OldName || !GetEventRenameError(NewNameString, OldName).IsEmpty())
 		{
 			return OldName;
 		}
@@ -3498,6 +3824,7 @@ namespace UE::Subsonic::Editor
 		}
 		Definition.BindAllParameters();
 		Collection->PropagateChangeToLoadedDescendants();
+		ScheduleAudioObjectsRefresh();
 
 		PushActionParametersToAudition(ActionHandle);
 		NotifyActionEdited(ActionHandle, false /* bIsInteractive */);
@@ -3530,6 +3857,12 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
+		const FName SourceName = PlayAction->GetAudioHandleName(GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Handle));
+		if (SourceName.IsNone())
+		{
+			return;
+		}
+
 		const FExecutorScopeKey ScopeKey(PreviewExecutor->GetExecutor());
 		USubsonicGeneratorSourceDataStore* DataStore = FindDeviceSubsystem<USubsonicGeneratorSourceDataStore>(ScopeKey);
 		if (!DataStore)
@@ -3546,7 +3879,7 @@ namespace UE::Subsonic::Editor
 		const FSoundContainer& Sounds = PlayAction->Context.Sounds;
 		const bool bIsSelector = PlayAction->Context.IsSoundMode<FSoundContainerMode_Selector>();
 		const USoundWave* Sound = bIsSelector ? nullptr : PlayAction->Context.GetSound();
-		const bool bPlaysSound = Sound && DataStore->FindPlayingSound(ScopeKey, PlayAction->Name) == Sound;
+		const bool bPlaysSound = Sound && DataStore->FindPlayingSound(ScopeKey, SourceName) == Sound;
 		FGeneratorSourceParameterStore SourceParameters;
 		if (bIsSelector || (Sound && Sound->GetClass() == USoundWave::StaticClass()))
 		{
@@ -3576,7 +3909,7 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		DataStore->SetParameters(ScopeKey, PlayAction->Name, MoveTemp(SourceParameters));
+		DataStore->SetParameters(ScopeKey, SourceName, MoveTemp(SourceParameters));
 	}
 
 	void FEventCollectionEditor::NotifyActionEdited(const FActionHandle& ActionHandle, bool bIsInteractive)
@@ -3594,6 +3927,14 @@ namespace UE::Subsonic::Editor
 			Definition.BindAllParameters();
 			Collection->PropagateChangeToLoadedDescendants();
 
+			RequestActionEventViewRefresh();
+		}
+		else if (Action && !bIsInteractive && Collection->GetMutableDefinition().SyncAudioHandles())
+		{
+			// An Inspector edit reaches no rebind of its own. One that hides a handle member, such as switching a mix to an
+			// asset, drops the member's name here, in the same edit.
+			Collection->PropagateChangeToLoadedDescendants();
+			ScheduleAudioObjectsRefresh();
 			RequestActionEventViewRefresh();
 		}
 	}
@@ -3700,11 +4041,22 @@ namespace UE::Subsonic::Editor
 		}
 
 		FSubsonicEvent Instance = CollectionUtilities::DuplicateEventForReuse(*SourceEvent);
-		const FName NewEventName = GenerateUniqueEventName(EventName);
+		TArray<FName> BoundNames;
+		for (const FSubsonicEventActionDefinition& ActionDefinition : Instance.GetActionCollection())
+		{
+			AudioHandleTypes::AppendBoundNames(ActionDefinition, BoundNames);
+		}
+
+		const FName NewEventName = GenerateUniqueEventName(EventName, BoundNames);
 		TransactEventCollection(LOCTEXT("AddPickedEventDescription", "Add event copied from collection"), [this, NewEventName, &Instance](FSubsonicEventCollectionDefinition& Definition)
 		{
 			Definition.AddEvent(NewEventName, MoveTemp(Instance));
-			CallOnPostDuplicate(*GetEventCollection(), EventCollectionEditorPrivate::GetMutableEventActions(Definition, { NewEventName }));
+			const TArray<FSubsonicEventActionDefinition*> CopiedActions = EventCollectionEditorPrivate::GetMutableEventActions(Definition, { NewEventName });
+			AudioHandleTypes::RebindClashingNames(Definition, CopiedActions);
+
+			// Declared first, so that a copy picking a new name, such as an instanced mix, skips the handles the copies hold.
+			Definition.SyncAudioHandles();
+			CallOnPostDuplicate(*GetEventCollection(), CopiedActions);
 		});
 
 		SyncCollectionToRegistry();
@@ -4197,13 +4549,22 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
+		TArray<FName> BoundNames;
+		for (const FSubsonicEvent& Event : ClipboardData.Events)
+		{
+			for (const FSubsonicEventActionDefinition& ActionDefinition : Event.GetActionCollection())
+			{
+				AudioHandleTypes::AppendBoundNames(ActionDefinition, BoundNames);
+			}
+		}
+
 		FName FirstPastedName;
-		TransactEventCollection(LOCTEXT("PasteEventsDescription", "Paste Subsonic events"), [this, &ClipboardData, &FirstPastedName, Collection](FSubsonicEventCollectionDefinition& Definition)
+		TransactEventCollection(LOCTEXT("PasteEventsDescription", "Paste Subsonic events"), [this, &ClipboardData, &BoundNames, &FirstPastedName, Collection](FSubsonicEventCollectionDefinition& Definition)
 		{
 			TArray<FName> PastedEventNames;
 			for (int32 EventIndex = 0; EventIndex < ClipboardData.Events.Num(); ++EventIndex)
 			{
-				const FName NewEventName = GenerateUniqueEventName(ClipboardData.EventNames[EventIndex]);
+				const FName NewEventName = GenerateUniqueEventName(ClipboardData.EventNames[EventIndex], BoundNames);
 				FSubsonicEvent Instance = CollectionUtilities::DuplicateEvent(ClipboardData.Events[EventIndex]);
 				FSubsonicEvent* PastedEvent = Definition.AddEvent(NewEventName, MoveTemp(Instance));
 				if (!PastedEvent)
@@ -4226,7 +4587,12 @@ namespace UE::Subsonic::Editor
 				}
 			}
 
-			CallOnPostDuplicate(*Collection, EventCollectionEditorPrivate::GetMutableEventActions(Definition, PastedEventNames));
+			const TArray<FSubsonicEventActionDefinition*> PastedActions = EventCollectionEditorPrivate::GetMutableEventActions(Definition, PastedEventNames);
+			AudioHandleTypes::RebindClashingNames(Definition, PastedActions);
+
+			// Declared first, so that a copy picking a new name, such as an instanced mix, skips the handles the copies hold.
+			Definition.SyncAudioHandles();
+			CallOnPostDuplicate(*Collection, PastedActions);
 			Definition.RemoveStaleBindings(Collection->GetHandle());
 			Definition.BindAllParameters();
 		});
@@ -4292,6 +4658,10 @@ namespace UE::Subsonic::Editor
 					PastedActions.Add(&PastedToActions[PastedIndex]);
 				}
 			}
+			AudioHandleTypes::RebindClashingNames(Definition, PastedActions);
+
+			// Declared first, so that a copy picking a new name, such as an instanced mix, skips the handles the copies hold.
+			Definition.SyncAudioHandles();
 			CallOnPostDuplicate(*Collection, PastedActions);
 
 			Definition.RemoveStaleBindings(Collection->GetHandle());
@@ -4610,6 +4980,11 @@ namespace UE::Subsonic::Editor
 		if (ReferencesWidget.IsValid())
 		{
 			ReferencesWidget->Refresh();
+		}
+
+		if (const USubsonicEventCollection* Collection = GetEventCollection())
+		{
+			KnownParameterNames = EventCollectionEditorPrivate::GetLocalParameterNames(Collection->GetDefinition());
 		}
 	}
 

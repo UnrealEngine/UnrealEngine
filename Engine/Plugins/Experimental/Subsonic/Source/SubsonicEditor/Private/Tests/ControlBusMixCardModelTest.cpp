@@ -14,11 +14,11 @@
 #include "StandardActions/SubsonicAction_ControlBusMix.h"
 #include "StructUtils/InstancedStruct.h"
 #include "SubsonicActionEventViewCustomization.h"
+#include "SubsonicAudioHandleTypes.h"
 #include "SubsonicControlBusMixActionEventViewCustomization.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionEditor.h"
 #include "SubsonicEventCollectionObjects.h"
-#include "SubsonicNameTypes.h"
 #include "SubsonicPropertyBindingExtension.h"
 #include "Tests/SubsonicEditorTestTransactions.h"
 #include "UObject/Package.h"
@@ -113,7 +113,7 @@ namespace UE::Subsonic::Editor::Test
 		{
 			Action.MixSource.InitializeAsScriptStruct(FControlBusMixSource_Instanced::StaticStruct());
 			Action.MixSource.template GetMutablePtr<FControlBusMixSource_Instanced>()->Mix = Mix;
-			Action.Name = Name;
+			Action.SetMixHandleName(Name);
 		}
 
 		FActionEventViewContext MakeContext(USubsonicEventCollection& Collection, const Core::FActionHandle& ActionHandle, int32& OutMutationCount, EActionEventViewMutation* OutLastMutation = nullptr)
@@ -550,43 +550,10 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(InstancedMix->GetOuter() == Collection));
 			ASSERT_THAT(IsTrue(InstancedMix->Duration == 4.0));
 			ASSERT_THAT(AreEqual(InstancedMix->MixStages.Num(), 2));
-			// An unnamed action is asked for a name, as other name types are.
-			ASSERT_THAT(IsTrue(Action->Name.IsNone()));
+			// An unnamed action is asked for a name, as other handle types are.
+			ASSERT_THAT(IsTrue(Action->GetMixHandleName().IsNone()));
 			ASSERT_THAT(AreEqual(NameRequestCount, 1));
 			ASSERT_THAT(IsTrue(ControlBusMixCardModel::GetOtherReferencers(*InstancedMix, NAME_None).IsEmpty()));
-		}
-
-		TEST_METHOD(SwitchingToInstancedMakesACarriedNameUnique)
-		{
-			using namespace ControlBusMixCardTestPrivate;
-
-			ASSERT_THAT(IsNotNull(GEditor));
-			const FScopedTestTransactionBuffer TransactionBuffer;
-
-			USubsonicEventCollection* Collection = MakeCollection();
-			AddMixAction<FSubsonicEventAction_ControlBusMixActivate>(*Collection, "Existing", [Collection](FSubsonicEventAction_ControlBusMixActivate& Action)
-			{
-				MakeInstanced(Action, "Duck", MakeMixWithStages(Collection, -1.0, 1));
-			});
-			const Core::FActionHandle Handle = AddMixAction<FSubsonicEventAction_ControlBusMixActivate>(*Collection, "New", [](FSubsonicEventAction_ControlBusMixActivate& Action)
-			{
-				Action.Name = "Duck";
-			});
-			int32 MutationCount = 0;
-			FActionEventViewContext Context = MakeContext(*Collection, Handle, MutationCount);
-			int32 NameRequestCount = 0;
-			Context.OnRequestName = FSimpleDelegate::CreateLambda([&NameRequestCount]()
-			{
-				++NameRequestCount;
-			});
-
-			FControlBusMixActionEventViewCustomization::SetInstanced(Context, true);
-
-			const FSubsonicEventAction_ControlBusMixBase* Action = FindMixAction(Context);
-			ASSERT_THAT(IsNotNull(Action));
-			ASSERT_THAT(AreEqual(Action->Name.ToString(), FString(TEXT("Duck_1"))));
-			ASSERT_THAT(AreEqual(NameRequestCount, 0));
-			ASSERT_THAT(IsTrue(Action->GetMix()->MixStages.IsEmpty()));
 		}
 
 		TEST_METHOD(SwitchingBackToAssetStartsEmpty)
@@ -660,7 +627,7 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsNotNull(Action));
 			ASSERT_THAT(IsTrue(Action->IsInstanced()));
 			ASSERT_THAT(IsNull(Action->GetMix()));
-			ASSERT_THAT(AreEqual(Action->Name, FName("Duck")));
+			ASSERT_THAT(AreEqual(Action->GetMixHandleName(), FName("Duck")));
 		}
 
 		TEST_METHOD(InstancedDeactivateWithSeveralNamesToPickIsLeftUnnamed)
@@ -688,7 +655,7 @@ namespace UE::Subsonic::Editor::Test
 			const FSubsonicEventAction_ControlBusMixBase* Action = FindMixAction(Context);
 			ASSERT_THAT(IsNotNull(Action));
 			ASSERT_THAT(IsTrue(Action->IsInstanced()));
-			ASSERT_THAT(IsTrue(Action->Name.IsNone()));
+			ASSERT_THAT(IsTrue(Action->GetMixHandleName().IsNone()));
 		}
 
 		TEST_METHOD(InstancedMixNamesJoinTheNamePoolOnlyWhileInstanced)
@@ -699,7 +666,8 @@ namespace UE::Subsonic::Editor::Test
 			const FScopedTestTransactionBuffer TransactionBuffer;
 
 			USubsonicEventCollection* Collection = MakeCollection();
-			const Core::FActionHandle ActivateHandle = AddMixAction<FSubsonicEventAction_ControlBusMixActivate>(*Collection, "Duck", [Collection](FSubsonicEventAction_ControlBusMixActivate& Action)
+			// The events are named apart from the mix, as events and collection parameters share one namespace.
+			const Core::FActionHandle ActivateHandle = AddMixAction<FSubsonicEventAction_ControlBusMixActivate>(*Collection, "StartDuck", [Collection](FSubsonicEventAction_ControlBusMixActivate& Action)
 			{
 				MakeInstanced(Action, "Duck", MakeMixWithStages(Collection, -1.0, 1));
 			});
@@ -709,7 +677,7 @@ namespace UE::Subsonic::Editor::Test
 			});
 			const Core::FActionHandle AssetHandle = AddMixAction<FSubsonicEventAction_ControlBusMixActivate>(*Collection, "Asset", [](FSubsonicEventAction_ControlBusMixActivate& Action)
 			{
-				Action.Name = "Duck";
+				Action.SetMixHandleName("Duck");
 			});
 			int32 MutationCount = 0;
 			const FActionEventViewContext ActivateContext = MakeContext(*Collection, ActivateHandle, MutationCount);
@@ -717,21 +685,27 @@ namespace UE::Subsonic::Editor::Test
 			const FActionEventViewContext AssetContext = MakeContext(*Collection, AssetHandle, MutationCount);
 
 			const UScriptStruct* ActivateStruct = FSubsonicEventAction_ControlBusMixActivate::StaticStruct();
-			ASSERT_THAT(AreEqual(1, NameTypes::FindUsedNameSlots(*ActivateStruct, *FindMixAction(ActivateContext)).Num()));
-			ASSERT_THAT(IsTrue(NameTypes::FindUsedNameSlots(*ActivateStruct, *FindMixAction(AssetContext)).IsEmpty()));
+			ASSERT_THAT(AreEqual(1, AudioHandleTypes::FindUsedAudioHandleSlots(*ActivateStruct, *FindMixAction(ActivateContext)).Num()));
+			ASSERT_THAT(IsTrue(AudioHandleTypes::FindUsedAudioHandleSlots(*ActivateStruct, *FindMixAction(AssetContext)).IsEmpty()));
 
-			const FName NameType = NameTypes::FindNameSlots(*ActivateStruct)[0].NameType;
-			const TArray<FName> Names = NameTypes::CollectNames(Collection->GetDefinition(), NameType);
+			// The actions were added without an edit, which is what declares their names.
+			Collection->GetMutableDefinition().SyncAudioHandles();
+			const UScriptStruct* HandleType = AudioHandleTypes::FindAudioHandleSlots(*ActivateStruct)[0].HandleType;
+			ASSERT_THAT(IsTrue(HandleType == FControlBusMixHandle::StaticStruct()));
+			const TArray<FName> Names = AudioHandleTypes::CollectNames(Collection->GetDefinition(), *HandleType);
 			ASSERT_THAT(AreEqual(1, Names.Num()));
 			ASSERT_THAT(AreEqual(Names[0], FName("Duck")));
 
-			// The rename reaches the instanced Deactivate Mix, not the asset action's unused name.
+			// The asset action hides its handle member, so the sync took its name.
+			ASSERT_THAT(IsTrue(FindMixAction(AssetContext)->GetMixHandleName().IsNone()));
+
+			// The rename reaches the instanced Deactivate Mix.
 			const int32 TransactionCount = TransactionBuffer.GetUndoableTransactionCount();
-			ASSERT_THAT(AreEqual(2, NameTypes::RenameName(*Collection, NameType, "Duck", "Swell")));
+			ASSERT_THAT(IsTrue(AudioHandleTypes::RenameHandle(*Collection, *HandleType, "Duck", "Swell")));
 			ASSERT_THAT(AreEqual(TransactionCount + 1, TransactionBuffer.GetUndoableTransactionCount()));
-			ASSERT_THAT(AreEqual(FindMixAction(ActivateContext)->Name, FName("Swell")));
-			ASSERT_THAT(AreEqual(FindMixAction(DeactivateContext)->Name, FName("Swell")));
-			ASSERT_THAT(AreEqual(FindMixAction(AssetContext)->Name, FName("Duck")));
+			ASSERT_THAT(AreEqual(FindMixAction(ActivateContext)->GetMixHandleName(), FName("Swell")));
+			ASSERT_THAT(AreEqual(FindMixAction(DeactivateContext)->GetMixHandleName(), FName("Swell")));
+			ASSERT_THAT(IsTrue(FindMixAction(AssetContext)->GetMixHandleName().IsNone()));
 		}
 
 		TEST_METHOD(DuplicatingAnInstancedActivateGivesTheCopyItsOwnMixAndName)
@@ -766,12 +740,12 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsNotNull(Copy));
 			ASSERT_THAT(IsNotNull(Original));
 			ASSERT_THAT(IsTrue(Original->GetMix() == OriginalMix));
-			ASSERT_THAT(AreEqual(Original->Name, FName("Duck")));
+			ASSERT_THAT(AreEqual(Original->GetMixHandleName(), FName("Duck")));
 			ASSERT_THAT(IsTrue(Copy->GetMix() != OriginalMix));
 			ASSERT_THAT(IsNotNull(Copy->GetMix()));
 			ASSERT_THAT(IsTrue(Copy->GetMix()->GetOuter() == Collection));
 			ASSERT_THAT(IsTrue(Copy->GetMix()->Duration == 2.0));
-			ASSERT_THAT(AreEqual(Copy->Name.ToString(), FString(TEXT("Duck_1"))));
+			ASSERT_THAT(AreEqual(Copy->GetMixHandleName().ToString(), FString(TEXT("Duck_1"))));
 		}
 
 		TEST_METHOD(SavingAsAnAssetCopiesTheMixWithoutLinkingIt)

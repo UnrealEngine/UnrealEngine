@@ -153,7 +153,7 @@ namespace UE::Subsonic::Editor
 		// Shown in the header in place of the body while the body is collapsed.
 		virtual TSharedRef<SWidget> BuildCollapsedSummary(const FActionEventViewContext& Context);
 
-		// Shown in the header right after the action's type, before its name members, whenever the view is active.
+		// Shown in the header right after the action's type, before its handle members, whenever the view is active.
 		virtual TSharedRef<SWidget> BuildRowPrefix(const FActionEventViewContext& Context);
 
 		// Shown in the header after the action's display info whenever the view is active.

@@ -38,6 +38,8 @@ namespace UE::Subsonic
 		UE_API virtual void Deinitialize() override;
 		//~ End USubsonicDataStoreBase interface
 
+		UE_INTERNAL virtual const UScriptStruct* GetAudioHandleType() const override;
+
 		UE_INTERNAL virtual void OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor) override;
 		UE_INTERNAL virtual void OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor) override;
 

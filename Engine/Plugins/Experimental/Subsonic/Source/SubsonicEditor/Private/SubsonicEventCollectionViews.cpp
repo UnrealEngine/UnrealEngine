@@ -2,8 +2,11 @@
 
 #include "SubsonicEventCollectionViews.h"
 
+#include "Containers/ArrayView.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailWidgetRow.h"
+#include "Framework/Commands/UIAction.h"
+#include "IDetailCustomNodeBuilder.h"
 #include "IDetailPropertyRow.h"
 #include "IPropertyUtilities.h"
 #include "InstancedStructDetails.h"
@@ -11,20 +14,29 @@
 #include "Layout/Visibility.h"
 #include "Misc/Attribute.h"
 #include "PropertyHandle.h"
+#include "SSubsonicAudioObjectRow.h"
+#include "SSubsonicAudioObjectTags.h"
 #include "ScopedTransaction.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 #include "StructUtils/StructView.h"
 #include "Styling/AppStyle.h"
+#include "Styling/SlateStyleRegistry.h"
+#include "Styling/StyleColors.h"
+#include "SubsonicAudioHandleTypes.h"
 #include "SubsonicCollectionUtilities.h"
+#include "SubsonicDataStoreHandle.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionObjects.h"
 #include "SubsonicParameterStore.h"
+#include "SubsonicParameterStoreCustomization.h"
+#include "Textures/SlateIcon.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/UnrealType.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
@@ -37,8 +49,98 @@
 
 namespace UE::Subsonic::Editor
 {
+	void FRowDiagnostic::Add(const Core::Validation::FSubsonicDataValidationContext& Finding)
+	{
+		if (Finding.Severity > Severity)
+		{
+			Severity = Finding.Severity;
+		}
+
+		if (!Finding.Message.IsEmpty())
+		{
+			Message = Message.IsEmpty()
+				? Finding.Message
+				: FText::Format(LOCTEXT("RowDiagnosticMessageJoin", "{0}\n{1}"), Message, Finding.Message);
+		}
+	}
+
+	bool FRowDiagnostic::operator==(const FRowDiagnostic& Other) const
+	{
+		return Severity == Other.Severity && Message.ToString().Equals(Other.Message.ToString(), ESearchCase::CaseSensitive);
+	}
+
+	TMap<FName, FRowDiagnostic> CollectParameterDiagnostics(const USubsonicEventCollection& Collection)
+	{
+		using namespace Core::Validation;
+
+		FPassContext PassContext;
+		PassContext.bCheckInheritance = true;
+
+		TArray<FSubsonicDataValidationContext> Findings;
+		ValidateDefinition(Collection.GetDefinition(), PassContext, Findings);
+
+		TMap<FName, FRowDiagnostic> Diagnostics;
+		for (const FSubsonicDataValidationContext& Finding : Findings)
+		{
+			// An action's finding can name a parameter of its own, such as one a Delay Event forwards, and stays on the
+			// action's row. So does an event's finding about a parameter of its own, which can share a collection
+			// parameter's name. A namespace clash names an event and the collection parameter of its name, and shows on both.
+			const bool bIsEventFinding = !Finding.EventName.IsNone() && Finding.ProducerId != Core::Validation::NamespaceProducerId;
+			if (Finding.Severity != ESeverity::Info && !Finding.ParameterName.IsNone() && Finding.ActionIndex == INDEX_NONE && !bIsEventFinding)
+			{
+				Diagnostics.FindOrAdd(Finding.ParameterName).Add(Finding);
+			}
+		}
+
+		return Diagnostics;
+	}
+
+	TSharedRef<SWidget> MakeDiagnosticIcon(const FRowDiagnostic& Diagnostic)
+	{
+		const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
+		const FSlateBrush* AlertBrush = SubsonicStyle ? SubsonicStyle->GetBrush("SubsonicEditor.Alert.Triangle") : nullptr;
+		const FSlateColor Color = Diagnostic.Severity == Core::Validation::ESeverity::Error
+			? FSlateColor(FStyleColors::Error)
+			: (SubsonicStyle ? FSlateColor(SubsonicStyle->GetColor("SubsonicEditor.Color.Warning")) : FSlateColor(FStyleColors::Warning));
+
+		return SNew(SImage)
+			.DesiredSizeOverride(FVector2D(16.f, 16.f))
+			.Image(AlertBrush ? AlertBrush : FAppStyle::GetBrush("Icons.Warning"))
+			.ColorAndOpacity(Color)
+			.ToolTipText(Diagnostic.Message);
+	}
+
 	namespace CollectionViewsPrivate
 	{
+		FText GetCollectionName(const Core::FSubsonicEventCollectionDefinition& Definition, uint32 CollectionId)
+		{
+			const UObject* CollectionObject = Core::CollectionUtilities::FindReferencedCollectionObject(Definition, CollectionId);
+			return CollectionObject ? FText::FromString(CollectionObject->GetName()) : FText::GetEmpty();
+		}
+
+		// Whether A and B read the same, case included.
+		bool IsSameText(const FText& A, const FText& B)
+		{
+			return A.ToString().Equals(B.ToString(), ESearchCase::CaseSensitive);
+		}
+
+		bool AreSameNames(TConstArrayView<FName> A, TConstArrayView<FName> B)
+		{
+			if (A.Num() != B.Num())
+			{
+				return false;
+			}
+
+			for (int32 Index = 0; Index < A.Num(); ++Index)
+			{
+				if (!A[Index].IsEqual(B[Index], ENameCase::CaseSensitive))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
 		// Asks the action ActionHandle holds whether it shows its member PropertyName (see
 		// FSubsonicEventActionBase::IsPropertyVisible). True while the handle resolves no single action.
 		bool IsActionPropertyVisible(const IPropertyHandle& ActionHandle, FName PropertyName)
@@ -348,24 +450,246 @@ namespace UE::Subsonic::Editor
 				})
 			];
 		}
+
+		// What a search of the Variables tab finds an audio object's row by: its name, its handle type and its tags.
+		FText MakeAudioObjectFilterText(const FAudioObject& AudioObject, const FText& TypeName)
+		{
+			TArray<FText> Words = { FText::FromName(AudioObject.Name), TypeName };
+			for (const FName Tag : AudioObject.Tags)
+			{
+				Words.Add(FText::FromName(Tag));
+			}
+			return FText::Join(INVTEXT(" "), Words);
+		}
+
+		// Adds, after the Parameters category, a category per handle type the collection has audio objects of, headed by the
+		// type's display name and holding a row per audio object (see SSubsonicAudioObjectRow). Records what the rows show
+		// in View.
+		void AddAudioObjectCategories(IDetailLayoutBuilder& LayoutBuilder, USubsonicCollectionVariablesView& View, const USubsonicEventCollection& Collection)
+		{
+			View.ShownAudioObjects = CollectAudioObjects(Collection);
+
+			const TWeakObjectPtr<USubsonicCollectionVariablesView> WeakView(&View);
+			for (const FAudioObjectGroup& Group : View.ShownAudioObjects)
+			{
+				const FText TypeName = AudioHandleTypes::GetDisplayName(Group.HandleType);
+				// Keyed by path: two modules can each declare a handle struct of the same name.
+				IDetailCategoryBuilder& CategoryBuilder = LayoutBuilder.EditCategory(FName(*Group.HandleType->GetPathName()), TypeName);
+				CategoryBuilder.InitiallyCollapsed(false);
+				CategoryBuilder.SetToolTip(LOCTEXT("AudioObjectsToolTip", "Audio engine handles representing objects processed by the client's audio engine, manipulated by actions"));
+
+				for (const FAudioObject& AudioObject : Group.AudioObjects)
+				{
+					const FName Name = AudioObject.Name;
+					const TSharedRef<SSubsonicAudioObjectRow> RowWidget = SNew(SSubsonicAudioObjectRow, Collection, AudioObject)
+						.IsSelected_Lambda([WeakView, Name]()
+						{
+							const USubsonicCollectionVariablesView* SelectingView = WeakView.Get();
+							return SelectingView && SelectingView->GetSelectedAudioObject() == Name;
+						})
+						.OnSelect_Lambda([WeakView](FName SelectedName)
+						{
+							if (USubsonicCollectionVariablesView* SelectingView = WeakView.Get())
+							{
+								SelectingView->SelectAudioObject(SelectedName);
+							}
+						})
+						.OnRename_Lambda([WeakView](const UScriptStruct& HandleType, FName OldName, FName NewName)
+						{
+							if (const USubsonicCollectionVariablesView* EditingView = WeakView.Get())
+							{
+								EditingView->OnRenameAudioObject.ExecuteIfBound(HandleType, OldName, NewName);
+							}
+						});
+
+					// The row spans both columns, so a selected row is tinted from its name to its end.
+					CategoryBuilder.AddCustomRow(MakeAudioObjectFilterText(AudioObject, TypeName))
+					.WholeRowContent()
+					.HAlign(HAlign_Fill)
+					.VAlign(VAlign_Fill)
+					[
+						RowWidget
+					]
+					.AddCustomContextMenuAction(
+						FUIAction(FExecuteAction::CreateSP(RowWidget, &SSubsonicAudioObjectRow::BeginRename), FCanExecuteAction::CreateSP(RowWidget, &SSubsonicAudioObjectRow::CanRename)),
+						LOCTEXT("RenameAudioObject", "Rename"),
+						RowWidget->GetRenameToolTip(),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"));
+				}
+			}
+		}
 	} // ViewsPrivate
+
+	bool FAudioObject::operator==(const FAudioObject& Other) const
+	{
+		using namespace CollectionViewsPrivate;
+
+		const bool bIsSameDiagnostic = Diagnostic.IsSet() == Other.Diagnostic.IsSet()
+			&& (!Diagnostic.IsSet() || *Diagnostic == *Other.Diagnostic);
+
+		return Name.IsEqual(Other.Name, ENameCase::CaseSensitive)
+			&& HandleType == Other.HandleType
+			&& AreSameNames(Tags, Other.Tags)
+			&& IsSameText(Description, Other.Description)
+			&& Source == Other.Source
+			&& IsSameText(SourceCollectionName, Other.SourceCollectionName)
+			&& NumActions == Other.NumActions
+			&& NumLocalActions == Other.NumLocalActions
+			&& AreSameNames(EventNames, Other.EventNames)
+			&& bIsSameDiagnostic;
+	}
+
+	bool FAudioObjectGroup::operator==(const FAudioObjectGroup& Other) const
+	{
+		return HandleType == Other.HandleType && AudioObjects == Other.AudioObjects;
+	}
+
+	TArray<FAudioObjectGroup> CollectAudioObjects(const USubsonicEventCollection& Collection)
+	{
+		const Core::FSubsonicEventCollectionDefinition& Definition = Collection.GetDefinition();
+		const TMap<FName, FRowDiagnostic> Diagnostics = CollectParameterDiagnostics(Collection);
+
+		struct FHandleUse
+		{
+			int32 NumActions = 0;
+			int32 NumLocalActions = 0;
+			TArray<FName> EventNames;
+		};
+
+		// Keyed by name and type: an action whose member names an entry of another type is a mismatch validation
+		// reports, and doesn't use that entry.
+		TMap<TPair<FName, const UScriptStruct*>, FHandleUse> Uses;
+		Definition.ForEachEffectiveEvent([&Uses](FName EventName, const Core::FSubsonicEvent& Event, bool bIsInheritedEvent, const Core::FEventCollectionAncestorMetadata&)
+		{
+			for (const Core::FSubsonicEventActionDefinition& ActionDefinition : Event.GetActionCollection())
+			{
+				const UScriptStruct* ActionStruct = ActionDefinition.GetAction().GetScriptStruct();
+				const Core::FSubsonicEventActionBase* Action = ActionDefinition.GetAction().GetPtr();
+				if (!ActionStruct || !Action)
+				{
+					continue;
+				}
+
+				// An action counts once, however many of its members name the object.
+				TArray<TPair<FName, const UScriptStruct*>> ActionKeys;
+				for (const AudioHandleTypes::FAudioHandleSlot& Slot : AudioHandleTypes::FindUsedAudioHandleSlots(*ActionStruct, *Action))
+				{
+					const TPair<FName, const UScriptStruct*> Key(AudioHandleTypes::GetSlotName(*Action, Slot.MemberPath), Slot.HandleType);
+					if (!Key.Key.IsNone() && !ActionKeys.Contains(Key))
+					{
+						ActionKeys.Add(Key);
+						FHandleUse& Use = Uses.FindOrAdd(Key);
+						++Use.NumActions;
+						Use.NumLocalActions += bIsInheritedEvent ? 0 : 1;
+						Use.EventNames.AddUnique(EventName);
+					}
+				}
+			}
+		});
+
+		TArray<FAudioObjectGroup> Groups;
+		Definition.ForEachEffectiveParameter([&Definition, &Diagnostics, &Uses, &Groups](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess, bool bIsInherited, const Core::FEventCollectionAncestorMetadata& Source)
+		{
+			const UScriptStruct* HandleType = Core::DataStoreNames::GetAudioHandleType(Desc);
+			const FSubsonicParameterStore* SourceStore = nullptr;
+			const FPropertyBagPropertyDesc* SourceDesc = HandleType ? Definition.FindEffectiveCollectionParameterDesc(Desc.Name, SourceStore) : nullptr;
+			const Core::FDataStoreHandle* Value = SourceDesc && SourceStore ? Core::DataStoreNames::FindAudioHandle(*SourceStore, *SourceDesc) : nullptr;
+
+			// Only the audio objects the actions of the collection's effective events use show, which leaves out an
+			// ancestor's object that only an event this collection overrides uses.
+			const FHandleUse* Use = Uses.Find(TPair<FName, const UScriptStruct*>(Desc.Name, HandleType));
+			if (!Value || !Use)
+			{
+				return;
+			}
+
+			FAudioObject AudioObject;
+			AudioObject.Name = Desc.Name;
+			AudioObject.HandleType = HandleType;
+			AudioObject.Tags = Value->Tags;
+			AudioObject.Tags.Sort(FNameLexicalLess());
+			AudioObject.Description = Value->Description;
+			if (bIsInherited)
+			{
+				AudioObject.Source = FAudioObject::ESource::Inherited;
+				AudioObject.SourceCollectionName = CollectionViewsPrivate::GetCollectionName(Definition, Source.CollectionId);
+			}
+
+			AudioObject.NumActions = Use->NumActions;
+			AudioObject.NumLocalActions = Use->NumLocalActions;
+			AudioObject.EventNames = Use->EventNames;
+
+			if (const FRowDiagnostic* Diagnostic = Diagnostics.Find(Desc.Name))
+			{
+				AudioObject.Diagnostic = *Diagnostic;
+			}
+
+			FAudioObjectGroup* Group = Groups.FindByPredicate([HandleType](const FAudioObjectGroup& Candidate)
+			{
+				return Candidate.HandleType == HandleType;
+			});
+			if (!Group)
+			{
+				Group = &Groups.AddDefaulted_GetRef();
+				Group->HandleType = HandleType;
+			}
+			Group->AudioObjects.Add(MoveTemp(AudioObject));
+		});
+
+		Groups.Sort([](const FAudioObjectGroup& A, const FAudioObjectGroup& B)
+		{
+			return AudioHandleTypes::GetDisplayName(A.HandleType).CompareTo(AudioHandleTypes::GetDisplayName(B.HandleType)) < 0;
+		});
+		for (FAudioObjectGroup& Group : Groups)
+		{
+			Group.AudioObjects.Sort([](const FAudioObject& A, const FAudioObject& B)
+			{
+				return A.Name.Compare(B.Name) < 0;
+			});
+		}
+
+		return Groups;
+	}
+
+	void USubsonicCollectionVariablesView::SelectAudioObject(FName Name)
+	{
+		SelectedAudioObject = Name;
+		OnAudioObjectSelectionChanged.ExecuteIfBound(Name);
+	}
 
 	void FCollectionVariablesDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& LayoutBuilder)
 	{
 		using namespace UE::Subsonic::Core;
 
-		if (USubsonicEventCollectionViewBase* View = GetViewFromBuilder(LayoutBuilder))
+		if (USubsonicCollectionVariablesView* View = Cast<USubsonicCollectionVariablesView>(GetViewFromBuilder(LayoutBuilder)))
 		{
 			const FName ParametersPropertyName = FSubsonicEventCollectionDefinition::GetParametersPropertyName();
+			IDetailCategoryBuilder& CategoryBuilder = LayoutBuilder.EditCategory(ParametersPropertyName, HeaderName);
+			CategoryBuilder.InitiallyCollapsed(false);
+
+			// The collection's own parameters list directly under the category, without the row of the store that holds
+			// them, so they line up with the audio objects under theirs. The category's header takes that row's buttons.
+			const TSharedRef<IPropertyUtilities> PropertyUtilities = LayoutBuilder.GetPropertyUtilities();
 			TSharedPtr<IPropertyHandle> ChildHandle = CacheCollectionPropertyHandle(LayoutBuilder, *View, ParametersPropertyName);
+			ParametersStoreHandle = ChildHandle;
 			if (ChildHandle.IsValid())
 			{
-				const FText CategoryDisplayName = HeaderName.IsEmptyOrWhitespace() ? FText::FromName(ParametersPropertyName) : HeaderName;
-				IDetailCategoryBuilder& CategoryBuilder = LayoutBuilder.EditCategory(ParametersPropertyName, CategoryDisplayName);
-				CategoryBuilder.InitiallyCollapsed(false);
+				if (const TSharedPtr<SWidget> StoreButtons = MakeParameterStoreButtons(ChildHandle.ToSharedRef()))
+				{
+					CategoryBuilder.HeaderContent(
+						SNew(SBox)
+						.HAlign(HAlign_Right)
+						.VAlign(VAlign_Center)
+						.Padding(FMargin(0.0f, 0.0f, 4.0f, 0.0f))
+						[
+							StoreButtons.ToSharedRef()
+						]);
+				}
 
-				const FName Category = ChildHandle->GetDefaultCategoryName();
-				Category.IsNone() ? CategoryBuilder.AddProperty(ChildHandle) : LayoutBuilder.EditCategory(Category).AddProperty(ChildHandle);
+				if (const TSharedPtr<IDetailCustomNodeBuilder> StoreRows = MakeParameterStoreRows(ChildHandle.ToSharedRef(), PropertyUtilities))
+				{
+					CategoryBuilder.AddCustomBuilder(StoreRows.ToSharedRef());
+				}
 			}
 
 			// Inherited collection parameters are not present in the local bag handle above. Add a row per
@@ -375,9 +699,6 @@ namespace UE::Subsonic::Editor
 			// param uses the bag's native remove affordance.
 			if (USubsonicEventCollection* Collection = View->GetCollection())
 			{
-				IDetailCategoryBuilder& CategoryBuilder = LayoutBuilder.EditCategory(FSubsonicEventCollectionDefinition::GetParametersPropertyName());
-				const TSharedRef<IPropertyUtilities> PropertyUtilities = LayoutBuilder.GetPropertyUtilities();
-
 				// One external structure copy per authoring ancestor store, reused across its parameters so a
 				// shared base is only copied once.
 				TMap<const UE::Subsonic::FSubsonicParameterStore*, TSharedPtr<FStructOnScope>> AncestorParameterScopes;
@@ -386,11 +707,14 @@ namespace UE::Subsonic::Editor
 				// weakly and revalidates when invoked.
 				const TWeakObjectPtr<USubsonicEventCollection> WeakCollection(Collection);
 				const TWeakPtr<IPropertyHandle> WeakParametersHandle(ChildHandle);
+				const TMap<FName, FRowDiagnostic> Diagnostics = CollectParameterDiagnostics(*Collection);
+				View->ShownParameterDiagnostics = Diagnostics;
 
-				Collection->GetDefinition().ForEachEffectiveParameter([&LayoutBuilder, &CategoryBuilder, &AncestorParameterScopes, Collection, WeakCollection, WeakParametersHandle, PropertyUtilities]
+				Collection->GetDefinition().ForEachEffectiveParameter([&LayoutBuilder, &CategoryBuilder, &AncestorParameterScopes, &Diagnostics, Collection, WeakCollection, WeakParametersHandle, PropertyUtilities]
 					(const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess Access, bool bIsInherited, const FEventCollectionAncestorMetadata&)
 				{
-					if (!bIsInherited)
+					// Names list under their handle type's category instead.
+					if (!bIsInherited || Core::DataStoreNames::IsAudioHandleParameter(Desc))
 					{
 						return;
 					}
@@ -524,8 +848,17 @@ namespace UE::Subsonic::Editor
 						[
 							CollectionViewsPrivate::MakeInheritedAccessIndicator(Access)
 						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(4.f, 0.f, 0.f, 0.f)
+						[
+							Diagnostics.Contains(ParameterName) ? MakeDiagnosticIcon(Diagnostics.FindChecked(ParameterName)) : SNullWidget::NullWidget
+						]
 					];
 				});
+
+				CollectionViewsPrivate::AddAudioObjectCategories(LayoutBuilder, *View, *Collection);
 			}
 		}
 	}
@@ -565,12 +898,123 @@ namespace UE::Subsonic::Editor
 
 	FCollectionVariablesDetailCustomization::FCollectionVariablesDetailCustomization()
 	{
-		HeaderName = LOCTEXT("VariablesDetails_DisplayName", "Variables");
+		HeaderName = LOCTEXT("ParametersCategory_DisplayName", "Parameters");
 	}
 
 	FEventTreeSelectionDetailCustomization::FEventTreeSelectionDetailCustomization()
 	{
 		HeaderName = LOCTEXT("EventTreeDetails_DisplayName", "Details");
+	}
+
+	void FAudioObjectDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& LayoutBuilder)
+	{
+		USubsonicAudioObjectDetailsView* View = Cast<USubsonicAudioObjectDetailsView>(GetViewFromBuilder(LayoutBuilder));
+		USubsonicEventCollection* Collection = View ? View->GetCollection() : nullptr;
+		if (!Collection)
+		{
+			return;
+		}
+
+		const Core::FSubsonicEventCollectionDefinition& Definition = Collection->GetDefinition();
+		const FName Name = View->Name;
+		const FSubsonicParameterStore* SourceStore = nullptr;
+		const FPropertyBagPropertyDesc* Desc = Name.IsNone() ? nullptr : Definition.FindEffectiveCollectionParameterDesc(Name, SourceStore);
+		const UScriptStruct* HandleType = Desc ? Core::DataStoreNames::GetAudioHandleType(*Desc) : nullptr;
+		const Core::FDataStoreHandle* Value = HandleType && SourceStore ? Core::DataStoreNames::FindAudioHandle(*SourceStore, *Desc) : nullptr;
+		if (!Value)
+		{
+			return;
+		}
+
+		const bool bIsLocal = SourceStore == &Definition.GetParameters();
+		const TWeakObjectPtr<USubsonicEventCollection> WeakCollection(Collection);
+
+		// The header names the audio object, and shows its description when the pointer is over it, as its name does in
+		// the Event Tree and the Variables tab.
+		IDetailCategoryBuilder& CategoryBuilder = LayoutBuilder.EditCategory(
+			"AudioObject",
+			FText::Format(LOCTEXT("AudioObjectCategoryFormat", "{0} ({1})"), FText::FromName(Name), AudioHandleTypes::GetDisplayName(HandleType)));
+		CategoryBuilder.InitiallyCollapsed(false);
+		if (!Value->Description.IsEmpty())
+		{
+			CategoryBuilder.SetToolTip(Value->Description);
+		}
+
+		if (!bIsLocal)
+		{
+			FText SourceCollectionName;
+			for (const Core::FSubsonicEventCollectionDefinition* Ancestor : Definition.GetEffectiveAncestors())
+			{
+				if (&Ancestor->GetParameters() == SourceStore)
+				{
+					SourceCollectionName = CollectionViewsPrivate::GetCollectionName(Definition, Ancestor->GetCollectionId());
+					break;
+				}
+			}
+
+			CategoryBuilder.AddCustomRow(LOCTEXT("AudioObjectInheritedFilter", "Inherited"))
+			.WholeRowContent()
+			[
+				SNew(STextBlock)
+				.Text(FText::Format(LOCTEXT("AudioObjectInheritedNote", "Inherited from {0}, which edits its description and tags."), SourceCollectionName))
+				.Font(IDetailLayoutBuilder::GetDetailFontItalic())
+				.AutoWrapText(true)
+			];
+		}
+
+		CategoryBuilder.AddCustomRow(LOCTEXT("AudioObjectDescriptionFilter", "Description"))
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("AudioObjectDescriptionLabel", "Description"))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		]
+		.ValueContent()
+		.MinDesiredWidth(250.0f)
+		[
+			SNew(SMultiLineEditableTextBox)
+			.Text(Value->Description)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.HintText(FText::Format(LOCTEXT("AudioObjectDescriptionHint", "What this {0} is for"), AudioHandleTypes::GetDisplayName(HandleType)))
+			.ToolTipText(FText::Format(LOCTEXT("AudioObjectDescriptionToolTip", "Shown when the pointer is over this {0}, here, in the Event Tree and in the Variables tab. Shift+Enter starts a new line."), AudioHandleTypes::GetDisplayName(HandleType)))
+			.IsReadOnly(!bIsLocal)
+			.AutoWrapText(true)
+			.ModiferKeyForNewLine(EModifierKey::Shift)
+			.OnTextCommitted_Lambda([WeakCollection, Name](const FText& NewText, ETextCommit::Type)
+			{
+				if (USubsonicEventCollection* DescribedCollection = WeakCollection.Get())
+				{
+					AudioHandleTypes::SetHandleDescription(*DescribedCollection, Name, NewText);
+				}
+			})
+		];
+
+		CategoryBuilder.AddCustomRow(LOCTEXT("AudioObjectTagsFilter", "Tags"))
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("AudioObjectTagsLabel", "Tags"))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		]
+		.ValueContent()
+		.MinDesiredWidth(250.0f)
+		[
+			SNew(SSubsonicAudioObjectTags)
+			.Tags(Value->Tags)
+			.bIsReadOnly(!bIsLocal)
+			.OnGetTagsToOffer_Lambda([WeakCollection]()
+			{
+				const USubsonicEventCollection* OfferingCollection = WeakCollection.Get();
+				return OfferingCollection ? AudioHandleTypes::CollectTagsInUse(*OfferingCollection) : TArray<FName>();
+			})
+			.OnTagsChanged_Lambda([WeakCollection, Name](TArray<FName> NewTags)
+			{
+				if (USubsonicEventCollection* TaggedCollection = WeakCollection.Get())
+				{
+					AudioHandleTypes::SetHandleTags(*TaggedCollection, Name, MoveTemp(NewTags));
+				}
+			})
+		];
 	}
 
 	void FEventTreeSelectionDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& LayoutBuilder)

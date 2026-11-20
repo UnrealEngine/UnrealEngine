@@ -8,6 +8,7 @@
 #include "SubsonicBindingUtils.h"
 #include "SubsonicCollectionUtilities.h"
 #include "SubsonicCoreLog.h"
+#include "SubsonicDataStoreHandle.h"
 #include "SubsonicExecutor.h"
 #include "SubsonicHandles.h"
 #include "UObject/UnrealType.h"
@@ -42,6 +43,11 @@ namespace UE::Subsonic::Core
 			}
 		}
 		return NAME_None;
+	}
+
+	FName FSubsonicEventActionBase::GetAudioHandleName(FName MemberPath) const
+	{
+		return GetBoundParameterForProperty(MemberPath);
 	}
 
 #if WITH_EDITOR
@@ -110,6 +116,17 @@ namespace UE::Subsonic::Core
 	const FSlateBrush* FSubsonicEventActionBase::GetEditorIcon() const
 	{
 		return FAppStyle::GetBrush("Icons.Event");;
+	}
+
+	void FSubsonicEventActionBase::SetAudioHandleName(FName MemberPath, FName Name)
+	{
+		if (Name.IsNone())
+		{
+			RemovePropertyBinding(MemberPath);
+			return;
+		}
+
+		AddPropertyBinding(FInstancedPropertyBag::SanitizePropertyName(Name), MemberPath);
 	}
 
 	void FSubsonicEventActionBase::AddPropertyBinding(FName ParameterName, FName PropertyPath)
@@ -399,6 +416,8 @@ namespace UE::Subsonic::Core
 
 	void FSubsonicEventCollectionDefinition::BindAllParameters()
 	{
+		SyncAudioHandles();
+
 		// Each binding takes the value of the parameter it reads, the event's own, the collection's or an inherited
 		// ancestor's, in the order a cooked build reads them (see BindingUtils::FindBindingSource), outermost first.
 		// Editor-only: GetEffectiveAncestors() is empty in cooked builds (inherited content is folded in at PostLoad).
@@ -433,6 +452,8 @@ namespace UE::Subsonic::Core
 #if WITH_EDITORONLY_DATA
 		using EStaleBindingResponse = BindingUtils::EStaleBindingResponse;
 		using FStalePropertyHandle = BindingUtils::FStalePropertyHandle;
+
+		SyncAudioHandles();
 
 		// Check for stale bindings caused by structural changes (type or name changes) to parameter bags.
 		const TMap<FName, TArray<FStalePropertyHandle>> StaleBindings = BindingUtils::FindStaleBindings(*this, ParentHandle);
@@ -511,6 +532,105 @@ namespace UE::Subsonic::Core
 #else // !WITH_EDITORONLY_DATA
 		return false;
 #endif // !WITH_EDITORONLY_DATA
+	}
+
+	bool FSubsonicEventCollectionDefinition::SyncAudioHandles()
+	{
+		using namespace DataStoreNames;
+
+		// Keyed by the name each action binds, with the type of the first slot that binds it. A second slot binding the
+		// name with another type is a mismatch validation reports, so it declares nothing.
+		TMap<FName, const UScriptStruct*> BoundNames;
+		bool bClearedBinding = false;
+		for (TPair<FName, FSubsonicEvent>& EventPair : Events)
+		{
+			for (FSubsonicEventActionDefinition& ActionDefinition : EventPair.Value.GetMutableActionCollection())
+			{
+				const UScriptStruct* ActionStruct = ActionDefinition.GetAction().GetScriptStruct();
+				FSubsonicEventActionBase* Action = ActionDefinition.GetMutableActionBase();
+				if (!ActionStruct || !Action)
+				{
+					continue;
+				}
+
+				const TArray<FAudioHandleSlot> UsedSlots = FindUsedAudioHandleSlots(*ActionStruct, *Action);
+				for (const FAudioHandleSlot& Slot : FindAudioHandleSlots(*ActionStruct))
+				{
+					const FName Name = Action->GetAudioHandleName(Slot.MemberPath);
+					if (Name.IsNone())
+					{
+						continue;
+					}
+
+					// A hidden member addresses nothing, so its name goes; showing the member again asks for a name anew.
+					const bool bIsUsed = UsedSlots.ContainsByPredicate([&Slot](const FAudioHandleSlot& UsedSlot)
+					{
+						return UsedSlot.MemberPath == Slot.MemberPath;
+					});
+					if (!bIsUsed)
+					{
+						Action->SetAudioHandleName(Slot.MemberPath, NAME_None);
+						bClearedBinding = true;
+					}
+					else if (!BoundNames.Contains(Name))
+					{
+						BoundNames.Add(Name, Slot.HandleType);
+					}
+				}
+			}
+		}
+
+		TArray<FName> UnusedNames;
+		TArray<FName> NonPublicNames;
+		Parameters.ForEachParameter([&BoundNames, &UnusedNames, &NonPublicNames](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess Access)
+		{
+			if (!GetAudioHandleType(Desc))
+			{
+				return;
+			}
+
+			if (!BoundNames.Contains(Desc.Name))
+			{
+				UnusedNames.Add(Desc.Name);
+			}
+			else if (Access != ESubsonicMemberAccess::Public)
+			{
+				NonPublicNames.Add(Desc.Name);
+			}
+		});
+
+		for (const FName Name : NonPublicNames)
+		{
+			Parameters.SetMemberAccess(Name, ESubsonicMemberAccess::Public);
+		}
+
+		if (!UnusedNames.IsEmpty())
+		{
+			// Dropped from the access map first: the map only accepts names the bag holds.
+			for (const FName Name : UnusedNames)
+			{
+				Parameters.SetMemberAccess(Name, ESubsonicMemberAccess::Private);
+			}
+			Parameters.GetParameters().RemovePropertiesByName(UnusedNames);
+		}
+
+		bool bDeclaredName = false;
+		for (const TPair<FName, const UScriptStruct*>& BoundName : BoundNames)
+		{
+			const FSubsonicParameterStore* SourceStore = nullptr;
+			if (FindEffectiveCollectionParameterDesc(BoundName.Key, SourceStore))
+			{
+				continue;
+			}
+
+			if (Parameters.GetParameters().AddProperty(BoundName.Key, EPropertyBagPropertyType::Struct, BoundName.Value) == EPropertyBagAlterationResult::Success)
+			{
+				Parameters.SetMemberAccess(BoundName.Key, ESubsonicMemberAccess::Public);
+				bDeclaredName = true;
+			}
+		}
+
+		return bClearedBinding || bDeclaredName || !UnusedNames.IsEmpty() || !NonPublicNames.IsEmpty();
 	}
 
 	void FSubsonicEventCollectionDefinition::UnbindParameter(FName ParamName)
@@ -798,6 +918,39 @@ namespace UE::Subsonic::Core
 		}
 
 		return nullptr;
+	}
+
+	void FSubsonicEventCollectionDefinition::ForEachAudioHandle(const UScriptStruct& HandleType, TFunctionRef<void(FName, const FDataStoreHandle&, bool)> Func) const
+	{
+		TSet<FName> VisitedNames;
+		auto VisitStore = [&HandleType, &Func, &VisitedNames](const FSubsonicParameterStore& Store, bool bIsInherited)
+		{
+			const FInstancedPropertyBag& Bag = Store.GetConstParameters();
+			const UPropertyBag* BagStruct = Bag.GetPropertyBagStruct();
+			const uint8* BagMemory = Bag.GetValue().GetMemory();
+			if (!BagStruct || !BagMemory)
+			{
+				return;
+			}
+
+			for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
+			{
+				bool bAlreadyVisited = false;
+				VisitedNames.Add(Desc.Name, &bAlreadyVisited);
+				if (bAlreadyVisited || !Desc.CachedProperty || DataStoreNames::GetAudioHandleType(Desc) != &HandleType)
+				{
+					continue;
+				}
+
+				Func(Desc.Name, *Desc.CachedProperty->ContainerPtrToValuePtr<const FDataStoreHandle>(BagMemory), bIsInherited);
+			}
+		};
+
+		VisitStore(Parameters, false /* bIsInherited */);
+		for (const FSubsonicEventCollectionDefinition* Ancestor : GetEffectiveAncestors())
+		{
+			VisitStore(Ancestor->Parameters, true /* bIsInherited */);
+		}
 	}
 
 	void FSubsonicEventCollectionDefinition::FlattenInheritedContentForRuntime()

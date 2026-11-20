@@ -3,12 +3,14 @@
 #include "SubsonicEditorSubsystem.h"
 
 #include "Algo/AnyOf.h"
+#include "Algo/Compare.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Modules/ModuleManager.h"
 #include "SubsonicCollectionTags.h"
+#include "SubsonicDataStoreHandle.h"
 #include "SubsonicEditorUserSettings.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionObjects.h"
@@ -22,14 +24,21 @@ namespace UE::Subsonic
 	{
 		bool EntriesEqual(const FSubsonicCollectionRegistryEntry& Left, const FSubsonicCollectionRegistryEntry& Right)
 		{
+			// Tags also compare by case, which FName equality ignores, so a tag saved with new capitals replaces the
+			// spelling the tag menu offers.
+			const auto IsSameSpelling = [](FName A, FName B)
+			{
+				return A.IsEqual(B, ENameCase::CaseSensitive);
+			};
 			return Left.LocalEvents == Right.LocalEvents
 				&& Left.LocalParameters == Right.LocalParameters
-				&& Left.Parents == Right.Parents;
+				&& Left.Parents == Right.Parents
+				&& Algo::Compare(Left.AudioHandleTags, Right.AudioHandleTags, IsSameSpelling);
 		}
 
 		bool IsEntryEmpty(const FSubsonicCollectionRegistryEntry& Entry)
 		{
-			return Entry.LocalEvents.IsEmpty() && Entry.LocalParameters.IsEmpty() && Entry.Parents.IsEmpty();
+			return Entry.LocalEvents.IsEmpty() && Entry.LocalParameters.IsEmpty() && Entry.Parents.IsEmpty() && Entry.AudioHandleTags.IsEmpty();
 		}
 
 		const FProperty* GetContainerLeafProperty(const FProperty* Property)
@@ -375,12 +384,12 @@ namespace UE::Subsonic
 		return OnFavoritesChanged;
 	}
 
-	Editor::NameTypes::FNameRecency& USubsonicEditorSubsystem::GetNameRecency()
+	Editor::AudioHandleTypes::FNameRecency& USubsonicEditorSubsystem::GetNameRecency()
 	{
 		return NameRecency;
 	}
 
-	const Editor::NameTypes::FNameRecency& USubsonicEditorSubsystem::GetNameRecency() const
+	const Editor::AudioHandleTypes::FNameRecency& USubsonicEditorSubsystem::GetNameRecency() const
 	{
 		return NameRecency;
 	}
@@ -468,9 +477,15 @@ namespace UE::Subsonic
 
 		Definition.GetParameters().ForEachParameter([&OutEntry](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess)
 		{
-			OutEntry.LocalParameters.Add(Desc.Name);
+			if (!Core::DataStoreNames::IsAudioHandleParameter(Desc))
+			{
+				OutEntry.LocalParameters.Add(Desc.Name);
+			}
 		});
 		OutEntry.LocalParameters.Sort([](const FName& Left, const FName& Right) { return Left.LexicalLess(Right); });
+
+		Core::DataStoreNames::AppendAudioHandleTags(Definition.GetParameters(), OutEntry.AudioHandleTags);
+		OutEntry.AudioHandleTags.Sort([](const FName& Left, const FName& Right) { return Left.LexicalLess(Right); });
 
 		Definition.IterateReferencedCollectionObjects([&OutEntry](UObject& ReferenceObject)
 		{
@@ -526,6 +541,7 @@ namespace UE::Subsonic
 		OutEntry.LocalEvents = MoveTemp(Payload.LocalEvents);
 		OutEntry.LocalParameters = MoveTemp(Payload.LocalParameters);
 		OutEntry.Parents = MoveTemp(Payload.Parents);
+		OutEntry.AudioHandleTags = MoveTemp(Payload.AudioHandleTags);
 		return true;
 	}
 

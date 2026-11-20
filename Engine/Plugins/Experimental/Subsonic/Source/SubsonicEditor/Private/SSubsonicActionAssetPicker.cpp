@@ -27,7 +27,7 @@ namespace UE::Subsonic::Editor
 {
 	namespace ActionAssetPickerPrivate
 	{
-		// The width of a name selector, so the header's widgets line up.
+		// The width of a handle selector, so the header's widgets line up.
 		constexpr float MinPickerWidth = 120.0f;
 		constexpr float MaxPickerWidth = 240.0f;
 

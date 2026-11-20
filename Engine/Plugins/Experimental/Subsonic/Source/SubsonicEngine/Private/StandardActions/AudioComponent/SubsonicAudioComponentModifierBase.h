@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "StandardDataStores/SubsonicStandardDataStoreHandles.h"
 #include "StructUtils/InstancedStruct.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicExecutor.h"
@@ -243,9 +244,9 @@ namespace UE::Subsonic
 		// to return the address of its "Modifier" member.
 		virtual const FSubsonicEventAction_AudioComponentModifierBase* GetModifier() const { return nullptr; }
 
-		// Addressable name of source instance.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, SubsonicNameType = "AudioComponent"))
-		FName Name;
+		// The audio component the modifier applies to.
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		FAudioComponentHandle Handle;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		ESubsonicAudioComponentAccess Access = ESubsonicAudioComponentAccess::FindOrAdd;

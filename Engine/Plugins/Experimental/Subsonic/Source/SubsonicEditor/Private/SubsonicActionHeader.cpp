@@ -5,9 +5,9 @@
 #include "Algo/AnyOf.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
+#include "SubsonicAudioHandleTypes.h"
 #include "SubsonicBindingUtils.h"
 #include "SubsonicEventCollection.h"
-#include "SubsonicNameTypes.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 
@@ -27,11 +27,11 @@ namespace UE::Subsonic::Editor::ActionHeader
 			}
 		}
 
-		bool IsNameMember(const UScriptStruct& ActionStruct, FName Path)
+		bool IsHandleMember(const UScriptStruct& ActionStruct, FName Path)
 		{
-			return Algo::AnyOf(NameTypes::FindNameSlots(ActionStruct), [Path](const NameTypes::FNameSlot& Slot)
+			return Algo::AnyOf(AudioHandleTypes::FindAudioHandleSlots(ActionStruct), [Path](const AudioHandleTypes::FAudioHandleSlot& Slot)
 			{
-				return Slot.PropertyName == Path;
+				return Slot.MemberPath == Path;
 			});
 		}
 	} // namespace ActionHeaderPrivate
@@ -83,15 +83,15 @@ namespace UE::Subsonic::Editor::ActionHeader
 			Segments = ParseFormat(Format);
 		}
 
-		for (const NameTypes::FNameSlot& Slot : NameTypes::FindUsedNameSlots(ActionStruct, Action))
+		for (const AudioHandleTypes::FAudioHandleSlot& Slot : AudioHandleTypes::FindUsedAudioHandleSlots(ActionStruct, Action))
 		{
 			const bool bIsPlaced = Algo::AnyOf(Segments, [&Slot](const FSegment& Segment)
 			{
-				return Segment.Argument == Slot.PropertyName;
+				return Segment.Argument == Slot.MemberPath;
 			});
 			if (!bIsPlaced)
 			{
-				Segments.Add({ .Argument = Slot.PropertyName });
+				Segments.Add({ .Argument = Slot.MemberPath });
 			}
 		}
 
@@ -102,9 +102,9 @@ namespace UE::Subsonic::Editor::ActionHeader
 	{
 		using namespace ActionHeaderPrivate;
 
-		if (IsNameMember(ActionStruct, Path))
+		if (IsHandleMember(ActionStruct, Path))
 		{
-			return EArgumentKind::Name;
+			return EArgumentKind::Handle;
 		}
 
 		const FProperty* Property = Core::BindingUtils::ResolvePropertyByPath(ActionMemory, &ActionStruct, Path).Property;

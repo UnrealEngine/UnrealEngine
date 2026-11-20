@@ -20,6 +20,7 @@ namespace UE::Subsonic::Editor::Test
 		const FName TestEventName = "TestEvent";
 		const FName OriginalName = "Original";
 		const FName EditedName = "Edited";
+		const FName PlayHandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Handle);
 
 		class FTestCustomization : public ISubsonicActionEventViewCustomization
 		{
@@ -52,7 +53,7 @@ namespace UE::Subsonic::Editor::Test
 				// instance here would not link.
 				TInstancedStruct<Core::FSubsonicEventActionBase> PlayAction;
 				PlayAction.InitializeAsScriptStruct(FSubsonicEventAction_GeneratorSourcePlay::StaticStruct());
-				PlayAction.GetMutablePtr<FSubsonicEventAction_GeneratorSourcePlay>()->Name = OriginalName;
+				PlayAction.GetMutablePtr<FSubsonicEventAction_GeneratorSourcePlay>()->SetAudioHandleName(PlayHandlePath, OriginalName);
 				Action->SetAction(MoveTemp(PlayAction));
 			}
 
@@ -134,7 +135,7 @@ namespace UE::Subsonic::Editor::Test
 
 				FSubsonicEventAction_GeneratorSourcePlay* PlayAction = Edit.GetMutableAction<FSubsonicEventAction_GeneratorSourcePlay>();
 				ASSERT_THAT(IsNotNull(PlayAction));
-				PlayAction->Name = EditedName;
+				PlayAction->SetAudioHandleName(PlayHandlePath, EditedName);
 				ASSERT_THAT(AreEqual(0, MutationCount));
 			}
 
@@ -143,13 +144,13 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(AreEqual(TransactionCount + 1, TransactionBuffer.GetUndoableTransactionCount()));
 			const FSubsonicEventAction_GeneratorSourcePlay* EditedAction = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
 			ASSERT_THAT(IsNotNull(EditedAction));
-			ASSERT_THAT(AreEqual(EditedName, EditedAction->Name));
+			ASSERT_THAT(AreEqual(EditedName, EditedAction->GetAudioHandleName(PlayHandlePath)));
 
 			// Undo restores the collection's storage, so the action is resolved again rather than reused.
 			ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));
 			const FSubsonicEventAction_GeneratorSourcePlay* RestoredAction = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
 			ASSERT_THAT(IsNotNull(RestoredAction));
-			ASSERT_THAT(AreEqual(OriginalName, RestoredAction->Name));
+			ASSERT_THAT(AreEqual(OriginalName, RestoredAction->GetAudioHandleName(PlayHandlePath)));
 		}
 
 		TEST_METHOD(ScopedEditOpensNothingForUnresolvedHandle)
@@ -202,7 +203,7 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(AreEqual(TransactionCount, TransactionBuffer.GetUndoableTransactionCount()));
 			const FSubsonicEventAction_GeneratorSourcePlay* UnchangedAction = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
 			ASSERT_THAT(IsNotNull(UnchangedAction));
-			ASSERT_THAT(AreEqual(OriginalName, UnchangedAction->Name));
+			ASSERT_THAT(AreEqual(OriginalName, UnchangedAction->GetAudioHandleName(PlayHandlePath)));
 		}
 	};
 } // namespace UE::Subsonic::Editor::Test

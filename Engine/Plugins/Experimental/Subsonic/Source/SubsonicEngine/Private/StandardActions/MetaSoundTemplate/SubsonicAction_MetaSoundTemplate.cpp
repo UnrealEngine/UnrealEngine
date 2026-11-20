@@ -219,7 +219,14 @@ namespace UE::Subsonic
 			return SoundName;
 		}
 
-		return !Name.IsNone() ? Name : InEventName;
+		const FName ComponentName = GetComponentName();
+		return !ComponentName.IsNone() ? ComponentName : InEventName;
+	}
+
+	FName FSubsonicEventAction_MetaSoundTemplatePlay::GetComponentName() const
+	{
+		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_MetaSoundTemplatePlay, Handle);
+		return GetAudioHandleName(HandlePath);
 	}
 
 #if WITH_EDITOR
@@ -285,7 +292,15 @@ namespace UE::Subsonic
 
 	void FSubsonicEventAction_MetaSoundTemplateStop::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
-		if (UAudioComponent* AudioComponent = AudioComponentPrivate::FindComponent(Core::FExecutorScopeKey(InExecutor), Name))
+		// With no handle the action addresses nothing: NAME_None would key one component that every such action shares.
+		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_MetaSoundTemplateStop, Handle);
+		const FName HandleName = GetAudioHandleName(HandlePath);
+		if (HandleName.IsNone())
+		{
+			return;
+		}
+
+		if (UAudioComponent* AudioComponent = AudioComponentPrivate::FindComponent(Core::FExecutorScopeKey(InExecutor), HandleName))
 		{
 			AudioComponent->Stop();
 		}

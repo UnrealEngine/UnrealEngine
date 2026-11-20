@@ -5,6 +5,7 @@
 #include "Containers/ArrayView.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Sound/SoundWave.h"
+#include "StandardDataStores/SubsonicStandardDataStoreHandles.h"
 #include "StructUtils/InstancedStruct.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicExecutor.h"
@@ -167,9 +168,9 @@ namespace UE::Subsonic
 #endif // WITH_EDITOR
 
 	public:
-		// Addressable name of Generator source instance.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, SubsonicNameType = "GeneratorSource"))
-		FName Name;
+		// The generator source this plays on.
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		FGeneratorSourceHandle Handle;
 
 		// What plays. SourceParametersSoundClass hides the MetaSound store while the sound is a plain wave.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (SourceParametersSoundClass = "/Script/MetasoundEngine.MetaSoundSource"))
@@ -198,9 +199,9 @@ namespace UE::Subsonic
 #endif // WITH_EDITOR
 
 	public:
-		// Addressable name of Generator source instance.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, SubsonicNameType = "GeneratorSource"))
-		FName Name;
+		// The generator source this sets parameters on.
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		FGeneratorSourceHandle Handle;
 
 		// Parameters to apply. No Sound is authored here; the parameters resolve against
 		// whichever sound is live on the addressed source.
@@ -222,9 +223,9 @@ namespace UE::Subsonic
 #endif // WITH_EDITOR
 
 	public:
-		// Addressable name of source instance.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, SubsonicNameType = "GeneratorSource"))
-		FName Name;
+		// The generator source this stops.
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		FGeneratorSourceHandle Handle;
 
 		UPROPERTY(EditAnywhere, Category = "Parameters", meta = (InlineEditConditionToggle, NoBinding))
 		bool bOverrideReleaseTime = false;

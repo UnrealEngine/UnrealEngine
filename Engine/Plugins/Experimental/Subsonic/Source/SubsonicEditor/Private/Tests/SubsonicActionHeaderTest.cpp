@@ -52,8 +52,8 @@ namespace UE::Subsonic::Editor::Test
 		{
 			using namespace ActionHeaderTestPrivate;
 
-			const TArray<ActionHeader::FSegment> Segments = ActionHeader::ParseFormat(FText::FromString(TEXT("  {Type} of { Name }  to {Modifier.Attenuation}{Extra} now ")));
-			ASSERT_THAT(AreEqual(FString(TEXT("{Type} | of | {Name} | to | {Modifier.Attenuation} | {Extra} | now")), JoinSegments(Segments)));
+			const TArray<ActionHeader::FSegment> Segments = ActionHeader::ParseFormat(FText::FromString(TEXT("  {Type} of { Handle }  to {Modifier.Attenuation}{Extra} now ")));
+			ASSERT_THAT(AreEqual(FString(TEXT("{Type} | of | {Handle} | to | {Modifier.Attenuation} | {Extra} | now")), JoinSegments(Segments)));
 		}
 
 		TEST_METHOD(ParseFormatDropsEmptyArgumentsAndReadsAnUnclosedBraceAsWords)
@@ -69,9 +69,9 @@ namespace UE::Subsonic::Editor::Test
 		{
 			using namespace ActionHeaderTestPrivate;
 
-			ASSERT_THAT(AreEqual(FString(TEXT("{Type} | {Name}")), GetSegmentsString(*FSubsonicEventAction_GeneratorSourceStop::StaticStruct())));
+			ASSERT_THAT(AreEqual(FString(TEXT("{Type} | {Handle}")), GetSegmentsString(*FSubsonicEventAction_GeneratorSourceStop::StaticStruct())));
 
-			// The delay actions have no SubsonicNameType member.
+			// The delay actions have no handle member.
 			const UScriptStruct* DelayEvent = FindEngineAction(TEXT("SubsonicEventAction_DelayEvent"));
 			ASSERT_THAT(IsNotNull(DelayEvent));
 			ASSERT_THAT(AreEqual(FString(TEXT("{Type}")), GetSegmentsString(*DelayEvent)));
@@ -81,15 +81,15 @@ namespace UE::Subsonic::Editor::Test
 		{
 			using namespace ActionHeaderTestPrivate;
 
-			ASSERT_THAT(AreEqual(FString(TEXT("{Type} | on | {Name}")), GetSegmentsString(*FSubsonicEventAction_GeneratorSourceSetParameters::StaticStruct())));
+			ASSERT_THAT(AreEqual(FString(TEXT("{Type} | on | {Handle}")), GetSegmentsString(*FSubsonicEventAction_GeneratorSourceSetParameters::StaticStruct())));
 
 			const UScriptStruct* SetAttenuation = FindEngineAction(TEXT("SubsonicEventAction_AudioComponentSetAttenuation"));
 			ASSERT_THAT(IsNotNull(SetAttenuation));
-			ASSERT_THAT(AreEqual(FString(TEXT("{Type} | of | {Name} | to | {Modifier.Attenuation}")), GetSegmentsString(*SetAttenuation)));
+			ASSERT_THAT(AreEqual(FString(TEXT("{Type} | of | {Handle} | to | {Modifier.Attenuation}")), GetSegmentsString(*SetAttenuation)));
 
 			const UScriptStruct* PlayComponent = FindEngineAction(TEXT("SubsonicEventAction_AudioComponentPlay"));
 			ASSERT_THAT(IsNotNull(PlayComponent));
-			ASSERT_THAT(AreEqual(FString(TEXT("{Type} | {Name} | with | {Context.Sound}")), GetSegmentsString(*PlayComponent)));
+			ASSERT_THAT(AreEqual(FString(TEXT("{Type} | {Handle} | with | {Context.Sound}")), GetSegmentsString(*PlayComponent)));
 		}
 
 		TEST_METHOD(EveryActionHeaderArgumentShowsAWidget)
@@ -131,7 +131,7 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsNotNull(SetConcurrency));
 			const TInstancedStruct<Core::FSubsonicEventActionBase> Action = MakeAction(*SetConcurrency);
 			ASSERT_THAT(IsTrue(ActionHeader::GetArgumentKind(*SetConcurrency, Action.GetMemory(), "Modifier.Concurrency") == ActionHeader::EArgumentKind::Asset));
-			ASSERT_THAT(IsTrue(ActionHeader::GetArgumentKind(*SetConcurrency, Action.GetMemory(), "Name") == ActionHeader::EArgumentKind::Name));
+			ASSERT_THAT(IsTrue(ActionHeader::GetArgumentKind(*SetConcurrency, Action.GetMemory(), "Handle") == ActionHeader::EArgumentKind::Handle));
 			ASSERT_THAT(IsTrue(ActionHeader::GetArgumentKind(*SetConcurrency, Action.GetMemory(), "Access") == ActionHeader::EArgumentKind::None));
 		}
 	};

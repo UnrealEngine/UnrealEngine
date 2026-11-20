@@ -7,7 +7,7 @@
 #include "Delegates/Delegate.h"
 #include "EditorSubsystem.h"
 #include "Modules/ModuleManager.h"
-#include "SubsonicNameTypes.h"
+#include "SubsonicAudioHandleTypes.h"
 #include "Templates/Function.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
@@ -31,6 +31,9 @@ namespace UE::Subsonic
 		TArray<FName> LocalEvents;
 		TArray<FName> LocalParameters;
 		TArray<FSoftObjectPath> Parents;
+
+		// Every tag the collection's own names carry, sorted.
+		TArray<FName> AudioHandleTags;
 	};
 
 	/**
@@ -54,8 +57,8 @@ namespace UE::Subsonic
 		bool IsActionBindableObjectClass(const UClass* CandidateClass) const;
 
 		// Collection registry: aggregates, across all SubsonicEventCollection assets, each collection's
-		// locally defined / overridden events, its locally declared parameters, and its inheritance
-		// parents. Populated from the asset tag without loading the assets, and kept live as assets are
+		// locally defined / overridden events, its locally declared parameters, its inheritance
+		// parents, and the tags of its own names. Populated from the asset tag without loading the assets, and kept live as assets are
 		// added / saved / removed / renamed and as the open editor edits events, parameters or
 		// references in-process.
 
@@ -100,8 +103,8 @@ namespace UE::Subsonic
 		FSimpleMulticastDelegate& GetOnFavoritesChangedDelegate();
 
 		// Which data names the user used most recently, for ordering the name lists. Kept for the editor session.
-		Editor::NameTypes::FNameRecency& GetNameRecency();
-		const Editor::NameTypes::FNameRecency& GetNameRecency() const;
+		Editor::AudioHandleTypes::FNameRecency& GetNameRecency();
+		const Editor::AudioHandleTypes::FNameRecency& GetNameRecency() const;
 
 	private:
 		// Rescans every action struct and the object classes they declare as bindable properties. A
@@ -112,8 +115,8 @@ namespace UE::Subsonic
 		// Full rescan of every SubsonicEventCollection asset from the asset registry (tags only).
 		void RefreshCollectionRegistry();
 
-		// Fills OutEntry from a live collection definition: local event names, local parameter names and
-		// parent paths, each sorted.
+		// Fills OutEntry from a live collection definition: local event names, local parameter names,
+		// parent paths and the tags of its own names, each sorted.
 		void BuildEntryFromCollection(const USubsonicEventCollection& Collection, FSubsonicCollectionRegistryEntry& OutEntry) const;
 
 		// Replaces one source's entry from its asset tag. Returns whether the registry changed. Ignores
@@ -143,6 +146,6 @@ namespace UE::Subsonic
 
 		FSimpleMulticastDelegate OnFavoritesChanged;
 
-		Editor::NameTypes::FNameRecency NameRecency;
+		Editor::AudioHandleTypes::FNameRecency NameRecency;
 	};
 } // namespace UE::Subsonic

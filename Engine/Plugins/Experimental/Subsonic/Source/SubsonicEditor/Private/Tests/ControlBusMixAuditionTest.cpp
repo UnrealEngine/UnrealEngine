@@ -73,7 +73,7 @@ namespace UE::Subsonic::Editor::Test
 			{
 				Action.MixSource.InitializeAsScriptStruct(FControlBusMixSource_Instanced::StaticStruct());
 				Action.MixSource.template GetMutablePtr<FControlBusMixSource_Instanced>()->Mix = Mix;
-				Action.Name = MixName;
+				Action.SetMixHandleName(MixName);
 			});
 		}
 

@@ -100,7 +100,15 @@ namespace UE::Subsonic
 			return;
 		}
 
-		if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(InExecutor, Access, Name))
+		// With no handle the action addresses nothing: NAME_None would key one component that every such action shares.
+		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentModifierActionBase, Handle);
+		const FName HandleName = GetAudioHandleName(HandlePath);
+		if (HandleName.IsNone())
+		{
+			return;
+		}
+
+		if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(InExecutor, Access, HandleName))
 		{
 			// Path prefix matches the embedded member name so a binding authored on an inner
 			// field resolves against the same "Modifier.<Field>" path the editor produces.

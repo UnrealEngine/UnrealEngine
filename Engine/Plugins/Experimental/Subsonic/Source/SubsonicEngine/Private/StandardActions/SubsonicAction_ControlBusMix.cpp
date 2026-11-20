@@ -11,7 +11,9 @@
 #include "Internationalization/Internationalization.h"
 #include "SoundControlBusMix.h"
 #include "StandardDataStores/SubsonicControlBusMixDataStore.h"
+#include "StructUtils/PropertyBag.h"
 #include "SubsonicCoreLog.h"
+#include "SubsonicDataStoreHandle.h"
 #include "SubsonicDeviceUtils.h"
 #include "SubsonicEventCollectionObjects.h"
 #include "SubsonicExecutor.h"
@@ -70,25 +72,6 @@ namespace UE::Subsonic
 				{
 					.Severity = ESeverity::Error,
 					.Message = LOCTEXT("ControlBusMix_NoMix", "No 'Mix' assigned; this action does nothing."),
-					.ProducerId = "ActionConfig"
-				});
-				return false;
-			}
-
-			return true;
-		}
-
-		// False, with an Error, when an instanced source has no name.
-		bool ValidateHasName(FName Name, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext)
-		{
-			using namespace Core::Validation;
-
-			if (Name.IsNone())
-			{
-				OutValidationContext.Add(FSubsonicDataValidationContext
-				{
-					.Severity = ESeverity::Error,
-					.Message = LOCTEXT("ControlBusMix_NoName", "No 'Name' set for the instanced mix; this action does nothing."),
 					.ProducerId = "ActionConfig"
 				});
 				return false;
@@ -199,10 +182,10 @@ namespace UE::Subsonic
 				for (const Core::FSubsonicEventActionDefinition& ActionDefinition : Event.GetActionCollection())
 				{
 					const FSubsonicEventAction_ControlBusMixDeactivate* Deactivate = ActionDefinition.GetAction().GetPtr<FSubsonicEventAction_ControlBusMixDeactivate>();
-					const bool bIsNamedInstanced = Deactivate && Deactivate->IsInstanced() && !Deactivate->Name.IsNone();
-					if (bIsNamedInstanced && !ActivateNames.Contains(Deactivate->Name))
+					const FName MixName = Deactivate && Deactivate->IsInstanced() ? Deactivate->GetMixHandleName() : NAME_None;
+					if (!MixName.IsNone() && !ActivateNames.Contains(MixName))
 					{
-						Names.AddUnique(Deactivate->Name);
+						Names.AddUnique(MixName);
 					}
 				}
 			});
@@ -215,11 +198,24 @@ namespace UE::Subsonic
 			return NewObject<USoundControlBusMix>(&Outer, NAME_None, RF_Transactional);
 		}
 
-		// BaseName, or BaseName with a number suffix that no other instanced Activate Mix in the collection uses.
+		// BaseName, or BaseName with a number suffix that no other instanced Activate Mix in the collection uses, and that no
+		// event or collection parameter other than a mix name holds.
 		FName MakeInstancedMixNameUnique(const Core::FSubsonicEventCollectionDefinition& Definition, const FSubsonicEventAction_ControlBusMixActivate& Action, FName BaseName)
 		{
-			const TArray<FName> OtherNames = ControlBusMixAction::GetInstancedMixNames(Definition, &Action);
-			return ControlBusMixAction::MakeUniqueInstancedMixName(BaseName, OtherNames);
+			TArray<FName> TakenNames = ControlBusMixAction::GetInstancedMixNames(Definition, &Action);
+			Definition.ForEachEffectiveEvent([&TakenNames](FName EventName, const Core::FSubsonicEvent&, bool, const Core::FEventCollectionAncestorMetadata&)
+			{
+				// Spelled as a parameter bag key, as the mix name will be: "My Mix" holds My_Mix.
+				TakenNames.Add(FInstancedPropertyBag::SanitizePropertyName(EventName));
+			});
+			Definition.ForEachEffectiveParameter([&TakenNames](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess, bool, const Core::FEventCollectionAncestorMetadata&)
+			{
+				if (Core::DataStoreNames::GetAudioHandleType(Desc) != FControlBusMixHandle::StaticStruct())
+				{
+					TakenNames.Add(Desc.Name);
+				}
+			});
+			return ControlBusMixAction::MakeUniqueInstancedMixName(BaseName, TakenNames);
 		}
 
 #endif // WITH_EDITOR
@@ -245,10 +241,22 @@ namespace UE::Subsonic
 		return MixSource.GetPtr<FControlBusMixSource_Instanced>() != nullptr;
 	}
 
+	FName FSubsonicEventAction_ControlBusMixBase::GetMixHandleName() const
+	{
+		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_ControlBusMixBase, Handle);
+		return GetAudioHandleName(HandlePath);
+	}
+
 #if WITH_EDITOR
+	void FSubsonicEventAction_ControlBusMixBase::SetMixHandleName(FName InName)
+	{
+		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_ControlBusMixBase, Handle);
+		SetAudioHandleName(HandlePath, InName);
+	}
+
 	bool FSubsonicEventAction_ControlBusMixBase::IsPropertyVisible(FName PropertyName) const
 	{
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_ControlBusMixBase, Name))
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_ControlBusMixBase, Handle))
 		{
 			return IsInstanced();
 		}
@@ -294,7 +302,8 @@ namespace UE::Subsonic
 		}
 
 		const bool bIsInstanced = IsInstanced();
-		if (bIsInstanced && Name.IsNone())
+		const FName MixName = GetMixHandleName();
+		if (bIsInstanced && MixName.IsNone())
 		{
 			UE_LOGF(LogSubsonic, Verbose, "Activate Mix skipped: the instanced mix has no Name.");
 			return;
@@ -306,11 +315,11 @@ namespace UE::Subsonic
 			USubsonicControlBusMixDataStore* DataStore = FindDeviceSubsystem<USubsonicControlBusMixDataStore>(ScopeKey);
 			if (!DataStore)
 			{
-				UE_LOGF(LogSubsonic, Verbose, "Activate Mix skipped instanced mix '%ls': audio device %u is gone.", *Name.ToString(), ScopeKey.DeviceId);
+				UE_LOGF(LogSubsonic, Verbose, "Activate Mix skipped instanced mix '%ls': audio device %u is gone.", *MixName.ToString(), ScopeKey.DeviceId);
 				return;
 			}
 
-			DataStore->ActivateMix(ScopeKey, Name, *Mix);
+			DataStore->ActivateMix(ScopeKey, MixName, *Mix);
 			return;
 		}
 
@@ -331,7 +340,8 @@ namespace UE::Subsonic
 		const Core::FExecutorScopeKey ScopeKey(InExecutor);
 		if (IsInstanced())
 		{
-			if (Name.IsNone())
+			const FName MixName = GetMixHandleName();
+			if (MixName.IsNone())
 			{
 				UE_LOGF(LogSubsonic, Verbose, "Deactivate Mix skipped: the instanced mix has no Name.");
 				return;
@@ -340,12 +350,12 @@ namespace UE::Subsonic
 			USubsonicControlBusMixDataStore* DataStore = FindDeviceSubsystem<USubsonicControlBusMixDataStore>(ScopeKey);
 			if (!DataStore)
 			{
-				UE_LOGF(LogSubsonic, Verbose, "Deactivate Mix skipped instanced mix '%ls': audio device %u is gone.", *Name.ToString(), ScopeKey.DeviceId);
+				UE_LOGF(LogSubsonic, Verbose, "Deactivate Mix skipped instanced mix '%ls': audio device %u is gone.", *MixName.ToString(), ScopeKey.DeviceId);
 				return;
 			}
 
-			const bool bDeactivated = DataStore->DeactivateMix(ScopeKey, Name);
-			UE_CLOGF(!bDeactivated, LogSubsonic, VeryVerbose, "Deactivate Mix: instanced mix '%ls' is not active for %ls.", *Name.ToString(), *ScopeKey.ToString());
+			const bool bDeactivated = DataStore->DeactivateMix(ScopeKey, MixName);
+			UE_CLOGF(!bDeactivated, LogSubsonic, VeryVerbose, "Deactivate Mix: instanced mix '%ls' is not active for %ls.", *MixName.ToString(), *ScopeKey.ToString());
 			return;
 		}
 
@@ -378,12 +388,13 @@ namespace UE::Subsonic
 		const FText Lifetime = ControlBusMixAction::GetLifetimeText(*Mix);
 		if (IsInstanced())
 		{
-			if (Name.IsNone())
+			const FName MixName = GetMixHandleName();
+			if (MixName.IsNone())
 			{
 				return Super::GetDisplayInfo();
 			}
 
-			return FText::Format(LOCTEXT("ActivateInstancedMix_DisplayInfoFormat", "{0} (instanced, {1})"), FText::FromName(Name), Lifetime);
+			return FText::Format(LOCTEXT("ActivateInstancedMix_DisplayInfoFormat", "{0} (instanced, {1})"), FText::FromName(MixName), Lifetime);
 		}
 
 		return FText::Format(LOCTEXT("ActivateMix_DisplayInfoFormat", "{0} ({1})"), FText::FromString(Mix->GetName()), Lifetime);
@@ -420,17 +431,19 @@ namespace UE::Subsonic
 			return;
 		}
 
-		const bool bHasName = ValidateHasName(Name, OutValidationContext);
+		// Validation::ValidateDefinition reports an unset name.
+		const FName MixName = GetMixHandleName();
+		const bool bHasName = !MixName.IsNone();
 		const bool bHasMix = ValidateHasMix(Mix, OutValidationContext);
 		if (bHasName && bHasMix)
 		{
-			ValidateMixToActivate(*Mix, FText::FromName(Name), OutValidationContext);
+			ValidateMixToActivate(*Mix, FText::FromName(MixName), OutValidationContext);
 		}
 
 		const TArray<FName> OtherNames = ControlBusMixAction::GetInstancedMixNames(Definition, this);
-		if (bHasName && OtherNames.Contains(Name))
+		if (bHasName && OtherNames.Contains(MixName))
 		{
-			AddInstancedMixNameFinding(ESeverity::Error, FText::Format(LOCTEXT("ControlBusMix_DuplicateInstancedMixName", "Another Activate Mix in this collection also names its instanced mix '{0}'. Rename one of them."), FText::FromName(Name)), OutValidationContext);
+			AddInstancedMixNameFinding(ESeverity::Error, FText::Format(LOCTEXT("ControlBusMix_DuplicateInstancedMixName", "Another Activate Mix in this collection also names its instanced mix '{0}'. Rename one of them."), FText::FromName(MixName)), OutValidationContext);
 		}
 	}
 
@@ -474,23 +487,24 @@ namespace UE::Subsonic
 		else
 		{
 			// A paste whose mix didn't resolve.
-			UE_LOGF(LogSubsonic, Verbose, "Copied Activate Mix '%ls' had no instanced mix to copy; it starts empty.", *Name.ToString());
+			UE_LOGF(LogSubsonic, Verbose, "Copied Activate Mix '%ls' had no instanced mix to copy; it starts empty.", *GetMixHandleName().ToString());
 			InstancedSource->Mix = NewInstancedMix(*Collection);
 		}
 
-		const FName OldName = Name;
+		const FName OldName = GetMixHandleName();
 		const FName BaseName = OldName.IsNone() ? ControlBusMixAction::DefaultInstancedMixName : OldName;
-		Name = MakeInstancedMixNameUnique(Collection->GetDefinition(), *this, BaseName);
-		if (Name == OldName || OldName.IsNone())
+		const FName NewName = MakeInstancedMixNameUnique(Collection->GetDefinition(), *this, BaseName);
+		SetMixHandleName(NewName);
+		if (NewName == OldName || OldName.IsNone())
 		{
 			return;
 		}
 
-		UE_LOGF(LogSubsonic, Verbose, "Copied Activate Mix renamed its instanced mix '%ls' to '%ls'.", *OldName.ToString(), *Name.ToString());
+		UE_LOGF(LogSubsonic, Verbose, "Copied Activate Mix renamed its instanced mix '%ls' to '%ls'.", *OldName.ToString(), *NewName.ToString());
 		for (Core::FSubsonicEventActionDefinition* CopiedAction : InCopiedActions)
 		{
 			const FSubsonicEventAction_ControlBusMixDeactivate* Deactivate = CopiedAction->GetAction().GetPtr<FSubsonicEventAction_ControlBusMixDeactivate>();
-			const bool bFollowsThisMix = Deactivate && Deactivate->IsInstanced() && Deactivate->Name == OldName;
+			const bool bFollowsThisMix = Deactivate && Deactivate->IsInstanced() && Deactivate->GetMixHandleName() == OldName;
 			if (!bFollowsThisMix)
 			{
 				continue;
@@ -498,7 +512,7 @@ namespace UE::Subsonic
 
 			// The type was checked above; the definition has no typed mutable accessor.
 			FSubsonicEventAction_ControlBusMixDeactivate* MutableDeactivate = static_cast<FSubsonicEventAction_ControlBusMixDeactivate*>(CopiedAction->GetMutableActionBase());
-			MutableDeactivate->Name = Name;
+			MutableDeactivate->SetMixHandleName(NewName);
 		}
 	}
 
@@ -518,26 +532,19 @@ namespace UE::Subsonic
 			ControlBusMixAction::CopyMixSettings(*InCopyFrom, *NewMix);
 		}
 		InstancedSource->Mix = NewMix;
-
-		// An unnamed switch is left for the user to name.
-		if (Name.IsNone())
-		{
-			return;
-		}
-
-		Name = MakeInstancedMixNameUnique(InCollection.GetDefinition(), *this, Name);
 	}
 
 	FText FSubsonicEventAction_ControlBusMixDeactivate::GetDisplayInfo() const
 	{
 		if (IsInstanced())
 		{
-			if (Name.IsNone())
+			const FName MixName = GetMixHandleName();
+			if (MixName.IsNone())
 			{
 				return Super::GetDisplayInfo();
 			}
 
-			return FText::Format(LOCTEXT("DeactivateInstancedMix_DisplayInfoFormat", "{0} (instanced)"), FText::FromName(Name));
+			return FText::Format(LOCTEXT("DeactivateInstancedMix_DisplayInfoFormat", "{0} (instanced)"), FText::FromName(MixName));
 		}
 
 		const USoundControlBusMix* Mix = GetMix();
@@ -561,11 +568,12 @@ namespace UE::Subsonic
 
 		if (IsInstanced())
 		{
-			const bool bHasName = ValidateHasName(Name, OutValidationContext);
+			// Validation::ValidateDefinition reports an unset name.
+			const FName MixName = GetMixHandleName();
 			const TArray<FName> ActivateNames = ControlBusMixAction::GetInstancedMixNames(Definition);
-			if (bHasName && !ActivateNames.Contains(Name))
+			if (!MixName.IsNone() && !ActivateNames.Contains(MixName))
 			{
-				AddInstancedMixNameFinding(Core::Validation::ESeverity::Warning, FText::Format(LOCTEXT("ControlBusMix_UnknownInstancedMixName", "No Activate Mix in this collection has an instanced mix named '{0}', so this does nothing."), FText::FromName(Name)), OutValidationContext);
+				AddInstancedMixNameFinding(Core::Validation::ESeverity::Warning, FText::Format(LOCTEXT("ControlBusMix_UnknownInstancedMixName", "No Activate Mix in this collection has an instanced mix named '{0}', so this does nothing."), FText::FromName(MixName)), OutValidationContext);
 			}
 			return;
 		}
@@ -586,9 +594,10 @@ namespace UE::Subsonic
 				for (const Core::FSubsonicEventActionDefinition& ActionDefinition : Event.GetActionCollection())
 				{
 					const FSubsonicEventAction_ControlBusMixActivate* Activate = ActionDefinition.GetAction().GetPtr<FSubsonicEventAction_ControlBusMixActivate>();
-					if (Activate && Activate != Excluded && Activate->IsInstanced() && !Activate->Name.IsNone())
+					const FName MixName = Activate && Activate != Excluded && Activate->IsInstanced() ? Activate->GetMixHandleName() : NAME_None;
+					if (!MixName.IsNone())
 					{
-						Names.AddUnique(Activate->Name);
+						Names.AddUnique(MixName);
 					}
 				}
 			});

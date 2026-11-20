@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Internationalization/Text.h"
+#include "StandardDataStores/SubsonicStandardDataStoreHandles.h"
 #include "StructUtils/InstancedStruct.h"
 #include "SubsonicEventCollection.h"
 #include "UObject/ObjectPtr.h"
@@ -69,7 +70,13 @@ namespace UE::Subsonic
 
 		UE_INTERNAL UE_API bool IsInstanced() const;
 
+		// The instanced mix's name: the name Name binds to (see Core::FSubsonicEventActionBase::GetAudioHandleName).
+		UE_INTERNAL UE_API FName GetMixHandleName() const;
+
 #if WITH_EDITOR
+		// Binds Name to InName, or unbinds it for NAME_None.
+		UE_INTERNAL UE_API void SetMixHandleName(FName InName);
+
 		// Shows Name only for an instanced mix.
 		virtual bool IsPropertyVisible(FName PropertyName) const override;
 
@@ -83,10 +90,10 @@ namespace UE::Subsonic
 		UPROPERTY(EditAnywhere, NoClear, Category = "Mix", meta = (NoBinding, ExcludeBaseStruct))
 		TInstancedStruct<FControlBusMixSource> MixSource = TInstancedStruct<FControlBusMixSource>::Make<FControlBusMixSource_Asset>();
 
-		// The instanced mix's name. Only one Activate Mix per name in a collection;
-		// an instanced Deactivate Mix of this name stops it.
-		UPROPERTY(EditAnywhere, Category = "Mix", meta = (NoBinding, SubsonicNameType = "ControlBusMix"))
-		FName Name;
+		// The instanced mix's handle. Only one Activate Mix per handle in a collection;
+		// an instanced Deactivate Mix of this handle stops it.
+		UPROPERTY(EditAnywhere, Category = "Mix", meta = (NoBinding))
+		FControlBusMixHandle Handle;
 	};
 
 	// Activates a Control Bus Mix for as long as its Duration.
@@ -113,8 +120,9 @@ namespace UE::Subsonic
 		// Deactivate Mix actions copied with it follow.
 		virtual void OnPostDuplicate(TConstArrayView<Core::FSubsonicEventActionDefinition*> InCopiedActions, UObject* InOuter) override;
 
-		// Gives an instanced source without a mix a new one in InCollection, with InCopyFrom's settings when set, and makes a set
-		// name unique.
+		// Gives an instanced source without a mix a new one in InCollection, with InCopyFrom's settings when set. The action
+		// switched from a mix asset has no name, as a sync drops the name of a hidden handle member, and is left for the user
+		// to name.
 		UE_INTERNAL UE_API void EnsureInstancedMix(USubsonicEventCollection& InCollection, const USoundControlBusMix* InCopyFrom);
 #endif // WITH_EDITOR
 	};

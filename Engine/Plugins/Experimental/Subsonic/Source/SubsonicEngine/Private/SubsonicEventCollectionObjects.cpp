@@ -2,16 +2,20 @@
 
 #include "SubsonicEventCollectionObjects.h"
 
+#include "Algo/StableSort.h"
 #include "AudioDevice.h"
+#include "Containers/Map.h"
 #include "Engine/World.h"
 #include "Misc/DataValidation.h"
 #include "SubsonicCollectionTags.h"
 #include "SubsonicCoreLog.h"
+#include "SubsonicDataStoreHandle.h"
 #include "SubsonicExecutor.h"
 #include "SubsonicHandles.h"
 #include "SubsonicParameterStore.h"
 #include "SubsonicValidation.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 
@@ -97,9 +101,15 @@ namespace UE::Subsonic
 
 		CollectionDefinition.GetParameters().ForEachParameter([&Payload](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess)
 		{
-			Payload.LocalParameters.Add(Desc.Name);
+			if (!Core::DataStoreNames::IsAudioHandleParameter(Desc))
+			{
+				Payload.LocalParameters.Add(Desc.Name);
+			}
 		});
 		Payload.LocalParameters.Sort([](const FName& Left, const FName& Right) { return Left.LexicalLess(Right); });
+
+		Core::DataStoreNames::AppendAudioHandleTags(CollectionDefinition.GetParameters(), Payload.AudioHandleTags);
+		Payload.AudioHandleTags.Sort([](const FName& Left, const FName& Right) { return Left.LexicalLess(Right); });
 
 		CollectionDefinition.IterateReferencedCollectionObjects([&Payload](UObject& ReferenceObject)
 		{
@@ -107,7 +117,7 @@ namespace UE::Subsonic
 		});
 		Payload.Parents.Sort([](const FSoftObjectPath& Left, const FSoftObjectPath& Right) { return Left.ToString() < Right.ToString(); });
 
-		if (!Payload.LocalEvents.IsEmpty() || !Payload.LocalParameters.IsEmpty() || !Payload.Parents.IsEmpty())
+		if (!Payload.LocalEvents.IsEmpty() || !Payload.LocalParameters.IsEmpty() || !Payload.Parents.IsEmpty() || !Payload.AudioHandleTags.IsEmpty())
 		{
 			Context.AddTag(FAssetRegistryTag(Core::CollectionAssetTags::TagName_EventInfo, Core::CollectionAssetTags::EncodeCollectionGraph(Payload), FAssetRegistryTag::TT_Hidden));
 		}
@@ -221,6 +231,18 @@ namespace UE::Subsonic
 		}
 	}
 
+	void USubsonicEventCollection::PreSave(FObjectPreSaveContext SaveContext)
+	{
+		Super::PreSave(SaveContext);
+
+		// A safety net for an edit path that changed names without reaching RemoveStaleBindings or BindAllParameters.
+		// A cook saves what the editor last synced.
+		if (!SaveContext.IsCooking())
+		{
+			CollectionDefinition.SyncAudioHandles();
+		}
+	}
+
 	void USubsonicEventCollection::PostEditUndo()
 	{
 		Super::PostEditUndo();
@@ -311,6 +333,7 @@ namespace UE::Subsonic
 	void USubsonicEventCollection::PropagateChangeToLoadedDescendants()
 	{
 		const Core::FSubsonicEventCollectionDefinition& EditedDefinition = GetDefinition();
+		TArray<USubsonicEventCollection*> Descendants;
 		for (TObjectIterator<USubsonicEventCollection> CollectionIt; CollectionIt; ++CollectionIt)
 		{
 			USubsonicEventCollection* Descendant = *CollectionIt;
@@ -323,8 +346,26 @@ namespace UE::Subsonic
 			// descendant (child, grandchild, diamond leaf) exactly once.
 			if (Descendant->GetDefinition().GetEffectiveAncestors().Contains(&EditedDefinition))
 			{
-				Descendant->RefreshInheritedContent();
+				Descendants.Add(Descendant);
 			}
+		}
+
+		// Each collection refreshes after the collections it inherits from, which have fewer ancestors than it has. A
+		// grandchild refreshed first would declare its own copy of a handle its parent is about to declare again. The
+		// counts are taken once, as each walks the collection's inheritance.
+		TMap<const USubsonicEventCollection*, int32> NumAncestors;
+		for (const USubsonicEventCollection* Descendant : Descendants)
+		{
+			NumAncestors.Add(Descendant, Descendant->GetDefinition().GetEffectiveAncestors().Num());
+		}
+		Algo::StableSortBy(Descendants, [&NumAncestors](const USubsonicEventCollection* Descendant)
+		{
+			return NumAncestors.FindChecked(Descendant);
+		});
+
+		for (USubsonicEventCollection* Descendant : Descendants)
+		{
+			Descendant->RefreshInheritedContent();
 		}
 	}
 #endif // WITH_EDITOR

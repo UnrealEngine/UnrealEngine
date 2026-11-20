@@ -297,6 +297,9 @@ namespace UE::Subsonic::Core
 		// Map of stale parameter name to action pointing to stale property
 		using FStaleBindingsMap = TMap<FName, TArray<FStalePropertyHandle>>;
 
+		// Whether PropertyPath on Action resolves to a member of a handle type (see SubsonicDataStoreHandle.h).
+		UE_INTERNAL UE_API bool IsAudioHandleSlotPath(const FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, FName PropertyPath);
+
 		// Fired when a structural parameter change (type or name change) creates stale editor bindings.
 		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStaleBindingsDetected, const FStaleBindingsMap&, EStaleBindingResponse&);
 

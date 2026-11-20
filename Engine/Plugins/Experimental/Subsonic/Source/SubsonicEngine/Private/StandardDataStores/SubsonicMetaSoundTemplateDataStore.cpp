@@ -70,6 +70,14 @@ namespace UE::Subsonic
 	{
 		using namespace AudioComponentPrivate;
 
+		// With no handle the action addresses nothing: NAME_None would key one component that every such action shares.
+		// Checked before building the template instance, which the data store keeps.
+		const FName ComponentName = InAction.GetComponentName();
+		if (ComponentName.IsNone())
+		{
+			return;
+		}
+
 		FMetaSoundTemplateInstance* Instance = FindOrBuildInstance(Core::FExecutorScopeKey(InExecutor), InHandle, InAction);
 		if (!Instance)
 		{
@@ -82,7 +90,7 @@ namespace UE::Subsonic
 			Instance->Builder->SetTemplate(InAction.Template);
 		}
 
-		UAudioComponent* AudioComponent = AccessComponent(InExecutor, ESubsonicAudioComponentAccess::Add, InAction.Name);
+		UAudioComponent* AudioComponent = AccessComponent(InExecutor, ESubsonicAudioComponentAccess::Add, ComponentName);
 		if (!AudioComponent)
 		{
 			return;

@@ -80,7 +80,7 @@ namespace UE::Subsonic
 
 	FText FSubsonicEventAction_AudioComponentSetAttenuation::GetHeaderFormat() const
 	{
-		return NSLOCTEXT("SubsonicEngine", "AudioComponentSetAttenuation_Header", "{Type} of {Name} to {Modifier.Attenuation}");
+		return NSLOCTEXT("SubsonicEngine", "AudioComponentSetAttenuation_Header", "{Type} of {Handle} to {Modifier.Attenuation}");
 	}
 
 	const FSlateBrush* FSubsonicEventAction_AudioComponentSetConcurrency::GetEditorIcon() const
@@ -95,12 +95,12 @@ namespace UE::Subsonic
 
 	FText FSubsonicEventAction_AudioComponentSetConcurrency::GetHeaderFormat() const
 	{
-		return NSLOCTEXT("SubsonicEngine", "AudioComponentSetConcurrency_Header", "{Type} of {Name} to {Modifier.Concurrency}");
+		return NSLOCTEXT("SubsonicEngine", "AudioComponentSetConcurrency_Header", "{Type} of {Handle} to {Modifier.Concurrency}");
 	}
 
 	FText FSubsonicEventAction_AudioComponentSetModulationRouting::GetHeaderFormat() const
 	{
-		return NSLOCTEXT("SubsonicEngine", "AudioComponentSetModulationRouting_Header", "{Type} of {Name} to {Modifier.Modulators}");
+		return NSLOCTEXT("SubsonicEngine", "AudioComponentSetModulationRouting_Header", "{Type} of {Handle} to {Modifier.Modulators}");
 	}
 #endif // WITH_EDITOR
 } // namespace UE::Subsonic

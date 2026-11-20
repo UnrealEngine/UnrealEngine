@@ -9,6 +9,11 @@
 
 namespace UE::Subsonic::Core
 {
+	const UScriptStruct* ISubsonicDataStoreInterface::GetAudioHandleType() const
+	{
+		return nullptr;
+	}
+
 	void ISubsonicDataStoreInterface::OnCollectionRegistered(const FCollectionHandle& InCollection)
 	{
 	}

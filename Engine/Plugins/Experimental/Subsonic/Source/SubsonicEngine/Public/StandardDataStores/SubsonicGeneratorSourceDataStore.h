@@ -96,6 +96,8 @@ namespace UE::Subsonic
 		virtual void Deinitialize() override;
 		//~ End USubsystem interface
 
+		virtual const UScriptStruct* GetAudioHandleType() const override;
+
 		virtual void OnCollectionRegistered(const FCollectionHandle& InEvent) override;
 		virtual void OnCollectionUnregistered(const FCollectionHandle& InEvent) override;
 

@@ -6,6 +6,7 @@
 #include "HAL/PlatformTime.h"
 #include "SoundControlBusMix.h"
 #include "StandardActions/SubsonicAction_ControlBusMix.h"
+#include "StandardDataStores/SubsonicStandardDataStoreHandles.h"
 #include "SubsonicCoreLog.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -32,6 +33,11 @@ namespace UE::Subsonic
 
 		RemoveAllMixes();
 		Super::Deinitialize();
+	}
+
+	const UScriptStruct* USubsonicControlBusMixDataStore::GetAudioHandleType() const
+	{
+		return FControlBusMixHandle::StaticStruct();
 	}
 
 	void USubsonicControlBusMixDataStore::OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor)

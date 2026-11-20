@@ -158,6 +158,15 @@ namespace UE::Subsonic
 		using namespace UE::Subsonic::Core;
 		using namespace GeneratorSourceActionPrivate;
 
+		// With no handle the action addresses nothing: NAME_None would key one source that every such action shares.
+		// Checked before the pick, which loads waves.
+		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Handle);
+		const FName HandleName = GetAudioHandleName(HandlePath);
+		if (HandleName.IsNone())
+		{
+			return;
+		}
+
 		const FExecutorScopeKey ScopeKey(InExecutor);
 		USubsonicGeneratorSourceDataStore* GeneratorSourceDataStore = FindDeviceSubsystem<USubsonicGeneratorSourceDataStore>(ScopeKey);
 		USubsonicSoundContainerDataStore* SoundContainerDataStore = FindDeviceSubsystem<USubsonicSoundContainerDataStore>(ScopeKey);
@@ -192,11 +201,11 @@ namespace UE::Subsonic
 		const bool bIsSelector = Sounds.IsMode<FSoundContainerMode_Selector>();
 		if (bIsSelector)
 		{
-			const int32 NumPlaying = GeneratorSourceDataStore->ReleaseFinishedAndCountPlaying(ScopeKey, Name);
+			const int32 NumPlaying = GeneratorSourceDataStore->ReleaseFinishedAndCountPlaying(ScopeKey, HandleName);
 			if (!FGeneratorSourceTrigger::MakeForPlainWave(TriggerMode).CanPlay(NumPlaying))
 			{
 				UE_LOGF(LogSubsonic, Warning, "Ignoring play on GeneratorSource '%ls': %d of its sounds are playing, which is its One Shot Max Count.",
-					*Name.ToString(), NumPlaying);
+					*HandleName.ToString(), NumPlaying);
 				return;
 			}
 		}
@@ -216,7 +225,7 @@ namespace UE::Subsonic
 				break;
 			}
 
-			WarnUnplayablePick(Name, SoundIndex, Sounds.SoundData[SoundIndex].SoundWave.ToSoftObjectPath());
+			WarnUnplayablePick(HandleName, SoundIndex, Sounds.SoundData[SoundIndex].SoundWave.ToSoftObjectPath());
 			Sounds.SoundData[SoundIndex].SoundWave.Reset();
 			Sound = nullptr;
 			PickShuffle.Reset();
@@ -260,7 +269,7 @@ namespace UE::Subsonic
 		// A pick that starts stays loaded with the executor and moves the shuffle on; one the source refuses, as at its
 		// MaxCount, is neither kept nor counted as played.
 		const FGeneratorSourceTrigger Trigger = FGeneratorSourceTrigger::Make(*Sound, TriggerMode);
-		if (GeneratorSourceDataStore->PlaySound(ScopeKey, Name, *Sound, SourceParameters, Trigger, StackedValues.GetPtrOrNull()))
+		if (GeneratorSourceDataStore->PlaySound(ScopeKey, HandleName, *Sound, SourceParameters, Trigger, StackedValues.GetPtrOrNull()))
 		{
 			SoundContainerDataStore->KeepWave(ScopeKey, *Sound);
 			if (PickShuffle.IsSet())
@@ -420,7 +429,13 @@ namespace UE::Subsonic
 	{
 		using namespace UE::Subsonic::Core;
 
+		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourceSetParameters, Handle);
 		static const FName SourceParamsName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourceSetParameters, SourceParameters);
+		const FName HandleName = GetAudioHandleName(HandlePath);
+		if (HandleName.IsNone())
+		{
+			return;
+		}
 
 		// ResolveParameter (vs GetParameter) overlays any per-bag-entry bindings inside
 		// SourceParameters with their store values.
@@ -429,7 +444,7 @@ namespace UE::Subsonic
 		const FExecutorScopeKey ScopeKey(InExecutor);
 		if (USubsonicGeneratorSourceDataStore* GeneratorSourceDataStore = FindDeviceSubsystem<USubsonicGeneratorSourceDataStore>(ScopeKey))
 		{
-			GeneratorSourceDataStore->SetParameters(ScopeKey, Name, MoveTemp(Store));
+			GeneratorSourceDataStore->SetParameters(ScopeKey, HandleName, MoveTemp(Store));
 		}
 	}
 
@@ -447,22 +462,13 @@ namespace UE::Subsonic
 
 	FText FSubsonicEventAction_GeneratorSourceSetParameters::GetHeaderFormat() const
 	{
-		return NSLOCTEXT("SubsonicEngine", "GeneratorSourceSetParameters_Header", "{Type} on {Name}");
+		return NSLOCTEXT("SubsonicEngine", "GeneratorSourceSetParameters_Header", "{Type} on {Handle}");
 	}
 
 	void FSubsonicEventAction_GeneratorSourceSetParameters::IsDataValid(const Core::FSubsonicEventCollectionDefinition& /*Definition*/, const Core::FSubsonicEvent& /*OwningEvent*/, int32 /*ActionIndex*/, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
 	{
-		// The owning event name and action index are stamped onto the finding by Validation::ValidateDefinition.
-		if (Name.IsNone())
-		{
-			OutValidationContext.Add(Core::Validation::FSubsonicDataValidationContext
-			{
-				.Severity = Core::Validation::ESeverity::Warning,
-				.Message = NSLOCTEXT("SubsonicEngine", "GeneratorSourceSetParameters_NoName", "Set Parameters (GeneratorSource) action has no source Name; it will not address a live source."),
-				.ProducerId = "ActionConfig"
-			});
-		}
-
+		// The owning event name and action index are stamped onto the finding by Validation::ValidateDefinition, which
+		// also reports an unset handle.
 		if (SourceParameters.IsEmpty())
 		{
 			OutValidationContext.Add(Core::Validation::FSubsonicDataValidationContext
@@ -479,7 +485,13 @@ namespace UE::Subsonic
 	{
 		using namespace UE::Subsonic::Core;
 
+		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourceStop, Handle);
 		static const FName ReleaseTimePropName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourceStop, ReleaseTime);
+		const FName HandleName = GetAudioHandleName(HandlePath);
+		if (HandleName.IsNone())
+		{
+			return;
+		}
 
 		TOptional<float> StopReleaseTime;
 		if (bOverrideReleaseTime)
@@ -490,7 +502,7 @@ namespace UE::Subsonic
 		const FExecutorScopeKey ScopeKey(InExecutor);
 		if (USubsonicGeneratorSourceDataStore* GeneratorSourceDataStore = FindDeviceSubsystem<USubsonicGeneratorSourceDataStore>(ScopeKey))
 		{
-			GeneratorSourceDataStore->StopSound(ScopeKey, Name, StopReleaseTime);
+			GeneratorSourceDataStore->StopSound(ScopeKey, HandleName, StopReleaseTime);
 		}
 	}
 

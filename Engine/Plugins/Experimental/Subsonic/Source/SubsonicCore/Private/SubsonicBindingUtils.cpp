@@ -5,6 +5,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 #include "StructUtils/StructView.h"
+#include "SubsonicDataStoreHandle.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicExecutor.h"
 #include "SubsonicParameterStore.h"
@@ -398,6 +399,13 @@ namespace UE::Subsonic::Core::BindingUtils
 	}
 
 #if WITH_EDITOR
+	bool IsAudioHandleSlotPath(const FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, FName PropertyPath)
+	{
+		const FResolvedActionProperty Resolved = ResolvePropertyByPath(&Action, &ActionStruct, PropertyPath);
+		const FStructProperty* StructProperty = CastField<FStructProperty>(Resolved.Property);
+		return StructProperty && DataStoreNames::IsAudioHandleType(StructProperty->Struct);
+	}
+
 	FBindingSource FindBindingSource(const FSubsonicEventCollectionDefinition& Definition, const FSubsonicEvent* Event, FName ParamName, const FProperty& Target)
 	{
 		const auto CanDrive = [&Target](const FPropertyBagPropertyDesc* Desc)
@@ -556,6 +564,13 @@ namespace UE::Subsonic::Core::BindingUtils
 					const FName& ParamName = BindingPair.Key;
 					for (const FName& BoundPropName : BindingPair.Value.Properties)
 					{
+						// A handle binding is never pruned: SyncAudioHandles declares a missing name, and validation reports
+						// one whose entry has another type.
+						if (IsAudioHandleSlotPath(*ActionBase, *ActionStructType, BoundPropName))
+						{
+							continue;
+						}
+
 						// const_cast is safe here: ResolvePropertyByPath does not write through
 						// ContainerPtr. Only the returned ValueAddress would permit writes, and it is
 						// discarded. BoundPropName is an action-relative, dot- and bracket-qualified path

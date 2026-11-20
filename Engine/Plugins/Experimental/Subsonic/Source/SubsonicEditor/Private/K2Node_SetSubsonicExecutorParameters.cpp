@@ -7,6 +7,7 @@
 #include "K2Node_CallFunction.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "KismetCompiler.h"
+#include "SubsonicDataStoreHandle.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionObjects.h"
 #include "SubsonicParameterStore.h"
@@ -59,12 +60,12 @@ namespace UE::Subsonic::Editor
 		const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
 
 		// Walk the EFFECTIVE collection-level parameter set (locally owned + inherited, leftmost-wins)
-		// so inherited Public parameters appear alongside local ones. Private parameters are filtered
-		// out below.
+		// so inherited Public parameters appear alongside local ones. Private parameters and names
+		// (see SubsonicDataStoreHandle.h) are filtered out below.
 		Definition.ForEachEffectiveParameter(
 			[&Result, &Definition, Schema](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess Access, bool /*bIsInherited*/, const Core::FEventCollectionAncestorMetadata& /*Source*/)
 			{
-				if (Access != ESubsonicMemberAccess::Public || Desc.CachedProperty == nullptr)
+				if (Access != ESubsonicMemberAccess::Public || Desc.CachedProperty == nullptr || Core::DataStoreNames::IsAudioHandleParameter(Desc))
 				{
 					return;
 				}

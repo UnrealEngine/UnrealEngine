@@ -7,6 +7,8 @@
 
 #define UE_API SUBSONICCORE_API
 
+class UScriptStruct;
+
 namespace UE::Subsonic::Core
 {
 	// Forward Declarations
@@ -27,6 +29,10 @@ namespace UE::Subsonic::Core
 		GENERATED_BODY()
 
 	public:
+		// The handle type this store keys its objects by (see SubsonicDataStoreHandle.h), or null for a store that holds no
+		// addressable objects of its own. No two stores return the same type. Base implementation returns null.
+		UE_API virtual const UScriptStruct* GetAudioHandleType() const;
+
 		UE_API virtual void OnCollectionRegistered(const FCollectionHandle& InCollection);
 		UE_API virtual void OnCollectionUnregistered(const FCollectionHandle& InCollection);
 

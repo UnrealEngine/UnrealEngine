@@ -3,6 +3,7 @@
 #include "StandardDataStores/SubsonicAudioComponentDataStore.h"
 
 #include "Sound/SoundBase.h"
+#include "StandardDataStores/SubsonicStandardDataStoreHandles.h"
 #include "SubsonicCoreLog.h"
 #include "SubsonicDataStoreMap.h"
 #include "SubsonicExecutor.h"
@@ -342,6 +343,11 @@ namespace UE::Subsonic
 	void USubsonicAudioComponentDataStore::RemoveComponent(const Core::FExecutorScopeKey& InKey, FName Name)
 	{
 		return Impl->RemoveComponent(InKey, Name);
+	}
+
+	const UScriptStruct* USubsonicAudioComponentDataStore::GetAudioHandleType() const
+	{
+		return FAudioComponentHandle::StaticStruct();
 	}
 
 	void USubsonicAudioComponentDataStore::OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor)

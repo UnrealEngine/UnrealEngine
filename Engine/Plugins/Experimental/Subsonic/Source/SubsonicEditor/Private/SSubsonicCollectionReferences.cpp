@@ -14,6 +14,7 @@
 #include "Styling/AppStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/StyleColors.h"
+#include "SubsonicDataStoreHandle.h"
 #include "SubsonicEditorSubsystem.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionObjects.h"
@@ -512,7 +513,11 @@ namespace UE::Subsonic::Editor
 			Card->Path = FSoftObjectPath(Reference);
 			Card->Name = FText::FromString(Card->Path.GetAssetName());
 			Card->EventCount = ReferenceDefinition.GetEvents().Num();
-			Card->ParameterCount = ReferenceParameters.GetConstParameters().GetNumPropertiesInBag();
+			Card->ParameterCount = 0;
+			ReferenceParameters.ForEachParameter([&Card](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess)
+			{
+				Card->ParameterCount += Core::DataStoreNames::IsAudioHandleParameter(Desc) ? 0 : 1;
+			});
 
 			// A card describes one collection, so both numbers on it measure that collection's own
 			// content: how many entries it authors, and how many of those the edited collection shadows.
@@ -526,9 +531,11 @@ namespace UE::Subsonic::Editor
 				}
 			}
 
+			// Audio handles on either side are left out, as the card's parameter count leaves them out.
 			Definition.GetParameters().ForEachParameter([&Card, &ReferenceParameters](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess)
 			{
-				if (ReferenceParameters.FindPropertyDescByName(Desc.Name))
+				const FPropertyBagPropertyDesc* ReferenceDesc = ReferenceParameters.FindPropertyDescByName(Desc.Name);
+				if (ReferenceDesc && !Core::DataStoreNames::IsAudioHandleParameter(*ReferenceDesc) && !Core::DataStoreNames::IsAudioHandleParameter(Desc))
 				{
 					++Card->OverriddenParameterCount;
 				}

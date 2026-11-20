@@ -8,16 +8,52 @@
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicBindingUtils.h"
 #include "SubsonicCollectionUtilities.h"
+#include "SubsonicDataStoreHandle.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicParameterStore.h"
 #include "Templates/Function.h"
+#include "UObject/Class.h"
 
 #define LOCTEXT_NAMESPACE "SubsonicValidation"
 
 namespace UE::Subsonic::Core::Validation
 {
+	const FName NamespaceProducerId("CollectionNamespace");
+	const FName AudioHandleProducerId("AudioHandle");
+
 	namespace ValidationPrivate
 	{
+		// Errors for each handle member Action shows that is unset or whose name an entry of another type holds.
+		void ValidateNames(const FSubsonicEventCollectionDefinition& Definition, const UScriptStruct& ActionStruct, const FSubsonicEventActionBase& Action, TArray<FSubsonicDataValidationContext>& OutValidationContext)
+		{
+			for (const DataStoreNames::FAudioHandleSlot& Slot : DataStoreNames::FindUsedAudioHandleSlots(ActionStruct, Action))
+			{
+				const FText TypeText = Slot.HandleType->GetDisplayNameText();
+				const FName Name = Action.GetAudioHandleName(Slot.MemberPath);
+				if (Name.IsNone())
+				{
+					OutValidationContext.Add(FSubsonicDataValidationContext
+					{
+						.Severity = ESeverity::Error,
+						.Message = FText::Format(LOCTEXT("NoAudioHandle", "This action has no {0}, so it addresses nothing."), TypeText),
+						.ProducerId = AudioHandleProducerId
+					});
+					continue;
+				}
+
+				const CollectionUtilities::FNameInUse Use = CollectionUtilities::FindParameterInUse(Definition, Name);
+				if (Use.IsSet() && Use.HandleType != Slot.HandleType)
+				{
+					OutValidationContext.Add(FSubsonicDataValidationContext
+					{
+						.Severity = ESeverity::Error,
+						.Message = FText::Format(LOCTEXT("AudioHandleTypeMismatch", "'{0}' is {1}, so this action can't use it as its {2}."), FText::FromName(Name), CollectionUtilities::DescribeNameInUse(Use), TypeText),
+						.ProducerId = AudioHandleProducerId
+					});
+				}
+			}
+		}
+
 		// Stamps the owning event name (and, optionally, the action index) onto every finding added
 		// since FirstIndex, so individual action overrides do not have to know their row context.
 		void StampFindings(TArray<FSubsonicDataValidationContext>& OutValidationContext, int32 FirstIndex, FName EventName, int32 ActionIndex)
@@ -120,18 +156,21 @@ namespace UE::Subsonic::Core::Validation
 			for (int32 ActionIndex = 0; ActionIndex < Actions.Num(); ++ActionIndex)
 			{
 				const FSubsonicEventActionBase* ActionMemory = Actions[ActionIndex].GetAction().GetPtr();
-				if (ActionMemory == nullptr)
+				const UScriptStruct* ActionStruct = Actions[ActionIndex].GetAction().GetScriptStruct();
+				if (ActionMemory == nullptr || ActionStruct == nullptr)
 				{
 					continue;
 				}
 
 				const int32 FirstIndex = OutValidationContext.Num();
+				ValidationPrivate::ValidateNames(Definition, *ActionStruct, *ActionMemory, OutValidationContext);
 				ActionMemory->IsDataValid(Definition, Event, ActionIndex, OutValidationContext);
 				ValidationPrivate::StampFindings(OutValidationContext, FirstIndex, EventName, ActionIndex);
 			}
 		}
 
 		ValidationPrivate::AddOverriddenPrivateParameterFindings(Definition, OutValidationContext);
+		CollectionUtilities::RunNamespaceChecks(Definition, OutValidationContext);
 
 		if (Context.bCheckInheritance)
 		{

@@ -31,9 +31,9 @@ namespace UE::Subsonic
 		virtual const FSlateBrush* GetEditorIcon() const override;
 #endif // WITH_EDITOR
 
-		// Addressable name of audio component instance.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, SubsonicNameType = "AudioComponent"))
-		FName Name;
+		// The audio component this modifies.
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		FAudioComponentHandle Handle;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		ESubsonicAudioComponentAccess Access = ESubsonicAudioComponentAccess::FindOrAdd;
@@ -63,9 +63,9 @@ namespace UE::Subsonic
 		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const override;
 
 	public:
-		// Addressable name of audio component instance.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, SubsonicNameType = "AudioComponent"))
-		FName Name;
+		// The audio component this plays on.
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		FAudioComponentHandle Handle;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		ESubsonicAudioComponentAccess Access = ESubsonicAudioComponentAccess::FindOrAdd;
@@ -92,8 +92,8 @@ namespace UE::Subsonic
 		virtual const FSlateBrush* GetEditorIcon() const override;
 #endif // WITH_EDITOR
 
-		// Addressable name of component/sound instance.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, SubsonicNameType = "AudioComponent"))
-		FName Name;
+		// The audio component this stops.
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		FAudioComponentHandle Handle;
 	};
 } // namespace UE::Subsonic

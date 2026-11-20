@@ -16,7 +16,7 @@ namespace UE::Subsonic::Core
 /**
  * Action headers: the sentence an action's row header reads as (see FSubsonicEventActionBase::GetHeaderFormat), split
  * into runs of words and arguments for the editor to lay out. {Type} places the action's type picker; any other
- * argument names a member of the action by its action-relative path, which shows as the member's name selector or an
+ * argument names a member of the action by its action-relative path, which shows as the member's handle selector or an
  * asset picker (see EArgumentKind). Words take the format's language, so a translation may reorder the arguments.
  */
 namespace UE::Subsonic::Editor::ActionHeader
@@ -40,8 +40,8 @@ namespace UE::Subsonic::Editor::ActionHeader
 		// Not a member the header can show.
 		None,
 
-		// A SubsonicNameType member, shown in its name selector.
-		Name,
+		// A handle member (see SubsonicDataStoreHandle.h), shown in its handle selector.
+		Handle,
 
 		// An object member, or a set of objects, shown in an asset picker.
 		Asset
@@ -51,7 +51,7 @@ namespace UE::Subsonic::Editor::ActionHeader
 	// unclosed brace reads as words.
 	TArray<FSegment> ParseFormat(const FText& Format);
 
-	// The runs of Action's header format, or of "{Type}" when it has none, followed by an argument for each name member
+	// The runs of Action's header format, or of "{Type}" when it has none, followed by an argument for each handle member
 	// the format leaves out. ActionStruct is Action's struct.
 	TArray<FSegment> GetSegments(const UScriptStruct& ActionStruct, const Core::FSubsonicEventActionBase& Action);
 

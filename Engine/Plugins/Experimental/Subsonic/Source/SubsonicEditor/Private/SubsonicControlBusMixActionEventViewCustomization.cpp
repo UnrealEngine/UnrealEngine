@@ -674,7 +674,7 @@ namespace UE::Subsonic::Editor
 		FName FindInstancedMixName(const FActionEventViewContext& Context)
 		{
 			const FSubsonicEventAction_ControlBusMixBase* Action = FindMixAction(Context);
-			return Action ? Action->Name : NAME_None;
+			return Action ? Action->GetMixHandleName() : NAME_None;
 		}
 
 		// The first mix the drag carries, unloaded. Unset for any other operation or when it carries no mix.
@@ -1263,10 +1263,10 @@ namespace UE::Subsonic::Editor
 			if (bInstanced && Deactivate)
 			{
 				const TArray<FName> InstancedMixNames = ControlBusMixAction::GetInstancedMixNames(Collection->GetDefinition());
-				const bool bKeepsName = InstancedMixNames.Contains(Deactivate->Name);
+				const bool bKeepsName = InstancedMixNames.Contains(Deactivate->GetMixHandleName());
 				if (!bKeepsName)
 				{
-					Deactivate->Name = InstancedMixNames.Num() == 1 ? InstancedMixNames[0] : NAME_None;
+					Deactivate->SetMixHandleName(InstancedMixNames.Num() == 1 ? InstancedMixNames[0] : NAME_None);
 				}
 			}
 		}
@@ -1277,7 +1277,7 @@ namespace UE::Subsonic::Editor
 		}
 
 		const FSubsonicEventAction_ControlBusMixBase* Switched = FindMixAction(Context);
-		if (bInstanced && Switched && Switched->Name.IsNone())
+		if (bInstanced && Switched && Switched->GetMixHandleName().IsNone())
 		{
 			Context.OnRequestName.ExecuteIfBound();
 		}

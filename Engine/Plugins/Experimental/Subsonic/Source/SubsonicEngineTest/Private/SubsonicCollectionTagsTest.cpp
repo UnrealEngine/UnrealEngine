@@ -134,6 +134,7 @@ namespace UE::Subsonic::Test
 			Payload.LocalEvents = { FName("Apple"), FName("Banana") };
 			Payload.LocalParameters = { FName("Gain"), FName("Pitch"), FName("Radius") };
 			Payload.Parents = { FSoftObjectPath(TEXT("/Game/Audio/Base.Base")), FSoftObjectPath(TEXT("/Game/Audio/Mid.Mid")) };
+			Payload.AudioHandleTags = { FName("Combat"), FName("Loud") };
 
 			const FString Encoded = Core::CollectionAssetTags::EncodeCollectionGraph(Payload);
 
@@ -148,6 +149,11 @@ namespace UE::Subsonic::Test
 			ASSERT_THAT(AreEqual(2, Decoded.Parents.Num()));
 			ASSERT_THAT(IsTrue(Decoded.Parents[0] == FSoftObjectPath(TEXT("/Game/Audio/Base.Base"))));
 			ASSERT_THAT(IsTrue(Decoded.Parents[1] == FSoftObjectPath(TEXT("/Game/Audio/Mid.Mid"))));
+
+			// Tag spelling counts in the editor, and FName equality ignores case.
+			ASSERT_THAT(AreEqual(2, Decoded.AudioHandleTags.Num()));
+			ASSERT_THAT(AreEqual(FString(TEXT("Combat")), Decoded.AudioHandleTags[0].ToString()));
+			ASSERT_THAT(AreEqual(FString(TEXT("Loud")), Decoded.AudioHandleTags[1].ToString()));
 		}
 
 		TEST_METHOD(CollectionEventInfoAssetTagEmptyRoundTripsEmpty)

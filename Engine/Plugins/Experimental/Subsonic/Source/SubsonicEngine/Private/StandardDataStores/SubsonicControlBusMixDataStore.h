@@ -72,6 +72,8 @@ namespace UE::Subsonic
 		virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 		virtual void Deinitialize() override;
 
+		virtual const UScriptStruct* GetAudioHandleType() const override;
+
 		virtual void OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor) override;
 
 		// Activates the executor's copy of SourceMix under Name, creating it on first use and refreshing it when

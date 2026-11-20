@@ -23,7 +23,15 @@ namespace UE::Subsonic
 {
 	void FSubsonicEventAction_AudioComponentModify::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
-		if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(InExecutor, Access, Name))
+		// With no handle the action addresses nothing: NAME_None would key one component that every such action shares.
+		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentModify, Handle);
+		const FName HandleName = GetAudioHandleName(HandlePath);
+		if (HandleName.IsNone())
+		{
+			return;
+		}
+
+		if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(InExecutor, Access, HandleName))
 		{
 			static const FString ModifiersName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentModify, Modifiers).ToString();
 			for (int32 Index = 0; Index < Modifiers.Num(); ++Index)
@@ -85,7 +93,7 @@ namespace UE::Subsonic
 
 	FText FSubsonicEventAction_AudioComponentPlay::GetHeaderFormat() const
 	{
-		return LOCTEXT("AudioComponentPlayHeader", "{Type} {Name} with {Context.Sound}");
+		return LOCTEXT("AudioComponentPlayHeader", "{Type} {Handle} with {Context.Sound}");
 	}
 
 	void FSubsonicEventAction_AudioComponentPlay::IsDataValid(const Core::FSubsonicEventCollectionDefinition& /*Definition*/, const Core::FSubsonicEvent& /*OwningEvent*/, int32 /*ActionIndex*/, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
@@ -147,8 +155,14 @@ namespace UE::Subsonic
 			GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentPlay, Context),
 			GET_MEMBER_NAME_CHECKED(FGeneratorSourceContext, SourceParameters)
 		});
+		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentPlay, Handle);
+		const FName HandleName = GetAudioHandleName(HandlePath);
+		if (HandleName.IsNone())
+		{
+			return;
+		}
 
-		if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(InExecutor, Access, Name))
+		if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(InExecutor, Access, HandleName))
 		{
 			const TObjectPtr<USoundWave>* ResolvedSound = GetParameter<TObjectPtr<USoundWave>>(InContext, SoundPropName);
 			if (ResolvedSound && *ResolvedSound)
@@ -165,8 +179,15 @@ namespace UE::Subsonic
 
 	void FSubsonicEventAction_AudioComponentStop::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
+		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentStop, Handle);
+		const FName HandleName = GetAudioHandleName(HandlePath);
+		if (HandleName.IsNone())
+		{
+			return;
+		}
+
 		const Core::FExecutorScopeKey ScopeKey(InExecutor);
-		if (UAudioComponent* AudioComponent = AudioComponentPrivate::FindComponent(ScopeKey, Name))
+		if (UAudioComponent* AudioComponent = AudioComponentPrivate::FindComponent(ScopeKey, HandleName))
 		{
 			AudioComponent->Stop();
 		}

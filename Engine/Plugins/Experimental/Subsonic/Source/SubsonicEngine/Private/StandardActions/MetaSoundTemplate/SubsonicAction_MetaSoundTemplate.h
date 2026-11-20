@@ -2,6 +2,7 @@
 #pragma once
 
 #include "DocumentTemplates/MetasoundFrontendDocumentTemplate.h"
+#include "StandardDataStores/SubsonicStandardDataStoreHandles.h"
 #include "StructUtils/InstancedStruct.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicExecutor.h"
@@ -42,9 +43,12 @@ namespace UE::Subsonic
 		// Name of the transient MetaSound built for an action, e.g. in Audio Insights: SoundName, then Name, then the event name.
 		FName ResolveSoundName(FName InEventName) const;
 
-		// Addressable name of audio component instance.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, SubsonicNameType = "AudioComponent"))
-		FName Name;
+		// The name Name binds to (see Core::FSubsonicEventActionBase::GetAudioHandleName).
+		FName GetComponentName() const;
+
+		// The audio component the template plays on.
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		FAudioComponentHandle Handle;
 
 		// Name of the transient MetaSound, e.g. in Audio Insights. Falls back to Name, then to the event name.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
@@ -86,9 +90,9 @@ namespace UE::Subsonic
 #endif // WITH_EDITOR
 
 	public:
-		// Name of the Play MetaSound Template action to stop.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, SubsonicNameType = "AudioComponent"))
-		FName Name;
+		// The audio component of the Play MetaSound Template action to stop.
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		FAudioComponentHandle Handle;
 	};
 
 	namespace MetaSoundTemplatePrivate

@@ -87,7 +87,7 @@ namespace UE::Subsonic::Test
 			ActionType& TypedAction = Action.GetMutable<ActionType>();
 			TypedAction.MixSource.template InitializeAs<FControlBusMixSource_Instanced>();
 			TypedAction.MixSource.template GetMutable<FControlBusMixSource_Instanced>().Mix = Mix;
-			TypedAction.Name = Name;
+			TypedAction.SetMixHandleName(Name);
 			return Action;
 		}
 
@@ -97,7 +97,7 @@ namespace UE::Subsonic::Test
 			FActionStruct Action = FActionStruct::Make<ActionType>();
 			ActionType& TypedAction = Action.GetMutable<ActionType>();
 			TypedAction.MixSource.template GetMutable<FControlBusMixSource_Asset>().Mix = Mix;
-			TypedAction.Name = Name;
+			TypedAction.SetMixHandleName(Name);
 			return Action;
 		}
 
@@ -271,8 +271,31 @@ namespace UE::Subsonic::Test
 			const FActionStruct Activate = MakeInstancedAction<FSubsonicEventAction_ControlBusMixActivate>(NAME_None, MakeMix(GetTransientPackage(), -1.0, { Bus }));
 			const FActionStruct Deactivate = MakeInstancedAction<FSubsonicEventAction_ControlBusMixDeactivate>(NAME_None, nullptr);
 
-			ASSERT_THAT(AreEqual(ValidateAction(Activate), TArray<FString>{ TEXT("ControlBusMix_NoName") }));
-			ASSERT_THAT(AreEqual(ValidateAction(Deactivate), TArray<FString>{ TEXT("ControlBusMix_NoName") }));
+			// The pass's name check reports an unset name, so the actions add nothing of their own.
+			ASSERT_THAT(IsTrue(ValidateAction(Activate).IsEmpty()));
+			ASSERT_THAT(IsTrue(ValidateAction(Deactivate).IsEmpty()));
+
+			TStrongObjectPtr<USubsonicEventCollection> Collection(NewObject<USubsonicEventCollection>(GetTransientPackage()));
+			AddEventWithAction(*Collection, "Duck", Activate);
+			AddEventWithAction(*Collection, "Unduck", Deactivate);
+			AddEventWithAction(*Collection, "Asset", MakeAssetAction<FSubsonicEventAction_ControlBusMixActivate>(NAME_None, MakeMix(Collection.Get(), -1.0, { Bus })));
+
+			// An asset source shows no name, so only the two instanced actions need one.
+			FFindings Findings;
+			Core::Validation::ValidateDefinition(Collection->GetDefinition(), { }, Findings);
+			Findings.RemoveAll([](const Core::Validation::FSubsonicDataValidationContext& Finding)
+			{
+				return Finding.ProducerId != Core::Validation::AudioHandleProducerId;
+			});
+			const auto HasFindingFor = [&Findings](FName EventName)
+			{
+				return Findings.ContainsByPredicate([EventName](const Core::Validation::FSubsonicDataValidationContext& Finding) { return Finding.EventName == EventName; });
+			};
+			ASSERT_THAT(AreEqual(2, Findings.Num()));
+			ASSERT_THAT(IsTrue(Findings[0].Severity == Core::Validation::ESeverity::Error));
+			ASSERT_THAT(IsTrue(Findings[1].Severity == Core::Validation::ESeverity::Error));
+			ASSERT_THAT(IsTrue(HasFindingFor("Duck")));
+			ASSERT_THAT(IsTrue(HasFindingFor("Unduck")));
 		}
 
 		TEST_METHOD(InstancedDeactivateNeedsNoMix)
@@ -400,9 +423,9 @@ namespace UE::Subsonic::Test
 			ASSERT_THAT(IsNotNull(Original));
 			ASSERT_THAT(IsNotNull(Copy));
 			ASSERT_THAT(IsNotNull(Pasted));
-			ASSERT_THAT(AreEqual(Original->Name, FName("Duck")));
-			ASSERT_THAT(AreEqual(Copy->Name.ToString(), FString(TEXT("Duck_1"))));
-			ASSERT_THAT(AreEqual(Pasted->Name, FName("Swell")));
+			ASSERT_THAT(AreEqual(Original->GetMixHandleName(), FName("Duck")));
+			ASSERT_THAT(AreEqual(Copy->GetMixHandleName().ToString(), FString(TEXT("Duck_1"))));
+			ASSERT_THAT(AreEqual(Pasted->GetMixHandleName(), FName("Swell")));
 			ASSERT_THAT(IsTrue(ValidateNames(*Collection).IsEmpty()));
 		}
 
@@ -417,7 +440,7 @@ namespace UE::Subsonic::Test
 
 			const FSubsonicEventAction_ControlBusMixActivate* Copy = GetFirstAction<FSubsonicEventAction_ControlBusMixActivate>(*Collection, "Copy");
 			ASSERT_THAT(IsNotNull(Copy));
-			ASSERT_THAT(AreEqual(Copy->Name, ControlBusMixAction::DefaultInstancedMixName));
+			ASSERT_THAT(AreEqual(Copy->GetMixHandleName(), ControlBusMixAction::DefaultInstancedMixName));
 		}
 
 		TEST_METHOD(DeactivatesCopiedWithAnActivateFollowItsNewName)
@@ -440,19 +463,18 @@ namespace UE::Subsonic::Test
 			ASSERT_THAT(IsNotNull(OriginalDeactivate));
 			ASSERT_THAT(IsNotNull(PastedDeactivate));
 			ASSERT_THAT(IsNotNull(PastedActivate));
-			ASSERT_THAT(AreEqual(PastedActivate->Name.ToString(), FString(TEXT("Duck_1"))));
-			ASSERT_THAT(AreEqual(PastedDeactivate->Name.ToString(), FString(TEXT("Duck_1"))));
-			ASSERT_THAT(AreEqual(OriginalDeactivate->Name, FName("Duck")));
+			ASSERT_THAT(AreEqual(PastedActivate->GetMixHandleName().ToString(), FString(TEXT("Duck_1"))));
+			ASSERT_THAT(AreEqual(PastedDeactivate->GetMixHandleName().ToString(), FString(TEXT("Duck_1"))));
+			ASSERT_THAT(AreEqual(OriginalDeactivate->GetMixHandleName(), FName("Duck")));
 		}
 
-		TEST_METHOD(SwitchingToInstancedGivesAMixAndAUniqueName)
+		TEST_METHOD(SwitchingToInstancedGivesAMix)
 		{
 			using namespace ControlBusMixActionsTestPrivate;
 
 			const TStrongObjectPtr<USubsonicEventCollection> Collection(NewObject<USubsonicEventCollection>(GetTransientPackage()));
 			USoundControlBusMix* Asset = MakeMix(GetTransientPackage(), 4.0, { MakeBus() });
-			AddEventWithAction(*Collection, "Duck", MakeInstancedAction<FSubsonicEventAction_ControlBusMixActivate>("Duck", MakeMix(Collection.Get(), -1.0, { })));
-			AddEventWithAction(*Collection, "Stinger", MakeAssetAction<FSubsonicEventAction_ControlBusMixActivate>("Duck", Asset));
+			AddEventWithAction(*Collection, "Stinger", MakeAssetAction<FSubsonicEventAction_ControlBusMixActivate>(NAME_None, Asset));
 
 			// The hook the editor runs after the Inspector switches the source.
 			FSubsonicEventAction_ControlBusMixActivate* Switched = GetMutableFirstAction<FSubsonicEventAction_ControlBusMixActivate>(*Collection, "Stinger");
@@ -467,8 +489,9 @@ namespace UE::Subsonic::Test
 			ASSERT_THAT(IsNotNull(InstancedMix));
 			ASSERT_THAT(IsTrue(InstancedMix->GetOuter() == Collection.Get()));
 			ASSERT_THAT(IsTrue(InstancedMix->MixStages.IsEmpty()));
-			ASSERT_THAT(AreEqual(Switched->Name.ToString(), FString(TEXT("Duck_1"))));
-			ASSERT_THAT(IsTrue(ValidateNames(*Collection).IsEmpty()));
+
+			// The switch leaves the action for the user to name.
+			ASSERT_THAT(IsTrue(Switched->GetMixHandleName().IsNone()));
 
 			// Later edits leave the mix alone.
 			ASSERT_THAT(IsFalse(Switched->OnPostEditChange(Handle, false, Collection.Get())));
@@ -496,7 +519,7 @@ namespace UE::Subsonic::Test
 			ASSERT_THAT(AreEqual(InstancedMix->MixStages.Num(), 1));
 
 			// An unnamed switch is left for the user to name.
-			ASSERT_THAT(IsTrue(Switched->Name.IsNone()));
+			ASSERT_THAT(IsTrue(Switched->GetMixHandleName().IsNone()));
 		}
 	};
 #endif // WITH_EDITOR

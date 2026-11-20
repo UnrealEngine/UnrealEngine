@@ -2,10 +2,14 @@
 
 #include "SubsonicCollectionUtilities.h"
 
+#include "Algo/AnyOf.h"
 #include "StructUtils/PropertyBag.h"
 #include "StructUtils/StructView.h"
 #include "SubsonicBindingUtils.h"
+#include "SubsonicDataStoreHandle.h"
 #include "SubsonicEventCollection.h"
+#include "UObject/Class.h"
+#include "UObject/Object.h"
 
 #define LOCTEXT_NAMESPACE "SubsonicInheritance"
 
@@ -39,6 +43,293 @@ namespace UE::Subsonic::Core::CollectionUtilities
 	}
 
 #if WITH_EDITOR
+	namespace CollectionUtilitiesPrivate
+	{
+		// The first ancestor of Definition declaring the collection parameter Name, as a use of the name, or an unset result.
+		FNameInUse FindInheritedParameterUse(const FSubsonicEventCollectionDefinition& Definition, FName Name)
+		{
+			FNameInUse Use;
+			for (const FSubsonicEventCollectionDefinition* Ancestor : Definition.GetEffectiveAncestors())
+			{
+				if (const FPropertyBagPropertyDesc* AncestorDesc = Ancestor->GetParameters().FindPropertyDescByName(Name))
+				{
+					Use.HandleType = DataStoreNames::GetAudioHandleType(*AncestorDesc);
+					Use.Kind = Use.HandleType ? FNameInUse::EKind::AudioHandle : FNameInUse::EKind::Parameter;
+					Use.Collection = FindReferencedCollectionObject(Definition, Ancestor->GetCollectionId());
+					break;
+				}
+			}
+
+			return Use;
+		}
+
+		// The search of FindReferencedCollectionObject, which skips a collection it has searched already: diamond-shaped
+		// references reach a shared ancestor along several paths.
+		const UObject* FindReferencedCollectionObject(const FSubsonicEventCollectionDefinition& Definition, uint32 CollectionId, TSet<uint32>& InOutSearchedIds)
+		{
+			const UObject* FoundObject = nullptr;
+			Definition.IterateReferencedCollectionObjects([&FoundObject, &InOutSearchedIds, CollectionId](UObject& ReferenceObject)
+			{
+				const ISubsonicEventCollectionCore* Reference = FoundObject ? nullptr : Cast<ISubsonicEventCollectionCore>(&ReferenceObject);
+				if (!Reference)
+				{
+					return;
+				}
+
+				const FSubsonicEventCollectionDefinition& ReferenceDefinition = Reference->GetDefinition();
+				if (ReferenceDefinition.GetCollectionId() == CollectionId)
+				{
+					FoundObject = &ReferenceObject;
+					return;
+				}
+
+				bool bIsAlreadySearched = false;
+				InOutSearchedIds.Add(ReferenceDefinition.GetCollectionId(), &bIsAlreadySearched);
+				if (!bIsAlreadySearched)
+				{
+					FoundObject = FindReferencedCollectionObject(ReferenceDefinition, CollectionId, InOutSearchedIds);
+				}
+			});
+
+			return FoundObject;
+		}
+
+		// The use of a name by Desc, a collection parameter of Ancestor, as Definition reaches it. Ancestor may be Definition
+		// itself, whose use names no collection.
+		FNameInUse MakeAncestorParameterUse(const FSubsonicEventCollectionDefinition& Definition, const FSubsonicEventCollectionDefinition& Ancestor, const FPropertyBagPropertyDesc& Desc)
+		{
+			FNameInUse Use;
+			Use.HandleType = DataStoreNames::GetAudioHandleType(Desc);
+			Use.Kind = Use.HandleType ? FNameInUse::EKind::AudioHandle : FNameInUse::EKind::Parameter;
+			Use.Collection = &Ancestor == &Definition ? nullptr : CollectionUtilities::FindReferencedCollectionObject(Definition, Ancestor.GetCollectionId());
+			return Use;
+		}
+
+		// Errors for each name whose entry, the one a binding of the name reads, has a type that another declaration of the
+		// name can't take, so the actions of the collection declaring it would read a value of the wrong type, or none. A
+		// binding reads the first Public declaration, Definition's own and then each ancestor's in order (see
+		// FExecutorContext::FindBoundParameter); with none Public, the first declaration stands in. FindInvalidParameters
+		// checks Definition's own declaration against the first ancestor's, so that pair is left out here.
+		void RunInheritedParameterClashChecks(const FSubsonicEventCollectionDefinition& Definition, TArray<UE::Subsonic::Core::Validation::FSubsonicDataValidationContext>& OutValidationContext)
+		{
+			using namespace UE::Subsonic::Core::Validation;
+
+			struct FDeclaration
+			{
+				const FSubsonicEventCollectionDefinition* Collection = nullptr;
+				const FPropertyBagPropertyDesc* Desc = nullptr;
+				bool bIsPublic = false;
+			};
+
+			// Each name an ancestor declares, with its declarations in a binding's order.
+			TArray<FName> Names;
+			TMap<FName, TArray<FDeclaration>> Declarations;
+			for (const FSubsonicEventCollectionDefinition* Ancestor : Definition.GetEffectiveAncestors())
+			{
+				Ancestor->GetParameters().ForEachParameter([&Definition, &Names, &Declarations, Ancestor](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess Access)
+				{
+					TArray<FDeclaration>* NameDeclarations = Declarations.Find(Desc.Name);
+					if (!NameDeclarations)
+					{
+						Names.Add(Desc.Name);
+						NameDeclarations = &Declarations.Add(Desc.Name);
+						const FSubsonicParameterStore& LocalParameters = Definition.GetParameters();
+						if (const FPropertyBagPropertyDesc* LocalDesc = LocalParameters.FindPropertyDescByName(Desc.Name))
+						{
+							NameDeclarations->Add(FDeclaration { .Collection = &Definition, .Desc = LocalDesc, .bIsPublic = LocalParameters.GetMemberAccess(Desc.Name) == ESubsonicMemberAccess::Public });
+						}
+					}
+					NameDeclarations->Add(FDeclaration { .Collection = Ancestor, .Desc = &Desc, .bIsPublic = Access == ESubsonicMemberAccess::Public });
+				});
+			}
+
+			for (const FName Name : Names)
+			{
+				const TArray<FDeclaration>& NameDeclarations = Declarations.FindChecked(Name);
+				const int32 FirstPublicIndex = NameDeclarations.IndexOfByPredicate([](const FDeclaration& Declaration) { return Declaration.bIsPublic; });
+				const int32 ResolvedIndex = FirstPublicIndex != INDEX_NONE ? FirstPublicIndex : 0;
+				const FDeclaration& Resolved = NameDeclarations[ResolvedIndex];
+				const bool bHasLocalDeclaration = NameDeclarations[0].Collection == &Definition;
+				for (int32 Index = 0; Index < NameDeclarations.Num(); ++Index)
+				{
+					// Not the resolved entry itself, nor the pair of Definition's own declaration and the first ancestor's.
+					if (Index == ResolvedIndex || (bHasLocalDeclaration && Index + ResolvedIndex == 1))
+					{
+						continue;
+					}
+
+					const FDeclaration& Other = NameDeclarations[Index];
+					if (Resolved.Desc->CachedProperty && Other.Desc->CachedProperty && BindingUtils::ArePropertiesBindingCompatible(Resolved.Desc->CachedProperty, Other.Desc->CachedProperty))
+					{
+						continue;
+					}
+
+					OutValidationContext.Add(FSubsonicDataValidationContext
+					{
+						.Severity = ESeverity::Error,
+						.Message = FText::Format(LOCTEXT("InheritedParameterClash", "'{0}' is {1} and {2}, so it has two types in this collection."),
+							FText::FromName(Name),
+							DescribeNameInUse(MakeAncestorParameterUse(Definition, *Resolved.Collection, *Resolved.Desc)),
+							DescribeNameInUse(MakeAncestorParameterUse(Definition, *Other.Collection, *Other.Desc))),
+						.ProducerId = "InheritanceSignature",
+						.ParameterName = Name
+					});
+					break;
+				}
+			}
+		}
+
+		// Errors for each handle name that two collections of Definition's inheritance declare with one handle type:
+		// Definition and an ancestor, or two ancestors. A handle is declared once, so a child can't override one.
+		// Declarations of two types are reported by FindInvalidParameters and RunInheritedParameterClashChecks.
+		void RunAudioHandleCollisionChecks(const FSubsonicEventCollectionDefinition& Definition, TArray<UE::Subsonic::Core::Validation::FSubsonicDataValidationContext>& OutValidationContext)
+		{
+			using namespace UE::Subsonic::Core::Validation;
+
+			struct FDeclaration
+			{
+				const FSubsonicEventCollectionDefinition* Collection = nullptr;
+				const FPropertyBagPropertyDesc* Desc = nullptr;
+			};
+
+			TArray<const FSubsonicEventCollectionDefinition*> Declarers = { &Definition };
+			Declarers.Append(Definition.GetEffectiveAncestors());
+
+			// Keyed by type too, so two declarations of one type are found even after one of another type.
+			TMap<TPair<FName, const UScriptStruct*>, FDeclaration> FirstDeclarations;
+			TSet<FName> ReportedNames;
+			for (const FSubsonicEventCollectionDefinition* Declarer : Declarers)
+			{
+				Declarer->GetParameters().ForEachParameter([&Definition, &FirstDeclarations, &ReportedNames, &OutValidationContext, Declarer](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess)
+				{
+					const UScriptStruct* HandleType = DataStoreNames::GetAudioHandleType(Desc);
+					if (!HandleType || ReportedNames.Contains(Desc.Name))
+					{
+						return;
+					}
+
+					const TPair<FName, const UScriptStruct*> Key(Desc.Name, HandleType);
+					const FDeclaration* First = FirstDeclarations.Find(Key);
+					if (!First)
+					{
+						FirstDeclarations.Add(Key, FDeclaration { .Collection = Declarer, .Desc = &Desc });
+						return;
+					}
+
+					ReportedNames.Add(Desc.Name);
+					OutValidationContext.Add(FSubsonicDataValidationContext
+					{
+						.Severity = ESeverity::Error,
+						.Message = FText::Format(LOCTEXT("AudioHandleDeclaredTwice", "'{0}' is {1} and {2}. An audio object can only be declared once, so rename one of them."),
+							FText::FromName(Desc.Name),
+							DescribeNameInUse(MakeAncestorParameterUse(Definition, *First->Collection, *First->Desc)),
+							DescribeNameInUse(MakeAncestorParameterUse(Definition, *Declarer, Desc))),
+						.ProducerId = "InheritanceSignature",
+						.ParameterName = Desc.Name
+					});
+				});
+			}
+		}
+	} // namespace CollectionUtilitiesPrivate
+
+	FNameInUse FindNameInUse(const FSubsonicEventCollectionDefinition& Definition, FName Name)
+	{
+		FNameInUse Use;
+		if (Name.IsNone())
+		{
+			return Use;
+		}
+
+		uint32 SourceCollectionId = Definition.GetCollectionId();
+		const FName BagName = FInstancedPropertyBag::SanitizePropertyName(Name);
+		Definition.ForEachEffectiveEvent([&Use, &SourceCollectionId, BagName](FName EventName, const FSubsonicEvent&, bool, const FEventCollectionAncestorMetadata& Source)
+		{
+			if (!Use.IsSet() && FInstancedPropertyBag::SanitizePropertyName(EventName) == BagName)
+			{
+				Use.Kind = FNameInUse::EKind::Event;
+				SourceCollectionId = Source.CollectionId;
+			}
+		});
+
+		if (!Use.IsSet())
+		{
+			return FindParameterInUse(Definition, Name);
+		}
+
+		if (SourceCollectionId != Definition.GetCollectionId())
+		{
+			Use.Collection = FindReferencedCollectionObject(Definition, SourceCollectionId);
+		}
+
+		return Use;
+	}
+
+	FNameInUse FindParameterInUse(const FSubsonicEventCollectionDefinition& Definition, FName Name)
+	{
+		FNameInUse Use;
+		if (Name.IsNone())
+		{
+			return Use;
+		}
+
+		uint32 SourceCollectionId = Definition.GetCollectionId();
+		const FName BagName = FInstancedPropertyBag::SanitizePropertyName(Name);
+		Definition.ForEachEffectiveParameter([&Use, &SourceCollectionId, BagName](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess, bool, const FEventCollectionAncestorMetadata& Source)
+		{
+			if (!Use.IsSet() && Desc.Name == BagName)
+			{
+				Use.HandleType = DataStoreNames::GetAudioHandleType(Desc);
+				Use.Kind = Use.HandleType ? FNameInUse::EKind::AudioHandle : FNameInUse::EKind::Parameter;
+				SourceCollectionId = Source.CollectionId;
+			}
+		});
+
+		if (Use.IsSet() && SourceCollectionId != Definition.GetCollectionId())
+		{
+			Use.Collection = FindReferencedCollectionObject(Definition, SourceCollectionId);
+		}
+
+		return Use;
+	}
+
+	FText DescribeNameInUse(const FNameInUse& Use)
+	{
+		const FText CollectionText = Use.Collection
+			? FText::FromString(Use.Collection->GetName())
+			: LOCTEXT("NameInUse_ThisCollection", "this collection");
+
+		switch (Use.Kind)
+		{
+			case FNameInUse::EKind::Event:
+			{
+				return FText::Format(LOCTEXT("NameInUse_Event", "an event in {0}"), CollectionText);
+			}
+
+			case FNameInUse::EKind::Parameter:
+			{
+				return FText::Format(LOCTEXT("NameInUse_Parameter", "a collection parameter in {0}"), CollectionText);
+			}
+
+			case FNameInUse::EKind::AudioHandle:
+			{
+				const FText TypeText = Use.HandleType ? Use.HandleType->GetDisplayNameText() : FText::GetEmpty();
+				return FText::Format(LOCTEXT("NameInUse_AudioHandle", "an audio object ({0}) in {1}"), TypeText, CollectionText);
+			}
+
+			case FNameInUse::EKind::None:
+			default:
+			{
+				return FText::GetEmpty();
+			}
+		}
+	}
+
+	const UObject* FindReferencedCollectionObject(const FSubsonicEventCollectionDefinition& Definition, uint32 CollectionId)
+	{
+		TSet<uint32> SearchedIds;
+		return CollectionUtilitiesPrivate::FindReferencedCollectionObject(Definition, CollectionId, SearchedIds);
+	}
+
 	FSubsonicEvent DuplicateEventForReuse(const FSubsonicEvent& SourceEvent)
 	{
 		FSubsonicEvent Instance = DuplicateEvent(SourceEvent);
@@ -50,7 +341,8 @@ namespace UE::Subsonic::Core::CollectionUtilities
 		for (FSubsonicEventActionDefinition& ActionDefinition : Instance.GetMutableActionCollection())
 		{
 			FSubsonicEventActionBase* ActionBase = ActionDefinition.GetMutableActionBase();
-			if (ActionBase == nullptr)
+			const UScriptStruct* ActionStruct = ActionDefinition.GetAction().GetScriptStruct();
+			if (ActionBase == nullptr || ActionStruct == nullptr)
 			{
 				continue;
 			}
@@ -61,7 +353,17 @@ namespace UE::Subsonic::Core::CollectionUtilities
 
 			for (const FName BoundParameterName : BoundParameterNames)
 			{
-				if (EventParameters.FindPropertyDescByName(BoundParameterName) == nullptr)
+				if (EventParameters.FindPropertyDescByName(BoundParameterName) != nullptr)
+				{
+					continue;
+				}
+
+				const TArray<FName>& BoundPaths = ActionBase->GetBindings().FindChecked(BoundParameterName).Properties;
+				const bool bIsName = Algo::AnyOf(BoundPaths, [ActionBase, ActionStruct](FName BoundPath)
+				{
+					return BindingUtils::IsAudioHandleSlotPath(*ActionBase, *ActionStruct, BoundPath);
+				});
+				if (!bIsName)
 				{
 					ActionBase->RemoveAllPropertyBindingsToParameter(BoundParameterName);
 				}
@@ -165,6 +467,63 @@ namespace UE::Subsonic::Core::CollectionUtilities
 		return InvalidNames;
 	}
 
+	void RunNamespaceChecks(const FSubsonicEventCollectionDefinition& Definition, TArray<UE::Subsonic::Core::Validation::FSubsonicDataValidationContext>& OutValidationContext)
+	{
+		using namespace UE::Subsonic::Core::Validation;
+
+		struct FParameterSource
+		{
+			uint32 CollectionId = INDEX_NONE;
+			const UScriptStruct* HandleType = nullptr;
+		};
+
+		TMap<FName, FParameterSource> ParameterSources;
+		Definition.ForEachEffectiveParameter([&ParameterSources](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess, bool, const FEventCollectionAncestorMetadata& Source)
+		{
+			ParameterSources.Add(Desc.Name, FParameterSource { .CollectionId = Source.CollectionId, .HandleType = DataStoreNames::GetAudioHandleType(Desc) });
+		});
+
+		if (ParameterSources.IsEmpty())
+		{
+			return;
+		}
+
+		const uint32 LocalCollectionId = Definition.GetCollectionId();
+		Definition.ForEachEffectiveEvent([&Definition, &ParameterSources, &OutValidationContext, LocalCollectionId](FName EventName, const FSubsonicEvent&, bool, const FEventCollectionAncestorMetadata& EventSource)
+		{
+			const FName BagName = FInstancedPropertyBag::SanitizePropertyName(EventName);
+			const FParameterSource* ParameterSource = ParameterSources.Find(BagName);
+			if (!ParameterSource)
+			{
+				return;
+			}
+
+			const bool bIsLocalEvent = EventSource.CollectionId == LocalCollectionId;
+			const bool bIsLocalParameter = ParameterSource->CollectionId == LocalCollectionId;
+			if (!bIsLocalEvent && !bIsLocalParameter && EventSource.CollectionId == ParameterSource->CollectionId)
+			{
+				return;
+			}
+
+			const FNameInUse ParameterUse
+			{
+				.Kind = ParameterSource->HandleType ? FNameInUse::EKind::AudioHandle : FNameInUse::EKind::Parameter,
+				.HandleType = ParameterSource->HandleType,
+				.Collection = bIsLocalParameter ? nullptr : FindReferencedCollectionObject(Definition, ParameterSource->CollectionId)
+			};
+
+			// The finding lands on the rows of whichever side this collection authors, or on both when it authors neither.
+			OutValidationContext.Add(FSubsonicDataValidationContext
+			{
+				.Severity = ESeverity::Error,
+				.Message = FText::Format(LOCTEXT("NamespaceClash", "'{0}' names an event and {1}. Events and collection parameters need different names."), FText::FromName(EventName), DescribeNameInUse(ParameterUse)),
+				.ProducerId = NamespaceProducerId,
+				.EventName = bIsLocalEvent || !bIsLocalParameter ? EventName : NAME_None,
+				.ParameterName = bIsLocalParameter || !bIsLocalEvent ? BagName : NAME_None
+			});
+		});
+	}
+
 	void RunInheritanceChecks(const FSubsonicEventCollectionDefinition& Definition, TArray<UE::Subsonic::Core::Validation::FSubsonicDataValidationContext>& OutValidationContext)
 	{
 		using namespace UE::Subsonic::Core::Validation;
@@ -182,14 +541,25 @@ namespace UE::Subsonic::Core::CollectionUtilities
 
 		for (const FName& ParameterName : FindInvalidParameters(Definition))
 		{
+			const FPropertyBagPropertyDesc* LocalDesc = Definition.GetParameters().FindPropertyDescByName(ParameterName);
+			const FNameInUse InheritedUse = CollectionUtilitiesPrivate::FindInheritedParameterUse(Definition, ParameterName);
+			const bool bInvolvesName = (LocalDesc && DataStoreNames::IsAudioHandleParameter(*LocalDesc)) || InheritedUse.Kind == FNameInUse::EKind::AudioHandle;
+
+			const FText Message = bInvolvesName
+				? FText::Format(LOCTEXT("InvalidAudioHandleParameter", "'{0}' is {1}, and this collection declares '{0}' with another type."), FText::FromName(ParameterName), DescribeNameInUse(InheritedUse))
+				: FText::Format(LOCTEXT("InvalidParameter", "Collection parameter '{0}' override is no longer signature-compatible with its inherited source."), FText::FromName(ParameterName));
+
 			OutValidationContext.Add(FSubsonicDataValidationContext
 			{
 				.Severity = ESeverity::Error,
-				.Message = FText::Format(LOCTEXT("InvalidParameter", "Collection parameter '{0}' override is no longer signature-compatible with its inherited source."), FText::FromName(ParameterName)),
+				.Message = Message,
 				.ProducerId = "InheritanceSignature",
 				.ParameterName = ParameterName
 			});
 		}
+
+		CollectionUtilitiesPrivate::RunInheritedParameterClashChecks(Definition, OutValidationContext);
+		CollectionUtilitiesPrivate::RunAudioHandleCollisionChecks(Definition, OutValidationContext);
 
 		const TArray<const FSubsonicEventCollectionDefinition*>& Ancestors = Definition.GetEffectiveAncestors();
 
@@ -228,7 +598,8 @@ namespace UE::Subsonic::Core::CollectionUtilities
 		{
 			for (const FPropertyBagPropertyDesc& LocalDesc : LocalBag->GetPropertyDescs())
 			{
-				if (LocalParameters.GetMemberAccess(LocalDesc.Name) != ESubsonicMemberAccess::Public)
+				// A name is always Public; its clash with an inherited entry of another type is reported above.
+				if (LocalParameters.GetMemberAccess(LocalDesc.Name) != ESubsonicMemberAccess::Public || DataStoreNames::IsAudioHandleParameter(LocalDesc))
 				{
 					continue;
 				}

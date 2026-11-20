@@ -83,6 +83,9 @@ namespace UE::Subsonic
 		virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 		virtual void PostEditUndo() override;
 
+		// Syncs the collection's names (see Core::FSubsonicEventCollectionDefinition::SyncAudioHandles) unless cooking.
+		virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+
 		// Removes any referenced collection that would create an inheritance cycle, logging a warning
 		// for each rejected reference. Returns true if any reference was removed.
 		bool RejectCyclicReferences();

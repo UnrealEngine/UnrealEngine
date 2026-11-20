@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Containers/Set.h"
 #include "EditorUndoClient.h"
 #include "Framework/Docking/TabManager.h"
 #include "IDetailsView.h"
@@ -29,6 +30,11 @@ struct FSoftObjectPath;
 enum class ESubsonicActionEventViewMode : uint8;
 
 
+namespace UE::Subsonic::Core::DataStoreNames
+{
+	struct FAudioHandleSlot;
+} // namespace UE::Subsonic::Core::DataStoreNames
+
 namespace UE::Subsonic
 {
 	namespace Editor
@@ -39,10 +45,10 @@ namespace UE::Subsonic
 		class SSubsonicEventCollectionViewport;
 		struct FSubsonicEventCollectionClipboardData;
 
-		namespace NameTypes
+		namespace AudioHandleTypes
 		{
-			struct FNameSlot;
-		} // namespace NameTypes
+			using FAudioHandleSlot = Core::DataStoreNames::FAudioHandleSlot;
+		} // namespace AudioHandleTypes
 
 		// Calls OnPostDuplicate on each action an edit copied into Collection. Call it inside that edit's transaction.
 		void CallOnPostDuplicate(USubsonicEventCollection& Collection, TConstArrayView<Core::FSubsonicEventActionDefinition*> CopiedActions);
@@ -89,7 +95,7 @@ namespace UE::Subsonic
 		 * storage, and reverting drops the local copy. Editing a parent dirties every loaded
 		 * descendant, since their materialized inherited values must follow.
 		 *
-		 * Names. Adding an action, or changing its type, leaves a name member (see SubsonicNameTypes.h) without a
+		 * Names. Adding an action, or changing its type, leaves a handle member (see SubsonicAudioHandleTypes.h) without a
 		 * name unless the type change carries one over. The member's selector on the action's card then asks for the
 		 * name, and leaving it without one undoes the add or the type change, so no action is left unnamed. That
 		 * undo waits for the edit to be the latest; after another edit the action stays, unnamed, as undoing back to
@@ -148,6 +154,32 @@ namespace UE::Subsonic
 
 			TSharedRef<SWidget> InitEventTreeView();
 			TSharedRef<SWidget> InitReferencesView();
+
+			// The Variables tab's content: the Details view of the collection's parameters and audio objects (see
+			// FCollectionVariablesDetailCustomization), where a click beside the rows drops the audio object selection.
+			TSharedRef<SWidget> InitVariablesView();
+
+			// Applies a rename made in the Variables tab's audio object rows (see AudioHandleTypes) as one undoable edit.
+			void RenameAudioObject(const UScriptStruct& HandleType, FName OldName, FName NewName);
+
+			// Undoes, on the next tick, an edit made in the Variables tab that gave a collection parameter the name of
+			// an event, and says why. Parameters that held such a name before the edit, as when an inherited event takes
+			// it later, are left to validation. Records the parameter names for the next edit.
+			void RevertParameterNameClashes();
+
+			// Runs RefreshAudioObjects on the next tick, once however often it is asked in one frame. Deferred because an
+			// edit can come from one of the Variables tab's own rows, which the refresh can replace.
+			void ScheduleAudioObjectsRefresh();
+
+			// Rebuilds the Variables tab when what its audio object rows would show, or its parameter rows' findings, have
+			// changed, and refreshes the Details panel while it shows an audio object. A selected name that no longer exists
+			// hands the panel back to the Event Tree. The tab is not rebuilt otherwise, because a rebuild replaces every row,
+			// the parameter field being edited among them. Also refreshes the Event Tree's findings.
+			void RefreshAudioObjects();
+
+			// Shows the audio object Name in the Details panel, taking the panel from the Event Tree's selection, or gives the
+			// panel back to the Event Tree for NAME_None. The Variables tab reports its audio object selection here.
+			void ShowAudioObjectInDetails(FName Name);
 
 			// Reference mutation lives here rather than in the References tab so the toolkit keeps
 			// ownership of the transaction, the cycle guard and the resulting refresh. Each mirrors what
@@ -249,26 +281,30 @@ namespace UE::Subsonic
 			// Findings the last pass recorded against the action at the given handle, or nullptr when it has none.
 			const FActionDiagnostic* FindActionDiagnostic(const Core::FActionHandle& ActionHandle) const;
 
+			// Findings the last pass recorded against the event but no action of it, such as a name it shares with a
+			// collection parameter, or nullptr when it has none.
+			const FActionDiagnostic* FindEventDiagnostic(FName EventName) const;
+
 			Core::FSubsonicEventActionDefinition* InsertAction(const FHandleVariant& InHandleVariant);
 
-			// Appends an action of ActionStruct to the event, and asks for its name when it has a name member (see
+			// Appends an action of ActionStruct to the event, and asks for its name when it has a handle member (see
 			// BeginActionNameRequest).
 			void AddActionOfType(const Core::FEventHandle EventHandle, const UScriptStruct* ActionStruct);
 
-			// Asks for a name for the first name member of the action at ActionHandle that holds none, on the action's
+			// Asks for a name for the first handle member of the action at ActionHandle that holds none, on the action's
 			// card, and expands the card so it shows. The latest transaction is taken as the edit to undo when no name
 			// is given, so this belongs right after the edit that added or retyped the action. Returns whether a member
 			// was without a name.
 			bool BeginActionNameRequest(const Core::FActionHandle& ActionHandle);
 
-			// Whether the name member PropertyName of the action at ActionHandle is the one being asked for.
+			// Whether the handle member PropertyName of the action at ActionHandle is the one being asked for.
 			bool IsActionNameRequested(const Core::FActionHandle& ActionHandle, FName PropertyName) const;
 
 			// Ends the request for PropertyName of the action at ActionHandle without a name, and on the next tick undoes
 			// the edit that began it, unless another edit has followed.
 			void DeclineActionNameRequest(const Core::FActionHandle& ActionHandle, FName PropertyName);
 
-			// Sets the name member PropertyName of the action at ActionHandle to NewName, as one undoable edit that
+			// Sets the handle member PropertyName of the action at ActionHandle to NewName, as one undoable edit that
 			// rebinds and propagates like a Details edit.
 			void SetActionName(const Core::FActionHandle& ActionHandle, FName PropertyName, FName NewName);
 
@@ -287,8 +323,14 @@ namespace UE::Subsonic
 			void HandlePickEvent(FName EventName, const FSoftObjectPath& SourceCollection);
 
 			// Returns an event name unique within the effective set: a named base used as-is when free, else
-			// suffixed "_N"; an unnamed base yields "NewEvent_N".
-			FName GenerateUniqueEventName(FName BaseName = NAME_None) const;
+			// suffixed "_N"; an unnamed base yields "NewEvent_N". A name a collection parameter holds is not free,
+			// since events and collection parameters share one namespace, and neither is one of ReservedNames, such as
+			// the handle names a pasted event's actions bind.
+			FName GenerateUniqueEventName(FName BaseName = NAME_None, TConstArrayView<FName> ReservedNames = {}) const;
+
+			// Why Text cannot rename the event OldName, or empty text when nothing is wrong with it: too long, or a
+			// name a collection parameter, names included, already holds.
+			FText GetEventRenameError(const FString& Text, FName OldName) const;
 
 			// Selects a freshly added event and drops its name box into inline rename once the row realizes.
 			void BeginInlineRename(FName EventName);
@@ -428,11 +470,11 @@ namespace UE::Subsonic
 			TSharedRef<SWidget> BuildActionTypeMenu(const UScriptStruct* SelectedActionStruct, SSubsonicSelectActionMenu::FOnActionStructPicked OnPicked);
 
 			// The action row's header: the sentence of its header format (see SubsonicActionHeader.h), which places
-			// TypePicker, name selectors and asset pickers among its words.
+			// TypePicker, handle selectors and asset pickers among its words.
 			TSharedRef<SWidget> BuildActionHeader(const TSharedRef<FHandleVariant>& ActionHandleRef, const TSharedRef<SWidget>& TypePicker);
 
-			// The selector of the action row's name member Slot.
-			TSharedRef<SWidget> BuildActionNameSelector(const TSharedRef<FHandleVariant>& ActionHandleRef, const NameTypes::FNameSlot& Slot);
+			// The selector of the action row's handle member Slot.
+			TSharedRef<SWidget> BuildActionHandleSelector(const TSharedRef<FHandleVariant>& ActionHandleRef, const AudioHandleTypes::FAudioHandleSlot& Slot);
 
 			// An edit context for the action at ActionHandle, whose writes follow the mutation policy of a card edit.
 			FActionEventViewContext MakeActionEditContext(const Core::FActionHandle& ActionHandle);
@@ -515,10 +557,20 @@ namespace UE::Subsonic
 			TSharedPtr<IDetailsView> EventTreeInspectorView;
 			TStrongObjectPtr<USubsonicEventTreeDetailsView> TreeDetailsView;
 
+			// What the Details panel shows while an audio object is selected, in place of TreeDetailsView.
+			TStrongObjectPtr<USubsonicAudioObjectDetailsView> AudioObjectDetailsView;
+			bool bIsInspectingAudioObject = false;
+
 			TSharedPtr<IDetailsView> VariablesDetailsView;
 			TStrongObjectPtr<USubsonicCollectionVariablesView> VariablesView;
 
 			TSharedPtr<SSubsonicCollectionReferences> ReferencesWidget;
+
+			bool bIsAudioObjectsRefreshScheduled = false;
+
+			// The collection's own parameter names after its last edit, so RevertParameterNameClashes can tell a
+			// parameter an edit renamed or added from one that held its name before.
+			TSet<FName> KnownParameterNames;
 
 			TArray<TSharedPtr<FHandleVariant>> EventTreeRootHandles;
 			TSharedPtr<SListView<TSharedPtr<FHandleVariant>>> EventListView;
@@ -549,7 +601,7 @@ namespace UE::Subsonic
 			// INDEX_NONE means nothing is pending.
 			Core::FActionHandle PendingActionSelection;
 
-			// The name member being asked for, and the edit to undo when no name is given (see BeginActionNameRequest).
+			// The handle member being asked for, and the edit to undo when no name is given (see BeginActionNameRequest).
 			struct FActionNameRequest
 			{
 				Core::FActionHandle Action;
@@ -576,6 +628,7 @@ namespace UE::Subsonic
 
 			TMap<FName, double> EventExecuteLerpTimes;
 			TMap<Core::FActionHandle, FActionDiagnostic> ActionDiagnostics;
+			TMap<FName, FActionDiagnostic> EventDiagnostics;
 
 			bool bHasValidationFindings = false;
 		};

@@ -11,7 +11,9 @@
 #include "StandardActions/SubsonicAction_ControlBusMix.h"
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
 #include "SubsonicActionEventViewCustomization.h"
+#include "SubsonicAudioHandleCustomization.h"
 #include "SubsonicControlBusMixActionEventViewCustomization.h"
+#include "SubsonicDataStoreHandle.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionViews.h"
 #include "SubsonicGeneratorSourceContextCustomization.h"
@@ -19,7 +21,6 @@
 #include "SubsonicGeneratorSourceParameterStoreCustomization.h"
 #include "SubsonicGraphPanelPinFactory.h"
 #include "SubsonicModifierActionCustomization.h"
-#include "SubsonicNameCustomization.h"
 #include "SubsonicParameterStore.h"
 #include "SubsonicParameterStoreCustomization.h"
 #include "SubsonicPlayActionEventViewCustomization.h"
@@ -77,6 +78,7 @@ namespace UE::Subsonic::Editor
 			// Register Custom Collection Class Views
 			CollectionViewEntries.Add(FCollectionViewEntry<USubsonicEventTreeDetailsView, FEventTreeSelectionDetailCustomization>::Register(PropertyModule));
 			CollectionViewEntries.Add(FCollectionViewEntry<USubsonicCollectionVariablesView, FCollectionVariablesDetailCustomization>::Register(PropertyModule));
+			CollectionViewEntries.Add(FCollectionViewEntry<USubsonicAudioObjectDetailsView, FAudioObjectDetailCustomization>::Register(PropertyModule));
 
 			// Register Property Type Customizations
 			PropertyModule.RegisterCustomPropertyTypeLayout(
@@ -96,14 +98,7 @@ namespace UE::Subsonic::Editor
 				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FSubsonicGeneratorSourceParameterStoreCustomization::MakeInstance));
 
 			RegisterModifierActionCustomizations(PropertyModule);
-
-			// An action's name member is an FName like any other; the identifier limits the customization to those
-			// marked as naming an object a data store holds.
-			NameTypeIdentifier = MakeShared<FSubsonicNameTypeIdentifier>();
-			PropertyModule.RegisterCustomPropertyTypeLayout(
-				FNameProperty::StaticClass()->GetFName(),
-				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FSubsonicNameCustomization::MakeInstance),
-				NameTypeIdentifier);
+			RegisterAudioHandleCustomizations(PropertyModule);
 
 			PropertyModule.RegisterCustomClassLayout(
 				UK2Node_ExecuteSubsonicEvent::StaticClass()->GetFName(),
@@ -151,9 +146,11 @@ namespace UE::Subsonic::Editor
 					PropertyModule.UnregisterCustomPropertyTypeLayout(ModifierActionType);
 				}
 				ModifierActionCustomizationTypes.Reset();
-				PropertyModule.UnregisterCustomPropertyTypeLayout(
-					FNameProperty::StaticClass()->GetFName(),
-					NameTypeIdentifier);
+				for (const FName& HandleType : AudioHandleCustomizationTypes)
+				{
+					PropertyModule.UnregisterCustomPropertyTypeLayout(HandleType);
+				}
+				AudioHandleCustomizationTypes.Reset();
 				PropertyModule.UnregisterCustomClassLayout(
 					UK2Node_ExecuteSubsonicEvent::StaticClass()->GetFName());
 				PropertyModule.UnregisterCustomClassLayout(
@@ -215,8 +212,25 @@ namespace UE::Subsonic::Editor
 			}
 		}
 
+		// A property customization matches its struct exactly, so each handle type gets its own registration. A handle type
+		// declared by a module that loads after this one keeps the default row.
+		void RegisterAudioHandleCustomizations(FPropertyEditorModule& PropertyModule)
+		{
+			for (TObjectIterator<UScriptStruct> StructIt; StructIt; ++StructIt)
+			{
+				if (Core::DataStoreNames::IsAudioHandleType(*StructIt))
+				{
+					const FName StructName = StructIt->GetFName();
+					PropertyModule.RegisterCustomPropertyTypeLayout(
+						StructName,
+						FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FSubsonicAudioHandleCustomization::MakeInstance));
+					AudioHandleCustomizationTypes.Add(StructName);
+				}
+			}
+		}
+
 		TArray<FName> ModifierActionCustomizationTypes;
-		TSharedPtr<FSubsonicNameTypeIdentifier> NameTypeIdentifier;
+		TArray<FName> AudioHandleCustomizationTypes;
 		TSharedPtr<FSlateStyleSet> StyleSet;
 		TUniquePtr<FSoundWaveLaneDataCache> WaveformLaneDataCache;
 		TSharedPtr<FGraphPanelPinFactory> PinFactory;

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SSubsonicNameSelector.h"
+#include "SSubsonicAudioHandleSelector.h"
 
 #include "Algo/AllOf.h"
 #include "Containers/UnrealString.h"
@@ -15,7 +15,7 @@
 #include "Styling/SlateColor.h"
 #include "Styling/SlateTypes.h"
 #include "Styling/StyleColors.h"
-#include "SubsonicNameTypes.h"
+#include "SubsonicAudioHandleTypes.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
@@ -32,12 +32,12 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
 
-#define LOCTEXT_NAMESPACE "SubsonicNameSelector"
+#define LOCTEXT_NAMESPACE "SubsonicAudioHandleSelector"
 
 
 namespace UE::Subsonic::Editor
 {
-	namespace NameSelectorPrivate
+	namespace AudioHandleSelectorPrivate
 	{
 		constexpr float MinSelectorWidth = 120.0f;
 		constexpr float MenuWidth = 260.0f;
@@ -59,6 +59,7 @@ namespace UE::Subsonic::Editor
 		public:
 			DECLARE_DELEGATE_OneParam(FOnNamePicked, FName /*Name*/);
 			DECLARE_DELEGATE_OneParam(FOnNewNameRequested, const FText& /*SeedText*/);
+			using FOnGetHandleDescription = SSubsonicAudioHandleSelector::FOnGetHandleDescription;
 
 			SLATE_BEGIN_ARGS(SNameMenu)
 			{ }
@@ -70,27 +71,38 @@ namespace UE::Subsonic::Editor
 				// The name the Rename entry offers to rename. NAME_None leaves the entry out.
 				SLATE_ARGUMENT(FName, RenamableName)
 
+				// The handle type as the user reads it, such as "Audio Component", which words the menu's texts. Empty text
+				// words them as audio objects.
+				SLATE_ARGUMENT(FText, TypeName)
+
 				SLATE_EVENT(FOnNamePicked, OnNamePicked)
 
 				SLATE_EVENT(FOnNewNameRequested, OnNewNameRequested)
 
 				SLATE_EVENT(FSimpleDelegate, OnRenameRequested)
+
+				// The tooltip of each listed name.
+				SLATE_EVENT(FOnGetHandleDescription, OnGetHandleDescription)
 			SLATE_END_ARGS()
 
 			void Construct(const FArguments& InArgs)
 			{
 				SelectedName = InArgs._SelectedName;
+				TypeName = InArgs._TypeName;
 				OnNamePicked = InArgs._OnNamePicked;
 				OnNewNameRequested = InArgs._OnNewNameRequested;
 				OnRenameRequested = InArgs._OnRenameRequested;
+				OnGetHandleDescription = InArgs._OnGetHandleDescription;
 
 				for (const FName Name : InArgs._Names)
 				{
 					AllItems.Add(MakeShared<FName>(Name));
 				}
 
+				// Filtered at each keystroke, so Enter never picks a name the list showed for an earlier search.
 				SAssignNew(SearchBox, SSearchBox)
-					.HintText(LOCTEXT("SearchHint", "Search names"))
+					.HintText(LOCTEXT("SearchHint", "Search"))
+					.DelayChangeNotificationsWhileTyping(false)
 					.OnTextChanged(this, &SNameMenu::HandleFilterTextChanged);
 
 				SAssignNew(ListView, SListView<FNameItemPtr>)
@@ -177,7 +189,7 @@ namespace UE::Subsonic::Editor
 										.VAlign(VAlign_Center)
 										[
 											SNew(STextBlock)
-											.Text(LOCTEXT("NewName", "New Name..."))
+											.Text(GetNewEntryText())
 										]
 									]
 								]
@@ -190,7 +202,7 @@ namespace UE::Subsonic::Editor
 								.HAlign(HAlign_Left)
 								.ContentPadding(FMargin(6.0f, 4.0f))
 								.Visibility(InArgs._RenamableName.IsNone() ? EVisibility::Collapsed : EVisibility::Visible)
-								.ToolTipText(LOCTEXT("RenameToolTip", "Renames this name on every action in this collection that uses it (does not update referenced collection identifiers, only local ones)."))
+								.ToolTipText(GetRenameEntryToolTip())
 								.OnClicked(this, &SNameMenu::HandleRenameClicked)
 								[
 									SNew(SHorizontalBox)
@@ -209,7 +221,7 @@ namespace UE::Subsonic::Editor
 									.VAlign(VAlign_Center)
 									[
 										SNew(STextBlock)
-										.Text(FText::Format(LOCTEXT("RenameName", "Rename \"{0}\"..."), FText::FromName(InArgs._RenamableName)))
+										.Text(FText::Format(LOCTEXT("RenameHandle", "Rename \"{0}\"..."), FText::FromName(InArgs._RenamableName)))
 									]
 								]
 							]
@@ -298,6 +310,7 @@ namespace UE::Subsonic::Editor
 			{
 				const bool bIsSelectedName = *Item == SelectedName;
 				return SNew(STableRow<FNameItemPtr>, OwnerTable)
+				.ToolTipText(OnGetHandleDescription.IsBound() ? OnGetHandleDescription.Execute(*Item) : FText::GetEmpty())
 				[
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
@@ -385,16 +398,37 @@ namespace UE::Subsonic::Editor
 
 			FText GetNoNamesText() const
 			{
+				if (TypeName.IsEmpty())
+				{
+					return FilterText.IsEmptyOrWhitespace()
+						? LOCTEXT("NoNames", "No audio objects yet")
+						: LOCTEXT("NoMatchingNames", "No matching audio objects");
+				}
+
 				return FilterText.IsEmptyOrWhitespace()
-					? LOCTEXT("NoNames", "No names yet")
-					: LOCTEXT("NoMatchingNames", "No matching names");
+					? FText::Format(LOCTEXT("NoNamesOfType", "No {0} in this collection yet"), TypeName)
+					: FText::Format(LOCTEXT("NoMatchingNamesOfType", "No {0} matches"), TypeName);
+			}
+
+			FText GetNewEntryText() const
+			{
+				return TypeName.IsEmpty() ? LOCTEXT("NewName", "New Audio Object...") : FText::Format(LOCTEXT("NewNameOfType", "New {0}..."), TypeName);
+			}
+
+			FText GetRenameEntryToolTip() const
+			{
+				return TypeName.IsEmpty()
+					? LOCTEXT("RenameToolTip", "Renames this audio object on every action in this collection that uses it (does not update referenced collection identifiers, only local ones).")
+					: FText::Format(LOCTEXT("RenameToolTipOfType", "Renames this {0} on every action in this collection that uses it (does not update referenced collection identifiers, only local ones)."), TypeName);
 			}
 
 			FOnNamePicked OnNamePicked;
 			FOnNewNameRequested OnNewNameRequested;
 			FSimpleDelegate OnRenameRequested;
+			FOnGetHandleDescription OnGetHandleDescription;
 			FName SelectedName;
 			FText FilterText;
+			FText TypeName;
 
 			// Every name offered, then those the search leaves.
 			TArray<FNameItemPtr> AllItems;
@@ -403,18 +437,21 @@ namespace UE::Subsonic::Editor
 			TSharedPtr<SSearchBox> SearchBox;
 			TSharedPtr<SListView<FNameItemPtr>> ListView;
 		};
-	} // namespace NameSelectorPrivate
+	} // namespace AudioHandleSelectorPrivate
 
-	void SSubsonicNameSelector::Construct(const FArguments& InArgs)
+	void SSubsonicAudioHandleSelector::Construct(const FArguments& InArgs)
 	{
-		using namespace NameSelectorPrivate;
+		using namespace AudioHandleSelectorPrivate;
 
-		NameType = InArgs._NameType;
+		HandleType = InArgs._HandleType;
 		SelectedName = InArgs._SelectedName;
 		OnGetNames = InArgs._OnGetNames;
 		OnNameCommitted = InArgs._OnNameCommitted;
 		OnNameRequestDeclined = InArgs._OnNameRequestDeclined;
 		OnNameRenamed = InArgs._OnNameRenamed;
+		OnCanRenameName = InArgs._OnCanRenameName;
+		OnGetNameError = InArgs._OnGetNameError;
+		OnGetHandleDescription = InArgs._OnGetHandleDescription;
 		bIsRequestingName = InArgs._bRequestName;
 
 		// Styled as the combo box the Event Tree's action type picker uses.
@@ -426,43 +463,43 @@ namespace UE::Subsonic::Editor
 			.MinDesiredWidth(MinSelectorWidth)
 			[
 				SNew(SWidgetSwitcher)
-				.WidgetIndex(this, &SSubsonicNameSelector::GetActiveModeIndex)
+				.WidgetIndex(this, &SSubsonicAudioHandleSelector::GetActiveModeIndex)
 				+ SWidgetSwitcher::Slot()
 				[
 					SAssignNew(ComboButton, SComboButton)
 					.ComboButtonStyle(&ComboBoxStyle.ComboButtonStyle)
 					.ContentPadding(ComboBoxStyle.ContentPadding)
-					.ToolTipText(this, &SSubsonicNameSelector::GetToolTipText)
-					.OnGetMenuContent(this, &SSubsonicNameSelector::BuildMenuContent)
-					.OnMenuOpenChanged(this, &SSubsonicNameSelector::HandleMenuOpenChanged)
+					.ToolTipText(this, &SSubsonicAudioHandleSelector::GetToolTipText)
+					.OnGetMenuContent(this, &SSubsonicAudioHandleSelector::BuildMenuContent)
+					.OnMenuOpenChanged(this, &SSubsonicAudioHandleSelector::HandleMenuOpenChanged)
 					.ButtonContent()
 					[
 						SNew(STextBlock)
-						.Text(this, &SSubsonicNameSelector::GetSelectedNameText)
-						.ColorAndOpacity(this, &SSubsonicNameSelector::GetSelectedNameColor)
+						.Text(this, &SSubsonicAudioHandleSelector::GetSelectedNameText)
+						.ColorAndOpacity(this, &SSubsonicAudioHandleSelector::GetSelectedNameColor)
 						.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 					]
 				]
 				+ SWidgetSwitcher::Slot()
 				[
 					SAssignNew(NewNameTextBox, SEditableTextBox)
-					.HintText(this, &SSubsonicNameSelector::GetNewNameHintText)
-					.ToolTipText(this, &SSubsonicNameSelector::GetToolTipText)
-					.SelectAllTextWhenFocused(this, &SSubsonicNameSelector::IsRenaming)
-					.OnKeyDownHandler(this, &SSubsonicNameSelector::HandleNewNameKeyDown)
-					.OnVerifyTextChanged(this, &SSubsonicNameSelector::VerifyNewNameText)
-					.OnTextCommitted(this, &SSubsonicNameSelector::HandleNewNameTextCommitted)
+					.HintText(this, &SSubsonicAudioHandleSelector::GetNewNameHintText)
+					.ToolTipText(this, &SSubsonicAudioHandleSelector::GetToolTipText)
+					.SelectAllTextWhenFocused(this, &SSubsonicAudioHandleSelector::ShouldSelectAllText)
+					.OnKeyDownHandler(this, &SSubsonicAudioHandleSelector::HandleNewNameKeyDown)
+					.OnVerifyTextChanged(this, &SSubsonicAudioHandleSelector::VerifyNewNameText)
+					.OnTextCommitted(this, &SSubsonicAudioHandleSelector::HandleNewNameTextCommitted)
 				]
 			]
 		];
 
 		if (bIsRequestingName)
 		{
-			RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SSubsonicNameSelector::HandleOpenNameRequest));
+			RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SSubsonicAudioHandleSelector::HandleOpenNameRequest));
 		}
 	}
 
-	TSharedRef<SWidget> SSubsonicNameSelector::BuildMenuContent()
+	TSharedRef<SWidget> SSubsonicAudioHandleSelector::BuildMenuContent()
 	{
 		TArray<FName> Names = OnGetNames.IsBound() ? OnGetNames.Execute() : TArray<FName>();
 
@@ -473,56 +510,92 @@ namespace UE::Subsonic::Editor
 			Names.Insert(CurrentName, 0);
 		}
 
-		return SNew(NameSelectorPrivate::SNameMenu)
+		const bool bCanRename = OnNameRenamed.IsBound() && (!OnCanRenameName.IsBound() || OnCanRenameName.Execute(CurrentName));
+		return SNew(AudioHandleSelectorPrivate::SNameMenu)
 			.Names(MoveTemp(Names))
 			.SelectedName(CurrentName)
-			.RenamableName(OnNameRenamed.IsBound() ? CurrentName : NAME_None)
-			.OnNamePicked(NameSelectorPrivate::SNameMenu::FOnNamePicked::CreateSP(this, &SSubsonicNameSelector::HandleNamePicked))
-			.OnNewNameRequested(NameSelectorPrivate::SNameMenu::FOnNewNameRequested::CreateSP(this, &SSubsonicNameSelector::BeginNewName))
-			.OnRenameRequested(FSimpleDelegate::CreateSP(this, &SSubsonicNameSelector::BeginRename));
+			.RenamableName(bCanRename ? CurrentName : NAME_None)
+			.TypeName(AudioHandleTypes::GetDisplayName(HandleType))
+			.OnNamePicked(AudioHandleSelectorPrivate::SNameMenu::FOnNamePicked::CreateSP(this, &SSubsonicAudioHandleSelector::HandleNamePicked))
+			.OnNewNameRequested(AudioHandleSelectorPrivate::SNameMenu::FOnNewNameRequested::CreateSP(this, &SSubsonicAudioHandleSelector::BeginNewName))
+			.OnRenameRequested(FSimpleDelegate::CreateSP(this, &SSubsonicAudioHandleSelector::BeginRename))
+			.OnGetHandleDescription(OnGetHandleDescription);
 	}
 
-	void SSubsonicNameSelector::BeginNewName(const FText& SeedText)
+	void SSubsonicAudioHandleSelector::BeginNewName(const FText& SeedText)
 	{
 		RenamedName = NAME_None;
-		BeginTextEntry(SeedText);
+
+		// With nothing typed and nothing to choose, the box suggests a name for the user to keep or type over.
+		const FName DefaultName = SeedText.IsEmptyOrWhitespace() && !HasNamesToList() ? MakeDefaultName() : NAME_None;
+		const bool bIsDefaultName = !DefaultName.IsNone();
+		BeginTextEntry(bIsDefaultName ? FText::FromName(DefaultName) : SeedText, bIsDefaultName);
 	}
 
-	void SSubsonicNameSelector::BeginRename()
+	void SSubsonicAudioHandleSelector::BeginRename()
 	{
 		const FName CurrentName = SelectedName.Get(NAME_None);
 		if (!CurrentName.IsNone())
 		{
 			RenamedName = CurrentName;
-			BeginTextEntry(FText::FromName(CurrentName));
+			BeginTextEntry(FText::FromName(CurrentName), false /* bIsDefaultName */);
 		}
 	}
 
-	void SSubsonicNameSelector::BeginTextEntry(const FText& SeedText)
+	void SSubsonicAudioHandleSelector::BeginTextEntry(const FText& SeedText, bool bIsDefaultName)
 	{
 		NewNameSeed = SeedText;
+		bIsSeedDefaultName = bIsDefaultName;
 		NewNameTextBox->SetText(SeedText);
 		NewNameTextBox->SetError(FText::GetEmpty());
 		bIsEnteringNewName = true;
 		FocusNewNameTextBox();
 	}
 
-	bool SSubsonicNameSelector::IsRenaming() const
+	bool SSubsonicAudioHandleSelector::HasNamesToList() const
+	{
+		return !SelectedName.Get(NAME_None).IsNone() || (OnGetNames.IsBound() && !OnGetNames.Execute().IsEmpty());
+	}
+
+	FName SSubsonicAudioHandleSelector::MakeDefaultName() const
+	{
+		if (!HandleType)
+		{
+			return NAME_None;
+		}
+
+		return AudioHandleTypes::MakeDefaultName(*HandleType, [this](FName Candidate)
+		{
+			FText Error;
+			return VerifyNewNameText(FText::FromName(Candidate), Error);
+		});
+	}
+
+	bool SSubsonicAudioHandleSelector::IsRenaming() const
 	{
 		return bIsEnteringNewName && !RenamedName.IsNone();
 	}
 
-	void SSubsonicNameSelector::CancelNewName()
+	bool SSubsonicAudioHandleSelector::ShouldSelectAllText() const
 	{
-		const bool bHasNameToReturnTo = !SelectedName.Get(NAME_None).IsNone()
-			|| (OnGetNames.IsBound() && !OnGetNames.Execute().IsEmpty());
-		if (bHasNameToReturnTo)
-		{
-			bIsEnteringNewName = false;
-		}
+		return IsRenaming() || (bIsEnteringNewName && bIsSeedDefaultName);
 	}
 
-	EActiveTimerReturnType SSubsonicNameSelector::HandleOpenNameRequest(double CurrentTime, float DeltaTime)
+	void SSubsonicAudioHandleSelector::CancelNewName()
+	{
+		if (HasNamesToList())
+		{
+			bIsEnteringNewName = false;
+			return;
+		}
+
+		// The box stays up, emptied, so that losing focus later gives no name either.
+		NewNameSeed = FText::GetEmpty();
+		bIsSeedDefaultName = false;
+		NewNameTextBox->SetText(FText::GetEmpty());
+	}
+
+	EActiveTimerReturnType SSubsonicAudioHandleSelector::HandleOpenNameRequest(double CurrentTime, float DeltaTime)
 	{
 		if (!bIsRequestingName)
 		{
@@ -542,15 +615,15 @@ namespace UE::Subsonic::Editor
 		return EActiveTimerReturnType::Stop;
 	}
 
-	void SSubsonicNameSelector::HandleMenuOpenChanged(bool bIsOpen)
+	void SSubsonicAudioHandleSelector::HandleMenuOpenChanged(bool bIsOpen)
 	{
 		if (!bIsOpen && bIsRequestingName)
 		{
-			RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SSubsonicNameSelector::HandleRequestMenuClosed));
+			RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SSubsonicAudioHandleSelector::HandleRequestMenuClosed));
 		}
 	}
 
-	EActiveTimerReturnType SSubsonicNameSelector::HandleRequestMenuClosed(double CurrentTime, float DeltaTime)
+	EActiveTimerReturnType SSubsonicAudioHandleSelector::HandleRequestMenuClosed(double CurrentTime, float DeltaTime)
 	{
 		if (bIsRequestingName && !bIsEnteringNewName)
 		{
@@ -560,27 +633,27 @@ namespace UE::Subsonic::Editor
 		return EActiveTimerReturnType::Stop;
 	}
 
-	void SSubsonicNameSelector::DeclineNameRequest()
+	void SSubsonicAudioHandleSelector::DeclineNameRequest()
 	{
 		bIsRequestingName = false;
 		OnNameRequestDeclined.ExecuteIfBound();
 	}
 
-	void SSubsonicNameSelector::HandleNamePicked(FName Name)
+	void SSubsonicAudioHandleSelector::HandleNamePicked(FName Name)
 	{
 		bIsRequestingName = false;
 		OnNameCommitted.ExecuteIfBound(Name);
 	}
 
-	bool SSubsonicNameSelector::VerifyNewNameText(const FText& Text, FText& OutError) const
+	bool SSubsonicAudioHandleSelector::VerifyNewNameText(const FText& Text, FText& OutError) const
 	{
-		OutError = IsRenaming()
-			? NameTypes::GetRenameError(Text.ToString(), RenamedName, OnGetNames.IsBound() ? OnGetNames.Execute() : TArray<FName>())
-			: NameTypes::GetNameError(Text.ToString());
+		OutError = OnGetNameError.IsBound()
+			? OnGetNameError.Execute(Text.ToString(), IsRenaming() ? RenamedName : NAME_None)
+			: AudioHandleTypes::GetNameError(Text.ToString());
 		return OutError.IsEmpty();
 	}
 
-	void SSubsonicNameSelector::HandleNewNameTextCommitted(const FText& Text, ETextCommit::Type CommitType)
+	void SSubsonicAudioHandleSelector::HandleNewNameTextCommitted(const FText& Text, ETextCommit::Type CommitType)
 	{
 		// Hiding the text box moves focus off it, which commits a second time.
 		if (!bIsEnteringNewName)
@@ -589,10 +662,11 @@ namespace UE::Subsonic::Editor
 		}
 
 		// Escape gives no name, and neither does losing focus, by whatever cause, with the text the box came up with:
-		// the seed alone is a suggestion, which Enter takes.
-		const bool bIsUntouchedSeed = CommitType != ETextCommit::OnEnter && Text.EqualTo(NewNameSeed);
+		// the seed alone is a suggestion, which Enter takes. A default name is the exception: the box shows it as the
+		// name, so moving focus away keeps it.
+		const bool bIsUntouchedSeed = CommitType != ETextCommit::OnEnter && !bIsSeedDefaultName && Text.EqualTo(NewNameSeed);
 		const bool bGivesNoName = CommitType == ETextCommit::OnCleared || bIsUntouchedSeed;
-		const FName NewName = bGivesNoName ? NAME_None : NameTypes::ParseName(Text.ToString());
+		const FName NewName = bGivesNoName ? NAME_None : AudioHandleTypes::ParseName(Text.ToString());
 
 		if (IsRenaming())
 		{
@@ -623,7 +697,7 @@ namespace UE::Subsonic::Editor
 		OnNameCommitted.ExecuteIfBound(NewName);
 	}
 
-	FReply SSubsonicNameSelector::HandleNewNameKeyDown(const FGeometry& MyGeometry, const FKeyEvent& KeyEvent)
+	FReply SSubsonicAudioHandleSelector::HandleNewNameKeyDown(const FGeometry& MyGeometry, const FKeyEvent& KeyEvent)
 	{
 		// The text box commits Escape only for text that can be a name, which would keep a name it refuses in the box.
 		if (KeyEvent.GetKey() == EKeys::Escape && bIsEnteringNewName)
@@ -635,13 +709,13 @@ namespace UE::Subsonic::Editor
 		return FReply::Unhandled();
 	}
 
-	void SSubsonicNameSelector::FocusNewNameTextBox()
+	void SSubsonicAudioHandleSelector::FocusNewNameTextBox()
 	{
 		NumFocusAttempts = 0;
-		RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SSubsonicNameSelector::HandleFocusNewNameTextBox));
+		RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SSubsonicAudioHandleSelector::HandleFocusNewNameTextBox));
 	}
 
-	EActiveTimerReturnType SSubsonicNameSelector::HandleFocusNewNameTextBox(double CurrentTime, float DeltaTime)
+	EActiveTimerReturnType SSubsonicAudioHandleSelector::HandleFocusNewNameTextBox(double CurrentTime, float DeltaTime)
 	{
 		if (!bIsEnteringNewName || !NewNameTextBox.IsValid())
 		{
@@ -649,7 +723,7 @@ namespace UE::Subsonic::Editor
 		}
 
 		FSlateApplication::Get().SetKeyboardFocus(NewNameTextBox, EFocusCause::SetDirectly);
-		if (NewNameTextBox->HasKeyboardFocus() || ++NumFocusAttempts >= NameSelectorPrivate::MaxFocusAttempts)
+		if (NewNameTextBox->HasKeyboardFocus() || ++NumFocusAttempts >= AudioHandleSelectorPrivate::MaxFocusAttempts)
 		{
 			return EActiveTimerReturnType::Stop;
 		}
@@ -657,51 +731,68 @@ namespace UE::Subsonic::Editor
 		return EActiveTimerReturnType::Continue;
 	}
 
-	int32 SSubsonicNameSelector::GetActiveModeIndex() const
+	int32 SSubsonicAudioHandleSelector::GetActiveModeIndex() const
 	{
 		return bIsEnteringNewName ? 1 : 0;
 	}
 
-	FText SSubsonicNameSelector::GetSelectedNameText() const
+	FText SSubsonicAudioHandleSelector::GetSelectedNameText() const
 	{
 		const FName CurrentName = SelectedName.Get(NAME_None);
-		return CurrentName.IsNone() ? LOCTEXT("NoName", "Select name...") : FText::FromName(CurrentName);
+		if (!CurrentName.IsNone())
+		{
+			return FText::FromName(CurrentName);
+		}
+
+		return HandleType
+			? FText::Format(LOCTEXT("NoNameOfType", "Select {0}..."), AudioHandleTypes::GetDisplayName(HandleType))
+			: LOCTEXT("NoName", "Select audio object...");
 	}
 
-	FSlateColor SSubsonicNameSelector::GetSelectedNameColor() const
+	FSlateColor SSubsonicAudioHandleSelector::GetSelectedNameColor() const
 	{
 		return SelectedName.Get(NAME_None).IsNone() ? FSlateColor::UseSubduedForeground() : FSlateColor::UseForeground();
 	}
 
-	FText SSubsonicNameSelector::GetNewNameHintText() const
+	FText SSubsonicAudioHandleSelector::GetNewNameHintText() const
 	{
 		if (IsRenaming())
 		{
 			return FText::Format(LOCTEXT("RenameHint", "New name for {0}"), FText::FromName(RenamedName));
 		}
 
-		return NameType.IsNone()
+		return !HandleType
 			? LOCTEXT("NewNameHint", "New name")
-			: FText::Format(LOCTEXT("NewNameTypedHint", "New {0} name"), NameTypes::GetDisplayName(NameType));
+			: FText::Format(LOCTEXT("NewHandleTypedHint", "New {0} name"), AudioHandleTypes::GetDisplayName(HandleType));
 	}
 
-	FText SSubsonicNameSelector::GetToolTipText() const
+	FText SSubsonicAudioHandleSelector::GetToolTipText() const
 	{
 		if (IsRenaming())
 		{
 			return FText::Format(
-				LOCTEXT("RenameTextToolTip", "Renames {0} on every action in this collection that uses it. Referenced collections keep it."),
+				LOCTEXT("RenameTextToolTip", "Renames {0} for every action in this collection that uses it. Other collections keep the old name."),
 				FText::FromName(RenamedName));
 		}
 
-		if (NameType.IsNone())
+		const FName CurrentName = SelectedName.Get(NAME_None);
+		if (!bIsEnteringNewName && !CurrentName.IsNone() && OnGetHandleDescription.IsBound())
 		{
-			return LOCTEXT("NameToolTip", "The name of the data this action addresses. Actions that share a name share the data.");
+			FText Description = OnGetHandleDescription.Execute(CurrentName);
+			if (!Description.IsEmpty())
+			{
+				return Description;
+			}
+		}
+
+		if (!HandleType)
+		{
+			return LOCTEXT("NameToolTip", "The audio object this action addresses. Actions that share an audio object share its data.");
 		}
 
 		return FText::Format(
-			LOCTEXT("NameTypedToolTip", "The name of the {0} this action addresses. Actions that share a name share one {0}."),
-			NameTypes::GetDisplayName(NameType));
+			LOCTEXT("HandleTypedToolTip", "The {0} this action addresses. Actions that address the same {0} share it."),
+			AudioHandleTypes::GetDisplayName(HandleType));
 	}
 } // namespace UE::Subsonic::Editor
 

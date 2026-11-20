@@ -855,12 +855,13 @@ namespace UE::Subsonic::Test
 			CA_ASSUME(ActionDefinition);
 			FActionStruct PlayAction = MakePlayAction(Wave);
 			FSubsonicEventAction_GeneratorSourcePlay& Play = PlayAction.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>();
-			Play.Name = SourceName;
+			Play.SetAudioHandleName(GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Handle), SourceName);
 			Play.Context.SetSoundMode(MakeMode<FSoundContainerMode_Random>());
 			Play.Context.Sounds.LoadBehavior = ESubsonicSoundContainerLoadBehavior::OnExecution;
 			Play.TriggerMode.GetMutable<FGeneratorSourceTriggerMode_OneShot>().MaxCount = 1;
 			Play.AddPropertyBinding("Wave", FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(0));
 			ActionDefinition->SetAction(MoveTemp(PlayAction));
+			Definition.SyncAudioHandles();
 
 			FActorTestSpawner Spawner;
 			FExecutorHost Host;

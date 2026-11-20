@@ -11,7 +11,7 @@ namespace UE::Subsonic
 #if WITH_EDITOR
 	FText FSubsonicEventAction_AudioComponentSetSound::GetHeaderFormat() const
 	{
-		return NSLOCTEXT("SubsonicEngine", "AudioComponentSetSound_Header", "{Type} of {Name} to {Modifier.Sound}");
+		return NSLOCTEXT("SubsonicEngine", "AudioComponentSetSound_Header", "{Type} of {Handle} to {Modifier.Sound}");
 	}
 #endif // WITH_EDITOR
 

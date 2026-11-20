@@ -32,6 +32,10 @@ namespace UE::Subsonic::Core
 
 			UPROPERTY()
 			TArray<FSoftObjectPath> Parents;
+
+			// Every tag the collection's own names carry (see SubsonicDataStoreHandle.h), sorted.
+			UPROPERTY()
+			TArray<FName> AudioHandleTags;
 		};
 #endif // WITH_EDITORONLY_DATA
 

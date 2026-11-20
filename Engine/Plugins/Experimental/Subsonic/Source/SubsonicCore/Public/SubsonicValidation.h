@@ -24,8 +24,9 @@ namespace UE::Subsonic::Core
 	 *
 	 * Producers are the pass's own empty-event-name check, its check for a Private parameter that a
 	 * Public one of its name replaces (a binding to it plays the Public one, as FindBindingSource names
-	 * it, so its value has no effect), each action's IsDataValid override, and the
-	 * inheritance-signature checks. The pass hands each override the definition under validation,
+	 * it, so its value has no effect), its checks of each action's names (see SubsonicDataStoreHandle.h)
+	 * and of the namespace events share with collection parameters, each action's IsDataValid override,
+	 * and the inheritance-signature checks. The pass hands each override the definition under validation,
 	 * so an action can check what it names elsewhere in the collection, such as the event a Delay
 	 * Event executes. An action override need not know its row context: the pass stamps the owning
 	 * event name and action index onto findings that left them unset, and only where unset, so an
@@ -63,6 +64,12 @@ namespace UE::Subsonic::Core
 			int32 ActionIndex = INDEX_NONE;
 		};
 
+		// Producer of the findings for an event that shares its name with a collection parameter.
+		UE_API extern const FName NamespaceProducerId;
+
+		// Producer of the findings for an action's handle member: unset, or naming an entry of another type.
+		UE_API extern const FName AudioHandleProducerId;
+
 		struct FPassContext
 		{
 			// Also run the inheritance-signature checks, which resolve the definition's ancestors.
@@ -71,9 +78,9 @@ namespace UE::Subsonic::Core
 
 		// Appends findings for the given definition: the empty-event-name check, a warning for each
 		// Private parameter, the collection's or a local event's, that a Public one of its name replaces,
-		// each action's IsDataValid override, and (when requested) the inheritance-signature checks.
-		// Local events only; inherited entries are validated by the collection that authors them. Does
-		// not clear OutValidationContext.
+		// the name checks of each action, each action's IsDataValid override, the namespace checks, and
+		// (when requested) the inheritance-signature checks. Actions of local events only; inherited ones
+		// are validated by the collection that authors them. Does not clear OutValidationContext.
 		UE_API void ValidateDefinition(const FSubsonicEventCollectionDefinition& Definition, const FPassContext& Context, TArray<FSubsonicDataValidationContext>& OutValidationContext);
 	} // namespace Validation
 #endif // WITH_EDITOR
