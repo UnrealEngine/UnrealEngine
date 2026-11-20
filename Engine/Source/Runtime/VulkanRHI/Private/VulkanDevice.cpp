@@ -268,7 +268,7 @@ void FVulkanPhysicalDeviceFeatures::RemoveUnusedFeatures(FVulkanPhysicalDevicePr
 	{
 		Core10.features.robustBufferAccess = VK_FALSE;
 	}
-	else if (Core10.features.robustBufferAccess && !PhysicalDeviceProperties.GetCore12().robustBufferAccessUpdateAfterBind)
+	else if (APIVersion >= VK_API_VERSION_1_2 && Core10.features.robustBufferAccess && !PhysicalDeviceProperties.GetCore12().robustBufferAccessUpdateAfterBind)
 	{
 		Core12.descriptorBindingUniformBufferUpdateAfterBind = VK_FALSE;
 		Core12.descriptorBindingStorageBufferUpdateAfterBind = VK_FALSE;
