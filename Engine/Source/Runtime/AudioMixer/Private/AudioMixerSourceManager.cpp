@@ -4617,9 +4617,10 @@ namespace Audio
 	int32 FMixerSourceManager::AllocateGeneratorSource(ISoundGeneratorRef InGenerator)
 	{
 		auto IsFree = [this](const FGeneratorSourceState& State)
-			{
-				return !State.bAllocated && !State.bSourceBusy;
-			};
+		{
+			return !State.bAllocated && !State.bSourceBusy && !State.bReleasePending;
+		};
+			
 		const int32 GeneratorSourceIndex = GeneratorSourceState.IndexOfByPredicate(IsFree);
 		if (GeneratorSourceIndex != INDEX_NONE)
 		{
@@ -4674,7 +4675,10 @@ namespace Audio
 	{
 		const int32 GeneratorSourceIndex = SourceId - NumLegacySources;
 		check(SourceId >= NumLegacySources && SourceId < NumTotalSources && GeneratorSourceState[GeneratorSourceIndex].bAllocated);
+
 		GeneratorSourceState[GeneratorSourceIndex].bAllocated = false;
+		GeneratorSourceState[GeneratorSourceIndex].bReleasePending = true;
+
 		AudioMixerThreadMPSCCommand([this, SourceId, GeneratorSourceIndex]
 			{
 				FMixerSubmixPtr SubmixPtr = MixerDevice->GetMasterSubmix().Pin();
@@ -4689,7 +4693,9 @@ namespace Audio
 					Generator.Reset();
 				}
 				ReleaseSource(SourceId);
+
 				GeneratorSourceState[GeneratorSourceIndex].bSourceBusy = false;
+				GeneratorSourceState[GeneratorSourceIndex].bReleasePending = false;
 			}
 		);
 	}
