@@ -24,12 +24,18 @@
 namespace UE::UAF::StateTree
 {
 	
-FUAFStateTreeNode::FUAFStateTreeNode(FUAFAnimGraphUpdateContext& Context, const UAnimNextStateTree* InAsset)
+FUAFStateTreeNode::FUAFStateTreeNode(FUAFAnimGraphUpdateContext& Context, const UAnimNextStateTree* InAsset, const FUAFAssetParameterBindings* InParameterBindings)
 	: FUAFBlendStackNode(Context)
 	, Asset(InAsset)
 	, AssetInstance(InAsset, Context.GetVariablesOwner())
 {
 	InitializeAs<FUAFStateTreeNode>(Context);
+
+	// Parameters resolve against the enclosing variables owner, and are in place before the state tree starts.
+	if (InParameterBindings != nullptr)
+	{
+		ParameterBindingsInstance.Initialize(*InParameterBindings, AssetInstance, Context.GetVariablesOwner());
+	}
 
 	// A state can reference this state tree, and building it inside itself would recurse without end. Without a state
 	// tree to run, this node outputs a null pose.
@@ -96,6 +102,10 @@ FUAFStateTreeNode::FUAFStateTreeNode(FUAFAnimGraphUpdateContext& Context, const 
 void FUAFStateTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
 	SCOPED_NAMED_EVENT(Controller_Update_StateTree, FColor::Blue);
+
+	// Bound parameters track their sources every update, and constants were applied once on creation.
+	// Sources resolve against the enclosing variables owner, so this runs before this node pushes its own asset instance.
+	ParameterBindingsInstance.Update(AssetInstance, Context.GetVariablesOwner());
 
 	Context.PushVariablesOwner(&AssetInstance);
 
@@ -203,7 +213,7 @@ FUAFAnimNodePtr  FUAFStateTreeNodeDesc::CreateInstance(FUAFAnimGraphUpdateContex
 {
 	if (StateTree && StateTree->StateTree)
 	{
-		return MakeAnimNode<FUAFStateTreeNode>(Context, StateTree);
+		return MakeAnimNode<FUAFStateTreeNode>(Context, StateTree, &Parameters);
 	}
 
 	// The node has no state tree, and thus it can play nothing.
@@ -221,7 +231,19 @@ void* FUAFStateTreeNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAn
 		return static_cast<IUAFAnimNodeDescHasAsset*>(this);
 	}
 
+	if (Id == IAnimNodeDescHasParameterBindings::InterfaceId)
+	{
+		return static_cast<IAnimNodeDescHasParameterBindings*>(this);
+	}
+
 	return nullptr;
 }
-	
+
+#if WITH_EDITOR
+bool FUAFStateTreeNodeDesc::RefreshParameterBindings(TArray<FName>* OutDroppedBindings)
+{
+	return Parameters.Refresh(StateTree, OutDroppedBindings);
+}
+#endif
+
 }

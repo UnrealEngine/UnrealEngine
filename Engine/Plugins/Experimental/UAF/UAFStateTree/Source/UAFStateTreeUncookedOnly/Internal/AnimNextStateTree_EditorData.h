@@ -22,6 +22,7 @@ protected:
 	
 	// UUAFRigVMAssetEditorData interface
 	virtual TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> GetEntryClasses() const override;
+	virtual TConstArrayView<EUAFVariableScope> GetAllowedVariableScopes() const override;
 	virtual void OnPreCompileAsset(FRigVMCompileSettings& InSettings) override;
 	virtual void ForEachBindingProperty(const UStruct* InMatchType, UE::UAF::UncookedOnly::FBindableVisitor InVisitor) const override;
 	virtual bool MutateBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableValueBase*)> InMutate, bool bSetupUndoRedo) override;

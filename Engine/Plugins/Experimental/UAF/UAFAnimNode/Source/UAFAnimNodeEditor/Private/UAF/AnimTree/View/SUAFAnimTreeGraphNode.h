@@ -6,8 +6,10 @@
 #include "UAF/AnimNodeCore/SUAFAnimNodeDescSelector.h"
 
 class IAssetReferenceFilter;
+class IDetailTreeNode;
 class IPropertyRowGenerator;
 class SBox;
+class SGridPanel;
 class UUAFAnimTreeEdGraphNode;
 
 namespace UE::UAF::AnimNodeEditor
@@ -60,6 +62,15 @@ namespace UE::UAF::AnimNodeEditor
 		/** Rebuilds the property rows from the generator's current tree. Cheap enough to run on any change. */
 		void RefreshInlineProperties();
 
+		// Adds a property row to the grid, then its children when it is expanded.
+		// Rows with children (structs, property bags) get an expander, as they do in a details panel, since their own value widget shows nothing of what is inside.
+		void AddPropertyRow(const TSharedRef<IDetailTreeNode>& InRow, const FString& InParentKey, int32 InDepth, SGridPanel& InGrid, int32& InOutGridRow);
+
+		// Whether a row with children shows them.
+		// A row the user hasn't toggled shows them when bInExpandedByDefault is true.
+		bool IsRowExpanded(const FString& InRowKey, bool bInExpandedByDefault) const;
+		void ToggleRowExpanded(const FString& InRowKey, bool bInExpandedByDefault);
+
 		/** Hidden on descriptors whose every property is already on the node face, since there is nothing to reveal. */
 		EVisibility GetExpansionToggleVisibility() const;
 
@@ -78,5 +89,9 @@ namespace UE::UAF::AnimNodeEditor
 
 		/** Whether the descriptor has a property that only expanding reveals, which is what the toggle is for. */
 		bool bHasExpandableProperties = false;
+
+		// Rows the user expanded or collapsed away from their default, keyed by their path in the row tree.
+		// The overrides are not saved.
+		TMap<FString, bool> RowExpansionOverrides;
 	};
 }

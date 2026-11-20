@@ -32,6 +32,23 @@ TEST_CASE("VariableScope::HelperTruthTable", "[UAF][unit][MustPass]")
 		REQUIRE_FALSE(IsExternallyAccessible(EUAFVariableScope::Local));
 		REQUIRE_FALSE(IsCrossAssetVisible(EUAFVariableScope::Local));
 	}
+
+	SECTION("Parameter: behaves as Internal")
+	{
+		REQUIRE_FALSE(IsExternallyAccessible(EUAFVariableScope::Parameter));
+		REQUIRE_FALSE(IsExternallyWritable(EUAFVariableScope::Parameter));
+		REQUIRE(IsCrossAssetVisible(EUAFVariableScope::Parameter));
+		REQUIRE(IsAnimationWritable(EUAFVariableScope::Parameter));
+	}
+
+	SECTION("IsParameter: Parameter only")
+	{
+		REQUIRE(IsParameter(EUAFVariableScope::Parameter));
+		REQUIRE_FALSE(IsParameter(EUAFVariableScope::Input));
+		REQUIRE_FALSE(IsParameter(EUAFVariableScope::Internal));
+		REQUIRE_FALSE(IsParameter(EUAFVariableScope::Local));
+		REQUIRE_FALSE(IsParameter(EUAFVariableScope::Output));
+	}
 }
 
 TEST_CASE("VariableScope::UnknownNameDefaultsToInternal", "[UAF][unit][MustPass]")

@@ -80,11 +80,13 @@ struct FBindableValueBase
 
 	static UAF_API FAnimNextParamType GetBindableValueType(const TInstancedStruct<FBindableValueBase>& InBindable);
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 	// The bindable that holds a value of InType, or null when no bindable can, such as for strings, sets and maps.
 	// This is the inverse of GetBindableValueType.
 	static UAF_API UScriptStruct* GetBindableStructForType(const FAnimNextParamType& InType);
+#endif
 
+#if WITH_EDITOR
 	// A bindable that holds InType, with no binding.
 	// Its constant is InPinDefaultValue, the text of a RigVM pin default, or InType's default when that text is empty or does not import.
 	// Empty when GetBindableStructForType has no bindable for InType.

@@ -1109,6 +1109,57 @@ void FUAFInstanceVariableData::AccessVariablePropertyByIndex(int32 InIndex, TFun
 	}
 }
 
+void FUAFInstanceVariableData::AccessVariablePropertiesByIndex(TConstArrayView<int32> InIndices, TFunctionRef<void(int32, const FProperty*, TArrayView<uint8>)> InFunction)
+{
+	if (InIndices.IsEmpty())
+	{
+		return;
+	}
+
+	int32 MaxIndex = INDEX_NONE;
+	for (const int32 Index : InIndices)
+	{
+		MaxIndex = FMath::Max(MaxIndex, Index);
+	}
+
+	// Callers often touch only the instance's own variables, which live in the first container, so pin no further than the highest index needs.
+	TArray<TSharedPtr<FUAFInstanceVariableContainer>, TInlineAllocator<4>> PinnedContainers;
+	int32 NumPinnedVariables = 0;
+	for (const TWeakPtr<FUAFInstanceVariableContainer>& SharedVariableSet : AllSharedVariableContainers)
+	{
+		if (NumPinnedVariables > MaxIndex)
+		{
+			break;
+		}
+
+		TSharedPtr<FUAFInstanceVariableContainer> PinnedContainer = SharedVariableSet.Pin();
+		NumPinnedVariables += PinnedContainer->NumVariables;
+		PinnedContainers.Add(MoveTemp(PinnedContainer));
+	}
+
+	for (int32 Position = 0; Position < InIndices.Num(); ++Position)
+	{
+		int32 LocalIndex = InIndices[Position];
+		if (LocalIndex < 0)
+		{
+			continue;
+		}
+
+		for (const TSharedPtr<FUAFInstanceVariableContainer>& Container : PinnedContainers)
+		{
+			if (LocalIndex < Container->NumVariables)
+			{
+				const FProperty* Property = nullptr;
+				TArrayView<uint8> Data;
+				Container->AccessVariableUnchecked(LocalIndex, Property, Data);
+				InFunction(Position, Property, Data);
+				break;
+			}
+			LocalIndex -= Container->NumVariables;
+		}
+	}
+}
+
 EPropertyBagResult FUAFInstanceVariableData::AccessVariableProperty(const FAnimNextVariableReference& InVariable,
 	TFunctionRef<void(const FProperty*, TArrayView<uint8>)> InFunction)
 {

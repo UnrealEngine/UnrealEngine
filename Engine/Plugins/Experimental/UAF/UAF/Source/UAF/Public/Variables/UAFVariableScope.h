@@ -10,7 +10,7 @@
 // Exports with no external-input concept (graphs, functions) use Internal/Local only.
 // Entry comments double as the editor tooltips (UHT harvests them as ToolTip metadata), so they
 // stay user-facing. Storage lifetime: Input variables live in the root input variable context;
-// Internal/Local variables live on the asset instance chain.
+// Internal/Parameter/Local variables live on the asset instance chain.
 UENUM(BlueprintType)
 enum class EUAFVariableScope : uint8
 {
@@ -25,6 +25,9 @@ enum class EUAFVariableScope : uint8
 
 	// Animation writes; gameplay reads the last completed evaluation. Resets with the running System.
 	Output UMETA(DisplayName = "Output"),
+
+	// Like Internal, but also exposed as a bindable input on the nodes that instance this asset, so each node can give its instance its own value.
+	Parameter UMETA(DisplayName = "Parameter"),
 };
 
 namespace UE::UAF
@@ -51,7 +54,16 @@ inline bool IsExternallyWritable(EUAFVariableScope InScope)
 
 inline bool IsAnimationWritable(EUAFVariableScope InScope)
 {
-	return InScope == EUAFVariableScope::Output || InScope == EUAFVariableScope::Internal || InScope == EUAFVariableScope::Local;
+	return InScope == EUAFVariableScope::Output || InScope == EUAFVariableScope::Internal || InScope == EUAFVariableScope::Local || InScope == EUAFVariableScope::Parameter;
+}
+
+/**
+ * True if the scope is exposed as a bindable input on the nodes that instance the defining asset.
+ * In every other respect a Parameter behaves as Internal.
+ */
+inline bool IsParameter(EUAFVariableScope InScope)
+{
+	return InScope == EUAFVariableScope::Parameter;
 }
 
 } // namespace UE::UAF
