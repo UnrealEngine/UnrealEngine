@@ -124,6 +124,7 @@ protected:
 	TMap<FName, float> NamedParams;
 
 	friend UEnvQueryManager;
+	friend UEnvQueryInstanceBlueprintWrapper;
 };
 
 /** cache of instances with sorted tests */
@@ -286,6 +287,9 @@ class UEnvQueryManager : public UAISubsystem, public FSelfRegisteringExec
 
 	/** Configure config variables during runtime */
 	AIMODULE_API void Configure(const FEnvQueryManagerConfig& NewConfig);
+
+	/** Returns the current values of the config variables. The ai.eqs.* console variables mirror them. */
+	AIMODULE_API FEnvQueryManagerConfig GetConfig() const;
 
 protected:
 	//~ Begin FExec Interface

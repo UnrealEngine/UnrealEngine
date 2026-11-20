@@ -2,9 +2,27 @@
 
 #pragma once
 
+#include "EnvironmentQuery/EnvQueryInstanceBlueprintWrapper.h"
 #include "SmartObjectSubsystem.h"
 #include "WorldConditionSchema.h"
 #include "SmartObjectTestTypes.generated.h"
+
+/**
+ * Query instance whose result a test sets directly, to read EQS results without running a query.
+ */
+UCLASS(HideDropdown, NotBlueprintType)
+class USmartObjectTestQueryInstance : public UEnvQueryInstanceBlueprintWrapper
+{
+	GENERATED_BODY()
+
+public:
+	void SetResultForTesting(TSharedPtr<FEnvQueryResult> InResult, EEnvQueryRunMode::Type InRunMode)
+	{
+		QueryResult = MoveTemp(InResult);
+		RunMode = InRunMode;
+		QueryID = 1;
+	}
+};
 
 /**
  * Concrete definition class for testing purposes

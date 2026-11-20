@@ -39,6 +39,11 @@ class UEnvQueryGenerator_Composite : public UEnvQueryGenerator
 
 	AIMODULE_API void VerifyItemTypes();
 
+#if WITH_EDITOR
+	AIMODULE_API virtual void PostLoad() override;
+	AIMODULE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif // WITH_EDITOR
+
 protected:
 	AIMODULE_API virtual void GenerateItems(FEnvQueryInstance& QueryInstance) const override;
 	AIMODULE_API virtual FText GetDescriptionTitle() const override;

@@ -3,6 +3,7 @@
 #include "MassEQSBlueprintLibrary.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "MassCommonFragments.h"
 #include "MassSignalSubsystem.h"
 #include "MassEntitySubsystem.h"
@@ -91,9 +92,21 @@ bool UMassEQSBlueprintLibrary::ContainsEntity(const TArray<FMassEnvQueryEntityIn
 
 TArray<FMassEnvQueryEntityInfoBlueprintWrapper> UMassEQSBlueprintLibrary::GetEnvironmentQueryResultAsEntityInfo(const UEnvQueryInstanceBlueprintWrapper* QueryInstance)
 {
-	check(QueryInstance);
-
 	TArray<FMassEnvQueryEntityInfoBlueprintWrapper> ResultInfo = {};
+
+	if (QueryInstance == nullptr)
+	{
+		const FString Message = TEXT("GetEnvironmentQueryResultAsEntityInfo needs a query instance (the wrapper returned by RunEQSQuery), not None");
+		if (FFrame::GetThreadLocalTopStackFrame())
+		{
+			UKismetSystemLibrary::RaiseScriptError(Message);
+		}
+		else
+		{
+			FFrame::KismetExecutionMessage(*Message, ELogVerbosity::Error);
+		}
+		return ResultInfo;
+	}
 
 	if (const FEnvQueryResult* QueryResult = QueryInstance->GetQueryResult())
 	{

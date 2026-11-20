@@ -32,8 +32,19 @@ public:
 	inline bool operator==(const FMassEnvQueryEntityInfoBlueprintWrapper& Other) const { return GetEntityInfo() == Other.GetEntityInfo(); }
 
 private:
+	UPROPERTY()
 	FMassEnvQueryEntityInfo EntityInfo;
 
+};
+
+/** Python compares two copies by value only when the struct itself declares value equality; without it they compare by identity. */
+template<>
+struct TStructOpsTypeTraits<FMassEnvQueryEntityInfoBlueprintWrapper> : public TStructOpsTypeTraitsBase2<FMassEnvQueryEntityInfoBlueprintWrapper>
+{
+	enum
+	{
+		WithIdenticalViaEquality = true,
+	};
 };
 
 /** Function library for interfacing with EntityInfo inside blueprints. */

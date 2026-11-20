@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "EnvQueryItemType_SmartObject.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "SmartObjectRuntime.h"
 #include "SmartObjectBlueprintFunctionLibrary.generated.h"
@@ -13,6 +14,7 @@ struct FGameplayTagContainer;
 class UBlackboardComponent;
 class AAIController;
 class UBTNode;
+class UEnvQueryInstanceBlueprintWrapper;
 struct FTargetingRequestHandle;
 
 UCLASS(MinimalAPI, meta = (ScriptName = "SmartObjectLibrary"))
@@ -318,6 +320,14 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "AI|BehaviorTree", meta = (HidePin = "NodeOwner", DefaultToSelf = "NodeOwner", DisplayName = "Get Blackboard Value As Smart Object Claim Handle"))
 	static UE_API FSmartObjectClaimHandle GetBlackboardValueAsSOClaimHandle(UBTNode* NodeOwner, const FBlackboardKeySelector& Key);
+
+	/**
+	 * Returns the slots a finished query with the Smart Objects generator found: each slot's location, smart object handle and
+	 * slot handle, in result order (one item for a single-result run mode). A query that finished without success returns none.
+	 * @param QueryInstance The query instance returned by RunEQSQuery.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "SmartObject|EQS")
+	static UE_API TArray<FSmartObjectSlotEQSItem> GetEnvironmentQueryResultAsSmartObjectSlots(const UEnvQueryInstanceBlueprintWrapper* QueryInstance);
 };
 
 #undef UE_API
