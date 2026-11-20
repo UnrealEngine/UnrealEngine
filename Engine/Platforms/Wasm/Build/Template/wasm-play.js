@@ -328,13 +328,19 @@ function stopLead(kind, message) {
 // ue-crash-format: "json" (the default: one JSON POST of WasmCrashInfo.json's fields and the crash context) or "crc"
 // (CrashReportClient's Data Router upload, a zlib-compressed CR1 container of CrashContext.runtime-xml and WasmCrashInfo.json,
 // which the engine's crash pipeline accepts). One crash report per page load. ue-crash-ensures "1" (bCrashReportEnsures, with
-// consent "always" only): each of the engine's first four distinct ensures is a non-fatal report too. ue-crash-log is not read:
-// a report never carries the game's log, the engine lines or the context's game data.
+// consent "always" only): each of the engine's first four distinct ensures is a non-fatal report too. ue-crash-log is not read.
+// ue-crash-detail (setting CrashReportDetail) says what a report holds, with CrashReportClient's meaning of each:
+// - "minimal" (the setting's default and the template's, also a page without the meta): the allowlisted report below, no ID of
+//   the player or the browser, no command line, log, game data or free text;
+// - "standard": what CrashReportClient sends from a desktop game (standardContext): the context with its IDs (EpicAccountId only
+//   when the player ticked "Allow us to contact you" in the send dialog) and the game's log ([CrashReportClient] bSendLogFile,
+//   ue-crash-send-log; crashLogFile).
+// Either way the send dialog alone adds the player's comment (UserDescription) and bAllowToBeContacted (withPlayer).
 // The crash context: the engine writes it before it aborts (a check() or fatal error, an out-of-memory; on any thread) into a
 // block of its memory the page reads after the module stopped (Module.ueCrash, WasmPlatformCrashContext.cpp). A crash that never
 // reaches C++ (a wasm trap, an Emscripten abort, a script error) gets the engine's session template (the same XML with the
 // message and the call stack left open) filled from the JavaScript stack, or a minimal context when the engine never ran.
-// What leaves is rebuilt from a list of fields (reportContext, crashJson): the report's ids and type, the build, the error's
+// What leaves under "minimal" is rebuilt from a list of fields (reportContext, crashJson): the report's ids and type, the build, the error's
 // location, the call stacks, the memory figures, the web graphics tier and the browser's name; every other field of the
 // context (the ids the engine keeps for this browser and the account, the user name, the command line, folders, the activity
 // hint, engine and game data, the CPU and the GPU's name) and every free text (an error's message, a script's text) is left out
@@ -743,11 +749,171 @@ function cleanContext(xml) {
   }
   return reportContext(xml);
 }
+// ue-crash-detail: "standard" only when the page says so; a page without the meta (a project's template from before the setting)
+// sends the minimal report it always sent
+const crashDetail = () => (pageMeta('ue-crash-detail', 'minimal').trim().toLowerCase() === 'standard' ? 'standard' : 'minimal');
+// The project's [CrashReportClient] bSendLogFile as UAT wrote it (CrashReportCoreConfig.cpp; CrashReportClient's own default,
+// Programs/CrashReportClient/Config/DefaultEngine.ini, is true)
+const crashSendsLog = () => pageMeta('ue-crash-send-log', '1') !== '0';
+// The crash context as CrashReportClient sends it (ue-crash-detail standard): every section and field the engine wrote, with
+// the changes CrashReportClient makes before its upload (FPrimaryCrashProperties::UpdateIDs, FGenericErrorReport::SetUserComment):
+// UserName only for an internal build; EpicAccountId only when the player ticked "Allow us to contact you" in the send dialog
+// (contact; never without the dialog: consent "always", an ensure); the command line replaced with "CommandLineRemoved"
+// outside internal builds. UserDescription and bAllowToBeContacted are left out: the send dialog's withPlayer adds them, so a
+// report carries each once. The structural rule of the minimal report stays: a
+// section that holds anything but plain elements (a game key with '<' or '>', which the engine writes unescaped) is sent
+// empty. The error message (free text the page itself fills for a trap or a script error) passes the page's line mask
+// (redactLine), as the log does; the call stack keeps its frames, each URL as its file name (reportStack)
+function standardContext(xml, contact) {
+  const internal = /^(true|1)$/i.test(xmlField(xml, 'IsInternalBuild'));
+  // (masked as one text, so a key and its value on two lines are masked too)
+  const masked = (v) => (v.trim() ? redactLine(v) : v);
+  const set = { UserName: internal ? null : '', EpicAccountId: contact ? null : '', CommandLine: internal ? null : 'CommandLineRemoved' };
+  const out = ['<?xml version="1.0" encoding="UTF-8"?>', '<FGenericCrashContext>'];
+  const root = (/<FGenericCrashContext>([^]*)<\/FGenericCrashContext>/.exec(xml) || ['', ''])[1];
+  for (const sec of root.matchAll(/<([A-Za-z]\w*)>([^]*?)<\/\1>/g)) {
+    const [, section] = sec;
+    let body = sec[2];
+    // (the one nested block the engine writes in RuntimeProperties, FGenericCrashContext::AddGPUBreadcrumbs: its GPU marker
+    // names are left out with it, so the rest of the section is still sent)
+    if (section === 'RuntimeProperties' && /<GPUBreadcrumbs>/.test(body)) {
+      body = body.replace(/<GPUBreadcrumbs>[^]*?<\/GPUBreadcrumbs>/g, '');
+      console.log('PAGE CRASH_REPORT GPUBreadcrumbs left out');
+    }
+    out.push('<' + section + '>');
+    if (body.replace(/<([\w.-]+)>([^<]*)<\/\1>/g, '').trim()) {
+      console.log('PAGE CRASH_REPORT ' + section + ' left out: it holds more than plain elements');
+      out.push('</' + section + '>');
+      continue;
+    }
+    const seen = new Set();
+    for (const m of body.matchAll(/<([\w.-]+)>([^<]*)<\/\1>/g)) {
+      let value = xmlUnescape(m[2]);
+      if (section === 'RuntimeProperties') {
+        if (Object.hasOwn(set, m[1]) && set[m[1]] !== null) value = set[m[1]];
+        if (m[1] === 'ErrorMessage') value = masked(value);
+        // (a call stack's frames with each URL as its file name, as a minimal report has them: the line mask would mask the
+        // page's address in every frame, and the module's file name with it)
+        if (m[1] === 'CallStack') value = reportStack(value);
+        if (m[1] === 'UserDescription' || m[1] === 'bAllowToBeContacted') continue;
+        seen.add(m[1]);
+      }
+      out.push('<' + m[1] + '>' + xmlEscape(value) + '</' + m[1] + '>');
+    }
+    if (section === 'RuntimeProperties') {
+      // (a context the page built, or one from before the engine wrote them, gets the fields CrashReportClient sets)
+      for (const [k, v] of Object.entries(set)) if (!seen.has(k) && v !== null && k !== 'CommandLine') out.push('<' + k + '>' + v + '</' + k + '>');
+    }
+    out.push('</' + section + '>');
+  }
+  out.push('</FGenericCrashContext>', '');
+  return out.join('\n');
+}
+// A context as it leaves, by ue-crash-detail: the minimal list of fields (cleanContext) or CrashReportClient's (standardContext).
+// The module rename of cleanContext applies to both. contact: the player ticked "Allow us to contact you" (standard only: the
+// account ID is sent)
+function leavingContext(xml, contact) {
+  if (crashDetail() !== 'standard') return cleanContext(xml);
+  const bin = crashBinaries();
+  const named = xmlField(xml, 'Wasm.Module');
+  if (bin.module && named && named !== bin.module) {
+    xml = xml.replace(/<PCallStack>[^]*?<\/PCallStack>/, (s) => s.split('\n').map((l) => (l.startsWith(named + ' ') ? bin.module + l.slice(named.length) : l)).join('\n'));
+    xml = xmlSet(xml, 'Wasm.Module', xmlEscape(bin.module));
+  }
+  return standardContext(xml, !!contact);
+}
+// The game's log of this page load (OPFS logs/<Project>.log; the engine names its file in globalThis.ueLogFile), as "Download
+// the log" and a standard report take it: { name, text, why, error, cut }. Without the engine's start-up line of the ID it keeps
+// for this browser and any line that names the login or Epic account ID (a standard report's context carries the IDs it sends).
+// tailBytes: read at most the file's last that many bytes, from its first whole line (cut: the bytes left out before it);
+// forUpload: a file last written in the stop's own millisecond is not taken either (it may be another tab's write)
+async function readGameLog({ tailBytes = 0, forUpload = false } = {}) {
+  // UE's log lives in OPFS (Saved/Logs/<Project>.log, lowercased by the icase backend), unless Saved is in memory. The engine
+  // names its file in globalThis.ueLogFile (WasmPlatformOutputDevices.cpp, when it picks the file at start-up): <Project>_2.log
+  // when another tab of this site holds <Project>.log
+  const named = typeof window.ueLogFile === 'string' && window.ueLogFile ? window.ueLogFile : '';
+  const name = (named || (pageMeta('ue-project') || 'game') + '.log').toLowerCase();
+  // Saved in memory this load: the browser refused OPFS (wasm-loader.js set ueSavedInMemory), or the engine's rule keeps it there
+  // (?saved=memory, iOS: wasm-compat.js threading().savedOnOpfs, the rule WasmStartup.cpp applies)
+  const refusedOpfs = window.ueSavedInMemory === true;
+  const savedInMemory = refusedOpfs || !!(window.ueCompat && typeof window.ueCompat.threading === 'function' && window.ueCompat.threading().savedOnOpfs === false);
+  try {
+    // Only this page load's log (UE-415553). OPFS is shared by every page of this site, so a file there is this load's only when
+    // this load's engine wrote it: the engine started, named its log (a stop before it picked its log, a module that did not
+    // compile or a memory the browser refused, leaves the file of an earlier session, or of another tab running the game now),
+    // and keeps Saved on OPFS (with Saved in memory the OPFS file of that name is an earlier session's, or another tab's that
+    // writes it now). The engine holds the file it named with the one sync access handle OPFS gives a file
+    // (WasmPlatformOutputDevices.cpp: another tab's engine takes <Project>_2.log), so no other page writes it while it runs. Its
+    // Workers end when the game stops (stopGame), which lets go of the file: a tab opened after that may take the name and write
+    // it, so a file last written after the stop is that tab's
+    if (!engineRan) throw Object.assign(new Error('the game did not start in this page load'), { name: 'NotStarted' });
+    if (!named) throw Object.assign(new Error('the game stopped before it opened its log'), { name: 'NotNamed' });
+    if (savedInMemory) throw Object.assign(new Error('the game keeps Saved in memory in this page load'), { name: 'SavedInMemory' });
+    const root = await navigator.storage.getDirectory();
+    const logs = await (await root.getDirectoryHandle('logs')).getFileHandle(name);
+    const file = await logs.getFile();
+    // (no margin: a write after the stop may be another tab's, so it fails closed, as does a file with no time; an engine still
+    // running holds the file, so no other page has written it)
+    if (!(typeof file.lastModified === 'number' && (forUpload && stoppedAt ? file.lastModified < stoppedAt : file.lastModified <= (stoppedAt || Date.now())))) {
+      throw Object.assign(new Error('the log file was written after the game stopped (it may be another tab\'s)'), { name: 'NotThisSession' });
+    }
+    // without the engine's start-up line of the ID it keeps for this browser (App.cpp: "MachineId=<LoginId>", the field a crash
+    // report leaves out), and any line that names the login or Epic account ID
+    // (only the tail when asked: a long session's log is not read whole for a report that keeps its end)
+    const tail = tailBytes > 0 && typeof file.size === 'number' && file.size > tailBytes && typeof file.slice === 'function';
+    let raw = await (tail ? file.slice(file.size - tailBytes) : file).text();
+    let cut = 0;
+    if (tail) {
+      const nl = raw.indexOf('\n');
+      cut = file.size - tailBytes + (nl >= 0 ? new TextEncoder().encode(raw.slice(0, nl + 1)).length : tailBytes);
+      raw = nl >= 0 ? raw.slice(nl + 1) : '';
+    }
+    const text = raw.split('\n').filter((l) => !/\b(?:MachineId|LoginId|EpicAccountId)\s*[=:]/i.test(l)).join('\n');
+    return { name, text, why: text ? '' : 'The game\'s log (' + name + ') is empty.', error: '', cut };
+  } catch (e) {
+    const kind = e && e.name;
+    const why = kind === 'NotStarted' ? 'The game did not start, so it wrote no log of its own.'
+      : kind === 'NotNamed' ? 'The game stopped before it opened its log, so this file has no log of the game.'
+      : kind === 'SavedInMemory' ? (refusedOpfs
+        ? 'The game\'s log is kept in memory in this browser (it does not let the game store files here, e.g. in private browsing), so the page cannot read it.'
+        : 'The game\'s log is kept in memory in this browser (Saved is in memory: iOS, or ?saved=memory), so the page cannot read it.')
+      : kind === 'NotFoundError' ? 'The game\'s log (' + name + ') is not in this site\'s storage.'
+      : kind === 'NotThisSession' ? 'The game\'s log file in this site\'s storage was written after the game stopped, so it may be another tab\'s and this file has no log of the game.'
+      : 'The game\'s log could not be read (' + e + ').';
+    return { name, text: '', why, error: String(e && e.message ? e.message : e), cut: 0 };
+  }
+}
+// The log a standard report carries (CrashReportClient uploads the game's log with bSendLogFile): this page load's game log,
+// each line through the page's line mask (redactLine: no command line, query, key=value secret or token-like run), at most its
+// last 4 MiB (UTF-8 bytes, as uploaded). { file: <Project>.log, text } or { file: '', why } when there is none (the game did not
+// start, Saved in memory)
+const CRASH_LOG_MAX = 4 * 1024 * 1024;
+async function crashLogFile() {
+  if (crashDetail() !== 'standard' || !crashSendsLog()) return { file: '', text: '', why: 'not sent (' + (crashDetail() !== 'standard' ? 'ue-crash-detail minimal' : 'ue-crash-send-log 0') + ')' };
+  const log = await readGameLog({ tailBytes: CRASH_LOG_MAX, forUpload: true });
+  if (!log.text) return { file: '', text: '', why: log.why };
+  learnMounts(log.text);
+  let text = log.text.split('\n').map(redactLine).join('\n');
+  let cut = log.cut;
+  // (the mask can lengthen a line: the cap is applied again to the masked bytes, at a character's start, with room kept for
+  // the line that says how much was left out)
+  const room = CRASH_LOG_MAX - 64;
+  const bytes = new TextEncoder().encode(text);
+  if (bytes.length > room) {
+    let start = bytes.length - room;
+    while (start < bytes.length && (bytes[start] & 0xc0) === 0x80) start++;
+    text = new TextDecoder().decode(bytes.subarray(start));
+    cut += start;
+  }
+  if (cut) text = '[the log\'s first ' + cut + ' bytes left out]\n' + text;
+  return { file: (pageMeta('ue-project') || 'game').replace(/[^\w.+-]/g, '_').slice(0, 100) + '.log', text, why: '' };
+}
 // The crash type of a context the page completes, by the page's kind (the engine's own context has its type: OutOfMemory
 // after FPlatformMemory::OnOutOfMemory, GPUCrash after the RHI's lost device, WasmPlatformCrashContext.cpp)
 const pageCrashTypes = { 'out-of-memory': 'OutOfMemory', 'device-lost': 'GPUCrash' };
-// The crash context to send: the engine's (masked), else its session template or a minimal context completed from what the
-// page saw. kind: the page's kind (abort, out-of-memory, device-lost, page)
+// The crash context of a stop: the engine's, else its session template or a minimal context completed from what the page saw,
+// with the page's fields; leavingContext then reduces it as ue-crash-detail says. kind: the page's kind (abort, out-of-memory,
+// device-lost, page)
 async function crashContext(block, kind, message) {
   const bin = crashBinaries();
   let xml = block && block.context ? block.context : '';
@@ -776,7 +942,7 @@ async function crashContext(block, kind, message) {
     xml = xmlSet(xml, 'SecondsSinceStart', String(Math.max(0, Math.round(((crashSeen.first || performance.now()) - started) / 1000))));
   }
   // what the page knows: its kind, the thread of a trap's JavaScript stack
-  return cleanContext(pageFields(xml, [['Wasm.ContextSource', source], ['Wasm.PageKind', kind], ...(source === 'engine' ? [] : [['Wasm.JsThread', crashSeen.thread || 'unknown']])]));
+  return pageFields(xml, [['Wasm.ContextSource', source], ['Wasm.PageKind', kind], ...(source === 'engine' ? [] : [['Wasm.JsThread', crashSeen.thread || 'unknown']])]);
 }
 // The page's own platform fields added to a context (a stop's and an ensure's): the given ones, the browser's name, major version
 // and OS (what the upload's own User-Agent header says), the module and its symbol map; each replaces any the context had
@@ -830,8 +996,9 @@ async function zlib(bytes) {
 // The JSON report (ue-crash-format json, and WasmCrashInfo.json in the container), from the context as it leaves (cleanContext):
 // its kind, the context's type, GUID, reduced error message and call stack, and the staged binaries' file names and sha1s (the
 // build's public file hashes)
-function crashJson(kind, xml) {
+function crashJson(kind, xml, log) {
   const bin = crashBinaries();
+  const detail = crashDetail();
   return { version: 3, project: pageMeta('ue-project'), kind, crash_type: xmlField(xml, 'CrashType'), crash_guid: xmlField(xml, 'CrashGUID'),
     error_message: xmlField(xml, 'ErrorMessage'), callstack: xmlField(xml, 'CallStack'), context_source: xmlField(xml, 'Wasm.ContextSource') || (kind === 'ensure' ? 'engine' : 'page'),
     files: bin.files.map((f) => ({ url: urlFile(f.url), ...(/^[0-9a-f]{1,128}$/i.test(f.sha1 || '') ? { sha1: f.sha1 } : {}) })), symbols: bin.symbols,
@@ -839,7 +1006,10 @@ function crashJson(kind, xml) {
     // the comment and the address only when there are any
     allow_contact: xmlField(xml, 'bAllowToBeContacted') === 'true',
     ...(xmlField(xml, 'UserDescription') ? { user_comment: xmlField(xml, 'UserDescription') } : {}),
-    ...(xmlField(xml, 'Wasm.UserContact') ? { contact: xmlField(xml, 'Wasm.UserContact') } : {}) };
+    ...(xmlField(xml, 'Wasm.UserContact') ? { contact: xmlField(xml, 'Wasm.UserContact') } : {}),
+    // (standard: the log's file name in the upload, or why there is none)
+    // (standard only: a minimal report's fields are as before the setting)
+    ...(detail === 'standard' ? { detail, log: log && log.file ? log.file : '', ...(log && !log.file && log.why ? { log_missing: log.why } : {}) } : {}) };
 }
 // What an upload's log line says, so the receiver can find the report: its CrashGUID, the endpoint (origin and path; never
 // its query) and the response's own request id. A cross-origin response shows the page a header only when it lists it in
@@ -855,26 +1025,32 @@ function crashRequestId(response) {
   return 'none';
 }
 // One report in the chosen format, ready to upload: { format, kind, guid, target, type, body }; kind 'ensure' is the engine's
-// non-fatal report (its own context); xml: the context as it leaves (cleanContext)
-async function crashBuild(url, kind, xml) {
+// non-fatal report (its own context); xml: the context as it leaves (leavingContext); log: crashLogFile's (standard only)
+async function crashBuild(url, kind, xml, log) {
   const format = pageMeta('ue-crash-format', 'json') === 'crc' ? 'crc' : 'json';
-  const report = crashJson(kind, xml);
+  const report = crashJson(kind, xml, log);
+  const withLog = !!(log && log.file && log.text);
   let body, type, target = url;
   if (format === 'json') {
-    body = new TextEncoder().encode(JSON.stringify({ ...report, context: xml }));   // bytes: the keepalive limit counts them
+    body = new TextEncoder().encode(JSON.stringify({ ...report, context: xml, ...(withLog ? { log_text: log.text } : {}) }));   // bytes: the keepalive limit counts them
     type = 'application/json';
   } else {
     const encode = (s) => new TextEncoder().encode(s);
     const folder = xmlField(xml, 'CrashGUID') || 'UECC-Wasm-unknown_0000';
     const files = [{ name: 'CrashContext.runtime-xml', data: encode(xml) }, { name: 'WasmCrashInfo.json', data: encode(JSON.stringify(report, null, 1)) }];
+    // (CrashReportClient uploads the game's log beside the context, under the log's own file name)
+    if (withLog) files.push({ name: log.file, data: encode(log.text) });
     body = await zlib(crashContainer(folder, files));
     type = 'application/octet-stream';
     // FCrashUploadToDataRouter's query: AppID, AppVersion (the engine version), AppEnvironment (Dev for an internal build),
-    // UploadType, UserID (LoginId|EpicAccountId|OperatingSystemId, each empty: a report carries no id of the player or browser)
+    // UploadType, UserID (LoginId|EpicAccountId|OperatingSystemId: minimal, each empty, a report carries no id of the player or
+    // browser; standard, the context's LoginId and EpicAccountId as it sends them, and no operating system ID, which the web has
+    // none of)
     // (Data Router refuses a report without an AppVersion: the minimal context the page builds before the engine registered its
     // crash block has no EngineVersion)
     const params = new URLSearchParams({ AppID: 'CrashReporter', AppVersion: xmlField(xml, 'EngineVersion') || 'Wasm-unknown',
-      AppEnvironment: /^(true|1)$/i.test(xmlField(xml, 'IsInternalBuild')) ? 'Dev' : 'Release', UploadType: 'crashreports', UserID: '||' });
+      AppEnvironment: /^(true|1)$/i.test(xmlField(xml, 'IsInternalBuild')) ? 'Dev' : 'Release', UploadType: 'crashreports',
+      UserID: crashDetail() === 'standard' ? [xmlField(xml, 'LoginId'), xmlField(xml, 'EpicAccountId')].map((v) => v.replace(/[^\w-]/g, '').slice(0, 64)).join('|') + '|' : '||' });
     const u = new URL(url);
     u.hash = '';
     params.forEach((v, k) => u.searchParams.set(k, v));
@@ -892,15 +1068,15 @@ async function crashPost(r) {
   if (!response || response.status < 200 || response.status >= 300) throw new Error('the endpoint answered HTTP ' + (response && response.status));
 }
 let crashSent = false;
-let crashPending = null;   // the stop's report as it is assembled: a promise of { url, kind, xml } (prepared), or of null when none is sent
+let crashPending = null;   // the stop's report as it is assembled: a promise of { url, kind, full, xml, log } (prepared), or of null when none is sent
 // Out-of-memory stops are reported only when the project asks for them (ue-crash-oom 1, setting bCrashReportOutOfMemory): on
 // phones and tablets the browser's memory limit, not a bug, ends most of them
 const reportsOutOfMemory = () => pageMeta('ue-crash-oom', '0') === '1';
 // What the player adds in the send dialog (consent "ask" only; UE-415554), as CrashReportClient's dialog has it: a comment
 // (UserDescription, at most CrashReportClient's UserCommentSizeLimit default of 4000 characters) and "Allow us to contact you"
 // (bAllowToBeContacted), which is off until the player ticks it (the InfoSec review of web crash reports); with it ticked, the
-// email address the player types (Wasm.UserContact: the page has no account ID to send, which is what CrashReportClient's
-// opt-in adds). The comment passes the page's line mask (redactLine), as every line the page writes out does, so a pasted
+// email address the player types (Wasm.UserContact), and under ue-crash-detail standard the context's EpicAccountId, which is
+// what CrashReportClient's opt-in adds (playerContext). The comment passes the page's line mask (redactLine), as every line the page writes out does, so a pasted
 // address's query or a token in it is masked (as one text, so a key and its value on two lines are masked too); the dialog's details show the report as it leaves. A report sent without the
 // dialog (consent "always", an ensure) says bAllowToBeContacted false and carries no comment and no address
 const COMMENT_LIMIT = 4000;
@@ -916,8 +1092,8 @@ function playerInput(comment, allowContact, address) {
     // (ticked without a usable address: the dialog asks for one instead of sending)
     contactMissing: !!allowContact && !valid };
 }
-// A report's context (as cleanContext left it) with the player's fields, in CrashReportClient's places: UserDescription and
-// bAllowToBeContacted in RuntimeProperties; the page's own Wasm.UserContact in PlatformProperties
+// A report's context (as leavingContext left it, without either field) with the player's fields, in CrashReportClient's places:
+// UserDescription and bAllowToBeContacted in RuntimeProperties; the page's own Wasm.UserContact in PlatformProperties
 function withPlayer(xml, player) {
   const p = player || { comment: '', allowContact: false, contact: '' };
   let out = xml.replace('</RuntimeProperties>', () => (p.comment ? '<UserDescription>' + xmlEscape(p.comment) + '</UserDescription>\n' : '')
@@ -925,14 +1101,23 @@ function withPlayer(xml, player) {
   if (p.allowContact && p.contact) out = out.replace('</PlatformProperties>', () => '<Wasm.UserContact>' + xmlEscape(p.contact) + '</Wasm.UserContact>\n</PlatformProperties>');
   return out;
 }
+// The stop's context as it leaves for one player input (crashReport's prepared): a standard report sends the account ID only
+// when the player ticked "Allow us to contact you" (with a usable address), so its context is rebuilt then; otherwise the one
+// assembled at the stop
+function playerContext(prepared, player) {
+  const contact = !!(player && player.allowContact);
+  return withPlayer(contact && crashDetail() === 'standard' ? leavingContext(prepared.full, true) : prepared.xml, player);
+}
 // What the dialog's "Show details" shows: the files the report is made of, as they leave (the json format's body, or the crc
-// container's two files), and where they go (the endpoint's origin and path)
+// container's files, a standard report's log too), and where they go (the endpoint's origin and path)
 function reportPreview(prepared, xml) {
   const format = pageMeta('ue-crash-format', 'json') === 'crc' ? 'crc' : 'json';
-  const report = crashJson(prepared.kind, xml);
+  const log = prepared.log;
+  const withLog = !!(log && log.file && log.text);
+  const report = crashJson(prepared.kind, xml, log);
   const to = 'POST ' + crashEndpoint(prepared.url) + '\n\n';
-  return format === 'json' ? to + JSON.stringify({ ...report, context: xml }, null, 1)
-    : to + 'CrashContext.runtime-xml\n' + xml + '\nWasmCrashInfo.json\n' + JSON.stringify(report, null, 1);
+  return format === 'json' ? to + JSON.stringify({ ...report, context: xml, ...(withLog ? { log_text: log.text } : {}) }, null, 1)
+    : to + 'CrashContext.runtime-xml\n' + xml + '\nWasmCrashInfo.json\n' + JSON.stringify(report, null, 1) + (withLog ? '\n' + log.file + '\n' + log.text : '');
 }
 // The stop's report is settled and assembled at the stop under either consent, from what the page has then (its crash block,
 // the JavaScript stacks), so a later error (a render-fence timeout after a main-thread stop, say) cannot supply its context;
@@ -947,13 +1132,18 @@ function crashReport(kind, message) {
     const block = await crashSettle();
     const args = (window.Module && Array.isArray(Module.arguments) ? Module.arguments : []).map(String);
     if ((block && block.flags & 1) || args.some((a) => /^-nocrashreports$/i.test(a))) { console.log('PAGE CRASH_REPORT not sent: -nocrashreports'); return null; }
-    const xml = await crashContext(block, kind, message);
+    const full = await crashContext(block, kind, message);
+    // (as it leaves without the player's tick: a standard report's context is rebuilt with the account ID for a ticked send)
+    const xml = leavingContext(full, false);
     guid = crashGuid(xml);
     // (the engine's context can say out-of-memory where the page saw only the abort that followed it)
     if (xmlField(xml, 'CrashType') === 'OutOfMemory' && !reportsOutOfMemory()) { console.log('PAGE CRASH_REPORT not sent: out of memory (ue-crash-oom 0)'); return null; }
     console.log('PAGE CRASH_CONTEXT ' + JSON.stringify({ source: xmlField(xml, 'Wasm.ContextSource') === 'engine' ? 'engine' : block && block.session ? 'session' : 'page',
       type: xmlField(xml, 'CrashType'), guid: xmlField(xml, 'CrashGUID'), frames: (xml.match(/^.* 0x0{16} \+ /gm) || []).length }));
-    return { url, kind, xml };
+    // (the log as it was at the stop; the report's context and log are what the note describes, the comment is the player's)
+    const log = await crashLogFile();
+    if (crashDetail() === 'standard') console.log('PAGE CRASH_REPORT detail standard: log ' + (log.file ? log.file + ' ' + log.text.length + ' characters' : 'none (' + log.why + ')'));
+    return { url, kind, full, xml, log };
   })().catch((e) => { console.log('PAGE CRASH_REPORT failed, CrashGUID ' + guid + ': ' + e); return null; });
   const b = $('report');
   // (a report that will not be sent is not offered: the button, its note and the dialog are withdrawn, and the dialog no longer opens)
@@ -974,7 +1164,7 @@ function crashReport(kind, message) {
     const key = JSON.stringify(player || null);
     let report = null;
     try {
-      if (!built.has(key)) built.set(key, crashBuild(prepared.url, prepared.kind, withPlayer(prepared.xml, player)));
+      if (!built.has(key)) built.set(key, crashBuild(prepared.url, prepared.kind, playerContext(prepared, player), prepared.log));
       report = await built.get(key);
       await crashPost(report);
       if (b) { b.hidden = false; b.disabled = true; b.textContent = T('Report sent'); b.onclick = null; }
@@ -990,20 +1180,40 @@ function crashReport(kind, message) {
     }
   };
   if (pageMeta('ue-crash-consent', 'ask') === 'always') { send(null); return; }
-  if (b) { b.hidden = false; b.disabled = false; b.onclick = () => { if (!withdrawn) reportDialog(send); }; reportNote(url); }
+  if (b) {
+    b.hidden = false;
+    b.disabled = false;
+    b.onclick = () => { if (!withdrawn) reportDialog(send); };
+    reportNote(url, null);
+    // (once the report is assembled the line says what it holds: until then it names the log whenever ue-crash-send-log may
+    // send one, so it never says less than the report sends)
+    crashPending.then((r) => { if (r && !withdrawn) reportNote(url, r.log); });
+  }
 }
 // One line under the error card's buttons (consent "ask" only): what the report holds (reportContext, crashJson) and the
 // endpoint's host, so the player sees what is sent before opening the dialog
-function reportNote(url) {
+// log: the stop's assembled log (crashLogFile; null: not yet), for whether a standard report names the game's log
+function reportNote(url, log) {
   const card = $('error');
-  if (!card || $('report-note')) return;
+  if (!card) return;
   let host = '';
   try { host = new URL(url).host; } catch (e) { return; }
-  const note = document.createElement('p');
-  note.id = 'report-note';
-  Object.assign(note.style, { margin: '8px 0 0', fontSize: '12px', color: 'var(--muted)' });
+  let note = $('report-note');
+  const added = !note;
+  if (added) {
+    note = document.createElement('p');
+    note.id = 'report-note';
+    Object.assign(note.style, { margin: '8px 0 0', fontSize: '12px', color: 'var(--muted)' });
+  }
+  // (the account ID goes only with the player's tick in the send dialog, which the line says; the log once the report is
+  // assembled only when there is one)
+  const sendsLog = log ? !!(log.file && log.text) : crashSendsLog();
   // (through the page strings, T, as the card's other texts; {host} is the endpoint's)
-  note.textContent = T("Sends this to {host}: where the error happened and its call stack, the game's name and version, your browser's name and version, the web graphics tier, memory figures, the game files' checksums and random IDs for this report.").replace('{host}', () => host);
+  note.textContent = (crashDetail() === 'standard'
+    ? T("Sends this to {host}: the game's error report (where the error happened and its call stack, the game's name and version, its settings and memory figures, the ID the game keeps for this browser, and your account ID if you signed in and allow us to contact you), your browser's name and version, the game files' checksums{log}.")
+      .replace('{log}', () => (sendsLog ? T(" and the game's log") : ''))
+    : T("Sends this to {host}: where the error happened and its call stack, the game's name and version, your browser's name and version, the web graphics tier, memory figures, the game files' checksums and random IDs for this report.")).replace('{host}', () => host);
+  if (!added) return;
   card.appendChild(note);
   // (the button's description too, so a screen reader reads it with the button)
   const button = $('report');
@@ -1059,7 +1269,7 @@ function reportDialog(send) {
   const refresh = async () => {
     if (details.hidden) return;
     const prepared = await crashPending;
-    details.textContent = prepared ? reportPreview(prepared, withPlayer(prepared.xml, input())) : '';
+    details.textContent = prepared ? reportPreview(prepared, playerContext(prepared, input())) : '';
   };
   toggle.onclick = () => {
     details.hidden = !details.hidden;
@@ -1127,8 +1337,10 @@ window.addEventListener('ue-ensure', (event) => {
   const url = crashUrl();
   const d = event.detail || {};
   if (!url || pageMeta('ue-crash-ensures', '0') !== '1' || pageMeta('ue-crash-consent', 'ask') !== 'always' || typeof d.context !== 'string') return;
-  const xml = cleanContext(pageFields(d.context, [['Wasm.ContextSource', 'engine'], ['Wasm.PageKind', 'ensure']]));
-  crashBuild(url, 'ensure', withPlayer(xml, null)).then(crashPost)
+  // (no send dialog: no comment, bAllowToBeContacted false, and a standard ensure has no account ID)
+  const xml = withPlayer(leavingContext(pageFields(d.context, [['Wasm.ContextSource', 'engine'], ['Wasm.PageKind', 'ensure']]), false), null);
+  // (a standard ensure carries the log as it is then, when the browser lets the page read it while the game writes it)
+  crashLogFile().then((log) => crashBuild(url, 'ensure', xml, log)).then(crashPost)
     .catch((e) => console.log('PAGE CRASH_REPORT ensure failed, CrashGUID ' + crashGuid(xml) + ': ' + e));
 });
 // The end card. The engine says it is ending ('ue-exit' {code}, WasmPage at engine exit: QuitGame, the console's
@@ -1977,54 +2189,11 @@ window.uePage = {
 $('reload').addEventListener('click', () => location.reload());
 $('again').addEventListener('click', () => location.reload());
 $('log').addEventListener('click', async () => {
-  // UE's log lives in OPFS (Saved/Logs/<Project>.log, lowercased by the icase backend), unless Saved is in memory. A page that stopped before the game ran
-  // (an unsupported browser) has none: the file is then the card's message and the page's own log (index.html pageLog), with a
-  // line that says so instead of the storage error. The page's address goes without its query (it can carry ?args= and tokens).
-  // The engine names its file in globalThis.ueLogFile (WasmPlatformOutputDevices.cpp, when it picks the file at start-up):
-  // <Project>_2.log when another tab of this site holds <Project>.log
-  const named = typeof window.ueLogFile === 'string' && window.ueLogFile ? window.ueLogFile : '';
-  const name = (named || (pageMeta('ue-project') || 'game') + '.log').toLowerCase();
-  // Saved in memory this load: the browser refused OPFS (wasm-loader.js set ueSavedInMemory), or the engine's rule keeps it there
-  // (?saved=memory, iOS: wasm-compat.js threading().savedOnOpfs, the rule WasmStartup.cpp applies)
-  const refusedOpfs = window.ueSavedInMemory === true;
-  const savedInMemory = refusedOpfs || !!(window.ueCompat && typeof window.ueCompat.threading === 'function' && window.ueCompat.threading().savedOnOpfs === false);
-  let game = '';
-  let why = '';
-  try {
-    // Only this page load's log (UE-415553). OPFS is shared by every page of this site, so a file there is this load's only when
-    // this load's engine wrote it: the engine started, named its log (a stop before it picked its log, a module that did not
-    // compile or a memory the browser refused, leaves the file of an earlier session, or of another tab running the game now),
-    // and keeps Saved on OPFS (with Saved in memory the OPFS file of that name is an earlier session's, or another tab's that
-    // writes it now). The engine holds the file it named with the one sync access handle OPFS gives a file
-    // (WasmPlatformOutputDevices.cpp: another tab's engine takes <Project>_2.log), so no other page writes it while it runs. Its
-    // Workers end when the game stops (stopGame), which lets go of the file: a tab opened after that may take the name and write
-    // it, so a file last written after the stop is that tab's
-    if (!engineRan) throw Object.assign(new Error('the game did not start in this page load'), { name: 'NotStarted' });
-    if (!named) throw Object.assign(new Error('the game stopped before it opened its log'), { name: 'NotNamed' });
-    if (savedInMemory) throw Object.assign(new Error('the game keeps Saved in memory in this page load'), { name: 'SavedInMemory' });
-    const root = await navigator.storage.getDirectory();
-    const logs = await (await root.getDirectoryHandle('logs')).getFileHandle(name);
-    const file = await logs.getFile();
-    // (no margin: a write after the stop may be another tab's, so it fails closed, as does a file with no time; an engine still
-    // running holds the file, so no other page has written it)
-    if (!(typeof file.lastModified === 'number' && file.lastModified <= (stoppedAt || Date.now()))) {
-      throw Object.assign(new Error('the log file was written after the game stopped (it may be another tab\'s)'), { name: 'NotThisSession' });
-    }
-    // without the engine's start-up line of the ID it keeps for this browser (App.cpp: "MachineId=<LoginId>", the field a crash
-    // report leaves out), and any line that names the login or Epic account ID
-    game = (await file.text()).split('\n').filter((l) => !/\b(?:MachineId|LoginId|EpicAccountId)\s*[=:]/i.test(l)).join('\n');
-  } catch (e) {
-    const kind = e && e.name;
-    why = kind === 'NotStarted' ? 'The game did not start, so it wrote no log of its own.'
-      : kind === 'NotNamed' ? 'The game stopped before it opened its log, so this file has no log of the game.'
-      : kind === 'SavedInMemory' ? (refusedOpfs
-        ? 'The game\'s log is kept in memory in this browser (it does not let the game store files here, e.g. in private browsing), so the page cannot read it.'
-        : 'The game\'s log is kept in memory in this browser (Saved is in memory: iOS, or ?saved=memory), so the page cannot read it.')
-      : kind === 'NotFoundError' ? 'The game\'s log (' + name + ') is not in this site\'s storage.'
-      : kind === 'NotThisSession' ? 'The game\'s log file in this site\'s storage was written after the game stopped, so it may be another tab\'s and this file has no log of the game.'
-      : 'The game\'s log could not be read (' + e + ').';
-    console.log('PAGE LOG_DOWNLOAD no game log: ' + (e && e.message ? e.message : e));
-  }
+  // A page that stopped before the game ran (an unsupported browser) has no game log (readGameLog): the file is then the card's
+  // message and the page's own log (index.html pageLog), with a line that says so instead of the storage error. The page's
+  // address goes without its query (it can carry ?args= and tokens)
+  const { name, text: game, why, error } = await readGameLog();
+  if (error) console.log('PAGE LOG_DOWNLOAD no game log: ' + error);
   // Every part of the file passes the page's line mask (redactLine), as the card's and the debug panel's lines do: its first
   // line, the card's message and the game's log line by line, the page's log entry by entry (no command line, query, key=value
   // secret or token-like run; paths and a CrashGUID are kept). The game's log file in OPFS is left as written (the unmasked log,
