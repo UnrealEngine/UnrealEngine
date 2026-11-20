@@ -80,33 +80,19 @@ public:
 	inline int32 GetChunkPartition(const int32 ChunkIndex) const;
 
 private:
-	/** No local index: the end of a chunk's freed-slot list */
-	static constexpr uint32 InvalidLocal = ~0u;
-
-	/** Storage of one element: laid out as T, and at least as large as the freed-slot link it holds once freed, so
-	 *  element types smaller than the link (an entity without data) need no padding member. The link is copied in
-	 *  and out bytewise, so it adds no alignment. */
+	/** Storage of one element, laid out as T: constructed while its id is allocated */
 	struct alignas(T) FElementStorageSlot
 	{
-		/** The element, or the link once freed */
-		uint8 SlotBytes[sizeof(T) > sizeof(uint32) ? sizeof(T) : sizeof(uint32)];
+		/** The element */
+		uint8 SlotBytes[sizeof(T)];
 	};
-
-	/** The freed-slot link a freed slot holds */
-	inline uint32 ReadFreeLink(const uint32 Index) const;
-
-	/** Store the freed-slot link in a freed slot */
-	inline void WriteFreeLink(const uint32 Index, const uint32 Link);
 
 	/** Per-chunk allocation state - only mutated under FreeListLock */
 	struct FChunkInfo
 	{
-		/** Head of the intrusive freed-slot list (LOCAL index within the chunk; links stored in the
-		 *  freed elements' memory) */
-		uint32 FirstFreeLocal = InvalidLocal;
-		/** Doubly-linked membership in the owning partition's available-chunk list */
-		int32 NextAvail = INDEX_NONE;
-		int32 PrevAvail = INDEX_NONE;
+		/** The chunk's freed slots below FreshUsed, a bit per local index: the lowest is handed out first, so ids freed and
+		 *  taken again in the same order (a light hidden then shown) come back as they were, whatever order they were freed in */
+		uint64 FreedMask = 0;
 		/** Bump-allocation watermark: slots [FreshUsed, ChunkSize) have never been constructed */
 		uint16 FreshUsed = 0;
 		/** Live (constructed, valid) slots in this chunk */
@@ -116,12 +102,21 @@ private:
 	/** Per-partition allocation state - only accessed under FreeListLock */
 	struct FPartitionState
 	{
-		/** Head of this partition's available-chunk list (chunks with a free slot or fresh space) */
-		int32 FirstAvailChunk = INDEX_NONE;
+		/** The partition's chunks with a free slot or fresh space, a bit per chunk: the lowest is taken first, so the partition
+		 *  hands out its lowest free id, across chunks as within one */
+		TArray<uint64> AvailChunkBits;
+		/** No word of AvailChunkBits before it has a bit set */
+		int32 FirstAvailWord = 0;
+		/** The lowest bit of AvailChunkBits, found once and kept until that chunk fills or a lower one gets room: INDEX_NONE
+		 *  when not known, so the ids a chunk hands out in a row read it alone */
+		int32 LowestAvailChunk = INDEX_NONE;
 	};
 
 	/** A partition's state, added on first use. Caller holds FreeListLock. */
 	inline FPartitionState& GetPartitionState(const int32 PartitionId);
+
+	/** The partition's lowest chunk with a free slot or fresh space, or INDEX_NONE. Caller holds FreeListLock. */
+	inline int32 FindAvailChunk(const int32 PartitionId);
 
 	/** Take the next id of a partition, binding a chunk to it when it has none available. Caller holds FreeListLock and
 	 *  publishes the id. */
@@ -135,13 +130,13 @@ private:
 	 *  FreeListLock. */
 	inline int32 AcquireChunkForPartition(const int32 PartitionId);
 
-	/** Add a chunk to its partition's available-chunk list. Caller holds FreeListLock. */
+	/** Mark a chunk available to its partition. Caller holds FreeListLock. */
 	inline void LinkAvail(const int32 PartitionId, const int32 ChunkIndex);
 
-	/** Take a chunk off its partition's available-chunk list. Caller holds FreeListLock. */
+	/** Mark a chunk no longer available to its partition (full, or released to the pool). Caller holds FreeListLock. */
 	inline void UnlinkAvail(const int32 PartitionId, const int32 ChunkIndex);
 
-	/** Serializes all allocation/free bookkeeping (chunk binding, avail lists, counters). Readers of
+	/** Serializes all allocation/free bookkeeping (chunk binding, available chunks, counters). Readers of
 	 *  published data never take it. Mutable so const readers could snapshot coherently if ever needed. */
 	mutable UE::FMutex FreeListLock;
 
@@ -200,8 +195,13 @@ int32 TPartitionedSparseArray<T>::Num() const
 template<typename T>
 uint64 TPartitionedSparseArray<T>::GetAllocatedSize() const
 {
+	uint64 PartitionBytes = Partitions.GetAllocatedSize();
+	for (const FPartitionState& PartitionState : Partitions)
+	{
+		PartitionBytes += PartitionState.AvailChunkBits.GetAllocatedSize();
+	}
 	return Array.GetAllocatedSize() + ValidItems.GetAllocatedSize() + ChunkPartitions.GetAllocatedSize() + ChunkInfos.GetAllocatedSize()
-		+ Partitions.GetAllocatedSize() + FreeChunkBits.GetAllocatedSize();
+		+ PartitionBytes + FreeChunkBits.GetAllocatedSize();
 }
 
 template<typename T>
@@ -235,23 +235,9 @@ int32 TPartitionedSparseArray<T>::GetChunkPartition(const int32 ChunkIndex) cons
 }
 
 template<typename T>
-uint32 TPartitionedSparseArray<T>::ReadFreeLink(const uint32 Index) const
-{
-	uint32 Link;
-	FMemory::Memcpy(&Link, Array[Index].SlotBytes, sizeof(Link));
-	return Link;
-}
-
-template<typename T>
-void TPartitionedSparseArray<T>::WriteFreeLink(const uint32 Index, const uint32 Link)
-{
-	FMemory::Memcpy(Array[Index].SlotBytes, &Link, sizeof(Link));
-}
-
-template<typename T>
 TPartitionedSparseArray<T>::TPartitionedSparseArray()
 {
-	static_assert(sizeof(FElementStorageSlot) == (sizeof(T) > sizeof(uint32) ? sizeof(T) : sizeof(uint32)), "Element slots add no padding to T");
+	static_assert(sizeof(FElementStorageSlot) == sizeof(T), "Element slots add no padding to T");
 }
 
 template<typename T>
@@ -283,38 +269,51 @@ typename TPartitionedSparseArray<T>::FPartitionState& TPartitionedSparseArray<T>
 }
 
 template<typename T>
+int32 TPartitionedSparseArray<T>::FindAvailChunk(const int32 PartitionId)
+{
+	FPartitionState& PartitionState = GetPartitionState(PartitionId);
+	if (PartitionState.LowestAvailChunk != INDEX_NONE)
+	{
+		return PartitionState.LowestAvailChunk;
+	}
+	for (; PartitionState.FirstAvailWord < PartitionState.AvailChunkBits.Num(); ++PartitionState.FirstAvailWord)
+	{
+		if (const uint64 AvailWord = PartitionState.AvailChunkBits[PartitionState.FirstAvailWord])
+		{
+			PartitionState.LowestAvailChunk = (PartitionState.FirstAvailWord << WordShift) + static_cast<int32>(FMath::CountTrailingZeros64(AvailWord));
+			return PartitionState.LowestAvailChunk;
+		}
+	}
+	return INDEX_NONE;
+}
+
+template<typename T>
 void TPartitionedSparseArray<T>::LinkAvail(const int32 PartitionId, const int32 ChunkIndex)
 {
 	FPartitionState& PartitionState = Partitions[PartitionId];
-	FChunkInfo& Info = ChunkInfos[static_cast<uint32>(ChunkIndex)];
-	Info.PrevAvail = INDEX_NONE;
-	Info.NextAvail = PartitionState.FirstAvailChunk;
-	if (PartitionState.FirstAvailChunk != INDEX_NONE)
+	const int32 AvailWordIndex = ChunkIndex >> WordShift;
+	if (AvailWordIndex >= PartitionState.AvailChunkBits.Num())
 	{
-		ChunkInfos[static_cast<uint32>(PartitionState.FirstAvailChunk)].PrevAvail = ChunkIndex;
+		PartitionState.AvailChunkBits.SetNumZeroed(AvailWordIndex + 1);
 	}
-	PartitionState.FirstAvailChunk = ChunkIndex;
+	PartitionState.AvailChunkBits[AvailWordIndex] |= 1ull << (ChunkIndex & (WordBits - 1));
+	PartitionState.FirstAvailWord = FMath::Min(PartitionState.FirstAvailWord, AvailWordIndex);
+	if (PartitionState.LowestAvailChunk != INDEX_NONE && ChunkIndex < PartitionState.LowestAvailChunk)
+	{
+		PartitionState.LowestAvailChunk = ChunkIndex;
+	}
 }
 
 template<typename T>
 void TPartitionedSparseArray<T>::UnlinkAvail(const int32 PartitionId, const int32 ChunkIndex)
 {
+	// FindAvailChunk moves FirstAvailWord past the words this empties, and finds the next lowest chunk
 	FPartitionState& PartitionState = Partitions[PartitionId];
-	FChunkInfo& Info = ChunkInfos[static_cast<uint32>(ChunkIndex)];
-	if (Info.PrevAvail != INDEX_NONE)
+	PartitionState.AvailChunkBits[ChunkIndex >> WordShift] &= ~(1ull << (ChunkIndex & (WordBits - 1)));
+	if (PartitionState.LowestAvailChunk == ChunkIndex)
 	{
-		ChunkInfos[static_cast<uint32>(Info.PrevAvail)].NextAvail = Info.NextAvail;
+		PartitionState.LowestAvailChunk = INDEX_NONE;
 	}
-	else
-	{
-		PartitionState.FirstAvailChunk = Info.NextAvail;
-	}
-	if (Info.NextAvail != INDEX_NONE)
-	{
-		ChunkInfos[static_cast<uint32>(Info.NextAvail)].PrevAvail = Info.PrevAvail;
-	}
-	Info.NextAvail = INDEX_NONE;
-	Info.PrevAvail = INDEX_NONE;
 }
 
 template<typename T>
@@ -368,12 +367,12 @@ void TPartitionedSparseArray<T>::AddUninitializedBatch(const int32 NumSlots, con
 	FChunkedBitArray::FBatchedBitSetter ValidBits(ValidItems);
 	for (int32 SlotIndex = 0; SlotIndex < NumSlots;)
 	{
-		// The ids of a chunk never used yet go in one run, the chunk's free list one by one
+		// The ids of a chunk never used yet go in one run, the chunk's freed slots one by one
 		uint32 FirstIndex;
 		int32 NumRunSlots = 1;
-		const int32 AvailChunkIndex = GetPartitionState(PartitionId).FirstAvailChunk;
+		const int32 AvailChunkIndex = FindAvailChunk(PartitionId);
 		FChunkInfo* const Info = AvailChunkIndex != INDEX_NONE ? &ChunkInfos[static_cast<uint32>(AvailChunkIndex)] : nullptr;
-		if (Info && Info->FirstFreeLocal == InvalidLocal)
+		if (Info && Info->FreedMask == 0)
 		{
 			NumRunSlots = FMath::Min(static_cast<int32>(ChunkSize) - static_cast<int32>(Info->FreshUsed), NumSlots - SlotIndex);
 			FirstIndex = (static_cast<uint32>(AvailChunkIndex) << ChunkShift) + Info->FreshUsed;
@@ -408,8 +407,7 @@ void TPartitionedSparseArray<T>::AddUninitializedBatch(const int32 NumSlots, con
 template<typename T>
 uint32 TPartitionedSparseArray<T>::AllocateIndexLocked(const int32 PartitionId)
 {
-	FPartitionState& PartitionState = GetPartitionState(PartitionId);
-	int32 ChunkIndex = PartitionState.FirstAvailChunk;
+	int32 ChunkIndex = FindAvailChunk(PartitionId);
 	if (ChunkIndex == INDEX_NONE)
 	{
 		ChunkIndex = AcquireChunkForPartition(PartitionId);
@@ -417,17 +415,18 @@ uint32 TPartitionedSparseArray<T>::AllocateIndexLocked(const int32 PartitionId)
 
 	FChunkInfo& Info = ChunkInfos[static_cast<uint32>(ChunkIndex)];
 	uint32 LocalIndex;
-	if (Info.FirstFreeLocal != InvalidLocal)
+	if (Info.FreedMask != 0)
 	{
-		LocalIndex = Info.FirstFreeLocal;
-		Info.FirstFreeLocal = ReadFreeLink((static_cast<uint32>(ChunkIndex) << ChunkShift) + LocalIndex);
+		// The lowest freed slot: below the fresh ones, so the lowest free id of the chunk
+		LocalIndex = static_cast<uint32>(FMath::CountTrailingZeros64(Info.FreedMask));
+		Info.FreedMask &= Info.FreedMask - 1;
 	}
 	else
 	{
 		LocalIndex = Info.FreshUsed++;
 	}
 	++Info.LiveCount;
-	if (Info.FirstFreeLocal == InvalidLocal && Info.FreshUsed == ChunkSize)
+	if (Info.FreedMask == 0 && Info.FreshUsed == ChunkSize)
 	{
 		UnlinkAvail(PartitionId, ChunkIndex); // chunk exhausted
 	}
@@ -503,7 +502,7 @@ void TPartitionedSparseArray<T>::FreeChunkIds(const uint32 ChunkIndex, const uin
 {
 	FChunkInfo& Info = ChunkInfos[ChunkIndex];
 	const int32 PartitionId = ChunkPartitions[ChunkIndex];
-	const bool bWasExhausted = (Info.FirstFreeLocal == InvalidLocal && Info.FreshUsed == ChunkSize);
+	const bool bWasExhausted = (Info.FreedMask == 0 && Info.FreshUsed == ChunkSize);
 	ValidItems.ClearWordBitsSingleWriter(static_cast<int32>(ChunkIndex), ChunkBits);
 	Info.LiveCount -= static_cast<uint16>(FMath::CountBits64(ChunkBits));
 
@@ -515,7 +514,7 @@ void TPartitionedSparseArray<T>::FreeChunkIds(const uint32 ChunkIndex, const uin
 		{
 			UnlinkAvail(PartitionId, static_cast<int32>(ChunkIndex));
 		}
-		Info.FirstFreeLocal = InvalidLocal;
+		Info.FreedMask = 0;
 		Info.FreshUsed = 0;
 		ChunkPartitions[ChunkIndex] = INDEX_NONE;
 		const int32 FreeWordIndex = static_cast<int32>(ChunkIndex >> WordShift);
@@ -527,12 +526,7 @@ void TPartitionedSparseArray<T>::FreeChunkIds(const uint32 ChunkIndex, const uin
 		FirstFreeWord = FMath::Min(FirstFreeWord, FreeWordIndex);
 		return;
 	}
-	for (uint64 Bits = ChunkBits; Bits; Bits &= Bits - 1)
-	{
-		const uint32 LocalIndex = static_cast<uint32>(FMath::CountTrailingZeros64(Bits));
-		WriteFreeLink((ChunkIndex << ChunkShift) + LocalIndex, Info.FirstFreeLocal);
-		Info.FirstFreeLocal = LocalIndex;
-	}
+	Info.FreedMask |= ChunkBits;
 	if (bWasExhausted)
 	{
 		// First free slots in a previously exhausted chunk: it becomes available again
