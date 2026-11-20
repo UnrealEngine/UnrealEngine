@@ -9,6 +9,7 @@
 #include "SharedRaycastTests.h"
 #include "SharedSweepTests.h"
 #include "SharedSelfQueryTests.h"
+#include "SharedHandleTests.h"
 
 #include "ChaosSpatialPartitions/Library/DynamicAabbTree.h"
 
@@ -469,5 +470,32 @@ namespace Chaos::SpatialPartition
 		const int32 Parent23_01 = BuildAndAppendNode(ExpectedNodes, Parent23, Parent01);
 		const int32 ExpectedRoot = BuildAndAppendNode(ExpectedNodes, Parent45_6, Parent23_01);
 		DumpAndCompare(Tree, ExpectedNodes, ExpectedRoot);
+	}
+
+	TEST_CASE("DynamicAabbTree - Stale and invalid handles", "[Chaos][DynamicAabbTree][spatial-partition]")
+	{
+		FDynamicAabbTree SpatialPartition;
+		SECTION("Stale handle: Update")
+		{
+			TestStaleHandleUpdate(SpatialPartition);
+		}
+		SECTION("Stale handle: CheckNeedsUpdate")
+		{
+			TArray<FObjectData> Objects;
+			BuildObjectList(Objects, 3);
+			BuildFromObjects(SpatialPartition, Objects);
+			const FObjectData StaleObject = Objects[0];
+			RemoveObject(SpatialPartition, Objects[0]);
+
+			CheckBadHandleEnsure([&SpatialPartition, &StaleObject]() { CHECK_FALSE(SpatialPartition.CheckNeedsUpdate(FAABB3(FVec3(50), FVec3(51)), StaleObject.Handle)); });
+		}
+		SECTION("Stale handle: Remove")
+		{
+			TestStaleHandleRemove(SpatialPartition);
+		}
+		SECTION("Invalid handle")
+		{
+			TestInvalidHandle(SpatialPartition);
+		}
 	}
 } // namespace Chaos::SpatialPartition

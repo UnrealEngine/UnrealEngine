@@ -38,6 +38,12 @@ namespace Chaos::SpatialPartition
 	void FDynamicAabbTree::Update(const FUserDataType& UserData, const FAABB3& Aabb, const FAABB3& ExpandedAabb, FSpatialHandle& InOutHandle)
 	{
 		const int32 NodeIndex = (int32)InOutHandle.GetValue();
+		if (!ValidateHandleIndex(NodeIndex))
+		{
+			InOutHandle.SetValue(INDEX_NONE);
+			return;
+		}
+
 		// Always update the user data
 		Nodes[NodeIndex].UserData = UserData;
 
@@ -59,6 +65,11 @@ namespace Chaos::SpatialPartition
 	{
 		const int32 NodeIndex = (int32)InOutHandle.GetValue();
 		InOutHandle.SetValue(INDEX_NONE);
+		if (!ValidateHandleIndex(NodeIndex))
+		{
+			return;
+		}
+
 		RemoveLeaf(NodeIndex, Config.bRebalanceOnRemove);
 		AabbTreeAlgorithm::DeallocateNode(Nodes, FreeListHeadIndex, NodeIndex);
 	}
@@ -66,6 +77,11 @@ namespace Chaos::SpatialPartition
 	bool FDynamicAabbTree::CheckNeedsUpdate(const FAABB3& Aabb, const FSpatialHandle& InHandle)
 	{
 		const int32 NodeIndex = (int32)InHandle.GetValue();
+		if (!ValidateHandleIndex(NodeIndex))
+		{
+			return false;
+		}
+
 		const FAabbTreeNode& Node = Nodes[NodeIndex];
 		return !Node.Aabb.Contains(Aabb);
 	}
@@ -206,6 +222,14 @@ namespace Chaos::SpatialPartition
 		}
 
 		AabbTreeAlgorithm::DeallocateNode(Nodes, FreeListHeadIndex, ParentIndex);
+	}
+
+	bool FDynamicAabbTree::ValidateHandleIndex(const int32 NodeIndex) const
+	{
+		const bool bIsValidIndex = Nodes.IsValidIndex(NodeIndex);
+		const bool bIsFreed = bIsValidIndex && AabbTreeAlgorithm::IsFreed(Nodes[NodeIndex]);
+		const bool bIsLeaf = bIsValidIndex && AabbTreeAlgorithm::IsLeaf(Nodes[NodeIndex]);
+		return ensureMsgf(bIsValidIndex && !bIsFreed && bIsLeaf, TEXT("FDynamicAabbTree: bad handle. Index(%d), ValidIndex(%d), Freed(%d), Leaf(%d), NumNodes(%d)"), NodeIndex, bIsValidIndex, bIsFreed, bIsLeaf, Nodes.Num());
 	}
 
 	void FDynamicAabbTree::SelfQuery(FSelfQueryVisitor& Visitor, const int32 NodeIndex) const

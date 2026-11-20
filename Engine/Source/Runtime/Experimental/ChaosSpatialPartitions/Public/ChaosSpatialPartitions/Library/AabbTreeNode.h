@@ -12,6 +12,9 @@ namespace Chaos::SpatialPartition
 
 	struct FAabbTreeNode
 	{
+		// Parent is set to this to mark a node as freed, for handle validation.
+		UE_INTERNAL static constexpr int32 FreedMarker = INDEX_NONE - 1;
+
 		FAABB3 Aabb = FAABB3::EmptyAABB();
 		int32 Parent = INDEX_NONE;
 		int32 Left = INDEX_NONE;

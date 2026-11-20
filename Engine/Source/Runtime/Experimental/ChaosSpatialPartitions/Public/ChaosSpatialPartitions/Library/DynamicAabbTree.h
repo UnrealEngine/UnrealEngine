@@ -60,6 +60,8 @@ namespace Chaos::SpatialPartition
 		FAABB3 Expand(const FAABB3& Aabb) const;
 		void InsertLeaf(int32 LeafIndex, bool bDoRotation);
 		void RemoveLeaf(int32 LeafIndex, bool bDoRotation);
+		// Returns true if the handle index refers to a live leaf. Otherwise reports it with an ensure.
+		bool ValidateHandleIndex(const int32 NodeIndex) const;
 
 		void SelfQuery(FSelfQueryVisitor& Visitor, const int32 NodeIndex) const;
 		void SelfQuery(FSelfQueryVisitor& Visitor, const int32 NodeIndex0, const int32 NodeIndex1) const;

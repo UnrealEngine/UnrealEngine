@@ -44,6 +44,7 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 
 	void DeallocateNode(TArray<FAabbTreeNode>& Nodes, int32& FreeListHead, int32 IndexToFree)
 	{
+		Nodes[IndexToFree].Parent = FAabbTreeNode::FreedMarker;
 		Nodes[IndexToFree].Right = FreeListHead;
 		FreeListHead = IndexToFree;
 	}
@@ -51,6 +52,11 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 	bool IsLeaf(const FAabbTreeNode& Node)
 	{
 		return Node.Left == INDEX_NONE;
+	}
+
+	bool IsFreed(const FAabbTreeNode& Node)
+	{
+		return Node.Parent == FAabbTreeNode::FreedMarker;
 	}
 
 	int32& GetIndexRef(FAabbTreeNode& ParentNode, const int32 NodeIndex)

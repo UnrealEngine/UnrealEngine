@@ -16,6 +16,7 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 	void DeallocateNode(TArray<FAabbTreeNode>& Nodes, int32& FreeListHead, int32 IndexToFree);
 	
 	bool IsLeaf(const FAabbTreeNode& Node);
+	bool IsFreed(const FAabbTreeNode& Node);
 	// Given a node and an expected child, returns the reference to the child on the parent.
 	int32& GetIndexRef(FAabbTreeNode& ParentNode, const int32 NodeIndex);
 	// Given a node and an expected child, returns the reference to the sibling on the parent.
