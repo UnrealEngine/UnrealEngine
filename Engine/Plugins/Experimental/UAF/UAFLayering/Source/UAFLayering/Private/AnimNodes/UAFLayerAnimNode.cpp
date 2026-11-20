@@ -36,14 +36,19 @@ namespace UE::UAF::Layering
 	{
 		InitializeAs<FUAFLayerNode>(Context);
 		InitializeModifier(Context, InLayerDesc.Content.Get());
+	}
 
-		// The child node is fixed from here on, so its content state is looked up once
-		ChildContentState = FindInterface<IUAFNodeContentState>(EUAFAnimNodeSearchMode::StopAtNonModifier);
-		if (ChildContentState != nullptr)
+	IUAFNodeContentState* FUAFLayerNode::FindContentState()
+	{
+		IUAFNodeContentState* ContentState = FindInterface<IUAFNodeContentState>(EUAFAnimNodeSearchMode::StopAtNonModifier);
+		if (ContentState != nullptr)
 		{
-			// The child node reads the binding itself, so the fade out duration is set once
-			ChildContentState->SetParentFadeOutDurationBinding(LayerDesc.LayerProperties.BlendOutTime);
+			// The content state keeps a pointer to the binding.
+			// A new node can expose the content state after any update, so each query sets the binding again.
+			ContentState->SetParentFadeOutDurationBinding(LayerDesc.LayerProperties.BlendOutTime);
 		}
+
+		return ContentState;
 	}
 
 	void FUAFLayerNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
@@ -61,9 +66,10 @@ namespace UE::UAF::Layering
 		FUAFBlendOutModifierNode::PreUpdate(Context);
 
 		// Let the child node know that it can release any held content.
-		if (ChildContentState != nullptr && !ChildContentState->IsActive() && IsFullyBlendedOut())
+		IUAFNodeContentState* ContentState = FindContentState();
+		if (ContentState != nullptr && !ContentState->IsActive() && IsFullyBlendedOut())
 		{
-			ChildContentState->ReleaseHeldContent();
+			ContentState->ReleaseHeldContent();
 		}
 	}
 
@@ -71,12 +77,13 @@ namespace UE::UAF::Layering
 	{
 		FUAFBlendOutModifierNode::PostUpdate(Context);
 
-		// Content without anything to play suspends the layer
-		if (ChildContentState != nullptr)
-		{
-			LayerBlendInstanceData.bContentRequestsSuspension = !ChildContentState->IsActive();
-			LayerBlendInstanceData.ContentBlendTime = ChildContentState->GetChildFadeDurationOverride();
-		}
+		// Content with nothing to play suspends the layer.
+		// A modifier in the content can replace the node that exposes the content state while the content updates.
+		// So query the content state again.
+		// Content without a content state never suspends the layer, so reset the values from the previous content.
+		IUAFNodeContentState* ContentState = FindContentState();
+		LayerBlendInstanceData.bContentRequestsSuspension = ContentState != nullptr && !ContentState->IsActive();
+		LayerBlendInstanceData.ContentBlendTime = ContentState != nullptr ? ContentState->GetChildFadeDurationOverride() : TOptional<float>();
 
 		// Evaluate bindings and update instance data
 		FUAFLayeringUtils::UpdateLayerBlendData(LayerBlendInstanceData, LayerDesc.LayerProperties, Context.GetVariablesOwner());
