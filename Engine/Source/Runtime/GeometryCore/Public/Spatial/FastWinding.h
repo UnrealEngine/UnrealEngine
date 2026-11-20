@@ -326,7 +326,6 @@ class TFastWindingTree
 	};
 
 	TArray<FWNInfo> FastWindingCache;
-	int32 FastWindingCacheOffset = 0;
 	uint64 FastWindingCacheMeshChangeStamp = 0;
 
 public:
@@ -387,6 +386,8 @@ public:
 	double FastWindingNumber(const FVector3d& P)
 	{
 		Build(false);
+		// A tree that is only a root leaf doesn't read the cache
+		checkf(Tree->Nodes.Num() == 1 || FastWindingCache.Num() == Tree->Nodes.Num(), TEXT("The fast winding cache is not built for the current tree"));
 		double sum = branch_fast_winding_num(Tree->RootIndex, P);
 		return sum;
 	}
@@ -397,6 +398,8 @@ public:
 	double FastWindingNumber(const FVector3d& P) const
 	{
 		checkSlow(IsBuilt());
+		// A tree that is only a root leaf doesn't read the cache
+		checkf(Tree->Nodes.Num() == 1 || FastWindingCache.Num() == Tree->Nodes.Num(), TEXT("The fast winding cache is not built for the current tree"));
 		double sum = branch_fast_winding_num(Tree->RootIndex, P);
 		return sum;
 	}
@@ -415,14 +418,12 @@ private:
 	{
 		double branch_sum = 0;
 
-		int idx = Tree->BoxToIndex[IBox];
-		if (idx < Tree->TrianglesEnd)
-		{ // triangle-list case, array is [N t1 t2 ... tN]
-			int num_tris = Tree->IndexList[idx];
-			for (int i = 1; i <= num_tris; ++i)
+		if (Tree->IsLeafBox(IBox))
+		{
+			for (int32 Idx = Tree->GetBoxChild(IBox), EndIdx = Idx + Tree->GetBoxNumTris(IBox); Idx < EndIdx; ++Idx)
 			{
 				FVector3d a, b, c;
-				int ti = Tree->IndexList[idx + i];
+				int ti = Tree->TriangleIDs.GetData()[Idx];
 				Tree->Mesh->GetTriVertices(ti, a, b, c);
 				double angle = VectorUtil::TriSolidAngle(a, b, c, P);
 				branch_sum += angle;
@@ -430,48 +431,31 @@ private:
 			branch_sum /= FMathd::FourPi;
 		}
 		else
-		{ // internal node, either 1 or 2 child boxes
-			int iChild1 = Tree->IndexList[idx];
-			if (iChild1 < 0)
-			{ // 1 child, descend if nearer than cur min-dist
-				iChild1 = (-iChild1) - 1;
+		{ // internal node with 2 child boxes
+			int Node = Tree->GetBoxChild(IBox);
+			int iChild1 = 2 * Node;
+			int iChild2 = 2 * Node + 1;
 
-				// if we have winding cache, we can more efficiently compute contribution of all Triangles
-				// below this box. Otherwise, recursively descend Tree.
-				bool contained = Tree->box_contains(iChild1, P);
-				if (contained == false && can_use_fast_winding_cache(iChild1, P))
-				{
-					branch_sum += evaluate_box_fast_winding_cache(iChild1, P);
-				}
-				else
-				{
-					branch_sum += branch_fast_winding_num(iChild1, P);
-				}
+			// if we have winding cache, we can more efficiently compute contribution of all Triangles
+			// below this box. Otherwise, recursively descend Tree.
+			bool contained1 = Tree->box_contains(iChild1, P);
+			if (contained1 == false && can_use_fast_winding_cache(iChild1, P))
+			{
+				branch_sum += evaluate_box_fast_winding_cache(iChild1, P);
 			}
 			else
-			{ // 2 children, descend closest first
-				iChild1 = iChild1 - 1;
-				int iChild2 = Tree->IndexList[idx + 1] - 1;
+			{
+				branch_sum += branch_fast_winding_num(iChild1, P);
+			}
 
-				bool contained1 = Tree->box_contains(iChild1, P);
-				if (contained1 == false && can_use_fast_winding_cache(iChild1, P))
-				{
-					branch_sum += evaluate_box_fast_winding_cache(iChild1, P);
-				}
-				else
-				{
-					branch_sum += branch_fast_winding_num(iChild1, P);
-				}
-
-				bool contained2 = Tree->box_contains(iChild2, P);
-				if (contained2 == false && can_use_fast_winding_cache(iChild2, P))
-				{
-					branch_sum += evaluate_box_fast_winding_cache(iChild2, P);
-				}
-				else
-				{
-					branch_sum += branch_fast_winding_num(iChild2, P);
-				}
+			bool contained2 = Tree->box_contains(iChild2, P);
+			if (contained2 == false && can_use_fast_winding_cache(iChild2, P))
+			{
+				branch_sum += evaluate_box_fast_winding_cache(iChild2, P);
+			}
+			else
+			{
+				branch_sum += branch_fast_winding_num(iChild2, P);
 			}
 		}
 
@@ -487,15 +471,8 @@ private:
 		//FMeshTriInfoCache TriCache = null;
 		FMeshTriInfoCache TriCache = FMeshTriInfoCache::BuildTriInfoCache(*Tree->Mesh);
 
-		// Fast winding cache can only exist for non-leaf boxes, so find the offset where the cache-able boxes start
-		for (FastWindingCacheOffset = 0; FastWindingCacheOffset < Tree->BoxToIndex.Num(); ++FastWindingCacheOffset)
-		{
-			if (Tree->BoxToIndex[FastWindingCacheOffset] >= Tree->TrianglesEnd)
-			{
-				break;
-			}
-		}
-		int32 CacheSize = Tree->BoxToIndex.Num() - FastWindingCacheOffset;
+		// Fast winding cache can only exist for non-leaf boxes. The cache index is the node holding the box's children.
+		int32 CacheSize = Tree->Nodes.Num();
 		FastWindingCache.Empty(CacheSize);
 		FastWindingCache.Init({ .bValid = false }, CacheSize);
 		TOptional<TArray<int>> root_hash;
@@ -505,86 +482,73 @@ private:
 	{
 		TriArray.Reset();
 
-		int idx = Tree->BoxToIndex[IBox];
-		if (idx < Tree->TrianglesEnd)
-		{ // triangle-list case, array is [N t1 t2 ... tN]
-			int num_tris = Tree->IndexList[idx];
+		if (Tree->IsLeafBox(IBox))
+		{
+			int num_tris = Tree->GetBoxNumTris(IBox);
 			return num_tris;
 		}
 		else
-		{ // internal node, either 1 or 2 child boxes
-			int iChild1 = Tree->IndexList[idx];
-			if (iChild1 < 0)
-			{ // 1 child, descend if nearer than cur min-dist
-				iChild1 = (-iChild1) - 1;
-				int num_child_tris = build_fast_winding_cache(iChild1, Depth + 1, TriCountThresh, TriArray, TriCache);
+		{ // internal node with 2 child boxes
+			int Node = Tree->GetBoxChild(IBox);
+			int iChild1 = 2 * Node;
+			int iChild2 = 2 * Node + 1;
 
-				// if count in child is large enough, we already built a cache at lower node
-				return num_child_tris;
+			// let each child build its own cache if it wants. If so, it will return the
+			// list of its child tris
+			TOptional<TArray<int>> child2_array;
+			int num_tris_1 = build_fast_winding_cache(iChild1, Depth + 1, TriCountThresh, TriArray, TriCache);
+			int num_tris_2 = build_fast_winding_cache(iChild2, Depth + 1, TriCountThresh, child2_array, TriCache);
+			bool build_cache = (num_tris_1 + num_tris_2 > TriCountThresh);
+
+			if (Depth == 0)
+			{
+				return num_tris_1 + num_tris_2; // cannot build cache at level 0...
 			}
-			else
-			{ // 2 children, descend closest first
-				iChild1 = iChild1 - 1;
-				int iChild2 = Tree->IndexList[idx + 1] - 1;
 
-				// let each child build its own cache if it wants. If so, it will return the
-				// list of its child tris
-				TOptional<TArray<int>> child2_array;
-				int num_tris_1 = build_fast_winding_cache(iChild1, Depth + 1, TriCountThresh, TriArray, TriCache);
-				int num_tris_2 = build_fast_winding_cache(iChild2, Depth + 1, TriCountThresh, child2_array, TriCache);
-				bool build_cache = (num_tris_1 + num_tris_2 > TriCountThresh);
-
-				if (Depth == 0)
+			// collect up the Triangles we need. there are various cases depending on what children already did
+			if (TriArray.IsSet() || child2_array.IsSet() || build_cache)
+			{
+				if (!TriArray.IsSet() && child2_array.IsSet())
 				{
-					return num_tris_1 + num_tris_2; // cannot build cache at level 0...
+					collect_triangles(iChild1, child2_array.GetValue());
+					TriArray = MoveTemp(child2_array); // Note child2_array is not used after this
 				}
-
-				// collect up the Triangles we need. there are various cases depending on what children already did
-				if (TriArray.IsSet() || child2_array.IsSet() || build_cache)
+				else
 				{
-					if (!TriArray.IsSet() && child2_array.IsSet())
+					if (!TriArray.IsSet())
 					{
-						collect_triangles(iChild1, child2_array.GetValue());
-						TriArray = MoveTemp(child2_array); // Note child2_array is not used after this
+						TriArray.Emplace();
+						collect_triangles(iChild1, TriArray.GetValue());
+					}
+					if (!child2_array.IsSet())
+					{
+						collect_triangles(iChild2, TriArray.GetValue());
 					}
 					else
 					{
-						if (!TriArray.IsSet())
-						{
-							TriArray.Emplace();
-							collect_triangles(iChild1, TriArray.GetValue());
-						}
-						if (!child2_array.IsSet())
-						{
-							collect_triangles(iChild2, TriArray.GetValue());
-						}
-						else
-						{
-							TriArray->Append(child2_array.GetValue());
-						}
+						TriArray->Append(child2_array.GetValue());
 					}
 				}
-				if (build_cache)
-				{
-					check(TriArray.IsSet());
-					make_box_fast_winding_cache(IBox, TriArray.GetValue(), TriCache);
-				}
-
-				return (num_tris_1 + num_tris_2);
 			}
+			if (build_cache)
+			{
+				check(TriArray.IsSet());
+				make_box_fast_winding_cache(IBox, TriArray.GetValue(), TriCache);
+			}
+
+			return (num_tris_1 + num_tris_2);
 		}
 	}
 
 	// check if value is in cache and far enough away from Q that we can use cached value
 	bool can_use_fast_winding_cache(int IBox, const FVector3d& Q) const
 	{
-		int32 CacheIdx = IBox - FastWindingCacheOffset;
-		if (CacheIdx < 0)
+		if (Tree->IsLeafBox(IBox))
 		{
 			return false;
 		}
 
-		const FWNInfo& CacheInfo = FastWindingCache[CacheIdx];
+		const FWNInfo& CacheInfo = FastWindingCache.GetData()[Tree->GetBoxChild(IBox)];
 		if (!CacheInfo.bValid)
 		{
 			return false;
@@ -598,20 +562,21 @@ private:
 	// compute FWN cache for all Triangles underneath this box
 	void make_box_fast_winding_cache(int IBox, const TArray<int>& Triangles, const FMeshTriInfoCache& TriCache)
 	{
-		check(!FastWindingCache[IBox - FastWindingCacheOffset].bValid);
+		const int32 CacheIdx = Tree->GetBoxChild(IBox);
+		check(!FastWindingCache[CacheIdx].bValid);
 
 		// construct cache
 		FWNInfo cacheInfo;
 		FastTriWinding::ComputeCoeffs(*Tree->Mesh, Triangles, TriCache, cacheInfo.Center, cacheInfo.R, cacheInfo.Order1Vec, cacheInfo.Order2Mat);
 		cacheInfo.bValid = true;
 
-		FastWindingCache[IBox - FastWindingCacheOffset] = cacheInfo;
+		FastWindingCache[CacheIdx] = cacheInfo;
 	}
 
 	// evaluate the FWN cache for IBox
 	double evaluate_box_fast_winding_cache(int IBox, const FVector3d& Q) const
 	{
-		const FWNInfo& cacheInfo = FastWindingCache[IBox - FastWindingCacheOffset];
+		const FWNInfo& cacheInfo = FastWindingCache.GetData()[Tree->GetBoxChild(IBox)];
 
 		if (FWNApproxOrder == 2)
 		{
@@ -626,27 +591,16 @@ private:
 	// collect all the Triangles below IBox
 	void collect_triangles(int IBox, TArray<int>& Triangles)
 	{
-		int idx = Tree->BoxToIndex[IBox];
-		if (idx < Tree->TrianglesEnd)
-		{ // triangle-list case, array is [N t1 t2 ... tN]
-			int num_tris = Tree->IndexList[idx];
-			for (int i = 1; i <= num_tris; ++i)
-			{
-				Triangles.Add(Tree->IndexList[idx + i]);
-			}
+		if (Tree->IsLeafBox(IBox))
+		{
+			int32 Start = Tree->GetBoxChild(IBox);
+			Triangles.Append(Tree->TriangleIDs.GetData() + Start, Tree->GetBoxNumTris(IBox));
 		}
 		else
 		{
-			int iChild1 = Tree->IndexList[idx];
-			if (iChild1 < 0)
-			{ // 1 child, descend if nearer than cur min-dist
-				collect_triangles((-iChild1) - 1, Triangles);
-			}
-			else
-			{ // 2 children, descend closest first
-				collect_triangles(iChild1 - 1, Triangles);
-				collect_triangles(Tree->IndexList[idx + 1] - 1, Triangles);
-			}
+			int Node = Tree->GetBoxChild(IBox);
+			collect_triangles(2 * Node, Triangles);
+			collect_triangles(2 * Node + 1, Triangles);
 		}
 	}
 };

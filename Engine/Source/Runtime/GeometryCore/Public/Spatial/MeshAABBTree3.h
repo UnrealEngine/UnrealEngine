@@ -67,7 +67,7 @@ public:
 	using MeshType = TriangleMeshType;
 	using GetSplitAxisFunc = TUniqueFunction<int(int Depth, const FAxisAlignedBox3d& Box)>;
 
-protected:
+private:
 	const TriangleMeshType* Mesh;
 	uint64 MeshChangeStamp = 0;
 	int TopDownLeafMaxTriCount = 3;
@@ -81,6 +81,83 @@ protected:
 	}
 	
 	GetSplitAxisFunc GetSplitAxis = MakeDefaultSplitAxisFunc();
+
+	// Boxes of a node's two children
+	struct FBoxNode
+	{
+		FVector3d Center[2];
+		FVector3d Extents[2];
+		// node index of an internal child, or start of a leaf child's range in TriangleIDs
+		int32 Child[2];
+		// triangle count of a leaf child, INDEX_NONE for an internal child
+		int32 NumTris[2];
+	};
+
+	// Traversal stack entry. BoxDistance is the squared distance to the child box for point queries, or the ray parameter where the ray enters it for ray queries.
+	struct FStackEntry
+	{
+		int32 Child;
+		int32 NumTris;
+		double BoxDistance;
+	};
+	using FTraversalStack = TArray<FStackEntry, TInlineAllocator<64>>;
+
+	// Pops entries until ShouldVisit(Entry.BoxDistance) passes, and sets Child and NumTris from that entry. Returns false if none passes.
+	template<typename ShouldVisitType>
+	static bool PopStack(FTraversalStack& Stack, int32& Child, int32& NumTris, ShouldVisitType ShouldVisit)
+	{
+		while (Stack.Num() > 0)
+		{
+			const FStackEntry Entry = Stack.Pop(EAllowShrinking::No);
+			if (ShouldVisit(Entry.BoxDistance))
+			{
+				Child = Entry.Child;
+				NumTris = Entry.NumTris;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Slab test of a ray against tree boxes padded by Eps
+	struct FBoxRayTest
+	{
+		FVector3d Origin;
+		FVector3d InvDirection;
+		double Eps;
+		// per axis, true if the ray enters a box through its max plane
+		bool bNegative[3];
+
+		FBoxRayTest(const FVector3d& OriginIn, const FVector3d& DirectionIn, double EpsIn)
+			: Origin(OriginIn), Eps(EpsIn)
+		{
+			// Zero direction components give infinities. Assign per element to skip the FVector3d constructor's NaN diagnostic.
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				InvDirection[Axis] = 1.0 / DirectionIn[Axis];
+				bNegative[Axis] = InvDirection[Axis] < 0.0;
+			}
+		}
+
+		// Returns the ray parameter where the ray enters the box, 0 if the origin is inside, or TNumericLimits<double>::Max() on a miss
+		double BoxT(const FVector3d& Center, const FVector3d& Extents) const
+		{
+			double TNear = 0.0;
+			double TFar = TNumericLimits<double>::Max();
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				const double E = Extents[Axis] + Eps;
+				const double TMin = (Center[Axis] - E - Origin[Axis]) * InvDirection[Axis];
+				const double TMax = (Center[Axis] + E - Origin[Axis]) * InvDirection[Axis];
+				const double TEnter = bNegative[Axis] ? TMax : TMin;
+				const double TExit = bNegative[Axis] ? TMin : TMax;
+				// An origin on a box plane parallel to the ray gives 0 * inf = NaN. Comparisons with NaN are false and leave TNear and TFar unchanged.
+				TNear = (TEnter > TNear) ? TEnter : TNear;
+				TFar = (TExit < TFar) ? TExit : TFar;
+			}
+			return (TNear <= TFar) ? TNear : TNumericLimits<double>::Max();
+		}
+	};
 
 public:
 	static constexpr double DOUBLE_MAX = TNumericLimits<double>::Max();
@@ -231,99 +308,69 @@ public:
 		return OutTriangleID != IndexConstants::InvalidID;
 	}
 
-protected:
+private:
 	// bEarlyStop causes the traversal to stop as soon as any triangle closer than NearestDistSqr is found
 	// @return true if an early stop triangle was found
 	template<bool bEarlyStop = false>
 	bool find_nearest_tri(int IBox, const FVector3d& P, double& NearestDistSqr, int& TID, const FQueryOptions& Options) const
 	{
-		int idx = BoxToIndex[IBox];
-		if (idx < TrianglesEnd)
-		{ // triangle-list case, array is [N t1 t2 ... tN]
-			int num_tris = IndexList[idx];
-			for (int i = 1; i <= num_tris; ++i)
+		FTraversalStack Stack;
+		int32 Child = GetBoxChild(IBox);
+		int32 NumTris = GetBoxNumTris(IBox);
+		while (true)
+		{
+			if (NumTris >= 0)
 			{
-				int ti = IndexList[idx + i];
-				if (Options.TriangleFilterF != nullptr && Options.TriangleFilterF(ti) == false)
+				for (int32 Idx = Child, EndIdx = Child + NumTris; Idx < EndIdx; ++Idx)
 				{
-					continue;
-				}
-				double fTriDistSqr = TMeshQueries<TriangleMeshType>::TriDistanceSqr(*Mesh, ti, P);
-				if (fTriDistSqr < NearestDistSqr)
-				{
-					NearestDistSqr = fTriDistSqr;
-					TID = ti;
-					if constexpr (bEarlyStop)
+					int ti = TriangleIDs.GetData()[Idx];
+					if (Options.TriangleFilterF != nullptr && Options.TriangleFilterF(ti) == false)
 					{
-						return true;
+						continue;
 					}
-				}
-			}
-		}
-		else
-		{ // internal node, either 1 or 2 child boxes
-			int iChild1 = IndexList[idx];
-			if (iChild1 < 0)
-			{ // 1 child, descend if nearer than cur min-dist
-				iChild1 = (-iChild1) - 1;
-				double fChild1DistSqr = BoxDistanceSqr(iChild1, P);
-				if (fChild1DistSqr <= NearestDistSqr)
-				{
-					bool bFoundEarly = find_nearest_tri<bEarlyStop>(iChild1, P, NearestDistSqr, TID, Options);
-					if (bEarlyStop && bFoundEarly)
+					double fTriDistSqr = TMeshQueries<TriangleMeshType>::TriDistanceSqr(*Mesh, ti, P);
+					if (fTriDistSqr < NearestDistSqr)
 					{
-						return true;
+						NearestDistSqr = fTriDistSqr;
+						TID = ti;
+						if constexpr (bEarlyStop)
+						{
+							return true;
+						}
 					}
 				}
 			}
 			else
-			{ // 2 children, descend closest first
-				iChild1 = iChild1 - 1;
-				int iChild2 = IndexList[idx + 1] - 1;
-
-				double fChild1DistSqr = BoxDistanceSqr(iChild1, P);
-				double fChild2DistSqr = BoxDistanceSqr(iChild2, P);
+			{ // internal node, descend closest child first
+				const FBoxNode& Node = Nodes.GetData()[Child];
+				double fChild1DistSqr = BoxDistanceSqr(Node.Center[0], Node.Extents[0], P);
+				double fChild2DistSqr = BoxDistanceSqr(Node.Center[1], Node.Extents[1], P);
 				if (fChild1DistSqr < fChild2DistSqr)
 				{
 					if (fChild1DistSqr < NearestDistSqr)
 					{
-						bool bFoundEarly1 = find_nearest_tri<bEarlyStop>(iChild1, P, NearestDistSqr, TID, Options);
-						if (bEarlyStop && bFoundEarly1)
-						{
-							return true;
-						}
-						if (fChild2DistSqr < NearestDistSqr)
-						{
-							bool bFoundEarly2 = find_nearest_tri<bEarlyStop>(iChild2, P, NearestDistSqr, TID, Options);
-							if (bEarlyStop && bFoundEarly2)
-							{
-								return true;
-							}
-						}
+						Stack.Add({ Node.Child[1], Node.NumTris[1], fChild2DistSqr });
+						Child = Node.Child[0];
+						NumTris = Node.NumTris[0];
+						continue;
 					}
 				}
 				else
 				{
 					if (fChild2DistSqr < NearestDistSqr)
 					{
-						bool bFoundEarly1 = find_nearest_tri<bEarlyStop>(iChild2, P, NearestDistSqr, TID, Options);
-						if (bEarlyStop && bFoundEarly1)
-						{
-							return true;
-						}
-						if (fChild1DistSqr < NearestDistSqr)
-						{
-							bool bFoundEarly2 = find_nearest_tri<bEarlyStop>(iChild1, P, NearestDistSqr, TID, Options);
-							if (bEarlyStop && bFoundEarly2)
-							{
-								return true;
-							}
-						}
+						Stack.Add({ Node.Child[0], Node.NumTris[0], fChild1DistSqr });
+						Child = Node.Child[1];
+						NumTris = Node.NumTris[1];
+						continue;
 					}
 				}
 			}
+			if (!PopStack(Stack, Child, NumTris, [&NearestDistSqr](double DistSqr) { return DistSqr < NearestDistSqr; }))
+			{
+				return false;
+			}
 		}
-		return false;
 	}
 
 
@@ -351,74 +398,65 @@ public:
 	}
 
 
-protected:
+private:
 	void find_nearest_vertex(int IBox, const FVector3d& P, double& NearestDistSqr,
 		int& NearestVertexID, const FQueryOptions& Options)
 	{
-		int idx = BoxToIndex[IBox];
-		if (idx < TrianglesEnd)
-		{ // triangle-list case, array is [N t1 t2 ... tN]
-			int num_tris = IndexList[idx];
-			for (int i = 1; i <= num_tris; ++i)
+		FTraversalStack Stack;
+		int32 Child = GetBoxChild(IBox);
+		int32 NumTris = GetBoxNumTris(IBox);
+		while (true)
+		{
+			if (NumTris >= 0)
 			{
-				int ti = IndexList[idx + i];
-				if (Options.TriangleFilterF != nullptr && Options.TriangleFilterF(ti) == false)
+				for (int32 Idx = Child, EndIdx = Child + NumTris; Idx < EndIdx; ++Idx)
 				{
-					continue;
-				}
-				FIndex3i Triangle = Mesh->GetTriangle(ti);
-				for (int j = 0; j < 3; ++j) 
-				{
-					double VertexDistSqr = DistanceSquared((FVector3d)Mesh->GetVertex(Triangle[j]), P);
-					if (VertexDistSqr < NearestDistSqr) 
+					int ti = TriangleIDs.GetData()[Idx];
+					if (Options.TriangleFilterF != nullptr && Options.TriangleFilterF(ti) == false)
 					{
-						NearestDistSqr = VertexDistSqr;
-						NearestVertexID = Triangle[j];
+						continue;
+					}
+					FIndex3i Triangle = Mesh->GetTriangle(ti);
+					for (int j = 0; j < 3; ++j)
+					{
+						double VertexDistSqr = DistanceSquared((FVector3d)Mesh->GetVertex(Triangle[j]), P);
+						if (VertexDistSqr < NearestDistSqr)
+						{
+							NearestDistSqr = VertexDistSqr;
+							NearestVertexID = Triangle[j];
+						}
 					}
 				}
 			}
-		}
-		else
-		{ // internal node, either 1 or 2 child boxes
-			int iChild1 = IndexList[idx];
-			if (iChild1 < 0)
-			{ // 1 child, descend if nearer than cur min-dist
-				iChild1 = (-iChild1) - 1;
-				double fChild1DistSqr = BoxDistanceSqr(iChild1, P);
-				if (fChild1DistSqr <= NearestDistSqr)
-				{
-					find_nearest_vertex(iChild1, P, NearestDistSqr, NearestVertexID, Options);
-				}
-			}
 			else
-			{ // 2 children, descend closest first
-				iChild1 = iChild1 - 1;
-				int iChild2 = IndexList[idx + 1] - 1;
-
-				double fChild1DistSqr = BoxDistanceSqr(iChild1, P);
-				double fChild2DistSqr = BoxDistanceSqr(iChild2, P);
+			{ // internal node, descend closest child first
+				const FBoxNode& Node = Nodes.GetData()[Child];
+				double fChild1DistSqr = BoxDistanceSqr(Node.Center[0], Node.Extents[0], P);
+				double fChild2DistSqr = BoxDistanceSqr(Node.Center[1], Node.Extents[1], P);
 				if (fChild1DistSqr < fChild2DistSqr)
 				{
 					if (fChild1DistSqr < NearestDistSqr)
 					{
-						find_nearest_vertex(iChild1, P, NearestDistSqr, NearestVertexID, Options);
-						if (fChild2DistSqr < NearestDistSqr)
-						{
-							find_nearest_vertex(iChild2, P, NearestDistSqr, NearestVertexID, Options);
-						}
+						Stack.Add({ Node.Child[1], Node.NumTris[1], fChild2DistSqr });
+						Child = Node.Child[0];
+						NumTris = Node.NumTris[0];
+						continue;
 					}
 				}
 				else
 				{
 					if (fChild2DistSqr < NearestDistSqr)
 					{
-						find_nearest_vertex(iChild2, P, NearestDistSqr, NearestVertexID, Options);
-						if (fChild1DistSqr < NearestDistSqr)
-						{
-							find_nearest_vertex(iChild1, P, NearestDistSqr, NearestVertexID, Options);
-						}
+						Stack.Add({ Node.Child[0], Node.NumTris[0], fChild1DistSqr });
+						Child = Node.Child[1];
+						NumTris = Node.NumTris[1];
+						continue;
 					}
 				}
+			}
+			if (!PopStack(Stack, Child, NumTris, [&NearestDistSqr](double DistSqr) { return DistSqr < NearestDistSqr; }))
+			{
+				return;
 			}
 		}
 	}
@@ -534,81 +572,72 @@ private:
 		return true;
 	}
 
-protected:
+private:
 	template<typename RayType = FRay3d>
 	void FindHitTriangle(
 		int IBox, const RayType& Ray, double& NearestT, int& TID, FVector3d& BaryCoords,
 		const FQueryOptions& Options = FQueryOptions()) const
 	{
-		int idx = BoxToIndex[IBox];
-		if (idx < TrianglesEnd)
-		{ // triangle-list case, array is [N t1 t2 ... tN]
-			FTriangle3d Triangle;
-			int num_tris = IndexList[idx];
-			for (int i = 1; i <= num_tris; ++i)
+		const FBoxRayTest BoxTest(Ray.Origin, Ray.Direction, GetRayBoxEps(IBox, Ray.Origin));
+		FTriangle3d Triangle;
+		FTraversalStack Stack;
+		int32 Child = GetBoxChild(IBox);
+		int32 NumTris = GetBoxNumTris(IBox);
+		while (true)
+		{
+			if (NumTris >= 0)
 			{
-				int ti = IndexList[idx + i];
-				if (Options.TriangleFilterF != nullptr && Options.TriangleFilterF(ti) == false)
+				for (int32 Idx = Child, EndIdx = Child + NumTris; Idx < EndIdx; ++Idx)
 				{
-					continue;
-				}
-
-				Mesh->GetTriVertices(ti, Triangle.V[0], Triangle.V[1], Triangle.V[2]);
-				TIntrRay3Triangle3<double, RayType> Query(Ray, Triangle);
-				if (Query.Find())
-				{
-					if (Query.RayParameter < NearestT)
+					int ti = TriangleIDs.GetData()[Idx];
+					if (Options.TriangleFilterF != nullptr && Options.TriangleFilterF(ti) == false)
 					{
-						NearestT = Query.RayParameter;
-						TID = ti;
-						BaryCoords = Query.TriangleBaryCoords;
+						continue;
+					}
+
+					Mesh->GetTriVertices(ti, Triangle.V[0], Triangle.V[1], Triangle.V[2]);
+					TIntrRay3Triangle3<double, RayType> Query(Ray, Triangle);
+					if (Query.Find())
+					{
+						if (Query.RayParameter < NearestT)
+						{
+							NearestT = Query.RayParameter;
+							TID = ti;
+							BaryCoords = Query.TriangleBaryCoords;
+						}
 					}
 				}
 			}
-		}
-		else
-		{ // internal node, either 1 or 2 child boxes
-			double e = FMathd::ZeroTolerance;
-
-			int iChild1 = IndexList[idx];
-			if (iChild1 < 0)
-			{ // 1 child, descend if nearer than cur min-dist
-				iChild1 = (-iChild1) - 1;
-				double fChild1T = box_ray_intersect_t(iChild1, Ray);
-				if (fChild1T <= NearestT + e)
-				{
-					FindHitTriangle(iChild1, Ray, NearestT, TID, BaryCoords, Options);
-				}
-			}
 			else
-			{ // 2 children, descend closest first
-				iChild1 = iChild1 - 1;
-				int iChild2 = IndexList[idx + 1] - 1;
-
-				double fChild1T = box_ray_intersect_t(iChild1, Ray);
-				double fChild2T = box_ray_intersect_t(iChild2, Ray);
+			{ // internal node, descend closest child first
+				double e = FMathd::ZeroTolerance;
+				const FBoxNode& Node = Nodes.GetData()[Child];
+				double fChild1T = BoxTest.BoxT(Node.Center[0], Node.Extents[0]);
+				double fChild2T = BoxTest.BoxT(Node.Center[1], Node.Extents[1]);
 				if (fChild1T < fChild2T)
 				{
 					if (fChild1T <= NearestT + e)
 					{
-						FindHitTriangle(iChild1, Ray, NearestT, TID, BaryCoords, Options);
-						if (fChild2T <= NearestT + e)
-						{
-							FindHitTriangle(iChild2, Ray, NearestT, TID, BaryCoords, Options);
-						}
+						Stack.Add({ Node.Child[1], Node.NumTris[1], fChild2T });
+						Child = Node.Child[0];
+						NumTris = Node.NumTris[0];
+						continue;
 					}
 				}
 				else
 				{
 					if (fChild2T <= NearestT + e)
 					{
-						FindHitTriangle(iChild2, Ray, NearestT, TID, BaryCoords, Options);
-						if (fChild1T <= NearestT + e)
-						{
-							FindHitTriangle(iChild1, Ray, NearestT, TID, BaryCoords, Options);
-						}
+						Stack.Add({ Node.Child[0], Node.NumTris[0], fChild1T });
+						Child = Node.Child[1];
+						NumTris = Node.NumTris[1];
+						continue;
 					}
 				}
+			}
+			if (!PopStack(Stack, Child, NumTris, [&NearestT](double T) { return T <= NearestT + FMathd::ZeroTolerance; }))
+			{
+				return;
 			}
 		}
 	}
@@ -623,70 +652,62 @@ protected:
         //   MaxDistance to TNumericLimits<double>::Max(), then we will test all boxes (!)
         const double MaxDistance = (Options.MaxDistance < TNumericLimits<float>::Max()) ? Options.MaxDistance : TNumericLimits<float>::Max();
 		static constexpr double e = FMathd::ZeroTolerance;
-		
-		int idx = BoxToIndex[IBox];
-		if (idx < TrianglesEnd)
-		{ // triangle-list case, array is [N t1 t2 ... tN]
-			FTriangle3d Triangle;
-			int num_tris = IndexList[idx];
-			for (int i = 1; i <= num_tris; ++i)
-			{
-				int ti = IndexList[idx + i];
-				if (Options.TriangleFilterF != nullptr && Options.TriangleFilterF(ti) == false)
-				{
-					continue;
-				}
 
-				Mesh->GetTriVertices(ti, Triangle.V[0], Triangle.V[1], Triangle.V[2]);
-				TIntrRay3Triangle3<double, RayType> Query(Ray, Triangle);
-				if (Query.Find() && Query.RayParameter <= MaxDistance + e)
+		const FBoxRayTest BoxTest(Ray.Origin, Ray.Direction, GetRayBoxEps(IBox, Ray.Origin));
+		FTriangle3d Triangle;
+		FTraversalStack Stack;
+		int32 Child = GetBoxChild(IBox);
+		int32 NumTris = GetBoxNumTris(IBox);
+		while (true)
+		{
+			if (NumTris >= 0)
+			{
+				for (int32 Idx = Child, EndIdx = Child + NumTris; Idx < EndIdx; ++Idx)
 				{
-					MeshIntersection::FHitIntersectionResult NewIntersection({ti, Query.RayParameter, Query.TriangleBaryCoords});
-					Intersections.Emplace(MoveTemp(NewIntersection));
-				}
-			}
-		}
-		else
-		{ // internal node, either 1 or 2 child boxes
-			int iChild1 = IndexList[idx];
-			if (iChild1 < 0)
-			{ // 1 child, descend if nearer than cur min-dist
-				iChild1 = (-iChild1) - 1;
-				double fChild1T = box_ray_intersect_t(iChild1, Ray);
-				if (fChild1T <= MaxDistance + e)
-				{
-					FindHitTriangles(iChild1, Ray, Intersections, Options);
+					int ti = TriangleIDs.GetData()[Idx];
+					if (Options.TriangleFilterF != nullptr && Options.TriangleFilterF(ti) == false)
+					{
+						continue;
+					}
+
+					Mesh->GetTriVertices(ti, Triangle.V[0], Triangle.V[1], Triangle.V[2]);
+					TIntrRay3Triangle3<double, RayType> Query(Ray, Triangle);
+					if (Query.Find() && Query.RayParameter <= MaxDistance + e)
+					{
+						MeshIntersection::FHitIntersectionResult NewIntersection({ti, Query.RayParameter, Query.TriangleBaryCoords});
+						Intersections.Emplace(MoveTemp(NewIntersection));
+					}
 				}
 			}
 			else
-			{ // 2 children, descend closest first
-				iChild1 = iChild1 - 1;
-				int iChild2 = IndexList[idx + 1] - 1;
-
-				double fChild1T = box_ray_intersect_t(iChild1, Ray);
-				double fChild2T = box_ray_intersect_t(iChild2, Ray);
+			{ // internal node, descend closest child first
+				const FBoxNode& Node = Nodes.GetData()[Child];
+				double fChild1T = BoxTest.BoxT(Node.Center[0], Node.Extents[0]);
+				double fChild2T = BoxTest.BoxT(Node.Center[1], Node.Extents[1]);
 				if (fChild1T < fChild2T)
 				{
 					if (fChild1T <= MaxDistance + e)
 					{
-						FindHitTriangles(iChild1, Ray, Intersections, Options);
-						if (fChild2T <= MaxDistance + e)
-						{
-							FindHitTriangles(iChild2, Ray, Intersections, Options);
-						}
+						Stack.Add({ Node.Child[1], Node.NumTris[1], fChild2T });
+						Child = Node.Child[0];
+						NumTris = Node.NumTris[0];
+						continue;
 					}
 				}
 				else
 				{
 					if (fChild2T <= MaxDistance + e)
 					{
-						FindHitTriangles(iChild2, Ray, Intersections, Options);
-						if (fChild1T <= MaxDistance + e)
-						{
-							FindHitTriangles(iChild1, Ray, Intersections, Options);
-						}
+						Stack.Add({ Node.Child[0], Node.NumTris[0], fChild1T });
+						Child = Node.Child[1];
+						NumTris = Node.NumTris[1];
+						continue;
 					}
 				}
+			}
+			if (!PopStack(Stack, Child, NumTris, [MaxDistance](double T) { return T <= MaxDistance + e; }))
+			{
+				return;
 			}
 		}
 	}
@@ -711,95 +732,69 @@ public:
 		return bFoundHit;
 	}
 
-protected:
+private:
 	bool TestAnyHitTriangle(
 		int IBox, const FRay3d& Ray, int32& HitTIDOut, double MaxDistance,
 		const FQueryOptions& Options = FQueryOptions()) const
 	{
-		int idx = BoxToIndex[IBox];
-		if (idx < TrianglesEnd)
-		{ // triangle-list case, array is [N t1 t2 ... tN]
-			FVector3d A, B, C;
-			int num_tris = IndexList[idx];
-			for (int i = 1; i <= num_tris; ++i)
+		const FBoxRayTest BoxTest(Ray.Origin, Ray.Direction, GetRayBoxEps(IBox, Ray.Origin));
+		double e = FMathd::ZeroTolerance;
+		FVector3d A, B, C;
+		FTraversalStack Stack;
+		int32 Child = GetBoxChild(IBox);
+		int32 NumTris = GetBoxNumTris(IBox);
+		while (true)
+		{
+			if (NumTris >= 0)
 			{
-				int ti = IndexList[idx + i];
-				if (Options.TriangleFilterF != nullptr && Options.TriangleFilterF(ti) == false)
+				for (int32 Idx = Child, EndIdx = Child + NumTris; Idx < EndIdx; ++Idx)
 				{
-					continue;
-				}
-				Mesh->GetTriVertices(ti, A, B, C);
-				// TODO: RayTriangleTest does most of the work of Query.Find(); test if it's faster to just do Query.Find() directly.
-				if ( IntersectionUtil::RayTriangleTest(Ray.Origin, Ray.Direction, A,B,C) ) 
-				{
-					FIntrRay3Triangle3d Query = FIntrRay3Triangle3d(Ray, FTriangle3d(A,B,C));
-					if (Query.Find() && Query.RayParameter < Options.MaxDistance)
+					int ti = TriangleIDs.GetData()[Idx];
+					if (Options.TriangleFilterF != nullptr && Options.TriangleFilterF(ti) == false)
 					{
-						return true;
+						continue;
 					}
-				}
-			}
-		}
-		else
-		{ // internal node, either 1 or 2 child boxes
-			double e = FMathd::ZeroTolerance;
-			int iChild1 = IndexList[idx];
-			if (iChild1 < 0)
-			{ // 1 child, descend if nearer than cur min-dist
-				iChild1 = (-iChild1) - 1;
-				double fChild1T = box_ray_intersect_t(iChild1, Ray);
-				if (fChild1T <= MaxDistance + e)
-				{
-					if (TestAnyHitTriangle(iChild1, Ray, HitTIDOut, MaxDistance, Options))
+					Mesh->GetTriVertices(ti, A, B, C);
+					double RayT;
+					FVector3d BaryCoords;
+					EIntersectionType IntersectionType;
+					if (FIntrRay3Triangle3d::FindIntersection(Ray, FTriangle3d(A, B, C), RayT, BaryCoords, IntersectionType) && RayT < Options.MaxDistance)
 					{
 						return true;
 					}
 				}
 			}
 			else
-			{ // 2 children, descend closest first
-				iChild1 = iChild1 - 1;
-				int iChild2 = IndexList[idx + 1] - 1;
-
-				double fChild1T = box_ray_intersect_t(iChild1, Ray);
-				double fChild2T = box_ray_intersect_t(iChild2, Ray);
+			{ // internal node, descend closest child first
+				const FBoxNode& Node = Nodes.GetData()[Child];
+				double fChild1T = BoxTest.BoxT(Node.Center[0], Node.Extents[0]);
+				double fChild2T = BoxTest.BoxT(Node.Center[1], Node.Extents[1]);
 				if (fChild1T < fChild2T)
 				{
 					if (fChild1T <= MaxDistance + e)
 					{
-						if (TestAnyHitTriangle(iChild1, Ray, HitTIDOut, MaxDistance, Options))
-						{
-							return true;
-						}
-						if (fChild2T <= MaxDistance + e)
-						{
-							if (TestAnyHitTriangle(iChild2, Ray, HitTIDOut, MaxDistance, Options))
-							{
-								return true;
-							}
-						}
+						Stack.Add({ Node.Child[1], Node.NumTris[1], fChild2T });
+						Child = Node.Child[0];
+						NumTris = Node.NumTris[0];
+						continue;
 					}
 				}
 				else
 				{
 					if (fChild2T <= MaxDistance + e)
 					{
-						if (TestAnyHitTriangle(iChild2, Ray, HitTIDOut, MaxDistance, Options))
-						{
-							return true;
-						}
-						if (fChild1T <= MaxDistance + e)
-						{
-							if (TestAnyHitTriangle(iChild1, Ray, HitTIDOut, MaxDistance, Options))
-							{
-								return true;
-							}
-						}
+						Stack.Add({ Node.Child[0], Node.NumTris[0], fChild1T });
+						Child = Node.Child[1];
+						NumTris = Node.NumTris[1];
+						continue;
 					}
 				}
 			}
+			if (!PopStack(Stack, Child, NumTris, [MaxDistance, e](double T) { return T <= MaxDistance + e; }))
+			{
+				return false;
+			}
 		}
-		return false;
 	}
 
 
@@ -881,23 +876,18 @@ public:
 		}
 	}
 
-protected:
-	// Traversal implementation. you can override to customize this if necessary.
-	virtual void TreeTraversalImpl(
+private:
+	void TreeTraversalImpl(
 		int IBox, int Depth, FTreeTraversal& Traversal, const FQueryOptions& Options
 	) const
 	{
-		int idx = BoxToIndex[IBox];
-
-		if (idx < TrianglesEnd)
+		if (IsLeafBox(IBox))
 		{
 			Traversal.BeginBoxTrianglesF(IBox, Depth);
 
-			// triangle-list case, array is [N t1 t2 ... tN]
-			int n = IndexList[idx];
-			for (int i = 1; i <= n; ++i)
+			for (int32 Idx = GetBoxChild(IBox), EndIdx = Idx + GetBoxNumTris(IBox); Idx < EndIdx; ++Idx)
 			{
-				int ti = IndexList[idx + i];
+				int ti = TriangleIDs.GetData()[Idx];
 				if (Options.TriangleFilterF != nullptr && Options.TriangleFilterF(ti) == false)
 				{
 					continue;
@@ -909,30 +899,17 @@ protected:
 		}
 		else
 		{
-			int i0 = IndexList[idx];
-			if (i0 < 0)
+			int32 Node = GetBoxChild(IBox);
+			int i0 = 2 * Node;
+			if (Traversal.NextBoxF(GetBox(i0), Depth + 1))
 			{
-				// negative index means we only have one 'child' Box to descend into
-				i0 = (-i0) - 1;
-				if (Traversal.NextBoxF(GetBox(i0), Depth + 1))
-				{
-					TreeTraversalImpl(i0, Depth + 1, Traversal, Options);
-				}
+				TreeTraversalImpl(i0, Depth + 1, Traversal, Options);
 			}
-			else
+
+			int i1 = 2 * Node + 1;
+			if (Traversal.NextBoxF(GetBox(i1), Depth + 1))
 			{
-				// positive index, two sequential child Box indices to descend into
-				i0 = i0 - 1;
-				if (Traversal.NextBoxF(GetBox(i0), Depth + 1))
-				{
-					TreeTraversalImpl(i0, Depth + 1, Traversal, Options);
-				}
-				
-				int i1 = IndexList[idx + 1] - 1;
-				if (Traversal.NextBoxF(GetBox(i1), Depth + 1))
-				{
-					TreeTraversalImpl(i1, Depth + 1, Traversal, Options);
-				}
+				TreeTraversalImpl(i1, Depth + 1, Traversal, Options);
 			}
 		}
 	}
@@ -1142,15 +1119,46 @@ public:
 	}
 
 
-protected:
+private:
 	//
 	// Internals - data structures, construction, etc
 	//
 
+	const FVector3d& GetBoxCenter(int IBox) const
+	{
+		checkSlow(Nodes.IsValidIndex(IBox >> 1));
+		return Nodes.GetData()[IBox >> 1].Center[IBox & 1];
+	}
+
+	const FVector3d& GetBoxExtents(int IBox) const
+	{
+		checkSlow(Nodes.IsValidIndex(IBox >> 1));
+		return Nodes.GetData()[IBox >> 1].Extents[IBox & 1];
+	}
+
+	// Returns the child node index of an internal box, or the start of a leaf box's range in TriangleIDs
+	int32 GetBoxChild(int IBox) const
+	{
+		checkSlow(Nodes.IsValidIndex(IBox >> 1));
+		return Nodes.GetData()[IBox >> 1].Child[IBox & 1];
+	}
+
+	// Returns the triangle count of a leaf box, INDEX_NONE for an internal box
+	int32 GetBoxNumTris(int IBox) const
+	{
+		checkSlow(Nodes.IsValidIndex(IBox >> 1));
+		return Nodes.GetData()[IBox >> 1].NumTris[IBox & 1];
+	}
+
+	bool IsLeafBox(int IBox) const
+	{
+		return GetBoxNumTris(IBox) >= 0;
+	}
+
 	FAxisAlignedBox3d GetBox(int IBox) const
 	{
-		const FVector3d& c = BoxCenters[IBox];
-		const FVector3d& e = BoxExtents[IBox];
+		const FVector3d& c = GetBoxCenter(IBox);
+		const FVector3d& e = GetBoxExtents(IBox);
 		FVector3d Min = c - e, Max = c + e;
 		return FAxisAlignedBox3d(Min, Max);
 	}
@@ -1170,8 +1178,8 @@ protected:
 
 	FAxisAlignedBox3d GetBoxEps(int IBox, double Epsilon = FMathd::ZeroTolerance) const
 	{
-		const FVector3d& c = BoxCenters[IBox];
-		FVector3d e = BoxExtents[IBox];
+		const FVector3d& c = GetBoxCenter(IBox);
+		FVector3d e = GetBoxExtents(IBox);
 		e[0] += Epsilon;
 		e[1] += Epsilon;
 		e[2] += Epsilon;
@@ -1179,25 +1187,35 @@ protected:
 		return FAxisAlignedBox3d(Min, Max);
 	}
 
-protected:
+private:
 	// TODO: move BoxEps to IMeshSpatial::FQueryOptions
 	double BoxEps = FMathd::ZeroTolerance;
 public:
 
 	/**
-	 * Sets the box intersection tolerance
+	 * Sets how far box tests pad tree boxes. Use the distance within which leaf tests accept a triangle, such as the tri-tri test's tolerance.
 	 * TODO: move into the IMeshSpatial::FQueryOptions and delete this function
 	 */
 	void SetTolerance(double Tolerance)
 	{
-		BoxEps = Tolerance;
+		BoxEps = FMath::Max(Tolerance, 0.0);
+	}
+
+private:
+	// Returns BoxEps raised above the slab test's rounding error for rays from Origin into the boxes below IBox
+	double GetRayBoxEps(int32 IBox, const FVector3d& Origin) const
+	{
+		const double MaxBoxCoord = (GetBoxCenter(IBox).GetAbs() + GetBoxExtents(IBox)).GetMax();
+		return FMath::Max(BoxEps, 16.0 * FMathd::Epsilon * (Origin.GetAbsMax() + MaxBoxCoord));
 	}
 
 	double BoxDistanceSqr(int IBox, const FVector3d& V) const
 	{
-		const FVector3d& c = BoxCenters[IBox];
-		const FVector3d& e = BoxExtents[IBox];
+		return BoxDistanceSqr(GetBoxCenter(IBox), GetBoxExtents(IBox), V);
+	}
 
+	static double BoxDistanceSqr(const FVector3d& c, const FVector3d& e, const FVector3d& V)
+	{
 		// per-axis delta is max(abs(P-c) - e, 0)... ?
 		double dx = FMath::Max(fabs(V.X - c.X) - e.X, 0.0);
 		double dy = FMath::Max(fabs(V.Y - c.Y) - e.Y, 0.0);
@@ -1211,24 +1229,6 @@ public:
 		return Box.Contains(P);
 	}
 
-	template<typename RayType>
-	double box_ray_intersect_t(int IBox, const RayType& Ray) const
-	{
-		const FVector3d& c = BoxCenters[IBox];
-		FVector3d e = BoxExtents[IBox] + BoxEps;
-		FAxisAlignedBox3d Box(c - e, c + e);
-
-		double ray_t = TNumericLimits<double>::Max();
-		if (FIntrRay3AxisAlignedBox3d::FindIntersection(Ray.Origin, Ray.Direction, Box, ray_t))
-		{
-			return ray_t;
-		}
-		else
-		{
-			return TNumericLimits<double>::Max();
-		}
-	}
-
 	bool box_box_intersect(int IBox, const FAxisAlignedBox3d& TestBox) const
 	{
 		// [TODO] could compute this w/o constructing box
@@ -1237,50 +1237,21 @@ public:
 		return Box.Intersects(TestBox);
 	}
 
+public:
 	SIZE_T GetByteCount() const
 	{
-		return BoxToIndex.GetByteCount() + BoxCenters.GetByteCount() + BoxExtents.GetByteCount() + IndexList.GetByteCount();
+		return Nodes.GetAllocatedSize() + TriangleIDs.GetAllocatedSize();
 	}
 
-	// storage for Box Nodes.
-	//   - BoxToIndex is a pointer into IndexList
-	//   - BoxCenters and BoxExtents are the Centers/extents of the bounding boxes
-	TDynamicVector<int> BoxToIndex;
-	TDynamicVector<FVector3d> BoxCenters;
-	TDynamicVector<FVector3d> BoxExtents;
+private:
+	// Depth-first. Box ID 2*N+K is child box K of node N. Node 0 holds the root box as child box 0.
+	TArray<FBoxNode> Nodes;
 
-	// list of indices for a given Box. There is *no* marker/sentinel between
-	// boxes, you have to get the starting index from BoxToIndex[]
-	//
-	// There are three kinds of records:
-	//   - if i < TrianglesEnd, then the list is a number of Triangles,
-	//       stored as [N t1 t2 t3 ... tN]
-	//   - if i > TrianglesEnd and IndexList[i] < 0, this is a single-child
-	//       internal Box, with index (-IndexList[i])-1     (shift-by-one in case actual value is 0!)
-	//   - if i > TrianglesEnd and IndexList[i] > 0, this is a two-child
-	//       internal Box, with indices IndexList[i]-1 and IndexList[i+1]-1
-	TDynamicVector<int> IndexList;
+	// triangles of all leaves, in depth-first leaf order
+	TArray<int32> TriangleIDs;
 
-	// IndexList[i] for i < TrianglesEnd is a triangle-index list, otherwise Box-index pair/single
-	int TrianglesEnd = -1;
-
-	// BoxToIndex[RootIndex] is the root node of the tree
-	int RootIndex = -1;
-
-	struct FBoxesSet
-	{
-		TDynamicVector<int> BoxToIndex;
-		TDynamicVector<FVector3d> BoxCenters;
-		TDynamicVector<FVector3d> BoxExtents;
-		TDynamicVector<int> IndexList;
-		int IBoxCur;
-		int IIndicesCur;
-		FBoxesSet()
-		{
-			IBoxCur = 0;
-			IIndicesCur = 0;
-		}
-	};
+	// box ID of the root box, INDEX_NONE before the tree is built
+	int RootIndex = INDEX_NONE;
 
 
 	void BuildTopDown(bool bSorted)
@@ -1344,80 +1315,37 @@ public:
 
 	void BuildTopDown(TArray<int>& Triangles, TArray<FVector3d>& Centers, int32 NumTriangles)
 	{
-		FBoxesSet Tris;
-		FBoxesSet Nodes;
-		FAxisAlignedBox3d rootBox;
-		int rootnode =
-			//(bSorted) ? split_tri_set_sorted(Triangles, Centers, 0, NumTriangles, 0, TopDownLeafMaxTriCount, Tris, Nodes, out rootBox) :
-			SplitTriSetMidpoint(Triangles, Centers, 0, NumTriangles, 0, TopDownLeafMaxTriCount, Tris, Nodes, rootBox);
+		// Every split leaves at least one triangle on each side. Internal nodes are fewer than triangles.
+		Nodes.Reset(NumTriangles + 1);
+		Nodes.AddZeroed();
+		FAxisAlignedBox3d RootBox;
+		SplitTriSetMidpoint(Triangles, Centers, 0, NumTriangles, 0, TopDownLeafMaxTriCount, 0, 0, RootBox);
+		Nodes.Shrink();
 
-		BoxToIndex = MoveTemp(Tris.BoxToIndex);
-		BoxCenters = MoveTemp(Tris.BoxCenters);
-		BoxExtents = MoveTemp(Tris.BoxExtents);
-		IndexList = MoveTemp(Tris.IndexList);
-		TrianglesEnd = Tris.IIndicesCur;
-		int iIndexShift = TrianglesEnd;
-		int iBoxShift = Tris.IBoxCur;
-
-		// ok now append internal node boxes & index ptrs
-		for (int32 i = 0; i < Nodes.IBoxCur; ++i)
-		{
-			FVector3d NodeBoxCenter = Nodes.BoxCenters[i];		// cannot pass as argument in case a resize happens
-			BoxCenters.InsertAt(NodeBoxCenter, iBoxShift + i);
-			FVector3d NodeBoxExtents = Nodes.BoxExtents[i];
-			BoxExtents.InsertAt(NodeBoxExtents, iBoxShift + i);
-			// internal node indices are shifted
-			int NodeBoxIndex = Nodes.BoxToIndex[i];
-			BoxToIndex.InsertAt(iIndexShift + NodeBoxIndex, iBoxShift + i);
-		}
-
-		// now append index list
-		for (int32 i = 0; i < Nodes.IIndicesCur; ++i)
-		{
-			int child_box = Nodes.IndexList[i];
-			if (child_box < 0)
-			{ // this is a Triangles Box
-				child_box = (-child_box) - 1;
-			}
-			else
-			{
-				child_box += iBoxShift;
-			}
-			child_box = child_box + 1;
-			IndexList.InsertAt(child_box, iIndexShift + i);
-		}
-
-		RootIndex = rootnode + iBoxShift;
+		// SplitTriSetMidpoint partitions Triangles in place. A leaf's range is final once the leaf is created.
+		TriangleIDs = MoveTemp(Triangles);
+		TriangleIDs.Shrink();
+		RootIndex = 0;
 	}
 
 
-	int SplitTriSetMidpoint(
+	void SplitTriSetMidpoint(
 		TArray<int>& Triangles,
 		TArray<FVector3d>& Centers,
 		int IStart, int ICount, int Depth, int MinTriCount,
-		FBoxesSet& Tris, FBoxesSet& Nodes, FAxisAlignedBox3d& Box)
+		int32 ParentNode, int32 Slot, FAxisAlignedBox3d& Box)
 	{
 		Box = (Triangles.Num() > 0) ?
 			FAxisAlignedBox3d::Empty() : FAxisAlignedBox3d(FVector3d::Zero(), 0.0);
-		int IBox = -1;
 
 		if (ICount <= MinTriCount)
 		{
-			// append new Triangles Box
-			IBox = Tris.IBoxCur++;
-			Tris.BoxToIndex.InsertAt(Tris.IIndicesCur, IBox);
-
-			Tris.IndexList.InsertAt(ICount, Tris.IIndicesCur++);
 			for (int i = 0; i < ICount; ++i)
 			{
-				Tris.IndexList.InsertAt(Triangles[IStart + i], Tris.IIndicesCur++);
 				Box.Contain(TMeshQueries<TriangleMeshType>::GetTriBounds(*Mesh, Triangles[IStart + i]));
 			}
-
-			Tris.BoxCenters.InsertAt(Box.Center(), IBox);
-			Tris.BoxExtents.InsertAt(Box.Extents(), IBox);
-
-			return -(IBox + 1);
+			SetChildBox(ParentNode, Slot, Box, IStart, ICount);
+			return;
 		}
 
 		//compute interval along an axis and find midpoint
@@ -1480,22 +1408,22 @@ public:
 		}
 
 		// create child boxes
+		const int32 NodeIndex = Nodes.AddUninitialized();
 		FAxisAlignedBox3d box1;
-		int child0 = SplitTriSetMidpoint(Triangles, Centers, IStart, n0, Depth + 1, MinTriCount, Tris, Nodes, Box);
-		int child1 = SplitTriSetMidpoint(Triangles, Centers, IStart + n0, n1, Depth + 1, MinTriCount, Tris, Nodes, box1);
+		SplitTriSetMidpoint(Triangles, Centers, IStart, n0, Depth + 1, MinTriCount, NodeIndex, 0, Box);
+		SplitTriSetMidpoint(Triangles, Centers, IStart + n0, n1, Depth + 1, MinTriCount, NodeIndex, 1, box1);
 		Box.Contain(box1);
 
-		// append new Box
-		IBox = Nodes.IBoxCur++;
-		Nodes.BoxToIndex.InsertAt(Nodes.IIndicesCur, IBox);
+		SetChildBox(ParentNode, Slot, Box, NodeIndex, INDEX_NONE);
+	}
 
-		Nodes.IndexList.InsertAt(child0, Nodes.IIndicesCur++);
-		Nodes.IndexList.InsertAt(child1, Nodes.IIndicesCur++);
-
-		Nodes.BoxCenters.InsertAt(Box.Center(), IBox);
-		Nodes.BoxExtents.InsertAt(Box.Extents(), IBox);
-
-		return IBox;
+	void SetChildBox(int32 NodeIndex, int32 Slot, const FAxisAlignedBox3d& Box, int32 Child, int32 NumTris)
+	{
+		FBoxNode& Node = Nodes[NodeIndex];
+		Node.Center[Slot] = Box.Center();
+		Node.Extents[Slot] = Box.Extents();
+		Node.Child[Slot] = Child;
+		Node.NumTris[Slot] = NumTris;
 	}
 
 
@@ -1505,21 +1433,22 @@ public:
 		const FQueryOptions& Options, const FQueryOptions& OtherTreeOptions
 	) const
 	{
-		int idx = BoxToIndex[iBox];
-		int odx = OtherTree.BoxToIndex[oBox];
+		const bool bLeaf = IsLeafBox(iBox);
+		const bool bOtherLeaf = OtherTree.IsLeafBox(oBox);
 
-		if (idx < TrianglesEnd && odx < OtherTree.TrianglesEnd)
+		if (bLeaf && bOtherLeaf)
 		{
 			// ok we are at triangles for both trees, do triangle-level testing
 			FTriangle3d Tri, otri;
-			int num_tris = IndexList[idx], onum_tris = OtherTree.IndexList[odx];
+			int Start = GetBoxChild(iBox), oStart = OtherTree.GetBoxChild(oBox);
+			int num_tris = GetBoxNumTris(iBox), onum_tris = OtherTree.GetBoxNumTris(oBox);
 
 			FDistTriangle3Triangle3d dist;
 
 			// outer iteration is "other" tris that need to be transformed (more expensive)
-			for (int j = 1; j <= onum_tris; ++j)
+			for (int j = 0; j < onum_tris; ++j)
 			{
-				int tj = OtherTree.IndexList[odx + j];
+				int tj = OtherTree.TriangleIDs.GetData()[oStart + j];
 				if (OtherTreeOptions.TriangleFilterF != nullptr && OtherTreeOptions.TriangleFilterF(tj) == false)
 				{
 					continue;
@@ -1534,9 +1463,9 @@ public:
 				dist.SetTriangle(0, otri);
 
 				// inner iteration over "our" triangles
-				for (int i = 1; i <= num_tris; ++i)
+				for (int i = 0; i < num_tris; ++i)
 				{
-					int ti = IndexList[idx + i];
+					int ti = TriangleIDs.GetData()[Start + i];
 					if (Options.TriangleFilterF != nullptr && Options.TriangleFilterF(ti) == false)
 					{
 						continue;
@@ -1560,8 +1489,8 @@ public:
 		//   - if we hit triangles on "other", we have to descend ours
 		//   - otherwise, we alternate at each depth. This produces wider
 		//     branching but is significantly faster (~10x) for both hits and misses
-		bool bDescendOther = (idx < TrianglesEnd || depth % 2 == 0);
-		if (bDescendOther && odx < OtherTree.TrianglesEnd)
+		bool bDescendOther = (bLeaf || depth % 2 == 0);
+		if (bDescendOther && bOtherLeaf)
 		{
 			bDescendOther = false;      // can't
 		}
@@ -1572,48 +1501,36 @@ public:
 			// the other side, so we descend "their" children
 			FAxisAlignedBox3d bounds = GetBox(iBox);
 
-			int oChild1 = OtherTree.IndexList[odx];
-			if (oChild1 < 0)		// 1 child, descend if nearer than cur min-dist
+			int oNode = OtherTree.GetBoxChild(oBox);
+			int oChild1 = 2 * oNode;
+			int oChild2 = 2 * oNode + 1;
+
+			FAxisAlignedBox3d oChild1Box = OtherTree.GetBox(oChild1, TransformF);
+			FAxisAlignedBox3d oChild2Box = OtherTree.GetBox(oChild2, TransformF);
+
+			// descend closer box first
+			double d1Sqr = oChild1Box.DistanceSquared(bounds);
+			double d2Sqr = oChild2Box.DistanceSquared(bounds);
+			if (d2Sqr < d1Sqr)
 			{
-				oChild1 = (-oChild1) - 1;
-				FAxisAlignedBox3d oChild1Box = OtherTree.GetBox(oChild1, TransformF);
-				if (oChild1Box.DistanceSquared(bounds) < nearest_sqr)
+				if (d2Sqr < nearest_sqr)
+				{
+					find_nearest_triangles(iBox, OtherTree, TransformF, oChild2, depth + 1, nearest_sqr, nearest_pair, Options, OtherTreeOptions);
+				}
+				if (d1Sqr < nearest_sqr)
 				{
 					find_nearest_triangles(iBox, OtherTree, TransformF, oChild1, depth + 1, nearest_sqr, nearest_pair, Options, OtherTreeOptions);
 				}
 			}
-			else                            // 2 children
+			else
 			{
-				oChild1 = oChild1 - 1;
-				int oChild2 = OtherTree.IndexList[odx + 1] - 1;
-
-				FAxisAlignedBox3d oChild1Box = OtherTree.GetBox(oChild1, TransformF);
-				FAxisAlignedBox3d oChild2Box = OtherTree.GetBox(oChild2, TransformF);
-
-				// descend closer box first
-				double d1Sqr = oChild1Box.DistanceSquared(bounds);
-				double d2Sqr = oChild2Box.DistanceSquared(bounds);
-				if (d2Sqr < d1Sqr)
+				if (d1Sqr < nearest_sqr)
 				{
-					if (d2Sqr < nearest_sqr)
-					{
-						find_nearest_triangles(iBox, OtherTree, TransformF, oChild2, depth + 1, nearest_sqr, nearest_pair, Options, OtherTreeOptions);
-					}
-					if (d1Sqr < nearest_sqr)
-					{
-						find_nearest_triangles(iBox, OtherTree, TransformF, oChild1, depth + 1, nearest_sqr, nearest_pair, Options, OtherTreeOptions);
-					}
+					find_nearest_triangles(iBox, OtherTree, TransformF, oChild1, depth + 1, nearest_sqr, nearest_pair, Options, OtherTreeOptions);
 				}
-				else
+				if (d2Sqr < nearest_sqr)
 				{
-					if (d1Sqr < nearest_sqr)
-					{
-						find_nearest_triangles(iBox, OtherTree, TransformF, oChild1, depth + 1, nearest_sqr, nearest_pair, Options, OtherTreeOptions);
-					}
-					if (d2Sqr < nearest_sqr)
-					{
-						find_nearest_triangles(iBox, OtherTree, TransformF, oChild2, depth + 1, nearest_sqr, nearest_pair, Options, OtherTreeOptions);
-					}
+					find_nearest_triangles(iBox, OtherTree, TransformF, oChild2, depth + 1, nearest_sqr, nearest_pair, Options, OtherTreeOptions);
 				}
 			}
 		}
@@ -1622,44 +1539,33 @@ public:
 			// descend our tree nodes if they intersect w/ current bounds of other tree
 			FAxisAlignedBox3d oBounds = OtherTree.GetBox(oBox, TransformF);
 
-			int iChild1 = IndexList[idx];
-			if (iChild1 < 0)                  // 1 child, descend if nearer than cur min-dist
+			int Node = GetBoxChild(iBox);
+			int iChild1 = 2 * Node;
+			int iChild2 = 2 * Node + 1;
+
+			// descend closer box first
+			double d1Sqr = box_box_distsqr(iChild1, oBounds);
+			double d2Sqr = box_box_distsqr(iChild2, oBounds);
+			if (d2Sqr < d1Sqr)
 			{
-				iChild1 = (-iChild1) - 1;
-				if (box_box_distsqr(iChild1, oBounds) < nearest_sqr)
+				if (d2Sqr < nearest_sqr)
+				{
+					find_nearest_triangles(iChild2, OtherTree, TransformF, oBox, depth + 1, nearest_sqr, nearest_pair, Options, OtherTreeOptions);
+				}
+				if (d1Sqr < nearest_sqr)
 				{
 					find_nearest_triangles(iChild1, OtherTree, TransformF, oBox, depth + 1, nearest_sqr, nearest_pair, Options, OtherTreeOptions);
 				}
 			}
-			else                             // 2 children
+			else
 			{
-				iChild1 = iChild1 - 1;
-				int iChild2 = IndexList[idx + 1] - 1;
-
-				// descend closer box first
-				double d1Sqr = box_box_distsqr(iChild1, oBounds);
-				double d2Sqr = box_box_distsqr(iChild2, oBounds);
-				if (d2Sqr < d1Sqr)
+				if (d1Sqr < nearest_sqr)
 				{
-					if (d2Sqr < nearest_sqr)
-					{
-						find_nearest_triangles(iChild2, OtherTree, TransformF, oBox, depth + 1, nearest_sqr, nearest_pair, Options, OtherTreeOptions);
-					}
-					if (d1Sqr < nearest_sqr)
-					{
-						find_nearest_triangles(iChild1, OtherTree, TransformF, oBox, depth + 1, nearest_sqr, nearest_pair, Options, OtherTreeOptions);
-					}
+					find_nearest_triangles(iChild1, OtherTree, TransformF, oBox, depth + 1, nearest_sqr, nearest_pair, Options, OtherTreeOptions);
 				}
-				else
+				if (d2Sqr < nearest_sqr)
 				{
-					if (d1Sqr < nearest_sqr)
-					{
-						find_nearest_triangles(iChild1, OtherTree, TransformF, oBox, depth + 1, nearest_sqr, nearest_pair, Options, OtherTreeOptions);
-					}
-					if (d2Sqr < nearest_sqr)
-					{
-						find_nearest_triangles(iChild2, OtherTree, TransformF, oBox, depth + 1, nearest_sqr, nearest_pair, Options, OtherTreeOptions);
-					}
+					find_nearest_triangles(iChild2, OtherTree, TransformF, oBox, depth + 1, nearest_sqr, nearest_pair, Options, OtherTreeOptions);
 				}
 			}
 		}
@@ -1709,56 +1615,50 @@ public:
 		const FQueryOptions& Options
 	) const
 	{
-		int idx = BoxToIndex[iBox];
-		if (idx < TrianglesEnd)             // triangle-list case, array is [N t1 t2 ... tN]
+		// Child 1 boxes still to visit
+		TArray<int32, TInlineAllocator<64>> Stack;
+		FTriangle3d box_tri;
+		int32 Box = iBox;
+		while (true)
 		{
-			FTriangle3d box_tri;
-			int num_tris = IndexList[idx];
-			for (int i = 1; i <= num_tris; ++i)
+			if (IsLeafBox(Box))
 			{
-				int ti = IndexList[idx + i];
-				if (Options.TriangleFilterF != nullptr && Options.TriangleFilterF(ti) == false)
+				for (int32 Idx = GetBoxChild(Box), EndIdx = Idx + GetBoxNumTris(Box); Idx < EndIdx; ++Idx)
 				{
+					int ti = TriangleIDs.GetData()[Idx];
+					if (Options.TriangleFilterF != nullptr && Options.TriangleFilterF(ti) == false)
+					{
+						continue;
+					}
+					Mesh->GetTriVertices(ti, box_tri.V[0], box_tri.V[1], box_tri.V[2]);
+					if (TriangleIntersectionTest(Triangle, box_tri))
+					{
+						return ti;
+					}
+				}
+			}
+			else
+			{
+				int32 Node = GetBoxChild(Box);
+				Stack.Add(2 * Node + 1);
+				if (box_box_intersect(2 * Node, triBounds))
+				{
+					Box = 2 * Node;
 					continue;
 				}
-				Mesh->GetTriVertices(ti, box_tri.V[0], box_tri.V[1], box_tri.V[2]);
-				if (TriangleIntersectionTest(Triangle, box_tri))
-				{
-					return ti;
-				}
+			}
+
+			bool bNextFound = false;
+			while (!bNextFound && Stack.Num() > 0)
+			{
+				Box = Stack.Pop(EAllowShrinking::No);
+				bNextFound = box_box_intersect(Box, triBounds);
+			}
+			if (!bNextFound)
+			{
+				return INDEX_NONE;
 			}
 		}
-		else                                 // internal node, either 1 or 2 child boxes
-		{
-			int iChild1 = IndexList[idx];
-			if (iChild1 < 0)                  // 1 child, descend if nearer than cur min-dist
-			{
-				iChild1 = (-iChild1) - 1;
-				if (box_box_intersect(iChild1, triBounds))
-				{
-					return find_any_intersection(iChild1, Triangle, triBounds, TriangleIntersectionTest, Options);
-				}
-
-			}
-			else                             // 2 children, descend closest first
-			{
-				iChild1 = iChild1 - 1;
-				int iChild2 = IndexList[idx + 1] - 1;
-
-				int interTri = -1;
-				if (box_box_intersect(iChild1, triBounds))
-				{
-					interTri = find_any_intersection(iChild1, Triangle, triBounds, TriangleIntersectionTest, Options);
-				}
-				if (interTri == -1 && box_box_intersect(iChild2, triBounds))
-				{
-					interTri = find_any_intersection(iChild2, Triangle, triBounds, TriangleIntersectionTest, Options);
-				}
-				return interTri;
-			}
-		}
-
-		return -1;
 	}
 
 
@@ -1768,19 +1668,20 @@ public:
 		const FQueryOptions& Options, const FQueryOptions& OtherTreeOptions
 	) const
 	{
-		int idx = BoxToIndex[iBox];
-		int odx = OtherTree.BoxToIndex[oBox];
+		const bool bLeaf = IsLeafBox(iBox);
+		const bool bOtherLeaf = OtherTree.IsLeafBox(oBox);
 
-		if (idx < TrianglesEnd && odx < OtherTree.TrianglesEnd)
+		if (bLeaf && bOtherLeaf)
 		{
 			// ok we are at triangles for both trees, do triangle-level testing
 			FTriangle3d Tri, otri;
-			int num_tris = IndexList[idx], onum_tris = OtherTree.IndexList[odx];
+			int Start = GetBoxChild(iBox), oStart = OtherTree.GetBoxChild(oBox);
+			int num_tris = GetBoxNumTris(iBox), onum_tris = OtherTree.GetBoxNumTris(oBox);
 
 			// outer iteration is "other" tris that need to be transformed (more expensive)
-			for (int j = 1; j <= onum_tris; ++j)
+			for (int j = 0; j < onum_tris; ++j)
 			{
-				int tj = OtherTree.IndexList[odx + j];
+				int tj = OtherTree.TriangleIDs.GetData()[oStart + j];
 				if (OtherTreeOptions.TriangleFilterF != nullptr && OtherTreeOptions.TriangleFilterF(tj) == false)
 				{
 					continue;
@@ -1794,9 +1695,9 @@ public:
 				}
 
 				// inner iteration over "our" triangles
-				for (int i = 1; i <= num_tris; ++i)
+				for (int i = 0; i < num_tris; ++i)
 				{
-					int ti = IndexList[idx + i];
+					int ti = TriangleIDs.GetData()[Start + i];
 					if (Options.TriangleFilterF != nullptr && Options.TriangleFilterF(ti) == false)
 					{
 						continue;
@@ -1816,8 +1717,8 @@ public:
 		//   - if we hit triangles on "other", we have to descend ours
 		//   - otherwise, we alternate at each depth. This produces wider
 		//     branching but is significantly faster (~10x) for both hits and misses
-		bool bDescendOther = (idx < TrianglesEnd || depth % 2 == 0);
-		if (bDescendOther && odx < OtherTree.TrianglesEnd)
+		bool bDescendOther = (bLeaf || depth % 2 == 0);
+		if (bDescendOther && bOtherLeaf)
 		{
 			bDescendOther = false;      // can't
 		}
@@ -1831,73 +1732,47 @@ public:
 			//   ( Contains() on each xformed point? )
 			FAxisAlignedBox3d bounds = GetBox(iBox);
 
-			int oChild1 = OtherTree.IndexList[odx];
-			if (oChild1 < 0)                  // 1 child, descend if nearer than cur min-dist
+			int oNode = OtherTree.GetBoxChild(oBox);
+			int oChild1 = 2 * oNode;          // [TODO] could descend one w/ larger overlap volume first??
+			int oChild2 = 2 * oNode + 1;
+
+			bool intersects = false;
+			FAxisAlignedBox3d oChild1Box = OtherTree.GetBox(oChild1, TransformF);
+			if (oChild1Box.Intersects(bounds))
 			{
-				oChild1 = (-oChild1) - 1;
-				FAxisAlignedBox3d oChild1Box = OtherTree.GetBox(oChild1, TransformF);
-				if (oChild1Box.Intersects(bounds))
-				{
-					return find_any_intersection(iBox, OtherTree, TransformF, oBox, depth + 1, TriangleIntersectionTest, Options, OtherTreeOptions);
-				}
-
+				intersects = find_any_intersection(iBox, OtherTree, TransformF, oChild1, depth + 1, TriangleIntersectionTest, Options, OtherTreeOptions);
 			}
-			else                             // 2 children
+
+			if (intersects == false)
 			{
-				oChild1 = oChild1 - 1;          // [TODO] could descend one w/ larger overlap volume first??
-				int oChild2 = OtherTree.IndexList[odx + 1] - 1;
-
-				bool intersects = false;
-				FAxisAlignedBox3d oChild1Box = OtherTree.GetBox(oChild1, TransformF);
-				if (oChild1Box.Intersects(bounds))
+				FAxisAlignedBox3d oChild2Box = OtherTree.GetBox(oChild2, TransformF);
+				if (oChild2Box.Intersects(bounds))
 				{
-					intersects = find_any_intersection(iBox, OtherTree, TransformF, oChild1, depth + 1, TriangleIntersectionTest, Options, OtherTreeOptions);
+					intersects = find_any_intersection(iBox, OtherTree, TransformF, oChild2, depth + 1, TriangleIntersectionTest, Options, OtherTreeOptions);
 				}
-
-				if (intersects == false)
-				{
-					FAxisAlignedBox3d oChild2Box = OtherTree.GetBox(oChild2, TransformF);
-					if (oChild2Box.Intersects(bounds))
-					{
-						intersects = find_any_intersection(iBox, OtherTree, TransformF, oChild2, depth + 1, TriangleIntersectionTest, Options, OtherTreeOptions);
-					}
-				}
-				return intersects;
 			}
+			return intersects;
 		}
 		else
 		{
 			// descend our tree nodes if they intersect w/ current bounds of other tree
 			FAxisAlignedBox3d oBounds = OtherTree.GetBox(oBox, TransformF);
 
-			int iChild1 = IndexList[idx];
-			if (iChild1 < 0)                  // 1 child, descend if nearer than cur min-dist
-			{
-				iChild1 = (-iChild1) - 1;
-				if (box_box_intersect(iChild1, oBounds))
-				{
-					return find_any_intersection(iChild1, OtherTree, TransformF, oBox, depth + 1, TriangleIntersectionTest, Options, OtherTreeOptions);
-				}
-			}
-			else                             // 2 children
-			{
-				iChild1 = iChild1 - 1;          // [TODO] could descend one w/ larger overlap volume first??
-				int iChild2 = IndexList[idx + 1] - 1;
+			int Node = GetBoxChild(iBox);
+			int iChild1 = 2 * Node;          // [TODO] could descend one w/ larger overlap volume first??
+			int iChild2 = 2 * Node + 1;
 
-				bool intersects = false;
-				if (box_box_intersect(iChild1, oBounds))
-				{
-					intersects = find_any_intersection(iChild1, OtherTree, TransformF, oBox, depth + 1, TriangleIntersectionTest, Options, OtherTreeOptions);
-				}
-				if (intersects == false && box_box_intersect(iChild2, oBounds))
-				{
-					intersects = find_any_intersection(iChild2, OtherTree, TransformF, oBox, depth + 1, TriangleIntersectionTest, Options, OtherTreeOptions);
-				}
-				return intersects;
+			bool intersects = false;
+			if (box_box_intersect(iChild1, oBounds))
+			{
+				intersects = find_any_intersection(iChild1, OtherTree, TransformF, oBox, depth + 1, TriangleIntersectionTest, Options, OtherTreeOptions);
 			}
-
+			if (intersects == false && box_box_intersect(iChild2, oBounds))
+			{
+				intersects = find_any_intersection(iChild2, OtherTree, TransformF, oBox, depth + 1, TriangleIntersectionTest, Options, OtherTreeOptions);
+			}
+			return intersects;
 		}
-		return false;
 	}
 
 	
@@ -1915,21 +1790,23 @@ public:
 			return false;
 		}
 
-		int Box1Idx = BoxToIndex[Box1];
-		int Box2Idx = Box2 > -1 ? BoxToIndex[Box2] : -1; // Box2Idx allowed to be invalid
+		bool bLeaf1 = IsLeafBox(Box1);
+		bool bLeaf2 = Box2 < 0 || IsLeafBox(Box2);
 
 		// at leaf
-		if (Box1Idx < TrianglesEnd && Box2Idx < TrianglesEnd)
+		if (bLeaf1 && bLeaf2)
 		{
 			if (Box2 == -1)
 			{
 				return false;
 			}
 
-			for (int IdxA = Box1Idx + 1, Box1End = Box1Idx + 1 + IndexList[Box1Idx]; IdxA < Box1End; IdxA++)
+			int Box2Start = GetBoxChild(Box2);
+			int Box2End = Box2Start + GetBoxNumTris(Box2);
+			for (int IdxA = GetBoxChild(Box1), Box1End = IdxA + GetBoxNumTris(Box1); IdxA < Box1End; IdxA++)
 			{
-				int TID_A = IndexList[IdxA];
-				bFound = find_tri_tri_intersections(TID_A, Box2Idx + 1, Box2Idx + 1 + IndexList[Box2Idx], Result, bIgnoreTopoConnected, IntersectFn, Options) || bFound;
+				int TID_A = TriangleIDs.GetData()[IdxA];
+				bFound = find_tri_tri_intersections(TID_A, Box2Start, Box2End, Result, bIgnoreTopoConnected, IntersectFn, Options) || bFound;
 				if (!Result && bFound)
 				{
 					return true;
@@ -1940,96 +1817,61 @@ public:
 
 		// alternate which box we descend, while still making sure Box1 is not a leaf
 		// (the alternating part is just a heuristic that I guess may help performance; it's not necessary)
-		if (Box1Idx < TrianglesEnd || (Box2Idx >= TrianglesEnd && depth % 2 == 1))
+		if (bLeaf1 || (!bLeaf2 && depth % 2 == 1))
 		{
 			Swap(Box1, Box2);
-			Swap(Box1Idx, Box2Idx);
+			Swap(bLeaf1, bLeaf2);
 		}
-		
-		
+
+		// Descend through Box1
+		int Node = GetBoxChild(Box1);
+		int iChild1 = 2 * Node;
+		int iChild2 = 2 * Node + 1;
+
 		// if Box2 is present, we *only* care about the intersection of Box1's children w/ Box2
 		// if Box2 is not present, we handle all the other cases (descending into the children of box1, and checking if the children intersect)
 		if (Box2 > -1)
 		{
 			FAxisAlignedBox3d Box2Box = GetBox(Box2);
 
-			// Descend through Box1
-			int iChild1 = IndexList[Box1Idx];
-			if (iChild1 < 0)                  // 1 child
+			if (box_box_intersect(iChild1, Box2Box))
 			{
-				iChild1 = (-iChild1) - 1;
-
-				if (Box2 > -1 && box_box_intersect(iChild1, Box2Box))
+				bFound = find_self_intersections_acrossboxes(iChild1, Box2, Result, bIgnoreTopoConnected, depth + 1, IntersectFn, Options) || bFound;
+				if (!Result && bFound)
 				{
-					bFound = find_self_intersections_acrossboxes(iChild1, Box2, Result, bIgnoreTopoConnected, depth + 1, IntersectFn, Options) || bFound;
-					if (!Result && bFound)
-					{
-						return true;
-					}
+					return true;
 				}
 			}
-			else                             // 2 children
+			if (box_box_intersect(iChild2, Box2Box))
 			{
-				iChild1 = iChild1 - 1;
-				int iChild2 = IndexList[Box1Idx + 1] - 1;
-
-				if (Box2 > -1 && box_box_intersect(iChild1, Box2Box))
+				bFound = find_self_intersections_acrossboxes(iChild2, Box2, Result, bIgnoreTopoConnected, depth + 1, IntersectFn, Options) || bFound;
+				if (!Result && bFound)
 				{
-					bFound = find_self_intersections_acrossboxes(iChild1, Box2, Result, bIgnoreTopoConnected, depth + 1, IntersectFn, Options) || bFound;
-					if (!Result && bFound)
-					{
-						return true;
-					}
-				}
-				if (Box2 > -1 && box_box_intersect(iChild2, Box2Box))
-				{
-					bFound = find_self_intersections_acrossboxes(iChild2, Box2, Result, bIgnoreTopoConnected, depth + 1, IntersectFn, Options) || bFound;
-					if (!Result && bFound)
-					{
-						return true;
-					}
+					return true;
 				}
 			}
 		}
 		else // Box2 is not present
 		{
-			// Descend through Box1
-			int iChild1 = IndexList[Box1Idx];
-			if (iChild1 < 0)                  // 1 child
+			bFound = find_self_intersections_acrossboxes(iChild1, -1, Result, bIgnoreTopoConnected, depth + 1, IntersectFn, Options) || bFound;
+			if (!Result && bFound)
 			{
-				iChild1 = (-iChild1) - 1;
-
-				bFound = find_self_intersections_acrossboxes(iChild1, -1, Result, bIgnoreTopoConnected, depth + 1, IntersectFn, Options) || bFound;
-				if (!Result && bFound)
-				{
-					return true;
-				}
+				return true;
 			}
-			else                             // 2 children
+			bFound = find_self_intersections_acrossboxes(iChild2, -1, Result, bIgnoreTopoConnected, depth + 1, IntersectFn, Options) || bFound;
+			if (!Result && bFound)
 			{
-				iChild1 = iChild1 - 1;
-				int iChild2 = IndexList[Box1Idx + 1] - 1;
+				return true;
+			}
 
-				bFound = find_self_intersections_acrossboxes(iChild1, -1, Result, bIgnoreTopoConnected, depth + 1, IntersectFn, Options) || bFound;
+			FAxisAlignedBox3d Child2Box = GetBox(iChild2);
+
+			if (box_box_intersect(iChild1, Child2Box))
+			{
+				bFound = find_self_intersections_acrossboxes(iChild1, iChild2, Result, bIgnoreTopoConnected, depth + 1, IntersectFn, Options) || bFound;
 				if (!Result && bFound)
 				{
 					return true;
-				}
-				bFound = find_self_intersections_acrossboxes(iChild2, -1, Result, bIgnoreTopoConnected, depth + 1, IntersectFn, Options) || bFound;
-				if (!Result && bFound)
-				{
-					return true;
-				}
-
-				FAxisAlignedBox3d Child2Box = GetBox(iChild2);
-
-				if (box_box_intersect(iChild1, Child2Box))
-				{
-					bFound = find_self_intersections_acrossboxes(iChild1, iChild2, Result, bIgnoreTopoConnected, depth + 1, IntersectFn, Options) || bFound;
-					if (!Result && bFound)
-					{
-						return true;
-					}
 				}
 			}
 		}
@@ -2054,12 +1896,11 @@ public:
 		FTriangle3d TriA, TriB;
 		Mesh->GetTriVertices(TID_A, TriA.V[0], TriA.V[1], TriA.V[2]);
 		FIntrTriangle3Triangle3d Intr;
-		Intr.SetTriangle0(TriA);
 		FIndex3i TriA_VID = Mesh->GetTriangle(TID_A);
 		
 		for (int IdxB = IdxRangeStart; IdxB < IdxRangeEnd; IdxB++)
 		{
-			int TID_B = IndexList[IdxB];
+			int TID_B = TriangleIDs.GetData()[IdxB];
 			if (Options.TriangleFilterF != nullptr && Options.TriangleFilterF(TID_B) == false)
 			{
 				continue;
@@ -2089,7 +1930,10 @@ public:
 			}
 
 			Mesh->GetTriVertices(TID_B, TriB.V[0], TriB.V[1], TriB.V[2]);
-			Intr.SetTriangle1(TriB);
+			// Order the pair by triangle ID. The tri-tri test is not symmetric, and which triangle arrives as A depends on tree shape.
+			const bool bSwap = TID_B < TID_A;
+			Intr.SetTriangle0(bSwap ? TriB : TriA);
+			Intr.SetTriangle1(bSwap ? TriA : TriB);
 			bFound = IntersectFn(Intr);
 			if (bFound)
 			{
@@ -2099,7 +1943,7 @@ public:
 				}
 				else
 				{
-					AddTriTriIntersectionResult(Intr, TID_A, TID_B, *Result);
+					AddTriTriIntersectionResult(Intr, FMath::Min(TID_A, TID_B), FMath::Max(TID_A, TID_B), *Result);
 				}
 			}
 		}
@@ -2148,20 +1992,29 @@ public:
 	{
 		// Check each leaf-box for intersecting triangles within the same box
 		bool bFound = false;
-		for (int StartIdx = 0; StartIdx < TrianglesEnd; )
+		TArray<int32, TInlineAllocator<64>> Stack;
+		Stack.Add(RootIndex);
+		while (Stack.Num() > 0)
 		{
-			int NumTris = IndexList[StartIdx];
-			int EndIdx = StartIdx + NumTris + 1;
-			for (int IdxA = StartIdx + 1; IdxA + 1 < EndIdx; IdxA++)
+			int32 IBox = Stack.Pop(EAllowShrinking::No);
+			if (!IsLeafBox(IBox))
 			{
-				int TID_A = IndexList[IdxA];
+				int32 Node = GetBoxChild(IBox);
+				Stack.Add(2 * Node + 1);
+				Stack.Add(2 * Node);
+				continue;
+			}
+			int StartIdx = GetBoxChild(IBox);
+			int EndIdx = StartIdx + GetBoxNumTris(IBox);
+			for (int IdxA = StartIdx; IdxA + 1 < EndIdx; IdxA++)
+			{
+				int TID_A = TriangleIDs.GetData()[IdxA];
 				bFound = find_tri_tri_intersections(TID_A, IdxA + 1, EndIdx, Result, bIgnoreTopoConnected, IntersectFn, Options) || bFound;
 				if (!Result && bFound) // early out if not filling Result
 				{
 					return bFound;
 				}
 			}
-			StartIdx = EndIdx;
 		}
 
 		// Recursively check across boxes
@@ -2176,20 +2029,21 @@ public:
 		const FQueryOptions& Options, const FQueryOptions& OtherTreeOptions
 	) const
 	{
-		int idx = BoxToIndex[iBox];
-		int odx = OtherTree.BoxToIndex[oBox];
+		const bool bLeaf = IsLeafBox(iBox);
+		const bool bOtherLeaf = OtherTree.IsLeafBox(oBox);
 		FIntrTriangle3Triangle3d Intr;
 
-		if (idx < TrianglesEnd && odx < OtherTree.TrianglesEnd)
+		if (bLeaf && bOtherLeaf)
 		{
 			// ok we are at triangles for both trees, do triangle-level testing
 			FTriangle3d Tri, otri;
-			int num_tris = IndexList[idx], onum_tris = OtherTree.IndexList[odx];
+			int Start = GetBoxChild(iBox), oStart = OtherTree.GetBoxChild(oBox);
+			int num_tris = GetBoxNumTris(iBox), onum_tris = OtherTree.GetBoxNumTris(oBox);
 
 			// outer iteration is "other" tris that need to be transformed (more expensive)
-			for (int j = 1; j <= onum_tris; ++j)
+			for (int j = 0; j < onum_tris; ++j)
 			{
-				int tj = OtherTree.IndexList[odx + j];
+				int tj = OtherTree.TriangleIDs.GetData()[oStart + j];
 				if (OtherTreeOptions.TriangleFilterF != nullptr && OtherTreeOptions.TriangleFilterF(tj) == false)
 				{
 					continue;
@@ -2204,9 +2058,9 @@ public:
 				Intr.SetTriangle0(otri);
 
 				// inner iteration over "our" triangles
-				for (int i = 1; i <= num_tris; ++i)
+				for (int i = 0; i < num_tris; ++i)
 				{
-					int ti = IndexList[idx + i];
+					int ti = TriangleIDs.GetData()[Start + i];
 					if (Options.TriangleFilterF != nullptr && Options.TriangleFilterF(ti) == false)
 					{
 						continue;
@@ -2231,11 +2085,14 @@ public:
 		//   - if we hit triangles on "other", we have to descend ours
 		//   - otherwise, we alternate at each depth. This produces wider
 		//     branching but is significantly faster (~10x) for both hits and misses
-		bool bDescendOther = (idx < TrianglesEnd || depth % 2 == 0);
-		if (bDescendOther && odx < OtherTree.TrianglesEnd)
+		bool bDescendOther = (bLeaf || depth % 2 == 0);
+		if (bDescendOther && bOtherLeaf)
+		{
 			bDescendOther = false;      // can't
+		}
 
-		if (bDescendOther) {
+		if (bDescendOther)
+		{
 			// ok we hit triangles on our side but we need to still reach triangles on
 			// the other side, so we descend "their" children
 
@@ -2243,64 +2100,38 @@ public:
 			//   ( Contains() on each xformed point? )
 			FAxisAlignedBox3d bounds = GetBoxEps(iBox, BoxEps);
 
-			int oChild1 = OtherTree.IndexList[odx];
-			if (oChild1 < 0)                  // 1 child, descend if nearer than cur min-dist
+			int oNode = OtherTree.GetBoxChild(oBox);
+			int oChild1 = 2 * oNode;
+			FAxisAlignedBox3d oChild1Box = OtherTree.GetBox(oChild1, TransformF);
+			if (oChild1Box.Intersects(bounds))
 			{
-				oChild1 = (-oChild1) - 1;
-				FAxisAlignedBox3d oChild1Box = OtherTree.GetBox(oChild1, TransformF);
-				if (oChild1Box.Intersects(bounds))
-					find_intersections(iBox, OtherTree, TransformF, oChild1, depth + 1, result, IntersectFn, Options, OtherTreeOptions);
-
-			}
-			else                             // 2 children
-			{
-				oChild1 = oChild1 - 1;
-
-				FAxisAlignedBox3d oChild1Box = OtherTree.GetBox(oChild1, TransformF);
-				if (oChild1Box.Intersects(bounds))
-				{
-					find_intersections(iBox, OtherTree, TransformF, oChild1, depth + 1, result, IntersectFn, Options, OtherTreeOptions);
-				}
-
-				int oChild2 = OtherTree.IndexList[odx + 1] - 1;
-				FAxisAlignedBox3d oChild2Box = OtherTree.GetBox(oChild2, TransformF);
-				if (oChild2Box.Intersects(bounds))
-				{
-					find_intersections(iBox, OtherTree, TransformF, oChild2, depth + 1, result, IntersectFn, Options, OtherTreeOptions);
-				}
+				find_intersections(iBox, OtherTree, TransformF, oChild1, depth + 1, result, IntersectFn, Options, OtherTreeOptions);
 			}
 
+			int oChild2 = 2 * oNode + 1;
+			FAxisAlignedBox3d oChild2Box = OtherTree.GetBox(oChild2, TransformF);
+			if (oChild2Box.Intersects(bounds))
+			{
+				find_intersections(iBox, OtherTree, TransformF, oChild2, depth + 1, result, IntersectFn, Options, OtherTreeOptions);
+			}
 		}
 		else
 		{
 			// descend our tree nodes if they intersect w/ current bounds of other tree
 			FAxisAlignedBox3d oBounds = OtherTree.GetBox(oBox, TransformF);
 
-			int iChild1 = IndexList[idx];
-			if (iChild1 < 0)                  // 1 child, descend if nearer than cur min-dist
+			int Node = GetBoxChild(iBox);
+			int iChild1 = 2 * Node;
+			if (box_box_intersect(iChild1, oBounds))
 			{
-				iChild1 = (-iChild1) - 1;
-				if (box_box_intersect(iChild1, oBounds))
-				{
-					find_intersections(iChild1, OtherTree, TransformF, oBox, depth + 1, result, IntersectFn, Options, OtherTreeOptions);
-				}
-
-			}
-			else                             // 2 children
-			{
-				iChild1 = iChild1 - 1;
-				if (box_box_intersect(iChild1, oBounds))
-				{
-					find_intersections(iChild1, OtherTree, TransformF, oBox, depth + 1, result, IntersectFn, Options, OtherTreeOptions);
-				}
-
-				int iChild2 = IndexList[idx + 1] - 1;
-				if (box_box_intersect(iChild2, oBounds))
-				{
-					find_intersections(iChild2, OtherTree, TransformF, oBox, depth + 1, result, IntersectFn, Options, OtherTreeOptions);
-				}
+				find_intersections(iChild1, OtherTree, TransformF, oBox, depth + 1, result, IntersectFn, Options, OtherTreeOptions);
 			}
 
+			int iChild2 = 2 * Node + 1;
+			if (box_box_intersect(iChild2, oBounds))
+			{
+				find_intersections(iChild2, OtherTree, TransformF, oBox, depth + 1, result, IntersectFn, Options, OtherTreeOptions);
+			}
 		}
 	}
 
@@ -2316,7 +2147,7 @@ public:
 		tri_counts.SetNumZeroed(Mesh->MaxTriangleID());
 
 		TArray<int> parent_indices;
-		parent_indices.SetNumZeroed(BoxToIndex.GetLength());
+		parent_indices.SetNumZeroed(2 * Nodes.Num());
 
 		test_coverage(tri_counts, parent_indices, RootIndex);
 
@@ -2351,18 +2182,14 @@ private:
 	// also checks that Triangles are contained in boxes
 	void test_coverage(TArray<int>& tri_counts, TArray<int>& parent_indices, int IBox)
 	{
-		int idx = BoxToIndex[IBox];
-
 		debug_check_child_tris_in_box(IBox);
 
-		if (idx < TrianglesEnd)
+		if (IsLeafBox(IBox))
 		{
-			// triangle-list case, array is [N t1 t2 ... tN]
-			int n = IndexList[idx];
 			FAxisAlignedBox3d Box = GetBoxEps(IBox);
-			for (int i = 1; i <= n; ++i)
+			for (int32 Idx = GetBoxChild(IBox), EndIdx = Idx + GetBoxNumTris(IBox); Idx < EndIdx; ++Idx)
 			{
-				int ti = IndexList[idx + i];
+				int ti = TriangleIDs.GetData()[Idx];
 				tri_counts[ti]++;
 
 				FIndex3i tv = Mesh->GetTriangle(ti);
@@ -2375,25 +2202,13 @@ private:
 		}
 		else
 		{
-			int i0 = IndexList[idx];
-			if (i0 < 0)
-			{
-				// negative index means we only have one 'child' Box to descend into
-				i0 = (-i0) - 1;
-				parent_indices[i0] = IBox;
-				test_coverage(tri_counts, parent_indices, i0);
-			}
-			else
-			{
-				// positive index, two sequential child Box indices to descend into
-				i0 = i0 - 1;
-				parent_indices[i0] = IBox;
-				test_coverage(tri_counts, parent_indices, i0);
-				int i1 = IndexList[idx + 1];
-				i1 = i1 - 1;
-				parent_indices[i1] = IBox;
-				test_coverage(tri_counts, parent_indices, i1);
-			}
+			int Node = GetBoxChild(IBox);
+			int i0 = 2 * Node;
+			parent_indices[i0] = IBox;
+			test_coverage(tri_counts, parent_indices, i0);
+			int i1 = 2 * Node + 1;
+			parent_indices[i1] = IBox;
+			test_coverage(tri_counts, parent_indices, i1);
 		}
 	}
 	// do full tree Traversal below IBox and make sure that all Triangles are further
