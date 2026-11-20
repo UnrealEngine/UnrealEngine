@@ -607,6 +607,7 @@ namespace DetailedCookStats
 					CookStatsWriter->WriteObjectStart(*Stat.AssetType);
 					CookStatsWriter->WriteValue(TEXT("TotalTimeSec"), Stat.LoadTimeSec + Stat.BuildTimeSec);
 					CookStatsWriter->WriteValue(TEXT("GameThreadTimeSec"), Stat.GameThreadTimeSec);
+					CookStatsWriter->WriteValue(TEXT("AssetsLoaded"), Stat.LoadCount);
 					CookStatsWriter->WriteValue(TEXT("AssetsBuilt"), Stat.BuildCount);
 					CookStatsWriter->WriteValue(TEXT("MBProcessed"), Stat.LoadSizeMB + Stat.BuildSizeMB);
 					CookStatsWriter->WriteObjectEnd();
