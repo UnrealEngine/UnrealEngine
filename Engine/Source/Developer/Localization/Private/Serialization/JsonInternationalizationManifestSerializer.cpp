@@ -4,6 +4,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonInternationalizationMetadataSerializer.h"
+#include "Serialization/JsonInternationalizationSerializerUtils.h"
 
 
 DEFINE_LOG_CATEGORY_STATIC(LogInternationalizationManifestSerializer, Log, All);
@@ -97,6 +98,12 @@ bool FJsonInternationalizationManifestSerializer::SerializeManifestToString( TSh
 
 bool FJsonInternationalizationManifestSerializer::SerializeManifestToFile( TSharedRef< const FInternationalizationManifest > Manifest, const FString& InJsonFile )
 {
+	return SerializeManifestToFile(Manifest, InJsonFile, UE::Localization::Private::GetJsonInternationalizationFileEncoding(*InJsonFile));
+}
+
+
+bool FJsonInternationalizationManifestSerializer::SerializeManifestToFile( TSharedRef< const FInternationalizationManifest > Manifest, const FString& InJsonFile, FFileHelper::EEncodingOptions InEncoding )
+{
 	FString JsonString;
 	if (!SerializeManifestToString(Manifest, JsonString))
 	{
@@ -104,9 +111,7 @@ bool FJsonInternationalizationManifestSerializer::SerializeManifestToFile( TShar
 		return false;
 	}
 
-	// Save the JSON string (force Unicode for our manifest and archive files)
-	// TODO: Switch to UTF-8 by default, unless the file on-disk is already UTF-16
-	if (!FFileHelper::SaveStringToFile(JsonString, *InJsonFile, FFileHelper::EEncodingOptions::ForceUnicode))
+	if (!FFileHelper::SaveStringToFile(JsonString, *InJsonFile, InEncoding))
 	{
 		UE_LOGF(LogInternationalizationManifestSerializer, Error, "Failed to save manifest '%ls'.", *InJsonFile);
 		return false;

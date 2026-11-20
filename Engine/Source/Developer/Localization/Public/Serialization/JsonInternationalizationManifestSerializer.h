@@ -8,6 +8,7 @@
 #include "Internationalization/InternationalizationManifest.h"
 #include "Internationalization/LocKeyFuncs.h"
 #include "JsonUtils/RapidJsonUtils.h"
+#include "Misc/FileHelper.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
@@ -52,12 +53,24 @@ public:
 
 	/**
 	 * Serializes a Internationalization manifest to a JSON file.
+	 * The file is saved as UTF-8, unless the existing file at InJsonFile is already UTF-16.
 	 *
 	 * @param Manifest The Internationalization manifest data to serialize.
 	 * @param InJsonFile The path to the JSON file to serialize to.
 	 * @return true if serialization was successful, false otherwise.
 	 */
 	static UE_API bool SerializeManifestToFile( TSharedRef< const FInternationalizationManifest > Manifest, const FString& InJsonFile );
+
+	/**
+	 * Serializes a Internationalization manifest to a JSON file using the given encoding.
+	 * Use this when InJsonFile is a temporary file that will replace another file, so the encoding can be chosen from the final file.
+	 *
+	 * @param Manifest The Internationalization manifest data to serialize.
+	 * @param InJsonFile The path to the JSON file to serialize to.
+	 * @param InEncoding The encoding to save the file with.
+	 * @return true if serialization was successful, false otherwise.
+	 */
+	static UE_API bool SerializeManifestToFile( TSharedRef< const FInternationalizationManifest > Manifest, const FString& InJsonFile, FFileHelper::EEncodingOptions InEncoding );
 
 	/**
 	 * Sort an Internationalization manifest as if it had been serialized and then deserialized from JSON.

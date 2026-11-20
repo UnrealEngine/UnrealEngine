@@ -9,6 +9,7 @@
 #include "Internationalization/InternationalizationManifest.h"
 #include "Internationalization/LocKeyFuncs.h"
 #include "JsonUtils/RapidJsonUtils.h"
+#include "Misc/FileHelper.h"
 #include "Templates/SharedPointer.h"
 
 #define UE_API LOCALIZATION_API
@@ -59,7 +60,8 @@ public:
 	static UE_API bool SerializeArchiveToString(TSharedRef<const FInternationalizationArchive> InArchive, FString& Str);
 
 	/**
-	* Serializes an archive to a JSON string.
+	* Serializes an archive to a JSON file.
+	* The file is saved as UTF-8, unless the existing file at InJsonFile is already UTF-16.
 	*
 	* @param InArchive			The archive data to serialize.
 	* @param InJsonFile			The path to the JSON file to serialize to.
@@ -67,6 +69,18 @@ public:
 	* @return true if serialization was successful, false otherwise.
 	*/
 	static UE_API bool SerializeArchiveToFile(TSharedRef<const FInternationalizationArchive> InArchive, const FString& InJsonFile);
+
+	/**
+	* Serializes an archive to a JSON file using the given encoding.
+	* Use this when InJsonFile is a temporary file that will replace another file, so the encoding can be chosen from the final file.
+	*
+	* @param InArchive			The archive data to serialize.
+	* @param InJsonFile			The path to the JSON file to serialize to.
+	* @param InEncoding			The encoding to save the file with.
+	*
+	* @return true if serialization was successful, false otherwise.
+	*/
+	static UE_API bool SerializeArchiveToFile(TSharedRef<const FInternationalizationArchive> InArchive, const FString& InJsonFile, FFileHelper::EEncodingOptions InEncoding);
 
 private:
 

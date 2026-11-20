@@ -16,6 +16,7 @@
 #include "Serialization/JsonInternationalizationArchiveSerializer.h"
 #include "Serialization/JsonInternationalizationManifestSerializer.h"
 #include "Serialization/JsonInternationalizationMetadataSerializer.h"
+#include "Serialization/JsonInternationalizationSerializerUtils.h"
 #include "Async/ParallelFor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LocTextHelper)
@@ -1717,10 +1718,13 @@ bool FLocTextHelper::SaveManifestImpl(const TSharedRef<const FInternationalizati
 {
 	auto SaveSingleManifest = [this, &OutError](const TSharedRef<const FInternationalizationManifest>& InManifestToSave, const FString& InManifestFilePathToSave) -> bool
 	{
+		// WriteFileIfModified writes to a temporary file, so the encoding must come from the file it will replace
+		const FFileHelper::EEncodingOptions Encoding = UE::Localization::Private::GetJsonInternationalizationFileEncoding(*InManifestFilePathToSave);
+
 		const bool bSaved = UE::Localization::FileUtil::WriteFileIfModified(InManifestFilePathToSave,
-			[&InManifestToSave](const FString& Filename)
+			[&InManifestToSave, Encoding](const FString& Filename)
 			{
-				return FJsonInternationalizationManifestSerializer::SerializeManifestToFile(InManifestToSave, Filename);
+				return FJsonInternationalizationManifestSerializer::SerializeManifestToFile(InManifestToSave, Filename, Encoding);
 			}, &UE::Localization::FileUtil::TextHash, LocFileNotifies);
 
 		if (!bSaved && OutError)
@@ -1901,10 +1905,13 @@ bool FLocTextHelper::SaveArchiveImpl(const TSharedRef<const FInternationalizatio
 {
 	auto SaveSingleArchive = [this, &OutError](const TSharedRef<const FInternationalizationArchive>& InArchiveToSave, const FString& InArchiveFilePathToSave) -> bool
 	{
+		// WriteFileIfModified writes to a temporary file, so the encoding must come from the file it will replace
+		const FFileHelper::EEncodingOptions Encoding = UE::Localization::Private::GetJsonInternationalizationFileEncoding(*InArchiveFilePathToSave);
+
 		const bool bSaved = UE::Localization::FileUtil::WriteFileIfModified(InArchiveFilePathToSave,
-			[&InArchiveToSave](const FString& Filename)
+			[&InArchiveToSave, Encoding](const FString& Filename)
 			{
-				return FJsonInternationalizationArchiveSerializer::SerializeArchiveToFile(InArchiveToSave, Filename);
+				return FJsonInternationalizationArchiveSerializer::SerializeArchiveToFile(InArchiveToSave, Filename, Encoding);
 			}, &UE::Localization::FileUtil::TextHash, LocFileNotifies);
 
 		if (!bSaved && OutError)
