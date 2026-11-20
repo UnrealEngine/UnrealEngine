@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "BlendMaskFactory.h"
+#include "Animation/Skeleton.h"
 #include "MaskProfile/HierarchyTableTypeMask.h"
 #include "HierarchyTableEditorModule.h"
 #include "SkeletonHierarchyTableType.h"
@@ -62,6 +63,26 @@ UObject* UUAFBlendMaskFactory::FactoryCreateNew(UClass* Class, UObject* InParent
 	}
 }
 
+bool UUAFBlendMaskFactory::ConfigureForSkeleton(TNonNullPtr<USkeleton> InSkeleton)
+{
+	MaskClass = UUAFSkeletonBlendMask::StaticClass();
+	if (!InitSkeletonTable())
+	{
+		return false;
+	}
+
+	TableMetadata.GetMutable<FHierarchyTable_TableType_Skeleton>().Skeleton = InSkeleton;
+	return true;
+}
+
+bool UUAFBlendMaskFactory::InitSkeletonTable()
+{
+	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
+	TableHandler = HierarchyTableModule.CreateTableHandler(FHierarchyTable_TableType_Skeleton::StaticStruct());
+	TableMetadata = FInstancedStruct(FHierarchyTable_TableType_Skeleton::StaticStruct());
+	return TableHandler != nullptr;
+}
+
 class FAssetClassParentFilter : public IClassViewerFilter
 {
 public:
@@ -102,12 +123,8 @@ bool UUAFBlendMaskFactory::ConfigureProperties()
 
 	if (MaskClass == UUAFSkeletonBlendMask::StaticClass())
 	{
-		FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
-
-		TableHandler = HierarchyTableModule.CreateTableHandler(FHierarchyTable_TableType_Skeleton::StaticStruct());
+		InitSkeletonTable();
 		check(TableHandler);
-
-		TableMetadata = FInstancedStruct(FHierarchyTable_TableType_Skeleton::StaticStruct());
 
 		// Displays window for setting skeleton
 		const bool bSuccess = TableHandler->FactoryConfigureProperties(TableMetadata);
