@@ -478,7 +478,7 @@ float3 ReflectionEnvironmentUniformSampling(
 
 		if (Result.Visibility > 0 && bScreenTrace)
 		{
-			Result.Visibility *= GetRayVisibility(TranslatedWorldPosition, PixelSceneDepth, SampleL, PixelPosition, SampleIt, SampleCount, VirtualVoxel.JitterMode > 0);
+			Result.Visibility *= GetRayVisibility(FurthestHZBTexture, FurthestHZBTextureSampler, TranslatedWorldPosition, PixelSceneDepth, SampleL, PixelPosition, SampleIt, SampleCount, VirtualVoxel.JitterMode > 0);
 		}
 
 		const float Area = 0;	
@@ -577,7 +577,7 @@ float3 ReflectionEnvironmentSH(
 
 	if (bScreenTrace)
 	{
-		Lighting *= GetRayVisibility(TranslatedWorldPosition, GBuffer.Depth, L, SvPosition, 0, 1, VirtualVoxel.JitterMode > 0);
+		Lighting *= GetRayVisibility(FurthestHZBTexture, FurthestHZBTextureSampler, TranslatedWorldPosition, GBuffer.Depth, L, SvPosition, 0, 1, VirtualVoxel.JitterMode > 0);
 	}
 
 #else // PERMUTATION_LUMEN
