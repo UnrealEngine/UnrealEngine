@@ -125,7 +125,7 @@ void FRayTracingScene::BuildInitializationData(bool bUseLightingChannels, bool b
 	{
 		FLayer& Layer = Layers[LayerIndex];
 
-		for (int32 ViewIndex : ActiveViews)
+		for (int32 ViewIndex : CurrentRendererViewIndices)
 		{
 			FLayerView& LayerView = Layer.Views[ViewIndex];
 
@@ -173,11 +173,13 @@ FRayTracingScene::FViewHandle FRayTracingScene::AddView(uint32 ViewKey)
 	{
 		const int32 ViewIndex = ViewIndexMap[ViewKey];
 		check(ActiveViews.IsValidIndex(ViewIndex) && ActiveViews[ViewIndex] == ViewIndex && ViewParameters[ViewIndex].ViewKey == ViewKey);
+		CurrentRendererViewIndices.AddUnique(ViewIndex);
 		return FViewHandle(ViewIndex);
 	}
 
 	const int32 ViewIndex = ActiveViews.Add(0);
 	ActiveViews[ViewIndex] = ViewIndex;
+	CurrentRendererViewIndices.Add(ViewIndex);
 
 	if (ViewKey == 0)
 	{
@@ -232,6 +234,7 @@ void FRayTracingScene::RemoveView(uint32 ViewKey)
 
 	ActiveViews.RemoveAt(ViewIndex);
 	ViewIndexMap.Remove(ViewKey);
+	CurrentRendererViewIndices.Remove(ViewIndex);
 }
 
 void FRayTracingScene::SetViewParams(FViewHandle ViewHandle, const FViewMatrices& ViewMatrices, const FRayTracingCullingParameters& CullingParameters)
@@ -277,11 +280,16 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 	const bool bCompactInstanceBuffer = IsRayTracingSceneCompactInstancesEnabled();
 	const bool bNaniteRayTracingCLAS = Nanite::GetRayTracingMode() == Nanite::ERayTracingMode::CLAS;
 
+	for (int32 ViewIndex : CurrentRendererViewIndices)
+	{
+		ViewParameters[ViewIndex].bUpdatedThisFrame = true;
+	}
+
 	for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
 	{
 		FLayer& Layer = Layers[LayerIndex];
 
-		for (int32 ViewIndex : ActiveViews)
+		for (int32 ViewIndex : CurrentRendererViewIndices)
 		{
 			FLayerView& LayerView = Layer.Views[ViewIndex];
 
@@ -530,7 +538,7 @@ void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePas
 	{
 		FLayer& Layer = Layers[LayerIndex];
 
-		for (int32 ViewIndex : ActiveViews)
+		for (int32 ViewIndex : CurrentRendererViewIndices)
 		{
 			FLayerView& LayerView = Layer.Views[ViewIndex];
 
@@ -573,7 +581,7 @@ void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePas
 			{
 				FLayer& Layer = Layers[LayerIndex];
 
-				for (int32 ViewIndex : ActiveViews)
+				for (int32 ViewIndex : CurrentRendererViewIndices)
 				{
 					FLayerView& LayerView = Layer.Views[ViewIndex];
 
@@ -638,7 +646,7 @@ void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePas
 		{
 			FLayer& Layer = Layers[LayerIndex];
 
-			for (int32 ViewIndex : ActiveViews)
+			for (int32 ViewIndex : CurrentRendererViewIndices)
 			{
 				FLayerView& LayerView = Layer.Views[ViewIndex];
 
@@ -929,9 +937,6 @@ void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags Comp
 
 			auto ReadbackBufferPtr = (const FInstanceBufferStats*)ReadbackData.ReadbackBuffer->Lock(sizeof(FInstanceBufferStats) * NumLayers * ReadbackData.MaxNumViews);
 
-			uint32 NumTLASInstances = 0;
-			uint32 NumActiveInstances = 0;
-
 			for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
 			{
 				FLayer& Layer = Layers[LayerIndex];
@@ -951,17 +956,10 @@ void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags Comp
 					// since view slots are recycled and this view may sit somewhere else now.
 					const uint32 StatsOffset = LayerIndex * ReadbackData.MaxNumViews + uint32(RecordedView.ViewIndex);
 					LayerView.NumActiveInstances = FMath::Min(ReadbackBufferPtr[StatsOffset], LayerView.MaxNumInstances);
-
-					NumTLASInstances += LayerView.MaxNumInstances;
-					NumActiveInstances += LayerView.NumActiveInstances;
 				}
 			}
 
 			ReadbackData.ReadbackBuffer->Unlock();
-
-			// Zero or several readbacks can complete in a frame, so the newest one is reported until the next completes.
-			LastReadbackNumTLASInstances = NumTLASInstances;
-			LastReadbackNumActiveInstances = NumActiveInstances;
 		}
 		else
 		{
@@ -969,9 +967,33 @@ void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags Comp
 		}
 	}
 
-	// PostRender runs even when the scene was not updated this frame, and the held totals are only cleared in EndFrame.
-	SET_DWORD_STAT(STAT_RayTracingTotalInstances, bUsedThisFrame ? LastReadbackNumTLASInstances : 0);
-	SET_DWORD_STAT(STAT_RayTracingActiveInstances, bUsedThisFrame ? LastReadbackNumActiveInstances : 0);
+#if STATS
+	// A readback only covers the views of the renderer that enqueued it, so the totals are summed from the per-view results instead,
+	// which hold the newest readback of each view. Every renderer's PostRender overwrites the stats, so the last one of the frame reports all views updated this frame.
+	uint32 NumTLASInstances = 0;
+	uint32 NumActiveInstances = 0;
+
+	for (int32 ViewIndex : ActiveViews)
+	{
+		const FViewParameters& ViewParams = ViewParameters[ViewIndex];
+
+		// Transient views never receive readback results (see the recorded views below) and are already destroyed when a later renderer gets here.
+		if (!ViewParams.bUpdatedThisFrame || ViewParams.ViewKey == 0)
+		{
+			continue;
+		}
+
+		for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
+		{
+			const FLayerView& LayerView = Layers[LayerIndex].Views[ViewIndex];
+			NumTLASInstances += LayerView.MaxNumInstances;
+			NumActiveInstances += LayerView.NumActiveInstances;
+		}
+	}
+
+	SET_DWORD_STAT(STAT_RayTracingTotalInstances, NumTLASInstances);
+	SET_DWORD_STAT(STAT_RayTracingActiveInstances, NumActiveInstances);
+#endif // STATS
 
 	// copy stats to readback buffer
 	if (InstanceStatsBuffer != nullptr && StatsReadbackNumPending < MaxReadbackBuffers)
@@ -987,7 +1009,7 @@ void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags Comp
 		ReadbackData.MaxNumViews = ActiveViews.GetMaxIndex();
 		ReadbackData.RecordedViews.Reset(ActiveViews.GetMaxIndex());
 
-		for (int32 ViewIndex : ActiveViews)
+		for (int32 ViewIndex : CurrentRendererViewIndices)
 		{
 			const uint32 ViewKey = ViewParameters[ViewIndex].ViewKey;
 
@@ -1038,6 +1060,9 @@ FShaderResourceViewRHIRef FRayTracingScene::CreateLayerViewRHI(FRHICommandListBa
 
 FRDGBufferSRVRef FRayTracingScene::GetLayerView(ERayTracingSceneLayer InLayer, FViewHandle InViewHandle) const
 {
+	// Only the renderer that added a view builds its TLAS, so another renderer's view must not be used here.
+	checkf(CurrentRendererViewIndices.Contains(int32(InViewHandle.Index)), TEXT("View %u was not added by the scene renderer currently using the ray tracing scene."), InViewHandle.Index);
+
 	const FLayerView& LayerView = Layers[uint8(InLayer)].Views[InViewHandle];
 	checkf(LayerView.RayTracingSceneBufferSRV, TEXT("Ray tracing scene SRV was not created. Perhaps Update() was not called."));
 	return LayerView.RayTracingSceneBufferSRV;
@@ -1264,6 +1289,13 @@ void FRayTracingScene::Reset()
 
 	const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
 
+	for (int32 ViewIndex : CurrentRendererViewIndices)
+	{
+		ViewParameters[ViewIndex].CullingParameters = nullptr;
+	}
+
+	CurrentRendererViewIndices.Reset();
+
 	for (int32 ViewIndex : TransientViewIndices)
 	{
 		check(ActiveViews.IsValidIndex(ViewIndex) && ActiveViews[ViewIndex] == ViewIndex);
@@ -1340,6 +1372,11 @@ void FRayTracingScene::Reset()
 void FRayTracingScene::EndFrame()
 {
 	Reset();
+
+	for (int32 ViewIndex : ActiveViews)
+	{
+		ViewParameters[ViewIndex].bUpdatedThisFrame = false;
+	}
 
 	// Release the resources if ray tracing wasn't used
 	if (!bUsedThisFrame)
@@ -1446,8 +1483,6 @@ void FRayTracingScene::ReleaseReadbackBuffers()
 
 	StatsReadbackWriteIndex = 0;
 	StatsReadbackNumPending = 0;
-	LastReadbackNumTLASInstances = 0;
-	LastReadbackNumActiveInstances = 0;
 }
 
 void FRayTracingScene::ReleaseFeedbackReadbackBuffers()

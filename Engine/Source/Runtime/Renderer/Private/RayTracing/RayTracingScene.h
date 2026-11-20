@@ -298,12 +298,16 @@ private:
 
 	struct FViewParameters
 	{
-		const FRayTracingCullingParameters* CullingParameters;
+		// Points into the FViewInfo of the renderer that added the view, so it is only valid until Reset().
+		const FRayTracingCullingParameters* CullingParameters = nullptr;
 
 		// Used for transforming to translated world space in which TLAS was built.
 		FVector PreViewTranslation;
 
 		uint32 ViewKey = 0;
+
+		// Set when any renderer updates the view, cleared in EndFrame(). Selects the views that contribute to the instance stats.
+		bool bUpdatedThisFrame = false;
 	};
 
 	TArray<FViewParameters> ViewParameters;
@@ -311,6 +315,11 @@ private:
 	TSparseArray<int32> ActiveViews;
 	TMap<uint32, int32> ViewIndexMap;
 	TArray<int32> TransientViewIndices;
+
+	// Views added since the last Reset(), i.e. those of the scene renderer currently using the scene.
+	// Persistent views stay in ActiveViews across all renderers of a frame, but only the renderer that added a view
+	// has gathered its instances, so every per-view build step must iterate this list rather than ActiveViews.
+	TArray<int32> CurrentRendererViewIndices;
 
 	bool bInstanceExtraDataBufferEnabled = false;
 	bool bTracingFeedbackEnabled = false;
@@ -356,10 +365,6 @@ private:
 	TArray<FStatsReadbackData> StatsReadback;
 	uint32 StatsReadbackWriteIndex = 0;
 	uint32 StatsReadbackNumPending = 0;
-
-	// Totals of the newest completed stats readback, reported until the next one completes.
-	uint32 LastReadbackNumTLASInstances = 0;
-	uint32 LastReadbackNumActiveInstances = 0;
 };
 
 #endif // RHI_RAYTRACING
