@@ -67,6 +67,37 @@ public sealed class CompileScriptModulesTests
 		Assert.IsTrue(found.Select(x => x.ProjectFile).ToHashSet().SetEquals([app, library]));
 	}
 
+	[TestMethod]
+	public void GlobRootedOutsideProjectFindsNewFile()
+	{
+		DirectoryReference project = DirectoryReference.Combine(_scratchDir, "Project");
+		DirectoryReference.CreateDirectory(project);
+		AddFile("Outside/A/Source/Old.cs");
+		List<CsProjBuildRecord.Glob> globs = [new() { ItemType = "Compile", Include = [$"{_scratchDir.FullName.Replace('\\', '/')}/Outside/*/Source/**/*.cs"] }];
+		HashSet<string> dependencies = ["../Outside/A/Source/Old.cs"];
+
+		Assert.IsTrue(CompileScriptModule.ValidateGlobbedFiles(project, globs, dependencies, out _));
+		AddFile("Outside/B/Source/New.cs");
+		Assert.IsFalse(CompileScriptModule.ValidateGlobbedFiles(project, globs, dependencies, out string message));
+		StringAssert.Contains(message, "../Outside/B/Source/New.cs", StringComparison.Ordinal);
+	}
+
+	[TestMethod]
+	public void GlobRootedOutsideProjectLeavesOutRemovedFile()
+	{
+		DirectoryReference project = DirectoryReference.Combine(_scratchDir, "Project");
+		DirectoryReference.CreateDirectory(project);
+		AddFile("Outside/A/Source/Old.cs");
+		AddFile("Outside/A/Source/Tests/Test.cs");
+		CsProjBuildRecord.Glob glob = new() { ItemType = "Compile", Include = ["../Outside/*/Source/**/*.cs"] };
+		HashSet<string> dependencies = ["../Outside/A/Source/Old.cs"];
+
+		Assert.IsFalse(CompileScriptModule.ValidateGlobbedFiles(project, [glob], dependencies, out string message));
+		StringAssert.Contains(message, "../Outside/A/Source/Tests/Test.cs", StringComparison.Ordinal);
+		glob.Remove = ["../Outside/*/Source/Tests/**"];
+		Assert.IsTrue(CompileScriptModule.ValidateGlobbedFiles(project, [glob], dependencies, out _));
+	}
+
 	private readonly DirectoryReference _scratchDir = new(Path.Combine(Path.GetTempPath(), $"CompileScriptModulesTests-{Guid.NewGuid():N}"));
 	private readonly Dictionary<FileReference, CsProjBuildRecordEntry> _records = [];
 
@@ -101,6 +132,17 @@ public sealed class CompileScriptModulesTests
 		}
 		_records.Add(project, new CsProjBuildRecordEntry(project, project.ChangeExtension(".json"), record));
 		return project;
+	}
+
+	/// <summary>
+	/// Writes a file in the scratch directory.
+	/// </summary>
+	/// <param name="path">Path of the file under the scratch directory</param>
+	private void AddFile(string path)
+	{
+		FileReference file = FileReference.Combine(_scratchDir, path);
+		DirectoryReference.CreateDirectory(file.Directory);
+		FileReference.WriteAllText(file, path);
 	}
 
 	/// <summary>

@@ -16,6 +16,7 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.MsBuild;
 using Microsoft.Extensions.FileSystemGlobbing;
+using Microsoft.Extensions.FileSystemGlobbing.Abstractions;
 using Microsoft.Extensions.Logging;
 
 namespace UnrealBuildBase
@@ -654,7 +655,19 @@ namespace UnrealBuildBase
 			return loadedBuildRecords;
 		}
 
-		private static bool ValidateGlobbedFiles(DirectoryReference projectDirectory, List<CsProjBuildRecord.Glob> globs, HashSet<string> dependencies, out string validationFailureMessage)
+		/// <summary>
+		/// Checks that a project's globs find no file its build record doesn't list as a dependency.
+		/// </summary>
+		/// <param name="projectDirectory">Directory of the project</param>
+		/// <param name="globs">Globs from the project's build record</param>
+		/// <param name="dependencies">Dependencies from the project's build record</param>
+		/// <param name="validationFailureMessage">Set to the files found that aren't dependencies, if any</param>
+		/// <returns>True if every file found is a dependency</returns>
+		internal static bool ValidateGlobbedFiles(
+			DirectoryReference projectDirectory,
+			List<CsProjBuildRecord.Glob> globs,
+			HashSet<string> dependencies,
+			out string validationFailureMessage)
 		{
 			string[] allFiles = [.. Directory.EnumerateFiles(projectDirectory.FullName, "*", SearchOption.AllDirectories)];
 
@@ -663,6 +676,7 @@ namespace UnrealBuildBase
 			// Files are grouped by ItemType (e.g. Compile, EmbeddedResource) to ensure that Exclude and
 			// Remove act as expected.
 			Dictionary<string, HashSet<string>> files = [];
+			HashSet<FileReference> outsideFiles = [];
 			foreach (CsProjBuildRecord.Glob glob in globs)
 			{
 				HashSet<string>? typedFiles;
@@ -672,10 +686,20 @@ namespace UnrealBuildBase
 					files.Add(glob.ItemType!, typedFiles);
 				}
 
-				Matcher matcher = new();
-				if (glob.Include?.Count > 0)
+				// An include rooted outside the project directory, such as at the engine's platform directories, can't match
+				// the files listed above, so it's expanded from where it's rooted
+				Matcher matcher = new(FileSystemReference.Comparison);
+				foreach (string include in glob.Include ?? [])
 				{
-					matcher.AddIncludePatterns(glob.Include);
+					(DirectoryReference directory, string pattern) = SplitGlobPattern(include, projectDirectory);
+					if (directory.IsUnderDirectory(projectDirectory))
+					{
+						matcher.AddInclude(include);
+					}
+					else
+					{
+						outsideFiles.UnionWith(FindFilesOutsideProject(directory, pattern, glob, projectDirectory));
+					}
 				}
 				if (glob.Exclude?.Count > 0)
 				{
@@ -690,7 +714,7 @@ namespace UnrealBuildBase
 				{
 					// Matcher.Match() doesn't handle inconsistent path separators correctly - which is why globs
 					// are normalized when they are added to CsProjBuildRecord
-					Matcher removeMatcher = new();
+					Matcher removeMatcher = new(FileSystemReference.Comparison);
 					removeMatcher.AddIncludePatterns(glob.Remove);
 					typedFiles.RemoveWhere(f => removeMatcher.Match(f).HasMatches);
 				}
@@ -701,11 +725,76 @@ namespace UnrealBuildBase
 			// Look for extra files that were found.
 			HashSet<string> newFiles = [.. files.Values.SelectMany(x => x)];
 			newFiles.ExceptWith(dependencies);
+			if (outsideFiles.Count > 0)
+			{
+				// Compared as paths, since a dependency outside the project directory is recorded in whatever form its
+				// include pattern gave it
+				outsideFiles.ExceptWith(dependencies.Select(x => FileReference.Combine(projectDirectory, x)));
+				newFiles.UnionWith(outsideFiles.Select(x => x.MakeRelativeTo(projectDirectory).Replace(Path.DirectorySeparatorChar, '/')));
+			}
 			validationFailureMessage = newFiles.Count > 0
 				? $"found {newFiles.Count} additional file(s): {String.Join(", ", newFiles.Order().Take(5))}{(newFiles.Count > 5 ? ", ..." : String.Empty)}"
 				: String.Empty;
 
 			return newFiles.Count == 0;
+		}
+
+		/// <summary>
+		/// Finds the files an include pattern rooted outside the project directory matches, walking into only the
+		/// directories that can match, and leaves out those its glob excludes or removes.
+		/// </summary>
+		/// <param name="directory">Fixed directory of the include pattern</param>
+		/// <param name="pattern">The rest of the include pattern</param>
+		/// <param name="glob">Glob the include pattern is from</param>
+		/// <param name="projectDirectory">Directory of the project the glob is from</param>
+		/// <returns>The files found</returns>
+		private static IEnumerable<FileReference> FindFilesOutsideProject(
+			DirectoryReference directory,
+			string pattern,
+			CsProjBuildRecord.Glob glob,
+			DirectoryReference projectDirectory)
+		{
+			Matcher matcher = new(FileSystemReference.Comparison);
+			matcher.AddInclude(pattern);
+			List<string> excludes = [.. glob.Exclude ?? [], .. glob.Remove ?? []];
+			foreach (FilePatternMatch match in matcher.Execute(new DirectoryInfoWrapper(new DirectoryInfo(directory.FullName))).Files)
+			{
+				FileReference file = FileReference.Combine(directory, match.Path);
+				if (!excludes.Any(x => MatchesGlobPattern(x, file, projectDirectory)))
+				{
+					yield return file;
+				}
+			}
+		}
+
+		/// <summary>
+		/// Tests whether a file matches a glob pattern, which applies only to the files under its fixed directory.
+		/// </summary>
+		/// <param name="pattern">Pattern relative to the project directory, or rooted</param>
+		/// <param name="file">File to test</param>
+		/// <param name="projectDirectory">Directory of the project the pattern is from</param>
+		/// <returns>True if the file matches</returns>
+		private static bool MatchesGlobPattern(string pattern, FileReference file, DirectoryReference projectDirectory)
+		{
+			(DirectoryReference directory, string rest) = SplitGlobPattern(pattern, projectDirectory);
+			Matcher matcher = new(FileSystemReference.Comparison);
+			matcher.AddInclude(rest);
+			return file.IsUnderDirectory(directory) && matcher.Match(directory.FullName, file.FullName).HasMatches;
+		}
+
+		/// <summary>
+		/// Splits a glob pattern into its fixed directory, the part before the first wildcard, and the pattern under it.
+		/// </summary>
+		/// <param name="pattern">Pattern relative to the project directory, or rooted</param>
+		/// <param name="projectDirectory">Directory of the project the pattern is from</param>
+		/// <returns>The fixed directory and the rest of the pattern</returns>
+		private static (DirectoryReference Directory, string Pattern) SplitGlobPattern(string pattern, DirectoryReference projectDirectory)
+		{
+			int wildcard = pattern.IndexOfAny(['*', '?']);
+			int separator = pattern.LastIndexOf('/', wildcard < 0 ? pattern.Length - 1 : wildcard);
+			return separator < 0
+				? (projectDirectory, pattern)
+				: (new DirectoryReference(Path.GetFullPath(pattern[..(separator + 1)], projectDirectory.FullName)), pattern[(separator + 1)..]);
 		}
 
 		private static bool ValidateBuildRecord(CsProjBuildRecord buildRecord, FileReference projectFile, out string validationFailureMessage, ICsProjBuildHook hook)

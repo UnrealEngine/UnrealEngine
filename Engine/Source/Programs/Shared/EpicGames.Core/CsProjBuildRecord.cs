@@ -166,12 +166,14 @@ namespace EpicGames.Core
 			public List<string>? Include { get; set; }
 
 			/// <summary>
-			/// Paths to exclude
+			/// Patterns from the Exclude attribute beside the Include. Files they match are left out of this glob only.
 			/// </summary>
 			public List<string>? Exclude { get; set; }
 
 			/// <summary>
-			/// 
+			/// Patterns from the Remove items of the same type that follow the Include, such as Gauntlet's
+			/// <c>Compile Remove="Tests/**/*.cs"</c>. Unlike Exclude, they take files out after they've been added,
+			/// whichever item element added them.
 			/// </summary>
 			public List<string>? Remove { get; set; }
 		}
