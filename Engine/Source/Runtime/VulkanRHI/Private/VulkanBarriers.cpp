@@ -387,6 +387,10 @@ static void GetVkStageAndAccessFlags(ERHIAccess RHIAccess, FRHITransitionInfo::E
 	{
 		StageFlags |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
 		AccessFlags |= VK_ACCESS_SHADER_READ_BIT;
+		if ((UsageFlags & VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT) != 0)
+		{
+			AccessFlags |= VK_ACCESS_UNIFORM_READ_BIT;
+		}
 		// There are cases where we ping-pong images between UAVCompute and SRVCompute. In that case it may be more efficient to leave the image in VK_IMAGE_LAYOUT_GENERAL
 		// (at the very least, it will mean fewer image barriers). There's no good way to detect this though, so it might be better if the high level code just did UAV
 		// to UAV transitions in that case, instead of SRV <-> UAV.

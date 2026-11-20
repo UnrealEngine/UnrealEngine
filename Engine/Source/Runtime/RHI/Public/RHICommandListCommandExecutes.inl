@@ -462,7 +462,7 @@ void FRHICommandSetStaticUniformBuffer::Execute(FRHICommandListBase& CmdList)
 void FRHICommandSetUniformBlockOffset::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(SetUniformBlockOffset);
-	INTERNAL_DECORATOR(RHISetUniformBlockOffset)(SRV, Offset);
+	INTERNAL_DECORATOR_COMPUTE(RHISetUniformBlockOffset)(SRV, Offset);
 }
 
 void FRHICommandBeginRenderQuery::Execute(FRHICommandListBase& CmdList)
