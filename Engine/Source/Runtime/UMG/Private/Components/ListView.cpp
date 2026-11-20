@@ -376,8 +376,16 @@ void UListView::OnListItemOuterEndPlayed(AActor* ItemOuter, EEndPlayReason::Type
 {
 	for (int32 ItemIndex = ListItems.Num() - 1; ItemIndex >= 0; --ItemIndex)
 	{
+		// RemoveItem removes every occurrence of the item (AddItems allows duplicates) and OnItemsChanged can be overridden,
+		// so the list may have shrunk by more than one entry since the previous iteration.
+		if (!ListItems.IsValidIndex(ItemIndex))
+		{
+			continue;
+		}
+
+		// Items are UPROPERTY references and can be nulled by GC.
 		UObject* Item = ListItems[ItemIndex];
-		if (Item->IsIn(ItemOuter))
+		if (Item && Item->IsIn(ItemOuter))
 		{
 			RemoveItem(Item);
 		}

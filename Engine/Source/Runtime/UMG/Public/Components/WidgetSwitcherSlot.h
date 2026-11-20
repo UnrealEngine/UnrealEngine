@@ -13,7 +13,7 @@
 
 class UWidget;
 
-/** The Slot for the UWidgetSwitcher, contains the widget that is flowed vertically */
+/** The Slot for the UWidgetSwitcher, contains one of the widgets the switcher can display */
 UCLASS(MinimalAPI)
 class UWidgetSwitcherSlot : public UPanelSlot
 {

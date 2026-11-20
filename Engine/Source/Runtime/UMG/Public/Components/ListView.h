@@ -280,14 +280,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
 	TEnumAsByte<EOrientation> Orientation;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
+	TEnumAsByte<EScrollBarPosition> ScrollBarPosition;
+
 	/**
 	 * Selection behaviour of the list (None, Single, SingleToggle, Multi).
 	 * Controls whether navigation also changes selection. With Single/SingleToggle/Multi navigation
 	 * calls Private_SetSelection with ESelectInfo::OnNavigation; with None navigation moves focus without altering selection.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
-	TEnumAsByte<EScrollBarPosition> ScrollBarPosition;
-
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
 	TEnumAsByte<ESelectionMode::Type> SelectionMode = ESelectionMode::Single;
 

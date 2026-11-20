@@ -42,8 +42,9 @@ public:
 public:
 
 	/**
-	 * Returns whether this handle is valid.
-	 * A valid handle may still return a null animation state if the animation has finished playing.
+	 * Returns whether this handle still refers to an existing animation state.
+	 * The handle becomes invalid (and GetAnimationState returns null) once the animation state has been released,
+	 * which happens some time after the animation has finished playing.
 	 */
 	UMG_API bool IsValid() const;
 

@@ -173,7 +173,7 @@ public:
 
 	/**
 	* Sets the Hint text that appears when there is no text in the text box
-	* @param InHintText The text that appears when there is no text in the text box
+	* @param InText The text that appears when there is no text in the text box
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Widget", meta = (DisplayName = "Set Hint Text (Text Box)"))
 	UMG_API void SetHintText(FText InText);

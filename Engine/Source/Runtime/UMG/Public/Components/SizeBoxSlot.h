@@ -12,7 +12,7 @@
 
 class SBox;
 
-/** The Slot for the USizeBoxSlot, contains the widget displayed in a button's single slot */
+/** The Slot for the USizeBox, contains the widget displayed in a size box's single slot */
 UCLASS(MinimalAPI)
 class USizeBoxSlot : public UPanelSlot
 {
@@ -25,7 +25,7 @@ public:
 	FMargin Padding;
 
 private:
-	/** A pointer to the button to allow us to adjust the size, padding...etc at runtime. */
+	/** A pointer to the size box to allow us to adjust the padding, alignment...etc at runtime. */
 	TWeakPtr<SBox> SizeBox;
 
 public:

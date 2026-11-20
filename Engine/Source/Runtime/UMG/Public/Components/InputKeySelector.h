@@ -33,7 +33,7 @@ public:
 	FButtonStyle WidgetStyle;
 
 	UE_DEPRECATED(5.2, "Direct access to TextStyle is now deprecated. Use the setter or getter.")
-	/** The button style used at runtime */
+	/** The style of the text used inside the button */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, Category = Appearance, meta = (DisplayName = "Text Style"))
 	FTextBlockStyle TextStyle;
 
@@ -70,7 +70,7 @@ public:
 	UPROPERTY( EditAnywhere, BlueprintReadWrite, Getter = "AllowGamepadKeys", Setter = "SetAllowGamepadKeys", BlueprintSetter = "SetAllowGamepadKeys", Category = "Key Selection")
 	bool bAllowGamepadKeys;
 
-	/** When true gamepad keys are allowed in the input chord representing the selected key, otherwise they are ignored. */
+	/** Keys that cancel key selection mode instead of being selected (keys the user is not allowed to bind). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Key Selection")
 	TArray<FKey> EscapeKeys;
 

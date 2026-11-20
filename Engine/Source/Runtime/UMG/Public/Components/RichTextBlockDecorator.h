@@ -35,7 +35,11 @@ protected:
 	/** Override this function if you want to create a unique widget like an image */
 	UMG_API virtual TSharedPtr<SWidget> CreateDecoratorWidget(const FTextRunInfo& RunInfo, const FTextBlockStyle& DefaultTextStyle) const;
 
-	/** Override this function if you want to dynamically generate text, optionally changing the style. InOutString will start as the content between tags */
+	/**
+	 * Override this function if you want to dynamically generate text, optionally changing the style.
+	 * InOutString is the text layout's model string built so far: append the text to display (do not replace it).
+	 * The content between the tags is available in RunInfo.Content.
+	 */
 	UMG_API virtual void CreateDecoratorText(const FTextRunInfo& RunInfo, FTextBlockStyle& InOutTextStyle, FString& InOutString) const;
 
 	URichTextBlock* Owner;

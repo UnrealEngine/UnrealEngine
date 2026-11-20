@@ -5,6 +5,7 @@
 #include "Widgets/Layout/SGridPanel.h"
 #include "Components/GridSlot.h"
 #include "Editor/WidgetCompilerLog.h"
+#include "UMGPrivate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GridPanel)
 
@@ -107,6 +108,12 @@ void UGridPanel::SynchronizeProperties()
 
 void UGridPanel::SetColumnFill(int32 ColumnIndex, float Coefficient)
 {
+	if (ColumnIndex < 0)
+	{
+		UE_LOGF(LogUMG, Warning, "UGridPanel::SetColumnFill: Invalid column index %d on '%ls'.", ColumnIndex, *GetPathName());
+		return;
+	}
+
 	while (ColumnFill.Num() <= ColumnIndex)
 	{
 		ColumnFill.Emplace(0.0f);
@@ -121,6 +128,12 @@ void UGridPanel::SetColumnFill(int32 ColumnIndex, float Coefficient)
 
 void UGridPanel::SetRowFill(int32 RowIndex, float Coefficient)
 {
+	if (RowIndex < 0)
+	{
+		UE_LOGF(LogUMG, Warning, "UGridPanel::SetRowFill: Invalid row index %d on '%ls'.", RowIndex, *GetPathName());
+		return;
+	}
+
 	while (RowFill.Num() <= RowIndex)
 	{
 		RowFill.Emplace(0.0f);

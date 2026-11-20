@@ -14,7 +14,7 @@ class SBorder;
 class UBorder;
 
 /**
- * The Slot for the UBorderSlot, contains the widget displayed in a border's single slot
+ * The Slot for the UBorder, contains the widget displayed in a border's single slot
  */
 UCLASS(MinimalAPI)
 class UBorderSlot : public UPanelSlot

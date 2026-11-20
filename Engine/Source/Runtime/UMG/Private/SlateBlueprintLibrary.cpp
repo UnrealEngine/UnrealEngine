@@ -82,11 +82,16 @@ void USlateBlueprintLibrary::AbsoluteToViewport(const UObject* WorldContextObjec
 				ViewportClient->GetViewportSize(ViewportSize);
 
 				const FGeometry& ViewportGeometry = GameLayerManager->GetViewportWidgetHostGeometry();
+				const FVector2D ViewportLocalSize = FVector2D(ViewportGeometry.GetLocalSize());
 
-				ViewportPosition = FVector2D(ViewportGeometry.AbsoluteToLocal(FVector2f(AbsoluteDesktopCoordinate)));
-				PixelPosition = (ViewportPosition / FVector2D(ViewportGeometry.GetLocalSize())) * ViewportSize;
+				// A minimized window or a host that was not arranged yet has a zero size; avoid propagating NaN/Inf.
+				if (!FMath::IsNearlyZero(ViewportLocalSize.X) && !FMath::IsNearlyZero(ViewportLocalSize.Y))
+				{
+					ViewportPosition = FVector2D(ViewportGeometry.AbsoluteToLocal(FVector2f(AbsoluteDesktopCoordinate)));
+					PixelPosition = (ViewportPosition / ViewportLocalSize) * ViewportSize;
 
-				return;
+					return;
+				}
 			}
 		}
 	}
@@ -116,18 +121,22 @@ void USlateBlueprintLibrary::ScreenToWidgetAbsolute(const UObject* WorldContextO
 				FVector2D ViewportSize;
 				ViewportClient->GetViewportSize(ViewportSize);
 
-				const FGeometry& ViewportGeometry = GameLayerManager->GetViewportWidgetHostGeometry();
-				const FVector2D ViewportPosition = FVector2D(ViewportGeometry.GetLocalSize()) * (ScreenPosition / ViewportSize);
-
-				AbsoluteCoordinate = FVector2D(ViewportGeometry.LocalToAbsolute(FVector2f(ViewportPosition)));
-				if (bIncludeWindowPosition)
+				// A minimized window has a zero viewport size; avoid propagating NaN/Inf.
+				if (!FMath::IsNearlyZero(ViewportSize.X) && !FMath::IsNearlyZero(ViewportSize.Y))
 				{
-					if (SWindow* Window = ViewportClient->GetWindow().Get())
+					const FGeometry& ViewportGeometry = GameLayerManager->GetViewportWidgetHostGeometry();
+					const FVector2D ViewportPosition = FVector2D(ViewportGeometry.GetLocalSize()) * (ScreenPosition / ViewportSize);
+
+					AbsoluteCoordinate = FVector2D(ViewportGeometry.LocalToAbsolute(FVector2f(ViewportPosition)));
+					if (bIncludeWindowPosition)
 					{
-						AbsoluteCoordinate -= FVector2D(Window->GetPositionInScreen());
+						if (SWindow* Window = ViewportClient->GetWindow().Get())
+						{
+							AbsoluteCoordinate -= FVector2D(Window->GetPositionInScreen());
+						}
 					}
+					return;
 				}
-				return;
 			}
 		}
 	}

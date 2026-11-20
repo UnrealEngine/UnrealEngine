@@ -24,19 +24,19 @@ class UMovieSceneMarginSection
 
 public:
 
-	/** Red curve data */
+	/** Top margin curve data */
 	UPROPERTY()
 	FMovieSceneFloatChannel TopCurve;
 
-	/** Green curve data */
+	/** Left margin curve data */
 	UPROPERTY()
 	FMovieSceneFloatChannel LeftCurve;
 
-	/** Blue curve data */
+	/** Right margin curve data */
 	UPROPERTY()
 	FMovieSceneFloatChannel RightCurve;
 
-	/** Alpha curve data */
+	/** Bottom margin curve data */
 	UPROPERTY()
 	FMovieSceneFloatChannel BottomCurve;
 

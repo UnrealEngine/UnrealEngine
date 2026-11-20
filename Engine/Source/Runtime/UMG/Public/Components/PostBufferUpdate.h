@@ -24,7 +24,7 @@ struct FSlatePostBufferUpdateInfo
 {
 	GENERATED_BODY()
 
-	/** Buffers that we should update, all of these buffers will be affected by 'bPerformDefaultPostBufferUpdate' if disabled */
+	/** Buffer that we should update when the owning widget is drawn */
 	UPROPERTY(EditAnywhere, Category = "Behavior", meta = (AllowPrivateAccess = "true"))
 	ESlatePostRT BufferToUpdate = ESlatePostRT::None;
 

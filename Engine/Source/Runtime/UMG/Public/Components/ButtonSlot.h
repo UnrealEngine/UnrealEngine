@@ -12,7 +12,7 @@
 
 class SButton;
 
-/** The Slot for the UButtonSlot, contains the widget displayed in a button's single slot */
+/** The Slot for the UButton, contains the widget displayed in a button's single slot */
 UCLASS(MinimalAPI)
 class UButtonSlot : public UPanelSlot
 {

@@ -88,7 +88,7 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = UserListEntry, meta = (DisplayName = "On Entry Drag Over Changed"))
 	UMG_API void BP_OnEntryDragOverChanged(bool bIsDraggingOver);
 
-	/** Called when this entry accepts a drag and drop operation */
+	/** Called when a drag and drop operation over this entry ends. bSuccess is true if the drop was handled, false if it was rejected or cancelled. */
 	UFUNCTION(BlueprintImplementableEvent, Category = UserListEntry, meta = (DisplayName = "On Entry Accept Drop"))
 	UMG_API void BP_OnEndEntryDropOperation(bool bSuccess);
 

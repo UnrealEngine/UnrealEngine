@@ -98,7 +98,7 @@ public:
 	/** Delegate triggered when a user's drag leaves the bounds of this button */
 	FOnDragLeave OnButtonDragLeave;
 
-	/** Delegate triggered when a user's drag leaves the bounds of this button */
+	/** Delegate triggered when a user's drag moves over the bounds of this button */
 	FOnDragOver OnButtonDragOver;
 
 	/** Delegate triggered when a user's drag is dropped in the bounds of this button */
@@ -112,7 +112,7 @@ public:
 
 public:
 	
-	/** Sets the color multiplier for the button background */
+	/** Sets the style of the button */
 	UFUNCTION(BlueprintCallable, Category="Button|Appearance")
 	UMG_API void SetStyle(const FButtonStyle& InStyle);
 

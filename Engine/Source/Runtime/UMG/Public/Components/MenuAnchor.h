@@ -30,7 +30,7 @@ public:
 
 	/**
 	 * The widget class to spawn when the menu is required.  Creates the widget freshly each time.  
-	 * If you want to customize the creation of the popup, you should bind a function to OnGetMenuContentEvent 
+	 * If you want to customize the creation of the popup, you should bind a function to OnGetUserMenuContentEvent 
 	 * instead.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Menu Anchor")

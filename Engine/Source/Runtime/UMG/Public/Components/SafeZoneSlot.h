@@ -58,13 +58,13 @@ public:
 	UMG_API virtual void SynchronizeProperties() override;
 	//~ End of UPanelSlot interface
 
-	/** Builds the underlying slot for the slate button. */
+	/** Builds the underlying slot for the slate safe zone. */
 	UMG_API void BuildSlot(TSharedRef<SSafeZone> InSafeZone);
 
 	UMG_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 
 private:
 
-	/** A pointer to the button to allow us to adjust the alignment, padding...etc at runtime. */
+	/** A pointer to the safe zone to allow us to adjust the alignment, padding...etc at runtime. */
 	TWeakPtr<SSafeZone> SafeZone;
 };

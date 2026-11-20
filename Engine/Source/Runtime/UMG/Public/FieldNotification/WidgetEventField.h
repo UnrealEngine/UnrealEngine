@@ -14,10 +14,9 @@
  *
  *   void OnSomeEvent()
  *   {
- *     BroadcastFieldValueChanged(FFieldNotificationClassDescriptor::Text);
+ *     BroadcastFieldValueChanged(FFieldNotificationClassDescriptor::SomeEvent);
  *   }
  * };
-};
  */
 USTRUCT(BlueprintType)
 struct FWidgetEventField

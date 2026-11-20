@@ -34,7 +34,7 @@ public:
 		// We will not respect the IEEE "normalized mantissa" rules, so let 
 		// the compiler/FPU do conversions from byte to float and vice versa for us.
 
-		//Produces a value like 0xFFFF00FF; where the 00s are shifted by `Position` bytes.
+		//Produces a value like 0xFFFF00FF; where the 00s are shifted by `ByteIndex` bytes.
 		static const uint32 Mask = ~(0xFF << ByteIndex * 8);
 
 		// Clear out a byte to OR with while maintaining the rest of the data intact.

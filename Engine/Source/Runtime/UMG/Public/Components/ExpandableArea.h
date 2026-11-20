@@ -59,7 +59,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, Category="Expansion")
 	FMargin AreaPadding;
 
-	/** A bindable delegate for the IsChecked. */
+	/** Called when the expansion state of the area changes. */
 	UPROPERTY(BlueprintAssignable, Category="ExpandableArea|Event")
 	FOnExpandableAreaExpansionChanged OnExpansionChanged;
 

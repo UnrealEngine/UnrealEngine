@@ -18,7 +18,7 @@ extern void UnregisterUMGRuntimeBridge();
 class FUMGModule : public IUMGModule
 {
 public:
-	/** Constructor, set up console commands and variables **/
+	/** Constructor */
 	FUMGModule()
 	{
 	}

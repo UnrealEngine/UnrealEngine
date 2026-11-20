@@ -125,7 +125,7 @@ public:
 		ViewTransform.SetLocation(NewLocation);
 	}
 
-	/** Sets the location of the viewport's camera */
+	/** Sets the rotation of the viewport's camera */
 	void SetViewRotation(const FRotator& NewRotation)
 	{
 		ViewTransform.SetRotation(NewRotation);
@@ -135,7 +135,7 @@ public:
 	* Sets the look at location of the viewports camera for orbit *
 	*
 	* @param LookAt The new look at location
-	* @param bRecalulateView	If true, will recalculate view location and rotation to look at the new point immediatley
+	* @param bRecalculateView	If true, will recalculate view location and rotation to look at the new point immediatley
 	*/
 	void SetLookAtLocation(const FVector& LookAt, bool bRecalculateView = false)
 	{

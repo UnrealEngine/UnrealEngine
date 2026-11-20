@@ -12,7 +12,7 @@
 
 class SScaleBox;
 
-/** The Slot for the UScaleBoxSlot, contains the widget displayed in a button's single slot */
+/** The Slot for the UScaleBox, contains the widget displayed in a scale box's single slot */
 UCLASS(MinimalAPI)
 class UScaleBoxSlot : public UPanelSlot
 {
@@ -62,6 +62,6 @@ public:
 	UMG_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 
 private:
-	/** A pointer to the button to allow us to adjust the size, padding...etc at runtime. */
+	/** A pointer to the scale box to allow us to adjust the alignment at runtime. */
 	TWeakPtr<SScaleBox> ScaleBox;
 };

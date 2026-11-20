@@ -29,7 +29,7 @@ class USlider : public UWidget
 
 public:
 	UE_DEPRECATED(5.1, "Direct access to Value is deprecated. Please use the getter or setter.")
-	/** The volume value to display. */
+	/** The value of the slider. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, FieldNotify, BlueprintGetter="GetValue", BlueprintSetter="SetValue", Category="Appearance", meta=(UIMin="0", UIMax="1"))
 	float Value;
 
@@ -49,7 +49,7 @@ public:
 
 public:
 	UE_DEPRECATED(5.1, "Direct access to WidgetStyle is deprecated. Please use the getter or setter.")
-	/** The progress bar style */
+	/** The slider style */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, Category="Style", meta=( DisplayName="Style" ))
 	FSliderStyle WidgetStyle;
 
@@ -153,7 +153,7 @@ public:
 	/** Set the style used by the widget. */
 	UMG_API void SetWidgetStyle(const FSliderStyle& InStyle);
 
-	/** Getg the slider's orientation. */
+	/** Gets the slider's orientation. */
 	UMG_API EOrientation GetOrientation() const;
 
 	/** Sets the slider's orientation. */

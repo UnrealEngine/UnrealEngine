@@ -13,7 +13,7 @@ class SBackgroundBlur;
 class UBackgroundBlur;
 
 /**
- * The Slot for the UBackgroundBlurSlot, contains the widget displayed in a BackgroundBlur's single slot
+ * The Slot for the UBackgroundBlur, contains the widget displayed in a BackgroundBlur's single slot
  */
 UCLASS(MinimalAPI)
 class UBackgroundBlurSlot : public UPanelSlot

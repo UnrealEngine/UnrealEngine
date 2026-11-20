@@ -36,7 +36,7 @@ public:
 	UMG_API UWidget* Resolve(const class UWidgetTree* WidgetTree);
 
 private:
-	/** This either the widget to focus, OR the name of the function to call. */
+	/** The name of the widget in the owning UserWidget's widget tree. */
 	UPROPERTY(EditAnywhere, Category = "Interaction")
 	FName WidgetName;
 

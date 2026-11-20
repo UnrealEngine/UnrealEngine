@@ -60,7 +60,7 @@ enum class EQueuedWidgetAnimationMode : uint8
 	Reverse,
 	/** Animation stops playing. */
 	Stop,
-	/** Animation stops playing. */
+	/** Animation pauses at its current position. */
 	Pause,
 	/** Default state, should not be used. */
 	None,
@@ -742,7 +742,7 @@ public:
 	/**
 	 * Called when Slate detects that a widget started to be dragged.
 	 *
-	 * @param  InMyGeometry  Widget geometry
+	 * @param  MyGeometry    Widget geometry
 	 * @param  PointerEvent  MouseMove that triggered the drag
 	 * @param  Operation     The drag operation that was detected.
 	 */
@@ -975,7 +975,7 @@ private:
 
 protected:
 
-	/** Called when a sequence player is finished playing an animation */
+	/** Called when a sequence player starts playing an animation */
 	FOnWidgetAnimationEvent& OnAnimationStartedPlaying() { return OnAnimationStartedPlayingEvent; }
 
 	/** Called when a sequence player is finished playing an animation */
@@ -1101,7 +1101,7 @@ public:
 	UMG_API bool IsInputActionBlocking() const;
 
 	/**
-	 * Sets whether this widget to accept focus when clicked, or when navigated to.
+	 * Returns whether this widget accepts focus when clicked, or when navigated to.
 	 */
 	UMG_API bool IsFocusable() const;
 
@@ -1140,7 +1140,6 @@ public:
 	 * in the opposite direction.
 	 * 
 	 * @param InAnimation The animation to play
-	 * @param PlayMode Specifies the playback mode
 	 * @param PlaybackSpeed The speed at which the animation should play
 	 * @param bRestoreState Restores widgets to their pre-animated state when the animation stops
 	 */
@@ -1153,7 +1152,6 @@ public:
 	 * in the opposite direction.
 	 *
 	 * @param InAnimation The animation to play
-	 * @param PlayMode Specifies the playback mode
 	 * @param PlaybackSpeed The speed at which the animation should play
 	 * @param bRestoreState Restores widgets to their pre-animated state when the animation stops
 	 */
@@ -1216,7 +1214,6 @@ public:
 	 * in the opposite direction.
 	 * 
 	 * @param InAnimation The animation to play
-	 * @param PlayMode Specifies the playback mode
 	 * @param PlaybackSpeed The speed at which the animation should play
 	 * @param bRestoreState Restores widgets to their pre-animated state when the animation stops
 	 */
@@ -1229,7 +1226,6 @@ public:
 	 * in the opposite direction.
 	 *
 	 * @param InAnimation The animation to play
-	 * @param PlayMode Specifies the playback mode
 	 * @param PlaybackSpeed The speed at which the animation should play
 	 * @param bRestoreState Restores widgets to their pre-animated state when the animation stops
 	 */
@@ -1246,8 +1242,6 @@ public:
 
 	/**
 	 * Stop All actively running animations.
-	 * 
-	 * @param The name of the animation to stop
 	 */
 	UFUNCTION(BlueprintCallable, Category="User Interface|Animation")
 	UMG_API void StopAllAnimations();
@@ -1273,8 +1267,8 @@ public:
 	/**
 	 * Sets the current time of the animation in this widget. Does not change state.
 	 * 
-	 * @param The name of the animation to get the current time for
-	 * @param The current time of the animation.
+	 * @param InAnimation The animation to set the current time for
+	 * @param InTime The new current time of the animation.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "User Interface|Animation")
 	UMG_API void SetAnimationCurrentTime(const UWidgetAnimation* InAnimation, float InTime);
@@ -1307,7 +1301,7 @@ public:
 	* Changes the playback rate of a playing animation
 	*
 	* @param InAnimation The animation that is already playing
-	* @param PlaybackRate Playback rate multiplier (1 is default)
+	* @param PlaybackSpeed Playback rate multiplier (1 is default)
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "User Interface|Animation")
 	UMG_API void SetPlaybackSpeed(const UWidgetAnimation* InAnimation, float PlaybackSpeed = 1.0f);
@@ -1483,7 +1477,7 @@ private:
 
 	void ClearStoppedAnimationStates();
 
-	// If this widget's player context is invalid, this function will set it to the provided player context, otherwise it will keep its current player context and call CheckUpdatePlayerContext on its children
+	// If this widget's player context is invalid, this function will set it to the provided player context, otherwise it will keep its current player context and call UpdatePlayerContextIfInvalid on its children
 	void UpdatePlayerContextIfInvalid(const FLocalPlayerContext& ParentPlayerContext);
 
 public:
@@ -1693,8 +1687,8 @@ protected:
 	UMG_API void RegisterInputComponent();
 
 	/**
-	 * StopListeningForAllInputActions will automatically Register an Input Component with the player input system.
-	 * If you however, want to Pause and Resume, listening for a set of actions, the best way is to use
+	 * Removes this widget's Input Component from the player input system, without destroying it or its bindings.
+	 * If you want to Pause and Resume, listening for a set of actions, the best way is to use
 	 * UnregisterInputComponent to pause, and RegisterInputComponent to resume listening.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Input", meta = ( BlueprintProtected = "true" ))

@@ -63,12 +63,12 @@ protected:
 	FSlateChildSize EntrySizeRule;
 
 	UE_DEPRECATED(5.2, "Direct access to EntryHorizontalAlignment is deprecated. Please use the getter. Note that this property is only set at construction and is not modifiable at runtime.")
-	/** Horizontal alignment of generated entries. Horizontal/Vertical/Wrap boxes only. */
+	/** Horizontal alignment of generated entries. Horizontal/Vertical/Wrap boxes, and Overlay boxes that use a SpacingPattern. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Getter, Category = EntryLayout)
 	TEnumAsByte<EHorizontalAlignment> EntryHorizontalAlignment;
 
 	UE_DEPRECATED(5.2, "Direct access to EntryVerticalAlignment is deprecated. Please use the getter. Note that this property is only set at construction and is not modifiable at runtime.")
-	/** Vertical alignment of generated entries. Horizontal/Vertical/Wrap boxes only. */
+	/** Vertical alignment of generated entries. Horizontal/Vertical/Wrap boxes, and Overlay boxes that use a SpacingPattern. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Getter, Category = EntryLayout)
 	TEnumAsByte<EVerticalAlignment> EntryVerticalAlignment;
 

@@ -109,8 +109,8 @@ protected:
 
 	/**
 	 * The method by which to align the tile entries in the available space for the tile view.
-	 * LeftAligned/RightAligned/CenterAligned make IsAligned() true (fixed columns); EvenlyDistributed
-	 * spreads tiles
+	 * LeftAligned/RightAligned/CenterAligned make IsAligned() true (fixed columns);
+	 * EvenlyDistributed/EvenlySize/EvenlyWide/Fill distribute the extra line space between or into the tiles.
 	 */
 	UPROPERTY(EditAnywhere, Category = ListEntries)
 	EListItemAlignment TileAlignment;

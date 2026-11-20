@@ -42,7 +42,7 @@ FWidgetStateBitfield FWidgetStateBitfield::Union(const FWidgetStateBitfield& Rhs
 
 FWidgetStateBitfield::operator bool() const
 {
-	// We have to check 'IsEnumStateUsed' here since otherwise a completely empty statefield would pass
+	// Enum states are no longer supported, so only binary states contribute to the bool conversion
 	return BinaryStates != 0;
 }
 
@@ -103,6 +103,12 @@ void FWidgetStateBitfield::NegateStates()
 
 void FWidgetStateBitfield::SetBinaryState(uint8 BinaryStateIndex, bool BinaryStateValue)
 {
+	// Binary states are stored in a uint64, shifting by 64 or more is undefined behavior.
+	if (!ensureMsgf(BinaryStateIndex < 64, TEXT("Binary state index %d is out of range, at most 64 binary states are supported."), BinaryStateIndex))
+	{
+		return;
+	}
+
 	BinaryStates = (BinaryStates & ~(static_cast<uint64>(1) << BinaryStateIndex)) | (static_cast<uint64>(BinaryStateValue) << BinaryStateIndex);
 }
 

@@ -55,7 +55,7 @@ namespace UMWidget
 		// [ClassMetadata] [PropertyMetadata] Specifies the base class by which to filter available entry classes within DynamicEntryBox and any ListViewBase.
 		EntryClass,
 
-		// [ClassMetadata] [PropertyMetadata] Specifies the base class by which to filter available entry classes within DynamicEntryBox and any ListViewBase.
+		// [ClassMetadata] [PropertyMetadata] Specifies the interface that available entry classes must implement within DynamicEntryBox and any ListViewBase.
 		EntryInterface,
 	};
 
@@ -484,7 +484,7 @@ public:
 		return bLockedInDesigner;
 	}
 
-	/** @param bLockedInDesigner should this widget be locked */
+	/** @param NewLockedInDesigner should this widget be locked */
 	virtual void SetLockedInDesigner(bool NewLockedInDesigner)
 	{
 		bLockedInDesigner = NewLockedInDesigner;
@@ -564,7 +564,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Widget")
 	UMG_API void SetToolTip(UWidget* Widget);
 
-	/** Sets the cursor to show over the widget. */
+	/** Gets the cursor to show over the widget. */
 	UMG_API EMouseCursor::Type GetCursor() const;
 
 	/** Sets the cursor to show over the widget. */
@@ -595,11 +595,11 @@ protected:
 	UMG_API void SetVisibilityInternal(ESlateVisibility InVisibility);
 
 public:
-	/** Gets the current visibility of the widget. */
+	/** Gets the current render opacity of the widget. */
 	UFUNCTION(BlueprintCallable, Category="Widget")
 	UMG_API float GetRenderOpacity() const;
 
-	/** Sets the visibility of the widget. */
+	/** Sets the render opacity of the widget. */
 	UFUNCTION(BlueprintCallable, Category="Widget")
 	UMG_API void SetRenderOpacity(float InOpacity);
 
@@ -650,8 +650,8 @@ public:
 
 	/**
 	 * Checks to see if this widget is the current mouse captor
-	 *	@param User index to check for capture
-	 *	@param Optional pointer index to check for capture
+	 *	@param UserIndex User index to check for capture
+	 *	@param PointerIndex Optional pointer index to check for capture (negative to check any pointer)
 	 *	@return  True if this widget has captured the mouse with given user and pointer
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Widget")
@@ -862,7 +862,7 @@ public:
 	UMG_API TSharedPtr<SWidget> GetCachedWrappedWidget() const;
 
 
-	/** Gets the last created widget does not recreate the gc container for the widget if one is needed. */
+	/** Returns true if the underlying Slate widget has been constructed and is still alive (does not construct it). */
 	UMG_API bool IsConstructed() const;
 
 	/**

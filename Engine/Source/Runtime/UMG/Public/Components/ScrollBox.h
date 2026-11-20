@@ -268,11 +268,11 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Button|Event")
 	FOnScrollBarVisibilityChangedEvent OnScrollBarVisibilityChanged;
 
-	/** Called when the scroll has changed */
+	/** Called when the scroll box receives keyboard focus */
 	UPROPERTY(BlueprintAssignable, Category = "Scroll|Event")
 	FOnScrollBoxFocusReceivedEvent OnFocusReceived;
 
-	/** Called when the scroll has changed */
+	/** Called when the scroll box loses keyboard focus */
 	UPROPERTY(BlueprintAssignable, Category = "Scroll|Event")
 	FOnScrollBoxFocusLostEvent OnFocusLost;
 
@@ -371,11 +371,11 @@ protected:
 
 	UMG_API void SlateHandleFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath);
 
-	// Initialize IsFocusable in the constructor before the SWidget is constructed.
+	// Initialize BackPadScrolling in the constructor before the SWidget is constructed.
 	UMG_API void InitBackPadScrolling(bool InBackPadScrolling);
-	// Initialize IsFocusable in the constructor before the SWidget is constructed.
+	// Initialize FrontPadScrolling in the constructor before the SWidget is constructed.
 	UMG_API void InitFrontPadScrolling(bool InFrontPadScrolling);
-	// Initialize IsFocusable in the constructor before the SWidget is constructed.
+	// Initialize NavigationScrollPadding in the constructor before the SWidget is constructed.
 	UMG_API void InitNavigationScrollPadding(float InNavigationScrollPadding);
 
 protected:

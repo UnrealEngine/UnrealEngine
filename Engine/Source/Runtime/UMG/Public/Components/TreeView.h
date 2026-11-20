@@ -34,7 +34,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = TreeView)
 	UMG_API void SetItemExpansion(UObject* Item, bool bExpandItem);
 
-	/** Expands all items with children */
+	/** Expands all root items with children (nested child items are not expanded recursively) */
 	UFUNCTION(BlueprintCallable, Category = TreeView)
 	UMG_API void ExpandAll();
 

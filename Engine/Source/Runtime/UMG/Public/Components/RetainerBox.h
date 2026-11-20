@@ -74,7 +74,7 @@ public:
 public:
 
 	/**
-	 * Requests the retainer redrawn the contents it has.
+	 * Sets the phase this retainer draws on and the total number of phases (clamped to at least 1).
 	 */
 	UFUNCTION(BlueprintCallable, Category="Retainer")
 	UMG_API void SetRenderingPhase(int32 RenderPhase, int32 TotalPhases);

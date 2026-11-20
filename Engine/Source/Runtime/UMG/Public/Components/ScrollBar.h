@@ -104,9 +104,9 @@ public:
 	/** Sets the thickness of the scrollbar. */
 	UMG_API void SetThickness(const FVector2D& InThickness);
 
-	/** Sets the padding of the scrollbar. */
-	UMG_API FMargin GetPadding() const;
 	/** @return the padding of the scrollbar. */
+	UMG_API FMargin GetPadding() const;
+	/** Sets the padding of the scrollbar. */
 	UMG_API void SetPadding(const FMargin& InPadding);
 
 protected:

@@ -12,8 +12,8 @@
 #include "GridSlot.generated.h"
 
 /**
- * A slot for UGridPanel, these slots all share the same size as the largest slot
- * in the grid.
+ * A slot for UGridPanel, places its content in the cell at the given row and column,
+ * optionally spanning several rows and columns.
  */
 UCLASS(MinimalAPI)
 class UGridSlot : public UPanelSlot

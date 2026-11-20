@@ -22,7 +22,7 @@ void FSlateVectorArtInstanceData::SetPositionFixedPoint16(FVector2D Position)
 void FSlateVectorArtInstanceData::SetScaleFixedPoint16(float Scale)
 {
 	// We need some fractional precision, so use 8 bits whole and 8 bits fractional.
-	//     [0..256].[0..256]
+	//     [0..255].[0..255]
 	uint32 CurrentDataZ = static_cast<uint32>(GetData().Z) & 0xFFFF0000;
 	GetData().Z = CurrentDataZ | FMath::RoundToInt(Scale*256.0f) << 0;
 }

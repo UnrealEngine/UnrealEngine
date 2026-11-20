@@ -222,8 +222,8 @@ public:
 	float InteractionDistance;
 
 	/**
-	 * Should we project from the world location of the component?  If you set this to false, you'll
-	 * need to call SetCustomHitResult(), and provide the result of a custom hit test form whatever
+	 * Where the interaction traces originate from (see EWidgetInteractionSource).  If you set this to Custom, you'll
+	 * need to call SetCustomHitResult(), and provide the result of a custom hit test from whatever
 	 * location you wish.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Interaction")

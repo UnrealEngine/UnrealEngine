@@ -78,7 +78,7 @@ public:
 	UE_DEPRECATED(5.6, "Please use FWidgetAnimationHandle and FWidgetAnimationState")
 	UMG_API void SetPlaybackSpeed(float PlaybackSpeed);
 
-	/** Gets the current time position in the player (in seconds). */
+	/** @return Whether the animation is playing forwards (true) or backwards (false). */
 	UE_DEPRECATED(5.6, "Please use FWidgetAnimationHandle and FWidgetAnimationState")
 	UMG_API bool IsPlayingForward() const;
 

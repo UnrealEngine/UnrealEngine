@@ -53,7 +53,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, Category="Progress")
 	FVector2D BorderPadding;
 
-	/** A bindable delegate to allow logic to drive the text of the widget */
+	/** A bindable delegate to allow logic to drive the fill percent of the widget */
 	UPROPERTY()
 	FGetFloat PercentDelegate;
 

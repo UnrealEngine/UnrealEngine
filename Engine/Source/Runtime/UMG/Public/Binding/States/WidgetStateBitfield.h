@@ -9,10 +9,10 @@
 
 /** 
  * Expensive to create wrapper for binary and enumerated widget states that supports
- * FName-based interaction and dynamic states populated in an IWidgetStateNameMapper
+ * FName-based interaction and dynamic states populated in UWidgetStateSettings
  * May be used to represent either a target widget state combination, or an actual widgets state
  * 
- * All this does is cache the integer results of dynamic FName state lookup from an IWidgetStateNameMapper
+ * All this does is cache the integer results of dynamic FName state lookup from UWidgetStateSettings
  * So it's prefertable to create these once and reuse. In particular, if broadcasting current state
  * determine the correct bitfield to modify the existing state ahead of time. Save that bitfield and use it
  * when performing state-modifications. Likewise when performing state tests, try to construct the relevant
@@ -38,28 +38,25 @@ public:
 public:
 
 	/** 
-	 * Negation of binary and enum states, maintains enum state usage, but marks states as not allowed.
+	 * Negation of binary states. Enum states are no longer supported.
 	 */
 	UMG_API FWidgetStateBitfield operator~() const;
 
 	/** 
-	 * Intersection of binary and enum states, with union on enum state usage so enum state mismatches can fail
-	 * Intersections will remove not allowed enum states, allowing for failure on bool conversion due to empty used states.
-	 * Approximation of bitwise '&'. Non-commutative, will use LHS enum state set if RHS does not use enum. Additionally,
-	 * if the RHS has binary states & the LHS does not meet those, all enum states will be marked unused to ensure failure
+	 * Intersection of binary states, equivalent to bitwise '&'. Commutative.
+	 * Enum states are no longer supported.
 	 */
 	UMG_API FWidgetStateBitfield Intersect(const FWidgetStateBitfield& Rhs) const;
 
 	/** 
-	 * Union of binary and enum states, allows for a single enum state to have multiple values in a bitfield.
-	 * Unions will grow enum state set if allowance is same, otherwise the allowed set is maintained.
-	 * Approximation of bitwise '|'. Commutative.
+	 * Union of binary states, equivalent to bitwise '|'. Commutative.
+	 * Enum states are no longer supported.
 	 */
 	UMG_API FWidgetStateBitfield Union(const FWidgetStateBitfield& Rhs) const;
 
 public:
 
-	/** True if any binary or enum state is set, and no empty used enum states exist */
+	/** True if any binary state is set (enum states are no longer supported) */
 	UMG_API operator bool() const;
 
 	/** True if any binary state is set */
@@ -104,7 +101,7 @@ public:
 	/** Set state to given value, just calls assignment operator for you */
 	UMG_API void SetState(const FWidgetStateBitfield& InBitfield);
 
-	/** Negate both binary and enum states */
+	/** Negate binary states (enum states are no longer supported) */
 	UMG_API void NegateStates();
 
 	/**

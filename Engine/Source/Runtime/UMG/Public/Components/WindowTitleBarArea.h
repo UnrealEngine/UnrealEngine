@@ -83,7 +83,7 @@ protected:
 	// End UPanelWidget
 
 protected:
-	/** Cached pointer to the underlying slate button owned by this UWidget */
+	/** Cached pointer to the underlying slate title bar area owned by this UWidget */
 	TSharedPtr<SWindowTitleBarArea> MyWindowTitleBarArea;
 
 private:

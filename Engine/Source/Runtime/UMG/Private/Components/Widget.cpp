@@ -677,7 +677,8 @@ bool UWidget::HasFocusedDescendants() const
 
 bool UWidget::HasUserFocusedDescendants(APlayerController* PlayerController) const
 {
-	if ( PlayerController == nullptr || !PlayerController->IsLocalPlayerController() )
+	// FLocalPlayerContext requires a valid Player (CastChecked), so reject controllers without one, like HasUserFocus does.
+	if ( PlayerController == nullptr || PlayerController->Player == nullptr || !PlayerController->IsLocalPlayerController() )
 	{
 		return false;
 	}

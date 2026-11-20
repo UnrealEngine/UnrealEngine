@@ -77,9 +77,9 @@ private:
 	/** Ordered list of Enum Widget States */
 	TArray<FName, TInlineAllocator<8>> EnumStates;
 
-	/** Ordered list of Binary Widget States */
+	/** Ordered list of Binary Widget State registration CDOs (same order as BinaryStates) */
 	TArray<TObjectPtr<UWidgetBinaryStateRegistration>, TInlineAllocator<32>> BinaryStateRegistrationCDOs;
 
-	/** Ordered list of Enum Widget States */
+	/** Ordered list of Enum Widget State registration CDOs (same order as EnumStates) */
 	TArray<TObjectPtr<UWidgetEnumStateRegistration>, TInlineAllocator<8>> EnumStateRegistrationCDOs;
 };

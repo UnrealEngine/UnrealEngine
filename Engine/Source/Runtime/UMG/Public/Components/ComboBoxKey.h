@@ -12,7 +12,7 @@
 
 /**
  * The combobox allows you to display a list of options to the user in a dropdown menu for them to select one.
- * Use OnGenerateConentWidgetEvent to return a custom built widget.
+ * Use OnGenerateContentWidget to return a custom built widget.
  */
 UCLASS(meta = (DisplayName = "ComboBox (Key)"), MinimalAPI)
 class UComboBoxKey : public UWidget

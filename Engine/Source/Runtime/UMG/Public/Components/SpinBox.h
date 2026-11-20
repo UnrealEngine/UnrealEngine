@@ -73,7 +73,7 @@ public:
 	float SliderExponent;
 	
 	UE_DEPRECATED(5.2, "Direct access to Font is deprecated. Please use the getter or setter.")
-	/** Font color and opacity (overrides style) */
+	/** The font used to display the value (overrides style) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, Category="Display")
 	FSlateFontInfo Font;
 
@@ -138,10 +138,10 @@ public:
 
 public:
 
-	/** Set the style for the spin box. */
+	/** Get the style for the spin box. */
 	UMG_API const FSpinBoxStyle& GetWidgetStyle() const;
 
-	/** Get the style for the spin box. */
+	/** Set the style for the spin box. */
 	UMG_API void SetWidgetStyle(const FSpinBoxStyle& InWidgetStyle);
 
 	/** Get the current Min Fractional Digits for the spin box. */
@@ -188,10 +188,10 @@ public:
 	/** Set the slider exponent for the spin box. */
 	UMG_API void SetSliderExponent(float NewValue);
 
-	/**  Get the font color and opacity that overrides the style font. */
+	/** Get the font that overrides the style font. */
 	UMG_API const FSlateFontInfo& GetFont() const;
 
-	/** Set the font color and opacity that overrides the style font. */
+	/** Set the font that overrides the style font. */
 	UMG_API void SetFont(const FSlateFontInfo& InFont);
 
 	/** Get the justification for value text. */

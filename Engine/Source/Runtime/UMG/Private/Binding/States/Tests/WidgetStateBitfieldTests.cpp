@@ -2,6 +2,7 @@
 
 #include "CoreTypes.h"
 #include "Logging/LogMacros.h"
+#include "Misc/AssertionMacros.h"
 #include "Misc/AutomationTest.h"
 #include "Binding/States/WidgetStateSettings.h"
 #include "Binding/States/WidgetStateBitfield.h"
@@ -215,13 +216,50 @@ bool FHasFlagTest::RunTest(const FString& Parameters)
 		Test.SetBinaryState(UWidgetHoveredStateRegistration::Bit, false);
 		GPassing &= TestEqual(TEXT("Pressed any flag true"), Test.HasAnyFlags(UWidgetPressedStateRegistration::Bit), true);
 		GPassing &= TestEqual(TEXT("Pressed all flag true"), Test.HasAllFlags(UWidgetPressedStateRegistration::Bit), true);
-		GPassing &= TestEqual(TEXT("Hovered any flag true"), Test.HasAnyFlags(UWidgetHoveredStateRegistration::Bit), false);
-		GPassing &= TestEqual(TEXT("Hovered all flag true"), Test.HasAllFlags(UWidgetHoveredStateRegistration::Bit), false);
+		GPassing &= TestEqual(TEXT("Hovered any flag false"), Test.HasAnyFlags(UWidgetHoveredStateRegistration::Bit), false);
+		GPassing &= TestEqual(TEXT("Hovered all flag false"), Test.HasAllFlags(UWidgetHoveredStateRegistration::Bit), false);
 		GPassing &= TestEqual(TEXT("PressedHovered any flag true"), Test.HasAnyFlags(PressedHovered), true);
-		GPassing &= TestEqual(TEXT("PressedHovered all flag true"), Test.HasAllFlags(PressedHovered), false);
+		GPassing &= TestEqual(TEXT("PressedHovered all flag false"), Test.HasAllFlags(PressedHovered), false);
 	}
 
 	return GPassing;
+}
+
+// b34-01: SetBinaryState shifted a uint64 by the index without a range check (UB for an index >= 64;
+// on x86 the shift count wraps, so index 64 silently set state 0).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSetBinaryStateOutOfRangeTest, "Slate.WidgetState.SetBinaryStateOutOfRangeTest", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+bool FSetBinaryStateOutOfRangeTest::RunTest(const FString& Parameters)
+{
+	// The range check is an ensure, which logs several error lines (condition, message, "Handled ensure",
+	// "Stack:", blank separators and the callstack). Occurrences = -1 ignores any number of matches.
+	AddExpectedError(TEXT("Ensure condition failed"), EAutomationExpectedErrorFlags::Contains, -1);
+	AddExpectedError(TEXT("is out of range"), EAutomationExpectedErrorFlags::Contains, -1);
+	AddExpectedError(TEXT("Handled ensure"), EAutomationExpectedErrorFlags::Contains, -1);
+	AddExpectedError(TEXT("Stack:"), EAutomationExpectedErrorFlags::Contains, -1);
+	AddExpectedError(TEXT("\\[Callstack\\]"), EAutomationExpectedErrorFlags::Contains, -1);
+	// Captured log lines are prefixed with their category, so the blank separators arrive as "LogOutputDevice: ".
+	AddExpectedError(TEXT("^LogOutputDevice:\\s*$"), EAutomationExpectedErrorFlags::Contains, -1);
+	// Under -CrashForUAT -stdout the report is also wrapped in begin/end stack markers.
+	AddExpectedError(TEXT("stack for UAT"), EAutomationExpectedErrorFlags::Contains, -1);
+	// ASAN builds log a placeholder instead of the callstack.
+	AddExpectedError(TEXT("callstack disabled due to ASAN"), EAutomationExpectedErrorFlags::Contains, -1);
+
+	// Volatile so the compiler cannot reason about the (formerly undefined) shift at compile time.
+	volatile uint8 OutOfRangeIndex = 64;
+
+	// The expected errors only filter the log, so also stop the ensure from breaking into an attached debugger.
+	UE::Assert::FDisableEnsureBreakScope DisableEnsureBreak;
+
+	FWidgetStateBitfield Test;
+	Test.SetBinaryState(OutOfRangeIndex, true);
+	TestFalse(TEXT("An out of range binary state index does not set any state"), Test.HasBinaryStates());
+
+	Test.SetBinaryState(static_cast<uint8>(0), true);
+	TestTrue(TEXT("A valid binary state index still sets the state"), Test.HasBinaryStates());
+	Test.SetBinaryState(OutOfRangeIndex, false);
+	TestTrue(TEXT("An out of range binary state index does not clear any state"), Test.HasBinaryStates());
+
+	return true;
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

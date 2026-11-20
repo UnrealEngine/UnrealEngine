@@ -51,7 +51,7 @@ public:
 		, _GameInstance(nullptr)
 		{ }
 
-		/** True if we should perform the default post buffer update */
+		/** True if we should limit post buffer processing to this widget's paint geometry, instead of the full buffer */
 		SLATE_ARGUMENT(bool, bUsePaintGeometry)
 
 		/** Game instance this widget is associated with, used to look up the correct per-instance processor proxies */
@@ -111,7 +111,7 @@ private:
 	/** Game instance this widget is associated with, used to look up the correct per-instance processor proxies */
 	UGameInstance* GameInstance;
 
-	/** Buffers that we should update, all of these buffers will be affected by 'bPerformDefaultPostBufferUpdate' if disabled */
+	/** Buffers that we should update */
 	TArray<ESlatePostRT> BuffersToUpdate;
 
 	/** Custom drawer used to trigger a post buffer update */

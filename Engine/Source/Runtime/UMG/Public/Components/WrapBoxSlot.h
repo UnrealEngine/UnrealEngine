@@ -11,7 +11,7 @@
 
 #include "WrapBoxSlot.generated.h"
 
-/** The Slot for the UWrapBox, contains the widget that is flowed vertically */
+/** The Slot for the UWrapBox, contains the widget that is wrapped horizontally or vertically depending on the wrap box orientation */
 UCLASS(MinimalAPI)
 class UWrapBoxSlot : public UPanelSlot
 {
