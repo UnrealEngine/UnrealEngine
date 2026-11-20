@@ -345,6 +345,25 @@ bool FPoseSearchDatabaseAnimationAssetBase::IsSkeletonCompatible(TObjectPtr<cons
 	return NumValidRoles == NumRoles;
 }
 
+bool FPoseSearchDatabaseAnimationAssetBase::IsAnimationAssetSupported() const
+{
+	if (!GetAnimationAsset())
+	{
+		return true;
+	}
+
+	const int32 NumRoles = GetNumRoles();
+	for (int32 RoleIdx = 0; RoleIdx < NumRoles; ++RoleIdx)
+	{
+		if (!UE::PoseSearch::FAnimationAssetSampler::IsSupportedAnimationAsset(GetAnimationAssetForRole(GetRole(RoleIdx))))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 bool FPoseSearchDatabaseAnimationAssetBase::IsMirrorOptionCompatible(TObjectPtr<const UPoseSearchSchema> InSchema) const
 {
 	if (!InSchema)
@@ -694,6 +713,12 @@ USkeletalMesh* FPoseSearchDatabaseAnimationAsset::GetPreviewMeshForRole(const UE
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return FPoseSearchDatabaseAnimationAssetBase::GetPreviewMeshForRole(Role);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+bool FPoseSearchDatabaseAnimationAsset::IsAnimAssetClassSupported(const UClass* AnimAssetClass)
+{
+	return AnimAssetClass &&
+		(AnimAssetClass->IsChildOf<UAnimSequenceBase>() || AnimAssetClass->IsChildOf<UBlendSpace>() || AnimAssetClass->IsChildOf<UMultiAnimAsset>());
 }
 #endif // WITH_EDITOR
 
