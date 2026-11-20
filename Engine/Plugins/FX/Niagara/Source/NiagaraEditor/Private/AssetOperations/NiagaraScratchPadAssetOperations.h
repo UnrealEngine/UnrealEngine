@@ -1,0 +1,41 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Array.h"
+#include "CoreTypes.h"
+#include "UObject/NameTypes.h"
+#include "UObject/ObjectPtr.h"
+
+class FText;
+class UNiagaraScript;
+class UNiagaraSystem;
+class UObject;
+
+/** Scratch pads: module, function and dynamic input scripts a system or emitter owns, edited in place so the calls to them still resolve. */
+namespace UE::Niagara::AssetOperations
+{
+	/**
+	 * Whether a new scratch pad of Owner can be named Name, and if not, why: a listed scratch pad or another object of Owner has it. A removed
+	 * scratch pad keeps its name in Owner for undo, and does not count.
+	 */
+	bool CanNameScratchPad(const UObject& Owner, const TArray<TObjectPtr<UNiagaraScript>>& Scripts, FName Name, FText& OutReason);
+
+	/**
+	 * Adds a copy of Source to Owner's scratch pads, named Name, and returns it; a removed scratch pad holding Name is renamed aside. When
+	 * CanNameScratchPad refuses Name, the copy takes a unique name based on it if bMakeUnique, else nothing changes and the result is null.
+	 */
+	UNiagaraScript* AddScratchPad(UObject& Owner, TArray<TObjectPtr<UNiagaraScript>>& Scripts, const UNiagaraScript& Source, FName Name, bool bMakeUnique, bool bShouldTransact = true);
+
+	/** Removes a scratch pad from its owner's list and has the function calls to it call nothing, leaving the stacks that held them as they are. */
+	void RemoveScratchPad(UObject& Owner, TArray<TObjectPtr<UNiagaraScript>>& Scripts, UNiagaraScript& Script, bool bShouldTransact = true);
+
+	/**
+	 * Deletes a scratch pad of System or of one of its emitters, as the scratch pad panel does: the modules calling it leave System's stacks, the
+	 * inputs it is the dynamic input of are reset, any other call is left calling nothing, and System recompiles.
+	 */
+	void RemoveScratchPadAndCallers(UNiagaraSystem& System, UObject& Owner, TArray<TObjectPtr<UNiagaraScript>>& Scripts, UNiagaraScript& Script, bool bShouldTransact = true);
+
+	/** Updates every function call to Script for a changed signature and has their graphs recompile, as applying a scratch pad does. */
+	void RefreshScriptCallers(UNiagaraScript& Script, const TCHAR* Reason, bool bShouldTransact = true);
+}

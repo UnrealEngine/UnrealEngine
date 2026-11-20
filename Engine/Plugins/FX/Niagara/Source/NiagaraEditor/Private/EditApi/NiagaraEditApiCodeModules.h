@@ -1,0 +1,128 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "EditApi/NiagaraEditApiCompilationTypes.h"
+#include "EditApi/NiagaraEditApiLiteral.h"
+#include "EditApi/NiagaraEditApiTypes.h"
+#include "UObject/Object.h"
+
+#include "NiagaraEditApiCodeModules.generated.h"
+
+class UNiagaraScript;
+class UNiagaraSystem;
+
+/** A value a code module reads or writes, and the identifier its code uses for it. */
+USTRUCT(meta = (PythonType, ScriptName = "NiagaraCodeModuleParameter"))
+struct FNiagaraApiCodeModuleParameter
+{
+	GENERATED_BODY()
+
+	/**
+	 * As an input, a Module namespace parameter is an input of the module in the stack, and any other namespace, such as Particles or Engine,
+	 * is read where the module runs. As an output, it is written. Its type is a literal's, such as literals.make_vector2(...).type, or
+	 * literals.make_data_interface(unreal.new_object(unreal.load_class(None, '/Script/Niagara.NiagaraDataInterfaceCurve'))).type.
+	 */
+	UPROPERTY(meta = (PythonReadWrite))
+	FNiagaraApiVariableDescriptor Variable;
+
+	/** The identifier the code uses for it. None uses the last segment of the name, so Particles.Velocity is Velocity. */
+	UPROPERTY(meta = (PythonReadWrite))
+	FName CodeName;
+
+	/** Module inputs only: the input's default, of its type. Left empty, the type's zero. Data interface inputs use the stack's default. */
+	UPROPERTY(meta = (PythonReadWrite))
+	FNiagaraApiLiteral Default;
+};
+
+/** A module written as Custom USL: the values it reads and writes, and its code. Set and read whole by code_modules. */
+USTRUCT(meta = (PythonType, ScriptName = "NiagaraCodeModuleDefinition"))
+struct FNiagaraApiCodeModuleDefinition
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadWrite))
+	TArray<FNiagaraApiCodeModuleParameter> Inputs;
+
+	UPROPERTY(meta = (PythonReadWrite))
+	TArray<FNiagaraApiCodeModuleParameter> Outputs;
+
+	/** Custom USL assigning the outputs from the inputs. Data interface inputs are called with method syntax, such as Curve.SampleCurve(Age); get_data_interface_functions lists them. */
+	UPROPERTY(meta = (PythonReadWrite))
+	FString Code;
+
+	/** The stacks the module can be added to. Empty means ParticleSpawn and ParticleUpdate. */
+	UPROPERTY(meta = (PythonReadWrite))
+	TArray<ENiagaraEditApiScriptUsage> Usages;
+};
+
+/** A data interface function as custom code calls it. */
+USTRUCT(meta = (PythonType, ScriptName = "NiagaraDataInterfaceFunction"))
+struct FNiagaraApiDataInterfaceFunction
+{
+	GENERATED_BODY()
+
+	/** The inputs, then an out variable for each output, such as "LoadRenderTargetValue(int IndexX, int IndexY, int MipLevel, out float4 Value)". With one output, the call can also return it. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Signature;
+
+	/** Writes data, so it cannot be called inside an if, a ternary or on the right of && or ||. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bChangesData = false;
+
+	/** Why custom code cannot call it, or empty when it can. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString UnsupportedReason;
+};
+
+/**
+ * Modules written as Custom USL rather than as graphs. A definition generates the module graph Map Get (inputs) -> Custom USL -> Map Set
+ * (outputs), as a scratch pad of a system or into a module asset; add_to_stack places it. Setting a definition replaces the module's graph,
+ * keeping the script, so modules already in stacks pick up the change, and their inputs still at an old default take the new one. A refused
+ * call changes nothing; code that does not compile raises with the compiler's messages. Failures raise script errors.
+ */
+UCLASS()
+class UNiagaraEditApiCodeModules : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/** The system's scratch pad modules, code modules or not. The script is the identity other calls take. */
+	UFUNCTION(meta = (PythonCallable))
+	TArray<UNiagaraScript*> GetScratchModules(const UNiagaraSystem* System) const;
+
+	/** Adds a scratch pad module generated from the definition to the system and returns it. Its own stacks and its emitters' can call it. */
+	UFUNCTION(meta = (PythonCallable))
+	UNiagaraScript* CreateScratchModule(UNiagaraSystem* System, FName Name, const FNiagaraApiCodeModuleDefinition& Definition, bool bShouldTransact = true);
+
+	/**
+	 * Replaces a scratch pad module's or module asset's graph with the one the definition generates. Raises while an open system editor has
+	 * unapplied edits to the scratch pad, or a script editor is open on the asset.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	void SetCodeModule(UNiagaraScript* Module, const FNiagaraApiCodeModuleDefinition& Definition, bool bShouldTransact = true);
+
+	/** What set_code_module would refuse the definition for, without changing anything; empty when it is valid. The code is compiled once the parameters are valid. */
+	UFUNCTION(meta = (PythonCallable))
+	TArray<FString> ValidateCodeModule(const FNiagaraApiCodeModuleDefinition& Definition) const;
+
+	/** The functions code can call on an input of a data interface type, such as a parameter's variable.type, and those it cannot, with why. */
+	UFUNCTION(meta = (PythonCallable))
+	TArray<FNiagaraApiDataInterfaceFunction> GetDataInterfaceFunctions(const FNiagaraApiTypeDescriptor& Type) const;
+
+	/** The definition a code module was generated from, with each Module input's default. Raises for a module this area did not generate. */
+	UFUNCTION(meta = (PythonCallable))
+	FNiagaraApiCodeModuleDefinition GetCodeModule(UNiagaraScript* Module) const;
+
+	/** Removes one of the system's scratch pads and the modules calling it from the system's and its emitters' stacks, in one undo step. Raises while an open system editor has unapplied edits to it. */
+	UFUNCTION(meta = (PythonCallable))
+	void RemoveScratchModule(UNiagaraSystem* System, UNiagaraScript* Module, bool bShouldTransact = true);
+
+	/**
+	 * Adds a call to a module, one of the system's scratch pads or a module asset, to a stack at Index in module order, -1 appending. A system
+	 * stack takes an empty emitter handle id; event handler and simulation stage stacks also take their usage id. compilation.get_compile_state
+	 * lists both.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	void AddToStack(UNiagaraSystem* System, FGuid EmitterHandleId, ENiagaraEditApiScriptUsage Usage, FGuid UsageId, UNiagaraScript* Module, int32 Index = -1, bool bShouldTransact = true);
+};

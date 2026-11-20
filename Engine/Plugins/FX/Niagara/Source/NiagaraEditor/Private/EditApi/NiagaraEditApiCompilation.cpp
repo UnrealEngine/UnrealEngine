@@ -30,34 +30,66 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraEditApiCompilation)
 
+ENiagaraEditApiScriptUsage UE::Niagara::EditApi::ToApiUsage(ENiagaraScriptUsage Usage)
+{
+	switch (Usage)
+	{
+	case ENiagaraScriptUsage::SystemSpawnScript:				return ENiagaraEditApiScriptUsage::SystemSpawn;
+	case ENiagaraScriptUsage::SystemUpdateScript:				return ENiagaraEditApiScriptUsage::SystemUpdate;
+	case ENiagaraScriptUsage::EmitterSpawnScript:				return ENiagaraEditApiScriptUsage::EmitterSpawn;
+	case ENiagaraScriptUsage::EmitterUpdateScript:				return ENiagaraEditApiScriptUsage::EmitterUpdate;
+	case ENiagaraScriptUsage::ParticleSpawnScript:				return ENiagaraEditApiScriptUsage::ParticleSpawn;
+	case ENiagaraScriptUsage::ParticleSpawnScriptInterpolated:	return ENiagaraEditApiScriptUsage::ParticleSpawn;
+	case ENiagaraScriptUsage::ParticleUpdateScript:				return ENiagaraEditApiScriptUsage::ParticleUpdate;
+	case ENiagaraScriptUsage::ParticleEventScript:				return ENiagaraEditApiScriptUsage::ParticleEvent;
+	case ENiagaraScriptUsage::ParticleSimulationStageScript:	return ENiagaraEditApiScriptUsage::SimulationStage;
+	case ENiagaraScriptUsage::ParticleGPUComputeScript:			return ENiagaraEditApiScriptUsage::GpuCompute;
+	default:													return ENiagaraEditApiScriptUsage::None;
+	}
+}
+
+bool UE::Niagara::EditApi::ToStackUsage(ENiagaraEditApiScriptUsage Usage, ENiagaraScriptUsage& OutUsage)
+{
+	switch (Usage)
+	{
+	case ENiagaraEditApiScriptUsage::SystemSpawn:		OutUsage = ENiagaraScriptUsage::SystemSpawnScript; return true;
+	case ENiagaraEditApiScriptUsage::SystemUpdate:		OutUsage = ENiagaraScriptUsage::SystemUpdateScript; return true;
+	case ENiagaraEditApiScriptUsage::EmitterSpawn:		OutUsage = ENiagaraScriptUsage::EmitterSpawnScript; return true;
+	case ENiagaraEditApiScriptUsage::EmitterUpdate:		OutUsage = ENiagaraScriptUsage::EmitterUpdateScript; return true;
+	case ENiagaraEditApiScriptUsage::ParticleSpawn:		OutUsage = ENiagaraScriptUsage::ParticleSpawnScript; return true;
+	case ENiagaraEditApiScriptUsage::ParticleUpdate:	OutUsage = ENiagaraScriptUsage::ParticleUpdateScript; return true;
+	case ENiagaraEditApiScriptUsage::ParticleEvent:		OutUsage = ENiagaraScriptUsage::ParticleEventScript; return true;
+	case ENiagaraEditApiScriptUsage::SimulationStage:	OutUsage = ENiagaraScriptUsage::ParticleSimulationStageScript; return true;
+	default:											return false;
+	}
+}
+
+TArray<ENiagaraEditApiScriptUsage> UE::Niagara::EditApi::GetModuleUsages(int32 ModuleUsageBitmask)
+{
+	TArray<ENiagaraEditApiScriptUsage> Usages;
+	for (int64 Value = 0; Value < StaticEnum<ENiagaraEditApiScriptUsage>()->GetMaxEnumValue(); ++Value)
+	{
+		ENiagaraScriptUsage StackUsage;
+		const ENiagaraEditApiScriptUsage Usage = static_cast<ENiagaraEditApiScriptUsage>(Value);
+		if (ToStackUsage(Usage, StackUsage) && UNiagaraScript::IsSupportedUsageContextForBitmask(ModuleUsageBitmask, StackUsage))
+		{
+			Usages.Add(Usage);
+		}
+	}
+	return Usages;
+}
+
 namespace NiagaraEditApiCompilationPrivate
 {
 	using UE::Niagara::CompileReadiness::EScriptState;
 	using UE::Niagara::CompileReadiness::FCompiledScript;
 	using UE::Niagara::EditApi::FormatId;
 	using UE::Niagara::EditApi::RaiseError;
+	using UE::Niagara::EditApi::ToApiUsage;
 
 	/** A debug sim cache keeps every attribute of every frame, so long runs are refused rather than exhausting memory. */
 	constexpr int32 MaxSimulatedFrames = 3600;
 	constexpr float ValidateFramesPerSecond = 30.0f;
-
-	ENiagaraEditApiScriptUsage ToApiUsage(ENiagaraScriptUsage Usage)
-	{
-		switch (Usage)
-		{
-		case ENiagaraScriptUsage::SystemSpawnScript:				return ENiagaraEditApiScriptUsage::SystemSpawn;
-		case ENiagaraScriptUsage::SystemUpdateScript:				return ENiagaraEditApiScriptUsage::SystemUpdate;
-		case ENiagaraScriptUsage::EmitterSpawnScript:				return ENiagaraEditApiScriptUsage::EmitterSpawn;
-		case ENiagaraScriptUsage::EmitterUpdateScript:				return ENiagaraEditApiScriptUsage::EmitterUpdate;
-		case ENiagaraScriptUsage::ParticleSpawnScript:				return ENiagaraEditApiScriptUsage::ParticleSpawn;
-		case ENiagaraScriptUsage::ParticleSpawnScriptInterpolated:	return ENiagaraEditApiScriptUsage::ParticleSpawn;
-		case ENiagaraScriptUsage::ParticleUpdateScript:				return ENiagaraEditApiScriptUsage::ParticleUpdate;
-		case ENiagaraScriptUsage::ParticleEventScript:				return ENiagaraEditApiScriptUsage::ParticleEvent;
-		case ENiagaraScriptUsage::ParticleSimulationStageScript:	return ENiagaraEditApiScriptUsage::SimulationStage;
-		case ENiagaraScriptUsage::ParticleGPUComputeScript:			return ENiagaraEditApiScriptUsage::GpuCompute;
-		default:													return ENiagaraEditApiScriptUsage::None;
-		}
-	}
 
 	ENiagaraEditApiCompileStatus ToApiStatus(EScriptState State)
 	{

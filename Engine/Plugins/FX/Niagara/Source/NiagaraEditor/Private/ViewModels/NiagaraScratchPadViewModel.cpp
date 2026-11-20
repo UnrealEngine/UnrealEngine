@@ -2,6 +2,8 @@
 
 #include "ViewModels/NiagaraScratchPadViewModel.h"
 
+#include "AssetOperations/NiagaraScratchPadAssetOperations.h"
+
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UObject/UObjectIterator.h"
@@ -459,15 +461,6 @@ void UNiagaraScratchPadViewModel::DeleteActiveScript()
 	{
 		UNiagaraScript* ActiveScript = ActiveScriptViewModel->GetOriginalScript();
 		FScopedTransaction DeleteTransaction(LOCTEXT("DeleteScratchPadScriptTransaction", "Delete scratch pad script."));
-		for (TObjectIterator<UNiagaraNodeFunctionCall> It; It; ++It)
-		{
-			UNiagaraNodeFunctionCall* FunctionCallNode = *It;
-			if (FunctionCallNode->FunctionScript == ActiveScript)
-			{
-				FunctionCallNode->Modify();
-				FunctionCallNode->FunctionScript = nullptr;
-			}
-		}
 
 		// Close any open tabs
 		GetSystemViewModel()->GetDocumentViewModel()->CloseChildScript(ActiveScriptViewModel->GetGraphViewModel()->GetGraph());
@@ -475,9 +468,7 @@ void UNiagaraScratchPadViewModel::DeleteActiveScript()
 		UObject* ScriptOuter;
 		TArray<TObjectPtr<UNiagaraScript>>* TargetScripts;
 		GetOuterAndTargetScripts(GetSystemViewModel(), ScriptOuter, TargetScripts);
-
-		ScriptOuter->Modify();
-		TargetScripts->Remove(ActiveScript);
+		UE::Niagara::AssetOperations::RemoveScratchPadAndCallers(GetSystemViewModel()->GetSystem(), *ScriptOuter, *TargetScripts, *ActiveScript, false);
 
 		OnScriptDeletedDelegate.Broadcast();
 		RefreshScriptViewModels();
@@ -496,14 +487,10 @@ TSharedPtr<FNiagaraScratchPadScriptViewModel> UNiagaraScratchPadViewModel::Creat
 	TArray<TObjectPtr<UNiagaraScript>>* TargetScripts;
 	GetOuterAndTargetScripts(GetSystemViewModel(), ScriptOuter, TargetScripts);
 
-	// we have to make sure we can record the script outer into the transaction buffer. If not, undoing the creation of this script will keep the (deleted/undone) script in the outer
-	if(ScriptOuter->HasAnyFlags(RF_Transactional) == false)
-	{
-		ScriptOuter->SetFlags(RF_Transactional);
-	}
-	ScriptOuter->Modify();
-	
-	UNiagaraScript* NewScript = nullptr;
+	// The new scratch pad copies the default dynamic input or module the editor settings name, else a new script of the usage.
+	const UNiagaraScript* Template = nullptr;
+	FName Name;
+	bool bFromDefaultDynamicInput = false;
 	switch (InScriptUsage)
 	{
 	case ENiagaraScriptUsage::DynamicInput:
@@ -513,25 +500,9 @@ TSharedPtr<FNiagaraScratchPadScriptViewModel> UNiagaraScratchPadViewModel::Creat
 			Cast<UNiagaraScriptSource>(DefaultDynamicInput->GetLatestSource()) != nullptr &&
 			Cast<UNiagaraScriptSource>(DefaultDynamicInput->GetLatestSource())->NodeGraph != nullptr)
 		{
-			NewScript = CastChecked<UNiagaraScript>(StaticDuplicateObject(DefaultDynamicInput, ScriptOuter, GetUniqueScriptName(ScriptOuter, TEXT("ScratchDynamicInput"))));
-			TArray<UNiagaraNodeOutput*> OutputNodes;
-			CastChecked<UNiagaraScriptSource>(NewScript->GetLatestSource())->NodeGraph->GetNodesOfClass(OutputNodes);
-			if (OutputNodes.Num() == 1)
-			{
-				if (InOutputType.IsValid())
-				{
-					UNiagaraNodeOutput* DynamicInputOutputNode = OutputNodes[0];
-					
-					// Break pin links before changing outputs to prevent old linked inputs from being retained as orphaned.
-					DynamicInputOutputNode->BreakAllNodeLinks();
-
-					// Add the new output and then refresh by notifying that the outputs property changed.
-					DynamicInputOutputNode->Outputs.Empty();
-					DynamicInputOutputNode->Outputs.Add(FNiagaraVariable(InOutputType, "Output"));
-					FPropertyChangedEvent OutputsChangedEvent(FindFieldChecked<FProperty>(UNiagaraNodeOutput::StaticClass(), GET_MEMBER_NAME_CHECKED(UNiagaraNodeOutput, Outputs)));
-					DynamicInputOutputNode->PostEditChangeProperty(OutputsChangedEvent);
-				}
-			}
+			Template = DefaultDynamicInput;
+			Name = GetUniqueScriptName(ScriptOuter, TEXT("ScratchDynamicInput"));
+			bFromDefaultDynamicInput = true;
 		}
 		break;
 	}
@@ -542,22 +513,41 @@ TSharedPtr<FNiagaraScratchPadScriptViewModel> UNiagaraScratchPadViewModel::Creat
 			Cast<UNiagaraScriptSource>(DefaultModule->GetLatestSource()) != nullptr &&
 			Cast<UNiagaraScriptSource>(DefaultModule->GetLatestSource())->NodeGraph != nullptr)
 		{
-			NewScript = CastChecked<UNiagaraScript>(StaticDuplicateObject(DefaultModule, ScriptOuter, GetUniqueScriptName(ScriptOuter, TEXT("ScratchModule"))));
+			Template = DefaultModule;
+			Name = GetUniqueScriptName(ScriptOuter, TEXT("ScratchModule"));
 		}
 		break;
 	}
 	}
 
-	if (NewScript == nullptr)
+	if (Template == nullptr)
 	{
-		NewScript = NewObject<UNiagaraScript>(ScriptOuter);
-		NewScript->Usage = InScriptUsage;
-		UNiagaraScriptFactoryNew::InitializeScript(NewScript);
+		UNiagaraScript* EmptyScript = NewObject<UNiagaraScript>(GetTransientPackage(), NAME_None, RF_Transient);
+		EmptyScript->Usage = InScriptUsage;
+		UNiagaraScriptFactoryNew::InitializeScript(EmptyScript);
+		Template = EmptyScript;
+		Name = MakeUniqueObjectName(ScriptOuter, UNiagaraScript::StaticClass());
 	}
 
-	NewScript->ClearFlags(RF_Public | RF_Standalone);
-	ScriptOuter->Modify();
-	TargetScripts->Add(NewScript);
+	UNiagaraScript* NewScript = UE::Niagara::AssetOperations::AddScratchPad(*ScriptOuter, *TargetScripts, *Template, Name, true, false);
+	if (bFromDefaultDynamicInput && InOutputType.IsValid())
+	{
+		TArray<UNiagaraNodeOutput*> OutputNodes;
+		CastChecked<UNiagaraScriptSource>(NewScript->GetLatestSource())->NodeGraph->GetNodesOfClass(OutputNodes);
+		if (OutputNodes.Num() == 1)
+		{
+			UNiagaraNodeOutput* DynamicInputOutputNode = OutputNodes[0];
+
+			// Break pin links before changing outputs to prevent old linked inputs from being retained as orphaned.
+			DynamicInputOutputNode->BreakAllNodeLinks();
+
+			// Add the new output and then refresh by notifying that the outputs property changed.
+			DynamicInputOutputNode->Outputs.Empty();
+			DynamicInputOutputNode->Outputs.Add(FNiagaraVariable(InOutputType, "Output"));
+			FPropertyChangedEvent OutputsChangedEvent(FindFieldChecked<FProperty>(UNiagaraNodeOutput::StaticClass(), GET_MEMBER_NAME_CHECKED(UNiagaraNodeOutput, Outputs)));
+			DynamicInputOutputNode->PostEditChangeProperty(OutputsChangedEvent);
+		}
+	}
 	NewScript->GetLatestScriptData()->ModuleUsageBitmask |= (1 << (int32)InTargetSupportedUsage);
 	RefreshScriptViewModels();
 	UpdateChangeId(GetSystemViewModel());
@@ -571,10 +561,7 @@ TSharedPtr<FNiagaraScratchPadScriptViewModel> UNiagaraScratchPadViewModel::Creat
 	TArray<TObjectPtr<UNiagaraScript>>* TargetScripts;
 	GetOuterAndTargetScripts(GetSystemViewModel(), ScriptOuter, TargetScripts);
 
-	UNiagaraScript* NewScript = CastChecked<UNiagaraScript>(StaticDuplicateObject(ScriptToDuplicate, ScriptOuter, GetUniqueScriptName(ScriptOuter, *ScriptToDuplicate->GetFName().ToString())));
-	NewScript->ClearFlags(RF_Public | RF_Standalone);
-	ScriptOuter->Modify();
-	TargetScripts->Add(NewScript);
+	UNiagaraScript* NewScript = UE::Niagara::AssetOperations::AddScratchPad(*ScriptOuter, *TargetScripts, *ScriptToDuplicate, GetUniqueScriptName(ScriptOuter, *ScriptToDuplicate->GetFName().ToString()), true, false);
 	RefreshScriptViewModels();
 	UpdateChangeId(GetSystemViewModel());
 

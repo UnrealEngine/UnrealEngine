@@ -6,10 +6,13 @@
 #include "Delegates/Delegate.h"
 #include "Misc/Guid.h"
 
+class FText;
 class UObject;
 class UNiagaraNodeFunctionCall;
 class UNiagaraNodeOutput;
+class UNiagaraScript;
 class UNiagaraSystem;
+enum class ENiagaraScriptUsage : uint8;
 struct FVersionedNiagaraEmitter;
 
 namespace UE::Niagara::AssetOperations
@@ -32,4 +35,25 @@ namespace UE::Niagara::AssetOperations
 	/** Requires a valid stack in OwningSystem. Successful removal publishes OnModuleRemoved. */
 	bool RemoveModule(UNiagaraSystem& OwningSystem, FGuid OwningEmitterId, UNiagaraNodeFunctionCall& ModuleNode,
 		bool bShouldTransact = true);
+
+	/**
+	 * The output node of one of the system's stacks: a system stack with an invalid EmitterHandleId, else that emitter's, with UsageId telling
+	 * event handler and simulation stage stacks apart. Null when there is no such stack, as for a lightweight emitter.
+	 */
+	UNiagaraNodeOutput* FindStackOutputNode(UNiagaraSystem& System, FGuid EmitterHandleId, ENiagaraScriptUsage Usage, FGuid UsageId);
+
+	/** The emitter whose stacks hold Node, an invalid id for the system's own stacks. False for a node in no stack of the system. */
+	bool FindStackEmitterHandleId(const UNiagaraSystem& System, const UNiagaraNodeFunctionCall& Node, FGuid& OutEmitterHandleId);
+
+	/**
+	 * Whether AddModule would add ModuleScript to the stack at Index, and if not, why: the script must be a module asset or one of the system's
+	 * scratch pads, support the stack's usage, and Index must be in [0, the stack's module count] or INDEX_NONE.
+	 */
+	bool CanAddModule(UNiagaraSystem& System, FGuid EmitterHandleId, ENiagaraScriptUsage Usage, FGuid UsageId, const UNiagaraScript& ModuleScript, int32 Index, FText& OutReason);
+
+	/**
+	 * Adds a call to ModuleScript to the stack at Index in module order, INDEX_NONE appending, as the stack's add menu does, and has the system
+	 * recompile. Null, with nothing changed, when CanAddModule refuses it.
+	 */
+	UNiagaraNodeFunctionCall* AddModule(UNiagaraSystem& System, FGuid EmitterHandleId, ENiagaraScriptUsage Usage, FGuid UsageId, UNiagaraScript& ModuleScript, int32 Index, bool bShouldTransact = true);
 }

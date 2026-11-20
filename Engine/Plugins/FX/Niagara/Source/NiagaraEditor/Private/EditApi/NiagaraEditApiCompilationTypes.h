@@ -58,6 +58,18 @@ enum class ENiagaraEditApiScriptUsage : uint8
 	GpuCompute,
 };
 
+namespace UE::Niagara::EditApi
+{
+	/** Both particle spawn usages are ParticleSpawn. */
+	ENiagaraEditApiScriptUsage ToApiUsage(ENiagaraScriptUsage Usage);
+
+	/** The usage of the stack Usage names. False for None and GpuCompute, which name no stack. */
+	bool ToStackUsage(ENiagaraEditApiScriptUsage Usage, ENiagaraScriptUsage& OutUsage);
+
+	/** The stacks a module with this FVersionedNiagaraScriptData::ModuleUsageBitmask can be added to, in enum order. */
+	TArray<ENiagaraEditApiScriptUsage> GetModuleUsages(int32 ModuleUsageBitmask);
+}
+
 /** One script a compile of the system builds. Usage, usage id and the emitter handle's id address it in get_generated_hlsl. */
 USTRUCT(meta = (PythonType))
 struct FNiagaraEditApiScriptCompileState

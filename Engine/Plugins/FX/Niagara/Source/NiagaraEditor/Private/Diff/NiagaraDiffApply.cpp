@@ -4,6 +4,7 @@
 
 #include "Algo/StableSort.h"
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
+#include "AssetOperations/NiagaraScratchPadAssetOperations.h"
 #include "AssetOperations/NiagaraSimulationStageAssetOperations.h"
 #include "AssetOperations/NiagaraSystemAssetOperations.h"
 #include "Diff/NiagaraDiffStackFocus.h"
@@ -30,7 +31,6 @@
 #include "Stateless/NiagaraStatelessEmitter.h"
 #include "Stateless/NiagaraStatelessModule.h"
 #include "UObject/Package.h"
-#include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 #include "ViewModels/NiagaraScratchPadScriptViewModel.h"
 #include "ViewModels/NiagaraScratchPadViewModel.h"
@@ -729,31 +729,8 @@ namespace NiagaraDiffApplyPrivate
 
 	UNiagaraScript* AddScratchPadCopy(const FScratchPadList& List, const UNiagaraScript& Source)
 	{
-		List.Owner->Modify();
-		// A deleted scratch pad stays in its outer for undo, so it's moved aside for the copy to take the name diffs pair by.
-		UNiagaraScript* Existing = Cast<UNiagaraScript>(StaticFindObjectFast(UNiagaraScript::StaticClass(), List.Owner, Source.GetFName()));
-		if (Existing != nullptr && Existing->GetUsage() == Source.GetUsage() && !List.Scripts->Contains(Existing))
-		{
-			Existing->SetFlags(RF_Transactional);
-			Existing->Rename(*MakeUniqueObjectName(List.Owner, UNiagaraScript::StaticClass(), Source.GetFName()).ToString(), nullptr, REN_DontCreateRedirectors);
-		}
-		const FName Name = StaticFindObjectFast(UNiagaraScript::StaticClass(), List.Owner, Source.GetFName()) == nullptr ? Source.GetFName() : MakeUniqueObjectName(List.Owner, UNiagaraScript::StaticClass(), Source.GetFName());
-		UNiagaraScript* Copy = DuplicateObject<UNiagaraScript>(&Source, List.Owner, Name);
-		Copy->ClearFlags(RF_Standalone | RF_Public);
-		List.Scripts->Add(Copy);
-		return Copy;
-	}
-
-	void RefreshScratchPadCallers(const UNiagaraScript& Script)
-	{
-		for (TObjectIterator<UNiagaraNodeFunctionCall> NodeIt; NodeIt; ++NodeIt)
-		{
-			if (NodeIt->FunctionScript == &Script)
-			{
-				NodeIt->RefreshFromExternalChanges();
-				NodeIt->MarkNodeRequiresSynchronization(TEXT("Scratch pad taken from a diff"), true);
-			}
-		}
+		// The copy keeps the source's name where it can, as diffs pair scratch pads by name.
+		return UE::Niagara::AssetOperations::AddScratchPad(*List.Owner, *List.Scripts, Source, Source.GetFName(), true, false);
 	}
 
 	/** Replaces the graph and settings inside Target, keeping the object so the modules calling it still do. */
@@ -791,7 +768,7 @@ namespace NiagaraDiffApplyPrivate
 		}
 		UNiagaraScriptSourceBase* NewGraph = DuplicateObject<UNiagaraScriptSourceBase>(SourceGraph, &Target, MakeUniqueObjectName(&Target, SourceGraph->GetClass(), SourceGraph->GetFName()));
 		Target.SetSource(NewGraph, TargetVersion);
-		RefreshScratchPadCallers(Target);
+		UE::Niagara::AssetOperations::RefreshScriptCallers(Target, TEXT("Scratch pad taken from a diff"), false);
 		return true;
 	}
 
@@ -826,17 +803,8 @@ namespace NiagaraDiffApplyPrivate
 		}
 		if (SourceScript == nullptr)
 		{
-			// As the scratch pad panel's delete does, so nothing keeps calling a script that's gone.
-			for (TObjectIterator<UNiagaraNodeFunctionCall> NodeIt; NodeIt; ++NodeIt)
-			{
-				if (NodeIt->FunctionScript == TargetScript)
-				{
-					NodeIt->Modify();
-					NodeIt->FunctionScript = nullptr;
-				}
-			}
-			TargetList.Owner->Modify();
-			TargetList.Scripts->Remove(TargetScript);
+			// The diff's own stack changes handle the calls; any left over call nothing.
+			UE::Niagara::AssetOperations::RemoveScratchPad(*TargetList.Owner, *TargetList.Scripts, *TargetScript, false);
 		}
 		else if (TargetScript == nullptr)
 		{

@@ -701,6 +701,89 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 				"This module can not be deleted because its owner is disabled.").ToString());
 		TestTrue(TEXT("Owner gate does not change native inheritance eligibility"), Item->CanMoveAndDelete());
 	});
+
+	Describe("AddModule", [this]()
+	{
+		// A module script the system owns as a scratch pad, which particle update and simulation stage stacks can call.
+		auto CreateOwnedModule = [this]()
+		{
+			UNiagaraScript* Script = FNiagaraEditorTestUtilities::CreateTestModuleScript({});
+			Script->Rename(nullptr, System.Get(), REN_DontCreateRedirectors);
+			Script->ClearFlags(RF_Transient);
+			Script->GetLatestScriptData()->ModuleUsageBitmask = (1 << static_cast<int32>(ENiagaraScriptUsage::ParticleUpdateScript)) | (1 << static_cast<int32>(ENiagaraScriptUsage::ParticleSimulationStageScript));
+			System->ScratchPadScripts.Add(Script);
+			GEditor->Trans->Reset(NSLOCTEXT("NiagaraModuleAssetOperationsTests", "AddSetup", "Add module test setup"));
+			return Script;
+		};
+		auto UpdateModules = [this]()
+		{
+			TArray<UNiagaraNodeFunctionCall*> Modules;
+			FNiagaraStackGraphUtilities::GetOrderedModuleNodes(*Graph->FindOutputNode(ENiagaraScriptUsage::ParticleUpdateScript), Modules);
+			return Modules;
+		};
+
+		It("Inserts a module script at an index and requests a compile, in a transaction undo and redo replay", [this, CreateOwnedModule, UpdateModules]()
+		{
+			UNiagaraScript* Script = CreateOwnedModule();
+			const int32 NumModules = UpdateModules().Num();
+			UNiagaraNodeFunctionCall* First = AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, 0);
+			TestTrue(TEXT("Inserting at 0 puts it first"), First != nullptr && UpdateModules().Num() == NumModules + 1 && UpdateModules()[0] == First);
+			UNiagaraNodeFunctionCall* Last = AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE);
+			TestTrue(TEXT("INDEX_NONE appends it"), Last != nullptr && UpdateModules().Last() == Last);
+			TestTrue(TEXT("Each calls the script"), First != nullptr && Last != nullptr && First->FunctionScript == Script && Last->FunctionScript == Script);
+			TestEqual(TEXT("Each add is a transaction"), GEditor->Trans->GetQueueLength(), 2);
+
+			TestTrue(TEXT("Undo the append"), GEditor->UndoTransaction());
+			TestTrue(TEXT("Undo the insert"), GEditor->UndoTransaction());
+			TestEqual(TEXT("Undo leaves the stack as it was"), UpdateModules().Num(), NumModules);
+			TestTrue(TEXT("Redo the insert"), GEditor->RedoTransaction());
+			TestTrue(TEXT("Redo puts it first again"), UpdateModules().Num() == NumModules + 1 && UpdateModules()[0]->FunctionScript == Script);
+		});
+
+		It("Refuses before writing what CanAddModule refuses, saying why", [this, CreateOwnedModule, UpdateModules]()
+		{
+			// Built before CreateOwnedModule resets the history, as building it records transactions of its own.
+			UNiagaraScript* Unowned = FNiagaraEditorTestUtilities::CreateTestModuleScript({});
+			UNiagaraScript* Script = CreateOwnedModule();
+			const int32 NumModules = UpdateModules().Num();
+			auto TestRefused = [this, &UpdateModules, NumModules](const TCHAR* What, FGuid InEmitterId, ENiagaraScriptUsage Usage, FGuid UsageId, UNiagaraScript& InScript, int32 Index)
+			{
+				FText Reason;
+				TestFalse(FString::Printf(TEXT("%s: CanAddModule refuses"), What), CanAddModule(*System, InEmitterId, Usage, UsageId, InScript, Index, Reason));
+				TestFalse(FString::Printf(TEXT("%s: says why"), What), Reason.IsEmpty());
+				TestNull(FString::Printf(TEXT("%s: AddModule refuses"), What), AddModule(*System, InEmitterId, Usage, UsageId, InScript, Index));
+				TestEqual(FString::Printf(TEXT("%s: adds nothing"), What), UpdateModules().Num(), NumModules);
+				TestEqual(FString::Printf(TEXT("%s: records no transaction"), What), GEditor->Trans->GetQueueLength(), 0);
+			};
+			TestRefused(TEXT("An index past the end"), EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, NumModules + 1);
+			TestRefused(TEXT("A negative index other than INDEX_NONE"), EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, -2);
+			TestRefused(TEXT("A stack the module does not support"), EmitterId, ENiagaraScriptUsage::EmitterSpawnScript, FGuid(), *Script, INDEX_NONE);
+			TestRefused(TEXT("A system stack with an emitter"), EmitterId, ENiagaraScriptUsage::SystemSpawnScript, FGuid(), *Script, INDEX_NONE);
+			TestRefused(TEXT("An emitter stack without one"), FGuid(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE);
+			TestRefused(TEXT("A simulation stage the emitter does not have"), EmitterId, ENiagaraScriptUsage::ParticleSimulationStageScript, FGuid::NewGuid(), *Script, INDEX_NONE);
+			TestRefused(TEXT("A script that is not a module"), EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *System->GetSystemSpawnScript(), INDEX_NONE);
+			TestRefused(TEXT("A module neither an asset nor the system's scratch pad"), EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Unowned, INDEX_NONE);
+		});
+
+		for (bool bShouldTransact : {true, false})
+		{
+			It(bShouldTransact ? "Joins an outer transaction" : "Opted out records in an outer transaction", [this, bShouldTransact, CreateOwnedModule, UpdateModules]()
+			{
+				UNiagaraScript* Script = CreateOwnedModule();
+				const int32 NumModules = UpdateModules().Num();
+				{
+					const FScopedTransaction Outer(NSLOCTEXT("NiagaraModuleAssetOperationsTests", "GroupedAdds", "Add modules"));
+					TestNotNull(TEXT("The first add succeeds"), AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, bShouldTransact));
+					TestNotNull(TEXT("The second add succeeds"), AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, bShouldTransact));
+				}
+				TestEqual(TEXT("Both are the outer transaction"), GEditor->Trans->GetQueueLength(), 1);
+				TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+				TestEqual(TEXT("Undo removes both"), UpdateModules().Num(), NumModules);
+				TestTrue(TEXT("Redo"), GEditor->RedoTransaction());
+				TestEqual(TEXT("Redo adds both"), UpdateModules().Num(), NumModules + 2);
+			});
+		}
+	});
 }
 
 #endif

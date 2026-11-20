@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AssetOperations/NiagaraCodeModuleAssetOperations.h"
 #include "CustomCode/NiagaraCustomCodeCompiler.h"
 #include "NiagaraActions.h"
 #include "NiagaraNodeCustomHlsl.h"
@@ -117,9 +118,9 @@ static const FCompileCase RejectedCases[] =
 	{ TEXT("vector truncation"), TEXT("OutValue = Pos;"), TEXT("Cannot convert float3 to float") },
 	{ TEXT("mismatched vector sizes"), TEXT("OutPos = Pos + float2(1.0, 1.0);"), TEXT("mismatched vector sizes") },
 	{ TEXT("vector if condition"), TEXT("if (Pos > 0.0) { OutValue = 1.0; }"), TEXT("must be a single bool") },
-	{ TEXT("impure call inside an if"), TEXT("if (bFlag) { Values.SetArrayElem(false, 0, Scale); }"), TEXT("cannot be called inside an if") },
+	{ TEXT("impure call inside an if"), TEXT("if (bFlag) { Values.SetArrayElem(false, 0, Scale); }"), TEXT("cannot be called inside an if, a ternary or on the right of && or ||. Call it unconditionally and choose what it writes in its arguments, e.g. Values.SetArrayElem(..., bCondition ? NewValue : OldValue).") },
 	{ TEXT("impure call inside a ternary"), TEXT("bool bValid; OutValue = bFlag ? 1.0 : Values.RemoveLastElem(false, OutValue, bValid);"), TEXT("cannot be called inside an if") },
-	{ TEXT("unknown data interface function"), TEXT("OutValue = Curve.Missing(1.0);"), TEXT("has no function 'Missing'") },
+	{ TEXT("unknown data interface function"), TEXT("OutValue = Curve.Missing(1.0);"), TEXT("has no function 'Missing'. It has: SampleCurve(float X, out float Value).") },
 	{ TEXT("wrong data interface argument count"), TEXT("OutValue = Curve.SampleCurve();"), TEXT("takes 1 input (float) followed by a variable for each of its 1 output (float), but was given 0 arguments") },
 	{ TEXT("multiple outputs returned"), TEXT("OutValue = Values.RemoveLastElem(false);"), TEXT("followed by a variable for each of its 2 outputs") },
 	{ TEXT("too many data interface arguments"), TEXT("float v; Values.Get(0, v, v);"), TEXT("but was given 3 arguments") },
@@ -156,69 +157,9 @@ static UNiagaraNodeOutput* FindOutputNode(UNiagaraEmitter& Emitter, ENiagaraScri
 	return Source != nullptr ? Source->NodeGraph->FindOutputNode(Usage, FGuid()) : nullptr;
 }
 
-// A value the module reads from or writes to its map, and the pin name the code uses for it.
-struct FModuleParameter
-{
-	FNiagaraVariableBase Parameter;
-	FName CodeName;
-};
-
-// A module script whose graph is MapIn -> Map Get (Inputs) -> Custom Code -> Map Set (Outputs) -> Output.
-struct FModuleDefinition
-{
-	TArray<FModuleParameter> Inputs;
-	TArray<FModuleParameter> Outputs;
-	FString Code;
-};
-
-static void BuildModuleGraph(UNiagaraGraph& Graph, const FModuleDefinition& Definition)
-{
-	const UEdGraphSchema_Niagara* Schema = GetDefault<UEdGraphSchema_Niagara>();
-
-	FGraphNodeCreator<UNiagaraNodeOutput> OutputNodeCreator(Graph);
-	UNiagaraNodeOutput* OutputNode = OutputNodeCreator.CreateNode();
-	OutputNode->SetUsage(ENiagaraScriptUsage::Module);
-	OutputNode->Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetParameterMapDef(), TEXT("Output")));
-	OutputNodeCreator.Finalize();
-
-	FGraphNodeCreator<UNiagaraNodeInput> InputNodeCreator(Graph);
-	UNiagaraNodeInput* InputNode = InputNodeCreator.CreateNode();
-	InputNode->Usage = ENiagaraInputNodeUsage::Parameter;
-	InputNode->Input = FNiagaraVariable(FNiagaraTypeDefinition::GetParameterMapDef(), TEXT("MapIn"));
-	InputNodeCreator.Finalize();
-
-	FGraphNodeCreator<UNiagaraNodeParameterMapGet> GetNodeCreator(Graph);
-	UNiagaraNodeParameterMapGet* GetNode = GetNodeCreator.CreateNode();
-	GetNodeCreator.Finalize();
-
-	FGraphNodeCreator<UNiagaraNodeCustomUsl> CodeNodeCreator(Graph);
-	UNiagaraNodeCustomUsl* CodeNode = CodeNodeCreator.CreateNode();
-	CodeNodeCreator.Finalize();
-
-	FGraphNodeCreator<UNiagaraNodeParameterMapSet> SetNodeCreator(Graph);
-	UNiagaraNodeParameterMapSet* SetNode = SetNodeCreator.CreateNode();
-	SetNodeCreator.Finalize();
-
-	Schema->TryCreateConnection(InputNode->GetOutputPin(0), GetNode->GetInputPin(0));
-	Schema->TryCreateConnection(InputNode->GetOutputPin(0), SetNode->GetInputPin(0));
-	Schema->TryCreateConnection(SetNode->GetOutputPin(0), OutputNode->GetInputPin(0));
-
-	for (const FModuleParameter& Input : Definition.Inputs)
-	{
-		UEdGraphPin* MapPin = GetNode->RequestNewTypedPin(EGPD_Output, Input.Parameter.GetType(), Input.Parameter.GetName());
-		UEdGraphPin* CodePin = CodeNode->RequestNewTypedPin(EGPD_Input, Input.Parameter.GetType(), Input.CodeName);
-		Schema->TryCreateConnection(MapPin, CodePin);
-	}
-	for (const FModuleParameter& Output : Definition.Outputs)
-	{
-		UEdGraphPin* CodePin = CodeNode->RequestNewTypedPin(EGPD_Output, Output.Parameter.GetType(), Output.CodeName);
-		UEdGraphPin* MapPin = SetNode->RequestNewTypedPin(EGPD_Input, Output.Parameter.GetType(), Output.Parameter.GetName());
-		Schema->TryCreateConnection(CodePin, MapPin);
-	}
-
-	CodeNode->SetCode(Definition.Code);
-	Graph.NotifyGraphChanged();
-}
+// The edit API's code module definition and graph, built unvalidated so modules whose code fails can be tested too.
+using FModuleParameter = UE::Niagara::AssetOperations::FCodeModuleParameter;
+using FModuleDefinition = UE::Niagara::AssetOperations::FCodeModuleDefinition;
 
 static UNiagaraNodeCustomUsl* FindModuleCodeNode(const UNiagaraGraph& Graph)
 {
@@ -234,7 +175,7 @@ static UNiagaraScript* CreateCodeModule(const FModuleDefinition& Definition)
 	UNiagaraScriptSource* ScriptSource = NewObject<UNiagaraScriptSource>(Script, NAME_None, RF_Transactional);
 	ScriptSource->NodeGraph = NewObject<UNiagaraGraph>(ScriptSource, NAME_None, RF_Transactional);
 	Script->SetLatestSource(ScriptSource);
-	BuildModuleGraph(*ScriptSource->NodeGraph, Definition);
+	UE::Niagara::AssetOperations::BuildCodeModuleGraph(*ScriptSource->NodeGraph, Definition);
 	return Script;
 }
 

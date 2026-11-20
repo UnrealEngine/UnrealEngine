@@ -6,6 +6,7 @@
 
 #include "CustomCode/NiagaraCustomCodeCompiler.h"
 
+#include "Algo/AllOf.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Math/UnrealMathUtility.h"
@@ -454,7 +455,92 @@ struct FDataInterfaceFunction
 	// Writes data or otherwise depends on being executed, so it may not be skipped or speculatively evaluated.
 	bool bImpure = false;
 	FString UnsupportedReason;
+	// As custom code calls it, such as "Load(int X, out float4 Value)".
+	FString Signature;
 };
+
+static void CollectDataInterfaceFunctions(const UClass* DataInterfaceClass, TArray<FDataInterfaceFunction>& OutFunctions)
+{
+	// An abstract class's default object can lack what listing its functions needs, such as the array data interfaces' proxy.
+	const UNiagaraDataInterface* DataInterface = DataInterfaceClass != nullptr && !DataInterfaceClass->HasAnyClassFlags(CLASS_Abstract) ? Cast<UNiagaraDataInterface>(DataInterfaceClass->GetDefaultObject()) : nullptr;
+	if (DataInterface == nullptr)
+	{
+		return;
+	}
+
+	TArray<FNiagaraFunctionSignature> Signatures;
+	DataInterface->GetFunctionSignatures(Signatures);
+	for (const FNiagaraFunctionSignature& FunctionSignature : Signatures)
+	{
+		if (FunctionSignature.bHidden)
+		{
+			continue;
+		}
+
+		FDataInterfaceFunction& Function = OutFunctions.AddDefaulted_GetRef();
+		Function.Name = FNiagaraHlslTranslator::GetSanitizedDIFunctionName(FunctionSignature.GetNameString());
+		Function.bImpure = IsImpureDataInterfaceFunction(DataInterfaceClass, FunctionSignature);
+		// Soft deprecated functions can mutate without saying so, and USL has no syntax for specifiers.
+		const bool bIsIdentifier = !Function.Name.IsEmpty() && !FChar::IsDigit(Function.Name[0]) && Algo::AllOf(Function.Name, [](TCHAR Char) { return FChar::IsAlnum(Char) || Char == TEXT('_'); });
+		if (!bIsIdentifier)
+		{
+			Function.UnsupportedReason = TEXT("its name is not an identifier, so code cannot name it");
+		}
+		else if (FunctionSignature.bSoftDeprecatedFunction)
+		{
+			Function.UnsupportedReason = TEXT("it is deprecated");
+		}
+		else if (!FunctionSignature.FunctionSpecifiers.IsEmpty())
+		{
+			TArray<FName> Specifiers;
+			FunctionSignature.FunctionSpecifiers.GetKeys(Specifiers);
+			Function.UnsupportedReason = FString::Printf(TEXT("it takes the %s specifier, which custom code has no syntax for; call it from the node graph"), *FString::JoinBy(Specifiers, TEXT(", "), [](FName Specifier) { return Specifier.ToString(); }));
+		}
+
+		TArray<FString> Parameters;
+		auto AddParameter = [&Function, &Parameters](const FNiagaraVariableBase& Parameter, bool bIsOutput, TArray<FValueType>& OutParameters)
+		{
+			const FNiagaraTypeDefinition& Type = Parameter.GetType();
+			if (Type.IsDataInterface() || Type == FNiagaraTypeDefinition::GetParameterMapDef())
+			{
+				return;
+			}
+			const TOptional<FValueType> ValueType = GetValueTypeForPinType(Type);
+			if (ValueType.IsSet())
+			{
+				OutParameters.Add(ValueType.GetValue());
+			}
+			else if (Function.UnsupportedReason.IsEmpty())
+			{
+				Function.UnsupportedReason = FString::Printf(TEXT("parameter '%s' has type '%s', which custom code cannot pass"), *Parameter.GetName().ToString(), *Type.GetName());
+			}
+			Parameters.Add(FString::Printf(TEXT("%s%s %s"), bIsOutput ? TEXT("out ") : TEXT(""), ValueType.IsSet() ? *GetTypeName(ValueType.GetValue()) : *Type.GetName(), *FNiagaraHlslTranslator::GetSanitizedSymbolName(Parameter.GetName().ToString())));
+		};
+		for (const FNiagaraVariable& Input : FunctionSignature.Inputs)
+		{
+			AddParameter(Input, false, Function.Inputs);
+		}
+		for (const FNiagaraVariableBase& Output : FunctionSignature.Outputs)
+		{
+			AddParameter(Output, true, Function.Outputs);
+		}
+		Function.Signature = FString::Printf(TEXT("%s(%s)"), *Function.Name, *FString::Join(Parameters, TEXT(", ")));
+	}
+}
+
+// The callable function with the name when there is one, so a deprecated or unsupported function sharing it does not hide it.
+static const FDataInterfaceFunction* FindDataInterfaceFunction(TConstArrayView<FDataInterfaceFunction> Functions, FStringView Name)
+{
+	const FDataInterfaceFunction* Found = nullptr;
+	for (const FDataInterfaceFunction& Candidate : Functions)
+	{
+		if (FStringView(Candidate.Name).Equals(Name, ESearchCase::CaseSensitive) && (Found == nullptr || (!Found->UnsupportedReason.IsEmpty() && Candidate.UnsupportedReason.IsEmpty())))
+		{
+			Found = &Candidate;
+		}
+	}
+	return Found;
+}
 
 struct FLocal
 {
@@ -703,51 +789,7 @@ private:
 		}
 
 		TArray<FDataInterfaceFunction>& Functions = DataInterfaceFunctions.Add(DataInterfaceClass);
-		const UNiagaraDataInterface* DataInterface = DataInterfaceClass != nullptr ? Cast<UNiagaraDataInterface>(DataInterfaceClass->GetDefaultObject()) : nullptr;
-		if (DataInterface == nullptr)
-		{
-			return Functions;
-		}
-
-		TArray<FNiagaraFunctionSignature> Signatures;
-		DataInterface->GetFunctionSignatures(Signatures);
-		for (const FNiagaraFunctionSignature& FunctionSignature : Signatures)
-		{
-			// Soft deprecated functions can mutate without saying so, and USL has no syntax for specifiers.
-			if (FunctionSignature.bHidden || FunctionSignature.bSoftDeprecatedFunction || !FunctionSignature.FunctionSpecifiers.IsEmpty())
-			{
-				continue;
-			}
-
-			FDataInterfaceFunction& Function = Functions.AddDefaulted_GetRef();
-			Function.Name = FNiagaraHlslTranslator::GetSanitizedDIFunctionName(FunctionSignature.GetNameString());
-			Function.bImpure = IsImpureDataInterfaceFunction(DataInterfaceClass, FunctionSignature);
-
-			auto AddParameter = [&Function](const FNiagaraVariableBase& Parameter, TArray<FValueType>& OutParameters)
-			{
-				const FNiagaraTypeDefinition& Type = Parameter.GetType();
-				if (Type.IsDataInterface() || Type == FNiagaraTypeDefinition::GetParameterMapDef())
-				{
-					return;
-				}
-				if (const TOptional<FValueType> ValueType = GetValueTypeForPinType(Type))
-				{
-					OutParameters.Add(ValueType.GetValue());
-				}
-				else if (Function.UnsupportedReason.IsEmpty())
-				{
-					Function.UnsupportedReason = FString::Printf(TEXT("parameter '%s' has type '%s', which custom code cannot pass"), *Parameter.GetName().ToString(), *Type.GetName());
-				}
-			};
-			for (const FNiagaraVariable& Input : FunctionSignature.Inputs)
-			{
-				AddParameter(Input, Function.Inputs);
-			}
-			for (const FNiagaraVariableBase& Output : FunctionSignature.Outputs)
-			{
-				AddParameter(Output, Function.Outputs);
-			}
-		}
+		CollectDataInterfaceFunctions(DataInterfaceClass, Functions);
 		return Functions;
 	}
 
@@ -1923,11 +1965,19 @@ private:
 		}
 		const FPin& Pin = Pins[Owner.PinIndex];
 		const TArray<FDataInterfaceFunction>& Functions = GetDataInterfaceFunctions(Pin.DataInterfaceClass);
-		const FDataInterfaceFunction* Function = Functions.FindByPredicate([&FunctionName](const FDataInterfaceFunction& Candidate) { return Candidate.Name.Equals(FunctionName, ESearchCase::CaseSensitive); });
+		const FDataInterfaceFunction* Function = FindDataInterfaceFunction(Functions, FunctionName);
 		const FString CallName = FString::Printf(TEXT("%s.%s"), *Pin.Name, *FunctionName);
 		if (Function == nullptr)
 		{
-			Errorf(TEXT("Data interface '%s' has no function '%s'."), *Pin.Name, *FunctionName);
+			TArray<FString> Callable;
+			for (const FDataInterfaceFunction& Candidate : Functions)
+			{
+				if (Candidate.UnsupportedReason.IsEmpty())
+				{
+					Callable.Add(Candidate.Signature);
+				}
+			}
+			Errorf(TEXT("Data interface '%s' has no function '%s'. It has: %s."), *Pin.Name, *FunctionName, Callable.IsEmpty() ? TEXT("none custom code can call") : *FString::Join(Callable, TEXT(", ")));
 			return {};
 		}
 		if (!Function->UnsupportedReason.IsEmpty())
@@ -1937,7 +1987,7 @@ private:
 		}
 		if (Function->bImpure && ConditionalDepth > 0)
 		{
-			Errorf(TEXT("'%s' changes data, so it cannot be called inside an if, a ternary or on the right of && or ||."), *CallName);
+			Errorf(TEXT("'%s' changes data, so it cannot be called inside an if, a ternary or on the right of && or ||. Call it unconditionally and choose what it writes in its arguments, e.g. %s(..., bCondition ? NewValue : OldValue)."), *CallName, *CallName);
 			return {};
 		}
 
@@ -2427,6 +2477,18 @@ bool IsImpureDataInterfaceFunction(const UClass* DataInterfaceClass, const FNiag
 bool IsSupportedPinType(const FNiagaraTypeDefinition& Type)
 {
 	return Type.IsDataInterface() || Private::GetValueTypeForPinType(Type).IsSet();
+}
+
+TArray<FDataInterfaceFunctionInfo> GetDataInterfaceFunctions(const UClass* DataInterfaceClass)
+{
+	TArray<Private::FDataInterfaceFunction> Functions;
+	Private::CollectDataInterfaceFunctions(DataInterfaceClass, Functions);
+	TArray<FDataInterfaceFunctionInfo> Infos;
+	for (const Private::FDataInterfaceFunction& Function : Functions)
+	{
+		Infos.Add({ Function.Signature, Function.bImpure, Function.UnsupportedReason });
+	}
+	return Infos;
 }
 
 bool CompileUsl(const FNiagaraFunctionSignature& Signature, FStringView Source, FCompileResult& OutResult)
