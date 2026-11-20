@@ -29,8 +29,11 @@ class SWindow;
  *
  * Out of the page: a drag the page started, handed to Unreal as a drag of the files it prepared (BeginDragOut).
  *
+ * From another editor: in Unreal Canvas App, the page hears of assets let go over the App from the editor it is
+ * connected to (WatchAssetDrags), which knows the App by its ProcessId and says where in desktop pixels (PanelPointAt).
+ *
  * Bound on the browser as `drop`: window.ue.drop.takedroppedfiles(), window.ue.drop.begindragout(request),
- * window.ue.drop.setdragoutlabel(label).
+ * window.ue.drop.setdragoutlabel(label), window.ue.drop.processid(), window.ue.drop.panelpointat(x, y).
  */
 UCLASS()
 class UUnrealCanvasDropBinding : public UObject
@@ -68,6 +71,18 @@ public:
 	/** JS-callable: what the cursor label of the drag in progress says, such as where a drop there would go. */
 	UFUNCTION()
 	void SetDragOutLabel(const FString& Label);
+
+	/** JS-callable: this process's id, by which another editor tells a drag over this process's windows. */
+	UFUNCTION()
+	int32 ProcessId() const;
+
+	/**
+	 * JS-callable: where the desktop point (X, Y) is on the panel, as JSON {u, v, inside}: u and v the point as a
+	 * fraction of the panel across and down, as `ue:asset-drop` gives a drop point, and inside whether the point is on
+	 * the panel with no other window on top of it there.
+	 */
+	UFUNCTION()
+	FString PanelPointAt(float X, float Y) const;
 
 	void SetDraggedFiles(const TArray<FString>& InFiles);
 

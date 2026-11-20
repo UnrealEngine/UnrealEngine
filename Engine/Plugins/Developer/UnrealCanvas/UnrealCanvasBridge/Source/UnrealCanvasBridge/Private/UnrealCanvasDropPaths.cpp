@@ -7,8 +7,11 @@
 #include "Dom/JsonValue.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Input/DragAndDrop.h"
+#include "Input/HittestGrid.h"
+#include "Layout/WidgetPath.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
@@ -22,6 +25,10 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
+
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
 
 namespace UnrealCanvasDropPathDefs
 {
@@ -42,6 +49,33 @@ namespace UnrealCanvasDropPathDefs
 		FString Out;
 		FJsonSerializer::Serialize(Object, TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Out));
 		return Out;
+	}
+
+	/** Whether Panel shows at Point, in desktop pixels, now: its window is up and on top there, and that window's widgets
+	 *  put the panel there, which they do not for a panel in a tab behind another. */
+	bool IsPanelShownAt(const TSharedRef<const SWidget>& Panel, const FVector2D& Point)
+	{
+		FSlateApplication& Slate = FSlateApplication::Get();
+		const TSharedPtr<SWindow> Window = Slate.FindWidgetWindow(Panel);
+		if (!Window.IsValid() || !Window->IsVisible() || Window->IsWindowMinimized() || !UE::UnrealCanvasBridge::IsOnOwnWindow(Point))
+		{
+			return false;
+		}
+#if PLATFORM_WINDOWS
+		// Another window of this process can be on top of the panel's: the OS says whose window is at the point.
+		if (!Slate.IsRenderingOffScreen())
+		{
+			const TSharedPtr<FGenericWindow> NativeWindow = Window->GetNativeWindow();
+			const POINT ScreenPoint{ static_cast<LONG>(Point.X), static_cast<LONG>(Point.Y) };
+			const HWND Top = ::WindowFromPoint(ScreenPoint);
+			if (!NativeWindow.IsValid() || Top == nullptr || ::GetAncestor(Top, GA_ROOT) != static_cast<HWND>(NativeWindow->GetOSWindowHandle()))
+			{
+				return false;
+			}
+		}
+#endif
+		const FWidgetPath Path(Window->GetHittestGrid().GetBubblePath(Point, 0.0f, false, 0));
+		return Path.ContainsWidget(&Panel.Get());
 	}
 }
 
@@ -194,6 +228,39 @@ void UUnrealCanvasDropBinding::SetDragOutLabel(const FString& Label)
 	{
 		DragOutLabel->SetText(FText::FromString(Label));
 	}
+}
+
+int32 UUnrealCanvasDropBinding::ProcessId() const
+{
+	return static_cast<int32>(FPlatformProcess::GetCurrentProcessId());
+}
+
+FString UUnrealCanvasDropBinding::PanelPointAt(float X, float Y) const
+{
+	const FVector2D Point(X, Y);
+	FVector2D Fraction(0.5, 0.5);
+	bool bInside = false;
+	const TSharedPtr<SUnrealCanvasDropPathTap> PanelWidget = Panel.Pin();
+	if (PanelWidget.IsValid() && PanelWidget->GetVisibility().IsVisible() && FSlateApplication::IsInitialized())
+	{
+		// The panel as it is now, not at the drop: the page asks the moment the editor tells it of the drop, a tick or
+		// two later, and the panel's window has just come to the front without moving. Absolute space is desktop
+		// pixels, as the point is.
+		const FGeometry& Geometry = PanelWidget->GetTickSpaceGeometry();
+		const FVector2D Local = Geometry.AbsoluteToLocal(Point);
+		const FVector2D Size = Geometry.GetLocalSize();
+		if (Size.X > 0.0 && Size.Y > 0.0)
+		{
+			Fraction = Local / Size;
+			bInside = Fraction.X >= 0.0 && Fraction.X < 1.0 && Fraction.Y >= 0.0 && Fraction.Y < 1.0
+				&& UnrealCanvasDropPathDefs::IsPanelShownAt(PanelWidget.ToSharedRef(), Point);
+		}
+	}
+	const TSharedRef<FJsonObject> Detail = MakeShared<FJsonObject>();
+	Detail->SetNumberField(TEXT("u"), Fraction.X);
+	Detail->SetNumberField(TEXT("v"), Fraction.Y);
+	Detail->SetBoolField(TEXT("inside"), bInside);
+	return UnrealCanvasDropPathDefs::ToJson(Detail);
 }
 
 FString UUnrealCanvasDropBinding::CursorDetail() const
