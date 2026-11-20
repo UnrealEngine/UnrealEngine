@@ -627,7 +627,7 @@ namespace UE::UAF::AnimNode::Tests
 		{
 			AddError(TEXT("The blend should describe its sync phase"));
 		}
-		TestEqual(TEXT("The alpha is the blend's one bindable"), Blend.BindablePaths, TArray<FString>{ TEXT("Alpha") });
+		TestEqual(TEXT("The alpha and the rotation space are the blend's bindables"), Blend.BindablePaths, TArray<FString>{ TEXT("Alpha"), TEXT("BlendRotationSpace") });
 
 		const FUAFAnimTreeNodeTypeInfo Scale = Controller.DescribeNodeType(FUAFScalePlayRateNodeDesc::StaticStruct());
 		TestTrue(TEXT("A scale is a modifier"), Scale.bIsModifier);

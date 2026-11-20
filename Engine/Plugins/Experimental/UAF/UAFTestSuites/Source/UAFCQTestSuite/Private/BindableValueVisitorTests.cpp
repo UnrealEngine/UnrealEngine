@@ -183,8 +183,10 @@ TEST_CLASS(FBindableValueVisitorTests, "Animation.UAF.Functional")
 				ASSERT_THAT(IsNotNull(ConstantDesc));
 				const FBindableFloat& ConstantAlpha = ConstantDesc->Alpha;
 
+				// The root, and the blend's Alpha and BlendRotationSpace in its constant.
 				const TArray<FVisitedNode> Bindables = VisitNodes(Root, FBindableValueBase::StaticStruct());
-				ASSERT_THAT(AreEqual(2, Bindables.Num()));
+				ASSERT_THAT(AreEqual(3, Bindables.Num()));
+				ASSERT_THAT(IsNotNull(FindSingleNode(Bindables, &ConstantDesc->BlendRotationSpace)));
 
 				// The root reports itself with an empty path
 				const FVisitedNode* RootNode = FindSingleNode(Bindables, &RootBindable);
