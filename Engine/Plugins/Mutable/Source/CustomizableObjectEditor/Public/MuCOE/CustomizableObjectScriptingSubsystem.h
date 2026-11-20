@@ -743,10 +743,10 @@ public:
 
 	// Instance parameters
 	//
-	// Each type has a setter and a getter, as the instance's own: the parameter and the value are not checked against its object
-	// (see the class comment). A getter returns the value set, or the compiled object's default; without either, the instance
-	// logs a warning and returns its type's empty value. A getter returns no value (None, or null over the toolset) when it
-	// raises: an object parameter's getter returns a null value set for a parameter set to no asset. A setter is one undo step, and
+	// Each type has a setter and a getter, as the instance's own: a setter does not check the parameter and the value against its
+	// object (see the class comment). A getter returns the value set, or the compiled object's default; without either it raises
+	// NotFound, as for a parameter of another type. A getter returns no value (None, or null over the toolset) when it raises:
+	// an object parameter's getter returns a null value set for a parameter set to no asset. A setter is one undo step, and
 	// does not update the instance: see UpdateCustomizableObjectInstance. An asset value, or an asset a
 	// struct value references, cannot be one the project's asset reference policy does not let the instance reference, nor in a
 	// folder the user cannot see; null sets no asset, rather than the object's default (see ResetInstanceParameters).
@@ -755,6 +755,7 @@ public:
 	 * Sets the value of a Bool parameter of an instance, as one undo step.
 	 * @param Instance The instance to edit.
 	 * @param ParameterName A Bool parameter.
+	 * @param Value The value.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
 	UE_API void SetBoolParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, bool Value);
@@ -789,6 +790,7 @@ public:
 	 * Sets the value of a Float parameter of an instance, as one undo step.
 	 * @param Instance The instance to edit.
 	 * @param ParameterName A Float parameter.
+	 * @param Value The value.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
 	UE_API void SetFloatParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, float Value);
@@ -805,6 +807,7 @@ public:
 	 * Sets the value of a Color parameter of an instance, as one undo step.
 	 * @param Instance The instance to edit.
 	 * @param ParameterName A Color parameter.
+	 * @param Value The value.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
 	UE_API void SetColorParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, FLinearColor Value);
@@ -821,6 +824,7 @@ public:
 	 * Sets the value of a Transform parameter of an instance, as one undo step.
 	 * @param Instance The instance to edit.
 	 * @param ParameterName A Transform parameter.
+	 * @param Value The value.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
 	UE_API void SetTransformParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, const FTransform& Value);

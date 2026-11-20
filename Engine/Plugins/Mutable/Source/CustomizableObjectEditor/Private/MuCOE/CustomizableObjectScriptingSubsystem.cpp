@@ -2871,6 +2871,55 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
+	/**
+	 * Raises NotFound unless an instance has a value of a parameter of the given type to read: its compiled object has the
+	 * parameter, or the instance set it, as the setters set a parameter the object does not have.
+	 */
+	bool ValidateParameterToRead(const UCustomizableObjectInstance& Instance, const FString& ParameterName, EMutableParameterType Type)
+	{
+		const UCustomizableObject* CompiledObject = GetCompiledObject(Instance);
+		const EMutableParameterType CompiledType = CompiledObject ? CompiledObject->GetParameterTypeByName(ParameterName) : EMutableParameterType::None;
+		if (CompiledType == Type)
+		{
+			return true;
+		}
+
+		const TArray<TPair<FString, EMutableParameterType>> SetParameters = GetSetParameters(Instance.GetPrivate()->GetDescriptor());
+		if (SetParameters.Contains(TPair<FString, EMutableParameterType>(ParameterName, Type)))
+		{
+			return true;
+		}
+
+		const UEnum& Types = *StaticEnum<EMutableParameterType>();
+		const FString TypeName = Types.GetNameStringByValue(static_cast<int64>(Type));
+		if (CompiledType != EMutableParameterType::None)
+		{
+			RaiseError(ErrorCode::NotFound, TEXT("ParameterName"), FString::Printf(TEXT("'%s' is a %s parameter, not a %s one."),
+				*ParameterName, *Types.GetNameStringByValue(static_cast<int64>(CompiledType)), *TypeName));
+			return false;
+		}
+
+		TArray<FString> Names;
+		if (CompiledObject)
+		{
+			Names = GetParameterNames(*CompiledObject, Type);
+		}
+
+		for (const TPair<FString, EMutableParameterType>& Parameter : SetParameters)
+		{
+			if (Parameter.Value == Type)
+			{
+				Names.AddUnique(Parameter.Key);
+			}
+		}
+
+		Names.Sort();
+		RaiseError(ErrorCode::NotFound, TEXT("ParameterName"), FString::Printf(TEXT("The instance has no %s parameter '%s'%s. %s parameters: %s"),
+			*TypeName, *ParameterName, CompiledObject ? TEXT("") : TEXT(": its object is not compiled, and the instance did not set it"), *TypeName, *JoinNames(Names)));
+		return false;
+	}
+
+
 	/** A native type or object, e.g. a C++ class or struct: not content, nor transient in a way that matters for saving. */
 	bool IsNativeObject(const UObject* Object)
 	{
@@ -6342,7 +6391,8 @@ TOptional<bool> UCustomizableObjectScriptingSubsystem::GetBoolParameter(UCustomi
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	return ValidateInstance(Instance, /*bWritable*/ false) ? TOptional<bool>(Instance->GetBoolParameterSelectedOption(ParameterName)) : TOptional<bool>();
+	return ValidateInstance(Instance, /*bWritable*/ false) && ValidateParameterToRead(*Instance, ParameterName, EMutableParameterType::Bool)
+		? TOptional<bool>(Instance->GetBoolParameterSelectedOption(ParameterName)) : TOptional<bool>();
 }
 
 
@@ -6363,7 +6413,8 @@ TOptional<FString> UCustomizableObjectScriptingSubsystem::GetEnumParameter(UCust
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	return ValidateInstance(Instance, /*bWritable*/ false) ? TOptional<FString>(Instance->GetEnumParameterSelectedOption(ParameterName)) : TOptional<FString>();
+	return ValidateInstance(Instance, /*bWritable*/ false) && ValidateParameterToRead(*Instance, ParameterName, EMutableParameterType::Enum)
+		? TOptional<FString>(Instance->GetEnumParameterSelectedOption(ParameterName)) : TOptional<FString>();
 }
 
 
@@ -6382,7 +6433,8 @@ TOptional<float> UCustomizableObjectScriptingSubsystem::GetFloatParameter(UCusto
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	return ValidateInstance(Instance, /*bWritable*/ false) ? TOptional<float>(Instance->GetFloatParameterSelectedOption(ParameterName)) : TOptional<float>();
+	return ValidateInstance(Instance, /*bWritable*/ false) && ValidateParameterToRead(*Instance, ParameterName, EMutableParameterType::Float)
+		? TOptional<float>(Instance->GetFloatParameterSelectedOption(ParameterName)) : TOptional<float>();
 }
 
 
@@ -6401,7 +6453,8 @@ TOptional<FLinearColor> UCustomizableObjectScriptingSubsystem::GetColorParameter
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	return ValidateInstance(Instance, /*bWritable*/ false) ? TOptional<FLinearColor>(Instance->GetColorParameterSelectedOption(ParameterName)) : TOptional<FLinearColor>();
+	return ValidateInstance(Instance, /*bWritable*/ false) && ValidateParameterToRead(*Instance, ParameterName, EMutableParameterType::Color)
+		? TOptional<FLinearColor>(Instance->GetColorParameterSelectedOption(ParameterName)) : TOptional<FLinearColor>();
 }
 
 
@@ -6420,7 +6473,8 @@ TOptional<FTransform> UCustomizableObjectScriptingSubsystem::GetTransformParamet
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	return ValidateInstance(Instance, /*bWritable*/ false) ? TOptional<FTransform>(Instance->GetTransformParameterSelectedOption(ParameterName)) : TOptional<FTransform>();
+	return ValidateInstance(Instance, /*bWritable*/ false) && ValidateParameterToRead(*Instance, ParameterName, EMutableParameterType::Transform)
+		? TOptional<FTransform>(Instance->GetTransformParameterSelectedOption(ParameterName)) : TOptional<FTransform>();
 }
 
 
@@ -6441,7 +6495,8 @@ TOptional<FCustomizableObjectProjector> UCustomizableObjectScriptingSubsystem::G
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	return ValidateInstance(Instance, /*bWritable*/ false) ? TOptional<FCustomizableObjectProjector>(Instance->GetProjectorParameterSelectedOption(ParameterName)) : TOptional<FCustomizableObjectProjector>();
+	return ValidateInstance(Instance, /*bWritable*/ false) && ValidateParameterToRead(*Instance, ParameterName, EMutableParameterType::Projector)
+		? TOptional<FCustomizableObjectProjector>(Instance->GetProjectorParameterSelectedOption(ParameterName)) : TOptional<FCustomizableObjectProjector>();
 }
 
 
@@ -6460,7 +6515,8 @@ TOptional<UTexture*> UCustomizableObjectScriptingSubsystem::GetTextureParameter(
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	return ValidateInstance(Instance, /*bWritable*/ false) ? TOptional<UTexture*>(Instance->GetTextureParameterSelectedOption(ParameterName)) : TOptional<UTexture*>();
+	return ValidateInstance(Instance, /*bWritable*/ false) && ValidateParameterToRead(*Instance, ParameterName, EMutableParameterType::Texture)
+		? TOptional<UTexture*>(Instance->GetTextureParameterSelectedOption(ParameterName)) : TOptional<UTexture*>();
 }
 
 
@@ -6479,7 +6535,8 @@ TOptional<USkeletalMesh*> UCustomizableObjectScriptingSubsystem::GetSkeletalMesh
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	return ValidateInstance(Instance, /*bWritable*/ false) ? TOptional<USkeletalMesh*>(Instance->GetSkeletalMeshParameterSelectedOption(ParameterName)) : TOptional<USkeletalMesh*>();
+	return ValidateInstance(Instance, /*bWritable*/ false) && ValidateParameterToRead(*Instance, ParameterName, EMutableParameterType::SkeletalMesh)
+		? TOptional<USkeletalMesh*>(Instance->GetSkeletalMeshParameterSelectedOption(ParameterName)) : TOptional<USkeletalMesh*>();
 }
 
 
@@ -6498,7 +6555,8 @@ TOptional<UMaterialInterface*> UCustomizableObjectScriptingSubsystem::GetMateria
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	return ValidateInstance(Instance, /*bWritable*/ false) ? TOptional<UMaterialInterface*>(Instance->GetMaterialParameterSelectedOption(ParameterName)) : TOptional<UMaterialInterface*>();
+	return ValidateInstance(Instance, /*bWritable*/ false) && ValidateParameterToRead(*Instance, ParameterName, EMutableParameterType::Material)
+		? TOptional<UMaterialInterface*>(Instance->GetMaterialParameterSelectedOption(ParameterName)) : TOptional<UMaterialInterface*>();
 }
 
 
@@ -6517,7 +6575,8 @@ TOptional<TSubclassOf<UAnimInstance>> UCustomizableObjectScriptingSubsystem::Get
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	return ValidateInstance(Instance, /*bWritable*/ false) ? TOptional<TSubclassOf<UAnimInstance>>(Instance->GetAnimClassParameterSelectedOption(ParameterName)) : TOptional<TSubclassOf<UAnimInstance>>();
+	return ValidateInstance(Instance, /*bWritable*/ false) && ValidateParameterToRead(*Instance, ParameterName, EMutableParameterType::AnimClass)
+		? TOptional<TSubclassOf<UAnimInstance>>(Instance->GetAnimClassParameterSelectedOption(ParameterName)) : TOptional<TSubclassOf<UAnimInstance>>();
 }
 
 
@@ -6549,7 +6608,7 @@ TOptional<FInstancedStruct> UCustomizableObjectScriptingSubsystem::GetInstancedS
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	return ValidateInstance(Instance, /*bWritable*/ false)
+	return ValidateInstance(Instance, /*bWritable*/ false) && ValidateParameterToRead(*Instance, ParameterName, EMutableParameterType::InstancedStruct)
 		? TOptional<FInstancedStruct>(Instance->GetExternalTypeParameterSelectedOption(ParameterName)) : TOptional<FInstancedStruct>();
 }
 
@@ -6582,7 +6641,7 @@ TOptional<TInstancedStruct<FCustomizableObjectPrimitive>> UCustomizableObjectScr
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	return ValidateInstance(Instance, /*bWritable*/ false)
+	return ValidateInstance(Instance, /*bWritable*/ false) && ValidateParameterToRead(*Instance, ParameterName, EMutableParameterType::Primitive)
 		? TOptional<TInstancedStruct<FCustomizableObjectPrimitive>>(Instance->GetPrimitiveParameterSelectedOption(ParameterName))
 		: TOptional<TInstancedStruct<FCustomizableObjectPrimitive>>();
 }

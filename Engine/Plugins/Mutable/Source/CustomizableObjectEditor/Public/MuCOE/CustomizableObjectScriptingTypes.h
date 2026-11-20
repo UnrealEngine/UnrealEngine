@@ -253,6 +253,12 @@ struct FCustomizableObjectScriptingNodeInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString Title;
 
+	/**
+	 * Id of the node, which a new or copied node gets anew. Modifiers select the nodes they edit by tag, and a node's own
+	 * tag is "MutableInternalTag_<Guid>" (Guid in digits format): it is the value a modifier's RequiredTags holds for a
+	 * Mesh Section or Extend Mesh Section node picked in its details panel. A graph rebuilt node by node must change those
+	 * values to the new nodes' Guids, or its modifiers edit nothing.
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FGuid Guid;
 

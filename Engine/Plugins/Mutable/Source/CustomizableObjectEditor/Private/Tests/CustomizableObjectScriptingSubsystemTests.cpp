@@ -3220,6 +3220,30 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			TestTrue(TEXT("Value unchanged"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
 		});
 
+		It(TEXT("raises reading a parameter the instance has no value of, or of another type, rather than return an empty value"), [this]()
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_UnknownParameter"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_UnknownParameter")) : nullptr;
+			UCustomizableObjectInstance* UncompiledInstance = CreateInstance(CreateUncompiledObject(TEXT("CO_UnknownParameterUncompiled")), TEXT("COI_UnknownParameterUncompiled"));
+			if (!Instance || !UncompiledInstance)
+			{
+				return;
+			}
+
+			AddExpectedErrorPlain(TEXT("[NotFound:ParameterName] The instance has no Float parameter 'Typo'. Float parameters: (none)"));
+			TestFalse(TEXT("Unknown parameter"), Scripting->GetFloatParameter(Instance, TEXT("Typo")).IsSet());
+
+			AddExpectedErrorPlain(TEXT("[NotFound:ParameterName] 'Body Mesh' is a SkeletalMesh parameter, not a Float one."));
+			TestFalse(TEXT("Parameter of another type"), Scripting->GetFloatParameter(Instance, TEXT("Body Mesh")).IsSet());
+
+			AddExpectedErrorPlain(TEXT("[NotFound:ParameterName] The instance has no SkeletalMesh parameter 'Body Mesh': its object is not compiled, and the instance did not set it."));
+			TestFalse(TEXT("Parameter not set before compiling"), Scripting->GetSkeletalMeshParameter(UncompiledInstance, TEXT("Body Mesh")).IsSet());
+
+			// A value set for a parameter the object does not have is read back
+			Scripting->SetFloatParameter(Instance, TEXT("Typo"), 0.5f);
+			TestEqual(TEXT("Parameter set"), Scripting->GetFloatParameter(Instance, TEXT("Typo")).Get(0.0f), 0.5f);
+		});
+
 		It(TEXT("sets and reads the values of an instance before its object is compiled"), [this]()
 		{
 			UCustomizableObject* Object = CreateUncompiledObject(TEXT("CO_UncompiledValues"));
