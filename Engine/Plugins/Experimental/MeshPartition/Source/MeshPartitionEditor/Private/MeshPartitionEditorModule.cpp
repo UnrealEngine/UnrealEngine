@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshPartitionEditorModule.h"
+#include "MeshPartitionEditorLLM.h"
 
 #include "Editor.h"
 #include "Editor/UnrealEdEngine.h" // UUnrealEdEngine
@@ -25,6 +26,13 @@
 #define LOCTEXT_NAMESPACE "FMeshPartitionEditorModule"
 
 DEFINE_LOG_CATEGORY(LogMegaMeshEditor);
+
+LLM_DEFINE_TAG(MeshPartition);
+LLM_DEFINE_TAG(MeshPartition_Build, TEXT("Build"), TEXT("MeshPartition"));
+LLM_DEFINE_TAG(MeshPartition_UVLayout, TEXT("UVLayout"), TEXT("MeshPartition"));
+LLM_DEFINE_TAG(MeshPartition_ChannelTextures, TEXT("ChannelTextures"), TEXT("MeshPartition"));
+LLM_DEFINE_TAG(MeshPartition_PreviewSection, TEXT("PreviewSection"), TEXT("MeshPartition"));
+LLM_DEFINE_TAG(MeshPartition_Transformers, TEXT("Transformers"), TEXT("MeshPartition"));
 
 namespace UE::MeshPartition
 {

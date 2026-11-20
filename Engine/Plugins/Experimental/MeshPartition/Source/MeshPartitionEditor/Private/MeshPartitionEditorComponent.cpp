@@ -45,6 +45,7 @@
 #include "Materials/MaterialInstanceConstant.h"
 
 #include "MeshPartitionEditorModule.h"
+#include "MeshPartitionEditorLLM.h"
 #include "MeshPartitionModifierComponent.h"
 #include "MeshPartitionModifierDescriptors.h"
 #include "MeshPartitionPreviewSection.h"
@@ -547,6 +548,8 @@ MeshPartition::ACompiledSection* UMeshPartitionEditorComponent::PrepareCompiledS
 
 TUniquePtr<MeshPartition::FTransformerContext> UMeshPartitionEditorComponent::LaunchTransformers(TArray<MeshPartition::FTransformerUnit>&& InTransformerUnits, const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InBuildVariant)
 {
+	LLM_SCOPE_BYTAG(MeshPartition_Transformers);
+
 	TUniquePtr<MeshPartition::FTransformerContext> TransformersContext;
 
 	const bool bContainsValidTransformer = (InBuildVariant.TransformerPipeline != nullptr) && Algo::AnyOf(InBuildVariant.TransformerPipeline->GetTransformers(), [](const TInstancedStruct<UE::MeshPartition::FTransformer>& Transformer) { return Transformer.IsValid(); });
@@ -1615,6 +1618,8 @@ void UMeshPartitionEditorComponent::FinalizeAsyncTasks(const bool bInCompleteAll
 
 void UMeshPartitionEditorComponent::FinalizePreviewSectionBuilds()
 {
+	LLM_SCOPE_BYTAG(MeshPartition_PreviewSection);
+
 	UWorld* World = GetWorld();
 
 	if (!ensure(World != nullptr))

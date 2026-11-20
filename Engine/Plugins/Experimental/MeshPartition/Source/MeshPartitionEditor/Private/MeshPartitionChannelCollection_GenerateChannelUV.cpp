@@ -14,6 +14,7 @@
 #include "MeshPartitionModifierTaskGraph.h"
 #include "MeshPartitionDefinition.h"
 #include "MeshPartitionEditorModule.h"
+#include "MeshPartitionEditorLLM.h"
 
 
 #include "DynamicMesh/DynamicMeshTriangleAttribute.h"
@@ -1872,6 +1873,7 @@ void FChannelTextureRenderer::CreateSectionUVLayout(
 	const bool bJointSolveActual)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::CreateSectionUVLayout);
+	LLM_SCOPE_BYTAG(MeshPartition_UVLayout);
 
 	
 	FSectionDomainMapping DomainMapping{

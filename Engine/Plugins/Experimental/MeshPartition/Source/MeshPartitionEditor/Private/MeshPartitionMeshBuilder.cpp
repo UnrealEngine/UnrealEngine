@@ -13,6 +13,7 @@
 #include "MeshPartitionMeshVolumeCut.h"
 #include "MeshPartitionDefinition.h"
 #include "MeshPartitionEditorModule.h"
+#include "MeshPartitionEditorLLM.h"
 #include "MeshPartitionChannelCollection.h"
 #include "MeshPartitionCluster.h"
 #include "MaterialCache/MaterialCacheField.h"
@@ -883,6 +884,7 @@ namespace UE::MeshPartition::Build
 	TArray<MeshPartition::FBuildTaskHandle> LaunchBuilds(const MeshPartition::FBuilderSettings& InSettings)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::Build::LaunchBuilds);
+		LLM_SCOPE_BYTAG(MeshPartition_Build);
 
 		using namespace BuildHelpers;
 		using namespace BuildHelpers::Private;
@@ -1229,6 +1231,8 @@ bool FMeshBuilder::QueryCache(const MeshPartition::FBuilderSettings& InSettings,
 
 MeshPartition::FBuildTaskHandle FMeshBuilder::Build(const MeshPartition::FBuilderSettings& InSettings, const UE::MeshPartition::FModifierGroup& InModifierGroup, bool bAllowDDC)
 {
+	LLM_SCOPE_BYTAG(MeshPartition_Build);
+
 	// with a read-only input, we make a copy of the group first (whose arrays get stolen in Build)
 	UE::MeshPartition::FModifierGroup ModifierGroupCopy = InModifierGroup;
 

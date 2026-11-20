@@ -19,6 +19,7 @@
 #include "MeshPartitionDefinition.h"
 #include "MeshPartitionMaterialExpressionChannelSwitch.h"
 #include "MeshPartitionEditorModule.h"
+#include "MeshPartitionEditorLLM.h"
 #include "JOULE/Core/JouleConfig.h"
 
 #include "Engine/Texture2D.h"
@@ -448,6 +449,7 @@ Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::LaunchRen
 Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::BuildTextureForSection(const FMeshData& InSectionMesh, UObject* InOwner, bool bDownloadToAsset, const MeshPartition::FChannelMap& InChannels, float InTexelResolution, TextureGroup InTextureGroup, int32 InMaxSupersampleResolution)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::BuildTextureForSection);
+	LLM_SCOPE_BYTAG(MeshPartition_ChannelTextures);
 
 	Tasks::TTask<FSection> BuildSection = Tasks::Launch(TEXT("Generate UV Mesh"),
 		[&SectionMesh = InSectionMesh, ChannelMap = InChannels, InTexelResolution, InMaxSupersampleResolution]()
