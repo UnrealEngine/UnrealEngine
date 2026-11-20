@@ -788,35 +788,24 @@ namespace UE::WasmPage
 		FSystemResolution::RequestResolutionChange(Width, Height, Window->GetWindowMode());
 		if (UGameUserSettings* Settings = GameEngine->GetGameUserSettings())
 		{
-			// The confirmed resolution becomes the canvas's size, as UGameEngine::OnViewportResized confirms it; that handler
-			// confirms whatever mode the settings hold (UGameUserSettings::GetDefaultWindowMode, windowed fullscreen, on a first
-			// run). Two differences from it. When the stored mode equals the last confirmed one, the windowed mode is stored and
-			// confirmed with the size. When it differs (for example a mode picked in a settings screen and not applied), the
-			// last confirmed mode is confirmed with the size and the stored mode is put back; this call neither applies nor
-			// confirms it. It stays unconfirmed until the game viewport's size next changes while the window is windowed:
-			// OnViewportResized then confirms it without applying it (as on desktop platforms), and RevertVideoMode returns to
-			// it. While the game viewport is painted (in play, and under a loading screen drawn in it as a viewport widget) that is
-			// the Slate paint later in this frame, as HandleResize (WasmApplication.cpp) tells Slate the window's new size after
-			// this call; while the game window shows other content in its place (the movie player's or a pre-load screen's
-			// loading screen), it is when UGameEngine::SwitchGameWindowToUseGameViewport gives the window the game viewport back
-			// and resizes it; after a call that leaves the viewport's size as it is, a later resize. After the catch-up at engine
-			// init, StoreStartWindowMode below stores and confirms the windowed mode over it at once. Once it is confirmed, the
-			// next canvas resize finds the stored mode equal to the confirmed one and stores and confirms the windowed mode over
-			// it, which OnViewportResized alone does not do: a known gap (desktop keeps the pick on every resize), UE-413624
-			Settings->SetScreenResolution(FIntPoint(Width, Height));
+			// The confirmed resolution becomes the canvas's size, as UGameEngine::OnViewportResized confirms it, with the last
+			// confirmed window mode; the stored mode is kept as it is. When it differs from the confirmed one (a mode picked in
+			// a settings screen and not applied), this call neither applies nor confirms it: it stays unconfirmed until the game
+			// viewport's size next changes while the window is windowed, when OnViewportResized confirms it without applying it
+			// (as on desktop platforms), and RevertVideoMode returns to it. While the game viewport is painted (in play, and
+			// under a loading screen drawn in it as a viewport widget) that is the Slate paint later in this frame, as
+			// HandleResize (WasmApplication.cpp) tells Slate the window's new size after this call; while the game window shows
+			// other content in its place (the movie player's or a pre-load screen's loading screen), it is when
+			// UGameEngine::SwitchGameWindowToUseGameViewport gives the window the game viewport back and resizes it. Every later
+			// canvas resize keeps that mode too, as desktop platforms keep it on every resize (UE-413624: the windowed mode was
+			// stored and confirmed over it here whenever the stored mode equalled the confirmed one, so a pick read as windowed
+			// after two resizes). The windowed mode the page starts in is stored once, at engine init (StoreStartWindowMode,
+			// right after the start-up catch-up), so nothing here needs to store it
 			const EWindowMode::Type Staged = Settings->GetFullscreenMode();
-			const EWindowMode::Type Confirmed = Settings->GetLastConfirmedFullscreenMode();
-			if (Staged == Confirmed)
-			{
-				Settings->SetFullscreenMode(EWindowMode::Windowed);
-				Settings->ConfirmVideoMode();
-			}
-			else
-			{
-				Settings->SetFullscreenMode(Confirmed);
-				Settings->ConfirmVideoMode();
-				Settings->SetFullscreenMode(Staged);
-			}
+			Settings->SetScreenResolution(FIntPoint(Width, Height));
+			Settings->SetFullscreenMode(Settings->GetLastConfirmedFullscreenMode());
+			Settings->ConfirmVideoMode();
+			Settings->SetFullscreenMode(Staged);
 			Settings->RequestUIUpdate();
 		}
 	}
