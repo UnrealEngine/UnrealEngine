@@ -35,9 +35,10 @@ namespace Chaos::SpatialPartition
 		FEntryHandle EntryHandle;
 		EntryHandle.FromUint((uint32)InOutHandle.GetValue());
 
-		FEntry* Entry = Entries.Get(EntryHandle);
+		FEntry* Entry = FindAndValidateEntry(EntryHandle);
 		if (Entry == nullptr)
 		{
+			InOutHandle.SetValue(INDEX_NONE);
 			return;
 		}
 
@@ -65,7 +66,7 @@ namespace Chaos::SpatialPartition
 		EntryHandle.FromUint((uint32)InOutHandle.GetValue());
 		InOutHandle.SetValue(INDEX_NONE);
 
-		FEntry* Entry = Entries.Get(EntryHandle);
+		FEntry* Entry = FindAndValidateEntry(EntryHandle);
 		if (Entry == nullptr)
 		{
 			return;
@@ -118,5 +119,12 @@ namespace Chaos::SpatialPartition
 		}
 		ensureMsgf(false, TEXT("Category %d is invalid."), EnumToUnderlyingType(Category));
 		return false;
+	}
+
+	FNSquaredAabbCollection::FEntry* FNSquaredAabbCollection::FindAndValidateEntry(const FEntryHandle& EntryHandle)
+	{
+		FEntry* Entry = Entries.Get(EntryHandle);
+		ensureMsgf(Entry != nullptr, TEXT("FNSquaredAabbCollection: bad handle. Handle(%u), Index(%u)"), EntryHandle.AsUint(), EntryHandle.GetIndex());
+		return Entry;
 	}
 } // namespace Chaos::SpatialPartition

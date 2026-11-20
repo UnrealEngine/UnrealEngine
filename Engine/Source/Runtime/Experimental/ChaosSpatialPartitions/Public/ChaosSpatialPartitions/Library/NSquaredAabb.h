@@ -34,6 +34,8 @@ namespace Chaos::SpatialPartition
 
 		int32 AllocateEntry();
 		void DeallocateEntry(int32 Index);
+		// Returns true if the handle index refers to a used entry. Otherwise reports it with an ensure.
+		bool ValidateHandleIndex(const int32 Index) const;
 
 		template <typename QueryDataType, typename VisitorType>
 		EVisitResult QueryImpl(QueryDataType& QueryData, VisitorType& Visitor) const;

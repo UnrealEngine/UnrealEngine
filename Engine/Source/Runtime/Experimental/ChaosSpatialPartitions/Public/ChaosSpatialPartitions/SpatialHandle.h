@@ -12,6 +12,9 @@ namespace Chaos::SpatialPartition
 	// This data is expected to be stored by the user.
 	struct FSpatialHandle
 	{
+		// Note: A valid handle can still be stale, since handles are copied by value.
+		CHAOSSPATIALPARTITIONS_API bool IsValid() const;
+
 		// Note: These methods should only be used by a spatial partition.
 		UE_INTERNAL CHAOSSPATIALPARTITIONS_API int64 GetValue() const;
 		UE_INTERNAL CHAOSSPATIALPARTITIONS_API void SetValue(int64 InValue);

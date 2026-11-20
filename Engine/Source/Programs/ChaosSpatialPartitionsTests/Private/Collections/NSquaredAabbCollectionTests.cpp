@@ -4,6 +4,7 @@
 #include "ChaosTestHarness.h"
 
 #include "SharedCollectionTests.h"
+#include "SharedHandleTests.h"
 
 #include "ChaosSpatialPartitions/Collections/NSquaredAabbCollection.h"
 
@@ -90,5 +91,22 @@ namespace Chaos::SpatialPartition
 	{
 		FNSquaredAabbCollection Collection;
 		TestCollectionBasicOverlapPerf(Collection);
+	}
+
+	TEST_CASE("NSquaredAabbCollection - Stale and invalid handles", "[Chaos][NSquaredAabbCollection][spatial-partition]")
+	{
+		FNSquaredAabbCollection SpatialPartition;
+		SECTION("Stale handle: Update")
+		{
+			TestStaleHandleUpdate(SpatialPartition);
+		}
+		SECTION("Stale handle: Remove")
+		{
+			TestStaleHandleRemove(SpatialPartition);
+		}
+		SECTION("Invalid handle")
+		{
+			TestInvalidHandle(SpatialPartition);
+		}
 	}
 } // namespace Chaos::SpatialPartition

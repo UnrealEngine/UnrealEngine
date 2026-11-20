@@ -4,6 +4,11 @@
 
 namespace Chaos::SpatialPartition
 {
+	bool FSpatialHandle::IsValid() const
+	{
+		return Value != INDEX_NONE;
+	}
+
 	int64 FSpatialHandle::GetValue() const
 	{
 		return Value;

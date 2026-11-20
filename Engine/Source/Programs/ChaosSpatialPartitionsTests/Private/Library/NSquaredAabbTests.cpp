@@ -8,6 +8,7 @@
 #include "SharedRaycastTests.h"
 #include "SharedSweepTests.h"
 #include "SharedSelfQueryTests.h"
+#include "SharedHandleTests.h"
 
 #include "ChaosSpatialPartitions/Library/NSquaredAabb.h"
 
@@ -194,6 +195,23 @@ namespace Chaos::SpatialPartition
 		SECTION("Self Query: Basic")
 		{
 			TestSelfQueryPerformanceBasic(SpatialPartition, 15, 15, 15);
+		}
+	}
+
+	TEST_CASE("NSquaredAabb - Stale and invalid handles", "[Chaos][NSquaredAabb][spatial-partition]")
+	{
+		FNSquaredAabb SpatialPartition;
+		SECTION("Stale handle: Update")
+		{
+			TestStaleHandleUpdate(SpatialPartition);
+		}
+		SECTION("Stale handle: Remove")
+		{
+			TestStaleHandleRemove(SpatialPartition);
+		}
+		SECTION("Invalid handle")
+		{
+			TestInvalidHandle(SpatialPartition);
 		}
 	}
 } // namespace Chaos::SpatialPartition

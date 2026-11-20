@@ -17,10 +17,13 @@ namespace Chaos::SpatialPartition
 	void FNSquaredAabb::Update(const FUserDataType& UserData, const FAABB3& Aabb, FSpatialHandle& InOutHandle)
 	{
 		const int32 Index = (int32)InOutHandle.GetValue();
-		check(0 <= Index && Index < Entries.Num());
+		if (!ValidateHandleIndex(Index))
+		{
+			InOutHandle.SetValue(INDEX_NONE);
+			return;
+		}
 
 		FEntry& Entry = Entries[Index];
-		check(Entry.bIsUsed);
 		Entry.Aabb = Aabb;
 		Entry.UserData = UserData;
 	}
@@ -28,8 +31,11 @@ namespace Chaos::SpatialPartition
 	void FNSquaredAabb::Remove(FSpatialHandle& InOutHandle)
 	{
 		const int32 Index = (int32)InOutHandle.GetValue();
-		check(0 <= Index && Index < Entries.Num());
 		InOutHandle.SetValue(INDEX_NONE);
+		if (!ValidateHandleIndex(Index))
+		{
+			return;
+		}
 
 		DeallocateEntry(Index);
 	}
@@ -138,5 +144,12 @@ namespace Chaos::SpatialPartition
 		check(Entries[Index].bIsUsed);
 		Entries[Index].bIsUsed = false;
 		FreeIndices.Add(Index);
+	}
+
+	bool FNSquaredAabb::ValidateHandleIndex(const int32 Index) const
+	{
+		const bool bIsValidIndex = Entries.IsValidIndex(Index);
+		const bool bIsUsed = bIsValidIndex && Entries[Index].bIsUsed;
+		return ensureMsgf(bIsUsed, TEXT("FNSquaredAabb: bad handle. Index(%d), ValidIndex(%d), InUse(%d), NumEntries(%d)"), Index, bIsValidIndex, bIsUsed, Entries.Num());
 	}
 } // namespace Chaos::SpatialPartition

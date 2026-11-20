@@ -63,6 +63,7 @@ namespace Chaos::SpatialPartition
 		}
 
 		bool ValidateCategory(const ESpatialCategory Category) const;
+		FEntry* FindAndValidateEntry(const FEntryHandle& EntryHandle);
 
 		static constexpr int32 SpatialPartitionCount = 3;
 		FEntryArray Entries;
