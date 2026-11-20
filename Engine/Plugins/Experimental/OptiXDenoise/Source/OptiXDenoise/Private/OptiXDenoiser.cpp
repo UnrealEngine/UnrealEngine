@@ -572,8 +572,8 @@ namespace UE::OptiXDenoiser
 			
 			// Memory allocation for internal use when temporal AOV mode is enabled
 			// Initialize the memory in to zero for the first frame
-			#if 0
-			if (false /*DenoiseDimension == EDenoiseDimension::SPATIAL_TEMPORAL && ModelKind == OPTIX_DENOISER_MODEL_KIND_TEMPORAL_AOV*/)
+			// Full-size layers are required for tiled temporal denoising
+			if (DenoiseDimension == EDenoiseDimension::SPATIAL_TEMPORAL)
 			{
 				size_t InternalSize = Width * Height * OptiXDenoiseContext->GetInternalGuideLayerPixelSizeInBytes();
 				CUDA_CHECK(FCUDAModule::CUDA().cuMemAlloc(&InternalMemIn, InternalSize));
@@ -596,7 +596,6 @@ namespace UE::OptiXDenoiser
 				OutputInternalGuideLayer.Data = InternalMemOut;
 				OptiXDenoiseContext->SetOutputInternalGuideLayer(OutputInternalGuideLayer);
 			}
-			#endif
 
 			OPTIX_CHECK(OptiXDenoiseContext->SetupDenoiser(
 				CudaStream,
@@ -673,13 +672,19 @@ namespace UE::OptiXDenoiser
 
 			}
 
-			if (DenoiseDimension == EDenoiseDimension::SPATIAL_TEMPORAL
-				&& InternalDenoisedFrameId > 0 && false /*@todo Add AOV denoising*/
-				)
+			if (DenoiseDimension == EDenoiseDimension::SPATIAL_TEMPORAL && InternalDenoisedFrameId > 0)
 			{
-				/*FOptiXImageData temp = GuideLayer.previousOutputInternalGuideLayer;
-				GuideLayer.previousOutputInternalGuideLayer = GuideLayer.outputInternalGuideLayer;
-				GuideLayer.outputInternalGuideLayer = temp;*/
+				Swap(InternalMemIn, InternalMemOut);
+
+				FOptiXImageData InternalGuideLayer = {};
+				InternalGuideLayer.Width = Width;
+				InternalGuideLayer.Height = Height;
+				InternalGuideLayer.Format = EOptiXImageFormat::INTERNAL_LAYER;
+
+				InternalGuideLayer.Data = InternalMemIn;
+				OptiXDenoiseContext->SetPreviousOutputInternalGuideLayer(InternalGuideLayer);
+				InternalGuideLayer.Data = InternalMemOut;
+				OptiXDenoiseContext->SetOutputInternalGuideLayer(InternalGuideLayer);
 			}
 		}
 
@@ -767,6 +772,14 @@ namespace UE::OptiXDenoiser
 			CUDA_CHECK(FCUDAModule::CUDA().cuMemFree(CudaState));
 			CUDA_CHECK(FCUDAModule::CUDA().cuMemFree(InternalMemIn));
 			CUDA_CHECK(FCUDAModule::CUDA().cuMemFree(InternalMemOut));
+			InternalMemIn = 0;
+			InternalMemOut = 0;
+
+			if (CudaStream)
+			{
+				CUDA_CHECK(FCUDAModule::CUDA().cuStreamDestroy(CudaStream));
+				CudaStream = nullptr;
+			}
 
 			FCUDAModule::CUDA().cuCtxPopCurrent(NULL);
 		}

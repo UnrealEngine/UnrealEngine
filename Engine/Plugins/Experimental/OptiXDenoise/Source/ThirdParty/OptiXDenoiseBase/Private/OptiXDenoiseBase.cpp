@@ -145,8 +145,8 @@ EOptiXDenoiseResult FOptiXDenoiseContextImpl::InitializeDenoiser(bool GuildNorma
 		Options.guideAlbedo = GuildAlbedo ? 1 : 0;
 		Options.guideNormal = GuildNormal ? 1 : 0;
 
-		// @todo add AOVs denoising, Add KPMode supported
-		ModelKind = TemporalMode ? OPTIX_DENOISER_MODEL_KIND_TEMPORAL : OPTIX_DENOISER_MODEL_KIND_HDR;
+		// @todo Add KPMode support
+		ModelKind = TemporalMode ? OPTIX_DENOISER_MODEL_KIND_TEMPORAL_AOV : OPTIX_DENOISER_MODEL_KIND_HDR;
 		Result = optixDenoiserCreate(Context, ModelKind, &Options, &Denoiser);
 	}
 
