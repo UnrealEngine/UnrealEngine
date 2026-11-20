@@ -23,7 +23,8 @@ public:
 
 	/**
 	 * @return Whether automatic setup is off because nobody is there to be told that credentials were generated: in
-	 * commandlets and unattended runs, except while an automation test runs.
+	 * commandlets and unattended runs, except while an automation test runs or when the session's starter allows it with
+	 * AssetProvenance.SigningAutoSetup.AllowUnattended.
 	 */
 	virtual bool IsAutoSetUpDisabledUnattended() const = 0;
 
