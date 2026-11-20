@@ -39,6 +39,21 @@ FGaussianSplatRenderResource::FGaussianSplatRenderResource(const FBox3f& InBound
 	SetOwnerName(InAssetName);
 }
 
+void FGaussianSplatRenderResource::BeginInit()
+{
+	check(IsInGameThread());
+
+	BeginInitResource(this);
+	InitializationFence.BeginFence();
+}
+
+void FGaussianSplatRenderResource::WaitForInitialization() const
+{
+	check(IsInGameThread());
+
+	InitializationFence.Wait();
+}
+
 FString FGaussianSplatRenderResource::GetFriendlyName() const
 {
 	if (AssetName.IsNone())
@@ -324,7 +339,7 @@ TSharedPtr<FGaussianSplatRenderResource> FGaussianSplatRenderResource::GetEmptyR
 	if (GEmptyResource.IsValid() == false)
 	{
 		GEmptyResource = MakeShareable(new FGaussianSplatRenderResource(FBox3f(EForceInit::ForceInitToZero), 0, 0, 0, EGaussianSplatCoordinateSpace::LH_FRU, FSharedStruct(), NAME_None));
-		BeginInitResource(GEmptyResource.Get());
+		GEmptyResource->BeginInit();
 	}
 	return GEmptyResource;
 }

@@ -6,6 +6,7 @@
 #include "GaussianSplatFormats.h"
 
 #include "StructUtils/SharedStruct.h"
+#include "RenderCommandFence.h"
 #include "RenderGraphResources.h"
 #include "RenderResource.h"
 
@@ -24,6 +25,9 @@ public:
 	virtual void ReleaseRHI() override;
 	virtual FString GetFriendlyName() const override;
 	// END: FRenderResource Impl
+
+	void BeginInit();
+	UE_API void WaitForInitialization() const;
 
 	const FBox3f& GetBounds() const { return Bounds; }
 	int32 GetNumSplats() const { return NumSplats; }
@@ -82,6 +86,7 @@ private:
 	EGaussianSplatCoordinateSpace SHCoordinateSpace = EGaussianSplatCoordinateSpace::LH_FRU;
 	FSharedStruct	ResourceData;
 	FName			AssetName;
+	FRenderCommandFence InitializationFence;
 
 	uint32 SplatStride = 0;
 	uint32 NumClusters = 0;

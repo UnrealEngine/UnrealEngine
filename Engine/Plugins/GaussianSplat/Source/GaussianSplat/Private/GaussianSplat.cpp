@@ -331,7 +331,7 @@ TSharedPtr<FGaussianSplatRenderResource> UGaussianSplat::GetResource() const
 	{
 		const FGaussianSplatFormat& RuntimeFormat = RuntimeDataStruct.Get<FGaussianSplatFormat>();
 		Resource = MakeShareable(new FGaussianSplatRenderResource(Bounds, RuntimeFormat.GetNumSplats(), NumSplats, RuntimeFormat.GetSHDegree(), SHCoordinateSpace, RuntimeDataStruct, GetFName()), GaussianSplatResourceDeletor());
-		BeginInitResource(Resource.Get());
+		Resource->BeginInit();
 	}
 	return Resource;
 }

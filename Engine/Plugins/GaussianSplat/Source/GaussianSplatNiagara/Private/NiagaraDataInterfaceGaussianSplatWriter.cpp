@@ -262,7 +262,7 @@ namespace NDIGaussianSplatWriterLocal
 		void CollectSplatProxies_RenderThread(FRDGBuilder& GraphBuilder, FNiagaraSystemInstanceID InstanceID, TArray<const FGaussianSplatRenderProxy*>& OutProxies)
 		{
 			FInstanceData_RenderThread* InstanceData = PerInstanceData_RenderThread.Find(InstanceID);
-			if (InstanceData == nullptr || !GEnabled || InstanceData->Config.NumSplats <= 0)
+			if (InstanceData == nullptr || !GEnabled || !InstanceData->bVisible || InstanceData->Config.NumSplats <= 0)
 			{
 				return;
 			}

@@ -14,7 +14,6 @@
 
 #include "Engine/World.h"
 #include "UObject/UObjectIterator.h"
-#include "RenderCommandFence.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "SystemTextures.h"
@@ -480,13 +479,13 @@ bool UNiagaraDataInterfaceGaussianSplatReader::InitPerInstanceData(void* PerInst
 	{
 		InstanceData_GT->Resource = FGaussianSplatRenderResource::GetEmptyResource();
 	}
+
 	// CPU simulation needs the resident layout selected during resource initialization.
-	if (IsUsedWithCPUScript() && !InstanceData_GT->Resource->IsInitialized())
+	if (IsUsedWithCPUScript())
 	{
-		FRenderCommandFence InitFence;
-		InitFence.BeginFence();
-		InitFence.Wait();
+		InstanceData_GT->Resource->WaitForInitialization();
 	}
+
 	InstanceData_GT->MaxSHDegree = FMath::Clamp(MaxSHDegree.Get(MaxSupportedSHDegree), 0, MaxSupportedSHDegree);
 
 	if ( IsUsedWithGPUScript() )
