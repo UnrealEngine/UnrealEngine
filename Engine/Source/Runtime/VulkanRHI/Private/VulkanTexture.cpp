@@ -118,6 +118,15 @@ static TStatId GetVulkanStatEnum(bool bIsCube, bool bIs3D, bool bIsRT)
 #endif
 }
 
+namespace UE::VulkanRHI::Validation
+{
+	// RHI validation tracks stencil as plane 1.
+	inline uint32 GetPlaneIndex(VkImageAspectFlags AspectMask)
+	{
+		return (AspectMask == VK_IMAGE_ASPECT_STENCIL_BIT) ? 1 : 0;
+	}
+}
+
 static VkImageLayout ChooseVRSLayout()
 {
 	if (GRHIVariableRateShadingImageDataType == VRSImage_Palette)
@@ -827,6 +836,12 @@ void FVulkanTexture::SetInitialImageState(FRHICommandListBase& RHICmdList, VkIma
 	RHICmdList.EnqueueLambda(TEXT("FVulkanTexture::SetInitialImageState"),
 		[VulkanTexture = this, InitialLayout, bClear, bIsTransientResource, ClearValueBinding](FRHICommandListBase& ExecutingCmdList)
 		{
+			const bool bWritesImage = bClear || InitialLayout != VK_IMAGE_LAYOUT_UNDEFINED;
+			if (bWritesImage && !bIsTransientResource)
+			{
+				RHIValidation::ImplicitUploadWrite(ExecutingCmdList, VulkanTexture, 0, 0, 0, 0, TEXT("InitialImageState"));
+			}
+
 			// Can't use TransferQueue as Vulkan requires that queue to also have Gfx or Compute capabilities...
 			// NOTE: Transient resources' memory might have belonged to another resource earlier in the ActiveCmdBuffer, so we can't use UploadCmdBuffer
 			FVulkanCommandBuffer& CommandBuffer = bIsTransientResource ?
@@ -1326,6 +1341,8 @@ void FVulkanTexture::UploadInitialData(FRHICommandListBase& RHICmdList, VulkanRH
 				MipOffset += SubresourceSize;
 			}
 
+			RHIValidation::ImplicitUploadWrite(ExecutingCmdList, this, 0, 0, 0, 0, TEXT("TextureInitialData"));
+
 			FVulkanUploadContext& Context = FVulkanUploadContext::Get(ExecutingCmdList);
 
 			FVulkanCommandBuffer* CmdBuffer = Context.GetActiveCmdBuffer();
@@ -1428,6 +1445,8 @@ void FVulkanTexture::HostUploadInitialData(FRHICommandListBase& RHICmdList, cons
 
 	// Now queue up a barrier to execute on the GPU to bring it back to a read-only layout
 	{
+		RHIValidation::ImplicitUploadWrite(RHICmdList, this, 0, 0, 0, 0, TEXT("TextureInitialData"));
+
 		FVulkanUploadContext& Context = FVulkanUploadContext::Get(RHICmdList);
 		FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
 		ensure(CommandBuffer.IsOutsideRenderPass());
@@ -1598,12 +1617,19 @@ FRHITextureInitializer FVulkanDynamicRHI::RHICreateTextureInitializer(FRHIComman
 			return UE::RHICore::FBaseTextureInitializerImplementation(RHICmdList, Texture,
 				[Texture = TRefCountPtr<FVulkanTexture>(Texture), SubresourceUploads = MoveTemp(SubresourceUploads), bNeedsTransition](FRHICommandListBase& RHICmdList) mutable
 				{
+					if (SubresourceUploads.IsEmpty())
+					{
+						return TRefCountPtr<FRHITexture>(MoveTemp(Texture));
+					}
+
 					RHICmdList.EnqueueLambda(TEXT("FVulkanTexture::DataProviderUpload"),
 						[Texture = Texture.GetReference(), SubresourceUploads = MoveTemp(SubresourceUploads), bNeedsTransition](FRHICommandListBase& ExecutingCmdList)
 						{
 							FVulkanCommandListContext& Context = FVulkanCommandListContext::Get(ExecutingCmdList);
 							for (const FSubresourceUpload& Upload : SubresourceUploads)
 							{
+								const VkImageSubresourceLayers& Subresource = Upload.Region.imageSubresource;
+								RHIValidation::ImplicitWrite(ExecutingCmdList, Texture, Subresource.mipLevel, 1, Subresource.baseArrayLayer, Subresource.layerCount, TEXT("TextureInitialData"), UE::VulkanRHI::Validation::GetPlaneIndex(Subresource.aspectMask), 1);
 								FVulkanTexture::InternalLockWrite(Context, Texture, Upload.Region, Upload.StagingBuffer, bNeedsTransition);
 							}
 						});
@@ -1732,6 +1758,9 @@ void FVulkanDynamicRHI::RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, c
 	RHICmdList.EnqueueLambda(TEXT("FVulkanTexture::InternalLockWrite"),
 		[Texture, Region, StagingBuffer, bNeedsTransition](FRHICommandListBase& ExecutingCmdList)
 		{
+			const VkImageSubresourceLayers& Subresource = Region.imageSubresource;
+			RHIValidation::ImplicitWrite(ExecutingCmdList, Texture, Subresource.mipLevel, 1, Subresource.baseArrayLayer, Subresource.layerCount, TEXT("UnlockTexture"), UE::VulkanRHI::Validation::GetPlaneIndex(Subresource.aspectMask), 1);
+
 			FVulkanTexture::InternalLockWrite(FVulkanCommandListContext::Get(ExecutingCmdList), Texture, Region, StagingBuffer, bNeedsTransition);
 		});
 }
@@ -1788,6 +1817,9 @@ void FVulkanDynamicRHI::InternalUpdateTexture2D(FRHICommandListBase& RHICmdList,
 	RHICmdList.EnqueueLambda(TEXT("FVulkanTexture::InternalLockWrite"),
 		[Texture, Region, StagingBuffer, bNeedsTransition](FRHICommandListBase& ExecutingCmdList)
 		{
+			const VkImageSubresourceLayers& Subresource = Region.imageSubresource;
+			RHIValidation::ImplicitWrite(ExecutingCmdList, Texture, Subresource.mipLevel, 1, Subresource.baseArrayLayer, Subresource.layerCount, TEXT("UpdateTexture2D"));
+
 			FVulkanTexture::InternalLockWrite(FVulkanCommandListContext::Get(ExecutingCmdList), Texture, Region, StagingBuffer, bNeedsTransition);
 		});
 }
@@ -1892,6 +1924,8 @@ void FVulkanDynamicRHI::InternalUpdateTexture3D(FRHICommandListBase& RHICmdList,
 	RHICmdList.EnqueueLambda(TEXT("FVulkanTexture::InternalLockWrite"),
 		[Texture, Region, StagingBuffer, bNeedsTransition](FRHICommandListBase& ExecutingCmdList)
 		{
+			RHIValidation::ImplicitWrite(ExecutingCmdList, Texture, Region.imageSubresource.mipLevel, 1, 0, 0, TEXT("UpdateTexture3D"));
+
 			FVulkanTexture::InternalLockWrite(FVulkanCommandListContext::Get(ExecutingCmdList), Texture, Region, StagingBuffer, bNeedsTransition);
 		});
 }

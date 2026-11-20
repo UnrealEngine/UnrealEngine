@@ -14,6 +14,7 @@
 #include "RHIContext.h"
 #include "RHIStrings.h"
 #include "RHIUniformBufferUtilities.h"
+#include "Algo/AllOf.h"
 #include "Algo/BinarySearch.h"
 #include "Async/ParallelFor.h"
 #include "RHIResources.h"
@@ -50,6 +51,15 @@ namespace RHIValidation
 		TEXT("Controls whether the debugger should break when a validation error is encountered.\n")
 		TEXT(" 0: disabled;\n")
 		TEXT(" 1: break in the debugger if a validation error is encountered."),
+		ECVF_RenderThreadSafe);
+
+	int32 GValidateImplicitWrites = 1;
+	FAutoConsoleVariableRef CVarValidateImplicitWrites(
+		TEXT("r.RHIValidation.ImplicitWrites"),
+		GValidateImplicitWrites,
+		TEXT("Controls whether accesses on one pipeline are checked against implicit GPU writes (uploads the platform records without a transition) on another pipeline.\n")
+		TEXT(" 0: disabled;\n")
+		TEXT(" 1: report an access and an implicit GPU write on different pipelines that no fence orders."),
 		ECVF_RenderThreadSafe);
 
 	// Returns an array of resource names parsed from the "-RHIValidationLog" command line switch.
@@ -886,7 +896,9 @@ struct FValidationCommandList : public IRHIPlatformCommandList
 	IRHIPlatformCommandList* InnerCommandList = nullptr;
 
 	// Used for upload command lists
-	FValidationCommandList() = default;
+	FValidationCommandList(TArray<RHIValidation::FOperation>&& UploadOps)
+		: CompletedOpList(MoveTemp(UploadOps))
+	{}
 
 	// Used for regular pipeline command lists
 	FValidationCommandList(IRHIComputeContext* OuterContext)
@@ -939,6 +951,18 @@ IRHICommandContext* FValidationRHI::RHIGetParallelCommandContext(FRHIParallelRen
 	return OuterContext;
 }
 
+IRHIUploadContext* FValidationRHI::RHIGetUploadContext()
+{
+	IRHIUploadContext* UploadContext = RHI->RHIGetUploadContext();
+	if (UploadContext)
+	{
+		check(!UploadContext->Tracker);
+		UploadContext->Tracker = new RHIValidation::FTracker(ERHIPipeline::Graphics);
+	}
+
+	return UploadContext;
+}
+
 FDynamicRHI::FRHIFinalizeContextsResult FValidationRHI::RHIFinalizeContexts(FRHIFinalizeContextsArgs&& Args)
 {
 	return RHI->RHIFinalizeContexts(MoveTemp(Args));
@@ -981,6 +1005,21 @@ FDynamicRHI::FRHICloseTranslateChainResult FValidationRHI::RHICloseTranslateChai
 		}
 	}
 
+	// Take the upload operations on every close so they replay ahead of the pipeline operations submitted with them.
+	// The upload context returns to the platform with RHIFinalizeContexts, so release its tracker beforehand.
+	TArray<RHIValidation::FOperation> UploadOps;
+	if (Args.UploadContext)
+	{
+		RHIValidation::FTracker* UploadTracker = Args.UploadContext->Tracker;
+		UploadOps = UploadTracker->Finalize();
+
+		if (Args.bShouldFinalize)
+		{
+			delete UploadTracker;
+			Args.UploadContext->Tracker = nullptr;
+		}
+	}
+
 	FDynamicRHI::FRHICloseTranslateChainResult Result;
 	if (Args.bShouldFinalize)
 	{
@@ -1005,11 +1044,9 @@ FDynamicRHI::FRHICloseTranslateChainResult FValidationRHI::RHICloseTranslateChai
 		}
 	}
 
-	if (Result.UploadCommandList)
+	if (Result.UploadCommandList || !UploadOps.IsEmpty())
 	{
-		// There is currently no validation on upload contexts / command lists, but we
-		// still need to wrap the type so that the casts in RHISubmitCommandLists are correct.
-		FValidationCommandList* UploadCommandList = new FValidationCommandList();
+		FValidationCommandList* UploadCommandList = new FValidationCommandList(MoveTemp(UploadOps));
 		UploadCommandList->InnerCommandList = Result.UploadCommandList;
 		Result.UploadCommandList = UploadCommandList;
 	}
@@ -1027,17 +1064,18 @@ void FValidationRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)
 	for (IRHIPlatformCommandList* CmdList : Args.CommandLists)
 	{
 		FValidationCommandList* OuterCommandList = static_cast<FValidationCommandList*>(CmdList);
+		const bool bIsUpload = OuterCommandList->IsUpload();
 
-		// We don't currently do validation on upload command lists.
-		if (!OuterCommandList->IsUpload())
+	#if WITH_RHI_BREADCRUMBS
+		if (!bIsUpload)
 		{
-		#if WITH_RHI_BREADCRUMBS
 			OuterCommandList->CompletedOpList.Insert(RHIValidation::FOperation::SetBreadcrumbRange(CmdList->BreadcrumbRange), 0);
-		#endif
-
-			// Replay or queue any barrier operations to validate resource barrier usage.
-			RHIValidation::FTracker::SubmitValidationOps(OuterCommandList->Pipeline, MoveTemp(OuterCommandList->CompletedOpList));
 		}
+	#endif
+
+		// Replay or queue any barrier operations to validate resource barrier usage. Upload command lists run on the graphics pipe.
+		const ERHIPipeline OpsPipeline = bIsUpload ? ERHIPipeline::Graphics : OuterCommandList->Pipeline;
+		RHIValidation::FTracker::SubmitValidationOps(OpsPipeline, MoveTemp(OuterCommandList->CompletedOpList));
 
 		if (IRHIPlatformCommandList* InnerCmdList = OuterCommandList->InnerCommandList)
 		{
@@ -2313,6 +2351,54 @@ namespace RHIValidation
 			*DstPipelineName);
 	}
 
+	static inline FString GetReasonString_ImplicitWriteRacesAccess(
+		FResource* Resource,
+		const TCHAR* Operation,
+		ERHIPipeline WritePipeline,
+		ERHIPipeline AccessPipeline)
+	{
+		FString DebugName = GetResourceDebugName(Resource, FSubresourceIndex());
+		FString WritePipelineName = GetRHIPipelineName(WritePipeline);
+		FString AccessPipelineName = GetRHIPipelineName(AccessPipeline);
+		return FString::Printf(
+			BARRIER_TRACKER_LOG_PREFIX_RESNAME
+			TEXT("Resource %s is written by %s on the %s pipeline, but an earlier access (read or implicit write) on the %s pipeline is not ordered before this implicit GPU write.\n\n")
+			TEXT("    --- Order the access before the write with a cross-pipeline transition or fence from '%s' to '%s'.\n")
+			BARRIER_TRACKER_LOG_SUFFIX,
+			*DebugName,
+			*DebugName,
+			Operation,
+			*WritePipelineName,
+			*AccessPipelineName,
+			*AccessPipelineName,
+			*WritePipelineName);
+	}
+
+	static inline FString GetReasonString_AccessRacesImplicitWrite(
+		FResource* Resource,
+		const TCHAR* AccessKind,
+		const TCHAR* Operation,
+		ERHIPipeline WritePipeline,
+		ERHIPipeline AccessPipeline)
+	{
+		FString DebugName = GetResourceDebugName(Resource, FSubresourceIndex());
+		FString WritePipelineName = GetRHIPipelineName(WritePipeline);
+		FString AccessPipelineName = GetRHIPipelineName(AccessPipeline);
+		return FString::Printf(
+			BARRIER_TRACKER_LOG_PREFIX_RESNAME
+			TEXT("%s of resource %s on the %s pipeline is not ordered after the implicit GPU write by %s on the %s pipeline.\n\n")
+			TEXT("    --- Order the write before this use with a cross-pipeline transition or fence from '%s' to '%s', e.g. a transition after the write.\n")
+			BARRIER_TRACKER_LOG_SUFFIX,
+			*DebugName,
+			AccessKind,
+			*DebugName,
+			*AccessPipelineName,
+			Operation,
+			*WritePipelineName,
+			*WritePipelineName,
+			*AccessPipelineName);
+	}
+
 	static inline FString GetReasonString_IncorrectPreviousExplicitState(
 		FResource* Resource, FSubresourceIndex const& SubresourceIndex,
 		const FState& CurrentState,
@@ -2671,6 +2757,91 @@ namespace RHIValidation
 		}
 	}
 
+	// A fence point recorded on one pipeline is ordered before the queue once the queue awaited a fence that pipeline signaled at or after that point.
+	static bool IsOrderedBeforeQueue(uint64 FencePoint, ERHIPipeline FencePipeline, const FOpQueueState& Queue)
+	{
+		const uint64 OrderedFencePoint = FMath::Max(Queue.MaxAwaitedFenceValues[FencePipeline], Queue.CompletedFencePoints[FencePipeline]);
+		return FencePoint == 0 || FencePoint <= OrderedFencePoint;
+	}
+
+	void MarkGPUIdle(TArrayView<FOpQueueState> Queues)
+	{
+		// Replayed operations recorded fence points up to FenceValue + 1. Advancing the fence value keeps later operations out of the completed range.
+		TRHIPipelineArray<uint64> CompletedFencePoints(InPlace, 0);
+		for (FOpQueueState& Queue : Queues)
+		{
+			++Queue.FenceValue;
+			CompletedFencePoints[Queue.Pipeline] = Queue.FenceValue;
+		}
+
+		for (FOpQueueState& Queue : Queues)
+		{
+			Queue.CompletedFencePoints = CompletedFencePoints;
+		}
+	}
+
+	void FImplicitWriteHistory::CheckAccess(FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FOpQueueState& Queue, const TCHAR* AccessKind) const
+	{
+		if (!GValidateImplicitWrites)
+		{
+			return;
+		}
+
+		for (ERHIPipeline WritePipeline : MakeFlagsRange(ERHIPipeline::All))
+		{
+			if (WritePipeline == Queue.Pipeline)
+			{
+				continue;
+			}
+
+			const bool bIsOrdered = IsOrderedBeforeQueue(LastImplicitWriteFences[WritePipeline], WritePipeline, Queue);
+			if (!bIsOrdered && Resource->LoggingMode != ELoggingMode::None)
+			{
+				Log(Resource, SubresourceIndex, nullptr, TEXT("ImplicitWrite"), AccessKind, *FString::Printf(TEXT("Races implicit write on %s: write fence point %llu, awaited %llu"),
+					*GetRHIPipelineName(WritePipeline),
+					LastImplicitWriteFences[WritePipeline],
+					Queue.MaxAwaitedFenceValues[WritePipeline]));
+			}
+
+			RHI_VALIDATION_CHECK(bIsOrdered, *GetReasonString_AccessRacesImplicitWrite(Resource, AccessKind, LastImplicitWriteOperations[WritePipeline], WritePipeline, Queue.Pipeline));
+		}
+	}
+
+	void FImplicitWriteHistory::RecordAccess(const FOpQueueState& Queue)
+	{
+		LastAccessFences[Queue.Pipeline] = Queue.FenceValue + 1;
+	}
+
+	void FImplicitWriteHistory::CheckAndRecordImplicitWrite(FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FOpQueueState& Queue, const TCHAR* Operation)
+	{
+		if (Resource->LoggingMode != ELoggingMode::None)
+		{
+			Log(Resource, SubresourceIndex, nullptr, TEXT("ImplicitWrite"), TEXT("ImplicitWrite"), *FString::Printf(TEXT("Operation: %s, Pipeline: %s, Fence point: %llu"),
+				Operation,
+				*GetRHIPipelineName(Queue.Pipeline),
+				Queue.FenceValue + 1));
+		}
+
+		if (GValidateImplicitWrites)
+		{
+			for (ERHIPipeline AccessPipeline : MakeFlagsRange(ERHIPipeline::All))
+			{
+				if (AccessPipeline == Queue.Pipeline)
+				{
+					continue;
+				}
+
+				const bool bIsOrdered = IsOrderedBeforeQueue(LastAccessFences[AccessPipeline], AccessPipeline, Queue);
+				RHI_VALIDATION_CHECK(bIsOrdered, *GetReasonString_ImplicitWriteRacesAccess(Resource, Operation, Queue.Pipeline, AccessPipeline));
+			}
+		}
+
+		LastImplicitWriteFences[Queue.Pipeline] = Queue.FenceValue + 1;
+		LastAccessFences[Queue.Pipeline] = Queue.FenceValue + 1;
+		LastImplicitWriteOperations[Queue.Pipeline] = Operation;
+	}
+
+
 	void FSubresourceState::BeginTransition(FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FState& CurrentStateFromRHI, const FState& InTargetState, EResourceTransitionFlags NewFlags, ERHITransitionCreateFlags CreateFlags, ERHIPipeline ExecutingPipeline, const TRHIPipelineArray<uint64>& PipelineMaxAwaitedFenceValues, void* CreateTrace)
 	{
 		FPipelineState& State = States[ExecutingPipeline];
@@ -2990,9 +3161,15 @@ namespace RHIValidation
 
 		if (bWholeResource && bBeginTransition && SubresourceStates.Num() != 0)
 		{
-			// Switch back to whole resource state tracking on begin transitions
-			WholeResourceState = SubresourceStates[0];
-			SubresourceStates.Reset();
+			// Switch back to whole resource state tracking on begin transitions, unless the subresources' implicit write
+			// histories differ: one history would make a subresource race writes made to another.
+			const FImplicitWriteHistory& FirstHistory = SubresourceStates[0].ImplicitWrites;
+			const bool bHasUniformImplicitWrites = Algo::AllOf(SubresourceStates, [&FirstHistory](const FSubresourceState& State) { return State.ImplicitWrites == FirstHistory; });
+			if (bHasUniformImplicitWrites)
+			{
+				WholeResourceState = SubresourceStates[0];
+				SubresourceStates.Reset();
+			}
 		}
 	}
 
@@ -3148,6 +3325,7 @@ namespace RHIValidation
 		case EOpType::BeginTransition:
 			Data_BeginTransition.Identity.Resource->EnumerateSubresources(Data_BeginTransition.Identity.SubresourceRange, [this, &Queue](FSubresourceState& State, FSubresourceIndex const& SubresourceIndex)
 			{
+				State.ImplicitWrites.CheckAccess(Data_BeginTransition.Identity.Resource, SubresourceIndex, Queue, TEXT("BeginTransition"));
 				State.BeginTransition(
 					Data_BeginTransition.Identity.Resource,
 					SubresourceIndex,
@@ -3166,6 +3344,7 @@ namespace RHIValidation
 		case EOpType::EndTransition:
 			Data_EndTransition.Identity.Resource->EnumerateSubresources(Data_EndTransition.Identity.SubresourceRange, [this, &Queue](FSubresourceState& State, FSubresourceIndex const& SubresourceIndex)
 			{
+				State.ImplicitWrites.CheckAccess(Data_EndTransition.Identity.Resource, SubresourceIndex, Queue, TEXT("EndTransition"));
 				State.EndTransition(
 					Data_EndTransition.Identity.Resource,
 					SubresourceIndex,
@@ -3218,6 +3397,8 @@ namespace RHIValidation
 		case EOpType::Assert:
 			Data_Assert.Identity.Resource->EnumerateSubresources(Data_Assert.Identity.SubresourceRange, [this, &Queue](FSubresourceState& State, FSubresourceIndex const& SubresourceIndex)
 			{
+				State.ImplicitWrites.CheckAccess(Data_Assert.Identity.Resource, SubresourceIndex, Queue, TEXT("Assert"));
+				State.ImplicitWrites.RecordAccess(Queue);
 				State.Assert(
 					Data_Assert.Identity.Resource,
 					SubresourceIndex,
@@ -3265,6 +3446,23 @@ namespace RHIValidation
 			});
 			Data_SpecificUAVOverlap.Identity.Resource->ReleaseOpRef();
 			break;
+
+		case EOpType::ImplicitWrite:
+			{
+				FResource* Resource = Data_ImplicitWrite.Identity.Resource;
+				const TCHAR* Operation = Data_ImplicitWrite.Operation;
+				Resource->EnumerateSubresources(Data_ImplicitWrite.Identity.SubresourceRange, [Resource, Operation, &Queue](FSubresourceState& State, FSubresourceIndex const& SubresourceIndex)
+				{
+					State.ImplicitWrites.CheckAndRecordImplicitWrite(Resource, SubresourceIndex, Queue, Operation);
+
+					const FSubresourceState::FPipelineState& PipelineState = State.States[Queue.Pipeline];
+					const FState WriteState(ERHIAccess::CopyDest, Queue.Pipeline);
+					RHI_VALIDATION_CHECK(!PipelineState.bTransitioning, *GetReasonString_AccessDuringTransition(Resource, SubresourceIndex, PipelineState.Current, WriteState, PipelineState.CreateTransitionBacktrace, PipelineState.BeginTransitionBacktrace));
+				});
+
+				Resource->ReleaseOpRef();
+			}
+			break;
 		}
 
 		return true;
@@ -3281,6 +3479,34 @@ namespace RHIValidation
 		}
 
 		CurrentList.Add(Op);
+	}
+
+	void ImplicitWrite(FRHICommandListBase& ExecutingCmdList, FRHITexture* Texture, uint32 MipIndex, uint32 NumMips, uint32 ArraySlice, uint32 NumArraySlices, const TCHAR* Operation, uint32 PlaneIndex, uint32 NumPlanes)
+	{
+		FTracker* Tracker = ExecutingCmdList.GetComputeContext().GetLowestLevelContext().Tracker;
+		if (!Tracker)
+		{
+			return;
+		}
+
+		Tracker->ImplicitWrite(Texture->GetViewIdentity(MipIndex, NumMips, ArraySlice, NumArraySlices, PlaneIndex, NumPlanes), Operation);
+	}
+
+	void ImplicitUploadWrite(FRHICommandListBase& RHICmdList, FRHITexture* Texture, uint32 MipIndex, uint32 NumMips, uint32 ArraySlice, uint32 NumArraySlices, const TCHAR* Operation)
+	{
+		// Bypass replays pipeline operations as they're recorded, while the GPU runs the upload command list ahead of them.
+		if (GRHICommandList.Bypass())
+		{
+			return;
+		}
+
+		FTracker* Tracker = RHICmdList.GetUploadContext().Tracker;
+		if (!Tracker)
+		{
+			return;
+		}
+
+		Tracker->ImplicitWrite(Texture->GetViewIdentity(MipIndex, NumMips, ArraySlice, NumArraySlices, 0, 0), Operation);
 	}
 
 	void FOpQueueState::AppendOps(FValidationCommandList* CommandList)
@@ -3398,6 +3624,11 @@ namespace RHIValidation
 		}
 
 		return OpQueues[Index];
+	}
+
+	void FTracker::OnGPUIdle()
+	{
+		MarkGPUIdle(OpQueues);
 	}
 
 	void* CaptureBacktrace()

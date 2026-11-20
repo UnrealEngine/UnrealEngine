@@ -846,6 +846,12 @@ public:
 	virtual void RHIBlockUntilGPUIdle() override final
 	{
 		RHI->RHIBlockUntilGPUIdle();
+
+		// Validation replay can run in parallel with an idle wait from any other thread.
+		if (IsInRenderingThread())
+		{
+			RHIValidation::FTracker::OnGPUIdle();
+		}
 	}
 
 	// Tells the RHI we're about to suspend it
@@ -921,10 +927,7 @@ public:
 
 	virtual IRHICommandContext* RHIGetDefaultContext() override final;
 	virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline) override final;
-	virtual IRHIUploadContext* RHIGetUploadContext() final override
-	{
-		return RHI->RHIGetUploadContext();
-	}
+	virtual IRHIUploadContext* RHIGetUploadContext() final override;
 
 	virtual FRHIFinalizeContextsResult RHIFinalizeContexts(FRHIFinalizeContextsArgs&& Args) override final;
 	virtual FRHICloseTranslateChainResult RHICloseTranslateChain(FRHICloseTranslateChainArgs&& Args) override final;

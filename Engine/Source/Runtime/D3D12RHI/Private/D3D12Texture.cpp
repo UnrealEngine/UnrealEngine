@@ -830,6 +830,8 @@ void UE::D3D12RHI::TextureUtils::ReconcileInitialState(
 	{
 		RHICmdList.EnqueueLambda([Texture, CurrentD3D12Access, NeededD3D12Access](FRHICommandListBase& ExecutingCmdList)
 		{
+			RHIValidation::ImplicitWrite(ExecutingCmdList, Texture, 0, 0, 0, 0, TEXT("DiscardResource"));
+
 			for (FD3D12Texture::FLinkedObjectIterator TextureIt(Texture); TextureIt; ++TextureIt)
 			{
 				const ETextureCreateFlags Flags = TextureIt->GetDesc().Flags;
@@ -2238,6 +2240,8 @@ void FD3D12Texture::UploadInitialData(
 {
 	RHICmdList.EnqueueLambda([Texture = this, SourceLocation = MoveTemp(SourceLocation), InDestinationD3D12Access](FRHICommandListBase& ExecutingCmdList)
 	{
+		RHIValidation::ImplicitWrite(ExecutingCmdList, Texture, 0, 0, 0, 0, TEXT("TextureInitialData"), 0, 1);
+
 		const uint32 NumSubresources = CalculateSubresourceCount(Texture->GetDesc());
 
 		size_t MemSize = NumSubresources * (sizeof(D3D12_PLACED_SUBRESOURCE_FOOTPRINT) + sizeof(UINT) + sizeof(UINT64));
@@ -2316,6 +2320,16 @@ void UE::D3D12RHI::TextureUtils::UploadInitialDataFromSubresources(
 	// Each entry owns its FD3D12ResourceLocation, keeping that upload allocation alive until this lambda runs.
 	RHICmdList.EnqueueLambda([Texture, SubresourceUploads = MoveTemp(SubresourceUploads), InDestinationD3D12Access](FRHICommandListBase& ExecutingCmdList)
 	{
+		const D3D12_RESOURCE_DESC& ResourceDesc = Texture->GetResource()->GetDesc();
+		const uint32 NumMips = ResourceDesc.MipLevels;
+		const uint32 NumArraySlices = ResourceDesc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D ? 1 : ResourceDesc.DepthOrArraySize;
+		for (const UE::D3D12RHI::TextureUtils::FSubresourceUpload& Upload : SubresourceUploads)
+		{
+			const uint32 MipIndex = Upload.Subresource % NumMips;
+			const uint32 ArraySlice = (Upload.Subresource / NumMips) % NumArraySlices;
+			RHIValidation::ImplicitWrite(ExecutingCmdList, Texture, MipIndex, 1, ArraySlice, 1, TEXT("TextureInitialData"), 0, 1);
+		}
+
 		D3D12_TEXTURE_COPY_LOCATION Src;
 		Src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
 
@@ -2394,10 +2408,13 @@ void FD3D12Texture::Unlock(FRHICommandListBase& RHICmdList, const FRHILockTextur
 		RHICmdList.EnqueueLambda([
 			RootTexture = this,
 			Subresource,
+			MipIndex = Arguments.MipIndex,
 			ArrayIndex,
 			LockedResource = MoveTemp(LockedResource)
 		](FRHICommandListBase& ExecutingCmdList) mutable		// Mutable required to allow DeferredDelete to move the captured LockedResource variable again
 		{
+			RHIValidation::ImplicitWrite(ExecutingCmdList, RootTexture, MipIndex, 1, ArrayIndex, 1, TEXT("UnlockTexture"), 0, 1);
+
 			D3D12_PLACED_SUBRESOURCE_FOOTPRINT PlacedFootprint
 			{
 				.Offset = LockedResource->ResourceLocation.GetOffsetFromBaseOfResource(),
@@ -2520,6 +2537,8 @@ void FD3D12Texture::UpdateTexture2D(FRHICommandListBase& RHICmdList, uint32 MipI
 		UpdateRegion
 	](FRHICommandListBase& ExecutingCmdList)
 	{
+		RHIValidation::ImplicitWrite(ExecutingCmdList, RootTexture, MipIndex, 1, 0, 1, TEXT("UpdateTexture2D"), 0, 1);
+
 		for (FD3D12Texture& Texture : *RootTexture)
 		{
 			FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, Texture.GetParentDevice()->GetGPUIndex());
@@ -2660,6 +2679,8 @@ public:
 
 	void Execute(FRHICommandListBase& ExecutingCmdList)
 	{
+		RHIValidation::ImplicitWrite(ExecutingCmdList, DstTexture.GetReference(), MipIdx, 1, 0, 0, TEXT("EndMultiUpdateTexture3D"));
+
 		FD3D12Texture* NativeTexture = FD3D12DynamicRHI::ResourceCast(DstTexture.GetReference());
 
 		for (FD3D12Texture& TextureLink : *NativeTexture)
@@ -2909,6 +2930,8 @@ void FD3D12DynamicRHI::EndUpdateTexture3D_Internal(FRHICommandListBase& RHICmdLi
 			SrcResourceLocation
 		](FRHICommandListBase& ExecutingCmdList)
 		{
+			RHIValidation::ImplicitWrite(ExecutingCmdList, RootTexture, MipIdx, 1, 0, 0, TEXT("EndUpdateTexture3D"));
+
 			for (FD3D12Texture& Texture : *FD3D12DynamicRHI::ResourceCast(RootTexture))
 			{
 				FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, Texture.GetParentDevice()->GetGPUIndex());

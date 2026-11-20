@@ -20,6 +20,10 @@ extern RHI_API bool GRHIValidationEnabled;
 inline constexpr bool GRHIValidationEnabled = false;
 #endif
 
+class FRHIBuffer;
+class FRHICommandListBase;
+class FRHITexture;
+
 #if ENABLE_RHI_VALIDATION
 
 class FRHIDescriptorRange;
@@ -28,7 +32,6 @@ class FRHIShaderResourceView;
 class FRHIUniformBuffer;
 class FRHIViewableResource;
 class FRHIUnorderedAccessView;
-class FRHITexture;
 
 struct FValidationCommandList;
 class FValidationComputeContext;
@@ -82,6 +85,7 @@ namespace RHIValidation
 	class  FResource;
 	class  FTextureResource;
 	struct FOperation;
+	struct FOpQueueState;
 	struct FSubresourceState;
 	struct FSubresourceRange;
 	struct FResourceIdentity;
@@ -168,6 +172,20 @@ namespace RHIValidation
 		}
 	};
 
+	// Fence points of the last implicit GPU write and the last access per pipe: the replaying queue's FenceValue + 1, 0 = none.
+	struct FImplicitWriteHistory
+	{
+		TRHIPipelineArray<uint64> LastImplicitWriteFences{InPlace, 0};
+		TRHIPipelineArray<uint64> LastAccessFences{InPlace, 0};
+		TRHIPipelineArray<const TCHAR*> LastImplicitWriteOperations{InPlace, nullptr};
+
+		void CheckAccess(FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FOpQueueState& Queue, const TCHAR* AccessKind) const;
+		void RecordAccess(const FOpQueueState& Queue);
+		void CheckAndRecordImplicitWrite(FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FOpQueueState& Queue, const TCHAR* Operation);
+
+		bool operator==(const FImplicitWriteHistory& Other) const = default;
+	};
+
 	struct FSubresourceState
 	{
 		struct FPipelineState
@@ -203,6 +221,7 @@ namespace RHIValidation
 
 		TRHIPipelineArray<uint64> LastTransitionFences{InPlace, 0};
 		TRHIPipelineArray<FPipelineState> States;
+		FImplicitWriteHistory ImplicitWrites;
 
 		void BeginTransition   (FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FState& CurrentStateFromRHI, const FState& TargetState, EResourceTransitionFlags NewFlags, ERHITransitionCreateFlags CreateFlags, ERHIPipeline Pipeline, const TRHIPipelineArray<uint64>& PipelineMaxAwaitedFenceValues, void* CreateTrace);
 		void EndTransition     (FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FState& CurrentStateFromRHI, const FState& TargetState, EResourceTransitionFlags NewFlags, ERHIPipeline Pipeline, uint64 PipelineFenceValue, void* CreateTrace);
@@ -606,6 +625,7 @@ namespace RHIValidation
 		, Wait
 		, AllUAVsOverlap
 		, SpecificUAVOverlap
+		, ImplicitWrite
 #if WITH_RHI_BREADCRUMBS
 		, BeginBreadcrumbGPU
 		, EndBreadcrumbGPU
@@ -710,6 +730,12 @@ namespace RHIValidation
 				FResourceIdentity Identity;
 				bool bAllow;
 			} Data_SpecificUAVOverlap;
+
+			struct
+			{
+				FResourceIdentity Identity;
+				const TCHAR* Operation;
+			} Data_ImplicitWrite;
 
 #if WITH_RHI_BREADCRUMBS
 			struct
@@ -867,6 +893,17 @@ namespace RHIValidation
 			return MoveTemp(Op);
 		}
 
+		static inline FOperation ImplicitWrite(FResourceIdentity Identity, const TCHAR* Operation)
+		{
+			Identity.Resource->AddOpRef();
+
+			FOperation Op;
+			Op.Type = EOpType::ImplicitWrite;
+			Op.Data_ImplicitWrite.Identity = Identity;
+			Op.Data_ImplicitWrite.Operation = Operation;
+			return MoveTemp(Op);
+		}
+
 #if WITH_RHI_BREADCRUMBS
 		static inline FOperation BeginBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
 		{
@@ -935,6 +972,9 @@ namespace RHIValidation
 		uint64 FenceValue = 0;
 		TRHIPipelineArray<uint64> MaxAwaitedFenceValues{InPlace, 0};
 
+		// Fence points per pipeline that the GPU completed in the last idle.
+		TRHIPipelineArray<uint64> CompletedFencePoints{InPlace, 0};
+
 #if WITH_RHI_BREADCRUMBS
 		struct
 		{
@@ -966,6 +1006,9 @@ namespace RHIValidation
 		// Returns true if progress was made
 		bool Execute();
 	};
+
+	// Marks every operation the queues have replayed as completed by the GPU.
+	void MarkGPUIdle(TArrayView<FOpQueueState> Queues);
 
 	class FTracker
 	{
@@ -1099,6 +1142,11 @@ namespace RHIValidation
 			AddOp(FOperation::SpecificUAVOverlap(Identity, bAllow));
 		}
 
+		void ImplicitWrite(FResourceIdentity Identity, const TCHAR* Operation)
+		{
+			AddOp(FOperation::ImplicitWrite(Identity, Operation));
+		}
+
 		void Dispatch()
 		{
 			UAVTrackers[int32(EUAVMode::Compute)].DrawOrDispatch(this, FState(ERHIAccess::UAVCompute, Pipeline));
@@ -1137,6 +1185,9 @@ namespace RHIValidation
 
 		static void SubmitValidationOps(ERHIPipeline Pipeline, TArray<RHIValidation::FOperation>&& Ops);
 
+		// Call after the GPU has completed every submitted operation.
+		static RHI_API void OnGPUIdle();
+
 	private:
 		const ERHIPipeline Pipeline;
 		TArray<FOperation> CurrentList;
@@ -1162,6 +1213,26 @@ namespace RHIValidation
 	/** Validates that the UB conforms to what the shader expects */
 	extern RHI_API void ValidateUniformBuffer(const FRHIShader* RHIShaderBase, uint32 BindIndex, FRHIUniformBuffer* SRV);
 
+	/**
+	 * Records that the platform wrote the resource on the GPU without a transition, on the pipe of the executing command list.
+	 * Call where the GPU write is recorded. A texture range of 0 mips, 0 slices or 0 planes covers all mips, slices or planes.
+	 */
+	RHI_API void ImplicitWrite(FRHICommandListBase& ExecutingCmdList, FRHITexture* Texture, uint32 MipIndex, uint32 NumMips, uint32 ArraySlice, uint32 NumArraySlices, const TCHAR* Operation, uint32 PlaneIndex = 0, uint32 NumPlanes = 0);
+
+	/**
+	 * Records that the platform wrote the resource on the GPU without a transition, in the upload context of the command list.
+	 * The upload command list runs on the graphics pipe ahead of the pipeline command lists submitted with it.
+	 * Platforms that order every pipe after their upload command lists don't call this. Not validated with command list bypass.
+	 */
+	RHI_API void ImplicitUploadWrite(FRHICommandListBase& RHICmdList, FRHITexture* Texture, uint32 MipIndex, uint32 NumMips, uint32 ArraySlice, uint32 NumArraySlices, const TCHAR* Operation);
+}
+
+#else // ENABLE_RHI_VALIDATION
+
+namespace RHIValidation
+{
+	inline void ImplicitWrite(FRHICommandListBase& ExecutingCmdList, FRHITexture* Texture, uint32 MipIndex, uint32 NumMips, uint32 ArraySlice, uint32 NumArraySlices, const TCHAR* Operation, uint32 PlaneIndex = 0, uint32 NumPlanes = 0) {}
+	inline void ImplicitUploadWrite(FRHICommandListBase& RHICmdList, FRHITexture* Texture, uint32 MipIndex, uint32 NumMips, uint32 ArraySlice, uint32 NumArraySlices, const TCHAR* Operation) {}
 }
 
 #endif // ENABLE_RHI_VALIDATION
