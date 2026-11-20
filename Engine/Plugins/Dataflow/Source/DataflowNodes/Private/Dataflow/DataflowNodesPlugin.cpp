@@ -30,6 +30,7 @@
 #include "Dataflow/DataflowMeshNodes.h"
 #include "Dataflow/DataflowMeshMakeNodes.h"
 #include "Dataflow/DataflowMeshSelectionNodes.h"
+#include "Dataflow/DataflowSkeletalMeshToMeshNodes.h"
 
 #if WITH_EDITOR
 #include "PropertyEditorModule.h"
@@ -98,6 +99,8 @@ void IDataflowNodesPlugin::StartupModule()
 	UE::Dataflow::DataflowMeshNodes();
 	UE::Dataflow::DataflowMeshMakeNodes();
 	UE::Dataflow::DataflowMeshSelectionNodes();
+
+	UE::Dataflow::RegisterSkeletalMeshToMeshNodes();
 
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionAddScalarVertexPropertyNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionEditSkinWeightsNode);

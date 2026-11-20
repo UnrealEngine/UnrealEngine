@@ -32,6 +32,7 @@ namespace UnrealBuildTool.Rules
 					"ImageCore",
 					"InputCore",
 					"ModelingComponents",
+					"MeshConversionEngineTypes",
 					"Slate",
 					"SlateCore",
 					"StaticMeshDescription",
