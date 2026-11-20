@@ -5,6 +5,7 @@
 #include "Engine/AssetUserData.h"
 #include "Engine/Engine.h"
 #include "Sound/AudioOutputTarget.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/UObjectIterator.h"
 #include "AudioDevice.h"
 
@@ -92,18 +93,25 @@ void USoundClass::PostLoad()
 
 TArray<USoundClass*> BackupChildClasses;
 ESoundWaveLoadingBehavior BackupLoadingBehavior;
+// Per class, since a multi-object details edit runs every PreEditChange before any PostEditChangeProperty.
+TMap<TObjectKey<USoundClass>, TWeakObjectPtr<USoundClass>> BackupParentClasses;
 
 void USoundClass::PreEditChange(FProperty* PropertyAboutToChange)
 {
 	Super::PreEditChange(PropertyAboutToChange);
 
 	static const FName NAME_ChildClasses = GET_MEMBER_NAME_CHECKED(USoundClass, ChildClasses);
+	static const FName NAME_ParentClass = GET_MEMBER_NAME_CHECKED(USoundClass, ParentClass);
 	static const FName NAME_Properties = GET_MEMBER_NAME_CHECKED(FSoundClassProperties, LoadingBehavior);
 
 	if (PropertyAboutToChange && PropertyAboutToChange->GetFName() == NAME_ChildClasses)
 	{
 		// Take a copy of the current state of child classes
 		BackupChildClasses = ChildClasses;
+	}
+	else if (PropertyAboutToChange && PropertyAboutToChange->GetFName() == NAME_ParentClass)
+	{
+		BackupParentClasses.Add(this, ParentClass.Get());
 	}
 	else if (PropertyAboutToChange && PropertyAboutToChange->GetFName() == NAME_Properties)
 	{
@@ -141,6 +149,7 @@ void USoundClass::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyC
 			if (bCreatesLoop)
 			{
 				// Contains cycle so revert to old layout - launch notification to inform user
+				UE_LOGF(LogAudio, Error, "Can't change the children of '%ls', as it would create a loop.", *GetPathName());
 				FNotificationInfo Info( NSLOCTEXT("Engine", "UnableToChangeSoundClassChildDueToInfiniteLoopNotification", "Could not change SoundClass child as it would create a loop"));
 				Info.ExpireDuration = 5.0f;
 				Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Error"));
@@ -171,6 +180,34 @@ void USoundClass::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyC
 		}
 		else if (PropertyChangedEvent.GetPropertyName() == NAME_ParentClass)
 		{
+			TWeakObjectPtr<USoundClass> PreviousParentClass;
+			BackupParentClasses.RemoveAndCopyValue(this, PreviousParentClass);
+
+			// A loop makes Sound Mix adjusters and RecurseCheckChild recurse forever, so refuse it as a ChildClasses edit is refused.
+			if (ParentClass && (ParentClass == this || RecurseCheckChild(ParentClass)))
+			{
+				UE_LOGF(LogAudio, Error, "Can't make '%ls' the parent of '%ls', as it would create a loop.",
+					*ParentClass->GetPathName(), *GetPathName());
+
+				FNotificationInfo Info(NSLOCTEXT("Engine", "UnableToChangeSoundClassParentDueToInfiniteLoopNotification",
+					"Could not change SoundClass parent as it would create a loop"));
+				Info.ExpireDuration = 5.0f;
+				Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Error"));
+				FSlateNotificationManager::Get().AddNotification(Info);
+
+				ParentClass = PreviousParentClass.Get();
+			}
+			else
+			{
+				// Otherwise the class would still be listed under its old parent too.
+				USoundClass* OldParentClass = PreviousParentClass.Get();
+				if (OldParentClass && OldParentClass != ParentClass)
+				{
+					OldParentClass->Modify();
+					OldParentClass->ChildClasses.Remove(this);
+				}
+			}
+
 			// Add this sound class to the parent class if it's not already added
 			if (ParentClass)
 			{
@@ -361,23 +398,29 @@ const TArray<UAssetUserData*>* USoundClass::GetAssetUserDataArray() const
 #if WITH_EDITOR
 bool USoundClass::RecurseCheckChild( USoundClass* ChildSoundClass )
 {
-	for( int32 Index = 0; Index < ChildClasses.Num(); Index++ )
+	// Walked with a visited set, as an asset saved before loops were refused can already contain one.
+	TArray<USoundClass*, TInlineAllocator<16>> ToVisit(ChildClasses);
+	TSet<USoundClass*> Visited;
+	while (!ToVisit.IsEmpty())
 	{
-		if (ChildClasses[Index])
+		USoundClass* Descendant = ToVisit.Pop(EAllowShrinking::No);
+		if (!Descendant)
 		{
-			if( ChildClasses[ Index ] == ChildSoundClass )
-			{
-				return( true );
-			}
-
-			if( ChildClasses[ Index ]->RecurseCheckChild( ChildSoundClass ) )
-			{
-				return( true );
-			}
+			continue;
+		}
+		if (Descendant == ChildSoundClass)
+		{
+			return true;
+		}
+		bool bAlreadyVisited = false;
+		Visited.Add(Descendant, &bAlreadyVisited);
+		if (!bAlreadyVisited)
+		{
+			ToVisit.Append(Descendant->ChildClasses);
 		}
 	}
 
-	return( false );
+	return false;
 }
 
 void USoundClass::SetParentClass( USoundClass* InParentClass )
