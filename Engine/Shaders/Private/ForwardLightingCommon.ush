@@ -458,7 +458,7 @@ uint MortonCode( uint x )
 #define REFLECTION_COMPOSITE_HAS_SPHERE_CAPTURES 1
 #include "ReflectionEnvironmentComposite.ush"
 
-// ALVSpecularTint is the ambient lighting volume specular tint (1 when not sampled). It applies to the sky light, reflection captures and SSR like the deferred reflection environment pass,
+// ALVSpecularTint is the ambient lighting volume specular tint (1 when not sampled). It applies to the sky light and reflection captures like the deferred reflection environment pass,
 // but not to the Lumen front layer reflections and radiance cache which are tinted when traced.
 half3 GetImageBasedReflectionSpecular(FMaterialPixelParameters MaterialParameters, float3 RayDirection, half Roughness, half IndirectIrradiance, uint GridIndex, int SingleCaptureIndex, float3 ALVSpecularTint)
 {
@@ -548,7 +548,6 @@ half3 GetImageBasedReflectionSpecular(FMaterialPixelParameters MaterialParameter
 			SSR *= Vignette * saturate( 2 - 6.6 * Roughness );
 
 			SSR.rgb *= TranslucentBasePass.PrevSceneColorPreExposureInv;
-			SSR.rgb *= ALVSpecularTint; // Affects SSR.
 			SpecularIBL.rgb = SpecularIBL.rgb * (1 - SSR.a) + SSR.rgb;
 		}
 	}
