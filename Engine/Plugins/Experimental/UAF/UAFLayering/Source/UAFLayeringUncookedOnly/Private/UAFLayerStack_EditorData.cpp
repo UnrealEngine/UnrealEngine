@@ -5,6 +5,7 @@
 #include "BindingPropertyUtils.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "Editor.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "ScopedTransaction.h"
 #include "UAFLayerStack.h"
 #include "Compilation/AnimNextGetGraphCompileContext.h"
@@ -38,6 +39,22 @@ UUAFLayerStack_EditorData::~UUAFLayerStack_EditorData()
 	{
 		GEditor->UnregisterForUndo(this);
 	}
+}
+
+bool UUAFLayerStack_EditorData::MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const
+{
+	// Every layer stack editor data listens to the undo buffer, so without this filter an undo on any asset would
+	// refresh and recompile every layer stack alive, and reach editor data that no asset owns
+	const UObject* Asset = GetOuter();
+	for (const TPair<UObject*, FTransactionObjectEvent>& ObjectContext : TransactionObjectContexts)
+	{
+		const UObject* Object = ObjectContext.Key;
+		if (Object != nullptr && (Object == Asset || Object->IsInOuter(Asset)))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void UUAFLayerStack_EditorData::PostUndo(bool bSuccess)
@@ -352,8 +369,8 @@ void UUAFLayerStack_EditorData::RemoveLayer(const TNonNullPtr<UUAFLayer> LayerTo
 void UUAFLayerStack_EditorData::SetLayerState(const TNonNullPtr<UUAFLayer> Layer, EUAFLayerState LayerState)
 {
 	const FScopedTransaction Transaction(LOCTEXT("SetLayerStateAction", "Set Layer State"));
-	Modify();
-	
+	// Only the layer changes: a record for the editor data would make its PostTransacted and PostEditUndo request further compiles on undo
+	Layer->Modify();
 	Layer->SetLayerState(LayerState);
 	BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged, this);
 }

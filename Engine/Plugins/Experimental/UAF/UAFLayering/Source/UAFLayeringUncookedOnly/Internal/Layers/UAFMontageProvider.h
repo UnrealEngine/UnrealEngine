@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/NotNull.h"
 #include "UAFLayerContentProviderWithInput.h"
 
 #include "UAFMontageProvider.generated.h"
@@ -17,6 +18,14 @@ struct FUAFMontageProvider : public FUAFLayerContentProviderWithInput
 	GENERATED_BODY()
 public:
 	virtual URigVMPin* CreateLayerContentTrait(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext) override;
+
+	// The slot name of the montage provider InLayer uses, NAME_None when it uses another content provider.
+	// Resolved through the layer because the provider lives in the layer's instanced struct buffer, which is reallocated when the content provider type changes.
+	static UAFLAYERINGUNCOOKEDONLY_API FName GetSlotName(TNotNull<UUAFLayer*> InLayer);
+
+	// Transacted edit of the slot name of the montage provider InLayer uses.
+	// Returns false, without dirtying the asset, when the layer uses another content provider or the name is unchanged.
+	static UAFLAYERINGUNCOOKEDONLY_API bool SetSlotName(TNotNull<UUAFLayer*> InLayer, FName InSlotName);
 
 protected:
 	virtual bool CreateContentAnimNodeDescWithInput(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, const UE::UAF::FUAFAnimNodeDescEx& InputPoseNodeDesc, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData) override;
