@@ -196,6 +196,7 @@ FReply SMaterialLayersFunctionsInstanceTreeItem::OnLayerDrop(const FDragDropEven
 				Tree->OnExpansionChanged(SwappablePropertyData, bOriginalSwappingExpansion);
 				Tree->OnExpansionChanged(SwappingPropertyData, bOriginalSwappableExpansion);
 				Tree->FunctionInstanceHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+				Tree->MaterialEditorInstance->RegenerateArrays();
 				Tree->CreateGroupsWidget();
 				Tree->RequestTreeRefresh();
 				Tree->SetParentsExpansionState();
@@ -1026,6 +1027,8 @@ void SMaterialLayersFunctionsInstanceTree::RefreshOnAssetChange(const struct FAs
 	FMaterialPropertyHelpers::OnMaterialLayerAssetChanged(InAssetData, Index, MaterialType, FunctionInstanceHandle, FunctionInstance);
 	//set their overrides back to 0
 	MaterialEditorInstance->CleanParameterStack(Index, MaterialType);
+	// CleanParameterStack only removes the old asset's parameters, regenerating adds the new asset's
+	MaterialEditorInstance->RegenerateArrays();
 	CreateGroupsWidget();
 	MaterialEditorInstance->ResetOverrides(Index, MaterialType);
 	RequestTreeRefresh();
