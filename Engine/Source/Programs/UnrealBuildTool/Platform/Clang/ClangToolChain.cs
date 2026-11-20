@@ -906,6 +906,13 @@ namespace UnrealBuildTool
 
 			// We have 'this' vs nullptr comparisons that get optimized away for newer versions of Clang, which is undesirable until we refactor these checks.
 			arguments.Add("-fno-delete-null-pointer-checks");
+
+			// Clang 23 marks the 'this' of a destructor as dead_on_return, which removes stores a destructor makes to its own object.
+			// We have statics that are used after they are destroyed at exit and rely on those stores (SOL-10581).
+			if (CompilerVersionGreaterOrEqual(23, 0, 0))
+			{
+				arguments.Add("-fno-lifetime-dse");
+			}
 		}
 
 		/// <summary>
