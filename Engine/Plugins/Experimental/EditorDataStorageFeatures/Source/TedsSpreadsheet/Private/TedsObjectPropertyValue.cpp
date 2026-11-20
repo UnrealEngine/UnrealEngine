@@ -168,7 +168,8 @@ namespace UE::Editor::DataStorage::ObjectPropertyValue::Private
 		}
 		for (const FEnclosingStructGate& Gate : ParentChain.Gates)
 		{
-			if ((Gate.StructOps != StructOps || Gate.InstancePtr != InstancePtr) && !Gate.StructOps->CanEditChange(FieldChain, Gate.InstancePtr))
+			if (Gate.StructOps && (Gate.StructOps != StructOps || Gate.InstancePtr != InstancePtr) &&
+				!Gate.StructOps->CanEditChange(FieldChain, Gate.InstancePtr))
 			{
 				return true;
 			}
