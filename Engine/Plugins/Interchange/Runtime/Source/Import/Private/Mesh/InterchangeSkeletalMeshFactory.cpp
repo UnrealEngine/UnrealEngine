@@ -811,6 +811,45 @@ namespace UE
 				return true;
 			}
 
+			USkeleton* FindSkeletonForImport(const UInterchangeSkeletalMeshFactoryNode& SkeletalMeshFactoryNode, const UInterchangeBaseNodeContainer& NodeContainer)
+			{
+				FSoftObjectPath SpecifiedSkeleton;
+				SkeletalMeshFactoryNode.GetCustomSkeletonSoftObjectPath(SpecifiedSkeleton);
+				if (SpecifiedSkeleton.IsValid())
+				{
+					return Cast<USkeleton>(SpecifiedSkeleton.TryLoad());
+				}
+
+				TArray<FString> LodDataUniqueIds;
+				SkeletalMeshFactoryNode.GetLodDataUniqueIds(LodDataUniqueIds);
+				for (const FString& LodDataUniqueId : LodDataUniqueIds)
+				{
+					const UInterchangeSkeletalMeshLodDataNode* LodDataNode = Cast<UInterchangeSkeletalMeshLodDataNode>(NodeContainer.GetNode(LodDataUniqueId));
+					if (!LodDataNode)
+					{
+						continue;
+					}
+
+					FString SkeletonNodeUid;
+					if (!LodDataNode->GetCustomSkeletonUid(SkeletonNodeUid))
+					{
+						continue;
+					}
+
+					const UInterchangeSkeletonFactoryNode* SkeletonNode = Cast<UInterchangeSkeletonFactoryNode>(NodeContainer.GetNode(SkeletonNodeUid));
+					if (!SkeletonNode)
+					{
+						continue;
+					}
+
+					FSoftObjectPath SkeletonReference;
+					SkeletonNode->GetCustomReferenceObject(SkeletonReference);
+					return Cast<USkeleton>(SkeletonReference.TryLoad());
+				}
+
+				return nullptr;
+			}
+
 			TMap<FString, int32> GetSkeletonBoneIndexByBoneNameTable(const USkeleton& Skeleton)
 			{
 				TMap<FString, int32> BoneIndexByBoneNameTable;
@@ -1079,6 +1118,17 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Beg
 		return ImportAssetResult;
 	}
 
+	USkeleton* SkeletonReference = UE::Interchange::Private::FindSkeletonForImport(*SkeletalMeshFactoryNode, *Arguments.NodeContainer);
+
+	// A skeletal mesh reimport may legitimately have no skeleton to import with, it keeps its current one
+	if (!Arguments.ReimportObject && !SkeletonReference)
+	{
+		UInterchangeResultError_Generic* Message = AddMessage<UInterchangeResultError_Generic>();
+		Message->Text = FText::Format(NSLOCTEXT("InterchangeSkeletalMeshFactory", "BeginImportAsset_GameThread_NoSkeleton", "Cannot import SkeletalMesh asset {0} because it has no skeleton. Import its skeleton or specify an existing one.")
+			, FText::FromString(Arguments.AssetName));
+		return ImportAssetResult;
+	}
+
 	bool bImportSockets = false;
 	SkeletalMeshFactoryNode->GetCustomImportSockets(bImportSockets);
 
@@ -1131,7 +1181,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Beg
 
 	//Dirty the DDC Key for any imported Skeletal Mesh
 	SkeletalMesh->InvalidateDeriveDataCacheGUID();
-	USkeleton* SkeletonReference = nullptr;
+	ImportAssetObjectData.SkeletonReference = SkeletonReference;
 
 	if (bIsReImport)
 	{
@@ -1206,44 +1256,9 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Beg
 			Message->Text = WarningMessage_InvalidSkeleton;
 			continue;
 		}
-		FSoftObjectPath SkeletonNodeReferenceObject;
-		SkeletonNode->GetCustomReferenceObject(SkeletonNodeReferenceObject);
-
 		FSoftObjectPath SpecifiedSkeleton;
 		SkeletalMeshFactoryNode->GetCustomSkeletonSoftObjectPath(SpecifiedSkeleton);
 		bool bSpecifiedSkeleton = SpecifiedSkeleton.IsValid();
-		if (SkeletonReference == nullptr)
-		{
-			UObject* SkeletonObject = nullptr;
-
-			if (SpecifiedSkeleton.IsValid())
-			{
-				SkeletonObject = SpecifiedSkeleton.TryLoad();
-			}
-			else if (SkeletonNodeReferenceObject.IsValid())
-			{
-				SkeletonObject = SkeletonNodeReferenceObject.TryLoad();
-			}
-
-			if (SkeletonObject)
-			{
-				SkeletonReference = Cast<USkeleton>(SkeletonObject);
-
-			}
-
-			if (!Arguments.ReimportObject)
-			{
-				//In case its a SkeletalMesh AssetReimport without the Skeleton, then we won't have SkeletonReference which is expected
-				if (!ensure(SkeletonReference))
-				{
-					UInterchangeResultWarning_Generic* Message = AddMessage<UInterchangeResultWarning_Generic>();
-					Message->Text = WarningMessage_InvalidSkeleton;
-					break;
-				}
-			}
-			
-			ImportAssetObjectData.SkeletonReference = SkeletonReference;
-		}
 
 		FString RootJointNodeId;
 		if (!SkeletonNode->GetCustomRootJointUid(RootJointNodeId))

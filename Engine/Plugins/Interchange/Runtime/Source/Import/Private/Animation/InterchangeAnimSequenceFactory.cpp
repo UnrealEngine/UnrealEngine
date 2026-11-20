@@ -1593,9 +1593,11 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::Beg
 			Skeleton = NewAnimSequence->GetSkeleton();
 		}
 
-		if (!ensure(Skeleton))
+		if (!Skeleton)
 		{
-			UE_LOGF(LogInterchangeImport, Error, "Invalid skeleton when importing animation sequence asset %ls.", *Arguments.AssetName);
+			UInterchangeResultError_Generic* Message = AddMessage<UInterchangeResultError_Generic>();
+			Message->Text = FText::Format(NSLOCTEXT("InterchangeAnimSequenceFactory", "BeginImportAsset_GameThread_NoSkeleton", "Cannot import AnimSequence asset {0} because it has no skeleton. Import its skeleton or specify an existing one.")
+				, FText::FromString(Arguments.AssetName));
 			return ImportAssetResult;
 		}
 	}

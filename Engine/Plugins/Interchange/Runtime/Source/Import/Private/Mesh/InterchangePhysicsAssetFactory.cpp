@@ -5,6 +5,7 @@
 #include "InterchangeImportCommon.h"
 #include "InterchangeImportLog.h"
 #include "InterchangePhysicsAssetFactoryNode.h"
+#include "InterchangeResult.h"
 #include "InterchangeSkeletalMeshFactoryNode.h"
 #include "InterchangeSourceData.h"
 #include "Nodes/InterchangeBaseNode.h"
@@ -46,23 +47,8 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangePhysicsAssetFactory::Beg
 		}
 	}
 
-	// create a new PhysicsAsset or overwrite existing asset, if possible
-	if (!ExistingAsset)
-	{
-		PhysicsAsset = NewObject<UObject>(Arguments.Parent, UPhysicsAsset::StaticClass(), *Arguments.AssetName, RF_Public | RF_Standalone);
-	}
-	else if (ExistingAsset->GetClass()->IsChildOf(UPhysicsAsset::StaticClass()))
-	{
-		//This is a reimport, we are just re-updating the source data
-		PhysicsAsset = ExistingAsset;
-	}
-
-	// Premptively set the relevant SkeletalMesh as the PreviewMesh on our creted PhysicsAsset.
-	//
-	// This is needed because otherwise we'd only have the PreviewSkeletalMesh property correctly filled
-	// by the time UInterchangeGenericMeshPipeline::PostImportPhysicsAssetImport() runs, which happens very
-	// late in the import process, and even later than the OnAssetDoneNative callbacks.
-	if (UPhysicsAsset* TypedPhysicsAsset = Cast<UPhysicsAsset>(PhysicsAsset); TypedPhysicsAsset && Arguments.NodeContainer)
+	USkeletalMesh* SkeletalMesh = nullptr;
+	if (Arguments.NodeContainer)
 	{
 		for (const FString& DependencyUid : PhysicsAssetNode->GetFactoryDependencies())
 		{
@@ -80,13 +66,43 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangePhysicsAssetFactory::Beg
 				continue;
 			}
 
-			if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(SkeletalMeshReference.TryLoad()))
+			SkeletalMesh = Cast<USkeletalMesh>(SkeletalMeshReference.TryLoad());
+			if (SkeletalMesh)
 			{
-				const bool bMarkAsDirty = false;
-				TypedPhysicsAsset->SetPreviewMesh(SkeletalMesh, bMarkAsDirty);
 				break;
 			}
 		}
+	}
+
+	// create a new PhysicsAsset or overwrite existing asset, if possible
+	if (!ExistingAsset)
+	{
+		if (!SkeletalMesh)
+		{
+			UInterchangeResultError_Generic* Message = AddMessage<UInterchangeResultError_Generic>();
+			Message->Text = FText::Format(NSLOCTEXT("InterchangePhysicsAssetFactory", "BeginImportAsset_GameThread_NoSkeletalMesh", "Cannot import PhysicsAsset asset {0} because its SkeletalMesh was not imported.")
+				, FText::FromString(Arguments.AssetName));
+			return ImportAssetResult;
+		}
+
+		PhysicsAsset = NewObject<UObject>(Arguments.Parent, UPhysicsAsset::StaticClass(), *Arguments.AssetName, RF_Public | RF_Standalone);
+	}
+	else if (ExistingAsset->GetClass()->IsChildOf(UPhysicsAsset::StaticClass()))
+	{
+		//This is a reimport, we are just re-updating the source data
+		PhysicsAsset = ExistingAsset;
+	}
+
+	// Premptively set the relevant SkeletalMesh as the PreviewMesh on our creted PhysicsAsset.
+	//
+	// This is needed because otherwise we'd only have the PreviewSkeletalMesh property correctly filled
+	// by the time UInterchangeGenericMeshPipeline::PostImportPhysicsAssetImport() runs, which happens very
+	// late in the import process, and even later than the OnAssetDoneNative callbacks.
+	UPhysicsAsset* TypedPhysicsAsset = Cast<UPhysicsAsset>(PhysicsAsset);
+	if (TypedPhysicsAsset && SkeletalMesh)
+	{
+		const bool bMarkAsDirty = false;
+		TypedPhysicsAsset->SetPreviewMesh(SkeletalMesh, bMarkAsDirty);
 	}
 
 	if (!PhysicsAsset)
