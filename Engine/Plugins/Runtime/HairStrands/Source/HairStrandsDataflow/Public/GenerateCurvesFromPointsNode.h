@@ -93,11 +93,23 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Flow", meta = (DataflowInput, EditCondition = "SteerStrengthVariation > 0.0"))
 	int32 RandomSeed = 0;
 
-	/** World length of each extruded curve. */
+	/**
+	 * Sampler giving each curve its world length, read at the point it grows from.
+	 * Will be used in priority over the Length property if connected.
+	 *
+	 * A StrokeCurveSampler's Length output drives this straight from the drawing, so the same stroke
+	 * sets both the flow and the cut. That output is the length left ahead along the curve, so a
+	 * stroke drawn from the crown to the neck tapers rather than growing neck hair as long as the
+	 * whole journey down to it.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Curve", meta = (DataflowInput, DisplayName = "Length Sampler"))
+	FDataflowFloatSampler LengthSampler;
+
+	/** World length of each extruded curve. Ignored if the LengthSampler is connected */
 	UPROPERTY(EditAnywhere, Category = "Curve", meta = (DataflowInput, ClampMin = "0.0", UIMin = "0.0", DisplayName = "Length"))
 	float Length = 10.f;
 
-	/** Name of the float attribute on the input Points that provides the length mask. the Length property is then modulated by the map */
+	/** Name of the float attribute on the input Points that provides the length mask. The length is then modulated by the map, whether it came from the sampler or the property */
 	UPROPERTY(EditAnywhere, Category = "Curve", meta = (DataflowInput))
 	FString LengthMaskAttribute;
 

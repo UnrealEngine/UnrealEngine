@@ -23,6 +23,7 @@ FGenerateCurvesFromPointsDataflowNode::FGenerateCurvesFromPointsDataflowNode(con
 	RegisterInputConnection(&SteerStrength);
 	RegisterInputConnection(&SteerStrengthVariation);
 	RegisterInputConnection(&RandomSeed);
+	RegisterInputConnection(&LengthSampler);
 	RegisterInputConnection(&Length);
 	RegisterInputConnection(&LengthMaskAttribute);
 	RegisterInputConnection(&NumPoints);
@@ -51,7 +52,6 @@ void FGenerateCurvesFromPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Con
 	}
 
 	const int32 PointsPerCurve = FMath::Max(2, GetValue(Context, &NumPoints));
-	const float CurveLength = FMath::Max(0.f, GetValue(Context, &Length));
 	const FName NormalAttributeName(*GetValue(Context, &NormalAttribute));
 	const FName LengthMaskAttributeName(*GetValue(Context, &LengthMaskAttribute));
 
@@ -118,7 +118,6 @@ void FGenerateCurvesFromPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Con
 		{
 			LengthMask[Index] = AttrLengthMask[Index];
 		}
-		bNormalInitialized = true;
 	}
 
 	TArray<FVector3f> PointRestPositions;
@@ -128,7 +127,30 @@ void FGenerateCurvesFromPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Con
 	CurvePointOffsets.Reserve(NumInputPoints);
 	CurveSourceIndices.Reserve(NumInputPoints);
 
-	const float Step = CurveLength / static_cast<float>(PointsPerCurve - 1);
+	// Each strand's whole length, read per point from the sampler where one is connected and taken
+	// flat from the Length property where one is not. The sampler takes priority the way the normal
+	// sampler does, so a drawn field can say how long the hair is as well as which way it goes.
+	TArray<float> StepLengths;
+	if (IsConnected(&LengthSampler))
+	{
+		StepLengths.SetNumUninitialized(NumInputPoints);
+		GetValue(Context, &LengthSampler).Sample(BasePositions, StepLengths);
+	}
+	else
+	{
+		StepLengths.Init(GetValue(Context, &Length), NumInputPoints);
+	}
+
+	// Folded down to what one step covers, so the growth loop stays a single read per point.
+	// The mask applies to whichever supplied the length. A stroke sampler runs down to zero at the end
+	// of a stroke, which is the taper that was drawn, and returns zero outright where no curve reached
+	// at all; both collapse that strand onto its root the way a zero mask already does. Floor it with
+	// a Max sampler where the roots past the drawing should still grow something.
+	const float InverseNumSteps = 1.f / static_cast<float>(PointsPerCurve - 1);
+	for (int32 Index = 0; Index < NumInputPoints; ++Index)
+	{
+		StepLengths[Index] = FMath::Max(0.f, StepLengths[Index]) * LengthMask[Index] * InverseNumSteps;
+	}
 
 	// Leaning the root and turning along the strand both read the flow, and either is usable without the other:
 	// a bias with no steer sets the strands off along the flow and runs them straight from there.
@@ -213,7 +235,7 @@ void FGenerateCurvesFromPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Con
 
 		for (int32 Index = 0; Index < NumInputPoints; ++Index)
 		{
-			const float StepLength = LengthMask[Index] * Step;
+			const float StepLength = StepLengths[Index];
 
 			if (bSteer)
 			{
