@@ -87,6 +87,23 @@ void EngineFullCrashHandler(FGenericCrashContext& GenericContext)
 		GSavedCommandLine += Argument;
 	}
 	
+#if UE_GAME
+	// UAT stages the -cmdline arguments into every Mac app (MacPlatform.ShouldStageCommandLine) so the app starts with them when
+	// double-clicked. They go after the launch arguments: FParse::Value takes the first match, so a launch argument wins.
+	NSString* CommandLineFilePath = [[[NSBundle mainBundle] bundlePath] stringByAppendingPathComponent:@"Contents/UE/UECommandLine.txt"];
+	NSString* FileCommandLine = [NSString stringWithContentsOfFile:CommandLineFilePath encoding:NSUTF8StringEncoding error:nil];
+	if (FileCommandLine != nil)
+	{
+		FString FileArguments = FString(FileCommandLine).Replace(TEXT("\r"), TEXT(" ")).Replace(TEXT("\n"), TEXT(" ")).TrimStartAndEnd();
+		if (!FileArguments.IsEmpty())
+		{
+			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Appending the command line from %s: %s\n"), *FString(CommandLineFilePath), *FileArguments);
+			GSavedCommandLine += TEXT(" ");
+			GSavedCommandLine += FileArguments;
+		}
+	}
+#endif
+
 #if !UE_BUILD_SHIPPING
 	if (GSavedCommandLine.Contains(TEXT("metalshadervalidation")))
 	{
