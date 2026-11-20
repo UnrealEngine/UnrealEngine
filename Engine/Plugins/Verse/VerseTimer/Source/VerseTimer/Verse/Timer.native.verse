@@ -122,10 +122,10 @@ timer_interval_event<internal> := class<internal>(timer_event):
         Estimate:int = if (Step > 0) { Ceil[X] } else { Floor[X] }
 
         # Rounding can leave the estimate one off, so its neighbours are tried too, in the order of motion.
-        Due := for (J : array{Estimate - Step, Estimate, Estimate + Step}, F := Origin + J * Interval, F.IsFinite[], F >= Lower, F <= Upper):
+        Due := first (J : array{Estimate - Step, Estimate, Estimate + Step}, F := Origin + J * Interval, F.IsFinite[], F >= Lower, F <= Upper):
             F
-        # If the array is not empty, the first entry will be the next time that needs triggering that sits within the window
-        Due[0]
+        # The first match is the next time that needs triggering that sits within the window; fails if there is none
+        Due
 
 @experimental
 @available{MinUploadedAtFNVersion := 4300}

@@ -38,8 +38,8 @@ Concatenate<public>(Arrays:[][]t where t:type)<computes>:[]t=
 @doc("Makes an `array` by removing the element at the lowest index that equals `ElementToRemove` from `Input`.\n{
      }Fails if `Input` did not contain any instances of `ElementToRemove`.")
 (Input:[]t where t:subtype(comparable)).RemoveFirstElement<public>(ElementToRemove:t)<computes><decides>:[]t=
-    Indices := for(Index->Element:Input; Element=ElementToRemove) do Index
-    Input.RemoveElement[Indices[0]]
+    FirstIndex := first(Index->Element:Input; Element=ElementToRemove) do Index
+    Input.RemoveElement[FirstIndex]
 
 @doc("Makes an `array` by removing all elements that equal `ElementToRemove` from `Input`.")
 (Input:[]t where t:subtype(comparable)).RemoveAllElements<public>(ElementToRemove:t)<computes>:[]t=
@@ -55,8 +55,8 @@ Concatenate<public>(Arrays:[][]t where t:type)<computes>:[]t=
 @doc("Makes an `array` by replacing the element at the lowest index that equals `ElementToReplace` with `ElementToReplaceWith` in `Input`.\n{
      }Fails if `Input` did not contain any instances of `ElementToReplace`.")
 (Input:[]t where t:subtype(comparable)).ReplaceFirstElement<public>(ElementToReplace:t, ElementToReplaceWith:t)<computes><decides>:[]t=
-    Indices := for(Index->Element:Input; Element=ElementToReplace) do Index
-    Input.ReplaceElement[Indices[0], ElementToReplaceWith]
+    FirstIndex := first(Index->Element:Input; Element=ElementToReplace) do Index
+    Input.ReplaceElement[FirstIndex, ElementToReplaceWith]
 
 @doc("Makes an `array` by replacing all elements that equal `ElementToReplace` with `ElementToReplaceWith` in `Input`.")
 (Input:[]t where t:subtype(comparable)).ReplaceAllElements<public>(ElementToReplace:t, ElementToReplaceWith:t)<computes>:[]t=
@@ -108,8 +108,7 @@ Concatenate<public>(Arrays:[][]t where t:type)<computes>:[]t=
 @doc("Returns the first index whose element in `Input` equals `ElementToFind`.\n{
      }Fails if ElementToFind does not exist in the array.")
 (Input:[]t where t:subtype(comparable)).Find<public>(ElementToFind:t)<computes><decides>:int=
-    Results := for(Index->Element : Input; Element=ElementToFind) do Index
-    Results[0]
+    first(Index->Element : Input; Element=ElementToFind) { Index }
 
 @available{MinUploadedAtFNVersion := 4300}
 @doc("Returns the last element in `Input` if one exists.\n{
