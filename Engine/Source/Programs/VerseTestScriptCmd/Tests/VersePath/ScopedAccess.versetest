@@ -18,15 +18,17 @@ incremental_compilation
 }
 
 # A root module scoped to itself records its own path as its scope path.
+# The registry outlives each test and keeps the first access level recorded for a module, so this root module uses a
+# path that no other test registers.
 incremental_compilation
 {
-    vpackage(P0, /B, ?Scope:=InternalUser, ?RootModuleScopes:=("/B")):
+    vpackage(P0, /SelfScopedRoot, ?Scope:=InternalUser, ?RootModuleScopes:=("/SelfScopedRoot")):
         snippet:
             Helper<public>():int = 0
     build_packages{}
     expected_rebuild_set := array{ "P0" }
 
-    assert_access_specifier{"/B", scoped, array{ "/B" }}
+    assert_access_specifier{"/SelfScopedRoot", scoped, array{ "/SelfScopedRoot" }}
 }
 
 # A module scoped to its own child loops back to itself through the child's enclosing module.
