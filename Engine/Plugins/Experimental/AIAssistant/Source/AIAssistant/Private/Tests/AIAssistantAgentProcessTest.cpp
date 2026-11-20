@@ -103,6 +103,45 @@ void FAIAssistantAgentProcessTest::Define()
 			}
 		});
 
+		It(TEXT("Keeps the last standard error lines of an agent that exits"), [this]() -> void
+		{
+			// One line past the limit shows that the tail drops the oldest line, and that every
+			// line has arrived when ReadOutput returns the exit code.
+			const int32 NumLines = FStandardErrorTail::MaxLines + 1;
+			TValueOrError<TSharedRef<IAgentProcess>, FString> Launched = LaunchAgentProcess(
+				MakeShellAgentConfig(FString::Printf(
+#if PLATFORM_WINDOWS
+					TEXT("(for /L %%i in (1,1,%d) do @echo %s-%%i 1>&2) & exit 3"),
+#else
+					TEXT("i=1; while [ $i -le %d ]; do echo %s-$i 1>&2; i=$((i+1)); done; exit 3"),
+#endif
+					NumLines, *ErrorMarker)));
+			if (!TestTrue(TEXT("Started"), Launched.HasValue()))
+			{
+				return;
+			}
+
+			FString Output;
+			const TOptional<int32> ReturnCode = ReadUntilExit(*Launched.GetValue(), Output);
+			if (!TestTrue(TEXT("Exited"), ReturnCode.IsSet()))
+			{
+				return;
+			}
+			TestEqual(TEXT("ReturnCode"), ReturnCode.GetValue(), 3);
+			TArray<FString> Lines;
+			Launched.GetValue()->GetStandardErrorTail().ParseIntoArrayLines(Lines);
+			if (TestEqual(TEXT("NumLines"), Lines.Num(), FStandardErrorTail::MaxLines))
+			{
+				// cmd.exe echoes the space that precedes the redirection.
+				TestEqual(
+					TEXT("OldestLine"),
+					Lines[0].TrimEnd(), FString::Printf(TEXT("%s-2"), *ErrorMarker));
+				TestEqual(
+					TEXT("NewestLine"),
+					Lines.Last().TrimEnd(), FString::Printf(TEXT("%s-%d"), *ErrorMarker, NumLines));
+			}
+		});
+
 		It(TEXT("Ends an agent that is still running when closed"), [this]() -> void
 		{
 			// The agent waits for a line of input that never comes.
@@ -238,6 +277,25 @@ void FAIAssistantAgentProcessTest::Define()
 			}
 		});
 #endif
+	});
+
+	Describe(TEXT("FStandardErrorTail"), [this]() -> void
+	{
+		It(TEXT("Drops the oldest lines past the character limit and keeps the newest line"), [this]() -> void
+		{
+			FStandardErrorTail Tail;
+			const FString HalfLimit =
+				FString::ChrN(FStandardErrorTail::MaxCharacters / 2, TEXT('a'));
+			Tail.Add(TEXT("oldest"));
+			Tail.Add(HalfLimit);
+			Tail.Add(HalfLimit);
+			TestEqual(TEXT("LinesAtTheLimit"), Tail.ToString(), HalfLimit + TEXT("\n") + HalfLimit);
+
+			const FString OverLimit =
+				FString::ChrN(FStandardErrorTail::MaxCharacters + 1, TEXT('b'));
+			Tail.Add(OverLimit);
+			TestEqual(TEXT("NewestLineAlone"), Tail.ToString(), OverLimit);
+		});
 	});
 
 #if PLATFORM_WINDOWS

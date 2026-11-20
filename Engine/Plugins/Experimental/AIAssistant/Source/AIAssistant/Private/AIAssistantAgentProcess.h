@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Async/Mutex.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
@@ -12,6 +13,30 @@
 namespace UE::AIAssistant
 {
 	struct FAgentConfig;
+
+	// Keeps the last lines an agent wrote to its standard error. The assistant page shows those
+	// lines as the reason the agent ended. The process reader thread adds lines while the game
+	// thread reads them.
+	class FStandardErrorTail
+	{
+	public:
+		// Add a line and drop the oldest lines past MaxLines or MaxCharacters. The newest line stays
+		// whatever its length. FInteractiveProcess truncates a standard error line at 4 KiB.
+		void Add(const FString& Line);
+
+		// Return the kept lines, oldest first and joined by line feeds.
+		FString ToString() const;
+
+		static const int32 MaxLines;
+
+		// The limit counts the characters of the lines, without the line feeds that join them.
+		static const int32 MaxCharacters;
+
+	private:
+		mutable UE::FMutex Mutex;
+		TArray<FString> Lines;
+		int32 NumCharacters = 0;
+	};
 
 	// An agent process that speaks a protocol over its standard input and output. The caller
 	// handles protocol framing.
@@ -31,6 +56,11 @@ namespace UE::AIAssistant
 		// Deliver OutBytes before reporting the exit. Closure by the caller and unavailable exit
 		// codes use -1.
 		virtual TOptional<int32> ReadOutput(int32 MaxBytes, TArray<uint8>& OutBytes) = 0;
+
+		// Return the last lines the agent wrote to its standard error, within the limits of
+		// FStandardErrorTail, or an empty string when the agent wrote none. Every line has arrived
+		// once ReadOutput returns the exit code of an agent that ended on its own.
+		virtual FString GetStandardErrorTail() const = 0;
 
 		// End the agent and the descendants the platform can find. Safe to call more than once.
 		virtual void Close() = 0;
