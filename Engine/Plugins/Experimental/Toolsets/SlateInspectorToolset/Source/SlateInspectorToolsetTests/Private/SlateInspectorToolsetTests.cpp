@@ -490,6 +490,35 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 			});
 	}
 
+	TEST_METHOD(HitTestAndClick_TargetHiddenSinceLastPaintRefused)
+	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString Snapshot = SnapshotTestWindow();
+				const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
+				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
+
+				// No tick after the change: the hit-test grid is from the last paint and still holds the button.
+				TestPanel->GetTestButton()->SetVisibility(EVisibility::Hidden);
+
+				const FString HitTestResult = USlateInspectorToolset::HitTest(ButtonRef);
+				ASSERT_THAT(IsTrue(HitTestResult.Contains(TEXT("\"reached\":false"))));
+				ASSERT_THAT(IsTrue(HitTestResult.Contains(TEXT("Hidden"))));
+
+				const bool bClicked = USlateInspectorToolset::Click(ButtonRef);
+				ASSERT_THAT(IsTrue(!bClicked));
+				ASSERT_THAT(IsTrue(TestPanel->ButtonClickCount == 0));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::LastRefusal().Contains(TEXT("Hidden"))));
+			});
+	}
+
 	TEST_METHOD(LastRefusal_UnchangedByReadOnlyTools)
 	{
 		const FString Before = USlateInspectorToolset::LastRefusal();
