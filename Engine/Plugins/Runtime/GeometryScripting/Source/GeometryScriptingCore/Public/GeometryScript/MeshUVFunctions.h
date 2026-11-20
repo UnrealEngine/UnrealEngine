@@ -220,6 +220,10 @@ struct FGeometryScriptXAtlasOptions
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	int MaxIterations = 2;
+
+	/** If true, mirror any UV island whose winding is reversed, so all islands have the same handedness */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bFixWinding = false;
 };
 
 

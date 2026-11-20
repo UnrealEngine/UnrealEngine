@@ -1349,6 +1349,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::AutoGenerateXAtlasMeshUVs(
 		TArray<int32>     VertexRemapArray; // This maps the UV vertices to the original position vertices.  Note multiple UV vertices might share the same positional vertex (due to UV boundaries)
 		XAtlasWrapper::XAtlasChartOptions ChartOptions;
 		ChartOptions.MaxIterations = Options.MaxIterations;
+		ChartOptions.bFixWinding = Options.bFixWinding;
 		XAtlasWrapper::XAtlasPackOptions PackOptions;
 		bool bSuccess = XAtlasWrapper::ComputeUVs(IndexBuffer, VertexBuffer, ChartOptions, PackOptions,
 			UVVertexBuffer, UVIndexBuffer, VertexRemapArray);

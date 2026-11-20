@@ -50,6 +50,7 @@ public:
 
 	// XAtlas generation parameters
 	int32 XAtlasMaxIterations = 1;
+	bool bXAtlasFixWinding = false;
 
 	// PatchBuilder generation parameters
 	int32 InitialPatchCount = 100;
