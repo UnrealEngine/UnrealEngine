@@ -904,7 +904,8 @@ const reportsOutOfMemory = () => pageMeta('ue-crash-oom', '0') === '1';
 // address's query or a token in it is masked (as one text, so a key and its value on two lines are masked too); the dialog's details show the report as it leaves. A report sent without the
 // dialog (consent "always", an ensure) says bAllowToBeContacted false and carries no comment and no address
 const COMMENT_LIMIT = 4000;
-const CONTACT_SHAPE = /^(?=[^@]{1,64}@)[^\s@<>"()[\],;:\\.]+(?:\.[^\s@<>"()[\],;:\\.]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
+// (no control character in the address: the XML escape drops them, so the address sent would not be the one checked)
+const CONTACT_SHAPE = /^(?=[^@]{1,64}@)[^\s\u0000-\u001F\u007F-\u009F\uFFFE\uFFFF@<>"()[\],;:\\.]+(?:\.[^\s\u0000-\u001F\u007F-\u009F\uFFFE\uFFFF@<>"()[\],;:\\.]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
 // (at most COMMENT_LIMIT UTF-16 units, never cut between the two halves of a character)
 const clipComment = (t) => t.length <= COMMENT_LIMIT ? t : t.slice(0, COMMENT_LIMIT).replace(/[\uD800-\uDBFF]$/, '');
 function playerInput(comment, allowContact, address) {
