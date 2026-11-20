@@ -848,6 +848,32 @@ void FBlueprintReferencesSpec::Define()
 			TestTrue(TEXT("displayed name"), Entries.Num() >= 1 && Entries[0].PaletteName.ToString().Contains(TEXT("Print")));
 		});
 
+		It(TEXT("lists the nodes a query names first, then the names it starts"), [this]()
+		{
+			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefPaletteRank"));
+			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(Blueprint);
+			const TArray<FBlueprintNodeReferenceMatch> Matches = UBlueprintEditorLibrary::FindNodeReferences(Graph, TEXT("delay"));
+			auto Rank = [](const FBlueprintNodeReferenceMatch& Match)
+			{
+				const FString MenuName = Match.PaletteName.ToString().Replace(TEXT(" "), TEXT("")).ToLower();
+				return MenuName == TEXT("delay") ? 0 : MenuName.StartsWith(TEXT("delay")) ? 1 : 2;
+			};
+			const int32 DelayIndex = Matches.IndexOfByPredicate([](const FBlueprintNodeReferenceMatch& Match) { return Match.Reference == TEXT("KismetSystemLibrary.Delay"); });
+			if (TestTrue(TEXT("Delay is listed"), DelayIndex != INDEX_NONE))
+			{
+				TestEqual(TEXT("Delay is among the exact names"), Rank(Matches[DelayIndex]), 0);
+			}
+			for (int32 Index = 1; Index < Matches.Num(); ++Index)
+			{
+				TestTrue(FString::Printf(TEXT("'%s' does not follow the weaker match '%s'"), *Matches[Index].Reference, *Matches[Index - 1].Reference),
+					Rank(Matches[Index - 1]) <= Rank(Matches[Index]));
+			}
+
+			const TArray<FBlueprintNodeReferenceMatch> ByReference = UBlueprintEditorLibrary::FindNodeReferences(Graph, TEXT("KismetSystemLibrary.Delay"));
+			TestTrue(TEXT("a query that is a reference lists that reference first"),
+				ByReference.Num() > 0 && ByReference[0].Reference == TEXT("KismetSystemLibrary.Delay"));
+		});
+
 		It(TEXT("finds the references for exact palette text, with or without the category path"), [this]()
 		{
 			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefPaletteEntry"));

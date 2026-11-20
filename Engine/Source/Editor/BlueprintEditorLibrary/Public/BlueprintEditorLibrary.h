@@ -1041,7 +1041,8 @@ public:
 
 	/**
 	 * Palette text or a reference, matched without regard to case or spaces against the displayed menu names,
-	 * category paths and keywords. Every match is returned, with its text as the editor displays it.
+	 * category paths and keywords. Every match is returned, with its text as the editor displays it: those whose menu name or
+	 * reference is the query come first, then those whose menu name starts with it.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
 	static UE_API TArray<FBlueprintNodeReferenceMatch> FindNodeReferences(UEdGraph* Graph, const FString& Query);

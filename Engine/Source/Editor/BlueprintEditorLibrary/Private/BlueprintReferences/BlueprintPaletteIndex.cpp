@@ -842,16 +842,35 @@ namespace UE::BlueprintReferences
 	{
 		TArray<FBlueprintNodeReferenceMatch> MatchEntries(TConstArrayView<FPaletteEntry> Entries, const FString& Wanted)
 		{
+			// Palette order depends on which modules are loaded, so a node named exactly by the query could otherwise sort past a caller's cutoff.
 			TArray<FBlueprintNodeReferenceMatch> Matches;
+			TArray<FBlueprintNodeReferenceMatch> PrefixMatches;
+			TArray<FBlueprintNodeReferenceMatch> OtherMatches;
 			for (const FPaletteEntry& Entry : Entries)
 			{
 				// A query that is itself a reference matches by reference as well as by displayed text.
-				if (Entry.SearchText.Contains(Wanted, ESearchCase::CaseSensitive)
-					|| PaletteSearchKey(Entry.Reference).Contains(Wanted, ESearchCase::CaseSensitive))
+				const FString ReferenceKey = PaletteSearchKey(Entry.Reference);
+				if (!Entry.SearchText.Contains(Wanted, ESearchCase::CaseSensitive)
+					&& !ReferenceKey.Contains(Wanted, ESearchCase::CaseSensitive))
+				{
+					continue;
+				}
+				const FString MenuKey = PaletteSearchKey(Entry.MenuName.ToString());
+				if (MenuKey == Wanted || ReferenceKey == Wanted)
 				{
 					Matches.Add(ToMatch(Entry));
 				}
+				else if (MenuKey.StartsWith(Wanted, ESearchCase::CaseSensitive))
+				{
+					PrefixMatches.Add(ToMatch(Entry));
+				}
+				else
+				{
+					OtherMatches.Add(ToMatch(Entry));
+				}
 			}
+			Matches.Append(MoveTemp(PrefixMatches));
+			Matches.Append(MoveTemp(OtherMatches));
 			return Matches;
 		}
 	}
