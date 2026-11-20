@@ -14,6 +14,7 @@
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "Editor/EditorEngine.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "LooseFilesCookArtifactView.h"
@@ -218,12 +219,16 @@ void CookAsset(UObject* Object, const FString& ForPlatform, const FString& Desti
 	// for callers of this function, but an important optimization for the cook commandlet.
 	TUniquePtr<FAsyncIODelete> AsyncIODelete = MakeUnique<FAsyncIODelete>(); 
 
+	// The writer and the sandbox take the root directory of the cook output. The cooked files are still written to
+	// OutputName, which the save below passes as the package's filename.
+	const FString OutputRoot = FPaths::ConvertRelativePathToFull(FPaths::Combine(TempRoot, DestinationSubfolder));
+	const FString MetadataDirectory = FPaths::Combine(OutputRoot, TEXT("Metadata"));
 	TArray<TSharedRef<IPlugin> > PluginsToRemap; // none?
-	TUniquePtr<UE::Cook::FCookSandbox> SandboxFileObj = MakeUnique<UE::Cook::FCookSandbox>(OutputName, PluginsToRemap);
+	TUniquePtr<UE::Cook::FCookSandbox> SandboxFileObj = MakeUnique<UE::Cook::FCookSandbox>(OutputRoot, PluginsToRemap);
 	FLooseCookedPackageWriter* LooseWriter = new FLooseCookedPackageWriter(
-		OutputName, 
-		OutputName, 
-		TargetPlatform, 
+		OutputRoot,
+		MetadataDirectory,
+		TargetPlatform,
 		*AsyncIODelete, 
 		*SandboxFileObj,
 		MakeShared<FLooseFilesCookArtifactView>());
@@ -328,6 +333,43 @@ void CookAsset(UObject* Object, const FString& ForPlatform, const FString& Desti
 		Package->ClearPackageFlags(PKG_FilterEditorOnly);
 	}
 }
+
+static FAutoConsoleCommand CookAssetCommand(
+	TEXT("cook.cookasset"),
+	TEXT("Cook a single package with UCookFunctionLibrary::CookAsset, into Saved/Temp/<DestinationSubfolder>. ")
+	TEXT("Usage: cook.cookasset <PackageName> [Platform] [DestinationSubfolder]. Default Platform is the editor's running platform. Default DestinationSubfolder is \"CookAsset\"."),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+	{
+		if (Args.IsEmpty())
+		{
+			UE_LOGF(LogCook, Warning,
+				"Usage: cook.cookasset <PackageName> [Platform] [DestinationSubfolder]");
+			return;
+		}
+
+		FString Platform = Args.IsValidIndex(1) ? Args[1] : FString();
+		if (Platform.IsEmpty())
+		{
+			if (const ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform())
+			{
+				Platform = RunningPlatform->PlatformName();
+			}
+		}
+		const FString DestinationSubfolder = Args.IsValidIndex(2) ? Args[2] : FString(TEXT("CookAsset"));
+
+		UPackage* Package = LoadPackage(nullptr, *Args[0], LOAD_None);
+		if (!Package)
+		{
+			UE_LOGF(LogCook, Warning, "cook.cookasset: could not load package %ls.", *Args[0]);
+			return;
+		}
+
+		CookAsset(Package, Platform, DestinationSubfolder, FString());
+		// CookAsset reports failures with its own warnings.
+		UE_LOGF(LogCook, Display, "cook.cookasset: finished %ls for %ls; output is in %ls.", *Package->GetName(), *Platform,
+			*FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Temp"),
+				DestinationSubfolder)));
+	}));
 
 } // namespace UE::Cook::Internal
 

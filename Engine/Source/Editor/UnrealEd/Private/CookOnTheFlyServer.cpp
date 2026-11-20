@@ -10608,6 +10608,11 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 			bForceRecookCommandLineArgPresent = true;
 		}
 	}
+	ForceRecookChance = 0.f;
+	if (FParse::Value(CommandLine, TEXT("-cook.debug.forcerecookchance="), ForceRecookChance))
+	{
+		ForceRecookChance = FMath::Clamp(ForceRecookChance, 0.f, 1.f);
+	}
 
 	const bool bIncrementalOrLegacyIterative = !bForceRecook &&
 		(!bLegacyBuildDependencies || IsCookFlagSet(ECookInitializationFlags::LegacyIterative));

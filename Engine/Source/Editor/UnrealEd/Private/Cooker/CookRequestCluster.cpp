@@ -2183,6 +2183,16 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIncrementa
 			}
 		}
 
+		// Check ForceRecookChance only after all other checks; doing it earlier would allow multiple
+		// attempts and alter the probability of forcerecook, since this function can be reentered while
+		// waiting on transitive build dependencies.
+		if (Cluster.COTFS.ForceRecookChance > 0.f && FMath::FRand() < Cluster.COTFS.ForceRecookChance)
+		{
+			SetIncrementallyModified(PlatformIndex, PackagePlatformData, bPreviouslyCooked,
+				EIncrementallyModifiedReason::ForceRecook, SetModifiedArgs);
+			continue;
+		}
+
 		SetIncrementallyUnmodified(PlatformIndex, PackagePlatformData);
 	}
 

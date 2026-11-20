@@ -1550,6 +1550,11 @@ private:
 	TSet<FName> CookFilterIncludedAssetClasses;
 	/** Packages that were requested on commandline as -forcerecook */
 	TSet<FName> ForceRecookPackages;
+	/**
+	 * Test functionality from -cook.debug.forcerecookchance=<float>: the probability in [0,1] that an incremental cook
+	 * marks a package as incrementally modified even if it is unmodified.
+	 */
+	float ForceRecookChance = 0.f;
 
 	ELogVerbosity::Type CookerIdleWarningSeverity = ELogVerbosity::Warning;
 	ELogVerbosity::Type UnexpectedLoadWarningSeverity = ELogVerbosity::Warning;
