@@ -64,6 +64,7 @@
 #include "MetasoundFrontendDocumentBuilderRegistry.h"
 #include "MetasoundFrontendGraph.h"
 #include "MetasoundFrontendGraphBuilder.h"
+#include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundGenerator.h"
 #include "MetasoundOperatorBuilder.h"
 #include "MetasoundOperatorSettings.h"
@@ -226,12 +227,42 @@ TEST_CLASS_WITH_TAGS(MetaSoundCompositionMetaverseComplianceTests, "Audio.Metave
 		ASSERT_THAT(IsTrue(bRemoved));
 	}
 
+	// Stands in for Plugin2's recooked MetaSoundPatchB being loaded and registered on its own,
+	// independently of MetaSoundA. Builder edits to MetaSoundPatchB never reach the node class
+	// registry until it is re-registered, and FAutoUpdateRootGraph diffs against the registry,
+	// not against MetaSoundPatchB's live document.
+	//
+	// The wait is required: graph registration is published asynchronously, and a registry lookup
+	// only waits for pending registration when it misses. MetaSoundPatchB's class key does not
+	// change across these edits, so until the async task runs, a lookup hits the pre-edit entry
+	// and the composed node silently fails to update (UE-412988).
+	void ReregisterParentGraph()
+	{
+		using namespace Metasound::Frontend;
+
+		UMetaSoundPatch* ParentPatchTyped = Cast<UMetaSoundPatch>(ParentPatch.Get());
+		ASSERT_THAT(IsNotNull(ParentPatchTyped));
+
+		FMetaSoundAssetRegistrationOptions RegOptions;
+		RegOptions.bForceReregister = true;
+		ParentPatchTyped->UpdateAndRegisterForExecution(RegOptions);
+
+		INodeClassRegistry::GetChecked().WaitForAsyncGraphRegistration(ParentPatchTyped->GetGraphRegistryKey());
+	}
+
 	// The mechanism that makes the node representing MetaSoundPatchB inside MetaSoundA's graph
 	// look at MetaSoundPatchB again: FAutoUpdateRootGraph, triggered by re-registering MetaSoundA.
 	// Unlike the preset test's ResyncPresetFromParent() (an explicit, direct API call), this is
-	// what happens incidentally whenever MetaSoundA is played, re-saved, or reopened in the
-	// MetaSound editor -- it is not something a creator deliberately invokes, and it does not run
-	// in a cooked build at all.
+	// what happens incidentally whenever MetaSoundA is opened or edited in the MetaSound editor
+	// (FGraphBuilder::RegisterGraphWithFrontend forces re-registration). Playing an
+	// already-registered MetaSoundA does not trigger it: play-time registration does not force
+	// and early-outs. It does not run in a cooked build at all.
+	//
+	// bForceReregister is required because MetaSoundA is already registered from setup, and
+	// auto-update only runs on a forced or first registration. Dependencies are not re-registered
+	// here: propagating MetaSoundPatchB's edit is ReregisterParentGraph()'s job, and re-registering
+	// it again from this call would queue a new async registration and reopen the stale-read
+	// window that function waits out.
 	void ReregisterComposingGraph()
 	{
 		using namespace Metasound::Frontend;
@@ -240,6 +271,8 @@ TEST_CLASS_WITH_TAGS(MetaSoundCompositionMetaverseComplianceTests, "Audio.Metave
 		ASSERT_THAT(IsNotNull(ComposingPatchTyped));
 
 		FMetaSoundAssetRegistrationOptions RegOptions;
+		RegOptions.bForceReregister = true;
+		RegOptions.bRegisterDependencies = false;
 		ComposingPatchTyped->UpdateAndRegisterForExecution(RegOptions);
 	}
 
@@ -350,6 +383,7 @@ TEST_CLASS_WITH_TAGS(MetaSoundCompositionMetaverseComplianceTests, "Audio.Metave
 		using namespace MetaSoundCompositionMetaverseComplianceTestsPrivate;
 
 		AddInputToParent(InputAddedAfterComposed);
+		ReregisterParentGraph();
 		ReregisterComposingGraph();
 
 		ASSERT_THAT(IsTrue(ComposedNodeHasInput(InputAddedAfterComposed)));
@@ -372,6 +406,7 @@ TEST_CLASS_WITH_TAGS(MetaSoundCompositionMetaverseComplianceTests, "Audio.Metave
 		using namespace MetaSoundCompositionMetaverseComplianceTestsPrivate;
 
 		RemoveInputFromParent(InputPresentFromCreation);
+		ReregisterParentGraph();
 		ReregisterComposingGraph();
 
 		ASSERT_THAT(IsFalse(ComposedNodeHasInput(InputPresentFromCreation)));
@@ -409,6 +444,7 @@ TEST_CLASS_WITH_TAGS(MetaSoundCompositionMetaverseComplianceTests, "Audio.Metave
 		using namespace MetaSoundCompositionMetaverseComplianceTestsPrivate;
 
 		ChangeParentInputDefault(InputPresentFromCreation, 2.0f);
+		ReregisterParentGraph();
 		ReregisterComposingGraph();
 
 		const TOptional<float> Value = GetComposedNodeInputDefault(InputPresentFromCreation);
