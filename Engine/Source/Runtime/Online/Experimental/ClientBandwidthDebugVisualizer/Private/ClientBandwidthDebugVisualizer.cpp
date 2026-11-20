@@ -25,6 +25,18 @@ namespace CBDV
 		TEXT("If not -1, the client bandwidth debug display starts drawing at this vertical position instead of below the other debug categories."),
 		ECVF_Cheat);
 
+	static float GDebugDisplayScale = 1.0f;
+	static FAutoConsoleVariableRef CVarDebugDisplayScale(
+		TEXT("net.Debug.DisplayScale"),
+		GDebugDisplayScale,
+		TEXT("Multiplies the size of the client bandwidth debug display, including text, padding and the allocation chart. Raise it to make the display readable on small screens."),
+		ECVF_Cheat);
+
+	float GetDisplayScale()
+	{
+		return FMath::Max(GDebugDisplayScale, 0.1f);
+	}
+
 	// Command to Cycle Debug Categories
 	FAutoConsoleCommand FCycleDebugCategory(
 		TEXT("net.Debug.Cycle"),
@@ -543,7 +555,8 @@ void UClientBandwidthDebugVisualizer::DisplayDebugInformation(AHUD* HUD, UCanvas
 
 	if (DisplayInfo.IsDisplayOn(CBDV::GDebugCategoryName))
 	{
-		constexpr float TextPadding = 5.0f;
+		const float DisplayScale = CBDV::GetDisplayScale();
+		const float TextPadding = 5.0f * DisplayScale;
 		UFont* Font = GEngine->GetMediumFont();
 		float StartXPos = Canvas->DisplayDebugManager.GetXPos();
 		float BoxMaxX = StartXPos;
@@ -555,7 +568,8 @@ void UClientBandwidthDebugVisualizer::DisplayDebugInformation(AHUD* HUD, UCanvas
 
 		const float ScaleDenominator = (static_cast<float>(Canvas->SizeY) * Canvas->GetDPIScale());
 		const float MeasuredTextScale = (ScaleDenominator > 0.0f) ? static_cast<float>(Canvas->SizeX) / ScaleDenominator : 1.0f;
-		float SafeScaling = FMath::Max(MeasuredTextScale, 1.0f);
+		const float BaseScaling = FMath::Max(MeasuredTextScale, 1.0f) * DisplayScale;
+		float SafeScaling = BaseScaling;
 
 		//Top Padding
 		YPos += TextPadding;
@@ -584,11 +598,11 @@ void UClientBandwidthDebugVisualizer::DisplayDebugInformation(AHUD* HUD, UCanvas
 		for (UE::ClientBandwidthDebug::FDebugTextInformation& TextInfo : *DebugTextList)
 		{
 			float TextScaleToUse = (TextInfo.Scale != 0.0f) ? TextInfo.Scale : MeasuredTextScale;
-			SafeScaling = FMath::Max(TextScaleToUse, 1.0f);
+			SafeScaling = FMath::Max(TextScaleToUse, 1.0f) * DisplayScale;
 
 			if (TextInfo.bIsSubHeader)
 			{
-				YPos += YL;
+				YPos += YL * DisplayScale;
 			}
 
 			FCanvasTextItem TextItem(FVector2D(StartXPos + TextPadding, YPos), FText::FromString(TextInfo.Text), Font, TextInfo.TextColor);
@@ -608,7 +622,7 @@ void UClientBandwidthDebugVisualizer::DisplayDebugInformation(AHUD* HUD, UCanvas
 		if (AllocationSnapshot && AllocationSnapshot->IsValid())
 		{
 			const CBDV::AllocationChart::FStackedBarChart Chart = CBDV::AllocationChart::BuildAllocationChart(**AllocationSnapshot);
-			CBDV::AllocationChart::LayoutStackedBar(HUD, Font, FMath::Max(MeasuredTextScale, 1.0f), Chart, StartXPos, YPos, BoxMaxX, ChartTiles, TextToDraw);
+			CBDV::AllocationChart::LayoutStackedBar(HUD, Font, BaseScaling, Chart, StartXPos, YPos, BoxMaxX, ChartTiles, TextToDraw);
 		}
 
 		BoxMaxX += TextPadding;
