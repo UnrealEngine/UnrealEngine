@@ -38,7 +38,7 @@ public:
 
 	void Construct(const FArguments& InArgs);
 
-	/** The tab's state as text, for the CommonUI.Debug.TreeGraph.Dump console command. */
+	/** The tab's state as text, as formatted by CommonUITreeGraph::FormatGraphDump. No console command calls this yet. */
 	TArray<FString> GetDumpLines() const;
 
 private:

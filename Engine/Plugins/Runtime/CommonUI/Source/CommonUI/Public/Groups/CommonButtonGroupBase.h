@@ -50,7 +50,7 @@ public:
 
 	/** 
 	 * Selects the previous button in the group 
-	 * @param bAllowWrap Whether to wrap to the first button if the last one is currently selected
+	 * @param bAllowWrap Whether to wrap to the last button if the first one is currently selected
 	 * @param bAllowSound Whether the selected button should play its click sound
 	 */
 	UFUNCTION(BlueprintCallable, Category = BaseButtonGroup)
@@ -66,14 +66,14 @@ public:
 
 	/**
 	 * Get the index of the currently selected button, if any.
-	 * @param The index of the currently selected button in the group, or -1 if there is no selected button.
+	 * @return The index of the currently selected button in the group, or -1 if there is no selected button.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = BaseButtonGroup)
 	UE_API int32 GetSelectedButtonIndex() const;
 
 	/**
 	 * Get the index of the currently hovered button, if any.
-	 * @param The index of the currently hovered button in the group, or -1 if there is no hovered button.
+	 * @return The index of the currently hovered button in the group, or -1 if there is no hovered button.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = BaseButtonGroup)
 	UE_API int32 GetHoveredButtonIndex() const;

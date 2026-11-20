@@ -310,7 +310,7 @@ namespace CommonUITreeGraph
 	const FCommonUITreeSnapshot* PickSnapshot(TArrayView<const FCommonUITreeSnapshot> Snapshots, int32& ActivePlayer);
 
 	/**
-	 * The tool's state as text, for the console dump command and automated tests. Culture-invariant;
+	 * The tool's state as text, for SCommonUITreeGraphWindow::GetDumpLines and automated tests. Culture-invariant;
 	 * floats print with trailing zeros trimmed. Header lines first, then one line per node.
 	 */
 	TArray<FString> FormatGraphDump(const FCommonUITreeGraphDumpInput& Input);

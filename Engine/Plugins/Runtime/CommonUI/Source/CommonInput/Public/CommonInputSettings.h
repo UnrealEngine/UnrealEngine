@@ -29,7 +29,8 @@ class UCommonInputSettings : public UDeveloperSettings
 public:
 	UE_API UCommonInputSettings(const FObjectInitializer& Initializer);
 
-	// Called to load CommonUISetting data, if bAutoLoadData if set to false then game code must call LoadData().
+	// Called to load the CommonInputSettings data (input data class and action domain table).
+	// Called by UCommonInputSubsystem::Initialize; game code may call it earlier if the data is needed before that.
 	UE_API void LoadData();
 
 #if WITH_EDITOR

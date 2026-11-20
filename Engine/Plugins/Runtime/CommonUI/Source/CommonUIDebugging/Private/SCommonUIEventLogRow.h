@@ -24,8 +24,8 @@ namespace CommonUIEventLogRowHelper
 		case ECommonUIDebuggingEventType::InputMethodChanged:     return FLinearColor(0.90f, 0.55f, 0.15f);
 		case ECommonUIDebuggingEventType::DisplayedWidgetChanged: return FLinearColor(0.55f, 0.85f, 0.55f);
 		case ECommonUIDebuggingEventType::TransitioningChanged:   return FLinearColor(0.60f, 0.60f, 0.60f);
-			// The magenta the tree graph and the runtime overlay already use for focus, so focus reads as
-			// one color across all three tools.
+			// The magenta the tree graph uses for its focus ring, so focus reads as one color in both tools.
+			// The runtime overlay draws focus in cyan and orange; its magenta marks labels with no activation focus.
 		case ECommonUIDebuggingEventType::FocusRedirected:        return FLinearColor(1.00f, 0.37f, 0.85f);
 		default:                                                return FLinearColor(0.75f, 0.75f, 0.75f);
 		}

@@ -49,7 +49,7 @@ public:
 		/** The style used to draw the slider. */
 		SLATE_STYLE_ARGUMENT(FSliderStyle, Style)
 
-		/** The input mode while using the controller. */
+		/** The amount to adjust the value by when stepping with the controller or keyboard. */
 		SLATE_ATTRIBUTE(float, StepSize)
 
 		/** A value that drives where the slider handle appears. Value is normalized between 0 and 1. */
@@ -73,7 +73,7 @@ public:
 		/** Called when the value is changed by the slider. */
 		SLATE_EVENT(FOnFloatValueChanged, OnValueChanged)
 
-		/** Invoked when the mouse is pressed and a capture begins. */
+		/** Invoked when the value is changed by analog stick or navigation input. */
 		SLATE_EVENT(FOnFloatValueChanged, OnAnalogCapture)
 
 	SLATE_END_ARGS()
@@ -94,7 +94,7 @@ public:
 	UE_API void SetUsingGamepad(bool InUsingGamepad);
 
 private:
-	// Holds a delegate that is executed when the mouse is let up and a capture ends.
+	// Holds a delegate that is executed when the value is changed by analog stick or navigation input.
 	FOnFloatValueChanged OnAnalogCapture;
 
 	bool bIsUsingGamepad = false;

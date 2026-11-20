@@ -52,8 +52,9 @@ public:
 		SLATE_EVENT(FSimpleDelegate, OnReceivedFocus)
 		SLATE_EVENT(FSimpleDelegate, OnLostFocus)
 
-		/** Is interaction enabled? */
+		/** Is the button enabled? */
 		SLATE_ARGUMENT(bool, IsButtonEnabled)
+		/** Is interaction enabled? */
 		SLATE_ARGUMENT(bool, IsInteractionEnabled)
 		SLATE_END_ARGS()
 

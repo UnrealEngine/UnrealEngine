@@ -92,15 +92,24 @@ void FCommonVideoPlayerCustomization::CustomizeDetails(IDetailLayoutBuilder& Det
 		];
 }
 
+// The weak player can go stale while the details panel is still alive (e.g. the previewed widget is recreated on a Blueprint
+// recompile), so every handler and attribute getter below checks it before use.
+
 FReply FCommonVideoPlayerCustomization::HandlePlayClicked()
 {
-	if (VideoPlayer->IsPlaying() && VideoPlayer->GetPlaybackRate() > 0.f)
+	UCommonVideoPlayer* Player = VideoPlayer.Get();
+	if (!Player)
 	{
-		VideoPlayer->Pause();
+		return FReply::Handled();
+	}
+
+	if (Player->IsPlaying() && Player->GetPlaybackRate() > 0.f)
+	{
+		Player->Pause();
 	}
 	else
 	{
-		VideoPlayer->Play();
+		Player->Play();
 	}
 	
 	return FReply::Handled();
@@ -108,43 +117,64 @@ FReply FCommonVideoPlayerCustomization::HandlePlayClicked()
 
 FReply FCommonVideoPlayerCustomization::HandleGoToStartClicked()
 {
-	VideoPlayer->Seek(0.f);
+	if (UCommonVideoPlayer* Player = VideoPlayer.Get())
+	{
+		Player->Seek(0.f);
+	}
 	return FReply::Handled();
 }
 
 FReply FCommonVideoPlayerCustomization::HandleBackwardStep()
 {
-	VideoPlayer->Seek(VideoPlayer->GetPlaybackTime() - VideoPlayerPreviewStepSize);
+	if (UCommonVideoPlayer* Player = VideoPlayer.Get())
+	{
+		Player->Seek(Player->GetPlaybackTime() - VideoPlayerPreviewStepSize);
+	}
 	return FReply::Handled();
 }
 
 FReply FCommonVideoPlayerCustomization::HandleForwardStep()
 {
-	VideoPlayer->Seek(VideoPlayer->GetPlaybackTime() + VideoPlayerPreviewStepSize);
+	if (UCommonVideoPlayer* Player = VideoPlayer.Get())
+	{
+		Player->Seek(Player->GetPlaybackTime() + VideoPlayerPreviewStepSize);
+	}
 	return FReply::Handled();
 }
 
 FReply FCommonVideoPlayerCustomization::HandleGoToEndClicked()
 {
-	VideoPlayer->Seek(VideoPlayer->GetVideoDuration());
+	if (UCommonVideoPlayer* Player = VideoPlayer.Get())
+	{
+		Player->Seek(Player->GetVideoDuration());
+	}
 	return FReply::Handled();
 }
 
 FReply FCommonVideoPlayerCustomization::HandlePauseClicked()
 {
-	VideoPlayer->Pause();
+	if (UCommonVideoPlayer* Player = VideoPlayer.Get())
+	{
+		Player->Pause();
+	}
 	return FReply::Handled();
 }
 
 FReply FCommonVideoPlayerCustomization::HandleReverseClicked()
 {
-	if (VideoPlayer->IsPlaying() && VideoPlayer->GetPlaybackRate() < 0.f)
+	UCommonVideoPlayer* Player = VideoPlayer.Get();
+	if (!Player)
 	{
-		VideoPlayer->Pause();
+		return FReply::Handled();
+	}
+
+	if (Player->IsPlaying() && Player->GetPlaybackRate() < 0.f)
+	{
+		Player->Pause();
 	}
 	else
 	{
-		VideoPlayer->Reverse();
+		Player->Reverse();
 	}
 
 	return FReply::Handled();
@@ -152,33 +182,40 @@ FReply FCommonVideoPlayerCustomization::HandleReverseClicked()
 
 EPlaybackMode::Type FCommonVideoPlayerCustomization::GetPlaybackMode() const
 {
-	if (VideoPlayer->IsPlaying())
+	const UCommonVideoPlayer* Player = VideoPlayer.Get();
+	if (Player && Player->IsPlaying())
 	{
-		return VideoPlayer->GetPlaybackRate() > 0.f ? EPlaybackMode::PlayingForward : EPlaybackMode::PlayingReverse;
+		return Player->GetPlaybackRate() > 0.f ? EPlaybackMode::PlayingForward : EPlaybackMode::PlayingReverse;
 	}
 	return EPlaybackMode::Stopped;
 }
 
 TOptional<float> FCommonVideoPlayerCustomization::GetMaxPlaybackTimeValue() const
 {
-	return VideoPlayer->GetVideoDuration();
+	const UCommonVideoPlayer* Player = VideoPlayer.Get();
+	return Player ? TOptional<float>(Player->GetVideoDuration()) : TOptional<float>();
 }
 
 TOptional<float> FCommonVideoPlayerCustomization::GetPlaybackTimeValue() const
 {
-	return VideoPlayer->GetPlaybackTime();
+	const UCommonVideoPlayer* Player = VideoPlayer.Get();
+	return Player ? TOptional<float>(Player->GetPlaybackTime()) : TOptional<float>();
 }
 
 void FCommonVideoPlayerCustomization::HandlePlaybackTimeCommitted(float NewTime, ETextCommit::Type)
 {
-	VideoPlayer->Seek(NewTime);
-	VideoPlayer->Pause();
+	if (UCommonVideoPlayer* Player = VideoPlayer.Get())
+	{
+		Player->Seek(NewTime);
+		Player->Pause();
+	}
 	FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::Mouse);
 }
 
 FText FCommonVideoPlayerCustomization::GetMaxPlaybackTimeText() const
 {
-	return FText::FromString(FString::Printf(TEXT(" / %.1f"), VideoPlayer->GetVideoDuration()));
+	const UCommonVideoPlayer* Player = VideoPlayer.Get();
+	return Player ? FText::FromString(FString::Printf(TEXT(" / %.1f"), Player->GetVideoDuration())) : FText::GetEmpty();
 }
 
 TSharedRef<SWidget> FCommonVideoPlayerCustomization::HandleCreateMuteToggleWidget() const
@@ -197,11 +234,15 @@ TSharedRef<SWidget> FCommonVideoPlayerCustomization::HandleCreateMuteToggleWidge
 const FSlateBrush* FCommonVideoPlayerCustomization::GetMuteToggleIcon() const
 {
 	static const FVolumeControlStyle VolumeStyle = FAppStyle::GetWidgetStyle<FVolumeControlStyle>(TEXT("VolumeControl"));
-	return VideoPlayer->IsMuted() ? &VolumeStyle.MutedImage : &VolumeStyle.HighVolumeImage;
+	const UCommonVideoPlayer* Player = VideoPlayer.Get();
+	return (Player && Player->IsMuted()) ? &VolumeStyle.MutedImage : &VolumeStyle.HighVolumeImage;
 }
 
 FReply FCommonVideoPlayerCustomization::HandleToggleMuteClicked() const
 {
-	VideoPlayer->SetIsMuted(!VideoPlayer->IsMuted());
+	if (UCommonVideoPlayer* Player = VideoPlayer.Get())
+	{
+		Player->SetIsMuted(!Player->IsMuted());
+	}
 	return FReply::Handled();
 }

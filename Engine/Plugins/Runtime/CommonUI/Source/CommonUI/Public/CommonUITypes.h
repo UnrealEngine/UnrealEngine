@@ -62,7 +62,7 @@ public:
 	/** Returns true if the given key matches the primary key or any additional key */
 	UE_API bool IsKeyBound(const FKey& InKey) const;
 
-	/** Get the input type key bound to this input type, with a potential override */
+	/** Set the primary key bound to this input type */
 	void SetKey(FKey InKey)
 	{
 		Key = InKey;
@@ -147,7 +147,7 @@ protected:
 	TMap<FName, FCommonInputTypeInfo> GamepadInputOverrides;
 
 	/**
-	* Override the displayed brush for each input method
+	* Key to bind to for touch input
 	*/
 	UPROPERTY(EditAnywhere, Category = "CommonInput")
 	FCommonInputTypeInfo TouchInputTypeInfo;
@@ -214,9 +214,9 @@ struct TStructOpsTypeTraits<FCommonInputActionDataBase> : public TStructOpsTypeT
  * by CommonUI. IMC's can be specified per platform, so each platform may have different
  * Common Input Metadata
  * 
- * Note: We intentionally do not define any context-independant metadata. Even though some
- * metadata should be context-independant (Like NavBarPriority below). Locking it that info
- * to a seperate metadata type prevents any chance of future overriding. Instead, we prefer
+ * Note: We intentionally do not define any context-independent metadata. Even though some
+ * metadata should be context-independent (Like NavBarPriority below). Locking it that info
+ * to a separate metadata type prevents any chance of future overriding. Instead, we prefer
  * info for all metadata to be set across all instances.
  */
 UCLASS(MinimalAPI, Blueprintable, EditInlineNew, CollapseCategories)
@@ -270,7 +270,7 @@ public:
 	 * Accepts InputAction as an arg to allow for user to create one metadata with multiple
 	 * values per action, rather than having to create one metadata asset per unique value
 	 * 
-	 * @param InputAction the input action that may or may not be used to help determine correct metadata
+	 * @param InInputAction the input action that may or may not be used to help determine correct metadata
 	 */
 	virtual const UCommonInputMetadata* GetCommonInputMetadata(const UInputAction* InInputAction) const = 0;
 };

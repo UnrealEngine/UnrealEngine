@@ -16,7 +16,8 @@ class SSpacer;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnActiveIndexChangedDelegate, UWidget*, ActiveWidget, int32, ActiveIndex);
 
 /**
- * A widget switcher that activates / deactivates CommonActivatableWidgets, allowing for associated animations to trigger.
+ * A widget switcher that plays transition animations when switching between widgets.
+ * See UCommonActivatableWidgetSwitcher for a switcher that also activates / deactivates CommonActivatableWidgets.
  */
 UCLASS(MinimalAPI)
 class UCommonAnimatedSwitcher : public UWidgetSwitcher

@@ -71,7 +71,7 @@ public:
 	/** Delegate broadcast when a tab is being removed. Allows clean ups after destruction. */
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnTabButtonRemoval, FName, TabId, UCommonButtonBase*, TabButton);
 
-	/** Broadcasts when a new tab is created. */
+	/** Broadcasts when a tab is being removed. */
 	UPROPERTY(BlueprintAssignable, Category = TabList)
 	FOnTabButtonRemoval OnTabButtonRemoval;
 	
@@ -98,8 +98,9 @@ public:
 	UE_API UCommonAnimatedSwitcher* GetLinkedSwitcher() const;
 
 	/**
-	 * Registers and adds a new tab to the list that corresponds to a given widget instance. If not present in the linked switcher, it will be added.
-	 * @param TabID The name ID used to keep track of this tab. Attempts to register a tab under a duplicate ID will fail.
+	 * Registers and adds a new tab to the list that corresponds to a given widget instance.
+	 * Note: the content widget is not added to the linked switcher by this call (see RegisterTabContentWidget).
+	 * @param TabNameID The name ID used to keep track of this tab. Attempts to register a tab under a duplicate ID will fail.
 	 * @param ButtonWidgetType The widget type to create for this tab
 	 * @param ContentWidget The widget to associate with the registered tab
 	 * @param TabIndex Determines where in the tab list to insert the new tab (-1 means tab will be added to end of the list)

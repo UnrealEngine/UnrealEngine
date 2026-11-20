@@ -64,7 +64,7 @@ protected:
 
 private:
 
-	// Timer handle for timer-based ticking based on InterpolationUpdateInterval.
+	// Timer handle for timer-based ticking based on the refresh delay passed to SetDateTimeValue.
 	FTimerHandle TimerTickHandle;
 	float LastTimerTickTime;
 

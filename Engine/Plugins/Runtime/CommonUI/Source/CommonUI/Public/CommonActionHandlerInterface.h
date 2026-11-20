@@ -141,7 +141,8 @@ public:
 	
 	/** 
 	 *	This will trigger the first input action based on input action data and the hold action flag
-	 *  @param Key the key to use for triggering the first matching input action
+	 *  @param ControllerId the controller that triggered the input
+	 *  @param InInputActionData the input action data to use for triggering the first matching input action
 	 *  @param bHoldAction if true, we're looking for a hold action specifically.
 	 */
 	virtual void TriggerFirstMatchingInputAction(int32 ControllerId, const FCommonInputActionDataBase& InInputActionData, bool bHoldAction) = 0;

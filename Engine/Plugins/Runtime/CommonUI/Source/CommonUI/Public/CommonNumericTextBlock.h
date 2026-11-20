@@ -99,7 +99,7 @@ public:
 	 * TargetValue					The value to be interpolated to.
 	 * MaximumInterpolationDuration	The duration, in seconds, for the interpolation to take, at most. Must be greater than 0.
 	 * MinimumChangeRate			The minimum change in numeric value per second. Must be greater than or equal to 0.
-	 * OutroDuration				The time offset, in seconds, *before* the end of the InterpolationDuration elapses, at which to trigger an outro event. Must be less than or equal to MaximumInterpolationDuration
+	 * OutroOffset					The time offset, in seconds, *before* the end of the interpolation elapses, at which to trigger an outro event. Must be less than or equal to MaximumInterpolationDuration
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Numeric Interpolation")
 	UE_API void InterpolateToValue(const float TargetValue, float MaximumInterpolationDuration = 3.0f, float MinimumChangeRate = 1.0f, float OutroOffset = 0.0f);

@@ -154,8 +154,8 @@ bool FCommonUIEventLogger::TryGetEventBySeq(int64 Seq, FCommonUIEvent& OutEvent)
 		return false;
 	}
 
-	// The bisection lands on the first event at or past Seq, which is only the one asked for when the
-	// sequence number was actually logged rather than dropped by a capture filter.
+	// The bisection lands on the first event at or past Seq, which is only the one asked for while that
+	// event is still retained: once evicted from the ring buffer, it lands on the oldest retained event instead.
 	const FCommonUIEvent& Candidate = Buffer[Index];
 	if (Candidate.Seq != Seq)
 	{

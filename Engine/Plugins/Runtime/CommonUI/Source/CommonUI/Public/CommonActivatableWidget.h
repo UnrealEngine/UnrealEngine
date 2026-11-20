@@ -200,7 +200,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category = Back)
 	bool bIsBackHandler = false;
 
-	/** True to receive "Back" actions automatically. Custom back handler behavior can be provided, default is to deactivate. */
+	/** True to display the default "Back" action in the action bar. Only used if bIsBackHandler is true. */
 	UPROPERTY(EditAnywhere, Category = Back)
 	bool bIsBackActionDisplayedInActionBar = false;
 
@@ -261,7 +261,7 @@ protected:
 	TSoftObjectPtr<UCommonInputActionDomain> ActionDomainOverride;
 
 private:
-	/** See BindVisibilityToMultipleActivations */
+	/** See BindVisibilityToActivation */
 	UE_API void HandleVisibilityBoundWidgetActivations();
 
 	/** Fires when the widget is activated. */

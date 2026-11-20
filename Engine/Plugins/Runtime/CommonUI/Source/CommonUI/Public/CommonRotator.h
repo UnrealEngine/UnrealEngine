@@ -43,11 +43,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Behavior")
 	UE_API void PopulateTextLabels(TArray<FText> Labels);
 
-	/** Gets the current text value of the slider. */
+	/** Gets the currently displayed text of the rotator. */
 	UFUNCTION(BlueprintCallable, Category = "Behavior")
 	UE_API FText GetSelectedText() const;
 
-	/** Sets the current value of the slider. */
+	/** Sets the selected index of the rotator. Out of bounds indices are ignored. */
 	UFUNCTION(BlueprintCallable, Category = "Behavior")
 	UE_API virtual void SetSelectedItem(int32 InValue);
 

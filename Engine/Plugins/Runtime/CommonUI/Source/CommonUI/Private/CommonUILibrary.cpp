@@ -52,6 +52,12 @@ bool UCommonUILibrary::RefreshFocusIfLeafmostDescendant(UWidget* ContextWidget)
 
 UWidget* UCommonUILibrary::FindParentWidgetOfType(UWidget* StartingWidget, TSubclassOf<UWidget> Type)
 {
+	// IsA() requires a non-null class; Type may be left unset from Blueprint
+	if (!Type)
+	{
+		return nullptr;
+	}
+
 	while ( StartingWidget )
 	{
 		UWidget* LocalRoot = StartingWidget;

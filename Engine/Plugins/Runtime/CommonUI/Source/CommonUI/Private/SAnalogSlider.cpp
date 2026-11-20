@@ -84,9 +84,12 @@ FReply SAnalogSlider::OnAnalogValueChanged(const FGeometry& MyGeometry, const FA
 			if (TimeSinceLastStep > RepeatTime)
 			{
 				int32 StepMultiplier = 1;
-				if (RepeatTime < FApp::GetDeltaTime())
+				// RepeatTime is zero when StepSize is zero, and can also round to zero in the Lerp above for a tiny positive StepSize:
+				// fall back to FastestStepTime (its lower bound) in that case, then guard the division and clamp before the int conversion.
+				const float SafeRepeatTime = RepeatTime > 0.0f ? RepeatTime : FastestStepTime;
+				if (SafeRepeatTime > 0.0f && SafeRepeatTime < FApp::GetDeltaTime())
 				{
-					StepMultiplier = FMath::Max(1, (int32)(FApp::GetDeltaTime() / RepeatTime));
+					StepMultiplier = FMath::Max(1, (int32)FMath::Min(FApp::GetDeltaTime() / SafeRepeatTime, (double)MAX_int32));
 				}
 
 				if (Orientation == EOrientation::Orient_Horizontal && KeyPressed == EKeys::Gamepad_LeftX)

@@ -24,7 +24,7 @@ class UAnalogSlider : public USlider
 	GENERATED_UCLASS_BODY()
 
 public:
-	/** Called when the value is changed by slider or typing. */
+	/** Called when the value is changed by analog input (gamepad thumbstick or navigation). */
 	UPROPERTY(BlueprintAssignable, Category = "Widget Event")
 	FOnFloatValueChangedEvent OnAnalogCapture;
 

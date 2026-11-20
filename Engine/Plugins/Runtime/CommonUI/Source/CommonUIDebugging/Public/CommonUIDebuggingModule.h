@@ -35,7 +35,7 @@ private:
 	void HandleOpenTreeGraphCommand();
 	void HandleCloseTreeGraphCommand();
 
-	/** The window inside the tree graph tab while it is open; the dump command reads through it. */
+	/** The window inside the tree graph tab while it is open. Nothing reads it yet; there is no dump console command. */
 	TWeakPtr<SCommonUITreeGraphWindow> TreeGraphWindow;
 
 	FAutoConsoleCommand OpenTreeGraphCommand;

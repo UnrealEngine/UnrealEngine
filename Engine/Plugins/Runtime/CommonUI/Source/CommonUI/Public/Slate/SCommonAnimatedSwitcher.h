@@ -135,7 +135,10 @@ private:
 	/** Anim sequence for the transition; plays twice per transition */
 	FCurveSequence TransitionSequence;
 
-	/** The pending active widget, set when the initial transition out completes. If set to a null value then we don't have any pending widget */
+	/**
+	 * The pending active widget, set when a transition starts and cleared once the transition out completes and it becomes active.
+	 * If set to a null value then we don't have any pending widget.
+	 */
 	TWeakPtr<SWidget> PendingActiveWidget;
 
 	/** Tracks the index of PendingActiveWidget, if there is one. */
