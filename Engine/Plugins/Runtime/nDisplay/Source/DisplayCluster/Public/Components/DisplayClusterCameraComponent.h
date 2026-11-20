@@ -242,6 +242,9 @@ public:
 	/** Returns the camera component from the 'ExternalCameraActor' parameter. */
 	virtual UCameraComponent* GetExternalCineCameraActorComponent() const;
 
+	/** Returns true if this ViewPoint takes its settings from a camera: the ICVFX camera, an external cine camera or the active engine camera. */
+	bool IsTargetCameraBeingUsed() const;
+
 protected:
 	/** Returns true if active engine camera is used. */
 	virtual bool IsActiveEngineCameraBeingUsed() const;
