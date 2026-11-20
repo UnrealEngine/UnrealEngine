@@ -50,6 +50,11 @@ public:
 		return StateCache.TryConsumeAuthoritativeState(Replicated, ServerFrame, Location, Rotation, Scale, LinearVelocity, AngularVelocity, bSleeping, Channel);
 	}
 
+	virtual void ConsumeReplicatedDependentChange(UObject* Replicated, int32 ServerFrame) override
+	{
+		StateCache.ConsumeAuthoritativeDependentChange(Replicated, ServerFrame);
+	}
+
 	virtual uint32 TrackPredictedState(UObject* Replicated, EPredictedAccess Access) override
 	{
 		if (!StateCache.TrackPredictedState(Replicated, Access))

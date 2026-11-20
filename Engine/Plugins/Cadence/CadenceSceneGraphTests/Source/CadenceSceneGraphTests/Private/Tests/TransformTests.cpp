@@ -8,6 +8,7 @@
 #include "Cadence/CadenceSubsystem.h"
 #include "CadenceTestWorlds.h"
 #include "Components/AudioComponent.h"
+#include "Containers/Set.h"
 #include "Entity.h"
 #include "EntityMassHelper.h"
 #include "EntityTestUtils.h"
@@ -17,6 +18,7 @@
 #include "Engine/World.h"
 #include "ExecutionEngine.h"
 #include "ExecutionManager.h"
+#include "GameFramework/WorldSettings.h"
 #include "HAL/IConsoleManager.h"
 #include "IVersePredictsModule.h"
 #include "Mass/EntityView.h"
@@ -32,6 +34,7 @@
 #include "Misc/Optional.h"
 #include "Net/Core/PropertyConditions/PropertyConditions.h"
 #include "Net/ReplicatedMovementHandler.h"
+#include "Origin.h"
 #include "ReplicationEntityComponent.h"
 #include "SimulationEntity.h"
 #include "SoundComponent.h"
@@ -39,6 +42,7 @@
 #include "Tests/EnsureScope.h"
 #include "Tests/NetTestHelpers.h"
 #include "TransformEntityComponent.h"
+#include "UObject/ObjectKey.h"
 #include "Utils/ContentScopeRepository.h"
 #include "VerseEvent.h"
 #include "VerseExecution.h"
@@ -139,6 +143,17 @@ public:
 		Fixture.CVars.SetInt(TEXT("Verse.Predicts.Enabled"), 1);
 		Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.TransformRead"), 0);
 		Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.TransformWrite"), 0);
+		// The replays here read a transform under the origin its frame followed: the switch is set, whatever the environment holds.
+		Fixture.CVars.SetInt(TEXT("cadence.StateCache.RestoreDependentTransforms"), 1);
+		const IConsoleVariable* RestoreDependentsCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("cadence.StateCache.RestoreDependentTransforms"));
+		if (!TestNotNull(TEXT("cadence.StateCache.RestoreDependentTransforms exists"), RestoreDependentsCVar))
+		{
+			return false;
+		}
+		if (!TestTrue(TEXT("cadence.StateCache.RestoreDependentTransforms reads 1"), RestoreDependentsCVar->GetInt() == 1))
+		{
+			return false;
+		}
 		/** The replays here reach half a second behind the newest landing on top of the client's lead: deeper than the default depth. */
 		Fixture.CVars.SetString(TEXT("cadence.History.MaxResimDepthTime"), TEXT("1.5"));
 		Fixture.LagFrames = LagFrames;
@@ -1322,6 +1337,10 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 	verse::entity* ClientIdentityOrigin = nullptr;
 	// The scale write target, which the handler grows each run, for the spec that judges its growth.
 	verse::entity* ServerScaleWrite = nullptr;
+	// The origin a switch test moves the origin read target to, created by the test:
+	// far along X from anything the tests move, so a local read in the space of the wrong origin lands far from where the target was.
+	verse::entity* ServerOtherOrigin = nullptr;
+	verse::transform_component* ClientOtherOrigin = nullptr;
 
 	// The client transform components of the same entities, the origin write target among them.
 	verse::transform_component* ClientRead = nullptr;
@@ -1345,6 +1364,15 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 	static constexpr double ObservationSeconds = 1.5;
 	// The landed history a read spec's correction reaches behind the target's newest landed state.
 	static constexpr double HistorySeconds = 0.5;
+	static constexpr double OtherOriginX = 5000.0;
+	// Where an origin the client must not get stands along X, four times the default net cull distance.
+	static constexpr double OriginOutOfRangeX = 60000.0;
+	// The depth the late corrections reach once what a target follows changed, so several of them rewind behind the change.
+	static constexpr double OriginChangeCorrectionSecondsBack = 1.0;
+	// How far the server jumps an origin ahead of a switch away from it, and how long before the switch:
+	// the client's forward run reads the frames in between before the jump reaches it.
+	static constexpr double OriginJumpX = 300.0;
+	static constexpr double OriginJumpSecondsBeforeSwitch = 0.4;
 	// Seconds between two moves of a stepping server mover:
 	// it lands once per step, and its slots in between hold no server state.
 	static constexpr double MoverStepSeconds = 0.2;
@@ -1378,6 +1406,8 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 	};
 	FServerMover Mover;
 	double NextCorrectionSeconds = 0.0;
+	// While set, the depth the late corrections rewind to, instead of the one the mover's lead gives.
+	TOptional<double> CorrectionSecondsBackOverride;
 
 	// A client copy the spec moves after every observed tick by the client clock: local code outside the replay.
 	// A fall is the copy found below where it was last placed, which only a replay could have done.
@@ -1421,6 +1451,16 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 	bool bPreviousRunResimulating = false;
 	// The misprediction timeout's corrections reported for that component while a spec listens for them.
 	int32 AddedTransformTimeoutCorrections = 0;
+
+	// What the client's read target composed over at the start of the replayed runs a test observes,
+	// in place of the origin proxy replication left: the proxies of the replay's own,
+	// how many of them sat inside the target's entity, the runs that did not find the replicated proxy in place,
+	// and the resimulations those runs opened.
+	TSet<FObjectKey> ResimulatedOriginProxies;
+	int32 ResimulatedOriginProxiesInTargetEntity = 0;
+	int32 ReplayedRunsWithoutReplicatedProxy = 0;
+	int32 ObservedResimulations = 0;
+	uint64 LastObservedReplayedFrame = 0;
 
 	// One resimulation as the client probe saw it for a target: the X of its first and last replayed accesses,
 	// the X of the last forward access before it, how many runs it replayed and the seconds they covered.
@@ -1488,11 +1528,19 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		ClientIdentityOrigin = nullptr;
 		ServerScaleWrite = nullptr;
 		ClientScaleWrite = nullptr;
+		ServerOtherOrigin = nullptr;
+		ClientOtherOrigin = nullptr;
+		CorrectionSecondsBackOverride.Reset();
 		OneShotHeadCorrectionCm = 0.0;
 		WriteTargetScaleErr = 0.0;
 		AddedTransformRewinds.Reset();
 		bPreviousRunResimulating = false;
 		AddedTransformTimeoutCorrections = 0;
+		ResimulatedOriginProxies.Reset();
+		ResimulatedOriginProxiesInTargetEntity = 0;
+		ReplayedRunsWithoutReplicatedProxy = 0;
+		ObservedResimulations = 0;
+		LastObservedReplayedFrame = 0;
 		Mover = FServerMover();
 		LocalMover = FLocalMover();
 		LastLeadSeconds.Reset();
@@ -1726,6 +1774,10 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		{
 			ClientScaleWrite = ClientTransformOf(ServerScaleWrite);
 		}
+		if (ClientOtherOrigin == nullptr)
+		{
+			ClientOtherOrigin = ClientTransformOf(ServerOtherOrigin);
+		}
 	}
 
 	// The origin read target is handed to the handler from here on, on the server and on the client alike.
@@ -1898,7 +1950,7 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 					SecondsBack = LastLeadSeconds.GetValue() + HistorySeconds;
 				}
 			}
-			CorrectPredictedVarsSecondsBehindHead(ClientProbe, SecondsBack);
+			CorrectPredictedVarsSecondsBehindHead(ClientProbe, CorrectionSecondsBackOverride.Get(SecondsBack));
 			NextCorrectionSeconds += CorrectionEverySeconds;
 		}
 	}
@@ -1976,10 +2028,9 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		return Seconds;
 	}
 
-	// How far the client's head runs ahead of the newest server state landed for Target,
-	// in seconds: the time the client predicts ahead of the server so its inputs reach it in time.
+	// The newest client frame a server state landed in for Target.
 	// Unset while nothing landed.
-	TOptional<double> LeadSecondsOf(const verse::transform_component* Target) const
+	TOptional<uint64> NewestLandedFrameOf(const verse::transform_component* Target) const
 	{
 		UWorld* ClientWorld = Fixture.ClientContext.World;
 		const UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(ClientWorld);
@@ -1989,10 +2040,24 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 			FCadenceAuthoritativeSlot Slot;
 			if (StateCache->ReadAuthoritativeSlot(Target, Frame, Slot) && Slot.bSummaryAuthoritative)
 			{
-				return SecondsBetweenFrames(*StateCache, ClientWorld, Frame, Head);
+				return Frame;
 			}
 		}
-		return TOptional<double>();
+		return TOptional<uint64>();
+	}
+
+	// How far the client's head runs ahead of the newest server state landed for Target,
+	// in seconds: the time the client predicts ahead of the server so its inputs reach it in time.
+	// Unset while nothing landed.
+	TOptional<double> LeadSecondsOf(const verse::transform_component* Target) const
+	{
+		const TOptional<uint64> Landed = NewestLandedFrameOf(Target);
+		if (!Landed.IsSet())
+		{
+			return TOptional<double>();
+		}
+		UWorld* ClientWorld = Fixture.ClientContext.World;
+		return SecondsBetweenFrames(*UCadenceStateCacheSubsystem::GetActiveFor(ClientWorld), ClientWorld, Landed.GetValue(), UCadenceSubsystem::GetCadenceFrameNumber(ClientWorld));
 	}
 
 	// Dips in the client's replayed reads of Target from access index From on, a pass being consecutive replayed reads:
@@ -2161,6 +2226,348 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		TestTrue(FString::Printf(TEXT("the deepest replay reads the %.2f s of landed history the correction reached behind the newest landing, within %.2f s; got %.3f s with the head leading by %.3f s\n%s"), HistorySeconds, ToleranceSeconds, DeepestSeconds, LastLeadSeconds.Get(0.0), *ClientProbe->Dump()),
 			FMath::Abs(DeepestSeconds - HistorySeconds) <= ToleranceSeconds);
 		TestEqual(FString::Printf(TEXT("every replay that starts below the head climbs back to it through the landed frames: %d ended more than %.0f units away; %s\n%s"), NotBackAtHead, Tolerance, *Summary, *ClientProbe->Dump()), NotBackAtHead, 0);
+	}
+
+	// A replicated sibling of the targets at (OtherOriginX, Y, 0), for a test to switch a target's origin to.
+	// Y is where the origin the target follows today stands, so the switch keeps the local Y the probe finds the target by.
+	// False, the error added, when the client did not get it in time.
+	bool CreateOtherOrigin(double Y)
+	{
+		{
+			UE::Cadence::Tests::FScopedGWorld ServerGWorld(Fixture.ServerContext.World);
+			ServerOtherOrigin = CreateTarget(ServerProbeEntity, Y);
+		}
+		if (!TestNotNull(TEXT("the other origin entity"), ServerOtherOrigin))
+		{
+			return false;
+		}
+		ServerOtherOrigin->GetComponentByType<verse::transform_component>()->SetLocalFTransform(FTransform(FVector(OtherOriginX, Y, 0.0)));
+		const bool bReplicated = ObserveUntilWithin([this]()
+		{
+			FindClientObjects();
+			return ClientOtherOrigin != nullptr;
+		}, MaxSetupSeconds);
+		return TestTrue(FString::Printf(TEXT("the client got the other origin within %.0f s"), MaxSetupSeconds), bReplicated);
+	}
+
+	// What a test hands a target as its origin: the entity itself, which replicates through an entity_origin_proxy,
+	// or an entity_origin object, the form projects uploaded before 4400 still give, which is its own origin proxy.
+	enum class EOriginGivenAs : uint8
+	{
+		Entity,
+		EntityOriginObject
+	};
+
+	// The server gives ServerTarget the origin ServerOriginEntity as GivenAs, keeping the target's global.
+	void GiveOriginOnServer(verse::entity* ServerTarget, verse::entity* ServerOriginEntity, EOriginGivenAs GivenAs)
+	{
+		CallOn(Fixture.ServerContext.World, [this, ServerTarget, ServerOriginEntity, GivenAs]()
+		{
+			const TNonNullPtr<verse::entity> Target(ServerTarget);
+			const TNonNullPtr<verse::entity> Origin(ServerOriginEntity);
+			if (GivenAs == EOriginGivenAs::EntityOriginObject)
+			{
+				ServerProbe->SetOriginObject(verse::FExecutionContext::GetActiveContext(), Target, Origin);
+			}
+			else
+			{
+				ServerProbe->SetOriginEntity(verse::FExecutionContext::GetActiveContext(), Target, Origin);
+			}
+		});
+	}
+
+	// Whether the client's target follows ClientOriginEntity through what GivenAs replicates as:
+	// the entity_origin object itself, or the proxy of an entity.
+	bool FollowsOnClient(const verse::transform_component* ClientTarget, const verse::entity* ClientOriginEntity, EOriginGivenAs GivenAs) const
+	{
+		const bool bThroughObject = Cast<verse::entity_origin>(UE::FTransformResimulationUtils::GetOriginProxy(*ClientTarget)) != nullptr;
+		return verse::transform_component::GetOriginParentEntity(ClientTarget->GetEntity()) == ClientOriginEntity && bThroughObject == (GivenAs == EOriginGivenAs::EntityOriginObject);
+	}
+
+	// The server gives the read target an origin it keeps past the cull distance, and moves that origin:
+	// the origin proxy reaches the client with no entity, and the target reads the fallback transform the server publishes with it.
+	// The read is let through, and the client is left with the read tracked and a ring filled behind it.
+	// OutServerFarOrigin is that origin, OutReplicatedProxy the proxy replication left on the client's target.
+	// False, the error added, when the client did not get there in time.
+	bool GiveReadTargetAnOriginOutOfRange(verse::entity*& OutServerFarOrigin, const UObject*& OutReplicatedProxy)
+	{
+		using namespace UE::CadenceSceneGraphTests::PredictedTransformTargets;
+		Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 0);
+		OutServerFarOrigin = nullptr;
+		OutReplicatedProxy = nullptr;
+		{
+			UE::Cadence::Tests::FScopedGWorld ServerGWorld(Fixture.ServerContext.World);
+			// Whole before it joins the scene, so its replication starts with the transform in place and filters it by where it stands:
+			// an entity given its transform after its replication component stays relevant everywhere.
+			verse::entity* Built = FEntityAutomationAccess::ConstructEntity<verse::entity>(ServerProbeEntity);
+			verse::transform_component* BuiltTransform = Built != nullptr ? Built->CreateComponentNative<verse::transform_component>() : nullptr;
+			if (BuiltTransform != nullptr)
+			{
+				Built->GetOrCreateComponentByType<verse::replication_component>();
+				if (FEntityAutomationAccess::AddEntity(ServerProbeEntity, Built))
+				{
+					BuiltTransform->SetLocalFTransform(FTransform(FVector(OriginOutOfRangeX, 0.0, 0.0)));
+					OutServerFarOrigin = Built;
+				}
+			}
+		}
+		if (!TestNotNull(TEXT("the origin past the cull distance"), OutServerFarOrigin))
+		{
+			return false;
+		}
+		// The local is set again after the origin is given.
+		// It is at the Y the probe finds the target by, and as far back along X as the origin stands forward.
+		GiveOriginOnServer(ServerRead, OutServerFarOrigin, EOriginGivenAs::Entity);
+		ServerRead->GetComponentByType<verse::transform_component>()->SetLocalFTransform(FTransform(FVector(-OriginOutOfRangeX, ReadY, 0.0)));
+		const auto ProxyWithoutEntity = [this]() -> const UObject*
+		{
+			const verse::origin_proxy* Proxy = Cast<verse::origin_proxy>(UE::FTransformResimulationUtils::GetOriginProxy(*ClientRead));
+			return (Proxy != nullptr && Proxy->GetEntity() == nullptr) ? Proxy : nullptr;
+		};
+		verse::entity* ServerFarOrigin = OutServerFarOrigin;
+		const bool bProxyLanded = TickUntilWithin([this, &ProxyWithoutEntity, ServerFarOrigin]()
+		{
+			return ProxyWithoutEntity() != nullptr && !Fixture.TestWorld->DoesReplicatedObjectExistOnClient(ServerFarOrigin, Fixture.ClientId);
+		}, MaxSetupSeconds);
+		if (!TestTrue(FString::Printf(TEXT("the client's target got an origin proxy with no entity, the client holding no copy of the origin past the cull distance, within %.0f s"), MaxSetupSeconds), bProxyLanded))
+		{
+			return false;
+		}
+		OutReplicatedProxy = ProxyWithoutEntity();
+		StartMoving(OutServerFarOrigin, nullptr);
+		CorrectionSecondsBackOverride = OriginChangeCorrectionSecondsBack;
+		// The read's registration, a ring filled behind it and the fallback on its way, the origin moving all along.
+		ObserveForSeconds(RegistrationSeconds + OriginChangeCorrectionSecondsBack);
+		return true;
+	}
+
+	// From here on, at the start of every replayed run of the client's handler:
+	// the proxy the read target composes over where it is not ReplicatedProxy,
+	// and whether the run opens a resimulation, the first replayed run after a forward one or a frame behind the replayed run before it.
+	void WatchReadTargetOriginProxyInReplays(const UObject* ReplicatedProxy)
+	{
+		ResimulatedOriginProxies.Reset();
+		ResimulatedOriginProxiesInTargetEntity = 0;
+		ReplayedRunsWithoutReplicatedProxy = 0;
+		ObservedResimulations = 0;
+		ClientProbe->OnRunBegin = [this, ReplicatedProxy](uint64 Frame, bool bResimulating)
+		{
+			if (bResimulating)
+			{
+				ObservedResimulations += (!bPreviousRunResimulating || Frame < LastObservedReplayedFrame) ? 1 : 0;
+				LastObservedReplayedFrame = Frame;
+				const UObject* InPlace = UE::FTransformResimulationUtils::GetOriginProxy(*ClientRead);
+				ReplayedRunsWithoutReplicatedProxy += InPlace != ReplicatedProxy ? 1 : 0;
+				if (InPlace != nullptr && InPlace != ReplicatedProxy && !ResimulatedOriginProxies.Contains(FObjectKey(InPlace)))
+				{
+					ResimulatedOriginProxies.Add(FObjectKey(InPlace));
+					ResimulatedOriginProxiesInTargetEntity += InPlace->IsIn(ClientRead->GetEntity()) ? 1 : 0;
+				}
+			}
+			bPreviousRunResimulating = bResimulating;
+		};
+	}
+
+	// The server switches ServerTarget's origin to the other origin, given as GivenAs, keeping the target's global,
+	// and the client must follow through what replicates of it.
+	// OutSwitchX is the server global X the switch left the target at.
+	// False, the error added, when the client did not follow in time.
+	bool SwitchOriginToOther(verse::entity* ServerTarget, const verse::transform_component* ClientTarget, EOriginGivenAs GivenAs, double& OutSwitchX)
+	{
+		GiveOriginOnServer(ServerTarget, ServerOtherOrigin, GivenAs);
+		OutSwitchX = UE::SceneGraphAPI::GetGlobalFTransform(ServerTarget).GetLocation().X;
+		const bool bSwitched = ObserveUntilWithin([this, ClientTarget, GivenAs]()
+		{
+			return FollowsOnClient(ClientTarget, ClientOtherOrigin->GetEntity(), GivenAs);
+		}, MaxSetupSeconds);
+		return TestTrue(FString::Printf(TEXT("the client's target follows the other origin within %.0f s of the switch\n%s"), MaxSetupSeconds, *ClientProbe->Dump()), bSwitched);
+	}
+
+	// The origin entity moves and the handler reads the origin read target, which follows it.
+	// The server jumps the origin ahead, then switches the target to the other origin, which stands still far along X, keeping the target's global.
+	// Both origins are given as GivenAs, and the late corrections rewind the client behind the switch.
+	// The frames before it must read the target under the origin of that time, where the server had that origin:
+	// a jump ahead of the forward run at the frames the jump had not reached the client by.
+	// The frames from the switch on read it under the new origin:
+	// a local read over the wrong origin lands thousands of units away, on one side or the other.
+	void RewindAcrossOriginSwitch(EOriginGivenAs GivenAs)
+	{
+		if (!SetUpWorlds(EProbeWorlds::None) || !CreateOtherOrigin(UE::CadenceSceneGraphTests::PredictedTransformTargets::OriginY))
+		{
+			return;
+		}
+		Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 0);
+		// The setup gave the target its origin as the entity itself.
+		// Where the test asks for an object, the same entity is given again as one, at the same place, so nothing moves.
+		if (GivenAs == EOriginGivenAs::EntityOriginObject)
+		{
+			GiveOriginOnServer(ServerOriginRead, ServerOrigin, GivenAs);
+			ServerOriginRead->GetComponentByType<verse::transform_component>()->SetLocalFTransform(FTransform(FVector(0.0, UE::CadenceSceneGraphTests::PredictedTransformTargets::OriginReadY, 0.0)));
+			const bool bGiven = TickUntilWithin([this, GivenAs]() { return FollowsOnClient(ClientOriginRead, ClientOrigin->GetEntity(), GivenAs); }, MaxSetupSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the client's target follows its origin through an entity_origin object within %.0f s"), MaxSetupSeconds), bGiven))
+			{
+				return;
+			}
+		}
+		ExposeOriginRead();
+		const double StartX = UE::SceneGraphAPI::GetGlobalFTransform(ServerOriginRead).GetLocation().X;
+		StartMoving(ServerOrigin, ClientOrigin);
+		ObserveForSeconds(RegistrationSeconds);
+		// The mover is placed from its start, so moving the start is the jump.
+		Mover.StartX += OriginJumpX;
+		ObserveForSeconds(OriginJumpSecondsBeforeSwitch);
+		CorrectionSecondsBackOverride = OriginChangeCorrectionSecondsBack;
+		double SwitchX = 0.0;
+		if (!SwitchOriginToOther(ServerOriginRead, ClientOriginRead, GivenAs, SwitchX))
+		{
+			return;
+		}
+		const int32 From = ClientProbe->Accesses.Num();
+		ObserveForSeconds(ObservationSeconds);
+		CheckAccessesAcrossSwitch(EPredictedTransformTarget::OriginRead, From, StartX, SwitchX, OriginJumpX);
+	}
+
+	// The X the client probe's forward run read or wrote Target at, per frame.
+	TMap<uint64, double> ForwardXByFrame(EPredictedTransformTarget Target) const
+	{
+		TMap<uint64, double> ForwardX;
+		for (const FPredictedTransformAccess& Access : ClientProbe->Accesses)
+		{
+			if (Access.Target == Target && !Access.bResimulating)
+			{
+				ForwardX.Add(Access.Frame, Access.X);
+			}
+		}
+		return ForwardX;
+	}
+
+	// The client probe's replayed reads of Target from access index From on,
+	// after a switch that left the target at SwitchX, the target having started at StartX under the origin it followed before.
+	// A replay that reaches behind the switch reads the frames before it under the origin of that time,
+	// between where the target started and where the switch left it.
+	// It follows that origin where the server had it, which the forward run of a frame saw late:
+	// never behind that run, and JumpX ahead of it at the frames the server's jump had not reached the client by.
+	// A frame read with the old local over the new origin lands near OtherOriginX, far past the head.
+	// A frame read with the new local over the old origin lands as far below where the target started.
+	// At least one replay must have reached behind the switch for the expectations to mean anything.
+	void CheckAccessesAcrossSwitch(EPredictedTransformTarget Target, int32 From, double StartX, double SwitchX, double JumpX)
+	{
+		const double Tolerance = ServerSpeedX * ToleranceSeconds;
+		const TMap<uint64, double> ForwardX = ForwardXByFrame(Target);
+		TOptional<double> LastForwardX;
+		int32 Replayed = 0;
+		int32 BehindSwitch = 0;
+		int32 BehindForward = 0;
+		int32 JumpAhead = 0;
+		int32 PastHead = 0;
+		int32 BelowStart = 0;
+		FString Summary;
+		FString BehindForwardSummary;
+		for (int32 Index = From; Index < ClientProbe->Accesses.Num(); ++Index)
+		{
+			const FPredictedTransformAccess& Access = ClientProbe->Accesses[Index];
+			if (Access.Target != Target)
+			{
+				continue;
+			}
+			if (!Access.bResimulating)
+			{
+				LastForwardX = Access.X;
+				continue;
+			}
+			if (!LastForwardX.IsSet())
+			{
+				continue;
+			}
+			++Replayed;
+			const bool bBehindSwitch = Access.X < SwitchX - Tolerance;
+			BehindSwitch += bBehindSwitch ? 1 : 0;
+			// The forward run read a frame behind the switch under the origin of that time too, where the client had it then.
+			const double* Forward = bBehindSwitch ? ForwardX.Find(Access.Frame) : nullptr;
+			if (Forward != nullptr)
+			{
+				JumpAhead += Access.X >= *Forward + JumpX - Tolerance ? 1 : 0;
+				if (Access.X < *Forward - Tolerance)
+				{
+					++BehindForward;
+					if (BehindForward <= 6)
+					{
+						BehindForwardSummary += FString::Printf(TEXT(" [frame %llu: replayed %.1f, forward %.1f]"), (unsigned long long)Access.Frame, Access.X, *Forward);
+					}
+				}
+			}
+			const bool bPastHead = Access.X > LastForwardX.GetValue() + Tolerance;
+			const bool bBelowStart = Access.X < StartX - Tolerance;
+			PastHead += bPastHead ? 1 : 0;
+			BelowStart += bBelowStart ? 1 : 0;
+			if ((bPastHead || bBelowStart) && PastHead + BelowStart <= 6)
+			{
+				Summary += FString::Printf(TEXT(" [frame %llu: replayed %.1f, head %.1f]"), (unsigned long long)Access.Frame, Access.X, LastForwardX.GetValue());
+			}
+		}
+		AddInfo(FString::Printf(TEXT("%d replayed reads in %.1f s after the switch left the target at %.1f, started at %.1f: %d behind the switch, %d of them behind the forward read of their frame and %d a jump of %.0f ahead of it, %d past the head, %d below the start%s%s"),
+			Replayed, ObservationSeconds, SwitchX, StartX, BehindSwitch, BehindForward, JumpAhead, JumpX, PastHead, BelowStart, *Summary, *BehindForwardSummary));
+		TestTrue(FString::Printf(TEXT("at least one replay reached behind the switch within %.1f s\n%s"), ObservationSeconds, *ClientProbe->Dump()), BehindSwitch >= 1);
+		TestEqual(FString::Printf(TEXT("no replayed read behind the switch is behind the forward read of its frame (within %.0f units), the old origin where the server had it: %d of %d are%s\n%s"), Tolerance, BehindForward, BehindSwitch, *BehindForwardSummary, *ClientProbe->Dump()), BehindForward, 0);
+		TestTrue(FString::Printf(TEXT("at least one replayed read behind the switch is the server's jump of %.0f units ahead of the forward read of its frame, which the jump had not reached (within %.0f units): %d of %d are\n%s"), JumpX, Tolerance, JumpAhead, BehindSwitch, *ClientProbe->Dump()), JumpAhead >= 1);
+		TestEqual(FString::Printf(TEXT("no replayed read runs past the head (within %.0f units), the old local over the new origin: %d did%s\n%s"), Tolerance, PastHead, *Summary, *ClientProbe->Dump()), PastHead, 0);
+		TestEqual(FString::Printf(TEXT("no replayed read falls below where the target started (within %.0f units), the new local over the old origin: %d did%s\n%s"), Tolerance, BelowStart, *Summary, *ClientProbe->Dump()), BelowStart, 0);
+	}
+
+	// The client probe's replayed reads of Target from access index From on, each against the forward read of its own frame:
+	// a replay must find the target where the forward run found it, give or take what a frame moves.
+	// At least one replay must have reached behind ReachedFrame for the expectation to mean anything:
+	// the client frame from which what the target followed was gone or another thing, or the one the test began observing at.
+	void CheckReplayedReadsMatchForward(EPredictedTransformTarget Target, int32 From, uint64 ReachedFrame)
+	{
+		const double Tolerance = ServerSpeedX * ToleranceSeconds;
+		const TMap<uint64, double> ForwardX = ForwardXByFrame(Target);
+		int32 Replayed = 0;
+		int32 BehindReached = 0;
+		int32 Off = 0;
+		FString Summary;
+		for (int32 Index = From; Index < ClientProbe->Accesses.Num(); ++Index)
+		{
+			const FPredictedTransformAccess& Access = ClientProbe->Accesses[Index];
+			const double* Forward = (Access.Target == Target && Access.bResimulating) ? ForwardX.Find(Access.Frame) : nullptr;
+			if (Forward == nullptr)
+			{
+				continue;
+			}
+			++Replayed;
+			BehindReached += Access.Frame < ReachedFrame ? 1 : 0;
+			if (!FMath::IsNearlyEqual(Access.X, *Forward, Tolerance))
+			{
+				++Off;
+				if (Off <= 6)
+				{
+					Summary += FString::Printf(TEXT(" [frame %llu: replayed %.1f, forward %.1f]"), (unsigned long long)Access.Frame, Access.X, *Forward);
+				}
+			}
+		}
+		AddInfo(FString::Printf(TEXT("%d replayed reads in %.1f s: %d of frames before frame %llu, %d off the forward read of their frame%s"),
+			Replayed, ObservationSeconds, BehindReached, (unsigned long long)ReachedFrame, Off, *Summary));
+		TestTrue(FString::Printf(TEXT("at least one replay reached behind frame %llu within %.1f s\n%s"), (unsigned long long)ReachedFrame, ObservationSeconds, *ClientProbe->Dump()), BehindReached >= 1);
+		TestEqual(FString::Printf(TEXT("every replayed read is within %.0f units of the forward read of its frame: %d of %d are off%s\n%s"), Tolerance, Off, Replayed, *Summary, *ClientProbe->Dump()), Off, 0);
+	}
+
+	// Gives ClientTransform's entity an actor as its origin, on the client copy alone, as a client's own code would:
+	// the world settings, an actor at the world's own place, so nothing moves.
+	void GiveActorOriginOnClient(verse::transform_component* ClientTransform)
+	{
+		CallOn(Fixture.ClientContext.World, [this, ClientTransform]()
+		{
+			verse::entity* Entity = ClientTransform->GetEntity();
+			verse::actor_origin* Origin = NewObject<verse::actor_origin>(Entity, NAME_None, RF_Transient);
+			Origin->SetActorNative(TNonNullPtr<AActor>(Fixture.ClientContext.World->GetWorldSettings()));
+			UE::SceneGraphAPI::SetTransformOrigin(Entity, TInterfaceInstance<verse::origin>{ Origin });
+		});
+	}
+
+	// The client handler's accesses of Target so far, forward and replayed.
+	int32 CountClientAccesses(EPredictedTransformTarget Target) const
+	{
+		return ClientProbe->CountAccesses(Target, /*bResimulating*/ false) + ClientProbe->CountAccesses(Target, /*bResimulating*/ true);
 	}
 
 	// The client handler's forward runs on Target from access From on, each compared with the forward run before it:
@@ -2380,6 +2787,9 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		ClientIdentityOrigin = nullptr;
 		ServerScaleWrite = nullptr;
 		ClientScaleWrite = nullptr;
+		ServerOtherOrigin = nullptr;
+		ClientOtherOrigin = nullptr;
+		CorrectionSecondsBackOverride.Reset();
 		if (ResimReportHandle.IsValid())
 		{
 			UE::Cadence::Reports::OnResim().Remove(ResimReportHandle);
@@ -3175,6 +3585,87 @@ void FPredictedTransformAccessTests::Define()
 			CheckReplayedReadsStartBehindHead(EPredictedTransformTarget::OriginRead, ServerOrigin, ClientOrigin);
 		});
 
+		// The origin read target follows the write target, which the client's own handler moves in every run.
+		// The server moves the write target on its own as well, so the replays that carry that move write it elsewhere than the forward runs did.
+		// The handler reads the origin read target after it wrote the write target, in a replayed run as in a forward one:
+		// the read must be that write, the target over its origin as the replay moves it and not over what a capture recorded of it.
+		It("replayed read follows an origin the prediction moves", [this]()
+		{
+			using namespace UE::CadenceSceneGraphTests::PredictedTransformTargets;
+			if (!SetUpWorlds(EProbeWorlds::WriteTargets))
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 0);
+			// Giving an origin keeps the global and re-derives the local, and the probe finds the target by its local Y, so the local is set again.
+			GiveOriginOnServer(ServerOriginRead, ServerWrite, EOriginGivenAs::Entity);
+			ServerOriginRead->GetComponentByType<verse::transform_component>()->SetLocalFTransform(FTransform(FVector(0.0, OriginReadY, 0.0)));
+			const bool bFollows = TickUntilWithin([this]() { return FollowsOnClient(ClientOriginRead, ClientWrite->GetEntity(), EOriginGivenAs::Entity); }, MaxSetupSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the client's origin read target follows the write target within %.0f s"), MaxSetupSeconds), bFollows))
+			{
+				return;
+			}
+			ExposeOriginRead();
+			// The read's registration and a ring filled behind it, ahead of the server's own move.
+			TickForSeconds(RegistrationSeconds);
+			// Nothing predicted on the client knows of this move, so a replay has to carry it.
+			verse::transform_component* ServerWriteTransform = ServerWrite->GetComponentByType<verse::transform_component>();
+			FTransform Nudged = ServerWriteTransform->GetLocalFTransform();
+			Nudged.AddToTranslation(FVector(ServerNudgeX, 0.0, 0.0));
+			ServerWriteTransform->SetLocalFTransform(Nudged);
+			const int32 From = ClientProbe->Accesses.Num();
+			TickForSeconds(ObservationSeconds);
+
+			// The target sits at its origin's own X, so a read and the write before it agree to the unit's fraction.
+			const double Tolerance = 0.01;
+			const double CarriedMoveX = 0.5 * ServerNudgeX;
+			const TMap<uint64, double> ForwardWriteX = ForwardXByFrame(EPredictedTransformTarget::Write);
+			TOptional<FPredictedTransformAccess> RunWrite;
+			int32 Runs = 0;
+			int32 ReplayedRuns = 0;
+			int32 ReplayedRunsCarryingMove = 0;
+			int32 Off = 0;
+			FString Summary;
+			for (int32 Index = From; Index < ClientProbe->Accesses.Num(); ++Index)
+			{
+				const FPredictedTransformAccess& Access = ClientProbe->Accesses[Index];
+				// Every run opens with its read of the read target, writes the write target next and reads the origin read target after it.
+				if (Access.Target == EPredictedTransformTarget::Read)
+				{
+					RunWrite.Reset();
+				}
+				else if (Access.Target == EPredictedTransformTarget::Write)
+				{
+					RunWrite = Access;
+				}
+				else if (Access.Target == EPredictedTransformTarget::OriginRead && RunWrite.IsSet())
+				{
+					++Runs;
+					if (Access.bResimulating)
+					{
+						++ReplayedRuns;
+						const double* ForwardWrite = ForwardWriteX.Find(Access.Frame);
+						ReplayedRunsCarryingMove += (ForwardWrite != nullptr && RunWrite->X - *ForwardWrite >= CarriedMoveX) ? 1 : 0;
+					}
+					if (!FMath::IsNearlyEqual(Access.X, RunWrite->X, Tolerance))
+					{
+						++Off;
+						if (Off <= 6)
+						{
+							Summary += FString::Printf(TEXT(" [frame %llu, %s: read %.2f, wrote %.2f]"), (unsigned long long)Access.Frame, Access.bResimulating ? TEXT("replayed") : TEXT("forward"), Access.X, RunWrite->X);
+						}
+					}
+				}
+			}
+			AddInfo(FString::Printf(TEXT("%d runs wrote the origin and read the target in %.1f s after the server's %.0f-unit move of the origin: %d of them replayed, %d of those writing the origin %.0f units or more ahead of the forward write of their frame; %d reads off the write of their run%s"),
+				Runs, ObservationSeconds, ServerNudgeX, ReplayedRuns, ReplayedRunsCarryingMove, CarriedMoveX, Off, *Summary));
+			TestTrue(FString::Printf(TEXT("at least one replayed run wrote the origin and read the target within %.1f s\n%s"), ObservationSeconds, *ClientProbe->Dump()), ReplayedRuns >= 1);
+			TestTrue(FString::Printf(TEXT("at least one replayed run carried the server's move, writing the origin %.0f units or more ahead of the forward write of its frame: %d of %d did\n%s"),
+				CarriedMoveX, ReplayedRunsCarryingMove, ReplayedRuns, *ClientProbe->Dump()), ReplayedRunsCarryingMove >= 1);
+			TestEqual(FString::Printf(TEXT("in every run the read of the origin read target is the write the run just made to its origin (within %.2f units): %d of %d are off%s\n%s"),
+				Tolerance, Off, Runs, *Summary, *ClientProbe->Dump()), Off, 0);
+		});
+
 		// The server closes the chain on itself: the origin entity's global follows the origin read target,
 		// whose global follows the origin entity.
 		// Nothing refuses that at runtime and the engine survives it in its transform reevaluation.
@@ -3204,6 +3695,347 @@ void FPredictedTransformAccessTests::Define()
 			TestTrue(FString::Printf(TEXT("the client tracks the origin read target and its origin under the loop (target %s, origin %s)"),
 				IsTrackedOnClient(ClientOriginRead) ? TEXT("tracked") : TEXT("untracked"), IsTrackedOnClient(ClientOrigin) ? TEXT("tracked") : TEXT("untracked")),
 				IsTrackedOnClient(ClientOriginRead) && IsTrackedOnClient(ClientOrigin));
+		});
+
+		// A switch from one origin entity to another, each given as the entity itself: RewindAcrossOriginSwitch holds what the replays must read.
+		It("rewind across an origin switch", [this]()
+		{
+			RewindAcrossOriginSwitch(EOriginGivenAs::Entity);
+		});
+
+		// The same switch with both origins given as entity_origin objects.
+		// Such an object is its own origin proxy, not the proxy of an entity:
+		// a frame captured under one must be recorded and replayed as a frame captured under an entity's proxy is.
+		It("rewind across a switch between entity_origin objects", [this]()
+		{
+			RewindAcrossOriginSwitch(EOriginGivenAs::EntityOriginObject);
+		});
+
+		// The origin entity moves and the handler reads the origin read target, which follows it.
+		// The server then removes the origin entity, and the client's copy goes with it: the target stays where the origin left it.
+		// The late corrections rewind the client behind the removal, where nothing is left to follow.
+		// Each replayed frame must find the target where its forward run found it, from what the captures recorded of the origin,
+		// not where the origin stood last.
+		It("removed origin replays where it stood", [this]()
+		{
+			if (!SetUpWorlds(EProbeWorlds::None))
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 0);
+			ExposeOriginRead();
+			StartMoving(ServerOrigin, ClientOrigin);
+			ObserveForSeconds(RegistrationSeconds);
+			// The mover is about to go, so the test stops placing it.
+			Mover = FServerMover();
+			CorrectionSecondsBackOverride = OriginChangeCorrectionSecondsBack;
+			const TWeakObjectPtr<verse::entity> ClientOriginEntity(ClientOrigin->GetEntity());
+			ClientOrigin = nullptr;
+			ServerProbeEntity->RemoveEntitiesNative({ TNotNull<verse::entity*>(ServerOrigin) });
+			ServerOrigin = nullptr;
+			// The test stands on the client's copy being garbage once removed: a copy replication left valid would still be followed.
+			const bool bGarbage = ObserveUntilWithin([&ClientOriginEntity]() { return !ClientOriginEntity.IsValid(); }, MaxSetupSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the client's copy of the origin is garbage within %.0f s of the removal"), MaxSetupSeconds), bGarbage))
+			{
+				return;
+			}
+			const uint64 GoneFrame = UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World);
+			// Every replayed frame gets a proxy of the replay's own, the newest ones too: the present alone puts back the one replication left.
+			const UObject* ReplicatedProxy = UE::FTransformResimulationUtils::GetOriginProxy(*ClientOriginRead);
+			const int32 From = ClientProbe->Accesses.Num();
+			ObserveForSeconds(ObservationSeconds);
+			CheckReplayedReadsMatchForward(EPredictedTransformTarget::OriginRead, From, GoneFrame);
+			TestTrue(TEXT("the replays over, the origin proxy replication left on the client's target is back in place"),
+				ReplicatedProxy != nullptr && UE::FTransformResimulationUtils::GetOriginProxy(*ClientOriginRead) == ReplicatedProxy);
+		});
+
+		// The read target follows an origin the client does not have: the server keeps it past the cull distance,
+		// so the origin proxy reaches the client with no entity, and the target reads the fallback transform the server publishes with the proxy.
+		// The server moves that origin, the fallback follows it, and the late corrections rewind the client.
+		// Each replayed frame must find the target where its forward run found it, from what its capture recorded of the fallback:
+		// the fallback in place tells where the origin stands now.
+		// One proxy of the state source's own serves every resimulation, under no entity.
+		// The replays over, the proxy replication left is back in place.
+		It("origin the client does not have replays as read", [this]()
+		{
+			verse::entity* ServerFarOrigin = nullptr;
+			const UObject* ReplicatedProxy = nullptr;
+			if (!SetUpWorlds(EProbeWorlds::None) || !GiveReadTargetAnOriginOutOfRange(ServerFarOrigin, ReplicatedProxy))
+			{
+				return;
+			}
+			WatchReadTargetOriginProxyInReplays(ReplicatedProxy);
+			const uint64 ObservedFromFrame = UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World);
+			const int32 From = ClientProbe->Accesses.Num();
+			ObserveForSeconds(ObservationSeconds);
+			CheckReplayedReadsMatchForward(EPredictedTransformTarget::Read, From, ObservedFromFrame);
+			AddInfo(FString::Printf(TEXT("%d resimulations observed in %.1f s: %d proxies of the replay's own in place across them, %d of them inside the target's entity"),
+				ObservedResimulations, ObservationSeconds, ResimulatedOriginProxies.Num(), ResimulatedOriginProxiesInTargetEntity));
+			TestTrue(FString::Printf(TEXT("at least three resimulations replayed the target within %.1f s: %d did"), ObservationSeconds, ObservedResimulations), ObservedResimulations >= 3);
+			TestEqual(FString::Printf(TEXT("one proxy of the replay's own serves every resimulation: %d served %d resimulations"), ResimulatedOriginProxies.Num(), ObservedResimulations), ResimulatedOriginProxies.Num(), 1);
+			TestEqual(TEXT("no proxy of the replay's own sits inside the target's entity, where keeping it would hold the entity"), ResimulatedOriginProxiesInTargetEntity, 0);
+
+			// A fallback that never reached the client would leave every read where it was, forward and replayed alike.
+			TOptional<double> FirstForwardX;
+			double LastForwardX = 0.0;
+			for (int32 Index = From; Index < ClientProbe->Accesses.Num(); ++Index)
+			{
+				const FPredictedTransformAccess& Access = ClientProbe->Accesses[Index];
+				if (Access.Target == EPredictedTransformTarget::Read && !Access.bResimulating)
+				{
+					FirstForwardX = FirstForwardX.Get(Access.X);
+					LastForwardX = Access.X;
+				}
+			}
+			const double ForwardTravel = FirstForwardX.IsSet() ? LastForwardX - FirstForwardX.GetValue() : 0.0;
+			TestTrue(FString::Printf(TEXT("the client's forward reads followed the fallback the server publishes, the origin moving %.0f units a second: they travelled %.1f units in %.1f s"), ServerSpeedX, ForwardTravel, ObservationSeconds),
+				ForwardTravel >= 0.5 * ServerSpeedX * ObservationSeconds);
+			TestFalse(TEXT("the client still has no copy of the origin"), Fixture.TestWorld->DoesReplicatedObjectExistOnClient(ServerFarOrigin, Fixture.ClientId));
+			TestTrue(TEXT("the replays over, the origin proxy replication left on the client's target is back in place"),
+				ReplicatedProxy != nullptr && UE::FTransformResimulationUtils::GetOriginProxy(*ClientRead) == ReplicatedProxy);
+		});
+
+		// The same target under the same origin, its read tracked, and then the read policy refuses the read.
+		// The policy is the switch for the whole of it: from there nothing of the origin is recorded or put back,
+		// so every replayed frame composes over the proxy replication left, as the present does.
+		It("refused origin read replays under the origin in place", [this]()
+		{
+			verse::entity* ServerFarOrigin = nullptr;
+			const UObject* ReplicatedProxy = nullptr;
+			if (!SetUpWorlds(EProbeWorlds::None) || !GiveReadTargetAnOriginOutOfRange(ServerFarOrigin, ReplicatedProxy))
+			{
+				return;
+			}
+			// Policy 2 reads as the identity transform with a warning: the handler keeps running, and the late corrections keep rewinding the client.
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 2);
+			AddExpectedMessagePlain(TEXT("can't read the transform"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+			WatchReadTargetOriginProxyInReplays(ReplicatedProxy);
+			ObserveForSeconds(ObservationSeconds);
+			AddInfo(FString::Printf(TEXT("%d resimulations observed in %.1f s under the refusing policy: %d proxies of the replay's own in place across them, %d replayed runs without the replicated proxy in place"),
+				ObservedResimulations, ObservationSeconds, ResimulatedOriginProxies.Num(), ReplayedRunsWithoutReplicatedProxy));
+			TestTrue(FString::Printf(TEXT("at least three resimulations replayed the target within %.1f s of the refusal: %d did"), ObservationSeconds, ObservedResimulations), ObservedResimulations >= 3);
+			TestEqual(TEXT("no proxy of the replay's own stands in for the origin once the read is refused"), ResimulatedOriginProxies.Num(), 0);
+			TestEqual(TEXT("every replayed run finds the origin proxy replication left in place"), ReplayedRunsWithoutReplicatedProxy, 0);
+			TestTrue(TEXT("the origin proxy replication left on the client's target is in place"),
+				ReplicatedProxy != nullptr && UE::FTransformResimulationUtils::GetOriginProxy(*ClientRead) == ReplicatedProxy);
+		});
+
+		// The read target stands still under its parent, and the other origin stands still far along X, at the parent's own Y.
+		// The server gives the target that origin, keeping the target's global.
+		// The late corrections rewind the client behind the frame that landed in, where the target followed its parent.
+		// Each replayed frame must find the target where its forward run found it:
+		// a frame read with its local over the origin lands thousands of units away.
+		// The replays over, the target follows the origin again.
+		It("rewind across an origin set", [this]()
+		{
+			if (!SetUpWorlds(EProbeWorlds::None) || !CreateOtherOrigin(0.0))
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 0);
+			ObserveForSeconds(RegistrationSeconds);
+			CorrectionSecondsBackOverride = OriginChangeCorrectionSecondsBack;
+			const TOptional<uint64> LandedBefore = NewestLandedFrameOf(ClientRead);
+			double SetX = 0.0;
+			if (!SwitchOriginToOther(ServerRead, ClientRead, EOriginGivenAs::Entity, SetX))
+			{
+				return;
+			}
+			const bool bLanded = ObserveUntilWithin([this, &LandedBefore]() { return NewestLandedFrameOf(ClientRead) != LandedBefore; }, MaxSetupSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the server's state of the set landed on the client's target within %.0f s"), MaxSetupSeconds), bLanded))
+			{
+				return;
+			}
+			const uint64 SetFrame = NewestLandedFrameOf(ClientRead).GetValue();
+			const int32 From = ClientProbe->Accesses.Num();
+			ObserveForSeconds(ObservationSeconds);
+			CheckReplayedReadsMatchForward(EPredictedTransformTarget::Read, From, SetFrame);
+			TestTrue(TEXT("the replays over, the client's target follows the other origin"),
+				verse::transform_component::GetOriginParentEntity(ClientRead->GetEntity()) == ClientOtherOrigin->GetEntity());
+		});
+
+		// The read target stands still under the other origin, which stands still far along X, at the parent's own Y.
+		// The server resets the target's origin, keeping the target's global: the target follows its parent again.
+		// The late corrections rewind the client behind the frame that landed in, where the target followed the origin.
+		// Each replayed frame must find the target where its forward run found it, though no origin is left in place:
+		// a frame read with its local over the parent lands thousands of units away.
+		// The replays over, the target follows its parent again.
+		It("rewind across an origin reset", [this]()
+		{
+			if (!SetUpWorlds(EProbeWorlds::None) || !CreateOtherOrigin(0.0))
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 0);
+			double SetX = 0.0;
+			if (!SwitchOriginToOther(ServerRead, ClientRead, EOriginGivenAs::Entity, SetX))
+			{
+				return;
+			}
+			// Long enough under the origin that the replays behind the reset start in frames that followed it.
+			ObserveForSeconds(RegistrationSeconds + OriginChangeCorrectionSecondsBack);
+			CorrectionSecondsBackOverride = OriginChangeCorrectionSecondsBack;
+			const TOptional<uint64> LandedBefore = NewestLandedFrameOf(ClientRead);
+			CallOn(Fixture.ServerContext.World, [this]()
+			{
+				ServerRead->GetComponentByType<verse::transform_component>()->ResetOrigin();
+			});
+			const verse::entity* ClientParent = ClientRead->GetEntity()->GetParentNative();
+			const bool bReset = ObserveUntilWithin([this, ClientParent, &LandedBefore]()
+			{
+				return verse::transform_component::GetOriginParentEntity(ClientRead->GetEntity()) == ClientParent && NewestLandedFrameOf(ClientRead) != LandedBefore;
+			}, MaxSetupSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the client's target follows its parent, the server's state of the reset landed, within %.0f s\n%s"), MaxSetupSeconds, *ClientProbe->Dump()), bReset))
+			{
+				return;
+			}
+			const uint64 ResetFrame = NewestLandedFrameOf(ClientRead).GetValue();
+			const int32 From = ClientProbe->Accesses.Num();
+			ObserveForSeconds(ObservationSeconds);
+			CheckReplayedReadsMatchForward(EPredictedTransformTarget::Read, From, ResetFrame);
+			TestTrue(TEXT("the replays over, the client's target follows its parent"),
+				verse::transform_component::GetOriginParentEntity(ClientRead->GetEntity()) == ClientParent);
+		});
+
+		// The server gives the read target an origin that stands at the target's parent's own place:
+		// the target's local transform stays as it was, so no transform of it lands with the change.
+		// In the same frame the server jumps that origin away, and the target goes with it.
+		// The client hears of both a few frames later, and the late corrections rewind it behind that.
+		// A frame from the server's change on must be read under the origin, the jump ahead of its forward read,
+		// which still found the target under its parent, and no frame from before the change may be.
+		// The origin is tracked beforehand, through the descendant parent that follows it: the frame its jump landed in is the server's.
+		It("origin given in place is filed at the server's frame", [this]()
+		{
+			if (!SetUpWorlds(EProbeWorlds::IdentityOrigin))
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 0);
+			if (!GiveDescendantParentTheIdentityOrigin())
+			{
+				return;
+			}
+			const verse::transform_component* ClientIdentityOriginTransform = ClientIdentityOrigin->GetComponentByType<verse::transform_component>();
+			if (!TestNotNull(TEXT("the transform component of the client's identity origin"), ClientIdentityOriginTransform))
+			{
+				return;
+			}
+			const bool bTracked = ObserveUntilWithin([this, ClientIdentityOriginTransform]() { return IsTrackedOnClient(ClientIdentityOriginTransform); }, RegistrationSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the client tracks the identity origin within %.1f s of the descendant parent following it\n%s"), RegistrationSeconds, *ClientProbe->Dump()), bTracked))
+			{
+				return;
+			}
+			ObserveForSeconds(RegistrationSeconds);
+			CorrectionSecondsBackOverride = OriginChangeCorrectionSecondsBack;
+			const TOptional<uint64> LandedBefore = NewestLandedFrameOf(ClientIdentityOriginTransform);
+			CallOn(Fixture.ServerContext.World, [this]()
+			{
+				ServerProbe->SetOriginEntity(verse::FExecutionContext::GetActiveContext(), TNonNullPtr<verse::entity>(ServerRead), TNonNullPtr<verse::entity>(ServerIdentityOrigin));
+			});
+			ServerIdentityOrigin->GetComponentByType<verse::transform_component>()->SetLocalFTransform(FTransform(FVector(OriginJumpX, 0.0, 0.0)));
+			const bool bHeard = ObserveUntilWithin([this, ClientIdentityOriginTransform, &LandedBefore]()
+			{
+				return verse::transform_component::GetOriginParentEntity(ClientRead->GetEntity()) == ClientIdentityOrigin && NewestLandedFrameOf(ClientIdentityOriginTransform) != LandedBefore;
+			}, MaxSetupSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the client's target follows the identity origin, whose jump landed, within %.0f s\n%s"), MaxSetupSeconds, *ClientProbe->Dump()), bHeard))
+			{
+				return;
+			}
+			const uint64 ChangeFrame = NewestLandedFrameOf(ClientIdentityOriginTransform).GetValue();
+			// The forward run of this frame may have read the target under the origin already: the ones before it did not.
+			const uint64 HeardFrame = UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World);
+			const int32 From = ClientProbe->Accesses.Num();
+			ObserveForSeconds(ObservationSeconds);
+
+			const double Tolerance = ServerSpeedX * ToleranceSeconds;
+			const TMap<uint64, double> ForwardX = ForwardXByFrame(EPredictedTransformTarget::Read);
+			int32 FromChange = 0;
+			int32 JumpAhead = 0;
+			int32 BeforeChange = 0;
+			int32 OffBeforeChange = 0;
+			for (int32 Index = From; Index < ClientProbe->Accesses.Num(); ++Index)
+			{
+				const FPredictedTransformAccess& Access = ClientProbe->Accesses[Index];
+				const double* Forward = (Access.Target == EPredictedTransformTarget::Read && Access.bResimulating) ? ForwardX.Find(Access.Frame) : nullptr;
+				if (Forward == nullptr)
+				{
+					continue;
+				}
+				if (Access.Frame < ChangeFrame)
+				{
+					++BeforeChange;
+					OffBeforeChange += FMath::IsNearlyEqual(Access.X, *Forward, Tolerance) ? 0 : 1;
+				}
+				else if (Access.Frame + 1 < HeardFrame)
+				{
+					++FromChange;
+					JumpAhead += Access.X >= *Forward + OriginJumpX - Tolerance ? 1 : 0;
+				}
+			}
+			AddInfo(FString::Printf(TEXT("%d replayed reads in %.1f s of frames from the server's change at frame %llu to the client hearing of it at frame %llu, %d of them a jump of %.0f ahead of their forward read; %d of frames before the change, %d of them off their forward read"),
+				FromChange, ObservationSeconds, (unsigned long long)ChangeFrame, (unsigned long long)HeardFrame, JumpAhead, OriginJumpX, BeforeChange, OffBeforeChange));
+			TestTrue(FString::Printf(TEXT("at least one replay reached a frame between the server's change at frame %llu and the client hearing of it at frame %llu, within %.1f s\n%s"),
+				(unsigned long long)ChangeFrame, (unsigned long long)HeardFrame, ObservationSeconds, *ClientProbe->Dump()), FromChange >= 1);
+			TestEqual(FString::Printf(TEXT("every replayed read of those frames is the origin's jump of %.0f units ahead of its forward read (within %.0f units), the target under the origin from the server's frame: %d of %d are\n%s"),
+				OriginJumpX, Tolerance, JumpAhead, FromChange, *ClientProbe->Dump()), JumpAhead, FromChange);
+			TestTrue(FString::Printf(TEXT("at least one replay reached behind the server's change at frame %llu\n%s"), (unsigned long long)ChangeFrame, *ClientProbe->Dump()), BeforeChange >= 1);
+			TestEqual(FString::Printf(TEXT("no replayed read of a frame from before the server's change is off its forward read (within %.0f units): %d of %d are\n%s"),
+				Tolerance, OffBeforeChange, BeforeChange, *ClientProbe->Dump()), OffBeforeChange, 0);
+		});
+
+		// An origin that is not an entity keeps a read policy of its own,
+		// which judges every transform that follows one: itself, through an ancestor or through an entity origin.
+		// The origin entity is given an actor as its origin, on the client copy alone and at a place that moves nothing.
+		// The origin read target follows that entity, so its read is refused under the actor policy while the entity policy lets it through.
+		// The descendant parent then gets the same, and its descendant's read is refused too.
+		// With the two policies swapped both are read again: the entity policy no longer judges them.
+		It("actor origin keeps its policy", [this]()
+		{
+			if (!SetUpWorlds(EProbeWorlds::None))
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 0);
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.ActorOriginTransformRead"), 3);
+			AddExpectedMessagePlain(TEXT("can't read the transform"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+			ExposeOriginRead();
+			const bool bReadUnderEntityOrigin = TickUntilWithin([this]() { return CountClientAccesses(EPredictedTransformTarget::OriginRead) > 0; }, RegistrationSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the client read the origin read target under its entity origin within %.1f s of exposing it\n%s"), RegistrationSeconds, *ClientProbe->Dump()), bReadUnderEntityOrigin))
+			{
+				return;
+			}
+
+			// Through an entity origin: the entity the target follows now follows an actor.
+			GiveActorOriginOnClient(ClientOrigin);
+			int32 OriginReadsBefore = CountClientAccesses(EPredictedTransformTarget::OriginRead);
+			int32 DescendantReadsBefore = CountClientAccesses(EPredictedTransformTarget::DescendantRead);
+			TickForSeconds(ObservationSeconds);
+			TestEqual(FString::Printf(TEXT("the client recorded no read of the origin read target once its origin entity follows an actor, each run aborted at the read: %d recorded\n%s"),
+				CountClientAccesses(EPredictedTransformTarget::OriginRead) - OriginReadsBefore, *ClientProbe->Dump()), CountClientAccesses(EPredictedTransformTarget::OriginRead) - OriginReadsBefore, 0);
+			TestTrue(FString::Printf(TEXT("the client kept reading the descendant, which the handler reads ahead of the refused read, over %.1f s: %d reads"),
+				ObservationSeconds, CountClientAccesses(EPredictedTransformTarget::DescendantRead) - DescendantReadsBefore), CountClientAccesses(EPredictedTransformTarget::DescendantRead) > DescendantReadsBefore);
+
+			// Through an ancestor: the descendant's parent follows an actor too.
+			GiveActorOriginOnClient(ClientDescendantParent);
+			DescendantReadsBefore = CountClientAccesses(EPredictedTransformTarget::DescendantRead);
+			const int32 ReadsBefore = CountClientAccesses(EPredictedTransformTarget::Read);
+			TickForSeconds(ObservationSeconds);
+			TestEqual(FString::Printf(TEXT("the client recorded no read of the descendant once its parent follows an actor, each run aborted at the read: %d recorded\n%s"),
+				CountClientAccesses(EPredictedTransformTarget::DescendantRead) - DescendantReadsBefore, *ClientProbe->Dump()), CountClientAccesses(EPredictedTransformTarget::DescendantRead) - DescendantReadsBefore, 0);
+			TestTrue(FString::Printf(TEXT("the client kept running its handler over %.1f s, no circuit breaker tripped: %d reads of the read target"),
+				ObservationSeconds, CountClientAccesses(EPredictedTransformTarget::Read) - ReadsBefore), CountClientAccesses(EPredictedTransformTarget::Read) > ReadsBefore);
+
+			// The entity policy refuses now and the actor policy lets through: neither target is the entity policy's to judge.
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 3);
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.ActorOriginTransformRead"), 0);
+			OriginReadsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::OriginRead, /*bResimulating*/ false);
+			DescendantReadsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::DescendantRead, /*bResimulating*/ false);
+			const bool bReadAgain = TickUntilWithin([this, OriginReadsBefore, DescendantReadsBefore]()
+			{
+				return ClientProbe->CountAccesses(EPredictedTransformTarget::OriginRead, /*bResimulating*/ false) > OriginReadsBefore
+					&& ClientProbe->CountAccesses(EPredictedTransformTarget::DescendantRead, /*bResimulating*/ false) > DescendantReadsBefore;
+			}, RegistrationSeconds);
+			TestTrue(FString::Printf(TEXT("with the two policies swapped the client read the descendant and the origin read target again within %.1f s\n%s"), RegistrationSeconds, *ClientProbe->Dump()), bReadAgain);
 		});
 
 		// The native write policy applies to every native transform write in client predicts,
@@ -3322,9 +4154,8 @@ void FPredictedTransformAccessTests::Define()
 			TestTrue(FString::Printf(TEXT("the client ran its handler at most once under native policy 4, its circuit breaker tripped at the refused write: %d runs\n%s"), ClientReads, *ClientProbe->Dump()), ClientReads <= 1);
 		});
 
-		// A transform that follows an origin: a resimulation never rewinds what the origin follows,
-		// so a client <predicts> read of it is wrong by construction,
-		// and the default policy raises a Verse runtime error at the read.
+		// A transform that follows an entity origin, read under policy 4, as a project that refuses those reads sets it:
+		// the read raises a Verse runtime error.
 		// The server, where nothing is refused, keeps reading it.
 		It("origin read is refused", [this]()
 		{
@@ -3332,6 +4163,7 @@ void FPredictedTransformAccessTests::Define()
 			{
 				return;
 			}
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 4);
 			AddExpectedError(TEXT("can't read the transform"), EAutomationExpectedErrorFlags::Contains, 0);
 			const int32 ClientRunsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true);
 			ExposeOriginRead();
@@ -3380,13 +4212,14 @@ void FPredictedTransformAccessTests::Define()
 		});
 
 		// A native read on behalf of <predicts> code, through the Scene Graph API rather than the Verse getter,
-		// meets the same gate in the healing getter: the client's run unwinds at the read, the server keeps reading.
+		// meets the same gate in the healing getter: under policy 4 the client's run unwinds at the read, the server keeps reading.
 		It("native origin read is refused", [this]()
 		{
 			if (!SetUpWorlds(EProbeWorlds::None))
 			{
 				return;
 			}
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 4);
 			AddExpectedError(TEXT("can't read the transform"), EAutomationExpectedErrorFlags::Contains, 0);
 			const int32 ClientRunsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true);
 			ServerProbe->bOriginNativeReadExposed = true;
@@ -3407,6 +4240,8 @@ void FPredictedTransformAccessTests::Define()
 		// The server gives the descendant parent an origin at its own place,
 		// so nothing moves and only the origin change reaches the client,
 		// where the descendant's reads abort the run under policy 3, until the server resets the origin.
+		// The policy refusing, nothing of the origin is recorded, so a replay judges every frame by the origin in place:
+		// a frame from before the origin reached the client is refused too.
 		It("read refusal follows the origin", [this]()
 		{
 			if (!SetUpWorlds(EProbeWorlds::IdentityOrigin))
@@ -3425,12 +4260,35 @@ void FPredictedTransformAccessTests::Define()
 				return;
 			}
 			const int32 ClientReadsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false);
-			const int32 DescendantReadsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::DescendantRead, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::DescendantRead, /*bResimulating*/ true);
+			// The capture of the frame after this one may have been taken before the origin landed: every later one was taken under it.
+			const uint64 FirstFrameUnderOrigin = UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World) + 2;
+			const int32 From = ClientProbe->Accesses.Num();
 			TickForSeconds(ObservationSeconds);
 			const int32 ClientReads = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) - ClientReadsBefore;
-			const int32 DescendantReads = ClientProbe->CountAccesses(EPredictedTransformTarget::DescendantRead, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::DescendantRead, /*bResimulating*/ true) - DescendantReadsBefore;
+			int32 ForwardReads = 0;
+			int32 ReplayedReadsUnderOrigin = 0;
+			int32 ReplayedReadsBeforeOrigin = 0;
+			int32 ReplayedRunsBeforeOrigin = 0;
+			for (int32 Index = From; Index < ClientProbe->Accesses.Num(); ++Index)
+			{
+				const FPredictedTransformAccess& Access = ClientProbe->Accesses[Index];
+				if (Access.Target == EPredictedTransformTarget::DescendantRead)
+				{
+					ForwardReads += Access.bResimulating ? 0 : 1;
+					ReplayedReadsUnderOrigin += (Access.bResimulating && Access.Frame >= FirstFrameUnderOrigin) ? 1 : 0;
+					ReplayedReadsBeforeOrigin += (Access.bResimulating && Access.Frame < FirstFrameUnderOrigin) ? 1 : 0;
+				}
+				// The read target is read first in every run, before the run aborts at the descendant.
+				ReplayedRunsBeforeOrigin += (Access.Target == EPredictedTransformTarget::Read && Access.bResimulating && Access.Frame < FirstFrameUnderOrigin) ? 1 : 0;
+			}
+			TestTrue(FString::Printf(TEXT("at least one replay reached a frame from before the origin reached the client, behind frame %llu: %d replayed runs there"), (unsigned long long)FirstFrameUnderOrigin, ReplayedRunsBeforeOrigin),
+				ReplayedRunsBeforeOrigin >= 1);
+			TestEqual(FString::Printf(TEXT("the client recorded no replayed read of the descendant in a frame from before the origin reached the client either, behind frame %llu, the replay judging it by the origin in place: %d recorded\n%s"),
+				(unsigned long long)FirstFrameUnderOrigin, ReplayedReadsBeforeOrigin, *ClientProbe->Dump()), ReplayedReadsBeforeOrigin, 0);
 			TestTrue(FString::Printf(TEXT("the client kept running its handler over %.1f s, no circuit breaker tripped: %d reads of the read target"), ObservationSeconds, ClientReads), ClientReads > 0);
-			TestEqual(FString::Printf(TEXT("the client recorded no read of the descendant under the origin, each run aborted at the read: %d recorded\n%s"), DescendantReads, *ClientProbe->Dump()), DescendantReads, 0);
+			TestEqual(FString::Printf(TEXT("the client recorded no forward read of the descendant under the origin, each run aborted at the read: %d recorded\n%s"), ForwardReads, *ClientProbe->Dump()), ForwardReads, 0);
+			TestEqual(FString::Printf(TEXT("the client recorded no replayed read of the descendant in a frame under the origin, from frame %llu on, each run aborted at the read: %d recorded\n%s"),
+				(unsigned long long)FirstFrameUnderOrigin, ReplayedReadsUnderOrigin, *ClientProbe->Dump()), ReplayedReadsUnderOrigin, 0);
 			// Forward reads only, counted right before the reset, so the resume is judged on forward reads alone.
 			const int32 ForwardDescendantReadsBeforeReset = ClientProbe->CountAccesses(EPredictedTransformTarget::DescendantRead, /*bResimulating*/ false);
 			CallOn(Fixture.ServerContext.World, [this]()
@@ -3471,7 +4329,7 @@ void FPredictedTransformAccessTests::Define()
 
 		// A sound's Play carries <predicts> and moves its audio component to its entity.
 		// Where a sound is heard is presentation, not a read by predicted code,
-		// so no policy refuses it under an origin, where the default refuses a predicted read with a runtime error:
+		// so no policy refuses it under an origin, where policy 4 refuses a predicted read with a runtime error:
 		// the client's handler plays the sound in every forward run, its circuit breaker untripped.
 		It("sound plays under an origin", [this]()
 		{
@@ -3479,6 +4337,7 @@ void FPredictedTransformAccessTests::Define()
 			{
 				return;
 			}
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 4);
 			if (!GiveSoundAndPlayItOnTheClient(ServerOriginRead, ClientOriginRead))
 			{
 				return;

@@ -5,10 +5,15 @@
 #include "CadencePredictsTickSubsystem.h"
 #include "Cadence/CadenceSubsystem.h"
 #include "Engine/World.h"
+#include "EntityVerseEngineSubsystem.h"
 #include "HAL/IConsoleManager.h"
 #include "IVersePredictsModule.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "SimulationEntity.h"
+#include "UObject/Package.h"
+#include "Utils/ContentScopeRepository.h"
+#include "VerseVM/VVMContentScope.h"
 
 static bool GEnableExternalPoseCache = true;
 static FAutoConsoleVariableRef CVarEnableExternalPoseCache(TEXT("cadence.ExternalPoseCache"), GEnableExternalPoseCache,
@@ -227,6 +232,75 @@ bool FCadenceEntityTransformStateSource::IsServerStateInFlight_GameThread() cons
 {
 	const verse::transform_component* TransformComponent = Transform.Get();
 	return TransformComponent != nullptr && VersePredicts().ClientIsStateInFlight(*TransformComponent);
+}
+
+void FCadenceEntityTransformStateSource::RestoreDependentTransform_GameThread(const FCadenceDependentTransform* Dependent)
+{
+	verse::transform_component* TransformComponent = Transform.Get();
+	verse::entity* Entity = TransformComponent ? TransformComponent->GetEntity() : nullptr;
+	if (Entity == nullptr || !UE::FTransformResimulationUtils::ResimulatesEntityOrigins())
+	{
+		return;
+	}
+	if (!ReplicatedOriginProxy.IsSet())
+	{
+		ReplicatedOriginProxy.Emplace(UE::FTransformResimulationUtils::GetOriginProxy(*TransformComponent));
+	}
+	UObject* Replicated = ReplicatedOriginProxy->Get();
+
+	UObject* OriginProxy = nullptr;
+	if (Dependent == nullptr)
+	{
+		// A record of none tells no more than that the capture followed no entity origin: anything else replication left stays in place.
+		OriginProxy = Cast<verse::origin_proxy>(Replicated) == nullptr ? Replicated : nullptr;
+	}
+	else
+	{
+		verse::entity* OriginEntity = Cast<verse::entity>(Dependent->Object.Get());
+		// An entity out of its scene is read through the proxy's fallback transform, as one that is gone.
+		if (OriginEntity != nullptr && !OriginEntity->IsInitialized())
+		{
+			OriginEntity = nullptr;
+		}
+		if (Replicated != nullptr && OriginEntity != nullptr && Dependent->Tag == GetTypeHash(FObjectKey(Replicated)))
+		{
+			OriginProxy = Replicated;
+		}
+		else
+		{
+			// The entity of an entity_origin_proxy is set once, so one that follows another entity than the capture did is replaced.
+			if (!ResimulatedOriginProxy.IsValid() || ResimulatedOriginProxy->GetEntity() != OriginEntity)
+			{
+				UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(Entity));
+				// Under no entity: the proxy never replicates.
+				// One kept between resimulations must hold nothing of the transform's entity or of its world.
+				ResimulatedOriginProxy.Reset(NewObject<verse::entity_origin_proxy>(GetTransientPackage(), NAME_None, verse::GetInstantiationFlags() | RF_Transient));
+				if (OriginEntity != nullptr)
+				{
+					ResimulatedOriginProxy->SetEntity(TNonNullPtr<verse::entity>(OriginEntity));
+				}
+			}
+			ResimulatedOriginProxy->SetFallbackFTransform(Dependent->Transform);
+			OriginProxy = ResimulatedOriginProxy.Get();
+		}
+	}
+	UE::FTransformResimulationUtils::SetOriginProxy(*TransformComponent, OriginProxy);
+}
+
+void FCadenceEntityTransformStateSource::RestoreLiveDependentTransform_GameThread()
+{
+	verse::transform_component* TransformComponent = Transform.Get();
+	if (TransformComponent != nullptr && ReplicatedOriginProxy.IsSet())
+	{
+		UE::FTransformResimulationUtils::SetOriginProxy(*TransformComponent, ReplicatedOriginProxy->Get());
+	}
+	ReplicatedOriginProxy.Reset();
+	// A proxy with no entity stays for the next resimulation.
+	// One on an entity goes, so that no proxy holds an entity between resimulations.
+	if (ResimulatedOriginProxy.IsValid() && ResimulatedOriginProxy->GetEntity() != nullptr)
+	{
+		ResimulatedOriginProxy.Reset();
+	}
 }
 
 bool FCadenceEntityTransformStateSource::HasActiveMovementBinding() const

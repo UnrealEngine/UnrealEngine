@@ -7,16 +7,21 @@
 #include "Containers/Set.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Engine/EngineBaseTypes.h"
+#include "Engine/World.h"
 #include "Entity.h"
 #include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
 #include "MeshEntityComponent.h"
 #include "Misc/NotNull.h"
+#include "Misc/Optional.h"
+#include "Origin.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PossessableComponent.h"
 #include "RigidBodyComponent.h"
 #include "Templates/UniquePtr.h"
 #include "TransformEntityComponent.h"
+#include "UObject/ObjectKey.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 
 class APlayerState;
@@ -203,6 +208,40 @@ public:
 		}
 		return Depth;
 	}
+
+	/**
+	 * The entity origin the transform follows: a replay may find the followed entity gone, another origin in place, or none.
+	 * The tag is the origin proxy's identity: replication puts another proxy in place whenever the server changes the origin.
+	 * A client alone replays, so a client alone records.
+	 * Nothing is recorded while UE::FTransformResimulationUtils::ResimulatesEntityOrigins is false.
+	 */
+	virtual bool ReadDependentTransform_GameThread(FCadenceDependentTransform& OutDependent) const override
+	{
+		const verse::transform_component* TransformComponent = Transform.Get();
+		const UWorld* World = TransformComponent ? TransformComponent->GetWorld() : nullptr;
+		const bool bRecordsOrigin = UE::FTransformResimulationUtils::ResimulatesEntityOrigins() && World != nullptr && World->IsNetMode(NM_Client);
+		const verse::origin_proxy* OriginProxy = bRecordsOrigin ? Cast<verse::origin_proxy>(UE::FTransformResimulationUtils::GetOriginProxy(*TransformComponent)) : nullptr;
+		if (OriginProxy == nullptr)
+		{
+			return false;
+		}
+		OutDependent.Transform = TransformComponent->GetDependentTransform();
+		OutDependent.Object = OriginProxy->GetEntity();
+		OutDependent.Tag = GetTypeHash(FObjectKey(OriginProxy));
+		return true;
+	}
+
+	/**
+	 * The origin proxy replication left on the transform is kept aside, untouched, and goes back in place for a capture that followed it.
+	 * Any other capture gets a proxy of this source's own.
+	 * It is on the entity the capture followed while that entity is valid, with the transform the capture recorded as its fallback transform.
+	 * A capture that named none has an entity origin taken out, so the transform follows its parent.
+	 * Nothing is put in place while UE::FTransformResimulationUtils::ResimulatesEntityOrigins is false, whatever the captures recorded before that.
+	 */
+	virtual void RestoreDependentTransform_GameThread(const FCadenceDependentTransform* Dependent) override;
+
+	/** The origin proxy replication left goes back in place, or none where it left none. */
+	virtual void RestoreLiveDependentTransform_GameThread() override;
 
 	/** Resolved on each call: a pawn that adds its possessable after its first predicted tick was tracked without one, and tracking is never re-offered. */
 	virtual const APlayerState* GetDrivingPlayer_GameThread() const override
@@ -433,6 +472,17 @@ private:
 	TWeakObjectPtr<verse::transform_component> Transform;
 	TWeakObjectPtr<verse::possessable_component> Possessable;
 	uint64 LastPredictedWriteFrame = TNumericLimits<uint64>::Max();
+
+	/**
+	 * The origin proxy replication left on the transform, null where it left none.
+	 * Set from the first capture a replay hands back until the present takes it back.
+	 */
+	TOptional<TStrongObjectPtr<UObject>> ReplicatedOriginProxy;
+	/**
+	 * The proxy of this source's own that stands in for a capture whose origin is not the one replication left, or whose entity is gone.
+	 * One with no entity is kept from a resimulation to the next.
+	 */
+	TStrongObjectPtr<verse::entity_origin_proxy> ResimulatedOriginProxy;
 
 	// CMC-only recording state, allocated when the root actor association resolves; a client capture looks again while it hasn't.
 	mutable TUniquePtr<FMovementTracking> Movement;

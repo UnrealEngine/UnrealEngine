@@ -145,6 +145,11 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
     SetOriginEntity<native_callable>(Target:entity, Origin:entity):void =
         Target.SetOrigin(Origin)
 
+    # The tests call this on the server: the same through an entity_origin object, which projects uploaded before 4400 still give.
+    # The object is its own origin proxy, where an entity given as the origin replicates through an entity_origin_proxy.
+    SetOriginObject<native_callable>(Target:entity, Origin:entity):void =
+        Target.SetOrigin(entity_origin{Entity := Origin})
+
     # The specs call this on the server: Target gets the probe's sound, which replicates to the client.
     GiveSound<native_callable>(Target:entity):void =
         Target.AddComponents(array{predicts_transform_probe_sound{Entity := Target}})

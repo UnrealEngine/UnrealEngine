@@ -54,6 +54,17 @@ public:
 	}
 
 	/**
+	 * Client: what Replicated's movement is relative to changed on the server at ServerFrame, and replication has just put the new one in place.
+	 * A handler that keeps a history files the change at that frame, not at the one the client heard of it at:
+	 * a rewind then reads each frame against what the server had the movement relative to.
+	 * The change carries no movement state, which arrives through TryConsumeReplicatedMovement where it changed too.
+	 * ServerFrame <= 0 means unstamped.
+	 */
+	virtual void ConsumeReplicatedDependentChange(UObject* Replicated, int32 ServerFrame)
+	{
+	}
+
+	/**
 	 * Predicted code on a client read or wrote Replicated's movement state through an API only predicted code calls.
 	 * A handler that tracks predicted state starts tracking Replicated
 	 * so a rewind restores it, and a write marks the frame as the replay's to recompute.

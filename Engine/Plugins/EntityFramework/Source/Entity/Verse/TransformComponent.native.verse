@@ -164,7 +164,7 @@ transform_component<native><public> := class<final><final_super>(component):
     OnRep_OriginProxyInternal<private><native>()<transacts>:void
 
 @doc("Returns the global transform of this entity, in the case the entity does not have a transform_component it will return the transform of the first parent that has a transform. {
-}From <predicts> code on a client, a transform that follows an origin, itself or through an ancestor, refuses the read: a resimulation never rewinds what the origin follows.")
+}From <predicts> code on a client, a transform that follows an origin other than an entity, itself or through an ancestor, refuses the read: a resimulation never rewinds what such an origin follows.")
 (InEntity:entity).GetGlobalTransform<native><public>()<predicts><transacts>:transform
 
 @deprecated{Message := "Use GetGlobalTransform, which carries <predicts>."}

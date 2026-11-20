@@ -6,8 +6,11 @@
 #include "Cadence/CadenceStateCacheSubsystem.h"
 #include "Cadence/CadenceSubsystem.h"
 #include "Components/SceneComponent.h"
+#include "Containers/Map.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "HAL/IConsoleManager.h"
+#include "Math/Transform.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_EDITOR
@@ -200,6 +203,89 @@ namespace UE::Cadence::Tests::Private::ReportsSpec
 		TWeakObjectPtr<const UObject> Followed;
 	};
 
+	/**
+	 * A tracked source whose state is relative to a dependent it names, as an entity transform under an origin is.
+	 * It keeps what a replay hands back.
+	 */
+	class FDependentSource : public ICadenceStateSource
+	{
+	public:
+		explicit FDependentSource(AActor* InActor)
+			: Actor(InActor)
+		{
+		}
+
+		/** What one call of a replay handed the source. */
+		enum class ERestore : uint8
+		{
+			/** The dependent a capture recorded. */
+			Recorded,
+			/** That the source named no dependent at a capture. */
+			None,
+			/** Its own dependent, to take back. */
+			Live
+		};
+
+		/** One call of a replay: what it handed and, for a dependent a capture recorded, its transform with the tag and the object it came with. */
+		struct FRestore
+		{
+			FTransform DependentTransform = FTransform::Identity;
+			uint32 DependentTag = 0;
+			TWeakObjectPtr<UObject> DependentObject;
+			ERestore Restore = ERestore::Recorded;
+		};
+
+		/** The dependent as it stands and the tag that tells it from another: a test moves the one and changes the other. */
+		FTransform DependentTransform = FTransform::Identity;
+		uint32 DependentTag = 1;
+		/** The object the dependent follows, for a test that names one. */
+		TWeakObjectPtr<UObject> DependentObject;
+		/** False while the source's state is relative to nothing. */
+		bool bNamesDependent = true;
+		/** Every call of a replay, in order. */
+		TArray<FRestore> Restores;
+		mutable int32 NumDependentReads = 0;
+
+		virtual bool ReadState_GameThread(FCadenceBodyState& OutState) const override
+		{
+			if (!Actor.IsValid())
+			{
+				return false;
+			}
+			OutState.X = Actor->GetActorLocation();
+			OutState.R = Actor->GetActorQuat();
+			return true;
+		}
+		virtual bool RestoreState_GameThread(const FCadenceBodyState& State) override
+		{
+			return Actor.IsValid() && Actor->SetActorLocationAndRotation(State.X, State.R);
+		}
+		virtual bool IsValid_GameThread() const override
+		{
+			return Actor.IsValid();
+		}
+		virtual bool ReadDependentTransform_GameThread(FCadenceDependentTransform& OutDependent) const override
+		{
+			++NumDependentReads;
+			OutDependent.Transform = DependentTransform;
+			OutDependent.Tag = DependentTag;
+			OutDependent.Object = DependentObject;
+			return bNamesDependent;
+		}
+		/** The source's own dependent stays as it is: a replay hands a capture's over, and the source keeps its own aside meanwhile. */
+		virtual void RestoreDependentTransform_GameThread(const FCadenceDependentTransform* InDependent) override
+		{
+			Restores.Add(InDependent != nullptr ? FRestore{ InDependent->Transform, InDependent->Tag, InDependent->Object } : FRestore{ FTransform::Identity, 0, nullptr, ERestore::None });
+		}
+		virtual void RestoreLiveDependentTransform_GameThread() override
+		{
+			Restores.Add({ FTransform::Identity, 0, nullptr, ERestore::Live });
+		}
+
+	private:
+		TWeakObjectPtr<AActor> Actor;
+	};
+
 	static AActor* SpawnTrackableActor(UWorld& World, const FVector& Location)
 	{
 		AActor* Actor = World.SpawnActor<AActor>();
@@ -228,11 +314,56 @@ BEGIN_DEFINE_CADENCE_SPEC(FCadenceReportsSpec, UE::Cadence::Tests::FWorldsSpecBa
 
 	/** A recent client frame whose slot has a server stamp, and the server frame that maps onto it; false if none. */
 	bool FindStampedFrame(int32 FramesBack, uint64& OutLocalFrame, int32& OutServerFrame) const;
+
+	/**
+	 * A new client actor at Location tracked through a source that names a dependent.
+	 * Null, with an error, when it could not be tracked.
+	 */
+	TSharedPtr<UE::Cadence::Tests::Private::ReportsSpec::FDependentSource> TrackDependentSource(const FVector& Location, AActor*& OutActor);
+
+	/**
+	 * Runs the ticks a dozen captures take, with the dependent of each of Sources one step further along X in each tick.
+	 * OutCapturedX holds, per capture frame, the X its capture read.
+	 */
+	void CaptureMovingDependents(TConstArrayView<TSharedPtr<UE::Cadence::Tests::Private::ReportsSpec::FDependentSource>> Sources, TMap<uint64, double>& OutCapturedX);
+
+	/**
+	 * The frames from FirstFrame up to the live slot, that slot left out, at which Object's source holds a capture.
+	 * They are what a replay from FirstFrame restores, in order.
+	 */
+	TArray<uint64> CapturedFramesFrom(const UObject* Object, uint64 FirstFrame) const;
+
+	/**
+	 * The newest capture at least FramesBack frames behind Frame, for a replay to rewind to.
+	 * False, with an error, when none is held.
+	 */
+	bool FindCaptureBehind(uint64 Frame, uint64 FramesBack, uint64& OutCaptureFrame);
+
+	/**
+	 * The calls a replay makes on the state cache from RewindFrame to the live slot.
+	 * They are the resim bracket, the rewind, then the recapture of every frame up to the present.
+	 */
+	void ReplayFrom(uint64 RewindFrame);
+
+	/** Checks that a replay handed Source what Expected holds, in order, one per frame of Frames, then had it take its own dependent back. */
+	void CheckRestores(const UE::Cadence::Tests::Private::ReportsSpec::FDependentSource& Source, TConstArrayView<uint64> Frames,
+		TConstArrayView<UE::Cadence::Tests::Private::ReportsSpec::FDependentSource::FRestore> Expected);
 END_DEFINE_CADENCE_SPEC(FCadenceReportsSpec)
 
 bool FCadenceReportsSpec::SetUpWorlds()
 {
 	Fixture.CVars.SetInt(TEXT("cadence.Debug.Reports"), 1);
+	/** The tests on a dependent transform read what a replay hands back: the switch is set here, whatever the environment holds. */
+	Fixture.CVars.SetInt(TEXT("cadence.StateCache.RestoreDependentTransforms"), 1);
+	const IConsoleVariable* RestoreDependentsCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("cadence.StateCache.RestoreDependentTransforms"));
+	if (!TestNotNull(TEXT("cadence.StateCache.RestoreDependentTransforms exists"), RestoreDependentsCVar))
+	{
+		return false;
+	}
+	if (!TestTrue(TEXT("cadence.StateCache.RestoreDependentTransforms reads 1"), RestoreDependentsCVar->GetInt() == 1))
+	{
+		return false;
+	}
 	if (!UE::Cadence::Tests::FWorldsSpecBase::SetUpWorlds())
 	{
 		return false;
@@ -290,6 +421,116 @@ bool FCadenceReportsSpec::FindStampedFrame(int32 FramesBack, uint64& OutLocalFra
 		}
 	}
 	return false;
+}
+
+TSharedPtr<UE::Cadence::Tests::Private::ReportsSpec::FDependentSource> FCadenceReportsSpec::TrackDependentSource(const FVector& Location, AActor*& OutActor)
+{
+	using namespace UE::Cadence::Tests::Private::ReportsSpec;
+
+	OutActor = SpawnTrackableActor(*Fixture.ClientContext.World, Location);
+	if (OutActor == nullptr)
+	{
+		AddError(TEXT("Couldn't spawn an actor on the client"));
+		return nullptr;
+	}
+	const TSharedRef<FDependentSource> Source = MakeShared<FDependentSource>(OutActor);
+	if (StateCache->RegisterSource(Source, OutActor) == INDEX_NONE)
+	{
+		AddError(TEXT("Couldn't track a source with a dependent on the client"));
+		return nullptr;
+	}
+	return Source;
+}
+
+void FCadenceReportsSpec::CaptureMovingDependents(TConstArrayView<TSharedPtr<UE::Cadence::Tests::Private::ReportsSpec::FDependentSource>> Sources, TMap<uint64, double>& OutCapturedX)
+{
+	const UWorld* ClientWorld = Fixture.ClientContext.World;
+	const uint64 FirstCapture = UCadenceSubsystem::GetCadenceFrameNumber(ClientWorld) + 1;
+	uint64 NewestCapture = FirstCapture;
+	/** A dozen captures, however many ticks they take: the fixed tick runs a frame every few ticks. */
+	for (int32 Step = 1; NewestCapture < FirstCapture + 12 && Step <= 240; ++Step)
+	{
+		const double X = 100.0 * Step;
+		for (const TSharedPtr<UE::Cadence::Tests::Private::ReportsSpec::FDependentSource>& Source : Sources)
+		{
+			Source->DependentTransform.SetLocation(FVector(X, 0.0, 0.0));
+		}
+		Fixture.Tick(1);
+		/** A tick can take several captures or none, and each one it took read the dependent where this step put it. */
+		const uint64 Captured = UCadenceSubsystem::GetCadenceFrameNumber(ClientWorld) + 1;
+		for (uint64 Frame = NewestCapture + 1; Frame <= Captured; ++Frame)
+		{
+			OutCapturedX.Add(Frame, X);
+		}
+		NewestCapture = Captured;
+	}
+}
+
+TArray<uint64> FCadenceReportsSpec::CapturedFramesFrom(const UObject* Object, uint64 FirstFrame) const
+{
+	TArray<uint64> Frames;
+	const uint64 LiveSlotFrame = UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World) + 1;
+	FCadenceSourceState Captured;
+	for (uint64 Frame = FirstFrame; Frame < LiveSlotFrame; ++Frame)
+	{
+		if (StateCache->ReadCapturedState(Object, Frame, Captured))
+		{
+			Frames.Add(Frame);
+		}
+	}
+	return Frames;
+}
+
+bool FCadenceReportsSpec::FindCaptureBehind(uint64 Frame, uint64 FramesBack, uint64& OutCaptureFrame)
+{
+	OutCaptureFrame = (Frame > FramesBack) ? StateCache->FreshFrameAtOrBefore(Frame - FramesBack) : TNumericLimits<uint64>::Max();
+	if (OutCaptureFrame == TNumericLimits<uint64>::Max())
+	{
+		AddError(FString::Printf(TEXT("No capture %llu frames behind frame %llu"), static_cast<unsigned long long>(FramesBack), static_cast<unsigned long long>(Frame)));
+		return false;
+	}
+	return true;
+}
+
+void FCadenceReportsSpec::CheckRestores(const UE::Cadence::Tests::Private::ReportsSpec::FDependentSource& Source, TConstArrayView<uint64> Frames,
+	TConstArrayView<UE::Cadence::Tests::Private::ReportsSpec::FDependentSource::FRestore> Expected)
+{
+	using ERestore = UE::Cadence::Tests::Private::ReportsSpec::FDependentSource::ERestore;
+
+	if (!TestEqual(TEXT("The replay made one call per capture it restored, then one for the source to take its own dependent back"), Source.Restores.Num(), Expected.Num() + 1))
+	{
+		return;
+	}
+	for (int32 Index = 0; Index < Expected.Num(); ++Index)
+	{
+		const FString Where = Frames.IsValidIndex(Index) ? FString::Printf(TEXT("Frame %llu"), static_cast<unsigned long long>(Frames[Index])) : FString(TEXT("A capture past the frames given"));
+		const bool bExpectsNone = Expected[Index].Restore == ERestore::None;
+		if (!TestTrue(FString::Printf(TEXT("%s was handed %s"), *Where, bExpectsNone ? TEXT("that it named no dependent") : TEXT("the dependent it recorded")), Source.Restores[Index].Restore == Expected[Index].Restore) || bExpectsNone)
+		{
+			continue;
+		}
+		const double ExpectedX = Expected[Index].DependentTransform.GetLocation().X;
+		const double HandedX = Source.Restores[Index].DependentTransform.GetLocation().X;
+		TestTrue(FString::Printf(TEXT("%s was handed the dependent at X %.0f: got X %.1f"), *Where, ExpectedX, HandedX), FMath::IsNearlyEqual(HandedX, ExpectedX, 0.01));
+		TestEqual(FString::Printf(TEXT("%s was handed it under the tag it was captured under"), *Where), Source.Restores[Index].DependentTag, Expected[Index].DependentTag);
+		TestTrue(FString::Printf(TEXT("%s was handed it with %s"), *Where, Expected[Index].DependentObject.IsValid() ? TEXT("the object it was captured with") : TEXT("no object")),
+			Source.Restores[Index].DependentObject.IsValid() == Expected[Index].DependentObject.IsValid() && Source.Restores[Index].DependentObject == Expected[Index].DependentObject);
+	}
+	TestTrue(TEXT("The last call had the source take its own dependent back"), Source.Restores.Last().Restore == ERestore::Live);
+}
+
+void FCadenceReportsSpec::ReplayFrom(uint64 RewindFrame)
+{
+	const uint64 LiveSlotFrame = UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World) + 1;
+	TArray<UObject*> Restored;
+	TArray<UObject*> Skipped;
+	StateCache->SetResimInProgress(true);
+	StateCache->RewindAllToFrame(RewindFrame, Restored, Skipped, LiveSlotFrame);
+	for (uint64 Frame = RewindFrame + 1; Frame <= LiveSlotFrame; ++Frame)
+	{
+		StateCache->RecaptureFrame(Frame, Restored, LiveSlotFrame);
+	}
+	StateCache->SetResimInProgress(false);
 }
 
 void FCadenceReportsSpec::Define()
@@ -1153,9 +1394,659 @@ void FCadenceReportsSpec::Define()
 			TestFalse(TEXT("No offset is left fading, 2 s of half-life or not: neither the first correction's nor one for the second"), StateCache->GetVisualOffset(Actor, Translation, Rotation));
 			TestEqual(TEXT("The source was told once that its offset is gone"), Source->NumClears - ClearsBefore, 1);
 		});
+
+		It("replay restores the dependent transform", [this]()
+		{
+			/**
+			 * A source whose state is relative to a dependent names that dependent's transform with every capture.
+			 * A replay hands each capture it restores its own back, under the tag the source named with it.
+			 * A source that never named a dependent gets no call.
+			 */
+			AActor* Actor = nullptr;
+			AActor* FreeActor = nullptr;
+			const TSharedPtr<FDependentSource> Source = TrackDependentSource(FVector(100.0, 300.0, 50.0), Actor);
+			const TSharedPtr<FDependentSource> FreeSource = TrackDependentSource(FVector(100.0, 600.0, 50.0), FreeActor);
+			if (!Source.IsValid() || !FreeSource.IsValid())
+			{
+				return;
+			}
+			FreeSource->bNamesDependent = false;
+			TMap<uint64, double> CapturedX;
+			CaptureMovingDependents(MakeArrayView(&Source, 1), CapturedX);
+			uint64 RewindFrame = 0;
+			if (!FindCaptureBehind(UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World), 4, RewindFrame))
+			{
+				return;
+			}
+			const TArray<uint64> Frames = CapturedFramesFrom(Actor, RewindFrame);
+			if (!TestTrue(TEXT("The source holds captures from the rewind frame to the head"), Frames.Num() >= 2))
+			{
+				return;
+			}
+			TArray<FDependentSource::FRestore> Expected;
+			for (const uint64 Frame : Frames)
+			{
+				Expected.Add({ FTransform(FVector(CapturedX.FindRef(Frame), 0.0, 0.0)), Source->DependentTag });
+			}
+
+			ReplayFrom(RewindFrame);
+			CheckRestores(*Source, Frames, Expected);
+			TestEqual(TEXT("The source that never named a dependent got no call"), FreeSource->Restores.Num(), 0);
+		});
+
+		It("dependent transform back after replay", [this]()
+		{
+			/**
+			 * A source keeps its own dependent aside while a replay hands it those of its captures.
+			 * The replay has it take its own back once, after every capture's: at the live slot, or when it ends short of it.
+			 * It reads no dependent of the source meanwhile.
+			 */
+			AActor* Actor = nullptr;
+			const TSharedPtr<FDependentSource> Source = TrackDependentSource(FVector(100.0, 300.0, 50.0), Actor);
+			if (!Source.IsValid())
+			{
+				return;
+			}
+			TMap<uint64, double> CapturedX;
+			CaptureMovingDependents(MakeArrayView(&Source, 1), CapturedX);
+			uint64 RewindFrame = 0;
+			if (!FindCaptureBehind(UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World), 4, RewindFrame))
+			{
+				return;
+			}
+			const auto IsLive = [](const FDependentSource::FRestore& Restore) { return Restore.Restore == FDependentSource::ERestore::Live; };
+			const int32 ReadsBefore = Source->NumDependentReads;
+
+			ReplayFrom(RewindFrame);
+			TestTrue(FString::Printf(TEXT("A replay up to the live slot handed captures' dependents, then had the source take its own back, once and last: %d calls, %d of them for its own"),
+				Source->Restores.Num(), Source->Restores.FilterByPredicate(IsLive).Num()),
+				Source->Restores.Num() >= 2 && IsLive(Source->Restores.Last()) && Source->Restores.FilterByPredicate(IsLive).Num() == 1);
+			TestEqual(TEXT("The replay read no dependent of the source, which may be a capture's by then"), Source->NumDependentReads - ReadsBefore, 0);
+
+			/** Cut short: the rewind alone, with no frame replayed up to the live slot. */
+			Source->Restores.Reset();
+			TArray<UObject*> Restored;
+			TArray<UObject*> Skipped;
+			StateCache->SetResimInProgress(true);
+			StateCache->RewindAllToFrame(RewindFrame, Restored, Skipped, UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World) + 1);
+			StateCache->SetResimInProgress(false);
+			TestTrue(FString::Printf(TEXT("A replay cut short handed the rewind frame's dependent, then had the source take its own back: %d calls, %d of them for its own"),
+				Source->Restores.Num(), Source->Restores.FilterByPredicate(IsLive).Num()),
+				Source->Restores.Num() == 2 && !IsLive(Source->Restores[0]) && IsLive(Source->Restores[1]));
+		});
+
+		It("dependent transform back with the prediction", [this]()
+		{
+			/**
+			 * A replay that is skipped or stops short puts the head's prediction back and replays no frame up to the live slot.
+			 * The source takes its own dependent back with that prediction, so what is computed before the bracket closes reads it where it stands.
+			 * Closing the bracket then has nothing left to hand back.
+			 */
+			AActor* Actor = nullptr;
+			const TSharedPtr<FDependentSource> Source = TrackDependentSource(FVector(100.0, 300.0, 50.0), Actor);
+			if (!Source.IsValid())
+			{
+				return;
+			}
+			TMap<uint64, double> CapturedX;
+			CaptureMovingDependents(MakeArrayView(&Source, 1), CapturedX);
+			uint64 RewindFrame = 0;
+			if (!FindCaptureBehind(UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World), 4, RewindFrame))
+			{
+				return;
+			}
+			const auto IsLive = [](const FDependentSource::FRestore& Restore) { return Restore.Restore == FDependentSource::ERestore::Live; };
+			const uint64 LiveSlotFrame = UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World) + 1;
+			TArray<UObject*> Restored;
+			TArray<UObject*> Skipped;
+			StateCache->SetResimInProgress(true);
+			StateCache->RewindAllToFrame(RewindFrame, Restored, Skipped, LiveSlotFrame);
+			StateCache->RestorePredictedAtFrame(LiveSlotFrame, Restored);
+			/** Read while the bracket is open and judged once it is closed, so a failure leaves the state cache out of the bracket. */
+			const TArray<FDependentSource::FRestore> BeforeClose = Source->Restores;
+			StateCache->SetResimInProgress(false);
+
+			TestTrue(TEXT("The rewind restored the source"), Restored.Contains(Actor));
+			TestTrue(FString::Printf(TEXT("The prediction put back had the source take its own dependent back, after the rewind frame's: %d calls before the bracket closed, %d of them for its own"),
+				BeforeClose.Num(), BeforeClose.FilterByPredicate(IsLive).Num()),
+				BeforeClose.Num() == 2 && !IsLive(BeforeClose[0]) && IsLive(BeforeClose[1]));
+			TestEqual(TEXT("Closing the bracket handed nothing more back"), Source->Restores.Num(), BeforeClose.Num());
+		});
+
+		It("replay hands back the tag of each capture", [this]()
+		{
+			/**
+			 * A capture taken under another dependent than the one in place recorded a transform in that dependent's space.
+			 * A replay hands it back under the tag it was captured under, which is how the source tells.
+			 */
+			AActor* Actor = nullptr;
+			const TSharedPtr<FDependentSource> Source = TrackDependentSource(FVector(100.0, 300.0, 50.0), Actor);
+			if (!Source.IsValid())
+			{
+				return;
+			}
+			TMap<uint64, double> CapturedX;
+			CaptureMovingDependents(MakeArrayView(&Source, 1), CapturedX);
+			uint64 RewindFrame = 0;
+			if (!FindCaptureBehind(UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World), 4, RewindFrame))
+			{
+				return;
+			}
+			const TArray<uint64> Frames = CapturedFramesFrom(Actor, RewindFrame);
+			if (!TestTrue(TEXT("The source holds captures from the rewind frame to the head"), Frames.Num() >= 2))
+			{
+				return;
+			}
+			/** Another dependent from here on, as a change of what the source follows that brought no state with it. */
+			const FVector PresentLocation(-500.0, 0.0, 0.0);
+			const uint32 CapturedTag = Source->DependentTag;
+			const uint32 PresentTag = CapturedTag + 1;
+			Source->DependentTag = PresentTag;
+			Source->DependentTransform.SetLocation(PresentLocation);
+			TArray<FDependentSource::FRestore> Expected;
+			for (const uint64 Frame : Frames)
+			{
+				Expected.Add({ FTransform(FVector(CapturedX.FindRef(Frame), 0.0, 0.0)), CapturedTag });
+			}
+
+			ReplayFrom(RewindFrame);
+			CheckRestores(*Source, Frames, Expected);
+		});
+
+		It("dependent object gone comes back null", [this]()
+		{
+			/**
+			 * A source may name the object its dependent follows, and a replay hands it back with the capture that read it.
+			 * The record holds it weakly: once the object is gone a replay hands the same captures back with their transform and no object.
+			 */
+			AActor* Actor = nullptr;
+			const TSharedPtr<FDependentSource> Source = TrackDependentSource(FVector(100.0, 300.0, 50.0), Actor);
+			AActor* Followed = SpawnTrackableActor(*Fixture.ClientContext.World, FVector(100.0, 900.0, 50.0));
+			if (!Source.IsValid() || !TestNotNull(TEXT("The actor the dependent follows"), Followed))
+			{
+				return;
+			}
+			Source->DependentObject = Followed;
+			TMap<uint64, double> CapturedX;
+			CaptureMovingDependents(MakeArrayView(&Source, 1), CapturedX);
+			uint64 RewindFrame = 0;
+			if (!FindCaptureBehind(UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World), 4, RewindFrame))
+			{
+				return;
+			}
+			const TArray<uint64> Frames = CapturedFramesFrom(Actor, RewindFrame);
+			if (!TestTrue(TEXT("The source holds captures from the rewind frame to the head"), Frames.Num() >= 2))
+			{
+				return;
+			}
+			TArray<FDependentSource::FRestore> Expected;
+			for (const uint64 Frame : Frames)
+			{
+				Expected.Add({ FTransform(FVector(CapturedX.FindRef(Frame), 0.0, 0.0)), Source->DependentTag, Followed });
+			}
+
+			ReplayFrom(RewindFrame);
+			CheckRestores(*Source, Frames, Expected);
+
+			/** The followed object goes, and the source names none from then on. */
+			Followed->Destroy();
+			Source->DependentObject = nullptr;
+			Source->Restores.Reset();
+			for (FDependentSource::FRestore& Restore : Expected)
+			{
+				Restore.DependentObject = nullptr;
+			}
+			ReplayFrom(RewindFrame);
+			CheckRestores(*Source, Frames, Expected);
+		});
+
+		It("replicated state moves the dependent record", [this]()
+		{
+			/**
+			 * A replicated state that lands under another dependent than its capture recorded is in the new dependent's space,
+			 * and so is every capture after it: their records take the dependent in place, and the captures before keep theirs.
+			 * A payload copy tells nothing of what a state follows and moves no record.
+			 */
+			const FVector Location(100.0, 300.0, 50.0);
+			const FVector PayloadLocation(100.0, 600.0, 50.0);
+			AActor* Actor = nullptr;
+			AActor* PayloadActor = nullptr;
+			const TSharedPtr<FDependentSource> Sources[] = { TrackDependentSource(Location, Actor), TrackDependentSource(PayloadLocation, PayloadActor) };
+			if (!Sources[0].IsValid() || !Sources[1].IsValid())
+			{
+				return;
+			}
+			TMap<uint64, double> CapturedX;
+			CaptureMovingDependents(Sources, CapturedX);
+			/** Another dependent in place for both, then one state for each at the same frame: replication's and a payload copy. */
+			const FVector PresentLocation(-500.0, 0.0, 0.0);
+			const uint32 CapturedTag = Sources[0]->DependentTag;
+			const uint32 PresentTag = CapturedTag + 1;
+			for (const TSharedPtr<FDependentSource>& Source : Sources)
+			{
+				Source->DependentTag = PresentTag;
+				Source->DependentTransform.SetLocation(PresentLocation);
+			}
+			uint64 LocalFrame = 0;
+			int32 ServerFrame = 0;
+			if (!FindStampedFrame(3, LocalFrame, ServerFrame))
+			{
+				AddError(TEXT("No recent client frame with a server stamp"));
+				return;
+			}
+			StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			StateCache->TryConsumeAuthoritativeState(PayloadActor, ServerFrame, PayloadLocation, FQuat::Identity, nullptr, nullptr, nullptr, nullptr,
+				IReplicatedMovementHandler::EChannel::Payload);
+			/** The states sit in their slots: the replays they asked for are left out, the test runs its own from further back. */
+			TArray<FCadenceGTResimTarget> Queued;
+			StateCache->TakePendingGTResims(Queued);
+			const uint64 LandedFrame = StateCache->SnapToCaptureFrame(LocalFrame);
+			uint64 RewindFrame = 0;
+			if (!FindCaptureBehind(LandedFrame, 2, RewindFrame))
+			{
+				return;
+			}
+			const TArray<uint64> Frames = CapturedFramesFrom(Actor, RewindFrame);
+			const TArray<uint64> PayloadFrames = CapturedFramesFrom(PayloadActor, RewindFrame);
+			if (!TestTrue(FString::Printf(TEXT("Both sources hold captures on each side of the landed frame %llu"), static_cast<unsigned long long>(LandedFrame)),
+				Frames.Num() >= 2 && Frames[0] < LandedFrame && Frames.Contains(LandedFrame) && PayloadFrames == Frames))
+			{
+				return;
+			}
+			TArray<FDependentSource::FRestore> Expected;
+			TArray<FDependentSource::FRestore> PayloadExpected;
+			for (const uint64 Frame : Frames)
+			{
+				const FDependentSource::FRestore Recorded = { FTransform(FVector(CapturedX.FindRef(Frame), 0.0, 0.0)), CapturedTag };
+				const FDependentSource::FRestore Moved = { FTransform(PresentLocation), PresentTag };
+				Expected.Add(Frame < LandedFrame ? Recorded : Moved);
+				PayloadExpected.Add(Recorded);
+			}
+
+			ReplayFrom(RewindFrame);
+			CheckRestores(*Sources[0], Frames, Expected);
+			CheckRestores(*Sources[1], PayloadFrames, PayloadExpected);
+		});
+
+		It("capture that named no dependent hands none back", [this]()
+		{
+			/**
+			 * A source may name a dependent at some captures and none at others.
+			 * A replay hands each capture what it recorded: the dependent, or that the source named none.
+			 * The captures a source holds from before it first named one count as naming none.
+			 */
+			AActor* Actor = nullptr;
+			const TSharedPtr<FDependentSource> Source = TrackDependentSource(FVector(100.0, 300.0, 50.0), Actor);
+			if (!Source.IsValid())
+			{
+				return;
+			}
+			/** None, then a dependent, then none again: a dozen captures of each. */
+			TMap<uint64, double> UnnamedX;
+			TMap<uint64, double> CapturedX;
+			Source->bNamesDependent = false;
+			CaptureMovingDependents(MakeArrayView(&Source, 1), UnnamedX);
+			Source->bNamesDependent = true;
+			CaptureMovingDependents(MakeArrayView(&Source, 1), CapturedX);
+			Source->bNamesDependent = false;
+			CaptureMovingDependents(MakeArrayView(&Source, 1), UnnamedX);
+			TArray<uint64> NamedFrames;
+			CapturedX.GetKeys(NamedFrames);
+			NamedFrames.Sort();
+			uint64 RewindFrame = 0;
+			if (!TestTrue(TEXT("The source named a dependent at some captures"), NamedFrames.Num() > 0) || !FindCaptureBehind(NamedFrames[0], 3, RewindFrame))
+			{
+				return;
+			}
+			const TArray<uint64> Frames = CapturedFramesFrom(Actor, RewindFrame);
+			if (!TestTrue(TEXT("The source holds captures from before it named a dependent to after it named none again"),
+				Frames.Num() >= 3 && Frames[0] < NamedFrames[0] && Frames.Contains(NamedFrames[0]) && Frames.Last() > NamedFrames.Last()))
+			{
+				return;
+			}
+			TArray<FDependentSource::FRestore> Expected;
+			for (const uint64 Frame : Frames)
+			{
+				const double* NamedX = CapturedX.Find(Frame);
+				Expected.Add(NamedX != nullptr ? FDependentSource::FRestore{ FTransform(FVector(*NamedX, 0.0, 0.0)), Source->DependentTag } : FDependentSource::FRestore{ FTransform::Identity, 0, nullptr, FDependentSource::ERestore::None });
+			}
+
+			ReplayFrom(RewindFrame);
+			CheckRestores(*Source, Frames, Expected);
+		});
+
+		It("replicated state records a dependent set or reset", [this]()
+		{
+			/**
+			 * A replicated state may land with no dependent in place where its capture recorded one, or with one in place where it recorded none.
+			 * Either is another dependent than the capture's.
+			 * The captures from the landed one on take what is in place, and the captures before keep theirs.
+			 * A source that had named no dependent before the landing holds its earlier captures as naming none.
+			 */
+			const FVector ResetLocation(100.0, 300.0, 50.0);
+			const FVector SetLocation(100.0, 600.0, 50.0);
+			AActor* ResetActor = nullptr;
+			AActor* SetActor = nullptr;
+			const TSharedPtr<FDependentSource> ResetSource = TrackDependentSource(ResetLocation, ResetActor);
+			const TSharedPtr<FDependentSource> SetSource = TrackDependentSource(SetLocation, SetActor);
+			if (!ResetSource.IsValid() || !SetSource.IsValid())
+			{
+				return;
+			}
+			SetSource->bNamesDependent = false;
+			const TSharedPtr<FDependentSource> Sources[] = { ResetSource, SetSource };
+			TMap<uint64, double> CapturedX;
+			CaptureMovingDependents(Sources, CapturedX);
+			/** The one names none from here on, the other names a dependent, then one replicated state for each at the same frame. */
+			const FVector PresentLocation(-500.0, 0.0, 0.0);
+			ResetSource->bNamesDependent = false;
+			SetSource->bNamesDependent = true;
+			SetSource->DependentTransform.SetLocation(PresentLocation);
+			uint64 LocalFrame = 0;
+			int32 ServerFrame = 0;
+			if (!FindStampedFrame(3, LocalFrame, ServerFrame))
+			{
+				AddError(TEXT("No recent client frame with a server stamp"));
+				return;
+			}
+			StateCache->TryConsumeAuthoritativeState(ResetActor, ServerFrame, ResetLocation, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			StateCache->TryConsumeAuthoritativeState(SetActor, ServerFrame, SetLocation, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			/** The states sit in their slots: the replays they asked for are left out, the test runs its own from further back. */
+			TArray<FCadenceGTResimTarget> Queued;
+			StateCache->TakePendingGTResims(Queued);
+			const uint64 LandedFrame = StateCache->SnapToCaptureFrame(LocalFrame);
+			uint64 RewindFrame = 0;
+			if (!FindCaptureBehind(LandedFrame, 2, RewindFrame))
+			{
+				return;
+			}
+			const TArray<uint64> Frames = CapturedFramesFrom(ResetActor, RewindFrame);
+			if (!TestTrue(FString::Printf(TEXT("Both sources hold captures on each side of the landed frame %llu"), static_cast<unsigned long long>(LandedFrame)),
+				Frames.Num() >= 2 && Frames[0] < LandedFrame && Frames.Contains(LandedFrame) && CapturedFramesFrom(SetActor, RewindFrame) == Frames))
+			{
+				return;
+			}
+			TArray<FDependentSource::FRestore> ResetExpected;
+			TArray<FDependentSource::FRestore> SetExpected;
+			for (const uint64 Frame : Frames)
+			{
+				const FDependentSource::FRestore Recorded = { FTransform(FVector(CapturedX.FindRef(Frame), 0.0, 0.0)), ResetSource->DependentTag };
+				const FDependentSource::FRestore InPlace = { FTransform(PresentLocation), SetSource->DependentTag };
+				const FDependentSource::FRestore Unnamed = { FTransform::Identity, 0, nullptr, FDependentSource::ERestore::None };
+				ResetExpected.Add(Frame < LandedFrame ? Recorded : Unnamed);
+				SetExpected.Add(Frame < LandedFrame ? Unnamed : InPlace);
+			}
+
+			ReplayFrom(RewindFrame);
+			CheckRestores(*ResetSource, Frames, ResetExpected);
+			CheckRestores(*SetSource, Frames, SetExpected);
+		});
+
+		It("dependent change lands at its server frame", [this]()
+		{
+			/**
+			 * A change of what a source's state is relative to comes with the server frame it was made at, and with no state.
+			 * The captures from the one that frame lands in on take the dependent in place, and the captures before keep theirs.
+			 * It queues no resim: a replay that comes for another reason reads the frames against the right dependent.
+			 * A source first captured after that frame has every capture it holds take the dependent in place.
+			 */
+			AActor* Actor = nullptr;
+			const TSharedPtr<FDependentSource> Source = TrackDependentSource(FVector(100.0, 300.0, 50.0), Actor);
+			if (!Source.IsValid())
+			{
+				return;
+			}
+			TMap<uint64, double> CapturedX;
+			CaptureMovingDependents(MakeArrayView(&Source, 1), CapturedX);
+			/** Tracked late: its first capture comes after the frame the change is stamped with. */
+			AActor* LateActor = nullptr;
+			const TSharedPtr<FDependentSource> LateSource = TrackDependentSource(FVector(100.0, 600.0, 50.0), LateActor);
+			if (!LateSource.IsValid())
+			{
+				return;
+			}
+			/** A few captures of it, however many ticks they take. */
+			const uint64 TrackedAtFrame = UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World);
+			for (int32 Step = 0; UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World) < TrackedAtFrame + 3 && Step < 60; ++Step)
+			{
+				Fixture.Tick(1);
+			}
+			/** Another dependent in place for both, as replication leaves it, and no state with it. */
+			const FVector PresentLocation(-500.0, 0.0, 0.0);
+			const uint32 CapturedTag = Source->DependentTag;
+			const uint32 PresentTag = CapturedTag + 1;
+			for (const TSharedPtr<FDependentSource>& Changed : { Source, LateSource })
+			{
+				Changed->DependentTag = PresentTag;
+				Changed->DependentTransform.SetLocation(PresentLocation);
+			}
+			uint64 LocalFrame = 0;
+			int32 ServerFrame = 0;
+			if (!FindStampedFrame(6, LocalFrame, ServerFrame))
+			{
+				AddError(TEXT("No recent client frame with a server stamp"));
+				return;
+			}
+			TArray<FCadenceGTResimTarget> QueuedBefore;
+			StateCache->TakePendingGTResims(QueuedBefore);
+			StateCache->ConsumeAuthoritativeDependentChange(Actor, ServerFrame);
+			StateCache->ConsumeAuthoritativeDependentChange(LateActor, ServerFrame);
+			TArray<FCadenceGTResimTarget> Queued;
+			StateCache->TakePendingGTResims(Queued);
+			TestEqual(TEXT("A change of dependent queued no resim"), Queued.Num(), 0);
+
+			const uint64 LandedFrame = StateCache->SnapToCaptureFrame(LocalFrame);
+			uint64 RewindFrame = 0;
+			if (!FindCaptureBehind(LandedFrame, 2, RewindFrame))
+			{
+				return;
+			}
+			const TArray<uint64> Frames = CapturedFramesFrom(Actor, RewindFrame);
+			const TArray<uint64> LateFrames = CapturedFramesFrom(LateActor, RewindFrame);
+			if (!TestTrue(FString::Printf(TEXT("The first source holds captures on each side of the landed frame %llu, the late one only after it"), static_cast<unsigned long long>(LandedFrame)),
+				Frames.Num() >= 2 && Frames[0] < LandedFrame && Frames.Contains(LandedFrame) && LateFrames.Num() >= 1 && LateFrames[0] > LandedFrame))
+			{
+				return;
+			}
+			const FDependentSource::FRestore Moved = { FTransform(PresentLocation), PresentTag };
+			TArray<FDependentSource::FRestore> Expected;
+			for (const uint64 Frame : Frames)
+			{
+				Expected.Add(Frame < LandedFrame ? FDependentSource::FRestore{ FTransform(FVector(CapturedX.FindRef(Frame), 0.0, 0.0)), CapturedTag } : Moved);
+			}
+			TArray<FDependentSource::FRestore> LateExpected;
+			LateExpected.Init(Moved, LateFrames.Num());
+
+			ReplayFrom(RewindFrame);
+			CheckRestores(*Source, Frames, Expected);
+			/** A replay from before a source's first capture leaves that source out: one from that capture hands it its own. */
+			LateSource->Restores.Reset();
+			ReplayFrom(LateFrames[0]);
+			CheckRestores(*LateSource, LateFrames, LateExpected);
+		});
+
+		It("dependent change older than the history moves every record", [this]()
+		{
+			/**
+			 * A change of what a source's state is relative to may be stamped with a frame from before the oldest capture held.
+			 * Every capture held was then taken after it: all of them take the dependent in place.
+			 */
+			/**
+			 * A server frame that maps to a frame with no capture held at or before it.
+			 * It is counted back from the oldest capture's own, which the walk back from the head finds.
+			 */
+			const auto FindServerFrameBeforeEveryCapture = [this](int32& OutServerFrame)
+			{
+				const UWorld* ClientWorld = Fixture.ClientContext.World;
+				const uint64 Head = UCadenceSubsystem::GetCadenceFrameNumber(ClientWorld);
+				uint64 OldestCapture = TNumericLimits<uint64>::Max();
+				for (uint64 Frame = StateCache->FreshFrameAtOrBefore(Head); Frame != TNumericLimits<uint64>::Max(); Frame = (Frame > 0) ? StateCache->FreshFrameAtOrBefore(Frame - 1) : TNumericLimits<uint64>::Max())
+				{
+					OldestCapture = Frame;
+				}
+				for (int64 Back = 1; OldestCapture != TNumericLimits<uint64>::Max() && Back <= 16; ++Back)
+				{
+					int64 Candidate = 0;
+					if (CadenceMode == UE::Cadence::Tests::ECadenceMode::FixedTick)
+					{
+						/** Fixed Tick maps through the tick offset, which the head's server frame carries. */
+						Candidate = static_cast<int64>(UCadenceSubsystem::GetCadenceServerFrameNumber(ClientWorld)) - static_cast<int64>(Head - OldestCapture) - Back;
+					}
+					else
+					{
+						const FCadenceFrameMeta* Meta = StateCache->FindFrameMeta(OldestCapture);
+						Candidate = (Meta != nullptr && Meta->ServerStamp > Back) ? UCadenceSubsystem::EncodeStamp(Meta->ServerStamp - Back, 0.0) : 0;
+					}
+					uint64 MappedFrame = 0;
+					if (Candidate > 0 && StateCache->MapServerFrameToLocal(static_cast<int32>(Candidate), MappedFrame) && StateCache->FreshFrameAtOrBefore(MappedFrame) == TNumericLimits<uint64>::Max())
+					{
+						OutServerFrame = static_cast<int32>(Candidate);
+						return true;
+					}
+				}
+				return false;
+			};
+			/**
+			 * Under the variable frame the first captures predate the clocks' stamps, and no stamp maps before them.
+			 * The history turns over first.
+			 */
+			int32 ServerFrame = 0;
+			for (int32 Turn = 0; !FindServerFrameBeforeEveryCapture(ServerFrame) && Turn < 40; ++Turn)
+			{
+				Fixture.Tick(16);
+			}
+
+			AActor* Actor = nullptr;
+			const TSharedPtr<FDependentSource> Source = TrackDependentSource(FVector(100.0, 300.0, 50.0), Actor);
+			if (!Source.IsValid())
+			{
+				return;
+			}
+			TMap<uint64, double> CapturedX;
+			CaptureMovingDependents(MakeArrayView(&Source, 1), CapturedX);
+			/** Another dependent in place, as replication leaves it, and no state with it. */
+			const FVector PresentLocation(-500.0, 0.0, 0.0);
+			const uint32 PresentTag = Source->DependentTag + 1;
+			Source->DependentTag = PresentTag;
+			Source->DependentTransform.SetLocation(PresentLocation);
+			if (!TestTrue(TEXT("A server frame maps before the oldest capture held"), FindServerFrameBeforeEveryCapture(ServerFrame)))
+			{
+				return;
+			}
+			StateCache->ConsumeAuthoritativeDependentChange(Actor, ServerFrame);
+
+			/** Every capture the source holds, from its first one. */
+			const TArray<uint64> Frames = CapturedFramesFrom(Actor, 0);
+			if (!TestTrue(TEXT("The source holds captures up to the head"), Frames.Num() >= 2))
+			{
+				return;
+			}
+			TArray<FDependentSource::FRestore> Expected;
+			Expected.Init({ FTransform(PresentLocation), PresentTag }, Frames.Num());
+
+			ReplayFrom(Frames[0]);
+			CheckRestores(*Source, Frames, Expected);
+		});
+
+		It("dependent change that cannot be filed moves no record", [this]()
+		{
+			/**
+			 * A change that comes with no server frame cannot be filed at one, and a change for an object nothing tracks has no record to move.
+			 * A replay then hands every capture the dependent it recorded.
+			 */
+			AActor* Actor = nullptr;
+			const TSharedPtr<FDependentSource> Source = TrackDependentSource(FVector(100.0, 300.0, 50.0), Actor);
+			AActor* Untracked = SpawnTrackableActor(*Fixture.ClientContext.World, FVector(100.0, 900.0, 50.0));
+			if (!Source.IsValid() || !TestNotNull(TEXT("The actor nothing tracks"), Untracked))
+			{
+				return;
+			}
+			TMap<uint64, double> CapturedX;
+			CaptureMovingDependents(MakeArrayView(&Source, 1), CapturedX);
+			/** Another dependent in place, as replication leaves it, and no state with it. */
+			const uint32 CapturedTag = Source->DependentTag;
+			Source->DependentTag = CapturedTag + 1;
+			Source->DependentTransform.SetLocation(FVector(-500.0, 0.0, 0.0));
+			uint64 LocalFrame = 0;
+			int32 ServerFrame = 0;
+			if (!FindStampedFrame(6, LocalFrame, ServerFrame))
+			{
+				AddError(TEXT("No recent client frame with a server stamp"));
+				return;
+			}
+			StateCache->ConsumeAuthoritativeDependentChange(Actor, 0);
+			StateCache->ConsumeAuthoritativeDependentChange(Actor, INDEX_NONE);
+			StateCache->ConsumeAuthoritativeDependentChange(Untracked, ServerFrame);
+
+			uint64 RewindFrame = 0;
+			if (!FindCaptureBehind(StateCache->SnapToCaptureFrame(LocalFrame), 2, RewindFrame))
+			{
+				return;
+			}
+			const TArray<uint64> Frames = CapturedFramesFrom(Actor, RewindFrame);
+			if (!TestTrue(TEXT("The source holds captures from the rewind frame to the head"), Frames.Num() >= 2))
+			{
+				return;
+			}
+			TArray<FDependentSource::FRestore> Expected;
+			for (const uint64 Frame : Frames)
+			{
+				Expected.Add({ FTransform(FVector(CapturedX.FindRef(Frame), 0.0, 0.0)), CapturedTag });
+			}
+
+			ReplayFrom(RewindFrame);
+			CheckRestores(*Source, Frames, Expected);
+		});
+
+		It("dependent restore cvar off", [this]()
+		{
+			/** The kill switch: the captures still record the dependent, and a replay hands nothing back. */
+			Fixture.CVars.SetInt(TEXT("cadence.StateCache.RestoreDependentTransforms"), 0);
+			const IConsoleVariable* RestoreCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("cadence.StateCache.RestoreDependentTransforms"));
+			CADENCE_TEST_NOT_NULL(TEXT("cadence.StateCache.RestoreDependentTransforms exists"), RestoreCVar);
+			if (!TestTrue(TEXT("cadence.StateCache.RestoreDependentTransforms reads 0"), RestoreCVar->GetInt() == 0))
+			{
+				return;
+			}
+			AActor* Actor = nullptr;
+			const TSharedPtr<FDependentSource> Source = TrackDependentSource(FVector(100.0, 300.0, 50.0), Actor);
+			if (!Source.IsValid())
+			{
+				return;
+			}
+			TMap<uint64, double> CapturedX;
+			CaptureMovingDependents(MakeArrayView(&Source, 1), CapturedX);
+			uint64 RewindFrame = 0;
+			if (!FindCaptureBehind(UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World), 4, RewindFrame))
+			{
+				return;
+			}
+			ReplayFrom(RewindFrame);
+			TestEqual(TEXT("With the cvar at 0 the replay handed no dependent transform back"), Source->Restores.Num(), 0);
+
+			/** The cvar back at 1, the captures taken while it was 0 hand back what they recorded. */
+			Fixture.CVars.SetInt(TEXT("cadence.StateCache.RestoreDependentTransforms"), 1);
+			if (!TestTrue(TEXT("cadence.StateCache.RestoreDependentTransforms reads 1 again"), RestoreCVar->GetInt() == 1))
+			{
+				return;
+			}
+			const TArray<uint64> Frames = CapturedFramesFrom(Actor, RewindFrame);
+			if (!TestTrue(TEXT("The source holds captures from the rewind frame to the head"), Frames.Num() >= 2))
+			{
+				return;
+			}
+			TArray<FDependentSource::FRestore> Expected;
+			for (const uint64 Frame : Frames)
+			{
+				Expected.Add({ FTransform(FVector(CapturedX.FindRef(Frame), 0.0, 0.0)), Source->DependentTag });
+			}
+			ReplayFrom(RewindFrame);
+			CheckRestores(*Source, Frames, Expected);
+		});
 	});
 
 	// Only the variable frame has a skip test.
+	// Only it keeps a replicated state for the payload's copy.
 	DefineForCadenceMode(UE::Cadence::Tests::ECadenceMode::VariableTick, [this]()
 	{
 		It("undeclared scale is not judged", [this]()
@@ -1192,6 +2083,101 @@ void FCadenceReportsSpec::Define()
 				return;
 			}
 			TestTrue(TEXT("The resim was skipped on the matching pose: the source does not declare its scale"), Resim->bSkipped);
+		});
+
+		It("kept replicated state moves no dependent record", [this]()
+		{
+			/**
+			 * A replicated state kept for the payload's copy lands after its batch, when the dependent in place may be a later frame's.
+			 * A change of dependent filed meanwhile holds from its own frame on.
+			 * The captures before it, the kept state's included, keep what they recorded.
+			 */
+			/** Wide enough for the fixture's frames whatever their length: how long a state is kept is not what this test judges. */
+			Fixture.CVars.SetString(TEXT("cadence.VariableFrame.TransformWaitsForPayloadSteps"), TEXT("4"));
+			const IConsoleVariable* WaitCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("cadence.VariableFrame.TransformWaitsForPayloadSteps"));
+			CADENCE_TEST_NOT_NULL(TEXT("cadence.VariableFrame.TransformWaitsForPayloadSteps exists"), WaitCVar);
+			if (!TestTrue(TEXT("cadence.VariableFrame.TransformWaitsForPayloadSteps reads 4"), WaitCVar->GetFloat() == 4.0f))
+			{
+				return;
+			}
+			/** The first frames predate the clocks' stamps: the captures below are taken once a frame carries one, so each of them does. */
+			uint64 PayloadLocal = 0;
+			int32 PayloadServer = 0;
+			for (int32 Step = 0; !FindStampedFrame(0, PayloadLocal, PayloadServer) && Step < 60; ++Step)
+			{
+				Fixture.Tick(1);
+			}
+			const FVector Location(100.0, 300.0, 50.0);
+			AActor* Actor = nullptr;
+			const TSharedPtr<FDependentSource> Source = TrackDependentSource(Location, Actor);
+			if (!Source.IsValid())
+			{
+				return;
+			}
+			TMap<uint64, double> CapturedX;
+			CaptureMovingDependents(MakeArrayView(&Source, 1), CapturedX);
+			/** Three frames, oldest first: the payload stream's, the kept state's right after it, and the change's. */
+			uint64 KeptLocal = 0;
+			uint64 ChangeLocal = 0;
+			int32 KeptServer = 0;
+			int32 ChangeServer = 0;
+			if (!TestTrue(TEXT("A stamped client frame 8 frames back, for the payload stream"), FindStampedFrame(8, PayloadLocal, PayloadServer))
+				|| !TestTrue(TEXT("A stamped client frame 7 frames back, for the kept state"), FindStampedFrame(7, KeptLocal, KeptServer))
+				|| !TestTrue(TEXT("A stamped client frame 3 frames back, for the change"), FindStampedFrame(3, ChangeLocal, ChangeServer)))
+			{
+				return;
+			}
+			const uint64 KeptFrame = StateCache->SnapToCaptureFrame(KeptLocal);
+			const uint64 ChangeFrame = StateCache->SnapToCaptureFrame(ChangeLocal);
+			if (!TestTrue(FString::Printf(TEXT("The three server frames come in order (%d, %d, %d) and the kept state's capture %llu is before the change's %llu"), PayloadServer, KeptServer, ChangeServer,
+				static_cast<unsigned long long>(KeptFrame), static_cast<unsigned long long>(ChangeFrame)), PayloadServer < KeptServer && KeptServer < ChangeServer && KeptFrame < ChangeFrame))
+			{
+				return;
+			}
+			/** A payload copy: the source's state arrives along the payload from here, and the stream stands at that frame. */
+			StateCache->TryConsumeAuthoritativeState(Actor, PayloadServer, Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload);
+			Corrections.Reset();
+			TestTrue(TEXT("The replicated state of the next frame is claimed"), StateCache->TryConsumeAuthoritativeState(Actor, KeptServer, Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr));
+			if (!TestTrue(TEXT("It is kept for the payload's copy"), Corrections.Num() == 1 && Corrections[0].Dropped == ECadenceDroppedArrival::LeftToPayload && Corrections[0].ServerFrame == KeptServer))
+			{
+				return;
+			}
+			/** Another dependent in place, filed at the later frame, as the batch of that frame leaves it. */
+			const FVector PresentLocation(-500.0, 0.0, 0.0);
+			const uint32 CapturedTag = Source->DependentTag;
+			const uint32 PresentTag = CapturedTag + 1;
+			Source->DependentTag = PresentTag;
+			Source->DependentTransform.SetLocation(PresentLocation);
+			StateCache->ConsumeAuthoritativeDependentChange(Actor, ChangeServer);
+			/** The replicated state of that batch lands the kept one first. */
+			const uint64 LandedBefore = StateCache->GetCounters().NumReplicationLandedAfterPayloadWait;
+			StateCache->TryConsumeAuthoritativeState(Actor, ChangeServer, Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			if (!TestEqual(TEXT("The newer replicated state landed the kept one"), StateCache->GetCounters().NumReplicationLandedAfterPayloadWait, LandedBefore + 1))
+			{
+				return;
+			}
+			/** The states sit in their slots: the replays they asked for are left out, the test runs its own from further back. */
+			TArray<FCadenceGTResimTarget> Queued;
+			StateCache->TakePendingGTResims(Queued);
+			uint64 RewindFrame = 0;
+			if (!FindCaptureBehind(KeptFrame, 2, RewindFrame))
+			{
+				return;
+			}
+			const TArray<uint64> Frames = CapturedFramesFrom(Actor, RewindFrame);
+			if (!TestTrue(TEXT("The source holds captures from before the kept state's frame to after the change's"),
+				Frames.Num() >= 3 && Frames[0] < KeptFrame && Frames.Contains(KeptFrame) && Frames.Contains(ChangeFrame)))
+			{
+				return;
+			}
+			TArray<FDependentSource::FRestore> Expected;
+			for (const uint64 Frame : Frames)
+			{
+				Expected.Add(Frame < ChangeFrame ? FDependentSource::FRestore{ FTransform(FVector(CapturedX.FindRef(Frame), 0.0, 0.0)), CapturedTag } : FDependentSource::FRestore{ FTransform(PresentLocation), PresentTag });
+			}
+
+			ReplayFrom(RewindFrame);
+			CheckRestores(*Source, Frames, Expected);
 		});
 	});
 }

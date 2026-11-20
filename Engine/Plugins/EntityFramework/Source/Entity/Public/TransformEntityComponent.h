@@ -35,6 +35,7 @@ namespace UE
 	static_assert(static_cast<uint8>(EPredictsTransformAccessPolicy::BridgeDefaultAtLeastAbort) < (1 << 4));
 
 	struct FTransformPredictUtils;
+	struct FTransformResimulationUtils;
 }
 
 namespace verse {
@@ -275,12 +276,29 @@ private:
 		uint32 IdentityTag = 0;
 	};
 
+	/*
+	 * What a transform follows through origins, itself or through what it follows:
+	 * what UE::FTransformPredictUtils judges a client <predicts> read or write by under the origin policies.
+	 * On uint64 so the member packs with the bits beside it.
+	 */
+	enum class EOriginBasedTransform : uint64
+	{
+		/** No origin: a parent chain, or nothing. */
+		No,
+		/** Entity origins alone: a resimulation plays the followed entity back, or reads the origin where each frame recorded it. */
+		EntityOrigin,
+		/** An origin that is not an entity, an actor or a socket, is among them: a resimulation has no record of what it follows. */
+		ActorOrigin
+	};
+
 	/**
 	 * The dependency this transform composes over: its transform, the connectors that signal its changes,
-	 * a tag telling one dependency from another, and whether the dependency makes this an origin-based transform.
-	 * Origin-based is true under an origin of any kind, the parent's own answer under a parent, false with no dependency.
+	 * a tag telling one dependency from another, and what the dependency makes this transform follow through origins.
+	 * An origin that is not an entity answers ActorOrigin.
+	 * An entity origin answers EntityOrigin, or ActorOrigin when the entity it follows answers so.
+	 * A parent hands down its own answer, and no dependency answers No.
 	 */
-	void GetDependentInformation(FTransform& OutDependentTransform, FUpdateConnectorList& OutDependentList, FDependentTag* OutDependentTag = nullptr, bool* bOutOriginBased = nullptr) const;
+	void GetDependentInformation(FTransform& OutDependentTransform, FUpdateConnectorList& OutDependentList, FDependentTag* OutDependentTag = nullptr, EOriginBasedTransform* OutOriginBased = nullptr) const;
 	void InitializeTransformDependency();
 	void UninitializeTransformDependency();
 	void UpdateTransforms(float);
@@ -371,18 +389,49 @@ private:
 	uint64 bHasReplicatedServerFrameStamp:1 = false;
 
 	/**
-	 * Whether this transform follows an origin, itself or through an ancestor,
-	 * what UE::FTransformPredictUtils judges a client <predicts> read or write by under the origin policies.
+	 * What this transform follows through origins, itself or through what it follows:
+	 * its own origin, an ancestor's, or that of an entity an origin follows.
 	 * Derived by the reevaluation from the dependency it resolves.
 	 * Not replicated: each side derives it from its own dependency.
 	 */
-	uint64 bOriginBasedTransform:1 = false;
+	EOriginBasedTransform OriginBasedTransform:2 = EOriginBasedTransform::No;
 
 	/** The client <predicts> policies on transforms: they heal a transform and read the bits the policies judge by, which no caller sees. */
 	friend struct UE::FTransformPredictUtils;
+	/** A client resimulation's swap of the origin proxy: it reads the one in place, writes another and has the dependency resolved again. */
+	friend struct UE::FTransformResimulationUtils;
 };
 
 } // verse
+
+namespace UE
+{
+
+/**
+ * Client resimulation of a transform under an origin, for the prediction system that resimulates it and for no other caller.
+ * A resimulated frame gets the origin it followed in place of the one replication left on the transform, and the present gets that one back.
+ */
+struct FTransformResimulationUtils
+{
+	/**
+	 * Whether a resimulation puts entity origins back, the switch for everything here:
+	 * true while SceneGraph.Predicts.OriginTransformRead lets a client <predicts> read through.
+	 * False, nothing of an origin is to be recorded or put in place, and a resimulated frame reads the origin as it stands.
+	 */
+	ENTITY_API static bool ResimulatesEntityOrigins();
+
+	/** The origin proxy TransformComponent composes over, null under a parent or once the proxy is garbage. */
+	ENTITY_API static UObject* GetOriginProxy(const verse::transform_component& TransformComponent);
+
+	/**
+	 * Puts OriginProxy in place as the origin proxy TransformComponent composes over, null for none.
+	 * The transform reads its dependency again before the call returns, with its local transform kept.
+	 * Neither the origin a caller set nor what replicates is touched: on a client, replication alone writes the proxy otherwise.
+	 */
+	ENTITY_API static void SetOriginProxy(verse::transform_component& TransformComponent, UObject* OriginProxy);
+};
+
+} // UE
 
 // SceneGraphAPI is the interface through which we should manipulate entities/components
 // to ensure that necessary notifications are issued when called in Editor for any changes we make.

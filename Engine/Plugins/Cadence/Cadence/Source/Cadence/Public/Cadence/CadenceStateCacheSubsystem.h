@@ -9,6 +9,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Math/Quat.h"
+#include "Math/Transform.h"
 #include "Math/Vector.h"
 #include "Misc/EnumClassFlags.h"
 #include "Net/ReplicatedMovementHandler.h"
@@ -239,6 +240,19 @@ struct FCadenceFrameMeta
 	FCadenceInputEdgeMarks InputEdges;
 };
 
+/**
+ * What a source's state was relative to when a capture read it, for a source that names it.
+ * See ICadenceStateSource::ReadDependentTransform_GameThread.
+ */
+struct FCadenceDependentTransform
+{
+	FTransform Transform = FTransform::Identity;
+	/** The object the dependent follows, where it follows one: weak, so a replay finds by itself that it is gone. */
+	TWeakObjectPtr<UObject> Object;
+	/** The source's tag for the dependent: another tag is another dependent. */
+	uint32 Tag = 0;
+};
+
 /** Source-agnostic provider of a tracked object's state on the GT: PLAIN C++ interface (NOT UINTERFACE) so not bound to AActor (actors and SceneGraph entities implement it alike); SCOPE: custom pawns/objects whose author describes+restores state through this interface (existing large systems out of scope, UCharacterMovementComponent above all); built-in providers cover TRANSFORM ONLY BY DESIGN (velocity and anything else is the owning system's to provide, e.g. through the opaque state). */
 class ICadenceStateSource
 {
@@ -310,6 +324,35 @@ public:
 	virtual int32 GetAttachmentDepth_GameThread() const
 	{
 		return 0;
+	}
+
+	/**
+	 * What the source's state is relative to, for a source a replay may have to put it back for:
+	 * the dependent's transform, the object it follows where it follows one, and a tag that tells that dependent from another.
+	 * Read at every capture.
+	 * False, the default, names none.
+	 */
+	virtual bool ReadDependentTransform_GameThread(FCadenceDependentTransform& OutDependent) const
+	{
+		return false;
+	}
+
+	/**
+	 * A replay hands back the dependent recorded with the capture it restores, ahead of the capture's state.
+	 * Null where the source named none at that capture.
+	 * Its tag may be another than the one the source reads now, and its object may be gone: what to make of that is the source's.
+	 * The dependent the source has when the first one comes is its own to keep (RestoreLiveDependentTransform_GameThread).
+	 */
+	virtual void RestoreDependentTransform_GameThread(const FCadenceDependentTransform* Dependent)
+	{
+	}
+
+	/**
+	 * The source takes back the dependent it had before the replay handed it a capture's.
+	 * Called once the replay reaches the live slot, or ends short of it.
+	 */
+	virtual void RestoreLiveDependentTransform_GameThread()
+	{
 	}
 
 	/** Called after a GT rewind or correction moved the source out of band, before anything derives velocity from the jump. */
@@ -666,6 +709,16 @@ public:
 		const FVector* Scale, const FVector* LinearVelocity, const FVector* AngularVelocity, const bool* bSleeping,
 		IReplicatedMovementHandler::EChannel Channel = IReplicatedMovementHandler::EChannel::Replication);
 
+	/**
+	 * Client: what a tracked source's state is relative to changed on the server at ServerFrame.
+	 * Replication has just put the new dependent in place.
+	 * The captures from the one that frame lands in on take the dependent in place.
+	 * A replicated state that lands under another dependent than its capture recorded does the same.
+	 * No state comes with it and no resim is queued: the next replay reads those frames against the dependent the server had.
+	 * Nothing for an untracked object, an unstamped change or a frame no capture maps to yet; GT.
+	 */
+	CADENCE_API void ConsumeAuthoritativeDependentChange(const UObject* Object, int32 ServerFrame);
+
 	/** Client receive of a tracked source's authoritative opaque state at LocalFrame (state a source caches beyond the summary, such as Verse <predicts> vars): compared with the cached prediction through the source, written into the slot and marked authoritative, and a divergence queues a GT resim. Returns FALSE when state replication or the game-thread resim is off, the object is not tracked or nothing is cached at that frame, so the caller applies the state itself. GT. */
 	CADENCE_API bool TryConsumeAuthoritativeOpaqueState(const UObject* Object, uint64 LocalFrame, TConstArrayView<uint8> Bytes, int64 ServerStamp = INDEX_NONE);
 
@@ -884,10 +937,26 @@ private:
 		int32 SummaryServerFrame = INDEX_NONE;
 	};
 
+	/** The dependent a capture read, with the capture it belongs to. */
+	struct FDependentTransform : FCadenceDependentTransform
+	{
+		/** The capture's frame, Max while the entry is no capture's. */
+		uint64 Frame = TNumericLimits<uint64>::Max();
+		/** False where the source named no dependent at the capture: the dependent's fields hold nothing then. */
+		bool bNamed = false;
+	};
+
 	/** Per source: one slot per capture point, indexed by the point's ordinal; a slot is that point's when its Frame is the point's capture frame. */
 	struct FSourceRing
 	{
 		TArray<FStateFrameEntry> Slots;
+
+		/**
+		 * The dependent each capture read, indexed like Slots: an entry is a capture's when its Frame is the capture's.
+		 * Empty until the source names a dependent, so a source that names none allocates nothing.
+		 * The captures the source holds from before are entered then, as naming none.
+		 */
+		TArray<FDependentTransform> DependentTransforms;
 	};
 
 	/** A registered source: its provider + its ring. */
@@ -904,6 +973,12 @@ private:
 
 		/** A payload copy of this source's summary has arrived, so a replicated copy of a newer write can be left to the payload's (cadence.VariableFrame.TransformWaitsForPayloadSteps). */
 		bool bArrivesAlongPayload = false;
+
+		/**
+		 * The running replay handed the source a capture's dependent, and the source has not taken its own back yet.
+		 * False outside a replay.
+		 */
+		bool bDependentTransformRestored = false;
 
 		/** The newest real server summary and opaque state this source received, with the slots they landed in; unset until the first. */
 		TOptional<FCadenceBodyState> LastRealSummary;
@@ -978,6 +1053,30 @@ private:
 	void WriteSlotAtOrdinal(FSourceRing& Ring, int64 Ordinal, uint64 Frame, const FCadenceSourceState& State);
 	/** The same from a summary and opaque bytes read apart, so a capture writes from the scratch buffers. */
 	void WriteSlotAtOrdinal(FSourceRing& Ring, int64 Ordinal, uint64 Frame, const FCadenceBodyState& Summary, const TArray<uint8>& Opaque);
+
+	/**
+	 * Records what the source's capture of Frame at Ordinal read: Dependent, or that the source named none where it is null.
+	 * The first dependent a source names sizes its entries, and enters the captures the source holds from before as naming none.
+	 */
+	void WriteDependentTransform(FSourceRing& Ring, int64 Ordinal, uint64 Frame, const FCadenceDependentTransform* Dependent);
+	/** The entry Ring recorded with its capture of Frame at Ordinal, or null where it recorded nothing with that capture. */
+	static const FDependentTransform* FindDependentTransform(const FSourceRing& Ring, int64 Ordinal, uint64 Frame);
+	/**
+	 * Hands SourceId's source what its capture of Frame recorded, a dependent or that it named none, ahead of the capture's state.
+	 * At LiveSlotFrame the source takes its own back instead.
+	 * Nothing for a capture that recorded nothing.
+	 */
+	void RestoreDependentTransform(int32 SourceId, int64 Ordinal, uint64 Frame, uint64 LiveSlotFrame);
+	/** Has SourceId's source take its own dependent back, where the running replay handed it a capture's. */
+	void RestoreLiveDependentTransform(int32 SourceId);
+	/**
+	 * The capture of SourceId's source at Ordinal, or its first after it where it holds none there, is relative to the dependent in place.
+	 * Where the capture recorded another dependent, every capture from it on takes the one in place.
+	 * A replay then reads them against what they are relative to.
+	 * None in place where the capture recorded one is another dependent, and so is one in place where it recorded none.
+	 * The source reads its dependent for this, a callout that can edit the registry: a caller looks its registration up again afterwards.
+	 */
+	void MoveDependentTransforms(int32 SourceId, int64 Ordinal);
 
 	/**
 	 * The slot a rewind restores a played-back source's Frame from: the slot itself when the server corrected it,

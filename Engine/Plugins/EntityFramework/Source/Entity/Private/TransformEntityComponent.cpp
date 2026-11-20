@@ -160,9 +160,14 @@ static FAutoConsoleVariableRef CVarPredictsTransformAddPolicy(TEXT("SceneGraph.P
 	TEXT("What a client <predicts> write to an entity without a transform component does, where it would add one: 0 adds it, 1 adds it with a warning, 2 skips with a warning, 3 skips and aborts the client prediction, 4 skips with a Verse runtime error. The server's write adds the component and replicates it either way."),
 	ECVF_Default);
 
-static int32 GPredictsOriginTransformReadPolicy = 4;
+static int32 GPredictsOriginTransformReadPolicy = 0;
 static FAutoConsoleVariableRef CVarPredictsOriginTransformReadPolicy(TEXT("SceneGraph.Predicts.OriginTransformRead"), GPredictsOriginTransformReadPolicy,
-	TEXT("What a client <predicts> read of a transform under an origin does, itself or through an ancestor, since a resimulation never rewinds what the origin follows: 0 proceeds, 1 proceeds with a warning, 2 reads as the identity transform with a warning, 3 aborts the client prediction, 4 raises a Verse runtime error."),
+	TEXT("What a client <predicts> read of a transform under an entity origin does, itself or through an ancestor: 0 proceeds, 1 proceeds with a warning, 2 reads as the identity transform with a warning, 3 aborts the client prediction, 4 raises a Verse runtime error. A resimulation plays the followed entity back while it is there and reads the origin where each frame recorded it otherwise. From 2 up nothing of the origin is recorded or put back, and a change of origin is neither stamped nor handed to the prediction system: a resimulation reads every frame under the origin in place."),
+	ECVF_Default);
+
+static int32 GPredictsActorOriginTransformReadPolicy = 4;
+static FAutoConsoleVariableRef CVarPredictsActorOriginTransformReadPolicy(TEXT("SceneGraph.Predicts.ActorOriginTransformRead"), GPredictsActorOriginTransformReadPolicy,
+	TEXT("What a client <predicts> read of a transform under an origin that is not an entity does, an actor or a socket, itself or through what it follows, since a resimulation never rewinds what such an origin follows: 0 proceeds, 1 proceeds with a warning, 2 reads as the identity transform with a warning, 3 aborts the client prediction, 4 raises a Verse runtime error."),
 	ECVF_Default);
 
 static int32 GPredictsOriginTransformWritePolicy = 4;
@@ -216,6 +221,12 @@ struct UE::FTransformPredictUtils
 		return static_cast<EPredictsTransformPolicy>(FMath::Clamp(CVarValue, static_cast<int32>(EPredictsTransformPolicy::Proceed), static_cast<int32>(EPredictsTransformPolicy::RuntimeError)));
 	}
 
+	// Whether the operation goes ahead under Policy, with or without a warning.
+	static bool LetsThrough(EPredictsTransformPolicy Policy)
+	{
+		return Policy == EPredictsTransformPolicy::Proceed || Policy == EPredictsTransformPolicy::Warn;
+	}
+
 	// Applies a policy to the <predicts> transform operation MakeMessage describes, built only when the policy reports it.
 	// Returns true when the operation proceeds.
 	// The callers have established the client predicts context the abort needs.
@@ -224,22 +235,20 @@ struct UE::FTransformPredictUtils
 		switch (Policy)
 		{
 		case EPredictsTransformPolicy::Proceed:
-			return true;
+			break;
 		case EPredictsTransformPolicy::Warn:
-			UE_LOGF(LogEntity, Warning, "%ls", *MakeMessage());
-			return true;
 		case EPredictsTransformPolicy::Skip:
 			UE_LOGF(LogEntity, Warning, "%ls", *MakeMessage());
-			return false;
+			break;
 		case EPredictsTransformPolicy::Abort:
 			UE_LOGF(LogEntity, Warning, "%ls The client prediction is aborted.", *MakeMessage());
 			VersePredicts().ClientAbortCurrentPredictsContext();
-			return false;
+			break;
 		case EPredictsTransformPolicy::RuntimeError:
 			RAISE_VERSE_RUNTIME_ERROR(::Verse::ERuntimeDiagnostic::ErrRuntime_NativeInternal, MakeMessage());
-			return false;
+			break;
 		}
-		return true;
+		return LetsThrough(Policy);
 	}
 
 	// What the running top-level client <predicts> call has found out, kept until the call ends:
@@ -303,27 +312,38 @@ struct UE::FTransformPredictUtils
 	}
 
 	// Whether a client <predicts> write to Entity's transform proceeds as far as origins go:
-	// always when bOriginBased is false, under the SceneGraph.Predicts.OriginTransformWrite policy otherwise.
-	// bOriginBased is the transform's own bit, or the bit a component the write adds will derive from its parent.
+	// always when OriginBased is No, under the SceneGraph.Predicts.OriginTransformWrite policy otherwise.
+	// OriginBased is the transform's own, or what a component the write adds will derive from its parent.
 	// Called inside a client predicts context.
-	static bool IsAllowedToWriteOriginBasedTransform(const verse::entity* Entity, bool bOriginBased)
+	static bool IsAllowedToWriteOriginBasedTransform(const verse::entity* Entity, verse::transform_component::EOriginBasedTransform OriginBased)
 	{
-		return !bOriginBased || ProceedsUnderPolicy(PredictsTransformPolicy(GPredictsOriginTransformWritePolicy),
+		return OriginBased == verse::transform_component::EOriginBasedTransform::No || ProceedsUnderPolicy(PredictsTransformPolicy(GPredictsOriginTransformWritePolicy),
 			[Entity] { return FString::Printf(TEXT("<predicts> code can't write the transform of %s, which follows an origin, itself or through an ancestor: a resimulation never rewinds what the origin follows."), *GetNameSafe(Entity)); });
 	}
 
-	// The same for a write of Transform itself, healed by its caller's own read so the bit is the current dependency's.
+	// The same for a write of Transform itself, healed by its caller's own read so what it follows is the current dependency's.
 	static bool IsAllowedToWriteOriginBasedTransform(const verse::transform_component& Transform)
 	{
-		return IsAllowedToWriteOriginBasedTransform(Transform.GetEntity(), Transform.bOriginBasedTransform);
+		return IsAllowedToWriteOriginBasedTransform(Transform.GetEntity(), Transform.OriginBasedTransform);
 	}
 
 	// Whether a client <predicts> read of Transform proceeds as far as origins go, Transform healed by its caller's own read:
-	// always when it is not origin-based, under the SceneGraph.Predicts.OriginTransformRead policy otherwise.
+	// always when it is not origin-based, under the SceneGraph.Predicts.ActorOriginTransformRead policy once an origin that is not an entity
+	// is among what it follows, under the SceneGraph.Predicts.OriginTransformRead policy under entity origins alone.
 	static bool IsAllowedToReadOriginBasedTransform(const verse::transform_component& Transform)
 	{
-		return !Transform.bOriginBasedTransform || ProceedsUnderPolicy(PredictsTransformPolicy(GPredictsOriginTransformReadPolicy),
-			[&Transform] { return FString::Printf(TEXT("<predicts> code can't read the transform of %s, which follows an origin, itself or through an ancestor: a resimulation never rewinds what the origin follows."), *GetNameSafe(Transform.GetEntity())); });
+		switch (Transform.OriginBasedTransform)
+		{
+		case verse::transform_component::EOriginBasedTransform::No:
+			return true;
+		case verse::transform_component::EOriginBasedTransform::EntityOrigin:
+			return ProceedsUnderPolicy(PredictsTransformPolicy(GPredictsOriginTransformReadPolicy),
+				[&Transform] { return FString::Printf(TEXT("<predicts> code can't read the transform of %s, which follows an entity origin, itself or through an ancestor."), *GetNameSafe(Transform.GetEntity())); });
+		case verse::transform_component::EOriginBasedTransform::ActorOrigin:
+			return ProceedsUnderPolicy(PredictsTransformPolicy(GPredictsActorOriginTransformReadPolicy),
+				[&Transform] { return FString::Printf(TEXT("<predicts> code can't read the transform of %s, which follows an origin that is not an entity, itself or through what it follows: a resimulation never rewinds what such an origin follows."), *GetNameSafe(Transform.GetEntity())); });
+		}
+		return true;
 	}
 
 	static EPredictsTransformPolicy ResolveTransformPolicy(EPredictsTransformAccessPolicy Selector, int32 NativePolicy, int32 BridgePolicy)
@@ -381,7 +401,7 @@ struct UE::FTransformPredictUtils
 	// A rewind takes an add back as an identity transform and leaves the component in its entity,
 	// so code that asks whether the entity has one finds it in a replay from before the add.
 	// Then the origin-write policy, judged by the parent the new component composes over, origin-based when that parent is:
-	// the component's own bit exists only once it is in its entity, after the write that adds it.
+	// what the component itself follows is derived only once it is in its entity, after the write that adds it.
 	static bool IsAllowedToWriteMissingTransform(TNotNull<verse::entity*> Entity)
 	{
 		if (!verse::GetTLSPredictsClientContextNodeID().IsClient())
@@ -406,13 +426,33 @@ struct UE::FTransformPredictUtils
 		{
 			return true;
 		}
-		// The parent's bit is its last reevaluation's: a pending dependency change is healed first, as the parent's own getters would
+		// What the parent follows is its last reevaluation's: a pending dependency change is healed first, as the parent's own getters would
 		const_cast<verse::transform_component*>(ParentTransform)->ConditionalReevaluateOriginAndUpdateTransform();
-		return IsAllowedToWriteOriginBasedTransform(Entity, ParentTransform->bOriginBasedTransform);
+		return IsAllowedToWriteOriginBasedTransform(Entity, ParentTransform->OriginBasedTransform);
 	}
 };
 
 UE::FTransformPredictUtils::FClientPredictsCall UE::FTransformPredictUtils::ClientPredictsCall;
+
+bool UE::FTransformResimulationUtils::ResimulatesEntityOrigins()
+{
+	return UE::FTransformPredictUtils::LetsThrough(UE::FTransformPredictUtils::PredictsTransformPolicy(GPredictsOriginTransformReadPolicy));
+}
+
+UObject* UE::FTransformResimulationUtils::GetOriginProxy(const verse::transform_component& TransformComponent)
+{
+	return UE::TransformUtils::GetValidOriginObject(TransformComponent.OriginProxyInternal.Get());
+}
+
+void UE::FTransformResimulationUtils::SetOriginProxy(verse::transform_component& TransformComponent, UObject* OriginProxy)
+{
+	using FOrigin = TInterfaceInstance<verse::origin>;
+	TransformComponent.OriginProxyInternal.Set(OriginProxy != nullptr ? TOptional<FOrigin>(FOrigin(OriginProxy)) : TOptional<FOrigin>(), &TransformComponent);
+	// Read at once rather than at a signal: the execution graph applies a change of dependency late,
+	// so a transform whose proxy has just been replaced would not hear what it follows now
+	TransformComponent.ReevaluateOriginAndUpdateTransform(verse::transform_component::ETransformChangedSignal::Signal,
+		verse::transform_component::EOriginChangedTransformBehavior::PreserveLocalTransform);
+}
 
 namespace verse
 {
@@ -555,7 +595,7 @@ FTransform transform_component::GetGlobalFTransform() const
 FVTransform transform_component::GetGlobalTransform() const
 {
 	const FVTransform GlobalTransform = GetGlobalTransformUntracked();
-	// Healed first, so the bit is the current dependency's.
+	// Healed first, so what it follows is the current dependency's.
 	// A read the policy lets through is tracked so a rewind restores what it read.
 	if (verse::GetTLSPredictsClientContextNodeID().IsClient())
 	{
@@ -751,6 +791,13 @@ void transform_component::OnOriginChanged()
 	}
 
 	ReevaluateOriginAndUpdateTransform(ETransformChangedSignal::Signal);
+	// A change of origin that leaves the local transform as it was writes nothing that stamps the batch.
+	// Stamped here, it reaches a client with the frame it was made at (IReplicatedMovementHandler::ConsumeReplicatedDependentChange).
+	// Only while a resimulation puts entity origins back: no client has a use for that frame otherwise.
+	if (UE::FTransformResimulationUtils::ResimulatesEntityOrigins())
+	{
+		StampReplicatedServerFrame();
+	}
 }
 
 void transform_component::AddOriginToReplication()
@@ -894,7 +941,7 @@ void transform_component::SetGlobalFTransform(const FTransform& NewGlobalTransfo
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(transform_component::SetGlobalFTransform);
 
-	// The component's own healed read, ahead of the gates: the origin gate reads the bit the heal derived
+	// The component's own healed read, ahead of the gates: the origin gate reads what the transform follows, which the heal derived
 	const FTransform CurrentGlobalTransform = GetGlobalFTransformUntracked();
 	// A write the policies let through is tracked so a rewind restores it
 	if (verse::GetTLSPredictsClientContextNodeID().IsClient())
@@ -951,7 +998,7 @@ void transform_component::SetLocalFTransform(const FTransform& NewLocalTransform
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(transform_component::SetLocalFTransform);
 
-	// The component's own healed read, ahead of the gates: the origin gate reads the bit the heal derived
+	// The component's own healed read, ahead of the gates: the origin gate reads what the transform follows, which the heal derived
 	const FTransform CurrentLocalTransform = GetLocalFTransformUntracked();
 	// A write the policies let through is tracked so a rewind restores it
 	if (verse::GetTLSPredictsClientContextNodeID().IsClient())
@@ -1144,6 +1191,21 @@ void transform_component::OnRep_OriginProxyInternal()
 	if (IsInitialized())
 	{
 		ReevaluateOriginAndUpdateTransform(ETransformChangedSignal::Signal, EOriginChangedTransformBehavior::ForceOnTransformUpdate);
+	}
+
+	/**
+	 * The frame the server changed the origin at comes with the batch when the entity stamps them.
+	 * The handler files the change at that frame.
+	 * A rewind behind the frame this client heard of it at then reads each frame under the origin the server had.
+	 * Only while a resimulation puts entity origins back.
+	 */
+	if (UE::FTransformResimulationUtils::ResimulatesEntityOrigins())
+	{
+		const int32 ServerFrame = UE::Net::EntityReplicationUtil::IsReplicatedServerFrameStampEnabled() ? UE::Net::FNetContext::GetReceivedServerFrameStamp() : INDEX_NONE;
+		if (IReplicatedMovementHandler* Handler = ReplicatedMovementHandlerFor(ServerFrame))
+		{
+			Handler->ConsumeReplicatedDependentChange(this, ServerFrame);
+		}
 	}
 }
 
@@ -1344,10 +1406,10 @@ void transform_component::ReevaluateOriginAndUpdateTransformInternal(ETransformC
 	FDependentTag NewDependentTag;
 	FTransform NewDependentTransform;
 	FUpdateConnectorList NewDependentTransformUpdateConnectors;
-	const bool bOldOriginBased = bOriginBasedTransform;
-	bool bOriginBased = false;
-	GetDependentInformation(NewDependentTransform, NewDependentTransformUpdateConnectors, &NewDependentTag, &bOriginBased);
-	bOriginBasedTransform = bOriginBased;
+	const EOriginBasedTransform OldOriginBased = OriginBasedTransform;
+	EOriginBasedTransform OriginBased = EOriginBasedTransform::No;
+	GetDependentInformation(NewDependentTransform, NewDependentTransformUpdateConnectors, &NewDependentTag, &OriginBased);
+	OriginBasedTransform = OriginBased;
 
 	bool bConnectorsMatch = NewDependentTransformUpdateConnectors == LastDependentTransformUpdateConnectors;
 	bool bPreserveGlobal = false;
@@ -1434,9 +1496,9 @@ void transform_component::ReevaluateOriginAndUpdateTransformInternal(ETransformC
 		}
 	}
 
-	// The dependents derive their origin-based bit from this one at their next reevaluation,
+	// The dependents derive what they follow through origins from this at their next reevaluation,
 	// so a change of it with nothing moved is still broadcast, as a move would be
-	const bool bOriginChanged = bOldOriginBased != bOriginBasedTransform;
+	const bool bOriginChanged = OldOriginBased != OriginBasedTransform;
 	if (bOriginChanged && !bChangedNotified)
 	{
 		OnTransformUpdated(TransformChangedSignal);
@@ -1470,16 +1532,16 @@ void transform_component::ConditionalReevaluateOriginAndUpdateTransform()
 	ReevaluateOriginAndUpdateTransformInternal(TransformChangedSignal, EOriginChangedTransformBehavior::Default, ConsumedSerial);
 }
 
-void transform_component::GetDependentInformation(FTransform& OutDependentTransform, FUpdateConnectorList& OutDependentList, FDependentTag* OutDependentTag, bool* bOutOriginBased) const
+void transform_component::GetDependentInformation(FTransform& OutDependentTransform, FUpdateConnectorList& OutDependentList, FDependentTag* OutDependentTag, EOriginBasedTransform* OutOriginBased) const
 {
 	OutDependentList.Reset();
 	if (OutDependentTag)
 	{
 		*OutDependentTag = FDependentTag();
 	}
-	if (bOutOriginBased)
+	if (OutOriginBased)
 	{
-		*bOutOriginBased = false;
+		*OutOriginBased = EOriginBasedTransform::No;
 	}
 
 	// A client can run rep notifies before the component is bound to its entity
@@ -1503,15 +1565,20 @@ void transform_component::GetDependentInformation(FTransform& OutDependentTransf
 
 	if (UObject* OriginProxyObject = UE::TransformUtils::GetValidOriginObject(OriginProxyInternal.Get()))
 	{
-		// Origin-based under an origin of any kind: a resimulation never rewinds what it follows,
-		// so client <predicts> code may not read or write this transform
-		if (bOutOriginBased)
+		// Origin-based under an origin of any kind, what the client <predicts> origin policies judge a read or a write by:
+		// one that is not an entity, which a resimulation has no record of, unless an entity origin answers below
+		if (OutOriginBased)
 		{
-			*bOutOriginBased = true;
+			*OutOriginBased = EOriginBasedTransform::ActorOrigin;
 		}
 
 		if (origin_proxy* OriginProxy = Cast<origin_proxy>(OriginProxyObject))
 		{
+			if (OutOriginBased)
+			{
+				*OutOriginBased = EOriginBasedTransform::EntityOrigin;
+			}
+
 			uint32 DependentSourceHash = OriginProxy->GetDependentTagSeed();
 			entity* DependentEntity = OriginProxy->GetEntity();
 			const transform_component* DependentTransComp = DependentEntity ? UE::SceneGraphAPI::GetRelevantTransformComponent(DependentEntity) : nullptr;
@@ -1533,6 +1600,11 @@ void transform_component::GetDependentInformation(FTransform& OutDependentTransf
 					// The graph's own read of what this transform follows, not a <predicts> read of it
 					OutDependentTransform = OriginProxy->GetDependentTransform(DependentTransComp->GetGlobalFTransformUntracked());
 					OriginProxy->SetFallbackFTransform(OutDependentTransform);
+					// What the followed entity follows is among what this transform follows, read after the heal above
+					if (OutOriginBased && DependentTransComp->OriginBasedTransform == EOriginBasedTransform::ActorOrigin)
+					{
+						*OutOriginBased = EOriginBasedTransform::ActorOrigin;
+					}
 					return;
 				}
 			}
@@ -1623,11 +1695,11 @@ void transform_component::GetDependentInformation(FTransform& OutDependentTransf
 		if (const transform_component* OutDependentTransComp = UE::SceneGraphAPI::GetRelevantTransformComponent(Parent))
 		{
 			// The graph's own read of the parent, not a <predicts> read of it.
-			// It heals the parent, whose bit is read after it.
+			// It heals the parent, and what the parent follows through origins is read after it.
 			OutDependentTransform = OutDependentTransComp->GetGlobalFTransformUntracked();
-			if (bOutOriginBased)
+			if (OutOriginBased)
 			{
-				*bOutOriginBased = OutDependentTransComp->bOriginBasedTransform;
+				*OutOriginBased = OutDependentTransComp->OriginBasedTransform;
 			}
 			if (OutDependentTag)
 			{

@@ -336,5 +336,18 @@ protected:
 		TClass TClass##AutomationSpecInstance(TEXT(#TClass)); \
 	}
 
+/**
+ * Fails the running test with What and returns from the enclosing void function when Expression is null.
+ * ENTITY_TEST_NOT_NULL does the same for the suites on EntityTestSuite.
+ * A statement of its own right after the lookup: the static analyzer follows its early return.
+ * It does not for a pointer checked inside a test call's argument.
+ */
+#define CADENCE_TEST_NOT_NULL(What, Expression) \
+	if (!((Expression) != nullptr)) \
+	{ \
+		FAutomationTestFramework::Get().GetCurrentTest()->AddError(What TEXT(": " #Expression " != nullptr")); \
+		return; \
+	}
+
 #endif // WITH_AUTOMATION_WORKER
 #endif // WITH_EDITOR

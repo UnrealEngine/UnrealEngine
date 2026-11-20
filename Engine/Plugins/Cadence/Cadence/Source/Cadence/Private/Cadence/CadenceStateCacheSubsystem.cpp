@@ -49,6 +49,14 @@ namespace
 		TEXT("A transform further ahead of the newest payload lands on its own. Default 2; 0 lands every replicated transform at once."),
 		ECVF_Default);
 
+	int32 GCadenceStateCacheRestoreDependentTransforms = 1;
+	FAutoConsoleVariableRef CVarCadenceStateCacheRestoreDependentTransforms(
+		TEXT("cadence.StateCache.RestoreDependentTransforms"),
+		GCadenceStateCacheRestoreDependentTransforms,
+		TEXT("Client: a replay hands each source the dependent transform its captures recorded, what the source's state was relative to in that frame (ICadenceStateSource::RestoreDependentTransform_GameThread).\n")
+		TEXT("0 = the captures still record it and a replay hands nothing back, so every frame is read against the dependent in place."),
+		ECVF_Default);
+
 	int32 GCadenceStateCacheDebugLog = 0;
 	FAutoConsoleVariableRef CVarCadenceStateCacheDebugLog(
 		TEXT("cadence.StateCache.Debug.Log"),
@@ -336,6 +344,7 @@ void UCadenceStateCacheSubsystem::ResetHistoryRings()
 	for (TPair<int32, FRegisteredSource>& Pair : Sources)
 	{
 		Pair.Value.Ring.Slots.Empty();
+		Pair.Value.Ring.DependentTransforms.Empty();
 	}
 	FrameMetas.Empty();
 	CapturePoints.Empty();
@@ -797,6 +806,23 @@ void UCadenceStateCacheSubsystem::SetResimInProgress(bool bInProgress)
 		return;
 	}
 
+	/**
+	 * A replay that ended short of the present left its sources on a capture's dependent: each takes its own back.
+	 * Ids first, as a source taking one back can edit the registry.
+	 */
+	TArray<int32, TInlineAllocator<16>> RestoredSourceIds;
+	for (const TPair<int32, FRegisteredSource>& Pair : Sources)
+	{
+		if (Pair.Value.bDependentTransformRestored)
+		{
+			RestoredSourceIds.Add(Pair.Key);
+		}
+	}
+	for (const int32 SourceId : RestoredSourceIds)
+	{
+		RestoreLiveDependentTransform(SourceId);
+	}
+
 	/** Registrations first, in request order, so an add-then-remove requested during the resim nets out. */
 	TArray<FPendingRegistration> Registrations = MoveTemp(PendingRegistrations);
 	PendingRegistrations.Reset();
@@ -980,6 +1006,147 @@ void UCadenceStateCacheSubsystem::WriteSlotAtOrdinal(FSourceRing& Ring, int64 Or
 	Slot.bOpaqueMatched = true;
 	Slot.AuthoritativeStamp = INDEX_NONE;
 	Slot.SummaryServerFrame = INDEX_NONE;
+}
+
+void UCadenceStateCacheSubsystem::WriteDependentTransform(FSourceRing& Ring, int64 Ordinal, uint64 Frame, const FCadenceDependentTransform* Dependent)
+{
+	/** A source that never named a dependent keeps no entries. */
+	if (Ordinal == INDEX_NONE || (Dependent == nullptr && Ring.DependentTransforms.IsEmpty()))
+	{
+		return;
+	}
+	if (Ring.DependentTransforms.Num() != CapturePoints.Capacity())
+	{
+		const bool bFirstNamed = Ring.DependentTransforms.IsEmpty();
+		Ring.DependentTransforms.Reset();
+		Ring.DependentTransforms.SetNum(CapturePoints.Capacity());
+		/** The source named none at the captures it holds from before: a replay behind this one hands it that. */
+		for (int64 Earlier = CapturePoints.Oldest(); bFirstNamed && Earlier <= CapturePoints.Newest(); ++Earlier)
+		{
+			const uint64 EarlierFrame = CapturePoints.PointAt(Earlier)->Frame;
+			if (SlotAtOrdinal(Ring, Earlier, EarlierFrame) != nullptr)
+			{
+				Ring.DependentTransforms[Earlier % static_cast<int64>(Ring.DependentTransforms.Num())].Frame = EarlierFrame;
+			}
+		}
+	}
+	FDependentTransform& Entry = Ring.DependentTransforms[Ordinal % static_cast<int64>(Ring.DependentTransforms.Num())];
+	Entry.Frame = Frame;
+	Entry.bNamed = Dependent != nullptr;
+	if (Dependent != nullptr)
+	{
+		static_cast<FCadenceDependentTransform&>(Entry) = *Dependent;
+	}
+}
+
+const UCadenceStateCacheSubsystem::FDependentTransform* UCadenceStateCacheSubsystem::FindDependentTransform(const FSourceRing& Ring, int64 Ordinal, uint64 Frame)
+{
+	if (Ordinal == INDEX_NONE || Ring.DependentTransforms.IsEmpty())
+	{
+		return nullptr;
+	}
+	const FDependentTransform& Entry = Ring.DependentTransforms[Ordinal % static_cast<int64>(Ring.DependentTransforms.Num())];
+	return (Entry.Frame == Frame) ? &Entry : nullptr;
+}
+
+void UCadenceStateCacheSubsystem::RestoreDependentTransform(int32 SourceId, int64 Ordinal, uint64 Frame, uint64 LiveSlotFrame)
+{
+	/** The live slot is the present: the source's own dependent, whatever the newest capture recorded. */
+	if (Frame == LiveSlotFrame)
+	{
+		RestoreLiveDependentTransform(SourceId);
+		return;
+	}
+	FRegisteredSource* Reg = Sources.Find(SourceId);
+	if (Reg == nullptr || GCadenceStateCacheRestoreDependentTransforms == 0 || !Reg->Source.IsValid())
+	{
+		return;
+	}
+	const FDependentTransform* Recorded = FindDependentTransform(Reg->Ring, Ordinal, Frame);
+	if (Recorded == nullptr)
+	{
+		return;
+	}
+	Reg->bDependentTransformRestored = true;
+	/** Copied before the callout: handing a dependent back can run gameplay that edits the registry. */
+	const TSharedPtr<ICadenceStateSource> Source = Reg->Source;
+	const bool bNamed = Recorded->bNamed;
+	const FCadenceDependentTransform RecordedDependent = *Recorded;
+	Source->RestoreDependentTransform_GameThread(bNamed ? &RecordedDependent : nullptr);
+}
+
+void UCadenceStateCacheSubsystem::RestoreLiveDependentTransform(int32 SourceId)
+{
+	FRegisteredSource* Reg = Sources.Find(SourceId);
+	if (Reg == nullptr || !Reg->bDependentTransformRestored)
+	{
+		return;
+	}
+	Reg->bDependentTransformRestored = false;
+	/** Copied before the callout, as in RestoreDependentTransform. */
+	const TSharedPtr<ICadenceStateSource> Source = Reg->Source;
+	if (Source.IsValid() && Source->IsValid_GameThread())
+	{
+		Source->RestoreLiveDependentTransform_GameThread();
+	}
+}
+
+void UCadenceStateCacheSubsystem::MoveDependentTransforms(int32 SourceId, int64 Ordinal)
+{
+	FRegisteredSource* Reg = Sources.Find(SourceId);
+	if (Reg == nullptr || !Reg->Source.IsValid())
+	{
+		return;
+	}
+	/** A source that has named no dependent yet named none at every capture it holds: the capture at Ordinal is judged as such. */
+	const FDependentTransform* Recorded = nullptr;
+	while (!Reg->Ring.DependentTransforms.IsEmpty() && Ordinal <= CapturePoints.Newest())
+	{
+		Recorded = FindDependentTransform(Reg->Ring, Ordinal, CapturePoints.PointAt(Ordinal)->Frame);
+		if (Recorded != nullptr)
+		{
+			break;
+		}
+		/** The source was first captured after this capture: its first one is judged. */
+		++Ordinal;
+	}
+	if (Recorded == nullptr && !Reg->Ring.DependentTransforms.IsEmpty())
+	{
+		return;
+	}
+	const bool bRecordedNamed = Recorded != nullptr && Recorded->bNamed;
+	const uint32 RecordedTag = bRecordedNamed ? Recorded->Tag : 0;
+	/** Copied before the callout and the registration looked up again after it: the source's read can register or unregister sources. */
+	const TSharedPtr<ICadenceStateSource> Source = Reg->Source;
+	FCadenceDependentTransform InPlace;
+	const bool bInPlaceNamed = Source->ReadDependentTransform_GameThread(InPlace);
+	Reg = Sources.Find(SourceId);
+	if (Reg != nullptr && (bInPlaceNamed != bRecordedNamed || (bInPlaceNamed && InPlace.Tag != RecordedTag)))
+	{
+		for (int64 Later = Ordinal; Later <= CapturePoints.Newest(); ++Later)
+		{
+			WriteDependentTransform(Reg->Ring, Later, CapturePoints.PointAt(Later)->Frame, bInPlaceNamed ? &InPlace : nullptr);
+		}
+	}
+}
+
+void UCadenceStateCacheSubsystem::ConsumeAuthoritativeDependentChange(const UObject* Object, int32 ServerFrame)
+{
+	check(IsInGameThread());
+	const int32 SourceId = FindSourceIdForObject(Object);
+	FRegisteredSource* Reg = (SourceId != INDEX_NONE) ? Sources.Find(SourceId) : nullptr;
+	uint64 LocalFrame = 0;
+	if (Reg == nullptr || !Reg->Source.IsValid() || !Reg->Source->IsValid_GameThread() || !MapServerFrameToLocal(ServerFrame, LocalFrame))
+	{
+		return;
+	}
+	/** A change from before the oldest capture held changed what every one of them is relative to. */
+	const int64 Ordinal = IsOlderThanHistory(LocalFrame) ? CapturePoints.Oldest() : CapturePoints.FindLandingOrdinal(LocalFrame);
+	UE_CLOGF(GCadenceStateCacheDebugLog != 0, LogCadence, Log, "[statecache] recv %ls sf=%d lf=%llu: a change of what its state is relative to", *GetNameSafe(Object), ServerFrame, (unsigned long long)LocalFrame);
+	if (Ordinal != INDEX_NONE)
+	{
+		MoveDependentTransforms(SourceId, Ordinal);
+	}
 }
 
 void UCadenceStateCacheSubsystem::WriteSlotSummaryOnly(FSourceRing& Ring, uint64 Frame, const FCadenceBodyState& Summary, ECadenceProvenance Provenance)
@@ -1693,10 +1860,15 @@ void UCadenceStateCacheSubsystem::CaptureFrame(uint64 CadenceFrame, double SlotI
 		ScratchOpaque.Reset();
 		Source->SaveOpaqueState_GameThread(ScratchOpaque);
 
+		/** What the state is relative to, for a source that names it: a replay hands it back with this capture. */
+		FCadenceDependentTransform Dependent;
+		const bool bNamesDependent = Source->ReadDependentTransform_GameThread(Dependent);
+
 		/** Looked up again: the source's callouts may have registered or unregistered sources, which moves or frees the slot. */
 		if (FRegisteredSource* Current = Sources.Find(SourceId))
 		{
 			WriteSlotAtOrdinal(Current->Ring, CaptureOrdinal, CadenceFrame, ScratchSummary, ScratchOpaque);
+			WriteDependentTransform(Current->Ring, CaptureOrdinal, CadenceFrame, bNamesDependent ? &Dependent : nullptr);
 			++NumCaptured;
 		}
 	}
@@ -2185,6 +2357,24 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 	if (UCadenceSubsystem::IsVariableFrame(GetWorld()) && UCadenceSubsystem::IsVariableFrameResimAlways(GetWorld()))
 	{
 		bDiverged = true;
+	}
+
+	/**
+	 * A replicated state that lands under another dependent than its capture recorded is relative to the dependent in place,
+	 * and so is every capture taken since.
+	 * Replication alone: it is what tells a client what a state follows, and a payload copy of the frame knows nothing of it.
+	 * Not a state kept for the payload's copy: it lands after its batch, and the dependent in place may be a later frame's.
+	 */
+	if (Provenance == ECadenceProvenance::Replication && !bLandingLeftToPayloadState && Ordinal != INDEX_NONE)
+	{
+		MoveDependentTransforms(SourceId, Ordinal);
+		/** Looked up again: the source read its dependent, a callout that can register or unregister sources. */
+		Reg = Sources.Find(SourceId);
+		TrackedObject = TrackedObjectsById.Find(SourceId);
+		if (Reg == nullptr || !Reg->Source.IsValid() || TrackedObject == nullptr)
+		{
+			return bOlderThanReceived ? DropOlder(TEXT("untracked"), NewestReceivedFrame) : Decline();
+		}
 	}
 
 	/** Every server state lands in its slot, diverged or not, so any later rewind that reads this frame starts from server state. */
@@ -3035,6 +3225,9 @@ void UCadenceStateCacheSubsystem::RewindAllToFrame(uint64 RewindFrame, TArray<UO
 		ScratchSummary = StoredEntry->State.Summary;
 		ScratchOpaque = StoredEntry->State.Opaque;
 
+		/** The dependent of the rewind frame's own capture first: the state is relative to it. */
+		RestoreDependentTransform(Entry.SourceId, RewindOrdinal, RewindFrame, LiveSlotFrame);
+
 		if (!Source->RestoreState_GameThread(ScratchSummary))
 		{
 			OutSkipped.Add(Object);
@@ -3794,7 +3987,7 @@ void UCadenceStateCacheSubsystem::GetMemoryFootprint(UE::Cadence::FCadenceMemory
 	for (const TPair<int32, FRegisteredSource>& Pair : Sources)
 	{
 		const FRegisteredSource& Reg = Pair.Value;
-		SlotBytes += Reg.Ring.Slots.GetAllocatedSize();
+		SlotBytes += Reg.Ring.Slots.GetAllocatedSize() + Reg.Ring.DependentTransforms.GetAllocatedSize();
 		NumSlots += Reg.Ring.Slots.Num();
 		for (const FStateFrameEntry& Slot : Reg.Ring.Slots)
 		{
@@ -3832,8 +4025,13 @@ bool UCadenceStateCacheSubsystem::ReadCurrentState(const UObject* Object, FCaden
 void UCadenceStateCacheSubsystem::RestorePredictedAtFrame(uint64 Frame, TConstArrayView<UObject*> Objects)
 {
 	check(IsInGameThread());
+	/** The newest capture is the live slot: the head frame's end opened it before the replay was driven. */
+	const uint64 LiveSlotFrame = CapturePoints.NewestFrame();
+	const int64 Ordinal = CapturePoints.FindOrdinal(Frame);
 	for (UObject* Object : Objects)
 	{
+		/** The dependent of that frame first, the present's at the live slot: the prediction is relative to it. */
+		RestoreDependentTransform(FindSourceIdForObject(Object), Ordinal, Frame, LiveSlotFrame);
 		/** Copied before the callouts: a restore can run gameplay that edits the registry. */
 		const FRegisteredSource* Reg = FindSource(Object);
 		const FStateFrameEntry* Slot = Reg ? FindLandingSlot(Reg->Ring, Frame) : nullptr;
@@ -4234,6 +4432,15 @@ void UCadenceStateCacheSubsystem::RecaptureFrame(uint64 Frame, const TArray<UObj
 		const int32 SourceId = FindSourceIdForObject(Object);
 		FRegisteredSource* Reg = (SourceId != INDEX_NONE) ? Sources.Find(SourceId) : nullptr;
 		if (Reg == nullptr || !Reg->bTracked || !Reg->Source.IsValid() || !Reg->Source->IsValid_GameThread())
+		{
+			continue;
+		}
+
+		/** The dependent of the frame's own capture before its state is restored or read, the present's at the live slot. */
+		RestoreDependentTransform(SourceId, Ordinal, Frame, LiveSlotFrame);
+		/** Looked up again: the callout may have edited the registry. */
+		Reg = Sources.Find(SourceId);
+		if (Reg == nullptr || !Reg->Source.IsValid())
 		{
 			continue;
 		}
