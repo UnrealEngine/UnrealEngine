@@ -8,7 +8,7 @@ written into the depot.
     (change startup, rebuild)
     python run_startup_regression.py compare --baseline D:/tmp/ucreg/base --out D:/tmp/ucreg/cand
 
---exe picks the host. It defaults to the monolithic UnrealConsole.exe; pass UnrealEditor-Cmd.exe to boot the editor
+--exe picks the host. It defaults to the monolithic UnrealConsole(.exe) for this platform; pass UnrealEditor-Cmd(.exe) to boot the editor
 with -unrealconsole instead. Compare runs of the same host only.
 
 A boot that dies inside a check is relaunched with that check recorded as "crash" and not rerun, so one crash
@@ -37,7 +37,9 @@ import time
 
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 ENGINE_DIR = os.path.normpath(os.path.join(TESTS_DIR, "..", "..", "..", ".."))
-DEFAULT_EXE = os.path.join(ENGINE_DIR, "Binaries", "Win64", "UnrealConsole.exe")
+# The host platform's binaries folder, as UBT names it
+HOST_BINARIES = {"win32": "Win64", "darwin": "Mac"}.get(sys.platform, "Linux")
+DEFAULT_EXE = os.path.join(ENGINE_DIR, "Binaries", HOST_BINARIES, "UnrealConsole" + (".exe" if sys.platform == "win32" else ""))
 SCRIPT = os.path.join(TESTS_DIR, "startup_regression.py")
 
 MODES = {
@@ -58,6 +60,12 @@ def fwd(path):
 def normalize(message, run_dir):
     message = message.replace(fwd(run_dir), "<RUN>").replace(run_dir, "<RUN>")
     message = re.sub(r"[A-Za-z]:[\\/][^\s'\"]*", "<PATH>", message)
+    # POSIX hosts have no drive letter to key on; mask the absolute roots a log line can name instead (not every
+    # leading slash, which would also eat /Game and /Script object paths). Longest first, so a root nested in another
+    # masks the same way in every run.
+    roots = {fwd(ENGINE_DIR), fwd(os.path.dirname(ENGINE_DIR)), os.path.expanduser("~")} - {"/", "~"}
+    for root in sorted(roots, key=len, reverse=True):
+        message = re.sub(re.escape(root) + r"/[^\s'\"]*", "<PATH>", message)
     message = re.sub(r"0x[0-9A-Fa-f]+", "<HEX>", message)
     message = re.sub(r"\d+(\.\d+)?", "#", message)
     return message.strip()
