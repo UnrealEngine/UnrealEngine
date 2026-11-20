@@ -124,5 +124,11 @@ expects (`ready`, `boot`, `smoke`, `map`, `markers`, `max_missing`); with `--exp
   serve.py has no response in flight (`/__ue/inflight`) and neither its byte log nor the service worker's lines have
   changed for 5 s).
 - Compare arms only within one job and one host class; cloud hosts drift about 40 % across hours.
+- Mouse look (pointer lock): `--input` steps `click=<x>,<y>` (a CDP click: it can take the lock), `mouse=<dx>,<dy>[,<n>]`
+  (n mousemove events with exact movementX/Y: under Xvfb, Chrome computes a locked CDP move's movement against its own cursor
+  warps) and `unlock=1` (the page ends the lock, as the browser does on Escape, which a CDP key press does not); read the view
+  between them with `exec=` steps. Run such pages headed with `--on-screen` (under Xvfb nothing shows): with the default
+  off-screen window the page stopped answering once it took the lock (Linux, Xvfb; likely Chrome warping the cursor to the
+  window's centre, off the screen) (UE-415874).
 - Headless WebGPU on Linux GPU hosts needs `--enable-features=Vulkan --use-angle=vulkan --use-vulkan=native
   --disable-vulkan-surface` (set them through `PROBE_CHROME_FEATURES` and `PROBE_CHROME_ARGS`).

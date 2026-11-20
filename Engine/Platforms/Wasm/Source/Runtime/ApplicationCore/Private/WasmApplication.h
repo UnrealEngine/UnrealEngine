@@ -78,7 +78,8 @@ public:
 	/** A device with a fine pointer (matchMedia any-pointer: fine), or one a mouse event has come from: a phone or tablet
 	 *  without a mouse reports none, so games that draw a mouse cursor (Lyra's software cursor) leave it off there */
 	virtual bool IsMouseAttached() const override;
-	/** Pointer lock follows Slate: on for high-precision (captured, hidden-cursor) input, off when a cursor is shown */
+	/** Pointer lock follows Slate: on for high-precision (captured, hidden-cursor) input, off when a cursor is shown. In
+	 *  high-precision mode Slate gets only raw movement, and only while the canvas holds pointer lock (see PumpMessages) */
 	virtual void SetHighPrecisionMouseMode(const bool Enable, const TSharedPtr<FGenericWindow>& InWindow) override;
 	virtual bool IsUsingHighPrecisionMouseMode() const override { return bHighPrecisionMouse; }
 	/** None: every window draws into the one canvas and only Slate knows where each is and which is on top, so Slate finds
@@ -105,6 +106,8 @@ public:
 		float DX = 0.0f, DY = 0.0f; // MouseMove: movement in canvas pixels; Wheel: DY in notches
 		uint8 ClipboardKey = 0;     // KeyDown: UE::Wasm::Clipboard::EKey (a paste or copy shortcut), numbered ClipboardSeq
 		uint32 ClipboardSeq = 0;
+		bool bPointerLocked = false; // mouse events: the canvas held pointer lock when the browser sent the event
+		bool bCursorRestore = false; // MouseMove: the one SetHighPrecisionMouseMode queues when capture ends (to FreePointerPosition)
 	};
 	/** The events of the next pump: the ones a paste key held (it first) and the ones that arrived since */
 	TArray<FEvent> Pending;
@@ -128,6 +131,10 @@ private:
 	bool bHighPrecisionMouse = false;
 	/** A mouse event has arrived (touches don't send them here: the canvas keeps its touches), so a mouse is attached */
 	bool bMouseSeen = false;
+	/** Where the last mouse event without pointer lock was (canvas pixels): the pointer's place on the page, which the cursor
+	 *  takes again when high-precision mode ends (the cursor stays put while it is on) */
+	FVector2D FreePointerPosition = FVector2D::ZeroVector;
+	bool bFreePointerSeen = false;
 	/** The paste key at the head of Pending that waits for its text, and since when (FPlatformTime::Seconds) */
 	uint32 HeldPasteKey = 0;
 	double HeldPasteSince = 0.0;
