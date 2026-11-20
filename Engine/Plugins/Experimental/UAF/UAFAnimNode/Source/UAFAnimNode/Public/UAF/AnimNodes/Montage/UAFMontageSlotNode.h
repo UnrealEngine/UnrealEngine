@@ -10,14 +10,29 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimOpCore/UAFAnimOpArrayView.h"
 #include "UAF/AnimOps/UAFAppendNotifiesAnimOp.h"
+#include "UAF/AnimOps/UAFExtrapolateTowardsPoseAnimOp.h"
 #include "UAF/AnimOps/UAFRollingPoseBufferAnimOp.h"
 
 #include "UAFMontageSlotNode.generated.h"
 
 #define UE_API UAFANIMNODE_API
 
+enum class EAlphaBlendOption : uint8;
+
 namespace UE::UAF
 {
+	/** How a montage slot blends when a montage inertializes in or out of it. */
+	UENUM()
+	enum class EUAFMontageSlotInertializationMode : uint8
+	{
+		// Plays the rebuilt montage tree with the offset from the recorded slot output added, decaying that offset to zero.
+		Inertialize,
+
+		// Extrapolates the recorded slot output and cross-fades it into the rebuilt montage tree.
+		// Cheaper than inertializing, but long blends can break joint limits.
+		DeadBlend,
+	};
+
 	USTRUCT(DisplayName = "Montage Slot")
 	struct FUAFMontageSlotNodeDesc : public FUAFAnimNodeDesc
 	{
@@ -31,10 +46,26 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		FName SlotName;
 
-		// Whether montages in this slot are allowed to inertialize. Without it inertializing montages snap in and out.
-		// Inertial blends require copying this slot's output pose every update, so only enable this for slots that play inertializing montages.
+		/**
+		 * Whether montages in this slot are allowed to inertialize.
+		 * Without it inertializing montages snap in and out.
+		 * Inertializing requires copying this slot's output pose every update, so only enable this for slots that play inertializing montages.
+		 */
 		UPROPERTY(EditAnywhere, Category = Properties)
 		bool bSupportInertialization = false;
+
+		/**
+		 * How the slot blends when a montage inertializes in or out of it.
+		 * Only used while bSupportInertialization is set.
+		 * Dead blending takes its blend curve from the montage's blend settings.
+		 * Custom blend curves and blend profiles are not supported.
+		 */
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (EditCondition = "bSupportInertialization", EditConditionHides))
+		EUAFMontageSlotInertializationMode InertializationMode = EUAFMontageSlotInertializationMode::Inertialize;
+
+		/** How the recorded slot output is extrapolated while it is cross-faded out. */
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (EditCondition = "bSupportInertialization && InertializationMode == EUAFMontageSlotInertializationMode::DeadBlend", EditConditionHides))
+		FUAFExtrapolateTowardsSettings DeadBlendSettings;
 
 		// FUAFAnimNodeDesc impl
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
@@ -48,7 +79,7 @@ namespace UE::UAF
 	// Inertialization:
 	// If opted into inertialization, it is handled at the slot level rather than per montage.
 	// The slot records a two-frame history of its own blended output. When a montage inertializes in or out, the slot rebuilds its tree from the
-	// tracked montage data and wraps the result in one inertial transition that blends away from the recorded pose.
+	// tracked montage data and wraps the result in one inertialization transition that blends away from the recorded pose.
 	// That keeps the pose being blended away from out of the tree entirely, which is what lets everything still playing stay live inside the transition's target.
 	class FUAFMontageSlotNode : public FUAFAnimNode, public IUAFTransitionContainerNode
 	{
@@ -83,13 +114,25 @@ namespace UE::UAF
 		// Adds new montage player nodes if relevant and inserts them and their transition in the right place in the tree
 		void UpdateNodeTree(FUAFAnimGraphUpdateContext& Context);
 
-		// Returns the duration of the inertialization requested for this slot this update, or zero if no montage in this slot inertializes.
-		float FindInertializationDuration(const FUAFAnimGraphUpdateContext& Context) const;
+		// The inertialization a montage requested for this slot, copied out of the montage component's request.
+		struct FSlotInertialization
+		{
+			float Duration = 0.0f;
 
-		// Replaces this node's child with an inertial transition that blends from the recorded slot output to the child.
-		void CreateInertialTransition(FUAFAnimGraphUpdateContext& Context, float Duration);
+			// Only dead blending uses it.
+			// Inertializing always decays its offset the same way.
+			EAlphaBlendOption BlendOption{};
+		};
 
-		// Returns the root of the montage tree. While an inertial transition is in flight this is its target, not this node's child.
+		// Returns the inertialization requested for this slot this update.
+		// Returns an unset value when no montage in this slot inertializes, or when the request has no duration.
+		TOptional<FSlotInertialization> FindInertialization(const FUAFAnimGraphUpdateContext& Context) const;
+
+		// Replaces this node's child with an inertialization transition that blends from the recorded slot output to the child.
+		void CreateInertializationTransition(FUAFAnimGraphUpdateContext& Context, const FSlotInertialization& Inertialization);
+
+		// Returns the root of the montage tree.
+		// While an inertialization transition is in flight this is its target, not this node's child.
 		FUAFAnimNodePtr GetMontageTreeRoot() const;
 
 		// Replaces the root of the montage tree, see GetMontageTreeRoot.
@@ -108,7 +151,7 @@ namespace UE::UAF
 		bool bHadActiveEntriesLastFrame = false;
 
 		// Set by UpdateMontageData when a montage started, stopped or started blending out in this slot this update.
-		// Together with an inertialization request for the slot group this is what triggers an inertial switch.
+		// Together with an inertialization request for the slot group this is what triggers an inertialization.
 		bool bMontagesChangedThisUpdate = false;
 
 		// Total weight of all non-additive montages

@@ -11,11 +11,11 @@
 namespace UE::UAF
 {
 	// The transition a montage slot uses to smooth its own output across the discontinuity of a montage inertializing in or out.
-	// The source is the slot output recorded before the switch, the target is the rebuilt montage tree.
-	class FUAFMontageInertialTransitionNode : public FUAFInertialBlendTransitionNode, public IUAFMontageTransitionNode
+	// The source is the slot output recorded before the montages changed.
+	// The target is the rebuilt montage tree.
+	class FUAFMontageInertialTransitionNode : public FUAFInertialBlendTransitionNode, public IUAFMontageTransitionNode, public IUAFMontageInertializationTransitionNode
 	{
 	public:
-		// Lets the slot find this transition with Cast, while it is in flight the slot edits the montage tree in our target
 		static constexpr FUAFAnimNodeInterfaceId InterfaceId = FUAFAnimNodeInterfaceId::MakeFromString(TEXT("FUAFMontageInertialTransitionNode"));
 
 		// InPrevSource is the slot output recorded the update before InSource, used to measure the source velocity.
@@ -41,8 +41,9 @@ namespace UE::UAF
 		UE_API virtual EUAFMontageTransitionState GetMontageTransitionState() const override;
 		virtual IUAFTransitionNode* AsTransition() override { return static_cast<IUAFTransitionNode*>(this); }
 
-		// Replaces the montage tree we blend towards, used by the slot to insert montages that start during the inertialization
-		UE_API void SetMontageTree(const FUAFAnimNodePtr& NewMontageTree);
+		// IUAFMontageInertializationTransitionNode impl
+		virtual const FUAFAnimNodePtr& GetMontageTree() const override { return GetTarget(); }
+		UE_API virtual void SetMontageTree(const FUAFAnimNodePtr& NewMontageTree) override;
 
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;

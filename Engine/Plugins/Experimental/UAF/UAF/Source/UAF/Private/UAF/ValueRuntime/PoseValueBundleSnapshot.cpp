@@ -45,4 +45,14 @@ namespace UE::UAF
 
 		return &Pose.GetValue();
 	}
+
+	const FNamedSetSchema* FPoseValueBundleSnapshot::GetNamedSet() const
+	{
+		if (!Pose.IsSet() || !Schema.IsValid())
+		{
+			return nullptr;
+		}
+
+		return &Pose.GetValue().GetNamedSet();
+	}
 }

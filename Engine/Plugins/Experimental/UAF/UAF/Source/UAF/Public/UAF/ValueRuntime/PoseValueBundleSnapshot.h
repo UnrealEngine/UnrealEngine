@@ -27,6 +27,12 @@ namespace UE::UAF
 		// Returns the captured pose if it was captured against CurrentSchema, otherwise nullptr
 		[[nodiscard]] UE_API const FPoseValueBundle* GetPose(const UUAFAttributeSchema* CurrentSchema) const;
 
+		/**
+		 * Returns the named set the captured pose uses, or nullptr when nothing was captured or its schema is gone.
+		 * Named sets of one schema share it, so compare named sets to tell their poses apart.
+		 */
+		[[nodiscard]] UE_API const FNamedSetSchema* GetNamedSet() const;
+
 	private:
 		TOptional<FPoseValueBundleHeap> Pose;
 

@@ -8,6 +8,7 @@
 #include "Animation/Skeleton.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
 #include "UAF/ValueRuntime/PoseValueBundleSnapshot.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/AnimOps/UAFLoadPoseAnimOp.h"
@@ -46,6 +47,7 @@ namespace UE::UAF::Tests
 		TStrongObjectPtr<USkeleton> Skeleton;
 		TStrongObjectPtr<UAbstractSkeletonSetBinding> Binding;
 		TStrongObjectPtr<UAbstractSkeletonLabelBinding> LabelBinding;
+		TStrongObjectPtr<UAbstractSkeletonSetCollection> SetCollection;
 		TUniquePtr<FUAFAnimOpValueEvaluator> Evaluator;
 
 		bool Setup()
@@ -74,6 +76,25 @@ namespace UE::UAF::Tests
 
 			LabelBinding.Reset(NewObject<UAbstractSkeletonLabelBinding>(GetTransientPackage(), NAME_None, RF_Transient));
 			if (!LabelBinding.IsValid())
+			{
+				return false;
+			}
+
+			return RebuildEvaluator();
+		}
+
+		// Adds an UpperBody named set holding the root bone, next to the everything set the evaluator starts in.
+		// Both sets live in the same schema, so only their named sets tell their poses apart.
+		bool AddUpperBodySet()
+		{
+			SetCollection.Reset(NewObject<UAbstractSkeletonSetCollection>(GetTransientPackage(), NAME_None, RF_Transient));
+			if (!SetCollection.IsValid())
+			{
+				return false;
+			}
+
+			const FUAFSetGuid UpperBodySetGuid = SetCollection->AddSet(TEXT("UpperBody"));
+			if (!Binding->SetSetCollection(SetCollection.Get()) || !Binding->AddBoneToSet(TEXT("Root"), UpperBodySetGuid))
 			{
 				return false;
 			}
@@ -222,4 +243,59 @@ TEST_CASE("FPoseValueBundleSnapshot.Load_ReportsEmptyWhenNothingHasBeenStored", 
 	REQUIRE(Fixture.Evaluator->GetEvaluationStack().Num() == 1);
 	const FPoseValueBundleCoWRef Loaded = Fixture.Evaluator->GetEvaluationStack().Pop();
 	CHECK_EQUAL(Loaded.Get().IsEmpty(), true);
+}
+
+TEST_CASE("FPoseValueBundleSnapshot.GetNamedSet_ReturnsStoredSet", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::Tests;
+
+	// FPoseValueBundleStack allocates from the thread's MemStack, which requires a live mark
+	FMemMark MemMark(FMemStack::Get());
+
+	FPoseValueBundleSnapshotFixture Fixture;
+	REQUIRE(Fixture.Setup());
+
+	FPoseValueBundleSnapshot Snapshot;
+	CHECK(Snapshot.GetNamedSet() == nullptr);
+
+	FUAFStorePoseAnimOp StoreOp;
+	StoreOp.SetPoseSnapshot(&Snapshot);
+	PushIdentityPose(*Fixture.Evaluator);
+	StoreOp.EvaluateValues(*Fixture.Evaluator);
+
+	CHECK(Snapshot.GetNamedSet() == &Fixture.Evaluator->GetActiveNamedSet());
+}
+
+TEST_CASE("FPoseValueBundleSnapshot.GetNamedSet_DistinguishesSetsInOneSchema", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::Tests;
+
+	// FPoseValueBundleStack allocates from the thread's MemStack, which requires a live mark
+	FMemMark MemMark(FMemStack::Get());
+
+	FPoseValueBundleSnapshotFixture Fixture;
+	REQUIRE(Fixture.Setup());
+	REQUIRE(Fixture.AddUpperBodySet());
+
+	FUAFStorePoseAnimOp StoreOp;
+
+	FPoseValueBundleSnapshot EverythingSnapshot;
+	StoreOp.SetPoseSnapshot(&EverythingSnapshot);
+	PushIdentityPose(*Fixture.Evaluator);
+	StoreOp.EvaluateValues(*Fixture.Evaluator);
+
+	REQUIRE(Fixture.Evaluator->PushEvaluationContext(TEXT("UpperBody")));
+
+	FPoseValueBundleSnapshot UpperBodySnapshot;
+	StoreOp.SetPoseSnapshot(&UpperBodySnapshot);
+	PushIdentityPose(*Fixture.Evaluator);
+	StoreOp.EvaluateValues(*Fixture.Evaluator);
+
+	// The schema matches, so GetPose accepts both and only the named sets differ
+	CHECK(EverythingSnapshot.GetPose(Fixture.GetCurrentSchema()) != nullptr);
+	CHECK(UpperBodySnapshot.GetPose(Fixture.GetCurrentSchema()) != nullptr);
+	CHECK(UpperBodySnapshot.GetNamedSet() == &Fixture.Evaluator->GetActiveNamedSet());
+	CHECK(EverythingSnapshot.GetNamedSet() != UpperBodySnapshot.GetNamedSet());
 }
