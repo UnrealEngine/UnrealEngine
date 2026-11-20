@@ -155,6 +155,18 @@ PAGE_CALL_JS = """a => {
 _page_calls = iter(range(1, 1 << 62))
 
 
+def opfs_target(out: Path, name) -> Path | None:
+    """Where a file the page reported from its OPFS is written: inside <out>/opfs only. The names come back from the page's own
+    JavaScript, which a measured page (a deployed host, a third-party script) can replace, so an absolute path, a drive or a
+    '..' that leaves the folder is refused (None)"""
+    root = (out / "opfs").resolve()
+    rel = str(name).replace("\\", "/").strip("/")
+    if not rel or ":" in rel:
+        return None
+    target = (root / rel).resolve()
+    return target if target != root and root in target.parents else None
+
+
 def bounded_evaluate(page, expression: str, arg=None, timeout_s: float = 5.0):
     """page.evaluate(expression, arg) for a function expression, bounded by timeout_s: raises TimeoutError (Playwright's)
     when the page does not answer in time, or RuntimeError when the function threw; the value goes through JSON."""
@@ -1149,7 +1161,10 @@ def main(argv=None) -> int:
             try:
                 import base64
                 for name, data in (bounded_evaluate(page, OPFS_IMAGES_JS, None, 60) or {}).items():
-                    target = out / "opfs" / name
+                    target = opfs_target(out, name)
+                    if target is None:
+                        console_lines.append(f"[harness] OPFS image not written: {str(name)[:120]!r} is not a path inside opfs/")
+                        continue
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(base64.b64decode(data))
             except Exception as error:  # the page may be gone
@@ -1230,7 +1245,10 @@ def main(argv=None) -> int:
     (out / "browser.json").write_text(json.dumps(browser_info, indent=1), encoding="utf-8")
     for path, text in (opfs or {}).items():
         if text is not None:
-            target = out / "opfs" / path.strip("/")
+            target = opfs_target(out, path)
+            if target is None:
+                console_lines.append(f"[harness] OPFS file not written: {str(path)[:120]!r} is not a path inside opfs/")
+                continue
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(text, encoding="utf-8")
     (out / "console.log").write_text("\n".join(console_lines) + "\n", encoding="utf-8")

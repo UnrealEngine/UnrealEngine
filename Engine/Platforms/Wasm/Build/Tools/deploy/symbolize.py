@@ -22,6 +22,7 @@ import re
 import struct
 import sys
 import tempfile
+import time
 import zlib
 
 FRAME = re.compile(r'wasm-function\[(\d+)\]|\$func(\d+)\b')
@@ -163,9 +164,21 @@ def _unescape(text):
 
 
 def _field(xml, tag, last=False):
-    t = re.escape(tag)
-    found = re.findall(rf'<{t}>(.*?)</{t}>', xml, re.S)
-    return _unescape(found[-1 if last else 0]) if found else ''
+    # (a linear scan: the regex '<T>(.*?)</T>' went quadratic on an upload of many unclosed opening tags)
+    opening, closing = f'<{tag}>', f'</{tag}>'
+    found, at = None, 0
+    while True:
+        start = xml.find(opening, at)
+        if start < 0:
+            break
+        end = xml.find(closing, start + len(opening))
+        if end < 0:
+            break
+        found = xml[start + len(opening):end]
+        if not last:
+            break
+        at = end + len(closing)
+    return _unescape(found) if found is not None else ''
 
 
 def symbolize_context(xml, table, ranges):
@@ -184,7 +197,7 @@ def symbolize_context(xml, table, ranges):
     return '\n'.join(lines)
 
 
-MAX_INFLATED = 512 << 20
+MAX_INFLATED = 16 << 20
 
 
 def _is_zlib(raw):
@@ -192,12 +205,16 @@ def _is_zlib(raw):
     return len(raw) >= 2 and raw[0] & 0x0f == 8 and raw[0] >> 4 <= 7 and (raw[0] << 8 | raw[1]) % 31 == 0
 
 
+class InflateTooLarge(ValueError):
+    """A zlib body that expands past MAX_INFLATED: refused, never read as text"""
+
+
 def _inflate(raw):
     """zlib.decompress with a limit: a crash upload expands to a few MB, so one past MAX_INFLATED is refused"""
     d = zlib.decompressobj()
     data = d.decompress(raw, MAX_INFLATED)
     if d.unconsumed_tail:
-        raise ValueError(f'the upload body expands past {MAX_INFLATED >> 20} MB: not a crash report')
+        raise InflateTooLarge(f'the upload body expands past {MAX_INFLATED >> 20} MB: not a crash report')
     if not d.eof:   # (no end of stream: the body is cut short, and its checksum was never checked)
         raise ValueError('the upload body is cut short (its zlib stream does not end)')
     return data
@@ -247,6 +264,8 @@ def symbolize_input(data, table, ranges=None):
         if not raw_cr1 and _is_zlib(data):
             try:
                 inflated = _inflate(data)
+            except InflateTooLarge:
+                raise
             except (ValueError, zlib.error):
                 inflated = None
         if raw_cr1 or (inflated is not None and inflated[:3] == b'CR1'):
@@ -313,6 +332,19 @@ def self_test():
         nonlocal ok
         ok &= hit
         print(('pass' if hit else 'FAIL') + ' ' + what)
+    # fields: the first or the last of a tag; an upload of many unclosed opening tags reads in linear time
+    two = '<A>one</A><B>x</B><A>t&amp;wo</A>'
+    expect(_field(two, 'A') == 'one' and _field(two, 'A', last=True) == 't&wo' and _field(two, 'C') == '' and _field('<A>open', 'A') == '',
+           'a field is the first (or the last) closed <Tag>...</Tag>, unescaped; none for a missing or unclosed tag')
+    hostile = '<CrashType>' * 200000
+    t0 = time.monotonic()
+    expect(_field(hostile, 'CrashType') == '' and time.monotonic() - t0 < 2, 'an upload of 200,000 unclosed opening tags reads in well under 2 s')
+    try:
+        symbolize_input(zlib.compress(b'CR1' + bytes(MAX_INFLATED + 1024)), {})
+        refused = False
+    except InflateTooLarge:
+        refused = True
+    expect(refused, f'an upload that expands past {MAX_INFLATED >> 20} MB is refused, not read as text')
     with tempfile.TemporaryDirectory() as d:
         sym = os.path.join(d, 'Game.js.symbols')
         open(sym, 'w').write('0:main\n1:Inner()\n2:Outer()\n123:FEngineLoop::Tick()\n7:UE::Core::Private::Fatal(char const*)\n')
