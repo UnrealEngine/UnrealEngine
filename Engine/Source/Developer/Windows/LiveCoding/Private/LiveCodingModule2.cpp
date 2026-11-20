@@ -4,11 +4,14 @@
 
 #include "LiveCodingModule2.h"
 #include "LiveCodingLog.h"
+#include "LiveCodingSettings.h"
 #include "BuildSettings.h"
 #include "Algo/Sort.h"
 #include "Async/Async.h"
 #include "Containers/StringView.h"
 #include "CoreGlobals.h"
+#include "ISettingsModule.h"
+#include "ISettingsSection.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/App.h"
@@ -1018,7 +1021,7 @@ void FLiveCodingModule::OnHotKeyPressed()
 	{
 		if (FLiveCodingModule* Module = GLiveCodingModule.Load())
 		{
-			Module->Activate(true, false);
+			Module->Activate(true, GetDefault<ULiveCodingSettings>()->bOpenWindowOnCompile);
 		}
 	});
 }
@@ -1068,6 +1071,26 @@ void FLiveCodingModule::StartListenerThread()
 	if (!ListenerThread)
 	{
 		UE_LOGF(LogLiveCoding, Error, "CreateThread failed when setting up the Live Coding listener (error %u).", GetLastError());
+	}
+
+	ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+	if (SettingsModule != nullptr)
+	{
+		SettingsSection = SettingsModule->RegisterSettings("Editor", "General", "Live Coding",
+			LOCTEXT("LiveCodingSettingsName", "Live Coding"),
+			LOCTEXT("LiveCodintSettingsDescription", "Settings for recompiling C++ code while the engine is running."),
+			GetMutableDefault<ULiveCodingSettings>()
+		);
+	}
+
+	const ELiveCodingStartupMode Startup = GetDefault<ULiveCodingSettings>()->Startup;
+	if (Startup == ELiveCodingStartupMode::Automatic)
+	{
+		Activate(false, true);
+	}
+	else if (Startup == ELiveCodingStartupMode::AutomaticButHidden)
+	{
+		Activate(false, false);
 	}
 }
 

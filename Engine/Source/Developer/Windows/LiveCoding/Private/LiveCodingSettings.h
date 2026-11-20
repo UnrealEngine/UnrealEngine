@@ -21,30 +21,33 @@ class ULiveCodingSettings : public UObject
 
 public:
     UPROPERTY(config, EditAnywhere, Category=General, Meta=(ConfigRestartRequired=false, DisplayName="Enable Live Coding"))
-    bool bEnabled;
+    bool bEnabled = true;
 
     UPROPERTY(config, EditAnywhere, Category=General, Meta=(ConfigRestartRequired=true, EditCondition="bEnabled"))
-    ELiveCodingStartupMode Startup;
+    ELiveCodingStartupMode Startup = ELiveCodingStartupMode::AutomaticButHidden;
+
+	UPROPERTY(config, EditAnywhere, Category=General, Meta=(EditCondition="bEnabled"))
+	bool bOpenWindowOnCompile = true;
 
     UPROPERTY(config, EditAnywhere, Category=General, Meta=(EditCondition="bEnabled"))
-	bool bEnableReinstancing;
+	bool bEnableReinstancing = true;
 
 	UPROPERTY(config, EditAnywhere, Category=General, Meta=(EditCondition="bEnabled", DisplayName="Automatically Compile Newly Added C++ Classes"))
 	bool bAutomaticallyCompileNewClasses;
 
-	UPROPERTY(config, EditAnywhere, Category=Modules, Meta=(ConfigRestartRequired=true, EditCondition="bEnabled"))
-    bool bPreloadEngineModules;
+	UPROPERTY(config, EditAnywhere, Category="Modules (Live Coding 1 only)", Meta=(ConfigRestartRequired=true, EditCondition="bEnabled"))
+    bool bPreloadEngineModules = false;
 
-    UPROPERTY(config, EditAnywhere, Category=Modules, Meta=(ConfigRestartRequired=true, EditCondition="bEnabled"))
-    bool bPreloadEnginePluginModules;
+    UPROPERTY(config, EditAnywhere, Category="Modules (Live Coding 1 only)", Meta=(ConfigRestartRequired=true, EditCondition="bEnabled"))
+    bool bPreloadEnginePluginModules = false;
 
-    UPROPERTY(config, EditAnywhere, Category=Modules, Meta=(ConfigRestartRequired=true, EditCondition="bEnabled"))
-    bool bPreloadProjectModules;
+    UPROPERTY(config, EditAnywhere, Category="Modules (Live Coding 1 only)", Meta=(ConfigRestartRequired=true, EditCondition="bEnabled"))
+    bool bPreloadProjectModules = true;
 
-    UPROPERTY(config, EditAnywhere, Category=Modules, Meta=(ConfigRestartRequired=true, EditCondition="bEnabled"))
-    bool bPreloadProjectPluginModules;
+    UPROPERTY(config, EditAnywhere, Category="Modules (Live Coding 1 only)", Meta=(ConfigRestartRequired=true, EditCondition="bEnabled"))
+    bool bPreloadProjectPluginModules = true;
 
-    UPROPERTY(config, EditAnywhere, Category=Modules, Meta=(ConfigRestartRequired=true, EditCondition="bEnabled", DisplayName="Names of modules, without target prefix, to always preload.  Wildcards are supported"))
+    UPROPERTY(config, EditAnywhere, Category="Modules (Live Coding 1 only)", Meta=(ConfigRestartRequired=true, EditCondition="bEnabled", DisplayName="Names of modules, without target prefix, to always preload.  Wildcards are supported"))
     TArray<FName> PreloadNamedModules; 
 
 	ULiveCodingSettings(const FObjectInitializer& Initializer);

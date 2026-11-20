@@ -18,8 +18,5 @@ ULiveCodingSettings::ULiveCodingSettings(const FObjectInitializer& ObjectInitial
 		EngineModulesProperty->ClearPropertyFlags(CPF_Edit);
 		EnginePluginModulesProperty->ClearPropertyFlags(CPF_Edit);
 	}
-
-	bPreloadProjectModules = true;
-	bPreloadProjectPluginModules = true;
 }
 

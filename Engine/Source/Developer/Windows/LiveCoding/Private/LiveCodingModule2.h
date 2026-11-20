@@ -5,7 +5,6 @@
 #if LC_VERSION == 2
 
 #include "ILiveCodingModule.h"
-#include "LiveCodingSettings.h"
 #include "Containers/Queue.h"
 #include "Containers/Ticker.h"
 #include "Delegates/Delegate.h"
@@ -63,6 +62,8 @@ private:
 	void FailCompileRequest(const TCHAR* Reason);
 	bool CreateAgent();
 	bool CreateLiveCodingMutex();
+
+	TSharedPtr<class ISettingsSection> SettingsSection;
 
 	FText EnableErrorText;
 	FDelegateHandle EndFrameDelegateHandle;
