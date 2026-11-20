@@ -378,17 +378,20 @@ void FRayTracingScene::BuildInitializationData(bool bUseLightingChannels, bool b
 			{
 				LayerView.NaniteInstanceStreamData = {};
 
+				if (bTracingFeedbackEnabled)
+				{
+					// Nanite RT instances resolve their geometry on the GPU, so they have no ReferencedGeometries entry.
+					// RayTracingFeedback.usf keys off this sentinel to skip them.
+					TArray<uint32>& InstanceGeometryIndices = LayerView.InstanceStream.GetData().InstanceGeometryIndices;
+					for (TConstSetBitIterator BitIt(LayerView.VisibleNaniteInstances); BitIt; ++BitIt)
+					{
+						InstanceGeometryIndices[BitIt.GetIndex()] = UINT32_MAX;
+					}
+				}
+
 				Initializer.VisibleInstances = LayerView.VisibleNaniteInstances;
 
-				BuildRayTracingInstanceStreamData(MoveTemp(Initializer), LayerView.NaniteInstanceStreamData);
-
-				// Nanite RT instances resolve their geometry on the GPU, so they have no ReferencedGeometries entry.
-				// RayTracingFeedback.usf keys off this sentinel to skip them.
-				TArray<uint32>& InstanceGeometryIndices = LayerView.InstanceStream.GetData().InstanceGeometryIndices;
-				for (TConstSetBitIterator BitIt(LayerView.VisibleNaniteInstances); BitIt; ++BitIt)
-				{
-					InstanceGeometryIndices[BitIt.GetIndex()] = UINT32_MAX;
-				}
+				BuildRayTracingNaniteInstanceStreamData(MoveTemp(Initializer), Layer.MultiTransformMask, LayerView.NaniteInstanceStreamData);
 			}
 		}
 	}
@@ -1594,6 +1597,8 @@ FRayTracingScene::FInstanceHandle FRayTracingScene::AddTransientInstance(FRayTra
 	// Read before the move below, which leaves Instance in a moved-from state.
 	FRHIRayTracingGeometry* GeometryRHI = Instance.GeometryRHI;
 	const bool bNaniteRayTracing = EnumHasAnyFlags(Instance.Flags, ERayTracingInstanceFlags::NaniteRayTracing);
+
+	checkf(!bNaniteRayTracing, TEXT("Nanite ray tracing instances are not currently supported in the transient instances code path."));
 
 	const uint32 InstanceIndex = Layer.Instances.Add(MoveTemp(Instance));
 	Layer.NaniteInstanceMask.Add(bNaniteRayTracing);

@@ -421,6 +421,25 @@ void BuildRayTracingInstanceStreamData(FRayTracingInstanceStreamInitializer Init
 	Data.NumCPUInstanceDescriptors = CPUGroupHelper.NumInstanceDescriptors;
 }
 
+void BuildRayTracingNaniteInstanceStreamData(FRayTracingInstanceStreamInitializer Initializer, const TBitArray<>& MultiTransformMask, FRayTracingInstanceStreamData& Data)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(BuildRayTracingNaniteInstanceStreamData);
+
+	check(!Initializer.PersistentRecords.IsSet());
+
+	Data.Instances = Initializer.Instances;
+	Data.VisibleInstances = MoveTemp(Initializer.VisibleInstances);
+	Data.PreViewTranslation = Initializer.PreViewTranslation;
+	Data.bUseLightingChannels = Initializer.bUseLightingChannels;
+	Data.bForceOpaque = Initializer.bForceOpaque;
+	Data.bDisableTriangleCull = Initializer.bDisableTriangleCull;
+	Data.NumTLASInstances = 0;
+
+	BuildPersistentInstanceGroups(MultiTransformMask, {}, /*bWriteRecordGeometryIndices*/ false, /*OutReferencedGeometrySlots*/ nullptr, Data);
+
+	checkf(Data.VisibleInstances.Find(true) == INDEX_NONE, TEXT("Visible Nanite ray tracing instances outside the cached section."));
+}
+
 static uint32 GetRayTracingInstanceMaskAndFlags(const FRayTracingGeometryInstance& Instance, bool bUseLightingChannels, bool bForceOpaque, bool bDisableTriangleCull)
 {
 	ERayTracingInstanceFlags InstanceFlags = Instance.Flags;
