@@ -1,9 +1,12 @@
 # Crash reports
 
 A web game that crashes produces a real UE crash report: the engine's `CrashContext.runtime-xml` with its portable call stack,
-reduced to a list of fields ([What leaves](#what-leaves): no ID of the player or the browser, no command line, log or free
-text), uploaded by the page after the module has stopped, in the format CrashReportClient sends, so the engine's crash
-pipeline takes it. Off by default: nothing is uploaded, in any build configuration, until the project names an endpoint.
+uploaded by the page after the module has stopped, in the format CrashReportClient sends, so the engine's crash pipeline takes
+it. `CrashReportDetail` says what it holds, with CrashReportClient's meaning: `Minimal` (the default) reduces the context to a
+list of fields ([What leaves: Minimal](#what-leaves): no ID of the player or the browser, no command line, log or free text);
+`Standard` is what CrashReportClient sends from a desktop game, the context with its IDs (the account ID only when the player
+allows contact) and the game's log ([What leaves: Standard](#what-leaves-standard)). Under either, the player's comment and
+"Allow us to contact you" come from the [send dialog](#the-send-dialog). Off by default: nothing is uploaded, in any build configuration, until the project names an endpoint.
 Breakpad symbols, with line records in the configurations that can have them, are written by build machines only, unless a
 build asks otherwise.
 
@@ -28,11 +31,12 @@ Project Settings > Platforms > Wasm > Error reports (`[/Script/WasmTargetPlatfor
 | Setting | Page `<meta>` | What |
 |---|---|---|
 | `CrashReportUrl` | `ue-crash-url` | the endpoint, https (http only on `localhost` or `127.0.0.1`, for a local receiver). Empty (the default): no report, ever. Applies to every configuration, Shipping included |
-| `bCrashReportAsksFirst` | `ue-crash-consent` | True (default, `ask`): the error card offers "Send a report", which opens the [send dialog](#the-send-dialog), and nothing leaves before its Send; a line under the buttons says what the report holds and names the endpoint's host (the report is built when the game stops, so Send uploads what the line and the dialog's details describe, and a report that will not be sent withdraws the button, the line and the dialog). False (`always`): the report goes at once, without the dialog (no comment, `bAllowToBeContacted` false) |
+| `bCrashReportAsksFirst` | `ue-crash-consent` | True (default, `ask`): the error card offers "Send a report", which opens the [send dialog](#the-send-dialog), and nothing leaves before its Send; a line under the buttons says what the report holds and names the endpoint's host (the report is built when the game stops, so Send uploads what the line and the dialog's details describe, and a report that will not be sent withdraws the button, the line and the dialog). False (`always`): the report goes at once, without the dialog (no comment, `bAllowToBeContacted` false, and no account ID) |
+| `CrashReportDetail` | `ue-crash-detail` | `Minimal` (default, `minimal`): the allowlisted fields only ([What leaves](#what-leaves)); a page without the meta (a project's own template from before the setting) sends `minimal` too. `Standard` (`standard`): CrashReportClient's report ([below](#what-leaves-standard)), its log per `[CrashReportClient]` `bSendLogFile`. Under either, the player's comment and the contact opt-in come only from the [send dialog](#the-send-dialog) |
 | `CrashReportFormat` | `ue-crash-format` | `Json` (default, `json`): one JSON POST, for an endpoint of your own (the format the page sent before). `CrashReportClient` (`crc`): CrashReportClient's Data Router upload, for the engine's crash pipeline |
 | `bCrashReportEnsures` | `ue-crash-ensures` | also report the engine's first four distinct ensures, as non-fatal reports (only with `bCrashReportAsksFirst` False: the game goes on, so nobody is asked). Default False |
 | (none: the page's own) | `ue-crash-contact` | `0` leaves "Allow us to contact you" out of the send dialog (CrashReportClient's `bHideAllowToBeContactedOption`); a project sets it in its own `Build/Wasm/Template/index.html`. Default `1`: the option is there, unticked |
-| `bCrashReportIncludeLog` | `ue-crash-log` | not read in UE 5.9: a report never carries the game's log, the context's game data or the engine lines. UAT still writes the meta |
+| `bCrashReportIncludeLog` | `ue-crash-log` | not read in UE 5.9: a minimal report never carries the game's log, the context's game data or the engine lines; a standard one sends the log as `bSendLogFile` says. UAT still writes the meta |
 | `bCrashReportOutOfMemory` | `ue-crash-oom` | also report a stop that ran out of memory: the page's out-of-memory card, or an engine context of type `OutOfMemory`. Default False: on phones and tablets most of them are the browser's memory limit for the tab, not a bug, so they are not uploaded (the console says `PAGE CRASH_REPORT not sent: out of memory (ue-crash-oom 0)`) |
 
 ```ini
@@ -40,7 +44,18 @@ Project Settings > Platforms > Wasm > Error reports (`[/Script/WasmTargetPlatfor
 CrashReportUrl=https://crashes.example.com/api/crashreports
 bCrashReportAsksFirst=True
 CrashReportFormat=CrashReportClient
+CrashReportDetail=Standard
 ```
+
+A standard report follows one of the project's CrashReportClient settings, in the `[CrashReportClient]` section of its Engine
+config (the section the engine hands CrashReportClient with a desktop crash, `FGenericCrashContext::ConfigSectionName`; read as
+`FCrashReportCoreConfig` reads it). UAT writes it when it is set; unset, the template's value is CrashReportClient's own
+default (`Engine/Programs/CrashReportClient/Config/DefaultEngine.ini`). The comment and "Allow us to contact you" are the
+send dialog's, as on the web the player answers them there (`bAllowToBeContacted` and `UserCommentSizeLimit` are not read):
+
+| `[CrashReportClient]` key | Page `<meta>` | Default | What |
+|---|---|---|---|
+| `bSendLogFile` | `ue-crash-send-log` | True (`1`) | False: no log (`FCrashUploadToDataRouter` skips the `.log`) |
 
 The page posts cross-origin with `mode: 'cors'` and `credentials: 'omit'`, so the endpoint must answer the CORS preflight
 (`Access-Control-Allow-Origin` for the game's origin, `Access-Control-Allow-Methods: POST`, `Access-Control-Allow-Headers:
@@ -71,9 +86,40 @@ body: zlib( 'CR1', <folder> and <folder>.uecrash as 260-character ANSI arrays (i
 `context_source`, `files` (the staged binaries' file names and sha1s, the build's public file hashes) and `symbols` (the
 symbol map's name).
 
+### What leaves: Standard
+
+What CrashReportClient uploads from a desktop game (`FPrimaryCrashProperties::UpdateIDs`, `FGenericErrorReport::SetUserComment`,
+`FCrashUploadToDataRouter`), from the engine's context (`standardContext` in `Build/Template/wasm-play.js`):
+
+- `CrashContext.runtime-xml`: every section and field the engine wrote (`RuntimeProperties` with `LoginId`, `MachineId`,
+  `EpicAccountId`, `UserActivityHint`, `GameSessionID`, `Misc.*`; `PlatformProperties` with the page's `Wasm.*` fields;
+  `EngineData`, with the GPU's name; `GameData`), with CrashReportClient's own changes: `UserName` empty and `CommandLine`
+  `CommandLineRemoved` unless `IsInternalBuild` is true; `EpicAccountId` empty unless the player ticked "Allow us to contact
+  you" in the [send dialog](#the-send-dialog) (so never under consent `always` or for an ensure, which have no dialog).
+  `UserDescription` and `bAllowToBeContacted` are the dialog's, once each, as in a minimal report. `ErrorMessage` (free text the page itself fills for a trap or a script error) passes the
+  page's line mask ([PageContract.md](PageContract.md), Log masking) line by line; `CallStack` keeps its frames, each URL as its
+  file name, as in a minimal report (the page's address is in every frame). The engine's `GPUBreadcrumbs` block (a nested
+  block in `RuntimeProperties`) is left out. A section that holds anything else but plain elements is sent empty, as in a
+  minimal report.
+- `<Project>.log` (`crc`; `json`: `log_text`), with `bSendLogFile`: the game's log of this page load from the site's storage
+  (OPFS `logs/`, the file the engine names), as "Download the log" takes it: without the engine's `MachineId` line and any line
+  naming the login or account ID (the context carries the IDs), each line through the page's line mask (no command line, URL
+  query value, key=value secret or token-like run), at most its last 4 MiB of UTF-8 bytes from a whole line (only that
+  tail is read; a first line says how many bytes were left out). A file last written in the stop's own millisecond or later
+  is not sent (it may be another tab's). A game whose `Saved` is in memory (iOS,
+  `?saved=memory`, a browser that refuses OPFS) has none: `WasmCrashInfo.json`'s `log_missing` says why.
+- the query's `UserID` is `<LoginId>|<EpicAccountId>|` (the web has no operating system ID; the account part is empty unless
+  the player allowed contact).
+- under consent `ask` the line under the buttons says the account ID is sent only if the player signed in and allows contact,
+  and names the log while one may be sent (once the report is assembled, only when there is one).
+- `WasmCrashInfo.json` adds `detail` (`standard`) and `log` (the log's file name, or empty).
+
+An ensure's standard report is the same (its log as the browser lets the page read it while the game writes it). Each
+standard stop logs `PAGE CRASH_REPORT detail standard: log <file> <n> characters` or `log none (<why>)`.
+
 ### What leaves
 
-The page builds a new `FGenericCrashContext` from a list of the engine's fields (`reportFields` in `Build/Template/wasm-play.js`);
+`Minimal` (and a page without `ue-crash-detail`). The page builds a new `FGenericCrashContext` from a list of the engine's fields (`reportFields` in `Build/Template/wasm-play.js`);
 a field that is not listed, or whose value does not have the listed form (a number, a flag, a short build word, a build label without spaces or quotes), is left out:
 
 | Section | Fields |
@@ -136,7 +182,7 @@ Under consent `ask`, "Send a report" opens CrashReportClient's dialog inside the
 `Build/Template/wasm-play.js`, built by the page so a project's own template gets it too):
 
 - **Show details** / **Hide details**: the report exactly as Send would upload it now: `POST <endpoint origin and path>`, then
-  the `json` body, or the `crc` container's `CrashContext.runtime-xml` and `WasmCrashInfo.json`. It follows the comment and the
+  the `json` body, or the `crc` container's `CrashContext.runtime-xml` and `WasmCrashInfo.json` (and a standard report's log). It follows the comment and the
   contact as they are typed.
 - **Comment** (optional, at most 4000 characters, CrashReportClient's `UserCommentSizeLimit` default): sent as the context's
   `UserDescription` (RuntimeProperties) and `user_comment` in `WasmCrashInfo.json`. It passes the page's line mask first
@@ -145,8 +191,8 @@ Under consent `ask`, "Send a report" opens CrashReportClient's dialog inside the
 - **Allow us to contact you about this report**: **off by default**, and the dialog says so ("Off by default. Unless you tick
   this, the report has no way to contact you."). Ticked, it asks for an email address; Send refuses to go without a usable
   one. The report then says `bAllowToBeContacted` true (RuntimeProperties, CrashReportClient's field) and carries the address
-  as `Wasm.UserContact` (PlatformProperties) and `contact` in `WasmCrashInfo.json`: the page has no account ID to add, which is
-  what CrashReportClient's opt-in adds. Unticked (or unticked again, which clears the address), the report says
+  as `Wasm.UserContact` (PlatformProperties) and `contact` in `WasmCrashInfo.json`; under `Standard` it also sends the
+  context's `EpicAccountId`, which is what CrashReportClient's opt-in adds (a minimal report has no account ID). Unticked (or unticked again, which clears the address), the report says
   `bAllowToBeContacted` false and holds no address. `ue-crash-contact` `0` leaves the option out.
 - **Send** uploads; a failed upload says so in the dialog, and Send tries again with the same bytes. **Don't send** closes the
   dialog and sends nothing; the card's button opens it again with what was typed.
@@ -280,7 +326,8 @@ Paths are under `Engine/Platforms/Wasm/`; line numbers as of this writing.
 - `Source/Runtime/Core/Private/WasmPlatformCrashContext.cpp:257`, `Build/Template/wasm-play.js:377`: the portable call stack takes every wasm frame; frames of another wasm module a page script runs are not told apart from the game's.
 - `Build/Template/wasm-loader.js:824`: with an endpoint, any unhandled `WebAssembly.RuntimeError` rejection stops the game and is reported, a page script's own wasm module's too; an Emscripten abort with no wasm frames carries no wasm stack. A rejection is taken for a trap only when its stack has `wasm-function[N]` frames or an `Aborted(` message; a browser that names frames `$funcN` (a module with a name section) is not stopped on.
 - `Build/Template/wasm-play.js:365`: the game's module is the first `.wasm` in the stage's file list (a Wasm stage has one).
-- `Build/Template/wasm-play.js` (`crashBuild`): the `crc` format's `UserID` is `||` (each part empty); CrashReportClient always fills `LoginId`, so a receiver that requires it would refuse the report.
+- `Build/Template/wasm-play.js` (`crashBuild`): under `Minimal` the `crc` format's `UserID` is `||` (each part empty); CrashReportClient always fills `LoginId`, so a receiver that requires it would refuse a minimal report.
+- `Build/Template/wasm-play.js` (`standardContext`, `crashLogFile`): a standard report sends the engine's context fields as the engine wrote them (`UserActivityHint`, `GameData`, `EngineData` included); only `ErrorMessage` and the log pass the page's line mask, and `CallStack` is reduced to its frames. The log is the last 4 MiB of this page load's log; a log kept in memory is not sent.
 - `Build/Template/wasm-play.js` (`reportStack`): a frame is told by its shape; a line of an exception's message that has a frame's exact shape (`at Name (file.js:1:2)`) is kept as a frame, its URL reduced to the file name.
 - `Build/Template/wasm-play.js:393`: a frame's URL query is removed up to its `:line:column`; a query value that itself ends in `:digits` on a frame without a location keeps those digits.
 - `Build/Template/wasm-play.js:348`: a report waits up to 2 s for the engine's context (a reload in that time loses it); an earlier recorded stop can shorten the wait.
