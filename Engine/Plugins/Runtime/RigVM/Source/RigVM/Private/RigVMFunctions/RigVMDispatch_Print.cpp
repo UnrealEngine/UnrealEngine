@@ -17,7 +17,10 @@ FName FRigVMDispatch_Print::GetArgumentNameForOperandIndex(int32 InOperandIndex,
 		ScreenDurationName,
 		ScreenColorName
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= InTotalOperands)
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 

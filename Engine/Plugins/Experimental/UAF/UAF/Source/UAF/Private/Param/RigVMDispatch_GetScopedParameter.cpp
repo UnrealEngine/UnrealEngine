@@ -24,11 +24,13 @@ FName FRigVMDispatch_GetScopedParameter::GetArgumentNameForOperandIndex(int32 In
 		ParameterIdName,
 		TypeHandleName,
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= InTotalOperands)
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 
-#if WITH_EDITOR
 FString FRigVMDispatch_GetScopedParameter::GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const
 {
 	if ((InArgumentName == TypeHandleName || InArgumentName == ParameterIdName) &&
@@ -42,7 +44,6 @@ FString FRigVMDispatch_GetScopedParameter::GetArgumentMetaData(const FName& InAr
 	}
 	return Super::GetArgumentMetaData(InArgumentName, InMetaDataKey);
 }
-#endif
 
 const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_GetScopedParameter::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {

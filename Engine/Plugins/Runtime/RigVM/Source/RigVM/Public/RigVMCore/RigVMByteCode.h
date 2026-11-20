@@ -1831,6 +1831,8 @@ private:
 	friend class URigVMCompiler;
 	friend struct FRigVMCompilerWorkData;
 	friend class FRigVMByteCodeTest;
+	friend class FRigVMByteCodeJumpAcrossCallablesTest;
+	friend class FRigVMEmptyCallablePastTopLevelIsRejectedTest;
 	friend class FRigVMInvokeEntryTest;
 	friend class URigVM;
 	friend struct FRigVMCodeGenerator;

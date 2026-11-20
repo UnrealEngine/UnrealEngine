@@ -65,6 +65,14 @@ struct FRigVMCompiledInFunctionArgument
 	const TCHAR* Name = nullptr;
 	const TCHAR* Type = nullptr;
 	ERigVMFunctionArgumentDirection Direction = ERigVMFunctionArgumentDirection::Input;
+	// Hidden state that is not a singleton. The generated wrapper reads it per slice, so its register is an array
+	// of Type. Emitted by UHT; property metadata is not available to decide this at runtime.
+	bool bIsSliced = false;
+	// The generated wrapper hands this member to the unit as a mutable reference (Output, IO, hidden state or an
+	// ExternalVariable input), so the validator requires its register to be writable. Emitted by UHT for
+	// the same reason as bIsSliced; Direction cannot carry it because Direction is serialized and compared against the
+	// compiled-in definition.
+	bool bIsWritten = false;
 };
 
 struct FRigVMCompiledInFunction
@@ -93,12 +101,12 @@ struct FRigVMFunctionArgument : public FRigVMCompiledInFunctionArgument
 	}
 
 	FRigVMFunctionArgument(const TCHAR* InName, const TCHAR* InType, const ERigVMFunctionArgumentDirection InDirection = ERigVMFunctionArgumentDirection::Input)
-		: FRigVMCompiledInFunctionArgument{ .Name = InName, .Type = InType, .Direction = InDirection }
+		: FRigVMCompiledInFunctionArgument{ .Name = InName, .Type = InType, .Direction = InDirection, .bIsWritten = InDirection == ERigVMFunctionArgumentDirection::Output }
 	{
 	}
 
 	FRigVMFunctionArgument(const FString& InName, const FString& InType, const ERigVMFunctionArgumentDirection InDirection = ERigVMFunctionArgumentDirection::Input)
-		: FRigVMCompiledInFunctionArgument{ .Direction = InDirection }
+		: FRigVMCompiledInFunctionArgument{ .Direction = InDirection, .bIsWritten = InDirection == ERigVMFunctionArgumentDirection::Output }
 	{
 		NameString = MakeShareable(new FString(InName));
 		TypeString = MakeShareable(new FString(InType));
