@@ -1874,7 +1874,7 @@ const Verse::AssetReflection::FAssetType* FKnownAssetTypesImpl::FindReflectableA
 	const FAssetType* AssetType = TranslationMap.Find(AssetClassPath);
 	if (AssetType && !IsAssetTypeReflectable(Ctx, *AssetType))
 	{
-		UE_LOGF(LogSolaris, Warning,
+		UE_LOGF(LogSolaris, Log,
 			"Asset reflection for package `%ls` will not reflect asset `%ls` as Verse asset type `%ls` from Verse package `%ls`: the plugin that owns that type is not a dependency of this plugin.",
 			*FULangConversionUtils::ULangStrToFString(Ctx.PackageName), *Asset.GetObjectPathString(), AssetType->ClassDesc.UEName, AssetType->ClassDesc.VersePackageName);
 		return nullptr;
