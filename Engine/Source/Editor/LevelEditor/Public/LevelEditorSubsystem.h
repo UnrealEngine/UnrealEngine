@@ -200,14 +200,15 @@ public:
 	/**
 	 * Close the current Persistent Level and load the specified level. Loading the level that is already open reloads it from disk.
 	 * If there are unsaved level changes, UnsavedChangesPolicy decides whether they are saved, discarded, or block the load.
-	 * Raises a script error naming the dirty packages when the load is refused or saving them fails.
+	 * Defaults to Discard, which loses unsaved level changes, the behavior from before the policy existed.
+	 * With Fail or Save, raises a script error naming the dirty packages when the load is refused or saving them fails.
 	 * @param	AssetPath				Asset Path of the level to be loaded.
 	 *		ie. /Game/MyFolder/MyAsset
 	 * @param	UnsavedChangesPolicy	What to do with unsaved level changes.
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility")
-	UE_API bool LoadLevel(const FString& AssetPath, ELevelEditorUnsavedChangesPolicy UnsavedChangesPolicy = ELevelEditorUnsavedChangesPolicy::Fail);
+	UE_API bool LoadLevel(const FString& AssetPath, ELevelEditorUnsavedChangesPolicy UnsavedChangesPolicy = ELevelEditorUnsavedChangesPolicy::Discard);
 
 	/**
 	 * Saves the specified Level. Must already be saved at lease once to have a valid path.
