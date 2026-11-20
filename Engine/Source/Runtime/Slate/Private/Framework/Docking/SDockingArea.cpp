@@ -505,6 +505,16 @@ void SDockingArea::OnTabFoundNewHome( const TSharedRef<SDockTab>& RelocatedTab, 
 		TSharedPtr<SWindow> ParentWindow = GetParentWindow();
 		if (ParentWindow != NewOwnerWindow)
 		{
+			// A cursor-based tab drag defers announcing the area as closing until its window really goes
+			// (see CleanUp). The destroy is only queued, so clear the flag to announce it once.
+			if (FPlatformApplicationMisc::RequiresCursorBasedTabDrag())
+			{
+				bCleanUpUponTabRelocation = false;
+				if (TSharedPtr<FTabManager> TabManagerPinned = MyTabManager.Pin())
+				{
+					TabManagerPinned->GetPrivateApi().OnDockAreaClosing( SharedThis(this) );
+				}
+			}
 			ParentWindow->SetRequestDestroyWindowOverride( FRequestDestroyWindowOverride() );
 			ParentWindow->RequestDestroyWindow();
 		}
@@ -583,19 +593,37 @@ void SDockingArea::CleanUp( ELayoutModification RemovalMethod )
 				MyTabManager.Pin()->GetPrivateApi().OnDockAreaClosing( SharedThis(this) );
 				ParentWindow->RequestDestroyWindow();
 			}
-			else if ( RemovalMethod == TabRemoval_DraggedOut )
+			// An interrupted drag can reach this twice for the same area, once from the tab well and
+			// again from the drag operation's destructor. Announcing the area twice files it twice in
+			// the saved layout, so only the first pass does the work.
+			else if ( RemovalMethod == TabRemoval_DraggedOut && !bCleanUpUponTabRelocation )
 			{
 				// We can't actually destroy this due to limitations of some platforms.
 				// Just hide the window. We will destroy it when the drag and drop is done.
 				bCleanUpUponTabRelocation = true;
-				ParentWindow->HideWindow();
-				MyTabManager.Pin()->GetPrivateApi().OnDockAreaClosing( SharedThis(this) );
+				// A cursor-based tab drag keeps the source window visible: hiding it unmaps the window
+				// holding the button grab and ends the drag. The drop destroys it (OnTabFoundNewHome).
+				// The window can also take the tab back (a sidebar tab keeps its tab well), so the area is
+				// not announced as closing yet: announcing files its layout and empties its panel drawer,
+				// which a drop back into it would leave stale. OnTabFoundNewHome announces it instead.
+				if (!FPlatformApplicationMisc::RequiresCursorBasedTabDrag())
+				{
+					ParentWindow->HideWindow();
+					// The drag-operation destructor can reach here during teardown, when the tab manager
+					// may already be gone.
+					if (TSharedPtr<FTabManager> TabManagerPinned = MyTabManager.Pin())
+					{
+						TabManagerPinned->GetPrivateApi().OnDockAreaClosing( SharedThis(this) );
+					}
+				}
 			}
 		}
 	}
 	else
 	{
 		bIsCenterTargetVisible = false;
+		// The area has tabs again, so it is no longer awaiting the relocation that destroys its window.
+		bCleanUpUponTabRelocation = false;
 	}
 
 	// In some cases a dock area will control the window,
@@ -1208,6 +1236,18 @@ void SDockingArea::OnOwningWindowBeingDestroyed(const TSharedRef<SWindow>& Windo
 
 	if ( CanDestroy )
 	{
+		// The window can be closed mid-drag while a cursor-based tab drag defers announcing this area (see
+		// CleanUp). It has no tab-well tabs left to close, so nothing below would announce it. Clearing the
+		// flag keeps the drop's OnTabFoundNewHome from announcing it again.
+		if (bCleanUpUponTabRelocation && FPlatformApplicationMisc::RequiresCursorBasedTabDrag())
+		{
+			bCleanUpUponTabRelocation = false;
+			if (TSharedPtr<FTabManager> TabManagerPinned = MyTabManager.Pin())
+			{
+				TabManagerPinned->GetPrivateApi().OnDockAreaClosing( SharedThis(this) );
+			}
+		}
+
 		// It's cool to close all tabs, so destroy them all and destroy the window.
 		for (int32 TabIndex=0; TabIndex < AllTabs.Num(); ++TabIndex)
 		{
@@ -1432,10 +1472,13 @@ void SDockingArea::UpdateWindowChromeAndSidebar()
 
 		bCanHaveSidebar = true;
 
+		// CleanUp can reach here from a drag operation's destructor, after the tab manager is gone.
+		const TSharedPtr<FTabManager> TabManagerPinned = MyTabManager.Pin();
+
 		if (TSharedPtr<SWindow> ParentWindow = GetParentWindow())
 		{
 			bool bContainsMajorTabs = false;
-			if (MyTabManager.Pin()->AllowsWindowMenuBar())
+			if (TabManagerPinned.IsValid() && TabManagerPinned->AllowsWindowMenuBar())
 			{
 				TArray<TSharedRef<SDockTab>> AllTabs = GetAllChildTabs();
 				for (auto& Tab : AllTabs)
@@ -1514,8 +1557,12 @@ void SDockingArea::UpdateWindowChromeAndSidebar()
 
 		AdjustDockedTabsIfNeeded();
 
-		// Call the delegate for when the window is activated, to update the global menu bar without the user having to click on it
-		OnOwningWindowActivated();
+		// Call the delegate for when the window is activated, to update the global menu bar without the user having to click on it.
+		// The menu bar update goes through the foreground tab's manager, which is this area's.
+		if (TabManagerPinned.IsValid())
+		{
+			OnOwningWindowActivated();
+		}
 	}
 
 }
