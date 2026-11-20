@@ -228,6 +228,8 @@ namespace UE::Editor::DataStorage
 
 		TEDSTABLEVIEWER_API void RefreshColumnWidgets();
 
+		TSharedPtr<SScrollBox> GetHorizontalScrollBox() const { return HorizontalScrollBox; }
+
 		void OnListSelectionChanged(TableViewerItemPtr Item, ESelectInfo::Type SelectInfo);
 
 		void AddWidgetColumns();
