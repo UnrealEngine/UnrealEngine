@@ -3,17 +3,21 @@
 #include "GraphDsl/GraphDslPropertyCodec.h"
 
 #include "GraphDsl/DslForm.h"
+#include "GraphDsl/DslNames.h"
 #include "GraphDsl/DslFormArgs.h"
 #include "GraphDsl/DslNumberText.h"
 #include "GraphDsl/DslValueForms.h"
 
 #include "Internationalization/TextPackageNamespaceUtil.h"
+#include "Misc/AsciiSet.h"
+#include "Misc/PackageName.h"
 #include "Misc/StringOutputDevice.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/Function.h"
 #include "UObject/Class.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/Field.h"
+#include "UObject/NameTypes.h"
 #include "UObject/Package.h"
 #include "UObject/StrProperty.h"
 #include "UObject/StructOnScope.h"
@@ -150,6 +154,38 @@ namespace UE::GraphDsl::Props
 			return Values::BareOrString(Enum->GetNameStringByIndex(Index));
 		}
 
+		// Building a name of NAME_SIZE characters or more is fatal. This limits the whole path, for a destination that resolves or
+		// loads it: ResolveName2 can make one name of everything after the package (e.g. /Game/P.A:Sub.Sub when A is not loaded).
+		bool CheckPathFits(const FString& Path, FString& OutError)
+		{
+			if (Path.Len() < NAME_SIZE)
+			{
+				return true;
+			}
+			OutError = FString::Printf(TEXT("'%s...' is %d characters long; a path can hold at most %d"), *Path.Left(40), Path.Len(), NAME_SIZE - 1);
+			return false;
+		}
+
+		// FSoftObjectPath::SetPath splits a path at the first two '.' or ':' delimiters into a package name and an asset name,
+		// and keeps the rest as a string, so only those two names are limited. The split mirrors SetPath.
+		bool CheckSoftPathNamesFit(const FString& Path, FString& OutError)
+		{
+			constexpr FAsciiSet Delimiters = FAsciiSet(".") + (char)SUBOBJECT_DELIMITER_CHAR;
+			const FStringView ObjectPath = FPackageName::ExportTextPathToObjectPath(FStringView(Path));
+			const FStringView PackageName = FAsciiSet::FindPrefixWithout(ObjectPath, Delimiters);
+			const FStringView AssetName = FAsciiSet::FindPrefixWithout(ObjectPath.RightChop(PackageName.Len() + 1), Delimiters);
+			for (const FStringView Name : { PackageName, AssetName })
+			{
+				if (Name.Len() >= NAME_SIZE)
+				{
+					OutError = FString::Printf(TEXT("'%s...' in path '%s...' is %d characters long; a name can hold at most %d"),
+						*FString(Name.Left(40)), *Path.Left(40), Name.Len(), NAME_SIZE - 1);
+					return false;
+				}
+			}
+			return true;
+		}
+
 		bool WriteObjectRef(const FObjectPropertyBase* ObjProp, void* ValuePtr, const FDslForm& Value, FString& OutError)
 		{
 			FString Text;
@@ -167,6 +203,13 @@ namespace UE::GraphDsl::Props
 			{
 				ObjProp->SetObjectPropertyValue(ValuePtr, nullptr);
 				return true;
+			}
+
+			// A soft reference (a soft class property is one too) only stores the path; every other destination resolves or loads it.
+			const bool bSoftReference = ObjProp->IsA<FSoftObjectProperty>();
+			if (bSoftReference ? !CheckSoftPathNamesFit(Path, OutError) : !CheckPathFits(Path, OutError))
+			{
+				return false;
 			}
 
 			if (const FClassProperty* ClassProp = CastField<FClassProperty>(ObjProp))
@@ -257,7 +300,7 @@ namespace UE::GraphDsl::Props
 		 * internal name, while user-defined and Verse types may expose a friendlier authored name. */
 		FProperty* FindFieldByReadName(const UStruct* Struct, const FString& Name)
 		{
-			if (FProperty* ByName = Struct->FindPropertyByName(FName(*Name)))
+			if (FProperty* ByName = Struct->FindPropertyByName(Names::FindExistingName(Name)))
 			{
 				return ByName;
 			}
@@ -397,6 +440,11 @@ namespace UE::GraphDsl::Props
 		{
 			for (const TPair<FString, const FDslForm*>& Pair : Pairs)
 			{
+				if (Pair.Key.Len() >= NAME_SIZE)
+				{
+					OutError = FString::Printf(TEXT("field '%s...' is %d characters long; a name can hold at most %d"), *Pair.Key.Left(40), Pair.Key.Len(), NAME_SIZE - 1);
+					return false;
+				}
 				FProperty* Field = FindFieldByReadName(Struct, Pair.Key);
 				if (!Field)
 				{
@@ -584,6 +632,10 @@ namespace UE::GraphDsl::Props
 				return false;
 			}
 			const FString Path = Head.RightChop(FCString::Strlen(Values::StructPrefix));
+			if (!CheckPathFits(Path, OutError))
+			{
+				return false;
+			}
 			const UScriptStruct* Struct = LoadObject<UScriptStruct>(nullptr, *Path);
 			if (!Struct)
 			{
@@ -1065,6 +1117,10 @@ namespace UE::GraphDsl::Props
 				return false;
 			}
 			const FString ClassPath = Head.RightChop(FCString::Strlen(Values::ClassPrefix));
+			if (!CheckPathFits(ClassPath, OutError))
+			{
+				return false;
+			}
 			UClass* NewClass = FSoftClassPath(ClassPath).ResolveClass();
 			if (!NewClass)
 			{
@@ -1242,6 +1298,11 @@ namespace UE::GraphDsl::Props
 			{
 				FString Text;
 				if (!Forms::TryValueText(Value, Text)) { OutError = TEXT("expected a name"); return false; }
+				if (Text.Len() >= NAME_SIZE)
+				{
+					OutError = FString::Printf(TEXT("expected a name of at most %d characters, got %d"), NAME_SIZE - 1, Text.Len());
+					return false;
+				}
 				NameProp->SetPropertyValue(ValuePtr, FName(*Text));
 				return true;
 			}

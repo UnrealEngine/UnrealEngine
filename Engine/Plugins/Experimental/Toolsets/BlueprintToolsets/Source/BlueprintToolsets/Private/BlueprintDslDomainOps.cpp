@@ -3,6 +3,7 @@
 #include "BlueprintDslDomain.h"
 
 #include "BlueprintDslDomainInternal.h"
+#include "BlueprintDslGraphForms.h"
 #include "BlueprintDslLayout.h"
 #include "BlueprintDslLower.h"
 #include "BlueprintDslOps.h"
@@ -10,6 +11,7 @@
 #include "BlueprintDslShared.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
+#include "EdGraphNode_Comment.h"
 #include "GraphDsl/DslCommentRuns.h"
 #include "GraphDsl/DslForm.h"
 #include "GraphDsl/DslMetaKeywords.h"
@@ -609,6 +611,28 @@ namespace UE::GraphDsl::BlueprintDsl
 			return IsExactBind(Form) && !Form.InternalNodeId.IsEmpty();
 		};
 
+		/** A free-standing box prints as a header over _ and has no node to partition by, so an entry that writes one,
+		 *  or holds one the edit may drop, takes the full lower. */
+		for (const FDslForm& Item : EntryForm.Items)
+		{
+			if (IsSymbolNamed(Item, TEXT("_")) && !Item.LeadingCommentLines.IsEmpty())
+			{
+				return EGraphDslOpResult::NotImplemented;
+			}
+		}
+		{
+			const TArray<UEdGraphNode*> GraphNodes = Ops->GetNodes(Graph);
+			const TArray<UEdGraphNode*> BodyEntries = FreeCommentBoxEntries(*Ops, Graph);
+			for (UEdGraphNode* Box : Ops->ListCommentBoxes(Graph))
+			{
+				const UEdGraphNode* Owner = IsFreeCommentBox(Box, GraphNodes) ? FreeCommentBoxEntry(Box, BodyEntries) : nullptr;
+				if (Owner && EntryLabelFor(Ops->GetNodeInfo(const_cast<UEdGraphNode*>(Owner))).Equals(Ctx.Entry, ESearchCase::IgnoreCase))
+				{
+					return EGraphDslOpResult::NotImplemented;
+				}
+			}
+		}
+
 		// Composite output can contain synthesized headers with no corresponding live box.
 		for (UEdGraphNode* Node : Ops->GetNodes(Graph))
 		{
@@ -983,6 +1007,131 @@ namespace UE::GraphDsl::BlueprintDsl
 			ScratchFor(Asset).Warnings.Add(FString::Printf(
 				TEXT("auto-layout skipped for graph \"%s\": entry \"%s\" not found"),
 				*Graph->GetName(), *Ctx.Entry));
+		}
+		return EGraphDslOpResult::Succeeded;
+	}
+	EGraphDslOpResult FBlueprintDslDomain::LowerEntryMatched(UObject* Asset, const FGraphDslOpContext& Ctx, const FDslForm& BaselineEntry,
+		const FDslForm& EntryForm, TConstArrayView<FStatementMatch> Matches, TArray<FString>& OutWarnings, FGraphDslError& OutError)
+	{
+		if (const FGraphDslError* Refusal = FindMutationRefusal(Asset))
+		{
+			OutError = *Refusal;
+			return EGraphDslOpResult::Failed;
+		}
+		FBlueprintDslOps* Ops = GranularOps(Asset);
+		UEdGraph* Graph = Ops ? GraphForEntry(*Ops, Asset, Ctx.Scope, Ctx.Entry) : nullptr;
+		if (!Graph)
+		{
+			return EGraphDslOpResult::NotImplemented;
+		}
+
+		// Read the graph again, recording the nodes each top-level form was read from.
+		TArray<FBlueprintDslRaise::FFormNodeRecord> Records;
+		TArray<FDslForm> RaisedForms;
+		{
+			TGuardValue<bool> SuppressTracking(bSuppressChangeTracking, true);
+			FBlueprintDslRaise::FSetup RaiseSetup;
+			RaiseSetup.Ops = Ops;
+			RaiseSetup.Graph = Graph;
+			RaiseSetup.bWithTypePins = true;
+			RaiseSetup.bWithCommentBoxes = false;
+			RaiseSetup.bWithFreeCommentBoxes = true;
+			RaiseSetup.bWithCreateDelegate = true;
+			RaiseSetup.OutFormNodes = &Records;
+			FBlueprintDslRaise Raiser(RaiseSetup);
+			FGraphDslError RaiseError;
+			if (!Raiser.Raise(FString(), /*bAllowUnresolved*/ true, RaisedForms, RaiseError))
+			{
+				return EGraphDslOpResult::NotImplemented;
+			}
+		}
+		// Entry names fold case everywhere in this module; a label several entries share cannot be attributed.
+		int32 TargetIndex = INDEX_NONE;
+		for (int32 Index = 0; Index < Records.Num(); ++Index)
+		{
+			if (Records[Index].EntryLabel.Equals(Ctx.Entry, ESearchCase::IgnoreCase))
+			{
+				if (TargetIndex != INDEX_NONE)
+				{
+					return EGraphDslOpResult::NotImplemented;
+				}
+				TargetIndex = Index;
+			}
+		}
+		if (TargetIndex == INDEX_NONE || !RaisedForms.IsValidIndex(TargetIndex))
+		{
+			return EGraphDslOpResult::NotImplemented;
+		}
+		const FBlueprintDslRaise::FFormNodeRecord& Record = Records[TargetIndex];
+		const FDslForm& RaisedEntry = RaisedForms[TargetIndex];
+		if (RaisedEntry.Items.Num() != BaselineEntry.Items.Num())
+		{
+			return EGraphDslOpResult::NotImplemented;
+		}
+
+		// A matched statement takes back the nodes the fresh read attributes to the same baseline statement.
+		FBpStatementClaims Claims;
+		for (const FStatementMatch& Match : Matches)
+		{
+			if (Match.BaselineIndex == INDEX_NONE || !BaselineEntry.Items.IsValidIndex(Match.BaselineIndex))
+			{
+				continue;
+			}
+			const int32 RecordIndex = Match.BaselineIndex - Record.BodyStartIndex;
+			if (!Record.FormNodes.IsValidIndex(RecordIndex))
+			{
+				return EGraphDslOpResult::NotImplemented;
+			}
+			// The asset has not changed since the baseline was read, so the fresh read must say the same.
+			const TArray<FStatementMatch> Same = AlignStatements(
+				MakeArrayView(&RaisedEntry.Items[Match.BaselineIndex], 1), MakeArrayView(&BaselineEntry.Items[Match.BaselineIndex], 1));
+			if (Same.Num() != 1 || Same[0].Kind != EStatementMatchKind::Unchanged)
+			{
+				return EGraphDslOpResult::NotImplemented;
+			}
+			TArray<UEdGraphNode*> Nodes;
+			for (const UEdGraphNode* Node : Record.FormNodes[RecordIndex])
+			{
+				/** Collapsed graphs and math expressions own nodes of another graph, which a rewrite cannot take back. A
+				 *  collapsed node with exec pins is claimed by its name, so its statement still matches. */
+				const FString NodeClass = Node ? Ops->GetNodeInfo(const_cast<UEdGraphNode*>(Node)).NodeClass : FString();
+				if (!Node || Node->GetGraph() != Graph
+					|| (NodeClassIs(NodeClass, *UK2Node_Composite::StaticClass()) && !IsCollapsedAnchor(Node))
+					|| NodeClassIs(NodeClass, *UK2Node_MathExpression::StaticClass())
+					|| NodeClassIs(NodeClass, *UK2Node_Tunnel::StaticClass()))
+				{
+					return EGraphDslOpResult::NotImplemented;
+				}
+				Nodes.Add(const_cast<UEdGraphNode*>(Node));
+			}
+			if (Match.DesiredIndex != INDEX_NONE)
+			{
+				Claims.Add(Match.DesiredIndex, MoveTemp(Nodes));
+			}
+		}
+
+		TArray<UEdGraphNode*> Created;
+		switch (LowerEntryBlueprintForms(Asset, Ctx.Scope, Ctx.Entry, EntryForm, OutWarnings, OutError, &Claims, &Created))
+		{
+		case EBpLowerEntryStatus::Succeeded:
+			break;
+		case EBpLowerEntryStatus::Failed:
+			return EGraphDslOpResult::Failed;
+		default:
+			return EGraphDslOpResult::NotImplemented;
+		}
+		// Placed after verification wires them, beside the node that feeds or runs them; a rebuilt box then encloses its members.
+		FBpMutationScratch& Scratch = ScratchFor(Asset);
+		for (UEdGraphNode* Node : Created)
+		{
+			if (Cast<UEdGraphNode_Comment>(Node))
+			{
+				Scratch.PendingBoxFits.Add(Node);
+			}
+			else
+			{
+				Scratch.PendingPlacements.Add(Node);
+			}
 		}
 		return EGraphDslOpResult::Succeeded;
 	}

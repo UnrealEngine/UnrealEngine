@@ -15,6 +15,7 @@
 #include "EdGraphSchema_K2.h"
 #include "EdGraphSchema_K2_Actions.h"
 #include "EdGraphUtilities.h"
+#include "Engine/InheritableComponentHandler.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/SCS_Node.h"
 #include "K2Node_ActorBoundEvent.h"
@@ -50,6 +51,7 @@
 #include "K2Node_VariableSet.h"
 #include "BlueprintTypePromotion.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/ComponentEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/Kismet2NameValidators.h"
 #include "Logging/StructuredLog.h"
@@ -59,6 +61,7 @@
 #include "UObject/SoftObjectPath.h"
 #include "BlueprintEditorLibrary/BlueprintGraphPin.h"
 #include "BlueprintActionDatabase.h"
+#include "BlueprintReferences/BlueprintPaletteIndex.h"
 
 #define LOCTEXT_NAMESPACE "UBlueprintGraphEditor"
 
@@ -1497,6 +1500,57 @@ TArray<FName> UBlueprintGraphEditor::ListComponentEvents(UActorComponent* Compon
 	return Result;
 }
 
+// Returns the skeleton class variable that holds Component: a component template from the construction script of the
+// Blueprint or of a parent Blueprint, a child Blueprint's override of an inherited template, or a native component of a
+// class the Blueprint derives from.
+static FObjectProperty* FindComponentVariable(UBlueprint& Blueprint, UActorComponent& Component)
+{
+	UClass* SkeletonClass = Blueprint.SkeletonGeneratedClass;
+	TArray<UBlueprint*> Hierarchy;
+	UBlueprint::GetBlueprintHierarchyFromClass(Blueprint.GeneratedClass, Hierarchy);
+	Hierarchy.AddUnique(&Blueprint);
+	for (UBlueprint* EachBlueprint : Hierarchy)
+	{
+		if (EachBlueprint->SimpleConstructionScript)
+		{
+			for (USCS_Node* SCSNode : EachBlueprint->SimpleConstructionScript->GetAllNodes())
+			{
+				if (SCSNode->ComponentTemplate == &Component)
+				{
+					return FindFProperty<FObjectProperty>(SkeletonClass, SCSNode->GetVariableName());
+				}
+			}
+		}
+		if (const UInheritableComponentHandler* Handler = EachBlueprint->GetInheritableComponentHandler(false))
+		{
+			const FComponentKey Key = Handler->FindKey(&Component);
+			if (Key.IsSCSKey())
+			{
+				return FindFProperty<FObjectProperty>(SkeletonClass, Key.GetSCSVariableName());
+			}
+		}
+	}
+	const UObject* Owner = Component.GetOuter();
+	if (Owner && Owner->HasAnyFlags(RF_ClassDefaultObject) && Blueprint.GeneratedClass && Blueprint.GeneratedClass->IsChildOf(Owner->GetClass()))
+	{
+		// The editor's component event menu binds the variable it finds for the component whether or not Blueprints can see it,
+		// except an editor-only one, which a cooked class does not have.
+		FObjectProperty* EditorVariable = FindFProperty<FObjectProperty>(SkeletonClass, FComponentEditorUtils::FindVariableNameGivenComponentInstance(&Component));
+		if (EditorVariable && !EditorVariable->IsEditorOnlyProperty())
+		{
+			return EditorVariable;
+		}
+		for (TFieldIterator<FObjectProperty> It(Owner->GetClass()); It; ++It)
+		{
+			if (It->HasAnyPropertyFlags(CPF_BlueprintVisible) && It->GetObjectPropertyValue_InContainer(Owner) == &Component)
+			{
+				return FindFProperty<FObjectProperty>(SkeletonClass, It->GetFName());
+			}
+		}
+	}
+	return nullptr;
+}
+
 UK2Node_ComponentBoundEvent* UBlueprintGraphEditor::AddComponentBoundEventNode(
 	UActorComponent* Component, FName EventName)
 {
@@ -1516,19 +1570,7 @@ UK2Node_ComponentBoundEvent* UBlueprintGraphEditor::AddComponentBoundEventNode(
 		return nullptr;
 	}
 
-	// Walk the SCS to find the FObjectProperty corresponding to this component template
-	FObjectProperty* ComponentProperty = nullptr;
-	if (Blueprint->SimpleConstructionScript)
-	{
-		for (USCS_Node* SCSNode : Blueprint->SimpleConstructionScript->GetAllNodes())
-		{
-			if (SCSNode->ComponentTemplate == Component)
-			{
-				ComponentProperty = FindFProperty<FObjectProperty>(Blueprint->SkeletonGeneratedClass, SCSNode->GetVariableName());
-				break;
-			}
-		}
-	}
+	FObjectProperty* ComponentProperty = FindComponentVariable(*Blueprint, *Component);
 	if (!ComponentProperty)
 	{
 		UE_LOGFMT(LogBlueprint, Warning, "Could not find a Blueprint property for component {Component}", Component->GetName());
@@ -2086,7 +2128,8 @@ void UBlueprintGraphEditor::ListAvailableNodes(TArray<FString>& Result, const TA
 	TRACE_CPUPROFILER_EVENT_SCOPE(UBlueprintGraphEditor::ListAvailableNodes);
 
 	Result.Reset();
-	if (!IsValid())
+	// Some nodes' graph checks read the generated class's default object, so a Blueprint without a class lists none.
+	if (!IsValid() || !Blueprint->GeneratedClass)
 	{
 		return;
 	}
@@ -2105,6 +2148,8 @@ void UBlueprintGraphEditor::ListAvailableNodes(TArray<FString>& Result, const TA
 
 	FBlueprintActionDatabase& ActionDatabase = FBlueprintActionDatabase::Get();
 	FBlueprintActionDatabase::FActionRegistry const& ActionRegistry = ActionDatabase.GetAllActions();
+	// A read: every filter test and UI spec below stays out of the caller's transaction.
+	const UE::BlueprintReferences::Private::FTemplateCacheScope TemplateScope;
 
 	for (auto Iterator(ActionRegistry.CreateConstIterator()); Iterator; ++Iterator)
 	{
@@ -2200,7 +2245,12 @@ UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithC
 			{
 				FBlueprintActionInfo BlueprintAction(ActionObject, NodeSpawner);
 
-				bool bPassedFilter = !Filter.IsFiltered(BlueprintAction);
+				// The spawn below must stay in the caller's transaction; only the template queries leave it.
+				const bool bPassedFilter = [&Filter, &BlueprintAction]()
+				{
+					const UE::BlueprintReferences::Private::FTemplateCacheScope TemplateScope;
+					return !Filter.IsFiltered(BlueprintAction);
+				}();
 
 				if (bPassedFilter)
 				{
@@ -2209,7 +2259,11 @@ UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithC
 					{
 						continue;
 					}
-					FBlueprintActionUiSpec UISpec = Action->GetUiSpec(FilterContext, BlueprintAction.GetBindings());
+					FBlueprintActionUiSpec UISpec = [Action, &FilterContext, &BlueprintAction]()
+					{
+						const UE::BlueprintReferences::Private::FTemplateCacheScope TemplateScope;
+						return Action->GetUiSpec(FilterContext, BlueprintAction.GetBindings());
+					}();
 					if (NodeWithCategory.Equals(NodeTypeId(UISpec.Category, UISpec.MenuName), ESearchCase::CaseSensitive))
 					{
 						if (DeclaringClass)
@@ -2295,6 +2349,8 @@ FString UBlueprintGraphEditor::GetCreationNameForNode(UEdGraphNode* Node) const
 	FBlueprintActionContext& FilterContext = Filter.Context;
 	FilterContext.Graphs.Add(Graph);
 	FilterContext.Blueprints.Add(Blueprint);
+	// A read: every filter test and UI spec below stays out of the caller's transaction.
+	const UE::BlueprintReferences::Private::FTemplateCacheScope TemplateScope;
 
 	// Last resort when no single menu spawner matches (e.g. several spawners share the node class).
 	// Use the single-line list title, not the multi-line FullTitle: FullTitle appends a "Target is X"

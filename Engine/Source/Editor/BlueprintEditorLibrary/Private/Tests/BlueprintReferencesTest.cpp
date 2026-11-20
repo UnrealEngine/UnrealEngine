@@ -4,7 +4,9 @@
 
 #include "Algo/Find.h"
 #include "Animation/AnimBlueprint.h"
+#include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimInstance.h"
+#include "AnimationGraphSchema.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "BlueprintActionDatabase.h"
 #include "BlueprintActionFilter.h"
@@ -45,6 +47,8 @@
 #include "K2Node_ActorBoundEvent.h"
 #include "K2Node_AddComponent.h"
 #include "K2Node_AddDelegate.h"
+#include "K2Node_AnimGetter.h"
+#include "K2Node_AnimNodeReference.h"
 #include "K2Node_AssignDelegate.h"
 #include "K2Node_BaseMCDelegate.h"
 #include "K2Node_CallFunction.h"
@@ -92,6 +96,7 @@
 #include "Kismet2/CompilerResultsLog.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/CoreDelegates.h"
 #include "Interfaces/IPluginManager.h"
 #include "Interfaces/IProjectManager.h"
 #include "HAL/PlatformTime.h"
@@ -532,6 +537,36 @@ void FBlueprintReferencesSpec::Define()
 			TestNotNull(TEXT("found"), Property);
 			TestEqual(TEXT("authored"), Property ? MemberSpelling(*Property) : FString(), FString(TEXT("Health")));
 		});
+
+		It(TEXT("looks up a member name nothing has without adding it to the name table"), [this]()
+		{
+			using namespace UE::BlueprintReferences;
+			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefNameTable"));
+			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(Blueprint);
+			if (!TestNotNull(TEXT("event graph"), Graph))
+			{
+				return;
+			}
+			check(Graph);
+			// Built from a fresh guid so no earlier code can have made this name.
+			const FString Unseen = TEXT("NoSuchMember") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+			const auto IsInNameTable = [&Unseen]() { return !FName(*Unseen, FNAME_Find).IsNone(); };
+			if (!TestFalse(TEXT("the name starts out unknown"), IsInNameTable()))
+			{
+				return;
+			}
+			FString Error;
+			TestNull(TEXT("no function"), FindMemberFunction(AActor::StaticClass(), Unseen, Error));
+			TestFalse(TEXT("the function lookup leaves the name table alone"), IsInNameTable());
+			TestNull(TEXT("no property"), FindMemberProperty(AActor::StaticClass(), Unseen, Error));
+			TestFalse(TEXT("the property lookup leaves the name table alone"), IsInNameTable());
+			for (const FString& Reference : { SelfMember(Unseen), MakeReference(EReferenceVerb::Set, SelfMember(Unseen)), MemberOfClass(AActor::StaticClass(), *Unseen) })
+			{
+				TestNull(FString::Printf(TEXT("'%s' creates nothing"), *Reference), CreateNodeFromReference(*Graph, Reference, FVector2D::ZeroVector, Error));
+				TestTrue(FString::Printf(TEXT("the refusal of '%s' names the member"), *Reference), Error.Contains(Unseen));
+				TestFalse(FString::Printf(TEXT("creating '%s' leaves the name table alone"), *Reference), IsInNameTable());
+			}
+		});
 	});
 
 	Describe(TEXT("PinTypeText"), [this]()
@@ -586,6 +621,21 @@ void FBlueprintReferencesSpec::Define()
 			TestFalse(TEXT("refuses"), UE::BlueprintReferences::PinTypeFromText(Name + TEXT(" Structure"), Type, Error));
 			TestTrue(TEXT("keeps the prefix"), Error.Contains(TEXT("names no pin type")));
 			TestTrue(TEXT("carries the resolution reason"), Error.Contains(TEXT("More than one native struct")));
+		});
+
+		It(TEXT("builds the hint for malformed asset text without loading anything"), [this]()
+		{
+			// Leading whitespace keeps the spelling from starting with '/', and joining its spaces for the native-name hint used to make it an asset path.
+			TArray<FString> LoadedPackages;
+			const FDelegateHandle Handle = FCoreDelegates::OnSyncLoadPackage.AddLambda([&LoadedPackages](const FString& PackageName) { LoadedPackages.Add(PackageName); });
+			for (const TCHAR* Text : { TEXT(" /Game/PinTypeTextHintProbe/NoSuchAsset Object Reference"), TEXT("  /Game/PinTypeTextHintProbe/No Such Asset Class Reference") })
+			{
+				FEdGraphPinType Type;
+				FString Error;
+				TestFalse(FString::Printf(TEXT("refuses '%s'"), Text), UE::BlueprintReferences::PinTypeFromText(Text, Type, Error));
+			}
+			FCoreDelegates::OnSyncLoadPackage.Remove(Handle);
+			TestEqual(FString::Printf(TEXT("no package is loaded (loaded: %s)"), *FString::Join(LoadedPackages, TEXT(", "))), LoadedPackages.Num(), 0);
 		});
 	});
 
@@ -702,6 +752,13 @@ void FBlueprintReferencesSpec::Define()
 			UK2Node_Select* Select = NewObject<UK2Node_Select>(Graph);
 			Graph->AddNode(Select, false, false);
 			TestTrue(TEXT("select whose pins were never allocated"), UBlueprintEditorLibrary::GetNodeReference(Select).IsEmpty());
+			// A key event with no key would read back as a key family identity that creation refuses.
+			UK2Node_InputKey* KeyNode = NewObject<UK2Node_InputKey>(Graph);
+			Graph->AddNode(KeyNode, false, false);
+			TestTrue(TEXT("key event without a key"), UBlueprintEditorLibrary::GetNodeReference(KeyNode).IsEmpty());
+			KeyNode->InputKey = EKeys::F5;
+			TestEqual(TEXT("the same node with a key reads back as its key"), UBlueprintEditorLibrary::GetNodeReference(KeyNode),
+				EntrySpelling(FamilyOf(UK2Node_InputKey::StaticClass()) + EKeys::F5.GetFName().ToString()));
 
 			TArray<FString> EventPrefixes;
 			for (const UE::BlueprintReferences::Private::FBuiltInEntryPrefix& BuiltIn : UE::BlueprintReferences::Private::BuiltInEntryPrefixes())
@@ -789,6 +846,32 @@ void FBlueprintReferencesSpec::Define()
 			const TArray<FBlueprintNodeReferenceMatch> Entries = UBlueprintEditorLibrary::GetPaletteEntriesForReference(Graph, TEXT("KismetSystemLibrary.PrintString"));
 			TestTrue(TEXT("has a palette entry"), Entries.Num() >= 1);
 			TestTrue(TEXT("displayed name"), Entries.Num() >= 1 && Entries[0].PaletteName.ToString().Contains(TEXT("Print")));
+		});
+
+		It(TEXT("lists the nodes a query names first, then the names it starts"), [this]()
+		{
+			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefPaletteRank"));
+			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(Blueprint);
+			const TArray<FBlueprintNodeReferenceMatch> Matches = UBlueprintEditorLibrary::FindNodeReferences(Graph, TEXT("delay"));
+			auto Rank = [](const FBlueprintNodeReferenceMatch& Match)
+			{
+				const FString MenuName = Match.PaletteName.ToString().Replace(TEXT(" "), TEXT("")).ToLower();
+				return MenuName == TEXT("delay") ? 0 : MenuName.StartsWith(TEXT("delay")) ? 1 : 2;
+			};
+			const int32 DelayIndex = Matches.IndexOfByPredicate([](const FBlueprintNodeReferenceMatch& Match) { return Match.Reference == TEXT("KismetSystemLibrary.Delay"); });
+			if (TestTrue(TEXT("Delay is listed"), DelayIndex != INDEX_NONE))
+			{
+				TestEqual(TEXT("Delay is among the exact names"), Rank(Matches[DelayIndex]), 0);
+			}
+			for (int32 Index = 1; Index < Matches.Num(); ++Index)
+			{
+				TestTrue(FString::Printf(TEXT("'%s' does not follow the weaker match '%s'"), *Matches[Index].Reference, *Matches[Index - 1].Reference),
+					Rank(Matches[Index - 1]) <= Rank(Matches[Index]));
+			}
+
+			const TArray<FBlueprintNodeReferenceMatch> ByReference = UBlueprintEditorLibrary::FindNodeReferences(Graph, TEXT("KismetSystemLibrary.Delay"));
+			TestTrue(TEXT("a query that is a reference lists that reference first"),
+				ByReference.Num() > 0 && ByReference[0].Reference == TEXT("KismetSystemLibrary.Delay"));
 		});
 
 		It(TEXT("finds the references for exact palette text, with or without the category path"), [this]()
@@ -1447,6 +1530,33 @@ void FBlueprintReferencesSpec::Define()
 
 	Describe(TEXT("EntryPoints"), [this]()
 	{
+		It(TEXT("refuses a widget animation event part too long for a name, naming the part"), [this]()
+		{
+			using namespace UE::BlueprintReferences;
+			using namespace UE::BlueprintReferences::Private;
+			const FString Longest = FString::ChrN(NAME_SIZE - 1, TEXT('A'));
+			const FString TooLong = FString::ChrN(NAME_SIZE, TEXT('B'));
+			FWidgetAnimationEventFields Fields;
+			FString Error;
+			if (TestTrue(TEXT("parts of the longest name parse"), ParseWidgetAnimationEventIdentity(
+				FString(WidgetAnimationEventPrefix) + Longest + PartSeparator + TEXT("Started") + PartSeparator + Longest, Fields, Error)))
+			{
+				TestEqual(TEXT("the animation keeps its name"), Fields.Animation.ToString(), Longest);
+				TestEqual(TEXT("the user tag keeps its name"), Fields.UserTag.ToString(), Longest);
+			}
+			const TPair<FString, const TCHAR*> Cases[] = {
+				{ FString(WidgetAnimationEventPrefix) + TooLong + PartSeparator + TEXT("Started"), TEXT("animation name") },
+				{ FString(WidgetAnimationEventPrefix) + TEXT("FadeIn") + PartSeparator + TEXT("Started") + PartSeparator + TooLong, TEXT("user tag") },
+			};
+			for (const TPair<FString, const TCHAR*>& Case : Cases)
+			{
+				Error.Reset();
+				TestFalse(FString::Printf(TEXT("an overlong %s is refused"), Case.Value), ParseWidgetAnimationEventIdentity(Case.Key, Fields, Error));
+				TestTrue(FString::Printf(TEXT("the refusal names the %s (got: %s)"), Case.Value, *Error.Left(200)), Error.Contains(Case.Value));
+				TestTrue(FString::Printf(TEXT("and says it is too long (got: %s)"), *Error.Left(200)), Error.Contains(TEXT("characters long")));
+			}
+		});
+
 		It(TEXT("replaces the ghost BeginPlay of a fresh actor Blueprint with a real node, then refuses a second creation"), [this]()
 		{
 			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefGhostEvent"));
@@ -1525,15 +1635,31 @@ void FBlueprintReferencesSpec::Define()
 				}
 			}
 			FString Error;
+			const FString KeyFamily = FamilyOf(UK2Node_InputKey::StaticClass());
 			for (const FString& Identity : Identities)
 			{
+				// The editor places any number of events for one key and binds each of them; every other entry is one per identity.
+				if (Identity.StartsWith(KeyFamily, ESearchCase::CaseSensitive))
+				{
+					UEdGraphNode* Second = CreateEntryPoint(*Graph, EntrySpelling(Identity), FVector2D::ZeroVector, Error);
+					if (TestNotNull(FString::Printf(TEXT("a second %s is created (%s)"), *Identity, *Error), Second))
+					{
+						check(Second);
+						TestEqual(FString::Printf(TEXT("the second reads back %s"), *Identity), UBlueprintEditorLibrary::GetNodeReference(Second), EntrySpelling(Identity));
+					}
+					continue;
+				}
 				TestNull(FString::Printf(TEXT("a second %s is refused"), *Identity), CreateEntryPoint(*Graph, Identity, FVector2D::ZeroVector, Error));
 				TestTrue(FString::Printf(TEXT("naming the graph for %s"), *Identity), Error.Contains(FString::Printf(TEXT("already implemented in graph \"%s\""), *Graph->GetName())) || Error.Contains(TEXT("Fire")));
 			}
 			TestNull(TEXT("a taken custom event name is refused"), CreateEntryPoint(*Graph, CustomEvent(TEXT("Fire")), FVector2D::ZeroVector, Error));
 			TestTrue(TEXT("the message names the event"), Error.Contains(TEXT("Fire")));
-			TestNull(TEXT("the same chord in another modifier order is a duplicate"), CreateEntryPoint(*Graph, EntrySpelling(ReversedModifiers(KeyChord)), FVector2D::ZeroVector, Error));
-			TestTrue(TEXT("and says so"), Error.Contains(TEXT("already implemented in graph")));
+			UEdGraphNode* SameChord = CreateEntryPoint(*Graph, EntrySpelling(ReversedModifiers(KeyChord)), FVector2D::ZeroVector, Error);
+			if (TestNotNull(TEXT("the same chord in another modifier order is one more event for that chord"), SameChord))
+			{
+				check(SameChord);
+				TestEqual(TEXT("and reads back in the fixed order"), UBlueprintEditorLibrary::GetNodeReference(SameChord), EntrySpelling(KeyChord));
+			}
 			const FString Written = ReversedModifiers(KeyIdentity(EKeys::F7, true, true));
 			UEdGraphNode* Reordered = CreateEntryPoint(*Graph, EntrySpelling(Written), FVector2D::ZeroVector, Error);
 			if (TestNotNull(TEXT("modifiers may be written in any order"), Reordered))
@@ -1541,7 +1667,6 @@ void FBlueprintReferencesSpec::Define()
 				check(Reordered);
 				TestEqual(TEXT("and read back in the fixed order"), UBlueprintEditorLibrary::GetNodeReference(Reordered), EntrySpelling(KeyIdentity(EKeys::F7, true, true)));
 			}
-			const FString KeyFamily = FamilyOf(UK2Node_InputKey::StaticClass());
 			TestNull(TEXT("an unknown modifier is refused"), CreateEntryPoint(*Graph, EntrySpelling(KeyFamily + TEXT("Hyper+") + EKeys::F5.GetFName().ToString()), FVector2D::ZeroVector, Error));
 			TestTrue(TEXT("naming the word"), Error.Contains(TEXT("\"Hyper\"")));
 			TestTrue(TEXT("and listing the valid ones"), Error.Contains(TEXT("Ctrl, Alt, Shift and Cmd")));
@@ -1776,6 +1901,46 @@ void FBlueprintReferencesSpec::Define()
 			TestNull(TEXT("a private function of another Blueprint is refused"), CreateNodeFromReference(*EventGraph, OtherPackage + TEXT(".PrivateFunction"), FVector2D::ZeroVector, Error));
 			TestTrue(TEXT("saying so"), Error.Contains(TEXT("not allowed there")) && Error.Contains(TEXT("private or protected")));
 			TestNotNull(TEXT("an ordinary call works in a function graph"), CreateNodeFromReference(*Function, TEXT("KismetSystemLibrary.PrintString"), FVector2D::ZeroVector, Error));
+		});
+
+		It(TEXT("refuses another Blueprint's private variable and lists it only on its own Blueprint"), [this]()
+		{
+			using namespace UE::BlueprintReferences;
+			UBlueprint* Owner = NewBlueprint(TEXT("BP_RefPrivateOwner"));
+			UBlueprint* Host = NewBlueprint(TEXT("BP_RefPrivateHost"));
+			UEdGraph* OwnerGraph = UBlueprintEditorLibrary::FindEventGraph(Owner);
+			UEdGraph* HostGraph = UBlueprintEditorLibrary::FindEventGraph(Host);
+			if (!TestNotNull(TEXT("owner graph"), OwnerGraph) || !TestNotNull(TEXT("host graph"), HostGraph))
+			{
+				return;
+			}
+			check(OwnerGraph && HostGraph);
+			FEdGraphPinType IntType;
+			IntType.PinCategory = UEdGraphSchema_K2::PC_Int;
+			// Fixtures of earlier tests stay loaded, so the names are unique to this test.
+			const FString PrivateName = FTestAssetSandbox::UniqueName(TEXT("SecretValue"));
+			const FString PublicName = FTestAssetSandbox::UniqueName(TEXT("OpenValue"));
+			UBlueprintEditorLibrary::AddMemberVariable(Owner, FName(*PrivateName), IntType);
+			UBlueprintEditorLibrary::AddMemberVariable(Owner, FName(*PublicName), IntType);
+			FBlueprintEditorUtils::SetBlueprintVariableMetaData(Owner, FName(*PrivateName), nullptr, FBlueprintMetadata::MD_Private, TEXT("true"));
+			UBlueprintEditorLibrary::CompileBlueprint(Owner);
+			FBlueprintActionDatabase::Get().RefreshAssetActions(Owner);
+			const FString OwnerPackage = Owner->GetOutermost()->GetName();
+			FString Error;
+			for (const FString& Reference : { OwnerPackage + TEXT(".") + PrivateName, MakeReference(EReferenceVerb::Set, OwnerPackage + TEXT(".") + PrivateName) })
+			{
+				TestNull(FString::Printf(TEXT("'%s' is refused on another Blueprint"), *Reference), CreateNodeFromReference(*HostGraph, Reference, FVector2D::ZeroVector, Error));
+				TestTrue(FString::Printf(TEXT("saying the variable is private (%s)"), *Error), Error.Contains(PrivateName) && Error.Contains(TEXT("is private")));
+			}
+			TestNotNull(FString::Printf(TEXT("a public variable of the same Blueprint is still created (%s)"), *Error),
+				CreateNodeFromReference(*HostGraph, OwnerPackage + TEXT(".") + PublicName, FVector2D::ZeroVector, Error));
+			const auto ListsPrivate = [&PrivateName](const TArray<FBlueprintNodeReferenceMatch>& Matches)
+			{
+				return Matches.ContainsByPredicate([&PrivateName](const FBlueprintNodeReferenceMatch& Match) { return Match.Reference.EndsWith(TEXT(".") + PrivateName); });
+			};
+			TestFalse(TEXT("the host's palette does not list the private variable"), ListsPrivate(FindNodeReferences(*HostGraph, PrivateName)));
+			TestTrue(TEXT("the owner's palette lists it"), ListsPrivate(FindNodeReferences(*OwnerGraph, PrivateName)));
+			TestNotNull(FString::Printf(TEXT("the owner's own graph creates it (%s)"), *Error), CreateNodeFromReference(*OwnerGraph, SelfMember(PrivateName), FVector2D::ZeroVector, Error));
 		});
 
 		It(TEXT("refuses a classic input event in a Blueprint that does not support input events"), [this]()
@@ -2489,6 +2654,23 @@ void FBlueprintReferencesSpec::Define()
 			TestTrue(TEXT("the host graph lists it"), Matches.ContainsByPredicate([](const FBlueprintNodeReferenceMatch& Match) { return Match.Reference.EndsWith(TEXT(".StaleGained")); }));
 		});
 
+		It(TEXT("refuses a signature handler in a Blueprint without a generated class instead of making a plain event"), [this]()
+		{
+			using namespace UE::BlueprintReferences;
+			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefNoClassHandler"));
+			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(Blueprint);
+			check(Graph);
+			TGuardValue<TSubclassOf<UObject>> NoGenerated(Blueprint->GeneratedClass, nullptr);
+			FString Error;
+			const FString Identity = SignatureEvent(SelfMember(TEXT("ReceiveBeginPlay")), TEXT("Handler"));
+			TestNull(TEXT("the handler is refused"), CreateEntryPoint(*Graph, EntrySpelling(Identity), FVector2D::ZeroVector, Error));
+			TestTrue(FString::Printf(TEXT("naming the missing class and the compile (got: %s)"), *Error),
+				Error.Contains(TEXT("has no generated class")) && Error.Contains(TEXT("Compile")));
+			TArray<UK2Node_Event*> Events;
+			Graph->GetNodesOfClass(Events);
+			TestFalse(TEXT("and no event node is made"), Events.ContainsByPredicate([](const UK2Node_Event* Event) { return Event->CustomFunctionName == TEXT("Handler"); }));
+		});
+
 		It(TEXT("reads cast and class-default nodes that target a skeleton class with no generated class"), [this]()
 		{
 			using namespace UE::BlueprintReferences;
@@ -2695,7 +2877,8 @@ void FBlueprintReferencesSpec::Define()
 			FAssetRegistryModule::AssetCreated(Library);
 			UEdGraph* Macro = FBlueprintEditorUtils::CreateNewGraph(Library, TEXT("Spin"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
 			FBlueprintEditorUtils::AddMacroGraph(Library, Macro, /*bIsUserCreated*/ true, nullptr);
-			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(NewBlueprint(TEXT("BP_RefLibraryHost")));
+			UBlueprint* Host = NewBlueprint(TEXT("BP_RefLibraryHost"));
+			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(Host);
 			check(Graph);
 
 			FString Owner, Member, SplitError;
@@ -2709,6 +2892,8 @@ void FBlueprintReferencesSpec::Define()
 			{
 				check(Node);
 				TestEqual(TEXT("and reads back the same spelling"), GetNodeReference(*Node), PackageName + TEXT(".LibraryAsset.Spin"));
+				// The node references the library's macro graph, a subobject ForceDeleteObjects doesn't replace references to, so the sandbox couldn't delete the library while it remained.
+				FBlueprintEditorUtils::RemoveNode(Host, Node, /*bDontRecompile*/ true);
 			}
 		});
 
@@ -3003,8 +3188,14 @@ void FBlueprintReferencesSpec::Define()
 					TestEqual(TEXT("reads back"), GetNodeReference(*Node), EntrySpelling(Spelled[Index]));
 					TestEqual(TEXT("at the location"), FIntPoint(Node->NodePosX, Node->NodePosY), FIntPoint(10, 20));
 				}
-				TestNull(TEXT("a second creation is refused"), CreateEntryPoint(*Graph, Typed, FVector2D::ZeroVector, Error));
-				TestTrue(TEXT("naming the graph"), Error.Contains(TEXT("already implemented in graph")));
+				// Unlike other families, the editor places any number of events for one key.
+				UEdGraphNode* Second = CreateEntryPoint(*Graph, Typed, FVector2D::ZeroVector, Error);
+				if (TestNotNull(FString::Printf(TEXT("a second %s is another event for the key (%s)"), *Typed, *Error), Second))
+				{
+					check(Second);
+					TestEqual(TEXT("which reads back the same"), GetNodeReference(*Second), EntrySpelling(Spelled[Index]));
+					TestTrue(TEXT("and is a node of its own, beside the first"), Second != Node && Node != nullptr && Graph->Nodes.Contains(Node) && Graph->Nodes.Contains(Second));
+				}
 			}
 			TestNull(TEXT("an event graph is required"), CreateEntryPoint(*Function, Spelled[0], FVector2D::ZeroVector, Error));
 			TestTrue(TEXT("and named"), Error.Contains(TEXT("event graph")));
@@ -3659,6 +3850,11 @@ void FBlueprintReferencesSpec::Define()
 					continue;
 				}
 				const UClass* BuiltIn = Kind.NodeClass();
+				// A class from a module that is not loaded (UMGEditor's widget animation event) cannot overlap a candidate.
+				if (!BuiltIn)
+				{
+					continue;
+				}
 				const UClass* const Overlapping[] = { BuiltIn, BuiltIn->GetSuperClass() };
 				for (const UClass* Candidate : Overlapping)
 				{
@@ -3673,9 +3869,14 @@ void FBlueprintReferencesSpec::Define()
 			// Only the candidate is at fault, so a problem never lists the library's own class as a class to exclude.
 			for (const FBuiltInNodeKind& Kind : BuiltInNodeKinds())
 			{
+				const UClass* BuiltIn = Kind.NodeClass();
+				if (!BuiltIn)
+				{
+					continue;
+				}
 				for (const FEntryFamilyProblem& Problem : ProblemsFor(TEXT("Over|"), UK2Node::StaticClass()))
 				{
-					TestFalse(FString::Printf(TEXT("%s is not excluded for a family on its base"), *Kind.NodeClass()->GetName()), Problem.Classes.Contains(Kind.NodeClass()));
+					TestFalse(FString::Printf(TEXT("%s is not excluded for a family on its base"), *BuiltIn->GetName()), Problem.Classes.Contains(BuiltIn));
 				}
 			}
 			// Deriving from a built-in class is how the axis nodes are made, and each reads through its own family.
@@ -3969,6 +4170,11 @@ void FBlueprintReferencesSpec::Define()
 			for (const FBuiltInNodeKind& Kind : BuiltInNodeKinds())
 			{
 				const UClass* NodeClass = Kind.NodeClass();
+				// UMGEditor's widget animation event is found by path, so it has no class while that module is not loaded.
+				if (!NodeClass && Kind.NodeClass == &UE::BlueprintReferences::Private::WidgetAnimationEventClass)
+				{
+					continue;
+				}
 				if (TestNotNull(TEXT("a built-in kind names a class"), NodeClass))
 				{
 					check(NodeClass);
@@ -4131,7 +4337,6 @@ void FBlueprintReferencesSpec::Define()
 			};
 			// Node classes of modules this one does not link are matched by name.
 			const TCHAR* const AllowedByName[][2] = {
-				{ TEXT("K2Node_WidgetAnimationEvent"), TEXT("keyed by a widget animation asset the palette's own spawner picks") },
 				{ TEXT("K2Node_EnhancedInputActionEvent"), TEXT("a compiler intermediate its input node expands into") },
 				{ TEXT("K2Node_InputDebugKey"), TEXT("private to the module that defines it, which names no reference for it") },
 				{ TEXT("K2Node_InputDebugKeyEvent"), TEXT("a compiler intermediate its input node expands into") },
@@ -4299,6 +4504,24 @@ void FBlueprintReferencesSpec::Define()
 			UBlueprintEditorLibrary::CompileBlueprint(Blueprint);
 		});
 
+		It(TEXT("AddTimeline refuses a Blueprint without a generated class"), [this]()
+		{
+			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefTimelineNoClass"));
+			UEdGraph* EventGraph = UBlueprintEditorLibrary::FindEventGraph(Blueprint);
+			const TSubclassOf<UObject> GeneratedClass = Blueprint->GeneratedClass;
+			Blueprint->GeneratedClass = nullptr;
+			AddExpectedMessage(TEXT("has no generated class to hold the timeline"), EAutomationExpectedMessageFlags::Contains, 1);
+			const UEdGraphNode* Node = UBlueprintEditorLibrary::AddTimeline(EventGraph, TEXT("Fade"), FVector2D::ZeroVector);
+			FString Error;
+			UE::BlueprintReferences::AddTimeline(*EventGraph, TEXT("Fade"), FVector2D::ZeroVector, Error);
+			const bool bAdded = Blueprint->FindTimelineTemplateByVariableName(TEXT("Fade")) != nullptr;
+			Blueprint->GeneratedClass = GeneratedClass;
+			TestNull(TEXT("the library refuses"), Node);
+			TestTrue(FString::Printf(TEXT("the refusal names the missing class and the compile step: %s"), *Error),
+				Error.Contains(TEXT("no generated class")) && Error.Contains(TEXT("CompileBlueprint")));
+			TestFalse(TEXT("no timeline is added"), bAdded);
+		});
+
 		It(TEXT("AddComponentNode creates a template whose name is the anchor"), [this]()
 		{
 			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefAddComponent"));
@@ -4374,7 +4597,9 @@ void FBlueprintReferencesSpec::Define()
 			{
 				for (UBlueprintNodeSpawner* Spawner : It->Value)
 				{
-					if (Spawner && Spawner->NodeClass && UE::BlueprintReferences::Private::FindNodeFamilyForClass(Spawner->NodeClass))
+					// A node kind that belongs to another kind of graph, such as an animation node, is not placed in this one.
+					if (Spawner && Spawner->NodeClass && UE::BlueprintReferences::Private::FindNodeFamilyForClass(Spawner->NodeClass)
+						&& Spawner->NodeClass->GetDefaultObject<UEdGraphNode>()->IsCompatibleWithGraph(Graph))
 					{
 						Actions.Add(Spawner);
 					}
@@ -4408,6 +4633,152 @@ void FBlueprintReferencesSpec::Define()
 				{
 					FBlueprintEditorUtils::RemoveNode(Blueprint, Rebuilt, /*bDontRecompile*/ true);
 				}
+			}
+		});
+
+		// The animation nodes name themselves, and a graph that is not an Animation Blueprint's refuses them.
+		It(TEXT("names and creates an animation node reference and refuses an animation getter in a plain Blueprint"), [this]()
+		{
+			UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(FKismetEditorUtilities::CreateBlueprint(UAnimInstance::StaticClass(), GetTransientPackage(),
+				MakeUniqueObjectName(GetTransientPackage(), UAnimBlueprint::StaticClass(), FName(TEXT("BP_RefAnimNodes"))),
+				BPTYPE_Normal, UAnimBlueprint::StaticClass(), UAnimBlueprintGeneratedClass::StaticClass(), NAME_None));
+			if (!TestNotNull(TEXT("the Animation Blueprint"), AnimBlueprint))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { AnimBlueprint->ClearFlags(RF_Standalone); };
+			// A template Animation Blueprint needs no skeleton.
+			AnimBlueprint->bIsTemplate = true;
+			AnimBlueprint->TargetSkeleton = nullptr;
+			UEdGraph* AnimEventGraph = UBlueprintEditorLibrary::FindEventGraph(AnimBlueprint);
+			if (!TestNotNull(TEXT("its event graph"), AnimEventGraph))
+			{
+				return;
+			}
+			FString Error;
+			UEdGraphNode* Reference = UE::BlueprintReferences::CreateNodeFromReference(*AnimEventGraph, TEXT("AnimNodeReference|RootOffset"), FVector2D::ZeroVector, Error);
+			if (TestNotNull(FString::Printf(TEXT("a node reference is made (%s)"), *Error), Reference))
+			{
+				TestTrue(TEXT("and is one"), Cast<UK2Node_AnimNodeReference>(Reference) != nullptr);
+				TestEqual(TEXT("it reads back"), UE::BlueprintReferences::GetNodeReference(*Reference), FString(TEXT("AnimNodeReference|RootOffset")));
+			}
+
+			UBlueprint* Plain = NewBlueprint(TEXT("BP_RefAnimGetterPlain"));
+			UEdGraph* PlainGraph = UBlueprintEditorLibrary::FindEventGraph(Plain);
+			const int32 NodesBefore = PlainGraph ? PlainGraph->Nodes.Num() : 0;
+			Error.Reset();
+			TestNull(TEXT("an animation getter is refused in a plain Blueprint"),
+				PlainGraph ? UE::BlueprintReferences::CreateNodeFromReference(*PlainGraph, TEXT("AnimGetter|GetInstanceMachineWeight@Machine"), FVector2D::ZeroVector, Error) : nullptr);
+			TestFalse(TEXT("with a reason"), Error.IsEmpty());
+			TestEqual(TEXT("and the graph keeps its nodes"), PlainGraph ? PlainGraph->Nodes.Num() : 0, NodesBefore);
+		});
+
+		// A getter outside an asset skips the set-up check.
+		It(TEXT("still filters out an animation getter that is not set up in a graph of a Blueprint"), [this]()
+		{
+			UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(FKismetEditorUtilities::CreateBlueprint(UAnimInstance::StaticClass(), GetTransientPackage(),
+				MakeUniqueObjectName(GetTransientPackage(), UAnimBlueprint::StaticClass(), FName(TEXT("BP_RefAnimGetterFilter"))),
+				BPTYPE_Normal, UAnimBlueprint::StaticClass(), UAnimBlueprintGeneratedClass::StaticClass(), NAME_None));
+			if (!TestNotNull(TEXT("the Animation Blueprint"), AnimBlueprint))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { AnimBlueprint->ClearFlags(RF_Standalone); };
+			AnimBlueprint->bIsTemplate = true;
+			AnimBlueprint->TargetSkeleton = nullptr;
+			UEdGraph* AnimEventGraph = UBlueprintEditorLibrary::FindEventGraph(AnimBlueprint);
+			if (!TestNotNull(TEXT("its event graph"), AnimEventGraph))
+			{
+				return;
+			}
+			UK2Node_AnimGetter* Getter = NewObject<UK2Node_AnimGetter>(AnimEventGraph);
+			FBlueprintActionFilter Filter;
+			Filter.Context.Graphs.Add(AnimEventGraph);
+			Filter.Context.Blueprints.Add(AnimBlueprint);
+			TestTrue(TEXT("a getter in a real graph that is not set up is filtered out"), Getter->IsActionFilteredOut(Filter));
+		});
+
+		// A class default or a template node is not set up, so the schema of the graph decides.
+		It(TEXT("allows an animation getter that is not set up and not in an asset in an animation graph"), [this]()
+		{
+			UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(FKismetEditorUtilities::CreateBlueprint(UAnimInstance::StaticClass(), GetTransientPackage(),
+				MakeUniqueObjectName(GetTransientPackage(), UAnimBlueprint::StaticClass(), FName(TEXT("BP_RefAnimGetterAllowed"))),
+				BPTYPE_Normal, UAnimBlueprint::StaticClass(), UAnimBlueprintGeneratedClass::StaticClass(), NAME_None));
+			if (!TestNotNull(TEXT("the Animation Blueprint"), AnimBlueprint))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { AnimBlueprint->ClearFlags(RF_Standalone); };
+			AnimBlueprint->bIsTemplate = true;
+			AnimBlueprint->TargetSkeleton = nullptr;
+			UEdGraph* AnimGraph = nullptr;
+			for (UEdGraph* Graph : AnimBlueprint->FunctionGraphs)
+			{
+				if (Graph && Cast<UAnimationGraphSchema>(Graph->GetSchema()))
+				{
+					AnimGraph = Graph;
+					break;
+				}
+			}
+			UEdGraph* EventGraph = UBlueprintEditorLibrary::FindEventGraph(AnimBlueprint);
+			if (!TestNotNull(TEXT("its animation graph"), AnimGraph) || !TestNotNull(TEXT("its event graph"), EventGraph))
+			{
+				return;
+			}
+
+			auto IsFilteredOut = [AnimBlueprint](UK2Node_AnimGetter& Getter, UEdGraph& Graph)
+			{
+				FBlueprintActionFilter Filter;
+				Filter.Context.Graphs.Add(&Graph);
+				Filter.Context.Blueprints.Add(AnimBlueprint);
+				return Getter.IsActionFilteredOut(Filter);
+			};
+
+			UK2Node_AnimGetter* Loose = NewObject<UK2Node_AnimGetter>(GetTransientPackage());
+			TestFalse(TEXT("a getter with no Blueprint is allowed in an animation graph"), IsFilteredOut(*Loose, *AnimGraph));
+			TestTrue(TEXT("and is refused in an event graph"), IsFilteredOut(*Loose, *EventGraph));
+
+			// A full template node cache nests its template graph in the real Blueprint.
+			UEdGraph* TemplateGraph = NewObject<UEdGraph>(AnimBlueprint, NAME_None, RF_Transient);
+			TemplateGraph->Schema = UAnimationGraphSchema::StaticClass();
+			UK2Node_AnimGetter* Template = NewObject<UK2Node_AnimGetter>(TemplateGraph);
+			TestFalse(TEXT("a getter in a transient template graph of a real Blueprint is allowed in an animation graph"), IsFilteredOut(*Template, *AnimGraph));
+		});
+
+		// An agent that writes a bad line reads the error, so it names the format and echoes the input.
+		It(TEXT("writes one format error for every animation node"), [this]()
+		{
+			struct FFormatCase
+			{
+				const TCHAR* ClassPath;
+				const TCHAR* Word;
+				const TCHAR* Value;
+				const TCHAR* Expected;
+			};
+			const FFormatCase Cases[] =
+			{
+				{ TEXT("/Script/AnimGraph.K2Node_AnimNodeReference"), TEXT("AnimNodeReference"), TEXT("None"), TEXT("Expected \"AnimNodeReference|<Tag>\"") },
+				{ TEXT("/Script/AnimGraph.K2Node_AnimGetter"), TEXT("AnimGetter"), TEXT("@Machine"), TEXT("Expected \"AnimGetter|<Function>[@<Target>]\"") },
+				{ TEXT("/Script/AnimGraph.K2Node_TransitionRuleGetter"), TEXT("TransitionGetter"), TEXT("NoSuchGetter"), TEXT("one of CurrentTime, ") },
+				{ TEXT("/Script/PropertyAccessNode.K2Node_PropertyAccess"), TEXT("PropertyAccess"), TEXT("Owner..Velocity"), TEXT("Expected \"PropertyAccess|<Name>.<Name>[@<Context>]\"") }
+			};
+			for (const FFormatCase& Case : Cases)
+			{
+				UClass* Class = FindObject<UClass>(nullptr, Case.ClassPath);
+				if (!TestNotNull(FString::Printf(TEXT("the class %s"), Case.ClassPath), Class))
+				{
+					continue;
+				}
+				const IK2Node_ReferenceIdentityInterface* Interface = Cast<IK2Node_ReferenceIdentityInterface>(Class->GetDefaultObject());
+				if (!TestNotNull(FString::Printf(TEXT("%s names itself"), Case.Word), Interface))
+				{
+					continue;
+				}
+				FString Error;
+				TestTrue(FString::Printf(TEXT("%s refuses a bad value"), Case.Word), Interface->ResolveReferenceValue(Case.Value, nullptr, Error).IsEmpty());
+				TestTrue(FString::Printf(TEXT("%s names the format error (%s)"), Case.Word, *Error), Error.StartsWith(FString::Printf(TEXT("Invalid %s format."), Case.Word), ESearchCase::CaseSensitive));
+				TestTrue(FString::Printf(TEXT("%s shows the expected form (%s)"), Case.Word, *Error), Error.Contains(Case.Expected, ESearchCase::CaseSensitive));
+				TestTrue(FString::Printf(TEXT("%s echoes the input (%s)"), Case.Word, *Error), Error.Contains(FString::Printf(TEXT("found \"%s|%s\""), Case.Word, Case.Value), ESearchCase::CaseSensitive));
 			}
 		});
 	});
@@ -4896,6 +5267,50 @@ void FBlueprintReferencesSpec::Define()
 			const bool bHandles = CreateEntryPoint(*Graph, EntrySpelling(SignatureEvent(Dispatcher, TEXT("HandleHiddenOverlap"))), FVector2D::ZeroVector, HandlerRefusal) != nullptr;
 			TestTrue(FString::Printf(TEXT("adding to the dispatcher is accepted (%s)"), *AddRefusal), bAdds);
 			TestEqual(FString::Printf(TEXT("and so is a handler of it (%s)"), *HandlerRefusal), bHandles, bAdds);
+		});
+
+		It(TEXT("reads a custom event matching only a parent's private dispatcher as a custom event, which creation rebuilds"), [this]()
+		{
+			FEdGraphPinType IntType;
+			IntType.PinCategory = UEdGraphSchema_K2::PC_Int;
+			UBlueprint* Parent = NewBlueprint(TEXT("BP_RefPrivateDispatcherParent"));
+			const FName Dispatcher(*FTestAssetSandbox::UniqueName(TEXT("OnSecret")));
+			UBlueprintEditorLibrary::AddEventDispatcher(Parent, Dispatcher);
+			UBlueprintEditorLibrary::AddEventDispatcherParameter(Parent, Dispatcher, TEXT("Damage"), IntType);
+			FBlueprintEditorUtils::SetBlueprintVariableMetaData(Parent, Dispatcher, nullptr, FBlueprintMetadata::MD_Private, TEXT("true"));
+			UBlueprintEditorLibrary::CompileBlueprint(Parent);
+			if (!TestNotNull(TEXT("the parent's generated class"), Parent->GeneratedClass.Get()))
+			{
+				return;
+			}
+			UBlueprint* Child = NewBlueprint(TEXT("BP_RefPrivateDispatcherChild"), Parent->GeneratedClass.Get());
+			UEdGraph* ChildGraph = UBlueprintEditorLibrary::FindEventGraph(Child);
+			if (!TestNotNull(TEXT("the child's event graph"), ChildGraph))
+			{
+				return;
+			}
+			check(ChildGraph);
+			const FProperty* Inherited = FindFProperty<FProperty>(Child->SkeletonGeneratedClass, Dispatcher);
+			if (!TestTrue(TEXT("the child inherits the dispatcher, private to the parent"), Inherited && Inherited->HasMetaData(FBlueprintMetadata::MD_Private)))
+			{
+				return;
+			}
+
+			FString Error;
+			const FString Plain = EntrySpelling(CustomEvent(TEXT("HandleSecretLike")));
+			UK2Node_CustomEvent* Event = Cast<UK2Node_CustomEvent>(CreateEntryPoint(*ChildGraph, Plain, FVector2D::ZeroVector, Error));
+			if (!TestNotNull(*Error, Event))
+			{
+				return;
+			}
+			check(Event);
+			Event->CreateUserDefinedPin(TEXT("Damage"), IntType, EGPD_Output);
+			const FString ReadBack = UBlueprintEditorLibrary::GetNodeReference(Event);
+			TestEqual(TEXT("it reads back as a plain custom event"), ReadBack, Plain);
+
+			UBlueprint* Rebuild = NewBlueprint(TEXT("BP_RefPrivateDispatcherRebuild"), Parent->GeneratedClass.Get());
+			TestNotNull(FString::Printf(TEXT("and creation accepts what it reads back as (%s)"), *Error),
+				CreateEntryPoint(*UBlueprintEditorLibrary::FindEventGraph(Rebuild), ReadBack, FVector2D::ZeroVector, Error));
 		});
 	});
 }

@@ -2,15 +2,20 @@
 
 #include "BlueprintDslRaise.h"
 
-#include "Algo/StableSort.h"
+#include "BlueprintDslGraphForms.h"
 #include "BlueprintDslShared.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
+#include "EdGraphSchema_K2.h"
 #include "GraphDsl/GraphDslDomain.h"
 #include "GraphDsl/DslFormatter.h"
 #include "GraphDsl/DslMetaKeywords.h"
 #include "GraphDsl/DslNames.h"
+#include "K2Node_ActorBoundEvent.h"
+#include "K2Node_Composite.h"
+#include "K2Node_Literal.h"
 #include "K2Node_Self.h"
+#include "K2Node_Tunnel.h"
 
 namespace UE::GraphDsl::BlueprintDsl
 {
@@ -19,35 +24,114 @@ namespace UE::GraphDsl::BlueprintDsl
 		// Control character reserved for temporary stale-reference fixups.
 		constexpr TCHAR StaleFixupMarker = TEXT('\x01');
 
-		// Whether Entry and everything linked to it, directly or through other nodes, is an automatically placed ghost.
-		bool LinksOnlyGhostNodes(const UEdGraphNode& Entry)
+		// VisitedGraphs ends the walk on a corrupt asset whose collapsed graphs contain each other.
+		void CollectLevelActorReferences(const UEdGraph& Graph, const FString& Label,
+			const TSet<const UEdGraphNode*>* ScopeNodes, TSet<const UEdGraph*>& VisitedGraphs, TArray<FString>& OutReferences)
 		{
+			bool bAlreadyVisited = false;
+			VisitedGraphs.Add(&Graph, &bAlreadyVisited);
+			if (bAlreadyVisited)
+			{
+				return;
+			}
+			for (const UEdGraphNode* Node : Graph.Nodes)
+			{
+				if (!Node)
+				{
+					continue;
+				}
+				const bool bInScope = !ScopeNodes || ScopeNodes->Contains(Node);
+				if (bInScope && (Node->IsA<UK2Node_Literal>() || Node->IsA<UK2Node_ActorBoundEvent>()))
+				{
+					OutReferences.Add(FString::Printf(TEXT("%s: %s"), *Label, *Node->GetNodeTitle(ENodeTitleType::ListView).ToString()));
+				}
+				else if (const UK2Node_Composite* Composite = Cast<UK2Node_Composite>(Node); Composite && Composite->BoundGraph)
+				{
+					// A scoped entry can sit inside a collapsed graph whose composite is outside the scope.
+					CollectLevelActorReferences(*Composite->BoundGraph,
+						FString::Printf(TEXT("%s/%s"), *Label, *Composite->BoundGraph->GetName()), bInScope ? nullptr : ScopeNodes, VisitedGraphs, OutReferences);
+				}
+			}
+		}
+
+		/** The references that feed a scoped collapsed graph's inputs from outside it: the data its
+		 *  composite takes, followed upstream and out through any enclosing collapsed graphs. */
+		void CollectOutsideFeeders(const TSet<const UEdGraphNode*>& ScopeNodes, TArray<FString>& OutReferences)
+		{
+			TArray<const UEdGraphNode*> Pending;
+			for (const UEdGraphNode* Node : ScopeNodes)
+			{
+				const UK2Node_Tunnel* Tunnel = Cast<UK2Node_Tunnel>(Node);
+				if (Tunnel && !Tunnel->IsA<UK2Node_Composite>() && Cast<UK2Node_Composite>(Tunnel->OutputSourceNode))
+				{
+					Pending.Add(Tunnel->OutputSourceNode);
+				}
+			}
 			TSet<const UEdGraphNode*> Visited;
-			TArray<const UEdGraphNode*> Pending = { &Entry };
 			while (!Pending.IsEmpty())
 			{
 				const UEdGraphNode* Node = Pending.Pop();
-				if (!Visited.Contains(Node))
+				if (!Node || Visited.Contains(Node))
 				{
-					Visited.Add(Node);
-					if (!Node->IsAutomaticallyPlacedGhostNode())
+					continue;
+				}
+				Visited.Add(Node);
+				if (Node->IsA<UK2Node_Literal>() || Node->IsA<UK2Node_ActorBoundEvent>())
+				{
+					const UEdGraph* Graph = Node->GetGraph();
+					OutReferences.Add(FString::Printf(TEXT("%s: %s"), Graph ? *Graph->GetName() : TEXT(""),
+						*Node->GetNodeTitle(ENodeTitleType::ListView).ToString()));
+				}
+				const UK2Node_Tunnel* Tunnel = Cast<UK2Node_Tunnel>(Node);
+				if (Tunnel && !Tunnel->IsA<UK2Node_Composite>() && Cast<UK2Node_Composite>(Tunnel->OutputSourceNode))
+				{
+					Pending.Add(Tunnel->OutputSourceNode);
+				}
+				for (const UEdGraphPin* Pin : Node->Pins)
+				{
+					if (!Pin || Pin->Direction != EGPD_Input || Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec)
 					{
-						return false;
+						continue;
 					}
-					for (const UEdGraphPin* Pin : Node->Pins)
+					for (const UEdGraphPin* Linked : Pin->LinkedTo)
 					{
-						for (const UEdGraphPin* Linked : Pin->LinkedTo)
-						{
-							if (const UEdGraphNode* Owner = Linked ? Linked->GetOwningNodeUnchecked() : nullptr)
-							{
-								Pending.Add(Owner);
-							}
-						}
+						Pending.Add(Linked ? Linked->GetOwningNodeUnchecked() : nullptr);
 					}
 				}
 			}
+		}
+	}
+
+	bool CheckNoLevelActorReferences(TConstArrayView<const UEdGraph*> Graphs, const TSet<const UEdGraphNode*>* ScopeNodes, FGraphDslError& OutError)
+	{
+		TArray<FString> References;
+		TArray<FString> ReferencingGraphs;
+		TSet<const UEdGraph*> VisitedGraphs;
+		for (const UEdGraph* Graph : Graphs)
+		{
+			if (Graph)
+			{
+				const int32 NumBefore = References.Num();
+				CollectLevelActorReferences(*Graph, Graph->GetName(), ScopeNodes, VisitedGraphs, References);
+				if (References.Num() > NumBefore)
+				{
+					ReferencingGraphs.Add(FString::Printf(TEXT("\"%s\""), *Graph->GetName()));
+				}
+			}
+		}
+		if (ScopeNodes)
+		{
+			CollectOutsideFeeders(*ScopeNodes, References);
+		}
+		if (References.IsEmpty())
+		{
 			return true;
 		}
+		OutError = FGraphDslError::Make(ErrorCodes::LevelActorReference, EGraphDslErrorKind::BadArgs, FString::Printf(
+			TEXT("Level actor references (actor literals and actor-bound events) have no Graph DSL representation yet; edit %s %s in the Blueprint editor: %s"),
+			ReferencingGraphs.Num() == 1 ? TEXT("graph") : TEXT("graphs"), *FString::Join(ReferencingGraphs, TEXT(", ")),
+			*FString::Join(References, TEXT(", "))));
+		return false;
 	}
 
 	// Add position metadata only where the diff planner can edit the bind precisely.
@@ -167,6 +251,11 @@ namespace UE::GraphDsl::BlueprintDsl
 				}
 				// Placeholder events the editor places never read: nothing in their chain is the author's.
 				if (Record.bHasExecOut && !Record.bHasExecIn && !LinksOnlyGhostNodes(*Node))
+				{
+					Result.Add(Node);
+				}
+				// A macro's or collapsed graph's own entry tunnel is its entry even with no exec output.
+				else if (Node->GetGraph() == Setup.Graph && IsTunnelEntryInfo(Record.Info))
 				{
 					Result.Add(Node);
 				}
@@ -299,28 +388,25 @@ namespace UE::GraphDsl::BlueprintDsl
 			const FBlueprintDslNodeInfo& Info = InfoFor(Current);
 			for (const FBlueprintDslPinInfo* Pin : DataIns(Info))
 			{
-				if (Pin->ConnectedPins.IsEmpty())
+				// Further snapshot lookups may invalidate the view, so the sources are copied.
+				const TArray<FBlueprintDslDataSource> Sources(Snapshot.DataSourcesFor(*Pin));
+				for (const FBlueprintDslDataSource& Source : Sources)
 				{
-					continue;
+					if (Source.Kind != FBlueprintDslDataSource::EKind::Producer)
+					{
+						continue; // Literals and dead chains have no producer dependency.
+					}
+					if (Bindings.Contains(FOutKey(Source.Node, Source.OutputIdx)))
+					{
+						continue; // Entry parameters are already available by name.
+					}
+					const FBlueprintDslSnapNode& SourceRecord = SnapFor(Source.Node);
+					if (SourceRecord.bHasExecIn || SourceRecord.bHasExecOut)
+					{
+						return true;
+					}
+					Stack.Add(Source.Node);
 				}
-				const FBlueprintDslDataSource* Source = Snapshot.DataSourceFor(*Pin);
-				if (!Source || Source->Kind != FBlueprintDslDataSource::EKind::Producer)
-				{
-					continue; // Literals and dead chains have no producer dependency.
-				}
-				// Further snapshot lookups may invalidate the source pointer.
-				const FNodeKey SrcNode = Source->Node;
-				const int32 OutputIdx = Source->OutputIdx;
-				if (Bindings.Contains(FOutKey(SrcNode, OutputIdx)))
-				{
-					continue; // Entry parameters are already available by name.
-				}
-				const FBlueprintDslSnapNode& SourceRecord = SnapFor(SrcNode);
-				if (SourceRecord.bHasExecIn || SourceRecord.bHasExecOut)
-				{
-					return true;
-				}
-				Stack.Add(SrcNode);
 			}
 		}
 		return false;
@@ -454,42 +540,39 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	void FBlueprintDslRaise::WalkPureInputsOf(const FBlueprintDslPinInfo& Pin, TSet<FOutKey>& Seen, TSet<FOutKey>* OutExecReads, const FBindings* Printed)
 	{
-		if (Pin.ConnectedPins.IsEmpty())
+		// Further snapshot lookups may invalidate the view, so the sources are copied.
+		const TArray<FBlueprintDslDataSource> Sources(Snapshot.DataSourcesFor(Pin));
+		for (const FBlueprintDslDataSource& Source : Sources)
 		{
-			return;
-		}
-		const FBlueprintDslDataSource* Source = Snapshot.DataSourceFor(Pin);
-		if (!Source || Source->Kind != FBlueprintDslDataSource::EKind::Producer)
-		{
-			return; // Literals and dead chains have no producer dependency.
-		}
-		// Further snapshot lookups may invalidate the source pointer.
-		const FNodeKey SrcNode = Source->Node;
-		const int32 OutputIdx = Source->OutputIdx;
-		const FBlueprintDslSnapNode& SourceRecord = SnapFor(SrcNode);
-		if (SourceRecord.bHasExecIn || SourceRecord.bHasExecOut)
-		{
-			// Execution-bearing sources delimit the pure dependency chain.
-			if (OutExecReads)
+			if (Source.Kind != FBlueprintDslDataSource::EKind::Producer)
 			{
-				OutExecReads->Add(FOutKey(SrcNode, OutputIdx));
+				continue; // Literals and dead chains have no producer dependency.
 			}
-			return;
-		}
-		const FOutKey Key(SrcNode, OutputIdx);
-		// A bound output prints as its name, so nothing under it is spelled again.
-		if (Seen.Contains(Key) || (Printed && Printed->Contains(Key)))
-		{
-			return;
-		}
-		Seen.Add(Key);
-		if (IsMakeLiteralType(SourceRecord.Info.TypeId))
-		{
-			return;
-		}
-		for (const FBlueprintDslPinInfo* InPin : DataIns(SourceRecord.Info))
-		{
-			WalkPureInputsOf(*InPin, Seen, OutExecReads, Printed);
+			const FOutKey Key(Source.Node, Source.OutputIdx);
+			const FBlueprintDslSnapNode& SourceRecord = SnapFor(Source.Node);
+			if (SourceRecord.bHasExecIn || SourceRecord.bHasExecOut)
+			{
+				// Execution-bearing sources delimit the pure dependency chain.
+				if (OutExecReads)
+				{
+					OutExecReads->Add(Key);
+				}
+				continue;
+			}
+			// A bound output prints as its name, so nothing under it is spelled again.
+			if (Seen.Contains(Key) || (Printed && Printed->Contains(Key)))
+			{
+				continue;
+			}
+			Seen.Add(Key);
+			if (IsMakeLiteralType(SourceRecord.Info.TypeId))
+			{
+				continue;
+			}
+			for (const FBlueprintDslPinInfo* InPin : DataIns(SourceRecord.Info))
+			{
+				WalkPureInputsOf(*InPin, Seen, OutExecReads, Printed);
+			}
 		}
 	}
 
@@ -589,20 +672,24 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			for (const FBlueprintDslPinInfo* Pin : DataIns(InfoFor(Consumer)))
 			{
-				const FBlueprintDslDataSource* Source = Pin->ConnectedPins.IsEmpty() ? nullptr : Snapshot.DataSourceFor(*Pin);
-				if (!Source || Source->Kind != FBlueprintDslDataSource::EKind::Producer)
+				// Further snapshot lookups may invalidate the view, so the sources are copied.
+				const TArray<FBlueprintDslDataSource> Sources(Snapshot.DataSourcesFor(*Pin));
+				for (const FBlueprintDslDataSource& Source : Sources)
 				{
-					continue;
-				}
-				/** A source that reads as an atom never needs a bind: the write wires every self in an
-				 *  entry to one Self node, and a literal node's value becomes the consuming pin's default. */
-				const FBlueprintDslSnapNode& SourceRecord = SnapFor(Source->Node);
-				const TArray<const FBlueprintDslPinInfo*> SourceIns = DataIns(SourceRecord.Info);
-				const bool bReadsAsAtom = NodeIsFixedKind(SourceRecord.Info, *UK2Node_Self::StaticClass())
-					|| (IsMakeLiteralType(SourceRecord.Info.TypeId) && !SourceIns.IsEmpty() && SourceIns[0]->ConnectedPins.IsEmpty());
-				if (!SourceRecord.bHasExecIn && !SourceRecord.bHasExecOut && !bReadsAsAtom)
-				{
-					++RefCount.FindOrAdd(FOutKey(Source->Node, Source->OutputIdx), 0);
+					if (Source.Kind != FBlueprintDslDataSource::EKind::Producer)
+					{
+						continue;
+					}
+					/** A source that reads as an atom never needs a bind: the write wires every self in an
+					 *  entry to one Self node, and a literal node's value becomes the consuming pin's default. */
+					const FBlueprintDslSnapNode& SourceRecord = SnapFor(Source.Node);
+					const TArray<const FBlueprintDslPinInfo*> SourceIns = DataIns(SourceRecord.Info);
+					const bool bReadsAsAtom = NodeIsFixedKind(SourceRecord.Info, *UK2Node_Self::StaticClass())
+						|| (IsMakeLiteralType(SourceRecord.Info.TypeId) && !SourceIns.IsEmpty() && SourceIns[0]->ConnectedPins.IsEmpty());
+					if (!SourceRecord.bHasExecIn && !SourceRecord.bHasExecOut && !bReadsAsAtom)
+					{
+						++RefCount.FindOrAdd(FOutKey(Source.Node, Source.OutputIdx), 0);
+					}
 				}
 			}
 		}
@@ -680,7 +767,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 	}
 
-	TArray<FBlueprintDslRaise::FOutKey> FBlueprintDslRaise::TopoSortHoisted(const TSet<FOutKey>& SharedKeys)
+	TArray<FBlueprintDslRaise::FOutKey> FBlueprintDslRaise::TopoSortHoisted(const TSet<FOutKey>& SharedKeys, const FBindings* Named)
 	{
 		TArray<FOutKey> Starts = SharedKeys.Array();
 		/** Stabilize dependency traversal by node path and output index. Digit runs compare
@@ -703,6 +790,7 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		TArray<FOutKey> Result;
 		TSet<FOutKey> Visited;
+		TSet<FOutKey> Expanded;
 		for (const FOutKey& Start : Starts)
 		{
 			if (Visited.Contains(Start))
@@ -727,13 +815,19 @@ namespace UE::GraphDsl::BlueprintDsl
 				{
 					continue;
 				}
+				// An output is expanded once. A data cycle, which K2 does not refuse, would otherwise expand it forever.
+				if (Expanded.Contains(Top.Key))
+				{
+					continue;
+				}
+				Expanded.Add(Top.Key);
 				Stack.Emplace(Top.Key, true);
 				/** A dependency may sit below pure nodes that are not hoisted themselves, or behind a
 				 *  reroute, so the walk covers the whole pure expression under this node. */
 				TSet<FOutKey> Closure;
 				for (const FBlueprintDslPinInfo* Pin : DataIns(InfoFor(Top.Key.Key)))
 				{
-					WalkPureInputsOf(*Pin, Closure);
+					WalkPureInputsOf(*Pin, Closure, nullptr, Named);
 				}
 				for (const FOutKey& DepKey : Closure)
 				{
@@ -992,11 +1086,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 	}
 
-	bool FBlueprintDslRaise::Raise(const FString& EntryName, bool bAllowUnresolved, TArray<FDslForm>& OutForms, FGraphDslError& OutError)
+	void FBlueprintDslRaise::ResetRunState()
 	{
-		check(Setup.Ops);
-
-		OutForms.Reset();
 		bFailed = false;
 		FailItems.Reset();
 		SuppressedFails = 0;
@@ -1007,6 +1098,46 @@ namespace UE::GraphDsl::BlueprintDsl
 		StaleFixups.Reset();
 		StaleLedger.Reset();
 		CurrentEntryLabel.Reset();
+		AllocatedTmpNames.Reset();
+	}
+
+	bool FBlueprintDslRaise::CollectRunError(FGraphDslError& OutError) const
+	{
+		if (!FailItems.IsEmpty())
+		{
+			OutError = FGraphDslError();
+			OutError.Kind = FailItems[0].Kind;
+			for (const FRaiseFailItem& Item : FailItems)
+			{
+				OutError.Items.Add(FGraphDslErrorItem{ Item.ErrorCode, Item.Message });
+			}
+			return true;
+		}
+		if (!Unresolved.IsEmpty())
+		{
+			OutError = FGraphDslError();
+			OutError.Kind = EGraphDslErrorKind::UnresolvedTypes;
+			for (const FString& TypeId : Unresolved)
+			{
+				int32 Start = 0;
+				while (Start < TypeId.Len() && TypeId[Start] == TEXT('|'))
+				{
+					++Start;
+				}
+				OutError.Items.Add(FGraphDslErrorItem{ ErrorCodes::UnresolvedNodeType, FString::Printf(
+					TEXT("cannot resolve \"%s\" to a creatable node type"), *TypeId.Mid(Start)) });
+			}
+			return true;
+		}
+		return false;
+	}
+
+	bool FBlueprintDslRaise::Raise(const FString& EntryName, bool bAllowUnresolved, TArray<FDslForm>& OutForms, FGraphDslError& OutError)
+	{
+		check(Setup.Ops);
+
+		OutForms.Reset();
+		ResetRunState();
 
 		// All entries share one immutable graph snapshot.
 		Snapshot.Build(*Setup.Ops, Setup.Graph, Setup.bWithCommentBoxes,
@@ -1022,10 +1153,30 @@ namespace UE::GraphDsl::BlueprintDsl
 				RecordEntryNodes.Add(Entry);
 			}
 		}
-		Algo::StableSort(EntryNodes, [this](const FNodeKey A, const FNodeKey B)
+		SortEntryNodesInReadOrder(EntryNodes, [this](const UEdGraphNode* Node) { return InfoFor(Node).Position; });
+
+		/** A free-standing box belongs to the nearest entry with a statement body, among all the graph's entries, so a
+		 *  scoped read prints the same boxes in the entry as a whole read does. The write measures against the same set. */
+		FreeBoxesByEntry.Reset();
+		if (Setup.bWithCommentBoxes || Setup.bWithFreeCommentBoxes)
 		{
-			return InfoFor(A).Position.Y < InfoFor(B).Position.Y;
-		});
+			const TArray<UEdGraphNode*> BodyEntries = FreeCommentBoxEntries(*Setup.Ops, Setup.Graph);
+			const TArray<UEdGraphNode*> GraphNodes = Setup.Ops->GetNodes(Setup.Graph);
+			for (UEdGraphNode* Box : Setup.Ops->ListCommentBoxes(Setup.Graph))
+			{
+				if (IsFreeCommentBox(Box, GraphNodes))
+				{
+					if (UEdGraphNode* Owner = FreeCommentBoxEntry(Box, BodyEntries))
+					{
+						FreeBoxesByEntry.FindOrAdd(Owner).Add(Box);
+					}
+				}
+			}
+			for (TPair<FNodeKey, TArray<UEdGraphNode*>>& Pair : FreeBoxesByEntry)
+			{
+				SortFreeCommentBoxes(*Pair.Key, Pair.Value);
+			}
+		}
 
 		// Create Event targets use the same labels as their defining entries.
 		EntryLabelByFunc.Reset();
@@ -1046,6 +1197,8 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 		}
 
+		// The nodes an entry scope reads; unused for a whole-graph read.
+		TSet<FNodeKey> ScopeNodes;
 		if (!EntryName.IsEmpty())
 		{
 			TArray<FNodeKey> Matches;
@@ -1067,6 +1220,14 @@ namespace UE::GraphDsl::BlueprintDsl
 					FString::Printf(TEXT("No entry named \"%s\" in this graph. Available: %s"), *EntryName, *NameListText(Labels)));
 				return false;
 			}
+			if (Matches.Num() > 1)
+			{
+				// Only a repeatable kind gets this far with two matches: the duplicate check below refuses the rest.
+				OutError = FGraphDslError::Make(ErrorCodes::DuplicateEntryLabel, EGraphDslErrorKind::BadArgs, FString::Printf(
+					TEXT("%d entries in this graph share the label \"%s\", so a scope cannot pick one. Read the whole graph (drop the entry from the scope) instead."),
+					Matches.Num(), *EntryName));
+				return false;
+			}
 			const FNodeKey Target = Matches[0];
 			// An entry is isolatable only when it shares no reachable nodes with another entry.
 			const TSet<FNodeKey> Reachable = UndirectedReachableNodes(Target,
@@ -1082,15 +1243,25 @@ namespace UE::GraphDsl::BlueprintDsl
 				}
 			}
 			EntryNodes = MoveTemp(Matches);
+			ScopeNodes = Reachable;
+		}
+		if (!bAllowUnresolved)
+		{
+			const UEdGraph* const Graphs[] = { Setup.Graph };
+			if (!CheckNoLevelActorReferences(Graphs, EntryName.IsEmpty() ? nullptr : &ScopeNodes, OutError))
+			{
+				return false;
+			}
 		}
 		/** One label addresses one entry. The engine allows duplicates for some kinds (two
-		 *  input-key nodes for the same key), and a write would silently collapse them. */
+		 *  input-key nodes for the same key), and a write would silently collapse them. A
+		 *  repeatable kind prints once per node instead, and a write matches its occurrences in order. */
 		{
 			TSet<FString> SeenLabels;
 			for (const FNodeKey Entry : EntryNodes)
 			{
 				const FString Label = EntryLabel(Entry);
-				if (SeenLabels.Contains(Label.ToLower()))
+				if (SeenLabels.Contains(Label.ToLower()) && !IsRepeatableEntryLabel(Label))
 				{
 					Fail(ErrorCodes::DuplicateEntryLabel, EGraphDslErrorKind::Schema, FString::Printf(
 						TEXT("Two entries in this graph share the label \"%s\", so text cannot address them. Remove or rename one in the editor."),
@@ -1197,14 +1368,15 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 
 			const bool bIsFn = IsFunctionEntryInfo(Info);
+			const bool bIsTunnel = IsTunnelEntryInfo(Info) && Info.Node && Info.Node->GetGraph();
 			// An entry shaped node the library cannot name stays an event head, but no write can create it.
-			if (!bIsFn && !IsEntryTypeId(Info.TypeId))
+			if (!bIsFn && !bIsTunnel && !IsEntryTypeId(Info.TypeId))
 			{
 				Unresolved.AddUnique(Info.TypeId);
 			}
 
-			FDslForm EntryForm = FDslForm::MakeList({
-				FDslForm::MakeSymbol(bIsFn ? TEXT("fn") : TEXT("event")), GraphName(Name) });
+			const TCHAR* Head = bIsTunnel ? TunnelEntryHead(*Info.Node->GetGraph()) : bIsFn ? TEXT("fn") : TEXT("event");
+			FDslForm EntryForm = FDslForm::MakeList({ FDslForm::MakeSymbol(Head), GraphName(Name) });
 			/** A handler's label is its own function name, so the function whose parameters it
 			 *  borrows travels beside the label. Override events, whose name IS the function's,
 			 *  keep the plain member spelling and emit no key. */
@@ -1391,10 +1563,22 @@ namespace UE::GraphDsl::BlueprintDsl
 				PrintStmts(Body, State);
 			}
 
+			// Each free-standing box of the entry opens its body as a one-semicolon header over _.
+			int32 FreeBoxForms = 0;
+			for (UEdGraphNode* Box : FreeBoxesByEntry.FindRef(Entry))
+			{
+				const FBlueprintDslCommentInfo BoxInfo = Setup.Ops->GetCommentInfo(Box);
+				FDslForm Empty = FDslForm::MakeSymbol(TEXT("_"));
+				Empty.LeadingCommentLines = BuildCommentHeaderLines(BoxInfo.Text, BoxInfo.Color, BoxInfo.FontSize, BpDefaultCommentColor, /*Depth*/ 1);
+				EntryForm.Items.Add(MoveTemp(Empty));
+				++FreeBoxForms;
+			}
 			EntryForm.Items.Append(MoveTemp(HoistedForms));
 			EntryForm.Items.Append(MoveTemp(State.Lines));
 			if (RecordEntry != nullptr)
 			{
+				// The recorded forms were counted from the first hoisted form; the boxes' forms hold no node.
+				RecordEntry->FormNodes.InsertDefaulted(0, FreeBoxForms);
 				RecordEntry->FormNodes.SetNum(EntryForm.Items.Num() - RecordEntry->BodyStartIndex);
 				RecordPending.Reset();
 				RecordEntry = nullptr;
@@ -1427,13 +1611,10 @@ namespace UE::GraphDsl::BlueprintDsl
 			OutError.Kind = EGraphDslErrorKind::UnresolvedTypes;
 			for (const FString& TypeId : Unresolved)
 			{
-				int32 Start = 0;
-				while (Start < TypeId.Len() && TypeId[Start] == TEXT('|'))
-				{
-					++Start;
-				}
+				// Only the marker's own '|' comes off: a name that itself starts with '|' must show it, or "|Foo" and "||Foo" read alike.
+				const FString Name = TypeId.StartsWith(TEXT("|"), ESearchCase::CaseSensitive) ? TypeId.RightChop(1) : TypeId;
 				OutError.Items.Add(FGraphDslErrorItem{ ErrorCodes::UnresolvedNodeType, FString::Printf(
-					TEXT("cannot resolve \"%s\" to a creatable node type"), *TypeId.Mid(Start)) });
+					TEXT("cannot resolve \"%s\" to a creatable node type"), *Name) });
 			}
 			OutError.Items.Add(FGraphDslErrorItem{ ErrorCodes::UnresolvedNodeType, TEXT(
 				"These could not be matched to a unique node type that a write can create (the name is ambiguous across classes, or the member is not among this graph's available nodes), so the DSL would not round-trip. Resolve or replace these nodes in the Blueprint editor before reading this graph through the DSL.") });

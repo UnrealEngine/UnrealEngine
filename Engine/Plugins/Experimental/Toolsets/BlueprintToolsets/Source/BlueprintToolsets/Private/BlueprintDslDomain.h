@@ -8,6 +8,7 @@
 #include "GraphDsl/GraphDslDomainBase.h"
 #include "UObject/ObjectKey.h"
 
+class UEdGraph;
 class UEdGraphNode;
 
 namespace UE::GraphDsl::BlueprintDsl
@@ -22,14 +23,36 @@ namespace UE::GraphDsl::BlueprintDsl
 		Failed,
 	};
 
+	// The held nodes each body statement of an entry takes back, keyed by the statement's index among the entry form's items.
+	using FBpStatementClaims = TMap<int32, TArray<UEdGraphNode*>>;
+
+	/** Rewrites one entry. With Claims, the rewrite is statement-aligned: each body statement takes its held nodes
+	 *  back, nothing is laid out again, and OutCreated receives the nodes the rewrite created without an authored position. */
 	EBpLowerEntryStatus LowerEntryBlueprintForms(UObject* Asset, const FString& Scope, const FString& Entry,
-		const FDslForm& EntryForm, TArray<FString>& OutWarnings, FGraphDslError& OutError);
+		const FDslForm& EntryForm, TArray<FString>& OutWarnings, FGraphDslError& OutError,
+		const FBpStatementClaims* Claims = nullptr, TArray<UEdGraphNode*>* OutCreated = nullptr);
 
 	struct FBpMutationScratch
 	{
 		TArray<FString> Warnings;
 		TOptional<TArray<FString>> BeforeCompileErrors;
 		TArray<TWeakObjectPtr<UEdGraphNode>> PendingPlacements;
+		// Comment boxes a statement-aligned rewrite rebuilt, fitted to their members after placement.
+		TArray<TWeakObjectPtr<UEdGraphNode>> PendingBoxFits;
+		// Set when the graphs the mutation targets held level actor references before it began.
+		TOptional<FGraphDslError> LevelActorRefusal;
+		// A function graph a Widget Blueprint's designer binding calls, with its signature before the mutation.
+		struct FBoundSignature
+		{
+			TWeakObjectPtr<UEdGraph> Graph;
+			FString FunctionName;
+			// The bindings that call it, "<Widget>.<Property>", comma separated.
+			FString Bindings;
+			FString Signature;
+		};
+		TArray<FBoundSignature> BoundSignatures;
+		// Object paths of the graphs this mutation has lowered entries into, so an anchor delete cannot remove one.
+		TSet<FString> WrittenGraphPaths;
 	};
 
 	/** Blueprint domain with a conservative granular tier: any operation that cannot preserve
@@ -46,6 +69,12 @@ namespace UE::GraphDsl::BlueprintDsl
 		virtual bool Raise(UObject* Asset, const FString& Scope, TArray<FDslForm>& OutForms, FGraphDslError& OutError) override;
 		virtual bool Lower(UObject* Asset, const FString& Scope, const TArray<FDslForm>& Forms, TArray<FString>& OutWarnings, FGraphDslError& OutError) override;
 		virtual EGraphDslOpResult LowerEntry(UObject* Asset, const FGraphDslOpContext& Ctx, const FDslForm& EntryForm, TArray<FString>& OutWarnings, FGraphDslError& OutError) override;
+		/** Rewrites one entry keeping the nodes of its matched statements: each Unchanged or Changed statement takes
+		 *  back the nodes its baseline statement was read from, Added statements create theirs beside their
+		 *  predecessor, and Removed statements' nodes go. NotImplemented, before any change, when the entry's nodes
+		 *  cannot be attributed to its baseline statements. */
+		virtual EGraphDslOpResult LowerEntryMatched(UObject* Asset, const FGraphDslOpContext& Ctx, const FDslForm& BaselineEntry,
+			const FDslForm& EntryForm, TConstArrayView<FStatementMatch> Matches, TArray<FString>& OutWarnings, FGraphDslError& OutError) override;
 		/** (fn Name :!delete) removes the function graph; (event Name :!delete) removes the
 		 *  entry node and its statement subgraph. Post-write verification rejects deletion of
 		 *  anything still referenced. */
@@ -80,6 +109,12 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		// Compile after mutation and reject only errors absent from the baseline.
 		virtual bool VerifyAfterMutation(UObject* Asset, const FString& Scope, FGraphDslError& OutError) override;
+
+		// The refusal of Asset's running mutation, or null when it may proceed.
+		const FGraphDslError* FindMutationRefusal(const UObject* Asset);
+
+		// The graphs the mutation of Asset in progress has lowered entries into; null outside a mutation.
+		TSet<FString>* FindWrittenGraphPaths(const UObject* Asset);
 
 	protected:
 		// Capture the verification's compile-error baseline; see VerifyAfterMutation.

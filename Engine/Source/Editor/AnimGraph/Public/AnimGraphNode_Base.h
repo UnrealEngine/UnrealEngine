@@ -583,6 +583,7 @@ protected:
 	friend class UAnimBlueprintExtension_Base;
 	friend class SAnimationGraphNode;
 	friend class UAnimationGraphSchema;
+	friend class FAnimGraphEditorUtils;
 
 	// Set the tag for this node but without regenerating any BP data for tagging
 	void SetTagInternal(FName InTag) { Tag = InTag; }

@@ -10,12 +10,14 @@
 #include "GraphDsl/GraphDslPropertyCodec.h"
 #include "GraphDsl/DslMetaKeywords.h"
 #include "GraphDsl/DslNames.h"
+#include "K2Node_CallFunction.h"
 #include "K2Node_DynamicCast.h"
 #include "K2Node_FormatText.h"
 #include "K2Node_GetClassDefaults.h"
 #include "K2Node_Select.h"
 #include "K2Node_Self.h"
 #include "K2Node_SetFieldsInStruct.h"
+#include "K2Node_VariableSet.h"
 
 // Expression emission: pin sources, shorthand forms, split-pin collapse, and call arguments.
 
@@ -63,8 +65,24 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 
 		/** The snapshot resolves reroutes and composite boundaries before emission. Dead ends
-		 *  become literals, and malformed cycles retain an error result. */
-		const FBlueprintDslDataSource* Source = Snapshot.DataSourceFor(PinInfo);
+		 *  become literals, and malformed cycles retain an error result. Emission may read nodes on
+		 *  demand, which can invalidate the snapshot's view, so the sources are copied. */
+		const TArray<FBlueprintDslDataSource> Sources(Snapshot.DataSourcesFor(PinInfo));
+		if (Sources.Num() < 2)
+		{
+			return EmitResolvedSource(PinInfo, Sources.IsEmpty() ? nullptr : &Sources[0], Bindings, Visiting);
+		}
+		// A pin with several links, such as a call's target, reads every source so a write keeps them all.
+		FDslForm Links = FDslForm::MakeList({ FDslForm::MakeSymbol(LinksHead) });
+		for (const FBlueprintDslDataSource& Source : Sources)
+		{
+			Links.Items.Add(EmitResolvedSource(PinInfo, &Source, Bindings, Visiting));
+		}
+		return Links;
+	}
+
+	FDslForm FBlueprintDslRaise::EmitResolvedSource(const FBlueprintDslPinInfo& PinInfo, const FBlueprintDslDataSource* Source, FBindings& Bindings, TSet<FOutKey>* Visiting)
+	{
 		if (!Source)
 		{
 			// Every connected pin should have a resolved snapshot source.
@@ -88,7 +106,6 @@ namespace UE::GraphDsl::BlueprintDsl
 			return Source->LiteralPin ? DefaultForm(*Source->LiteralPin) : PinDefaultForm(FString(), PinInfo.TypeId, PinInfo.Facts);
 		}
 
-		// Further snapshot lookups may invalidate the source pointer.
 		const FNodeKey SrcNode = Source->Node;
 		const int32 OutputIdx = Source->OutputIdx;
 		const FBlueprintDslNodeInfo& SrcInfo = InfoFor(SrcNode);
@@ -379,6 +396,13 @@ namespace UE::GraphDsl::BlueprintDsl
 		if (CastNode && CastNode->IsNodePure())
 		{
 			Meta::AppendPure(CallForm.Items);
+		}
+		// A call prints its purity only when it differs from the function's own.
+		const UK2Node_CallFunction* Call = TogglableCall(Info.Node);
+		const bool bCallIsPure = Call && Call->IsNodePure();
+		if (Call && bCallIsPure != static_cast<bool>(Call->bDefaultsToPureFunc))
+		{
+			Meta::AppendPure(CallForm.Items, bCallIsPure);
 		}
 	}
 
@@ -988,8 +1012,15 @@ namespace UE::GraphDsl::BlueprintDsl
 		/** The defaults verb's head already names the class, so an unwired Class pin restates it
 		 *  and is dropped; a wired one rides as the single argument. */
 		const bool bClassDefaults = NodeClassIs(Info.NodeClass, *UK2Node_GetClassDefaults::StaticClass());
+		// A shown world context pin takes no position; a wired or set one rides as a keyword.
+		TArray<const FBlueprintDslPinInfo*> WorldContextPins;
 		for (const FInputSlot& Input : InputSlots(Info, Ins))
 		{
+			if (Input.Pin && Input.Pin->bWorldContext)
+			{
+				WorldContextPins.Add(Input.Pin);
+				continue;
+			}
 			if (bClassDefaults && Input.Pin && Input.Pin->ConnectedPins.IsEmpty()
 				&& Input.Pin->Name.Equals(TEXT("Class"), ESearchCase::CaseSensitive))
 			{
@@ -1027,6 +1058,20 @@ namespace UE::GraphDsl::BlueprintDsl
 				Args.Add(bSpelled ? EmitExpr(*Pin, Bindings, Visiting) : FDslForm::MakeSymbol(TEXT("_")));
 			}
 			return Args;
+		}
+		// A variable set's pins list the value before the target; its text takes the target first.
+		if (NodeClassIs(Info.NodeClass, *UK2Node_VariableSet::StaticClass()))
+		{
+			const int32 TargetIndex = Slots.IndexOfByPredicate([](const FArgSlot& Slot)
+			{
+				return Slot.Pin && Names::EqualsNoCase(Slot.Pin->Name, TEXT("self"));
+			});
+			if (TargetIndex > 0)
+			{
+				FArgSlot Target = MoveTemp(Slots[TargetIndex]);
+				Slots.RemoveAt(TargetIndex);
+				Slots.Insert(MoveTemp(Target), 0);
+			}
 		}
 		/** Fresh-node defaults are empty when type pins are off. A copy, because emitting a nested
 		 *  argument can add to the cache the lookup returns into. */
@@ -1068,6 +1113,21 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 
 		TArray<FDslForm> Args;
+		auto AddWorldContext = [this, &WorldContextPins, &Args, &Bindings, Visiting]()
+		{
+			for (const FBlueprintDslPinInfo* Pin : WorldContextPins)
+			{
+				if (bFailed)
+				{
+					break;
+				}
+				if (!Pin->ConnectedPins.IsEmpty() || (Pin->HasValue() && !HasNoDefaultSpelling(*Pin)))
+				{
+					Args.Add(KeywordName(Pin->KeywordSpelling()));
+					Args.Add(EmitExpr(*Pin, Bindings, Visiting));
+				}
+			}
+		};
 		if (!bKeywords)
 		{
 			for (int32 Index = 0; Index < Kept && !bFailed; ++Index)
@@ -1075,9 +1135,11 @@ namespace UE::GraphDsl::BlueprintDsl
 				FArgSlot& Slot = Slots[Index];
 				Args.Add(Slot.Pin ? EmitExpr(*Slot.Pin, Bindings, Visiting) : MoveTemp(Slot.Collapsed));
 			}
+			AddWorldContext();
 			return Args;
 		}
 		// Once keywords are required, emit every non-default slot by name, positional or not.
+		AddWorldContext();
 		for (FArgSlot& Slot : Slots)
 		{
 			if (bFailed)

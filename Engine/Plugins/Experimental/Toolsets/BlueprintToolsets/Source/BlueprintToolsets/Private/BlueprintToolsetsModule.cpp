@@ -4,23 +4,10 @@
 #include "BlueprintDslToolset.h"
 #include "BlueprintToolset.h"
 #include "GraphDsl/GraphDslVocabulary.h"
-#include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
-namespace UE::BlueprintToolsets::Private
-{
-	// Read at startup only: the Python DSL decides at its own startup whether to register.
-	bool bDslToolsetEnabled = true;
-
-	FAutoConsoleVariableRef CVarEnableDslToolset(
-		TEXT("BlueprintToolsets.EnableDslToolset"),
-		bDslToolsetEnabled,
-		TEXT("Registers the C++ Graph DSL toolset (default). Set to 0 in ini to use the Python DSL instead; read at startup."),
-		ECVF_ReadOnly);
-}
-
-/** Registers the Blueprint toolset, and the Blueprint DSL toolset when it is enabled and its vocabulary
+/** Registers the Blueprint toolset, and the Blueprint DSL toolset when its vocabulary
  *  validates. Releases domain delegates during shutdown. The domain and Kismet operations provider
  *  are function-statics. */
 class FBlueprintToolsetsModule : public IModuleInterface
@@ -36,10 +23,6 @@ public:
 
 		// Graph DSL operations require an editor process.
 		if (!GIsEditor)
-		{
-			return;
-		}
-		if (!UE::BlueprintToolsets::Private::bDslToolsetEnabled)
 		{
 			return;
 		}

@@ -21,9 +21,13 @@ namespace UE::BlueprintToolsets
 		for (const UEdGraph* Graph : Graphs)
 		{
 			GraphsBefore.Add(Graph);
-			for (const UEdGraphNode* Node : Graph->Nodes)
+			for (UEdGraphNode* Node : Graph->Nodes)
 			{
 				NodesBefore.Add(Node);
+				if (Node != nullptr)
+				{
+					PositionsBefore.Emplace(Node, FIntPoint(Node->NodePosX, Node->NodePosY));
+				}
 			}
 		}
 	}
@@ -55,6 +59,16 @@ namespace UE::BlueprintToolsets
 			if (!GraphsBefore.Contains(Graph))
 			{
 				FBlueprintEditorUtils::RemoveGraph(&Blueprint, Graph);
+			}
+		}
+
+		// Creating an entry the Blueprint already has returns that node and places it at the probe position.
+		for (const TPair<TWeakObjectPtr<UEdGraphNode>, FIntPoint>& Before : PositionsBefore)
+		{
+			if (UEdGraphNode* Node = Before.Key.Get())
+			{
+				Node->NodePosX = Before.Value.X;
+				Node->NodePosY = Before.Value.Y;
 			}
 		}
 

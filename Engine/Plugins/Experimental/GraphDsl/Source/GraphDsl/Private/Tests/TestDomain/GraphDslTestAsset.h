@@ -179,6 +179,10 @@ struct FTestDslEntry
 
 	UPROPERTY()
 	TArray<FTestDslComment> Comments;
+
+	// Signature sections such as (returns ...), as inline DSL text; used only by the statement test domain.
+	UPROPERTY()
+	TArray<FString> Signature;
 };
 
 /** Minimal second asset type used to exercise two domains through one FGraphDslService instance.

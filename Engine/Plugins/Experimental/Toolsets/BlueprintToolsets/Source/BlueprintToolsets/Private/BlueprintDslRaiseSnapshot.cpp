@@ -3,6 +3,7 @@
 #include "BlueprintDslRaiseSnapshot.h"
 
 #include "Algo/StableSort.h"
+#include "BlueprintDslGraphForms.h"
 #include "BlueprintDslOps.h"
 #include "BlueprintDslShared.h"
 #include "EdGraph/EdGraph.h"
@@ -238,7 +239,12 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 		else if (ClassIs(UK2Node_Tunnel::StaticClass()))
 		{
-			Record.Kind = EBlueprintDslNodeKind::Tunnel;
+			/** In a macro or collapsed graph read on its own, the entry tunnel is the entry, a plain
+			 *  node like an event, and the exit tunnel ends the flows that reach it. */
+			const bool bOwnTunnel = Info.Node && Info.Node->GetGraph() == MainGraph;
+			Record.Kind = !bOwnTunnel ? EBlueprintDslNodeKind::Tunnel
+				: Record.bHasExecIn ? EBlueprintDslNodeKind::Exit
+				: EBlueprintDslNodeKind::Plain;
 		}
 		else if (ClassIs(UK2Node_AddComponent::StaticClass()))
 		{
@@ -415,7 +421,24 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			if (!Pin.ConnectedPins.IsEmpty())
 			{
-				DataSources.Add(&Pin, ResolveSource(Pin.ConnectedPins[0]));
+				TArray<FBlueprintDslDataSource> Sources;
+				Sources.Reserve(Pin.ConnectedPins.Num());
+				for (const FBlueprintDslPinRef& Connected : Pin.ConnectedPins)
+				{
+					/** Reroutes that carry one producer into the pin compile to one link, as the compiler does not
+					 *  link a pin twice, so the producer is one source. Read twice, it would not write back. */
+					FBlueprintDslDataSource Source = ResolveSource(Connected);
+					const bool bSeen = Source.Kind == FBlueprintDslDataSource::EKind::Producer
+						&& Sources.ContainsByPredicate([&Source](const FBlueprintDslDataSource& Other)
+						{
+							return Other.Kind == FBlueprintDslDataSource::EKind::Producer && Other.Node == Source.Node && Other.OutputIdx == Source.OutputIdx;
+						});
+					if (!bSeen)
+					{
+						Sources.Add(MoveTemp(Source));
+					}
+				}
+				DataSources.Add(&Pin, MoveTemp(Sources));
 			}
 		}
 	}
@@ -534,8 +557,9 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			const FBlueprintDslSnapNode& Record = NodeFor(Node);
 			const FBlueprintDslNodeInfo& Info = Record.Info;
+			// A collapsed graph with exec pins reads on its own; a pure one and a math expression dissolve into their parent.
 			const bool bMathExpression = Record.Kind == EBlueprintDslNodeKind::MathExpression;
-			if (Record.Kind != EBlueprintDslNodeKind::Composite && !bMathExpression)
+			if ((Record.Kind != EBlueprintDslNodeKind::Composite && !bMathExpression) || IsCollapsedAnchor(Node))
 			{
 				continue;
 			}

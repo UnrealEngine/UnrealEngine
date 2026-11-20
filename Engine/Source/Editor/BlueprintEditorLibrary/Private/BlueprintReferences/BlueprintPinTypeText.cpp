@@ -87,6 +87,23 @@ namespace UE::BlueprintReferences
 			}
 		}
 
+		/**
+		 * Editor menus show a native type's display name, such as "Primitive Component"; the words spell its native name,
+		 * "PrimitiveComponent". When the spaced spelling names nothing but the joined one does, that spelling is returned.
+		 */
+		FString NativeSpellingFor(ETypeName Name, const FString& Spelling)
+		{
+			// Only a native name is looked up: one holds no '/', and resolving a path, however it was spaced, can load an asset.
+			const FString JoinedSpelling = Spelling.Replace(TEXT(" "), TEXT(""));
+			if (!Spelling.Contains(TEXT(" ")) || JoinedSpelling.Contains(TEXT("/")))
+			{
+				return FString();
+			}
+			FString Ignored;
+			const UObject* Joined = ResolveTypeName(Name, JoinedSpelling, Ignored);
+			return Joined ? GetTypeReference(*Joined) : FString();
+		}
+
 		/** The words a pin type's container, map and by-reference spellings are made of. */
 		struct FContainerWord
 		{
@@ -201,6 +218,13 @@ namespace UE::BlueprintReferences
 					return bRead;
 				}
 			}
+			// The editor names the real category "Float" and gives a new one double precision, so the bare word reads as that.
+			if (Text.Equals(UEdGraphSchema_K2::GetCategoryText(UEdGraphSchema_K2::PC_Real).BuildSourceString(), ESearchCase::CaseSensitive))
+			{
+				OutPinType.PinCategory = UEdGraphSchema_K2::PC_Real;
+				OutPinType.PinSubCategory = UEdGraphSchema_K2::PC_Double;
+				return true;
+			}
 			for (const FTypeKind& Kind : TypeKinds())
 			{
 				// A named kind reads "<type> <word>"; the rest read as the word alone.
@@ -214,11 +238,18 @@ namespace UE::BlueprintReferences
 				else if (Text.EndsWith(TEXT(" ") + Word, ESearchCase::CaseSensitive))
 				{
 					FString ResolveError;
-					Object = ResolveTypeName(Kind.Name, Text.LeftChop(Word.Len() + 1), ResolveError);
+					const FString Spelling = Text.LeftChop(Word.Len() + 1);
+					Object = ResolveTypeName(Kind.Name, Spelling, ResolveError);
 					bMatch = Object != nullptr;
 					if (!bMatch && OutResolveError.IsEmpty())
 					{
 						OutResolveError = ResolveError;
+						const FString NativeSpelling = NativeSpellingFor(Kind.Name, Spelling);
+						if (!NativeSpelling.IsEmpty())
+						{
+							OutResolveError += FString::Printf(TEXT(" Types are spelled by their native name, not the name editor menus display: \"%s %s\"."),
+								*NativeSpelling, *Word);
+						}
 					}
 				}
 				if (bMatch)

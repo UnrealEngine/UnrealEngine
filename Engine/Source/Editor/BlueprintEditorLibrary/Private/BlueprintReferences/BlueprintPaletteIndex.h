@@ -6,12 +6,15 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "CoreGlobals.h"
 #include "HAL/Platform.h"
 #include "Math/Vector2D.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UnrealTemplate.h"
 
 class FBlueprintActionFilter;
+class ITransaction;
 class UBlueprint;
 class UBlueprintNodeSpawner;
 class UClass;
@@ -44,6 +47,24 @@ namespace UE::BlueprintReferences
 		};
 
 		const TSharedRef<FSubscriptionOwner>& SubscriptionOwner();
+
+		/**
+		 * Keeps the shared node template cache out of the caller's transaction for the life of the scope. On first use the cache
+		 * builds prototype Blueprints and template nodes. Recorded in a transaction, an undo destroys them while the cache still
+		 * holds them, and the editor's undo handler then compiles the destroyed prototypes. Hold one around every template
+		 * request, filter test and UI spec query; never around a spawn into a user graph, which must stay undoable.
+		 */
+		class FTemplateCacheScope
+		{
+		public:
+			FTemplateCacheScope()
+				: NoTransaction(GUndo, nullptr)
+			{
+			}
+
+		private:
+			TGuardValue<ITransaction*> NoTransaction;
+		};
 
 		// A Blueprint created this session may have no action database entry until the next tick; commandlets never tick.
 		void EnsureOwnActionsRegistered(UBlueprint* Blueprint);
@@ -79,6 +100,7 @@ namespace UE::BlueprintReferences
 
 		// The custom-named event registration whose template carries Function's signature under EventName.
 		// OutFiltered is set when a registration matches but this graph's filter rejects it, so the caller can refuse instead of making another class.
+		// Like the registry walk, it finds nothing for a Blueprint without a generated class; the caller refuses that before asking.
 		UBlueprintNodeSpawner* FindSignatureEventSpawner(UEdGraph& Graph, UBlueprint& Blueprint, const UFunction* Function, const FString& EventName, bool& OutFiltered);
 
 		// Resets this unit's caches; used when the subscriptions are released.

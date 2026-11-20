@@ -26,31 +26,35 @@ namespace UE::GraphDsl
 		return Full.Left(RevisionTokenLength).ToLower();
 	}
 
-	FString FGraphDslSessionManager::MakeKey(const FString& AssetPath, const FString& Scope)
+	// A control character cannot appear in an asset path or a domain name, so a key is unambiguous.
+	// It is not NUL, because FString ignores a NUL character when it appends.
+	static constexpr TCHAR KeySeparator = TEXT('\x1F');
+
+	FString FGraphDslSessionManager::MakeKey(const FString& AssetPath, const FString& Scope, FName DomainName)
 	{
-		// A NUL separator cannot appear in either part, so the key is unambiguous.
-		return AssetPath + TEXT('\0') + Scope;
+		// The asset path leads so that InvalidateAsset finds every domain and scope.
+		return AssetPath + KeySeparator + DomainName.ToString() + KeySeparator + Scope;
 	}
 
 	void FGraphDslSessionManager::Record(FGraphDslSession Session)
 	{
-		FString Key = MakeKey(Session.AssetPath, Session.Scope);
+		FString Key = MakeKey(Session.AssetPath, Session.Scope, Session.DomainName);
 		Sessions.Add(MoveTemp(Key), MoveTemp(Session));
 	}
 
-	void FGraphDslSessionManager::Remove(const FString& AssetPath, const FString& Scope)
+	void FGraphDslSessionManager::Remove(const FString& AssetPath, const FString& Scope, FName DomainName)
 	{
-		Sessions.Remove(MakeKey(AssetPath, Scope));
+		Sessions.Remove(MakeKey(AssetPath, Scope, DomainName));
 	}
 
-	const FGraphDslSession* FGraphDslSessionManager::Find(const FString& AssetPath, const FString& Scope) const
+	const FGraphDslSession* FGraphDslSessionManager::Find(const FString& AssetPath, const FString& Scope, FName DomainName) const
 	{
-		return Sessions.Find(MakeKey(AssetPath, Scope));
+		return Sessions.Find(MakeKey(AssetPath, Scope, DomainName));
 	}
 
 	void FGraphDslSessionManager::InvalidateAsset(const FString& AssetPath)
 	{
-		const FString Prefix = AssetPath + TEXT('\0');
+		const FString Prefix = AssetPath + KeySeparator;
 		for (auto It = Sessions.CreateIterator(); It; ++It)
 		{
 			if (It.Key().StartsWith(Prefix, ESearchCase::CaseSensitive))

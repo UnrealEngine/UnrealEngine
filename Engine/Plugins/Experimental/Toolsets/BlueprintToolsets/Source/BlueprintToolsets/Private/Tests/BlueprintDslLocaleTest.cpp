@@ -61,10 +61,10 @@ void FBlueprintDslLocaleSpec::Define()
 {
 	BeforeAll([]()
 	{
-		LOCTABLE_NEW("DslTestTable", "DslTestTable");
-		LOCTABLE_SETSTRING("DslTestTable", "Greeting", "Hello");
+		LOCTABLE_NEW("DslLocaleTestTable", "DslLocaleTestTable");
+		LOCTABLE_SETSTRING("DslLocaleTestTable", "Greeting", "Hello");
 	});
-	AfterAll([]() { FStringTableRegistry::Get().UnregisterStringTable(TEXT("DslTestTable")); });
+	AfterAll([]() { FStringTableRegistry::Get().UnregisterStringTable(TEXT("DslLocaleTestTable")); });
 
 	It(TEXT("reads string-table text by its table and key while the entry is localized"), [this]()
 	{
@@ -78,7 +78,7 @@ void FBlueprintDslLocaleSpec::Define()
 		}
 		const FString Doc = TEXT(
 			"(event `DslText`\n"
-			"  (`KismetSystemLibrary.PrintText` (loctable \"DslTestTable\" \"Greeting\")))\n");
+			"  (`KismetSystemLibrary.PrintText` (loctable \"DslLocaleTestTable\" \"Greeting\")))\n");
 		const FString Scope = BlueprintDslTest::EntryScope(TEXT("DslText"));
 		const TValueOrError<UE::GraphDsl::FGraphDslResult, UE::GraphDsl::FGraphDslError> Write = BlueprintDslTest::WriteDoc(*Blueprint, Doc, Scope);
 		if (!TestFalse(FString::Printf(TEXT("the write succeeds (%s)"), Write.HasError() ? *Write.GetError().FormatForModel() : TEXT("")), Write.HasError()))
@@ -86,10 +86,10 @@ void FBlueprintDslLocaleSpec::Define()
 			return;
 		}
 		const FString Source = TEXT("Hello");
-		SetTranslation(TEXT("DslTestTable"), TEXT("Greeting"), Source, TEXT("LOCTEST Hello"));
-		ON_SCOPE_EXIT { SetTranslation(TEXT("DslTestTable"), TEXT("Greeting"), Source, Source); };
+		SetTranslation(TEXT("DslLocaleTestTable"), TEXT("Greeting"), Source, TEXT("LOCTEST Hello"));
+		ON_SCOPE_EXIT { SetTranslation(TEXT("DslLocaleTestTable"), TEXT("Greeting"), Source, Source); };
 		TestTrue(TEXT("the injected translation resolves"),
-			FText::FromStringTable(TEXT("DslTestTable"), TEXT("Greeting")).ToString().Contains(TEXT("LOCTEST"), ESearchCase::CaseSensitive));
+			FText::FromStringTable(TEXT("DslLocaleTestTable"), TEXT("Greeting")).ToString().Contains(TEXT("LOCTEST"), ESearchCase::CaseSensitive));
 		const TValueOrError<UE::GraphDsl::FGraphDslResult, UE::GraphDsl::FGraphDslError> Read = UE::GraphDsl::FGraphDslService::Get().Read(
 			FBlueprintDslDomain::Get(), Blueprint->GetPathName(), Scope, /*bIncludePositions*/ false);
 		if (TestFalse(TEXT("the read succeeds"), Read.HasError()))

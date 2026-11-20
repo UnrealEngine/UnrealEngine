@@ -10,6 +10,7 @@ namespace UE::GraphDsl::ErrorCodes
 {
 	// --- Asset, domain, and schema routing ---
 	inline constexpr FLazyName AssetLoadFailed(TEXT("asset-load-failed"));
+	inline constexpr FLazyName AssetPackageNotLoaded(TEXT("asset-package-not-loaded"));
 	inline constexpr FLazyName WrongAssetClass(TEXT("wrong-asset-class"));
 	inline constexpr FLazyName UnsupportedAssetClass(TEXT("unsupported-asset-class"));
 	inline constexpr FLazyName SchemaUnsupported(TEXT("schema-unsupported"));

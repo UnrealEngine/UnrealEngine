@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "BlueprintDslGraphExpression.h"
 #include "BlueprintDslRaiseSnapshot.h"
 #include "BlueprintDslRaiseStructure.h"
 #include "CoreMinimal.h"
@@ -31,6 +32,10 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	// Add position metadata only where the diff planner can edit the bind precisely.
 	void StampBindIdentity(FDslForm& Bind, const UEdGraphNode* Node);
+
+	/** Fails with LevelActorReference when the graphs, or collapsed graphs inside them, hold actor
+	 *  literals or actor-bound events. ScopeNodes, when set, limits the graphs' own nodes. */
+	bool CheckNoLevelActorReferences(TConstArrayView<const UEdGraph*> Graphs, const TSet<const UEdGraphNode*>* ScopeNodes, FGraphDslError& OutError);
 
 	// Entry parameters omit empty, zero, false, null-object, and empty-container defaults.
 	bool ShouldEmitParamDefault(const FBlueprintDslPinInfo& Pin);
@@ -64,6 +69,9 @@ namespace UE::GraphDsl::BlueprintDsl
 			UEdGraph* Graph = nullptr;
 			bool bWithTypePins = false;
 			bool bWithCommentBoxes = false;
+			/** Print free-standing boxes, which hold no node, as headers over _ even without bWithCommentBoxes, so a
+			 *  statement-aligned edit sees the same body items as the read it aligns against. */
+			bool bWithFreeCommentBoxes = false;
 			bool bWithCreateDelegate = false;
 			TArray<FFormNodeRecord>* OutFormNodes = nullptr;
 		};
@@ -79,6 +87,10 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		// Raise and format, separating entries with a blank line.
 		bool RaiseText(const FString& EntryName, bool bAllowUnresolved, FString& OutText, FString& OutError);
+
+		// Implements RaiseExpressionInputs in BlueprintDslGraphExpression.h.
+		bool RaiseExpressionInputs(TArray<FBlueprintDslExpressionInput>& Inputs, TArray<FDslForm>& OutBinds,
+			FGraphDslError& OutError, const TArray<FBlueprintDslExpressionParameter>& Parameters);
 
 		// Public for the dialect tests; not a stable API beyond that.
 
@@ -172,6 +184,8 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		// Expression emission.
 		FDslForm EmitExpr(const FBlueprintDslPinInfo& PinInfo, FBindings& Bindings, TSet<FOutKey>* Visiting = nullptr);
+		// The form for one resolved source of PinInfo; Source is null when the snapshot has none.
+		FDslForm EmitResolvedSource(const FBlueprintDslPinInfo& PinInfo, const FBlueprintDslDataSource* Source, FBindings& Bindings, TSet<FOutKey>* Visiting);
 		// A pin's stored default as a form; an unreadable struct default fails the read.
 		FDslForm DefaultForm(const FBlueprintDslPinInfo& Pin);
 		FDslForm EmitBinopExpr(const FString& Op, const FBlueprintDslNodeInfo& SrcInfo, FBindings& Bindings, TSet<FOutKey>& Visiting);
@@ -262,7 +276,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		TMap<FOutKey, int32> CollectPureOutputUses(FNodeKey Entry);
 		TArray<int32> DataOutputIndices(const FBlueprintDslNodeInfo& Info) const;
 		void PlanPureHoists(const TMap<FOutKey, int32>& UseCounts, TSet<FOutKey>& OutGrouped, TSet<FOutKey>& OutSingle);
-		TArray<FOutKey> TopoSortHoisted(const TSet<FOutKey>& SharedKeys);
+		TArray<FOutKey> TopoSortHoisted(const TSet<FOutKey>& SharedKeys, const FBindings* Named = nullptr);
 		/** The node's hoist bind, plus its Break-chain binds when the node has split
 		 *  outputs (the chain follows immediately; leaf bindings register through it). */
 		TArray<FDslForm> EmitGroupedHoist(FNodeKey Node, const TSet<FOutKey>& GroupedKeys, FBindings& Bindings);
@@ -316,6 +330,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		// Anchors use keyword arguments because their existing pin shape is authoritative.
 		void AppendAnchorKeywordArgs(const FBlueprintDslNodeInfo& Info, FDslForm& Call, FBindings& Bindings);
 		void EmitReturn(const FBlueprintDslNodeInfo& Info, FEmitState& State);
+		// (exit `Pin` :`Output` value ...) for a flow into the exit tunnel through ArrivalIdx.
+		void EmitExit(const FBlueprintDslNodeInfo& Info, int32 ArrivalIdx, FEmitState& State);
 		void PrintBranch(const FBlueprintDslRegionStmt& Stmt, const FBlueprintDslNodeInfo& Info, FEmitState& State);
 		// Recursively emit an elif chain; the last link owns the terminal else.
 		FDslForm PrintElifForm(const FBlueprintDslRegionStmt& Stmt, int32 ElifIdx, FEmitState& State);
@@ -357,11 +373,24 @@ namespace UE::GraphDsl::BlueprintDsl
 		int32 SuppressedFails = 0;
 		static constexpr int32 MaxFailItems = 20;
 
+		// Clears the failures and the claim, label and stale-read state that one raise leaves.
+		// It keeps Snapshot, so several raises of one graph can share it.
+		void ResetRunState();
+
+		// Fills OutError from the failures and the unresolved types of the last raise.
+		// Returns false and leaves OutError untouched when there were none.
+		bool CollectRunError(FGraphDslError& OutError) const;
+
+		// Counts how many times each pure output is read by the expressions behind Pins and by the Pins themselves.
+		TMap<FOutKey, int32> CountExpressionInputReads(const TArray<const FBlueprintDslPinInfo*>& Pins, const FBindings& Named);
+
 		FBlueprintDslRaiseSnapshot Snapshot;
 		FBlueprintDslRaiseStructure Structure;
 		TMap<FDslName, TMap<FDslName, FString>> TypeDefaults;
 		TMap<FDslName, TSharedPtr<FBlueprintDslNodeInfo>> FreshTypeInfos;
 		TMap<FDslName, FString> EntryLabelByFunc;
+		// The free-standing comment boxes of each statement-body entry, in text order; see FreeCommentBoxEntry.
+		TMap<FNodeKey, TArray<UEdGraphNode*>> FreeBoxesByEntry;
 		TArray<FString> Unresolved;
 		TSet<FOutKey> NeededOutputs;
 		TSet<FDslName> AllocatedTmpNames;
