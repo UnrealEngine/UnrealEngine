@@ -62,7 +62,6 @@ protected:
 	bool ConfigureTensors(const bool InIsInput);
 
 	FRuntimeConf RuntimeConf;
-	FString TempDirForModelWithExternalData;
 
 	/** ORT-related variables */
 	TSharedRef<FEnvironment> Environment;
