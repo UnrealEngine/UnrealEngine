@@ -136,6 +136,18 @@ enum class EEditingOperation : uint8
 };
 
 /**
+ * ESkeletonSnapMode is the part of the snapped transform applied to the bone.
+ */
+
+UENUM()
+enum class ESkeletonSnapMode : uint8
+{
+	Translation UMETA(DisplayName = "Position", ToolTip = "Only the location is snapped, the bone keeps its current global rotation and scale. (Shift+V)"),
+	Orientation UMETA(DisplayName = "Rotation", ToolTip = "Only the rotation is snapped, the bone keeps its current global location and scale. (Alt+V)"),
+	Full UMETA(DisplayName = "Position and Rotation", ToolTip = "Both location and rotation are snapped, the bone keeps its current global scale.")
+};
+
+/**
  * USkeletonEditingTool is a tool to edit a the ReferenceSkeleton of a SkeletalMesh (target)
  * Changed are actually commit to the SkeletalMesh and it's mesh description on Accept.
  */
@@ -187,7 +199,17 @@ public:
 	UE_API void OrientBones();
 	UE_API void RemoveBones();
 	UE_API void UnParentBones();
-	UE_API void SnapBoneToComponentSelection(const bool bCreate);
+	UE_API void SnapBoneToComponentSelection(const bool bCreate, const ESkeletonSnapMode InSnapMode = ESkeletonSnapMode::Full);
+
+	/** Snap mode used by the Snap button and V */
+	ESkeletonSnapMode GetSnapMode() const
+	{
+		return SnapMode;
+	}
+	void SetSnapMode(const ESkeletonSnapMode InSnapMode)
+	{
+		SnapMode = InSnapMode;
+	}
 	
 	UE_API const TArray<FName>& GetSelection() const;
 
@@ -272,6 +294,9 @@ protected:
 
 	UPROPERTY()
 	EEditingOperation Operation = EEditingOperation::Select;
+
+	UPROPERTY()
+	ESkeletonSnapMode SnapMode = ESkeletonSnapMode::Full;
 
 	// gizmo
 	UPROPERTY()
@@ -364,6 +389,8 @@ private:
 	UE_API void RegisterSelectComponentsAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterSelectionFilterCyclingAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterSnapAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	UE_API void RegisterSnapTranslationAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	UE_API void RegisterSnapOrientationAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	
 	void PerformPasteBonesAction(const bool bUsingGlobalTransforms);
 	void PerformPasteBoneTransformsAction(const bool bUsingGlobalTransforms);
