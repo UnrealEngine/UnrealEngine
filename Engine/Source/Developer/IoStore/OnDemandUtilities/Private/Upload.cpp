@@ -669,6 +669,12 @@ FIoStatus UploadContainer(
 		Container.Stats.Partitions.Count++;
 		Container.Stats.Partitions.Size += Chunk.GetSize();
 
+		// Clients read attached chunks from the TOC, so their partitions are neither uploaded nor listed as existing
+		if (bAttachedPartition)
+		{
+			return FIoStatus::Ok;
+		}
+
 		if (ExistingChunks.Contains(Hash))
 		{
 			return FIoStatus::Ok;
@@ -687,11 +693,6 @@ FIoStatus UploadContainer(
 
 		Container.Stats.UploadedPartitions.Count++;
 		Container.Stats.UploadedPartitions.Size += Chunk.GetSize();
-		if (bAttachedPartition)
-		{
-			Container.Stats.UploadedAttachedPartitions.Count++;
-			Container.Stats.UploadedAttachedPartitions.Size += Chunk.GetSize();
-		}
 
 		return FIoStatus::Ok;
 	};
@@ -849,7 +850,8 @@ FIoStatus UploadContainer(
 
 		// Check if the chunk fits in the current partition. If the partition size is zero
 		// there will be a one to one mapping beteween partitions and chunks and that is supported.
-		if (PartitionSize > 0 && (bAttachChunk || PartitionSize + EncodedChunkSize >= MaxPartitionSize))
+		// An attached chunk ends the current partition even when it is empty, since it can still hold zero-size chunks
+		if ((bAttachChunk && Partition != INDEX_NONE) || (PartitionSize > 0 && PartitionSize + EncodedChunkSize >= MaxPartitionSize))
 		{
 			if (FIoStatus Status = EndPartition(); !Status.IsOk())
 			{

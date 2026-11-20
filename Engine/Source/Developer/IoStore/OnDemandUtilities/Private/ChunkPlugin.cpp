@@ -423,9 +423,8 @@ static int32 ChunkContainer(const FString& ContainerUTocPath, EOnDemandContainer
 	// Uploading was a success so we can now update the statistics.
 	if (EnumHasAnyFlags(ContainerFlags, EOnDemandContainerEntryFlags::InstallOnDemand))
 	{
-		// Attached chunks are counted in the TOC size, clients read them from the TOC rather than download their partitions
-		const FContainerStats& Stats = Containers[0].Stats;
-		Output.Stats.IADChunksSize += Stats.UploadedPartitions.Size - Stats.UploadedAttachedPartitions.Size;
+		// Attached chunks are counted in the TOC size, and their partitions are not uploaded
+		Output.Stats.IADChunksSize += Containers[0].Stats.UploadedPartitions.Size;
 	}
 	else
 	{

@@ -165,7 +165,7 @@ static void DownloadContainer(const UE::IoStore::Serialization::V2::FOnDemandToc
 	for (const FOnDemandContainerEntry& ContainerEntry : TocReader.Containers())
 	{
 		FOnDemandTocStorage Storage;
-		TIoStatusOr<FOnDemandContainerTocView> ContainerResult = TocReader.ReadContainer(ContainerEntry, Storage, EOnDemandTocReaderOptions::None);
+		TIoStatusOr<FOnDemandContainerTocView> ContainerResult = TocReader.ReadContainer(ContainerEntry, Storage, EOnDemandTocReaderOptions::ReadAttachedChunks);
 		if (!ContainerResult.IsOk())
 		{
 			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to read container '%s'", TocReader.GetString(ContainerEntry.ContainerName).GetData());
@@ -173,6 +173,7 @@ static void DownloadContainer(const UE::IoStore::Serialization::V2::FOnDemandToc
 		}
 
 		FOnDemandContainerTocView Container = ContainerResult.ConsumeValueOrDie();
+		const TBitArray<> UploadedPartitions = Common::GetUploadedPartitions(Container);
 		FString BucketPrefix = Params.BucketPrefix;
 		if (Container.Header.ContainerFlags() == FOnDemandContainerTocHeaderView::EContainerFlags::InstallOnDemand && !Params.IadPrefix.IsEmpty())
 		{
@@ -183,9 +184,14 @@ static void DownloadContainer(const UE::IoStore::Serialization::V2::FOnDemandToc
 			BucketPrefix = Params.IasPrefix;
 		}
 		
-		for (const FOnDemandPartitionEntry& PartitionEntry : Container.PartitionEntries)
+		for (int32 PartitionIndex = 0; PartitionIndex < Container.PartitionEntries.Num(); ++PartitionIndex)
 		{
-			const FString Hash = LexToString(PartitionEntry.Hash);
+			if (!UploadedPartitions[PartitionIndex])
+			{
+				continue;
+			}
+
+			const FString Hash = LexToString(Container.PartitionEntries[PartitionIndex].Hash);
 
 			TStringBuilder<256> Key;
 			Key << BucketPrefix

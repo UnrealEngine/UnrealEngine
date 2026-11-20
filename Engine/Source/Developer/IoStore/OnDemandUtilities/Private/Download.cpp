@@ -125,7 +125,7 @@ FIoStatus DownloadContainerFiles(const FDownloadParams& DownloadParams, const TA
 		{
 			FOnDemandTocStorage Storage;
 			TIoStatusOr<FOnDemandContainerTocView> MaybeView = Reader.ReadContainer(
-				ContainerEntry, Storage, EOnDemandTocReaderOptions::None);
+				ContainerEntry, Storage, EOnDemandTocReaderOptions::ReadAttachedChunks);
 
 			if (MaybeView.IsOk() == false)
 			{
@@ -229,8 +229,23 @@ FIoStatus DownloadContainerFiles(const FDownloadParams& DownloadParams, const TA
 				const FOnDemandPartitionEntry& PartitionEntry	= ContainerToc.PartitionEntries[ChunkEntry.PartitionIndex];
 				ContainerStats.RawSize							+= ChunkEntry.RawSize;
 
+				// Attached chunks are read from the TOC, their partitions are not uploaded
+				const int32 AttachedIndex = Algo::BinarySearchBy(ContainerToc.AttachedChunkEntries, ChunkId, &FOnDemandAttachedChunkEntry::ChunkId);
+
 				FSharedBuffer PartitionChunk;
-				if (FSharedBuffer* Cached = PartitionCache.FindAndTouch(PartitionEntry.Hash))
+				if (AttachedIndex != INDEX_NONE)
+				{
+					const FOnDemandAttachedChunkEntry& Attached = ContainerToc.AttachedChunkEntries[AttachedIndex];
+					const FMemoryView AttachedChunk = ContainerToc.AttachedChunks.Mid(Attached.Offset, Attached.Size);
+					if (AttachedChunk.GetSize() != ChunkEntry.EncodedSize)
+					{
+						return FIoStatus(EIoErrorCode::CorruptToc, TEXT("Attached chunk doesn't match its chunk entry"));
+					}
+
+					// The same bytes as the chunk's partition, which holds this chunk alone
+					PartitionChunk = FSharedBuffer::Clone(AttachedChunk);
+				}
+				else if (FSharedBuffer* Cached = PartitionCache.FindAndTouch(PartitionEntry.Hash))
 				{
 					PartitionChunk = *Cached;
 				}
@@ -270,7 +285,8 @@ FIoStatus DownloadContainerFiles(const FDownloadParams& DownloadParams, const TA
 					CasFile->Serialize(PaddingBuffer.GetData(), Padding);
 				}
 
-				FMemoryView Chunk = PartitionChunk.GetView().Mid(ChunkEntry.PartitionOffset, ChunkEntry.GetDiskSize());
+				const uint64 ChunkOffset = AttachedIndex != INDEX_NONE ? 0 : ChunkEntry.PartitionOffset;
+				FMemoryView Chunk = PartitionChunk.GetView().Mid(ChunkOffset, ChunkEntry.GetDiskSize());
 				UE_LOGF(LogIas, Display, "Serializing chunk %d/%d ChunkId='%ls' (%llu B)",
 					Idx + 1, TocEntryCount, *LexToString(ChunkId), Chunk.GetSize());
 
