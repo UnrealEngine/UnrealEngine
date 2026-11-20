@@ -34,6 +34,9 @@ FAutoConsoleVariableRef FAABBTreeCVars::CVarDynamicTreeLeafCapacity(TEXT("p.aabb
 float FAABBTreeCVars::DynamicTreeLeafEnlargePercent = 0.1f;
 FAutoConsoleVariableRef FAABBTreeCVars::CVarDynamicTreeLeafEnlargePercent(TEXT("p.aabbtree.DynamicTreeLeafEnlargePercent"), FAABBTreeCVars::DynamicTreeLeafEnlargePercent, TEXT("Additional percentage added to bounding box of the leaf to amortize update cost. Ex: set 0.05 for 5%"));
 
+bool FAABBTreeCVars::bSkipUnchangedOverlapCache = true;
+FAutoConsoleVariableRef FAABBTreeCVars::CVarSkipUnchangedOverlapCache(TEXT("p.aabbtree.SkipUnchangedOverlapCache"), FAABBTreeCVars::bSkipUnchangedOverlapCache, TEXT("Skip rebuilding the overlapping leaves cache of a dynamic AABB tree when its leaves and nodes did not change since the last build"));
+
 bool FAABBTimeSliceCVars::bUseTimeSliceMillisecondBudget = true;
 FAutoConsoleVariableRef FAABBTimeSliceCVars::CVarUseTimeSliceByMillisecondBudget(TEXT("p.aabbtree.UseTimeSliceMillisecondBudget"), FAABBTimeSliceCVars::bUseTimeSliceMillisecondBudget, TEXT("Set to True if we want to timeslice tree generation by a milisecond budget instead of per nodes processed"));
 

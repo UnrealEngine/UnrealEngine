@@ -43,6 +43,9 @@ struct FAABBTreeCVars
 	static CHAOS_API int32 DynamicTreeLeafCapacity;
 	static CHAOS_API FAutoConsoleVariableRef CVarDynamicTreeLeafCapacity;
 
+	static CHAOS_API bool bSkipUnchangedOverlapCache;
+	static CHAOS_API FAutoConsoleVariableRef CVarSkipUnchangedOverlapCache;
+
 };
 
 struct FAABBTreeDirtyGridCVars
@@ -832,6 +835,7 @@ public:
 		OverlappingOffsets.Reset();
 		OverlappingPairs.Reset();
 		OverlappingCounts.Reset();
+		bOverlapCacheDirty = true;
 		
 		NumProcessedThisSlice = 0;
 
@@ -943,6 +947,7 @@ public:
 		bModifyingTreeMultiThreadingFastCheck = false;
 		bShouldRebuild = true;
 		bBuildOverlapCache = bInbBuildOverlapCache;		
+		bOverlapCacheDirty = true;
 		GenerateTree(Particles);
 	}
 
@@ -1627,6 +1632,8 @@ public:
 	// Returns the inserted node and leaf
 	NodeAndLeafIndices InsertLeaf(const TPayloadType& Payload, const TAABB<T, 3>& NewBounds)
 	{
+		// Every path below changes a leaf's bounds or the node hierarchy, which the overlapping leaves cache is built from
+		bOverlapCacheDirty = true;
 
 		// Slow Debug Code
 		//if (GetUniqueIdx(Payload).Idx == 5)
@@ -1742,6 +1749,9 @@ public:
 
 	void RemoveLeafNode(int32 LeafNodeIdx, const TPayloadType& Payload)
 	{
+		// Every path below changes a leaf's bounds or the node hierarchy, which the overlapping leaves cache is built from
+		bOverlapCacheDirty = true;
+
 		if (UNLIKELY(!ensure(Nodes[LeafNodeIdx].bLeaf == true)))
 		{
 			UE_LOGF(LogChaos, Warning, "AABBTree: RemoveLeafNode on node that is not a leaf");
@@ -2045,6 +2055,8 @@ public:
 							const int32 DirtyLeafIndex = DirtyElementTree->Nodes[DirtyElementIndex].ChildrenNodes[0]; // A Leaf node's first child is the leaf index
 							DirtyElementTree->Leaves[DirtyLeafIndex].UpdateElement(Payload, NewBounds, bHasBounds);
 							DirtyElementTree->Leaves[DirtyLeafIndex].RecomputeBounds(bDynamicTree);
+							// The dirty tree's cache is never built today; this keeps the flag correct should that change
+							DirtyElementTree->bOverlapCacheDirty = true;
 						}
 						else
 						{
@@ -2233,7 +2245,7 @@ public:
 	}
 
 	virtual bool IsTreeDynamic() const override { return bDynamicTree; }
-	void SetTreeToDynamic() { bDynamicTree = true; } // Tree cannot be changed back to static for now
+	void SetTreeToDynamic() { bDynamicTree = true; bOverlapCacheDirty = true; } // Tree cannot be changed back to static for now
 
 	virtual void PrepareCopyTimeSliced(const  ISpatialAcceleration<TPayloadType, T, 3>& InFrom) override
 	{
@@ -2307,6 +2319,9 @@ public:
 		check(this != &InFrom);
 		check(InFrom.GetType() == ESpatialAcceleration::AABBTree);
 		const TAABBTree& From = static_cast<const TAABBTree&>(InFrom);
+
+		// Each slice copies more of the hierarchy, so a cache built between two slices would be stale
+		bOverlapCacheDirty = true;
 
 		int32 SizeToCopyLeft = MaximumBytesToCopy;
 		// Partial copy of TMaps is not implemented. Trees using the dirty grid always rebuild on any change, so only pristine ones are copied and their map is empty.
@@ -2482,6 +2497,7 @@ public:
 			bModifyingTreeMultiThreadingFastCheck = false;
 			bDynamicTree = false;
 			bBuildOverlapCache = true;			
+			bOverlapCacheDirty = true;
 			RootNode = INDEX_NONE;
 			FirstFreeInternalNode = INDEX_NONE;
 			FirstFreeLeafNode = INDEX_NONE;
@@ -2723,6 +2739,15 @@ public:
 		{
 			return;
 		}
+
+		// The cache is built only from the leaf bounds and the node hierarchy, so it is still valid when neither changed since the last build.
+		// Element updates that stay within their leaf node change neither, so they do not invalidate the cache.
+		// This relies on bDirtyFilter being false below: with it, the per-leaf dirty state would feed the build as well.
+		if (!bOverlapCacheDirty && FAABBTreeCVars::bSkipUnchangedOverlapCache)
+		{
+			return;
+		}
+		bOverlapCacheDirty = false;
 
 		// Dev settings to switch easily algorithms
 		// Will switch to cvars if the leaf version could be faster 
@@ -3306,6 +3331,7 @@ private:
 		GlobalPayloads.Reset();
 		Leaves.Reset();
 		Nodes.Reset();
+		bOverlapCacheDirty = true;
 		// Rebuilds usually start from a new tree, so without this both arrays grow from empty one node at a time.
 		// ExpectedNumLeaves is usually a lower bound, and a binary tree with N leaves has 2N - 1 nodes.
 		Leaves.Reserve(ExpectedNumLeaves);
@@ -3963,6 +3989,7 @@ private:
 		, NumLeafRemovals(Other.NumLeafRemovals)
 		, bMustRebuild(Other.bMustRebuild)
 		, bBuildOverlapCache(Other.bBuildOverlapCache)
+		, bOverlapCacheDirty(Other.bOverlapCacheDirty)
 		, OverlappingLeaves(Other.OverlappingLeaves)
 		, OverlappingOffsets(Other.OverlappingOffsets)
 		, OverlappingPairs(Other.OverlappingPairs)
@@ -4027,6 +4054,8 @@ private:
 			NumLeafRemovals = Rhs.NumLeafRemovals;
 			bMustRebuild = Rhs.bMustRebuild;
 			bBuildOverlapCache = Rhs.bBuildOverlapCache;
+			// The overlapping leaves arrays are not assigned, so they no longer match the hierarchy just copied
+			bOverlapCacheDirty = true;
 			if (Rhs.DirtyElementTree)
 			{
 				if (!DirtyElementTree)
@@ -4103,6 +4132,10 @@ private:
 	bool bMustRebuild = true;
 
 	bool bBuildOverlapCache;
+
+	/** Whether a leaf's bounds or the node hierarchy changed since the overlapping leaves were last cached */
+	bool bOverlapCacheDirty = true;
+
 	/** Flat array of overlapping leaves.  */
 	TArray<int32> OverlappingLeaves;
 
