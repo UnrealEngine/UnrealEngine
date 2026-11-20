@@ -12,6 +12,7 @@
 #include "Containers/UnrealString.h"
 #include "Math/Color.h"
 #include "Math/Vector2D.h"
+#include "Templates/SubclassOf.h"
 #include "UObject/StructOnScope.h"
 #include "UniversalObjectLocator.h"
 #include "UniversalObjectLocatorResolveParams.h"
@@ -28,6 +29,7 @@ class UAsyncFunctionResultVoid;
 class AActor;
 class FLevelSequencePlaybackContext;
 class IMovieScenePlaybackClient;
+class UCurveEditorFilterBase;
 class ULevelSequence;
 class UWorld;
 class UMovieSceneSubSection;
@@ -567,6 +569,20 @@ public:
 	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
 	UE_API FString GetPreviewLanguage(UMovieSceneSequence* Sequence);
 
+	/**
+	 * Apply a Curve Editor filter (e.g. /Script/CurveEditor.CurveEditorEulerFilter) to the selected keys in the active
+	 * Curve Editor, or to every visible curve when no keys are selected. Requires an active, writable Sequencer with an
+	 * open Curve Editor, and a concrete subclass of CurveEditorFilterBase.
+	 *
+	 * FilterSettings overrides the settings the filter panel shows, keyed by property name with nested struct members
+	 * joined by '.', e.g. {"Tolerance": "0.5"} or {"SmartReduceParams.TolerancePercentage": "10"}. Settings not listed
+	 * keep the filter's current defaults, which include any changes made in the filter panel, so an empty map uses them
+	 * all. Like selecting the filter in the panel, this first initializes those defaults for the active Sequencer, so
+	 * Bake's interval and range follow its rates when they have changed.
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void ApplyCurveEditorFilter(TSubclassOf<UCurveEditorFilterBase> FilterClass, const TMap<FName, FString>& FilterSettings);
+
 	/** Called when the global time changes in the active sequencer */
 	UPROPERTY(BlueprintAssignable, Category = "Level Sequence Editor")
 	FOnLevelSequenceGlobalTimeChanged OnGlobalTimeChanged;
@@ -922,6 +938,13 @@ private:
 
 	/** The playback context of the active Level Sequence editor, or null after raising a scripting error. */
 	TSharedPtr<FLevelSequencePlaybackContext> GetActivePlaybackContext();
+
+	/**
+	 * The active Level Sequence editor's Curve Editor, or null after raising a scripting error. Validates the same
+	 * Sequencer GetCurveEditor resolves, so with several Level Sequence editors open the checks and the edit agree.
+	 * Operations that change keys pass bRequireWritable to also require the focused sequence to be writable.
+	 */
+	USequencerCurveEditorObject* GetActiveCurveEditorOrReport(const TCHAR* Operation, bool bRequireWritable = false);
 
 	FLevelSequencePlaybackContextOption MakePlaybackContextOption(UWorld* World, IMovieScenePlaybackClient* Client) const;
 

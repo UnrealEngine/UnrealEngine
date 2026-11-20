@@ -77,6 +77,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Curve Editor")
 	UE_API void ApplyFilter(UCurveEditorFilterBase* Filter);
 
+	/**
+	 * Apply a filter the caller has already initialized against this Curve Editor. ApplyFilter initializes the filter
+	 * itself, which can reset settings the caller set after initializing it.
+	 */
+	UE_API void ApplyInitializedFilter(UCurveEditorFilterBase* Filter);
+
 public:
 
 	/** Gets the channel with selected keys */
