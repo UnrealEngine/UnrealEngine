@@ -206,5 +206,15 @@ namespace EpicGames.UHT.Types
 			}
 			base.CollectHeaders(headers, mode);
 		}
+
+		/// <inheritdoc/>
+		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
+		{
+			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
+			if (addForwardDeclarations && CppForm == UhtObjectCppForm.TInterfaceInstance)
+			{
+				collector.AddForwardDeclaration(ReferencedClass.Namespace, $"class {ReferencedClass.VerseProxyName};");
+			}
+		}
 	}
 }

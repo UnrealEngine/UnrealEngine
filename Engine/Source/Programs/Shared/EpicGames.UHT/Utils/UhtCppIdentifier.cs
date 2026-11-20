@@ -16,6 +16,11 @@ namespace EpicGames.UHT.Utils
 		public string? Namespace { get; } = null;
 
 		/// <summary>
+		/// Return the namespace with any leading or trailing "::" removed.
+		/// </summary>
+		public ReadOnlySpan<char> TrimmedNamespace => Namespace != null ? Namespace.AsSpan().Trim("::") : "";
+
+		/// <summary>
 		/// Optional prefix for the identifier
 		/// </summary>
 		public string? Prefix { get; } = null;

@@ -216,6 +216,7 @@ namespace EpicGames.UHT.Utils
 					// trying to group them all together in a multiple line namespace declaration.
 					StringBuilder builder = new();
 					namespaceObj.AppendSingleLine(builder, (builder) => builder.Append(declaration));
+					ForwardDeclarationStrings.Add(builder.ToString().TrimEnd());
 				}
 			}
 		}
