@@ -2395,7 +2395,7 @@ void FViewInfo::SetupUniformBufferParameters(
 	ViewUniformShaderParameters.GPUSceneViewId = SceneRendererPrimaryViewId; // TODO: GPUSceneViewId should be deprecated and renamed to SceneRendererPrimaryViewId
 
 	{
-		FBlueNoiseParameters BlueNoiseParam = GetBlueNoiseParametersForView();
+		FBlueNoiseParameters BlueNoiseParam = GetBlueNoiseParametersWithFallbackTextures();
 		ViewUniformShaderParameters.BlueNoiseScalarTexture	= BlueNoiseParam.ScalarTexture;
 		ViewUniformShaderParameters.BlueNoiseDimensions		= BlueNoiseParam.Dimensions;
 		ViewUniformShaderParameters.BlueNoiseModuloMasks	= BlueNoiseParam.ModuloMasks;
