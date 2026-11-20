@@ -35,6 +35,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "UAFTestBlueprintLibrary.h"
 #include "Subsystems/EditorActorSubsystem.h"
+#include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Entries/AnimNextVariableEntry.h"
 #include "Variables/AnimNextSharedVariables.h"
 #include "Variables/AnimNextSharedVariablesFactory.h"
@@ -47,7 +48,9 @@
 #include "Variables/VariablePickerContainers.h"
 #include "EdGraph/RigVMEdGraphNode.h"
 #include "Module/AnimNextModuleInitMethod.h"
+#include "Module/AnimNextModuleInstance.h"
 #include "NativeInputVariableTestTypes.h"
+#include "SharedVariablesComponentTestTypes.h"
 #include "RigVMModel/RigVMPin.h"
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
 
@@ -91,6 +94,12 @@ TEST_CLASS(FUAFComponentVariableAccessTests, "Animation.UAF.System")
 			ObjectTools::DeleteSingleObject(System);
 			System = nullptr;
 		}
+		// Extra assets can reference SharedVariables, and a referenced asset is not deleted
+		for (UObject* ExtraTestAsset : ExtraTestAssets)
+		{
+			ObjectTools::DeleteSingleObject(ExtraTestAsset);
+		}
+		ExtraTestAssets.Reset();
 		if (SharedVariables)
 		{
 			ObjectTools::DeleteSingleObject(SharedVariables);
@@ -997,6 +1006,249 @@ TEST_CLASS(FUAFComponentVariableAccessTests, "Animation.UAF.System")
 					Internal = *reinterpret_cast<const float*>(Data.GetData());
 				})));
 			ASSERT_THAT(IsTrue(5.0f == Internal, TEXT("The Internal write lands in the container")));
+			SystemRef.Reset();
+		});
+	}
+
+	// Assets the shared variable component tests create besides System and SharedVariables
+	TArray<UObject*> ExtraTestAssets;
+
+	// Creates a shared variable asset whose Additional Components hold the test module component.
+	UUAFSharedVariables* CreateSharedVariablesWithComponent(const TCHAR* InAssetName)
+	{
+		UUAFSharedVariables* Asset = CastChecked<UUAFSharedVariables>(UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSharedVariablesFactory>(), UUAFSharedVariables::StaticClass(), InAssetName));
+		return AddTestModuleComponent(Asset) ? Asset : nullptr;
+	}
+
+	// AdditionalComponents is protected, so the test writes it through reflection, as the details panel does.
+	static bool AddTestModuleComponent(UUAFRigVMAsset* InAsset)
+	{
+		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(InAsset);
+		const FArrayProperty* AdditionalComponentsProperty = FindFProperty<FArrayProperty>(UUAFRigVMAssetEditorData::StaticClass(), TEXT("AdditionalComponents"));
+		if (AdditionalComponentsProperty == nullptr)
+		{
+			return false;
+		}
+		AdditionalComponentsProperty->ContainerPtrToValuePtr<TArray<TInstancedStruct<FUAFAssetInstanceComponent>>>(EditorData)->Add(
+			TInstancedStruct<FUAFAssetInstanceComponent>::Make<FUAFTestSharedVariablesModuleComponent>());
+		CastChecked<IRigVMClientHost>(EditorData)->RecompileVM();
+		return true;
+	}
+
+	// Makes System reference InReferenced and compiles it; returns whether the compile succeeded.
+	bool CompileSystemReferencing(TConstArrayView<UUAFRigVMAsset*> InReferenced)
+	{
+		for (UUAFRigVMAsset* Referenced : InReferenced)
+		{
+			if (UAFTestsUtilities::AddSharedVariables(System, CastChecked<UUAFSharedVariables>(Referenced)) == nullptr)
+			{
+				return false;
+			}
+		}
+		GetSystemHost()->RecompileVM();
+		return UUAFTestBlueprintLibrary::GetCompilationState(System) == EAnimNextRigVMAssetState::CompiledWithSuccess;
+	}
+
+	// Instances System with the bind counter reset.
+	FSystemReference InstanceSystem() const
+	{
+		FUAFTestSharedVariablesModuleComponent::NumBound = 0;
+		return FSystemReference(FUAFSystemFactoryAsset_System(System), GEditor->GetEditorWorldContext().World(),
+			EAnimNextModuleInitMethod::None, FUAFInputVariableContext::Create());
+	}
+
+	// Creates an empty System.
+	UUAFSystem* CreateTestSystem(const TCHAR* InAssetName)
+	{
+		return CastChecked<UUAFSystem>(UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSystemFactory>(), UUAFSystem::StaticClass(), InAssetName));
+	}
+
+	TEST_METHOD(SharedVariablesComponents_BindOnReferencingSystem)
+	{
+		TestCommandBuilder.Do(TEXT("A module component on a shared variable asset binds once when the System that references it initializes"), [this]()
+		{
+			SharedVariables = CreateSharedVariablesWithComponent(TEXT("SV_WithComponent"));
+			ASSERT_THAT(IsNotNull(SharedVariables));
+			System = CreateTestSystem(TEXT("Sys_SharedVariablesComponent"));
+			ASSERT_THAT(IsTrue(CompileSystemReferencing({ SharedVariables })));
+			FSystemReference SystemRef = InstanceSystem();
+			ASSERT_THAT(AreEqual(1, FUAFTestSharedVariablesModuleComponent::NumBound));
+			SystemRef.Reset();
+		});
+	}
+
+	TEST_METHOD(SharedVariablesComponents_BindWhenAddedAtRuntime)
+	{
+		TestCommandBuilder.Do(TEXT("A shared variable asset that becomes live after init binds its module component once, in the same frame"), [this]()
+		{
+			SharedVariables = CreateSharedVariablesWithComponent(TEXT("SV_AddedAtRuntime"));
+			ASSERT_THAT(IsNotNull(SharedVariables));
+			// The child instance runs an asset that references the shared variable asset, as a played tree does.
+			// An instance of the shared variable asset itself would also bind the asset's own components on that instance.
+			UUAFSharedVariables* Referencer = CastChecked<UUAFSharedVariables>(UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSharedVariablesFactory>(), UUAFSharedVariables::StaticClass(), TEXT("SV_ReferencesAddedAtRuntime")));
+			ExtraTestAssets.Add(Referencer);
+			ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddSharedVariables(Referencer, SharedVariables)));
+			CastChecked<IRigVMClientHost>(UE::UAF::UncookedOnly::FUtils::GetEditorData(Referencer))->RecompileVM();
+
+			System = CreateTestSystem(TEXT("Sys_RuntimeSharedVariables"));
+			ASSERT_THAT(IsTrue(CompileSystemReferencing({})));
+			FSystemReference SystemRef = InstanceSystem();
+			ASSERT_THAT(AreEqual(0, FUAFTestSharedVariablesModuleComponent::NumBound));
+
+			// The child instance makes the shared variable asset live during evaluation, and the component must bind before the task returns.
+			int32 NumBoundInTask = -1;
+			auto MakeSourceLive = [Referencer, &NumBoundInTask](const FModuleTaskContext& InContext)
+			{
+				FUAFAssetInstance ChildInstance(Referencer, InContext.GetModuleInstance());
+				NumBoundInTask = FUAFTestSharedVariablesModuleComponent::NumBound;
+			};
+
+			SystemRef.QueueTask(MakeSourceLive);
+			RunFrame(SystemRef);
+			ASSERT_THAT(AreEqual(1, NumBoundInTask));
+			ASSERT_THAT(AreEqual(1, FUAFTestSharedVariablesModuleComponent::NumBound));
+
+			SystemRef.QueueTask(MakeSourceLive);
+			RunFrame(SystemRef);
+			ASSERT_THAT(AreEqual(1, FUAFTestSharedVariablesModuleComponent::NumBound));
+			SystemRef.Reset();
+		});
+	}
+
+	TEST_METHOD(SharedVariablesComponents_SameStructBindsOnce)
+	{
+		TestCommandBuilder.Do(TEXT("Two shared variable assets with the same module component struct bind it once"), [this]()
+		{
+			SharedVariables = CreateSharedVariablesWithComponent(TEXT("SV_FirstWithComponent"));
+			UUAFSharedVariables* SecondSharedVariables = CreateSharedVariablesWithComponent(TEXT("SV_SecondWithComponent"));
+			ASSERT_THAT(IsNotNull(SharedVariables));
+			ASSERT_THAT(IsNotNull(SecondSharedVariables));
+			ExtraTestAssets.Add(SecondSharedVariables);
+			System = CreateTestSystem(TEXT("Sys_TwoSharedVariablesComponents"));
+			ASSERT_THAT(IsTrue(CompileSystemReferencing({ SharedVariables, SecondSharedVariables })));
+			FSystemReference SystemRef = InstanceSystem();
+			ASSERT_THAT(AreEqual(1, FUAFTestSharedVariablesModuleComponent::NumBound));
+			SystemRef.Reset();
+		});
+	}
+
+	TEST_METHOD(SharedVariablesComponents_ReferencedSystemAddsNone)
+	{
+		TestCommandBuilder.Do(TEXT("A System referenced as shared variables keeps its components on its own instance"), [this]()
+		{
+			UUAFSystem* ReferencedSystem = CreateTestSystem(TEXT("Sys_ReferencedWithComponent"));
+			ExtraTestAssets.Add(ReferencedSystem);
+			ASSERT_THAT(IsTrue(AddTestModuleComponent(ReferencedSystem)));
+			System = CreateTestSystem(TEXT("Sys_ReferencingSystem"));
+			ASSERT_THAT(IsTrue(CompileSystemReferencing({ ReferencedSystem })));
+			FSystemReference SystemRef = InstanceSystem();
+			ASSERT_THAT(AreEqual(0, FUAFTestSharedVariablesModuleComponent::NumBound));
+			SystemRef.Reset();
+		});
+	}
+
+	TEST_METHOD(SharedVariablesComponents_RebindAfterSystemRecompile)
+	{
+		TestCommandBuilder.Do(TEXT("Recompiling the System keeps the module component of a referenced shared variable asset and binds it again"), [this]()
+		{
+			SharedVariables = CreateSharedVariablesWithComponent(TEXT("SV_RecompiledReferencer"));
+			ASSERT_THAT(IsNotNull(SharedVariables));
+			System = CreateTestSystem(TEXT("Sys_RecompiledWithComponent"));
+			ASSERT_THAT(IsTrue(CompileSystemReferencing({ SharedVariables })));
+			FSystemReference SystemRef = InstanceSystem();
+			ASSERT_THAT(AreEqual(1, FUAFTestSharedVariablesModuleComponent::NumBound));
+
+			// The compile job reinitializes the live instance, migrating its variables
+			GetSystemHost()->RecompileVM();
+			ASSERT_THAT(AreEqual(2, FUAFTestSharedVariablesModuleComponent::NumBound));
+			const bool bHasComponent = SystemRef.ReadComponent<FUAFTestSharedVariablesModuleComponent>([](TConstStructView<FUAFTestSharedVariablesModuleComponent>) {});
+			ASSERT_THAT(IsTrue(bHasComponent));
+			SystemRef.Reset();
+		});
+	}
+
+	TEST_METHOD(SharedVariablesComponents_ChildOwnAssetAddsNone)
+	{
+		TestCommandBuilder.Do(TEXT("A child instance of a shared variable asset binds the asset's module component on itself, not on the module"), [this]()
+		{
+			SharedVariables = CreateSharedVariablesWithComponent(TEXT("SV_ChildOwnAsset"));
+			ASSERT_THAT(IsNotNull(SharedVariables));
+			System = CreateTestSystem(TEXT("Sys_ChildOwnAsset"));
+			ASSERT_THAT(IsTrue(CompileSystemReferencing({})));
+			FSystemReference SystemRef = InstanceSystem();
+
+			bool bModuleHasComponent = true;
+			SystemRef.QueueTask([this, &bModuleHasComponent](const FModuleTaskContext& InContext)
+			{
+				FUAFAssetInstance ChildInstance(SharedVariables, InContext.GetModuleInstance());
+				bModuleHasComponent = InContext.GetModuleInstance()->TryGetComponent<FUAFTestSharedVariablesModuleComponent>() != nullptr;
+			});
+			RunFrame(SystemRef);
+			ASSERT_THAT(IsFalse(bModuleHasComponent));
+			ASSERT_THAT(AreEqual(1, FUAFTestSharedVariablesModuleComponent::NumBound));
+			SystemRef.Reset();
+		});
+	}
+
+	TEST_METHOD(SharedVariablesComponents_RemovedReferenceDropsAfterRecompile)
+	{
+		TestCommandBuilder.Do(TEXT("A shared variable asset the recompiled System no longer references adds no module component"), [this]()
+		{
+			SharedVariables = CreateSharedVariablesWithComponent(TEXT("SV_RemovedReference"));
+			ASSERT_THAT(IsNotNull(SharedVariables));
+			System = CreateTestSystem(TEXT("Sys_RemovedReference"));
+			UUAFSharedVariablesEntry* Entry = UAFTestsUtilities::AddSharedVariables(System, SharedVariables);
+			ASSERT_THAT(IsNotNull(Entry));
+			ASSERT_THAT(IsTrue(CompileSystemReferencing({})));
+			FSystemReference SystemRef = InstanceSystem();
+			ASSERT_THAT(AreEqual(1, FUAFTestSharedVariablesModuleComponent::NumBound));
+
+			ASSERT_THAT(IsTrue(UUAFRigVMAssetLibrary::RemoveEntry(System, Entry, false, false)));
+			GetSystemHost()->RecompileVM();
+			const bool bHasComponent = SystemRef.ReadComponent<FUAFTestSharedVariablesModuleComponent>([](TConstStructView<FUAFTestSharedVariablesModuleComponent>) {});
+			ASSERT_THAT(IsFalse(bHasComponent));
+			ASSERT_THAT(AreEqual(1, FUAFTestSharedVariablesModuleComponent::NumBound));
+			SystemRef.Reset();
+		});
+	}
+
+	TEST_METHOD(SharedVariablesComponents_DynamicSourceRebindsWhileLive)
+	{
+		TestCommandBuilder.Do(TEXT("A recompile keeps the module component of a source a child instance made live, until that child is gone"), [this]()
+		{
+			SharedVariables = CreateSharedVariablesWithComponent(TEXT("SV_DynamicSource"));
+			ASSERT_THAT(IsNotNull(SharedVariables));
+			UUAFSharedVariables* Referencer = CastChecked<UUAFSharedVariables>(UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSharedVariablesFactory>(), UUAFSharedVariables::StaticClass(), TEXT("SV_ReferencesDynamicSource")));
+			ExtraTestAssets.Add(Referencer);
+			ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddSharedVariables(Referencer, SharedVariables)));
+			CastChecked<IRigVMClientHost>(UE::UAF::UncookedOnly::FUtils::GetEditorData(Referencer))->RecompileVM();
+
+			System = CreateTestSystem(TEXT("Sys_DynamicSource"));
+			ASSERT_THAT(IsTrue(CompileSystemReferencing({})));
+			FSystemReference SystemRef = InstanceSystem();
+
+			// Declared after SystemRef, so the child goes before the module on every exit
+			TSharedPtr<FUAFAssetInstance> Child;
+			SystemRef.QueueTask([Referencer, &Child](const FModuleTaskContext& InContext)
+			{
+				Child = MakeShared<FUAFAssetInstance>(Referencer, InContext.GetModuleInstance());
+			});
+			RunFrame(SystemRef);
+			ASSERT_THAT(AreEqual(1, FUAFTestSharedVariablesModuleComponent::NumBound));
+
+			auto HasComponent = [&SystemRef]()
+			{
+				return SystemRef.ReadComponent<FUAFTestSharedVariablesModuleComponent>([](TConstStructView<FUAFTestSharedVariablesModuleComponent>) {});
+			};
+
+			GetSystemHost()->RecompileVM();
+			ASSERT_THAT(IsTrue(HasComponent()));
+			ASSERT_THAT(AreEqual(2, FUAFTestSharedVariablesModuleComponent::NumBound));
+
+			Child.Reset();
+			GetSystemHost()->RecompileVM();
+			ASSERT_THAT(IsFalse(HasComponent()));
+			ASSERT_THAT(AreEqual(2, FUAFTestSharedVariablesModuleComponent::NumBound));
 			SystemRef.Reset();
 		});
 	}
