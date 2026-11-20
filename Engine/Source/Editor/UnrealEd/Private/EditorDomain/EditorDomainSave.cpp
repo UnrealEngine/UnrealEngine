@@ -266,7 +266,9 @@ bool FEditorDomainSaveServer::TryInitialize()
 		UE_LOGF(LogEditorDomainSave, Error, "No SocketSubsystem, aborting creation of EditorDomainServer.");
 		return false;
 	}
-	TSharedRef<FInternetAddr> ListenAddr = SocketSubsystem->GetLocalBindAddr(*GLog);
+	// The server's clients are processes on this machine, so it listens on the IPv4 loopback address only.
+	TSharedRef<FInternetAddr> ListenAddr = SocketSubsystem->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
+	ListenAddr->SetLoopbackAddress();
 	ListenAddr->SetPort(ListenPort);
 	ListenSocket = SocketSubsystem->CreateSocket(NAME_Stream, TEXT("FEditorDomainSaveServer tcp-listen"),
 		ListenAddr->GetProtocolType());
@@ -1204,8 +1206,8 @@ bool FEditorDomainSaveClient::TryConnectSocket()
 
 		ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get();
 		check(SocketSubsystem); // This should have been checked already in Initialize
-		bool bCanBindAllUnused;
-		ServerAddr = SocketSubsystem->GetLocalHostAddr(*GLog, bCanBindAllUnused);
+		ServerAddr = SocketSubsystem->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
+		ServerAddr->SetLoopbackAddress();
 		ServerAddr->SetPort(ServerListenPort);
 		FSocket* LocalServerSocket = SocketSubsystem->CreateSocket(NAME_Stream, TEXT("FEditorDomainSaveClient tcp"),
 			ServerAddr->GetProtocolType());

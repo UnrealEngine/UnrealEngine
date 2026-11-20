@@ -27,7 +27,9 @@ FSocket* CreateListenSocket(int32& InOutPort, TSharedPtr<FInternetAddr>& OutAddr
 	const TCHAR* SocketDebugName, FString& OutErrorReason)
 {
 	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get();
-	OutAddr = SocketSubsystem->GetLocalBindAddr(*GLog);
+	// The director launches its CookWorkers on this machine, so it listens on the IPv4 loopback address only.
+	OutAddr = SocketSubsystem->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
+	OutAddr->SetLoopbackAddress();
 
 	// REMOTEMPCOOKTODO: Calculate ConnectAuthorityAddr from the proper element of GetLocalAdapterAddresses
 	// rather than hardcoding to 127.0.0.1

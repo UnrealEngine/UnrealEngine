@@ -22,7 +22,7 @@ void CloseSocket(FSocket*& Socket);
  * 
  * @param InOutPort: On input, the desired listening port.
  *     On output, the selected port if desired listening port was 0, otherwise unchanged.
- * @param OutAddr: The address being listened to at the OS socket level, e.g. 0.0.0.0:<port>. 
+ * @param OutAddr: The address being listened to at the OS socket level, e.g. 127.0.0.1:<port>.
  * @param OutConnectAuthority: The URI authority other processes should connect to, e.g. 192.168.1.10:<port>.
  * @param SocketDebugName: String used in logs sent for the socket.
  * @param OutErrorReason: Reason why creation failed if return value is nullptr.
