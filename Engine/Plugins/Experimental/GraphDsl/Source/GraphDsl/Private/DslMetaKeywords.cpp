@@ -14,7 +14,7 @@ namespace UE::GraphDsl::Meta
 			{ TEXT("pos"),    PosToken,    EDslMetaValueShape::Pos,  /*bAdvisory*/ true,  /*bServiceOwned*/ false, /*bRefuse*/ false, TEXT("[x y] with two numbers") },
 			{ TEXT("pinned"), PinnedToken, EDslMetaValueShape::Bool, /*bAdvisory*/ true,  /*bServiceOwned*/ false, /*bRefuse*/ false, TEXT("true or false (the note bubble's pinned state)") },
 			{ TEXT("id"),     IdToken,     EDslMetaValueShape::Name, /*bAdvisory*/ true,  /*bServiceOwned*/ true,  /*bRefuse*/ false, TEXT("read-side node identity; stripped by the service before Lower") },
-			{ TEXT("delete"), DeleteToken, EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ true,  /*bRefuse*/ false, TEXT("marks a top-level (head Name :!delete) entry tombstone; consumed by the service") },
+			{ TEXT("delete"), DeleteToken, EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ true,  /*bRefuse*/ false, TEXT("marks a top-level (head Name :!delete) entry tombstone, consumed by the service, or a (Head :!delete) statement a dialect opts into") },
 		};
 	}
 

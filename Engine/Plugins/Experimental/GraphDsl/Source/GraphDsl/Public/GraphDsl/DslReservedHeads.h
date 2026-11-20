@@ -38,6 +38,8 @@ namespace UE::GraphDsl
 			{ TEXT("params"), 0, /*bSignatureSection*/ true },
 			{ TEXT("inputs"), 0, /*bSignatureSection*/ true },
 			{ TEXT("outputs"), 0, /*bSignatureSection*/ true },
+			{ TEXT("returns"), 0, /*bSignatureSection*/ true },
+			{ TEXT("locals"), 0, /*bSignatureSection*/ true },
 		};
 		return TConstArrayView<FDslReservedHead>(Table, UE_ARRAY_COUNT(Table));
 	}

@@ -21,6 +21,7 @@
 
 #define UE_API BLUEPRINTEDITORLIBRARY_API
 
+class FCompilerResultsLog;
 class FProperty;
 class UBlueprint;
 class UClass;
@@ -199,6 +200,15 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools")
 	static UE_API bool CompileBlueprint(UBlueprint* Blueprint);
+
+	/**
+	 * Compiles the given blueprint like CompileBlueprint and records every compiler message in
+	 * OutResults, including those not attached to a node. Not reflected: FCompilerResultsLog is not
+	 * a scriptable type.
+	 *
+	 * @return True if compilation succeeded with no errors
+	 */
+	static UE_API bool CompileBlueprintWithResults(UBlueprint* Blueprint, FCompilerResultsLog& OutResults);
 
 	/**
 	* Adds a function to the given blueprint
@@ -397,6 +407,15 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Blueprint Upgrade Tools", meta=(ScriptMethod))
 	static UE_API bool CanReparentBlueprint(const UBlueprint* Blueprint, UClass* NewParentClass);
+
+	/**
+	 * Returns the nearest native class the Blueprint's class derives from, also when its parent class is missing: it is
+	 * taken from the classes last compiled from the Blueprint or, failing that, from the Blueprint's saved asset data.
+	 *
+	 * @param Blueprint			The Blueprint to query
+	 * @return					The native class, or null if it is not known
+	 */
+	static UE_API const UClass* GetLastNativeParentClass(const UBlueprint* Blueprint);
 
 	/**
 	* Gathers any unused blueprint variables and populates the given array of FPropertys
@@ -755,7 +774,7 @@ public:
 	static UE_API bool RemoveEventDispatcherParameter(UBlueprint* Blueprint, FName DispatcherName,
 		FName ParamName);
 	
-	/** @return a pintype for 'int', 'byte', 'bool', 'real', 'name', 'string' or 'text' - returns 'int' type if invalid type is provided */
+	/** @return a pintype for 'int', 'int64', 'byte', 'bool', 'real', 'float', 'double', 'name', 'string' or 'text' ('float' and 'double' give the double-precision real type) - returns 'int' type if invalid type is provided */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	static UE_API FEdGraphPinType GetBasicTypeByName(FName TypeName);
 	
@@ -1022,7 +1041,8 @@ public:
 
 	/**
 	 * Palette text or a reference, matched without regard to case or spaces against the displayed menu names,
-	 * category paths and keywords. Every match is returned, with its text as the editor displays it.
+	 * category paths and keywords. Every match is returned, with its text as the editor displays it: those whose menu name or
+	 * reference is the query come first, then those whose menu name starts with it.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
 	static UE_API TArray<FBlueprintNodeReferenceMatch> FindNodeReferences(UEdGraph* Graph, const FString& Query);

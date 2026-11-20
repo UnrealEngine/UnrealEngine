@@ -53,6 +53,13 @@ namespace UE::GraphDsl::Names
 	 */
 	GRAPHDSL_API FString UniquifyName(const FString& Base, TFunctionRef<bool(const FString&)> IsTaken, bool bClampToNameSize);
 
+	/**
+	 * Returns the FName that Name spells when one already exists, or NAME_None, without adding a name, so a name too long
+	 * for an FName is safe to look up. FNAME_Find alone keeps a parsed _N suffix when the base was never a name, which makes
+	 * None_N; that counts only when Name's own base is None.
+	 */
+	GRAPHDSL_API FName FindExistingName(const FString& Name);
+
 	// Case-insensitive equality for FName-backed labels, entry names, and graph names.
 	inline bool EqualsNoCase(const FString& A, const FString& B)
 	{

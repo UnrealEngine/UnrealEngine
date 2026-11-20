@@ -9,6 +9,7 @@
 #include "EdGraph/EdGraphNode.h"
 #include "Internationalization/Text.h"
 #include "K2Node.h"
+#include "K2Node_ReferenceIdentityInterface.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
@@ -23,7 +24,7 @@ class UObject;
 struct FSearchTagDataPair;
 
 UCLASS(MinimalAPI)
-class UK2Node_AnimNodeReference : public UK2Node
+class UK2Node_AnimNodeReference : public UK2Node, public IK2Node_ReferenceIdentityInterface
 {
 public:
 	GENERATED_BODY()
@@ -36,6 +37,12 @@ public:
 
 	// Set the tag for this node
 	void SetTag(FName InTag) { Tag = InTag; }
+
+	// IK2Node_ReferenceIdentityInterface: "AnimNodeReference|<Tag>"
+	virtual FString GetReferenceFamilyWord() const override;
+	virtual bool HasReferenceValue() const override;
+	virtual FString GetReferenceValue() const override;
+	virtual FString ResolveReferenceValue(const FString& Value, IK2Node_ReferenceIdentityInterface* NodeToConfigure, FString& OutError) const override;
 private:
 	/** The node tag we reference */
 	UPROPERTY()

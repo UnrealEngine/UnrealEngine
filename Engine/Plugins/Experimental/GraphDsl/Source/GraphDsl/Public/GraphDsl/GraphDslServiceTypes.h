@@ -82,4 +82,9 @@ struct FGraphDslWriteResult
 	UPROPERTY(BlueprintReadWrite, Category = "GraphDsl",
 		meta = (ToolTip = "Non-fatal issues; empty on a clean apply. Warnings do not mean the text changed: when bDslOmitted is true your copy still matches; when Dsl is present, it is the authoritative text."))
 	TArray<FString> Warnings;
+
+	// Entries rebuilt whole because statement matching could not decide how they changed.
+	UPROPERTY(BlueprintReadWrite, Category = "GraphDsl",
+		meta = (ToolTip = "Number of entries rebuilt whole because the edit's statements could not be matched to the existing graph. Zero when every changed statement kept its nodes."))
+	int32 EntryFallbacks = 0;
 };

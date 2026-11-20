@@ -16,7 +16,6 @@
 #include "K2Node_MacroInstance.h"
 #include "K2Node_MakeStruct.h"
 #include "K2Node_MathExpression.h"
-#include "K2Node_MultiGate.h"
 #include "K2Node_Select.h"
 #include "K2Node_Self.h"
 #include "K2Node_SwitchInteger.h"
@@ -1183,7 +1182,7 @@ void FBlueprintDslGraphShapesSpec::Define()
 
 	Describe(TEXT("Composites"), [this]()
 	{
-		It(TEXT("splices a collapsed graph's statements under a header carrying its name"), [this]()
+		It(TEXT("reads a collapsed node as an anchored call and its graph as an entry of its own"), [this]()
 		{
 			FGraphBuilder G(*this, Fixture());
 			UK2Node_CustomEvent* Event = G.Event(TEXT("DslFoo"));
@@ -1200,13 +1199,17 @@ void FBlueprintDslGraphShapesSpec::Define()
 			G.Exec(Comp, TEXT("then"), After);
 			TestEqualSensitive(TEXT("full text"), ReadOk(), FString(TEXT(
 				"(event `DslFoo`\n"
-				"  ; Do Stuff\n"
-				"  (`KismetSystemLibrary.PrintString` \"hi\")\n"
+				"  (`Collapsed|Do Stuff`)\n"
 				"  (`KismetSystemLibrary.PrintString` \"after\"))\n")));
+			const FString Collapsed = ReadOk(TEXT("Do Stuff"));
+			for (const TCHAR* Expected : { TEXT("(collapsed `Do Stuff`"), TEXT("(`KismetSystemLibrary.PrintString` \"hi\")"), TEXT("(exit `then`)") })
+			{
+				TestTrue(FString::Printf(TEXT("the collapsed graph reads %s:\n%s"), Expected, *Collapsed), Collapsed.Contains(Expected));
+			}
 		});
 
-		// A collapsed graph is only a grouping, so an event placed inside it is an entry of its own.
-		It(TEXT("reads an event placed inside a collapsed graph as its own entry"), [this]()
+		// An event placed inside a collapsed graph reads, and stays, with that graph.
+		It(TEXT("reads an event placed inside a collapsed graph with that graph"), [this]()
 		{
 			FGraphBuilder G(*this, Fixture());
 			UK2Node_CustomEvent* Event = G.Event(TEXT("DslFoo"));
@@ -1225,20 +1228,17 @@ void FBlueprintDslGraphShapesSpec::Define()
 			G.Exec(Boxed, TEXT("then"), Late);
 			const FString Expected = TEXT(
 				"(event `DslFoo`\n"
-				"  ; Box\n"
-				"  (`KismetSystemLibrary.PrintString` \"hi\"))\n"
-				"\n"
-				"(event `DslBoxed`\n"
-				"  (`KismetSystemLibrary.PrintString` \"late\"))\n");
+				"  (`Collapsed|Box`))\n");
 			TestEqualSensitive(TEXT("full text"), ReadOk(), Expected);
-			/** The write keeps the event, moved out of the dissolving collapsed graph under its own name.
-			 *  Without a session the unchanged text still rebuilds, which is what dissolves the graph. */
+			const FString Collapsed = ReadOk(TEXT("Box"));
+			TestTrue(FString::Printf(TEXT("the collapsed graph holds the event:\n%s"), *Collapsed),
+				Collapsed.Contains(TEXT("(collapsed `Box`")) && Collapsed.Contains(TEXT("(event `DslBoxed`")));
+			// Without a session the unchanged text still rebuilds; the event stays where it is.
 			FGraphDslService::Get().GetSessionManager().InvalidateAsset(G.Blueprint.GetPathName());
-			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(G.Blueprint, Expected, GraphScope());
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(G.Blueprint, Collapsed, TEXT("Box"));
 			TestFalse(FString::Printf(TEXT("the read text writes back (%s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")), Written.HasError());
-			TestTrue(TEXT("the event now lives in the event graph"), Boxed->GetGraph() == G.Graph);
-			// The box's header comes back as a comment box, so the text is stable.
-			TestEqualSensitive(TEXT("and reads the same"), ReadOk(), Expected);
+			TestTrue(TEXT("the event still lives in the collapsed graph"), Boxed->GetGraph() == Comp->BoundGraph);
+			TestEqualSensitive(TEXT("and reads the same"), ReadOk(TEXT("Box")), Collapsed);
 		});
 
 		It(TEXT("tunnels data both ways: literal defaults in, inner producers out"), [this]()
@@ -1263,13 +1263,17 @@ void FBlueprintDslGraphShapesSpec::Define()
 			G.Data(Comp, TEXT("Out"), After, TEXT("NewLocation"));
 			TestEqualSensitive(TEXT("full text"), ReadOk(), FString(TEXT(
 				"(event `DslFoo`\n"
-				"  ; Tunnel\n"
-				"  (bind _origin (`self.DslProbe` true))\n"
-				"  (`self.K2_SetActorLocation` _origin))\n")));
+				"  (bind _out (`Collapsed|Tunnel` :`In` true))\n"
+				"  (`self.K2_SetActorLocation` _out))\n")));
+			const FString Collapsed = ReadOk(TEXT("Tunnel"));
+			for (const TCHAR* Expected : { TEXT("(params (In"), TEXT("(`self.DslProbe` In)"), TEXT("(exit `then` :`Out` ") })
+			{
+				TestTrue(FString::Printf(TEXT("the collapsed graph reads %s:\n%s"), Expected, *Collapsed), Collapsed.Contains(Expected));
+			}
 		});
 
-		// The collapsed graph prints into its parent, so a shared value binds where the flat graph would bind it.
-		It(TEXT("binds a shared value inside a collapsed graph as the flattened graph does"), [this]()
+		// A value from outside reaches the collapsed graph through its input, and its own read binds a value it shares.
+		It(TEXT("binds a shared value inside a collapsed graph within that graph"), [this]()
 		{
 			FGraphBuilder G(*this, Fixture());
 			AddBoundsFunction(G.Blueprint);
@@ -1295,14 +1299,15 @@ void FBlueprintDslGraphShapesSpec::Define()
 			const FString Expected = TEXT(
 				"(event `DslFoo`\n"
 				"  (bind _origin (`self.DslBounds`))\n"
-				"  ; Ticks\n"
-				"  (bind _returnvalue (`KismetMathLibrary.VSize` _origin))\n"
-				"  (`self.SetActorTickInterval` _returnvalue)\n"
-				"  (`self.SetActorTickInterval` _returnvalue))\n");
+				"  (`Collapsed|Ticks` :`In` _origin))\n");
 			TestEqualSensitive(TEXT("full text"), ReadOk(), Expected);
-			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(G.Blueprint, Expected, GraphScope());
+			const FString Collapsed = ReadOk(TEXT("Ticks"));
+			TestTrue(FString::Printf(TEXT("the shared value binds once in the collapsed graph:\n%s"), *Collapsed),
+				Collapsed.Contains(TEXT("(bind _returnvalue (`KismetMathLibrary.VSize` In))")));
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(G.Blueprint, Collapsed, TEXT("Ticks"));
 			TestFalse(FString::Printf(TEXT("the read text writes back (%s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")), Written.HasError());
-			TestEqualSensitive(TEXT("the flattened graph reads the same"), ReadOk(), Expected);
+			TestEqualSensitive(TEXT("the collapsed graph reads the same"), ReadOk(TEXT("Ticks")), Collapsed);
+			TestEqualSensitive(TEXT("and its caller is untouched"), ReadOk(), Expected);
 		});
 
 		It(TEXT("dissolves a pure composite into an inline expression with no header"), [this]()
@@ -1328,7 +1333,7 @@ void FBlueprintDslGraphShapesSpec::Define()
 				"  (`self.K2_SetActorLocation` (`KismetMathLibrary.MakeVector` (`KismetMathLibrary.RandomFloat`) 1.0 2.0)))\n")));
 		});
 
-		It(TEXT("nests a composite inside a composite at ';;' depth"), [this]()
+		It(TEXT("reads a collapsed graph nested in a collapsed graph as an entry of its own"), [this]()
 		{
 			FGraphBuilder G(*this, Fixture());
 			UK2Node_CustomEvent* Event = G.Event(TEXT("DslFoo"));
@@ -1355,12 +1360,12 @@ void FBlueprintDslGraphShapesSpec::Define()
 			G.Exec(Deep, TEXT("then"), ExitI, TEXT("then"));
 			TestEqualSensitive(TEXT("full text"), ReadOk(), FString(TEXT(
 				"(event `DslFoo`\n"
-				"  ; Outer\n"
-				"  ;; Inner\n"
-				"  (`KismetSystemLibrary.PrintString` \"deep\"))\n")));
+				"  (`Collapsed|Outer`))\n")));
+			TestTrue(TEXT("the outer graph calls the inner one"), ReadOk(TEXT("Outer")).Contains(TEXT("(`Collapsed|Inner`)")));
+			TestTrue(TEXT("the inner graph holds the print"), ReadOk(TEXT("Inner")).Contains(TEXT("(`KismetSystemLibrary.PrintString` \"deep\")")));
 		});
 
-		It(TEXT("refuses a composite with more than one exec output"), [this]()
+		It(TEXT("reads a collapsed node with more than one exec output as a call"), [this]()
 		{
 			FGraphBuilder G(*this, Fixture());
 			UK2Node_CustomEvent* Event = G.Event(TEXT("DslFoo"));
@@ -1370,11 +1375,12 @@ void FBlueprintDslGraphShapesSpec::Define()
 				{ { TEXT("execute"), PinType(UEdGraphSchema_K2::PC_Exec) } },
 				{ { TEXT("OutA"), PinType(UEdGraphSchema_K2::PC_Exec) }, { TEXT("OutB"), PinType(UEdGraphSchema_K2::PC_Exec) } }, Entry, Exit);
 			G.Exec(Event, TEXT("then"), Comp);
-			const FString Error = ReadErr(BlueprintDsl::ErrorCodes::CollapsedGraphUnreadable);
-			TestTrue(TEXT("names the composite"), Error.Contains(TEXT("\"Bad\""), ESearchCase::CaseSensitive));
+			TestEqualSensitive(TEXT("full text"), ReadOk(), FString(TEXT(
+				"(event `DslFoo`\n"
+				"  (`Collapsed|Bad`))\n")));
 		});
 
-		It(TEXT("refuses a composite whose inner flow never reaches its exit"), [this]()
+		It(TEXT("reads a collapsed graph whose inner flow never reaches its exit"), [this]()
 		{
 			FGraphBuilder G(*this, Fixture());
 			UK2Node_CustomEvent* Event = G.Event(TEXT("DslFoo"));
@@ -1387,8 +1393,12 @@ void FBlueprintDslGraphShapesSpec::Define()
 			G.Exec(Entry, TEXT("execute"), Inner);
 			UK2Node_CallFunction* After = G.Print();
 			G.Exec(Comp, TEXT("then"), After);
-			const FString Error = ReadErr(BlueprintDsl::ErrorCodes::CollapsedGraphUnreadable);
-			TestTrue(TEXT("names the composite"), Error.Contains(TEXT("\"Dead End\""), ESearchCase::CaseSensitive));
+			TestEqualSensitive(TEXT("full text"), ReadOk(), FString(TEXT(
+				"(event `DslFoo`\n"
+				"  (`Collapsed|Dead End`)\n"
+				"  (`KismetSystemLibrary.PrintString` \"\"))\n")));
+			const FString Collapsed = ReadOk(TEXT("Dead End"));
+			TestFalse(FString::Printf(TEXT("the inner flow has no exit:\n%s"), *Collapsed), Collapsed.Contains(TEXT("(exit")));
 		});
 
 		It(TEXT("dissolves a math-expression node into its inline arithmetic"), [this]()
@@ -1527,15 +1537,6 @@ void FBlueprintDslGraphShapesSpec::Define()
 			const FString Error = ReadErr(BlueprintDsl::ErrorCodes::SuppressedFailures);
 			TestTrue(TEXT("reports the suppressed count past the cap"),
 				Error.Contains(TEXT("...and 1 more problem(s) beyond the first 20"), ESearchCase::CaseSensitive));
-		});
-
-		It(TEXT("fails on MultiGate"), [this]()
-		{
-			FGraphBuilder G(*this, Fixture());
-			UK2Node_CustomEvent* Event = G.Event(TEXT("DslFoo"));
-			UK2Node_MultiGate* Gate = G.Spawn<UK2Node_MultiGate>();
-			G.Exec(Event, TEXT("then"), Gate);
-			ReadErr(BlueprintDsl::ErrorCodes::MultiGateUnsupported);
 		});
 
 		It(TEXT("refuses a scoped entry that shares nodes with a sibling"), [this]()

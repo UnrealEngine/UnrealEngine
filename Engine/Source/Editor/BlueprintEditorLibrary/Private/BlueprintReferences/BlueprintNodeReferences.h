@@ -28,6 +28,7 @@ namespace UE::BlueprintReferences::Private
 	{
 		Custom,
 		Signature,
+		WidgetAnimation,
 	};
 
 	struct FBuiltInEntryPrefix
@@ -143,10 +144,11 @@ namespace UE::BlueprintReferences::Private
 	/**
 	 * Why a reference with Verb may not act on Property of Scope, or empty when it may; creation and the palette listing share it. A variable
 	 * must be accessible to Blueprints (and not read-only to be set). A dispatcher is added to when BlueprintAssignable, removed from or cleared
-	 * when assignable or callable, and called when BlueprintCallable, as the palette's own delegate actions are gated. The text completes
-	 * "<member> ...", e.g. "is read-only".
+	 * when assignable or callable, and called when BlueprintCallable, as the palette's own delegate actions are gated. A private member is
+	 * refused outside its owning class and a protected one outside its subclasses, judged from Accessor's class as the palette's access filter
+	 * does. The text completes "<member> ...", e.g. "is read-only".
 	 */
-	FString MemberOperationRefusal(const FProperty& Property, const UClass& Scope, EReferenceVerb Verb);
+	FString MemberOperationRefusal(const FProperty& Property, const UClass& Scope, EReferenceVerb Verb, const UBlueprint& Accessor);
 
 	// Whether Class declared a family that validation excluded and is not a class the library reads itself.
 	bool DeclaresUnusableFamily(const UClass& Class);
@@ -162,6 +164,26 @@ namespace UE::BlueprintReferences::Private
 
 	// The class a self reference on Blueprint resolves in: the skeleton class, or the generated class when there is no skeleton.
 	UClass* BlueprintSelfScope(const UBlueprint& Blueprint);
+
+	/** What a UMG widget animation event node binds to: the animation's member name, the event (Started or Finished) and the user tag. */
+	struct FWidgetAnimationEventFields
+	{
+		FName Animation;
+		FString Action;
+		FName UserTag;
+	};
+
+	// UK2Node_WidgetAnimationEvent, or null when UMGEditor is not loaded. This module does not link UMGEditor, so the class is found by path.
+	UClass* WidgetAnimationEventClass();
+
+	// Reads Node's binding by reflection; false when Node is not a widget animation event or its event value has no name.
+	bool ReadWidgetAnimationEventFields(const UEdGraphNode& Node, FWidgetAnimationEventFields& OutFields);
+
+	// The identity after "entry ", or empty when a part holds a '|' and so would not split back.
+	FString MakeWidgetAnimationEventIdentity(const FWidgetAnimationEventFields& Fields);
+
+	// Splits Body, which starts with WidgetAnimationEventPrefix; false with OutError when it is not "WidgetAnimation|<Animation>|<Action>[|<UserTag>]".
+	bool ParseWidgetAnimationEventIdentity(const FString& Body, FWidgetAnimationEventFields& OutFields, FString& OutError);
 
 	/**
 	 * The class a member of Owner is judged on when a reference names it from Blueprint, the same one creation resolves the reference in:

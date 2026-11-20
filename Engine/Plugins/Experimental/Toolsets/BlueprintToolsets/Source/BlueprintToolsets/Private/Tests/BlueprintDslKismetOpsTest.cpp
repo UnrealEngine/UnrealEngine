@@ -37,6 +37,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
 #include "UObject/Class.h"
 #include "UObject/Interface.h"
 #include "UObject/Package.h"
@@ -67,6 +68,13 @@ BEGIN_DEFINE_SPEC(FBlueprintDslKismetOpsSpec, "GraphDsl.Blueprint.KismetOps", Bl
 	UEdGraph* EventGraph = nullptr;
 	// The override chain's base class; only the parent-call tests build one.
 	UBlueprint* ParentBlueprint = nullptr;
+
+	/** A /Temp package name no live package uses. Fixture packages outlive the spec, so a fixed name
+	 *  would hit CreateBlueprint's check that the name is free when the spec runs again in one session. */
+	static FString UniqueTempPackageName(const TCHAR* BaseName)
+	{
+		return MakeUniqueObjectName(nullptr, UPackage::StaticClass(), FName(BaseName)).ToString();
+	}
 
 	bool SetUpScratch()
 	{
@@ -2068,8 +2076,8 @@ void FBlueprintDslKismetOpsSpec::Define()
 			const FBlueprintDslNodeResult NotCallable = Ops->CreateNode(
 				EventGraph, TEXT("self.ReceiveBeginPlay"), FIntPoint::ZeroValue);
 			TestFalse(TEXT("an overridable event refuses a plain call"), NotCallable.bSuccess);
-			TestTrue(FString::Printf(TEXT("error points at the entry point (got: %s)"), *NotCallable.Error),
-				NotCallable.Error.Contains(TEXT("entry self.ReceiveBeginPlay"), ESearchCase::CaseSensitive));
+			TestTrue(FString::Printf(TEXT("error points at the entry form (got: %s)"), *NotCallable.Error),
+				NotCallable.Error.Contains(TEXT("it can be implemented as an entry: (event `self.ReceiveBeginPlay` ...)."), ESearchCase::CaseSensitive));
 		});
 
 		It(TEXT("type-verb nodes read dead identities loudly and resolve asset classes"), [this]()
@@ -2088,13 +2096,13 @@ void FBlueprintDslKismetOpsSpec::Define()
 			/** A Blueprint class resolves (defaults ...) through its asset path and reads it
 			 *  back. The scratch Blueprint lives in the transient package, so the case makes a
 			 *  real /Temp asset the way the interface-override test does. */
-			UPackage* DefaultsPackage = CreatePackage(TEXT("/Temp/DslDefaults/BP_DslDefaults"));
+			const FString AssetPath = UniqueTempPackageName(TEXT("/Temp/DslDefaults/BP_DslDefaults"));
+			UPackage* DefaultsPackage = CreatePackage(*AssetPath);
 			UBlueprint* DefaultsAsset = FKismetEditorUtilities::CreateBlueprint(
-				AActor::StaticClass(), DefaultsPackage, TEXT("BP_DslDefaults"), BPTYPE_Normal,
+				AActor::StaticClass(), DefaultsPackage, FName(FPackageName::GetShortName(AssetPath)), BPTYPE_Normal,
 				UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
 			if (TestNotNull(TEXT("defaults Blueprint asset"), DefaultsAsset))
 			{
-				const FString AssetPath = TEXT("/Temp/DslDefaults/BP_DslDefaults");
 				const FBlueprintDslNodeResult AssetDefaults = Ops->CreateMemberNode(
 					EventGraph, AssetPath, EBpMemberOpKind::ClassDefaults, FIntPoint::ZeroValue);
 				TestTrue(FString::Printf(TEXT("(defaults `%s`) creates (%s)"), *AssetPath, *AssetDefaults.Error),
@@ -2195,18 +2203,23 @@ void FBlueprintDslKismetOpsSpec::Define()
 			TestFalse(TEXT("an unknown delegate refuses"), NoDelegate.bSuccess);
 			TestTrue(FString::Printf(TEXT("error says no dispatcher exists (got: %s)"), *NoDelegate.Error),
 				NoDelegate.Error.Contains(TEXT("no event dispatcher"), ESearchCase::CaseSensitive));
-			// AActor owns delegates, but only component properties can anchor a bound event.
+			// The editor's bound event spawner binds any object property, as a Widget Blueprint binds its widgets; other properties refuse.
 			FEdGraphPinType ActorType;
 			ActorType.PinCategory = UEdGraphSchema_K2::PC_Object;
 			ActorType.PinSubCategoryObject = AActor::StaticClass();
-			if (TestTrue(TEXT("actor variable added"),
-				FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("DslActorRef"), ActorType)))
+			FEdGraphPinType IntType;
+			IntType.PinCategory = UEdGraphSchema_K2::PC_Int;
+			if (TestTrue(TEXT("actor variable added"), FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("DslActorRef"), ActorType))
+				&& TestTrue(TEXT("int variable added"), FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("DslIntVar"), IntType)))
 			{
-				const FBlueprintDslNodeResult NotComp = Ops->CreateMemberNode(
+				FKismetEditorUtilities::CompileBlueprint(Blueprint);
+				const FBlueprintDslNodeResult ActorBound = Ops->CreateMemberNode(
 					EventGraph, TEXT("self.DslActorRef.OnDestroyed"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
-				TestFalse(TEXT("a non-component object property refuses"), NotComp.bSuccess);
-				TestTrue(FString::Printf(TEXT("error says only components bind (got: %s)"), *NotComp.Error),
-					NotComp.Error.Contains(TEXT("not a component property"), ESearchCase::CaseSensitive));
+				TestTrue(FString::Printf(TEXT("a non-component object property binds (%s)"), *ActorBound.Error), ActorBound.bSuccess);
+				const FBlueprintDslNodeResult NotObject = Ops->CreateMemberNode(
+					EventGraph, TEXT("self.DslIntVar.OnDestroyed"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
+				TestFalse(TEXT("a property that holds no object refuses"), NotObject.bSuccess);
+				TestFalse(TEXT("with an error"), NotObject.Error.IsEmpty());
 			}
 		});
 
@@ -2263,9 +2276,10 @@ void FBlueprintDslKismetOpsSpec::Define()
 			if (!Ready()) { return; }
 			/** Interface owners spell as /-rooted asset paths, which must not be mistaken for
 			 *  enhanced input actions (the other /-rooted event family). */
-			UPackage* Package = CreatePackage(TEXT("/Temp/DslInterface/BPI_DslTest"));
+			const FString InterfacePath = UniqueTempPackageName(TEXT("/Temp/DslInterface/BPI_DslTest"));
+			UPackage* Package = CreatePackage(*InterfacePath);
 			UBlueprint* Interface = FKismetEditorUtilities::CreateBlueprint(
-				UInterface::StaticClass(), Package, TEXT("BPI_DslTest"), BPTYPE_Interface,
+				UInterface::StaticClass(), Package, FName(FPackageName::GetShortName(InterfacePath)), BPTYPE_Interface,
 				UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
 			if (!TestNotNull(TEXT("interface Blueprint"), Interface))
 			{
@@ -2280,13 +2294,14 @@ void FBlueprintDslKismetOpsSpec::Define()
 			{
 				return;
 			}
+			const FString MemberPath = InterfacePath + TEXT(".DslIfaceThing");
 			const FBlueprintDslNodeResult Event = Ops->CreateMemberNode(EventGraph,
-				TEXT("/Temp/DslInterface/BPI_DslTest.DslIfaceThing"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
+				MemberPath, EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
 			TestTrue(FString::Printf(TEXT("interface event override creates (%s)"), *Event.Error), Event.bSuccess);
 			if (Event.Node)
 			{
 				TestEqual(TEXT("the node spells the interface member"),
-					Ops->GetNodeInfo(Event.Node).TypeId, UE::BlueprintReferences::MakeReference(UE::BlueprintReferences::EReferenceVerb::Entry, TEXT("/Temp/DslInterface/BPI_DslTest.DslIfaceThing")));
+					Ops->GetNodeInfo(Event.Node).TypeId, UE::BlueprintReferences::MakeReference(UE::BlueprintReferences::EReferenceVerb::Entry, MemberPath));
 			}
 		});
 
@@ -2298,14 +2313,16 @@ void FBlueprintDslKismetOpsSpec::Define()
 			{
 				return;
 			}
-			UPackage* Package = CreatePackage(TEXT("/Temp/DslEnhancedInput/IA_DslTest"));
-			UObject* Asset = NewObject<UObject>(Package, ActionClass, TEXT("IA_DslTest"), RF_Public | RF_Standalone);
+			const FString ActionPath = UniqueTempPackageName(TEXT("/Temp/DslEnhancedInput/IA_DslTest"));
+			const FString ActionId = TEXT("EnhancedInput|") + ActionPath;
+			UPackage* Package = CreatePackage(*ActionPath);
+			UObject* Asset = NewObject<UObject>(Package, ActionClass, FName(FPackageName::GetShortName(ActionPath)), RF_Public | RF_Standalone);
 			if (!TestNotNull(TEXT("input action asset"), Asset))
 			{
 				return;
 			}
 			const FBlueprintDslNodeResult Event = Ops->CreateMemberNode(
-				EventGraph, TEXT("EnhancedInput|/Temp/DslEnhancedInput/IA_DslTest"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
+				EventGraph, ActionId, EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
 			TestTrue(FString::Printf(TEXT("enhanced input event creates (%s)"), *Event.Error), Event.bSuccess);
 			if (!Event.Node)
 			{
@@ -2316,10 +2333,10 @@ void FBlueprintDslKismetOpsSpec::Define()
 				Info.NodeClass, FString(TEXT("K2Node_EnhancedInputAction")));
 			TestEqual(TEXT("the node spells its asset path"),
 				Info.TypeId, UE::BlueprintReferences::GetNodeReference(*Info.Node));
-			TestTrue(TEXT("and it is an entry that names the asset path"), IsEntryTypeId(Info.TypeId) && Info.TypeId.EndsWith(TEXT("/Temp/DslEnhancedInput/IA_DslTest")));
+			TestTrue(TEXT("and it is an entry that names the asset path"), IsEntryTypeId(Info.TypeId) && Info.TypeId.EndsWith(ActionPath));
 			// One node per action per Blueprint: creation refuses a second one, and a write adopts the first.
 			const FBlueprintDslNodeResult Again = Ops->CreateMemberNode(
-				EventGraph, TEXT("EnhancedInput|/Temp/DslEnhancedInput/IA_DslTest"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
+				EventGraph, ActionId, EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
 			TestFalse(TEXT("a repeat is refused"), Again.bSuccess);
 			TestTrue(FString::Printf(TEXT("naming the existing node (got: %s)"), *Again.Error), Again.Error.Contains(TEXT("already implemented"), ESearchCase::CaseSensitive));
 		});

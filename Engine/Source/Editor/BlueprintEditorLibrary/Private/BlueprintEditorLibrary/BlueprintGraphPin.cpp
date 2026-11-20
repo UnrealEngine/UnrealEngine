@@ -76,6 +76,7 @@ bool UBlueprintGraphPinLibrary::SetPinValue(const FBlueprintGraphPin& Pin, const
 	const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
 	if(UEdGraphPin* NativePin = GetNativePinSafe(Pin))
 	{
+		NativePin->Modify();
 		Schema->TrySetDefaultValue(*NativePin, Value, true);
 		// Reset default values
 		if (!Schema->IsPinDefaultValid(NativePin, NativePin->DefaultValue, NativePin->DefaultObject, NativePin->DefaultTextValue).IsEmpty())

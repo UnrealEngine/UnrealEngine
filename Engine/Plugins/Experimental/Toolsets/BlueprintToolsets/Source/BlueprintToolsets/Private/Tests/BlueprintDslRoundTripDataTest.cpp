@@ -1401,7 +1401,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 				"    (`KismetSystemLibrary.PrintString` \"pawn\")))\n"), BlueprintDsl::ErrorCodes::UnsupportedComponent, TEXT("\".bSuccesss\""), WithTarget, EntryScope(TEXT("DslBad")) },
 			{ TEXT(":!pure on a call with no pure form"), TEXT(
 				"(event `DslBad`\n"
-				"  (`KismetSystemLibrary.PrintString` \"x\" :!pure true))\n"), BlueprintDsl::ErrorCodes::PureMetaNotApplicable, TEXT("only an object or class cast takes :!pure"), {}, EntryScope(TEXT("DslBad")) },
+				"  (`KismetSystemLibrary.PrintString` \"x\" :!pure true))\n"), BlueprintDsl::ErrorCodes::PureMetaNotApplicable, TEXT("only a call to a function with an output can change form"), {}, EntryScope(TEXT("DslBad")) },
 			{ TEXT(":!pure false on a byte-to-enum cast"), TEXT(
 				"(event `DslBad`\n"
 				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_ByteToString` (cast `EEndPlayReason` 1 :!pure false))))\n"), BlueprintDsl::ErrorCodes::PureMetaNotApplicable, TEXT("always pure"), {}, EntryScope(TEXT("DslBad")) },

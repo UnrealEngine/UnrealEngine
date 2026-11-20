@@ -5,7 +5,8 @@
 #include "CoreMinimal.h"
 
 /** Operator shorthand shared by all dialects. Each dialect maps these tokens to its own graph
- * operations, while table order defines their documentation order. */
+ * operations, or reuses the mapping of the dialect it derives from, while table order defines their
+ * documentation order. */
 namespace UE::GraphDsl
 {
 	/** Operand counts accepted by an operator. Binary permits two or more operands when supported;

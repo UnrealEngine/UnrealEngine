@@ -50,6 +50,7 @@
 #include "K2Node_GetClassDefaults.h"
 #include "K2Node_GetNumEnumEntries.h"
 #include "K2Node_GetSubsystem.h"
+#include "K2Node_InputKey.h"
 #include "K2Node_MacroInstance.h"
 #include "K2Node_MakeStruct.h"
 #include "K2Node_Message.h"
@@ -158,7 +159,11 @@ namespace UE::BlueprintReferences::Private
 		UEdGraphNode* InvokeGated(const FCreateContext& Context, const UBlueprintNodeSpawner& Spawner, ESpawnerOwner Owner)
 		{
 			const IBlueprintNodeBinder::FBindingSet NoBindings;
-			UEdGraphNode* Judged = Spawner.GetTemplateNode(&Context.Graph, NoBindings);
+			UEdGraphNode* Judged = nullptr;
+			{
+				const FTemplateCacheScope TemplateScope;
+				Judged = Spawner.GetTemplateNode(&Context.Graph, NoBindings);
+			}
 			if (!Judged && Spawner.NodeClass)
 			{
 				Judged = Cast<UEdGraphNode>(Spawner.NodeClass->GetDefaultObject());
@@ -335,7 +340,7 @@ namespace UE::BlueprintReferences::Private
 		}
 
 		// Candidate names for an error message: the class's own members first, since inherited ones would crowd them out of the cap.
-		FString PropertyCandidatesText(const UStruct* Scope, bool bDispatchers)
+		FString PropertyCandidatesText(const UStruct* Scope, bool bDispatchers, const UBlueprint& Accessor)
 		{
 			constexpr int32 MaxListed = 10;
 			TArray<FString> Own, Inherited;
@@ -343,7 +348,7 @@ namespace UE::BlueprintReferences::Private
 			for (TFieldIterator<FProperty> It(Scope); It; ++It)
 			{
 				// Only what a reference can act on is a candidate.
-				const bool bUsable = !ScopeClass || MemberOperationRefusal(**It, *ScopeClass, bDispatchers ? EReferenceVerb::Remove : EReferenceVerb::None).IsEmpty();
+				const bool bUsable = !ScopeClass || MemberOperationRefusal(**It, *ScopeClass, bDispatchers ? EReferenceVerb::Remove : EReferenceVerb::None, Accessor).IsEmpty();
 				if (bUsable && (CastField<FMulticastDelegateProperty>(*It) != nullptr) == bDispatchers)
 				{
 					(It->GetOwnerStruct() == Scope ? Own : Inherited).Add(MemberSpelling(**It));
@@ -363,14 +368,14 @@ namespace UE::BlueprintReferences::Private
 		// Refuses an operation the editor's menu would not offer on this member, so a reference cannot reach what Blueprints may not touch.
 		bool RequireMemberOperation(const FCreateContext& Context, const FString& Reference, const FProperty& Property, const UClass& Scope, EReferenceVerb Verb)
 		{
-			const FString Reason = MemberOperationRefusal(Property, Scope, Verb);
+			const FString Reason = MemberOperationRefusal(Property, Scope, Verb, Context.Blueprint);
 			if (Reason.IsEmpty())
 			{
 				return true;
 			}
 			Context.Refusal = ECreateRefusal::Placement;
 			Context.OutError = FString::Printf(TEXT("\"%s\": \"%s\" %s. Variables include: %s. Event dispatchers include: %s."),
-				*Reference, *MemberSpelling(Property), *Reason, *PropertyCandidatesText(&Scope, false), *PropertyCandidatesText(&Scope, true));
+				*Reference, *MemberSpelling(Property), *Reason, *PropertyCandidatesText(&Scope, false, Context.Blueprint), *PropertyCandidatesText(&Scope, true, Context.Blueprint));
 			return false;
 		}
 
@@ -716,22 +721,23 @@ namespace UE::BlueprintReferences::Private
 			return Scope;
 		}
 
-		// A component's bound event is spelled self.<Component>.<Delegate>.
-		UEdGraphNode* AddBoundEventNode(const FCreateContext& Context, const FString& Reference, const FString& ComponentName, const FString& DelegateName)
+		/** An object property's bound event (a component's, a widget's) is spelled self.<Property>.<Delegate>. The property is any one
+		 *  the editor's bound event spawner binds. */
+		UEdGraphNode* AddBoundEventNode(const FCreateContext& Context, const FString& Reference, const FString& PropertyName, const FString& DelegateName)
 		{
 			UClass* Scope = SelfScope(Context.Blueprint);
-			FObjectProperty* ComponentProperty = Scope ? FindFProperty<FObjectProperty>(Scope, FName(*ComponentName)) : nullptr;
-			if (!ComponentProperty || !ComponentProperty->PropertyClass->IsChildOf<UActorComponent>())
+			FObjectProperty* BoundProperty = Scope ? FindFProperty<FObjectProperty>(Scope, FName(*PropertyName)) : nullptr;
+			if (!BoundProperty || !BoundProperty->PropertyClass)
 			{
-				Context.OutError = FString::Printf(TEXT("\"%s\" names no function, event dispatcher, variable or macro on self, and \"%s\" is not a component property that could own a bound event."),
-					*Reference, *ComponentName);
+				Context.OutError = FString::Printf(TEXT("\"%s\" names no function, event dispatcher, variable or macro on self, and \"%s\" is not an object property that could own a bound event."),
+					*Reference, *PropertyName);
 				return nullptr;
 			}
-			FMulticastDelegateProperty* DelegateProperty = FindFProperty<FMulticastDelegateProperty>(ComponentProperty->PropertyClass, FName(*DelegateName));
+			FMulticastDelegateProperty* DelegateProperty = FindFProperty<FMulticastDelegateProperty>(BoundProperty->PropertyClass, FName(*DelegateName));
 			if (!DelegateProperty)
 			{
 				Context.OutError = FString::Printf(TEXT("\"%s\" names no event dispatcher \"%s\" on %s."),
-					*Reference, *DelegateName, *ComponentProperty->PropertyClass->GetPathName());
+					*Reference, *DelegateName, *BoundProperty->PropertyClass->GetPathName());
 				return nullptr;
 			}
 			if (!RequireEventGraph(Context, Reference))
@@ -739,9 +745,74 @@ namespace UE::BlueprintReferences::Private
 				return nullptr;
 			}
 			UBlueprintBoundEventNodeSpawner* Spawner = UBlueprintBoundEventNodeSpawner::Create(UK2Node_ComponentBoundEvent::StaticClass(), DelegateProperty);
+			if (!Spawner->IsBindingCompatible(BoundProperty))
+			{
+				Context.OutError = FString::Printf(TEXT("\"%s\": the editor does not bind %s's event dispatcher \"%s\" to \"%s\"."),
+					*Reference, *BoundProperty->PropertyClass->GetName(), *DelegateName, *PropertyName);
+				return nullptr;
+			}
 			IBlueprintNodeBinder::FBindingSet Bindings;
-			Bindings.Add(ComponentProperty);
+			Bindings.Add(BoundProperty);
 			return InvokeEventSpawner(Context, *Spawner, Bindings, Reference);
+		}
+
+		/** A widget animation event comes from the action the palette registers for the Widget Blueprint's animation and event; only a user
+		 *  tag, which the details panel sets, is applied after. */
+		UEdGraphNode* AddWidgetAnimationEventNode(const FCreateContext& Context, const FString& Identity, const FString& Body)
+		{
+			FWidgetAnimationEventFields Wanted;
+			if (!ParseWidgetAnimationEventIdentity(Body, Wanted, Context.OutError))
+			{
+				return nullptr;
+			}
+			UClass* NodeClass = WidgetAnimationEventClass();
+			if (!NodeClass)
+			{
+				Context.OutError = FString::Printf(TEXT("\"%s\" needs the UMGEditor module, which is not loaded."), *Identity);
+				return nullptr;
+			}
+			if (!RequireEventGraph(Context, Identity) || !RequireCompatibleGraph(Context, Identity, *NodeClass))
+			{
+				return nullptr;
+			}
+			// Unlike other entry points, the palette places this event as often as it is used and each node binds and fires, so an existing one is no refusal.
+			UBlueprintNodeSpawner* Offered = nullptr;
+			ForEachRegistryAction(Context.Graph, Context.Blueprint,
+				[&Offered, &Context, &Wanted, NodeClass](FBlueprintActionFilter& Filter, UObject* ActionObject, UBlueprintNodeSpawner* NodeSpawner)
+				{
+					if (ActionObject != &Context.Blueprint || NodeSpawner->NodeClass != NodeClass)
+					{
+						return false;
+					}
+					const UEdGraphNode* Template = NodeSpawner->GetTemplateNode();
+					FWidgetAnimationEventFields Fields;
+					if (Template && ReadWidgetAnimationEventFields(*Template, Fields) && Fields.Animation == Wanted.Animation
+						&& Fields.Action.Equals(Wanted.Action, ESearchCase::CaseSensitive))
+					{
+						Offered = NodeSpawner;
+					}
+					return Offered != nullptr;
+				});
+			if (!Offered)
+			{
+				Context.OutError = FString::Printf(TEXT("\"%s\": this Blueprint has no widget animation \"%s\" with a \"%s\" event; each animation of a Widget Blueprint has Started and Finished."),
+					*Identity, *Wanted.Animation.ToString(), *Wanted.Action);
+				return nullptr;
+			}
+			UEdGraphNode* Node = InvokeEventSpawner(Context, *Offered, IBlueprintNodeBinder::FBindingSet(), Identity);
+			if (Node && !Wanted.UserTag.IsNone())
+			{
+				FNameProperty* UserTagProperty = FindFProperty<FNameProperty>(NodeClass, TEXT("UserTag"));
+				if (!UserTagProperty)
+				{
+					FBlueprintEditorUtils::RemoveNode(&Context.Blueprint, Node, /*bDontRecompile*/ true);
+					Context.OutError = FString::Printf(TEXT("\"%s\": %s has no user tag to set."), *Identity, *NodeClass->GetName());
+					return nullptr;
+				}
+				Node->Modify();
+				UserTagProperty->SetPropertyValue_InContainer(Node, Wanted.UserTag);
+			}
+			return Node;
 		}
 
 		// A node kind that names itself: the library applies the event-graph and one-per-identity rules, the node canonicalizes and configures itself.
@@ -762,9 +833,13 @@ namespace UE::BlueprintReferences::Private
 				}
 				return nullptr;
 			}
-			// One per identity per Blueprint, like every other entry point.
+			/** One per identity per Blueprint, like every other entry point, except a key event: the editor places any number of
+			 *  events for one key and binds each of them. */
 			TArray<UK2Node*> AllNodes;
-			FBlueprintEditorUtils::GetAllNodesOfClass<UK2Node>(&Context.Blueprint, AllNodes);
+			if (!NodeClass->IsChildOf<UK2Node_InputKey>())
+			{
+				FBlueprintEditorUtils::GetAllNodesOfClass<UK2Node>(&Context.Blueprint, AllNodes);
+			}
 			for (const UK2Node* Existing : AllNodes)
 			{
 				const IK2Node_EventNodeInterface* Named = Existing->GetClass() == NodeClass ? Cast<IK2Node_EventNodeInterface>(Existing) : nullptr;
@@ -845,6 +920,7 @@ namespace UE::BlueprintReferences::Private
 			None,
 			Custom,
 			Signature,
+			WidgetAnimation,
 			Family,
 		};
 
@@ -856,7 +932,15 @@ namespace UE::BlueprintReferences::Private
 			{
 				if (Body.StartsWith(BuiltIn.Prefix, ESearchCase::CaseSensitive))
 				{
-					return BuiltIn.Kind == EBuiltInEntry::Custom ? EEntryFamily::Custom : EEntryFamily::Signature;
+					switch (BuiltIn.Kind)
+					{
+					case EBuiltInEntry::Custom:
+						return EEntryFamily::Custom;
+					case EBuiltInEntry::WidgetAnimation:
+						return EEntryFamily::WidgetAnimation;
+					default:
+						return EEntryFamily::Signature;
+					}
 				}
 			}
 			OutFamily = FindEntryFamilyForBody(Body);
@@ -1008,6 +1092,13 @@ namespace UE::BlueprintReferences::Private
 						*Identity, *Existing->GetClass()->GetName(), *EventName, *GetNameSafe(Existing->GetGraph()));
 					return nullptr;
 				}
+			}
+			// The registry walk skips a Blueprint without a generated class, so a registered handler would go unfound and come out as a plain event.
+			if (!Dispatcher && !Context.Blueprint.GeneratedClass)
+			{
+				Context.OutError = FString::Printf(TEXT("\"%s\": Blueprint %s has no generated class, so graph %s has no node palette. Compile the Blueprint first."),
+					*Identity, *Context.Blueprint.GetName(), *Context.Graph.GetName());
+				return nullptr;
 			}
 			// A registered handler (a gameplay cue, say) names itself the way its registration does, which the kismet name rules would refuse.
 			bool bFiltered = false;
@@ -1180,7 +1271,8 @@ namespace UE::BlueprintReferences::Private
 				}
 			}
 			const bool bExplicitTarget = Owner != SelfOwner;
-			const FName MemberName(*Member);
+			// FNAME_Find: a name no macro, property or event has is not added to the name table by looking it up.
+			const FName MemberName(*Member, FNAME_Find);
 			FString Ambiguity;
 			const FProperty* MemberProperty = Scope ? FindMemberPropertyExact(Scope, Member, Ambiguity) : nullptr;
 			if (!Ambiguity.IsEmpty())
@@ -1248,12 +1340,12 @@ namespace UE::BlueprintReferences::Private
 					}
 					int32 LastDot = INDEX_NONE;
 					if (Owner == SelfOwner && Member.FindLastChar(MemberSeparatorChar, LastDot) && LastDot > 0 && LastDot < Member.Len() - 1
-						&& FindFProperty<FObjectProperty>(Scope, FName(*Member.Left(LastDot))))
+						&& FindFProperty<FObjectProperty>(Scope, FName(*Member.Left(LastDot), FNAME_Find)))
 					{
 						return RefuseEntryPointReference(Context, Reference, Body);
 					}
 					Context.OutError = FString::Printf(TEXT("%s Variables include: %s. Event dispatchers include: %s."),
-						*FunctionError, *PropertyCandidatesText(Scope, false), *PropertyCandidatesText(Scope, true));
+						*FunctionError, *PropertyCandidatesText(Scope, false, Context.Blueprint), *PropertyCandidatesText(Scope, true, Context.Blueprint));
 					return nullptr;
 				}
 				if (UEdGraph* MacroGraph = FindMacroGraph(MacroSource, MemberName))
@@ -1302,7 +1394,7 @@ namespace UE::BlueprintReferences::Private
 				if (!Property)
 				{
 					Context.OutError = FString::Printf(TEXT("\"%s\": the verb \"set\" needs a variable, and %s has none named \"%s\". Variables include: %s."),
-						*Reference, *ScopeText, *Member, Scope ? *PropertyCandidatesText(Scope, false) : TEXT(""));
+						*Reference, *ScopeText, *Member, Scope ? *PropertyCandidatesText(Scope, false, Context.Blueprint) : TEXT(""));
 					return nullptr;
 				}
 				check(Scope);
@@ -1450,7 +1542,18 @@ namespace UE::BlueprintReferences::Private
 				TArray<FString> Spellings = { EntrySpelling(FString(SelfOwner) + MemberSeparator + TEXT("Function")), EntrySpelling(FString(SelfOwner) + MemberSeparator + TEXT("Component") + MemberSeparator + TEXT("Delegate")) };
 				for (const FBuiltInEntryPrefix& BuiltIn : BuiltInEntryPrefixes())
 				{
-					Spellings.Add(EntrySpelling(BuiltIn.Kind == EBuiltInEntry::Signature ? FString(BuiltIn.Prefix) + TEXT("Owner") + MemberSeparator + TEXT("Member") + PartSeparator + TEXT("Name") : FString(BuiltIn.Prefix) + TEXT("Name")));
+					switch (BuiltIn.Kind)
+					{
+					case EBuiltInEntry::Signature:
+						Spellings.Add(EntrySpelling(FString(BuiltIn.Prefix) + TEXT("Owner") + MemberSeparator + TEXT("Member") + PartSeparator + TEXT("Name")));
+						break;
+					case EBuiltInEntry::WidgetAnimation:
+						Spellings.Add(EntrySpelling(FString(BuiltIn.Prefix) + TEXT("Animation") + PartSeparator + TEXT("Started")));
+						break;
+					default:
+						Spellings.Add(EntrySpelling(FString(BuiltIn.Prefix) + TEXT("Name")));
+						break;
+					}
 				}
 				for (const FEntryFamily& Family : EntryFamilies())
 				{
@@ -1479,13 +1582,14 @@ namespace UE::BlueprintReferences::Private
 				}
 				int32 LastDot = INDEX_NONE;
 				if (Owner == SelfOwner && Member.FindLastChar(MemberSeparatorChar, LastDot) && LastDot > 0 && LastDot < Member.Len() - 1
-					&& FindFProperty<FObjectProperty>(Scope, FName(*Member.Left(LastDot))))
+					&& FindFProperty<FObjectProperty>(Scope, FName(*Member.Left(LastDot), FNAME_Find)))
 				{
 					return AddBoundEventNode(Context, Identity, Member.Left(LastDot), Member.Mid(LastDot + 1));
 				}
 				if (Owner == SelfOwner)
 				{
-					if (const UK2Node_CustomEvent* CustomEvent = FindCustomEventNamed(Context.Blueprint, FName(*Member)))
+					const FName EventName(*Member, FNAME_Find);
+					if (const UK2Node_CustomEvent* CustomEvent = EventName.IsNone() ? nullptr : FindCustomEventNamed(Context.Blueprint, EventName))
 					{
 						return RefuseExistingCustomEvent(Context, *CustomEvent, Identity);
 					}
@@ -1565,6 +1669,8 @@ namespace UE::BlueprintReferences::Private
 				return AddCustomEventNode(Context, Identity, Body.Mid(FCString::Strlen(CustomEventPrefix)));
 			case EEntryFamily::Signature:
 				return AddSignatureEventNode(Context, Identity, Body);
+			case EEntryFamily::WidgetAnimation:
+				return AddWidgetAnimationEventNode(Context, Identity, Body);
 			case EEntryFamily::Family:
 				return AddFamilyEventNode(Context, Identity, *Family, Body);
 			default:
@@ -1766,6 +1872,13 @@ namespace UE::BlueprintReferences
 		if (!Blueprint || !FBlueprintEditorUtils::DoesSupportTimelines(Blueprint) || !FBlueprintEditorUtils::IsEventGraph(&EventGraph))
 		{
 			OutError = FString::Printf(TEXT("Timelines live only in event graphs of Blueprints that support them; \"%s\" is not such a graph."), *EventGraph.GetName());
+			return nullptr;
+		}
+		// The engine creates the timeline template inside the generated class and asserts that one exists.
+		if (!Blueprint->GeneratedClass)
+		{
+			OutError = FString::Printf(TEXT("%s has no generated class to hold the timeline; compile it with CompileBlueprint, then add the timeline."),
+				*Blueprint->GetName());
 			return nullptr;
 		}
 		if (Name.IsEmpty())

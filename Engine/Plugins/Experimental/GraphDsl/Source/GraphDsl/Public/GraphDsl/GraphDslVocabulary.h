@@ -10,7 +10,8 @@ namespace UE::GraphDsl
 
 	/**
 	 * Validates a domain's vocabulary against the core grammar and checks its head and metadata
-	 * lists for consistency. Domains are independent, so separate dialects may reuse words.
+	 * lists for consistency. Dialects do not share a vocabulary, so any two dialects may reuse words,
+	 * including a dialect and the one it derives from.
 	 */
 	GRAPHDSL_API bool ValidateDomainVocabulary(const FGraphDslDomainInfo& Info, FString& OutError);
 }

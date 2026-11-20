@@ -498,7 +498,9 @@ namespace UE::BlueprintReferences
 					Matches.Add(Function.GetFName(), &Function);
 				}
 			});
-			if (UFunction* ByName = Scope->FindFunctionByName(FName(*Member)))
+			// FNAME_Find: a lookup must not add every misspelled name it is given to the name table.
+			const FName MemberName(*Member, FNAME_Find);
+			if (UFunction* ByName = MemberName.IsNone() ? nullptr : Scope->FindFunctionByName(MemberName))
 			{
 				if (!Matches.Contains(ByName->GetFName()))
 				{
@@ -538,8 +540,8 @@ namespace UE::BlueprintReferences
 					Matches.Add(It->GetFName(), *It);
 				}
 			}
-			const FName MemberName(*Member);
-			for (TFieldIterator<FProperty> It(Scope); It; ++It)
+			const FName MemberName(*Member, FNAME_Find);
+			for (TFieldIterator<FProperty> It(Scope); It && !MemberName.IsNone(); ++It)
 			{
 				if (It->GetFName() == MemberName && !Matches.Contains(It->GetFName()))
 				{

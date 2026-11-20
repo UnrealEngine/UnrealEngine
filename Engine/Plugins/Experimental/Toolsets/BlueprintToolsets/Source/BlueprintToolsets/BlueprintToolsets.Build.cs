@@ -47,9 +47,15 @@ public class BlueprintToolsets : ModuleRules
 				// Conformance tests place input key nodes directly, which takes an FKey.
 				"InputCore",
 				"Json",
+				// Conformance tests give a widget animation the movie scene the designer creates with it.
+				"MovieScene",
 				"SubobjectDataInterface",
 				"ToolsetCore",
 				"ToolsetRegistryEditor",
+				/** Widget Blueprints are served: the DSL refuses their designer data by name, and
+				 *  conformance tests build widget trees and animations. */
+				"UMG",
+				"UMGEditor",
 				"UnrealEd",
 			}
 		);
