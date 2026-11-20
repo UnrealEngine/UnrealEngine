@@ -1192,15 +1192,20 @@ bool SLevelViewport::HandlePlaceDraggedObjects(const FGeometry& MyGeometry, cons
 			bDropSuccessful = true;
 		}
 
-		// Give the editor focus (quick Undo/Redo support after a drag drop operation)
-		if(ParentLevelEditor.IsValid())
+		// Only on the committed drop, never the preview: taking focus mid-drag dismisses the menu the
+		// drag started in, which on Linux ends the drag early and drops in the wrong place.
+		if (!bCreateDropPreview)
 		{
-			FGlobalTabmanager::Get()->DrawAttentionToTabManager(ParentLevelEditor.Pin()->GetTabManager().ToSharedRef());
-		}
+			// Give the editor focus (quick Undo/Redo support after a drag drop operation)
+			if(ParentLevelEditor.IsValid())
+			{
+				FGlobalTabmanager::Get()->DrawAttentionToTabManager(ParentLevelEditor.Pin()->GetTabManager().ToSharedRef());
+			}
 
-		if(bDropSuccessful)
-		{
-			SetKeyboardFocusToThisViewport();
+			if(bDropSuccessful)
+			{
+				SetKeyboardFocusToThisViewport();
+			}
 		}
 
 		return bDropSuccessful;

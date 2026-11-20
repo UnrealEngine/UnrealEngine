@@ -510,8 +510,26 @@ void SDockingTabStack::OnDragLeave( const FDragDropEvent& DragDropEvent )
 
 FReply SDockingTabStack::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent )
 {
-	if (DragDropEvent.GetOperationAs<FDockingDragOperation>().IsValid())
+	TSharedPtr<FDockingDragOperation> DragDropOperation = DragDropEvent.GetOperationAs<FDockingDragOperation>();
+	if (DragDropOperation.IsValid())
 	{
+		// A drop can land before the drop-zone overlay it was aimed at (SDockingCross) becomes
+		// hittable, which silently floats the tab instead of docking it. CanDockInNode is not
+		// redundant here, normally that overlay only exists because the dock was already allowed.
+		if (DragDropOperation->CanDockInNode(SharedThis(this), FDockingDragOperation::DockingViaTarget))
+		{
+			const FGeometry OverlayGeometry = this->FindChildGeometry(MyGeometry, OverlayManagement.ContentAreaOverlay.ToSharedRef());
+			if (OverlayGeometry.IsUnderLocation(DragDropEvent.GetScreenSpacePosition()))
+			{
+				SDockingNode::RelativeDirection DockDirection = SDockingNode::Center;
+				if (SDockingCross::ComputeDropZone(OverlayGeometry, DragDropEvent, DockDirection))
+				{
+					// OnUserAttemptingDock hides the overlay for us.
+					return OnUserAttemptingDock(DockDirection, DragDropEvent);
+				}
+			}
+		}
+
 		HideCross();
 	}
 

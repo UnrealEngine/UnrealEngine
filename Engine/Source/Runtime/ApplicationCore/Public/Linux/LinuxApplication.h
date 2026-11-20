@@ -6,6 +6,7 @@
 #include "HAL/UnrealMemory.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Containers/Utf8String.h"
 #include "Containers/Map.h"
 #include "Math/Vector2D.h"
 #include "Templates/SharedPointer.h"
@@ -105,6 +106,9 @@ public:
 
 	TSharedPtr< FLinuxWindow > FindWindowBySDLWindow( SDL_Window *win );
 
+	/** @return true if any of our windows is currently presenting an interactive tooltip. */
+	bool IsInteractiveTooltipActive() const;
+
 	virtual bool IsCursorDirectlyOverSlateWindow() const override;
 
 	APPLICATIONCORE_API virtual bool RequiresPerWindowTooltips() const override;
@@ -183,6 +187,29 @@ private:
 	void UpdateMouseCaptureWindow( SDL_HWindow TargetWindow );
 
 	void ProcessDeferredMessage( SDL_Event Event );
+
+	/**
+	 * A Slate cursor decorator window, or null when there is none. Slate creates one for every drag that carries one
+	 * (asset and tab drags alike) and for a few pickers, so this means "a drag is probably in progress".
+	 */
+	TSharedPtr<FLinuxWindow> FindDragAndDropWindow() const;
+
+	/**
+	 * Ends a held drag release (see bHoldingDragButtonUp) once Slate can resolve the drop correctly, or once the hold
+	 * times out: sends the left button release to Slate, then replays the input that was queued behind it, in its
+	 * original order.
+	 *
+	 * Slate can resolve the drop once the compositor has sent an enter for the window under the pointer, and the window
+	 * we track as under the cursor is the one SDL has mouse focus on. SDL's focus on its own is not enough: if the
+	 * release is over one of our windows that overlaps the drag source, SDL still reports the source until the leave
+	 * and enter arrive.
+	 *
+	 * The release goes straight to the message handler with an explicit position rather than being replayed as an SDL
+	 * event. The window it came from may be gone by now, and a consumer that reads the cursor later (the input thread)
+	 * would get where the pointer is now instead of where the drop happened. The drop position is the cursor position
+	 * if the pointer entered one of our windows during the hold, otherwise the position at the release.
+	 */
+	void ReleaseHeldDragButtonUpIfReady();
 
 	/** 
 	 * Determines whether this particular SDL_KEYDOWN event should also be routed to OnKeyChar()
@@ -364,6 +391,33 @@ private:
 
 	/** This is used to assist the drag/drop on tabs. */
 	bool bIsDragWindowButtonPressed;
+
+	/**
+	 * On Wayland, whether the left button release that ended a drag is being held back, so the leave/enter and position
+	 * for the window under the pointer, which the compositor sends after the release, are processed before Slate
+	 * resolves the drop.
+	 */
+	bool bHoldingDragButtonUp = false;
+
+	/** Time after which a held release is delivered even though the pointer has not entered any of our windows. */
+	double HeldDragButtonUpDeadline = 0.0;
+
+	/** Whether a pointer enter has been processed since the release was held, so the compositor has reported where it is. */
+	bool bPointerEnteredDuringHeldDragButtonUp = false;
+
+	/** Cursor position at the release, used for the drop when the pointer did not enter another window. */
+	FVector2D HeldDragButtonUpPosition = FVector2D::ZeroVector;
+
+	struct FHeldInputEvent
+	{
+		SDL_Event Event;
+
+		/** Copy of a text event's text: SDL frees the original on the next pump. */
+		FUtf8String Text;
+	};
+
+	/** Key, text and button events that arrived while the release was held, replayed after it so they keep their order. */
+	TArray<FHeldInputEvent> EventsHeldBehindDragButtonUp;
 
 	/** Used to check if the application is active or not. */
 	bool bActivateApp;

@@ -530,6 +530,13 @@ bool FLinuxPlatformApplicationMisc::RequiresParentedNotifications()
 	return IsUsingWayland();
 }
 
+bool FLinuxPlatformApplicationMisc::RequiresCursorBasedTabDrag()
+{
+	// A cursor-following decorator top-level cannot be positioned on Wayland, and on X11 it takes the drag
+	// source's focus and grab, which drops the drag. Represent the drag with the cursor on both backends.
+	return true;
+}
+
 // Tracks RHI surface ownership of an SDL window so SDL_DestroyWindow can fire on an explicit
 // RHI-release signal rather than a fixed frame delay. Keyed on SDL_GetWindowID (stable for the
 // window's life, 0 after destroy) -- NOT the raw SDL_Window*, because SDL can reissue a freed

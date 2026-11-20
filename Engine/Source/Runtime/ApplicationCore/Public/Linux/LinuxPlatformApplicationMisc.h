@@ -37,6 +37,7 @@ struct FLinuxPlatformApplicationMisc : public FGenericPlatformApplicationMisc
 	static APPLICATIONCORE_API bool IsUsingWayland();			// Is SDL using native Wayland video driver
 	static APPLICATIONCORE_API bool IsUsingX11();			    // Is SDL using X11 video driver
 	static APPLICATIONCORE_API bool RequiresParentedNotifications();	// True on pure Wayland (cannot position top-level windows)
+	static APPLICATIONCORE_API bool RequiresCursorBasedTabDrag();	// True on Linux (X11 focus-steal + Wayland cannot position top-levels)
 
 	// Unix specific
 	static APPLICATIONCORE_API void EarlyUnixInitialization(class FString& OutCommandLine);

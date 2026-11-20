@@ -63,6 +63,13 @@ void FDockingDragOperation::OnDrop( bool bDropWasHandled, const FPointerEvent& M
  */
 void FDockingDragOperation::OnDragged( const FDragDropEvent& DragDropEvent )
 {
+	// Base drag-drop routing clears the cursor override on every drag-leave, so re-assert it each move
+	// to keep the grab cursor visible while the decorator window stays unmapped.
+	if (FPlatformApplicationMisc::RequiresCursorBasedTabDrag())
+	{
+		SetCursorOverride(EMouseCursor::GrabHandClosed);
+	}
+
 	const bool bPreviewingTarget = HoveredDockTarget.TargetNode.IsValid();
 	if ( !bPreviewingTarget )
 	{
@@ -251,6 +258,9 @@ FDockingDragOperation::~FDockingDragOperation()
 {
 	if (TabBeingDragged.IsValid())
 	{
+		// An interrupted drag never ran OnDragLeave/OnDrop, so the origin area was never told its tab
+		// left. Mark it now, or the emptied source window survives as a duplicate.
+		TabOwnerAreaOfOrigin->CleanUp(SDockingNode::TabRemoval_DraggedOut);
 		DroppedOntoNothing();
 	}
 }
@@ -309,6 +319,13 @@ FDockingDragOperation::FDockingDragOperation( const TSharedRef<SDockTab>& InTabT
 		CursorDecoratorStackNode->OpenTab(TabBeingDragged.ToSharedRef());
 		TabBeingDragged->SetDraggedOverDockArea(NULL);
 	}
+
+	// Where the decorator window is not mapped (cursor-based tab drag, e.g. Linux), give the drag
+	// visible feedback through the mouse cursor. OnCursorQuery returns this override each move.
+	if (FPlatformApplicationMisc::RequiresCursorBasedTabDrag())
+	{
+		SetCursorOverride(EMouseCursor::GrabHandClosed);
+	}
 }
 
 /** @return The offset into the tab where the user grabbed in Slate Units. */
@@ -348,12 +365,19 @@ void FDockingDragOperation::DroppedOntoNothing()
 	const float DPIScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(PositionToDrop.X, PositionToDrop.Y);
 
 	const TSharedPtr<SWindow> NewWindowParent = MyTabManager->GetPrivateApi().GetParentWindow();
+	// An interrupted drag can reach here before OnDragged ever sized the decorator, which would make a
+	// zero-sized window. Fall back to the size captured at drag start.
+	FVector2D DroppedContentSize = CursorDecoratorWindow->GetSizeInScreen();
+	if (DroppedContentSize.X < 1.0 || DroppedContentSize.Y < 1.0)
+	{
+		DroppedContentSize = LastContentSize;
+	}
 	const TSharedRef<SWindow> NewWindow = UE::Slate::Private::CreateFloatingWindowForTab(
 		TabBeingDragged.ToSharedRef(),
 		MyTabManager.ToSharedRef(),
 		NewWindowParent,
 		PositionToDrop / DPIScale,
-		SWindow::ComputeWindowSizeForContent(CursorDecoratorWindow->GetSizeInScreen())
+		SWindow::ComputeWindowSizeForContent(DroppedContentSize)
 	);
 
 	TabOwnerAreaOfOrigin->GetTabManager()->GetPrivateApi().SetCanDoDeferredLayoutSave(true);
