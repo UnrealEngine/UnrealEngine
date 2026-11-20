@@ -45,6 +45,13 @@ struct FNetworkPhysicsActionPayload
 	}
 
 	virtual void DebugAction() const { UE_LOGF(LogChaos, Log, "		DEBUG || ActionPayload || DebugAction() Not Implemented!"); }
+
+	/**
+	 * Client: when true, a predicted copy of this action stays active after it is applied, and applies again in a resimulation that starts before its frame.
+	 * It is retired when the server confirms it, or when server state for its frame arrives without a confirmation. A producer that enqueues the action
+	 * again in each resimulation (for example from a physics thread simulation) does not need this. Gated by np2.Resim.NetworkedActions.ReplayUnconfirmedPredicted.
+	 */
+	virtual bool ShouldReplayUnconfirmedPrediction() const { return false; }
 };
 
 // Physics Thread Action Handler Interface API

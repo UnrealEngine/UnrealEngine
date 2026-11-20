@@ -251,6 +251,10 @@ namespace PhysicsReplicationCVars
 		static FAutoConsoleVariableRef CVarNetworkedActionsEnableDebugLogs(TEXT("np2.Resim.NetworkedActions.EnableDebugLogs"), bActionsEnableDebugLogs, TEXT("Enable logs for the networked Actions flow in non-shipping builds."));
 		int32 bActionsEquivalenceFrameWindow = 1;
 		static FAutoConsoleVariableRef CVarNetworkedActionsEquivalenceFrameWindow(TEXT("np2.Resim.NetworkedActions.EquivalenceFrameWindow"), bActionsEquivalenceFrameWindow, TEXT("Number of frames to look forward and behind when looking for equivalent actions in proposals when server produces an action or client re-produces an acton during resim, as well as in predicted actions when receiving a confirmed action from the server. A value of N means look at (CurrentFrame - N), CurrentFrame and (CurrentFrame + N)."));
+		bool bActionsReplayUnconfirmedPredicted = true;
+		static FAutoConsoleVariableRef CVarNetworkedActionsReplayUnconfirmedPredicted(TEXT("np2.Resim.NetworkedActions.ReplayUnconfirmedPredicted"), bActionsReplayUnconfirmedPredicted, TEXT("When true, a predicted action whose type opts in (FNetworkPhysicsActionPayload::ShouldReplayUnconfirmedPrediction) applies again in a resimulation that starts before its frame, until the server confirms it or server state for its frame arrives. When false, every predicted action applies once."));
+		bool bActionsServerApplyLateProposals = true;
+		static FAutoConsoleVariableRef CVarNetworkedActionsServerApplyLateProposals(TEXT("np2.Resim.NetworkedActions.ServerApplyLateProposals"), bActionsServerApplyLateProposals, TEXT("When true, the server confirms a proposed action for a frame it already simulated on the next frame it simulates, so it applies the action it confirms. When false, it confirms the action on that past frame, where it never applies on the server."));
 
 		bool bSimDecayNetPhysicsCompEnable = false;
 		static FAutoConsoleVariableRef CVarSimDecayNetPhysicsCompEnable(TEXT("np2.Resim.SimulationDecay.NetPhysicsComp.Enable"), bSimDecayNetPhysicsCompEnable, TEXT("Enable SimulationDecay for for sim-proxies running the NetworkPhysicsComponent."));
@@ -2840,6 +2844,22 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 				MutableAsyncInput->ReplicatedActionData.Reset();
 			}
 
+			// Server state newer than a prediction's frame, without a confirmation for it, means the server did not take the prediction, so it stops replaying.
+			// State for a frame can be the state that frame starts from, before its actions apply, so it settles only the frames before it. A confirmation
+			// that arrives later still applies in the next resimulation. Runs after the replicated actions, so a confirmation in this input retires it first.
+			if (!IsServer() && PhysicsReplicationCVars::ResimulationCVars::bActionsReplayUnconfirmedPredicted && PredictedActions.IsInitialized())
+			{
+				const int32 LastSettledFrame = GetLatestReceivedStateFrame() - 1;
+				const int32 NumRetired = PredictedActions.DeactivateUnconfirmedReplaysUpToFrame(LastSettledFrame);
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+				if (NumRetired > 0 && PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
+				{
+					UE_LOGF(LogChaos, Log, "PT  ++ CLIENT ++  ConsumeAsyncInput - Retired %d unconfirmed predicted action(s) at or before ServerFrame: %d",
+						NumRetired, (LastSettledFrame + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver())));
+				}
+#endif
+			}
+
 			// Receive Local Actions
 			if (AsyncInput->LocalActionData.Num() > 0)
 			{
@@ -2852,6 +2872,31 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 				MutableAsyncInput->LocalActionDataReliable.Reset();
 			}
 		}
+	}
+}
+
+namespace UE::NetworkPhysicsActions::Private
+{
+	static bool ShouldReplayUnconfirmedPrediction(const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance)
+	{
+		return PhysicsReplicationCVars::ResimulationCVars::bActionsReplayUnconfirmedPredicted
+			&& ActionInstance.IsValid()
+			&& ActionInstance.Get<FNetworkPhysicsActionPayload>().ShouldReplayUnconfirmedPrediction();
+	}
+
+	/**
+	 * The predicted entry a resimulation reuses when it produces ActionInstance again: an unapplied one in the window, or, for a prediction that
+	 * replays while unconfirmed and so stays active after it applies, an applied one on the same frame. An applied entry on another frame is a
+	 * different action, which must not take the place of this one.
+	 */
+	static FActionHistoryLocation FindPredictedToReuseInResim(const FActionHistory& PredictedActions, const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance, const int32 LocalFrame, const int32 FrameWindow)
+	{
+		const FActionHistoryLocation Unapplied = PredictedActions.FindEquivalentActionInRange(ActionInstance, (LocalFrame - FrameWindow), (LocalFrame + FrameWindow), /*bIncludeApplied*/false, /*bCheckSourceEquivalent*/true, /*bSkipClaimedThisResim*/true);
+		if (Unapplied.IsValid() || ShouldReplayUnconfirmedPrediction(ActionInstance) == false)
+		{
+			return Unapplied;
+		}
+		return PredictedActions.FindEquivalentActionInRange(ActionInstance, LocalFrame, LocalFrame, /*bIncludeApplied*/true, /*bCheckSourceEquivalent*/true, /*bSkipClaimedThisResim*/true);
 	}
 }
 
@@ -2958,8 +3003,19 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 			// Store the confirmed action exactly as received.
 			ConfirmedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, /*OverrideActionId*/0u, /*bClearActionId=*/false, bReliable);
 
+			// A prediction that replays while unconfirmed keeps its proposal's ActionId, so retire it by that id first, on any frame. The window
+			// below matches by source, and could retire the prediction of a different command of this source, or miss one the server applied late.
+			bool bPredictedActionDeactivated = false;
+			if (NewAction.ActionId != 0u && UE::NetworkPhysicsActions::Private::ShouldReplayUnconfirmedPrediction(NewActionInstance))
+			{
+				bPredictedActionDeactivated = PredictedActions.DeactivateUnconfirmedReplayById(NewAction.ActionId);
+			}
+
 			// Retire the predicted actions for this source within the leniency window. Per-frame atomicity: if any confirmed for this source arrives, the server emitted the complete set, so any client predictions for the same source on those frames are speculative-only and must be retired regardless of payload divergence.
-			const bool bPredictedActionDeactivated = PredictedActions.DeactivateEquivalentActionsInRange(NewActionInstance, (ActionLocalFrame - PredictionFrameWindow), (ActionLocalFrame + PredictionFrameWindow), /*bCheckSourceEquivalent*/true);
+			if (!bPredictedActionDeactivated)
+			{
+				bPredictedActionDeactivated = PredictedActions.DeactivateEquivalentActionsInRange(NewActionInstance, (ActionLocalFrame - PredictionFrameWindow), (ActionLocalFrame + PredictionFrameWindow), /*bCheckSourceEquivalent*/true);
+			}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
@@ -2991,6 +3047,25 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 	{
 		if (bServer) // Server locally produced action
 		{
+			// A proposal can be for a frame the server already simulated. Its confirmation goes on the first frame not yet applied, because the server applies only that frame on.
+			const auto GetServerApplyLocalFrame = [this, bIsProposedStyle](const int32 LocalFrame)
+				{
+					return (bIsProposedStyle && PhysicsReplicationCVars::ResimulationCVars::bActionsServerApplyLateProposals)
+						? FMath::Max(LocalFrame, LastAppliedActionLocalFrame + 1) : LocalFrame;
+				};
+
+			// The stored copy keeps the payload's ServerFrame, and clients apply the confirmation on that frame, so a moved action carries its new frame.
+			const auto WithServerFrame = [TickOffset](const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance, const int32 LocalFrame)
+				{
+					TInstancedStruct<FNetworkPhysicsActionPayload> Copy = ActionInstance;
+					FNetworkPhysicsActionPayload& Action = Copy.GetMutable<FNetworkPhysicsActionPayload>();
+					if (Action.ServerFrame != INDEX_NONE)
+					{
+						Action.ServerFrame = LocalFrame + TickOffset;
+					}
+					return Copy;
+				};
+
 			if (bIsProposedStyle == true)
 			{
 				bool bRejectedProposal = false;
@@ -3014,7 +3089,8 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 						if (bRejectedProposal)
 						{
 							// Override proposal but keep ActionId
-							ConfirmedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, ProposedActionInstance->Get().ActionId, /*bClearActionId=*/false, bReliable);
+							const int32 RejectedLocalFrame = GetServerApplyLocalFrame(ActionLocalFrame);
+							ConfirmedActions.AddAction(WithServerFrame(NewActionInstance, RejectedLocalFrame), RejectedLocalFrame, TickOffset, ProposedActionInstance->Get().ActionId, /*bClearActionId=*/false, bReliable);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 							if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
@@ -3025,10 +3101,10 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 						}
 						else // Accepted proposal
 						{
-							const int32 ProposedLocalFrame = PendingProposedActions.GetLocalFrame(MatchingProposalLocation);
+							const int32 ProposedLocalFrame = GetServerApplyLocalFrame(PendingProposedActions.GetLocalFrame(MatchingProposalLocation));
 
 							// Store the confirmed proposed action exactly as received from client (keeping the ActionId that the client set)
-							ConfirmedActions.AddAction(*ProposedActionInstance, ProposedLocalFrame, TickOffset, /*OverrideActionId*/0u, /*bClearActionId=*/false, bReliable);
+							ConfirmedActions.AddAction(WithServerFrame(*ProposedActionInstance, ProposedLocalFrame), ProposedLocalFrame, TickOffset, /*OverrideActionId*/0u, /*bClearActionId=*/false, bReliable);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 							if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
@@ -3053,12 +3129,13 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 
 			// Store the confirmed action and set a unique ActionId
 			const uint32 NewActionId = GetUniqueActionId_Internal();
-			ConfirmedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, NewActionId, /*bClearActionId=*/false, bReliable);
-			
+			const int32 ServerActionLocalFrame = GetServerApplyLocalFrame(ActionLocalFrame);
+			ConfirmedActions.AddAction(WithServerFrame(NewActionInstance, ServerActionLocalFrame), ServerActionLocalFrame, TickOffset, NewActionId, /*bClearActionId=*/false, bReliable);
+
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
 			{
-				UE_LOGF(LogChaos, Log, "PT %ls RegisterAction_Internal - ConfirmedActions.AddAction - Server Local Action - ActionId: %d - ServerFrame: %d - bIsResim: %d", (bServer ? TEXT(" -- SERVER -- ") : TEXT(" ++ CLIENT ++ ")), NewActionId, (ActionLocalFrame + TickOffset), bIsResim);
+				UE_LOGF(LogChaos, Log, "PT %ls RegisterAction_Internal - ConfirmedActions.AddAction - Server Local Action - ActionId: %d - ServerFrame: %d - bIsResim: %d", (bServer ? TEXT(" -- SERVER -- ") : TEXT(" ++ CLIENT ++ ")), NewActionId, (ServerActionLocalFrame + TickOffset), bIsResim);
 			}
 #endif
 			return;
@@ -3078,6 +3155,7 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 				return;
 			}
 
+			uint16 ProposalActionId = 0u;
 			if (bIsProposedStyle == true && bLocalControl == true)
 			{
 				// Autonomous-proxy proposing an action
@@ -3100,7 +3178,7 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 							const int32 ExistingPendingProposalLocalFrame = PendingProposedActions.GetLocalFrame(ExistingPendingProposalLocation);
 
 							// Try to claim a matching unapplied predicted entry from a prior pass within the leniency window so multiple resims of the producing frame do not stack duplicate unapplied predictions on the target frame. Source-equivalent so payload divergence across resim passes does not split the same logical action.
-							const FActionHistoryLocation ExistingPredictedLocation = PredictedActions.FindEquivalentActionInRange(*ExistingPendingProposal, (ExistingPendingProposalLocalFrame - PredictionFrameWindow), (ExistingPendingProposalLocalFrame + PredictionFrameWindow), /*bIncludeApplied*/false, /*bCheckSourceEquivalent*/true, /*bSkipClaimedThisResim*/true);
+							const FActionHistoryLocation ExistingPredictedLocation = UE::NetworkPhysicsActions::Private::FindPredictedToReuseInResim(PredictedActions, *ExistingPendingProposal, ExistingPendingProposalLocalFrame, PredictionFrameWindow);
 
 							if (ExistingPredictedLocation.IsValid())
 							{
@@ -3116,8 +3194,10 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 							}
 							else // No matching unclaimed predicted action found
 							{
-								// Store the equivalent proposed action as predicted and clear ActionId since no predicted action has an ActionId.
-								PredictedActions.AddAction(*ExistingPendingProposal, ExistingPendingProposalLocalFrame, TickOffset, /*OverrideActionId*/0u, /*bClearActionId=*/true);
+								// Store the equivalent proposed action as predicted and clear ActionId since no predicted action has an ActionId,
+								// except one that replays while unconfirmed: it keeps the proposal's ActionId, so a late confirmation can retire it.
+								const bool bKeepProposalActionId = UE::NetworkPhysicsActions::Private::ShouldReplayUnconfirmedPrediction(*ExistingPendingProposal);
+								PredictedActions.AddAction(*ExistingPendingProposal, ExistingPendingProposalLocalFrame, TickOffset, /*OverrideActionId*/0u, /*bClearActionId=*/!bKeepProposalActionId);
 
 	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 								if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
@@ -3135,6 +3215,7 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 				// Store the proposal action and set a unique ActionId
 				const uint32 NewActionId = GetUniqueActionId_Internal();
 				PendingProposedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, NewActionId, /*bClearActionId=*/false, bReliable);
+				ProposalActionId = static_cast<uint16>(NewActionId);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 				if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
@@ -3147,7 +3228,7 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 			if (bIsResim)
 			{
 				// Try to claim a matching unapplied predicted entry from a prior pass within the leniency window so multiple resims of the producing frame do not stack duplicate unapplied predictions on the target frame. Source-equivalent so payload divergence across resim passes does not split the same logical action.
-				const FActionHistoryLocation ExistingPredictedLocation = PredictedActions.FindEquivalentActionInRange(NewActionInstance, (ActionLocalFrame - PredictionFrameWindow), (ActionLocalFrame + PredictionFrameWindow), /*bIncludeApplied*/false, /*bCheckSourceEquivalent*/true, /*bSkipClaimedThisResim*/true);
+				const FActionHistoryLocation ExistingPredictedLocation = UE::NetworkPhysicsActions::Private::FindPredictedToReuseInResim(PredictedActions, NewActionInstance, ActionLocalFrame, PredictionFrameWindow);
 
 				if (ExistingPredictedLocation.IsValid())
 				{
@@ -3163,8 +3244,10 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 				}
 			}
 
-			// Store the predicted action.
-			PredictedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, /*OverrideActionId*/0u, /*bClearActionId=*/true);
+			// Store the predicted action. A prediction that replays while unconfirmed keeps its proposal's ActionId, so a confirmation the server
+			// applied on a later frame, outside the frame window, can still retire it.
+			const bool bKeepProposalActionId = ProposalActionId != 0u && UE::NetworkPhysicsActions::Private::ShouldReplayUnconfirmedPrediction(NewActionInstance);
+			PredictedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, /*OverrideActionId*/bKeepProposalActionId ? ProposalActionId : 0u, /*bClearActionId=*/!bKeepProposalActionId);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
@@ -3226,7 +3309,9 @@ void FAsyncNetworkPhysicsComponent::ApplyActionsForFrame(const int32 LocalFrame)
 	{
 		for (FActionHistoryEntry& PredictedActionEntry : PredictedFrameData->Entries)
 		{
-			if (FActionHistory::IsUsableEntry(PredictedActionEntry, /*bAllowApplied*/false) == false)
+			// An unconfirmed prediction that replays stays active after it is applied, so a resimulation through its frame applies it again.
+			const bool bReplayUnconfirmed = UE::NetworkPhysicsActions::Private::ShouldReplayUnconfirmedPrediction(PredictedActionEntry.ActionInstance);
+			if (FActionHistory::IsUsableEntry(PredictedActionEntry, /*bAllowApplied*/bReplayUnconfirmed && bIsResim) == false)
 			{
 				continue;
 			}
@@ -3234,17 +3319,17 @@ void FAsyncNetworkPhysicsComponent::ApplyActionsForFrame(const int32 LocalFrame)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
 			{
-				UE_LOGF(LogChaos, Log, "PT %ls ApplyActionsForFrame - Apply Predicted Action - Type: %ls - ServerFrame: %d - bIsResim: %d"
+				UE_LOGF(LogChaos, Log, "PT %ls ApplyActionsForFrame - Apply Predicted Action - Type: %ls - ServerFrame: %d - bIsResim: %d - bReplayUnconfirmed: %d"
 					, (IsServer() ? TEXT(" -- SERVER -- ") : TEXT(" ++ CLIENT ++ "))
 					, PredictedActionEntry.ActionInstance.GetScriptStruct() ? *PredictedActionEntry.ActionInstance.GetScriptStruct()->GetName() : TEXT("UNKNOWN ACTION")
-					, (LocalFrame + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver())), bIsResim);
+					, (LocalFrame + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver())), bIsResim, bReplayUnconfirmed);
 			}
 #endif
 
 			ActionHandler_Internal->ApplyAction_Internal(PredictedActionEntry.ActionInstance);
 
 			PredictedActionEntry.bApplied = true;
-			PredictedActionEntry.bActive = false;
+			PredictedActionEntry.bActive = bReplayUnconfirmed;
 		}
 	}
 }

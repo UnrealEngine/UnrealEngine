@@ -1211,7 +1211,8 @@ struct FActionHistory
 
 			for (FActionHistoryEntry& Entry : FrameData->Entries)
 			{
-				if (IsUsableEntry(Entry, /*bAllowApplied*/false) == false)
+				// Applied entries are included: an unconfirmed prediction that replays in resimulations stays active after it is applied.
+				if (IsUsableEntry(Entry, /*bAllowApplied*/true) == false)
 				{
 					continue;
 				}
@@ -1233,6 +1234,68 @@ struct FActionHistory
 		}
 
 		return bDeactivatedAny;
+	}
+
+	/**
+	 * Deactivate the active entry with ActionId that replays while unconfirmed, on any frame. Such an entry keeps its proposal's ActionId, and
+	 * the server's confirmation of that proposal carries it, also when the server applied the action on a frame outside the frame window.
+	 */
+	bool DeactivateUnconfirmedReplayById(const uint16 ActionId)
+	{
+		if (IsInitialized() == false || ActionId == 0u)
+		{
+			return false;
+		}
+
+		for (FActionHistoryFrameData& FrameData : FrameHistory)
+		{
+			if (FrameData.LocalFrame == INDEX_NONE)
+			{
+				continue;
+			}
+
+			for (FActionHistoryEntry& Entry : FrameData.Entries)
+			{
+				if (IsUsableEntry(Entry, /*bAllowApplied*/true) && GetRef(Entry.ActionInstance).ActionId == ActionId
+					&& GetRef(Entry.ActionInstance).ShouldReplayUnconfirmedPrediction())
+				{
+					Entry.bActive = false;
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	/** Deactivate the applied entries at or before MaxLocalFrame that replay while unconfirmed (FNetworkPhysicsActionPayload::ShouldReplayUnconfirmedPrediction). Returns how many. */
+	int32 DeactivateUnconfirmedReplaysUpToFrame(const int32 MaxLocalFrame)
+	{
+		int32 NumDeactivated = 0;
+
+		if (IsInitialized() == false || MaxLocalFrame == INDEX_NONE)
+		{
+			return NumDeactivated;
+		}
+
+		for (FActionHistoryFrameData& FrameData : FrameHistory)
+		{
+			if (FrameData.LocalFrame == INDEX_NONE || FrameData.LocalFrame > MaxLocalFrame)
+			{
+				continue;
+			}
+
+			for (FActionHistoryEntry& Entry : FrameData.Entries)
+			{
+				if (Entry.bActive && Entry.bApplied && Entry.ActionInstance.IsValid() && GetRef(Entry.ActionInstance).ShouldReplayUnconfirmedPrediction())
+				{
+					Entry.bActive = false;
+					++NumDeactivated;
+				}
+			}
+		}
+
+		return NumDeactivated;
 	}
 
 	/** Split actions to replicate into unreliable and reliable output arrays based on FActionHistoryEntry::bReliable */
