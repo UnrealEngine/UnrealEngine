@@ -79,7 +79,8 @@ static const FName NAME_SF_WEBGPU_ES3_1_DEFERRED(TEXT("SF_WEBGPU_ES3_1_DEFERRED"
 // ...5A020011: memory-only barriers in compute shaders are written as workgroup control barriers (PromoteMemoryBarriers)
 // ...5A020012: a shader whose device-scope barriers are written at workgroup scope carries that in its code
 // (WebGPUNarrowedBarriersOptionalDataKey), so cached results without it are compiled again
-static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A05A020012");
+// ...5A020013: a stub's compile output names the shader in one more warning and is always logged (bForceLogDiagnosticMessages)
+static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A05A020013");
 // Change to recompile every SF_WEBGPU_ES3_1 shader (and only those); ...01: the mobile tier's compute shaders over 8 or 10
 // storage buffers carry a gathered variant for devices with fewer than 16 per stage (Chrome on Apple GPUs has 10); ...03:
 // no dual-source blending slots in this tier again (...02 had them); ...05: stencil reads use the .x component
@@ -4012,6 +4013,12 @@ static void FinishWGSLStub(const FShaderCompilerInput& Input, FShaderCompilerOut
 	Output.Target = Input.Target;
 	Output.bSucceeded = true;
 	Output.SerializeShaderCodeValidation();
+	// The cook prints a successful job's warnings only with r.ShowShaderCompilerWarnings or r.ShaderDevelopmentMode: without
+	// this, a stub was silent in a cook. One line per stub naming the shader (the warnings above carry no file or entry point;
+	// added after the stub's first line was taken, so the stub's bytes do not change)
+	Output.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("warning: WGSL stub shader %s|%s (%s, %s): compiled to an empty shader, the pass that runs it does nothing on this tier"),
+		*Input.VirtualSourceFilePath, *Input.EntryPointName, *Input.ShaderFormat.ToString(), Why)));
+	Output.bForceLogDiagnosticMessages = true;
 }
 
 /** The compile path from preprocessed source; returns the WGSL bytes of a translated shader (0 for an error or a stub) */
@@ -5504,8 +5511,8 @@ TEST_CASE_NAMED(FShaderFormatWGSLBarrierTest, "Shaders::WGSL::Barriers", "[Edito
 				CHECK_MESSAGE(FString::Printf(TEXT("%s: %s"), *Where, Case.bStub ? TEXT("a stub") : TEXT("translated")), Sweep.Why.IsEmpty() != Case.bStub && (Bytes > 0) != Case.bStub);
 				CHECK_MESSAGE(FString::Printf(TEXT("%s: sweep counts %d / %d"), *Where, Sweep.MemoryBarriers, Sweep.DeviceScopeBarriers),
 					Sweep.MemoryBarriers == Case.MemoryBarriers && Sweep.DeviceScopeBarriers == Case.DeviceScopeBarriers);
-				CHECK_MESSAGE(FString::Printf(TEXT("%s: logs its messages exactly when a device scope was narrowed"), *Where),
-					Output.bForceLogDiagnosticMessages == (Case.DeviceScopeBarriers > 0));
+				CHECK_MESSAGE(FString::Printf(TEXT("%s: logs its messages exactly when a device scope was narrowed or it is a stub"), *Where),
+					Output.bForceLogDiagnosticMessages == (Case.bStub || Case.DeviceScopeBarriers > 0));
 				const bool bMemoryNote = Output.Errors.ContainsByPredicate([&IsBarrierNote](const FShaderCompilerError& Error) { return IsBarrierNote(Error, TEXT("memory barrier(s) without group sync")); });
 				const bool bDeviceNote = Output.Errors.ContainsByPredicate([&IsBarrierNote](const FShaderCompilerError& Error) { return IsBarrierNote(Error, TEXT("device-scope barrier(s)")); });
 				CHECK_MESSAGE(FString::Printf(TEXT("%s: the barrier notes only on a translated module"), *Where),
@@ -5557,6 +5564,66 @@ TEST_CASE_NAMED(FShaderFormatWGSLBarrierTest, "Shaders::WGSL::Barriers", "[Edito
 					CHECK_MESSAGE(FString::Printf(TEXT("%s: the WGSL has the barrier"), *Where),
 						Sweep.Wgsl.Contains(TEXT("workgroupBarrier()")) || Sweep.Wgsl.Contains(TEXT("storageBarrier()")));
 				}
+			}
+		}
+	}
+}
+
+// A shader with atomics on a texture (the hair strands visibility raster's InterlockedMax/InterlockedAdd on its RWTexture2D)
+// compiles to a stub whose compile output is always logged and names the shader; the same atomics on a buffer translate
+TEST_CASE_NAMED(FShaderFormatWGSLTextureAtomicsStubTest, "Shaders::WGSL::TextureAtomicsStub", "[EditorContext][EngineFilter]")
+{
+	if (!WGSL::FindTintLibrary() || !FPlatformMisc::GetEnvironmentVariable(TEXT("WEBGPU_NO_STUB_SHADERS")).IsEmpty())
+	{
+		return;
+	}
+	struct FCase
+	{
+		const TCHAR* What;
+		const TCHAR* Source;
+		bool bStub;
+	};
+	static const FCase Cases[] =
+	{
+		{ TEXT("atomics on a RWTexture2D"),
+			TEXT("RWTexture2D<uint> OutTex;\n[numthreads(8, 8, 1)]\nvoid MainCS(uint3 Id : SV_DispatchThreadID)\n{\n\tuint Old;\n\tInterlockedMax(OutTex[Id.xy], Id.x, Old);\n\tInterlockedAdd(OutTex[Id.xy + 1], 1);\n}\n"), true },
+		{ TEXT("atomics on a RWStructuredBuffer"),
+			TEXT("RWStructuredBuffer<uint> OutBuf;\n[numthreads(8, 8, 1)]\nvoid MainCS(uint3 Id : SV_DispatchThreadID)\n{\n\tuint Old;\n\tInterlockedMax(OutBuf[Id.y * 64 + Id.x], Id.x, Old);\n\tInterlockedAdd(OutBuf[Id.y * 64 + Id.x + 1], 1);\n}\n"), false },
+	};
+	for (const FCase& Case : Cases)
+	{
+		for (const FName Format : { NAME_SF_WEBGPU_ES3_1, NAME_SF_WEBGPU_SM5, NAME_SF_WEBGPU_ES3_1_DEFERRED })
+		{
+			FShaderCompilerInput Input;
+			Input.ShaderFormat = Format;
+			Input.Target.Frequency = SF_Compute;
+			Input.EntryPointName = TEXT("MainCS");
+			Input.VirtualSourceFilePath = TEXT("/Engine/Private/WGSLTextureAtomicsTest.usf");
+			FShaderCompilerOutput Output;
+			WGSL::FSweepInfo Sweep;
+			WGSL::GTintUnavailable = false;
+			const int32 Bytes = CompileWGSLShaderFrom(Input, Case.Source, Output, Sweep);
+			FString Messages;
+			for (const FShaderCompilerError& Error : Output.Errors)
+			{
+				Messages += Error.StrippedErrorMessage + TEXT(" | ");
+			}
+			const FString Where = FString::Printf(TEXT("%s, %s (messages: %s)"), Case.What, *Format.ToString(), *Messages);
+			CHECK_MESSAGE(FString::Printf(TEXT("%s: compiles"), *Where), Output.bSucceeded);
+			const FString Named = FString::Printf(TEXT("warning: WGSL stub shader /Engine/Private/WGSLTextureAtomicsTest.usf|MainCS (%s, texture atomics): "), *Format.ToString());
+			const bool bNamed = Output.Errors.ContainsByPredicate([&Named](const FShaderCompilerError& Error) { return Error.StrippedErrorMessage.StartsWith(Named); });
+			if (Case.bStub)
+			{
+				CHECK_MESSAGE(FString::Printf(TEXT("%s: a texture atomics stub"), *Where), Sweep.Why == TEXT("texture atomics") && Bytes == 0);
+				CHECK_MESSAGE(FString::Printf(TEXT("%s: the stub's messages are always logged"), *Where), Output.bForceLogDiagnosticMessages);
+				CHECK_MESSAGE(FString::Printf(TEXT("%s: one warning names the shader"), *Where), bNamed);
+				const FShaderCompilerError* First = Output.Errors.FindByPredicate([](const FShaderCompilerError& Error) { return Error.StrippedErrorMessage.StartsWith(TEXT("warning: WGSL stub (")); });
+				CHECK_MESSAGE(FString::Printf(TEXT("%s: the stub's first line names the cause"), *Where), First && First->StrippedErrorMessage.Contains(TEXT("have no WGSL equivalent")));
+			}
+			else
+			{
+				CHECK_MESSAGE(FString::Printf(TEXT("%s: translated"), *Where), Sweep.Why.IsEmpty() && Bytes > 0 && !bNamed && !Output.bForceLogDiagnosticMessages);
+				CHECK_MESSAGE(FString::Printf(TEXT("%s: the WGSL has the buffer atomics"), *Where), Sweep.Wgsl.Contains(TEXT("atomicMax(")) && Sweep.Wgsl.Contains(TEXT("atomicAdd(")));
 			}
 		}
 	}
