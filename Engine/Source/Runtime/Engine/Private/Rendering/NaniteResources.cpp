@@ -256,7 +256,16 @@ ERayTracingMode GetRayTracingMode()
 	ERayTracingMode Mode = RequestedMode;
 
 	static ERayTracingMode PreviousRequestedMode = ERayTracingMode::Fallback;
-	if (RequestedMode == ERayTracingMode::CLAS && !GRHIGlobals.RayTracing.SupportsClusterOps)
+	if (RequestedMode != ERayTracingMode::Fallback && !FDataDrivenShaderPlatformInfo::GetSupportsNaniteRayTracing(GMaxRHIShaderPlatform))
+	{
+		if (PreviousRequestedMode != RequestedMode)
+		{
+			UE_LOGF(LogNanite, Warning, "Unable to use r.RayTracing.Nanite.Mode %d because the shader platform doesn't support Nanite ray tracing (bSupportsNaniteRayTracing).", (int32)RequestedMode);
+		}
+
+		Mode = ERayTracingMode::Fallback;
+	}
+	else if (RequestedMode == ERayTracingMode::CLAS && !GRHIGlobals.RayTracing.SupportsClusterOps)
 	{
 		if (PreviousRequestedMode != RequestedMode)
 		{
@@ -3583,8 +3592,10 @@ void FNaniteVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 
 bool FNaniteVertexFactory::ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters)
 {
+	const bool bRayTracingHitGroup = Parameters.ShaderType->GetFrequency() == SF_RayHitGroup && FDataDrivenShaderPlatformInfo::GetSupportsNaniteRayTracing(Parameters.Platform);
+
 	bool bShouldCompile =
-		(Parameters.ShaderType->GetFrequency() == SF_Compute || Parameters.ShaderType->GetFrequency() == SF_RayHitGroup || (Parameters.ShaderType->GetFrequency() == SF_WorkGraphComputeNode && NaniteWorkGraphMaterialsSupported() && RHISupportsWorkGraphs(Parameters.Platform))) &&
+		(Parameters.ShaderType->GetFrequency() == SF_Compute || bRayTracingHitGroup || (Parameters.ShaderType->GetFrequency() == SF_WorkGraphComputeNode && NaniteWorkGraphMaterialsSupported() && RHISupportsWorkGraphs(Parameters.Platform))) &&
 		(Parameters.MaterialParameters.bIsUsedWithNanite || Parameters.MaterialParameters.bIsSpecialEngineMaterial) &&
 		Nanite::IsSupportedMaterialDomain(Parameters.MaterialParameters.MaterialDomain) &&
 		Nanite::IsSupportedBlendMode(Parameters.MaterialParameters) &&

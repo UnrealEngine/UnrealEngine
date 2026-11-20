@@ -68,6 +68,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsRayTracingOpacityMicromaps : 1;
 	uint32 bSupportsRayTracingCompactedSizeShader : 1; // Whether the RHI writes FRayTracingGeometryBuildParams::CompactedSizeOutputBuffer with FRayTracingCompactedSizeCS, whose body comes from the platform shader directory
 	uint32 bSupportsPathTracing : 1; // Whether real-time path tracer is supported on this platform (avoids compiling unnecessary shaders)
+	uint32 bSupportsNaniteRayTracing : 1; // Whether Nanite ray tracing (r.RayTracing.Nanite.Mode) is supported on this platform (avoids compiling unnecessary shaders)
 	uint32 bSupportsShaderExecutionReordering : 1; // Does the platform support Shader Execution Reordering extensions?
 
 	uint32 bSupportsUnrestrictedHalfFloatBuffers : 1;
@@ -461,6 +462,12 @@ public:
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsRayTracing && Infos[Platform].bSupportsPathTracing;
+	}
+
+	static inline const bool GetSupportsNaniteRayTracing(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return Infos[Platform].bSupportsRayTracing && Infos[Platform].bSupportsNaniteRayTracing;
 	}
 
 	static inline const bool GetSupportsShaderExecutionReordering(const FStaticShaderPlatform Platform)
