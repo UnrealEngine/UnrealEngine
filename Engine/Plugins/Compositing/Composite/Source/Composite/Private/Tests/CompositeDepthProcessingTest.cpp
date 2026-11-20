@@ -201,12 +201,12 @@ TEST_CLASS_WITH_FLAGS(FCompositeDepthProcessingTests, "Composite.UnitTests.Depth
 		UCompositePassMaterial* Disabled = AddMaterialPass();
 		Disabled->SetIsEnabled(false);
 		FCompositeTraversalContext Context;
-		Context.DepthCameraActorId = 42;
+		Context.SourceCameraActorId = 42;
 		FSceneRenderingBulkObjectAllocator Allocator;
 		Mesh->AddPreprocessingPasses(Context, Allocator);
 		ASSERT_THAT(IsFalse(Context.bIsDepthProcessing));
 		ASSERT_THAT(IsFalse(Context.bIsPreprocessing));
-		ASSERT_THAT(AreEqual(uint32(42), Context.DepthCameraActorId.GetValue()));
+		ASSERT_THAT(AreEqual(uint32(42), Context.SourceCameraActorId.GetValue()));
 		ASSERT_THAT(AreEqual(1, Context.PreprocessingPasses.Num()));
 		const auto& Pair = *Context.PreprocessingPasses.begin();
 		ASSERT_THAT(AreEqual(1, Pair.Value.Num()));

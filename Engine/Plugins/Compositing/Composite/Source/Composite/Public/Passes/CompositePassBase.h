@@ -43,8 +43,11 @@ struct FCompositeTraversalContext
 	/** Numeric output precision for all passes in a depth stack (including intermediate textures). */
 	EPixelFormat DepthOutputFormat = PF_FloatRGBA;
 
-	/** Source calibration for depth preprocessing. Never substitute the first rendering viewport's camera. */
-	TOptional<uint32> DepthCameraActorId;
+	/**
+	 * The Composite camera whose lens calibration drives preprocessing distortion (color and depth). Preprocessing runs
+	 * once per frame on whichever view renders first, so never substitute that viewport's camera.
+	 */
+	TOptional<uint32> SourceCameraActorId;
 
 	/**
 	 * Whether traversal builds pre-processing subgraphs, recorded into PreprocessingPasses below. Cleared by

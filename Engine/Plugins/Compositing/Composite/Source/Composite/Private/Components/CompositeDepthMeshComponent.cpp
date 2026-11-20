@@ -341,7 +341,7 @@ void UCompositeDepthMeshComponent::AddPreprocessingPasses(FCompositeTraversalCon
 	TGuardValue<EPixelFormat> PrecisionGuard(InContext.DepthOutputFormat,
 		DepthPrecision == ECompositeDepthPrecision::HalfFloat ? PF_FloatRGBA : PF_A32B32G32R32F);
 	AActor* Camera = CompositeActor->GetCameraActor().Get();
-	TGuardValue<TOptional<uint32>> CameraGuard(InContext.DepthCameraActorId, Camera ? TOptional<uint32>(Camera->GetUniqueID()) : TOptional<uint32>());
+	TGuardValue<TOptional<uint32>> CameraGuard(InContext.SourceCameraActorId, Camera ? TOptional<uint32>(Camera->GetUniqueID()) : TOptional<uint32>());
 
 	// Explicit sub-pass edges keep consumers of the same source independent, including color plate processing.
 	for (int32 Index = DepthPasses.Num() - 1; Index >= 0; --Index)
