@@ -1517,10 +1517,13 @@ const TArray<FTargetInfo>& FDesktopPlatformBase::GetTargetsForProject(const FStr
 		}
 	}
 
-	// Get the project source directory. If it doesn't exist, there are no targets for this project.
+	// Get the project source directory. If it doesn't exist, there are no targets for this project yet. Don't cache that: code can be
+	// added while the editor runs (Tools > New C++ Class), and a cached empty list would hide the project's new targets until a restart,
+	// so packaging would use the engine's UnrealGame target instead of the project's own target (UE-413063)
 	if (!IFileManager::Get().DirectoryExists(*ProjectSourceDir))
 	{
-		return ProjectFileToTargets.Add(NormalizedProjectFile, TArray<FTargetInfo>());
+		static const TArray<FTargetInfo> NoTargets;
+		return NoTargets;
 	}
 
 	// Otherwise, we'll have to run UBT to update it
