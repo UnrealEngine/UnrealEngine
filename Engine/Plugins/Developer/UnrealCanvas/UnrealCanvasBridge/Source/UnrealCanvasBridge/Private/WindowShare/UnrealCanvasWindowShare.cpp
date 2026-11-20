@@ -20,6 +20,7 @@
 #include "Null/NullWindow.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Templates/UnrealTemplate.h"
+#include "Toolkits/ToolkitManager.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -353,6 +354,22 @@ namespace UE::UnrealCanvasBridge::WindowShare
 	}
 #endif
 
+	/**
+	 * Closes every editor of the asset, each question one asks on the way answered by its default, as for an unattended
+	 * script. A share opens before any card shows it and closes when its card goes (deleted, cut, its canvas closed), so a
+	 * question then would wait on a modal no card shows, and with it the editor's tick and every tool call. An editor
+	 * whose default answer keeps it open stays: the Material Editor's, for changes not applied yet that closing would
+	 * lose. True when none is left open.
+	 */
+	static bool CloseEditorsUnasked(UAssetEditorSubsystem& Subsystem, UObject& Asset)
+	{
+		TGuardValue<bool> UnattendedWhileClosing(GIsRunningUnattendedScript, true);
+		Subsystem.CloseAllEditorsForAsset(&Asset);
+		// The subsystem forgets an editor only once its toolkit is destroyed, which can be a tick later; the toolkit
+		// manager lets go of one that closed at once.
+		return !FToolkitManager::Get().FindEditorForAsset(&Asset).IsValid();
+	}
+
 	static FString DescribePath(const FWidgetPath& Path)
 	{
 		if (!Path.IsValid())
@@ -377,12 +394,20 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		bool Resize(uint32 ShareId, int32 Width, int32 Height, TOptional<float> DpiScale, FShareInfo& OutShare, FString& OutError);
 		/** Closes one share, or every share for 0. */
 		void Close(uint32 ShareId, EClosedReason Reason);
-		bool CloseOne(uint32 ShareId, bool& bOutUnsaved);
-		void CloseNewest()
+		/** Closes a share a client asked to close, unless its editor asks about changes before closing (bOutKept). */
+		bool CloseOne(uint32 ShareId, bool& bOutUnsaved, bool& bOutKept);
+		/** CloseOne for each of ShareIds; 0 is the newest share. */
+		void CloseEach(TConstArrayView<uint32> ShareIds)
 		{
-			if (const FShare* Share = NewestShare())
+			for (uint32 ShareId : ShareIds)
 			{
-				Close(Share->Id, EClosedReason::Requested);
+				const FShare* Share = ShareId == 0 ? NewestShare() : FindShare(ShareId);
+				bool bUnsaved = false;
+				bool bKept = false;
+				if (Share)
+				{
+					CloseOne(Share->Id, bUnsaved, bKept);
+				}
 			}
 		}
 		TArray<FShareInfo> List() const;
@@ -419,6 +444,8 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		bool FindShareWorkArea(const FPlatformRect& Rect, FPlatformRect& OutArea) const;
 		ECursorShape GetCursorShape(const FShare& Share) const;
 		void AdoptModal();
+		/** The window's FUnrealCanvasWindowCapture::FLayer::Serial in the plan being built. */
+		uint64 SerialOf(const TSharedRef<SWindow>& Window);
 		void BuildPlans();
 		void WriteShots();
 		void CloseShare(FShare& Share, EClosedReason Reason);
@@ -440,6 +467,19 @@ namespace UE::UnrealCanvasBridge::WindowShare
 
 		TArray<TSharedRef<FShare>> Shares;
 		uint32 NextShareId = 1;
+		struct FWindowSerial
+		{
+			/** Tells the window planned from one made at its address after it went. */
+			TWeakPtr<SWindow> Window;
+			uint64 Serial = 0;
+			/** The last plan it was in, from PlanCount. */
+			uint64 PlanCount = 0;
+		};
+		/** The serials of the windows in the last plan and the one being built, by address. */
+		TMap<const SWindow*, FWindowSerial> WindowSerials;
+		uint64 NextWindowSerial = 1;
+		/** Plans built so far. */
+		uint64 PlanCount = 0;
 		FUnrealCanvasWindowStreamer Streamer;
 		FUnrealCanvasWindowCapture Capture;
 		TSharedPtr<FShareApplication> Application;
@@ -919,10 +959,12 @@ namespace UE::UnrealCanvasBridge::WindowShare
 				*Asset->GetName(), *StreamError);
 			return false;
 		}
-		if (Subsystem->FindEditorForAsset(Asset, false))
+		// An editor open elsewhere (the main window, a window of its own) is reopened in the shared window.
+		if (Subsystem->FindEditorForAsset(Asset, false) && !CloseEditorsUnasked(*Subsystem, *Asset))
 		{
-			// An editor open elsewhere (the main window, a window of its own) is reopened in the shared window.
-			Subsystem->CloseAllEditorsForAsset(Asset);
+			OutError = FString::Printf(TEXT("%s is open in another Unreal Editor window with changes that editor asks about before it "
+				"closes, so it stays there and can't open in a card."), *Asset->GetName());
+			return false;
 		}
 
 		int32 Slot = 0;
@@ -1054,7 +1096,9 @@ namespace UE::UnrealCanvasBridge::WindowShare
 			{
 				if (UAssetEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
 				{
-					Subsystem->CloseAllEditorsForAsset(Asset);
+					// The share goes whatever the editor answers (quitting, its window closed, an open that failed). A close a
+					// client asks for that the editor declines does not get here (CloseOne).
+					CloseEditorsUnasked(*Subsystem, *Asset);
 				}
 			}
 		}
@@ -1133,16 +1177,35 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		}
 	}
 
-	bool FManager::CloseOne(uint32 ShareId, bool& bOutUnsaved)
+	bool FManager::CloseOne(uint32 ShareId, bool& bOutUnsaved, bool& bOutKept)
 	{
 		bOutUnsaved = false;
-		const FShare* Share = FindShare(ShareId);
+		bOutKept = false;
+		FShare* Share = FindShare(ShareId);
 		if (!Share)
 		{
 			return false;
 		}
-		const UObject* Asset = Share->Asset.Get();
+		UObject* Asset = Share->Asset.Get();
 		bOutUnsaved = Asset && Asset->GetOutermost()->IsDirty();
+		UAssetEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (Asset && Subsystem && !Share->bEditorClosed)
+		{
+			CloseEditorsUnasked(*Subsystem, *Asset);
+			// This share's editor, not another editor of the asset: its major tab leaves the share's window as it closes.
+			const TSharedPtr<SDockTab> EditorTab = Share->TabManager.IsValid() ? Share->TabManager->OpenedTab.Pin() : nullptr;
+			if (EditorTab.IsValid() && Share->Host.IsValid() && EditorTab->GetParentWindow() == Share->Host)
+			{
+				// The window stays shared with the editor in it, so opening the asset in a card again shows those changes.
+				// Taking the window down would take the editor and the changes with it.
+				UE_LOGF(LogUnrealCanvasBridge, Log, "[WindowShare] share %u (%ls) stays open: its editor asks about changes before it closes",
+					ShareId, *Share->AssetPath);
+				bOutKept = true;
+				return false;
+			}
+			// The subsystem still lists the toolkit until it is destroyed; it is not asked to close twice.
+			Share->bEditorClosed = true;
+		}
 		Close(ShareId, EClosedReason::Requested);
 		return true;
 	}
@@ -1524,9 +1587,32 @@ namespace UE::UnrealCanvasBridge::WindowShare
 			*Modal->GetTitle().ToString(), ModalSize.X, ModalSize.Y, Before.X, Before.Y, Position.X, Position.Y, Target->Id);
 	}
 
+	uint64 FManager::SerialOf(const TSharedRef<SWindow>& Window)
+	{
+		FWindowSerial& Entry = WindowSerials.FindOrAdd(&Window.Get());
+		// A window made at the address of one that went is another window.
+		if (Entry.Serial == 0 || !Entry.Window.HasSameObject(&Window.Get()))
+		{
+			Entry.Window = Window;
+			Entry.Serial = NextWindowSerial++;
+		}
+		Entry.PlanCount = PlanCount;
+		return Entry.Serial;
+	}
+
 	void FManager::BuildPlans()
 	{
 		FSlateApplication& Slate = FSlateApplication::Get();
+		// A window left out of the last plan (gone, or hidden, as a tooltip window is between tooltips) gets a new serial
+		// when it is planned again, so no copy of it from before reaches a frame.
+		++PlanCount;
+		for (auto It = WindowSerials.CreateIterator(); It; ++It)
+		{
+			if (It.Value().PlanCount + 1 < PlanCount)
+			{
+				It.RemoveCurrent();
+			}
+		}
 		TArray<TSharedRef<SWindow>> Ordered;
 		Slate.GetAllVisibleWindowsOrdered(Ordered);
 
@@ -1599,10 +1685,11 @@ namespace UE::UnrealCanvasBridge::WindowShare
 			const FSlateRect HostRect = Share->Host->GetRectInScreen();
 			FUnrealCanvasWindowCapture::FPlan Plan;
 			Plan.ShareId = Share->Id;
+			Plan.Seq = PlanCount;
 			Plan.AppliedSeq = Share->AppliedSeq;
 			Plan.AppliedTime = Share->AppliedTime;
 			Plan.Cursor = State.Cursor;
-			Plan.Layers.Add({Share->Host.Get(), FIntPoint::ZeroValue, 1.0f});
+			Plan.Layers.Add({Share->Host.Get(), FIntPoint::ZeroValue, 1.0f, SerialOf(Share->Host.ToSharedRef())});
 			auto AddLayer = [&Plan, &Share, &HostRect, &HostPosition, this](const TSharedRef<SWindow>& Window)
 			{
 				if (IsHost(&Window.Get()) || !FSlateRect::DoRectanglesIntersect(HostRect, Window->GetRectInScreen()))
@@ -1610,7 +1697,8 @@ namespace UE::UnrealCanvasBridge::WindowShare
 					return;
 				}
 				const FVector2D Offset = FVector2D(Window->GetPositionInScreen()) - HostPosition;
-				Plan.Layers.Add({&Window.Get(), FIntPoint(FMath::RoundToInt32(Offset.X), FMath::RoundToInt32(Offset.Y)), Window->GetOpacity()});
+				Plan.Layers.Add({&Window.Get(), FIntPoint(FMath::RoundToInt32(Offset.X), FMath::RoundToInt32(Offset.Y)), Window->GetOpacity(),
+					SerialOf(Window)});
 				Share->Popups.Add(Window);
 			};
 			for (int32 Index = HostIndex + 1; Index < Ordered.Num(); ++Index)
@@ -1748,9 +1836,9 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		return FManager::Get().Resize(WindowId, Width, Height, DpiScale, OutShare, OutError);
 	}
 
-	bool CloseShare(uint32 WindowId, bool& bOutUnsaved)
+	bool CloseShare(uint32 WindowId, bool& bOutUnsaved, bool& bOutKept)
 	{
-		return FManager::Get().CloseOne(WindowId, bOutUnsaved);
+		return FManager::Get().CloseOne(WindowId, bOutUnsaved, bOutKept);
 	}
 
 	TArray<FShareInfo> ListShares()
@@ -1826,13 +1914,19 @@ namespace UE::UnrealCanvasBridge::WindowShare
 
 	static FAutoConsoleCommand GCloseCommand(
 		TEXT("UnrealCanvas.WindowShare.Close"),
-		TEXT("Closes a shared window and its editor. Argument: the share id, or all; the newest share without one."),
+		TEXT("Closes a shared window and its editor, as CloseSharedWindow does: one that asks about changes before closing stays "
+			 "open. Argument: the share id, or all; the newest share without one."),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
 			FManager& Manager = FManager::Get();
 			if (Args.Num() > 0 && Args[0] == TEXT("all"))
 			{
-				Manager.Close(0, EClosedReason::Requested);
+				TArray<uint32> ShareIds;
+				for (const FShareInfo& Share : Manager.List())
+				{
+					ShareIds.Add(Share.WindowId);
+				}
+				Manager.CloseEach(ShareIds);
 				return;
 			}
 			if (Args.Num() > 0)
@@ -1840,11 +1934,11 @@ namespace UE::UnrealCanvasBridge::WindowShare
 				const uint32 ShareId = static_cast<uint32>(FCString::Atoi(*Args[0]));
 				if (ShareId != 0)
 				{
-					Manager.Close(ShareId, EClosedReason::Requested);
+					Manager.CloseEach({ShareId});
 				}
 				return;
 			}
-			Manager.CloseNewest();
+			Manager.CloseEach({0u});
 		}));
 
 	static FAutoConsoleCommand GStatusCommand(

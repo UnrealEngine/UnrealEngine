@@ -571,6 +571,14 @@ public:
 	/** GetSurfaceInSlot with its geometry delayed as GetDelayed delays the
 	 *  primary's, so every surface moves in step with the page under it. */
 	bool GetDelayedSurfaceInSlot(int32 Slot, float DelaySeconds, FUnrealCanvasHolePunchRect& Out) const;
+	/** What a surface leaves out, as fractions of its size, its geometry delayed as GetDelayed delays the primary's:
+	 *  the page's boxes over it (the rect's Covers), and the box of each extra surface over it whose content its tier
+	 *  gave up on (IsSurfaceInSlotFailed), where the page draws that content itself. The page finds its covers at a few
+	 *  points of a surface and can miss an overlap between them, and the collapsed surface no longer draws over this
+	 *  one there. A timeline's track (a surface in a sync group, which the page's covers leave out of the other tracks)
+	 *  counts only while it is drawn at the group's time. Slot 0 is the primary, under every extra surface; 2 and up
+	 *  the extra surface given that slot. */
+	TArray<FBox2f> GetDelayedCovers(int32 Slot, float DelaySeconds) const;
 
 	/** Content state of the viewports after the punch's own (slot 1 a mesh
 	 *  wipe's B side, 2+ the extra surfaces): each client reports the

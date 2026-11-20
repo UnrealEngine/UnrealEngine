@@ -30,6 +30,10 @@ struct FUnrealCanvasWindowFrame
 	double AppliedTime = 0.0;
 	/** When the render thread queued the copy of the window's back buffer. */
 	double CopyTime = 0.0;
+	/** The latest copy of any window composited into the frame, the host's or a popup's: how new the picture is. */
+	double NewestCopyTime = 0.0;
+	/** The capture plan it was composited to (FPlan::Seq): where the popups were and which cursor showed. */
+	uint64 PlanSeq = 0;
 	/** When the composite was done. */
 	double PublishTime = 0.0;
 	/** Windows composited: the host and the popups over it. */

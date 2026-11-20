@@ -154,6 +154,18 @@ public:
 	 *  open and parked on its first frame when its time comes. */
 	static constexpr double WindowLeadSeconds = 0.25;
 
+	/** Whether a member with that window is on at group time GroupTime; one without a window always is. */
+	static bool IsInWindow(double GroupTime, bool bHasWindow, double WindowStart, double WindowEnd)
+	{
+		return !bHasWindow || (GroupTime >= WindowStart && GroupTime < WindowEnd);
+	}
+
+	/** A member's own time at group time GroupTime, from its window's start: what its opacity and volume keys go by. */
+	static double LocalSecondsAt(double GroupTime, bool bHasWindow, double WindowStart)
+	{
+		return GroupTime - (bHasWindow ? WindowStart : 0.0);
+	}
+
 	/** A member playing with a running clock but off it by a frame or more is
 	 *  trimmed by playing slightly fast or slow, on a player that can: the rate
 	 *  it should play at next, given the rate it plays at and how far behind the
