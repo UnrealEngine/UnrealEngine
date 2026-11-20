@@ -575,7 +575,7 @@ public:
 	UE_API void AddLink(UObject* ObjectOrMacro, const FString& OutputPinPath, const FString& InputPinPath);
 
 	/**
-	 * Removes the link between an output pin and an input pin.
+	 * Removes the link between an output pin and an input pin, also of an orphaned pin (see PinDetails' bIsOrphaned).
 	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
 	 * @param OutputPinPath Path of the linked output pin: "NodeName.PinName".
 	 * @param InputPinPath Path of the linked input pin: "NodeName.PinName".
@@ -584,7 +584,8 @@ public:
 	UE_API void RemoveLink(UObject* ObjectOrMacro, const FString& OutputPinPath, const FString& InputPinPath);
 
 	/**
-	 * Removes every link of a pin, as the graph editor's "Break All Pin Links" menu entry does.
+	 * Removes every link of a pin, as the graph editor's "Break All Pin Links" menu entry does, also of an orphaned pin (see
+	 * PinDetails' bIsOrphaned).
 	 * @param ObjectOrMacro The Customizable Object, or macro (GetMacro), whose graph to edit.
 	 * @param PinPath Path of an input or output pin of the graph: "NodeName.PinName".
 	 * @param Direction "Input" or "Output", as for SetPinName.
