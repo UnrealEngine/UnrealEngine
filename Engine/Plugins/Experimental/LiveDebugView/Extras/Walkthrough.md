@@ -410,7 +410,7 @@ else's stats.
   client) its MCP server is running, which makes it ask the server for a replicator. No replicators exist until a
   player with cheats connects. The tools are only reachable while the MCP server runs
   (`-ModelContextProtocolStartServer`, or `ModelContextProtocol.StartServer` in the console), on localhost.
-- **Console commands:** Live Debug View doesn't run them; agents use the engine's ConsoleToolset (`RunConsoleCommand`).
+- **Console commands:** Live Debug View doesn't run them; agents use the engine's console toolset (`Engine.ConsoleSubsystem.RunConsoleCommand`).
   `LiveDebugView.Cheat <command>` (`LiveDebugViewCommands.cpp`) covers the one case that can't: a cheat sent while the
   debug camera is on, which it sends as the real controller (`FScopedDebugCameraOwner`) so the server RPC has a
   connection.

@@ -26,7 +26,7 @@ import urllib.request
 
 PROTOCOL_VERSION = "2025-06-18"
 TOOL_PREFIX = "debugview_"
-# The MCP server's own tools, e.g. call_tool {"toolset_name": "ConsoleToolset.ConsoleToolset", "tool_name": "RunConsoleCommand", "arguments": {"command": "God"}}.
+# The MCP server's own tools, e.g. call_tool {"toolset_name": "Engine.ConsoleSubsystem", "tool_name": "RunConsoleCommand", "arguments": {"command": "God"}}.
 SERVER_TOOLS = ("call_tool", "list_toolsets", "describe_toolsets")
 
 
