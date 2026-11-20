@@ -29,6 +29,7 @@
 #include "Engine/TextureCube.h"
 #include "Engine/TextureCubeArray.h"
 #include "Engine/VolumeTexture.h"
+#include "GameFramework/Actor.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
@@ -121,11 +122,22 @@ static FAutoConsoleVariableRef CVar_IasStreamingVisualizerMiniMapShow(
 	TEXT("map matches the [n] in the HUD table and on the asset's label.")
 );
 
+static FString GIasStreamingVisualizerFilter;
+static FAutoConsoleVariableRef CVar_IasStreamingVisualizerFilter(
+	TEXT("ias.StreamingVisualizer.Filter"),
+	GIasStreamingVisualizerFilter,
+	TEXT("Parts of names to show, separated by +, ignoring case, e.g. Altar+BigBush. Empty shows everything. When set, the ")
+	TEXT("labels and minimap only show meshes whose actor name or class path, or the path of one of whose textures or meshes, ")
+	TEXT("contains one of them, and the HUD table only lists the textures and meshes of those meshes and assets whose path ")
+	TEXT("contains one.")
+);
+
 // Saved settings are always excluded from shipping builds, even if UE_IAX_DEBUG_EVENTS_ENABLED is turned on there.
 #if !UE_BUILD_SHIPPING
 /**
  * The display cvars kept across sessions, which double as their config keys. ias.StreamingVisualizer itself is left
- * out, as the HUD panel does with iax.ShowDebugHud, so a visualizer left on does not reappear next session.
+ * out, as the HUD panel does with iax.ShowDebugHud, so a visualizer left on does not reappear next session. So is
+ * .Filter, so a forgotten filter does not hide everything next session.
  */
 static const TCHAR* const PersistentCVarNames[] =
 {
@@ -163,6 +175,9 @@ static constexpr double DeferredEventSeconds = 2.0;
 static constexpr int32 MaxPendingEvents = 1 << 16;
 
 static constexpr int32 MaxRecentEvents = 64;
+
+/** Assets whose path match against ias.StreamingVisualizer.Filter is cached, beyond which the cache is emptied. */
+static constexpr int32 MaxAssetFilterMatches = 16384;
 
 namespace StreamingVisualizer
 {
@@ -424,6 +439,8 @@ void FIoStoreOnDemandStreamingVisualizer::SetEnabled(bool bInEnabled)
 		HttpRequestLanes.Empty();
 		MiniMapViews.Empty();
 		MiniMapViewsThisFrame.Empty();
+		AssetFilterMatches.Empty();
+		HudFilterMatches.Empty();
 		NumLabelsDrawn = 0;
 		PendingIasRequests = 0;
 		NumHttpCompleted = 0;
@@ -456,6 +473,7 @@ bool FIoStoreOnDemandStreamingVisualizer::Tick(float DeltaTime)
 	TRACE_CPUPROFILER_EVENT_SCOPE(IasVisualizer_Tick);
 
 	const double Now = FPlatformTime::Seconds();
+	UpdateFilter();
 	IndexCreatedObjects();
 	ReattributeInFlightRequests(Now);
 	PruneAssetIndex(Now);
@@ -771,7 +789,22 @@ void FIoStoreOnDemandStreamingVisualizer::AddRecentEvent(FRecentEvent&& Recent)
 {
 	if (RecentEvents.Num() >= MaxRecentEvents)
 	{
-		RecentEvents.RemoveAt(0, EAllowShrinking::No);
+		// Rows the filter hides go first, so they do not push the shown ones out. They are kept until then, as the meshes
+		// that let a row through may only be found after its request finishes.
+		int32 RemoveIndex = 0;
+		if (!FilterFragments.IsEmpty())
+		{
+			const int32 HiddenIndex = RecentEvents.IndexOfByPredicate([this](const FRecentEvent& Event)
+			{
+				return !PassesFilter(FObjectKey(Event.Asset.Get()));
+			});
+			if (HiddenIndex == INDEX_NONE && !PassesFilter(FObjectKey(Recent.Asset.Get())))
+			{
+				return;
+			}
+			RemoveIndex = HiddenIndex != INDEX_NONE ? HiddenIndex : 0;
+		}
+		RecentEvents.RemoveAt(RemoveIndex, EAllowShrinking::No);
 	}
 	RecentEvents.Add(MoveTemp(Recent));
 }
@@ -1511,6 +1544,20 @@ static int32 ComputeFootprint(const FVector (&WorldCorners)[8], FVector2D (&OutH
 	return Overlay::ComputeConvexHull(MakeArrayView(TopDown), OutHull);
 }
 
+/** The static or skinned mesh the component draws, streamable or not. */
+static UStreamableRenderAsset* GetComponentMesh(const UPrimitiveComponent& Component)
+{
+	if (const UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(&Component))
+	{
+		return StaticMeshComponent->GetStaticMesh();
+	}
+	if (const USkinnedMeshComponent* SkinnedMeshComponent = Cast<USkinnedMeshComponent>(&Component))
+	{
+		return SkinnedMeshComponent->GetSkinnedAsset();
+	}
+	return nullptr;
+}
+
 } // namespace StreamingVisualizer::Overlay
 
 void FIoStoreOnDemandStreamingVisualizer::AddTrackedAssetComponents(double Now)
@@ -1624,15 +1671,7 @@ void FIoStoreOnDemandStreamingVisualizer::GatherComponentAssets()
 			}
 		}
 
-		UStreamableRenderAsset* MeshAsset = nullptr;
-		if (const UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(Component))
-		{
-			MeshAsset = StaticMeshComponent->GetStaticMesh();
-		}
-		else if (const USkinnedMeshComponent* SkinnedMeshComponent = Cast<USkinnedMeshComponent>(Component))
-		{
-			MeshAsset = SkinnedMeshComponent->GetSkinnedAsset();
-		}
+		UStreamableRenderAsset* MeshAsset = Overlay::GetComponentMesh(*Component);
 		if (MeshAsset && MeshAsset->IsStreamable())
 		{
 			Entry->Assets.Add(MeshAsset);
@@ -1784,6 +1823,12 @@ void FIoStoreOnDemandStreamingVisualizer::UpdateOverlayColor(FOverlayComponent& 
 {
 	using namespace StreamingVisualizer;
 
+	// Components the filter hides stay Resident, which the labels and minimap skip.
+	if (!PassesFilter(Entry))
+	{
+		return;
+	}
+
 	for (const TWeakObjectPtr<UStreamableRenderAsset>& WeakAsset : Entry.Assets)
 	{
 		UStreamableRenderAsset* Asset = WeakAsset.Get();
@@ -1812,6 +1857,108 @@ void FIoStoreOnDemandStreamingVisualizer::UpdateOverlayColor(FOverlayComponent& 
 			Entry.LabelAsset = Asset;
 		}
 	}
+}
+
+void FIoStoreOnDemandStreamingVisualizer::UpdateFilter()
+{
+	HudFilterMatches.Reset();
+	if (GIasStreamingVisualizerFilter.Equals(AppliedFilter, ESearchCase::CaseSensitive))
+	{
+		return;
+	}
+	AppliedFilter = GIasStreamingVisualizerFilter;
+	// Not commas, which -ExecCmds and -DPCVars split on.
+	AppliedFilter.ParseIntoArray(FilterFragments, TEXT("+"), true);
+	for (FString& Fragment : FilterFragments)
+	{
+		Fragment.TrimStartAndEndInline();
+	}
+	FilterFragments.RemoveAll([](const FString& Fragment)
+	{
+		return Fragment.IsEmpty();
+	});
+	++FilterSerial;
+	AssetFilterMatches.Reset();
+}
+
+bool FIoStoreOnDemandStreamingVisualizer::MatchesFilter(const FString& Name) const
+{
+	return FilterFragments.ContainsByPredicate([&Name](const FString& Fragment)
+	{
+		return Name.Contains(Fragment, ESearchCase::IgnoreCase);
+	});
+}
+
+bool FIoStoreOnDemandStreamingVisualizer::AssetPathMatchesFilter(const UStreamableRenderAsset& Asset)
+{
+	const FObjectKey Key(&Asset);
+	if (const bool* bCachedMatch = AssetFilterMatches.Find(Key))
+	{
+		return *bCachedMatch;
+	}
+	const bool bMatches = MatchesFilter(Asset.GetPathName());
+	// Entries for unloaded assets are not removed, so the cache is emptied once it is large rather than grow all session.
+	if (AssetFilterMatches.Num() >= MaxAssetFilterMatches)
+	{
+		AssetFilterMatches.Reset();
+	}
+	AssetFilterMatches.Add(Key, bMatches);
+	return bMatches;
+}
+
+bool FIoStoreOnDemandStreamingVisualizer::PassesFilter(FOverlayComponent& Entry)
+{
+	if (FilterFragments.IsEmpty())
+	{
+		return true;
+	}
+	// Decided once the assets are gathered, since one of them may be what matches.
+	if (!Entry.bAssetsGathered)
+	{
+		return false;
+	}
+	if (Entry.FilterSerial != FilterSerial)
+	{
+		const UPrimitiveComponent* Component = Entry.Component.Get();
+		const AActor* Owner = Component ? Component->GetOwner() : nullptr;
+		bool bPasses = Owner && (MatchesFilter(Owner->GetName()) || MatchesFilter(Owner->GetClass()->GetPathName()));
+		// Assets only holds streamable assets, and the mesh can be named in the filter even when it does not stream.
+		const UStreamableRenderAsset* MeshAsset = Component ? StreamingVisualizer::Overlay::GetComponentMesh(*Component) : nullptr;
+		bPasses = bPasses || (MeshAsset && AssetPathMatchesFilter(*MeshAsset));
+		for (int32 AssetIndex = 0; !bPasses && AssetIndex < Entry.Assets.Num(); ++AssetIndex)
+		{
+			const UStreamableRenderAsset* Asset = Entry.Assets[AssetIndex].Get();
+			bPasses = Asset && AssetPathMatchesFilter(*Asset);
+		}
+		Entry.bPassesFilter = bPasses;
+		Entry.FilterSerial = FilterSerial;
+	}
+	return Entry.bPassesFilter;
+}
+
+bool FIoStoreOnDemandStreamingVisualizer::PassesFilter(const FObjectKey& AssetKey)
+{
+	if (FilterFragments.IsEmpty())
+	{
+		return true;
+	}
+	if (const bool* bCachedPass = HudFilterMatches.Find(AssetKey))
+	{
+		return *bCachedPass;
+	}
+	bool bPasses = false;
+	if (const UStreamableRenderAsset* Asset = Cast<UStreamableRenderAsset>(AssetKey.ResolveObjectPtr()))
+	{
+		// ComponentsByAsset is only filled while the labels or minimap are shown, so otherwise only the asset's own path counts.
+		const TArray<FObjectKey, TInlineAllocator<4>>* Components = ComponentsByAsset.Find(AssetKey);
+		bPasses = AssetPathMatchesFilter(*Asset) || (Components && Components->ContainsByPredicate([this](const FObjectKey& ComponentKey)
+		{
+			FOverlayComponent* Entry = OverlayComponents.Find(ComponentKey);
+			return Entry && Entry->Component.IsValid() && PassesFilter(*Entry);
+		}));
+	}
+	HudFilterMatches.Add(AssetKey, bPasses);
+	return bPasses;
 }
 
 StreamingVisualizer::Overlay::EColor FIoStoreOnDemandStreamingVisualizer::GetAssetColor(UStreamableRenderAsset& Asset, double Now, float& OutPulseAge)
@@ -2734,6 +2881,8 @@ void FIoStoreOnDemandStreamingVisualizer::DrawHud(UCanvas* Canvas, double Now)
 	{
 		return;
 	}
+	// Components gathered since the events were processed this tick can let more assets through.
+	HudFilterMatches.Reset();
 
 	FHudLayout Layout;
 	Layout.Font = GEngine->GetSmallFont();
@@ -2750,6 +2899,11 @@ void FIoStoreOnDemandStreamingVisualizer::DrawHud(UCanvas* Canvas, double Now)
 		NumCacheCompleted, double(CacheBytes) / (1024.0 * 1024.0),
 		NumFailed, NumCanceled,
 		DroppedEventsTotal > 0 ? *FString::Printf(TEXT("  dropped %u"), DroppedEventsTotal) : TEXT("")), FLinearColor::White });
+	// The totals above count everything, so the filter is named to explain rows they count that are not listed.
+	if (!FilterFragments.IsEmpty())
+	{
+		Lines.Add({ FString::Printf(TEXT("Filter: %s"), *FString::Join(FilterFragments, TEXT(" + "))), FLinearColor::White });
+	}
 	AddHudStreamingQualityLine(Lines);
 	// The legend is one line of differently colored words, so it is laid out separately and drawn after the first lines.
 	const int32 LegendLineIndex = Lines.Num();
@@ -2910,6 +3064,10 @@ void FIoStoreOnDemandStreamingVisualizer::AddHudInFlightLines(TArray<FHudLine>& 
 			AddMip(FindOrAddAsset(Pair.Key, FIoChunkId()), Arrived.MipIndex, Arrived.Offset, Arrived.Size, Arrived.ArrivalTime, EMipState::Arrived);
 		}
 	}
+	Assets.RemoveAll([this](const FAssetRows& Rows)
+	{
+		return !PassesFilter(Rows.Asset);
+	});
 
 	// An asset is as far along as its least advanced mip: anything still queued or downloading holds the rest back.
 	struct FSharedDownload
@@ -3169,6 +3327,11 @@ void FIoStoreOnDemandStreamingVisualizer::AddHudCompletedLines(TArray<FHudLine>&
 		if (Age > HudSeconds)
 		{
 			break;
+		}
+		if (!PassesFilter(FObjectKey(Recent.Asset.Get())))
+		{
+			--RecentIndex;
+			continue;
 		}
 
 		if (Recent.bSummary)

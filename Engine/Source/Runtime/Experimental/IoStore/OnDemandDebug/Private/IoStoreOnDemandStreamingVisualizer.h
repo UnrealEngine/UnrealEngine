@@ -214,6 +214,9 @@ private:
 		/** Added beyond the minimap's range as the nearest mesh of a download, so its number can be docked at the edge. */
 		bool bMiniMapEdge = false;
 		bool bAssetsGathered = false;
+		/** Whether ias.StreamingVisualizer.Filter shows the component, decided when FilterSerial last changed. */
+		bool bPassesFilter = false;
+		uint32 FilterSerial = 0;
 	};
 
 	/** Attribution made when the request was issued, so the completion is credited to the same asset. */
@@ -276,6 +279,16 @@ private:
 	void RemoveOverlayComponent(const FObjectKey& Key);
 	/** Sets the component's color, arrival flash and label from its most important asset. */
 	void UpdateOverlayColor(FOverlayComponent& Entry, double Now);
+
+	/** Parses ias.StreamingVisualizer.Filter when it has changed, and resets HudFilterMatches for the new tick. */
+	void UpdateFilter();
+	/** Whether Name contains one of the filter's fragments, ignoring case. */
+	bool MatchesFilter(const FString& Name) const;
+	bool AssetPathMatchesFilter(const UStreamableRenderAsset& Asset);
+	/** True when no filter is set, or the component's actor name or class path, or one of its assets' paths, matches it. */
+	bool PassesFilter(FOverlayComponent& Entry);
+	/** True when no filter is set, or the asset's path matches it, or a component that passes it uses the asset. */
+	bool PassesFilter(const FObjectKey& AssetKey);
 	/** One label per asset with lines to its meshes, kept on screen and docked at the edges. */
 	void DrawLabels(UCanvas* Canvas, double Now);
 	/** Width of Text in the small font, summed from per-character widths measured once (kerning is ignored). */
@@ -405,6 +418,15 @@ private:
 	/** View locations drawn last frame, which the minimap covers, and those being drawn this frame. */
 	TArray<FVector> MiniMapViews;
 	TArray<FVector> MiniMapViewsThisFrame;
+	/** ias.StreamingVisualizer.Filter as last parsed, and its fragments. No fragments shows everything. */
+	FString AppliedFilter;
+	TArray<FString> FilterFragments;
+	/** Changed with the filter, so components decide again whether they pass it. */
+	uint32 FilterSerial = 1;
+	/** Whether each asset's path matches the filter, kept until the filter changes. */
+	TMap<FObjectKey, bool> AssetFilterMatches;
+	/** PassesFilter results for assets, reset each tick and each HUD draw, as the components using an asset change. */
+	TMap<FObjectKey, bool> HudFilterMatches;
 	int32 NumLabelsDrawn = 0;
 
 	int32 PendingIasRequests = 0;
