@@ -210,10 +210,22 @@ namespace UE::UAF
 		//     }
 		// }
 		//
+		// A node can also push scoped data in its constructor, or during a rebuild in its PreUpdate, so that the
+		// nodes it constructs can read it. It must pop the data before it returns. TUAFScopedTypeGuard does both:
+		//
+		// FMyNode::FMyNode(FUAFAnimGraphUpdateContext& Context)
+		// {
+		//     TUAFScopedTypeGuard ScopedDataGuard(Context, &MyScopedData);
+		//     AddChild(ChildDesc->CreateInstance(Context));
+		// }
+		//
+		// Nodes must only push during their PreUpdate or their construction but the context owner can push at any time
 		template<class ScopedType>
 		void PushScoped(ScopedType* ScopedData);
 
 		// Pops a scoped type from the scoped type stack
+		// Nodes must only pop during their PostUpdate, or before the PreUpdate or the construction that pushed it
+		// returns, but the context owner can pop at any time
 		// @see FUAFAnimGraphUpdateContext::PushScoped for details
 		template<class ScopedType>
 		void PopScoped(ScopedType* ScopedData);
@@ -444,6 +456,37 @@ namespace UE::UAF
 #endif
 
 	/**
+	 * TUAFScopedTypeGuard
+	 *
+	 * Pushes scoped data on construction and pops it on destruction, so that every return path pops it.
+	 * Use it when a node publishes scoped data to the nodes it constructs, in its constructor or during a rebuild in
+	 * its PreUpdate. A push in PreUpdate that lasts until PostUpdate still needs PushScoped and PopScoped.
+	 * @see FUAFAnimGraphUpdateContext::PushScoped
+	 */
+	template<class ScopedType>
+	class TUAFScopedTypeGuard
+	{
+	public:
+		UE_NONCOPYABLE(TUAFScopedTypeGuard);
+
+		UE_NODISCARD_CTOR TUAFScopedTypeGuard(FUAFAnimGraphUpdateContext& InContext, ScopedType* InScopedData)
+			: Context(InContext)
+			, ScopedData(InScopedData)
+		{
+			Context.PushScoped(ScopedData);
+		}
+
+		~TUAFScopedTypeGuard()
+		{
+			Context.PopScoped(ScopedData);
+		}
+
+	private:
+		FUAFAnimGraphUpdateContext& Context;
+		ScopedType* ScopedData;
+	};
+
+	/**
 	 * FUAFEvaluateValuesArgs
 	 *
 	 * Contains the necessary machinery for evaluating a list of AnimOps to produce a set of output values.
@@ -578,7 +621,9 @@ namespace UE::UAF
 		ScopedTypeStackTop.ScopedData = ScopedData;
 
 #if DO_CHECK
-		checkf(CurrentActiveNode != nullptr && IsNodePreUpdating(CurrentActiveNode), TEXT("Scoped types can only be pushed during PreUpdate."));
+		// A node constructed outside of the traversal pushes with no active node, and a node constructed during the
+		// PreUpdate of its parent pushes on behalf of that parent
+		checkf(CurrentActiveNode == nullptr || IsNodePreUpdating(CurrentActiveNode), TEXT("Scoped types can only be pushed during PreUpdate, during construction, or outside of the update traversal."));
 		ScopedTypeStackTop.Owner = CurrentActiveNode;
 #endif
 	}
@@ -590,8 +635,12 @@ namespace UE::UAF
 		checkf(ScopedData != nullptr, TEXT("Cannot pop a null scoped type."));
 		checkf(ScopedTypeStackTop.PrevStackEntry != nullptr, TEXT("Attempting to pop a scoped type when none was pushed."));
 		checkf(ScopedTypeStackTop.TypeId == ScopedType::TypeId, TEXT("Attempting to pop a scoped type that doesn't match the current top entry."));
+		checkf(ScopedTypeStackTop.ScopedData == ScopedData, TEXT("Attempting to pop a scoped type instance that isn't the current top entry."));
 		checkf(ScopedTypeStackTop.Owner == CurrentActiveNode, TEXT("Attempting to pop a scoped type when the active node isn't the one that pushed it."));
-		checkf(CurrentActiveNode != nullptr && IsNodePostUpdating(CurrentActiveNode), TEXT("Scoped types can only be popped during PostUpdate."));
+
+		// The owner is the same node, so a pop during PreUpdate closes a push of that same PreUpdate, or of a
+		// construction within it
+		checkf(CurrentActiveNode == nullptr || IsNodePreUpdating(CurrentActiveNode) || IsNodePostUpdating(CurrentActiveNode), TEXT("Scoped types can only be popped during PostUpdate, during the PreUpdate that pushed them, or outside of the update traversal."));
 #endif
 
 		// Restore our previous scoped type
