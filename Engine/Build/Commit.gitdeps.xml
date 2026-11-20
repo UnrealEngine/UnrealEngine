@@ -106437,20 +106437,6 @@
     <File Name="Engine/Plugins/VirtualProduction/CameraCalibrationML/Content/Python/init_unreal.py" Hash="74d18594153b59e648ef593caa67f0e6c765c23c" />
     <File Name="Engine/Plugins/VirtualProduction/CaptureData/Content/BP_ImageSequence_SetCaptureMetadata.uasset" Hash="300e457304a95a97dbe3f732296122a234a092f5" />
     <File Name="Engine/Plugins/VirtualProduction/CaptureData/Content/BP_SoundWave_SetTimecodeInfo.uasset" Hash="3ab7fb0fc1abe1276d37807312933b31047e44d9" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerApp/Content/CaptureManagerPipeline/Take_1/Video/Camera_1/video_000001.jpg" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerApp/Content/CaptureManagerPipeline/Take_1/Video/Camera_2/video_000001.jpg" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerApp/Content/CaptureManagerPipeline/Take_1/take.json" Hash="b2957b88bbeccca5085997c66524ac718589e6df" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerApp/Content/CaptureManagerPipeline/Take_2/Video/Camera_1/video_000001.sir" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerApp/Content/CaptureManagerPipeline/Take_2/Video/Camera_2/video_000001.sir" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerApp/Content/CaptureManagerPipeline/Take_2/take.json" Hash="fa958ab1a7348fc114f0674deb711ef0ac4b2c59" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerApp/Content/CaptureManagerPipeline/Take_3/Audio/Mic/audio.wav" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerApp/Content/CaptureManagerPipeline/Take_3/take.json" Hash="17b9f390fda87c20abc2607d3130ff6eb51cd306" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerApp/Content/CaptureManagerPipeline/Take_4/Audio/Mic/audio.flac" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerApp/Content/CaptureManagerPipeline/Take_4/take.json" Hash="10200da348dadf49b3411211e2f629368e8676e0" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerApp/Content/CaptureManagerPipeline/Take_5/Depth/Camera/depth_000001.exr" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerApp/Content/CaptureManagerPipeline/Take_5/take.json" Hash="2c65a01651e21709d1d8108c1aaeb939e9894db4" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerApp/Content/CaptureManagerPipeline/Take_6/Depth/Camera/depth_000001.png" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerApp/Content/CaptureManagerPipeline/Take_6/take.json" Hash="679ea6c5c1b09fc481d0c277060563032cfd7f1f" />
     <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerApp/Content/Python/capture/__init__.py" Hash="243198ff7854488472d4e443187844234ddaab85" />
     <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerApp/Content/Python/capture/devices.py" Hash="010ecf27ba45dc54c3713a1d98f978860ffe6f83" />
     <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerApp/Content/Python/capture/ingest.py" Hash="f6dcf671e99e4900f0661ca9456f13bd343c4e07" />
@@ -106460,6 +106446,20 @@
     <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerApp/Content/Python/examples/mono_video_ingest.py" Hash="0575cd5a16db22fa26a39f6e5939d173235327d4" />
     <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerApp/Content/Python/examples/stereo_video_ingest.py" Hash="04605e6a5e32adca077d3a21757943e391017312" />
     <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerApp/Content/Python/examples/take_archive_ingest.py" Hash="70320ea89f328be3748520cef88ac5d4fe4d6ed2" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/CaptureManagerPipeline/Take_1/Video/Camera_1/video_000001.jpg" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/CaptureManagerPipeline/Take_1/Video/Camera_2/video_000001.jpg" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/CaptureManagerPipeline/Take_1/take.cptake" Hash="b2957b88bbeccca5085997c66524ac718589e6df" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/CaptureManagerPipeline/Take_2/Video/Camera_1/video_000001.sir" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/CaptureManagerPipeline/Take_2/Video/Camera_2/video_000001.sir" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/CaptureManagerPipeline/Take_2/take.cptake" Hash="fa958ab1a7348fc114f0674deb711ef0ac4b2c59" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/CaptureManagerPipeline/Take_3/Audio/Mic/audio.wav" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/CaptureManagerPipeline/Take_3/take.cptake" Hash="17b9f390fda87c20abc2607d3130ff6eb51cd306" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/CaptureManagerPipeline/Take_4/Audio/Mic/audio.flac" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/CaptureManagerPipeline/Take_4/take.cptake" Hash="10200da348dadf49b3411211e2f629368e8676e0" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/CaptureManagerPipeline/Take_5/Depth/Camera/depth_000001.exr" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/CaptureManagerPipeline/Take_5/take.cptake" Hash="2c65a01651e21709d1d8108c1aaeb939e9894db4" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/CaptureManagerPipeline/Take_6/Depth/Camera/depth_000001.png" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/CaptureManagerPipeline/Take_6/take.cptake" Hash="679ea6c5c1b09fc481d0c277060563032cfd7f1f" />
     <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/Icons/CaptureManager_16.svg" Hash="63be5515febbb4882b4238b94b29fe11258f3de1" />
     <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/Schema/Json Schema draft-04.tps" Hash="aec609c7cc97c4435cd38d920b712b29a2dfa87b" />
     <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/Schema/v1.0.json" Hash="ff27b85c90b3a636a7499b75a054631309101b21" />

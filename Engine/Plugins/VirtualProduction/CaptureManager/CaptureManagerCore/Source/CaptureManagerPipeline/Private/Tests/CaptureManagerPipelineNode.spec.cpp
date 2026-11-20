@@ -47,7 +47,7 @@ TValueOrError<TArray<TSharedPtr<FTestVideoNode>>, FText> FTestCaptureManagerPipe
 
 	const FString BaseDir = ContentDir / TEXT("CaptureManagerPipeline");
 	const FString TakeDir = BaseDir / InTakeName;
-	const FString TakeJsonFile = TakeDir / TEXT("take.json");
+	const FString TakeJsonFile = TakeDir / TEXT("take.cptake");
 
 	TValueOrError<FTakeMetadata, FTakeMetadataParserError> Result = TakeMetadataParser.Parse(TakeJsonFile);
 
@@ -86,7 +86,7 @@ TValueOrError<TArray<TSharedPtr<FTestAudioNode>>, FText> FTestCaptureManagerPipe
 
 	const FString BaseDir = ContentDir / TEXT("CaptureManagerPipeline");
 	const FString TakeDir = BaseDir / InTakeName;
-	const FString TakeJsonFile = TakeDir / TEXT("take.json");
+	const FString TakeJsonFile = TakeDir / TEXT("take.cptake");
 
 	TValueOrError<FTakeMetadata, FTakeMetadataParserError> Result = TakeMetadataParser.Parse(TakeJsonFile);
 
@@ -124,7 +124,7 @@ TValueOrError<TArray<TSharedPtr<FTestDepthNode>>, FText> FTestCaptureManagerPipe
 
 	const FString BaseDir = ContentDir / TEXT("CaptureManagerPipeline");
 	const FString TakeDir = BaseDir / InTakeName;
-	const FString TakeJsonFile = TakeDir / TEXT("take.json");
+	const FString TakeJsonFile = TakeDir / TEXT("take.cptake");
 
 	TValueOrError<FTakeMetadata, FTakeMetadataParserError> Result = TakeMetadataParser.Parse(TakeJsonFile);
 

@@ -200,6 +200,12 @@ public:
 	UE_API bool IsAsyncPredictiveSolverTrainingCancelling() const;
 
 	/**
+	 * Returns true from the start of asynchronous predictive solver training until its completion callback has run,
+	 * including while it is cancelling and after the training finished but before its results are applied.
+	 */
+	UE_API bool IsAsyncPredictiveSolverTrainingPending() const;
+
+	/**
 	 * Cancels active solver training, if any.
 	 */
 	UE_API void CancelAsyncPredictiveSolverTraining();

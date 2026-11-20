@@ -247,21 +247,44 @@ FMetaHumanCalibrationPatternDetector::DetectPattern(const TPair<FString, FString
 													const TPair<FString, FString>& InFramePath,
 													const FSharpnessCriterion& InSharpnessCriterion)
 {
-	using namespace UE::Wrappers;
-	using namespace UE::MetaHuman;
-
-	FString FirstCameraImagePath = InFramePath.Key;
-	TOptional<FImage> FirstCameraImageOpt = Image::GetGrayscaleImage(FirstCameraImagePath);
-	if (!FirstCameraImageOpt.IsSet())
+	FFrameDiagnosis Diagnosis = DiagnosePattern(InCameraNames, InFramePath, InSharpnessCriterion);
+	if (Diagnosis.Outcome != EOutcome::Detected)
 	{
 		return {};
 	}
 
-	FString SecondCameraImagePath = InFramePath.Value;
-	TOptional<FImage> SecondCameraImageOpt = Image::GetGrayscaleImage(SecondCameraImagePath);
+	FDetectedFrame ValidFrame;
+	ValidFrame.Emplace(InCameraNames.Key, MoveTemp(Diagnosis.First.Corners));
+	ValidFrame.Emplace(InCameraNames.Value, MoveTemp(Diagnosis.Second.Corners));
+
+	return ValidFrame;
+}
+
+FMetaHumanCalibrationPatternDetector::FFrameDiagnosis
+FMetaHumanCalibrationPatternDetector::DiagnosePattern(const TPair<FString, FString>& InCameraNames,
+													  const TPair<FString, FString>& InFramePath,
+													  const FSharpnessCriterion& InSharpnessCriterion)
+{
+	using namespace UE::Wrappers;
+	using namespace UE::MetaHuman;
+
+	FFrameDiagnosis Diagnosis;
+
+	TOptional<FImage> FirstCameraImageOpt = Image::GetGrayscaleImage(InFramePath.Key);
+	if (!FirstCameraImageOpt.IsSet())
+	{
+		// The second image is not decoded, so its readability is left unknown (true).
+		Diagnosis.First.bImageReadable = false;
+		Diagnosis.Outcome = EOutcome::ImageUnreadable;
+		return Diagnosis;
+	}
+
+	TOptional<FImage> SecondCameraImageOpt = Image::GetGrayscaleImage(InFramePath.Value);
 	if (!SecondCameraImageOpt.IsSet())
 	{
-		return {};
+		Diagnosis.Second.bImageReadable = false;
+		Diagnosis.Outcome = EOutcome::ImageUnreadable;
+		return Diagnosis;
 	}
 
 	FImage FirstCameraImage = MoveTemp(FirstCameraImageOpt.GetValue());
@@ -275,52 +298,65 @@ FMetaHumanCalibrationPatternDetector::DetectPattern(const TPair<FString, FString
 		FImageCore::ResizeImageInPlace(SecondCameraImage, SecondCameraImage.SizeX * ScaleValue, SecondCameraImage.SizeY * ScaleValue);
 	}
 
-	TArray<FVector2D> FirstCameraImageCornerPoints;
-	double FirstCameraImageChessboardSharpness;
-	bool bFirstCameraDetectResult = StereoCalibrator->DetectPattern(InCameraNames.Key, FirstCameraImage.RawData.GetData(), FirstCameraImageCornerPoints, FirstCameraImageChessboardSharpness);
+	double FirstCameraImageChessboardSharpness = 0.0;
+	Diagnosis.First.bFound = StereoCalibrator->DetectPattern(InCameraNames.Key, FirstCameraImage.RawData.GetData(), Diagnosis.First.Corners, FirstCameraImageChessboardSharpness);
 
-	TArray<FVector2D> SecondCameraImageCornerPoints;
-	double SecondCameraImageChessboardSharpness;
-	bool bSecondCameraDetectResult = StereoCalibrator->DetectPattern(InCameraNames.Value, SecondCameraImage.RawData.GetData(), SecondCameraImageCornerPoints, SecondCameraImageChessboardSharpness);
+	double SecondCameraImageChessboardSharpness = 0.0;
+	Diagnosis.Second.bFound = StereoCalibrator->DetectPattern(InCameraNames.Value, SecondCameraImage.RawData.GetData(), Diagnosis.Second.Corners, SecondCameraImageChessboardSharpness);
+
+	// Both measured in the detection image's pixels, so the ratio depends on the scale only slightly: downscaling
+	// blurs the edges a little, and an edge can't measure narrower than about a pixel.
+	auto MeasureEdgeBlur = [this](FCameraDiagnosis& InOutCamera, double InSharpness)
+	{
+		if (!InOutCamera.bFound)
+		{
+			InOutCamera.Corners.Reset();
+			return;
+		}
+
+		const TOptional<double> SquarePitch = Private::CalculateMedianSquarePitch(InOutCamera.Corners, PatternWidth, PatternHeight);
+		if (SquarePitch.IsSet())
+		{
+			InOutCamera.EdgeBlurRatio = InSharpness / SquarePitch.GetValue();
+		}
+	};
+
+	MeasureEdgeBlur(Diagnosis.First, FirstCameraImageChessboardSharpness);
+	MeasureEdgeBlur(Diagnosis.Second, SecondCameraImageChessboardSharpness);
 
 	bool bSharpEnough = false;
 
-	if (!bFirstCameraDetectResult || !bSecondCameraDetectResult)
+	if (Diagnosis.First.bFound && Diagnosis.Second.bFound)
 	{
-		return {};
+		if (InSharpnessCriterion.LegacyAbsolutePixelThreshold.IsSet())
+		{
+			const float LegacyThreshold = Scale.IsSet() ?
+				InSharpnessCriterion.LegacyAbsolutePixelThreshold.GetValue() * Scale.GetValue() : InSharpnessCriterion.LegacyAbsolutePixelThreshold.GetValue();
+
+			bSharpEnough = FirstCameraImageChessboardSharpness < LegacyThreshold && SecondCameraImageChessboardSharpness < LegacyThreshold;
+		}
+		else
+		{
+			bSharpEnough = Diagnosis.First.EdgeBlurRatio.IsSet() && Diagnosis.Second.EdgeBlurRatio.IsSet()
+				&& Diagnosis.First.EdgeBlurRatio.GetValue() <= InSharpnessCriterion.MaximumEdgeBlurRatio
+				&& Diagnosis.Second.EdgeBlurRatio.GetValue() <= InSharpnessCriterion.MaximumEdgeBlurRatio;
+		}
 	}
 
-	if (InSharpnessCriterion.LegacyAbsolutePixelThreshold.IsSet())
+	if (Scale.IsSet())
 	{
-		const float LegacyThreshold = Scale.IsSet() ? 
-			InSharpnessCriterion.LegacyAbsolutePixelThreshold.GetValue() * Scale.GetValue() : InSharpnessCriterion.LegacyAbsolutePixelThreshold.GetValue();
+		Points::ScalePointsInPlace(Diagnosis.First.Corners, Scale.GetValue());
+		Points::ScalePointsInPlace(Diagnosis.Second.Corners, Scale.GetValue());
+	}
 
-		bSharpEnough = FirstCameraImageChessboardSharpness < LegacyThreshold && SecondCameraImageChessboardSharpness < LegacyThreshold;
+	if (!Diagnosis.First.bFound || !Diagnosis.Second.bFound)
+	{
+		Diagnosis.Outcome = EOutcome::NotFound;
 	}
 	else
 	{
-		const TOptional<double> FirstCameraSquarePitch = Private::CalculateMedianSquarePitch(FirstCameraImageCornerPoints, PatternWidth, PatternHeight);
-		const TOptional<double> SecondCameraSquarePitch = Private::CalculateMedianSquarePitch(SecondCameraImageCornerPoints, PatternWidth, PatternHeight);
-
-		bSharpEnough = FirstCameraSquarePitch.IsSet() && SecondCameraSquarePitch.IsSet() 
-			&& FirstCameraImageChessboardSharpness / FirstCameraSquarePitch.GetValue() <= InSharpnessCriterion.MaximumEdgeBlurRatio
-			&& SecondCameraImageChessboardSharpness / SecondCameraSquarePitch.GetValue() <= InSharpnessCriterion.MaximumEdgeBlurRatio;
+		Diagnosis.Outcome = bSharpEnough ? EOutcome::Detected : EOutcome::TooBlurry;
 	}
 
-	if (bSharpEnough)
-	{
-		if (Scale.IsSet())
-		{
-			Points::ScalePointsInPlace(FirstCameraImageCornerPoints, Scale.GetValue());
-			Points::ScalePointsInPlace(SecondCameraImageCornerPoints, Scale.GetValue());
-		}
-
-		FDetectedFrame ValidFrame;
-		ValidFrame.Emplace(InCameraNames.Key, FirstCameraImageCornerPoints);
-		ValidFrame.Emplace(InCameraNames.Value, SecondCameraImageCornerPoints);
-
-		return ValidFrame;
-	}
-
-	return {};
+	return Diagnosis;
 }

@@ -2,15 +2,19 @@
 
 #include "CaptureManagerDeviceBlueprintModule.h"
 
+#include "CaptureManagerDeviceBlueprintLibrary.h"
 #include "CaptureManagerDeviceSession.h"
 #include "Modules/ModuleManager.h"
 
 void FCaptureManagerDeviceBlueprintModule::StartupModule()
 {
+	ToolsetRegistration.Emplace(UCaptureManagerDeviceBlueprintLibrary::StaticClass());
 }
 
 void FCaptureManagerDeviceBlueprintModule::ShutdownModule()
 {
+	ToolsetRegistration.Reset();
+
 	TArray<TStrongObjectPtr<UCaptureManagerDeviceSession>> Sessions;
 	{
 		FScopeLock Lock(&SessionsMutex);

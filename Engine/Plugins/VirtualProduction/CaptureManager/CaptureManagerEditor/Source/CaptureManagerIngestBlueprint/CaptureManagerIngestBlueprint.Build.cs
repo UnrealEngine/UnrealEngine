@@ -16,6 +16,9 @@ public class CaptureManagerIngestBlueprint : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"CaptureDataCore",
+			"AsyncFunctionResult", // UCaptureManagerIngestAsyncResult (Internal header)
+			"CaptureUtilsEditor",  // UCaptureCancellableAsyncResult base class and FCaptureProgressNotifier toast
+			"ToolsetCore",         // IToolsetProvider on UCaptureManagerIngestBlueprintLibrary (Internal header)
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

@@ -26,7 +26,12 @@ public class MetaHumanDepthGenerator : ModuleRules
 			"CaptureDataEditor",
 			"CaptureDataUtils",
 			"MetaHumanCaptureData",
-			"MeshTrackerInterface"
+			"MeshTrackerInterface",
+			"AsyncFunctionResult",
+			"ToolsetCore",
+			"CaptureUtilsEditor", // UCaptureCancellableAsyncResult and its progress toast
+			"AssetTools",
+			"Projects",
 		});
 
 		if (Target.bBuildEditor == true)
