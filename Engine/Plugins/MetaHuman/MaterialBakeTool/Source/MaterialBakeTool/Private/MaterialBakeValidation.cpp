@@ -37,6 +37,34 @@ namespace
 	TOptional<bool> SimulatedSubstrate;
 #endif
 
+	bool HasSubstrateRoot(TNotNull<const UMaterialInterface*> Material)
+	{
+		const UMaterial* BaseMaterial = Material->GetMaterial();
+		const UMaterialEditorOnlyData* EditorOnlyData = BaseMaterial != nullptr ? BaseMaterial->GetEditorOnlyData() : nullptr;
+		return EditorOnlyData != nullptr && EditorOnlyData->FrontMaterial.GetTracedInput().Expression != nullptr;
+	}
+
+	/** The properties IsPropertyActive still evaluates for a material shown as Substrate, besides its Front Material. */
+	bool IsSubstrateRootProperty(EMaterialProperty Property)
+	{
+		switch (Property)
+		{
+			case MP_Refraction:
+			case MP_Opacity:
+			case MP_OpacityMask:
+			case MP_AmbientOcclusion:
+			case MP_WorldPositionOffset:
+			case MP_Displacement:
+			case MP_PixelDepthOffset:
+			case MP_SurfaceThickness:
+			case MP_FrontMaterial:
+			case MP_MaterialAttributes:
+				return true;
+			default:
+				return Property >= MP_CustomizedUVs0 && Property <= MP_CustomizedUVs7;
+		}
+	}
+
 	bool IsSubstrateExport(const UMaterialInterface& Material)
 	{
 #if WITH_DEV_AUTOMATION_TESTS
@@ -50,10 +78,7 @@ namespace
 			return false;
 		}
 
-		const UMaterial* BaseMaterial = Material.GetMaterial();
-		const UMaterialEditorOnlyData* EditorOnlyData = BaseMaterial != nullptr ? BaseMaterial->GetEditorOnlyData() : nullptr;
-		const bool bHasSubstrateRoot = EditorOnlyData != nullptr && EditorOnlyData->FrontMaterial.GetTracedInput().Expression != nullptr;
-		const bool bUsesHiddenLegacyConversion = Substrate::IsHiddenMaterialAssetConversionEnabled() && !bHasSubstrateRoot;
+		const bool bUsesHiddenLegacyConversion = Substrate::IsHiddenMaterialAssetConversionEnabled() && !HasSubstrateRoot(&Material);
 
 		// The translator falls back to legacy compilation for hidden legacy-root conversion with a blendable GBuffer.
 		return !bUsesHiddenLegacyConversion || !Substrate::IsSubstrateBlendableGBufferEnabled(GMaxRHIShaderPlatform);
@@ -492,7 +517,7 @@ namespace
 
 		for (const EMaterialProperty Property : Properties)
 		{
-			if (!Material.IsPropertyActive(Property))
+			if (!IsPropertyUsedByBake(&Material, Property))
 			{
 				Messages.AddWarning(FText::Format(
 					LOCTEXT("PropertyInactive", "Entry '{0}': material '{1}' doesn't use {2} with its blend mode and shading model, so outputs that read it get the default value."),
@@ -548,7 +573,7 @@ namespace
 			{
 				if (Instance == nullptr)
 				{
-					Instance = UMaterialInstanceDynamic::Create(&Material, GetTransientPackage());
+					Instance = CreateDynamicInstance(&Material);
 				}
 				Instance->SetTextureParameterValueByInfo(Override.Parameter, Override.ExternalTexture);
 			}
@@ -1027,6 +1052,19 @@ FIntPoint GetRenderSize(const FMaterialBakeOutput& Output)
 	return Output.Size * GetSupersampleScale(Output);
 }
 
+bool IsPropertyUsedByBake(TNotNull<const UMaterialInterface*> Material, EMaterialProperty Property)
+{
+	// A material shown as Substrate reports its legacy inputs (Base Color, Normal, Emissive...) unused, since its
+	// Front Material replaces them. The Substrate export rebuilds those properties from the Front Material instead.
+	const bool bShownAsSubstrate = Substrate::IsSubstrateEnabled()
+		&& (!Substrate::IsHiddenMaterialAssetConversionEnabled() || HasSubstrateRoot(Material));
+	if (bShownAsSubstrate && !IsSubstrateRootProperty(Property))
+	{
+		return true;
+	}
+	return Material->IsPropertyActive(Property);
+}
+
 bool IsVirtualTextureSource(const UTexture& Texture)
 {
 	return Texture.VirtualTextureStreaming || Texture.IsCurrentlyVirtualTextured();
@@ -1084,6 +1122,19 @@ TArray<FMaterialBakeParameterOverride> GetEffectiveOverrides(TConstArrayView<FMa
 		}
 	}
 	return Overrides;
+}
+
+UMaterialInstanceDynamic* CreateDynamicInstance(TNotNull<UMaterialInterface*> Material)
+{
+	UMaterialInstanceDynamic* SourceInstance = Cast<UMaterialInstanceDynamic>(Material);
+	if (SourceInstance == nullptr)
+	{
+		return UMaterialInstanceDynamic::Create(Material, GetTransientPackage());
+	}
+
+	UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(SourceInstance->Parent, GetTransientPackage());
+	Instance->CopyParameterOverrides(SourceInstance);
+	return Instance;
 }
 
 FValidationResult SelectBakeEntries(TConstArrayView<FMaterialBakeEntry> Entries, TConstArrayView<FMaterialBakeParameterOverride> SharedOverrides, TConstArrayView<FName> EntryNames, TArray<int32>& OutEntryIndices)

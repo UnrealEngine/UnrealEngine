@@ -180,6 +180,68 @@ namespace UE::MaterialBakeTool::Private
 	}
 
 	/**
+	 * Parent a constant instance to Material. A dynamic instance can't be a parent, so for a dynamic
+	 * Material this uses its parent and sets the values Material overrides.
+	 */
+	static void SetInstanceSource(TNotNull<UMaterialInstanceConstant*> Instance, TNotNull<UMaterialInterface*> Material)
+	{
+		const UMaterialInstanceDynamic* SourceInstance = Cast<UMaterialInstanceDynamic>(Material);
+		if (SourceInstance == nullptr)
+		{
+			Instance->SetParentEditorOnly(Material);
+			return;
+		}
+
+		Instance->SetParentEditorOnly(SourceInstance->Parent);
+
+		// Using manual loop as CopyMaterialUniformParametersEditorOnly only matches by name
+		for (const FScalarParameterValue& Value : SourceInstance->ScalarParameterValues)
+		{
+			Instance->SetScalarParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
+		}
+		for (const FVectorParameterValue& Value : SourceInstance->VectorParameterValues)
+		{
+			Instance->SetVectorParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
+		}
+		for (const FDoubleVectorParameterValue& Value : SourceInstance->DoubleVectorParameterValues)
+		{
+			Instance->SetDoubleVectorParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
+		}
+		for (const FTextureParameterValue& Value : SourceInstance->TextureParameterValues)
+		{
+			Instance->SetTextureParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
+		}
+		for (const FFontParameterValue& Value : SourceInstance->FontParameterValues)
+		{
+			Instance->SetFontParameterValueEditorOnly(Value.ParameterInfo, Value.FontValue, Value.FontPage);
+		}
+		for (const FTextureCollectionParameterValue& Value : SourceInstance->TextureCollectionParameterValues)
+		{
+			Instance->SetTextureCollectionParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
+		}
+		for (const FRuntimeVirtualTextureParameterValue& Value : SourceInstance->RuntimeVirtualTextureParameterValues)
+		{
+			Instance->SetRuntimeVirtualTextureParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
+		}
+		for (const FSparseVolumeTextureParameterValue& Value : SourceInstance->SparseVolumeTextureParameterValues)
+		{
+			Instance->SetSparseVolumeTextureParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
+		}
+		for (const FMaterialCacheFieldParameterValue& Value : SourceInstance->MaterialCacheFieldParameterValues)
+		{
+			Instance->SetMaterialCacheFieldParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
+		}
+		for (const FToonProfileParameterValue& Value : SourceInstance->ToonProfileParameterValues)
+		{
+			Instance->SetToonProfileParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
+		}
+		for (const FParameterCollectionParameterValue& Value : SourceInstance->ParameterCollectionParameterValues)
+		{
+			Instance->SetParameterCollectionParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
+		}
+	}
+
+	/**
 	 * Apply overrides to a transient dynamic material instance, or return the source material if
 	 * there are none.
 	 *
@@ -188,7 +250,8 @@ namespace UE::MaterialBakeTool::Private
 	 * The caller waits for compilation after building all proxies, so their shaders compile in
 	 * parallel.
 	 *
-	 * Returns null if a chained texture input is missing.
+	 * Returns null, after reporting why, if a chained texture input is missing or a final material
+	 * instance refuses the static switch overrides.
 	 */
 	static UMaterialInterface* BuildProxyMaterial(
 		const FMaterialBakeEntry& Entry,
@@ -210,7 +273,15 @@ namespace UE::MaterialBakeTool::Private
 		{
 			const FName Name = MakeUniqueObjectName(GetTransientPackage(), UMaterialInstanceConstant::StaticClass(), *FString::Printf(TEXT("MIC_Bake_%s"), *Entry.Name.ToString()));
 			UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(GetTransientPackage(), Name, RF_Transient);
-			Instance->SetParentEditorOnly(Entry.Material);
+			SetInstanceSource(Instance, Entry.Material.Get());
+
+			// The engine silently ignores static switch values below a final instance, which would bake the wrong permutation.
+			if (const UMaterialInstance* FinalAncestor = Instance->FindFinalAncestor())
+			{
+				AddError(Result, FString::Printf(TEXT("Entry '%s' has static switch overrides, but its material is below the final material instance '%s', which doesn't allow them."),
+					*Entry.Name.ToString(), *FinalAncestor->GetPathName()));
+				return nullptr;
+			}
 
 			for (const FMaterialBakeParameterOverride& Override : Overrides)
 			{
@@ -242,7 +313,7 @@ namespace UE::MaterialBakeTool::Private
 			return Instance;
 		}
 
-		UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(Entry.Material, GetTransientPackage());
+		UMaterialInstanceDynamic* Instance = CreateDynamicInstance(Entry.Material.Get());
 		for (const FMaterialBakeParameterOverride& Override : Overrides)
 		{
 			switch (Override.Type)
@@ -1072,7 +1143,7 @@ namespace UE::MaterialBakeTool::Private
 			UMaterialInterface* Material = BuildProxyMaterial(Entry, Entry.ParameterOverrides, Context.BakedOutputs, Context.Result);
 			if (Material == nullptr)
 			{
-				AddError(Context.Result, FString::Printf(TEXT("Entry '%s' was not baked because a chained input is missing."), *Entry.Name.ToString()));
+				AddError(Context.Result, FString::Printf(TEXT("Entry '%s' was not baked because its overrides couldn't be applied."), *Entry.Name.ToString()));
 				Context.FailedEntries.Add(EntryIndex);
 				Context.bSuccess = false;
 				continue;

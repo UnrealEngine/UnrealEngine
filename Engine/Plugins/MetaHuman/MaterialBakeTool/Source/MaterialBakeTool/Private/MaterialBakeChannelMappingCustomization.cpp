@@ -3,6 +3,7 @@
 #include "MaterialBakeChannelMappingCustomization.h"
 
 #include "MaterialBakeAsset.h"
+#include "MaterialBakeValidation.h"
 
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
@@ -170,7 +171,7 @@ FText UE::MaterialBakeTool::Private::FChannelMappingCustomization::GetSourceLabe
 bool UE::MaterialBakeTool::Private::FChannelMappingCustomization::IsPropertyUsed(EMaterialProperty Property) const
 {
 	const UMaterialInterface* Material = GetNamingMaterial();
-	return Material == nullptr || Material->IsPropertyActive(Property);
+	return Material == nullptr || IsPropertyUsedByBake(Material, Property);
 }
 
 TSharedRef<SWidget> UE::MaterialBakeTool::Private::FChannelMappingCustomization::MakeSourceOptionWidget(TSharedPtr<EMaterialProperty> Option) const

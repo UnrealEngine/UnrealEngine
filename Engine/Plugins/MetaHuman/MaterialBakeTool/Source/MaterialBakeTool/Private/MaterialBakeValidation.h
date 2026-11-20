@@ -8,11 +8,13 @@
 #include "Containers/UnrealString.h"
 #include "Internationalization/Text.h"
 #include "Math/IntPoint.h"
+#include "Misc/NotNull.h"
 #include "Materials/MaterialParameters.h"
 
 class UMaterial;
 class UMaterialFunctionInterface;
 class UMaterialInterface;
+class UMaterialInstanceDynamic;
 class UMaterialBakeAsset;
 class UObject;
 class UTexture;
@@ -22,6 +24,7 @@ struct FMaterialBakeEntry;
 struct FMaterialBakeOptions;
 enum class EMaterialBakeRenderSize : uint8;
 enum class EMaterialBakeTextureChannel : uint8;
+enum EMaterialProperty : int;
 
 namespace UE::MaterialBakeTool::Private
 {
@@ -99,6 +102,14 @@ bool IsVirtualTextureSource(const UTexture& Texture);
 /** The error reported when an entry's material samples a virtual texture. */
 FText GetVirtualTextureSourceError(const UTexture& Texture, const FText& EntryLabel);
 
+/**
+ * Whether a bake reads Property's value from the material, rather than writing its default.
+ *
+ * Unlike UMaterialInterface::IsPropertyActive, this counts the properties the Substrate export rebuilds
+ * from a material's Front Material, which IsPropertyActive reports as unused for such materials.
+ */
+bool IsPropertyUsedByBake(TNotNull<const UMaterialInterface*> Material, EMaterialProperty Property);
+
 /** Map a texture-channel selection to its index (R,G,B,A -> 0,1,2,3); None -> INDEX_NONE. */
 int32 ToTextureChannelIndex(EMaterialBakeTextureChannel Channel);
 
@@ -159,6 +170,14 @@ FString GetOutputPath(const UMaterialBakeAsset& Asset);
  * Only effective texture references contribute dependencies; shadowed references are not used.
  */
 TArray<FMaterialBakeParameterOverride> GetEffectiveOverrides(TConstArrayView<FMaterialBakeParameterOverride> SharedOverrides, const FMaterialBakeEntry& Entry);
+
+/**
+ * A transient dynamic instance with Material's parameter values, to set overrides on.
+ *
+ * A dynamic instance can't be a parent, so if Material is one, the new instance is parented to
+ * Material's parent and copies the values Material overrides.
+ */
+UMaterialInstanceDynamic* CreateDynamicInstance(TNotNull<UMaterialInterface*> Material);
 
 /**
  * Whether the material has the editor-only graph that baking compiles from.

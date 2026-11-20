@@ -31,10 +31,12 @@
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionStaticSwitchParameter.h"
+#include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Math/Float16Color.h"
 #include "Misc/DataValidation.h"
 #include "RenderUtils.h"
@@ -2000,6 +2002,100 @@ bool FMaterialBakeToolMaterialOverridesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialBakeToolDynamicMaterialOverrideTest, "MaterialBakeTool.Options.DynamicMaterialOverride", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+bool FMaterialBakeToolDynamicMaterialOverrideTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialBakeTool::Tests;
+
+	const FLinearColor Color(0.2f, 0.4f, 0.6f);
+	constexpr float DynamicRoughness = 0.7f;
+	constexpr float SwitchOnSpecular = 1.0f;
+	constexpr float SwitchOffSpecular = 0.5f;
+
+	UMaterial* Producer = NewColorMaterial(Color);
+
+	// A consumer that didn't receive the chained output bakes black, and one that lost the dynamic instance's value
+	// bakes the default Roughness of 1.
+	UMaterial* Consumer = NewTestMaterial();
+	ConnectTextureParameter(*Consumer, Consumer->GetEditorOnlyData()->BaseColor, TEXT("Input"), NewLinearTexture(FColor(0, 0, 0, 255)));
+	ConnectScalarParameter(*Consumer, Consumer->GetEditorOnlyData()->Roughness, TEXT("Rough"), 1.0f);
+	ConnectStaticSwitch(*Consumer, Consumer->GetEditorOnlyData()->Specular, TEXT("Switch"), false, SwitchOnSpecular, SwitchOffSpecular);
+	CompileMaterial(*Consumer);
+
+	UMaterialInstanceDynamic* DynamicConsumer = UMaterialInstanceDynamic::Create(Consumer, GetTransientPackage());
+	DynamicConsumer->SetScalarParameterValue(TEXT("Rough"), DynamicRoughness);
+
+	// A dynamic instance can't parent another, so each proxy path must instance the dynamic instance's parent.
+	for (const bool bWithStaticSwitch : { false, true })
+	{
+		const TCHAR* Case = bWithStaticSwitch ? TEXT("Static switch") : TEXT("Dynamic");
+
+		TStrongObjectPtr<UMaterialBakeAsset> Asset(NewBakeAsset());
+
+		FMaterialBakeEntry& ProducerEntry = Asset->Entries.AddDefaulted_GetRef();
+		ProducerEntry.Name = TEXT("Producer");
+		ProducerEntry.Material = Producer;
+		FMaterialBakeOutput& IntermediateOutput = ProducerEntry.Outputs.Add_GetRef(MakeColorOutput(TEXT("T_Intermediate")));
+		IntermediateOutput.bTransient = true;
+
+		FMaterialBakeEntry& ConsumerEntry = Asset->Entries.AddDefaulted_GetRef();
+		ConsumerEntry.Name = TEXT("Consumer");
+		ConsumerEntry.Material = Consumer;
+		ConsumerEntry.ParameterOverrides.Add(MakeBakeOutputOverride(TEXT("Input"), TEXT("T_Intermediate")));
+		if (bWithStaticSwitch)
+		{
+			ConsumerEntry.ParameterOverrides.Add(MakeStaticSwitchOverride(TEXT("Switch"), true));
+		}
+		ConsumerEntry.Outputs.Add(MakeColorOutput(TEXT("T_FinalColor")));
+		FMaterialBakeOutput& RoughnessOutput = ConsumerEntry.Outputs.Add_GetRef(MakeOutput(TEXT("T_FinalRoughness"), false, TC_VectorDisplacementmap));
+		RoughnessOutput.Channels.Add(MakeMapping(MP_Roughness, EMaterialBakeTextureChannel::R));
+		FMaterialBakeOutput& SpecularOutput = ConsumerEntry.Outputs.Add_GetRef(MakeOutput(TEXT("T_FinalSpecular"), false, TC_VectorDisplacementmap));
+		SpecularOutput.Channels.Add(MakeMapping(MP_Specular, EMaterialBakeTextureChannel::R));
+
+		FMaterialBakeOptions Options = InMemoryOptions();
+		Options.MaterialOverrides.Add(TEXT("Consumer"), DynamicConsumer);
+
+		const FMaterialBakeResult Result = UE::MaterialBakeTool::BakeAsset(*Asset, Options);
+		TestTrue(*FString::Printf(TEXT("%s: bake succeeded"), Case), Result.bSuccess);
+
+		// Allow the combined tolerance of two 8-bit bake passes: intermediate, then final.
+		const FLinearColor Expected(Color.R, Color.G, Color.B, 1.0f);
+		TestAllPixels(*this, *FString::Printf(TEXT("%s: the chained output is used"), Case), Result.Textures.FindRef(TEXT("T_FinalColor")), Expected, 2.0f * ByteTolerance);
+		TestAllPixelsRed(*this, *FString::Printf(TEXT("%s: the dynamic instance's value is used"), Case), Result.Textures.FindRef(TEXT("T_FinalRoughness")), DynamicRoughness, ByteTolerance);
+		TestAllPixelsRed(*this, *FString::Printf(TEXT("%s: the switch's permutation is used"), Case), Result.Textures.FindRef(TEXT("T_FinalSpecular")),
+			bWithStaticSwitch ? SwitchOnSpecular : SwitchOffSpecular, ByteTolerance);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialBakeToolFinalAncestorTest, "MaterialBakeTool.Options.StaticSwitchBelowFinalInstance", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+bool FMaterialBakeToolFinalAncestorTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialBakeTool::Tests;
+
+	UMaterial* Material = NewTestMaterial();
+	ConnectStaticSwitch(*Material, Material->GetEditorOnlyData()->Roughness, TEXT("Bake ON"), false, 0.8f, 0.2f);
+	CompileMaterial(*Material);
+
+	// A final instance doesn't let its descendants change static switches, so the override can't take effect.
+	UMaterialInstanceConstant* FinalInstance = NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient);
+	FinalInstance->SetParentEditorOnly(Material);
+	FinalInstance->bFinal = true;
+
+	TStrongObjectPtr<UMaterialBakeAsset> Asset(NewRoughnessBakeAsset(FinalInstance, TEXT("T_BelowFinal")));
+	Asset->Entries[0].ParameterOverrides.Add(MakeStaticSwitchOverride(TEXT("Bake ON"), true));
+
+	AddExpectedError(TEXT("which doesn't allow them"), EAutomationExpectedErrorFlags::Contains, 1, /*IsRegex*/ false);
+	AddExpectedError(TEXT("was not baked because its overrides couldn't be applied"), EAutomationExpectedErrorFlags::Contains, 1, /*IsRegex*/ false);
+	const FMaterialBakeResult Result = UE::MaterialBakeTool::BakeAsset(*Asset, InMemoryOptions());
+	TestFalse(TEXT("Below a final instance: bake fails"), Result.bSuccess);
+	TestTrue(TEXT("Below a final instance: the error names the final instance"), Result.Errors.ContainsByPredicate([FinalInstance](const FString& Error)
+	{
+		return Error.Contains(TEXT("final material instance")) && Error.Contains(FinalInstance->GetPathName());
+	}));
+	return true;
+}
+
 namespace UE::MaterialBakeTool::Tests
 {
 	/**
@@ -2550,6 +2646,25 @@ bool FMaterialBakeToolPropertyUseValidationTest::RunTest(const FString& Paramete
 		TStrongObjectPtr<UMaterialBakeAsset> Asset(NewPropertiesBakeAsset(Material, Properties));
 		FScopedSimulateSubstrate Simulate(true);
 		TestEqual(TEXT("Masked: Opacity Mask is used"), CountWarningsContaining(*Asset, Inactive), 0);
+	}
+
+	// Front Material root: the material reports its legacy inputs unused, but the Substrate export rebuilds them.
+	{
+		UMaterial* Material = NewTestMaterial();
+		UMaterialExpressionSubstrateSlabBSDF* Slab = NewObject<UMaterialExpressionSubstrateSlabBSDF>(Material);
+		Material->GetExpressionCollection().AddExpression(Slab);
+		Material->GetEditorOnlyData()->FrontMaterial.Connect(0, Slab);
+		CompileMaterial(*Material);
+		const EMaterialProperty Properties[] = { MP_BaseColor, MP_Normal, MP_EmissiveColor, MP_Opacity };
+		TStrongObjectPtr<UMaterialBakeAsset> Asset(NewPropertiesBakeAsset(Material, Properties));
+		if (Substrate::IsSubstrateEnabled())
+		{
+			TestEqual(TEXT("Front Material: only Opacity is unused"), CountWarningsContaining(*Asset, Inactive), 1);
+		}
+		else
+		{
+			AddInfo(TEXT("Front Material case skipped: Substrate is disabled, so the Front Material isn't used."));
+		}
 	}
 	return true;
 }
