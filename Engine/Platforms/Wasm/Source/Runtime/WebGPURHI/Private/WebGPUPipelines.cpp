@@ -31,6 +31,61 @@ EM_JS(void, WebGPUCallPagePipelineFailed, (int bCompute, const char* Entry, cons
 		console.error(Error);
 	}
 });
+
+#if !UE_BUILD_SHIPPING
+// Test only (r.WebGPU.Test.PipelineInternalError): the page's next createRenderPipeline or createComputePipeline returns an
+// invalid pipeline and reports a GPUInternalError, as a browser does when the pipeline's compile fails inside its GPU process.
+// The first call wraps the device's pushErrorScope and popErrorScope (a shadow stack per device) and its create calls. The
+// invalid object is a real one (the descriptor names an entry point its module lacks; that validation error is consumed here),
+// and the internal error goes where the browser would send it: to the innermost open "internal" error scope, else to the
+// device's uncapturederror event. Prints "FAULT <call> injected internal error (...)"
+EM_JS(void, WebGPUTestArmPipelineInternalError, (), {
+	const Proto = GPUDevice.prototype;
+	if (!Proto.__ueInternalErrorTest) {
+		const State = { armed: false, stacks: new WeakMap() };
+		Proto.__ueInternalErrorTest = State;
+		const Push = Proto.pushErrorScope, Pop = Proto.popErrorScope;
+		const StackOf = (Device) => { let Stack = State.stacks.get(Device); if (!Stack) { Stack = []; State.stacks.set(Device, Stack); } return Stack; };
+		Proto.pushErrorScope = function (Filter) { StackOf(this).push({ filter: Filter, error: null }); return Push.call(this, Filter); };
+		Proto.popErrorScope = function () {
+			const Shadow = StackOf(this).pop();
+			const Answer = Pop.call(this);
+			return Shadow && Shadow.error ? Answer.then((Error) => Error || Shadow.error) : Answer;
+		};
+		const Wrap = (Name, Stage) => {
+			const Create = Proto[Name];
+			Proto[Name] = function (Desc) {
+				if (!State.armed) {
+					return Create.call(this, Desc);
+				}
+				State.armed = false;
+				const Bad = Object.assign({}, Desc);
+				Bad[Stage] = Object.assign({}, Desc[Stage], { entryPoint: "UeTestPipelineInternalErrorMissingEntryPoint" });
+				Push.call(this, "validation");
+				const Invalid = Create.call(this, Bad);
+				Pop.call(this).then(() => {});
+				const Injected = new GPUInternalError("injected (r.WebGPU.Test.PipelineInternalError): " + Name + " failed inside the GPU process");
+				const Stack = StackOf(this);
+				let Target = null;
+				for (let Index = Stack.length - 1; Index >= 0 && !Target; --Index) {
+					if (Stack[Index].filter === "internal") { Target = Stack[Index]; }
+				}
+				if (Target) {
+					Target.error = Target.error || Injected;
+				} else {
+					const Device = this;
+					setTimeout(() => Device.dispatchEvent(new GPUUncapturedErrorEvent("uncapturederror", { error: Injected })), 0);
+				}
+				console.log("FAULT " + Name + " injected internal error (" + (Target ? "to the innermost internal error scope" : "uncaptured: no internal error scope open") + ")");
+				return Invalid;
+			};
+		};
+		Wrap("createRenderPipeline", "vertex");
+		Wrap("createComputePipeline", "compute");
+	}
+	Proto.__ueInternalErrorTest.armed = true;
+});
+#endif
 #endif
 
 using namespace UE::WebGPU;
@@ -688,7 +743,8 @@ namespace
 	 * the command buffer it is recorded in, so every pass of that submission is dropped ("[Invalid ComputePipeline] is invalid due
 	 * to a previous error" at SetPipeline, then "[Invalid CommandBuffer]" at Queue.Submit), and a cached one does so every frame.
 	 * A device below a limit a shader needs (workgroup storage, sampled textures or samplers per stage) or without a storage format
-	 * a shader writes does this (storage buffers over the per-stage limit are skipped before a layout is made: WebGPUBindGroups.cpp). Each synchronous creation runs in a validation error scope; a failed pipeline,
+	 * a shader writes does this (storage buffers over the per-stage limit are skipped before a layout is made: WebGPUBindGroups.cpp). Each synchronous creation runs in validation, internal and out-of-memory error scopes (an internal or out-of-memory
+	 * error is always marked: it leaves an invalid object, which is released); a failed pipeline,
 	 * synchronous or asynchronous, marks its cache entry (logged once), and its draws and dispatches are skipped from then on, so
 	 * later command buffers stay valid. Only the frames recorded before the scope's answer arrives can still carry it.
 	 * A compute shader whose cooked workgroup size exceeds the device's workgroup size or invocation limits is not created at all
@@ -754,18 +810,60 @@ namespace
 		}
 	}
 
+#if !UE_BUILD_SHIPPING
+	TAutoConsoleVariable<int32> CVarTestPipelineInternalError(
+		TEXT("r.WebGPU.Test.PipelineInternalError"), 0,
+		TEXT("Test (not in Shipping, web only): the Nth synchronous pipeline creation (render or compute, counted from when this")
+		TEXT(" is set) returns an invalid pipeline and reports an internal error, as a browser does when the compile fails in its")
+		TEXT(" GPU process (the page's WebGPU device is wrapped: WebGPUTestArmPipelineInternalError). 0: off."),
+		ECVF_Default);
+#endif
+
+	/** Executor, before the error scopes of a synchronous creation are pushed: r.WebGPU.Test.PipelineInternalError picks this
+	 *  creation (logged), and the page's next create call returns an invalid pipeline with an internal error */
+	void TestArmPipelineInternalError(const TCHAR* What)
+	{
+#if !UE_BUILD_SHIPPING
+		static int32 ArmedFor = 0;
+		static int32 Seen = 0;
+		const int32 Nth = CVarTestPipelineInternalError.GetValueOnAnyThread();
+		if (Nth != ArmedFor)
+		{
+			ArmedFor = Nth;
+			Seen = 0;
+		}
+		if (Nth <= 0 || ++Seen != Nth)
+		{
+			return;
+		}
+#if PLATFORM_WASM
+		const FString Line = FString::Printf(TEXT("WEBGPU test: synchronous pipeline creation %d (%s) gets an injected internal error"), Nth, What);
+		UE_LOGF(LogWebGPU, Display, "%ls", *Line);
+		FPlatformMisc::LocalPrint(*(Line + TEXT("\n")));
+		WebGPUTestArmPipelineInternalError();
+#else
+		UE_LOGF(LogWebGPU, Warning, "r.WebGPU.Test.PipelineInternalError: injected internal errors are web only; %ls is created as usual", What);
+#endif
+#endif
+	}
+
 	enum class EPipelineKind : uint8 { Render, Compute };
 
-	/** Executor: the pipeline of Key failed validation (marked: r.WebGPU.SkipFailedPipelines), or bDeviceLimit: it was not created
-	 *  because the shader exceeds the device's limits (always marked: there is nothing to bind). Logged once */
-	void MarkFailed(uint32 Key, EPipelineKind Kind, const FString& What, WGPUStringView Message, bool bDeviceLimit = false, bool bNoPipeline = false)
+	/** Executor: the pipeline of Key failed validation (marked: r.WebGPU.SkipFailedPipelines), or its creation reported an internal or
+	 *  out-of-memory error (Type; always marked: the object is invalid), or bDeviceLimit: it was not created because the shader
+	 *  exceeds the device's limits (always marked: there is nothing to bind). Logged once. A marked entry keeps no pipeline object:
+	 *  it is released, and the pass state and render bundles that hold it forget it, so nothing binds it again and it is not
+	 *  created again */
+	void MarkFailed(uint32 Key, EPipelineKind Kind, const FString& What, WGPUStringView Message, bool bDeviceLimit = false, bool bNoPipeline = false,
+		WGPUErrorType Type = WGPUErrorType_Validation)
 	{
 		FCachedPipeline* Cached = Pipelines().Find(Key);
 		if (!Cached)
 		{
 			return;
 		}
-		const FString Text = WebGPUToString(Message).Replace(TEXT("\n"), TEXT(" "));
+		const TCHAR* TypeText = Type == WGPUErrorType_Internal ? TEXT("internal error: ") : Type == WGPUErrorType_OutOfMemory ? TEXT("out of memory: ") : TEXT("");
+		const FString Text = TypeText + WebGPUToString(Message).Replace(TEXT("\n"), TEXT(" "));
 		if (Kind == EPipelineKind::Render && Cached->bPrewarm)
 		{
 			// A prewarmed render pipeline (a record from another build, a storage format the record lacks) leaves the cache, as an
@@ -787,7 +885,28 @@ namespace
 		{
 			return;
 		}
-		Cached->bFailed = SkipFailedPipelines() || bDeviceLimit || bNoPipeline;   // an entry with no pipeline object has nothing to bind
+		// An entry with no pipeline object has nothing to bind; an internal or out-of-memory error leaves an invalid one, which no
+		// command buffer may set whatever r.WebGPU.SkipFailedPipelines says
+		Cached->bFailed = SkipFailedPipelines() || bDeviceLimit || bNoPipeline || Type != WGPUErrorType_Validation;
+		if (Cached->bFailed && Cached->Render)
+		{
+			if (Exec().BoundPipeline == Cached->Render)
+			{
+				Exec().BoundPipeline = nullptr;   // a later pipeline at the same address must still be set
+			}
+			ForgetBundlesUsing(Cached->Render);   // a render bundle that set it goes with it
+			wgpuRenderPipelineRelease(Cached->Render);
+			Cached->Render = nullptr;
+		}
+		if (Cached->bFailed && Cached->Compute)
+		{
+			wgpuComputePipelineRelease(Cached->Compute);
+			Cached->Compute = nullptr;
+		}
+		if (Cached->bFailed)
+		{
+			Cached->bPending = false;   // a prewarm still in flight for it releases its pipeline instead of installing it in a failed entry
+		}
 		static TSet<uint32> Logged;
 		if (Logged.Contains(Key))
 		{
@@ -934,24 +1053,59 @@ namespace
 		EPipelineKind Kind;
 		FString What;
 		FSyncCreation Sync;   // Sync.bTimed is false when no timing line is wanted
+		int32 Unanswered = 0;   // the creation's scopes whose pop has not called back
+		bool bFailed = false;   // a scope reported an error (the first one marked the entry)
+		WGPUPopErrorScopeStatus NoAnswer = WGPUPopErrorScopeStatus_Success;   // a pop that did not answer, else Success
 	};
 
-	/** Pops the validation error scope a synchronous creation ran in: an error marks the cache entry of Key. With Sync, the answer
-	 *  also ends the creation's timing line: a browser can return from the create call at once and compile later, so the line
+	/** The error filters a synchronous creation runs in, pushed in this order (popped in reverse). A browser reports a pipeline
+	 *  whose compile fails in its GPU process as an internal error (WebKit, a failed Metal compile) and one it cannot allocate as
+	 *  out of memory; neither reaches a validation scope, and both leave an invalid pipeline whose every command buffer fails */
+	constexpr WGPUErrorFilter CreationScopeFilters[] = { WGPUErrorFilter_OutOfMemory, WGPUErrorFilter_Internal, WGPUErrorFilter_Validation };
+
+	/** Executor, right before a synchronous create call: pushes its error scopes (PopCreationScope pops them) */
+	void PushCreationScopes()
+	{
+		for (const WGPUErrorFilter Filter : CreationScopeFilters)
+		{
+			wgpuDevicePushErrorScope(GWebGPU.Device, Filter);
+		}
+	}
+
+	/** Pops the error scopes a synchronous creation ran in (PushCreationScopes): the first error, of any type, marks the cache entry
+	 *  of Key. With Sync, the last answer also ends the creation's timing line: a browser can return from the create call at once and compile later, so the line
 	 *  gives the call's own time and when the validation scope answered. That answer comes after the GPU work queued ahead of it
 	 *  (and, on the web, after the executor returns to the browser), so it is an upper bound for this pipeline: with no other
 	 *  first-use creation waiting it is this pipeline's own, with others waiting the times overlap. Native Dawn compiles inside
 	 *  the call, so there the line is decided by the call's time alone */
 	void PopCreationScope(uint32 Key, EPipelineKind Kind, const FString& What, FSyncCreation&& Sync = FSyncCreation())
 	{
-		GWebGPUExecutor.BeginAsync();   // native Dawn: the executor polls ProcessEvents while the pop is outstanding
+		FCreationScope* Shared = new FCreationScope{ Key, Kind, What, MoveTemp(Sync) };
+		Shared->Unanswered = int32(UE_ARRAY_COUNT(CreationScopeFilters));
 		WGPUPopErrorScopeCallbackInfo Info = WGPU_POP_ERROR_SCOPE_CALLBACK_INFO_INIT;
 		Info.mode = UE::WebGPU::WebGPUExecutorCallbackMode();   // runs on the executor (WebGPUPrivate.h)
-		Info.userdata1 = new FCreationScope{ Key, Kind, What, MoveTemp(Sync) };
+		Info.userdata1 = Shared;
 		Info.callback = [](WGPUPopErrorScopeStatus Status, WGPUErrorType Type, WGPUStringView Message, void* User1, void*)
 		{
-			const TUniquePtr<FCreationScope> Scope(static_cast<FCreationScope*>(User1));
+			FCreationScope* Scope = static_cast<FCreationScope*>(User1);
 			GWebGPUExecutor.EndAsync();
+			if (Status == WGPUPopErrorScopeStatus_Success && Type != WGPUErrorType_NoError && !Scope->bFailed)
+			{
+				// The first error of any of the scopes marks the entry, at once: the frames recorded from here skip it
+				Scope->bFailed = true;
+				MarkFailed(Scope->Key, Scope->Kind, Scope->What, Message, false, false, Type);
+			}
+			if (Status != WGPUPopErrorScopeStatus_Success)
+			{
+				Scope->NoAnswer = Status;
+			}
+			if (--Scope->Unanswered > 0)
+			{
+				return;
+			}
+			const TUniquePtr<FCreationScope> Last(Scope);   // the last of the creation's scopes: its timing line, then it goes
+			Status = Scope->NoAnswer;
+			Type = Scope->bFailed ? WGPUErrorType_Unknown : WGPUErrorType_NoError;
 			if (Scope->Sync.bTimed)
 			{
 				--GSyncCreationsUnanswered;
@@ -976,20 +1130,21 @@ namespace
 						Status == WGPUPopErrorScopeStatus_CallbackCancelled ? "cancelled" : "the pop failed", AnsweredMs, Scope->Sync.OthersWaiting);
 				}
 			}
-			if (Status == WGPUPopErrorScopeStatus_Success && Type != WGPUErrorType_NoError)
-			{
-				MarkFailed(Scope->Key, Scope->Kind, Scope->What, Message);
-			}
 		};
-		wgpuDevicePopErrorScope(GWebGPU.Device, Info);
+		for (int32 Index = 0; Index < int32(UE_ARRAY_COUNT(CreationScopeFilters)); ++Index)
+		{
+			GWebGPUExecutor.BeginAsync();   // native Dawn: the executor polls ProcessEvents while a pop is outstanding
+			wgpuDevicePopErrorScope(GWebGPU.Device, Info);
+		}
 	}
 
-	/** A synchronous compute pipeline creation at a dispatch, in a validation error scope; Why: why it is synchronous (its timing
+	/** A synchronous compute pipeline creation at a dispatch, in its error scopes (PushCreationScopes); Why: why it is synchronous (its timing
 	 *  line) */
 	WGPUComputePipeline CreateComputeChecked(uint32 Key, const FWebGPUShaderData* CS, WGPUComputePipelineDescriptor Desc, const TCHAR* Why)
 	{
 		TestFail(CS, Desc);
-		wgpuDevicePushErrorScope(GWebGPU.Device, WGPUErrorFilter_Validation);
+		TestArmPipelineInternalError(TEXT("compute"));
+		PushCreationScopes();
 		FSyncCreation Sync;
 		Sync.Name = FString(TEXT("compute ")) + (CS ? FString(ANSI_TO_TCHAR(*CS->EntryPoint)) : FString(TEXT("-")));
 		Sync.Why = Why;
@@ -1577,8 +1732,10 @@ namespace UE::WebGPU
 					BeginSyncCreation(Sync, Key);
 				}
 				const double SyncStartS = FPlatformTime::Seconds();
-				// In a validation error scope: a pipeline that fails is marked and its draws are skipped (MarkFailed)
-				wgpuDevicePushErrorScope(GWebGPU.Device, WGPUErrorFilter_Validation);
+				TestArmPipelineInternalError(TEXT("render"));
+				// In its error scopes (validation, internal, out of memory): a pipeline that fails is marked, released and its draws are
+				// skipped (MarkFailed)
+				PushCreationScopes();
 				NewPipeline.Render = wgpuDeviceCreateRenderPipeline(GWebGPU.Device, &Desc);
 				if (Sync.bTimed)
 				{
@@ -1963,11 +2120,22 @@ void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc& Desc)
 			GWebGPUExecutor.EndAsync();
 			const uint32 Key = uint32(uintptr_t(User1));
 			TimeCallback(Key, Status == WGPUCreatePipelineAsyncStatus_Success);
+			FCachedPipeline* Entry = Pipelines().Find(Key);
 			if (Status != WGPUCreatePipelineAsyncStatus_Success)
 			{
-				UE_LOGF(LogWebGPU, Warning, "async compute pipeline %08x failed: %.*hs", Key, int32(Message.length), Message.data);
+				// A failure that is held below (validation or internal) is reported as a Warning only by the dispatch that needs it
+				// (ReportHeldFailure): a record lists kernels this run may never dispatch, so here it is one Log line
+				const bool bHeld = Entry && Entry->bPending && !Entry->Compute
+					&& (Status == WGPUCreatePipelineAsyncStatus_ValidationError || Status == WGPUCreatePipelineAsyncStatus_InternalError);
+				if (bHeld)
+				{
+					UE_LOGF(LogWebGPU, Log, "async compute pipeline %08x failed (held until a dispatch needs it): %.*hs", Key, int32(Message.length), Message.data);
+				}
+				else
+				{
+					UE_LOGF(LogWebGPU, Warning, "async compute pipeline %08x failed: %.*hs", Key, int32(Message.length), Message.data);
+				}
 			}
-			FCachedPipeline* Entry = Pipelines().Find(Key);
 			if (Entry && Entry->bPending)
 			{
 				Entry->bPending = false;
