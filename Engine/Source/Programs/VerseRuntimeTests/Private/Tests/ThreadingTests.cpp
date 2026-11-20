@@ -1593,11 +1593,11 @@ void FVerseVMThreadingTestFixture::Define()
 	});
 
 	It("MutableArray append races GC marking", [this] {
-		// The worker stops a fixed number of appends after the first collection starts, so the total stays small even when a
-		// collection is slow (TSan); the cap only bounds memory if no collection ever starts.
-		constexpr int32 MaxAppends = 2000000;
+		// The worker pauses after a fixed number of appends until the first collection starts, then stops a fixed number of
+		// appends later. It cannot finish before a collection starts, and the total stays small even when a collection is slow (TSan).
 		constexpr int32 NumAppendsBeforeFirstCollection = 1000;
 		constexpr int32 NumAppendsAfterFirstCollectionStarts = 10000;
+		constexpr double TimeoutSeconds = 120.0;
 		// Element Index is a heap int outside the int32 range, so every element is a fresh cell the GC must keep alive.
 		constexpr int64 ElementBase = int64(1) << 40;
 		TGlobalHeapPtr<VMutableArray> Array;
@@ -1611,24 +1611,32 @@ void FVerseVMThreadingTestFixture::Define()
 		UE::FManualResetEvent WorkerMayExit;
 		FThread Worker(TEXT("VerseArrayAppendTest"), [&] {
 			FRunningContext::Create([&](FRunningContext Context) {
-				// Keep appending, and growing the buffer, while the first collection runs.
-				for (int32 Index = 0; !bStop.load() && Index < MaxAppends; ++Index)
-				{
-					const int32 NumAtFirstCollection = NumAppendedAtFirstCollection.load();
-					if (NumAtFirstCollection >= 0 && Index >= NumAtFirstCollection + NumAppendsAfterFirstCollectionStarts)
+				int32 Index = 0;
+				auto AppendUntil = [&](int32 End) {
+					for (; !bStop.load() && Index < End; ++Index)
 					{
-						break;
+						Array->AddValue(Context, VInt(Context, ElementBase + Index));
+						NumAppended.store(Index + 1);
 					}
-					Array->AddValue(Context, VInt(Context, ElementBase + Index));
-					NumAppended.store(Index + 1);
-				}
+				};
+				AppendUntil(NumAppendsBeforeFirstCollection);
+				// Wait without heap access, so the collection's handshakes do not wait for this thread.
+				// The game thread sets bStop at its deadline, so this wait is bounded.
+				Context.RelinquishAccess([&](FIOContext) {
+					VerseRuntimeTestsCpp::SpinUntil(
+						[&] { return bStop.load() || NumAppendedAtFirstCollection.load() >= 0; },
+						TEXT("the first collection to start"),
+						2 * TimeoutSeconds);
+				});
+				// Keep appending, and growing the buffer, while the first collection runs.
+				AppendUntil(Index + NumAppendsAfterFirstCollectionStarts);
 			});
 			bDone = true;
 			WorkerMayExit.Wait();
 		});
 
 		// All waits are bounded, and the worker is always stopped and joined below, so a timeout fails the test instead of hanging.
-		const double Deadline = FPlatformTime::Seconds() + 120.0;
+		const double Deadline = FPlatformTime::Seconds() + TimeoutSeconds;
 		bool bTimedOut = false;
 		auto CheckDeadline = [&] {
 			bTimedOut = bTimedOut || FPlatformTime::Seconds() > Deadline;
