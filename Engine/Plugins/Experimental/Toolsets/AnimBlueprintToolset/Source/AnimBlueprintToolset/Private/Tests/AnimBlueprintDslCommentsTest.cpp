@@ -382,6 +382,7 @@ void FAnimBlueprintDslCommentsSpec::Define()
 		{
 			return;
 		}
+		check(Getter);
 		Getter->NodePosX = -777;
 		Getter->NodePosY = 333;
 
@@ -401,7 +402,7 @@ void FAnimBlueprintDslCommentsSpec::Define()
 				GetterAfter = Node;
 			}
 		}
-		if (TestNotNull(TEXT("the variable is still read by a node"), GetterAfter))
+		if (TestNotNull(TEXT("the variable is still read by a node"), GetterAfter) && GetterAfter)
 		{
 			TestTrue(TEXT("and it sits where it did"), GetterAfter->NodePosX == -777 && GetterAfter->NodePosY == 333);
 		}

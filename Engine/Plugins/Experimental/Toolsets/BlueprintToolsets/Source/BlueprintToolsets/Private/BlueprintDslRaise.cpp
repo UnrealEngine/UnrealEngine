@@ -1349,6 +1349,8 @@ namespace UE::GraphDsl::BlueprintDsl
 					RecordStaleName(FOutKey(Entry, Index), Pin.Name);
 				}
 			}
+			const bool bIsFn = IsFunctionEntryInfo(Info);
+			const bool bIsTunnel = IsTunnelEntryInfo(Info) && Info.Node && Info.Node->GetGraph();
 			// The section names a split parameter itself, not its members, since a write edits the signature it lists.
 			TArray<FDslForm> Decls;
 			for (const FBlueprintDslPinInfo& Pin : Setup.Ops->GetSectionItems(Info.Node, EBpSignatureSection::Params))
@@ -1367,8 +1369,6 @@ namespace UE::GraphDsl::BlueprintDsl
 				Decls.Add(MoveTemp(Decl));
 			}
 
-			const bool bIsFn = IsFunctionEntryInfo(Info);
-			const bool bIsTunnel = IsTunnelEntryInfo(Info) && Info.Node && Info.Node->GetGraph();
 			// An entry shaped node the library cannot name stays an event head, but no write can create it.
 			if (!bIsFn && !bIsTunnel && !IsEntryTypeId(Info.TypeId))
 			{

@@ -1025,6 +1025,7 @@ void FBlueprintToolsetSpec::Define()
 			{
 				return;
 			}
+			check(Entry && ToText);
 			// A pin the entry kept as an orphan with its link, as a referenced type change leaves one.
 			UEdGraphPin* Orphan = Entry->CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Int, TEXT("Stale"));
 			Orphan->bOrphanedPin = true;
@@ -3823,7 +3824,7 @@ void FBlueprintToolsetSpec::Define()
 					ParamPin = Entry->FindPin(TEXT("PawnClass"), EGPD_Output);
 				}
 			}
-			if (TestNotNull(TEXT("param added"), ParamPin))
+			if (TestNotNull(TEXT("param added"), ParamPin) && ParamPin)
 			{
 				TestEqual(TEXT("param category"), ParamPin->PinType.PinCategory, UEdGraphSchema_K2::PC_Class);
 				TestEqual(TEXT("param class"), static_cast<const UObject*>(ParamPin->PinType.PinSubCategoryObject.Get()), static_cast<const UObject*>(APawn::StaticClass()));
