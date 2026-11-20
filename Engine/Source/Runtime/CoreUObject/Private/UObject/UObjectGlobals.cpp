@@ -4019,7 +4019,7 @@ UObject::UObject()
 
 // Construct the UObject in the open with AutoRTFM sanitizer disabled as UObjects can be 
 // reconstructed, and the re-initialization of the object can upset the AutoRTFM sanitizer.
-UObject::UObject(const FObjectInitializer& ObjectInitializer)
+FORCENOINLINE UObject::UObject(const FObjectInitializer& ObjectInitializer)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	checkf(GetRemoteId().IsValid(), TEXT("Constructing an object %s with an invalid RemoteId. Did UObjectBase() constructor reset it?"), *GetPathName());

@@ -703,7 +703,7 @@ bool FUObjectArray::IsValid(const UObjectBase* Object) const
 	return true;
 }
 
-int32 FUObjectArray::AllocateSerialNumber(int32 Index)
+FORCENOINLINE int32 FUObjectArray::AllocateSerialNumber(int32 Index)
 {
 	FUObjectItem* ObjectItem = IndexToObject(Index);
 	checkSlow(ObjectItem);
