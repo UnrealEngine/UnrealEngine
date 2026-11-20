@@ -264,7 +264,21 @@ namespace Metasound
 
 		void Reset(const FResetParams& InParams)
 		{
-			Execute();
+			// A pooled operator is revived for another voice, which shouldn't hear this one's grains.
+			bPlaying = false;
+			ActiveGrains.Reset();
+
+			// The next spawn re-initializes from its own wave, so a pooled operator needn't keep this one resident.
+			DecodedChunks.Reset();
+			SoundWaveProxyPlayerPtr.Reset();
+			SoundWaveDataPtr.Reset();
+			CurrentWaveAsset = FWaveAsset();
+
+			// The operator cache resets with no table before pooling, and the output has no rows to write.
+			if (InParams.OperatorSettings.GetAudioBufferTable())
+			{
+				Execute();
+			}
 		}
 
 		bool Initialize()
