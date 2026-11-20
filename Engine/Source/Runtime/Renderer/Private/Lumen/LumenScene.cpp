@@ -996,7 +996,11 @@ void FScene::LumenRemovePrimitive(FPrimitiveSceneInfo* InPrimitive, int32 Primit
 			LumenSceneData->PendingAddOperations.Remove(InPrimitive);
 			LumenSceneData->PendingUpdateOperations.Remove(InPrimitive);
 			LumenSceneData->PendingSurfaceCacheInvalidationOperations.Remove(InPrimitive);
-			LumenSceneData->PendingRemoveOperations.Add(FLumenPrimitiveGroupRemoveInfo(InPrimitive, PrimitiveIndex));
+
+			if (InPrimitive->LumenPrimitiveGroupIndices.Num() > 0)
+			{
+				LumenSceneData->PendingRemoveOperations.Add(FLumenPrimitiveGroupRemoveInfo(InPrimitive, PrimitiveIndex));
+			}
 		}
 
 		InPrimitive->LumenPrimitiveGroupIndices.Reset();
