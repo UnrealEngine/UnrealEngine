@@ -2,6 +2,7 @@
 
 #include "SDoodleEditorOverlayImpl.h"
 #include "Algo/AnyOf.h"
+#include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "DoodleEditorAnalytics.h"
 #include "DoodleEditorCommands.h"
@@ -129,6 +130,10 @@ SEditorOverlayImpl::~SEditorOverlayImpl()
 	{
 		ModeRegistry->OnModeUnregistered().Remove(OnModeUnregisteredHandle);
 	}
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnFocusChanging().Remove(OnFocusChangingHandle);
+	}
 	if (ActiveMode.IsValid())
 	{
 		ActiveMode->Exit();
@@ -156,6 +161,11 @@ void SEditorOverlayImpl::Construct(const FArguments& InArgs)
 	if (FModeRegistry* const ModeRegistry = FModeRegistry::GetPtr())
 	{
 		OnModeUnregisteredHandle = ModeRegistry->OnModeUnregistered().AddSP(this, &SEditorOverlayImpl::HandleModeUnregistered);
+	}
+
+	if (FSlateApplication::IsInitialized())
+	{
+		OnFocusChangingHandle = FSlateApplication::Get().OnFocusChanging().AddSP(this, &SEditorOverlayImpl::HandleFocusChanging);
 	}
 
 	ChildSlot
@@ -201,6 +211,28 @@ TSharedPtr<FMode> SEditorOverlayImpl::ActivateMode(FName InModeName)
 		SetActiveMode(Mode.ToSharedRef());
 	}
 	return Mode;
+}
+
+void SEditorOverlayImpl::CycleMode()
+{
+	const FModeRegistry* const ModeRegistry = FModeRegistry::GetPtr();
+	if (!ModeRegistry)
+	{
+		return;
+	}
+
+	const TArray<FName> ModeNames = ModeRegistry->GetSupportedModeNames(*OverlayContext);
+	if (ModeNames.IsEmpty())
+	{
+		return;
+	}
+
+	const int32 ActiveIndex = ActiveMode.IsValid()
+		? ModeNames.IndexOfByKey(ActiveMode->GetModeName())
+		: INDEX_NONE;
+
+	ActivateMode(ModeNames[(ActiveIndex + 1) % ModeNames.Num()]);
+	RequestKeyboardFocus();
 }
 
 TSharedPtr<FMode> SEditorOverlayImpl::FindMode(FName InModeName) const
@@ -269,13 +301,17 @@ void SEditorOverlayImpl::ClearActiveMode()
 
 void SEditorOverlayImpl::RebuildCommandList()
 {
+	const FEditorCommands& Commands = FEditorCommands::Get();
+
 	CommandList = MakeShared<FUICommandList>();
 
-	CommandList->MapAction(FEditorCommands::Get().Exit
+	CommandList->MapAction(Commands.Exit
 		, FExecuteAction::CreateSPLambda(this, [this]()
 		{
 			OnRequestExitDelegate.ExecuteIfBound(SharedThis(this));
 		}));
+
+	CommandList->MapAction(Commands.CycleMode, FExecuteAction::CreateSP(this, &SEditorOverlayImpl::CycleMode));
 
 	if (ActiveMode.IsValid())
 	{
@@ -316,6 +352,24 @@ EActiveTimerReturnType SEditorOverlayImpl::RestoreKeyboardFocus(double InCurrent
 	return EActiveTimerReturnType::Stop;
 }
 
+void SEditorOverlayImpl::HandleFocusChanging(const FFocusEvent& InFocusEvent, const FWeakWidgetPath& InOldFocusPath, const TSharedPtr<SWidget>& InOldFocusedWidget, const FWidgetPath& InNewFocusPath, const TSharedPtr<SWidget>& InNewFocusedWidget)
+{
+	// Only a cleared focus needs taking back
+	if (InNewFocusedWidget.IsValid())
+	{
+		return;
+	}
+
+	// Gives keyboard focus back to the overlay when the keyboard user's focus is cleared with the cursor over the overlay.
+	const FSlateApplication& SlateApplication = FSlateApplication::Get();
+
+	if (InFocusEvent.GetUser() == SlateApplication.GetUserIndexForKeyboard()
+		&& GetPaintSpaceGeometry().IsUnderLocation(SlateApplication.GetCursorPos()))
+	{
+		RequestKeyboardFocus();
+	}
+}
+
 TSharedRef<IEditorContext> SEditorOverlayImpl::GetOverlayContext() const
 {
 	return OverlayContext.ToSharedRef();
@@ -352,7 +406,9 @@ FReply SEditorOverlayImpl::OnKeyChar(const FGeometry& InGeometry, const FCharact
 
 FReply SEditorOverlayImpl::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-	if (CommandList->ProcessCommandBindings(InKeyEvent))
+	// A command that switches modes replaces CommandList while the old list runs it
+	const TSharedRef<FUICommandList> ProcessingCommandList = CommandList;
+	if (ProcessingCommandList->ProcessCommandBindings(InKeyEvent))
 	{
 		return FReply::Handled();
 	}

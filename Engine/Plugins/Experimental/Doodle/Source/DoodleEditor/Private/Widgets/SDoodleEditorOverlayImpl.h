@@ -9,7 +9,10 @@
 #include "Widgets/SDoodleEditorOverlay.h"
 
 class FUICommandList;
+class FWeakWidgetPath;
+class FWidgetPath;
 class SBox;
+struct FFocusEvent;
 
 namespace UE::Doodle
 {
@@ -36,6 +39,7 @@ public:
 	virtual UObject* FindContextObject(UClass* InContextObjectClass) const override;
 	virtual TSharedPtr<FMode> GetActiveMode() const override;
 	virtual TSharedPtr<FMode> ActivateMode(FName InModeName) override;
+	virtual void CycleMode() override;
 	virtual TSharedPtr<FMode> CastActiveMode(FName InModeName) const override;
 	virtual TSharedPtr<FMode> FindMode(FName InModeName) const override;
 	virtual TSharedPtr<FMode> FindOrCreateMode(FName InModeName) override;
@@ -93,6 +97,9 @@ private:
 	/** Gives keyboard focus to the overlay if no widget has it */
 	EActiveTimerReturnType RestoreKeyboardFocus(double InCurrentTime, float InDeltaTime);
 
+	/** Takes keyboard focus back when it is cleared while the cursor is over the overlay, as Esc does when it closes a toolbox menu */
+	void HandleFocusChanging(const FFocusEvent& InFocusEvent, const FWeakWidgetPath& InOldFocusPath, const TSharedPtr<SWidget>& InOldFocusedWidget, const FWidgetPath& InNewFocusPath, const TSharedPtr<SWidget>& InNewFocusedWidget);
+
 	/** Commands for the overlay and the active mode, rebuilt per mode */
 	TSharedRef<FUICommandList> CommandList;
 
@@ -125,6 +132,9 @@ private:
 
 	/** Subscription to the mode registry, to drop instances of unregistered modes */
 	FDelegateHandle OnModeUnregisteredHandle;
+
+	/** Subscription to Slate's focus changes, to take focus back after a menu clears it */
+	FDelegateHandle OnFocusChangingHandle;
 };
 
 } // UE::Doodle

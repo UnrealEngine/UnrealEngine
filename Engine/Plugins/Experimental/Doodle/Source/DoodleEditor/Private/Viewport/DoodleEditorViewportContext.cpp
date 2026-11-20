@@ -1,15 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DoodleEditorViewportContext.h"
+#include "CanvasTypes.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/ModelComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "Debug/DebugDrawService.h"
 #include "EditorViewportClient.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineTypes.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
@@ -23,11 +26,16 @@
 #include "Math/IntPoint.h"
 #include "Math/IntRect.h"
 #include "Model.h"
+#include "RenderingThread.h"
+#include "RHICommandList.h"
+#include "SceneView.h"
 #include "SEditorViewport.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "Slate/SceneViewport.h"
 #include "Templates/Function.h"
 #include "Templates/Tuple.h"
+#include "TextureResource.h"
+#include "UObject/Package.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 
 namespace UE::Doodle
@@ -75,6 +83,67 @@ TPair<UObject*, UObject*> GetHitProxyObject(HHitProxy* InHitProxy)
 	}
 
 	return MakeTuple<UObject*, UObject*>(nullptr, nullptr);
+}
+
+/** Draws the viewport's debug draw services over its pixels, as they appear on screen. Leaves the pixels unchanged on failure. */
+bool DrawDebugCanvas(FEditorViewportClient& InViewportClient, FSceneViewport& InSceneViewport, TArray<FColor>& InOutPixels)
+{
+	UWorld* const World = InViewportClient.GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	const FIntPoint Size = InSceneViewport.GetSizeXY();
+	if (InOutPixels.Num() != Size.X * Size.Y)
+	{
+		return false;
+	}
+
+	UTextureRenderTarget2D* const RenderTarget = NewObject<UTextureRenderTarget2D>(GetTransientPackage());
+	RenderTarget->TargetGamma = InSceneViewport.GetDisplayGamma();
+	RenderTarget->InitCustomFormat(Size.X, Size.Y, PF_B8G8R8A8, /*bInForceLinearGamma*/true);
+
+	FTextureRenderTargetResource* const Resource = RenderTarget->GameThread_GetRenderTargetResource();
+	if (!Resource)
+	{
+		return false;
+	}
+
+	ENQUEUE_RENDER_COMMAND(DoodleUploadViewportPixels)(
+		[Resource, Pixels=InOutPixels, Size](FRHICommandListImmediate& RHICmdList)
+		{
+			RHICmdList.UpdateTexture2D(Resource->GetRenderTargetTexture()
+				, 0
+				, FUpdateTextureRegion2D(0, 0, 0, 0, Size.X, Size.Y)
+				, Size.X * sizeof(FColor)
+				, reinterpret_cast<const uint8*>(Pixels.GetData()));
+		});
+
+	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(&InSceneViewport, InViewportClient.GetScene(), InViewportClient.EngineShowFlags)
+		.SetRealtimeUpdate(InViewportClient.IsRealtime()));
+
+	FSceneView* const View = InViewportClient.CalcSceneView(&ViewFamily);
+
+	float DPIScale = 1.f;
+	if (const FCanvas* const DebugCanvas = InSceneViewport.GetDebugCanvas())
+	{
+		DPIScale = DebugCanvas->GetDPIScale();
+	}
+
+	FCanvas Canvas(Resource, /*HitProxyConsumer*/nullptr, World, World->GetShaderPlatform(), FCanvas::CDM_DeferDrawing, DPIScale);
+
+	UDebugDrawService::Draw(InViewportClient.EngineShowFlags, &InSceneViewport, View, &Canvas);
+	Canvas.Flush_GameThread(/*bForce*/true);
+
+	TArray<FColor> Pixels;
+	if (!Resource->ReadPixels(Pixels) || Pixels.Num() != InOutPixels.Num())
+	{
+		return false;
+	}
+
+	InOutPixels = MoveTemp(Pixels);
+	return true;
 }
 
 } // Anonymous namespace
@@ -181,6 +250,14 @@ bool FViewportContext::CaptureImage(TFunctionRef<void(FImageView)> InFunc) const
 	for (FColor& Pixel : Pixels)
 	{
 		Pixel.A = 255;
+	}
+
+	if (const TSharedPtr<SEditorViewport> Viewport = ViewportWeak.Pin())
+	{
+		if (const TSharedPtr<FEditorViewportClient> ViewportClient = Viewport->GetViewportClient())
+		{
+			Private::DrawDebugCanvas(*ViewportClient, *SceneViewport, Pixels);
+		}
 	}
 
 	InFunc(FImageView(Pixels.GetData(), Size.X, Size.Y, EGammaSpace::sRGB));

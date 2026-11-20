@@ -32,17 +32,14 @@ private:
 	/** Populates the entries of the toolbox */
 	void PopulateToolbox(UToolMenu* InToolMenu) const;
 
-	/** Populates the section showing the active mode, with a menu to switch to another mode */
-	void PopulateModeSection(UToolMenu* InToolMenu) const;
-
-	/** Populates the modes the overlay supports in the menu */
-	void PopulateModes(UToolMenu* InToolMenu) const;
-
 	/** Maps the share target command info, if any, to the command list of the toolbox context */
 	void MapShareTargetActions(UToolMenu* InToolMenu) const;
 
 	/** Populates the share target entries in the menu */
 	void PopulateShareTargets(UToolMenu* InToolMenu) const;
+
+	/** Header row of the active mode, or null */
+	TSharedPtr<SWidget> GetActiveModeToolboxHeader() const;
 
 	/** Overlay widget owning the toolbox instance */
 	TWeakPtr<SEditorOverlay> OwnerWeak;

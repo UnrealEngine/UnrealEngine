@@ -19,6 +19,9 @@ public:
 	/** Command to use for opening the doodle canvas in different contexts */
 	TSharedPtr<FUICommandInfo> ToggleOpenDoodleCanvas;
 
+	/** Switches the open overlay to its next mode */
+	TSharedPtr<FUICommandInfo> CycleMode;
+
 	/** Tool Categories */
 	TSharedPtr<FUICommandInfo> FreeDrawToolsCategory;
 	TSharedPtr<FUICommandInfo> FreeDrawSettingsCategory;
