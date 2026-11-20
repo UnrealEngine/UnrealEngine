@@ -21,8 +21,13 @@
 #include "UAF/AnimNodes/UAFSimpleTransitionNode.h"
 #include "UAF/AnimNodes/UAFWritePoseToCacheNode.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
+#include "UAF/AnimOps/UAFBlendRotationSpace.h"
 #include "UAF/AnimOps/UAFBlendTwoAnimOp.h"
+#include "UAF/AnimOps/UAFBlendTwoPerValueAnimOp.h"
+#include "UAF/BlendMask/UAFSkeletonBlendMask.h"
+#include "UObject/EnumProperty.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -308,6 +313,17 @@ namespace UE::UAF::Tests::NodeContentState
 			const FFloatProperty* AlphaProperty = FindFProperty<FFloatProperty>(FUAFBlendTwoAnimOp::StaticStruct(), TEXT("DesiredInterpolationAlpha"));
 			REQUIRE(AlphaProperty != nullptr);
 			return AlphaProperty->GetPropertyValue_InContainer(BlendOp);
+		}
+
+		// Rotation space the layer gave its blend op on its last update.
+		EUAFBlendRotationSpace GetBlendRotationSpace() const
+		{
+			const FUAFAnimOp* BlendOp = GetLayerNode()->GetPostAnimOp();
+			REQUIRE(BlendOp != nullptr);
+			const FEnumProperty* RotationSpaceProperty = FindFProperty<FEnumProperty>(BlendOp->GetStruct(), TEXT("RotationSpace"));
+			REQUIRE(RotationSpaceProperty != nullptr);
+			return static_cast<EUAFBlendRotationSpace>(RotationSpaceProperty->GetUnderlyingProperty()->GetUnsignedIntPropertyValue(
+				RotationSpaceProperty->ContainerPtrToValuePtr<void>(BlendOp)));
 		}
 
 		static constexpr float DefaultDeltaTime = 1.0f / 60.0f;
@@ -938,4 +954,54 @@ TEST_CASE("FUAFLayerNode::NodeContentState.CacheOnlyLayer.DisabledLayerCanBePrun
 
 	CHECK(Harness.GetLayer()->IsFullyBlendedOut());
 	CHECK(Harness.GetLayer()->CanBePruned());
+}
+
+TEST_CASE("FUAFLayerNode::BlendRotationSpace.BlendLayerForwardsItsRotationSpace", "[UAF][UAFLayering][unit][MustPass]")
+{
+	FLayerHarness Harness;
+	Harness.LayerDesc.LayerProperties.BlendRotationSpace = FBindableEnum(EUAFBlendRotationSpace::Mesh);
+
+	// A blend mask makes the layer use the per value blend op.
+	TStrongObjectPtr<UUAFSkeletonBlendMask> BlendMask;
+	const UScriptStruct* ExpectedOp = nullptr;
+	SECTION("Without a blend mask")
+	{
+		ExpectedOp = FUAFBlendTwoAnimOp::StaticStruct();
+	}
+
+	SECTION("With a blend mask")
+	{
+		BlendMask.Reset(NewObject<UUAFSkeletonBlendMask>(GetTransientPackage(), NAME_None, RF_Transient));
+		Harness.LayerDesc.LayerProperties.BlendMask.SetConstantValue(BlendMask.Get());
+		ExpectedOp = FUAFBlendTwoPerValueAnimOp::StaticStruct();
+	}
+
+	Harness.BuildSlot();
+	REQUIRE(Harness.GetLayerNode()->GetPostAnimOp() != nullptr);
+	CHECK(Harness.GetLayerNode()->GetPostAnimOp()->GetStruct() == ExpectedOp);
+	CHECK(Harness.GetBlendRotationSpace() == EUAFBlendRotationSpace::Mesh);
+}
+
+TEST_CASE("FUAFLayerNode::BlendRotationSpace.DefaultsToAuto", "[UAF][UAFLayering][unit][MustPass]")
+{
+	FLayerHarness Harness;
+	Harness.BuildSlot();
+	CHECK(Harness.GetBlendRotationSpace() == EUAFBlendRotationSpace::Auto);
+}
+
+TEST_CASE("FUAFLayerNode::BlendRotationSpace.FollowsChangesBetweenUpdates", "[UAF][UAFLayering][unit][MustPass]")
+{
+	// The layer reads the rotation space on every update, so a bound value takes effect on the next update.
+	FLayerHarness Harness;
+	Harness.LayerDesc.LayerProperties.BlendRotationSpace = FBindableEnum(EUAFBlendRotationSpace::Mesh);
+	Harness.BuildSlot();
+	CHECK(Harness.GetBlendRotationSpace() == EUAFBlendRotationSpace::Mesh);
+
+	Harness.LayerDesc.LayerProperties.BlendRotationSpace = FBindableEnum(EUAFBlendRotationSpace::Local);
+	Harness.Tick();
+	CHECK(Harness.GetBlendRotationSpace() == EUAFBlendRotationSpace::Local);
+
+	Harness.LayerDesc.LayerProperties.BlendRotationSpace = FBindableEnum(EUAFBlendRotationSpace::Auto);
+	Harness.Tick();
+	CHECK(Harness.GetBlendRotationSpace() == EUAFBlendRotationSpace::Auto);
 }

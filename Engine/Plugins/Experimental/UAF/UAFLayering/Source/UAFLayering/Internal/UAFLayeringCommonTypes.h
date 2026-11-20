@@ -7,6 +7,7 @@
 #include "Curves/CurveFloat.h"
 #include "Misc/Optional.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimOps/UAFBlendRotationSpace.h"
 #include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 
 #include "UAFLayeringCommonTypes.generated.h"
@@ -50,6 +51,9 @@ public:
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
 	FBindableEnum BlendOption = FBindableEnum(EAlphaBlendOption::Linear);
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
+	FBindableEnum BlendRotationSpace = FBindableEnum(EUAFBlendRotationSpace::Auto);
 };
 
 namespace UE::UAF::Layering
