@@ -90,6 +90,8 @@ public:
 
 	/** Whether this proxy runs as a standalone pass (outside the normal post-process pipeline). */
 	bool bStandalone = false;
+	bool bDepthProcessing = false;
+	EPixelFormat DepthOutputFormat = PF_FloatRGBA;
 
 	/** Whether to render into a private copy of the input to preserve its alpha (UE5 adaptation, ported from UE6 CL 60606635). */
 	bool bPreserveInputAlpha = false;
@@ -155,7 +157,15 @@ public:
 		// Inputs may be external textures or cached outputs still needed by other layers and locations.
 		PostInputs.bAllowSceneColorInputAsOutput = false;
 
-		if (!bStandalone && !PostInputs.OverrideOutput.IsValid())
+		if (bDepthProcessing)
+		{
+			// Intermediate depth passes use the same explicit float precision as the final depth target.
+			// The material API accepts an output target OR a format override, never both.
+			PostInputs.OutputFormat = PostInputs.OverrideOutput.IsValid() ? PF_Unknown : DepthOutputFormat;
+			// The source can be a shared media texture. Never let the material renderer reuse it as output.
+			PostInputs.bAllowSceneColorInputAsOutput = false;
+		}
+		else if (!bStandalone && !PostInputs.OverrideOutput.IsValid())
 		{
 			// Preserve layer coverage even if the scene color format has no alpha channel.
 			// An override output already determines the format and cannot be combined with OutputFormat.
@@ -210,12 +220,26 @@ bool UCompositePassMaterial::GetIsActive() const
 	return Super::GetIsActive() && IsValid(PostProcessMaterial) && PostProcessMaterial->IsPostProcessMaterial();
 }
 
+bool UCompositePassMaterial::CanProcessDepth() const
+{
+	const UMaterial* BaseMaterial = PostProcessMaterial ? PostProcessMaterial->GetMaterial() : nullptr;
+	if (!BaseMaterial || !PostProcessMaterial->IsPostProcessMaterial())
+	{
+		return false;
+	}
+	const EBlendableLocation Location = PostProcessMaterial->GetBlendableLocation(BaseMaterial);
+	return Location != BL_TranslucencyAfterDOF
+		&& (BaseMaterial->bDisablePreExposureScale || Location == BL_SceneColorAfterTonemapping || Location == BL_ReplacingTonemapper);
+}
+
 FCompositeCorePassProxy* UCompositePassMaterial::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	FCompositePassMaterialProxy* Proxy = InFrameAllocator.Create<FCompositePassMaterialProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
-	Proxy->Material = PostProcessMaterial;
+	Proxy->Material = InContext.bIsDepthProcessing && !CanProcessDepth() ? nullptr : PostProcessMaterial;
 	Proxy->bStandalone = InContext.bIsPreprocessing;
 	Proxy->bPreserveInputAlpha = UE::Composite::Private::CanPreserveInputAlphaWithPrivateCopy(PostProcessMaterial);
+	Proxy->bDepthProcessing = InContext.bIsDepthProcessing;
+	Proxy->DepthOutputFormat = InContext.DepthOutputFormat;
 
 	// Preprocessing runs once. Otherwise, share only when the shader map reports no location-specific inputs.
 	if (!InContext.bIsPreprocessing && UE::Composite::Private::NeedsLocationSpecificInputs(PostProcessMaterial))

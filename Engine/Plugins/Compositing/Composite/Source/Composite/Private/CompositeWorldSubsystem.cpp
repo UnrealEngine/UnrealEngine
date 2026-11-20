@@ -3,6 +3,7 @@
 #include "CompositeWorldSubsystem.h"
 #include "CompositeActor.h"
 #include "CompositeModule.h"
+#include "Components/CompositeDepthMeshComponent.h"
 #include "VPRolesSubsystem.h"
 
 #include "EngineUtils.h"
@@ -141,6 +142,19 @@ void UCompositeWorldSubsystem::UnregisterActor(TWeakObjectPtr<ACompositeActor> I
 const TSet<TWeakObjectPtr<ACompositeActor>>& UCompositeWorldSubsystem::GetActors() const
 {
 	return CompositeActors;
+}
+
+void UCompositeWorldSubsystem::RegisterDepthMesh(UCompositeDepthMeshComponent* InComponent)
+{
+	if (IsValid(InComponent) && InComponent->GetWorld() == GetWorld())
+	{
+		DepthMeshes.Add(InComponent);
+	}
+}
+
+void UCompositeWorldSubsystem::UnregisterDepthMesh(UCompositeDepthMeshComponent* InComponent)
+{
+	DepthMeshes.Remove(InComponent);
 }
 
 bool UCompositeWorldSubsystem::IsCompositeActorSettingsValid()
@@ -291,4 +305,3 @@ void UCompositeWorldSubsystem::CompositeActorSettingsNotification()
 #endif
 
 #undef LOCTEXT_NAMESPACE
-

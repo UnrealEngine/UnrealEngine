@@ -56,6 +56,9 @@ public:
 	/** Gets the default group a new pass should be added in when no group is selected, or INDEX_NONE if the pass should not be added to a group */
 	virtual int32 GetDefaultGroupForNewPass(const UClass* InPassClass) const = 0;
 
+	/** Whether distortion is supplied automatically rather than offered in the Add Pass picker. */
+	virtual bool HasImplicitDistortion() const { return true; }
+
 	/** Gets whether a pass of the specified type can be added to the specified group at the specified location */
 	virtual bool CanAddPass(const UClass* InPassClass, int32 InGroupIndex, int32 InPassIndex) const = 0;
 
@@ -248,4 +251,7 @@ private:
 	friend class SCompositePassTreeItemRow;
 	friend class SCompositePassTreeToolbar;
 	friend class FCompositePassTreeFilter;
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FCompositeDepthPassListTest;
+#endif
 };

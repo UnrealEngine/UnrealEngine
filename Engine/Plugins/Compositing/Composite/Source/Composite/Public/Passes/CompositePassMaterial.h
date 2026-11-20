@@ -28,10 +28,19 @@ public:
 
 	UE_API virtual bool GetIsActive() const override;
 
+	virtual bool SupportsDepthProcessing() const override { return true; }
+
+	/** Whether the assigned material uses a scene-color output without automatic pre-exposure scaling. */
+	UE_API bool CanProcessDepth() const;
+
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
 public:
-	/** Post-process material to execute. Input0 is connected to SceneTexture's PostprocessInput0. */
+	/**
+	 * Post-process material to execute. Input0 is connected to SceneTexture's PostprocessInput0.
+	 * In depth preprocessing, output numeric depth in the channels expected by the mesh material; alpha is
+	 * not a depth mask. Scene depth/GBuffer are unavailable. Use Input0 UVs, not rendering-view camera data.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite")
 	TObjectPtr<UMaterialInterface> PostProcessMaterial;
 };
