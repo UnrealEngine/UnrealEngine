@@ -283,6 +283,12 @@ bool UE::AssetUtils::ReadTexture(
 	if (ensure(TextureMap) == false) return false;
 
 #if WITH_EDITOR
+	// Waiting on the texture compile and the platform-data rebuild (UpdateResource) are
+	// game-thread only, and compile state cannot be read safely from other threads
+	if (!IsInGameThread())
+	{
+		return false;
+	}
 	FTextureCompilingManager::Get().FinishCompilation({ TextureMap });
 
 	const bool bPlatformDataHasMips = TextureMap->GetPlatformData()->Mips.Num() != 0;

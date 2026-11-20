@@ -489,6 +489,8 @@ namespace GeometryScriptBakeLocals
 						TextureEval->MultiTextures[MaterialId] = MakeShared<TImageBuilder<FVector4f>>();
 						if (!UE::AssetUtils::ReadTexture(Texture, *TextureEval->MultiTextures[MaterialId], false))
 						{
+							// An unread image is empty, so leave this material without a texture rather than sample it
+							TextureEval->MultiTextures[MaterialId].Reset();
 							UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, FText::Format(LOCTEXT("Bake_InvalidMultiTexture", "{0}: Failed to read MaterialIDSourceTexture"), DebugPrefix));
 						}
 					}
