@@ -159,6 +159,25 @@ struct FNetworkMetricsListenerInfo
 	TArray<FNetworkMetricConfig> Configs;
 };
 
+/** The network profiler's state. This is only a snapshot of the info at the time it was requested. */
+USTRUCT()
+struct FNetworkProfilerState
+{
+	GENERATED_BODY()
+
+	/** Whether this build has the network profiler. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsAvailable = false;
+
+	/** Whether NETPROFILE tracking is on or requested. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsTrackingEnabled = false;
+
+	/** Absolute path of the .nprof file being written, or empty when none is open. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString SessionFileName;
+};
+
 /** Completes with what a SampleMetrics call measured, or with an error if the sample couldn't finish. */
 UCLASS(NotBlueprintType)
 class UNetworkMetricsSampleAsyncResult : public UAsyncFunctionResult
@@ -294,6 +313,10 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "Networking")
 	TArray<FNetDriverInfo> ListNetDrivers() const;
+
+	/** Returns the network profiler's state. The profiler is process-wide, so this takes no world or driver. NETPROFILE starts and stops recording. */
+	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "Networking")
+	FNetworkProfilerState GetNetworkProfilerState() const;
 
 	/**
 	 * Lists every metric in a driver's metrics database with its latest stored value, sorted by name.

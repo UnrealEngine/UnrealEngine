@@ -7,17 +7,21 @@
 #include "Engine/Engine.h"
 #include "Engine/NetDriver.h"
 #include "Engine/World.h"
+#include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Guid.h"
 #include "Misc/OutputDeviceRedirector.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Net/NetworkMetricsConfig.h"
 #include "Net/NetworkMetricsDatabase.h"
 #include "Net/NetworkMetricsDefs.h"
 #include "Net/NetworkMetricsMutators.h"
+#include "Net/NetworkProfiler.h"
 #include "NetworkReplicationSubsystem.h"
 #include "Stats/Stats.h"
 #include "Tasks/Task.h"
@@ -1598,6 +1602,49 @@ bool FNetworkReplicationSubsystemGameModuleMutatorTest::RunTest(const FString& P
 		TestTrue(FString::Printf(TEXT("The server sent packets in some frame (max %.0f)"), MaxValue), MaxValue >= 1.0);
 		TestEqual(TEXT("The game-module mutator's max matches the engine's Max mutator over the same frames"), MaxValue, GetNumber(EngineMax->Value));
 	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNetworkReplicationSubsystemNetworkProfilerStateTest, "System.Engine.Networking.ReplicationSubsystem.NetworkProfilerState", TestFlags)
+bool FNetworkReplicationSubsystemNetworkProfilerStateTest::RunTest(const FString& Parameters)
+{
+	TStrongObjectPtr<UNetworkReplicationSubsystem> Subsystem(NewObject<UNetworkReplicationSubsystem>());
+
+#if USE_NETWORK_PROFILER
+	if (GNetworkProfiler.IsTrackingEnabled())
+	{
+		AddWarning(TEXT("The network profiler is already recording, so the test can't start a session of its own."));
+		return true;
+	}
+
+	const FNetworkProfilerState Before = Subsystem->GetNetworkProfilerState();
+	TestTrue(TEXT("The profiler is available"), Before.bIsAvailable);
+	TestFalse(TEXT("Tracking is off before ENABLE"), Before.bIsTrackingEnabled);
+	TestTrue(TEXT("There's no session file before ENABLE"), Before.SessionFileName.IsEmpty());
+
+	const FString FileName = FString::Printf(TEXT("NetworkReplicationSubsystemTest-%s.nprof"), *FGuid::NewGuid().ToString());
+	ON_SCOPE_EXIT
+	{
+		GNetworkProfiler.EnableTracking(false);
+		GNetworkProfiler.SetNextFileName(FString());
+		IFileManager::Get().Delete(*(FPaths::ProfilingDir() + FileName));
+	};
+
+	GNetworkProfiler.SetNextFileName(FileName);
+	GNetworkProfiler.Exec(nullptr, TEXT("ENABLE"), *GLog);
+	const FNetworkProfilerState Recording = Subsystem->GetNetworkProfilerState();
+	TestTrue(TEXT("Tracking is on after ENABLE"), Recording.bIsTrackingEnabled);
+	TestTrue(FString::Printf(TEXT("The session file %s is the requested one"), *Recording.SessionFileName), Recording.SessionFileName.EndsWith(FileName));
+	TestFalse(TEXT("The session file path is absolute"), FPaths::IsRelative(Recording.SessionFileName));
+
+	GNetworkProfiler.Exec(nullptr, TEXT("DISABLE"), *GLog);
+	const FNetworkProfilerState After = Subsystem->GetNetworkProfilerState();
+	TestFalse(TEXT("Tracking is off after DISABLE"), After.bIsTrackingEnabled);
+	TestTrue(TEXT("There's no session file after DISABLE"), After.SessionFileName.IsEmpty());
+#else
+	TestFalse(TEXT("The profiler isn't available in this build"), Subsystem->GetNetworkProfilerState().bIsAvailable);
+#endif
 
 	return true;
 }

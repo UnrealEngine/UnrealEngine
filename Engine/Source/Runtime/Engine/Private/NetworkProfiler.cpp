@@ -760,7 +760,7 @@ void FNetworkProfiler::TrackSessionChange( bool bShouldContinueTracking, const F
 			FileWriter = new FTransactionallySafeArchiveWriter( TUniquePtr<FArchive>( IFileManager::Get().CreateFileWriter( *FinalFileName, FILEWRITE_EvenIfReadOnly )));
 			check( FileWriter );
 			
-			UE_LOGF(LogNet, Log, "Network Profiler: Creating session file at location %ls", *FinalFileName);
+			UE_LOGF(LogNet, Log, "Network Profiler: Creating session file at location %ls", *IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*FinalFileName));
 
 			// Reset the arrays and maps so that they will match up for the new profile.
 			NameToNameTableIndexMap.Reset();
@@ -926,6 +926,20 @@ void FNetworkProfiler::SetNextFileName(const FString& FileName)
 	NextFileName = FileName;
 }
 
+FString FNetworkProfiler::GetCurrentFileName()
+{
+	FString FileName;
+	{
+		SCOPE_LOCK_REF(CriticalSection);
+		if (!FileWriter)
+		{
+			return FileName;
+		}
+		FileName = FileWriter->GetArchiveName();
+	}
+	return IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*FileName);
+}
+
 /**
  * Processes any network profiler specific exec commands
  *
@@ -937,7 +951,13 @@ void FNetworkProfiler::SetNextFileName(const FString& FileName)
 */
 bool FNetworkProfiler::Exec( UWorld * InWorld, const TCHAR* Cmd, FOutputDevice & Ar )
 {
-	if (FParse::Command(&Cmd, TEXT("ENABLE")))
+	if (FParse::Command(&Cmd, TEXT("STATUS")))
+	{
+		const FString FileName = GetCurrentFileName();
+		Ar.Logf(TEXT("Network Profiler: %s, session file: %s"), IsTrackingEnabled() ? TEXT("ENABLED") : TEXT("DISABLED"), FileName.IsEmpty() ? TEXT("none") : *FileName);
+		return true;
+	}
+	else if (FParse::Command(&Cmd, TEXT("ENABLE")))
 	{
 		EnableTracking(true);
 	}
@@ -982,6 +1002,7 @@ void FNetworkProfiler::AutoStopTracking()
 {
 	if (bIsTrackingEnabled)
 	{
+		UE_LOGF(LogNet, Log, "Network Profiler: AUTOSTOP time elapsed, stopping tracking");
 		EnableTracking(false);
 	}
 }

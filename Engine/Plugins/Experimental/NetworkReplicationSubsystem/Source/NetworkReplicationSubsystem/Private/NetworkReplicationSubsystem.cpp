@@ -13,6 +13,7 @@
 #include "Iris/IrisConfig.h"
 #include "Net/NetworkMetricsDefs.h"
 #include "Net/NetworkMetricsMutators.h"
+#include "Net/NetworkProfiler.h"
 #include "UObject/Script.h"
 #include "UObject/Stack.h"
 #include "UObject/StrongObjectPtr.h"
@@ -183,6 +184,17 @@ TArray<FNetDriverInfo> UNetworkReplicationSubsystem::ListNetDrivers() const
 	}
 
 	return Infos;
+}
+
+FNetworkProfilerState UNetworkReplicationSubsystem::GetNetworkProfilerState() const
+{
+	FNetworkProfilerState State;
+#if USE_NETWORK_PROFILER
+	State.bIsAvailable = true;
+	State.bIsTrackingEnabled = GNetworkProfiler.IsTrackingEnabled();
+	State.SessionFileName = GNetworkProfiler.GetCurrentFileName();
+#endif
+	return State;
 }
 
 TArray<FNetworkMetricValue> UNetworkReplicationSubsystem::ListMetrics(UWorld* World, FName NetDriverName) const

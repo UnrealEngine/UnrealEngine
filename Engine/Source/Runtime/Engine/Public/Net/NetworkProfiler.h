@@ -538,6 +538,9 @@ public:
 	bool inline IsTrackingEnabled() const { return bIsTrackingEnabled || bShouldTrackingBeEnabled; }
 	bool IsComparisonTrackingEnabled() const { return (bIsTrackingEnabled || bShouldTrackingBeEnabled) && bIsComparisonTrackingEnabled; }
 
+	/** Returns the absolute path of the session file being written, or an empty string when there is none. */
+	ENGINE_API FString GetCurrentFileName();
+
 	/** Return the network profile started delegate */
 	FOnNetworkProfileStarted& OnNetworkProfileStarted() { return OnNetworkProfileStartedDelegate; }
 
