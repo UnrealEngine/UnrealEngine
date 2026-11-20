@@ -15,6 +15,7 @@
 #include "Stats/Stats.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
+#include "Modules/ModuleManager.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 #include "Misc/PackageName.h"
@@ -2809,8 +2810,16 @@ FMeshPassSettings FScene::GetOrComputeMeshPassSettings(const FScene* Scene, ERHI
 // state. The scenes take their new settings inside the recreate, before the primitives are added back.
 static void UpdateMeshPassSettingsCVarSinkFunction()
 {
+	// Sinks also run when config sets console variables, which can come before anything has started this module. There are
+	// no scenes to update then, and starting the module from here would start it in a process that may never render.
+	IRendererModule* RendererModule = FModuleManager::GetModulePtr<IRendererModule>("Renderer");
+	if (!RendererModule)
+	{
+		return;
+	}
+
 	TOptional<FGlobalComponentRecreateRenderStateContext> RecreateRenderState;
-	for (FSceneInterface* SceneInterface : GetRendererModule().GetAllocatedScenes())
+	for (FSceneInterface* SceneInterface : RendererModule->GetAllocatedScenes())
 	{
 		FScene* Scene = SceneInterface->GetRenderScene();
 		if (Scene && Scene->HaveMeshPassSettingsChanged())
