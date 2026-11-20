@@ -4,7 +4,9 @@
 #include "Algo/AnyOf.h"
 #include "Algo/Sort.h"
 #include "Algo/Transform.h"
+#include "Analysis/MetasoundFrontendAnalyzerAddress.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Containers/Set.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
@@ -15,6 +17,7 @@
 #include "Metasound.h"
 #include "MetasoundAssetBase.h"
 #include "MetasoundAudioBuffer.h"
+#include "MetasoundDataReference.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundEditor.h"
@@ -696,6 +699,33 @@ namespace Metasound
 			}
 
 			return Categories;
+		}
+
+		bool FGraphBuilder::IsHiddenGraphMemberDataType(FName InDataTypeName)
+		{
+			static const TSet<FName> HiddenTypeNames =
+			{
+				"Audio:Mono",
+				"Audio:Stereo",
+				GetMetasoundDataTypeName<Frontend::FAnalyzerAddress>(),
+				"MetasoundParameterPack"
+			};
+			return HiddenTypeNames.Contains(InDataTypeName);
+		}
+
+		bool FGraphBuilder::IsGraphMemberDataType(const Frontend::FDataTypeRegistryInfo& InRegistryInfo)
+		{
+			return !InRegistryInfo.bIsArrayType
+				&& !InRegistryInfo.bIsVariable
+				&& !IsHiddenGraphMemberDataType(InRegistryInfo.DataTypeName);
+		}
+
+		FName FGraphBuilder::GetGraphMemberArrayTypeName(FName InBaseTypeName)
+		{
+			const FName ArrayTypeName = CreateArrayTypeNameFromElementTypeName(InBaseTypeName);
+			const bool bIsMemberArray = Frontend::IDataTypeRegistry::Get().IsRegistered(ArrayTypeName)
+				&& !IsHiddenGraphMemberDataType(ArrayTypeName);
+			return bIsMemberArray ? ArrayTypeName : FName();
 		}
 
 		TSharedPtr<FEditor> FGraphBuilder::GetEditorForMetasound(const UObject& Metasound)

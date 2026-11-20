@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MetaSoundToolsetTypes.h"
+#include "MetasoundEditorDataTypes.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "MetaSoundDiscoveryToolset.generated.h"
@@ -68,16 +69,21 @@ public:
 	static TArray<FMetasoundFrontendVersion> FindInterfaces();
 
 	/**
-	 * Registered MetaSound data types matching Pattern, exact name first.
+	 * Lists the data types a graph input, output or variable can use, sorted by name. Array types are not listed.
+	 * Check bHasArrayType instead.
 	 *
-	 * TypeName is the spelling every data-type argument on this surface expects.
-	 *
-	 * @param Pattern Whitespace-separated terms, each of which must appear in the type's name or
-	 *                display name. Terms AND, matched as case-insensitive substrings, so "wave" gives
-	 *                WaveAsset and WaveAsset:Array both. Empty returns every registered type.
+	 * @param Pattern Terms separated by spaces. Each term must appear in the type name, ignoring case. An empty
+	 *                pattern lists every type.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundDiscoveryToolset")
-	static TArray<UE::MetaSoundToolset::FMetaSoundToolsetDataTypeInfo> FindDataTypes(const FString& Pattern);
+	static TArray<FMetaSoundDataTypeInfo> FindGraphMemberDataTypes(const FString& Pattern);
+
+	/**
+	 * Returns one registered data type. Array types and types that only node pins use are accepted. Errors on an
+	 * unknown name.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundDiscoveryToolset")
+	static FMetaSoundDataTypeInfo GetDataTypeInfo(const FString& DataTypeName);
 
 	/**
 	 * Page names the project declares, Default first -- the set AddGraphPage draws from. A name means

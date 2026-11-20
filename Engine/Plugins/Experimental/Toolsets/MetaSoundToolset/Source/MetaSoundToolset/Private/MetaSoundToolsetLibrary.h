@@ -21,8 +21,6 @@ namespace UE::MetaSoundToolset::Library
 	/** Returns the highest registered version of every MetaSound interface. */
 	TArray<FMetasoundFrontendVersion> GetInterfaces();
 
-	TArray<FMetaSoundToolsetDataTypeInfo> GetDataTypeInfos();
-
 	// ---------- Introspection ----------
 
 	/**

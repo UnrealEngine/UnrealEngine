@@ -2,37 +2,11 @@
 
 #include "MetaSoundDiscoveryToolset.h"
 
+#include "Algo/AnyOf.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "MetaSoundToolsetLibrary.h"
 #include "MetaSoundToolsetUtils.h"
 #include "MetasoundEditorSubsystem.h"
-
-namespace UE::MetaSoundToolset::Private
-{
-	/**
-	 * True when every term appears in the type's name or display name. Terms are already lowercase.
-	 * Substring, not the tiered ranking node classes get: a data type has nothing else to rank on.
-	 */
-	static bool MatchesDataTypeTerms(const FMetaSoundToolsetDataTypeInfo& Info, const TArray<FString>& Terms)
-	{
-		if (Terms.IsEmpty())
-		{
-			return true;
-		}
-
-		const FString Name = Info.TypeName.ToString().ToLower();
-		const FString DisplayName = Info.DisplayName.ToLower();
-		for (const FString& Term : Terms)
-		{
-			if (!Name.Contains(Term, ESearchCase::CaseSensitive)
-				&& !DisplayName.Contains(Term, ESearchCase::CaseSensitive))
-			{
-				return false;
-			}
-		}
-		return true;
-	}
-}
 
 bool UMetaSoundDiscoveryToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
 {
@@ -65,42 +39,23 @@ TArray<FMetasoundFrontendVersion> UMetaSoundDiscoveryToolset::FindInterfaces()
 	return UE::MetaSoundToolset::Library::GetInterfaces();
 }
 
-TArray<UE::MetaSoundToolset::FMetaSoundToolsetDataTypeInfo> UMetaSoundDiscoveryToolset::FindDataTypes(
-	const FString& Pattern)
+TArray<FMetaSoundDataTypeInfo> UMetaSoundDiscoveryToolset::FindGraphMemberDataTypes(const FString& Pattern)
 {
-	using namespace UE::MetaSoundToolset;
-
-	const FString Lowered = Pattern.ToLower();
-
 	TArray<FString> Terms;
-	Lowered.ParseIntoArrayWS(Terms);
+	Pattern.ParseIntoArrayWS(Terms);
 
-	TArray<FMetaSoundToolsetDataTypeInfo> All = Library::GetDataTypeInfos();
-	TArray<FMetaSoundToolsetDataTypeInfo> Results;
-	Results.Reserve(All.Num());
-	for (FMetaSoundToolsetDataTypeInfo& Info : All)
+	TArray<FMetaSoundDataTypeInfo> DataTypes = UMetaSoundEditorSubsystem::GetGraphMemberDataTypes();
+	DataTypes.RemoveAll([&Terms](const FMetaSoundDataTypeInfo& Info)
 	{
-		if (Private::MatchesDataTypeTerms(Info, Terms))
-		{
-			Results.Add(MoveTemp(Info));
-		}
-	}
-
-	// Exact name leads because terms match as substrings: without it "waveasset" buries the type
-	// actually named among WaveAsset:Array and friends, in whatever order the registry held them.
-	const FString ExactName = Lowered.TrimStartAndEnd();
-	Results.Sort([&ExactName](const FMetaSoundToolsetDataTypeInfo& A, const FMetaSoundToolsetDataTypeInfo& B)
-	{
-		const bool bAExact = A.TypeName.ToString().ToLower() == ExactName;
-		const bool bBExact = B.TypeName.ToString().ToLower() == ExactName;
-		if (bAExact != bBExact)
-		{
-			return bAExact;
-		}
-		return A.TypeName.LexicalLess(B.TypeName);
+		const FString DataTypeName = Info.DataTypeName.ToString();
+		return Algo::AnyOf(Terms, [&DataTypeName](const FString& Term) { return !DataTypeName.Contains(Term); });
 	});
+	return DataTypes;
+}
 
-	return Results;
+FMetaSoundDataTypeInfo UMetaSoundDiscoveryToolset::GetDataTypeInfo(const FString& DataTypeName)
+{
+	return UMetaSoundEditorSubsystem::GetDataTypeInfo(FName(*DataTypeName));
 }
 
 TArray<FName> UMetaSoundDiscoveryToolset::FindRegisteredPages()

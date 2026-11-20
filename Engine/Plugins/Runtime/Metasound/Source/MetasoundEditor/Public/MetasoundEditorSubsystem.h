@@ -7,6 +7,7 @@
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "MetasoundBuilderBase.h"
 #include "MetasoundDocumentInterface.h"
+#include "MetasoundEditorDataTypes.h"
 #include "MetasoundEditorGraphTypes.h"
 #include "MetasoundEditorNodeClassTypes.h"
 #include "MetasoundFrontendDocument.h"
@@ -188,6 +189,20 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Discovery")
 	UE_API FMetaSoundNodeClassPins DescribeNodeClass(const FMetasoundFrontendClassName& ClassName) const;
+
+	/**
+	 * Returns the data types a graph input, output or variable can use, sorted by name. Array types are not listed.
+	 * Check bHasArrayType instead.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Discovery")
+	static UE_API TArray<FMetaSoundDataTypeInfo> GetGraphMemberDataTypes();
+
+	/**
+	 * Returns one registered data type. Array types and types that only node pins use are accepted. Raises on an
+	 * unknown name.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Discovery")
+	static UE_API FMetaSoundDataTypeInfo GetDataTypeInfo(FName DataTypeName);
 
 	// If the given PageID is implemented on the provided builder, sets the focused page of
 	// the provided builder to the associated page and sets the audition target page to

@@ -25,7 +25,9 @@
 #include "MetasoundEditorModule.h"
 #include "MetasoundEditorNodeClassSearch.h"
 #include "MetasoundEditorSettings.h"
+#include "MetasoundEnum.h"
 #include "MetasoundFactory.h"
+#include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendLiteral.h"
 #include "MetasoundFrontendQuery.h"
 #include "MetasoundFrontendSearchEngine.h"
@@ -956,6 +958,73 @@ FMetaSoundNodeClassPins UMetaSoundEditorSubsystem::DescribeNodeClass(const FMeta
 		return FMetaSoundNodeClassPins();
 	}
 	return FMetaSoundNodeClassPins(Match->GetDefaultInterface());
+}
+
+namespace Metasound::Editor::SubsystemPrivate
+{
+	static FMetaSoundDataTypeInfo MakeDataTypeInfo(const Frontend::IDataTypeRegistry& Registry, const Frontend::FDataTypeRegistryInfo& RegistryInfo)
+	{
+		FMetaSoundDataTypeInfo Info;
+		Info.DataTypeName = RegistryInfo.DataTypeName;
+		// The literal the engine picks for a class input's default.
+		Info.PreferredLiteralType = Frontend::GetMetasoundFrontendLiteralType(Registry.GetDesiredLiteralType(RegistryInfo.DataTypeName));
+		Info.bIsEnum = RegistryInfo.bIsEnum;
+		Info.bIsArrayType = RegistryInfo.bIsArrayType;
+		Info.bHasArrayType = !FGraphBuilder::GetGraphMemberArrayTypeName(RegistryInfo.DataTypeName).IsNone();
+		Info.bIsConstructorType = RegistryInfo.bIsConstructorType;
+
+		if (const TSharedPtr<const Frontend::IEnumDataTypeInterface> EnumInterface = Registry.GetEnumInterfaceForDataType(RegistryInfo.DataTypeName))
+		{
+			for (const FEnumEntry& EnumEntry : EnumInterface->GetAllEntries())
+			{
+				FMetaSoundEnumEntry& Entry = Info.EnumEntries.AddDefaulted_GetRef();
+				Entry.Name = EnumEntry.Name;
+				Entry.DisplayName = EnumEntry.DisplayName.ToString();
+				Entry.Description = EnumEntry.Tooltip.ToString();
+				Entry.Value = EnumEntry.Value;
+			}
+		}
+		return Info;
+	}
+}
+
+TArray<FMetaSoundDataTypeInfo> UMetaSoundEditorSubsystem::GetGraphMemberDataTypes()
+{
+	using namespace Metasound::Editor;
+	using namespace Metasound::Frontend;
+
+	const IDataTypeRegistry& Registry = IDataTypeRegistry::Get();
+	TArray<FName> DataTypeNames;
+	Registry.GetRegisteredDataTypeNames(DataTypeNames);
+	DataTypeNames.Sort(FNameLexicalLess());
+
+	TArray<FMetaSoundDataTypeInfo> Results;
+	for (const FName& DataTypeName : DataTypeNames)
+	{
+		const IDataTypeRegistryEntry* Entry = Registry.FindDataTypeRegistryEntry(DataTypeName);
+		if (Entry && FGraphBuilder::IsGraphMemberDataType(Entry->GetDataTypeInfo()))
+		{
+			Results.Add(SubsystemPrivate::MakeDataTypeInfo(Registry, Entry->GetDataTypeInfo()));
+		}
+	}
+	return Results;
+}
+
+FMetaSoundDataTypeInfo UMetaSoundEditorSubsystem::GetDataTypeInfo(FName DataTypeName)
+{
+	using namespace Metasound::Frontend;
+
+	const IDataTypeRegistry& Registry = IDataTypeRegistry::Get();
+	// FindDataTypeRegistryEntry logs an error on a miss; an unknown name is a script mistake.
+	const IDataTypeRegistryEntry* Entry = Registry.IsRegistered(DataTypeName) ? Registry.FindDataTypeRegistryEntry(DataTypeName) : nullptr;
+	if (!Entry || Entry->GetDataTypeInfo().bIsVariable)
+	{
+		UE::Audio::EditorScripting::RaiseError(TEXT("GetDataTypeInfo"), FString::Printf(
+			TEXT("No registered MetaSound data type '%s'. Call GetGraphMemberDataTypes to list the names."),
+			*DataTypeName.ToString()));
+		return FMetaSoundDataTypeInfo();
+	}
+	return Metasound::Editor::SubsystemPrivate::MakeDataTypeInfo(Registry, Entry->GetDataTypeInfo());
 }
 
 #undef LOCTEXT_NAMESPACE // "MetaSoundEditor"
