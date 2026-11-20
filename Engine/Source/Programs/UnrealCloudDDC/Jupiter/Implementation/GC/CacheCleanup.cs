@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -32,6 +33,15 @@ namespace Jupiter.Implementation
 		private readonly ILogger _logger;
 		private readonly Gauge<long> _cleanupRefsConsidered;
 		private readonly Counter<long> _cleanupOutcomes;
+		private readonly Counter<long> _refsConsidered;
+		private readonly Gauge<double> _cleanupLastDuration;
+		private readonly KeyValuePair<string, object?>[] _consideredExpired;
+		private readonly KeyValuePair<string, object?>[] _consideredUnfinalized;
+		private readonly KeyValuePair<string, object?>[] _consideredFinalized;
+		private readonly KeyValuePair<string, object?>[] _consideredMissing;
+		private readonly KeyValuePair<string, object?>[] _consideredRecent;
+		private readonly KeyValuePair<string, object?>[] _consideredLookupFailed;
+		private readonly KeyValuePair<string, object?>[] _consideredCanceled;
 		private readonly IOptionsMonitor<UnrealCloudDDCSettings> _cloudDDCSettings;
 
 		public RefLastAccessCleanup(IOptionsMonitor<GCSettings> settings, IOptionsMonitor<UnrealCloudDDCSettings> cloudDDCSettings,
@@ -51,6 +61,25 @@ namespace Jupiter.Implementation
 
 			_cleanupRefsConsidered = meter.CreateGauge<long>("refs.considered");
 			_cleanupOutcomes = meter.CreateCounter<long>("refs.cleanup");
+			_refsConsidered = meter.CreateCounter<long>("refs.cleanup.considered");
+			_cleanupLastDuration = meter.CreateGauge<double>("refs.cleanup.last_duration", "s");
+
+			_consideredExpired = ConsideredTags("expired");
+			_consideredUnfinalized = ConsideredTags("unfinalized");
+			_consideredFinalized = ConsideredTags("finalized");
+			_consideredMissing = ConsideredTags("missing");
+			_consideredRecent = ConsideredTags("recent");
+			_consideredLookupFailed = ConsideredTags("lookup_failed");
+			_consideredCanceled = ConsideredTags("canceled");
+			foreach (KeyValuePair<string, object?>[] tags in new[] { _consideredExpired, _consideredUnfinalized, _consideredFinalized, _consideredMissing, _consideredRecent, _consideredLookupFailed, _consideredCanceled })
+			{
+				_refsConsidered.Add(0, tags);
+			}
+		}
+
+		private KeyValuePair<string, object?>[] ConsideredTags(string outcome)
+		{
+			return new[] { new KeyValuePair<string, object?>("store", _referencesStore.GetType().Name), new KeyValuePair<string, object?>("outcome", outcome) };
 		}
 
 		private bool ShouldGCNamespace(NamespaceId ns)
@@ -94,6 +123,27 @@ namespace Jupiter.Implementation
 
 		public async Task<int> Cleanup(CancellationToken cancellationToken)
 		{
+			long startTimestamp = Stopwatch.GetTimestamp();
+			string outcome = "failed";
+			try
+			{
+				int completedCleanups = await CleanupRefsAsync(cancellationToken);
+				outcome = "completed";
+				return completedCleanups;
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				outcome = "canceled";
+				throw;
+			}
+			finally
+			{
+				_cleanupLastDuration.Record(Stopwatch.GetElapsedTime(startTimestamp).TotalSeconds, new KeyValuePair<string, object?>("outcome", outcome));
+			}
+		}
+
+		private async Task<int> CleanupRefsAsync(CancellationToken cancellationToken)
+		{
 			int countOfCompletedCleanups = 0;
 			int countOfFailedCleanups = 0;
 			DateTime cutoffTime = DateTime.Now.AddSeconds(-1 * _settings.CurrentValue.LastAccessCutoff.TotalSeconds);
@@ -125,6 +175,7 @@ namespace Jupiter.Implementation
 
 					if (lastAccessTime < cutoffTime)
 					{
+						_refsConsidered.Add(1, _consideredExpired);
 						_logger.LogInformation(
 							"Attempting to delete object {Namespace} {Bucket} {Name} as it was last updated {LastAccessTime} which is older then {CutoffTime}",
 							ns, bucket, name, lastAccessTime, cutoffTime);
@@ -139,23 +190,33 @@ namespace Jupiter.Implementation
 						}
 						catch (OperationCanceledException) when (token.IsCancellationRequested)
 						{
+							_refsConsidered.Add(1, _consideredCanceled);
 							throw;
 						}
 						catch (Exception e)
 						{
 							Interlocked.Increment(ref countOfFailedCleanups);
 							RecordOutcome("lookup", "failure");
+							_refsConsidered.Add(1, _consideredLookupFailed);
 							_logger.LogWarning(e, "Exception when checking finalization of record {Bucket} {Name} in {Namespace}", bucket, name, ns);
 							return;
 						}
-						if (refRecord == null || refRecord.IsFinalized)
+						if (refRecord == null)
 						{
+							_refsConsidered.Add(1, _consideredMissing);
 							return;
 						}
+						if (refRecord.IsFinalized)
+						{
+							_refsConsidered.Add(1, _consideredFinalized);
+							return;
+						}
+						_refsConsidered.Add(1, _consideredUnfinalized);
 						_logger.LogInformation("Deleting object {Namespace} {Bucket} {Name} as it is not finalized. Was last accessed at {LastAccessTime}", ns, bucket, name, lastAccessTime);
 					}
 					else
 					{
+						_refsConsidered.Add(1, _consideredRecent);
 						return;
 					}
 

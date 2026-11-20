@@ -248,6 +248,117 @@ public class RefOutcomeTests
 	}
 
 	[TestMethod]
+	public async Task CleanupReportsConsideredDecisionsAndDurationAsync()
+	{
+		using Meter meter = new Meter("ref-outcomes-test");
+		using CleanupMetrics metrics = new CleanupMetrics(meter);
+		IReferencesStore store = new MemoryReferencesStore(Policies());
+		RefId finalized = RefId.FromName("finalized");
+		RefId unfinalized = RefId.FromName("unfinalized");
+		RefId recent = RefId.FromName("recent");
+		await store.PutAsync(s_ns, s_bucket, s_key, s_blob, [1], true);
+		await store.UpdateLastAccessTimeAsync(s_ns, s_bucket, s_key, DateTime.UtcNow.AddDays(-30));
+		await store.PutAsync(s_ns, s_bucket, finalized, s_blob, [1], true);
+		await store.UpdateLastAccessTimeAsync(s_ns, s_bucket, finalized, DateTime.UtcNow.AddDays(-1));
+		await store.PutAsync(s_ns, s_bucket, unfinalized, s_blob, [1], false);
+		await store.UpdateLastAccessTimeAsync(s_ns, s_bucket, unfinalized, DateTime.UtcNow.AddDays(-1));
+		await store.PutAsync(s_ns, s_bucket, recent, s_blob, [1], false);
+		IBlobIndex index = Mock.Of<IBlobIndex>();
+		ObjectService service = Service(store, meter, index);
+		RefLastAccessCleanup cleanup = Cleanup(store, service, index, Mock.Of<IReplicationLog>(), meter, stats: false, replicate: false);
+
+		Assert.AreEqual(7, metrics.Considered.Count);
+		Assert.IsTrue(metrics.Considered.Values.All(count => count == 0));
+
+		Assert.AreEqual(2, await cleanup.Cleanup(CancellationToken.None));
+
+		Assert.AreEqual(1L, metrics.Considered["expired"]);
+		Assert.AreEqual(1L, metrics.Considered["unfinalized"]);
+		Assert.AreEqual(1L, metrics.Considered["finalized"]);
+		Assert.AreEqual(1L, metrics.Considered["recent"]);
+		Assert.AreEqual(0L, metrics.Considered["missing"]);
+		Assert.AreEqual(0L, metrics.Considered["lookup_failed"]);
+		Assert.AreEqual(0L, metrics.Considered["canceled"]);
+		Assert.AreEqual(1, metrics.Durations.Count);
+		Assert.AreEqual("completed", metrics.Durations.Single().Outcome);
+		Assert.IsTrue(metrics.Durations.Single().Seconds >= 0);
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task CleanupRecordsDurationOfFailedAndCanceledRunsAsync(bool canceled)
+	{
+		using Meter meter = new Meter("ref-outcomes-test");
+		using CleanupMetrics metrics = new CleanupMetrics(meter);
+		Mock<IReferencesStore> store = new Mock<IReferencesStore>();
+		store.Setup(s => s.GetRecordsAsync(It.IsAny<CancellationToken>())).Returns(() => AsyncEnumerable.Range(0, 1)
+			.Select<int, (NamespaceId, BucketId, RefId, DateTime)>(_ => throw new RemoteServiceException("Scylla unavailable", new TimeoutException())));
+		RefLastAccessCleanup cleanup = Cleanup(store.Object, Mock.Of<IRefService>(), Mock.Of<IBlobIndex>(), Mock.Of<IReplicationLog>(), meter, stats: false, replicate: false);
+		using CancellationTokenSource cancellation = new CancellationTokenSource();
+		if (canceled)
+		{
+			await cancellation.CancelAsync();
+			await Assert.ThrowsAsync<OperationCanceledException>(() => cleanup.Cleanup(cancellation.Token));
+		}
+		else
+		{
+			await Assert.ThrowsExactlyAsync<RemoteServiceException>(() => cleanup.Cleanup(cancellation.Token));
+		}
+
+		Assert.AreEqual(1, metrics.Durations.Count);
+		Assert.AreEqual(canceled ? "canceled" : "failed", metrics.Durations.Single().Outcome);
+		Assert.IsTrue(metrics.Durations.Single().Seconds >= 0);
+	}
+
+	private sealed class CleanupMetrics : IDisposable
+	{
+		private readonly MeterListener _listener = new MeterListener();
+		public ConcurrentDictionary<string, long> Considered { get; } = new();
+		public ConcurrentQueue<(double Seconds, string? Outcome)> Durations { get; } = new();
+
+		public CleanupMetrics(Meter meter)
+		{
+			_listener.InstrumentPublished = (instrument, owner) =>
+			{
+				if (instrument.Meter == meter && instrument.Name.StartsWith("refs.cleanup.", StringComparison.Ordinal))
+				{
+					owner.EnableMeasurementEvents(instrument);
+				}
+			};
+			_listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
+			{
+				if (instrument.Name == "refs.cleanup.considered")
+				{
+					Considered.AddOrUpdate(OutcomeOf(tags)!, value, (_, previous) => previous + value);
+				}
+			});
+			_listener.SetMeasurementEventCallback<double>((instrument, value, tags, _) =>
+			{
+				if (instrument.Name == "refs.cleanup.last_duration")
+				{
+					Durations.Enqueue((value, OutcomeOf(tags)));
+				}
+			});
+			_listener.Start();
+		}
+
+		private static string? OutcomeOf(ReadOnlySpan<KeyValuePair<string, object?>> tags)
+		{
+			foreach (KeyValuePair<string, object?> tag in tags)
+			{
+				if (tag.Key == "outcome")
+				{
+					return (string?)tag.Value;
+				}
+			}
+			return null;
+		}
+
+		public void Dispose() => _listener.Dispose();
+	}
+
+	[TestMethod]
 	[DataRow(false)]
 	[DataRow(true)]
 	public async Task UnfinalizedLookupFailureDoesNotStopOtherRefCleanupAsync(bool incomplete)
