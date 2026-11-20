@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using EpicGames.Core;
@@ -8,6 +9,7 @@ using UnrealBuildTool;
 using Gauntlet;
 using UnrealBuildBase;
 using System.Net.Sockets;
+using AutomationTool;
 
 namespace LowLevelTests
 {
@@ -19,6 +21,15 @@ namespace LowLevelTests
 		private Process ServerProcess;
 		private StreamWriter ServerLogWriter;
 
+		private static readonly int[] WebServerPorts = { 8000, 8001 };
+
+		// Set once the test command line points an Android device at its own loopback, so the forwards it relies on are
+		// set up again for every later pass: the command line is built once, but the forwards are removed after each pass.
+		private bool bForwardPortsToAndroidDevices = false;
+
+		// Forwards added by this run, as device serial and port. A forward that was already there is left alone.
+		private List<(string Serial, int Port)> AndroidPortForwards = new List<(string Serial, int Port)>();
+
 		public bool IsSupported(UnrealTargetPlatform InPlatform, string InTestApp)
 		{
 			return InTestApp == "WebTests";
@@ -27,6 +38,11 @@ namespace LowLevelTests
 		public string ExtraCommandLine(UnrealTargetPlatform InPlatform, string InTestApp, string InBuildPath)
 		{
 			string HostIp = UnrealHelpers.GetHostIpAddress();
+			if (InPlatform == UnrealTargetPlatform.Android && ForwardWebServerPortsToAndroidDevices())
+			{
+				bForwardPortsToAndroidDevices = true;
+				HostIp = "127.0.0.1";
+			}
 			Console.WriteLine($"[WebTests] ExtraCommandLine: web_server_ip={HostIp} platform={InPlatform} bUseCppServer={bUseCppServer}");
 
 			// Also disable LogInit which is spamming for each test case, we are only interested in LogHttp channel
@@ -52,6 +68,85 @@ namespace LowLevelTests
 			}
 			// If start WebTests right after launching web server process without waiting, it could get refused to connect, especially on Linux
 			WaitUntilWebServerPortOpen();
+
+			if (bForwardPortsToAndroidDevices && !ForwardWebServerPortsToAndroidDevices())
+			{
+				// A test that fails to start is not stopped, so nothing else would undo what this pass already set up.
+				RemoveAndroidPortForwards();
+				CloseWebServer();
+				throw new Exception("Could not forward the web server ports to the Android device, which the test command line relies on.");
+			}
+		}
+
+		// A device is not guaranteed a route to this host's ports: it can sit on another network or behind the host's
+		// firewall. Forwarding the ports over the adb connection lets the device reach the server on its own loopback.
+		private bool ForwardWebServerPortsToAndroidDevices()
+		{
+			IProcessResult DevicesResult = TargetDeviceAndroid.RunAdbGlobalCommand("devices");
+			if (DevicesResult.ExitCode != 0)
+			{
+				Console.WriteLine($"[WebTests] Could not list Android devices (exit code {DevicesResult.ExitCode}), the device will connect to the host address.");
+				return false;
+			}
+
+			bool bAllForwarded = true;
+			int NumDevices = 0;
+			foreach (string Line in DevicesResult.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+			{
+				string[] Fields = Line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+				if (Fields.Length != 2 || Fields[1] != "device")
+				{
+					continue;
+				}
+
+				string Serial = Fields[0];
+				++NumDevices;
+
+				string ExistingForwards = TargetDeviceAndroid.RunAdbGlobalCommand($"-s {Serial} reverse --list", bPauseErrorParsing: true).Output;
+				foreach (int Port in WebServerPorts)
+				{
+					if (ExistingForwards.Contains($"tcp:{Port} tcp:{Port}"))
+					{
+						continue;
+					}
+
+					// Listed as "<transport> <device port> <host port>". Forwarding would replace a mapping that someone
+					// else set up to another host port, so leave it and let the device use the host address instead.
+					if (ExistingForwards.Contains($" tcp:{Port} "))
+					{
+						Console.WriteLine($"[WebTests] Port {Port} on {Serial} is already forwarded elsewhere, not replacing it.");
+						bAllForwarded = false;
+						continue;
+					}
+
+					IProcessResult ReverseResult = TargetDeviceAndroid.RunAdbGlobalCommand($"-s {Serial} reverse tcp:{Port} tcp:{Port}", bPauseErrorParsing: true);
+					if (ReverseResult.ExitCode == 0)
+					{
+						AndroidPortForwards.Add((Serial, Port));
+					}
+					else
+					{
+						// This is handled by falling back to the host address, so keep adb's error text from failing the step.
+						using (new ScopedSuspendECErrorParsing())
+						{
+							Console.WriteLine($"[WebTests] Could not forward port {Port} on {Serial}: {ReverseResult.Output}");
+						}
+						bAllForwarded = false;
+					}
+				}
+			}
+
+			Console.WriteLine($"[WebTests] Web server ports forwarded on {NumDevices} Android device(s): {bAllForwarded && NumDevices > 0}");
+			return bAllForwarded && NumDevices > 0;
+		}
+
+		private void RemoveAndroidPortForwards()
+		{
+			foreach ((string Serial, int Port) in AndroidPortForwards)
+			{
+				TargetDeviceAndroid.RunAdbGlobalCommand($"-s {Serial} reverse --remove tcp:{Port}", bPauseErrorParsing: true);
+			}
+			AndroidPortForwards.Clear();
 		}
 
 		private string PlatformName()
@@ -231,7 +326,7 @@ namespace LowLevelTests
 
 		private void EnsureWebServerPortsFree()
 		{
-			foreach (int Port in new int[] { 8000, 8001 })
+			foreach (int Port in WebServerPorts)
 			{
 				if (IsServerPortOpen("127.0.0.1", Port))
 				{
@@ -300,6 +395,7 @@ namespace LowLevelTests
 
 		public void PostRunTests()
 		{
+			RemoveAndroidPortForwards();
 			CloseWebServer();
 		}
 

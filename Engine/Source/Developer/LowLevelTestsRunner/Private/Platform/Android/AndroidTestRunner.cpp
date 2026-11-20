@@ -11,6 +11,15 @@
 
 const char* AndroidPath;
 
+// The file layer resolves relative paths against these and looks up what is not on disk in the asset manager. The game
+// activity sets them through the Launch module, which the test activity does not go through.
+extern FString GFilePathBase;
+extern FString GInternalFilePath;
+extern FString GExternalFilePath;
+#if !USE_ANDROID_JNI
+extern AAssetManager* GAndroidAssetManager;
+#endif
+
 // AndroidThunkCpp_GetAssetManager is defined in Launch (AndroidJNI.cpp) and called by FAndroidPlatformFile.
 // In a normal game, it lazily initializes from JNI. Here we pre-initialize the asset manager
 // in runTests and provide it via this function. The weak attribute ensures that if Launch is
@@ -44,7 +53,7 @@ extern "C"
 	JNIEXPORT jint JNICALL
 		Java_com_epicgames_unreal_tests_TestActivity_runTests(
 			JNIEnv* env,
-			jclass jclazz, jstring jpath, jobjectArray jargs, jobject jassetManager)
+			jclass jclazz, jstring jpath, jstring jinternalFilePath, jstring jexternalFilePath, jobjectArray jargs, jobject jassetManager)
 	{
 		// Initialize the asset manager so FAndroidPlatformFile can access APK assets.
 		// The AssetManager is passed from Java since this is a static native method
@@ -56,9 +65,21 @@ extern "C"
 			LowLevelTestsAssetManagerJavaRef = env->NewGlobalRef(jassetManager);
 			LowLevelTestsAssetManager = AAssetManager_fromJava(env, LowLevelTestsAssetManagerJavaRef);
 		}
+#if !USE_ANDROID_JNI
+		// Builds without JNI do not ask AndroidThunkCpp_GetAssetManager, the file layer reads this instead.
+		GAndroidAssetManager = LowLevelTestsAssetManager;
+#endif
 
 		jboolean isCopy;
 		const char* Path = env->GetStringUTFChars(jpath, &isCopy);
+
+		const char* InternalFilePath = env->GetStringUTFChars(jinternalFilePath, nullptr);
+		const char* ExternalFilePath = env->GetStringUTFChars(jexternalFilePath, nullptr);
+		GInternalFilePath = UTF8_TO_TCHAR(InternalFilePath);
+		GExternalFilePath = UTF8_TO_TCHAR(ExternalFilePath);
+		GFilePathBase = GExternalFilePath;
+		env->ReleaseStringUTFChars(jinternalFilePath, InternalFilePath);
+		env->ReleaseStringUTFChars(jexternalFilePath, ExternalFilePath);
 
 		const jsize jargsCount = env->GetArrayLength(jargs);
 

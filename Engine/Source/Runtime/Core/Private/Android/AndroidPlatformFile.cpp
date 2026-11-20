@@ -244,6 +244,11 @@ FString GOBBOverflow2FilePath;
 FString GInternalFilePath;
 // External File Direcory Path (for application) - setup during load
 FString GExternalFilePath;
+#if !USE_ANDROID_JNI
+// Asset manager for builds without JNI, which cannot ask the game activity for one. Whoever launches such a build
+// sets it before the platform file is first used.
+AAssetManager* GAndroidAssetManager = nullptr;
+#endif
 // External font path base - setup during load
 FString GFontPathBase;
 
@@ -1540,6 +1545,8 @@ public:
 	{
 #if USE_ANDROID_JNI
 		AssetMgr = AndroidThunkCpp_GetAssetManager();
+#else
+		AssetMgr = GAndroidAssetManager;
 #endif
 	}
 

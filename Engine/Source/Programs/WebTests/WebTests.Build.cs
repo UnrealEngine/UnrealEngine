@@ -16,6 +16,7 @@ public class WebTests : TestModuleRules
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Mac);
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Android);
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.IOS);
+			TestMetadata.PlatformsRunUnsupported.Remove(UnrealTargetPlatform.Android);
 
 			TestMetadata.HasAfterSteps = false;
 			TestMetadata.PlatformCompilationExtraArgs.Add(UnrealTargetPlatform.Win64, "-allmodules");
