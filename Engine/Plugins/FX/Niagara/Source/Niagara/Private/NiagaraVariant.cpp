@@ -43,6 +43,17 @@ FNiagaraVariant::FNiagaraVariant(const void* InBytes, int32 Size)
 	Object = nullptr;
 }
 
+FNiagaraVariant FNiagaraVariant::CopyForAuthoredParameter(const FNiagaraTypeDefinition& InType, const FNiagaraVariant& InValue)
+{
+	FNiagaraVariant Result(InValue);
+	FVector Position;
+	if (InType == FNiagaraTypeDefinition::GetPositionDef() && InValue.TryGetPosition(Position))
+	{
+		Result.SetBytesValue(FNiagaraTypeHelper::GetVectorDef(), Position);
+	}
+	return Result;
+}
+
 bool FNiagaraVariant::IsValid(const FNiagaraTypeDefinition& Type)const
 {
 	if (Type.IsDataInterface())
@@ -80,6 +91,27 @@ bool FNiagaraVariant::IsValidLiteral(const FNiagaraTypeDefinition& Type) const
 		return false;
 	}
 	return GetNumBytes() == Type.GetSize();
+}
+
+bool FNiagaraVariant::IsValidParameterValue(const FNiagaraTypeDefinition& Type) const
+{
+	return IsValidLiteral(Type.RemoveStaticDef())
+		|| (Type == FNiagaraTypeDefinition::GetPositionDef() && IsValidLiteral(FNiagaraTypeHelper::GetVectorDef()));
+}
+
+bool FNiagaraVariant::TryGetPosition(FVector& OutPosition) const
+{
+	if (IsValidLiteral(FNiagaraTypeDefinition::GetPositionDef()))
+	{
+		OutPosition = FVector(GetBytesValue<FNiagaraPosition>(FNiagaraTypeDefinition::GetPositionDef()));
+		return true;
+	}
+	if (IsValidLiteral(FNiagaraTypeHelper::GetVectorDef()))
+	{
+		OutPosition = GetBytesValue<FVector>(FNiagaraTypeHelper::GetVectorDef());
+		return true;
+	}
+	return false;
 }
 
 void FNiagaraVariant::Reset()

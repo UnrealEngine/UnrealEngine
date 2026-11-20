@@ -5,13 +5,8 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraEditApiLiteral)
 
 FNiagaraApiLiteral::FNiagaraApiLiteral(const FNiagaraTypeDefinition& InType, const FNiagaraVariant& InValue)
-	: Type(FNiagaraApiTypeDescriptor::FromTypeDefinition(InType)), Value(InValue)
+	: Type(FNiagaraApiTypeDescriptor::FromTypeDefinition(InType)), Value(FNiagaraVariant::CopyForAuthoredParameter(InType, InValue))
 {
-	if (InType == FNiagaraTypeDefinition::GetPositionDef() && InValue.IsValidLiteral(InType))
-	{
-		const FVector Position(InValue.GetBytesValue<FNiagaraPosition>(InType));
-		Value = FNiagaraVariant(&Position, sizeof(Position));
-	}
 }
 
 bool FNiagaraApiLiteral::ToNative(FNiagaraTypeDefinition& OutType, FNiagaraVariant& OutValue, FString& OutError) const

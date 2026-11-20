@@ -5428,7 +5428,8 @@ void FNiagaraEditorUtilities::UserParameters::GetUserParameterDefaultForSystem(c
 	}
 	else
 	{
-		OutDefault.SetBytes(System.GetExposedParameters().GetParameterData(UserParameterWithOffset), UserParameterWithOffset.GetType().GetSize());
+		OutDefault = FNiagaraVariant();
+		System.GetExposedParameters().GetParameterValue(UserParameterWithOffset, OutDefault);
 	}
 }
 

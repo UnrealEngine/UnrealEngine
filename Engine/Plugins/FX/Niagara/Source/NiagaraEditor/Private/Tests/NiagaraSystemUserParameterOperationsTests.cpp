@@ -11,6 +11,10 @@
 #include "NiagaraDataInterfaceCurve.h"
 #include "NiagaraDataInterfaceVectorCurve.h"
 #include "NiagaraEditorTestUtilities.h"
+#include "NiagaraEditorUtilities.h"
+#include "NiagaraComponent.h"
+#include "Math/Box2D.h"
+#include "UObject/BaseStructure.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraParameterStore.h"
 #include "NiagaraSystem.h"
@@ -137,6 +141,140 @@ void FNiagaraSystemUserParameterOperationsSpec::Define()
 		TestEqual(TEXT("Rejected default does not notify"), StoreChanges, 0);
 	});
 
+	It("Position defaults retain authored precision through native edits and undo", [this]()
+	{
+		const FNiagaraVariable PositionParameter(FNiagaraTypeDefinition::GetPositionDef(), FName("User.Position"));
+		const FVector Initial(1000000000.125, 0.25, -2000000000.5);
+		const FVector Changed(3000000000.75, 7.25, -4000000000.125);
+		AddUserParameter(*System, PositionParameter, false);
+		TestTrue(TEXT("Initialize position"), SetUserParameterDefaultValue(*System, PositionParameter, FNiagaraVariant(&Initial, sizeof(Initial)), false));
+		TestTrue(TEXT("Set position"), SetUserParameterDefaultValue(*System, PositionParameter, FNiagaraVariant(&Changed, sizeof(Changed))));
+		FNiagaraVariant Read;
+		TestTrue(TEXT("Read authored position"), System->GetExposedParameters().GetParameterValue(PositionParameter, Read));
+		TestTrue(TEXT("Authored position retains exact double bytes"), Read == FNiagaraVariant(&Changed, sizeof(Changed)));
+		TestTrue(TEXT("Undo position"), GEditor->UndoTransaction());
+		TestTrue(TEXT("Read position after undo"), System->GetExposedParameters().GetParameterValue(PositionParameter, Read));
+		TestTrue(TEXT("Undo restores exact authored bytes"), Read == FNiagaraVariant(&Initial, sizeof(Initial)));
+		const FNiagaraPosition NativePosition(1.25f, -2.5f, 3.75f);
+		TestTrue(TEXT("Native float position input is accepted"), SetUserParameterDefaultValue(*System, PositionParameter, FNiagaraVariant(&NativePosition, sizeof(NativePosition)), false));
+		TestTrue(TEXT("Native float input reads back as authored position"), System->GetExposedParameters().GetParameterValue(PositionParameter, Read));
+		if (TestTrue(TEXT("Position reads use double storage"), Read.IsValid(FNiagaraTypeHelper::GetVectorDef())))
+		{
+			TestEqual(TEXT("Returned position contains the promoted coordinates"), Read.GetBytesValue<FVector>(FNiagaraTypeHelper::GetVectorDef()), FVector(NativePosition), 0.0f);
+		}
+		const float MalformedPosition[] = {1.0f, 2.0f, 3.0f, 4.0f};
+		const int32 TransactionCount = Transactions->GetQueueLength();
+		TestFalse(TEXT("Unsupported position byte size is rejected"), SetUserParameterDefaultValue(*System, PositionParameter, FNiagaraVariant(MalformedPosition, sizeof(MalformedPosition))));
+		const FNiagaraVariant BeforeRejection = Read;
+		TestTrue(TEXT("Read position after rejection"), System->GetExposedParameters().GetParameterValue(PositionParameter, Read));
+		TestTrue(TEXT("Rejected position write preserves authored bytes"), Read == BeforeRejection);
+		TestEqual(TEXT("Rejected position write does not transact"), Transactions->GetQueueLength(), TransactionCount);
+		TestTrue(TEXT("Rejected write retains redo history"), GEditor->RedoTransaction());
+		TestTrue(TEXT("Read redone position"), System->GetExposedParameters().GetParameterValue(PositionParameter, Read));
+		TestTrue(TEXT("Redo restores the original edit"), Read == FNiagaraVariant(&Changed, sizeof(Changed)));
+	});
+
+	It("Object defaults reject wrong variant modes and incompatible classes without writes", [this]()
+	{
+		const FNiagaraVariable ObjectParameter(FNiagaraTypeDefinition(UNiagaraEmitter::StaticClass()), FName("User.Emitter"));
+		AddUserParameter(*System, ObjectParameter, false);
+		TestTrue(TEXT("Initialize non-null object"), SetUserParameterDefaultValue(*System, ObjectParameter, FNiagaraVariant(TObjectPtr<UObject>(Emitter.Get())), false));
+		const int32 Bytes = 0;
+		TestFalse(TEXT("Bytes are not an object value"), SetUserParameterDefaultValue(*System, ObjectParameter, FNiagaraVariant(&Bytes, sizeof(Bytes))));
+		TestFalse(TEXT("Wrong object class is rejected"), SetUserParameterDefaultValue(*System, ObjectParameter, FNiagaraVariant(TObjectPtr<UObject>(System.Get()))));
+		TestEqual(TEXT("Rejected values preserve the existing object"), System->GetExposedParameters().GetUObject(ObjectParameter).Get(), static_cast<UObject*>(Emitter.Get()));
+		TestEqual(TEXT("Rejections do not transact"), Transactions->GetQueueLength(), 0);
+	});
+
+	It("Allocated position defaults retain their supplied coordinates", [this]()
+	{
+		FNiagaraVariable PositionParameter(FNiagaraTypeDefinition::GetPositionDef(), FName("User.Position"));
+		const FNiagaraPosition Position(1.0f, -2.0f, 3.0f);
+		PositionParameter.SetValue(Position);
+		System->GetExposedParameters().AddParameter(PositionParameter);
+		const TOptional<FNiagaraVariant> Default = FNiagaraEditorUtilities::UserParameters::FindUserParameterDefaultForSystem(*System, PositionParameter);
+		const FVector Expected(Position);
+		if (TestTrue(TEXT("Allocated position has a default"), Default.IsSet()))
+		{
+			TestTrue(TEXT("Allocated position initializes authored data"), Default.GetValue() == FNiagaraVariant(&Expected, sizeof(Expected)));
+		}
+	});
+
+	It("Legacy default getter preserves null data interface mode", [this]()
+	{
+		const FNiagaraVariable CurveParameter(FNiagaraTypeDefinition(UNiagaraDataInterfaceCurve::StaticClass()), FName("User.Curve"));
+		System->GetExposedParameters().AddParameter(CurveParameter, false);
+		const TOptional<FNiagaraVariant> Default = FNiagaraEditorUtilities::UserParameters::FindUserParameterDefaultForSystem(*System, CurveParameter);
+		if (TestTrue(TEXT("Existing null interface has a default"), Default.IsSet())
+			&& TestTrue(TEXT("Null interface retains its storage mode"), Default->GetMode() == ENiagaraVariantMode::DataInterface))
+		{
+			TestNull(TEXT("Stored null interface is returned"), Default->GetDataInterface());
+		}
+	});
+
+	It("Legacy default getters round trip authored positions", [this]()
+	{
+		const FNiagaraVariable PositionParameter(FNiagaraTypeDefinition::GetPositionDef(), FName("User.Position"));
+		const FVector Authored(1000000000.125, -2000000000.25, 3000000000.5);
+		System->GetExposedParameters().SetPositionParameterValue(Authored, PositionParameter.GetName(), true);
+		const TOptional<FNiagaraVariant> Default = FNiagaraEditorUtilities::UserParameters::FindUserParameterDefaultForSystem(*System, PositionParameter);
+		if (TestTrue(TEXT("Legacy getter finds position"), Default.IsSet()))
+		{
+			TestTrue(TEXT("Legacy getter returns exact authored bytes"), Default.GetValue() == FNiagaraVariant(&Authored, sizeof(Authored)));
+			TestTrue(TEXT("Legacy default can be written back"), SetUserParameterDefaultValue(*System, PositionParameter, Default.GetValue(), false));
+			FNiagaraVariant Read;
+			TestTrue(TEXT("Read round-tripped position"), System->GetExposedParameters().GetParameterValue(PositionParameter, Read));
+			TestTrue(TEXT("Round trip retains authored precision"), Read == FNiagaraVariant(&Authored, sizeof(Authored)));
+		}
+	});
+
+	It("Legacy default getters round trip native LWC structs", [this]()
+	{
+		const FNiagaraTypeDefinition Type(TBaseStructure<FBox2D>::Get());
+		FNiagaraTypeHelper::GetSWCStruct(Type.GetScriptStruct());
+		FNiagaraVariable BoundsParameter(Type, FName("User.Bounds"));
+		const FBox2D Bounds(FVector2D(1.25, -2.5), FVector2D(4.5, 5.75));
+		BoundsParameter.SetValue(Bounds);
+		System->GetExposedParameters().AddParameter(BoundsParameter);
+		TestTrue(TEXT("Fixture uses a simulation converter"), System->GetExposedParameters().GetStructConverter(BoundsParameter).IsValid());
+		const TOptional<FNiagaraVariant> Default = FNiagaraEditorUtilities::UserParameters::FindUserParameterDefaultForSystem(*System, BoundsParameter);
+		if (TestTrue(TEXT("Legacy getter finds bounds"), Default.IsSet()))
+		{
+			TestTrue(TEXT("Legacy default can be written back"), SetUserParameterDefaultValue(*System, BoundsParameter, Default.GetValue(), false));
+			FNiagaraVariant Read;
+			if (TestTrue(TEXT("Read round-tripped bounds"), System->GetExposedParameters().GetParameterValue(BoundsParameter, Read))
+				&& TestTrue(TEXT("Bounds use native storage"), Read.IsValidLiteral(Type)))
+			{
+				const FBox2D Actual = Read.GetBytesValue<FBox2D>(Type);
+				TestTrue(TEXT("Round trip retains minimum"), Actual.Min == Bounds.Min);
+				TestTrue(TEXT("Round trip retains maximum"), Actual.Max == Bounds.Max);
+				TestEqual(TEXT("Round trip retains validity"), Actual.bIsValid, Bounds.bIsValid);
+			}
+		}
+	});
+
+	It("Component resets preserve default positions when copied and resolved", [this]()
+	{
+		const FNiagaraVariable PositionParameter(FNiagaraTypeDefinition::GetPositionDef(), FName("User.Position"));
+		const FVector Authored(1000000000.125, -2000000000.25, 3000000000.5);
+		const FVector Origin(1000000000.0, -2000000000.0, 3000000000.0);
+		System->GetExposedParameters().SetPositionParameterValue(Authored, PositionParameter.GetName(), true);
+		TStrongObjectPtr<UNiagaraComponent> Component(NewObject<UNiagaraComponent>());
+		Component->SetAsset(System.Get());
+		Component->SetVariablePosition(PositionParameter.GetName(), FVector(42.0, 43.0, 44.0));
+		Component->SetUserParametersToDefaultValues();
+		FNiagaraUserRedirectionParameterStore ProxyStore;
+		Component->GetOverrideParameters().CopyParametersTo(ProxyStore, false);
+		FNiagaraVariant Read;
+		TestTrue(TEXT("Copied reset default reads back"), ProxyStore.GetParameterValue(PositionParameter, Read));
+		TestTrue(TEXT("Reset restores authored default"), Read == FNiagaraVariant(&Authored, sizeof(Authored)));
+		ProxyStore.ResolvePositions(FNiagaraLWCConverter(Origin));
+		if (TestTrue(TEXT("Copied reset parameter exists"), ProxyStore.IndexOf(PositionParameter) != INDEX_NONE))
+		{
+			TestTrue(TEXT("Copied reset resolves the default instead of the old override"), FVector3f(ProxyStore.GetParameterValue<FNiagaraPosition>(PositionParameter)) == FVector3f(0.125f, -0.25f, 0.5f));
+		}
+	});
+
 	for (bool bReadOnly : {false, true})
 	{
 		It(bReadOnly ? "Read-only editor callers still reject parameter edits" : "Editor callers retain parameter undo behavior", [this, bReadOnly]()
@@ -196,6 +334,22 @@ void FNiagaraSystemUserParameterOperationsSpec::Define()
 			SetUserParameterDefaultValue(*System, CurveParameter, FNiagaraVariant(WrongClass.Get())));
 		TestEqual(TEXT("Rejected interface default preserves content"), OwnedCurve->Curve.Eval(1.0f), 8.0f);
 		TestEqual(TEXT("Rejected interface default creates no transaction"), Transactions->GetQueueLength(), 0);
+
+		System->GetExposedParameters().SetDataInterface(WrongClass.Get(), System->GetExposedParameters().IndexOf(CurveParameter));
+		int32 ModifiedInterfaces = 0;
+		const FDelegateHandle ModifiedHandle = FCoreUObjectDelegates::OnObjectModified.AddLambda([&ModifiedInterfaces, Interface = WrongClass.Get()](UObject* Object)
+		{
+			if (Object == Interface)
+			{
+				++ModifiedInterfaces;
+			}
+		});
+		TestFalse(TEXT("Incompatible stored interface rejects a valid source"),
+			SetUserParameterDefaultValue(*System, CurveParameter, FNiagaraVariant(SourceCurve.Get())));
+		TestEqual(TEXT("Incompatible destination is retained"), System->GetExposedParameters().GetDataInterface(CurveParameter), static_cast<UNiagaraDataInterface*>(WrongClass.Get()));
+		FCoreUObjectDelegates::OnObjectModified.Remove(ModifiedHandle);
+		TestEqual(TEXT("Rejected destination does not modify the interface"), ModifiedInterfaces, 0);
+		TestEqual(TEXT("Rejected destination creates no transaction"), Transactions->GetQueueLength(), 0);
 	});
 }
 

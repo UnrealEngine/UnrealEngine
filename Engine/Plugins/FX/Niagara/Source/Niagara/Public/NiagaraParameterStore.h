@@ -649,6 +649,20 @@ public:
 		}
 	}
 
+	/**
+	 * Reads a supported value from an existing parameter. Positions retain authored double precision;
+	 * object and DI references retain identity. Leaves OutValue unchanged on failure.
+	 */
+	NIAGARA_API bool GetParameterValue(const FNiagaraVariableBase& Parameter, FNiagaraVariant& OutValue) const;
+
+	/**
+	 * Writes a supported value to an existing parameter and notifies the store. Positions accept float or double bytes.
+	 * DI values copy into the existing destination instance; object values retain reference identity.
+	 * Missing parameters, incompatible values and missing destination DIs return false without mutation.
+	 * Callers own transaction setup and must Modify the owner and destination DI when recording undo.
+	 */
+	NIAGARA_API bool SetParameterValue(const FNiagaraVariableBase& Parameter, const FNiagaraVariant& Value);
+
 	//Internal Use Only. Do not use.
 	NIAGARA_API void SetParameter_InternalUseOnly(const FNiagaraVariableBase& Key, const FNiagaraVariant& Value, bool bAdd=false);
 	NIAGARA_API void GetParameter_InternalUseOnly(const FNiagaraVariableBase& Key, FNiagaraVariant& Value)const;

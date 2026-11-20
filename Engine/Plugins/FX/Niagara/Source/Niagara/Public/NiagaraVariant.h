@@ -33,6 +33,13 @@ struct FNiagaraVariant
 	NIAGARA_API explicit FNiagaraVariant(const TArray<uint8>& InBytes);
 	NIAGARA_API FNiagaraVariant(const void* InBytes, int32 Size);
 
+	/**
+	 * Copies values into authored storage. Positions use doubles to retain world-space precision,
+	 * unlike the native float FNiagaraPosition representation. Float inputs are promoted without rebasing.
+	 * Other payloads, including malformed values, are copied unchanged; this does not validate them.
+	 */
+	[[nodiscard]] static NIAGARA_API FNiagaraVariant CopyForAuthoredParameter(const FNiagaraTypeDefinition& InType, const FNiagaraVariant& InValue);
+
 	NIAGARA_API void Reset();
 
 	NIAGARA_API TObjectPtr<UObject> GetUObject() const;
@@ -58,6 +65,12 @@ struct FNiagaraVariant
 	 * Byte payloads must match the type's native size exactly.
 	 */
 	NIAGARA_API bool IsValidLiteral(const FNiagaraTypeDefinition& Type) const;
+
+	/** As IsValidLiteral, but accepts static parameter types and authored double-precision Position storage. */
+	[[nodiscard]] NIAGARA_API bool IsValidParameterValue(const FNiagaraTypeDefinition& Type) const;
+
+	/** Decodes float or double position bytes without rebasing. Leaves OutPosition unchanged on failure. */
+	[[nodiscard]] NIAGARA_API bool TryGetPosition(FVector& OutPosition) const;
 
 	/** True when a storage mode is set, even if its payload is empty or null. */
 	bool IsValid() const { return CurrentMode != ENiagaraVariantMode::None; }

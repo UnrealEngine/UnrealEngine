@@ -410,48 +410,25 @@ void AddUserParameter(UNiagaraSystem& System, const FNiagaraVariableBase& UserPa
 
 bool SetUserParameterDefaultValue(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter, const FNiagaraVariant& DefaultValue, bool bShouldTransact)
 {
-	int32 ParameterOffset = System.GetExposedParameters().IndexOf(UserParameter);
-	if (ParameterOffset == INDEX_NONE)
+	FNiagaraUserRedirectionParameterStore& Store = System.GetExposedParameters();
+	const int32 ParameterOffset = Store.IndexOf(UserParameter);
+	if (ParameterOffset == INDEX_NONE || !DefaultValue.IsValidParameterValue(UserParameter.GetType()))
 	{
 		return false;
 	}
-
-	const FNiagaraTypeDefinition& ParameterType = UserParameter.GetType();
-	if (ParameterType.IsDataInterface()
-		&& (DefaultValue.GetDataInterface() == nullptr || DefaultValue.GetDataInterface()->GetClass() != ParameterType.GetClass()))
-	{
-		return false;
-	}
-	if (ParameterType.GetStruct() != nullptr && DefaultValue.GetNumBytes() != ParameterType.GetSize())
+	UNiagaraDataInterface* Destination = UserParameter.IsDataInterface() ? Store.GetDataInterface(ParameterOffset) : nullptr;
+	if (UserParameter.IsDataInterface() && (Destination == nullptr || Destination->GetClass() != UserParameter.GetType().GetClass()))
 	{
 		return false;
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("SetUserParameterDefaultValue", "Set user parameter default"), bShouldTransact);
 	System.Modify();
-	if (ParameterType.IsDataInterface())
+	if (Destination)
 	{
-		UNiagaraDataInterface* DataInterface = System.GetExposedParameters().GetDataInterface(ParameterOffset);
-		DataInterface->Modify();
-		DefaultValue.GetDataInterface()->CopyTo(DataInterface);
+		Destination->Modify();
 	}
-	else if (ParameterType.IsUObject())
-	{
-		System.GetExposedParameters().SetUObject(DefaultValue.GetUObject(), ParameterOffset);
-	}
-	else
-	{
-		if (UserParameter.GetType() == FNiagaraTypeDefinition::GetPositionDef() && DefaultValue.GetNumBytes() == sizeof(FVector))
-		{
-			const FVector* PositionVector = reinterpret_cast<const FVector*>(DefaultValue.GetBytes());
-			System.GetExposedParameters().SetPositionParameterValue(*PositionVector, UserParameter.GetName());
-		}
-		else
-		{
-			System.GetExposedParameters().SetParameterData(DefaultValue.GetBytes(), ParameterOffset, DefaultValue.GetNumBytes());
-		}
-	}
-	return true;
+	return Store.SetParameterValue(UserParameter, DefaultValue);
 }
 
 } // namespace UE::Niagara::AssetOperations

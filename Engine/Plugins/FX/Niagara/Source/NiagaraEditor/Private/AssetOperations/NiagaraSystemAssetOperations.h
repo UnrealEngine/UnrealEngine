@@ -89,6 +89,6 @@ namespace UE::Niagara::AssetOperations
 
 	void AddUserParameter(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter, bool bShouldTransact = true);
 
-	/** Rejects missing parameters, mismatched data-interface classes and incorrect byte sizes before modifying the system. */
+	/** Rejects missing parameters and incompatible payloads before mutation. Positions accept FVector or FNiagaraPosition bytes without coordinate rebasing. */
 	bool SetUserParameterDefaultValue(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter, const FNiagaraVariant& DefaultValue, bool bShouldTransact = true);
 }

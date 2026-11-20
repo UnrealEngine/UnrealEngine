@@ -903,7 +903,7 @@ bool FNiagaraParameterStore::AddParameter(const FNiagaraVariable& Param, bool bI
 
 		if (ParamType == FNiagaraTypeDefinition::GetPositionDef() && !HasPositionData(Param.GetName()))
 		{
-			SetPositionData(Param.GetName(), FVector::ZeroVector);
+			SetPositionData(Param.GetName(), Param.IsDataAllocated() ? FVector(Param.GetValue<FNiagaraPosition>()) : FVector::ZeroVector);
 			bPositionDataDirty = true;
 		}
 
@@ -1110,6 +1110,15 @@ void FNiagaraParameterStore::RenameParameter(const FNiagaraVariableBase& Param, 
 			}
 			else
 			{
+				if (Param.GetType() == FNiagaraTypeDefinition::GetPositionDef())
+				{
+					if (const FVector* AuthoredPosition = GetPositionParameterValue(Param.GetName()))
+					{
+						const FVector Position = *AuthoredPosition;
+						SetPositionData(FindParameterVariable(NewParam)->GetName(), Position);
+					}
+				}
+				// Retain resolved simulation coordinates independently of the authored position.
 				SetParameterData(GetParameterData_Internal(Idx), NewIdx, Param.GetSizeInBytes());
 			}
 			RemoveParameter(Param);
@@ -1288,6 +1297,26 @@ void FNiagaraParameterStore::CopyParametersTo(FNiagaraParameterStore& DestStore,
 			}
 			else
 			{
+				if (Parameter.GetType() == FNiagaraTypeDefinition::GetPositionDef())
+				{
+					// Bindings replace simulation bytes without updating authored coordinates.
+					const bool bBoundPosition = SourceStores.ContainsByPredicate([this, SrcIndex](const FNiagaraParameterStore* SourceStore)
+					{
+						const BindingPair* Binding = Algo::FindBy(SourceStore->Bindings, this, &BindingPair::Key);
+						return Binding && Binding->Value.ParameterBindings.ContainsByPredicate([SrcIndex](const FNiagaraParameterStoreBinding::FParameterBinding& ParameterBinding)
+						{
+							return ParameterBinding.DestOffset == SrcIndex;
+						});
+					});
+					if (!bBoundPosition)
+					{
+						if (const FVector* AuthoredPosition = GetPositionParameterValue(Parameter.GetName()))
+						{
+							const FNiagaraVariableWithOffset* DestinationParameter = DestStore.FindParameterVariable(Parameter);
+							DestStore.SetPositionData(DestinationParameter->GetName(), *AuthoredPosition);
+						}
+					}
+				}
 				if (ParameterData.Num() != 0)
 				{
 					DestStore.SetParameterData(GetParameterData_Internal(SrcIndex), DestIndex, Parameter.GetSizeInBytes());
@@ -1532,6 +1561,79 @@ bool FNiagaraParameterStore::SetParameterData(const uint8* Data, FNiagaraVariabl
 	return false;
 }
 
+bool FNiagaraParameterStore::GetParameterValue(const FNiagaraVariableBase& Parameter, FNiagaraVariant& OutValue) const
+{
+	if (IndexOf(Parameter) == INDEX_NONE)
+	{
+		return false;
+	}
+	FNiagaraVariant Value;
+	if (!Parameter.IsDataInterface() && !Parameter.IsUObject() && Parameter.GetType() != FNiagaraTypeDefinition::GetPositionDef())
+	{
+		const int32 SizeInBytes = Parameter.GetSizeInBytes();
+		if (SizeInBytes <= 0)
+		{
+			return false;
+		}
+		Value.AllocateBytes(SizeInBytes);
+		if (!CopyParameterData(FNiagaraVariable(Parameter), Value.GetBytes()))
+		{
+			return false;
+		}
+	}
+	else
+	{
+		GetParameter_InternalUseOnly(Parameter, Value);
+	}
+	if (!Value.IsValidParameterValue(Parameter.GetType()))
+	{
+		return false;
+	}
+	OutValue = Value;
+	return true;
+}
+
+bool FNiagaraParameterStore::SetParameterValue(const FNiagaraVariableBase& Parameter, const FNiagaraVariant& Value)
+{
+	const FNiagaraVariableWithOffset* StoredParameter = FindParameterVariable(FNiagaraVariable(Parameter));
+	const int32 Offset = StoredParameter ? StoredParameter->Offset : INDEX_NONE;
+	if (Offset == INDEX_NONE || !Value.IsValidParameterValue(Parameter.GetType()))
+	{
+		return false;
+	}
+	if (Parameter.IsDataInterface())
+	{
+		UNiagaraDataInterface* Destination = GetDataInterface(Offset);
+		if (Destination == nullptr || Destination->GetClass() != Parameter.GetType().GetClass())
+		{
+			return false;
+		}
+		if (!Value.GetDataInterface()->CopyTo(Destination))
+		{
+			return false;
+		}
+		OnInterfaceChange();
+	}
+	else if (Parameter.IsUObject())
+	{
+		SetUObject(Value.GetUObject(), FNiagaraVariable(*StoredParameter));
+	}
+	else if (Parameter.GetType() == FNiagaraTypeDefinition::GetPositionDef())
+	{
+		FVector Position;
+		if (!Value.TryGetPosition(Position))
+		{
+			return false;
+		}
+		return SetPositionParameterValue(Position, Parameter.GetName());
+	}
+	else
+	{
+		return SetParameterData(Value.GetBytes(), FNiagaraVariable(*StoredParameter));
+	}
+	return true;
+}
+
 void FNiagaraParameterStore::SetParameter_InternalUseOnly(const FNiagaraVariableBase& Key, const FNiagaraVariant& Value, bool bAdd)
 {	
 	if (Key.IsDataInterface())
@@ -1554,15 +1656,7 @@ void FNiagaraParameterStore::SetParameter_InternalUseOnly(const FNiagaraVariable
 	else if (Key.GetType() == FNiagaraTypeDefinition::GetPositionDef())
 	{
 		FVector WorldPos = FVector::ZeroVector;
-		if (Value.IsValid(FNiagaraTypeHelper::GetVectorDef()))
-		{			
-			WorldPos = Value.GetBytesValue<FVector>(FNiagaraTypeHelper::GetVectorDef());
-		}
-		else if(Value.IsValid(FNiagaraTypeDefinition::GetVec3Def()))
-		{
-			WorldPos = FVector(Value.GetBytesValue<FVector3f>(FNiagaraTypeDefinition::GetVec3Def()));
-		}
-		else
+		if (!Value.TryGetPosition(WorldPos))
 		{
 			UE_LOGF(LogNiagara, Error, "Malformed Variant for setting position data. Parameter was set to default/origin.");
 		}
