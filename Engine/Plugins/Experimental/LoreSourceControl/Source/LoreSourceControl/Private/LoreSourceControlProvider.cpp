@@ -1302,6 +1302,110 @@ TArray<FSourceControlChangelistRef> FLoreSourceControlProvider::GetChangelists(E
 	return TArray<FSourceControlChangelistRef>();
 }
 
+bool FLoreSourceControlProvider::TryToDownloadFileFromBackgroundThread(const TSharedRef<FDownloadFile>& InOperation, const TArray<FString>& InFiles)
+{
+	if (!IsEnabled())
+	{
+		return false;
+	}
+
+	TSharedPtr<ILoreSourceControlWorker, ESPMode::ThreadSafe> Worker = CreateWorker(InOperation, InFiles);
+	if (!Worker.IsValid())
+	{
+		// This operation is unsupported by this source control provider
+		FFormatNamedArguments Arguments;
+		Arguments.Add(TEXT("OperationName"), FText::FromName(InOperation->GetName()));
+		Arguments.Add(TEXT("ProviderName"), FText::FromName(GetName()));
+		InOperation->AddErrorMessge(FText::Format(LOCTEXT("UnsupportedOperation", "Operation '{OperationName}' not supported by revision control provider '{ProviderName}'"), Arguments));
+		return false;
+	}
+
+	// Run the worker's per-repository download directly on this thread, skipping the command queue and the pre/post execute steps
+	// that need the game thread. This is safe because FDownloadFile does not change any state or the state cache.
+	TSharedRef<FLoreDownloadFileWorker, ESPMode::ThreadSafe> DownloadWorker = StaticCastSharedRef<FLoreDownloadFileWorker>(Worker.ToSharedRef());
+
+	TMap<FString, TArray<FString>> PerRepositoryFiles;
+
+	TArray<FString> AbsoluteFiles = SourceControlHelpers::AbsoluteFilenames(InFiles);
+	for (const FString& File : AbsoluteFiles)
+	{
+		const FString RepositoryRoot = LoreSourceControlUtils::FindRepositoryRoot(File);
+		PerRepositoryFiles.FindOrAdd(RepositoryRoot).Add(File);
+	}
+
+	int32 NumFailed = 0;
+	int32 NumSucceeded = 0;
+	for (TPair<FString, TArray<FString>>& Entry : PerRepositoryFiles)
+	{
+		const FString& RepositoryRoot = Entry.Key;
+		if (RepositoryRoot.IsEmpty())
+		{
+			for (const FString& File : Entry.Value)
+			{
+				const FText Error = FText::Format(LOCTEXT("DownloadFileNoRepository", "Could not download '{0}' because it is not in a Lore repository."), FText::FromString(File));
+				UE_CLOGF(InOperation->ShouldLogErrors(), LogSourceControl, Error, "%ls", *Error.ToString());
+				InOperation->AddErrorMessge(Error);
+			}
+		}
+		else
+		{
+			const FRepositoryInputContext Input
+			{
+				.RepositoryRoot = Entry.Key,
+				.Files = MoveTemp(Entry.Value),
+				.Operation = InOperation
+			};
+			FRepositoryOutputContextDownloadFile Output
+			{
+			};
+
+			if (DownloadWorker->ExecuteRepository(Input, Output))
+			{
+				NumSucceeded++;
+			}
+			else
+			{
+				NumFailed++;
+			}
+
+			// Logged like TickInternal does, but directly since FMessageLog isn't thread safe
+			if (InOperation->ShouldLogErrors())
+			{
+				for (const FString& Message : Output.ErrorMessages)
+				{
+					UE_LOGF(LogSourceControl, Error, "%ls", *Message);
+				}
+				for (const FString& Message : Output.WarningMessages)
+				{
+					UE_LOGF(LogSourceControl, Warning, "%ls", *Message);
+				}
+			}
+			if (InOperation->ShouldLogInfos())
+			{
+				for (const FString& Message : Output.InfoMessages)
+				{
+					UE_LOGF(LogSourceControl, Log, "%ls", *Message);
+				}
+			}
+
+			for (const FString& Message : Output.InfoMessages)
+			{
+				InOperation->AddInfoMessge(FText::FromString(Message));
+			}
+			for (const FString& Message : Output.ErrorMessages)
+			{
+				InOperation->AddErrorMessge(FText::FromString(Message));
+			}
+			for (TPair<FString, FSharedBuffer>& File : Output.FileData)
+			{
+				InOperation->__Internal_AddFileData(File.Key, MoveTemp(File.Value));
+			}
+		}
+	}
+
+	return (NumFailed == 0) && (NumSucceeded > 0);
+}
+
 #if SOURCE_CONTROL_WITH_SLATE
 TSharedRef<class SWidget> FLoreSourceControlProvider::MakeSettingsWidget() const
 {
