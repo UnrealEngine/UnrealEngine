@@ -77,7 +77,7 @@ namespace NiagaraComponentLoadSyncTest
 
 		UNiagaraComponent* Template = NewObject<UNiagaraComponent>(GetTransientPackage(), NAME_None, RF_Transient | RF_ArchetypeObject | RF_Public);
 		const FName LoadedName("NiagaraDataInterfaceCurve_2");
-		UNiagaraDataInterfaceCurve* LoadedDataInterface = NewObject<UNiagaraDataInterfaceCurve>(Template, LoadedName, RF_Public | RF_ArchetypeObject | RF_Transactional | RF_WasLoaded);
+		UNiagaraDataInterfaceCurve* LoadedDataInterface = NewObject<UNiagaraDataInterfaceCurve>(Template, LoadedName, RF_Public | RF_ArchetypeObject | RF_Transactional | RF_WasLoaded | RF_LoadCompleted);
 		Template->SetAsset(System);
 
 		UNiagaraDataInterfaceCurve* OverrideValue = NewObject<UNiagaraDataInterfaceCurve>(Template, FName("NiagaraDataInterfaceCurve_17"), RF_Public | RF_ArchetypeObject | RF_Transactional);
