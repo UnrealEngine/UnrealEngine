@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UAF/AnimNodeCore/IUAFTransitionNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceId.h"
 #include "UAF/AnimNodeCore/UAFScopedTypeId.h"
@@ -146,9 +147,50 @@ namespace UE::UAF
 		// Replaces the source node of this transition with the passed in node
 		// Returns the previous source node
 		virtual FUAFAnimNodePtr SetSourceNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr NewSource) = 0;
-		
-		virtual FUAFAnimNodePtr PruneTarget() = 0;
-		virtual FUAFAnimNodePtr PruneSource() = 0;
+
+		// Returns this transition as its sibling IUAFTransitionNode. Implementors share both bases, so this never returns null.
+		virtual IUAFTransitionNode* AsTransition() = 0;
+
+		// Prunes a completed transition down to its resolved node,
+		// following any nested completed montage transitions to whichever side (source or target) they resolved to.
+		[[nodiscard]] FUAFAnimNodePtr PruneTarget()
+		{
+			IUAFTransitionNode* Transition = AsTransition();
+			ensure(Transition->IsComplete());
+
+			return PruneChain(Transition->ReleaseTarget());
+		}
+
+		[[nodiscard]] FUAFAnimNodePtr PruneSource()
+		{
+			IUAFTransitionNode* Transition = AsTransition();
+			ensure(Transition->IsComplete());
+
+			return PruneChain(Transition->ReleaseSource());
+		}
+
+	private:
+		[[nodiscard]] static FUAFAnimNodePtr PruneChain(FUAFAnimNodePtr Node)
+		{
+			while (Node)
+			{
+				IUAFTransitionNode* Transition = Cast<IUAFTransitionNode>(Node);
+				if (Transition && Transition->IsComplete())
+				{
+					if (const IUAFMontageTransitionNode* MontageTransition = Cast<IUAFMontageTransitionNode>(Node))
+					{
+						Node = (MontageTransition->GetMontageTransitionState() == EUAFMontageTransitionState::BlendCompleteToSource)
+							? Transition->ReleaseSource()
+							: Transition->ReleaseTarget();
+
+						continue;
+					}
+				}
+				break;
+			}
+
+			return Node;
+		}
 	};
 	
 	struct IUAFMontageDataNode 

@@ -22,62 +22,6 @@ namespace UE::UAF
 		return TransitionState != EUAFMontageTransitionState::BlendActive;
 	}
 
-	FUAFAnimNodePtr FUAFMontageTransitionNodeBase::PruneTarget()
-	{
-		ensure(IsComplete());
-
-		FUAFAnimNodePtr Target = ReleaseTarget();
-
-		while(Target)
-		{
-			if (IUAFTransitionNode* TransitionInstance = Cast<IUAFTransitionNode>(Target))
-			{
-				if (TransitionInstance->IsComplete())
-				{
-					if (const IUAFMontageTransitionNode* MontageTransition = Cast<IUAFMontageTransitionNode>(Target))
-					{
-						Target = (MontageTransition->GetMontageTransitionState() == EUAFMontageTransitionState::BlendCompleteToSource)
-						? TransitionInstance->ReleaseSource()
-						: TransitionInstance->ReleaseTarget();
-						
-						continue;
-					}
-				}
-			}
-			break;
-		}
-
-		return Target;
-	}
-
-	FUAFAnimNodePtr FUAFMontageTransitionNodeBase::PruneSource()
-	{
-		ensure(IsComplete());
-
-		FUAFAnimNodePtr Source = ReleaseSource();
-
-		while(Source)
-		{
-			if (IUAFTransitionNode* TransitionInstance = Cast<IUAFTransitionNode>(Source))
-			{
-				if (TransitionInstance->IsComplete())
-				{
-					if (const IUAFMontageTransitionNode* MontageTransition = Cast<IUAFMontageTransitionNode>(Source))
-					{
-						Source = (MontageTransition->GetMontageTransitionState() == EUAFMontageTransitionState::BlendCompleteToSource)
-						? TransitionInstance->ReleaseSource()
-						: TransitionInstance->ReleaseTarget();
-						
-						continue;
-					}
-				}
-			}
-			break;
-		}
-
-		return Source;
-	}
-
 	bool FUAFMontageTransitionNodeBase::IsAdditive() const
 	{
 		return false;
