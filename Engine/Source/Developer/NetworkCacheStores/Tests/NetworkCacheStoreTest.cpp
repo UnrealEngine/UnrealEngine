@@ -53,12 +53,15 @@ TEST_CASE("DerivedData::CacheStore::Cloud", "[.][DerivedData]")
 	using namespace CacheStoreTest;
 
 	FStringView Config = TEXTVIEW("(Cloud)");
-	TUniquePtr<ICache> Cache(CreateCache(Config));
-	CHECKED_IF(Cache)
+	if (TUniquePtr<ICache> Cache{CreateCache(Config)})
 	{
 		TestCacheValues(*Cache, ETestCacheValuesFlags::SkipPutMissingData);
 		TestCacheRecords(*Cache, ETestCacheRecordsFlags::SkipPutMissingData);
 		TestCacheDeterminism(*Cache, ETestCacheDeterminismFlags::UniqueByComputerName);
+	}
+	else
+	{
+		SKIP("Cloud cache store could not be created.");
 	}
 }
 

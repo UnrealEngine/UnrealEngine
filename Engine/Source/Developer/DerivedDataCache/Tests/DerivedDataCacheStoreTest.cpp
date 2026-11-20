@@ -854,7 +854,66 @@ void TestCacheRecords(ICache& Cache, const ETestCacheRecordsFlags Flags)
 		});
 		BlockingOwner.Wait();
 	}
-	
+
+	const FCacheKey KeyWithoutMeta = CreateKeyFromGuid("32a2a936-5fcc-43ea-a082-c2ba5330209a");
+
+	{
+		INFO("Put Record w/o Meta");
+		FCacheRecordBuilder RecordBuilder(KeyWithoutMeta);
+		RecordBuilder.AddValue(Value);
+		RecordBuilder.AddValue(Attachment1);
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		Cache.Put({{Name, RecordBuilder.Build(), ECachePolicy::Default, UserData}}, BlockingOwner,
+			[&Name, &KeyWithoutMeta, &Value, &Attachment1, UserData](FCachePutResponse&& Response)
+		{
+			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.UserData == UserData);
+			CHECK(Response.Name == Name);
+			CHECK(Response.Record.GetKey() == KeyWithoutMeta);
+			CHECK_FALSE(Response.Record.GetMeta());
+			CHECK(Response.Record.GetValues().Num() == 2);
+			CHECK(HasValueWithData(Response.Record, Value));
+			CHECK(HasValueWithData(Response.Record, Attachment1));
+		});
+		BlockingOwner.Wait();
+	}
+
+	{
+		INFO("Get Record w/o Meta Hash + Size");
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		Cache.Get({{Name, KeyWithoutMeta, ECachePolicy::Default | ECachePolicy::SkipData, UserData}}, BlockingOwner,
+			[&Name, &KeyWithoutMeta, &Value, &Attachment1, UserData](FCacheGetResponse&& Response)
+		{
+			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.UserData == UserData);
+			CHECK(Response.Name == Name);
+			CHECK(Response.Record.GetKey() == KeyWithoutMeta);
+			CHECK_FALSE(Response.Record.GetMeta());
+			CHECK(Response.Record.GetValues().Num() == 2);
+			CHECK(HasValueWithNoData(Response.Record, Value));
+			CHECK(HasValueWithNoData(Response.Record, Attachment1));
+		});
+		BlockingOwner.Wait();
+	}
+
+	{
+		INFO("Get Record w/o Meta");
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		Cache.Get({{Name, KeyWithoutMeta, ECachePolicy::Default, UserData}}, BlockingOwner,
+			[&Name, &KeyWithoutMeta, &Value, &Attachment1, UserData](FCacheGetResponse&& Response)
+		{
+			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.UserData == UserData);
+			CHECK(Response.Name == Name);
+			CHECK(Response.Record.GetKey() == KeyWithoutMeta);
+			CHECK_FALSE(Response.Record.GetMeta());
+			CHECK(Response.Record.GetValues().Num() == 2);
+			CHECK(HasValueWithData(Response.Record, Value));
+			CHECK(HasValueWithData(Response.Record, Attachment1));
+		});
+		BlockingOwner.Wait();
+	}
+
 	INFO("TestCacheRecords()");
 	TestCacheChunks(Cache, Key, ValueId, Value);
 }
