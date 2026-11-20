@@ -41,6 +41,15 @@ ONLINESUBSYSTEMUTILS_API UWorld* GetWorldForOnline(FName InstanceName);
  */
 ONLINESUBSYSTEMUTILS_API int32 GetPortFromNetDriver(FName InstanceName);
 
+/**
+ * Returns the IPv4 address of a client connected to a server session
+ *
+ * @param InstanceName online subsystem instance to query
+ * @param UserId the client's player id
+ *
+ * @return the client's IPv4 address, or 0 if the client is not connected or is connected over IPv6
+ */
+UE_DEPRECATED(6.0, "Use UNetConnection::GetRemoteAddr() on the client's connection.")
 ONLINESUBSYSTEMUTILS_API int32 GetClientPeerIp(FName InstanceName, const FUniqueNetId& UserId);
 
 #if WITH_ENGINE
