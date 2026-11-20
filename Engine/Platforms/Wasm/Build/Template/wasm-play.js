@@ -1628,8 +1628,11 @@ $('log').addEventListener('click', async () => {
     const logs = await (await root.getDirectoryHandle('logs')).getFileHandle(name);
     game = await (await logs.getFile()).text();
   } catch (e) {
-    // No OPFS log: the game never started, or it did and keeps Saved in memory (?saved=memory, iOS), out of the page's reach
-    why = e && e.name === 'NotFoundError'
+    // No OPFS log: the game never started, or it did and keeps Saved in memory (?saved=memory, iOS, or the browser refused
+    // OPFS: wasm-loader.js set ueSavedInMemory), out of the page's reach
+    why = window.ueSavedInMemory === true && engineRan
+      ? 'The game\'s log is kept in memory in this browser (it does not let the game store files here, e.g. in private browsing), so the page cannot read it.'
+      : e && e.name === 'NotFoundError'
       ? (engineRan ? 'The game\'s log is kept in memory in this browser (Saved is in memory: iOS, or ?saved=memory), so the page cannot read it.'
         : 'The game did not start, so it wrote no log of its own.')
       : 'The game\'s log could not be read (' + e + ').';
