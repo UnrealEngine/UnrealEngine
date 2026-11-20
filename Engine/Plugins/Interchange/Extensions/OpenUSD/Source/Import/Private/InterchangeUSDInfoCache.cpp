@@ -13,6 +13,10 @@
 #include "USDIntegrationUtils.h"
 #include "UsdWrappers/SdfPath.h"
 #include "UsdWrappers/UsdPrim.h"
+#include "UsdWrappers/UsdSkelAnimQuery.h"
+#include "UsdWrappers/UsdSkelCache.h"
+#include "UsdWrappers/UsdSkelRoot.h"
+#include "UsdWrappers/UsdSkelSkeletonQuery.h"
 #include "UsdWrappers/UsdStage.h"
 
 #include "Async/ParallelFor.h"
@@ -89,6 +93,10 @@ namespace UE::InterchangeUsdInfoCache::Private
 
 		// Geometry cache can come from a reference or payload of these file types
 		TArray<FString> AllowedExtensionsForGeometryCacheSource;
+
+		// Paths of the SkelAnimation prims that are bound by at least one Skeleton prim we translate. For animations inside
+		// instances these are the paths within the prototype, as that's where USD resolves them
+		TSet<UE::FSdfPath> BoundSkelAnimationPaths;
 
 	private:
 		// Individual locks distributed across the FUsdPrimInfo
@@ -227,6 +235,54 @@ namespace UE::InterchangeUsdInfoCache::Private
 		{
 			Impl.PrimInfoArray[ParentIndex].ChildIndices.Add(SubtreeRootIndex);
 		}
+	}
+
+	void CollectBoundSkelAnimations(UInterchangeUsdContext& Context, FInterchangeUsdInfoCacheImpl& Impl)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FInterchangeUsdInfoCache::CollectBoundSkelAnimations);
+
+		UE::FUsdStage Stage = Context.GetUsdStage();
+		if (!Stage)
+		{
+			return;
+		}
+
+		// GetSkelQuery resolves the inherited skel:animationSource binding by itself, and doesn't require the cache
+		// to have been populated from a SkelRoot
+		UE::FUsdSkelCache SkelCache;
+
+		TSet<UE::FSdfPath> BoundSkelAnimationPaths;
+
+		for (const UE::FUsdPrim& SkeletonPrim : UsdUtils::GetAllPrimsOfType(Stage.GetPseudoRoot(), TEXT("UsdSkelSkeleton")))
+		{
+			// The SkelBindingAPI only has an effect at or under a SkelRoot, so a binding authored outside of one
+			// doesn't actually claim the animation
+			if (!UE::FUsdSkelRoot::Find(SkeletonPrim))
+			{
+				continue;
+			}
+
+			// A Skeleton that the import doesn't translate can't translate the animation it binds either, so that animation
+			// must be translated on its own like an unbound one
+			if (!Context.IsPrimPathInImportScope(SkeletonPrim.GetPrimPath()))
+			{
+				continue;
+			}
+
+			if (UE::FUsdSkelSkeletonQuery SkelQuery = SkelCache.GetSkelQuery(SkeletonPrim))
+			{
+				if (UE::FUsdSkelAnimQuery AnimQuery = SkelQuery.GetAnimQuery())
+				{
+					if (UE::FUsdPrim SkelAnimationPrim = AnimQuery.GetPrim())
+					{
+						BoundSkelAnimationPaths.Add(SkelAnimationPrim.GetPrimPath());
+					}
+				}
+			}
+		}
+
+		FWriteScopeLock ScopeLock(Impl.InfoMapLock);
+		Impl.BoundSkelAnimationPaths = MoveTemp(BoundSkelAnimationPaths);
 	}
 
 	bool CanBeCollapsedFallback(const UE::FUsdPrim& UsdPrim, UInterchangeUsdContext& Context)
@@ -1127,6 +1183,26 @@ UE::FSdfPath FInterchangeUsdInfoCache::GetPrimPathInFirstInstance(const UE::FUsd
 	return PrototypePrimPath;
 }
 
+bool FInterchangeUsdInfoCache::IsSkelAnimationBound(const UE::FUsdPrim& SkelAnimationPrim) const
+{
+	using namespace UE::InterchangeUsdInfoCache::Private;
+
+	if (FInterchangeUsdInfoCacheImpl* ImplPtr = Impl.Get())
+	{
+		// The animation queries of instance proxies resolve to the prim within the prototype, so that is the path we
+		// collected for them. Note that we don't use UsdUtils::GetPrototypePrimPath here, as a cvar can disable it
+		// while USD will always do this
+		const UE::FSdfPath Path = SkelAnimationPrim.IsInstanceProxy()
+			? SkelAnimationPrim.GetPrimInPrototype().GetPrimPath()
+			: SkelAnimationPrim.GetPrimPath();
+
+		FReadScopeLock ScopeLock(ImplPtr->InfoMapLock);
+		return ImplPtr->BoundSkelAnimationPaths.Contains(Path);
+	}
+
+	return false;
+}
+
 void FInterchangeUsdInfoCache::Build(UInterchangeUsdContext& Context)
 {
 	using namespace UE::InterchangeUsdInfoCache::Private;
@@ -1176,6 +1252,8 @@ void FInterchangeUsdInfoCache::Build(UInterchangeUsdContext& Context)
 
 		PreallocateForSubtree(UE::FSdfPath::AbsoluteRootPath(), Stage, *ImplPtr);
 
+		CollectBoundSkelAnimations(Context, *ImplPtr);
+
 		CheckForGeometryCache(Context, *ImplPtr);
 
 		const uint64 PseudoRootIndex = 0;
@@ -1207,6 +1285,7 @@ void FInterchangeUsdInfoCache::Clear()
 		ImplPtr->PrimInfoArray.Empty();
 		ImplPtr->InfoMap.Empty();
 		ImplPtr->PrototypePathToFirstInstancePath.Empty();
+		ImplPtr->BoundSkelAnimationPaths.Empty();
 	}
 }
 

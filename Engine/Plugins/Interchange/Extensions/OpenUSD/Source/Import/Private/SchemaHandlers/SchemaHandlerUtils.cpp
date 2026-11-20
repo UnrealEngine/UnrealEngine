@@ -2239,16 +2239,20 @@ namespace UE::Interchange::USD
 
 		FString SkeletonDependencyUid;
 		AssetNode->GetSkeletonDependencyUid(SkeletonDependencyUid);
-		FString SkeletonPrimPath = GetSkeletonPrimPathFromNodeUid(SkeletonDependencyUid);
-		if (!SkeletonDependencyUid.IsEmpty() && !SkeletonPrimPath.IsEmpty())
+
+		// This is the prim that describes the skeleton, which is usually a Skeleton prim. It may be a SkelAnimation prim
+		// directly instead though, in case AssetNode is the fallback skeletal mesh that the skeleton handler generates for
+		// a SkelAnimation that no Skeleton binds, as in that case the joints come from the animation itself
+		FString SkeletonSourcePrimPath = GetSkeletonPrimPathFromNodeUid(SkeletonDependencyUid);
+		if (!SkeletonDependencyUid.IsEmpty() && !SkeletonSourcePrimPath.IsEmpty())
 		{
-			UE::FUsdPrim SkeletonPrim = UsdContext.GetUsdStage().GetPrimAtPath(UE::FSdfPath(*SkeletonPrimPath));
-			if (!SkeletonPrim)
+			UE::FUsdPrim SkeletonSourcePrim = UsdContext.GetUsdStage().GetPrimAtPath(UE::FSdfPath(*SkeletonSourcePrimPath));
+			if (!SkeletonSourcePrim)
 			{
 				return;
 			}
 
-			FString InstantiatingNodeParentUid = UsdContext.MakeSceneNodeUid(SkeletonPrim); //This is the InstantiatingNode of the Skeleton (of the RootJoint).
+			FString InstantiatingNodeParentUid = UsdContext.MakeSceneNodeUid(SkeletonSourcePrim); //This is the InstantiatingNode of the Skeleton (of the RootJoint).
 			FString InstantiatingNodeName = OriginalSceneNode->GetDisplayLabel(); //InstantiatingName should come from the Original intended SceneNode.
 
 			const FString InstantiatingNodeUid = TEXT("\\SKMInstance\\") + OriginalSceneNode->GetUniqueID();
@@ -2267,23 +2271,31 @@ namespace UE::Interchange::USD
 			InstantiatingNode->SetCustomLocalTransform(BaseNodeContainer, FTransform::Identity);
 
 			FString UsdAnimationNodeUid;
-			if (TraversalInfo.FurthestSkelCache)
+			UE::FUsdPrim SkelAnimationPrim;
+			// The SkelAnimation prim we generated the joints out of is also the animation that drives them. The skeleton handler keys
+			// its track node on the prim of the animation query, which USD resolves within the prototype (see IsSkelAnimationBound)
+			if (SkeletonSourcePrim.IsA(TEXT("SkelAnimation")))
 			{
-				UE::FUsdSkelSkeletonQuery SkelQuery = TraversalInfo.FurthestSkelCache->GetSkelQuery(SkeletonPrim);
+				SkelAnimationPrim = SkeletonSourcePrim.IsInstanceProxy() ? SkeletonSourcePrim.GetPrimInPrototype() : SkeletonSourcePrim;
+			}
+			// The skel:animationSource that the SkelBindingAPI provides only has an effect at or under a SkelRoot
+			else if (TraversalInfo.FurthestSkelCache && TraversalInfo.ClosestParentSkelRootPath.IsValid())
+			{
+				UE::FUsdSkelSkeletonQuery SkelQuery = TraversalInfo.FurthestSkelCache->GetSkelQuery(SkeletonSourcePrim);
 				if (SkelQuery)
 				{
 					UE::FUsdSkelAnimQuery AnimQuery = SkelQuery.GetAnimQuery();
 					if (AnimQuery)
 					{
-						UE::FUsdPrim SkelAnimationPrim = AnimQuery.GetPrim();
-						if (SkelAnimationPrim)
-						{
-							// This must match the UID of the track node produced by the skeleton schema handler
-							const FString NodeUidSuffix = FString::Printf(TEXT("\\%s"), *SkeletonPrimPath);
-							UsdAnimationNodeUid = UsdContext.MakeAssetNodeUid(SkelAnimationPrim, AnimationTrackPrefix, NodeUidSuffix);
-						}
+						SkelAnimationPrim = AnimQuery.GetPrim();
 					}
 				}
+			}
+			if (SkelAnimationPrim)
+			{
+				// This must match the UID of the track node produced by the skeleton schema handler
+				const FString NodeUidSuffix = FString::Printf(TEXT("\\%s"), *SkeletonSourcePrimPath);
+				UsdAnimationNodeUid = UsdContext.MakeAssetNodeUid(SkelAnimationPrim, AnimationTrackPrefix, NodeUidSuffix);
 			}
 
 			UInterchangeSceneNode::CopySceneNodeProperties(OriginalSceneNode, InstantiatingNode, UsdAnimationNodeUid);

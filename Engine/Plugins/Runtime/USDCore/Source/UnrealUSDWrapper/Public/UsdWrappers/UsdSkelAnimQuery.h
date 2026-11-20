@@ -62,6 +62,8 @@ namespace UE
 
 		UNREALUSDWRAPPER_API bool ComputeBlendShapeWeights(TArray<float>& Weights, TOptional<double> TimeCode = {}) const;
 
+		UNREALUSDWRAPPER_API bool ComputeJointLocalTransforms(TArray<FTransform>& UsdSpaceTransforms, double TimeCode) const;
+
 		UNREALUSDWRAPPER_API bool GetJointTransformTimeSamples(TArray<double>& TimeCodes) const;
 		UNREALUSDWRAPPER_API bool GetBlendShapeWeightTimeSamples(TArray<double>& TimeCodes) const;
 

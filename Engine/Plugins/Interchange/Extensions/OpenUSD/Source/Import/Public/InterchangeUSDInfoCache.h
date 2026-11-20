@@ -50,6 +50,11 @@ public:
 	// path if it isn't part of an instance. Unlike the prototype prim path, this doesn't change when the stage is reopened
 	UE_API UE::FSdfPath GetPrimPathInFirstInstance(const UE::FUsdPrim& Prim) const;
 
+	// Returns whether some Skeleton prim within a SkelRoot has SkelAnimationPrim as its animation source. Bindings
+	// authored outside of a SkelRoot don't count, as the SkelBindingAPI has no effect there. Neither do the Skeleton prims
+	// outside of the import scope (see UInterchangeUsdContext::IsPrimPathInImportScope), as we don't translate those
+	UE_API bool IsSkelAnimationBound(const UE::FUsdPrim& SkelAnimationPrim) const;
+
 private:
 	TPimplPtr<UE::InterchangeUsdInfoCache::Private::FInterchangeUsdInfoCacheImpl> Impl;
 };

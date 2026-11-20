@@ -51,6 +51,7 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rigs/RigHierarchyElements.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
+#include "SkeletalMeshAttributes.h"
 #include "StaticMeshAttributes.h"
 #include "UObject/Package.h"
 
@@ -74,6 +75,7 @@
 #include "pxr/usd/usdShade/tokens.h"
 #include "pxr/usd/usdSkel/animation.h"
 #include "pxr/usd/usdSkel/animMapper.h"
+#include "pxr/usd/usdSkel/animQuery.h"
 #include "pxr/usd/usdSkel/binding.h"
 #include "pxr/usd/usdSkel/bindingAPI.h"
 #include "pxr/usd/usdSkel/blendShape.h"
@@ -1099,6 +1101,234 @@ namespace UnrealToUsdImpl
 	}
 }	 // namespace UnrealToUsdImpl
 
+namespace UE::USDSkeletalDataConversion::Private
+{
+	// Fraction of a bone's length used as the "radius" of the octahedron we generate for it
+	static constexpr float BoneOctahedronRadiusFraction = 0.1f;
+
+	// Where along the bone we place the octahedron's ring of vertices (0.0 being at the bone itself, 1.0 at the child bone)
+	static constexpr float BoneOctahedronRingPosition = 0.2f;
+
+	// Size of the octahedron we generate for bones that have no children at all, as a fraction of the average
+	// bone length of the skeleton
+	static constexpr float LeafBoneSizeFraction = 0.25f;
+
+	// Size to use for the leaf bone octahedra when we can't compute an average bone length (i.e. single bone
+	// skeletons), in Unreal units
+	static constexpr float DefaultLeafBoneSize = 1.0f;
+
+	// The octahedron we generate spans from the bone (index 0) to its child (index 1), and has a ring of four vertices
+	// (indices 2 to 5) near the bone. These are the eight triangles that connect them all
+	static constexpr int32 OctahedronTriangles[8][3] = {
+		{0, 3, 2},
+		{0, 4, 3},
+		{0, 5, 4},
+		{0, 2, 5},
+		{1, 2, 3},
+		{1, 3, 4},
+		{1, 4, 5},
+		{1, 5, 2}
+	};
+
+	// The generated mesh is not meant to be textured, but a degenerate UV triangle would upset the tangent
+	// computation on the skeletal mesh build, so give every triangle these
+	static const FVector2f OctahedronTriangleUVs[3] = {{0.0f, 0.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}};
+
+	// Appends the six points of an octahedron spanning from Start to End into OutPoints
+	void GenerateOctahedronPoints(const FVector3f& Start, const FVector3f& End, TArray<FVector3f>& OutPoints)
+	{
+		const FVector3f Along = End - Start;
+		const float Length = Along.Size();
+
+		FVector3f Direction = Along.GetSafeNormal();
+
+		FVector3f SideA;
+		FVector3f SideB;
+		Direction.FindBestAxisVectors(SideA, SideB);
+
+		const float Radius = Length * BoneOctahedronRadiusFraction;
+		const FVector3f RingCenter = Start + Direction * (Length * BoneOctahedronRingPosition);
+
+		OutPoints.Add(Start);
+		OutPoints.Add(End);
+		OutPoints.Add(RingCenter + SideA * Radius);
+		OutPoints.Add(RingCenter + SideB * Radius);
+		OutPoints.Add(RingCenter - SideA * Radius);
+		OutPoints.Add(RingCenter - SideB * Radius);
+	}
+}	 // namespace UE::USDSkeletalDataConversion::Private
+
+bool UsdToUnreal::GenerateFallbackSkeletalMesh(
+	const FUsdSkeletonData& SkeletonData,
+	const FTransform& AdditionalTransform,
+	FMeshDescription& OutMeshDescription
+)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UsdToUnreal::GenerateFallbackSkeletalMesh);
+
+	using namespace UE::AnimationCore;
+	using namespace UE::USDSkeletalDataConversion::Private;
+
+	const int32 NumBones = SkeletonData.Bones.Num();
+	if (NumBones == 0)
+	{
+		return false;
+	}
+
+	// Concatenate the local bind transforms to get each bone's position in the skeleton's space.
+	// Bones are always ordered parent-to-child, so a single pass is enough
+	TArray<FVector3f> BonePositions;
+	BonePositions.SetNumUninitialized(NumBones);
+	{
+		TArray<FTransform> GlobalBindTransforms;
+		GlobalBindTransforms.SetNum(NumBones);
+
+		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+		{
+			const FUsdSkeletonData::FBone& Bone = SkeletonData.Bones[BoneIndex];
+
+			GlobalBindTransforms[BoneIndex] = SkeletonData.Bones.IsValidIndex(Bone.ParentIndex)
+												  ? Bone.LocalBindTransform * GlobalBindTransforms[Bone.ParentIndex]
+												  : Bone.LocalBindTransform;
+
+			BonePositions[BoneIndex] = FVector3f{AdditionalTransform.TransformPosition(GlobalBindTransforms[BoneIndex].GetLocation())};
+		}
+	}
+
+	// Scale the markers we generate for leaf bones with the rest of the skeleton, as we have no idea what units
+	// the stage is using
+	float LeafBoneSize = DefaultLeafBoneSize;
+	{
+		float TotalBoneLength = 0.0f;
+		int32 NumBoneLengths = 0;
+		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+		{
+			const int32 ParentIndex = SkeletonData.Bones[BoneIndex].ParentIndex;
+			if (BonePositions.IsValidIndex(ParentIndex))
+			{
+				TotalBoneLength += (BonePositions[BoneIndex] - BonePositions[ParentIndex]).Size();
+				++NumBoneLengths;
+			}
+		}
+
+		if (NumBoneLengths > 0 && TotalBoneLength > UE_SMALL_NUMBER)
+		{
+			LeafBoneSize = FMath::Max((TotalBoneLength / NumBoneLengths) * LeafBoneSizeFraction, UE_KINDA_SMALL_NUMBER);
+		}
+	}
+
+	// Generate one octahedron per bone-to-child pair, all rigidly skinned to the bone the octahedron spans from
+	TArray<FVector3f> Points;
+	TArray<int32> PointBoneIndices;
+	{
+		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+		{
+			const FUsdSkeletonData::FBone& Bone = SkeletonData.Bones[BoneIndex];
+			const FVector3f& BonePosition = BonePositions[BoneIndex];
+			const int32 FirstPointIndexForBone = Points.Num();
+
+			for (int32 ChildIndex : Bone.ChildIndices)
+			{
+				if (!BonePositions.IsValidIndex(ChildIndex))
+				{
+					continue;
+				}
+
+				// Skip child joints that sit right on top of this one, as we'd only generate degenerate geometry
+				if ((BonePositions[ChildIndex] - BonePosition).SizeSquared() <= UE_KINDA_SMALL_NUMBER)
+				{
+					continue;
+				}
+
+				GenerateOctahedronPoints(BonePosition, BonePositions[ChildIndex], Points);
+			}
+
+			// Leaf bones have nothing to span towards, so show a small marker for them instead. This also means every
+			// bone ends up with some geometry skinned to it, which is what keeps the whole skeleton alive through the
+			// skeletal mesh build
+			if (Points.Num() == FirstPointIndexForBone)
+			{
+				const FVector3f LeafOffset = FVector3f::ZAxisVector * (LeafBoneSize * 0.5f);
+				GenerateOctahedronPoints(BonePosition - LeafOffset, BonePosition + LeafOffset, Points);
+			}
+
+			// Everything we just generated is rigidly skinned to this bone
+			for (int32 PointIndex = FirstPointIndexForBone; PointIndex < Points.Num(); ++PointIndex)
+			{
+				PointBoneIndices.Add(BoneIndex);
+			}
+		}
+	}
+	if (Points.Num() == 0)
+	{
+		return false;
+	}
+
+	FSkeletalMeshAttributes MeshAttributes{OutMeshDescription};
+	MeshAttributes.Register();
+
+	TVertexAttributesRef<FVector3f> VertexPositions = MeshAttributes.GetVertexPositions();
+	TVertexInstanceAttributesRef<FVector3f> VertexInstanceNormals = MeshAttributes.GetVertexInstanceNormals();
+	TVertexInstanceAttributesRef<FVector2f> VertexInstanceUVs = MeshAttributes.GetVertexInstanceUVs();
+	TPolygonGroupAttributesRef<FName> PolygonGroupNames = MeshAttributes.GetPolygonGroupMaterialSlotNames();
+	FSkinWeightsVertexAttributesRef VertexSkinWeights = MeshAttributes.GetVertexSkinWeights();
+
+	const FPolygonGroupID PolygonGroupID = OutMeshDescription.CreatePolygonGroup();
+	PolygonGroupNames[PolygonGroupID] = TEXT("Bones");
+
+	OutMeshDescription.ReserveNewVertices(Points.Num());
+	TArray<FVertexID> VertexIDs;
+	VertexIDs.Reserve(Points.Num());
+	for (int32 PointIndex = 0; PointIndex < Points.Num(); ++PointIndex)
+	{
+		const FVertexID VertexID = OutMeshDescription.CreateVertex();
+		VertexPositions[VertexID] = Points[PointIndex];
+		VertexIDs.Add(VertexID);
+
+		const FBoneWeight BoneWeight{static_cast<FBoneIndexType>(PointBoneIndices[PointIndex]), 1.0f};
+		VertexSkinWeights.Set(VertexID, MakeArrayView(&BoneWeight, 1));
+	}
+
+	// Every six points we generated describe one octahedron, in the layout that OctahedronTriangles expects
+	const int32 NumOctahedra = Points.Num() / 6;
+	OutMeshDescription.ReserveNewPolygons(NumOctahedra * 8);
+	OutMeshDescription.ReserveNewVertexInstances(NumOctahedra * 8 * 3);
+	for (int32 OctahedronIndex = 0; OctahedronIndex < NumOctahedra; ++OctahedronIndex)
+	{
+		const int32 FirstPointIndex = OctahedronIndex * 6;
+
+		for (const int32(&Triangle)[3] : OctahedronTriangles)
+		{
+			const FVertexID CornerVertexIDs[3] = {
+				VertexIDs[FirstPointIndex + Triangle[0]],
+				VertexIDs[FirstPointIndex + Triangle[1]],
+				VertexIDs[FirstPointIndex + Triangle[2]]
+			};
+
+			// Author flat normals ourselves so that we don't depend on the skeletal mesh build having to recompute them.
+			// Note the argument order: This must match how Unreal derives a face normal from the triangle winding
+			// (see IsTriangleFlipped within MeshDescription.cpp), or we'd end up with inwards-facing normals
+			const FVector3f Normal = FVector3f::CrossProduct(
+										 VertexPositions[CornerVertexIDs[2]] - VertexPositions[CornerVertexIDs[0]],
+										 VertexPositions[CornerVertexIDs[1]] - VertexPositions[CornerVertexIDs[0]]
+			).GetSafeNormal();
+
+			TArray<FVertexInstanceID, TInlineAllocator<3>> CornerInstanceIDs;
+			for (int32 CornerIndex = 0; CornerIndex < 3; ++CornerIndex)
+			{
+				const FVertexInstanceID VertexInstanceID = OutMeshDescription.CreateVertexInstance(CornerVertexIDs[CornerIndex]);
+				VertexInstanceNormals[VertexInstanceID] = Normal;
+				VertexInstanceUVs.Set(VertexInstanceID, 0, OctahedronTriangleUVs[CornerIndex]);
+				CornerInstanceIDs.Add(VertexInstanceID);
+			}
+
+			OutMeshDescription.CreatePolygon(PolygonGroupID, CornerInstanceIDs);
+		}
+	}
+
+	return true;
+}
+
 bool UsdToUnreal::ConvertSkeleton(
 	const pxr::UsdSkelSkeletonQuery& InSkeletonQuery,
 	FUsdSkeletonData& OutConvertedData,
@@ -1122,6 +1352,16 @@ bool UsdToUnreal::ConvertSkeleton(
 	const int32 NumBones = SkelTopology.GetNumJoints();
 	if (NumBones > MAX_BONES)
 	{
+		USD_LOG_USERWARNING(FText::Format(
+			LOCTEXT(
+				"TooManyJointsInSkeleton",
+				"Failed to parse Skeleton prim '{0}' as it describes {1} joints, which is more than the maximum of {2} that "
+				"Unreal Engine supports"
+			),
+			FText::FromString(UsdToUnreal::ConvertPath(InSkeletonQuery.GetPrim().GetPath())),
+			NumBones,
+			MAX_BONES
+		));
 		return false;
 	}
 
@@ -1246,6 +1486,156 @@ bool UsdToUnreal::ConvertSkeleton(
 		{
 			FUsdSkeletonData::FBone& ParentBone = OutConvertedData.Bones[Bone.ParentIndex];
 			ParentBone.ChildIndices.Add(Index);
+		}
+	}
+
+	return true;
+}
+
+bool UsdToUnreal::ConvertSkeleton(const pxr::UsdSkelAnimQuery& AnimQuery, FUsdSkeletonData& OutConvertedData)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UsdToUnreal::ConvertSkeletonFromAnimQuery);
+
+	if (!AnimQuery)
+	{
+		return false;
+	}
+
+	// Everything the USD SDK hands us is kept in TUsdStore, so that we can leave the USD allocator scope below
+	// and then fill in OutConvertedData with whatever allocator our caller is using
+	TUsdStore<pxr::UsdSkelTopology> SkelTopology;
+	TUsdStore<std::vector<std::string>> JointNames;
+	TUsdStore<pxr::VtArray<pxr::GfMatrix4d>> JointLocalTransforms;
+	TUsdStore<std::string> TopologyError;
+	int32 NumBones = 0;
+	bool bValidTopology = false;
+	bool bComputedTransforms = false;
+	{
+		FScopedUsdAllocs UsdAllocs;
+
+		// The joint order holds joint *paths* (e.g. "Hips/Spine/Neck"), which is all we need to work out the hierarchy.
+		// An animation only needs to list the joints it animates though, so these can leave out some of their ancestors
+		// (e.g. just "Shoulder/Elbow", without "Shoulder"). We add those back in, as otherwise the joint would get parented
+		// to whichever ancestor the animation does list instead (or become a root joint), and the hierarchy we generate
+		// would match neither the joint paths of the animation, nor the Skeleton it was authored for
+		const pxr::VtArray<pxr::TfToken> AnimJointOrder = AnimQuery.GetJointOrder();
+		pxr::VtArray<pxr::TfToken> JointOrder;
+		std::vector<int> AnimJointIndices;	  // Index on AnimJointOrder of each entry of JointOrder, or -1 for the ancestors we add
+		std::unordered_map<pxr::SdfPath, size_t, pxr::SdfPath::Hash> JointPathToIndex;
+		for (size_t AnimJointIndex = 0; AnimJointIndex < AnimJointOrder.size(); ++AnimJointIndex)
+		{
+			// The prefixes go from the topmost ancestor down to the joint itself, so parents always come before their children
+			const pxr::SdfPath JointPath{AnimJointOrder[AnimJointIndex]};
+			for (const pxr::SdfPath& Prefix : JointPath.GetPrefixes())
+			{
+				if (JointPathToIndex.emplace(Prefix, JointOrder.size()).second)
+				{
+					JointOrder.push_back(Prefix.GetToken());
+					AnimJointIndices.push_back(-1);
+				}
+			}
+
+			const auto FoundJoint = JointPathToIndex.find(JointPath);
+			if (FoundJoint != JointPathToIndex.end())
+			{
+				AnimJointIndices[FoundJoint->second] = static_cast<int>(AnimJointIndex);
+			}
+		}
+
+		SkelTopology = pxr::UsdSkelTopology{JointOrder};
+		NumBones = static_cast<int32>(SkelTopology.Get().GetNumJoints());
+		bValidTopology = SkelTopology.Get().Validate(&TopologyError.Get());
+
+		JointNames.Get().reserve(JointOrder.size());
+		for (const pxr::TfToken& JointPath : JointOrder)
+		{
+			JointNames.Get().push_back(pxr::SdfPath{JointPath}.GetName());
+		}
+
+		// The animation is all we have to go by, so use its first frame as the bind pose. The ancestors we added have no
+		// transforms in the animation, so we just use identity for them
+		pxr::UsdTimeCode BindTimeCode = pxr::UsdTimeCode::Default();
+		std::vector<double> TimeCodes;
+		if (AnimQuery.GetJointTransformTimeSamples(&TimeCodes) && TimeCodes.size() > 0)
+		{
+			BindTimeCode = pxr::UsdTimeCode{TimeCodes[0]};
+		}
+
+		pxr::VtArray<pxr::GfMatrix4d> AnimJointLocalTransforms;
+		bComputedTransforms = AnimQuery.ComputeJointLocalTransforms(&AnimJointLocalTransforms, BindTimeCode)
+							  && AnimJointLocalTransforms.size() == AnimJointOrder.size();
+		if (bComputedTransforms)
+		{
+			JointLocalTransforms.Get().assign(JointOrder.size(), pxr::GfMatrix4d{1.0});
+			for (size_t JointIndex = 0; JointIndex < JointOrder.size(); ++JointIndex)
+			{
+				if (AnimJointIndices[JointIndex] >= 0)
+				{
+					JointLocalTransforms.Get()[JointIndex] = AnimJointLocalTransforms[AnimJointIndices[JointIndex]];
+				}
+			}
+		}
+	}
+
+	if (NumBones > MAX_BONES)
+	{
+		USD_LOG_USERWARNING(FText::Format(
+			LOCTEXT(
+				"TooManyJointsInAnimation",
+				"Failed to parse the joint hierarchy of SkelAnimation prim '{0}' as it describes {1} joints, which is more than "
+				"the maximum of {2} that Unreal Engine supports"
+			),
+			FText::FromString(UsdToUnreal::ConvertPath(AnimQuery.GetPrim().GetPath())),
+			NumBones,
+			MAX_BONES
+		));
+		return false;
+	}
+
+	// A SkelAnimation prim is allowed to animate blend shape weights alone, in which case there are no joints for us
+	// to build a skeleton out of
+	if (NumBones == 0)
+	{
+		return false;
+	}
+
+	if (!bValidTopology)
+	{
+		USD_LOG_USERWARNING(FText::Format(
+			LOCTEXT("InvalidAnimJointTopology", "Failed to parse the joint hierarchy of SkelAnimation prim '{0}': {1}"),
+			FText::FromString(UsdToUnreal::ConvertPath(AnimQuery.GetPrim().GetPath())),
+			FText::FromString(UsdToUnreal::ConvertString(TopologyError.Get()))
+		));
+		return false;
+	}
+
+	if (!bComputedTransforms || static_cast<int32>(JointLocalTransforms.Get().size()) != NumBones)
+	{
+		return false;
+	}
+
+	const FUsdStageInfo StageInfo{AnimQuery.GetPrim().GetStage()};
+
+	OutConvertedData.Bones.Reset();
+	OutConvertedData.Bones.SetNum(NumBones);
+	for (int32 Index = 0; Index < NumBones; ++Index)
+	{
+		FUsdSkeletonData::FBone& Bone = OutConvertedData.Bones[Index];
+
+		Bone.Name = UsdToUnreal::ConvertString(JointNames.Get()[Index]);
+		Bone.ParentIndex = SkelTopology.Get().GetParent(Index);
+
+		FMatrix Matrix = UsdToUnreal::ConvertMatrix(JointLocalTransforms.Get()[Index]);
+		FTransform BindTransform = UsdUtils::DecomposeWithUniformReflection(Matrix);
+		Bone.LocalBindTransform = UsdUtils::ConvertTransformToUESpace(StageInfo, BindTransform);
+	}
+
+	for (int32 Index = 0; Index < NumBones; ++Index)
+	{
+		const int32 ParentIndex = OutConvertedData.Bones[Index].ParentIndex;
+		if (OutConvertedData.Bones.IsValidIndex(ParentIndex))
+		{
+			OutConvertedData.Bones[ParentIndex].ChildIndices.Add(Index);
 		}
 	}
 

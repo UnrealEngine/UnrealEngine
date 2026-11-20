@@ -869,7 +869,7 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 		}
 
 		TPair<int32, FString> SkeletonRootNodeUidAndBoneIndex = TPair<int32, FString>(INDEX_NONE, FString());
-		BaseNodeContainer->IterateNodesOfType<UInterchangeTransformNode>([&SkeletonRootNodeUidAndBoneIndex, BaseNodeContainerClosure = BaseNodeContainer, Skeleton, bRigidAnimationConverted](const FString& NodeUid, UInterchangeTransformNode* Node)
+		auto ConsiderSkeletonRootCandidate = [&SkeletonRootNodeUidAndBoneIndex, Skeleton, bRigidAnimationConverted](const UInterchangeTransformNode* Node)
 		{
 			//In case the AnimationTrackNode is created from a RigidAnimation conversion the SceneNodes won't have Joint Specialization:
 			if (Skeleton.IsValid() && (Node->IsA(UInterchangeBoneNode::StaticClass()) || bRigidAnimationConverted))
@@ -880,11 +880,36 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 				{
 					if (SkeletonRootNodeUidAndBoneIndex.Key == INDEX_NONE || RefBoneIndex < SkeletonRootNodeUidAndBoneIndex.Key)
 					{
-						SkeletonRootNodeUidAndBoneIndex = TPair<int32, FString>(RefBoneIndex, NodeUid);
+						SkeletonRootNodeUidAndBoneIndex = TPair<int32, FString>(RefBoneIndex, Node->GetUniqueID());
 					}
 				}
 			}
-		});
+		};
+
+		//Only look for the root within the skeleton of this track, as the file may have other skeletons with the same joint names
+		//that don't fit the specified skeleton even when this one does (or the other way around). For a rigid-converted track, the
+		//skeleton node is the topmost ancestor of the animated scene nodes, and its skeleton is made from that subtree. For a
+		//morph-pose track, the skeleton node is only the scene node of the mesh, so for those we look everywhere
+		const bool bMorphPoseAnimation = TrackNode.GetUniqueID().StartsWith(UE::Interchange::PipelineHelper::MorphPoseAnimationPrefixIdentifier);
+		FString TrackSkeletonNodeUid;
+		if (!bMorphPoseAnimation && TrackNode.GetCustomSkeletonNodeUid(TrackSkeletonNodeUid) && BaseNodeContainer->IsNodeUidValid(TrackSkeletonNodeUid))
+		{
+			BaseNodeContainer->IterateNodeChildren(TrackSkeletonNodeUid, [&ConsiderSkeletonRootCandidate](const UInterchangeBaseNode* Node)
+			{
+				if (const UInterchangeTransformNode* TransformNode = Cast<UInterchangeTransformNode>(Node))
+				{
+					ConsiderSkeletonRootCandidate(TransformNode);
+				}
+			});
+		}
+		else
+		{
+			BaseNodeContainer->IterateNodesOfType<UInterchangeTransformNode>([&ConsiderSkeletonRootCandidate](const FString& NodeUid, UInterchangeTransformNode* Node)
+			{
+				ConsiderSkeletonRootCandidate(Node);
+			});
+		}
+
 		FString SkeletonRootUid;
 		//Use the lower uid we found
 		if (SkeletonRootNodeUidAndBoneIndex.Key != INDEX_NONE && !SkeletonRootNodeUidAndBoneIndex.Value.IsEmpty())
@@ -1191,16 +1216,30 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 		{
 			//TODO: support skeleton helper in runtime
 #if WITH_EDITOR
+			//The skeletons of rigid-converted and morph-pose tracks are made of plain scene nodes, which the check skips otherwise
 			bSkeletonCompatible = bSkeletonCompatible && UE::Interchange::Private::FSkeletonHelper::IsCompatibleSkeleton(Skeleton
 				, RootJointUid
 				, BaseNodeContainer
-				, CommonMeshesProperties->bConvertStaticsWithMorphTargetsToSkeletals || CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_SkeletalMesh
+				, CommonMeshesProperties->bConvertStaticsWithMorphTargetsToSkeletals || CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_SkeletalMesh || bRigidAnimationConverted
 				, false /*bCheckForIdenticalSkeleton*/
 				, CommonMeshesProperties->bImportSockets);
 #endif
 			if (bSkeletonCompatible)
 			{
 				AnimSequenceFactoryNode->SetCustomSkeletonSoftObjectPath(CommonSkeletalMeshesAndAnimationsProperties->Skeleton.ToSoftObjectPath());
+			}
+			else if (bImportOnlyAnimation && !IsReimportContext())
+			{
+				//We have no skeletal mesh to build a skeleton out of, and the specified skeleton can't be used, so
+				//there is nothing we could bind this AnimSequence to: Discard it.
+				//When reimporting we keep it though, as the factory can still fall back to the skeleton of the existing AnimSequence
+				UInterchangeResultDisplay_Generic* Message = AddMessage<UInterchangeResultDisplay_Generic>();
+				Message->Text = FText::Format(NSLOCTEXT("UInterchangeGenericAnimationPipeline", "IncompatibleSkeletonSkipped", "Incompatible skeleton {0} when importing AnimSequence {1}. The AnimSequence will be skipped."),
+					FText::FromString(Skeleton->GetName()),
+					FText::FromString(TrackNode.GetDisplayLabel()));
+
+				BaseNodeContainer->RemoveNode(AnimSequenceFactoryNode->GetUniqueID());
+				return;
 			}
 			else
 			{

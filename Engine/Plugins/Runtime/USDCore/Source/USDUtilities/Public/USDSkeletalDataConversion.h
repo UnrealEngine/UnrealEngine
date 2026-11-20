@@ -225,6 +225,27 @@ namespace UsdToUnreal
 
 #if USE_USD_SDK && WITH_EDITOR
 	/**
+	 * Generates a fallback skeletal mesh that visualizes the bones of the provided skeleton data, in a similar manner
+	 * to how usdview draws UsdSkel skeletons: An octahedron spanning from each bone to each of its children, rigidly
+	 * skinned to the bone it spans from.
+	 *
+	 * This is meant to be used for skeletons that have no skinned meshes bound to them, as Unreal needs an
+	 * USkeletalMesh in order to be able to generate an USkeleton and an UAnimSequence.
+	 *
+	 * @param SkeletonData - Skeleton to generate the fallback skeletal mesh for. The bone influence indices of the
+	 *                       generated mesh match the bone indices within SkeletonData.Bones
+	 * @param AdditionalTransform - Unreal-space transform applied to the generated points, which are otherwise in the
+	 *                              same space as the bind transforms within SkeletonData
+	 * @param OutMeshDescription - Output parameter that will be filled with the generated geometry
+	 * @return Whether we generated any geometry or not.
+	 */
+	USDUTILITIES_API bool GenerateFallbackSkeletalMesh(
+		const FUsdSkeletonData& SkeletonData,
+		const FTransform& AdditionalTransform,
+		FMeshDescription& OutMeshDescription
+	);
+
+	/**
 	 * Extracts skeleton data from UsdSkeletonQuery and places the results in ConvertedData.
 	 * @param UsdSkeletonQuery - SkeletonQuery with the data to convert
 	 * @param ConvertedData - Output parameter that will be filled with the converted data
@@ -246,6 +267,18 @@ namespace UsdToUnreal
 	 * @return Whether the conversion was successful or not.
 	 */
 	USDUTILITIES_API bool ConvertSkeleton(const pxr::UsdSkelSkeletonQuery& UsdSkeletonQuery, FSkeletalMeshImportData& SkelMeshImportData);
+
+	/**
+	 * Extracts skeleton data out of a SkelAnimation alone, for stages that animate joints without describing a
+	 * Skeleton prim for them. The joint hierarchy comes from the animation's joint paths, and the bind transforms
+	 * from the joint values at the animation's first time sample. Any ancestors that those joint paths leave out are
+	 * added as bones too (with identity transforms), so the bones won't necessarily line up with the animation's
+	 * joint order.
+	 * @param UsdAnimQuery - AnimQuery with the data to convert
+	 * @param ConvertedData - Output parameter that will be filled with the converted data
+	 * @return Whether the conversion was successful or not.
+	 */
+	USDUTILITIES_API bool ConvertSkeleton(const pxr::UsdSkelAnimQuery& UsdAnimQuery, FUsdSkeletonData& ConvertedData);
 
 	/**
 	 * Converts an USD blend shape into zero, one or more FUsdBlendShapes, and places them in OutBlendShapes

@@ -377,6 +377,13 @@ namespace UE::GeomGprimSchemaHandler::Private
 #if WITH_EDITOR
 		const bool bIsLODMesh = CheckAndChopPayloadPrefix(PayloadKey, LODPrefix);
 
+		// This handler's payload keys are expected to be USD paths. 
+		// Other handlers may emit other stuff (e.g. the fallback skeletal meshes from the skeleton handler)
+		if (!UE::FSdfPath::IsValidPathString(*PayloadKey))
+		{
+			return false;
+		}
+
 		const FString& PrimPath = PayloadKey;
 		UE::FUsdPrim Prim = UsdContext.GetUsdStage().GetPrimAtPath(UE::FSdfPath{*PrimPath});
 		if (!Prim)

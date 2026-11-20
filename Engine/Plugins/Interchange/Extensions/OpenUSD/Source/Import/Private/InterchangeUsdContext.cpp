@@ -279,6 +279,25 @@ FInterchangeUsdInfoCache* UInterchangeUsdContext::GetInterchangeInfoCache() cons
 {
 	return InfoCache.Get();
 }
+
+bool UInterchangeUsdContext::IsPrimPathInImportScope(const UE::FSdfPath& PrimPath) const
+{
+	// An empty ParsedPrimsToImport means "no filter"
+	if (ParsedPrimsToImport.IsEmpty())
+	{
+		return true;
+	}
+
+	for (const UE::FSdfPath& AllowedPath : ParsedPrimsToImport)
+	{
+		if (PrimPath.HasPrefix(AllowedPath) || AllowedPath.HasPrefix(PrimPath))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
 #endif // USE_USD_SDK
 
 void UInterchangeUsdContext::SetupMeshConversionOptions()

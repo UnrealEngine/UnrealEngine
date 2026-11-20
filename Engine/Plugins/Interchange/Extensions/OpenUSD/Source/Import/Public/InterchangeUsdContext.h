@@ -98,6 +98,10 @@ public:
 	UInterchangeBaseNodeContainer* GetNodeContainer() const;
 #if USE_USD_SDK
 	FInterchangeUsdInfoCache* GetInterchangeInfoCache() const;
+
+	// Returns whether the translator visits the prim at PrimPath given ParsedPrimsToImport, which is the case for prims at or
+	// below one of those paths, and for their ancestors (as the traversal has to step through those to reach them)
+	bool IsPrimPathInImportScope(const UE::FSdfPath& PrimPath) const;
 #endif	  // USE_USD_SDK
 
 private:
@@ -150,9 +154,9 @@ public:
 
 	// Parsed view of UInterchangeUsdTranslatorSettings::PrimsToImport, populated at the top of
 	// UInterchangeUSDTranslator::DoTranslate(). The translator's TranslatePrimSubtree consults
-	// this to skip out-of-scope subtrees, and schema handlers driving traversal directly may
-	// want to honor it as well. Empty means "no filter" (the fast path); the full-stage default
-	// of {"/"} also resolves to empty here.
+	// this (through IsPrimPathInImportScope()) to skip out-of-scope subtrees, and schema handlers
+	// driving traversal directly may want to honor it as well. Empty means "no filter" (the fast
+	// path); the full-stage default of {"/"} also resolves to empty here.
 	TArray<UE::FSdfPath> ParsedPrimsToImport;
 
 private:

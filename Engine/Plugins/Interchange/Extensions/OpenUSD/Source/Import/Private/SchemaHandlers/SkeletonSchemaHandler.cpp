@@ -5,6 +5,7 @@
 #include "SchemaHandlers/SkeletonSchemaHandler.h"
 
 #include "InterchangeUsdContext.h"
+#include "InterchangeUsdTranslator.h"
 #include "InterchangeUsdTraversalInfo.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
 #include "Usd/InterchangeUsdDefinitions.h"
@@ -42,16 +43,21 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 {
 	using namespace UE::Interchange::USD;
 
-	// SkeletonPrim must be the Skeleton prim we're traversing, and is deliberately not fetched from the skeleton query
-	// that produced AnimQuery: For an instance proxy USD resolves the skeleton *definition* on the prototype, so
+	// SkeletonSourcePrimPath is usually the path to a Skeleton prim, but it points at the SkelAnimation prim itself
+	// when no Skeleton binds it, as in that case the joints come from the animation. SkeletonPrim is only valid in
+	// the former case.
+	//
+	// Both must come from the prim we're traversing, and are deliberately not fetched from the skeleton query that
+	// produced AnimQuery: For an instance proxy USD resolves the skeleton *definition* on the prototype, so
 	// UsdSkelSkeletonQuery::GetSkeleton() would hand us the prototype prim (e.g. "/__Prototype_1/Model/Skel"), which is
 	// the same for every instance. We need the instance proxy prim instead, because that is what the scene nodes we must
 	// pair up with are keyed on: the bone nodes, the cached FTraversalInfo, and the skeleton scene node itself. Using the
 	// prototype would collapse every instance onto a single track node, and would leave the payload keys pointing at
 	// prims we never cached anything for.
-	const UInterchangeSkeletalAnimationTrackNode* AddSkeletalAnimationNode(
-		const UE::FUsdPrim& SkeletonPrim,
+	void AddSkeletalAnimationNode(
 		const UE::FUsdSkelAnimQuery& AnimQuery,
+		const UE::FUsdPrim& SkeletonPrim,
+		const FString& SkeletonSourcePrimPath,
 		const UsdUtils::TCaseSensitiveStringMap<TPair<FString, int32>>& UsdBoneToUidAndBoneIndex,
 		UInterchangeBoneNode& RootJointSceneNode,
 		FTraversalInfo& Info,
@@ -62,25 +68,24 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer();
 		if (!NodeContainer)
 		{
-			return nullptr;
+			return;
 		}
 
-		if (!SkeletonPrim || !AnimQuery)
+		if (!AnimQuery)
 		{
-			return nullptr;
+			return;
 		}
 
 		UE::FUsdPrim SkelAnimationPrim = AnimQuery.GetPrim();
 		if (!SkelAnimationPrim)
 		{
-			return nullptr;
+			return;
 		}
 
-		UE::FUsdStage Stage = SkeletonPrim.GetStage();
+		UE::FUsdStage Stage = SkelAnimationPrim.GetStage();
 
 		const FString SkelAnimationName = SkelAnimationPrim.GetName().ToString();
-		const FString SkeletonPrimPath = SkeletonPrim.GetPrimPath().GetString();
-		const FString NodeUidSuffix = FString::Printf(TEXT("\\%s"), *SkeletonPrimPath);
+		const FString NodeUidSuffix = FString::Printf(TEXT("\\%s"), *SkeletonSourcePrimPath);
 		const FString SkelAnimNodeUid = UsdContext.MakeAssetNodeUid(SkelAnimationPrim, AnimationTrackPrefix, NodeUidSuffix);
 		UInterchangeSkeletalAnimationTrackNode* SkelAnimNode = GetExistingNode<UInterchangeSkeletalAnimationTrackNode>(*NodeContainer, SkelAnimNodeUid);
 		if (!SkelAnimNode)
@@ -135,28 +140,34 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 
 		// Joint animation
 		TArray<FString> UsdJointOrder = AnimQuery.GetJointOrder();
-		for (const FString& FullAnimatedBoneName : UsdJointOrder)
+		for (int32 AnimJointIndex = 0; AnimJointIndex < UsdJointOrder.Num(); ++AnimJointIndex)
 		{
-			const TPair<FString, int32>* FoundPair = UsdBoneToUidAndBoneIndex.Find(FullAnimatedBoneName);
+			const TPair<FString, int32>* FoundPair = UsdBoneToUidAndBoneIndex.Find(UsdJointOrder[AnimJointIndex]);
 			if (!FoundPair)
 			{
 				continue;
 			}
 
 			const FString& BoneSceneNodeUid = FoundPair->Key;
-			int32 UsdSkeletonOrderBoneIndex = FoundPair->Value;
 
-			const FString BoneAnimPayloadKey = SkeletonPrimPath + TEXT("\\") + LexToString(UsdSkeletonOrderBoneIndex);
-
-			// When retrieving the payload later, We'll need that bone's index within the Skeleton prim to index into the
-			// InUsdSkeletonQuery.ComputeJointLocalTransforms() results.
+			// When retrieving the payload later we'll need an index into the ComputeJointLocalTransforms() results of
+			// whichever query we end up resolving for SkeletonSourcePrimPath. For a Skeleton prim that is the bone's index
+			// in the skeleton's joint order, but without one we compute the transforms out of the animation itself, which
+			// follow the animation's joint order instead (that our bones don't necessarily line up with, as ConvertSkeleton
+			// adds any ancestors that the animation's joint paths leave out).
 			// Note that we're describing joint transforms with baked frames here. It would have been possible to use transform
 			// curves, but that may have lead to issues when interpolating problematic joint transforms. Instead, we'll bake
 			// using USD, and let it interpolate the transforms however it wants
+			const int32 PayloadJointIndex = SkeletonPrim ? FoundPair->Value : AnimJointIndex;
+			const FString BoneAnimPayloadKey = SkeletonSourcePrimPath + TEXT("\\") + LexToString(PayloadJointIndex);
 			SkelAnimNode->SetAnimationPayloadKeyForSceneNodeUid(BoneSceneNodeUid, BoneAnimPayloadKey, EInterchangeAnimationPayLoadType::BAKED);
 		}
 
 		// Morph targets
+		//
+		// USD only resolves skinning (and therefore blend shapes) for prims inside of a SkelRoot, so there's
+		// nothing for us to do in here if we're not inside one
+		if (SkeletonPrim && Info.ClosestParentSkelRootPath.IsValid())
 		{
 			UE::FUsdSkelBinding SkelBinding;
 			const bool bTraverseInstanceProxies = true;
@@ -168,7 +179,7 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			);
 			if (!bSuccess)
 			{
-				return SkelAnimNode;
+				return;
 			}
 
 			TArray<FString> SkelAnimChannelOrder = AnimQuery.GetBlendShapeOrder();
@@ -243,7 +254,7 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 					// the inbetween curves automatically
 					const FString BlendShapePath = Targets[BlendShapeIndex].GetString();
 					const FString MorphTargetUid = GetMorphTargetMeshNodeUid(UsdContext, MeshPrim, BlendShapeIndex);
-					const FString PayloadKey = GetMorphTargetCurvePayloadKey(SkeletonPrimPath, *FoundSkelAnimChannelIndex, BlendShapePath);
+					const FString PayloadKey = GetMorphTargetCurvePayloadKey(SkeletonSourcePrimPath, *FoundSkelAnimChannelIndex, BlendShapePath);
 
 					SkelAnimNode->SetAnimationPayloadKeyForMorphTargetNodeUid(	  //
 						MorphTargetUid,
@@ -253,8 +264,58 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 				}
 			}
 		}
+	}
 
-		return SkelAnimNode;
+	// Returns whether any Mesh prim in the stage that we translate is skinned by the provided Skeleton prim
+	bool HasSkinnedMeshTargets(const UE::FUsdPrim& SkeletonPrim, const FTraversalInfo& Info, const UInterchangeUsdContext& UsdContext)
+	{
+		// USD doesn't resolve skinning without a Skeleton, or at all outside of a SkelRoot, so in those cases there
+		// can be no skinned mesh
+		if (!SkeletonPrim || !Info.ClosestParentSkelRootPath.IsValid() || !Info.FurthestSkelCache.IsValid())
+		{
+			return false;
+		}
+
+		UE::FUsdSkelBinding SkelBinding;
+		const bool bTraverseInstanceProxies = true;
+		const bool bSuccess = Info.FurthestSkelCache->ComputeSkelBinding(	//
+			Info.ResolveClosestParentSkelRoot(SkeletonPrim.GetStage()),
+			SkeletonPrim,
+			SkelBinding,
+			bTraverseInstanceProxies
+		);
+		if (!bSuccess)
+		{
+			return false;
+		}
+
+		const UInterchangeUsdTranslatorSettings* Settings = UsdContext.GetTranslatorSettings();
+
+		for (const UE::FUsdSkelSkinningQuery& SkinningTarget : SkelBinding.GetSkinningTargets())
+		{
+			// USD lets you "skin" anything that can take the SkelBindingAPI, but we only ever generate skinned
+			// geometry out of Mesh prims
+			const UE::FUsdPrim TargetPrim = SkinningTarget.GetPrim();
+			if (!TargetPrim.IsA(TEXT("Mesh")))
+			{
+				continue;
+			}
+
+			// A mesh that the Gprim handler skips gives us no skinned mesh either, so it shouldn't stop us from generating the
+			// fallback one. These must match the filtering of FGprimSchemaHandler::OnTranslate, and of the traversal itself
+			if (Settings && !EnumHasAllFlags(static_cast<EUsdPurpose>(Settings->GeometryPurpose), IUsdPrim::GetPurpose(TargetPrim)))
+			{
+				continue;
+			}
+			if (!UsdContext.IsPrimPathInImportScope(TargetPrim.GetPrimPath()))
+			{
+				continue;
+			}
+
+			return true;
+		}
+
+		return false;
 	}
 
 	// Returns a name for each bone of SkeletonData that is unique even when compared case insensitively, like bone names must be. USD only
@@ -304,21 +365,86 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		return UniqueJointNames;
 	}
 
-	void ConvertSkeletonPrim(
-		const UE::FUsdPrim& Prim,
-		UInterchangeSceneNode& SkeletonPrimNode,
+	// Emits a fallback skeletal mesh node (and the scene node that instantiates it) for the prim describing a skeleton.
+	//
+	// Unreal can't generate an USkeleton without an USkeletalMesh to populate it (see UInterchangeSkeletonFactory),
+	// and without an USkeleton we can't generate an UAnimSequence either, so this is what lets us import skeletons
+	// that have nothing skinned to them.
+	void AddFallbackSkeletalMeshNodes(
+		const UE::FUsdPrim& SkeletonSourcePrim,
+		UInterchangeSceneNode& SkeletonSourceSceneNode,
+		const FTraversalInfo& Info,
+		FHandlerAccumulatedInfo& AccumulatedInfo,
+		UInterchangeUsdContext& UsdContext
+	)
+	{
+		UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer();
+		if (!NodeContainer)
+		{
+			return;
+		}
+
+		const FString SkeletonSourcePrimPath = SkeletonSourcePrim.GetPrimPath().GetString();
+		const FString MeshNodeUid = UsdContext.MakeAssetNodeUid(SkeletonSourcePrim, MeshPrefix);
+
+		if (Info.ClosestParentSkelRootPath.IsValid())
+		{
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT(
+					"FallbackSkeletalMeshNothingSkinned",
+					"Generating a fallback skeletal mesh for '{0}' as nothing we import from the stage is skinned to it"
+				),
+				FText::FromString(SkeletonSourcePrimPath)
+			));
+		}
+		else
+		{
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT(
+					"FallbackSkeletalMeshOutsideSkelRoot",
+					"Generating a fallback skeletal mesh for '{0}' as it is outside of a SkelRoot, where the SkelBindingAPI "
+					"that skinning relies on has no effect"
+				),
+				FText::FromString(SkeletonSourcePrimPath)
+			));
+		}
+
+		UInterchangeMeshNode* MeshNode = GetExistingNode<UInterchangeMeshNode>(*NodeContainer, MeshNodeUid);
+		if (!MeshNode)
+		{
+			MeshNode = NewObject<UInterchangeMeshNode>(NodeContainer);
+			NodeContainer->SetupNode(
+				MeshNode,
+				MeshNodeUid,
+				SkeletonSourcePrim.GetName().ToString(),
+				EInterchangeNodeContainerType::TranslatedAsset
+			);
+		}
+		UE::Interchange::USD::SetPrimPath(*MeshNode, SkeletonSourcePrimPath);
+
+		// The prefix is what lets us tell these payload keys apart from the ones the Gprim handler emits, as all
+		// handlers are given the chance to provide the payload for any key
+		MeshNode->SetPayLoadKey(FallbackSkeletalMeshPrefix + SkeletonSourcePrimPath, EInterchangeMeshPayLoadType::SKELETAL);
+		MeshNode->SetSkeletonDependencyUid(MakeRootBoneNodeUid(SkeletonSourcePrimPath));
+
+		AccumulatedInfo.PrimAssetNodes.Add(MeshNode);
+
+		// The skeletal mesh pipeline only picks up skinned meshes that are instantiated by some scene node, so make
+		// the Skeleton prim itself instantiate this one
+		SetupMeshNodeAssetInstanceUid(UsdContext, &SkeletonSourceSceneNode, MeshNode, Info);
+	}
+
+	// Emits the joint scene nodes, animation track node and fallback skeletal mesh for Prim, which is either a
+	// Skeleton prim or, for stages that animate joints without describing a Skeleton for them, a SkelAnimation prim
+	void AddSkeletonNodes(
+		const UE::FUsdPrim& SkeletonSourcePrim,
+		UInterchangeSceneNode& SkeletonSourceSceneNode,
 		FTraversalInfo& Info,
 		FHandlerAccumulatedInfo& AccumulatedInfo,
 		UInterchangeUsdContext& UsdContext
 	)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(ConvertSkeletonPrim)
-
-		// If we're not inside of a SkelRoot, the skeleton shouldn't really do anything
-		if (!Info.ClosestParentSkelRootPath.IsValid())
-		{
-			return;
-		}
+		TRACE_CPUPROFILER_EVENT_SCOPE(AddSkeletonNodes)
 
 		UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer();
 		if (!NodeContainer)
@@ -326,21 +452,73 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			return;
 		}
 
+		const bool bIsSkeletonPrim = SkeletonSourcePrim.IsA(TEXT("Skeleton"));
+		const UE::FUsdPrim SkeletonPrim = bIsSkeletonPrim ? SkeletonSourcePrim : UE::FUsdPrim{};
+		const FString SkeletonSourcePrimPath = SkeletonSourcePrim.GetPrimPath().GetString();
+
+		// The SkelBindingAPI only has an effect at or under a SkelRoot. Everything else about a skeleton is fair game
+		// outside of one, so we still parse it, we just ignore its skel:animationSource
+		const bool bInsideSkelRoot = Info.ClosestParentSkelRootPath.IsValid();
+
+		// Outside of a SkelRoot there is no skel cache to inherit, and an unpopulated one is all our queries need
+		if (!Info.FurthestSkelCache.IsValid())
+		{
+			Info.FurthestSkelCache = MakeShared<UE::FUsdSkelCache>();
+		}
+
 		// By the time we get here we've already emitted a scene node for the skeleton prim itself, so we just
 		// need to emit a node hierarchy that mirrors the joints.
 
-		const FString SkeletonPrimPath = Prim.GetPrimPath().GetString();
-
 #if WITH_EDITOR
 		// Convert the skeleton bones/joints into ConvertedData
-		UE::FUsdSkelSkeletonQuery SkelQuery = Info.FurthestSkelCache->GetSkelQuery(Prim);
-		const bool bEnsureAtLeastOneBone = false;
-		const bool bEnsureSingleRootBone = false;
+		UE::FUsdSkelSkeletonQuery SkelQuery;
+		UE::FUsdSkelAnimQuery AnimQuery;
 		UsdToUnreal::FUsdSkeletonData ConvertedData;
-		const bool bSuccess = UsdToUnreal::ConvertSkeleton(SkelQuery, ConvertedData, bEnsureAtLeastOneBone, bEnsureSingleRootBone);
+		bool bSuccess = false;
+		if (bIsSkeletonPrim)
+		{
+			SkelQuery = Info.FurthestSkelCache->GetSkelQuery(SkeletonSourcePrim);
+
+			if (bInsideSkelRoot)
+			{
+				AnimQuery = SkelQuery.GetAnimQuery();
+			}
+			else if (SkelQuery.GetAnimQuery())
+			{
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT(
+						"IgnoringAnimationSourceOutsideSkelRoot",
+						"Ignoring the skel:animationSource of Skeleton prim '{0}' as it is outside of a SkelRoot, where the "
+						"SkelBindingAPI has no effect"
+					),
+					FText::FromString(SkeletonSourcePrimPath)
+				));
+			}
+
+			const bool bEnsureAtLeastOneBone = false;
+			const bool bEnsureSingleRootBone = false;
+			bSuccess = UsdToUnreal::ConvertSkeleton(SkelQuery, ConvertedData, bEnsureAtLeastOneBone, bEnsureSingleRootBone);
+		}
+		else
+		{
+			AnimQuery = Info.FurthestSkelCache->GetAnimQuery(SkeletonSourcePrim);
+			bSuccess = UsdToUnreal::ConvertSkeleton(AnimQuery, ConvertedData);
+		}
 		if (!bSuccess || ConvertedData.Bones.Num() == 0)
 		{
 			return;
+		}
+
+		if (!bIsSkeletonPrim)
+		{
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT(
+					"FallbackSkeletonForUnboundAnimation",
+					"Generating a fallback skeleton for SkelAnimation prim '{0}' out of the joints it animates, as no "
+					"Skeleton within a SkelRoot binds it"
+				),
+				FText::FromString(SkeletonSourcePrimPath)
+			));
 		}
 
 		// If we have multiple root bones, we need to add a single "true" root bone here, and then just add all the
@@ -403,7 +581,7 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		TFunction<void(int32, const FString&, const FString&)> RecursiveTraverseBones = nullptr;
 		RecursiveTraverseBones = [&RecursiveTraverseBones,
 								  &UsdBoneToUidAndUsdBoneIndex,
-								  &SkeletonPrimPath,
+								  &SkeletonSourcePrimPath,
 								  &ConvertedData,
 								  &UniqueJointNames,
 								  &RenamedJoints,
@@ -435,17 +613,17 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 				? RootBoneUidSuffix + (bIsRootBone ? TEXT("") : TEXT("/") + ConcatUsdBonePath)
 				: ConcatUsdBonePath;
 
-			// The UID for a root bone (whether "true root" or not) is always \Bone\<SkeletonPrimPath>/RootBoneUidSuffix (e.g. "\Bone\<SkeletonPrimPath>/Root")
+			// The UID for a root bone (whether "true root" or not) is always \Bone\<SkeletonSourcePrimPath>/RootBoneUidSuffix (e.g. "\Bone\<SkeletonSourcePrimPath>/Root")
 			// given our call to MakeRootBoneNodeUid().
-			// For any other bone, it becomes \Bone\<SkeletonPrimPath>/FullConcat (e.g. "\Bone\<SkeletonPrimPath>/<UsdRootBoneName>/Elbow/Hand")
+			// For any other bone, it becomes \Bone\<SkeletonSourcePrimPath>/FullConcat (e.g. "\Bone\<SkeletonSourcePrimPath>/<UsdRootBoneName>/Elbow/Hand")
 			//
-			// Note that this may look slightly odd for non-multiple-root-bone cases, because the root bone UID will be e.g. "\Bone\<SkeletonPrimPath>/Root", and its
-			// immediate child's will be "\Bone\<SkeletonPrimPath>/<UsdRootBoneName>/Elbow", so *not* "\Bone\<SkeletonPrimPath>/Root/Elbow".
+			// Note that this may look slightly odd for non-multiple-root-bone cases, because the root bone UID will be e.g. "\Bone\<SkeletonSourcePrimPath>/Root", and its
+			// immediate child's will be "\Bone\<SkeletonSourcePrimPath>/<UsdRootBoneName>/Elbow", so *not* "\Bone\<SkeletonSourcePrimPath>/Root/Elbow".
 			// This simply because it's the easiest to manipulate/construct here, but either would have worked: These are just UIDs after all.
 			// The display labels are still just sensible bone names
 			const FString BoneNodeUid = bIsRootBone
-				? MakeRootBoneNodeUid(SkeletonPrimPath)
-				: MakeBoneNodeUid(SkeletonPrimPath, FullConcatUsdBonePath);
+				? MakeRootBoneNodeUid(SkeletonSourcePrimPath)
+				: MakeBoneNodeUid(SkeletonSourcePrimPath, FullConcatUsdBonePath);
 
 			UInterchangeBoneNode* BoneNode = GetExistingNode<UInterchangeBoneNode>(*NodeContainer, BoneNodeUid);
 			if (!BoneNode)
@@ -499,22 +677,22 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 					"RenamedJoints",
 					"Renamed some bones of skeleton '{0}' because bone names must be unique, even when ignoring case: {1}"
 				),
-				FText::FromString(SkeletonPrimPath),
+				FText::FromString(SkeletonSourcePrimPath),
 				FText::FromString(FString::Join(RenamedJoints, TEXT(", ")))
 			));
 		}
 
-		// Handle SkelAnimation prims, if we have any bound for this Skeleton
-		const UInterchangeSkeletalAnimationTrackNode* SkelAnimNode = AddSkeletalAnimationNode(
-			Prim,
-			SkelQuery.GetAnimQuery(),
+		// Handle the SkelAnimation prim we resolved above, if any
+		AddSkeletalAnimationNode(
+			AnimQuery,
+			SkeletonPrim,
+			SkeletonSourcePrimPath,
 			UsdBoneToUidAndUsdBoneIndex,
 			*RootBoneSceneNode,
 			Info,
 			AccumulatedInfo,
 			UsdContext
 		);
-		//SetCustomAnimationAssetUidToPlay is now set via UE::Interchange::USDSetupMeshNodeAssetInstanceUid.
 
 		// Cache our joint names in order, as this is needed when generating skeletal mesh payloads. Those need the names of our bones
 		// though, so if we had to rename any joints we also cache the unique names (but only then, as joint names rarely collide)
@@ -550,9 +728,9 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		// skeleton at time code 0 we use that instead (the FBX translator also evaluates its joints at time 0 for this)
 		TArray<FTransform> TimeZeroLocalTransforms;
 		const double TimeZero = 0.0;
-		if (SkelQuery.ComputeJointLocalTransforms(TimeZeroLocalTransforms, TimeZero))
+		if (SkeletonPrim && SkelQuery.ComputeJointLocalTransforms(TimeZeroLocalTransforms, TimeZero))
 		{
-			const FUsdStageInfo StageInfo{Prim.GetStage()};
+			const FUsdStageInfo StageInfo{SkeletonSourcePrim.GetStage()};
 			for (FTransform& Transform : TimeZeroLocalTransforms)
 			{
 				Transform = UsdUtils::ConvertTransformToUESpace(StageInfo, Transform);
@@ -568,7 +746,7 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			for (const TPair<FString, FTraversalInfo>& NodeUidAndInfo : UsdContext.NodeUidToCachedTraversalInfo)
 			{
 				const TSharedPtr<FString>& BoundSkeletonPrimPath = NodeUidAndInfo.Value.BoundSkeletonPrimPath;
-				if (BoundSkeletonPrimPath && BoundSkeletonPrimPath->Equals(SkeletonPrimPath, ESearchCase::CaseSensitive))
+				if (BoundSkeletonPrimPath && BoundSkeletonPrimPath->Equals(SkeletonSourcePrimPath, ESearchCase::CaseSensitive))
 				{
 					MeshBindPoseReferences.Add(NodeUidAndInfo.Key, FMatrix::Identity);
 				}
@@ -599,18 +777,125 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		// - https://github.com/usd-wg/assets/blob/main/test_assets/USDZ/CesiumMan/CesiumMan.usdz
 		// - https://openusd.org/release/api/_usd_skel__o_m.html
 		// - https://github.com/PixarAnimationStudios/OpenUSD/issues/3532
-		Info.BoundSkeletonPrimPath = MakeShared<FString>(SkeletonPrimPath);
+		if (SkeletonPrim)
+		{
+			Info.BoundSkeletonPrimPath = MakeShared<FString>(SkeletonSourcePrimPath);
+		}
+		else
+		{
+			// We're standing in for a Skeleton with a SkelAnimation prim, so drop whatever skel:skeleton an ancestor
+			// declared: It has nothing to do with the joints we just parsed out of the animation
+			Info.BoundSkeletonPrimPath.Reset();
+		}
 
 		{
 			// Cache the skeleton global transform, because if we need to bake our skeletal mesh later then we'll need to use this
 			// and it's awkward to have Interchange provide this to us natively, as the "skeleton prim node" here, which corresponds
 			// to the "first scene node parent of the root joint transform" doesn't really mean anything for the other formats...
 			const FTransform GlobalOffsetTransform;
-			SkeletonPrimNode.GetCustomGlobalTransform(NodeContainer, GlobalOffsetTransform, Info.SceneGlobalTransform);
+			SkeletonSourceSceneNode.GetCustomGlobalTransform(NodeContainer, GlobalOffsetTransform, Info.SceneGlobalTransform);
 
 			FWriteScopeLock ScopedInfoWriteLock{UsdContext.NodeUidToCachedTraversalInfoLock};
-			UsdContext.NodeUidToCachedTraversalInfo.Add(SkeletonPrimNode.GetUniqueID(), Info);
+			UsdContext.NodeUidToCachedTraversalInfo.Add(SkeletonSourceSceneNode.GetUniqueID(), Info);
 		}
+
+		if (!HasSkinnedMeshTargets(SkeletonPrim, Info, UsdContext))
+		{
+			AddFallbackSkeletalMeshNodes(SkeletonSourcePrim, SkeletonSourceSceneNode, Info, AccumulatedInfo, UsdContext);
+		}
+#endif	  // WITH_EDITOR
+	}
+
+	// Everything we cached during translation for a skeleton, which our payload keys identify by the path of the prim
+	// that describes it: A Skeleton prim, or a SkelAnimation prim when no Skeleton binds it. Exactly one of the two
+	// queries is valid, and the animation is all we have to go by in the latter case
+	struct FResolvedSkeleton
+	{
+		UE::FUsdSkelSkeletonQuery SkelQuery;
+		UE::FUsdSkelAnimQuery AnimQuery;
+		TSharedPtr<TArray<FString>> JointNames;
+	};
+
+	FResolvedSkeleton ResolveSkeletonForPayload(const FString& SkeletonSourcePrimPath, UInterchangeUsdContext& UsdContext)
+	{
+		FResolvedSkeleton Result;
+
+		const UE::FUsdStage Stage = UsdContext.GetUsdStage();
+		const UE::FUsdPrim SkeletonSourcePrim = Stage.GetPrimAtPath(UE::FSdfPath{*SkeletonSourcePrimPath});
+		if (!SkeletonSourcePrim)
+		{
+			return Result;
+		}
+
+		FReadScopeLock ReadLock{UsdContext.NodeUidToCachedTraversalInfoLock};
+
+		const FTraversalInfo* Info = UsdContext.NodeUidToCachedTraversalInfo.Find(UsdContext.MakeSceneNodeUid(SkeletonSourcePrim));
+		if (!Info)
+		{
+			return Result;
+		}
+
+		// The mesh payload must use the names of our bones, like for skinned meshes, so use the unique names if we had to rename joints
+		Result.JointNames = Info->SkelJointUniqueNames ? Info->SkelJointUniqueNames : Info->SkelJointUsdNames;
+
+		// This must match how AddSkeletonNodes decided to parse this prim in the first place: Any skel:skeleton that
+		// resolves for a SkelAnimation prim points at some other Skeleton, and not at the joints we parsed for it
+		if (SkeletonSourcePrim.IsA(TEXT("Skeleton")))
+		{
+			Result.SkelQuery = Info->ResolveSkelQuery(Stage);
+		}
+		else if (Info->FurthestSkelCache.IsValid())
+		{
+			Result.AnimQuery = Info->FurthestSkelCache->GetAnimQuery(SkeletonSourcePrim);
+		}
+
+		return Result;
+	}
+
+	bool GetFallbackSkeletalMeshPayloadData(
+		const FString& SkeletonSourcePrimPath,
+		const FTransform& AdditionalTransform,
+		UInterchangeUsdContext& UsdContext,
+		UE::Interchange::FMeshPayloadData& OutPayloadData
+	)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(GetFallbackSkeletalMeshPayloadData)
+
+#if WITH_EDITOR
+		const FResolvedSkeleton Resolved = ResolveSkeletonForPayload(SkeletonSourcePrimPath, UsdContext);
+		if (!Resolved.JointNames)
+		{
+			return false;
+		}
+
+		// These must match the arguments used when translating the skeleton, or the bone influence indices we generate
+		// for the mesh won't line up with the joint names we cached back then
+		UsdToUnreal::FUsdSkeletonData SkeletonData;
+		bool bSuccess = false;
+		if (Resolved.SkelQuery)
+		{
+			const bool bEnsureAtLeastOneBone = false;
+			const bool bEnsureSingleRootBone = false;
+			bSuccess = UsdToUnreal::ConvertSkeleton(Resolved.SkelQuery, SkeletonData, bEnsureAtLeastOneBone, bEnsureSingleRootBone);
+		}
+		else
+		{
+			bSuccess = UsdToUnreal::ConvertSkeleton(Resolved.AnimQuery, SkeletonData);
+		}
+		if (!bSuccess)
+		{
+			return false;
+		}
+
+		if (!UsdToUnreal::GenerateFallbackSkeletalMesh(SkeletonData, AdditionalTransform, OutPayloadData.MeshDescription))
+		{
+			return false;
+		}
+
+		OutPayloadData.JointNames = *Resolved.JointNames;
+		return true;
+#else
+		return false;
 #endif	  // WITH_EDITOR
 	}
 
@@ -632,7 +917,8 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		const UE::Interchange::FAnimationPayloadQuery* FirstQuery = Queries[0];
 
 		// Parse payload key.
-		// Here is takes the form "<skeleton prim path>\<joint index in skeleton order>"
+		// Here it takes the form "<skeleton source prim path>\<joint index>", where the joint index follows the joint order
+		// of whichever query we resolve for that prim (see AddSkeletalAnimationNode)
 		TArray<FString> PayloadKeyTokens;
 		FirstQuery->PayloadKey.UniqueId.ParseIntoArray(PayloadKeyTokens, TEXT("\\"));
 		if (PayloadKeyTokens.Num() != 2)
@@ -641,29 +927,14 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		}
 
 		// Fetch our cached skeleton query
-		const FString& SkeletonPrimPath = PayloadKeyTokens[0];
-		UE::FUsdSkelSkeletonQuery SkelQuery;
+		const FString& SkeletonSourcePrimPath = PayloadKeyTokens[0];
+		const FResolvedSkeleton Resolved = ResolveSkeletonForPayload(SkeletonSourcePrimPath, UsdContext);
+		if (!Resolved.SkelQuery && !Resolved.AnimQuery)
 		{
-			FReadScopeLock ReadLock{UsdContext.NodeUidToCachedTraversalInfoLock};
-
-			UE::FUsdPrim SkeletonPrim = UsdContext.GetUsdStage().GetPrimAtPath(UE::FSdfPath(*SkeletonPrimPath));
-			const FTraversalInfo* Info = SkeletonPrim
-				? UsdContext.NodeUidToCachedTraversalInfo.Find(UsdContext.MakeSceneNodeUid(SkeletonPrim))
-				: nullptr;
-			if (!Info)
-			{
-				return false;
-			}
-
-			SkelQuery = Info->ResolveSkelQuery(UsdContext.GetUsdStage());
-			if (!SkelQuery)
-			{
-				return false;
-			}
+			return false;
 		}
 
-		UE::FUsdPrim SkeletonPrim = SkelQuery.GetPrim();
-		UE::FUsdStage Stage = SkeletonPrim.GetStage();
+		UE::FUsdStage Stage = UsdContext.GetUsdStage();
 		FUsdStageInfo StageInfo{Stage};
 
 		// Compute the bake ranges and intervals
@@ -693,7 +964,8 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			const double FrameTimeCode = StartTimeCode + FrameIndex * TimeCodeIncrement;
 
 			TArray<FTransform> TransformsForTimeCode;
-			bool bSuccess = SkelQuery.ComputeJointLocalTransforms(TransformsForTimeCode, FrameTimeCode);
+			bool bSuccess = Resolved.SkelQuery ? Resolved.SkelQuery.ComputeJointLocalTransforms(TransformsForTimeCode, FrameTimeCode)
+											   : Resolved.AnimQuery.ComputeJointLocalTransforms(TransformsForTimeCode, FrameTimeCode);
 			if (!bSuccess)
 			{
 				break;
@@ -730,7 +1002,7 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		{
 			const UE::Interchange::FAnimationPayloadQuery* Query = Queries[QueryIndex];
 
-			FString IndexStr = Query->PayloadKey.UniqueId.RightChop(SkeletonPrimPath.Len() + 1);	// Also skip the '\'
+			FString IndexStr = Query->PayloadKey.UniqueId.RightChop(SkeletonSourcePrimPath.Len() + 1);	// Also skip the '\'
 			int32 JointIndex = INDEX_NONE;
 			bool bLexed = LexTryParseString(JointIndex, *IndexStr);
 			if (!bLexed)
@@ -943,6 +1215,11 @@ namespace UE::Interchange::USD
 		return SchemaName;
 	}
 
+	bool FSkeletonSchemaHandler::CanHandlePrim(const UE::FUsdPrim& Prim, const UInterchangeUsdContext& UsdContext) const
+	{
+		return Prim.IsA(TEXT("Skeleton")) || Prim.IsA(TEXT("SkelAnimation"));
+	}
+
 	TOptional<bool> FSkeletonSchemaHandler::CanBeCollapsed(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
 	{
 		return false;
@@ -964,6 +1241,18 @@ namespace UE::Interchange::USD
 
 		using namespace UE::SkelSkeletonSchemaHandler::Private;
 
+		// A SkelAnimation prim that some Skeleton binds is translated together with that Skeleton. USD only lets a
+		// Skeleton bind one animation at a time though, so any other SkelAnimation is translated on its own instead,
+		// generating a fallback skeleton out of the joints it animates
+		if (!Prim.IsA(TEXT("Skeleton")))
+		{
+			FInterchangeUsdInfoCache* InfoCache = UsdContext.GetInterchangeInfoCache();
+			if (!InfoCache || InfoCache->IsSkelAnimationBound(Prim))
+			{
+				return false;
+			}
+		}
+
 		UInterchangeBaseNode* SceneNodeBase = AccumulatedInfo.GetOrCreateMainSceneNode(Prim, TraversalInfo, UsdContext);
 
 		// For now we must have a scene node in order to produce joints, which are other child scene nodes
@@ -976,7 +1265,43 @@ namespace UE::Interchange::USD
 		UE::Interchange::USD::SetPrimPath(*SceneNode, Prim.GetPrimPath().GetString());
 
 		// Skeleton joints are separate scene nodes in Interchange, so we need to emit that node hierarchy now
-		ConvertSkeletonPrim(Prim, *SceneNode, TraversalInfo, AccumulatedInfo, UsdContext);
+		AddSkeletonNodes(Prim, *SceneNode, TraversalInfo, AccumulatedInfo, UsdContext);
+		return true;
+	}
+
+	bool FSkeletonSchemaHandler::OnGetMeshPayloadData(
+		const FInterchangeMeshPayLoadKey& PayloadKey,
+		const UE::Interchange::FAttributeStorage& PayloadAttributes,
+		UInterchangeUsdContext& UsdContext,
+		TOptional<UE::Interchange::FMeshPayloadData>& InOutPayloadData
+	)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSkeletonSchemaHandler::OnGetMeshPayloadData)
+
+		using namespace UE::SkelSkeletonSchemaHandler::Private;
+
+		if (PayloadKey.Type != EInterchangeMeshPayLoadType::SKELETAL)
+		{
+			return false;
+		}
+
+		// We only handle the fallback skeletal meshes we generate ourselves: Everything else is up to the Gprim handler
+		FString SkeletonSourcePrimPath = PayloadKey.UniqueId;
+		if (!CheckAndChopPayloadPrefix(SkeletonSourcePrimPath, FallbackSkeletalMeshPrefix))
+		{
+			return false;
+		}
+
+		FTransform AdditionalTransform = FTransform::Identity;
+		PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{MeshPayload::Attributes::MeshGlobalTransform}, AdditionalTransform);
+
+		UE::Interchange::FMeshPayloadData MeshPayloadData;
+		if (!GetFallbackSkeletalMeshPayloadData(SkeletonSourcePrimPath, AdditionalTransform, UsdContext, MeshPayloadData))
+		{
+			return false;
+		}
+
+		InOutPayloadData.Emplace(MoveTemp(MeshPayloadData));
 		return true;
 	}
 

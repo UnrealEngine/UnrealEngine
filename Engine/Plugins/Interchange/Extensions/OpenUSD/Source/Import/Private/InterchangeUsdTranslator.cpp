@@ -411,21 +411,9 @@ void UInterchangeUSDTranslator::TranslatePrimSubtree(const UE::FUsdPrim& Prim, c
 	// Honor PrimsToImport: skip subtrees that are neither at/under any allowed path nor an
 	// ancestor of one (the ancestor case lets traversal walk down through e.g. /Root to reach
 	// /Root/MyTarget). An empty ParsedPrimsToImport means "no filter" (default {"/"}).
-	if (!UsdContext->ParsedPrimsToImport.IsEmpty())
+	if (!UsdContext->IsPrimPathInImportScope(PrimPath))
 	{
-		bool bShouldVisit = false;
-		for (const UE::FSdfPath& AllowedPath : UsdContext->ParsedPrimsToImport)
-		{
-			if (PrimPath.HasPrefix(AllowedPath) || AllowedPath.HasPrefix(PrimPath))
-			{
-				bShouldVisit = true;
-				break;
-			}
-		}
-		if (!bShouldVisit)
-		{
-			return;
-		}
+		return;
 	}
 
 	// Do this before generating other nodes as they may need the updated info

@@ -17,6 +17,8 @@ namespace UE::Interchange::USD
 
 		UE_API virtual const FString& GetTargetSchemaName() const override;
 
+		UE_API virtual bool CanHandlePrim(const UE::FUsdPrim& Prim, const UInterchangeUsdContext& UsdContext) const override;
+
 		UE_API virtual TOptional<bool> CanBeCollapsed(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const override;
 
 		UE_API virtual TOptional<bool> CollapsesChildren(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const override;
@@ -32,6 +34,14 @@ namespace UE::Interchange::USD
 			const TArray<UE::Interchange::FAnimationPayloadQuery>& PayloadQueries,
 			UInterchangeUsdContext& UsdContext,
 			TArray<UE::Interchange::FAnimationPayloadData>& InOutPayloadData
+		) override;
+
+		/** Provides the payload for the fallback skeletal meshes we generate for Skeleton prims with nothing skinned to them */
+		UE_API virtual bool OnGetMeshPayloadData(
+			const FInterchangeMeshPayLoadKey& PayLoadKey,
+			const UE::Interchange::FAttributeStorage& PayloadAttributes,
+			UInterchangeUsdContext& UsdContext,
+			TOptional<UE::Interchange::FMeshPayloadData>& InOutPayloadData
 		) override;
 	};
 }

@@ -82,6 +82,7 @@ namespace UE::Interchange::USD
 	inline const FString AnimationTrackPrefix = TEXT("\\AnimationTrack\\");
 	inline const FString CameraPrefix = TEXT("\\Camera\\");
 	inline const FString ComponentPrefix = TEXT("\\Component\\");
+	inline const FString FallbackSkeletalMeshPrefix = TEXT("\\FallbackSkeletalMesh\\");
 	inline const FString GroomPrefix = TEXT("\\Groom\\");
 	inline const FString GroomBindingPrefix = TEXT("\\GroomBinding\\");
 	inline const FString LightPrefix = TEXT("\\Light\\");
