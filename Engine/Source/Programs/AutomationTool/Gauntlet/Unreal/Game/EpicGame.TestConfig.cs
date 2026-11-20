@@ -56,7 +56,8 @@ namespace EpicGame
 		/// Initial value for a unique server port to avoid matchmaking collisions
 		/// </summary>
 		[AutoParam]
-		int ServerPortStart = 7777;
+		int ServerPortStart = DefaultServerPortStart;
+		private const int DefaultServerPortStart = 7777;
 
 		/// <summary>
 		/// Unique server port for the current Config object
@@ -67,7 +68,8 @@ namespace EpicGame
 		/// Initial value for a unique server beacon port to avoid matchmaking collisions
 		/// </summary>
 		[AutoParam]
-		int BeaconPortStart = 15000;
+		int BeaconPortStart = DefaultBeaconPortStart;
+		private const int DefaultBeaconPortStart = 15000;
 
 		/// <summary>
 		/// Unique beacon port for the current Config object
@@ -214,16 +216,21 @@ namespace EpicGame
 				BuildIDOverride = BuildID.ToString();
 			}
 
-			ServerPort = ServerPortStart;
-			BeaconPort = BeaconPortStart;
+			// Same source as the RPC ports. A start port that was applied wins; AutoParam skips these private fields on derived configs.
+			int PortOffset = RpcExecutor.ResolvePortOffset(Globals.Params);
+			int FirstServerPort = ServerPortStart + (ServerPortStart == DefaultServerPortStart ? PortOffset : 0);
+			int FirstBeaconPort = BeaconPortStart + (BeaconPortStart == DefaultBeaconPortStart ? PortOffset : 0);
+
+			ServerPort = FirstServerPort;
+			BeaconPort = FirstBeaconPort;
 
 			// techinically this doesn't matter for mcp because the server will pick a free port and tell the backend what its using, but
 			// nomcp requires us to know the port and thus we need to make sure ones we pick haven't been previously assigned or grabbed
 			if (NumberOfConfigsCreated > 1)
 			{
 				BuildIDOverride += string.Format("{0}", NumberOfConfigsCreated);
-				ServerPort = (ServerPortStart + NumberOfConfigsCreated);
-				BeaconPort = (BeaconPortStart + NumberOfConfigsCreated);
+				ServerPort = (FirstServerPort + NumberOfConfigsCreated);
+				BeaconPort = (FirstBeaconPort + NumberOfConfigsCreated);
 			}
 		}
 

@@ -687,6 +687,7 @@ namespace Gauntlet
 			try
 			{
 				RpcTarget CurrentTarget;
+				bool bCreatedTarget = false;
 				if (RoleTargets.TryGetValue(TestRole, out CurrentTarget))
 				{
 					Log.Verbose($"RPC already enabled for {TestRole.Type}:{TestRole.GetHashCode()}");
@@ -698,6 +699,7 @@ namespace Gauntlet
 					{
 						AddNewTarget(CurrentTarget);
 						CacheFirstRpcTargetByType(CurrentTarget.TargetName, TestRole.Type);
+						bCreatedTarget = true;
 					}
 					else
 					{
@@ -711,6 +713,10 @@ namespace Gauntlet
 				if (PortOverride != 0)
 				{
 					CurrentTarget.Port = PortOverride;
+				}
+				else if (bCreatedTarget)
+				{
+					AddPortOffsetForLocalDevice(TestRole, CurrentTarget);
 				}
 
 				if (!string.IsNullOrEmpty(UriOverride))
@@ -746,6 +752,32 @@ namespace Gauntlet
 				Log.Error(ErrorMsg);
 				throw new TestException(ErrorMsg);
 			}
+		}
+
+		/// <summary>
+		/// With -RpcPortOffset, moves the target's port once its device is known to be a desktop on this machine.
+		/// Only then can the port clash with another test run here. Not used for a target with a PortOverride.
+		/// </summary>
+		private static void AddPortOffsetForLocalDevice(UnrealTestRole TestRole, RpcTarget Target)
+		{
+			int PortOffset = RpcExecutor.ResolvePortOffset(Globals.Params);
+			if (PortOffset == 0)
+			{
+				return;
+			}
+
+			int DefaultPort = Target.Port;
+			TestRole.PreConfigureDevice += (ITargetDevice Device, UnrealSessionRole SessionRole) =>
+			{
+				// Virtual devices such as WinGDK also run on this machine.
+				bool bIsOnThisMachine = Device.Name.StartsWith("LocalDevice") || Device.Name.StartsWith("Virtual");
+				if (Device is TargetDeviceDesktopCommon && bIsOnThisMachine && Target.Port == DefaultPort)
+				{
+					Target.Port = DefaultPort + PortOffset;
+					SessionRole.CommandLineParams.Add("rpcport", Target.Port);
+					Log.Info("RPC target {0} on {1} uses port {2} (-{3}={4})", Target.TargetName, Device.Name, Target.Port, RpcExecutor.PortOffsetParam, PortOffset);
+				}
+			};
 		}
 
 		/// <summary>

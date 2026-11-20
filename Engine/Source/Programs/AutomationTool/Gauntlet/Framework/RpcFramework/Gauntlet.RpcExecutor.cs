@@ -128,6 +128,41 @@ namespace Gauntlet
 		protected RpcTargetRegistry ActiveTargetRegistry = null;
 
 		/// <summary>
+		/// Command line value added to the relay port, to the RPC port of every target that runs on this machine, and to the
+		/// default game and beacon ports of a local server, so several tests can run on one machine when each uses a different
+		/// offset. Targets on consoles and other machines keep their fixed ports: devkits only allow fixed inbound ports, and
+		/// those ports are not shared with this machine. -ServerPortStart and -BeaconPortStart win when they differ from their defaults.
+		/// Runs need offsets further apart than their count of targets per role and of test configs, e.g. steps of 100.
+		/// Read from the global command line only.
+		/// </summary>
+		internal const string PortOffsetParam = "RpcPortOffset";
+
+		/// <summary>
+		/// Largest -RpcPortOffset. Keeps offset targets below the next role's base port (11321, 12321, 13321).
+		/// </summary>
+		internal const int MaxPortOffset = 899;
+
+		/// <summary>
+		/// Returns the value of -RpcPortOffset=N, or 0 when it is not given.
+		/// </summary>
+		/// <param name="InParams">Command line to read.</param>
+		/// <exception cref="TestException">-RpcPortOffset has no value or is not a number from 0 to <see cref="MaxPortOffset"/>.</exception>
+		internal static int ResolvePortOffset(Params InParams)
+		{
+			string RequestedOffsetString = InParams.ParseValue(PortOffsetParam, null);
+			if (RequestedOffsetString == null && !InParams.ParseParam(PortOffsetParam))
+			{
+				return 0;
+			}
+
+			if (!int.TryParse(RequestedOffsetString, out int RequestedOffset) || RequestedOffset < 0 || RequestedOffset > MaxPortOffset)
+			{
+				throw new TestException("-{0} needs a number from 0 to {1}, got '{2}'.", PortOffsetParam, MaxPortOffset, RequestedOffsetString ?? string.Empty);
+			}
+			return RequestedOffset;
+		}
+
+		/// <summary>
 		/// Bounded graceful shutdown budget. StopAsync will be forced to complete within this
 		/// window so <see cref="ShutdownListenThread"/> cannot hang the caller.
 		/// </summary>
@@ -314,7 +349,7 @@ namespace Gauntlet
 			{
 				Log.Verbose($"Failed to get network IP, using loopback: {ex.Message}");
 			}
-			return String.Format("{0}:{1}", LocalIP, GauntletRPCListenPort);
+			return String.Format("{0}:{1}", LocalIP, GauntletRPCListenPort + ResolvePortOffset(Globals.Params));
 		}
 
 		/// <summary>
@@ -336,14 +371,19 @@ namespace Gauntlet
 			string AddressAndPort = GetListenAddressAndPort();
 			int ColonIndex = AddressAndPort.LastIndexOf(':');
 			IPAddress LocalIP = IPAddress.Loopback;
+			int Port = GauntletRPCListenPort;
 			if (ColonIndex > 0)
 			{
 				if (!IPAddress.TryParse(AddressAndPort.Substring(0, ColonIndex), out LocalIP))
 				{
 					LocalIP = IPAddress.Loopback;
 				}
+				if (!int.TryParse(AddressAndPort.Substring(ColonIndex + 1), out Port))
+				{
+					Port = GauntletRPCListenPort;
+				}
 			}
-			return new IPEndPoint(LocalIP, GauntletRPCListenPort);
+			return new IPEndPoint(LocalIP, Port);
 		}
 
 		public ConcurrentQueue<GauntletIncomingRpcMessage> IncomingMessageQueue = [];
@@ -882,7 +922,7 @@ namespace Gauntlet
 				// command-line contract; tests read BoundEndpoint directly.
 				if (EndpointOverride == null)
 				{
-					Console.WriteLine(String.Format("Listening on port {0}...", GauntletRPCListenPort));
+					Console.WriteLine(String.Format("Listening on port {0}...", RequestedEndpoint.Port));
 					Log.Info("Base URL is: http://{0}/", GetListenAddressAndPort());
 				}
 				else
