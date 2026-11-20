@@ -65,7 +65,7 @@ namespace UnrealBuildTool.Tests
 			CollectionAssert.Contains(rules.EnablePlugins, "EnhancedInput");
 
 			BuildException ex = Assert.ThrowsExactly<BuildException>(() => rules.ApplyTrimProfile("TestLinkType"));
-			StringAssert.Contains(ex.Message, "LinkType");
+			StringAssert.Contains(ex.Message, "LinkType", System.StringComparison.Ordinal);
 			Assert.AreEqual(TargetLinkType.Monolithic, rules.LinkType);
 		}
 	}
