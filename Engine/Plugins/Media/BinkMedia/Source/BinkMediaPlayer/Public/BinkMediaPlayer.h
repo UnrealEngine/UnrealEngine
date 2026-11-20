@@ -401,7 +401,7 @@ public:
 	/** Moves to picture Frame (from 1), decoding at most MaxFramesPerProcess pictures per decode step. */
 	BINKMEDIAPLAYER_API void GotoFrame(uint32 Frame, uint32 MaxFramesPerProcess);
 
-	/** Pauses or resumes the video's clock without changing IsPaused; resuming restarts the clock at the current picture. */
+	/** Pauses or resumes the video, which IsPaused then reports. Unlike Pause() and Play(), it doesn't broadcast OnPlaybackSuspended and doesn't rewind a movie that stopped at its end; resuming restarts the clock at the current picture. */
 	BINKMEDIAPLAYER_API void Pause(bool bPaused);
 
 	/** Stores a caller-owned pointer in one of the player's user data slots (0-7); the player never reads or frees it. */

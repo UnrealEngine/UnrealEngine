@@ -212,7 +212,11 @@ bool UBinkMediaPlayer::SetLooping( bool InLooping )
 
 bool UBinkMediaPlayer::SetRate( float Rate ) 
 { 
-	bPrimingFirstFrame = false;
+	// A play or pause request ends the first-frame priming; a rate this player doesn't support changes nothing.
+	if (Rate == 0 || Rate == 1)
+	{
+		bPrimingFirstFrame = false;
+	}
 
 	if(bnk) 
 	{
@@ -361,13 +365,16 @@ bool UBinkMediaPlayer::Open(const FString& Url)
 		// Create CPU-side decode buffers immediately on the game thread.
 		// GPU textures are created lazily on the render thread on first Draw_textures call.
 		bink_textures = FBinkTextures::CreateCPU(bnk, nullptr);
-	}
 
-	if (!bink_textures)
-	{
-		UE_LOGF(LogBinkMoviePlayer, Error, "UBinkMediaPlayer::Open: Failed to create CPU decode buffers. URL: %ls", *Url);
-		BinkCloseOnRenderThread(bnk, bink_textures);
-		return false;
+		if (!bink_textures)
+		{
+			UE_LOGF(LogBinkMoviePlayer, Error, "UBinkMediaPlayer::Open: Failed to create CPU decode buffers. URL: %ls", *Url);
+
+			// Closed while the lock is still held: no decode can reach a movie that has no picture buffers.
+			BinkClose(bnk);
+			bnk = nullptr;
+			return false;
+		}
 	}
 
 	// Listed so a player with DuplicateIfLoaded can share this movie; the listing changes nothing for this player.
@@ -751,6 +758,9 @@ void UBinkMediaPlayer::GotoFrame(uint32 Frame, uint32 MaxFramesPerProcess)
 
 void UBinkMediaPlayer::Pause(bool bPaused)
 {
+	// An explicit pause or resume ends the first-frame priming, or the next Tick would pause the movie again.
+	bPrimingFirstFrame = false;
+
 	if (bnk)
 	{
 		BinkHLPause(bnk, bPaused ? 1 : 0);

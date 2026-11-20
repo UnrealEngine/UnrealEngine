@@ -231,14 +231,15 @@ bool FBinkMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 		}
 		else if (bPublishFrame)
 		{
-			// A movie shared with a DuplicateIfLoaded player is also drawn by that player with its own settings, so this draw sets all of its own and holds the lock while drawing; an unshared movie takes no lock.
+			// A movie shared with a DuplicateIfLoaded player is also drawn by that player with its own settings, so this draw sets all of its own on every draw (that player's settings stay on the movie after it closes) and holds the lock while drawing a shared movie; an unshared movie takes no lock.
 			TOptional<FScopeLock> SharedDrawLock;
 
 			if (BinkGetRefCountOfBinkHandle(bnk) > 1)
 			{
 				SharedDrawLock.Emplace(&GBinkHLProcessLock);
-				bink_textures->SetAlphaSettings(1.0f, 0);
 			}
+
+			bink_textures->SetAlphaSettings(1.0f, 0);
 
 			int32 tonemap, out_nits;
 			EBinkHDRColorConvert color_convert;
@@ -357,11 +358,13 @@ bool FBinkMovieStreamer::OpenNextMovie()
 		}
 
 #if PLATFORM_ANDROID
-		if (IAndroidPlatformFile::GetPlatformPhysical().FileExists(*RetryPath))
+		// Resolved the same way as the movie's normal path above, so a retry path may be an asset inside the APK.
+		FString RetryFilePath;
+		int64 RetryFileOffset = 0;
+
+		if (IAndroidPlatformFile::GetPlatformPhysical().FileExists(*RetryPath, /*bAllowAssets*/ true) && BinkGetAndroidMovieFile(RetryPath, RetryFilePath, RetryFileOffset))
 		{
-			const int64 FileOffset = IAndroidPlatformFile::GetPlatformPhysical().FileStartOffset(*RetryPath);
-			const FString FileRootPath = IAndroidPlatformFile::GetPlatformPhysical().FileRootPath(*RetryPath);
-			bnk = BinkHLOpen(TCHAR_TO_UTF8(*FileRootPath), soundTrack, soundStart, bufferMode, (U64)FileOffset);
+			bnk = BinkHLOpen(TCHAR_TO_UTF8(*RetryFilePath), soundTrack, soundStart, bufferMode, (U64)RetryFileOffset);
 		}
 #else
 		if (PlatformFile.FileExists(*RetryPath))
@@ -386,15 +389,18 @@ bool FBinkMovieStreamer::OpenNextMovie()
 	// Create CPU-side decode buffers immediately. GPU textures created lazily on first Tick.
 	bink_textures = FBinkTextures::CreateCPU(bnk, nullptr);
 
-	// The picture buffers exist now, so other threads may decode this movie again.
-	HLLock.Unlock();
-
 	if (!bink_textures)
 	{
 		UE_LOGF(LogBinkMoviePlayer, Error, "FBinkMovieStreamer::OpenNextMovie: Failed to create CPU decode buffers.");
-		BinkCloseOnRenderThread(bnk, bink_textures);
+
+		// Closed while the lock is still held: no decode can reach a movie that has no picture buffers.
+		BinkClose(bnk);
+		bnk = nullptr;
 		return false;
 	}
+
+	// The picture buffers exist now, so other threads may decode this movie again.
+	HLLock.Unlock();
 
 	// Listed so a player with DuplicateIfLoaded can share this movie; the listing changes nothing for the streamer.
 	BinkRegisterFilenameToBinkHandle(FPaths::GetCleanFilename(MoviePathTbl[0]), bnk, bink_textures);

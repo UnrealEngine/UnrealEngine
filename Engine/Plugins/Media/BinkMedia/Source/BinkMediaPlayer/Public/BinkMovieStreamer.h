@@ -29,7 +29,7 @@ public:
 	virtual FString GetMovieName() override;
 	virtual bool IsLastMovieInPlaylist() override;
 	virtual void Cleanup() override;
-	virtual FTextureRHIRef GetTexture() override { return Texture->IsValid() ? Texture->GetRHIRef() : nullptr; }
+	virtual FTextureRHIRef GetTexture() override { return (Texture.IsValid() && Texture->IsValid()) ? Texture->GetRHIRef() : nullptr; }
 	virtual void RequestPlaylistOutro(const FString& OutroMoviePath) override;
 
 	FOnCurrentMovieClipFinished OnCurrentMovieClipFinishedDelegate;
