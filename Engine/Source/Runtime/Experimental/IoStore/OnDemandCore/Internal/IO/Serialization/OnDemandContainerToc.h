@@ -535,7 +535,12 @@ enum class EOnDemandTocReaderOptions : uint32
 	MemoryMap			= (1 << 0),
 	/** Read or map the attached chunks of the container, an invalid attached chunk section fails the read. */
 	ReadAttachedChunks	= (1 << 1),
-	MapContainerHeader	= (1 << 2)
+	MapContainerHeader	= (1 << 2),
+	/**
+	 * With ReadAttachedChunks, only the attached chunk entries are read unless the section is mapped in place. The chunks
+	 * stay in the file at FOnDemandContainerTocView::AttachedChunksFileOffset and the view's AttachedChunks is empty.
+	 */
+	LeaveAttachedChunksOnDisk = (1 << 3)
 };
 ENUM_CLASS_FLAGS(EOnDemandTocReaderOptions);
 
@@ -584,6 +589,7 @@ struct FOnDemandContainerTocView
 	FIoBuffer									ContainerHeaderChunk; // FIoContainerHeader
 	TConstArrayView<FOnDemandAttachedChunkEntry>	AttachedChunkEntries; // Sorted by chunk ID
 	FMemoryView									AttachedChunks; // The attached chunk section, entry offsets are relative to it
+	int64										AttachedChunksFileOffset = 0; // Offset of the attached chunk section in the TOC file
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -617,6 +623,7 @@ private:
 								IFileHandle& FileHandle,
 								int64 ContainerDataBaseOffset,
 								const FOnDemandContainerEntry& Container,
+								bool bLeaveOnDisk,
 								FOnDemandTocStorage& Storage,
 								FOnDemandContainerTocView& OutView) const;
 

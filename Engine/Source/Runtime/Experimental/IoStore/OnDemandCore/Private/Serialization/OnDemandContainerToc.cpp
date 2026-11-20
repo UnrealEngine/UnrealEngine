@@ -1702,7 +1702,8 @@ TIoStatusOr<FOnDemandContainerTocView> FOnDemandTocReader::ReadContainer(
 	if (EnumHasAnyFlags(Options, EOnDemandTocReaderOptions::ReadAttachedChunks))
 	{
 		const int64 ContainerDataBaseOffset = ContainerDataOffset - int64(Container.DataOffset);
-		if (FIoStatus Status = ReadAttachedChunks(*FileHandle, ContainerDataBaseOffset, Container, Storage, View); !Status.IsOk())
+		const bool bLeaveOnDisk = EnumHasAnyFlags(Options, EOnDemandTocReaderOptions::LeaveAttachedChunksOnDisk);
+		if (FIoStatus Status = ReadAttachedChunks(*FileHandle, ContainerDataBaseOffset, Container, bLeaveOnDisk, Storage, View); !Status.IsOk())
 		{
 			return Status;
 		}
@@ -1719,12 +1720,14 @@ FIoStatus FOnDemandTocReader::ReadAttachedChunks(
 	IFileHandle& FileHandle,
 	int64 ContainerDataBaseOffset,
 	const FOnDemandContainerEntry& Container,
+	bool bLeaveOnDisk,
 	FOnDemandTocStorage& Storage,
 	FOnDemandContainerTocView& OutView) const
 {
 	Storage.ResetAttachedChunks();
-	OutView.AttachedChunkEntries	= TConstArrayView<FOnDemandAttachedChunkEntry>();
-	OutView.AttachedChunks			= FMemoryView();
+	OutView.AttachedChunkEntries		= TConstArrayView<FOnDemandAttachedChunkEntry>();
+	OutView.AttachedChunks				= FMemoryView();
+	OutView.AttachedChunksFileOffset	= 0;
 
 	if (Container.AttachedChunkCount == 0)
 	{
@@ -1752,13 +1755,14 @@ FIoStatus FOnDemandTocReader::ReadAttachedChunks(
 	}
 
 	// The section is used in place when the TOC is memory mapped. A section that isn't aligned, from a writer that
-	// didn't align it, is read into memory instead so the entry table can be viewed.
+	// didn't align it, is read into memory instead so the entry table can be viewed. Chunks left on disk aren't read.
 	bool bInPlace = false;
 	if (Storage.StorageType() == FOnDemandTocStorageType::MemoryMapped && Storage.MapAttachedChunks(AttachedChunksOffset, AttachedChunksSize))
 	{
 		bInPlace = IsAligned(Storage.GetAttachedChunksView().GetData(), alignof(FOnDemandAttachedChunkEntry));
 	}
 
+	const bool bOnDisk = bInPlace == false && bLeaveOnDisk;
 	if (bInPlace == false)
 	{
 		if (FileHandle.Seek(AttachedChunksOffset) == false)
@@ -1766,8 +1770,9 @@ FIoStatus FOnDemandTocReader::ReadAttachedChunks(
 			return Fail(EIoErrorCode::FileSeekFailed, TEXT("seek failed"));
 		}
 
-		FIoBuffer AttachedChunksBuffer{ uint64(AttachedChunksSize) };
-		if (FileHandle.Read(AttachedChunksBuffer.GetData(), AttachedChunksSize) == false)
+		const int64 ReadSize = bOnDisk ? int64(EntryTableSize) : AttachedChunksSize;
+		FIoBuffer AttachedChunksBuffer{ uint64(ReadSize) };
+		if (FileHandle.Read(AttachedChunksBuffer.GetData(), ReadSize) == false)
 		{
 			return Fail(EIoErrorCode::ReadError, TEXT("read failed"));
 		}
@@ -1776,7 +1781,7 @@ FIoStatus FOnDemandTocReader::ReadAttachedChunks(
 	}
 
 	const FMemoryView AttachedChunks = Storage.GetAttachedChunksView();
-	check(AttachedChunks.GetSize() == uint64(AttachedChunksSize));
+	check(AttachedChunks.GetSize() == (bOnDisk ? EntryTableSize : uint64(AttachedChunksSize)));
 
 	TConstArrayView<FOnDemandAttachedChunkEntry> Entries = MakeArrayView(
 		reinterpret_cast<const FOnDemandAttachedChunkEntry*>(AttachedChunks.GetData()), int32(Container.AttachedChunkCount));
@@ -1784,7 +1789,7 @@ FIoStatus FOnDemandTocReader::ReadAttachedChunks(
 	for (int32 Index = 0; Index < Entries.Num(); ++Index)
 	{
 		const FOnDemandAttachedChunkEntry& Entry = Entries[Index];
-		const bool bValidRange	= uint64(Entry.Offset) >= EntryTableSize && uint64(Entry.Offset) + uint64(Entry.Size) <= AttachedChunks.GetSize();
+		const bool bValidRange	= uint64(Entry.Offset) >= EntryTableSize && uint64(Entry.Offset) + uint64(Entry.Size) <= uint64(AttachedChunksSize);
 		const bool bSorted		= Index == 0 || Entries[Index - 1].ChunkId < Entry.ChunkId;
 		if (bValidRange == false || bSorted == false || Entry.ChunkId.IsValid() == false)
 		{
@@ -1792,8 +1797,9 @@ FIoStatus FOnDemandTocReader::ReadAttachedChunks(
 		}
 	}
 
-	OutView.AttachedChunkEntries	= Entries;
-	OutView.AttachedChunks			= AttachedChunks;
+	OutView.AttachedChunkEntries		= Entries;
+	OutView.AttachedChunks				= bOnDisk ? FMemoryView() : AttachedChunks;
+	OutView.AttachedChunksFileOffset	= AttachedChunksOffset;
 
 	return FIoStatus::Ok;
 }

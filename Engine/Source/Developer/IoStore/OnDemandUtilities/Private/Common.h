@@ -15,7 +15,8 @@ FKeyChain LoadCryptoKeys(const FContext& Context);
 
 /**
  * Whether each of the container's partitions was uploaded. A partition holding only chunks attached to the TOC is not
- * uploaded, since clients read those chunks from the TOC. The view must be read with EOnDemandTocReaderOptions::ReadAttachedChunks.
+ * uploaded, since clients read those chunks from the TOC. The view must be read with EOnDemandTocReaderOptions::ReadAttachedChunks,
+ * only the attached chunk entries are used.
  */
 TBitArray<> GetUploadedPartitions(const Serialization::V2::FOnDemandContainerTocView& Container);
 

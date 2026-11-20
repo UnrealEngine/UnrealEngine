@@ -114,7 +114,8 @@ static void PrimeContainer(const UE::IoStore::Serialization::V2::FOnDemandTocRea
 	for (const FOnDemandContainerEntry& ContainerEntry : TocReader.Containers())
 	{
 		FOnDemandTocStorage Storage;
-		TIoStatusOr<FOnDemandContainerTocView> ContainerResult = TocReader.ReadContainer(ContainerEntry, Storage, EOnDemandTocReaderOptions::ReadAttachedChunks);
+		TIoStatusOr<FOnDemandContainerTocView> ContainerResult = TocReader.ReadContainer(
+			ContainerEntry, Storage, EOnDemandTocReaderOptions::ReadAttachedChunks | EOnDemandTocReaderOptions::LeaveAttachedChunksOnDisk);
 		if (!ContainerResult.IsOk())
 		{
 			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to read container '%s'", TocReader.GetString(ContainerEntry.ContainerName).GetData());

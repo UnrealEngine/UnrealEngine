@@ -20,6 +20,7 @@
 #include "IO/IoDispatcherRequestObserver.h"
 #include "IO/IoHash.h"
 #include "IO/IoStoreOnDemandInternals.h"
+#include "IO/PlatformIoDispatcher.h"
 #include "IO/OnDemandDevelopmentExtension.h"
 #include "IO/Serialization/OnDemandContainerToc.h"
 #include "IasHostGroup.h"
@@ -33,6 +34,7 @@
 #include <atomic>
 
 class FPackageId;
+class IAsyncReadFileHandle;
 enum class EForkProcessRole : uint8;
 
 namespace UE::IoStore
@@ -132,6 +134,25 @@ int32 FOnDemandChunkEntryReferences::GetRefCount(int32 Index) const
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+/** The TOC file the attached chunks of a container are read from. The handles are opened on the first read and closed with the container. */
+struct FOnDemandAttachedChunkFile
+{
+	UE_NONCOPYABLE(FOnDemandAttachedChunkFile);
+
+											FOnDemandAttachedChunkFile(FString InPath, int64 InSectionOffset)
+												: Path(MoveTemp(InPath))
+												, SectionOffset(InSectionOffset) { }
+											~FOnDemandAttachedChunkFile();
+
+	const FString							Path;
+	/** Offset of the attached chunk section in the file, the entry offsets are relative to it. */
+	const int64								SectionOffset;
+	UE::FMutex								Mutex;
+	FIoFileHandle							PlatformHandle;
+	TSharedPtr<IAsyncReadFileHandle>		AsyncHandle;
+};
+
+///////////////////////////////////////////////////////////////////////////////
 struct FOnDemandContainer
 {
 	FString									UniqueName() const;
@@ -146,8 +167,8 @@ struct FOnDemandContainer
 	void									ForEachPackageChunk(FPackageId PackageId, TFunctionRef<void(const FIoChunkId& ChunkId, int32 EntryIndex)> Visitor) const;
 	inline TBitArray<>						GetReferencedChunkEntries() const;
 	inline bool								IsContainerHeaderMounted() const;
-											/** Finds an encoded chunk stored in the TOC, readable without being installed. The view points into Storage. */
-	inline bool								FindAttachedChunk(const FIoChunkId& ChunkId, FMemoryView& OutEncodedChunk) const;
+											/** Finds the entry of an encoded chunk stored in the TOC, readable without being installed. */
+	inline const FOnDemandAttachedChunkEntry* FindAttachedChunkEntry(const FIoChunkId& ChunkId) const;
 
 											// NOTE: Reference tracking are only setup for containers
 											// with EOnDemandContainerFlags::InstallOnDemand or when package streaming is enabled.
@@ -186,8 +207,10 @@ struct FOnDemandContainer
 	TConstArrayView<uint32>					TagSetIndices;
 	/** Sorted by chunk ID, points into Storage. Only set for install on-demand containers. */
 	TConstArrayView<FOnDemandAttachedChunkEntry> AttachedChunkEntries;
-	/** The attached chunk section in Storage, the entry offsets are relative to it. */
+	/** The attached chunk section in Storage, the entry offsets are relative to it. Empty when the chunks are read from AttachedChunkFile. */
 	FMemoryView								AttachedChunks;
+	/** Set when the attached chunks stay in the TOC file, which isn't memory mapped. */
+	TUniquePtr<FOnDemandAttachedChunkFile>	AttachedChunkFile;
 	FOnDemandChunkEntryReferences			ChunkReferences;
 	FIoRelativeUrl							RelativeUrl;
 	FName									CompressionFormat;
@@ -255,17 +278,10 @@ TBitArray<> FOnDemandContainer::GetReferencedChunkEntries() const
 	return Indices;
 }
 
-bool FOnDemandContainer::FindAttachedChunk(const FIoChunkId& ChunkId, FMemoryView& OutEncodedChunk) const
+const FOnDemandAttachedChunkEntry* FOnDemandContainer::FindAttachedChunkEntry(const FIoChunkId& ChunkId) const
 {
 	const int32 Index = Algo::BinarySearchBy(AttachedChunkEntries, ChunkId, &FOnDemandAttachedChunkEntry::ChunkId);
-	if (Index == INDEX_NONE)
-	{
-		return false;
-	}
-
-	const FOnDemandAttachedChunkEntry& Entry = AttachedChunkEntries[Index];
-	OutEncodedChunk = AttachedChunks.Mid(Entry.Offset, Entry.Size);
-	return true;
+	return Index != INDEX_NONE ? &AttachedChunkEntries[Index] : nullptr;
 }
 
 bool FOnDemandContainer::IsReferenced(int32 ChunkEntryIndex) const
@@ -387,12 +403,15 @@ TConstArrayView<uint32> FOnDemandChunkInfo::Blocks() const
 
 TConstArrayView<FIoBlockHash> FOnDemandChunkInfo::BlockHashes() const
 {
-	// When the chunk entry has a single compression block the block hash is inlined into the block info as the second 4 bytes
-	return SharedContainer->BlockHashes.IsEmpty()
-		? TConstArrayView<FIoBlockHash>()
-		: Entry.BlockInfo.Count() > 1
-			? TConstArrayView<FIoBlockHash>(SharedContainer->BlockHashes.GetData() + Entry.BlockInfo.Offset(), Entry.BlockInfo.Count())
-			: TConstArrayView<FIoBlockHash>(Entry.BlockInfo.Data() + 1, 1);
+	// When the chunk entry has a single compression block the block hash is inlined into the block info as the second 4 bytes.
+	// A container whose chunks all have a single block has an empty block table, but its hashes are still inlined.
+	if (Entry.BlockInfo.Count() > 1)
+	{
+		return SharedContainer->BlockHashes.IsEmpty()
+			? TConstArrayView<FIoBlockHash>()
+			: TConstArrayView<FIoBlockHash>(SharedContainer->BlockHashes.GetData() + Entry.BlockInfo.Offset(), Entry.BlockInfo.Count());
+	}
+	return TConstArrayView<FIoBlockHash>(Entry.BlockInfo.Data() + 1, 1);
 }
 
 const FIASHostGroup& FOnDemandChunkInfo::HostGroup() const
@@ -454,12 +473,15 @@ TConstArrayView<uint32> FOnDemandChunkInfoListBase::Blocks(int32 Index) const
 TConstArrayView<FIoBlockHash> FOnDemandChunkInfoListBase::BlockHashes(int32 Index) const
 {
 	const FOnDemandChunkEntry& E = ChunkEntry(Index);
-	// When the chunk entry has a single compression block the block hash is inlined into the block info as the second 4 bytes
-	return SharedContainer->BlockHashes.IsEmpty()
-		? TConstArrayView<FIoBlockHash>()
-		: E.BlockInfo.Count() > 1
-			? TConstArrayView<FIoBlockHash>(SharedContainer->BlockHashes.GetData() + E.BlockInfo.Offset(), E.BlockInfo.Count())
-			: TConstArrayView<uint32>(E.BlockInfo.Data() + 1, 1);
+	// When the chunk entry has a single compression block the block hash is inlined into the block info as the second 4 bytes.
+	// A container whose chunks all have a single block has an empty block table, but its hashes are still inlined.
+	if (E.BlockInfo.Count() > 1)
+	{
+		return SharedContainer->BlockHashes.IsEmpty()
+			? TConstArrayView<FIoBlockHash>()
+			: TConstArrayView<FIoBlockHash>(SharedContainer->BlockHashes.GetData() + E.BlockInfo.Offset(), E.BlockInfo.Count());
+	}
+	return TConstArrayView<FIoBlockHash>(E.BlockInfo.Data() + 1, 1);
 }
 
 const FIASHostGroup& FOnDemandChunkInfoListBase::HostGroup() const
@@ -788,10 +810,10 @@ public:
 	FOnDemandChunkInfo					GetInstalledChunkInfo(const FIoChunkId& ChunkId, EIoErrorCode& OutErrorCode);
 	/**
 	 * Like GetInstalledChunkInfo, where a chunk attached to the TOC of an install on-demand container counts as installed.
-	 * OutAttachedChunk is set when the chunk is attached, it points into the container's TOC storage, which the returned
-	 * chunk info keeps alive.
+	 * OutAttachedChunk is set when the chunk is attached. Its chunk is in the container's AttachedChunks, or in its
+	 * AttachedChunkFile when that is empty, and the returned chunk info keeps the container alive.
 	 */
-	FOnDemandChunkInfo					GetReadableChunkInfo(const FIoChunkId& ChunkId, EIoErrorCode& OutErrorCode, TOptional<FMemoryView>& OutAttachedChunk);
+	FOnDemandChunkInfo					GetReadableChunkInfo(const FIoChunkId& ChunkId, EIoErrorCode& OutErrorCode, TOptional<FOnDemandAttachedChunkEntry>& OutAttachedChunk);
 
 #if !UE_BUILD_SHIPPING
 	/** Used to access a number of FIoChunkId that exist in the system when running tests and is not intended for production use */
