@@ -2436,12 +2436,13 @@ namespace RayTracing
 
 		// Scene init task can run only when all pre-init tasks are complete (including culling tasks that are spawned while adding instances)
 		RayTracingScene.InitTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
-			[&RayTracingScene, bLightingChannelsUsingAHS = bAnyViewLightingChannelsUsingAHS]()
+			[&RayTracingScene, bLightingChannelsUsingAHS = bAnyViewLightingChannelsUsingAHS,
+				bForceOpaque = GRayTracingDebugForceOpaque != 0, bDisableTriangleCull = GRayTracingDebugDisableTriangleCull != 0]()
 			{
 				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
 
 				TRACE_CPUPROFILER_EVENT_SCOPE(RayTracingSceneInitTask);
-				RayTracingScene.BuildInitializationData(bLightingChannelsUsingAHS, GRayTracingDebugForceOpaque != 0, GRayTracingDebugDisableTriangleCull != 0);
+				RayTracingScene.BuildInitializationData(bLightingChannelsUsingAHS, bForceOpaque, bDisableTriangleCull);
 			}, AddInstancesTaskEvent);
 
 #if DO_CHECK

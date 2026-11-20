@@ -213,6 +213,69 @@ void ApplyOutputDescriptorOffset(inout FRayTracingInstanceDescriptor InputDesc)
 	InputDesc.OutputDescriptorIndex += BaseOutputInstanceIndex;
 }
 
+#ifndef PERSISTENT_RECORDS
+#define PERSISTENT_RECORDS 0
+#endif
+
+#if PERSISTENT_RECORDS
+
+StructuredBuffer<FRayTracingPersistentInstanceRecord> PersistentRecords;
+StructuredBuffer<FRayTracingPersistentInstanceGroup> PersistentGroups;
+
+// Rebuilds the descriptor of thread GroupThreadIndex of persistent group GroupIndex (one group per thread group, NumGroups of them).
+// Returns false when that thread has no instance. As for uploaded descriptors, OutputDescriptorIndex is stream local.
+bool LoadPersistentRayTracingInstance(uint GroupIndex, uint GroupThreadIndex, out FRayTracingInstanceDescriptor OutDesc)
+{
+	OutDesc = (FRayTracingInstanceDescriptor)0;
+
+	const FRayTracingPersistentInstanceGroup Group = PersistentGroups[GroupIndex];
+	const bool bRLE = (Group.BaseOutputIndex & RAY_TRACING_PERSISTENT_GROUP_RLE) != 0;
+
+	uint RecordIndex = Group.RecordIndex;
+	uint TransformIndex = 0;
+	uint OutputIndex = Group.BaseOutputIndex & ~RAY_TRACING_PERSISTENT_GROUP_RLE;
+
+	if (bRLE)
+	{
+		// MaskLo is the first transform and MaskHi the number of transforms.
+		if (GroupThreadIndex >= Group.MaskHi)
+		{
+			return false;
+		}
+
+		TransformIndex = Group.MaskLo + GroupThreadIndex;
+		OutputIndex += GroupThreadIndex;
+	}
+	else
+	{
+		const bool bLowWord = GroupThreadIndex < 32;
+		const uint Bit = 1u << (GroupThreadIndex & 31);
+
+		if (((bLowWord ? Group.MaskLo : Group.MaskHi) & Bit) == 0)
+		{
+			return false;
+		}
+
+		RecordIndex += GroupThreadIndex;
+		OutputIndex += bLowWord ? countbits(Group.MaskLo & (Bit - 1)) : countbits(Group.MaskLo) + countbits(Group.MaskHi & (Bit - 1));
+	}
+
+	const FRayTracingPersistentInstanceRecord Record = PersistentRecords[RecordIndex];
+
+	// The user data of cached instances increments per transform.
+	OutDesc.GPUSceneInstanceOrTransformIndex = Record.GPUSceneInstanceIndex + TransformIndex;
+	OutDesc.OutputDescriptorIndex = OutputIndex;
+	OutDesc.AccelerationStructureIndex = Record.GeometrySlot;
+	OutDesc.InstanceId = (Record.InstanceIdAndMask & 0xFFFFFF) + TransformIndex;
+	OutDesc.InstanceMaskAndFlags = (Record.InstanceIdAndMask >> 24) | ((Record.HitGroupIndexAndFlags >> 24) << 8);
+	OutDesc.InstanceContributionToHitGroupIndex = Record.HitGroupIndexAndFlags & 0xFFFFFF;
+	OutDesc.SceneInstanceIndex = RecordIndex;
+
+	return true;
+}
+
+#endif // PERSISTENT_RECORDS
+
 // Allocates a compacted output slot for an active instance and accumulates the per-stream instance count.
 // Every stream of a layer/view shares one counter, so compacted instances stay contiguous across streams
 // and the count can drive an indirect TLAS build.

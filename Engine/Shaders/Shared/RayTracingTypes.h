@@ -27,6 +27,36 @@ struct FRayTracingInstanceDescriptor
 	uint SceneInstanceIndex;
 };
 
+// A cached instance's TLAS instance data, kept on the GPU and only uploaded when the instance changes.
+// The user data of every cached instance increments per transform, so that isn't stored.
+struct FRayTracingPersistentInstanceRecord
+{
+	uint GPUSceneInstanceIndex;
+	uint GeometrySlot;
+	// Instance id in bits 0-23, instance mask in bits 24-31.
+	uint InstanceIdAndMask;
+	// InstanceContributionToHitGroupIndex in bits 0-23, ERayTracingInstanceFlags with the ERayTracingInstanceFlagModifiers applied in bits 24-31.
+	uint HitGroupIndexAndFlags;
+};
+HLSL_STATIC_ASSERT(sizeof(FRayTracingPersistentInstanceRecord) == 16, "Persistent instance records are loaded as one 16 byte element");
+
+// Set in FRayTracingPersistentInstanceGroup::BaseOutputIndex for an RLE group.
+#define RAY_TRACING_PERSISTENT_GROUP_RLE (1u << 31)
+
+// Visible persistent records handled by one GRayTracingInstanceGroupSize thread group.
+// Regular: thread T handles record RecordIndex + T if bit T of the 64-bit mask is set, writing the TLAS instance
+// BaseOutputIndex + (number of mask bits below T).
+// RLE (RAY_TRACING_PERSISTENT_GROUP_RLE in BaseOutputIndex): the single multi-transform record RecordIndex, with
+// MaskLo = first transform and MaskHi = number of transforms (at most GRayTracingInstanceGroupSize).
+struct FRayTracingPersistentInstanceGroup
+{
+	uint RecordIndex;
+	uint BaseOutputIndex;
+	uint MaskLo;
+	uint MaskHi;
+};
+HLSL_STATIC_ASSERT(sizeof(FRayTracingPersistentInstanceGroup) == 16, "Persistent instance groups are loaded as one 16 byte element");
+
 struct FPathTracingLight
 {
 	float3  TranslatedWorldPosition;
@@ -76,6 +106,8 @@ HLSL_STATIC_ASSERT(sizeof(FRayTracingDecal) == 96, "Ray tracing decal structure 
 } // namespace UE::HLSL
 
 using FRayTracingInstanceDescriptor = UE::HLSL::FRayTracingInstanceDescriptor;
+using FRayTracingPersistentInstanceRecord = UE::HLSL::FRayTracingPersistentInstanceRecord;
+using FRayTracingPersistentInstanceGroup = UE::HLSL::FRayTracingPersistentInstanceGroup;
 using FPathTracingLight = UE::HLSL::FPathTracingLight;
 using FPathTracingPackedPathState = UE::HLSL::FPathTracingPackedPathState;
 using FRayTracingDecal = UE::HLSL::FRayTracingDecal;

@@ -10,6 +10,7 @@
 #if RHI_RAYTRACING
 
 class FGPUScene;
+class FRayTracingGeometryTable;
 class FRDGBuilder;
 struct FRayTracingCullingParameters;
 struct FRayTracingGeometryInstance;
@@ -32,6 +33,37 @@ struct FRayTracingInstanceGroupEntryRef
 	uint32 BaseIndexInGroup;
 };
 
+// Scene-wide changes to the instance flags, baked into instance descriptors and persistent records.
+enum class ERayTracingInstanceFlagModifiers : uint8
+{
+	None = 0,
+	// Instances without the default lighting channel lose ForceOpaque, so lighting channels can be filtered in any-hit shaders.
+	LightingChannels = 1 << 0,
+	ForceOpaque = 1 << 1,
+	DisableTriangleCull = 1 << 2,
+};
+
+ENUM_CLASS_FLAGS(ERayTracingInstanceFlagModifiers);
+
+FRayTracingPersistentInstanceRecord MakeRayTracingPersistentInstanceRecord(const FRayTracingGeometryInstance& Instance, uint32 GeometrySlot, ERayTracingInstanceFlagModifiers FlagModifiers);
+
+// Persistent records of the cached section of a regular instance stream (the instances below MultiTransformMask.Num()).
+// Their visible instances are written through FRayTracingPersistentInstanceGroups, ahead of the other instances of the stream.
+struct FRayTracingInstanceStreamRecords
+{
+	// Marks the records with NumTransforms != 1.
+	const TBitArray<>* MultiTransformMask = nullptr;
+
+	// Records index the acceleration structure addresses by geometry slot, so geometries with a slot use it as their geometry index, and other geometries come after the slot range.
+	const FRayTracingGeometryTable* GeometryTable = nullptr;
+
+	// Geometry table slots referenced by the visible cached instances. Can be shorter than GeometryTable->GetNumSlots().
+	TBitArray<> ReferencedGeometrySlots;
+
+	// Optional. The slot of each cached instance, to also fill InstanceGeometryIndices for the instances written from records (tracing feedback reads it).
+	TConstArrayView<uint32> CachedGeometrySlots;
+};
+
 struct FRayTracingInstanceStreamInitializer
 {
 	TConstArrayView<FRayTracingGeometryInstance> Instances;
@@ -40,6 +72,9 @@ struct FRayTracingInstanceStreamInitializer
 	bool bUseLightingChannels = false;
 	bool bForceOpaque = false;
 	bool bDisableTriangleCull = false;
+
+	// Optional. Without it, every visible instance gets an instance descriptor and geometry indices index ReferencedGeometries.
+	TOptional<FRayTracingInstanceStreamRecords> PersistentRecords;
 };
 
 struct FRayTracingInstanceStreamData
@@ -60,7 +95,12 @@ struct FRayTracingInstanceStreamData
 	uint32 NumTLASInstances = 0;
 	uint32 NumTransformsToUpload = 0;
 
-	// index of each instance geometry in ReferencedGeometries
+	// TLAS instances written from persistent records, included in NumTLASInstances.
+	uint32 NumPersistentTLASInstances = 0;
+
+	// One entry per instance of the stream (indexed by SceneInstanceIndex, not by TLAS instance): 
+	// - the index of its geometry in GetAccelerationStructureAddressGeometries(), which with persistent records is the geometry's table slot when it has one.
+	// Only visible instances get a valid value, and instances written from persistent records only when CachedGeometrySlots is set (tracing feedback reads them). Other entries are uninitialized.
 	TArray<uint32> InstanceGeometryIndices;
 	// base offset of each instance entries in the instance upload buffer
 	TArray<uint32> BaseUploadBufferOffsets;
@@ -72,6 +112,19 @@ struct FRayTracingInstanceStreamData
 	// Unique list of geometries referenced by all instances in this stream.
 	// Any referenced geometry is kept alive while the scene is alive.
 	TArray<FRHIRayTracingGeometry*> ReferencedGeometries;
+
+	// With persistent records, the geometry of each geometry index: one per slot (a referenced geometry for slots this stream doesn't use),
+	// then the geometries without a slot. Without them, the geometry indices index ReferencedGeometries.
+	TArray<FRHIRayTracingGeometry*> AccelerationStructureAddressGeometries;
+
+	// Visible cached instances, written from their persistent records ahead of the other instances of the stream.
+	TArray<FRayTracingPersistentInstanceGroup> PersistentInstanceGroups;
+
+	// The geometries whose acceleration structure addresses InstanceGeometryIndices index.
+	TConstArrayView<FRHIRayTracingGeometry*> GetAccelerationStructureAddressGeometries() const
+	{
+		return AccelerationStructureAddressGeometries.IsEmpty() ? TConstArrayView<FRHIRayTracingGeometry*>(ReferencedGeometries) : TConstArrayView<FRHIRayTracingGeometry*>(AccelerationStructureAddressGeometries);
+	}
 };
 
 // Computes the upload buffer layout for the visible instances of one stream.
@@ -103,6 +156,9 @@ struct FRayTracingInstanceStreamBuildParams
 	FRDGBufferUAVRef OutputStatsUAV = nullptr;
 	uint32 OutputStatsOffset = 0;
 	ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute;
+
+	// FRayTracingPersistentInstanceRecord buffer indexed by cached instance. Required when the stream has persistent instance groups.
+	FRDGBufferRef PersistentRecordsBuffer = nullptr;
 };
 
 // One instance stream: its upload layout, the upload and BLAS address buffers, and the dispatch that writes its range of the TLAS instance buffer.
@@ -142,6 +198,8 @@ public:
 	}
 
 private:
+
+	void BuildPersistentInstances(FRDGBuilder& GraphBuilder, const FRayTracingInstanceStreamBuildParams& Params);
 
 	FRayTracingInstanceStreamData Data;
 
