@@ -307,7 +307,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
 	static UAFUNCOOKEDONLY_API bool RemoveCategory(UUAFRigVMAsset* InAsset, const FString& CategoryName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
-	/** Renames a variable in an UAF asset, updating all references across the project */
+	/**
+	 * Renames a variable in a UAF asset and updates its references.
+	 * Returns false and changes nothing if the variable is not found, or if the new name is None or another entry in the asset uses it.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
 	static UAFUNCOOKEDONLY_API bool RenameVariable(UUAFRigVMAsset* InAsset, FName InVariableName, FName InNewName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 

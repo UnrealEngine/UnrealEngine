@@ -366,8 +366,12 @@ struct FUtils
 	// Deletes the provided variable entry from its editor data, removing any references across the project its assets 
 	static UE_API void DeleteVariable(UAnimNextVariableEntry* VariableEntry, bool bSetupUndoRedo = true, bool bPrintPythonCommands = true);
 
-	// Deletes the provided variable entry from its editor data, renaming any references across the project its assets to reference it by the NewName
-	static UE_API void RenameVariable(UAnimNextVariableEntry* VariableEntry, const FName NewName, bool bSetupUndoRedo = true, bool bPrintPythonCommands = true);
+	/**
+	 * Renames VariableEntry to NewName and updates the references to it.
+	 * A public variable updates the references in all assets of the project, and other variables update the references in their own asset.
+	 * Returns false and changes nothing if VariableEntry is null, NewName is None, or another entry in the same asset uses NewName.
+	 */
+	static UE_API bool RenameVariable(UAnimNextVariableEntry* VariableEntry, const FName NewName, bool bSetupUndoRedo = true, bool bPrintPythonCommands = true);
 
 	// Moves the provided variable entry from its editor data to the NewOuter, replacing any references across the project its assets to reference it by its new outer asset
 	static UE_API UAnimNextVariableEntry* MoveVariableToAsset(UAnimNextVariableEntry* VariableEntry, UUAFRigVMAsset* NewOuter, bool bSetupUndoRedo = true, bool bPrintPythonCommands = true);
