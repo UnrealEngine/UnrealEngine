@@ -1687,6 +1687,17 @@ void FSkeletalMeshEditorNotifier::HandleNotification(const TArray<FName>& BoneNa
 			{
 				SkeletonTree->SetSelectedBone(BoneName, ESelectInfo::Direct);
 			}
+
+			// Bones hidden by the search can't be selected (e.g. selected by a tool or script): clear it and retry
+			const bool bIsSelectionIncomplete = SkeletonTree->GetSelectedItems().Num() < BoneNames.Num();
+			if (bIsSelectionIncomplete)
+			{
+				SkeletonTree->ClearSearchText();
+				for (const FName BoneName: BoneNames)
+				{
+					SkeletonTree->SetSelectedBone(BoneName, ESelectInfo::Direct);
+				}
+			}
 		}
 		break;
 	case ESkeletalMeshNotifyType::BonesRenamed:
