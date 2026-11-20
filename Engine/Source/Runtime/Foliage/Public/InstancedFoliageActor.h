@@ -17,6 +17,7 @@
 #include "InstancedFoliageActor.generated.h"
 
 #if WITH_EDITOR
+class UFoliageInstancedStaticMeshComponent;
 class UProceduralFoliageComponent;
 struct FActorPartitionIdentifier;
 #endif
@@ -314,6 +315,13 @@ private:
 	bool DeleteInstancesForProceduralFoliageComponentInternal(const FGuid& InProceduralGuid, bool bInRebuildTree, bool bInDeleteAll);
 	static void AddInstancesInternal(UObject* WorldContextObject, UFoliageType* InFoliageType, const TArray<FTransform>& InTransforms, bool bInWaitForTreeBuild);
 	
+	/**
+	 * Removes the instances of the foliage type that owns InComponent, for when the component is destroyed outside of the foliage tools (e.g. deleted from the Details panel).
+	 * Without this, the foliage type keeps instances that no longer have a component, which every instance edit and selection code path asserts against.
+	 */
+	void RemoveInstancesForDestroyedComponent(UFoliageInstancedStaticMeshComponent* InComponent);
+	friend class UFoliageInstancedStaticMeshComponent;
+
 	friend class UFoliageEditorSubsystem;
 	FOLIAGE_API bool MoveInstancesForMovedComponent(UActorComponent* InComponent);
 	FOLIAGE_API void UpdateInstancePartitioningForMovedComponent(UActorComponent* InComponent);
