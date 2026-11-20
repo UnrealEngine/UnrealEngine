@@ -8,6 +8,7 @@
 #include "Factory/AnimAssetParams.h" // for EAnimAssetLoopMode
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimNodes/IUAFAnimNodeBlendSpacePlayer.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimOpCore/UAFAnimOpArrayView.h"
@@ -93,7 +94,7 @@ namespace UE::UAF
 		UE_API virtual FName GetAssetPropertyName() const override;
 	};
 
-	class FUAFBlendSpacePlayerNode : public FUAFAnimNode, public IUAFAnimNodeTimeline
+	class FUAFBlendSpacePlayerNode : public FUAFAnimNode, public IUAFAnimNodeTimeline, public IUAFAnimNodeBlendSpacePlayer
 	{
 	public:
 		typedef FUAFBlendSpacePlayerNodeDesc DescType;
@@ -109,6 +110,11 @@ namespace UE::UAF
 		// IUAFAnimNodeTimeline
 		UE_API virtual void GetTimelineState(FUAFAnimNodeTimelineState& OutTimelineState) const override;
 
+		// IUAFAnimNodeBlendSpacePlayer
+		UE_API virtual const UBlendSpace* GetBlendSpace() const override;
+		UE_API virtual const IUAFAnimNodeTimeline& GetTimeline() const override;
+		UE_API virtual void SetBlendParameters(const FVector& BlendParameters) override;
+
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;
 		UE_API virtual UStruct* GetDebugStruct() const override;
@@ -120,6 +126,12 @@ namespace UE::UAF
 
 		int32 FindHighestWeightedChildIndex() const;
 
+		// The phase the highest weighted sample is at, so a sample that joins can start there. None without one
+		FUAFAnimNodeTimelineInitParams GetLeadingSamplePhase() const;
+
+		// The position to sample at: the nearest Blend Space Parameter Override above us, else our own inputs
+		FVector GetBlendParameters(FUAFAnimGraphUpdateContext& Context) const;
+
 		struct FSampleState
 		{
 			// The sub-graph root node data for this sample
@@ -127,9 +139,16 @@ namespace UE::UAF
 
 			// Sub-graph root node for this sample
 			FUAFAnimNodePtr RootNode;
+
+			// Whether the sample contributed to the last update, so one that joins can be told apart
+			bool bIsActive = false;
 		};
 
 		const FUAFBlendSpacePlayerNodeDesc& Data;
+
+		// Copied from the desc so SetBlendParameters can override them without touching the shared desc
+		FBindableFloat XAxisSamplePoint = 0.0f;
+		FBindableFloat YAxisSamplePoint = 0.0f;
 
 		// Cached value of the blend space we are playing
 		TObjectPtr<const UBlendSpace> BlendSpace;
