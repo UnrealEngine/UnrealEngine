@@ -21,7 +21,6 @@
 	#include "LumenMaterial.ush"
 	#include "LumenReflectionsCombine.ush"
 #endif
-#include "../PathTracing/Utilities/PathTracingRandomSequence.ush"
 #include "LumenHardwareRayTracingPayloadCommon.ush"
 #include "LumenHardwareRayTracingCommon.ush"
 #define LUMEN_WORLD_CACHE_RW 1
@@ -222,9 +221,33 @@ void AddDebugVertex(FDebugContext DebugContext, float3 TranslatedWorldPosition, 
 
 #if !COMPUTESHADER
 
-FRayDesc CreatePathRay(inout FRandomSequence RandSequence, float3 TranslatedWorldPosition, float3 WorldNormal, float2 RayBias)
+// Stateless PCG hash per sample dimension
+#define PATH_RANDOM_GBUFFER_RAY			0	// xy direction, z lobe
+#define PATH_RANDOM_LIGHT_SAMPLING		1	// x light sampler, y local light iterator
+#define PATH_RANDOM_AREA_LIGHT			2	// xy area light direction, separate as it's only used for a valid light sample
+#define PATH_RANDOM_RUSSIAN_ROULETTE	3	// x
+#define PATH_RANDOM_PATH_DIRECTION		4	// xy next path direction
+#define PATH_RANDOM_NUM_DIMENSIONS		5
+
+int3 GetPathRandomSeed(uint2 TileCoord, uint Dimension)
 {
-	const float4 HemisphereSample = CosineSampleHemisphereConcentric(RandSequence.Get2D());
+	const uint FirstDimension = (LumenWorldCacheFrameIndex * MaxBounces + BounceIndex) * PATH_RANDOM_NUM_DIMENSIONS;
+	return int3(TileCoord, FirstDimension + Dimension);
+}
+
+float3 GetPathRandom16(uint2 TileCoord, uint Dimension)
+{
+	return Rand16ToFloat(Rand3DPCG16(GetPathRandomSeed(TileCoord, Dimension)));
+}
+
+float3 GetPathRandom32(uint2 TileCoord, uint Dimension)
+{
+	return Rand32ToFloat(Rand3DPCG32(GetPathRandomSeed(TileCoord, Dimension)));
+}
+
+FRayDesc CreatePathRay(float2 E, float3 TranslatedWorldPosition, float3 WorldNormal, float2 RayBias)
+{
+	const float4 HemisphereSample = CosineSampleHemisphereConcentric(E);
 
 	FRayDesc Ray;
 	Ray.Origin = TranslatedWorldPosition;
@@ -246,7 +269,7 @@ float3 GetBackfaceDiffuseColor(FLumenMaterialData Material)
 }
 
 // First bounce from the GBuffer, following LumenScreenProbeGather and LumenReflection
-FRayDesc CreateGBufferRay(inout FRandomSequence RandSequence, FLumenMaterialData Material, float3 TranslatedWorldPosition)
+FRayDesc CreateGBufferRay(uint2 TileCoord, FLumenMaterialData Material, float3 TranslatedWorldPosition)
 {
 	const float3 CameraVector = GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
 	const float TopLayerRoughness = max(ApplyLumenReflectionsSmoothBias(Material.TopLayerRoughness), MIN_ROUGHNESS);
@@ -270,13 +293,14 @@ FRayDesc CreateGBufferRay(inout FRandomSequence RandSequence, FLumenMaterialData
 	const float ReflectionProbability = WeightSum > 0.0f ? ReflectionWeight / WeightSum : 0.0f;
 	const float BackfaceDiffuseProbability = WeightSum > 0.0f ? BackfaceDiffuseWeight / WeightSum : 0.0f;
 
-	const float LobeRand = RandSequence.Get1D();
+	const float3 GBufferRayRandom = GetPathRandom16(TileCoord, PATH_RANDOM_GBUFFER_RAY);
+	const float LobeRand = GBufferRayRandom.z;
 
 	FRayDesc Ray;
 
 	if (LobeRand < ReflectionProbability)
 	{
-		const float2 E = RandSequence.Get2D();
+		const float2 E = GBufferRayRandom.xy;
 
 		Ray.Origin = TranslatedWorldPosition;
 		Ray.TMin = 0.0;
@@ -304,7 +328,7 @@ FRayDesc CreateGBufferRay(inout FRandomSequence RandSequence, FLumenMaterialData
 		const bool bBackfaceDiffuse = LobeRand < ReflectionProbability + BackfaceDiffuseProbability;
 		const float3 WorldNormal = bBackfaceDiffuse ? -Material.WorldNormal : Material.WorldNormal;
 
-		Ray = CreatePathRay(RandSequence, TranslatedWorldPosition, WorldNormal, GBufferRayBias);
+		Ray = CreatePathRay(GBufferRayRandom.xy, TranslatedWorldPosition, WorldNormal, GBufferRayBias);
 	}
 
 	return Ray;
@@ -346,13 +370,15 @@ float3 EvaluateLightIrradiance(FDeferredLightData LightData, float3 WorldNormal,
 	return Irradiance;
 }
 
-float3 SampleDirectIrradiance(inout FRandomSequence RandSequence, float3 TranslatedWorldPosition, float3 WorldNormal, uint2 TraceCoord, uint LinearCoord, FDebugContext DebugContext)
+float3 SampleDirectIrradiance(float3 TranslatedWorldPosition, float3 WorldNormal, uint2 TraceCoord, uint LinearCoord, FDebugContext DebugContext)
 {
 	const FCulledWorldLightList CullData = GetCulledWorldLightList(TranslatedWorldPosition);
 
-	FLightSampler LightSampler = InitLightSampler(RandSequence.Get1D());
+	const float3 LightSamplingRandom = GetPathRandom32(TraceCoord, PATH_RANDOM_LIGHT_SAMPLING);
 
-	FLocalLightIterator LocalLightIterator = InitLocalLightIterator(CullData.NumLights, RandSequence.Get1D());
+	FLightSampler LightSampler = InitLightSampler(LightSamplingRandom.x);
+
+	FLocalLightIterator LocalLightIterator = InitLocalLightIterator(CullData.NumLights, LightSamplingRandom.y);
 	while (LocalLightIterator.HasNext())
 	{
 		const uint LightIndex = CullData.GetForwardLightIndex(LocalLightIterator.GetIndex());
@@ -384,7 +410,7 @@ float3 SampleDirectIrradiance(inout FRandomSequence RandSequence, float3 Transla
 	{
 		const FDeferredLightData LightData = GetRayTracedLightData(CandidateSample.LightIndex, /*bApplyIndirectLightScale*/ true);
 
-		const FShadowRay ShadowRay = SampleAreaLightDirection(LightData, TranslatedWorldPosition, RandSequence.Get2D());
+		const FShadowRay ShadowRay = SampleAreaLightDirection(LightData, TranslatedWorldPosition, GetPathRandom16(TraceCoord, PATH_RANDOM_AREA_LIGHT).xy);
 
 		FRayDesc Ray = (FRayDesc)0;
 		Ray.Origin = TranslatedWorldPosition;
@@ -457,8 +483,6 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 	const uint PathIndex = TileCoord.y * NumPathTiles.x + TileCoord.x;
 	const FDebugContext DebugContext = InitWorldCacheDebugContext(TileCoord);
 
-	FRandomSequence RandSequence = RandomSequenceCreate(PathIndex + BounceIndex * NumPathTiles.x * NumPathTiles.y, LumenWorldCacheFrameIndex);
-
 	FWorldCachePathState PathState = InitPathState();
 	FRayDesc Ray;
 
@@ -479,7 +503,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 		}
 
 		const float3 PixelTranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.SceneDepth);
-		Ray = CreateGBufferRay(RandSequence, Material, PixelTranslatedWorldPosition);
+		Ray = CreateGBufferRay(TileCoord, Material, PixelTranslatedWorldPosition);
 
 		PathState.PathThroughput = 1.0f;
 	}
@@ -531,7 +555,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 		#endif
 
 			float3 Lighting = Payload.GetRadiance();
-			Lighting += Albedo * (1.0f / PI) * SampleDirectIrradiance(RandSequence, HitTranslatedWorldPosition, HitNormal, TileCoord, PathIndex, DebugContext);
+			Lighting += Albedo * (1.0f / PI) * SampleDirectIrradiance(HitTranslatedWorldPosition, HitNormal, TileCoord, PathIndex, DebugContext);
 
 			// Backpropagate hit lighting to the previous vertex
 			if (PathState.PreviousVertexEntryIndex != LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
@@ -559,7 +583,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 					PathThroughput *= Luminance(Albedo);
 					const float ContinuationProbability = saturate(sqrt(PathThroughput));
 
-					if (RandSequence.Get1D() < ContinuationProbability)
+					if (GetPathRandom16(TileCoord, PATH_RANDOM_RUSSIAN_ROULETTE).x < ContinuationProbability)
 					{
 						PathThroughput *= 1.0 / ContinuationProbability;
 					}
@@ -574,7 +598,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 			}
 		}
 
-		const FRayDesc NextRay = CreatePathRay(RandSequence, HitTranslatedWorldPosition, HitNormal, RayHitRayBias);
+		const FRayDesc NextRay = CreatePathRay(GetPathRandom16(TileCoord, PATH_RANDOM_PATH_DIRECTION).xy, HitTranslatedWorldPosition, HitNormal, RayHitRayBias);
 
 		NextPathState.RayOrigin = NextRay.Origin;
 		NextPathState.RayDirection = NextRay.Direction;
