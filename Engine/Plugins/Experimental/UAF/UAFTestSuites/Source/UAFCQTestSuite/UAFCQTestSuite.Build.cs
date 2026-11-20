@@ -83,6 +83,7 @@ public class UAFCQTestSuite : ModuleRules
 				"ControlRig",
 				"PoseSearch",
 				"UAFPoseSearch",
+				"UAFMirroring",
 				"AnimationModifiers",
 				"RigVMEditor",
 				"ControlRigEditor",

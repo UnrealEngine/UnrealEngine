@@ -14,6 +14,9 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
+#include "UAF/AnimNodes/UAFSequencePlayerNode.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/Notify/UAFNotifyInjectionUtils.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
 #include "UAF/AnimOpCore/UAFAnimOpNotifyEvaluator.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
@@ -669,6 +672,24 @@ namespace UE::UAF
 			return Node;
 		}
 	};
+
+	// Makes a sequence player directly, so that no implicit injection site wraps it whatever its sequence carries.
+	USTRUCT()
+	struct FUAFTestBareSequencePlayerDesc : public FUAFAnimNodeDesc
+	{
+		GENERATED_BODY()
+
+		UPROPERTY()
+		TObjectPtr<UAnimSequence> Sequence;
+
+		// FUAFAnimNodeDesc impl
+		virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override
+		{
+			// Made without MakeAnimNode, so no implicit site goes around it whatever the sequence carries.
+			constexpr bool bAddRef = false;
+			return FUAFAnimNodePtr(new FUAFSequencePlayerNode(Context, Sequence.Get(), EAnimAssetLoopMode::ForceLoop), bAddRef);
+		}
+	};
 }
 
 // Immediate spawn-modifier notify that spawns the test modifier above for its span duration.
@@ -732,6 +753,10 @@ namespace UE::UAF
 		void SetPoseAttributeRequestsView(const FUAFPoseAttributeRequestsView* InRequestsView) { RequestsView = InRequestsView; }
 
 		inline static int32 FulfilledRequestCount = 0;
+
+		// A transform the source publishes next to its request results, under a name no request has. None by default.
+		inline static FName UnrequestedTransformName;
+		inline static FTransform UnrequestedTransform = FTransform::Identity;
 	};
 
 	struct FUAFTestMotionSourceNode;

@@ -13,7 +13,10 @@ struct FUAFNotifyPayload;
 
 #define UE_API UAFANIMNODE_API
 
-/** Base for immediate notifies that spawn a modifier node injected at a named site. */
+/**
+ * Base for immediate notifies that spawn a modifier node injected at a site.
+ * The site is the authored one tagged with SiteTag, or with no SiteTag, the implicit site created with the player that fires it.
+ */
 UCLASS(MinimalAPI, Abstract, Blueprintable, Const, hidecategories=Object, collapsecategories)
 class UUAFSpawnModifierNotifyState : public UUAFAnimNotifyState
 {
@@ -29,9 +32,31 @@ public:
 	 */
 	UE_API virtual TInstancedStruct<UE::UAF::FUAFNotifyInjectedModifierDesc> MakeModifierNodeDesc(const FUAFNotifyPayload& InPayload) const;
 
-	// Tag of the injection site to add our modifier at.
+#if WITH_EDITOR
+	//~ Begin UObject Interface
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditUndo() override;
+	//~ End UObject Interface
+
+	//~ Begin UAnimNotifyState Interface
+	UE_API virtual void OnAnimNotifyCreatedInEditor(FAnimNotifyEvent& ContainingAnimNotifyEvent) override;
+	//~ End UAnimNotifyState Interface
+#endif
+
+	// Tag of the authored injection site to add our modifier at.
+	// Empty means the site created with the player that fires this notify; an authored site never takes an untagged request.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Injection")
 	FGameplayTag SiteTag;
+
+#if WITH_EDITOR
+private:
+	// Listens to the notify changes of the owning asset, which the notify panel and the scripting library both report.
+	void ListenToOwnerNotifyChanges();
+
+	// Rewrites the UUAFNotifyAssetInfo of the owning asset.
+	void UpdateOwnerNotifyAssetInfo();
+#endif
 };
 
 #undef UE_API

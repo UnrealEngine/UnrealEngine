@@ -401,6 +401,48 @@ namespace UE::UAF
 		friend struct FUAFAnimNodeInjectionAccess;
 	};
 
+	/**
+	 * A bundle of nodes that are created together as one chain, such as a player and the modifiers its creator puts over it.
+	 * It allows nodes to self organize in the chain, so a node creator can choose at the point of creation
+	 * to defer ordering to the nodes or to handle the per-node logic itself.
+	 * Open one with TUAFScopedTypeGuard around their creation. A node type joins from its PostMakeAnimNode.
+	 */
+	struct FUAFNodeBundleScope
+	{
+		static constexpr FUAFScopedTypeId TypeId = FUAFScopedTypeId::MakeFromString(TEXT("FUAFNodeBundleScope"));
+
+		// Adds a node of the bundle, which the other nodes of the bundle find by Id. A later node with the same Id takes its place.
+		void Add(FUAFAnimNodeInterfaceId Id, const FUAFAnimNodePtr& Node)
+		{
+			for (TPair<FUAFAnimNodeInterfaceId, FUAFAnimNodePtr>& Entry : Nodes)
+			{
+				if (Entry.Key == Id)
+				{
+					Entry.Value = Node;
+					return;
+				}
+			}
+			Nodes.Emplace(Id, Node);
+		}
+
+		// Returns the node of the bundle that was added under Id, or nullptr.
+		FUAFAnimNode* Find(FUAFAnimNodeInterfaceId Id) const
+		{
+			for (const TPair<FUAFAnimNodeInterfaceId, FUAFAnimNodePtr>& Entry : Nodes)
+			{
+				if (Entry.Key == Id)
+				{
+					return Entry.Value.GetReference();
+				}
+			}
+			return nullptr;
+		}
+
+	private:
+		// A bundle holds one or two of these
+		TArray<TPair<FUAFAnimNodeInterfaceId, FUAFAnimNodePtr>, TInlineAllocator<2>> Nodes;
+	};
+
 	// Constructs a new anim node of the specified type with the provided arguments and returns a smart pointer to it
 	// A node can keep a reference to the desc that it receives, so that desc must outlive the node. For a desc that
 	// the caller does not keep, such as a local desc, use MakeAnimNodeWithDesc
@@ -696,7 +738,14 @@ namespace UE::UAF
 	{
 		// No need to increment the reference, it initializes to 1 already for us
 		constexpr bool bAddRef = false;
-		return FUAFAnimNodePtr(new AnimNodeType(Context, Forward<ArgTypes>(Args)...), bAddRef);
+		FUAFAnimNodePtr Node(new AnimNodeType(Context, Forward<ArgTypes>(Args)...), bAddRef);
+
+		// A node type with a static PostMakeAnimNode finishes its own creation here. It can replace the node, such as by wrapping it.
+		if constexpr (requires (FUAFAnimGraphUpdateContext& Ctx, FUAFAnimNodePtr& InOutNode) { AnimNodeType::PostMakeAnimNode(Ctx, InOutNode); })
+		{
+			AnimNodeType::PostMakeAnimNode(Context, Node);
+		}
+		return Node;
 	}
 
 	template<class InterfaceType>

@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Math/Vector.h"
+#include "Templates/Function.h"
+#include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceId.h"
 
 class UBlendSpace;
@@ -29,5 +31,8 @@ namespace UE::UAF
 		// Sets the position to sample the blend space at (X and Y, Z is ignored)
 		// This clears any existing bindings. A Blend Space Parameter Override above the player still wins.
 		virtual void SetBlendParameters(const FVector& BlendParameters) = 0;
+
+		// Puts a modifier, such as a mirror, over each sample. MakeModifier makes it over the node it is given.
+		virtual void AddSampleModifier(FUAFAnimGraphUpdateContext& Context, TFunctionRef<FUAFAnimNodePtr(FUAFAnimGraphUpdateContext&, const FUAFAnimNodePtr&)> MakeModifier) = 0;
 	};
 }

@@ -355,6 +355,7 @@ namespace UE::UAF
 					Entry.Weight = CapturedNotifyWeight;
 					Entry.bIsBlendingOut = bCapturedNotifyIsBlendingOut;
 					Entry.Source = AnimNotifyEntries;
+					Entry.InjectionSite = Evaluator.GetInjectionSite();
 				}
 			}
 		}
@@ -381,6 +382,7 @@ namespace UE::UAF
 				Entry.Weight = CapturedNotifyWeight;
 				Entry.bIsBlendingOut = bCapturedNotifyIsBlendingOut;
 				Entry.Source = AnimNotifyEntries;
+				Entry.InjectionSite = Evaluator.GetInjectionSite();
 			}
 		}
 	}

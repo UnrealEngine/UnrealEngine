@@ -82,6 +82,9 @@ namespace UE::UAF
 		UE_API virtual UStruct* GetDebugStruct() const override;
 #endif
 
+		// Called by MakeAnimNode. Puts an implicit notify injection site around the node when its composite asks for one.
+		UE_API static void PostMakeAnimNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr& InOutNode);
+
 		// IUAFAnimNodeTimeline
 		UE_API virtual FPhaseValue ComputePhaseVelocity(float DeltaTime) override;
 		UE_API virtual void GetTimelineState(FUAFAnimNodeTimelineState& OutTimelineState) const override;

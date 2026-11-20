@@ -29,6 +29,9 @@ namespace UE::UAF
 
 		// Clears the cached notifies so nothing is dispatched this frame.
 		void ClearNotifies();
+
+		// Adds the given notify entries, which are moved from.
+		void AppendNotifies(TArray<FUAFNotifyDispatchEntry>&& InNotifies);
 		
 		// FUAFAnimOp impl
 		UE_API virtual void EvaluateNotifies(FUAFAnimOpNotifyEvaluator& Evaluator) override;
@@ -50,6 +53,11 @@ namespace UE::UAF
 		return Entry;
 	}
 	
+	inline void FUAFAppendNotifiesAnimOp::AppendNotifies(TArray<FUAFNotifyDispatchEntry>&& InNotifies)
+	{
+		Notifies.Append(MoveTemp(InNotifies));
+	}
+
 	inline void FUAFAppendNotifiesAnimOp::ClearNotifies()
 	{
 		Notifies.Reset();

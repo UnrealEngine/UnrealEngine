@@ -4,6 +4,7 @@
 
 #include "CQTest.h"
 #include "UAFMontageSlotInertializationTestTypes.h"
+#include "NotifyHandlerTestTypes.h"
 
 #include "AnimNode/UAFRunAnimNodeComponent.h"
 #include "Animation/AnimData/IAnimationDataController.h"
@@ -23,6 +24,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "UAF/AnimNodes/Montage/UAFMontageSlotNode.h"
+#include "UAF/Notify/UAFNotifyAssetInfo.h"
 #include "UObject/StrongObjectPtr.h"
 
 namespace UE::UAF::Tests::MontageSlotInertialization
@@ -290,6 +292,67 @@ TEST_CLASS(FUAFMontageSlotInertializationTests, "Animation.UAF.Montage")
 		}
 
 		return Assert.IsFalse(bInertializing, TEXT("The inertial transition was not pruned after its duration"));
+	}
+
+	// Puts a spawn modifier notify state with no SiteTag on the sequence the montage plays, over [InStart, InStart + InDuration].
+	// The graph of these tests authors no injection site, so a modifier can only spawn at the implicit site of the montage player.
+	[[nodiscard]] bool AddUntaggedSpawnStateToMontageSequence(float InStart, float InDuration)
+	{
+		UAnimSequence* Sequence = Cast<UAnimSequence>(Montage->SlotAnimTracks[0].AnimTrack.AnimSegments[0].GetAnimReference());
+		if (!Assert.IsNotNull(Sequence, TEXT("The montage plays no sequence")))
+		{
+			return false;
+		}
+
+		FAnimNotifyEvent NotifyEvent;
+		NotifyEvent.NotifyName = TEXT("TestUAFSpawnState");
+		NotifyEvent.NotifyStateClass = NewObject<UUAFTestSpawnModifierNotifyState>(Sequence);
+		NotifyEvent.SetTime(InStart);
+		NotifyEvent.SetDuration(InDuration);
+		NotifyEvent.TrackIndex = 0;
+		Sequence->Notifies.Add(NotifyEvent);
+
+		// What placing the state in the editor does
+		return Assert.IsTrue(UE::UAF::Notify::UpdateNotifyAssetInfo(*Sequence), TEXT("The sequence was not flagged"))
+			&& Assert.IsTrue(UE::UAF::Notify::NeedsImplicitInjectionSite(*Montage), TEXT("The montage does not read the flag of its sequence"));
+	}
+
+	TEST_METHOD(UntaggedSpawnNotify_SpawnsAtTheMontagePlayersImplicitSite)
+	{
+		using namespace UE::UAF::Tests::MontageSlotInertialization;
+
+		UE::UAF::FUAFTestNotifySpawnedModifierNode::ResetCounters();
+		ASSERT_THAT(IsTrue(AddUntaggedSpawnStateToMontageSequence(/*InStart*/ 0.2f, /*InDuration*/ 0.5f)));
+		ASSERT_THAT(IsTrue(StartSystem(/*bSupportInertialization*/ false)));
+
+		ASSERT_THAT(IsTrue(MeshComponent->GetAnimInstance()->Montage_Play(Montage.Get()) > 0.0f));
+
+		// Inside the span: the montage player emitted the notify from inside its site, and the modifier spawned there
+		Tick(FMath::CeilToInt(0.45f / DeltaTime));
+		ASSERT_THAT(AreEqual(UE::UAF::FUAFTestNotifySpawnedModifierNode::AliveCount, 1));
+
+		// Past the span: the notify end took the modifier out again
+		Tick(FMath::CeilToInt(0.5f / DeltaTime));
+		ASSERT_THAT(AreEqual(UE::UAF::FUAFTestNotifySpawnedModifierNode::AliveCount, 0));
+	}
+
+	TEST_METHOD(UntaggedSpawnNotify_StoppedMontageTakesItsModifierWithIt)
+	{
+		using namespace UE::UAF::Tests::MontageSlotInertialization;
+
+		UE::UAF::FUAFTestNotifySpawnedModifierNode::ResetCounters();
+		ASSERT_THAT(IsTrue(AddUntaggedSpawnStateToMontageSequence(/*InStart*/ 0.2f, /*InDuration*/ 5.0f)));
+		ASSERT_THAT(IsTrue(StartSystem(/*bSupportInertialization*/ false)));
+
+		UAnimInstance* AnimInstance = MeshComponent->GetAnimInstance();
+		ASSERT_THAT(IsTrue(AnimInstance->Montage_Play(Montage.Get()) > 0.0f));
+		Tick(FMath::CeilToInt(0.45f / DeltaTime));
+		ASSERT_THAT(AreEqual(UE::UAF::FUAFTestNotifySpawnedModifierNode::AliveCount, 1));
+
+		// The montage stops inside the span. Its player and the site around it go, and the modifier with them.
+		AnimInstance->Montage_Stop(0.0f, Montage.Get());
+		Tick(4);
+		ASSERT_THAT(AreEqual(UE::UAF::FUAFTestNotifySpawnedModifierNode::AliveCount, 0));
 	}
 
 	TEST_METHOD(InertialPlay_BlendsAwayFromTheInputPose)

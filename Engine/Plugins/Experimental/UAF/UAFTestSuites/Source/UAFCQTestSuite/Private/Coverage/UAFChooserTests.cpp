@@ -38,6 +38,9 @@
 #include "UAF/AnimNodes/UAFBlendSpacePlayerNode.h"
 #include "Animation/BlendSpace1D.h"
 #include "AnimNode/UAFProxyPlayerNode.h"
+#include "Animation/MirrorDataTable.h"
+#include "NotifyHandlerTestTypes.h"
+#include "UAF/Notify/UAFNotifyAssetInfo.h"
 #include "BindableValue/UAFPropertyBinding.h"
 #include "LookupProxy.h"
 #include "Engine/UserDefinedEnum.h"
@@ -821,6 +824,72 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 			Runner->Tick(Dt, 2);
 			ASSERT_THAT(IsNear(First + 0.3f, Runner->ReadTimeOr(-1.0f), 0.01f, TEXT("Clip advances at 1.5x")));
 		}
+	}
+
+	// A mirrored pick of a sequence with a spawn modifier notify that names no SiteTag: the modifier spawns at the implicit
+	// notify injection site of the player, and the mirror the Chooser Player adds is inside that site, so the modifier runs after it.
+	TEST_METHOD(Player_MirrorGoesInsideTheImplicitInjectionSite)
+	{
+		USkeletalMesh* Mesh = LoadCube();
+		ASSERT_THAT(IsNotNull(Mesh));
+		UAnimSequence* Clip = MakeMarkerSequence(Mesh->GetSkeleton(), 2.0f, 1.0f, true);
+
+		FAnimNotifyEvent NotifyEvent;
+		NotifyEvent.NotifyName = TEXT("TestUAFSpawnState");
+		NotifyEvent.NotifyStateClass = NewObject<UUAFTestSpawnModifierNotifyState>(Clip);
+		NotifyEvent.SetTime(0.2f);
+		NotifyEvent.SetDuration(1.0f);
+		NotifyEvent.TrackIndex = 0;
+		Clip->Notifies.Add(NotifyEvent);
+		// What placing the state in the editor does
+		ASSERT_THAT(IsTrue(UE::UAF::Notify::UpdateNotifyAssetInfo(*Clip)));
+
+		UMirrorDataTable* MirrorDataTable = NewObject<UMirrorDataTable>(GetTransientPackage(), NAME_None, RF_Transient);
+		MirrorDataTable->RowStruct = FMirrorTableRow::StaticStruct();
+		MirrorDataTable->Skeleton = Mesh->GetSkeleton();
+		MirrorDataTable->MirrorAxis = EAxis::X;
+
+		UUAFAnimChooserTable* Table = NewChooserTable();
+		AddAssetRow(Table, Clip);
+		FOutputBoolColumn& Mirror = AddColumn<FOutputBoolColumn>(Table);
+		Mirror.InputValue = MakeContextParam<FBoolContextProperty>(1, GET_MEMBER_NAME_CHECKED(FChooserPlayerSettings, bMirror));
+		Mirror.RowValues = { true };
+
+		TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> PlayerDesc = MakeChooserPlayerDesc(Table, EChooserEvaluationFrequency::OnBecomeRelevant, 0.0f);
+		PlayerDesc.GetMutable<UE::UAF::Chooser::FUAFChooserPlayerNodeDesc>().MirrorDataTable = MirrorDataTable;
+
+		UE::UAF::FUAFTestNotifySpawnedModifierNode::ResetCounters();
+		UUAFSharedVariables* SV = MakeChooserVariables(TEXT("SV_CovChooser_MirrorSite"));
+		ASSERT_THAT(IsNotNull(SV));
+		TUniquePtr<FCoverageRunner> Runner;
+		ASSERT_THAT(AreEqual(FString(), Launch(PlayerDesc, SV, Mesh, Runner)));
+
+		// Inside the notify window
+		Runner->Tick(Dt, 6);
+		ASSERT_THAT(AreEqual(UE::UAF::FUAFTestNotifySpawnedModifierNode::AliveCount, 1));
+
+		// The spawned modifier, then the mirror, then the player
+		const UE::UAF::FUAFAnimNode* SpawnedModifier = nullptr;
+		for (const TPair<const UE::UAF::FUAFAnimNode*, int32>& LiveNode : UE::UAF::FUAFTestNotifySpawnedModifierNode::GetLiveNodes())
+		{
+			SpawnedModifier = LiveNode.Key;
+		}
+		ASSERT_THAT(IsNotNull(SpawnedModifier));
+		if (SpawnedModifier == nullptr)
+		{
+			return;
+		}
+		ASSERT_THAT(AreEqual(SpawnedModifier->GetNumChildren(), 1));
+
+		const UE::UAF::FUAFAnimNode* MirrorNode = SpawnedModifier->GetChildAt(0).GetReference();
+		ASSERT_THAT(IsNotNull(MirrorNode));
+		ASSERT_THAT(IsTrue(MirrorNode->IsModifier(), TEXT("The mirror is directly below the spawned modifier")));
+		ASSERT_THAT(AreEqual(MirrorNode->GetNumChildren(), 1));
+
+		const UE::UAF::FUAFAnimNode* PlayerNode = MirrorNode->GetChildAt(0).GetReference();
+		ASSERT_THAT(IsNotNull(PlayerNode));
+		ASSERT_THAT(IsFalse(PlayerNode->IsModifier()));
+		ASSERT_THAT(AreEqual(PlayerNode->GetNumChildren(), 0));
 	}
 
 	// CovID: G3-087 - Blend output columns (Blend Time, Force Looping) are inert with the UAF Chooser Player: the blend
