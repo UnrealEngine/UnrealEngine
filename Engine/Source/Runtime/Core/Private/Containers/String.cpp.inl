@@ -683,13 +683,13 @@ bool UE_STRING_CLASS::EndsWith(const ElementType* InSuffix, int32 InSuffixLen, E
 	{
 		return InSuffixLen > 0 &&
 			Len() >= InSuffixLen &&
-			!TCString<ElementType>::Stricmp(&(*this)[ Len() - InSuffixLen ], InSuffix);
+			!TCString<ElementType>::Strnicmp(&(*this)[ Len() - InSuffixLen ], InSuffix, InSuffixLen);
 	}
 	else
 	{
 		return InSuffixLen > 0 &&
 			Len() >= InSuffixLen &&
-			!TCString<ElementType>::Strcmp(&(*this)[ Len() - InSuffixLen ], InSuffix);
+			!TCString<ElementType>::Strncmp(&(*this)[ Len() - InSuffixLen ], InSuffix, InSuffixLen);
 	}
 }
 

@@ -1,14 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CoreTypes.h"
-#include "Misc/AutomationTest.h"
-#include "Misc/AssertionMacros.h"
-#include "Misc/StringBuilder.h"
+#include "Containers/AnsiString.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
+#include "Containers/Utf8String.h"
+#include "CoreTypes.h"
 #include "Internationalization/TextChar.h"
+#include "Misc/AssertionMacros.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/StringBuilder.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "Tests/TestHarnessAdapter.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -1132,3 +1135,77 @@ bool FStringAssignRangeShrinkTest::RunTest(const FString& Parameters)
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
+
+#if WITH_TESTS
+
+// Suffixes given as ranges with a length need not be null-terminated, so the comparison must not read past their end
+template <typename StringType>
+static void TestStringEndsWithUnterminatedRange()
+{
+	using CharType = typename StringType::ElementType;
+	using ViewType = TStringView<CharType>;
+
+	const StringType String(CHARTEXT(CharType, "String to test"));
+
+	// Sub-views which are followed by more characters rather than a terminator
+	const ViewType Suffix = ViewType(CHARTEXT(CharType, "testing")).Left(4);
+	const ViewType MixedCaseSuffix = ViewType(CHARTEXT(CharType, "tEsTing")).Left(4);
+	const ViewType MismatchedSuffix = ViewType(CHARTEXT(CharType, "tesxing")).Left(4);
+	CHECK(String.EndsWith(Suffix, ESearchCase::CaseSensitive));
+	CHECK(String.EndsWith(Suffix, ESearchCase::IgnoreCase));
+	CHECK_FALSE(String.EndsWith(MixedCaseSuffix, ESearchCase::CaseSensitive));
+	CHECK(String.EndsWith(MixedCaseSuffix, ESearchCase::IgnoreCase));
+	CHECK_FALSE(String.EndsWith(MismatchedSuffix, ESearchCase::CaseSensitive));
+	CHECK_FALSE(String.EndsWith(MismatchedSuffix, ESearchCase::IgnoreCase));
+
+	// String builders, which are not null-terminated until requested. Removing a suffix leaves its characters in
+	// the buffer, so the builder's contents are deterministically followed by non-null characters.
+	TStringBuilderWithBuffer<CharType, 32> Builder;
+	Builder << CHARTEXT(CharType, "testing");
+	Builder.RemoveSuffix(3);
+	TStringBuilderWithBuffer<CharType, 32> MixedCaseBuilder;
+	MixedCaseBuilder << CHARTEXT(CharType, "tEsTing");
+	MixedCaseBuilder.RemoveSuffix(3);
+	CHECK(String.EndsWith(Builder, ESearchCase::CaseSensitive));
+	CHECK(String.EndsWith(Builder, ESearchCase::IgnoreCase));
+	CHECK_FALSE(String.EndsWith(MixedCaseBuilder, ESearchCase::CaseSensitive));
+	CHECK(String.EndsWith(MixedCaseBuilder, ESearchCase::IgnoreCase));
+
+	// RemoveFromEnd shares the comparison
+	{
+		StringType Copy = String;
+		CHECK(Copy.RemoveFromEnd(Suffix, ESearchCase::CaseSensitive));
+		CHECK(Copy.Equals(StringType(CHARTEXT(CharType, "String to ")), ESearchCase::CaseSensitive));
+	}
+	{
+		StringType Copy = String;
+		CHECK_FALSE(Copy.RemoveFromEnd(MixedCaseSuffix, ESearchCase::CaseSensitive));
+		CHECK(Copy.RemoveFromEnd(MixedCaseSuffix, ESearchCase::IgnoreCase));
+		CHECK(Copy.Equals(StringType(CHARTEXT(CharType, "String to ")), ESearchCase::CaseSensitive));
+	}
+	{
+		StringType Copy = String;
+		CHECK(Copy.RemoveFromEnd(Builder, ESearchCase::CaseSensitive));
+		CHECK(Copy.Equals(StringType(CHARTEXT(CharType, "String to ")), ESearchCase::CaseSensitive));
+	}
+}
+
+TEST_CASE_NAMED(FStringEndsWithUnterminatedRangeTest, "System::Core::String::FString::EndsWithUnterminatedRange", "[Core][String][SmokeFilter]")
+{
+	SECTION("FString")
+	{
+		TestStringEndsWithUnterminatedRange<FString>();
+	}
+
+	SECTION("FUtf8String")
+	{
+		TestStringEndsWithUnterminatedRange<FUtf8String>();
+	}
+
+	SECTION("FAnsiString")
+	{
+		TestStringEndsWithUnterminatedRange<FAnsiString>();
+	}
+}
+
+#endif // WITH_TESTS
