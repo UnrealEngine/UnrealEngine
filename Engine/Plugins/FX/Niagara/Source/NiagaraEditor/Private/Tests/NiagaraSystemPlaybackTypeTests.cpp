@@ -73,4 +73,10 @@ bool FNiagaraPlaybackTypeStandardLoopingTest::RunTest(const FString& Parameters)
 	return NiagaraSystemPlaybackTypeTests::TestTemplate(*this, TEXT("/Niagara/DefaultAssets/Templates/Systems/AttributeReaderTrails.AttributeReaderTrails"), ENiagaraEmitterMode::Standard, ENiagaraSystemPlaybackType::Continuous, ENiagaraPlaybackTypeReasonCode::EmitterFollowsEndlessSystem);
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraPlaybackTypeEmitterOutlivesSystemTest, "Niagara.PlaybackType.EmitterOutlivesSystem", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraPlaybackTypeEmitterOutlivesSystemTest::RunTest(const FString& Parameters)
+{
+	return NiagaraSystemPlaybackTypeTests::TestTemplate(*this, TEXT("/Niagara/VectorFields/VectorFieldVisualizationSystem.VectorFieldVisualizationSystem"), ENiagaraEmitterMode::Standard, ENiagaraSystemPlaybackType::Continuous, ENiagaraPlaybackTypeReasonCode::EmitterOutlivesSystem);
+}
+
 #endif

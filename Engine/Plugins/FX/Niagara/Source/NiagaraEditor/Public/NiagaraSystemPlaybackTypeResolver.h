@@ -29,7 +29,7 @@ enum class ENiagaraPlaybackTypeReasonCode : uint8
 	EmitterEndedBySystem,
 	/** The emitter does not end by itself and ignores the system state ending, so the system never completes. */
 	EmitterOutlivesSystem,
-	/** Advisory: the emitter ends but its particles may never die, so with Inactive Response Complete it may never complete. */
+	/** The emitter ends but its particles are not proven to die, so with Inactive Response Complete it may never complete. Gives Undefined. */
 	ParticlesMayNeverDie,
 	/** A module other than the stock state modules writes Emitter.ExecutionState or System.ExecutionState. */
 	CustomExecutionStateWriter,
@@ -47,6 +47,12 @@ enum class ENiagaraPlaybackTypeReasonCode : uint8
 	NoEnabledEmitters,
 	/** The system or emitter has no script graph to inspect. */
 	MissingGraph,
+	/** The stock Complete If Unused module ends the system once it has had no particles for a while, which depends on how the emitters spawn. */
+	SystemCompletesWhenUnused,
+	/** The emitter manages its own life cycle with Inactive Response Continue, so it never completes and neither does the system. When the Inactive Response is not a constant it gives Undefined. */
+	EmitterWaitsForSystem,
+	/** The Particle State module never kills the emitter's particles and no other module does, so the emitter never completes. */
+	ParticlesNeverDie,
 };
 
 /** One reason contributing to a resolved playback type. */
@@ -60,12 +66,46 @@ struct FNiagaraPlaybackTypeReason
 	FString Text;
 };
 
+/** How a single enabled emitter contributes to the system's playback type. */
+enum class ENiagaraPlaybackTypeEmitterClass : uint8
+{
+	/** The emitter ends, by itself or because the system state ends it. */
+	Finite,
+	/** The emitter never ends by itself. */
+	Endless,
+	/** The emitter could not be classified. */
+	Unclassified,
+};
+
+/** The resolved life cycle of one enabled emitter, after the system state has been applied. */
+struct FNiagaraPlaybackTypeEmitterResult
+{
+	/** Unique instance name of the emitter. */
+	FName EmitterName;
+
+	ENiagaraPlaybackTypeEmitterClass Class = ENiagaraPlaybackTypeEmitterClass::Unclassified;
+
+	/** The reason that decided the emitter's class. */
+	ENiagaraPlaybackTypeReasonCode Code = ENiagaraPlaybackTypeReasonCode::InputUnreadable;
+
+	/** Life cycle settings as read from the asset, empty when they do not apply or could not be read. */
+	FString LoopBehavior;
+	FString LoopDurationMode;
+	FString LifeCycleMode;
+};
+
 /** The result of resolving a system's playback type. */
 struct FNiagaraPlaybackTypeResult
 {
 	ENiagaraSystemPlaybackType PlaybackType = ENiagaraSystemPlaybackType::Undefined;
 
+	/** The reason that best explains the playback type. */
+	ENiagaraPlaybackTypeReasonCode PrimaryCode = ENiagaraPlaybackTypeReasonCode::InputUnreadable;
+
 	TArray<FNiagaraPlaybackTypeReason> Reasons;
+
+	/** One entry per enabled emitter, in emitter handle order. */
+	TArray<FNiagaraPlaybackTypeEmitterResult> Emitters;
 
 	bool HasReason(ENiagaraPlaybackTypeReasonCode Code) const
 	{
@@ -78,9 +118,18 @@ namespace FNiagaraSystemPlaybackTypeResolver
 	/**
 	 * Works out from the asset whether the system ends by itself, ignoring the system's PlaybackTypeMode.
 	 * Only reads the graphs, it never compiles or modifies the system.
+	 * Known limits:
+	 * - It does not know whether an emitter spawns anything. An emitter whose Particle State module never kills particles is taken as endless even if it never has particles.
+	 * - An infinite or very long particle lifetime is not detected.
+	 * - A module outside /Niagara that writes the alive attribute is trusted to kill its particles, which is wrong for modules that keep some particles alive on purpose.
+	 * - Custom HLSL is matched as text, a write through anything other than an assignment to the full attribute name is missed.
+	 * - The result is only as fresh as the last load or compile. A cook that does not load the system, such as an iterative cook of an unchanged package, keeps the value it had.
 	 */
 	NIAGARAEDITOR_API FNiagaraPlaybackTypeResult Resolve(const UNiagaraSystem& System);
 }
 
 /** Stable name of a reason code, for logs and tools. */
 NIAGARAEDITOR_API const TCHAR* LexToString(ENiagaraPlaybackTypeReasonCode Code);
+
+/** Stable name of an emitter class, for logs and tools. */
+NIAGARAEDITOR_API const TCHAR* LexToString(ENiagaraPlaybackTypeEmitterClass Class);

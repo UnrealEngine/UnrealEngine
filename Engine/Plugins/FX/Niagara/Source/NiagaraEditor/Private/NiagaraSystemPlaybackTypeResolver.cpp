@@ -28,7 +28,9 @@ namespace NiagaraSystemPlaybackTypeResolverPrivate
 	const TCHAR* EmitterLifeCycleModulePath = TEXT("/Niagara/Modules/Emitter/EmitterLifeCycle.EmitterLifeCycle");
 	const TCHAR* SystemStateModulePath = TEXT("/Niagara/Modules/System/SystemState.SystemState");
 	const TCHAR* SystemLifeCycleModulePath = TEXT("/Niagara/Modules/System/SystemLifeCycle.SystemLifeCycle");
+	const TCHAR* CompleteIfUnusedModulePath = TEXT("/Niagara/Modules/System/CompleteIfUnused.CompleteIfUnused");
 	const TCHAR* ParticleStateModulePath = TEXT("/Niagara/Modules/Update/Lifetime/ParticleState.ParticleState");
+	const TCHAR* StockModulePathPrefix = TEXT("/Niagara/");
 
 	const FName NAME_EmitterExecutionState("Emitter.ExecutionState");
 	const FName NAME_SystemExecutionState("System.ExecutionState");
@@ -75,8 +77,58 @@ namespace NiagaraSystemPlaybackTypeResolverPrivate
 		/** The emitter goes inactive when the system state module ends the system, even though it manages its own loops. */
 		bool bEndedBySystem = false;
 		bool bInactiveResponseKill = false;
+		/** The emitter's Inactive Response keeps it alive until the system completes. */
+		bool bWaitsForSystem = false;
+		/** The emitter's Inactive Response is the constant Continue. */
+		bool bInactiveResponseContinue = false;
 		bool bParticlesMayNeverDie = false;
+		/** The emitter's particles can never die, so it never completes. */
+		bool bParticlesNeverDie = false;
+		/** The system has the stock Complete If Unused module, which can only end the system. */
+		bool bCompletesWhenUnused = false;
+		FString LoopBehavior;
+		FString LoopDurationMode;
+		FString LifeCycleMode;
 	};
+
+	bool IsUndefinedCause(ENiagaraPlaybackTypeReasonCode Code)
+	{
+		switch (Code)
+		{
+			case ENiagaraPlaybackTypeReasonCode::ParticlesMayNeverDie:
+			case ENiagaraPlaybackTypeReasonCode::CustomExecutionStateWriter:
+			case ENiagaraPlaybackTypeReasonCode::LegacyLoopCountNotConstant:
+			case ENiagaraPlaybackTypeReasonCode::MultipleStateModules:
+			case ENiagaraPlaybackTypeReasonCode::NoStateModule:
+			case ENiagaraPlaybackTypeReasonCode::InputNotConstant:
+			case ENiagaraPlaybackTypeReasonCode::InputUnreadable:
+			case ENiagaraPlaybackTypeReasonCode::NoEnabledEmitters:
+			case ENiagaraPlaybackTypeReasonCode::MissingGraph:
+			case ENiagaraPlaybackTypeReasonCode::EmitterWaitsForSystem:
+				return true;
+			default:
+				return false;
+		}
+	}
+
+	FString DescribeInput(const FInputValue& Value)
+	{
+		if (Value.Status == EInputStatus::NotConstant)
+		{
+			return TEXT("NotConstant");
+		}
+		if (Value.Status == EInputStatus::Unreadable)
+		{
+			return TEXT("Unreadable");
+		}
+		return Value.EnumName.IsEmpty() ? FString::FromInt(Value.IntValue) : Value.EnumName;
+	}
+
+	template<typename TEnum>
+	FString DescribeEnum(TEnum Value)
+	{
+		return StaticEnum<TEnum>()->GetNameStringByValue(int64(Value));
+	}
 
 	bool IsKillResponse(const FInputValue& InactiveResponse)
 	{
@@ -281,6 +333,26 @@ namespace NiagaraSystemPlaybackTypeResolverPrivate
 		return Value;
 	}
 
+	/** Whether the HLSL assigns to the parameter rather than only reading it. */
+	bool HlslAssigns(const FString& Hlsl, const FString& ParameterName)
+	{
+		for (int32 Index = Hlsl.Find(ParameterName, ESearchCase::CaseSensitive); Index != INDEX_NONE; Index = Hlsl.Find(ParameterName, ESearchCase::CaseSensitive, ESearchDir::FromStart, Index + ParameterName.Len()))
+		{
+			int32 Next = Index + ParameterName.Len();
+			while (Next < Hlsl.Len() && FChar::IsWhitespace(Hlsl[Next]))
+			{
+				++Next;
+			}
+			const bool bCompound = Next + 1 < Hlsl.Len() && FCString::Strchr(TEXT("+-*/%&|^"), Hlsl[Next]) != nullptr && Hlsl[Next + 1] == TEXT('=');
+			const bool bShift = Next + 2 < Hlsl.Len() && (Hlsl[Next] == TEXT('<') || Hlsl[Next] == TEXT('>')) && Hlsl[Next + 1] == Hlsl[Next] && Hlsl[Next + 2] == TEXT('=');
+			if (bCompound || bShift || (Next < Hlsl.Len() && Hlsl[Next] == TEXT('=') && (Next + 1 >= Hlsl.Len() || Hlsl[Next + 1] != TEXT('='))))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	bool GraphWritesParameter(const UNiagaraGraph* Graph, TConstArrayView<FName> ParameterNames, TSet<const UNiagaraGraph*>& VisitedGraphs)
 	{
 		if (Graph == nullptr || VisitedGraphs.Contains(Graph))
@@ -305,7 +377,7 @@ namespace NiagaraSystemPlaybackTypeResolverPrivate
 			{
 				for (FName ParameterName : ParameterNames)
 				{
-					if (CustomHlslNode->GetCustomHlsl().Contains(ParameterName.ToString()))
+					if (HlslAssigns(CustomHlslNode->GetCustomHlsl(), ParameterName.ToString()))
 					{
 						return true;
 					}
@@ -345,10 +417,18 @@ namespace NiagaraSystemPlaybackTypeResolverPrivate
 		FClassification Classification;
 		const UNiagaraNodeFunctionCall& Node = *Context.Node;
 
+		const FName NAME_InactiveResponse("Inactive Response");
+		const FInputValue InactiveResponse = ReadInput(Context, NAME_InactiveResponse);
+		Classification.bInactiveResponseKill = IsKillResponse(InactiveResponse);
+		// Continue leaves an inactive emitter waiting on the system. An input that cannot be read is taken as the module default, Complete, as older versions of the module do not have it.
+		Classification.bInactiveResponseContinue = bIsEmitter && InactiveResponse.Status == EInputStatus::Value && InactiveResponse.EnumName.StartsWith(TEXT("Continue"));
+		Classification.bWaitsForSystem = bIsEmitter && (InactiveResponse.Status == EInputStatus::NotConstant || Classification.bInactiveResponseContinue);
+
 		if (bIsEmitter)
 		{
 			const FName NAME_LifeCycleMode("Life Cycle Mode");
 			const FInputValue LifeCycleMode = ReadInput(Context, NAME_LifeCycleMode);
+			Classification.LifeCycleMode = DescribeInput(LifeCycleMode);
 			if (ReportNotConstant(Result, EmitterName, Node, NAME_LifeCycleMode, LifeCycleMode))
 			{
 				return Classification;
@@ -369,12 +449,9 @@ namespace NiagaraSystemPlaybackTypeResolverPrivate
 			Classification.bEndedBySystem = ScalabilityMode.Status == EInputStatus::Value && ScalabilityMode.EnumName == TEXT("Self");
 		}
 
-		const FName NAME_InactiveResponse("Inactive Response");
-		const FInputValue InactiveResponse = ReadInput(Context, NAME_InactiveResponse);
-		Classification.bInactiveResponseKill = IsKillResponse(InactiveResponse);
-
 		const FName NAME_LoopBehavior("Loop Behavior");
 		const FInputValue LoopBehavior = ReadInput(Context, NAME_LoopBehavior);
+		Classification.LoopBehavior = DescribeInput(LoopBehavior);
 		if (ReportNotConstant(Result, EmitterName, Node, NAME_LoopBehavior, LoopBehavior))
 		{
 			return Classification;
@@ -396,6 +473,7 @@ namespace NiagaraSystemPlaybackTypeResolverPrivate
 		{
 			const FName NAME_LoopDurationMode("Loop Duration Mode");
 			const FInputValue LoopDurationMode = ReadInput(Context, NAME_LoopDurationMode);
+			Classification.LoopDurationMode = DescribeInput(LoopDurationMode);
 			if (LoopDurationMode.Status == EInputStatus::Unreadable && !bIsEmitter)
 			{
 				Classification.Class = ELifeCycleClass::Finite;
@@ -432,6 +510,8 @@ namespace NiagaraSystemPlaybackTypeResolverPrivate
 		FClassification Classification;
 		const FName NAME_MaxLoopCount("MaxLoopCount");
 		const FInputValue MaxLoopCount = ReadInput(Context, NAME_MaxLoopCount);
+		Classification.LifeCycleMode = TEXT("LegacyEmitterLifeCycle");
+		Classification.LoopBehavior = MaxLoopCount.Status == EInputStatus::Value ? FString::Printf(TEXT("MaxLoopCount=%d"), MaxLoopCount.IntValue) : DescribeInput(MaxLoopCount);
 		if (MaxLoopCount.Status != EInputStatus::Value)
 		{
 			AddReason(Result, ENiagaraPlaybackTypeReasonCode::LegacyLoopCountNotConstant, EmitterName, FString::Printf(TEXT("%s input 'MaxLoopCount' %s."), *Context.Node->GetFunctionName(), *MaxLoopCount.Detail));
@@ -487,6 +567,7 @@ namespace NiagaraSystemPlaybackTypeResolverPrivate
 		const FName WrittenParameters[] = { NAME_SystemExecutionState };
 		TArray<UNiagaraNodeFunctionCall*> StateModules;
 		bool bHasCustomWriter = false;
+		bool bCompletesWhenUnused = false;
 		for (ENiagaraScriptUsage Usage : { ENiagaraScriptUsage::SystemSpawnScript, ENiagaraScriptUsage::SystemUpdateScript })
 		{
 			for (UNiagaraNodeFunctionCall* ModuleNode : GetEnabledModules(*SystemGraph, Usage))
@@ -496,6 +577,11 @@ namespace NiagaraSystemPlaybackTypeResolverPrivate
 				{
 					StateModules.Add(ModuleNode);
 				}
+				else if (ModulePath == CompleteIfUnusedModulePath)
+				{
+					bCompletesWhenUnused = true;
+					AddReason(Result, ENiagaraPlaybackTypeReasonCode::SystemCompletesWhenUnused, NAME_None, FString::Printf(TEXT("System module %s completes the system once it has had no particles for a while."), *GetModuleLabel(*ModuleNode)));
+				}
 				else if (ModuleWritesParameter(*ModuleNode, WrittenParameters))
 				{
 					bHasCustomWriter = true;
@@ -503,6 +589,7 @@ namespace NiagaraSystemPlaybackTypeResolverPrivate
 				}
 			}
 		}
+		Classification.bCompletesWhenUnused = bCompletesWhenUnused;
 		if (bHasCustomWriter)
 		{
 			return Classification;
@@ -528,6 +615,7 @@ namespace NiagaraSystemPlaybackTypeResolverPrivate
 			return Classification;
 		}
 		Classification = ClassifyStateModule(Result, Context, NAME_None, false);
+		Classification.bCompletesWhenUnused = bCompletesWhenUnused;
 		if (Classification.Class == ELifeCycleClass::Finite && Classification.bInactiveResponseKill)
 		{
 			AddReason(Result, ENiagaraPlaybackTypeReasonCode::SystemStateFinite, NAME_None, TEXT("The system state uses Inactive Response Kill so the system completes when its loops end."));
@@ -535,32 +623,62 @@ namespace NiagaraSystemPlaybackTypeResolverPrivate
 		return Classification;
 	}
 
-	bool CanParticlesDie(UNiagaraGraph& EmitterGraph)
+	enum class EParticleDeath : uint8
 	{
-		const FName WrittenParameters[] = { NAME_DataInstanceAlive, NAME_ParticlesDataInstanceAlive };
+		Proven,
+		Never,
+		Unknown,
+	};
+
+	/**
+	 * The stock Particle State module proves that particles die when it kills them once their lifetime has elapsed, looping or not (a looping lifetime only restarts while the emitter is active), or lets infinitely lived particles die once the emitter deactivates.
+	 * When it kills nothing and no other module writes the alive attribute, particles never die.
+	 * Without that module, any other module that writes the alive attribute is taken as proof, except the stock modules which only kill on a condition.
+	 * An infinite or very long lifetime value is not detected.
+	 */
+	EParticleDeath GetParticleDeath(UNiagaraGraph& EmitterGraph)
+	{
 		const FName NAME_KillOnLifetime("Kill Particles When Lifetime Has Elapsed");
+		const FName NAME_DieWhenEmitterDeactivates("Let Infinitely Lived Particles Die When Emitter Deactivates");
+		const FName AliveParameters[] = { NAME_DataInstanceAlive, NAME_ParticlesDataInstanceAlive };
+		auto IsConstant = [](const FInputValue& Value, bool bExpected) { return Value.Status == EInputStatus::Value && (Value.IntValue != 0) == bExpected; };
+		int32 NumParticleStateModules = 0;
+		bool bParticleStateKillsNothing = true;
+		bool bOtherModuleKills = false;
+		bool bAnyOtherAliveWriter = false;
 		for (UNiagaraNodeFunctionCall* ModuleNode : FNiagaraStackGraphUtilities::GetAllModuleNodes(&EmitterGraph))
 		{
 			if (ModuleNode == nullptr || !ModuleNode->IsNodeEnabled())
 			{
 				continue;
 			}
-			if (GetModulePath(*ModuleNode) == ParticleStateModulePath)
+			const FString ModulePath = GetModulePath(*ModuleNode);
+			if (ModulePath != ParticleStateModulePath)
 			{
-				FModuleContext Context;
-				Context.Node = ModuleNode;
-				const FInputValue KillOnLifetime = ReadInput(Context, NAME_KillOnLifetime);
-				if (KillOnLifetime.Status != EInputStatus::Value || KillOnLifetime.IntValue != 0)
+				if (ModuleWritesParameter(*ModuleNode, AliveParameters))
 				{
-					return true;
+					bAnyOtherAliveWriter = true;
+					bOtherModuleKills |= !ModulePath.StartsWith(StockModulePathPrefix);
 				}
+				continue;
 			}
-			else if (ModuleWritesParameter(*ModuleNode, WrittenParameters))
+			++NumParticleStateModules;
+			FModuleContext Context;
+			Context.Node = ModuleNode;
+			const FInputValue DieWhenEmitterDeactivates = ReadInput(Context, NAME_DieWhenEmitterDeactivates);
+			const FInputValue KillOnLifetime = ReadInput(Context, NAME_KillOnLifetime);
+			if (IsConstant(DieWhenEmitterDeactivates, true) || IsConstant(KillOnLifetime, true))
 			{
-				return true;
+				return EParticleDeath::Proven;
 			}
+			// Older versions of the module have no deactivation input, which reads as unreadable and means it does not kill.
+			bParticleStateKillsNothing &= IsConstant(KillOnLifetime, false) && (IsConstant(DieWhenEmitterDeactivates, false) || DieWhenEmitterDeactivates.Status == EInputStatus::Unreadable);
 		}
-		return false;
+		if (NumParticleStateModules == 0)
+		{
+			return bOtherModuleKills ? EParticleDeath::Proven : EParticleDeath::Unknown;
+		}
+		return NumParticleStateModules == 1 && bParticleStateKillsNothing && !bAnyOtherAliveWriter ? EParticleDeath::Never : EParticleDeath::Unknown;
 	}
 
 	FClassification ClassifyStatefulEmitter(FNiagaraPlaybackTypeResult& Result, const FNiagaraEmitterHandle& Handle, FName EmitterName)
@@ -624,7 +742,9 @@ namespace NiagaraSystemPlaybackTypeResolverPrivate
 
 		if (!Classification.bInactiveResponseKill)
 		{
-			Classification.bParticlesMayNeverDie = !CanParticlesDie(*EmitterGraph);
+			const EParticleDeath ParticleDeath = GetParticleDeath(*EmitterGraph);
+			Classification.bParticlesMayNeverDie = ParticleDeath == EParticleDeath::Unknown;
+			Classification.bParticlesNeverDie = ParticleDeath == EParticleDeath::Never;
 		}
 		return Classification;
 	}
@@ -642,6 +762,9 @@ namespace NiagaraSystemPlaybackTypeResolverPrivate
 		const FNiagaraEmitterStateData& EmitterState = StatelessEmitter->GetEmitterState();
 		Classification.bEndedBySystem = true;
 		Classification.bInactiveResponseKill = EmitterState.InactiveResponse == ENiagaraEmitterInactiveResponse::Kill;
+		Classification.LoopBehavior = DescribeEnum(EmitterState.LoopBehavior);
+		Classification.LoopDurationMode = DescribeEnum(EmitterState.LoopDurationMode);
+		Classification.LifeCycleMode = TEXT("Self");
 		switch (EmitterState.LoopBehavior)
 		{
 			case ENiagaraLoopBehavior::Infinite:
@@ -693,14 +816,21 @@ namespace FNiagaraSystemPlaybackTypeResolver
 		if (EnabledHandles.Num() == 0)
 		{
 			AddReason(Result, ENiagaraPlaybackTypeReasonCode::NoEnabledEmitters, NAME_None, TEXT("The system has no enabled emitters."));
+			Result.PrimaryCode = ENiagaraPlaybackTypeReasonCode::NoEnabledEmitters;
 			return Result;
 		}
 
+		const int32 NumSystemReasons = Result.Reasons.Num();
 		const FClassification SystemState = ClassifySystemState(Result, System, bAllEmittersLightweight);
-		if (SystemState.Class == ELifeCycleClass::Finite && SystemState.bInactiveResponseKill)
+		const bool bSystemKills = SystemState.Class == ELifeCycleClass::Finite && SystemState.bInactiveResponseKill;
+		TOptional<ENiagaraPlaybackTypeReasonCode> SystemUndefinedCode;
+		for (int32 ReasonIndex = NumSystemReasons; ReasonIndex < Result.Reasons.Num(); ++ReasonIndex)
 		{
-			Result.PlaybackType = ENiagaraSystemPlaybackType::OneShot;
-			return Result;
+			if (IsUndefinedCause(Result.Reasons[ReasonIndex].Code))
+			{
+				SystemUndefinedCode = Result.Reasons[ReasonIndex].Code;
+				break;
+			}
 		}
 
 		int32 NumFinite = 0;
@@ -708,13 +838,29 @@ namespace FNiagaraSystemPlaybackTypeResolver
 		for (const FNiagaraEmitterHandle* Handle : EnabledHandles)
 		{
 			const FName EmitterName(*Handle->GetUniqueInstanceName());
+			const int32 FirstEmitterReason = Result.Reasons.Num();
 			FClassification Emitter = Handle->GetEmitterMode() == ENiagaraEmitterMode::Stateless ? ClassifyLightweightEmitter(Result, *Handle, EmitterName) : ClassifyStatefulEmitter(Result, *Handle, EmitterName);
-			if (Emitter.bFollowsSystem)
+			TOptional<ENiagaraPlaybackTypeReasonCode> DecidingCode;
+			if (bSystemKills && Emitter.Class != ELifeCycleClass::Finite)
+			{
+				// The system sets itself complete when its loops end, whatever the emitter does.
+				Emitter.Class = ELifeCycleClass::Finite;
+				DecidingCode = ENiagaraPlaybackTypeReasonCode::SystemStateFinite;
+			}
+			else if (Emitter.bFollowsSystem)
 			{
 				Emitter.Class = SystemState.Class == ELifeCycleClass::NotApplied ? ELifeCycleClass::Endless : SystemState.Class;
 				if (Emitter.Class == ELifeCycleClass::Endless)
 				{
 					AddReason(Result, ENiagaraPlaybackTypeReasonCode::EmitterFollowsEndlessSystem, EmitterName, TEXT("The emitter follows the system life cycle which never ends."));
+				}
+				else if (Emitter.Class == ELifeCycleClass::Finite)
+				{
+					DecidingCode = ENiagaraPlaybackTypeReasonCode::SystemStateFinite;
+				}
+				else
+				{
+					DecidingCode = SystemUndefinedCode;
 				}
 			}
 			else if (SystemState.Class == ELifeCycleClass::Finite && Emitter.Class != ELifeCycleClass::Finite)
@@ -726,13 +872,51 @@ namespace FNiagaraSystemPlaybackTypeResolver
 				}
 				else if (Emitter.Class == ELifeCycleClass::Endless)
 				{
-					AddReason(Result, ENiagaraPlaybackTypeReasonCode::EmitterOutlivesSystem, EmitterName, TEXT("The emitter manages its own life cycle with Scalability Mode System, so it keeps running after the system state ends and the system never completes."));
+					DecidingCode = ENiagaraPlaybackTypeReasonCode::EmitterOutlivesSystem;
+					AddReason(Result, ENiagaraPlaybackTypeReasonCode::EmitterOutlivesSystem, EmitterName, TEXT("The system state ends but the emitter manages its own life cycle with Scalability Mode System and does not end by itself, so the system never completes."));
 				}
 			}
-			if (Emitter.Class == ELifeCycleClass::Finite && Emitter.bParticlesMayNeverDie)
+			// A finite emitter only completes once it is told to and its particles are gone, unless the system completes itself regardless.
+			if (Emitter.Class == ELifeCycleClass::Finite && !bSystemKills)
 			{
-				AddReason(Result, ENiagaraPlaybackTypeReasonCode::ParticlesMayNeverDie, EmitterName, TEXT("No module kills particles, so with Inactive Response Complete the emitter may never complete."));
+				if (Emitter.bInactiveResponseContinue && !Emitter.bFollowsSystem)
+				{
+					// The system only completes once every emitter has, so an emitter that waits for the system never completes.
+					Emitter.Class = ELifeCycleClass::Endless;
+					DecidingCode = ENiagaraPlaybackTypeReasonCode::EmitterWaitsForSystem;
+					AddReason(Result, ENiagaraPlaybackTypeReasonCode::EmitterWaitsForSystem, EmitterName, TEXT("The emitter's Inactive Response is Continue, so it only completes when the system does, which waits for the emitter: the system never completes."));
+				}
+				else if (Emitter.bWaitsForSystem && !Emitter.bInactiveResponseContinue)
+				{
+					Emitter.Class = ELifeCycleClass::Undefined;
+					DecidingCode = ENiagaraPlaybackTypeReasonCode::EmitterWaitsForSystem;
+					AddReason(Result, ENiagaraPlaybackTypeReasonCode::EmitterWaitsForSystem, EmitterName, TEXT("The emitter's Inactive Response is not a constant, so it may only complete when the system does."));
+				}
+				else if (Emitter.bParticlesNeverDie)
+				{
+					Emitter.Class = ELifeCycleClass::Endless;
+					DecidingCode = ENiagaraPlaybackTypeReasonCode::ParticlesNeverDie;
+					AddReason(Result, ENiagaraPlaybackTypeReasonCode::ParticlesNeverDie, EmitterName, TEXT("The Particle State module neither kills particles when their lifetime has elapsed nor lets them die when the emitter deactivates, and no other module kills them, so the emitter never completes."));
+				}
+				else if (Emitter.bParticlesMayNeverDie)
+				{
+					Emitter.Class = ELifeCycleClass::Undefined;
+					DecidingCode = ENiagaraPlaybackTypeReasonCode::ParticlesMayNeverDie;
+					AddReason(Result, ENiagaraPlaybackTypeReasonCode::ParticlesMayNeverDie, EmitterName, TEXT("The emitter's particles are not proven to die: the Particle State module does not kill them when their lifetime has elapsed or let them die when the emitter deactivates, and no other module kills them. With Inactive Response Complete the emitter may never complete."));
+				}
 			}
+			for (int32 ReasonIndex = Result.Reasons.Num() - 1; !DecidingCode.IsSet() && ReasonIndex >= FirstEmitterReason; --ReasonIndex)
+			{
+				DecidingCode = Result.Reasons[ReasonIndex].Code;
+			}
+
+			FNiagaraPlaybackTypeEmitterResult& EmitterResult = Result.Emitters.AddDefaulted_GetRef();
+			EmitterResult.EmitterName = EmitterName;
+			EmitterResult.Class = Emitter.Class == ELifeCycleClass::Finite ? ENiagaraPlaybackTypeEmitterClass::Finite : Emitter.Class == ELifeCycleClass::Endless ? ENiagaraPlaybackTypeEmitterClass::Endless : ENiagaraPlaybackTypeEmitterClass::Unclassified;
+			EmitterResult.Code = DecidingCode.Get(ENiagaraPlaybackTypeReasonCode::InputUnreadable);
+			EmitterResult.LoopBehavior = MoveTemp(Emitter.LoopBehavior);
+			EmitterResult.LoopDurationMode = MoveTemp(Emitter.LoopDurationMode);
+			EmitterResult.LifeCycleMode = MoveTemp(Emitter.LifeCycleMode);
 			NumFinite += Emitter.Class == ELifeCycleClass::Finite ? 1 : 0;
 			NumEndless += Emitter.Class == ELifeCycleClass::Endless ? 1 : 0;
 		}
@@ -740,10 +924,33 @@ namespace FNiagaraSystemPlaybackTypeResolver
 		if (NumFinite == EnabledHandles.Num())
 		{
 			Result.PlaybackType = ENiagaraSystemPlaybackType::OneShot;
+			Result.PrimaryCode = SystemState.Class == ELifeCycleClass::Finite ? ENiagaraPlaybackTypeReasonCode::SystemStateFinite : ENiagaraPlaybackTypeReasonCode::EmitterFinite;
+		}
+		else if (NumEndless > 0 && SystemState.Class != ELifeCycleClass::Undefined && SystemState.bCompletesWhenUnused)
+		{
+			// Endless emitters may still stop producing particles, for example when they only burst, and then the module ends the system.
+			Result.PrimaryCode = ENiagaraPlaybackTypeReasonCode::SystemCompletesWhenUnused;
 		}
 		else if (NumEndless > 0 && SystemState.Class != ELifeCycleClass::Undefined)
 		{
 			Result.PlaybackType = ENiagaraSystemPlaybackType::Continuous;
+			const ENiagaraPlaybackTypeReasonCode ContinuousCodes[] = { ENiagaraPlaybackTypeReasonCode::EmitterFollowsEndlessSystem, ENiagaraPlaybackTypeReasonCode::EmitterInfiniteLoop, ENiagaraPlaybackTypeReasonCode::EmitterInfiniteDuration, ENiagaraPlaybackTypeReasonCode::EmitterOutlivesSystem, ENiagaraPlaybackTypeReasonCode::EmitterWaitsForSystem, ENiagaraPlaybackTypeReasonCode::ParticlesNeverDie };
+			for (ENiagaraPlaybackTypeReasonCode Code : ContinuousCodes)
+			{
+				if (Result.Emitters.ContainsByPredicate([Code](const FNiagaraPlaybackTypeEmitterResult& EmitterResult) { return EmitterResult.Class == ENiagaraPlaybackTypeEmitterClass::Endless && EmitterResult.Code == Code; }))
+				{
+					Result.PrimaryCode = Code;
+					break;
+				}
+			}
+		}
+		else if (SystemUndefinedCode.IsSet())
+		{
+			Result.PrimaryCode = SystemUndefinedCode.GetValue();
+		}
+		else if (const FNiagaraPlaybackTypeEmitterResult* Unclassified = Result.Emitters.FindByPredicate([](const FNiagaraPlaybackTypeEmitterResult& EmitterResult) { return EmitterResult.Class == ENiagaraPlaybackTypeEmitterClass::Unclassified; }))
+		{
+			Result.PrimaryCode = Unclassified->Code;
 		}
 		return Result;
 	}
@@ -772,6 +979,20 @@ const TCHAR* LexToString(ENiagaraPlaybackTypeReasonCode Code)
 		case ENiagaraPlaybackTypeReasonCode::InputUnreadable:				return TEXT("InputUnreadable");
 		case ENiagaraPlaybackTypeReasonCode::NoEnabledEmitters:				return TEXT("NoEnabledEmitters");
 		case ENiagaraPlaybackTypeReasonCode::MissingGraph:					return TEXT("MissingGraph");
+		case ENiagaraPlaybackTypeReasonCode::SystemCompletesWhenUnused:	return TEXT("SystemCompletesWhenUnused");
+		case ENiagaraPlaybackTypeReasonCode::EmitterWaitsForSystem:		return TEXT("EmitterWaitsForSystem");
+		case ENiagaraPlaybackTypeReasonCode::ParticlesNeverDie:			return TEXT("ParticlesNeverDie");
+	}
+	return TEXT("Unknown");
+}
+
+const TCHAR* LexToString(ENiagaraPlaybackTypeEmitterClass Class)
+{
+	switch (Class)
+	{
+		case ENiagaraPlaybackTypeEmitterClass::Finite:			return TEXT("Finite");
+		case ENiagaraPlaybackTypeEmitterClass::Endless:			return TEXT("Endless");
+		case ENiagaraPlaybackTypeEmitterClass::Unclassified:	return TEXT("Unclassified");
 	}
 	return TEXT("Unknown");
 }

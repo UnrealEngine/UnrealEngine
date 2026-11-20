@@ -1055,6 +1055,12 @@ void UNiagaraSystem::UpdateSystemAfterLoad()
 	if (bIsDedicatedServer || !bTargetRequiresAvData)
 	{
 		bAllowValidation = false;
+		// A server only cook empties the system, resolve the playback type while the emitters are still present so the server has it.
+		// Emitters are not merged with their parents on this path, so an inherited emitter is read as it was last saved.
+		if (!bIsDedicatedServer)
+		{
+			ResolveSystemState();
+		}
 		ResetToEmptySystem();
 		return;
 	}
@@ -1115,7 +1121,7 @@ void UNiagaraSystem::UpdateSystemAfterLoad()
 			InitSystemCompiledData();
 		}
 
-		ResolveRequiresScripts();
+		ResolveSystemState();
 	}
 #endif
 
@@ -3940,7 +3946,7 @@ bool UNiagaraSystem::QueryCompileComplete(bool bWait)
 	UpdateHasGPUEmitters();
 	UpdateDITickFlags();
 	ResolveScalabilitySettings();
-	ResolveRequiresScripts();
+	ResolveSystemState();
 
 	UpdateCtx.CommitUpdate();
 
@@ -4560,7 +4566,7 @@ void UNiagaraSystem::GatherStaticVariables(TArray<FNiagaraVariable>& OutVars, TA
 }
 #endif
 
-void UNiagaraSystem::ResolveRequiresScripts()
+void UNiagaraSystem::ResolveSystemState()
 {
 #if WITH_EDITORONLY_DATA
 	SystemStateDataStruct.Reset();

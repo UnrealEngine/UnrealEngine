@@ -980,7 +980,7 @@ private:
 #endif
 
 
-	void ResolveRequiresScripts();
+	void ResolveSystemState();
 	void ResolvePlaybackType();
 	NIAGARA_API void ResolveScalabilitySettings();
 	NIAGARA_API void UpdatePostCompileDIInfo();
