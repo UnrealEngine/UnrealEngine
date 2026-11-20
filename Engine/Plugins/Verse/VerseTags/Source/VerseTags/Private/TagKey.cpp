@@ -2,6 +2,7 @@
 
 #include "TagKey.h"
 
+#include "Cooker/CookRand.h"
 #include "Simulation.Tags.has_tags.gen.h"
 
 #include "Simulation.Tags.has_tags.gen.ipp"
@@ -10,7 +11,14 @@
 
 FVerseTagKey::FVerseTagKey()
 {
+#if WITH_EDITOR
+	// During cook, keys constructed for class defaults are saved into cooked packages; use the CookRand in scope, if
+	// any, so they are the same in every cook.
+	TRefCountPtr<UE::Cook::FCookRand> CookRand = UE::Cook::FCookRand::GetThreadScope();
+	const FGuid G = CookRand ? CookRand->RandomGuid() : FGuid::NewGuid();
+#else
 	const FGuid G = FGuid::NewGuid();
+#endif
 	InternalKey = CityHash64((char*)&G, sizeof(FGuid));
 }
 

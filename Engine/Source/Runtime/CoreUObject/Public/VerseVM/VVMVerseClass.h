@@ -294,6 +294,12 @@ public:
 #endif
 	//~ End UClass interface
 
+protected:
+	//~ Begin UClass interface
+	COREUOBJECT_API virtual UObject* CreateDefaultObject() override;
+	//~ End UClass interface
+
+public:
 	// UField interface.
 	COREUOBJECT_API virtual const TCHAR* GetPrefixCPP() const override;
 	// End of UField interface.

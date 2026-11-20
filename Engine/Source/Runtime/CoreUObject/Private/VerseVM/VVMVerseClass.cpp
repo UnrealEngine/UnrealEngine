@@ -3,6 +3,7 @@
 #include "VerseVM/VVMVerseClass.h"
 #include "AutoRTFM.h"
 #include "Containers/VersePath.h"
+#include "Cooker/CookRand.h"
 #include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
 #include "Misc/VersePath.h"
@@ -718,6 +719,20 @@ void UVerseClass::PostLoad()
 	}
 }
 #endif
+
+UObject* UVerseClass::CreateDefaultObject()
+{
+#if WITH_EDITOR
+	// The CDO is saved into the cooked package, so anything that constructing it generates randomly (e.g. default
+	// tag_key values) must be the same in every cook.
+	TOptional<UE::Cook::FCookRandScope> CookRandScope;
+	if (IsRunningCookCommandlet())
+	{
+		CookRandScope.Emplace(UE::Cook::FCookRand::ConstructSeed(GetPathName()), UE::Cook::ECookRandScope::Overwrite);
+	}
+#endif
+	return Super::CreateDefaultObject();
+}
 
 void UVerseClass::SetupObjectInitializer(FObjectInitializer& ObjectInitializer) const
 {
