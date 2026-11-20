@@ -98,14 +98,24 @@ namespace UE::ChooserEditor
 						{
 							FSlateApplication::Get().DismissAllMenus();
 
-							FString NewName = InText.ToString();
-							
+							FString NewName = ObjectTools::SanitizeObjectName(InText.ToString());
+							if (NewName.IsEmpty())
+							{
+								return;
+							}
+
 							for(UObject* NestedObject : RootChooser->NestedObjects)
 							{
 								if (NestedObject->GetName() == NewName)
 								{
 									return;
 								}
+							}
+
+							// Rename is fatal when another object in the same outer already has the name.
+							if (!ObjectToRename->Rename(*NewName, nullptr, REN_Test))
+							{
+								return;
 							}
 							
 							const FScopedTransaction Transaction(LOCTEXT("Rename Nested Object", "Rename Nested Object"));
