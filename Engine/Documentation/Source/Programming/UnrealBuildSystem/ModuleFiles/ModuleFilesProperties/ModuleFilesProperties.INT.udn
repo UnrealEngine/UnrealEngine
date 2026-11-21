@@ -128,6 +128,8 @@ $ IWYUSupport (IWYUSupport): Allows "include what you use" to modify the source 
 
 $ bAddDefaultIncludePaths (Boolean): Whether to add all the default include paths to the module (eg. the Source/Classes folder, subfolders under Source/Public).
 
+$ bEnableProtoCodegen (Boolean): When false, UBT ignores the module's Proto/ directory; used by modules that ship checked-in generated code on some configurations.
+
 $ bIgnoreUnresolvedSymbols (Boolean): Whether to ignore dangling (i.e. unresolved external) symbols in modules
 
 $ bPrecompile (Boolean): Whether this module should be precompiled. Defaults to the bPrecompile flag from the target. Clear this flag to prevent a module being precompiled.

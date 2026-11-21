@@ -274,7 +274,7 @@ $ bCompileAgainstCoreUObject (Boolean): Enabled for all builds that include the 
 
 $ bEnableConstInitUObject (Boolean): Enable compilation of UClass and related reflection objects as statically initialized global variables.
 
-$ bWithGCBarrier (Boolean): Whether to compile in the garbage collector's write barriers, which incremental reachability analysis needs in order to catch references that change while it is running. Off for everything but the editor unless a target opts in, because the barriers sit in low level UObject code (FObjectPtr) that every target pays for. bWithGCBarrier does not enable incremental reachability: gc.AllowIncrementalReachability still has to turn it on at runtime.
+$ bWithGCBarrier (Boolean): Whether to compile in the garbage collector's write barriers, which incremental reachability analysis needs in order to catch references that change while it is running. Off for everything but the editor unless a target opts in, because the barriers sit in low level UObject code (FObjectPtr) that every target pays for. Enabling the Verse VM (bUseVerseBPVM = false) automatically opts a target in. bWithGCBarrier does not enable incremental reachability: gc.AllowIncrementalReachability still has to turn it on at runtime.
 
 $ bCompileAgainstApplicationCore (Boolean): Enabled for builds that need to initialize the ApplicationCore module. Command line utilities do not normally need this.
 
@@ -536,6 +536,10 @@ $ bThinLTODistributed (Boolean): When ThinLTO is enabled we use distributed link
 $ bPGOProfile (Boolean): Whether to enable Profile Guided Optimization (PGO) instrumentation in this build.
 
 $ bPGOOptimize (Boolean): Whether to optimize this build with Profile Guided Optimization (PGO).
+
+$ PGODirectoryOverride (DirectoryReference): Directory with the PGO profile data of this target, in place of (project)/Platforms/(platform)/Build/PGO. A build can then use profiles that are not in the workspace.
+
+$ PGOProfileName (String): Base name of the PGO profile data of this target, in place of the target name. Targets with another name for the same code can then use the same profiles.
 
 $ bDevirtualizeFunctionCalls (Boolean): Enable virtual function calls devirtualization
 

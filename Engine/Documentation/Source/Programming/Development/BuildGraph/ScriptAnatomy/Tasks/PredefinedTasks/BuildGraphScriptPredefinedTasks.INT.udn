@@ -415,14 +415,14 @@ Spawns DotNet and waits for it to complete.
 
 Compiles C# project files, and their dependencies.
 
-|           |               |          |                                                                                   |
-| --------- | ------------- | -------- | --------------------------------------------------------------------------------- |
-| Path      | FileSpec      | Optional | List of file specifications separated by semicolon (default is ...)               |
-| Change    | Integer       | Optional | The configuration to compile.                                                     |
-| MinChange | Integer       | Optional | The configuration to compile.                                                     |
-| MaxChange | Integer       | Optional | The configuration to compile.                                                     |
-| Output    | FileReference | Optional | The file to write to                                                              |
-| If        | Condition     | Optional | Whether to execute this task. It is ignored if this condition evaluates to false. |
+|           |               |          |                                                                                                                              |
+| --------- | ------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Path      | FileSpec      | Optional | List of file specifications separated by semicolon (default is ...)                                                          |
+| Change    | String        | Optional | The change to find the files of: a change number, or in Lore mode also the job's preflight commit id (a revision signature). |
+| MinChange | Integer       | Optional | The configuration to compile.                                                                                                |
+| MaxChange | Integer       | Optional | The configuration to compile.                                                                                                |
+| Output    | FileReference | Optional | The file to write to                                                                                                         |
+| If        | Condition     | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                            |
 
 ### GenerateAsdBuildInfo
 
@@ -447,6 +447,7 @@ Runs ASDTool generatesodb through AsdToolUtils.
 | Project               | String    | Required | Path to the .uproject. All ASD paths are derived from its directory and name.                                                                                                            |
 | CookPlatform          | String    | Required | Cook platform whose cooked output feeds the SODB, for example Windows or WindowsClient.                                                                                                  |
 | ExeFilename           | String    | Required | Exe filename string baked into the SODB.                                                                                                                                                 |
+| ProjectStore          | String    | Optional | Explicit ue.projectstore marker for a selected Zen shader cook. When omitted, use the recorded shader mode in Saved/Cooked/CookPlatform to select Zen libraries or ordinary archives.    |
 | DistributionPointsUrl | String    | Optional | HTTPS endpoint returning the ordered CDN roots, written into ASD.ini. Required when a manifest path is generated. See DownloadPSDBManifest in ASDPSDBDownload.h for the response format. |
 | RequireManifestPath   | Boolean   | Optional | Write the manifest path recorded in BuildInfoFile into ASD.ini. Set this on builds that publish; otherwise generate only the SODB and its metadata, without client download settings.    |
 | BuildInfoFile         | String    | Required | Publication identity from GenerateAsdBuildInfo, copied into the SODB output as ASDBuild.json. The file must be outside the SODB output directory, which generatesodb cleans.             |
