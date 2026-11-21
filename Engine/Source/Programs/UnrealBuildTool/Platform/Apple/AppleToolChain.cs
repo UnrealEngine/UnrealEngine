@@ -59,6 +59,30 @@ namespace UnrealBuildTool
 		
 		protected AppleToolChainSettings Settings => _toolChainSettings.Value;
 
+		/// <summary>
+		/// Returns the per-target override of the build target (minimum OS) version, or null to use the SDK config. Only Mac targets support an override.
+		/// </summary>
+		/// <exception cref="BuildException">If the override is not in the form digits.digits</exception>
+		protected string? GetBuildTargetVersionOverride()
+		{
+			if (Target == null || Target.Platform != UnrealTargetPlatform.Mac)
+			{
+				return null;
+			}
+
+			string? versionOverride = Target.MacPlatform.BuildTargetVersionOverride;
+			if (versionOverride != null && !Regex.IsMatch(versionOverride, @"^\d+\.\d+$"))
+			{
+				throw new BuildException($"MacPlatform.BuildTargetVersionOverride '{versionOverride}' is invalid. Expected the form <major>.<minor>, e.g. \"14.0\".");
+			}
+			return versionOverride;
+		}
+
+		private string GetTargetTuple(UnrealArch architecture)
+		{
+			return Settings.GetTargetTuple(architecture, Target!.Platform, Target!.Type, GetBuildTargetVersionOverride());
+		}
+
 		public abstract ReadOnlyAppleTargetRules GetAppleTargetRules(ReadOnlyTargetRules target);
 
 		/// <summary>
@@ -198,7 +222,7 @@ namespace UnrealBuildTool
 
 			bool usePortableToolchain = PortableToolchain != null && !compileEnvironment.RequiresPlatformSDK;
 
-			Log.TraceInformationOnce($"Compiling with {compileEnvironment.Platform} SDK {Settings.SDKVersion}, minimum Target OS version {Settings.GetTargetVersionForTargetType(Target!.Type)}");
+			Log.TraceInformationOnce($"Compiling with {compileEnvironment.Platform} SDK {Settings.SDKVersion}, minimum Target OS version {GetBuildTargetVersionOverride() ?? Settings.GetTargetVersionForTargetType(Target!.Type)}");
 
 			List<FileItem> frameworkTokenFiles = ExtractZippedFrameworks(compileEnvironment, graph);
 			
@@ -552,7 +576,7 @@ namespace UnrealBuildTool
 			arguments.Add("-fmessage-length=0");
 			arguments.Add("-fpascal-strings");
 
-			arguments.Add($"-target {_toolChainSettings.Value.GetTargetTuple(compileEnvironment.Architecture, Target!.Platform, Target!.Type)}");
+			arguments.Add($"-target {GetTargetTuple(compileEnvironment.Architecture)}");
 		}
 
 		/// <summary>
@@ -683,7 +707,7 @@ namespace UnrealBuildTool
 				arguments.Add($"-file-prefix-map \"{Unreal.RootDirectory}/={CppRootPaths.VfsRootDirectory}/\"");
 			}
 
-			arguments.Add($"-target {_toolChainSettings.Value.GetTargetTuple(compileEnvironment.Architecture, Target!.Platform, Target!.Type)}");
+			arguments.Add($"-target {GetTargetTuple(compileEnvironment.Architecture)}");
 			arguments.Add($"-sdk {_toolChainSettings.Value.GetSDKPath(compileEnvironment.Architecture)}");
 
 			// We invoke swift-frontend directly, which (unlike the swiftc driver) does not add the default macro plugin
@@ -719,7 +743,7 @@ namespace UnrealBuildTool
 
 			// tell swift to define PLATFORM_FOO, and tell C++ to define PLATFORM_FOO=1
 			// swift doesn't pass it's defines along to C++ when importing a C header, and it also doesn't have values for defines
-			arguments.Add($"-DPLATFORM_{Target.Platform.ToString().ToUpperInvariant()}");
+			arguments.Add($"-DPLATFORM_{Target!.Platform.ToString().ToUpperInvariant()}");
 			arguments.Add($"-Xcc -DPLATFORM_{Target.Platform.ToString().ToUpperInvariant()}=1");
 			if (_useSwiftUIMain)
 			{
@@ -754,7 +778,7 @@ namespace UnrealBuildTool
 			arguments.Add($"-o \"{outputFile}\"");
 
 			// platform settings
-			arguments.Add($"-target {Settings.GetTargetTuple(compileEnvironment.Architecture, Target!.Platform, Target!.Type)}");
+			arguments.Add($"-target {GetTargetTuple(compileEnvironment.Architecture)}");
 			arguments.Add($"-sdk {Settings.GetSDKPath(compileEnvironment.Architecture)}");
 
 			// misc settings copied from Xcode
@@ -986,7 +1010,7 @@ namespace UnrealBuildTool
 
 			// Pass through architecture and OS info		
 			arguments.Add(FormatArchitectureArg(linkEnvironment.Architectures));
-			arguments.Add($"-target {Settings.GetTargetTuple(linkEnvironment.Architecture, Target!.Platform, Target!.Type)}");
+			arguments.Add($"-target {GetTargetTuple(linkEnvironment.Architecture)}");
 		}
 
 		/// <summary>

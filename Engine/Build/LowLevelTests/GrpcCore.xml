@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<BuildGraph xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.epicgames.com/BuildGraph ../../Build/Graph/Schema.xsd" xmlns="http://www.epicgames.com/BuildGraph">
+  <!-- ===========================================================================================================
+       HAND-MAINTAINED. DO NOT REGENERATE THIS FILE (or the Engine/Platforms/*/Build/LowLevelTests/GrpcCore.xml copies)
+       WITH UBT -GenerateMetadata. It is the source of truth for the Horde LowLevelTests jobs.
+       Why: UBT generates one <Expand> per test module from its TestMetadata, keyed on TestShortName, and it cannot
+       express what this file adds by hand:
+         * the second GrpcCoreNghttp2Tests run in GameThread mode (ShortName GrpcCoreNghttp2GameThread,
+           ExtraArgs="-GrpcTransportThread=0");
+         * the GrpcCoreTestExtraArgs option passed to the default GrpcCoreNghttp2Tests run;
+         * the four modules merged into one file (ProtoCore, GrpcCore, GrpcCoreNghttp2, ProtoCodegen).
+       Regenerating writes one file per module and silently drops those entries. Horde jobs depend on the node names
+       (derived from ShortName and Platform): do not rename them. When a test module's platforms or arguments change,
+       edit this file and the platform copies by hand, and keep each module's TestMetadata (SupportedPlatforms,
+       PlatformCompilationExtraArgs, PlatformsRunUnsupported in its .Build.cs) in line with the desktop/mobile entries here.
+       =========================================================================================================== -->
+  <!-- UE-native protobuf/gRPC stack (ProtoCore, GrpcCore, GrpcCoreNghttp2, protoc-gen-ue). The GrpcCoreNghttp2Tests
+       [.][Live] cases are hidden and only run with OverrideTags=[Live] (they call a configured grpc.health.v1.Health/Check target). -->
+  <Option Name="RunProtoCoreTests" DefaultValue="" Description="Run ProtoCore Tests" />
+  <Option Name="RunGrpcCoreTests" DefaultValue="" Description="Run GrpcCore Tests" />
+  <Option Name="RunGrpcCoreNghttp2Tests" DefaultValue="" Description="Run GrpcCoreNghttp2 Tests" />
+  <Option Name="RunProtoCodegenTests" DefaultValue="" Description="Run ProtoCodegen Tests" />
+  <Option Name="GrpcCoreTestExtraArgs" DefaultValue="" Description="Extra arguments passed to the GrpcCoreNghttp2Tests executable (default mode is TransportThread; -GrpcTransportThread=0 runs GameThread mode)" />
+  <Property Name="TestNames" Value="$(TestNames);ProtoCore" />
+  <Property Name="TestNames" Value="$(TestNames);GrpcCore" />
+  <Property Name="TestNames" Value="$(TestNames);GrpcCoreNghttp2" />
+  <Property Name="TestNames" Value="$(TestNames);ProtoCodegen" />
+  <Extend Name="RunAllTests">
+    <Expand Name="DeployAndTest" Platform="Win64" TestName="ProtoCore" ShortName="ProtoCore" TargetName="ProtoCoreTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ExtraCompilationArgs="-allmodules" />
+    <Expand Name="DeployAndTest" Platform="Linux" TestName="ProtoCore" ShortName="ProtoCore" TargetName="ProtoCoreTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ExtraCompilationArgs="-allmodules" />
+    <Expand Name="DeployAndTest" Platform="Mac" TestName="ProtoCore" ShortName="ProtoCore" TargetName="ProtoCoreTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ExtraCompilationArgs="-allmodules" />
+    <Expand Name="DeployAndTest" Platform="Android" TestName="ProtoCore" ShortName="ProtoCore" TargetName="ProtoCoreTests" BinaryRelativePath="Engine\Binaries" ReportType="console" ExtraCompilationArgs="-allmodules  -architectures=arm64" />
+    <Expand Name="DeployAndTest" Platform="IOS" TestName="ProtoCore" ShortName="ProtoCore" TargetName="ProtoCoreTests" BinaryRelativePath="Engine\Binaries" ReportType="console" ExtraCompilationArgs="-allmodules" RunUnsupported="True" />
+    <Expand Name="DeployAndTest" Platform="Win64" TestName="GrpcCore" ShortName="GrpcCore" TargetName="GrpcCoreTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ExtraCompilationArgs="-allmodules" />
+    <Expand Name="DeployAndTest" Platform="Linux" TestName="GrpcCore" ShortName="GrpcCore" TargetName="GrpcCoreTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ExtraCompilationArgs="-allmodules" />
+    <Expand Name="DeployAndTest" Platform="Mac" TestName="GrpcCore" ShortName="GrpcCore" TargetName="GrpcCoreTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ExtraCompilationArgs="-allmodules" />
+    <Expand Name="DeployAndTest" Platform="Android" TestName="GrpcCore" ShortName="GrpcCore" TargetName="GrpcCoreTests" BinaryRelativePath="Engine\Binaries" ReportType="console" ExtraCompilationArgs="-allmodules  -architectures=arm64" />
+    <Expand Name="DeployAndTest" Platform="IOS" TestName="GrpcCore" ShortName="GrpcCore" TargetName="GrpcCoreTests" BinaryRelativePath="Engine\Binaries" ReportType="console" ExtraCompilationArgs="-allmodules" RunUnsupported="True" />
+    <Expand Name="DeployAndTest" Platform="Win64" TestName="GrpcCoreNghttp2" ShortName="GrpcCoreNghttp2" TargetName="GrpcCoreNghttp2Tests" ExtraArgs="$(GrpcCoreTestExtraArgs)" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ExtraCompilationArgs="-allmodules" />
+    <Expand Name="DeployAndTest" Platform="Linux" TestName="GrpcCoreNghttp2" ShortName="GrpcCoreNghttp2" TargetName="GrpcCoreNghttp2Tests" ExtraArgs="$(GrpcCoreTestExtraArgs)" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ExtraCompilationArgs="-allmodules" />
+    <Expand Name="DeployAndTest" Platform="Mac" TestName="GrpcCoreNghttp2" ShortName="GrpcCoreNghttp2" TargetName="GrpcCoreNghttp2Tests" ExtraArgs="$(GrpcCoreTestExtraArgs)" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ExtraCompilationArgs="-allmodules" />
+    <Expand Name="DeployAndTest" Platform="Android" TestName="GrpcCoreNghttp2" ShortName="GrpcCoreNghttp2" TargetName="GrpcCoreNghttp2Tests" ExtraArgs="$(GrpcCoreTestExtraArgs)" BinaryRelativePath="Engine\Binaries" ReportType="console" ExtraCompilationArgs="-allmodules  -architectures=arm64" />
+    <Expand Name="DeployAndTest" Platform="IOS" TestName="GrpcCoreNghttp2" ShortName="GrpcCoreNghttp2" TargetName="GrpcCoreNghttp2Tests" ExtraArgs="$(GrpcCoreTestExtraArgs)" BinaryRelativePath="Engine\Binaries" ReportType="console" ExtraCompilationArgs="-allmodules" RunUnsupported="True" />
+    <!-- Second run of the same GrpcCoreNghttp2Tests binary in GameThread mode (the default run above is TransportThread).
+         DeployAndTest keys its node, label and Horde test data on ShortName, so a distinct ShortName gives a separate
+         node in the same per-platform agent (the second compile is up to date). TestName stays GrpcCoreNghttp2, so
+         RunGrpcCoreNghttp2Tests enables or disables both runs. -->
+    <Expand Name="DeployAndTest" Platform="Win64" TestName="GrpcCoreNghttp2" ShortName="GrpcCoreNghttp2GameThread" TargetName="GrpcCoreNghttp2Tests" ExtraArgs="-GrpcTransportThread=0" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ExtraCompilationArgs="-allmodules" />
+    <Expand Name="DeployAndTest" Platform="Linux" TestName="GrpcCoreNghttp2" ShortName="GrpcCoreNghttp2GameThread" TargetName="GrpcCoreNghttp2Tests" ExtraArgs="-GrpcTransportThread=0" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ExtraCompilationArgs="-allmodules" />
+    <Expand Name="DeployAndTest" Platform="Win64" TestName="ProtoCodegen" ShortName="ProtoCodegen" TargetName="ProtoCodegenTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ExtraCompilationArgs="-allmodules" />
+    <Expand Name="DeployAndTest" Platform="Linux" TestName="ProtoCodegen" ShortName="ProtoCodegen" TargetName="ProtoCodegenTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ExtraCompilationArgs="-allmodules" />
+    <Expand Name="DeployAndTest" Platform="Mac" TestName="ProtoCodegen" ShortName="ProtoCodegen" TargetName="ProtoCodegenTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ExtraCompilationArgs="-allmodules" />
+    <Expand Name="DeployAndTest" Platform="Android" TestName="ProtoCodegen" ShortName="ProtoCodegen" TargetName="ProtoCodegenTests" BinaryRelativePath="Engine\Binaries" ReportType="console" ExtraCompilationArgs="-allmodules  -architectures=arm64" />
+    <Expand Name="DeployAndTest" Platform="IOS" TestName="ProtoCodegen" ShortName="ProtoCodegen" TargetName="ProtoCodegenTests" BinaryRelativePath="Engine\Binaries" ReportType="console" ExtraCompilationArgs="-allmodules" RunUnsupported="True" />
+  </Extend>
+</BuildGraph>

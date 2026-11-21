@@ -30,6 +30,16 @@ namespace UnrealBuildTool
 			DirectoryReference protobufIncludeDir = DirectoryReference.Combine(ProtoExecution.GetProtobufDirectory(), "include");
 
 			PrerequisiteItems.UnionWith(protoFiles);
+
+			if (outputType == ProtocOutputType.UECpp || outputType == ProtocOutputType.UEGrpcCpp)
+			{
+				// protoc-gen-ue is checked in prebuilt, with a locally built fallback (see GetUePluginPath). Track
+				// the chosen path as a prerequisite so generated code is regenerated when the plugin changes.
+				// Fail before invoking protoc if the host tool was not shipped or built first.
+				FileReference uePluginPath = ProtoExecution.GetUePluginPath();
+				PrerequisiteItems.Add(FileItem.GetItemByFileReference(uePluginPath));
+			}
+
 			WorkingDirectory = protoModuleDir;
 			CommandPath = ProtoExecution.GetProtocPath();
 			CommandArguments = $" -I {protobufIncludeDir}";
@@ -38,29 +48,37 @@ namespace UnrealBuildTool
 
 			foreach (FileItem protoFile in protoFiles)
 			{
-				CommandArguments += $" {protoFile.AbsolutePath}";
-
+				// Pass each input relative to protoModuleDir (the working directory and an -I root), not as an
+				// absolute path. protoc requires an input file to sit textually under a --proto_path, and on some
+				// Horde agents the absolute file path and the -I path differ only in drive-letter case
+				// ("d:\build\..." vs "D:\build\..."), which makes protoc reject the file.
 				string producedName = Path.GetRelativePath(protoModuleDir.ToString(), protoFile.FullName);
+				CommandArguments += $" {producedName.Replace('\\', '/')}";
+
 				ProducedItems.Add(ProtoExecution.GetProducedFileItem(outputDir, producedName, outputType, ".h"));
 				ProducedItems.Add(ProtoExecution.GetProducedFileItem(outputDir, producedName, outputType, ".cc"));
 			}
+
+			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac)
+			{
+				// UBA's process detouring on Mac can kill protoc's plugin child process (seen on Horde:
+				// "protoc-gen-ue: Plugin killed by signal 12"), so run protoc outside UBA there.
+				CanExecuteInUBA = false;
+
+				// Outside UBA, protoc can be started with stdin closed. Its plugin pipe then lands on fd 0
+				// and the plugin's stdin ends up invalid ("error reading stdin after 0 bytes, errno 9").
+				// Run protoc through sh with stdin redirected from /dev/null so it always has a valid fd 0;
+				// "$0" and "$@" pass the protoc path and its arguments through unchanged.
+				string protocPath = CommandPath.FullName;
+				CommandPath = new FileReference("/bin/sh");
+				CommandArguments = $"-c 'exec \"$0\" \"$@\" </dev/null' \"{protocPath}\"{CommandArguments}";
+			}
 		}
 
-		public ProtocAction(BinaryArchiveReader reader) : base(ActionType.Compile)
+		// Serialization uses the base Action reader/writer so that every field (ActionType, WorkingDirectory,
+		// command, item sets with the FileItem.SortByPath comparer, etc.) round-trips through the makefile.
+		public ProtocAction(BinaryArchiveReader reader) : base(reader)
 		{
-			PrerequisiteItems = reader.ReadSortedSet(reader.ReadFileItem)!;
-			ProducedItems = reader.ReadSortedSet(reader.ReadFileItem)!;
-			CommandPath = reader.ReadFileReference()!;
-			CommandArguments = reader.ReadString()!;
-		}
-
-		/// <inheritdoc/>
-		public new void Write(BinaryArchiveWriter writer)
-		{
-			writer.WriteSortedSet(PrerequisiteItems, writer.WriteFileItem);
-			writer.WriteSortedSet(ProducedItems, writer.WriteFileItem);
-			writer.WriteFileReference(CommandPath);
-			writer.WriteString(CommandArguments);
 		}
 	}
 
@@ -86,6 +104,8 @@ namespace UnrealBuildTool
 	{
 		Cpp,
 		GrpcCpp,
+		UECpp,       // protoc-gen-ue (UE-native ProtoCore codegen)
+		UEGrpcCpp,   // protoc-gen-ue in "grpc" mode (UE-native service stubs)
 	}
 
 	static class ProtocOutputExtension
@@ -98,6 +118,12 @@ namespace UnrealBuildTool
 					return $"--cpp_out={outputLocation}";
 				case ProtocOutputType.GrpcCpp:
 					return $"--plugin=\"protoc-gen-grpc={ProtoExecution.GetGrpcCppPluginPath()}\" --grpc_out={outputLocation}";
+				case ProtocOutputType.UECpp:
+					return $"--plugin=\"protoc-gen-ue={ProtoExecution.GetUePluginPath()}\" --ue_out={outputLocation}";
+				case ProtocOutputType.UEGrpcCpp:
+					// Same plugin binary as UECpp; the "grpc" protoc plugin parameter (passed as <param>:<dir>)
+					// switches it to service-stub mode. UECpp passes an empty parameter ("--ue_out=<dir>").
+					return $"--plugin=\"protoc-gen-ue={ProtoExecution.GetUePluginPath()}\" --ue_out=grpc:{outputLocation}";
 			}
 
 			return "";
@@ -111,6 +137,13 @@ namespace UnrealBuildTool
 					return "pb";
 				case ProtocOutputType.GrpcCpp:
 					return "grpc.pb";
+				case ProtocOutputType.UECpp:
+					// Same prefix as stock Cpp so generated includes stay "<protoRelPath>.pb.h".
+					// UECpp and Cpp are never both produced for one module.
+					return "pb";
+				case ProtocOutputType.UEGrpcCpp:
+					// Service stubs land in "<protoRelPath>.grpc.pb.h/.cc" (matches the stub include shape).
+					return "grpc.pb";
 			}
 
 			return "";
@@ -122,38 +155,85 @@ namespace UnrealBuildTool
 		public const string ProtobufVersion = "30.0";
 		public const string GrpcVersion = "1.72.1";
 
-		public static ProtocOutput CompileProtoFiles(IEnumerable<FileItem> protoFiles, DirectoryReference protoModuleDir, DirectoryReference outputDir, IActionGraphBuilder graph)
+		public static ProtocOutput CompileProtoFiles(IEnumerable<FileItem> protoFiles, DirectoryReference protoModuleDir, DirectoryReference outputDir, IActionGraphBuilder graph, bool useUePlugin = false, bool useGrpcStubs = false)
 		{
 			ProtocOutput result = new();
 
+			// UE-native codegen (protoc-gen-ue) replaces the stock cpp/grpc plugins for opted-in modules.
+			// Both UECpp and Cpp use the "pb" extension prefix, so produced-item naming is unchanged.
+			ProtocOutputType cppType = useUePlugin ? ProtocOutputType.UECpp : ProtocOutputType.Cpp;
+
 			List<FileItem> protoCppFiles = [];
 			List<FileItem> protoGrpcFiles = [];
+			List<FileItem> protoUeGrpcFiles = [];
 
 			foreach (FileItem protoFile in protoFiles)
 			{
 				protoCppFiles.Add(protoFile);
 
 				string producedName = Path.GetRelativePath(protoModuleDir.ToString(), protoFile.FullName);
-				result.HeaderFiles.Add(GetProducedFileItem(outputDir, producedName, ProtocOutputType.Cpp, ".h"));
-				result.CppFiles.Add(GetProducedFileItem(outputDir, producedName, ProtocOutputType.Cpp, ".cc"));
+				result.HeaderFiles.Add(GetProducedFileItem(outputDir, producedName, cppType, ".h"));
+				result.CppFiles.Add(GetProducedFileItem(outputDir, producedName, cppType, ".cc"));
 
-				if (FileReference.ReadAllText(protoFile.Location).Contains("service", StringComparison.Ordinal))
+				// gRPC service stubs: stock grpc_cpp_plugin for non-ProtoCore modules; UE-native service
+				// stubs (protoc-gen-ue "grpc" mode) for ProtoCore modules that also depend on GrpcCore.
+				// Both gate on the same proto-text "service" substring detection so non-service protos
+				// emit no empty stubs.
+				if (!useUePlugin && FileReference.ReadAllText(protoFile.Location).Contains("service", StringComparison.Ordinal))
 				{
 					protoGrpcFiles.Add(protoFile);
 
 					result.HeaderFiles.Add(GetProducedFileItem(outputDir, producedName, ProtocOutputType.GrpcCpp, ".h"));
 					result.CppFiles.Add(GetProducedFileItem(outputDir, producedName, ProtocOutputType.GrpcCpp, ".cc"));
 				}
+				else if (useUePlugin && useGrpcStubs && FileReference.ReadAllText(protoFile.Location).Contains("service", StringComparison.Ordinal))
+				{
+					protoUeGrpcFiles.Add(protoFile);
+
+					result.HeaderFiles.Add(GetProducedFileItem(outputDir, producedName, ProtocOutputType.UEGrpcCpp, ".h"));
+					result.CppFiles.Add(GetProducedFileItem(outputDir, producedName, ProtocOutputType.UEGrpcCpp, ".cc"));
+				}
 			}
 
 			if (protoCppFiles.Count > 0)
 			{
-				graph.AddAction(new ProtocAction(protoCppFiles, protoModuleDir, outputDir, ProtocOutputType.Cpp));
+				graph.AddAction(new ProtocAction(protoCppFiles, protoModuleDir, outputDir, cppType));
+			}
+
+			// The plugin path is baked into the cached action graph, so the makefile must be rebuilt whenever
+			// GetUePluginPath would choose differently. The choice depends on the chosen candidate and on every
+			// higher-priority candidate, so all of those are internal dependencies, WHETHER OR NOT THEY EXIST:
+			//  - an existing dependency invalidates the makefile when it is modified or deleted;
+			//  - a missing one invalidates it on every load (TargetMakefile.IsValidForSourceFiles treats a missing
+			//    internal or external dependency as "deleted"; UBT has no "invalidate when this file appears" check,
+			//    and directories cannot be dependencies: FileItem.Exists is false for a directory).
+			// So with the checked-in prebuilt present (the normal case) only the prebuilt is tracked and the makefile is
+			// cached as usual. With the prebuilt absent (local fallback) the makefile is recreated on every build
+			// ("ProtocGenUE deleted"), which re-evaluates the choice and picks up a prebuilt synced later. Lower-priority
+			// candidates cannot change the choice and are not tracked.
+			if (useUePlugin && graph is TargetMakefileBuilder makefileBuilder)
+			{
+				foreach (FileReference candidate in GetUePluginCandidatePaths())
+				{
+					FileItem candidateItem = FileItem.GetItemByFileReference(candidate);
+					makefileBuilder.AddInternalDependency(candidateItem);
+					if (candidateItem.Exists)
+					{
+						break; // the chosen candidate (GetUePluginPath picks the first that exists)
+					}
+				}
 			}
 
 			if (protoGrpcFiles.Count > 0)
 			{
 				graph.AddAction(new ProtocAction(protoGrpcFiles, protoModuleDir, outputDir, ProtocOutputType.GrpcCpp));
+			}
+
+			// Separate protoc invocation (same plugin binary, distinct "grpc" parameter) so UECpp and
+			// UEGrpcCpp have distinct CommandArguments => correct incremental hashing.
+			if (protoUeGrpcFiles.Count > 0)
+			{
+				graph.AddAction(new ProtocAction(protoUeGrpcFiles, protoModuleDir, outputDir, ProtocOutputType.UEGrpcCpp));
 			}
 
 			return result;
@@ -208,6 +288,67 @@ namespace UnrealBuildTool
 			}
 
 			throw new BuildException($"Unsupported platform {BuildHostPlatform.Current.Platform} for Protobuf compilation");
+		}
+
+		/// <summary>
+		/// Candidate protoc-gen-ue binaries for the build host, in lookup order: the checked-in prebuilt
+		/// Engine/Binaries/ThirdParty/ProtocGenUE/&lt;Win64|Linux|LinuxArm64|Mac&gt;/ProtocGenUE, then the locally built
+		/// Engine/Binaries/&lt;Platform&gt;/ProtocGenUE.
+		/// </summary>
+		public static FileReference[] GetUePluginCandidatePaths()
+		{
+			string executableName = "ProtocGenUE" + BuildHostPlatform.Current.BinarySuffix;
+			DirectoryReference binariesDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries");
+
+			string hostDir;
+			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
+			{
+				hostDir = "Win64";
+			}
+			else if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac)
+			{
+				hostDir = "Mac";
+			}
+			else if (BuildHostPlatform.Current.Platform.IsInGroup(UnrealPlatformGroup.Unix))
+			{
+				// An arm64 Linux host must not exec the x86_64 prebuilt: look only in LinuxArm64 dirs (the prebuilt
+				// is used only if an arm64 prebuilt has been checked in; otherwise GetUePluginPath throws).
+				hostDir = UnrealArch.Host.Value == UnrealArch.Arm64 ? "LinuxArm64" : "Linux";
+			}
+			else
+			{
+				throw new BuildException($"Unsupported platform {BuildHostPlatform.Current.Platform} for protoc-gen-ue");
+			}
+
+			return
+			[
+				FileReference.Combine(binariesDir, "ThirdParty", "ProtocGenUE", hostDir, executableName),
+				FileReference.Combine(binariesDir, hostDir, executableName),
+			];
+		}
+
+		public static FileReference GetUePluginPath()
+		{
+			// protoc-gen-ue is built from source (Engine/Source/Programs/ProtocGenUE). The choice is deterministic
+			// (it does not depend on file timestamps, which differ between machines after a sync):
+			//  1. Checked-in prebuilt Engine/Binaries/ThirdParty/ProtocGenUE/<Win64|Linux|Mac>/ProtocGenUE, so build
+			//     agents and precompiled-binary users need not build it and every workspace generates the same code.
+			//  2. Locally built Engine/Binaries/<Platform>/ProtocGenUE, only when the prebuilt is absent.
+			// After changing the generator, rebuild it and replace the prebuilt (Engine/Binaries/ThirdParty/ProtocGenUE/README.md).
+			// protoc takes the plugin path explicitly via --plugin=protoc-gen-ue=<path>, so the
+			// on-disk name need not be "protoc-gen-ue".
+			FileReference[] candidates = GetUePluginCandidatePaths();
+			foreach (FileReference candidate in candidates)
+			{
+				if (FileReference.Exists(candidate))
+				{
+					return candidate;
+				}
+			}
+
+			// On an arm64 Linux host only LinuxArm64 candidates are considered (no x86_64 fallback), so name that platform.
+			string buildPlatform = BuildHostPlatform.Current.Platform.IsInGroup(UnrealPlatformGroup.Unix) && UnrealArch.Host.Value == UnrealArch.Arm64 ? "LinuxArm64" : BuildHostPlatform.Current.Platform.ToString();
+			throw new BuildException($"ProtocGenUE not found at {candidates[0]} or {candidates[1]}; sync the prebuilt binary at {candidates[0]}, or build it locally with RunUBT.bat ProtocGenUE {buildPlatform} Development");
 		}
 
 		internal static FileItem GetProducedFileItem(DirectoryReference outputDir, string baseName, ProtocOutputType outputType, string extension)

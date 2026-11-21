@@ -1196,6 +1196,11 @@ namespace UnrealBuildTool
 		public bool bAddDefaultIncludePaths { get; set; } = true;
 
 		/// <summary>
+		/// When false, UBT ignores the module's Proto/ directory; used by modules that ship checked-in generated code on some configurations.
+		/// </summary>
+		public bool bEnableProtoCodegen { get; set; } = true;
+
+		/// <summary>
 		/// Whether to ignore dangling (i.e. unresolved external) symbols in modules
 		/// </summary>
 		public bool bIgnoreUnresolvedSymbols { get; set; }

@@ -262,7 +262,7 @@ namespace UnrealBuildTool
 			}
 
 			// Check for a Proto directory next to the rules file
-			if (rulesDirectory.TryGetDirectory("Proto", out DirectoryItem? maybeProtoDirectory))
+			if (Rules.bEnableProtoCodegen && rulesDirectory.TryGetDirectory("Proto", out DirectoryItem? maybeProtoDirectory))
 			{
 				if (IsValidProtoDirectory(maybeProtoDirectory.Location))
 				{
@@ -662,7 +662,15 @@ namespace UnrealBuildTool
 			if (HasProto)
 			{
 				DirectoryReference protoDirectory = DirectoryReference.Combine(Rules.File.Directory, "Proto");
-				ProtocOutput outputFiles = ProtoExecution.CompileProtoFiles(inputFiles.ProtoFiles, protoDirectory, IntermediateDirectory, graph);
+				// A module opts into UE-native protobuf codegen (protoc-gen-ue / ProtoCore) by depending on ProtoCore.
+				bool useUeProtoPlugin =
+					(Rules.PrivateDependencyModuleNames?.Contains("ProtoCore") ?? false) ||
+					(Rules.PublicDependencyModuleNames?.Contains("ProtoCore") ?? false);
+				// A UE-native module additionally emits gRPC service stubs (protoc-gen-ue "grpc" mode) by depending on GrpcCore.
+				bool useUeGrpcStubs = useUeProtoPlugin && (
+					(Rules.PrivateDependencyModuleNames?.Contains("GrpcCore") ?? false) ||
+					(Rules.PublicDependencyModuleNames?.Contains("GrpcCore") ?? false));
+				ProtocOutput outputFiles = ProtoExecution.CompileProtoFiles(inputFiles.ProtoFiles, protoDirectory, IntermediateDirectory, graph, useUeProtoPlugin, useUeGrpcStubs);
 				cppCompileEnvironment.AdditionalPrerequisites.AddRange(outputFiles.HeaderFiles);
 				moduleCompileEnvironment.AdditionalPrerequisites.AddRange(outputFiles.HeaderFiles);
 				cppCompileEnvironment.UserIncludePaths.Add(IntermediateDirectory);
@@ -681,6 +689,12 @@ namespace UnrealBuildTool
 				protoCompileEnvironment.CppCompileWarnings.ShortenSizeTToIntWarningLevel = WarningLevel.Off;
 				protoCompileEnvironment.CppCompileWarnings.UnusedParameterWarningLevel = WarningLevel.Off;
 				protoCompileEnvironment.CppCompileWarnings.DeprecationWarningLevel = WarningLevel.Off;
+
+				// Generated proto code never uses the PCH, so when the module has no PCH the module definitions are still in
+				// protoCompileEnvironment.Definitions. Move them into a force-included header like every other compile path;
+				// on the command line, function-like macros (C5102 on MSVC) and quoted values (lost quotes on clang) break.
+				// No-op when SetupPrecompiledHeaders already moved them into a force-included definitions header.
+				CreateHeaderForDefinitions(protoCompileEnvironment, IntermediateDirectory, "proto", graph);
 
 				CPPOutput output = toolChain.CompileAllCPPFiles(protoCompileEnvironment, outputFiles.CppFiles, IntermediateDirectory, Name, graph);
 
