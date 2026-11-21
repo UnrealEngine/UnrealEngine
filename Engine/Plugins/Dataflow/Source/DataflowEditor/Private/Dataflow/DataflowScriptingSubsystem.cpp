@@ -2413,13 +2413,20 @@ FString UDataflowScriptingSubsystem::RenameVariable(UDataflow* Dataflow, const F
 	{
 		return FString();
 	}
-	if (NewName.IsEmpty() || Dataflow->Variables.FindPropertyDescByName(FName(*NewName)))
+	const FName NewVariableName(*NewName);
+	if (NewName.IsEmpty() || NewVariableName.IsNone() || Dataflow->Variables.FindPropertyDescByName(NewVariableName))
 	{
-		RaiseError(ErrorCode::InvalidArgument, TEXT("NewName"), FString::Printf(TEXT("'%s' is empty or taken by another variable."), *NewName));
+		RaiseError(ErrorCode::InvalidArgument, TEXT("NewName"), FString::Printf(TEXT("'%s' is empty, None, or taken by another variable."), *NewName));
 		return FString();
 	}
-	UE::Dataflow::FEditAssetUtils::RenameVariable(Dataflow, FName(*VariableName), FName(*NewName));
-	if (!Dataflow->Variables.FindPropertyDescByName(FName(*NewName)))
+	// the members panel refuses any name SanitizePropertyName would change, so make sure scripting refuses it too
+	if (FInstancedPropertyBag::SanitizePropertyName(NewVariableName) != NewVariableName)
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("NewName"), FString::Printf(TEXT("'%s' is not a valid variable name."), *NewName));
+		return FString();
+	}
+	UE::Dataflow::FEditAssetUtils::RenameVariable(Dataflow, FName(*VariableName), NewVariableName);
+	if (!Dataflow->Variables.FindPropertyDescByName(NewVariableName))
 	{
 		RaiseError(ErrorCode::OperationFailed, TEXT("NewName"), FString::Printf(TEXT("Failed to rename variable '%s'."), *VariableName));
 		return FString();

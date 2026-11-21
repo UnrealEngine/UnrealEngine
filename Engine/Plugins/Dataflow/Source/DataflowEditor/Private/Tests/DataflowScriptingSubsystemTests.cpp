@@ -371,7 +371,18 @@ bool FDataflowScriptingErrorsTest::RunTest(const FString& Parameters)
 	AddExpectedErrorPlain(TEXT("[InvalidArgument:NewName]"));
 	Subsystem->RenameVariable(Dataflow, TEXT("Name"), TEXT(""));
 
-	TestEqual(TEXT("Failed calls change nothing"), Subsystem->GetDataflowInfo(Dataflow).Variables.Num(), 1);
+	// None used to be accepted here and crashed the editor when the transaction serialized the variable bag
+	AddExpectedErrorPlain(TEXT("[InvalidArgument:NewName]"));
+	Subsystem->RenameVariable(Dataflow, TEXT("Name"), TEXT("None"));
+
+	AddExpectedErrorPlain(TEXT("[InvalidArgument:NewName]"));
+	Subsystem->RenameVariable(Dataflow, TEXT("Name"), TEXT("Not Valid"));
+
+	const FDataflowInfo Info = Subsystem->GetDataflowInfo(Dataflow);
+	if (TestEqual(TEXT("Failed calls change nothing"), Info.Variables.Num(), 1))
+	{
+		TestEqual(TEXT("A refused rename leaves the variable name alone"), Info.Variables[0].Name, FString(TEXT("Name")));
+	}
 	return true;
 }
 
