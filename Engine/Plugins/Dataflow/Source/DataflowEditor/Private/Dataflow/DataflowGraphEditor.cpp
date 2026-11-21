@@ -867,7 +867,11 @@ void SDataflowGraphEditor::OnAddOptionPin()
 				// Iterate over all nodes, and add the pin
 				for (FGraphPanelSelectionSet::TConstIterator It(SelectedNodes); It; ++It)
 				{
-					UDataflowEdNode* const EdNode = CastChecked<UDataflowEdNode>(*It);
+					UDataflowEdNode* const EdNode = Cast<UDataflowEdNode>(*It);
+					if (!EdNode)
+					{
+						continue;  // the selection may also contain comment boxes
+					}
 
 					if (const TSharedPtr<FDataflowNode> Node = DataflowGraph->FindBaseNode(EdNode->DataflowNodeGuid))
 					{
@@ -943,7 +947,11 @@ void SDataflowGraphEditor::OnRemoveOptionPin()
 				// Iterate over all nodes, and remove a pin
 				for (FGraphPanelSelectionSet::TConstIterator It(SelectedNodes); It; ++It)
 				{
-					UDataflowEdNode* const EdNode = CastChecked<UDataflowEdNode>(*It);
+					UDataflowEdNode* const EdNode = Cast<UDataflowEdNode>(*It);
+					if (!EdNode)
+					{
+						continue;  // the selection may also contain comment boxes
+					}
 
 					if (const TSharedPtr<FDataflowNode> Node = DataflowGraph->FindBaseNode(EdNode->DataflowNodeGuid))
 					{
