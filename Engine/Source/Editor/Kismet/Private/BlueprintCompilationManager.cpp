@@ -32,6 +32,7 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/KismetReinstanceUtilities.h"
 #include "KismetCompiler.h"
+#include "KismetCompilerMisc.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/DataValidation.h"
@@ -53,6 +54,8 @@
 #include "UObject/UObjectHash.h"
 #include "Kismet2/KismetDebugUtilities.h"
 #include "BlueprintEditorModule.h"
+#include "EdGraphSchema_K2.h"
+#include "UObject/StructOnScope.h"
 #include "Algo/TopologicalSort.h"
 #include "Animation/AnimBlueprint.h"
 #include "Reinstancing/ReinstancingInternal.h"
@@ -154,6 +157,83 @@ namespace UE::Kismet::BlueprintCompilationManager::Private
 			TEXT("BP.bDoFullDataValidationDuringCompilation"), bDoFullDataValidationDuringCompilation,
 			TEXT("If true, data validation will be performed on the entire BP when compiled. Otherwise, only the CDO will be validated. Consider disabling if errors or performance are a concern."),
 			ECVF_Default);
+
+		/** Flag to load the objects that variable defaults name as text when the blueprint is loaded, before its compile on load */
+		static bool bPreloadVariableDefaultObjects = true;
+		static FAutoConsoleVariableRef CVarPreloadVariableDefaultObjects(
+			TEXT("BP.bPreloadVariableDefaultObjects"), bPreloadVariableDefaultObjects,
+			TEXT("If true, the objects that a blueprint's variable defaults name as text are loaded before the blueprint is queued for its compile on load. Otherwise the compile loads them while it is compiling."),
+			ECVF_Default);
+	}
+
+	static bool CanNameObject(const FName Category, const UObject* SubCategoryObject)
+	{
+		if (Category == UEdGraphSchema_K2::PC_Object || Category == UEdGraphSchema_K2::PC_Class || Category == UEdGraphSchema_K2::PC_Interface)
+		{
+			return true;
+		}
+
+		const UScriptStruct* Struct = Category == UEdGraphSchema_K2::PC_Struct ? Cast<UScriptStruct>(SubCategoryObject) : nullptr;
+		return Struct && Struct->RefLink;
+	}
+
+	/** Whether text of this type can name an object, so that importing it can load one */
+	static bool CanNameObject(const FEdGraphPinType& Type)
+	{
+		return CanNameObject(Type.PinCategory, Type.PinSubCategoryObject.Get())
+			|| (Type.IsMap() && CanNameObject(Type.PinValueType.TerminalCategory, Type.PinValueType.TerminalSubCategoryObject.Get()));
+	}
+
+	/**
+	 * Loads the objects that the blueprint's variable defaults name as text: the compile imports that text into the class default
+	 * object, and a load from there finalizes other blueprints while this one is compiling. The saved class can lack the property
+	 * of a variable, so each default is imported into a scratch value of the variable's type. The objects that pin and local
+	 * variable defaults name need no such step: a save writes them as imports of the package.
+	 */
+	static void PreloadVariableDefaultObjects(const UBlueprint* Blueprint)
+	{
+		TArray<const FBPVariableDescription*, TInlineAllocator<8>> Variables;
+		for (const FBPVariableDescription& Variable : Blueprint->NewVariables)
+		{
+			if (!Variable.DefaultValue.IsEmpty() && CanNameObject(Variable.VarType))
+			{
+				Variables.Add(&Variable);
+			}
+		}
+
+		if (Variables.IsEmpty())
+		{
+			return;
+		}
+
+		UScriptStruct* Scope = NewObject<UScriptStruct>(GetTransientPackage(), NAME_None, RF_Transient);
+		FCompilerResultsLog DiscardedLog(/*bIsCompatibleWithEvents*/ false);
+		DiscardedLog.SetSilentMode(true);
+		DiscardedLog.bAnnotateMentionedNodes = false;
+
+		TArray<const FProperty*, TInlineAllocator<8>> Properties;
+		for (const FBPVariableDescription* Variable : Variables)
+		{
+			FProperty* Property = FKismetCompilerUtilities::CreatePropertyOnScope(Scope, Variable->VarName, Variable->VarType,
+				Blueprint->GeneratedClass, CPF_None, GetDefault<UEdGraphSchema_K2>(), DiscardedLog);
+			if (Property)
+			{
+				Scope->AddCppProperty(Property);
+			}
+			Properties.Add(Property);
+		}
+		Scope->StaticLink(/*bRelinkExistingProperties*/ true);
+
+		FStructOnScope Values(Scope);
+		for (int32 Index = 0; Index < Variables.Num(); ++Index)
+		{
+			// An instanced default is a subobject of the class default object, which a scratch value cannot own
+			const FProperty* Property = Properties[Index];
+			if (Property && !Property->HasAnyPropertyFlags(CPF_InstancedReference | CPF_ContainsInstancedReference))
+			{
+				FBlueprintEditorUtils::PropertyValueFromString(Property, Variables[Index]->DefaultValue, Values.GetStructMemory());
+			}
+		}
 	}
 }
 
@@ -4808,6 +4888,10 @@ void FBlueprintCompilationManager::NotifyBlueprintLoaded(UBlueprint* BPLoaded)
 	}
 
 	check(BPLoaded->GetLinker());
+	if (UE::Kismet::BlueprintCompilationManager::Private::ConsoleVariables::bPreloadVariableDefaultObjects)
+	{
+		UE::Kismet::BlueprintCompilationManager::Private::PreloadVariableDefaultObjects(BPLoaded);
+	}
 	BPCMImpl->QueueForCompilation(FBPCompileRequest(BPLoaded, EBlueprintCompileOptions::IsRegeneratingOnLoad, nullptr));
 }
 
