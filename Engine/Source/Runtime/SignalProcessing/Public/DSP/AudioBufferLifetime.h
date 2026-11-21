@@ -456,6 +456,9 @@ namespace Audio
 		// Every resident row, without counting a block boundary.
 		void ReleaseAllRowSamples();
 
+		// Frees the blocks au.AudioBuffer.PoisonRecycledRows kept.
+		void ReleasePoisonedSamples();
+
 		// The id is fresh, so handles from the previous graph go stale.
 		void Reinitialize(int32 InNumRows, int32 InNumFrames, FName InOwner);
 
@@ -484,6 +487,14 @@ namespace Audio
 		// serves which vertex.
 		TArray<int32> FreeRows;
 		TArray<int32> ResidentRows;
+
+#if !UE_BUILD_SHIPPING
+		// Recycled blocks au.AudioBuffer.PoisonRecycledRows keeps alive, filled with NaN: those recycled since the last
+		// sweep, and those recycled before it. Empty with the cvar off. They only age out at a sweep, so a table that is
+		// never swept keeps them until Reinitialize or Return.
+		TArray<FAudioBufferSamples> PoisonedSamples;
+		TArray<FAudioBufferSamples> PoisonedSamplesBeforeLastSweep;
+#endif // !UE_BUILD_SHIPPING
 
 		int32 PeakResidentRows = 0;
 		int32 NumClones = 0;

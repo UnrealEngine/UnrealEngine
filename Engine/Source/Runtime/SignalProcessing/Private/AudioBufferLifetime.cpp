@@ -5,6 +5,7 @@
 #include "Containers/AllowShrinking.h"
 #include "Containers/Array.h"
 #include "DSP/AlignedBuffer.h"
+#include "DSP/FloatArrayMath.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogMacros.h"
@@ -12,6 +13,7 @@
 #include "Misc/AssertionMacros.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "SignalProcessingModule.h"
+#include "Templates/TypeCompatibleBytes.h"
 #include "Templates/UnrealTemplate.h"
 
 #include <atomic>
@@ -95,6 +97,24 @@ namespace Audio::AudioBufferMemory
 	}
 }
 
+#if !UE_BUILD_SHIPPING
+namespace Audio::AudioBufferLifetimePrivate
+{
+	// A node that keeps a sample pointer across blocks reads plausible audio from a recycled row, which no audio diff
+	// catches. Poisoned and kept a block longer, the same read gives NaN.
+	static bool bPoisonRecycledRows = false;
+	static FAutoConsoleVariableRef CVarPoisonRecycledRows(
+		TEXT("au.AudioBuffer.PoisonRecycledRows"),
+		bPoisonRecycledRows,
+		TEXT("Dev only. Fill each recycled audio buffer row with NaN and free it after the next sweep instead of at once, so a stale ")
+		TEXT("sample pointer reads NaN rather than recycled audio. Costs up to two blocks' worth of extra row memory per table."),
+		ECVF_Default);
+
+	// A quiet NaN, with a payload that is easy to spot in a debugger.
+	static constexpr uint32 PoisonBits = 0x7FC0DEAD;
+}
+#endif // !UE_BUILD_SHIPPING
+
 namespace Audio
 {
 	/**
@@ -130,6 +150,8 @@ namespace Audio
 		NumClones = 0;
 		NumRowsMaterialized = 0;
 		NumBlocks = 0;
+
+		ReleasePoisonedSamples();
 
 		// Rows are rebuilt rather than carried over, so generations restart at 1 - which means a handle from
 		// the last lease can name a live row at the same index and generation. Nothing is done about that
@@ -271,6 +293,13 @@ namespace Audio
 
 	void FAudioBufferTable::RecycleAllRows()
 	{
+#if !UE_BUILD_SHIPPING
+		// Kept through one more block, so a pointer cached before the previous sweep still reads poison, not freed memory.
+		// Swapped rather than moved, so neither array reallocates on the render thread each block.
+		Swap(PoisonedSamplesBeforeLastSweep, PoisonedSamples);
+		PoisonedSamples.Reset();
+#endif // !UE_BUILD_SHIPPING
+
 		ReleaseAllRowSamples();
 
 		// Counted here rather than in the host, because this is what a block boundary *is* to the table.
@@ -512,6 +541,15 @@ namespace Audio
 		// handles - so this is enforced rather than tolerated.
 		check(Row.IsResident());
 
+#if !UE_BUILD_SHIPPING
+		// Here rather than in the allocator, so it holds whether the block is freed or later reused.
+		if (AudioBufferLifetimePrivate::bPoisonRecycledRows && Row.Samples.IsValid())
+		{
+			ArraySetToConstantInplace(Row.GetMutableSamples(), BitCast<float>(AudioBufferLifetimePrivate::PoisonBits));
+			PoisonedSamples.Add(MoveTemp(Row.Samples));
+		}
+#endif // !UE_BUILD_SHIPPING
+
 		Row.Samples.Reset();
 		AudioBufferMemory::NoteRowsFreed(GetRowBytes());
 		Row.NumFrames = 0;
@@ -535,6 +573,15 @@ namespace Audio
 		++Row.Generation;
 
 		FreeRows.Add(InRowIndex);
+	}
+
+	void FAudioBufferTable::ReleasePoisonedSamples()
+	{
+#if !UE_BUILD_SHIPPING
+		// Empty rather than Reset, so a pooled table keeps no storage for them either.
+		PoisonedSamples.Empty();
+		PoisonedSamplesBeforeLastSweep.Empty();
+#endif // !UE_BUILD_SHIPPING
 	}
 
 	SIZE_T FAudioBufferTable::GetRowBytes() const

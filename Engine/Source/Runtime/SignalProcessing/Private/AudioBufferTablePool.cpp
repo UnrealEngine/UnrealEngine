@@ -106,7 +106,9 @@ namespace Audio
 		// which is the deferred leasing work.
 		InTable->TableId.store(0, std::memory_order_release);
 
+		// A pooled table must not pin memory, so any poisoned blocks go now too.
 		InTable->ReleaseAllRowSamples();
+		InTable->ReleasePoisonedSamples();
 
 		AudioBufferTablePoolPrivate::FPoolState& State = AudioBufferTablePoolPrivate::GetPoolState();
 		FScopeLock Lock(&State.Lock);
