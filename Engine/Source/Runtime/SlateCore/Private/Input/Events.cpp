@@ -176,13 +176,13 @@ FPointerEvent::FPointerEvent()
 
 FPointerEvent::FPointerEvent(
 	FInputDeviceId InDeviceId,
-	const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-	const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
+	const FVector2f& InScreenSpacePosition,
+	const FVector2f& InLastScreenSpacePosition,
 	const TSet<FKey>& InPressedButtons,
 	const FModifierKeysState& InModifierKeys,
 	EGestureEvent InGestureType,
 	EGesturePhase InGesturePhase,
-	const UE::Slate::FDeprecateVector2DParameter& InGestureDelta,
+	const FVector2f& InGestureDelta,
 	bool bInIsDirectionInvertedFromDevice,
 	const TOptional<int32> InOptionalSlateUserIndex)
 	: FInputEvent(InModifierKeys, InDeviceId, false)
@@ -210,8 +210,8 @@ FPointerEvent::FPointerEvent(
 FPointerEvent::FPointerEvent(
 	FInputDeviceId InDeviceId,
 	uint32 InPointerIndex,
-	const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-	const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
+	const FVector2f& InScreenSpacePosition,
+	const FVector2f& InLastScreenSpacePosition,
 	const TSet<FKey>& InPressedButtons,
 	FKey InEffectingButton,
 	float InWheelDelta,
@@ -243,8 +243,8 @@ FPointerEvent::FPointerEvent(
 FPointerEvent::FPointerEvent(
 	const FInputDeviceId InDeviceId,
 	const uint32 InPointerIndex,
-	const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-	const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
+	const FVector2f& InScreenSpacePosition,
+	const FVector2f& InLastScreenSpacePosition,
 	const float InForce,
 	const bool bPressLeftMouseButton,
 	const bool bInIsForceChanged,
@@ -277,8 +277,8 @@ FPointerEvent::FPointerEvent(
 FPointerEvent::FPointerEvent(
 	const FInputDeviceId InDeviceId,
 	const uint32 InPointerIndex,
-	const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-	const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
+	const FVector2f& InScreenSpacePosition,
+	const FVector2f& InLastScreenSpacePosition,
 	const float InForce,
 	const bool bPressLeftMouseButton,
 	const bool bInIsForceChanged,
@@ -310,13 +310,13 @@ FPointerEvent::FPointerEvent(
 }
 
 FPointerEvent::FPointerEvent(
-	const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-	const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
+	const FVector2f& InScreenSpacePosition,
+	const FVector2f& InLastScreenSpacePosition,
 	const TSet<FKey>& InPressedButtons,
 	const FModifierKeysState& InModifierKeys,
 	EGestureEvent InGestureType,
 	EGesturePhase InGesturePhase,
-	const UE::Slate::FDeprecateVector2DParameter& InGestureDelta,
+	const FVector2f& InGestureDelta,
 	bool bInIsDirectionInvertedFromDevice
 )
 	: FInputEvent(InModifierKeys, 0, false)
@@ -338,8 +338,8 @@ FPointerEvent::FPointerEvent(
 
 FPointerEvent::FPointerEvent(
 	uint32 InPointerIndex,
-	const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-	const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
+	const FVector2f& InScreenSpacePosition,
+	const FVector2f& InLastScreenSpacePosition,
 	const TSet<FKey>& InPressedButtons,
 	FKey InEffectingButton,
 	float InWheelDelta,
@@ -365,9 +365,9 @@ FPointerEvent::FPointerEvent(
 
 FPointerEvent::FPointerEvent(
 	uint32 InPointerIndex,
-	const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-	const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
-	const UE::Slate::FDeprecateVector2DParameter& InDelta,
+	const FVector2f& InScreenSpacePosition,
+	const FVector2f& InLastScreenSpacePosition,
+	const FVector2f& InDelta,
 	const TSet<FKey>& InPressedButtons,
 	const FModifierKeysState& InModifierKeys
 )
@@ -391,8 +391,8 @@ FPointerEvent::FPointerEvent(
 FPointerEvent::FPointerEvent(
 	uint32 InUserIndex,
 	uint32 InPointerIndex,
-	const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-	const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
+	const FVector2f& InScreenSpacePosition,
+	const FVector2f& InLastScreenSpacePosition,
 	const TSet<FKey>& InPressedButtons,
 	FKey InEffectingButton,
 	float InWheelDelta,
@@ -419,9 +419,9 @@ FPointerEvent::FPointerEvent(
 FPointerEvent::FPointerEvent(
 	uint32 InUserIndex,
 	uint32 InPointerIndex,
-	const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-	const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
-	const UE::Slate::FDeprecateVector2DParameter& InDelta,
+	const FVector2f& InScreenSpacePosition,
+	const FVector2f& InLastScreenSpacePosition,
+	const FVector2f& InDelta,
 	const TSet<FKey>& InPressedButtons,
 	const FModifierKeysState& InModifierKeys
 )
@@ -445,8 +445,8 @@ FPointerEvent::FPointerEvent(
 FPointerEvent::FPointerEvent(
 	const uint32 InUserIndex,
 	const uint32 InPointerIndex,
-	const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-	const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
+	const FVector2f& InScreenSpacePosition,
+	const FVector2f& InLastScreenSpacePosition,
 	const float InForce,
 	const bool bPressLeftMouseButton,
 	const bool bInIsForceChanged,
@@ -474,8 +474,8 @@ FPointerEvent::FPointerEvent(
 FPointerEvent::FPointerEvent(
 	const uint32 InUserIndex,
 	const uint32 InPointerIndex,
-	const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-	const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
+	const FVector2f& InScreenSpacePosition,
+	const FVector2f& InLastScreenSpacePosition,
 	const float InForce,
 	const bool bPressLeftMouseButton,
 	const bool bInIsForceChanged,

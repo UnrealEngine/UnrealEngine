@@ -91,15 +91,15 @@ public:
 	SLATE_API bool IsCursorVisible() const;
 
 	SLATE_API void SetCursorPosition(int32 PosX, int32 PosY);
-	SLATE_API void SetCursorPosition(const UE::Slate::FDeprecateVector2DParameter& NewCursorPos);
+	SLATE_API void SetCursorPosition(const FVector2f& NewCursorPos);
 	SLATE_API void SetPointerPosition(uint32 PointerIndex, int32 PosX, int32 PosY);
-	SLATE_API void SetPointerPosition(uint32 PointerIndex, const UE::Slate::FDeprecateVector2DParameter& NewPointerPos);
+	SLATE_API void SetPointerPosition(uint32 PointerIndex, const FVector2f& NewPointerPos);
 	
-	SLATE_API UE::Slate::FDeprecateVector2DResult GetCursorPosition() const;
-	SLATE_API UE::Slate::FDeprecateVector2DResult GetPreviousCursorPosition() const;
+	SLATE_API FVector2f GetCursorPosition() const;
+	SLATE_API FVector2f GetPreviousCursorPosition() const;
 	
-	SLATE_API UE::Slate::FDeprecateVector2DResult GetPointerPosition(uint32 PointerIndex) const;
-	SLATE_API UE::Slate::FDeprecateVector2DResult GetPreviousPointerPosition(uint32 PointerIndex) const;
+	SLATE_API FVector2f GetPointerPosition(uint32 PointerIndex) const;
+	SLATE_API FVector2f GetPreviousPointerPosition(uint32 PointerIndex) const;
 
 	SLATE_API bool IsWidgetUnderCursor(TSharedPtr<const SWidget> Widget) const;
 	SLATE_API bool IsWidgetUnderPointer(TSharedPtr<const SWidget> Widget, uint32 PointerIndex) const;
@@ -118,7 +118,7 @@ public:
 	SLATE_API bool IsDragDroppingAffected(const FPointerEvent& InPointerEvent) const;
 	SLATE_API void CancelDragDrop();
 	
-	SLATE_API void ShowTooltip(const TSharedRef<IToolTip>& InTooltip, const UE::Slate::FDeprecateVector2DParameter& InSpawnLocation, TSharedPtr<SWindow> OwnerWindow = nullptr);
+	SLATE_API void ShowTooltip(const TSharedRef<IToolTip>& InTooltip, const FVector2f& InSpawnLocation, TSharedPtr<SWindow> OwnerWindow = nullptr);
 	SLATE_API void CloseTooltip();
 	SLATE_API FVector2f GetTooltipPosition() const;
 
@@ -172,7 +172,7 @@ SLATE_SCOPE:
 	SLATE_API void NotifyPointerReleased(const FPointerEvent& PointerEvent, const FWidgetPath& WidgetsUnderCursor, TSharedPtr<FDragDropOperation> DroppedContent, bool bWasHandled);
 	SLATE_API void UpdatePointerPosition(const FPointerEvent& PointerEvent);
 
-	SLATE_API void StartDragDetection(const FWidgetPath& PathToWidget, int32 PointerIndex, FKey DragButton, UE::Slate::FDeprecateVector2DParameter StartLocation);
+	SLATE_API void StartDragDetection(const FWidgetPath& PathToWidget, int32 PointerIndex, FKey DragButton, FVector2f StartLocation);
 	SLATE_API FWidgetPath DetectDrag(const FPointerEvent& PointerEvent, float DragTriggerDistance);
 	SLATE_API bool IsDetectingDrag(uint32 PointerIndex) const;
 	SLATE_API void ResetDragDetection();

@@ -5,32 +5,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SlateVector2)
 
-namespace UE::Slate
-{
-	
-FDeprecateSlateVectorPtrVariant::FDeprecateSlateVectorPtrVariant(FDeprecateSlateVector2D* InInstance)
-	: Instance(InInstance)
-{
-}
-
-FDeprecateSlateVectorPtrVariant::operator const FVector2D*() const &
-{
-	DoubleVector = FVector2D(Instance->X, Instance->Y);
-	return &DoubleVector;
-}
-
-FDeprecateSlateVectorPtrVariant::operator const FVector2f*() const
-{
-	return Instance;
-}
-
-FDeprecateSlateVectorPtrVariant::operator FVector2f*()
-{
-	return Instance;
-}
-
-} // namespace UE::Slate
-
 bool FDeprecateSlateVector2D::Serialize(FStructuredArchive::FSlot Slot)
 {
 	// Always serialize as a FVector2f
@@ -73,24 +47,4 @@ bool FDeprecateSlateVector2D::SerializeFromMismatchedTag(const struct FPropertyT
 	}
 
 	return false;
-}
-
-bool FDeprecateSlateVector2D::ComponentwiseAllLessThan(const UE::Slate::FDeprecateVector2DParameter& Other) const
-{
-	return FVector2f::ComponentwiseAllLessThan(Other);
-}
-
-bool FDeprecateSlateVector2D::ComponentwiseAllGreaterThan(const UE::Slate::FDeprecateVector2DParameter& Other) const
-{
-	return FVector2f::ComponentwiseAllGreaterThan(Other);
-}
-
-bool FDeprecateSlateVector2D::ComponentwiseAllLessOrEqual(const UE::Slate::FDeprecateVector2DParameter& Other) const
-{
-	return FVector2f::ComponentwiseAllLessOrEqual(Other);
-}
-
-bool FDeprecateSlateVector2D::ComponentwiseAllGreaterOrEqual(const UE::Slate::FDeprecateVector2DParameter& Other) const
-{
-	return FVector2f::ComponentwiseAllGreaterOrEqual(Other);
 }

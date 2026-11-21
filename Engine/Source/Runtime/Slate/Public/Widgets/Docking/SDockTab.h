@@ -550,7 +550,7 @@ protected:
 	TAttribute<FLinearColor> IconColor;
 
 	/** @return the scaling of the tab based on the opening/closing animation */
-	SLATE_API UE::Slate::FDeprecateVector2DResult GetAnimatedScale() const;
+	SLATE_API FVector2f GetAnimatedScale() const;
 
 	/** Animation that shows the tab opening up */
 	FCurveSequence SpawnAnimCurve;

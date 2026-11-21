@@ -25,29 +25,29 @@ namespace CoreStyleConstants
 {
 	// Note, these sizes are in Slate Units.
 	// Slate Units do NOT have to map to pixels.
-	const UE::Slate::FDeprecateVector2DResult Icon5x16(5.0f, 16.0f);
-	const UE::Slate::FDeprecateVector2DResult Icon6x8(6.0f, 8.0f);
-	const UE::Slate::FDeprecateVector2DResult Icon8x4(8.0f, 4.0f);
-	const UE::Slate::FDeprecateVector2DResult Icon16x4(16.0f, 4.0f);
-	const UE::Slate::FDeprecateVector2DResult Icon8x8(8.0f, 8.0f);
-	const UE::Slate::FDeprecateVector2DResult Icon4x4(4.0f, 4.0f);
-	const UE::Slate::FDeprecateVector2DResult Icon10x10(10.0f, 10.0f);
-	const UE::Slate::FDeprecateVector2DResult Icon12x12(12.0f, 12.0f);
-	const UE::Slate::FDeprecateVector2DResult Icon12x16(12.0f, 16.0f);
-	const UE::Slate::FDeprecateVector2DResult Icon14x14(14.0f, 14.0f);
-	const UE::Slate::FDeprecateVector2DResult Icon16x16(16.0f, 16.0f);
-	const UE::Slate::FDeprecateVector2DResult Icon18x18(18.0f, 18.0f);
-	const UE::Slate::FDeprecateVector2DResult Icon20x20(20.0f, 20.0f);
-	const UE::Slate::FDeprecateVector2DResult Icon22x22(22.0f, 22.0f);
-	const UE::Slate::FDeprecateVector2DResult Icon24x24(24.0f, 24.0f);
-	const UE::Slate::FDeprecateVector2DResult Icon25x25(25.0f, 25.0f);
-	const UE::Slate::FDeprecateVector2DResult Icon26x26(26.0f, 26.0f);
-	const UE::Slate::FDeprecateVector2DResult Icon32x32(32.0f, 32.0f);
-	const UE::Slate::FDeprecateVector2DResult Icon40x40(40.0f, 40.0f);
-	const UE::Slate::FDeprecateVector2DResult Icon48x48(48.0f, 48.0f);
-	const UE::Slate::FDeprecateVector2DResult Icon64x64(64.0f, 64.0f);
-	const UE::Slate::FDeprecateVector2DResult Icon36x24(36.0f, 24.0f);
-	const UE::Slate::FDeprecateVector2DResult Icon128x128(128.0f, 128.0f);
+	const FVector2f Icon5x16(5.0f, 16.0f);
+	const FVector2f Icon6x8(6.0f, 8.0f);
+	const FVector2f Icon8x4(8.0f, 4.0f);
+	const FVector2f Icon16x4(16.0f, 4.0f);
+	const FVector2f Icon8x8(8.0f, 8.0f);
+	const FVector2f Icon4x4(4.0f, 4.0f);
+	const FVector2f Icon10x10(10.0f, 10.0f);
+	const FVector2f Icon12x12(12.0f, 12.0f);
+	const FVector2f Icon12x16(12.0f, 16.0f);
+	const FVector2f Icon14x14(14.0f, 14.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
+	const FVector2f Icon18x18(18.0f, 18.0f);
+	const FVector2f Icon20x20(20.0f, 20.0f);
+	const FVector2f Icon22x22(22.0f, 22.0f);
+	const FVector2f Icon24x24(24.0f, 24.0f);
+	const FVector2f Icon25x25(25.0f, 25.0f);
+	const FVector2f Icon26x26(26.0f, 26.0f);
+	const FVector2f Icon32x32(32.0f, 32.0f);
+	const FVector2f Icon40x40(40.0f, 40.0f);
+	const FVector2f Icon48x48(48.0f, 48.0f);
+	const FVector2f Icon64x64(64.0f, 64.0f);
+	const FVector2f Icon36x24(36.0f, 24.0f);
+	const FVector2f Icon128x128(128.0f, 128.0f);
 
 	// Common Margins
 	const FMargin DefaultMargins(8.f, 4.f);

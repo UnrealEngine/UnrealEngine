@@ -244,16 +244,16 @@ public:
 	SLATE_API void AdvanceSearch(const bool InReverse = false);
 
 	/** Update the horizontal scroll amount from the given fraction */
-	SLATE_API UE::Slate::FDeprecateVector2DResult SetHorizontalScrollFraction(const float InScrollOffsetFraction);
+	SLATE_API FVector2f SetHorizontalScrollFraction(const float InScrollOffsetFraction);
 
 	/** Update the vertical scroll amount from the given fraction */
-	SLATE_API UE::Slate::FDeprecateVector2DResult SetVerticalScrollFraction(const float InScrollOffsetFraction);
+	SLATE_API FVector2f SetVerticalScrollFraction(const float InScrollOffsetFraction);
 
 	/** Set the absolute scroll offset value */
-	SLATE_API UE::Slate::FDeprecateVector2DResult SetScrollOffset(const UE::Slate::FDeprecateVector2DParameter& InScrollOffset, const FGeometry& InGeometry);
+	SLATE_API FVector2f SetScrollOffset(const FVector2f& InScrollOffset, const FGeometry& InGeometry);
 
 	/** Get the absolute scroll offset value */
-	SLATE_API UE::Slate::FDeprecateVector2DResult GetScrollOffset() const;
+	SLATE_API FVector2f GetScrollOffset() const;
 
 	/** Returns the computed wrap location for this layout */
 	SLATE_API float GetComputedWrappingWidth() const;
@@ -313,10 +313,10 @@ public:
 	SLATE_API bool AnyTextSelected() const;
 
 	/** Query to see if the text under the given position is currently selected */
-	SLATE_API bool IsTextSelectedAt(const FGeometry& MyGeometry, const UE::Slate::FDeprecateVector2DParameter& ScreenSpacePosition) const;
+	SLATE_API bool IsTextSelectedAt(const FGeometry& MyGeometry, const FVector2f& ScreenSpacePosition) const;
 
 	/** Query to see if the text under the given position is currently selected (the position is local to the text layout space) */
-	SLATE_API bool IsTextSelectedAt(const UE::Slate::FDeprecateVector2DParameter& InLocalPosition) const;
+	SLATE_API bool IsTextSelectedAt(const FVector2f& InLocalPosition) const;
 
 	/** Are we able to execute the "Select All" command? */
 	SLATE_API bool CanExecuteSelectAll() const;
@@ -325,10 +325,10 @@ public:
 	SLATE_API void SelectAllText();
 
 	/** Select the word under the given position */
-	SLATE_API void SelectWordAt(const FGeometry& MyGeometry, const UE::Slate::FDeprecateVector2DParameter& ScreenSpacePosition);
+	SLATE_API void SelectWordAt(const FGeometry& MyGeometry, const FVector2f& ScreenSpacePosition);
 
 	/** Select the word under the given position (the position is local to the text layout space) */
-	SLATE_API void SelectWordAt(const UE::Slate::FDeprecateVector2DParameter& InLocalPosition);
+	SLATE_API void SelectWordAt(const FVector2f& InLocalPosition);
 
 	/** Select a block of text */
 	SLATE_API void SelectText(const FTextLocation& InSelectionStart, const FTextLocation& InCursorLocation);
@@ -502,7 +502,7 @@ public:
 
 	SLATE_API void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const;
 
-	SLATE_API UE::Slate::FDeprecateVector2DResult GetSize() const;
+	SLATE_API FVector2f GetSize() const;
 
 	SLATE_API TSharedRef<SWidget> BuildDefaultContextMenu(const TSharedPtr<FExtender>& InMenuExtender) const;
 

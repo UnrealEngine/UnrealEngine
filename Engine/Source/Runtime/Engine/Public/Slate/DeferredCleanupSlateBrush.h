@@ -21,7 +21,7 @@ public:
 
 	static ENGINE_API TSharedRef<FDeferredCleanupSlateBrush> CreateBrush(
 		class UObject* InResource,
-		const UE::Slate::FDeprecateVector2DParameter& InImageSize,
+		const FVector2f& InImageSize,
 		const FLinearColor& InTint = FLinearColor(1.0f, 1.0f, 1.0f, 1.0f),
 		ESlateBrushTileType::Type InTiling = ESlateBrushTileType::NoTile,
 		ESlateBrushImageType::Type InImageType = ESlateBrushImageType::FullColor,

@@ -21,7 +21,7 @@ FSlateRect FSlateRotatedRect::ToBoundingRect() const
 		);
 }
 
-bool FSlateRotatedRect::IsUnderLocation(const UE::Slate::FDeprecateVector2DParameter Location) const
+bool FSlateRotatedRect::IsUnderLocation(const FVector2f Location) const
 {
 	const FVector2f Offset = Location - TopLeft;
 	const float Det = FVector2f::CrossProduct(ExtentX, ExtentY);

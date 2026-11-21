@@ -15,7 +15,7 @@ public:
 	{
 	}
 
-	explicit FLayoutGeometry(const FSlateLayoutTransform& InLocalToParent, const UE::Slate::FDeprecateVector2DParameter& SizeInLocalSpace)
+	explicit FLayoutGeometry(const FSlateLayoutTransform& InLocalToParent, const FVector2f& SizeInLocalSpace)
 		: LocalToParent(InLocalToParent)
 		, LocalSize(FVector2f(SizeInLocalSpace))
 	{
@@ -26,19 +26,19 @@ public:
 		return LocalToParent; 
 	}
 
-	UE::Slate::FDeprecateVector2DResult GetSizeInLocalSpace() const
+	FVector2f GetSizeInLocalSpace() const
 	{
-		return UE::Slate::FDeprecateVector2DResult(LocalSize);
+		return FVector2f(LocalSize);
 	}
 
-	UE::Slate::FDeprecateVector2DResult GetSizeInParentSpace() const
+	FVector2f GetSizeInParentSpace() const
 	{
-		return UE::Slate::FDeprecateVector2DResult(TransformVector(LocalToParent, LocalSize));
+		return FVector2f(TransformVector(LocalToParent, LocalSize));
 	}
 
-	UE::Slate::FDeprecateVector2DResult GetOffsetInParentSpace() const
+	FVector2f GetOffsetInParentSpace() const
 	{
-		return UE::Slate::FDeprecateVector2DResult(LocalToParent.GetTranslation());
+		return FVector2f(LocalToParent.GetTranslation());
 	}
 
 	FSlateRect GetRectInLocalSpace() const

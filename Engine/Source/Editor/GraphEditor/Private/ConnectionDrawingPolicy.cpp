@@ -12,14 +12,14 @@ DEFINE_LOG_CATEGORY(LogConnectionDrawingPolicy);
 //////////////////////////////////////////////////////////////////////////
 // FGeometryHelper
 
-UE::Slate::FDeprecateVector2DResult FGeometryHelper::VerticalMiddleLeftOf(const FGeometry& SomeGeometry)
+FVector2f FGeometryHelper::VerticalMiddleLeftOf(const FGeometry& SomeGeometry)
 {
 	const FVector2f GeometryDrawSize = SomeGeometry.GetDrawSize();
 	return FVector2f(SomeGeometry.AbsolutePosition.X,
 		SomeGeometry.AbsolutePosition.Y + GeometryDrawSize.Y/2.f);
 }
 
-UE::Slate::FDeprecateVector2DResult FGeometryHelper::VerticalMiddleRightOf(const FGeometry& SomeGeometry)
+FVector2f FGeometryHelper::VerticalMiddleRightOf(const FGeometry& SomeGeometry)
 {
 	const FVector2f GeometryDrawSize = SomeGeometry.GetDrawSize();
 	return FVector2f(
@@ -27,7 +27,7 @@ UE::Slate::FDeprecateVector2DResult FGeometryHelper::VerticalMiddleRightOf(const
 		SomeGeometry.AbsolutePosition.Y + GeometryDrawSize.Y/2.f );
 }
 
-UE::Slate::FDeprecateVector2DResult FGeometryHelper::CenterOf(const FGeometry& SomeGeometry)
+FVector2f FGeometryHelper::CenterOf(const FGeometry& SomeGeometry)
 {
 	const FVector2f GeometryDrawSize = SomeGeometry.GetDrawSize();
 	return FVector2f(SomeGeometry.AbsolutePosition) + (GeometryDrawSize * 0.5f);
@@ -57,7 +57,7 @@ void FGeometryHelper::ConvertToPoints(const FGeometry& Geom, TArray<FVector2f>& 
 }
 
 /** Find the point on line segment from LineStart to LineEnd which is closest to Point */
-UE::Slate::FDeprecateVector2DResult FGeometryHelper::FindClosestPointOnLine(const UE::Slate::FDeprecateVector2DParameter& LineStart, const UE::Slate::FDeprecateVector2DParameter& LineEnd, const UE::Slate::FDeprecateVector2DParameter& TestPoint)
+FVector2f FGeometryHelper::FindClosestPointOnLine(const FVector2f& LineStart, const FVector2f& LineEnd, const FVector2f& TestPoint)
 {
 	const FVector2f LineVector = LineEnd - LineStart;
 
@@ -69,7 +69,7 @@ UE::Slate::FDeprecateVector2DResult FGeometryHelper::FindClosestPointOnLine(cons
 	return LineStart + (T * LineVector);
 }
 
-UE::Slate::FDeprecateVector2DResult FGeometryHelper::FindClosestPointOnGeom(const FGeometry& Geom, const UE::Slate::FDeprecateVector2DParameter& TestPoint)
+FVector2f FGeometryHelper::FindClosestPointOnGeom(const FGeometry& Geom, const FVector2f& TestPoint)
 {
 	TArray<FVector2f> Points;
 	FGeometryHelper::ConvertToPoints(Geom, Points);
@@ -135,7 +135,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FConnectionDrawingPolicy::DrawSplineWithArrow(const FVector2D& StartPoint, const FVector2D& EndPoint, const FConnectionParams& Params)
 {
-	DrawSplineWithArrow_DeprecationHelper(StartPoint, EndPoint, Params);
+	DrawSplineWithArrow_DeprecationHelper(FVector2f(StartPoint), FVector2f(EndPoint), Params);
 }
 
 void FConnectionDrawingPolicy::DrawSplineWithArrow(const FVector2f& StartPoint, const FVector2f& EndPoint, const FConnectionParams& Params)
@@ -143,7 +143,7 @@ void FConnectionDrawingPolicy::DrawSplineWithArrow(const FVector2f& StartPoint, 
 	DrawSplineWithArrow_DeprecationHelper(StartPoint, EndPoint, Params);
 }
 
-void FConnectionDrawingPolicy::DrawSplineWithArrow_DeprecationHelper(const UE::Slate::FDeprecateVector2DParameter& StartPoint, const UE::Slate::FDeprecateVector2DParameter& EndPoint, const FConnectionParams& Params)
+void FConnectionDrawingPolicy::DrawSplineWithArrow_DeprecationHelper(const FVector2f& StartPoint, const FVector2f& EndPoint, const FConnectionParams& Params)
 {
 	// Draw the spline
 	DrawConnection(
@@ -226,7 +226,7 @@ void FConnectionDrawingPolicy::SetHoveredPins(const TSet< FEdGraphPinReference >
 	}
 }
 
-void FConnectionDrawingPolicy::SetMousePosition(const UE::Slate::FDeprecateVector2DParameter& InMousePos)
+void FConnectionDrawingPolicy::SetMousePosition(const FVector2f& InMousePos)
 {
 	SetAbsoluteMousePosition(InMousePos);
 }
@@ -264,7 +264,7 @@ void FConnectionDrawingPolicy::SetMarkedPin(TWeakPtr<SGraphPin> InMarkedPin)
 }
 
 /** Util to make a 'distance->alpha' table and also return spline length */
-float FConnectionDrawingPolicy::MakeSplineReparamTable(const UE::Slate::FDeprecateVector2DParameter& P0, const UE::Slate::FDeprecateVector2DParameter& P0Tangent, const UE::Slate::FDeprecateVector2DParameter& P1, const UE::Slate::FDeprecateVector2DParameter& P1Tangent, FInterpCurve<float>& OutReparamTable)
+float FConnectionDrawingPolicy::MakeSplineReparamTable(const FVector2f& P0, const FVector2f& P0Tangent, const FVector2f& P1, const FVector2f& P1Tangent, FInterpCurve<float>& OutReparamTable)
 {
 	const int32 NumSteps = 10; // TODO: Make this adaptive...
 
@@ -299,7 +299,7 @@ float FConnectionDrawingPolicy::MakeSplineReparamTable(const UE::Slate::FDepreca
 
 FVector2D FConnectionDrawingPolicy::ComputeSplineTangent(const FVector2D& Start, const FVector2D& End) const
 {
-	return ComputeSplineTangent_DeprecationHelper(Start, End);
+	return FVector2D(ComputeSplineTangent_DeprecationHelper(FVector2f(Start), FVector2f(End)));
 }
 
 FVector2f FConnectionDrawingPolicy::ComputeSplineTangent(const FVector2f& Start, const FVector2f& End) const
@@ -307,14 +307,14 @@ FVector2f FConnectionDrawingPolicy::ComputeSplineTangent(const FVector2f& Start,
 	return ComputeSplineTangent_DeprecationHelper(Start, End);
 }
 
-UE::Slate::FDeprecateVector2DResult FConnectionDrawingPolicy::ComputeSplineTangent_DeprecationHelper(const UE::Slate::FDeprecateVector2DParameter& Start, const UE::Slate::FDeprecateVector2DParameter& End) const
+FVector2f FConnectionDrawingPolicy::ComputeSplineTangent_DeprecationHelper(const FVector2f& Start, const FVector2f& End) const
 {
 	return Settings->ComputeSplineTangent(Start, End);
 }
 
 void FConnectionDrawingPolicy::DrawConnection(int32 LayerId, const FVector2D& Start, const FVector2D& End, const FConnectionParams& Params)
 {
-	DrawConnection_DeprecationHelper(LayerId, Start, End, Params);
+	DrawConnection_DeprecationHelper(LayerId, FVector2f(Start), FVector2f(End), Params);
 }
 
 void FConnectionDrawingPolicy::DrawConnection(int32 LayerId, const FVector2f& Start, const FVector2f& End, const FConnectionParams& Params)
@@ -322,7 +322,7 @@ void FConnectionDrawingPolicy::DrawConnection(int32 LayerId, const FVector2f& St
 	DrawConnection_DeprecationHelper(LayerId, Start, End, Params);
 }
 
-void FConnectionDrawingPolicy::DrawConnection_DeprecationHelper(int32 LayerId, const UE::Slate::FDeprecateVector2DParameter& Start, const UE::Slate::FDeprecateVector2DParameter& End, const FConnectionParams& Params)
+void FConnectionDrawingPolicy::DrawConnection_DeprecationHelper(int32 LayerId, const FVector2f& Start, const FVector2f& End, const FConnectionParams& Params)
 {
 	const FVector2f& P0 = Start;
 	const FVector2f& P1 = End;
@@ -424,7 +424,7 @@ void FConnectionDrawingPolicy::DrawConnection_DeprecationHelper(int32 LayerId, c
 
 void FConnectionDrawingPolicy::DrawPreviewConnector(const FGeometry& PinGeometry, const FVector2D& StartPoint, const FVector2D& EndPoint, UEdGraphPin* Pin)
 {
-	DrawPreviewConnector_DeprecationHelper(PinGeometry, StartPoint, EndPoint, Pin);
+	DrawPreviewConnector_DeprecationHelper(PinGeometry, FVector2f(StartPoint), FVector2f(EndPoint), Pin);
 }
 
 void FConnectionDrawingPolicy::DrawPreviewConnector(const FGeometry& PinGeometry, const FVector2f& StartPoint, const FVector2f& EndPoint, UEdGraphPin* Pin)
@@ -432,7 +432,7 @@ void FConnectionDrawingPolicy::DrawPreviewConnector(const FGeometry& PinGeometry
 	DrawPreviewConnector_DeprecationHelper(PinGeometry, StartPoint, EndPoint, Pin);
 }
 
-void FConnectionDrawingPolicy::DrawPreviewConnector_DeprecationHelper(const FGeometry& PinGeometry, const UE::Slate::FDeprecateVector2DParameter& StartPoint, const UE::Slate::FDeprecateVector2DParameter& EndPoint, UEdGraphPin* Pin)
+void FConnectionDrawingPolicy::DrawPreviewConnector_DeprecationHelper(const FGeometry& PinGeometry, const FVector2f& StartPoint, const FVector2f& EndPoint, UEdGraphPin* Pin)
 {
 	FConnectionParams Params;
 	DetermineWiringStyle(Pin, nullptr, /*inout*/ Params);

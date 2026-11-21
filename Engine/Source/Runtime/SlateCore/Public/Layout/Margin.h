@@ -178,9 +178,9 @@ public:
 	 *
 	 * @return The top left offset.
 	 */
-	UE::Slate::FDeprecateVector2DResult GetTopLeft() const
+	FVector2f GetTopLeft() const
 	{
-		return UE::Slate::FDeprecateVector2DResult(Left, Top);
+		return FVector2f(Left, Top);
 	}
 	FVector2f GetTopLeft2f() const
 	{
@@ -192,9 +192,9 @@ public:
 	 *
 	 * @return Cumulative margin size.
 	 */
-	UE::Slate::FDeprecateVector2DResult GetDesiredSize() const
+	FVector2f GetDesiredSize() const
 	{
-		return UE::Slate::FDeprecateVector2DResult(GetDesiredSize2f());
+		return FVector2f(GetDesiredSize2f());
 	}
 	FVector2f GetDesiredSize2f() const
 	{

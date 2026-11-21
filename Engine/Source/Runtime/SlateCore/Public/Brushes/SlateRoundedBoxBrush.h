@@ -16,7 +16,7 @@ struct FSlateRoundedBoxBrush
 	 * @param InColor 		Linear Fill Color 
 	 */
 	template<typename FillColorType>
-	FORCENOINLINE FSlateRoundedBoxBrush(const FillColorType& InColor, const UE::Slate::FDeprecateVector2DParameter& InImageSize = FVector2f::ZeroVector)
+	FORCENOINLINE FSlateRoundedBoxBrush(const FillColorType& InColor, const FVector2f& InImageSize = FVector2f::ZeroVector)
 		: FSlateBrush(ESlateBrushDrawType::RoundedBox, 
 					  NAME_None, 
 					  FMargin(0.0f), 
@@ -31,26 +31,7 @@ struct FSlateRoundedBoxBrush
 	}
 
 	template<typename FillColorType>
-	FORCENOINLINE FSlateRoundedBoxBrush(const FillColorType& InColor, const UE::Slate::FDeprecateVector2DResult& InImageSize)
-		: FSlateRoundedBoxBrush(InColor, UE::Slate::FDeprecateVector2DParameter(InImageSize))
-	{ 
-	}
-
-#if UE_ENABLE_SLATE_VECTOR_DEPRECATION_MECHANISMS
-	template<typename FillColorType>
-	FORCENOINLINE FSlateRoundedBoxBrush(const FillColorType& InColor, const FVector2D& InImageSize)
-		: FSlateRoundedBoxBrush(InColor, UE::Slate::FDeprecateVector2DParameter(UE::Slate::CastToVector2f(InImageSize)))
-	{ 
-	}
-#endif
-	template<typename FillColorType>
-	FORCENOINLINE FSlateRoundedBoxBrush(const FillColorType& InColor, const FVector2f& InImageSize)
-		: FSlateRoundedBoxBrush(InColor, UE::Slate::FDeprecateVector2DParameter(InImageSize))
-	{ 
-	}
-
-	template<typename FillColorType>
-	FORCENOINLINE FSlateRoundedBoxBrush(const FName InFillResourceName, const FillColorType& FillColorTint, const UE::Slate::FDeprecateVector2DParameter& InImageSize = FVector2f::ZeroVector, ESlateBrushTileType::Type InTileType = ESlateBrushTileType::NoTile)
+	FORCENOINLINE FSlateRoundedBoxBrush(const FName InFillResourceName, const FillColorType& FillColorTint, const FVector2f& InImageSize = FVector2f::ZeroVector, ESlateBrushTileType::Type InTileType = ESlateBrushTileType::NoTile)
 		: FSlateBrush(ESlateBrushDrawType::RoundedBox,
 			InFillResourceName,
 			FMargin(0.0f),
@@ -72,7 +53,7 @@ struct FSlateRoundedBoxBrush
 	 * @param InRadius      Corner Radius in Slate Units applied to the outline at each corner. X = Top Left, Y = Top Right, Z = Bottom Right, W = Bottom Left
 	 */
 	template<typename FillColorType, typename RadiusType>
-	FORCENOINLINE FSlateRoundedBoxBrush(const FillColorType& InColor, RadiusType InRadius, const UE::Slate::FDeprecateVector2DParameter& InImageSize = FVector2f::ZeroVector)
+	FORCENOINLINE FSlateRoundedBoxBrush(const FillColorType& InColor, RadiusType InRadius, const FVector2f& InImageSize = FVector2f::ZeroVector)
 		: FSlateBrush(ESlateBrushDrawType::RoundedBox, 
 					  NAME_None, 
 					  FMargin(0.0f), 
@@ -89,7 +70,7 @@ struct FSlateRoundedBoxBrush
 
 
 	template<typename FillColorType, typename RadiusType>
-	FORCENOINLINE FSlateRoundedBoxBrush(const FName InFillResourceName, const FillColorType& FillColorTint, RadiusType InRadius, const UE::Slate::FDeprecateVector2DParameter& InImageSize = FVector2f::ZeroVector, ESlateBrushTileType::Type InTileType = ESlateBrushTileType::NoTile)
+	FORCENOINLINE FSlateRoundedBoxBrush(const FName InFillResourceName, const FillColorType& FillColorTint, RadiusType InRadius, const FVector2f& InImageSize = FVector2f::ZeroVector, ESlateBrushTileType::Type InTileType = ESlateBrushTileType::NoTile)
 		: FSlateBrush(ESlateBrushDrawType::RoundedBox,
 			InFillResourceName,
 			FMargin(0.0f),
@@ -113,7 +94,7 @@ struct FSlateRoundedBoxBrush
 	 * @param InOutlineWidth Outline Width or Thickness
 	 */
 	template<typename FillColorType, typename OutlineColorType>
-	FORCENOINLINE FSlateRoundedBoxBrush(const FillColorType& InColor, const OutlineColorType& InOutlineColor, float InOutlineWidth, const UE::Slate::FDeprecateVector2DParameter& InImageSize = FVector2f::ZeroVector)
+	FORCENOINLINE FSlateRoundedBoxBrush(const FillColorType& InColor, const OutlineColorType& InOutlineColor, float InOutlineWidth, const FVector2f& InImageSize = FVector2f::ZeroVector)
 		: FSlateBrush(ESlateBrushDrawType::RoundedBox, 
 					  NAME_None, 
 					  FMargin(0.0f), 
@@ -137,7 +118,7 @@ struct FSlateRoundedBoxBrush
 	 * @param InOutlineWidth Outline Width or Thickness
 	 */
 	template<typename FillColorType, typename OutlineColorType>
-	FORCENOINLINE FSlateRoundedBoxBrush(const FName InFillResourceName, const FillColorType& FillColorTint, const OutlineColorType& InOutlineColor, float InOutlineWidth, const UE::Slate::FDeprecateVector2DParameter& InImageSize = FVector2f::ZeroVector, ESlateBrushTileType::Type InTileType = ESlateBrushTileType::NoTile)
+	FORCENOINLINE FSlateRoundedBoxBrush(const FName InFillResourceName, const FillColorType& FillColorTint, const OutlineColorType& InOutlineColor, float InOutlineWidth, const FVector2f& InImageSize = FVector2f::ZeroVector, ESlateBrushTileType::Type InTileType = ESlateBrushTileType::NoTile)
 		: FSlateBrush(ESlateBrushDrawType::RoundedBox,
 			InFillResourceName,
 			FMargin(0.0f),
@@ -163,7 +144,7 @@ struct FSlateRoundedBoxBrush
 	 * @param InOutlineWidth Outline Width or Thickness
 	 */
 	template<typename FillColorType, typename OutlineColorType, typename RadiusType>
-	FORCENOINLINE FSlateRoundedBoxBrush(const FillColorType& InColor, RadiusType InRadius, const OutlineColorType& InOutlineColor, float InOutlineWidth, const UE::Slate::FDeprecateVector2DParameter& InImageSize = FVector2f::ZeroVector)
+	FORCENOINLINE FSlateRoundedBoxBrush(const FillColorType& InColor, RadiusType InRadius, const OutlineColorType& InOutlineColor, float InOutlineWidth, const FVector2f& InImageSize = FVector2f::ZeroVector)
 		: FSlateBrush(ESlateBrushDrawType::RoundedBox, 
 					  NAME_None, 
 					  FMargin(0.0f), 
@@ -188,7 +169,7 @@ struct FSlateRoundedBoxBrush
 	 * @param InOutlineWidth Outline Width or Thickness
 	 */
 	template<typename FillColorType, typename OutlineColorType, typename RadiusType>
-	FORCENOINLINE FSlateRoundedBoxBrush(const FName InFillResourceName, const FillColorType& FillColorTint, RadiusType InRadius, const OutlineColorType& InOutlineColor, float InOutlineWidth, const UE::Slate::FDeprecateVector2DParameter& InImageSize = FVector2f::ZeroVector, ESlateBrushTileType::Type InTileType = ESlateBrushTileType::NoTile)
+	FORCENOINLINE FSlateRoundedBoxBrush(const FName InFillResourceName, const FillColorType& FillColorTint, RadiusType InRadius, const OutlineColorType& InOutlineColor, float InOutlineWidth, const FVector2f& InImageSize = FVector2f::ZeroVector, ESlateBrushTileType::Type InTileType = ESlateBrushTileType::NoTile)
 		: FSlateBrush(ESlateBrushDrawType::RoundedBox,
 					  InFillResourceName,
 					  FMargin(0.0f),

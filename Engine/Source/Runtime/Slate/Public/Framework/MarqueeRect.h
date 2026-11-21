@@ -16,7 +16,7 @@ struct FMarqueeRect
 	FDeprecateSlateVector2D EndPoint;
 
 	/** Make a default marquee selection */
-	FMarqueeRect( UE::Slate::FDeprecateVector2DParameter InStartPoint = FVector2f::ZeroVector )
+	FMarqueeRect( FVector2f InStartPoint = FVector2f::ZeroVector )
 		: StartPoint( InStartPoint )
 		, EndPoint( InStartPoint )
 	{
@@ -27,7 +27,7 @@ struct FMarqueeRect
 	 *
 	 * @param NewEndPoint   Where the user has dragged so far.
 	 */
-	void UpdateEndPoint( const UE::Slate::FDeprecateVector2DParameter& NewEndPoint )
+	void UpdateEndPoint( const FVector2f& NewEndPoint )
 	{
 		EndPoint = NewEndPoint;
 	}
@@ -39,19 +39,19 @@ struct FMarqueeRect
 	}
 
 	/** @return the upper left point of the selection */
-	UE::Slate::FDeprecateVector2DResult GetUpperLeft() const
+	FVector2f GetUpperLeft() const
 	{
 		return FVector2f( FMath::Min(StartPoint.X, EndPoint.X), FMath::Min( StartPoint.Y, EndPoint.Y ) );
 	}
 
 	/** @return the lower right of the selection */
-	UE::Slate::FDeprecateVector2DResult GetLowerRight() const
+	FVector2f GetLowerRight() const
 	{
 		return  FVector2f( FMath::Max(StartPoint.X, EndPoint.X), FMath::Max( StartPoint.Y, EndPoint.Y ) );
 	}
 
 	/** The size of the selection */
-	UE::Slate::FDeprecateVector2DResult GetSize() const
+	FVector2f GetSize() const
 	{
 		FVector2f SignedSize = EndPoint - StartPoint;
 		return FVector2f( FMath::Abs(SignedSize.X), FMath::Abs(SignedSize.Y) );

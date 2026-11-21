@@ -1143,7 +1143,7 @@ void SDockTab::PersistVisualState()
 }
 
 
-UE::Slate::FDeprecateVector2DResult SDockTab::GetAnimatedScale() const
+FVector2f SDockTab::GetAnimatedScale() const
 {
 	static FVector2f FullyOpen = FVector2f::UnitVector;
 	static FVector2f FullyClosed = FVector2f(1.0f, 0.0f);

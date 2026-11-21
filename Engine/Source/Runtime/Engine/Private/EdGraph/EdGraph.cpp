@@ -355,7 +355,7 @@ UEdGraph* UEdGraph::GetOuterGraph(UObject* Obj)
 	return nullptr;
 }
 
-UE::Slate::FDeprecateVector2DResult UEdGraph::GetGoodPlaceForNewNode()
+FVector2f UEdGraph::GetGoodPlaceForNewNode()
 {
 	FVector2f BottomLeft(0.0f, 0.0f);
 

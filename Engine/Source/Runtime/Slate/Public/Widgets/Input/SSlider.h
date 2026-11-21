@@ -219,7 +219,7 @@ protected:
 	 * @param AbsolutePosition The absolute position of the slider.
 	 * @return The new value.
 	 */
-	SLATE_API float PositionToValue( const FGeometry& MyGeometry, const UE::Slate::FDeprecateVector2DParameter& AbsolutePosition );
+	SLATE_API float PositionToValue( const FGeometry& MyGeometry, const FVector2f& AbsolutePosition );
 
 	SLATE_API const FSlateBrush* GetBarImage() const;
 	SLATE_API const FSlateBrush* GetThumbImage() const;
@@ -265,7 +265,7 @@ protected:
 	EMouseCursor::Type CachedCursor;
 
 	/** The location in screenspace the slider was pressed by a touch */
-	UE::Slate::FDeprecateVector2DResult PressedScreenSpaceTouchDownPosition;
+	FVector2f PressedScreenSpaceTouchDownPosition;
 
 	/** Holds the amount to adjust the value by when using a controller or keyboard */
 	TAttribute<float> StepSize;

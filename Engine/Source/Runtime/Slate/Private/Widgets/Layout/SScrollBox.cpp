@@ -80,7 +80,7 @@ static void AppendFocusableChildren(
 
 static TSharedPtr<SWidget> GetNextWidget(
 	const FGeometry& MyGeometry,
-	const UE::Slate::FDeprecateVector2DResult& InHitTestGridSize,
+	const FVector2f& InHitTestGridSize,
 	TSharedRef<SWidget> InRuleWidget,
 	const uint32 InUserIndex,
 	const EUINavigation InNavigation,
@@ -95,7 +95,7 @@ static TSharedPtr<SWidget> GetNextWidget(
 		TMap<TSharedRef<SWidget>, FArrangedWidget> WidgetsToArranged;
 		FHittestGrid HitTestGrid;
 		{
-			UE::Slate::FDeprecateVector2DResult RectTopLeft = InRuleWidget->GetTickSpaceGeometry().GetRenderBoundingRect().GetTopLeft();		
+			FVector2f RectTopLeft = InRuleWidget->GetTickSpaceGeometry().GetRenderBoundingRect().GetTopLeft();		
 			HitTestGrid.SetHittestArea(RectTopLeft, InHitTestGridSize);
 		}
 
@@ -505,9 +505,9 @@ float SScrollBox::GetScrollOffset() const
 	return DesiredScrollOffset;
 }
 
-UE::Slate::FDeprecateVector2DResult SScrollBox::GetScrollPanelContentSize() const
+FVector2f SScrollBox::GetScrollPanelContentSize() const
 {
-	UE::Slate::FDeprecateVector2DResult Size;
+	FVector2f Size;
 	Size = FVector2f(ScrollPanel->GetArrangedSize());
 	if (!bAllowContentToShrink || Size.IsNearlyZero())
 	{
@@ -812,7 +812,7 @@ void SScrollBox::SetScrollBarTrackAlwaysVisible(bool InAlwaysVisible)
 	ScrollBar->SetScrollBarTrackAlwaysVisible(InAlwaysVisible);
 }
 
-void SScrollBox::SetScrollBarThickness(UE::Slate::FDeprecateVector2DParameter InThickness)
+void SScrollBox::SetScrollBarThickness(FVector2f InThickness)
 {
 	ScrollBar->SetThickness(InThickness);
 }

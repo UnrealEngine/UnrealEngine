@@ -123,7 +123,7 @@ FReply SRigVMGraphPinReorderHandle::OnDragDetected(const FGeometry& MyGeometry, 
 
 FReply SRigVMGraphPinReorderHandle::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
-	UE::Slate::FDeprecateVector2DResult LocalPosition = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition());
+	FVector2f LocalPosition = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition());
 	const bool bIsAboveItem = LocalPosition.Y < MyGeometry.Size.Y * 0.5f;
 	const EItemDropZone DesiredDropZone = bIsAboveItem ? EItemDropZone::AboveItem : EItemDropZone::BelowItem;
 
@@ -251,8 +251,8 @@ int32 SRigVMGraphPinReorderHandle::OnPaint(const FPaintArgs& Args, const FGeomet
 
 	if (DropZone.IsSet())
 	{
-		TArray<FVector2D> ClampLine;
-		ClampLine.Emplace(0, DropZone.GetValue() == EItemDropZone::AboveItem ? 0 : AllottedGeometry.Size.Y - 1.f);
+		TArray<FVector2f> ClampLine;
+		ClampLine.Emplace(0.f, DropZone.GetValue() == EItemDropZone::AboveItem ? 0.f : AllottedGeometry.Size.Y - 1.f);
 		ClampLine.Emplace(AllottedGeometry.Size.X, ClampLine.Last().Y);
 
 		if (LineExtension.IsSet() || LineExtension.IsBound())

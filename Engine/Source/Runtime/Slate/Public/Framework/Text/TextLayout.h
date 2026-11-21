@@ -532,30 +532,30 @@ public:
 	 * Get the size of the text layout, including any lines which extend beyond the wrapping boundaries (eg, lines with lots of trailing whitespace, or lines with no break candidates)
 	 * @note This value is unscaled
 	 */
-	SLATE_API UE::Slate::FDeprecateVector2DResult GetSize() const;
+	SLATE_API FVector2f GetSize() const;
 
 	/**
 	 * Get the size of the text layout that can actually be seen from the parent widget
 	 */
-	SLATE_API UE::Slate::FDeprecateVector2DResult GetViewSize() const;
+	SLATE_API FVector2f GetViewSize() const;
 
 	/**
 	 * Get the size of the text layout, including any lines which extend beyond the wrapping boundaries (eg, lines with lots of trailing whitespace, or lines with no break candidates)
 	 * @note This value is scaled
 	 */
-	SLATE_API UE::Slate::FDeprecateVector2DResult GetDrawSize() const;
+	SLATE_API FVector2f GetDrawSize() const;
 
 	/**
 	 * Get the size of the text layout after the text has been wrapped, and including the first piece of trailing whitespace for any given soft-wrapped line
 	 * @note This value is unscaled
 	 */
-	SLATE_API UE::Slate::FDeprecateVector2DResult GetWrappedSize() const;
+	SLATE_API FVector2f GetWrappedSize() const;
 
 	/**
 	 * Get the size of the text layout after the text has been wrapped, and including the first piece of trailing whitespace for any given soft-wrapped line
 	 * @note This value is scaled
 	 */
-	SLATE_API UE::Slate::FDeprecateVector2DResult GetWrappedDrawSize() const;
+	SLATE_API FVector2f GetWrappedDrawSize() const;
 
 	inline float GetWrappingWidth() const { return WrappingWidth; }
 	SLATE_API void SetWrappingWidth( float Value );
@@ -700,7 +700,7 @@ public:
 
 	SLATE_API FTextLocation GetTextLocationAt( const FLineView& LineView, const FVector2D& Relative, ETextHitPoint* const OutHitPoint = nullptr ) const;
 
-	SLATE_API UE::Slate::FDeprecateVector2DResult GetLocationAt( const FTextLocation& Location, const bool bPerformInclusiveBoundsCheck ) const;
+	SLATE_API FVector2f GetLocationAt( const FTextLocation& Location, const bool bPerformInclusiveBoundsCheck ) const;
 
 	SLATE_API bool SplitLineAt(const FTextLocation& Location);
 

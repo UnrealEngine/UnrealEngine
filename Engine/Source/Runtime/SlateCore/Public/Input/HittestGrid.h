@@ -55,7 +55,7 @@ public:
 	 * and return the path along which the corresponding event would be bubbled, optionally filtering
 	 * the hittest to widgets in a range of layers.
 	 */
-	SLATECORE_API TArray<FWidgetAndPointer> GetBubblePath(UE::Slate::FDeprecateVector2DParameter DesktopSpaceCoordinate, float CursorRadius, bool bIgnoreEnabledStatus, int32 UserIndex = INDEX_NONE, TInterval<int32> LayerRange = TInterval<int32>(std::numeric_limits<int32>::min(), std::numeric_limits<int32>::max()));
+	SLATECORE_API TArray<FWidgetAndPointer> GetBubblePath(FVector2f DesktopSpaceCoordinate, float CursorRadius, bool bIgnoreEnabledStatus, int32 UserIndex = INDEX_NONE, TInterval<int32> LayerRange = TInterval<int32>(std::numeric_limits<int32>::min(), std::numeric_limits<int32>::max()));
 
 	/**
 	 * Set the position and size of the hittest area in desktop coordinates
@@ -65,7 +65,7 @@ public:
 	 *
 	 * @return      Returns true if a clear of the hittest grid was required. 
 	 */
-	SLATECORE_API bool SetHittestArea(const UE::Slate::FDeprecateVector2DParameter& HittestPositionInDesktop, const UE::Slate::FDeprecateVector2DParameter& HittestDimensions, const UE::Slate::FDeprecateVector2DParameter& HitestOffsetInWindow = FVector2f::ZeroVector);
+	SLATECORE_API bool SetHittestArea(const FVector2f& HittestPositionInDesktop, const FVector2f& HittestDimensions, const FVector2f& HitestOffsetInWindow = FVector2f::ZeroVector);
 
 	/** Insert custom hit test data for a widget already in the grid */
 	SLATECORE_API void InsertCustomHitTestPath(const SWidget* InWidget, const TSharedRef<ICustomHitTestPath>& CustomHitTestPath);
@@ -92,9 +92,9 @@ public:
 	 */
 	SLATECORE_API TSharedPtr<SWidget> FindNextFocusableWidget(const FArrangedWidget& StartingWidget, const EUINavigation Direction, const FNavigationReply& NavigationReply, const FArrangedWidget& RuleWidget, int32 UserIndex);
 
-	UE::Slate::FDeprecateVector2DResult GetGridSize() const { return GridSize; }
-	UE::Slate::FDeprecateVector2DResult GetGridOrigin() const { return GridOrigin; }
-	UE::Slate::FDeprecateVector2DResult GetGridWindowOrigin() const { return GridWindowOrigin; }
+	FVector2f GetGridSize() const { return GridSize; }
+	FVector2f GetGridOrigin() const { return GridOrigin; }
+	FVector2f GetGridWindowOrigin() const { return GridWindowOrigin; }
 
 	/** Get the screen space rectangle that corresponds to the painted area of the widget **/
 	SLATECORE_API FSlateRect GetWidgetRenderBoundingRect(const TSharedPtr<SWidget>& Widget) const;
@@ -286,7 +286,7 @@ private:
 	TSharedPtr<SWidget> FindFocusableWidget(const FSlateRect WidgetRect, const FSlateRect SweptRect, int32 AxisIndex, int32 Increment, const EUINavigation Direction, const FNavigationReply& NavigationReply, TCompareFunc CompareFunc, TSourceSideFunc SourceSideFunc, TDestSideFunc DestSideFunc, int32 UserIndex, TArray<FDebuggingFindNextFocusableWidgetArgs::FWidgetResult>* IntermediatedResultPtr, TSet<TSharedPtr<SWidget>>* DisabledDestinations) const;
 
 	/** Constrains a float position into the grid coordinate. */
-	SLATECORE_API FIntPoint GetCellCoordinate(UE::Slate::FDeprecateVector2DParameter Position) const;
+	SLATECORE_API FIntPoint GetCellCoordinate(FVector2f Position) const;
 
 	/** Access a cell at coordinates X, Y. Coordinates are row and column indexes. */
 	FORCEINLINE FCell& CellAt(const int32 X, const int32 Y)

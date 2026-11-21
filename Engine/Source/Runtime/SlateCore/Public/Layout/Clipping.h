@@ -70,7 +70,7 @@ public:
 	SLATECORE_API explicit FSlateClippingZone(const FSlateRect& AxisAlignedRect);
 	SLATECORE_API explicit FSlateClippingZone(const FGeometry& BoundingGeometry);
 	SLATECORE_API explicit FSlateClippingZone(const FPaintGeometry& PaintingGeometry);
-	SLATECORE_API FSlateClippingZone(const UE::Slate::FDeprecateVector2DParameter& InTopLeft, const UE::Slate::FDeprecateVector2DParameter& InTopRight, const UE::Slate::FDeprecateVector2DParameter& InBottomLeft, const UE::Slate::FDeprecateVector2DParameter& InBottomRight);
+	SLATECORE_API FSlateClippingZone(const FVector2f& InTopLeft, const FVector2f& InTopRight, const FVector2f& InBottomLeft, const FVector2f& InBottomRight);
 	FSlateClippingZone() {}
 
 	/**  */
@@ -119,7 +119,7 @@ public:
 	}
 
 	/** Is a point inside the clipping zone? */
-	SLATECORE_API bool IsPointInside(const UE::Slate::FDeprecateVector2DParameter& Point) const;
+	SLATECORE_API bool IsPointInside(const FVector2f& Point) const;
 
 	/**
 	 * Intersects two clipping zones and returns the new clipping zone that would need to be used.
@@ -151,7 +151,7 @@ public:
 		);
 	}
 
-	FSlateClippingZone ConvertRelativeToAbsolute(const UE::Slate::FDeprecateVector2DParameter& WindowOffset) const
+	FSlateClippingZone ConvertRelativeToAbsolute(const FVector2f& WindowOffset) const
 	{
 		FSlateClippingZone Absolute(TopLeft + WindowOffset, TopRight + WindowOffset, BottomLeft + WindowOffset, BottomRight + WindowOffset);
 		Absolute.bIsAxisAligned = bIsAxisAligned;
@@ -161,7 +161,7 @@ public:
 		return Absolute;
 	}
 private:
-	SLATECORE_API void InitializeFromArbitraryPoints(const UE::Slate::FDeprecateVector2DParameter& InTopLeft, const UE::Slate::FDeprecateVector2DParameter& InTopRight, const UE::Slate::FDeprecateVector2DParameter& InBottomLeft, const UE::Slate::FDeprecateVector2DParameter& InBottomRight);
+	SLATECORE_API void InitializeFromArbitraryPoints(const FVector2f& InTopLeft, const FVector2f& InTopRight, const FVector2f& InBottomLeft, const FVector2f& InBottomRight);
 
 private:
 	/** Is the clipping zone axis aligned?  Axis aligned clipping zones are much cheaper. */
@@ -210,7 +210,7 @@ public:
 	SLATECORE_API FSlateClippingState(EClippingFlags InFlags = EClippingFlags::None);
 	
 	/** Is a point inside the clipping state? */
-	SLATECORE_API bool IsPointInside(const UE::Slate::FDeprecateVector2DParameter& Point) const;
+	SLATECORE_API bool IsPointInside(const FVector2f& Point) const;
 
 #if WITH_SLATE_DEBUGGING
 	/** Set the state index that this clipping state originated from.  We just do this for debugging purposes. */

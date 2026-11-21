@@ -38,7 +38,7 @@ public:
 		, Bottom(InBottom)
 	{ }
 
-	FSlateRect( const UE::Slate::FDeprecateVector2DParameter& InStartPos, const UE::Slate::FDeprecateVector2DParameter& InEndPos )
+	FSlateRect( const FVector2f& InStartPos, const FVector2f& InEndPos )
 		: Left(InStartPos.X)
 		, Top(InStartPos.Y)
 		, Right(InEndPos.X)
@@ -49,7 +49,7 @@ public:
 	 * Creates a rect from a top left point and extent. Provided as a factory function to not conflict
 	 * with the TopLeft + BottomRight ctor.
 	 */
-	static FSlateRect FromPointAndExtent(const UE::Slate::FDeprecateVector2DParameter& TopLeft, const UE::Slate::FDeprecateVector2DParameter& Size)
+	static FSlateRect FromPointAndExtent(const FVector2f& TopLeft, const FVector2f& Size)
 	{
 		return FSlateRect(TopLeft, TopLeft + Size);
 	}
@@ -77,9 +77,9 @@ public:
 	 *
 	 * @return The size as a vector.
 	 */
-	inline UE::Slate::FDeprecateVector2DResult GetSize() const
+	inline FVector2f GetSize() const
 	{
-		return UE::Slate::FDeprecateVector2DResult(GetSize2f());
+		return FVector2f(GetSize2f());
 	}
 	inline FVector2f GetSize2f() const
 	{
@@ -99,9 +99,9 @@ public:
 	 * 
 	 * @return The center point.
 	 */
-	inline UE::Slate::FDeprecateVector2DResult GetCenter() const
+	inline FVector2f GetCenter() const
 	{
-		return UE::Slate::FDeprecateVector2DResult(GetCenter2f());
+		return FVector2f(GetCenter2f());
 	}
 	inline FVector2f GetCenter2f() const
 	{
@@ -113,9 +113,9 @@ public:
 	 * 
 	 * @return The top-left position.
 	 */
-	inline UE::Slate::FDeprecateVector2DResult GetTopLeft() const
+	inline FVector2f GetTopLeft() const
 	{
-		return UE::Slate::FDeprecateVector2DResult(GetTopLeft2f());
+		return FVector2f(GetTopLeft2f());
 	}
 	inline FVector2f GetTopLeft2f() const
 	{
@@ -127,9 +127,9 @@ public:
 	 *
 	 * @return The top-right position.
 	 */
-	inline UE::Slate::FDeprecateVector2DResult GetTopRight() const
+	inline FVector2f GetTopRight() const
 	{
-		return UE::Slate::FDeprecateVector2DResult(GetTopRight2f());
+		return FVector2f(GetTopRight2f());
 	}
 	inline FVector2f GetTopRight2f() const
 	{
@@ -141,9 +141,9 @@ public:
 	 * 
 	 * @return The bottom-right position.
 	 */
-	inline UE::Slate::FDeprecateVector2DResult GetBottomRight() const
+	inline FVector2f GetBottomRight() const
 	{
-		return UE::Slate::FDeprecateVector2DResult(GetBottomRight2f());
+		return FVector2f(GetBottomRight2f());
 	}
 	inline FVector2f GetBottomRight2f() const
 	{
@@ -155,9 +155,9 @@ public:
 	 * 
 	 * @return The bottom-left position.
 	 */
-	inline UE::Slate::FDeprecateVector2DResult GetBottomLeft() const
+	inline FVector2f GetBottomLeft() const
 	{
-		return UE::Slate::FDeprecateVector2DResult(GetBottomLeft2f());
+		return FVector2f(GetBottomLeft2f());
 	}
 	inline FVector2f GetBottomLeft2f() const
 	{
@@ -195,7 +195,7 @@ public:
 	 *
 	 * @return An offset rectangle.
 	 */
-	inline FSlateRect OffsetBy( const UE::Slate::FDeprecateVector2DParameter& OffsetAmount ) const
+	inline FSlateRect OffsetBy( const FVector2f& OffsetAmount ) const
 	{
 		return FSlateRect(GetTopLeft2f() + OffsetAmount, GetBottomRight2f() + OffsetAmount);
 	}
@@ -281,7 +281,7 @@ public:
 	 * @param Point	The point to check
 	 * @return True if the point is inside the rectangle
 	 */
-	inline bool ContainsPoint( const UE::Slate::FDeprecateVector2DParameter& Point ) const
+	inline bool ContainsPoint( const FVector2f& Point ) const
 	{
 		return Point.X >= Left && Point.X <= Right && Point.Y >= Top && Point.Y <= Bottom;
 	}

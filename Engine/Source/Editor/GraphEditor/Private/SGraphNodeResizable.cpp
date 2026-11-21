@@ -247,7 +247,7 @@ void SGraphNodeResizable::InitNodeAnchorPoint()
 }
 
 
-UE::Slate::FDeprecateVector2DResult SGraphNodeResizable::GetCorrectedNodePosition() const
+FVector2f SGraphNodeResizable::GetCorrectedNodePosition() const
 {
 	FVector2f CorrectedPos = NodeAnchorPoint;
 	
@@ -386,7 +386,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FVector2D SGraphNodeResizable::GetNodeMaximumSize() const
 {
-	return GraphNodeResizableDefs::MaxNodeSize;
+	return FVector2D(GraphNodeResizableDefs::MaxNodeSize);
 }
 
 FVector2f SGraphNodeResizable::GetNodeMaximumSize2f() const

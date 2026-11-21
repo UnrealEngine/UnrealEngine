@@ -68,7 +68,7 @@ public:
 	 * @param InSize                   The size of this geometry.
 	 * @param InScale                  The scale of this geometry with respect to Normal Slate Coordinates.
 	 */
-	FGeometry( const UE::Slate::FDeprecateVector2DParameter& OffsetFromParent, const UE::Slate::FDeprecateVector2DParameter& ParentAbsolutePosition, const UE::Slate::FDeprecateVector2DParameter& InLocalSize, float InScale )
+	FGeometry( const FVector2f& OffsetFromParent, const FVector2f& ParentAbsolutePosition, const FVector2f& InLocalSize, float InScale )
 		: Size(InLocalSize)
 		, Scale(1.0f)
 		, AbsolutePosition(0.0f, 0.0f)
@@ -100,10 +100,10 @@ private:
 	 * @param ParentAccumulatedRenderTransform	The accumulated render transform of the parent widget. AccumulatedRenderTransform = Concat(LocalRenderTransform, LocalLayoutTransform, ParentAccumulatedRenderTransform).
 	 */
 	FGeometry( 
-		const UE::Slate::FDeprecateVector2DParameter& InLocalSize, 
+		const FVector2f& InLocalSize, 
 		const FSlateLayoutTransform& InLocalLayoutTransform, 
 		const FSlateRenderTransform& InLocalRenderTransform, 
-		const UE::Slate::FDeprecateVector2DParameter& InLocalRenderTransformPivot, 
+		const FVector2f& InLocalRenderTransformPivot, 
 		const FSlateLayoutTransform& ParentAccumulatedLayoutTransform, 
 		const FSlateRenderTransform& ParentAccumulatedRenderTransform)
 		: Size(InLocalSize)
@@ -140,7 +140,7 @@ private:
 	 * @param ParentAccumulatedRenderTransform	The accumulated render transform of the parent widget. AccumulatedRenderTransform = Concat(LocalRenderTransform, LocalLayoutTransform, ParentAccumulatedRenderTransform).
 	 */
 	FGeometry(
-		const UE::Slate::FDeprecateVector2DParameter& InLocalSize,
+		const FVector2f& InLocalSize,
 		const FSlateLayoutTransform& InLocalLayoutTransform,
 		const FSlateLayoutTransform& ParentAccumulatedLayoutTransform,
 		const FSlateRenderTransform& ParentAccumulatedRenderTransform,
@@ -195,7 +195,7 @@ public:
 	 * @param LayoutTransform	Layout transform of the geometry.
 	 * @return					The new root geometry
 	 */
-	inline static FGeometry MakeRoot(const UE::Slate::FDeprecateVector2DParameter& InLocalSize, const FSlateLayoutTransform& LayoutTransform)
+	inline static FGeometry MakeRoot(const FVector2f& InLocalSize, const FSlateLayoutTransform& LayoutTransform)
 	{
 		return FGeometry(InLocalSize, LayoutTransform, FSlateLayoutTransform(), FSlateRenderTransform(), false);
 	}
@@ -207,7 +207,7 @@ public:
 	 * @param LayoutTransform	Layout transform of the geometry.
 	 * @return					The new root geometry
 	 */
-	inline static FGeometry MakeRoot(const UE::Slate::FDeprecateVector2DParameter& InLocalSize, const FSlateLayoutTransform& LayoutTransform, const FSlateRenderTransform& RenderTransform)
+	inline static FGeometry MakeRoot(const FVector2f& InLocalSize, const FSlateLayoutTransform& LayoutTransform, const FSlateRenderTransform& RenderTransform)
 	{
 		return FGeometry(InLocalSize, LayoutTransform, FSlateLayoutTransform(), FSlateRenderTransform(), !RenderTransform.IsIdentity());
 	}
@@ -223,7 +223,7 @@ public:
 	 *
 	 * @return					The new child geometry.
 	 */
-	inline FGeometry MakeChild(const UE::Slate::FDeprecateVector2DParameter& InLocalSize, const FSlateLayoutTransform& LayoutTransform, const FSlateRenderTransform& RenderTransform, const UE::Slate::FDeprecateVector2DParameter& RenderTransformPivot) const
+	inline FGeometry MakeChild(const FVector2f& InLocalSize, const FSlateLayoutTransform& LayoutTransform, const FSlateRenderTransform& RenderTransform, const FVector2f& RenderTransformPivot) const
 	{
 		return FGeometry(InLocalSize, LayoutTransform, RenderTransform, RenderTransformPivot, GetAccumulatedLayoutTransform(), GetAccumulatedRenderTransform());
 	}
@@ -238,11 +238,11 @@ public:
 	 *
 	 * @return					The new child geometry.
 	 */
-	FORCEINLINE_DEBUGGABLE FGeometry MakeChild(const UE::Slate::FDeprecateVector2DParameter& InLocalSize, const FSlateLayoutTransform& LayoutTransform) const
+	FORCEINLINE_DEBUGGABLE FGeometry MakeChild(const FVector2f& InLocalSize, const FSlateLayoutTransform& LayoutTransform) const
 	{
 		return FGeometry(InLocalSize, LayoutTransform, GetAccumulatedLayoutTransform(), GetAccumulatedRenderTransform(), bHasRenderTransform);
 	}
-	FORCEINLINE_DEBUGGABLE FGeometry MakeChild(const FSlateRenderTransform& RenderTransform, const UE::Slate::FDeprecateVector2DParameter& RenderTransformPivot = FVector2f(0.5f, 0.5f)) const
+	FORCEINLINE_DEBUGGABLE FGeometry MakeChild(const FSlateRenderTransform& RenderTransform, const FVector2f& RenderTransformPivot = FVector2f(0.5f, 0.5f)) const
 	{
 		return FGeometry(GetLocalSize(), FSlateLayoutTransform(), RenderTransform, RenderTransformPivot, GetAccumulatedLayoutTransform(), GetAccumulatedRenderTransform());
 	}
@@ -270,29 +270,7 @@ public:
 	 *
 	 * @return					The new child geometry+widget.
 	 */
-	SLATECORE_API FArrangedWidget MakeChild(const TSharedRef<SWidget>& ChildWidget, const UE::Slate::FDeprecateVector2DParameter& InLocalSize, const FSlateLayoutTransform& LayoutTransform) const;
-
-#if UE_ENABLE_SLATE_VECTOR_DEPRECATION_MECHANISMS
-
-	/**
-	 * !!! DEPRECATED FUNCTION !!! Use MakeChild taking a layout transform instead!
-	 * Create a child geometry relative to this one with a given local space size and layout transform given by a scale+offset. The Render Transform is identity.
-	 *
-	 * @param ChildOffset	Offset of the child relative to the parent. Scale+Offset effectively define the layout transform.
-	 * @param LocalSize		The size of the child geometry in local space.
-	 * @param ChildScale	Scale of the child relative to the parent. Scale+Offset effectively define the layout transform.
-	 *
-	 * @return				The new child geometry.
-	 */
-	UE_DEPRECATED(5.2, "Use FGeometry MakeChild(const FVector2f& InLocalSize, const FSlateLayoutTransform& InLayoutTransform) instead.")
-	inline FGeometry MakeChild(const FVector2D& ChildOffset, const FVector2D& InLocalSize, float ChildScale = 1.0f) const
-	{
-		// Since ChildOffset is given as a LocalSpaceOffset, we MUST convert this offset into the space of the parent to construct a valid layout transform.
-		// The extra TransformPoint below does this by converting the local offset to an offset in parent space.
-		return FGeometry(UE::Slate::CastToVector2f(InLocalSize), FSlateLayoutTransform(ChildScale, TransformPoint(ChildScale, UE::Slate::CastToVector2f(ChildOffset))), GetAccumulatedLayoutTransform(), GetAccumulatedRenderTransform(), bHasRenderTransform);
-	}
-
-#endif
+	SLATECORE_API FArrangedWidget MakeChild(const TSharedRef<SWidget>& ChildWidget, const FVector2f& InLocalSize, const FSlateLayoutTransform& LayoutTransform) const;
 
 	/**
 	 * !!! DEPRECATED FUNCTION !!! Use MakeChild taking a layout transform instead!
@@ -306,7 +284,7 @@ public:
 	 *
 	 * @return				The new child geometry+widget.
 	 */
-	SLATECORE_API FArrangedWidget MakeChild(const TSharedRef<SWidget>& ChildWidget, const UE::Slate::FDeprecateVector2DParameter& ChildOffset, const UE::Slate::FDeprecateVector2DParameter& InLocalSize, float ChildScale = 1.0f) const;
+	SLATECORE_API FArrangedWidget MakeChild(const TSharedRef<SWidget>& ChildWidget, const FVector2f& ChildOffset, const FVector2f& InLocalSize, float ChildScale = 1.0f) const;
 
 	/**
 	 * Create a paint geometry that represents this geometry.
@@ -324,7 +302,7 @@ public:
 	 *
 	 * @return					The new paint geometry derived from this one.
 	 */
-	SLATECORE_API FPaintGeometry ToPaintGeometry(const UE::Slate::FDeprecateVector2DParameter& InLocalSize, const FSlateLayoutTransform& InLayoutTransform) const;
+	SLATECORE_API FPaintGeometry ToPaintGeometry(const FVector2f& InLocalSize, const FSlateLayoutTransform& InLayoutTransform) const;
 
 	/**
 	 * Create a paint geometry relative to this one with a given local space size and layout transform.
@@ -335,7 +313,7 @@ public:
 	 *
 	 * @return					The new paint geometry derived from this one.
 	 */
-	SLATECORE_API FPaintGeometry ToPaintGeometry(const UE::Slate::FDeprecateVector2DParameter& InLocalSize, const FSlateLayoutTransform& InLayoutTransform, const FSlateRenderTransform& RenderTransform, const UE::Slate::FDeprecateVector2DParameter& RenderTransformPivot = FVector2f(0.5f, 0.5f)) const;
+	SLATECORE_API FPaintGeometry ToPaintGeometry(const FVector2f& InLocalSize, const FSlateLayoutTransform& InLayoutTransform, const FSlateRenderTransform& RenderTransform, const FVector2f& RenderTransformPivot = FVector2f(0.5f, 0.5f)) const;
 
 	/**
 	 * Create a paint geometry with the same size as this geometry with a given layout transform.
@@ -347,24 +325,6 @@ public:
 	 */
 	SLATECORE_API FPaintGeometry ToPaintGeometry(const FSlateLayoutTransform& LayoutTransform) const;
 
-#if UE_ENABLE_SLATE_VECTOR_DEPRECATION_MECHANISMS
-
-	/**
-	 * !!! DEPRECATED FUNCTION !!! Use ToPaintGeometry taking a layout transform instead!
-	 * Create a paint geometry relative to this one with a given local space size and layout transform given as a scale+offset.
-	 * The paint geometry inherits the widget's render transform.
-	 *
-	 * @param LocalOffset	Offset of the paint geometry relative to the parent. Scale+Offset effectively define the layout transform.
-	 * @param LocalSize		The size of the paint geometry in local space.
-	 * @param LocalScale	Scale of the paint geometry relative to the parent. Scale+Offset effectively define the layout transform.
-	 * 
-	 * @return				The new paint geometry derived from this one.
-	 */
-	UE_DEPRECATED(5.2, "Use FPaintGeometry ToPaintGeometry(const FVector2f& InLocalSize, const FSlateLayoutTransform& InLayoutTransform) instead.")
-	SLATECORE_API FPaintGeometry ToPaintGeometry(const UE::Slate::FDeprecateVector2DParameter& InLocalOffset, const UE::Slate::FDeprecateVector2DParameter& InLocalSize, float InLocalScale = 1.0f) const;
-
-#endif
-
 	/**
 	 * !!! DEPRECATED FUNCTION !!! Use ToPaintGeometry taking a layout transform instead!
 	 * Create a paint geometry relative to this one with the same size size and a given local space offset.
@@ -374,7 +334,7 @@ public:
 	 * 
 	 * @return				The new paint geometry derived from this one.
 	 */
-	SLATECORE_API FPaintGeometry ToOffsetPaintGeometry(const UE::Slate::FDeprecateVector2DParameter& LocalOffset) const;
+	SLATECORE_API FPaintGeometry ToOffsetPaintGeometry(const FVector2f& LocalOffset) const;
 
 	/**
 	 * Create a paint geometry relative to this one that whose local space is "inflated" by the specified amount in each direction.
@@ -384,24 +344,24 @@ public:
 	 * 
 	 * @return				The new paint geometry derived from this one.
 	 */
-	SLATECORE_API FPaintGeometry ToInflatedPaintGeometry(const UE::Slate::FDeprecateVector2DParameter& InflateAmount) const;
+	SLATECORE_API FPaintGeometry ToInflatedPaintGeometry(const FVector2f& InflateAmount) const;
 
 	/** 
 	 * Absolute coordinates could be either desktop or window space depending on what space the root of the widget hierarchy is in.
 	 * 
 	 * @return true if the provided location in absolute coordinates is within the bounds of this geometry. 
 	 */
-	SLATECORE_API bool IsUnderLocation(const UE::Slate::FDeprecateVector2DParameter& AbsoluteCoordinate) const;
+	SLATECORE_API bool IsUnderLocation(const FVector2f& AbsoluteCoordinate) const;
 
 	/** 
 	 * Absolute coordinates could be either desktop or window space depending on what space the root of the widget hierarchy is in.
 	 * 
 	 * @return Transforms AbsoluteCoordinate into the local space of this Geometry. 
 	 */
-	FORCEINLINE_DEBUGGABLE UE::Slate::FDeprecateVector2DResult AbsoluteToLocal(UE::Slate::FDeprecateVector2DParameter AbsoluteCoordinate) const
+	FORCEINLINE_DEBUGGABLE FVector2f AbsoluteToLocal(FVector2f AbsoluteCoordinate) const
 	{
 		// this render transform invert is a little expensive. We might consider caching it.
-		return UE::Slate::FDeprecateVector2DResult(TransformPoint(Inverse(GetAccumulatedRenderTransform()), UE::Slate::CastToVector2f(AbsoluteCoordinate)));
+		return FVector2f(TransformPoint(Inverse(GetAccumulatedRenderTransform()), UE::Slate::CastToVector2f(AbsoluteCoordinate)));
 	}
 
 	/**
@@ -411,9 +371,9 @@ public:
 	 * 
 	 * @return  Absolute coordinates
 	 */
-	inline UE::Slate::FDeprecateVector2DResult LocalToAbsolute(UE::Slate::FDeprecateVector2DParameter LocalCoordinate) const
+	inline FVector2f LocalToAbsolute(FVector2f LocalCoordinate) const
 	{
-		return UE::Slate::FDeprecateVector2DResult(TransformPoint(GetAccumulatedRenderTransform(), UE::Slate::CastToVector2f(LocalCoordinate)));
+		return FVector2f(TransformPoint(GetAccumulatedRenderTransform(), UE::Slate::CastToVector2f(LocalCoordinate)));
 	}
 
 	/**
@@ -422,7 +382,7 @@ public:
 	 * and not have the window start on a half pixel, which can cause the contents to jitter in relation to each other as the tooltip 
 	 * or popup moves around.
 	 */
-	inline UE::Slate::FDeprecateVector2DResult LocalToRoundedLocal(UE::Slate::FDeprecateVector2DParameter LocalCoordinate) const
+	inline FVector2f LocalToRoundedLocal(FVector2f LocalCoordinate) const
 	{
 		const FVector2f AbsoluteCoordinate = LocalToAbsolute(UE::Slate::CastToVector2f(LocalCoordinate));
 		const FVector2f AbsoluteCoordinateRounded = FVector2f(FMath::RoundToFloat(AbsoluteCoordinate.X), FMath::RoundToFloat(AbsoluteCoordinate.Y));
@@ -463,13 +423,13 @@ public:
 	 * Absolute coordinates could be either desktop or window space depending on what space the root of the widget hierarchy is in.
 	 *
 	 * @return the size of the geometry in absolute space */
-	inline UE::Slate::FDeprecateVector2DResult GetDrawSize() const
+	inline FVector2f GetDrawSize() const
 	{
-		return UE::Slate::FDeprecateVector2DResult(TransformVector(GetAccumulatedLayoutTransform(), FVector2f(Size)));
+		return FVector2f(TransformVector(GetAccumulatedLayoutTransform(), FVector2f(Size)));
 	}
 
 	/** @return the size of the geometry in local space. */
-	inline UE::Slate::FDeprecateVector2DResult GetLocalSize() const { return Size; }
+	inline FVector2f GetLocalSize() const { return Size; }
 
 	/** @return the accumulated render transform. Shouldn't be needed in general. */
 	inline const FSlateRenderTransform& GetAccumulatedRenderTransform() const { return AccumulatedRenderTransform; }
@@ -508,17 +468,17 @@ public:
 	/**
 	 * Get the absolute position in render space.
 	 */
-	inline UE::Slate::FDeprecateVector2DResult GetAbsolutePosition() const
+	inline FVector2f GetAbsolutePosition() const
 	{
-		return UE::Slate::FDeprecateVector2DResult(AccumulatedRenderTransform.TransformPoint(FVector2f::ZeroVector));
+		return FVector2f(AccumulatedRenderTransform.TransformPoint(FVector2f::ZeroVector));
 	}
 
 	/**
 	 * Get the absolute size of the geometry in render space.
 	 */
-	inline UE::Slate::FDeprecateVector2DResult GetAbsoluteSize() const
+	inline FVector2f GetAbsoluteSize() const
 	{
-		return UE::Slate::FDeprecateVector2DResult(AccumulatedRenderTransform.TransformVector(FVector2f(GetLocalSize())));
+		return FVector2f(AccumulatedRenderTransform.TransformVector(FVector2f(GetLocalSize())));
 	}
 
 	/**
@@ -528,9 +488,9 @@ public:
 	 *
 	 * Example: Say you wanted to know the center of the widget in absolute space, GetAbsolutePositionAtCoordinates(FVector2f(0.5f, 0.5f));
 	 */
-	inline UE::Slate::FDeprecateVector2DResult GetAbsolutePositionAtCoordinates(const UE::Slate::FDeprecateVector2DParameter& NormalCoordinates) const
+	inline FVector2f GetAbsolutePositionAtCoordinates(const FVector2f& NormalCoordinates) const
 	{
-		return UE::Slate::FDeprecateVector2DResult(AccumulatedRenderTransform.TransformPoint(FVector2f(NormalCoordinates) * FVector2f(GetLocalSize())));
+		return FVector2f(AccumulatedRenderTransform.TransformPoint(FVector2f(NormalCoordinates) * FVector2f(GetLocalSize())));
 	}
 
 	/**
@@ -541,9 +501,9 @@ public:
 	 *
 	 * Example: Say you wanted to know the center of the widget in its parent's local space, GetLocalPositionAtCoordinates(FVector2f(0.5f, 0.5f));
 	 */
-	inline UE::Slate::FDeprecateVector2DResult GetLocalPositionAtCoordinates(const UE::Slate::FDeprecateVector2DParameter& NormalCoordinates) const
+	inline FVector2f GetLocalPositionAtCoordinates(const FVector2f& NormalCoordinates) const
 	{
-		return UE::Slate::FDeprecateVector2DResult(Position + (FVector2f(NormalCoordinates) * GetLocalSize()));
+		return FVector2f(Position + (FVector2f(NormalCoordinates) * GetLocalSize()));
 	}
 
 	bool HasRenderTransform() const { return bHasRenderTransform; }

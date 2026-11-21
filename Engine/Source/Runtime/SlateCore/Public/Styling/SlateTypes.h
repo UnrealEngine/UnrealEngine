@@ -308,7 +308,7 @@ struct FComboButtonStyle : public FSlateWidgetStyle
 	  */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
 	FDeprecateSlateVector2D ShadowOffset;
-	FComboButtonStyle& SetShadowOffset(const UE::Slate::FDeprecateVector2DParameter& InShadowOffset) { ShadowOffset = InShadowOffset; return *this; }
+	FComboButtonStyle& SetShadowOffset(const FVector2f& InShadowOffset) { ShadowOffset = InShadowOffset; return *this; }
 
 	/** 
 	  * The color and opacity of the shadow for the down arrow.

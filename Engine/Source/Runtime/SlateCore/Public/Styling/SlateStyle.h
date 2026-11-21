@@ -60,7 +60,7 @@ public:
 	SLATECORE_API virtual FString RootToCoreContentDir(const FString& RelativePath);
 
 	SLATECORE_API virtual float GetFloat(const FName PropertyName, const ANSICHAR* Specifier = nullptr, float DefaultValue = FStyleDefaults::GetFloat(), const ISlateStyle* RequestingStyle = nullptr) const override;
-	SLATECORE_API virtual UE::Slate::FDeprecateVector2DResult GetVector(const FName PropertyName, const ANSICHAR* Specifier = nullptr, UE::Slate::FDeprecateVector2DParameter DefaultValue = FStyleDefaults::GetVector2D(), const ISlateStyle* RequestingStyle = nullptr) const override;
+	SLATECORE_API virtual FVector2f GetVector(const FName PropertyName, const ANSICHAR* Specifier = nullptr, FVector2f DefaultValue = FStyleDefaults::GetVector2D(), const ISlateStyle* RequestingStyle = nullptr) const override;
 	SLATECORE_API virtual const FLinearColor& GetColor(const FName PropertyName, const ANSICHAR* Specifier = nullptr, const FLinearColor& DefaultValue = FStyleDefaults::GetColor(), const ISlateStyle* RequestingStyle = nullptr) const override;
 	SLATECORE_API virtual const FSlateColor GetSlateColor(const FName PropertyName, const ANSICHAR* Specifier = nullptr, const FSlateColor& DefaultValue = FStyleDefaults::GetSlateColor(), const ISlateStyle* RequestingStyle = nullptr) const override;
 	SLATECORE_API virtual const FMargin& GetMargin(const FName PropertyName, const ANSICHAR* Specifier = nullptr, const FMargin& DefaultValue = FStyleDefaults::GetMargin(), const ISlateStyle* RequestingStyle = nullptr) const override;
@@ -105,17 +105,6 @@ public:
 	 * @param PropertyName - Name of the property to set.
 	 * @param InVector - The value to set.
 	 */
-	UE_SLATE_VECTOR_DEPRECATED_DEFAULT()
-	FORCENOINLINE void Set(const FName PropertyName, const FVector2D& InVector)
-	{
-		LLM_SCOPE_BYTAG(UI_Style);
-		Vector2DValues.Add(PropertyName, UE::Slate::CastToVector2f(InVector));
-	}
-	FORCENOINLINE void Set(const FName PropertyName, const UE::Slate::FDeprecateVector2DResult& InVector)
-	{
-		LLM_SCOPE_BYTAG(UI_Style);
-		Vector2DValues.Add(PropertyName, InVector);
-	}
 	FORCENOINLINE void Set(const FName PropertyName, const FVector2f& InVector)
 	{
 		LLM_SCOPE_BYTAG(UI_Style);

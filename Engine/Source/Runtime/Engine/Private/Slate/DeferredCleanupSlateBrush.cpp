@@ -30,7 +30,7 @@ TSharedRef<FDeferredCleanupSlateBrush> FDeferredCleanupSlateBrush::CreateBrush(
 
 TSharedRef<FDeferredCleanupSlateBrush> FDeferredCleanupSlateBrush::CreateBrush(
 	UObject* InResource,
-	const UE::Slate::FDeprecateVector2DParameter& InImageSize,
+	const FVector2f& InImageSize,
 	const FLinearColor& InTint,
 	ESlateBrushTileType::Type InTiling,
 	ESlateBrushImageType::Type InImageType,

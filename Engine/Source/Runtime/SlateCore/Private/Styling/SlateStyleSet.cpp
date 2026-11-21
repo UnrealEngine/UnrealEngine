@@ -199,7 +199,7 @@ float FSlateStyleSet::GetFloat(const FName PropertyName, const ANSICHAR* Specifi
 	return Result ? *Result : DefaultValue;
 }
 
-UE::Slate::FDeprecateVector2DResult FSlateStyleSet::GetVector(const FName PropertyName, const ANSICHAR* Specifier, UE::Slate::FDeprecateVector2DParameter DefaultValue, const ISlateStyle* RequestingStyle) const
+FVector2f FSlateStyleSet::GetVector(const FName PropertyName, const ANSICHAR* Specifier, FVector2f DefaultValue, const ISlateStyle* RequestingStyle) const
 {
 	const FVector2f* const Result = Vector2DValues.Find(Join(PropertyName, Specifier));
 

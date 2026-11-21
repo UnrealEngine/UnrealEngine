@@ -25,7 +25,7 @@ public:
 	 * Get default FVector2D value.
 	 * @return - The default FVector2D.
 	 */
-	const static UE::Slate::FDeprecateVector2DResult GetVector2D()
+	const static FVector2f GetVector2D()
 	{
 		return DefaultFVector2D;
 	}

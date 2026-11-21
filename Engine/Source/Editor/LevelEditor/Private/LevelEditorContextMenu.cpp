@@ -1295,7 +1295,7 @@ void FLevelEditorContextMenu::SummonMenu(const TSharedRef< SLevelEditor >& Level
 	{
 		// @todo: Should actually use the location from a click event instead!
 		const FVector2f MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
-	
+
 		FSlateApplication::Get().PushMenu(
 			LevelEditor->GetActiveViewport().ToSharedRef(),
 			FWidgetPath(),
@@ -1461,7 +1461,7 @@ class SOnlyExpandsBox : public SBox
 protected:
 	virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override
 	{
-		UE::Slate::FDeprecateVector2DResult RequestedDesiredSize = UE::Slate::CastToVector2f(SBox::ComputeDesiredSize(LayoutScaleMultiplier));
+		FVector2f RequestedDesiredSize = UE::Slate::CastToVector2f(SBox::ComputeDesiredSize(LayoutScaleMultiplier));
 		if (RequestedDesiredSize.X > MaxPreviousWidth)
 		{
 			MaxPreviousWidth = RequestedDesiredSize.X;

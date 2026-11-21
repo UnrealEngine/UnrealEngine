@@ -2423,7 +2423,7 @@ TSharedPtr<class IBlueprintEditor> FKismetEditorUtilities::GetIBlueprintEditorFo
 	return BlueprintEditor;
 }
 
-void FKismetEditorUtilities::PasteNodesHere( class UEdGraph* Graph, const UE::Slate::FDeprecateVector2DParameter& Location )
+void FKismetEditorUtilities::PasteNodesHere( class UEdGraph* Graph, const FVector2f& Location )
 {
 	TSharedPtr<IK2BlueprintEditorContext> Kismet = UE::BlueprintGraph::Private::GetBlueprintEditorContextForObject(Graph, false);
 	if(Kismet.IsValid())

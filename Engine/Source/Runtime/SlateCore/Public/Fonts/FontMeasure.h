@@ -26,7 +26,7 @@ public:
 	 * @param FontScale	The scale to apply to the font
 	 * @return The width and height of the string.
 	 */
-	SLATECORE_API UE::Slate::FDeprecateVector2DResult Measure( FStringView Text, const FSlateFontInfo &InFontInfo, float FontScale = 1.0f ) const;
+	SLATECORE_API FVector2f Measure( FStringView Text, const FSlateFontInfo &InFontInfo, float FontScale = 1.0f ) const;
 
 	/** 
 	 * Measures the width and height of a passed in text.  The height is the maximum height of the largest character in the font/size pair
@@ -36,7 +36,7 @@ public:
 	 * @param FontScale	The scale to apply to the font
 	 * @return The width and height of the text.
 	 */
-	SLATECORE_API UE::Slate::FDeprecateVector2DResult Measure( const FText& Text, const FSlateFontInfo &InFontInfo, float FontScale = 1.0f ) const;
+	SLATECORE_API FVector2f Measure( const FText& Text, const FSlateFontInfo &InFontInfo, float FontScale = 1.0f ) const;
 	
 	/** 
 	 * Measures the width and height of a passed in string.  The height is the maximum height of the largest character in the font/size pair
@@ -48,7 +48,7 @@ public:
 	 * @param FontScale	The scale to apply to the font
 	 * @return The width and height of the string.
 	 */
-	SLATECORE_API UE::Slate::FDeprecateVector2DResult Measure( FStringView Text, int32 StartIndex, int32 EndIndex, const FSlateFontInfo &InFontInfo, bool IncludeKerningWithPrecedingChar = true, float FontScale = 1.0f ) const;
+	SLATECORE_API FVector2f Measure( FStringView Text, int32 StartIndex, int32 EndIndex, const FSlateFontInfo &InFontInfo, bool IncludeKerningWithPrecedingChar = true, float FontScale = 1.0f ) const;
 
 	/** 
 	 * Finds the last whole character index before the specified position in pixels along the string horizontally

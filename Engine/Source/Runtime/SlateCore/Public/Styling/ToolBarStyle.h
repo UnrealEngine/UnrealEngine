@@ -226,7 +226,7 @@ struct FToolBarStyle : public FSlateWidgetStyle
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
 	FDeprecateSlateVector2D IconSize;
-	FToolBarStyle& SetIconSize(const UE::Slate::FDeprecateVector2DParameter& InIconSize) { IconSize = InIconSize; return *this; }
+	FToolBarStyle& SetIconSize(const FVector2f& InIconSize) { IconSize = InIconSize; return *this; }
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
 	bool bShowLabels;

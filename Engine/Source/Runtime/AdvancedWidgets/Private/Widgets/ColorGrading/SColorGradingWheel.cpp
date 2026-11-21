@@ -226,7 +226,7 @@ int32 SColorGradingWheel::OnPaint(const FPaintArgs& Args, const FGeometry& Allot
 /* SColorGradingWheel implementation
  *****************************************************************************/
 
-UE::Slate::FDeprecateVector2DResult SColorGradingWheel::CalcRelativePositionFromCenter() const
+FVector2f SColorGradingWheel::CalcRelativePositionFromCenter() const
 {
 	float Hue = SelectedColorAttribute.Get().R;
 	float Saturation = SelectedColorAttribute.Get().G;

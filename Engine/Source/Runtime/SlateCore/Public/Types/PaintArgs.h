@@ -24,8 +24,8 @@ class FPaintArgs
 	friend class SInvalidationPanel;
 	friend class SRetainerWidget;
 public:
-	SLATECORE_API FPaintArgs(const SWidget* PaintParent, FHittestGrid& InRootHittestGrid, FHittestGrid& InCurrentHitTestGrid, UE::Slate::FDeprecateVector2DParameter InWindowOffset, double InCurrentTime, float InDeltaTime);
-	SLATECORE_API FPaintArgs(const SWidget* PaintParent, FHittestGrid& InRootHittestGrid, UE::Slate::FDeprecateVector2DParameter InWindowOffset, double InCurrentTime, float InDeltaTime);
+	SLATECORE_API FPaintArgs(const SWidget* PaintParent, FHittestGrid& InRootHittestGrid, FHittestGrid& InCurrentHitTestGrid, FVector2f InWindowOffset, double InCurrentTime, float InDeltaTime);
+	SLATECORE_API FPaintArgs(const SWidget* PaintParent, FHittestGrid& InRootHittestGrid, FVector2f InWindowOffset, double InCurrentTime, float InDeltaTime);
 
 	[[nodiscard]] inline FPaintArgs WithNewParent(const SWidget* PaintParent) const
 	{
@@ -63,9 +63,9 @@ public:
 		return PaintParentPtr; 
 	}
 
-	UE::Slate::FDeprecateVector2DResult GetWindowToDesktopTransform() const
+	FVector2f GetWindowToDesktopTransform() const
 	{
-		return UE::Slate::FDeprecateVector2DResult(WindowOffset);
+		return FVector2f(WindowOffset);
 	}
 
 	double GetCurrentTime() const

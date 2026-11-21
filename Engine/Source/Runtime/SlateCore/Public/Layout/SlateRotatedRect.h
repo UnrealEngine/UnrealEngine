@@ -31,7 +31,7 @@ public:
 	}
 
 	/** Per-element constructor. */
-	FSlateRotatedRect(const UE::Slate::FDeprecateVector2DParameter& InTopLeft, const UE::Slate::FDeprecateVector2DParameter& InExtentX, const UE::Slate::FDeprecateVector2DParameter& InExtentY)
+	FSlateRotatedRect(const FVector2f& InTopLeft, const FVector2f& InExtentX, const FVector2f& InExtentY)
 		: TopLeft(InTopLeft)
 		, ExtentX(InExtentX)
 		, ExtentY(InExtentY)
@@ -62,7 +62,7 @@ public:
 	SLATECORE_API FSlateRect ToBoundingRect() const;
 
 	/** Point-in-rect test. */
-	SLATECORE_API bool IsUnderLocation(const UE::Slate::FDeprecateVector2DParameter Location) const;
+	SLATECORE_API bool IsUnderLocation(const FVector2f Location) const;
 
 	static FSlateRotatedRect MakeRotatedRect(const FSlateRect& ClipRectInLayoutWindowSpace, const FSlateLayoutTransform& InverseLayoutTransform, const FSlateRenderTransform& RenderTransform)
 	{

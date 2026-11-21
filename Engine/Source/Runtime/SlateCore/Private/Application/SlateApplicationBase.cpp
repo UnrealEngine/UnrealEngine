@@ -64,7 +64,7 @@ void FSlateApplicationBase::GetCachedDisplayMetrics(FDisplayMetrics& OutDisplayM
 	OutDisplayMetrics = CachedDisplayMetrics;
 }
 
-void FSlateApplicationBase::GetSafeZoneSize(FMargin& SafeZone, const UE::Slate::FDeprecateVector2DParameter& OverrideSize)
+void FSlateApplicationBase::GetSafeZoneSize(FMargin& SafeZone, const FVector2f& OverrideSize)
 {
 	FVector2f ContainerSize = FVector2f::ZeroVector;
 

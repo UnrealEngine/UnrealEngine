@@ -710,8 +710,8 @@ public:
 	/** Events are immutable once constructed. */
 	SLATECORE_API FPointerEvent(
 		uint32 InPointerIndex,
-		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-		const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
+		const FVector2f& InScreenSpacePosition,
+		const FVector2f& InLastScreenSpacePosition,
 		const TSet<FKey>& InPressedButtons,
 		FKey InEffectingButton,
 		float InWheelDelta,
@@ -721,8 +721,8 @@ public:
 	SLATECORE_API FPointerEvent(
 		uint32 InUserIndex,
 		uint32 InPointerIndex,
-		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-		const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
+		const FVector2f& InScreenSpacePosition,
+		const FVector2f& InLastScreenSpacePosition,
 		const TSet<FKey>& InPressedButtons,
 		FKey InEffectingButton,
 		float InWheelDelta,
@@ -732,8 +732,8 @@ public:
 	SLATECORE_API FPointerEvent(
 		FInputDeviceId InDeviceId,
 		uint32 InPointerIndex,
-		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-		const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
+		const FVector2f& InScreenSpacePosition,
+		const FVector2f& InLastScreenSpacePosition,
 		const TSet<FKey>& InPressedButtons,
 		FKey InEffectingButton,
 		float InWheelDelta,
@@ -744,9 +744,9 @@ public:
 	SLATECORE_API FPointerEvent(
 		uint32 InUserIndex,
 		uint32 InPointerIndex,
-		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-		const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
-		const UE::Slate::FDeprecateVector2DParameter& InDelta,
+		const FVector2f& InScreenSpacePosition,
+		const FVector2f& InLastScreenSpacePosition,
+		const FVector2f& InDelta,
 		const TSet<FKey>& InPressedButtons,
 		const FModifierKeysState& InModifierKeys
 	);
@@ -754,9 +754,9 @@ public:
 	/** A constructor for raw mouse events */
 	SLATECORE_API FPointerEvent(
 		uint32 InPointerIndex,
-		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-		const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
-		const UE::Slate::FDeprecateVector2DParameter& InDelta,
+		const FVector2f& InScreenSpacePosition,
+		const FVector2f& InLastScreenSpacePosition,
+		const FVector2f& InDelta,
 		const TSet<FKey>& InPressedButtons,
 		const FModifierKeysState& InModifierKeys
 	);
@@ -765,8 +765,8 @@ public:
 	SLATECORE_API FPointerEvent(
 		const uint32 InUserIndex,
 		const uint32 InPointerIndex,
-		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-		const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
+		const FVector2f& InScreenSpacePosition,
+		const FVector2f& InLastScreenSpacePosition,
 		const float InForce,
 		const bool bPressLeftMouseButton,
 		const bool bInIsForceChanged,
@@ -778,8 +778,8 @@ public:
 	SLATECORE_API FPointerEvent(
 		const uint32 InUserIndex,
 		const uint32 InPointerIndex,
-		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-		const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
+		const FVector2f& InScreenSpacePosition,
+		const FVector2f& InLastScreenSpacePosition,
 		const float InForce,
 		const bool bPressLeftMouseButton,
 		const bool bInIsForceChanged = false,
@@ -790,8 +790,8 @@ public:
 	SLATECORE_API FPointerEvent(
 		const FInputDeviceId InDeviceId,
 		const uint32 InPointerIndex,
-		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-		const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
+		const FVector2f& InScreenSpacePosition,
+		const FVector2f& InLastScreenSpacePosition,
 		const float InForce,
 		const bool bPressLeftMouseButton,
 		const bool bInIsForceChanged = false,
@@ -804,8 +804,8 @@ public:
 	SLATECORE_API FPointerEvent(
 		const FInputDeviceId InDeviceId,
 		const uint32 InPointerIndex,
-		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-		const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
+		const FVector2f& InScreenSpacePosition,
+		const FVector2f& InLastScreenSpacePosition,
 		const float InForce,
 		const bool bPressLeftMouseButton,
 		const bool bInIsForceChanged,
@@ -817,26 +817,26 @@ public:
 
 	/** A constructor for gesture events */
 	SLATECORE_API FPointerEvent(
-		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-		const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
+		const FVector2f& InScreenSpacePosition,
+		const FVector2f& InLastScreenSpacePosition,
 		const TSet<FKey>& InPressedButtons,
 		const FModifierKeysState& InModifierKeys,
 		EGestureEvent InGestureType,
 		EGesturePhase InGesturePhase,
-		const UE::Slate::FDeprecateVector2DParameter& InGestureDelta,
+		const FVector2f& InGestureDelta,
 		bool bInIsDirectionInvertedFromDevice
 	);
 
 	/** A constructor for gesture events with a specific input device */
 	SLATECORE_API FPointerEvent(
 		FInputDeviceId InDeviceId,
-		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-		const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
+		const FVector2f& InScreenSpacePosition,
+		const FVector2f& InLastScreenSpacePosition,
 		const TSet<FKey>& InPressedButtons,
 		const FModifierKeysState& InModifierKeys,
 		EGestureEvent InGestureType,
 		EGesturePhase InGesturePhase,
-		const UE::Slate::FDeprecateVector2DParameter& InGestureDelta,
+		const FVector2f& InGestureDelta,
 		bool bInIsDirectionInvertedFromDevice,
 		const TOptional<int32> InOptionalSlateUserIndex = TOptional<int32>()
 	);
@@ -844,8 +844,8 @@ public:
 	/** A constructor to alter cursor positions */
 	FPointerEvent(
 		const FPointerEvent& Other,
-		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
-		const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition)
+		const FVector2f& InScreenSpacePosition,
+		const FVector2f& InLastScreenSpacePosition)
 	{
 		*this = Other;
 		ScreenSpacePosition = InScreenSpacePosition;
@@ -857,13 +857,13 @@ public:
 public:
 
 	/** Returns The position of the cursor in screen space */
-	const UE::Slate::FDeprecateVector2DResult& GetScreenSpacePosition() const { return ScreenSpacePosition; }
+	const FVector2f& GetScreenSpacePosition() const { return ScreenSpacePosition; }
 
 	/** Returns the position of the cursor in screen space last time we handled an input event */
-	const UE::Slate::FDeprecateVector2DResult& GetLastScreenSpacePosition() const { return LastScreenSpacePosition; }
+	const FVector2f& GetLastScreenSpacePosition() const { return LastScreenSpacePosition; }
 
 	/** Returns the distance the mouse traveled since the last event was handled. */
-	const UE::Slate::FDeprecateVector2DResult& GetCursorDelta() const { return CursorDelta; }
+	const FVector2f& GetCursorDelta() const { return CursorDelta; }
 
 	/** Mouse buttons that are currently pressed */
 	bool IsMouseButtonDown( FKey MouseButton ) const { return PressedButtons.Contains( MouseButton ); }
@@ -899,7 +899,7 @@ public:
 	EGesturePhase GetGesturePhase() const { return GesturePhase; }
 
 	/** Returns the change in gesture value since the last gesture event of the same type. */
-	const UE::Slate::FDeprecateVector2DResult& GetGestureDelta() const { return WheelOrGestureDelta; }
+	const FVector2f& GetGestureDelta() const { return WheelOrGestureDelta; }
 
 	/** Is the gesture delta inverted */
 	bool IsDirectionInvertedFromDevice() const { return bIsDirectionInvertedFromDevice; }
@@ -923,9 +923,9 @@ public:
 
 private:
 
-	UE::Slate::FDeprecateVector2DResult ScreenSpacePosition;
-	UE::Slate::FDeprecateVector2DResult LastScreenSpacePosition;
-	UE::Slate::FDeprecateVector2DResult CursorDelta;
+	FVector2f ScreenSpacePosition;
+	FVector2f LastScreenSpacePosition;
+	FVector2f CursorDelta;
 	TSet<FKey> PressedButtons;
 	FKey EffectingButton;
 	uint32 PointerIndex;
@@ -934,7 +934,7 @@ private:
 	bool bIsTouchEvent;
 	EGestureEvent GestureType;
 	EGesturePhase GesturePhase;
-	UE::Slate::FDeprecateVector2DResult WheelOrGestureDelta;
+	FVector2f WheelOrGestureDelta;
 	bool bIsDirectionInvertedFromDevice;
 	bool bIsTouchForceChanged;
 	bool bIsTouchFirstMove;

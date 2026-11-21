@@ -192,7 +192,7 @@ int32 SMinMaxSlider::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 	return LayerId;
 }
 
-float SMinMaxSlider::PositionToValue(const FGeometry& MyGeometry, const UE::Slate::FDeprecateVector2DParameter& AbsolutePosition)
+float SMinMaxSlider::PositionToValue(const FGeometry& MyGeometry, const FVector2f& AbsolutePosition)
 {
 	float HandleValue = LowerHandleValue.Get();
 	if (CurrentHandle == ESliderHandle::UpperHandle)

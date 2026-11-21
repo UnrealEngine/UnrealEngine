@@ -41,7 +41,7 @@ struct FPaintGeometry
 	float DrawScale;
 
 	/** Get the Size of the geometry in local space. Must call CommitTransformsIfUsingLegacyConstructor() first if legacy ctor is used. */
-	UE::Slate::FDeprecateVector2DResult GetLocalSize() const { return UE::Slate::FDeprecateVector2DResult(LocalSize); }
+	FVector2f GetLocalSize() const { return FVector2f(LocalSize); }
 
 	/** Access the final render transform. Must call CommitTransformsIfUsingLegacyConstructor() first if legacy ctor is used. */
 	const FSlateRenderTransform& GetAccumulatedRenderTransform() const { return AccumulatedRenderTransform; }
@@ -97,7 +97,7 @@ public:
 	 * @param InAccumulatedLayoutTransform	The accumulated layout transform (from an FGeometry)
 	 * @param InAccumulatedRenderTransform	The accumulated render transform (from an FGeometry)
 	 */
-	FPaintGeometry( const FSlateLayoutTransform& InAccumulatedLayoutTransform, const FSlateRenderTransform& InAccumulatedRenderTransform, const UE::Slate::FDeprecateVector2DParameter& InLocalSize, bool bInHasRenderTransform)
+	FPaintGeometry( const FSlateLayoutTransform& InAccumulatedLayoutTransform, const FSlateRenderTransform& InAccumulatedRenderTransform, const FVector2f& InLocalSize, bool bInHasRenderTransform)
 		: DrawPosition(InAccumulatedLayoutTransform.GetTranslation())
 		, DrawScale(InAccumulatedLayoutTransform.GetScale())
 		, DrawSize(0.0f, 0.0f)
@@ -109,7 +109,7 @@ public:
 	}
 
 	// !!! DEPRECATED!!! This is legacy and should be removed!
-	FPaintGeometry( UE::Slate::FDeprecateVector2DParameter InDrawPosition, UE::Slate::FDeprecateVector2DParameter InDrawSize, float InDrawScale )
+	FPaintGeometry( FVector2f InDrawPosition, FVector2f InDrawSize, float InDrawScale )
 		: DrawPosition(InDrawPosition)
 		, DrawScale(InDrawScale)
 		, DrawSize(InDrawSize)

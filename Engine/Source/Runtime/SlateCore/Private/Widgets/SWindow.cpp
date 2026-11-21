@@ -191,7 +191,7 @@ private:
 };
 
 
-UE::Slate::FDeprecateVector2DResult SWindow::GetWindowSizeFromClientSize(UE::Slate::FDeprecateVector2DParameter InClientSize, TOptional<float> DPIScale)
+FVector2f SWindow::GetWindowSizeFromClientSize(FVector2f InClientSize, TOptional<float> DPIScale)
 {
 	// If this is a regular non-OS window, we need to compensate for the border and title bar area that we will add
 	// Note: Windows with an OS border do this in ReshapeWindow
@@ -496,12 +496,12 @@ TSharedRef<SWindow> SWindow::MakeStyledCursorDecorator(const FWindowStyle& InSty
 	return NewWindow;
 }
 
-UE::Slate::FDeprecateVector2DResult SWindow::ComputeWindowSizeForContent( UE::Slate::FDeprecateVector2DParameter ContentSize )
+FVector2f SWindow::ComputeWindowSizeForContent( FVector2f ContentSize )
 {
 	// @todo mainframe: This code should be updated to handle the case where we're spawning a window that doesn't have
 	//                  a traditional title bar, such as a window that contains a primary SDockingArea.  Currently, the
 	//                  size reported here will be too large!
-	return UE::Slate::FDeprecateVector2DResult(ContentSize + FVector2f(0, SWindowDefs::DefaultTitleBarSize));
+	return FVector2f(ContentSize + FVector2f(0, SWindowDefs::DefaultTitleBarSize));
 }
 
 TSharedRef<SWidget> SWindow::MakeWindowTitleBar(const TSharedRef<SWindow>& Window, const TSharedPtr<SWidget>& CenterContent, EHorizontalAlignment TitleContentAlignment)
@@ -792,12 +792,12 @@ void SWindow::Tick( const FGeometry& AllottedGeometry, const double InCurrentTim
 	}
 }
 
-UE::Slate::FDeprecateVector2DResult SWindow::GetInitialDesiredSizeInScreen() const
+FVector2f SWindow::GetInitialDesiredSizeInScreen() const
 {
 	return InitialDesiredSize;
 }
 
-UE::Slate::FDeprecateVector2DResult SWindow::GetInitialDesiredPositionInScreen() const
+FVector2f SWindow::GetInitialDesiredPositionInScreen() const
 {
 	return InitialDesiredScreenPosition;
 }
@@ -832,12 +832,12 @@ FSlateLayoutTransform SWindow::GetLocalToWindowTransform() const
 }
 
 
-UE::Slate::FDeprecateVector2DResult SWindow::GetPositionInScreen() const
+FVector2f SWindow::GetPositionInScreen() const
 {
 	return ScreenPosition;
 }
 
-UE::Slate::FDeprecateVector2DResult SWindow::GetSizeInScreen() const
+FVector2f SWindow::GetSizeInScreen() const
 {
 	return Size;
 }
@@ -886,7 +886,7 @@ FSlateRect SWindow::GetClientRectInScreen() const
 		.InsetBy(FMargin(0.0f, TitleBarSize * GetDPIScaleFactor(), 0.0f, 0.0f));
 }
 
-UE::Slate::FDeprecateVector2DResult SWindow::GetClientSizeInScreen() const
+FVector2f SWindow::GetClientSizeInScreen() const
 {
 	return GetClientRectInScreen().GetSize();
 }
@@ -932,7 +932,7 @@ FMargin SWindow::GetNonMaximizedWindowBorderSize() const
 }
 
 
-void SWindow::MoveWindowTo( UE::Slate::FDeprecateVector2DParameter NewPosition )
+void SWindow::MoveWindowTo( FVector2f NewPosition )
 {
 	if (NativeWindow.IsValid())
 	{
@@ -953,7 +953,7 @@ void SWindow::MoveWindowTo( UE::Slate::FDeprecateVector2DParameter NewPosition )
 	}
 }
 
-void SWindow::ReshapeWindow( UE::Slate::FDeprecateVector2DParameter NewPosition, UE::Slate::FDeprecateVector2DParameter NewSize )
+void SWindow::ReshapeWindow( FVector2f NewPosition, FVector2f NewSize )
 {
 	const FVector2f CurrentPosition = GetPositionInScreen();
 	const FVector2f CurrentSize = GetSizeInScreen();
@@ -995,7 +995,7 @@ void SWindow::ReshapeWindow( const FSlateRect& InNewShape )
 	ReshapeWindow(FVector2f(InNewShape.Left, InNewShape.Top), FVector2f(InNewShape.Right - InNewShape.Left, InNewShape.Bottom - InNewShape.Top));
 }
 
-void SWindow::Resize( UE::Slate::FDeprecateVector2DParameter NewClientSize )
+void SWindow::Resize( FVector2f NewClientSize )
 {
 	ResizeWindowSize(GetWindowSizeFromClientSize(NewClientSize));
 }
@@ -1046,7 +1046,7 @@ FSlateRect SWindow::GetFullScreenInfo() const
 	return FSlateRect();
 }
 
-void SWindow::SetCachedScreenPosition(UE::Slate::FDeprecateVector2DParameter NewPosition)
+void SWindow::SetCachedScreenPosition(FVector2f NewPosition)
 {
 	ScreenPosition = NewPosition;
 
@@ -1055,7 +1055,7 @@ void SWindow::SetCachedScreenPosition(UE::Slate::FDeprecateVector2DParameter New
 	OnWindowMoved.ExecuteIfBound( SharedThis( this ) );
 }
 
-void SWindow::SetCachedSize( UE::Slate::FDeprecateVector2DParameter NewSize )
+void SWindow::SetCachedSize( FVector2f NewSize )
 {
 	if( NativeWindow.IsValid() )
 	{
@@ -1082,7 +1082,7 @@ bool SWindow::IsMorphingSize() const
 }
 
 
-void SWindow::MorphToPosition( const FCurveSequence& Sequence, const float TargetOpacity, const UE::Slate::FDeprecateVector2DParameter& TargetPosition )
+void SWindow::MorphToPosition( const FCurveSequence& Sequence, const float TargetOpacity, const FVector2f& TargetPosition )
 {
 	Morpher.bIsAnimatingWindowSize = false;
 	Morpher.Sequence = Sequence;
@@ -1161,15 +1161,15 @@ void SWindow::UpdateMorphTargetShape( const FSlateRect& TargetShape )
 	Morpher.TargetMorphShape = TargetShape;
 }
 
-void SWindow::UpdateMorphTargetPosition( const UE::Slate::FDeprecateVector2DParameter& TargetPosition )
+void SWindow::UpdateMorphTargetPosition( const FVector2f& TargetPosition )
 {
 	Morpher.TargetMorphShape.Left = Morpher.TargetMorphShape.Right = TargetPosition.X;
 	Morpher.TargetMorphShape.Top = Morpher.TargetMorphShape.Bottom = TargetPosition.Y;
 }
 
-UE::Slate::FDeprecateVector2DResult SWindow::GetMorphTargetPosition() const
+FVector2f SWindow::GetMorphTargetPosition() const
 {
-	return UE::Slate::FDeprecateVector2DResult(FVector2f( Morpher.TargetMorphShape.Left, Morpher.TargetMorphShape.Top ));
+	return FVector2f(FVector2f( Morpher.TargetMorphShape.Left, Morpher.TargetMorphShape.Top ));
 }
 
 
@@ -1613,7 +1613,7 @@ bool SWindow::IsTopmostWindow() const
 }
 
 /** @return true if mouse coordinates is within this window */
-bool SWindow::IsScreenspaceMouseWithin(UE::Slate::FDeprecateVector2DParameter ScreenspaceMouseCoordinate) const
+bool SWindow::IsScreenspaceMouseWithin(FVector2f ScreenspaceMouseCoordinate) const
 {
 	const FVector2f LocalMouseCoordinate = ScreenspaceMouseCoordinate - ScreenPosition;
 	return !LocalMouseCoordinate.ContainsNaN() && NativeWindow->IsPointInWindow(FMath::TruncToInt(LocalMouseCoordinate.X), FMath::TruncToInt(LocalMouseCoordinate.Y));
@@ -1928,7 +1928,7 @@ bool PointWithinSlateRect(const FVector2f& Point, const FSlateRect& Rect)
 		Point.Y >= Rect.Top && Point.Y < Rect.Bottom;
 }
 
-EWindowZone::Type SWindow::GetCurrentWindowZone(UE::Slate::FDeprecateVector2DParameter LocalMousePosition)
+EWindowZone::Type SWindow::GetCurrentWindowZone(FVector2f LocalMousePosition)
 {
 	const float WindowDPIScale = FSlateApplicationBase::Get().GetApplicationScale() * (NativeWindow.IsValid() ? GetDPIScaleFactor() : 1.0f);
 
@@ -2200,7 +2200,7 @@ FOptionalSize SWindow::GetTitleBarSize() const
 }
 
 
-UE::Slate::FDeprecateVector2DResult SWindow::GetDesiredSizeDesktopPixels() const
+FVector2f SWindow::GetDesiredSizeDesktopPixels() const
 {
 	// Note that the window already takes the layout multiplier
 	// into account when computing its desired size.

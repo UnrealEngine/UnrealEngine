@@ -66,10 +66,10 @@ private:
 	FString NodePath;
 
 	// The node's new position
-	FDeprecateSlateVector2D NewPosition;
+	FVector2D NewPosition;
 
 	// The node's old position
-	FDeprecateSlateVector2D OldPosition;
+	FVector2D OldPosition;
 };
 
 USTRUCT()
@@ -83,7 +83,7 @@ public:
 
 	FOptimusCommentNodeAction_ResizeNode(
 		UOptimusNode_Comment* InNode,
-		const UE::Slate::FDeprecateVector2DParameter& InNewSize
+		const FVector2f& InNewSize
 	);
 
 protected:

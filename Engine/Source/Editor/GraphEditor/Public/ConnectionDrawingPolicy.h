@@ -43,18 +43,18 @@ GRAPHEDITOR_API DECLARE_LOG_CATEGORY_EXTERN(LogConnectionDrawingPolicy, Log, All
 class FGeometryHelper
 {
 public:
-	static UE_API UE::Slate::FDeprecateVector2DResult VerticalMiddleLeftOf(const FGeometry& SomeGeometry);
-	static UE_API UE::Slate::FDeprecateVector2DResult VerticalMiddleRightOf(const FGeometry& SomeGeometry);
+	static UE_API FVector2f VerticalMiddleLeftOf(const FGeometry& SomeGeometry);
+	static UE_API FVector2f VerticalMiddleRightOf(const FGeometry& SomeGeometry);
 
-	static UE_API UE::Slate::FDeprecateVector2DResult CenterOf(const FGeometry& SomeGeometry);
+	static UE_API FVector2f CenterOf(const FGeometry& SomeGeometry);
 	UE_DEPRECATED(5.6, "Use Array of FVector2f instead of FVector2D for slate positions")
 	static UE_API void ConvertToPoints(const FGeometry& Geom, TArray<FVector2D>& Points);
 	static UE_API void ConvertToPoints(const FGeometry& Geom, TArray<FVector2f>& Points);
 
 	/** Find the point on line segment from LineStart to LineEnd which is closest to Point */
-	static UE_API UE::Slate::FDeprecateVector2DResult FindClosestPointOnLine(const UE::Slate::FDeprecateVector2DParameter& LineStart, const UE::Slate::FDeprecateVector2DParameter& LineEnd, const UE::Slate::FDeprecateVector2DParameter& TestPoint);
+	static UE_API FVector2f FindClosestPointOnLine(const FVector2f& LineStart, const FVector2f& LineEnd, const FVector2f& TestPoint);
 
-	static UE_API UE::Slate::FDeprecateVector2DResult FindClosestPointOnGeom(const FGeometry& Geom, const UE::Slate::FDeprecateVector2DParameter& TestPoint);
+	static UE_API FVector2f FindClosestPointOnGeom(const FGeometry& Geom, const FVector2f& TestPoint);
 };
 
 /////////////////////////////////////////////////////
@@ -155,7 +155,7 @@ public:
 	UE_API void SetHoveredPins(const TSet< FEdGraphPinReference >& InHoveredPins, const TArray< TSharedPtr<SGraphPin> >& OverridePins, double HoverTime);
 
 	UE_DEPRECATED(5.8, "Use SetAbsoluteMousePosition instead, no other change of code needed.")
-	UE_API void SetMousePosition(const UE::Slate::FDeprecateVector2DParameter& InMousePos);
+	UE_API void SetMousePosition(const FVector2f& InMousePos);
 	UE_API void SetAbsoluteMousePosition(FVector2f InAbsoluteMousePos);
 
 	// If a (valid) slice line has been set, we'll intersect any drawn splines via DrawConnection() with that line,
@@ -171,25 +171,25 @@ public:
 	// Set the list of currently relinked connections.
 	void SetRelinkConnections(const TArray<FRelinkConnection>& Connections) { RelinkConnections = Connections; }
 
-	static UE_API float MakeSplineReparamTable(const UE::Slate::FDeprecateVector2DParameter& P0, const UE::Slate::FDeprecateVector2DParameter& P0Tangent, const UE::Slate::FDeprecateVector2DParameter& P1, const UE::Slate::FDeprecateVector2DParameter& P1Tangent, FInterpCurve<float>& OutReparamTable);
+	static UE_API float MakeSplineReparamTable(const FVector2f& P0, const FVector2f& P0Tangent, const FVector2f& P1, const FVector2f& P1Tangent, FInterpCurve<float>& OutReparamTable);
 
 	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
-	UE_API virtual void DrawSplineWithArrow(const FVector2D& StartPoint, const FVector2D& EndPoint, const FConnectionParams& Params) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION;
+	UE_API virtual void DrawSplineWithArrow(const FVector2D& StartPoint, const FVector2D& EndPoint, const FConnectionParams& Params);
 	UE_API virtual void DrawSplineWithArrow(const FVector2f& StartPoint, const FVector2f& EndPoint, const FConnectionParams& Params);
 	
 	UE_API virtual void DrawSplineWithArrow(const FGeometry& StartGeom, const FGeometry& EndGeom, const FConnectionParams& Params);
 
 	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
-	UE_API virtual FVector2D ComputeSplineTangent(const FVector2D& Start, const FVector2D& End) const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION;
+	UE_API virtual FVector2D ComputeSplineTangent(const FVector2D& Start, const FVector2D& End) const;
 	UE_API virtual FVector2f ComputeSplineTangent(const FVector2f& Start, const FVector2f& End) const;
 
 
 	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
-	UE_API virtual void DrawConnection(int32 LayerId, const FVector2D& Start, const FVector2D& End, const FConnectionParams& Params) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION;
+	UE_API virtual void DrawConnection(int32 LayerId, const FVector2D& Start, const FVector2D& End, const FConnectionParams& Params);
 	UE_API virtual void DrawConnection(int32 LayerId, const FVector2f& Start, const FVector2f& End, const FConnectionParams& Params);
 
 	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
-	UE_API virtual void DrawPreviewConnector(const FGeometry& PinGeometry, const FVector2D& StartPoint, const FVector2D& EndPoint, UEdGraphPin* Pin) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION;
+	UE_API virtual void DrawPreviewConnector(const FGeometry& PinGeometry, const FVector2D& StartPoint, const FVector2D& EndPoint, UEdGraphPin* Pin);
 	UE_API virtual void DrawPreviewConnector(const FGeometry& PinGeometry, const FVector2f& StartPoint, const FVector2f& EndPoint, UEdGraphPin* Pin);
 
 	// If a SliceLine has already been set, draw it. Subclasses may return false to indicate they don't support drawing a
@@ -279,10 +279,10 @@ protected:
 	TArray<FSimpleConnectionData> LastConnections;
 private:
 	// Note - these helpers are temporary, to be replaced entirely by the public API's 2f/float functions once the 2D/double deprecated functions can be removed
-	UE_API void DrawSplineWithArrow_DeprecationHelper(const UE::Slate::FDeprecateVector2DParameter& StartPoint, const UE::Slate::FDeprecateVector2DParameter& EndPoint, const FConnectionParams& Params);
-	UE_API UE::Slate::FDeprecateVector2DResult ComputeSplineTangent_DeprecationHelper(const UE::Slate::FDeprecateVector2DParameter& Start, const UE::Slate::FDeprecateVector2DParameter& End) const;
-	UE_API void DrawConnection_DeprecationHelper(int32 LayerId, const UE::Slate::FDeprecateVector2DParameter& Start, const UE::Slate::FDeprecateVector2DParameter& End, const FConnectionParams& Params);
-	UE_API void DrawPreviewConnector_DeprecationHelper(const FGeometry& PinGeometry, const UE::Slate::FDeprecateVector2DParameter& StartPoint, const UE::Slate::FDeprecateVector2DParameter& EndPoint, UEdGraphPin* Pin);
+	UE_API void DrawSplineWithArrow_DeprecationHelper(const FVector2f& StartPoint, const FVector2f& EndPoint, const FConnectionParams& Params);
+	UE_API FVector2f ComputeSplineTangent_DeprecationHelper(const FVector2f& Start, const FVector2f& End) const;
+	UE_API void DrawConnection_DeprecationHelper(int32 LayerId, const FVector2f& Start, const FVector2f& End, const FConnectionParams& Params);
+	UE_API void DrawPreviewConnector_DeprecationHelper(const FGeometry& PinGeometry, const FVector2f& StartPoint, const FVector2f& EndPoint, UEdGraphPin* Pin);
 };
 
 #undef UE_API

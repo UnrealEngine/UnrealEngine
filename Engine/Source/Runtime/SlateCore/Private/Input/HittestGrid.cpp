@@ -186,7 +186,7 @@ bool FHittestGrid::IsWidgetDataInLayerRange(const FWidgetData& WidgetData, const
 	return LayerRange.Min <= WidgetLayer && LayerRange.Max > WidgetLayer;
 }
 
-TArray<FWidgetAndPointer> FHittestGrid::GetBubblePath(UE::Slate::FDeprecateVector2DParameter DesktopSpaceCoordinate, float CursorRadius, bool bIgnoreEnabledStatus, int32 UserIndex, TInterval<int32> LayerRange)
+TArray<FWidgetAndPointer> FHittestGrid::GetBubblePath(FVector2f DesktopSpaceCoordinate, float CursorRadius, bool bIgnoreEnabledStatus, int32 UserIndex, TInterval<int32> LayerRange)
 {
 	checkSlow(IsInGameThread());
 
@@ -264,7 +264,7 @@ TArray<FWidgetAndPointer> FHittestGrid::GetBubblePath(UE::Slate::FDeprecateVecto
 	return TArray<FWidgetAndPointer>();
 }
 
-bool FHittestGrid::SetHittestArea(const UE::Slate::FDeprecateVector2DParameter& HittestPositionInDesktop, const UE::Slate::FDeprecateVector2DParameter& HittestDimensions, const UE::Slate::FDeprecateVector2DParameter& HitestOffsetInWindow)
+bool FHittestGrid::SetHittestArea(const FVector2f& HittestPositionInDesktop, const FVector2f& HittestDimensions, const FVector2f& HitestOffsetInWindow)
 {
 	bool bWasCleared = false;
 
@@ -746,7 +746,7 @@ FSlateRect FHittestGrid::GetWidgetRenderBoundingRect(const TSharedPtr<SWidget>& 
 	return Widget->GetHitTestBoundingRect().OffsetBy(-GridWindowOrigin);
 }
 
-FIntPoint FHittestGrid::GetCellCoordinate(UE::Slate::FDeprecateVector2DParameter Position) const
+FIntPoint FHittestGrid::GetCellCoordinate(FVector2f Position) const
 {
 	return FIntPoint(
 		FMath::Min(FMath::Max(FMath::FloorToInt(Position.X / CellSize.X), 0), NumCells.X - 1),

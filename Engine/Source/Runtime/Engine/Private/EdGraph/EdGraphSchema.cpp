@@ -257,7 +257,7 @@ const TArray<FString>& FGraphActionListBuilderBase::ActionGroup::GetCategoryChai
 #endif
 }
 
-void FGraphActionListBuilderBase::ActionGroup::PerformAction( class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const UE::Slate::FDeprecateVector2DParameter& Location )
+void FGraphActionListBuilderBase::ActionGroup::PerformAction( class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location )
 {
 	for ( int32 ActionIndex = 0; ActionIndex < Actions.Num(); ActionIndex++ )
 	{
@@ -369,7 +369,7 @@ namespace
 	const int32 NodeDistance = 60;
 }
 
-UEdGraphNode* FEdGraphSchemaAction_NewNode::CreateNode(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const UE::Slate::FDeprecateVector2DParameter& Location, class UEdGraphNode* InNodeTemplate)
+UEdGraphNode* FEdGraphSchemaAction_NewNode::CreateNode(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, class UEdGraphNode* InNodeTemplate)
 {
 	// Duplicate template node to create new node
 	UEdGraphNode* ResultNode = nullptr;

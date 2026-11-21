@@ -858,7 +858,7 @@ bool FSlateInvalidationRoot::PaintFastPath(const FSlateInvalidationContext& Cont
 	return bWidgetsNeededRepaint;
 }
 
-void FSlateInvalidationRoot::AdjustWidgetsDesktopGeometry(UE::Slate::FDeprecateVector2DParameter WindowToDesktopTransform)
+void FSlateInvalidationRoot::AdjustWidgetsDesktopGeometry(FVector2f WindowToDesktopTransform)
 {
 	FSlateLayoutTransform WindowToDesktop(WindowToDesktopTransform);
 

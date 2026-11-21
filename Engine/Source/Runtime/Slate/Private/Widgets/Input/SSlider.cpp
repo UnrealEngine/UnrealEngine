@@ -442,7 +442,7 @@ void SSlider::CommitValue(float NewValue)
 	}
 }
 
-float SSlider::PositionToValue( const FGeometry& MyGeometry, const UE::Slate::FDeprecateVector2DParameter& AbsolutePosition )
+float SSlider::PositionToValue( const FGeometry& MyGeometry, const FVector2f& AbsolutePosition )
 {
 	const FVector2f LocalPosition = MyGeometry.AbsoluteToLocal(AbsolutePosition);
 

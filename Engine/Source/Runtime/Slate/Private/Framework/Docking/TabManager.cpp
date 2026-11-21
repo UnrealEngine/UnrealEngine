@@ -2313,7 +2313,7 @@ TSharedPtr<SDockingNode> FTabManager::RestoreArea_Helper(const TSharedRef<FLayou
 					 * This code should be refactored to be shared with the window logic also it doesn't support multi DPI scale factor across multiple monitor
 					 */
 					const float DPIScaleFactor = ParentWindow->GetDPIScaleFactor();
-					UE::Slate::FDeprecateVector2DResult WindowSize = ParentWindow->GetWindowSizeFromClientSize(FVector2f(NodeAsArea->UnscaledWindowSize * DPIScaleFactor), DPIScaleFactor);
+					FVector2f WindowSize = ParentWindow->GetWindowSizeFromClientSize(FVector2f(NodeAsArea->UnscaledWindowSize * DPIScaleFactor), DPIScaleFactor);
 
 					// The saved size excludes the non maximized border, but for a maximized window GetWindowSizeFromClientSize
 					// adds the maximized one, which is 0 for borderless windows. Swap it for the non maximized border here
@@ -2326,7 +2326,7 @@ TSharedPtr<SDockingNode> FTabManager::RestoreArea_Helper(const TSharedRef<FLayou
 						WindowSize.X += NonMaximizedBorder.Left + NonMaximizedBorder.Right - MaximizedBorder.Left - MaximizedBorder.Right;
 						WindowSize.Y += NonMaximizedBorder.Top + NonMaximizedBorder.Bottom - MaximizedBorder.Top - MaximizedBorder.Bottom;
 					}
-					FVector2D WindowPosition = NodeAsArea->UnscaledWindowPosition * DPIScaleFactor;
+					FVector2f WindowPosition = FVector2f(NodeAsArea->UnscaledWindowPosition * DPIScaleFactor);
 
 					// Get desktop metrics
 					FDisplayMetrics DisplayMetrics;

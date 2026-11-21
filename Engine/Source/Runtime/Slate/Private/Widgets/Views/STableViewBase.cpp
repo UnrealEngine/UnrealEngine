@@ -61,7 +61,7 @@ FTableViewDimensions::FTableViewDimensions(EOrientation InOrientation, float X, 
 {
 }
 
-FTableViewDimensions::FTableViewDimensions(EOrientation InOrientation, const UE::Slate::FDeprecateVector2DParameter& Size)
+FTableViewDimensions::FTableViewDimensions(EOrientation InOrientation, const FVector2f& Size)
 	: FTableViewDimensions(InOrientation)
 {
 	if (InOrientation == Orient_Vertical)
@@ -1479,7 +1479,7 @@ float STableViewBase::GetItemHeight() const
 	return GetItemSize().Y;
 }
 
-UE::Slate::FDeprecateVector2DResult STableViewBase::GetItemSize() const
+FVector2f STableViewBase::GetItemSize() const
 {
 	FTableViewDimensions ItemDimensions = ItemsPanel->GetItemSize(PanelGeometryLastTick);
 	ItemDimensions.LineAxis += ItemsPanel->GetItemPadding(PanelGeometryLastTick);

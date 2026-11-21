@@ -303,7 +303,7 @@ public:
 				Offset.Assign(*this, MoveTemp(InOffset));
 			}
 
-			UE::Slate::FDeprecateVector2DResult GetSlotOffset() const
+			FVector2f GetSlotOffset() const
 			{
 				return Offset.Get();
 			}
@@ -325,7 +325,7 @@ public:
 				Size.Assign(*this, MoveTemp(InSize));
 			}
 
-			UE::Slate::FDeprecateVector2DResult GetSlotSize() const
+			FVector2f GetSlotSize() const
 			{
 				return Size.Get();
 			}
@@ -535,8 +535,7 @@ public:
 		* @param bMarkDirty		If we should mark nodes as dirty on move
 		*/
 		UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
-		virtual void MoveTo(const FVector2D& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION
-		{
+		virtual void MoveTo(const FVector2D& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true)		{
 			MoveTo(UE::Slate::CastToVector2f(NewPosition), NodeFilter, bMarkDirty);
 		}
 		virtual void MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true)
@@ -545,8 +544,7 @@ public:
 
 		/** @return the Node's position within the graph */
 		UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
-		virtual FVector2D GetPosition() const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION
-		{
+		virtual FVector2D GetPosition() const		{
 			return FVector2D(GetPosition2f());
 		}
 		virtual FVector2f GetPosition2f() const
@@ -590,8 +588,7 @@ public:
 
 		/** Populate the brushes array with any overlay brushes to render */
 		UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
-		virtual void GetOverlayBrushes(bool bSelected, const FVector2D WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION
-		{
+		virtual void GetOverlayBrushes(bool bSelected, const FVector2D WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const		{
 			GetOverlayBrushes(bSelected, UE::Slate::CastToVector2f(WidgetSize), Brushes);
 		}
 		virtual void GetOverlayBrushes(bool bSelected, const FVector2f& WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const
@@ -600,8 +597,7 @@ public:
 
 		/** Populate the widgets array with any overlay widgets to render */
 		UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
-		virtual TArray<FOverlayWidgetInfo> GetOverlayWidgets(bool bSelected, const FVector2D& WidgetSize) const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION
-		{
+		virtual TArray<FOverlayWidgetInfo> GetOverlayWidgets(bool bSelected, const FVector2D& WidgetSize) const		{
 			return GetOverlayWidgets(bSelected, UE::Slate::CastToVector2f(WidgetSize));
 		}
 		virtual TArray<FOverlayWidgetInfo> GetOverlayWidgets(bool bSelected, const FVector2f& WidgetSize) const
@@ -633,8 +629,7 @@ public:
 
 		/** return if the node can be selected, by pointing given location */
 		UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
-		virtual bool CanBeSelected(const FVector2D& MousePositionInNode) const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION
-		{
+		virtual bool CanBeSelected(const FVector2D& MousePositionInNode) const		{
 			return CanBeSelected(UE::Slate::CastToVector2f(MousePositionInNode));
 		}
 		virtual bool CanBeSelected(const FVector2f& MousePositionInNode) const
@@ -651,8 +646,7 @@ public:
 		 *	return size of node used for Marquee selecting
 		 */
 		UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
-		virtual FVector2D GetDesiredSizeForMarquee() const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION
-		{
+		virtual FVector2D GetDesiredSizeForMarquee() const		{
 			return FVector2D(GetDesiredSizeForMarquee2f());
 		}
 		virtual FVector2f GetDesiredSizeForMarquee2f() const
@@ -790,10 +784,10 @@ public:
 	UE_API FSlateColor GetZoomTextColorAndOpacity() const;
 
 	/** @return the view offset in graph space */
-	UE_API UE::Slate::FDeprecateVector2DResult GetViewOffset() const;
+	UE_API FVector2f GetViewOffset() const;
 
 	/** Sets the current view offset */
-	void SetViewOffset(const UE::Slate::FDeprecateVector2DResult& InViewOffset) { ViewOffsetAttribute.Assign(*this, InViewOffset); }
+	void SetViewOffset(const FVector2f& InViewOffset) { ViewOffsetAttribute.Assign(*this, InViewOffset); }
 
 	/** 
 	 * when a panel is scrolling/zooming to a target, this can be called to get it's destination
@@ -815,10 +809,10 @@ public:
 	const FGuid& GetViewBookmarkId() const { return CurrentBookmarkGuid; }
 
 	/** Given a coordinate in panel space (i.e. panel widget space), return the same coordinate in graph space while taking zoom and panning into account */
-	UE_API UE::Slate::FDeprecateVector2DResult PanelCoordToGraphCoord(const UE::Slate::FDeprecateVector2DParameter& PanelSpaceCoordinate) const;
+	UE_API FVector2f PanelCoordToGraphCoord(const FVector2f& PanelSpaceCoordinate) const;
 
 	/** Restore the graph panel to the supplied view offset/zoom. Also, optionally set the current bookmark ID. */
-	UE_API void RestoreViewSettings(const UE::Slate::FDeprecateVector2DParameter& InViewOffset, float InZoomAmount, const FGuid& InBookmarkGuid = FGuid());
+	UE_API void RestoreViewSettings(const FVector2f& InViewOffset, float InZoomAmount, const FGuid& InBookmarkGuid = FGuid());
 
 	/** Get the grid snap size */
 	static UE_API uint32 GetSnapGridSize();
@@ -841,10 +835,10 @@ public:
 	UE_API bool GetBoundsForSelectedNodes(/*out*/ class FSlateRect& Rect, float Padding = 0.0f);
 
 	/** @return the position where where nodes should be pasted (i.e. from the clipboard) */
-	UE_API UE::Slate::FDeprecateVector2DResult GetPastePosition() const;
+	UE_API FVector2f GetPastePosition() const;
 
 	/** Ask panel to scroll to location */
-	UE_API void RequestDeferredPan(const UE::Slate::FDeprecateVector2DParameter& TargetPosition);
+	UE_API void RequestDeferredPan(const FVector2f& TargetPosition);
 
 	/** If it is focusing on a particular object */
 	UE_API bool HasDeferredObjectFocus() const;
@@ -880,7 +874,7 @@ protected:
 	static UE_API FVector2f ComputeEdgePanAmount(const FGeometry& MyGeometry, const FVector2f& MouseEvent);
 
 	/** Given a coordinate in graph space (e.g. a node's position), return the same coordinate in widget space while taking zoom and panning into account */
-	UE_API FVector2f GraphCoordToPanelCoord(const UE::Slate::FDeprecateVector2DParameter& GraphSpaceCoordinate) const;
+	UE_API FVector2f GraphCoordToPanelCoord(const FVector2f& GraphSpaceCoordinate) const;
 
 	/** Given a rectangle in panel space, return a rectangle in graph space. */
 	UE_API FSlateRect PanelRectToGraphRect(const FSlateRect& PanelSpaceRect) const;
@@ -891,7 +885,7 @@ protected:
 	 * @param InNodeToDrag   The node that the user wants to drag
 	 * @param GrabOffset     Where within the node the user grabbed relative to split between inputs and outputs.
 	 */
-	UE_API virtual void OnBeginNodeInteraction(const TSharedRef<SNode>& InNodeToDrag, const FVector2D& GrabOffset) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION;
+	UE_API virtual void OnBeginNodeInteraction(const TSharedRef<SNode>& InNodeToDrag, const FVector2D& GrabOffset);
 	UE_API virtual void OnBeginNodeInteraction(const TSharedRef<SNode>& InNodeToDrag, const FVector2f& GrabOffset);
 
 	/** 

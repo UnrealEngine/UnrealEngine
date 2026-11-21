@@ -229,7 +229,7 @@ void FSlateDrawElement::Init(FSlateWindowElementList& ElementList, EElementType 
 	}
 }
 
-void FSlateDrawElement::ApplyPositionOffset(UE::Slate::FDeprecateVector2DParameter InOffset)
+void FSlateDrawElement::ApplyPositionOffset(FVector2f InOffset)
 {
 	SetPosition(Position + InOffset);
 	RenderTransform = Concatenate(RenderTransform, InOffset);
@@ -340,7 +340,7 @@ FSlateDrawElement& FSlateDrawElement::MakeBoxInternal(
 	}
 }
 
-void FSlateBoxElement::SetBrush(const FSlateBrush* InBrush, UE::Slate::FDeprecateVector2DParameter InLocalSize, float DrawScale)
+void FSlateBoxElement::SetBrush(const FSlateBrush* InBrush, FVector2f InLocalSize, float DrawScale)
 {
 	check(InBrush);
 	ensureMsgf(InBrush->GetDrawType() != ESlateBrushDrawType::NoDrawType, TEXT("This should have been filtered out earlier in the Make... call."));
@@ -387,7 +387,7 @@ void FSlateDrawElement::MakeRotatedBox(
 	const FSlateBrush* InBrush,
 	ESlateDrawEffect InDrawEffects,
 	float Angle2D,
-	UE::Slate::FDeprecateOptionalVector2DParameter InRotationPoint,
+	TOptional<FVector2f> InRotationPoint,
 	ERotationSpace RotationSpace,
 	const FLinearColor& InTint)
 {
@@ -538,7 +538,7 @@ void FSlateDrawElement::MakeRotatedShapedText(
 	const FLinearColor& BaseTint,
 	const FLinearColor& OutlineTint,
 	const float Angle2D,
-	const UE::Slate::FDeprecateOptionalVector2DParameter& InRotationPoint,
+	const TOptional<FVector2f>& InRotationPoint,
 	const ERotationSpace RotationSpace,
 	const FTextOverflowArgs& TextOverflowArgs)
 {
@@ -612,7 +612,7 @@ void FSlateDrawElement::MakeGradient( FSlateWindowElementList& ElementList, uint
 	Element.Init(ElementList, EElementType::ET_Gradient, InLayer, PaintGeometry, InDrawEffects);
 }
 
-void FSlateDrawElement::MakeSpline(FSlateWindowElementList& ElementList, uint32 InLayer, const FPaintGeometry& PaintGeometry, const UE::Slate::FDeprecateVector2DParameter InStart, const UE::Slate::FDeprecateVector2DParameter InStartDir, const UE::Slate::FDeprecateVector2DParameter InEnd, const UE::Slate::FDeprecateVector2DParameter InEndDir, float InThickness, ESlateDrawEffect InDrawEffects, const FLinearColor& InTint)
+void FSlateDrawElement::MakeSpline(FSlateWindowElementList& ElementList, uint32 InLayer, const FPaintGeometry& PaintGeometry, const FVector2f InStart, const FVector2f InStartDir, const FVector2f InEnd, const FVector2f InEndDir, float InThickness, ESlateDrawEffect InDrawEffects, const FLinearColor& InTint)
 {
 	PaintGeometry.CommitTransformsIfUsingLegacyConstructor();
 
@@ -627,7 +627,7 @@ void FSlateDrawElement::MakeSpline(FSlateWindowElementList& ElementList, uint32 
 	Element.Init(ElementList, EElementType::ET_Spline, InLayer, PaintGeometry, InDrawEffects);
 }
 
-void FSlateDrawElement::MakeCubicBezierSpline(FSlateWindowElementList& ElementList, uint32 InLayer, const FPaintGeometry& PaintGeometry, const UE::Slate::FDeprecateVector2DParameter P0, const UE::Slate::FDeprecateVector2DParameter P1, const UE::Slate::FDeprecateVector2DParameter P2, const UE::Slate::FDeprecateVector2DParameter P3, float InThickness, ESlateDrawEffect InDrawEffects, const FLinearColor& InTint)
+void FSlateDrawElement::MakeCubicBezierSpline(FSlateWindowElementList& ElementList, uint32 InLayer, const FPaintGeometry& PaintGeometry, const FVector2f P0, const FVector2f P1, const FVector2f P2, const FVector2f P3, float InThickness, ESlateDrawEffect InDrawEffects, const FLinearColor& InTint)
 {
 	PaintGeometry.CommitTransformsIfUsingLegacyConstructor();
 
@@ -642,28 +642,10 @@ void FSlateDrawElement::MakeCubicBezierSpline(FSlateWindowElementList& ElementLi
 	Element.Init(ElementList, EElementType::ET_Spline, InLayer, PaintGeometry, InDrawEffects);
 }
 
-void FSlateDrawElement::MakeDrawSpaceSpline(FSlateWindowElementList& ElementList, uint32 InLayer, const UE::Slate::FDeprecateVector2DParameter InStart, const UE::Slate::FDeprecateVector2DParameter InStartDir, const UE::Slate::FDeprecateVector2DParameter InEnd, const UE::Slate::FDeprecateVector2DParameter InEndDir, float InThickness, ESlateDrawEffect InDrawEffects, const FLinearColor& InTint)
+void FSlateDrawElement::MakeDrawSpaceSpline(FSlateWindowElementList& ElementList, uint32 InLayer, const FVector2f InStart, const FVector2f InStartDir, const FVector2f InEnd, const FVector2f InEndDir, float InThickness, ESlateDrawEffect InDrawEffects, const FLinearColor& InTint)
 {
 	MakeSpline(ElementList, InLayer, FPaintGeometry(), InStart, InStartDir, InEnd, InEndDir, InThickness, InDrawEffects, InTint);
 }
-
-#if UE_ENABLE_SLATE_VECTOR_DEPRECATION_MECHANISMS
-void FSlateDrawElement::MakeLines(FSlateWindowElementList& ElementList, uint32 InLayer, const FPaintGeometry& PaintGeometry, const TArray<FVector2d>& Points, ESlateDrawEffect InDrawEffects, const FLinearColor& InTint, bool bAntialias, float Thickness)
-{
-	if (ShouldCull(ElementList) || Points.Num() < 2)
-	{
-		return;
-	}
-
-	TArray<FVector2f> NewVector;
-	NewVector.Reserve(Points.Num());
-	for (FVector2d Vect : Points)
-	{
-		NewVector.Add(UE::Slate::CastToVector2f(Vect));
-	}
-	MakeLines(ElementList, InLayer, PaintGeometry, MoveTemp(NewVector), InDrawEffects, InTint, bAntialias, Thickness);
-}
-#endif // UE_ENABLE_SLATE_VECTOR_DEPRECATION_MECHANISMS
 
 void FSlateDrawElement::MakeLines(FSlateWindowElementList& ElementList, uint32 InLayer, const FPaintGeometry& PaintGeometry, TArray<FVector2f> Points, ESlateDrawEffect InDrawEffects, const FLinearColor& InTint, bool bAntialias, float Thickness)
 {
@@ -713,24 +695,6 @@ void FSlateDrawElement::MakeDashedLines(FSlateWindowElementList& ElementList, ui
 
 	Element.Init(ElementList, EElementType::ET_Line, InLayer, PaintGeometry, DrawEffects);
 }
-
-#if UE_ENABLE_SLATE_VECTOR_DEPRECATION_MECHANISMS
-void FSlateDrawElement::MakeLines(FSlateWindowElementList& ElementList, uint32 InLayer, const FPaintGeometry& PaintGeometry, const TArray<FVector2d>& Points, const TArray<FLinearColor>& PointColors, ESlateDrawEffect InDrawEffects, const FLinearColor& InTint, bool bAntialias, float Thickness)
-{
-	if (ShouldCull(ElementList) || Points.Num() < 2)
-	{
-		return;
-	}
-
-	TArray<FVector2f> NewVector;
-	NewVector.Reserve(Points.Num());
-	for (FVector2d Vect : Points)
-	{
-		NewVector.Add(UE::Slate::CastToVector2f(Vect));
-	}
-	MakeLines(ElementList, InLayer, PaintGeometry, MoveTemp(NewVector), PointColors, InDrawEffects, InTint, bAntialias, Thickness);
-}
-#endif
 
 void FSlateDrawElement::MakeLines( FSlateWindowElementList& ElementList, uint32 InLayer, const FPaintGeometry& PaintGeometry, TArray<FVector2f> Points, TArray<FLinearColor> PointColors, ESlateDrawEffect InDrawEffects, const FLinearColor& InTint, bool bAntialias, float Thickness )
 {

@@ -16,11 +16,11 @@ struct FVirtualPointerPosition
 		, LastCursorPosition(FVector2f::ZeroVector)
 	{}
 
-	FVirtualPointerPosition(const UE::Slate::FDeprecateVector2DParameter& InCurrentCursorPosition, const UE::Slate::FDeprecateVector2DParameter& InLastCursorPosition)
+	FVirtualPointerPosition(const FVector2f& InCurrentCursorPosition, const FVector2f& InLastCursorPosition)
 		: CurrentCursorPosition(InCurrentCursorPosition)
 		, LastCursorPosition(InLastCursorPosition)
 	{}
 
-	UE::Slate::FDeprecateVector2DResult CurrentCursorPosition;
-	UE::Slate::FDeprecateVector2DResult LastCursorPosition;
+	FVector2f CurrentCursorPosition;
+	FVector2f LastCursorPosition;
 };

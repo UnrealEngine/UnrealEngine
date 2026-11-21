@@ -1178,12 +1178,12 @@ float FSlateApplication::GetSoundDuration(const FSlateSound& Sound) const
 	return SlateSoundDevice->GetSoundDuration(Sound);
 }
 
-UE::Slate::FDeprecateVector2DResult FSlateApplication::GetCursorPos() const
+FVector2f FSlateApplication::GetCursorPos() const
 {
 	return GetCursorUser()->GetCursorPosition();
 }
 
-UE::Slate::FDeprecateVector2DResult FSlateApplication::GetLastCursorPos() const
+FVector2f FSlateApplication::GetLastCursorPos() const
 {
 	return GetCursorUser()->GetPreviousCursorPosition();
 }
@@ -1234,7 +1234,7 @@ void FSlateApplication::SetPlatformCursorVisibility(bool bNewVisibility)
 	}
 }
 
-FWidgetPath FSlateApplication::LocateWindowUnderMouse( UE::Slate::FDeprecateVector2DParameter ScreenspaceMouseCoordinate, const TArray< TSharedRef< SWindow > >& Windows, bool bIgnoreEnabledStatus, int32 UserIndex)
+FWidgetPath FSlateApplication::LocateWindowUnderMouse( FVector2f ScreenspaceMouseCoordinate, const TArray< TSharedRef< SWindow > >& Windows, bool bIgnoreEnabledStatus, int32 UserIndex)
 {
 #if PLATFORM_MAC
 	// On Mac, bringing a menu popup to the front goes through `MainThreadCall(orderFrontAndMakeMain:, UnrealShowEventMode)`,
@@ -2159,7 +2159,7 @@ void FSlateApplication::ThrottleApplicationBasedOnMouseMovement()
 	}
 }
 
-FWidgetPath FSlateApplication::LocateWidgetInWindow(UE::Slate::FDeprecateVector2DParameter ScreenspaceMouseCoordinate, const TSharedRef<SWindow>& Window, bool bIgnoreEnabledStatus, int32 UserIndex) const
+FWidgetPath FSlateApplication::LocateWidgetInWindow(FVector2f ScreenspaceMouseCoordinate, const TSharedRef<SWindow>& Window, bool bIgnoreEnabledStatus, int32 UserIndex) const
 {
 	const bool bAcceptsInput = Window->IsVisible() && (Window->AcceptsInput() || IsWindowHousingInteractiveTooltip(Window));
 	if (bAcceptsInput && Window->IsScreenspaceMouseWithin(ScreenspaceMouseCoordinate))
@@ -2573,10 +2573,10 @@ TSharedRef<SWindow> FSlateApplication::AddWindowAsNativeChild( TSharedRef<SWindo
 TSharedPtr<IMenu> FSlateApplication::PushMenu(const TSharedRef<SWidget>& InParentWidget,
 	const FWidgetPath& InOwnerPath,
 	const TSharedRef<SWidget>& InContent,
-	const UE::Slate::FDeprecateVector2DParameter& SummonLocation,
+	const FVector2f& SummonLocation,
 	const FPopupTransitionEffect& TransitionEffect,
 	const bool bFocusImmediately,
-	const UE::Slate::FDeprecateVector2DParameter& SummonLocationSize,
+	const FVector2f& SummonLocationSize,
 	TOptional<EPopupMethod> Method,
 	const bool bIsCollapsedByParent,
 	const int32 FocusUserIndex,
@@ -2602,10 +2602,10 @@ TSharedPtr<IMenu> FSlateApplication::PushMenu(const TSharedRef<SWidget>& InParen
 
 TSharedPtr<IMenu> FSlateApplication::PushMenu(const TSharedPtr<IMenu>& InParentMenu,
 	const TSharedRef<SWidget>& InContent,
-	const UE::Slate::FDeprecateVector2DParameter& SummonLocation,
+	const FVector2f& SummonLocation,
 	const FPopupTransitionEffect& TransitionEffect,
 	const bool bFocusImmediately,
-	const UE::Slate::FDeprecateVector2DParameter& SummonLocationSize,
+	const FVector2f& SummonLocationSize,
 	const bool bIsCollapsedByParent,
 	const int32 FocusUserIndex,
 	const bool bAllowAnimation)
@@ -4037,7 +4037,7 @@ void FSlateApplication::ProcessCursorReply(const FCursorReply& CursorReply)
 	GetCursorUser()->ProcessCursorReply(CursorReply);
 }
 
-void FSlateApplication::SpawnToolTip(const TSharedRef<IToolTip>& InToolTip, const UE::Slate::FDeprecateVector2DParameter& InSpawnLocation)
+void FSlateApplication::SpawnToolTip(const TSharedRef<IToolTip>& InToolTip, const FVector2f& InSpawnLocation)
 {
 	GetCursorUser()->ShowTooltip(InToolTip, InSpawnLocation);
 }
@@ -4360,12 +4360,12 @@ float FSlateApplication::GetDragTriggerDistanceSquared() const
 	return DragTriggerDistance * DragTriggerDistance;
 }
 
-bool FSlateApplication::HasTraveledFarEnoughToTriggerDrag(const FPointerEvent& PointerEvent, const UE::Slate::FDeprecateVector2DParameter ScreenSpaceOrigin) const
+bool FSlateApplication::HasTraveledFarEnoughToTriggerDrag(const FPointerEvent& PointerEvent, const FVector2f ScreenSpaceOrigin) const
 {
 	return ( PointerEvent.GetScreenSpacePosition() - ScreenSpaceOrigin ).SizeSquared() >= ( DragTriggerDistance * DragTriggerDistance );
 }
 
-bool FSlateApplication::HasTraveledFarEnoughToTriggerDrag(const FPointerEvent& PointerEvent, const UE::Slate::FDeprecateVector2DParameter ScreenSpaceOrigin, EOrientation Orientation) const
+bool FSlateApplication::HasTraveledFarEnoughToTriggerDrag(const FPointerEvent& PointerEvent, const FVector2f ScreenSpaceOrigin, EOrientation Orientation) const
 {
 	if (Orientation == Orient_Horizontal)
 	{
@@ -4462,7 +4462,7 @@ bool FSlateApplication::GetIsFakeTouch() const
 	return bIsFakingTouch;
 }
 
-UE::Slate::FDeprecateVector2DResult FSlateApplication::CalculateTooltipWindowPosition( const FSlateRect& InAnchorRect, const UE::Slate::FDeprecateVector2DParameter& InSize, bool bAutoAdjustForDPIScale, EPopupCursorOverlapMode CursorOverlapMode) const
+FVector2f FSlateApplication::CalculateTooltipWindowPosition( const FSlateRect& InAnchorRect, const FVector2f& InSize, bool bAutoAdjustForDPIScale, EPopupCursorOverlapMode CursorOverlapMode) const
 {
 	// first use the CalculatePopupWindowPosition and if cursor is not inside it, proceed with it to avoid behavior change.
 	FVector2f PopupPosition = CalculatePopupWindowPosition(InAnchorRect, InSize, bAutoAdjustForDPIScale, UE::Math::TVector2<float>::ZeroVector, Orient_Vertical, EPopupLayoutMode::ToolTip);
@@ -4512,7 +4512,7 @@ UE::Slate::FDeprecateVector2DResult FSlateApplication::CalculateTooltipWindowPos
 	return ToolTipLocation;
 }
 
-UE::Slate::FDeprecateVector2DResult FSlateApplication::CalculatePopupWindowPosition(const FSlateRect& InAnchor, const UE::Slate::FDeprecateVector2DParameter& InSize, bool bAutoAdjustForDPIScale, const UE::Slate::FDeprecateVector2DParameter& InProposedPlacement, const EOrientation Orientation, const EPopupLayoutMode LayoutMode) const
+FVector2f FSlateApplication::CalculatePopupWindowPosition(const FSlateRect& InAnchor, const FVector2f& InSize, bool bAutoAdjustForDPIScale, const FVector2f& InProposedPlacement, const EOrientation Orientation, const EPopupLayoutMode LayoutMode) const
 {
 	FVector2D CalculatedPopUpWindowPosition(0.f, 0.f);
 
@@ -4996,7 +4996,7 @@ void FSlateApplication::SetFixedDeltaTime(double InSeconds)
 /* FSlateApplicationBase interface
  *****************************************************************************/
 
-UE::Slate::FDeprecateVector2DResult FSlateApplication::GetCursorSize( ) const
+FVector2f FSlateApplication::GetCursorSize( ) const
 {
 	if ( PlatformApplication->Cursor.IsValid() )
 	{

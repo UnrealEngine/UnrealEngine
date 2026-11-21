@@ -123,7 +123,7 @@ struct FTextBlockStyle : public FSlateWidgetStyle
 	/** How much should the shadow be offset? An offset of 0 implies no shadow. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
 	FDeprecateSlateVector2D ShadowOffset;
-	FTextBlockStyle& SetShadowOffset(const UE::Slate::FDeprecateVector2DParameter& InShadowOffset) { ShadowOffset = InShadowOffset; return *this; }
+	FTextBlockStyle& SetShadowOffset(const FVector2f& InShadowOffset) { ShadowOffset = InShadowOffset; return *this; }
 
 	/** The color and opacity of the shadow */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
@@ -458,7 +458,7 @@ struct FDockTabStyle : public FSlateWidgetStyle
 	/** Icon size for icons in this tab */
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FDeprecateSlateVector2D IconSize;
-	FDockTabStyle& SetIconSize(const UE::Slate::FDeprecateVector2DParameter& InIconSize) { IconSize = InIconSize; return *this; }
+	FDockTabStyle& SetIconSize(const FVector2f& InIconSize) { IconSize = InIconSize; return *this; }
 
 	/** The width that this tab will overlap with side-by-side tabs */
 	UPROPERTY(EditAnywhere, Category=Appearance)

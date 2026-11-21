@@ -40,7 +40,7 @@ struct UE_DEPRECATED(5.3, "Draw Element Payloads are no longer used, instead use
 	ESlateBrushDrawType::Type GetBrushDrawType() const { return DrawType; }
 	const FSlateShaderResourceProxy* GetResourceProxy() const { return ResourceProxy; }
 
-	void SetBrush(const FSlateBrush* InBrush, UE::Slate::FDeprecateVector2DParameter LocalSize, float DrawScale)
+	void SetBrush(const FSlateBrush* InBrush, FVector2f LocalSize, float DrawScale)
 	{
 		check(InBrush);
 		ensureMsgf(InBrush->GetDrawType() != ESlateBrushDrawType::NoDrawType, TEXT("This should have been filtered out earlier in the Make... call."));
@@ -190,7 +190,7 @@ struct UE_DEPRECATED(5.3, "Draw Element Payloads are no longer used, instead use
 	void SetThickness(float InThickness) { Thickness = InThickness; }
 	float GetThickness() const { return Thickness; }
 
-	void SetCubicBezier(const UE::Slate::FDeprecateVector2DParameter InP0, const UE::Slate::FDeprecateVector2DParameter InP1, const UE::Slate::FDeprecateVector2DParameter InP2, const UE::Slate::FDeprecateVector2DParameter InP3, float InThickness, const FLinearColor InTint)
+	void SetCubicBezier(const FVector2f InP0, const FVector2f InP1, const FVector2f InP2, const FVector2f InP3, float InThickness, const FLinearColor InTint)
 	{
 		Tint = InTint;
 		P0 = InP0;
@@ -200,7 +200,7 @@ struct UE_DEPRECATED(5.3, "Draw Element Payloads are no longer used, instead use
 		Thickness = InThickness;
 	}
 
-	void SetHermiteSpline(const UE::Slate::FDeprecateVector2DParameter InStart, const UE::Slate::FDeprecateVector2DParameter InStartDir, const UE::Slate::FDeprecateVector2DParameter InEnd, const UE::Slate::FDeprecateVector2DParameter InEndDir, float InThickness, const FLinearColor InTint)
+	void SetHermiteSpline(const FVector2f InStart, const FVector2f InStartDir, const FVector2f InEnd, const FVector2f InEndDir, float InThickness, const FLinearColor InTint)
 	{
 		Tint = InTint;
 		P0 = InStart;
@@ -210,7 +210,7 @@ struct UE_DEPRECATED(5.3, "Draw Element Payloads are no longer used, instead use
 		Thickness = InThickness;
 	}
 
-	void SetGradientHermiteSpline(const UE::Slate::FDeprecateVector2DParameter InStart, const UE::Slate::FDeprecateVector2DParameter InStartDir, const UE::Slate::FDeprecateVector2DParameter InEnd, const UE::Slate::FDeprecateVector2DParameter InEndDir, float InThickness, TArray<FSlateGradientStop> InGradientStops)
+	void SetGradientHermiteSpline(const FVector2f InStart, const FVector2f InStartDir, const FVector2f InEnd, const FVector2f InEndDir, float InThickness, TArray<FSlateGradientStop> InGradientStops)
 	{
 		P0 = InStart;
 		P1 = InStart + InStartDir / 3.0f;
@@ -239,26 +239,6 @@ struct UE_DEPRECATED(5.3, "Draw Element Payloads are no longer used, instead use
 	{
 		Thickness = InThickness;
 	}
-
-#if UE_ENABLE_SLATE_VECTOR_DEPRECATION_MECHANISMS
-	void SetLines(const TArray<FVector2D>& InPoints, bool bInAntialias, const TArray<FLinearColor>* InPointColors = nullptr)
-	{
-		TArray<FVector2f> NewPoints;
-		NewPoints.Reserve(InPoints.Num());
-		for (FVector2D Vect : InPoints)
-		{
-			NewPoints.Add(UE::Slate::CastToVector2f(Vect));
-		}
-		if (InPointColors)
-		{
-			SetLines(MoveTemp(NewPoints), bInAntialias, *InPointColors);
-		}
-		else
-		{
-			SetLines(MoveTemp(NewPoints), bInAntialias);
-		}
-	}
-#endif
 
 	void SetLines(TArray<FVector2f> InPoints, bool bInAntialias)
 	{
@@ -322,7 +302,7 @@ struct UE_DEPRECATED(5.3, "Draw Element Payloads are no longer used, instead use
 	FVector2f CachedRenderDataOffset;
 
 	// Cached Buffers
-	void SetCachedBuffer(FSlateRenderDataHandle* InRenderDataHandle, const UE::Slate::FDeprecateVector2DParameter Offset)
+	void SetCachedBuffer(FSlateRenderDataHandle* InRenderDataHandle, const FVector2f Offset)
 	{
 		check(InRenderDataHandle);
 

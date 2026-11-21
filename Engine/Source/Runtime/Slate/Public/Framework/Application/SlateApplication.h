@@ -546,10 +546,10 @@ public:
 	SLATE_API TSharedPtr<IMenu> PushMenu(const TSharedRef<SWidget>& InParentWidget,
 		const FWidgetPath& InOwnerPath,
 		const TSharedRef<SWidget>& InContent,
-		const UE::Slate::FDeprecateVector2DParameter& SummonLocation,
+		const FVector2f& SummonLocation,
 		const FPopupTransitionEffect& TransitionEffect,
 		const bool bFocusImmediately = true,
-		const UE::Slate::FDeprecateVector2DParameter& SummonLocationSize = FVector2f::ZeroVector,
+		const FVector2f& SummonLocationSize = FVector2f::ZeroVector,
 		TOptional<EPopupMethod> Method = TOptional<EPopupMethod>(),
 		const bool bIsCollapsedByParent = true,
 		const int32 FocusUserIndex = INDEX_NONE,
@@ -571,10 +571,10 @@ public:
 	 */
 	SLATE_API TSharedPtr<IMenu> PushMenu(const TSharedPtr<IMenu>& InParentMenu,
 		const TSharedRef<SWidget>& InContent,
-		const UE::Slate::FDeprecateVector2DParameter& SummonLocation,
+		const FVector2f& SummonLocation,
 		const FPopupTransitionEffect& TransitionEffect,
 		const bool bFocusImmediately = true,
-		const UE::Slate::FDeprecateVector2DParameter& SummonLocationSize = FVector2f::ZeroVector,
+		const FVector2f& SummonLocationSize = FVector2f::ZeroVector,
 		const bool bIsCollapsedByParent = true,
 		const int32 FocusUserIndex = INDEX_NONE,
 		const bool bAllowAnimation = false);
@@ -1140,7 +1140,7 @@ public:
 	 * @param LayoutMode			 Determines whether the popup is allowed to flip to the other side of the anchor when there is no room on the screen.
 	 * @return The adjusted position
 	 */
-	SLATE_API virtual UE::Slate::FDeprecateVector2DResult CalculatePopupWindowPosition( const FSlateRect& InAnchor, const UE::Slate::FDeprecateVector2DParameter& InSize, bool bAutoAdjustForDPIScale = true, const UE::Slate::FDeprecateVector2DParameter& InProposedPlacement = FVector2f::ZeroVector, const EOrientation Orientation = Orient_Vertical, const EPopupLayoutMode = EPopupLayoutMode::Menu) const;
+	SLATE_API virtual FVector2f CalculatePopupWindowPosition( const FSlateRect& InAnchor, const FVector2f& InSize, bool bAutoAdjustForDPIScale = true, const FVector2f& InProposedPlacement = FVector2f::ZeroVector, const EOrientation Orientation = Orient_Vertical, const EPopupLayoutMode = EPopupLayoutMode::Menu) const;
 
 	/**
 	 * Calculates the tooltip window position.
@@ -1151,7 +1151,7 @@ public:
 	 * @param CursorOverlapMode Whether the tooltip window should be permitted to open under the position of the cursor.
 	 * @return The suggested position.
 	 */
-	SLATE_API virtual UE::Slate::FDeprecateVector2DResult CalculateTooltipWindowPosition( const FSlateRect& InAnchorRect, const UE::Slate::FDeprecateVector2DParameter& InSize, bool bAutoAdjustForDPIScale, EPopupCursorOverlapMode CursorOverlapMode = EPopupCursorOverlapMode::PreventOverlap) const override;
+	SLATE_API virtual FVector2f CalculateTooltipWindowPosition( const FSlateRect& InAnchorRect, const FVector2f& InSize, bool bAutoAdjustForDPIScale, EPopupCursorOverlapMode CursorOverlapMode = EPopupCursorOverlapMode::PreventOverlap) const override;
 
 	/**
 	 * Is the window in the app's destroy queue? If so it will be destroyed next tick.
@@ -1436,7 +1436,7 @@ protected:
 	/** Engages or disengages application throttling based on user behavior */
 	SLATE_API void ThrottleApplicationBasedOnMouseMovement();
 
-	SLATE_API virtual FWidgetPath LocateWidgetInWindow(UE::Slate::FDeprecateVector2DParameter ScreenspaceMouseCoordinate, const TSharedRef<SWindow>& Window, bool bIgnoreEnabledStatus, int32 UserIndex) const override;
+	SLATE_API virtual FWidgetPath LocateWidgetInWindow(FVector2f ScreenspaceMouseCoordinate, const TSharedRef<SWindow>& Window, bool bIgnoreEnabledStatus, int32 UserIndex) const override;
 
 	/**
 	 * Sets up any values that need to be based on the physical dimensions of the device.  
@@ -1646,7 +1646,7 @@ public:
 	 * @param	InToolTip           Widget to display.
 	 * @param	InSpawnLocation     Screen space location to show the tool tip (window top left)
 	 */
-	SLATE_API void SpawnToolTip( const TSharedRef<IToolTip>& InToolTip, const UE::Slate::FDeprecateVector2DParameter& InSpawnLocation );
+	SLATE_API void SpawnToolTip( const TSharedRef<IToolTip>& InToolTip, const FVector2f& InSpawnLocation );
 
 	/** Closes the open tool-tip, if a tool-tip is open */
 	SLATE_API void CloseToolTip();
@@ -1714,8 +1714,8 @@ public:
 	SLATE_API bool IsLastDragOnDragEnterDisabled() const;
 
 	/** @return true if the difference between the ScreenSpaceOrigin and the ScreenSpacePosition is larger than the trigger distance for dragging in Slate. */
-	SLATE_API bool HasTraveledFarEnoughToTriggerDrag(const FPointerEvent& PointerEvent, const UE::Slate::FDeprecateVector2DParameter ScreenSpaceOrigin) const;
-	SLATE_API bool HasTraveledFarEnoughToTriggerDrag(const FPointerEvent& PointerEvent, const UE::Slate::FDeprecateVector2DParameter ScreenSpaceOrigin, EOrientation Orientation) const;
+	SLATE_API bool HasTraveledFarEnoughToTriggerDrag(const FPointerEvent& PointerEvent, const FVector2f ScreenSpaceOrigin) const;
+	SLATE_API bool HasTraveledFarEnoughToTriggerDrag(const FPointerEvent& PointerEvent, const FVector2f ScreenSpaceOrigin, EOrientation Orientation) const;
 
 	/** Set the size of the deadzone for dragging in screen pixels */
 	SLATE_API void SetDragTriggerDistance( float ScreenPixels );
@@ -1834,9 +1834,9 @@ public:
 	virtual bool GetSoftwareCursorAvailable() const override { return bSoftwareCursorAvailable; }
 	SLATE_API virtual EVisibility GetSoftwareCursorVis() const override;
 
-	SLATE_API virtual UE::Slate::FDeprecateVector2DResult GetCursorPos() const override;
-	SLATE_API virtual UE::Slate::FDeprecateVector2DResult GetLastCursorPos() const override;
-	SLATE_API virtual UE::Slate::FDeprecateVector2DResult GetCursorSize() const override;
+	SLATE_API virtual FVector2f GetCursorPos() const override;
+	SLATE_API virtual FVector2f GetLastCursorPos() const override;
+	SLATE_API virtual FVector2f GetCursorSize() const override;
 
 	SLATE_API virtual TSharedPtr<SWidget> GetKeyboardFocusedWidget() const override;
 
@@ -1859,7 +1859,7 @@ public:
 	SLATE_API virtual bool HasFocusedDescendants( const TSharedRef<const SWidget>& Widget ) const override;
 	SLATE_API virtual bool HasUserFocusedDescendants(const TSharedRef< const SWidget >& Widget, int32 UserIndex) const override;
 	SLATE_API virtual bool IsExternalUIOpened() override;
-	SLATE_API virtual FWidgetPath LocateWindowUnderMouse( UE::Slate::FDeprecateVector2DParameter ScreenspaceMouseCoordinate, const TArray<TSharedRef<SWindow>>& Windows, bool bIgnoreEnabledStatus = false, int32 UserIndex = INDEX_NONE) override;
+	SLATE_API virtual FWidgetPath LocateWindowUnderMouse( FVector2f ScreenspaceMouseCoordinate, const TArray<TSharedRef<SWindow>>& Windows, bool bIgnoreEnabledStatus = false, int32 UserIndex = INDEX_NONE) override;
 	SLATE_API virtual bool IsWindowHousingInteractiveTooltip(const TSharedRef<const SWindow>& WindowToTest) const override;
 	SLATE_API virtual TSharedRef<SImage> MakeImage( const TAttribute<const FSlateBrush*>& Image, const TAttribute<FSlateColor>& Color, const TAttribute<EVisibility>& Visibility ) const override;
 	SLATE_API virtual TSharedRef<SWidget> MakeWindowTitleBar(const FWindowTitleBarArgs& InArgs, TSharedPtr<IWindowTitleBar>& OutTitleBar) const override;

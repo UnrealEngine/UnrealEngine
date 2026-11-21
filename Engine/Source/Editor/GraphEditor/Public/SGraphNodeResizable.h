@@ -58,7 +58,7 @@ protected:
 
 	/** Find the current window zone the mouse is in */
 	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
-	UE_API virtual SGraphNodeResizable::EResizableWindowZone FindMouseZone(const FVector2D& LocalMouseCoordinates) const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION;
+	UE_API virtual SGraphNodeResizable::EResizableWindowZone FindMouseZone(const FVector2D& LocalMouseCoordinates) const;
 	UE_API virtual SGraphNodeResizable::EResizableWindowZone FindMouseZone(const FVector2f& LocalMouseCoordinates) const;
 
 	/** @return true if the current window zone is considered a selection area */
@@ -71,19 +71,19 @@ protected:
 	UE_API void InitNodeAnchorPoint();
 
 	/** Function to fetch the corrected node position based on anchor point*/
-	UE_API UE::Slate::FDeprecateVector2DResult GetCorrectedNodePosition() const;
+	UE_API FVector2f GetCorrectedNodePosition() const;
 
 	/** Get the current titlebar size */
 	UE_API virtual float GetTitleBarHeight() const;
 
 	/** Return smallest desired node size */
 	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
-	UE_API virtual FVector2D GetNodeMinimumSize() const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION;
+	UE_API virtual FVector2D GetNodeMinimumSize() const;
 	UE_API virtual FVector2f GetNodeMinimumSize2f() const;
 
 	/** Return largest desired node size */
 	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
-	UE_API virtual FVector2D GetNodeMaximumSize() const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION;
+	UE_API virtual FVector2D GetNodeMaximumSize() const;
 	UE_API virtual FVector2f GetNodeMaximumSize2f() const;
 
 	//** Return slate rect border for hit testing */

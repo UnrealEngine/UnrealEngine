@@ -294,10 +294,10 @@ public:
 		SLATE_ARGUMENT( EAutoCenter, AutoCenter )
 
 		/** Screen-space position where the window should be initially located. */
-		SLATE_ARGUMENT( UE::Slate::FDeprecateVector2DParameter, ScreenPosition )
+		SLATE_ARGUMENT( FVector2f, ScreenPosition )
 
 		/** What the initial size of the window should be. */
-		SLATE_ARGUMENT( UE::Slate::FDeprecateVector2DParameter, ClientSize )
+		SLATE_ARGUMENT( FVector2f, ClientSize )
 
 		/** If the initial ClientSize and ScreenPosition arguments should be automatically adjusted to account for DPI scale */
 		SLATE_ARGUMENT( bool, AdjustInitialSizeAndPositionForDPIScale )
@@ -427,7 +427,7 @@ public:
 	 * @param ContentSize      The size of content that we want to accommodate 
 	 *
 	 * @return The size of the window necessary to accommodate the given content */
-	static SLATECORE_API UE::Slate::FDeprecateVector2DResult ComputeWindowSizeForContent( UE::Slate::FDeprecateVector2DParameter ContentSize );
+	static SLATECORE_API FVector2f ComputeWindowSizeForContent( FVector2f ContentSize );
 
 	/**
 	 * Grabs the window type
@@ -474,13 +474,13 @@ public:
 	SLATECORE_API FOptionalSize GetTitleBarSize() const;
 
 	/** @return the desired size in desktop pixels */
-	SLATECORE_API UE::Slate::FDeprecateVector2DResult GetDesiredSizeDesktopPixels() const;
+	SLATECORE_API FVector2f GetDesiredSizeDesktopPixels() const;
 
 	/**	@return The initially desired screen position of the slate window */
-	SLATECORE_API UE::Slate::FDeprecateVector2DResult GetInitialDesiredSizeInScreen() const;
+	SLATECORE_API FVector2f GetInitialDesiredSizeInScreen() const;
 
 	/**	@return The initially desired size of the slate window */
-	SLATECORE_API UE::Slate::FDeprecateVector2DResult GetInitialDesiredPositionInScreen() const;
+	SLATECORE_API FVector2f GetInitialDesiredPositionInScreen() const;
 
 	/** Get the Geometry that describes this window. Windows in Slate are unique in that they know their own geometry. */
 	SLATECORE_API FGeometry GetWindowGeometryInScreen() const;
@@ -495,10 +495,10 @@ public:
 	SLATECORE_API FSlateLayoutTransform GetLocalToWindowTransform() const;
 
 	/** @return The position of the window in screen space */
-	SLATECORE_API UE::Slate::FDeprecateVector2DResult GetPositionInScreen() const;
+	SLATECORE_API FVector2f GetPositionInScreen() const;
 
 	/** @return the size of the window in screen pixels */
-	SLATECORE_API UE::Slate::FDeprecateVector2DResult GetSizeInScreen() const;
+	SLATECORE_API FVector2f GetSizeInScreen() const;
 
 	/** @return the rectangle of the window for its non-maximized state */
 	SLATECORE_API FSlateRect GetNonMaximizedRectInScreen() const;
@@ -510,7 +510,7 @@ public:
 	SLATECORE_API FSlateRect GetClientRectInScreen() const;
 
 	/** @return the size of the window's usable client area. */
-	SLATECORE_API UE::Slate::FDeprecateVector2DResult GetClientSizeInScreen() const;
+	SLATECORE_API FVector2f GetClientSizeInScreen() const;
 
 	/** @return a clipping rectangle that represents this window in Window Space (i.e. always starts at 0,0) */
 	SLATECORE_API FSlateRect GetClippingRectangleInWindow() const;
@@ -522,16 +522,16 @@ public:
 	SLATECORE_API FMargin GetNonMaximizedWindowBorderSize() const;
 
 	/** Relocate the window to a screenspace position specified by NewPosition */
-	SLATECORE_API void MoveWindowTo( UE::Slate::FDeprecateVector2DParameter NewPosition );
+	SLATECORE_API void MoveWindowTo( FVector2f NewPosition );
 	/** Relocate the window to a screenspace position specified by NewPosition and resize it to NewSize */
-	SLATECORE_API void ReshapeWindow( UE::Slate::FDeprecateVector2DParameter NewPosition, UE::Slate::FDeprecateVector2DParameter NewSize );
+	SLATECORE_API void ReshapeWindow( FVector2f NewPosition, FVector2f NewSize );
 	SLATECORE_API void ReshapeWindow( const FSlateRect& InNewShape );
 	/**
 	 * Resize the window to be dpi scaled NewClientSize immediately
 	 *
 	 * @param NewClientSize: Client size with DPI scaling already applied that does not include border or title bars.
 	 */
-	SLATECORE_API void Resize( UE::Slate::FDeprecateVector2DParameter NewClientSize );
+	SLATECORE_API void Resize( FVector2f NewClientSize );
 
 	/** Returns the rectangle of the screen the window is associated with */
 	SLATECORE_API FSlateRect GetFullScreenInfo() const;
@@ -541,15 +541,15 @@ public:
 	/** @return Returns true if the window is currently morphing and is morphing by size */
 	SLATECORE_API bool IsMorphingSize() const;
 	/** Animate the window to TargetOpacity and TargetPosition over a short period of time */
-	SLATECORE_API void MorphToPosition( const FCurveSequence& Sequence, const float TargetOpacity, const UE::Slate::FDeprecateVector2DParameter& TargetPosition );
+	SLATECORE_API void MorphToPosition( const FCurveSequence& Sequence, const float TargetOpacity, const FVector2f& TargetPosition );
 	/** Animate the window to TargetOpacity and TargetShape over a short period of time */
 	SLATECORE_API void MorphToShape( const FCurveSequence& Sequence, const float TargetOpacity, const FSlateRect& TargetShape );
 	/** Set a new morph shape and force the morph to run for at least one frame in order to reach that target */
 	SLATECORE_API void UpdateMorphTargetShape( const FSlateRect& TargetShape );
 	/** Set a new morph position and force the morph to run for at least one frame in order to reach that target */
-	SLATECORE_API void UpdateMorphTargetPosition( const UE::Slate::FDeprecateVector2DParameter& TargetPosition );
+	SLATECORE_API void UpdateMorphTargetPosition( const FVector2f& TargetPosition );
 	/** @return Returns the currently set morph target position */
-	SLATECORE_API UE::Slate::FDeprecateVector2DResult GetMorphTargetPosition() const;
+	SLATECORE_API FVector2f GetMorphTargetPosition() const;
 	/** @return Returns the currently set morph target shape */
 	SLATECORE_API FSlateRect GetMorphTargetShape() const;
 
@@ -578,10 +578,10 @@ public:
 	SLATECORE_API void HACK_ForceToFront();
 
 	/** Sets the actual screen position of the window. THIS SHOULD ONLY BE CALLED BY THE OS */
-	SLATECORE_API void SetCachedScreenPosition(UE::Slate::FDeprecateVector2DParameter NewPosition);
+	SLATECORE_API void SetCachedScreenPosition(FVector2f NewPosition);
 
 	/**	Sets the actual size of the window. THIS SHOULD ONLY BE CALLED BY THE OS */
-	SLATECORE_API void SetCachedSize(UE::Slate::FDeprecateVector2DParameter NewSize);
+	SLATECORE_API void SetCachedSize(FVector2f NewSize);
 
 	SLATECORE_API TSharedPtr<FGenericWindow> GetNativeWindow();
 	SLATECORE_API TSharedPtr<const FGenericWindow> GetNativeWindow() const ;
@@ -848,7 +848,7 @@ public:
 	bool HasOSWindowBorder() const { return bHasOSWindowBorder; }
 
 	/** @return true if mouse coordinates is within this window */
-	SLATECORE_API bool IsScreenspaceMouseWithin(UE::Slate::FDeprecateVector2DParameter ScreenspaceMouseCoordinate) const;
+	SLATECORE_API bool IsScreenspaceMouseWithin(FVector2f ScreenspaceMouseCoordinate) const;
 
 	/** @return true if this is a user-sized window with a thick edge */
 	SLATECORE_API bool HasSizingFrame() const;
@@ -929,11 +929,11 @@ public:
 	SLATECORE_API void Minimize();
 
 	/** Gets the current Window Zone that mouse position is over. */
-	SLATECORE_API EWindowZone::Type GetCurrentWindowZone(UE::Slate::FDeprecateVector2DParameter LocalMousePosition);
+	SLATECORE_API EWindowZone::Type GetCurrentWindowZone(FVector2f LocalMousePosition);
 
 	/** Used to store the zone where the mouse down event occurred during move / drag */
 	EWindowZone::Type MoveResizeZone;
-	UE::Slate::FDeprecateVector2DResult MoveResizeStart;
+	FVector2f MoveResizeStart;
 	FSlateRect MoveResizeRect;
 
 	/** @return Gets the radius of the corner rounding of the window. */
@@ -974,7 +974,7 @@ public:
 	 * @param InClientSize: Client size with DPI scaling already applied
 	 * @param DPIScale: Scale that will be applied for border and title. When not supplied detects DPIScale using native or initial position.
 	 */
-	SLATECORE_API UE::Slate::FDeprecateVector2DResult GetWindowSizeFromClientSize(UE::Slate::FDeprecateVector2DParameter InClientSize, TOptional<float> DPIScale = TOptional<float>());
+	SLATECORE_API FVector2f GetWindowSizeFromClientSize(FVector2f InClientSize, TOptional<float> DPIScale = TOptional<float>());
 
 	/** @return true if this window will be focused when it is first shown */
 	inline bool IsFocusedInitially() const
@@ -1046,7 +1046,7 @@ public:
 	/**
 	 * Returns the viewport size, taking into consideration if the window size should drive the viewport size 
 	 */
-	inline UE::Slate::FDeprecateVector2DResult GetViewportSize() const
+	inline FVector2f GetViewportSize() const
 	{
 		return (ViewportSize.X != 0) ? ViewportSize : Size;
 	}
@@ -1054,7 +1054,7 @@ public:
 	/**
 	 * Sets the viewport size independently of the window size, if non-zero.
 	 */
-	inline void SetIndependentViewportSize(const UE::Slate::FDeprecateVector2DParameter& VP) 
+	inline void SetIndependentViewportSize(const FVector2f& VP) 
 	{
 		ViewportSize = VP;
 	}
@@ -1206,22 +1206,22 @@ protected:
 	EWindowActivationPolicy WindowActivationPolicy;
 
 	/** Initial desired position of the window's content in screen space */
-	UE::Slate::FDeprecateVector2DResult InitialDesiredScreenPosition;
+	FVector2f InitialDesiredScreenPosition;
 
 	/** Initial desired size of the window's content in screen space */
-	UE::Slate::FDeprecateVector2DResult InitialDesiredSize;
+	FVector2f InitialDesiredSize;
 
 	/** Position of the window's content in screen space */
-	UE::Slate::FDeprecateVector2DResult ScreenPosition;
+	FVector2f ScreenPosition;
 
 	/** The position of the window before entering fullscreen */
-	UE::Slate::FDeprecateVector2DResult PreFullscreenPosition;
+	FVector2f PreFullscreenPosition;
 
 	/** Size of the window's content area in screen space */
-	UE::Slate::FDeprecateVector2DResult Size;
+	FVector2f Size;
 
 	/** Size of the viewport. If (0,0) then it is equal to Size */
-	UE::Slate::FDeprecateVector2DResult ViewportSize;
+	FVector2f ViewportSize;
 
 	/** Pointer to the viewport registered with this window if any */
 	TWeakPtr<ISlateViewport> Viewport;

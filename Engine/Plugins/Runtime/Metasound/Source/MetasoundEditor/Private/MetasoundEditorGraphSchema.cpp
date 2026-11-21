@@ -939,7 +939,7 @@ namespace Metasound::Editor
 			return !FGraphBuilder::IsPinVertexUnset(InPin);
 		}
 
-		UEdGraphNode* PromoteToInput(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const UE::Slate::FDeprecateVector2DParameter& InLocation, bool bSelectNewNode, TOptional<FMetasoundFrontendLiteral> InLiteral)
+		UEdGraphNode* PromoteToInput(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& InLocation, bool bSelectNewNode, TOptional<FMetasoundFrontendLiteral> InLiteral)
 		{
 			using namespace Metasound::Editor;
 			using namespace Metasound::Frontend;
@@ -1054,7 +1054,7 @@ namespace Metasound::Editor
 			return nullptr;
 		}
 	
-		UEdGraphNode* PromoteToOutput(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const UE::Slate::FDeprecateVector2DParameter& InLocation, bool bSelectNewNode)
+		UEdGraphNode* PromoteToOutput(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& InLocation, bool bSelectNewNode)
 		{
 			using namespace Metasound::Editor;
 			using namespace Metasound::Frontend;
@@ -1112,7 +1112,7 @@ namespace Metasound::Editor
 			return nullptr;
 		}
 
-		UEdGraphNode* PromoteToVariable(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const UE::Slate::FDeprecateVector2DParameter& InLocation, bool bSelectNewNode)
+		UEdGraphNode* PromoteToVariable(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& InLocation, bool bSelectNewNode)
 		{
 			using namespace Metasound;
 			using namespace Metasound::Editor;
@@ -1149,7 +1149,7 @@ namespace Metasound::Editor
 			return nullptr;
 		}
 
-		UEdGraphNode* PromoteToDeferredVariable(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const UE::Slate::FDeprecateVector2DParameter& InLocation, bool bSelectNewNode)
+		UEdGraphNode* PromoteToDeferredVariable(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& InLocation, bool bSelectNewNode)
 		{
 			using namespace Metasound;
 			using namespace Metasound::Editor;
@@ -1186,7 +1186,7 @@ namespace Metasound::Editor
 			return nullptr;
 		}
 
-		UEdGraphNode* PromoteToMutatorVariable(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const UE::Slate::FDeprecateVector2DParameter& InLocation, bool bSelectNewNode)
+		UEdGraphNode* PromoteToMutatorVariable(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& InLocation, bool bSelectNewNode)
 		{
 			using namespace Metasound;
 			using namespace Metasound::Editor;
@@ -1223,7 +1223,7 @@ namespace Metasound::Editor
 			return nullptr;
 		}
 
-		UEdGraphNode* AddNewGraphInput(FName DataType, FMetasoundFrontendLiteral DefaultLiteral, UEdGraph* ParentGraph, const UE::Slate::FDeprecateVector2DParameter& InLocation, bool bSelectNewNode)
+		UEdGraphNode* AddNewGraphInput(FName DataType, FMetasoundFrontendLiteral DefaultLiteral, UEdGraph* ParentGraph, const FVector2f& InLocation, bool bSelectNewNode)
 		{
 			using namespace Metasound::Editor;
 			using namespace Metasound::Frontend;

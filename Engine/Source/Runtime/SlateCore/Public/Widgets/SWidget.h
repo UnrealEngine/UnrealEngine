@@ -698,7 +698,7 @@ public:
 	const FWidgetProxyHandle GetProxyHandle() const { return FastPathProxyHandle; }
 
 	/** @return the DesiredSize that was computed the last time CacheDesiredSize() was called. */
-	SLATECORE_API UE::Slate::FDeprecateVector2DResult GetDesiredSize() const;
+	SLATECORE_API FVector2f GetDesiredSize() const;
 
 	SLATECORE_API void AssignParentWidget(TSharedPtr<SWidget> InParent);
 	SLATECORE_API bool ConditionallyDetatchParentWidget(SWidget* InExpectedParent);
@@ -1289,7 +1289,7 @@ public:
 		}
 	}
 
-	inline UE::Slate::FDeprecateVector2DResult GetRenderTransformPivotWithRespectToFlowDirection() const
+	inline FVector2f GetRenderTransformPivotWithRespectToFlowDirection() const
 	{
 		FVector2f TransformPivot = UE::Slate::CastToVector2f(RenderTransformPivotAttribute.Get());
 		if (LIKELY(GSlateFlowDirection == EFlowDirection::LeftToRight))
@@ -1311,7 +1311,7 @@ public:
 	}
 
 	/** @return the pivot point of the render transform. */
-	inline UE::Slate::FDeprecateVector2DResult GetRenderTransformPivot() const
+	inline FVector2f GetRenderTransformPivot() const
 	{
 		FVector2f TransformPivot = UE::Slate::CastToVector2f(RenderTransformPivotAttribute.Get());
 		return TransformPivot;
@@ -1761,7 +1761,7 @@ protected:
 	static SLATECORE_API int32 FindChildUnderMouse( const FArrangedChildren& Children, const FPointerEvent& MouseEvent );
 
 	/** @return The index of the child that is under the specified position */
-	static SLATECORE_API int32 FindChildUnderPosition(const FArrangedChildren& Children, const UE::Slate::FDeprecateVector2DParameter& ArrangedSpacePosition);
+	static SLATECORE_API int32 FindChildUnderPosition(const FArrangedChildren& Children, const FVector2f& ArrangedSpacePosition);
 
 	/** 
 	 * Determines if this widget should be enabled.

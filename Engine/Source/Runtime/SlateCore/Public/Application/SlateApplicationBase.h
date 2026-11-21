@@ -225,21 +225,21 @@ public:
 	 *
 	 * @return Cursor position.
 	 */
-	virtual UE::Slate::FDeprecateVector2DResult GetCursorPos( ) const = 0;
+	virtual FVector2f GetCursorPos( ) const = 0;
 
 	/**
 	* Gets the last known position of the cursor.
 	*
 	* @return Cursor position.
 	*/
-	virtual UE::Slate::FDeprecateVector2DResult GetLastCursorPos( ) const = 0;
+	virtual FVector2f GetLastCursorPos( ) const = 0;
 
 	/**
 	 * Gets the size of the cursor..
 	 *
 	 * @return Cursor size.
 	 */
-	virtual UE::Slate::FDeprecateVector2DResult GetCursorSize( ) const = 0;
+	virtual FVector2f GetCursorSize( ) const = 0;
 
 	/** 
 	 * Whether the software cursor is enabled for this application.  
@@ -276,7 +276,7 @@ public:
 	 */
 	const FDisplayMetrics& GetCachedDisplayMetricsByRef() const { return CachedDisplayMetrics; }
 
-	SLATECORE_API void GetSafeZoneSize(FMargin& SafeZone, const UE::Slate::FDeprecateVector2DParameter& OverrideSize);
+	SLATECORE_API void GetSafeZoneSize(FMargin& SafeZone, const FVector2f& OverrideSize);
 
 	/**
 	 * Get the highest level of window transparency support currently enabled by this application
@@ -389,7 +389,7 @@ public:
 	 *
 	 * @return The path to the widget.
 	 */
-	virtual FWidgetPath LocateWindowUnderMouse( UE::Slate::FDeprecateVector2DParameter ScreenspaceMouseCoordinate, const TArray< TSharedRef<SWindow > >& Windows, bool bIgnoreEnabledStatus = false, int32 UserIndex = INDEX_NONE) = 0;
+	virtual FWidgetPath LocateWindowUnderMouse( FVector2f ScreenspaceMouseCoordinate, const TArray< TSharedRef<SWindow > >& Windows, bool bIgnoreEnabledStatus = false, int32 UserIndex = INDEX_NONE) = 0;
 
 	/**
 	 * Calculates the tooltip window position.
@@ -400,7 +400,7 @@ public:
 	 * @param CursorOverlapMode Whether the tooltip window should be permitted to open under the position of the cursor. 
 	 * @return The suggested position.
 	 */
-	virtual UE::Slate::FDeprecateVector2DResult CalculateTooltipWindowPosition(const FSlateRect& InAnchorRect, const UE::Slate::FDeprecateVector2DParameter& InSize, bool bAutoAdjustForDPIScale, EPopupCursorOverlapMode CursorOverlapMode = EPopupCursorOverlapMode::PreventOverlap) const = 0;
+	virtual FVector2f CalculateTooltipWindowPosition(const FSlateRect& InAnchorRect, const FVector2f& InSize, bool bAutoAdjustForDPIScale, EPopupCursorOverlapMode CursorOverlapMode = EPopupCursorOverlapMode::PreventOverlap) const = 0;
 
 	/** @return true if 'WindowToTest' is being used to display the current tooltip and the tooltip is interactive. */
 	virtual bool IsWindowHousingInteractiveTooltip(const TSharedRef<const SWindow>& WindowToTest) const = 0;
@@ -617,7 +617,7 @@ protected:
 	virtual bool ShowUserFocus(const TSharedPtr<const SWidget> Widget) const = 0;
 
 	/** Given a window, locate a widget under the cursor in it; returns an invalid path if cursor is not over this window. */
-	virtual FWidgetPath LocateWidgetInWindow(UE::Slate::FDeprecateVector2DParameter ScreenspaceMouseCoordinate, const TSharedRef<SWindow>& Window, bool bIgnoreEnabledStatus, int32 UserIndex) const = 0;
+	virtual FWidgetPath LocateWidgetInWindow(FVector2f ScreenspaceMouseCoordinate, const TSharedRef<SWindow>& Window, bool bIgnoreEnabledStatus, int32 UserIndex) const = 0;
 	
 	SLATECORE_API void UpdateCustomSafeZone(const FMargin& NewSafeZoneRatio, bool bShouldRecacheMetrics);
 #if WITH_EDITOR

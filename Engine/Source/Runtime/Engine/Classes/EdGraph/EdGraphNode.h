@@ -759,7 +759,7 @@ public:
 
 	/** Update node size to new value */
 	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f")
-	virtual void ResizeNode(const FVector2D& NewSize) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION {}
+	virtual void ResizeNode(const FVector2D& NewSize) {}
 	ENGINE_API virtual void ResizeNode(const FVector2f& NewSize);
 
 	/**

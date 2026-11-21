@@ -205,7 +205,7 @@ public:
 
 		SLATE_ARGUMENT( EFocusCause, ScrollBarDragFocusCause )
 
-		SLATE_ARGUMENT( UE::Slate::FDeprecateVector2DParameter, ScrollBarThickness )
+		SLATE_ARGUMENT( FVector2f, ScrollBarThickness )
 
 		/** This accounts for total internal scroll bar padding; default 2.0f padding from the scroll bar itself is removed */
 		SLATE_ARGUMENT( FMargin, ScrollBarPadding )
@@ -311,7 +311,7 @@ public:
 
 	SLATE_API float GetScrollOffset() const;
 
-	SLATE_API UE::Slate::FDeprecateVector2DResult GetScrollPanelContentSize() const;
+	SLATE_API FVector2f GetScrollPanelContentSize() const;
 	
 	SLATE_API float GetOverscrollOffset() const;
 	
@@ -363,7 +363,7 @@ public:
 	
 	SLATE_API void SetScrollBarTrackAlwaysVisible(bool InAlwaysVisible);
 
-	SLATE_API void SetScrollBarThickness(UE::Slate::FDeprecateVector2DParameter InThickness);
+	SLATE_API void SetScrollBarThickness(FVector2f InThickness);
 
 	SLATE_API void SetScrollBarPadding(const FMargin& InPadding);
 

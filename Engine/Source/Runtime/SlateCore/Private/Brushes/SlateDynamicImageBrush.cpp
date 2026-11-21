@@ -10,7 +10,7 @@
 
 TSharedPtr<FSlateDynamicImageBrush> FSlateDynamicImageBrush::CreateWithImageData(
 	const FName InTextureName,
-	const UE::Slate::FDeprecateVector2DParameter& InImageSize,
+	const FVector2f& InImageSize,
 	const TArray<uint8>& InImageData,
 	const FLinearColor& InTint,
 	ESlateBrushTileType::Type InTiling,

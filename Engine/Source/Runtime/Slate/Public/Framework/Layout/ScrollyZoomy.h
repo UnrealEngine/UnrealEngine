@@ -139,7 +139,7 @@ public:
 	 * @return Cursor position.
 	 * @see NeedsSoftwareCursor
 	 */
-	SLATE_API UE::Slate::FDeprecateVector2DResult GetSoftwareCursorPosition() const;
+	SLATE_API FVector2f GetSoftwareCursorPosition() const;
 
 	/**
 	 * Call this from your widget's OnPaint to paint a software cursor, if needed 

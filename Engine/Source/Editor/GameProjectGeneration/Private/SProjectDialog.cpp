@@ -878,7 +878,7 @@ TSharedRef<SWidget> SProjectDialog::MakeHybridView(EProjectDialogModeMode Mode)
 		.ItemWidth(NewProjectDialogDefs::TemplateTileWidth+9)
 		.OnSelectionChanged(this, &SProjectDialog::HandleTemplateListViewSelectionChanged);
 
-	const UE::Slate::FDeprecateVector2DResult MajorCategorySize = FAppStyle::Get().GetVector("ProjectBrowser.MajorCategory.Size");
+	const FVector2f MajorCategorySize = FAppStyle::Get().GetVector("ProjectBrowser.MajorCategory.Size");
 
 	TSharedRef<SWidget> HybridView = 
 		SNew(SHorizontalBox)

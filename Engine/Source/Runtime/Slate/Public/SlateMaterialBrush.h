@@ -23,7 +23,7 @@ struct FSlateMaterialBrush : public FSlateBrush
 	 * @param InMaterial The material to use.
 	 * @param InImageSize The material's dimensions.
 	 */
-	FSlateMaterialBrush( class UMaterialInterface& InMaterial, const UE::Slate::FDeprecateVector2DParameter& InImageSize )
+	FSlateMaterialBrush( class UMaterialInterface& InMaterial, const FVector2f& InImageSize )
 		: FSlateBrush( ESlateBrushDrawType::Image, NAME_None, FMargin(0), ESlateBrushTileType::NoTile, ESlateBrushImageType::FullColor, InImageSize, FLinearColor::White, &InMaterial )
 	{
 		ResourceName = FName( *InMaterial.GetFullName() );
@@ -34,7 +34,7 @@ struct FSlateMaterialBrush : public FSlateBrush
 	 *
 	 * @param InImageSize The material's dimensions.
 	 */
-	FSlateMaterialBrush(const UE::Slate::FDeprecateVector2DParameter& InImageSize)
+	FSlateMaterialBrush(const FVector2f& InImageSize)
 		: FSlateBrush(ESlateBrushDrawType::Image, FName("None"), FMargin(0), ESlateBrushTileType::NoTile, ESlateBrushImageType::FullColor, InImageSize, FLinearColor::White)
 	{}
 

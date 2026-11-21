@@ -184,7 +184,7 @@ int32 SColorWheel::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeom
 /* SColorWheel implementation
  *****************************************************************************/
 
-UE::Slate::FDeprecateVector2DResult SColorWheel::CalcRelativePositionFromCenter() const
+FVector2f SColorWheel::CalcRelativePositionFromCenter() const
 {
 	float Hue = SelectedColor.Get().R;
 	float Saturation = SelectedColor.Get().G;

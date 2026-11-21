@@ -26,22 +26,22 @@ public:
 	}
 
 	/** Ctor from a scale followed by translate. Shortcut to Concatenate(InScale, InTranslation). */
-	explicit FSlateLayoutTransform(float InScale, const UE::Slate::FDeprecateVector2DParameter& InTranslation)
+	explicit FSlateLayoutTransform(float InScale, const FVector2f& InTranslation)
 		: Scale(InScale)
 		, Translation(FVector2f(InTranslation))
 	{
 	}
 
-	explicit FSlateLayoutTransform(const UE::Slate::FDeprecateVector2DParameter& InTranslation)
+	explicit FSlateLayoutTransform(const FVector2f& InTranslation)
 		:Scale(1.0f)
 		,Translation(FVector2f(InTranslation))
 	{
 	}
 
 	/** Access to the 2D translation */
-	UE::Slate::FDeprecateVector2DResult GetTranslation() const
+	FVector2f GetTranslation() const
 	{
-		return UE::Slate::FDeprecateVector2DResult(Translation);
+		return FVector2f(Translation);
 	}
 
 	/** Access to the scale. */
@@ -58,14 +58,14 @@ public:
 		return Matrix;
 	}
 
-	inline UE::Slate::FDeprecateVector2DResult TransformPoint(const UE::Slate::FDeprecateVector2DParameter& Point) const
+	inline FVector2f TransformPoint(const FVector2f& Point) const
 	{
-		return UE::Slate::FDeprecateVector2DResult(::TransformPoint(Translation, ::TransformPoint(Scale, FVector2f(Point))));
+		return FVector2f(::TransformPoint(Translation, ::TransformPoint(Scale, FVector2f(Point))));
 	}
 
-	inline UE::Slate::FDeprecateVector2DResult TransformVector(const UE::Slate::FDeprecateVector2DParameter& Vector) const
+	inline FVector2f TransformVector(const FVector2f& Vector) const
 	{
-		return UE::Slate::FDeprecateVector2DResult(::TransformVector(Translation, ::TransformVector(Scale, FVector2f(Vector))));
+		return FVector2f(::TransformVector(Translation, ::TransformVector(Scale, FVector2f(Vector))));
 	}
 
 	/**

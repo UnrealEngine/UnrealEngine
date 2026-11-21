@@ -198,7 +198,7 @@ bool FScrollyZoomy::NeedsSoftwareCursor() const
 }
 
 
-UE::Slate::FDeprecateVector2DResult FScrollyZoomy::GetSoftwareCursorPosition() const
+FVector2f FScrollyZoomy::GetSoftwareCursorPosition() const
 {
 	return SoftwareCursorPosition;
 }

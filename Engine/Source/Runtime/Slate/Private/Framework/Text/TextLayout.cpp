@@ -2222,7 +2222,7 @@ FTextLocation FTextLayout::GetTextLocationAt( const FVector2D& Relative, ETextHi
 	return GetTextLocationAt( LineView, FVector2D(Relative.X, LineView.OffsetY + GetVerticalDisplayOffset()), OutHitPoint );
 }
 
-UE::Slate::FDeprecateVector2DResult FTextLayout::GetLocationAt( const FTextLocation& Location, const bool bPerformInclusiveBoundsCheck ) const
+FVector2f FTextLayout::GetLocationAt( const FTextLocation& Location, const bool bPerformInclusiveBoundsCheck ) const
 {
 	const int32 Offset = Location.GetOffset();
 
@@ -3548,27 +3548,27 @@ void FTextLayout::SetDebugSourceInfo(const TAttribute<FString>& InDebugSourceInf
 #endif	// !UE_BUILD_SHIPPING
 }
 
-UE::Slate::FDeprecateVector2DResult FTextLayout::GetSize() const
+FVector2f FTextLayout::GetSize() const
 {
 	return GetDrawSize() * Inverse(Scale);
 }
 
-UE::Slate::FDeprecateVector2DResult FTextLayout::GetViewSize() const
+FVector2f FTextLayout::GetViewSize() const
 {
 	return ViewSize;
 }
 
-UE::Slate::FDeprecateVector2DResult FTextLayout::GetDrawSize() const
+FVector2f FTextLayout::GetDrawSize() const
 {
 	return TextLayoutSize.GetDrawSize() + (ApplyLineHeightToBottomLine ? FVector2f::Zero() : FVector2f(0.0, -OverHeight));
 }
 
-UE::Slate::FDeprecateVector2DResult FTextLayout::GetWrappedSize() const
+FVector2f FTextLayout::GetWrappedSize() const
 {
 	return GetWrappedDrawSize() * Inverse(Scale);
 }
 
-UE::Slate::FDeprecateVector2DResult FTextLayout::GetWrappedDrawSize() const
+FVector2f FTextLayout::GetWrappedDrawSize() const
 {
 	return TextLayoutSize.GetWrappedSize() + (ApplyLineHeightToBottomLine ? FVector2f::Zero() : FVector2f(0.0, -OverHeight));
 }

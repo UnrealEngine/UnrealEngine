@@ -89,29 +89,29 @@ namespace CoreStyleConstants
 {
 	// Note, these sizes are in Slate Units.
 	// Slate Units do NOT have to map to pixels.
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon5x16;
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon6x8;
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon8x4;
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon16x4;
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon8x8;
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon4x4;
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon10x10;
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon12x12;
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon12x16;
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon14x14;
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon16x16;
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon18x18;
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon20x20;
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon22x22;
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon24x24;
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon25x25;
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon26x26;
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon32x32;
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon40x40;
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon48x48;
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon64x64;
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon36x24;
-	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon128x128;
+	extern SLATECORE_API const FVector2f Icon5x16;
+	extern SLATECORE_API const FVector2f Icon6x8;
+	extern SLATECORE_API const FVector2f Icon8x4;
+	extern SLATECORE_API const FVector2f Icon16x4;
+	extern SLATECORE_API const FVector2f Icon8x8;
+	extern SLATECORE_API const FVector2f Icon4x4;
+	extern SLATECORE_API const FVector2f Icon10x10;
+	extern SLATECORE_API const FVector2f Icon12x12;
+	extern SLATECORE_API const FVector2f Icon12x16;
+	extern SLATECORE_API const FVector2f Icon14x14;
+	extern SLATECORE_API const FVector2f Icon16x16;
+	extern SLATECORE_API const FVector2f Icon18x18;
+	extern SLATECORE_API const FVector2f Icon20x20;
+	extern SLATECORE_API const FVector2f Icon22x22;
+	extern SLATECORE_API const FVector2f Icon24x24;
+	extern SLATECORE_API const FVector2f Icon25x25;
+	extern SLATECORE_API const FVector2f Icon26x26;
+	extern SLATECORE_API const FVector2f Icon32x32;
+	extern SLATECORE_API const FVector2f Icon40x40;
+	extern SLATECORE_API const FVector2f Icon48x48;
+	extern SLATECORE_API const FVector2f Icon64x64;
+	extern SLATECORE_API const FVector2f Icon36x24;
+	extern SLATECORE_API const FVector2f Icon128x128;
 
 	// Common Margins
 	extern SLATECORE_API const FMargin DefaultMargins;

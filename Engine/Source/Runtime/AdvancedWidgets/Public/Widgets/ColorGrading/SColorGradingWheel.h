@@ -82,7 +82,7 @@ protected:
 	 *
 	 * @return The position relative to the widget.
 	 */
-	ADVANCEDWIDGETS_API UE::Slate::FDeprecateVector2DResult CalcRelativePositionFromCenter() const;
+	ADVANCEDWIDGETS_API FVector2f CalcRelativePositionFromCenter() const;
 
 	/**
 	 * Performs actions according to mouse click / move

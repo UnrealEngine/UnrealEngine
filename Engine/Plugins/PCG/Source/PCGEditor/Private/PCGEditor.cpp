@@ -2002,7 +2002,7 @@ FReply FPCGEditor::OnSpawnNodeByShortcut(FInputChord InChord, const FVector2f& I
 	if (Action.IsValid())
 	{
 		TArray<UEdGraphPin*> DummyPins;
-		Action->PerformAction(InGraph, DummyPins, UE::Slate::FDeprecateVector2DParameter(InPosition));
+		Action->PerformAction(InGraph, DummyPins, FVector2f(InPosition));
 		return FReply::Handled();
 	}
 	else

@@ -18,7 +18,7 @@ struct FSlateNoResource
 	 *
 	 * @param InImageSize An optional image size (default is zero).
 	 */
-	FORCENOINLINE FSlateNoResource( const UE::Slate::FDeprecateVector2DParameter& InImageSize = FVector2f::ZeroVector )
+	FORCENOINLINE FSlateNoResource( const FVector2f& InImageSize = FVector2f::ZeroVector )
 		: FSlateBrush(ESlateBrushDrawType::NoDrawType, FName(NAME_None), FMargin(0), ESlateBrushTileType::NoTile, ESlateBrushImageType::NoImage, InImageSize)
 	{ }
 };
@@ -30,7 +30,7 @@ struct FSlateNoResource
 struct FSlateOptionalBrush
 	: public FSlateBrush
 {
-	FSlateOptionalBrush(const UE::Slate::FDeprecateVector2DParameter& InImageSize = FVector2f::ZeroVector)
+	FSlateOptionalBrush(const FVector2f& InImageSize = FVector2f::ZeroVector)
 		: FSlateBrush(ESlateBrushDrawType::NoDrawType, FName(NAME_None), FMargin(0), ESlateBrushTileType::NoTile, ESlateBrushImageType::NoImage, InImageSize)
 	{
 		bIsSet = false;

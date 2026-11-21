@@ -133,7 +133,9 @@ BEGIN_DEFINE_SPEC(
 	static FIntPoint GetPosition(const FSoundCueDescription& CueDescription, const USoundNode* Node)
 	{
 		const FSoundCueNodeDescription* Entry = FindNode(CueDescription, Node);
-		return Entry ? Entry->Position : FIntPoint::NoneValue;
+		// Built from the components rather than copied: copying an FIntPoint here makes MSVC report the deprecated
+		// TIntPoint::XY member (C4996) through the defaulted copy constructor.
+		return Entry ? FIntPoint(Entry->Position.X, Entry->Position.Y) : FIntPoint(INDEX_NONE, INDEX_NONE);
 	}
 
 	// RaiseScriptError only reports from inside a script frame, which a direct C++ call doesn't have.

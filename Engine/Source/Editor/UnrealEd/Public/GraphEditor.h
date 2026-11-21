@@ -250,8 +250,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	UE_DEPRECATED(5.6, "Slate positions are represented in floats. Please use the function returning FVector2f.")
-	virtual FVector2D GetPasteLocation() const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION
-	{
+	virtual FVector2D GetPasteLocation() const	{
 		if (Implementation.IsValid())
 		{
 			return FVector2D(Implementation->GetPasteLocation2f());
@@ -261,7 +260,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return FVector2D::ZeroVector;
 		}
 	}
-	virtual UE::Slate::FDeprecateVector2DResult GetPasteLocation2f() const
+	virtual FVector2f GetPasteLocation2f() const
 	{
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return UE::Slate::CastToVector2f(GetPasteLocation());
@@ -270,8 +269,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/* Set new viewer location and optionally set the current bookmark */
 	UE_DEPRECATED(5.6, "Slate positions are represented in floats. Please use the function returning FVector2f.")
-	virtual void SetViewLocation(const FVector2D& Location, float ZoomAmount, const FGuid& BookmarkId = FGuid()) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION
-	{
+	virtual void SetViewLocation(const FVector2D& Location, float ZoomAmount, const FGuid& BookmarkId = FGuid())	{
 		if (Implementation.IsValid())
 		{
 			Implementation->SetViewLocation(UE::Slate::CastToVector2f(Location), ZoomAmount, BookmarkId);

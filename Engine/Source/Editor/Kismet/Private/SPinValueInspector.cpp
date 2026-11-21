@@ -324,7 +324,7 @@ void FPinValueInspectorTooltip::ShutdownTooltip()
 	ValueInspectorWidget.Reset();
 }
 
-void FPinValueInspectorTooltip::MoveTooltip(const UE::Slate::FDeprecateVector2DParameter& InNewLocation)
+void FPinValueInspectorTooltip::MoveTooltip(const FVector2f& InNewLocation)
 {
 	if (ensureMsgf(TooltipWindow.IsValid(), TEXT("SPinValueInspector::MoveTooltip was called before any tooltip was created")))
 	{

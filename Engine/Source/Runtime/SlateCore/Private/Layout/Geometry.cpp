@@ -34,13 +34,13 @@ FPaintGeometry FGeometry::ToPaintGeometry() const
 	return FPaintGeometry(GetAccumulatedLayoutTransform(), GetAccumulatedRenderTransform(), FVector2f(Size), bHasRenderTransform);
 }
 
-FPaintGeometry FGeometry::ToPaintGeometry(const UE::Slate::FDeprecateVector2DParameter& InLocalSize, const FSlateLayoutTransform& InLayoutTransform) const
+FPaintGeometry FGeometry::ToPaintGeometry(const FVector2f& InLocalSize, const FSlateLayoutTransform& InLayoutTransform) const
 {
 	FSlateLayoutTransform NewAccumulatedLayoutTransform = Concatenate(InLayoutTransform, GetAccumulatedLayoutTransform());
 	return FPaintGeometry(NewAccumulatedLayoutTransform, Concatenate(InLayoutTransform, GetAccumulatedRenderTransform()), UE::Slate::CastToVector2f(InLocalSize), bHasRenderTransform);
 }
 
-FPaintGeometry FGeometry::ToPaintGeometry(const UE::Slate::FDeprecateVector2DParameter& InLocalSize, const FSlateLayoutTransform& InLayoutTransform, const FSlateRenderTransform& RenderTransform, const UE::Slate::FDeprecateVector2DParameter& RenderTransformPivot) const
+FPaintGeometry FGeometry::ToPaintGeometry(const FVector2f& InLocalSize, const FSlateLayoutTransform& InLayoutTransform, const FSlateRenderTransform& RenderTransform, const FVector2f& RenderTransformPivot) const
 {
 	return MakeChild(InLocalSize, InLayoutTransform, RenderTransform, RenderTransformPivot).ToPaintGeometry();
 }
@@ -50,23 +50,12 @@ FPaintGeometry FGeometry::ToPaintGeometry(const FSlateLayoutTransform& LayoutTra
 	return ToPaintGeometry(FVector2f(Size), LayoutTransform);
 }
 
-#if UE_ENABLE_SLATE_VECTOR_DEPRECATION_MECHANISMS
-
-FPaintGeometry FGeometry::ToPaintGeometry(const UE::Slate::FDeprecateVector2DParameter& InLocalOffset, const UE::Slate::FDeprecateVector2DParameter& InLocalSize, float InLocalScale) const
-{
-	// Since ChildOffset is given as a LocalSpaceOffset, we MUST convert this offset into the space of the parent to construct a valid layout transform.
-	// The extra TransformPoint below does this by converting the local offset to an offset in parent space.
-	return ToPaintGeometry(InLocalSize, FSlateLayoutTransform(InLocalScale, TransformPoint(InLocalScale, UE::Slate::CastToVector2f(InLocalOffset))));
-}
-
-#endif
-
-FPaintGeometry FGeometry::ToOffsetPaintGeometry(const UE::Slate::FDeprecateVector2DParameter& LocalOffset) const
+FPaintGeometry FGeometry::ToOffsetPaintGeometry(const FVector2f& LocalOffset) const
 {
 	return ToPaintGeometry(FSlateLayoutTransform(UE::Slate::CastToVector2f(LocalOffset)));
 }
 
-FPaintGeometry FGeometry::ToInflatedPaintGeometry(const UE::Slate::FDeprecateVector2DParameter& InflateAmount) const
+FPaintGeometry FGeometry::ToInflatedPaintGeometry(const FVector2f& InflateAmount) const
 {
 	FVector2f InflateAmount2f = UE::Slate::CastToVector2f(InflateAmount);
 	// This essentially adds (or subtracts) a border around the widget. We scale the size then offset by the border amount.
@@ -85,7 +74,7 @@ FSlateRect FGeometry::GetRenderBoundingRect(const FSlateRect& LocalSpaceRect) co
 	return TransformRect(GetAccumulatedRenderTransform(), FSlateRotatedRect(LocalSpaceRect)).ToBoundingRect();
 }
 
-bool FGeometry::IsUnderLocation(const UE::Slate::FDeprecateVector2DParameter& AbsoluteCoordinate) const
+bool FGeometry::IsUnderLocation(const FVector2f& AbsoluteCoordinate) const
 {
 	// this render transform invert is a little expensive. We might consider caching it?
 	FSlateRotatedRect Rect = TransformRect(GetAccumulatedRenderTransform(), FSlateRotatedRect(FSlateRect(FVector2f(0.0f, 0.0f), FVector2f(Size))));

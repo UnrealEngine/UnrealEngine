@@ -371,7 +371,7 @@ namespace
 		{
 			const RECT& CapturedRect = MockCursor->CapturedBounds;
 
-			const FDeprecateVector2DResult ClientLocation = OffsetBox->GetCachedGeometry().GetAbsolutePosition();
+			const FVector2f ClientLocation = OffsetBox->GetCachedGeometry().GetAbsolutePosition();
 			const float InputLeft = ClientLocation.X + TestCase.OffsetX;
 			const float InputTop = ClientLocation.Y + TestCase.OffsetY;
 			const float InputRight = InputLeft + TestCase.WidgetWidth;

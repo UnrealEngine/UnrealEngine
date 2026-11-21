@@ -16,7 +16,7 @@ DECLARE_CYCLE_STAT(TEXT("Game UI Paint"), STAT_ViewportPaintTime, STATGROUP_Slat
 
 /* SViewport::FArguments interface
 *****************************************************************************/
-UE::Slate::FDeprecateVector2DResult SViewport::FArguments::GetDefaultViewportSize()
+FVector2f SViewport::FArguments::GetDefaultViewportSize()
 {
 	return FVector2f(320.0f, 240.0f);
 }
@@ -508,7 +508,7 @@ FNavigationReply SViewport::OnNavigation(const FGeometry& MyGeometry, const FNav
 
 FVector2D UE::Slate::Viewport::GetViewportLocalToPixelScale(const FGeometry& InGeometry, const FVector2D& InViewportSize)
 {
-	const FDeprecateVector2DResult SlateSize = InGeometry.GetAbsoluteSize();
+	const FVector2D SlateSize = FVector2D(InGeometry.GetAbsoluteSize());
 
 	// Check for invalid sizes, return identity scalar in such a case
 	if (SlateSize.IsNearlyZero() || InViewportSize.IsNearlyZero())

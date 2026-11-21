@@ -810,7 +810,7 @@ float UDataflowSchema::GetPinTypeWireThickness(const FName& Type) const
 	return CDefaultWireThickness;
 }
 
-static void CreateAndConnectNewReRouteNode(UEdGraphPin* FromPin, UEdGraphPin* ToPin, const UE::Slate::FDeprecateVector2DParameter& GraphPosition)
+static void CreateAndConnectNewReRouteNode(UEdGraphPin* FromPin, UEdGraphPin* ToPin, const FVector2f& GraphPosition)
 {
 	const UEdGraphNode* FromNode = FromPin->GetOwningNode();
 	UEdGraph* EdGraph = FromNode->GetGraph();

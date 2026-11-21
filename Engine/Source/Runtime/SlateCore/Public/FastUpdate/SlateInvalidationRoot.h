@@ -40,7 +40,7 @@ struct FSlateInvalidationContext
 	} 
 
 	FSlateRect CullingRect;
-	UE::Slate::FDeprecateVector2DResult ViewOffset;
+	FVector2f ViewOffset;
 	const FPaintArgs* PaintArgs;
 	const FWidgetStyle& WidgetStyle;
 	FSlateWindowElementList* WindowElementList;
@@ -66,7 +66,7 @@ struct FSlateInvalidationResult
 	{}
 
 	/** The view offset to use with the draw buffer */
-	UE::Slate::FDeprecateVector2DResult ViewOffset;
+	FVector2f ViewOffset;
 	/** The max layer id painted or cached */
 	int32 MaxLayerIdPainted;
 	/** If we had to repaint any widget */
@@ -180,7 +180,7 @@ private:
 	void InvalidateWidget(FWidgetProxy& Proxy, EInvalidateWidgetReason InvalidateReason);
 
 	void BuildFastPathWidgetList(const TSharedRef<SWidget>& RootWidget);
-	void AdjustWidgetsDesktopGeometry(UE::Slate::FDeprecateVector2DParameter WindowToDesktopTransform);
+	void AdjustWidgetsDesktopGeometry(FVector2f WindowToDesktopTransform);
 
 	/** Update child order and slate attribute registration */
 	void ProcessPreUpdate();

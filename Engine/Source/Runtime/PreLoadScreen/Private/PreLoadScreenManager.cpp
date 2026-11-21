@@ -302,7 +302,7 @@ void FPreLoadScreenManager::HandleEngineLoadingPlay()
 			PreLoadScreen->OnPlay(MainWindowPtr);
 
 			// The screen size may have changed between the VirtualRenderWindow creation and now
-			TOptional<UE::Slate::FDeprecateVector2DResult> NewScreenSize;
+			TOptional<FVector2f> NewScreenSize;
 
 			if (PreLoadScreen->GetWidget().IsValid() && VirtualRenderWindow.IsValid())
 			{
@@ -310,7 +310,7 @@ void FPreLoadScreenManager::HandleEngineLoadingPlay()
 
 				if (MainWindowPtr.IsValid())
 				{
-					const UE::Slate::FDeprecateVector2DResult CurrentScreenSize = MainWindowPtr->GetClientSizeInScreen();
+					const FVector2f CurrentScreenSize = MainWindowPtr->GetClientSizeInScreen();
 					if (VirtualRenderWindow->GetClientSizeInScreen() != CurrentScreenSize)
 					{
 						NewScreenSize.Emplace(CurrentScreenSize);

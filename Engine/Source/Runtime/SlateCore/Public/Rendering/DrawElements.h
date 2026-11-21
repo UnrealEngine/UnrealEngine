@@ -272,9 +272,9 @@ public:
 	}
 
 	/** @return Get the window size that we will be painting */
-	UE::Slate::FDeprecateVector2DResult GetWindowSize() const
+	FVector2f GetWindowSize() const
 	{
-		return UE::Slate::FDeprecateVector2DResult(WindowSize);
+		return FVector2f(WindowSize);
 	}
 	
 	/**

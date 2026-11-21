@@ -70,14 +70,14 @@ FSlateClippingZone::FSlateClippingZone(const FPaintGeometry& PaintingGeometry)
 	);
 }
 
-FSlateClippingZone::FSlateClippingZone(const UE::Slate::FDeprecateVector2DParameter& InTopLeft, const UE::Slate::FDeprecateVector2DParameter& InTopRight, const UE::Slate::FDeprecateVector2DParameter& InBottomLeft, const UE::Slate::FDeprecateVector2DParameter& InBottomRight)
+FSlateClippingZone::FSlateClippingZone(const FVector2f& InTopLeft, const FVector2f& InTopRight, const FVector2f& InBottomLeft, const FVector2f& InBottomRight)
 	: bIntersect(true)
 	, bAlwaysClip(false)
 {
 	InitializeFromArbitraryPoints(InTopLeft, InTopRight, InBottomLeft, InBottomRight);
 }
 
-void FSlateClippingZone::InitializeFromArbitraryPoints(const UE::Slate::FDeprecateVector2DParameter& InTopLeft, const UE::Slate::FDeprecateVector2DParameter& InTopRight, const UE::Slate::FDeprecateVector2DParameter& InBottomLeft, const UE::Slate::FDeprecateVector2DParameter& InBottomRight)
+void FSlateClippingZone::InitializeFromArbitraryPoints(const FVector2f& InTopLeft, const FVector2f& InTopRight, const FVector2f& InBottomLeft, const FVector2f& InBottomRight)
 {
 	bIsAxisAligned = false;
 
@@ -180,7 +180,7 @@ static bool IsPointInTriangle(const FVector2f& TestPoint, const FVector2f& A, co
 	return BA == CB && CB == AC;
 }
 
-bool FSlateClippingZone::IsPointInside(const UE::Slate::FDeprecateVector2DParameter& Point) const
+bool FSlateClippingZone::IsPointInside(const FVector2f& Point) const
 {
 	if (IsAxisAligned())
 	{
@@ -208,7 +208,7 @@ FSlateClippingState::FSlateClippingState(EClippingFlags InFlags /*= EClippingFla
 {
 }
 
-bool FSlateClippingState::IsPointInside(const UE::Slate::FDeprecateVector2DParameter& Point) const
+bool FSlateClippingState::IsPointInside(const FVector2f& Point) const
 {
 	if (ScissorRect.IsSet())
 	{

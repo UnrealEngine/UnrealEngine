@@ -854,7 +854,7 @@ FVector2f FSlateEditableTextLayout::SetUnscaledScrollOffset_Internal(FVector2f I
 	return InUnscaledScrollOffset;
 }
 
-UE::Slate::FDeprecateVector2DResult FSlateEditableTextLayout::SetHorizontalScrollFraction(const float InScrollOffsetFraction)
+FVector2f FSlateEditableTextLayout::SetHorizontalScrollFraction(const float InScrollOffsetFraction)
 {
 	return SetUnscaledScrollOffset_Internal(FVector2f{
 		FMath::Clamp<float>(InScrollOffsetFraction, 0.0f, 1.0f) * TextLayout->GetSize().X,
@@ -862,7 +862,7 @@ UE::Slate::FDeprecateVector2DResult FSlateEditableTextLayout::SetHorizontalScrol
 	});
 }
 
-UE::Slate::FDeprecateVector2DResult FSlateEditableTextLayout::SetVerticalScrollFraction(const float InScrollOffsetFraction)
+FVector2f FSlateEditableTextLayout::SetVerticalScrollFraction(const float InScrollOffsetFraction)
 {
 	return SetUnscaledScrollOffset_Internal(FVector2f{
 		TextLayout->GetUnscaledScrollOffset().X,
@@ -870,7 +870,7 @@ UE::Slate::FDeprecateVector2DResult FSlateEditableTextLayout::SetVerticalScrollF
 	});
 }
 
-UE::Slate::FDeprecateVector2DResult FSlateEditableTextLayout::SetScrollOffset(const UE::Slate::FDeprecateVector2DParameter& InScrollOffset, const FGeometry& InGeometry)
+FVector2f FSlateEditableTextLayout::SetScrollOffset(const FVector2f& InScrollOffset, const FGeometry& InGeometry)
 {
 	const FVector2f ContentSize = TextLayout->GetSize();
 	return SetUnscaledScrollOffset_Internal(FVector2f{
@@ -879,7 +879,7 @@ UE::Slate::FDeprecateVector2DResult FSlateEditableTextLayout::SetScrollOffset(co
 	});
 }
 
-UE::Slate::FDeprecateVector2DResult FSlateEditableTextLayout::GetScrollOffset() const
+FVector2f FSlateEditableTextLayout::GetScrollOffset() const
 {
 	return TextLayout->GetUnscaledScrollOffset();
 }
@@ -1871,13 +1871,13 @@ bool FSlateEditableTextLayout::AnyTextSelected() const
 	return SelectionPosition != CursorInteractionPosition;
 }
 
-bool FSlateEditableTextLayout::IsTextSelectedAt(const FGeometry& MyGeometry, const UE::Slate::FDeprecateVector2DParameter& ScreenSpacePosition) const
+bool FSlateEditableTextLayout::IsTextSelectedAt(const FGeometry& MyGeometry, const FVector2f& ScreenSpacePosition) const
 {
 	const FVector2f LocalPosition = MyGeometry.AbsoluteToLocal(ScreenSpacePosition);
 	return IsTextSelectedAt(LocalPosition * MyGeometry.Scale);
 }
 
-bool FSlateEditableTextLayout::IsTextSelectedAt(const UE::Slate::FDeprecateVector2DParameter& InLocalPosition) const
+bool FSlateEditableTextLayout::IsTextSelectedAt(const FVector2f& InLocalPosition) const
 {
 	const FTextLocation CursorInteractionPosition = CursorInfo.GetCursorInteractionLocation();
 	const FTextLocation SelectionPosition = SelectionStart.Get(CursorInteractionPosition);
@@ -1941,13 +1941,13 @@ void FSlateEditableTextLayout::SelectAllText()
 	OwnerWidget->GetSlateWidget()->Invalidate(EInvalidateWidget::Layout);
 }
 
-void FSlateEditableTextLayout::SelectWordAt(const FGeometry& MyGeometry, const UE::Slate::FDeprecateVector2DParameter& ScreenSpacePosition)
+void FSlateEditableTextLayout::SelectWordAt(const FGeometry& MyGeometry, const FVector2f& ScreenSpacePosition)
 {
 	const FVector2f LocalPosition = MyGeometry.AbsoluteToLocal(ScreenSpacePosition);
 	SelectWordAt(LocalPosition * MyGeometry.Scale);
 }
 
-void FSlateEditableTextLayout::SelectWordAt(const UE::Slate::FDeprecateVector2DParameter& InLocalPosition)
+void FSlateEditableTextLayout::SelectWordAt(const FVector2f& InLocalPosition)
 {
 	FTextLocation InitialLocation = TextLayout->GetTextLocationAt(FVector2d(InLocalPosition));
 	FTextSelection WordSelection = TextLayout->GetWordAt(InitialLocation);
@@ -3957,7 +3957,7 @@ void FSlateEditableTextLayout::OnArrangeChildren(const FGeometry& AllottedGeomet
 	}
 }
 
-UE::Slate::FDeprecateVector2DResult FSlateEditableTextLayout::GetSize() const
+FVector2f FSlateEditableTextLayout::GetSize() const
 {
 	return UE::Slate::CastToVector2f(TextLayout->GetSize());
 }

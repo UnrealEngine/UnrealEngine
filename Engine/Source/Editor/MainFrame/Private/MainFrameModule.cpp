@@ -986,7 +986,7 @@ void FMainFrameModule::HandleResizeMainFrameCommand(const TArray<FString>& Args)
 {
 	if (Args.Num() == 2)
 	{
-		FVector2D Size;
+		FVector2f Size;
 		Size.X = FPlatformString::Atof(*Args[0]);
 		Size.Y = FPlatformString::Atof(*Args[1]);
 

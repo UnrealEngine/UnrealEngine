@@ -341,7 +341,7 @@ public:
 		return EVisibility::Visible;
 	}
 
-	UE::Slate::FDeprecateVector2DResult GetMenuOverlaySize() const 
+	FVector2f GetMenuOverlaySize() const 
 	{ 
 		return MenuOverlay.IsValid() ? MenuOverlay->GetDesiredSize() : FVector2f::ZeroVector; 
 	}

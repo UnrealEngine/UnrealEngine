@@ -90,9 +90,9 @@ struct FTableViewDimensions
 {
 	SLATE_API FTableViewDimensions(EOrientation InOrientation);
 	SLATE_API FTableViewDimensions(EOrientation InOrientation, float X, float Y);
-	SLATE_API FTableViewDimensions(EOrientation InOrientation, const UE::Slate::FDeprecateVector2DParameter& Size);
+	SLATE_API FTableViewDimensions(EOrientation InOrientation, const FVector2f& Size);
 
-	UE::Slate::FDeprecateVector2DResult ToVector2D() const
+	FVector2f ToVector2D() const
 	{
 		return Orientation == Orient_Vertical ? FVector2f(LineAxis, ScrollAxis) : FVector2f(ScrollAxis, LineAxis);
 	}
@@ -405,7 +405,7 @@ protected:
 	/**
 	* Get the uniform item
 	*/
-	SLATE_API UE::Slate::FDeprecateVector2DResult GetItemSize() const;
+	SLATE_API FVector2f GetItemSize() const;
 
 	/** @return the number of items that can fit on the screen */
 	SLATE_API virtual float GetNumLiveWidgets() const;

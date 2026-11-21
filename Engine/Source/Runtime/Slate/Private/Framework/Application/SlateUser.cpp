@@ -430,7 +430,7 @@ void FSlateUser::SetCursorPosition(int32 PosX, int32 PosY)
 	SetPointerPosition(FSlateApplication::CursorPointerIndex, PosX, PosY);
 }
 
-void FSlateUser::SetCursorPosition(const UE::Slate::FDeprecateVector2DParameter& NewCursorPos)
+void FSlateUser::SetCursorPosition(const FVector2f& NewCursorPos)
 {
 	SetCursorPosition((int32)NewCursorPos.X, (int32)NewCursorPos.Y);
 }
@@ -447,22 +447,22 @@ void FSlateUser::SetPointerPosition(uint32 PointerIndex, int32 PosX, int32 PosY)
 	UpdatePointerPosition(PointerIndex, FVector2f(PosX, PosY));
 }
 
-void FSlateUser::SetPointerPosition(uint32 PointerIndex, const UE::Slate::FDeprecateVector2DParameter& NewPointerPos)
+void FSlateUser::SetPointerPosition(uint32 PointerIndex, const FVector2f& NewPointerPos)
 {
 	SetPointerPosition(PointerIndex, (int32)NewPointerPos.X, (int32)NewPointerPos.Y);
 }
 
-UE::Slate::FDeprecateVector2DResult FSlateUser::GetCursorPosition() const
+FVector2f FSlateUser::GetCursorPosition() const
 {
 	return GetPointerPosition(FSlateApplication::CursorPointerIndex);
 }
 
-UE::Slate::FDeprecateVector2DResult FSlateUser::GetPreviousCursorPosition() const
+FVector2f FSlateUser::GetPreviousCursorPosition() const
 {
 	return GetPreviousPointerPosition(FSlateApplication::CursorPointerIndex);
 }
 
-UE::Slate::FDeprecateVector2DResult FSlateUser::GetPointerPosition(uint32 PointerIndex) const
+FVector2f FSlateUser::GetPointerPosition(uint32 PointerIndex) const
 {
 	if (Cursor && PointerIndex == FSlateApplication::CursorPointerIndex)
 	{
@@ -472,7 +472,7 @@ UE::Slate::FDeprecateVector2DResult FSlateUser::GetPointerPosition(uint32 Pointe
 	return FoundPosition ? *FoundPosition : FVector2f::ZeroVector;
 }
 
-UE::Slate::FDeprecateVector2DResult FSlateUser::GetPreviousPointerPosition(uint32 PointerIndex) const
+FVector2f FSlateUser::GetPreviousPointerPosition(uint32 PointerIndex) const
 {
 	const FVector2f* FoundPosition = PreviousPointerPositionsByIndex.Find(PointerIndex);
 	return FoundPosition ? *FoundPosition : GetPointerPosition(PointerIndex);
@@ -607,7 +607,7 @@ static void SetTooltipDPIScaleFromPlacement(SWindow& TooltipWindow, const FVecto
 #endif
 }
 
-void FSlateUser::ShowTooltip(const TSharedRef<IToolTip>& InTooltip, const UE::Slate::FDeprecateVector2DParameter& InLocation, TSharedPtr<SWindow> OwnerWindow)
+void FSlateUser::ShowTooltip(const TSharedRef<IToolTip>& InTooltip, const FVector2f& InLocation, TSharedPtr<SWindow> OwnerWindow)
 {
 	CloseTooltip();
 
@@ -1281,7 +1281,7 @@ void FSlateUser::UpdatePointerPosition(uint32 PointerIndex, const FVector2f& Pos
 	PreviousPointerPositionsByIndex.FindOrAdd(PointerIndex) = Position;
 }
 
-void FSlateUser::StartDragDetection(const FWidgetPath& PathToWidget, int32 PointerIndex, FKey DragButton, UE::Slate::FDeprecateVector2DParameter StartLocation)
+void FSlateUser::StartDragDetection(const FWidgetPath& PathToWidget, int32 PointerIndex, FKey DragButton, FVector2f StartLocation)
 {
 	DragStatesByPointerIndex.Add(PointerIndex, FDragDetectionState(PathToWidget, PointerIndex, DragButton, StartLocation));
 }
