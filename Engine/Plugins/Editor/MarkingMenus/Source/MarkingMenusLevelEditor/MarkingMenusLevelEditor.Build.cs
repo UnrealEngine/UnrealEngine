@@ -20,6 +20,7 @@ public class MarkingMenusLevelEditor : ModuleRules
 				"ToolMenus",
 				"DeveloperSettings",
 				"UnrealEd",
+				"EditorViewport",
 				"LevelEditor",
 				"EditorInteractiveToolsFramework",
 				"MarkingMenus",
