@@ -2627,7 +2627,7 @@ namespace
 
 		FNiagaraVariableBase Var(Entry.Variable.Type, Entry.Variable.Name);
 		FNiagaraVariant Variant;
-		Entry.DefaultValue.Get(Variant, Context);
+		Entry.DefaultValue.Get(Entry.Variable.Type, Variant, Context);
 
 		// Reject supplied defaults whose VariableValue branch doesn't match the parameter's declared type.
 		// TryGetPinDefaultValueFromNiagaraVariant silently substitutes type-zero when the variant's bytes
@@ -2665,6 +2665,37 @@ namespace
 			FText::FromName(Entry.Variable.Name),
 			FText::FromString(Entry.Variable.Type.GetName())));
 		return false;
+	}
+
+	/**
+	 * Copies the data interfaces supplied as defaults into the assignment node's input overrides, which a pin default string cannot carry. Works on the
+	 * graph, as the stack entries are rebuilt, and finalized, by the system change that follows an add.
+	 */
+	static void ApplySetParameterDataInterfaces(UNiagaraNodeAssignment& AssignmentNode, TConstArrayView<FNiagaraExt_SetParameterEntry> Entries, FNiagaraExternalEditContext& Context)
+	{
+		for (const FNiagaraExt_SetParameterEntry& Entry : Entries)
+		{
+			if (!Entry.Variable.Type.IsDataInterface() || !Entry.DefaultValue.IsValid())
+			{
+				continue;
+			}
+			FNiagaraVariant Variant;
+			Entry.DefaultValue.Get(Variant, Context);
+			const UNiagaraDataInterface* Source = Variant.GetMode() == ENiagaraVariantMode::DataInterface ? Cast<UNiagaraDataInterface>(Variant.GetDataInterface()) : nullptr;
+			if (Source == nullptr)
+			{
+				continue;
+			}
+			// The node's input for a target is the target in its Module namespace, e.g. Module.Emitter.Grid.
+			const FNiagaraParameterHandle InputHandle = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle::CreateModuleParameterHandle(Entry.Variable.Name), &AssignmentNode);
+			UEdGraphPin& OverridePin = FNiagaraStackGraphUtilities::GetOrCreateStackFunctionInputOverridePin(AssignmentNode, InputHandle, Entry.Variable.Type, FGuid(), FGuid());
+			UNiagaraDataInterface* Target = nullptr;
+			FNiagaraStackGraphUtilities::SetDataInterfaceValueForFunctionInput(OverridePin, Source->GetClass(), InputHandle.GetParameterHandleString().ToString(), Target);
+			if (Target != nullptr)
+			{
+				Source->CopyTo(Target);
+			}
+		}
 	}
 }
 
@@ -2740,6 +2771,7 @@ void UNiagaraExternalEditUtilities::AddSetParametersModule(const FNiagaraExt_Sta
 
 	if (UNiagaraNodeAssignment* AssignmentNode = FNiagaraStackGraphUtilities::AddParameterModuleToStack(ParameterVariables, *TargetOutputNode, TargetIndex, DefaultValues))
 	{
+		ApplySetParameterDataInterfaces(*AssignmentNode, Parameters, Context);
 		ScriptItem->RefreshChildren();
 
 		FPropertyChangedEvent PropertyChangedEvent(nullptr, EPropertyChangeType::ValueSet);
@@ -2816,6 +2848,7 @@ void UNiagaraExternalEditUtilities::AddSetParameterEntry(const FNiagaraExt_Stack
 	// FunctionScript, the script source, the source graph, and every node in that graph before mutating
 	// anything. Nested transactions merge into this outer one, so undo correctly restores all objects.
 	AssignmentNode->AddParameter(FNiagaraVariable(Entry.Variable.Type, Entry.Variable.Name), PinDefault);
+	ApplySetParameterDataInterfaces(*AssignmentNode, MakeArrayView(&Entry, 1), Context);
 
 	ScriptItem->RefreshChildren();
 
@@ -3161,6 +3194,32 @@ void FNiagaraExt_VariableValue::Get(FNiagaraVariant& Variant, FNiagaraExternalEd
 	else if (IsValid())
 	{
 		Variant.SetBytes(GetMemory(), GetScriptStruct()->GetStructureSize());
+	}
+}
+
+void FNiagaraExt_VariableValue::Get(const FNiagaraTypeDefinition& Type, FNiagaraVariant& Variant, FNiagaraExternalEditContext& Context)const
+{
+	const UScriptStruct* Struct = IsValid() ? GetScriptStruct() : nullptr;
+	auto SetFloats = [&Variant](const auto& FloatValue) { Variant.SetBytes(reinterpret_cast<const uint8*>(&FloatValue), sizeof(FloatValue)); };
+	if (Struct == TBaseStructure<FVector>::Get() && (Type == FNiagaraTypeDefinition::GetVec3Def() || Type == FNiagaraTypeDefinition::GetPositionDef()))
+	{
+		SetFloats(FVector3f(*reinterpret_cast<const FVector*>(GetMemory())));
+	}
+	else if (Struct == TBaseStructure<FVector2D>::Get() && Type == FNiagaraTypeDefinition::GetVec2Def())
+	{
+		SetFloats(FVector2f(*reinterpret_cast<const FVector2D*>(GetMemory())));
+	}
+	else if (Struct == TBaseStructure<FVector4>::Get() && Type == FNiagaraTypeDefinition::GetVec4Def())
+	{
+		SetFloats(FVector4f(*reinterpret_cast<const FVector4*>(GetMemory())));
+	}
+	else if (Struct == TBaseStructure<FQuat>::Get() && Type == FNiagaraTypeDefinition::GetQuatDef())
+	{
+		SetFloats(FQuat4f(*reinterpret_cast<const FQuat*>(GetMemory())));
+	}
+	else
+	{
+		Get(Variant, Context);
 	}
 }
 

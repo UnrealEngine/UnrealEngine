@@ -67,6 +67,8 @@ struct FNiagaraExt_VariableValue : public FNiagaraExt_InstancedValue
 	GENERATED_BODY()
 
 	UE_API void Get(FNiagaraVariant& OutVariant, FNiagaraExternalEditContext& Context)const;
+	/** As Get, converting the double CoreUObject vectors and quat offered above to the float layout of Type, e.g. Vector2D to Vector2f. */
+	UE_API void Get(const FNiagaraTypeDefinition& Type, FNiagaraVariant& OutVariant, FNiagaraExternalEditContext& Context)const;
 	UE_API void Set(const FNiagaraTypeDefinition& TypeDef, const FNiagaraVariant& Variant);
 };
 
