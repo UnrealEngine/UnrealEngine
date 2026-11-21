@@ -5,6 +5,8 @@
 #include "GaussianSplat.h"
 #include "GaussianSplatActor.h"
 #include "GaussianSplatComponent.h"
+#include "GaussianSplatAnalytics.h"
+#include "Subsystems/PlacementSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GaussianSplatActorFactory)
 
@@ -38,6 +40,25 @@ void UGaussianSplatActorFactory::PostSpawnActor(UObject* InAsset, AActor* InActo
 	if (UGaussianSplatComponent* Component = Actor->GaussianSplatComponent)
 	{
 		Component->Asset = Asset;
+	}
+}
+
+void UGaussianSplatActorFactory::PostPlaceAsset(
+	TArrayView<const FTypedElementHandle> InHandles,
+	const FAssetPlacementInfo& InPlacementInfo,
+	const FPlacementOptions& InPlacementOptions
+)
+{
+	Super::PostPlaceAsset(InHandles, InPlacementInfo, InPlacementOptions);
+
+	if (InPlacementOptions.bIsCreatingPreviewElements)
+	{
+		return;
+	}
+
+	if (const UGaussianSplat* Asset = Cast<UGaussianSplat>(InPlacementInfo.AssetToPlace.GetAsset()))
+	{
+		GaussianSplatAnalytics::RecordPlacement(*Asset);
 	}
 }
 

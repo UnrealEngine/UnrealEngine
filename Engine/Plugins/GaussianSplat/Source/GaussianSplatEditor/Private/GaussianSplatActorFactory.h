@@ -18,6 +18,7 @@ public:
 	// BEGIN: UActorFactory Impl
 	virtual bool CanCreateActorFrom(const FAssetData& AssetData, FText& OutErrorMsg) override;
 	virtual void PostSpawnActor(UObject* Asset, AActor* NewActor) override;
+	virtual void PostPlaceAsset(TArrayView<const FTypedElementHandle> InHandles, const FAssetPlacementInfo& InPlacementInfo, const FPlacementOptions& InPlacementOptions) override;
 	virtual UObject* GetAssetFromActorInstance(AActor* Instance) override;
 	// END: UActorFactory Impl
 };

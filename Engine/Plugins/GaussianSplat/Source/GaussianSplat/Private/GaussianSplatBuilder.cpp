@@ -4,6 +4,7 @@
 #include "GaussianSplatCommon.h"
 #include "GaussianSplatRenderResource.h"
 #include "Async/ParallelFor.h"
+#include "CoreGlobals.h"
 
 bool FGaussianSplatBuilder::IsValid() const
 {
@@ -63,6 +64,36 @@ uint64 FGaussianSplatBuilder::GetMaxBufferBytes()
 int64 FGaussianSplatBuilder::GetMaxSplatCount(int32 SHDimension, bool bQuantizedFormat)
 {
 	return int64(GetMaxBufferBytes() / FGaussianSplatRenderResource::GetSplatStrideForFormat(SHDimension, bQuantizedFormat));
+}
+
+uint64 FGaussianSplatBuilder::GetMaxDerivedDataSizeInBytes()
+{
+	return MaxDerivedDataSizeInBytes;
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+void FGaussianSplatBuilder::SetMaxDerivedDataSizeInBytes(uint64 SizeInBytes)
+{
+	check(GIsAutomationTesting);
+	MaxDerivedDataSizeInBytes = FMath::Clamp(SizeInBytes, uint64(1), uint64(MAX_int32 - 1));
+}
+#endif
+
+uint64 FGaussianSplatBuilder::GetQuantizedDerivedDataSize(int32 NumSplats, int32 NumClusters, int32 SHDimension)
+{
+	const uint64 HeaderBytes =
+		sizeof(int32)   // NumSplats
+		+ sizeof(int32) // SHDegree
+		+ sizeof(int32) // NumClusters
+		+ sizeof(int32) // DataNum (number of uint32 elements)
+		+ sizeof(FGaussianSplatFormatQuantized::PositionScaleBias)
+		+ sizeof(FGaussianSplatFormatQuantized::ScaleScaleBias)
+		+ sizeof(FGaussianSplatFormatQuantized::ColorScaleBias)
+		+ sizeof(FGaussianSplatFormatQuantized::SHScaleBias);
+
+	const uint64 ClusterBytes = uint64(NumClusters) * sizeof(FGaussianSplatCluster);
+	const uint64 SplatBytes = uint64(NumSplats) * (4u + uint64(SHDimension)) * sizeof(uint32);
+	return HeaderBytes + ClusterBytes + SplatBytes;
 }
 
 void FGaussianSplatBuilder::CalculateBounds()

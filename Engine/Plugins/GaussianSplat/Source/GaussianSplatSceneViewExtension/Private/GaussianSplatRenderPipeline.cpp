@@ -114,7 +114,7 @@ static TAutoConsoleVariable<int32> CVarGaussianSplatShadingFrustumCull(
 static TAutoConsoleVariable<int32> CVarGaussianSplatClusterCulling(
 	TEXT("r.GaussianSplat.Debug.ClusterCulling"),
 	1,
-	TEXT("Bundle splats into clusters and apply view-based culling (default = 1)\n")
+	TEXT("Apply view-based culling to clusters (default = 1)\n")
 	TEXT("Requires debug mode to toggle"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
@@ -577,6 +577,9 @@ class FCullClustersCS : public FGlobalShader
 		SHADER_PARAMETER(FMatrix44f, LocalToWorld)
 
 		// Cluster data
+		SHADER_PARAMETER(uint32, EnableFrustumCulling)
+		SHADER_PARAMETER(uint32, NumSplats)
+		SHADER_PARAMETER(uint32, SplatIndexOffset)
 		SHADER_PARAMETER(uint32, NumClusters)
 		SHADER_PARAMETER(float, PointScaleFactor)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGaussianSplatCluster>, ClusterBuffer)
@@ -644,7 +647,6 @@ class FShadeGaussianSplatCS : public FGlobalShader
 
 		// Debug pipeline configurations require FShaderDebug=1
 		SHADER_PARAMETER(uint32, DebugGpuDrivenPipeline)
-		SHADER_PARAMETER(uint32, DebugClustering)
 		SHADER_PARAMETER(uint32, DebugFrustumCull)
 		SHADER_PARAMETER(uint32, DebugWriteSortKeys)
 
@@ -654,6 +656,7 @@ class FShadeGaussianSplatCS : public FGlobalShader
 
 		// Buffer data
 		SHADER_PARAMETER(uint32, NumSplats)
+		SHADER_PARAMETER(uint32, SplatIndexOffset)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, GaussianSplatBuffer)
 
 		// Cluster dispatch
@@ -665,8 +668,6 @@ class FShadeGaussianSplatCS : public FGlobalShader
 		// Compression
 		SHADER_PARAMETER(uint32, BufferFormat)
 		SHADER_PARAMETER(uint32, BufferStride)
-		SHADER_PARAMETER(FVector3f, PositionScale)
-		SHADER_PARAMETER(FVector3f, PositionBias)
 		SHADER_PARAMETER(FVector3f, ScaleScale)
 		SHADER_PARAMETER(FVector3f, ScaleBias)
 		SHADER_PARAMETER(FVector3f, SHScale)
@@ -1315,6 +1316,7 @@ void RasterizeHardware(
 	const int32 SortedBufferIndex = GetGPUSortPassCount(KeyMask) % 2;
 
 	{
+		RDG_EVENT_SCOPE(GraphBuilder, "Sort");
 		FGPUSortPassParameters* PassParameters = GraphBuilder.AllocParameters<FGPUSortPassParameters>();
 		PassParameters->RemoteKeySRVs0 = GraphBuilder.CreateSRV(GPUSortKeysBuffer[0], PF_R32_UINT);
 		PassParameters->RemoteKeySRVs1 = GraphBuilder.CreateSRV(GPUSortKeysBuffer[1], PF_R32_UINT);
@@ -1363,6 +1365,7 @@ void RasterizeHardware(
 	const bool bGatherShadedSplats = bVertexAttributeFetch || IsGatherShadedSplatsEnabled(View.GetShaderPlatform());
 	if (bGatherShadedSplats)
 	{
+		RDG_EVENT_SCOPE(GraphBuilder, "Gather");
 		FRDGBufferRef GatheredShadedGaussianSplatBuffer = GraphBuilder.CreateBuffer(
 			bVertexAttributeFetch
 				? FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumSplats * GaussianSplatPackedRecordUInt32Count)
@@ -1435,6 +1438,7 @@ void RasterizeHardware(
 
 	// Rasterization
 	{
+		RDG_EVENT_SCOPE(GraphBuilder, "Raster");
 		FHardwareRasterizeGaussianSplatVS::FPermutationDomain VSPermutationVector;
 		VSPermutationVector.Set<FHardwareRasterizeGaussianSplatVS::FGatherShadedSplats>(bGatherShadedSplats);
 		VSPermutationVector.Set<FHardwareRasterizeGaussianSplatVS::FVertexAttributeFetch>(bVertexAttributeFetch);
@@ -1559,6 +1563,7 @@ void RasterizeHardware(
 
 	if (bStochasticDepth)
 	{
+		RDG_EVENT_SCOPE(GraphBuilder, "DepthResolve");
 		FGaussianSplatResolveDepthPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGaussianSplatResolveDepthPS::FParameters>();
 		PassParameters->DepthTexture = DepthTexture;
 		if (bVelocity)
@@ -1585,6 +1590,7 @@ void RasterizeHardware(
 	}
 	else if (bExpectedDepth)
 	{
+		RDG_EVENT_SCOPE(GraphBuilder, "DepthResolve");
 		FGaussianSplatExpectedDepthPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGaussianSplatExpectedDepthPS::FParameters>();
 		PassParameters->View = ViewUniformBuffer;
 		PassParameters->DepthMomentsTexture = DepthMomentsTexture;
@@ -1725,6 +1731,7 @@ void RasterizeTiledCompute(
 	);
 
 	{
+		RDG_EVENT_SCOPE(GraphBuilder, "TileBinning");
 		FTileCountGaussianSplatCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FTileCountGaussianSplatCS::FShaderDebug>(IsDebug());
 		TShaderMapRef<FTileCountGaussianSplatCS> ComputeShader(GetGlobalShaderMap(View.GetShaderPlatform()), PermutationVector);
@@ -1753,6 +1760,7 @@ void RasterizeTiledCompute(
 	);
 
 	{
+		RDG_EVENT_SCOPE(GraphBuilder, "TileBinning");
 		TShaderMapRef<FPrefixSumGaussianSplatCS> ComputeShader(GetGlobalShaderMap(View.GetShaderPlatform()));
 		FPrefixSumGaussianSplatCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FPrefixSumGaussianSplatCS::FParameters>();
 		{
@@ -1781,6 +1789,7 @@ void RasterizeTiledCompute(
 	const uint32 SortElementCount = NumSplats * MaxSplatOverlap;
 
 	{
+		RDG_EVENT_SCOPE(GraphBuilder, "TileBinning");
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(SortKeyBuffer, PF_R32_UINT), 0xffffffff);
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(NumSplatsPerTileBuffer, PF_R32_UINT), 0);
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(SplatIndexBuffer, PF_R32_UINT), 0xffffffff);
@@ -1820,6 +1829,7 @@ void RasterizeTiledCompute(
 	const uint32 KeyMask = 0xFFFFFFFF;
 	const int32 SortedBufferIndex = GetGPUSortPassCount(KeyMask) % 2;
 	{
+		RDG_EVENT_SCOPE(GraphBuilder, "Sort");
 		FGPUSortPassParameters* PassParameters = GraphBuilder.AllocParameters<FGPUSortPassParameters>();
 		{
 			PassParameters->RemoteKeySRVs0 = GraphBuilder.CreateSRV(GPUSortKeysBuffer[0], PF_R32_UINT);
@@ -1856,6 +1866,7 @@ void RasterizeTiledCompute(
 
 	// Tile rasterize
 	{
+		RDG_EVENT_SCOPE(GraphBuilder, "Raster");
 		TShaderMapRef<FTileRasterizeGaussianSplatCS> ComputeShader(GetGlobalShaderMap(View.GetShaderPlatform()));
 		FTileRasterizeGaussianSplatCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FTileRasterizeGaussianSplatCS::FParameters>();
 		{
@@ -1889,6 +1900,10 @@ static void RenderProxyInternal(
 	FRDGTextureRef SceneVelocityTexture)
 {
 	if (RenderProxy.NumSplats == 0)
+	{
+		return;
+	}
+	if (!ensureMsgf(RenderProxy.HasClusters(), TEXT("Nonempty Gaussian Splat proxies require clusters.")))
 	{
 		return;
 	}
@@ -1944,14 +1959,16 @@ static void RenderProxyInternal(
 
 	// Debug pipeline configurations
 	const bool bDebug = IsDebug();
-	const bool bShadeDebug = bDebug || !RenderProxy.HasClusters() || !bHWRaster;
+	const bool bShadeDebug = bDebug || !bHWRaster;
 	const bool bGpuDrivenPipeline = bHWRaster && (!bDebug || GaussianSplat::IsGPUDrivenPipeline());
-	const bool bClusterDispatch = bGpuDrivenPipeline && RenderProxy.HasClusters() && (!bDebug || IsClusterCullingEnabled());
+	const bool bClusterFrustumCull = bGpuDrivenPipeline && (!bDebug || IsClusterCullingEnabled());
 	const bool bShadeFrustumCull = !bDebug || IsFrustumCullingEnabledForShading();
-	if (!bClusterDispatch)
+	if (!bGpuDrivenPipeline)
 	{
-		NumSplats = RenderProxy.GetNumLOD0Splats();
+		NumSplats = RenderProxy.GetNumSplats(RenderProxy.GetFinestLODLevel());
 	}
+
+	const uint32 SplatIndexOffset = NumSplats <= RenderProxy.GetNumSplats(RenderProxy.GetFinestLODLevel()) ? RenderProxy.FinestResidentSplatOffset : 0;
 	FRDGBufferRef SplatCountBuffer = nullptr;
 
 	FRDGBufferRef SortKeyBuffer = nullptr;
@@ -1967,17 +1984,16 @@ static void RenderProxyInternal(
 	// Cluster culling
 	FRDGBufferRef ClusterCountBuffer = nullptr;
 	FRDGBufferRef ClusterIndexBuffer = nullptr;
-	FRDGBufferRef ClusterBuffer = nullptr;
-	if (bClusterDispatch)
+	FRDGBufferRef ClusterBuffer = GraphBuilder.RegisterExternalBuffer(RenderProxy.ClusterBuffer);
+	ClusterIndexBuffer = GraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), RenderProxy.NumClusters), TEXT("GaussianSplat.ClusterIndexBuffer"));
+	ClusterCountBuffer = GraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), TEXT("GaussianSplat.ClusterCount"));
+
+	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ClusterCountBuffer, PF_R32_UINT), 0u);
+
 	{
-		ClusterIndexBuffer = GraphBuilder.CreateBuffer(
-			FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), RenderProxy.NumClusters), TEXT("GaussianSplat.ClusterIndexBuffer"));
-		ClusterCountBuffer = GraphBuilder.CreateBuffer(
-			FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), TEXT("GaussianSplat.ClusterCount"));
-
-		ClusterBuffer = GraphBuilder.RegisterExternalBuffer(RenderProxy.ClusterBuffer);
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ClusterCountBuffer, PF_R32_UINT), 0u);
-
+		RDG_EVENT_SCOPE(GraphBuilder, "Cull");
 		TShaderMapRef<FCullClustersCS> ComputeShader(GetGlobalShaderMap(View.GetShaderPlatform()));
 		FCullClustersCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCullClustersCS::FParameters>();
 		{
@@ -1986,11 +2002,14 @@ static void RenderProxyInternal(
 			PassParameters->LocalToWorld = RenderProxy.LocalToWorld;
 
 			// Cluster info
+			PassParameters->EnableFrustumCulling = bClusterFrustumCull ? 1u : 0u;
+			PassParameters->NumSplats = NumSplats;
+			PassParameters->SplatIndexOffset = SplatIndexOffset;
 			PassParameters->NumClusters = RenderProxy.NumClusters;
 			PassParameters->PointScaleFactor = RenderProxy.PointScaleFactor;
 			PassParameters->ClusterBuffer = GraphBuilder.CreateSRV(ClusterBuffer);
 
-			PassParameters->LOD = CVarGaussianSplatLOD.GetValueOnRenderThread();
+			PassParameters->LOD = !bGpuDrivenPipeline || RenderProxy.GetNumSplats(RenderProxy.GetFinestLODLevel()) == RenderProxy.NumSplats ? 0 : CVarGaussianSplatLOD.GetValueOnRenderThread();
 			PassParameters->ErrorThreshold = CVarGaussianSplatErrorThreshold.GetValueOnRenderThread();
 
 			// Output
@@ -2011,13 +2030,12 @@ static void RenderProxyInternal(
 
 	// Shade splats
 	{
-		FRDGBufferRef ShadeIndirectArgs = nullptr;
-		if (bClusterDispatch)
-		{
-			ShadeIndirectArgs = GraphBuilder.CreateBuffer(
-				FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("GaussianSplat.ShadeIndirectArgs")
-			);
+		RDG_EVENT_SCOPE(GraphBuilder, "Shade");
+		FRDGBufferRef ShadeIndirectArgs = GraphBuilder.CreateBuffer(
+			FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("GaussianSplat.ShadeIndirectArgs")
+		);
 
+		{
 			FGaussianSplatShadeIndirectArgsCS::FParameters* Parameters = GraphBuilder.AllocParameters<FGaussianSplatShadeIndirectArgsCS::FParameters>();
 			Parameters->ClusterCountBuffer = GraphBuilder.CreateSRV(ClusterCountBuffer, PF_R32_UINT);
 			Parameters->DimensionLimit = FUintVector2(GRHIMaxDispatchThreadGroupsPerDimension.X, GRHIMaxDispatchThreadGroupsPerDimension.Y);
@@ -2055,7 +2073,6 @@ static void RenderProxyInternal(
 
 			// Debug pipeline configurations
 			PassParameters->DebugGpuDrivenPipeline = bGpuDrivenPipeline ? 1u : 0u;
-			PassParameters->DebugClustering = bClusterDispatch ? 1u : 0u;
 			PassParameters->DebugFrustumCull = bShadeFrustumCull ? 1u : 0u;
 			PassParameters->DebugWriteSortKeys = bHWRaster ? 1u : 0u;
 
@@ -2065,29 +2082,18 @@ static void RenderProxyInternal(
 
 			// Splats
 			PassParameters->NumSplats = NumSplats;
+			PassParameters->SplatIndexOffset = SplatIndexOffset;
 			PassParameters->GaussianSplatBuffer = GraphBuilder.CreateSRV(GaussianSplatBuffer);
 
 			// Cluster dispatch
-			if (bClusterDispatch)
-			{
-				PassParameters->ClusterBuffer = GraphBuilder.CreateSRV(ClusterBuffer);
-				PassParameters->ClusterIndexBuffer = GraphBuilder.CreateSRV(ClusterIndexBuffer, PF_R32_UINT);
-				PassParameters->ClusterCountBuffer = GraphBuilder.CreateSRV(ClusterCountBuffer, PF_R32_UINT);
-				PassParameters->IndirectArgs = ShadeIndirectArgs;
-			}
-			else
-			{
-				// Default bindings when disabled
-				PassParameters->ClusterBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FGaussianSplatCluster)));
-				PassParameters->ClusterIndexBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultBuffer(GraphBuilder, sizeof(uint32)), PF_R32_UINT);
-				PassParameters->ClusterCountBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultBuffer(GraphBuilder, sizeof(uint32)), PF_R32_UINT);
-			}
+			PassParameters->ClusterBuffer = GraphBuilder.CreateSRV(ClusterBuffer);
+			PassParameters->ClusterIndexBuffer = GraphBuilder.CreateSRV(ClusterIndexBuffer, PF_R32_UINT);
+			PassParameters->ClusterCountBuffer = GraphBuilder.CreateSRV(ClusterCountBuffer, PF_R32_UINT);
+			PassParameters->IndirectArgs = ShadeIndirectArgs;
 
 			// Compression
 			PassParameters->BufferFormat = RenderProxy.BufferFormat;
 			PassParameters->BufferStride = RenderProxy.GpuDataStride;
-			PassParameters->PositionScale = RenderProxy.PositionScale;
-			PassParameters->PositionBias = RenderProxy.PositionBias;
 			PassParameters->ScaleScale = RenderProxy.ScaleScale;
 			PassParameters->ScaleBias = RenderProxy.ScaleBias;
 			PassParameters->ColorScale = RenderProxy.ColorScale;
@@ -2117,22 +2123,14 @@ static void RenderProxyInternal(
 			PassParameters->SortKeyBits        = GetSortKeyBits(View.GetShaderPlatform());
 		}
 
-		if (bClusterDispatch)
-		{
-			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GaussianSplat.Shade(Clusters)"), ERDGPassFlags::Compute, ComputeShader, PassParameters, ShadeIndirectArgs, 0);
-		}
-		else
-		{
-			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(PassParameters->NumSplats, FShadeGaussianSplatCS::GetThreadGroupSize1D());
-			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GaussianSplat.Shade"), ERDGPassFlags::Compute, ComputeShader, PassParameters, GroupCount);
-		}
+		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GaussianSplat.Shade(Clusters)"), ERDGPassFlags::Compute, ComputeShader, PassParameters, ShadeIndirectArgs, 0);
 	}
 
 	// Rasterization
 	if (bHWRaster)
 	{
 		const ERenderTargetLoadAction ColorLoadAction = bUsesScratch ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad;
-		const uint32 NumClusters = bClusterDispatch ? RenderProxy.NumClusters : 0u;
+		const uint32 NumClusters = RenderProxy.NumClusters;
 		RasterizeHardware(GraphBuilder, View, ViewUniformBuffer, DownsampleFactor, SceneDepthTexture, SceneVelocityTexture, NumSplats, ShadedGaussianSplatBuffer, RasterTarget, SplatCountBuffer,
 			SortKeyBuffer, SplatIndexBuffer, NumClusters, ClusterCountBuffer, RenderStats, ColorLoadAction);
 	}
@@ -2145,6 +2143,7 @@ static void RenderProxyInternal(
 	// Post-processing
 	if (bUsesScratch)
 	{
+		RDG_EVENT_SCOPE(GraphBuilder, "Composite");
 		FInverseToneCurvePostBlendPS::FParameters* Params = GraphBuilder.AllocParameters<FInverseToneCurvePostBlendPS::FParameters>();
 		Params->RenderTargets[0]           = FRenderTargetBinding(Output.Texture, ERenderTargetLoadAction::ELoad);
 		Params->View                       = View.ViewUniformBuffer;
@@ -2211,6 +2210,7 @@ void GaussianSplat::Render(
 
 		if (SceneDepthTexture != nullptr && GaussianSplat::IsHardwareRasterization(View.GetShaderPlatform()))
 		{
+			RDG_EVENT_SCOPE(GraphBuilder, "Composite");
 			const FRDGTextureDesc DepthDesc = FRDGTextureDesc::Create2D(
 				DownsampledViewport.Extent,
 				SceneDepthTexture->Desc.Format,
@@ -2251,6 +2251,7 @@ void GaussianSplat::Render(
 
 	if (DownsampledSceneDepthTexture != nullptr)
 	{
+		RDG_EVENT_SCOPE(GraphBuilder, "Composite");
 		const bool bVelocity = IsVelocityEnabled()
 			&& SceneVelocityTexture != nullptr
 			&& EnumHasAnyFlags(SceneVelocityTexture->Desc.Flags, TexCreate_RenderTargetable);

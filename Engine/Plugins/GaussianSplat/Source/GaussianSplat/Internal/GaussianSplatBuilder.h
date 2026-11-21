@@ -31,12 +31,21 @@ struct FGaussianSplatBuilder
 	// Maximum number of runtime splats, across every LOD level, that fit GetMaxBufferBytes
 	UE_API static int64 GetMaxSplatCount(int32 SHDimension, bool bQuantizedFormat);
 
+	UE_API static uint64 GetMaxDerivedDataSizeInBytes();
+	UE_API static uint64 GetQuantizedDerivedDataSize(int32 NumSplats, int32 NumClusters, int32 SHDimension);
+
+#if WITH_DEV_AUTOMATION_TESTS
+	UE_API static void SetMaxDerivedDataSizeInBytes(uint64 SizeInBytes);
+#endif
+
 	FBox3f												Bounds = FBox3f(EForceInit::ForceInit);
 	int32												SHDegree = 0;
 	EGaussianSplatCoordinateSpace				CoordinateSpace = EGaussianSplatCoordinateSpace::LH_FRU;
 	TArray<FGaussianSplatFormatFloat::FBaseData>	BaseData;
 	TArray<FVector3f>									SHData;
 
+private:
+	inline static uint64 MaxDerivedDataSizeInBytes = MAX_int32 - 1;
 };
 
 #undef UE_API

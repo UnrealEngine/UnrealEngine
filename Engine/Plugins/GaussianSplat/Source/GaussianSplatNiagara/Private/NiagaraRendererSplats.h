@@ -52,6 +52,7 @@ private:
 
 	/** Splat data */
 	TRefCountPtr<FRDGPooledBuffer> SplatBuffer;
+	TRefCountPtr<FRDGPooledBuffer> ClusterBuffer;
 	uint32 SplatBufferCapacity = 0;
 	uint64 LastBuiltFrameCounter = MAX_uint64;
 

@@ -10,7 +10,10 @@
 float4x4 LocalToWorld;
 
 // Clusters
+uint NumSplats;
+uint SplatIndexOffset;
 uint NumClusters;
+uint EnableFrustumCulling;
 float PointScaleFactor;
 StructuredBuffer<FGaussianSplatCluster> ClusterBuffer;
 
@@ -29,7 +32,6 @@ RWBuffer<uint> RWClusterCount;
 float ComputeErrorInPixels(uint ClusterIndex, float4x4 LocalToTranslatedWorld)
 {
 	const FGaussianSplatCluster Cluster = ClusterBuffer[ClusterIndex];
-	
 	float DepthScale = 1.0f;
 	bool bIsPerspective = !IsOrthoProjection(PrimaryView.ViewToClip);
 	if (bIsPerspective)
@@ -45,7 +47,6 @@ float ComputeErrorInPixels(uint ClusterIndex, float4x4 LocalToTranslatedWorld)
 		float CosTheta = Z * rsqrt(dot(BoundsCenterView.xy, BoundsCenterView.xy) + Z * Z);
 		DepthScale = rcp(Z * CosTheta);
 	}
-	
 	float NormalizedErrorPixels = DepthScale * (0.5f * PrimaryView.ViewSizeAndInvSize.x) / PrimaryView.ClipToView[0][0];
 	float BoundsMinScaleWorld = min3(length(LocalToWorld[0].xyz), length(LocalToWorld[1].xyz), length(LocalToWorld[2].xyz));
 	float ErrorPixel = Cluster.Error * NormalizedErrorPixels * BoundsMinScaleWorld;
@@ -74,20 +75,22 @@ void MainCS(
 	float4x4 LocalToTranslatedWorld = LocalToWorld;
 	LocalToTranslatedWorld[3] = float4(TranslatedWorldOrigin, LocalToWorld[3].w);
 
-	const float3 BoundsCenter = 0.5f * (Cluster.BoundsMax + Cluster.BoundsMin);
-	const float3 BoundsExtent = 0.5f * (Cluster.BoundsMax - Cluster.BoundsMin) * max(1.0f, PointScaleFactor);
-
-	const FFrustumCullData Cull = BoxCullFrustum(
-		BoundsCenter,
-		BoundsExtent,
-		LocalToTranslatedWorld,
-		PrimaryView.TranslatedWorldToClip,
-		PrimaryView.ViewToClip,
-		IsOrthoProjection(PrimaryView.ViewToClip),
-		true,
-		false);
-	
-	bool bVisible = Cull.bIsVisible;
+	bool bVisible = Cluster.SplatOffset >= SplatIndexOffset && Cluster.SplatOffset - SplatIndexOffset < NumSplats;
+	if (bVisible && EnableFrustumCulling != 0u)
+	{
+		const float3 BoundsCenter = 0.5f * (Cluster.BoundsMax + Cluster.BoundsMin);
+		const float3 BoundsExtent = 0.5f * (Cluster.BoundsMax - Cluster.BoundsMin) * max(1.0f, PointScaleFactor);
+		const FFrustumCullData Cull = BoxCullFrustum(
+			BoundsCenter,
+			BoundsExtent,
+			LocalToTranslatedWorld,
+			PrimaryView.TranslatedWorldToClip,
+			PrimaryView.ViewToClip,
+			IsOrthoProjection(PrimaryView.ViewToClip),
+			true,
+			false);
+		bVisible = Cull.bIsVisible;
+	}
 	if (bVisible)
 	{
 		// Static LOD
