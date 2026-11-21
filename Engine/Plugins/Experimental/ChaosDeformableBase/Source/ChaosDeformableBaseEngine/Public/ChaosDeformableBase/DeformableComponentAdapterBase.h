@@ -3,7 +3,9 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/Tuple.h"
 #include "Components/SkinnedMeshComponent.h"
 
 class UChaosDeformableAssetBase;
@@ -15,6 +17,14 @@ enum class EClothingTeleportMode : uint8;
 namespace UE::Chaos::Deformable
 {
 	class FCollisionSources;
+
+	/** One simulation group's composition: its render group id and the asset models recomposing it, in bind order. */
+	template<typename AssetType>
+	struct TSimulationGroupDescriptor
+	{
+		int32 SimulationGroupId = INDEX_NONE;
+		TArray<TPair<const AssetType*, int32>> AssetModels;
+	};
 
 	/**
 	 * Common host adapter for the deformable asset family simulation proxies.
@@ -94,5 +104,26 @@ namespace UE::Chaos::Deformable
 
 	protected:
 		virtual ~IDeformableComponentAdapterBase() = default;
+
+		/** Append the default simulation groups: one group per simulated model, plus one group per linked id sharing that model. */
+		template<typename AssetType>
+		void GatherModelSimulationGroups(TConstArrayView<const AssetType*> Assets, TArray<TSimulationGroupDescriptor<AssetType>>& OutSimulationGroups) const
+		{
+			for (const AssetType* const Asset : Assets)
+			{
+				const int32 NumModels = Asset ? Asset->GetNumSimulationModels() : 0;
+				for (int32 ModelIndex = 0; ModelIndex < NumModels; ++ModelIndex)
+				{
+					for (int32 SimulationGroupId = GetSimulationGroupId(Asset, ModelIndex);
+						SimulationGroupId != INDEX_NONE;
+						SimulationGroupId = GetNextLinkedSimulationGroupId(SimulationGroupId))
+					{
+						TSimulationGroupDescriptor<AssetType>& Descriptor = OutSimulationGroups.AddDefaulted_GetRef();
+						Descriptor.SimulationGroupId = SimulationGroupId;
+						Descriptor.AssetModels.Emplace(Asset, ModelIndex);
+					}
+				}
+			}
+		}
 	};
 }

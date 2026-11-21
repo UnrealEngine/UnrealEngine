@@ -29,7 +29,7 @@ bool UClothAssetEditorSkeletalMeshConverter::ExportToSkeletalMesh(const UChaosCl
 
 	int32 MaterialOffset = 0;
 
-	const int32 NumModels = ClothAssetBase.GetNumClothSimulationModels();
+	const int32 NumModels = ClothAssetBase.GetNumSimulationModels();
 
 	for (int32 ModelIndex = 0; ModelIndex < NumModels; ++ModelIndex)
 	{

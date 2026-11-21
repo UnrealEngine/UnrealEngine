@@ -235,34 +235,9 @@ void UChaosClothAsset::Serialize(FArchive& Ar)
 	{
 		{
 			LLM_SCOPE_BYNAME(TEXT("Physics/ClothRendering"));
-			if (Ar.IsLoading())
+			if (!SerializeCookedRenderData(Ar))
 			{
-				SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
-				GetResourceForRendering()->Serialize(Ar, this);
-#if WITH_EDITOR
-				EstablishCookedHeadKey();
-#else
-				UE_LOGF(LogChaosClothAsset, Display, "[%ls] Serialize: cooked load.", *GetName());
-#endif
-			}
-			else if (Ar.IsSaving())
-			{
-#if WITH_EDITOR
-				if (FSkeletalMeshRenderData* const LocalRenderData = GetSerializeRenderData(Ar))
-				{
-					LocalRenderData->Serialize(Ar, this);
-				}
-				else
-				{
-					return;  // SetError already called inside GetSerializeRenderData
-				}
-#else
-				GetResourceForRendering()->Serialize(Ar, this);
-#endif
-			}
-			else
-			{
-				GetResourceForRendering()->Serialize(Ar, this);
+				return;
 			}
 		}
 
@@ -317,35 +292,6 @@ void UChaosClothAsset::ExecuteBuildInternal(FSkinnedAssetBuildContext& Context)
 	// Build the material channel data used by the texture streamer
 	UpdateUVChannelData(true);
 }
-
-void UChaosClothAsset::BeginBuildInternal(FSkinnedAssetBuildContext& Context)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAsset::BeginBuildInternal);
-
-	SetInternalFlags(EInternalObjectFlags::Async);
-
-	// Unregister all instances of this component
-	Context.RecreateRenderStateContext = MakeUnique<FSkinnedMeshComponentRecreateRenderStateContext>(this, false);
-
-	// Release the render data resources.
-	ReleaseResources();
-
-	// Flush the resource release commands to the rendering thread to ensure that the build doesn't occur while a resource is still
-	// allocated, and potentially accessing the UChaosClothAsset.
-	ReleaseResourcesFence.Wait();
-
-	// Lock all properties that should not be modified/accessed during async post-load
-	USkinnedAsset::AcquireAsyncProperty();
-}
-
-void UChaosClothAsset::FinishBuildInternal(FSkinnedAssetBuildContext& Context)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAsset::FinishBuildInternal);
-
-	ClearInternalFlags(EInternalObjectFlags::Async);
-
-	USkinnedAsset::ReleaseAsyncProperty();
-}
 #endif // #if WITH_EDITOR
 
 #if WITH_EDITOR
@@ -389,14 +335,7 @@ void UChaosClothAsset::BeginPostLoadAssetImpl(FSkinnedAssetPostLoadContext& Cont
 	// Build the cloth simulation model
 	BuildClothSimulationModel();  // TODO: Cache ClothSimulationModel in the DDC
 
-	// Convert PerPlatForm data to PerQuality if perQuality data have not been serialized.
-	// Also test default value, since PerPlatformData can have Default !=0 and no PerPlatform data overrides.
-	const bool bConvertMinLODData = (MinQualityLevelLOD.PerQuality.Num() == 0 && MinQualityLevelLOD.Default == 0) && (MinLod.PerPlatform.Num() != 0 || MinLod.Default != 0);
-	if (IsMinLodQualityLevelEnable() && bConvertMinLODData)
-	{
-		constexpr bool bRequireAllPlatformsKnownTrue = true;
-		MinQualityLevelLOD.ConvertQualityLevelDataUsingCVar(MinLod.PerPlatform, MinLod.Default, bRequireAllPlatformsKnownTrue);
-	}
+	ConvertMinLodToQualityLevel();
 }
 
 void UChaosClothAsset::ExecutePostLoadAssetImpl(FSkinnedAssetPostLoadContext& Context)
@@ -664,29 +603,7 @@ void UChaosClothAsset::BuildClothSimulationModel(TArray<FChaosDeformableLodTrans
 
 FString UChaosClothAsset::GetAsyncPropertyName(uint64 Property) const
 {
-	// Async property bits are partitioned: base class uses bits 0-31, derived classes use bits 32-63
-	// (the generic AcquireAsyncProperty template in UChaosDeformableAssetBase shifts derived enum values left by 32).
-	constexpr uint64 DerivedShift = 32ull;
-	constexpr uint64 BaseMask = (1ull << DerivedShift) - 1ull;
-
-	FString Result;
-	if (const uint64 DerivedBits = Property >> DerivedShift)
-	{
-		Result = StaticEnum<EClothAssetAsyncProperties>()->GetValueOrBitfieldAsString(DerivedBits);
-	}
-	if (const uint64 BaseBits = Property & BaseMask)
-	{
-		const FString BaseName = Super::GetAsyncPropertyName(BaseBits);
-		if (!BaseName.IsEmpty())
-		{
-			if (!Result.IsEmpty())
-			{
-				Result += TEXT("|");
-			}
-			Result += BaseName;
-		}
-	}
-	return Result;
+	return GetAsyncPropertyNameWithDerived<EClothAssetAsyncProperties>(Property);
 }
 
 #if WITH_EDITOR
@@ -779,7 +696,12 @@ FString UChaosClothAsset::BuildDerivedDataKey(const ITargetPlatform* TargetPlatf
 }
 #endif // WITH_EDITOR
 
-bool UChaosClothAsset::HasValidClothSimulationModels() const
+TSharedPtr<const FChaosDeformableSimulationModelBase> UChaosClothAsset::GetSimulationModel(int32 /*ModelIndex*/) const
+{
+	return ClothSimulationModel;
+}
+
+bool UChaosClothAsset::HasValidSimulationModels() const
 {
 	return ClothSimulationModel && ClothSimulationModel->GetNumLods();
 }
@@ -863,7 +785,7 @@ UChaosClothAssetBase* UChaosClothAsset::CreatePreviewAssetCopy(UObject* Outer, E
 		RenderData->LODRenderData.Num() &&
 		RenderData->LODRenderData[0].GetTotalFaces();
 
-	return !bHasRenderData && HasValidClothSimulationModels() ?
+	return !bHasRenderData && HasValidSimulationModels() ?
 		CreateSimModelPreviewAsset(*this, Outer, Flags, FClothEngineTools::GetSimPreviewMaterial()) :
 		nullptr;  // The asset already has render data; the thumbnail renderer will use the asset itself.
 }

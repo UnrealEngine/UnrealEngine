@@ -17,6 +17,7 @@ public class MetaHumanCrowdEditor : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"ChaosClothAssetEngine",
+			"ChaosDeformableBaseEngine",
 			"ChaosOutfitAssetEngine",
 			"DataflowEngine",
 			"HairStrandsCore",

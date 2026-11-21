@@ -46,11 +46,7 @@ namespace UE::Chaos::ClothAsset
 		CHAOSCLOTHASSETENGINE_API virtual TSharedPtr<const FChaosClothSimulationModel> GetActiveClothSimulationModel(const UChaosClothAssetBase* Asset, int32 ModelIndex) const;
 
 		/** One simulation group's composition: its render group id and the asset models recomposing it, in bind order. */
-		struct FSimulationGroupDescriptor
-		{
-			int32 SimulationGroupId = INDEX_NONE;
-			TArray<TPair<const UChaosClothAssetBase*, int32>> AssetModels;
-		};
+		using FSimulationGroupDescriptor = UE::Chaos::Deformable::TSimulationGroupDescriptor<UChaosClothAssetBase>;
 
 		/**
 		 * Append a descriptor for every simulation group to write simulation data for.

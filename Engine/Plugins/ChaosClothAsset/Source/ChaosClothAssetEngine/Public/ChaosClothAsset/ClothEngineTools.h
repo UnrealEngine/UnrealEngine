@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "Math/Vector2D.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/Tuple.h"
 #include "PointWeightMap.h"
 
 #define UE_API CHAOSCLOTHASSETENGINE_API
@@ -13,6 +15,7 @@ class FSkeletalMeshRenderData;
 class UChaosClothAssetBase;
 class UMaterialInterface;
 struct FManagedArrayCollection;
+struct FMeshToMeshVertData;
 class FName;
 class FSkeletalMeshLODModel;
 struct FReferenceSkeleton;
@@ -46,6 +49,9 @@ namespace UE::Chaos::ClothAsset
 		static UE_API FPointWeightMap GetMaxDistanceWeightMap(const FCollectionClothConstFacade& ClothFacade, const ::Chaos::Softs::FCollectionPropertyConstFacade& PropertyFacade, const int32 NumLodSimVertices);
 		/** Retrieve the MaxDistance weight map from the cloth collection. Return an empty map if the collection doesn't match the requested NumLodSimVertices. */
 		static UE_API FPointWeightMap GetMaxDistanceWeightMap(const TSharedRef<const FManagedArrayCollection>& ClothCollection, const int32 NumLodSimVertices);
+
+		/** Append the Proxy Deformer mapping of every render pattern carrying one in the cloth collection, paired with the pattern's render positions. */
+		static UE_API void GetRenderPatternDeformerMappings(const TSharedRef<const FManagedArrayCollection>& ClothCollection, TArray<TPair<TConstArrayView<FVector3f>, TArray<FMeshToMeshVertData>>>& OutMappings);
 
 		/** Calculate ReferenceBone from bone closest to the root of all used bones */
 		static UE_API int32 CalculateReferenceBoneIndex(const TArray<int32>& UsedBones, const FReferenceSkeleton& ReferenceSkeleton);

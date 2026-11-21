@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ChaosDeformableBase/DeformablePieceBase.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
@@ -23,22 +24,11 @@ struct FManagedArrayCollection;
 struct FSkeletalMaterial;
 
 USTRUCT()
-struct FChaosOutfitPiece final
+struct FChaosOutfitPiece final : public FChaosDeformablePieceBase
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
-	FName Name;
-
-	UPROPERTY()
-	FGuid AssetGuid;
-
-	UPROPERTY()
-	TObjectPtr<const UPhysicsAsset> PhysicsAsset;
-
 	TSharedRef<FChaosClothSimulationModel> ClothSimulationModel;
-
-	TArray<TSharedRef<const FManagedArrayCollection>> Collections;
 
 	UE_API FChaosOutfitPiece();
 	UE_API ~FChaosOutfitPiece();
@@ -61,13 +51,22 @@ struct FChaosOutfitPiece final
 
 	UE_API bool Serialize(FArchive& Ar);
 
-private:
-	friend UChaosOutfit;
-
-	void DeepCopyCollections(const TArray<TSharedRef<const FManagedArrayCollection>>& Other);
-
+	/** Remap the piece's simulation bone indices onto a merged skeleton, called by the shared render data merge. */
 	void RemapBoneIndices(const TArray<int32>& BoneMap);
 };
+
+namespace UE::Chaos::OutfitAsset
+{
+	/**
+	 * Serialize the per-LOD collections of a piece, shared by the assets assembled from pieces (outfit and deformable assets).
+	 * @param PieceName Name used in the cook trim logs.
+	 * @param bTrimOnCook Whether to only cook the cloth data needed at runtime, see FClothEngineTools::TrimClothCollectionOnCook. Only valid for cloth collections.
+	 */
+	UE_API void SerializePieceCollections(FArchive& Ar, TArray<TSharedRef<const FManagedArrayCollection>>& Collections, const FString& PieceName, bool bTrimOnCook);
+
+	/** Serialize the per-LOD collections of the data spanning several pieces (e.g. the springs between pieces). */
+	UE_API void SerializeCrossPieceCollections(FArchive& Ar, TArray<TSharedRef<const FManagedArrayCollection>>& Collections);
+}
 
 template<>
 struct TStructOpsTypeTraits<FChaosOutfitPiece> : public TStructOpsTypeTraitsBase2<FChaosOutfitPiece>
@@ -196,15 +195,6 @@ public:
 		Init(OutPieces, OutReferenceSkeleton, OutSkeletalMeshRenderData, OutMaterials, OutOutfitCollection, EmptyCrossClothCollections);
 	}
 private:
-	template<typename InLODRenderDataType, typename OutLODRenderDataType>
-	static void MergeLODRenderDatas(
-		const InLODRenderDataType& LODRenderData,
-		const TArray<FGuid>& AssetGuids,
-		const int32 MaterialOffset,
-		const FReferenceSkeleton& ReferenceSkeleton,
-		const TArray<int32>& BoneMap,
-		OutLODRenderDataType& OutLODRenderData);
-
 	template<typename InRenderDataType, typename OutRenderDataType, typename PiecesType>
 	static void Merge(
 		const FReferenceSkeleton& InReferenceSkeleton,

@@ -74,10 +74,10 @@ namespace UE::Chaos::OutfitAsset
 			UE::Geometry::FDynamicMeshNormalOverlay* const NormalOverlay = DynamicMesh.Attributes()->PrimaryNormals();
 
 			constexpr int32 LodIndex = 0;
-			const int32 NumModels = Asset.GetNumClothSimulationModels();
+			const int32 NumModels = Asset.GetNumSimulationModels();
 			for (int32 ModelIndex = 0; ModelIndex < NumModels; ++ModelIndex)
 			{
-				const TSharedPtr<const FChaosClothSimulationModel> Model = Asset.GetClothSimulationModel(ModelIndex);
+				const TSharedPtr<const FChaosDeformableSimulationModelBase> Model = Asset.GetSimulationModel(ModelIndex);
 				if (Model.IsValid() && Model->IsValidLodIndex(LodIndex))
 				{
 					const TConstArrayView<FVector3f> Positions = Model->GetPositions(LodIndex);
@@ -230,7 +230,7 @@ namespace UE::Chaos::OutfitAsset
 		virtual bool CanRender(const UE::Dataflow::FRenderableTypeInstance& Instance) const override
 		{
 			const UChaosClothAssetBase* const AssetBase = GetOutfitAsset(Instance, nullptr);
-			return AssetBase && AssetBase->HasValidClothSimulationModels();
+			return AssetBase && AssetBase->HasValidSimulationModels();
 		}
 
 		virtual void GetPrimitiveComponents(

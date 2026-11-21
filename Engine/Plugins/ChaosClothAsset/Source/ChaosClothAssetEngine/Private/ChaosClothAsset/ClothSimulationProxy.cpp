@@ -197,7 +197,7 @@ namespace UE::Chaos::ClothAsset
 		// HardResetSimulation_GameThread expects to find Cloths added in this order, so update it if you change Cloths initialization order here.
 		for (const UChaosClothAssetBase* const Asset : ClothComponentAdapter.GetAssets())
 		{
-			const int32 NumClothSimulationModels = Asset ? Asset->GetNumClothSimulationModels() : 0;
+			const int32 NumClothSimulationModels = Asset ? Asset->GetNumSimulationModels() : 0;
 			FClothingSimulationCrossClothCollections& AssetCrossClothCollections = CrossClothCollections.AddDefaulted_GetRef();  // One entry per asset, null ones included
 			if (Asset)
 			{
@@ -332,7 +332,7 @@ namespace UE::Chaos::ClothAsset
 		int32 AssetIndex = 0;
 		for (const UChaosClothAssetBase* const Asset : ClothComponentAdapter.GetAssets())
 		{
-			const int32 NumClothSimulationModels = Asset ? Asset->GetNumClothSimulationModels() : 0;
+			const int32 NumClothSimulationModels = Asset ? Asset->GetNumSimulationModels() : 0;
 			check(CrossClothCollections.IsValidIndex(AssetIndex));
 			TMap<FGuid, const FClothingSimulationCloth*>& GuidToCloth = CrossClothCollections[AssetIndex++].GuidToCloth;
 			GuidToCloth.Reset();  // The cloths are recreated, the collections are unchanged
@@ -838,7 +838,7 @@ namespace UE::Chaos::ClothAsset
 		int32 ClothIndex = 0;
 		for (const UChaosClothAssetBase* const Asset : ClothComponentAdapter.GetAssets())
 		{
-			const int32 NumClothSimulationModels = Asset ? Asset->GetNumClothSimulationModels() : 0;
+			const int32 NumClothSimulationModels = Asset ? Asset->GetNumSimulationModels() : 0;
 			for (int32 ModelIndex = 0; ModelIndex < NumClothSimulationModels; ++ModelIndex)
 			{
 				if (ClothComponentAdapter.GetSimulationGroupId(Asset, ModelIndex) != INDEX_NONE)
@@ -862,7 +862,7 @@ namespace UE::Chaos::ClothAsset
 			SimulationGroup.SimulationGroupId = Descriptor.SimulationGroupId;
 			for (const TPair<const UChaosClothAssetBase*, int32>& AssetModel : Descriptor.AssetModels)
 			{
-				if (!AssetModel.Key || AssetModel.Value < 0 || AssetModel.Value >= AssetModel.Key->GetNumClothSimulationModels())
+				if (!AssetModel.Key || AssetModel.Value < 0 || AssetModel.Value >= AssetModel.Key->GetNumSimulationModels())
 				{
 					continue;  // An invalid selection contributes no vertices at bind or runtime
 				}
@@ -1170,7 +1170,7 @@ namespace UE::Chaos::ClothAsset
 			{
 				if (Asset)
 				{
-					for (int32 ModelIndex = 0; ModelIndex < Asset->GetNumClothSimulationModels(); ++ModelIndex)
+					for (int32 ModelIndex = 0; ModelIndex < Asset->GetNumSimulationModels(); ++ModelIndex)
 					{
 						const int32 SimulationGroupId = ClothComponentAdapter.GetSimulationGroupId(Asset, ModelIndex);
 						if (SimulationGroupId != INDEX_NONE &&  // INDEX_NONE means this model hasn't been added to the simulation

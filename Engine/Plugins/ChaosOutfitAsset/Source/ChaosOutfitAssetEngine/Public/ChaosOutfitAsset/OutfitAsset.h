@@ -44,13 +44,13 @@ public:
 
 private:
 	//~ Begin UChaosClothAssetBase interface
-	UE_API virtual bool HasValidClothSimulationModels() const override;
-	virtual int32 GetNumClothSimulationModels() const override
+	virtual bool HasValidSimulationModels() const override;
+	virtual int32 GetNumSimulationModels() const override
 	{
 		return Pieces.Num();
 	}
-	UE_API virtual FName GetClothSimulationModelName(int32 ModelIndex) const override;
-	UE_API virtual TSharedPtr<const FChaosClothSimulationModel> GetClothSimulationModel(int32 ModelIndex) const override;
+	virtual FName GetSimulationModelName(int32 ModelIndex) const override;
+	virtual TSharedPtr<const FChaosDeformableSimulationModelBase> GetSimulationModel(int32 ModelIndex) const override;
 	UE_API virtual const TArray<TSharedRef<const FManagedArrayCollection>>& GetCollections(int32 ModelIndex) const override;
 	UE_API virtual const UPhysicsAsset* GetPhysicsAssetForModel(int32 ModelIndex) const override;
 	UE_API virtual FGuid GetAssetGuid(int32 ModelIndex) const override;
@@ -85,7 +85,6 @@ private:
 	virtual void SetSkeleton(USkeleton* InSkeleton) override {}
 #if WITH_EDITOR
 	UE_API virtual FString BuildDerivedDataKey(const ITargetPlatform* TargetPlatform) override;
-	virtual void BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex) override;
 	virtual const TCHAR* GetDerivedDataPrefix() const override
 	{
 		return TEXT("CHAOSOUTFIT");
@@ -95,12 +94,14 @@ private:
 #endif
 	//~ End USkinnedAsset interface
 
+	//~ Begin UChaosDeformableAssetBase interface
+	virtual void PostSerializeCookedRenderData() override;
+	//~ End UChaosDeformableAssetBase interface
+
 	/** Return the number of LODs derived from Pieces (at least 1). */
 	int32 GetNumLODsFromPieces() const;
 
 #if WITH_EDITOR
-	struct FBuilder;  // Defined in OutfitAssetBuilder.h
-
 	/**
 	 * Create a preview copy with outfit-specific options.
 	 * @param Outer The outer object for the preview copy.

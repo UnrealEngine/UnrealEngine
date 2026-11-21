@@ -28,7 +28,7 @@ void FChaosOutfitAssetMakeOutfitNode::Evaluate(UE::Dataflow::FContext& Context, 
 
 		auto AddAsset = [&OutOutfit](const TObjectPtr<UChaosClothAssetBase>& InAsset)
 			{
-				if (InAsset && InAsset->GetNumClothSimulationModels())  // TODO Use future number of piece API instead
+				if (InAsset && InAsset->GetNumSimulationModels())  // TODO Use future number of piece API instead
 				{
 					OutOutfit->Add(*InAsset);
 				}

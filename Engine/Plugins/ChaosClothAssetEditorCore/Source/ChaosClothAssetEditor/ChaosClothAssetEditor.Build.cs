@@ -56,6 +56,7 @@ public class ChaosClothAssetEditor : ModuleRules
 				"ChaosCloth",
 				"ChaosClothAsset",
 				"ChaosClothAssetEngine",
+				"ChaosDeformableBaseEngine",
 				"ChaosClothAssetDataflowNodes",
 				"ClothingSystemEditor",
 				"ChaosClothAssetTools",

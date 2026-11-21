@@ -25,6 +25,7 @@ public class ChaosDeformableBaseEngine : ModuleRules
 			new string[]
 			{
 				"Chaos",
+				"ChaosCore",  // TAABB symbols used by the clothing mesh utils deformer mapping generation (DeformableSKMClothingAssetBase.cpp)
 				"ChaosCloth",  // Only for the physics asset and aggregate geometry collision extraction (CollisionSources.cpp)
 				"Core",
 				"RenderCore",

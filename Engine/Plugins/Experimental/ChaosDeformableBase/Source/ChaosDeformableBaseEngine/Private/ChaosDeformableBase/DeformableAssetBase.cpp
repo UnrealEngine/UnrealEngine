@@ -1,8 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosDeformableBase/DeformableAssetBase.h"
+#include "ChaosDeformableBase/DeformableRenderDataMerge.h"
+#include "ChaosDeformableBase/DeformableSimulationModelBase.h"
+#include "ChaosDeformableBase/DeformableSKMClothingAssetBase.h"
+#include "ComponentReregisterContext.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/SkinnedMeshComponent.h"
+#include "Containers/Set.h"
 #include "Modules/ModuleManager.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
+#include "SkeletalMeshTypes.h"
+#include "UObject/UObjectIterator.h"
 #if WITH_EDITOR
 #include "CoreGlobals.h"
 #include "DerivedDataCacheInterface.h"
@@ -195,6 +205,181 @@ void UChaosDeformableAssetBase::FinishAsyncCompilation()
 #endif
 }
 
+void UChaosDeformableAssetBase::OnAssetChanged(const bool bReregisterComponents) const
+{
+	// Context will go out of scope, causing the components to be re-registered, but only when bReregisterComponents is true
+	const FMultiComponentReregisterContext MultiComponentReregisterContext(bReregisterComponents ? GetDependentComponents() : TArray<UActorComponent*>());
+
+#if WITH_EDITOR
+	for (TObjectIterator<UDeformableSKMClothingAssetBase> ObjectIterator; ObjectIterator; ++ObjectIterator)
+	{
+		if (UDeformableSKMClothingAssetBase* const ClothingAsset = *ObjectIterator)
+		{
+			if (ClothingAsset->UsesAsset(this))
+			{
+				constexpr bool bReregisterComponentsFromClothingAsset = false;  // Reregistration is done at function scope instead
+				ClothingAsset->OnAssetChanged(bReregisterComponentsFromClothingAsset);
+			}
+		}
+	}
+
+	// Notify listeners (e.g. UThumbnailManager) that the asset has changed so cached thumbnails get regenerated
+	FPropertyChangedEvent EmptyEvent(nullptr);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(const_cast<UChaosDeformableAssetBase*>(this), EmptyEvent);
+#endif
+}
+
+TArray<UActorComponent*> UChaosDeformableAssetBase::GetDependentComponents() const
+{
+	TArray<UActorComponent*> DependentComponents;
+
+	// Find the components rendering this asset
+	for (TObjectIterator<USkinnedMeshComponent> ObjectIterator; ObjectIterator; ++ObjectIterator)
+	{
+		if (USkinnedMeshComponent* const Component = *ObjectIterator)
+		{
+			if (Component->GetSkinnedAsset() == this)
+			{
+				DependentComponents.Emplace(Component);
+			}
+		}
+	}
+	// Find the skeletal mesh components simulating this asset through their clothing data, gathering the owner meshes first so the components are walked once
+	TSet<const USkeletalMesh*> OwnerMeshes;
+	for (TObjectIterator<UDeformableSKMClothingAssetBase> ObjectIterator; ObjectIterator; ++ObjectIterator)
+	{
+		if (UDeformableSKMClothingAssetBase* const ClothingAsset = *ObjectIterator)
+		{
+			if (ClothingAsset->UsesAsset(this))
+			{
+				if (const USkeletalMesh* const OwnerMesh = Cast<USkeletalMesh>(ClothingAsset->GetOuter()))
+				{
+					OwnerMeshes.Add(OwnerMesh);
+				}
+			}
+		}
+	}
+	if (!OwnerMeshes.IsEmpty())
+	{
+		for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
+		{
+			if (USkeletalMeshComponent* const Component = *It)
+			{
+				if (OwnerMeshes.Contains(Component->GetSkeletalMeshAsset()))
+				{
+					DependentComponents.AddUnique(Component);  // A skeletal mesh component is also a skinned mesh component, it may already be listed
+				}
+			}
+		}
+	}
+	return DependentComponents;
+}
+
+#if WITH_EDITOR
+void UChaosDeformableAssetBase::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UChaosDeformableAssetBase, OverlayMaterial))
+	{
+		// Context goes out of scope, causing the components to be re-registered
+		const FMultiComponentReregisterContext MultiComponentReregisterContext(GetDependentComponents());
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	// This invalidates the IDataflowContentOwner, not the Dataflow itself
+	InvalidateDataflowContents();
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+void UChaosDeformableAssetBase::BeginBuildInternal(FSkinnedAssetBuildContext& Context)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosDeformableAssetBase::BeginBuildInternal);
+
+	SetInternalFlags(EInternalObjectFlags::Async);
+
+	// Unregister all instances of this component
+	Context.RecreateRenderStateContext = MakeUnique<FSkinnedMeshComponentRecreateRenderStateContext>(this, false);
+
+	// Release the render data resources.
+	ReleaseResources();
+
+	// Flush the resource release commands to the rendering thread to ensure that the build doesn't occur while a resource is still
+	// allocated, and potentially accessing this asset.
+	ReleaseResourcesFence.Wait();
+
+	// Lock all properties that should not be modified/accessed during async post-load
+	USkinnedAsset::AcquireAsyncProperty();
+}
+
+void UChaosDeformableAssetBase::FinishBuildInternal(FSkinnedAssetBuildContext& Context)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosDeformableAssetBase::FinishBuildInternal);
+
+	ClearInternalFlags(EInternalObjectFlags::Async);
+
+	USkinnedAsset::ReleaseAsyncProperty();
+}
+
+void UChaosDeformableAssetBase::ConvertMinLodToQualityLevel()
+{
+	// Also test the default value, since the per-platform data can have Default != 0 and no per-platform overrides
+	const bool bConvertMinLODData = (MinQualityLevelLOD.PerQuality.Num() == 0 && MinQualityLevelLOD.Default == 0) && (MinLod.PerPlatform.Num() != 0 || MinLod.Default != 0);
+	if (IsMinLodQualityLevelEnable() && bConvertMinLODData)
+	{
+		constexpr bool bRequireAllPlatformsKnownTrue = true;
+		MinQualityLevelLOD.ConvertQualityLevelDataUsingCVar(MinLod.PerPlatform, MinLod.Default, bRequireAllPlatformsKnownTrue);
+	}
+}
+#endif  // WITH_EDITOR
+
+void UChaosDeformableAssetBase::MatchLODInfoToCookedRenderData()
+{
+	// The cooked render data is what gets drawn, so LODInfo is sized to its LOD count
+	if (const int32 NumCookedLODs = FMath::Max(GetResourceForRendering()->LODRenderData.Num(), 1);
+		NumCookedLODs != LODInfo.Num())
+	{
+		const int32 NumPreviousLODInfoEntries = LODInfo.Num();
+		LODInfo.SetNum(NumCookedLODs);
+		SetDefaultScreenSizes(NumPreviousLODInfoEntries);
+		UE_LOGF(LogChaosDeformableBase, Display,
+			"[%ls] Serialize: reconciled LODInfo from %d to %d entries to match the cooked render LODs.",
+			*GetName(), NumPreviousLODInfoEntries, NumCookedLODs);
+	}
+}
+
+bool UChaosDeformableAssetBase::SerializeCookedRenderData(FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
+		GetResourceForRendering()->Serialize(Ar, this);
+		PostSerializeCookedRenderData();
+#if WITH_EDITOR
+		EstablishCookedHeadKey();
+#else
+		UE_LOGF(LogChaosDeformableBase, Display, "[%ls] Serialize: cooked load.", *GetName());
+#endif
+	}
+	else if (Ar.IsSaving())
+	{
+#if WITH_EDITOR
+		FSkeletalMeshRenderData* const LocalRenderData = GetSerializeRenderData(Ar);
+		if (!LocalRenderData)
+		{
+			return false;  // SetError already called inside GetSerializeRenderData
+		}
+		LocalRenderData->Serialize(Ar, this);
+#else
+		GetResourceForRendering()->Serialize(Ar, this);
+#endif
+	}
+	else if (FSkeletalMeshRenderData* const RenderData = GetResourceForRendering())
+	{
+		RenderData->Serialize(Ar, this);
+	}
+	return true;
+}
+
 void UChaosDeformableAssetBase::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
@@ -223,7 +408,63 @@ void UChaosDeformableAssetBase::GetResourceSizeEx(FResourceSizeEx& CumulativeRes
 	{
 		GetResourceForRendering()->GetResourceSizeEx(CumulativeResourceSize);
 	}
+	if (!GetClass()->HasAnyClassFlags(CLASS_Abstract))  // The simulation model accessors are pure virtual on the abstract classes
+	{
+		for (int32 ModelIndex = 0; ModelIndex < GetNumSimulationModels(); ++ModelIndex)
+		{
+			if (const TSharedPtr<const FChaosDeformableSimulationModelBase> SimulationModel = GetSimulationModel(ModelIndex))
+			{
+				ConstCastSharedPtr<FChaosDeformableSimulationModelBase>(SimulationModel)->GetResourceSizeEx(CumulativeResourceSize);
+			}
+		}
+	}
 }
+
+#if !UE_BUILD_SHIPPING
+FString UChaosDeformableAssetBase::BuildMemoryReport() const
+{
+	FString MemoryReport;
+	MemoryReport.Appendf(TEXT("---- Memory report for [%s] [%s] ----"), *GetClass()->GetName(), *GetName());
+
+	FResourceSizeEx RenderDataResourceSize;
+	if (FSkeletalMeshRenderData* const RenderData = GetResourceForRendering())  // FSkeletalMeshRenderData::GetResourceSizeEx isn't const
+	{
+		for (int32 LodIndex = 0; LodIndex < RenderData->LODRenderData.Num(); ++LodIndex)
+		{
+			FResourceSizeEx LODRenderDataResourceSize;
+			RenderData->LODRenderData[LodIndex].GetResourceSizeEx(LODRenderDataResourceSize);
+			MemoryReport.Appendf(TEXT("\n LODRenderData LOD%d size: %zu bytes"), LodIndex, LODRenderDataResourceSize.GetTotalMemoryBytes());
+		}
+		RenderData->GetResourceSizeEx(RenderDataResourceSize);
+	}
+	MemoryReport.Appendf(TEXT("\n Total RenderData size: %zu bytes"), RenderDataResourceSize.GetTotalMemoryBytes());
+
+	FResourceSizeEx SimulationModelsResourceSize;
+	for (int32 ModelIndex = 0; ModelIndex < GetNumSimulationModels(); ++ModelIndex)
+	{
+		if (const TSharedPtr<FChaosDeformableSimulationModelBase> SimulationModel = ConstCastSharedPtr<FChaosDeformableSimulationModelBase>(GetSimulationModel(ModelIndex)))
+		{
+			for (int32 LodIndex = 0; LodIndex < SimulationModel->GetNumLods(); ++LodIndex)
+			{
+				FResourceSizeEx SimulationLodModelResourceSize;
+				SimulationModel->DeformableSimulationLodModels[LodIndex].GetResourceSizeEx(SimulationLodModelResourceSize);
+				MemoryReport.Appendf(TEXT("\n SimulationModel%d LOD%d size: %zu bytes"), ModelIndex, LodIndex, SimulationLodModelResourceSize.GetTotalMemoryBytes());
+			}
+			SimulationModel->GetResourceSizeEx(SimulationModelsResourceSize);
+		}
+	}
+	MemoryReport.Appendf(TEXT("\n Total SimulationModel(s) size: %zu bytes"), SimulationModelsResourceSize.GetTotalMemoryBytes());
+
+	const int64 TotalResourceSize = RenderDataResourceSize.GetTotalMemoryBytes() + SimulationModelsResourceSize.GetTotalMemoryBytes();
+	MemoryReport.Appendf(TEXT("\n Total resource size for [%s]: %lld bytes (%.3f MB)"), *GetName(), TotalResourceSize, (float)TotalResourceSize / (1024.f * 1024.f));
+
+	FResourceSizeEx CumulativeResourceSize(EResourceSizeMode::EstimatedTotal);
+	const_cast<UChaosDeformableAssetBase*>(this)->GetResourceSizeEx(CumulativeResourceSize);  // UObject::GetResourceSizeEx isn't const
+	const int64 TotalSize = CumulativeResourceSize.GetTotalMemoryBytes();
+	MemoryReport.Appendf(TEXT("\n Total size for [%s]: %lld bytes (%.3f MB)"), *GetName(), TotalSize, (float)TotalSize / (1024.f * 1024.f));
+	return MemoryReport;
+}
+#endif
 
 FSkeletalMeshLODInfo* UChaosDeformableAssetBase::GetLODInfo(int32 Index)
 {
@@ -286,8 +527,11 @@ const FMeshUVChannelInfo* UChaosDeformableAssetBase::GetUVChannelData(int32 Mate
 
 int32 UChaosDeformableAssetBase::GetMinLodIdx(bool bForceLowestLODIdx) const
 {
-	// Base default uses the per-platform Minimum LOD; derived assets that opt into quality-level
-	// minimum LODs override IsMinLodQualityLevelEnable and GetMinLodIdx.
+	// Derived assets that opt into quality-level minimum LODs override IsMinLodQualityLevelEnable and GetMinLodQualityLevel
+	if (IsMinLodQualityLevelEnable())
+	{
+		return bForceLowestLODIdx ? GetQualityLevelMinLod().GetLowestValue() : GetQualityLevelMinLod().GetValue(GetMinLodQualityLevel());
+	}
 	return GetMinLod().GetValue();
 }
 
@@ -720,6 +964,23 @@ void UChaosDeformableAssetBase::StoreDerivedData()
 		StoreSeconds * 1000.0, *FormatDDCKeyTail(Key));
 }
 
+void UChaosDeformableAssetBase::BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex)
+{
+	UE_LOGF(LogChaosDeformableBase, Verbose,
+		"[%ls] BuildLODModel: LOD %d for [%ls].",
+		*GetName(),
+		LODIndex,
+		TargetPlatform ? *TargetPlatform->PlatformName() : TEXT("(null)"));
+	// Fill the LOD model from the running-platform render data, Cache() then converts it into this platform's RenderData
+	check(GetImportedModel() && GetImportedModel()->LODModels.IsValidIndex(LODIndex));
+	const FSkeletalMeshRenderData* const SourceRenderData = GetResourceForRendering();
+	check(SourceRenderData && SourceRenderData->LODRenderData.IsValidIndex(LODIndex));
+	UE::Chaos::DeformableAssetBase::BuildLODModel(
+		GetImportedModel()->LODModels[LODIndex],
+		SourceRenderData->LODRenderData[LODIndex],
+		TargetPlatform);
+}
+
 void UChaosDeformableAssetBase::PrepareMeshModel()
 {
 	const FSkeletalMeshRenderData* const SourceRenderData = GetResourceForRendering();
@@ -923,8 +1184,12 @@ bool UChaosDeformableAssetBase::IsCachedCookedPlatformDataLoaded(const ITargetPl
 		UE_LOGF(LogChaosDeformableBase, Verbose, "[%ls] IsCachedCookedPlatformDataLoaded: waiting on async build.", *GetName());
 		return false;
 	}
-	constexpr bool bIsSerializeSaving = false;
-	GetPlatformSkeletalMeshRenderData(TargetPlatform, bIsSerializeSaving);
+	// Nothing to cache without render data, e.g. after a DDC miss on an asset that can't rebuild it; the cooked save reports the error
+	if (GetResourceForRendering())
+	{
+		constexpr bool bIsSerializeSaving = false;
+		GetPlatformSkeletalMeshRenderData(TargetPlatform, bIsSerializeSaving);
+	}
 	return true;
 }
 

@@ -14,11 +14,8 @@
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #if WITH_EDITOR
-#include "ChaosOutfitAsset/OutfitAssetBuilder.h"
 #include "CoreGlobals.h"
 #include "Interfaces/ITargetPlatform.h"
-#include "Rendering/SkeletalMeshLODModel.h"
-#include "Rendering/SkeletalMeshModel.h"
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -61,7 +58,7 @@ UChaosOutfitAsset::UChaosOutfitAsset(FVTableHelper& Helper)
 
 UChaosOutfitAsset::~UChaosOutfitAsset() = default;
 
-bool UChaosOutfitAsset::HasValidClothSimulationModels() const
+bool UChaosOutfitAsset::HasValidSimulationModels() const
 {
 	for (const FChaosOutfitPiece& Piece : Pieces)
 	{
@@ -301,45 +298,11 @@ void UChaosOutfitAsset::Serialize(FArchive& Ar)
 		if (bCooked && !IsTemplate() && !Ar.IsCountingMemory())  // Counting of these resources are done in GetResourceSizeEx, so skip these when counting memory
 		{
 			LLM_SCOPE_BYNAME(TEXT("Physics/ClothRendering"));
-			if (Ar.IsLoading())
+			// The constructor uses bDeferResourceInit so the placeholder render data has no GPU resources.
+			// It can be replaced directly here, even when Serialize runs off the game thread (async load).
+			if (!SerializeCookedRenderData(Ar))
 			{
-				// The constructor uses bDeferResourceInit so the placeholder render data has no GPU resources.
-				// We can replace it directly here, even when Serialize runs off the game thread (async load).
-				SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
-				GetResourceForRendering()->Serialize(Ar, this);
-
-				// The cooked render data is what gets drawn, so LODInfo is sized to its LOD count,
-				// floored at the one LOD minimum a built asset always has.
-				if (const int32 NumCookedLODs = FMath::Max(GetResourceForRendering()->LODRenderData.Num(), 1);
-					NumCookedLODs != LODInfo.Num())
-				{
-					const int32 NumPreviousLODInfoEntries = LODInfo.Num();
-					LODInfo.SetNum(NumCookedLODs);
-					SetDefaultScreenSizes(NumPreviousLODInfoEntries);
-					UE_LOGF(LogChaosOutfitAsset, Display,
-						"[%ls] Serialize: reconciled LODInfo from %d to %d entries to match the cooked render LODs.",
-						*GetName(), NumPreviousLODInfoEntries, NumCookedLODs);
-				}
-#if WITH_EDITOR
-				EstablishCookedHeadKey();
-#else
-				UE_LOGF(LogChaosOutfitAsset, Display, "[%ls] Serialize: cooked load.", *GetName());
-#endif
-			}
-			else if (Ar.IsSaving())
-			{
-#if WITH_EDITOR
-				if (FSkeletalMeshRenderData* const LocalRenderData = GetSerializeRenderData(Ar))
-				{
-					LocalRenderData->Serialize(Ar, this);
-				}
-				else
-				{
-					return;  // SetError already called inside GetSerializeRenderData
-				}
-#else
-				GetResourceForRendering()->Serialize(Ar, this);
-#endif
+				return;
 			}
 		}
 	}
@@ -350,6 +313,11 @@ void UChaosOutfitAsset::Serialize(FArchive& Ar)
 	}
 
 	UChaosOutfit::SerializeCrossClothCollections(Ar, CrossClothCollections);
+}
+
+void UChaosOutfitAsset::PostSerializeCookedRenderData()
+{
+	MatchLODInfoToCookedRenderData();
 }
 
 void UChaosOutfitAsset::PostLoad()
@@ -365,24 +333,6 @@ const TCHAR* UChaosOutfitAsset::GetDerivedDataVersion() const
 	return UE_CHAOS_OUTFIT_ASSET_DERIVED_DATA_VERSION;
 }
 
-void UChaosOutfitAsset::BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex)
-{
-	UE_LOGF(LogChaosOutfitAsset, Verbose,
-		"[%ls] BuildLODModel: LOD %d for [%ls].",
-		*GetName(),
-		LODIndex,
-		TargetPlatform ? *TargetPlatform->PlatformName() : TEXT("(null)"));
-	// RenderData is the target being built by Cache(), we don't write to it directly.
-	// Instead, we populate the MeshModel LOD from the running-platform render data;
-	// Cache() then converts the LODModel into platform-specific RenderData.
-	check(GetImportedModel() && GetImportedModel()->LODModels.IsValidIndex(LODIndex));
-	const FSkeletalMeshRenderData* const SourceRenderData = GetResourceForRendering();
-	check(SourceRenderData && SourceRenderData->LODRenderData.IsValidIndex(LODIndex));
-	FBuilder::BuildLod(
-		GetImportedModel()->LODModels[LODIndex],
-		SourceRenderData->LODRenderData[LODIndex],
-		TargetPlatform);
-}
 
 FString UChaosOutfitAsset::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform)
 {
@@ -507,12 +457,12 @@ void UChaosOutfitAsset::BeginPostLoadAssetImpl(FSkinnedAssetPostLoadContext& Con
 }
 #endif // WITH_EDITOR
 
-FName UChaosOutfitAsset::GetClothSimulationModelName(int32 ModelIndex) const
+FName UChaosOutfitAsset::GetSimulationModelName(int32 ModelIndex) const
 {
 	return Pieces[ModelIndex].Name;
 }
 
-TSharedPtr<const FChaosClothSimulationModel> UChaosOutfitAsset::GetClothSimulationModel(int32 ModelIndex) const
+TSharedPtr<const FChaosDeformableSimulationModelBase> UChaosOutfitAsset::GetSimulationModel(int32 ModelIndex) const
 {
 	return Pieces[ModelIndex].ClothSimulationModel;
 }
@@ -584,7 +534,7 @@ UChaosClothAssetBase* UChaosOutfitAsset::CreatePreviewAssetCopyImpl(
 		RenderData->LODRenderData.Num() &&
 		RenderData->LODRenderData[0].GetTotalFaces();
 
-	if (!bHasRenderData && AssetToPreview->HasValidClothSimulationModels())
+	if (!bHasRenderData && AssetToPreview->HasValidSimulationModels())
 	{
 		if (UChaosClothAssetBase* const SimPreview = CreateSimModelPreviewAsset(
 			*AssetToPreview, Outer, Flags, FClothEngineTools::GetSimPreviewMaterial()))

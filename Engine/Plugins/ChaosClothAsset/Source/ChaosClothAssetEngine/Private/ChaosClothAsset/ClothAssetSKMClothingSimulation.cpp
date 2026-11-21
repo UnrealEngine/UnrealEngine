@@ -201,7 +201,7 @@ namespace UE::Chaos::ClothAsset
 		{
 			const UChaosClothAssetBase* const ClothAsset = ClothAssetSKMClothingAsset->GetAssetModelAsset(AssetModelIndex);
 			const int32 ClothSimulationModelIndex = ClothAssetSKMClothingAsset->GetSimulationModelIndex(AssetModelIndex);
-			if (!ClothAsset || ClothSimulationModelIndex == INDEX_NONE || ClothSimulationModelIndex >= ClothAsset->GetNumClothSimulationModels())
+			if (!ClothAsset || ClothSimulationModelIndex == INDEX_NONE || ClothSimulationModelIndex >= ClothAsset->GetNumSimulationModels())
 			{
 				continue;
 			}
@@ -567,7 +567,7 @@ namespace UE::Chaos::ClothAsset
 			{
 				const UChaosClothAssetBase* const Asset = ClothingData->GetAssetModelAsset(AssetModelIndex);
 				const int32 ModelIndex = ClothingData->GetSimulationModelIndex(AssetModelIndex);
-				if (Asset && ModelIndex != INDEX_NONE && ModelIndex < Asset->GetNumClothSimulationModels())
+				if (Asset && ModelIndex != INDEX_NONE && ModelIndex < Asset->GetNumSimulationModels())
 				{
 					// The first valid asset model's properties hold the solver properties shared by every Clothing Data in this simulation.
 					// It is its own first occurrence, so CreateActor initialized it.

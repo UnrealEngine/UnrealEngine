@@ -26,6 +26,7 @@ public class MovieRenderPipelineCore : ModuleRules
 				"OpenColorIOWrapper",
 				"ImageCore",
 				"ChaosClothAssetEngine",
+				"ChaosDeformableBaseEngine",
 				"Renderer",
 				"ConsoleVariablesEditorRuntime", // For UMovieGraphApplyCVarPresetNode
 			}

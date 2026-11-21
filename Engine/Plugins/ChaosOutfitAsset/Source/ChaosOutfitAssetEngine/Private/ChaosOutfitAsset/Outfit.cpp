@@ -10,19 +10,16 @@
 #include "ChaosOutfitAsset/CollectionOutfitFacade.h"
 #include "ChaosOutfitAsset/OutfitAsset.h"
 #include "ChaosOutfitAsset/OutfitAssetPrivate.h"
-#include "ChaosOutfitAsset/OutfitAssetUtility.h"
+#include "ChaosDeformableBase/DeformableRenderDataMerge.h"
 #include "ChaosOutfitAsset/OutfitCollection.h"
 #include "ChaosOutfitAsset/OutfitCrossClothSprings.h"
 #include "ChaosOutfitAsset/SizedOutfitSource.h"
 #include "Engine/SkeletalMesh.h"
 #include "MeshResizing/RBFInterpolation.h"
 #include "Misc/ScopedSlowTask.h"
-#include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "StaticMeshResources.h"
-#include "Tasks/Task.h"
-#include "Async/TaskGraphInterfaces.h"
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Outfit)
@@ -153,8 +150,11 @@ namespace UE::Chaos::OutfitAsset::Private
 	{
 		return Pieces[ModelIndex].AssetGuid;
 	}
+}  // namespace UE::Chaos::OutfitAsset::Private
 
-	static void SerializeCollections(FArchive& Ar, TArray<TSharedRef<const FManagedArrayCollection>>& Collections, const FString& PieceName)
+namespace UE::Chaos::OutfitAsset
+{
+	void SerializePieceCollections(FArchive& Ar, TArray<TSharedRef<const FManagedArrayCollection>>& Collections, const FString& PieceName, bool bTrimOnCook)
 	{
 		int32 NumCollections = Collections.Num();
 		Ar << NumCollections;
@@ -179,16 +179,16 @@ namespace UE::Chaos::OutfitAsset::Private
 		else
 		{
 #if WITH_EDITORONLY_DATA
-			if (Ar.IsCooking() && Ar.IsSaving())
+			if (bTrimOnCook && Ar.IsCooking() && Ar.IsSaving())
 			{
 				// Strip render-mesh fields from each piece's collection on cook, mirroring UChaosClothAsset's cook-time trim
 				const bool bLog = !Ar.IsObjectReferenceCollector();  // Suppress logs during the package harvester pass, the cooker calls Serialize again on the linker save pass
-				const FString OutfitPath = UE::Chaos::ClothAsset::FClothEngineTools::GetCookedAssetPath(Ar);
+				const FString AssetPath = UE::Chaos::ClothAsset::FClothEngineTools::GetCookedAssetPath(Ar);
 				for (int32 Index = 0; Index < NumCollections; ++Index)
 				{
 					const TSharedRef<const FManagedArrayCollection> Trimmed =
 						UE::Chaos::ClothAsset::FClothEngineTools::TrimClothCollectionOnCook(
-							FString::Printf(TEXT("%s OutfitPiece[%s]:[%d]"), *OutfitPath, *PieceName, Index),
+							FString::Printf(TEXT("%s Piece[%s]:[%d]"), *AssetPath, *PieceName, Index),
 							Collections[Index],
 							bLog);
 					ConstCastSharedRef<FManagedArrayCollection>(Trimmed)->Serialize(Ar);
@@ -205,27 +205,34 @@ namespace UE::Chaos::OutfitAsset::Private
 		}
 	}
 
-	static void AppendCrossClothCollections(
-		TConstArrayView<TSharedRef<const FManagedArrayCollection>> InCrossClothCollections,
-		const TArray<FGuid>& PieceGuidsFilter,
-		TArray<TSharedRef<const FManagedArrayCollection>>& OutCrossClothCollections)
+	void SerializeCrossPieceCollections(FArchive& Ar, TArray<TSharedRef<const FManagedArrayCollection>>& Collections)
 	{
-		for (int32 LodIndex = 0; LodIndex < InCrossClothCollections.Num(); ++LodIndex)
+		int32 NumCollections = Collections.Num();
+		Ar << NumCollections;
+
+		if (Ar.IsLoading())
 		{
-			if (!FOutfitCrossClothSprings::GetNumSpringSets(*InCrossClothCollections[LodIndex]))
+			Collections.Reset(NumCollections);
+			for (int32 Index = 0; Index < NumCollections; ++Index)
 			{
-				continue;
+				TSharedRef<FManagedArrayCollection> NewCollection = MakeShared<FManagedArrayCollection>();
+				NewCollection->Serialize(Ar);
+
+				::Chaos::Softs::FCollectionPropertyMutableFacade MutablePropertyFacade(NewCollection);
+				MutablePropertyFacade.PostSerialize(Ar);
+
+				Collections.Emplace(MoveTemp(NewCollection));
 			}
-			while (OutCrossClothCollections.Num() <= LodIndex)
+		}
+		else
+		{
+			for (int32 Index = 0; Index < NumCollections; ++Index)
 			{
-				OutCrossClothCollections.Emplace(MakeShared<FManagedArrayCollection>());
+				ConstCastSharedRef<FManagedArrayCollection>(Collections[Index])->Serialize(Ar);  // Saving doesn't mutate the collection
 			}
-			const TSharedRef<FManagedArrayCollection> OutCrossClothCollection = MakeShared<FManagedArrayCollection>(*OutCrossClothCollections[LodIndex]);
-			FOutfitCrossClothSprings::AppendSpringSets(InCrossClothCollections[LodIndex], &PieceGuidsFilter, OutCrossClothCollection);
-			OutCrossClothCollections[LodIndex] = OutCrossClothCollection;
 		}
 	}
-}  // namespace UE::Chaos::OutfitAsset::Private
+}  // namespace UE::Chaos::OutfitAsset
 
 FChaosOutfitPiece::FChaosOutfitPiece()
 	: ClothSimulationModel(MakeShared<FChaosClothSimulationModel>())
@@ -240,17 +247,14 @@ FChaosOutfitPiece::FChaosOutfitPiece(
 	const UPhysicsAsset* InPhysicsAsset,
 	const FChaosClothSimulationModel& InClothSimulationModel,
 	const TArray<TSharedRef<const FManagedArrayCollection>>& InCollections)
-	: Name(InName)
-	, AssetGuid(InAssetGuid)
-	, PhysicsAsset(InPhysicsAsset)
+	: FChaosDeformablePieceBase(InName, InAssetGuid, InPhysicsAsset, InCollections)
 	, ClothSimulationModel(MakeShared<FChaosClothSimulationModel>(InClothSimulationModel))
 {
-	DeepCopyCollections(InCollections);
 }
 
 FChaosOutfitPiece::FChaosOutfitPiece(const UChaosClothAssetBase& ClothAssetBase, int32 ModelIndex)
 	: FChaosOutfitPiece(
-		ClothAssetBase.GetClothSimulationModelName(ModelIndex),
+		ClothAssetBase.GetSimulationModelName(ModelIndex),
 		ClothAssetBase.GetAssetGuid(ModelIndex),
 		ClothAssetBase.GetPhysicsAssetForModel(ModelIndex),
 		*ClothAssetBase.GetClothSimulationModel(ModelIndex),
@@ -258,31 +262,21 @@ FChaosOutfitPiece::FChaosOutfitPiece(const UChaosClothAssetBase& ClothAssetBase,
 {}
 
 FChaosOutfitPiece::FChaosOutfitPiece(const FChaosOutfitPiece& Other)
-	: FChaosOutfitPiece(
-		Other.Name,
-		Other.AssetGuid,
-		Other.PhysicsAsset,
-		*Other.ClothSimulationModel,
-		Other.Collections)
+	: FChaosDeformablePieceBase(Other)
+	, ClothSimulationModel(MakeShared<FChaosClothSimulationModel>(*Other.ClothSimulationModel))
 {}
 
 FChaosOutfitPiece::FChaosOutfitPiece(FChaosOutfitPiece&& Other)
-	: Name(MoveTemp(Other.Name))
-	, AssetGuid(MoveTemp(Other.AssetGuid))
-	, PhysicsAsset(MoveTemp(Other.PhysicsAsset))
+	: FChaosDeformablePieceBase(MoveTemp(Other))
 	, ClothSimulationModel(MoveTemp(Other.ClothSimulationModel))
-	, Collections(MoveTemp(Other.Collections))
 {}
 
 FChaosOutfitPiece& FChaosOutfitPiece::operator=(const FChaosOutfitPiece& Other)
 {
 	if (&Other != this)
 	{
-		Name = Other.Name;
-		PhysicsAsset = Other.PhysicsAsset;
-		AssetGuid = Other.AssetGuid;
+		FChaosDeformablePieceBase::operator=(Other);
 		*ClothSimulationModel = *Other.ClothSimulationModel;
-		DeepCopyCollections(Other.Collections);
 	}
 	return *this;
 }
@@ -291,11 +285,8 @@ FChaosOutfitPiece& FChaosOutfitPiece::operator=(FChaosOutfitPiece&& Other)
 {
 	if (&Other != this)
 	{
-		Name = MoveTemp(Other.Name);
-		PhysicsAsset = MoveTemp(Other.PhysicsAsset);
-		AssetGuid = MoveTemp(Other.AssetGuid);
+		FChaosDeformablePieceBase::operator=(MoveTemp(Other));
 		ClothSimulationModel = MoveTemp(Other.ClothSimulationModel);
-		Collections = MoveTemp(Other.Collections);
 	}
 	return *this;
 }
@@ -313,17 +304,9 @@ bool FChaosOutfitPiece::Serialize(FArchive& Ar)
 		Struct->SerializeTaggedProperties(Ar, (uint8*)&ClothSimulationModel.Get(), Struct, nullptr);
 	}
 	// Custom serialize the collections since TArray<TSharedRef> can't be declared as UPROPERTY
-	UE::Chaos::OutfitAsset::Private::SerializeCollections(Ar, Collections, Name.ToString());
+	constexpr bool bTrimOnCook = true;
+	UE::Chaos::OutfitAsset::SerializePieceCollections(Ar, Collections, Name.ToString(), bTrimOnCook);
 	return true;
-}
-
-void FChaosOutfitPiece::DeepCopyCollections(const TArray<TSharedRef<const FManagedArrayCollection>>& Other)
-{
-	Collections.Reserve(Other.Num());
-	for (const TSharedRef<const FManagedArrayCollection>& Collection : Other)
-	{
-		Collections.Emplace(MakeShared<const FManagedArrayCollection>(*Collection));
-	}
 }
 
 void FChaosOutfitPiece::RemapBoneIndices(const TArray<int32>& BoneMap)
@@ -401,7 +384,7 @@ void UChaosOutfit::Add(const UChaosClothAssetBase& ClothAssetBase)
 		ClothAssetBase.GetMaterials(),
 		*InOutfitCollectionPtr,
 		ClothAssetBase,
-		ClothAssetBase.GetNumClothSimulationModels(),
+		ClothAssetBase.GetNumSimulationModels(),
 		ClothAssetBase.GetCrossClothCollections(),
 		{},
 		Pieces,
@@ -494,7 +477,7 @@ void UChaosOutfit::Add(const FChaosSizedOutfitSource& SizedOutfitSource, const F
 			ClothAssetBase->GetMaterials(),
 			InOutfitCollection,
 			*ClothAssetBase,
-			ClothAssetBase->GetNumClothSimulationModels(),
+			ClothAssetBase->GetNumSimulationModels(),
 			ClothAssetBase->GetCrossClothCollections(),
 			{},
 			Pieces,
@@ -616,31 +599,7 @@ void UChaosOutfit::SerializeCrossClothCollections(FArchive& Ar, TArray<TSharedRe
 		InOutCrossClothCollections.Reset();
 		return;
 	}
-
-	int32 NumCollections = InOutCrossClothCollections.Num();
-	Ar << NumCollections;
-
-	if (Ar.IsLoading())
-	{
-		InOutCrossClothCollections.Reset(NumCollections);
-		for (int32 Index = 0; Index < NumCollections; ++Index)
-		{
-			TSharedRef<FManagedArrayCollection> NewCollection = MakeShared<FManagedArrayCollection>();
-			NewCollection->Serialize(Ar);
-
-			::Chaos::Softs::FCollectionPropertyMutableFacade MutablePropertyFacade(NewCollection);
-			MutablePropertyFacade.PostSerialize(Ar);
-
-			InOutCrossClothCollections.Emplace(MoveTemp(NewCollection));
-		}
-	}
-	else
-	{
-		for (int32 Index = 0; Index < NumCollections; ++Index)
-		{
-			ConstCastSharedRef<FManagedArrayCollection>(InOutCrossClothCollections[Index])->Serialize(Ar);
-		}
-	}
+	UE::Chaos::OutfitAsset::SerializeCrossPieceCollections(Ar, InOutCrossClothCollections);
 }
 
 template<typename RenderDataType UE_REQUIRES_DEFINITION(std::is_same_v<RenderDataType, FSkeletalMeshRenderData> || std::is_same_v<RenderDataType, UChaosOutfit::FRenderData>)>
@@ -677,207 +636,6 @@ void UChaosOutfit::Init(
 	// Init outfit collection
 	UE::Chaos::OutfitAsset::FCollectionOutfitFacade OutfitFacade(OutOutfitCollection);
 	OutfitFacade.DefineSchema();
-}
-
-template<typename InLODRenderDataType, typename OutLODRenderDataType>
-void UChaosOutfit::MergeLODRenderDatas(
-	const InLODRenderDataType& LODRenderData,
-	const TArray<FGuid>& AssetGuids,
-	const int32 MaterialOffset,
-	const FReferenceSkeleton& ReferenceSkeleton,
-	const TArray<int32>& BoneMap,
-	OutLODRenderDataType& OutLODRenderData)
-{
-	using namespace UE::Chaos::OutfitAsset;
-
-	const uint32 VertexOffset = OutLODRenderData.GetNumVertices();
-	const uint32 NumVertices = VertexOffset + LODRenderData.GetNumVertices();
-
-	// Merge index buffer
-	TArray<uint32> IndexBuffer = GetIndices(OutLODRenderData.MultiSizeIndexContainer);
-	const uint32 IndexOffset = IndexBuffer.Num();
-
-	IndexBuffer.Append(GetIndices(LODRenderData.MultiSizeIndexContainer, VertexOffset));
-	const uint32 NumIndices = IndexBuffer.Num();
-
-	const uint8 DataTypeSize = (NumVertices < (uint32)TNumericLimits<uint16>::Max()) ? sizeof(uint16) : sizeof(uint32);
-	OutLODRenderData.MultiSizeIndexContainer.RebuildIndexBuffer(DataTypeSize, IndexBuffer);
-
-	// Merge positions
-	TArray<FVector3f> Positions = GetPositions(OutLODRenderData.StaticVertexBuffers.PositionVertexBuffer);
-	Positions.Append(GetPositions(LODRenderData.StaticVertexBuffers.PositionVertexBuffer));
-	check(Positions.Num() == NumVertices);
-
-	// Merge tangents
-	const bool bUseHighPrecisionTangentBasis =
-		OutLODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis() ||
-		LODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis();
-
-	TArray<FVector4f> Tangents[3];
-	for (int Axis = 0; Axis < 3; ++Axis)
-	{
-		Tangents[Axis] = GetTangents(OutLODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer, Axis);
-		Tangents[Axis].Append(GetTangents(LODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer, Axis));
-		check(Tangents[Axis].Num() == NumVertices);
-	}
-
-	// Merge UVs
-	const uint32 MaxTexCoords = FMath::Max(
-		LODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords(),
-		OutLODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords());
-	const bool bUseFullPrecisionUVs =
-		OutLODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs() ||
-		LODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs();
-
-	TArray<FVector2f> VertexUVs = GetVertexUVs(OutLODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer, MaxTexCoords);
-	VertexUVs.Append(GetVertexUVs(LODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer, MaxTexCoords));
-	check(VertexUVs.Num() == NumVertices * MaxTexCoords);
-
-	// Merge Vertex attributes
-
-	// TODO: 
-	//     The Cloth Asset doesn't have any vertex attributes,
-	//     but if it had, merging them is non trivial due to no access to the names
-
-	// Merge Vertex colors
-	const bool bHasVertexColors = NumVertices && (
-		OutLODRenderData.StaticVertexBuffers.ColorVertexBuffer.GetAllocatedSize() != 0 ||
-		LODRenderData.StaticVertexBuffers.ColorVertexBuffer.GetAllocatedSize() != 0);
-
-	TArray<FColor> VertexColors;
-	if (bHasVertexColors)
-	{
-		VertexColors = GetVertexColors(OutLODRenderData.StaticVertexBuffers);
-		VertexColors.Append(GetVertexColors(LODRenderData.StaticVertexBuffers));
-		check(VertexColors.Num() == NumVertices);
-	}
-
-	// Init vertex buffers
-	FPositionVertexBuffer& PositionVertexBuffer = OutLODRenderData.StaticVertexBuffers.PositionVertexBuffer;
-	FStaticMeshVertexBuffer& StaticMeshVertexBuffer = OutLODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer;
-
-	StaticMeshVertexBuffer.SetUseFullPrecisionUVs(bUseFullPrecisionUVs);
-	StaticMeshVertexBuffer.SetUseHighPrecisionTangentBasis(bUseHighPrecisionTangentBasis);
-
-	PositionVertexBuffer.Init(NumVertices);
-	StaticMeshVertexBuffer.Init(NumVertices, MaxTexCoords);
-
-	for (uint32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
-	{
-		PositionVertexBuffer.VertexPosition(VertexIndex) = Positions[VertexIndex];
-		StaticMeshVertexBuffer.SetVertexTangents(VertexIndex, Tangents[0][VertexIndex], Tangents[1][VertexIndex], Tangents[2][VertexIndex]);
-		for (uint32 UVIndex = 0; UVIndex < MaxTexCoords; ++UVIndex)
-		{
-			StaticMeshVertexBuffer.SetVertexUV(VertexIndex, UVIndex, VertexUVs[VertexIndex * MaxTexCoords + UVIndex]);
-		}
-	}
-	if (bHasVertexColors)
-	{
-		FColorVertexBuffer& ColorVertexBuffer = OutLODRenderData.StaticVertexBuffers.ColorVertexBuffer;
-		ColorVertexBuffer.InitFromColorArray(VertexColors.GetData(), NumVertices);
-	}
-
-	// Skinweight buffer
-	const bool bNeedsCPUAccess =
-		OutLODRenderData.SkinWeightVertexBuffer.GetNeedsCPUAccess() ||
-		LODRenderData.SkinWeightVertexBuffer.GetNeedsCPUAccess();
-	const uint32 MaxBoneInfluences = FMath::Max(
-		OutLODRenderData.SkinWeightVertexBuffer.GetMaxBoneInfluences(),
-		LODRenderData.SkinWeightVertexBuffer.GetMaxBoneInfluences());
-	const bool bUse16BitBoneIndex =
-		OutLODRenderData.SkinWeightVertexBuffer.Use16BitBoneIndex() ||
-		LODRenderData.SkinWeightVertexBuffer.Use16BitBoneIndex();
-	const bool bUse16BitBoneWeight =
-		OutLODRenderData.SkinWeightVertexBuffer.Use16BitBoneWeight() ||
-		LODRenderData.SkinWeightVertexBuffer.Use16BitBoneWeight();
-
-	TArray<FSkinWeightInfo> SkinWeights = GetSkinWeights(OutLODRenderData.SkinWeightVertexBuffer, bUse16BitBoneWeight);
-	SkinWeights.Append(GetSkinWeights(LODRenderData.SkinWeightVertexBuffer, bUse16BitBoneWeight));
-
-	OutLODRenderData.SkinWeightVertexBuffer.SetNeedsCPUAccess(bNeedsCPUAccess);
-	OutLODRenderData.SkinWeightVertexBuffer.SetMaxBoneInfluences(MaxBoneInfluences);
-	OutLODRenderData.SkinWeightVertexBuffer.SetUse16BitBoneIndex(bUse16BitBoneIndex);
-	OutLODRenderData.SkinWeightVertexBuffer.SetUse16BitBoneWeight(bUse16BitBoneWeight);
-	OutLODRenderData.SkinWeightVertexBuffer = SkinWeights;  // Assigns the skinweights
-
-	// Skinweight profiles
-	OutLODRenderData.SkinWeightProfilesData.Init(&OutLODRenderData.SkinWeightVertexBuffer);
-
-	// TODO: 
-	//     The Cloth Asset doesn't have SkinWeightProfilesData yet, 
-	//     but the merging code will have to be implemented once it does.
-
-	// Half edges
-	const bool bHasHalfEdges = NumVertices && (
-		OutLODRenderData.HalfEdgeBuffer.IsCPUDataValid() ||
-		LODRenderData.HalfEdgeBuffer.IsCPUDataValid());
-
-	if (bHasHalfEdges)
-	{
-		OutLODRenderData.HalfEdgeBuffer.CleanUp();
-		OutLODRenderData.HalfEdgeBuffer.Init(OutLODRenderData);
-	}
-
-	// Merge cloth data
-	const bool bHasClothingData = NumVertices && (
-		OutLODRenderData.ClothVertexBuffer.GetNumVertices() != 0 ||  // Note GetNumVertices() doesn't return NumVertices because
-		LODRenderData.ClothVertexBuffer.GetNumVertices() != 0);      // of the LODBias there could be several mappings per vertex
-
-	if (bHasClothingData)
-	{
-		TArray<FMeshToMeshVertData> ClothMappingData = GetClothMappingData(OutLODRenderData.RenderSections);
-		ClothMappingData.Append(GetClothMappingData(LODRenderData.RenderSections, &AssetGuids));
-
-		if (ClothMappingData.Num())  // Make sure the sections that have mappings haven't been filtered since ClothVertexBuffer.Init doesn't take empty mapping without crashing
-		{
-			TArray<FClothBufferIndexMapping> ClothIndexMappings =
-				GetClothBufferIndexMappings(OutLODRenderData.ClothVertexBuffer, OutLODRenderData.RenderSections);
-			ClothIndexMappings.Append(
-				GetClothBufferIndexMappings(LODRenderData.ClothVertexBuffer, LODRenderData.RenderSections, VertexOffset, &AssetGuids));
-
-			OutLODRenderData.ClothVertexBuffer.Init(ClothMappingData, ClothIndexMappings);
-		}
-	}
-
-	// Merge sections
-	const int32 SectionOffset = OutLODRenderData.RenderSections.Num();  // The index of the first merged section
-	const int32 NumSections = SectionOffset + LODRenderData.RenderSections.Num();
-	OutLODRenderData.RenderSections.Reserve(NumSections);
-
-	for (const FSkelMeshRenderSection& RenderSection : LODRenderData.RenderSections)
-	{
-		const int32 PieceIndex = AssetGuids.Find(RenderSection.ClothingData.AssetGuid);
-		if (PieceIndex != INDEX_NONE || !RenderSection.ClothingData.AssetGuid.IsValid())
-		{
-			FSkelMeshRenderSection& OutRenderSection = OutLODRenderData.RenderSections.AddDefaulted_GetRef();
-
-			OutRenderSection.MaterialIndex = RenderSection.MaterialIndex + MaterialOffset;
-			OutRenderSection.BaseIndex = RenderSection.BaseIndex + IndexOffset;
-			OutRenderSection.NumTriangles = RenderSection.NumTriangles;
-			OutRenderSection.bRecomputeTangent = RenderSection.bRecomputeTangent;
-			OutRenderSection.bCastShadow = RenderSection.bCastShadow;
-			OutRenderSection.bVisibleInRayTracing = RenderSection.bVisibleInRayTracing;
-			OutRenderSection.RecomputeTangentsVertexMaskChannel = RenderSection.RecomputeTangentsVertexMaskChannel;
-			OutRenderSection.BaseVertexIndex = RenderSection.BaseVertexIndex + VertexOffset;
-			OutRenderSection.ClothMappingDataLODs = RenderSection.ClothMappingDataLODs;
-			OutRenderSection.BoneMap = RenderSection.BoneMap;
-			OutRenderSection.NumVertices = RenderSection.NumVertices;
-			OutRenderSection.MaxBoneInfluences = RenderSection.MaxBoneInfluences;
-			OutRenderSection.CorrespondClothAssetIndex = PieceIndex;
-			OutRenderSection.ClothingData = RenderSection.ClothingData;
-			OutRenderSection.DuplicatedVerticesBuffer.Init(0, TMap<int32, TArray<int32>>());
-			OutRenderSection.bDisabled = RenderSection.bDisabled;
-
-			for (FBoneIndexType& BoneIndex : OutRenderSection.BoneMap)
-			{
-				BoneIndex = BoneMap[BoneIndex];
-			}
-		}
-	}
-
-	// Update used bone indices
-	MergeBones(ReferenceSkeleton, BoneMap, LODRenderData.ActiveBoneIndices, OutLODRenderData.ActiveBoneIndices);
-	MergeBones(ReferenceSkeleton, BoneMap, LODRenderData.RequiredBones, OutLODRenderData.RequiredBones);
 }
 
 template<typename InRenderDataType, typename OutRenderDataType, typename PiecesType>
@@ -937,95 +695,37 @@ void UChaosOutfit::Merge(
 		OutOutfitFacade.Append(InOutfitFacade);
 	}
 
-	// Merge skeletons
-	TArray<int32> BoneMap;
-	MergeSkeletons(InReferenceSkeleton, OutReferenceSkeleton, BoneMap);
-
-	// Merge pieces
-	TArray<FGuid> AssetGuids;
-	AssetGuids.Reserve(NumPieces);
-	OutPieces.Reserve(OutPieces.Num() + NumPieces);
-
+	// Select the pieces to merge
+	TArray<FChaosOutfitPiece> MergedPieces;
+	MergedPieces.Reserve(NumPieces);
 	for (int32 PieceIndex = 0; PieceIndex < NumPieces; ++PieceIndex)
 	{
 		if (AssetGuidsFilter.Contains(Private::GetAssetGuid(Pieces, PieceIndex)))
 		{
-			FChaosOutfitPiece& Piece = OutPieces.Add_GetRef(Private::Clone(Pieces, PieceIndex));
-			Piece.RemapBoneIndices(BoneMap);
+			FChaosOutfitPiece& Piece = MergedPieces.Add_GetRef(Private::Clone(Pieces, PieceIndex));
 			// TODO: Fix case where a piece already exists in the outfit as to not mess up the LODRenderData piece indices
-			UE_CLOGF(AssetGuids.Contains(Piece.AssetGuid), LogChaosOutfitAsset, Warning, "Piece [%ls] already exists in this Outfit!", *Piece.Name.ToString());
-			AssetGuids.Add(Piece.AssetGuid);
+			UE_CLOGF(OutPieces.ContainsByPredicate([&Piece](const FChaosOutfitPiece& OutPiece) { return OutPiece.AssetGuid == Piece.AssetGuid; }),
+				LogChaosOutfitAsset, Warning, "Piece [%ls] already exists in this Outfit!", *Piece.Name.ToString());
 		}
 	}
 
-	// Merge the data spanning pieces, dropping the spring sets whose pieces were filtered out
-	Private::AppendCrossClothCollections(InCrossClothCollections, AssetGuids, OutCrossClothCollections);
-
-	// Merge materials
-	const int32 MaterialOffset = OutMaterials.Num();
-	OutMaterials.Append(InMaterials);  // TODO: Merge duplicate material slots. But when doing so, don't forget to consider and update the fix up code in GetOutiftClothCollectionsNode.cpp.
-
-	// Merge render data, only for existing LODs
+	// Merge skeleton, pieces, materials and render data, only for existing LODs
 	// Note: This does not create LODs for the added sections when they are missing
 	//       as it would require to duplicate data and add new LODBias clothing data.
-	if (InSkeletalMeshRenderData)
-	{
-		using InLODRenderDataType = decltype(InSkeletalMeshRenderData->LODRenderData);
-		using OutLODRenderDataType = decltype(OutSkeletalMeshRenderData->LODRenderData);
-		using LODRenderDataElementType = typename OutLODRenderDataType::ElementType;
+	TArray<FGuid> AssetGuids;
+	UE::Chaos::DeformableAssetBase::MergeSourceAsset(
+		InReferenceSkeleton,
+		InSkeletalMeshRenderData,
+		InMaterials,
+		MoveTemp(MergedPieces),
+		OutReferenceSkeleton,
+		OutSkeletalMeshRenderData,
+		OutMaterials,
+		OutPieces,
+		AssetGuids);
 
-		const InLODRenderDataType& InLODRenderData = InSkeletalMeshRenderData->LODRenderData;
-		OutLODRenderDataType& LODRenderData = OutSkeletalMeshRenderData->LODRenderData;
-
-		const int32 NumLODs = InLODRenderData.Num();
-		LODRenderData.Reserve(NumLODs);
-
-		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
-		{
-			if (LODIndex >= LODRenderData.Num())
-			{
-				LODRenderData.Add(new LODRenderDataElementType());
-			}
-		}
-
-		if (NumLODs > 1)
-		{
-
-			TArray<UE::Tasks::FTask> PendingTasks;
-			PendingTasks.Reserve(NumLODs);
-			for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
-			{
-				UE::Tasks::FTask PendingTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [LODIndex , &InLODRenderData, &AssetGuids, MaterialOffset, &OutReferenceSkeleton, &BoneMap, &LODRenderData]()
-				{
-					MergeLODRenderDatas(
-						InLODRenderData[LODIndex],
-						AssetGuids,
-						MaterialOffset,
-						OutReferenceSkeleton,
-						BoneMap,
-						LODRenderData[LODIndex]);
-				});
-				PendingTasks.Add(PendingTask);
-			}
-			UE::Tasks::Wait(PendingTasks);
-		}
-		else if (NumLODs == 1)
-		{
-			const int32 LODIndex = 0;
-
-			MergeLODRenderDatas(
-				InLODRenderData[LODIndex],
-				AssetGuids,
-				MaterialOffset,
-				OutReferenceSkeleton,
-				BoneMap,
-				LODRenderData[LODIndex]);
-		}
-
-		OutSkeletalMeshRenderData->NumInlinedLODs = NumLODs;
-		OutSkeletalMeshRenderData->NumNonOptionalLODs = NumLODs;
-		OutSkeletalMeshRenderData->bSupportRayTracing = OutSkeletalMeshRenderData->bSupportRayTracing || InSkeletalMeshRenderData->bSupportRayTracing;
-	}
+	// Merge the data spanning pieces, dropping the spring sets whose pieces were filtered out
+	AppendCrossPieceCollections(InCrossClothCollections, &AssetGuids, OutCrossClothCollections);
 }
 
 #undef LOCTEXT_NAMESPACE

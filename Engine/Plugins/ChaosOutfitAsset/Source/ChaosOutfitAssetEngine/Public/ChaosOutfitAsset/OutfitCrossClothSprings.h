@@ -77,8 +77,17 @@ namespace UE::Chaos::OutfitAsset
 			const TArray<FGuid>* PieceGuidsFilter,
 			const TSharedRef<FManagedArrayCollection>& OutCrossClothCollection);
 
-		static int32 GetNumSpringSets(const FManagedArrayCollection& CrossClothCollection);
+		static UE_API int32 GetNumSpringSets(const FManagedArrayCollection& CrossClothCollection);
 	};
+
+	/**
+	 * Append the per-LOD data spanning several pieces (e.g. the springs between pieces) of InCollections to OutCollections, growing OutCollections to the input LOD count.
+	 * Only the data whose source and target pieces are both in PieceGuidsFilter (all when null) is appended.
+	 */
+	UE_API void AppendCrossPieceCollections(
+		TConstArrayView<TSharedRef<const FManagedArrayCollection>> InCollections,
+		const TArray<FGuid>* PieceGuidsFilter,
+		TArray<TSharedRef<const FManagedArrayCollection>>& OutCollections);
 }
 
 #undef UE_API

@@ -121,7 +121,7 @@ void UChaosClothComponent::ResetConfigProperties()
 	{
 		if (GetAsset())
 		{
-			const int32 NumClothSimulationModels = GetAsset()->GetNumClothSimulationModels();
+			const int32 NumClothSimulationModels = GetAsset()->GetNumSimulationModels();
 			ClothSimulationProperties.SetNum(NumClothSimulationModels);
 
 			for (int32 ModelIndex = 0; ModelIndex < NumClothSimulationModels; ++ModelIndex)
@@ -141,7 +141,7 @@ void UChaosClothComponent::UpdateConfigProperties()
 	using namespace ::Chaos::Softs;
 	if (IsRegistered())
 	{
-		if (GetAsset() && GetAsset()->GetNumClothSimulationModels() == ClothSimulationProperties.Num())
+		if (GetAsset() && GetAsset()->GetNumSimulationModels() == ClothSimulationProperties.Num())
 		{
 			for (int32 ModelIndex = 0; ModelIndex < ClothSimulationProperties.Num(); ++ModelIndex)
 			{
@@ -178,7 +178,7 @@ void UChaosClothComponent::RecreateClothSimulationProxy()
 	{
 		ClothSimulationProxy.Reset();
 
-		if (GetAsset() && GetAsset()->HasValidClothSimulationModels())
+		if (GetAsset() && GetAsset()->HasValidSimulationModels())
 		{
 			// Create the simulation proxy (note CreateClothSimulationProxy() can be overloaded)
 			CreateClothSimulationProxyImpl();
@@ -711,7 +711,7 @@ void UChaosClothComponent::GetAdditionalRequiredBonesForLeader(int32 LeaderLODIn
 	// Merge the physics asset bones (the leader's physics asset can be different to this component's cloth asset)
 	if (GetAsset())
 	{
-		for (int32 ModelIndex = 0; ModelIndex < GetAsset()->GetNumClothSimulationModels(); ++ModelIndex)
+		for (int32 ModelIndex = 0; ModelIndex < GetAsset()->GetNumSimulationModels(); ++ModelIndex)
 		{
 			if (const UPhysicsAsset* const PhysicsAsset = GetAsset()->GetPhysicsAssetForModel(ModelIndex))
 			{
@@ -751,7 +751,7 @@ bool UChaosClothComponent::HasAnySimulationMeshData(int32 LODIndex) const
 {
 	if (const UChaosClothAssetBase* const AssetToSimulate = GetAsset())
 	{
-		const int32 NumSimulationModels = AssetToSimulate->GetNumClothSimulationModels();
+		const int32 NumSimulationModels = AssetToSimulate->GetNumSimulationModels();
 		for (int32 ModelIndex = 0; ModelIndex < NumSimulationModels; ++ModelIndex)
 		{
 			if (const TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel = AssetToSimulate->GetClothSimulationModel(ModelIndex))
@@ -939,11 +939,11 @@ void UChaosClothComponent::UpdateVisibility()
 UChaosClothAssetInteractor* UChaosClothComponent::GetClothOutfitInteractor(int32 ModelIndex, const FName ClothSimulationModelName)
 {
 	check(IsInGameThread());
-	if (ClothSimulationModelName != NAME_None && GetAsset() && GetAsset()->GetNumClothSimulationModels() == ClothSimulationProperties.Num())
+	if (ClothSimulationModelName != NAME_None && GetAsset() && GetAsset()->GetNumSimulationModels() == ClothSimulationProperties.Num())
 	{
 		for (int32 Index = 0; Index < ClothSimulationProperties.Num(); ++Index)
 		{
-			if (GetAsset()->GetClothSimulationModelName(Index) == ClothSimulationModelName)
+			if (GetAsset()->GetSimulationModelName(Index) == ClothSimulationModelName)
 			{
 				return ClothSimulationProperties[Index].ClothOutfitInteractor;
 			}
@@ -1008,7 +1008,7 @@ int32 UChaosClothComponent::GetSimulationGroupId(const UChaosDeformableAssetBase
 	return
 		ClothAsset && InAsset == ClothAsset &&
 		ModelIndex >= 0 &&
-		ModelIndex < ClothAsset->GetNumClothSimulationModels() &&
+		ModelIndex < ClothAsset->GetNumSimulationModels() &&
 		ClothAsset->GetClothSimulationModel(ModelIndex).IsValid() ? ModelIndex : INDEX_NONE;
 }
 

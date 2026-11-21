@@ -16,6 +16,8 @@ public class ChaosOutfitAssetEditor : ModuleRules
 				"ChaosClothAsset",
 				"ChaosClothAssetEngine",
 				"ChaosClothAssetTools",
+				"ChaosDeformableBaseEngine",
+				"ChaosDeformableBaseTools",  // For the thumbnail renderer base
 				"ChaosOutfitAssetEngine",
 				"ContentBrowser",
 				"Core",
@@ -36,7 +38,5 @@ public class ChaosOutfitAssetEditor : ModuleRules
 				"UnrealEd"
 			}
 		);
-
-		PrivateIncludePaths.Add(System.IO.Path.Combine(GetModuleDirectory("ChaosClothAssetTools"), "Internal"));  // For thumbnail renderer
 	}
 }

@@ -18,7 +18,7 @@ FString FChaosSizedOutfitSource::GetBodySizeName() const
 		{
 			BodySizeName = SkeletalMesh->GetName();
 		}
-		else if (SourceAsset && SourceAsset->GetNumClothSimulationModels())
+		else if (SourceAsset && SourceAsset->GetNumSimulationModels())
 		{
 			// Return "Default" if the source asset is valid and no body parts have been provided
 			BodySizeName = UE::Chaos::OutfitAsset::DefaultBodySize.ToString();

@@ -63,17 +63,10 @@ public:
 		return TNumericLimits<int32>::Max();
 	}
 
-	/** Return whether any asset model binds the given Cloth or Outfit Asset. */
-	bool UsesAsset(const UChaosClothAssetBase* InAsset) const;
-
-	/**
-	 * Return the first asset model's bone-remapped transient simulation model, if any.
-	 * The reference is invalidated by a transient cache rebuild; copy the shared pointer to keep the model alive.
-	 */
-	const TSharedPtr<const FChaosClothSimulationModel>& GetTransientSimulationModel() const
+	/** Return the first asset model's bone-remapped transient simulation model, if any. */
+	TSharedPtr<const FChaosClothSimulationModel> GetTransientSimulationModel() const
 	{
-		static const TSharedPtr<const FChaosClothSimulationModel> Empty;
-		return TransientSimulationModels.IsValidIndex(0) ? TransientSimulationModels[0] : Empty;
+		return GetAssetModelTransientSimulationModel(0);
 	}
 
 	/**
@@ -84,32 +77,19 @@ public:
 
 private:
 	//~ Begin UDeformableSKMClothingAssetBase Interface
-	virtual int32 GetNumSimulationModels(const UChaosDeformableAssetBase* Asset) const override;
-	virtual FName GetSimulationModelNameForIndex(const UChaosDeformableAssetBase* Asset, int32 ModelIndex) const override;
-	virtual FGuid GetSimulationModelGuidForIndex(const UChaosDeformableAssetBase* Asset, int32 ModelIndex) const override;
-	virtual bool ModelHasBindableData(const UChaosDeformableAssetBase* Asset, int32 ModelIndex, int32 LODIndex) const override;
-	virtual TArray<FName> GetModelUsedBoneNames(const UChaosDeformableAssetBase* Asset, int32 ModelIndex) const override;
 #if WITH_EDITOR
-	virtual bool GenerateDeformerMappings(USkeletalMesh& SkeletalMesh, FSkeletalMeshLODModel& SkeletalMeshLODModel, FSkelMeshSection& SkelMeshSection, int32 AssetLodIndex) override;
+	virtual FPointWeightMap GetModelMaxDistances(const UChaosDeformableAssetBase* Asset, int32 ModelIndex, int32 LODIndex, int32 NumModelVertices) const override;
+	virtual void GetModelCollectionDeformerMappings(const UChaosDeformableAssetBase* Asset, int32 ModelIndex, int32 LODIndex, TArray<TPair<TConstArrayView<FVector3f>, TArray<FMeshToMeshVertData>>>& OutMappings) const override;
 #endif
-	virtual void ResetTransientSimulationModels() override
-	{
-		TransientSimulationModels.Reset();
-	}
-	virtual void RebuildTransientSimulationModel(const USkeletalMesh& SkeletalMesh, int32 AssetModelIndex) override;
+	virtual TSharedPtr<FChaosDeformableSimulationModelBase> CopyAssetModelSimulationModel(int32 AssetModelIndex) const override;
 	//~ End UDeformableSKMClothingAssetBase Interface
 
 	//~ Begin UClothingAssetBase Interface
 #if WITH_EDITOR
-	virtual bool BindToSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 MeshLodIndex, const int32 SectionIndex, const int32 AssetLodIndex) override;
-	virtual void GetSimulationMesh(const int32 InMeshLodIndex, TArray<FVector3f>& OutPositions, TArray<uint32>& OutIndices, TArray<float>& OutMaxDistances) const override;
-	virtual TArray<TPair<FText, FText>> GetStats() const override;
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual USkinnedAsset* GetSkinnedAssetDependency() const override;  // Legacy singular dependency, returns the first asset model's asset
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	virtual void GetSkinnedAssetDependencies(TArray<USkinnedAsset*>& OutDependencies) const override;
 #endif  // #if WITH_EDITOR
-	virtual FGuid GetRenderDataKeyGuid() const override;
 	//~ End UClothingAssetBase Interface
 
 	/** Filter the asset picker to Cloth and Outfit Assets. */
@@ -120,16 +100,6 @@ private:
 	UFUNCTION(CallInEditor, Meta = (DeprecatedFunction, DeprecationMessage = "Use GetAssetModelSimulationModelIds instead."))
 	UE_DEPRECATED(6.0, "Use GetAssetModelSimulationModelIds instead.")
 	TArray<FString> GetClothSimulationModelIds() const;
-
-#if WITH_EDITOR
-	struct FBindableAssetModel;  // One asset model with bindable simulation data at a LOD
-
-	/** Gather the asset models contributing at the given LOD, in bind order. This is the order the runtime recomposes the group's data in. */
-	TArray<FBindableAssetModel> GatherBindableAssetModels(int32 LODIndex) const;
-#endif  // #if WITH_EDITOR
-
-	/** One bone-remapped transient simulation model per asset model in AssetModels. */
-	TArray<TSharedPtr<const FChaosClothSimulationModel>> TransientSimulationModels;
 };
 
 #undef UE_API

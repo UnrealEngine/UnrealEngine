@@ -87,6 +87,7 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"DirectoryWatcher",
 			"HairStrandsCore",
 			"ChaosClothAssetEngine",
+			"ChaosDeformableBaseEngine",
 			"ChaosOutfitAssetEngine",
 			"MeshDescription",
 			"MessageLog",

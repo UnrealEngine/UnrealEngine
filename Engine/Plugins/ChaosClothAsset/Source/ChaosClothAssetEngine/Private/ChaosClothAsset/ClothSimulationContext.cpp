@@ -127,7 +127,7 @@ namespace UE::Chaos::ClothAsset
 			{
 				if (Asset)
 				{
-					for (int32 ModelIndex = 0; ModelIndex < Asset->GetNumClothSimulationModels(); ++ModelIndex)
+					for (int32 ModelIndex = 0; ModelIndex < Asset->GetNumSimulationModels(); ++ModelIndex)
 					{
 						const TSharedPtr<const FChaosClothSimulationModel> ClothModel = ClothComponentAdapter.GetActiveClothSimulationModel(Asset, ModelIndex);
 						if (ClothModel && ClothModel->IsValidLodIndex(LodIndex))

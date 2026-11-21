@@ -17,6 +17,9 @@ class ITargetPlatform;
 class UDataflow;
 class UActorComponent;
 class UMaterialInterface;
+class UPhysicsAsset;
+struct FChaosDeformableSimulationModelBase;
+struct FManagedArrayCollection;
 
 /**
  * Async build property lock identifiers for UChaosDeformableAssetBase.
@@ -57,6 +60,34 @@ public:
 	/** Set the specified reference skeleton or a default reference skeleton with a simple root if ReferenceSkeleton is nullptr. */
 	UE_API virtual void SetReferenceSkeleton(const FReferenceSkeleton* ReferenceSkeleton);
 
+	/** Return whether the asset has any valid simulation models and is simulation enabled. */
+	virtual bool HasValidSimulationModels() const
+	PURE_VIRTUAL(UChaosDeformableAssetBase::HasValidSimulationModels, return false;);
+
+	/** Return the number of simulation models in this asset. */
+	virtual int32 GetNumSimulationModels() const
+	PURE_VIRTUAL(UChaosDeformableAssetBase::GetNumSimulationModels, return 0;);
+
+	/** Return the simulation model physical data. */
+	virtual TSharedPtr<const FChaosDeformableSimulationModelBase> GetSimulationModel(int32 ModelIndex) const
+	PURE_VIRTUAL(UChaosDeformableAssetBase::GetSimulationModel, return nullptr;);
+
+	/** Return the name of the specified simulation model. */
+	virtual FName GetSimulationModelName(int32 ModelIndex) const
+	PURE_VIRTUAL(UChaosDeformableAssetBase::GetSimulationModelName, return NAME_None;);
+
+	/** Return the collections for this asset model (one per LOD). */
+	virtual const TArray<TSharedRef<const FManagedArrayCollection>>& GetCollections(int32 ModelIndex) const
+	PURE_VIRTUAL(UChaosDeformableAssetBase::GetCollections, static const TArray<TSharedRef<const FManagedArrayCollection>> EmptyArray; return EmptyArray;);
+
+	/** Return the physics asset used for the simulation by this asset model. */
+	virtual const UPhysicsAsset* GetPhysicsAssetForModel(int32 ModelIndex) const
+	PURE_VIRTUAL(UChaosDeformableAssetBase::GetPhysicsAssetForModel, return nullptr;);
+
+	/** Return the asset GUID used to match the render sections for this asset model. */
+	virtual FGuid GetAssetGuid(int32 ModelIndex) const
+	PURE_VIRTUAL(UChaosDeformableAssetBase::GetAssetGuid, return FGuid(););
+
 #if WITH_EDITOR
 	/** Load the running-platform render data from the DDC if cached, otherwise leave the render data untouched for the caller to rebuild. */
 	UE_API virtual void CacheDerivedData(FSkinnedAssetCompilationContext* Context);
@@ -91,6 +122,8 @@ public:
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void PostInitProperties() override;
 #if WITH_EDITOR
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
 	/** Cooked-save/cook helpers operate on the running-platform render data via BuildDerivedDataKey. */
 	UE_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
 	UE_API virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
@@ -98,6 +131,11 @@ public:
 #endif
 	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~ End UObject interface
+
+#if !UE_BUILD_SHIPPING
+	/** Return the memory usage of the render data and simulation models, for the families' memory report console commands. */
+	UE_API FString BuildMemoryReport() const;
+#endif
 
 	//~ Begin USkinnedAsset interface
 	UE_API virtual FReferenceSkeleton& GetRefSkeleton() override;
@@ -234,6 +272,9 @@ public:
 	{
 		return 0;
 	}
+
+	/** Build the LOD model of the imported model from the running-platform render data, for assets that are merged from already built pieces. */
+	UE_API virtual void BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex) override;
 #endif
 #if WITH_EDITORONLY_DATA
 	/** Default GetImportedModel returns the inherited MeshModel; derived classes override to add async-property waits. */
@@ -285,6 +326,12 @@ public:
 	UE_API void SetHasVertexColors(bool InbHasVertexColors);
 
 protected:
+	/** Current quality level for the quality-level minimum LOD, read from this asset type's MinLodQualityLevel console variable. Only used when IsMinLodQualityLevelEnable returns true. */
+	virtual int32 GetMinLodQualityLevel() const
+	{
+		return INDEX_NONE;
+	}
+
 #if WITH_EDITOR
 	/** DDC key prefix that distinguishes this asset type's cache entries, e.g. "CHAOSCLOTH", "CHAOSDEFORMABLE". */
 	virtual const TCHAR* GetDerivedDataPrefix() const
@@ -320,22 +367,67 @@ protected:
 
 	/** Asset-specific ExecutePostLoadInternal work, may run on a worker thread. */
 	virtual void ExecutePostLoadAssetImpl(FSkinnedAssetPostLoadContext& Context) {}
+
+	//~ Begin USkinnedAsset interface
+	UE_API virtual void BeginBuildInternal(FSkinnedAssetBuildContext& Context) override;
+	UE_API virtual void FinishBuildInternal(FSkinnedAssetBuildContext& Context) override;
+	//~ End USkinnedAsset interface
+
+	/** Convert the per-platform minimum LOD to the per-quality-level minimum LOD when enabled and not yet set. */
+	UE_API void ConvertMinLodToQualityLevel();
 #endif
+
+	/**
+	 * Serialize the render data of a cooked asset.
+	 * @return false when saving failed, in which case the archive error is already set.
+	 */
+	UE_API bool SerializeCookedRenderData(FArchive& Ar);
+
+	/** Called after loading cooked render data and before establishing its DDC key, e.g. to match LODInfo to the cooked LODs. */
+	virtual void PostSerializeCookedRenderData() {}
+
+	/** Size LODInfo to the cooked render data's LOD count, floored at the one LOD minimum a built asset always has. */
+	UE_API void MatchLODInfoToCookedRenderData();
 
 	/** Resolve the names of base-class async property bits (bits 0-31) for diagnostic logging. */
 	UE_API virtual FString GetAsyncPropertyName(uint64 Property) const override;
+
+	/** Resolve the names of both the derived-class async property bits (bits 32-63) and the base-class bits. */
+	template <UE::CEnum EnumType>
+	FString GetAsyncPropertyNameWithDerived(uint64 Property) const
+	{
+		constexpr uint64 DerivedShift = 32ull;
+		constexpr uint64 BaseMask = (1ull << DerivedShift) - 1ull;
+
+		FString Result;
+		if (const uint64 DerivedBits = Property >> DerivedShift)
+		{
+			Result = StaticEnum<EnumType>()->GetValueOrBitfieldAsString(DerivedBits);
+		}
+		if (const uint64 BaseBits = Property & BaseMask)
+		{
+			const FString BaseName = UChaosDeformableAssetBase::GetAsyncPropertyName(BaseBits);
+			if (!BaseName.IsEmpty())
+			{
+				if (!Result.IsEmpty())
+				{
+					Result += TEXT("|");
+				}
+				Result += BaseName;
+			}
+		}
+		return Result;
+	}
 
 	/** Update all properties for components currently using this asset. */
 	virtual void OnPropertyChanged(const bool bReregisterComponents = false) const
 	PURE_VIRTUAL(UChaosDeformableAssetBase::OnPropertyChanged, );
 
-	/** Update all components currently using this asset. */
-	virtual void OnAssetChanged(const bool bReregisterComponents = true) const
-	PURE_VIRTUAL(UChaosDeformableAssetBase::OnAssetChanged, );
+	/** Update all components and Skeletal Mesh clothing data currently using this asset. */
+	UE_API virtual void OnAssetChanged(const bool bReregisterComponents = true) const;
 
-	/** Return all components currently using this asset. */
-	virtual TArray<UActorComponent*> GetDependentComponents() const
-	PURE_VIRTUAL(UChaosDeformableAssetBase::GetDependentComponents, return {};);
+	/** Return all components currently using this asset, directly or through Skeletal Mesh clothing data. */
+	UE_API virtual TArray<UActorComponent*> GetDependentComponents() const;
 
 	/** Finish any pending async compilation of this asset before rebuilding it. */
 	UE_API void FinishAsyncCompilation();
@@ -401,14 +493,14 @@ protected:
 	UPROPERTY(VisibleAnywhere, EditFixedSize, Category = LevelOfDetails)
 	TArray<FSkeletalMeshLODInfo> LODInfo;
 
-	/** Set the Minimum LOD by Quality Level. This property is used when "Use Cloth Asset Min LOD Per Quality Levels" is set at the Project level. Otherwise, the (per platform) Minimum LOD value is used.*/
+	/** Set the Minimum LOD by Quality Level. This property is used when this asset type's Min LOD Per Quality Levels project setting is enabled. Otherwise, the (per platform) Minimum LOD value is used.*/
 	UPROPERTY(EditAnywhere, Category = LODSettings, meta = (DisplayName = "Quality Level Minimum LOD"))
 	FPerQualityLevelInt MinQualityLevelLOD = 0;
 
 	UPROPERTY(EditAnywhere, Category = LODSettings)
 	FPerPlatformBool DisableBelowMinLodStripping;
 
-	/** Set the Minimum LOD by platform. This property is overridden by "Quality Level Minimum LOD" when "Use Cloth Asset Min LOD Per Quality Levels" is set at the Project level.*/
+	/** Set the Minimum LOD by platform. This property is overridden by "Quality Level Minimum LOD" when this asset type's Min LOD Per Quality Levels project setting is enabled.*/
 	UPROPERTY(EditAnywhere, Category = LODSettings, Meta = (DisplayName = "Minimum LOD"))
 	FPerPlatformInt MinLod = 0;
 

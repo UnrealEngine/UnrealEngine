@@ -104,7 +104,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FSkeletalMeshRenderData* const RenderData = ClothAsset->GetResourceForRendering();
 	const bool bHasRenderData = RenderData && RenderData->LODRenderData.Num() && RenderData->LODRenderData[0].GetTotalFaces();
 
-	if (!bHasRenderData && ClothAsset->HasValidClothSimulationModels() && ClothAsset->GetCollections(0).Num())
+	if (!bHasRenderData && ClothAsset->HasValidSimulationModels() && ClothAsset->GetCollections(0).Num())
 	{
 		// Render sim mesh
 		const FSoftObjectPath RenderMaterialPathName(TEXT("/Engine/EditorMaterials/Cloth/CameraLitDoubleSided.CameraLitDoubleSided"));

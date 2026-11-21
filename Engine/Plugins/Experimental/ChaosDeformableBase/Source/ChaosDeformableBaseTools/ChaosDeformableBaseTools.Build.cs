@@ -15,7 +15,8 @@ public class ChaosDeformableBaseTools : ModuleRules
 				"Engine",
 				"ChaosDeformableBaseEngine",
 				"ClothingSystemEditorInterface",
-				"ClothingSystemRuntimeInterface"
+				"ClothingSystemRuntimeInterface",
+				"UnrealEd"  // For the thumbnail renderer base
 			}
 		);
 

@@ -3,10 +3,9 @@
 #include "ChaosClothAsset/ClothSimulationMesh.h"
 #include "ChaosClothAsset/ClothSimulationAccessoryMesh.h"
 #include "ChaosClothAsset/ClothAsset.h"
-#include "ChaosClothAsset/ClothSimulationModel.h"
 #include "ChaosClothAsset/ClothSimulationContext.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
-#include "ClothSimulationMesh.h"
+#include "ChaosDeformableBase/DeformableSimulationModelBase.h"
 #include "HAL/IConsoleManager.h"
 #include "ReferenceSkeleton.h"
 
@@ -15,8 +14,25 @@ namespace UE::Chaos::ClothAsset
 	static TAutoConsoleVariable<bool> CVarClothAssetUseRotationReferenceBone(TEXT("p.ChaosClothAsset.UseRotationReferenceBone"), true, TEXT("Use the optional rotation reference bone authored on cloth assets for the orientation of Reference Bone Space (velocity scale, wind, local damping). When disabled, the reference bone provides both translation and rotation."));
 
 	FClothSimulationMesh::FClothSimulationMesh(
-		const FChaosClothSimulationModel& InClothSimulationModel,
+		const FChaosDeformableSimulationModelBase& InClothSimulationModel,
 		const FClothSimulationContext& InClothSimulationContext,
+		const TArray<TSharedRef<const FManagedArrayCollection>>& InManagedArrayCollections,
+		const FString& DebugName)
+		: FClothSimulationMesh(InClothSimulationModel, &InClothSimulationContext, InManagedArrayCollections, DebugName)
+	{
+	}
+
+	FClothSimulationMesh::FClothSimulationMesh(
+		const FChaosDeformableSimulationModelBase& InClothSimulationModel,
+		const TArray<TSharedRef<const FManagedArrayCollection>>& InManagedArrayCollections,
+		const FString& DebugName)
+		: FClothSimulationMesh(InClothSimulationModel, nullptr, InManagedArrayCollections, DebugName)
+	{
+	}
+
+	FClothSimulationMesh::FClothSimulationMesh(
+		const FChaosDeformableSimulationModelBase& InClothSimulationModel,
+		const FClothSimulationContext* InClothSimulationContext,
 		const TArray<TSharedRef<const FManagedArrayCollection>>& InManagedArrayCollections,
 		const FString& DebugName)
 		: ::Chaos::FClothingSimulationMesh(DebugName)
@@ -51,6 +67,8 @@ namespace UE::Chaos::ClothAsset
 		}
 	}
 
+	FClothSimulationMesh::~FClothSimulationMesh() = default;
+
 	int32 FClothSimulationMesh::GetNumLODs() const
 	{
 		return ClothSimulationModel.GetNumLods();
@@ -58,7 +76,8 @@ namespace UE::Chaos::ClothAsset
 
 	int32 FClothSimulationMesh::GetLODIndex() const
 	{
-		return FMath::Min(ClothSimulationContext.LodIndex, GetNumLODs() - 1);
+		check(ClothSimulationContext);
+		return FMath::Min(ClothSimulationContext->LodIndex, GetNumLODs() - 1);
 	}
 
 	int32 FClothSimulationMesh::GetOwnerLODIndex(int32 LODIndex) const
@@ -216,8 +235,7 @@ namespace UE::Chaos::ClothAsset
 
 	FTransform FClothSimulationMesh::GetReferenceBoneTransform() const
 	{
-		// TODO: Leader pose component (see FClothingSimulationContextCommon::FillBoneTransforms)
-		const TArray<FTransform>& BoneTransforms = ClothSimulationContext.BoneTransforms;
+		const TArray<FTransform>& BoneTransforms = GetBoneTransforms();
 
 		if (BoneTransforms.IsValidIndex(ClothSimulationModel.ReferenceBoneIndex))
 		{
@@ -228,7 +246,7 @@ namespace UE::Chaos::ClothAsset
 
 	FTransform FClothSimulationMesh::GetRotationReferenceBoneTransform() const
 	{
-		const TArray<FTransform>& BoneTransforms = ClothSimulationContext.BoneTransforms;
+		const TArray<FTransform>& BoneTransforms = GetBoneTransforms();
 		const int32 RotationReferenceBoneIndex = GetRotationReferenceBoneIndex();
 
 		if (BoneTransforms.IsValidIndex(RotationReferenceBoneIndex))
@@ -241,17 +259,20 @@ namespace UE::Chaos::ClothAsset
 	const TArray<FTransform>& FClothSimulationMesh::GetBoneTransforms() const
 	{
 		// TODO: Leader pose component (see FClothingSimulationContextCommon::FillBoneTransforms)
-		return ClothSimulationContext.BoneTransforms;
+		check(ClothSimulationContext);
+		return ClothSimulationContext->BoneTransforms;
 	}
 
 	const FTransform& FClothSimulationMesh::GetComponentToWorldTransform() const
 	{
-		return ClothSimulationContext.ComponentTransform;
+		check(ClothSimulationContext);
+		return ClothSimulationContext->ComponentTransform;
 	}
 
 	const TArray<FMatrix44f>& FClothSimulationMesh::GetRefToLocalMatrices() const
 	{
-		return ClothSimulationContext.RefToLocalMatrices;
+		check(ClothSimulationContext);
+		return ClothSimulationContext->RefToLocalMatrices;
 	}
 
 	TConstArrayView<int32> FClothSimulationMesh::GetBoneMap() const

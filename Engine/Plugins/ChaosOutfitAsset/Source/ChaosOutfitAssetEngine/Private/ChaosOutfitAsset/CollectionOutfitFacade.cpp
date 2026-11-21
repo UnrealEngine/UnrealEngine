@@ -891,13 +891,13 @@ namespace UE::Chaos::OutfitAsset
 	void FCollectionOutfitFacade::AddOutfit(const FGuid& Guid, const int32 BodySize, const UChaosClothAssetBase& ClothAssetBase)
 	{
 		TMap<FGuid, FString> PieceInfos;
-		const int32 NumPieces = ClothAssetBase.GetNumClothSimulationModels();
+		const int32 NumPieces = ClothAssetBase.GetNumSimulationModels();
 		PieceInfos.Reserve(NumPieces);
 		for (int32 Index = 0; Index < NumPieces; ++Index)
 		{
 			PieceInfos.Emplace(
 				ClothAssetBase.GetAssetGuid(Index),
-				ClothAssetBase.GetClothSimulationModelName(Index).ToString());
+				ClothAssetBase.GetSimulationModelName(Index).ToString());
 		}
 
 		AddOutfit(

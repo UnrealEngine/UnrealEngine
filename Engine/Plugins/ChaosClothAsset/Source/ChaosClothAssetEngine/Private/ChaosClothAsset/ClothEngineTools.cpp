@@ -195,6 +195,27 @@ FPointWeightMap FClothEngineTools::GetMaxDistanceWeightMap(const TSharedRef<cons
 	return GetMaxDistanceWeightMap(ClothFacade, PropertyFacade, NumLodSimVertices);
 }
 
+void FClothEngineTools::GetRenderPatternDeformerMappings(const TSharedRef<const FManagedArrayCollection>& ClothCollection, TArray<TPair<TConstArrayView<FVector3f>, TArray<FMeshToMeshVertData>>>& OutMappings)
+{
+	const FCollectionClothConstFacade ClothFacade(ClothCollection);
+	if (!ClothFacade.IsValid(EClothCollectionExtendedSchemas::RenderDeformer))
+	{
+		return;
+	}
+	for (int32 RenderPatternIndex = 0; RenderPatternIndex < ClothFacade.GetNumRenderPatterns(); ++RenderPatternIndex)
+	{
+		const FCollectionClothRenderPatternConstFacade RenderPatternFacade = ClothFacade.GetRenderPattern(RenderPatternIndex);
+		if (RenderPatternFacade.GetRenderDeformerNumInfluences() > 0)
+		{
+			TArray<FMeshToMeshVertData> PatternVertData;
+			if (FClothGeometryTools::BuildRenderDeformerMapping(RenderPatternFacade, PatternVertData))
+			{
+				OutMappings.Emplace(RenderPatternFacade.GetRenderPosition(), MoveTemp(PatternVertData));
+			}
+		}
+	}
+}
+
 FPointWeightMap FClothEngineTools::GetMaxDistanceWeightMap(const FCollectionClothConstFacade& ClothFacade, const ::Chaos::Softs::FCollectionPropertyConstFacade& PropertyFacade, const int32 NumLodSimVertices)
 {
 	int32 MaxDistancePropertyKeyIndex;
@@ -610,7 +631,7 @@ int32 FClothEngineTools::CopySimMeshToSimAccessoryMesh(const FName& AccessoryMes
 #if WITH_EDITOR
 TUniquePtr<FSkeletalMeshRenderData> FClothEngineTools::BuildSimPreviewRenderData(const UChaosClothAssetBase& Asset)
 {
-	const int32 NumModels = Asset.GetNumClothSimulationModels();
+	const int32 NumModels = Asset.GetNumSimulationModels();
 	if (!NumModels)
 	{
 		return nullptr;
@@ -627,7 +648,7 @@ TUniquePtr<FSkeletalMeshRenderData> FClothEngineTools::BuildSimPreviewRenderData
 
 	for (int32 ModelIndex = 0; ModelIndex < NumModels; ++ModelIndex)
 	{
-		const TSharedPtr<const FChaosClothSimulationModel> SimModel = Asset.GetClothSimulationModel(ModelIndex);
+		const TSharedPtr<const FChaosDeformableSimulationModelBase> SimModel = Asset.GetSimulationModel(ModelIndex);
 		if (!SimModel || !SimModel->GetNumLods())
 		{
 			continue;

@@ -38,6 +38,7 @@ public class ChaosClothGenerator : ModuleRules
 			{
 				"CoreUObject",
 				"ChaosClothAssetEngine",
+				"ChaosDeformableBaseEngine",
 				"Engine",
 				"GeometryCache",
 				"Json",

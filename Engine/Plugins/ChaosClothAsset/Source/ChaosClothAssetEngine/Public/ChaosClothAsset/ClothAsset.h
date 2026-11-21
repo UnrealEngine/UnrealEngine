@@ -49,7 +49,7 @@ public:
 	//~ End UObject interface
 
 	//~ Begin USkinnedAsset interface
-	virtual UPhysicsAsset* GetPhysicsAsset() const override								{ return PhysicsAsset; }
+	virtual UPhysicsAsset* GetPhysicsAsset() const override						{ return PhysicsAsset; }
 	virtual USkeleton* GetSkeleton() override									{ return Skeleton; }  // Note: The USkeleton isn't a reliable source of reference skeleton
 	virtual const USkeleton* GetSkeleton() const override						{ return Skeleton; }
 	virtual void SetSkeleton(USkeleton* InSkeleton) override					{ Skeleton = InSkeleton; }
@@ -153,18 +153,15 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	//~ Begin UChaosClothAssetBase interface
+	//~ Begin UChaosDeformableAssetBase interface
 	/** Return the cloth simulation ready LOD model data. */
-	virtual TSharedPtr<const FChaosClothSimulationModel> GetClothSimulationModel(int32 /*ModelIndex*/ = 0) const override
-	{
-		return ClothSimulationModel;
-	}
-	UE_API virtual bool HasValidClothSimulationModels() const override;
-	virtual int32 GetNumClothSimulationModels() const override
+	UE_API virtual TSharedPtr<const FChaosDeformableSimulationModelBase> GetSimulationModel(int32 /*ModelIndex*/) const override;
+	UE_API virtual bool HasValidSimulationModels() const override;
+	virtual int32 GetNumSimulationModels() const override
 	{
 		return ClothSimulationModel.IsValid() ? 1 : 0;
 	}
-	virtual FName GetClothSimulationModelName(int32 /*ModelIndex*/) const override
+	virtual FName GetSimulationModelName(int32 /*ModelIndex*/) const override
 	{
 		return GetFName();
 	}
@@ -196,12 +193,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 private:
 	//~ Begin USkinnedAsset interface
 #if WITH_EDITOR
-	/** Initial step for the building process - Can't be done in parallel. USkinnedAsset Interface. */
-	UE_API virtual void BeginBuildInternal(FSkinnedAssetBuildContext& Context) override;
 	/** Thread-safe part. USkinnedAsset Interface. */
 	UE_API virtual void ExecuteBuildInternal(FSkinnedAssetBuildContext& Context) override;
-	/** Complete the building process - Can't be done in parallel. USkinnedAsset Interface. */
-	UE_API virtual void FinishBuildInternal(FSkinnedAssetBuildContext& Context) override;
 	virtual void BeginPostLoadAssetImpl(FSkinnedAssetPostLoadContext& Context) override;
 	virtual void ExecutePostLoadAssetImpl(FSkinnedAssetPostLoadContext& Context) override;
 #endif

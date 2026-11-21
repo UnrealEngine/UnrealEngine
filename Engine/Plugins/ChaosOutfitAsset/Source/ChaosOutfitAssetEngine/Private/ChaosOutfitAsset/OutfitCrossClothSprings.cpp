@@ -260,4 +260,22 @@ namespace UE::Chaos::OutfitAsset
 		const ::Chaos::Softs::FEmbeddedSpringCrossCollectionFacade SpringFacade = Private::MakeSpringFacade(CrossClothCollection);
 		return SpringFacade.IsValid() ? SpringFacade.GetNumSpringConstraints() : 0;
 	}
+
+	void AppendCrossPieceCollections(
+		TConstArrayView<TSharedRef<const FManagedArrayCollection>> InCollections,
+		const TArray<FGuid>* PieceGuidsFilter,
+		TArray<TSharedRef<const FManagedArrayCollection>>& OutCollections)
+	{
+		while (OutCollections.Num() < InCollections.Num())
+		{
+			OutCollections.Emplace(MakeShared<FManagedArrayCollection>());
+		}
+		for (int32 LodIndex = 0; LodIndex < InCollections.Num(); ++LodIndex)
+		{
+			// Copy on write, the output collections can still be shared with their source
+			const TSharedRef<FManagedArrayCollection> OutCollection = MakeShared<FManagedArrayCollection>(*OutCollections[LodIndex]);
+			FOutfitCrossClothSprings::AppendSpringSets(InCollections[LodIndex], PieceGuidsFilter, OutCollection);  // Each kind of cross piece data appends itself, and skips an input without any
+			OutCollections[LodIndex] = OutCollection;
+		}
+	}
 }

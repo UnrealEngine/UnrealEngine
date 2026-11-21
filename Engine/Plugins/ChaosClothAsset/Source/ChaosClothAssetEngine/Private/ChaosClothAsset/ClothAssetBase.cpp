@@ -80,62 +80,10 @@ namespace UE::Chaos::ClothAsset::Private
 			const FString& ObjectName = Args[0];
 			UChaosClothAssetBase* Obj = FindFirstObject<UChaosClothAssetBase>(*ObjectName, EFindFirstObjectOptions::None, ELogVerbosity::Warning, TEXT("p.ClothAsset.MemoryReport"));
 
-			if (!Obj)
+			if (Obj)
 			{
-				return;
+				UE_LOGF(LogChaosClothAsset, Display, "\n%ls", *Obj->BuildMemoryReport());
 			}
-
-			FString MemoryReport;
-			MemoryReport.Appendf(TEXT("---- Memory report for [%s] [%s] ----"), *Obj->StaticClass()->GetName(), *Obj->GetName());
-
-			FResourceSizeEx RenderDataResourceSize;
-			if (Obj->GetResourceForRendering())
-			{
-				for (int32 LodIndex = 0; LodIndex < Obj->GetResourceForRendering()->LODRenderData.Num(); ++LodIndex)
-				{
-					FResourceSizeEx LODRenderDataResourceSize;
-					Obj->GetResourceForRendering()->LODRenderData[LodIndex].GetResourceSizeEx(LODRenderDataResourceSize);
-					MemoryReport.Appendf(TEXT("\n LODRenderData LOD%d size: %zu bytes"), LodIndex, LODRenderDataResourceSize.GetTotalMemoryBytes());
-				}
-
-				Obj->GetResourceForRendering()->GetResourceSizeEx(RenderDataResourceSize);
-			}
-			MemoryReport.Appendf(TEXT("\n Total RenderData size: %zu bytes"), RenderDataResourceSize.GetTotalMemoryBytes());
-
-			FResourceSizeEx ClothSimulationModelsResourceSize;
-			for (int32 ModelIndex = 0; ModelIndex < Obj->GetNumClothSimulationModels(); ++ModelIndex)
-			{
-				if (const TSharedPtr<FChaosClothSimulationModel> ClothSimulationModel = ConstCastSharedPtr<FChaosClothSimulationModel>(Obj->GetClothSimulationModel(ModelIndex)))
-				{
-					for (int32 LodIndex = 0; LodIndex < ClothSimulationModel->GetNumLods(); ++LodIndex)
-					{
-						FResourceSizeEx ClothSimulationLodModelResourceSize;
-						ClothSimulationModel->DeformableSimulationLodModels[LodIndex].GetResourceSizeEx(ClothSimulationLodModelResourceSize);
-						MemoryReport.Appendf(TEXT("\n ClothSimulationModel%d LOD%d size: %zu bytes"), ModelIndex, LodIndex, ClothSimulationLodModelResourceSize.GetTotalMemoryBytes());
-					}
-
-					ClothSimulationModel->GetResourceSizeEx(ClothSimulationModelsResourceSize);
-				}
-			}
-			MemoryReport.Appendf(TEXT("\n Total ClothSimulationModel(s) size: %zu bytes"), ClothSimulationModelsResourceSize.GetTotalMemoryBytes());
-
-			const int64 TotalResourceSize = RenderDataResourceSize.GetTotalMemoryBytes() + ClothSimulationModelsResourceSize.GetTotalMemoryBytes();
-			MemoryReport.Appendf(
-				TEXT("\n Total resource size for Cloth Asset [%s]: %lld bytes (%.3f MB)"),
-				*Obj->GetName(),
-				TotalResourceSize,
-				(float)TotalResourceSize / (1024.f * 1024.f));
-
-			FResourceSizeEx CumulativeResourceSize(EResourceSizeMode::EstimatedTotal);
-			Obj->GetResourceSizeEx(CumulativeResourceSize);
-			const int64 TotalSize = CumulativeResourceSize.GetTotalMemoryBytes();
-			MemoryReport.Appendf(
-				TEXT("\n Total size for Cloth Asset [%s]: %lld bytes (%.3f MB)"),
-				*Obj->GetName(),
-				TotalSize,
-				(float)TotalSize / (1024.f * 1024.f));
-
-			UE_LOGF(LogChaosClothAsset, Display, "\n%ls", *MemoryReport);
 		}),
 		ECVF_Cheat
 	);
@@ -146,6 +94,33 @@ UChaosClothAssetBase::UChaosClothAssetBase(const FObjectInitializer& ObjectIniti
 	: Super(ObjectInitializer)
 {
 	MinQualityLevelLOD.SetQualityLevelCVarForCooking(UE::Chaos::ClothAsset::Private::MinLodQualityLevelCVarName, UE::Chaos::ClothAsset::Private::MinLodQualityLevelScalabilitySection);
+}
+
+TSharedPtr<const FChaosClothSimulationModel> UChaosClothAssetBase::GetClothSimulationModel(int32 ModelIndex) const
+{
+	return StaticCastSharedPtr<const FChaosClothSimulationModel>(GetSimulationModel(ModelIndex));
+}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+bool UChaosClothAssetBase::HasValidSimulationModels() const
+{
+	return HasValidClothSimulationModels();
+}
+
+int32 UChaosClothAssetBase::GetNumSimulationModels() const
+{
+	return GetNumClothSimulationModels();
+}
+
+FName UChaosClothAssetBase::GetSimulationModelName(int32 ModelIndex) const
+{
+	return GetClothSimulationModelName(ModelIndex);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+TSharedPtr<const FChaosDeformableSimulationModelBase> UChaosClothAssetBase::GetSimulationModel(int32 ModelIndex) const
+{
+	return GetClothSimulationModel(ModelIndex);
 }
 
 TObjectPtr<UDataflowBaseContent> UChaosClothAssetBase::CreateDataflowContent()
@@ -253,105 +228,6 @@ UAnimationAsset* UChaosClothAssetBase::GetPreviewSceneAnimation() const
 }
 #endif  // #if WITH_EDITORONLY_DATA
 
-void UChaosClothAssetBase::SetDataflow(UDataflow* InDataflow)
-{
-	UChaosDeformableAssetBase::SetDataflow(InDataflow);
-}
-
-UDataflow* UChaosClothAssetBase::GetDataflow()
-{
-	return UChaosDeformableAssetBase::GetDataflow();
-}
-
-const UDataflow* UChaosClothAssetBase::GetDataflow() const
-{
-	return UChaosDeformableAssetBase::GetDataflow();
-}
-
-FDataflowInstance& UChaosClothAssetBase::GetDataflowInstance()
-{
-	return UChaosDeformableAssetBase::GetDataflowInstance();
-}
-
-const FDataflowInstance& UChaosClothAssetBase::GetDataflowInstance() const
-{
-	return UChaosDeformableAssetBase::GetDataflowInstance();
-}
-
-FSkeletalMeshRenderData* UChaosClothAssetBase::GetResourceForRendering() const
-{
-	return UChaosDeformableAssetBase::GetResourceForRendering();
-}
-
-void UChaosClothAssetBase::SetOverlayMaterial(UMaterialInterface* NewOverlayMaterial)
-{
-	UChaosDeformableAssetBase::SetOverlayMaterial(NewOverlayMaterial);
-}
-
-void UChaosClothAssetBase::SetOverlayMaterialMaxDrawDistance(float InMaxDrawDistance)
-{
-	UChaosDeformableAssetBase::SetOverlayMaterialMaxDrawDistance(InMaxDrawDistance);
-}
-
-void UChaosClothAssetBase::SetHasVertexColors(bool InbHasVertexColors)
-{
-	UChaosDeformableAssetBase::SetHasVertexColors(InbHasVertexColors);
-}
-
-void UChaosClothAssetBase::SetResourceForRendering(TUniquePtr<FSkeletalMeshRenderData>&& InSkeletalMeshRenderData)
-{
-	UChaosDeformableAssetBase::SetResourceForRendering(MoveTemp(InSkeletalMeshRenderData));
-}
-
-void UChaosClothAssetBase::InitResources()
-{
-	UChaosDeformableAssetBase::InitResources();
-}
-
-void UChaosClothAssetBase::ReleaseResources()
-{
-	UChaosDeformableAssetBase::ReleaseResources();
-}
-
-void UChaosClothAssetBase::CalculateInvRefMatrices()
-{
-	UChaosDeformableAssetBase::CalculateInvRefMatrices();
-}
-
-void UChaosClothAssetBase::CalculateBounds()
-{
-	UChaosDeformableAssetBase::CalculateBounds();
-}
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void UChaosClothAssetBase::ReregisterComponents() const
-{
-	UChaosDeformableAssetBase::ReregisterComponents();
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-#if WITH_EDITOR
-void UChaosClothAssetBase::AppendBuildSettingsToDDCKey(FString& InOutKeySuffix, const ITargetPlatform* TargetPlatform)
-{
-	UChaosDeformableAssetBase::AppendBuildSettingsToDDCKey(InOutKeySuffix, TargetPlatform);
-}
-
-void UChaosClothAssetBase::StoreDerivedData()
-{
-	UChaosDeformableAssetBase::StoreDerivedData();
-}
-
-void UChaosClothAssetBase::EstablishCookedHeadKey()
-{
-	UChaosDeformableAssetBase::EstablishCookedHeadKey();
-}
-
-FSkeletalMeshRenderData* UChaosClothAssetBase::GetSerializeRenderData(FArchive& Ar)
-{
-	return UChaosDeformableAssetBase::GetSerializeRenderData(Ar);
-}
-#endif  // WITH_EDITOR
-
 void UChaosClothAssetBase::PostLoad()
 {
 	Super::PostLoad();
@@ -384,45 +260,9 @@ void UChaosClothAssetBase::GetAssetRegistryTags(FAssetRegistryTagsContext Contex
 	Super::GetAssetRegistryTags(Context);
 }
 
-#if WITH_EDITOR
-void UChaosClothAssetBase::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+int32 UChaosClothAssetBase::GetMinLodQualityLevel() const
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UChaosClothAssetBase, OverlayMaterial))
-	{
-		ReregisterComponents();
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	// This invalidates the IDataflowContentOwner, not the Dataflow itself
-	InvalidateDataflowContents();
-
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-#endif // #if WITH_EDITOR
-
-void UChaosClothAssetBase::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
-{
-	Super::GetResourceSizeEx(CumulativeResourceSize);
-
-	if (!GetClass()->HasAnyClassFlags(CLASS_Abstract))
-	{
-		for (int32 ModelIndex = 0; ModelIndex < GetNumClothSimulationModels(); ++ModelIndex)
-		{
-			if (const TSharedPtr<FChaosClothSimulationModel> ClothSimulationModel = ConstCastSharedPtr<FChaosClothSimulationModel>(GetClothSimulationModel(ModelIndex)))
-			{
-				ClothSimulationModel->GetResourceSizeEx(CumulativeResourceSize);
-			}
-		}
-	}
-}
-
-int32 UChaosClothAssetBase::GetMinLodIdx(bool bForceLowestLODIdx) const
-{
-	if (IsMinLodQualityLevelEnable())
-	{
-		return bForceLowestLODIdx ? GetQualityLevelMinLod().GetLowestValue() : GetQualityLevelMinLod().GetValue(UE::Chaos::ClothAsset::Private::MinLodQualityLevel);
-	}
-	return Super::GetMinLodIdx(bForceLowestLODIdx);
+	return UE::Chaos::ClothAsset::Private::MinLodQualityLevel;
 }
 
 bool UChaosClothAssetBase::IsMinLodQualityLevelEnable() const
@@ -545,69 +385,4 @@ void UChaosClothAssetBase::OnPropertyChanged(const bool bReregisterComponents) c
 			}
 		}
 	}
-}
-
-void UChaosClothAssetBase::OnAssetChanged(const bool bReregisterComponents) const
-{
-	// Context will go out of scope, causing the components to be re-registered, but only when bReregisterComponents is true
-	const FMultiComponentReregisterContext MultiComponentReregisterContext(bReregisterComponents ? GetDependentComponents() : TArray<UActorComponent*>());
-
-#if WITH_EDITOR
-	for (TObjectIterator<UChaosClothAssetSKMClothingAsset> ObjectIterator; ObjectIterator; ++ObjectIterator)
-	{
-		if (UChaosClothAssetSKMClothingAsset* const ClothingAsset = *ObjectIterator)
-		{
-			if (ClothingAsset->UsesAsset(this))
-			{
-				constexpr bool bReregisterComponentsFromclothingAsset = false;  // Reregistration is done at function scope instead
-				ClothingAsset->OnAssetChanged(bReregisterComponentsFromclothingAsset);
-			}
-		}
-	}
-
-	// Notify listeners (e.g. UThumbnailManager) that the asset has changed so cached thumbnails get regenerated
-	FPropertyChangedEvent EmptyEvent(nullptr);
-	FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(const_cast<UChaosClothAssetBase*>(this), EmptyEvent);
-#endif
-}
-
-TArray<UActorComponent*> UChaosClothAssetBase::GetDependentComponents() const
-{
-	TArray<UActorComponent*> DependentComponents;
-
-	// Find cloth components
-	for (TObjectIterator<UChaosClothComponent> ObjectIterator; ObjectIterator; ++ObjectIterator)
-	{
-		if (UChaosClothComponent* const Component = *ObjectIterator)
-		{
-			if (Component->GetAsset() == this)
-			{
-				DependentComponents.Emplace(Component);
-			}
-		}
-	}
-	// Find skeletal mesh components
-	for (TObjectIterator<UChaosClothAssetSKMClothingAsset> ObjectIterator; ObjectIterator; ++ObjectIterator)
-	{
-		if (UChaosClothAssetSKMClothingAsset* const ClothingAsset = *ObjectIterator)
-		{
-			if (ClothingAsset->UsesAsset(this))
-			{
-				if (USkeletalMesh* const OwnerMesh = Cast<USkeletalMesh>(ClothingAsset->GetOuter()))
-				{
-					for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
-					{
-						if (USkeletalMeshComponent* const Component = *It)
-						{
-							if (Component->GetSkeletalMeshAsset() == OwnerMesh)
-							{
-								DependentComponents.AddUnique(Component);  // Using AddUnique here since multiple SKMClothingAssets can have the same owner asset
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-	return DependentComponents;
 }

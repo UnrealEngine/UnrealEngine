@@ -29,33 +29,26 @@ public:
 	UE_API UChaosClothAssetBase(const FObjectInitializer& ObjectInitializer);
 
 	//~ Begin UChaosClothAssetBase interface
-	/** Return whether the asset has any valid cloth simulation models and is simulation enabled. */
+	/** Return the cloth typed simulation model; cloth family assets only hold cloth simulation models. */
+	UE_API virtual TSharedPtr<const FChaosClothSimulationModel> GetClothSimulationModel(int32 ModelIndex = 0) const;
+
+	UE_DEPRECATED(6.0, "Use HasValidSimulationModels instead, and override it instead of this function.")
 	virtual bool HasValidClothSimulationModels() const
-	PURE_VIRTUAL(UChaosClothAssetBase::HasValidClothSimulationModels, return false;);
+	{
+		return HasValidSimulationModels();
+	}
 
-	/** Return the number of cloth simulation models in this asset. */
+	UE_DEPRECATED(6.0, "Use GetNumSimulationModels instead, and override it instead of this function.")
 	virtual int32 GetNumClothSimulationModels() const
-	PURE_VIRTUAL(UChaosClothAssetBase::GetNumClothSimulationModels, return 0;);
+	{
+		return GetNumSimulationModels();
+	}
 
-	/** Return the simulation model physical data. */
-	virtual TSharedPtr<const FChaosClothSimulationModel> GetClothSimulationModel(int32 ModelIndex) const
-	PURE_VIRTUAL(UChaosClothAssetBase::GetClothSimulationModel, return nullptr;);
-
-	/** Return the name of the specified cloth simulation models in this asset. */
+	UE_DEPRECATED(6.0, "Use GetSimulationModelName instead, and override it instead of this function.")
 	virtual FName GetClothSimulationModelName(int32 ModelIndex) const
-	PURE_VIRTUAL(UChaosClothAssetBase::GetClothSimulationModelName, return NAME_None;);
-
-	/** Return the collections for this asset model (one per LOD). */
-	virtual const TArray<TSharedRef<const FManagedArrayCollection>>& GetCollections(int32 ModelIndex) const
-	PURE_VIRTUAL(UChaosClothAssetBase::GetCollections, static const TArray<TSharedRef<const FManagedArrayCollection>> EmptyArray; return EmptyArray;);
-
-	/** Return the physics asset used for the simulation by this asset model. */
-	virtual const UPhysicsAsset* GetPhysicsAssetForModel(int32 ModelIndex) const
-	PURE_VIRTUAL(UChaosClothAssetBase::GetPhysicsAssetForModel, return nullptr;);
-
-	/** Return the asset GUID used to match the render sections for this asset model. */
-	virtual FGuid GetAssetGuid(int32 ModelIndex) const
-	PURE_VIRTUAL(UChaosClothAssetBase::GetAssetGuid, return FGuid(););
+	{
+		return GetSimulationModelName(ModelIndex);
+	}
 
 	/**
 	 * Return the per-LOD collections holding data that spans two of this asset's cloths (e.g. springs between outfit pieces).
@@ -88,16 +81,13 @@ public:
 #endif
 	//~ End UChaosClothAssetBase interface
 
-	// Re-export shims so consumers of ChaosClothAssetEngine resolve these here and need not link ChaosDeformableBaseEngine.
-	UE_API void SetDataflow(UDataflow* InDataflow);
-	UE_API UDataflow* GetDataflow();
-	UE_API const UDataflow* GetDataflow() const;
-	UE_API virtual FDataflowInstance& GetDataflowInstance() override;
-	UE_API virtual const FDataflowInstance& GetDataflowInstance() const override;
-	UE_API virtual FSkeletalMeshRenderData* GetResourceForRendering() const override;
-	UE_API void SetOverlayMaterial(UMaterialInterface* NewOverlayMaterial);
-	UE_API void SetOverlayMaterialMaxDrawDistance(float InMaxDrawDistance);
-	UE_API void SetHasVertexColors(bool InbHasVertexColors);
+	//~ Begin UChaosDeformableAssetBase interface
+	// Default to the deprecated cloth accessors, so subclasses still overriding them keep working
+	UE_API virtual bool HasValidSimulationModels() const override;
+	UE_API virtual int32 GetNumSimulationModels() const override;
+	UE_API virtual FName GetSimulationModelName(int32 ModelIndex) const override;
+	UE_API virtual TSharedPtr<const FChaosDeformableSimulationModelBase> GetSimulationModel(int32 ModelIndex) const override;
+	//~ End UChaosDeformableAssetBase interface
 
 	//~ Begin IDataflowContentOwner interface
 	UE_API virtual TObjectPtr<UDataflowBaseContent> CreateDataflowContent() override;
@@ -106,14 +96,9 @@ public:
 	//~ Begin UObject interface
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-#if WITH_EDITOR
-	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-#endif
-	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~ End UObject interface
 
 	//~ Begin USkinnedAsset interface
-	UE_API virtual int32 GetMinLodIdx(bool bForceLowestLODIdx = false) const override;
 	UE_API virtual bool IsMinLodQualityLevelEnable() const override;
 	//~ End USkinnedAsset interface
 
@@ -153,24 +138,11 @@ public:
 protected:
 	//~ Begin UChaosDeformableAssetBase component-update interface
 	UE_API virtual void OnPropertyChanged(const bool bReregisterComponents = false) const override;
-	UE_API virtual void OnAssetChanged(const bool bReregisterComponents = true) const override;
-	UE_API virtual TArray<UActorComponent*> GetDependentComponents() const override;
 	//~ End UChaosDeformableAssetBase component-update interface
 
-	// Re-export shims (protected, reachable by licensee subclasses) so they resolve here and need not link ChaosDeformableBaseEngine.
-	UE_API void SetResourceForRendering(TUniquePtr<FSkeletalMeshRenderData>&& InSkeletalMeshRenderData);
-	UE_API void InitResources();
-	UE_API void ReleaseResources();
-	UE_API void CalculateInvRefMatrices();
-	UE_API void CalculateBounds();
-	UE_DEPRECATED(5.7, "Use OnAssetChanged instead.")
-	UE_API void ReregisterComponents() const;
-#if WITH_EDITOR
-	UE_API void AppendBuildSettingsToDDCKey(FString& InOutKeySuffix, const ITargetPlatform* TargetPlatform);
-	UE_API void StoreDerivedData();
-	UE_API void EstablishCookedHeadKey();
-	UE_API FSkeletalMeshRenderData* GetSerializeRenderData(FArchive& Ar);
-#endif
+	//~ Begin UChaosDeformableAssetBase interface
+	UE_API virtual int32 GetMinLodQualityLevel() const override;
+	//~ End UChaosDeformableAssetBase interface
 
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Use HasDataflow instead.")

@@ -16,6 +16,7 @@ public class MetaHumanDefaultEditorPipeline : ModuleRules
 			"Engine",
 			"HairStrandsCore",
 			"ChaosClothAssetEngine",
+			"ChaosDeformableBaseEngine",
 			"ChaosOutfitAssetEngine",
 			"MetaHumanCharacter",
 			"MetaHumanCharacterEditor",
