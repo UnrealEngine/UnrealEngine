@@ -8,9 +8,18 @@
 #include "Engine/World.h"
 #include "Engine/Engine.h"
 #include "NiagaraComponent.h"
+#include "HAL/PlatformProcess.h"
+#include "NiagaraSoloReasonEnum.h"
+#include "Async/TaskGraphInterfaces.h"
+#include "HAL/PlatformTime.h"
+#include "RenderingThread.h"
 #include "NiagaraComponentPool.h"
+#include "NiagaraFunctionLibrary.h"
 #include "NiagaraParameterCollection.h"
 #include "NiagaraSystem.h"
+#include "NiagaraSystemInstance.h"
+#include "NiagaraSystemInstanceController.h"
+#include "NiagaraSystemSimulation.h"
 #include "NiagaraWorldManager.h"
 #include "NiagaraRuntimeTestWorld.h"
 #include "UObject/GarbageCollection.h"
@@ -243,6 +252,81 @@ void FNiagaraWorldManagerSpec::Define()
 			TestWorld.Tick(2.0f / 60.0f);
 			TestEqual(TEXT("A deferred callback runs only once"), *NumCalls, 1);
 		});
+	});
+}
+
+/**
+ * World cleanup of a world that is simulating: destroying the world destroys the system simulations its manager owns, so
+ * nothing outside the world (a held simulation reference, a pending render command) can keep executing against a dead
+ * world. Activating a component needs a renderer, hence NonNullRHI and a class separate from the spec above.
+ */
+BEGIN_DEFINE_SPEC(FNiagaraWorldManagerSimulationSpec, "Niagara.Runtime.WorldManager.SimulationCleanup",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+	// Held strongly because BeforeEach, It and AfterEach can run in different frames, with garbage collection in between.
+	TStrongObjectPtr<UNiagaraSystem> Template;
+END_DEFINE_SPEC(FNiagaraWorldManagerSimulationSpec)
+
+void FNiagaraWorldManagerSimulationSpec::Define()
+{
+	using namespace UE::Niagara::RuntimeTest;
+
+	BeforeEach([this]()
+	{
+		Template.Reset(LoadCompiledTemplateSystem(TEXT("/Niagara/DefaultAssets/Templates/Systems/DirectionalBurst.DirectionalBurst")));
+		TestTrue(TEXT("Fixture: the DirectionalBurst template loads, compiles and is ready to run"), Template.IsValid());
+	});
+
+	AfterEach([this]()
+	{
+		Template.Reset();
+	});
+
+	It("destroys the system simulation of an active component when the world is destroyed", [this]()
+	{
+		if (!Template.IsValid())
+		{
+			return;
+		}
+		FNiagaraRuntimeTestWorld TestWorld(EWorldType::Game);
+		UNiagaraComponent* Component = UNiagaraFunctionLibrary::SpawnSystemAtLocation(TestWorld.GetWorld(), Template.Get(), FVector::ZeroVector,
+			FRotator::ZeroRotator, FVector(1.0), /*bAutoDestroy*/ false, /*bAutoActivate*/ false, ENCPoolMethod::None, /*bPreCullCheck*/ false);
+		if (!TestNotNull(TEXT("Fixture: the component is created"), Component))
+		{
+			return;
+		}
+		FNiagaraScopedConsoleVariable RestoreSolo(TEXT("fx.Niagara.Rollback.RestoreSoloAfterReady"), TEXT("1"));
+		// A test world has no views, so scalability would otherwise be free to cull the component.
+		Component->SetAllowScalability(false);
+		Component->Activate();
+		const double ActivationDeadline = FPlatformTime::Seconds() + 30.0;
+		while (EnumHasAnyFlags(Component->GetSoloReasons(), ENiagaraSoloReason::AwaitingActivation) && FPlatformTime::Seconds() < ActivationDeadline)
+		{
+			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+			FlushRenderingCommands();
+			FPlatformProcess::SleepNoStats(0.001f);
+			Component->Activate();
+		}
+		TestWorld.Tick(2.0f / 30.0f, 1.0f / 30.0f);
+
+		// Held like any external owner would hold it; the world manager must still shut it down.
+		FNiagaraSystemInstanceControllerPtr Controller = Component->GetSystemInstanceController();
+		FNiagaraSystemInstance* Instance = Controller.IsValid() ? Controller->GetSystemInstance_Unsafe() : nullptr;
+		if (Instance != nullptr)
+		{
+			Instance->WaitForConcurrentTickAndFinalize();
+		}
+		TSharedPtr<FNiagaraSystemSimulation, ESPMode::ThreadSafe> Simulation = Instance ? Instance->GetSystemSimulation() : nullptr;
+		if (!TestTrue(TEXT("Fixture: the active component runs in a valid system simulation"), Component->IsActive() && Instance != nullptr && !Instance->IsSolo() && !Instance->IsComplete() && Simulation.IsValid() && Simulation->IsValid()))
+		{
+			return;
+		}
+
+		TestWorld.Destroy(false);
+
+		TestFalse(TEXT("Destroying the world destroys its system simulations"), Simulation->IsValid());
+		Instance = Controller->GetSystemInstance_Unsafe();
+		TestTrue(TEXT("World destruction completes or releases the active system instance"), Instance == nullptr || Instance->IsComplete());
+		Simulation.Reset();
 	});
 }
 
