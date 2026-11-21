@@ -5,6 +5,7 @@
 #include "Dom/JsonValue.h"
 #include "JsonObjectConverter.h"
 #include "Math/Vector.h"
+#include "Misc/DefaultValueHelper.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "UObject/UnrealType.h"
 
@@ -82,7 +83,8 @@ namespace UE::ToolsetRegistry
 		TNotNull<const FProperty*> Property, const FString& DefaultString)
 	{
 		FVector DefaultVector = FVector::ZeroVector;
-		if (!DefaultString.IsEmpty())
+		// UHT records a C++ default as "X,Y,Z", which ImportText rejects
+		if (!DefaultString.IsEmpty() && !FDefaultValueHelper::ParseVector(DefaultString, DefaultVector))
 		{
 			Property->ImportText_Direct(*DefaultString, &DefaultVector, nullptr, PPF_None);
 		}
