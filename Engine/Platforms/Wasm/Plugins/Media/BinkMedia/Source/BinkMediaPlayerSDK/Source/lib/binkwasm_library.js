@@ -1,8 +1,12 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Licensed under the terms of a valid Unreal Engine license agreement,
+//   and the separate 'Unreal Engine End User License Agreement for Publishing'.
+
 // binkwasm_library.js - the host services libBink*Wasm.a imports, implemented on top of Emscripten.
 //
 // Add it to your emcc link line:   emcc ... libBink2Wasm.a --js-library binkwasm_library.js
 //
-// Files go through Emscripten's FS (so --preload-file / --embed-file / FS.writeFile all work), the timer is
+// Files are the ones in Emscripten's file system (so --preload-file / --embed-file / FS.writeFile all work), the timer is
 // epoch time (one clock on the main thread and every worker), and audio is a Web Audio AudioWorklet: it plays on
 // the browser's audio thread from a queue of its own and asks for more through its message port, and each request
 // is answered with a pull from Bink's ring buffer through the three bink_wasm_audio_* exports.  A page that can't
@@ -47,24 +51,61 @@ mergeInto(LibraryManager.library, {
     return (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) ? 1 : 0;
   },
 
-  // ---- files (Emscripten FS)
+  // ---- files (Emscripten's file system)
 
-  // The stream for a handle. Both of Emscripten's file systems are covered: the JS FS keeps its streams in JS
-  //   (FS.getStream), while WasmFS (-sWASMFS, which Unreal uses) keeps them in the wasm and its FS.read, FS.llseek and
-  //   FS.close only need the fd - so its streams also work from any thread. Errors from either are thrown, and none
-  //   may unwind through the wasm code that called in.
-  //   In a program with threads the JS FS has its files on the browser's main thread only, so with it the five file
-  //   functions are run there (__proxy; it does nothing in a program without threads). WasmFS is called on the
-  //   thread that asks. (An Emscripten from before WasmFS has no WASMFS setting, hence the typeof.)
-  $binkFileStream__deps: ['$FS'],
-  $binkFileStream: function (fd) {
-    return FS.getStream ? FS.getStream(fd) : { fd: fd };
+#if typeof WASMFS != 'undefined' && WASMFS
+
+  // WasmFS (-sWASMFS, which Unreal uses) keeps its files and streams in the wasm: its C entry points are called
+  //   with the handle, on the thread that asks. A read lands straight in Bink's buffer - nothing is copied through
+  //   a view of the memory, which a read that grows the memory would detach. The dependencies are what exports the
+  //   entry points, so the program needs no -sFORCE_FILESYSTEM. Their errors are negative numbers.
+  bink_wasm_file_open__deps: ['_wasmfs_open'],
+  bink_wasm_file_open__sig: 'ip',
+  bink_wasm_file_open: function (namePtr) {
+    var fd = __wasmfs_open(namePtr, 0, 0);   // read only
+    return (fd > 0) ? fd : 0;
   },
 
+  // the size comes from fstat, whose st_size is 64-bit (the seek entry point returns the position as a C int,
+  //   which can't hold a file of 2 GB or more)
+  bink_wasm_file_size__deps: ['__syscall_fstat64', '$withStackSave', '$stackAlloc', '$readI53FromI64'],
+  bink_wasm_file_size__sig: 'di',
+  bink_wasm_file_size: function (fd) {
+    return withStackSave(function () {
+      var statBuf = stackAlloc({{{ C_STRUCTS.stat.__size__ }}});
+      if (___syscall_fstat64(fd, statBuf) != 0) {
+        return 0;
+      }
+      return {{{ makeGetValue('statBuf', C_STRUCTS.stat.st_size, 'i53') }}};
+    });
+  },
+
+  bink_wasm_file_read__deps: ['_wasmfs_read'],
+  bink_wasm_file_read__sig: 'iipi',
+  bink_wasm_file_read: function (fd, dest, count) {
+    var got = __wasmfs_read(fd, dest, count);
+    return (got > 0) ? got : 0;
+  },
+
+  bink_wasm_file_seek__deps: ['_wasmfs_llseek'],
+  bink_wasm_file_seek__sig: 'vid',
+  bink_wasm_file_seek: function (fd, pos) {
+    __wasmfs_llseek(fd, {{{ splitI64('pos') }}}, 0);
+  },
+
+  bink_wasm_file_close__deps: ['_wasmfs_close'],
+  bink_wasm_file_close__sig: 'vi',
+  bink_wasm_file_close: function (fd) {
+    __wasmfs_close(fd);
+  },
+
+#else
+
+  // The JS FS keeps its streams in JS (FS.getStream), on the browser's main thread only: in a program with
+  //   threads the five file functions are run there (__proxy; it does nothing in a program without threads).
+  //   Its errors are thrown, and none may unwind through the wasm code that called in.
   bink_wasm_file_open__deps: ['$FS'],
-#if typeof WASMFS == 'undefined' || !WASMFS
   bink_wasm_file_open__proxy: 'sync',
-#endif
   bink_wasm_file_open__sig: 'ip',
   bink_wasm_file_open: function (namePtr) {
     try {
@@ -75,14 +116,12 @@ mergeInto(LibraryManager.library, {
     }
   },
 
-  // the position comes from a seek of 0 from the current one (WasmFS streams have no position field)
-  bink_wasm_file_size__deps: ['$FS', '$binkFileStream'],
-#if typeof WASMFS == 'undefined' || !WASMFS
+  // the position comes from a seek of 0 from the current one
+  bink_wasm_file_size__deps: ['$FS'],
   bink_wasm_file_size__proxy: 'sync',
-#endif
   bink_wasm_file_size__sig: 'di',
   bink_wasm_file_size: function (fd) {
-    var stream = binkFileStream(fd);
+    var stream = FS.getStream(fd);
     if (!stream) {
       return 0;
     }
@@ -96,13 +135,11 @@ mergeInto(LibraryManager.library, {
     }
   },
 
-  bink_wasm_file_read__deps: ['$FS', '$binkFileStream'],
-#if typeof WASMFS == 'undefined' || !WASMFS
+  bink_wasm_file_read__deps: ['$FS'],
   bink_wasm_file_read__proxy: 'sync',
-#endif
   bink_wasm_file_read__sig: 'iipi',
   bink_wasm_file_read: function (fd, dest, count) {
-    var stream = binkFileStream(fd);
+    var stream = FS.getStream(fd);
     if (!stream) {
       return 0;
     }
@@ -113,13 +150,11 @@ mergeInto(LibraryManager.library, {
     }
   },
 
-  bink_wasm_file_seek__deps: ['$FS', '$binkFileStream'],
-#if typeof WASMFS == 'undefined' || !WASMFS
+  bink_wasm_file_seek__deps: ['$FS'],
   bink_wasm_file_seek__proxy: 'sync',
-#endif
   bink_wasm_file_seek__sig: 'vid',
   bink_wasm_file_seek: function (fd, pos) {
-    var stream = binkFileStream(fd);
+    var stream = FS.getStream(fd);
     if (stream) {
       try {
         FS.llseek(stream, pos, 0);
@@ -128,13 +163,11 @@ mergeInto(LibraryManager.library, {
     }
   },
 
-  bink_wasm_file_close__deps: ['$FS', '$binkFileStream'],
-#if typeof WASMFS == 'undefined' || !WASMFS
+  bink_wasm_file_close__deps: ['$FS'],
   bink_wasm_file_close__proxy: 'sync',
-#endif
   bink_wasm_file_close__sig: 'vi',
   bink_wasm_file_close: function (fd) {
-    var stream = binkFileStream(fd);
+    var stream = FS.getStream(fd);
     if (stream) {
       try {
         FS.close(stream);
@@ -142,6 +175,8 @@ mergeInto(LibraryManager.library, {
       }
     }
   },
+
+#endif
 
   // ---- Web Audio
 
@@ -164,6 +199,7 @@ mergeInto(LibraryManager.library, {
     lastGot: 0,         // frames the latest reply brought it
     rendered: 0,        // frames the worklet had played at its last request
     frame: 0,           // the context's frame count at that request
+    lead: -1,           // seconds from the context's clock to when the ScriptProcessor's current buffer plays (-1 = not known)
     settleSeconds: 0.2, // how long a new context renders before the first pull (see feed)
     gestured: false,
     wantOn: true,       // Bink's last bink_wasm_audio_control request: a gesture never undoes an off request
@@ -203,6 +239,25 @@ mergeInto(LibraryManager.library, {
     quiet: function (promise) {
       if (promise && promise.then) {
         promise.then(null, function () {});
+      }
+    },
+
+    // closes the output.  A worklet module still loading finds the context changed and starts nothing
+    close: function () {
+      var context = BinkWebAudio.context;
+      var node = BinkWebAudio.node;
+      if (context) {
+        BinkWebAudio.context = null;
+        BinkWebAudio.node = null;
+        if (node) {
+          if (BinkWebAudio.worklet) {
+            node['port'].onmessage = null;
+          } else {
+            node.onaudioprocess = null;   // a callback already queued must not pull once this returns
+          }
+          node.disconnect();
+        }
+        BinkWebAudio.quiet(context.close());
       }
     },
 
@@ -248,6 +303,15 @@ mergeInto(LibraryManager.library, {
         return new Float32Array(wasmMemory.buffer);
       }
       return HEAPF32;
+    },
+
+    // A pointer that an export returned, as an offset into the memory.  A wasm32 pointer is a signed 32-bit value on
+    //   this side (negative from 2 GiB up), a wasm64 one a BigInt
+    address: function (ptr) {
+      if (typeof ptr === 'bigint') {
+        return Number(ptr);
+      }
+      return (ptr < 0) ? ptr + 4294967296 : ptr;
     },
 
     // The AudioWorkletProcessor that plays Bink's sound, as source text: it is loaded onto the audio thread from a
@@ -428,7 +492,7 @@ mergeInto(LibraryManager.library, {
         }
         var heap = BinkWebAudio.heapF32();
         for (var ch = 0; ch < chans; ++ch) {
-          var ptr = Number(_bink_wasm_audio_buffer_ptr(ch));
+          var ptr = BinkWebAudio.address(_bink_wasm_audio_buffer_ptr(ch));
           if (ptr !== 0) {   // 0 = more speakers than Bink channels: that channel stays silent
             var idx = ptr / 4;
             data.set(heap.subarray(idx, idx + avail), ch * need + got);
@@ -471,6 +535,18 @@ mergeInto(LibraryManager.library, {
           channelData[ch] = output.getChannelData(ch);
         }
 
+        // a context that has only just started (see feed): Bink is not asked and this buffer is silence
+        if (context.currentTime < BinkWebAudio.settleSeconds) {
+          for (var s = 0; s < chans; ++s) {
+            channelData[s].fill(0);
+          }
+          return;
+        }
+
+        // the callback says when its buffer plays: that far ahead of the context's clock is what the node holds
+        //   (see bink_wasm_audio_latency_ms, which the pull asks)
+        BinkWebAudio.lead = (event.playbackTime > 0) ? Math.max(0, event.playbackTime - context.currentTime) : -1;
+
         var heap = BinkWebAudio.heapF32();
         var start = 0;
         var left = output.length;
@@ -488,7 +564,7 @@ mergeInto(LibraryManager.library, {
             avail = left;
           }
           for (var k = 0; k < chans; ++k) {
-            var ptr = Number(_bink_wasm_audio_buffer_ptr(k));
+            var ptr = BinkWebAudio.address(_bink_wasm_audio_buffer_ptr(k));
             if (ptr === 0) {
               channelData[k].fill(0, start, start + avail);   // more speakers than Bink channels
             } else {
@@ -535,6 +611,7 @@ mergeInto(LibraryManager.library, {
     BinkWebAudio.queueFrames = queueFrames;
     BinkWebAudio.posted = 0;
     BinkWebAudio.lastGot = 0;
+    BinkWebAudio.lead = -1;
     BinkWebAudio.rendered = 0;
     BinkWebAudio.frame = 0;
 
@@ -558,8 +635,10 @@ mergeInto(LibraryManager.library, {
           BinkWebAudio.startWorklet(context);
         }
       }).then(null, function () {
-        if (BinkWebAudio.context === context) {
-          BinkWebAudio.startScriptProcessor(context);
+        // a page that refuses the ScriptProcessorNode too has no output: the context is closed rather than
+        //   left open with nothing playing it
+        if (BinkWebAudio.context === context && !BinkWebAudio.startScriptProcessor(context)) {
+          BinkWebAudio.close();
         }
       }).then(function () {
         URL.revokeObjectURL(url);
@@ -580,26 +659,11 @@ mergeInto(LibraryManager.library, {
     return 1;
   },
 
-  // a worklet module still loading finds the context changed and starts nothing
   bink_wasm_audio_close__deps: ['$BinkWebAudio'],
   bink_wasm_audio_close__proxy: 'sync',
   bink_wasm_audio_close__sig: 'v',
   bink_wasm_audio_close: function () {
-    var context = BinkWebAudio.context;
-    var node = BinkWebAudio.node;
-    if (context) {
-      BinkWebAudio.context = null;
-      BinkWebAudio.node = null;
-      if (node) {
-        if (BinkWebAudio.worklet) {
-          node['port'].onmessage = null;
-        } else {
-          node.onaudioprocess = null;   // a callback already queued must not pull once this returns
-        }
-        node.disconnect();
-      }
-      BinkWebAudio.quiet(context.close());
-    }
+    BinkWebAudio.close();
   },
 
   bink_wasm_audio_control__deps: ['$BinkWebAudio'],
@@ -629,14 +693,15 @@ mergeInto(LibraryManager.library, {
     }
     // the frames the output already holds, then the browser's own output path.  The worklet holds what has been
     //   posted to it less what it has played, and it has played its last count plus what the context has rendered
-    //   since.  The ScriptProcessor holds the buffer it is playing and the one rendered ahead of it
+    //   since.  The ScriptProcessor holds what lies between the context's clock and the time its callback's buffer
+    //   plays; where a browser doesn't say, the buffer it is playing and the one rendered ahead of it
     var rate = context.sampleRate;
     var held;
     if (BinkWebAudio.worklet) {
       var since = Math.max(0, Math.round(context.currentTime * rate) - BinkWebAudio.frame);
       held = BinkWebAudio.posted - Math.min(BinkWebAudio.posted, BinkWebAudio.rendered + since);
     } else {
-      held = 2 * node.bufferSize;
+      held = (BinkWebAudio.lead >= 0) ? BinkWebAudio.lead * rate : 2 * node.bufferSize;
     }
     return Math.round((held / rate + (context.outputLatency || context.baseLatency || 0)) * 1000);
   },
