@@ -1,0 +1,334 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "EdGraph/EdGraphPin.h"
+#include "Internationalization/Internationalization.h"
+#include "Internationalization/Culture.h"
+#include "Internationalization/Regex.h"
+#include "UObject/UObjectIterator.h"
+#include "EdGraphSchema_Niagara.h"
+#include "NiagaraCompilationTestUtilities.h"
+#include "NiagaraEmitter.h"
+#include "NiagaraGraph.h"
+#include "NiagaraNodeAssignment.h"
+#include "NiagaraNodeFunctionCall.h"
+#include "NiagaraNodeOutput.h"
+#include "NiagaraScript.h"
+#include "NiagaraSettings.h"
+#include "NiagaraSystem.h"
+#include "UObject/StrongObjectPtr.h"
+#include "ViewModels/Stack/NiagaraParameterHandle.h"
+#include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
+
+namespace NiagaraTranslatorDiagnosticsTests
+{
+	/** A particle attribute: attributes are the parameter map members the translator declares for every script that writes them. */
+	static const FName ConflictingParameterName(TEXT("Particles.DiagnosticsConflict"));
+
+	/** A module script from the Niagara plugin; its body is irrelevant, the tests only need a function call that once had a script. */
+	static const TCHAR* ModuleScriptPath = TEXT("/Niagara/Modules/Update/Color/ScaleColor.ScaleColor");
+
+	bool ContainsAll(const FString& Text, std::initializer_list<const TCHAR*> Fragments)
+	{
+		for (const TCHAR* Fragment : Fragments)
+		{
+			if (!Text.Contains(Fragment))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+}
+
+BEGIN_DEFINE_SPEC(FNiagaraTranslatorDiagnosticsSpec, "Niagara.Editor.Compilation.Translator.Diagnostics", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	TStrongObjectPtr<UNiagaraSystem> System;
+	bool bFixtureReady = false;
+	FInternationalization::FCultureStateSnapshot SavedCulture;
+	TUniquePtr<FNiagaraTestScopedUndoBuffer> UndoBuffer;
+	ENiagaraCompileErrorSeverity SavedConflictSeverity = ENiagaraCompileErrorSeverity::Warning;
+
+	UNiagaraGraph* EmitterGraph() const;
+	UNiagaraScript* ParticleUpdateScript() const;
+	UNiagaraNodeOutput* ParticleUpdateOutput() const;
+	bool AddConflictingWrites();
+	bool TranslateParticleUpdate(FNiagaraTranslateResults& OutResults);
+END_DEFINE_SPEC(FNiagaraTranslatorDiagnosticsSpec)
+
+UNiagaraGraph* FNiagaraTranslatorDiagnosticsSpec::EmitterGraph() const
+{
+	return System.IsValid() ? FNiagaraCompilationTestUtilities::GetFirstEmitterGraph(*System) : nullptr;
+}
+
+UNiagaraScript* FNiagaraTranslatorDiagnosticsSpec::ParticleUpdateScript() const
+{
+	FVersionedNiagaraEmitterData* EmitterData = System.IsValid() ? FNiagaraCompilationTestUtilities::GetFirstEmitterData(*System) : nullptr;
+	return EmitterData ? EmitterData->UpdateScriptProps.Script : nullptr;
+}
+
+UNiagaraNodeOutput* FNiagaraTranslatorDiagnosticsSpec::ParticleUpdateOutput() const
+{
+	UNiagaraGraph* Graph = EmitterGraph();
+	return Graph ? Graph->FindOutputNode(ENiagaraScriptUsage::ParticleUpdateScript) : nullptr;
+}
+
+bool FNiagaraTranslatorDiagnosticsSpec::AddConflictingWrites()
+{
+	UNiagaraNodeOutput* Output = ParticleUpdateOutput();
+	if (!TestNotNull(TEXT("The emitter has a particle update output node"), Output))
+	{
+		return false;
+	}
+	const FNiagaraVariable FloatWrite(FNiagaraTypeDefinition::GetFloatDef(), NiagaraTranslatorDiagnosticsTests::ConflictingParameterName);
+	const FNiagaraVariable VectorWrite(FNiagaraTypeDefinition::GetVec3Def(), NiagaraTranslatorDiagnosticsTests::ConflictingParameterName);
+	const bool bFloatAdded = FNiagaraStackGraphUtilities::AddParameterModuleToStack({ FloatWrite }, *Output, INDEX_NONE, { FString() }) != nullptr;
+	const bool bVectorAdded = FNiagaraStackGraphUtilities::AddParameterModuleToStack({ VectorWrite }, *Output, INDEX_NONE, { FString() }) != nullptr;
+	return TestTrue(TEXT("Two set-parameter modules write the same name as float and as vector"), bFloatAdded && bVectorAdded);
+}
+
+bool FNiagaraTranslatorDiagnosticsSpec::TranslateParticleUpdate(FNiagaraTranslateResults& OutResults)
+{
+	UNiagaraScript* Script = ParticleUpdateScript();
+	if (!TestNotNull(TEXT("The emitter has a particle update script"), Script))
+	{
+		return false;
+	}
+	FString Failure;
+	const bool bTranslated = FNiagaraCompilationTestUtilities::Translate(*Script, *System, OutResults, Failure);
+	return TestTrue(*(TEXT("The precompile step produces a translation request ") + Failure), bTranslated);
+}
+
+void FNiagaraTranslatorDiagnosticsSpec::Define()
+{
+	BeforeEach([this]()
+	{
+		bFixtureReady = false;
+		for (TObjectIterator<UNiagaraSystem> ExistingSystem; ExistingSystem; ++ExistingSystem)
+		{
+			if (!ExistingSystem->HasActiveCompilations())
+			{
+				continue;
+			}
+			ExistingSystem->WaitForCompilationComplete_SkipPendingOnDemand(false, false);
+			if (!TestFalse(TEXT("Existing system compilation finishes before diagnostic settings change"), ExistingSystem->HasActiveCompilations()))
+			{
+				return;
+			}
+		}
+		UndoBuffer = MakeUnique<FNiagaraTestScopedUndoBuffer>();
+		FInternationalization::Get().BackupCultureState(SavedCulture);
+		FInternationalization::Get().SetCurrentCulture(TEXT("en"));
+		SavedConflictSeverity = GetDefault<UNiagaraSettings>()->ConflictingParameterTypeSeverity;
+		System.Reset(FNiagaraCompilationTestUtilities::CreateSystemWithCpuEmitter(false));
+		bFixtureReady = true;
+	});
+
+	AfterEach([this]()
+	{
+		if (!bFixtureReady)
+		{
+			return;
+		}
+		GetMutableDefault<UNiagaraSettings>()->ConflictingParameterTypeSeverity = SavedConflictSeverity;
+		System.Reset();
+		UndoBuffer.Reset();
+		FInternationalization::Get().RestoreCultureState(SavedCulture);
+	});
+
+	Describe(TEXT("ConflictingParameterTypes"), [this]()
+	{
+		// A parameter written with two types is reported as a warning naming it, and translation still succeeds.
+		It(TEXT("WarningSeverityWarnsAndSucceeds"), [this]()
+		{
+			if (!bFixtureReady)
+			{
+				return;
+			}
+			GetMutableDefault<UNiagaraSettings>()->ConflictingParameterTypeSeverity = ENiagaraCompileErrorSeverity::Warning;
+			FNiagaraTranslateResults Results;
+			if (!AddConflictingWrites() || !TranslateParticleUpdate(Results))
+			{
+				return;
+			}
+
+			const FString Events = FNiagaraCompilationTestUtilities::DescribeEvents(Results);
+			const TArray<FNiagaraCompileEvent> Warnings = FNiagaraCompilationTestUtilities::GetEvents(Results, ENiagaraCompileEventSeverity::Warning);
+			const int32 NumConflictWarnings = Warnings.FilterByPredicate([](const FNiagaraCompileEvent& Event)
+			{
+				FRegexMatcher ScalarType(FRegexPattern(TEXT("\\bfloat\\b")), Event.Message);
+				return ScalarType.FindNext() && NiagaraTranslatorDiagnosticsTests::ContainsAll(Event.Message, { TEXT("Particles.DiagnosticsConflict"), TEXT("float3") });
+			}).Num();
+
+			TestTrue(*(TEXT("A warning names the conflicting parameter and both of its types; events:") + Events), NumConflictWarnings > 0);
+			TestEqual(*(TEXT("Warning severity raises no error; events:") + Events), Results.NumErrors, 0u);
+			TestEqual(TEXT("NumWarnings counts the warning events"), Results.NumWarnings, static_cast<uint32>(Warnings.Num()));
+			TestTrue(TEXT("Dropping the duplicate keeps the translation successful"), Results.bHLSLGenSucceeded);
+			TestEqual(TEXT("The script status is up to date with warnings"), static_cast<int32>(FNiagaraTranslateResults::TranslateResultsToSummary(&Results)), static_cast<int32>(ENiagaraScriptCompileStatus::NCS_UpToDateWithWarnings));
+		});
+
+		// A parameter written with two types is an error that fails translation when the severity setting is Error.
+		It(TEXT("ErrorSeverityFailsTranslation"), [this]()
+		{
+			if (!bFixtureReady)
+			{
+				return;
+			}
+			GetMutableDefault<UNiagaraSettings>()->ConflictingParameterTypeSeverity = ENiagaraCompileErrorSeverity::Error;
+			FNiagaraTranslateResults Results;
+			if (!AddConflictingWrites() || !TranslateParticleUpdate(Results))
+			{
+				return;
+			}
+
+			const FString Events = FNiagaraCompilationTestUtilities::DescribeEvents(Results);
+			const TArray<FNiagaraCompileEvent> Errors = FNiagaraCompilationTestUtilities::GetEvents(Results, ENiagaraCompileEventSeverity::Error);
+			const int32 NumConflictErrors = Errors.FilterByPredicate([](const FNiagaraCompileEvent& Event)
+			{
+				FRegexMatcher ScalarType(FRegexPattern(TEXT("\\bfloat\\b")), Event.Message);
+				return ScalarType.FindNext() && NiagaraTranslatorDiagnosticsTests::ContainsAll(Event.Message, { TEXT("Particles.DiagnosticsConflict"), TEXT("float3") });
+			}).Num();
+			const int32 NumConflictWarnings = FNiagaraCompilationTestUtilities::GetEvents(Results, ENiagaraCompileEventSeverity::Warning).FilterByPredicate([](const FNiagaraCompileEvent& Event)
+			{
+				return Event.Message.Contains(TEXT("Particles.DiagnosticsConflict"));
+			}).Num();
+
+			TestTrue(*(TEXT("An error names the conflicting parameter and both of its types; events:") + Events), NumConflictErrors > 0);
+			TestEqual(*(TEXT("The conflict is not also reported as a warning; events:") + Events), NumConflictWarnings, 0);
+			TestEqual(TEXT("NumErrors counts the error events"), Results.NumErrors, static_cast<uint32>(Errors.Num()));
+			TestEqual(TEXT("The error gives the script the error status, so it is not compiled"), static_cast<int32>(FNiagaraTranslateResults::TranslateResultsToSummary(&Results)), static_cast<int32>(ENiagaraScriptCompileStatus::NCS_Error));
+		});
+	});
+
+	Describe(TEXT("InvalidGraphs"), [this]()
+	{
+		// A module input linked to a parameter of an incompatible type fails translation with an error.
+		It(TEXT("MismatchedPinTypeIsAnError"), [this]()
+		{
+			if (!bFixtureReady)
+			{
+				return;
+			}
+			UNiagaraNodeOutput* Output = ParticleUpdateOutput();
+			if (!TestNotNull(TEXT("The emitter has a particle update output node"), Output))
+			{
+				return;
+			}
+			const FNiagaraVariable FloatWrite(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Transient.DiagnosticsTarget"));
+			const FNiagaraVariable LinkedRead(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Engine.DeltaTime"));
+			UNiagaraNodeAssignment* Assignment = FNiagaraStackGraphUtilities::AddParameterModuleToStack({ FloatWrite }, *Output, INDEX_NONE, { FString() });
+			if (!TestNotNull(TEXT("A set-parameter module writes a float"), Assignment))
+			{
+				return;
+			}
+
+			// Link the float input to a parameter read, then turn the read pin into a static bool: the schema refuses a static value
+			// that is not assignable to the input, so the graph models a stale link left behind by a type change.
+			const FNiagaraParameterHandle ModuleInput(FName(*(FString(TEXT("Module.")) + FloatWrite.GetName().ToString())));
+			const FNiagaraParameterHandle AliasedInput = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(ModuleInput, Assignment);
+			UEdGraphPin& OverridePin = FNiagaraStackGraphUtilities::GetOrCreateStackFunctionInputOverridePin(*Assignment, AliasedInput, FloatWrite.GetType(), FGuid(), FGuid());
+			FNiagaraStackGraphUtilities::SetLinkedParameterValueForFunctionInput(OverridePin, LinkedRead, { LinkedRead });
+			UEdGraphPin* ReadPin = FNiagaraStackGraphUtilities::GetLinkedValueHandleForFunctionInput(OverridePin);
+			if (!TestNotNull(TEXT("The input is linked to a parameter read"), ReadPin))
+			{
+				return;
+			}
+			ReadPin->PinType = UEdGraphSchema_Niagara::TypeDefinitionToPinType(FNiagaraTypeDefinition::GetBoolDef().ToStaticDef());
+			TestEqual(TEXT("The schema refuses the forced link"), GetDefault<UEdGraphSchema_Niagara>()->CanCreateConnection(ReadPin, &OverridePin).Response == CONNECT_RESPONSE_DISALLOW, true);
+
+			FNiagaraTranslateResults Results;
+			if (!TranslateParticleUpdate(Results))
+			{
+				return;
+			}
+			const FString Events = FNiagaraCompilationTestUtilities::DescribeEvents(Results);
+			const bool bErrorNamesInput = FNiagaraCompilationTestUtilities::GetEvents(Results, ENiagaraCompileEventSeverity::Error).ContainsByPredicate([](const FNiagaraCompileEvent& Event)
+			{
+				return Event.Message.Contains(TEXT("not allowed")) && Event.Message.Contains(TEXT("DiagnosticsTarget"));
+			});
+			TestTrue(*(TEXT("The incompatible link is reported as an error; events:") + Events), Results.NumErrors > 0);
+			TestTrue(*(TEXT("An error refuses the connection into the DiagnosticsTarget input; events:") + Events), bErrorNamesInput);
+			TestEqual(TEXT("NumErrors counts the error events"), Results.NumErrors, static_cast<uint32>(FNiagaraCompilationTestUtilities::GetEvents(Results, ENiagaraCompileEventSeverity::Error).Num()));
+			TestEqual(TEXT("The translation does not silently succeed"), static_cast<int32>(FNiagaraTranslateResults::TranslateResultsToSummary(&Results)), static_cast<int32>(ENiagaraScriptCompileStatus::NCS_Error));
+		});
+
+		// A script whose output node is missing fails translation with an error instead of crashing or succeeding.
+		It(TEXT("MissingOutputNodeIsAnError"), [this]()
+		{
+			if (!bFixtureReady)
+			{
+				return;
+			}
+			UNiagaraGraph* Graph = EmitterGraph();
+			UNiagaraNodeOutput* Output = ParticleUpdateOutput();
+			if (!TestNotNull(TEXT("The emitter has a particle update output node"), Output))
+			{
+				return;
+			}
+			Graph->RemoveNode(Output);
+			TestNull(TEXT("The particle update output node is gone"), Graph->FindOutputNode(ENiagaraScriptUsage::ParticleUpdateScript));
+
+			UNiagaraScript* Script = ParticleUpdateScript();
+			FNiagaraTranslateResults Results;
+			if (!TestNotNull(TEXT("The emitter has a particle update script"), Script))
+			{
+				return;
+			}
+			// The compile task consumes the precompiled data without a null check, so the precompile step must still build a
+			// request for this script; the missing output node has to be reported by the translator as a compile error.
+			FString Failure;
+			const bool bTranslated = FNiagaraCompilationTestUtilities::Translate(*Script, *System, Results, Failure);
+			if (!TestTrue(*(TEXT("The precompile step produces a translation request for a script without an output node ") + Failure), bTranslated))
+			{
+				return;
+			}
+			const FString Events = FNiagaraCompilationTestUtilities::DescribeEvents(Results);
+			const bool bNamesOutputNode = FNiagaraCompilationTestUtilities::GetEvents(Results, ENiagaraCompileEventSeverity::Error).ContainsByPredicate([](const FNiagaraCompileEvent& Event) { return Event.Message.Contains(TEXT("output node")); });
+			TestTrue(*(TEXT("The missing output node is reported as an error; events:") + Events), Results.NumErrors > 0);
+			TestTrue(*(TEXT("The error says the output node is missing; events:") + Events), bNamesOutputNode);
+			TestEqual(TEXT("The translation does not silently succeed"), static_cast<int32>(FNiagaraTranslateResults::TranslateResultsToSummary(&Results)), static_cast<int32>(ENiagaraScriptCompileStatus::NCS_Error));
+		});
+
+		// A module call whose script is missing fails translation with an error instead of crashing or succeeding.
+		It(TEXT("MissingFunctionScriptIsAnError"), [this]()
+		{
+			if (!bFixtureReady)
+			{
+				return;
+			}
+			UNiagaraNodeOutput* Output = ParticleUpdateOutput();
+			UNiagaraScript* ModuleScript = LoadObject<UNiagaraScript>(nullptr, NiagaraTranslatorDiagnosticsTests::ModuleScriptPath);
+			if (!TestNotNull(TEXT("The emitter has a particle update output node"), Output) || !TestNotNull(TEXT("The plugin module script loads"), ModuleScript))
+			{
+				return;
+			}
+			UNiagaraNodeFunctionCall* ModuleNode = FNiagaraStackGraphUtilities::AddScriptModuleToStack(ModuleScript, *Output);
+			if (!TestNotNull(TEXT("The module is added to the particle update stack"), ModuleNode))
+			{
+				return;
+			}
+			// Models a module whose script asset was deleted after the call was placed.
+			ModuleNode->FunctionScript = nullptr;
+
+			FNiagaraTranslateResults Results;
+			if (!TranslateParticleUpdate(Results))
+			{
+				return;
+			}
+			const FString Events = FNiagaraCompilationTestUtilities::DescribeEvents(Results);
+			const FGuid ModuleNodeGuid = ModuleNode->NodeGuid;
+			const FString ModuleName = ModuleNode->GetFunctionName();
+			const bool bErrorOnModule = FNiagaraCompilationTestUtilities::GetEvents(Results, ENiagaraCompileEventSeverity::Error).ContainsByPredicate([&ModuleNodeGuid, &ModuleName](const FNiagaraCompileEvent& Event)
+			{
+				return Event.NodeGuid == ModuleNodeGuid && Event.Message.Contains(ModuleName, ESearchCase::CaseSensitive);
+			});
+			TestTrue(*(TEXT("The missing function script is reported as an error; events:") + Events), Results.NumErrors > 0);
+			TestTrue(*(TEXT("An error on the module call names the module; events:") + Events), bErrorOnModule);
+			TestEqual(TEXT("The translation does not silently succeed"), static_cast<int32>(FNiagaraTranslateResults::TranslateResultsToSummary(&Results)), static_cast<int32>(ENiagaraScriptCompileStatus::NCS_Error));
+		});
+	});
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS
