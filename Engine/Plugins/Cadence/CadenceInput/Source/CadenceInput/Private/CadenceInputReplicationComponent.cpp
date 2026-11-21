@@ -55,6 +55,9 @@ namespace CadenceInputCVars
 
 namespace CadenceInputReplication_Internal
 {
+	// Game thread only. Set while a stamped input's listeners run on the server.
+	static int32 GRaisingInputServerFrame = INDEX_NONE;
+
 	// The PlayerId of the player whose input this component carries, so that server logs can be matched to an observer's.
 	static int32 GetOwnerPlayerId(const UActorComponent& Component)
 	{
@@ -140,6 +143,11 @@ UCadenceInputReplicationComponent::UCadenceInputReplicationComponent()
 bool UCadenceInputReplicationComponent::ShouldRaiseInputsOnServerFrame()
 {
 	return CadenceInputCVars::GRaiseInputsOnServerFrame;
+}
+
+int32 UCadenceInputReplicationComponent::GetRaisingInputServerFrame()
+{
+	return CadenceInputReplication_Internal::GRaisingInputServerFrame;
 }
 
 void UCadenceInputReplicationComponent::SetInputScheduler(const UWorld* World, ICadenceInputScheduler* Scheduler)
@@ -1118,6 +1126,7 @@ void UCadenceInputReplicationComponent::NotifyServerOfNewInputs_Implementation(c
 
 			UE_LOGF(LogCadenceInput, VeryVerbose, "[Server] Input raised on arrival %ls stamp=%d current=%d pid=%d event=%d value=%ls", *GetNameSafe(InputAction), Input.ServerFrame, ServerFrame,
 				CadenceInputReplication_Internal::GetOwnerPlayerId(*this), static_cast<int32>(Input.TriggerEvent), *Input.InputValue.ToString());
+			TGuardValue<int32> RaisingFrameGuard(CadenceInputReplication_Internal::GRaisingInputServerFrame, Input.ServerFrame);
 			InputMappingActionTriggered(InputAction, Input.InputValue, Input.TriggerEvent, Input.ElapsedTime);
 		}
 	}
@@ -1133,6 +1142,7 @@ void UCadenceInputReplicationComponent::NotifyServerOfNewInputs_Implementation(c
 			const FVerseReplicatedInputEntry& Input = PendingInputs[Index].Value;
 			if (const UInputAction* InputAction = PendingInputs[Index].Key.ResolveObjectPtr())
 			{
+				TGuardValue<int32> RaisingFrameGuard(CadenceInputReplication_Internal::GRaisingInputServerFrame, Input.ServerFrame);
 				InputMappingActionTriggered(InputAction, Input.InputValue, Input.TriggerEvent, Input.ElapsedTime);
 			}
 		}
@@ -1162,6 +1172,7 @@ void UCadenceInputReplicationComponent::Server_RaiseInputsForFrame()
 		{
 			UE_LOGF(LogCadenceInput, VeryVerbose, "[Server] Input raised %ls stamp=%d current=%d pid=%d event=%d value=%ls", *GetNameSafe(InputAction), Input.ServerFrame, ServerFrame,
 				CadenceInputReplication_Internal::GetOwnerPlayerId(*this), static_cast<int32>(Input.TriggerEvent), *Input.InputValue.ToString());
+			TGuardValue<int32> RaisingFrameGuard(CadenceInputReplication_Internal::GRaisingInputServerFrame, Input.ServerFrame);
 			InputMappingActionTriggered(InputAction, Input.InputValue, Input.TriggerEvent, Input.ElapsedTime);
 		}
 		else
@@ -1176,11 +1187,12 @@ void UCadenceInputReplicationComponent::Server_RaiseInputsForFrame()
 	}
 }
 
-void UCadenceInputReplicationComponent::RaiseScheduledInput(const UInputAction* InputAction, const FVector& InputValue, const ETriggerEvent TriggerEvent, const float ElapsedTime)
+void UCadenceInputReplicationComponent::RaiseScheduledInput(const UInputAction* InputAction, const FVector& InputValue, const ETriggerEvent TriggerEvent, const float ElapsedTime, const int32 InputServerFrame)
 {
 	UE_LOGF(LogCadenceInput, VeryVerbose, "[Server] Input raised by the scheduler %ls pid=%d event=%d value=%ls", *GetNameSafe(InputAction),
 		CadenceInputReplication_Internal::GetOwnerPlayerId(*this), static_cast<int32>(TriggerEvent), *InputValue.ToString());
 	TGuardValue<bool> ForwardGuard(bScheduledRaise, true);
+	TGuardValue<int32> RaisingFrameGuard(CadenceInputReplication_Internal::GRaisingInputServerFrame, InputServerFrame);
 	InputMappingActionTriggered(InputAction, InputValue, TriggerEvent, ElapsedTime);
 }
 

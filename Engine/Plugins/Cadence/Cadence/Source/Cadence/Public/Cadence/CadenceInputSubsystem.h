@@ -179,6 +179,9 @@ struct FCadenceOwnerInputRaise
 
 	/** How the input is raised. */
 	ECadenceOwnerInputRaiseKind Kind = ECadenceOwnerInputRaiseKind::Whole;
+
+	/** The server frame the input is raised for: the step of the part, or the accepted input's frame for a Whole raise. INDEX_NONE when unknown. */
+	int32 ServerFrame = INDEX_NONE;
 };
 
 /** Client: a resimulation resims FirstFrame..LastFrame for a local player without UCadencePlayerInput; a recorder outside Cadence re-fires what it captured for one frame, or resolves a coalesced group's frames once per action as the server resolves a frame over its span. */

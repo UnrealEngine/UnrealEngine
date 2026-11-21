@@ -103,11 +103,21 @@ public:
 	/** VerseInput.RaiseInputsOnServerFrame: whether clients stamp their inputs with a server frame and the server raises them on it. */
 	static UE_API bool ShouldRaiseInputsOnServerFrame();
 
+	/**
+	 * Server, game thread: the server frame the input whose listeners run now is raised for; INDEX_NONE outside such a raise or for an input with no stamp.
+	 * It is the input's stamp: the owning client's stamp, or the frame the server clamped it to or the scheduler held it to. It is not the current frame.
+	 * An input that arrives late, or that the server raises before its stamp, has a stamp other than the current frame. A listener that schedules work clamps it.
+	 */
+	static UE_API int32 GetRaisingInputServerFrame();
+
 	/** Sets the scheduler of World's simulated proxy input, or clears it with null. */
 	static UE_API void SetInputScheduler(const UWorld* World, ICadenceInputScheduler* Scheduler);
 
-	/** Server: raises one of this player's inputs that the scheduler held to its instant, to this server's listeners only; the proxies got the owner's entry when the scheduler accepted it. */
-	UE_API void RaiseScheduledInput(const UInputAction* InputAction, const FVector& InputValue, ETriggerEvent TriggerEvent, float ElapsedTime);
+	/**
+	 * Server: raises one of this player's inputs that the scheduler held to its instant, to this server's listeners only; the proxies got the owner's entry when the scheduler accepted it.
+	 * InputServerFrame is the server frame the input is raised for, which GetRaisingInputServerFrame returns during the raise.
+	 */
+	UE_API void RaiseScheduledInput(const UInputAction* InputAction, const FVector& InputValue, ETriggerEvent TriggerEvent, float ElapsedTime, int32 InputServerFrame = INDEX_NONE);
 
 	/** Server: forwards one of this player's entries to the other clients as the owner sent it, with its server frame and step fraction, when the scheduler accepts it. */
 	UE_API void Server_ForwardOwnerInput(const UInputAction* InputAction, const FVerseReplicatedInputEntry& Input);

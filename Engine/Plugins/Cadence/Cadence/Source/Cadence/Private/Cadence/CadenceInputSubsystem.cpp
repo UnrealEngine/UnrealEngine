@@ -3431,6 +3431,7 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 		}
 		FCadenceOwnerInputRaise WholeRaise;
 		WholeRaise.StepFraction = Fraction;
+		WholeRaise.ServerFrame = static_cast<int32>(ServerFrame);
 		RaiseOwnerInput(Raiser, &InputAction, Accepted.InputValue, Accepted.TriggerEvent, Accepted.ElapsedTime, WholeRaise);
 		return true;
 	}
@@ -3480,6 +3481,7 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 	{
 		FCadenceOwnerInputRaise WholeRaise;
 		WholeRaise.StepFraction = Fraction;
+		WholeRaise.ServerFrame = static_cast<int32>(ServerFrame);
 		RaiseOwnerInput(Raiser, &InputAction, Accepted.InputValue, Accepted.TriggerEvent, Accepted.ElapsedTime, WholeRaise);
 	}
 	return true;
@@ -3577,6 +3579,7 @@ bool UCadenceInputSubsystem::FireOwnerRaiser(const FPendingSubStepInput& Part, b
 		FCadenceOwnerInputRaise Raise;
 		Raise.StepFraction = Part.Fraction;
 		Raise.Kind = Part.OwnerRaiseKind;
+		Raise.ServerFrame = static_cast<int32>(Part.Frame);
 		RaiseOwnerInput(*Component, Action, Value, Event, Part.Entry.ElapsedProcessedTime, Raise);
 	}
 	return true;
@@ -3587,7 +3590,7 @@ void UCadenceInputSubsystem::RaiseOwnerInput(UCadenceInputReplicationComponent& 
 	/** Restored after, not cleared: a listener of this raise can make another, which nests. */
 	Raise.Raiser = &Raiser;
 	TGuardValue<TOptional<FCadenceOwnerInputRaise>> InProgressGuard(OwnerInputRaiseInProgress, Raise);
-	Raiser.RaiseScheduledInput(InputAction, InputValue, TriggerEvent, ElapsedTime);
+	Raiser.RaiseScheduledInput(InputAction, InputValue, TriggerEvent, ElapsedTime, Raise.ServerFrame);
 }
 
 void UCadenceInputSubsystem::OnClientReceivedInput(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry)
