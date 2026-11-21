@@ -56,6 +56,23 @@ namespace KeyframedMovementComponent
 		TEXT("If true, a component that is playing or holds queued client commands re-registers its animation tick when its entity begins simulation again."),
 		ECVF_Default);
 
+	static int32 GPredictsTransformReadPolicy = 4;
+	static FAutoConsoleVariableRef CVarPredictsTransformReadPolicy(TEXT("SceneGraph.Predicts.KeyframedMovementTransformRead"), GPredictsTransformReadPolicy,
+		TEXT("What a client <predicts> read of a transform driven by a keyframed movement component does: 0 proceeds, 1 proceeds with a warning, 2 reads as the identity transform with a warning, 3 aborts the client prediction, 4 raises a Verse runtime error. Applies to components that begin simulating after a change."),
+		ECVF_Default);
+
+	static int32 GPredictsTransformWritePolicy = 4;
+	static FAutoConsoleVariableRef CVarPredictsTransformWritePolicy(TEXT("SceneGraph.Predicts.KeyframedMovementTransformWrite"), GPredictsTransformWritePolicy,
+		TEXT("What a client <predicts> write to a transform driven by a keyframed movement component does: 0 proceeds, 1 proceeds with a warning, 2 skips with a warning, 3 skips and aborts the client prediction, 4 skips with a Verse runtime error. Applies to components that begin simulating after a change."),
+		ECVF_Default);
+
+	// The fixed selectors from Proceed on line up with the cvars' 0 to 4 scale.
+	static UE::EPredictsTransformAccessPolicy PredictsTransformAccessPolicy(int32 CVarValue)
+	{
+		static_assert(static_cast<int32>(UE::EPredictsTransformAccessPolicy::RuntimeError) - static_cast<int32>(UE::EPredictsTransformAccessPolicy::Proceed) == 4);
+		return static_cast<UE::EPredictsTransformAccessPolicy>(static_cast<int32>(UE::EPredictsTransformAccessPolicy::Proceed) + FMath::Clamp(CVarValue, 0, 4));
+	}
+
 	/**
 	 * Interpolate transforms by individual field.
 	 * This preserves the behavior from FortKeyframedMovementComponent.
@@ -262,6 +279,13 @@ void keyframed_movement_component::OnBeginSimulationInternal()
 {
 	Super::OnBeginSimulationInternal();
 
+	if (transform_component* Transform = Target.Get())
+	{
+		Transform->GetPredictsTransformAccessPolicies(SavedPredictsTransformReadPolicy, SavedPredictsTransformWritePolicy);
+		Transform->SetPredictsTransformAccessPolicies(KeyframedMovementComponent::PredictsTransformAccessPolicy(KeyframedMovementComponent::GPredictsTransformReadPolicy),
+			KeyframedMovementComponent::PredictsTransformAccessPolicy(KeyframedMovementComponent::GPredictsTransformWritePolicy));
+	}
+
 	if (KeyframedMovementComponent::bResumeAnimationTickOnBeginSimulation)
 	{
 		// The animation tick is released at EndSimulation; resume it from the state that survived if readded to the simulation.
@@ -272,6 +296,11 @@ void keyframed_movement_component::OnBeginSimulationInternal()
 void keyframed_movement_component::OnEndSimulationInternal()
 {
 	SetAnimationTickEnabled(false);
+
+	if (transform_component* Transform = Target.Get())
+	{
+		Transform->SetPredictsTransformAccessPolicies(SavedPredictsTransformReadPolicy, SavedPredictsTransformWritePolicy);
+	}
 
 	Super::OnEndSimulationInternal();
 }

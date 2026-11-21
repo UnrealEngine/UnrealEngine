@@ -322,6 +322,10 @@ private:
 	FKeyframeBoundaries LastFrameKeyframeBoundaries = { 0, 1 };
 
 	FUpdateConnector AnimationTickConnector;
+
+	// Target's <predicts> transform access policies from before this component applied its own, restored when it stops simulating.
+	UE::EPredictsTransformAccessPolicy SavedPredictsTransformReadPolicy = UE::EPredictsTransformAccessPolicy::Default;
+	UE::EPredictsTransformAccessPolicy SavedPredictsTransformWritePolicy = UE::EPredictsTransformAccessPolicy::Default;
 };
 
 } // verse
