@@ -27,8 +27,20 @@
 #include "RigEditor/IKRigDetailCustomizations.h"
 #include "RigEditor/IKRigEditorController.h"
 #include "RigEditor/IKRigThumbnailRenderer.h"
+#include "Toolsets/IKRetargetEvaluationToolset.h"
+#include "Toolsets/IKRetargetOpToolset.h"
+#include "Toolsets/IKRetargeterToolset.h"
+#include "Toolsets/IKRigSolverToolset.h"
+#include "Toolsets/IKRigToolset.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 
 DEFINE_LOG_CATEGORY(LogIKRigEditor);
+
+namespace UE::IKRigEditor::Private
+{
+	// the AI toolsets' registrations, held while the module is loaded (see Public/Toolsets)
+	static TArray<TUniquePtr<UE::Toolset::FToolsetRegistration>> ToolsetRegistrations;
+}
 
 IMPLEMENT_MODULE(FIKRigEditor, IKRigEditor)
 
@@ -36,6 +48,13 @@ IMPLEMENT_MODULE(FIKRigEditor, IKRigEditor)
 
 void FIKRigEditor::StartupModule()
 {
+	// register the AI toolsets
+	for (UClass* ToolsetClass : { UIKRigToolset::StaticClass(), UIKRigSolverToolset::StaticClass(), UIKRetargeterToolset::StaticClass(),
+		UIKRetargetOpToolset::StaticClass(), UIKRetargetEvaluationToolset::StaticClass() })
+	{
+		UE::IKRigEditor::Private::ToolsetRegistrations.Add(MakeUnique<UE::Toolset::FToolsetRegistration>(ToolsetClass));
+	}
+
 	// register commands
 	FIKRigCommands::Register();
 	FIKRigSkeletonCommands::Register();
@@ -148,6 +167,8 @@ void FIKRigEditor::StartupModule()
 
 void FIKRigEditor::ShutdownModule()
 {
+	UE::IKRigEditor::Private::ToolsetRegistrations.Empty();
+
 	UIKRetargetOpControllerBase::OnCheckAssetReference().Unbind();
 
 	FIKRigCommands::Unregister();

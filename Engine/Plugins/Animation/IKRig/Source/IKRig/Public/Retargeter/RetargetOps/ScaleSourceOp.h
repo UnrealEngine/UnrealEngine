@@ -40,7 +40,7 @@ struct FIKRetargetScaleSourceOpSettings : public FIKRetargetOpSettingsBase
 	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 
 #if WITH_EDITORONLY_DATA
-	virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
+	UE_API virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
 #endif
 };
 

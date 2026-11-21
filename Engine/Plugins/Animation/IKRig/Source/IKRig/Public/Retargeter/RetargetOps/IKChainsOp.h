@@ -175,7 +175,7 @@ struct FIKRetargetIKChainsOpSettings : public FIKRetargetOpSettingsBase
 
 	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 
-	virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
+	UE_API virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
 	bool Serialize(FArchive& Ar);
 };
 

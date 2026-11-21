@@ -9,6 +9,9 @@ namespace UnrealBuildTool.Rules
         public IKRigEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
 			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+
+			// the AI tools (Public/Toolsets) describe themselves with their doc comments, which a shipping editor (UEFN) drops otherwise
+			bForcePreserveMetaDataInShippingEditor = true;
 			
 			PublicDependencyModuleNames.AddRange(
                 new string[]
@@ -19,6 +22,7 @@ namespace UnrealBuildTool.Rules
 	                "AsyncFunctionResult",
 	                "EditorSubsystem",
 	                "IKRig",
+	                "ToolsetCore",
                 }
             );
 
@@ -26,6 +30,7 @@ namespace UnrealBuildTool.Rules
                 new string[]
                 {
                     "InputCore",
+                    "Json",
                     "EditorFramework",
                     "EditorViewport",
                     "UnrealEd",
