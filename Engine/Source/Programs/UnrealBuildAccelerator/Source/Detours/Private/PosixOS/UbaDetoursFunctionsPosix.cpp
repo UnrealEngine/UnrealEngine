@@ -3216,7 +3216,7 @@ UBA_EXPORT pid_t UBA_WRAPPER(wait4)(pid_t pid, int* status, int options, struct 
 }
 
 UnorderedSet<TString> g_handledLibraries;
-UnorderedMap<TString, TString> g_dlopenStagedToVirtual; // staged-on-disk path → virtual path; dladdr undoes the substitution
+UnorderedMap<TString, const char*> g_dlopenStagedToVirtual; // staged-on-disk path → virtual path; dladdr undoes the substitution
 ReaderWriterLock g_dlopenStagedToVirtualLock;
 
 void Shared_LoadLibrary(const char*& path, const char* const* loaderPaths, StringBufferBase& tempBuf)
@@ -3257,7 +3257,9 @@ UBA_EXPORT void* UBA_WRAPPER(dlopen)(const char* path, int mode)
 			{
 				// dladdr must report the caller's virtual path, not the devirtualized or staged library path.
 				SCOPED_WRITE_LOCK(g_dlopenStagedToVirtualLock, lock);
-				g_dlopenStagedToVirtual.try_emplace(path, virtualPath);
+				auto ins = g_dlopenStagedToVirtual.try_emplace(path);
+				if (ins.second)
+					ins.first->second = g_memoryBlock.Strdup(virtualPath);
 			}
 			DEBUG_LOG_TRUE("dlopen", "%s (%i) -> 0x%x", path, mode, res);
 			return res;
@@ -3311,7 +3313,7 @@ UBA_EXPORT int UBA_WRAPPER(dladdr)(const void *addr, Dl_info *info)
 		SCOPED_READ_LOCK(g_dlopenStagedToVirtualLock, lock);
 		auto findIt = g_dlopenStagedToVirtual.find(info->dli_fname);
 		if (findIt != g_dlopenStagedToVirtual.end())
-			info->dli_fname = g_memoryBlock.Strdup(findIt->second.c_str());
+			info->dli_fname = findIt->second;
 		else if (StartsWith(info->dli_fname, g_exeDir.data)) // restored to fix a chrome build
 		{
 			StringBuffer<PATH_MAX> newPath;

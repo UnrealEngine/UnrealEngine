@@ -243,6 +243,22 @@ static int VRunVerb(const char* arg)
 		return 0;
 	}
 #if defined(__linux__)
+	if (VEq(arg,nL,"dladdralias"))
+	{
+		void* symbol = dlsym(RTLD_DEFAULT, "strtol");
+		Dl_info original;
+		if (!symbol || !dladdr(symbol, &original) || !original.dli_fname)
+			return VErr("dladdralias could not locate libc");
+		if (mount(original.dli_fname, v, nullptr, MS_BIND, nullptr))
+			return VErr("dladdralias mount %s", v);
+		void* handle = dlopen(v, RTLD_NOW);
+		if (!handle) return VErr("dladdralias dlopen %s: %s", v, dlerror());
+		Dl_info first, second;
+		bool ok = dladdr(symbol, &first) && dladdr(symbol, &second) && first.dli_fname
+			&& first.dli_fname == second.dli_fname && strcmp(first.dli_fname, v) == 0;
+		dlclose(handle);
+		return ok ? 0 : VErr("dladdr did not reuse virtual name %s", v);
+	}
 	if (VEq(arg,nL,"passthrough_register"))
 	{
 		static uba_AddPassThroughRoot_fn fn = (uba_AddPassThroughRoot_fn)dlsym(RTLD_DEFAULT, "uba_AddPassThroughRoot");

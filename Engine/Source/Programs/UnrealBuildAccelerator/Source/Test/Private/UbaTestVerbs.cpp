@@ -1022,6 +1022,20 @@ namespace uba
 		   " passthrough_check=/uba_iter70_pt"))
 
 #if !UBA_BUILD_MACHINE
+	UBA_TEST_LOCAL_AND_REMOTE(Verb, DladdrAlias)(LoggerWithWriter& logger, SessionServer&, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+	{
+		StringBuffer<> app;
+		CHECK_TRUE(GetDirectoryOfCurrentModule(logger, app));
+		app.EnsureEndsWithSlash().Append(TCV("UbaTestApp")); // dladdr aliases require the preload library.
+		ProcessStartInfo info;
+		info.application = app.data;
+		info.workingDir = workingDir;
+		info.arguments = TC("dladdralias=/sb/lib/libc.so.6");
+		ProcessHandle process = runProcess(info);
+		CHECK_TRUE(process.IsValid() && process.WaitForExit(GetTimeoutTime()) && process.GetExitCode() == 0);
+		return true;
+	}
+
 	// Translate bind aliases before both local loading and remote lookup, including aliases with a known-system basename.
 	VN(BindVfsThenDlopen,
 		TC("findlibc=/sb/lib/libfake.so dlopenok=/sb/lib/libfake.so dlopenok=/sb/lib/libfake.so"),
