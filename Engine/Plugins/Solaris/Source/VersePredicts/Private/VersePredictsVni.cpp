@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "VersePredictsVni.h"
-
 #include "IVersePredictsModule.h"
 #include "Modules/ModuleManager.h"
 #include "VerseNativeCVars.h"
@@ -10,7 +8,9 @@
 #include "VerseString.h"
 #include "VerseVM/VVMContentScope.h"
 #include "VerseVM/VVMRuntimeError.h"
+#include "VerseVM/VVMVerseEnum.h"
 #include "VerseVM/VVMVerseHangDetection.h"
+#include "uLang/Common/Common.h"
 
 #include "Templates/Casts.h"
 
@@ -50,9 +50,9 @@ struct VersePredictsCompilerIntrinsics
 	}
 };
 
-namespace verse
+namespace verse::Predicts
 {
-TOptional<EVerseTrue> VersePredicts_Verse_org_Predicts_module_impl::PredictsIsRunningOnServer()
+TOptional<EVerseTrue> PredictsIsRunningOnServer()
 {
 #if WITH_ENGINE
 	UWorld* World = GetVerseExecutionWorld();
@@ -70,23 +70,23 @@ TOptional<EVerseTrue> VersePredicts_Verse_org_Predicts_module_impl::PredictsIsRu
 	return TOptional<EVerseTrue>{EVerseTrue::Value};
 }
 
-FVerseValue VersePredicts_Verse_org_Predicts_module_impl::PredictsServerRegisterObject(const FVerseValue& AnyValue)
+FVerseValue PredictsServerRegisterObject(const FVerseValue& AnyValue)
 {
 	return VersePredictsCompilerIntrinsics::PredictsServerRegisterObject(AnyValue);
 }
 
-void VersePredicts_Verse_org_Predicts_module_impl::PredictsServerMarkObjectField(const FVerseValue& MaybeObj, const verse::string& Field)
+void PredictsServerMarkObjectField(const FVerseValue& MaybeObj, const verse::string& Field)
 {
 	return VersePredictsCompilerIntrinsics::PredictsServerMarkObjectField(MaybeObj, Field);
 }
 
 /// debugging/testing functions
-void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugServerMode()
+void PredictsDebugServerMode()
 {
 	VersePredicts().DebugNetModeOverrideServer();
 }
 
-void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugAddClientWithID(int64 ClientID)
+void PredictsDebugAddClientWithID(int64 ClientID)
 {
 #if WITH_ENGINE
 	unimplemented()
@@ -103,7 +103,7 @@ void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugAddClientWithID(
 #endif
 }
 
-void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugRemoveClientWithID(int64 ClientID)
+void PredictsDebugRemoveClientWithID(int64 ClientID)
 {
 #if WITH_ENGINE
 	unimplemented()
@@ -114,7 +114,7 @@ void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugRemoveClientWith
 #endif
 }
 
-TOptional<EVerseTrue> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugClientMode(int64 NodeID)
+TOptional<EVerseTrue> PredictsDebugClientMode(int64 NodeID)
 {
 #if WITH_ENGINE
 	unimplemented();
@@ -135,7 +135,7 @@ TOptional<EVerseTrue> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebu
 #endif
 }
 
-TOptional<EVerseTrue> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugIsFrankenServer()
+TOptional<EVerseTrue> PredictsDebugIsFrankenServer()
 {
 #if WITH_ENGINE
 	unimplemented();
@@ -147,7 +147,7 @@ TOptional<EVerseTrue> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebu
 #endif
 }
 
-TOptional<EVerseTrue> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugIsFrankenTest()
+TOptional<EVerseTrue> PredictsDebugIsFrankenTest()
 {
 #if WITH_ENGINE
 	unimplemented();
@@ -160,7 +160,7 @@ TOptional<EVerseTrue> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebu
 #endif
 }
 
-TOptional<EVerseTrue> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugIsFrankenClient()
+TOptional<EVerseTrue> PredictsDebugIsFrankenClient()
 {
 #if WITH_ENGINE
 	unimplemented();
@@ -172,7 +172,7 @@ TOptional<EVerseTrue> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebu
 #endif
 }
 
-void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugUseReachabilityBasedReplication()
+void PredictsDebugUseReachabilityBasedReplication()
 {
 #if WITH_ENGINE
 	unimplemented();
@@ -181,13 +181,13 @@ void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugUseReachabilityB
 #endif
 }
 
-void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugSetClientExecutionLimits(double FrameBudgetSeconds, int64 MaxLoopIterations)
+void PredictsDebugSetClientExecutionLimits(double FrameBudgetSeconds, int64 MaxLoopIterations)
 {
 	Verse::CVarPredictsClientPerTickBudgetSeconds->Set(static_cast<float>(FrameBudgetSeconds), ECVF_SetByCode);
 	Verse::CVarPredictsClientCallMaxLoopIterations->Set(static_cast<int32>(MaxLoopIterations), ECVF_SetByCode);
 }
 
-void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugSetClientExecutionTimeOverride(double Seconds)
+void PredictsDebugSetClientExecutionTimeOverride(double Seconds)
 {
 #if WITH_ENGINE
 	unimplemented();
@@ -196,18 +196,18 @@ void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugSetClientExecuti
 #endif
 }
 
-void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugSetCircuitBreakerParams(double Capacity, double LeakRate)
+void PredictsDebugSetCircuitBreakerParams(double Capacity, double LeakRate)
 {
 	Verse::CVarPredictsCircuitBreakerCapacity->Set(static_cast<float>(Capacity), ECVF_SetByCode);
 	Verse::CVarPredictsCircuitBreakerLeakRate->Set(static_cast<float>(LeakRate), ECVF_SetByCode);
 }
 
-void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugResetClientCircuitBreaker()
+void PredictsDebugResetClientCircuitBreaker()
 {
 	VersePredicts().ClientResetCircuitBreaker();
 }
 
-void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugSetCircuitBreakerWarnOnly(bool bWarnOnly)
+void PredictsDebugSetCircuitBreakerWarnOnly(bool bWarnOnly)
 {
 #if WITH_ENGINE
 	unimplemented();
@@ -216,32 +216,32 @@ void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugSetCircuitBreake
 #endif
 }
 
-double VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugGetClientExecutionTimeLimit()
+double PredictsDebugGetClientExecutionTimeLimit()
 {
 	return VerseHangDetection::VerseHangThreshold();
 }
 
-double VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugGetClientExecutionTimeRemaining()
+double PredictsDebugGetClientExecutionTimeRemaining()
 {
 	return verse::FPredictsContextDelegates::GetClientExecutionTimeRemaining.Execute(verse::GetTLSPredictsClientContextNodeID());
 }
 
-void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugSetPredictsEnabledCVar(bool bEnabled)
+void PredictsDebugSetPredictsEnabledCVar(bool bEnabled)
 {
 	Verse::CVarPredictsEnabled->Set(bEnabled, ECVF_SetByCode);
 }
 
-void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugSetNativeClassCompatibilityEnforcementCVar(int64 Mode)
+void PredictsDebugSetNativeClassCompatibilityEnforcementCVar(int64 Mode)
 {
 	Verse::CVarPredictsNativeClassCompatibilityEnforcement->Set(static_cast<int32>(Mode), ECVF_SetByCode);
 }
 
-void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugReplicateToClients()
+void PredictsDebugReplicateToClients()
 {
 	VersePredicts().DebugReplicateToClients();
 }
 
-void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugCallPendingNextTickFunctions()
+void PredictsDebugCallPendingNextTickFunctions()
 {
 	VersePredicts().DebugCallPendingNextTickFunctions();
 }
@@ -262,7 +262,7 @@ static TOptional<FVersePredictsID> DebugLookupObjectID(const FVerseValue& SomeVa
 #endif
 }
 
-TOptional<int64> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugFindObjectID(const FVerseValue& SomeValue)
+TOptional<int64> PredictsDebugFindObjectID(const FVerseValue& SomeValue)
 {
 	if (TOptional<FVersePredictsID> MaybeID = DebugLookupObjectID(SomeValue))
 	{
@@ -271,7 +271,7 @@ TOptional<int64> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugFind
 	return NullOpt;
 }
 
-TOptional<int64> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugGetObjectSeq(const FVerseValue& SomeValue)
+TOptional<int64> PredictsDebugGetObjectSeq(const FVerseValue& SomeValue)
 {
 	if (TOptional<FVersePredictsID> MaybeID = DebugLookupObjectID(SomeValue))
 	{
@@ -280,7 +280,7 @@ TOptional<int64> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugGetO
 	return NullOpt;
 }
 
-TOptional<int64> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugGetObjectGen(const FVerseValue& SomeValue)
+TOptional<int64> PredictsDebugGetObjectGen(const FVerseValue& SomeValue)
 {
 	if (TOptional<FVersePredictsID> MaybeID = DebugLookupObjectID(SomeValue))
 	{
@@ -289,7 +289,7 @@ TOptional<int64> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugGetO
 	return NullOpt;
 }
 
-TOptional<FVerseValue> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugFindObject(const int64 ObjectID)
+TOptional<FVerseValue> PredictsDebugFindObject(const int64 ObjectID)
 {
 	if (UObject* MaybeObj = VersePredicts().DebugFindObjectWithID(FVersePredictsID{ObjectID}))
 	{
@@ -298,7 +298,7 @@ TOptional<FVerseValue> VersePredicts_Verse_org_Predicts_module_impl::PredictsDeb
 	return {};
 }
 
-TOptional<EVerseTrue> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugNameObject(const FVerseValue& MaybeObj, const verse::string& Name)
+TOptional<EVerseTrue> PredictsDebugNameObject(const FVerseValue& MaybeObj, const verse::string& Name)
 {
 #if WITH_ENGINE
 	unimplemented();
@@ -312,7 +312,7 @@ TOptional<EVerseTrue> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebu
 }
 
 // TODO: this function should only be callable in client mode, and its counterpart in server mode
-TOptional<FVerseValue> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugFindObjectNamed(const verse::string& Name)
+TOptional<FVerseValue> PredictsDebugFindObjectNamed(const verse::string& Name)
 {
 #if WITH_ENGINE
 	unimplemented();
@@ -328,7 +328,7 @@ TOptional<FVerseValue> VersePredicts_Verse_org_Predicts_module_impl::PredictsDeb
 #endif
 }
 
-void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugNameID(int64 ID, const verse::string& Name)
+void PredictsDebugNameID(int64 ID, const verse::string& Name)
 {
 #if !WITH_ENGINE
 	Verse::Predicts::Testing::SetNameOfObjectWithID(
@@ -336,7 +336,7 @@ void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugNameID(int64 ID,
 #endif
 }
 
-TOptional<int64> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugFindNamedID(const verse::string& Name)
+TOptional<int64> PredictsDebugFindNamedID(const verse::string& Name)
 {
 #if !WITH_ENGINE
 	int64 ID = Verse::Predicts::Testing::FindIDOfObjectNamed(FUtf8StringView{*Name, Name.Len()});
@@ -348,7 +348,7 @@ TOptional<int64> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugFind
 	return NullOpt;
 }
 
-void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugResetAllDataAndCallbacks()
+void PredictsDebugResetAllDataAndCallbacks()
 {
 	VersePredicts().ResetAllDataAndCallbacks();
 
@@ -383,7 +383,7 @@ void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugResetAllDataAndC
 #endif
 }
 
-int64 VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugRegisterFunc(int64 Context, TVerseFunction<void()> F)
+int64 PredictsDebugRegisterFunc(int64 Context, TVerseFunction<void()> F)
 {
 	const FVersePredictsID ContextID{Context};
 	UObject* ContextObject = ContextID.IsValid() ? VersePredicts().DebugFindObjectWithID(ContextID) : nullptr;
@@ -391,12 +391,12 @@ int64 VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugRegisterFunc(in
 	return VersePredicts().ServerRegisterPredictsFunc(GetVerseExecutionWorld(), ContextObject, F).Value;
 }
 
-void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugUnregisterFunc(int64 FuncIDValue)
+void PredictsDebugUnregisterFunc(int64 FuncIDValue)
 {
 	VersePredicts().ServerUnregisterPredictsFunc(FVersePredictsID{FuncIDValue});
 }
 
-bool VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugTryCallFunc(int64 FuncIDValue)
+bool PredictsDebugTryCallFunc(int64 FuncIDValue)
 {
 	TOptional<FVersePredictsFunction> Func =
 		VersePredicts().DebugClientFindPredictsFunc(FVersePredictsID{FuncIDValue});
@@ -408,7 +408,7 @@ bool VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugTryCallFunc(int6
 	return true;
 }
 
-void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugCallFunc(int64 FuncIDValue)
+void PredictsDebugCallFunc(int64 FuncIDValue)
 {
 	ULANG_ASSERT(PredictsDebugTryCallFunc(FuncIDValue));
 }
@@ -426,19 +426,19 @@ TOptional<EVerseTrue> PredictsDebugIsObjectRegistered(const FVerseValue& MaybeOb
 #endif
 }
 
-void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugGCPinObject(const FVerseValue& MaybeObject)
+void PredictsDebugGCPinObject(const FVerseValue& MaybeObject)
 {
 	UObject* Obj = MaybeObject.AsUObjectChecked();
 	Obj->AddToRoot();
 }
 
-void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugGCUnpinObject(const FVerseValue& MaybeObject)
+void PredictsDebugGCUnpinObject(const FVerseValue& MaybeObject)
 {
 	UObject* Obj = MaybeObject.AsUObjectChecked();
 	Obj->RemoveFromRoot();
 }
 
-TOptional<EVerseTrue> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugCheckClientAbortedContextAndReset()
+TOptional<EVerseTrue> PredictsDebugCheckClientAbortedContextAndReset()
 {
 #if WITH_ENGINE
 	unimplemented();

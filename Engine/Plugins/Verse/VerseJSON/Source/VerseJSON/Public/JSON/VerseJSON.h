@@ -66,7 +66,7 @@ private:
 namespace JSON
 {
 
-TOptional<TNonNullPtr<value>> Parse(string const&);
+VERSEJSON_API TOptional<TNonNullPtr<value>> Parse(string const&);
 
 } // namespace JSON
 
