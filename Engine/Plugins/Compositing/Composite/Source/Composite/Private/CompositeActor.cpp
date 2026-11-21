@@ -258,6 +258,12 @@ namespace UE
 				TArray<FCompositeCorePassProxy*> LayerProxies;
 				FCompositeTraversalContext Context;
 				Context.bIsSolo = (Layers.Num() == 1);
+				// Preprocessing runs on whichever view renders first (e.g. an nDisplay preview), so plate passes
+				// resolve lens calibration from this Composite's camera rather than from that view.
+				if (const AActor* CameraActor = InCompositeActor.GetCameraActor().Get())
+				{
+					Context.SourceCameraActorId = CameraActor->GetUniqueID();
+				}
 
 				const UE::CompositeCore::FPassInputDecl EmptyInput = UE::CompositeCore::MakeExternalInput(UE::CompositeCore::ResourceId::BuiltInEmpty);
 				const FLayerBranch Branch = RegisterLayers(Context, Layers, *RenderWork.FrameAllocator, LayerProxies, EmptyInput);
