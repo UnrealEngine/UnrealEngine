@@ -36,6 +36,7 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
+#include "Misc/CommandLineStartup.h"
 #include "Misc/App.h"
 #include "Misc/OutputDeviceConsole.h"
 #include "Misc/OutputDeviceStdOut.h"
@@ -76,6 +77,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "ProjectDescriptor.h"
 #include "Interfaces/IProjectManager.h"
+#include "ProjectStartup.h"
 #include "Misc/UProjectInfo.h"
 #include "Misc/EngineVersion.h"
 
@@ -121,13 +123,11 @@
 	#include "UObject/Linker.h"
 	#include "UObject/LinkerLoad.h"
 	#include "UObject/PackageResourceManager.h"
-	#include "UObject/ReferencerFinder.h"
+	#include "UObject/UObjectBase.h"
+	#include "VerseVM/VVMVerse.h"
 
 	#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-		#include "VerseVM/VVMVerse.h"
 		#include "VerseVM/VVMWriteBarrier.h"
-	#else
-		#include "VerseVM/VVMExecutionContext.h"
 	#endif
 #endif
 
@@ -613,41 +613,10 @@ void InitializeStdOutDevice()
 
 bool ParseGameProjectFromCommandLine(const TCHAR* InCmdLine, FString& OutProjectFilePath, FString& OutGameName)
 {
-	FString ProjectFilePathOption;
-
-	const TCHAR *CmdLine = InCmdLine;
-	bool ParseProjectOptionResult = FParse::Value(CmdLine, TEXT("project="), ProjectFilePathOption);
-	FString FirstCommandLineToken = FParse::Token(CmdLine, 0);
-
-	// trim any whitespace at edges of string - this can happen if the token was quoted with leading or trailing whitespace
-	// VC++ tends to do this in its "external tools" config
-	FirstCommandLineToken.TrimStartInline();
-
-	// Output parameters
-	OutProjectFilePath = TEXT("");
-	OutGameName = TEXT("");
-
-	if ( ( FirstCommandLineToken.Len() && !FirstCommandLineToken.StartsWith(TEXT("-"))) || ParseProjectOptionResult)
+	if (UE::Projects::ParseProjectFromCommandLine(InCmdLine, OutProjectFilePath, OutGameName))
 	{
-		// The first command line argument could be the project file if it exists or the game name if not launching with a project file
-		FString ProjectFilePath = ProjectFilePathOption.IsEmpty() ? FString(FirstCommandLineToken) : ProjectFilePathOption;
-		if ( FPaths::GetExtension(ProjectFilePath) == FProjectDescriptor::GetExtension() )
-		{
-			OutProjectFilePath = ProjectFilePath;
-			// Here we derive the game name from the project file
-			OutGameName = FPaths::GetBaseFilename(OutProjectFilePath);
-			return true;
-		}
-		else if (FPaths::IsRelative(ProjectFilePath) && FPlatformProperties::IsMonolithicBuild() == false && FPlatformProperties::IsMergedModulesBuild() == false)
-		{
-			// Full game name is assumed to be the first token
-			OutGameName = MoveTemp(ProjectFilePath);
-			// Derive the project path from the game name. All games must have a uproject file, even if they are in the root folder.
-			OutProjectFilePath = FPaths::Combine(*FPaths::RootDir(), *OutGameName, *FString(OutGameName + TEXT(".") + FProjectDescriptor::GetExtension()));
-			return true;
-		}
+		return true;
 	}
-
 #if WITH_EDITOR && WITH_ENGINE
 	if (FEditorCommandLineUtils::ParseGameProjectPath(InCmdLine, OutProjectFilePath, OutGameName))
 	{
@@ -657,131 +626,19 @@ bool ParseGameProjectFromCommandLine(const TCHAR* InCmdLine, FString& OutProject
 	return false;
 }
 
-#if WITH_EDITOR
-bool ReadInstalledProjectPath(FString& OutProjFilePath)
-{
-	if(FApp::IsInstalled())
-	{
-		FString ProjFilePath;
-		if (FFileHelper::LoadFileToString(ProjFilePath, *(FPaths::RootDir() / TEXT("Engine/Build/InstalledProjectBuild.txt"))))
-		{
-			ProjFilePath.TrimStartAndEndInline();
-			if(ProjFilePath.Len() > 0)
-			{
-				OutProjFilePath = FPaths::RootDir() / ProjFilePath;
-				FPaths::NormalizeFilename(OutProjFilePath);
-				return true;
-			}
-		}
-	}
-	return false;
-}
-#endif
-
 bool LaunchSetGameName(const TCHAR *InCmdLine, FString& OutGameProjectFilePathUnnormalized)
 {
-	if (GIsGameAgnosticExe)
+	FString ProjectFilePath;
+	FString GameName;
+	if (!ParseGameProjectFromCommandLine(InCmdLine, ProjectFilePath, GameName))
 	{
-		// Initialize GameName to an empty string. Populate it below.
-		FApp::SetProjectName(TEXT(""));
-
-		FString ProjFilePath;
-		FString LocalGameName;
-		if (ParseGameProjectFromCommandLine(InCmdLine, ProjFilePath, LocalGameName) == true)
-		{
-			// Only set the game name if this is NOT a program...
-			if (FPlatformProperties::IsProgram() == false)
-			{
-				FApp::SetProjectName(*LocalGameName);
-			}
-			OutGameProjectFilePathUnnormalized = ProjFilePath;
-			FPaths::SetProjectFilePath(ProjFilePath);
-		}
-#if WITH_EDITOR
-		else if(ReadInstalledProjectPath(ProjFilePath))
-		{
-			// Only set the game name if this is NOT a program...
-			if (FPlatformProperties::IsProgram() == false)
-			{
-				FApp::SetProjectName(*FPaths::GetBaseFilename(ProjFilePath));
-			}
-			OutGameProjectFilePathUnnormalized = ProjFilePath;
-			FPaths::SetProjectFilePath(ProjFilePath);
-		}
-#endif
-#if UE_GAME
-		else
-		{
-			// Try to use the executable name as the game name.
-			LocalGameName = FPlatformProcess::ExecutableName();
-			int32 FirstCharToRemove = INDEX_NONE;
-			if (LocalGameName.FindChar(TCHAR('-'), FirstCharToRemove))
-			{
-				LocalGameName.LeftInline(FirstCharToRemove, EAllowShrinking::No);
-			}
-			FApp::SetProjectName(*LocalGameName);
-
-			// Check it's not UnrealGame, otherwise assume a uproject file relative to the game project directory
-			if (LocalGameName != TEXT("UnrealGame"))
-			{
-				ProjFilePath = FPaths::Combine(TEXT(".."), TEXT(".."), TEXT(".."), *LocalGameName, *FString(LocalGameName + TEXT(".") + FProjectDescriptor::GetExtension()));
-				OutGameProjectFilePathUnnormalized = ProjFilePath;
-				FPaths::SetProjectFilePath(ProjFilePath);
-			}
-		}
-#endif
-
-		static bool bPrinted = false;
-		if (!bPrinted)
-		{
-			bPrinted = true;
-			if (FApp::HasProjectName())
-			{
-				UE_LOGF(LogInit, Display, "Running engine for game: %ls", FApp::GetProjectName());
-			}
-			else
-			{
-				if (FPlatformProperties::RequiresCookedData())
-				{
-					UE_LOGF(LogInit, Fatal, "Non-agnostic games on cooked platforms require a uproject file be specified.");
-				}
-				else
-				{
-					UE_LOGF(LogInit, Display, "Running engine without a game");
-				}
-			}
-		}
+		ProjectFilePath.Reset();
 	}
-	else
+	FString SetProjectFilePath = UE::Projects::SetStartupProject(ProjectFilePath, GameName);
+	if (!SetProjectFilePath.IsEmpty())
 	{
-		FString ProjFilePath;
-		FString LocalGameName;
-		if (ParseGameProjectFromCommandLine(InCmdLine, ProjFilePath, LocalGameName) == true)
-		{
-			if (FPlatformProperties::RequiresCookedData())
-			{
-				// Non-agnostic exes that require cooked data cannot load projects, so make sure that the LocalGameName is the GameName
-				if (LocalGameName != FApp::GetProjectName())
-				{
-					UE_LOGF(LogInit, Fatal, "Non-agnostic games cannot load projects on cooked platforms - expected [%ls], found [%ls]", FApp::GetProjectName(), *LocalGameName);
-				}
-			}
-			// Only set the game name if this is NOT a program...
-			if (FPlatformProperties::IsProgram() == false)
-			{
-				FApp::SetProjectName(*LocalGameName);
-			}
-			OutGameProjectFilePathUnnormalized = ProjFilePath;
-			FPaths::SetProjectFilePath(ProjFilePath);
-		}
-
-		// In a non-game agnostic exe, the game name should already be assigned by now.
-		if (!FApp::HasProjectName())
-		{
-			UE_LOGF(LogInit, Fatal,"Could not set game name!");
-		}
+		OutGameProjectFilePathUnnormalized = MoveTemp(SetProjectFilePath);
 	}
-
 	return true;
 }
 
@@ -1063,175 +920,6 @@ bool LaunchCheckForFileOverride(const TCHAR* CmdLine, bool& OutFileOverrideFound
 
 	return true;
 }
-
-#if !UE_BUILD_SHIPPING
-/**
- * Process command line aliases
- *
- */
-void LaunchCheckForCommandLineAliases(const FConfigFile& Config, TArray<FString>& PrevExpansions, bool& bChanged)
-{
-	bChanged = false;
-
-	if (const FConfigSection* Section = Config.FindSection(TEXT("CommandLineAliases")))
-	{
-		TArray<FString> Tokens;
-		{
-			const TCHAR* Stream = FCommandLine::Get();
-			FString NextToken;
-			while (FParse::Token(Stream, NextToken, false))
-			{
-				Tokens.Add(NextToken);
-			}
-		}
-
-		for (FConfigSection::TConstIterator ConfigIt(*Section); ConfigIt; ++ConfigIt)
-		{
-			FString Key = FString("-") + ConfigIt.Key().ToString();
-			TArray<FString>::TIterator TokenIt(Tokens);
-			while (TokenIt)
-			{
-				if (PrevExpansions.Contains(*TokenIt))
-				{
-					TokenIt.RemoveCurrent();
-					bChanged = true;
-					continue;
-				}
-
-				if (*TokenIt == Key)
-				{
-					PrevExpansions.Add(MoveTemp(*TokenIt));
-					*TokenIt = ConfigIt.Value().GetValue();
-					bChanged = true;
-				}
-
-				++TokenIt;
-			}
-		}
-
-		if (bChanged)
-		{
-			FString NewCommandLine = FString::Join(Tokens, TEXT(" "));
-			FCommandLine::Set(*NewCommandLine);
-		}
-	}
-}
-
-/**
- * Look for command line file
- *
- */
-void LaunchCheckForCmdLineFile(TArray<FString>& PrevExpansions, bool& bChanged)
-{
-	bChanged = false;
-
-	auto RemoveExpansion = [&bChanged]()
-	{
-		FString NewCommandLine = FCommandLine::Get();
-		FString Left;
-		FString Right;
-		if (NewCommandLine.Split(TEXT("-CmdLineFile="), &Left, &Right))
-		{
-			FString NextToken;
-			const TCHAR* Stream = *Right;
-			if (FParse::Token(Stream, NextToken, /*bUseEscape=*/ false))
-			{
-				Right = FString(Stream);
-			}
-
-			NewCommandLine = Left + TEXT(" ") + Right;
-			NewCommandLine.TrimStartAndEndInline();
-			FCommandLine::Set(*NewCommandLine);
-			bChanged = true;
-		}
-	};
-
-	auto TryProcessFile = [&RemoveExpansion, &bChanged](const FString& InFilePath)
-	{
-		FString FileCmds;
-		if (FFileHelper::LoadFileToString(FileCmds, *InFilePath))
-		{
-			UE_LOGF(LogInit, Log, "Inserting commandline from file: %ls, %ls", *InFilePath, *FileCmds);
-
-			FileCmds = FileCmds.TrimStartAndEnd();
-			if (FileCmds.Len() == 0)
-			{
-				RemoveExpansion();
-				return true;
-			}
-
-			FString NewCommandLine = FCommandLine::Get();
-			FString Left;
-			FString Right;
-			if (NewCommandLine.Split(TEXT("-CmdLineFile="), &Left, &Right))
-			{
-				FString NextToken;
-				const TCHAR* Stream = *Right;
-				if (FParse::Token(Stream, NextToken, /*bUseEscape=*/ false))
-				{
-					Right = FString(Stream);
-				}
-
-				NewCommandLine = Left + TEXT(" ") + FileCmds + TEXT(" ") + Right;
-				NewCommandLine.TrimStartAndEndInline();
-				FCommandLine::Set(*NewCommandLine);
-				bChanged = true;
-				return true;
-			}
-		}
-
-		return false;
-	};
-
-	FString CmdLineFile;
-	while (FParse::Value(FCommandLine::Get(), TEXT("-CmdLineFile="), CmdLineFile))
-	{
-		if (!CmdLineFile.EndsWith(TEXT(".txt")))
-		{
-			UE_LOGF(LogInit, Warning, "Can only load commandline files ending with .txt, can't load: %ls", *CmdLineFile);
-			RemoveExpansion();
-			continue;
-		}
-
-		if (PrevExpansions.Contains(CmdLineFile))
-		{
-			// If already expanded, just remove it
-			RemoveExpansion();
-			continue;
-		}
-
-		bool bFoundFile = TryProcessFile(CmdLineFile);
-		if (!bFoundFile && FPaths::ProjectDir().Len() > 0)
-		{
-			const FString ProjectDir = FPaths::ProjectDir();
-			bFoundFile = TryProcessFile(ProjectDir + CmdLineFile);
-			if (!bFoundFile)
-			{
-				const FString ProjectPluginsDir = ProjectDir + TEXT("Plugins/");
-				TArray<FString> DirectoryNames;
-				IFileManager::Get().IterateDirectory(*ProjectPluginsDir, [&](const TCHAR* FilenameOrDirectory, bool bIsDirectory) -> bool
-				{
-					if (bIsDirectory && TryProcessFile(FString(FilenameOrDirectory) + TEXT("/") + CmdLineFile))
-					{
-						bFoundFile = true;
-						return false;
-					}
-					return true;
-				});
-			}
-		}
-
-		if (!bFoundFile)
-		{
-			UE_LOGF(LogInit, Warning, "Failed to load commandline file '%ls'.", *CmdLineFile);
-			RemoveExpansion();
-			continue;
-		}
-
-		PrevExpansions.Add(MoveTemp(CmdLineFile));
-	}
-}
-#endif
 
 bool LaunchHasIncompleteGameName()
 {
@@ -1620,103 +1308,6 @@ namespace AppLifetimeEventCapture
 }
 #endif //WITH_ENGINE
 
-static TArray<FString> TokenizeCommandline(const TCHAR* CmdLine, bool bRetainQuotes)
-{
-	TArray<FString> TokenArray;
-
-	const TCHAR* ParsedCmdLine = CmdLine;
-
-	while (*ParsedCmdLine)
-	{
-		FString Token;
-				
-		// skip over whitespace to look for a quote
-		while (FChar::IsWhitespace(*ParsedCmdLine))
-		{
-			ParsedCmdLine++;
-		}
-
-		// if we want to keep quotes around the token, and the first character is a quote, then FToken::Parse
-		// will remove the quotes, so put them back
-		if (bRetainQuotes && (*ParsedCmdLine == TEXT('"')))
-		{
-			FParse::Token(ParsedCmdLine, Token, 0);
-			Token = FString::Printf(TEXT("\"%s\""), *Token);
-		}
-		else
-		{
-			FParse::Token(ParsedCmdLine, Token, 0);
-			Token.TrimStartAndEndInline();
-		}
-
-		if (!Token.IsEmpty())
-		{
-			TokenArray.Add(MoveTemp(Token));
-		}
-	}
-
-	return MoveTemp(TokenArray);
-}
-
-/** Enumeration representing the type of the command-line argument representing the game (typically the first argument). */
-enum class EGameStringType
-{
-	GameName,
-	ProjectPath,
-	ProjectShortName,
-	Unknown
-};
-
-/**
-  * Finds a command-line argument representing the game, removes it from the array and returns.
-  *
- * @param TokenArray    Array of the tokenized command line
- * @param QuotedTokenArray  Parellel array that maintains quotes around params
-  * @param OutStringType Type of the game string found.
-  * @return String representing the game command-line parameter; empty string if not found (OutStringType == Unknown in such case).
-  */
-static FString ExtractGameStringArgument(TArray<FString>& TokenArray, TArray<FString>& QuotedTokenArray, EGameStringType& OutStringType)
-{
-	for (int32 I = 0; I < TokenArray.Num(); ++I)
-	{
-		FString NormalizedToken = TokenArray[I];
-
-		// Path returned by FPaths::GetProjectFilePath() is normalized, so may have symlinks and ~ resolved and may differ from the original path to .uproject passed in the command line
-		FPaths::NormalizeFilename(NormalizedToken);
-
-		const bool bTokenIsGameName                 = (FApp::HasProjectName()         && TokenArray[I]   == FApp::GetProjectName());
-		const bool bTokenIsGameProjectFilePath      = (FPaths::IsProjectFilePathSet() && NormalizedToken == FPaths::GetProjectFilePath());
-		const bool bTokenIsGameProjectFileShortName = (FPaths::IsProjectFilePathSet() && TokenArray[I]   == FPaths::GetCleanFilename(FPaths::GetProjectFilePath()));
-
-		if (bTokenIsGameName || bTokenIsGameProjectFilePath || bTokenIsGameProjectFileShortName)
-		{
-			if (bTokenIsGameName)
-			{
-				OutStringType = EGameStringType::GameName;
-			}
-			else if (bTokenIsGameProjectFilePath)
-			{
-				OutStringType = EGameStringType::ProjectPath;
-			}
-			else if (bTokenIsGameProjectFileShortName)
-			{
-				OutStringType = EGameStringType::ProjectShortName;
-			}
-
-			FString Result = TokenArray[I];
-
-			TokenArray.RemoveAt(I);
-			QuotedTokenArray.RemoveAt(I);
-
-			return Result;
-		}
-	}
-
-	OutStringType = EGameStringType::Unknown;
-
-	return FString();
-}
-
 #if WITH_EDITOR && WITH_ENGINE
 static void GenerateShaderHeaders()
 {
@@ -1835,18 +1426,11 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		return -1;
 	}
 
-	// Avoiding potential exploits by not exposing command line overrides in the shipping games.
+	// AppendEnvironment does not say whether it appended, and the local is only refreshed when it did.
 #if !UE_BUILD_SHIPPING && WITH_EDITORONLY_DATA
-	// Retrieve additional command line arguments from environment variable.
-	FString Env = FPlatformMisc::GetEnvironmentVariable(TEXT("UE-CmdLineArgs")).TrimStart();
-	if (Env.Len())
+	if (!FPlatformMisc::GetEnvironmentVariable(TEXT("UE-CmdLineArgs")).TrimStart().IsEmpty())
 	{
-		UE_LOGF(LogInit, Log, "Inserting commandline from UE-CmdLineArgs: %ls", *Env);
-
-		// Append the command line environment after inserting a space as we can't set it in the
-		// environment.
-		FCommandLine::Append(TEXT(" -EnvAfterHere "));
-		FCommandLine::Append(*Env);
+		UE::CommandLine::AppendEnvironment();
 		CmdLine = FCommandLine::Get();
 	}
 #endif
@@ -2099,40 +1683,9 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 #endif
 	}
 
-	// Avoiding potential exploits by not exposing command line overrides in the shipping games.
 #if !UE_BUILD_SHIPPING
 	{
-		SCOPED_BOOT_TIMING("Command Line Adjustments");
-
-		FConfigFile CommandLineAliasesConfigFile;
-		if (FPaths::ProjectDir().Len() > 0)
-		{
-			// Pass EngineIntermediateDir as GeneratedConfigDir of FPaths::GeneratedConfigDir() so that saved directory is not cached before -saveddir argument can be added
-			FConfigCacheIni::LoadExternalIniFile(CommandLineAliasesConfigFile, TEXT("CommandLineAliases"), nullptr, *FPaths::Combine(FPaths::ProjectDir(), TEXT("Config")),
-												 /*bIsBaseIniName=*/ false,
-												 /*Platform=*/ nullptr,
-												 /*bForceReload=*/ false,
-												 /*bWriteDestIni=*/ false,
-												 /*bAllowGeneratedIniWhenCooked=*/ true,
-												 /*GeneratedConfigDir=*/ *FPaths::EngineIntermediateDir());
-		}
-
-		TArray<FString> PrevAliasExpansions;
-		TArray<FString> PrevCmdLineFileExpansions;
-
-		for (;;)
-		{
-			bool bExpandedAliases = false;
-			LaunchCheckForCommandLineAliases(CommandLineAliasesConfigFile, PrevAliasExpansions, bExpandedAliases);
-
-			bool bExpandedCmdLineFile = false;
-			LaunchCheckForCmdLineFile(PrevCmdLineFileExpansions, bExpandedCmdLineFile);
-
-			if (!bExpandedAliases && !bExpandedCmdLineFile)
-			{
-				break;
-			}
-		}
+		UE::CommandLine::ExpandAliasesAndFiles();
 
 		// Refresh local CmdLine: the alias/file-expansion loop above and OnOutputDevicesInit
 		// may have called FCommandLine::Set/Append internally.
@@ -2229,11 +1782,10 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 
 	// these tokens are use later to restore a single commandline string, so keep a version that has quotes around tokens,
 	// in case there are spaces in a token which will break parsing that single string
-	TArray<FString> TokenArray     		= TokenizeCommandline(CmdLine, false);
-	TArray<FString> QuotedTokenArray    = TokenizeCommandline(CmdLine, true);
+	TArray<FString> TokenArray     		= UE::CommandLine::Tokenize(CmdLine, false);
+	TArray<FString> QuotedTokenArray    = UE::CommandLine::Tokenize(CmdLine, true);
 
-	EGameStringType GameStringType = EGameStringType::Unknown;
-	FString         GameString     = ExtractGameStringArgument(TokenArray, QuotedTokenArray, GameStringType);
+	const UE::Projects::EProjectToken ProjectToken = UE::Projects::ExtractProjectToken(TokenArray, QuotedTokenArray);
 
 	auto IsModeSelected = [&bHasCommandletToken, &bHasEditorToken, &bIsRegularClient, &bIsRunningAsDedicatedServer]()
 	{
@@ -2388,30 +1940,8 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	// In all other cases we should check for the first token being the Project Specifier
 	if (!bHasCommandletToken)
 	{
-		if (GameStringType != EGameStringType::Unknown)
-		{
-			// Set a new command-line that doesn't include the game name as the first argument.
-			FCommandLine::Set(*FString::Join(QuotedTokenArray, TEXT(" ")));
-
-			// Remove spurious project file tokens (which can happen on some platforms that combine commandlines).
-			// This handles extra .uprojects, but if you run with MyGame MyGame, we can't tell if the second MyGame is a map or not.
-			TokenArray.RemoveAll(
-				[](const FString& Token)
-				{
-					return Token[0] != TCHAR('-') && FPaths::GetExtension(Token) == FProjectDescriptor::GetExtension();
-				}
-			);
-
-			if (GameStringType == EGameStringType::ProjectPath || GameStringType == EGameStringType::ProjectShortName)
-			{
-				// Convert it to relative if possible...
-				FString RelativeGameProjectFilePath = FFileManagerGeneric::DefaultConvertToRelativePath(*FPaths::GetProjectFilePath());
-				if (RelativeGameProjectFilePath != FPaths::GetProjectFilePath())
-				{
-					FPaths::SetProjectFilePath(RelativeGameProjectFilePath);
-				}
-			}
-		}
+		// Set a new command-line that doesn't include the game name as the first argument.
+		UE::Projects::ApplyProjectToken(ProjectToken, TokenArray, QuotedTokenArray);
 
 #if UE_EDITOR
 		// Handle the first token being '-game' or '-server'
@@ -2523,58 +2053,24 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 
 	// Initialize platform file with knowledge of the project file path before fixing the casing
 	IPlatformFile* CurrentPlatformFile = &FPlatformFileManager::Get().GetPlatformFile();
-
-	{
-		SCOPED_BOOT_TIMING("PlatformFileChainElement->InitializeAfterProjectFilePath");
-		for (IPlatformFile* PlatformFileChainElement = CurrentPlatformFile; PlatformFileChainElement; PlatformFileChainElement = PlatformFileChainElement->GetLowerLevel())
-		{
-			PlatformFileChainElement->InitializeAfterProjectFilePath();
-		}
-	}
+	FPlatformFileManager::Get().InitializeAfterProjectFilePath();
 
 #if !IS_PROGRAM
 	// Now let the platform file fix the project file path case before we attempt to fix the game name
 	LaunchFixProjectPathCase();
 #endif
 
-	// Now verify the project file if we have one
-	if (FPaths::IsProjectFilePathSet()
-#if IS_PROGRAM
-		// Programs don't need uproject files to exist, but some do specify them and if they exist we should load them
-		&& FPaths::FileExists(FPaths::GetProjectFilePath())
-#endif
-		)
+	if (!UE::Projects::LoadStartupProject({ ProjectBinariesRootDirectory, OriginalProjectModuleName, ReplacementProjectModuleName }))
 	{
-		SCOPED_BOOT_TIMING("IProjectManager::Get().LoadProjectFile");
-
-		if (!IProjectManager::Get().LoadProjectFile(FPaths::GetProjectFilePath()))
-		{
-			// The project file was invalid or saved with a newer version of the engine. Exit.
-			UE_LOGF(LogInit, Warning, "Could not find a valid project file, the engine will exit now.");
-			// We will crash at some point. Try to reach log initialization to record the buffered logs and then exit.
-			bErrorExitAfterSettingUpLogging = true;
-		}
-
-		if (IProjectManager::Get().IsEnterpriseProject() && FPaths::DirectoryExists(FPaths::EnterpriseDir()))
-		{
-			// Add the enterprise binaries directory if we're an enterprise project
-			FModuleManager::Get().AddBinariesDirectory(*FPaths::Combine(FPaths::EnterpriseDir(), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory()), false);
-		}
-
-		if (!ReplacementProjectModuleName.IsEmpty())
-		{
-			IProjectManager::Get().SubstituteModule(OriginalProjectModuleName, ReplacementProjectModuleName);
-		}
+		// The project file was invalid or saved with a newer version of the engine. Exit.
+		UE_LOGF(LogInit, Warning, "Could not find a valid project file, the engine will exit now.");
+		// We will crash at some point. Try to reach log initialization to record the buffered logs and then exit.
+		bErrorExitAfterSettingUpLogging = true;
 	}
 
 #if !IS_PROGRAM
 	if (FApp::HasProjectName())
 	{
-		// Tell the module manager what the game binaries folder is
-		FString ProjectBinariesDirectory = FPaths::Combine(ProjectBinariesRootDirectory, TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory());
-		FPlatformProcess::AddDllDirectory(*ProjectBinariesDirectory);
-		FModuleManager::Get().SetGameBinariesDirectory(*ProjectBinariesDirectory);
-
 		LaunchFixGameNameCase();
 	}
 #endif
@@ -3543,7 +3039,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 				{
 					SCOPED_BOOT_TIMING("LoadModulesForProject(ELoadingPhase::PostSplashScreen)");
 					// Load up all modules that need to hook into the custom splash screen
-					if (!IProjectManager::Get().LoadModulesForProject(ELoadingPhase::PostSplashScreen) || !IPluginManager::Get().LoadModulesForEnabledPlugins(ELoadingPhase::PostSplashScreen))
+					if (!UE::Projects::LoadModulesForPhase(ELoadingPhase::PostSplashScreen))
 					{
 						return 1;
 					}
@@ -3575,7 +3071,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 				{
 					SCOPED_BOOT_TIMING("LoadModulesForProject(ELoadingPhase::PostSplashScreen)");
 					// Load up all modules that need to hook into the custom splash screen
-					if (!IProjectManager::Get().LoadModulesForProject(ELoadingPhase::PostSplashScreen) || !IPluginManager::Get().LoadModulesForEnabledPlugins(ELoadingPhase::PostSplashScreen))
+					if (!UE::Projects::LoadModulesForPhase(ELoadingPhase::PostSplashScreen))
 					{
 						return 1;
 					}
@@ -3604,11 +3100,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 #endif // UE_EDITOR || WITH_ENGINE
 
 #if WITH_COREUOBJECT
-#if (WITH_VERSE_VM || defined(__INTELLISENSE__))
-	Verse::VerseVM::Startup();
-#else
-	verse::FExecutionContext::Create();
-#endif
+	Verse::StartupRuntime();
 #endif
 
 	return 0;
@@ -3742,7 +3234,7 @@ int32 FEngineLoop::InitializeStartupGraphicsAndModules()
 		{
 			SCOPED_BOOT_TIMING("LoadModulesForProject(ELoadingPhase::PreEarlyLoadingScreen)");
 			// Load up all modules that need to hook into the loading screen
-				if (!IProjectManager::Get().LoadModulesForProject(ELoadingPhase::PreEarlyLoadingScreen) || !IPluginManager::Get().LoadModulesForEnabledPlugins(ELoadingPhase::PreEarlyLoadingScreen))
+				if (!UE::Projects::LoadModulesForPhase(ELoadingPhase::PreEarlyLoadingScreen))
 			{
 				return 1;
 			}
@@ -3850,8 +3342,7 @@ int32 FEngineLoop::InitializeStartupGraphicsAndModules()
 			SCOPED_BOOT_TIMING("LoadModulesForProject(ELoadingPhase::PreEarlyLoadingScreen)");
 			// Load up all modules that need to hook into the loading screen, even though there
 			// is no loading screen we still need to load the modules registered in that phase.
-			if (!IProjectManager::Get().LoadModulesForProject(ELoadingPhase::PreEarlyLoadingScreen)
-				|| !IPluginManager::Get().LoadModulesForEnabledPlugins(ELoadingPhase::PreEarlyLoadingScreen))
+			if (!UE::Projects::LoadModulesForPhase(ELoadingPhase::PreEarlyLoadingScreen))
 			{
 				return 1;
 			}
@@ -4077,7 +3568,7 @@ int32 FEngineLoop::LoadCoreAndPreLoadingScreenModules()
 	{
 		SCOPED_BOOT_TIMING("IProjectManager::Get().LoadModulesForProject(ELoadingPhase::PreLoadingScreen)");
 		// Load up all modules that need to hook into the loading screen
-		if (!IProjectManager::Get().LoadModulesForProject(ELoadingPhase::PreLoadingScreen) || !IPluginManager::Get().LoadModulesForEnabledPlugins(ELoadingPhase::PreLoadingScreen))
+		if (!UE::Projects::LoadModulesForPhase(ELoadingPhase::PreLoadingScreen))
 		{
 			return 1;
 		}
@@ -4212,17 +3703,7 @@ int32 FEngineLoop::ProcessRemainingStartupModules()
 #endif // WITH_ENGINE
 
 #if WITH_COREUOBJECT
-	if (GUObjectArray.IsOpenForDisregardForGC())
-	{
-		// Flushing async loading before closing the DisregardForGC window to avoid having packages that start async loading before the window is closed
-		// contain assets that are created after the window is closed.
-		FlushAsyncLoading();
-
-		SCOPED_BOOT_TIMING("CloseDisregardForGC");
-		GUObjectArray.CloseDisregardForGC();
-	}
-	NotifyRegistrationComplete();
-	FReferencerFinder::NotifyRegistrationComplete();
+	CloseUObjectRegistration();
 #endif // WITH_COREUOBJECT
 
 #if WITH_ENGINE
@@ -4747,11 +4228,8 @@ int32 FEngineLoop::PreInit(const TCHAR* CmdLine)
 
 bool FEngineLoop::LoadCoreModules()
 {
-	// Always attempt to load CoreUObject. It requires additional pre-init which is called from its module's StartupModule method.
 #if WITH_COREUOBJECT
-	// Always register the UObjects callbacks from the module manager for dynamic loading/unloading.
-	RegisterModularObjectsProcessing();
-	return FModuleManager::Get().LoadModule(TEXT("CoreUObject")) != nullptr;
+	return LoadCoreUObjectModule();
 #else
 	return true;
 #endif
@@ -4991,21 +4469,21 @@ bool FEngineLoop::LoadStartupModules()
 	LLM_SCOPE_BYNAME(TEXT("Modules"));
 	SlowTask.EnterProgressFrame(1);
 	// Load any modules that want to be loaded before default modules are loaded up.
-	if (!IProjectManager::Get().LoadModulesForProject(ELoadingPhase::PreDefault) || !IPluginManager::Get().LoadModulesForEnabledPlugins(ELoadingPhase::PreDefault))
+	if (!UE::Projects::LoadModulesForPhase(ELoadingPhase::PreDefault))
 	{
 		return false;
 	}
 
 	SlowTask.EnterProgressFrame(1);
 	// Load modules that are configured to load in the default phase
-	if (!IProjectManager::Get().LoadModulesForProject(ELoadingPhase::Default) || !IPluginManager::Get().LoadModulesForEnabledPlugins(ELoadingPhase::Default))
+	if (!UE::Projects::LoadModulesForPhase(ELoadingPhase::Default))
 	{
 		return false;
 	}
 
 	SlowTask.EnterProgressFrame(1);
 	// Load any modules that want to be loaded after default modules are loaded up.
-	if (!IProjectManager::Get().LoadModulesForProject(ELoadingPhase::PostDefault) || !IPluginManager::Get().LoadModulesForEnabledPlugins(ELoadingPhase::PostDefault))
+	if (!UE::Projects::LoadModulesForPhase(ELoadingPhase::PostDefault))
 	{
 		return false;
 	}
@@ -5177,7 +4655,7 @@ int32 FEngineLoop::Init()
 	{
 		SCOPED_BOOT_TIMING("IProjectManager::Get().LoadModulesForProject(ELoadingPhase::PostEngineInit)");
 		// Load all the post-engine init modules
-		if (!IProjectManager::Get().LoadModulesForProject(ELoadingPhase::PostEngineInit) || !IPluginManager::Get().LoadModulesForEnabledPlugins(ELoadingPhase::PostEngineInit))
+		if (!UE::Projects::LoadModulesForPhase(ELoadingPhase::PostEngineInit))
 		{
 			RequestEngineExit(TEXT("One or more modules failed PostEngineInit"));
 			return 1;
@@ -6976,7 +6454,7 @@ bool FEngineLoop::AppInit()
 	// Load "asap" plugin modules
 	IPluginManager&  PluginManager = IPluginManager::Get();
 	IProjectManager& ProjectManager = IProjectManager::Get();
-	if (!ProjectManager.LoadModulesForProject(ELoadingPhase::EarliestPossible) || !PluginManager.LoadModulesForEnabledPlugins(ELoadingPhase::EarliestPossible))
+	if (!UE::Projects::LoadModulesForPhase(ELoadingPhase::EarliestPossible))
 	{
 		return false;
 	}
@@ -7222,7 +6700,7 @@ bool FEngineLoop::AppInit()
 		UE_SCOPED_ENGINE_ACTIVITY(TEXT("Loading Plugins (PreInit)"));
 
 		// Load "pre-init" plugin modules
-		if (!ProjectManager.LoadModulesForProject(ELoadingPhase::PostConfigInit) || !PluginManager.LoadModulesForEnabledPlugins(ELoadingPhase::PostConfigInit))
+		if (!UE::Projects::LoadModulesForPhase(ELoadingPhase::PostConfigInit))
 		{
 			return false;
 		}
@@ -7364,8 +6842,8 @@ void FEngineLoop::AppPreExit( )
 		GIOThreadPool->Destroy();
 	}
 
-#if (WITH_VERSE_VM || defined(__INTELLISENSE__)) && WITH_COREUOBJECT
-	Verse::VerseVM::Shutdown();
+#if WITH_COREUOBJECT
+	Verse::ShutdownRuntime();
 #endif
 
 #if WITH_ENGINE
