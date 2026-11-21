@@ -222,12 +222,61 @@ void FBridgeTransformPolicyDefaultsTests::Define()
 			const bool bWriteDefault = TestEqual(TEXT("bridge write is 4 before fixture changes"), Write->GetInt(), 4);
 			const bool bRegisteredReadDefault = TestEqual(TEXT("bridge read constructor default is 4"), Read->GetDefaultValue(), FString(TEXT("4")));
 			const bool bRegisteredWriteDefault = TestEqual(TEXT("bridge write constructor default is 4"), Write->GetDefaultValue(), FString(TEXT("4")));
-			return bReadDefault && bWriteDefault && bRegisteredReadDefault && bRegisteredWriteDefault;
+			IConsoleVariable* PawnRead = IConsoleManager::Get().FindConsoleVariable(TEXT("SceneGraph.Predicts.PawnTransformRead"));
+			if (!TestNotNull(TEXT("pawn read policy variable exists"), PawnRead))
+			{
+				return false;
+			}
+			const bool bPawnReadDefault = TestEqual(TEXT("pawn read is 0 before fixture changes"), PawnRead->GetInt(), 0);
+			const bool bRegisteredPawnReadDefault = TestEqual(TEXT("pawn read constructor default is 0"), PawnRead->GetDefaultValue(), FString(TEXT("0")));
+			return bReadDefault && bWriteDefault && bRegisteredReadDefault && bRegisteredWriteDefault && bPawnReadDefault && bRegisteredPawnReadDefault;
 		};
 
-		It("default rejects native predicted read", [this, CheckDefaults]()
+		It("default allows native predicted read of a pawn root", [this, CheckDefaults]()
 		{
 			if (!CheckDefaults() || !SetUpWorlds())
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 0);
+			int32 Begins = 0;
+			int32 Ends = 0;
+			bool bReadsMatched = true;
+			bool bSawPose = false;
+			ON_SCOPE_EXIT
+			{
+				ClientProbe->OnRunBegin = nullptr;
+				ClientProbe->OnRunEnd = nullptr;
+			};
+			ClientProbe->OnRunBegin = [this, &Begins, &bReadsMatched, &bSawPose](uint64, bool)
+			{
+				++Begins;
+				const FTransform Expected = ClientTransform->GetGlobalFTransformDirect();
+				bReadsMatched &= ClientTransform->GetGlobalFTransform().Equals(Expected);
+				bSawPose |= !Expected.Equals(FTransform::Identity);
+			};
+			ClientProbe->OnRunEnd = [&Ends](uint64, bool)
+			{
+				++Ends;
+			};
+			for (int32 Tick = 0; Tick < 120; ++Tick)
+			{
+				Fixture.Tick();
+			}
+			TestTrue(TEXT("client entered predicted handler"), Begins > 0);
+			TestTrue(TEXT("allowed handler completed"), Ends > 0);
+			TestTrue(TEXT("nonidentity pose distinguishes a refused read"), bSawPose);
+			TestTrue(TEXT("every read saw the bridged pose"), bReadsMatched);
+		});
+
+		It("pawn read policy -1 falls back to rejecting native predicted read", [this, CheckDefaults]()
+		{
+			if (!CheckDefaults())
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.PawnTransformRead"), -1);
+			if (!SetUpWorlds())
 			{
 				return;
 			}

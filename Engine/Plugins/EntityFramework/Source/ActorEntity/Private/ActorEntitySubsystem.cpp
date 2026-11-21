@@ -22,6 +22,7 @@
 #include "Entity.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
+#include "HAL/IConsoleManager.h"
 #include "LevelEntity.h"
 #include "PhysicsSceneComponent.h"
 #include "PossessableComponent.h"
@@ -81,6 +82,12 @@ namespace ActorEntityTransformPolicyPrivate
 	static_assert(SelectPolicy(true, 2) == EPredictsTransformAccessPolicy::BridgeDefaultAtLeastSkip);
 	static_assert(SelectPolicy(true, 3) == EPredictsTransformAccessPolicy::BridgeDefaultAtLeastAbort);
 	static_assert(SelectPolicy(true, 4) == EPredictsTransformAccessPolicy::RuntimeError);
+
+	static int32 GPredictsPawnTransformReadPolicy = 0;
+	static FAutoConsoleVariableRef CVarPredictsPawnTransformReadPolicy(TEXT("SceneGraph.Predicts.PawnTransformRead"), GPredictsPawnTransformReadPolicy,
+		TEXT("What a client <predicts> read of a pawn's actor-bridged root transform does unless its actor rule sets a read policy: -1 follows SceneGraph.Predicts.TransformBridgeRead, 0 proceeds, 1 proceeds with a warning, 2 reads as the identity transform with a warning, 3 aborts the client prediction, 4 raises a Verse runtime error. ")
+		TEXT("Snapshotted when the pawn's root is bridged."),
+		ECVF_Default);
 }
 
 void UActorEntitySubsystem::UpdateTransformBridgePolicies(const TWeakObjectPtr<verse::transform_component>& Transform, const FTransformBridgeBindings& State)
@@ -147,13 +154,17 @@ uint64 UActorEntitySubsystem::ClaimTransformBridge(verse::transform_component& T
 	}
 	const uint64 Token = ++NextTransformBridgeBinding;
 	const FActorEntityInteropRules* Rules = FindInteropRulesForActor(Owner.GetOwner());
+	int32 ReadPolicy = Rules ? FMath::Clamp(Rules->PredictsTransformBridgeReadPolicy, -1, 4) : -1;
+	if (const APawn* Pawn = Cast<APawn>(Owner.GetOwner()); Pawn && ReadPolicy == -1 && Pawn->GetRootComponent() == &SceneComponent)
+	{
+		ReadPolicy = FMath::Clamp(ActorEntityTransformPolicyPrivate::GPredictsPawnTransformReadPolicy, -1, 4);
+	}
 	FTransformBridgeBindings& State = TransformBridgeBindings.FindOrAdd(&Transform);
 	if (State.Bindings.IsEmpty())
 	{
 		Transform.GetPredictsTransformAccessPolicies(State.SavedReadPolicy, State.SavedWritePolicy);
 	}
-	State.Bindings.Add({Token, &Owner, &SceneComponent, Bridge, Rules ? FMath::Clamp(Rules->PredictsTransformBridgeReadPolicy, -1, 4) : -1,
-		Rules ? FMath::Clamp(Rules->PredictsTransformBridgeWritePolicy, -1, 4) : -1});
+	State.Bindings.Add({Token, &Owner, &SceneComponent, Bridge, ReadPolicy, Rules ? FMath::Clamp(Rules->PredictsTransformBridgeWritePolicy, -1, 4) : -1});
 	OwnedTransformBridgeBindings.FindOrAdd(&Owner).Add(Token, &Transform);
 	SceneTransformBridgeBindings.FindOrAdd(&SceneComponent).Add({Token, &Transform, &Owner});
 	UpdateTransformBridgePolicies(&Transform, State);

@@ -140,6 +140,12 @@ BEGIN_DEFINE_CADENCE_SPEC(FBridgeTransformPolicyTests, UE::Cadence::Tests::FSpec
 	};
 	TArray<FSavedRules> SavedRules;
 
+	// The character root these specs bridge through would otherwise follow its own pawn read policy instead of the bridge policies under test.
+	virtual void BeforeEachModeTest() override
+	{
+		Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.PawnTransformRead"), -1);
+	}
+
 	bool SetRule(UWorld* World, bool bExcludeTransform = false)
 	{
 		UActorEntitySubsystem* Subsystem = UActorEntitySubsystem::Get(World);
@@ -767,6 +773,123 @@ void FBridgeTransformPolicyTests::Define()
 			TestTrue(TEXT("override allowed the write"), Written.GetLocation().Equals(Expected.GetLocation() + FVector(125.0, 0.0, 0.0), 0.01));
 			TestTrue(TEXT("override preserved root movement ownership"), ClientCharacter->GetCharacterMovement() && ClientCharacter->GetRootComponent()
 				&& ClientCharacter->GetCharacterMovement()->UpdatedComponent == ClientCharacter->GetRootComponent());
+		});
+
+		It("pawn read policy is snapshotted when the pawn root binds", [this]()
+		{
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.PawnTransformRead"), 2);
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.TransformBridgeRead"), 0);
+			if (!SetUpWorlds())
+			{
+				return;
+			}
+			FTransform Expected, Read;
+			auto ReadRoot = [this, &Expected, &Read]()
+			{
+				return RunInClientPredicts([this, &Expected, &Read]()
+				{
+					Expected = ClientTransform->GetGlobalFTransformDirect();
+					Read = ClientTransform->GetGlobalFTransform();
+				});
+			};
+			AddExpectedError(TEXT("under its predicts access policy"), EAutomationExpectedErrorFlags::Contains, 2);
+			if (!ReadRoot())
+			{
+				return;
+			}
+			TestFalse(TEXT("nonidentity pose distinguishes a refused read"), Expected.Equals(FTransform::Identity));
+			TestTrue(TEXT("pawn policy 2 refuses the read over bridge policy 0"), Read.Equals(FTransform::Identity));
+
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.PawnTransformRead"), 0);
+			if (!ReadRoot())
+			{
+				return;
+			}
+			TestTrue(TEXT("a pawn policy change waits for the next bind"), Read.Equals(FTransform::Identity));
+		});
+
+		It("actor rule read policy wins over the pawn policy", [this]()
+		{
+			ReadOverride = 2;
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.PawnTransformRead"), 0);
+			if (!SetUpWorlds())
+			{
+				return;
+			}
+			AddExpectedError(TEXT("under its predicts access policy"), EAutomationExpectedErrorFlags::Contains, 1);
+			FTransform Expected, Read;
+			if (!RunInClientPredicts([this, &Expected, &Read]()
+			{
+				Expected = ClientTransform->GetGlobalFTransformDirect();
+				Read = ClientTransform->GetGlobalFTransform();
+			}))
+			{
+				return;
+			}
+			TestFalse(TEXT("nonidentity pose distinguishes a refused read"), Expected.Equals(FTransform::Identity));
+			TestTrue(TEXT("rule policy 2 refuses the read over pawn policy 0"), Read.Equals(FTransform::Identity));
+		});
+
+		It("pawn policy leaves an ordinary actor's bridge on the bridge policy", [this]()
+		{
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.PawnTransformRead"), 0);
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.TransformBridgeRead"), 2);
+			if (!SetUpWorlds())
+			{
+				return;
+			}
+			UWorld* World = Fixture.ClientContext.World;
+			UE::Cadence::Tests::FScopedGWorld Scope(World);
+			TStrongObjectPtr<AActor> Actor(World->SpawnActor<AActor>());
+			TStrongObjectPtr<verse::entity> Target(CreateIsolatedClientEntity());
+			if (!TestTrue(TEXT("ordinary actor and isolated entity exist"), Actor.IsValid() && Target.IsValid()))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				Actor->Destroy(true);
+				FEntityAutomationAccess::Shutdown(Target.Get(), World);
+			};
+			Actor->SetRole(ROLE_SimulatedProxy);
+			TStrongObjectPtr<USceneComponent> Scene(NewObject<USceneComponent>(Actor.Get()));
+			TStrongObjectPtr<UActorEntityComponent> Owner(NewObject<UActorEntityComponent>(Actor.Get()));
+			Actor->SetRootComponent(Scene.Get());
+			Actor->AddInstanceComponent(Scene.Get());
+			Scene->RegisterComponent();
+			Scene->SetWorldLocation(FVector(5300.0, 100.0, 1100.0));
+			Owner->SetRootEntity(Target.Get());
+			Owner->SetRemoveEntityOnDestruction(false);
+			verse::transform_component* Transform = Target->CreateComponentNative<verse::transform_component>();
+			TSharedPtr<FActorEntityBridge> Bridge = CreateTransformBridge(Actor.Get(), Target.Get(), Owner.Get());
+			if (!TestTrue(TEXT("ordinary bridge fixture exists without a pawn"), Transform && Bridge && !Cast<APawn>(Actor.Get())) || !Transform || !Bridge.IsValid())
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				Bridge->UnBind();
+			};
+			Bridge->Bind();
+			if (!TestTrue(TEXT("ordinary transform is physically bridged"), UActorEntitySubsystem::Get(World)->IsTransformBridgedTo(*Transform, *Scene.Get())))
+			{
+				return;
+			}
+			AddExpectedError(TEXT("under its predicts access policy"), EAutomationExpectedErrorFlags::Contains, 1);
+			FTransform OrdinaryExpected, OrdinaryRead, PawnExpected, PawnRead;
+			if (!RunInClientPredicts([this, Transform, &OrdinaryExpected, &OrdinaryRead, &PawnExpected, &PawnRead]()
+			{
+				OrdinaryExpected = Transform->GetGlobalFTransformDirect();
+				OrdinaryRead = Transform->GetGlobalFTransform();
+				PawnExpected = ClientTransform->GetGlobalFTransformDirect();
+				PawnRead = ClientTransform->GetGlobalFTransform();
+			}))
+			{
+				return;
+			}
+			TestFalse(TEXT("nonidentity ordinary pose distinguishes a refused read"), OrdinaryExpected.Equals(FTransform::Identity));
+			TestTrue(TEXT("ordinary actor root follows bridge policy 2"), OrdinaryRead.Equals(FTransform::Identity));
+			TestTrue(TEXT("pawn root in the same handler follows pawn policy 0"), PawnRead.Equals(PawnExpected));
 		});
 
 		It("native write policy gates missing-component setters before insertion", [this]()
