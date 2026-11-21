@@ -7,12 +7,14 @@
 #include "Components/PrimitiveComponent.h"
 #include "CompositeActor.h"
 #include "CompositeCleanPlateCaptureSession.h"
+#include "CompositeCoreSettings.h"
 #include "CompositeEditorUtils.h"
 #include "CompositeAnalytics.h"
 #include "CompositeDepthMeshActor.h"
 #include "Components/CompositeDepthMeshComponent.h"
 #include "CompositeMaterialOverrideAssetUserData.h"
 #include "CompositeMeshActor.h"
+#include "CompositeModule.h"
 #include "CompositeSkySphereActor.h"
 #include "Editor.h"
 #include "EngineUtils.h"
@@ -90,6 +92,17 @@ namespace UE::CompositeEditor::Private
 		}
 		return nullptr;
 	}
+
+	/** Allowed component classes, such as Text3D, may create their primitives after the actor joins a plate. */
+	static bool HasAllowedDeferredPrimitiveComponent(const AActor& Actor)
+	{
+		const UCompositeCorePluginSettings* Settings = GetDefault<UCompositeCorePluginSettings>();
+		const TInlineComponentArray<USceneComponent*> Components(&Actor);
+		return Components.ContainsByPredicate([Settings](const USceneComponent* Component)
+			{
+				return IsValid(Component) && Settings->IsAllowedComponentClass(Component);
+			});
+	}
 }
 
 ACompositeActor* UCompositeEditorLibrary::CreateDefaultCompositeActor()
@@ -157,6 +170,7 @@ bool UCompositeEditorLibrary::ApplyCompositeMeshMaterialWithEditorDefaults(UComp
 {
 	if (!IsValid(Plate) || !IsValid(Actor))
 	{
+		UE_LOGF(LogComposite, Warning, "Cannot apply the default composite mesh material to '%ls': the plate or actor is invalid.", *GetNameSafe(Actor));
 		return false;
 	}
 
@@ -175,11 +189,32 @@ bool UCompositeEditorLibrary::ApplyCompositeMeshMaterialWithEditorDefaults(UComp
 	UMaterialInterface* Material = ResolveDefaultCompositeMeshMaterial();
 	if (!IsValid(Material))
 	{
+		if (Settings->CompositeMeshMaterialType == ECompositeMeshAppliedMaterialType::CustomMaterial
+			&& Settings->CustomCompositeMeshMaterial.IsNull())
+		{
+			UE_LOGF(LogComposite, Warning, "Cannot apply the default composite mesh material to '%ls': no custom material asset is set.", *Actor->GetActorNameOrLabel());
+		}
+		else
+		{
+			UE_LOGF(LogComposite, Warning, "Cannot apply the default composite mesh material to '%ls': the configured material could not be resolved.", *Actor->GetActorNameOrLabel());
+		}
+		return false;
+	}
+
+	const TArray<UPrimitiveComponent*> Primitives = Plate->GetPrimitivesForActor(Actor);
+	if (Primitives.IsEmpty())
+	{
+		if (UE::CompositeEditor::Private::HasAllowedDeferredPrimitiveComponent(*Actor))
+		{
+			// Nothing to apply until the allowed component creates its primitives.
+			return true;
+		}
+		UE_LOGF(LogComposite, Warning, "Cannot apply the default composite mesh material to '%ls': the actor has no supported primitive components registered with the plate.", *Actor->GetActorNameOrLabel());
 		return false;
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("ApplyCompositeMeshMaterialWithEditorDefaults", "Apply Composite Mesh Material"));
-	for (UPrimitiveComponent* Primitive : Plate->GetPrimitivesForActor(Actor))
+	for (UPrimitiveComponent* Primitive : Primitives)
 	{
 		if (IsValid(Primitive))
 		{
@@ -226,6 +261,7 @@ void UCompositeEditorLibrary::SetCustomCompositeMeshMaterial(UMaterialInterface*
 {
 	if (Material && (!IsValid(Material) || !Material->IsAsset()))
 	{
+		UE_LOGF(LogComposite, Warning, "Cannot set '%ls' as the custom composite mesh material: a valid material asset is required.", *GetPathNameSafe(Material));
 		return;
 	}
 	UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>();
@@ -309,6 +345,19 @@ bool UCompositeEditorLibrary::AddCompositeMeshWithEditorDefaults(UCompositeLayer
 {
 	if (!IsValid(Plate) || !IsValid(Actor))
 	{
+		UE_LOGF(LogComposite, Warning, "Cannot add composite mesh actor '%ls': the plate or actor is invalid.", *GetNameSafe(Actor));
+		return false;
+	}
+
+	const UCompositeCorePluginSettings* Settings = GetDefault<UCompositeCorePluginSettings>();
+	const TInlineComponentArray<UPrimitiveComponent*> Primitives(Actor);
+	if (!Primitives.ContainsByPredicate([Settings](const UPrimitiveComponent* Primitive)
+		{
+			return IsValid(Primitive) && Settings->IsAllowedPrimitiveClass(Primitive);
+		})
+		&& !UE::CompositeEditor::Private::HasAllowedDeferredPrimitiveComponent(*Actor))
+	{
+		UE_LOGF(LogComposite, Warning, "Cannot add composite mesh actor '%ls': the actor has no supported primitive components.", *Actor->GetActorNameOrLabel());
 		return false;
 	}
 

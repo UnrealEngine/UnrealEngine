@@ -228,8 +228,9 @@ bool UCompositePassMaterial::CanProcessDepth() const
 		return false;
 	}
 	const EBlendableLocation Location = PostProcessMaterial->GetBlendableLocation(BaseMaterial);
+	// Instance overrides change scheduling, but shader pre-exposure is compiled from the base material.
 	return Location != BL_TranslucencyAfterDOF
-		&& (BaseMaterial->bDisablePreExposureScale || Location == BL_SceneColorAfterTonemapping || Location == BL_ReplacingTonemapper);
+		&& (BaseMaterial->bDisablePreExposureScale || BaseMaterial->BlendableLocation == BL_SceneColorAfterTonemapping);
 }
 
 FCompositeCorePassProxy* UCompositePassMaterial::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const

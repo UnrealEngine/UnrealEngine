@@ -3,6 +3,8 @@
 #include "Components/CompositeMeshComponent.h"
 
 #include "Async/Async.h"
+#include "CompositeAssetUserData.h"
+#include "CompositeMaterialOverrideAssetUserData.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/Material.h"
 #include "UObject/ConstructorHelpers.h"
@@ -61,6 +63,16 @@ void UCompositeMeshComponent::PostDuplicate(bool bDuplicateForPIE)
 void UCompositeMeshComponent::PostEditImport()
 {
 	Super::PostEditImport();
+
+#if WITH_EDITOR
+	// Editor actor duplication imports a copy of the plate's component state, but does not register the copy with the plate.
+	if (HasAssetUserDataOfClass(UCompositeAssetUserData::StaticClass()))
+	{
+		RemoveUserDataOfClass(UCompositeAssetUserData::StaticClass());
+		SetHoldout(false);
+		UCompositeMaterialOverrideAssetUserData::RestoreMaterials(*this, nullptr);
+	}
+#endif
 }
 
 void UCompositeMeshComponent::PostLoad()

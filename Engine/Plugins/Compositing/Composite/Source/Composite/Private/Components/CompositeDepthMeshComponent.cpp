@@ -341,7 +341,7 @@ void UCompositeDepthMeshComponent::AddPreprocessingPasses(FCompositeTraversalCon
 	TGuardValue<EPixelFormat> PrecisionGuard(InContext.DepthOutputFormat,
 		DepthPrecision == ECompositeDepthPrecision::HalfFloat ? PF_FloatRGBA : PF_A32B32G32R32F);
 	AActor* Camera = CompositeActor->GetCameraActor().Get();
-	TGuardValue<TOptional<uint32>> CameraGuard(InContext.DepthCameraActorId, Camera ? TOptional<uint32>(Camera->GetUniqueID()) : TOptional<uint32>());
+	TGuardValue<TOptional<uint32>> CameraGuard(InContext.SourceCameraActorId, Camera ? TOptional<uint32>(Camera->GetUniqueID()) : TOptional<uint32>());
 
 	// Explicit sub-pass edges keep consumers of the same source independent, including color plate processing.
 	for (int32 Index = DepthPasses.Num() - 1; Index >= 0; --Index)
@@ -439,7 +439,7 @@ FText UCompositeDepthMeshComponent::GetDepthProcessingWarning() const
 		}
 		if (const UCompositePassMaterial* Material = Cast<UCompositePassMaterial>(Pass); Material && Material->GetIsActive() && !Material->CanProcessDepth())
 		{
-			return LOCTEXT("DepthMaterialUnsupported", "Depth materials must use a scene-color blendable location and disable pre-exposure scaling before tonemapping. The incompatible material is skipped.");
+			return LOCTEXT("DepthMaterialUnsupported", "Depth materials must use a scene-color blendable location. Their base material must disable pre-exposure scaling unless it is after tonemapping. The incompatible material is skipped.");
 		}
 	}
 	return FText::GetEmpty();
@@ -453,8 +453,12 @@ FBoxSphereBounds UCompositeDepthMeshComponent::CalcBounds(const FTransform& Loca
 
 void UCompositeDepthMeshComponent::SetDepthTexture(UTexture* InValue)
 {
-	DepthTexture = InValue;
-	ResetDepthProcessing();
+	// Property writes can bypass this setter. Validate the processed source as well as the current property.
+	if (DepthTexture != InValue || (ProcessedDepthTexture && (!InValue || ProcessedSourceTexture.Get() != InValue)))
+	{
+		DepthTexture = InValue;
+		ResetDepthProcessing();
+	}
 	UE::Composite::MediaProfileSource::RefreshOpenSources(this);
 	UpdateMaterial();
 }
