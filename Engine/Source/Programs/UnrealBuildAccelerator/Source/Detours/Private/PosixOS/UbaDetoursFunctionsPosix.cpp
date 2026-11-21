@@ -2115,14 +2115,13 @@ dirent* Shared_readdir(const char* func, DIR* dirp)
 	auto& dirInfo = *AsDirInfo(dirp);
 	while (true)
 	{
-		++dirInfo.it;
-		if (dirInfo.it >= dirInfo.fileTableOffsets.size())
+		if (dirInfo.it + 1 >= dirInfo.fileTableOffsets.size())
 		{
 			DEBUG_LOG_DETOURED(func, "(%p) -> nullptr (found %u entries)", dirp, dirInfo.fileTableOffsets.size());
 			errno = 0; // JDK NIO turns stale errno into a fatal FileSystemException
 			return nullptr;
 		}
-		DirTableOffset fileTableOffset = dirInfo.fileTableOffsets[dirInfo.it];
+		DirTableOffset fileTableOffset = dirInfo.fileTableOffsets[++dirInfo.it];
 
 		DirectoryTableEntryInformation info;
 		g_directoryTable->GetEntryInformation(info, fileTableOffset, dirInfo.ent.d_name, 256);
@@ -2138,7 +2137,7 @@ dirent* Shared_readdir(const char* func, DIR* dirp)
 		dirInfo.ent.d_type = isDir ? DT_DIR : (S_ISLNK(info.attributes) ? DT_LNK : DT_REG);
 
 		#if PLATFORM_LINUX
-		dirInfo.ent.d_off = 0;
+		dirInfo.ent.d_off = dirInfo.it + 1;
 		#else
 		dirInfo.ent.d_namlen = nameLen;
 		#endif
@@ -2257,7 +2256,11 @@ UBA_EXPORT int UBA_WRAPPER(scandir)(const char* dirp, dirent*** namelist, int (*
 UBA_EXPORT void UBA_WRAPPER(seekdir)(DIR* dirp, long loc)
 {
 	UBA_INIT_DETOUR(seekdir, dirp, loc);
-	UBA_ASSERTF(!IsDirInfo(dirp), "seekdir");
+	if (IsDirInfo(dirp))
+	{
+		AsDirInfo(dirp)->it = int(loc) - 1;
+		return;
+	}
 	DEBUG_LOG_TRUE("seekdir", "(%p)", dirp);
 	return TRUE_WRAPPER(seekdir)(dirp, loc);
 }
@@ -2265,7 +2268,8 @@ UBA_EXPORT void UBA_WRAPPER(seekdir)(DIR* dirp, long loc)
 UBA_EXPORT long UBA_WRAPPER(telldir)(DIR* dirp)
 {
 	UBA_INIT_DETOUR(telldir, dirp);
-	UBA_ASSERTF(!IsDirInfo(dirp), "telldir");
+	if (IsDirInfo(dirp))
+		return long(AsDirInfo(dirp)->it) + 1;
 	DEBUG_LOG_TRUE("telldir", "(%p)", dirp);
 	return TRUE_WRAPPER(telldir)(dirp);
 }

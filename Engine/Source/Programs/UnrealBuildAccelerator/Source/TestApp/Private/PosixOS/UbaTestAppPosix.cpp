@@ -109,10 +109,69 @@ static void VSplit(const char* v, char* a, size_t aCap, char* b, size_t bCap, ch
 	memset(b, 0, bCap);
 	if (s) strncpy(b, s+1, bCap-1);
 }
+template<typename ReadEntry>
+static int VDirectoryPosition(const char* arg, ReadEntry readEntry)
+{
+	char path[512], expected[16];
+	VSplit(arg, path, sizeof(path), expected, sizeof(expected));
+	DIR* dir = opendir(path);
+	if (!dir) return VErr("dirposition open %s", path);
+	long start = telldir(dir);
+	bool passed = start >= 0;
+	unsigned count = 0;
+	char first[256] = {};
+	while (passed)
+	{
+		long before = telldir(dir);
+		errno = 0;
+		auto* entry = readEntry(dir);
+		if (!entry)
+		{
+			passed = errno == 0 && before >= 0 && telldir(dir) == before;
+			break;
+		}
+		char name[256];
+		strcpy(name, entry->d_name);
+		if (strcmp(name, ".") && strcmp(name, "..")) ++count;
+		if (!*first) strcpy(first, name);
+		long after = telldir(dir);
+		passed = before >= 0 && after >= 0 && before != after;
+		#if PLATFORM_LINUX
+		passed &= entry->d_off == after;
+		#endif
+		seekdir(dir, before);
+		entry = readEntry(dir);
+		passed &= entry && strcmp(entry->d_name, name) == 0 && telldir(dir) == after;
+	}
+	if (*expected) passed &= count == unsigned(atoi(expected));
+	long end = telldir(dir);
+	for (unsigned i = 0; passed && i != 3; ++i)
+	{
+		errno = 0;
+		passed = !readEntry(dir) && errno == 0 && telldir(dir) == end;
+	}
+	seekdir(dir, start);
+	passed &= telldir(dir) == start;
+	seekdir(dir, end);
+	errno = 0;
+	passed &= !readEntry(dir) && errno == 0 && telldir(dir) == end;
+	rewinddir(dir);
+	passed &= telldir(dir) == start;
+	errno = 0;
+	auto* entry = readEntry(dir);
+	passed &= *first ? entry && strcmp(entry->d_name, first) == 0 : !entry && errno == 0;
+	int result = closedir(dir);
+	return passed && result == 0 ? 0 : VErr("dirposition %s", path);
+}
+
 static int VRunVerb(const char* arg)
 {
 	const char* eq = strchr(arg, '='); int nL = eq?(int)(eq-arg):(int)strlen(arg);
 	const char* v = eq?eq+1:"";
+	if (VEq(arg,nL,"dirposition")) return VDirectoryPosition(v, [](DIR* dir) { return readdir(dir); });
+	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"dirposition64")) return VDirectoryPosition(v, [](DIR* dir) { return readdir64(dir); });
+	#endif
 	if (VEq(arg,nL,"mkdir"))    return mkdir(v, 0755) == 0 ? 0 : VErr("mkdir %s", v);
 	if (VEq(arg,nL,"mkdirpatherror"))
 	{

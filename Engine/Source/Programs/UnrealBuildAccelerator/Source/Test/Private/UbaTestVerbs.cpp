@@ -55,6 +55,10 @@ namespace uba
 	#endif
 	#if !PLATFORM_WINDOWS
 	VN(DirectoryCloseOnExec, TC("mkdir=dir dircloexec=dir"))
+	VN(DirectoryPositions, TC("mkdir=dir touch=dir/a touch=dir/b touch=dir/c dirposition=dir,3 mkdir=empty dirposition=empty,0"))
+	#if PLATFORM_LINUX
+	VN(DirectoryPositions64, TC("mkdir=dir touch=dir/a touch=dir/b touch=dir/c dirposition64=dir,3 mkdir=empty dirposition64=empty,0"))
+	#endif
 	#endif
 	struct ErrorTrackingLogWriter : LogWriter
 	{
