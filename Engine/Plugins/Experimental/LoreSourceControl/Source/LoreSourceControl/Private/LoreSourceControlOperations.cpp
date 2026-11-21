@@ -27,6 +27,7 @@
 #include "Engine/Level.h"
 #include "FileUtilities/ZipArchiveWriter.h"
 #include "Modules/ModuleManager.h"
+#include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageName.h"
 #include "Memory/SharedBuffer.h"
@@ -1936,10 +1937,11 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 	}
 
 	// Check if the non-personal branch has a staged state - if so, this prevents the creation of a personal branch.
+	// Without a user, connecting leaves the workspace and the remote as they are, rather than unstaging or pushing.
 	const FString DefaultBranchId = LoreSourceControlCached::GetBranchDefaultId(InContext.RepositoryRoot);
 	const FString DefaultBranchHeadIdLocal = LoreSourceControlCached::GetBranchHeadIdLocal(InContext.RepositoryRoot, DefaultBranchId);
 	const FString DefaultBranchHeadIdRemote = LoreSourceControlCached::GetBranchHeadIdRemote(InContext.RepositoryRoot, DefaultBranchId);
-	if (!LoreSourceControlPersonalBranch::IsActive(InContext.RepositoryRoot))
+	if (!LoreSourceControlPersonalBranch::IsActive(InContext.RepositoryRoot) && !FApp::IsUnattended() && !GIsRunningUnattendedScript && !IsRunningCommandlet())
 	{
 		const bool bHeadLocalEmpty = (DefaultBranchHeadIdLocal == FString());
 		if (!bHeadLocalEmpty) // Staged files are expected during project creation.

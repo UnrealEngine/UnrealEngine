@@ -76,15 +76,19 @@ class FLoreSourceControlConflictResolutionController : public ILoreSourceControl
 public:
 	FLoreSourceControlConflictResolutionController()
 	{
-		// AddSP doesn't work within a constructor function.
-		TickHandle = FTSTicker::GetCoreTicker().AddTicker(
-			FTickerDelegate::CreateLambda(
-				[this](float)
-				{
-					Tick();
-					return true;
-				}), 0.1f
-		);
+		// Only ticks when running with a UI.
+		if (!IsRunningCommandlet())
+		{
+			// AddSP doesn't work within a constructor function.
+			TickHandle = FTSTicker::GetCoreTicker().AddTicker(
+				FTickerDelegate::CreateLambda(
+					[this](float)
+					{
+						Tick();
+						return true;
+					}), 0.1f
+			);
+		}
 	}
 
 	virtual ~FLoreSourceControlConflictResolutionController()

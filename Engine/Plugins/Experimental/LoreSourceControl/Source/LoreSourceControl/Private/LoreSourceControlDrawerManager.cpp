@@ -56,25 +56,32 @@ FLoreSourceControlDrawerManager::FLoreSourceControlDrawerManager()
 
 FLoreSourceControlDrawerManager::~FLoreSourceControlDrawerManager()
 {
-	UnregisterProviderChangedHandler();
-	UnregisterStatusBarRebuiltHandler();
-	UnregisterAssetEditorHandlers();
+	if (!IsRunningCommandlet())
+	{
+		UnregisterProviderChangedHandler();
+		UnregisterStatusBarRebuiltHandler();
+		UnregisterAssetEditorHandlers();
+	}
 }
 
 void FLoreSourceControlDrawerManager::RegisterStatusBarDrawers()
 {
-	// Editor reloads like loading a layout will re-create the StatusBar, in such case
-	// we need to re-register our drawer
-	RegisterStatusBarRebuiltHandler();
-	RegisterProviderChangedHandler();
-	RegisterAssetEditorHandlers();
-	AddStatusBarDrawers();
+	if (!IsRunningCommandlet())
+	{
+		RegisterStatusBarRebuiltHandler();
+		RegisterProviderChangedHandler();
+		RegisterAssetEditorHandlers();
+		AddStatusBarDrawers();
+	}
 }
 
 void FLoreSourceControlDrawerManager::UnRegisterStatusBarDrawers()
 {
-	UnregisterProviderChangedHandler();
-	UnregisterAssetEditorHandlers();
+	if (!IsRunningCommandlet())
+	{
+		UnregisterProviderChangedHandler();
+		UnregisterAssetEditorHandlers();
+	}
 }
 
 void FLoreSourceControlDrawerManager::ToggleBranchExplorerDrawer()

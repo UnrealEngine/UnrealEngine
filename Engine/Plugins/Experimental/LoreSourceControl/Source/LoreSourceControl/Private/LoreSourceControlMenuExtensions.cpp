@@ -32,15 +32,21 @@ FLoreSourceControlMenuExtensions::~FLoreSourceControlMenuExtensions()
 
 void FLoreSourceControlMenuExtensions::RegisterMenuExtensions()
 {
-	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FLoreSourceControlMenuExtensions::AddMenuExtensions));
-	RegisterProviderChangedHandler();
+	if (!IsRunningCommandlet())
+	{
+		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FLoreSourceControlMenuExtensions::AddMenuExtensions));
+		RegisterProviderChangedHandler();
+	}
 }
 
 void FLoreSourceControlMenuExtensions::UnregisterMenuExtensions()
-{	
-	UnregisterProviderChangedHandler();
-	UToolMenus::UnRegisterStartupCallback(this);
-	UToolMenus::UnregisterOwner(this);
+{
+	if (!IsRunningCommandlet())
+	{
+		UnregisterProviderChangedHandler();
+		UToolMenus::UnRegisterStartupCallback(this);
+		UToolMenus::UnregisterOwner(this);
+	}
 }
 
 void FLoreSourceControlMenuExtensions::RegisterProviderChangedHandler()

@@ -61,29 +61,32 @@ FLoreSourceControlFocus::~FLoreSourceControlFocus()
 
 void FLoreSourceControlFocus::Initialize()
 {
-	// When a new level is opened, we might need to focus on an actor in it.
-	FEditorDelegates::OnMapOpened.AddSP(this, &FLoreSourceControlFocus::OnMapOpened);
-	// When a level is changed, we need to reset the cache.
-	FEditorDelegates::MapChange.AddSP(this, &FLoreSourceControlFocus::OnMapChanged);
-	// Keep track of when a package is saved to disk.
-	UPackage::PackageSavedWithContextEvent.AddSP(this, &FLoreSourceControlFocus::OnPackageSavedWithContextEvent);
-
-	// Keep track of asset changes.
-	if (FModuleManager::Get().IsModuleLoaded(TEXT("AssetRegistry")))
+	if (!IsRunningCommandlet())
 	{
-		if (IAssetRegistry* AssetRegistry = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).TryGet())
+		// When a new level is opened, we might need to focus on an actor in it.
+		FEditorDelegates::OnMapOpened.AddSP(this, &FLoreSourceControlFocus::OnMapOpened);
+		// When a level is changed, we need to reset the cache.
+		FEditorDelegates::MapChange.AddSP(this, &FLoreSourceControlFocus::OnMapChanged);
+		// Keep track of when a package is saved to disk.
+		UPackage::PackageSavedWithContextEvent.AddSP(this, &FLoreSourceControlFocus::OnPackageSavedWithContextEvent);
+
+		// Keep track of asset changes.
+		if (FModuleManager::Get().IsModuleLoaded(TEXT("AssetRegistry")))
 		{
-			AssetRegistry->OnAssetAdded().AddRaw(this, &FLoreSourceControlFocus::OnAssetAdded);
-			AssetRegistry->OnAssetRemoved().AddRaw(this, &FLoreSourceControlFocus::OnAssetRemoved);
+			if (IAssetRegistry* AssetRegistry = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).TryGet())
+			{
+				AssetRegistry->OnAssetAdded().AddRaw(this, &FLoreSourceControlFocus::OnAssetAdded);
+				AssetRegistry->OnAssetRemoved().AddRaw(this, &FLoreSourceControlFocus::OnAssetRemoved);
+			}
 		}
+
+		// Keep track of actor changes so we can focus on them if requested.
+		OnActorDeletedHandle = GEngine->OnLevelActorDeleted().AddSP(this, &FLoreSourceControlFocus::OnActorRemoved);
+		OnActorAddedHandle = GEngine->OnLevelActorAdded().AddSP(this, &FLoreSourceControlFocus::OnActorAdded);
+		OnActorListChangedHandle = GEngine->OnLevelActorListChanged().AddSP(this, &FLoreSourceControlFocus::OnActorListChanged);
+
+		GEditor->RegisterForUndo(this);
 	}
-
-	// Keep track of actor changes so we can focus on them if requested.
-	OnActorDeletedHandle = GEngine->OnLevelActorDeleted().AddSP(this, &FLoreSourceControlFocus::OnActorRemoved);
-	OnActorAddedHandle = GEngine->OnLevelActorAdded().AddSP(this, &FLoreSourceControlFocus::OnActorAdded);
-	OnActorListChangedHandle = GEngine->OnLevelActorListChanged().AddSP(this, &FLoreSourceControlFocus::OnActorListChanged);
-
-	GEditor->RegisterForUndo(this);
 }
 
 bool FLoreSourceControlFocus::FocusViewport(const FString& File)

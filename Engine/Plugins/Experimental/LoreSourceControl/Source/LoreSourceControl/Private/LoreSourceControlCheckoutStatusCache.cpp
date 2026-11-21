@@ -679,25 +679,28 @@ FLoreSourceControlCheckoutStatusCache::~FLoreSourceControlCheckoutStatusCache()
 
 void FLoreSourceControlCheckoutStatusCache::Ensure(const FString& LoreRepositoryRoot)
 {
-	FScopeLock ScopeLock(&Lock);
-
-	if (!CheckoutStatusHandlers.Contains(LoreRepositoryRoot))
+	if (!IsRunningCommandlet())
 	{
-		TSharedPtr<FLoreSourceControlCheckoutStatusNotificationHandler> Handler =
-			MakeShared<FLoreSourceControlCheckoutStatusNotificationHandler>(LoreRepositoryRoot);
-		Handler->BindDelegates();
+		FScopeLock ScopeLock(&Lock);
 
-		CheckoutStatusHandlers.Add(LoreRepositoryRoot, Handler);
+		if (!CheckoutStatusHandlers.Contains(LoreRepositoryRoot))
+		{
+			TSharedPtr<FLoreSourceControlCheckoutStatusNotificationHandler> Handler =
+				MakeShared<FLoreSourceControlCheckoutStatusNotificationHandler>(LoreRepositoryRoot);
+			Handler->BindDelegates();
 
-		FLoreSourceControlCheckoutStatusNotificationHandler* HandlerPtr =
-			StaticCast<FLoreSourceControlCheckoutStatusNotificationHandler*>(
-				CheckoutStatusHandlers[LoreRepositoryRoot].Get());
+			CheckoutStatusHandlers.Add(LoreRepositoryRoot, Handler);
 
-		const FString ThreadName = FString::Printf(TEXT("FLoreSourceControlCheckoutStatusCache_%s"), *LoreRepositoryRoot);
+			FLoreSourceControlCheckoutStatusNotificationHandler* HandlerPtr =
+				StaticCast<FLoreSourceControlCheckoutStatusNotificationHandler*>(
+					CheckoutStatusHandlers[LoreRepositoryRoot].Get());
 
-		TUniquePtr<FRunnableThread> RunnableThread(FRunnableThread::Create(HandlerPtr, *ThreadName, 0, TPri_BelowNormal));
+			const FString ThreadName = FString::Printf(TEXT("FLoreSourceControlCheckoutStatusCache_%s"), *LoreRepositoryRoot);
 
-		CheckoutStatusHandlerThreads.Add(LoreRepositoryRoot, MoveTemp(RunnableThread));
+			TUniquePtr<FRunnableThread> RunnableThread(FRunnableThread::Create(HandlerPtr, *ThreadName, 0, TPri_BelowNormal));
+
+			CheckoutStatusHandlerThreads.Add(LoreRepositoryRoot, MoveTemp(RunnableThread));
+		}
 	}
 }
 

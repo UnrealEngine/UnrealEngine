@@ -265,6 +265,15 @@ void FLoreSourceControlProvider::Init(bool bForceConnection)
 	InitialStatusPerformed.Empty();
 
 	RegisterHandlers();
+
+	if (IsRunningCommandlet() && bForceConnection)
+	{
+		const FString RepositoryRoot = LoreSourceControlUtils::FindRepositoryRoot(GetSourceControlProjectDir());
+		if (RepositoryRoot.Len() > 0)
+		{
+			Execute(ISourceControlOperation::Create<FConnect>(), TArray<FString>{ RepositoryRoot });
+		}
+	}
 }
 
 void FLoreSourceControlProvider::Close()
@@ -1023,7 +1032,7 @@ void FLoreSourceControlProvider::TickInternal()
 				}
 
 				// Update modified states on connect by doing an asynchronous UpdateStatus.
-				if (bNowConnected)
+				if (bNowConnected && !IsRunningCommandlet())
 				{
 					if (Command.Files.Num() > 0)
 					{

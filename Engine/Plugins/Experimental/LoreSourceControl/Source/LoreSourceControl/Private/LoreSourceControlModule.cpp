@@ -72,11 +72,8 @@ void FLoreSourceControlModule::StartupModule()
 	LoreAssetsTracker = MakeShared<FLoreAssetsTracker>();
 	LoreMenuExtensions = MakeUnique<FLoreSourceControlMenuExtensions>();
 	LoreDrawerManager = MakeUnique<FLoreSourceControlDrawerManager>();
-	if(!IsRunningCommandlet()) // LoreSourceControlFocus is only required when running with a UI.
-	{
-		LoreSourceControlFocus = MakeShared<FLoreSourceControlFocus>();
-		LoreSourceControlFocus->Initialize();
-	}
+	LoreSourceControlFocus = MakeShared<FLoreSourceControlFocus>();
+	LoreSourceControlFocus->Initialize();
 	LoreSourceControlGuidCache = MakeShared<FLoreSourceControlGuidCache>();
 	LoreSourceControlSubmittable = MakeShared<FLoreSourceControlSubmittable>();
 
@@ -129,13 +126,13 @@ void FLoreSourceControlModule::StartupModule()
 	LoreSourceControlTasks::Startup();
 
 	// Register listener(s)
-	if (FLevelEditorModule* LevelEditorModule = FModuleManager::LoadModulePtr<FLevelEditorModule>("LevelEditor"))
+	if (FLevelEditorModule* LevelEditorModule = !IsRunningCommandlet() ? FModuleManager::LoadModulePtr<FLevelEditorModule>("LevelEditor") : nullptr)
 	{
 		LevelEditorModule->OnMapChanged().AddRaw(this, &FLoreSourceControlModule::OnMapChanged);
 	}
 
 	// Register tab spawner(s)
-	if (FLevelEditorModule* LevelEditorModule = FModuleManager::LoadModulePtr<FLevelEditorModule>("LevelEditor"))
+	if (FLevelEditorModule* LevelEditorModule = !IsRunningCommandlet() ? FModuleManager::LoadModulePtr<FLevelEditorModule>("LevelEditor") : nullptr)
 	{
 		LevelEditorTabManagerChangedHandle = LevelEditorModule->OnTabManagerChanged().AddLambda(
 			[this, LevelEditorModule]()
@@ -310,7 +307,7 @@ void FLoreSourceControlModule::ShutdownModule()
 	}
 
 	// Unregister listener(s)
-	if (FLevelEditorModule* LevelEditorModule = FModuleManager::LoadModulePtr<FLevelEditorModule>("LevelEditor"))
+	if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
 	{
 		LevelEditorModule->OnMapChanged().RemoveAll(this);
 	}
