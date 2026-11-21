@@ -44,6 +44,9 @@ namespace UE::Dataflow
 		/** Returns the display name of this instance */
 		FString GetDisplayName() const;
 
+		/** Type name of the output being rendered, matching the name its graph pin is keyed by */
+		UE_API FName GetOutputType() const;
+
 		/** Returns the display name of this instance */
 		UE_API FName GetComponentName(const FName& InComponentName) const;
 

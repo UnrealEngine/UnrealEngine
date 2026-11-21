@@ -210,7 +210,7 @@ struct FDataflowFloatSampler3DSettings
 
 // ---------------------------------------------------------------------------------------------------------------
 
-UCLASS(MinimalAPI, AutoExpandCategories = "")
+UCLASS(MinimalAPI, AutoExpandCategories = "", meta = (DataflowVisibilityProperty = "bRender"))
 class UDataflowFloatSamplerRenderSettings : public UDataflowRenderableTypeSettings
 {
 	GENERATED_BODY()
@@ -378,7 +378,7 @@ struct FDataflowVectorSampler3DSettings
 
 // ---------------------------------------------------------------------------------------------------------------
 
-UCLASS(MinimalAPI, AutoExpandCategories = "")
+UCLASS(MinimalAPI, AutoExpandCategories = "", meta = (DataflowVisibilityProperty = "bRender"))
 class UDataflowVectorSamplerRenderSettings : public UDataflowRenderableTypeSettings
 {
 	GENERATED_BODY()

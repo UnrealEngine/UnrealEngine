@@ -9,7 +9,9 @@
 #include "Dataflow/DataflowConstructionViewport.h"
 #include "Dataflow/DataflowEditorPreviewSceneBase.h"
 #include "Dataflow/DataflowConstructionScene.h"
+#include "DataflowRendering/DataflowRenderSettingsRootCustomization.h"
 #include "DataflowRendering/DataflowRenderableTypeSettings.h"
+#include "DetailsViewStyleKey.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Framework/Application/SlateApplication.h"
 #include "InteractiveToolManager.h"
@@ -111,6 +113,12 @@ void FDataflowEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolki
 	}
 
 	ModeDetailsView->OnFinishedChangingProperties().AddSP(this, &FDataflowEditorModeToolkit::OnSettingsPropertiesChanged);
+
+	// Without a root object customization the view merges every render settings object into one
+	// run of categories, however many renderables the selected node produces.
+	ModeDetailsView->SetRootObjectCustomizationInstance(MakeShared<UE::Dataflow::FDataflowRenderSettingsRootCustomization>(
+		ModeDetailsView.ToSharedRef(),
+		FSimpleDelegate::CreateSP(this, &FDataflowEditorModeToolkit::RefreshConstructionScene)));
 
 	// add viewport overlay widget to accept / cancel tool
 	MakeToolAcceptCancelWidget();
@@ -421,6 +429,14 @@ void FDataflowEditorModeToolkit::CustomizeModeDetailsViewArgs(FDetailsViewArgs& 
 	FBaseCharacterFXEditorModeToolkit::CustomizeModeDetailsViewArgs(ArgsInOut);
 	ArgsInOut.bAllowSearch = true;
 	ArgsInOut.bAllowFavoriteSystem = true;
+
+	// Anonymous views share one config bucket, so name this one to keep its column width and
+	// per-settings expansion state to itself.
+	ArgsInOut.ViewIdentifier = "DataflowConstructionSettings";
+
+	// Cards space the categories apart, which is what makes it readable when a node renders
+	// several things and the panel stacks their settings.
+	ArgsInOut.StyleKey = MakeShared<FDetailsViewStyleKey>(FDetailsViewStyleKeys::Card());
 }
 
 void FDataflowEditorModeToolkit::RefreshConstructionScene()

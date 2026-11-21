@@ -14,6 +14,7 @@
 #include "DataflowRendering/DataflowDebugMeshRenderableType.h"
 #include "DataflowRendering/DataflowRenderableComponents.h"
 #include "DataflowRendering/DataflowRenderableTypeInstance.h"
+#include "DataflowRendering/DataflowRenderableTypeSettings.h"
 #include "Debug/DebugDrawComponent.h"
 #include "Drawing/MeshElementsVisualizer.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
@@ -74,7 +75,15 @@ TArray<UDataflowRenderableTypeSettings*> FDataflowConstructionScene::GetRenderab
 		{
 			for (UDataflowRenderableTypeSettings* RenderSettings : RenderableInstance.GetAllRenderSettings())
 			{
-				RenderSettingsArray.AddUnique(RenderSettings);
+				// Settings are shared per class, so the type they are presenting is only knowable
+				// here, while we still have the instance that pulled them in. Several instances
+				// can share one settings object, so keep the type of the one that brought it in
+				// rather than letting whichever comes last decide.
+				if (!RenderSettingsArray.Contains(RenderSettings))
+				{
+					RenderSettings->SetRenderedType(RenderableInstance.GetOutputType());
+					RenderSettingsArray.Add(RenderSettings);
+				}
 			}
 		}
 		if (DebugMeshRenderSettings)

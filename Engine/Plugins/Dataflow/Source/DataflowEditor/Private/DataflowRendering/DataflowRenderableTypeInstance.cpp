@@ -115,6 +115,22 @@ namespace UE::Dataflow
 		return { TEXT("-- Unknown --") };
 	}
 
+	FName FRenderableTypeInstance::GetOutputType() const
+	{
+		// The type on the pin, not the one the renderable registered for: the registry falls back
+		// to an any-type renderable for a compatible output, and callers want the concrete type
+		// the graph shows.
+		if (Node)
+		{
+			if (const FDataflowOutput* Output = Node->FindOutput(OutputName))
+			{
+				return Output->GetType();
+			}
+		}
+
+		return RenderableType ? RenderableType->GetOutputType() : NAME_None;
+	}
+
 	//
 	// Schema: ComponentName = CustomName + OutputName + NodeName
 	//
