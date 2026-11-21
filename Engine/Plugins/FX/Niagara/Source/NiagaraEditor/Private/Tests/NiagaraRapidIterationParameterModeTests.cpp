@@ -168,7 +168,12 @@ bool FNiagaraRapidIterationParameterModeSpec::CompileWithMode(int32 Mode, bool b
 	}
 	// The static variables a compile resolves against start from those already in the scripts' parameter stores, so a first
 	// compile fills the stores, as for any system that has been compiled before, and the second compile is the one compared.
-	if (!TestTrue(TEXT("Both fixture compiles finish before snapshotting"), FNiagaraCompilationTestUtilities::CompileSystem(*System) && FNiagaraCompilationTestUtilities::CompileSystem(*System)))
+	if (!TestTrue(TEXT("The first fixture compile finishes"), FNiagaraCompilationTestUtilities::CompileSystem(*System)))
+	{
+		return false;
+	}
+
+	if (!TestTrue(TEXT("The second fixture compile finishes before snapshotting"), FNiagaraCompilationTestUtilities::CompileSystem(*System)))
 	{
 		return false;
 	}
