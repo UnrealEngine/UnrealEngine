@@ -6112,7 +6112,8 @@ struct FPropertyValueFlagsAnnotation
 	TSharedPtr<FPropertyValueFlagsAnnotationData> Data;
 };
 
-using FPropertyValueFlagsAnnotationStore = FUObjectAnnotationSparse<FPropertyValueFlagsAnnotation, /*bAutoRemove*/ true>;
+// Indexed by object rather than hashed: queried for every object construction and serialization
+using FPropertyValueFlagsAnnotationStore = FUObjectAnnotationChunked<FPropertyValueFlagsAnnotation, /*bAutoRemove*/ true, 1024>;
 
 template <EPropertyValueFlags Flags>
 AUTORTFM_OPEN FPropertyValueFlagsAnnotationStore& GetPropertyValueFlagsAnnotations()
@@ -6135,15 +6136,50 @@ static FPropertyValueFlagsAnnotationStore& GetPropertyValueFlagsAnnotations(EPro
 	}
 }
 
+/**
+ * @return the flags of Object, null when it is not tracked. Object must be a live object.
+ * Valid within the calling accessor only: the flags are freed when the object is finish-destroyed, which precedes its destruction.
+ * The annotation is copied and released in the open, so an aborted transaction does not leave a reference behind.
+ */
+static FPropertyValueFlagsAnnotationData* FindPropertyValueFlagsData(EPropertyValueFlags Flags, const UObjectBase* Object)
+{
+	FPropertyValueFlagsAnnotationData* AnnotationData = nullptr;
+	UE_AUTORTFM_OPEN
+	{
+		// An object without an index is not tracked. An object being purged can briefly report another index, hence the live object requirement
+		const int32 ObjectIndex = GUObjectArray.ObjectToIndex(Object);
+		if (ObjectIndex >= 0)
+		{
+			AnnotationData = GetPropertyValueFlagsAnnotations(Flags).GetAnnotation(ObjectIndex).Data.Get();
+		}
+	};
+	return AnnotationData;
+}
+
+/**
+ * @return the flags of Object, added when it had none. Object must have an index.
+ * Existing flags are returned rather than replaced, so that a concurrent add cannot release flags another thread is using.
+ * The slot is read after the store lock is released: it is only cleared when the object is finish-destroyed.
+ */
+static FPropertyValueFlagsAnnotationData* FindOrAddPropertyValueFlagsData(EPropertyValueFlags Flags, const UObjectBase* Object)
+{
+	return GetPropertyValueFlagsAnnotations(Flags).AddOrGetAnnotation(Object, []
+	{
+		return FPropertyValueFlagsAnnotation{MakeShared<FPropertyValueFlagsAnnotationData>()};
+	}).Data.Get();
+}
+
 bool UClass::ActivateTrackingPropertyValueFlag(EPropertyValueFlags Flags, void* Data) const
 {
 	UObjectBase* Object = static_cast<UObjectBase*>(Data);
-	FPropertyValueFlagsAnnotationStore& Store = GetPropertyValueFlagsAnnotations(Flags);
-	TSharedPtr<FPropertyValueFlagsAnnotationData> AnnotationData = Store.GetAnnotation(Object).Data;
-	if (!AnnotationData)
+	if (!FindPropertyValueFlagsData(Flags, Object))
 	{
-		AnnotationData = MakeShared<FPropertyValueFlagsAnnotationData>();
-		Store.AddAnnotation(Object, {AnnotationData});
+		// An object without an index cannot be tracked
+		if (GUObjectArray.ObjectToIndex(Object) < 0)
+		{
+			return false;
+		}
+		FindOrAddPropertyValueFlagsData(Flags, Object);
 	}
 	return true;
 }
@@ -6151,13 +6187,13 @@ bool UClass::ActivateTrackingPropertyValueFlag(EPropertyValueFlags Flags, void* 
 bool UClass::IsTrackingPropertyValueFlag(EPropertyValueFlags Flags, const void* Data) const
 {
 	const UObjectBase* Object = static_cast<const UObjectBase*>(Data);
-	return GetPropertyValueFlagsAnnotations(Flags).GetAnnotation(Object).Data.IsValid();
+	return FindPropertyValueFlagsData(Flags, Object) != nullptr;
 }
 
 bool UClass::HasPropertyValueFlag(EPropertyValueFlags Flags, const void* Data, const FProperty* Property, int32 ArrayIndex) const
 {
 	const UObjectBase* Object = static_cast<const UObjectBase*>(Data);
-	if (TSharedPtr<FPropertyValueFlagsAnnotationData> AnnotationData = GetPropertyValueFlagsAnnotations(Flags).GetAnnotation(Object).Data)
+	if (const FPropertyValueFlagsAnnotationData* AnnotationData = FindPropertyValueFlagsData(Flags, Object))
 	{
 		const int32 PropertyIndex = CalculatePropertyIndex(this, Property, ArrayIndex);
 		if (AnnotationData->FlagByIndex.IsValidIndex(PropertyIndex))
@@ -6174,7 +6210,7 @@ bool UClass::HasPropertyValueFlag(EPropertyValueFlags Flags, const void* Data, c
 void UClass::SetPropertyValueFlag(EPropertyValueFlags Flags, bool bValue, void* Data, const FProperty* Property, int32 ArrayIndex) const
 {
 	UObjectBase* Object = static_cast<UObjectBase*>(Data);
-	if (TSharedPtr<FPropertyValueFlagsAnnotationData> AnnotationData = GetPropertyValueFlagsAnnotations(Flags).GetAnnotation(Object).Data)
+	if (FPropertyValueFlagsAnnotationData* AnnotationData = FindPropertyValueFlagsData(Flags, Object))
 	{
 		const int32 PropertyIndex = CalculatePropertyIndex(this, Property, ArrayIndex);
 		if (AnnotationData->FlagByIndex.Num() <= PropertyIndex)
@@ -6191,7 +6227,7 @@ void UClass::SetPropertyValueFlag(EPropertyValueFlags Flags, bool bValue, void* 
 void UClass::ResetPropertyValueFlags(EPropertyValueFlags Flags, void* Data) const
 {
 	UObjectBase* Object = static_cast<UObjectBase*>(Data);
-	if (TSharedPtr<FPropertyValueFlagsAnnotationData> AnnotationData = GetPropertyValueFlagsAnnotations(Flags).GetAnnotation(Object).Data)
+	if (FPropertyValueFlagsAnnotationData* AnnotationData = FindPropertyValueFlagsData(Flags, Object))
 	{
 		AnnotationData->FlagByIndex.SetRange(0, AnnotationData->FlagByIndex.Num(), /*bValue*/ false);
 	}
@@ -6200,14 +6236,14 @@ void UClass::ResetPropertyValueFlags(EPropertyValueFlags Flags, void* Data) cons
 void UClass::SerializePropertyValueFlags(EPropertyValueFlags Flags, void* Data, FStructuredArchiveRecord Record, FArchiveFieldName Name) const
 {
 	UObjectBase* Object = static_cast<UObjectBase*>(Data);
-	FPropertyValueFlagsAnnotationStore& Store = GetPropertyValueFlagsAnnotations(Flags);
-	TSharedPtr<FPropertyValueFlagsAnnotationData> AnnotationData = Store.GetAnnotation(Object).Data;
-	if (TOptional<FStructuredArchiveSlot> Slot = Record.TryEnterField(Name, AnnotationData.IsValid()))
+	FPropertyValueFlagsAnnotationData* AnnotationData = FindPropertyValueFlagsData(Flags, Object);
+	if (TOptional<FStructuredArchiveSlot> Slot = Record.TryEnterField(Name, AnnotationData != nullptr))
 	{
+		// An object without an index cannot be tracked: its flags are serialized and dropped
+		FPropertyValueFlagsAnnotationData UntrackedData;
 		if (!AnnotationData)
 		{
-			AnnotationData = MakeShared<FPropertyValueFlagsAnnotationData>();
-			Store.AddAnnotation(Object, {AnnotationData});
+			AnnotationData = GUObjectArray.ObjectToIndex(Object) >= 0 ? FindOrAddPropertyValueFlagsData(Flags, Object) : &UntrackedData;
 		}
 		*Slot << AnnotationData->FlagByIndex;
 	}
