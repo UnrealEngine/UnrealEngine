@@ -34,6 +34,12 @@ public:
 		return true;
 	}
 
+	/** Named as the commandlet it was moved out of, as the logs have always named it. */
+	virtual FString GetDisplayName() const override
+	{
+		return TEXT("GenerateTextLocalizationResourceCommandlet");
+	}
+
 	UE_API virtual bool Run(const FStepContext& Context) override;
 };
 

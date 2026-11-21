@@ -96,6 +96,12 @@ public:
 		return false;
 	}
 
+	/** How the logs name this step, or empty to name it by the CommandletClass its config gave. */
+	virtual FString GetDisplayName() const
+	{
+		return FString();
+	}
+
 	virtual bool Run(const FStepContext& Context) = 0;
 };
 

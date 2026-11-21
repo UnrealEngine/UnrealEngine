@@ -52,9 +52,11 @@ bool FStepRegistry::CanCreate(const FName CommandletClassName)
 	return Create(CommandletClassName).IsValid();
 }
 
-void FStepRegistry::SetHostResolver(TFunction<TUniquePtr<IStep>(FName)> InResolver)
+TFunction<TUniquePtr<IStep>(FName)> FStepRegistry::SetHostResolver(TFunction<TUniquePtr<IStep>(FName)> InResolver)
 {
+	TFunction<TUniquePtr<IStep>(FName)> PreviousResolver = MoveTemp(Private::StepHostResolver);
 	Private::StepHostResolver = MoveTemp(InResolver);
+	return PreviousResolver;
 }
 
 }

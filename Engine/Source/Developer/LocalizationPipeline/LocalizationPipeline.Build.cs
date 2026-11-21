@@ -21,6 +21,13 @@ public class LocalizationPipeline : ModuleRules
 			}
 		);
 
+		PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"SourceControl",
+			}
+		);
+
 		// Matches the Localization module this sits on top of, so a program target can precompile it.
 		if (Target.Configuration != UnrealTargetConfiguration.Shipping)
 		{

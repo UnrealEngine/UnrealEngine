@@ -7,38 +7,11 @@
 #include "Commandlets/GatherTextCommandletBase.h"
 #include "GatherTextCommandlet.generated.h"
 
-USTRUCT()
-struct FGatherTextCommandletTask
-{
-	GENERATED_BODY();
-
-public:
-	/** Params to pass the the Main function of the commandlet */
-	UPROPERTY()
-	FString CommandletParams;
-
-	/** Commandlet to invoke the Main function of when running this task */
-	UPROPERTY()
-	TObjectPtr<UGatherTextCommandletBase> Commandlet;
-};
-
-USTRUCT()
-struct FGatherTextCommandletPhase
-{
-	GENERATED_BODY();
-
-public:
-	/** Array of tasks in this phase that need to run in sequence; these will run before ParallelTasks */
-	UPROPERTY()
-	TArray<FGatherTextCommandletTask> SequentialTasks;
-
-	/** Array of tasks in this phase that may run in parallel (if enabled); these will run after SequentialTasks */
-	UPROPERTY()
-	TArray<FGatherTextCommandletTask> ParallelTasks;
-};
-
 /**
- *	UGatherTextCommandlet: One commandlet to rule them all. This commandlet loads a config file and then calls other localization commandlets. Allows localization system to be easily extendable and flexible. 
+ *	UGatherTextCommandlet: One commandlet to rule them all. This commandlet loads a config file and then calls other localization commandlets. Allows localization system to be easily extendable and flexible.
+ *
+ *	The steps are scheduled and run by UE::Localization::Pipeline::FLocalizationJob, which this commandlet drives.
+ *	That split is what lets a host with no editor run the same steps.
  */
 UCLASS(MinimalAPI)
 class UGatherTextCommandlet final : public UGatherTextCommandletBase
@@ -62,18 +35,6 @@ public:
 	//~ End UGatherTextCommandletBase  Interface
 
 private:
-	/** Schedule the steps within all gather configs into GatherTextPhases */
-	bool ScheduleGatherConfigs(const TArray<FString>& GatherTextConfigPaths, const TSharedPtr<FLocalizationSCC>& CommandletSourceControlInfo, const TArray<FString>& Tokens, const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals);
-
-	/** Schedule the steps within this gather config into GatherTextPhases */
-	bool ScheduleGatherConfig(const FString& GatherTextConfigPath, const TSharedPtr<FLocalizationSCC>& CommandletSourceControlInfo, const TArray<FString>& Tokens, const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals);
-
-	/** Execute the work that was scheduled into GatherTextPhases */
-	bool ExecuteGatherTextPhases(const TSharedPtr<FLocalizationSCC>& CommandletSourceControlInfo);
-
-	/** Clean-up any stale per-platform data in SplitPlatformConfigs */
-	void CleanupStalePlatformData();
-
 	/**
 	 * For an incremental gather (-IncrementalGather): decide how the target of this gather config is gathered, and log it.
 	 * Returns what its steps need to only gather what changed since its gather revision, or null if it's gathered in full.
@@ -86,27 +47,7 @@ private:
 	// Helper function to generate a changelist description
 	FText GetChangelistDescription(const TArray<FString>& GatherTextConfigPaths) const;
 
-	/** The set of tasks this commandlet will run, distributed via a sequential set of phases */
-	UPROPERTY()
-	FGatherTextCommandletPhase GatherTextPhases[(int32)EGatherTextCommandletPhase::NumPhases];
-
-	/** Set of split-platform root paths that we will process in CleanupStalePlatformData */
-	struct FSplitPlatformConfig
-	{
-		TSet<FString> PlatformsToSplit;
-		bool bShouldSplitPlatformData = false;
-	};
-	TMap<FString, FSplitPlatformConfig> SplitPlatformConfigs;
-
 	bool bRunningDryRun = false;
-
-	/** Where the configs being run keep their files, and the directories their steps write reports to, which a dry run
-	 * cleans its _dryrun files from. The first are searched recursively, the second are not, as they can be shared. */
-	TSet<FString> DryRunTargetDirectories;
-	TSet<FString> DryRunStepDirectories;
-
-	/** Deletes the _dryrun files of every config being run. @return False if any could not be deleted. */
-	bool DeleteDryRunFiles() const;
 
 	/** True when running an incremental gather (-IncrementalGather) */
 	bool bIncrementalGather = false;

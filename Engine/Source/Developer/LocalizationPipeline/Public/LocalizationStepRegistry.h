@@ -28,8 +28,9 @@ public:
 	static UE_API bool CanCreate(FName CommandletClassName);
 
 	/** Installs the host's resolver, consulted for any name this module does not implement. The editor installs one
-	 * that looks the name up as a UClass and drives it as a commandlet. */
-	static UE_API void SetHostResolver(TFunction<TUniquePtr<IStep>(FName)> InResolver);
+	 * that looks the name up as a UClass and drives it as a commandlet. Returns the resolver it replaces, for the
+	 * caller to put back when it is done. */
+	static UE_API TFunction<TUniquePtr<IStep>(FName)> SetHostResolver(TFunction<TUniquePtr<IStep>(FName)> InResolver);
 };
 
 }
