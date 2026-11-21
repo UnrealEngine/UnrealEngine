@@ -13,6 +13,12 @@ public class VerseTestScriptCmd : ModuleRules
 			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(Utils.MakePathRelativeTo(GetModuleDirectory("Core"), Target.RelativeEnginePath), "Core_APL.xml"));
 			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(Utils.MakePathRelativeTo(GetModuleDirectory("LowLevelTestsRunner"), Target.RelativeEnginePath), "LowLevelTestsAndroid_UPL.xml"));
 		}
+		else if (Target.Platform == UnrealTargetPlatform.IOS)
+		{
+			// The launch code includes UIKit; Core and ApplicationCore use Metal and Core Animation, which the Launch module links otherwise.
+			bRequiresPlatformSDK = true;
+			PublicFrameworks.AddRange(new string[] { "Metal", "QuartzCore" });
+		}
 
 		SetupVerse("/Verse.org/Tests/VerseTestScriptCmd", VerseScope.InternalAPI);
 

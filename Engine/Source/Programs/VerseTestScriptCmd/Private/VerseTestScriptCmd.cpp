@@ -8886,7 +8886,14 @@ AUTORTFM_DISABLE TArray<CUTF8String> EnumerateTestScripts(const CUTF8String& Fil
 }
 } // namespace uLang
 
+#if PLATFORM_IOS
+// IOS: main() in Private/IOS runs this on its own thread once UIKit has launched the app.
+#define main VerseTestScriptCmdMain
+#endif
 AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
+#if PLATFORM_IOS
+#undef main
+#endif
 {
     // Some platforms read the command line on thread creation, which PrintCallstackOnCrash does before PreInit.
     FCommandLine::Set(TEXT(""));

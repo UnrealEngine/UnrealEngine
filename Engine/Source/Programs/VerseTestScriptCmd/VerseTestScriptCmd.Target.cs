@@ -61,6 +61,11 @@ public class VerseTestScriptCmdTarget : TargetRules
 			// Without JNI there is no asset manager; the program supplies null-safe wrappers.
 			AdditionalLinkerArguments += " -Wl,--wrap=AAssetManager_open -Wl,--wrap=AAssetManager_openDir";
 		}
+		// IOS: an app bundle, which is what a device installs, as the low level tests (TestTargetRules); main() is still the entry point.
+		if (Target.Platform == UnrealTargetPlatform.IOS)
+		{
+			bIsBuildingConsoleApplication = false;
+		}
 
 		// No Localization
 		bCompileICU = false;
