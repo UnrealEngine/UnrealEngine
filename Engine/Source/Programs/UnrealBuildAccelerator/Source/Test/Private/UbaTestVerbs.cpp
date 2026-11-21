@@ -968,8 +968,11 @@ namespace uba
 		   " mustfail=read=/uba_vfs/dir2/marker,sibling bindmount=src,/uba_vfs/other"
 		   " mustfail=read=/uba_vfs/dir2/marker,sibling"))
 	VN(VfsForwardCase,
-		TC("mkdir=src touch=src/marker bindmount=src,/uba_vfs/Case bindmount=src,/uba_vfs/other"
-		   " isfile=/uba_vfs/Case/marker mustfail=isfile=/uba_vfs/case/marker"))
+		TC("vfssynth=253 mkdir=src touch=src/marker bindmount=src,/uba_vfs/Case bindmount=src,/uba_vfs/other"
+		   " isfile=/uba_vfs/Case/marker mustfail=isfile=/uba_vfs/case/marker"
+		   " mkdir=lower write=lower/marker,lower bindmount=lower,/uba_vfs/case"
+		   " size=/uba_vfs/Case/marker,0 read=/uba_vfs/case/marker,lower"
+		   " umount=/uba_vfs/case isfile=/uba_vfs/Case/marker notexists=/uba_vfs/case/marker"))
 	VN(VfsFchdirRebind,
 		TC("mkdir=src mkdir=src/nested mkdir=other bindmount=src,/uba_vfs/parent bindmount=other,/uba_vfs/leaf"
 		   " bindmount=src/nested,/uba_vfs/leaf fchdir=/uba_vfs/leaf cwd=/uba_vfs/leaf"))
@@ -1018,7 +1021,15 @@ namespace uba
 		   " mustfail=passthrough_check=/uba_iter70_pt/inside/file"
 		   " mustfail=passthrough_check=/uba_iter70_pt/inside"
 		   " passthrough_check=/uba_iter70_pt/elsewhere/x"
-		   " passthrough_check=/uba_iter70_pt"))
+		   " passthrough_check=/uba_iter70_pt/Inside/file"
+		   " mustfail=passthrough_check=/uba_iter70_PT"
+		   " passthrough_register=/uba_iter70_PT passthrough_check=/uba_iter70_PT/inside/file"
+		   " passthrough_check=/uba_iter70_pt"),
+		TC("passthrough_register=/ns/tmp vfs_add=/ns/tmp/,/back passthrough_check=/ns/tmp passthrough_check=/ns/tmp/file"),
+		TC("passthrough_register=/ns/ns-extra passthrough_register=/ns/local"
+		   " vfs_add=/alias,/Local vfs_add=/,/ns"
+		   " passthrough_check=/ns-extra/file passthrough_check=/local/file"
+		   " mustfail=passthrough_check=/Local/file"))
 
 #if !UBA_BUILD_MACHINE
 	UBA_TEST_LOCAL_AND_REMOTE(Verb, DladdrAlias)(LoggerWithWriter& logger, SessionServer&, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)

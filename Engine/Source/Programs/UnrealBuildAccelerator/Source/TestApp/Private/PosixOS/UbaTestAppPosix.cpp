@@ -1926,7 +1926,7 @@ static int VRunVerb(const char* arg)
 	if (VEq(arg,nL,"vfssynth"))
 	{
 		int n = atoi(v);
-		if (n <= 0 || n > 200) return VErr("vfssynth N=%d out of range (1..200)", n);
+		if (n <= 0 || n > 256) return VErr("vfssynth N=%d out of range (1..256)", n);
 		for (int i = 0; i < n; ++i)
 		{
 			char src[256], dst[256];

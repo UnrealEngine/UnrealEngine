@@ -459,7 +459,6 @@ namespace uba
 	static u16 g_vfsBucketStart[kVfsBucketCount + 1]; // [b]..[b+1] = bucket b's range
 	static u8  g_vfsRootEntries[8];                 // entries with vfs="/"
 	static u8  g_vfsRootEntryCount;
-	static u8  g_vfsBucketEntryCount;               // sum of all buckets
 	static u32 g_vfsBucketDiscOffset;               // LCP of bucketed entries
 	static const tchar* g_vfsBucketPrefix;          // first bucketed entry's vfs.data
 	static bool g_vfsIndexValid;                    // false → fall back to linear scan
@@ -507,7 +506,6 @@ namespace uba
 		}
 		g_vfsIndexValid = false;
 		g_vfsRootEntryCount = 0;
-		g_vfsBucketEntryCount = 0;
 		g_vfsBucketDiscOffset = 0;
 		g_vfsBucketPrefix = nullptr;
 		for (u32 b = 0; b <= kVfsBucketCount; ++b)
@@ -520,7 +518,7 @@ namespace uba
 
 		// Partition: root (vfs="/") vs bucketed.
 		u8 bucketed[256];
-		u8 bucketedCount = 0;
+		u32 bucketedCount = 0;
 		for (u32 i = 0, e = g_vfsEntryCount; i != e; ++i)
 		{
 			const VfsEntry& en = g_vfsEntries[i];
@@ -537,7 +535,6 @@ namespace uba
 				bucketed[bucketedCount++] = (u8)i;
 			}
 		}
-		g_vfsBucketEntryCount = bucketedCount;
 
 		if (bucketedCount == 0)
 		{
@@ -666,7 +663,7 @@ namespace uba
 		{
 			for (u32 i = 0, e = g_vfsEntryCount; i != e; ++i)
 			{
-				if (g_vfsEntries[i].vfs.Equals(vfs))
+				if (g_vfsEntries[i].vfs.Equals(vfs, CaseInsensitiveFs))
 				{
 					g_vfsEntries[i].local = g_memoryBlock.Strdup(local);
 					return true;
@@ -719,7 +716,7 @@ namespace uba
 		SCOPED_WRITE_LOCK(g_vfsLock, vfsLock);
 		for (u32 i = 0, e = g_vfsEntryCount; i != e; ++i)
 		{
-			if (!g_vfsEntries[i].vfs.Equals(vfs))
+			if (!g_vfsEntries[i].vfs.Equals(vfs, CaseInsensitiveFs))
 				continue;
 			if (i + 1 != e)
 				g_vfsEntries[i] = g_vfsEntries[e - 1];
@@ -803,7 +800,7 @@ namespace uba
 
 			if (g_vfsIndexValid)
 			{
-				if (g_vfsBucketEntryCount != 0
+				if (g_vfsBucketPrefix
 					&& path.count > g_vfsBucketDiscOffset
 					&& Equals(path.data, g_vfsBucketPrefix, g_vfsBucketDiscOffset, CaseInsensitiveFs))
 				{
@@ -1022,12 +1019,20 @@ namespace uba
 	static PassThroughEntry g_passThroughRoots[16];
 	static u8 g_passThroughRootCount;
 
+	static StringView WithoutTrailingSeparators(StringView path)
+	{
+		while (path.count > 1 && path.Last() == PathSeparator)
+			--path.count;
+		return path;
+	}
+
 	bool AddPassThroughRoot(StringView root)
 	{
 		if (!root.count) return false;
+		root = WithoutTrailingSeparators(root);
 		SCOPED_WRITE_LOCK(g_vfsLock, vfsLock);
 		for (u8 i = 0; i < g_passThroughRootCount; ++i) // dedup
-			if (g_passThroughRoots[i].root.Equals(root))
+			if (g_passThroughRoots[i].root.Equals(root, CaseInsensitiveFs))
 				return true;
 		if (g_passThroughRootCount >= sizeof_array(g_passThroughRoots))
 			return false;
@@ -1046,26 +1051,17 @@ namespace uba
 			for (u8 i = 0; i < g_passThroughRootCount; ++i)
 			{
 				StringView root = g_passThroughRoots[i].root;
-				if (p.count < root.count) continue;
-				if (!p.StartsWith(root.data)) continue;
-				if (p.count != root.count
-					&& p.data[root.count] != '/'
-					&& !(root.count > 0 && root.data[root.count - 1] == '/'))
-					continue;
-				if (root.count > longestPtRootLen) longestPtRootLen = root.count;
+				if (root.count > longestPtRootLen && VfsPathHasPrefix(p, root))
+					longestPtRootLen = root.count;
 			}
 			return (int)longestPtRootLen;
 		};
 		auto vfsCoversMoreSpecifically = [&](StringView p, u32 longestPtRootLen) -> bool {
 			for (u32 i = 0, e = g_vfsEntryCount; i != e; ++i)
 			{
-				const VfsEntry& entry = g_vfsEntries[i];
-				if (entry.vfs.count == 1 && entry.vfs.data[0] == '/') continue;
-				if (entry.vfs.count <= longestPtRootLen) continue;
-				if (p.count < entry.vfs.count) continue;
-				if (!p.StartsWith(entry.vfs.data)) continue;
-				if (p.count != entry.vfs.count && p.data[entry.vfs.count] != '/') continue;
-				return true;
+				StringView target = WithoutTrailingSeparators(g_vfsEntries[i].vfs);
+				if (target.count > longestPtRootLen && VfsPathHasPrefix(p, target))
+					return true;
 			}
 			return false;
 		};
@@ -1080,22 +1076,19 @@ namespace uba
 		{
 			if (g_vfsEntries[i].vfs.count == 1 && g_vfsEntries[i].vfs.data[0] == '/')
 			{
-				nsRoot = StringView(g_vfsEntries[i].local.data, g_vfsEntries[i].local.count);
+				nsRoot = WithoutTrailingSeparators(g_vfsEntries[i].local);
 				break;
 			}
 		}
-		if (!nsRoot.count || path.StartsWith(nsRoot))
+		if (!nsRoot.count || VfsPathHasPrefix(path, nsRoot))
 			return false;
 		// Reject prepend if path is already host-real (some vfs entry's LOCAL is a prefix).
 		for (u32 i = 0, e = g_vfsEntryCount; i != e; ++i)
 		{
 			const VfsEntry& entry = g_vfsEntries[i];
 			if (entry.vfs.count == 1 && entry.vfs.data[0] == '/') continue;
-			if (path.count < entry.local.count) continue;
-			if (entry.local.count == 0) continue;
-			if (!path.StartsWith(entry.local.data)) continue;
-			if (path.count != entry.local.count && path.data[entry.local.count] != '/') continue;
-			return false;
+			if (VfsPathHasPrefix(path, WithoutTrailingSeparators(entry.local)))
+				return false;
 		}
 
 		StringBuffer<MaxPath> normalized;
