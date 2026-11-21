@@ -100,6 +100,7 @@ namespace uba
 	VN(DirectoryOpenLimit, TC("mkdir=dir diropenlimit=dir"))
 	VN(DirectoryConcurrentRead, TC("mkdir=dir dirreadconcurrent=dir"))
 	VN(FileSeek, TC("fileseek=seek-file size=seek-file,0"))
+	VN(ForkDuplicatedWrites, TC("forkdup=output size=output,10 read=output,after-fork"), TC("size=output,10 read=output,after-fork"))
 	VN(FdopendirPathOnly, TC("mkdir=dir dirpathstream=dir"))
 	UBA_TEST(Verb, DirectoryBackingState)
 	{

@@ -1836,8 +1836,11 @@ namespace uba
 
 		{
 			SCOPED_FUTEX(m_shared.activeFilesLock, lock);
+			UnorderedSet<u32> inheritedFiles;
 			while (u32 closeId = reader.ReadU32())
 			{
+				if (!inheritedFiles.insert(closeId).second)
+					continue;
 				auto findIt = m_shared.activeFiles.find(closeId);
 				UBA_ASSERTF(findIt != m_shared.activeFiles.end(), TC("Can't find file with closeId %u. Can this be a race condition?"), closeId);
 				++findIt->second.refCount;

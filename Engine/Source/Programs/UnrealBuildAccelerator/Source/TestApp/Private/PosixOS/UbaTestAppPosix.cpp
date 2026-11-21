@@ -394,6 +394,32 @@ static int VRunVerb(const char* arg)
 		int result = close(fd);
 		return passed && result == 0 ? 0 : VErr("dirpathstream %s", v);
 	}
+	if (VEq(arg,nL,"forkdup"))
+	{
+		int fd = open(v, O_CREAT | O_RDWR, 0600);
+		if (fd < 0) return VErr("forkdup open %s", v);
+		int copy = dup(fd);
+		if (copy < 0) { close(fd); return VErr("forkdup dup %s", v); }
+		pid_t pid = fork();
+		bool passed = pid >= 0;
+		if (pid == 0)
+		{
+			passed = write(copy, "after-fork", 10) == 10;
+			passed &= close(fd) == 0;
+			passed &= close(copy) == 0;
+			_exit(passed ? 0 : 1);
+		}
+		if (pid > 0)
+		{
+			int status = 0;
+			pid_t waited;
+			do { waited = waitpid(pid, &status, 0); } while (waited < 0 && errno == EINTR);
+			passed &= waited == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+		}
+		passed &= close(fd) == 0;
+		passed &= close(copy) == 0;
+		return passed ? 0 : VErr("forkdup %s", v);
+	}
 	if (VEq(arg,nL,"fileseek"))
 	{
 		int fd = open(v, O_CREAT | O_RDWR, 0600);
