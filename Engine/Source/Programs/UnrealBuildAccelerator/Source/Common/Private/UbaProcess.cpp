@@ -1834,18 +1834,7 @@ namespace uba
 			return true;
 		}
 
-		{
-			SCOPED_FUTEX(m_shared.activeFilesLock, lock);
-			UnorderedSet<u32> inheritedFiles;
-			while (u32 closeId = reader.ReadU32())
-			{
-				if (!inheritedFiles.insert(closeId).second)
-					continue;
-				auto findIt = m_shared.activeFiles.find(closeId);
-				UBA_ASSERTF(findIt != m_shared.activeFiles.end(), TC("Can't find file with closeId %u. Can this be a race condition?"), closeId);
-				++findIt->second.refCount;
-			}
-		}
+		HandleInheritFiles(reader, writer);
 
 		m_childProcesses.push_back(h);
 		u32 childProcessId = u32(m_childProcesses.size());
@@ -1932,14 +1921,13 @@ namespace uba
 	bool ProcessImpl::HandleInheritFiles(BinaryReader& reader, BinaryWriter& writer)
 	{
 		SCOPED_FUTEX(m_shared.activeFilesLock, lock);
-
-		while (true)
+		UnorderedSet<u32> inheritedFiles;
+		while (u32 closeId = reader.ReadU32())
 		{
-			u32 closeId = reader.ReadU32();
-			if (!closeId)
-				break;
+			if (!inheritedFiles.insert(closeId).second)
+				continue;
 			auto findIt = m_shared.activeFiles.find(closeId);
-			UBA_ASSERT(findIt != m_shared.activeFiles.end()); // Race condition?
+			UBA_ASSERTF(findIt != m_shared.activeFiles.end(), TC("Can't find file with closeId %u. Can this be a race condition?"), closeId);
 			++findIt->second.refCount;
 		}
 		return true;

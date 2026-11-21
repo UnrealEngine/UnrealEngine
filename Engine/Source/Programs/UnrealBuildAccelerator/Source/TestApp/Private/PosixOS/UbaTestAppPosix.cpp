@@ -394,6 +394,29 @@ static int VRunVerb(const char* arg)
 		int result = close(fd);
 		return passed && result == 0 ? 0 : VErr("dirpathstream %s", v);
 	}
+	if (VEq(arg,nL,"spawndup"))
+	{
+		int fd = open(v, O_CREAT | O_RDWR, 0600);
+		if (fd < 0) return VErr("spawndup open %s", v);
+		int copy = dup(fd);
+		if (copy < 0) { close(fd); return VErr("spawndup dup %s", v); }
+		char command[128];
+		snprintf(command, sizeof(command), "spawn=spawndupchild=%d,%d", fd, copy);
+		bool passed = VRunVerb(command) == 0;
+		passed &= close(fd) == 0;
+		passed &= close(copy) == 0;
+		return passed ? 0 : VErr("spawndup %s", v);
+	}
+	if (VEq(arg,nL,"spawndupchild"))
+	{
+		int fd, copy;
+		if (sscanf(v, "%d,%d", &fd, &copy) != 2) return VErr("spawndupchild args");
+		bool passed = write(fd, "after-", 6) == 6;
+		passed &= close(fd) == 0;
+		passed &= write(copy, "spawn", 5) == 5;
+		passed &= close(copy) == 0;
+		return passed ? 0 : VErr("spawndupchild");
+	}
 	if (VEq(arg,nL,"forkdup"))
 	{
 		int fd = open(v, O_CREAT | O_RDWR, 0600);
