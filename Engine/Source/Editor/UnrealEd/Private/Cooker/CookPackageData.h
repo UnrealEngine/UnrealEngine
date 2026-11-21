@@ -1193,6 +1193,13 @@ public:
 	TRingBuffer<TUniquePtr<FRequestCluster>>& GetRequestClusters();
 	FPackageDataSortedSet& GetReadyRequestsUrgent();
 	FPackageDataSortedSet& GetReadyRequestsNormal();
+	/** Normal-urgency ready requests whose package is already in memory; popped before GetReadyRequestsNormal. */
+	FPackageDataSortedSet& GetReadyRequestsLoaded();
+	/**
+	 * Report that the package of a ready request is in memory, so that it is popped before requests that still
+	 * need a load. Returns whether the request was moved.
+	 */
+	bool PromoteLoadedReadyRequest(FPackageData* PackageData);
 	/**
 	 * Add an FPackageData by name that will be notified when all packages that were present in the DiscoveryQueue
 	 * before the fence was created have been assigned or demoted to idle.
@@ -1208,6 +1215,7 @@ private:
 	TRingBuffer<TUniquePtr<FRequestCluster>> RequestClusters; // Not trivially relocatable, so must be TUniquePtr
 	TSet<FName> RequestFencePackageListeners;
 	FPackageDataSortedSet UrgentRequests;
+	FPackageDataSortedSet LoadedRequests;
 	FPackageDataSortedSet NormalRequests;
 };
 
@@ -2198,6 +2206,10 @@ inline void FRequestQueue::EnumerateReadyRequests(CallbackType&& Callback) const
 	{
 		Callback(PackageData);
 	}
+	for (FPackageData* PackageData : LoadedRequests)
+	{
+		Callback(PackageData);
+	}
 	for (FPackageData* PackageData : NormalRequests)
 	{
 		Callback(PackageData);
@@ -2212,6 +2224,11 @@ inline FPackageDataSortedSet& FRequestQueue::GetReadyRequestsUrgent()
 inline FPackageDataSortedSet& FRequestQueue::GetReadyRequestsNormal()
 {
 	return NormalRequests;
+}
+
+inline FPackageDataSortedSet& FRequestQueue::GetReadyRequestsLoaded()
+{
+	return LoadedRequests;
 }
 
 inline FPackageDataMonitor& FPackageDatas::GetMonitor()

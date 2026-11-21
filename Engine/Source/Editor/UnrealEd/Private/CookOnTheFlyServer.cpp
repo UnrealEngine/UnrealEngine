@@ -4799,6 +4799,11 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 		{
 			continue; // Generated packages are queued separately (with the correct instigator) in QueueGeneratedPackages
 		}
+		if (PackageData->GetState() == EPackageState::Request)
+		{
+			// A request that waits behind unloaded ones keeps this package in memory until its turn.
+			PackageDatas->GetRequestQueue().PromoteLoadedReadyRequest(PackageData);
+		}
 
 		FPackageData* Referencer = nullptr;
 		FName InstancedLeafLoadedName;
@@ -12210,10 +12215,18 @@ void UCookOnTheFlyServer::GetPackagesToRetract(int32 NumToRetract, TArray<FName>
 	}
 	else
 	{
-		RequestQueue.EnumerateReadyRequests([&AddPackageIfPossibleAndReportDone](FPackageData* PackageData)
+		// Requests whose package is in memory here go last: the process that receives them has to load them again.
+		for (FPackageDataSortedSet* Requests : { &RequestQueue.GetReadyRequestsUrgent(),
+			&RequestQueue.GetReadyRequestsNormal(), &RequestQueue.GetReadyRequestsLoaded() })
+		{
+			for (FPackageData* PackageData : *Requests)
 			{
-				AddPackageIfPossibleAndReportDone(PackageData);
-			});
+				if (AddPackageIfPossibleAndReportDone(PackageData))
+				{
+					break;
+				}
+			}
+		}
 	}
 	if (OutRetractionPackages.Num() >= NumToRetract)
 	{

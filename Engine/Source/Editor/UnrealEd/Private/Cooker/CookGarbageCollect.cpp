@@ -794,6 +794,10 @@ void UCookOnTheFlyServer::PreGarbageCollect()
 		{
 			AddPackageName(PackageData->GetPackageName());
 		}
+		for (FPackageData* PackageData : PackageDatas->GetRequestQueue().GetReadyRequestsLoaded())
+		{
+			AddPackageName(PackageData->GetPackageName());
+		}
 		for (FPackageData* PackageData : PackageDatas->GetRequestQueue().GetReadyRequestsNormal())
 		{
 			AddPackageName(PackageData->GetPackageName());

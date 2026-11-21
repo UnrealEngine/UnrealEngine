@@ -61,6 +61,13 @@ static FAutoConsoleVariableRef CVarPollAsyncPeriod(
 	TEXT("Minimum time in seconds between PollPendingCookedPlatformDatas."),
 	ECVF_Default);
 
+static bool GCookSaveLoadedRequestsFirst = true;
+static FAutoConsoleVariableRef CVarCookSaveLoadedRequestsFirst(
+	TEXT("cook.SaveLoadedRequestsFirst"),
+	GCookSaveLoadedRequestsFirst,
+	TEXT("Whether requested packages that are already in memory are loaded and saved before requested packages that are not."),
+	ECVF_Default);
+
 //////////////////////////////////////////////////////////////////////////
 // FPackageData
 FPackagePlatformData::FPackagePlatformData()
@@ -3277,6 +3284,7 @@ void FRequestQueue::Empty()
 	RequestClusters.Empty();
 	RequestFencePackageListeners.Empty();
 	NormalRequests.Empty();
+	LoadedRequests.Empty();
 	UrgentRequests.Empty();
 }
 
@@ -3299,7 +3307,7 @@ bool FRequestQueue::Contains(const FPackageData* InPackageData) const
 {
 	FPackageData* PackageData = const_cast<FPackageData*>(InPackageData);
 	if (RestartedRequests.Contains(PackageData) || NormalRequests.Contains(PackageData) ||
-		UrgentRequests.Contains(PackageData))
+		UrgentRequests.Contains(PackageData) || LoadedRequests.Contains(PackageData))
 	{
 		return true;
 	}
@@ -3318,6 +3326,7 @@ uint32 FRequestQueue::RemoveRequestExceptFromCluster(FPackageData* PackageData, 
 	uint32 OriginalNum = Num();
 	RestartedRequests.Remove(PackageData);
 	NormalRequests.Remove(PackageData);
+	LoadedRequests.Remove(PackageData);
 	UrgentRequests.Remove(PackageData);
 	for (TUniquePtr<FRequestCluster>& RequestCluster : RequestClusters)
 	{
@@ -3354,12 +3363,17 @@ bool FRequestQueue::HasRequestsToExplore() const
 
 uint32 FRequestQueue::ReadyRequestsNum() const
 {
-	return UrgentRequests.Num() + NormalRequests.Num();
+	return UrgentRequests.Num() + LoadedRequests.Num() + NormalRequests.Num();
 }
 
 FPackageData* FRequestQueue::PopReadyRequest()
 {
 	FPackageData* PackageData = UrgentRequests.Pop();
+	if (PackageData)
+	{
+		return PackageData;
+	}
+	PackageData = LoadedRequests.Pop();
 	if (PackageData)
 	{
 		return PackageData;
@@ -3383,17 +3397,31 @@ void FRequestQueue::AddReadyRequest(FPackageData* PackageData, bool bForceUrgent
 	{
 		UrgentRequests.Add(PackageData);
 	}
+	else if (GCookSaveLoadedRequestsFirst && FindObjectFast<UPackage>(nullptr, PackageData->GetPackageName()))
+	{
+		LoadedRequests.Add(PackageData);
+	}
 	else
 	{
 		NormalRequests.Add(PackageData);
 	}
 }
 
+bool FRequestQueue::PromoteLoadedReadyRequest(FPackageData* PackageData)
+{
+	if (GCookSaveLoadedRequestsFirst && NormalRequests.Remove(PackageData) > 0)
+	{
+		LoadedRequests.Add(PackageData);
+		return true;
+	}
+	return false;
+}
+
 void FRequestQueue::UpdateUrgency(FPackageData* PackageData, EUrgency OldUrgency, EUrgency NewUrgency)
 {
 	if (OldUrgency == EUrgency::Normal)
 	{
-		if (NormalRequests.Remove(PackageData) > 0)
+		if (NormalRequests.Remove(PackageData) + LoadedRequests.Remove(PackageData) > 0)
 		{
 			UrgentRequests.Add(PackageData);
 		}
