@@ -2064,88 +2064,27 @@ UBA_EXPORT DIR* UBA_WRAPPER(opendir)(const char* name)
 		return res;
 	}
 
-	DevirtualizePath(dirName);
-
-#if UBA_SUPPORT_SYMLINKS
-	{
-		// Follow prefix/leaf symlinks so lookup uses the real directory path.
-		DirectoryTableEntryInformation einfo;
-		StringBuffer<> resolved;
-		StringKey resolvedKey;
-		if (Rpc_GetEntryInformation(einfo, ToFilenameKey(dirName), dirName, true, true, &resolved, &resolvedKey))
-		{
-			if (resolved.count && !resolved.Equals(dirName))
-				dirName.Clear().Append(resolved);
-		}
-	}
-#endif
-
-	StringBuffer<> forHash(dirName);
-	if (forHash.count == 1)
-		forHash.Resize(0);
-	if (CaseInsensitiveFs)
-		forHash.MakeLower();
-	DirHash hash(forHash);
-
-	auto& dirTable = *g_directoryTable;
-
-	SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookLock);
-	auto insres = dirTable.EmplaceDirectoryNoLock(hash.key);
-	DirectoryTable::Directory& dir = insres.first->second;
-	if (insres.second || dir.NeedsMainTable())
-		if (dirTable.EntryExistsNoLock(hash.key, forHash) != DirectoryTable::Exists_No)
-			Rpc_UpdateDirectory(hash.key, dirName.data, dirName.count, false);
-
-	bool exists = false;
-	DirTableOffset entryOffset;
-	if (dirTable.GetLatestOffset(entryOffset, dir))
-	{
-		DirectoryTableEntryInformation entryInfo;
-		dirTable.GetEntryInformation(entryInfo, entryOffset);
-		exists = entryInfo.attributes != 0;
-	}
-
-	if (!exists)
-	{
-		errno = ENOENT;
-		DEBUG_LOG_DETOURED("opendir", "(%s) -> %p", dirName.data, nullptr);
+	int fd = Shared_open("opendir", dirName.data, O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0, OpenWithEagainRetry, true);
+	if (fd < 0)
 		return nullptr;
-	}
 
-	dirTable.PopulateDirectory(hash.open, dir);
-
-	auto dirInfo = new DirInfo();
-
-	SCOPED_READ_LOCK(dir.lock, lock);
-	dirInfo->fileTableOffsets.resize(dir.files.size());
-	u32 it = 0;
-	for (auto& pair : dir.files)
-		dirInfo->fileTableOffsets[it++] = pair.second;
-	lock.Leave();
-
-	// Lock order is g_fileHandlesLock -> m_lookupLock (fstat holds the former while querying the dir table), so drop the lookup lock before registering the fd below.
-	lookLock.Leave();
-
-	// Back the virtual DIR* with a real fd so dirfd() / openat(fd,subname) stay tracked (depmod, external/kmod).
-	int realFd = Real_open(errno,"/dev/null", O_RDONLY | O_CLOEXEC, 0);
-	if (realFd >= 0)
+	SCOPED_READ_LOCK(g_fileHandlesLock, lock);
+	auto findIt = g_fileHandles.find(fd);
+	if (findIt == g_fileHandles.end())
 	{
-		auto* fi = new FileInfo();
-		fi->originalName = g_memoryBlock.Strdup(dirName).data;
-		fi->name = fi->originalName;
-		auto* fo = new FileObject();
-		fo->fileInfo = fi;
-		fo->dirInfo = dirInfo;       // closes the loop: getdents64 finds dirInfo via fd
-		fo->isDirectory = true;
-		fo->ownsFileInfo = true;
-		ScopedWriteLock fhLock(g_fileHandlesLock);
-		auto& h = g_fileHandles[realFd];
-		h.fileObject = fo;
-		dirInfo->realFd = realFd;
+		lock.Leave();
+		DIR* stream = TRUE_WRAPPER(fdopendir)(fd);
+		if (!stream)
+		{
+			int error = errno;
+			Real_close(errno, fd);
+			errno = error;
+		}
+		return stream;
 	}
 
-	DEBUG_LOG_DETOURED("opendir", "(%s) -> %p (realFd %i)", dirName.data, dirInfo, dirInfo->realFd);
-
+	auto* dirInfo = findIt->second.fileObject->dirInfo;
+	dirInfo->realFd = fd;
 	return (DIR*)(u64(dirInfo) | 0x1000'0000'0000'0000);
 }
 

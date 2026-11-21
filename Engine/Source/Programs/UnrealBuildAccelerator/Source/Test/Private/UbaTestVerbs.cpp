@@ -450,6 +450,10 @@ namespace uba
 	VN(DirfdOpenat,             TC("mkdir=do_t touch=do_t/leaf dirfd_openat=do_t,leaf"))
 	// fd-first: open(dir,O_RDONLY|O_DIRECTORY) → fdopendir → readdir. Symmetric wiring entered via Shared_open's CreateDirFd path.
 	VN(FdopendirReaddir,        TC("mkdir=fr_t touch=fr_t/marker fdopendir_readdir=fr_t,marker"))
+	VN(DirectoryRootDirfd,      TC("listcontains=/,tmp dirfd_openat=/,tmp"))
+	VN(DirectoryMappedKernel,   TC("bindmount=/proc/self/fd,/uba_opendir_kernel listcontains=/uba_opendir_kernel,0"))
+	VN(DirectoryMappedOnce,     TC("mkdir=a mkdir=a/sub touch=a/sub/marker mkdir=b bindmount=b,a bindmount=a/sub,b listcontains=a,marker"))
+	VN(OpendirOpenLimit,        TC("mkdir=dir opendirlimit=dir opendirlimit=/"))
 #endif
 
 

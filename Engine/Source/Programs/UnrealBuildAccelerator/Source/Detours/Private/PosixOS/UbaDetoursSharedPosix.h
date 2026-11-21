@@ -98,7 +98,7 @@ namespace uba
 
 	// Synthesizes a UBA-tracked directory fd via trueOpen("/dev/null"); getdents64 → Shared_getdents64; close → Shared_close.
 	template<typename TrueOpen>
-	int CreateDirFd(const SharedOpenPrep& prep, int flags, const char* funcName, const TrueOpen& trueOpen);
+	int CreateDirFd(SharedOpenPrep& prep, int flags, const char* funcName, const TrueOpen& trueOpen);
 
 	// Returns: >0 bytes written, 0 EOS, -1 untracked-passthrough. EINVAL when buffer too small for one entry.
 	long Shared_getdents64(const char* funcName, int fd, void* buf, unsigned int count, int* outErrno);
@@ -190,10 +190,10 @@ namespace uba
 	};
 
 	template<typename TrueOpen>
-	void Shared_prepareOpen(const char* funcName, const char* file, int flags, int mode, int& error, const TrueOpen& trueOpen, SharedOpenPrep& prep);
+	void Shared_prepareOpen(const char* funcName, const char* file, int flags, int mode, int& error, const TrueOpen& trueOpen, SharedOpenPrep& prep, bool isDirStream = false);
 
 	template<typename TrueOpen>
-	int Shared_open(const char* funcName, const char* file, int flags, int mode, const TrueOpen& trueOpen);
+	int Shared_open(const char* funcName, const char* file, int flags, int mode, const TrueOpen& trueOpen, bool isDirStream = false);
 
 	// keyEquals MUST include the trailing '=' (e.g. "TMPDIR=").
 	inline const char* EnvLookup(const char* const* envp, const char* keyEquals)

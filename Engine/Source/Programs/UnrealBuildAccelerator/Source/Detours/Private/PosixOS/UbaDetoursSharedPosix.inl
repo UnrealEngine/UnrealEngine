@@ -130,7 +130,7 @@ namespace uba
 	// FixPath / CanDetour2 / Rpc_GetEntryOffset / Rpc_CreateFileW / dirtable
 	// lookups / DEBUG_LOG_DETOURED entries).
 	template<typename TrueOpen>
-	void Shared_prepareOpen(const char* funcName, const char* file, int flags, int mode, int& error, const TrueOpen& trueOpen, SharedOpenPrep& prep)
+	void Shared_prepareOpen(const char* funcName, const char* file, int flags, int mode, int& error, const TrueOpen& trueOpen, SharedOpenPrep& prep, bool isDirStream)
 	{
 		UBA_ASSERTF(file && *file, "%s called with null/empty path", funcName); // fail here, not later in IsMemoryHandle
 
@@ -145,7 +145,7 @@ namespace uba
 		prep.trueFlags = flags;
 		prep.trueMode = mode;
 
-		if (!CanDetour2(prep.fileName) || prep.fileName.Equals("/"))
+		if (!CanDetour2(prep.fileName) || (!isDirStream && prep.fileName.Equals("/")))
 		{
 			prep.action = SharedOpenAction::NoDetourFallback;
 			return;
@@ -282,9 +282,6 @@ namespace uba
 				// Always synthesize DirectoryFd from DIRTABLE (even local) — Session::CreateDirectory
 				// edits overlay before disk-mkdir, so concurrent kernel open races and ENOENTs.
 				// DIRTABLE is ground truth.
-				prep.fileInfo = new (g_memoryBlock.Allocate(sizeof(FileInfo), 8, "FileInfo")) FileInfo();
-				prep.fileInfo->originalName = g_memoryBlock.Strdup(prep.fileName).data;
-				prep.fileInfo->name = prep.fileInfo->originalName;
 				prep.action = SharedOpenAction::DirectoryFd;
 				return;
 			}
@@ -622,7 +619,7 @@ namespace uba
 	}
 
 	template<typename TrueOpen>
-	int CreateDirFd(const SharedOpenPrep& prep, int flags, const char* funcName, const TrueOpen& trueOpen)
+	int CreateDirFd(SharedOpenPrep& prep, int flags, const char* funcName, const TrueOpen& trueOpen)
 	{
 		int backingFlags = O_RDONLY | (flags & O_CLOEXEC);
 		#if PLATFORM_LINUX
@@ -631,6 +628,13 @@ namespace uba
 		int fd = (int)trueOpen("/dev/null", backingFlags, 0);
 		if (fd < 0)
 			return fd;
+
+		if (!prep.fileInfo)
+		{
+			prep.fileInfo = new (g_memoryBlock.Allocate(sizeof(FileInfo), 8, "FileInfo")) FileInfo();
+			prep.fileInfo->originalName = g_memoryBlock.Strdup(prep.fileName).data;
+			prep.fileInfo->name = prep.fileInfo->originalName;
+		}
 
 		DirInfo* newDirInfo = nullptr;
 		#if PLATFORM_LINUX
@@ -677,10 +681,12 @@ namespace uba
 	// and __errno_location() returns a wrong address that would corrupt the
 	// runtime.
 	template<typename TrueOpen, typename RegisterFd>
-	int Shared_open(const char* funcName, const char* file, int flags, int mode, int& error, const TrueOpen& trueOpen, const RegisterFd& registerFd)
+	int Shared_open(const char* funcName, const char* file, int flags, int mode, int& error, const TrueOpen& trueOpen, const RegisterFd& registerFd, bool isDirStream = false)
 	{
 		SharedOpenPrep prep;
-		Shared_prepareOpen(funcName, file, flags, mode, error, trueOpen, prep);
+		Shared_prepareOpen(funcName, file, flags, mode, error, trueOpen, prep, isDirStream);
+		if (isDirStream)
+			file = prep.fileName.data;
 
 		#if UBA_DEBUG_LOG_ENABLED
 		const char* isWriteStr = prep.isWrite ? " WRITE" : ""; (void)isWriteStr;
@@ -779,13 +785,13 @@ namespace uba
 	// uses glibc-style `errno` as the error out-param. Same on LD_PRELOAD and stub — both have
 	// __errno_location (stub provides it via UbaStaticStubCore.cpp's import-slot wrapper).
 	template<typename TrueOpen>
-	inline int Shared_open(const char* funcName, const char* file, int flags, int mode, const TrueOpen& trueOpen)
+	inline int Shared_open(const char* funcName, const char* file, int flags, int mode, const TrueOpen& trueOpen, bool isDirStream)
 	{
 		return Shared_open(funcName, file, flags, mode, errno, trueOpen,
 			[funcName](int fd, const SharedOpenPrep& prep)
 			{
 				CreateFileTableEntry(fd, prep, prep.isDirectoryEntry, funcName, prep.tempFileName);
-			});
+			}, isDirStream);
 	}
 
 	template<typename True_stat>

@@ -394,7 +394,7 @@ static int VRunVerb(const char* arg)
 		int result = close(fd);
 		return passed && result == 0 ? 0 : VErr("dirpathstream %s", v);
 	}
-	if (VEq(arg,nL,"diropenlimit"))
+	if (VEq(arg,nL,"diropenlimit") || VEq(arg,nL,"opendirlimit"))
 	{
 		int reserved = open(v, O_RDONLY | O_DIRECTORY);
 		if (reserved < 0) return VErr("diropenlimit warmup %s", v);
@@ -407,9 +407,19 @@ static int VRunVerb(const char* arg)
 		bool passed = true;
 		for (int i = 0; i != 2; ++i)
 		{
-			int fd = open(v, O_RDONLY | O_DIRECTORY);
-			passed &= fd == -1 && errno == EMFILE;
-			if (fd >= 0) close(fd);
+			errno = 0;
+			if (VEq(arg,nL,"opendirlimit"))
+			{
+				DIR* dir = opendir(v);
+				passed &= !dir && errno == EMFILE;
+				if (dir) closedir(dir);
+			}
+			else
+			{
+				int fd = open(v, O_RDONLY | O_DIRECTORY);
+				passed &= fd == -1 && errno == EMFILE;
+				if (fd >= 0) close(fd);
+			}
 		}
 		char buffer[256];
 		passed &= syscall(SYS_getdents64, -1, buffer, sizeof(buffer)) == -1 && errno == EBADF;

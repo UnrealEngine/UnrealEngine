@@ -726,10 +726,6 @@ extern "C" void blake3_hasher_finalize(const void*, void*, size_t);
 // Read-only; per-call old-mask is saved on the Go stack so concurrent Ms don't collide.
 extern "C" u64 g_fullMask __attribute__((used)) = ~0ull;
 
-// Per-process debug log fd. Opened from UBA_LOGFILE env var when
-// DetourCore runs; -1 means "not configured, log to stderr only".
-static int g_logFd = -1;
-
 // Non-zero after Init RPC succeeds. Bridge gates RPC on this. extern "C" so glibc handlers in UbaGlibc.cpp gate on the same flag.
 extern "C" u32 g_initDone __attribute__((used)) = 0;
 
@@ -1806,12 +1802,11 @@ void DetourCore(char** envp)
 		(void)RawSyscall1(80 /* SYS_chdir */, (s64)cwdPath);
 
 	// O_APPEND (not O_TRUNC) protects two scenarios from data loss: (1) patched binary execves into another and inherits UBA_LOGFILE; (2) child inherits parent's
-	// UBA_LOGFILE via UBA_EXEC. UbaCli arranges fresh per-process paths at session start so this is only relevant on re-entry. fd is shared between g_logFd
-	// (stub's primitive per-syscall log) and g_debugFile (shared DEBUG_LOG_* macros). Mirrors UbaDetoursFunctionsPosix.cpp:4201's execve-reached O_APPEND.
+	// UBA_LOGFILE via UBA_EXEC. UbaCli arranges fresh per-process paths at session start so this is only relevant on re-entry.
 	if (logPath && *logPath)
 	{
 		s64 fd = RawSyscall6(SYS_openat, (s64)AT_FDCWD, (s64)logPath, (s64)(O_WRONLY | O_CREAT | O_APPEND), (s64)0644, 0, 0);
-		if (fd >= 0) { g_logFd = (int)fd; g_debugFile = (FileHandle)fd; }
+		if (fd >= 0) g_debugFile = (FileHandle)fd;
 	}
 
 	if (!value) { StubWrite(2, s_msgNoEnv, sizeof(s_msgNoEnv) - 1); return; }
