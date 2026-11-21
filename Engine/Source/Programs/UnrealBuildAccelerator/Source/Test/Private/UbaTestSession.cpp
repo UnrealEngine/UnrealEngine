@@ -425,6 +425,102 @@ namespace uba
 		return true;
 	}
 
+	enum class DirectoryBacking { File, Directory, Symlink, DanglingSymlink };
+
+	static bool CheckDirectoryBacking(LoggerWithWriter& logger, const StringBufferBase& testRootDir, DirectoryBacking kind)
+	{
+		return RunLocal(logger, testRootDir, [kind](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{
+				StringBuffer<> path(workingDir);
+				path.Append(TCV("backing"));
+				if (kind == DirectoryBacking::File)
+					CHECK_TRUE(CreateTestFile(path.Clear(), logger, ToView(workingDir), TCV("backing"), TCV("keep")));
+				else if (kind == DirectoryBacking::Directory)
+					CHECK_TRUE(uba::CreateDirectoryW(path.data));
+				#if UBA_SUPPORT_SYMLINKS
+				else
+					CHECK_TRUE(symlink(kind == DirectoryBacking::Symlink ? workingDir : "missing", path.data) == 0);
+				#endif
+
+				ProcessImpl process(session, 1, nullptr, true);
+				auto& shared = process.m_shared;
+				session.CreateOverlay(shared.overlay);
+				auto cleanup = MakeGuard([&]() { session.DestroyOverlay(shared.overlay); });
+				auto create = [&](CreateDirectoryResponse& response)
+					{
+						StackBinaryWriter<1024> request;
+						request.WriteStringKey(CaseInsensitiveFs ? ToStringKeyLower(path) : ToStringKey(path));
+						request.WriteString(path);
+						BinaryReader reader(request.GetData(), 0, request.GetPosition());
+						StackBinaryWriter<32> reply;
+						CHECK_TRUE(process.HandleCreateDirectory(reader, reply));
+						CHECK_TRUE(!process.HasFailedMessage());
+						BinaryReader result(reply.GetData(), 0, reply.GetPosition());
+						response.directoryTableSize = FromU64(result.ReadU64());
+						response.errorCode = result.ReadU32();
+						CHECK_TRUE(!reader.GetLeft() && !result.GetLeft());
+						return true;
+					};
+				for (u32 attempt = 0; attempt != 2; ++attempt)
+				{
+					CreateDirectoryResponse response;
+					CHECK_TRUE(create(response));
+					CHECK_TRUE(response.errorCode == (kind == DirectoryBacking::Directory ? 0u : ERROR_ALREADY_EXISTS));
+					CHECK_TRUE(response.directoryTableSize.overlay == shared.overlay.size);
+					CHECK_TRUE(shared.createdDirectories.size() == (kind == DirectoryBacking::Directory ? 1u : 0u));
+					CHECK_TRUE(shared.removedDirectories.empty());
+					CHECK_TRUE((shared.overlay.size != 0) == (kind == DirectoryBacking::Directory));
+				}
+				if (kind != DirectoryBacking::Directory)
+				{
+					if (kind == DirectoryBacking::File)
+					{
+						FileAccessor file(logger, path.data);
+						CHECK_TRUE(file.OpenMemoryRead());
+						CHECK_TRUE(file.GetSize() == 4 * sizeof(tchar));
+						CHECK_TRUE(!memcmp(file.GetData(), TC("keep"), size_t(file.GetSize())));
+					}
+					CHECK_TRUE(DeleteFileW(path.data));
+				}
+				CreateDirectoryResponse response;
+				CHECK_TRUE(create(response));
+				CHECK_TRUE(response.errorCode == 0 && shared.createdDirectories.size() == 1);
+				u32 attributes = GetFileAttributesW(path.data);
+				CHECK_TRUE(attributes != INVALID_FILE_ATTRIBUTES && IsDirectory(attributes));
+				MemoryBlock memory(TC("DirectoryBacking"));
+				DirectoryTable table(memory);
+				table.Init(session.GetDirectoryTableMemory(), 0, response.directoryTableSize.main);
+				table.InitOverlay(shared.overlay.memory, shared.overlay.size);
+				DirTableOffset offset;
+				CHECK_TRUE(table.EntryExists(path, false, &offset) == DirectoryTable::Exists_Yes);
+				CHECK_TRUE(IsDirectory(table.GetAttributes(offset)));
+				return true;
+			});
+	}
+
+	UBA_TEST(Session, DirectoryBackingFile)
+	{
+		return CheckDirectoryBacking(logger, testRootDir, DirectoryBacking::File);
+	}
+
+	UBA_TEST(Session, DirectoryBackingDirectory)
+	{
+		return CheckDirectoryBacking(logger, testRootDir, DirectoryBacking::Directory);
+	}
+
+	#if UBA_SUPPORT_SYMLINKS
+	UBA_TEST(Session, DirectoryBackingSymlink)
+	{
+		return CheckDirectoryBacking(logger, testRootDir, DirectoryBacking::Symlink);
+	}
+
+	UBA_TEST(Session, DirectoryBackingDanglingSymlink)
+	{
+		return CheckDirectoryBacking(logger, testRootDir, DirectoryBacking::DanglingSymlink);
+	}
+
+	#endif
+
 	// NOTE: This test is dependent on the UbaTestApp<Platform>
 	// The purpose of this test is to validate that the platform specific detours are
 	// working as expected.

@@ -3979,9 +3979,18 @@ namespace uba
 			if (::mkdir(msg.name.data, 0777) != 0)
 				out.errorCode = errno;
 			#endif
-			// The directory table decides existence; concurrent actions can already have backing on disk.
+			// Concurrent actions can already have directory backing on disk.
 			if (out.errorCode == ERROR_ALREADY_EXISTS)
-				out.errorCode = 0;
+			{
+				#if PLATFORM_WINDOWS
+				u32 attributes = GetFileAttributesW(msg.name.data);
+				if (attributes != INVALID_FILE_ATTRIBUTES && IsDirectory(attributes))
+				#else
+				struct stat info;
+				if (lstat(msg.name.data, &info) == 0 && S_ISDIR(info.st_mode))
+				#endif
+					out.errorCode = 0;
+			}
 			if (out.errorCode)
 			{
 				out.directoryTableSize = GetDirectoryTableSize(&overlay);
