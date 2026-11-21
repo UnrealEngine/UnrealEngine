@@ -47,7 +47,6 @@ namespace uba
 	bool IsVfsParentDir(StringView path); // True if path is an ancestor of any vfs entry; synthesizes "is a directory" for unbound bind-mount parents
 	bool AddPassThroughRoot(StringView root); // Roots + descendants bypass detour; used by tmpfs mounts the host DIRTABLE can't model
 	bool IsUnderPassThroughRoot(StringView path);
-	u32 BuildPassThroughRootsEnvValue(tchar* outBuf, u32 outCap); // Encode as "<len>:<path>;..."; returns bytes written
 	void Shared_BuildPassThroughEnv(StringBufferBase& out);
 	void LogHeader(StringView cmdLine);
 	void LogVfsInfo();

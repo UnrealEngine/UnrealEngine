@@ -1014,6 +1014,26 @@ namespace uba
 
 	// tmpfs-mount pass-through root propagation across execve: child inherits via UBA_PASSTHROUGH_ROOTS env and bypasses detour for same subtree. Without propagation, child re-detours a kernel-real tmpfs path → "exists in DIRTABLE but kernel ENOENT" (broke rust clippy `TEMP=$(mktemp -d); mkdir -p $TEMP/sub`).
 	VN(PassThroughRootSpawnsChild, TC("passthrough_register=/uba_tp_test spawn=passthrough_check=/uba_tp_test/sub"))
+	UBA_TEST_LOCAL_AND_REMOTE(Verb, PassThroughRootList)(LoggerWithWriter& logger, SessionServer&, const tchar* wd, const RunProcessFunction& run, uintptr_t)
+	{
+		StringBuffer<> prefix, args;
+		for (u32 i = 0; i != 50; ++i)
+			prefix.Append(TCV("/subdir"));
+		for (u32 i = 0; i != 12; ++i)
+			args.Append(TCV("passthrough_register=")).Append(prefix).Append('/').AppendValue(i).Append(' ');
+		args.Append(TCV("spawn=passthrough_check=")).Append(prefix).Append(TCV("/0;passthrough_check=")).Append(prefix).Append(TCV("/11"));
+
+		StringBuffer<> app;
+		CHECK_TRUE(GetDirectoryOfCurrentModule(logger, app));
+		app.EnsureEndsWithSlash().Append(TCV("UbaTestApp")); // The registration and lookup verbs use preload exports.
+		ProcessStartInfo info;
+		info.application = app.data;
+		info.workingDir = wd;
+		info.arguments = args.data;
+		ProcessHandle child = run(info);
+		CHECK_TRUE(child.IsValid() && child.WaitForExit(GetTimeoutTime()) && child.GetExitCode() == 0);
+		return true;
+	}
 
 	// vfs overlay must WIN over a parent pass-through root. nsjail tmpfs-mounts its namespace root then MS_BIND-mounts host dirs into it; queries under the bind must be UBA-tracked, not bypassed. Pre-fix IsUnderPassThroughRoot only consulted g_passThroughRoots, blackholing the bind-mounted subtree.
 	VN(PassThroughVfsOverridePrecedence,

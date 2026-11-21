@@ -1017,7 +1017,7 @@ namespace uba
 	// Used by Shared_mount fstype-tmpfs (nsjail's in-NS tmpfs at /tmp). Reuses g_vfsLock.
 	struct PassThroughEntry { StringView root; };
 	static PassThroughEntry g_passThroughRoots[16];
-	static u8 g_passThroughRootCount;
+	static Atomic<u8> g_passThroughRootCount;
 
 	static StringView WithoutTrailingSeparators(StringView path)
 	{
@@ -1031,24 +1031,26 @@ namespace uba
 		if (!root.count) return false;
 		root = WithoutTrailingSeparators(root);
 		SCOPED_WRITE_LOCK(g_vfsLock, vfsLock);
-		for (u8 i = 0; i < g_passThroughRootCount; ++i) // dedup
+		u8 count = g_passThroughRootCount.load(std::memory_order_relaxed);
+		for (u8 i = 0; i < count; ++i) // dedup
 			if (g_passThroughRoots[i].root.Equals(root, CaseInsensitiveFs))
 				return true;
-		if (g_passThroughRootCount >= sizeof_array(g_passThroughRoots))
+		if (count >= sizeof_array(g_passThroughRoots))
 			return false;
-		g_passThroughRoots[g_passThroughRootCount++].root = g_memoryBlock.Strdup(root);
+		g_passThroughRoots[count].root = g_memoryBlock.Strdup(root);
+		g_passThroughRootCount.store(count + 1, std::memory_order_relaxed);
 		return true;
 	}
 
 	bool IsUnderPassThroughRoot(StringView path)
 	{
-		if (!g_passThroughRootCount) // hot path: typically 0 outside nsjail edges
+		if (!g_passThroughRootCount.load(std::memory_order_relaxed)) // hot path: typically 0 outside nsjail edges
 			return false;
 		SCOPED_READ_LOCK(g_vfsLock, vfsLock);
 
 		auto checkDirect = [&](StringView p) -> int {
 			u32 longestPtRootLen = 0;
-			for (u8 i = 0; i < g_passThroughRootCount; ++i)
+			for (u8 i = 0, e = g_passThroughRootCount.load(std::memory_order_relaxed); i < e; ++i)
 			{
 				StringView root = g_passThroughRoots[i].root;
 				if (root.count > longestPtRootLen && VfsPathHasPrefix(p, root))
@@ -1100,28 +1102,17 @@ namespace uba
 		return false;
 	}
 
-	u32 BuildPassThroughRootsEnvValue(tchar* outBuf, u32 outCap)
+	void Shared_BuildPassThroughEnv(StringBufferBase& out)
 	{
-		if (!g_passThroughRootCount || !outBuf || outCap == 0)
-			return 0;
-		SCOPED_READ_LOCK(g_vfsLock, vfsLock);
-		u32 written = 0;
-		for (u8 i = 0; i < g_passThroughRootCount; ++i)
+		if (!g_passThroughRootCount.load(std::memory_order_relaxed))
+			return;
+		SCOPED_READ_LOCK(g_vfsLock, lock);
+		out.Append(TCV("UBA_PASSTHROUGH_ROOTS="));
+		for (u8 i = 0, e = g_passThroughRootCount.load(std::memory_order_relaxed); i < e; ++i)
 		{
 			StringView root = g_passThroughRoots[i].root;
-			// "<len>:<path>;" matches UBA_VFS_OVERLAYS framing; no partial entries.
-			tchar tmp[32];
-			int n = TSprintf_s(tmp, sizeof_array(tmp), TC("%u:"), root.count);
-			if (n < 0) return 0;
-			u32 need = (u32)n + root.count + 1; // +1 for ';'
-			if (written + need >= outCap)
-				return 0;
-			for (int k = 0; k < n; ++k) outBuf[written++] = tmp[k];
-			for (u32 k = 0; k < root.count; ++k) outBuf[written++] = root.data[k];
-			outBuf[written++] = ';';
+			out.AppendValue(root.count).Append(':').Append(root).Append(';');
 		}
-		if (written < outCap) outBuf[written] = 0;
-		return written;
 	}
 
 	// extern "C" forwarders for TestApp (LD_PRELOAD-only — stub linker script discards dynamics).
@@ -1142,17 +1133,6 @@ namespace uba
 		return AddVfsEntry(StringView(vfs, vlen), StringView(local, llen)) ? 1 : 0;
 	}
 #endif
-
-	void Shared_BuildPassThroughEnv(StringBufferBase& out)
-	{
-		if (!g_passThroughRootCount) return;
-		out.Append("UBA_PASSTHROUGH_ROOTS=");
-		u32 startCount = out.count;
-		u32 written = BuildPassThroughRootsEnvValue(out.data + out.count, out.capacity - out.count - 1);
-		if (written == 0) { out.Resize(startCount - 22); return; } // roll back the prefix
-		out.count += written;
-		out.data[out.count] = 0;
-	}
 
 #if !UBA_STUB_BUILD
 	void LogHeader(StringView cmdLine)
