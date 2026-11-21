@@ -46,6 +46,11 @@ public class nghttp2 : ModuleRules
 			PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "IOS", "Release", "libnghttp2.a"));
 			PublicSystemIncludePaths.Add(IncludePath);
 		}
+		else if (Target.Platform == UnrealTargetPlatform.TVOS)
+		{
+			// No tvOS library is built. The headers let all-modules compiles succeed, and nothing that links on tvOS references nghttp2.
+			PublicSystemIncludePaths.Add(IncludePath);
+		}
 		else if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
 			string PlatformSubdir = "Win64";
