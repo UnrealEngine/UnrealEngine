@@ -228,6 +228,12 @@ private:
 	/** get the dataflow asset from the edGraph being edited */
 	UE_API UDataflow* GetDataflowAsset() const;
 
+	/**
+	* Rebuild the details view after an undo on our asset
+	* The struct on scope it holds points at the node itself, so a node the undo removed has to be dropped
+	*/
+	UE_API void OnDataflowPostEditUndo(UDataflow& InDataflowAsset);
+
 	FOnDragDropEventCallback OnDragDropEventCallback;
 	FGraphEvaluationCallback EvaluateGraphCallback;
 	FIsEditableCallback IsEditableCallback;
