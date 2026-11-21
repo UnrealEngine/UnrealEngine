@@ -41,6 +41,23 @@ TEST_CLASS_WITH_FLAGS(FCompositePlatePropertyTests, "Composite.UnitTests.PlatePr
 		Spawner.Reset();
 	}
 
+	void EditMeshList(UCompositeLayerPlate* InPlate, TArray<TSoftObjectPtr<AActor>> Meshes, bool bEditorEdit)
+	{
+		if (bEditorEdit)
+		{
+			FArrayProperty* Property = FindFProperty<FArrayProperty>(InPlate->GetClass(), TEXT("CompositeMeshes"));
+			ASSERT_THAT(IsNotNull(Property));
+			InPlate->PreEditChange(Property);
+			*Property->ContainerPtrToValuePtr<TArray<TSoftObjectPtr<AActor>>>(InPlate) = MoveTemp(Meshes);
+			FPropertyChangedEvent Event(Property, EPropertyChangeType::ValueSet);
+			InPlate->PostEditChangeProperty(Event);
+		}
+		else
+		{
+			InPlate->SetCompositeMeshes(MoveTemp(Meshes));
+		}
+	}
+
 	TEST_METHOD(BlueprintAndEditorReplacementReleaseOldMeshesImmediately)
 	{
 		for (bool bEditorEdit : { false, true })
@@ -80,6 +97,101 @@ TEST_CLASS_WITH_FLAGS(FCompositePlatePropertyTests, "Composite.UnitTests.PlatePr
 		OtherPlate->SetCompositeMeshes({ FirstMesh });
 		ASSERT_THAT(IsTrue(OtherPlate->GetCompositeMeshes()[0].IsNull()));
 		ASSERT_THAT(IsTrue(FirstMesh->GetStaticMeshComponent()->bHoldout));
+	}
+
+	TEST_METHOD(RenderingPlateShowsMeshesPreviouslyHiddenByInactivePlate)
+	{
+		ACompositeActor& InactiveActor = Spawner->SpawnActor<ACompositeActor>();
+		InactiveActor.SetIsActive(false);
+		Actor->SetIsActive(true);
+		UCompositeLayerPlate* InactivePlate = NewObject<UCompositeLayerPlate>(&InactiveActor);
+		InactiveActor.SetCompositeLayers({ InactivePlate });
+		ASSERT_THAT(IsTrue(Actor->IsRendering()));
+		ASSERT_THAT(IsFalse(InactiveActor.IsRendering()));
+
+		for (bool bEditorEdit : { false, true })
+		{
+			Plate->SetCompositeMeshes({});
+			InactivePlate->SetCompositeMeshes({ FirstMesh });
+			ASSERT_THAT(IsFalse(FirstMesh->GetStaticMeshComponent()->GetVisibleFlag()));
+
+			EditMeshList(Plate, { FirstMesh }, bEditorEdit);
+
+			ASSERT_THAT(IsTrue(FirstMesh->GetStaticMeshComponent()->GetVisibleFlag()));
+			ASSERT_THAT(IsTrue(FirstMesh->GetStaticMeshComponent()->bHoldout));
+			// Reapplying or removing the inactive plate's list must preserve the active mesh's state.
+			EditMeshList(InactivePlate, { FirstMesh }, bEditorEdit);
+			ASSERT_THAT(IsTrue(FirstMesh->GetStaticMeshComponent()->GetVisibleFlag()));
+			ASSERT_THAT(IsTrue(FirstMesh->GetStaticMeshComponent()->bHoldout));
+			EditMeshList(InactivePlate, {}, bEditorEdit);
+			ASSERT_THAT(IsTrue(FirstMesh->GetStaticMeshComponent()->GetVisibleFlag()));
+			ASSERT_THAT(IsTrue(FirstMesh->GetStaticMeshComponent()->bHoldout));
+			const UCompositeAssetUserData* AssetUserData = FirstMesh->GetStaticMeshComponent()->GetAssetUserData<UCompositeAssetUserData>();
+			ASSERT_THAT(IsNotNull(AssetUserData));
+			ASSERT_THAT(IsTrue(AssetUserData->OnPostEditChangeOwner.IsBoundToObject(Plate)));
+		}
+		InactiveActor.SetCompositeLayers({});
+	}
+
+	TEST_METHOD(RenderingPlateRemovalClearsItsHoldoutWhenAnotherActorReferencesTheMesh)
+	{
+		ACompositeActor& OtherActor = Spawner->SpawnActor<ACompositeActor>();
+		// Simulate deserialization bypassing the activation setter's exclusivity guarantee.
+		FBoolProperty* ActiveProperty = FindFProperty<FBoolProperty>(ACompositeActor::StaticClass(), TEXT("bIsActive"));
+		ASSERT_THAT(IsNotNull(ActiveProperty));
+		ActiveProperty->SetPropertyValue_InContainer(&OtherActor, true);
+		UCompositeLayerPlate* OtherPlate = NewObject<UCompositeLayerPlate>(&OtherActor);
+		OtherActor.SetCompositeLayers({ OtherPlate });
+		OtherPlate->SetPlateMode(ECompositePlateMode::Texture);
+		OtherPlate->SetIsHoldoutEnabled(false);
+		OtherPlate->SetCompositeMeshes({ FirstMesh });
+		ASSERT_THAT(IsTrue(Actor->IsRendering()));
+		ASSERT_THAT(IsTrue(OtherActor.IsRendering()));
+
+		for (bool bEditorEdit : { false, true })
+		{
+			Plate->SetCompositeMeshes({ FirstMesh });
+			ASSERT_THAT(IsTrue(FirstMesh->GetStaticMeshComponent()->bHoldout));
+			EditMeshList(Plate, {}, bEditorEdit);
+			ASSERT_THAT(IsFalse(FirstMesh->GetStaticMeshComponent()->bHoldout));
+		}
+		// A removed plate's callback can survive release while another actor still uses the mesh.
+		// Removing the final mesh reference must discard that stale callback too.
+		Plate->SetCompositeMeshes({ FirstMesh });
+		OtherPlate->SetCompositeMeshes({ FirstMesh });
+		OtherActor.SetCompositeLayers({});
+		Plate->SetCompositeMeshes({});
+		ASSERT_THAT(IsFalse(FirstMesh->GetStaticMeshComponent()->HasAssetUserDataOfClass(UCompositeAssetUserData::StaticClass())));
+	}
+
+	TEST_METHOD(MeshListEditsPreserveRetainedMeshVisibility)
+	{
+		Actor->SetIsActive(true);
+		for (bool bEditorEdit : { false, true })
+		{
+			Plate->SetCompositeMeshes({ FirstMesh });
+			FirstMesh->GetStaticMeshComponent()->SetVisibility(false);
+			SecondMesh->GetStaticMeshComponent()->SetVisibility(false);
+
+			EditMeshList(Plate, { FirstMesh, SecondMesh }, bEditorEdit);
+			ASSERT_THAT(IsFalse(FirstMesh->GetStaticMeshComponent()->GetVisibleFlag()));
+			ASSERT_THAT(IsTrue(SecondMesh->GetStaticMeshComponent()->GetVisibleFlag()));
+
+			EditMeshList(Plate, { FirstMesh, SecondMesh }, bEditorEdit);
+			ASSERT_THAT(IsFalse(FirstMesh->GetStaticMeshComponent()->GetVisibleFlag()));
+
+			EditMeshList(Plate, { FirstMesh }, bEditorEdit);
+			ASSERT_THAT(IsFalse(FirstMesh->GetStaticMeshComponent()->GetVisibleFlag()));
+		}
+	}
+
+	TEST_METHOD(RenderingPlateRespectsDisabledVisibilityControlWhenAddingHiddenMesh)
+	{
+		Actor->SetIsActive(true);
+		Plate->SetControlMeshVisibility(false);
+		FirstMesh->GetStaticMeshComponent()->SetVisibility(false);
+		Plate->SetCompositeMeshes({ FirstMesh });
+		ASSERT_THAT(IsFalse(FirstMesh->GetStaticMeshComponent()->GetVisibleFlag()));
 	}
 
 	TEST_METHOD(LayerStackSetterUpdatesPlateMode)

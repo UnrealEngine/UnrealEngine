@@ -60,6 +60,10 @@ FCompositeEditorStyle::FCompositeEditorStyle()
 	Set("ClassIcon.CompositePassLumaKeyer", new IMAGE_BRUSH_SVG("Editor/Icons/Chromakey", Icon16x16));
 	Set("ClassIcon.CompositePassTransform2D", new CORE_IMAGE_BRUSH_SVG("Starship/EditorViewport/translate", Icon16x16));
 	Set("ClassIcon.CompositePassTranslucency", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Transparency", Icon16x16));
+	Set("ClassIcon.CompositePassDilation", new IMAGE_BRUSH_SVG("Editor/Icons/DilatePass_16", Icon16x16));
+	Set("ClassIcon.CompositePassDistortion", new IMAGE_BRUSH_SVG("Editor/Icons/DistortionPass_16", Icon16x16));
+	Set("ClassIcon.CompositePassRenderTargetExtraction", new CORE_IMAGE_BRUSH_SVG("Starship/AssetIcons/TextureRenderTarget2D_16", Icon16x16));
+	Set("ClassIcon.CompositePassSegmentation", new IMAGE_BRUSH_SVG("Editor/Icons/SegmentationPass_16", Icon16x16));
 	
     Set("CompositeEditor.Passes.Media", new CORE_IMAGE_BRUSH_SVG("Starship/AssetIcons/MediaPlayer_16", Icon16x16));
 	Set("CompositeEditor.Passes.Scene", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Levels", Icon16x16));
