@@ -24,8 +24,13 @@ static uint64 LoadAssetRegistry(FCookedPackageStore* InPackageStore, const FStri
 
 	if (InPackageStore && InPackageStore->HasZenStoreClient() && InAssetRegistryChunkId.IsValid())
 	{
-		FIoBuffer Buffer;
-		Buffer = InPackageStore->ReadChunk(InAssetRegistryChunkId).ConsumeValueOrDie();
+		TIoStatusOr<FIoBuffer> BufferStatus = InPackageStore->ReadChunk(InAssetRegistryChunkId);
+		if (!BufferStatus.IsOk())
+		{
+			UE_LOGF(LogIoStore, Error, "Failed to read development asset registry '%ls' from Zen: %ls", *InAssetRegistryFileName, *BufferStatus.Status().ToString());
+			return 0;
+		}
+		FIoBuffer Buffer = BufferStatus.ConsumeValueOrDie();
 		uint64 DevArHash = UE::Cook::FCookMetadataState::ComputeHashOfDevelopmentAssetRegistry(Buffer.GetView());
 
 		FLargeMemoryReader MemoryReader(Buffer.GetData(), Buffer.GetSize());
@@ -113,6 +118,11 @@ static FString FindZenDevelopmentAssetRegistry(FCookedPackageStore& InPackageSto
 	FCbObject ProjectInfo = ProjectInfoStatus.ConsumeValueOrDie();
 	FString ProjectFile(ProjectInfo["projectfile"].AsString());
 	FString ProjectName = FPaths::GetBaseFilename(ProjectFile);
+	if (ProjectName.IsEmpty() && FPaths::IsProjectFilePathSet())
+	{
+		// A project created over a non-local connection records no project file.
+		ProjectName = FPaths::GetBaseFilename(FPaths::GetProjectFilePath());
+	}
 	if (ProjectName.IsEmpty())
 	{
 		return FString();
