@@ -1027,8 +1027,10 @@ bool FUnrealCanvasAssetFfmpegLaunchArgument::RunTest(const FString& Parameters)
 	TestEqual(TEXT("a main release needs no plugin CL"), IsServerVersionSupported(FServerVersion{0, 22, 0}), !bTakesEap);
 	TestEqual(TEXT("an eap release is listed only on the eap line"), IsServerVersionSupported(FServerVersion{0, 21, 1}), bTakesEap);
 	TestEqual(TEXT("an eap patch release needs no plugin CL"), IsServerVersionSupported(FServerVersion{0, 21, 2}), bTakesEap);
-	TestFalse(TEXT("the range has a ceiling"), IsServerVersionSupported(FServerVersion{1, 0, 0}));
-	TestFalse(TEXT("the ceiling holds on the eap line"), IsServerVersionSupported(FServerVersion{1, 0, 1}));
+	TestEqual(TEXT("1.0.0 is a non-breaking bump on the main line"), IsServerVersionSupported(FServerVersion{1, 0, 0}), !bTakesEap);
+	TestEqual(TEXT("1.0.1 is a non-breaking bump on the eap line"), IsServerVersionSupported(FServerVersion{1, 0, 1}), bTakesEap);
+	TestFalse(TEXT("the range has a ceiling"), IsServerVersionSupported(FServerVersion{2, 0, 0}));
+	TestFalse(TEXT("the ceiling holds on the eap line"), IsServerVersionSupported(FServerVersion{2, 0, 1}));
 	TestTrue(TEXT("old server gets no unknown flag"),
 		BuildFfmpegArgument(Path, OldVersion.IsAtLeast(0, 12, 0)).IsEmpty());
 	TestEqual(TEXT("installed manifest-derived path with spaces is quoted"),

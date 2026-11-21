@@ -660,11 +660,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasDecisionServerVersionMismatchRefus
 bool FUnrealCanvasDecisionServerVersionMismatchRefuses::RunTest(const FString& Parameters)
 {
 	// The manifest ships a server the plugin cannot launch. Offering the install
-	// would burn a 57 MB extract on a build the range gate rejects. A major-version
-	// jump, so this stays out of range however far MAX is raised inside 0.x.
+	// would burn a 57 MB extract on a build the range gate rejects. One major above
+	// the ceiling, derived from MAX so it stays out of range whenever MAX is raised.
+	const UE::UnrealCanvasBridge::Private::FServerVersion& Max = UE::UnrealCanvasBridge::Private::UNREALCANVAS_SERVER_MAX_VERSION;
+	const FString NextMajor = FString::Printf(TEXT("%u.5.0"), Max.Major + 1);
 	FUnrealCanvasReleaseInfo Manifest;
-	Manifest.Version = TEXT("v1.5.0");
-	Manifest.ServerVersion = TEXT("1.5.0");
+	Manifest.Version = TEXT("v") + NextMajor;
+	Manifest.ServerVersion = NextMajor;
 	Manifest.Platforms.Add(GetRunningPlatformKey(), FUnrealCanvasPlatformAsset());
 
 	FText Reason;
