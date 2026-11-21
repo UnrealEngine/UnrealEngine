@@ -23,6 +23,7 @@ namespace UE::AIAssistant
 {
 	class FConversationNotifications;
 	class FNotificationPresenter;
+	class FPageNotifications;
 }
 
 class SAIAssistantWebBrowser;
@@ -164,6 +165,8 @@ private:
 	TSharedPtr<UE::AIAssistant::FConversationNotifications> ConversationNotifications;
 	TSharedPtr<UE::AIAssistant::FNotificationPresenter> NotificationPresenter;
 	FTSTicker::FDelegateHandle NotificationRefreshTickerHandle;
+	// The pop-ups the current page asked for. Valid from startup to shutdown while Slate runs.
+	TSharedPtr<UE::AIAssistant::FPageNotifications> PageNotifications;
 
 	FDelegateHandle StatusBarPanelDrawerSummonHandle;
 	UE::ToolsetRegistry::FDelegateHandleRaii OnPostEngineInitHandle;

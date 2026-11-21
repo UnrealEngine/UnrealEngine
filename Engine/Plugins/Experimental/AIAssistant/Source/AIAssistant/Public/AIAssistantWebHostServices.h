@@ -17,6 +17,7 @@
 #include "AIAssistantAssetTypes.h"
 #include "AIAssistantCurrentConfig.h"
 #include "AIAssistantCodeEditorTypes.h"
+#include "AIAssistantPageNotificationTypes.h"
 #include "AIAssistantSettingsTypes.h"
 #include "AIAssistantStagingBackend.h"
 #include "AIAssistantToolAccessPreference.h"
@@ -65,6 +66,9 @@ namespace UE::AIAssistant
 		// Opens a code snippet from the page in the user's code editor, such as Visual Studio Code. An unset function
 		// leaves the page without the action.
 		TFunction<void(const FOpenInCodeEditorRequest&)> OpenInCodeEditor;
+		// Shows a pop-up the page asks for, and calls OnConfirm when the user clicks its confirm button. An unset
+		// function leaves the page without pop-ups.
+		TFunction<void(const FShowNotificationRequest&, TFunction<void()> OnConfirm)> ShowNotification;
 		TFunction<TFuture<TValueOrError<FString, FString>>(const FString&, const FString&, UE::ToolsetRegistry::FToolCallContext)> ExecuteTool;
 		TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> ToolsetRegistry;
 		// Agent environment name to report to the backend. When empty, the name follows the

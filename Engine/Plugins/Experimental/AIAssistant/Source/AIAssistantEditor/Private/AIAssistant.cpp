@@ -10,6 +10,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformTime.h"
+#include "Layout/WidgetPath.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Slate/SceneViewport.h"
 #include "Styling/CoreStyle.h"
@@ -33,6 +34,7 @@
 #include "AIAssistantNotificationOutputs.h"
 #include "AIAssistantNotificationPresenter.h"
 #include "AIAssistantNotificationSettings.h"
+#include "AIAssistantPageNotifications.h"
 #include "AIAssistantSlateQuerier.h"
 #include "AIAssistantStatusBarBadge.h"
 #include "AIAssistantStyle.h"
@@ -227,6 +229,26 @@ namespace
 	if (FSlateApplication::IsInitialized())
 	{
 		StartNotificationPresenter();
+		PageNotifications = MakeShared<UE::AIAssistant::FPageNotifications>(
+			[this]() -> bool
+			{
+				// Another application can cover the editor. A tab behind another tab, or in a closed drawer, is not under
+				// any window.
+				FWidgetPath Path;
+				return AIAssistantWebBrowserWidget.IsValid() && FSlateApplication::Get().IsActive()
+					&& FSlateApplication::Get().FindPathToWidget(AIAssistantWebBrowserWidget.ToSharedRef(), Path)
+					&& Path.IsValid() && !Path.GetWindow()->IsWindowMinimized();
+			},
+			[this]() -> void
+			{
+				// Like the status bar button, opens the panel in the main window's drawer unless it is docked elsewhere.
+				FWidgetPath MainWindowPath;
+				if (const TSharedPtr<SWindow> MainWindow = FGlobalTabmanager::Get()->GetRootWindow())
+				{
+					FSlateApplication::Get().FindPathToWidget(MainWindow.ToSharedRef(), MainWindowPath);
+				}
+				OnOpenPluginTab(MainWindowPath);
+			});
 	}
 
 	PluginCommands = MakeShareable(new FUICommandList);
@@ -304,6 +326,7 @@ namespace
 
 	UnregisterStatusBarPanelDrawerSummon();
 	StopNotificationPresenter();
+	PageNotifications.Reset();
 	ConversationNotifications.Reset();
 	InputProcessor.Reset();
 
@@ -594,6 +617,10 @@ void FAIAssistantModule::StartNotificationPresenter()
 				{
 					NotificationPresenter->Refresh();
 				}
+				if (PageNotifications.IsValid())
+				{
+					PageNotifications->CloseIfPanelVisible();
+				}
 				return true;
 			}),
 		NotificationRefreshPeriodSeconds);
@@ -619,6 +646,10 @@ TSharedRef<SDockTab> FAIAssistantModule::OnSpawnPluginTab(const FSpawnTabArgs& S
 				ExternalAgentSwitchWait.Reset();
 				// A closed panel runs no agent, so a selected agent that cannot start keeps none.
 				WebBrowserExternalAgent.Reset();
+				if (PageNotifications.IsValid())
+				{
+					PageNotifications->CloseAll();
+				}
 			});
 
 	AIAssistantWebBrowserWidget = CreateWebBrowserWidget();
@@ -633,12 +664,27 @@ TSharedRef<SDockTab> FAIAssistantModule::OnSpawnPluginTab(const FSpawnTabArgs& S
 
 TSharedRef<SAIAssistantWebBrowser> FAIAssistantModule::CreateWebBrowserWidget()
 {
+	UE::AIAssistant::FWebHostServices HostServices = UE::AIAssistant::CreateEditorWebApplicationHostServices();
+	if (PageNotifications.IsValid())
+	{
+		// The pop-ups of a replaced browser's page would act on a page that is gone.
+		PageNotifications->CloseAll();
+		HostServices.ShowNotification =
+			[WeakPageNotifications = PageNotifications.ToWeakPtr()](
+				const UE::AIAssistant::FShowNotificationRequest& Request, TFunction<void()> OnConfirm) -> void
+		{
+			if (const TSharedPtr<UE::AIAssistant::FPageNotifications> Notifications = WeakPageNotifications.Pin())
+			{
+				Notifications->Show(Request, MoveTemp(OnConfirm));
+			}
+		};
+	}
 	// Work around for the web browser drawing out of bounds while doing the on demand clipping
 	TSharedRef<SAIAssistantWebBrowser> WebBrowser = SNew(SAIAssistantWebBrowser)
 		.Clipping(EWidgetClipping::ClipToBounds)
 		.CurrentConfig(CurrentConfig)
 		.ConversationNotifications(ConversationNotifications)
-		.HostServices(UE::AIAssistant::CreateEditorWebApplicationHostServices());
+		.HostServices(MoveTemp(HostServices));
 	WebBrowserExternalAgent = CurrentConfig->GetLoadedExternalAgent();
 	ConversationUpdatedHandle = WebBrowser->OnConversationUpdated.AddLambda(
 		[this, WeakWebBrowser = WebBrowser.ToWeakPtr()](const UE::AIAssistant::FConversationUpdateEvent& Event) -> void
@@ -669,6 +715,10 @@ TSharedRef<SAIAssistantWebBrowser> FAIAssistantModule::CreateWebBrowserWidget()
 			if (WeakWebBrowser.Pin() == AIAssistantWebBrowserWidget)
 			{
 				ExternalAgentSwitchWait.Reset();
+				if (PageNotifications.IsValid())
+				{
+					PageNotifications->CloseAll();
+				}
 			}
 		});
 	return WebBrowser;

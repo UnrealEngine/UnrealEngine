@@ -31,6 +31,13 @@ public:
 	UE::AIAssistant::FNotificationPreferences ToPreferences() const;
 
 	/**
+	 * Show a pop-up in the editor when a conversation needs you or the assistant has something
+	 * to tell you while you cannot see the assistant panel.
+	 */
+	UPROPERTY(EditAnywhere, config, Category = "Pop-ups")
+	bool bShowPopups = true;
+
+	/**
 	 * Flash the editor's taskbar button when a conversation finishes or needs you while the
 	 * editor is in the background.
 	 */

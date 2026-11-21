@@ -406,6 +406,9 @@ namespace UE::AIAssistant
 		// Handle the frontend asking to open a file in the user's code editor.
 		AIASSISTANT_API void OnOpenInCodeEditor(const FOpenInCodeEditorRequest& Request);
 
+		// Handle the frontend asking for a pop-up. Its confirm button reaches only the page that asked.
+		AIASSISTANT_API void OnShowNotification(const FShowNotificationRequest& Request);
+
 		// Handle stop generating notification from the frontend.
 		AIASSISTANT_API void OnStopGenerating(const FConversationId& ConversationId);
 
@@ -514,6 +517,8 @@ namespace UE::AIAssistant
 		TOptional<TTuple<FString, FString>> OnOpenSettingsHandle;
 		// Handle for open-in-code-editor callback registration.
 		TOptional<TTuple<FString, FString>> OnOpenInCodeEditorHandle;
+		// Handle for show-notification callback registration.
+		TOptional<TTuple<FString, FString>> OnShowNotificationHandle;
 		// The set of message IDs that have been processed previously.
 		TSet<FMessageId> ProcessedMessageIds;
 		// Set of tool call IDs that have been processed.

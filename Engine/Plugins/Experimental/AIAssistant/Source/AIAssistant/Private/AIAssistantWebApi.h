@@ -18,6 +18,7 @@
 #include "AIAssistantAgentEnvironmentTypes.h"
 #include "AIAssistantConversationTypes.h"
 #include "AIAssistantCodeEditorTypes.h"
+#include "AIAssistantPageNotificationTypes.h"
 #include "AIAssistantSettingsTypes.h"
 #include "AIAssistantStagingBackend.h"
 #include "AIAssistantToolAccessPreference.h"
@@ -235,6 +236,18 @@ namespace UE::AIAssistant
 
 		// Unregister open-in-code-editor callback.
 		void UnregisterOnOpenInCodeEditor(const FEventCallbackHandle& Registration);
+
+		using FOnShowNotificationCallback = TFunction<void(FShowNotificationRequest)>;
+
+		// Register a callback for when the frontend asks the host to show a pop-up.
+		TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnShowNotification(
+			FOnShowNotificationCallback OnShowNotification);
+
+		// Unregister show-notification callback.
+		void UnregisterOnShowNotification(const FEventCallbackHandle& Registration);
+
+		// Tell the frontend that the user clicked the confirm button of the pop-up with this ID.
+		void NotificationConfirmed(const FString& Id);
 
 	protected:
 		// Format a function call of a member with result handling.

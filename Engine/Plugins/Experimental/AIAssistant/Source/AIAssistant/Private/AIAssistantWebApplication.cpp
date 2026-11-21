@@ -1438,6 +1438,42 @@ namespace UE::AIAssistant
 		}
 	}
 
+	void FWebApplication::OnShowNotification(const FShowNotificationRequest& Request)
+	{
+		if (!HostServices.ShowNotification)
+		{
+			return;
+		}
+		uint32 RequestPageStateGeneration = 0;
+		{
+			UE::TUniqueLock StateLock(StateMutex);
+			RequestPageStateGeneration = PageStateGeneration;
+		}
+		HostServices.ShowNotification(
+			Request,
+			[WeakThis = SharedThis(this).ToWeakPtr(), RequestPageStateGeneration, Id = Request.Id]()
+			{
+				const TSharedPtr<FWebApplication> This = WeakThis.Pin();
+				if (!This)
+				{
+					return;
+				}
+				{
+					UE::TUniqueLock StateLock(This->StateMutex);
+					// A later page does not know the ID.
+					if (This->PageStateGeneration != RequestPageStateGeneration)
+					{
+						return;
+					}
+				}
+				This->WithWebApi(
+					[&Id](FWebApi& WebApi)
+					{
+						WebApi.NotificationConfirmed(Id);
+					});
+			});
+	}
+
 	bool FWebApplication::SupportsAgentSelection() const
 	{
 		return OnAgentSelectHandle.IsSet();
@@ -1777,7 +1813,8 @@ namespace UE::AIAssistant
 			&& (!HostServices.SelectAgent || !HostServices.GetAvailableAgents
 				|| OnAgentSelectHandle.IsSet())
 			&& (!HostServices.OpenSettings || OnOpenSettingsHandle.IsSet())
-			&& (!HostServices.OpenInCodeEditor || OnOpenInCodeEditorHandle.IsSet()))
+			&& (!HostServices.OpenInCodeEditor || OnOpenInCodeEditorHandle.IsSet())
+			&& (!HostServices.ShowNotification || OnShowNotificationHandle.IsSet()))
 		{
 			return;
 		}
@@ -2089,6 +2126,14 @@ namespace UE::AIAssistant
 						&FWebApplication::OnOpenInCodeEditorHandle,
 						TEXT("registerOnOpenInCodeEditor unavailable; the page cannot open files in the code editor"));
 				}
+
+				if (This->HostServices.ShowNotification && !This->OnShowNotificationHandle.IsSet())
+				{
+					This->RegisterOptionalPageCallback(
+						WebApi, &FWebApi::RegisterOnShowNotification, &FWebApplication::OnShowNotification,
+						&FWebApplication::OnShowNotificationHandle,
+						TEXT("registerOnShowNotification unavailable; the page cannot show editor pop-ups"));
+				}
 			});
 	}
 
@@ -2283,6 +2328,10 @@ namespace UE::AIAssistant
 			{
 				MaybeWebApi->UnregisterOnOpenInCodeEditor(*OnOpenInCodeEditorHandle);
 			}
+			if (OnShowNotificationHandle.IsSet())
+			{
+				MaybeWebApi->UnregisterOnShowNotification(*OnShowNotificationHandle);
+			}
 		}
 		OnConversationUpdateHandle.Reset();
 		OnNotificationCountsHandle.Reset();
@@ -2297,6 +2346,7 @@ namespace UE::AIAssistant
 		OnAgentSelectHandle.Reset();
 		OnOpenSettingsHandle.Reset();
 		OnOpenInCodeEditorHandle.Reset();
+		OnShowNotificationHandle.Reset();
 	}
 
 	void FWebApplication::ResetPageState()

@@ -52,10 +52,10 @@ namespace UE::AIAssistant
 			END_JSON_SERIALIZER
 		};
 
-		// Agent the user picked in the frontend's selector.
-		struct FOnAgentSelectOptions : public FJsonSerializable
+		// An ID passed between the frontend and the editor: the agent the user picked in the selector, from the last
+		// SetAvailableAgents call, or the pop-up whose confirm button the user clicked.
+		struct FIdPayload : public FJsonSerializable
 		{
-			// ID of an entry in the last SetAvailableAgents call.
 			FString Id;
 
 			BEGIN_JSON_SERIALIZER
@@ -410,10 +410,10 @@ try {
 	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
 		FWebApi::RegisterOnAgentSelect(FOnAgentSelectCallback OnAgentSelect)
 	{
-		return RegisterEventCallback<FOnAgentSelectOptions>(
+		return RegisterEventCallback<FIdPayload>(
 			TEXT("registerOnAgentSelect"),
-			[OnAgentSelect = MoveTemp(OnAgentSelect)](const FOnAgentSelectOptions& Options) {
-				OnAgentSelect(Options.Id);
+			[OnAgentSelect = MoveTemp(OnAgentSelect)](const FIdPayload& Payload) {
+				OnAgentSelect(Payload.Id);
 				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
 			});
 	}
@@ -453,6 +453,29 @@ try {
 	void FWebApi::UnregisterOnOpenInCodeEditor(const FEventCallbackHandle& Handle)
 	{
 		UnregisterEventCallback(TEXT("unregisterOnOpenInCodeEditor"), Handle);
+	}
+
+	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
+		FWebApi::RegisterOnShowNotification(FOnShowNotificationCallback OnShowNotification)
+	{
+		return RegisterEventCallback<FShowNotificationRequest>(
+			TEXT("registerOnShowNotification"),
+			[OnShowNotification = MoveTemp(OnShowNotification)](const FShowNotificationRequest& Request) {
+				OnShowNotification(Request);
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+			});
+	}
+
+	void FWebApi::UnregisterOnShowNotification(const FEventCallbackHandle& Handle)
+	{
+		UnregisterEventCallback(TEXT("unregisterOnShowNotification"), Handle);
+	}
+
+	void FWebApi::NotificationConfirmed(const FString& Id)
+	{
+		FIdPayload Payload;
+		Payload.Id = Id;
+		(void)ExecuteFunctionWithJsonArgument(*WebApiObjectName, TEXT("notificationConfirmed"), Payload);
 	}
 
 	void FWebApi::UnregisterEventCallback(

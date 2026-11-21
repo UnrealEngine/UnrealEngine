@@ -7499,6 +7499,137 @@ void FAIAssistantToolCallToolsetSpec::Define()
 		});
 	}
 
+	BEGIN_DEFINE_SPEC(
+		FAIAssistantWebApplicationShowNotificationSpec,
+		"AIAssistant.Assistant.WebApplication.ShowNotification",
+		AIAssistantTest::Flags)
+
+		TArray<FShowNotificationRequest> Shown;
+		TArray<TFunction<void()>> Confirms;
+
+		FWebHostServices MakeHostServices()
+		{
+			FWebHostServices HostServices;
+			HostServices.ShowNotification = [this](const FShowNotificationRequest& Request, TFunction<void()> OnConfirm)
+			{
+				Shown.Add(Request);
+				Confirms.Add(MoveTemp(OnConfirm));
+			};
+			return HostServices;
+		}
+
+		// Completes the page's registration and returns the callback the page calls, or empty if it did not register.
+		FString Register(FFakeWebApi& WebApi, const TCHAR* Handle)
+		{
+			const TArray<FFakeWebApi::FExecutedAsyncFunction> Registrations =
+				WebApi.FindExecutedAsyncFunctions(nullptr, TEXT("registerOnShowNotification"));
+			if (!TestEqual(TEXT("NumRegistrations"), Registrations.Num(), 1))
+			{
+				return FString();
+			}
+			WebApi.CompleteAsyncFunction(Registrations[0], Handle, false);
+			return WebApi.RegisteredCallbackHandlerIds.IsEmpty() ? FString() : WebApi.RegisteredCallbackHandlerIds.Last();
+		}
+
+		static int32 NumConfirmed(const FFakeWebApi& WebApi)
+		{
+			return WebApi.FindExecutedAsyncFunctions(nullptr, TEXT("notificationConfirmed")).Num();
+		}
+
+	END_DEFINE_SPEC(FAIAssistantWebApplicationShowNotificationSpec)
+
+	void FAIAssistantWebApplicationShowNotificationSpec::Define()
+	{
+		BeforeEach([this]
+		{
+			Shown.Reset();
+			Confirms.Reset();
+		});
+
+		It(TEXT("forwards the page's request and tells the page when the user confirms"), [this]
+		{
+			FWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), MakeHostServices());
+			if (!TestTrue(TEXT("Initialized"), WebApplicationWithTracker.EnsureInitialized()))
+			{
+				return;
+			}
+			const TSharedPtr<FFakeWebApi> WebApi = WebApplicationWithTracker.GetWebApi();
+			if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+			{
+				return;
+			}
+			const FString Callback = Register(*WebApi, TEXT("1"));
+			if (!TestFalse(TEXT("HasCallback"), Callback.IsEmpty()))
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(
+				Callback,
+				TEXT(R"({"id":"conversation-1","message":"Chat needs your attention",)")
+				TEXT(R"("confirmLabel":"Open conversation","autoCloseSeconds":8})"),
+				false);
+			WebApi->InvokeCallback(Callback, TEXT(R"({"id":"credits","message":"Credits are low"})"), false);
+			if (!TestEqual(TEXT("NumShown"), Shown.Num(), 2))
+			{
+				return;
+			}
+			TestEqual(TEXT("Id"), Shown[0].Id, FString(TEXT("conversation-1")));
+			TestEqual(TEXT("Message"), Shown[0].Message, FString(TEXT("Chat needs your attention")));
+			TestEqual(TEXT("ConfirmLabel"), Shown[0].ConfirmLabel, FString(TEXT("Open conversation")));
+			TestEqual(TEXT("AutoCloseSeconds"), Shown[0].AutoCloseSeconds, 8.0);
+			TestEqual(TEXT("DefaultAutoCloseSeconds"), Shown[1].AutoCloseSeconds, 0.0);
+			TestTrue(TEXT("DefaultConfirmLabel"), Shown[1].ConfirmLabel.IsEmpty());
+
+			TestEqual(TEXT("ConfirmedBeforeClick"), NumConfirmed(*WebApi), 0);
+			Confirms[0]();
+			WebApi->TestExpectAsyncFunctionCall(
+				*this, nullptr, TEXT("notificationConfirmed"), TEXT(R"({"id":"conversation-1"})"));
+		});
+
+		It(TEXT("does not tell a later page about an earlier page's pop-up"), [this]
+		{
+			FWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), MakeHostServices());
+			if (!TestTrue(TEXT("Initialized"), WebApplicationWithTracker.EnsureInitialized()))
+			{
+				return;
+			}
+			const TSharedPtr<FFakeWebApi> FirstWebApi = WebApplicationWithTracker.GetWebApi();
+			if (!TestTrue(TEXT("HasFirstWebApi"), FirstWebApi.IsValid()))
+			{
+				return;
+			}
+			const FString Callback = Register(*FirstWebApi, TEXT("1"));
+			if (!TestFalse(TEXT("HasCallback"), Callback.IsEmpty()))
+			{
+				return;
+			}
+			FirstWebApi->InvokeCallback(Callback, TEXT(R"({"id":"conversation-1","message":"Needs you"})"), false);
+			if (!TestEqual(TEXT("NumShown"), Shown.Num(), 1))
+			{
+				return;
+			}
+
+			WebApplicationWithTracker.NavigateToMainUrl();
+			if (!TestTrue(TEXT("Reinitialized"), WebApplicationWithTracker.TestInitialized()))
+			{
+				return;
+			}
+			const TSharedPtr<FFakeWebApi> SecondWebApi = WebApplicationWithTracker.GetWebApi();
+			if (!TestTrue(TEXT("HasSecondWebApi"), SecondWebApi.IsValid()))
+			{
+				return;
+			}
+			if (!TestFalse(TEXT("SecondPageRegistered"), Register(*SecondWebApi, TEXT("2")).IsEmpty()))
+			{
+				return;
+			}
+			Confirms[0]();
+			TestEqual(TEXT("FirstPageConfirmed"), NumConfirmed(*FirstWebApi), 0);
+			TestEqual(TEXT("SecondPageConfirmed"), NumConfirmed(*SecondWebApi), 0);
+		});
+	}
+
 }
 
 #endif
