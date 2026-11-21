@@ -249,16 +249,16 @@ bool FUnrealCanvasRemoteStoreUrl::RunTest(const FString& Parameters)
 	UUnrealCanvasBridgeSettings* Settings = NewObject<UUnrealCanvasBridgeSettings>();
 	Settings->BuildSource = EUnrealCanvasBuildSource::Artifactory;
 	Settings->ArtifactoryServerUrl = TEXT("  https://example.invalid/canvas-prototype//  ");
-	TestEqual(TEXT("trailing slashes and whitespace tolerated"), Settings->GetEffectiveArtifactoryUrl(), Store);
-	TestTrue(TEXT("a usable URL selects Artifactory"), Settings->UsesArtifactoryBuilds());
+	TestEqual(TEXT("trailing slashes and whitespace tolerated"), Settings->GetEffectiveStoreUrl(), Store);
+	TestTrue(TEXT("a usable URL selects Artifactory"), Settings->UsesRemoteBuilds());
 	Settings->ArtifactoryServerUrl = TEXT("http://example.invalid/canvas-prototype");
-	TestTrue(TEXT("http is never used"), Settings->GetEffectiveArtifactoryUrl().IsEmpty());
-	TestFalse(TEXT("Artifactory without a usable URL falls back to local paths"), Settings->UsesArtifactoryBuilds());
+	TestTrue(TEXT("http is never used"), Settings->GetEffectiveStoreUrl().IsEmpty());
+	TestFalse(TEXT("Artifactory without a usable URL falls back to local paths"), Settings->UsesRemoteBuilds());
 	Settings->ArtifactoryServerUrl.Empty();
-	TestFalse(TEXT("an empty URL falls back to local paths"), Settings->UsesArtifactoryBuilds());
+	TestFalse(TEXT("an empty URL falls back to local paths"), Settings->UsesRemoteBuilds());
 	Settings->ArtifactoryServerUrl = Store;
 	Settings->BuildSource = EUnrealCanvasBuildSource::LocalPaths;
-	TestTrue(TEXT("Local paths makes no request"), Settings->GetEffectiveArtifactoryUrl().IsEmpty());
+	TestTrue(TEXT("Local paths makes no request"), Settings->GetEffectiveStoreUrl().IsEmpty());
 	return true;
 }
 
@@ -330,6 +330,94 @@ bool FUnrealCanvasRemoteDropdownGroups::RunTest(const FString& Parameters)
 		TestTrue(TEXT("pr row is remote"), Pr->bIsRemote);
 		TestTrue(TEXT("pr row is labelled by PR"), Pr->GetDisplayText().ToString().StartsWith(TEXT("PR #1316: ")));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasRemoteDownloadBase,
+	"UnrealCanvas.Install.RemoteCatalog.DownloadBase",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUnrealCanvasRemoteDownloadBase::RunTest(const FString& Parameters)
+{
+	// The public release store's shape: manifests in the store, zips under download_base.
+	auto MakeIndex = [](const FString& DownloadBaseField)
+	{
+		return FString::Printf(TEXT(R"JSON({"schema": 1, %s "channels": {"release": [
+			{"version": "v0.24.0", "path": "release/v0.24.0/", "manifest": "release/v0.24.0/%s",
+			 "build_channel": "stable", "commit_date": "2026-11-13T15:41:49-08:00", "released_at": "2026-11-14T00:07:15Z",
+			 "server_version": "0.24.0", "platforms": ["windows-x64", "macos-arm64", "linux-x64"]}]}})JSON"),
+			*DownloadBaseField, UE::UnrealCanvas::ExternalNames::ReleaseManifestName);
+	};
+
+	const FString Store = TEXT("https://store.example.invalid/UnrealCanvas/main");
+	const FString DownloadBase = TEXT("https://downloads.example.invalid/UnrealCanvas/releases/download");
+	const FString ZipName = FString::Printf(TEXT("%s-linux-x64.zip"), UE::UnrealCanvas::ExternalNames::ServerName);
+
+	const TOptional<FUnrealCanvasRemoteIndex> WithBase = ParseRemoteIndex(
+		MakeIndex(FString::Printf(TEXT(R"JSON("download_base": "%s",)JSON"), *DownloadBase)));
+	if (!TestTrue(TEXT("an index with a download_base parses"), WithBase.IsSet() && WithBase->Builds.Num() == 1))
+	{
+		return false;
+	}
+	TestEqual(TEXT("download_base is kept"), WithBase->DownloadBaseUrl, DownloadBase);
+	TestEqual(TEXT("zips come from the release named after the version"),
+		MakeDownloadUrl(Store, WithBase->DownloadBaseUrl, WithBase->Builds[0], ZipName),
+		DownloadBase + TEXT("/v0.24.0/") + ZipName);
+	TestEqual(TEXT("the manifest still comes from the store"),
+		MakeStoreUrl(Store, WithBase->Builds[0].ManifestPath),
+		Store + TEXT("/release/v0.24.0/") + UE::UnrealCanvas::ExternalNames::ReleaseManifestName);
+
+	const TOptional<FUnrealCanvasRemoteIndex> WithoutBase = ParseRemoteIndex(MakeIndex(FString()));
+	if (!TestTrue(TEXT("an index without a download_base parses"), WithoutBase.IsSet() && WithoutBase->Builds.Num() == 1))
+	{
+		return false;
+	}
+	TestTrue(TEXT("no download_base by default"), WithoutBase->DownloadBaseUrl.IsEmpty());
+	TestEqual(TEXT("zips come from beside the manifest"),
+		MakeDownloadUrl(Store, WithoutBase->DownloadBaseUrl, WithoutBase->Builds[0], ZipName),
+		Store + TEXT("/release/v0.24.0/") + ZipName);
+
+	TestTrue(TEXT("an unsafe zip name makes no URL"),
+		MakeDownloadUrl(Store, DownloadBase, WithBase->Builds[0], TEXT("../other.zip")).IsEmpty());
+
+	const TCHAR* BadBases[] =
+	{
+		TEXT(R"JSON("download_base": "http://downloads.example.invalid/releases",)JSON"),
+		TEXT(R"JSON("download_base": "https://downloads.example.invalid/releases/",)JSON"),
+		TEXT(R"JSON("download_base": "https://downloads.example.invalid/releases?x=1",)JSON"),
+		TEXT(R"JSON("download_base": "https://user:pw@downloads.example.invalid/releases",)JSON"),
+		TEXT(R"JSON("download_base": "",)JSON"),
+		TEXT(R"JSON("download_base": 7,)JSON"),
+	};
+	for (const TCHAR* BadBase : BadBases)
+	{
+		TestFalse(FString::Printf(TEXT("refused: %s"), BadBase), ParseRemoteIndex(MakeIndex(BadBase)).IsSet());
+	}
+
+	UUnrealCanvasBridgeSettings* Settings = NewObject<UUnrealCanvasBridgeSettings>();
+	TestNull(TEXT("the public store's URL is not a setting"),
+		UUnrealCanvasBridgeSettings::StaticClass()->FindPropertyByName(TEXT("ReleasesServerUrl")));
+	Settings->BuildSource = EUnrealCanvasBuildSource::LocalPaths;
+	TestFalse(TEXT("the default URL alone makes no request"), Settings->UsesRemoteBuilds());
+	Settings->BuildSource = EUnrealCanvasBuildSource::Releases;
+	TestEqual(TEXT("Releases reads the releases server"),
+		Settings->GetEffectiveStoreUrl(), FString(UE::UnrealCanvas::ExternalNames::PublicReleaseStoreUrl));
+	TestFalse(TEXT("the public store URL is one MakeStoreUrl accepts"),
+		MakeStoreUrl(Settings->GetEffectiveStoreUrl(), TEXT("index.json")).IsEmpty());
+	Settings->ArtifactoryServerUrl = TEXT("https://example.invalid/canvas-prototype");
+	TestEqual(TEXT("Releases ignores the Artifactory URL"),
+		Settings->GetEffectiveStoreUrl(), FString(UE::UnrealCanvas::ExternalNames::PublicReleaseStoreUrl));
+	TestTrue(TEXT("Releases lists the builds on its server"), Settings->UsesRemoteBuilds());
+	TestFalse(TEXT("Releases downloads nothing the user did not ask for"), Settings->DownloadsBuildsAutomatically());
+	Settings->BuildSource = EUnrealCanvasBuildSource::Artifactory;
+	TestTrue(TEXT("Artifactory downloads on its own"), Settings->DownloadsBuildsAutomatically());
+	Settings->ArtifactoryServerUrl.Reset();
+	TestFalse(TEXT("Artifactory without a URL downloads nothing"), Settings->DownloadsBuildsAutomatically());
+	Settings->BuildSource = EUnrealCanvasBuildSource::LocalPaths;
+	TestFalse(TEXT("Local paths downloads nothing"), Settings->DownloadsBuildsAutomatically());
+	Settings->BuildSource = EUnrealCanvasBuildSource::Artifactory;
+	Settings->ArtifactoryServerUrl = TEXT("http://example.invalid/builds");
+	TestFalse(TEXT("http is never used"), Settings->UsesRemoteBuilds());
 	return true;
 }
 

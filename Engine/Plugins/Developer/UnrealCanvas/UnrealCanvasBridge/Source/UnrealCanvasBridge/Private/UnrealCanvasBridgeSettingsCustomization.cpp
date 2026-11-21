@@ -61,21 +61,10 @@ void FUnrealCanvasBridgeSettingsCustomization::CustomizeDetails(IDetailLayoutBui
 		}
 	}
 
-	int32 NumListedVersions = 0;
-	for (const TSharedPtr<FUnrealCanvasVersionInfo>& Option : VersionOptions)
-	{
-		if (Option.IsValid() && !Option->bIsGroupHeader)
-		{
-			++NumListedVersions;
-		}
-	}
-
 	// Decided when the page opens, so a group never drops out from under an edit.
 	const UE::UnrealCanvasBridge::FUnrealCanvasSettingsVisibility Visibility = UE::UnrealCanvasBridge::DecideSettingsVisibility(
 		UE::UnrealCanvasBridge::ListsAllBuildSettings(),
-		*GetDefault<UUnrealCanvasBridgeSettings>(),
-		NumListedVersions,
-		UE::UnrealCanvasBridge::GetInstallRoot());
+		*GetDefault<UUnrealCanvasBridgeSettings>());
 
 	if (Visibility.bVersionSelection)
 	{
@@ -160,7 +149,7 @@ void FUnrealCanvasBridgeSettingsCustomization::AddVersionSelectionRows(IDetailLa
 	VersionCat.AddCustomRow(LOCTEXT("BuildServerRow", "Build Server"))
 	.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateLambda([]()
 	{
-		return GetDefault<UUnrealCanvasBridgeSettings>()->UsesArtifactoryBuilds() ? EVisibility::Visible : EVisibility::Collapsed;
+		return GetDefault<UUnrealCanvasBridgeSettings>()->UsesRemoteBuilds() ? EVisibility::Visible : EVisibility::Collapsed;
 	})))
 	.NameContent()
 	[
@@ -188,7 +177,7 @@ void FUnrealCanvasBridgeSettingsCustomization::AddVersionSelectionRows(IDetailLa
 		SNew(SButton)
 		.HAlign(HAlign_Left)
 		.ToolTipText(LOCTEXT("RefreshTip",
-			"Re-read the build server's list (Artifactory) or re-scan the builds folders (Local paths). In Latest mode this may also download a newer build or restart the server if the resolved version changes."))
+			"Re-read the build server's list (Artifactory) or re-scan the builds folders (Local paths). In Latest mode this may also download a newer build (Artifactory), offer one (Unreal Canvas releases), or restart the server if the resolved version changes."))
 		.OnClicked(this, &FUnrealCanvasBridgeSettingsCustomization::HandleRefreshVersionsClicked)
 		.Text(LOCTEXT("Refresh", "Refresh"))
 	];
