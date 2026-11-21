@@ -16,6 +16,7 @@
 #include "Math/Box2D.h"
 #include "UObject/BaseStructure.h"
 #include "NiagaraEmitter.h"
+#include "NiagaraExternalSystemEditorUtilities.h"
 #include "NiagaraParameterStore.h"
 #include "NiagaraSystem.h"
 #include "NiagaraTypes.h"
@@ -350,6 +351,80 @@ void FNiagaraSystemUserParameterOperationsSpec::Define()
 		FCoreUObjectDelegates::OnObjectModified.Remove(ModifiedHandle);
 		TestEqual(TEXT("Rejected destination does not modify the interface"), ModifiedInterfaces, 0);
 		TestEqual(TEXT("Rejected destination creates no transaction"), Transactions->GetQueueLength(), 0);
+	});
+
+	It("The external add keeps a configured data interface default, in one transaction that undo removes", [this]()
+	{
+		TStrongObjectPtr<UNiagaraDataInterfaceCurve> SourceCurve(NewObject<UNiagaraDataInterfaceCurve>());
+		SourceCurve->Curve.AddKey(0.0f, 2.0f);
+		SourceCurve->Curve.AddKey(1.0f, 8.0f);
+		FNiagaraExt_UserVariable Variable;
+		Variable.Name = FName("User.Curve");
+		Variable.Type = FNiagaraTypeDefinition(UNiagaraDataInterfaceCurve::StaticClass());
+		Variable.DefaultValue.Set(Variable.Type, FNiagaraVariant(SourceCurve.Get()));
+		const FNiagaraVariable CurveParameter(Variable.Type, Variable.Name);
+
+		FNiagaraExternalEditContext Context(System.Get());
+		UNiagaraExternalEditUtilities::AddUserVariable(System.Get(), Variable, Context);
+		TestTrue(TEXT("No errors are reported"), Context.Errors.IsEmpty());
+		UNiagaraDataInterfaceCurve* OwnedCurve = Cast<UNiagaraDataInterfaceCurve>(System->GetExposedParameters().GetDataInterface(CurveParameter));
+		if (!TestNotNull(TEXT("The system owns a curve for the variable"), OwnedCurve))
+		{
+			return;
+		}
+		TestTrue(TEXT("It is the system's own copy"), OwnedCurve != SourceCurve.Get() && OwnedCurve->GetOuter() == System.Get());
+		TestEqual(TEXT("With the configured keys"), OwnedCurve->Curve.Eval(1.0f), 8.0f);
+		TestEqual(TEXT("One transaction"), Transactions->GetQueueLength(), 1);
+		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("Undo removes the variable"), System->GetExposedParameters().IndexOf(CurveParameter), INDEX_NONE);
+
+		FNiagaraExt_UserVariable Mismatched = Variable;
+		Mismatched.Name = FName("User.Mismatched");
+		TStrongObjectPtr<UNiagaraDataInterfaceVectorCurve> WrongClass(NewObject<UNiagaraDataInterfaceVectorCurve>());
+		Mismatched.DefaultValue.Set(Mismatched.Type, FNiagaraVariant(WrongClass.Get()));
+		const int32 NumTransactions = Transactions->GetQueueLength();
+		FNiagaraExternalEditContext RefusedContext(System.Get());
+		UNiagaraExternalEditUtilities::AddUserVariable(System.Get(), Mismatched, RefusedContext);
+		TestFalse(TEXT("A default of another class is refused with an error"), RefusedContext.Errors.IsEmpty());
+		TestEqual(TEXT("Without adding the variable"), System->GetExposedParameters().IndexOf(FNiagaraVariable(Mismatched.Type, Mismatched.Name)), INDEX_NONE);
+		TestEqual(TEXT("Or recording a transaction"), Transactions->GetQueueLength(), NumTransactions);
+		TestTrue(TEXT("So the undone add can still be redone"), Transactions->CanRedo());
+	});
+
+	It("The external add refuses a user variable of the same name and another type, without writing", [this]()
+	{
+		const float Value = 1.25f;
+		FNiagaraExt_UserVariable FloatVariable;
+		FloatVariable.Name = FName("User.Swap");
+		FloatVariable.Type = FNiagaraTypeDefinition::GetFloatDef();
+		FloatVariable.DefaultValue.Set(FloatVariable.Type, FNiagaraVariant(&Value, sizeof(Value)));
+		FNiagaraExternalEditContext Context(System.Get());
+		UNiagaraExternalEditUtilities::AddUserVariable(System.Get(), FloatVariable, Context);
+		TestTrue(TEXT("The float is added"), Context.Errors.IsEmpty());
+
+		const int32 IntValue = 7;
+		FNiagaraExt_UserVariable IntVariable = FloatVariable;
+		IntVariable.Type = FNiagaraTypeDefinition::GetIntDef();
+		IntVariable.DefaultValue.Set(IntVariable.Type, FNiagaraVariant(&IntValue, sizeof(IntValue)));
+		const int32 NumTransactions = Transactions->GetQueueLength();
+		FNiagaraExternalEditContext CheckContext(System.Get());
+		TestFalse(TEXT("Another type of the same name is refused"), UNiagaraExternalEditUtilities::CanAddUserVariable(System.Get(), IntVariable, CheckContext));
+		FNiagaraExternalEditContext RefusedContext(System.Get());
+		UNiagaraExternalEditUtilities::AddUserVariable(System.Get(), IntVariable, RefusedContext);
+		TestTrue(TEXT("The add says to remove it first"), RefusedContext.Errors.Num() > 0 && RefusedContext.Errors.Last().ToString().Contains(TEXT("Remove it first")));
+		FNiagaraExt_UserVariable ShortName = IntVariable;
+		ShortName.Name = FName("Swap");
+		FNiagaraExternalEditContext ShortContext(System.Get());
+		TestFalse(TEXT("A name without the User namespace is the same variable"), UNiagaraExternalEditUtilities::CanAddUserVariable(System.Get(), ShortName, ShortContext));
+		TestEqual(TEXT("The int is not added"), System->GetExposedParameters().IndexOf(FNiagaraVariable(IntVariable.Type, IntVariable.Name)), INDEX_NONE);
+		TestEqual(TEXT("The float keeps its value"), System->GetExposedParameters().GetParameterValue<float>(FNiagaraVariable(FloatVariable.Type, FloatVariable.Name)), Value);
+		TestEqual(TEXT("No transaction is recorded"), Transactions->GetQueueLength(), NumTransactions);
+
+		const float NewValue = 2.5f;
+		FloatVariable.DefaultValue.Set(FloatVariable.Type, FNiagaraVariant(&NewValue, sizeof(NewValue)));
+		FNiagaraExternalEditContext UpdateContext(System.Get());
+		UNiagaraExternalEditUtilities::AddUserVariable(System.Get(), FloatVariable, UpdateContext);
+		TestTrue(TEXT("The same name and type updates the default"), UpdateContext.Errors.IsEmpty() && System->GetExposedParameters().GetParameterValue<float>(FNiagaraVariable(FloatVariable.Type, FloatVariable.Name)) == NewValue);
 	});
 }
 

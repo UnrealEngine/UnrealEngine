@@ -431,7 +431,9 @@ public:
 
 	/**
 	 * Adds or updates user variables on a system.
-	 * If a variable with the same name already exists, it will be replaced with the new definition.
+	 * A variable with the same name and type gets the new default and description; data interface defaults are copied into the system.
+	 * The same name with another type is refused: remove the old variable first (RemoveUserVariables) to change its type.
+	 * Every variable is checked before any is added, and a call refused by those checks changes nothing.
 	 *
 	 * @param System The Niagara System to add variables to
 	 * @param VariablesToAdd Array of user variables to add or update

@@ -5,6 +5,8 @@
 
 #include "NiagaraExternalSystemEditorUtilities.h"
 #include "NiagaraSystem.h"
+#include "NiagaraDataInterface.h"
+#include "NiagaraUserRedirectionParameterStore.h"
 
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "AsyncFunctionResultEditor/ScopedCaptureStep.h"
@@ -398,6 +400,8 @@ void UNiagaraToolset_System::RemoveSetParameterEntry(const FNiagaraExt_StackItem
 void UNiagaraToolset_System::AddUserVariables(UNiagaraSystem* System, const TArray<FNiagaraExt_UserVariable>& VariablesToAdd)
 {
 	FNiagaraExternalEditContext Context(System);
+	// Every variable is checked before any is added, so a refused call changes nothing.
+	TArray<FNiagaraExt_UserVariable> Checked;
 	for (const FNiagaraExt_UserVariable& VarToAdd : VariablesToAdd)
 	{
 		// An unresolved type is also zero sized, so it has to be rejected here rather than by the size check below.
@@ -407,31 +411,68 @@ void UNiagaraToolset_System::AddUserVariables(UNiagaraSystem* System, const TArr
 			continue;
 		}
 
-		if (!VarToAdd.DefaultValue.IsValid())
+		FNiagaraExt_UserVariable Var = VarToAdd;
+		if (!Var.DefaultValue.IsValid())
 		{
-			const int32 TypeSize = VarToAdd.Type.GetSize();
-			if (TypeSize > 0)
-			{
-				FNiagaraExt_UserVariable VarWithDefault = VarToAdd;
-				TArray<uint8> ZeroBytes;
-				ZeroBytes.SetNumZeroed(TypeSize);
-				FNiagaraVariant ZeroVariant;
-				ZeroVariant.SetBytes(ZeroBytes.GetData(), TypeSize);
-				VarWithDefault.DefaultValue.Set(VarToAdd.Type, ZeroVariant);
-				UNiagaraExternalEditUtilities::AddUserVariable(System, VarWithDefault, Context);
-			}
-			else
+			const int32 TypeSize = Var.Type.GetSize();
+			if (TypeSize <= 0)
 			{
 				Context.Error(FText::Format(
 					LOCTEXT("AddUserVariables_ZeroSizeType", "Cannot add user variable '{0}': type '{1}' has no fixed size (object or interface type) and no default value was provided. Specify an explicit default value."),
-					FText::FromName(VarToAdd.Name),
-					FText::FromString(VarToAdd.Type.GetName())));
+					FText::FromName(Var.Name),
+					FText::FromString(Var.Type.GetName())));
+				continue;
 			}
+			TArray<uint8> ZeroBytes;
+			ZeroBytes.SetNumZeroed(TypeSize);
+			FNiagaraVariant ZeroVariant;
+			ZeroVariant.SetBytes(ZeroBytes.GetData(), TypeSize);
+			Var.DefaultValue.Set(Var.Type, ZeroVariant);
 		}
-		else
+
+		if (Var.Name.IsNone())
 		{
-			UNiagaraExternalEditUtilities::AddUserVariable(System, VarToAdd, Context);
+			Context.Error(LOCTEXT("AddUserVariables_NoName", "Cannot add a user variable without a name."));
+			continue;
 		}
+		// The store adds the User namespace to a name without it, so Speed and User.Speed are one variable.
+		FNiagaraVariableBase UserVar(Var.Type, Var.Name);
+		FNiagaraUserRedirectionParameterStore::MakeUserVariable(UserVar);
+		Var.Name = UserVar.GetName();
+		const FNiagaraExt_UserVariable* Listed = Checked.FindByPredicate([&Var](const FNiagaraExt_UserVariable& Other) { return Other.Name == Var.Name; });
+		if (Listed != nullptr && Listed->Type != Var.Type)
+		{
+			Context.Error(FText::Format(LOCTEXT("AddUserVariables_ListedTwice", "Cannot add user variable '{0}': it is listed as both a {1} and a {2}."), FText::FromName(Var.Name), Listed->Type.GetNameText(), Var.Type.GetNameText()));
+			continue;
+		}
+		if (UNiagaraExternalEditUtilities::CanAddUserVariable(System, Var, Context))
+		{
+			Checked.Add(MoveTemp(Var));
+		}
+	}
+
+	if (Context.HasErrors())
+	{
+		Context.Error(LOCTEXT("AddUserVariables_NoneAdded", "No user variables were added."));
+		Error(Context.Errors);
+		return;
+	}
+
+	// Data interface defaults are copied first, so one written into the system cannot change another listed after it.
+	for (FNiagaraExt_UserVariable& Var : Checked)
+	{
+		FNiagaraVariant Default;
+		Var.DefaultValue.Get(Default, Context);
+		if (Default.GetMode() == ENiagaraVariantMode::DataInterface && Default.GetDataInterface() != nullptr)
+		{
+			Var.DefaultValue.Set(Var.Type, FNiagaraVariant(DuplicateObject<UNiagaraDataInterface>(Default.GetDataInterface(), GetTransientPackage())));
+		}
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("AddUserVariables", "Add user variables"));
+	for (const FNiagaraExt_UserVariable& Var : Checked)
+	{
+		UNiagaraExternalEditUtilities::AddUserVariable(System, Var, Context);
 	}
 	Error(Context.Errors);
 }

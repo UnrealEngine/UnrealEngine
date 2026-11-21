@@ -2254,42 +2254,85 @@ void UNiagaraExternalEditUtilities::GetStackInputData(const FNiagaraExt_StackIte
 	OutData.InitFromStackInput(StackInputRef, Context);
 }
 
-void UNiagaraExternalEditUtilities::AddUserVariable(UNiagaraSystem* System, const FNiagaraExt_UserVariable& Variable, FNiagaraExternalEditContext& Context)
+bool UNiagaraExternalEditUtilities::CanAddUserVariable(UNiagaraSystem* System, const FNiagaraExt_UserVariable& Variable, FNiagaraExternalEditContext& Context)
 {
 	if(!Context.CheckSystem(System))
 	{
-		return;
+		return false;
 	}
 
 	if (!Variable.DefaultValue.IsValid())
 	{
 		Context.Error(FText::Format(NSLOCTEXT("NiagaraExternalEdit", "UserVariable_Add_NoDefault", "Cannot add user variable '{0}': it has no default value."), FText::FromName(Variable.Name)));
-		return;
+		return false;
 	}
 
 	if (Variable.Name.IsNone())
 	{
 		Context.Error(NSLOCTEXT("NiagaraExternalEdit", "UserVariable_Add_NoName", "Cannot add a user variable without a name."));
-		return;
+		return false;
 	}
 
 	// An unresolved type reports a size of zero, which leaves an unreadable parameter in the exposed parameter store.
 	if (!Variable.Type.IsValid())
 	{
 		Context.Error(FText::Format(NSLOCTEXT("NiagaraExternalEdit", "UserVariable_Add_InvalidType", "Cannot add user variable '{0}': its type did not resolve to a script struct, class or enum."), FText::FromName(Variable.Name)));
+		return false;
+	}
+
+	FNiagaraVariant DefaultValue;
+	Variable.DefaultValue.Get(DefaultValue, Context);
+	if (!DefaultValue.IsValidParameterValue(Variable.Type))
+	{
+		Context.Error(FText::Format(NSLOCTEXT("NiagaraExternalEdit", "UserVariable_Add_WrongDefault", "Cannot add user variable '{0}': its default value is not a {1}."), FText::FromName(Variable.Name), Variable.Type.GetNameText()));
+		return false;
+	}
+
+	// The store keys user variables on name and type, and replacing one of another type would leave the graphs reading it behind.
+	FNiagaraVariableBase UserVariable(Variable.Type, Variable.Name);
+	FNiagaraUserRedirectionParameterStore::MakeUserVariable(UserVariable);
+	const FNiagaraUserRedirectionParameterStore& Store = System->GetExposedParameters();
+	for (const FNiagaraVariableWithOffset& Existing : Store.ReadParameterVariables())
+	{
+		if (Existing.GetName() != UserVariable.GetName())
+		{
+			continue;
+		}
+		if (Existing.GetType() != Variable.Type)
+		{
+			Context.Error(FText::Format(NSLOCTEXT("NiagaraExternalEdit", "UserVariable_Add_OtherType", "Cannot add user variable '{0}' as a {1}: the system already has it as a {2}. Remove it first (RemoveUserVariables) to change its type."), FText::FromName(Variable.Name), Variable.Type.GetNameText(), Existing.GetType().GetNameText()));
+			return false;
+		}
+		// A data interface default is copied into the stored instance, which has to be there and of the type.
+		const UNiagaraDataInterface* Stored = Existing.IsDataInterface() ? Store.GetDataInterface(Existing.Offset) : nullptr;
+		if (Existing.IsDataInterface() && (Stored == nullptr || Stored->GetClass() != Variable.Type.GetClass()))
+		{
+			Context.Error(FText::Format(NSLOCTEXT("NiagaraExternalEdit", "UserVariable_Add_BadStoredInterface", "Cannot update user variable '{0}': the system's data interface for it is missing or not a {1}. Remove it first (RemoveUserVariables) and add it again."), FText::FromName(Variable.Name), Variable.Type.GetNameText()));
+			return false;
+		}
+	}
+	return true;
+}
+
+void UNiagaraExternalEditUtilities::AddUserVariable(UNiagaraSystem* System, const FNiagaraExt_UserVariable& Variable, FNiagaraExternalEditContext& Context)
+{
+	if (!CanAddUserVariable(System, Variable, Context))
+	{
 		return;
 	}
 
-	const FScopedTransaction Transaction(LOCTEXT("ExternalAddUserVariable", "External System Add User Variable"));
-	System->Modify();
-
-	//Use this possibly? There is no corresponding remove and it doesn't appear to do much beyond add, set default and being a rename.
-	//FNiagaraEditorUtilities::AddParameter(NewParameter, SystemViewModel.Pin()->GetSystem().GetExposedParameters(), SystemViewModel.Pin()->GetSystem(), nullptr);
-
 	FNiagaraVariableBase Var(Variable.Type, Variable.Name);
+	FNiagaraUserRedirectionParameterStore::MakeUserVariable(Var);
 	FNiagaraVariant DefaultValue;
 	Variable.DefaultValue.Get(DefaultValue, Context);
-	System->GetExposedParameters().SetParameter_InternalUseOnly(Var, DefaultValue, true);
+
+	// The shared operations copy a data interface default into the system's own instance, which the store setter cannot do.
+	const FScopedTransaction Transaction(LOCTEXT("ExternalAddUserVariable", "External System Add User Variable"));
+	UE::Niagara::AssetOperations::AddUserParameter(*System, Var, false);
+	if (!UE::Niagara::AssetOperations::SetUserParameterDefaultValue(*System, Var, DefaultValue, false))
+	{
+		Context.Error(FText::Format(NSLOCTEXT("NiagaraExternalEdit", "UserVariable_Add_DefaultNotSet", "User variable '{0}' was added, but its default value could not be set."), FText::FromName(Variable.Name)));
+	}
 	if (UNiagaraScriptVariable* ScriptVariable = FNiagaraEditorUtilities::UserParameters::GetScriptVariableForUserParameter(Var, *System))
 	{
 		ScriptVariable->Metadata.Description = Variable.Description;
