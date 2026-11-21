@@ -4,7 +4,7 @@
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
 
-#if WITH_AUTOMATION_TESTS
+#if WITH_AUTOMATION_TESTS && UE_USE_BANDWIDTH_ALLOCATOR
 
 #include "DownlinkBandwidthAllocatorSubsystem.h"
 #include "HAL/IConsoleManager.h"
@@ -458,4 +458,4 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 	}
 }
 
-#endif // WITH_AUTOMATION_TESTS
+#endif // WITH_AUTOMATION_TESTS && UE_USE_BANDWIDTH_ALLOCATOR

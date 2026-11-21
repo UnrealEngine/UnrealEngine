@@ -123,6 +123,18 @@ public class Engine : ModuleRules
 			PublicDefinitions.Add("UE_WITH_IOSTOREONDEMAND=1");
 		}
 
+		// Launch loads these by name, so they must be in the build under the same conditions
+		bool bAllocator = DownlinkBandwidthAllocator.IsAllocatorEnabled(Target);
+		if (bAllocator || Target.Type == TargetType.Client || Target.Type == TargetType.Editor)
+		{
+			// BandwidthDebugDelegates loads the visualizer by name, and iax.RunBandwidthTest needs the measurement tool even with the allocator off
+			DynamicallyLoadedModuleNames.AddRange(["BandwidthDebugDelegates", "DownlinkBandwidthMeasurementTool", "ClientBandwidthDebugVisualizer"]);
+		}
+		if (bAllocator)
+		{
+			DynamicallyLoadedModuleNames.Add("DownlinkBandwidthAllocator");
+		}
+
 		PublicIncludePathModuleNames.AddRange([
 				"TypedElementFramework",
 				"TypedElementRuntime",

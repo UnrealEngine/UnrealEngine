@@ -2970,11 +2970,14 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	FModuleManager::Get().LoadModule("IoStoreOnDemand");
 #endif // UE_WITH_IOSTOREONDEMAND
 
-#if UE_CLIENT || UE_EDITOR
+// The measurement tool stays loaded in Client and Editor with the allocator off, iax.RunBandwidthTest needs its cvars
+#if UE_CLIENT || UE_EDITOR || UE_USE_BANDWIDTH_ALLOCATOR
 	FModuleManager::Get().LoadModule("BandwidthDebugDelegates");
 	FModuleManager::Get().LoadModule("DownlinkBandwidthMeasurementTool");
+#endif // UE_CLIENT || UE_EDITOR || UE_USE_BANDWIDTH_ALLOCATOR
+#if UE_USE_BANDWIDTH_ALLOCATOR
 	FModuleManager::Get().LoadModule("DownlinkBandwidthAllocator");
-#endif // UE_CLIENT || UE_EDITOR
+#endif // UE_USE_BANDWIDTH_ALLOCATOR
 
 #endif // USE_IO_DISPATCHER
 
