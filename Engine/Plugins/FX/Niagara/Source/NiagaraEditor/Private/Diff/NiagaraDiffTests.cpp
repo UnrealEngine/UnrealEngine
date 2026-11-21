@@ -3354,6 +3354,7 @@ namespace UE::Niagara::Diff::Tests
 
 		int32 NumFailed = 0;
 		int32 NumFullyTaken = 0;
+		int32 NumSkipped = 0;
 		TMap<FString, int32> UnsupportedReasons;
 		TArray<FMutationCase> Cases(MutationCases, UE_ARRAY_COUNT(MutationCases));
 		Cases.Append(MergeOnlyCases, UE_ARRAY_COUNT(MergeOnlyCases));
@@ -3379,6 +3380,7 @@ namespace UE::Niagara::Diff::Tests
 				Case.Mutate(Context);
 				if (!Context.SkipReason.IsEmpty())
 				{
+					++NumSkipped;
 					continue;
 				}
 
@@ -3476,7 +3478,16 @@ namespace UE::Niagara::Diff::Tests
 		{
 			UE_LOGF(LogNiagaraEditor, Display, "    unsupported x%d: %ls", Reason.Value, *Reason.Key);
 		}
-		UE_LOGF(LogNiagaraEditor, Display, "Merge test on %ls: %d failed, %d fully taken, undo %ls", *SystemPath.ToString(), NumFailed, NumFullyTaken, GEditor && GEditor->Trans ? TEXT("checked") : TEXT("not available"));
+		UE_LOGF(LogNiagaraEditor, Display, "Merge test on %ls: %d failed, %d fully taken, %d skipped, undo %ls", *SystemPath.ToString(), NumFailed, NumFullyTaken, NumSkipped, GEditor && GEditor->Trans ? TEXT("checked") : TEXT("not available"));
+
+		// Cases skip when the system lacks what they mutate, but a system that exercises none of them in either direction proves
+		// nothing. NoChange never skips, so its two directions are not counted.
+		const int32 NumRunBeyondNoChange = Cases.Num() * 2 - NumSkipped - 2;
+		if (NumRunBeyondNoChange <= 0)
+		{
+			UE_LOGF(LogNiagaraEditor, Error, "[FAIL] %ls: every merge case was skipped", *SystemPath.ToString());
+			++NumFailed;
+		}
 		return NumFailed;
 	}
 
