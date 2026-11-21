@@ -98,7 +98,7 @@ public:
 	UE_API FText GetHeadTitle() const;
 
 	/** Get the size of this title the last time it was drawn */
-	UE_API UE::Slate::FDeprecateVector2DResult GetTitleSize() const;
+	UE_API FVector2f GetTitleSize() const;
 
 	/** Mark the cached title dirty */
 	UE_API void MarkDirty();
@@ -253,9 +253,9 @@ public:
 	UE_API void PlaySpawnEffect();
 
 	/** Given a coordinate in SGraphNode space, return the same coordinate in graph space while taking zoom and panning of the parent graph into account */
-	UE_API UE::Slate::FDeprecateVector2DResult NodeCoordToGraphCoord( const UE::Slate::FDeprecateVector2DParameter& PanelSpaceCoordinate ) const;
+	UE_API FVector2f NodeCoordToGraphCoord( const FVector2f& PanelSpaceCoordinate ) const;
 
-	UE_API UE::Slate::FDeprecateVector2DResult GetContentScale() const;
+	UE_API FVector2f GetContentScale() const;
 	UE_API FLinearColor GetColorAndOpacity() const;
 	UE_API FLinearColor GetPinLabelColorAndOpacity() const;	
 
@@ -294,7 +294,7 @@ public:
 	UE_API void NotifyDisallowedPinConnection(const class UEdGraphPin* PinA, const class UEdGraphPin* PinB) const;
 
 	/** Gets the unscaled position of the node from the last tick */
-	UE::Slate::FDeprecateVector2DResult GetUnscaledPosition() const {return CachedUnscaledPosition;}
+	FVector2f GetUnscaledPosition() const {return CachedUnscaledPosition;}
 
 	/** Returns the current Node LOD or Highest LOD if unable to query */
 	UE_API EGraphRenderingLOD::Type GetCurrentLOD() const;

@@ -43,7 +43,7 @@ public:
 	UE_API EOrientation GetSplitterOrientation() const;
 	UE_API ESidebarTabLocation GetTabLocation() const;
 	UE_API float GetCurrentDrawerSize() const;
-	UE_API UE::Slate::FDeprecateVector2DResult GetOverlaySize() const;
+	UE_API FVector2f GetOverlaySize() const;
 
 	UE_API void CloseAllDrawerWidgets(const bool bInAnimate);
 

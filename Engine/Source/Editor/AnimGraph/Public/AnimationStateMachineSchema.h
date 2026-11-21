@@ -37,7 +37,7 @@ struct FEdGraphSchemaAction_NewStateNode : public FEdGraphSchemaAction
 	UE_API virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
 
 	template <typename NodeType>
-	static NodeType* SpawnNodeFromTemplate(class UEdGraph* ParentGraph, NodeType* InTemplateNode, const UE::Slate::FDeprecateVector2DParameter Location = FVector2f(0.0f, 0.0f), bool bSelectNewNode = true)
+	static NodeType* SpawnNodeFromTemplate(class UEdGraph* ParentGraph, NodeType* InTemplateNode, const FVector2f Location = FVector2f(0.0f, 0.0f), bool bSelectNewNode = true)
 	{
 		FEdGraphSchemaAction_NewStateNode Action;
 		Action.NodeTemplate = InTemplateNode;

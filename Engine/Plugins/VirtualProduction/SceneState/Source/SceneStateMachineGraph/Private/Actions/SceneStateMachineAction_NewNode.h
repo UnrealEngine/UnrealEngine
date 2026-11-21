@@ -22,7 +22,7 @@ struct FStateMachineAction_NewNode : public FEdGraphSchemaAction
 	//~ End FEdGraphSchemaAction
 
 	template <typename InNodeType>
-	static InNodeType* SpawnNode(UEdGraph* InParentGraph, InNodeType* InNewNode, UEdGraphPin* InSourcePin, const UE::Slate::FDeprecateVector2DParameter& InLocation = FVector2f::ZeroVector, bool bInSelectNewNode = true)
+	static InNodeType* SpawnNode(UEdGraph* InParentGraph, InNodeType* InNewNode, UEdGraphPin* InSourcePin, const FVector2f& InLocation = FVector2f::ZeroVector, bool bInSelectNewNode = true)
 	{
 		return Cast<InNodeType>(FStateMachineAction_NewNode(InNewNode).PerformAction(InParentGraph, InSourcePin, InLocation, bInSelectNewNode));
 	}

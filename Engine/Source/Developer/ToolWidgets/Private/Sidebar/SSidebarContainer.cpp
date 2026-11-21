@@ -309,7 +309,7 @@ float SSidebarContainer::GetCurrentDrawerSize() const
 	return SidebarSizePercent;
 }
 
-UE::Slate::FDeprecateVector2DResult SSidebarContainer::GetOverlaySize() const
+FVector2f SSidebarContainer::GetOverlaySize() const
 {
 	return DrawersOverlay->GetTickSpaceGeometry().GetLocalSize();
 }

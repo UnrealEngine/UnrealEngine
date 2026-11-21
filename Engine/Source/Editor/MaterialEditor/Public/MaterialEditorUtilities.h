@@ -58,7 +58,7 @@ public:
 	 * @param	bAutoSelect			If true, deselect all expressions and select the newly created one.
 	 * @param	bAutoAssignResource	If true, assign resources to new expression.
 	 */
-	static UE_API UMaterialExpression* CreateNewMaterialExpression(const class UEdGraph* Graph, UClass* NewExpressionClass, const UE::Slate::FDeprecateVector2DParameter& NodePos, bool bAutoSelect, bool bAutoAssignResource);
+	static UE_API UMaterialExpression* CreateNewMaterialExpression(const class UEdGraph* Graph, UClass* NewExpressionClass, const FVector2f& NodePos, bool bAutoSelect, bool bAutoAssignResource);
 
 	/**
 	 * Creates a new material expression of the specified class on the material represented by a graph.
@@ -69,7 +69,7 @@ public:
 	 * @param	bAutoAssignResource		If true, assign resources to new expression.
 	 */
 	template<typename MaterialExpressionClass>
-	static MaterialExpressionClass* CreateNewMaterialExpression(const UEdGraph* Graph, const UE::Slate::FDeprecateVector2DParameter& NodePos, bool bAutoSelect, bool bAutoAssignResource = false)
+	static MaterialExpressionClass* CreateNewMaterialExpression(const UEdGraph* Graph, const FVector2f& NodePos, bool bAutoSelect, bool bAutoAssignResource = false)
 	{
 		static_assert(std::is_base_of_v<UMaterialExpression, MaterialExpressionClass>, "MaterialExpressionClass needs to inherit from UMaterialExpression");
 		return CastChecked<MaterialExpressionClass>(CreateNewMaterialExpression(Graph, MaterialExpressionClass::StaticClass(), NodePos, bAutoSelect, bAutoAssignResource), ECastCheckedType::NullAllowed);

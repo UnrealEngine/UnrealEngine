@@ -411,7 +411,7 @@ FSlateColor SNodePanel::GetZoomTextColorAndOpacity() const
 	return FLinearColor( 1, 1, 1, 1.25f - ZoomLevelFade.GetLerp() );
 }
 
-UE::Slate::FDeprecateVector2DResult SNodePanel::GetViewOffset() const
+FVector2f SNodePanel::GetViewOffset() const
 {
 	return ViewOffsetAttribute.Get();
 }
@@ -537,18 +537,18 @@ void SNodePanel::UpdateViewOffset(const FGeometry& MyGeometry, const FVector2f& 
 	SetViewOffset(GetViewOffset() + PanAmount);
 }
 
-void SNodePanel::RequestDeferredPan(const UE::Slate::FDeprecateVector2DParameter& UpdatePosition)
+void SNodePanel::RequestDeferredPan(const FVector2f& UpdatePosition)
 {
 	bRequestDeferredPan = true;
 	DeferredPanPosition = UpdatePosition;
 }
 
-FVector2f SNodePanel::GraphCoordToPanelCoord( const UE::Slate::FDeprecateVector2DParameter& GraphSpaceCoordinate ) const
+FVector2f SNodePanel::GraphCoordToPanelCoord( const FVector2f& GraphSpaceCoordinate ) const
 {
 	return (GraphSpaceCoordinate - GetViewOffset()) * GetZoomAmount();
 }
 
-UE::Slate::FDeprecateVector2DResult SNodePanel::PanelCoordToGraphCoord( const UE::Slate::FDeprecateVector2DParameter& PanelSpaceCoordinate ) const
+FVector2f SNodePanel::PanelCoordToGraphCoord( const FVector2f& PanelSpaceCoordinate ) const
 {
 	return PanelSpaceCoordinate / GetZoomAmount() + GetViewOffset();
 }
@@ -1498,7 +1498,7 @@ bool SNodePanel::Contains(UObject* Node) const
 	return NodeToWidgetLookup.Find(Node) != nullptr;
 }
 
-void SNodePanel::RestoreViewSettings(const UE::Slate::FDeprecateVector2DParameter& InViewOffset, float InZoomAmount, const FGuid& InBookmarkGuid)
+void SNodePanel::RestoreViewSettings(const FVector2f& InViewOffset, float InZoomAmount, const FGuid& InBookmarkGuid)
 {
 	SetViewOffset(InViewOffset);
 
@@ -2047,7 +2047,7 @@ bool SNodePanel::GetBoundsForSelectedNodes( class FSlateRect& Rect, float Paddin
 	return Result;
 }
 
-UE::Slate::FDeprecateVector2DResult SNodePanel::GetPastePosition() const
+FVector2f SNodePanel::GetPastePosition() const
 {
 	return PastePosition;
 }

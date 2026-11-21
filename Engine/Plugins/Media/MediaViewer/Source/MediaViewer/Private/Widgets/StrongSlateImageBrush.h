@@ -10,7 +10,7 @@
  */
 struct FStrongSlateImageBrush : public FSlateImageBrush, public FGCObject
 {
-	FStrongSlateImageBrush(UObject* InResourceObject, const UE::Slate::FDeprecateVector2DParameter& InImageSize, 
+	FStrongSlateImageBrush(UObject* InResourceObject, const FVector2f& InImageSize, 
 		const FSlateColor& InTint = FSlateColor(FLinearColor(1, 1, 1, 1)), 
 		ESlateBrushTileType::Type InTiling = ESlateBrushTileType::NoTile, 
 		ESlateBrushImageType::Type InImageType = ESlateBrushImageType::FullColor);

@@ -139,7 +139,7 @@ namespace Private
 		}
 
 		/** @return the zone (above, below, none) based on where the user is hovering over within the row */
-		static TOptional<EItemDropZone> ZoneFromPointerPosition(UE::Slate::FDeprecateVector2DParameter LocalPointerPos, UE::Slate::FDeprecateVector2DParameter LocalSize)
+		static TOptional<EItemDropZone> ZoneFromPointerPosition(FVector2f LocalPointerPos, FVector2f LocalSize)
 		{
 			const float ZoneBoundarySu = FMath::Clamp(LocalSize.Y * 0.25f, 3.0f, 10.0f);
 			if (LocalPointerPos.Y < ZoneBoundarySu)

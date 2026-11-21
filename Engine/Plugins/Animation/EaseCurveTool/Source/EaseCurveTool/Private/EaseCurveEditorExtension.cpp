@@ -88,7 +88,7 @@ void FEaseCurveEditorExtension::PopupToolbarMenu()
 		return;
 	}
 
-	const Slate::FDeprecateVector2DResult CursorPosition = FSlateApplication::Get().GetCursorPos();
+	const FVector2f CursorPosition = FSlateApplication::Get().GetCursorPos();
 	const FWidgetPath WidgetPath = FSlateApplication::Get().LocateWindowUnderMouse(CursorPosition
 		, FSlateApplication::Get().GetInteractiveTopLevelWindows());
 	if (!WidgetPath.IsValid())

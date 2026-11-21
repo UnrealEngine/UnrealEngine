@@ -42,7 +42,7 @@ public:
 	// End of FConnectionDrawingPolicy interface
 
 protected:
-	UE_API void Internal_DrawLineWithArrow(const UE::Slate::FDeprecateVector2DParameter& StartAnchorPoint, const UE::Slate::FDeprecateVector2DParameter& EndAnchorPoint, const FConnectionParams& Params);
+	UE_API void Internal_DrawLineWithArrow(const FVector2f& StartAnchorPoint, const FVector2f& EndAnchorPoint, const FConnectionParams& Params);
 };
 
 #undef UE_API

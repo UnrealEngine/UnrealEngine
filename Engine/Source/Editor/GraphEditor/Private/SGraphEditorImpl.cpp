@@ -102,7 +102,7 @@ FAlignmentData FAlignmentHelper::GetAlignmentDataForNode(UEdGraphNode* Node)
 /////////////////////////////////////////////////////
 // SGraphEditorImpl
 
-UE::Slate::FDeprecateVector2DResult SGraphEditorImpl::GetPasteLocation2f() const
+FVector2f SGraphEditorImpl::GetPasteLocation2f() const
 {
 	return GraphPanel->GetPastePosition();
 }

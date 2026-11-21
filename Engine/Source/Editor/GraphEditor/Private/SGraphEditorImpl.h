@@ -331,7 +331,7 @@ public:
 	virtual void SetNodeSelection(UEdGraphNode* Node, bool bSelect) override;
 	virtual void SelectAllNodes() override;
 
-	virtual UE::Slate::FDeprecateVector2DResult GetPasteLocation2f() const override;
+	virtual FVector2f GetPasteLocation2f() const override;
 	virtual bool IsNodeTitleVisible( const UEdGraphNode* Node, bool bRequestRename ) override;
 	virtual void JumpToNode( const UEdGraphNode* JumpToMe, bool bRequestRename = false, bool bSelectNode = true ) override;
 	virtual void JumpToPin( const UEdGraphPin* JumpToMe ) override;

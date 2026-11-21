@@ -20,11 +20,6 @@ namespace UE::Slate
 	const FVector2f& CastToVector2f(const FVector2f& InValue);
 		  FVector2f  CastToVector2f(const FVector2d& InValue);
 
-	/** Temporary aliases for the old deprecation types, removed once all users are renamed to FVector2f */
-	using FDeprecateVector2DParameter = FVector2f;
-	using FDeprecateVector2DResult = FVector2f;
-	using FDeprecateOptionalVector2DParameter = TOptional<FVector2f>;
-
 } // namespace UE::Slate
 
 

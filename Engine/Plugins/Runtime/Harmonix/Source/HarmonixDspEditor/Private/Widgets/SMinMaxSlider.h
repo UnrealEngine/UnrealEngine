@@ -55,7 +55,7 @@ protected:
 	FVector2D CalculateLowerHandlePosition(const FGeometry& HandleGeometry, float Value) const;
 	FVector2D CalculateUpperHandlePosition(const FGeometry& HandleGeometry, float Value) const;
 	ESliderHandle DetermineClickedHandle(const FGeometry& HandleGeometry, const FVector2D& LocalMousePosition) const;
-	float PositionToValue(const FGeometry& MyGeometry, const UE::Slate::FDeprecateVector2DParameter& AbsolutePosition);
+	float PositionToValue(const FGeometry& MyGeometry, const FVector2f& AbsolutePosition);
 	
 	virtual bool IsHorizontalAxisMirrored() const override { return false; }
 

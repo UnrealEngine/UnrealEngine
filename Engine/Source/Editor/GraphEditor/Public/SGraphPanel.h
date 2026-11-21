@@ -241,7 +241,7 @@ public:
 	// End of FGCObject interface.
 
 	UE_API void ArrangeChildrenForContextMenuSummon(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const;
-	UE_API TSharedPtr<SWidget> SummonContextMenu(const UE::Slate::FDeprecateVector2DParameter& WhereToSummon, const UE::Slate::FDeprecateVector2DParameter& WhereToAddNode, UEdGraphNode* ForNode, UEdGraphPin* ForPin, const TArray<UEdGraphPin*>& DragFromPins);
+	UE_API TSharedPtr<SWidget> SummonContextMenu(const FVector2f& WhereToSummon, const FVector2f& WhereToAddNode, UEdGraphNode* ForNode, UEdGraphPin* ForPin, const TArray<UEdGraphPin*>& DragFromPins);
 	UE_API void SummonCreateNodeMenuFromUICommand(uint32 NumNodesAdded);
 	UE_API void DismissContextMenu();
 
@@ -269,10 +269,10 @@ public:
 	UE_API bool IsNodeTitleVisible(const class UEdGraphNode* Node, bool bRequestRename);
 
 	/** Use to determine if a rectangle is currently visible */
-	UE_API bool IsRectVisible(const UE::Slate::FDeprecateVector2DParameter &TopLeft, const UE::Slate::FDeprecateVector2DParameter &BottomRight);
+	UE_API bool IsRectVisible(const FVector2f &TopLeft, const FVector2f &BottomRight);
 
 	/** Focuses the view on rectangle, zooming if neccesary */
-	UE_API bool JumpToRect(const UE::Slate::FDeprecateVector2DParameter &BottomLeft, const UE::Slate::FDeprecateVector2DParameter &TopRight);
+	UE_API bool JumpToRect(const FVector2f &BottomLeft, const FVector2f &TopRight);
 
 	UE_API void JumpToNode(const class UEdGraphNode* JumpToMe, bool bRequestRename, bool bSelectNode);
 

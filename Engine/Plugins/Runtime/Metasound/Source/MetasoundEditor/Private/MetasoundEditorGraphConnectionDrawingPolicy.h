@@ -58,7 +58,7 @@ namespace Metasound
 
 			const FMetasoundFrontendEdgeStyle* EdgeStyle = nullptr;
 
-			FDrawConnectionData(const UE::Slate::FDeprecateVector2DParameter& InStart, const UE::Slate::FDeprecateVector2DParameter& InEnd, const FEditor& Editor, const UE::Slate::FDeprecateVector2DParameter& InSplineTangent, const FConnectionParams& InParams, const UGraphEditorSettings& InSettings, const UE::Slate::FDeprecateVector2DParameter& InMousePosition);
+			FDrawConnectionData(const FVector2f& InStart, const FVector2f& InEnd, const FEditor& Editor, const FVector2f& InSplineTangent, const FConnectionParams& InParams, const UGraphEditorSettings& InSettings, const FVector2f& InMousePosition);
 
 			void UpdateSplineOverlap(FGraphSplineOverlapResult& OutResult) const;
 		};

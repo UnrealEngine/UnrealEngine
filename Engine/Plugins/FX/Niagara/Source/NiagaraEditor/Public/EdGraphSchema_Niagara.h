@@ -49,7 +49,7 @@ struct FNiagaraSchemaAction_NewNode : public FEdGraphSchemaAction
 	//~ End FEdGraphSchemaAction Interface
 
 	template <typename NodeType>
-	static NodeType* SpawnNodeFromTemplate(class UEdGraph* ParentGraph, NodeType* InTemplateNode, const UE::Slate::FDeprecateVector2DParameter& Location, bool bSelectNewNode = true)
+	static NodeType* SpawnNodeFromTemplate(class UEdGraph* ParentGraph, NodeType* InTemplateNode, const FVector2f& Location, bool bSelectNewNode = true)
 	{
 		FNiagaraSchemaAction_NewNode Action;
 		Action.NodeTemplate = InTemplateNode;

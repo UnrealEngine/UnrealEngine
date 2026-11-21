@@ -23,7 +23,7 @@ public:
 	{
 	}
 
-	FNiagaraGraphViewSettings(const UE::Slate::FDeprecateVector2DParameter& InLocation, float InZoom)
+	FNiagaraGraphViewSettings(const FVector2f& InLocation, float InZoom)
 		: Location(InLocation)
 		, Zoom(InZoom)
 		, bIsValid(true)

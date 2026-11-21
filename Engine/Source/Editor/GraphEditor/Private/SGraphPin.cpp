@@ -987,7 +987,7 @@ EVisibility SGraphPin::IsPinVisibleAsAdvanced() const
 	return (bIsAdvancedPin && bHideAdvancedPin && bCanBeHidden) ? EVisibility::Collapsed : EVisibility::Visible;
 }
 
-UE::Slate::FDeprecateVector2DResult SGraphPin::GetNodeOffset() const
+FVector2f SGraphPin::GetNodeOffset() const
 {
 	return CachedNodeOffset;
 }

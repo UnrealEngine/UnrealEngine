@@ -97,7 +97,7 @@ public:
 	UE_API FMargin GetNonPinNodeBodyPadding() const;
 
 	/** Returns the size adjustment from node render geometry to shadow render geometry */
-	UE_API UE::Slate::FDeprecateVector2DResult GetShadowDeltaSize() const;
+	UE_API FVector2f GetShadowDeltaSize() const;
 
 public:
 
@@ -146,7 +146,7 @@ public:
 	FDeprecateSlateVector2D BackwardSplineTangentFromVerticalDelta;
 
 	/** Compute a tangent given the start and end points of the spline */
-	UE_API UE::Slate::FDeprecateVector2DResult ComputeSplineTangent(const UE::Slate::FDeprecateVector2DParameter& Start, const UE::Slate::FDeprecateVector2DParameter& End) const;
+	UE_API FVector2f ComputeSplineTangent(const FVector2f& Start, const FVector2f& End) const;
 
 public:
 

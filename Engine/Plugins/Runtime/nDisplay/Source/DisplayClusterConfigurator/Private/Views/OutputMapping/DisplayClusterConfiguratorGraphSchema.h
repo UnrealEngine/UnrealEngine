@@ -25,7 +25,7 @@ struct FDisplayClusterConfiguratorSchemaAction_NewNode : public FEdGraphSchemaAc
 
 public:
 	FDisplayClusterConfiguratorSchemaAction_NewNode();
-	FDisplayClusterConfiguratorSchemaAction_NewNode(EClusterItemType InItemType, const UE::Slate::FDeprecateVector2DParameter& InPresetSize, FText InDescription, FText InTooltip);
+	FDisplayClusterConfiguratorSchemaAction_NewNode(EClusterItemType InItemType, const FVector2f& InPresetSize, FText InDescription, FText InTooltip);
 
 	//~ Begin FEdGraphSchemaAction Interface
 	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;

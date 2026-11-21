@@ -594,7 +594,7 @@ const FSlateBrush* SHierarchySection::GetDropIndicatorBrush(EItemDropZone InItem
 	};
 }
 
-EItemDropZone SHierarchySection::ZoneFromPointerPosition(UE::Slate::FDeprecateVector2DParameter LocalPointerPos, UE::Slate::FDeprecateVector2DParameter LocalSize)
+EItemDropZone SHierarchySection::ZoneFromPointerPosition(FVector2f LocalPointerPos, FVector2f LocalSize)
 {
 	const float PointerPos = LocalPointerPos.X;
 	const float Size = LocalSize.X;

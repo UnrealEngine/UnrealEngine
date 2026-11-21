@@ -18,7 +18,7 @@ FDisplayClusterConfiguratorSchemaAction_NewNode::FDisplayClusterConfiguratorSche
 	PresetSize(FVector2f::ZeroVector)
 { }
 
-FDisplayClusterConfiguratorSchemaAction_NewNode::FDisplayClusterConfiguratorSchemaAction_NewNode(EClusterItemType InItemType, const UE::Slate::FDeprecateVector2DParameter& InPresetSize, FText InDescription, FText InTooltip) :
+FDisplayClusterConfiguratorSchemaAction_NewNode::FDisplayClusterConfiguratorSchemaAction_NewNode(EClusterItemType InItemType, const FVector2f& InPresetSize, FText InDescription, FText InTooltip) :
 	FEdGraphSchemaAction(LOCTEXT("NewNodeActionCategory", "nDisplay"), MoveTemp(InDescription), MoveTemp(InTooltip), 0),
 	ItemType(InItemType),
 	PresetSize(InPresetSize)

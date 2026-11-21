@@ -49,7 +49,7 @@ TSharedPtr<SConvertInnerPin> FConvertDragDropOp::GetSourcePin() const
 	return SourcePin;
 }
 
-UE::Slate::FDeprecateVector2DResult FConvertDragDropOp::GetScreenPosition() const
+FVector2f FConvertDragDropOp::GetScreenPosition() const
 { 
 	return ScreenPosition;
 }
@@ -350,7 +350,7 @@ void SConvertInnerPin::CancelDragDrop()
 	}
 }
 
-UE::Slate::FDeprecateVector2DResult SConvertInnerPin::GetPinCenterAbsolute() const
+FVector2f SConvertInnerPin::GetPinCenterAbsolute() const
 { 
 	return CenterAbsolute; 
 }

@@ -325,7 +325,7 @@ protected:
 		FNiagaraParameterNodeConstructionParams() = delete;
 
 		FNiagaraParameterNodeConstructionParams(
-			const UE::Slate::FDeprecateVector2DParameter& InGraphPosition,
+			const FVector2f& InGraphPosition,
 			UEdGraph* InGraph,
 			const FNiagaraVariable& InParameter,
 			const UNiagaraScriptVariable* InScriptVar)

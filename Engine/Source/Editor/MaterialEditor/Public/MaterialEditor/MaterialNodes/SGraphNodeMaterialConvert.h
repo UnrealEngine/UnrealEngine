@@ -33,7 +33,7 @@ public:
 	//~ End FDragDropOperation interface
 
 	TSharedPtr<SConvertInnerPin> GetSourcePin() const;
-	UE::Slate::FDeprecateVector2DResult GetScreenPosition() const;
+	FVector2f GetScreenPosition() const;
 
 protected:
 	TSharedPtr<SConvertInnerPin> SourcePin;
@@ -101,7 +101,7 @@ public:
 
 	const FSlateBrush* GetPinBrush() const;
 	void CancelDragDrop();
-	UE::Slate::FDeprecateVector2DResult GetPinCenterAbsolute() const;
+	FVector2f GetPinCenterAbsolute() const;
 
 	/** Adds a connection to WeakConnectedPins */
 	void AddConnection(TSharedPtr<SConvertInnerPin> InOtherPin);

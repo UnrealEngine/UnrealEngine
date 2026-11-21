@@ -20,7 +20,7 @@ namespace UE::StylusInput::DebugWidget
 	void DrawCircle(FVector2f Position, const float Size, const FLinearColor& Color, const FGeometry& AllottedGeometry,
 	                FSlateWindowElementList& OutDrawElements, int32 LayerId)
 	{
-		const FPaintGeometry PaintGeometry = AllottedGeometry.ToPaintGeometry(Slate::FDeprecateVector2DParameter(Size, Size), FSlateLayoutTransform(Position));
+		const FPaintGeometry PaintGeometry = AllottedGeometry.ToPaintGeometry(FVector2f(Size, Size), FSlateLayoutTransform(Position));
 
 		FSlateColorBrush ColorBrush = FLinearColor::White;
 		ColorBrush.DrawAs = ESlateBrushDrawType::Type::RoundedBox;
@@ -71,7 +71,7 @@ namespace UE::StylusInput::DebugWidget
 		constexpr FLinearColor ColorPenDownInverted = {1.0f, 0.1f, 0.0f};
 		constexpr FLinearColor ColorPenUp = {0.5f, 0.5f, 0.5f};
 
-		Slate::FDeprecateVector2DResult WindowPosition = FVector2f::ZeroVector;
+		FVector2f WindowPosition = FVector2f::ZeroVector;
 		float DPIScaleFactor = 1.0f;
 
 		const TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(AsShared());
@@ -81,7 +81,7 @@ namespace UE::StylusInput::DebugWidget
 			DPIScaleFactor = Window ? Window->GetDPIScaleFactor() : 1.0f;
 		}
 
-		const Slate::FDeprecateVector2DResult PaintWidgetPosition = GetPaintSpaceGeometry().GetAbsolutePosition();
+		const FVector2f PaintWidgetPosition = GetPaintSpaceGeometry().GetAbsolutePosition();
 		const FDeprecateSlateVector2D PositionOffset = PaintWidgetPosition - WindowPosition;
 
 		const double CurrentTimeMS = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64());

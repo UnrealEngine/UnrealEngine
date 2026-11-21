@@ -106,7 +106,7 @@ public:
 		double ViewInputRange;
 		float PixelsPerInput;
 	
-		FScrubRangeToScreen(TRange<double> InViewInput, const UE::Slate::FDeprecateVector2DParameter& InWidgetSize )
+		FScrubRangeToScreen(TRange<double> InViewInput, const FVector2f& InWidgetSize )
 		{
 			WidgetSize = InWidgetSize;
 	

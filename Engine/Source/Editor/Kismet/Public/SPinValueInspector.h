@@ -94,7 +94,7 @@ public:
 	virtual bool ShouldShowSearchFilter() const override;
 
 	/** Moves the tooltip to the new location */
-	UE_API void MoveTooltip(const UE::Slate::FDeprecateVector2DParameter& InNewLocation);
+	UE_API void MoveTooltip(const FVector2f& InNewLocation);
 
 	/** 
 	 * Dismisses the current tooltip, if it is not currently hovered

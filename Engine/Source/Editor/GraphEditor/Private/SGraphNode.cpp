@@ -136,7 +136,7 @@ FText SNodeTitle::GetHeadTitle() const
 	return (GraphNode.IsValid() && GraphNode->GetCanRenameNode()) ? GraphNode->GetNodeTitle(ENodeTitleType::EditableTitle) : CachedHeadTitle;
 }
 
-UE::Slate::FDeprecateVector2DResult SNodeTitle::GetTitleSize() const
+FVector2f SNodeTitle::GetTitleSize() const
 {
 	return CachedSize;
 }
@@ -336,7 +336,7 @@ FReply SGraphNode::OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent
 }
 
 /** Given a coordinate in SGraphPanel space (i.e. panel widget space), return the same coordinate in graph space while taking zoom and panning into account */
-UE::Slate::FDeprecateVector2DResult SGraphNode::NodeCoordToGraphCoord( const UE::Slate::FDeprecateVector2DParameter& NodeSpaceCoordinate ) const
+FVector2f SGraphNode::NodeCoordToGraphCoord( const FVector2f& NodeSpaceCoordinate ) const
 {
 	TSharedPtr<SGraphPanel> OwnerCanvas = OwnerGraphPanelPtr.Pin();
 	if (OwnerCanvas.IsValid())
@@ -1344,7 +1344,7 @@ void SGraphNode::PlaySpawnEffect()
 	SpawnAnim.Play( this->AsShared() );
 }
 
-UE::Slate::FDeprecateVector2DResult SGraphNode::GetContentScale() const
+FVector2f SGraphNode::GetContentScale() const
 {
 	const float CurZoomValue = ZoomCurve.GetLerp();
 	return FVector2f( CurZoomValue, CurZoomValue );

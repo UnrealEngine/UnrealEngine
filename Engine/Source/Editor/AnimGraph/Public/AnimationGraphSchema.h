@@ -83,10 +83,10 @@ class UAnimationGraphSchema : public UEdGraphSchema_K2
 	//~ End UEdGraphSchema_K2 Interface
 
 	/** Spawn the correct node in the Animation Graph using the given AnimationAsset at the supplied location */
-	static void SpawnNodeFromAsset(UAnimationAsset* Asset, const UE::Slate::FDeprecateVector2DParameter& GraphPosition, UEdGraph* Graph, UEdGraphPin* PinIfAvailable);
+	static void SpawnNodeFromAsset(UAnimationAsset* Asset, const FVector2f& GraphPosition, UEdGraph* Graph, UEdGraphPin* PinIfAvailable);
 
 	/** Spawn a rigid body node if we drop a physics asset on the graph */
-	static void SpawnRigidBodyNodeFromAsset(UPhysicsAsset* Asset, const UE::Slate::FDeprecateVector2DParameter& GraphPosition, UEdGraph* Graph);
+	static void SpawnRigidBodyNodeFromAsset(UPhysicsAsset* Asset, const FVector2f& GraphPosition, UEdGraph* Graph);
 
 	/** Update the specified node to a new asset */
 	static void UpdateNodeWithAsset(class UK2Node* K2Node, UAnimationAsset* Asset);

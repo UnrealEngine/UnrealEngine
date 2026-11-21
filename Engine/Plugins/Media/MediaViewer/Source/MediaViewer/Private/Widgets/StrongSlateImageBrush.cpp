@@ -2,7 +2,7 @@
 
 #include "Widgets/StrongSlateImageBrush.h"
 
-FStrongSlateImageBrush::FStrongSlateImageBrush(UObject* InResourceObject, const UE::Slate::FDeprecateVector2DParameter& InImageSize, 
+FStrongSlateImageBrush::FStrongSlateImageBrush(UObject* InResourceObject, const FVector2f& InImageSize, 
 	const FSlateColor& InTint, ESlateBrushTileType::Type InTiling, ESlateBrushImageType::Type InImageType)
 	: FSlateImageBrush(InResourceObject, InImageSize, InTint, InTiling, InImageType)
 	, ResourceObjectPtr(InResourceObject)

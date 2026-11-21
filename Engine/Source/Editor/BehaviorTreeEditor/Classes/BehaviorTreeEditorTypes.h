@@ -56,7 +56,7 @@ struct FNodeBounds
 	FDeprecateSlateVector2D Position;
 	FDeprecateSlateVector2D Size;
 
-	FNodeBounds(UE::Slate::FDeprecateVector2DParameter InPos, UE::Slate::FDeprecateVector2DParameter InSize)
+	FNodeBounds(FVector2f InPos, FVector2f InSize)
 		: Position(InPos)
 		, Size(InSize)
 	{

@@ -299,7 +299,7 @@ struct FEditedDocumentInfo
 		, EditedObject_DEPRECATED(nullptr)
 	{ }
 
-	FEditedDocumentInfo(UObject* InEditedObject, const UE::Slate::FDeprecateVector2DParameter& InSavedViewOffset, float InSavedZoomAmount)
+	FEditedDocumentInfo(UObject* InEditedObject, const FVector2f& InSavedViewOffset, float InSavedZoomAmount)
 		: EditedObjectPath(InEditedObject)
 		, SavedViewOffset(InSavedViewOffset)
 		, SavedZoomAmount(InSavedZoomAmount)

@@ -144,7 +144,7 @@ bool FSubAssemblyTrackEditor::AddDroppedAsset(UObject* Asset, UMovieSceneSubAsse
 	);
 
 	// Open the menu where at the user's current mouse position
-	UE::Slate::FDeprecateVector2DParameter MousePosition = FSlateApplication::Get().GetCursorPos();
+	FVector2f MousePosition = FSlateApplication::Get().GetCursorPos();
 	FWidgetPath WidgetPath = FSlateApplication::Get().LocateWindowUnderMouse(MousePosition, FSlateApplication::Get().GetInteractiveTopLevelWindows(), false, 0);
 	if (WidgetPath.IsValid() && WidgetPath.Widgets.Num() > 0)
 	{

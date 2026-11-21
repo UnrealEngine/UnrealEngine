@@ -600,7 +600,7 @@ bool IsAimOffsetBlendSpace(UBlendSpace* BlendSpace)
 			BlendSpace->IsA(UAimOffsetBlendSpace1D::StaticClass());
 }
 
-void UAnimationGraphSchema::SpawnNodeFromAsset(UAnimationAsset* Asset, const UE::Slate::FDeprecateVector2DParameter& GraphPosition, UEdGraph* Graph, UEdGraphPin* PinIfAvailable)
+void UAnimationGraphSchema::SpawnNodeFromAsset(UAnimationAsset* Asset, const FVector2f& GraphPosition, UEdGraph* Graph, UEdGraphPin* PinIfAvailable)
 {
 	check(Graph);
 	check(Graph->GetSchema()->IsA(UAnimationGraphSchema::StaticClass()));
@@ -632,7 +632,7 @@ void UAnimationGraphSchema::SpawnNodeFromAsset(UAnimationAsset* Asset, const UE:
 	}
 }
 
-void UAnimationGraphSchema::SpawnRigidBodyNodeFromAsset(UPhysicsAsset* Asset, const UE::Slate::FDeprecateVector2DParameter& GraphPosition, UEdGraph* Graph)
+void UAnimationGraphSchema::SpawnRigidBodyNodeFromAsset(UPhysicsAsset* Asset, const FVector2f& GraphPosition, UEdGraph* Graph)
 {
 	check(Graph);
 	check(Graph->GetSchema()->IsA(UAnimationGraphSchema::StaticClass()));

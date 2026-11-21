@@ -20,7 +20,7 @@ class SRenameWindow : public SWindow
 		, _InitialText()
 	{}
 
-	SLATE_ARGUMENT(UE::Slate::FDeprecateVector2DParameter, ScreenPosition)
+	SLATE_ARGUMENT(FVector2f, ScreenPosition)
 
 	SLATE_EVENT(FOnTextCommitted, OnTextCommitted)
 

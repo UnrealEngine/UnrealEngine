@@ -145,14 +145,14 @@ FMargin UGraphEditorSettings::GetNonPinNodeBodyPadding() const
 	return FMargin(NegativeHPad, 0.0f, NegativeHPad, 0.0f);
 }
 
-UE::Slate::FDeprecateVector2DResult UGraphEditorSettings::GetShadowDeltaSize() const
+FVector2f UGraphEditorSettings::GetShadowDeltaSize() const
 {
 	FVector2f ShadowSize = FAppStyle::GetVector(TEXT("Graph.Node.ShadowSize"));
 	ShadowSize.X += FMath::Min(PaddingTowardsNodeEdge, 0.0f);
 	return ShadowSize;
 }
 
-UE::Slate::FDeprecateVector2DResult UGraphEditorSettings::ComputeSplineTangent(const UE::Slate::FDeprecateVector2DParameter& Start, const UE::Slate::FDeprecateVector2DParameter& End) const
+FVector2f UGraphEditorSettings::ComputeSplineTangent(const FVector2f& Start, const FVector2f& End) const
 {
 	const FVector2f DeltaPos = End - Start;
 	const bool bGoingForward = DeltaPos.X >= 0.0f;

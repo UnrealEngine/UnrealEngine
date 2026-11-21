@@ -83,7 +83,7 @@ private:
 	UE_API const FSlateBrush* GetDropIndicatorBrush(EItemDropZone ItemDropZone) const;
 
 	/** @return the zone (above, onto, below) based on where the user is hovering over within the row */
-	UE_API EItemDropZone ZoneFromPointerPosition(UE::Slate::FDeprecateVector2DParameter LocalPointerPos, UE::Slate::FDeprecateVector2DParameter LocalSize);
+	UE_API EItemDropZone ZoneFromPointerPosition(FVector2f LocalPointerPos, FVector2f LocalSize);
 
 private:
 	TSharedPtr<SMenuAnchor> MenuAnchor;

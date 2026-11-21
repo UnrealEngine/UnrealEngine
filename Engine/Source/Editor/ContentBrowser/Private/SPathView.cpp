@@ -2474,7 +2474,7 @@ bool SPathView::VerifyFolderNameChanged(const TSharedPtr< FTreeItem >& TreeItem,
 
 void SPathView::FolderNameChanged(const TSharedPtr<FTreeItem>& TreeItem,
 	const FString& ProposedName,
-	const UE::Slate::FDeprecateVector2DParameter& MessageLocation,
+	const FVector2f& MessageLocation,
 	const ETextCommit::Type CommitType)
 {
 	if (!TreeItem.IsValid())

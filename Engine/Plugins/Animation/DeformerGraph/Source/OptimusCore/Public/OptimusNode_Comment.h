@@ -28,8 +28,8 @@ public:
 
 	FName GetNodeCategory() const override {return NAME_None;}
 
-	UE_API bool SetSize(const UE::Slate::FDeprecateVector2DParameter& InSize);
-	const UE::Slate::FDeprecateVector2DResult& GetSize() {return Size;}
+	UE_API bool SetSize(const FVector2f& InSize);
+	const FVector2f& GetSize() {return Size;}
 	UE_API void SetComment(const FString& InNewComment);
 	const FString& GetComment() {return Comment;}
 	

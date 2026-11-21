@@ -1363,7 +1363,7 @@ FReply SGraphPanel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent
 
 	if (Children.Num() > 0 && ConnectionDrawingPolicy)
 	{
-		UE::Slate::FDeprecateVector2DResult AbsolutePos = GetPersistentState().AllottedGeometry.LocalToAbsolute(SavedMousePosForOnPaintEventLocalSpace);
+		FVector2f AbsolutePos = GetPersistentState().AllottedGeometry.LocalToAbsolute(SavedMousePosForOnPaintEventLocalSpace);
 		if (ConnectionDrawingPolicy->HaveConnectionsGraphicallyChanged(*this, AbsolutePos))
 		{
 			Invalidate(EInvalidateWidgetReason::Paint);
@@ -1879,7 +1879,7 @@ void SGraphPanel::RemoveAllNodes()
 	SNodePanel::RemoveAllNodes();
 }
 
-TSharedPtr<SWidget> SGraphPanel::SummonContextMenu(const UE::Slate::FDeprecateVector2DParameter& WhereToSummon, const UE::Slate::FDeprecateVector2DParameter& WhereToAddNode, UEdGraphNode* ForNode, UEdGraphPin* ForPin, const TArray<UEdGraphPin*>& DragFromPins)
+TSharedPtr<SWidget> SGraphPanel::SummonContextMenu(const FVector2f& WhereToSummon, const FVector2f& WhereToAddNode, UEdGraphNode* ForNode, UEdGraphPin* ForPin, const TArray<UEdGraphPin*>& DragFromPins)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SGraphPanel::SummonContextMenu);
 
@@ -2577,13 +2577,13 @@ bool SGraphPanel::IsNodeTitleVisible(const class UEdGraphNode* Node, bool bReque
 	return bTitleVisible;
 }
 
-bool SGraphPanel::IsRectVisible(const UE::Slate::FDeprecateVector2DParameter &TopLeft, const UE::Slate::FDeprecateVector2DParameter &BottomRight)
+bool SGraphPanel::IsRectVisible(const FVector2f &TopLeft, const FVector2f &BottomRight)
 {
 	return TopLeft.ComponentwiseAllGreaterOrEqual( PanelCoordToGraphCoord( FVector2f::ZeroVector )) && 
 		BottomRight.ComponentwiseAllLessOrEqual( PanelCoordToGraphCoord( CachedAllottedGeometryScaledSize ) );
 }
 
-bool SGraphPanel::JumpToRect(const UE::Slate::FDeprecateVector2DParameter &TopLeft, const UE::Slate::FDeprecateVector2DParameter &BottomRight)
+bool SGraphPanel::JumpToRect(const FVector2f &TopLeft, const FVector2f &BottomRight)
 {
 	ZoomToTarget(TopLeft, BottomRight);
 

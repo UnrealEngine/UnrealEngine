@@ -42,7 +42,7 @@ struct FCustomizableObjectSchemaAction_NewNode : public FEdGraphSchemaAction
 	// End of FEdGraphSchemaAction interface
 
 	template <typename NodeType>
-	static NodeType* InstantSpawn(class UEdGraph* ParentGraph, NodeType* InTemplateNode, const UE::Slate::FDeprecateVector2DParameter& Location)
+	static NodeType* InstantSpawn(class UEdGraph* ParentGraph, NodeType* InTemplateNode, const FVector2f& Location)
 	{
 		FEdGraphSchemaAction_K2NewNode Action;
 		Action.NodeTemplate = InTemplateNode;

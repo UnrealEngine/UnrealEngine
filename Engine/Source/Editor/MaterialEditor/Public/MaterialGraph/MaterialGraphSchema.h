@@ -112,7 +112,7 @@ struct FMaterialGraphSchemaAction_NewComposite : public FEdGraphSchemaAction
 	MATERIALEDITOR_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
 	//~ End FEdGraphSchemaAction Interface
 
-	static MATERIALEDITOR_API UEdGraphNode* SpawnNode(class UEdGraph* ParentGraph, const UE::Slate::FDeprecateVector2DParameter& Location);
+	static MATERIALEDITOR_API UEdGraphNode* SpawnNode(class UEdGraph* ParentGraph, const FVector2f& Location);
 };
 
 /** Action to add a comment node to the graph */

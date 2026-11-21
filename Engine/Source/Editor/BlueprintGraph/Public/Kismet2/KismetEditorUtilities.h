@@ -413,7 +413,7 @@ public:
 	static UE_API bool CanPasteNodes(const class UEdGraph* Graph);
 
 	/** Perform paste on graph, at location */
-	static UE_API void  PasteNodesHere( class UEdGraph* Graph, const UE::Slate::FDeprecateVector2DParameter& Location);
+	static UE_API void  PasteNodesHere( class UEdGraph* Graph, const FVector2f& Location);
 
 	/** Attempt to get the bounds for currently selected nodes
 		@returns false if no nodes are selected */

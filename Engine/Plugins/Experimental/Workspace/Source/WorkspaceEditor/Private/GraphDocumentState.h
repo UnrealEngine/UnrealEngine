@@ -14,7 +14,7 @@ struct FGraphDocumentState : public FWorkspaceDocumentState
 
 	FGraphDocumentState() = default;
 
-	FGraphDocumentState(const UObject* InObject, const FWorkspaceOutlinerItemExport& InExport, const UE::Slate::FDeprecateVector2DParameter& InViewLocation, float InZoomAmount)
+	FGraphDocumentState(const UObject* InObject, const FWorkspaceOutlinerItemExport& InExport, const FVector2f& InViewLocation, float InZoomAmount)
 		: FWorkspaceDocumentState(InObject, InExport)
 		, ViewLocation(InViewLocation)
 		, ZoomAmount(InZoomAmount)

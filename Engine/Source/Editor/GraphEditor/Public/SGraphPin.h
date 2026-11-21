@@ -242,7 +242,7 @@ public:
 	UE_API EVisibility IsPinVisibleAsAdvanced() const;
 
 	/** Gets Node Offset */
-	UE_API UE::Slate::FDeprecateVector2DResult GetNodeOffset() const;
+	UE_API FVector2f GetNodeOffset() const;
 
 	/** Returns whether or not this pin is currently connectable */
 	UE_API bool GetIsConnectable() const;

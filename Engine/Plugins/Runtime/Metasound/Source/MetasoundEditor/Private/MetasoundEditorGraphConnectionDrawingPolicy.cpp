@@ -160,7 +160,7 @@ namespace Metasound
 			}
 		} // namespace DrawingPolicyPrivate
 
-		FDrawConnectionData::FDrawConnectionData(const UE::Slate::FDeprecateVector2DParameter& InStart, const UE::Slate::FDeprecateVector2DParameter& InEnd, const FEditor& Editor, const UE::Slate::FDeprecateVector2DParameter& InSplineTangent, const FConnectionParams& InParams, const UGraphEditorSettings& InSettings, const UE::Slate::FDeprecateVector2DParameter& InMousePosition)
+		FDrawConnectionData::FDrawConnectionData(const FVector2f& InStart, const FVector2f& InEnd, const FEditor& Editor, const FVector2f& InSplineTangent, const FConnectionParams& InParams, const UGraphEditorSettings& InSettings, const FVector2f& InMousePosition)
 			: P0(InStart)
 			, P0Tangent(InParams.StartDirection == EGPD_Output ? UE::Slate::CastToVector2f(InSplineTangent) : UE::Slate::CastToVector2f(-InSplineTangent))
 			, P1(InEnd)
