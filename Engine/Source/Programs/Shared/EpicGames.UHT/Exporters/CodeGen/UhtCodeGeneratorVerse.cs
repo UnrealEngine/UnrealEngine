@@ -70,7 +70,7 @@ static class UhtCodeGeneratorVerse
 				{
 					foreach (UhtFunction function in functions)
 					{
-						builder.Append('\t').AppendVerseNativeCallableSignature(classObj, function, "", true).Append(";\r\n");
+						builder.Append('\t').AppendVerseNativeCallableSignature(classObj, function, classObj.GetFunctionImplementationName(function, false), true).Append(";\r\n");
 					}
 				});
 			return builder;
@@ -96,7 +96,7 @@ static class UhtCodeGeneratorVerse
 			return builder.AppendInstances(verseNativeCallableFunctions,
 				(builder, function, _) =>
 				{
-					builder.AppendVerseNativeCallableFunction(classObj, function, classObj.VerseProxyName.ToString());
+					builder.AppendVerseNativeCallableFunction(classObj, function, classObj.GetFunctionImplementationName(function, true));
 				});
 		}
 		#endregion
