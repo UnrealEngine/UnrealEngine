@@ -1076,47 +1076,6 @@ bool FIKRigPythonEmitterChildOpsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigPythonEmitterContainerVariableTest, "Animation.IKRig.Scripting.PythonEmitter.ReportsContainerVariables", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, TEXT("[Retargeting]"))
-
-bool FIKRigPythonEmitterContainerVariableTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::IKRigEditor::Tests;
-	using namespace UE::IKRigEditor::Tests::PythonEmitter;
-	ExpectEmitterRefusalWarnings(*this);
-
-	FScopedTestMount Mount;
-	FTestRetargeter Fixture;
-	UIKRetargeterController* Controller = Fixture.Controller;
-	const UIKRetargeter* Retargeter = Fixture.Retargeter.Get();
-	if (!TestNotNull(TEXT("Retargeter controller"), Controller) || !Controller || !TestNotNull(TEXT("Retargeter"), Retargeter) || !Retargeter)
-	{
-		return false;
-	}
-
-	// a variable that holds an array of bools, which no script function can make
-	const FName Variable = Controller->AddNewVariable(TEXT("Flags"));
-	FEdGraphPinType PinType;
-	PinType.PinCategory = TEXT("bool");
-	PinType.ContainerType = EPinContainerType::Array;
-	TestTrue(TEXT("The variable becomes an array of bools"), Controller->SetVariableType(Variable, PinType));
-	TestTrue(TEXT("The variable's default value is set"), Controller->SetVariableDefaultValue(Variable, TEXT("(True,False)")));
-
-	const TArray<FString> Unsettable = UIKRigPythonEmitter::GetRetargeterUnsettableFields(Retargeter);
-	TestTrue(TEXT("The variable is reported as unsettable"), AnyLineContains(Unsettable, TEXT("Variables['Flags']")));
-	const FString AssetName = MakeAssetName(TEXT("RTG_Container"));
-	const TArray<FString> Lines = UIKRigPythonEmitter::GenerateRetargeterPythonCommands(Retargeter, RebuildFolder, AssetName);
-	TestTrue(TEXT("The script names the variable in a comment"), AnyLineContains(Lines, TEXT("# Not settable through the script API: Variables['Flags']")));
-	TestFalse(TEXT("The script does not give the variable a value of a type it cannot make"), AnyLineContains(Lines, TEXT("set_variable_default_value('Flags'")));
-
-	// the script runs to its end, and the variable is the only difference
-	TArray<FString> Differences;
-	if (RunAndCompare(*this, Retargeter, Lines, AssetName, Differences))
-	{
-		TestFalse(TEXT("The variable is the only difference"), Differences.ContainsByPredicate([](const FString& InDifference) { return !InDifference.Contains(TEXT("['Flags']")); }));
-	}
-	return true;
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigPythonEmitterChainCaseTest, "Animation.IKRig.Scripting.PythonEmitter.MatchesChainNamesIgnoringCase", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, TEXT("[Retargeting]"))
 
 bool FIKRigPythonEmitterChainCaseTest::RunTest(const FString& Parameters)
@@ -1303,7 +1262,7 @@ bool FIKRigPythonEmitterOverrideSetRenumberTest::RunTest(const FString& Paramete
 	}
 
 	// Three children of one root shown C, B, A. The script makes them in that order, and the controller renumbers the children each time one
-	// is given the parent: the script's sets are shown B, C, A, so B and C are not in their places and A is.
+	// is given the parent: the script's sets are shown B, A, C, so none of the three is in its place, and the root is.
 	const FName Root = Controller->AddNewRetargetOverrideSet(TEXT("Root"));
 	const FName Children[] = { Controller->AddNewRetargetOverrideSet(TEXT("C")), Controller->AddNewRetargetOverrideSet(TEXT("B")), Controller->AddNewRetargetOverrideSet(TEXT("A")) };
 	TMap<FName, FRetargetOverrideSet>* Sets = SetsProperty->ContainerPtrToValuePtr<TMap<FName, FRetargetOverrideSet>>(Retargeter);
@@ -1332,7 +1291,73 @@ bool FIKRigPythonEmitterOverrideSetRenumberTest::RunTest(const FString& Paramete
 			AnyLineContains(Unsettable, *Path), AnyLineContains(Differences, *(Path + TEXT(" (place"))));
 	}
 	TestTrue(TEXT("C is named as not in its place"), AnyLineContains(Unsettable, TEXT("OverrideSets['C'].DisplayOrder")));
-	TestFalse(TEXT("A is in its place"), AnyLineContains(Unsettable, TEXT("OverrideSets['A'].DisplayOrder")));
+	TestFalse(TEXT("The root is in its place"), AnyLineContains(Unsettable, TEXT("OverrideSets['Root'].DisplayOrder")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigPythonEmitterContainerVariablesTest, "Animation.IKRig.Scripting.PythonEmitter.RebuildsContainerVariables", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, TEXT("[Retargeting]"))
+
+bool FIKRigPythonEmitterContainerVariablesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	using namespace UE::IKRigEditor::Tests::PythonEmitter;
+	ExpectEmitterRefusalWarnings(*this);
+
+	FScopedTestMount Mount;
+	FTestRetargeter Fixture;
+	UIKRetargeterController* Controller = Fixture.Controller;
+	UIKRetargeter* Retargeter = Fixture.Retargeter.Get();
+	if (!TestNotNull(TEXT("Retargeter controller"), Controller) || !Controller || !TestNotNull(TEXT("Retargeter"), Retargeter) || !Retargeter)
+	{
+		return false;
+	}
+
+	// two arrays, a set and two maps (Name and Int keys), with values too small for six decimals
+	struct FContainerVariable
+	{
+		const TCHAR* Name;
+		EPropertyBagPropertyType ValueType;
+		EPropertyBagContainerType ContainerType;
+		EPropertyBagPropertyType KeyType;
+		const TCHAR* Value;
+	};
+	const FContainerVariable Variables[] = {
+		{ TEXT("Flags"), EPropertyBagPropertyType::Bool, EPropertyBagContainerType::Array, EPropertyBagPropertyType::Name, TEXT("(True,False)") },
+		{ TEXT("Weights"), EPropertyBagPropertyType::Float, EPropertyBagContainerType::Array, EPropertyBagPropertyType::Name, TEXT("(0.5,0.0000001)") },
+		{ TEXT("Bones"), EPropertyBagPropertyType::Name, EPropertyBagContainerType::Set, EPropertyBagPropertyType::Name, TEXT("(\"Spine\",\"Head\")") },
+		{ TEXT("ByName"), EPropertyBagPropertyType::Double, EPropertyBagContainerType::Map, EPropertyBagPropertyType::Name, TEXT("((\"Spine\",0.25),(\"Head\",0.0000001))") },
+		{ TEXT("ByIndex"), EPropertyBagPropertyType::Float, EPropertyBagContainerType::Map, EPropertyBagPropertyType::Int32, TEXT("((1,0.75),(2,0.0000002))") },
+	};
+	for (const FContainerVariable& Variable : Variables)
+	{
+		const FName Name = Controller->AddNewVariable(Variable.Name);
+		TestTrue(*FString::Printf(TEXT("%s gets its type"), Variable.Name), Controller->SetVariableValueType(Name, Variable.ValueType));
+		TestTrue(*FString::Printf(TEXT("%s gets its container"), Variable.Name), Controller->SetVariableContainerType(Name, Variable.ContainerType, Variable.KeyType));
+		TestTrue(*FString::Printf(TEXT("%s gets its value"), Variable.Name), Controller->SetVariableDefaultValue(Name, Variable.Value));
+	}
+	// an array of structs: the numbers inside each struct are written plain too
+	{
+		const FName Name = Controller->AddNewVariable(TEXT("Offsets"));
+		TestTrue(TEXT("Offsets gets its struct type"), Controller->SetVariableValueType(Name, EPropertyBagPropertyType::Struct, TBaseStructure<FVector>::Get()));
+		TestTrue(TEXT("Offsets gets its container"), Controller->SetVariableContainerType(Name, EPropertyBagContainerType::Array, EPropertyBagPropertyType::Name));
+		TestTrue(TEXT("Offsets gets its value"), Controller->SetVariableDefaultValue(Name, TEXT("((X=0.0000001,Y=0.5,Z=1.0))")));
+	}
+
+	// the script makes each container and sets its value, so nothing about the variables is unsettable, and the round trip is equal
+	TestFalse(TEXT("No variable is unsettable"), AnyLineContains(UIKRigPythonEmitter::GetRetargeterUnsettableFields(Retargeter), TEXT("Variables[")));
+	const FString AssetName = MakeAssetName(TEXT("RTG_ContainerVariables"));
+	const TArray<FString> Lines = UIKRigPythonEmitter::GenerateRetargeterPythonCommands(Retargeter, RebuildFolder, AssetName);
+	TestTrue(TEXT("The script sets the container type"), AnyLineContains(Lines, TEXT("set_variable_container_type(")));
+	TestRetargeterRoundTrip(*this, Retargeter, Lines, AssetName);
+
+	// the comparison is not blind to a container's values
+	UIKRetargeter* Copy = DuplicateObject<UIKRetargeter>(Retargeter, GetTransientPackage());
+	UIKRetargeterController* CopyController = UIKRetargeterController::GetController(Copy);
+	if (TestNotNull(TEXT("Controller of the copy"), CopyController) && CopyController)
+	{
+		TestTrue(TEXT("The copy's value is changed"), CopyController->SetVariableDefaultValue(TEXT("ByIndex"), TEXT("((1,0.5),(2,0.0000002))")));
+		TestTrue(TEXT("A changed map value is a difference"), AnyLineContains(UIKRigPythonEmitter::CompareRetargeters(Retargeter, Copy), TEXT("ByIndex")));
+	}
 	return true;
 }
 
@@ -1439,6 +1464,57 @@ bool FIKRigPythonEmitterDuplicateBonesTest::RunTest(const FString& Parameters)
 	// the op runs its pairs in order, so the later pair decides the bone: the script still sets it, and SetBonePair gives the bone that source
 	const TArray<FString> Lines = UIKRigPythonEmitter::GenerateRetargeterPythonCommands(Retargeter, RebuildFolder, MakeAssetName(TEXT("RTG_DuplicateBones")));
 	TestTrue(TEXT("The later pair that copies to the same bone is set"), AnyLineContains(Lines, TEXT("op_controller.set_bone_pair, 'Head', 'Spine')")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigPythonEmitterEmptyChainTest, "Animation.IKRig.Scripting.PythonEmitter.RebuildsChainsWithoutBones", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, TEXT("[Retargeting]"))
+
+bool FIKRigPythonEmitterEmptyChainTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	using namespace UE::IKRigEditor::Tests::PythonEmitter;
+	ExpectEmitterRefusalWarnings(*this);
+
+	FScopedTestMount Mount;
+	FEmitterIKRig Original;
+	const UIKRigDefinition* OriginalRig = Original.IKRig.Get();
+	if (!TestTrue(TEXT("The IK Rig is built"), Original.bBuilt) || !TestNotNull(TEXT("IK Rig"), OriginalRig) || !OriginalRig || !Original.RigController)
+	{
+		return false;
+	}
+
+	// a chain with no bones yet, added the way the editor adds one
+	const FName EmptyChain = Original.RigController->AddRetargetChainInternal(FBoneChain(TEXT("Empty"), NAME_None, NAME_None, NAME_None));
+	if (!TestEqual(TEXT("The IK Rig holds a chain with no bones"), EmptyChain, FName(TEXT("Empty"))))
+	{
+		return false;
+	}
+
+	const FString AssetName = MakeAssetName(TEXT("IK_EmptyChain"));
+	const TArray<FString> Lines = UIKRigPythonEmitter::GenerateIKRigPythonCommands(OriginalRig, RebuildFolder, AssetName);
+	TestTrue(TEXT("The script adds the chain with no bones"), AnyLineContains(Lines, TEXT("add_retarget_chain('Empty'")));
+	TestTrue(TEXT("Everything in this IK Rig can be set through the script API"), UIKRigPythonEmitter::GetIKRigUnsettableFields(OriginalRig).IsEmpty());
+
+	if (!IsPythonInitialized())
+	{
+		NotePythonNotInitialized(*this);
+		return true;
+	}
+
+	const FScriptRun Run = RunPythonScript(Lines, AssetName);
+	TestTrue(TEXT("The generated script ran"), Run.bRan);
+	TestRaisedNothing(*this, TEXT("The generated script raises nothing"), Run.Raised);
+	UIKRigDefinition* RebuiltRig = FindRebuiltAsset<UIKRigDefinition>(AssetName);
+	if (!TestNotNull(TEXT("The script created the IK Rig in the given folder"), RebuiltRig) || !RebuiltRig)
+	{
+		return false;
+	}
+
+	const TArray<FString> Differences = UIKRigPythonEmitter::CompareIKRigs(OriginalRig, RebuiltRig);
+	TestTrue(TEXT("The rebuilt IK Rig, with its chain with no bones, is equal to the original"), Differences.IsEmpty());
+	ReportDifferences(*this, TEXT("Difference"), Differences);
+
+	ReleaseRebuiltAsset(RebuiltRig);
 	return true;
 }
 

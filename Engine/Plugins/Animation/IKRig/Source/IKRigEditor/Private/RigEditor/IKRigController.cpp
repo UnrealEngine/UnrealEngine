@@ -307,13 +307,7 @@ FName UIKRigController::AddRetargetChain(const FName ChainName, const FName Star
 {
 	using namespace IKRigControllerPrivate;
 
-	// the editor adds empty chains through AddRetargetChainInternal; a script names the bones and goal of the chain it adds
-	if (StartBoneName == NAME_None)
-	{
-		RefuseScriptCall(TEXT("AddRetargetChain"), TEXT("A retarget chain needs a start bone."));
-		return NAME_None;
-	}
-
+	// only the chain name is required: a chain can be added empty and its bones and goal set later, as the editor does
 	for (const FName BoneName : { StartBoneName, EndBoneName })
 	{
 		if (BoneName != NAME_None && Asset->Skeleton.GetBoneIndexFromName(BoneName) == INDEX_NONE)

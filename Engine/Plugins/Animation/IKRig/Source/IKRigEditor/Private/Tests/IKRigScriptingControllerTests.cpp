@@ -1065,8 +1065,6 @@ bool FIKRigControllerInvalidInputRaisesTest::RunTest(const FString& Parameters)
 		// retarget chains
 		{ TEXT("AddRetargetChain with an unknown start bone"), TEXT("AddRetargetChain"), UnknownBone, [Controller, NoBone]() { return Controller->AddRetargetChain(TEXT("NewChain"), NoBone, TEXT("Head"), NAME_None).IsNone(); } },
 		{ TEXT("AddRetargetChain with an unknown end bone"), TEXT("AddRetargetChain"), UnknownBone, [Controller, NoBone]() { return Controller->AddRetargetChain(TEXT("NewChain"), TEXT("Spine"), NoBone, NAME_None).IsNone(); } },
-		{ TEXT("AddRetargetChain with no start bone"), TEXT("AddRetargetChain"), TEXT("A retarget chain needs a start bone"),
-			[Controller]() { return Controller->AddRetargetChain(TEXT("NewChain"), NAME_None, NAME_None, NAME_None).IsNone(); } },
 		{ TEXT("AddRetargetChain with an unknown goal"), TEXT("AddRetargetChain"), UnknownGoal, [Controller, NoGoal]() { return Controller->AddRetargetChain(TEXT("NewChain"), TEXT("Spine"), TEXT("Head"), NoGoal).IsNone(); } },
 		{ TEXT("RemoveRetargetChain with an unknown chain"), TEXT("RemoveRetargetChain"), UnknownChain, [Controller, NoChain]() { return !Controller->RemoveRetargetChain(NoChain); } },
 		{ TEXT("RenameRetargetChain with an unknown chain"), TEXT("RenameRetargetChain"), UnknownChain, [Controller, NoChain]() { return Controller->RenameRetargetChain(NoChain, TEXT("Renamed")) == NoChain; } },
@@ -1219,6 +1217,11 @@ bool FIKRigControllerValidInputSucceedsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("AddRetargetChain adds a chain with a goal"), Name, FName(TEXT("LeftLeg")));
 	Call([&]() { Name = Controller->AddRetargetChain(TEXT("Neck"), TEXT("Head"), NAME_None, NAME_None); });
 	TestEqual(TEXT("AddRetargetChain adds a chain with only a start bone"), Name, FName(TEXT("Neck")));
+	Call([&]() { Name = Controller->AddRetargetChain(TEXT("Empty"), NAME_None, NAME_None, NAME_None); });
+	TestEqual(TEXT("AddRetargetChain adds a chain with no bones, to set later"), Name, FName(TEXT("Empty")));
+	TestTrue(TEXT("The empty chain has no start bone"), Controller->GetRetargetChainStartBone(TEXT("Empty")).IsNone());
+	Call([&]() { bResult = Controller->RemoveRetargetChain(TEXT("Empty")); });
+	TestTrue(TEXT("RemoveRetargetChain removes the empty chain"), bResult);
 	Call([&]() { Name = Controller->RenameRetargetChain(TEXT("Neck"), TEXT("Top")); });
 	TestEqual(TEXT("RenameRetargetChain renames it"), Name, FName(TEXT("Top")));
 	Call([&]() { bResult = Controller->SetRetargetChainStartBone(TEXT("Top"), TEXT("Spine")); });

@@ -322,10 +322,13 @@ public:
 	UE_API bool IsGoalConnectedToAnySolver(const FName GoalName) const;
 
 	// Get read-write access to the Goal with the given name.
+	// The Goal is the rig's own object, so a change made to it directly (in Python, setting its properties) changes the rig, but cannot be undone
+	// and does not reinitialize a running rig: prefer the controller's goal functions.
 	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	UE_API UIKRigEffectorGoal* GetGoal(const FName GoalName) const;
 
-	// Get access to the list of Goals. 
+	// Get access to the list of Goals.
+	// The Goals are the rig's own objects (see GetGoal()); the list itself is a copy in Python and Blueprint.
 	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	UE_API const TArray<UIKRigEffectorGoal*>& GetAllGoals() const;
 
@@ -439,9 +442,8 @@ public:
 	//
 
 	// Add a new chain with the given Chain and Bone names. Returns newly created chain name (uniquified).
-	// The start bone is required; the end bone (a chain of one bone has none) and the Goal can be None and set later.
-	// Raises a script error, returns NAME_None and adds nothing, if there is no start bone, a bone is not in the skeleton, or there is no Goal
-	// with that name.
+	// Only the ChainName is required: the bones and the Goal can be None and set later.
+	// Raises a script error, returns NAME_None and adds nothing, if a bone is not in the skeleton or there is no Goal with that name.
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	UE_API FName AddRetargetChain(const FName ChainName, const FName StartBoneName, const FName EndBoneName, const FName GoalName) const;
 
@@ -479,6 +481,7 @@ public:
     UE_API FName GetRetargetChainEndBone(const FName ChainName) const;
 
 	// Get read-only access to the list of Chains.
+	// In Python (and Blueprint) this returns a copy: changing it does not change the rig. Change a chain with the SetRetargetChain functions.
 	// In Python the start and end bones of a returned Chain are not attributes (only chain_name and ik_goal_name are):
 	// use GetRetargetChainStartBone() and GetRetargetChainEndBone() with the chain's name to read them.
 	UFUNCTION(BlueprintCallable, Category="IK Rig")
@@ -548,6 +551,8 @@ public:
 	// Replace the whole retarget definition, for example with one read from another rig using GetRetargetDefinition().
 	// Raises a script error, and leaves the rig as it was, if the root motion bone, the pelvis or the start or end bone of a chain is not in the skeleton
 	// (None is allowed), or if two chains have the same name.
+	// A Chain made in Python cannot be given its start and end bones (they are not attributes), so it would be applied with none: add new chains
+	// with AddRetargetChain(), and use this to copy a definition read with GetRetargetDefinition().
 	UFUNCTION(meta = (PythonCallable), Category="IK Rig")
 	UE_API void ApplyRetargetDefinition(const FRetargetDefinition& RetargetDefinition) const;
 	

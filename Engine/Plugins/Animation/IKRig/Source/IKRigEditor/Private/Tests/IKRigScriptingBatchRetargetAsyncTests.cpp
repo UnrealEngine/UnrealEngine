@@ -919,6 +919,146 @@ bool FIKRigBatchRetargetAsyncRetargeterDeletedTest::RunTest(const FString& Param
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigBatchRetargetAsyncOneRunPerRetargeterTest, "Animation.IKRig.Scripting.BatchRetargetAsync.RefusesASecondRunOnTheSameRetargeter", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, TEXT("[Retargeting]"))
+
+bool FIKRigBatchRetargetAsyncOneRunPerRetargeterTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	using namespace UE::IKRigEditor::Tests::BatchRetargetAsync;
+	ExpectAsyncWarnings(*this);
+
+	const TSharedRef<FAsyncRunState> State = MakeShared<FAsyncRunState>();
+	if (!TestNotNull(TEXT("Retargeter controller"), State->Fixture.Controller) || !State->Fixture.Controller)
+	{
+		return false;
+	}
+	State->AddSequences(3, 8);
+
+	// Stand in for the Retarget Editor's copy of the first op: the first run must point the op back at it when it ends. A second run that
+	// started during the first and ended after it would point the op at the first run's processor instead, which is gone by then.
+	const TSharedRef<FIKRetargetFilterBoneOp> EditorCopy = MakeShared<FIKRetargetFilterBoneOp>();
+	if (const FIKRetargetOpBase* Op = State->Fixture.Controller->GetRetargetOpByIndex(0))
+	{
+		Op->EditorInstance = &EditorCopy.Get();
+		Op->GetSettingsConst()->EditorInstance = EditorCopy->GetSettings();
+	}
+
+	const TCHAR* const FirstPrefix = TEXT("IKRigAsyncFirst_");
+	const TCHAR* const SecondPrefix = TEXT("IKRigAsyncSecond_");
+	const TCHAR* const ThirdPrefix = TEXT("IKRigAsyncThird_");
+	TestRaisedNothing(*this, TEXT("Starting the first run raises nothing"), State->Start(State->MakeSequenceInputs(FirstPrefix)));
+
+	// a second run with the same retargeter, while the first has not finished
+	UAsyncFunctionResultIKRetargetBatchResults* Second = nullptr;
+	UIKRetargetEvaluationSubsystem* Subsystem = State->Evaluation.Get();
+	const FIKRetargetBatchOperationInputs SecondInputs = State->MakeSequenceInputs(SecondPrefix);
+	const FString SecondRaised = CaptureScriptErrors([&Second, Subsystem, &SecondInputs]()
+	{
+		if (Subsystem)
+		{
+			Second = Subsystem->RunBatchRetargetAsync(SecondInputs);
+		}
+	});
+	TestTrue(TEXT("The second run raises that the first has not finished"), IsAsyncError(SecondRaised, TEXT("has not finished")));
+	if (TestNotNull(TEXT("The second run returns a result"), Second) && Second)
+	{
+		TestTrue(TEXT("The second run's result has already failed"), Second->bIsComplete && IsAsyncError(Second->Error, TEXT("has not finished")));
+	}
+
+	WaitUntil(*this, TEXT("the first run to complete"), [State]() { return State->IsComplete(); });
+	ThenDo([this, State, EditorCopy, FirstPrefix, SecondPrefix, ThirdPrefix]()
+	{
+		const UAsyncFunctionResultIKRetargetBatchResults* Result = State->Result.Get();
+		TestTrue(TEXT("The first run succeeds"), Result && Result->Error.IsEmpty() && Result->Value.Num() == State->Sequences.Num());
+		TestNotNull(TEXT("The first run made its copies"), State->FindCopyOf(0, FirstPrefix));
+		TestNull(TEXT("The second run made no copy"), State->FindCopyOf(0, SecondPrefix));
+		const FIKRetargetOpBase* Op = State->Fixture.Controller->GetRetargetOpByIndex(0);
+		TestTrue(TEXT("The first op points back at the editor's copy"), Op && Op->EditorInstance == &EditorCopy.Get() && Op->GetSettingsConst()->EditorInstance == EditorCopy->GetSettings());
+
+		// once the first run has finished, the retargeter can run again
+		TestRaisedNothing(*this, TEXT("A run after the first has finished raises nothing"), State->Start(State->MakeSequenceInputs(ThirdPrefix)));
+	});
+	WaitUntil(*this, TEXT("the third run to complete"), [State]() { return State->IsComplete(); });
+	ThenDo([this, State]()
+	{
+		const UAsyncFunctionResultIKRetargetBatchResults* Result = State->Result.Get();
+		TestTrue(TEXT("A run after the first has finished succeeds"), Result && Result->Error.IsEmpty());
+		State->ReleaseCopies();
+	});
+
+	return true;
+}
+
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+namespace UE::IKRigEditor::Private
+{
+	extern bool GFailBatchProcessorForTests;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigBatchRetargetNotInitializedTest, "Animation.IKRig.Scripting.BatchRetargetAsync.RetargeterThatCannotInitializeFailsTheRun", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, TEXT("[Retargeting]"))
+
+bool FIKRigBatchRetargetNotInitializedTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	using namespace UE::IKRigEditor::Tests::BatchRetargetAsync;
+	ExpectAsyncWarnings(*this);
+	AddExpectedMessagePlain(TEXT("RunBatchRetarget: "), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+	AddExpectedMessagePlain(TEXT("Unable to initialize the IK Retargeter."), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+
+	// A batch that passes every check made before anything is duplicated, with a retargeter that then cannot be initialized (no real setup
+	// gets there, so the test makes the initialization fail).
+	const TSharedRef<FAsyncRunState> State = MakeShared<FAsyncRunState>();
+	if (!TestNotNull(TEXT("Retargeter controller"), State->Fixture.Controller) || !State->Fixture.Controller)
+	{
+		return false;
+	}
+	State->AddSequences(1, 8);
+	const FString RetargeterName = State->Fixture.Retargeter->GetName();
+	const FString Expected = TEXT("The IK Retargeter, ") + RetargeterName + TEXT(", could not be initialized");
+	UE::IKRigEditor::Private::GFailBatchProcessorForTests = true;
+
+	// both script functions raise and name the retargeter, the asset fails with the reason, and no copy is left
+	{
+		ON_SCOPE_EXIT { UE::IKRigEditor::Private::GFailBatchProcessorForTests = false; };
+		const TCHAR* const SyncPrefix = TEXT("IKRigNotInit_");
+		TArray<FAssetData> NewAssets;
+		FString Raised = CaptureScriptErrors([&]() { NewAssets = UIKRetargetBatchOperation::RunBatchRetarget(State->MakeSequenceInputs(SyncPrefix)); });
+		TestTrue(TEXT("RunBatchRetarget raises that the retargeter could not be initialized"), Raised.Contains(TEXT("RunBatchRetarget: ") + Expected));
+		TestTrue(TEXT("RunBatchRetarget returns no copies"), NewAssets.IsEmpty());
+		TestNull(TEXT("RunBatchRetarget leaves no copy"), State->FindCopyOf(0, SyncPrefix));
+
+		const TCHAR* const ResultsPrefix = TEXT("IKRigNotInitResults_");
+		TArray<FIKRetargetBatchAssetResult> Results;
+		Raised = CaptureScriptErrors([&]() { Results = UIKRetargetBatchOperation::RunBatchRetargetWithResults(State->MakeSequenceInputs(ResultsPrefix)); });
+		TestTrue(TEXT("RunBatchRetargetWithResults raises that the retargeter could not be initialized"), Raised.Contains(TEXT("RunBatchRetargetWithResults: ") + Expected));
+		if (TestEqual(TEXT("RunBatchRetargetWithResults has a result for the sequence"), Results.Num(), 1))
+		{
+			TestEqual(TEXT("The sequence failed"), Results[0].Status, EIKRetargetBatchAssetStatus::Failed);
+			TestTrue(TEXT("Its reason says the retargeter could not be initialized"), Results[0].Reason.Contains(Expected));
+			TestTrue(TEXT("It has no copy"), Results[0].RetargetedAssetPath.IsEmpty());
+		}
+		TestNull(TEXT("RunBatchRetargetWithResults leaves no copy"), State->FindCopyOf(0, ResultsPrefix));
+	}
+
+	// the async form fails the same way, with the same reason
+	const TCHAR* const AsyncPrefix = TEXT("IKRigNotInitAsync_");
+	UE::IKRigEditor::Private::GFailBatchProcessorForTests = true;
+	const FString Raised = State->Start(State->MakeSequenceInputs(AsyncPrefix));
+	TestRaisedNothing(*this, TEXT("Starting the async run raises nothing"), Raised);
+	WaitUntil(*this, TEXT("the async run to complete"), [State]() { return State->IsComplete(); });
+	ThenDo([this, State, Expected, AsyncPrefix]()
+	{
+		UE::IKRigEditor::Private::GFailBatchProcessorForTests = false;
+		UAsyncFunctionResultIKRetargetBatchResults* Result = State->Result.Get();
+		if (TestNotNull(TEXT("The async result"), Result) && Result)
+		{
+			TestTrue(TEXT("The async run fails with the same reason"), Result->Error.Contains(Expected));
+		}
+		TestNull(TEXT("The async run leaves no copy"), State->FindCopyOf(0, AsyncPrefix));
+		State->ReleaseCopies();
+	});
+	return true;
+}
 
 #endif // WITH_DEV_AUTOMATION_TESTS

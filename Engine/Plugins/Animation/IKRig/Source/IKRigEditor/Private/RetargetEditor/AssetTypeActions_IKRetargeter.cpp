@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RetargetEditor/AssetTypeActions_IKRetargeter.h"
+#include "IKRigEditor.h"
 
 #include "Animation/AnimationAsset.h"
 #include "ContentBrowserMenuContexts.h"
@@ -93,7 +94,7 @@ void FAssetTypeActions_IKRetargeter::CreateNewIKRetargeterFromIKRig(UObject* InS
 	UIKRigDefinition* IKRigAsset = Cast<UIKRigDefinition>(InSelectedObject);
 	if(!IKRigAsset)
 	{
-		UE_LOGF(LogTemp, Error, "CreateNewIKRetargeterFromIKRig: Provided object has to be an IK Rig.");
+		UE_LOGF(LogIKRigEditor, Error, "CreateNewIKRetargeterFromIKRig: Provided object has to be an IK Rig.");
 		return;
 	}
 	
