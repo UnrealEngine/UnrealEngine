@@ -2,6 +2,7 @@
 
 #include "AssetOperations/NiagaraCodeModuleAssetOperations.h"
 
+#include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "AssetOperations/NiagaraScratchPadAssetOperations.h"
@@ -117,9 +118,18 @@ namespace CodeModulePrivate
 				// A pin name the node would sanitize or make unique would leave the code naming nothing.
 				const FName CodeName = GetCodeName(Parameter);
 				const FString CodeNameString = CodeName.ToString();
-				if (CodeName.IsNone() || FNiagaraHlslTranslator::GetSanitizedSymbolName(CodeNameString) != CodeNameString)
+				const bool bIsIdentifier = !CodeName.IsNone() && (FChar::IsAlpha(CodeNameString[0]) || CodeNameString[0] == TEXT('_')) && Algo::AllOf(CodeNameString, [](TCHAR Char) { return FChar::IsAlnum(Char) || Char == TEXT('_'); });
+				if (!bIsIdentifier)
 				{
-					OutErrors.Add(FText::Format(LOCTEXT("BadCodeName", "'{0}', the code name of {1} '{2}', is not an identifier: use letters, digits and underscores, starting with a letter."), FText::FromName(CodeName), What, FText::FromName(VariableName)));
+					OutErrors.Add(FText::Format(LOCTEXT("BadCodeName", "'{0}', the code name of {1} '{2}', is not an identifier: use letters, digits and underscores, starting with a letter or underscore."), FText::FromName(CodeName), What, FText::FromName(VariableName)));
+				}
+				else if (CodeNameString.Contains(TEXT("__")))
+				{
+					OutErrors.Add(FText::Format(LOCTEXT("DoubleUnderscoreCodeName", "'{0}', the code name of {1} '{2}', has two underscores in a row, which the generated shader code reserves; give it another code_name."), FText::FromName(CodeName), What, FText::FromName(VariableName)));
+				}
+				else if (FNiagaraHlslTranslator::GetSanitizedSymbolName(CodeNameString) != CodeNameString)
+				{
+					OutErrors.Add(FText::Format(LOCTEXT("KeywordCodeName", "'{0}', the code name of {1} '{2}', is a reserved word in the generated shader code; give it another code_name."), FText::FromName(CodeName), What, FText::FromName(VariableName)));
 				}
 				else if (CodeName == MapInName || CodeName == MapOutName)
 				{

@@ -48,13 +48,16 @@ void LinearToIndex_{ParameterName}(int Linear, out int IndexX, out int IndexY)
 
 void ExecToIndex_{ParameterName}(out int IndexX, out int IndexY)
 {
-	LinearToIndex_{ParameterName}(ExecIndex(), IndexX, IndexY);
+	const uint Linear = uint(ExecIndex());
+	const uint Width = uint({ParameterName}_TextureSize.x);
+	IndexX = int(Linear % Width);
+	IndexY = int(Linear / Width);
 }
 
 void ExecToUnit_{ParameterName}(out float2 Unit)
 {
 	int2 Texel;
-	LinearToIndex_{ParameterName}(ExecIndex(), Texel.x, Texel.y);
+	ExecToIndex_{ParameterName}(Texel.x, Texel.y);
 	Unit.x = (float(Texel.x) + 0.5f) / float({ParameterName}_TextureSize.x);
 	Unit.y = (float(Texel.y) + 0.5f) / float({ParameterName}_TextureSize.y);
 }

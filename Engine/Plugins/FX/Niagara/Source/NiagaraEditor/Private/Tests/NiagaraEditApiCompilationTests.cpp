@@ -325,6 +325,27 @@ void FNiagaraEditApiCompilationSpec::Define()
 		TestTrue(TEXT("Simulate refuses the failed system"), CaptureScriptErrors([this]() { Api()->Simulate(System.Get()); }).Contains(TEXT("Failed")));
 	});
 
+	It("A system with no enabled emitters is reported at once rather than waiting for a first frame", [this]()
+	{
+		if (!CanSimulate() || !CreateFountain())
+		{
+			return;
+		}
+		System->GetEmitterHandles()[0].SetIsEnabled(false, *System, false);
+		if (!CompileSucceeds(TEXT("The system with its emitter disabled")))
+		{
+			return;
+		}
+		const double Start = FPlatformTime::Seconds();
+		const FNiagaraEditApiValidationReport Report = Api()->Validate(System.Get());
+		// Validate still compiles and reads diagnostics first, so this only checks it does not wait out the 30 s start deadline.
+		TestTrue(TEXT("Validate returns well before the start deadline"), FPlatformTime::Seconds() - Start < 20.0);
+		TestFalse(TEXT("It is not ok"), Report.bOk);
+		TestTrue(FString::Printf(TEXT("The summary leads with it: %s"), *JoinSummary(Report)), !Report.Summary.IsEmpty() && Report.Summary[0].Contains(TEXT("no enabled emitters")));
+		const FString Refusal = CaptureScriptErrors([this]() { Api()->Simulate(System.Get()); });
+		TestTrue(FString::Printf(TEXT("Simulate refuses it the same way: %s"), *Refusal), Refusal.Contains(TEXT("no enabled emitters")));
+	});
+
 	It("Without rendering, Simulate says so rather than reporting no particles", [this]()
 	{
 		if (FApp::CanEverRender())

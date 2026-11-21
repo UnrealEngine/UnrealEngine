@@ -314,6 +314,14 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 		BadCodeName.Inputs[0].CodeName = TEXT("Not A Name");
 		TestRaised(TEXT("A code name that is not an identifier"), Set(BadCodeName), TEXT("is not an identifier"));
 
+		FNiagaraApiCodeModuleDefinition KeywordCodeName = MakeSizeDefinition(1.0f);
+		KeywordCodeName.Inputs[0].CodeName = TEXT("Output");
+		TestRaised(TEXT("A code name the shader code reserves"), Set(KeywordCodeName), TEXT("is a reserved word in the generated shader code"));
+
+		FNiagaraApiCodeModuleDefinition DoubleUnderscore = MakeSizeDefinition(1.0f);
+		DoubleUnderscore.Inputs[0].CodeName = TEXT("Size__Scale");
+		TestRaised(TEXT("A code name with two underscores in a row"), Set(DoubleUnderscore), TEXT("two underscores in a row"));
+
 		FNiagaraApiCodeModuleDefinition ReadDefault = MakeSizeDefinition(1.0f);
 		FNiagaraApiCodeModuleParameter& Age = ReadDefault.Inputs.Add_GetRef(Parameter(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Particles.NormalizedAge")));
 		Age.Default = Api()->Literals->MakeFloat(1.0f);

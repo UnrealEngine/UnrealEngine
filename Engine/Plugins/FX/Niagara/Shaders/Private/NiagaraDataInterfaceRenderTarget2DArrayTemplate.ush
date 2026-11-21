@@ -50,7 +50,11 @@ void LinearToIndex_{ParameterName}(int Linear, out int IndexX, out int IndexY, o
 
 void ExecToIndex_{ParameterName}(out int IndexX, out int IndexY, out int IndexZ)
 {
-	LinearToIndex_{ParameterName}(ExecIndex(), IndexX, IndexY, IndexZ);
+	const uint Linear = uint(ExecIndex());
+	const uint3 Size = uint3({ParameterName}_TextureSize);
+	IndexX = int(Linear % Size.x);
+	IndexY = int((Linear / Size.x) % Size.y);
+	IndexZ = int(Linear / (Size.x * Size.y));
 }
 
 void ExecToUnit_{ParameterName}(out float2 Unit, out int Slice)

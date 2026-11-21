@@ -2,6 +2,7 @@
 
 #include "EditApi/NiagaraEditApiCompilation.h"
 
+#include "Algo/AnyOf.h"
 #include "AssetCompilingManager.h"
 #include "EditApi/NiagaraEditApiUtilities.h"
 #include "Engine/World.h"
@@ -796,6 +797,12 @@ namespace NiagaraEditApiCompilationPrivate
 		if (!FApp::CanEverRender())
 		{
 			OutError = FString::Printf(TEXT("'%s' cannot be simulated because this editor runs without rendering (-nullrhi), and a preview world only runs Niagara with an RHI."), *System.GetPathName());
+			return Sample;
+		}
+		// Such a system never starts, so waiting for its first frame would only time out.
+		if (!Algo::AnyOf(System.GetEmitterHandles(), [](const FNiagaraEmitterHandle& Handle) { return Handle.GetIsEnabled(); }))
+		{
+			OutError = FString::Printf(TEXT("'%s' has no enabled emitters, so there is nothing to simulate; add an emitter or enable one."), *System.GetPathName());
 			return Sample;
 		}
 
