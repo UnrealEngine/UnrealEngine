@@ -72,19 +72,19 @@ public:
 		}
 	}
 
-	virtual bool AddParameter(const FNiagaraVariable& Param, bool bInitialize = true, bool bTriggerRebind = true, int32* OutOffset = nullptr) override;
-	virtual bool RemoveParameter(const FNiagaraVariableBase& InVar) override;
-	virtual void InitFromSource(const FNiagaraParameterStore* SrcStore, bool bNotifyAsDirty) override;
-	virtual void Empty(bool bClearBindings = true) override;
-	virtual void Reset(bool bClearBindings = true) override;
-	virtual bool SetPositionParameterValue(const FVector& InValue, const FName& ParamName, bool bAdd=false) override;
-	virtual const FVector* GetPositionParameterValue(const FName& ParamName) const override;
+	NIAGARA_API virtual bool AddParameter(const FNiagaraVariable& Param, bool bInitialize = true, bool bTriggerRebind = true, int32* OutOffset = nullptr) override;
+	NIAGARA_API virtual bool RemoveParameter(const FNiagaraVariableBase& InVar) override;
+	NIAGARA_API virtual void InitFromSource(const FNiagaraParameterStore* SrcStore, bool bNotifyAsDirty) override;
+	NIAGARA_API virtual void Empty(bool bClearBindings = true) override;
+	NIAGARA_API virtual void Reset(bool bClearBindings = true) override;
+	NIAGARA_API virtual bool SetPositionParameterValue(const FVector& InValue, const FName& ParamName, bool bAdd=false) override;
+	NIAGARA_API virtual const FVector* GetPositionParameterValue(const FName& ParamName) const override;
 
 #if WITH_EDITORONLY_DATA
-	virtual void ConvertParameterType(const FNiagaraVariable& ExistingParam, const FNiagaraTypeDefinition& NewType) override;
+	NIAGARA_API virtual void ConvertParameterType(const FNiagaraVariable& ExistingParam, const FNiagaraTypeDefinition& NewType) override;
 #endif
 
-	virtual void SanityCheckData(bool bInitInterfaces = true) override;
+	NIAGARA_API virtual void SanityCheckData(bool bInitInterfaces = true) override;
 	// ~ End FNiagaraParameterStore overrides
 
 	/** Used to upgrade a serialized FNiagaraParameterStore property to our own struct */
