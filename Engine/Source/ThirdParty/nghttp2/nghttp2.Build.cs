@@ -48,8 +48,10 @@ public class nghttp2 : ModuleRules
 		}
 		else if (Target.Platform == UnrealTargetPlatform.TVOS)
 		{
-			// No tvOS library is built. The headers let all-modules compiles succeed, and nothing that links on tvOS references nghttp2.
+			// No tvOS library is built. The headers let all-modules compiles succeed. WITH_NGHTTP2=0 keeps code that
+			// detects nghttp2 with __has_include (IoStoreHttpClient) on its no-HTTP/2 path, so nothing links against it.
 			PublicSystemIncludePaths.Add(IncludePath);
+			PublicDefinitions.Add("WITH_NGHTTP2=0");
 		}
 		else if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
