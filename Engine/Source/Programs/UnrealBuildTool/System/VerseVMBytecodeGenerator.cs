@@ -1130,6 +1130,13 @@ namespace UnrealBuildTool
 				.CapturesEffectTokens()
 				.Suspends();
 
+			// Removes the key Index from the map Container and wakes tasks that read it (`set M[K] : false`)
+			Inst("CallRemove")
+				.Arg("Container", Role.Use)
+				.Arg("Index", Role.Use)
+				.CapturesEffectTokens()
+				.Suspends();
+
 			Inst("NewArray")
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Values", Role.Use, Arity.Variadic)

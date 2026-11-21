@@ -550,6 +550,63 @@ assert:
     if (set Map[0] : false; false?) {}
     Y = 5
     Map = map{0=>5, 1=>1}
+
+# A live copy of the whole map updates after a removal
+assert:
+    var Map:[int]int = map{0=>0, 1=>1}
+    var live C:[int]int = Map
+    set Map[0] : false
+    C = map{1=>1}
+
+# A live variable reading the removed key updates after the removal
+assert:
+    var Map:[int]int = map{0=>5, 1=>1}
+    var live Y:int = Map[0] or -1
+    Y = 5
+    set Map[0] : false
+    Y = -1
+
+# Same, when the map is a class field
+map_holder := class:
+    var Data:[int]int = map{0=>5, 1=>1}
+
+assert:
+    Holder := map_holder{}
+    var live Y:int = Holder.Data[0] or -1
+    Y = 5
+    set Holder.Data[0] : false
+    Y = -1
+
+# Same, when the map is nested inside another map
+assert:
+    var M:[int][int]int = map{1 => map{0 => 5}}
+    var live Y:int = M[1][0] or -1
+    Y = 5
+    set M[1][0] : false
+    Y = -1
+    M = map{1 => map{}}
+
+# Same, when the map is a field of a struct
+live_struct := struct<computes>:
+    Data:[int]int = map{0=>5, 1=>1}
+
+assert:
+    var S:live_struct = live_struct{}
+    var live Y:int = S.Data[0] or -1
+    Y = 5
+    set S.Data[0] : false
+    Y = -1
+
+# Same, when that struct is itself a class field
+live_struct_holder := class:
+    var S:live_struct = live_struct{}
+
+assert:
+    Holder := live_struct_holder{}
+    var live Y:int = Holder.S.Data[0] or -1
+    Y = 5
+    set Holder.S.Data[0] : false
+    Y = -1
 }
 
 # --- <native> and <predicts> fields ---

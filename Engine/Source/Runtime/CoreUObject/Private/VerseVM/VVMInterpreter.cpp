@@ -2642,6 +2642,54 @@ class AUTORTFM_DISABLE FInterpreter
 		V_DIE("Unsupported container type passed!");
 	}
 
+	// `set M[K] : false`. Wakes two groups of waiting tasks: the ones waiting on the map's set of
+	// keys (see SignalKeySetAwaiters), and, if K's value was boxed in a ref, the ones waiting on that ref
+	template <typename OpType>
+	FOpResult CallRemoveImpl(
+		OpType& Op,
+		FOp*& NextPC,
+		VValue& IncomingEffectToken)
+	{
+		const VValue Container = GetOperand(Op.Container);
+		const VValue Key = GetOperand(Op.Index);
+		REQUIRE_CONCRETE(Container);
+		REQUIRE_CONCRETE(Key);
+
+		if (Container.IsCellOfType<VAccessorRef>())
+		{
+			RAISE_RUNTIME_ERROR_FORMAT(Context, ERuntimeDiagnostic::ErrRuntime_NativeInternal, TEXT("Removing a key from a `var` with custom `<getter>` and `<setter>` accessors is not supported yet."));
+			return {FOpResult::Error};
+		}
+		if (VNativeRef* NativeRef = Container.DynamicCast<VNativeRef>())
+		{
+			REQUIRE_CONCRETE(IncomingEffectToken);
+			return NativeRef->Remove(Context, Key);
+		}
+		if (VMutableMap* Map = Container.DynamicCast<VMutableMap>())
+		{
+			REQUIRE_CONCRETE(IncomingEffectToken);
+			VValue ExistingValue = Map->Find(Context, Key);
+			if (ExistingValue.IsUninitialized())
+			{
+				return {FOpResult::Return}; // The key isn't there, so nothing changes and no one needs waking
+			}
+			Map->RemoveTransactionally(Context, Key);
+			if (VRef* Ref = ExistingValue.ExtractTransparentRef())
+			{
+				if (!SignalAwaiters(*Ref, IncomingEffectToken))
+				{
+					RUNTIME_ERROR();
+				}
+			}
+			if (!SignalKeySetAwaiters(*Map, IncomingEffectToken))
+			{
+				RUNTIME_ERROR();
+			}
+			return {FOpResult::Return};
+		}
+		V_DIE("Unsupported container type passed to CallRemove!");
+	}
+
 	template <typename OpType>
 	FOpResult RefCallDomainImpl(OpType& Op, FOp*& NextPC, VValue& IncomingEffectToken)
 	{
@@ -5474,6 +5522,7 @@ class AUTORTFM_DISABLE FInterpreter
 	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(SetFieldLive, SetFieldImpl)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(CallSet, CallSetImpl)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(CallSetLive, CallSetImpl)
+	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(CallRemove, CallRemoveImpl)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS(RefCallDomain)
 
 	OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN(FastAppendToArray)
@@ -6480,6 +6529,7 @@ class AUTORTFM_DISABLE FInterpreter
 				OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(SetFieldLive, SetFieldImpl)
 				OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(CallSet, CallSetImpl)
 				OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(CallSetLive, CallSetImpl)
+				OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(CallRemove, CallRemoveImpl)
 				OP_IMPL_CAPTURES_EFFECT_TOKENS(RefCallDomain)
 
 				OP_WITH_IMPL(CanFastAppendToArrayFastFail, CanFastAppendToArrayFastFailSuspensionImpl)

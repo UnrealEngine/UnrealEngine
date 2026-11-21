@@ -511,10 +511,11 @@ AUTORTFM_DISABLE static CCodeResult EmitRemoveKey(
 	FOpEmitter& Emitter,
 	const FLocation& Location,
 	TArrayView<FValueOperand> Arguments,
-	const VIntrinsics& Intrinsics)
+	const VIntrinsics&)
 {
 	checkSlow(Arguments.Num() == 2);
-	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::MapRemoveKey, /*bCalleeYields*/ false);
+	Emitter.CallRemove(Location, Arguments[0], Arguments[1]);
+	return CCodeResult(GlobalFalse());
 }
 
 AUTORTFM_DISABLE static CCodeResult EmitWeakMapType(
