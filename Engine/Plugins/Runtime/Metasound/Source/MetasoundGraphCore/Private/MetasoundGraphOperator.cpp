@@ -80,38 +80,6 @@ namespace Metasound
 		}
 	}
 
-	namespace GraphOperatorPrivate
-	{
-		// Copies - the per-operator vertex data dies with the constructor's operator state.
-		static void GatherAudioTableHolders(const FInputVertexInterfaceData& InInputs, const FOutputVertexInterfaceData& InOutputs, TSet<const void*>& InOutSeenObjects, TArray<FAnyDataReference>& OutHolders)
-		{
-			auto GatherFrom = [&InOutSeenObjects, &OutHolders](const FAnyDataReference* InRef)
-			{
-				if (InRef == nullptr || !InRef->CanReceiveAudioBufferTable())
-				{
-					return;
-				}
-
-				bool bAlreadySeen = false;
-				InOutSeenObjects.Add(InRef->GetRaw(), &bAlreadySeen);
-				if (!bAlreadySeen)
-				{
-					OutHolders.Add(*InRef);
-				}
-			};
-
-			for (const VertexDataPrivate::FInputBinding& Binding : InInputs)
-			{
-				GatherFrom(Binding.GetDataReference());
-			}
-
-			for (const VertexDataPrivate::FOutputBinding& Binding : InOutputs)
-			{
-				GatherFrom(Binding.GetDataReference());
-			}
-		}
-	}
-
 	FGraphOperator::FGraphOperator(TUniquePtr<DirectedGraphAlgo::FStaticGraphOperatorData> InOperatorState)
 	{
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FGraphOperator::FGraphOperator)
@@ -122,8 +90,6 @@ namespace Metasound
 		ExecuteStack.Reserve(NumNodes);
 		PostExecuteStack.Reserve(NumNodes);
 		ResetStack.Reserve(NumNodes);
-
-		TSet<const void*> SeenAudioObjects;
 
 		// Append operators in order.
 		for (const INode* Node: InOperatorState->NodeOrder)
@@ -137,12 +103,6 @@ namespace Metasound
 			FGraphOperatorData::FOperatorInfo* OperatorInfo = InOperatorState->OperatorMap.Find(OperatorID);
 			if (ensureMsgf(OperatorInfo, TEXT("Encountered possible corrupt operator data")))
 			{
-				GraphOperatorPrivate::GatherAudioTableHolders(
-					OperatorInfo->VertexData.GetInputs(),
-					OperatorInfo->VertexData.GetOutputs(),
-					SeenAudioObjects,
-					AudioTableHolders);
-
 				AppendOperator(MoveTemp(OperatorInfo->Operator));
 			}
 		}
@@ -154,9 +114,7 @@ namespace Metasound
 		// Copy over vertex data
 		SetVertexInterfaceData(MoveTemp(InOperatorState->VertexData));
 
-		// The graph's own vertices too - that is where a host-visible buffer lives.
-		GraphOperatorPrivate::GatherAudioTableHolders(VertexData.GetInputs(), VertexData.GetOutputs(), SeenAudioObjects, AudioTableHolders);
-		AudioTableHolders.Shrink();
+		AudioTableHolders = MoveTemp(InOperatorState->AudioTableHolders);
 
 		UE_CLOGF(AudioTableHolders.IsEmpty(), LogMetaSound, Verbose,
 			"BufferTable: graph gathered no audio holders, so Reset will re-point nothing");

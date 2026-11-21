@@ -154,6 +154,10 @@ namespace Metasound
 
 		if (bSuccess)
 		{
+			// Only the static graph gathers here. Dynamic graphs are rebound right after the build, so they
+			// gather lazily on their first table delivery instead.
+			DirectedGraphAlgo::GatherAudioTableHolders(*GraphOperatorData);
+
 			// Create graph operator from collection of node operators.
 			return MakeUnique<FGraphOperator>(MoveTemp(GraphOperatorData));
 		}

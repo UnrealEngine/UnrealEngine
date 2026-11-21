@@ -521,10 +521,11 @@ namespace Metasound
 		{
 		}
 
-		static void GatherAudioTableHolders(const FGraphOperatorData& InOperatorData, TArray<FAnyDataReference>& OutHolders)
+		void GatherAudioTableHolders(FGraphOperatorData& InOutOperatorData)
 		{
 			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::DirectedGraphAlgo::GatherAudioTableHolders)
 
+			TArray<FAnyDataReference>& OutHolders = InOutOperatorData.AudioTableHolders;
 			OutHolders.Reset();
 
 			// A producer's output and every consumer's input all name the same object.
@@ -558,13 +559,14 @@ namespace Metasound
 				}
 			};
 
-			for (const TPair<FOperatorID, FGraphOperatorData::FOperatorInfo>& Pair : InOperatorData.OperatorMap)
+			for (const TPair<FOperatorID, FGraphOperatorData::FOperatorInfo>& Pair : InOutOperatorData.OperatorMap)
 			{
 				GatherFrom(Pair.Value.VertexData);
 			}
 
-			GatherFrom(InOperatorData.VertexData);
+			GatherFrom(InOutOperatorData.VertexData);
 			OutHolders.Shrink();
+			InOutOperatorData.bAudioTableHoldersDirty = false;
 		}
 
 		void DeliverAudioBufferTable(FGraphOperatorData& InOutOperatorData, Audio::FAudioBufferTable* InTable)
@@ -575,8 +577,7 @@ namespace Metasound
 			// the operator outlives the graph that owns one.
 			if (InOutOperatorData.bAudioTableHoldersDirty)
 			{
-				GatherAudioTableHolders(InOutOperatorData, InOutOperatorData.AudioTableHolders);
-				InOutOperatorData.bAudioTableHoldersDirty = false;
+				GatherAudioTableHolders(InOutOperatorData);
 			}
 
 			// The settings travel with the graph data and anything built later reads the table off them,

@@ -29,6 +29,8 @@ namespace Metasound
 			using FResetParams = IOperator::FResetParams;
 
 			FGraphOperator() = default;
+
+			/** Takes the operator data's audio table holders as is, so they must already be gathered. */
 			UE_API FGraphOperator(TUniquePtr<DirectedGraphAlgo::FStaticGraphOperatorData> InOperatorData);
 
 			virtual ~FGraphOperator() = default;
@@ -90,7 +92,7 @@ namespace Metasound
 			TArray<TUniquePtr<IOperator>> ActiveOperators;
 			FVertexInterfaceData VertexData;
 
-			// Anything that takes a table (AudioBuffer+CAT). Built at construction, delivered at Reset.
+			// Anything that takes a table (AudioBuffer+CAT). Gathered by the builder, delivered at Reset.
 			TArray<FAnyDataReference> AudioTableHolders;
 	};
 }
