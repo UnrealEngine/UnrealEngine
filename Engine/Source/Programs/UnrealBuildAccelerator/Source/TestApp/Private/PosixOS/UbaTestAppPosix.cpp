@@ -394,6 +394,85 @@ static int VRunVerb(const char* arg)
 		int result = close(fd);
 		return passed && result == 0 ? 0 : VErr("dirpathstream %s", v);
 	}
+	if (VEq(arg,nL,"dirreadconcurrent"))
+	{
+		struct State
+		{
+			int fd;
+			std::atomic<unsigned> seen[256]{};
+			std::atomic<bool> failed{false};
+			pthread_mutex_t start = PTHREAD_MUTEX_INITIALIZER;
+			pthread_cond_t started = PTHREAD_COND_INITIALIZER;
+			unsigned ready = 0;
+			bool go = false;
+		} state;
+		for (unsigned i = 0; i != 256; ++i)
+		{
+			char path[512];
+			snprintf(path, sizeof(path), "%s/p%03u", v, i);
+			int fd = open(path, O_CREAT | O_WRONLY, 0600);
+			if (fd < 0 || close(fd) != 0) return VErr("dirreadconcurrent create %s", path);
+		}
+		state.fd = open(v, O_RDONLY | O_DIRECTORY);
+		if (state.fd < 0) return VErr("dirreadconcurrent open %s", v);
+		auto worker = [](void* opaque) -> void*
+		{
+			auto& state = *(State*)opaque;
+			int fd = dup(state.fd);
+			pthread_mutex_lock(&state.start);
+			++state.ready;
+			pthread_cond_broadcast(&state.started);
+			while (!state.go) pthread_cond_wait(&state.started, &state.start);
+			pthread_mutex_unlock(&state.start);
+			if (fd < 0) { state.failed = true; return nullptr; }
+			alignas(dirent64) char buffer[64];
+			while (!state.failed)
+			{
+				long size = syscall(SYS_getdents64, fd, buffer, sizeof(buffer));
+				if (size <= 0) { if (size < 0) state.failed = true; break; }
+				for (long offset = 0; offset < size;)
+				{
+					auto* entry = (dirent64*)(buffer + offset);
+					if (size - offset < 24 || entry->d_reclen < 24 || entry->d_reclen > size - offset)
+					{
+						state.failed = true;
+						break;
+					}
+					if (entry->d_name[0] == 'p')
+					{
+						unsigned index = 0;
+						for (unsigned i = 1; i != 4; ++i)
+						{
+							unsigned digit = unsigned(entry->d_name[i] - '0');
+							if (digit > 9) state.failed = true;
+							index = index * 10 + digit;
+						}
+						if (entry->d_name[4] || index >= 256 || state.seen[index].fetch_add(1) != 0) state.failed = true;
+					}
+					offset += entry->d_reclen;
+				}
+			}
+			if (close(fd) != 0) state.failed = true;
+			return nullptr;
+		};
+		pthread_t threads[8];
+		unsigned count = 0;
+		pthread_mutex_lock(&state.start);
+		for (; count != 8; ++count)
+			if (pthread_create(&threads[count], nullptr, worker, &state)) break;
+		while (state.ready != count) pthread_cond_wait(&state.started, &state.start);
+		state.go = true;
+		pthread_cond_broadcast(&state.started);
+		pthread_mutex_unlock(&state.start);
+		for (unsigned i = 0; i != count; ++i)
+			pthread_join(threads[i], nullptr);
+		pthread_mutex_destroy(&state.start);
+		pthread_cond_destroy(&state.started);
+		bool passed = count == 8 && !state.failed;
+		for (auto& seen : state.seen) passed &= seen == 1;
+		int result = close(state.fd);
+		return passed && result == 0 ? 0 : VErr("dirreadconcurrent %s", v);
+	}
 	if (VEq(arg,nL,"diropenlimit") || VEq(arg,nL,"opendirlimit"))
 	{
 		int reserved = open(v, O_RDONLY | O_DIRECTORY);

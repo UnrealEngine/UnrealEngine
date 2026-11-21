@@ -98,6 +98,7 @@ namespace uba
 	VN(SyscallDispatch, TC("syscallabi=1"))
 	VN(DirectoryPathOnly, TC("mkdir=dir dirpath=dir"))
 	VN(DirectoryOpenLimit, TC("mkdir=dir diropenlimit=dir"))
+	VN(DirectoryConcurrentRead, TC("mkdir=dir dirreadconcurrent=dir"))
 	VN(FdopendirPathOnly, TC("mkdir=dir dirpathstream=dir"))
 	UBA_TEST(Verb, DirectoryBackingState)
 	{

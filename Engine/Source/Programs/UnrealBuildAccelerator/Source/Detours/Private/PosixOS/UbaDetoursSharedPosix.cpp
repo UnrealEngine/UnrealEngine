@@ -538,69 +538,89 @@ namespace uba
 
 	long Shared_getdents64(const char* funcName, int fd, void* buf, unsigned int count, int* outErrno)
 	{
-		DirInfo* dirInfo = nullptr;
-		{
-			SCOPED_READ_LOCK(g_fileHandlesLock, lock);
-			auto it = g_fileHandles.find(fd);
-			if (it == g_fileHandles.end())
-				return -1; // not tracked: fall back to kernel
-			FileObject* fo = it->second.fileObject;
-			if (!fo || !fo->dirInfo)
-				return -1;
-			dirInfo = fo->dirInfo;
-		}
-
-		u8* const base = (u8*)buf;
-		u8* out = base;
-		char nameBuf[256] = {};
-
-		while (dirInfo->it + 1 < (int)dirInfo->fileTableOffsets.size())
-		{
-			int next = dirInfo->it + 1;
-			DirTableOffset off = dirInfo->fileTableOffsets[next];
-
-			DirectoryTableEntryInformation info;
-			g_directoryTable->GetEntryInformation(info, off, nameBuf, sizeof(nameBuf));
-			if (info.attributes == 0) // deleted
+		SCOPED_WRITE_LOCK(g_fileHandlesLock, lock);
+		auto it = g_fileHandles.find(fd);
+		if (it == g_fileHandles.end())
+			return -1; // not tracked: fall back to kernel
+		FileObject* fo = it->second.fileObject;
+		if (!fo || !fo->dirInfo)
+			return -1;
+		DirInfo* dirInfo = fo->dirInfo;
+		++fo->refCount;
+		int position = dirInfo->it;
+		lock.Leave();
+		auto release = MakeGuard([&]()
 			{
-				dirInfo->it = next;
+				lock.Enter();
+				bool last = --fo->refCount == 0;
+				lock.Leave();
+				if (last) { delete dirInfo; delete fo; }
+			});
+
+		for (;;)
+		{
+			int cursor = position;
+			u8* const base = (u8*)buf;
+			u8* out = base;
+			char nameBuf[256] = {};
+
+			while (cursor + 1 < (int)dirInfo->fileTableOffsets.size())
+			{
+				int next = cursor + 1;
+				DirTableOffset off = dirInfo->fileTableOffsets[next];
+
+				DirectoryTableEntryInformation info;
+				g_directoryTable->GetEntryInformation(info, off, nameBuf, sizeof(nameBuf));
+				if (info.attributes == 0) // deleted
+				{
+					cursor = next;
+					continue;
+				}
+
+				u16 nameLen = (u16)strlen(nameBuf);
+				u16 fixed  = (u16)offsetof(UbaLinuxDirent64, d_name);
+				u16 reclen = (u16)((fixed + nameLen + 1 + 7) & ~7u);
+
+				if ((u64)(out - base) + reclen > count)
+				{
+					if (out == base)
+					{
+						*outErrno = EINVAL; // buffer too small for even one entry
+						DEBUG_LOG_DETOURED(funcName, "(fd=%i, count=%u) -> -1 (EINVAL: first entry needs %u bytes)", fd, count, reclen);
+						return -1;
+					}
+					break; // return what we've filled so far; caller will re-issue
+				}
+
+				auto* e = (UbaLinuxDirent64*)out;
+				e->d_ino    = info.fileIndex ? info.fileIndex : 1;
+				e->d_off    = (s64)next + 1;
+				e->d_reclen = reclen;
+				// fts (GNU rm -rf, find, etc.) uses d_type as a fast-path to skip lstat. Misreporting
+				// S_IFLNK as DT_REG works for unlink but trips up FTS_LOGICAL callers and some
+				// directory walkers; report DT_LNK so consumers route through their symlink path.
+				e->d_type   = S_ISDIR(info.attributes) ? DT_DIR : (S_ISLNK(info.attributes) ? DT_LNK : DT_REG);
+				memcpy(e->d_name, nameBuf, nameLen);
+				memset(e->d_name + nameLen, 0, reclen - fixed - nameLen);
+
+				out += reclen;
+				cursor = next;
+			}
+
+			lock.Enter();
+			if (dirInfo->it != position)
+			{
+				position = dirInfo->it;
+				lock.Leave();
 				continue;
 			}
-
-			u16 nameLen = (u16)strlen(nameBuf);
-			u16 fixed  = (u16)offsetof(UbaLinuxDirent64, d_name);
-			u16 reclen = (u16)((fixed + nameLen + 1 + 7) & ~7u);
-
-			if ((u64)(out - base) + reclen > count)
-			{
-				if (out == base)
-				{
-					*outErrno = EINVAL; // buffer too small for even one entry
-					DEBUG_LOG_DETOURED(funcName, "(fd=%i, count=%u) -> -1 (EINVAL: first entry needs %u bytes)", fd, count, reclen);
-					return -1;
-				}
-				break; // return what we've filled so far; caller will re-issue
-			}
-
-			auto* e = (UbaLinuxDirent64*)out;
-			e->d_ino    = info.fileIndex ? info.fileIndex : 1;
-			e->d_off    = (s64)next + 1;
-			e->d_reclen = reclen;
-			// fts (GNU rm -rf, find, etc.) uses d_type as a fast-path to skip lstat. Misreporting
-			// S_IFLNK as DT_REG works for unlink but trips up FTS_LOGICAL callers and some
-			// directory walkers; report DT_LNK so consumers route through their symlink path.
-			e->d_type   = S_ISDIR(info.attributes) ? DT_DIR : (S_ISLNK(info.attributes) ? DT_LNK : DT_REG);
-			memcpy(e->d_name, nameBuf, nameLen);
-			memset(e->d_name + nameLen, 0, reclen - fixed - nameLen);
-
-			out += reclen;
-			dirInfo->it = next;
+			dirInfo->it = cursor;
+			long written = (long)(out - base);
+			*outErrno = 0;
+			lock.Leave();
+			DEBUG_LOG_DETOURED(funcName, "(fd=%i, count=%u) -> %ld (pos=%i/%zu)", fd, count, written, cursor + 1, dirInfo->fileTableOffsets.size());
+			return written;
 		}
-
-		long written = (long)(out - base);
-		*outErrno = 0;
-		DEBUG_LOG_DETOURED(funcName, "(fd=%i, count=%u) -> %ld (pos=%i/%zu)", fd, count, written, dirInfo->it + 1, dirInfo->fileTableOffsets.size());
-		return written;
 	}
 #endif // PLATFORM_LINUX
 
