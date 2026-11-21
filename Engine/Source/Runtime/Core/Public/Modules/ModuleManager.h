@@ -1105,20 +1105,20 @@ namespace UE::Core::Private
 
 #if IS_PROGRAM
 
+	/** IMPLEMENT_PROGRAM_MODULE is IMPLEMENT_APPLICATION for a program that does not use FEngineLoop. */
 	#if IS_MONOLITHIC
-		#define IMPLEMENT_APPLICATION( ModuleName, GameName ) \
+		#define IMPLEMENT_PROGRAM_MODULE( ModuleName, GameName ) \
 			/* For monolithic builds, we must statically define the game's name string (See Core.h) */ \
 			TCHAR GInternalProjectName[64] = TEXT( GameName ); \
 			IMPLEMENT_FOREIGN_ENGINE_DIR() \
 			IMPLEMENT_SIGNING_KEY_REGISTRATION() \
 			IMPLEMENT_ENCRYPTION_KEY_REGISTRATION() \
 			IMPLEMENT_GAME_MODULE(FDefaultGameModuleImpl, ModuleName) \
-			PER_MODULE_BOILERPLATE \
-			FEngineLoop GEngineLoop;
+			PER_MODULE_BOILERPLATE
 
-	#else		
+	#else
 
-		#define IMPLEMENT_APPLICATION( ModuleName, GameName ) \
+		#define IMPLEMENT_PROGRAM_MODULE( ModuleName, GameName ) \
 			/* For non-monolithic programs, we must set the game's name string before main starts (See Core.h) */ \
 			struct FAutoSet##ModuleName \
 			{ \
@@ -1127,9 +1127,12 @@ namespace UE::Core::Private
 					FCString::Strncpy(GInternalProjectName, TEXT( GameName ), UE_ARRAY_COUNT(GInternalProjectName)); \
 				} \
 			} AutoSet##ModuleName; \
-			PER_MODULE_BOILERPLATE_ANYLINK(FDefaultGameModuleImpl, ModuleName) \
-			FEngineLoop GEngineLoop;
+			PER_MODULE_BOILERPLATE_ANYLINK(FDefaultGameModuleImpl, ModuleName)
 	#endif
+
+	#define IMPLEMENT_APPLICATION( ModuleName, GameName ) \
+		IMPLEMENT_PROGRAM_MODULE( ModuleName, GameName ) \
+		FEngineLoop GEngineLoop;
 
 #else
 

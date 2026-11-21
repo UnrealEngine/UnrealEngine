@@ -13,6 +13,7 @@
 #include "HAL/IPlatformFileCachedWrapper.h"
 #include "HAL/IPlatformFileModule.h"
 #include "HAL/IPlatformFileOpenLogWrapper.h"
+#include "ProfilingDebugging/BootProfiling.h"
 #include "Templates/UniquePtr.h"
 
 FPlatformFileManager::FPlatformFileManager()
@@ -170,6 +171,15 @@ void FPlatformFileManager::InitializeNewAsyncIO()
 	for (IPlatformFile* ChainElement = TopmostPlatformFile; ChainElement; ChainElement = ChainElement->GetLowerLevel())
 	{
 		ChainElement->InitializeNewAsyncIO();
+	}
+}
+
+void FPlatformFileManager::InitializeAfterProjectFilePath()
+{
+	SCOPED_BOOT_TIMING("PlatformFileChainElement->InitializeAfterProjectFilePath");
+	for (IPlatformFile* ChainElement = &GetPlatformFile(); ChainElement; ChainElement = ChainElement->GetLowerLevel())
+	{
+		ChainElement->InitializeAfterProjectFilePath();
 	}
 }
 

@@ -765,6 +765,12 @@ COREUOBJECT_API void RegisterCompiledInInfo(const TCHAR *PackageName, const FCla
 /** Must be called to register UObject-related callbacks with the module manager */
 COREUOBJECT_API void RegisterModularObjectsProcessing();
 
+/** Registers the callbacks above and loads the CoreUObject module, whose startup does the rest of the pre-init. False if the module fails to load. */
+COREUOBJECT_API bool LoadCoreUObjectModule();
+
+/** Closes the disregard-for-GC window and tells the loaders that native class registration is done. Called once the startup modules with UObject classes are loaded. */
+COREUOBJECT_API void CloseUObjectRegistration();
+
 /** Must be called after a module has been loaded that contains UObject classes */
 COREUOBJECT_API void ProcessNewlyLoadedUObjects(FName InModuleName = NAME_None, bool bCanProcessNewlyLoadedObjects = true);
 

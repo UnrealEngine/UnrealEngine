@@ -311,6 +311,14 @@ public:
 	virtual bool RemoveFromPluginsList(const FString& PluginFilename, FText* OutFailReason = nullptr) = 0;
 
 	/**
+	 * Enables the plugins the target, project and command line ask for, reads their config and mounts their content.
+	 * Does nothing once done. The first LoadModulesForEnabledPlugins does it when nothing did before.
+	 *
+	 * @return False when a required plugin is missing or cannot be enabled.
+	 */
+	virtual bool ConfigureEnabledPlugins() = 0;
+
+	/**
 	 * Loads all plug-ins
 	 *
 	 * @param	LoadingPhase	Which loading phase we're loading plug-in modules from.  Only modules that are configured to be

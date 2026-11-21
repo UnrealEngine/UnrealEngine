@@ -28,6 +28,7 @@
 #include "UObject/UObjectPrivate.h"
 #include "UObject/Package.h"
 #include "UObject/ReferenceChainSearch.h"
+#include "UObject/ReferencerFinder.h"
 #include "UObject/UObjectCleanup.h"
 #include "Templates/Casts.h"
 #include "UObject/GCObject.h"
@@ -36,6 +37,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
 #include "Interfaces/IPluginManager.h"
+#include "Serialization/AsyncLoadingEvents.h"
 #include "Serialization/LoadTimeTrace.h"
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -1367,6 +1369,29 @@ void RegisterModularObjectsProcessing()
 			FModuleManager::Get().OnObjectCleanup();
 		});
 	});
+}
+
+bool LoadCoreUObjectModule()
+{
+	// Always register the UObjects callbacks from the module manager for dynamic loading/unloading.
+	RegisterModularObjectsProcessing();
+	// CoreUObject requires additional pre-init which is called from its module's StartupModule method.
+	return FModuleManager::Get().LoadModule(TEXT("CoreUObject")) != nullptr;
+}
+
+void CloseUObjectRegistration()
+{
+	if (GUObjectArray.IsOpenForDisregardForGC())
+	{
+		// Flushing async loading before closing the DisregardForGC window to avoid having packages that start async loading before the window is closed
+		// contain assets that are created after the window is closed.
+		FlushAsyncLoading();
+
+		SCOPED_BOOT_TIMING("CloseDisregardForGC");
+		GUObjectArray.CloseDisregardForGC();
+	}
+	NotifyRegistrationComplete();
+	FReferencerFinder::NotifyRegistrationComplete();
 }
 
 #if !UE_WITH_CONSTINIT_UOBJECT

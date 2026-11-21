@@ -20,6 +20,10 @@ public:
 	COREUOBJECT_API static bool IsUHTGeneratedVerseVNIObject(UObject* Object);
 };
 
+// Starts and stops the Verse runtime the build has: the VM, or the execution context without it.
+COREUOBJECT_API void StartupRuntime();
+COREUOBJECT_API void ShutdownRuntime();
+
 // The Verse VM has its own version for FORCEINLINE. The Verse VM is careful about using this
 // in places where inlining measurably improves performance.
 #if UE_BUILD_DEBUG

@@ -75,6 +75,11 @@ public:
 	CORE_API void InitializeNewAsyncIO();
 
 	/**
+	 * Tells the platform files in the TopmostPlatformFile chain that the project file path is set.
+	 */
+	CORE_API void InitializeAfterProjectFilePath();
+
+	/**
 	 * Gets FPlatformFileManager Singleton.
 	 */
 	static CORE_API FPlatformFileManager& Get( );

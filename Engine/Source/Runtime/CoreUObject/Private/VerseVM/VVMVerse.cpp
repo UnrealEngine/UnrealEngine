@@ -5,6 +5,9 @@
 #include "UObject/VerseValueProperty.h"
 #include "VerseVM/VVMCoroutine.h"
 #include "VerseVM/VVMEmergentTypeCreator.h"
+#if !WITH_VERSE_VM
+#include "VerseVM/VVMExecutionContext.h"
+#endif
 #include "VerseVM/VVMFalse.h"
 #include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMGlobalProgram.h"
@@ -85,6 +88,22 @@ void VerseVM::Shutdown()
 	FHeap::Deinitialize();
 }
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)
+
+void StartupRuntime()
+{
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	VerseVM::Startup();
+#else
+	::verse::FExecutionContext::Create();
+#endif
+}
+
+void ShutdownRuntime()
+{
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	VerseVM::Shutdown();
+#endif
+}
 
 IEngineEnvironment* VerseVM::GetEngineEnvironment()
 {

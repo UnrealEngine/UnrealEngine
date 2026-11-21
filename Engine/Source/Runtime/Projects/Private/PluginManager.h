@@ -176,6 +176,7 @@ public:
 	virtual void RefreshPluginsList() override;
 	virtual bool AddToPluginsList(const FString& PluginFilename, FText* OutFailReason = nullptr) override;
 	virtual bool RemoveFromPluginsList(const FString& PluginFilename, FText* OutFailReason = nullptr) override;
+	virtual bool ConfigureEnabledPlugins() override;
 	virtual bool LoadModulesForEnabledPlugins( const ELoadingPhase::Type LoadingPhase ) override;
 	virtual FLoadingModulesForPhaseEvent& OnLoadingPhaseComplete() override;
 	virtual ELoadingPhase::Type GetLastCompletedLoadingPhase() const override;
@@ -336,9 +337,6 @@ private:
 
 	/** Gets all the code plugins that are enabled for a content only project */
 	static bool GetCodePluginsForProject(const FProjectDescriptor* ProjectDescriptor, const FString& Platform, EBuildConfiguration Configuration, EBuildTargetType TargetType, FDiscoveredPluginMap& AllPlugins, TSet<FString>& CodePluginNames, const TSet<FString>& AllowedOptionalPluginReferences, FConfigurePluginResultInfo& OutResultInfo);
-
-	/** Sets the bPluginEnabled flag on all plugins found from DiscoverAllPlugins that are enabled in config */
-	bool ConfigureEnabledPlugins();
 
 	/** Adds a single enabled plugin, and all its dependencies. If AllowedOptionalDependencies is not empty, only enable optional dependencies that are listed */
 	bool ConfigureEnabledPluginForCurrentTarget(const FPluginReferenceDescriptor& FirstReference,
