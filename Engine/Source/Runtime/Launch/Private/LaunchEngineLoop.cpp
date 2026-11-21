@@ -108,6 +108,11 @@
 #define UE_WITH_IOSTOREONDEMAND 0
 #endif
 
+// Comes from DownlinkBandwidthAllocator through Engine; programs that include this file without Engine don't get it
+#if !defined(UE_USE_BANDWIDTH_ALLOCATOR)
+#define UE_USE_BANDWIDTH_ALLOCATOR 0
+#endif
+
 #if WITH_COREUOBJECT
 	#include "Internationalization/PackageLocalizationManager.h"
 	#include "Misc/PackageName.h"
