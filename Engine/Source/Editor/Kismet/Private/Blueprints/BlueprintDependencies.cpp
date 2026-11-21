@@ -41,6 +41,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Character.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/AutomationTest.h"
 #include "Serialization/ObjectWriter.h"
 #include "UObject/Package.h"
@@ -108,6 +109,8 @@ static void GetAllDependencies(
 static FString HashNativeStruct(const UScriptStruct* Struct);
 static FString HashNativeEnum(const UEnum* Enum);
 static FString HashNativeClass( const UClass* NativeClass);
+// Signature functions outside the class that its delegate properties and function parameters use:
+static void AddExternalDelegateSignatures(const UClass* NativeClass, TArray<const UObject*>& RootObjects);
 // Asset canonization:
 static FString HashPackageFile(FName PackageName);
 
@@ -807,6 +810,61 @@ void UE::Private::CreateSparseClassDataForNativeClasses()
 	UE_CLOGF(NumCreated > 0, LogCookBlueprint, Verbose, "Created sparse class data for %d native classes.", NumCreated);
 }
 
+static void CollectExternalDelegateSignatures(const FProperty* Property, const UClass* NativeClass, TArray<const UObject*>& OutSignatures)
+{
+	const UFunction* Signature = nullptr;
+	if (const FDelegateProperty* DelegateProperty = CastField<FDelegateProperty>(Property))
+	{
+		Signature = DelegateProperty->SignatureFunction;
+	}
+	else if (const FMulticastDelegateProperty* MulticastProperty = CastField<FMulticastDelegateProperty>(Property))
+	{
+		Signature = MulticastProperty->SignatureFunction;
+	}
+	else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+	{
+		CollectExternalDelegateSignatures(ArrayProperty->Inner, NativeClass, OutSignatures);
+	}
+	else if (const FSetProperty* SetProperty = CastField<FSetProperty>(Property))
+	{
+		CollectExternalDelegateSignatures(SetProperty->ElementProp, NativeClass, OutSignatures);
+	}
+	else if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
+	{
+		CollectExternalDelegateSignatures(MapProperty->KeyProp, NativeClass, OutSignatures);
+		CollectExternalDelegateSignatures(MapProperty->ValueProp, NativeClass, OutSignatures);
+	}
+	else if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+	{
+		CollectExternalDelegateSignatures(OptionalProperty->GetValueProperty(), NativeClass, OutSignatures);
+	}
+
+	if (Signature && !Signature->IsIn(NativeClass))
+	{
+		OutSignatures.AddUnique(Signature);
+	}
+}
+
+static void UE::Private::AddExternalDelegateSignatures(const UClass* NativeClass, TArray<const UObject*>& RootObjects)
+{
+	// A dynamic delegate declared at file scope is a UDelegateFunction of the script package, so the stringify of the
+	// class writes only its path; a Blueprint event bound to the delegate takes its parameters from that signature.
+	TArray<const UObject*> Signatures;
+	for (TFieldIterator<FProperty> PropertyIt(NativeClass, EFieldIteratorFlags::ExcludeSuper); PropertyIt; ++PropertyIt)
+	{
+		CollectExternalDelegateSignatures(*PropertyIt, NativeClass, Signatures);
+	}
+	for (TFieldIterator<UFunction> FunctionIt(NativeClass, EFieldIteratorFlags::ExcludeSuper); FunctionIt; ++FunctionIt)
+	{
+		for (TFieldIterator<FProperty> ParameterIt(*FunctionIt); ParameterIt; ++ParameterIt)
+		{
+			CollectExternalDelegateSignatures(*ParameterIt, NativeClass, Signatures);
+		}
+	}
+	Signatures.Sort([](const UObject& A, const UObject& B) { return A.GetPathName() < B.GetPathName(); });
+	RootObjects.Append(Signatures);
+}
+
 static FString UE::Private::HashNativeClass( const UClass* NativeClass)
 {
 	// The hash calculated in this function is cached. So only the first package asking for it calculates it
@@ -867,6 +925,7 @@ static FString UE::Private::HashNativeClass( const UClass* NativeClass)
 			RootObjects.Append(DefaultSubobjects);
 		}
 	}
+	AddExternalDelegateSignatures(NativeClass, RootObjects);
 
 	// A cook created this data at CookStarted; this covers hashing outside a cook and classes registered off the game thread.
 	for (const UClass* Class = NativeClass; Class; Class = Class->GetSuperClass())
@@ -1620,6 +1679,45 @@ bool FBlueprintDependenciesSnapshotRestoresSplineTest::RunTest(const FString& Pa
 
 	Snapshot.Restore(USplineComponent::StaticClass());
 	TestEqual(TEXT("LastAuthority"), GetLastAuthority(Spline), LastAuthority);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintDependenciesNativeClassHashExternalDelegateSignaturesTest, "System.Core.Cooker.BlueprintDependencies.NativeClassHash.ExternalDelegateSignatures",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FBlueprintDependenciesNativeClassHashExternalDelegateSignaturesTest::RunTest(const FString& Parameters)
+{
+	// K2_SetTimerDelegate takes a delegate declared at file scope; AActor's overlap events are sparse delegates whose
+	// signatures also live in the script package rather than in the class.
+	struct FCase
+	{
+		const UClass* Class;
+		const TCHAR* SignaturePath;
+	};
+	const FCase Cases[] =
+	{
+		{ UKismetSystemLibrary::StaticClass(), TEXT("/Script/Engine.TimerDynamicDelegate__DelegateSignature") },
+		{ AActor::StaticClass(), TEXT("/Script/Engine.ActorBeginOverlapSignature__DelegateSignature") },
+	};
+	for (const FCase& Case : Cases)
+	{
+		TArray<const UObject*> Roots;
+		UE::Private::AddExternalDelegateSignatures(Case.Class, Roots);
+		const UFunction* Signature = FindObject<UFunction>(nullptr, Case.SignaturePath);
+		if (!TestNotNull(Case.SignaturePath, Signature))
+		{
+			continue;
+		}
+		TestTrue(FString::Printf(TEXT("%s lists %s"), *Case.Class->GetName(), Case.SignaturePath), Roots.Contains(Signature));
+		for (const UObject* Root : Roots)
+		{
+			TestTrue(FString::Printf(TEXT("%s is a function"), *Root->GetPathName()), Root->IsA<UFunction>());
+			TestFalse(FString::Printf(TEXT("%s is outside %s"), *Root->GetPathName(), *Case.Class->GetName()), Root->IsIn(Case.Class));
+		}
+	}
+
+	TArray<const UObject*> NoRoots;
+	UE::Private::AddExternalDelegateSignatures(UObject::StaticClass(), NoRoots);
+	TestEqual(TEXT("UObject adds no signatures"), NoRoots.Num(), 0);
 	return true;
 }
 
