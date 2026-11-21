@@ -67,6 +67,11 @@ TestPhysicsHook<epic_internal> := module:
     # every 0.2 s and return as soon as the result shows, so a passing test does not wait this long.
     PhysicsResultTimeoutSeconds:float = 2.0
 
+    # UE-384013: how far Test_LUF waits for its physics sphere to turn or move before comparing directions. Small, so
+    # the turn stays far from the angles where its axis stops being well defined.
+    LUFMinTurnRadians:float = 0.05
+    LUFMinMoveCentimeters:float = 1.0
+
     # UE-397166: tolerance for velocities that come from two different ways of applying the same impulse or force.
     # The two ways do the calculation in a different order, so rounding error can make the results different.
     AtPositionVelocityTolerance:float = 0.001
@@ -485,8 +490,6 @@ TestPhysicsHook<epic_internal> := module:
             if (Mesh := Entity.GetComponent[test_physics_sphere_mesh_component]):
                 Mesh.Body.SetDynamic(true)
 
-    TupleToVector3<internal>(In:tuple(float, float, float)):vector3 = vector3{Left:=In(0), Up:=In(1), Forward:=In(2)}
-
     hit_history_type := enum<open>:
         CollisionEntered
         Collision
@@ -611,6 +614,21 @@ TestPhysicsHook<epic_internal> := module:
     EntityGetTransformLeftAxis<internal>(Entity:entity):float = Entity.GetGlobalTransform().Translation.Left
     EntityGetTransformUpAxis<internal>(Entity:entity):float = Entity.GetGlobalTransform().Translation.Up
     EntityGetTransformForwardAxis<internal>(Entity:entity):float = Entity.GetGlobalTransform().Translation.Forward
+
+    # Succeeds once Target has turned at least MinAngle radians from the identity rotation.
+    cond_turned_timeout<internal> := class<internal>(cond_timeout):
+        Target<internal>:entity
+        MinAngle<internal>:float
+        Condition<override>():logic =
+            if (Target.GetLocalTransform().Rotation.GetAngleRadians() >= MinAngle) then true else false
+
+    # Succeeds once Target is at least MinDistance from Start.
+    cond_moved_timeout<internal> := class<internal>(cond_timeout):
+        Target<internal>:entity
+        Start<internal>:vector3
+        MinDistance<internal>:float
+        Condition<override>():logic =
+            if ((Target.GetLocalTransform().Translation - Start).Length() >= MinDistance) then true else false
 
     # Succeeds once Target has no parent.
     cond_removed_from_parent_timeout<internal> := class<internal>(cond_timeout):
@@ -1181,44 +1199,42 @@ TestPhysicsHook<epic_internal> := module:
                 do:
                     IsAngularTest:logic = if(TestNumber < AngularTests.Length) then true else false
                     case(Test):
-                        "SetAngularVelocity" => SphereMeshA.Body.SetAngularVelocity(Direction * 0.5) # TODO: The automation test fails this if the value is 1.0. Is timestepping correct PIE vs Automation? 
+                        "SetAngularVelocity" => SphereMeshA.Body.SetAngularVelocity(Direction * 0.5)
                         "ApplyAngularImpulse" => SphereMeshA.Body.ApplyAngularImpulse(Direction * 10.0)
                         "ApplyTorque" => SphereMeshA.Body.ApplyTorque(Direction * 500.0)
                         "SetLinearVelocity" => SphereMeshA.Body.SetLinearVelocity(Direction * 1.0)
                         "ApplyLinearImpulse" => SphereMeshA.Body.ApplyLinearImpulse(Direction * 100.0)
                         "ApplyForce" => SphereMeshA.Body.ApplyForce(Direction * 10000.0)
                         _ => {}
+                    # UE-384013: wait for a small turn or move, not a set number of frames. How far the sphere gets
+                    # in N frames depends on the frame rate: 101 frames on a 30 Hz server turned it past 90 degrees
+                    # about Up, where GetEulerRadians reports the turn on Left and Forward instead.
                     if (IsAngularTest?):
-                        var RotationAmt:float = 0.0
-                        for:
-                            X := 0..100
-                        do:
-                            SphereBTransform := SphereB.GetLocalTransform()
-                            AngularRotated := Direction * RotationAmt
-                            NewSphereBTransform:transform = transform:
-                                Translation := SphereBTransform.Translation
-                                Rotation := MakeRotationFromEulerRadians(AngularRotated.Left, AngularRotated.Up, AngularRotated.Forward)
-                                Scale := SphereBTransform.Scale
-                            SphereB.SetLocalTransform(NewSphereBTransform)
-                            set RotationAmt += 0.003
-                            Sleep(0.0)
-                        AFinalRotation:vector3 = TupleToVector3(SphereA.GetLocalTransform().Rotation.GetEulerRadians())
-                        BFinalRotation:vector3 = TupleToVector3(SphereB.GetLocalTransform().Rotation.GetEulerRadians())
-                        if (not IsAlmostEqual[AFinalRotation.MakeUnitVector(), BFinalRotation.MakeUnitVector(), UE_KINDA_SMALL_NUMBER]) then return Fail("{Test} didn't rotate correctly. Physics API rotated: {AFinalRotation}. UEFN API rotated: {BFinalRotation}")
+                        TurnCond := cond_turned_timeout:
+                            Timeout := PhysicsResultTimeoutSeconds
+                            Target := SphereA
+                            MinAngle := LUFMinTurnRadians
+                        TurnCond.Await()
+                        ARotation := SphereA.GetLocalTransform().Rotation
+                        AAngle := ARotation.GetAngleRadians()
+                        if (AAngle < LUFMinTurnRadians) then return Fail("{Test} didn't turn the sphere {LUFMinTurnRadians} radians within {PhysicsResultTimeoutSeconds} seconds. Physics API rotated: {ARotation}")
+                        # Turn B by the same angle about Direction with the UEFN API. Both must turn about one axis.
+                        BTurn := Direction * AAngle
+                        SphereB.SetLocalTransform(transform{Translation := SphereBStartingTransform.Translation, Rotation := MakeRotationFromEulerRadians(BTurn.Left, BTurn.Up, BTurn.Forward), Scale := SphereBStartingTransform.Scale})
+                        BRotation := SphereB.GetLocalTransform().Rotation
+                        if (not IsAlmostEqual[ARotation.GetAxis(), BRotation.GetAxis(), UE_KINDA_SMALL_NUMBER]) then return Fail("{Test} didn't rotate correctly. Physics API rotated: {ARotation}. UEFN API rotated: {BRotation}")
                     else:
-                        var TranslationAmt:float = 0.0
-                        for:
-                            X := 0..100
-                        do:
-                            SphereBTransform := SphereB.GetLocalTransform()
-                            NewSphereBTransform:transform = transform:
-                                Translation := SphereBStartingTransform.Translation + Direction * TranslationAmt
-                                Rotation := SphereBTransform.Rotation
-                                Scale := SphereBTransform.Scale
-                            SphereB.SetLocalTransform(NewSphereBTransform)
-                            set TranslationAmt += 1.0
-                            Sleep(0.0)
+                        MoveCond := cond_moved_timeout:
+                            Timeout := PhysicsResultTimeoutSeconds
+                            Target := SphereA
+                            Start := SphereAStartingTransform.Translation
+                            MinDistance := LUFMinMoveCentimeters
+                        MoveCond.Await()
                         AFinalTranslation:vector3 = SphereA.GetLocalTransform().Translation - SphereAStartingTransform.Translation
+                        ADistance:float = AFinalTranslation.Length()
+                        if (ADistance < LUFMinMoveCentimeters) then return Fail("{Test} didn't move the sphere {LUFMinMoveCentimeters} cm within {PhysicsResultTimeoutSeconds} seconds. Physics API moved: {AFinalTranslation}")
+                        # Move B by the same distance along Direction with the UEFN API. Both must move the same way.
+                        SphereB.SetLocalTransform(transform{Translation := SphereBStartingTransform.Translation + Direction * ADistance, Rotation := SphereBStartingTransform.Rotation, Scale := SphereBStartingTransform.Scale})
                         BFinalTranslation:vector3 = SphereB.GetLocalTransform().Translation - SphereBStartingTransform.Translation
                         if (not IsAlmostEqual[AFinalTranslation.MakeUnitVector(), BFinalTranslation.MakeUnitVector(), UE_KINDA_SMALL_NUMBER]) then return Fail("{Test} didn't move correctly. Physics API moved: {AFinalTranslation}. UEFN API moved: {BFinalTranslation}")
                     # Reset
