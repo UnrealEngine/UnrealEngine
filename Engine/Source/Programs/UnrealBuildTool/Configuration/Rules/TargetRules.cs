@@ -2579,6 +2579,18 @@ namespace UnrealBuildTool
 		public bool bPGOOptimize { get; set; }
 
 		/// <summary>
+		/// Directory with the PGO profile data of this target, in place of (project)/Platforms/(platform)/Build/PGO.
+		/// A build can then use profiles that are not in the workspace.
+		/// </summary>
+		public DirectoryReference? PGODirectoryOverride { get; set; }
+
+		/// <summary>
+		/// Base name of the PGO profile data of this target, in place of the target name. Targets with another name
+		/// for the same code can then use the same profiles.
+		/// </summary>
+		public string? PGOProfileName { get; set; }
+
+		/// <summary>
 		/// Enable virtual function calls devirtualization
 		/// </summary>
 		public bool bDevirtualizeFunctionCalls { get; set; }

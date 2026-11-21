@@ -894,11 +894,11 @@ namespace UnrealBuildTool
 			=> target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) && target.WindowsPlatform.Compiler.IsMSVC();
 
 		/// <summary>
-		/// The PGO directory for a platform: (project|engine)/Platforms/(Platform)/Build/PGO.
+		/// The PGO directory for a platform: (project|engine)/Platforms/(Platform)/Build/PGO, or the override of the target.
 		/// Win64 data lives under the "Windows" folder.
 		/// </summary>
 		private static DirectoryReference GetPGODirectory(ReadOnlyTargetRules target, UnrealTargetPlatform platform)
-			=> DirectoryReference.Combine(target.ProjectFile?.Directory ?? Unreal.WritableEngineDirectory, "Platforms",
+			=> target.PGODirectoryOverride ?? DirectoryReference.Combine(target.ProjectFile?.Directory ?? Unreal.WritableEngineDirectory, "Platforms",
 				platform == UnrealTargetPlatform.Win64 ? "Windows" : platform.ToString(), "Build", "PGO");
 
 		/// <summary>
@@ -914,7 +914,13 @@ namespace UnrealBuildTool
 		/// where the platform uses per-architecture filenames.
 		/// </summary>
 		private static string GetPGOFilenamePrefix(ReadOnlyTargetRules target, UnrealTargetPlatform platform)
-			=> $"{target.Name}-{platform}-{target.Configuration}{GetPGOArchitectureSuffix(target)}";
+			=> $"{GetPGOProfileName(target)}-{platform}-{target.Configuration}{GetPGOArchitectureSuffix(target)}";
+
+		/// <summary>
+		/// The name that the PGO profile data of the target carries: PGOProfileName, or the target name.
+		/// </summary>
+		private static string GetPGOProfileName(ReadOnlyTargetRules target)
+			=> target.PGOProfileName ?? target.Name;
 
 		/// <summary>
 		/// The PGO profile-data files in this folder whose names end with the given architecture suffix, or - for an
@@ -991,14 +997,15 @@ namespace UnrealBuildTool
 				DirectoryReference dir = GetPGODirectory(target, platform);
 				// The undecorated configuration drops the platform and configuration from its binary names.
 				string suffix = GetPGOArchitectureSuffix(target);
+				string profileName = GetPGOProfileName(target);
 				List<string> filenames = suffix.Length > 0
-					? [GetPGOFilenamePrefix(target, platform), $"{target.Name}{suffix}"]
+					? [GetPGOFilenamePrefix(target, platform), $"{profileName}{suffix}"]
 					: [];
 				filenames.AddRange([
-					$"{target.Name}-{platform}-{target.Configuration}",
-					$"{target.Name}-{target.Configuration}",
-					$"{target.Name}-{platform}",
-					target.Name,
+					$"{profileName}-{platform}-{target.Configuration}",
+					$"{profileName}-{target.Configuration}",
+					$"{profileName}-{platform}",
+					profileName,
 					"profile"
 				]);
 				if (filenames.Select(name => FileReference.Combine(dir, $"{name}{ext}")).FirstOrDefault(file => ExistingFile(file) != null) is FileReference found)
