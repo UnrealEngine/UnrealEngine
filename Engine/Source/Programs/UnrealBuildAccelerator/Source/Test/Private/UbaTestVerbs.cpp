@@ -995,8 +995,7 @@ namespace uba
 	VN(VfsParentReadlinkEINVAL, TC("mkdir=vfp_src bindmount=vfp_src,/sb/trusty/vendor/google/aosp readlinkerr=/sb/trusty,EINVAL"))
 	// Synthesis must not match every absolute path.
 	VN(VfsParentNotAncestor,   TC("mkdir=vfp_src bindmount=vfp_src,/sb/trusty/vendor/google/aosp notexists=/sb/notabind mustfail=isdir=/sb/notabind"))
-	// /sb/trustyXX is a string-prefix of /sb/trusty/... but not a directory ancestor.
-	VN(VfsParentBoundary,      TC("mkdir=vfp_src bindmount=vfp_src,/sb/trusty/vendor/google/aosp notexists=/sb/trustyextra"))
+	VN(VfsParentBoundary,      TC("mkdir=src write=mount,own bindmount=src,mountname/nested isdir=mountname read=mount,own notexists=mountnameextra"))
 	// readlink-f walks parents one '/' at a time, so every depth must synthesize.
 	VN(VfsParentEachLevel,     TC("mkdir=vfp_src bindmount=vfp_src,/sb/a/b/c/d/leaf lisdir=/sb lisdir=/sb/a lisdir=/sb/a/b lisdir=/sb/a/b/c lisdir=/sb/a/b/c/d isdir=/sb/a/b/c/d readlinkerr=/sb,EINVAL readlinkerr=/sb/a/b/c/d,EINVAL"))
 	// Implicit parent shared by multiple leaf binds.

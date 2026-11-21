@@ -781,16 +781,18 @@ namespace uba
 		bool applied[256] = {};
 		for (u32 pass = 0, maxPasses = g_vfsEntryCount + 1; pass != maxPasses; ++pass)
 		{
-			if (!Equals(path.data, g_vfsEntries[0].vfs.data, Min(path.count, g_vfsMatchingLength), CaseInsensitiveFs))
-				return everSubstituted;
-
 			// TODO: This is not great, the dirs above the vfs root should be empty except the dir to the roots
 			// Use the shortest local since the longer ones (generated/intermediate dirs) might not exist yet
 			if (path.count < g_vfsMatchingLength)
 			{
+				if (!VfsPathHasPrefix(g_vfsEntries[0].vfs, path))
+					return everSubstituted;
 				path.Clear().Append(g_vfsEntries[g_vfsLocalOrder[g_vfsEntryCount - 1]].local);
 				return true;
 			}
+
+			if (!Equals(path.data, g_vfsEntries[0].vfs.data, g_vfsMatchingLength, CaseInsensitiveFs))
+				return everSubstituted;
 
 			// Longest-match: overlapping binds (root-of-sandbox + specific subpath) need specific
 			// to win. vfs="/" only applies to NS-virtual paths — skipped when path starts with
