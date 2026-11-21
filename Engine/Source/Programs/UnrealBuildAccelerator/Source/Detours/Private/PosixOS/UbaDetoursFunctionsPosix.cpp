@@ -2356,8 +2356,8 @@ UBA_EXPORT int UBA_WRAPPER(lstat)(const char *path, struct stat *buf)
 UBA_EXPORT off_t  UBA_WRAPPER(lseek)(int fd, off_t offset, int whence)
 {
 	UBA_INIT_DETOUR(lseek, fd, offset, whence);
-	int res = Real_lseek(errno, fd, offset, whence);
-	DEBUG_LOG_TRUE("lseek", "%i %i %i -> %i", fd, offset, whence, res);
+	off_t res = Real_lseek(errno, fd, offset, whence);
+	DEBUG_LOG_TRUE("lseek", "%i %lld %i -> %lld", fd, (long long)offset, whence, (long long)res);
 	return res;
 }
 

@@ -394,6 +394,22 @@ static int VRunVerb(const char* arg)
 		int result = close(fd);
 		return passed && result == 0 ? 0 : VErr("dirpathstream %s", v);
 	}
+	if (VEq(arg,nL,"fileseek"))
+	{
+		int fd = open(v, O_CREAT | O_RDWR, 0600);
+		if (fd < 0) return VErr("fileseek open %s", v);
+		off_t position = (off_t(5) << 30) + 9;
+		bool passed = lseek(fd, position, SEEK_SET) == position;
+		passed &= lseek64(fd, 1, SEEK_CUR) == position + 1;
+		passed &= lseek(fd, 0, SEEK_CUR) == position + 1;
+		errno = 0;
+		passed &= lseek(fd, -1, SEEK_SET) == -1 && errno == EINVAL;
+		passed &= lseek(fd, 0, SEEK_END) == 0;
+		passed &= close(fd) == 0;
+		errno = 0;
+		passed &= lseek(fd, 0, SEEK_SET) == -1 && errno == EBADF;
+		return passed ? 0 : VErr("fileseek %s", v);
+	}
 	if (VEq(arg,nL,"dirreadconcurrent"))
 	{
 		struct State
