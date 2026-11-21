@@ -72,10 +72,16 @@ namespace AJA
 				FormatChange
 			};
 
-			EVerifyFormatResult VerifyFormat();
+			/** bCheckRGB444Signal: also check the VPIDs of an RGB 4:4:4 input, for a frame that is about to be delivered. */
+			EVerifyFormatResult VerifyFormat(bool bCheckRGB444Signal = true);
 
 		private:
 			InputChannel* Owner = nullptr;
+
+			/** VerifyFormat runs on every loop iteration, so a rejected RGB 4:4:4 signal is only logged until it passes again. */
+			bool bRGB444SignalErrorLogged = false;
+			/** An RGB 4:4:4 input whose VPID declares full range is still decoded at SMPTE levels; the warning about it is logged once per video configuration. */
+			bool bFullRangeVPIDWarningLogged = false;
 
 		};
 	}

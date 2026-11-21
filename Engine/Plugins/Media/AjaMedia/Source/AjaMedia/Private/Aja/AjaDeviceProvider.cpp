@@ -495,6 +495,23 @@ TArray<FMediaIOConfiguration> FAjaDeviceProvider::GetConfigurations(bool bAllowI
 										}
 									}
 								}
+
+								// RGB 4:4:4 also uses two HD-SDI connectors (SMPTE 372) for 1080 and 2K formats up to 30 fps. Listed after the
+								// single-link entries: a new source takes the first configuration, and these are RGB only.
+								if (DeviceInfo.bCanDoDualLink && AJA::IsRGB444VideoFormatSupported(Descriptor.VideoFormatIndex, AJA::ETransportType::TT_SdiDual))
+								{
+									const uint32 RGB444PortMask = MediaConfiguration.bIsInput ? DeviceInfo.RGB444InputPortMask : DeviceInfo.RGB444OutputPortMask;
+									MediaConfiguration.MediaConnection.TransportType = EMediaIOTransportType::DualLink;
+									for (int32 SourceIndex = 0; SourceIndex < SdiPortCount/2; ++SourceIndex)
+									{
+										const int32 FirstPortIndex = SourceIndex * 2;
+										if ((RGB444PortMask & (1u << FirstPortIndex)) != 0)
+										{
+											MediaConfiguration.MediaConnection.PortIdentifier = FirstPortIndex + 1;
+											Results.Add(MediaConfiguration);
+										}
+									}
+								}
 							}
 						}
 

@@ -118,6 +118,9 @@ private:
 	/** Critical section for synchronizing access to the OutputChannel */
 	FCriticalSection CopyingCriticalSection;
 
+	/** RGB 4:4:4 frame with unpadded rows, for the timecode burn-in; the readback buffer is read-only. Guarded by CopyingCriticalSection. */
+	TArray<uint32> RGB444FrameBuffer;
+
 	/** Event to wakeup When waiting for sync */
 	FEvent* WakeUpEvent;
 
