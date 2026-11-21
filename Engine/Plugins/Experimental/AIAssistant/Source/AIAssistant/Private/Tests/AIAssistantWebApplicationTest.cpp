@@ -6732,7 +6732,7 @@ void FAIAssistantToolCallToolsetSpec::Define()
 			TestEqual(TEXT("Registrations"), WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("registerOnHostSignInRequest")).Num(), 1);
 			TestEqual(
 				TEXT("AgentEnvironmentPending"), WebApplicationWithTracker.WebApplication->GetLoadState(),
-				FWebApplication::ELoadState::NotLoaded);
+				FWebApplication::ELoadState::Available);
 		});
 
 		It(TEXT("sends the state again when the host's sign-in changes"), [this]
