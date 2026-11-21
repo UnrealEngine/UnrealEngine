@@ -34,6 +34,10 @@ namespace UE::Niagara::AssetOperations
 
 namespace CodeModulePrivate
 {
+	// The code node passes the parameter map through, so the translator keeps it, and its data interface calls, when it has no outputs.
+	const FName MapInName(TEXT("MapIn"));
+	const FName MapOutName(TEXT("MapOut"));
+
 	/** The version a stack calls by default, which is the one a definition is read from and written to. */
 	const FVersionedNiagaraScriptData* GetExposedData(const UNiagaraScript& Script)
 	{
@@ -116,6 +120,10 @@ namespace CodeModulePrivate
 				if (CodeName.IsNone() || FNiagaraHlslTranslator::GetSanitizedSymbolName(CodeNameString) != CodeNameString)
 				{
 					OutErrors.Add(FText::Format(LOCTEXT("BadCodeName", "'{0}', the code name of {1} '{2}', is not an identifier: use letters, digits and underscores, starting with a letter."), FText::FromName(CodeName), What, FText::FromName(VariableName)));
+				}
+				else if (CodeName == MapInName || CodeName == MapOutName)
+				{
+					OutErrors.Add(FText::Format(LOCTEXT("ReservedCodeName", "'{0}', the code name of {1} '{2}', names the module's parameter map pins; give it another code_name."), FText::FromName(CodeName), What, FText::FromName(VariableName)));
 				}
 				else
 				{
@@ -361,8 +369,11 @@ void BuildCodeModuleGraph(UNiagaraGraph& Graph, const FCodeModuleDefinition& Def
 	UNiagaraNodeParameterMapSet* SetNode = SetNodeCreator.CreateNode();
 	SetNodeCreator.Finalize();
 
+	UEdGraphPin* CodeMapIn = CodeNode->RequestNewTypedPin(EGPD_Input, FNiagaraTypeDefinition::GetParameterMapDef(), CodeModulePrivate::MapInName);
+	UEdGraphPin* CodeMapOut = CodeNode->RequestNewTypedPin(EGPD_Output, FNiagaraTypeDefinition::GetParameterMapDef(), CodeModulePrivate::MapOutName);
 	Schema->TryCreateConnection(InputNode->GetOutputPin(0), GetNode->GetInputPin(0));
-	Schema->TryCreateConnection(InputNode->GetOutputPin(0), SetNode->GetInputPin(0));
+	Schema->TryCreateConnection(InputNode->GetOutputPin(0), CodeMapIn);
+	Schema->TryCreateConnection(CodeMapOut, SetNode->GetInputPin(0));
 	Schema->TryCreateConnection(SetNode->GetOutputPin(0), OutputNode->GetInputPin(0));
 
 	for (const FCodeModuleParameter& Input : Definition.Inputs)
@@ -420,6 +431,8 @@ bool CompileCodeModuleDefinition(const FCodeModuleDefinition& Definition, TArray
 
 	// The signature BuildCodeModuleGraph gives the code node, which its pins would rebuild.
 	FNiagaraFunctionSignature Signature;
+	Signature.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetParameterMapDef(), CodeModulePrivate::MapInName));
+	Signature.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetParameterMapDef(), CodeModulePrivate::MapOutName));
 	for (const FCodeModuleParameter& Input : Definition.Inputs)
 	{
 		Signature.Inputs.Add(FNiagaraVariable(Input.Variable.GetType(), GetCodeName(Input)));
@@ -466,11 +479,15 @@ bool GetCodeModuleDefinition(const UNiagaraScript& Script, FCodeModuleDefinition
 	}
 	auto IsLinked = [](const UEdGraphPin* From, const UEdGraphPin* To) { return From != nullptr && To != nullptr && From->LinkedTo.Contains(To); };
 	const UEdGraphPin* MapIn = InputNodes[0]->GetOutputPin(0);
-	if (!IsLinked(MapIn, GetNodes[0]->GetInputPin(0)) || !IsLinked(MapIn, SetNodes[0]->GetInputPin(0)) || !IsLinked(SetNodes[0]->GetOutputPin(0), OutputNodes[0]->GetInputPin(0)))
+	const UEdGraphPin* SetMapIn = SetNodes[0]->GetInputPin(0);
+	if (!IsLinked(MapIn, GetNodes[0]->GetInputPin(0)) || !IsLinked(SetNodes[0]->GetOutputPin(0), OutputNodes[0]->GetInputPin(0)))
 	{
 		return false;
 	}
 
+	// Graphs built before the code node passed the map through link Map Set to the module input instead.
+	const bool bMapSkipsCode = IsLinked(MapIn, SetMapIn);
+	int32 NumCodeMapPins = 0;
 	const UEdGraphSchema_Niagara* Schema = GetDefault<UEdGraphSchema_Niagara>();
 	for (const UEdGraphPin* Pin : CodeNodes[0]->Pins)
 	{
@@ -481,6 +498,16 @@ bool GetCodeModuleDefinition(const UNiagaraScript& Script, FCodeModuleDefinition
 		if (Pin->LinkedTo.Num() != 1)
 		{
 			return false;
+		}
+		if (Schema->PinToTypeDefinition(Pin) == FNiagaraTypeDefinition::GetParameterMapDef())
+		{
+			const bool bIsMapIn = Pin->Direction == EGPD_Input;
+			if (Pin->PinName != (bIsMapIn ? MapInName : MapOutName) || Pin->LinkedTo[0] != (bIsMapIn ? MapIn : SetMapIn))
+			{
+				return false;
+			}
+			++NumCodeMapPins;
+			continue;
 		}
 		const UEdGraphPin* MapPin = Pin->LinkedTo[0];
 		const bool bIsInput = Pin->Direction == EGPD_Input;
@@ -502,6 +529,11 @@ bool GetCodeModuleDefinition(const UNiagaraScript& Script, FCodeModuleDefinition
 			}
 		}
 		(bIsInput ? OutDefinition.Inputs : OutDefinition.Outputs).Add(MoveTemp(Parameter));
+	}
+	if (NumCodeMapPins != (bMapSkipsCode ? 0 : 2))
+	{
+		OutDefinition = FCodeModuleDefinition();
+		return false;
 	}
 	OutDefinition.Code = CodeNodes[0]->GetCode();
 	OutDefinition.ModuleUsageBitmask = ScriptData->ModuleUsageBitmask;

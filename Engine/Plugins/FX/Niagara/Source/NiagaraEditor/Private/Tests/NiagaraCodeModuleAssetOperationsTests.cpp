@@ -7,14 +7,17 @@
 #include "AssetOperations/NiagaraCodeModuleAssetOperations.h"
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "Editor.h"
+#include "NiagaraDataInterfaceArrayFloat.h"
 #include "NiagaraEditorTestUtilities.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraGraph.h"
+#include "NiagaraNodeCustomUsl.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeOutput.h"
 #include "NiagaraNodeParameterMapGet.h"
+#include "NiagaraNodeParameterMapSet.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptFactoryNew.h"
 #include "NiagaraScriptMergeManager.h"
@@ -47,6 +50,17 @@ FCodeModuleDefinition MakeSizeDefinition(float Size, FName InputName = TEXT("Mod
 	Definition.Outputs.Add({ FNiagaraVariable(FNiagaraTypeDefinition::GetVec2Def(), TEXT("Particles.SpriteSize")), NAME_None });
 	Definition.Code = TEXT("SpriteSize = float2(Size, Size);");
 	Definition.ModuleUsageBitmask = UsageBit(ENiagaraScriptUsage::ParticleSpawnScript) | UsageBit(ENiagaraScriptUsage::ParticleUpdateScript);
+	return Definition;
+}
+
+/** Writes an array element and has no outputs, as code that only writes a data interface, such as a grid, does. */
+FCodeModuleDefinition MakeWriteOnlyDefinition()
+{
+	FCodeModuleDefinition Definition;
+	Definition.Inputs.Add({ FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Module.Scale")), TEXT("Scale") });
+	Definition.Inputs.Add({ FNiagaraVariable(FNiagaraTypeDefinition(UNiagaraDataInterfaceArrayFloat::StaticClass()), TEXT("Module.Values")), TEXT("Values") });
+	Definition.Code = TEXT("Values.SetArrayElem(false, 0, Scale);");
+	Definition.ModuleUsageBitmask = UsageBit(ENiagaraScriptUsage::ParticleUpdateScript);
 	return Definition;
 }
 
@@ -369,6 +383,91 @@ void FNiagaraCodeModuleAssetOperationsSpec::Define()
 			TestEqual(TEXT("Redo ends with the module removed"), System->ScratchPadScripts.Num(), NumScratchPads);
 		});
 	}
+
+	It("Passes the parameter map through the code, so code with no outputs is compiled", [this]()
+	{
+		TArray<FText> Errors;
+		UNiagaraScript* Module = CreateScratchCodeModule(*System, TEXT("WriteOnly"), MakeWriteOnlyDefinition(), Errors);
+		UNiagaraNodeFunctionCall* Caller = Module != nullptr ? AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Module, INDEX_NONE) : nullptr;
+		UNiagaraScriptSource* Source = Module != nullptr ? Cast<UNiagaraScriptSource>(Module->GetLatestSource()) : nullptr;
+		if (!TestNotNull(TEXT("The module is placed"), Caller) || !TestNotNull(TEXT("The module's graph"), Source))
+		{
+			return;
+		}
+		TArray<UNiagaraNodeCustomUsl*> CodeNodes;
+		TArray<UNiagaraNodeParameterMapSet*> SetNodes;
+		Source->NodeGraph->GetNodesOfClass(CodeNodes);
+		Source->NodeGraph->GetNodesOfClass(SetNodes);
+		if (TestEqual(TEXT("One code node"), CodeNodes.Num(), 1) && TestEqual(TEXT("One map set"), SetNodes.Num(), 1))
+		{
+			const UEdGraphPin* SetMapIn = SetNodes[0]->GetInputPin(0);
+			TestTrue(TEXT("Map Set takes its map from the code node"), SetMapIn->LinkedTo.Num() == 1 && SetMapIn->LinkedTo[0]->GetOwningNode() == CodeNodes[0]);
+		}
+		FCodeModuleDefinition ReadBack;
+		if (TestTrue(TEXT("It reads back"), GetCodeModuleDefinition(*Module, ReadBack)))
+		{
+			TestEqual(TEXT("The map pins are not read back as parameters"), ReadBack.Inputs.Num(), 2);
+			TestEqual(TEXT("And it has no outputs"), ReadBack.Outputs.Num(), 0);
+		}
+
+		System->RequestCompile(true);
+		System->WaitForCompilationComplete(true, false);
+		UNiagaraScript* Update = UpdateScript();
+		if (TestNotNull(TEXT("The update script"), Update))
+		{
+			TestNotEqual(TEXT("It compiles"), Update->GetLastCompileStatus(), ENiagaraScriptCompileStatus::NCS_Error);
+			TestTrue(TEXT("With the data interface write in it"), Update->GetVMExecutableData().LastHlslTranslation.Contains(TEXT("SetArrayElem")));
+		}
+	});
+
+	It("Refuses the parameter map pins' names as code names", [this]()
+	{
+		FCodeModuleDefinition Definition = MakeSizeDefinition(1.0f);
+		Definition.Inputs[0].CodeName = TEXT("MapIn");
+		Definition.Code = TEXT("SpriteSize = float2(MapIn, MapIn);");
+		TArray<FText> Errors;
+		TestNull(TEXT("MapIn is refused"), CreateScratchCodeModule(*System, TEXT("Reserved"), Definition, Errors));
+		TestTrue(TEXT("Saying why"), Errors.ContainsByPredicate([](const FText& Error) { return Error.ToString().Contains(TEXT("parameter map")); }));
+	});
+
+	It("Reads back a graph built before the code passed the map through, and rebuilds it in the new shape when set", [this]()
+	{
+		UNiagaraScript* Module = CreateSizeModule(500.0f);
+		UNiagaraScriptSource* Source = Module != nullptr ? Cast<UNiagaraScriptSource>(Module->GetLatestSource()) : nullptr;
+		if (!TestNotNull(TEXT("The module's graph"), Source))
+		{
+			return;
+		}
+		TArray<UNiagaraNodeCustomUsl*> CodeNodes;
+		TArray<UNiagaraNodeParameterMapSet*> SetNodes;
+		Source->NodeGraph->GetNodesOfClass(CodeNodes);
+		Source->NodeGraph->GetNodesOfClass(SetNodes);
+		UEdGraphPin* CodeMapIn = CodeNodes.Num() == 1 ? CodeNodes[0]->FindPin(TEXT("MapIn"), EGPD_Input) : nullptr;
+		UEdGraphPin* CodeMapOut = CodeNodes.Num() == 1 ? CodeNodes[0]->FindPin(TEXT("MapOut"), EGPD_Output) : nullptr;
+		if (!TestNotNull(TEXT("The code node's map input"), CodeMapIn) || !TestNotNull(TEXT("Its map output"), CodeMapOut) || !TestEqual(TEXT("One map set"), SetNodes.Num(), 1) || !TestEqual(TEXT("The map input is linked"), CodeMapIn->LinkedTo.Num(), 1))
+		{
+			return;
+		}
+		// The old shape: the module input feeds Map Set directly and the code node has no map pins.
+		UEdGraphPin* ModuleMapIn = CodeMapIn->LinkedTo[0];
+		UEdGraphPin* SetMapIn = SetNodes[0]->GetInputPin(0);
+		SetMapIn->BreakAllPinLinks();
+		CodeMapIn->BreakAllPinLinks();
+		ModuleMapIn->MakeLinkTo(SetMapIn);
+		CodeNodes[0]->RemovePin(CodeMapIn);
+		CodeNodes[0]->RemovePin(CodeMapOut);
+
+		FCodeModuleDefinition ReadBack;
+		TestTrue(TEXT("The old shape reads back"), GetCodeModuleDefinition(*Module, ReadBack));
+		TestEqual(TEXT("With its code"), ReadBack.Code, MakeSizeDefinition(500.0f).Code);
+		TestEqual(TEXT("And its default"), GetDefault(*Module), 500.0f);
+
+		TArray<FText> Errors;
+		TestTrue(TEXT("Setting it succeeds"), SetCodeModule(*Module, MakeSizeDefinition(200.0f), Errors));
+		TArray<UNiagaraNodeCustomUsl*> NewCodeNodes;
+		Source->NodeGraph->GetNodesOfClass(NewCodeNodes);
+		TestTrue(TEXT("The rebuilt code node passes the map through"), NewCodeNodes.Num() == 1 && NewCodeNodes[0]->FindPin(TEXT("MapOut"), EGPD_Output) != nullptr);
+	});
 
 	It("Reads back only a graph it generated", [this]()
 	{

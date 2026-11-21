@@ -363,6 +363,8 @@ struct FScopedCustomHlslRestriction
 	explicit FScopedCustomHlslRestriction(TFunction<bool(const UClass*)> IsAllowedClass = [](const UClass* InClass) { return InClass != UNiagaraNodeCustomHlsl::StaticClass(); })
 	{
 		UNiagaraEditorSettings* Settings = GetMutableDefault<UNiagaraEditorSettings>();
+		PreviousOnIsClassVisible = Settings->GetOnIsClassVisible();
+		PreviousOnIsClassReferenceable = Settings->GetOnIsClassReferenceable();
 		Settings->SetOnIsClassVisible(UNiagaraEditorSettings::FOnIsClassAllowed::CreateLambda(IsAllowedClass));
 		Settings->SetOnIsClassReferenceable(UNiagaraEditorSettings::FOnIsClassAllowed::CreateLambda(IsAllowedClass));
 	}
@@ -370,9 +372,12 @@ struct FScopedCustomHlslRestriction
 	~FScopedCustomHlslRestriction()
 	{
 		UNiagaraEditorSettings* Settings = GetMutableDefault<UNiagaraEditorSettings>();
-		Settings->SetOnIsClassVisible(UNiagaraEditorSettings::FOnIsClassAllowed());
-		Settings->SetOnIsClassReferenceable(UNiagaraEditorSettings::FOnIsClassAllowed());
+		Settings->SetOnIsClassVisible(PreviousOnIsClassVisible);
+		Settings->SetOnIsClassReferenceable(PreviousOnIsClassReferenceable);
 	}
+
+	UNiagaraEditorSettings::FOnIsClassAllowed PreviousOnIsClassVisible;
+	UNiagaraEditorSettings::FOnIsClassAllowed PreviousOnIsClassReferenceable;
 };
 
 // The classes of the Custom Code nodes the graph menu offers.
@@ -557,7 +562,7 @@ void FNiagaraCustomCodeSpec::Define()
 			TestEqual(TEXT("setting the body directly does not stick"), Node->GetCustomHlsl(), Generated);
 		});
 
-		It("can sit in the parameter map chain", [this]()
+		It("sits in the parameter map chain", [this]()
 		{
 			TStrongObjectPtr<UNiagaraScript> Module(CreateCodeModule(MakeMassDefinition()));
 			UNiagaraGraph* Graph = GetScriptGraph(*Module);
@@ -572,20 +577,12 @@ void FNiagaraCustomCodeSpec::Define()
 			TestTrue(TEXT("map inputs can be added"), Node->AllowNiagaraTypeForAddPin(MapType, EGPD_Input));
 			TestTrue(TEXT("map outputs can be added"), Node->AllowNiagaraTypeForAddPin(MapType, EGPD_Output));
 
-			// Route the map through the node: input -> code node -> map set.
-			UEdGraphPin* SetMapIn = SetNodes[0]->GetInputPin(0);
-			UEdGraphPin* MapSource = SetMapIn->LinkedTo.Num() == 1 ? SetMapIn->LinkedTo[0] : nullptr;
-			if (!TestNotNull(TEXT("map set is fed a map"), MapSource))
-			{
-				return;
-			}
-			UEdGraphPin* NodeMapIn = Node->RequestNewTypedPin(EGPD_Input, MapType, TEXT("MapIn"));
-			UEdGraphPin* NodeMapOut = Node->RequestNewTypedPin(EGPD_Output, MapType, TEXT("MapOut"));
-			SetMapIn->BreakAllPinLinks();
-			MapSource->MakeLinkTo(NodeMapIn);
-			NodeMapOut->MakeLinkTo(SetMapIn);
-			Graph->NotifyGraphChanged();
-			TestEqual(TEXT("the code still compiles"), Node->GetCompileErrors().Num(), 0);
+			// The module is built as input -> code node -> map set.
+			const UEdGraphPin* NodeMapIn = Node->FindPin(TEXT("MapIn"), EGPD_Input);
+			const UEdGraphPin* SetMapIn = SetNodes[0]->GetInputPin(0);
+			TestTrue(TEXT("the code node takes the module's map"), NodeMapIn != nullptr && NodeMapIn->LinkedTo.Num() == 1 && NodeMapIn->LinkedTo[0]->GetOwningNode()->IsA<UNiagaraNodeInput>());
+			TestTrue(TEXT("and passes it to the map set"), SetMapIn->LinkedTo.Num() == 1 && SetMapIn->LinkedTo[0]->GetOwningNode() == Node);
+			TestEqual(TEXT("the code compiles"), Node->GetCompileErrors().Num(), 0);
 
 			for (const ENiagaraSimTarget SimTarget : { ENiagaraSimTarget::CPUSim, ENiagaraSimTarget::GPUComputeSim })
 			{
@@ -830,11 +827,7 @@ void FNiagaraCustomCodeSpec::CompileEndToEnd(ENiagaraSimTarget SimTarget, const 
 		{
 			const FNiagaraShaderScript* ShaderScript = Script->GetRenderThreadScript();
 			TestTrue(TEXT("gpu shader finished compiling"), ShaderScript != nullptr && ShaderScript->IsCompilationFinished());
-			if (ShaderScript != nullptr)
-			{
-				const bool bHasShaderErrors = ShaderScript->GetCompileErrors().ContainsByPredicate([](const FString& Error) { return Error.Contains(TEXT("error"), ESearchCase::IgnoreCase); });
-				TestFalse(TEXT("gpu shader has no errors"), bHasShaderErrors);
-			}
+			TestTrue(TEXT("gpu shader map is complete"), ShaderScript != nullptr && ShaderScript->IsShaderMapComplete());
 		}
 
 		const ENiagaraScriptCompileStatus Status = Script->GetLastCompileStatus();

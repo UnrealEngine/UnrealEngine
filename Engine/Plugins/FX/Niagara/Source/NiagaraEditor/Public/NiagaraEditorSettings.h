@@ -530,6 +530,9 @@ public:
 	 * A referenceable class is considered 'valid' content, but might or might not be visible in menus. */
 	NIAGARAEDITOR_API void SetOnIsClassReferenceable(const FOnIsClassAllowed& InOnIsClassAllowed);
 
+	const FOnIsClassAllowed& GetOnIsClassVisible() const { return OnIsClassVisibleDelegate; }
+	const FOnIsClassAllowed& GetOnIsClassReferenceable() const { return OnIsClassReferenceableDelegate; }
+
 	/** Sets a delegate that allows external code to restrict which features can be used within the niagara editor by filtering which assets are allowed. */
 	NIAGARAEDITOR_API void SetOnShouldFilterAssetByClassUsage(const FOnShouldFilterAsset& InOnShouldFilterAssetByClassUsage);
 
