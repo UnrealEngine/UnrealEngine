@@ -15,14 +15,42 @@
 #include "../ShadingCommon.ush"			// ComputeF0
 #include "../ThinTranslucentTransmittance.ush"
 
+// Material position inputs set up exactly as the base pass does (BasePassPixelShader.usf), so position-dependent opacity agrees with it:
+// materials reading World Position Excluding Material Shader Offsets get the pre-WPO position from the vertex shader
+// (AVBOIT_NEEDS_POSITION_EXCLUDING_WPO), Nanite provides both positions, everything else uses the plain setup.
+#define AVBOIT_NEEDS_POSITION_EXCLUDING_WPO (USE_WORLD_POSITION_EXCLUDING_SHADER_OFFSETS && !IS_NANITE_PASS)
+
+void AVBOITCalcMaterialParameters(
+	inout FMaterialPixelParameters MaterialParameters,
+	out FPixelMaterialInputs PixelMaterialInputs,
+	float4 SvPosition,
+	bool bIsFrontFace,
+	float3 PixelPositionExcludingWPO)
+{
+#if AVBOIT_NEEDS_POSITION_EXCLUDING_WPO
+	const float4 ScreenPosition = SvPositionToResolvedScreenPosition(SvPosition);
+	const float3 TranslatedWorldPosition = SvPositionToResolvedTranslatedWorld(SvPosition);
+	CalcMaterialParametersEx(MaterialParameters, PixelMaterialInputs, SvPosition, ScreenPosition, bIsFrontFace,
+		TranslatedWorldPosition, PixelPositionExcludingWPO);
+#elif IS_NANITE_PASS
+	CalcMaterialParametersEx(MaterialParameters, PixelMaterialInputs, SvPosition, MaterialParameters.ScreenPosition, bIsFrontFace,
+		MaterialParameters.WorldPosition_CamRelative, MaterialParameters.WorldPosition_NoOffsets_CamRelative);
+#else
+	CalcMaterialParameters(MaterialParameters, PixelMaterialInputs, SvPosition, bIsFrontFace);
+#endif
+}
+
+//   - Substrate: coverage and transmittance from the Substrate tree (SubstrateUpdateTree, as SubstrateForwardLighting), combined per
+//     Substrate blend mode as the base pass combines them.
 //   - Modulate: the emissive color is the filter.
 //   - Thin translucent: coverage-weighted transmittance color.
 //   - Everything else: scalar 1 - opacity.
-// bChromatic is true when the result can differ per channel.
-// TODO: Substrate materials need their own transmittance evaluation (the legacy pins below do not exist there).
+// bChromatic is true when the result can differ per channel. FogTransmittance is the fog transmittance in front of the surface
+// (Fogging.a in the base pass), which fades modulate and thin translucent filters toward 1 there; pass 1 where it is not evaluated.
 float3 AVBOITEvaluateMaterialTransmittance(
 	in FMaterialPixelParameters MaterialParameters,
 	in FPixelMaterialInputs PixelMaterialInputs,
+	float FogTransmittance,
 	out bool bChromatic)
 {
 	const float Opacity = saturate(GetMaterialOpacity(PixelMaterialInputs));
@@ -30,10 +58,61 @@ float3 AVBOITEvaluateMaterialTransmittance(
 	float3 TransmittanceMul = 1.0f - Opacity;
 	bChromatic = false;
 
-#if MATERIALBLENDING_MODULATE
-	TransmittanceMul = saturate(GetMaterialEmissive(PixelMaterialInputs));
+#if TEMPLATE_USES_SUBSTRATE
+	{
+		// Same starting values and tree update as the base pass forward path; coverage and transmittance do not depend on lighting.
+		FSubstrateData SubstrateData = PixelMaterialInputs.GetFrontSubstrateData();
+		FSubstratePixelHeader SubstratePixelHeader = MaterialParameters.GetFrontSubstrateHeader();
+		float Coverage = 1.0f;
+		float3 TransmittancePreCoverage = 1.0f;
+		if (SubstratePixelHeader.SubstrateTree.BSDFCount > 0)
+		{
+		#if SUBSTRATE_OPTIMIZED_UNLIT
+			// As SubstrateUpdateTreeUnlit.
+			const FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(
+				false /*bForceFullyRough*/, false /*bRoughDiffuse*/, -1 /*PeelLayersAboveDepth*/, false /*bRoughnessTracking*/);
+		#else
+			// The base pass (which always sets SUBSTRATE_INLINE_SHADING) normalizes the shared local bases first: interpolation and
+			// texture filtering leave them non-unit, and the tree update is view dependent.
+			SanitizeAndNormalizeSharedLocalBases(SubstratePixelHeader.SharedLocalBases, MaterialParameters.TangentToWorld);
+			// As the base pass forward path: fully rough for FORCE_FULLY_ROUGH permutations and while rendering reflection captures.
+			#if defined(FORCE_FULLY_ROUGH) && FORCE_FULLY_ROUGH
+			const bool bForceFullyRough = true;
+			#else
+			const bool bForceFullyRough = View.RenderingReflectionCaptureMask > 0;
+			#endif
+			// Debug settings at their defaults (rough diffuse on, no peeled layers, no roughness tracking).
+			const FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(
+				bForceFullyRough, true /*bRoughDiffuse*/, 0 /*PeelLayersAboveDepth*/, false /*bRoughnessTracking*/);
+		#endif
+			SubstratePixelHeader.SubstrateUpdateTree(
+				SubstrateData, MaterialParameters.CameraVector, Settings, Coverage, TransmittancePreCoverage);
+		}
+	#if SUBSTRATE_USE_PREMULTALPHA_OVERRIDE
+		TransmittancePreCoverage = 0.0f;
+		Coverage = Opacity;
+	#endif
+
+	#if SUBSTRATE_BLENDING_COLOREDTRANSMITTANCEONLY
+		// Modulate: lerp(1, Transmittance, Fogging.a * Coverage), saturated as the AVBOIT event multiplier.
+		TransmittanceMul = saturate(lerp(1.0f.xxx, TransmittancePreCoverage, FogTransmittance * Coverage));
+		bChromatic = true;
+	#else
+		// Dual source multiplier lerp(1, Fogging.a * Transmittance, Coverage); grey translucency and the no-dual-source fallback
+		// blend with its mean.
+		TransmittanceMul = lerp(1.0f.xxx, FogTransmittance * TransmittancePreCoverage, Coverage);
+		#if SUBSTRATE_BLENDING_TRANSLUCENT_COLOREDTRANSMITTANCE && DUAL_SOURCE_COLOR_BLENDING_ENABLED
+		bChromatic = true;
+		#else
+		TransmittanceMul = dot(TransmittanceMul, 1.0f / 3.0f).xxx;
+		#endif
+	#endif
+	}
+#elif MATERIALBLENDING_MODULATE
+	// As the base pass: lerp(1, Color, Fogging.a^2), saturated afterwards (the AVBOIT event multiplier is saturate(MRT0.rgb)).
+	TransmittanceMul = saturate(lerp(1.0f.xxx, GetMaterialEmissive(PixelMaterialInputs), FogTransmittance * FogTransmittance));
 	bChromatic = true;
-#elif MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT && !TEMPLATE_USES_SUBSTRATE
+#elif MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
 	{
 		// Same derivation as the base pass dual source term, then lerp by surface coverage. Opacity is the top
 		// layer coverage here, not the coverage - the base pass overwrites it with 1 after accumulating.
@@ -52,7 +131,8 @@ float3 AVBOITEvaluateMaterialTransmittance(
 
 		const float3 Transmittance = GetThinTranslucentTransmittance(max(TransmittanceColor, AVBOIT_MIN_TRANSMITTANCE), F0, NoV, Opacity);
 
-		TransmittanceMul = lerp(1.0f.xxx, Transmittance, SurfaceCoverage);
+		// As the base pass dual source multiplier: lerp(1, Fogging.a * Transmittance, Coverage).
+		TransmittanceMul = lerp(1.0f.xxx, FogTransmittance * Transmittance, SurfaceCoverage);
 	#if DUAL_SOURCE_COLOR_BLENDING_ENABLED
 		bChromatic = true;
 	#else

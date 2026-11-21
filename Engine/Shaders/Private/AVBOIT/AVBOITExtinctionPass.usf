@@ -33,6 +33,9 @@
 struct FAVBOITExtinctionVSToPS
 {
 	FVertexFactoryInterpolantsVSToPS FactoryInterpolants;
+#if AVBOIT_NEEDS_POSITION_EXCLUDING_WPO
+	float3 PixelPositionExcludingWPO : AVBOIT_POSITION_EXCLUDING_WPO;
+#endif
 	INVARIANT_OUTPUT float4 Position : SV_POSITION;
 };
 
@@ -46,6 +49,7 @@ void MainVS(
 
 	FVertexFactoryIntermediates VFIntermediates = GetVertexFactoryIntermediates(Input);
 	float4 WorldPosition = VertexFactoryGetWorldPosition(Input, VFIntermediates);
+	const float4 WorldPositionExcludingWPO = WorldPosition;
 
 	float3x3 TangentToLocal = VertexFactoryGetTangentToLocal(Input, VFIntermediates);
 	FMaterialVertexParameters VertexParameters = GetMaterialVertexParameters(Input, VFIntermediates, WorldPosition.xyz, TangentToLocal);
@@ -59,6 +63,9 @@ void MainVS(
 	}
 
 	Output.FactoryInterpolants = VertexFactoryGetInterpolantsVSToPS(Input, VFIntermediates, VertexParameters);
+#if AVBOIT_NEEDS_POSITION_EXCLUDING_WPO
+	Output.PixelPositionExcludingWPO = WorldPositionExcludingWPO.xyz;
+#endif
 }
 
 #endif // MainVS
@@ -68,6 +75,9 @@ void MainVS(
 EARLYDEPTHSTENCIL
 void MainPS(
 	FVertexFactoryInterpolantsVSToPS Interpolants,
+#if AVBOIT_NEEDS_POSITION_EXCLUDING_WPO
+	in float3 PixelPositionExcludingWPO : AVBOIT_POSITION_EXCLUDING_WPO,
+#endif
 	in INPUT_POSITION_QUALIFIERS float4 SvPosition : SV_Position
 #if AVBOIT_SPLAT_COVERAGE
 	, in uint SvCoverage : SV_Coverage
@@ -77,12 +87,11 @@ void MainPS(
 	ResolvedView = ResolveView();
 	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(Interpolants, SvPosition);
 
+#if !AVBOIT_NEEDS_POSITION_EXCLUDING_WPO
+	const float3 PixelPositionExcludingWPO = 0.0f;
+#endif
 	FPixelMaterialInputs PixelMaterialInputs;
-	{
-		float4 ScreenPosition = SvPositionToResolvedScreenPosition(SvPosition);
-		float3 TranslatedWorldPosition = SvPositionToResolvedTranslatedWorld(SvPosition);
-		CalcMaterialParametersEx(MaterialParameters, PixelMaterialInputs, SvPosition, ScreenPosition, bIsFrontFace, TranslatedWorldPosition, TranslatedWorldPosition);
-	}
+	AVBOITCalcMaterialParameters(MaterialParameters, PixelMaterialInputs, SvPosition, bIsFrontFace, PixelPositionExcludingWPO);
 
 	GetMaterialCoverageAndClipping(MaterialParameters, PixelMaterialInputs);
 

@@ -26,15 +26,43 @@
 
 // Material pass reroutes (see FAVBOITFrontLayerPassUniformParameters).
 #define SceneTexturesStruct AVBOITFrontLayerPass.SceneTextures
+#define FogStruct AVBOITFrontLayerPass.Fog
+// Same material inputs as the translucent base pass (BasePassPixelShader.usf), so SceneColor / EyeAdaptation driven opacity agrees with it.
+#define EyeAdaptationStruct AVBOITFrontLayerPass
+#define SceneColorCopyTexture AVBOITFrontLayerPass.SceneColorCopyTexture
+#if SUPPORTS_INDEPENDENT_SAMPLERS
+	#define SceneColorCopySampler View.SharedBilinearClampedSampler
+#else
+	#define SceneColorCopySampler AVBOITFrontLayerPass.SceneColorCopySampler
+#endif
 
 #include "/Engine/Generated/Material.ush"
 #include "/Engine/Generated/VertexFactory.ush"
 
 #include "AVBOITMaterialTransmittance.ush"
 
+// Exponential height fog in front of the surface, which the base pass fades modulate and thin translucent filters with. Same gating as
+// the base pass (TRANSLUCENCY_NEEDS_BASEPASS_FOGGING). Local fog volumes, volumetric fog, aerial perspective and clouds also enter its
+// Fogging but need translucent base pass resources; they are not part of the recorded transmittance.
+#define AVBOIT_FRONT_LAYER_FOGGING (MATERIAL_ENABLE_TRANSLUCENCY_FOGGING && MATERIALBLENDING_ANY_TRANSLUCENT && !MATERIAL_USES_SCENE_COLOR_COPY)
+// Per vertex and interpolated unless the material computes fog per pixel, as the base pass (NEEDS_BASEPASS_VERTEX_FOGGING).
+#define AVBOIT_FRONT_LAYER_VERTEX_FOGGING (AVBOIT_FRONT_LAYER_FOGGING && !MATERIAL_COMPUTE_FOG_PER_PIXEL)
+#if AVBOIT_FRONT_LAYER_FOGGING
+// HeightFogCommon.ush excludes volumetric fog differently for vertex fog (a sphere around the camera, not the view-ray distance);
+// the base pass sets this through BasePassCommon.ush.
+#define NEEDS_BASEPASS_VERTEX_FOGGING AVBOIT_FRONT_LAYER_VERTEX_FOGGING
+#include "../HeightFogCommon.ush"
+#endif
+
 struct FAVBOITFrontLayerVSToPS
 {
 	FVertexFactoryInterpolantsVSToPS FactoryInterpolants;
+#if AVBOIT_NEEDS_POSITION_EXCLUDING_WPO
+	float3 PixelPositionExcludingWPO : AVBOIT_POSITION_EXCLUDING_WPO;
+#endif
+#if AVBOIT_FRONT_LAYER_VERTEX_FOGGING
+	float VertexFogTransmittance : AVBOIT_VERTEX_FOG;
+#endif
 	INVARIANT_OUTPUT float4 Position : SV_POSITION;
 };
 
@@ -55,6 +83,7 @@ void MainVS(
 
 	FVertexFactoryIntermediates VFIntermediates = GetVertexFactoryIntermediates(Input);
 	float4 WorldPosition = VertexFactoryGetWorldPosition(Input, VFIntermediates);
+	const float4 WorldPositionExcludingWPO = WorldPosition;
 
 	float3x3 TangentToLocal = VertexFactoryGetTangentToLocal(Input, VFIntermediates);
 	FMaterialVertexParameters VertexParameters = GetMaterialVertexParameters(Input, VFIntermediates, WorldPosition.xyz, TangentToLocal);
@@ -67,20 +96,34 @@ void MainVS(
 		Output.Position = INVARIANT(mul(RasterizedWorldPosition, ResolvedView.TranslatedWorldToClip));
 	}
 
+	// Same height fog as the base pass vertex shader: at the displaced vertex, relative to the camera (WorldPosition is translated).
+#if AVBOIT_FRONT_LAYER_VERTEX_FOGGING
+	Output.VertexFogTransmittance = CalculateHeightFog(WorldPosition.xyz - ResolvedView.TranslatedWorldCameraOrigin, 0 /*EyeIndex*/, ResolvedView).a;
+#endif
+
 	// Same clip as the base pass (planar reflections), so clipped geometry never becomes the front layer.
 #if USE_GLOBAL_CLIP_PLANE
 	OutGlobalClipPlaneDistance = dot(ResolvedView.GlobalClippingPlane, float4(WorldPosition.xyz, 1));
 #endif
 
 	Output.FactoryInterpolants = VertexFactoryGetInterpolantsVSToPS(Input, VFIntermediates, VertexParameters);
+#if AVBOIT_NEEDS_POSITION_EXCLUDING_WPO
+	Output.PixelPositionExcludingWPO = WorldPositionExcludingWPO.xyz;
+#endif
 }
 
 #endif // MainVS
 
 #ifdef MainPS
 
-// Translucency bucket of this draw (FAVBOITFrontLayerShaderElementData), or AVBOIT_FRONT_LAYER_ANY_BUCKET.
+// Translucency bucket of this draw (FAVBOITFrontLayerShaderElementData), or AVBOIT_FRONT_LAYER_ANY_BUCKET. Mesh draws only: Nanite
+// translucency shaders go into shader bundles on some platforms, which allow no loose parameters, and the Nanite replay filters its
+// bins per bucket on the CPU instead.
+#if IS_NANITE_TRANSLUCENCY
+static const uint FrontLayerBucket = AVBOIT_FRONT_LAYER_ANY_BUCKET;
+#else
 uint FrontLayerBucket;
+#endif
 
 #if !OUTPUT_PIXEL_DEPTH_OFFSET
 	#define PIXELSHADER_EARLYDEPTHSTENCIL DEPTHSTENCIL_EARLYTEST_LATEWRITE
@@ -91,6 +134,12 @@ uint FrontLayerBucket;
 PIXELSHADER_EARLYDEPTHSTENCIL
 void MainPS(
 	FVertexFactoryInterpolantsVSToPS Interpolants,
+#if AVBOIT_NEEDS_POSITION_EXCLUDING_WPO
+	in float3 PixelPositionExcludingWPO : AVBOIT_POSITION_EXCLUDING_WPO,
+#endif
+#if AVBOIT_FRONT_LAYER_VERTEX_FOGGING
+	in float VertexFogTransmittance : AVBOIT_VERTEX_FOG,
+#endif
 	in INPUT_POSITION_QUALIFIERS float4 SvPosition : SV_Position
 	OPTIONAL_IsFrontFace,
 	out float4 OutTransmittance : SV_Target0
@@ -106,12 +155,11 @@ void MainPS(
 	ResolvedView = ResolveView();
 	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(Interpolants, SvPosition);
 
+#if !AVBOIT_NEEDS_POSITION_EXCLUDING_WPO
+	const float3 PixelPositionExcludingWPO = 0.0f;
+#endif
 	FPixelMaterialInputs PixelMaterialInputs;
-	{
-		float4 ScreenPosition = SvPositionToResolvedScreenPosition(SvPosition);
-		float3 TranslatedWorldPosition = SvPositionToResolvedTranslatedWorld(SvPosition);
-		CalcMaterialParametersEx(MaterialParameters, PixelMaterialInputs, SvPosition, ScreenPosition, bIsFrontFace, TranslatedWorldPosition, TranslatedWorldPosition);
-	}
+	AVBOITCalcMaterialParameters(MaterialParameters, PixelMaterialInputs, SvPosition, bIsFrontFace, PixelPositionExcludingWPO);
 
 	// Pixel depth offset first, as in the base pass: the material inputs below see the offset position.
 #if OUTPUT_PIXEL_DEPTH_OFFSET
@@ -121,9 +169,19 @@ void MainPS(
 	GetMaterialCoverageAndClipping(MaterialParameters, PixelMaterialInputs);
 
 	bool bChromatic;
-	const float3 Transmittance = AVBOITEvaluateMaterialTransmittance(MaterialParameters, PixelMaterialInputs, bChromatic);
+#if AVBOIT_FRONT_LAYER_VERTEX_FOGGING
+	const float FogTransmittance = VertexFogTransmittance;
+#elif AVBOIT_FRONT_LAYER_FOGGING
+	const float FogTransmittance = CalculateHeightFog(MaterialParameters.WorldPosition_CamRelative, 0 /*EyeIndex*/, ResolvedView).a;
+#else
+	const float FogTransmittance = 1.0f;
+#endif
+	const float3 Transmittance = AVBOITEvaluateMaterialTransmittance(MaterialParameters, PixelMaterialInputs, FogTransmittance, bChromatic);
 
-	// Fully transparent texels (sprite borders, masked-out cloth) must not become the front layer.
+	// Near-transparent texels (sprite borders, faded particles, masked-out cloth) must not become the front layer: they would hide the
+	// surface behind them from it (one surface per pixel), and as the front layer they change nothing - the cap behind a surface with
+	// opacity below 1/255 is above 254/255, and its own weight barely matters with its color scaled by that opacity. Stacks of them stay
+	// with the froxel weights, which the front layer could only replace for the first one anyway.
 	clip(min3(Transmittance.r, Transmittance.g, Transmittance.b) < (1.0f - AVBOIT_MIN_TRANSMITTANCE) ? 1.0f : -1.0f);
 
 	OutTransmittance = float4(Transmittance, 1.0f);

@@ -491,19 +491,29 @@ IMPLEMENT_GLOBAL_SHADER(FAVBOITWarpBuildCS, "/Engine/Private/AVBOIT/AVBOITOccupa
 // A purely dynamic primitive's mesh batches are already gathered, so unlike static ones it can be filtered at material level.
 // Its translucency relevance is often conservative: e.g. FLineBatcherSceneProxy always reports translucency with HALF_WORLD_MAX
 // bounds, yet its lines and points are PDI simple elements that never reach the extinction pass.
-static bool HasAnyDynamicExtinctionMesh(const FViewInfo& View, SceneData::FPrimitiveId ScenePrimitiveId)
+// bWeightedBlended: weighted blended mode splats nothing, so any mesh the AVBOIT base pass draws counts (additive included), but not
+// materials opting out of AVBOIT, which draw conventionally.
+static bool HasAnyDynamicAVBOITMesh(const FViewInfo& View, SceneData::FPrimitiveId ScenePrimitiveId, bool bWeightedBlended)
 {
 	const FInt32Range Range = View.GetDynamicMeshElementRange(ScenePrimitiveId);
 	for (int32 ElementIndex = Range.GetLowerBoundValue(); ElementIndex < Range.GetUpperBoundValue(); ++ElementIndex)
 	{
-		if (!View.DynamicMeshElementsPassRelevance[ElementIndex].Get(EMeshPass::AVBOITExtinction))
+		const FMeshPassMask& PassRelevance = View.DynamicMeshElementsPassRelevance[ElementIndex];
+		const bool bRelevant = bWeightedBlended
+			? (PassRelevance.Get(EMeshPass::TranslucencyStandard) || PassRelevance.Get(EMeshPass::TranslucencyAfterDOF)
+				|| PassRelevance.Get(EMeshPass::TranslucencyAfterMotionBlur) || PassRelevance.Get(EMeshPass::TranslucencyAll))
+			: PassRelevance.Get(EMeshPass::AVBOITExtinction);
+		if (!bRelevant)
 		{
 			continue;
 		}
 
 		const FMeshBatchAndRelevance& Element = View.DynamicMeshElements[ElementIndex];
 		const FMaterial& Material = Element.Mesh->MaterialRenderProxy->GetIncompleteMaterialWithFallback(View.GetFeatureLevel());
-		if (ShouldRenderInAVBOITExtinctionPass(Element.GetRenderInMainPass(), Material))
+		const bool bParticipates = bWeightedBlended
+			? (Element.GetRenderInMainPass() && IsTranslucentBlendMode(Material) && !Material.IsAVBOITDisabled())
+			: ShouldRenderInAVBOITExtinctionPass(Element.GetRenderInMainPass(), Material);
+		if (bParticipates)
 		{
 			return true;
 		}
@@ -591,11 +601,19 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 	// Only geometry that will actually splat should drive occupancy - otherwise a view whose translucency cannot
 	// splat still builds and integrates a froxel volume nothing ever writes to. Both tests mirror their splat side:
 	// the Nanite replays need translucent bins in this view's raster results, the mesh pass needs draws.
+	// Weighted blended mode splats nothing: any translucency the AVBOIT base pass draws counts, additive included, so that
+	// r.AVBOIT.WeightedBlended.AdditiveDepthWeight applies whether or not attenuating content shares the view.
+	const bool bWeightedBlended = IsWeightedBlendedEnabled();
 	const bool bNaniteEnabled = IsNaniteTranslucencyEnabled()
 		&& NaniteTranslucencySupported()
 		&& NaniteRasterResults != nullptr
 		&& NaniteRasterResults->TranslucencyContext.TranslucencyBins.Num() > 0;
-	const bool bNonNaniteEnabled = IsNonNaniteTranslucencyEnabled() && HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::AVBOITExtinction]);
+	const bool bNonNaniteEnabled = IsNonNaniteTranslucencyEnabled() && (bWeightedBlended
+		? (HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::TranslucencyStandard])
+			|| HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::TranslucencyAfterDOF])
+			|| HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::TranslucencyAfterMotionBlur])
+			|| HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::TranslucencyAll]))
+		: HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::AVBOITExtinction]));
 
 	const bool bDumpGather = ShouldDumpGather();
 	if (bDumpGather)
@@ -637,7 +655,7 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 		// granularity allows: the material-level filters there (domain,
 		// non-additive blend mode) cannot apply here because one primitive can
 		// mix materials, so those primitives stay conservatively occupied.
-		// Purely dynamic primitives are the exception, see HasAnyDynamicExtinctionMesh.
+		// Purely dynamic primitives are the exception, see HasAnyDynamicAVBOITMesh.
 		if (bAlwaysVisible ? !HasAlwaysVisibleTranslucency(*Scene, ScenePrimitiveId) : !Relevance.HasTranslucency())
 		{
 			continue;
@@ -683,11 +701,12 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 		}
 
 		// Always-visible primitives are Nanite, so their default Relevance never reaches this test.
-		if (!bIsNanite && Relevance.bDynamicRelevance && !Relevance.bStaticRelevance && !HasAnyDynamicExtinctionMesh(View, ScenePrimitiveId))
+		if (!bIsNanite && Relevance.bDynamicRelevance && !Relevance.bStaticRelevance
+			&& !HasAnyDynamicAVBOITMesh(View, ScenePrimitiveId, bWeightedBlended))
 		{
 			if (bDumpGather)
 			{
-				DumpPrimitive(ScenePrimitiveId, TEXT("skipped (no dynamic extinction mesh)"));
+				DumpPrimitive(ScenePrimitiveId, TEXT("skipped (no dynamic AVBOIT mesh)"));
 			}
 			continue;
 		}
@@ -732,7 +751,7 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 
 	// Weighted blended OIT: the base pass weights by depth, so nothing froxel-related is built. The gather above still decides
 	// whether the view has translucency to accumulate at all. Dummy LUT/buffers keep IsValid() true and every SRV bound.
-	if (IsWeightedBlendedEnabled())
+	if (bWeightedBlended)
 	{
 		Resources.Flags = EAVBOITFlags::Enabled | EAVBOITFlags::WeightedBlended;
 		if (CVarAVBOITWeightedBlendedAdditiveDepthWeight.GetValueOnRenderThread() != 0)

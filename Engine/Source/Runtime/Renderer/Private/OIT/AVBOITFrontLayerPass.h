@@ -4,6 +4,7 @@
 
 #include "AVBOIT.h"
 #include "BasePassRendering.h"
+#include "FogRendering.h"
 #include "MeshMaterialShader.h"
 #include "ScreenPass.h"
 
@@ -15,6 +16,11 @@ class FViewInfo;
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FAVBOITFrontLayerPassUniformParameters, )
 	SHADER_PARAMETER_STRUCT(FSceneTextureUniformParameters, SceneTextures)
 	SHADER_PARAMETER_STRUCT(FNaniteTranslucencyParameters, NaniteTranslucency)
+	SHADER_PARAMETER_STRUCT(FFogUniformParameters, Fog)				// Height fog fading the recorded modulate / thin translucent filters, as in the base pass
+	// Material inputs the translucent base pass also provides (SceneColor and EyeAdaptation material expressions), so opacity agrees with it.
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColorCopyTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState, SceneColorCopySampler)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, EyeAdaptationBuffer)
 	SHADER_PARAMETER(uint32, CurrentBucket)	// ETranslucencyPass the front layer is rendered for; draws tagged with another bucket discard
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
@@ -92,6 +98,7 @@ namespace AVBOIT
 	// Call before the bucket's translucent base pass uniform buffer is created.
 	//   Viewport / ViewportScale / ViewParameters: what the bucket's base pass draws with.
 	//   SourceDepth: the depth the bucket's base pass tests against; seeds the front layer depth.
+	//   SceneColorCopyTexture: the scene color copy the bucket's base pass binds (may be null).
 	void PrepareFrontLayer(
 		FRDGBuilder& GraphBuilder,
 		const FSceneRenderer& SceneRenderer,
@@ -102,6 +109,7 @@ namespace AVBOIT
 		float ViewportScale,
 		const FViewShaderParameters& ViewParameters,
 		FRDGTextureRef SourceDepth,
+		FRDGTextureRef SceneColorCopyTexture,
 		const TArrayView<Nanite::FRasterResults>& NaniteRasterResults
 	);
 }

@@ -18,6 +18,8 @@
 #include "ScenePrivate.h"
 #include "SceneRendering.h"
 #include "SceneTextures.h"
+#include "SceneTextureParameters.h"
+#include "SystemTextures.h"
 
 IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FAVBOITFrontLayerPassUniformParameters, "AVBOITFrontLayerPass", SceneTextures);
 
@@ -167,7 +169,8 @@ public:
 
 // The AVBOIT translucency bucket (ETranslucencyPass) the base pass draws this mesh in, following FBasePassMeshProcessor::TryAddMeshBatch:
 // the combined bucket without separate translucency, otherwise standard or after DOF, with the auto before-DOF boundary moving after-DOF
-// translucency behind it into the standard bucket. After motion blur translucency never reaches the front layer.
+// translucency behind it into the standard bucket. After motion blur translucency never reaches the front layer. TPT_MAX: no AVBOIT bucket
+// draws the mesh (after-DOF colored transmittance only, which only the after-DOF modulate pass draws).
 static uint32 GetFrontLayerBucket(const FMaterial& Material, const FPrimitiveSceneProxy& PrimitiveSceneProxy, const FSceneView* View)
 {
 	if (!View || !View->bIsViewInfo)
@@ -182,6 +185,10 @@ static uint32 GetFrontLayerBucket(const FMaterial& Material, const FPrimitiveSce
 	const float AutoBeforeDOFTranslucencyBoundary = static_cast<const FViewInfo*>(View)->AutoBeforeDOFTranslucencyBoundary;
 	const bool bAfterDOF = Material.IsTranslucencyAfterDOFEnabled()
 		&& !(AutoBeforeDOFTranslucencyBoundary > 0.0f && IsInAutoBeforeDOFTranslucencyBackground(PrimitiveSceneProxy, *View, AutoBeforeDOFTranslucencyBoundary));
+	if (bAfterDOF && Material.GetBlendMode() == BLEND_ColoredTransmittanceOnly)
+	{
+		return ETranslucencyPass::TPT_MAX;
+	}
 	return bAfterDOF ? ETranslucencyPass::TPT_TranslucencyAfterDOF : ETranslucencyPass::TPT_TranslucencyStandard;
 }
 
@@ -209,6 +216,10 @@ void FAVBOITFrontLayerMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT Mes
 				FAVBOITFrontLayerShaderElementData ShaderElementData;
 				ShaderElementData.InitializeMeshMaterialData(ViewIfDynamicMeshCommand, PrimitiveSceneProxy, MeshBatch, StaticMeshId, false);
 				ShaderElementData.Bucket = GetFrontLayerBucket(*Material, *PrimitiveSceneProxy, ViewIfDynamicMeshCommand);
+				if (ShaderElementData.Bucket == ETranslucencyPass::TPT_MAX)
+				{
+					return;
+				}
 
 				// Same cull mode as the base pass, so the recorded surface is one the base pass shades.
 				const FMeshDrawingPolicyOverrideSettings OverrideSettings = ComputeMeshOverrideSettings(MeshBatch);
@@ -268,6 +279,7 @@ static void RenderFrontLayer(
 	float ViewportScale,
 	const FViewShaderParameters& ViewParameters,
 	FRDGTextureRef SourceDepth,
+	FRDGTextureRef SceneColorCopyTexture,
 	FParallelMeshDrawCommandPass* MeshPass,
 	const Nanite::FRasterResults* NaniteRaster)
 {
@@ -307,6 +319,10 @@ static void RenderFrontLayer(
 	FAVBOITFrontLayerPassUniformParameters& UniformParameters = *GraphBuilder.AllocParameters<FAVBOITFrontLayerPassUniformParameters>();
 	SetupSceneTextureUniformParameters(GraphBuilder, View.GetSceneTexturesChecked(), View.FeatureLevel, ESceneTextureSetupMode::All & ~ESceneTextureSetupMode::SceneColor, UniformParameters.SceneTextures);
 	UniformParameters.CurrentBucket = uint32(TranslucencyPass);
+	SetupFogUniformParameters(GraphBuilder, View, UniformParameters.Fog);
+	UniformParameters.SceneColorCopyTexture = SceneColorCopyTexture ? SceneColorCopyTexture : GSystemTextures.GetBlackDummy(GraphBuilder);
+	UniformParameters.SceneColorCopySampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	UniformParameters.EyeAdaptationBuffer = GraphBuilder.CreateSRV(GetEyeAdaptationBuffer(GraphBuilder, View));
 	Nanite::SetTranslucencyParameters(GraphBuilder, SceneRenderer.Scene, View, NaniteRaster, UniformParameters.NaniteTranslucency);
 	TRDGUniformBufferRef<FAVBOITFrontLayerPassUniformParameters> UniformBuffer = GraphBuilder.CreateUniformBuffer(&UniformParameters);
 
@@ -362,6 +378,7 @@ void PrepareFrontLayer(
 	float ViewportScale,
 	const FViewShaderParameters& ViewParameters,
 	FRDGTextureRef SourceDepth,
+	FRDGTextureRef SceneColorCopyTexture,
 	const TArrayView<Nanite::FRasterResults>& NaniteRasterResults)
 {
 	FAVBOITViewResources& Resources = View.AVBOIT;
@@ -405,7 +422,7 @@ void PrepareFrontLayer(
 		return;
 	}
 
-	RenderFrontLayer(GraphBuilder, SceneRenderer, View, ViewIndex, TranslucencyPass, Viewport, ViewportScale, ViewParameters, SourceDepth, MeshPass, NaniteRaster);
+	RenderFrontLayer(GraphBuilder, SceneRenderer, View, ViewIndex, TranslucencyPass, Viewport, ViewportScale, ViewParameters, SourceDepth, SceneColorCopyTexture, MeshPass, NaniteRaster);
 	Resources.bFrontLayerBound = true;
 }
 

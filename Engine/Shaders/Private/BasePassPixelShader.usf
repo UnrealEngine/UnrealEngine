@@ -2690,7 +2690,7 @@ void FPixelShaderInOut_MainPS(
 		// Depth of the fragment as the passes it is matched against see it, pixel depth offset applied (the front layer pass records
 		// it too). View depth is ScreenPosition.w for perspective views (exact for any projection; ConvertFromDeviceZ assumes device
 		// Z depends on view Z alone), and ConvertFromDeviceZ for orthographic ones, where w is 1.
-		// STORE_CLIP_ZW_IN_INTERPOLATOR (Xbox mesh shading + VRS) rebuilds SvPosition.zw from interpolated clip Z/W, so z is
+		// STORE_CLIP_ZW_IN_INTERPOLATOR (set by platforms for mesh shading + VRS) rebuilds SvPosition.zw from interpolated clip Z/W, so z is
 		// clip-space Z there, not device Z.
 	#if OUTPUT_PIXEL_DEPTH_OFFSET
 		const float AVBOITDeviceZ = Out.Depth;
@@ -2709,10 +2709,12 @@ void FPixelShaderInOut_MainPS(
 			// instead of dimming with distance. Where additive and attenuating events overlap, the resolve scales the additive
 			// part by (1 - T) / Norm, i.e. by its weight relative to the attenuating layers'; the depth weight
 			// (AVBOIT_FLAG_WEIGHTED_BLENDED_ADDITIVE_DEPTH) keeps that ratio bounded there instead.
-			const bool bAdditiveEvent = all(EventMul >= 1.0f);
-			Weight = (bAdditiveEvent && (AVBOITFlags & AVBOIT_FLAG_WEIGHTED_BLENDED_ADDITIVE_DEPTH) == 0)
-				? 1.0f
-				: AVBOITWeightedBlendedWeight(AVBOITSceneDepth);
+			// Per channel, like the resolve's normalization: a channel the event does not attenuate (EventMul 1) adds no Norm there, so
+			// its color is additive in that channel even when other channels attenuate (Substrate emissive with colored transmittance).
+			const float DepthWeight = AVBOITWeightedBlendedWeight(AVBOITSceneDepth);
+			Weight = (AVBOITFlags & AVBOIT_FLAG_WEIGHTED_BLENDED_ADDITIVE_DEPTH)
+				? DepthWeight.xxx
+				: select(EventMul >= 1.0f, 1.0f.xxx, DepthWeight.xxx);
 		}
 		else
 		{

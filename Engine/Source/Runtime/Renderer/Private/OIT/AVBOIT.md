@@ -244,7 +244,8 @@ weight comes from:
   Where they overlap attenuating layers, the resolve scales them by `(1 - T) / Norm` - their weight relative to the
   attenuating layers' - which brightens them behind distant glass; `.AdditiveDepthWeight 1` bounds that but dims lone
   additive content with distance.
-- `InitViewResources` still runs the gather (so views without translucency skip accumulation), then binds dummy froxel
+- `InitViewResources` still runs the gather (so views without translucency skip accumulation; here any translucency the AVBOIT
+  base pass draws counts, additive included, not just what would splat extinction), then binds dummy froxel
   resources and returns: no occupancy, warp LUT, extinction splat (mesh pass or Nanite SW/HW cull), integration, early-out
   depth or exact front layer. `FAVBOITViewResources::IsWeightedBlended()` gates each of them. `r.AVBOIT.ChromaSkew` does not
   apply: it recovers hue the monochrome froxel volume dropped, and the per-pixel accumulation here is already per channel.
@@ -323,11 +324,16 @@ visible inside the lit color term, the material self-composites.
 - The paper's per-word carry-over guard bits (10-bit fields for 8-bit values) are used for
   the RGB volume; the scalar volume accepts rare inter-word carry (saturation makes it
   benign past the overflow slice).
-- The extinction splat and the exact front layer derive transmittance with `AVBOITEvaluateMaterialTransmittance`, which
-  sees no fog (the base pass fogs modulate and thin translucent multipliers), evaluates Substrate materials from the legacy
-  opacity pins, and binds no scene color copy, eye adaptation, precomputed AO mask or WPO-excluded position (those
-  material inputs read 0 / the displaced position). Materials driving opacity from them splat and cap slightly differently
-  from what the base pass composites.
+- The extinction splat and the exact front layer derive transmittance with `AVBOITEvaluateMaterialTransmittance`, set up material
+  positions as the base pass does (`AVBOITCalcMaterialParameters`, World Position Excluding Material Shader Offsets included), and
+  take Substrate coverage and transmittance from the Substrate tree (`SubstrateUpdateTree`) as the base pass forward path does.
+  Remaining differences from the base pass:
+  - Fog: the base pass fades modulate and thin translucent multipliers by its fog transmittance. The front layer applies exponential
+    height fog the same way (per vertex or per pixel, as the material asks), but not local fog volumes, volumetric fog, aerial
+    perspective or clouds; the splat sees no fog (the Nanite software splat has no fog parameters).
+  - Material inputs: the front layer binds the scene color copy and eye adaptation like the translucent base pass; the splat binds
+    neither, and neither pass binds the precomputed AO mask (they read 0). Materials driving opacity from them splat (and, for the
+    AO mask, cap) slightly differently from what the base pass composites.
 - The exact front layer is rendered per translucency bucket from its own surfaces: mesh draws carry their bucket
   (`FAVBOITFrontLayerShaderElementData`, discarded in other buckets' front layers) and the Nanite replay filters bins like the base
   pass replay. Materials without a depth test are never captured and never matched against it (`AVBOIT_NO_FRONT_LAYER`).

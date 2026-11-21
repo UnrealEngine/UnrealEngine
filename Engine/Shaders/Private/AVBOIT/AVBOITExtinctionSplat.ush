@@ -247,7 +247,8 @@ void AVBOITSplatMaterialExtinction(
 	)
 {
 	bool bChromatic;
-	float3 TransmittanceMul = AVBOITEvaluateMaterialTransmittance(MaterialParameters, PixelMaterialInputs, bChromatic);
+	// No fog: the Nanite software splat runs in the rasterizer pass, which binds no fog parameters, and the mesh splat matches it.
+	float3 TransmittanceMul = AVBOITEvaluateMaterialTransmittance(MaterialParameters, PixelMaterialInputs, 1.0f /*FogTransmittance*/, bChromatic);
 
 #if AVBOIT_SPLAT_COVERAGE
 	// T^Coverage == exp(-Coverage * extinction).

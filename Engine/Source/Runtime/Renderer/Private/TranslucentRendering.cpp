@@ -1724,6 +1724,7 @@ static void PrepareAVBOITFrontLayer(
 	const FScreenPassTextureViewport& Viewport,
 	float ViewportScale,
 	FRDGTextureRef SceneDepthTexture,
+	FRDGTextureRef SceneColorCopyTexture,
 	const TArrayView<Nanite::FRasterResults>& NaniteRasterResults)
 {
 	View.AVBOIT.bFrontLayerBound = false;
@@ -1735,7 +1736,7 @@ static void PrepareAVBOITFrontLayer(
 	AVBOIT::PrepareFrontLayer(
 		GraphBuilder, SceneRenderer, View, ViewIndex, TranslucencyPass, Viewport, ViewportScale,
 		GetSeparateTranslucencyViewParameters(View, Viewport.Extent, ViewportScale, TranslucencyPass),
-		SceneDepthTexture, NaniteRasterResults);
+		SceneDepthTexture, SceneColorCopyTexture, NaniteRasterResults);
 }
 
 static void RenderTranslucencyViewInner(
@@ -2257,7 +2258,8 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 
 				PrepareAVBOITFrontLayer(
 					GraphBuilder, Renderer, View, ViewIndex, TranslucencyPass,
-					SeparateTranslucencyViewport, SeparateTranslucencyDimensions.Scale, SeparateTranslucencyDepthTexture.Target, NaniteRasterResults);
+					SeparateTranslucencyViewport, SeparateTranslucencyDimensions.Scale, SeparateTranslucencyDepthTexture.Target,
+					SceneColorCopyTexture, NaniteRasterResults);
 
 				RenderTranslucencyViewInner(
 					GraphBuilder,
@@ -2535,7 +2537,7 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 
 			PrepareAVBOITFrontLayer(
 				GraphBuilder, Renderer, View, ViewIndex, TranslucencyPass,
-				SeparateTranslucencyViewport, ViewportScale, SeparateTranslucencyDepthTexture.Target, NaniteRasterResults);
+				SeparateTranslucencyViewport, ViewportScale, SeparateTranslucencyDepthTexture.Target, SceneColorCopyTexture, NaniteRasterResults);
 
 			RenderTranslucencyViewInner(
 				GraphBuilder,
@@ -2604,7 +2606,7 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 
 			PrepareAVBOITFrontLayer(
 				GraphBuilder, Renderer, View, ViewIndex, TranslucencyPass,
-				Viewport, ViewportScale, SceneTextures.Depth.Target, NaniteRasterResults);
+				Viewport, ViewportScale, SceneTextures.Depth.Target, SceneColorCopyTexture, NaniteRasterResults);
 
 			RenderTranslucencyViewInner(
 				GraphBuilder,

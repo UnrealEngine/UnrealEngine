@@ -445,9 +445,12 @@ struct TNaniteExtinctionSplatPixel
 		// Undo SetupTriangle's conservative offsets (the pixel square's L1 half-extent along each edge normal).
 		const float3 EdgeOffsets = GetExtinctionSplatEdgeOffsets( Tri );
 		const float3 TrueC = ConservativeC - EdgeOffsets;
-		// The true edge functions sum to twice the (winding-corrected) triangle area at every pixel. A zero-area triangle survives
-		// SetupTriangle when two-sided (DetXY == 0 counts as a back face and is flipped), but has no valid depth plane to splat with.
-		if( TrueC.x + TrueC.y + TrueC.z <= 0.0f )
+		// A zero-area triangle survives SetupTriangle when two-sided (DetXY == 0 counts as a back face and is flipped), but its depth
+		// plane is invalid (SetupTriangle scales it by the unbiased edge function sum, 2 * area). Test the area itself: the edge function
+		// sum here still carries the top-left fill bias, which can make it nonpositive for a small valid triangle. The edges are
+		// differences of snapped subpixel positions, so the determinant is exact.
+		const float DetXY = Tri.Edge01.y * Tri.Edge20.x - Tri.Edge01.x * Tri.Edge20.y;
+		if( DetXY == 0.0f )
 		{
 			return;
 		}
@@ -467,10 +470,14 @@ struct TNaniteExtinctionSplatPixel
 			return;
 		}
 
-		// Clamp centers outside the triangle back inside, keeping C0 + C1 + C2 constant for the depth plane and barycentrics.
-		const float TrueSum = TrueC.x + TrueC.y + TrueC.z;
+		// Clamp centers outside the triangle back inside, keeping C0 + C1 + C2 at the unbiased edge function sum the depth plane and
+		// barycentrics are built from (SetupTriangle's ScaleToUnit): |DetXY| = twice the area, scaled like C by 1 / SubpixelSamples. Not
+		// TrueC's own sum, which carries the top-left fill bias and can be nonpositive for a tiny triangle; one smaller than the bias can
+		// even clamp to zero everywhere, which falls back to its centroid.
+		const float UnbiasedSum = abs( DetXY ) * ( 1.0f / NANITE_SUBPIXEL_SAMPLES );
 		float3 C = max( TrueC, 0.0f );
-		C *= TrueSum / max( C.x + C.y + C.z, 1e-6f );
+		const float ClampedSum = C.x + C.y + C.z;
+		C = ClampedSum > 0.0f ? C * ( UnbiasedSum / ClampedSum ) : ( UnbiasedSum / 3.0f ).xxx;
 #else
 	void operator()( uint2 PixelPos, float3 C, FRasterTri Tri )
 	{
