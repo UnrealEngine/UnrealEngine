@@ -1051,19 +1051,29 @@ namespace uba
 		   " passthrough_check=/ns-extra/file passthrough_check=/local/file"
 		   " mustfail=passthrough_check=/Local/file"))
 
-#if !UBA_BUILD_MACHINE
-	UBA_TEST_LOCAL_AND_REMOTE(Verb, DladdrAlias)(LoggerWithWriter& logger, SessionServer&, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+	static bool RunPreloadVerbs(LoggerWithWriter& logger, const tchar* workingDir, const RunProcessFunction& runProcess, const tchar* args)
 	{
 		StringBuffer<> app;
 		CHECK_TRUE(GetDirectoryOfCurrentModule(logger, app));
-		app.EnsureEndsWithSlash().Append(TCV("UbaTestApp")); // dladdr aliases require the preload library.
+		app.EnsureEndsWithSlash().Append(TCV("UbaTestApp"));
 		ProcessStartInfo info;
 		info.application = app.data;
 		info.workingDir = workingDir;
-		info.arguments = TC("dladdralias=/sb/lib/libc.so.6");
+		info.arguments = args;
 		ProcessHandle process = runProcess(info);
 		CHECK_TRUE(process.IsValid() && process.WaitForExit(GetTimeoutTime()) && process.GetExitCode() == 0);
 		return true;
+	}
+
+	UBA_TEST_LOCAL_AND_REMOTE(Verb, SmallStackLaunch)(LoggerWithWriter& logger, SessionServer&, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+	{
+		return RunPreloadVerbs(logger, workingDir, runProcess, TC("smallstacklaunch=1"));
+	}
+
+#if !UBA_BUILD_MACHINE
+	UBA_TEST_LOCAL_AND_REMOTE(Verb, DladdrAlias)(LoggerWithWriter& logger, SessionServer&, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+	{
+		return RunPreloadVerbs(logger, workingDir, runProcess, TC("dladdralias=/sb/lib/libc.so.6"));
 	}
 
 	// Translate bind aliases before both local loading and remote lookup, including aliases with a known-system basename.

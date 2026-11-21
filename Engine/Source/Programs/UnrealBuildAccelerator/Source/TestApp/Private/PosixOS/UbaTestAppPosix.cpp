@@ -243,6 +243,35 @@ static int VRunVerb(const char* arg)
 		return 0;
 	}
 #if defined(__linux__)
+	if (VEq(arg,nL,"smallstacklaunch"))
+	{
+		auto launch = [](void*) -> void*
+		{
+			char app[] = "/bin/true";
+			char* args[] = { app, nullptr };
+			pid_t pid;
+			if (posix_spawn(&pid, app, nullptr, nullptr, args, environ))
+				return nullptr;
+			int status;
+			pid_t waited;
+			do { waited = waitpid(pid, &status, 0); } while (waited < 0 && errno == EINTR);
+			if (waited == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0)
+				execve(app, args, environ);
+			return nullptr;
+		};
+		pthread_attr_t attr;
+		if (pthread_attr_init(&attr))
+			return VErr("smallstacklaunch pthread_attr_init");
+		pthread_t thread;
+		int err = pthread_attr_setstacksize(&attr, 128 * 1024);
+		if (!err)
+			err = pthread_create(&thread, &attr, launch, nullptr);
+		pthread_attr_destroy(&attr);
+		if (err)
+			return VErr("smallstacklaunch pthread setup: %d", err);
+		pthread_join(thread, nullptr);
+		return VErr("smallstacklaunch thread returned before exec");
+	}
 	if (VEq(arg,nL,"dladdralias"))
 	{
 		void* symbol = dlsym(RTLD_DEFAULT, "strtol");

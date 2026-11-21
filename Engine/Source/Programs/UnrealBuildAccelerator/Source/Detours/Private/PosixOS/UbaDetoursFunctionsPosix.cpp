@@ -3053,7 +3053,7 @@ int Shared_posix_spawn(const char* func, pid_t* pid, const char* path, const pos
 	}
 
 	// Propagate UBA_INHERIT_HANDLES / UBA_VFS_OVERLAYS / UBA_PASSTHROUGH_ROOTS (parity with Shared_Internal_exec). GNU make sub-makes use posix_spawn.
-	StringBuffer<64*1024> inheritEnv;
+	StringBuffer<4096> inheritEnv(MappedOverflow);
 	Shared_BuildInheritedHandlesEnv(inheritEnv);
 	if (inheritEnv.count > 0)
 	{
@@ -3063,7 +3063,7 @@ int Shared_posix_spawn(const char* func, pid_t* pid, const char* path, const pos
 		pc.envvars.push_back(nullptr);
 		DEBUG_LOG_DETOURED(func, "(handed off) %s", inheritEnv.data);
 	}
-	StringBuffer<64*1024> vfsEnv;
+	StringBuffer<4096> vfsEnv(MappedOverflow);
 	Shared_BuildVfsEnv(vfsEnv);
 	if (vfsEnv.count > 0)
 	{
@@ -3073,7 +3073,7 @@ int Shared_posix_spawn(const char* func, pid_t* pid, const char* path, const pos
 		pc.envvars.push_back(nullptr);
 		DEBUG_LOG_DETOURED(func, "(vfs-overlays) %s", vfsEnv.data);
 	}
-	StringBuffer<4*1024> passEnv;
+	StringBuffer<4*1024> passEnv(MappedOverflow);
 	Shared_BuildPassThroughEnv(passEnv);
 	if (passEnv.count > 0)
 	{

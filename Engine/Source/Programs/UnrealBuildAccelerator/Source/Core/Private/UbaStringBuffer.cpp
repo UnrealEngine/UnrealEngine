@@ -189,29 +189,36 @@ namespace uba
 
 	void StringBufferBase::FreeData()
 	{
-		#if UBA_STUB_BUILD
-		munmap(data, u64(capacity) * sizeof(tchar));
-		#else
-		Allocator().Deallocate(data, u64(capacity) * sizeof(tchar), alignof(tchar));
+		#if !PLATFORM_WINDOWS
+		if (UBA_STUB_BUILD || m_overflow == Overflow::Map)
+		{
+			munmap(data, u64(capacity) * sizeof(tchar));
+			return;
+		}
 		#endif
+		Allocator().Deallocate(data, u64(capacity) * sizeof(tchar), alignof(tchar));
 	}
 
 	bool StringBufferBase::Grow(u64 charCount)
 	{
-		if (!m_allowOverflow || charCount >= ~u32(0))
+		if (m_overflow == Overflow::Disabled || charCount >= ~u32(0))
 			return false;
 		u32 newCapacity = u32(Max(charCount + 1, Min(u64(capacity) * 2, u64(~u32(0)))));
 		u64 bytes = u64(newCapacity) * sizeof(tchar);
-		#if UBA_STUB_BUILD
-		// The stub's shared arena is unsynchronized. Overflow storage has independent lifetime.
-		tchar* newData = (tchar*)mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-		if (newData == MAP_FAILED)
-			FatalError(1350, TC("Failed to allocate StringBuffer"));
-		#else
-		tchar* newData = (tchar*)Allocator().Allocate(bytes, alignof(tchar));
+		tchar* newData;
+		#if !PLATFORM_WINDOWS
+		// The stub arena is unsynchronized, and a raw fork can leave libc's allocator locked.
+		if (UBA_STUB_BUILD || m_overflow == Overflow::Map)
+		{
+			newData = (tchar*)mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+			if (newData == MAP_FAILED)
+				newData = nullptr;
+		}
+		else
+		#endif
+			newData = (tchar*)Allocator().Allocate(bytes, alignof(tchar));
 		if (!newData)
 			FatalError(1350, TC("Failed to allocate StringBuffer"));
-		#endif
 		memcpy(newData, data, (u64(count) + 1) * sizeof(tchar));
 		if (m_ownsData)
 			FreeData();
@@ -367,10 +374,12 @@ namespace uba
 
 		if (u64(len) >= capacity - count - 1)
 		{
-			if (!m_allowOverflow && u64(len) >= capacity - count)
+			if (m_overflow == Overflow::Disabled && u64(len) >= capacity - count)
 				return ReplaceEnd(*this, TC("BUFFEROVERFLOW!"));
 			// Format before growing this buffer: arguments can point into its current storage.
 			StringBuffer<> temp;
+			if (m_overflow == Overflow::Map)
+				temp.m_overflow = Overflow::Map;
 			temp.Resize(len);
 			int res = Tvsprintf_s(temp.data, temp.capacity, format, args2);
 			return res < 0 ? ReplaceEnd(*this, TC("SPRINTF_ERROR!")) : Append(temp.data, u32(res));

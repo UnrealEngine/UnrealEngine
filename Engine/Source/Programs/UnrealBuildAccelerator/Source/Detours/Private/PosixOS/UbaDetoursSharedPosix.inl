@@ -1902,8 +1902,8 @@ namespace uba
 		}
 
 		// Build UBA_INHERIT_HANDLES so post-execve init can adopt our open-for-write fds.
-		// Storage on this frame; pointer survives trueExecve retry. 64K fits trusty/nsjail edges.
-		StringBuffer<64*1024> inheritEnv;
+		// Storage on this frame; pointer survives trueExecve retry.
+		StringBuffer<4096> inheritEnv(MappedOverflow);
 		Shared_BuildInheritedHandlesEnv(inheritEnv);
 		if (inheritEnv.count > 0)
 		{
@@ -1916,7 +1916,7 @@ namespace uba
 		}
 
 		// Propagate VFS overlays (bind mounts + chroot/pivot_root). nsjail trees can be hundreds of entries.
-		StringBuffer<64*1024> vfsEnv;
+		StringBuffer<4096> vfsEnv(MappedOverflow);
 		Shared_BuildVfsEnv(vfsEnv);
 		if (vfsEnv.count > 0)
 		{
@@ -1928,7 +1928,7 @@ namespace uba
 		}
 
 		// Propagate pass-through subtree roots.
-		StringBuffer<4096> passEnv;
+		StringBuffer<4096> passEnv(MappedOverflow);
 		Shared_BuildPassThroughEnv(passEnv);
 		if (passEnv.count > 0)
 		{

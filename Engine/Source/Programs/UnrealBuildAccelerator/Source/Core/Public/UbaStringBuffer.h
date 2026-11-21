@@ -102,11 +102,12 @@ namespace uba
 		tchar* data;
 
 	protected:
-		StringBufferBase(tchar* buffer, u32 c, bool allowOverflow) : count(0), capacity(c), data(buffer), m_allowOverflow(allowOverflow) { *data = 0; }
+		enum class Overflow : u8 { Disabled, Allocate, Map };
+		StringBufferBase(tchar* buffer, u32 c, Overflow overflow) : count(0), capacity(c), data(buffer), m_overflow(overflow) { *data = 0; }
 		StringBufferBase(const StringBufferBase&) = delete;
 		void FreeData();
 		bool Grow(u64 charCount);
-		bool m_allowOverflow;
+		Overflow m_overflow;
 		bool m_ownsData = false;
 	};
 
@@ -174,18 +175,21 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	enum MappedOverflowTag { MappedOverflow };
+
 	template<u32 Capacity = 512, bool AllowOverflow = true>
 	class StringBuffer : public StringBufferBase
 	{
 	public:
 		static_assert(Capacity > 0);
-		StringBuffer() : StringBufferBase(buf, Capacity, AllowOverflow) {}
+		StringBuffer() : StringBufferBase(buf, Capacity, AllowOverflow ? Overflow::Allocate : Overflow::Disabled) {}
+		explicit StringBuffer(MappedOverflowTag) requires (!IsWindows && AllowOverflow) : StringBufferBase(buf, Capacity, Overflow::Map) {}
 		~StringBuffer() { if (data != buf) FreeData(); }
 		explicit StringBuffer(const TString& str) : StringBuffer() { Append(str); }
 		explicit StringBuffer(const tchar* str) : StringBuffer() { if (str) Append(str); }
 		StringBuffer(const StringBufferBase& str) : StringBuffer() { Append(str); }
 		StringBuffer(StringView str) : StringBuffer() { Append(str); }
-		StringBuffer(const StringBuffer& str) : StringBuffer() { Append(str); }
+		StringBuffer(const StringBuffer& str) : StringBufferBase(buf, Capacity, str.m_overflow) { Append(str); }
 		StringBuffer& operator=(const StringBufferBase& str) { StringBufferBase::operator=(str); return *this; }
 		StringBuffer& operator=(const StringBuffer& str) { StringBufferBase::operator=(str); return *this; }
 	private:
