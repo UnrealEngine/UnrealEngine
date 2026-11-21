@@ -18,9 +18,6 @@ namespace UE::MetaSoundToolset::Library
 	 */
 	FTopLevelAssetPath FindAssetPathForClass(const FMetasoundFrontendClassMetadata& Metadata);
 
-	/** Returns the highest registered version of every MetaSound interface. */
-	TArray<FMetasoundFrontendVersion> GetInterfaces();
-
 	// ---------- Introspection ----------
 
 	/**

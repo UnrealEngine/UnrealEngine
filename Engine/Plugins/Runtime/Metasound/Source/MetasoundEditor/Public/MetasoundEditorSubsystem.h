@@ -9,6 +9,7 @@
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundEditorDataTypes.h"
 #include "MetasoundEditorGraphTypes.h"
+#include "MetasoundEditorInterfaceTypes.h"
 #include "MetasoundEditorNodeClassTypes.h"
 #include "MetasoundFrontendDocument.h"
 #include "Misc/Optional.h"
@@ -203,6 +204,17 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Discovery")
 	static UE_API FMetaSoundDataTypeInfo GetDataTypeInfo(FName DataTypeName);
+
+	/**
+	 * Returns every registered interface at its highest version, sorted by name. Deprecated interfaces are listed too.
+	 * Their UClassOptions mark them not modifiable.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Discovery")
+	static UE_API TArray<FMetasoundFrontendVersion> GetAllInterfaces();
+
+	/** Returns the highest registered version of one interface. Raises on an unknown name. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Discovery")
+	static UE_API FMetaSoundInterfaceInfo GetInterfaceInfo(FName InterfaceName);
 
 	// If the given PageID is implemented on the provided builder, sets the focused page of
 	// the provided builder to the associated page and sets the audition target page to
