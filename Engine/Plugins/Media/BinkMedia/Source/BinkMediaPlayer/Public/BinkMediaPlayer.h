@@ -138,6 +138,7 @@ struct FBinkMediaPlayerInfo
 	uint32 NumTracksOpened;
 	uint32 PlaybackState;
 	float ColorSpace[16];
+	int32 MsToSoundStart;
 };
 
 /**
