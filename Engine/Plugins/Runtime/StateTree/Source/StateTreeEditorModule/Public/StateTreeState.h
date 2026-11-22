@@ -479,6 +479,61 @@ public:
 	UE_API bool K2_RemoveTransition(FGuid Transition);
 
 	/**
+	 * @return a copy of the transition of this state with the given ID. The instance objects of its Blueprint conditions are not
+	 * copied: they are the state's own, so change them through the state, not through the copy.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "GetTransition"))
+	UE_API FStateTreeTransition K2_GetTransition(FGuid Transition) const;
+
+	/**
+	 * Sets what triggers a transition of this state.
+	 * @param EventTag The tag of the event an On Event transition waits for. Pass an empty tag for the other triggers.
+	 * @param PayloadStruct The payload struct of the event an On Event transition waits for, instead of or with the tag. Pass None for the other triggers.
+	 * @note The other triggers keep the event of an On Event transition, hidden, as when the trigger is changed in the details panel.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "SetTransitionTrigger"))
+	UE_API void K2_SetTransitionTrigger(FGuid Transition, EStateTreeTransitionTrigger Trigger, FGameplayTag EventTag, const UScriptStruct* PayloadStruct);
+
+	/**
+	 * Sets where a transition of this state goes.
+	 * @param TargetState The state a Go To State transition goes to, in the same State Tree. Pass None for the other types.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "SetTransitionTarget"))
+	UE_API void K2_SetTransitionTarget(FGuid Transition, EStateTreeTransitionType TransitionType, UStateTreeState* TargetState);
+
+	/** Sets which of the transitions that trigger together is taken: the first of the highest priority. */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "SetTransitionPriority"))
+	UE_API void K2_SetTransitionPriority(FGuid Transition, EStateTreeTransitionPriority Priority);
+
+	/**
+	 * Sets whether a transition of this state waits before it is taken.
+	 * @param Duration Seconds to wait.
+	 * @param RandomVariance Seconds added to or subtracted from Duration at random.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "SetTransitionDelay"))
+	UE_API void K2_SetTransitionDelay(FGuid Transition, bool bDelayTransition, float Duration, float RandomVariance);
+
+	/**
+	 * Sets the event an On Event transition of this state waits for: its tag, its payload struct, or both.
+	 * @param bConsumeEventOnSelect Whether a selection the event leads to consumes it, so that later selections cannot react to it.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "SetTransitionRequiredEvent"))
+	UE_API void K2_SetTransitionRequiredEvent(FGuid Transition, FGameplayTag EventTag, const UScriptStruct* PayloadStruct, bool bConsumeEventOnSelect);
+
+	/**
+	 * Sets whether a transition of this state to an already active state enters it and the states after it again, with new instance data:
+	 * ForceChanged always does, ForceSustained never does, and Default leaves it to the schema's state selection rules.
+	 * As in the details panel, it is set only on a transition to a state this state is nested in: itself, one of its parents, or a state
+	 * that links to the subtree it is in, and that state's parents.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "SetTransitionReactivateTargetState"))
+	UE_API void K2_SetTransitionReactivateTargetState(FGuid Transition, EStateTreeTransitionChangeTypeRules ReactivateTargetState);
+
+	/** Enables or disables a transition of this state, as the transition's debug option does. A disabled transition is never taken. */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "SetTransitionEnabled"))
+	UE_API void K2_SetTransitionEnabled(FGuid Transition, bool bTransitionEnabled);
+
+	/**
 	 * Adds a condition of specified type to a transition of this state.
 	 * @return The ID of the new condition.
 	 */
