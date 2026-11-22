@@ -103,6 +103,7 @@ public class UnrealEd : ModuleRules
 				"CommonMenuExtensions",
 				"InteractiveVisualizers",
 				"ModelessTools",
+				"ToolsetCore",
 			}
 		);
 
