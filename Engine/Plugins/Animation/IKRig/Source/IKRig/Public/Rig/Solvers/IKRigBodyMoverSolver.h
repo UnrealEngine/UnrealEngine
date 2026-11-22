@@ -157,6 +157,7 @@ public:
 	UE_API FIKRigBodyMoverGoalSettings GetGoalSettings(const FName InGoalName);
 
 	/* Set the settings for the specified goal.
+	 * Raises a script error, and changes nothing, if the goal has no settings on this solver (connect it with the IK Rig controller's ConnectGoalToSolver()).
 	 * @param InGoalName: the name of the goal to assign the settings to.
 	 * @param InSettings: a custom struct type with all the settings for a goal */
 	UFUNCTION(BlueprintCallable, Category = IKRig)

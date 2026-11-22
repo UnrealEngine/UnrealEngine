@@ -216,9 +216,11 @@ void UIKRetargeterController::CleanAsset() const
 void UIKRetargeterController::SetIKRig(const ERetargetSourceOrTarget SourceOrTarget, UIKRigDefinition* IKRig) const
 {
 	FScopeLock Lock(&ControllerLock);
-	
+
+	FScopedTransaction Transaction(LOCTEXT("SetIKRig_Transaction", "Set IK Rig"));
+	Asset->Modify();
 	FScopedReinitializeIKRetargeter Reinitialize(this);
-	
+
 	if (SourceOrTarget == ERetargetSourceOrTarget::Source)
 	{
 		Asset->SourceIKRigAsset = IKRig;
@@ -296,6 +298,7 @@ void UIKRetargeterController::SetPreviewMesh(
 	FScopeLock Lock(&ControllerLock);
 
 	FScopedTransaction Transaction(LOCTEXT("SetPreviewMesh_Transaction", "Set Preview Mesh"));
+	Asset->Modify();
 	FScopedReinitializeIKRetargeter Reinitialize(this);
 	
 	if (SourceOrTarget == ERetargetSourceOrTarget::Source)
@@ -1366,9 +1369,12 @@ void UIKRetargeterController::HandleRetargetChainAdded(UIKRigDefinition* IKRig) 
 		// if a source chain is added, it will simply be available as a new option, no need to reinitialize until it's used
 		return;
 	}
-	
+
+	// record the chain maps in the same undo step as the added chain, and mark the retargeter as modified, as a removed or renamed chain does
+	FScopedTransaction Transaction(LOCTEXT("RetargetChainAdded_Label", "Retarget Chain Added"));
 	FScopedReinitializeIKRetargeter Reinitialize(this);
-	
+	Asset->Modify();
+
 	// clean the chain map (this will add the new chain automatically)
 	CleanChainMaps();
 }
@@ -1440,8 +1446,8 @@ void UIKRetargeterController::HandleRetargetChainRemoved(UIKRigDefinition* IKRig
 		}
 
 		TArray<FRetargetChainPair>& ChainPairs = ChainMapping->GetChainPairs();
-	
-		// set source chain name to NONE if it has been deleted 
+
+		// set source chain name to NONE if it has been deleted, in every pair of every op that maps from it
 		if (bIsSourceRig)
 		{
 			for (FRetargetChainPair& ChainPair : ChainPairs)
@@ -1449,12 +1455,16 @@ void UIKRetargeterController::HandleRetargetChainRemoved(UIKRigDefinition* IKRig
 				if (ChainPair.SourceChainName == InChainRemoved)
 				{
 					ChainPair.SourceChainName = NAME_None;
-					return;
 				}
 			}
-			return;
+
+			// the rig can also be the target of this op
+			if (!bIsTargetRig)
+			{
+				continue;
+			}
 		}
-	
+
 		// remove target mapping if the target chain has been removed
 		const int32 ChainIndex = ChainPairs.IndexOfByPredicate([&InChainRemoved](const FRetargetChainPair& ChainPair)
 		{

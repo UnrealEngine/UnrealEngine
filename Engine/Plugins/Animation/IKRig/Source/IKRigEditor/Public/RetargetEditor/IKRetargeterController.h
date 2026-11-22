@@ -131,6 +131,8 @@ public:
 	static UE_API UIKRetargeterController* GetController(const UIKRetargeter* InRetargeterAsset);
 	
 	/** Set the IK Rig to use as the source or target (to copy animation FROM/TO)
+	 * The ops that use their own target IK Rig keep it. In the editor, setting the IK Rig asks whether to assign it to all ops; a call from a script
+	 * does not ask, so call AssignIKRigToAllOps to do that.
 	 * @param SourceOrTarget an enum specifying either "Source" or "Target"
 	 * @param the IK Rig asset to apply as either the "Source" (to copy FROM) or "Target" (to copy TO)*/
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe, DisplayName = "Set IK Rig"))
@@ -1181,6 +1183,12 @@ struct FScopedReinitializeIKRetargeter
 	{
 		if (--Controller->ReinitializeScopeCounter == 0)
 		{
+			// processors re-initialize when the asset's version changes; an open retarget editor bumps it too, but a script edit with no editor
+			// open has only this, so without it every processor that already ran (the auto-align helper, anim nodes in the level) keeps the old setup
+			if (Controller->Asset)
+			{
+				Controller->Asset->IncrementVersion();
+			}
 			Controller->RetargeterNeedsInitialized.Broadcast();
 
 			if (RefreshMode == ERetargetRefreshMode::ProcessorAndOpStack)

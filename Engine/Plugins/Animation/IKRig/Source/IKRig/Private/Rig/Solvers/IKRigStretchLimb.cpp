@@ -14,6 +14,8 @@
 void FIKRigStretchLimbSolver::Initialize(const FIKRigSkeleton& InIKRigSkeleton)
 {
 	bIsInitialized = false;
+	// a solver is initialized again after every edit, so start the children over rather than adding them a second time
+	ChildrenToUpdate.Reset();
 
 	// must assign a start/end bone and a goal
 	if (Settings.Goal.IsNone() || Settings.EndBone.IsNone() || Settings.StartBone.IsNone())
@@ -661,16 +663,32 @@ bool FIKRigStretchLimbSolver::IsBoneAffectedBySolver(const FName& InBoneName, co
 
 FIKRigStretchLimbSettings UIKRigStretchLimbController::GetSolverSettings()
 {
+	if (!HasSolver(TEXT("GetSolverSettings")))
+	{
+		return FIKRigStretchLimbSettings();
+	}
+
 	return *static_cast<FIKRigStretchLimbSettings*>(SolverToControl->GetSolverSettings());
 }
 
 void UIKRigStretchLimbController::SetSolverSettings(FIKRigStretchLimbSettings InSettings)
 {
+	if (!HasSolver(TEXT("SetSolverSettings")))
+	{
+		return;
+	}
+
+	FScopedSolverEdit Edit(*this);
 	SolverToControl->SetSolverSettings(&InSettings);
 }
 
 FIKRigStretchLimbBoneSettings UIKRigStretchLimbController::GetBoneSettings(const FName InBoneName)
 {
+	if (!HasSolver(TEXT("GetBoneSettings")))
+	{
+		return FIKRigStretchLimbBoneSettings(InBoneName);
+	}
+
 	if (const FIKRigStretchLimbBoneSettings* BoneSettings = static_cast<FIKRigStretchLimbBoneSettings*>(SolverToControl->GetBoneSettings(InBoneName)))
 	{
 		return *BoneSettings;
@@ -682,12 +700,18 @@ FIKRigStretchLimbBoneSettings UIKRigStretchLimbController::GetBoneSettings(const
 
 void UIKRigStretchLimbController::SetBoneSettings(const FName InBoneName, FIKRigStretchLimbBoneSettings InSettings)
 {
+	if (!HasSolver(TEXT("SetBoneSettings")))
+	{
+		return;
+	}
+
 	if (!SolverToControl->HasSettingsOnBone(InBoneName))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetBoneSettings: Bone has no settings on this solver: %s."), *InBoneName.ToString()));
 		return;
 	}
 
+	FScopedSolverEdit Edit(*this);
 	SolverToControl->SetBoneSettings(InBoneName, &InSettings);
 }
 

@@ -921,4 +921,88 @@ bool FIKRetargetOpSetIKRigTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRetargeterSettersModifyTheRetargeterTest, "Animation.IKRig.Scripting.Retargeter.SetIKRigAndSetPreviewMeshMarkTheRetargeterModified", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FIKRetargeterSettersModifyTheRetargeterTest, "Animation.IKRig.Scripting.Retargeter.SetIKRigAndSetPreviewMeshMarkTheRetargeterModified", TEXT("[Retargeting]"))
+
+bool FIKRetargeterSettersModifyTheRetargeterTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	ExpectOpControllerWarnings(*this);
+
+	FRetargeterInPackage Fixture;
+	UIKRetargeterController* Controller = Fixture.Controller;
+	if (!TestNotNull(TEXT("Retargeter controller"), Controller))
+	{
+		return false;
+	}
+	FTestCharacter Other;
+
+	// SetIKRig marks the retargeter as modified, so a save that skips clean packages keeps it, and changes its version, so processors re-initialize
+	int32 VersionBefore = Fixture.StartWatching();
+	Controller->SetIKRig(ERetargetSourceOrTarget::Target, Other.IKRig.Get());
+	TestTrue(TEXT("SetIKRig sets the IK Rig"), Controller->GetIKRig(ERetargetSourceOrTarget::Target) == Other.IKRig.Get());
+	TestTrue(TEXT("SetIKRig marks the retargeter as modified"), Fixture.GetPackage()->IsDirty());
+	TestNotEqual(TEXT("SetIKRig changes the retargeter's version"), Fixture.Retargeter->GetVersion(), VersionBefore);
+
+	// SetPreviewMesh does the same
+	VersionBefore = Fixture.StartWatching();
+	Controller->SetPreviewMesh(ERetargetSourceOrTarget::Target, Fixture.Source.Mesh.Get());
+	TestTrue(TEXT("SetPreviewMesh sets the preview mesh"), Controller->GetPreviewMesh(ERetargetSourceOrTarget::Target) == Fixture.Source.Mesh.Get());
+	TestTrue(TEXT("SetPreviewMesh marks the retargeter as modified"), Fixture.GetPackage()->IsDirty());
+	TestNotEqual(TEXT("SetPreviewMesh changes the retargeter's version"), Fixture.Retargeter->GetVersion(), VersionBefore);
+
+	// both are recorded in their transactions, so undo puts the preview mesh back, then the IK Rig
+	if (GEditor && GEditor->Trans)
+	{
+		GEditor->UndoTransaction();
+		TestTrue(TEXT("Undo puts the preview mesh back"), Controller->GetPreviewMesh(ERetargetSourceOrTarget::Target) == Other.Mesh.Get());
+		GEditor->UndoTransaction();
+		TestTrue(TEXT("Undo puts the IK Rig back"), Controller->GetIKRig(ERetargetSourceOrTarget::Target) == Fixture.Target.IKRig.Get());
+	}
+	else
+	{
+		AddInfo(TEXT("No editor transaction buffer, so undo is not checked."));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRetargeterScriptedEditsReinitializeTest, "Animation.IKRig.Scripting.Retargeter.ScriptedEditsReinitializeTheAutoAlignHelper", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FIKRetargeterScriptedEditsReinitializeTest, "Animation.IKRig.Scripting.Retargeter.ScriptedEditsReinitializeTheAutoAlignHelper", TEXT("[Retargeting]"))
+
+bool FIKRetargeterScriptedEditsReinitializeTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	ExpectOpControllerWarnings(*this);
+
+	// a retargeter whose chains are mapped, with no retarget editor open, so only the retargeter's own version tells processors to re-initialize
+	FRetargeterInPackage Fixture;
+	UIKRetargeterController* Controller = Fixture.Controller;
+	if (!TestNotNull(TEXT("Retargeter controller"), Controller))
+	{
+		return false;
+	}
+	Controller->AddDefaultOps();
+	const ERetargetSourceOrTarget Side = ERetargetSourceOrTarget::Target;
+
+	// the first align initializes the auto-align helper's processor with the source IK Rig
+	FString Raised = CaptureScriptErrors([&]() { Controller->AutoAlignAllBones(Side); });
+	TestRaisedNothing(*this, TEXT("Aligning raises nothing while the source IK Rig is set"), Raised);
+
+	// with the source IK Rig cleared, the next align must see it: nothing is mapped, so it refuses and leaves the pose alone
+	// (the first align has already moved the version past the helper's processor, so check that clearing the rig moves it on its own)
+	const int32 VersionBeforeClear = Fixture.Retargeter->GetVersion();
+	Controller->SetIKRig(ERetargetSourceOrTarget::Source, nullptr);
+	TestTrue(TEXT("Clearing the source IK Rig by script moves the retargeter's version forward"), Fixture.Retargeter->GetVersion() > VersionBeforeClear);
+	const FQuat Offset(FVector::YAxisVector, 0.5);
+	Controller->SetRotationOffsetForRetargetPoseBone(TEXT("Spine"), Offset, Side);
+	Raised = CaptureScriptErrors([&]() { Controller->AutoAlignAllBones(Side); });
+	TestTrue(TEXT("Aligning after the source IK Rig was cleared by script refuses"), Raised.Contains(TEXT("AutoAlignAllBones")));
+	TestTrue(TEXT("Aligning after the source IK Rig was cleared by script leaves the pose alone"), Controller->GetRotationOffsetForRetargetPoseBone(TEXT("Spine"), Side).Equals(Offset));
+
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
