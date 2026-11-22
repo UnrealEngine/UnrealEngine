@@ -5,6 +5,7 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "KeysAndChannels/MovieSceneScriptingActorReference.h"
+#include "KeysAndChannels/MovieSceneScriptingAudioTrigger.h"
 #include "KeysAndChannels/MovieSceneScriptingBool.h"
 #include "KeysAndChannels/MovieSceneScriptingByte.h"
 #include "KeysAndChannels/MovieSceneScriptingCameraShakeSourceTrigger.h"
@@ -148,6 +149,11 @@ namespace
 			PlaySpaceRotation->SetNumberField(TEXT("roll"), Value.UserDefinedPlaySpace.Roll);
 			Object->SetObjectField(TEXT("userDefinedPlaySpace"), PlaySpaceRotation);
 			return MakeShared<FJsonValueObject>(Object);
+		}
+		if (Key->IsA<UMovieSceneScriptingAudioTriggerKey>())
+		{
+			// A trigger key has no value of its own; true is what the channel stores for every key.
+			return MakeShared<FJsonValueBoolean>(true);
 		}
 		RaiseScriptingChannelError(TEXT("This scripting key type does not support a value snapshot"));
 		return nullptr;
@@ -319,7 +325,8 @@ bool UMovieSceneSectionExtensions::RemoveChannelKeyAtFrame(UMovieSceneSection* S
 				UMovieSceneScriptingActorReferenceChannel,
 				UMovieSceneScriptingEventChannel,
 				UMovieSceneScriptingParticleChannel,
-				UMovieSceneScriptingCameraShakeSourceTriggerChannel>(Channel, Key);
+				UMovieSceneScriptingCameraShakeSourceTriggerChannel,
+				UMovieSceneScriptingAudioTriggerChannel>(Channel, Key);
 			if (Removal == EKeyRemoval::WrongType)
 			{
 				UE::SequencerScripting::RaiseScriptingChannelError(TEXT("This scripting channel type does not support key removal"));
