@@ -1661,12 +1661,9 @@ namespace uba
 			applicationName.Clear().Append(temp);
 		}
 
-		// The module list depends on useClientSystemFiles, so the two kinds of client can't share an entry
-		StringBuffer<MaxPath + 16> applicationKeyStr;
-		applicationKeyStr.Append(applicationName);
-		if (useClientSystemFiles)
-			applicationKeyStr.Append(TCV("#clientsystem"));
-		StringKey applicationKey = ToStringKeyLower(applicationKeyStr);
+		// Include the terminator to distinguish module lists for clients supplying their own system files.
+		StringView keyName(applicationName.data, applicationName.count + u32(useClientSystemFiles));
+		StringKey applicationKey = CaseInsensitiveFs ? ToStringKeyLower(keyName) : ToStringKey(keyName);
 
 		SCOPED_FUTEX(m_applicationDataLock, lock);
 		auto insres = m_applicationData.try_emplace(applicationKey);

@@ -544,6 +544,36 @@ namespace uba
 	}
 
 	#if PLATFORM_LINUX
+	UBA_TEST(Session, RemoteApplicationDirectoryCase)
+	{
+		return RunRemote(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer&, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+			{
+				StringBuffer<> testApp;
+				GetTestAppPath(logger, testApp);
+				StringBuffer<> apps[2];
+				for (u32 i = 0; i != 2; ++i)
+				{
+					apps[i].Append(workingDir).EnsureEndsWithSlash().Append(i ? TCV("tools") : TCV("Tools"));
+					if (i && GetFileAttributesW(apps[i].data) != INVALID_FILE_ATTRIBUTES)
+						return true; // The test volume aliases the two directories.
+					CHECK_TRUE(CreateDirectoryW(apps[i].data));
+					apps[i].EnsureEndsWithSlash().Append(TCV("sh"));
+					CHECK_TRUE(CopyFileW(i ? TC("/bin/sh") : testApp.data, apps[i].data, true));
+				}
+				for (u32 i = 0; i != 4; ++i)
+				{
+					ProcessStartInfo info;
+					info.application = apps[i % 2].data;
+					info.arguments = i % 2 ? TC("-c \"exit 73\"") : TC("isdir=/");
+					info.workingDir = workingDir;
+					ProcessHandle process = runProcess(info);
+					CHECK_TRUE(process.IsValid() && process.WaitForExit(GetTimeoutTime()));
+					CHECK_TRUEF(process.GetExitCode() == (i % 2 ? 73u : 0u), TC("%s returned %u"), info.application, process.GetExitCode());
+				}
+				return true;
+			});
+	}
+
 	UBA_TEST(Session, DynamicExecutableWithoutStaticCache)
 	{
 		const char* staticTest = getenv("UBA_TEST_STATIC");

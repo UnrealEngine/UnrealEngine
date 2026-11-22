@@ -352,9 +352,7 @@ namespace uba
 		if (IsWindows && isAbsolute) // Dlls with same name can be loaded from different dirs by full path, keep them apart by content
 			return WriteBinFile(out, destFile, newKey, CasKeyString(newKey), fileAttributes);
 
-		StringBuffer<> applicationDirLower;
-		applicationDirLower.Append(applicationDir).MakeLower();
-		KeyToString keyStr(ToStringKey(applicationDirLower));
+		KeyToString keyStr(CaseInsensitiveFs ? ToStringKeyLower(applicationDir) : ToStringKey(applicationDir));
 
 		return WriteBinFile(out, destFile, newKey, keyStr, fileAttributes);
 	}
@@ -528,9 +526,8 @@ namespace uba
 #endif
 
 
-		StringBuffer<MaxPath> applicationDir;
-		applicationDir.AppendDir(modules.begin()->name.c_str());
-		KeyToString keyStr(ToStringKeyLower(applicationDir));
+		StringView applicationDir = StringView(modules.begin()->name).GetPath();
+		KeyToString keyStr(CaseInsensitiveFs ? ToStringKeyLower(applicationDir) : ToStringKey(applicationDir));
 
 		Atomic<bool> success = true;
 
@@ -1336,9 +1333,7 @@ namespace uba
 			}
 		}
 
-		StringBuffer<> appDir;
-		appDir.AppendDir(msg.process.m_startInfo.application);
-		if (!EnsureBinaryFile(out.fileName, out.virtualFileName, msg.process.m_id, msg.fileName, msg.fileNameKey, appDir, workingDir, msg.loaderPaths, msg.loaderPathsSize))
+		if (!EnsureBinaryFile(out.fileName, out.virtualFileName, msg.process.m_id, msg.fileName, msg.fileNameKey, application.GetPath(), workingDir, msg.loaderPaths, msg.loaderPathsSize))
 			return false;
 
 		StringKey fileNameKey = msg.fileNameKey;
