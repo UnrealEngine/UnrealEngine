@@ -28,8 +28,8 @@
 #define UE_API RIGVMDEVELOPER_API
 
 class URigVMActionStack;
-class IRigVMClientHost;
 class URigVMDispatchNode;
+class IRigVMClientHost;
 struct FRigVMGraphFunctionArgument;
 struct FRigVMGraphFunctionHeader;
 
@@ -555,7 +555,6 @@ public:
 	UE_API bool ResolveWildCardPin(URigVMPin* InPin, const FRigVMTemplateArgumentType& InType, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
 	UE_API bool ResolveWildCardPin(const FString& InPinPath, TRigVMTypeIndex InTypeIndex, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
 	UE_API bool ResolveWildCardPin(URigVMPin* InPin, TRigVMTypeIndex InTypeIndex, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
-	UE_API bool ResolveDispatchNodeFromPins(URigVMDispatchNode* InDispatchNode);
 
 	// Adds a Function / Struct Node to the edited Graph as an injected node
 	// UnitNode represent a RIGVM_METHOD declaration on a USTRUCT.
@@ -1670,6 +1669,9 @@ protected:
 	UE_API FRigVMClientPatchResult PatchRerouteNodesOnLoad();
 	UE_API FRigVMClientPatchResult PatchUnitNodesOnLoad();
 	UE_API FRigVMClientPatchResult PatchDispatchNodesOnLoad();
+	// Re-derives a fully resolved dispatch node's function from its pins when its stored name resolves to another
+	// user-defined type. Returns true when the node changed.
+	UE_API bool ResolveDispatchNodeFromPins(URigVMDispatchNode* InDispatchNode);
 	UE_API FRigVMClientPatchResult PatchBranchNodesOnLoad();
 	UE_API FRigVMClientPatchResult PatchIfSelectNodesOnLoad();
 	UE_API FRigVMClientPatchResult PatchArrayNodesOnLoad();
