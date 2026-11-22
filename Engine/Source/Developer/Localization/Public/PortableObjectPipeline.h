@@ -26,7 +26,7 @@ enum class ELocalizedTextCollapseMode : uint8
 	IdenticalNamespaceAndSource			UMETA(DisplayName = "Identical Namespace and Source Text"),
 };
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class EPortableObjectFormat : uint8
 {
 	/**

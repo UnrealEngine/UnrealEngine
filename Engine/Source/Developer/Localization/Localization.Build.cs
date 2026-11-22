@@ -6,6 +6,9 @@ public class Localization : ModuleRules
 {
 	public Localization(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// Preserve the ToolTip meta-data for types in this module, so that Toolsets have valid descriptions for MCP
+		bForcePreserveMetaDataInShippingEditor = true;
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
