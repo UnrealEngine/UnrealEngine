@@ -979,6 +979,40 @@ bool URigVMBlueprint::OnPasteVariable(const FString& InText)
 	return false;
 }
 
+namespace UE::RigVMBlueprintLegacy::Private
+{
+	/**
+	 * Returns the default value as import text.
+	 * Converts the short form of a single FTransform, which FBlueprintEditorUtils::PropertyValueFromString parses, to import text.
+	 * Returns any other value unchanged.
+	 *
+	 * A Blueprint variable holds its default value in the short form until a full compile moves the value to the class default object.
+	 */
+	FString ConvertShortFormToImportText(const FEdGraphPinType& InPinType, const FString& InDefaultValue)
+	{
+		const UScriptStruct* TransformStruct = TBaseStructure<FTransform>::Get();
+		const bool bIsSingleTransformShortForm = InPinType.PinSubCategoryObject == TransformStruct &&
+			!InPinType.IsContainer() &&
+			!InDefaultValue.IsEmpty() &&
+			!InDefaultValue.StartsWith(TEXT("("));
+		if (!bIsSingleTransformShortForm)
+		{
+			return InDefaultValue;
+		}
+
+		FTransform Transform = FTransform::Identity;
+		if (!Transform.InitFromString(InDefaultValue))
+		{
+			return InDefaultValue;
+		}
+
+		// Export with the flags URigVMBlueprint::GetAssetVariables exports the class default object with
+		FString ImportText;
+		TransformStruct->ExportText(ImportText, &Transform, &Transform, nullptr, PPF_SerializedAsImportText, nullptr);
+		return ImportText;
+	}
+}
+
 TArray<FRigVMGraphVariableDescription> URigVMBlueprint::GetAssetVariables() const
 {
 	TArray<FRigVMGraphVariableDescription> Variables;
@@ -987,7 +1021,9 @@ TArray<FRigVMGraphVariableDescription> URigVMBlueprint::GetAssetVariables() cons
 		FRigVMGraphVariableDescription NewVariable;
 		NewVariable.Guid = BPVariable.VarGuid;
 		NewVariable.Name = BPVariable.VarName;
-		NewVariable.DefaultValue = BPVariable.DefaultValue;
+
+		// Convert the short form a variable holds until the Blueprint is compiled, so every caller receives import text
+		NewVariable.DefaultValue = UE::RigVMBlueprintLegacy::Private::ConvertShortFormToImportText(BPVariable.VarType, BPVariable.DefaultValue);
 		if (NewVariable.DefaultValue.IsEmpty() && GeneratedClass)
 		{
 			if (const FProperty* Property = GeneratedClass->FindPropertyByName(NewVariable.Name))
@@ -1534,6 +1570,51 @@ int32 URigVMBlueprint::AddHostMemberVariable(URigVMBlueprint* InBlueprint, const
 	return InBlueprint->NewVariables.Add(NewVar);
 }
 
+namespace UE::RigVMBlueprintLegacy::Private
+{
+	/**
+	 * Returns the default value in the form that FBlueprintEditorUtils::PropertyValueFromString parses.
+	 * That function parses FVector and FRotator import text, and parses an FTransform only in a short form.
+	 * Converts the import text of a single FTransform to that short form. Returns any other value unchanged.
+	 */
+	FString ConvertToBlueprintDefaultValue(const FRigVMExternalVariable& InVariable, const FString& InDefaultValue)
+	{
+		const UScriptStruct* TransformStruct = TBaseStructure<FTransform>::Get();
+		const bool bIsSingleTransformImportText = InVariable.GetCPPTypeObject() == TransformStruct &&
+			!InVariable.IsArray() &&
+			InDefaultValue.StartsWith(TEXT("("));
+		if (!bIsSingleTransformImportText)
+		{
+			return InDefaultValue;
+		}
+
+		FTransform Transform = FTransform::Identity;
+		FStringOutputDevice ImportErrors;
+		TransformStruct->ImportText(*InDefaultValue, &Transform, nullptr, PPF_None, &ImportErrors, FString());
+		if (!ImportErrors.IsEmpty())
+		{
+			return InDefaultValue;
+		}
+
+		// Write each component with the 17 digits a double needs, so the parser reads back the same value.
+		// The short form holds the rotation as a rotator, so a rotation near a pitch of 90 degrees still loses precision.
+		const FVector Translation = Transform.GetTranslation();
+		const FRotator Rotation = Transform.Rotator();
+		const FVector Scale = Transform.GetScale3D();
+		return FString::Printf(
+			TEXT("%.17g,%.17g,%.17g|%.17g,%.17g,%.17g|%.17g,%.17g,%.17g"),
+			Translation.X,
+			Translation.Y,
+			Translation.Z,
+			Rotation.Pitch,
+			Rotation.Yaw,
+			Rotation.Roll,
+			Scale.X,
+			Scale.Y,
+			Scale.Z);
+	}
+}
+
 FName URigVMBlueprint::AddHostMemberVariableFromExternal(FRigVMExternalVariable InVariableToCreate, FString InDefaultValue)
 {
 	FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromExternalVariable(InVariableToCreate);
@@ -1544,9 +1625,12 @@ FName URigVMBlueprint::AddHostMemberVariableFromExternal(FRigVMExternalVariable 
 
 	Modify();
 
+	// When a caller passes FTransform import text, convert it, so the Blueprint compiler parses the variable's default value
+	const FString BlueprintDefaultValue = UE::RigVMBlueprintLegacy::Private::ConvertToBlueprintDefaultValue(InVariableToCreate, InDefaultValue);
+
 	TSharedPtr<FKismetNameValidator> NameValidator = MakeShareable(new FKismetNameValidator(this, NAME_None, nullptr));
 	FName VarName = FindHostMemberVariableUniqueName(NameValidator, InVariableToCreate.GetName().ToString());
-	int32 VariableIndex = AddHostMemberVariable(this, InVariableToCreate.GetGuid(), VarName, PinType, InVariableToCreate.IsPublic(), InVariableToCreate.IsReadOnly(), InDefaultValue);
+	int32 VariableIndex = AddHostMemberVariable(this, InVariableToCreate.GetGuid(), VarName, PinType, InVariableToCreate.IsPublic(), InVariableToCreate.IsReadOnly(), BlueprintDefaultValue);
 	if (VariableIndex != INDEX_NONE)
 	{
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(this);
