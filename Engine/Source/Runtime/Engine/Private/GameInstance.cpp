@@ -461,6 +461,7 @@ FGameInstancePIEResult UGameInstance::StartPlayInEditorGameInstance(ULocalPlayer
 				ExtraURLOptions += Params.EditorPlaySettings->NetworkEmulationSettings.BuildPacketSettingsForURL();
 			}
 		}
+		ExtraURLOptions += Params.AdditionalUrlOptions;
 
 		// make a URL
 		FURL URL;

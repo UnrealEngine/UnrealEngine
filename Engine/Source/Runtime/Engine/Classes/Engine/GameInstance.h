@@ -132,6 +132,9 @@ struct FGameInstancePIEParameters
 
 	// The map we should force the game to load instead of the one currently running in the editor. Blank for no override
 	FString OverrideMapURL;
+
+	/** Host URL options parsed before game initialization using native FURL semantics, including removal directives. */
+	FString AdditionalUrlOptions;
 };
 
 #endif
