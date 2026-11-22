@@ -1514,54 +1514,18 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(
 
 	if (!Commands.IsEmpty())
 	{
-		// Returns the zero value of a bool, number or enum pin. The compiler reads that value from an empty default.
-		// Returns an empty string when the original default is empty or zero, when the enum hides its zero value, and for a pin of another type.
-		const auto GetZeroValueOverOriginalDefault = [](const URigVMPin* InPin) -> FString
-		{
-			const FString OriginalDefaultValue = InPin->GetOriginalDefaultValue();
-			if (OriginalDefaultValue.IsEmpty())
-			{
-				return FString();
-			}
-
-			if (const UEnum* Enum = InPin->GetEnum())
-			{
-				// The pin refuses a hidden enumerator, so a hidden or missing zero value isn't written
-				const int32 ZeroValueIndex = Enum->GetIndexByValue(0);
-				const bool bIsZeroValueWritable = ZeroValueIndex != INDEX_NONE && !Enum->HasMetaData(TEXT("Hidden"), ZeroValueIndex);
-				if (!bIsZeroValueWritable)
-				{
-					return FString();
-				}
-
-				const FString ZeroValueName = Enum->GetNameStringByIndex(ZeroValueIndex);
-				return OriginalDefaultValue != ZeroValueName ? ZeroValueName : FString();
-			}
-
-			const FString& CPPType = InPin->GetCPPType();
-			if (CPPType == RigVMTypeUtils::BoolType)
-			{
-				return FCString::ToBool(*OriginalDefaultValue) ? FString(TEXT("False")) : FString();
-			}
-
-			const bool bIsNumber = CPPType == RigVMTypeUtils::FloatType ||
-				CPPType == RigVMTypeUtils::DoubleType ||
-				CPPType == RigVMTypeUtils::IntType ||
-				CPPType == RigVMTypeUtils::Int32Type ||
-				CPPType == RigVMTypeUtils::Int64Type ||
-				CPPType == RigVMTypeUtils::UInt8Type ||
-				CPPType == RigVMTypeUtils::UInt32Type ||
-				CPPType == RigVMTypeUtils::UInt64Type;
-			if (bIsNumber)
-			{
-				return FCString::Atod(*OriginalDefaultValue) != 0.0 ? FString(TEXT("0")) : FString();
-			}
-
-			return FString();
-		};
-
 		for (const URigVMPin* Pin : Node->GetPins())
 		{
+			// Write the size of a fixed-size output array, such as switch cases, so the new node has every linked element
+			const bool bIsFixedSizeOutputArray = Pin->GetDirection() == ERigVMPinDirection::Output && Pin->IsFixedSizeArray();
+			if (bIsFixedSizeOutputArray)
+			{
+				Commands.Add(FString::Printf(TEXT("%s.set_array_pin_size('%s', %d)"),
+					*InControllerExpression,
+					*GetSchema()->GetSanitizedPinPath(Pin->GetPinPath()),
+					Pin->GetSubPins().Num()));
+			}
+
 			if (Pin->GetDirection() == ERigVMPinDirection::Output || Pin->GetDirection() == ERigVMPinDirection::Hidden)
 			{
 				continue;
@@ -1572,13 +1536,7 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(
 				continue;
 			}
 			
-			// When the stored default is empty, write the zero value, so the new node doesn't keep its original default
-			FString DefaultValue = Pin->GetDefaultValue();
-			if (DefaultValue.IsEmpty())
-			{
-				DefaultValue = GetZeroValueOverOriginalDefault(Pin);
-			}
-
+			const FString DefaultValue = Pin->GetDefaultValue();
 			if (!DefaultValue.IsEmpty() && DefaultValue != TEXT("()"))
 			{
 				// Only a singleton unit node's original default is the value a new node gets: elsewhere the original is empty,
