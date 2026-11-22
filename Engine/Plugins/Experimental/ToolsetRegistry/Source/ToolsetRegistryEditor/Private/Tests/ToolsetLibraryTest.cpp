@@ -1367,6 +1367,38 @@ void FToolsetLibrarySpec::Define()
 			TestTrue("Accessible property is present", JsonObject->HasField(TEXT("visibleProperty")));
 			TestFalse("Protected property is absent", JsonObject->HasField(TEXT("hiddenProperty")));
 		});
+
+		It(TEXT("lists one entry per unreadable property and says the others can be requested again."), [this]()
+		{
+			UToolsetContainerTestObject* TestObject = NewObject<UToolsetContainerTestObject>();
+			// The missing key's reason lists this key, whose line break must not read as another entry.
+			TestObject->IntMap.Add(TEXT("First\n  - 'Injected'"), 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([TestObject]()
+			{
+				UToolsetLibrary::GetObjectProperties(
+					TestObject, { FName("IntMap"), FName("doesNotExist"), FName("IntMap[Missing]") });
+			});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("Names the unreadable ones"),
+				Exception.Contains(TEXT("the following properties could not be read:\n  - 'doesNotExist'\n  - 'IntMap[Missing]': ")));
+			TestTrue(TEXT("Key listed with its line break escaped"), Exception.Contains(TEXT("First\\n  - 'Injected'")));
+			TestFalse(TEXT("No extra entry"), Exception.Contains(TEXT("\n  - 'Injected'")));
+			TestTrue(TEXT("Retry hint"), Exception.Contains(TEXT("request them again without the ones listed above")));
+		});
+
+		It(TEXT("gives no retry hint when no requested property can be read."), [this]()
+		{
+			UToolsetJsonTestObject* TestObject = NewObject<UToolsetJsonTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([TestObject]()
+			{
+				UToolsetLibrary::GetObjectProperties(TestObject, { FName("hiddenProperty"), FName("doesNotExist") });
+			});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("Raised"), Exception.EndsWith(TEXT("the following properties could not be read:\n  - 'hiddenProperty'\n  - 'doesNotExist'")));
+			TestFalse(TEXT("No retry hint"), Exception.Contains(TEXT("request them again")));
+		});
 	});
 
 	Describe(TEXT("GetObjectProperties by path"), [this]()
