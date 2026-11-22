@@ -14,6 +14,7 @@
 #include "Misc/PackageAccessTracking.h"
 #include "Modules/ModuleInterface.h"
 #include "Toolkits/AssetEditorToolkit.h"
+#include "UObject/ICookInfo.h"
 #include "NiagaraTypes.h"
 #include "INiagaraCompiler.h"
 #include "NiagaraCompilationTypes.h"
@@ -424,6 +425,23 @@ private:
 				
 				if (AssetDatum.IsAssetLoaded() || (bAllowLoading && FPackageName::GetPackageMountPoint(AssetDatum.PackageName.ToString()) != NAME_None))
 				{
+					if (bUsersDeclareCookDependencies && IsRunningCookCommandlet() && AssetDatum.IsAssetLoaded() == false)
+					{
+						// The cooker would otherwise record the load as a runtime dependency of whichever package is being cooked at the time.
+						// Only the request is scoped, so that loads requested while it is flushed keep their own classification.
+						int32 RequestId = INDEX_NONE;
+						{
+							FCookLoadScope EditorOnlyLoad(ECookLoadType::EditorOnly);
+							FLoadPackageAsyncOptionalParams LoadParams;
+							LoadParams.LoadFlags = bForceLoadSilent ? (LOAD_Quiet | LOAD_NoWarn) : LOAD_None;
+							RequestId = LoadPackageAsync(AssetDatum.PackageName.ToString(), MoveTemp(LoadParams));
+						}
+						if (RequestId != INDEX_NONE)
+						{
+							FlushAsyncLoading(RequestId);
+						}
+					}
+
 					AssetType* Asset = nullptr;
 					if (AssetDatum.IsAssetLoaded() == false && bForceLoadSilent)
 					{
