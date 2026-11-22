@@ -42,6 +42,19 @@ enum class EPythonEnabledOverrideState : uint8
 	Disable,
 };
 
+UENUM()
+enum class EPythonContentBrowserIntegrationOverrideState : uint8
+{
+	/** The Content Browser integration will be enabled based on the current project settings (CVar 'Engine.Python.IsContentBrowserIntegrationEnabledByDefault'). */
+	None,
+
+	/** Enable the Content Browser integration, even if the project has it disabled by default. */
+	Enable,
+
+	/** Disable the Content Browser integration, even if the project has it enabled by default. */
+	Disable,
+};
+
 /**
  * Configure the Python plug-in.
  */
@@ -186,7 +199,7 @@ public:
 	UPROPERTY(config, EditAnywhere, Category=Python, meta=(ConfigRestartRequired=true))
 	ETypeHintingMode TypeHintingMode = ETypeHintingMode::AutoCompletion;
 
-	/** Should Python scripts be available in the Content Browser? */
+	/** Should we override the default enabled state for making Python scripts available in the Content Browser for this project? */
 	UPROPERTY(config, EditAnywhere, Category=Python, meta=(ConfigRestartRequired=true))
-	bool bEnableContentBrowserIntegration;
+	EPythonContentBrowserIntegrationOverrideState EnableContentBrowserIntegrationOverride = EPythonContentBrowserIntegrationOverrideState::None;
 };
