@@ -60,47 +60,53 @@ class ULandscapeLayerInfoObject : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
-	UE_DEPRECATED(5.7, "Property will be made private. Use public Getters/Setter instead.")
+	/** Delegate triggered whenever a change occurrs in the layer info object data */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnLayerInfoDataChanged, const FOnLandscapeLayerInfoDataChangedParams& /*InParams*/);
+
+private:
 	UPROPERTY(VisibleAnywhere, Category = LandscapeLayerInfoObject, AssetRegistrySearchable)
 	FName LayerName;
 
-	UE_DEPRECATED(5.7, "Property will be made private. Use public Getters/Setter instead.")
 	UPROPERTY(EditAnywhere, Category = LandscapeLayerInfoObject, Meta = (DisplayName = "Physical Material", Tooltip = "Physical material to use when this layer is the predominant one at a given location. Note: this is ignored if the Landscape Physical Material node is used in the landscape material. "))
 	TObjectPtr<UPhysicalMaterial> PhysMaterial;
 
-	UE_DEPRECATED(5.7, "Property will be made private. Use public Getters/Setter instead.")
 	UPROPERTY(EditAnywhere, Category = LandscapeLayerInfoObject, Meta = (ClampMin = "0", ClampMax = "1", Tooltip = "Defines how much 'resistance' areas painted with this layer will offer to the Erosion tool. A hardness of 0 means the layer is fully affected by erosion, while 1 means fully unaffected."))
 	float Hardness = 0.0f;
 
+	UPROPERTY(EditAnywhere, Category = LandscapeLayerInfoObject, Meta = (Tooltip = "The color to use for layer usage debug"))
+	FLinearColor LayerUsageDebugColor;
+
+	UPROPERTY(EditAnywhere, Category = LandscapeLayerInfoObject, Meta = (Tooltip = "Allows this layer's final weight to be adjusted against others."))
+	ELandscapeTargetLayerBlendMethod BlendMethod = ELandscapeTargetLayerBlendMethod::None;
+
+	UPROPERTY(EditAnywhere, Category = LandscapeLayerInfoObject, Meta = (EditCondition = "BlendMethod == ELandscapeTargetLayerBlendMethod::PremultipliedAlphaBlending", Tooltip = "Only available for Advanced Weight Blending. Allows target layers from the same group only to have their weight adjusted against one another."))
+	FName BlendGroup;
+
 #if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.7, "Property will be made private. Use public Getters/Setter instead.")
 	UPROPERTY(EditAnywhere, Category = LandscapeLayerInfoObject, Meta = (ClampMin = "0", ClampMax = "1", Tooltip = "The minimum weight that needs to be painted for that layer to be picked up as the dominant physical layer."))
 	float MinimumCollisionRelevanceWeight = 0.0f;
 
-	UE_DEPRECATED(5.7, "bNoWeightBlend has been replaced by BlendMethod (false is ELandscapeTargetLayerBlendMethod::FinalWeightBlending, true is ELandscapeTargetLayerBlendMethod::None)")
 	UPROPERTY()
 	uint32 bNoWeightBlend_DEPRECATED:1;
 
-	UE_DEPRECATED(5.7, "Property will be made private. Use public Getters/Setter instead.")
 	UPROPERTY(EditAnywhere, Category = SplineFalloffModulation, Meta = (DisplayName="Texture", Tooltip = "Texture to modulate the Splines Falloff Layer Alpha"))
 	TObjectPtr<UTexture2D> SplineFalloffModulationTexture;
 
-	UE_DEPRECATED(5.7, "Property will be made private. Use public Getters/Setter instead.")
 	UPROPERTY(EditAnywhere, Category = SplineFalloffModulation, Meta = (DisplayName = "Color Mask", Tooltip = "Defines which channel of the Spline Falloff Modulation Texture to use."))
 	ESplineModulationColorMask SplineFalloffModulationColorMask = ESplineModulationColorMask::Red;
 
-	UE_DEPRECATED(5.7, "Property will be made private. Use public Getters/Setter instead.")
 	UPROPERTY(EditAnywhere, Category = SplineFalloffModulation, Meta = (DisplayName = "Tiling", ClampMin = "0.01", Tooltip = "Defines the tiling to use when sampling the Spline Falloff Modulation Texture."))
 	float SplineFalloffModulationTiling = 1.0f;
 
-	UE_DEPRECATED(5.7, "Property will be made private. Use public Getters/Setter instead.")
 	UPROPERTY(EditAnywhere, Category = SplineFalloffModulation, Meta = (DisplayName = "Bias", ClampMin = "0", Tooltip = "Defines the offset to use when sampling the Spline Falloff Modulation Texture."))
 	float SplineFalloffModulationBias = 0.5f;
 
-	UE_DEPRECATED(5.7, "Property will be made private. Use public Getters/Setter instead.")
 	UPROPERTY(EditAnywhere, Category = SplineFalloffModulation, Meta = (DisplayName = "Scale", ClampMin = "0", Tooltip = "Allows to scale the value sampled from the Spline Falloff Modulation Texture."))
 	float SplineFalloffModulationScale = 1.0f;
 
+	mutable FOnLayerInfoDataChanged OnLayerInfoObjectChangedDelegate;
+
+public:
 	// TODO [jared.ritchie] Property is used to hide the unused target layers in the UX when ShowUnusedLayers is false. This data should be per-landscape, so it's not valid to store it in the layer object 
 	// Two landscapes can loaded and reference the same layer info object with one of them saying "there is data associated with this layer" and the other, the contrary
 	UE_DEPRECATED(5.7, "This property will be removed in a future release.")
@@ -108,106 +114,202 @@ class ULandscapeLayerInfoObject : public UObject
 	bool IsReferencedFromLoadedData = false;
 #endif // WITH_EDITORONLY_DATA
 
-	UE_DEPRECATED(5.7, "Property will be made private. Use public Getters/Setter instead.")
-	UPROPERTY(EditAnywhere, Category = LandscapeLayerInfoObject, Meta = (Tooltip = "The color to use for layer usage debug"))
-	FLinearColor LayerUsageDebugColor;
-
 public:
 
-	// TODO [jared.ritchie] in 5.9 when public properties are made private, re-enable deprecation warnings
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-	/** Name of the target layer this asset belongs to. Not settable from scripts: landscapes match the asset to a target layer by it. */
+	/** @return the name of the target layer this asset belongs to */
 	UFUNCTION(meta = (PythonCallable))
 	FName GetLayerName() const { return LayerName; }
+
+	/**
+	 * Sets the name of the target layer this asset belongs to.
+	 * @param InLayerName : the new target layer name
+	 * @param bInModify : true when Modify() needs to be called
+	 */
 	LANDSCAPE_API void SetLayerName(const FName& InLayerName, bool bInModify);
 
-	/** How this layer's weight is blended against the other target layers. */
+	/** @return how this layer's weight is blended against the other target layers */
 	UFUNCTION(meta = (PythonCallable))
 	ELandscapeTargetLayerBlendMethod GetBlendMethod() const { return BlendMethod; }
+
+	/**
+	 * Sets how this layer's weight is blended against the other target layers.
+	 * @param InBlendMethod : the new blend method
+	 * @param bInModify : true when Modify() needs to be called
+	 */
 	UFUNCTION(meta = (PythonCallable))
 	LANDSCAPE_API void SetBlendMethod(ELandscapeTargetLayerBlendMethod InBlendMethod, bool bInModify = true);
 
-	/** Advanced weight blending only: layers in the same group are weight-blended against one another. */
+	/** @return the group whose layers are weight-blended against one another, NAME_None unless the blend method is advanced weight blending */
 	UFUNCTION(meta = (PythonCallable))
 	LANDSCAPE_API FName GetBlendGroup() const;
+
+	/**
+	 * Sets the blend group. Only used by advanced weight blending.
+	 * @param InBlendGroup : the new blend group, NAME_None for no group
+	 * @param bInModify : true when Modify() needs to be called
+	 */
 	UFUNCTION(meta = (PythonCallable))
 	LANDSCAPE_API void SetBlendGroup(const FName& InBlendGroup, bool bInModify = true);
 
-	/** Physical material used where this layer is dominant. Ignored when the landscape material uses a Landscape Physical Material node. */
+	/** @return the physical material used where this layer is dominant, null when there is none */
 	UFUNCTION(meta = (PythonCallable))
 	UPhysicalMaterial* GetPhysicalMaterial() const { return PhysMaterial; }
+
+	/**
+	 * Sets the physical material used where this layer is dominant. Ignored when the landscape material uses a Landscape Physical Material node.
+	 * @param InPhysicalMaterial : the new physical material, null to clear it
+	 * @param bInModify : true when Modify() needs to be called
+	 */
 	UFUNCTION(meta = (PythonCallable))
 	LANDSCAPE_API void SetPhysicalMaterial(UPhysicalMaterial* InPhysicalMaterial, bool bInModify = true);
 
-	/** Resistance to the Erosion tool, 0 (fully affected) to 1 (unaffected). */
+	/** @return the resistance to the Erosion tool, 0 (fully affected) to 1 (unaffected) */
 	UFUNCTION(meta = (PythonCallable))
 	float GetHardness() const { return Hardness; }
-	LANDSCAPE_API void SetHardness(float InHardness, bool bInModify, EPropertyChangeType::Type InChangeType);
-	UFUNCTION(meta = (PythonCallable))
-	void SetHardness(float InHardness, bool bInModify = true)
-	{
-		SetHardness(InHardness, bInModify, EPropertyChangeType::ValueSet);
-	}
 
-	/** Color the layer usage debug view draws this layer in. */
+	/**
+	 * Sets the resistance to the Erosion tool.
+	 * @param InHardness : the new hardness, 0 (fully affected) to 1 (unaffected). Not validated
+	 * @param bInModify : true when Modify() needs to be called
+	 * @param InChangeType : the type of change (interactive, value set, ...) reported to listeners
+	 */
+	LANDSCAPE_API void SetHardness(float InHardness, bool bInModify, EPropertyChangeType::Type InChangeType);
+
+	/**
+	 * Sets the resistance to the Erosion tool.
+	 * @param InHardness : the new hardness, 0 (fully affected) to 1 (unaffected)
+	 * @param bInModify : true when Modify() needs to be called
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName="SetHardness"))
+	UE_INTERNAL LANDSCAPE_API void SetHardness_Script(float InHardness, bool bInModify = true);
+
+	/** @return the color the layer usage debug view draws this layer in */
 	UFUNCTION(meta = (PythonCallable))
 	FLinearColor GetLayerUsageDebugColor() const { return LayerUsageDebugColor; }
+
+	/**
+	 * Sets the color the layer usage debug view draws this layer in.
+	 * @param InLayerUsageDebugColor : the new debug color. Not validated
+	 * @param bInModify : true when Modify() needs to be called
+	 * @param InChangeType : the type of change (interactive, value set, ...) reported to listeners
+	 */
 	LANDSCAPE_API void SetLayerUsageDebugColor(const FLinearColor& InLayerUsageDebugColor, bool bInModify, EPropertyChangeType::Type InChangeType);
-	UFUNCTION(meta = (PythonCallable))
-	void SetLayerUsageDebugColor(const FLinearColor& InColor, bool bInModify = true)
-	{
-		SetLayerUsageDebugColor(InColor, bInModify, EPropertyChangeType::ValueSet);
-	}
+
+	/**
+	 * Sets the color the layer usage debug view draws this layer in.
+	 * @param InColor : the new debug color
+	 * @param bInModify : true when Modify() needs to be called
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName="SetLayerUsageDebugColor"))
+	UE_INTERNAL LANDSCAPE_API void SetLayerUsageDebugColor_Script(const FLinearColor& InColor, bool bInModify = true);
+
+	/** @return a debug color derived from the asset path, so the same asset always gets the same color */
+	LANDSCAPE_API FLinearColor GenerateLayerUsageDebugColor() const;
 
 #if WITH_EDITORONLY_DATA
-	/** Minimum weight this layer needs to be picked as the dominant physical layer. */
+	/** @return the minimum weight this layer needs to be picked as the dominant physical layer, 0 to 1 */
 	UFUNCTION(meta = (PythonCallable))
 	float GetMinimumCollisionRelevanceWeight() const { return MinimumCollisionRelevanceWeight; }
-	LANDSCAPE_API void SetMinimumCollisionRelevanceWeight(float InMinimumCollisionRelevanceWeight, bool bInModify, EPropertyChangeType::Type InChangeType);
-	UFUNCTION(meta = (PythonCallable))
-	void SetMinimumCollisionRelevanceWeight(float InWeight, bool bInModify = true)
-	{
-		SetMinimumCollisionRelevanceWeight(InWeight, bInModify, EPropertyChangeType::ValueSet);
-	}
 
-	/** Texture that modulates the splines falloff of this layer, with the channel to read and how to tile, bias and scale the sample. */
+	/**
+	 * Sets the minimum weight this layer needs to be picked as the dominant physical layer.
+	 * @param InMinimumCollisionRelevanceWeight : the new minimum weight, 0 to 1. Not validated
+	 * @param bInModify : true when Modify() needs to be called
+	 * @param InChangeType : the type of change (interactive, value set, ...) reported to listeners
+	 */
+	LANDSCAPE_API void SetMinimumCollisionRelevanceWeight(float InMinimumCollisionRelevanceWeight, bool bInModify, EPropertyChangeType::Type InChangeType);
+
+	/**
+	 * Sets the minimum weight this layer needs to be picked as the dominant physical layer.
+	 * @param InWeight : the new minimum weight, 0 to 1
+	 * @param bInModify : true when Modify() needs to be called
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName="SetMinimumCollisionRelevanceWeight"))
+	UE_INTERNAL LANDSCAPE_API void SetMinimumCollisionRelevanceWeight_Script(float InWeight, bool bInModify = true);
+
+	/** @return the texture that modulates the splines falloff of this layer, null when there is none */
 	UFUNCTION(meta = (PythonCallable))
 	UTexture2D* GetSplineFalloffModulationTexture() const { return SplineFalloffModulationTexture; }
+
+	/**
+	 * Sets the texture that modulates the splines falloff of this layer.
+	 * @param InTexture : the new texture, null to clear it
+	 * @param bInModify : true when Modify() needs to be called
+	 */
 	UFUNCTION(meta = (PythonCallable))
 	LANDSCAPE_API void SetSplineFalloffModulationTexture(UTexture2D* InTexture, bool bInModify = true);
 
+	/** @return the channel of the spline falloff modulation texture that is sampled */
 	UFUNCTION(meta = (PythonCallable))
 	ESplineModulationColorMask GetSplineFalloffModulationColorMask() const { return SplineFalloffModulationColorMask; }
+
+	/**
+	 * Sets the channel of the spline falloff modulation texture that is sampled.
+	 * @param InColorMask : the new channel
+	 * @param bInModify : true when Modify() needs to be called
+	 */
 	UFUNCTION(meta = (PythonCallable))
 	LANDSCAPE_API void SetSplineFalloffModulationColorMask(ESplineModulationColorMask InColorMask, bool bInModify = true);
 
+	/** @return the tiling used when sampling the spline falloff modulation texture */
 	UFUNCTION(meta = (PythonCallable))
 	float GetSplineFalloffModulationTiling() const { return SplineFalloffModulationTiling; }
-	LANDSCAPE_API void SetSplineFalloffModulationTiling(float InSplineFalloffModulationTiling, bool bInModify, EPropertyChangeType::Type InChangeType);
-	UFUNCTION(meta = (PythonCallable))
-	void SetSplineFalloffModulationTiling(float InTiling, bool bInModify = true)
-	{
-		SetSplineFalloffModulationTiling(InTiling, bInModify, EPropertyChangeType::ValueSet);
-	}
 
+	/**
+	 * Sets the tiling used when sampling the spline falloff modulation texture.
+	 * @param InSplineFalloffModulationTiling : the new tiling, at least 0.01. Not validated
+	 * @param bInModify : true when Modify() needs to be called
+	 * @param InChangeType : the type of change (interactive, value set, ...) reported to listeners
+	 */
+	LANDSCAPE_API void SetSplineFalloffModulationTiling(float InSplineFalloffModulationTiling, bool bInModify, EPropertyChangeType::Type InChangeType);
+
+	/**
+	 * Sets the tiling used when sampling the spline falloff modulation texture.
+	 * @param InTiling : the new tiling, at least 0.01
+	 * @param bInModify : true when Modify() needs to be called
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName="SetSplineFalloffModulationTiling"))
+	UE_INTERNAL LANDSCAPE_API void SetSplineFalloffModulationTiling_Script(float InTiling, bool bInModify = true);
+
+	/** @return the offset applied to the value sampled from the spline falloff modulation texture */
 	UFUNCTION(meta = (PythonCallable))
 	float GetSplineFalloffModulationBias() const { return SplineFalloffModulationBias; }
-	LANDSCAPE_API void SetSplineFalloffModulationBias(float InSplineFalloffModulationBias, bool bInModify, EPropertyChangeType::Type InChangeType);
-	UFUNCTION(meta = (PythonCallable))
-	void SetSplineFalloffModulationBias(float InBias, bool bInModify = true)
-	{
-		SetSplineFalloffModulationBias(InBias, bInModify, EPropertyChangeType::ValueSet);
-	}
 
+	/**
+	 * Sets the offset applied to the value sampled from the spline falloff modulation texture.
+	 * @param InSplineFalloffModulationBias : the new bias, at least 0. Not validated
+	 * @param bInModify : true when Modify() needs to be called
+	 * @param InChangeType : the type of change (interactive, value set, ...) reported to listeners
+	 */
+	LANDSCAPE_API void SetSplineFalloffModulationBias(float InSplineFalloffModulationBias, bool bInModify, EPropertyChangeType::Type InChangeType);
+
+	/**
+	 * Sets the offset applied to the value sampled from the spline falloff modulation texture.
+	 * @param InBias : the new bias, at least 0
+	 * @param bInModify : true when Modify() needs to be called
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName="SetSplineFalloffModulationBias"))
+	UE_INTERNAL LANDSCAPE_API void SetSplineFalloffModulationBias_Script(float InBias, bool bInModify = true);
+
+	/** @return the scale applied to the value sampled from the spline falloff modulation texture */
 	UFUNCTION(meta = (PythonCallable))
 	float GetSplineFalloffModulationScale() const { return SplineFalloffModulationScale; }
+
+	/**
+	 * Sets the scale applied to the value sampled from the spline falloff modulation texture.
+	 * @param InSplineFalloffModulationScale : the new scale, at least 0. Not validated
+	 * @param bInModify : true when Modify() needs to be called
+	 * @param InChangeType : the type of change (interactive, value set, ...) reported to listeners
+	 */
 	LANDSCAPE_API void SetSplineFalloffModulationScale(float InSplineFalloffModulationScale, bool bInModify, EPropertyChangeType::Type InChangeType);
-	UFUNCTION(meta = (PythonCallable))
-	void SetSplineFalloffModulationScale(float InScale, bool bInModify = true)
-	{
-		SetSplineFalloffModulationScale(InScale, bInModify, EPropertyChangeType::ValueSet);
-	}
+
+	/**
+	 * Sets the scale applied to the value sampled from the spline falloff modulation texture.
+	 * @param InScale : the new scale, at least 0
+	 * @param bInModify : true when Modify() needs to be called
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName="SetSplineFalloffModulationScale"))
+	UE_INTERNAL LANDSCAPE_API void SetSplineFalloffModulationScale_Script(float InScale, bool bInModify = true);
 #endif // WITH_EDITORONLY_DATA
 
 	//~ Property names for change notifications, so code outside the class can compare FPropertyChangedEvent member names without naming private members.
@@ -226,8 +328,6 @@ public:
 	static FName GetSplineFalloffModulationScaleMemberName() { return GET_MEMBER_NAME_CHECKED(ThisClass, SplineFalloffModulationScale); }
 #endif // WITH_EDITORONLY_DATA
 
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	virtual void Serialize(FArchive& Ar) override;
 
 #if WITH_EDITOR
@@ -236,26 +336,8 @@ public:
 	virtual void PostLoad() override;
 	//~ End UObject Interface
 
-	/** Delegate triggered whenever a change occurrs in the layer info object data */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnLayerInfoDataChanged, const FOnLandscapeLayerInfoDataChangedParams& /*InParams*/);
-	FOnLayerInfoDataChanged::RegistrationType& OnLayerInfoChanged() const
-	{
-		return OnLayerInfoObjectChangedDelegate;
-	}
-
+	FOnLayerInfoDataChanged::RegistrationType& OnLayerInfoChanged() const { return OnLayerInfoObjectChangedDelegate; }
 	void BroadcastOnLayerInfoObjectDataChanged(FName InPropertyName, bool bInUserTriggered, bool bInRequiresLandscapeUpdate, bool bInHasValueChanged, EPropertyChangeType::Type InChangeType);
+
 #endif
-
-	LANDSCAPE_API FLinearColor GenerateLayerUsageDebugColor() const;
-
-private:
-	UPROPERTY(EditAnywhere, Category = LandscapeLayerInfoObject, Meta = (Tooltip = "Allows this layer's final weight to be adjusted against others."))
-	ELandscapeTargetLayerBlendMethod BlendMethod = ELandscapeTargetLayerBlendMethod::None;
-
-	UPROPERTY(EditAnywhere, Category = LandscapeLayerInfoObject, Meta = (EditCondition = "BlendMethod == ELandscapeTargetLayerBlendMethod::PremultipliedAlphaBlending", Tooltip = "Only available for Advanced Weight Blending. Allows target layers from the same group only to have their weight adjusted against one another."))
-	FName BlendGroup;
-
-#if WITH_EDITOR
-	mutable FOnLayerInfoDataChanged OnLayerInfoObjectChangedDelegate;
-#endif // WITH_EDITOR
 };

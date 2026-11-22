@@ -11,7 +11,6 @@
 #include "GameFramework/Actor.h"
 #include "HAL/FileManager.h"
 #include "IAssetTools.h"
-#include "Kismet/KismetSystemLibrary.h"
 #include "Landscape.h"
 #include "LandscapeConfigHelper.h"
 #include "LandscapeDataAccess.h"
@@ -32,6 +31,7 @@
 #include "LandscapeSubsystem.h"
 #include "LandscapeTiledImage.h"
 #include "LandscapeUtils.h"
+#include "LandscapeScriptUtils.h"
 #include "Logging/LogMacros.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/Interval.h"
@@ -54,13 +54,7 @@ namespace UE::Landscape::EditorSubsystem::Private
 	/** Raises a script error. Python prefixes the class name. The caller must return straight after. */
 	void RaiseError(const FString& Message)
 	{
-		// RaiseScriptError does nothing without a script frame, so a C++ caller would otherwise get no signal at all.
-		if (FFrame::GetThreadLocalTopStackFrame() == nullptr)
-		{
-			UE_LOGF(LogLandscapeTools, Error, "LandscapeEditorSubsystem: %ls", *Message);
-			return;
-		}
-		UKismetSystemLibrary::RaiseScriptError(Message);
+		UE::Landscape::RaiseScriptError(Message);
 	}
 
 	/** Raises and returns true unless the landscape is valid, lives in the editor world and has edit layers. */
@@ -102,7 +96,7 @@ namespace UE::Landscape::EditorSubsystem::Private
 		const int32 EditLayerIndex = Landscape->GetLayerIndex(EditLayerName);
 		if (EditLayerIndex == INDEX_NONE)
 		{
-			RaiseError(FString::Printf(TEXT("landscape '%s' has no edit layer named '%s'. Call GetEditLayerNames() to list them."),
+			RaiseError(FString::Printf(TEXT("landscape '%s' has no edit layer named '%s'. Call GetEditLayers() to list them."),
 				*Landscape->GetActorNameOrLabel(), *EditLayerName.ToString()));
 		}
 		return EditLayerIndex;
@@ -142,8 +136,8 @@ namespace UE::Landscape::EditorSubsystem::Private
 	{
 		if (EditLayer->IsLocked())
 		{
-			RaiseError(FString::Printf(TEXT("edit layer '%s' is locked. Call SetEditLayerLocked(..., False) first."),
-				*EditLayer->GetName().ToString()));
+			RaiseError(FString::Printf(TEXT("edit layer '%s' is locked. Call SetLocked(False) on the edit layer first."),
+				*EditLayer->GetLayerName().ToString()));
 			return true;
 		}
 		return false;
@@ -187,65 +181,6 @@ namespace UE::Landscape::EditorSubsystem::Private
 	{
 		const int32 EditLayerIndex = FindEditLayerIndexOrRaise(Landscape, EditLayerName);
 		return EditLayerIndex != INDEX_NONE ? Landscape->GetEditLayerConst(EditLayerIndex) : nullptr;
-	}
-
-	/** Raises and returns true if the edit layer's type has no alpha for the target, e.g. splines edit layers. */
-	bool RaiseErrorIfAlphaIsUnsupported(const ULandscapeEditLayerBase* EditLayer, ELandscapeToolTargetType TargetType)
-	{
-		if (!EditLayer->SupportsAlphaForTargetType(TargetType))
-		{
-			RaiseError(FString::Printf(TEXT("edit layer '%s' of type %s does not support %s alpha."),
-				*EditLayer->GetName().ToString(), *EditLayer->GetClass()->GetName(), *UEnum::GetDisplayValueAsText(TargetType).ToString()));
-			return true;
-		}
-		return false;
-	}
-
-	bool SupportsEditLayerAlpha(const ALandscape* Landscape, FName EditLayerName, ELandscapeToolTargetType TargetType)
-	{
-		const ULandscapeEditLayerBase* EditLayer = FindEditLayerOrRaise(Landscape, EditLayerName);
-		return EditLayer && EditLayer->SupportsAlphaForTargetType(TargetType);
-	}
-
-	float GetEditLayerAlpha(const ALandscape* Landscape, FName EditLayerName, ELandscapeToolTargetType TargetType)
-	{
-		const ULandscapeEditLayerBase* EditLayer = FindEditLayerOrRaise(Landscape, EditLayerName);
-		if (EditLayer == nullptr || RaiseErrorIfAlphaIsUnsupported(EditLayer, TargetType))
-		{
-			return 0.0f;
-		}
-		return EditLayer->GetAlphaForTargetType(TargetType);
-	}
-
-	void SetEditLayerAlpha(ALandscape* Landscape, FName EditLayerName, ELandscapeToolTargetType TargetType, float Alpha, const FText& TransactionText)
-	{
-		const int32 EditLayerIndex = FindEditLayerIndexOrRaise(Landscape, EditLayerName);
-		if (EditLayerIndex == INDEX_NONE)
-		{
-			return;
-		}
-
-		ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayer(EditLayerIndex);
-		if (RaiseErrorIfAlphaIsUnsupported(EditLayer, TargetType))
-		{
-			return;
-		}
-
-		if (RaiseErrorIfEditLayerIsLocked(EditLayer))
-		{
-			return;
-		}
-
-		// SetAlphaForTargetType clamps silently, so out-of-range values are rejected here instead.
-		const FFloatInterval AlphaRange = EditLayer->GetAlphaRangeForTargetType(TargetType);
-		if (!AlphaRange.Contains(Alpha))
-		{
-			RaiseError(FString::Printf(TEXT("alpha %g is outside the valid range [%g, %g]."), Alpha, AlphaRange.Min, AlphaRange.Max));
-			return;
-		}
-
-		const FScopedTransaction Transaction(TransactionText);
-		EditLayer->SetAlphaForTargetType(TargetType, Alpha, /*bInModify = */true, EPropertyChangeType::ValueSet);
 	}
 
 	/** Returns the landscape's info, or raises and returns null. */
@@ -749,7 +684,7 @@ TArray<ALandscape*> ULandscapeEditorSubsystem::GetLandscapes() const
 	return Landscapes;
 }
 
-FName ULandscapeEditorSubsystem::CreateEditLayer(
+ULandscapeEditLayerBase* ULandscapeEditorSubsystem::CreateEditLayer(
 	ALandscape* Landscape,
 	FName EditLayerName,
 	TSubclassOf<ULandscapeEditLayerBase> EditLayerType,
@@ -759,7 +694,7 @@ FName ULandscapeEditorSubsystem::CreateEditLayer(
 
 	if (RaiseErrorIfLandscapeIsInvalid(Landscape))
 	{
-		return NAME_None;
+		return nullptr;
 	}
 
 	const TSubclassOf<ULandscapeEditLayerBase> EditLayerClass = EditLayerType
@@ -769,7 +704,7 @@ FName ULandscapeEditorSubsystem::CreateEditLayer(
 	{
 		RaiseError(FString::Printf(TEXT("edit layer type %s is abstract or deprecated. Use a concrete type such as LandscapeEditLayer."),
 			*EditLayerClass->GetName()));
-		return NAME_None;
+		return nullptr;
 	}
 
 	// ALandscape::CreateLayer doesn't enforce single-instance edit layer types; only the editor UI does.
@@ -777,21 +712,21 @@ FName ULandscapeEditorSubsystem::CreateEditLayer(
 	{
 		RaiseError(FString::Printf(TEXT("landscape '%s' already has an edit layer of type %s, and only one is allowed."),
 			*Landscape->GetActorNameOrLabel(), *EditLayerClass->GetName()));
-		return NAME_None;
+		return nullptr;
 	}
 
 	if (Landscape->IsMaxLayersReached())
 	{
 		RaiseError(FString::Printf(TEXT("landscape '%s' already has the maximum number of edit layers (%d, set in Landscape project settings)."),
 			*Landscape->GetActorNameOrLabel(), GetDefault<ULandscapeSettings>()->MaxNumberOfLayers));
-		return NAME_None;
+		return nullptr;
 	}
 
 	if (!EditLayerName.IsNone() && !Landscape->IsLayerNameUnique(EditLayerName))
 	{
 		RaiseError(FString::Printf(TEXT("landscape '%s' already has an edit layer named '%s'."),
 			*Landscape->GetActorNameOrLabel(), *EditLayerName.ToString()));
-		return NAME_None;
+		return nullptr;
 	}
 
 	const int32 NumEditLayers = Landscape->GetEditLayersConst().Num();
@@ -799,7 +734,7 @@ FName ULandscapeEditorSubsystem::CreateEditLayer(
 	{
 		RaiseError(FString::Printf(TEXT("stack index %d is out of range. Use 0 to %d, or -1 for the top of the stack."),
 			EditLayerStackIndex, NumEditLayers));
-		return NAME_None;
+		return nullptr;
 	}
 
 	const FName RequestedName = EditLayerName.IsNone() ? FName(EditLayerClass.GetDefaultObject()->GetDefaultName()) : EditLayerName;
@@ -810,7 +745,7 @@ FName ULandscapeEditorSubsystem::CreateEditLayer(
 	if (NewEditLayerIndex == INDEX_NONE)
 	{
 		RaiseError(FString::Printf(TEXT("landscape '%s' refused to create the edit layer."), *Landscape->GetActorNameOrLabel()));
-		return NAME_None;
+		return nullptr;
 	}
 
 	if (EditLayerStackIndex != INDEX_NONE && EditLayerStackIndex != NewEditLayerIndex)
@@ -818,35 +753,23 @@ FName ULandscapeEditorSubsystem::CreateEditLayer(
 		// Both indices were validated above and the new layer is always last, so ReorderLayer cannot fail.
 		verify(Landscape->ReorderLayer(NewEditLayerIndex, EditLayerStackIndex));
 		NewEditLayerIndex = EditLayerStackIndex;
-		SelectEditLayerOrFallbackToDefault(Landscape, ActiveEditLayerGuid);
 	}
 
-	return Landscape->GetEditLayerConst(NewEditLayerIndex)->GetName();
+	SelectEditLayerOrFallbackToDefault(Landscape, ActiveEditLayerGuid);
+
+	return Landscape->GetEditLayer(NewEditLayerIndex);
 }
 
-TArray<FName> ULandscapeEditorSubsystem::GetEditLayerNames(ALandscape* Landscape) const
+TArray<ULandscapeEditLayerBase*> ULandscapeEditorSubsystem::GetEditLayers(ALandscape* Landscape) const
 {
 	using namespace UE::Landscape::EditorSubsystem::Private;
 
-	TArray<FName> EditLayerNames;
 	if (RaiseErrorIfLandscapeIsInvalid(Landscape))
 	{
-		return EditLayerNames;
+		return {};
 	}
 
-	const TArray<const ULandscapeEditLayerBase*> EditLayers = Landscape->GetEditLayersConst();
-	EditLayerNames.Reserve(EditLayers.Num());
-	for (const ULandscapeEditLayerBase* EditLayer : EditLayers)
-	{
-		EditLayerNames.Add(EditLayer->GetName());
-	}
-	return EditLayerNames;
-}
-
-TSubclassOf<ULandscapeEditLayerBase> ULandscapeEditorSubsystem::GetEditLayerType(ALandscape* Landscape, FName EditLayerName) const
-{
-	const ULandscapeEditLayerBase* EditLayer = UE::Landscape::EditorSubsystem::Private::FindEditLayerOrRaise(Landscape, EditLayerName);
-	return EditLayer ? EditLayer->GetClass() : nullptr;
+	return Landscape->GetEditLayers();
 }
 
 int32 ULandscapeEditorSubsystem::GetEditLayerIndex(ALandscape* Landscape, FName EditLayerName) const
@@ -870,9 +793,9 @@ void ULandscapeEditorSubsystem::RenameEditLayer(ALandscape* Landscape, FName Edi
 		return;
 	}
 
-	// Edit layer names compare case-insensitively, so a case-only change is a no-op like SetName treats it.
+	// Edit layer names compare case-insensitively, so a case-only change is a no-op like SetLayerName treats it.
 	ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayer(EditLayerIndex);
-	if (NewEditLayerName == EditLayer->GetName())
+	if (NewEditLayerName == EditLayer->GetLayerName())
 	{
 		return;
 	}
@@ -882,7 +805,7 @@ void ULandscapeEditorSubsystem::RenameEditLayer(ALandscape* Landscape, FName Edi
 		return;
 	}
 
-	// SetName silently ignores a name that is already taken.
+	// SetLayerName silently ignores a name that is already taken.
 	if (!Landscape->IsLayerNameUnique(NewEditLayerName))
 	{
 		RaiseError(FString::Printf(TEXT("landscape '%s' already has an edit layer named '%s'."),
@@ -891,7 +814,7 @@ void ULandscapeEditorSubsystem::RenameEditLayer(ALandscape* Landscape, FName Edi
 	}
 
 	const FScopedTransaction Transaction(LOCTEXT("RenameEditLayer", "Rename Edit Layer"));
-	EditLayer->SetName(NewEditLayerName, /*bInModify = */true);
+	EditLayer->SetLayerName(NewEditLayerName, /*bInModify = */true);
 }
 
 void ULandscapeEditorSubsystem::DeleteEditLayer(ALandscape* Landscape, FName EditLayerName)
@@ -975,84 +898,6 @@ void ULandscapeEditorSubsystem::MoveEditLayer(ALandscape* Landscape, FName EditL
 	SelectEditLayerOrFallbackToDefault(Landscape, ActiveEditLayerGuid);
 }
 
-bool ULandscapeEditorSubsystem::IsEditLayerVisible(ALandscape* Landscape, FName EditLayerName) const
-{
-	const ULandscapeEditLayerBase* EditLayer = UE::Landscape::EditorSubsystem::Private::FindEditLayerOrRaise(Landscape, EditLayerName);
-	return EditLayer && EditLayer->IsVisible();
-}
-
-void ULandscapeEditorSubsystem::SetEditLayerVisible(ALandscape* Landscape, FName EditLayerName, bool bVisible)
-{
-	using namespace UE::Landscape::EditorSubsystem::Private;
-
-	const int32 EditLayerIndex = FindEditLayerIndexOrRaise(Landscape, EditLayerName);
-	if (EditLayerIndex == INDEX_NONE)
-	{
-		return;
-	}
-
-	ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayer(EditLayerIndex);
-	if (RaiseErrorIfEditLayerIsLocked(EditLayer))
-	{
-		return;
-	}
-
-	const FScopedTransaction Transaction(LOCTEXT("SetEditLayerVisible", "Set Edit Layer Visibility"));
-	EditLayer->SetVisible(bVisible, /*bInModify = */true);
-}
-
-bool ULandscapeEditorSubsystem::IsEditLayerLocked(ALandscape* Landscape, FName EditLayerName) const
-{
-	const ULandscapeEditLayerBase* EditLayer = UE::Landscape::EditorSubsystem::Private::FindEditLayerOrRaise(Landscape, EditLayerName);
-	return EditLayer && EditLayer->IsLocked();
-}
-
-void ULandscapeEditorSubsystem::SetEditLayerLocked(ALandscape* Landscape, FName EditLayerName, bool bLocked)
-{
-	using namespace UE::Landscape::EditorSubsystem::Private;
-
-	const int32 EditLayerIndex = FindEditLayerIndexOrRaise(Landscape, EditLayerName);
-	if (EditLayerIndex == INDEX_NONE)
-	{
-		return;
-	}
-
-	const FScopedTransaction Transaction(LOCTEXT("SetEditLayerLocked", "Set Edit Layer Locked"));
-	Landscape->GetEditLayer(EditLayerIndex)->SetLocked(bLocked, /*bInModify = */true);
-}
-
-bool ULandscapeEditorSubsystem::SupportsEditLayerHeightmapAlpha(ALandscape* Landscape, FName EditLayerName) const
-{
-	return UE::Landscape::EditorSubsystem::Private::SupportsEditLayerAlpha(Landscape, EditLayerName, ELandscapeToolTargetType::Heightmap);
-}
-
-float ULandscapeEditorSubsystem::GetEditLayerHeightmapAlpha(ALandscape* Landscape, FName EditLayerName) const
-{
-	return UE::Landscape::EditorSubsystem::Private::GetEditLayerAlpha(Landscape, EditLayerName, ELandscapeToolTargetType::Heightmap);
-}
-
-void ULandscapeEditorSubsystem::SetEditLayerHeightmapAlpha(ALandscape* Landscape, FName EditLayerName, float Alpha)
-{
-	UE::Landscape::EditorSubsystem::Private::SetEditLayerAlpha(Landscape, EditLayerName,
-		ELandscapeToolTargetType::Heightmap, Alpha, LOCTEXT("SetEditLayerHeightmapAlpha", "Set Edit Layer Heightmap Alpha"));
-}
-
-bool ULandscapeEditorSubsystem::SupportsEditLayerWeightmapAlpha(ALandscape* Landscape, FName EditLayerName) const
-{
-	return UE::Landscape::EditorSubsystem::Private::SupportsEditLayerAlpha(Landscape, EditLayerName, ELandscapeToolTargetType::Weightmap);
-}
-
-float ULandscapeEditorSubsystem::GetEditLayerWeightmapAlpha(ALandscape* Landscape, FName EditLayerName) const
-{
-	return UE::Landscape::EditorSubsystem::Private::GetEditLayerAlpha(Landscape, EditLayerName, ELandscapeToolTargetType::Weightmap);
-}
-
-void ULandscapeEditorSubsystem::SetEditLayerWeightmapAlpha(ALandscape* Landscape, FName EditLayerName, float Alpha)
-{
-	UE::Landscape::EditorSubsystem::Private::SetEditLayerAlpha(Landscape, EditLayerName,
-		ELandscapeToolTargetType::Weightmap, Alpha, LOCTEXT("SetEditLayerWeightmapAlpha", "Set Edit Layer Weightmap Alpha"));
-}
-
 void ULandscapeEditorSubsystem::SetActiveEditLayer(ALandscape* Landscape, FName EditLayerName)
 {
 	using namespace UE::Landscape::EditorSubsystem::Private;
@@ -1076,7 +921,7 @@ FName ULandscapeEditorSubsystem::GetActiveEditLayer(ALandscape* Landscape) const
 		return NAME_None;
 	}
 
-	return Landscape->GetEditLayerConst(Landscape->GetSelectedEditLayerIndex())->GetName();
+	return Landscape->GetEditLayerConst(Landscape->GetSelectedEditLayerIndex())->GetLayerName();
 }
 
 ALandscape* ULandscapeEditorSubsystem::CreateLandscape(
