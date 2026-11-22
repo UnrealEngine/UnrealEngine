@@ -1080,6 +1080,12 @@ void FActiveSound::CacheClosestListener() const
 
 void FActiveSound::UpdateWaveInstances(TArray<FWaveInstance*> &InWaveInstances, const float DeltaTime)
 {
+	const float VelocityDeltaTime = DeltaTime;
+	UpdateWaveInstances(InWaveInstances, DeltaTime, VelocityDeltaTime);
+}
+
+void FActiveSound::UpdateWaveInstances(TArray<FWaveInstance*> &InWaveInstances, const float DeltaTime, const float VelocityDeltaTime)
+{
 	// Reset whether or not the active sound is playing audio.
 	bIsPlayingAudio = false;
 
@@ -1188,9 +1194,9 @@ void FActiveSound::UpdateWaveInstances(TArray<FWaveInstance*> &InWaveInstances, 
 	}
 
 	// for velocity-based effects like doppler
-	if (DeltaTime > 0.f)
+	if (VelocityDeltaTime > 0.f)
 	{
-		ParseParams.Velocity = (ParseParams.Transform.GetTranslation() - LastLocation) / DeltaTime;
+		ParseParams.Velocity = (ParseParams.Transform.GetTranslation() - LastLocation) / VelocityDeltaTime;
 		LastLocation = ParseParams.Transform.GetTranslation();
 	}
 
@@ -1689,7 +1695,7 @@ void FActiveSound::CheckOcclusion(const FVector ListenerLocation, const FVector 
 		CurrentOcclusionVolumeAttenuation.Set(1.0f, InterpolationTime);
 	}
 
-	const float DeltaTime = FApp::GetDeltaTime();
+	const float DeltaTime = AudioDevice && AudioDevice->IsDeviceDeltaRenderedTime() ? AudioDevice->GetDeviceDeltaTime() : FApp::GetDeltaTime();
 	CurrentOcclusionFilterFrequency.Update(DeltaTime);
 	CurrentOcclusionVolumeAttenuation.Update(DeltaTime);
 }

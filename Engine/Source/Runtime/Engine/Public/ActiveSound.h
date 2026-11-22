@@ -696,6 +696,12 @@ public:
 	ENGINE_API void UpdateWaveInstances(TArray<FWaveInstance*> &OutWaveInstances, const float DeltaTime);
 
 	/**
+	 * Updates the wave instances to be played. The delta time used for velocity-based updates (e.g. Doppler) can be different
+	 * from that used for other sound updates on a deterministic device.
+	 */
+	ENGINE_API void UpdateWaveInstances(TArray<FWaveInstance*> &OutWaveInstances, const float DeltaTime, const float VelocityDeltaTime);
+
+	/**
 	 * Find an existing waveinstance attached to this audio component (if any)
 	 */
 	ENGINE_API FWaveInstance* FindWaveInstance(const UPTRINT WaveInstanceHash);
