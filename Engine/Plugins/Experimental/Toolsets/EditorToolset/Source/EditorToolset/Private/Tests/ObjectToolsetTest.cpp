@@ -230,7 +230,7 @@ void FObjectToolsetSpec::Define()
 				UObjectToolset::GetProperties(Object.Get(), {FName(TEXT("DoesNotExist"))});
 			});
 			TestTrue(TEXT("Names the unreadable property"),
-				Error.Contains(TEXT("the following properties could not be read: DoesNotExist")));
+				Error.Contains(TEXT("the following properties could not be read:\n  - 'DoesNotExist'")));
 		});
 
 		It(TEXT("reads a nested path"), [this]()

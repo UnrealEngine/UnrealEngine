@@ -482,24 +482,17 @@ FString UToolsetLibrary::GetObjectProperties(const UObject* Object, const TArray
 		return FString();
 	}
 	TSharedPtr<FJsonObject> PropertyData = MakeShared<FJsonObject>();
-	TArray<FString> InaccessibleProperties;
-	// Each path failure names its own segment and recovery, so it is reported as its own line
-	// rather than folded into the plain-name "could not be read" list.
-	TArray<FString> PathErrors;
+	// One entry per unreadable request: the quoted name, then a reason only when resolving a path gave one.
+	TArray<FString> UnreadableProperties;
 	for (const FName& PropertyName : PropertyNames)
 	{
 		const FString NameString = PropertyName.ToString();
 		if (!NameString.Contains(TEXT(".")) && !PropertyPath::HasSubscript(NameString))
 		{
 			FProperty* Property = PropertyListing::FindPropertyByName(Object->GetClass(), NameString);
-			if (!Property)
+			if (!Property || !UE::PropertyEditor::CheckCanGetProperty(Object, Property).IsAllowed())
 			{
-				InaccessibleProperties.Add(NameString);
-				continue;
-			}
-			if (!UE::PropertyEditor::CheckCanGetProperty(Object, Property).IsAllowed())
-			{
-				InaccessibleProperties.Add(NameString);
+				UnreadableProperties.Add(FString::Printf(TEXT("'%s'"), *NameString));
 				continue;
 			}
 			PropertyData->SetField(
@@ -517,7 +510,7 @@ FString UToolsetLibrary::GetObjectProperties(const UObject* Object, const TArray
 			: nullptr;
 		if (LeadingProperty && !UE::PropertyEditor::CheckCanGetProperty(Object, LeadingProperty).IsAllowed())
 		{
-			PathErrors.Add(FString::Printf(TEXT("'%s': could not be read"), *NameString));
+			UnreadableProperties.Add(FString::Printf(TEXT("'%s'"), *NameString));
 			continue;
 		}
 
@@ -525,26 +518,24 @@ FString UToolsetLibrary::GetObjectProperties(const UObject* Object, const TArray
 			PropertyPath::ResolveOnObject(const_cast<UObject*>(Object), NameString);
 		if (Resolved.HasError())
 		{
-			PathErrors.Add(FString::Printf(TEXT("'%s': %s"), *NameString, *Resolved.GetError()));
+			// A map key miss lists the existing keys verbatim, so a line break in one of them would read as another entry.
+			const FString Reason = Resolved.GetError().Replace(TEXT("\n"), TEXT("\\n"));
+			UnreadableProperties.Add(FString::Printf(TEXT("'%s': %s"), *NameString, *Reason));
 			continue;
 		}
 		PropertyData->SetField(NameString, ConvertResolvedLeafToJson(Resolved.GetValue()));
 	}
-	if (!InaccessibleProperties.IsEmpty() || !PathErrors.IsEmpty())
+	if (!UnreadableProperties.IsEmpty())
 	{
-		TArray<FString> Messages;
-		if (!InaccessibleProperties.IsEmpty())
-		{
-			Messages.Add(FString::Printf(TEXT("the following properties could not be read: %s"),
-				*FString::Join(InaccessibleProperties, TEXT(", "))));
-		}
-		Messages.Append(PathErrors);
+		// A raise replaces the returned values, so say when the rest of the request is worth sending again.
+		const TCHAR* RetryHint = PropertyData->Values.IsEmpty() ? TEXT("") :
+			TEXT("\nThe other requested properties are readable: request them again without the ones listed above.");
 		// Individual messages already use "; " internally (e.g. a map-key-miss's key list), so join
 		// with something that cannot be confused for a separator inside one message.
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("GetObjectProperties on '%s' (%s): %s"),
+			TEXT("GetObjectProperties on '%s' (%s): the following properties could not be read:\n  - %s%s"),
 			*Object->GetPathName(), *Object->GetClass()->GetName(),
-			*FString::Join(Messages, TEXT("\n  - "))));
+			*FString::Join(UnreadableProperties, TEXT("\n  - ")), RetryHint));
 	}
 	return JsonToString(PropertyData.ToSharedRef());
 }
