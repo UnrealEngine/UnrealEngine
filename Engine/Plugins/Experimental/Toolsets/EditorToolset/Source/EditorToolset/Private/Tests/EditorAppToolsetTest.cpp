@@ -10,6 +10,7 @@
 #include "Blueprint/UserWidget.h"
 #include "CollectionManagerModule.h"
 #include "Components/StaticMeshComponent.h"
+#include "Containers/Ticker.h"
 #include "Dom/JsonValue.h"
 #include "Editor.h"
 #include "EditorActorFolders.h"
@@ -473,6 +474,276 @@ void FEditorAppToolsetSpec::Define()
 		const FAssetEditorSelection Selection = UEditorAppToolset::GetAssetEditorSelection(Blueprint);
 		TestTrue("selected node round-trips", Selection.SelectedObjects.Contains(Node));
 		TestTrue("focused graph is the event graph", Selection.FocusedGraph == EventGraph);
+	});
+
+	LatentIt(TEXT("ShowObject opens a node's Blueprint editor, focuses its graph and selects the node"), FTimespan::FromSeconds(60.0), [this](const FDoneDelegate& Done)
+	{
+		if (GIsBuildMachine || !FApp::CanEverRender())
+		{
+			AddInfo(TEXT("Skipping: ShowObject requires an active editor UI."));
+			Done.Execute();
+			return;
+		}
+		UAssetEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+		UBlueprint* Blueprint = CreateFixtureBlueprint(TEXT("BP_ShowObjectNode"), /*bWidgetBlueprint=*/false);
+		if (!TestNotNull("Blueprint", Blueprint) || !TestFalse("Blueprint has an event graph", Blueprint->UbergraphPages.IsEmpty()))
+		{
+			Done.Execute();
+			return;
+		}
+		UEdGraph* EventGraph = Blueprint->UbergraphPages[0];
+		UK2Node_Knot* Node = AddKnotNode(*EventGraph);
+
+		UEditorAppToolset::ShowObject(Node);
+
+		TestNotNull("editor open", Subsystem->FindEditorForAsset(Blueprint, false));
+		TestTrue("focused graph is the node's graph", UEditorAppToolset::GetAssetEditorSelection(Blueprint).FocusedGraph == EventGraph);
+		// A fresh editor already focuses the event graph, so the node's selection is what shows it was navigated to. A
+		// graph that has just opened selects the node once its widgets exist, on a later tick, so this polls for it.
+		const double Deadline = FPlatformTime::Seconds() + 5.0;
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Subsystem, Blueprint, Node, Done, Deadline](float)
+		{
+			const bool bSelected = UEditorAppToolset::GetAssetEditorSelection(Blueprint).SelectedObjects.Contains(Node);
+			if (!bSelected && FPlatformTime::Seconds() < Deadline)
+			{
+				return true;
+			}
+			TestTrue("node selected", bSelected);
+			Subsystem->CloseAllEditorsForAsset(Blueprint);
+			Done.Execute();
+			return false;
+		}));
+	});
+
+	It(TEXT("ShowObject raises when the object is null"), [this]()
+	{
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([]() { UEditorAppToolset::ShowObject(nullptr); });
+		TestTrue(TEXT("raised 'Object is null'"), Handler.GetException().Contains(TEXT("Object is null")));
+	});
+
+	It(TEXT("ShowObject raises for an object that is not in an asset"), [this]()
+	{
+		UMaterial* Transient = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
+		ON_SCOPE_EXIT { Transient->MarkAsGarbage(); };
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([Transient]() { UEditorAppToolset::ShowObject(Transient); });
+		TestTrue(TEXT("raised 'Asset not found'"), Handler.GetException().Contains(TEXT("Asset not found")));
+	});
+
+	It(TEXT("ShowObject frames an actor in the editor's level"), [this]()
+	{
+		// Same approach as the FocusOnActors spec: pin the camera far away, then wait for the actor to come into view.
+		if (GIsBuildMachine || !FApp::CanEverRender() || !GEditor || GEditor->PlayWorld || !GCurrentLevelEditingViewportClient)
+		{
+			AddInfo(TEXT("Skipped: requires an interactive level viewport (GCurrentLevelEditingViewportClient)."));
+			return;
+		}
+		UWorld* World = GEditor->GetEditorWorldContext().World();
+		if (!TestNotNull(TEXT("editor world"), World))
+		{
+			return;
+		}
+		// The same viewport is moved, checked and restored: the one ShowObject frames in.
+		FLevelEditorViewportClient* ViewportClient = GCurrentLevelEditingViewportClient;
+		const FVector OriginalLocation = ViewportClient->GetViewLocation();
+		const FRotator OriginalRotation = ViewportClient->GetViewRotation();
+		// Destroying the test actor marks the level dirty, so its earlier state is restored.
+		UPackage* LevelPackage = World->PersistentLevel->GetOutermost();
+		const bool bLevelWasDirty = LevelPackage->IsDirty();
+		auto Cleanup = [OriginalLocation, OriginalRotation, LevelPackage, bLevelWasDirty](AActor* InActor)
+		{
+			// Ends the camera transition the framing started, as the FocusOnActors spec does.
+			if (FLevelEditorViewportClient* VC = GCurrentLevelEditingViewportClient)
+			{
+				VC->GetViewTransform().TransitionToLocation(OriginalLocation, nullptr, /*bInstant=*/true);
+				VC->SetViewRotation(OriginalRotation);
+			}
+			if (InActor)
+			{
+				InActor->Destroy();
+			}
+			if (!bLevelWasDirty)
+			{
+				LevelPackage->SetDirtyFlag(false);
+			}
+		};
+		bool bLatentCommandQueued = false;
+		AActor* TempActor = nullptr;
+		ON_SCOPE_EXIT
+		{
+			if (!bLatentCommandQueued)
+			{
+				Cleanup(TempActor);
+			}
+		};
+
+		// Aimed away from the actor, so it only comes into view if ShowObject moves the camera.
+		ViewportClient->GetViewTransform().TransitionToLocation(FVector(-50000.f, -50000.f, 5000.f), nullptr, /*bInstant=*/true);
+		ViewportClient->SetViewRotation(FRotator(-15.f, 225.f, 0.f));
+		UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		if (!TestNotNull(TEXT("Cube mesh loaded"), CubeMesh))
+		{
+			return;
+		}
+		TempActor = World->SpawnActor<AActor>(AActor::StaticClass());
+		if (!TestNotNull(TEXT("TempActor"), TempActor))
+		{
+			return;
+		}
+		// SetRootComponent adopts the component's identity transform, so the location is set after it.
+		UStaticMeshComponent* MeshComp = NewObject<UStaticMeshComponent>(TempActor);
+		MeshComp->SetStaticMesh(CubeMesh);
+		TempActor->SetRootComponent(MeshComp);
+		MeshComp->RegisterComponent();
+		TempActor->SetActorLocation(FVector(10000.f, 10000.f, 0.f));
+
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([TempActor]() { UEditorAppToolset::ShowObject(TempActor); });
+		TestTrue(TEXT("no error raised"), Handler.GetException().IsEmpty());
+
+		AddCommand(new FUntilCommand(
+			[TempActor, Cleanup]() -> bool
+			{
+				if (!UEditorAppToolset::GetVisibleActors().Contains(TempActor))
+				{
+					return false;
+				}
+				Cleanup(TempActor);
+				return true;
+			},
+			[this, TempActor, Cleanup]() -> bool
+			{
+				AddError(TEXT("Timed out waiting for the actor to come into view after ShowObject."));
+				Cleanup(TempActor);
+				return true;
+			}));
+		bLatentCommandQueued = true;
+	});
+
+	It(TEXT("ShowObject raises for an actor that is not in the editor's level"), [this]()
+	{
+		// Stands in for an actor in an asset editor's preview scene.
+		UWorld* PreviewWorld = UWorld::CreateWorld(EWorldType::EditorPreview, /*bInformEngineOfWorld=*/false);
+		if (!TestNotNull(TEXT("preview world"), PreviewWorld))
+		{
+			return;
+		}
+		ON_SCOPE_EXIT { PreviewWorld->DestroyWorld(/*bInformEngineOfWorld=*/false); };
+		AActor* PreviewActor = PreviewWorld->SpawnActor<AActor>(AActor::StaticClass());
+		if (!TestNotNull(TEXT("preview actor"), PreviewActor))
+		{
+			return;
+		}
+
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([PreviewActor]() { UEditorAppToolset::ShowObject(PreviewActor); });
+		TestTrue(TEXT("raised 'not in the editor's level'"), Handler.GetException().Contains(TEXT("not in the editor's level")));
+	});
+
+	It(TEXT("ShowObject opens the Blueprint editor for a Blueprint's class default object"), [this]()
+	{
+		if (GIsBuildMachine || !FApp::CanEverRender())
+		{
+			AddInfo(TEXT("Skipping: ShowObject requires an active editor UI."));
+			return;
+		}
+		UAssetEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+		UBlueprint* Blueprint = CreateFixtureBlueprint(TEXT("BP_ShowObjectCDO"), /*bWidgetBlueprint=*/false);
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint) || !TestNotNull(TEXT("GeneratedClass"), Blueprint->GeneratedClass.Get()))
+		{
+			return;
+		}
+		ON_SCOPE_EXIT { Subsystem->CloseAllEditorsForAsset(Blueprint); };
+
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([Blueprint]() { UEditorAppToolset::ShowObject(Blueprint->GeneratedClass->GetDefaultObject()); });
+		TestTrue(TEXT("no error raised"), Handler.GetException().IsEmpty());
+		TestNotNull(TEXT("Blueprint editor open"), Subsystem->FindEditorForAsset(Blueprint, false));
+	});
+
+	It(TEXT("ShowObject opens the Blueprint editor for a subobject of a Blueprint's class default object"), [this]()
+	{
+		if (GIsBuildMachine || !FApp::CanEverRender())
+		{
+			AddInfo(TEXT("Skipping: ShowObject requires an active editor UI."));
+			return;
+		}
+		UAssetEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+		UBlueprint* Blueprint = CreateFixtureBlueprint(TEXT("BP_ShowObjectCDOSubobject"), /*bWidgetBlueprint=*/false);
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint) || !TestNotNull(TEXT("GeneratedClass"), Blueprint->GeneratedClass.Get()))
+		{
+			return;
+		}
+		ON_SCOPE_EXIT { Subsystem->CloseAllEditorsForAsset(Blueprint); };
+		// Stands in for a default subobject, such as a component, whose outer is the class default object.
+		USceneComponent* Subobject = NewObject<USceneComponent>(Blueprint->GeneratedClass->GetDefaultObject(), TEXT("ShowObjectTestSubobject"));
+
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([Subobject]() { UEditorAppToolset::ShowObject(Subobject); });
+		TestTrue(TEXT("no error raised"), Handler.GetException().IsEmpty());
+		TestNotNull(TEXT("Blueprint editor open"), Subsystem->FindEditorForAsset(Blueprint, false));
+	});
+
+	It(TEXT("ShowObject opens the Blueprint editor for a template owned by a Blueprint's class"), [this]()
+	{
+		if (GIsBuildMachine || !FApp::CanEverRender())
+		{
+			AddInfo(TEXT("Skipping: ShowObject requires an active editor UI."));
+			return;
+		}
+		UAssetEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+		UBlueprint* Blueprint = CreateFixtureBlueprint(TEXT("BP_ShowObjectClassTemplate"), /*bWidgetBlueprint=*/false);
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint) || !TestNotNull(TEXT("GeneratedClass"), Blueprint->GeneratedClass.Get()))
+		{
+			return;
+		}
+		ON_SCOPE_EXIT { Subsystem->CloseAllEditorsForAsset(Blueprint); };
+		// Stands in for a child actor template: an actor with no level, owned by the Blueprint's class.
+		AActor* Template = NewObject<AActor>(Blueprint->GeneratedClass, TEXT("ShowObjectTestTemplate"), RF_ArchetypeObject);
+
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([Template]() { UEditorAppToolset::ShowObject(Template); });
+		TestTrue(TEXT("no error raised"), Handler.GetException().IsEmpty());
+		TestNotNull(TEXT("Blueprint editor open"), Subsystem->FindEditorForAsset(Blueprint, false));
+	});
+
+	It(TEXT("ShowObject raises for an actor when no level viewport is open"), [this]()
+	{
+		// Clears the current level viewport for the test, as when none is open.
+		TGuardValue<FLevelEditorViewportClient*> NoViewport(GCurrentLevelEditingViewportClient, nullptr);
+		UWorld* World = GEditor->GetEditorWorldContext().World();
+		if (!TestNotNull(TEXT("editor world"), World))
+		{
+			return;
+		}
+		UPackage* LevelPackage = World->PersistentLevel->GetOutermost();
+		const bool bLevelWasDirty = LevelPackage->IsDirty();
+		AActor* Actor = World->SpawnActor<AActor>(AActor::StaticClass());
+		if (!TestNotNull(TEXT("actor"), Actor))
+		{
+			return;
+		}
+		// Destroying the test actor marks the level dirty, so its earlier state is restored.
+		ON_SCOPE_EXIT
+		{
+			Actor->Destroy();
+			if (!bLevelWasDirty)
+			{
+				LevelPackage->SetDirtyFlag(false);
+			}
+		};
+
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([Actor]() { UEditorAppToolset::ShowObject(Actor); });
+		TestTrue(TEXT("raised 'No level viewport'"), Handler.GetException().Contains(TEXT("No level viewport")));
+	});
+
+	It(TEXT("ShowObject raises for a native class's default object"), [this]()
+	{
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([]() { UEditorAppToolset::ShowObject(AActor::StaticClass()->GetDefaultObject()); });
+		TestTrue(TEXT("raised 'native class'"), Handler.GetException().Contains(TEXT("native class")));
 	});
 
 	It(TEXT("SelectAssetEditorObjects opens the graph of a node that is not in the focused graph"), [this]()
