@@ -94,14 +94,23 @@ tsr_tensor_halfC RemovePerceptionAdd(tsr_tensor_halfC SrcColor, const float Sour
 	tsr_tensor_halfC Minus = tsr_tensor_halfC::Const(tsr_half(1.0)) - SrcColor;
 	tsr_tensor_halfC LDRToLinear = min(tsr_tensor_halfC::Const(tsr_half(SourcePerceptionAdd)) * rcp(Minus), tsr_tensor_halfC::Const(tsr_half(MaxHalfFloat)));
 
-	return SrcColor * LDRToLinear;
+	tsr_tensor_halfC LinearColor = SrcColor * LDRToLinear;
+	#if CONFIG_SCENE_COLOR_ALPHA
+		// Coverage is linear, not perceptual color.
+		LinearColor.SetComponent(3, SrcColor[3]);
+	#endif
+	return LinearColor;
 }
 
 CALL_SITE_DEBUGLOC
 tsr_tensor_halfC AddPerceptionAdd(tsr_tensor_halfC SrcColor, const float DestPerceptionAdd)
 {
-	SrcColor = SrcColor * rcp(SrcColor + tsr_tensor_halfC::Const(tsr_half(DestPerceptionAdd)));
-	return SrcColor;
+	tsr_tensor_halfC PerceptualColor = SrcColor * rcp(SrcColor + tsr_tensor_halfC::Const(tsr_half(DestPerceptionAdd)));
+	#if CONFIG_SCENE_COLOR_ALPHA
+		// Nonlinear accumulation would bias jittered fractional coverage.
+		PerceptualColor.SetComponent(3, SrcColor[3]);
+	#endif
+	return PerceptualColor;
 }
 
 

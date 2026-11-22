@@ -694,6 +694,9 @@ void RejectShadingCS(
 
 		// Convert input to shading LDR
 		tsr_tensor_halfC ExposedInput = LinearToSMCS(Input * tsr_half(ExposureOffsetFactor));
+		#if CONFIG_SCENE_COLOR_ALPHA
+			ExposedInput.SetComponent(3, Input[3]);
+		#endif
 		tsr_tensor_halfC ExposedHistory = GCSToSMCS(History);
 			
 		// Check whether the history resurrection is closer to input, to discard and no pay the register pressure of OriginalResurrectedHistory
@@ -773,6 +776,9 @@ void RejectShadingCS(
 		
 		// Convert input to shading LDR
 		tsr_tensor_halfC ExposedInput = LinearToSMCS(Input * tsr_half(ExposureOffsetFactor));
+		#if CONFIG_SCENE_COLOR_ALPHA
+			ExposedInput.SetComponent(3, Input[3]);
+		#endif
 		tsr_tensor_halfC ExposedResurrectedHistory = GCSToSMCS(ResurrectedHistory);
 			
 		// Mutual Annihilation
@@ -861,6 +867,9 @@ void RejectShadingCS(
 
 		// Convert input to same color space as the accumulation
 		tsr_tensor_halfC ExposedInput   = AddPerceptionAdd(Input * tsr_half(ExposureOffsetFactor),                /* DestPerceptionAdd = */ kHistoryAccumulationPreceptionAdd);
+		#if CONFIG_SCENE_COLOR_ALPHA
+			ExposedInput.SetComponent(3, Input[3]);
+		#endif
 		tsr_tensor_halfC ExposedHistory = AddPerceptionAdd(GCSToLinear(History), /* DestPerceptionAdd = */ kHistoryAccumulationPreceptionAdd);
 		
 		tsr_tensor_halfC ExposedFinalGuide = UpdateGuide(ExposedInput, ExposedHistory, bIsDisoccluded, RejectionBlendFinal);
