@@ -13,6 +13,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "VideoBackendSelection.h"
 
 namespace
 {
@@ -47,7 +48,7 @@ namespace
 	/** Reads the frame covering TimeSeconds and returns the pixel at (X, Y), or false. */
 	bool ReadPixelAt(FAutomationTestBase& Test, const FString& Path, double TimeSeconds, FIntPoint At, FColor& OutColor, double& OutActualTime)
 	{
-		TUniquePtr<UE::MediaToolsetVideo::IVideoFrameReader> Reader = UE::MediaToolsetVideo::IVideoFrameReader::Create();
+		TUniquePtr<UE::MediaToolsetVideo::IVideoFrameReader> Reader = UE::MediaToolsetVideo::CreateMediaFoundationVideoFrameReader();
 		FString Error;
 		if (!Test.TestTrue(TEXT("Reader opens"), Reader && Reader->Open(Path, Error)))
 		{
@@ -67,7 +68,7 @@ namespace
 	/** Opens the written file with the reader and returns its info, or false. */
 	bool ReadVideoInfo(FAutomationTestBase& Test, const FString& Path, UE::MediaToolsetVideo::FVideoFileInfo& OutInfo)
 	{
-		TUniquePtr<UE::MediaToolsetVideo::IVideoFrameReader> Reader = UE::MediaToolsetVideo::IVideoFrameReader::Create();
+		TUniquePtr<UE::MediaToolsetVideo::IVideoFrameReader> Reader = UE::MediaToolsetVideo::CreateMediaFoundationVideoFrameReader();
 		FString Error;
 		if (!Test.TestTrue(TEXT("Reader opens"), Reader && Reader->Open(Path, Error)))
 		{
@@ -92,7 +93,7 @@ END_DEFINE_SPEC(FVideoWriterSpec)
 // first used inside a spec class.
 bool FVideoWriterSpec::WriteVideo(FIntPoint Size, double FrameRate, TConstArrayView<double> Times, TFunctionRef<TArray<FColor>(int32)> MakeFrame)
 {
-	TUniquePtr<UE::MediaToolsetVideo::IVideoFileWriter> Writer = UE::MediaToolsetVideo::IVideoFileWriter::Create();
+	TUniquePtr<UE::MediaToolsetVideo::IVideoFileWriter> Writer = UE::MediaToolsetVideo::CreateMediaFoundationVideoFileWriter();
 	FString Error;
 	if (!TestTrue(TEXT("Writer opens"), Writer && Writer->Open(Path, Size, FrameRate, Error)))
 	{
@@ -183,7 +184,7 @@ void FVideoWriterSpec::Define()
 	It("RoundsOddDimensionsDown", [this]()
 	{
 		Path = MakeTempVideoPath(TEXT("odd.mp4"));
-		TUniquePtr<UE::MediaToolsetVideo::IVideoFileWriter> Writer = UE::MediaToolsetVideo::IVideoFileWriter::Create();
+		TUniquePtr<UE::MediaToolsetVideo::IVideoFileWriter> Writer = UE::MediaToolsetVideo::CreateMediaFoundationVideoFileWriter();
 		FString Error;
 		if (!TestTrue(TEXT("Writer opens"), Writer && Writer->Open(Path, FIntPoint(129, 97), 10.0, Error)))
 		{
@@ -235,7 +236,7 @@ void FVideoWriterSpec::Define()
 		{
 			return;
 		}
-		TUniquePtr<UE::MediaToolsetVideo::IVideoFrameReader> Reader = UE::MediaToolsetVideo::IVideoFrameReader::Create();
+		TUniquePtr<UE::MediaToolsetVideo::IVideoFrameReader> Reader = UE::MediaToolsetVideo::CreateMediaFoundationVideoFrameReader();
 		FString Error;
 		if (!TestTrue(TEXT("Reader opens"), Reader && Reader->Open(Path, Error)))
 		{
@@ -264,13 +265,13 @@ void FVideoWriterSpec::Define()
 		Path = MakeTempVideoPath(TEXT("degenerate.mp4"));
 		const FString PartialPath = Path + TEXT(".partial");
 		{
-			TUniquePtr<UE::MediaToolsetVideo::IVideoFileWriter> Writer = UE::MediaToolsetVideo::IVideoFileWriter::Create();
+			TUniquePtr<UE::MediaToolsetVideo::IVideoFileWriter> Writer = UE::MediaToolsetVideo::CreateMediaFoundationVideoFileWriter();
 			FString Error;
 			TestFalse(TEXT("1x1 is rejected"), Writer->Open(Path, FIntPoint(1, 1), 10.0, Error));
 			TestTrue(FString::Printf(TEXT("Error '%s' names the size"), *Error), Error.Contains(TEXT("1x1")));
 		}
 		{
-			TUniquePtr<UE::MediaToolsetVideo::IVideoFileWriter> Writer = UE::MediaToolsetVideo::IVideoFileWriter::Create();
+			TUniquePtr<UE::MediaToolsetVideo::IVideoFileWriter> Writer = UE::MediaToolsetVideo::CreateMediaFoundationVideoFileWriter();
 			FString Error;
 			if (Writer->Open(Path, FIntPoint(8192, 8192), 10.0, Error))
 			{
@@ -410,7 +411,7 @@ void FVideoWriterSpec::Define()
 	{
 		Path = MakeTempVideoPath(TEXT("abandoned.mp4"));
 		const FIntPoint Size(128, 96);
-		TUniquePtr<UE::MediaToolsetVideo::IVideoFileWriter> Writer = UE::MediaToolsetVideo::IVideoFileWriter::Create();
+		TUniquePtr<UE::MediaToolsetVideo::IVideoFileWriter> Writer = UE::MediaToolsetVideo::CreateMediaFoundationVideoFileWriter();
 		FString Error;
 		if (!TestTrue(TEXT("Writer opens"), Writer && Writer->Open(Path, Size, 10.0, Error)))
 		{

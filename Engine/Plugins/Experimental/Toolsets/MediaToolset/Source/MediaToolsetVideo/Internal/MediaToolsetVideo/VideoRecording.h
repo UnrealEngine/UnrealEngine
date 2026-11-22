@@ -60,6 +60,10 @@ namespace UE::MediaToolsetVideo
 		FString Error;
 		/** Discarded only: the finalized file could not be deleted and is still on disk, which Error names. */
 		bool bFinalizedFileKept = false;
+		/** What the writer has reported about the file so far, such as stretches it shortened. */
+		TArray<FString> Warnings;
+		/** How much shorter the file is than LastFrameTimeSeconds implies; see IVideoFileWriter::GetShortenedSeconds. */
+		double ShortenedSeconds = 0.0;
 	};
 
 	/**
@@ -75,7 +79,10 @@ namespace UE::MediaToolsetVideo
 		 */
 		[[nodiscard]] MEDIATOOLSETVIDEO_API static bool IsSupported(FString& OutError);
 
-		/** Game thread. Starts the worker, which creates and opens the writer; never waits for Open. */
+		/**
+		 * Game thread. Settles which writer to use from r.MediaToolsetVideo.Backend now, then starts the worker, which
+		 * creates and opens that writer; never waits for Open.
+		 */
 		[[nodiscard]] MEDIATOOLSETVIDEO_API static TSharedRef<FVideoRecording, ESPMode::ThreadSafe> Start(
 			FMediaRequestTracker& Tracker, const FVideoRecordingSettings& Settings);
 
@@ -92,7 +99,11 @@ namespace UE::MediaToolsetVideo
 		/** Any thread. Stops intake; the worker drains the queue, then finalizes. Idempotent. */
 		MEDIATOOLSETVIDEO_API void RequestStop();
 
-		/** Any thread. Abandons the recording, queued frames and partial file alike. Wins over a stop in progress. Idempotent. */
+		/**
+		 * Any thread. Abandons the recording, queued frames and partial file alike. Wins over a stop in progress, and
+		 * aborts a writer blocked in a write or in Finalize, so a Join that follows does not wait on the encoder.
+		 * Idempotent.
+		 */
 		MEDIATOOLSETVIDEO_API void Discard();
 
 		/** Any thread. */
@@ -142,6 +153,15 @@ namespace UE::MediaToolsetVideo
 		void StopIntakeWithError(const FString& WriteError);
 		void SetFinalizing();
 
+		/** Worker. Moves the writer's new warnings, and how much it has shortened the file, into Progress. */
+		void CollectWriterWarnings(IVideoFileWriter& Writer);
+
+		/** Worker. Makes Writer the one Discard aborts, or none when null. */
+		void SetAbortableWriter(IVideoFileWriter* Writer);
+
+		/** Worker. Stops Discard reaching the writer, then destroys it, which deletes any .partial. */
+		void ReleaseWriter(TUniquePtr<IVideoFileWriter>& Writer);
+
 		/**
 		 * Moves to a terminal state, or to Discarded if a discard was requested, and releases the queue.
 		 * Callers must already have left nothing on disk unless Outcome is Finalized.
@@ -159,6 +179,8 @@ namespace UE::MediaToolsetVideo
 		FMediaRequestTracker& Tracker;
 		const FVideoRecordingSettings Settings;
 		const int64 QueueBudgetBytes;
+		/** Set by Start before the worker begins; read only by the worker after that. */
+		FVideoWriterSelection WriterSelection;
 #if WITH_DEV_AUTOMATION_TESTS
 		/** Both captured at Start, so a seam installed or cleared mid-recording does not race the worker. */
 		TFunction<TUniquePtr<IVideoFileWriter>()> WriterFactory;
@@ -177,6 +199,14 @@ namespace UE::MediaToolsetVideo
 
 		/** Auto-reset; wakes the worker on enqueue, stop and discard. */
 		FEvent* WorkEvent = nullptr;
+
+		/**
+		 * Guards AbortableWriter, the worker's writer as Discard sees it. Separate from Lock, which is never held
+		 * across a writer call, because RequestAbort is called under it; the worker clears the pointer under it
+		 * before destroying the writer, so an abort never reaches a destroyed writer.
+		 */
+		FCriticalSection WriterLock;
+		IVideoFileWriter* AbortableWriter = nullptr;
 
 		/** Game thread only. */
 		FThread Thread;
