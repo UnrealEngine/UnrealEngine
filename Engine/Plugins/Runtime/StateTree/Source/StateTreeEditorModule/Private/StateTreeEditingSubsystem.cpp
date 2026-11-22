@@ -15,9 +15,11 @@
 #include "StateTreeEditorDataExtension.h"
 #include "StateTreeObjectHash.h"
 #include "StateTreeConditionBase.h"
+#include "StateTreeState.h"
 #include "StateTreeTaskBase.h"
 #include "Customizations/StateTreeEditorNodeUtils.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "ScopedTransaction.h"
 #include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeEditingSubsystem)
@@ -77,6 +79,227 @@ bool UStateTreeEditingSubsystem::NeedsRecompile(TNotNull<const UStateTree*> InSt
 		bIsDirty = InStateTree->LastCompiledEditorDataHash != CurrentHash;
 	}
 	return bIsDirty;
+}
+
+bool UStateTreeEditingSubsystem::K2_NeedsRecompile(UStateTree* InStateTree) const
+{
+	if (InStateTree == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Pass the State Tree to check; got None."));
+		return false;
+	}
+
+	return NeedsRecompile(InStateTree);
+}
+
+namespace UE::StateTree::Editor::Private
+{
+	/** The editor data that the repair pass can change, recorded so the report can compare it with the data after the pass. */
+	struct FRepairSnapshot
+	{
+		TMap<const FStateTreeEditorNode*, FGuid> NodeIDs;
+		TSet<FGuid> ValidNodeIDs;
+		TMap<const UStateTreeState*, TPair<const UStateTreeState*, const UObject*>> ParentsAndOuters;
+		TSet<FGuid> BindingTargetStructIDs;
+		int32 BindingCount = 0;
+	};
+
+	/** Visits the nodes FixDuplicateIDs gives new IDs to, which are also the nodes the editor schema removes. */
+	void VisitRepairableNodes(TNotNull<UStateTreeEditorData*> InEditorData, TFunctionRef<void(const FStateTreeEditorNode&)> Visit)
+	{
+		auto VisitNodes = [&Visit](const TConstArrayView<FStateTreeEditorNode> Nodes)
+			{
+				for (const FStateTreeEditorNode& Node : Nodes)
+				{
+					Visit(Node);
+				}
+			};
+
+		VisitNodes(InEditorData->Evaluators);
+		VisitNodes(InEditorData->GlobalTasks);
+		InEditorData->VisitHierarchy([&Visit, &VisitNodes](UStateTreeState& State, UStateTreeState* /*ParentState*/)
+			{
+				VisitNodes(State.EnterConditions);
+				VisitNodes(State.Considerations);
+				VisitNodes(State.Tasks);
+				Visit(State.SingleTask);
+				for (const FStateTreeTransition& Transition : State.Transitions)
+				{
+					VisitNodes(Transition.Conditions);
+				}
+				return EStateTreeVisitor::Continue;
+			});
+	}
+
+	/** Records InEditorData for undo, without marking it dirty, and takes the snapshot. */
+	FRepairSnapshot ModifyAndSnapshot(TNotNull<UStateTreeEditorData*> InEditorData)
+	{
+		FRepairSnapshot Snapshot;
+
+		InEditorData->Modify(/*bAlwaysMarkDirty*/false);
+		VisitRepairableNodes(InEditorData, [&Snapshot](const FStateTreeEditorNode& Node)
+			{
+				Snapshot.NodeIDs.Add(&Node, Node.ID);
+				if (Node.ID.IsValid())
+				{
+					Snapshot.ValidNodeIDs.Add(Node.ID);
+				}
+			});
+		InEditorData->VisitHierarchy([&Snapshot](UStateTreeState& State, UStateTreeState* /*ParentState*/)
+			{
+				// The repair pass does not record every state it changes.
+				State.Modify(/*bAlwaysMarkDirty*/false);
+				Snapshot.ParentsAndOuters.Add(&State, TPair<const UStateTreeState*, const UObject*>(State.Parent.Get(), State.GetOuter()));
+				return EStateTreeVisitor::Continue;
+			});
+
+		const TConstArrayView<FStateTreePropertyPathBinding> Bindings = InEditorData->EditorBindings.GetBindings();
+		for (const FStateTreePropertyPathBinding& Binding : Bindings)
+		{
+			Snapshot.BindingTargetStructIDs.Add(Binding.GetTargetPath().GetStructID());
+		}
+		Snapshot.BindingCount = Bindings.Num();
+
+		return Snapshot;
+	}
+
+	void ReportRepairs(TNotNull<UStateTreeEditorData*> InEditorData, const FRepairSnapshot& InBefore, FStateTreeRepairReport& OutReport)
+	{
+		// Pointers are only compared, never followed: a node or state created by the pass is simply not in the snapshot.
+		TSet<FGuid> RemainingNodeIDs;
+		VisitRepairableNodes(InEditorData, [&InBefore, &OutReport, &RemainingNodeIDs](const FStateTreeEditorNode& Node)
+			{
+				// A removed Single Task is reset in place, so its ID becomes invalid at the same address.
+				if (!Node.ID.IsValid())
+				{
+					return;
+				}
+				RemainingNodeIDs.Add(Node.ID);
+
+				const FGuid* PreviousID = InBefore.NodeIDs.Find(&Node);
+				if (PreviousID && *PreviousID != Node.ID)
+				{
+					OutReport.NewNodeIDToPreviousID.Add(Node.ID, *PreviousID);
+				}
+			});
+
+		for (const FGuid& NodeID : InBefore.ValidNodeIDs)
+		{
+			if (!RemainingNodeIDs.Contains(NodeID))
+			{
+				OutReport.RemovedNodes.Add(NodeID);
+			}
+		}
+
+		InEditorData->VisitHierarchy([&InBefore, &OutReport](UStateTreeState& State, UStateTreeState* /*ParentState*/)
+			{
+				const TPair<const UStateTreeState*, const UObject*>* Previous = InBefore.ParentsAndOuters.Find(&State);
+				if (Previous && (Previous->Key != State.Parent.Get() || Previous->Value != State.GetOuter()))
+				{
+					OutReport.ReparentedStates.Add(&State);
+				}
+				return EStateTreeVisitor::Continue;
+			});
+
+		// Bindings copied to a reassigned node ID target a struct that had no binding before, so they do not offset the removals.
+		int32 RemainingBindingCount = 0;
+		for (const FStateTreePropertyPathBinding& Binding : InEditorData->EditorBindings.GetBindings())
+		{
+			if (InBefore.BindingTargetStructIDs.Contains(Binding.GetTargetPath().GetStructID()))
+			{
+				++RemainingBindingCount;
+			}
+		}
+		OutReport.RemovedBindingCount = FMath::Max(0, InBefore.BindingCount - RemainingBindingCount);
+	}
+}
+
+FStateTreeRepairReport UStateTreeEditingSubsystem::RepairEditorData(UStateTree* InStateTree)
+{
+	using namespace UE::StateTree::Editor::Private;
+
+	FStateTreeRepairReport Report;
+	if (InStateTree == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Pass the State Tree to repair; got None."));
+		return Report;
+	}
+
+	// Whether the pass changes anything is known only after it ran, so everything it can change is recorded before it; the pass
+	// can replace the tree's editor data. The transaction buffer drops a transaction without changes when it ends, and
+	// Modify(false) does not mark the package dirty.
+	FScopedTransaction Transaction(NSLOCTEXT("StateTreeEditor", "RepairEditorData", "Repair State Tree"));
+	InStateTree->Modify(/*bAlwaysMarkDirty*/false);
+
+	UStateTreeEditorData* EditorDataBefore = Cast<UStateTreeEditorData>(InStateTree->EditorData);
+	const FRepairSnapshot Before = EditorDataBefore ? ModifyAndSnapshot(EditorDataBefore) : FRepairSnapshot();
+	// The hash covers serialized properties, not classes, so an editor schema replaced by one of another class can hash the same.
+	const UStateTreeEditorSchema* EditorSchemaBefore = EditorDataBefore ? EditorDataBefore->EditorSchema.Get() : nullptr;
+	const uint32 HashBefore = CalculateStateTreeHash(InStateTree);
+
+	ValidateStateTree(InStateTree);
+
+	// The pass replaces editor data that is missing or of the wrong class; nothing in the new data is in the snapshot.
+	UStateTreeEditorData* EditorData = Cast<UStateTreeEditorData>(InStateTree->EditorData);
+	if (EditorData && EditorData == EditorDataBefore)
+	{
+		ReportRepairs(EditorData, Before, Report);
+	}
+
+	Report.bModified = EditorData != EditorDataBefore
+		|| (EditorData && EditorData->EditorSchema.Get() != EditorSchemaBefore)
+		|| CalculateStateTreeHash(InStateTree) != HashBefore
+		|| !Report.ReparentedStates.IsEmpty()
+		|| !Report.NewNodeIDToPreviousID.IsEmpty()
+		|| !Report.RemovedNodes.IsEmpty()
+		|| Report.RemovedBindingCount > 0;
+
+	// No Cancel() when nothing changed: the transaction buffer drops a transaction without changes when it ends, and cancelling
+	// a transaction nested in the caller's would cancel the caller's whole transaction.
+	if (!Report.bModified)
+	{
+		return Report;
+	}
+
+	InStateTree->MarkPackageDirty();
+	MarkAsModified(InStateTree);
+	RequestUIRefresh(InStateTree);
+	return Report;
+}
+
+TArray<FStateTreeMemoryUsageInfo> UStateTreeEditingSubsystem::GetEstimatedMemoryUsage(UStateTree* InStateTree) const
+{
+	TArray<FStateTreeMemoryUsageInfo> Result;
+	if (InStateTree == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Pass the State Tree to measure; got None."));
+		return Result;
+	}
+
+	const TArray<FStateTreeMemoryUsage> MemoryUsages = InStateTree->CalculateEstimatedMemoryUsage();
+	if (MemoryUsages.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("State Tree '%s' has not compiled successfully, so it has no memory estimate; compile it first."), *InStateTree->GetName()));
+		return Result;
+	}
+
+	UStateTreeEditorData* EditorData = Cast<UStateTreeEditorData>(InStateTree->EditorData);
+	Result.Reserve(MemoryUsages.Num());
+	for (const FStateTreeMemoryUsage& Usage : MemoryUsages)
+	{
+		FStateTreeMemoryUsageInfo& Info = Result.AddDefaulted_GetRef();
+		Info.Name = Usage.Name;
+		if (EditorData && Usage.Handle.IsValid())
+		{
+			Info.State = EditorData->GetMutableStateByID(InStateTree->GetStateIdFromHandle(Usage.Handle));
+		}
+		Info.NodeCount = Usage.NodeCount;
+		Info.EstimatedMemoryUsage = Usage.EstimatedMemoryUsage;
+		Info.ChildNodeCount = Usage.ChildNodeCount;
+		Info.EstimatedChildMemoryUsage = Usage.EstimatedChildMemoryUsage;
+	}
+
+	return Result;
 }
 
 void UStateTreeEditingSubsystem::MarkAsPubliclyModified(TNotNull<UStateTree*> InStateTree)

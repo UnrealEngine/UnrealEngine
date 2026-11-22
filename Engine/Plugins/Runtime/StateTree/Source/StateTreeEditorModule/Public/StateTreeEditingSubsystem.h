@@ -3,6 +3,7 @@
 #pragma once
 
 #include "StateTree.h"
+#include "StateTreeEditorTypes.h"
 #include "StateTreeExecutionTypes.h"
 #include "StateTreeViewModel.h"
 #include "EditorSubsystem.h"
@@ -63,6 +64,29 @@ public:
 
 	/** Whether the state tree asset is dirty and requires a compilation. */
 	static UE_API bool NeedsRecompile(TNotNull<const UStateTree*> InStateTree);
+
+	/** @return whether the State Tree has changed since it was last compiled, and must be compiled again before it can run. */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "NeedsRecompile"))
+	UE_API bool K2_NeedsRecompile(UStateTree* InStateTree) const;
+
+	/**
+	 * Runs the fix-up pass the editor runs on a State Tree when it opens or compiles it: corrects state parents and outers, gives nodes
+	 * that share an ID new ones, removes bindings whose target no longer resolves, updates binding paths, renames state links to match
+	 * their states, updates the parameters of linked states, removes nodes the schema does not allow, and replaces editor data or an
+	 * editor schema of the wrong class. Replaced editor data is reported only as modified, and references to its old states are stale.
+	 * The pass can be undone: on its own it is one transaction, left out of the undo history when it changes nothing; inside the
+	 * caller's transaction it becomes part of that transaction.
+	 * @return what the pass changed.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable))
+	UE_API FStateTreeRepairReport RepairEditorData(UStateTree* InStateTree);
+
+	/**
+	 * @return the State Tree's estimated runtime memory from its compiled data, which a failed compile clears, part by part as the Statistics panel lists it:
+	 * the largest estimate for one running instance, the instance overhead, evaluators, global tasks, shared data, extensions, then each subtree.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable))
+	UE_API TArray<FStateTreeMemoryUsageInfo> GetEstimatedMemoryUsage(UStateTree* InStateTree) const;
 
 	/**
 	 * Mark the public and the internal steps of the state tree asset as dirty.
