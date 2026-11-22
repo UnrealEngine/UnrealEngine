@@ -215,6 +215,51 @@ void FObjectFunctionToolCallTest::Define()
 					}));
 		});
 
+		It(TEXT("should pass an integer argument at the top of its type's range"), [this]()
+		{
+			auto ToolCallRef =
+				TestCreateToolCall<UToolCallFakeClass>(*this, TEXT("TestFuncWithIntParam"));
+			if (!ToolCallRef.IsSet()) return;
+
+			AddCommand(
+				FUntilFutureCommand::Create<FJsonValueOrError>(
+					ToolCallRef->ToolCall->Execute(
+						FObjectFunctionToolCall::FFunctionInputParamsJson(
+							TInPlaceType<FString>(), TEXT(R"json({"InInt": 2147483647})json"))),
+					[this](FJsonValueOrError&& ToolCallResult) -> void
+					{
+						TSharedPtr<FJsonObject> JsonObject =
+							TestHasReturnValueField(*this, ToolCallResult, EJson::Number);
+						if (!JsonObject) return;
+						TestEqual(
+							TEXT("Tool call result value's returnValue"),
+							static_cast<int32>(JsonObject->GetNumberField(TEXT("returnValue"))), MAX_int32);
+					}));
+		});
+
+		It(TEXT("should reject an integer argument its type can't hold instead of wrapping it"), [this]()
+		{
+			auto ToolCallRef =
+				TestCreateToolCall<UToolCallFakeClass>(*this, TEXT("TestFuncWithIntParam"));
+			if (!ToolCallRef.IsSet()) return;
+			UToolCallFakeClass::IntParamCallCount = 0;
+
+			// 3000000000 wraps to -1294967296 in an int32.
+			AddCommand(
+				FUntilFutureCommand::Create<FJsonValueOrError>(
+					ToolCallRef->ToolCall->Execute(
+						FObjectFunctionToolCall::FFunctionInputParamsJson(
+							TInPlaceType<FString>(), TEXT(R"json({"InInt": 3000000000})json"))),
+					[this](FJsonValueOrError&& ToolCallResult) -> void
+					{
+						if (!TestTrue(TEXT("Has Error"), ToolCallResult.HasError())) return;
+						TestTrue(
+							TEXT("Says the number doesn't fit"),
+							ToolCallResult.GetError().Contains(TEXT("takes an integer that fits int32, got 3000000000")));
+						TestEqual(TEXT("The function never ran"), UToolCallFakeClass::IntParamCallCount, 0);
+					}));
+		});
+
 		It(TEXT("should reject an unrecognized parameter instead of running with defaults"), [this]()
 		{
 			auto ToolCallRef =

@@ -38,6 +38,16 @@ public:
 		return 100.0f + Float + InFloat;
 	}
 
+	// Counts how often the function below ran, so a test can see that a rejected argument never reached it.
+	static inline int32 IntParamCallCount = 0;
+
+	UFUNCTION(BlueprintCallable, Category="Main")
+	int32 TestFuncWithIntParam(const int32 InInt) const
+	{
+		++IntParamCallCount;
+		return InInt;
+	}
+
 	UFUNCTION(BlueprintCallable, Category="Main")
 	bool TestFuncWithTOptionalParam(TOptional<FVector> InOpt) const
 	{
