@@ -4,6 +4,7 @@
 
 #include "Rig/IKRigDataTypes.h"
 #include "Rig/IKRigSkeleton.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRigFullBodyIK)
 
@@ -393,16 +394,32 @@ int32 FIKRigFullBodyIKSolver::GetIndexOfGoal(const FName& InGoalName) const
 
 FIKRigFBIKSettings UIKRigFBIKController::GetSolverSettings()
 {
+	if (!HasSolver(TEXT("GetSolverSettings")))
+	{
+		return FIKRigFBIKSettings();
+	}
+
 	return *static_cast<FIKRigFBIKSettings*>(SolverToControl->GetSolverSettings());
 }
 
 void UIKRigFBIKController::SetSolverSettings(FIKRigFBIKSettings InSettings)
 {
+	if (!HasSolver(TEXT("SetSolverSettings")))
+	{
+		return;
+	}
+
+	FScopedSolverEdit Edit(*this);
 	SolverToControl->SetSolverSettings(&InSettings);
 }
 
 FIKRigFBIKGoalSettings UIKRigFBIKController::GetGoalSettings(const FName InGoalName)
 {
+	if (!HasSolver(TEXT("GetGoalSettings")))
+	{
+		return FIKRigFBIKGoalSettings();
+	}
+
 	if (FIKRigGoalSettingsBase* GoalSettings = SolverToControl->GetGoalSettings(InGoalName))
 	{
 		return *static_cast<FIKRigFBIKGoalSettings*>(GoalSettings);
@@ -412,11 +429,30 @@ FIKRigFBIKGoalSettings UIKRigFBIKController::GetGoalSettings(const FName InGoalN
 
 void UIKRigFBIKController::SetGoalSettings(const FName InGoalName, FIKRigFBIKGoalSettings InSettings)
 {
+	if (!HasSolver(TEXT("SetGoalSettings")))
+	{
+		return;
+	}
+
+	if (!SolverToControl->GetGoalSettings(InGoalName))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetGoalSettings: Goal has no settings on this solver: %s."), *InGoalName.ToString()));
+		return;
+	}
+
+	FScopedSolverEdit Edit(*this);
 	SolverToControl->SetGoalSettings(InGoalName, &InSettings);
 }
 
 FIKRigFBIKBoneSettings UIKRigFBIKController::GetBoneSettings(const FName InBoneName)
 {
+	if (!HasSolver(TEXT("GetBoneSettings")))
+	{
+		FIKRigFBIKBoneSettings NoSettings;
+		NoSettings.Bone = InBoneName;
+		return NoSettings;
+	}
+
 	if (FIKRigFBIKBoneSettings* BoneSettings = static_cast<FIKRigFBIKBoneSettings*>(SolverToControl->GetBoneSettings(InBoneName)))
 	{
 		return *BoneSettings;
@@ -429,6 +465,18 @@ FIKRigFBIKBoneSettings UIKRigFBIKController::GetBoneSettings(const FName InBoneN
 
 void UIKRigFBIKController::SetBoneSettings(const FName InBoneName, FIKRigFBIKBoneSettings InSettings)
 {
+	if (!HasSolver(TEXT("SetBoneSettings")))
+	{
+		return;
+	}
+
+	if (!SolverToControl->HasSettingsOnBone(InBoneName))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetBoneSettings: Bone has no settings on this solver: %s."), *InBoneName.ToString()));
+		return;
+	}
+
+	FScopedSolverEdit Edit(*this);
 	SolverToControl->SetBoneSettings(InBoneName, &InSettings);
 }
 

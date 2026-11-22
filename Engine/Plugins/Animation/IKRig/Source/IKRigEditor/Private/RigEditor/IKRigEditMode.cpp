@@ -118,6 +118,12 @@ void FIKRigEditMode::RenderGoals(FPrimitiveDrawInterface* PDI)
 	TArray<UIKRigEffectorGoal*> Goals = AssetController->GetAllGoals();
 	for (const UIKRigEffectorGoal* Goal : Goals)
 	{
+		// an undo can leave a goal entry that garbage collection then nulls
+		if (!Goal)
+		{
+			continue;
+		}
+
 		const bool bIsSelected = Controller->IsGoalSelected(Goal->GoalName);
 		const float Size = IKRigAsset->GoalSize * Goal->SizeMultiplier;
 		const float Thickness = IKRigAsset->GoalThickness * Goal->ThicknessMultiplier;

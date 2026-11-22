@@ -294,6 +294,7 @@ public:
 	UE_API FIKRigFBIKGoalSettings GetGoalSettings(const FName InGoalName);
 
 	/* Set the settings for the specified goal.
+	 * Raises a script error, and changes nothing, if the goal has no settings on this solver (connect it with the IK Rig controller's ConnectGoalToSolver()).
 	 * @param InGoalName: the name of the goal to assign the settings to.
 	 * @param InSettings: a custom struct type with all the settings for an FBIK goal */
 	UFUNCTION(BlueprintCallable, Category = IKRig)
@@ -306,7 +307,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = IKRig)
 	UE_API FIKRigFBIKBoneSettings GetBoneSettings(const FName InBoneName);
 
-	/* Apply settings to a given bone
+	/* Apply settings to a given bone.
+	 * Raises a script error, and changes nothing, if the bone has no settings on this solver (add them with the IK Rig controller's AddBoneSetting()).
 	 * @param InBoneName the name of the bone to apply the settings to
 	 * @param InSettings a FIKRigFBIKBoneSettings struct containing the settings */
 	UFUNCTION(BlueprintCallable, Category = IKRig)
