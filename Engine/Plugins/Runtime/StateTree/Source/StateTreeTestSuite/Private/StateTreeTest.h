@@ -6,6 +6,7 @@
 #include "StateTreeSchema.h"
 #include "StateTreeTypes.h"
 #include "StateTreeEditorData.h"
+#include "StateTreeEditorSchema.h"
 #include "StateTreeTest.generated.h"
 
 UCLASS(HideDropdown)
@@ -126,6 +127,19 @@ public:
 
 	UPROPERTY()
 	bool bAllowMultipleTasks = true;
+};
+
+/** Lets transitions set target-state reactivation, which the default editor schema does not. */
+UCLASS(HideDropdown)
+class UStateTreeTestReactivationEditorSchema : public UStateTreeEditorSchema
+{
+	GENERATED_BODY()
+
+public:
+	virtual EStateTreeTransitionEditingRules GetTransitionEditingRules(TNotNull<UStateTreeEditorData*> StateTree) const override
+	{
+		return EStateTreeTransitionEditingRules::AllowReactivation;
+	}
 };
 
 // Custom editor data class for testing ValidateStateTree with custom types

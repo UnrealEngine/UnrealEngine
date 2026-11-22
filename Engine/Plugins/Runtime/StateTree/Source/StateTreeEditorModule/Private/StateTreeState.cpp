@@ -777,6 +777,40 @@ namespace UE::StateTree::Editor::Private
 			ViewModel->GetOnStateNodesChanged().Broadcast(&InState);
 		}
 	}
+
+	/**
+	 * Edits a setting of the transition with InTransitionID on InState with EditTransitions, unless the transition is missing, InIsRefused
+	 * raises a script error, or the edit would change nothing, which then neither opens a transaction nor marks the tree modified.
+	 */
+	static void EditTransitionSetting(UStateTreeState& InState, const FGuid& InTransitionID, const FText& InDescription,
+		TFunctionRef<bool(const FStateTreeTransition&)> InIsRefused, TFunctionRef<void(FStateTreeTransition&)> InEdit)
+	{
+		const int32 TransitionIndex = FindTransitionIndexOrRaiseScriptError(InState.Transitions, InTransitionID, GetScriptErrorName(InState));
+		if (TransitionIndex == INDEX_NONE || InIsRefused(InState.Transitions[TransitionIndex]))
+		{
+			return;
+		}
+
+		FStateTreeTransition EditedCopy = InState.Transitions[TransitionIndex];
+		InEdit(EditedCopy);
+		if (FStateTreeTransition::StaticStruct()->CompareScriptStruct(&EditedCopy, &InState.Transitions[TransitionIndex], PPF_None))
+		{
+			return;
+		}
+
+		const UScriptStruct* PreviousPayloadStruct = InState.Transitions[TransitionIndex].RequiredEvent.PayloadStruct;
+		EditTransitions(InState, InDescription, TransitionIndex, EPropertyChangeType::ValueSet,
+			[&InState, TransitionIndex, &InEdit, PreviousPayloadStruct]()
+			{
+				FStateTreeTransition& EditedTransition = InState.Transitions[TransitionIndex];
+				InEdit(EditedTransition);
+				// Bindings from the replaced payload struct no longer resolve, and a later validation could drop them outside this transaction.
+				if (EditedTransition.RequiredEvent.PayloadStruct != PreviousPayloadStruct)
+				{
+					RemoveBindingsIntoRemoved(InState);
+				}
+			});
+	}
 }
 
 bool UStateTreeState::K2_RemoveChildState(UStateTreeState* ChildState)
@@ -877,6 +911,125 @@ bool UStateTreeState::K2_RemoveTransition(FGuid Transition)
 			RemoveBindingsIntoRemoved(*this);
 		});
 	return true;
+}
+
+FStateTreeTransition UStateTreeState::K2_GetTransition(FGuid Transition) const
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 Index = FindTransitionIndexOrRaiseScriptError(Transitions, Transition, GetScriptErrorName(*this));
+	return Transitions.IsValidIndex(Index) ? Transitions[Index] : FStateTreeTransition();
+}
+
+void UStateTreeState::K2_SetTransitionTrigger(FGuid Transition, EStateTreeTransitionTrigger Trigger, FGameplayTag EventTag, const UScriptStruct* PayloadStruct)
+{
+	using namespace UE::StateTree::Editor::Private;
+	EditTransitionSetting(*this, Transition, LOCTEXT("SetTransitionTriggerTransaction", "Set Transition Trigger"),
+		[this, Trigger, &EventTag, PayloadStruct](const FStateTreeTransition& EditedTransition)
+		{
+			return RaiseScriptErrorIfTransitionTriggerRefused(*this, EditedTransition, Trigger, EventTag, PayloadStruct);
+		},
+		[Trigger, &EventTag, PayloadStruct](FStateTreeTransition& EditedTransition)
+		{
+			EditedTransition.Trigger = Trigger;
+			if (Trigger == EStateTreeTransitionTrigger::OnEvent)
+			{
+				EditedTransition.RequiredEvent.Tag = EventTag;
+				EditedTransition.RequiredEvent.PayloadStruct = PayloadStruct;
+			}
+			// PostEditChange does this too, but the edit skips it when there is no editor.
+			if (EnumHasAnyFlags(Trigger, EStateTreeTransitionTrigger::OnStateCompleted))
+			{
+				EditedTransition.bDelayTransition = false;
+			}
+		});
+}
+
+void UStateTreeState::K2_SetTransitionTarget(FGuid Transition, EStateTreeTransitionType TransitionType, UStateTreeState* TargetState)
+{
+	using namespace UE::StateTree::Editor::Private;
+	EditTransitionSetting(*this, Transition, LOCTEXT("SetTransitionTargetTransaction", "Set Transition Target"),
+		[this, TransitionType, TargetState](const FStateTreeTransition& EditedTransition)
+		{
+			return RaiseScriptErrorIfTransitionTargetRefused(*this, EditedTransition, TransitionType, TargetState);
+		},
+		[TransitionType, TargetState](FStateTreeTransition& EditedTransition)
+		{
+			EditedTransition.State = TargetState ? TargetState->GetLinkToState() : FStateTreeStateLink(TransitionType);
+		});
+}
+
+void UStateTreeState::K2_SetTransitionPriority(FGuid Transition, EStateTreeTransitionPriority Priority)
+{
+	using namespace UE::StateTree::Editor::Private;
+	EditTransitionSetting(*this, Transition, LOCTEXT("SetTransitionPriorityTransaction", "Set Transition Priority"),
+		[this, Priority](const FStateTreeTransition& EditedTransition)
+		{
+			return RaiseScriptErrorIfTransitionPriorityRefused(*this, EditedTransition, Priority);
+		},
+		[Priority](FStateTreeTransition& EditedTransition)
+		{
+			EditedTransition.Priority = Priority;
+		});
+}
+
+void UStateTreeState::K2_SetTransitionDelay(FGuid Transition, bool bDelayTransition, float Duration, float RandomVariance)
+{
+	using namespace UE::StateTree::Editor::Private;
+	EditTransitionSetting(*this, Transition, LOCTEXT("SetTransitionDelayTransaction", "Set Transition Delay"),
+		[this, Duration, RandomVariance](const FStateTreeTransition& EditedTransition)
+		{
+			return RaiseScriptErrorIfTransitionDelayRefused(*this, EditedTransition, Duration, RandomVariance);
+		},
+		[bDelayTransition, Duration, RandomVariance](FStateTreeTransition& EditedTransition)
+		{
+			EditedTransition.bDelayTransition = bDelayTransition;
+			EditedTransition.DelayDuration = Duration;
+			EditedTransition.DelayRandomVariance = RandomVariance;
+		});
+}
+
+void UStateTreeState::K2_SetTransitionRequiredEvent(FGuid Transition, FGameplayTag EventTag, const UScriptStruct* PayloadStruct, bool bConsumeEventOnSelect)
+{
+	using namespace UE::StateTree::Editor::Private;
+	EditTransitionSetting(*this, Transition, LOCTEXT("SetTransitionRequiredEventTransaction", "Set Transition Required Event"),
+		[this, &EventTag, PayloadStruct](const FStateTreeTransition& EditedTransition)
+		{
+			return RaiseScriptErrorIfTransitionRequiredEventRefused(*this, EditedTransition, EventTag, PayloadStruct);
+		},
+		[&EventTag, PayloadStruct, bConsumeEventOnSelect](FStateTreeTransition& EditedTransition)
+		{
+			EditedTransition.RequiredEvent.Tag = EventTag;
+			EditedTransition.RequiredEvent.PayloadStruct = PayloadStruct;
+			EditedTransition.RequiredEvent.bConsumeEventOnSelect = bConsumeEventOnSelect;
+		});
+}
+
+void UStateTreeState::K2_SetTransitionReactivateTargetState(FGuid Transition, EStateTreeTransitionChangeTypeRules ReactivateTargetState)
+{
+	using namespace UE::StateTree::Editor::Private;
+	EditTransitionSetting(*this, Transition, LOCTEXT("SetTransitionReactivateTargetStateTransaction", "Set Transition Reactivate Target State"),
+		[this](const FStateTreeTransition& EditedTransition)
+		{
+			return RaiseScriptErrorIfTransitionReactivationRefused(*this, EditedTransition);
+		},
+		[ReactivateTargetState](FStateTreeTransition& EditedTransition)
+		{
+			EditedTransition.ReactivateTargetState = ReactivateTargetState;
+		});
+}
+
+void UStateTreeState::K2_SetTransitionEnabled(FGuid Transition, bool bTransitionEnabled)
+{
+	using namespace UE::StateTree::Editor::Private;
+	EditTransitionSetting(*this, Transition, LOCTEXT("SetTransitionEnabledTransaction", "Set Transition Enabled"),
+		[](const FStateTreeTransition&)
+		{
+			return false;
+		},
+		[bTransitionEnabled](FStateTreeTransition& EditedTransition)
+		{
+			EditedTransition.bTransitionEnabled = bTransitionEnabled;
+		});
 }
 
 FGuid UStateTreeState::K2_AddTransitionCondition(FGuid Transition, UScriptStruct* Condition)
