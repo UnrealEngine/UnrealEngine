@@ -269,7 +269,7 @@ TArray<UEdGraphPin*> ReverseFollowPinArray(const UEdGraphPin& Pin, bool bIgnoreO
 
 UCustomizableObjectNodeObject* GetRootNode(const UCustomizableObject* Object)
 {
-	if (!Object)
+	if (!Object || Object->GetPrivate()->IsCookedForEditor()) // TODO: Review if IsCookedForEditor is needed
 	{
 		return nullptr;
 	}
@@ -345,7 +345,7 @@ bool HasCandidateAsParent(UCustomizableObjectNodeObject* Node, UCustomizableObje
 
 UCustomizableObject* GetFullGraphRootObject(const UCustomizableObjectNodeObject* Node, TArray<const UObject*>& VisitedObjects)
 {
-	if (Node->ParentObject != nullptr)
+	if (Node && Node->ParentObject != nullptr)
 	{
 		VisitedObjects.Add(Node->ParentObject);
 
@@ -395,6 +395,11 @@ UCustomizableObject* GraphTraversal::GetRootObject(UCustomizableObject* ChildObj
 
 const UCustomizableObject* GraphTraversal::GetRootObject(const UCustomizableObject* ChildObject, TArray<const UObject*>* OutVisitedObjects)
 {
+	if (ChildObject && ChildObject->GetPrivate()->IsCookedForEditor()) // TODO: Review if IsCookedForEditor is needed
+	{
+		return ChildObject;
+	}
+
 	// Grab a node to start the search -> Get the root since it should be always present
 	UCustomizableObjectNodeObject* ObjectRootNode = GetRootNode(ChildObject);
 
@@ -567,7 +572,7 @@ const UEdGraphPin* GraphTraversal::FindIOPinSourceThroughMacroContext(const UEdG
 
 UCustomizableObjectNodeObject* GraphTraversal::GetFullGraphRootNode(const UCustomizableObject* Object, TArray<const UCustomizableObject*>& VisitedObjects)
 {
-	if (Object != nullptr)
+	if (Object && !Object->GetPrivate()->IsCookedForEditor()) // TODO: Review if IsCookedForEditor is needed
 	{
 		VisitedObjects.Add(Object);
 
@@ -812,7 +817,7 @@ void GetNodeGroupObjectNodeMappingImmersive(UCustomizableObject* Object, IAssetR
 {
 	MUTABLE_CPUPROFILER_SCOPE(GetNodeGroupObjectNodeMappingImmersive);
 	
-	if (!Object || Visited.Contains(Object))
+	if (!Object || Object->GetPrivate()->IsCookedForEditor() || Visited.Contains(Object)) // TODO: Review if IsCookedForEditor is needed
 	{
 		return;
 	}
@@ -911,16 +916,19 @@ TMultiMap<FGuid, UCustomizableObjectNodeObject*> GetNodeGroupObjectNodeMapping(U
 	TSet<UCustomizableObject*> Visited;
 	TMultiMap<FGuid, UCustomizableObjectNodeObject*> Mapping;
 
-	bool bPendingLoad = false;
-	GetNodeGroupObjectNodeMappingImmersive(Object, AssetRegistry, Visited, Mapping, false, bPendingLoad);
-	
+	if (Object && !Object->GetPrivate()->IsCookedForEditor()) // TODO: Review if IsCookedForEditor is needed
+	{
+		bool bPendingLoad = false;
+		GetNodeGroupObjectNodeMappingImmersive(Object, AssetRegistry, Visited, Mapping, false, bPendingLoad);
+	}
+
 	return Mapping;
 }
 
 
 void GraphTraversal::GetAllObjectsInGraph(UCustomizableObject* Object, TSet<UCustomizableObject*>& OutObjects)
 {
-	if (!Object)
+	if (!Object || Object->GetPrivate()->IsCookedForEditor()) // TODO: Review if IsCookedForEditor is needed
 	{
 		return;
 	}
@@ -938,7 +946,7 @@ void GraphTraversal::GetAllObjectsInGraph(UCustomizableObject* Object, TSet<UCus
 
 bool GraphTraversal::GetAllObjectsInGraphIncremental(UCustomizableObject* Object, TSet<UCustomizableObject*>& OutObjects)
 {
-	if (!Object)
+	if (!Object || Object->GetPrivate()->IsCookedForEditor()) // TODO: Review if IsCookedForEditor is needed
 	{
 		return true;
 	}
@@ -960,6 +968,11 @@ namespace GraphTraversal
 {
 	bool IsRootObject(const UCustomizableObject& Object)
 	{
+		if (Object.GetPrivate()->IsCookedForEditor()) // TODO: Review if IsCookedForEditor is needed
+		{
+			return true;
+		}
+
 		const TObjectPtr<UEdGraph> Source = Object.GetPrivate()->GetSource();
 		if (!Source || !Source->Nodes.Num())
 		{
