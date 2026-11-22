@@ -309,6 +309,7 @@ public:
 	 * or that nothing was sent because the key, user or RepeatCount is invalid; LastRefusal() names the reason, including
 	 * which widget had focus. In PIE, false can also mean the game viewport passed the key to the game and the game did
 	 * not consume it. Only BackSpace, Tab, Enter and Escape send a character; use Type to enter text.
+	 * To press a key for the player in a running game, whatever has focus, use InputToolset.ApplyInput.
 	 * @param Key          FKey name with optional "Shift+", "Ctrl+", "Alt+", "Cmd+" prefixes, e.g. "Enter", "Ctrl+A", "Gamepad_DPad_Up".
 	 * @param UserIndex    Slate user to send to (default -1 = default controller or keyboard user); an explicit index must exist.
 	 * @param RepeatCount  Extra auto-repeat presses between the press and the release, 0..1000 (default 0). */
@@ -316,6 +317,7 @@ public:
 	static SLATEINSPECTORTOOLSET_API bool PressKey(const FString& Key, int32 UserIndex = -1, int32 RepeatCount = 0);
 
 	/** Press a key and leave it held; pair with KeyUp. Same key specs and gamepad routing as PressKey.
+	 * To hold a key for the player in a running game, whatever has focus, use InputToolset.ApplyInput.
 	 * A held modifier key (LeftShift, RightControl, LeftAlt, LeftCommand, ...) is down for every later key event of the same
 	 * Slate user until released, by KeyUp or by a PressKey of the same key. It does not apply to pointer tools, which take
 	 * their own Modifiers, nor to the platform modifier state FSlateApplication::GetModifierKeys reports.
