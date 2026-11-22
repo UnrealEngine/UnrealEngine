@@ -25,6 +25,7 @@
 #include "BehaviorTreeGraphNode_SimpleParallel.h"
 #include "BehaviorTreeGraphNode_SubtreeTask.h"
 #include "BehaviorTreeDecoratorGraphNode_Decorator.h"
+#include "UObject/ObjectSaveContext.h"
 
 //////////////////////////////////////////////////////////////////////////
 // BehaviorTreeGraph
@@ -208,7 +209,20 @@ void UBehaviorTreeGraph::Initialize()
 void UBehaviorTreeGraph::OnSave()
 {
 	SpawnMissingNodesForParallel();
-	UpdateAsset();
+	// ModCounter is bumped in PreSave, so only a save that goes ahead counts as a change
+	UpdateAsset(KeepRebuildCounter);
+}
+
+void UBehaviorTreeGraph::PreSave(FObjectPreSaveContext SaveContext)
+{
+	Super::PreSave(SaveContext);
+
+	// parents already linked to this tree re-copy its root-level decorators only when ModCounter changes,
+	// and a settings-only edit bumps it nowhere else; procedural saves (cook, editor domain) must not mutate the asset
+	if (!SaveContext.IsProceduralSave())
+	{
+		ModCounter++;
+	}
 }
 
 void UBehaviorTreeGraph::UpdatePinConnectionTypes()
