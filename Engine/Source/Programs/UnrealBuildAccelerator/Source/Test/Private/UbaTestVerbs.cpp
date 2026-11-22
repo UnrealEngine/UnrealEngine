@@ -1070,6 +1070,11 @@ namespace uba
 		return RunPreloadVerbs(logger, workingDir, runProcess, TC("smallstacklaunch=1"));
 	}
 
+	UBA_TEST_LOCAL_AND_REMOTE(Verb, ChildLibraryPath)(LoggerWithWriter& logger, SessionServer&, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+	{
+		return RunPreloadVerbs(logger, workingDir, runProcess, TC("childlibpath=exec"));
+	}
+
 #if !UBA_BUILD_MACHINE
 	UBA_TEST_LOCAL_AND_REMOTE(Verb, DladdrAlias)(LoggerWithWriter& logger, SessionServer&, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
 	{

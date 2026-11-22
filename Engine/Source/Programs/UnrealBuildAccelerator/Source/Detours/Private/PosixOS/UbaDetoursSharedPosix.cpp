@@ -771,6 +771,23 @@ namespace uba
 		return 0;
 	}
 
+	static bool HasLibraryDirectory(StringView paths, StringView directory)
+	{
+		for (u32 start = 0; start < paths.count;)
+		{
+			u32 end = start;
+			while (end < paths.count && paths[end] != ':' && !(IsLinux && paths[end] == ';'))
+				++end;
+			StringView entry = paths.SubStr(start, end - start);
+			while (entry.count > 1 && entry.Last() == '/')
+				--entry.count;
+			if (entry.Equals(directory, false))
+				return true;
+			start = end + 1;
+		}
+		return false;
+	}
+
 	int ProcessCreator::SendMessage(MessageType messageType, const char* messageName, Timer& messageTimer, const char* path, char* const argv[], char* const envp[], bool fixupPath, bool isExec)
 	{
 		// NULL envp is valid POSIX (bash `env -i`, nsjail wrappers); treat as empty env.
@@ -973,7 +990,7 @@ namespace uba
 			temp.Append(libPathName);
 			bool isFirst = true;
 			auto append = [&](StringView s) { if (!isFirst) temp.Append(':'); temp.Append(s); isFirst = false; };
-			if (!callerLibPath.Contains(detoursLibPath))
+			if (detoursLibPath.count && !HasLibraryDirectory(callerLibPath, detoursLibPath))
 				append(detoursLibPath);
 			if (g_runningRemote && !callerLibPath.Contains(realApplication))
 				append(ToView(realApplication).GetPath());

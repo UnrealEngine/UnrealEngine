@@ -243,6 +243,30 @@ static int VRunVerb(const char* arg)
 		return 0;
 	}
 #if defined(__linux__)
+	if (VEq(arg,nL,"childlibpath"))
+	{
+		if (*v == '/')
+		{
+			const char* dirs = getenv("LD_LIBRARY_PATH");
+			if (!dirs || (":" + std::string(dirs) + ":").find(":" + std::string(v) + ":") == std::string::npos)
+				return VErr("child missing detours search directory %s", v);
+			return IsLibraryLoaded(UBA_DETOURS_LIBRARY) ? 0 : VErr("child did not load detours");
+		}
+		// The launcher appends its own search path after any inherited entry.
+		const char* dirs = nullptr;
+		for (char** e = environ; *e; ++e)
+			if (!strncmp(*e, "LD_LIBRARY_PATH=", 16))
+				dirs = *e + 16;
+		if (!dirs || !*dirs) return VErr("missing detours search path");
+		std::string dir(dirs, strcspn(dirs, ":"));
+		std::string similar = "LD_LIBRARY_PATH=" + dir + "-suffix";
+		std::string check = "childlibpath=" + dir;
+		char app[] = "/proc/self/exe";
+		char* args[] = { app, check.data(), nullptr };
+		char* env[] = { similar.data(), nullptr };
+		execve(app, args, env);
+		return VErr("childlibpath execve");
+	}
 	if (VEq(arg,nL,"smallstacklaunch"))
 	{
 		auto launch = [](void*) -> void*
