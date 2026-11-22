@@ -25992,11 +25992,7 @@ bool URigVMController::ResolveDispatchNodeFromPins(URigVMDispatchNode* InDispatc
 	const FRigVMRegistry& Registry = FRigVMRegistry::Get();
 	auto IsUserDefinedType = [&Registry](TRigVMTypeIndex InTypeIndex) -> bool
 	{
-		if(InTypeIndex == INDEX_NONE)
-		{
-			return false;
-		}
-		const UObject* TypeObject = Registry.GetType(InTypeIndex).CPPTypeObject;
+		const UObject* TypeObject = InTypeIndex == INDEX_NONE ? nullptr : Registry.GetType(InTypeIndex).CPPTypeObject;
 		return TypeObject && (TypeObject->IsA<UUserDefinedEnum>() || TypeObject->IsA<UUserDefinedStruct>());
 	};
 
