@@ -127,29 +127,6 @@ FString RigVMPythonUtils::PythonizeName(FStringView InName, const RigVMPythonUti
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-#if WITH_PYTHON
-namespace RigVMPythonUtils::Private
-{
-	/** Returns the Python name of the parameter InParameterName of the native make function of InStruct, such as location. Returns an empty name when InStruct has no native make function with such a parameter. */
-	FString MakeFunctionParameterToPythonName(const UScriptStruct* InStruct, const FName& InParameterName)
-	{
-		static const FName HasNativeMakeMetaDataKey("HasNativeMake");
-		static const FName ScriptDefaultMakeMetaDataKey("ScriptDefaultMake");
-
-		// When InStruct has ScriptDefaultMake, Python constructs InStruct from its properties and ignores HasNativeMake, so the lookup ensures
-		const FString MakeFunctionPath = InStruct->HasMetaData(ScriptDefaultMakeMetaDataKey) ? FString() : InStruct->GetMetaData(HasNativeMakeMetaDataKey);
-		const UFunction* MakeFunction = MakeFunctionPath.IsEmpty() ? nullptr : FindObject<UFunction>(nullptr, *MakeFunctionPath, EFindObjectFlags::ExactClass);
-		const FProperty* Parameter = MakeFunction ? MakeFunction->FindPropertyByName(InParameterName) : nullptr;
-		if (!ensureMsgf(Parameter, TEXT("%s has no native make function with the parameter %s"), *InStruct->GetName(), *InParameterName.ToString()))
-		{
-			return FString();
-		}
-
-		return PyGenUtilAccessor::GetParameterPythonName(Parameter);
-	}
-}
-#endif
-
 FString RigVMPythonUtils::StringToPythonString(const FString& InString)
 {
 	return TEXT("\"") + InString.ReplaceCharWithEscapedChar() + TEXT("\"");
@@ -159,22 +136,28 @@ FString RigVMPythonUtils::TransformToPythonString(const FTransform& Transform)
 {
 #if WITH_PYTHON
 	const UScriptStruct* TransformStruct = TBaseStructure<FTransform>::Get();
+	const FVector Translation = Transform.GetTranslation();
+	const FQuat Rotation = Transform.GetRotation();
+	const FVector Scale = Transform.GetScale3D();
 
-	static constexpr TCHAR TransformFormat[] = TEXT("%s(%s=[%s,%s,%s],%s=[%s,%s,%s],%s=[%s,%s,%s])");
+	// Cast from the struct's properties, so Python reads the stored quaternion back exactly.
+	// When the struct's make function is used here, the rotation passes through a rotator and loses precision near 90 degrees pitch.
+	static constexpr TCHAR TransformFormat[] = TEXT("%s.cast({'%s': [%s,%s,%s], '%s': [%s,%s,%s,%s], '%s': [%s,%s,%s]})");
 	return FString::Printf(TransformFormat,
-	                       *StructToPythonName(TransformStruct),
-	                       *Private::MakeFunctionParameterToPythonName(TransformStruct, FName("Location")),
-	                       *FloatToPythonString(Transform.GetLocation().X),
-	                       *FloatToPythonString(Transform.GetLocation().Y),
-	                       *FloatToPythonString(Transform.GetLocation().Z),
-	                       *Private::MakeFunctionParameterToPythonName(TransformStruct, FName("Rotation")),
-	                       *FloatToPythonString(Transform.Rotator().Pitch),
-	                       *FloatToPythonString(Transform.Rotator().Yaw),
-	                       *FloatToPythonString(Transform.Rotator().Roll),
-	                       *Private::MakeFunctionParameterToPythonName(TransformStruct, FName("Scale")),
-	                       *FloatToPythonString(Transform.GetScale3D().X),
-	                       *FloatToPythonString(Transform.GetScale3D().Y),
-	                       *FloatToPythonString(Transform.GetScale3D().Z));
+		*StructToPythonName(TransformStruct),
+		*PropertyToPythonName(TransformStruct, FName("Translation")),
+		*FloatToPythonString(Translation.X),
+		*FloatToPythonString(Translation.Y),
+		*FloatToPythonString(Translation.Z),
+		*PropertyToPythonName(TransformStruct, FName("Rotation")),
+		*FloatToPythonString(Rotation.X),
+		*FloatToPythonString(Rotation.Y),
+		*FloatToPythonString(Rotation.Z),
+		*FloatToPythonString(Rotation.W),
+		*PropertyToPythonName(TransformStruct, FName("Scale3D")),
+		*FloatToPythonString(Scale.X),
+		*FloatToPythonString(Scale.Y),
+		*FloatToPythonString(Scale.Z));
 #else
 	return FString();
 #endif
