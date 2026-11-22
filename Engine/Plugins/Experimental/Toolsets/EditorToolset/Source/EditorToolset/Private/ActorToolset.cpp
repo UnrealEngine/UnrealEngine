@@ -2,6 +2,7 @@
 
 #include "ActorToolset.h"
 
+#include "ActorEditorUtils.h"
 #include "BlueprintEditorLibrary.h"
 #include "Components/ActorComponent.h"
 #include "Components/SceneComponent.h"
@@ -13,17 +14,30 @@
 #include "GameFramework/Actor.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "ScopedTransaction.h"
 #include "SubobjectData.h"
 #include "SubobjectDataBlueprintFunctionLibrary.h"
 #include "SubobjectDataHandle.h"
 #include "SubobjectDataSubsystem.h"
 #include "ToolsetRegistry/AssetHelpers.h"
 
+#define LOCTEXT_NAMESPACE "ActorToolset"
+
 namespace
 {
 	ETeleportType TeleportType(bool bTeleport)
 	{
 		return bTeleport ? ETeleportType::TeleportPhysics : ETeleportType::None;
+	}
+
+	// Modify() only records a transactional object, and a Blueprint's CDO isn't one until it is flagged.
+	void ModifyForUndo(AActor* Actor)
+	{
+		if (Actor->HasAnyFlags(RF_ClassDefaultObject))
+		{
+			Actor->SetFlags(RF_Transactional);
+		}
+		Actor->Modify();
 	}
 }
 
@@ -37,19 +51,41 @@ FString UActorToolset::GetLabel(AActor* Actor)
 	return Actor->GetActorLabel();
 }
 
-bool UActorToolset::SetLabel(AActor* Actor, const FString& Label)
+void UActorToolset::SetLabel(AActor* Actor, const FString& Label)
 {
 	if (!Actor)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Actor must not be null."));
-		return false;
+		return;
 	}
 	if (!UE::EditorToolset::RequireEditable(Actor))
 	{
-		return false;
+		return;
 	}
-	Actor->SetActorLabel(Label);
-	return Actor->GetActorLabel() == Label;
+	// SetActorLabel trims the label and silently refuses an invalid one, which would leave an empty undo
+	// entry, so do both here first.
+	const FString NewLabel = Label.TrimStartAndEnd();
+	FText InvalidReason;
+	if (!FActorEditorUtils::ValidateActorName(FText::FromString(NewLabel), InvalidReason))
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			FString::Printf(TEXT("Invalid actor label \"%s\": %s"), *NewLabel, *InvalidReason.ToString()));
+		return;
+	}
+	// Compare as SetActorLabel does: case-sensitively, and without generating a default label, which would
+	// change the actor outside the transaction.
+	if (Actor->GetActorLabel(false).Equals(NewLabel, ESearchCase::CaseSensitive))
+	{
+		return;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("SetLabel", "Set Actor Label"));
+	ModifyForUndo(Actor);
+	Actor->SetActorLabel(NewLabel);
+	if (!Actor->GetActorLabel(false).Equals(NewLabel, ESearchCase::CaseSensitive))
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			FString::Printf(TEXT("Failed to set the label of %s to \"%s\"."), *Actor->GetName(), *NewLabel));
+	}
 }
 
 TArray<FString> UActorToolset::GetTags(AActor* Actor)
@@ -96,7 +132,8 @@ void UActorToolset::AddTag(AActor* Actor, const FString& Tag)
 			TEXT("Actor \"%s\" already has tag \"%s\"."), *Actor->GetActorLabel(), *Tag));
 		return;
 	}
-	Actor->Modify();
+	const FScopedTransaction Transaction(LOCTEXT("AddTag", "Add Actor Tag"));
+	ModifyForUndo(Actor);
 	Actor->Tags.Add(TagName);
 }
 
@@ -118,7 +155,8 @@ void UActorToolset::RemoveTag(AActor* Actor, const FString& Tag)
 			TEXT("Actor \"%s\" does not have tag \"%s\"."), *Actor->GetActorLabel(), *Tag));
 		return;
 	}
-	Actor->Modify();
+	const FScopedTransaction Transaction(LOCTEXT("RemoveTag", "Remove Actor Tag"));
+	ModifyForUndo(Actor);
 	Actor->Tags.Remove(TagName);
 }
 
@@ -170,14 +208,27 @@ void UActorToolset::SetActorTransform(
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Actor must not be null."));
 		return;
 	}
+	if (!UE::EditorToolset::RequireEditable(Actor))
+	{
+		return;
+	}
+	const bool bIsBlueprintActor = UBlueprintEditorLibrary::GetBlueprintAsset(Actor->GetOuter()) != nullptr;
+	if (bIsBlueprintActor && !GetRootComponent(Actor))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Cannot set transform on blueprint actor \"%s\" because it has no root component. ")
+			TEXT("Add a SceneComponent first."), *Actor->GetActorLabel()));
+		return;
+	}
 	// Read the current transform in the space it's written in. GetActorTransform is already the root's
 	// relative transform for a blueprint actor, which only has that.
 	FTransform Current = GetActorTransform(Actor);
-	if (!bWorldSpace && !UBlueprintEditorLibrary::GetBlueprintAsset(Actor->GetOuter()))
+	if (!bWorldSpace && !bIsBlueprintActor)
 	{
 		const USceneComponent* Root = Actor->GetRootComponent();
 		Current = Root ? Root->GetRelativeTransform() : FTransform::Identity;
 	}
+	const FScopedTransaction Transaction(LOCTEXT("SetActorTransform", "Set Actor Transform"));
 	UE::EditorToolset::SetActorTransform(Actor, WithOverrides(Current, Translation, Rotation, Scale), bWorldSpace);
 }
 
@@ -214,6 +265,7 @@ void UActorToolset::SetComponentTransform(
 		return;
 	}
 	const FBlueprintActorContext Context = GetBlueprintActorContext(Component);
+	const FScopedTransaction Transaction(LOCTEXT("SetComponentTransform", "Set Component Transform"));
 	Component->Modify();
 	if (Context.Blueprint)
 	{
@@ -262,12 +314,14 @@ void UActorToolset::LookAt(AActor* Actor, const FVector& Target)
 				TEXT("Add a SceneComponent first."), *Actor->GetActorLabel()));
 			return;
 		}
+		const FScopedTransaction Transaction(LOCTEXT("LookAt", "Look At"));
 		const FRotator Rotation = UKismetMathLibrary::FindLookAtRotation(Root->GetRelativeLocation(), Target);
 		Root->Modify();
 		Root->SetRelativeRotation(Rotation, false, nullptr, TeleportType(true));
 		RequireBlueprintCompiles(Blueprint);
 		return;
 	}
+	const FScopedTransaction Transaction(LOCTEXT("LookAt", "Look At"));
 	const FRotator Rotation = UKismetMathLibrary::FindLookAtRotation(Actor->GetActorLocation(), Target);
 	if (USceneComponent* Root = Actor->GetRootComponent())
 	{
@@ -355,16 +409,16 @@ USceneComponent* UActorToolset::GetParentComponent(USceneComponent* Component)
 	return nullptr;
 }
 
-bool UActorToolset::SetParentComponent(USceneComponent* Component, USceneComponent* Parent)
+void UActorToolset::SetParentComponent(USceneComponent* Component, USceneComponent* Parent)
 {
 	if (!Component)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Component must not be null."));
-		return false;
+		return;
 	}
 	if (!UE::EditorToolset::RequireEditable(Component))
 	{
-		return false;
+		return;
 	}
 	const FBlueprintActorContext Context = GetBlueprintActorContext(Component);
 	if (!Context.Blueprint)
@@ -377,15 +431,42 @@ bool UActorToolset::SetParentComponent(USceneComponent* Component, USceneCompone
 			UKismetSystemLibrary::RaiseScriptError(TEXT(
 				"Cannot reparent the root component of a scene instance actor. "
 				"To change the root component, use a blueprint actor."));
-			return false;
+			return;
 		}
+		// Nothing to change, so there's nothing to undo. SetupAttachment sets the parent without adding the
+		// component to its children, so check that it is really attached.
+		if (Component->GetAttachParent() == Parent && Component->GetAttachSocketName().IsNone()
+			&& (!Parent || Parent->GetAttachChildren().Contains(Component)))
+		{
+			return;
+		}
+		// Attaching to itself or to one of its own descendants always fails, so reject it before editing.
+		if (Parent && (Parent == Component || Parent->IsAttachedTo(Component)))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Cannot parent %s to %s because it would create an attachment loop."),
+				*Component->GetName(), *Parent->GetName()));
+			return;
+		}
+		const FScopedTransaction Transaction(LOCTEXT("SetParentComponent", "Set Component Parent"));
 		Component->Modify();
 		if (!Parent)
 		{
+			// Detaching records the old parent as well as the component.
 			Component->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
-			return true;
+			return;
 		}
-		return Component->AttachToComponent(Parent, FAttachmentTransformRules::KeepWorldTransform);
+		// Attaching adds the component to the new parent's children without recording the parent, so undo would
+		// leave it listed there. Moving from another parent records the old one, as it detaches first.
+		Parent->Modify();
+		// Don't cancel the transaction if this fails: when nested in a caller's transaction, Cancel() discards
+		// the whole outer transaction.
+		if (!Component->AttachToComponent(Parent, FAttachmentTransformRules::KeepWorldTransform))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Failed to attach %s to %s."), *Component->GetName(), *Parent->GetName()));
+		}
+		return;
 	}
 
 	// Component is in a blueprint.
@@ -393,13 +474,13 @@ bool UActorToolset::SetParentComponent(USceneComponent* Component, USceneCompone
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("%s is in a blueprint and cannot be parented to the world."), *Component->GetName()));
-		return false;
+		return;
 	}
 	if (Component == Parent)
 	{
 		UKismetSystemLibrary::RaiseScriptError(
 			FString::Printf(TEXT("Cannot parent %s to itself."), *Component->GetName()));
-		return false;
+		return;
 	}
 
 	FSubobjectDataHandle ActorHandle;
@@ -437,40 +518,57 @@ bool UActorToolset::SetParentComponent(USceneComponent* Component, USceneCompone
 	{
 		UKismetSystemLibrary::RaiseScriptError(
 			FString::Printf(TEXT("Could not find actor handle for %s."), *Context.Actor->GetName()));
-		return false;
+		return;
 	}
 	if (!ComponentHandle.IsValid())
 	{
 		UKismetSystemLibrary::RaiseScriptError(
 			FString::Printf(TEXT("Could not find subobject handle for %s."), *Component->GetName()));
-		return false;
+		return;
 	}
 	if (!ParentHandle.IsValid())
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("%s is not a component of the same blueprint. Blueprint components can only be ")
 			TEXT("parented within the same blueprint."), *Parent->GetName()));
-		return false;
+		return;
 	}
 
+	if (bComponentIsRoot && !ParentData->CanReparent())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("%s cannot be promoted to the scene root because it is an inherited or ")
+			TEXT("otherwise non-reparentable component."), *Parent->GetName()));
+		return;
+	}
+
+	// Nothing to change, so there's nothing to undo. Reparenting regardless would detach and reattach the node,
+	// reordering its siblings and resetting its socket.
+	if (!bComponentIsRoot && Component->GetAttachSocketName().IsNone() && GetParentComponent(Component) == Parent)
+	{
+		return;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("SetParentComponent", "Set Component Parent"));
 	// MakeNewSceneRoot only promotes a component to be the new scene root; it cannot reparent
 	// arbitrary components. Dispatch by which side is moving.
+	bool bReparented = false;
 	if (bComponentIsRoot)
 	{
-		if (!ParentData->CanReparent())
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("%s cannot be promoted to the scene root because it is an inherited or ")
-				TEXT("otherwise non-reparentable component."), *Parent->GetName()));
-			return false;
-		}
-		return Sds()->MakeNewSceneRoot(ActorHandle, ParentHandle, Context.Blueprint);
+		bReparented = Sds()->MakeNewSceneRoot(ActorHandle, ParentHandle, Context.Blueprint);
 	}
-	FReparentSubobjectParams Params;
-	Params.NewParentHandle = ParentHandle;
-	Params.BlueprintContext = Context.Blueprint;
-	Params.ActorPreviewContext = Context.Actor;
-	return Sds()->ReparentSubobject(Params, ComponentHandle);
+	else
+	{
+		FReparentSubobjectParams Params;
+		Params.NewParentHandle = ParentHandle;
+		Params.BlueprintContext = Context.Blueprint;
+		Params.ActorPreviewContext = Context.Actor;
+		bReparented = Sds()->ReparentSubobject(Params, ComponentHandle);
+	}
+	if (!bReparented)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Failed to reparent %s under %s."), *Component->GetName(), *Parent->GetName()));
+	}
 }
 
 FBox UActorToolset::GetActorBounds(AActor* Actor)
@@ -526,21 +624,21 @@ TArray<UActorComponent*> UActorToolset::GetComponents(AActor* Actor, UClass* Com
 
 UActorComponent* UActorToolset::AddComponent(UObject* Owner, UClass* ComponentType, const FString& Name)
 {
-	return UE::EditorToolset::AddComponent(Owner, ComponentType, Name);
+	// The helper opens the transaction once its argument checks pass.
+	return UE::EditorToolset::AddComponent(Owner, ComponentType, Name, LOCTEXT("AddComponent", "Add Component"));
 }
 
-bool UActorToolset::RemoveComponent(UActorComponent* Component)
+void UActorToolset::RemoveComponent(UActorComponent* Component)
 {
 	if (!Component)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Component must not be null."));
-		return false;
+		return;
 	}
 	if (!UE::EditorToolset::RequireEditable(Component))
 	{
-		return false;
+		return;
 	}
-
 	UObject* Outer = Component->GetOuter();
 	UBlueprint* Blueprint = nullptr;
 	AActor* Actor = nullptr;
@@ -556,14 +654,14 @@ bool UActorToolset::RemoveComponent(UActorComponent* Component)
 		{
 			UKismetSystemLibrary::RaiseScriptError(
 				FString::Printf(TEXT("%s is not owned by an Actor or Blueprint."), *Component->GetName()));
-			return false;
+			return;
 		}
 		Actor = Cast<AActor>(GetDefaultObjectForBlueprint(Blueprint));
 		if (!Actor)
 		{
 			UKismetSystemLibrary::RaiseScriptError(
 				FString::Printf(TEXT("%s is not owned by an Actor Blueprint."), *Component->GetName()));
-			return false;
+			return;
 		}
 	}
 
@@ -596,15 +694,16 @@ bool UActorToolset::RemoveComponent(UActorComponent* Component)
 	{
 		UKismetSystemLibrary::RaiseScriptError(
 			FString::Printf(TEXT("Could not find actor handle for %s."), *Actor->GetName()));
-		return false;
+		return;
 	}
 	if (!ComponentHandle.IsValid())
 	{
 		UKismetSystemLibrary::RaiseScriptError(
 			FString::Printf(TEXT("Could not find subobject handle for %s."), *Component->GetName()));
-		return false;
+		return;
 	}
 
+	const FScopedTransaction Transaction(LOCTEXT("RemoveComponent", "Remove Component"));
 	const int32 Deleted = Blueprint
 		? Sds()->DeleteSubobject(ActorHandle, ComponentHandle, Blueprint)
 		: Sds()->K2_DeleteSubobjectFromInstance(ActorHandle, ComponentHandle);
@@ -612,14 +711,14 @@ bool UActorToolset::RemoveComponent(UActorComponent* Component)
 	{
 		UKismetSystemLibrary::RaiseScriptError(
 			FString::Printf(TEXT("Failed to remove component %s."), *Component->GetName()));
-		return false;
+		return;
 	}
 
 	if (Blueprint)
 	{
 		RequireBlueprintCompiles(Blueprint);
 	}
-	return true;
+	return;
 }
 
 FString UActorToolset::Diff(AActor* OldActor, AActor* NewActor)
@@ -714,4 +813,6 @@ bool UActorToolset::RequireBlueprintCompiles(UBlueprint* Blueprint)
 		FString::Printf(TEXT("Blueprint '%s' failed to compile."), *Blueprint->GetName()));
 	return false;
 }
+
+#undef LOCTEXT_NAMESPACE
 

@@ -32,13 +32,13 @@ public:
 	static FString GetLabel(AActor* Actor);
 
 	/**
-	 * Sets the human-friendly name of the actor.
+	 * Sets the human-friendly name of the actor, without surrounding whitespace. Raises if the label is
+	 * empty, "None", or too long.
 	 * @param Actor The actor to modify.
 	 * @param Label The new name for the actor.
-	 * @return True if the label was updated correctly.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "ActorToolset")
-	static bool SetLabel(AActor* Actor, const FString& Label);
+	static void SetLabel(AActor* Actor, const FString& Label);
 
 	/**
 	 * Returns the list of Actor tags on an actor.
@@ -165,10 +165,11 @@ public:
 	 *
 	 * @param Component The scene component to modify.
 	 * @param Parent The new parent component. None will detach the component from its current parent.
-	 * @return True if the reparent succeeded.
+	 *     Raises if the reparent fails, for example if it would attach a component to itself or to one of its
+	 *     own descendants.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "ActorToolset")
-	static bool SetParentComponent(USceneComponent* Component, USceneComponent* Parent = nullptr);
+	static void SetParentComponent(USceneComponent* Component, USceneComponent* Parent = nullptr);
 
 	/**
 	 * Returns the bounding box of an actor.
@@ -198,12 +199,11 @@ public:
 	static UActorComponent* AddComponent(UObject* Owner, UClass* ComponentType, const FString& Name);
 
 	/**
-	 * Removes a component from an actor instance or blueprint.
+	 * Removes a component from an actor instance or blueprint. Raises if the component can't be removed.
 	 * @param Component The component to remove.
-	 * @return True if the component was successfully removed.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "ActorToolset")
-	static bool RemoveComponent(UActorComponent* Component);
+	static void RemoveComponent(UActorComponent* Component);
 
 	/**
 	 * Returns a human-readable text diff between two actors.
