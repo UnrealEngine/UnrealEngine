@@ -367,6 +367,60 @@ void UEditorActorSubsystem::SelectAllChildren(bool bRecurseChildren)
 	GUnrealEd->edactSelectAllChildren(bRecurseChildren);
 }
 
+UObject* UEditorActorSubsystem::ResolveToolDispatchTarget() const
+{
+	return GEditor ? GEditor->GetEditorSubsystem<UEditorActorSubsystem>() : nullptr;
+}
+
+TArray<AActor*> UEditorActorSubsystem::GetActorsForActorDescs(const TArray<FActorDesc>& ActorDescs)
+{
+	TArray<AActor*> Actors;
+	Actors.Init(nullptr, ActorDescs.Num());
+
+	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Not available while PIE is active."));
+		return Actors;
+	}
+	UUnrealEditorSubsystem* UnrealEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>() : nullptr;
+	UWorld* World = UnrealEditorSubsystem ? UnrealEditorSubsystem->GetEditorWorld() : nullptr;
+	if (!World)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("No editor world."));
+		return Actors;
+	}
+
+	// A descriptor built by hand may leave InstanceGuid unset, and a main level actor's instance GUID is its actor GUID.
+	TMultiMap<FGuid, int32> IndicesByInstanceGuid;
+	for (int32 Index = 0; Index < ActorDescs.Num(); ++Index)
+	{
+		const FActorDesc& ActorDesc = ActorDescs[Index];
+		const FGuid& InstanceGuid = ActorDesc.InstanceGuid.IsValid() ? ActorDesc.InstanceGuid : ActorDesc.Guid;
+		if (InstanceGuid.IsValid())
+		{
+			IndicesByInstanceGuid.Add(InstanceGuid, Index);
+		}
+	}
+	if (IndicesByInstanceGuid.IsEmpty())
+	{
+		return Actors;
+	}
+
+	// Includes hidden levels, whose actors are still loaded.
+	for (TActorIterator<AActor> It(World, AActor::StaticClass(), EActorIteratorFlags::SkipPendingKill); It && !IndicesByInstanceGuid.IsEmpty(); ++It)
+	{
+		const FGuid InstanceGuid = It->GetActorInstanceGuid();
+		TArray<int32> Indices;
+		IndicesByInstanceGuid.MultiFind(InstanceGuid, Indices);
+		for (int32 Index : Indices)
+		{
+			Actors[Index] = *It;
+		}
+		IndicesByInstanceGuid.Remove(InstanceGuid);
+	}
+	return Actors;
+}
+
 TArray<AActor*> UEditorActorSubsystem::GetAllLevelActors()
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
