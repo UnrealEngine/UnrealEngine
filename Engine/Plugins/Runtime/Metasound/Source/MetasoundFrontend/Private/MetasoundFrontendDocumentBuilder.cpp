@@ -963,6 +963,12 @@ void FMetaSoundFrontendDocumentBuilder::AddEdge(FMetasoundFrontendEdge&& InNewEd
 
 	FMetasoundFrontendDocument& Document = GetDocumentChecked();
 	FMetasoundFrontendGraph& Graph = Document.RootGraph.FindGraphChecked(PageID);
+
+#if WITH_EDITORONLY_DATA
+	Document.Metadata.ModifyContext.AddNodeIDModified(InNewEdge.FromNodeID);
+	Document.Metadata.ModifyContext.AddNodeIDModified(InNewEdge.ToNodeID);
+#endif // WITH_EDITORONLY_DATA
+
 	Graph.Edges.Add(MoveTemp(InNewEdge));
 	const int32 NewIndex = Graph.Edges.Num() - 1;
 	DocumentDelegates->FindGraphDelegatesChecked(PageID).EdgeDelegates.OnEdgeAdded.Broadcast(NewIndex);
@@ -4844,6 +4850,13 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveEdge(const FMetasoundFrontendEdge&
 		{
 			const int32 LastIndex = Edges.Num() - 1;
 			DocumentDelegates->FindGraphDelegatesChecked(PageID).EdgeDelegates.OnRemoveSwappingEdge.Broadcast(Index, LastIndex);
+
+#if WITH_EDITORONLY_DATA
+			FMetasoundFrontendDocumentModifyContext& ModifyContext = GetDocumentChecked().Metadata.ModifyContext;
+			ModifyContext.AddNodeIDModified(FoundEdge.FromNodeID);
+			ModifyContext.AddNodeIDModified(FoundEdge.ToNodeID);
+#endif // WITH_EDITORONLY_DATA
+
 			Edges.RemoveAtSwap(Index, EAllowShrinking::No);
 			return true;
 		}
@@ -6826,7 +6839,12 @@ bool FMetaSoundFrontendDocumentBuilder::SetNodeComment(const FGuid& InNodeID, FS
 {
 	if (FMetasoundFrontendNode* Node = FindNodeInternal(InNodeID, InPageID))
 	{
-		Node->Style.Display.Comment = MoveTemp(InNewComment);
+		FString& Comment = Node->Style.Display.Comment;
+		if (!Comment.Equals(InNewComment, ESearchCase::CaseSensitive))
+		{
+			Comment = MoveTemp(InNewComment);
+			GetDocumentChecked().Metadata.ModifyContext.AddNodeIDModified(InNodeID);
+		}
 		return true;
 	}
 
@@ -6837,7 +6855,12 @@ bool FMetaSoundFrontendDocumentBuilder::SetNodeCommentVisible(const FGuid& InNod
 {
 	if (FMetasoundFrontendNode* Node = FindNodeInternal(InNodeID, InPageID))
 	{
-		Node->Style.Display.bCommentVisible = bIsVisible;
+		bool& bCommentVisible = Node->Style.Display.bCommentVisible;
+		if (bCommentVisible != bIsVisible)
+		{
+			bCommentVisible = bIsVisible;
+			GetDocumentChecked().Metadata.ModifyContext.AddNodeIDModified(InNodeID);
+		}
 		return true;
 	}
 
