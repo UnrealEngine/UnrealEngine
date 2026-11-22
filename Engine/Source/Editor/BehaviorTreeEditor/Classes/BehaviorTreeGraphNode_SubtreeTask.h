@@ -18,10 +18,12 @@ class UBehaviorTreeGraphNode_SubtreeTask : public UBehaviorTreeGraphNode_Task
 {
 	GENERATED_UCLASS_BODY()
 
-	/** UBehaviorTreeGraph.UpdateCounter value of subtree graph */
+	/** ModCounter of the subtree graph the injected nodes were copied from */
+	UPROPERTY(Transient)
 	int32 SubtreeVersion;
 
-	/** path of behavior tree asset used to create injected nodes preview */
+	/** name of the behavior tree asset the injected nodes were copied from */
+	UPROPERTY(Transient)
 	FString SubtreePath;
 
 	/** updates nodes injected from subtree's root */
