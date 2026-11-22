@@ -2,22 +2,20 @@
 
 #include "ToolsetLibraryImpl.h"
 
+#include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
 #include "Components/ActorComponent.h"
 #include "Components/ChildActorComponent.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "GameFramework/Actor.h"
-#include "Internationalization/Text.h"
 #include "JsonObjectConverter.h"
 #include "JsonObjectStructInterface.h"
 #include "Misc/AssertionMacros.h"
 #include "StructUtils/InstancedStruct.h"
-#include "Templates/Function.h"
 #include "UObject/PropertyAccessUtil.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/SoftObjectPath.h"
-#include "UObject/TextProperty.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UnrealType.h"
 
@@ -115,6 +113,12 @@ public:
 	void CopyTo(void* Dest) const
 	{
 		Copy(Dest, Value);
+	}
+
+	// Discards what was converted into the copy, so the next conversion starts from Source again.
+	void ResetFrom(const void* Source)
+	{
+		Copy(Value, Source);
 	}
 
 private:
@@ -394,21 +398,31 @@ void* GetContainerElementPtr(FProperty* ContainerProp, void* ContainerMemory, in
 
 // Maps converter-collected diagnostics (relative paths) into the import context's error
 // channels, prepending Ctx.PropertyPath to produce absolute dotted paths consistent with
-// the hand-recursed paths. UnmatchedKey -> OutUnmatchedKeys, TypeMismatch -> OutConversionFailures.
+// the hand-recursed paths. UnmatchedKey -> OutUnmatchedKeys, TypeMismatch -> OutConversionFailures,
+// OutOfBounds -> a script error and OutConversionFailures.
 void MapDiagnosticsIntoChannels(
 	const FPropertyImportContext& Ctx,
 	const TArray<FJsonImportDiagnostic>& Diagnostics)
 {
 	for (const FJsonImportDiagnostic& Diagnostic : Diagnostics)
 	{
+		// An element's path starts with its index, which follows the property it indexes without a dot.
 		const FString AbsPath = Diagnostic.Path.IsEmpty()
 			? Ctx.PropertyPath
-			: Ctx.PropertyPath + TEXT(".") + Diagnostic.Path;
+			: Ctx.PropertyPath + (Diagnostic.Path.StartsWith(TEXT("[")) ? TEXT("") : TEXT(".")) + Diagnostic.Path;
 		if (Diagnostic.Kind == EJsonImportDiagnosticKind::UnmatchedKey)
 		{
 			if (Ctx.OutUnmatchedKeys)
 			{
 				Ctx.OutUnmatchedKeys->Add(FUnmatchedKey{ AbsPath, Diagnostic.Struct });
+			}
+		}
+		else if (Diagnostic.Kind == EJsonImportDiagnosticKind::OutOfBounds)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetObjectProperties: '%s' %s."), *AbsPath, *Diagnostic.Message));
+			if (Ctx.OutConversionFailures)
+			{
+				Ctx.OutConversionFailures->Add(FConversionFailure{ AbsPath, Diagnostic.Property });
 			}
 		}
 		else // TypeMismatch
@@ -622,99 +636,7 @@ bool LeafShapeFits(const FProperty& Property, const FJsonValue& Value, FString& 
 	return true;
 }
 
-bool LeafShapeMismatch(const FProperty& Property, const FProperty& /*MetaDataOwner*/, const FJsonValue& Value, const FString& Path, FString& OutProblem)
-{
-	FString Expected;
-	if (LeafShapeFits(Property, Value, Expected))
-	{
-		return false;
-	}
-
-	OutProblem = FString::Printf(TEXT("'%s' expects %s, got %s"), *Path, *Expected, *JsonKindName(Value));
-	return true;
-}
-
-// MetaDataOwner declares the bounds: the property itself, or for a TArray or TSet element the container property, since
-// UHT puts a container's metadata on the container and none on its inner element property.
-bool LeafValueBreaksBounds(const FProperty& Property, const FProperty& MetaDataOwner, const FJsonValue& Value, const FString& Path, FString& OutProblem)
-{
-	static const FName NAME_ClampMin = "ClampMin";
-	static const FName NAME_ClampMax = "ClampMax";
-	static const FName NAME_MaxLength = "MaxLength";
-
-	if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(&Property))
-	{
-		const bool bHasMin = MetaDataOwner.HasMetaData(NAME_ClampMin);
-		const bool bHasMax = MetaDataOwner.HasMetaData(NAME_ClampMax);
-		double Number = 0.0;
-		if ((!bHasMin && !bHasMax) || !Value.TryGetNumber(Number))
-		{
-			return false;
-		}
-
-		const double Min = bHasMin ? MetaDataOwner.GetDoubleMetaData(NAME_ClampMin) : 0.0;
-		const double Max = bHasMax ? MetaDataOwner.GetDoubleMetaData(NAME_ClampMax) : 0.0;
-		const bool bStoresFloat = NumericProperty->IsA<FFloatProperty>();
-		const double Stored = bStoresFloat ? static_cast<double>(static_cast<float>(Number)) : Number;
-		const double StoredMin = bStoresFloat ? static_cast<double>(static_cast<float>(Min)) : Min;
-		const double StoredMax = bStoresFloat ? static_cast<double>(static_cast<float>(Max)) : Max;
-		if ((!bHasMin || Stored >= StoredMin) && (!bHasMax || Stored <= StoredMax))
-		{
-			return false;
-		}
-
-		const TCHAR* NumberKind = NumericProperty->IsInteger() ? TEXT("an integer") : TEXT("a number");
-		const FString Got = FString::SanitizeFloat(Number, 0);
-		if (bHasMin && bHasMax)
-		{
-			OutProblem = FString::Printf(TEXT("'%s' takes %s from %s to %s, got %s"), *Path, NumberKind, *FString::SanitizeFloat(Min, 0), *FString::SanitizeFloat(Max, 0), *Got);
-		}
-		else if (bHasMin)
-		{
-			OutProblem = FString::Printf(TEXT("'%s' takes %s of at least %s, got %s"), *Path, NumberKind, *FString::SanitizeFloat(Min, 0), *Got);
-		}
-		else
-		{
-			OutProblem = FString::Printf(TEXT("'%s' takes %s of at most %s, got %s"), *Path, NumberKind, *FString::SanitizeFloat(Max, 0), *Got);
-		}
-		return true;
-	}
-
-	const int32 MaxLength = MetaDataOwner.GetIntMetaData(NAME_MaxLength);
-	if (MaxLength <= 0)
-	{
-		return false;
-	}
-
-	FString VisibleText;
-	FText ParsedText;
-	const TSharedPtr<FJsonObject>* TextObject = nullptr;
-	if ((Value.Type == EJson::String || Value.Type == EJson::Number) && Value.TryGetString(VisibleText))
-	{
-		if (Property.IsA<FTextProperty>() && FTextStringHelper::ReadFromBuffer(*VisibleText, ParsedText))
-		{
-			VisibleText = ParsedText.ToString();
-		}
-	}
-	else if (Property.IsA<FTextProperty>() && Value.TryGetObject(TextObject) && FJsonObjectConverter::GetTextFromObject(TextObject->ToSharedRef(), ParsedText))
-	{
-		VisibleText = ParsedText.ToString();
-	}
-	else
-	{
-		return false;
-	}
-
-	if (VisibleText.Len() <= MaxLength)
-	{
-		return false;
-	}
-
-	OutProblem = FString::Printf(TEXT("'%s' takes at most %d characters, got %d"), *Path, MaxLength, VisibleText.Len());
-	return true;
-}
-
-bool FindLeafProblem(const FProperty& Property, const FProperty& MetaDataOwner, const TSharedPtr<FJsonValue>& Value, const FString& Path, TFunctionRef<bool(const FProperty&, const FProperty&, const FJsonValue&, const FString&, FString&)> LeafProblem, FString& OutProblem)
+bool FindLeafShapeMismatch(const FProperty& Property, const TSharedPtr<FJsonValue>& Value, const FString& Path, FString& OutProblem)
 {
 	if (!Value.IsValid() || Value->Type == EJson::Null)
 	{
@@ -745,8 +667,7 @@ bool FindLeafProblem(const FProperty& Property, const FProperty& MetaDataOwner, 
 
 		for (int32 Index = 0; Index < Elements->Num(); ++Index)
 		{
-			// The elements' metadata is on this property, not on Inner
-			if (FindLeafProblem(*Inner, Property, (*Elements)[Index], FString::Printf(TEXT("%s[%d]"), *Path, Index), LeafProblem, OutProblem))
+			if (FindLeafShapeMismatch(*Inner, (*Elements)[Index], FString::Printf(TEXT("%s[%d]"), *Path, Index), OutProblem))
 			{
 				return true;
 			}
@@ -755,31 +676,14 @@ bool FindLeafProblem(const FProperty& Property, const FProperty& MetaDataOwner, 
 		return false;
 	}
 
-	return LeafProblem(Property, MetaDataOwner, *Value, Path, OutProblem);
-}
-
-bool FindLeafShapeMismatch(const FProperty& Property, const TSharedPtr<FJsonValue>& Value, const FString& Path, FString& OutProblem)
-{
-	return FindLeafProblem(Property, Property, Value, Path, &LeafShapeMismatch, OutProblem);
-}
-
-bool FindLeafBoundsViolation(const FProperty& Property, const TSharedPtr<FJsonValue>& Value, const FString& Path, FString& OutProblem)
-{
-	// An element of a TArray or TSet arrives here on its own when the import edits elements in place, and its metadata is
-	// on the container that owns it.
-	const FProperty* Owner = Property.GetOwner<FProperty>();
-	const FProperty& MetaDataOwner = Owner && (Owner->IsA<FArrayProperty>() || Owner->IsA<FSetProperty>()) ? *Owner : Property;
-	return FindLeafProblem(Property, MetaDataOwner, Value, Path, &LeafValueBreaksBounds, OutProblem);
-}
-
-void RefuseValue(const FPropertyImportContext& Ctx, const FString& FailurePath, const FProperty* Property, const FString& Problem)
-{
-	UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetObjectProperties: %s."), *Problem));
-
-	if (Ctx.OutConversionFailures)
+	FString Expected;
+	if (LeafShapeFits(Property, *Value, Expected))
 	{
-		Ctx.OutConversionFailures->Add(FConversionFailure{ FailurePath, Property });
+		return false;
 	}
+
+	OutProblem = FString::Printf(TEXT("'%s' expects %s, got %s"), *Path, *Expected, *JsonKindName(*Value));
+	return true;
 }
 
 // Converts NewJson into Scratch, a copy of the value at PropertyMemory, so a refused conversion never reaches the live value.
@@ -801,7 +705,13 @@ EJsonConversion ConvertJsonAside(
 	FString ShapeProblem;
 	if (FindLeafShapeMismatch(*Property, NewJson, FailurePath, ShapeProblem))
 	{
-		RefuseValue(Ctx, FailurePath, Property, ShapeProblem);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetObjectProperties: %s."), *ShapeProblem));
+
+		if (Ctx.OutConversionFailures)
+		{
+			Ctx.OutConversionFailures->Add(FConversionFailure{ FailurePath, Property });
+		}
+
 		return EJsonConversion::Failed;
 	}
 
@@ -814,7 +724,20 @@ EJsonConversion ConvertJsonAside(
 	}
 
 	TArray<FJsonImportDiagnostic> Diagnostics;
-	const bool bConverted = JsonDataToProperty(NewJson, Property, Scratch.Get(), Ctx.Object, &Diagnostics);
+	bool bConverted = JsonDataToProperty(NewJson, Property, Scratch.Get(), Ctx.Object, &Diagnostics, EJsonObjectImportFlags::EnforceDeclaredBounds);
+
+	// A value that leaves the live one as it is breaks no bound of this request's making, so a live value outside its
+	// bounds can be written back, as when a caller reads an object, edits another field and sends the whole of it again.
+	if (!bConverted && !Diagnostics.IsEmpty() && Algo::AllOf(Diagnostics, [](const FJsonImportDiagnostic& Diagnostic) { return Diagnostic.Kind == EJsonImportDiagnosticKind::OutOfBounds; }))
+	{
+		Scratch.ResetFrom(PropertyMemory);
+		TArray<FJsonImportDiagnostic> UnboundedDiagnostics;
+		if (JsonDataToProperty(NewJson, Property, Scratch.Get(), Ctx.Object, &UnboundedDiagnostics) && UnboundedDiagnostics.IsEmpty() && Scratch.IsIdenticalTo(PropertyMemory))
+		{
+			Diagnostics.Reset();
+			bConverted = true;
+		}
+	}
 
 	MapDiagnosticsIntoChannels(Ctx, Diagnostics);
 	if (!bConverted && Diagnostics.IsEmpty() && Ctx.OutConversionFailures)
@@ -822,13 +745,7 @@ EJsonConversion ConvertJsonAside(
 		Ctx.OutConversionFailures->Add(FConversionFailure{ FailurePath, Property });
 	}
 
-	EJsonConversion Result = !bConverted || !Diagnostics.IsEmpty() ? EJsonConversion::Failed : Scratch.IsIdenticalTo(PropertyMemory) ? EJsonConversion::Unchanged : EJsonConversion::Changed;
-	FString BoundsProblem;
-	if (Result == EJsonConversion::Changed && FindLeafBoundsViolation(*Property, NewJson, FailurePath, BoundsProblem))
-	{
-		RefuseValue(Ctx, FailurePath, Property, BoundsProblem);
-		Result = EJsonConversion::Failed;
-	}
+	const EJsonConversion Result = !bConverted || !Diagnostics.IsEmpty() ? EJsonConversion::Failed : Scratch.IsIdenticalTo(PropertyMemory) ? EJsonConversion::Unchanged : EJsonConversion::Changed;
 	if (bMayCreateSubObjects && Result != EJsonConversion::Changed)
 	{
 		ForEachObjectWithOuter(Ctx.Object, [&SubObjectsBefore](UObject* SubObject)
