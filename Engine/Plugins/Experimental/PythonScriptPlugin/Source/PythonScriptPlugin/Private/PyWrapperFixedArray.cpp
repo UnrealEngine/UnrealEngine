@@ -197,6 +197,14 @@ int FPyWrapperFixedArray::Init(FPyWrapperFixedArray* InSelf, const PyUtil::FProp
 		return -1;
 	}
 
+	// Reject a zero length before the engine asserts during property creation, and before Deinit so a failed
+	// reinitialization keeps the existing array
+	if (InLen <= 0)
+	{
+		PyUtil::SetPythonError(PyExc_ValueError, InSelf, *FString::Printf(TEXT("A fixed array needs a length of at least 1, not %d"), InLen));
+		return -1;
+	}
+
 	Deinit(InSelf);
 
 	const int BaseInit = FPyWrapperBase::Init(InSelf);
@@ -719,7 +727,6 @@ PyTypeObject InitializePyWrapperFixedArrayType()
 				return ValidateLenResult;
 			}
 
-			ArrayLen = FMath::Max(ArrayLen, 1);
 			return FPyWrapperFixedArray::Init(InSelf, ArrayPropDef, ArrayLen);
 		}
 
