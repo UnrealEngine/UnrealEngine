@@ -4,6 +4,7 @@
 #include "StateTreeTestBase.h"
 #include "StateTreeTestBlueprintNodes.h"
 #include "StateTreeTestScriptErrors.h"
+#include "StateTreeTestTransactions.h"
 #include "StateTreeTestTypes.h"
 
 #include "Blueprint/StateTreeConditionBlueprintBase.h"
@@ -11,6 +12,7 @@
 #include "Blueprint/StateTreeEvaluatorBlueprintBase.h"
 #include "Blueprint/StateTreeTaskBlueprintBase.h"
 #include "Considerations/StateTreeCommonConsiderations.h"
+#include "Misc/Optional.h"
 #include "StateTree.h"
 #include "StateTreeEditorData.h"
 #include "StateTreeExecutionTypes.h"
@@ -146,6 +148,12 @@ struct FStateTreeTest_SchemaScripting_AddersEnforceSchema : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
 	{
+		// Transition condition edits open an editor transaction when there is an editor.
+		TOptional<FScopedTestTransactionBuffer> Transactions;
+		if (GEditor)
+		{
+			Transactions.Emplace();
+		}
 		UStateTree& StateTree = NewStateTree();
 		UStateTreeEditorData* EditorData = Cast<UStateTreeEditorData>(StateTree.EditorData);
 		AITEST_NOT_NULL(TEXT("The tree has editor data"), EditorData);
@@ -167,8 +175,12 @@ struct FStateTreeTest_SchemaScripting_AddersEnforceSchema : FStateTreeTestBase
 		AITEST_TRUE(TEXT("An allowed Blueprint evaluator is added"), Adds([EditorData, &Classes]() { return EditorData->K2_AddBlueprintEvaluator(Classes.Evaluator); }));
 		AITEST_TRUE(TEXT("An allowed global task is added"), Adds([EditorData]() { return EditorData->K2_AddGlobalTask(FTestTask_PrintValue::StaticStruct()); }));
 		AITEST_TRUE(TEXT("An allowed Blueprint global task is added"), Adds([EditorData, &Classes]() { return EditorData->K2_AddBlueprintGlobalTask(Classes.Task); }));
+		const FGuid Transition = Root.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::Succeeded).ID;
+		AITEST_TRUE(TEXT("An allowed transition condition is added"), Adds([&Root, Transition]() { return Root.K2_AddTransitionCondition(Transition, FTestCondition_PrintValue::StaticStruct()); }));
+		AITEST_TRUE(TEXT("An allowed Blueprint transition condition is added"), Adds([&Root, Transition, &Classes]() { return Root.K2_AddBlueprintTransitionCondition(Transition, Classes.Condition); }));
 
 		const int32 TaskCount = Root.Tasks.Num();
+		const int32 TransitionConditionCount = Root.Transitions[0].Conditions.Num();
 		const int32 ConditionCount = Root.EnterConditions.Num();
 		const int32 ConsiderationCount = Root.Considerations.Num();
 		const int32 EvaluatorCount = EditorData->Evaluators.Num();
@@ -180,6 +192,7 @@ struct FStateTreeTest_SchemaScripting_AddersEnforceSchema : FStateTreeTestBase
 		AITEST_TRUE(TEXT("A consideration the schema refuses"), Refuses([&Root]() { return Root.K2_AddConsideration(FStateTreeEnumInputConsideration::StaticStruct()); }, TEXT("does not allow consideration 'StateTreeEnumInputConsideration'")));
 		AITEST_TRUE(TEXT("An evaluator the schema refuses"), Refuses([EditorData]() { return EditorData->K2_AddEvaluator(FTestEval_Custom::StaticStruct()); }, TEXT("does not allow evaluator 'TestEval_Custom'")));
 		AITEST_TRUE(TEXT("A global task the schema refuses"), Refuses([EditorData]() { return EditorData->K2_AddGlobalTask(FTestTask_StopTree::StaticStruct()); }, TEXT("does not allow global task 'TestTask_StopTree'")));
+		AITEST_TRUE(TEXT("A transition condition the schema refuses"), Refuses([&Root, Transition]() { return Root.K2_AddTransitionCondition(Transition, FTestCondition_PropertyRefOnNodeAndInstance::StaticStruct()); }, TEXT("does not allow transition condition 'TestCondition_PropertyRefOnNodeAndInstance'")));
 
 		const TArray<TObjectPtr<const UClass>> AllowedClasses = Schema.AllowedClasses;
 		Schema.AllowedClasses.Reset();
@@ -188,6 +201,7 @@ struct FStateTreeTest_SchemaScripting_AddersEnforceSchema : FStateTreeTestBase
 		AITEST_TRUE(TEXT("A Blueprint consideration the schema refuses"), Refuses([&Root, &Classes]() { return Root.K2_AddBlueprintConsideration(Classes.Consideration); }, *FString::Printf(TEXT("does not allow Blueprint consideration '%s'"), *GetNameSafe(Classes.Consideration))));
 		AITEST_TRUE(TEXT("A Blueprint evaluator the schema refuses"), Refuses([EditorData, &Classes]() { return EditorData->K2_AddBlueprintEvaluator(Classes.Evaluator); }, *FString::Printf(TEXT("does not allow Blueprint evaluator '%s'"), *GetNameSafe(Classes.Evaluator))));
 		AITEST_TRUE(TEXT("A Blueprint global task the schema refuses"), Refuses([EditorData, &Classes]() { return EditorData->K2_AddBlueprintGlobalTask(Classes.Task); }, *FString::Printf(TEXT("does not allow Blueprint global task '%s'"), *GetNameSafe(Classes.Task))));
+		AITEST_TRUE(TEXT("A Blueprint transition condition the schema refuses"), Refuses([&Root, Transition, &Classes]() { return Root.K2_AddBlueprintTransitionCondition(Transition, Classes.Condition); }, *FString::Printf(TEXT("does not allow Blueprint transition condition '%s'"), *GetNameSafe(Classes.Condition))));
 		Schema.AllowedClasses = AllowedClasses;
 
 		AITEST_TRUE(TEXT("A None task"), Refuses([&Root]() { return Root.K2_AddTask(nullptr); }, TEXT("Pass the task struct to add; got None.")));
@@ -200,12 +214,19 @@ struct FStateTreeTest_SchemaScripting_AddersEnforceSchema : FStateTreeTestBase
 		AITEST_TRUE(TEXT("A None Blueprint evaluator"), Refuses([EditorData]() { return EditorData->K2_AddBlueprintEvaluator(nullptr); }, TEXT("Pass the Blueprint evaluator class to add; got None.")));
 		AITEST_TRUE(TEXT("A None global task"), Refuses([EditorData]() { return EditorData->K2_AddGlobalTask(nullptr); }, TEXT("Pass the global task struct to add; got None.")));
 		AITEST_TRUE(TEXT("A None Blueprint global task"), Refuses([EditorData]() { return EditorData->K2_AddBlueprintGlobalTask(nullptr); }, TEXT("Pass the Blueprint global task class to add; got None.")));
+		AITEST_TRUE(TEXT("A None transition condition"), Refuses([&Root, Transition]() { return Root.K2_AddTransitionCondition(Transition, nullptr); }, TEXT("Pass the transition condition struct to add; got None.")));
+		AITEST_TRUE(TEXT("A None Blueprint transition condition"), Refuses([&Root, Transition]() { return Root.K2_AddBlueprintTransitionCondition(Transition, nullptr); }, TEXT("Pass the Blueprint transition condition class to add; got None.")));
 
 		AITEST_TRUE(TEXT("A condition struct as a task"), Refuses([&Root]() { return Root.K2_AddTask(FTestCondition_PrintValue::StaticStruct()); }, TEXT("is not a State Tree task struct")));
 		AITEST_TRUE(TEXT("A task struct as an enter condition"), Refuses([&Root]() { return Root.K2_AddEnterCondition(FTestTask_PrintValue::StaticStruct()); }, TEXT("is not a State Tree enter condition struct")));
 		AITEST_TRUE(TEXT("A task struct as a consideration"), Refuses([&Root]() { return Root.K2_AddConsideration(FTestTask_PrintValue::StaticStruct()); }, TEXT("is not a State Tree consideration struct")));
 		AITEST_TRUE(TEXT("A task struct as an evaluator"), Refuses([EditorData]() { return EditorData->K2_AddEvaluator(FTestTask_PrintValue::StaticStruct()); }, TEXT("is not a State Tree evaluator struct")));
 		AITEST_TRUE(TEXT("A condition struct as a global task"), Refuses([EditorData]() { return EditorData->K2_AddGlobalTask(FTestCondition_PrintValue::StaticStruct()); }, TEXT("is not a State Tree global task struct")));
+		AITEST_TRUE(TEXT("A task struct as a transition condition"), Refuses([&Root, Transition]() { return Root.K2_AddTransitionCondition(Transition, FTestTask_PrintValue::StaticStruct()); }, TEXT("is not a State Tree transition condition struct")));
+		AITEST_TRUE(TEXT("A condition wrapper as a transition condition"), Refuses([&Root, Transition]() { return Root.K2_AddTransitionCondition(Transition, FStateTreeBlueprintConditionWrapper::StaticStruct()); }, TEXT("add the Blueprint class instead")));
+		AITEST_TRUE(TEXT("An abstract Blueprint transition condition"), Refuses([&Root, Transition]() { return Root.K2_AddBlueprintTransitionCondition(Transition, UStateTreeConditionBlueprintBase::StaticClass()); }, TEXT("Blueprint transition condition class 'StateTreeConditionBlueprintBase' is abstract")));
+		AITEST_TRUE(TEXT("The base condition struct as a transition condition"), Refuses([&Root, Transition]() { return Root.K2_AddTransitionCondition(Transition, FStateTreeConditionBase::StaticStruct()); },
+			TEXT("'StateTreeConditionBase' is a base State Tree transition condition struct without instance data, which the compiler refuses; pass a struct derived from it.")));
 
 		AITEST_TRUE(TEXT("A task wrapper"), Refuses([&Root]() { return Root.K2_AddTask(FStateTreeBlueprintTaskWrapper::StaticStruct()); }, TEXT("add the Blueprint class instead")));
 		AITEST_TRUE(TEXT("A condition wrapper"), Refuses([&Root]() { return Root.K2_AddEnterCondition(FStateTreeBlueprintConditionWrapper::StaticStruct()); }, TEXT("add the Blueprint class instead")));
@@ -226,6 +247,8 @@ struct FStateTreeTest_SchemaScripting_AddersEnforceSchema : FStateTreeTestBase
 		AITEST_TRUE(TEXT("Blueprint considerations the schema forbids"), Refuses([&Root, &Classes]() { return Root.K2_AddBlueprintConsideration(Classes.Consideration); }, TEXT("does not allow utility considerations.")));
 		AITEST_TRUE(TEXT("Evaluators the schema forbids"), Refuses([EditorData]() { return EditorData->K2_AddEvaluator(FTestEval_A::StaticStruct()); }, TEXT("does not allow evaluators.")));
 		AITEST_TRUE(TEXT("Blueprint evaluators the schema forbids"), Refuses([EditorData, &Classes]() { return EditorData->K2_AddBlueprintEvaluator(Classes.Evaluator); }, TEXT("does not allow evaluators.")));
+		AITEST_TRUE(TEXT("A schema that forbids enter conditions still allows transition conditions, as the editor does"), Adds([&Root, Transition]() { return Root.K2_AddTransitionCondition(Transition, FTestCondition_PrintValue::StaticStruct()); }));
+		AITEST_TRUE(TEXT("And Blueprint transition conditions"), Adds([&Root, Transition, &Classes]() { return Root.K2_AddBlueprintTransitionCondition(Transition, Classes.Condition); }));
 		Schema.bAllowOptionalFeatures = true;
 
 		Schema.bAllowMultipleTasks = false;
@@ -241,6 +264,7 @@ struct FStateTreeTest_SchemaScripting_AddersEnforceSchema : FStateTreeTestBase
 		AITEST_EQUAL(TEXT("Refusals add no consideration"), Root.Considerations.Num(), ConsiderationCount);
 		AITEST_EQUAL(TEXT("Refusals add no evaluator"), EditorData->Evaluators.Num(), EvaluatorCount);
 		AITEST_EQUAL(TEXT("Refusals add no global task"), EditorData->GlobalTasks.Num(), GlobalTaskCount);
+		AITEST_EQUAL(TEXT("Refusals add no transition condition; the two added while enter conditions were forbidden are the only new ones"), Root.Transitions[0].Conditions.Num(), TransitionConditionCount + 2);
 		AITEST_TRUE(TEXT("Child has no refused task"), Child.Tasks.IsEmpty());
 
 		Schema.bAllowMultipleTasks = false;

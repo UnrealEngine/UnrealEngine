@@ -457,6 +457,52 @@ public:
 	 */
 	UE_API FStateTreeTransition& AddTransition(const EStateTreeTransitionTrigger InTrigger, const FGameplayTag InEventTag, const EStateTreeTransitionType InType, const UStateTreeState* InState = nullptr);
 
+	/**
+	 * Adds a transition to this state.
+	 * @param TargetState The state a Go To State transition goes to, in the same State Tree. Pass None for the other types.
+	 * @param EventTag The event an On Event transition waits for. Pass an empty tag for the other triggers.
+	 * @return The ID of the new transition.
+	 * @note This and the transition functions below edit as the editor does: in their own transaction, marking the tree modified.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "AddTransition"))
+	UE_API FGuid K2_AddTransition(EStateTreeTransitionTrigger Trigger, EStateTreeTransitionType TransitionType, UStateTreeState* TargetState, FGameplayTag EventTag);
+
+	/**
+	 * Moves an existing transition to a specific location in the transition list. Of the transitions that trigger together, the first of the highest priority is taken.
+	 * @return true if moved; false when the transition is already at that index.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "MoveTransition"))
+	UE_API bool K2_MoveTransition(FGuid Transition, int32 Index);
+
+	/** Removes an existing transition with its conditions. */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "RemoveTransition"))
+	UE_API bool K2_RemoveTransition(FGuid Transition);
+
+	/**
+	 * Adds a condition of specified type to a transition of this state.
+	 * @return The ID of the new condition.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "AddTransitionCondition"))
+	UE_API FGuid K2_AddTransitionCondition(FGuid Transition, UScriptStruct* Condition);
+
+	/**
+	 * Adds a Blueprint condition of specified type to a transition of this state.
+	 * @return The ID of the new condition.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "AddBlueprintTransitionCondition"))
+	UE_API FGuid K2_AddBlueprintTransitionCondition(FGuid Transition, TSubclassOf<UStateTreeConditionBlueprintBase> Condition);
+
+	/**
+	 * Moves an existing condition to a specific location in a transition's condition list.
+	 * @return true if moved; false when the condition is already at that index.
+	 */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "MoveTransitionCondition"))
+	UE_API bool K2_MoveTransitionCondition(FGuid Transition, FGuid Condition, int32 Index);
+
+	/** Removes an existing condition from a transition of this state. */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "RemoveTransitionCondition"))
+	UE_API bool K2_RemoveTransitionCondition(FGuid Transition, FGuid Condition);
+
 private:
 	void AddTransitionImpl(FStateTreeTransition& Transition);
 
