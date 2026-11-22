@@ -44,9 +44,12 @@ struct FStepId
 			return false;
 		}
 		// Whether two literals share an address is not a constant expression.
-		if (!std::is_constant_evaluated() && Name == Other.Name)
+		if !consteval
 		{
-			return true;
+			if (Name == Other.Name)
+			{
+				return true;
+			}
 		}
 		const ANSICHAR* A = Name;
 		const ANSICHAR* B = Other.Name;
