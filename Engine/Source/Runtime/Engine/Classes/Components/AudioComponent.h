@@ -643,6 +643,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
 	ENGINE_API void SetSubmixSend(USoundSubmixBase* Submix, float SendLevel);
 
+	/** Sends from SetSubmixSend waiting for the next Play. Empty while playing, as Play hands them to the sound. */
+	const TArray<FSoundSubmixSendInfo>& GetPendingSubmixSends() const
+	{
+		return PendingSubmixSends;
+	}
+
 	/** Allows designers to target a specific Audio Component instance’s sound and set the send level (volume of sound copied)
 	 *  to the indicated Source Bus. If the Source Bus is not already part of the sound’s sends, the reference will be added to
 	 *  this instance’s Override sends. This particular send occurs before the Source Effect processing chain.
