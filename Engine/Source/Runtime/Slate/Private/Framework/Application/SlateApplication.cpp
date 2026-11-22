@@ -61,6 +61,8 @@
 #include "Styling/StarshipCoreStyle.h"
 #include "Styling/UMGCoreStyle.h"
 
+#include <type_traits>
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SlateApplication)
 
 #ifndef SLATE_HAS_WIDGET_REFLECTOR
@@ -289,6 +291,11 @@ public:
 			return Target;
 		}
 
+		TSharedPtr<SWidget> GetTargetWidget() const
+		{
+			return Target.Widget;
+		}
+
 		const FWidgetPath& GetRoutingPath() const
 		{
 			return RoutingPath;
@@ -333,6 +340,11 @@ public:
 			return FWidgetAndPointer(RoutingPath.Widgets[WidgetIndex], RoutingPath.GetVirtualPointerPosition(WidgetIndex));
 		}
 
+		TSharedPtr<SWidget> GetTargetWidget() const
+		{
+			return RoutingPath.IsValid() ? TSharedPtr<SWidget>(RoutingPath.Widgets.Last().Widget) : nullptr;
+		}
+
 		const FWidgetPath& GetRoutingPath() const
 		{
 			return RoutingPath;
@@ -374,6 +386,11 @@ public:
 			return FWidgetAndPointer(RoutingPath.Widgets[WidgetIndex], RoutingPath.GetVirtualPointerPosition(WidgetIndex));
 		}
 		
+		TSharedPtr<SWidget> GetTargetWidget() const
+		{
+			return RoutingPath.IsValid() ? TSharedPtr<SWidget>(RoutingPath.Widgets.Last().Widget) : nullptr;
+		}
+
 		const FWidgetPath& GetRoutingPath() const
 		{
 			return RoutingPath;
@@ -415,6 +432,11 @@ public:
 			return FWidgetAndPointer(RoutingPath.Widgets[WidgetIndex], RoutingPath.GetVirtualPointerPosition(WidgetIndex));
 		}
 
+		TSharedPtr<SWidget> GetTargetWidget() const
+		{
+			return RoutingPath.IsValid() ? TSharedPtr<SWidget>(RoutingPath.Widgets.Last().Widget) : nullptr;
+		}
+
 		const FWidgetPath& GetRoutingPath() const
 		{
 			return RoutingPath;
@@ -452,7 +474,8 @@ public:
 		ReplyType Reply = ReplyType::Unhandled();
 		const FWidgetPath& RoutingPath = RoutingPolicy.GetRoutingPath();
 		const FWidgetPath* WidgetsUnderCursor = RoutingPolicy.GetWidgetsUnderCursor();
-		
+		TScopeCounter<int32> RoutingDepth(ThisApplication->InputRoutingDepth);
+
 #if WITH_SLATE_DEBUGGING
 		FSlateDebugging::FScopeRouteInputEvent Scope(DebuggingInputEvent, RoutingPolicyType::Name);
 #endif
@@ -474,6 +497,21 @@ public:
 				Reply = Lambda(ArrangedWidget, EventCopy).SetHandler(ArrangedWidget.Widget);
 				ProcessReply(ThisApplication, RoutingPath, Reply, WidgetsUnderCursor, &EventCopy);
 			}
+		}
+
+		if (ThisApplication->InputRoutedDelegate.IsBound())
+		{
+			FSlateInputRoutedArgs Args;
+			Args.Event = DebuggingInputEvent;
+			Args.RoutingPolicy = RoutingPolicyType::Name;
+			Args.InputEvent = &EventCopy;
+			Args.Target = RoutingPolicy.GetTargetWidget();
+			Args.bCanBeHandled = !std::is_same_v<ReplyType, FNoReply>;
+			Args.bHandled = Reply.IsEventHandled();
+			// The policy has already moved past the handler, so read it back from the reply.
+			Args.Handler = Args.bHandled ? Reply.GetHandler() : nullptr;
+			Args.InputDepth = ThisApplication->InputRoutingDepth;
+			ThisApplication->InputRoutedDelegate.Broadcast(Args);
 		}
 
 		return Reply;
@@ -1747,6 +1785,10 @@ void FSlateApplication::TickPlatform(float DeltaTime)
 	SCOPED_NAMED_EVENT_TEXT("Slate::TickPlatform", FColor::Magenta);
 	CSV_SCOPED_TIMING_STAT(Slate, TickPlatform);
 
+	// Input delivered or generated here (platform messages, synthesized cursor moves, gestures) comes from outside Slate,
+	// even when a modal window or a slow task ticks from inside a routing pass, so it starts a new input depth.
+	TGuardValue<int32> PlatformInputDepth(InputRoutingDepth, 0);
+
 #if WITH_ACCESSIBILITY
 	{
 		// We ensure to only call this in TickType::All to avoid the movie thread also calling this unnecessarily 
@@ -1913,6 +1955,8 @@ void FSlateApplication::TickAndDrawWidgets(float DeltaTime)
 
 void FSlateApplication::PumpMessages()
 {
+	// Input the platform delivers here comes from outside Slate, whatever is running when this is called.
+	TGuardValue<int32> PlatformInputDepth(InputRoutingDepth, 0);
 	PlatformApplication->PumpMessages( GetDeltaTime() );
 }
 
@@ -5573,6 +5617,8 @@ FReply FSlateApplication::RoutePointerDownEvent(const FWidgetPath& WidgetsUnderP
 		// When we perform a touch begin, we need to also send a mouse enter as if it were a cursor.
 		if (PointerEvent.IsTouchEvent() && !IsFakingTouchEvents())
 		{
+			// These notifications skip routing, so input a widget sends from one would otherwise report as sent from outside Slate.
+			TScopeCounter<int32> RoutingDepth(InputRoutingDepth);
 			for (int32 WidgetIndex = WidgetsUnderPointer.Widgets.Num() - 1; WidgetIndex >= 0; --WidgetIndex)
 			{
 				const FArrangedWidget& TargetWidget = WidgetsUnderPointer.Widgets[WidgetIndex];
@@ -5852,6 +5898,8 @@ bool FSlateApplication::RoutePointerMoveEvent(const FWidgetPath& WidgetsUnderPoi
 	// If we are doing a drag and drop, we will send this event instead.
 	TSharedPtr<FDragDropOperation> DragDropContent = SlateUser->GetDragDropContent();
 	{
+		// These notifications skip routing, so input a widget sends from one would otherwise report as sent from outside Slate.
+		TScopeCounter<int32> RoutingDepth(InputRoutingDepth);
 		FDragDropEvent DragDropEvent(PointerEvent, DragDropContent);
 		// Switch worlds widgets in the current path
 		FScopedSwitchWorldHack SwitchWorld(LastWidgetsUnderPointer.Window.Pin());
@@ -5988,7 +6036,7 @@ bool FSlateApplication::RoutePointerMoveEvent(const FWidgetPath& WidgetsUnderPoi
 #endif
 				}
 				return TempReply;
-			}, ESlateDebuggingInputEvent::MouseEnter);
+			}, ESlateDebuggingInputEvent::MouseMove);
 		bHandled = Reply.IsEventHandled();
 	}
 	else
@@ -7876,13 +7924,40 @@ void FSlateApplication::NavigateFromWidgetUnderCursor(const uint32 InUserIndex, 
 	}
 }
 
+namespace UE::Slate::Private
+{
+	/** The preprocessors a loop calls, copied since registrations can be applied to the list before the loop is done with it. */
+	using FInputProcessorSnapshot = TArray<TSharedPtr<IInputProcessor>, TInlineAllocator<16>>;
+
+	/**
+	 * True for a preprocessor of a loop's copy that is no longer registered, so the loop skips it:
+	 * its owner may already have released state the preprocessor still points to.
+	 * One unregistered and registered again since the copy is live again, so it is called.
+	 */
+	bool IsInputProcessorUnregistered(const TSharedPtr<IInputProcessor>& Processor, const TArray<TSharedPtr<IInputProcessor>>& RegisteredProcessors,
+		const TArray<TSharedPtr<IInputProcessor>>& ProcessorsPendingRemoval)
+	{
+		return ProcessorsPendingRemoval.Contains(Processor) || !RegisteredProcessors.Contains(Processor);
+	}
+}
+
 void FSlateApplication::InputPreProcessorsHelper::Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor)
 {
 	TGuardValue<bool> IteratingGuard(bIsIteratingPreProcessors, true);
 
-	for (const TSharedPtr<IInputProcessor>& Processor : InputPreProcessorsIteratorList)
+	// A copy, since input a preprocessor sends from its tick runs a preprocessor loop, which applies pending registrations to the list.
+	const UE::Slate::Private::FInputProcessorSnapshot Processors(InputPreProcessorsIteratorList);
+	const uint32 RemovalsAtCopy = RemovalSerial;
+	const bool bRemovalPendingAtCopy = !ProcessorsPendingRemoval.IsEmpty();
+	for (const TSharedPtr<IInputProcessor>& Processor : Processors)
 	{
-		Processor->Tick(DeltaTime, SlateApp, Cursor);
+		// Only search the lists when a removal was pending at the copy or something was unregistered during this loop.
+		const bool bRemovalPossible = bRemovalPendingAtCopy || RemovalSerial != RemovalsAtCopy;
+		if (!bRemovalPossible
+			|| !UE::Slate::Private::IsInputProcessorUnregistered(Processor, InputPreProcessorsIteratorList, ProcessorsPendingRemoval))
+		{
+			Processor->Tick(DeltaTime, SlateApp, Cursor);
+		}
 	}
 }
 
@@ -8009,6 +8084,7 @@ void FSlateApplication::InputPreProcessorsHelper::AddInternal(const FInputPrepro
 
 void FSlateApplication::InputPreProcessorsHelper::Remove(TSharedPtr<IInputProcessor> InputProcessor)
 {
+	++RemovalSerial;
 	if (bIsIteratingPreProcessors)
 	{
 		ProcessorsPendingRemoval.Add(InputProcessor);
@@ -8031,6 +8107,7 @@ void FSlateApplication::InputPreProcessorsHelper::Remove(TSharedPtr<IInputProces
 
 void FSlateApplication::InputPreProcessorsHelper::RemoveAll()
 {
+	++RemovalSerial;
 	if (bIsIteratingPreProcessors)
 	{
 		for (const FProcessorTypeStorage& Storage : InputPreProcessors)
@@ -8066,10 +8143,27 @@ int32 FSlateApplication::InputPreProcessorsHelper::Find(TSharedPtr<IInputProcess
 bool FSlateApplication::InputPreProcessorsHelper::PreProcessInput(ESlateDebuggingInputEvent InputEvent, const FInputEvent* InInputEvent, TFunctionRef<bool(IInputProcessor&)> InputProcessFunc)
 {
 	TGuardValue<bool> IteratingGuard(bIsIteratingPreProcessors, true);
+	FSlateApplication& SlateApplication = FSlateApplication::Get();
+	TScopeCounter<int32> RoutingDepth(SlateApplication.InputRoutingDepth);
 
 	bool bShouldExit = false;
-	for (const TSharedPtr<IInputProcessor>& Processor : InputPreProcessorsIteratorList)
+	// A copy, since input a preprocessor or a listener sends from a callback runs this loop again,
+	// which applies pending registrations to the list before the outer loop is done with it.
+	const UE::Slate::Private::FInputProcessorSnapshot Processors(InputPreProcessorsIteratorList);
+	const uint32 RemovalsAtCopy = RemovalSerial;
+	// Read at the copy, since a deeper loop applies the pending removals and empties their list while this loop still holds the preprocessor.
+	const bool bRemovalPendingAtCopy = !ProcessorsPendingRemoval.IsEmpty();
+	for (const TSharedPtr<IInputProcessor>& Processor : Processors)
 	{
+		// A preprocessor of the copy can only be unregistered if its removal was pending at the copy, which a loop nested in a callback
+		// that unregistered one starts with, or if it was unregistered during this loop. Only search the lists then.
+		const bool bRemovalPossible = bRemovalPendingAtCopy || RemovalSerial != RemovalsAtCopy;
+		if (bRemovalPossible
+			&& UE::Slate::Private::IsInputProcessorUnregistered(Processor, InputPreProcessorsIteratorList, ProcessorsPendingRemoval))
+		{
+			continue;
+		}
+
 		bShouldExit = InputProcessFunc(*Processor);
 
 #if WITH_SLATE_DEBUGGING
@@ -8077,6 +8171,18 @@ bool FSlateApplication::InputPreProcessorsHelper::PreProcessInput(ESlateDebuggin
 #endif
 		if (bShouldExit)
 		{
+			if (SlateApplication.InputRoutedDelegate.IsBound())
+			{
+				FSlateInputRoutedArgs Args;
+				Args.Event = InputEvent;
+				Args.InputEvent = InInputEvent;
+				// Listeners tell a preprocessor apart by its name, so one without a debug name still gets one.
+				const TCHAR* DebugName = Processor->GetDebugName();
+				Args.PreprocessorName = FName(DebugName && *DebugName ? DebugName : TEXT("UnnamedInputPreprocessor"));
+				Args.InputDepth = SlateApplication.InputRoutingDepth;
+				Args.bHandled = true;
+				SlateApplication.InputRoutedDelegate.Broadcast(Args);
+			}
 			break;
 		}
 	}
