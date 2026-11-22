@@ -8,6 +8,7 @@
 #include "Misc/AutomationTest.h"
 
 #include "ToolsetRegistry/JsonSchema.h"
+#include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "Tests/ToolCallTestHelpers.h"
@@ -20,9 +21,12 @@
 #include "Editor/AssetReferenceFilter.h"
 #include "Editor/EditorEngine.h"
 #include "Engine/Blueprint.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/Package.h"
+
+#include <atomic>
 
 namespace
 {
@@ -154,6 +158,47 @@ namespace
 		}
 
 		UReferenceConverterTestObject* Object = nullptr;
+	};
+
+	// Counts the "not found in Asset Registry" warnings logged while in scope.
+	class FScopedSoftPathNotFoundWarningCounter : public FOutputDevice
+	{
+	public:
+		FScopedSoftPathNotFoundWarningCounter()
+		{
+			GLog->AddOutputDevice(this);
+		}
+
+		virtual ~FScopedSoftPathNotFoundWarningCounter() override
+		{
+			GLog->RemoveOutputDevice(this);
+		}
+
+		virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
+		{
+			if (Category == LogToolsetRegistry.GetCategoryName() && (Verbosity & ELogVerbosity::VerbosityMask) == ELogVerbosity::Warning && FCString::Strstr(Message, TEXT("not found in Asset Registry")) != nullptr)
+			{
+				++NumWarnings;
+			}
+		}
+
+		virtual bool CanBeUsedOnAnyThread() const override
+		{
+			return true;
+		}
+
+		virtual bool CanBeUsedOnMultipleThreads() const override
+		{
+			return true;
+		}
+
+		int32 GetNumWarnings() const
+		{
+			return NumWarnings;
+		}
+
+	private:
+		std::atomic<int32> NumWarnings = 0;
 	};
 }
 
@@ -448,6 +493,64 @@ void FToolsetReferenceConverterSpec::Define()
 		}
 		TestTrue("Error identifies invalid path",
 				 Result.GetError().Contains(TEXT("is not a valid object path for property")));
+	});
+
+	It("Does not warn for an unloaded Blueprint generated class in an FSoftObjectPath property", [this]()
+	{
+		// FActorDesc::Class holds a Blueprint actor's generated class path, which the Asset Registry
+		// only resolves while the class is loaded. The class is never created here, so it isn't.
+		UPackage* BlueprintPackage = CreatePackage(
+			*FString::Printf(TEXT("/Temp/SoftPathBlueprintClass_%s"), *FGuid::NewGuid().ToString()));
+		UBlueprint* BlueprintAsset = NewObject<UBlueprint>(BlueprintPackage, TEXT("BP_SoftPathTest"), RF_Public | RF_Standalone);
+		BlueprintAsset->AddToRoot();
+		FScopedTestAsset::GetAssetRegistry().AssetCreated(BlueprintAsset);
+		ON_SCOPE_EXIT
+		{
+			FScopedTestAsset::GetAssetRegistry().AssetDeleted(BlueprintAsset);
+			BlueprintAsset->RemoveFromRoot();
+		};
+
+		const FString GeneratedClassPath = BlueprintAsset->GetPathName() + TEXT("_C");
+		FProperty* Property = FReferenceConverterTest::StaticStruct()->FindPropertyByName("TestObjectPath");
+		FReferenceConverterTest TestOut;
+
+		TSharedPtr<FJsonObject> JsonRef = MakeShared<FJsonObject>();
+		JsonRef->SetStringField(TEXT("refPath"), GeneratedClassPath);
+
+		FScopedSoftPathNotFoundWarningCounter WarningCounter;
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		bool bImportResult = false;
+		Handler.CaptureErrorsIn([&bImportResult, &JsonRef, Property, &TestOut]()
+		{
+			bImportResult = JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, &TestOut.TestObjectPath);
+		});
+
+		TestTrue("Import succeeds", bImportResult);
+		TestEqual("Path written", TestOut.TestObjectPath.ToString(), GeneratedClassPath);
+		TestEqual("Not-found warnings", WarningCounter.GetNumWarnings(), 0);
+	});
+
+	It("Warns for an FSoftObjectPath property naming a generated class whose Blueprint doesn't exist", [this]()
+	{
+		// Fails the test unless the warning is logged exactly once.
+		AddExpectedMessagePlain(TEXT("not found in Asset Registry"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+		const FString MissingClassPath =
+			FString::Printf(TEXT("/Temp/SoftPathMissingBlueprint_%s.BP_Missing_C"), *FGuid::NewGuid().ToString());
+		FProperty* Property = FReferenceConverterTest::StaticStruct()->FindPropertyByName("TestObjectPath");
+		FReferenceConverterTest TestOut;
+
+		TSharedPtr<FJsonObject> JsonRef = MakeShared<FJsonObject>();
+		JsonRef->SetStringField(TEXT("refPath"), MissingClassPath);
+
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		bool bImportResult = false;
+		Handler.CaptureErrorsIn([&bImportResult, &JsonRef, Property, &TestOut]()
+		{
+			bImportResult = JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, &TestOut.TestObjectPath);
+		});
+
+		TestTrue("Import still succeeds", bImportResult);
 	});
 
 	It("Rejects wrong object type in object properties", [this]()
