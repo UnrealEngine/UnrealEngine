@@ -27,9 +27,9 @@
 
 #define UE_API RIGVMDEVELOPER_API
 
-class URigVMDispatchNode;
 class URigVMActionStack;
 class IRigVMClientHost;
+class URigVMDispatchNode;
 struct FRigVMGraphFunctionArgument;
 struct FRigVMGraphFunctionHeader;
 
@@ -555,6 +555,7 @@ public:
 	UE_API bool ResolveWildCardPin(URigVMPin* InPin, const FRigVMTemplateArgumentType& InType, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
 	UE_API bool ResolveWildCardPin(const FString& InPinPath, TRigVMTypeIndex InTypeIndex, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
 	UE_API bool ResolveWildCardPin(URigVMPin* InPin, TRigVMTypeIndex InTypeIndex, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
+	UE_API bool ResolveDispatchNodeFromPins(URigVMDispatchNode* InDispatchNode);
 
 	// Adds a Function / Struct Node to the edited Graph as an injected node
 	// UnitNode represent a RIGVM_METHOD declaration on a USTRUCT.
@@ -1665,7 +1666,6 @@ protected:
 	UE_API URigVMPin* CreatePinFromPinInfo(const FRigVMRegistry& InRegistry, const FRigVMPinInfoArray& InPreviousPinInfos, const FRigVMPinInfo& InPinInfo, const FString& InPinPath, UObject* InOuter);
 	void UpdateGraphSectionsIfRequired();
 
-	UE_API bool ResolveDispatchNodeFromPins(URigVMDispatchNode* InDispatchNode);
 	// backwards compatibility code
 	UE_API FRigVMClientPatchResult PatchRerouteNodesOnLoad();
 	UE_API FRigVMClientPatchResult PatchUnitNodesOnLoad();
