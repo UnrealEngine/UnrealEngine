@@ -3612,6 +3612,11 @@ struct FIncrementalScope
     FIncrementalStatistics LastStatistics;
     int32 BuildCount = 0;
 
+    // Both weak-map lists of each package at the last record_persistent_weak_maps{}. Paths keep the registry's order.
+    ::TMap<FString, ::TArray<FName>> RecordedWeakMaps;
+    ::TMap<FString, ::TArray<FName>> RecordedExternalWriteWeakMaps;
+    int32 RecordedAtBuild = 0;
+
     // Registered test_packages. Test packages run after any build_packages() that recompiled anything.
     // Redeclaring a test_package with the same name replaces its entry (like a redeclared vpackage).
     ::TArray<FRegisteredTestPackage> TestPackages;
@@ -3965,24 +3970,33 @@ AUTORTFM_DISABLE void CheckExpectedStatistics(const FIncrementalScope& Scope,
     }
 }
 
-// Confirms the module-scoped persistent `var`s recorded for the named package(s), by full Verse path.
+// Confirms the persistent weak maps of the named package(s) by full Verse path, in any order.
+// With bExternalWrite set, it confirms only the externally writable ones.
 // Queried through `ISolarisIde` rather than straight from the compiled package registry, so that the
 // accessor the cook and analytics paths read through is covered too.
 // A named package absent from that build is a test-authoring error. Reports on mismatch.
 AUTORTFM_DISABLE void CheckExpectedPersistentWeakMaps(const FIncrementalScope& Scope,
                                                       const ::TArray<FString>& TargetPackages,
                                                       const ::TArray<FString>& ExpectedPaths,
+                                                      const bool bExternalWrite,
                                                       const uLang::SBuildContext& BuildContext,
                                                       const Verse::Vst::Node& ErrorLocus)
 {
-    auto SortedPaths = [](::TArray<FName> Paths) -> ::TArray<FString> {
+    const char* const StatementName =
+        bExternalWrite ? "expected_persistent_external_write_weak_maps" : "expected_persistent_weak_maps";
+
+    auto CaseSensitiveLess = [](const FString& A, const FString& B) {
+        return A.Compare(B, ESearchCase::CaseSensitive) < 0;
+    };
+
+    auto SortedPaths = [&CaseSensitiveLess](::TArray<FName> Paths) -> ::TArray<FString> {
         ::TArray<FString> Strings;
         Strings.Reserve(Paths.Num());
         for (const FName Path : Paths)
         {
             Strings.Add(Path.ToString());
         }
-        Strings.Sort();
+        Strings.Sort(CaseSensitiveLess);
         return Strings;
     };
 
@@ -4007,10 +4021,12 @@ AUTORTFM_DISABLE void CheckExpectedPersistentWeakMaps(const FIncrementalScope& S
         ++GState.NumErrors;
         BuildContext._Diagnostics->AppendGlitch(
             SGlitchResult(EDiagnostic::ErrToolchain_Injection,
-                          uLang::CUTF8String("`expected_persistent_weak_maps`: failed to query persistent weak maps.")),
+                          uLang::CUTF8String("`%s`: failed to query persistent weak maps.", StatementName)),
             SGlitchLocus(&ErrorLocus));
         return;
     }
+    const ::TMap<FString, ::TArray<FName>>& SelectedMap =
+        bExternalWrite ? PackageExternalWriteWeakMapMap : PackageWeakMapMap;
 
     ::TArray<FName> ActualWeakMaps;
     for (const FString& TargetName : TargetPackages)
@@ -4023,31 +4039,194 @@ AUTORTFM_DISABLE void CheckExpectedPersistentWeakMaps(const FIncrementalScope& S
             BuildContext._Diagnostics->AppendGlitch(
                 SGlitchResult(
                     EDiagnostic::ErrToolchain_Injection,
-                    uLang::CUTF8String("`expected_persistent_weak_maps`: package `%ls` was not built in this scope.",
-                                       *TargetName)),
+                    uLang::CUTF8String("`%s`: package `%ls` was not built in this scope.", StatementName, *TargetName)),
                 SGlitchLocus(&ErrorLocus));
             return;
         }
 
-        if (const ::TArray<FName>* PackageWeakMaps = PackageWeakMapMap.Find(TargetName))
+        if (const ::TArray<FName>* PackageWeakMaps = SelectedMap.Find(TargetName))
         {
             ActualWeakMaps.Append(*PackageWeakMaps);
         }
     }
 
+    // FString equality and sorting ignore case, but the cook writes these paths as JSON strings, where case counts.
     ::TArray<FString> Expected = ExpectedPaths;
-    Expected.Sort();
+    Expected.Sort(CaseSensitiveLess);
     ::TArray<FString> Actual = SortedPaths(MoveTemp(ActualWeakMaps));
-    if (Expected != Actual)
+    bool bSame = Expected.Num() == Actual.Num();
+    for (int32 Index = 0; bSame && Index < Expected.Num(); ++Index)
+    {
+        bSame = Expected[Index].Equals(Actual[Index], ESearchCase::CaseSensitive);
+    }
+    if (!bSame)
     {
         ++GState.NumErrors;
         BuildContext._Diagnostics->AppendGlitch(
-            SGlitchResult(
-                EDiagnostic::ErrToolchain_Injection,
-                uLang::CUTF8String("`expected_persistent_weak_maps` mismatch after build %d: expected %s, actual %s",
-                                   Scope.BuildCount,
-                                   FormatPaths(Expected).AsCString(),
-                                   FormatPaths(Actual).AsCString())),
+            SGlitchResult(EDiagnostic::ErrToolchain_Injection,
+                          uLang::CUTF8String("`%s` mismatch after build %d: expected %s, actual %s",
+                                             StatementName,
+                                             Scope.BuildCount,
+                                             FormatPaths(Expected).AsCString(),
+                                             FormatPaths(Actual).AsCString())),
+            SGlitchLocus(&ErrorLocus));
+    }
+}
+
+AUTORTFM_DISABLE bool QueryLastBuildPersistentWeakMaps(const FIncrementalScope& Scope,
+                                                       const char* StatementName,
+                                                       ::TMap<FString, ::TArray<FName>>& OutWeakMaps,
+                                                       ::TMap<FString, ::TArray<FName>>& OutExternalWriteWeakMaps,
+                                                       const uLang::SBuildContext& BuildContext,
+                                                       const Verse::Vst::Node& ErrorLocus)
+{
+    const char* Problem = nullptr;
+    if (Scope.LastProject.Packages.IsEmpty())
+    {
+        Problem = "no package was built in this scope";
+    }
+    else if (!Scope.Ide->GetPersistentWeakMaps(OutWeakMaps, OutExternalWriteWeakMaps))
+    {
+        Problem = "failed to query persistent weak maps";
+    }
+
+    if (Problem)
+    {
+        ++GState.NumErrors;
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrToolchain_Injection,
+                          uLang::CUTF8String("`%s`: %s.", StatementName, Problem)),
+            SGlitchLocus(&ErrorLocus));
+        return false;
+    }
+    return true;
+}
+
+// Records both weak-map lists of every package in the last build, including packages it skipped.
+AUTORTFM_DISABLE void RecordPersistentWeakMaps(FIncrementalScope& Scope,
+                                               const uLang::SBuildContext& BuildContext,
+                                               const Verse::Vst::Node& ErrorLocus)
+{
+    ::TMap<FString, ::TArray<FName>> PackageWeakMapMap;
+    ::TMap<FString, ::TArray<FName>> PackageExternalWriteWeakMapMap;
+    if (!QueryLastBuildPersistentWeakMaps(Scope,
+                                          "record_persistent_weak_maps",
+                                          PackageWeakMapMap,
+                                          PackageExternalWriteWeakMapMap,
+                                          BuildContext,
+                                          ErrorLocus))
+    {
+        return;
+    }
+
+    Scope.RecordedWeakMaps.Reset();
+    Scope.RecordedExternalWriteWeakMaps.Reset();
+    for (const FVersePackageContainer& Pkg : Scope.LastProject.Packages)
+    {
+        const ::TArray<FName>* WeakMaps = PackageWeakMapMap.Find(Pkg.Name);
+        const ::TArray<FName>* ExternalWriteWeakMaps = PackageExternalWriteWeakMapMap.Find(Pkg.Name);
+        Scope.RecordedWeakMaps.Add(Pkg.Name, WeakMaps ? *WeakMaps : ::TArray<FName>());
+        Scope.RecordedExternalWriteWeakMaps.Add(Pkg.Name,
+                                                ExternalWriteWeakMaps ? *ExternalWriteWeakMaps : ::TArray<FName>());
+    }
+    Scope.RecordedAtBuild = Scope.BuildCount;
+}
+
+// Confirms that every package's two weak-map lists match the last record_persistent_weak_maps{}: same packages,
+// same paths, same order. Order counts because the cook writes these lists as JSON arrays in registry order.
+AUTORTFM_DISABLE void CheckPersistentWeakMapsMatchRecord(const FIncrementalScope& Scope,
+                                                         const uLang::SBuildContext& BuildContext,
+                                                         const Verse::Vst::Node& ErrorLocus)
+{
+    ::TMap<FString, ::TArray<FName>> PackageWeakMapMap;
+    ::TMap<FString, ::TArray<FName>> PackageExternalWriteWeakMapMap;
+    if (!QueryLastBuildPersistentWeakMaps(Scope,
+                                          "expected_persistent_weak_maps_match_record",
+                                          PackageWeakMapMap,
+                                          PackageExternalWriteWeakMapMap,
+                                          BuildContext,
+                                          ErrorLocus))
+    {
+        return;
+    }
+
+    auto DescribeList = [](const ::TArray<FName>* Paths) -> CUTF8String {
+        if (!Paths)
+        {
+            return CUTF8String("<not recorded>");
+        }
+        if (Paths->IsEmpty())
+        {
+            return CUTF8String("<none>");
+        }
+        CUTF8StringBuilder Builder;
+        for (int32 Index = 0; Index < Paths->Num(); ++Index)
+        {
+            Builder.AppendFormat(Index == 0 ? "`%s`" : ", `%s`",
+                                 FULangConversionUtils::FStringToULangStr((*Paths)[Index].ToString()).AsCString());
+        }
+        return Builder.MoveToString();
+    };
+
+    // FName equality ignores case, and a path that only changes case is still a different JSON string.
+    auto SamePaths = [](const ::TArray<FName>* A, const ::TArray<FName>* B) -> bool {
+        if (!A || !B)
+        {
+            return A == B;
+        }
+        if (A->Num() != B->Num())
+        {
+            return false;
+        }
+        for (int32 Index = 0; Index < A->Num(); ++Index)
+        {
+            if (!(*A)[Index].ToString().Equals((*B)[Index].ToString(), ESearchCase::CaseSensitive))
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    bool bMatched = true;
+    CUTF8StringBuilder MismatchBuilder;
+    for (const FVersePackageContainer& Pkg : Scope.LastProject.Packages)
+    {
+        const struct
+        {
+            const char* Label;
+            const ::TArray<FName>* Recorded;
+            const ::TArray<FName>* Actual;
+        } Lists[] = {
+            {"weak maps", Scope.RecordedWeakMaps.Find(Pkg.Name), PackageWeakMapMap.Find(Pkg.Name)},
+            {"external-write weak maps",
+             Scope.RecordedExternalWriteWeakMaps.Find(Pkg.Name),
+             PackageExternalWriteWeakMapMap.Find(Pkg.Name)},
+        };
+        for (const auto& List : Lists)
+        {
+            if (!SamePaths(List.Recorded, List.Actual))
+            {
+                bMatched = false;
+                MismatchBuilder.AppendFormat("\n  package `%s` %s: recorded %s, actual %s",
+                                             FULangConversionUtils::FStringToULangStr(Pkg.Name).AsCString(),
+                                             List.Label,
+                                             DescribeList(List.Recorded).AsCString(),
+                                             DescribeList(List.Actual).AsCString());
+            }
+        }
+    }
+
+    if (!bMatched)
+    {
+        ++GState.NumErrors;
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrToolchain_Injection,
+                          uLang::CUTF8String("`expected_persistent_weak_maps_match_record` mismatch after build %d "
+                                             "(recorded after build %d):%s",
+                                             Scope.BuildCount,
+                                             Scope.RecordedAtBuild,
+                                             MismatchBuilder.AsCString())),
             SGlitchLocus(&ErrorLocus));
     }
 }
@@ -6418,6 +6597,10 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                 //       assert_package_private{"P0", "A.c.F", true}       # assert P0's A.c.F is unlinkable
                 //       expected_diagnostics := array{ "2009" }           # assert the phase's diagnostic codes
                 //       expected_statistics := array{ "classes=1" }       # assert the phase's build statistics
+                //       expected_persistent_weak_maps(array{"P0"}): array{ "/A/Mod/Global" }  # P0's persistent `var`s
+                //       expected_persistent_external_write_weak_maps(array{"P0"}): array{ ... } # externally writable
+                //       record_persistent_weak_maps{}                     # snapshot both lists of every package
+                //       expected_persistent_weak_maps_match_record{}      # both lists equal the snapshot, in order
                 //       test_package(T, ?Dependencies:=("P0")): assert: ... # run asserts against each build
                 //
                 //       vpackage(P0, /A, ?Scope:=InternalUser): snippet: ... # redeclare = overlay/edit
@@ -6442,7 +6625,11 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     ", `expected_string_info(array{\"P0\", ...}): array{\"Value|Where\", ...}`"
                     ", `expected_diagnostics := array{\"2009\", ...}`"
                     ", `expected_statistics := array{\"classes=1\", ...}`"
-                    ", `expected_persistent_weak_maps(array{\"P0\", ...}): array{\"Mod/Global\", ...}`"
+                    ", `expected_persistent_weak_maps(array{\"P0\", ...}): array{\"/Pkg/Mod/Global\", ...}`"
+                    ", `expected_persistent_external_write_weak_maps(array{\"P0\", ...}): "
+                    "array{\"/Pkg/Mod/Global\", ...}`"
+                    ", `record_persistent_weak_maps{}`"
+                    ", `expected_persistent_weak_maps_match_record{}`"
                     ", `expected_path_handles := array{\"/Pkg/Mod/Class\", ...}`"
                     ", `assert_access_specifier{\"/path\", <public|private|protected|internal|epic_internal|scoped>, "
                     "?array{\"/scope\", ...}}`"
@@ -6478,6 +6665,9 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         ExpectDiagnostics,
                         ExpectStatistics,
                         ExpectPersistentWeakMaps,
+                        ExpectPersistentExternalWriteWeakMaps,
+                        RecordPersistentWeakMaps,
+                        ExpectPersistentWeakMapsMatchRecord,
                         ExpectPathHandles,
                         AssertAccessSpecifier,
                         AssertPackagePrivate
@@ -6489,7 +6679,8 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     ::TArray<FString> TargetPackages;   // ExpectUsedAssets: package(s) to inspect
                     // ExpectRebuildSet: package names; ExpectUsedAssets: asset paths;
                     // ExpectDiagnostics: diagnostic reference codes; ExpectStatistics: "<name>=<count>"
-                    // ExpectPersistentWeakMaps: full Verse weak-map paths of TargetPackages
+                    // ExpectPersistentWeakMaps, ExpectPersistentExternalWriteWeakMaps: full Verse weak-map paths of
+                    // TargetPackages
                     ::TArray<FString> ExpectedNames;
                     ::TArray<FPendingTestPackage> TestPackages; // Build: test_package declarations this phase
                     // ExpectPathHandles: the Verse paths to validate. AssertAccessSpecifier: the scope paths (when scoped)
@@ -6790,12 +6981,17 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         continue;
                     }
 
-                    if (IsMacroIdentifier(*Child, "expected_persistent_weak_maps"))
+                    const bool bExpectExternalWriteWeakMaps =
+                        IsMacroIdentifier(*Child, "expected_persistent_external_write_weak_maps");
+                    if (bExpectExternalWriteWeakMaps || IsMacroIdentifier(*Child, "expected_persistent_weak_maps"))
                     {
+                        const char* const StatementName = bExpectExternalWriteWeakMaps
+                                                              ? "expected_persistent_external_write_weak_maps"
+                                                              : "expected_persistent_weak_maps";
                         if (!bSawBuild)
                         {
                             ReportErrorAndDetailCorrectUsage(
-                                "`expected_persistent_weak_maps` must follow a `build_packages{}`.",
+                                CUTF8String("`%s` must follow a `build_packages{}`.", StatementName),
                                 BuildContext,
                                 *Child);
                             bParseError = true;
@@ -6812,15 +7008,17 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         }
 
                         FIncrementalStep Step;
-                        Step.Kind = FIncrementalStep::EKind::ExpectPersistentWeakMaps;
+                        Step.Kind = bExpectExternalWriteWeakMaps
+                                        ? FIncrementalStep::EKind::ExpectPersistentExternalWriteWeakMaps
+                                        : FIncrementalStep::EKind::ExpectPersistentWeakMaps;
                         Step.ErrorLocus = &*Child;
                         if (!ParseStringLiteralArray(*ExpectedWeakMapsMacro.GetClause(0)->GetChildren()[0],
-                                                     "expected_persistent_weak_maps target package list",
+                                                     CUTF8String("%s target package list", StatementName).AsCString(),
                                                      BuildContext,
                                                      *Child,
                                                      Step.TargetPackages) ||
                             !ParseStringLiteralArray(*ExpectedWeakMapsMacro.GetClause(1)->GetChildren()[0],
-                                                     "expected_persistent_weak_maps",
+                                                     StatementName,
                                                      BuildContext,
                                                      *Child,
                                                      Step.ExpectedNames))
@@ -6831,12 +7029,73 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         if (Step.TargetPackages.IsEmpty())
                         {
                             ReportErrorAndDetailCorrectUsage(
-                                "`expected_persistent_weak_maps` target must name at least one package.",
+                                CUTF8String("`%s` target must name at least one package.", StatementName),
                                 BuildContext,
                                 *Child);
                             bParseError = true;
                             break;
                         }
+                        Steps.Add(MoveTemp(Step));
+                        continue;
+                    }
+
+                    const bool bRecordWeakMaps = IsMacroIdentifier(*Child, "record_persistent_weak_maps");
+                    if (bRecordWeakMaps || IsMacroIdentifier(*Child, "expected_persistent_weak_maps_match_record"))
+                    {
+                        const char* const StatementName = bRecordWeakMaps
+                                                              ? "record_persistent_weak_maps"
+                                                              : "expected_persistent_weak_maps_match_record";
+                        if (!bSawBuild)
+                        {
+                            ReportErrorAndDetailCorrectUsage(
+                                CUTF8String("`%s{}` must follow a `build_packages{}`.", StatementName),
+                                BuildContext,
+                                *Child);
+                            bParseError = true;
+                            break;
+                        }
+                        const Verse::Vst::Macro& RecordMacro = Child->As<Verse::Vst::Macro>();
+                        if (RecordMacro.GetChildCount() != 2 || RecordMacro.GetClause(0)->GetChildCount() != 0)
+                        {
+                            ReportErrorAndDetailCorrectUsage(
+                                CUTF8String("`%s{}` takes no arguments.", StatementName), BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+                        if (!bRecordWeakMaps)
+                        {
+                            const int32 RecordIndex = Steps.FindLastByPredicate([](const FIncrementalStep& Earlier) {
+                                return Earlier.Kind == FIncrementalStep::EKind::RecordPersistentWeakMaps;
+                            });
+                            if (RecordIndex == INDEX_NONE)
+                            {
+                                ReportErrorAndDetailCorrectUsage(
+                                    "`expected_persistent_weak_maps_match_record{}` needs an earlier "
+                                    "`record_persistent_weak_maps{}`.",
+                                    BuildContext,
+                                    *Child);
+                                bParseError = true;
+                                break;
+                            }
+                            const int32 BuildIndex = Steps.FindLastByPredicate([](const FIncrementalStep& Earlier) {
+                                return Earlier.Kind == FIncrementalStep::EKind::Build;
+                            });
+                            if (BuildIndex < RecordIndex)
+                            {
+                                ReportErrorAndDetailCorrectUsage(
+                                    "`expected_persistent_weak_maps_match_record{}` needs a `build_packages{}` after "
+                                    "the last `record_persistent_weak_maps{}`.",
+                                    BuildContext,
+                                    *Child);
+                                bParseError = true;
+                                break;
+                            }
+                        }
+
+                        FIncrementalStep Step;
+                        Step.Kind = bRecordWeakMaps ? FIncrementalStep::EKind::RecordPersistentWeakMaps
+                                                    : FIncrementalStep::EKind::ExpectPersistentWeakMapsMatchRecord;
+                        Step.ErrorLocus = &*Child;
                         Steps.Add(MoveTemp(Step));
                         continue;
                     }
@@ -7150,8 +7409,20 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         CheckExpectedStatistics(Scope, Step.ExpectedNames, BuildContext, *Step.ErrorLocus);
                         break;
                     case FIncrementalStep::EKind::ExpectPersistentWeakMaps:
+                    case FIncrementalStep::EKind::ExpectPersistentExternalWriteWeakMaps:
                         CheckExpectedPersistentWeakMaps(
-                            Scope, Step.TargetPackages, Step.ExpectedNames, BuildContext, *Step.ErrorLocus);
+                            Scope,
+                            Step.TargetPackages,
+                            Step.ExpectedNames,
+                            Step.Kind == FIncrementalStep::EKind::ExpectPersistentExternalWriteWeakMaps,
+                            BuildContext,
+                            *Step.ErrorLocus);
+                        break;
+                    case FIncrementalStep::EKind::RecordPersistentWeakMaps:
+                        RecordPersistentWeakMaps(Scope, BuildContext, *Step.ErrorLocus);
+                        break;
+                    case FIncrementalStep::EKind::ExpectPersistentWeakMapsMatchRecord:
+                        CheckPersistentWeakMapsMatchRecord(Scope, BuildContext, *Step.ErrorLocus);
                         break;
                     case FIncrementalStep::EKind::ExpectPathHandles:
                         CheckExpectedPathHandles(Step.StringArgs, BuildContext, *Step.ErrorLocus);
