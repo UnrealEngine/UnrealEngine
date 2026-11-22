@@ -900,6 +900,93 @@ namespace
 	}
 #endif // WITH_METADATA
 
+	// Whether an integer property can store the whole number that Number truncates to. SetIntPropertyValue narrows
+	// anything it can't hold, so this decides before the number is lost.
+	bool IntegerPropertyCanHold(const FNumericProperty& Property, double Number)
+	{
+		const double Whole = FMath::TruncToDouble(Number);
+		// 2^64 and 2^63 are the first values a uint64 and an int64 can't hold, and both are exact as a double.
+		// A NaN or infinite number fails every comparison, so it can't be held either.
+		if (Property.IsA<FUInt64Property>())
+		{
+			return Whole >= 0.0 && Whole < 18446744073709551616.0 && Property.CanHoldValue(static_cast<uint64>(Whole));
+		}
+		return Whole >= -9223372036854775808.0 && Whole < 9223372036854775808.0 && Property.CanHoldValue(static_cast<int64>(Whole));
+	}
+
+	// Stores Number, truncated, in the integer property Property, narrowing it as SetIntPropertyValue does. A uint64
+	// holds numbers from 2^63 up, which casting through int64 is undefined for and would store as the wrong value.
+	void SetIntegerPropertyFromNumber(const FNumericProperty& Property, void* OutValue, double Number)
+	{
+		if (Number >= 9223372036854775808.0 && Property.IsA<FUInt64Property>())
+		{
+			Property.SetIntPropertyValue(OutValue, static_cast<uint64>(Number));
+		}
+		else
+		{
+			Property.SetIntPropertyValue(OutValue, static_cast<int64>(Number));
+		}
+	}
+
+	// Describes how the JSON number Source breaks the range of the integer property Property, which an import would
+	// otherwise narrow as it stores it. False when Source isn't a number, Property isn't an integer, or the number fits.
+	bool FindIntegerRangeViolation(const FProperty& Property, const FJsonValue& Source, FString& OutMessage)
+	{
+		// An enum property stores a number through its underlying integer property, so that decides what fits.
+		const FEnumProperty* EnumProperty = CastField<FEnumProperty>(&Property);
+		const FNumericProperty* NumericProperty = EnumProperty ? EnumProperty->GetUnderlyingProperty() : CastField<FNumericProperty>(&Property);
+		double Number = 0.0;
+		// Only a JSON number is narrowed on import. A numeric string was range checked as it was parsed.
+		if (!NumericProperty || !NumericProperty->IsInteger() || Source.Type != EJson::Number || !Source.TryGetNumber(Number)
+			|| IntegerPropertyCanHold(*NumericProperty, Number))
+		{
+			return false;
+		}
+
+		OutMessage = FString::Printf(TEXT("takes an integer that fits %s, got %s"), *NumericProperty->GetCPPType(), *FString::SanitizeFloat(Number, 0));
+		return true;
+	}
+
+	// Reports that Property's import broke its bounds, as a fail reason and an OutOfBounds diagnostic.
+	void ReportOutOfBounds(const FProperty& Property, const FImportPathNode* PathNode, FString&& Message, FText* OutFailReason, TArray<FJsonImportDiagnostic>* OutDiagnostics)
+	{
+		const FString Path = BuildImportPath(PathNode);
+		if (OutFailReason)
+		{
+			*OutFailReason = FText::Format(LOCTEXT("FailImportOutOfBounds", "Property {0} {1}"), FText::FromString(Path.IsEmpty() ? Property.GetAuthoredName() : Path), FText::AsCultureInvariant(Message));
+		}
+		if (OutDiagnostics)
+		{
+			OutDiagnostics->Add(FJsonImportDiagnostic{ EJsonImportDiagnosticKind::OutOfBounds, Path, nullptr, &Property, FString(), EJson::None, MoveTemp(Message) });
+		}
+	}
+
+	// Whether an import with EnforceDeclaredBounds must refuse the JSON number Source for the integer or enum property
+	// Property, which is about to narrow it. This runs before the number is cast, as casting one the integer type can't
+	// hold is undefined, and reports the refusal. Value is where Property's value is stored, which an integer's declared
+	// bounds don't read, as they check the JSON number.
+	bool RejectIntegerOutOfRange(const FProperty& Property, const void* Value, const FJsonValue& Source, const EJsonObjectImportFlags ImportFlags, const FImportPathNode* PathNode, FText* OutFailReason, TArray<FJsonImportDiagnostic>* OutDiagnostics)
+	{
+		if (!EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::EnforceDeclaredBounds))
+		{
+			return false;
+		}
+
+		FString Message;
+		bool bOutOfBounds = false;
+#if WITH_METADATA
+		bOutOfBounds = FindDeclaredBoundsViolation(Property, Value, Source, Message);
+#endif // WITH_METADATA
+		// A declared bound is tighter than the type's range and says more, so the range is only checked when the declared bounds hold.
+		if (!bOutOfBounds && !FindIntegerRangeViolation(Property, Source, Message))
+		{
+			return false;
+		}
+
+		ReportOutOfBounds(Property, PathNode, MoveTemp(Message), OutFailReason, OutDiagnostics);
+		return true;
+	}
+
 	bool ImportIntegerFromString(const FString& Text, const FNumericProperty* NumericProperty, void* OutValue)
 	{
 		const FString Trimmed = Text.TrimStartAndEnd();
@@ -991,10 +1078,15 @@ namespace
 			}
 			else
 			{
+				if (RejectIntegerOutOfRange(*Property, OutValue, *JsonValue, ImportFlags, PathNode, OutFailReason, OutDiagnostics))
+				{
+					return false;
+				}
+
 				double NumberValue;
 				if (JsonValue->TryGetNumber(NumberValue))
 				{
-					EnumProperty->GetUnderlyingProperty()->SetIntPropertyValue(OutValue, (int64)NumberValue);
+					SetIntegerPropertyFromNumber(*EnumProperty->GetUnderlyingProperty(), OutValue, NumberValue);
 				}
 				else
 				{
@@ -1057,10 +1149,15 @@ namespace
 				}
 				else
 				{
+					if (RejectIntegerOutOfRange(*Property, OutValue, *JsonValue, ImportFlags, PathNode, OutFailReason, OutDiagnostics))
+					{
+						return false;
+					}
+
 					double NumberValue;
 					if (JsonValue->TryGetNumber(NumberValue))
 					{
-						NumericProperty->SetIntPropertyValue(OutValue, (int64)NumberValue);
+						SetIntegerPropertyFromNumber(*NumericProperty, OutValue, NumberValue);
 					}
 					else
 					{
@@ -1747,23 +1844,19 @@ namespace
 			return false;
 		}
 
-#if WITH_METADATA
-		// The caller's value is discarded when the import fails, so the check can follow the write and read back what was stored.
-		FString OutOfBoundsMessage;
-		if (EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::EnforceDeclaredBounds) && FindDeclaredBoundsViolation(*Property, OutValue, *JsonValue, OutOfBoundsMessage))
+		if (EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::EnforceDeclaredBounds))
 		{
-			const FString Path = BuildImportPath(PathNode);
-			if (OutFailReason)
+#if WITH_METADATA
+			// The caller's value is discarded when the import fails, so the check can follow the write and read back what was stored.
+			// The integer range was already checked, before the number was narrowed, by the import itself.
+			FString OutOfBoundsMessage;
+			if (FindDeclaredBoundsViolation(*Property, OutValue, *JsonValue, OutOfBoundsMessage))
 			{
-				*OutFailReason = FText::Format(LOCTEXT("FailImportOutOfBounds", "Property {0} {1}"), FText::FromString(Path.IsEmpty() ? Property->GetAuthoredName() : Path), FText::AsCultureInvariant(OutOfBoundsMessage));
+				ReportOutOfBounds(*Property, PathNode, MoveTemp(OutOfBoundsMessage), OutFailReason, OutDiagnostics);
+				return false;
 			}
-			if (OutDiagnostics)
-			{
-				OutDiagnostics->Add(FJsonImportDiagnostic{ EJsonImportDiagnosticKind::OutOfBounds, Path, nullptr, Property, FString(), EJson::None, MoveTemp(OutOfBoundsMessage) });
-			}
-			return false;
-		}
 #endif // WITH_METADATA
+		}
 
 		return true;
 	}
