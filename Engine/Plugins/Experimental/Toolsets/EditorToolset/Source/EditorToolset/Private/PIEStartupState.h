@@ -15,8 +15,19 @@ namespace UE::EditorToolset
 		Ready,
 		// Session ended before warmup completed.
 		Ended,
-		// Request deadline elapsed.
+		// Request deadline elapsed. The phase tells how far startup got.
 		TimedOut
+	};
+
+	// How far startup has got.
+	enum class EPIEStartupPhase
+	{
+		// No play session exists yet.
+		Requested,
+		// A session exists, but its start event or world is still missing.
+		Starting,
+		// The session started and has a world; warmup is running.
+		WarmingUp
 	};
 
 	/**
@@ -45,6 +56,12 @@ namespace UE::EditorToolset
 		// Samples session and world separately. Stop polling when the result is not Waiting.
 		EPIEStartupStatus Tick(double Now, bool bHasSession, bool bHasWorld);
 
+		// As of the last Tick.
+		EPIEStartupPhase GetPhase() const
+		{
+			return Phase;
+		}
+
 	private:
 		// Deadline origin, before the queued request runs.
 		double RequestTime;
@@ -54,6 +71,7 @@ namespace UE::EditorToolset
 		double TimeoutSeconds;
 		// Set once both the startup event and world are observed.
 		TOptional<double> WarmupStartTime;
+		EPIEStartupPhase Phase = EPIEStartupPhase::Requested;
 		// Distinguishes queued startup from an ended session.
 		bool bPostStarted = false;
 	};
