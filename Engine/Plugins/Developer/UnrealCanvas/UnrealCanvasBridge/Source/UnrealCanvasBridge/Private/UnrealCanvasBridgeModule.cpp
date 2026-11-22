@@ -35,6 +35,8 @@
 #include "Install/UnrealCanvasRemoteCatalog.h"
 #include "WindowShare/UnrealCanvasWindowShare.h"
 #include "WindowShare/UnrealCanvasWindowShareTools.h"
+#include "UnrealCanvasRemoteDrag.h"
+#include "UnrealCanvasAssetDragWatch.h"
 #include "UnrealCanvasViewportStreamer.h"
 #include "UnrealCanvasEditorRegistry.h"
 #include "UnrealCanvasPanel.h"
@@ -156,6 +158,8 @@ namespace UE::UnrealCanvasBridge::Private
 		AddConsoleVariableTools(ToolList);
 		AddConsoleCommandTools(ToolList);
 		AddWindowShareTools(ToolList);
+		AddRemoteDragTools(ToolList);
+		AddAssetDragWatchTools(ToolList);
 
 		TArray<TSharedRef<IModelContextProtocolTool>> Tools = MoveTemp(ToolList.PanelTools);
 		if (bWithLevelTools)
@@ -433,6 +437,7 @@ void FUnrealCanvasBridgeModule::ShutdownModule()
 	}
 
 	UE::UnrealCanvasBridge::EditorRegistry::Withdraw();
+	UE::UnrealCanvasBridge::ShutdownAssetDragWatch();
 	if (OnMapChangeHandle.IsValid())
 	{
 		FEditorDelegates::MapChange.Remove(OnMapChangeHandle);
@@ -1202,7 +1207,7 @@ void FUnrealCanvasBridgeModule::LaunchServer()
 
 	RebuildRemoteVersions();
 
-	if (!Resolved && Settings->UsesArtifactoryBuilds())
+	if (!Resolved && Settings->DownloadsBuildsAutomatically())
 	{
 		// The server was stopped and nothing resolves, so no build is running; a name
 		// left from before the restart would make the panel think one still is.
@@ -1210,7 +1215,7 @@ void FUnrealCanvasBridgeModule::LaunchServer()
 		// Nothing installed yet is the normal first run in this mode, not an error:
 		// fetch the newest build if the catalog has one, and say what is happening.
 		UE_LOGF(LogUnrealCanvasBridge, Log, "[UnrealCanvasBridge] No installed build yet; Latest comes from %ls.",
-			*Settings->GetEffectiveArtifactoryUrl());
+			*Settings->GetEffectiveStoreUrl());
 		MaybeStartAutoInstall();
 		ReportNoInstalledBuild();
 		return;
@@ -2093,11 +2098,12 @@ void FUnrealCanvasBridgeModule::RefreshRemoteCatalog(bool bUserInitiated)
 	if (bUserInitiated)
 	{
 		AttemptedAutoInstallVersions.Reset();
+		OfferedRemoteUpdateVersions.Reset();
 		AutoInstallLockRetries = 0;
 		LastRemoteInstallError = FText::GetEmpty();
 	}
 	const UUnrealCanvasBridgeSettings* Settings = GetDefault<UUnrealCanvasBridgeSettings>();
-	RemoteCatalog->Refresh(Settings->bUseDeveloperMode ? FString() : Settings->GetEffectiveArtifactoryUrl());
+	RemoteCatalog->Refresh(Settings->bUseDeveloperMode ? FString() : Settings->GetEffectiveStoreUrl());
 }
 
 void FUnrealCanvasBridgeModule::HandleBuildSourceChanged()
@@ -2108,10 +2114,11 @@ void FUnrealCanvasBridgeModule::HandleBuildSourceChanged()
 	const UUnrealCanvasBridgeSettings* Settings = GetDefault<UUnrealCanvasBridgeSettings>();
 	++VersionScanGeneration;
 	VersionManager.DiscoverVersions(Settings->GetDiscoveryBuildsPaths(), Settings->bShowPreviewBuilds);
+	// The offer names a build on the server that was selected until now.
+	DismissRemoteUpdateOffer();
 	RefreshRemoteCatalog(/*bUserInitiated=*/true);
-	const FString PendingZipUrl = Installer.GetPendingRemoteZipUrl();
-	const FString StoreUrl = Settings->GetEffectiveArtifactoryUrl();
-	if (!PendingZipUrl.IsEmpty() && (StoreUrl.IsEmpty() || !PendingZipUrl.StartsWith(StoreUrl + TEXT("/"), ESearchCase::CaseSensitive)))
+	if (!Installer.GetPendingRemoteZipUrl().IsEmpty()
+		&& !Installer.GetPendingRemoteStoreUrl().Equals(Settings->GetEffectiveStoreUrl(), ESearchCase::CaseSensitive))
 	{
 		PinAfterInstallVersion.Reset();
 		Installer.CancelRemoteInstall(NSLOCTEXT("UnrealCanvasBridge", "RemoteInstallCancelledBySource",
@@ -2141,7 +2148,16 @@ void FUnrealCanvasBridgeModule::ReportNoInstalledBuild()
 	using namespace UE::UnrealCanvasBridge;
 
 	const UUnrealCanvasBridgeSettings* Settings = GetDefault<UUnrealCanvasBridgeSettings>();
-	if (!ActiveVersionFolder.IsEmpty() || !Settings->UsesArtifactoryBuilds() || Settings->bUseDeveloperMode)
+	if (!ActiveVersionFolder.IsEmpty() || !Settings->UsesRemoteBuilds() || Settings->bUseDeveloperMode)
+	{
+		return;
+	}
+
+	// A source that does not download on its own installs the server in this plugin's
+	// Binaries/, whose progress and failures the launch path reports. Only a download
+	// the user started is this function's to describe.
+	const bool bDownloading = bRemoteManifestFetchInFlight || !Installer.GetPendingRemoteZipUrl().IsEmpty();
+	if (!Settings->DownloadsBuildsAutomatically() && !bDownloading && (Installer.IsInstalling() || LastRemoteInstallError.IsEmpty()))
 	{
 		return;
 	}
@@ -2154,7 +2170,7 @@ void FUnrealCanvasBridgeModule::ReportNoInstalledBuild()
 	}
 
 	const FUnrealCanvasRemoteCatalog::EStatus Status = RemoteCatalog->GetStatus();
-	const bool bNotFetchedYet = Status == FUnrealCanvasRemoteCatalog::EStatus::Off && !Settings->GetEffectiveArtifactoryUrl().IsEmpty()
+	const bool bNotFetchedYet = Status == FUnrealCanvasRemoteCatalog::EStatus::Off && !Settings->GetEffectiveStoreUrl().IsEmpty()
 		&& RemoteCatalog->GetStoreUrl().IsEmpty();
 	if (LastRemoteInstallError.IsEmpty() && (Status == FUnrealCanvasRemoteCatalog::EStatus::Fetching || bNotFetchedYet))
 	{
@@ -2176,7 +2192,7 @@ void FUnrealCanvasBridgeModule::RebuildRemoteVersions()
 	using namespace UE::UnrealCanvasBridge;
 
 	const UUnrealCanvasBridgeSettings* Settings = GetDefault<UUnrealCanvasBridgeSettings>();
-	if (!Settings->UsesArtifactoryBuilds() || Settings->bUseDeveloperMode)
+	if (!Settings->UsesRemoteBuilds() || Settings->bUseDeveloperMode)
 	{
 		VersionManager.SetRemoteVersions({});
 	}
@@ -2204,7 +2220,7 @@ TOptional<UE::UnrealCanvasBridge::FUnrealCanvasRemoteBuild> FUnrealCanvasBridgeM
 	};
 
 	const UUnrealCanvasBridgeSettings* Settings = GetDefault<UUnrealCanvasBridgeSettings>();
-	if (!Settings->UsesArtifactoryBuilds() || Settings->bUseDeveloperMode)
+	if (!Settings->UsesRemoteBuilds() || Settings->bUseDeveloperMode)
 	{
 		return {};
 	}
@@ -2250,6 +2266,12 @@ TOptional<UE::UnrealCanvasBridge::FUnrealCanvasRemoteBuild> FUnrealCanvasBridgeM
 
 void FUnrealCanvasBridgeModule::MaybeStartAutoInstall()
 {
+	if (!GetDefault<UUnrealCanvasBridgeSettings>()->DownloadsBuildsAutomatically())
+	{
+		OfferRemoteUpdate();
+		return;
+	}
+
 	// Only a live index: a disk cache from an earlier session can name a build the
 	// server has since superseded or pruned, which would mean downloading twice.
 	if (bShutDown || Installer.IsInstalling() || bRemoteManifestFetchInFlight
@@ -2276,6 +2298,83 @@ void FUnrealCanvasBridgeModule::MaybeStartAutoInstall()
 		*Desired->Version);
 	bLaunchUpdateInFlight = bLaunchUpdateCheckPending;
 	StartRemoteInstall(Desired.GetValue(), /*bPinWhenInstalled=*/false, /*bAutomatic=*/true);
+}
+
+void FUnrealCanvasBridgeModule::OfferRemoteUpdate()
+{
+	// Only a live index, as for an automatic download: a disk cache can name a build the
+	// server has since pruned. A pin is the user's choice of build, so it is left alone.
+	const UUnrealCanvasBridgeSettings* Settings = GetDefault<UUnrealCanvasBridgeSettings>();
+	if (bShutDown || Settings->bShowVersionToolbar || Installer.IsInstalling() || bRemoteManifestFetchInFlight
+		|| Settings->VersionSelectionMode != EUnrealCanvasVersionSelectionMode::Latest
+		|| RemoteCatalog->GetStatus() != UE::UnrealCanvasBridge::FUnrealCanvasRemoteCatalog::EStatus::Live)
+	{
+		return;
+	}
+
+	const TOptional<FUnrealCanvasVersionInfo> Newer = FindNewerBuildThanActive();
+	if (!Newer.IsSet() || !Newer->bIsRemote || OfferedRemoteUpdateVersions.Contains(Newer->FolderName))
+	{
+		return;
+	}
+	const FString Version = Newer->FolderName;
+	OfferedRemoteUpdateVersions.Add(Version);
+	DismissRemoteUpdateOffer();
+
+	UE_LOGF(LogUnrealCanvasBridge, Log, "[UnrealCanvasBridge] %ls is on the build server and newer than %ls; offering it.",
+		*Version, *ActiveVersionFolder);
+
+	FNotificationInfo Info(FText::Format(NSLOCTEXT("UnrealCanvasBridge", "RemoteUpdateOfferToast",
+		"Unreal Canvas {0} is available. It was published after this engine release and is downloaded only if you choose to. "
+		"Unreal Canvas restarts on it when the download finishes; save your graph changes first."),
+		FText::FromString(Version)));
+	Info.bFireAndForget = false;
+	Info.ExpireDuration = 0.0f;
+	// The buttons below show only in the pending state; without it the toast has no
+	// buttons and, never expiring, could not be closed at all.
+	Info.DefaultState = SNotificationItem::CS_Pending;
+	Info.ButtonDetails.Add(FNotificationButtonInfo(
+		NSLOCTEXT("UnrealCanvasBridge", "RemoteUpdateOfferDownload", "Download and update"),
+		NSLOCTEXT("UnrealCanvasBridge", "RemoteUpdateOfferDownloadTip", "Download this release and restart Unreal Canvas on it"),
+		FSimpleDelegate::CreateLambda([Version]()
+		{
+			FUnrealCanvasBridgeModule* Module = FModuleManager::GetModulePtr<FUnrealCanvasBridgeModule>(TEXT("UnrealCanvasBridge"));
+			if (!Module)
+			{
+				return;
+			}
+			Module->DismissRemoteUpdateOffer();
+			if (!Module->InstallRemoteVersion(Version, /*bPinWhenInstalled=*/false))
+			{
+				FNotificationInfo NotStarted(FText::Format(NSLOCTEXT("UnrealCanvasBridge", "RemoteUpdateOfferNotStarted",
+					"The download of Unreal Canvas {0} could not start: another install is running, or the release is no longer listed."),
+					FText::FromString(Version)));
+				NotStarted.ExpireDuration = 5.0f;
+				FSlateNotificationManager::Get().AddNotification(NotStarted);
+			}
+		})));
+	Info.ButtonDetails.Add(FNotificationButtonInfo(
+		NSLOCTEXT("UnrealCanvasBridge", "RemoteUpdateOfferDecline", "Not now"),
+		NSLOCTEXT("UnrealCanvasBridge", "RemoteUpdateOfferDeclineTip", "Keep the current build; nothing is downloaded"),
+		FSimpleDelegate::CreateLambda([]()
+		{
+			if (FUnrealCanvasBridgeModule* Module = FModuleManager::GetModulePtr<FUnrealCanvasBridgeModule>(TEXT("UnrealCanvasBridge")))
+			{
+				Module->DismissRemoteUpdateOffer();
+			}
+		})));
+	RemoteUpdateOfferToast = FSlateNotificationManager::Get().AddNotification(Info);
+}
+
+void FUnrealCanvasBridgeModule::DismissRemoteUpdateOffer()
+{
+	if (const TSharedPtr<SNotificationItem> Toast = RemoteUpdateOfferToast.Pin())
+	{
+		Toast->SetExpireDuration(0.0f);
+		Toast->SetFadeOutDuration(0.5f);
+		Toast->ExpireAndFadeout();
+	}
+	RemoteUpdateOfferToast.Reset();
 }
 
 bool FUnrealCanvasBridgeModule::MaybeStartPerforceLaunchUpdate()
@@ -2378,7 +2477,7 @@ void FUnrealCanvasBridgeModule::StartRemoteInstall(const UE::UnrealCanvasBridge:
 		// this build is no longer one the user's settings ask for.
 		const UUnrealCanvasBridgeSettings* Settings = GetDefault<UUnrealCanvasBridgeSettings>();
 		if (Settings->bUseDeveloperMode
-			|| !Settings->GetEffectiveArtifactoryUrl().Equals(StoreUrl, ESearchCase::CaseSensitive))
+			|| !Settings->GetEffectiveStoreUrl().Equals(StoreUrl, ESearchCase::CaseSensitive))
 		{
 			UE_LOGF(LogUnrealCanvasBridge, Log, "[UnrealCanvasBridge] Dropping the install of %ls: the build server settings changed.", *Version);
 			// Never attempted against the current settings, so it must not count as tried;
@@ -2505,7 +2604,7 @@ TOptional<FUnrealCanvasVersionInfo> FUnrealCanvasBridgeModule::FindNewerBuildTha
 {
 	const UUnrealCanvasBridgeSettings* Settings = GetDefault<UUnrealCanvasBridgeSettings>();
 	const FUnrealCanvasVersionInfo* Active = VersionManager.FindVersion(ActiveVersionFolder);
-	if (!Settings->UsesArtifactoryBuilds() || Settings->bUseDeveloperMode || !Active)
+	if (!Settings->UsesRemoteBuilds() || Settings->bUseDeveloperMode || !Active)
 	{
 		return {};
 	}
@@ -2575,7 +2674,7 @@ void FUnrealCanvasBridgeModule::SwitchToNewerBuild()
 void FUnrealCanvasBridgeModule::WarnIfPinOnlyOnLocalPaths()
 {
 	const UUnrealCanvasBridgeSettings* Settings = GetDefault<UUnrealCanvasBridgeSettings>();
-	if (bWarnedPinOnLocalPath || !Settings->UsesArtifactoryBuilds() || Settings->SelectedVersionFolder.IsEmpty())
+	if (bWarnedPinOnLocalPath || !Settings->UsesRemoteBuilds() || Settings->SelectedVersionFolder.IsEmpty())
 	{
 		return;
 	}

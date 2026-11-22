@@ -268,6 +268,24 @@ namespace UE::UnrealCanvasBridge
 			return {};
 		}
 
+		FUnrealCanvasRemoteIndex Index;
+
+		// Refused rather than ignored when malformed: falling back to the store would
+		// request zips from a host that was never meant to serve them.
+		if (Root->HasField(TEXT("download_base")))
+		{
+			if (!Root->TryGetStringField(TEXT("download_base"), Index.DownloadBaseUrl)
+				|| Index.DownloadBaseUrl.EndsWith(TEXT("/"))
+				|| !IsPlainHttpsUrl(Index.DownloadBaseUrl))
+			{
+				if (OutError)
+				{
+					*OutError = TEXT("index.json has a download_base that is not a plain https:// URL");
+				}
+				return {};
+			}
+		}
+
 		// A channel key this list does not name is a newer channel, which an older
 		// plugin skips by design rather than refusing the whole index.
 		static const FKnownChannel KnownChannels[] =
@@ -279,7 +297,6 @@ namespace UE::UnrealCanvasBridge
 			{ TEXT("branch"), EUnrealCanvasRemoteChannel::Branch },
 		};
 
-		FUnrealCanvasRemoteIndex Index;
 		for (const FKnownChannel& Known : KnownChannels)
 		{
 			const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
@@ -364,6 +381,19 @@ namespace UE::UnrealCanvasBridge
 		return IsPlainHttpsUrl(Url) ? Url : FString();
 	}
 
+	FString MakeDownloadUrl(
+		const FString& StoreUrl,
+		const FString& DownloadBaseUrl,
+		const FUnrealCanvasRemoteBuild& Build,
+		const FString& ZipName)
+	{
+		if (DownloadBaseUrl.IsEmpty())
+		{
+			return MakeStoreUrl(StoreUrl, Build.Path + ZipName);
+		}
+		return MakeStoreUrl(DownloadBaseUrl, Build.Version / ZipName);
+	}
+
 	TOptional<FUnrealCanvasLoreAsset> ParseLoreAsset(const FString& ManifestJson, const FString& PlatformKey)
 	{
 		const TCHAR* Triple = GetLoreTriple(PlatformKey);
@@ -440,6 +470,7 @@ namespace UE::UnrealCanvasBridge
 		{
 			StoreUrl = InStoreUrl;
 			Builds.Reset();
+			DownloadBaseUrl.Reset();
 			bHadLiveResponse = false;
 			FailureReason = FText::GetEmpty();
 			if (!StoreUrl.IsEmpty())
@@ -452,6 +483,7 @@ namespace UE::UnrealCanvasBridge
 		if (IndexUrl.IsEmpty())
 		{
 			Builds.Reset();
+			DownloadBaseUrl.Reset();
 			Status = StoreUrl.IsEmpty() ? EStatus::Off : EStatus::InvalidUrl;
 			OnChangedDelegate.Broadcast();
 			return;
@@ -505,6 +537,7 @@ namespace UE::UnrealCanvasBridge
 		}
 
 		Builds = MoveTemp(Index->Builds);
+		DownloadBaseUrl = MoveTemp(Index->DownloadBaseUrl);
 		Status = EStatus::Live;
 		bHadLiveResponse = true;
 		CacheTime = FDateTime::UtcNow();
@@ -550,6 +583,7 @@ namespace UE::UnrealCanvasBridge
 			return false;
 		}
 		Builds = MoveTemp(Index->Builds);
+		DownloadBaseUrl = MoveTemp(Index->DownloadBaseUrl);
 		Status = EStatus::Cached;
 		CacheTime = IFileManager::Get().GetTimeStamp(*GetCachePath());
 		return true;
@@ -599,7 +633,7 @@ namespace UE::UnrealCanvasBridge
 			return FText::Format(LOCTEXT("StatusUnavailable", "Server unavailable: {0}"), FailureReason);
 		case EStatus::InvalidUrl:
 			return FText::Format(LOCTEXT("StatusInvalidUrl",
-				"Artifactory Server URL is not a plain https:// URL (letters, digits, '.', '-', '_', '~' and '/' only): {0}"),
+				"The build server URL is not a plain https:// URL (letters, digits, '.', '-', '_', '~' and '/' only): {0}"),
 				FText::FromString(StoreUrl));
 		}
 		return FText::GetEmpty();
@@ -622,8 +656,9 @@ namespace UE::UnrealCanvasBridge
 
 		TWeakPtr<FUnrealCanvasRemoteCatalog> WeakThis = AsWeak();
 		const FString RequestStoreUrl = StoreUrl;
+		const FString RequestDownloadBaseUrl = DownloadBaseUrl;
 		Request->OnProcessRequestComplete().BindLambda(
-			[WeakThis, Build, Callback, RequestStoreUrl](FHttpRequestPtr Req, FHttpResponsePtr Response, bool bConnected)
+			[WeakThis, Build, Callback, RequestStoreUrl, RequestDownloadBaseUrl](FHttpRequestPtr Req, FHttpResponsePtr Response, bool bConnected)
 		{
 			const TSharedPtr<FUnrealCanvasRemoteCatalog> This = WeakThis.Pin();
 			if (!This.IsValid())
@@ -664,7 +699,8 @@ namespace UE::UnrealCanvasBridge
 
 			const FString PlatformKey = GetRunningPlatformKey();
 			const FUnrealCanvasPlatformAsset* Asset = Release->FindPlatform(PlatformKey);
-			Manifest.ZipUrl = Asset ? MakeStoreUrl(RequestStoreUrl, Build.Path + Asset->Zip) : FString();
+			Manifest.StoreUrl = RequestStoreUrl;
+			Manifest.ZipUrl = Asset ? MakeDownloadUrl(RequestStoreUrl, RequestDownloadBaseUrl, Build, Asset->Zip) : FString();
 			if (Manifest.ZipUrl.IsEmpty())
 			{
 				Callback.ExecuteIfBound({}, LOCTEXT("ManifestNoPlatform", "This build has no download for this platform."));

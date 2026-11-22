@@ -6,11 +6,14 @@
 // install, so an app that is only the panel (UnrealCanvasApp) has no setting of its own without this one, which the
 // panel's settings set.
 
+#include "UnrealCanvasBackgroundThrottle.h"
+
 #include "Delegates/IDelegateInstance.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DelayedAutoRegister.h"
 
@@ -25,9 +28,18 @@ namespace UE::UnrealCanvasBridge::BackgroundThrottle
 		TEXT("0 keeps it at full rate there, so the panel's work (captures, agent tools) is not held to a few requests a second. ")
 		TEXT("An editor that renders offscreen never slows down, since it can never be in front."));
 
+	/** Until when (FPlatformTime::Seconds) KeepFullRateFor holds the editor at full rate. */
+	static double GFullRateUntil = 0.0;
+
 	static bool ShouldKeepFullRate()
 	{
-		return !GThrottleInBackground || (FSlateApplication::IsInitialized() && FSlateApplication::Get().IsRenderingOffScreen());
+		return !GThrottleInBackground || FPlatformTime::Seconds() < GFullRateUntil
+			|| (FSlateApplication::IsInitialized() && FSlateApplication::Get().IsRenderingOffScreen());
+	}
+
+	void KeepFullRateFor(double Seconds)
+	{
+		GFullRateUntil = FMath::Max(GFullRateUntil, FPlatformTime::Seconds() + Seconds);
 	}
 
 	// The opt-out reads the cvar each time, so it is registered once the editor exists, however early the value was

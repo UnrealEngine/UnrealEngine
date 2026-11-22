@@ -114,10 +114,12 @@ namespace UE::UnrealCanvasBridge::Private
 	 *    flag by accepting and ignoring it instead. Flag ADDITIONS are already safe: each is
 	 *    gated on Version.IsAtLeast at its call site, so an older server simply is not
 	 *    passed the new argument.
-	 *  - MAX stays inside 0.x on purpose. A 1.0.0 server falls outside it and forces a
-	 *    deliberate read of this block rather than inheriting a ceiling nobody revisited. */
+	 *  - MAX stays inside the current major on purpose. The server's 1.0.0 bump kept every
+	 *    contract above, so the range spans 0.20.0 through 1.x. A 2.0.0 server falls outside
+	 *    it and forces a deliberate read of this block rather than inheriting a ceiling
+	 *    nobody revisited. */
 	inline const FServerVersion UNREALCANVAS_SERVER_MIN_VERSION{ 0, 20, 0 };
-	inline const FServerVersion UNREALCANVAS_SERVER_MAX_VERSION{ 0, 99, 0 };
+	inline const FServerVersion UNREALCANVAS_SERVER_MAX_VERSION{ 1, 99, 0 };
 
 	/** A release line of the web frontend repo. Its main branch ships x.y.0 (it bumps only the minor) and
 	 *  its eap branch ships x.y.z with z above 0 (it bumps only the patch), so the patch
@@ -455,8 +457,17 @@ private:
 	TOptional<UE::UnrealCanvasBridge::FUnrealCanvasRemoteBuild> FindDesiredRemoteBuild() const;
 
 	/** Start downloading FindDesiredRemoteBuild(), unless an install is running, it
-	 *  already failed this session, or there is nothing to fetch. */
+	 *  already failed this session, or there is nothing to fetch. A source that does not
+	 *  download on its own (Unreal Canvas releases) gets OfferRemoteUpdate() instead. */
 	void MaybeStartAutoInstall();
+
+	/** Tell the user, once per version each session, that the build server lists a build
+	 *  newer than the one running, with a button that downloads it. Latest mode only, and
+	 *  only with the toolbar hidden, since its Update button carries the same offer. */
+	void OfferRemoteUpdate();
+
+	/** Close the OfferRemoteUpdate() toast, if it is still up. */
+	void DismissRemoteUpdateOffer();
 
 	/** Install the build this plugin's Binaries/ carries, unless an install is running or it was
 	 *  already tried this session. True when the install started. */
@@ -474,8 +485,9 @@ private:
 	/** Fetch Build's manifest, then hand it to the installer. */
 	void StartRemoteInstall(const UE::UnrealCanvasBridge::FUnrealCanvasRemoteBuild& Build, bool bPinWhenInstalled, bool bAutomatic);
 
-	/** In Artifactory mode with nothing installed and running, put the reason in the
-	 *  server state: downloading, checking the server, or why neither is possible. */
+	/** With a build server selected and nothing installed and running, put the reason in
+	 *  the server state: downloading, checking the server, or why neither is possible.
+	 *  A source that does not download on its own only reports a download the user started. */
 	void ReportNoInstalledBuild();
 
 	/** In Artifactory mode, tell the user once when the pin names a build that only a
@@ -587,6 +599,11 @@ private:
 	 *  network, nor a build that installs but discovery then rejects can loop the
 	 *  installer. A lost install lock is the exception: that retries on a timer. */
 	TSet<FString> AttemptedAutoInstallVersions;
+
+	/** Versions OfferRemoteUpdate() has shown this session. Not offered again until the
+	 *  user refreshes, so declining one is not answered with the same toast. */
+	TSet<FString> OfferedRemoteUpdateVersions;
+	TWeakPtr<SNotificationItem> RemoteUpdateOfferToast;
 
 	FTSTicker::FDelegateHandle AutoInstallRetryHandle;
 

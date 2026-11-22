@@ -19,6 +19,7 @@ enum class EUnrealCanvasBuildSource : uint8
 {
 	Artifactory UMETA(DisplayName="Artifactory (download builds)"),
 	LocalPaths UMETA(DisplayName="Local paths (Builds Search Paths)"),
+	Releases UMETA(DisplayName="Unreal Canvas releases (offer updates)"),
 };
 
 /**
@@ -69,20 +70,48 @@ public:
 	 *  GetFirstValidBuildsPath; same first-existing-wins precedence. */
 	FString GetFirstValidAIModelsPath() const;
 
-	/** The folders version discovery scans for the current BuildSource. Local paths:
-	 *  GetValidBuildsPaths(). Artifactory: the install root alone, even before it
+	/** The folders version discovery scans for GetEffectiveBuildSource(). Local paths:
+	 *  GetValidBuildsPaths(). A build server: the install root alone, even before it
 	 *  exists, since downloaded builds land there and a share's builds would let a
 	 *  stale mount build outrank the newest one on the server. */
 	TArray<FString> GetDiscoveryBuildsPaths() const;
 
-	/** ArtifactoryServerUrl trimmed and without trailing slashes, or empty unless
-	 *  BuildSource is Artifactory and the result is an https:// URL. Empty means
+	/** The URL of the build server GetEffectiveBuildSource() selects (Artifactory Server URL or
+	 *  the public release store), trimmed and without trailing slashes. The public store's URL is
+	 *  ExternalNames::PublicReleaseStoreUrl and is not a setting, so no config can point an editor
+	 *  at another store. Empty when
+	 *  that is Local paths or the result is not an https:// URL, which means
 	 *  this editor makes no request to a build server. */
-	FString GetEffectiveArtifactoryUrl() const;
+	FString GetEffectiveStoreUrl() const;
 
-	/** True when builds come from Artifactory. Artifactory without a usable URL acts as Local paths, which
-	 *  scans the install root and offers the build in this plugin's Binaries/. */
-	bool UsesArtifactoryBuilds() const { return !GetEffectiveArtifactoryUrl().IsEmpty(); }
+	/** True when builds come from a build server. A server source without a usable URL acts as Local paths,
+	 *  which scans the install root and offers the build in this plugin's Binaries/. */
+	bool UsesRemoteBuilds() const { return !GetEffectiveStoreUrl().IsEmpty(); }
+
+	/** The Build Source an engine starts with. An internal build runs the builds in its folders and
+	 *  contacts no server. Any other engine lists the public releases, which is how its users are
+	 *  offered an update between engine releases. */
+	static EUnrealCanvasBuildSource GetDefaultBuildSource(bool bInternalBuild)
+	{
+		return bInternalBuild ? EUnrealCanvasBuildSource::LocalPaths : EUnrealCanvasBuildSource::Releases;
+	}
+
+	/** The Build Source in force for a saved BuildSource. An internal build uses the saved one. Any other
+	 *  engine uses its default whatever was saved: a project first opened with an earlier engine has Local
+	 *  paths in its config, and no config may send an editor to a server other than the public release store. */
+	static EUnrealCanvasBuildSource ResolveBuildSource(bool bInternalBuild, EUnrealCanvasBuildSource SavedBuildSource)
+	{
+		return bInternalBuild ? SavedBuildSource : GetDefaultBuildSource(bInternalBuild);
+	}
+
+	/** ResolveBuildSource for this engine and BuildSource. Read this, not BuildSource, to decide behavior. */
+	EUnrealCanvasBuildSource GetEffectiveBuildSource() const;
+
+	/** True when the editor downloads builds from the build server on its own: Artifactory, which fetches
+	 *  the newest build in Latest mode and a pin that is not installed. False for Unreal Canvas releases,
+	 *  where the server in this plugin's Binaries/ is the one that installs and updates on its own, and a
+	 *  listed release is offered and downloaded only when the user accepts it. */
+	bool DownloadsBuildsAutomatically() const { return GetEffectiveBuildSource() == EUnrealCanvasBuildSource::Artifactory && UsesRemoteBuilds(); }
 	/**
 	 * When enabled, the Unreal Canvas panel shows a toolbar with the current version and a switcher,
 	 * which is also where a Perforce release that is not installed yet can be picked. When
@@ -101,11 +130,15 @@ public:
 	bool bShowToolbarButton = true;
 
 	/**
-	 * Where Unreal Canvas server builds come from. Local paths (default) lists the
+	 * Where Unreal Canvas server builds come from. The default is Local paths on an internal
+	 * engine build and Unreal Canvas releases on any other, which ignores this setting
+	 * (GetEffectiveBuildSource). Local paths lists the
 	 * folders in Builds Search Paths, offers to install the build in this plugin's Binaries/,
 	 * and never contacts a server. Artifactory lists the builds on Artifactory Server URL,
 	 * downloads the one you pick (in Latest mode, the newest one) into your user folder and
-	 * runs it from there.
+	 * runs it from there. Unreal Canvas releases runs the build in this plugin's Binaries/ and
+	 * lists the public releases; a newer one is offered, and is
+	 * downloaded only when you accept it or pick it.
 	 */
 	UPROPERTY(Config, EditAnywhere, Category="Version Management", meta=(DisplayName="Build Source"))
 	EUnrealCanvasBuildSource BuildSource = EUnrealCanvasBuildSource::LocalPaths;

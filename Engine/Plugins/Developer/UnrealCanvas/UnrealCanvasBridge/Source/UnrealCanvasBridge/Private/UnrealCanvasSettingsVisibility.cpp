@@ -5,7 +5,6 @@
 #include "Misc/CommandLine.h"
 #include "Misc/EngineBuildSettings.h"
 #include "Misc/Parse.h"
-#include "Misc/Paths.h"
 #include "UnrealCanvasBridgeSettings.h"
 
 namespace UE::UnrealCanvasBridge
@@ -17,9 +16,7 @@ namespace UE::UnrealCanvasBridge
 
 	FUnrealCanvasSettingsVisibility DecideSettingsVisibility(
 		bool bListAll,
-		const UUnrealCanvasBridgeSettings& Settings,
-		int32 NumListedVersions,
-		const FString& InstallRoot)
+		const UUnrealCanvasBridgeSettings& Settings)
 	{
 		FUnrealCanvasSettingsVisibility Visibility;
 		if (bListAll)
@@ -27,18 +24,13 @@ namespace UE::UnrealCanvasBridge
 			return Visibility;
 		}
 
-		const bool bSearchesAnotherFolder = Settings.BuildsSearchPaths.ContainsByPredicate([&InstallRoot](const FString& Path)
-		{
-			return !FPaths::IsSamePath(Path, InstallRoot);
-		});
-		Visibility.bBuildSource = Settings.BuildSource != EUnrealCanvasBuildSource::LocalPaths
-			|| !Settings.ArtifactoryServerUrl.IsEmpty()
-			|| bSearchesAnotherFolder;
+		// These engines read the public release store whatever Build Source, Artifactory Server URL and
+		// Builds Search Paths hold (GetEffectiveBuildSource), so listing them would offer a choice that does nothing.
+		Visibility.bBuildSource = false;
 
-		// Another build source can list more versions once refreshed, and Refresh Versions is in this group.
-		Visibility.bVersionSelection = Visibility.bBuildSource
-			|| NumListedVersions > 1
-			|| Settings.VersionSelectionMode != EUnrealCanvasVersionSelectionMode::Latest
+		// A second version alone does not list it: that would be an earlier release still installed after
+		// an update, and picking it is a rollback, which these engines do not offer.
+		Visibility.bVersionSelection = Settings.VersionSelectionMode != EUnrealCanvasVersionSelectionMode::Latest
 			|| Settings.bShowPreviewBuilds
 			|| Settings.bShowVersionToolbar;
 
