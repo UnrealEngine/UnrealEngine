@@ -27,6 +27,8 @@ void FGpuEditableProvider::Finalize()
 		GpuData.LatestEndTime = FMath::Max(GpuData.LatestEndTime, Timeline.LatestEndTime);
 		GpuData.NumWorkIntervals += Timeline.NumWorkIntervals;
 		GpuData.NumWaitIntervals += Timeline.NumWaitIntervals;
+		GpuData.NumWorkEvents += Timeline.NumEvents;
+		GpuData.NumFrameZeroIntervals += Timeline.NumFrameZeroIntervals;
 		GpuData.WorkIntervals.Add(Pair.Key, MoveTemp(Timeline.Intervals));
 		FindQueue(Pair.Key)->Errors.Add(Timeline.Errors);
 	}
@@ -56,6 +58,18 @@ void FGpuEditableProvider::Finalize()
 		}
 	}
 
+	for (const TPair<uint32, uint64>& Pair : NumEventsWithNoQueueSpec)
+	{
+		if (FGpuQueueInfo* Queue = FindQueue(Pair.Key))
+		{
+			Queue->Errors.NumEventsBeforeQueueSpec += Pair.Value;
+		}
+		else
+		{
+			GpuData.NumEventsByUndeclaredQueue.Add(Pair.Key, Pair.Value);
+		}
+	}
+
 	for (const FGpuQueueInfo& Queue : GpuData.Queues)
 	{
 		GpuData.Errors.Add(Queue.Errors);
@@ -66,6 +80,7 @@ void FGpuEditableProvider::Finalize()
 	WorkTimelines.Empty();
 	BreadcrumbTimelines.Empty();
 	Metadatas.Empty();
+	NumEventsWithNoQueueSpec.Empty();
 }
 
 uint32 FGpuEditableProvider::AddTimer(TraceServices::ETimingProfilerTimerType Type)
@@ -207,13 +222,23 @@ void FGpuEditableProvider::AddGpuQueue(uint32 QueueId, uint8 GPU, uint8 Index, u
 TraceServices::IEditableTimeline<TraceServices::FTimingProfilerEvent>* FGpuEditableProvider::GetGpuQueueEditableTimeline(uint32 QueueId)
 {
 	const TUniquePtr<FBreadcrumbTimeline>* Timeline = BreadcrumbTimelines.Find(QueueId);
-	return Timeline ? Timeline->Get() : nullptr;
+	if (!Timeline)
+	{
+		++NumEventsWithNoQueueSpec.FindOrAdd(QueueId);
+		return nullptr;
+	}
+	return Timeline->Get();
 }
 
 TraceServices::IEditableTimeline<TraceServices::FTimingProfilerEvent>* FGpuEditableProvider::GetGpuQueueWorkEditableTimeline(uint32 QueueId)
 {
 	const TUniquePtr<FWorkTimeline>* Timeline = WorkTimelines.Find(QueueId);
-	return Timeline ? Timeline->Get() : nullptr;
+	if (!Timeline)
+	{
+		++NumEventsWithNoQueueSpec.FindOrAdd(QueueId);
+		return nullptr;
+	}
+	return Timeline->Get();
 }
 
 TraceServices::IEditableTimeline<TraceServices::FTimingProfilerEvent>& FGpuEditableProvider::GetCpuThreadEditableTimeline(uint32 ThreadId)
@@ -226,6 +251,7 @@ TraceServices::IEditableTimeline<TraceServices::FTimingProfilerEvent>& FGpuEdita
 
 void FGpuEditableProvider::FWorkTimeline::AppendBeginEvent(double StartTime, const TraceServices::FTimingProfilerEvent& Event)
 {
+	++NumEvents;
 	if (!OpenScopes.IsEmpty())
 	{
 		++Errors.NumNestedBegins;
@@ -235,6 +261,12 @@ void FGpuEditableProvider::FWorkTimeline::AppendBeginEvent(double StartTime, con
 }
 
 void FGpuEditableProvider::FWorkTimeline::AppendEndEvent(double EndTime)
+{
+	++NumEvents;
+	EndScope(EndTime);
+}
+
+void FGpuEditableProvider::FWorkTimeline::EndScope(double EndTime)
 {
 	LastTime = EndTime;
 	// The analyzer ends only the scopes on its own work stack, so this means the queue had no timeline when
@@ -265,6 +297,7 @@ void FGpuEditableProvider::FWorkTimeline::AppendEndEvent(double EndTime)
 	// Frame 0 is dropped: the first two frames together, or the end of a frame already running (late or cut trace)
 	if (Entry.Frame == 0)
 	{
+		++NumFrameZeroIntervals;
 		return;
 	}
 
@@ -284,7 +317,7 @@ void FGpuEditableProvider::FWorkTimeline::CloseOpenScopes()
 	Errors.NumOpenAtEnd += uint32(OpenScopes.Num());
 	while (!OpenScopes.IsEmpty())
 	{
-		AppendEndEvent(LastTime);
+		EndScope(LastTime);
 	}
 }
 
