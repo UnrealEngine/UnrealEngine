@@ -93,6 +93,8 @@ struct FZenCacheStoreParams
 	float ReadyWaitMs = 5000.0f;
 	float ReadyWaitBuildMachineMs = 120000.0f;
 	float DeactivateAtMs = -1.0f;
+	float PerformanceEvaluationIntervalMs = 30000.0f;
+	TOptional<float> InitialPerformanceEvaluationIntervalMs;
 	TOptional<bool> bLocal;
 	TOptional<bool> bRemote;
 	bool bFlush = false;
@@ -254,6 +256,12 @@ private:
 
 	void SetRequestUri(IHttpRequest& Request, FAnsiStringView Path);
 
+	/**
+	 * Writes the Namespace field into the Params object of an RPC request. Skipped for the namespaced endpoint, where
+	 * the namespace is part of the URI and ZenServer rejects a payload namespace that differs from it.
+	 */
+	void WriteRpcNamespace(FCbWriter& Writer) const;
+
 	enum class EHealth
 	{
 		Unknown,
@@ -280,6 +288,7 @@ private:
 	bool bTryEvaluatePerformance = false;
 	bool bNamespacedRpcEndpoint = false;
 	std::atomic<bool> bDeactivatedForPerformance = false;
+	std::atomic<bool> bHasMetPerformanceCriteria = false;
 	int32 MaxBatchPutKB = 1024;
 	int32 CacheRecordBatchSize = 8;
 	int32 CacheChunksBatchSize = 8;
@@ -290,6 +299,8 @@ private:
 	FMutex PerformanceEvaluationMutex;
 	std::atomic<int64> LastStorageSizeUpdateTicks;
 	float DeactivateAtMs = -1.0f;
+	FMonotonicTimeSpan PerformanceEvaluationInterval;
+	FMonotonicTimeSpan InitialPerformanceEvaluationInterval;
 	ECacheStoreFlags OperationalFlags;
 	FRequestOwner PerformanceEvaluationRequestOwner;
 	FZenPerformanceEvaluationTracker PerformanceEvaluationTracker;
@@ -345,6 +356,14 @@ void FZenCacheStore::SetRequestUri(IHttpRequest& Request, FAnsiStringView Path)
 	FStringView UnixSocketPath = Endpoint.GetName();
 	const auto& AsAnsi = StringCast<ANSICHAR>(UnixSocketPath.GetData(), UnixSocketPath.Len());
 	Request.SetUnixSocketPath(AsAnsi);
+}
+
+void FZenCacheStore::WriteRpcNamespace(FCbWriter& Writer) const
+{
+	if (!bNamespacedRpcEndpoint)
+	{
+		Writer.AddString(ANSITEXTVIEW("Namespace"), Namespace);
+	}
 }
 
 bool FZenCacheStore::ValidateAndPrepareReceivedValue(
@@ -442,11 +461,7 @@ public:
 				{
 					ECachePolicy BatchDefaultPolicy = Batch[0].Request.Policy.GetRecordPolicy();
 					BatchWriter << ANSITEXTVIEW("DefaultPolicy") << *WriteToString<128>(BatchDefaultPolicy);
-
-					if (!CacheStore.bNamespacedRpcEndpoint)
-					{
-						BatchWriter.AddString(ANSITEXTVIEW("Namespace"), CacheStore.Namespace);
-					}
+					CacheStore.WriteRpcNamespace(BatchWriter);
 
 					BatchWriter.BeginArray(ANSITEXTVIEW("Requests"));
 					for (const TRequestWithStats<FCachePutRequest>& RequestWithStats : Batch)
@@ -710,7 +725,7 @@ public:
 				{
 					ECachePolicy BatchDefaultPolicy = Batch[0].Request.Policy.GetRecordPolicy();
 					BatchRequest << ANSITEXTVIEW("DefaultPolicy") << *WriteToString<128>(BatchDefaultPolicy);
-					BatchRequest.AddString(ANSITEXTVIEW("Namespace"), CacheStore.Namespace);
+					CacheStore.WriteRpcNamespace(BatchRequest);
 
 					BatchRequest.BeginArray(ANSITEXTVIEW("Requests"));
 					for (const TRequestWithStats<FCacheGetRequest>& RequestWithStats : Batch)
@@ -930,7 +945,7 @@ public:
 				{
 					ECachePolicy BatchDefaultPolicy = Batch[0].Request.Policy;
 					BatchWriter << ANSITEXTVIEW("DefaultPolicy") << *WriteToString<128>(BatchDefaultPolicy);
-					BatchWriter.AddString(ANSITEXTVIEW("Namespace"), CacheStore.Namespace);
+					CacheStore.WriteRpcNamespace(BatchWriter);
 
 					BatchWriter.BeginArray("Requests");
 					for (const TRequestWithStats<FCachePutValueRequest>& RequestWithStats : Batch)
@@ -1157,7 +1172,7 @@ public:
 				{
 					ECachePolicy BatchDefaultPolicy = Batch[0].Request.Policy;
 					BatchRequest << ANSITEXTVIEW("DefaultPolicy") << *WriteToString<128>(BatchDefaultPolicy);
-					BatchRequest.AddString(ANSITEXTVIEW("Namespace"), CacheStore.Namespace);
+					CacheStore.WriteRpcNamespace(BatchRequest);
 
 					BatchRequest.BeginArray("Requests");
 					for (const TRequestWithStats<FCacheGetValueRequest>& RequestWithStats : Batch)
@@ -1361,7 +1376,7 @@ public:
 				{
 					ECachePolicy DefaultPolicy = Batch[0].Request.Policy;
 					BatchRequest << ANSITEXTVIEW("DefaultPolicy") << WriteToString<128>(DefaultPolicy);
-					BatchRequest.AddString(ANSITEXTVIEW("Namespace"), CacheStore.Namespace);
+					CacheStore.WriteRpcNamespace(BatchRequest);
 
 					BatchRequest.BeginArray(ANSITEXTVIEW("ChunkRequests"));
 					for (const TRequestWithStats<FCacheGetChunkRequest>& RequestWithStats : Batch)
@@ -1601,7 +1616,8 @@ private:
 	IHttpReceiver* OnComplete(IHttpResponse& Response) final
 	{
 		FUtf8StringView ResponseStringView(reinterpret_cast<const UTF8CHAR*>(BodyArray.GetData()), IntCastChecked<int32>(BodyArray.Num()));
-		if (ResponseStringView == UTF8TEXTVIEW("OK!"))
+		// A body received before a transport error may be incomplete, so it does not count as healthy.
+		if (Response.GetErrorCode() == EHttpErrorCode::None && ResponseStringView == UTF8TEXTVIEW("OK!"))
 		{
 			Health = EHealth::Ok;
 		}
@@ -1961,6 +1977,9 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 	bool bRemote = Params.bRemote.Get(!bIsLocalConnection);
 
 	DeactivateAtMs = Params.DeactivateAtMs;
+	PerformanceEvaluationInterval = FMonotonicTimeSpan::FromMilliseconds(Params.PerformanceEvaluationIntervalMs);
+	InitialPerformanceEvaluationInterval = FMonotonicTimeSpan::FromMilliseconds(
+		Params.InitialPerformanceEvaluationIntervalMs.Get(Params.PerformanceEvaluationIntervalMs));
 
 	if (Params.bWriteOnly && Params.bReadOnly)
 	{
@@ -1975,6 +1994,9 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 	Flags |= Params.bStopStore ? ECacheStoreFlags::StopStore : ECacheStoreFlags::None;
 
 	OperationalFlags = Flags;
+
+	// Passing the readiness check counts as having met the criteria, which limits the initial interval to stores that start deactivated.
+	bHasMetPerformanceCriteria.store(bReady, std::memory_order_relaxed);
 
 	if (!bReady)
 	{
@@ -2108,9 +2130,12 @@ void FZenCacheStore::SchedulePerformanceEvaluation()
 		return;
 	}
 
+	const FMonotonicTimeSpan Interval = bHasMetPerformanceCriteria.load(std::memory_order_relaxed)
+		? PerformanceEvaluationInterval
+		: InitialPerformanceEvaluationInterval;
+
 	FRequestBarrier Barrier(PerformanceEvaluationRequestOwner);
-	Tasks::FTimedTaskEvent& Delay = PerformanceEvaluationDelay.Emplace(
-		TEXT("ZenPerformanceEvaluationDelay"), FMonotonicTimeSpan::FromSeconds(30.0));
+	Tasks::FTimedTaskEvent& Delay = PerformanceEvaluationDelay.Emplace(TEXT("ZenPerformanceEvaluationDelay"), Interval);
 	PerformanceEvaluationRequestOwner.LaunchTask(TEXT("ZenPerformanceEvaluation"), [this] { ExecutePerformanceEvaluation(); }, {Delay});
 }
 
@@ -2143,6 +2168,7 @@ void FZenCacheStore::ExecutePerformanceEvaluation()
 					StoreStats->AddLatency(StartTime, FMonotonicTimePoint::Now(), FMonotonicTimeSpan::FromSeconds(LatencySec));
 					if (!bTryEvaluatePerformance || (LatencySec * 1000 <= DeactivateAtMs))
 					{
+						bHasMetPerformanceCriteria.store(true, std::memory_order_relaxed);
 						if (bDeactivatedForPerformance.exchange(false, std::memory_order_relaxed))
 						{
 							StoreOwner.SetFlags(StoreIndex, OperationalFlags);
@@ -2355,6 +2381,24 @@ void FZenCacheStoreParams::Parse(FStringView NodeName, FStringView Config)
 
 	// Performance deactivation
 	Config::TryParseValue(Config, TEXTVIEW("DeactivateAt"), DeactivateAtMs);
+	Config::TryParseValue(Config, TEXTVIEW("PerformanceEvaluationInterval"), PerformanceEvaluationIntervalMs);
+	if (float ExplicitInitialIntervalMs = 0.0f; Config::TryParseValue(Config, TEXTVIEW("InitialPerformanceEvaluationInterval"), ExplicitInitialIntervalMs))
+	{
+		InitialPerformanceEvaluationIntervalMs = ExplicitInitialIntervalMs;
+	}
+
+	// A non-positive interval would re-evaluate a deactivated store in a tight loop, and a non-finite one would never re-evaluate it.
+	const auto IsValidInterval = [](float IntervalMs) { return IntervalMs > 0.0f && FMath::IsFinite(IntervalMs); };
+	if (!IsValidInterval(PerformanceEvaluationIntervalMs))
+	{
+		UE_LOGF(LogDerivedDataCache, Warning, "%ls: Ignoring PerformanceEvaluationInterval=%f because it must be positive and finite.", *Name, PerformanceEvaluationIntervalMs);
+		PerformanceEvaluationIntervalMs = FZenCacheStoreParams().PerformanceEvaluationIntervalMs;
+	}
+	if (InitialPerformanceEvaluationIntervalMs.IsSet() && !IsValidInterval(InitialPerformanceEvaluationIntervalMs.GetValue()))
+	{
+		UE_LOGF(LogDerivedDataCache, Warning, "%ls: Ignoring InitialPerformanceEvaluationInterval=%f because it must be positive and finite.", *Name, InitialPerformanceEvaluationIntervalMs.GetValue());
+		InitialPerformanceEvaluationIntervalMs.Reset();
+	}
 
 	// Explicit local and remote configuration
 	if (bool bExplicitLocal = false; Config::TryParseValue(Config, TEXTVIEW("Local"), bExplicitLocal))

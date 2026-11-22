@@ -1071,8 +1071,15 @@ FMetalCompilerToolchain::EMetalToolchainStatus FMetalCompilerToolchain::DoMacNat
 #if PLATFORM_WINDOWS
 FMetalCompilerToolchain::EMetalToolchainStatus FMetalCompilerToolchain::DoWindowsSetup()
 {
+	// A cook whose target platform can change after startup needs the toolchain whatever platform it starts with.
+	const bool bAnyTargetPlatform = FParse::Param(FCommandLine::Get(), TEXT("MetalToolchainAnyTargetPlatform"));
+
 	FString TargetPlatform;
-	if (FParse::Value(FCommandLine::Get(), TEXT("TargetPlatform="), TargetPlatform))
+	if (bAnyTargetPlatform)
+	{
+		UE_LOGF(LogMetalCompilerSetup, Display, "Setting up the Metal toolchain whatever the startup target platform (-MetalToolchainAnyTargetPlatform).");
+	}
+	else if (FParse::Value(FCommandLine::Get(), TEXT("TargetPlatform="), TargetPlatform))
 	{
 		if (!TargetPlatform.StartsWith(TEXT("IOS"), ESearchCase::IgnoreCase) && 
 		    !TargetPlatform.StartsWith(TEXT("Mac"), ESearchCase::IgnoreCase) &&

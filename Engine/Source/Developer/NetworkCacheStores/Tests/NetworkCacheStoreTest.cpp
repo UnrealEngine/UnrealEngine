@@ -29,6 +29,19 @@ TEST_CASE("DerivedData::NetworkCacheStores", "[DerivedData]")
 		}
 	}
 
+	SECTION("Zen Namespaced RPC Endpoint")
+	{
+		FStringView Config = TEXTVIEW("(Local=(Type=Zen,Namespace=Test,Sandbox=Test,Flush=true,NamespacedRpcEndpoint=true))");
+		TUniquePtr<ICache> Cache(CreateCache(Config));
+		CHECKED_IF(Cache)
+		{
+			TestCacheValues(*Cache);
+			TestCacheRecords(*Cache, ETestCacheRecordsFlags::SkipPutMissingData);
+			TestPartialCacheRecords(*Cache, ETestPartialCacheRecordsFlags::SkipMetaDiff);
+			TestCacheDeterminism(*Cache);
+		}
+	}
+
 	SECTION("Cloud")
 	{
 		FStringView Config = TEXTVIEW("(Cloud)");
