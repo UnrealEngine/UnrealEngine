@@ -243,9 +243,12 @@ public:
 
 	/**
 	 * Arranges the targeted page left to right by connection depth, discarding manual arrangement.
+	 * Comment boxes keep their members: each box is laid out as one block and refit around them.
+	 * Node sizes are estimated from the document, so a graph lays out the same with its editor open
+	 * or closed. Undoable in one step when the builder is attached to an asset.
 	 *
-	 * Applied counts the nodes positioned, which is every node on the page, so zero with bOk set means
-	 * the page held no nodes rather than that layout declined to run.
+	 * Applied counts the nodes positioned, which is every node the editor draws, so zero with bOk set
+	 * means the page held no such nodes rather than that layout declined to run.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
 	static UE::MetaSoundToolset::FMetaSoundToolsetBatchReport LayoutGraph(const FString& BuilderName,
