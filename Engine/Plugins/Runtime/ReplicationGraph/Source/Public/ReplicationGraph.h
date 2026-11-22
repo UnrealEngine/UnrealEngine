@@ -989,7 +989,17 @@ public:
 
 	UE_API bool IsConnectionReady(UNetConnection* Connection);
 
+	/**
+	 * Sets a separate bandwidth budget for opening actor channels.
+	 * @param ActorDiscoveryBudgetInKBytesPerSec Kilobytes per second; 0 or less turns it off.
+	 *        If the net driver is invalid, or the value is not supported, the current budget is unchanged.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
 	UE_API void SetActorDiscoveryBudget(int32 ActorDiscoveryBudgetInKBytesPerSec);
+
+	/** Returns the actor discovery budget in kilobytes per second. 0 = no budget set. */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
+	UE_API int32 GetActorDiscoveryBudget() const;
 
 	/** Sets the global and connection-specific cull distance setting of this actor */
 	UE_API void SetAllCullDistanceSettingsForActor(const FActorRepListType& Actor, float CullDistanceSquared);
@@ -1222,6 +1232,9 @@ private:
 
 	/** Separate bandwidth cap for traffic used when opening actor channels. Ignored if set to 0 */
 	int32 ActorDiscoveryMaxBitsPerFrame;
+
+	/** The actor discovery budget in kilobytes per second. 0 = no budget set. */
+	int32 ActorDiscoveryBudgetKBytesPerSec = 0;
 
 	/** Optimization to update only one connection each frame */
 	int32 HeavyComputationConnectionSelector = 0;
