@@ -504,11 +504,13 @@ namespace UE::SceneCaptureToolset::Recording
 			Result.Height = Dimensions.Y;
 			Result.FrameCount = Progress.FramesWritten;
 			Result.DroppedFrameCount = Progress.FramesDropped;
-			Result.DurationSeconds = Progress.LastFrameTimeSeconds + 1.0 / GetNominalFrameRate(Options);
+			// The time the writer cut from long gaps is in the recording's timeline but not in the file's.
+			Result.DurationSeconds = FMath::Max(0.0, Progress.LastFrameTimeSeconds + 1.0 / GetNominalFrameRate(Options) - Progress.ShortenedSeconds);
 			Result.AchievedFrameRate = Result.DurationSeconds > 0.0 ? Progress.FramesWritten / Result.DurationSeconds : 0.0;
 			Result.StopReason = PendingStop.Get(ESceneCaptureRecordingStopReason::Requested);
 			Result.World = WorldInfo;
 			Result.Warnings = MoveTemp(Warnings);
+			Result.Warnings.Append(Progress.Warnings);
 
 			if (!Progress.Error.IsEmpty())
 			{

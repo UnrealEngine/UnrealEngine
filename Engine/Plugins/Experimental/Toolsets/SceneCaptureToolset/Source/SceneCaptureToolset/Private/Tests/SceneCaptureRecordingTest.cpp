@@ -191,6 +191,10 @@ namespace
 		/** When set, Finalize waits on it once bFinalizeEntered is set. */
 		FEvent* FinalizeGate = nullptr;
 		std::atomic<bool> bFinalizeEntered{false};
+		/** When set before the recording starts, the writer reports it once, after its first frame. */
+		FString WarningAfterFirstWrite;
+		/** What the writer reports from GetShortenedSeconds. Set before the recording starts. */
+		double ShortenedSeconds = 0.0;
 	};
 
 	/** Keeps the real writer's disk contract: a .partial while open, renamed on Finalize, deleted otherwise. */
@@ -244,6 +248,20 @@ namespace
 			return true;
 		}
 
+		virtual void CollectWarnings(TArray<FString>& OutWarnings) override
+		{
+			if (!bWarningReported && State->Writes > 0 && !State->WarningAfterFirstWrite.IsEmpty())
+			{
+				bWarningReported = true;
+				OutWarnings.Add(State->WarningAfterFirstWrite);
+			}
+		}
+
+		virtual double GetShortenedSeconds() const override
+		{
+			return State->ShortenedSeconds;
+		}
+
 		virtual bool Finalize(FString& OutError) override
 		{
 			State->bFinalizeEntered = true;
@@ -266,6 +284,7 @@ namespace
 		FString PartialPath;
 		FIntPoint Dimensions = FIntPoint::ZeroValue;
 		bool bFinalized = false;
+		bool bWarningReported = false;
 	};
 
 	using FRecordingResultPtr = TStrongObjectPtr<UToolCallAsyncResultSceneCaptureRecording>;
@@ -1159,6 +1178,47 @@ void FSceneCaptureRecordingSpec::Define()
 		const FRecordingResultPtr Result = StopAndWait(Id);
 		TestEqual(FString::Printf(TEXT("Warning appears once in '%s'"), *JoinWarnings(Result->Value.Warnings)),
 			CountOccurrences(Result->Value.Warnings, TEXT("fake source warning")), 1);
+	});
+
+	It("WriterWarningsReachResult", [this]()
+	{
+		const FString GapWarning = TEXT("A 312.4 s gap with no new frames at 18.2 s in the video was shortened to 5 s (r.MediaToolsetVideo.FfmpegMaxGapFillSeconds).");
+		WriterState->WarningAfterFirstWrite = GapWarning;
+		const FGuid Id = StartRecording(MakeOptions());
+		Advance(0.1, 6);
+		const FRecordingResultPtr Result = StopAndWait(Id);
+		if (!TestTrue(TEXT("Saved"), Result.IsValid() && Result->Error.IsEmpty()))
+		{
+			return;
+		}
+		TestTrue(TEXT("Frames were written"), WriterState->Writes.load() > 0);
+		TestEqual(FString::Printf(TEXT("The writer's warning appears once in '%s'"), *JoinWarnings(Result->Value.Warnings)),
+			CountOccurrences(Result->Value.Warnings, GapWarning), 1);
+	});
+
+	It("ShortenedFileReportsItsOwnDuration", [this]()
+	{
+		// The same recording twice, the second from a writer that cut 2 s from a gap, so only that differs.
+		const auto Record = [this](double ShortenedSeconds) -> FRecordingResultPtr
+		{
+			WriterState->ShortenedSeconds = ShortenedSeconds;
+			const FGuid Id = StartRecording(MakeOptions());
+			Advance(5.0, 50);
+			return StopAndWait(Id);
+		};
+		const FRecordingResultPtr Full = Record(0.0);
+		const FRecordingResultPtr Shortened = Record(2.0);
+		if (!TestTrue(TEXT("Both saved"), Full->Error.IsEmpty() && Shortened->Error.IsEmpty()))
+		{
+			return;
+		}
+		const FSceneCaptureRecordingResult& FullValue = Full->Value;
+		const FSceneCaptureRecordingResult& ShortenedValue = Shortened->Value;
+		TestEqual(TEXT("The same frames were written"), ShortenedValue.FrameCount, FullValue.FrameCount);
+		TestTrue(FString::Printf(TEXT("The unshortened recording lasts over 2 s (%.3f)"), FullValue.DurationSeconds), FullValue.DurationSeconds > 2.0);
+		TestEqual(TEXT("DurationSeconds is 2 s lower"), ShortenedValue.DurationSeconds, FullValue.DurationSeconds - 2.0, 1e-6);
+		TestEqual(TEXT("AchievedFrameRate is FrameCount over the file's duration"), ShortenedValue.AchievedFrameRate,
+			ShortenedValue.FrameCount / ShortenedValue.DurationSeconds, 1e-6);
 	});
 
 	It("DroppedFramesReported", [this]()

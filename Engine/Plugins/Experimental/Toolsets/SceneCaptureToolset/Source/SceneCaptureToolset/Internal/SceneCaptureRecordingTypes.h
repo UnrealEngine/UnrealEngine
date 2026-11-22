@@ -162,11 +162,17 @@ struct FSceneCaptureRecordingResult
 	UPROPERTY()
 	int32 Height = 0;
 
-	/** Length of the video, through the end of its last frame. */
+	/**
+	 * Length of the video, through the end of its last frame. Shorter than the time recorded when the encoder shortened
+	 * long stretches without new frames; Warnings then say where and by how much.
+	 */
 	UPROPERTY()
 	double DurationSeconds = 0.0;
 
-	/** Frames written to the file. */
+	/**
+	 * Distinct frames captured and handed to the encoder. A constant-rate encoder repeats frames to fill time, so the
+	 * file can hold more frames than this.
+	 */
 	UPROPERTY()
 	int32 FrameCount = 0;
 
