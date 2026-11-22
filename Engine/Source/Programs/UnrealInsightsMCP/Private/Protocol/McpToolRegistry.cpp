@@ -2289,7 +2289,7 @@ void FMcpToolRegistry::PopulateTools()
 
 		Register(
 			"trace_gpu_overview",
-			TEXT("One-shot GPU dashboard: whether the trace has GPU data and which kinds (work timeline, breadcrumbs, RDG pass-name scopes from r.RDG.Events 3, not all RDG scopes, draw events; build settings can limit the breadcrumbs to the scopes that GPU stats need), the GPU queues with their busy time (per queue; queues can overlap, so do not add them), GPU frame time stats (union of GpuWork; stat unit GPU can differ on RHIs that measure their own GPU frame time) and frames over budget_ms. Call this first for GPU questions. Requires trace_open with include_gpu=true."),
+			TEXT("One-shot GPU dashboard: whether the trace has GPU data and which kinds (work timeline, breadcrumbs, RDG pass-name scopes from r.RDG.Events 3, not all RDG scopes, draw events; build settings can limit the breadcrumbs to the scopes that GPU stats need), the GPU queues with their busy time (per queue; queues can overlap, so do not add them), GPU frame time stats (union of GpuWork; stat unit GPU can differ on RHIs that measure their own GPU frame time) and frames over budget_ms. gpu_data is none (no GPU queue), empty (GPU queues without GPU work, wait or breadcrumb scopes, as a -nullrhi run has: no GPU times) or available. Call this first for GPU questions. Requires trace_open with include_gpu=true."),
 			MakeSchema(Props),
 			EMcpToolAccessMode::Read,
 			ToolsetGpu,

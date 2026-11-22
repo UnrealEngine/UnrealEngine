@@ -80,12 +80,20 @@ private:
 		double EarliestStartTime = TNumericLimits<double>::Max();
 		double LatestEndTime = TNumericLimits<double>::Lowest();
 
+		// The begin and end events the analyzer sent, also those of dropped intervals; not the ends CloseOpenScopes adds.
+		uint32 NumEvents = 0;
+		// Intervals of frame 0, dropped.
+		uint32 NumFrameZeroIntervals = 0;
+
 	private:
 		struct FOpenScope
 		{
 			double StartTime = 0.0;
 			uint32 TimerIndex = 0;
 		};
+
+		// Ends the innermost open scope at EndTime and keeps it as an interval, or counts why it is dropped.
+		void EndScope(double EndTime);
 
 		const FGpuEditableProvider* Provider;
 		TArray<FOpenScope> OpenScopes;
@@ -158,6 +166,8 @@ private:
 	virtual uint32 AddMetadata(uint32 MainTimerId, TArray<uint8>&& Metadata) override;
 	virtual TArrayView<uint8> GetEditableMetadata(uint32 MetadataTimerId) override;
 	virtual void AddGpuQueue(uint32 QueueId, uint8 GPU, uint8 Index, uint8 Type, const TCHAR* Name) override;
+	// The analyzer asks for a queue's timeline once for each begin or end event it appends, and drops the event when the
+	// queue has no timeline yet: these two count such events in NumEventsWithNoQueueSpec.
 	virtual TraceServices::IEditableTimeline<TraceServices::FTimingProfilerEvent>* GetGpuQueueEditableTimeline(uint32 QueueId) override;
 	virtual TraceServices::IEditableTimeline<TraceServices::FTimingProfilerEvent>* GetGpuQueueWorkEditableTimeline(uint32 QueueId) override;
 	virtual TraceServices::IEditableTimeline<TraceServices::FTimingProfilerEvent>& GetCpuThreadEditableTimeline(uint32 ThreadId) override;
@@ -181,6 +191,10 @@ private:
 
 	TMap<uint32, TUniquePtr<FWorkTimeline>> WorkTimelines;
 	TMap<uint32, TUniquePtr<FBreadcrumbTimeline>> BreadcrumbTimelines;
+
+	// Queue id --> the begin and end events the analyzer dropped while the queue had no QueueSpec (no timeline). Finalize()
+	// moves the counts into the queue's Errors, or GpuData.NumEventsByUndeclaredQueue for a queue never declared.
+	TMap<uint32, uint64> NumEventsWithNoQueueSpec;
 };
 
 } // namespace TraceAnalysisCore
