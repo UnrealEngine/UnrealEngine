@@ -87,6 +87,47 @@ namespace uba
 		return true;
 	}
 
+	struct ImportSession : Session
+	{
+		ImportSession(const SessionCreateInfo& info, WorkManager& work) : Session(info, TC(""), false, work) {}
+		using Session::BinaryAndDeps;
+		using Session::Create;
+		using Session::GetBinaryModules;
+	};
+
+	UBA_TEST(LinuxDependencies, ScriptInterpreterDepth)
+	{
+		bool success = true;
+		NetworkServer server(success, {logger.m_writer});
+		CHECK_TRUE(success);
+		StorageImpl storage({testRootDir.data, logger.m_writer, server});
+		SessionCreateInfo info(storage, g_nullLogWriter);
+		info.rootDir = testRootDir.data;
+		ImportSession session(info, server);
+		CHECK_TRUE(session.Create(info));
+
+		// Interpreter paths in shebangs must fit on the first line without quoting.
+		char root[] = "/tmp/uba-script-XXXXXX";
+		CHECK_TRUE(mkdtemp(root));
+		auto cleanup = MakeGuard([&]() { DeleteAllFiles(logger, root); });
+		StringBuffer<> leaf;
+		CHECK_TRUE(CreateElfImports(leaf, logger, ToView(root), TCV("leaf.elf"), {}));
+		StringBuffer<> path(leaf);
+		for (u32 depth = 1; depth <= 6; ++depth)
+		{
+			StringBuffer<> line(TCV("#!"));
+			line.Append(path).Append('\n');
+			StringBuffer<> name(TCV("script"));
+			name.AppendValue(depth);
+			CHECK_TRUE(CreateTestFile(path, logger, ToView(root), name, line));
+			ImportSession::BinaryAndDeps deps;
+			CHECK_TRUE(session.GetBinaryModules(deps, path.data, true) == (depth <= 5));
+			if (depth <= 5)
+				CHECK_TRUE(deps.isShebang && deps.modules.size() == 1 && deps.modules[0].path == leaf.data);
+		}
+		return true;
+	}
+
 	UBA_TEST(LinuxDependencies, CanonicalPathBounds)
 	{
 		char temporary[] = "/tmp/uba-import-XXXXXX";
@@ -102,13 +143,7 @@ namespace uba
 		StorageImpl storage(storageInfo);
 		SessionCreateInfo sessionInfo(storage, logger.m_writer);
 		sessionInfo.rootDir = root.data;
-		struct ImportSession : Session
-		{
-			ImportSession(const SessionCreateInfo& info, WorkManager& work) : Session(info, TC(""), false, work) {}
-			using Session::BinaryAndDeps;
-			using Session::Create;
-			using Session::GetBinaryModules;
-		} session(sessionInfo, server);
+		ImportSession session(sessionInfo, server);
 		CHECK_TRUE(session.Create(sessionInfo));
 
 		StringBuffer<PATH_MAX> directory(root);

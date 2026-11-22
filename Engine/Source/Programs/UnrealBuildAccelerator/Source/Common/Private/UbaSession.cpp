@@ -1343,7 +1343,7 @@ namespace uba
 	}
 	#endif
 
-	bool Session::CopyImports(BinaryAndDeps& out, const tchar* library, StringView applicationDir, UnorderedSet<TString>& handledImports, const tchar* const* loaderPaths, bool isLinuxBinary, const tchar* hint)
+	bool Session::CopyImports(BinaryAndDeps& out, const tchar* library, StringView applicationDir, UnorderedSet<TString>& handledImports, const tchar* const* loaderPaths, bool isLinuxBinary, const tchar* hint, u32 shebangDepth)
 	{
 		// The loader matches dll names case insensitively, and the client writes every module by file name alone
 		StringBuffer<> importKey;
@@ -1508,6 +1508,8 @@ namespace uba
 					u64 fileSize = readFile.GetSize();
 					if (fileSize > 2 && mem[0] == '#' && mem[1] == '!')
 					{
+						if (shebangDepth == 5)
+							return m_logger.Error(TC("Too many script interpreters for %s"), hint);
 						u64 i=2;
 						for (; i<fileSize && i<132; ++i)
 							if (mem[i] == '\n')
@@ -1530,7 +1532,7 @@ namespace uba
 							return m_logger.Error(TC("Failed to find binary for shebang %.*s"), shebang.count, shebang.data);
 						readFile.Close();
 						handledImports.clear();
-						return CopyImports(out, temp3.data, {}, handledImports, nullptr, isLinuxBinary, hint);
+						return CopyImports(out, temp3.data, {}, handledImports, nullptr, isLinuxBinary, hint, shebangDepth + 1);
 					}
 				}
 			}
