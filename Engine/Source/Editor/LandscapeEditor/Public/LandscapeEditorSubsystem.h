@@ -240,28 +240,24 @@ public:
 	LANDSCAPEEDITOR_API void SetWeightmapData(ALandscape* Landscape, FName EditLayerName, FName PaintLayerName, const TArray<float>& Weights);
 
 	/**
-	 * Adds an edit layer and returns its name. The active edit layer does not change.
+	 * Adds an edit layer and returns it. The active edit layer does not change.
 	 * @param EditLayerName			Name for the new edit layer; must not already exist. None uses the type's default name, made unique.
 	 * @param EditLayerType			Non-abstract edit layer class. None creates a standard LandscapeEditLayer.
 	 * @param EditLayerStackIndex	Stack position, 0 (bottom) to the current edit layer count (top). -1 adds it on top.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
-	LANDSCAPEEDITOR_API FName CreateEditLayer(
+	LANDSCAPEEDITOR_API ULandscapeEditLayerBase* CreateEditLayer(
 		ALandscape* Landscape,
 		FName EditLayerName = NAME_None,
 		TSubclassOf<ULandscapeEditLayerBase> EditLayerType = nullptr,
 		int32 EditLayerStackIndex = -1);
 
-	/** Returns the names of all edit layers, from the bottom of the stack (index 0) to the top. */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
-	LANDSCAPEEDITOR_API TArray<FName> GetEditLayerNames(ALandscape* Landscape) const;
-
 	/**
-	 * Returns the edit layer's class, e.g. LandscapeEditLayer (standard) or LandscapeEditLayerSplines.
-	 * It can be passed back as CreateEditLayer's EditLayerType.
+	 * Returns all edit layers, from the bottom of the stack (index 0) to the top.
+	 * An edit layer's name, visibility, lock state and alphas are read and written through its own get_/set_ functions.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
-	LANDSCAPEEDITOR_API TSubclassOf<ULandscapeEditLayerBase> GetEditLayerType(ALandscape* Landscape, FName EditLayerName) const;
+	LANDSCAPEEDITOR_API TArray<ULandscapeEditLayerBase*> GetEditLayers(ALandscape* Landscape) const;
 
 	/** Returns the edit layer's stack position. 0 is the bottom of the stack, merged first; the last index is the top, merged last. */
 	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
@@ -284,48 +280,6 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
 	LANDSCAPEEDITOR_API void MoveEditLayer(ALandscape* Landscape, FName EditLayerName, int32 NewEditLayerStackIndex);
-
-	/** Returns whether the edit layer contributes to the merged landscape. */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
-	LANDSCAPEEDITOR_API bool IsEditLayerVisible(ALandscape* Landscape, FName EditLayerName) const;
-
-	/** Locked edit layers can't be shown or hidden. */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
-	LANDSCAPEEDITOR_API void SetEditLayerVisible(ALandscape* Landscape, FName EditLayerName, bool bVisible);
-
-	/**
-	 * Returns whether the edit layer is locked against edits.
-	 * Locked edit layers can't be renamed, moved, deleted, shown, hidden or have their alpha changed.
-	 */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
-	LANDSCAPEEDITOR_API bool IsEditLayerLocked(ALandscape* Landscape, FName EditLayerName) const;
-
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
-	LANDSCAPEEDITOR_API void SetEditLayerLocked(ALandscape* Landscape, FName EditLayerName, bool bLocked);
-
-	/** Returns whether the edit layer's type has a heightmap alpha. Splines edit layers don't. */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
-	LANDSCAPEEDITOR_API bool SupportsEditLayerHeightmapAlpha(ALandscape* Landscape, FName EditLayerName) const;
-
-	/** Returns the heightmap alpha, -1 to 1. Raises for edit layer types without one; check SupportsEditLayerHeightmapAlpha first. */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
-	LANDSCAPEEDITOR_API float GetEditLayerHeightmapAlpha(ALandscape* Landscape, FName EditLayerName) const;
-
-	/** @param Alpha	-1 to 1. Raises for locked edit layers and edit layer types without heightmap alpha. */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
-	LANDSCAPEEDITOR_API void SetEditLayerHeightmapAlpha(ALandscape* Landscape, FName EditLayerName, float Alpha);
-
-	/** Returns whether the edit layer's type has a weightmap alpha. Splines edit layers don't. */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
-	LANDSCAPEEDITOR_API bool SupportsEditLayerWeightmapAlpha(ALandscape* Landscape, FName EditLayerName) const;
-
-	/** Returns the weightmap alpha, 0 to 1. Raises for edit layer types without one; check SupportsEditLayerWeightmapAlpha first. */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
-	LANDSCAPEEDITOR_API float GetEditLayerWeightmapAlpha(ALandscape* Landscape, FName EditLayerName) const;
-
-	/** @param Alpha	0 to 1. Raises for locked edit layers and edit layer types without weightmap alpha. */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
-	LANDSCAPEEDITOR_API void SetEditLayerWeightmapAlpha(ALandscape* Landscape, FName EditLayerName, float Alpha);
 
 	/**
 	 * Makes the edit layer the target of subsequent sculpt and paint operations in Landscape mode.
