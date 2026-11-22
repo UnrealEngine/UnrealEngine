@@ -24,7 +24,7 @@ public:
     bool bEnabled = true;
 
     UPROPERTY(config, EditAnywhere, Category=General, Meta=(ConfigRestartRequired=true, EditCondition="bEnabled"))
-    ELiveCodingStartupMode Startup = ELiveCodingStartupMode::AutomaticButHidden;
+    ELiveCodingStartupMode Startup = ELiveCodingStartupMode::Manual;
 
 	UPROPERTY(config, EditAnywhere, Category=General, Meta=(EditCondition="bEnabled"))
 	bool bOpenWindowOnCompile = true;

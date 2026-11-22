@@ -1043,6 +1043,39 @@ void FLiveCodingModule::StartupModule()
 	{
 		StartListenerThread();
 	}
+
+	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
+	{
+		SettingsSection = SettingsModule->RegisterSettings("Editor", "General", "Live Coding",
+			LOCTEXT("LiveCodingSettingsName", "Live Coding"),
+			LOCTEXT("LiveCodintSettingsDescription", "Settings for recompiling C++ code while the engine is running."),
+			GetMutableDefault<ULiveCodingSettings>()
+		);
+	}
+
+	// Startup follows Live Coding 1: automatic startup only applies to interactive sessions with Live Coding enabled.
+	// -LiveCoding=false disables it, and -LiveCoding or -LiveCoding=true starts Live Coding regardless of the settings.
+	bool bAllowAutoStart = bListenForHotKey && !FApp::IsUnattended();
+	bool bForceStart = false;
+	if (bool bCommandLineEnable; FParse::Bool(FCommandLine::Get(), TEXT("-LiveCoding="), bCommandLineEnable))
+	{
+		bAllowAutoStart &= bCommandLineEnable;
+		bForceStart = bCommandLineEnable;
+	}
+	else if (FParse::Param(FCommandLine::Get(), TEXT("LiveCoding")))
+	{
+		bForceStart = true;
+	}
+
+	const ULiveCodingSettings* Settings = GetDefault<ULiveCodingSettings>();
+	if (bAllowAutoStart && Settings->bEnabled && Settings->Startup != ELiveCodingStartupMode::Manual)
+	{
+		Activate(false, Settings->Startup == ELiveCodingStartupMode::Automatic);
+	}
+	else if (bForceStart)
+	{
+		Activate(false, false);
+	}
 }
 
 void FLiveCodingModule::StartListenerThread()
@@ -1071,26 +1104,6 @@ void FLiveCodingModule::StartListenerThread()
 	if (!ListenerThread)
 	{
 		UE_LOGF(LogLiveCoding, Error, "CreateThread failed when setting up the Live Coding listener (error %u).", GetLastError());
-	}
-
-	ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
-	if (SettingsModule != nullptr)
-	{
-		SettingsSection = SettingsModule->RegisterSettings("Editor", "General", "Live Coding",
-			LOCTEXT("LiveCodingSettingsName", "Live Coding"),
-			LOCTEXT("LiveCodintSettingsDescription", "Settings for recompiling C++ code while the engine is running."),
-			GetMutableDefault<ULiveCodingSettings>()
-		);
-	}
-
-	const ELiveCodingStartupMode Startup = GetDefault<ULiveCodingSettings>()->Startup;
-	if (Startup == ELiveCodingStartupMode::Automatic)
-	{
-		Activate(false, true);
-	}
-	else if (Startup == ELiveCodingStartupMode::AutomaticButHidden)
-	{
-		Activate(false, false);
 	}
 }
 
@@ -1149,12 +1162,26 @@ void FLiveCodingModule::ShutdownModule()
 
 void FLiveCodingModule::EnableByDefault(bool bEnable)
 {
-	bEnabledByDefault = bEnable;
+	// Persist the choice in the settings like Live Coding 1, so that it survives a restart and drives automatic startup.
+	ULiveCodingSettings* Settings = GetMutableDefault<ULiveCodingSettings>();
+	if (Settings->bEnabled != bEnable)
+	{
+		Settings->bEnabled = bEnable;
+		if (SettingsSection.IsValid())
+		{
+			SettingsSection->Save();
+		}
+	}
+	EnableForSession(bEnable);
 }
 
 bool FLiveCodingModule::IsEnabledByDefault() const
 {
-	return bEnabledByDefault;
+	// A session started from the hot key or -LiveCoding counts as enabled, so callers such as the
+	// level editor compile button do not fall back to Hot Reload while Live Coding is running.
+	// Once the Agent is loaded it stays loaded, and Hot Reload cannot be used with it, so this stays
+	// true after the session is disabled.
+	return GetDefault<ULiveCodingSettings>()->bEnabled || IsEnabledForSession() || HasStarted();
 }
 
 void FLiveCodingModule::EnableForSession(bool bEnable)
@@ -1263,6 +1290,15 @@ bool FLiveCodingModule::Activate(bool bRequestReload, bool bShowBroker)
 	{
 		return false;
 	}
+
+	// Checked here so every route (enable, compile, hot key, startup) refuses, like Live Coding 1.
+	if (!CanEnableForSession())
+	{
+		EnableErrorText = LOCTEXT("NoLiveCodingCompileAfterHotReload", "Live Coding cannot be enabled while hot-reloaded modules are active. Please close the editor and build from your IDE before restarting.");
+		UE_LOGF(LogLiveCoding, Error, "%ls", *EnableErrorText.ToString());
+		return false;
+	}
+	EnableErrorText = FText::GetEmpty();
 
 	if (!ListenerThread)
 	{

@@ -73,7 +73,6 @@ private:
 	FOnCompileFinishedDelegate OnCompileFinishedDelegate;
 	uint32 LastSeenBrokerPid = 0;
 	bool HotReloadRequested = false;
-	bool bEnabledByDefault = true;
 	bool bEnabledForSession = false;
 	bool bEnableRequested = false;
 	bool bListenForHotKey = false;
