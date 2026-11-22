@@ -36,6 +36,14 @@ struct FSoundCueNodeDescription
 	UPROPERTY(meta = (PythonReadOnly))
 	FIntPoint Position = FIntPoint::ZeroValue;
 
+	/** Text of the comment bubble above the node. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString NodeComment;
+
+	/** Whether the comment bubble shows. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bCommentVisible = false;
+
 	/** One entry per input, in order. Unconnected inputs are null. */
 	UPROPERTY(meta = (PythonReadOnly))
 	TArray<TObjectPtr<USoundNode>> Children;
@@ -140,6 +148,17 @@ public:
 	/** Arranges the graph right to left from the output, stacking each node's inputs vertically. Overwrites existing node positions. */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|SoundCue")
 	UE_API void LayoutSoundCue(USoundCue* SoundCue);
+
+	/**
+	 * Moves Node so its top-left corner is at Position, in graph units and not snapped to the grid. Coordinates must lie within a
+	 * million units of the origin.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|SoundCue")
+	UE_API void SetNodePosition(USoundCue* SoundCue, USoundNode* Node, FIntPoint Position);
+
+	/** Sets the comment bubble above Node and whether it shows. Empty text removes the comment and hides the bubble. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|SoundCue")
+	UE_API void SetNodeComment(USoundCue* SoundCue, USoundNode* Node, const FString& Text, bool bVisible = true);
 
 	/** Adds an empty input to Node, up to the node's maximum number of children. */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|SoundCue")

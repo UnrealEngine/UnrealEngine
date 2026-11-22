@@ -182,6 +182,8 @@ namespace UE::Audio::SoundCueEditorSubsystem::Private
 		if (const USoundCueGraphNode* GraphNode = GetGraphNode(Node))
 		{
 			Description.Position = FIntPoint(GraphNode->NodePosX, GraphNode->NodePosY);
+			Description.NodeComment = GraphNode->NodeComment;
+			Description.bCommentVisible = GraphNode->bCommentBubbleVisible;
 		}
 
 		for (TFieldIterator<FProperty> It(Node->GetClass()); It; ++It)
@@ -431,6 +433,46 @@ void USoundCueEditorSubsystem::DisconnectChild(USoundCue* SoundCue, USoundNode* 
 	GetSchema(SoundCue)->BreakPinLinks(*InputPin, true);
 
 	FinishEdit(SoundCue);
+}
+
+void USoundCueEditorSubsystem::SetNodePosition(USoundCue* SoundCue, USoundNode* Node, FIntPoint Position)
+{
+	using namespace UE::Audio::SoundCueEditorSubsystem::Private;
+
+	if (!ValidateNodeInSoundCue(TEXT("SetNodePosition"), SoundCue, Node))
+	{
+		return;
+	}
+	if (Position.X < -MaxCommentCoordinate || Position.X > MaxCommentCoordinate
+		|| Position.Y < -MaxCommentCoordinate || Position.Y > MaxCommentCoordinate)
+	{
+		RaiseError(TEXT("SetNodePosition"), FString::Printf(TEXT("position must lie within %d graph units"), MaxCommentCoordinate));
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SetNodePosition", "Move Sound Cue Node"));
+	USoundCueGraphNode* GraphNode = GetGraphNode(Node);
+	GraphNode->Modify();
+	GraphNode->NodePosX = Position.X;
+	GraphNode->NodePosY = Position.Y;
+	FinishGraphOnlyEdit(SoundCue);
+}
+
+void USoundCueEditorSubsystem::SetNodeComment(USoundCue* SoundCue, USoundNode* Node, const FString& Text, bool bVisible)
+{
+	using namespace UE::Audio::SoundCueEditorSubsystem::Private;
+
+	if (!ValidateNodeInSoundCue(TEXT("SetNodeComment"), SoundCue, Node))
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SetNodeComment", "Comment Sound Cue Node"));
+	USoundCueGraphNode* GraphNode = GetGraphNode(Node);
+	GraphNode->Modify();
+	GraphNode->NodeComment = Text;
+	GraphNode->bCommentBubbleVisible = bVisible && !Text.IsEmpty();
+	FinishGraphOnlyEdit(SoundCue);
 }
 
 void USoundCueEditorSubsystem::AddNodeInput(USoundCue* SoundCue, USoundNode* Node)
