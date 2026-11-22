@@ -128,7 +128,8 @@ namespace VirtualBoneNameHelpers
 #if WITH_EDITORONLY_DATA
 bool USkeleton::IsCompatibleForEditor(const USkeleton* InSkeleton) const
 {
-	return IsCompatibleForEditor(FAssetData(InSkeleton));
+	// A skeleton is matched by its export text name alone, so its asset registry tags are not gathered
+	return IsCompatibleForEditor(FAssetData(InSkeleton, FAssetData::ECreationFlags::SkipAssetRegistryTagsGathering));
 }
 
 bool USkeleton::IsCompatibleForEditor(const FAssetData& AssetData, const TCHAR* InTag) const
