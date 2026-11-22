@@ -8,6 +8,7 @@
 #include "BlueprintEditorLibrary.h"
 #include "Bindings/MVVMBindingHelper.h"
 #include "Bindings/MVVMConversionFunctionHelper.h"
+#include "Bindings/MVVMFieldPathHelper.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
@@ -31,6 +32,7 @@
 #include "MVVMBlueprintViewCondition.h"
 #include "MVVMBlueprintViewConversionFunction.h"
 #include "MVVMBlueprintViewEvent.h"
+#include "MVVMDeveloperProjectSettings.h"
 #include "MVVMEditorSubsystem.h"
 #include "MVVMSubsystem.h"
 #include "MVVMViewModelBase.h"
@@ -240,6 +242,118 @@ namespace
 			|| CastField<FInt64Property>(Property) != nullptr
 			|| CastField<FFloatProperty>(Property) != nullptr
 			|| CastField<FDoubleProperty>(Property) != nullptr;
+	}
+
+	// How the last field of a path is used. Every field before it is always read.
+	enum class EFieldPathUsage : uint8
+	{
+		Read,
+		// Set by a binding: a writable property or a single-argument setter.
+		Write,
+		// Called by an event binding or a condition (CanCreateSetterGraph with bIsForEvent): a function with any parameters.
+		EventCall,
+	};
+
+	// The runtime read/write/call checks (MVVMCompiledBindingLibraryCompiler, CanCreateSetterGraph) on one field list.
+	TValueOrError<void, FString> CheckRuntimeFieldAccess(TConstArrayView<UE::MVVM::FMVVMConstFieldVariant> Fields, EFieldPathUsage Usage)
+	{
+		for (int32 Index = 0; Index < Fields.Num(); ++Index)
+		{
+			const UE::MVVM::FMVVMConstFieldVariant& Field = Fields[Index];
+			const EFieldPathUsage FieldUsage = Index == Fields.Num() - 1 ? Usage : EFieldPathUsage::Read;
+			switch (FieldUsage)
+			{
+			case EFieldPathUsage::Read:
+				if (!UE::MVVM::BindingHelper::IsValidForSourceBinding(Field))
+				{
+					return MakeError(FString::Printf(TEXT("Field '%s' is not readable at runtime."), *Field.GetName().ToString()));
+				}
+				break;
+			case EFieldPathUsage::Write:
+				if (!UE::MVVM::BindingHelper::IsValidForDestinationBinding(Field))
+				{
+					return MakeError(FString::Printf(TEXT("Field '%s' is not writable at runtime."), *Field.GetName().ToString()));
+				}
+				break;
+			case EFieldPathUsage::EventCall:
+				if (!UE::MVVM::BindingHelper::IsValidForEventBinding(Field))
+				{
+					return MakeError(FString::Printf(TEXT("Field '%s' can't be called by an event binding."), *Field.GetName().ToString()));
+				}
+				break;
+			}
+		}
+		return MakeValue();
+	}
+
+	// Runs the field checks the MVVM compiler applies to a binding path, so the tools don't list or accept fields that only
+	// fail once the widget compiles, e.g. fields hidden by the project's MVVM or property permission lists. Like the compiler,
+	// the runtime access checks run on the path with Blueprint getters/setters substituted (e.g. UImage::Brush -> SetBrush).
+	TValueOrError<void, FString> ValidateBindingFieldPath(UWidgetBlueprint* WidgetBlueprint, const FMVVMBlueprintPropertyPath& Path, EFieldPathUsage Usage)
+	{
+		TArray<UE::MVVM::FMVVMConstFieldVariant> Fields = Path.GetCompleteFields(WidgetBlueprint);
+		const UStruct* RootContainer = WidgetBlueprint->GeneratedClass ? WidgetBlueprint->GeneratedClass : WidgetBlueprint->SkeletonGeneratedClass;
+
+		// A widget or ViewModel added since the last compile has no variable on the generated classes yet. The compiler
+		// creates it, so start from the widget's or ViewModel's own class instead.
+		if (!Fields.IsEmpty() && Fields[0].IsEmpty())
+		{
+			const UStruct* SourceClass = nullptr;
+			switch (Path.GetSource(WidgetBlueprint))
+			{
+			case EMVVMBlueprintFieldPathSource::Widget:
+				if (const UWidget* Widget = WidgetBlueprint->WidgetTree ? WidgetBlueprint->WidgetTree->FindWidget(Path.GetWidgetName()) : nullptr)
+				{
+					SourceClass = Widget->GetClass();
+				}
+				break;
+			case EMVVMBlueprintFieldPathSource::ViewModel:
+			{
+				const UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+				if (const UMVVMBlueprintView* View = MVVMEditorSubsystem ? MVVMEditorSubsystem->GetView(WidgetBlueprint) : nullptr)
+				{
+					if (const FMVVMBlueprintViewModelContext* ViewModelContext = View->FindViewModelInHierarchy(Path.GetViewModelId()))
+					{
+						SourceClass = ViewModelContext->GetViewModelClass();
+					}
+				}
+				break;
+			}
+			default:
+				break;
+			}
+
+			if (SourceClass == nullptr)
+			{
+				return MakeError(TEXT("The path is invalid. Unable to determine the widget's source class from the given path."));
+			}
+			Fields.RemoveAt(0);
+			RootContainer = SourceClass;
+		}
+
+		if (Fields.IsEmpty())
+		{
+			return MakeError(TEXT("The path is invalid. No valid field left after resolving the widget source class."));
+		}
+
+		// Same order as FMVVMViewBlueprintCompiler::CreateFieldContext: permissions on the path, then on the path with
+		// getters/setters substituted, then the runtime access checks.
+		const UMVVMDeveloperProjectSettings* Settings = GetDefault<UMVVMDeveloperProjectSettings>();
+		if (!Settings->IsPropertyPathAllowed(WidgetBlueprint, RootContainer, Fields))
+		{
+			return MakeError(TEXT("The path is invalid or uses a field that is not allowed for MVVM bindings in this project."));
+		}
+
+		const TValueOrError<TArray<UE::MVVM::FMVVMConstFieldVariant>, FText> RuntimeFieldsResult = UE::MVVM::FieldPathHelper::GenerateFieldPathList(Fields, Usage == EFieldPathUsage::Read);
+		if (RuntimeFieldsResult.HasError())
+		{
+			return MakeError(RuntimeFieldsResult.GetError().ToString());
+		}
+		if (!Settings->IsPropertyPathAllowed(WidgetBlueprint, RootContainer, RuntimeFieldsResult.GetValue()))
+		{
+			return MakeError(TEXT("The path's Blueprint getter or setter is not allowed for MVVM bindings in this project."));
+		}
+		return CheckRuntimeFieldAccess(RuntimeFieldsResult.GetValue(), Usage);
 	}
 }
 
@@ -944,12 +1058,20 @@ TArray<FString> UMVVMToolset::ListBindableWidgetProperties(UWidgetBlueprint* Wid
 	// freshly created/uncompiled blueprints may not have a GeneratedClass yet.
 	const UClass* AccessorClass = WidgetBlueprint->GeneratedClass ? WidgetBlueprint->GeneratedClass : WidgetBlueprint->SkeletonGeneratedClass;
 
+	const UClass* WidgetClass = Widget->GetClass();
+	const UMVVMDeveloperProjectSettings* Settings = GetDefault<UMVVMDeveloperProjectSettings>();
+
+	// Same permission filter as the editor's binding picker; the compiler rejects anything it hides.
 	TArray<FString> Results;
-	const TArray<FMVVMAvailableBinding> Bindings = UMVVMSubsystem::GetAvailableBindings(Widget->GetClass(), AccessorClass);
+	const TArray<FMVVMAvailableBinding> Bindings = UMVVMSubsystem::GetAvailableBindings(WidgetClass, AccessorClass);
 	Results.Reserve(Bindings.Num());
 	for (const FMVVMAvailableBinding& Binding : Bindings)
 	{
-		Results.Add(Binding.GetBindingName().ToString());
+		const UE::MVVM::FMVVMConstFieldVariant Field = UE::MVVM::BindingHelper::FindFieldByName(WidgetClass, Binding.GetBindingName());
+		if (Settings->IsPropertyPathAllowed(WidgetBlueprint, WidgetClass, MakeArrayView(&Field, 1)))
+		{
+			Results.Add(Binding.GetBindingName().ToString());
+		}
 	}
 	return Results;
 }
@@ -1019,8 +1141,16 @@ FMVVMBindableFieldListResult UMVVMToolset::ListPropertyPathBindableFields(UWidge
 	const FName FieldName = LeafField.GetName();
 
 	// Readable/writable stand in for source/destination binding validity.
-	const bool bIsReadable = UE::MVVM::BindingHelper::TryGetPropertyTypeForSourceBinding(LeafField).HasValue();
-	const bool bIsWritable = UE::MVVM::BindingHelper::TryGetPropertyTypeForDestinationBinding(LeafField).HasValue();
+	const TValueOrError<void, FString> SourceCheck = ValidateBindingFieldPath(WidgetBlueprint, ResolvedPath, EFieldPathUsage::Read);
+	const TValueOrError<void, FString> DestinationCheck = ValidateBindingFieldPath(WidgetBlueprint, ResolvedPath, EFieldPathUsage::Write);
+	const bool bIsReadable = SourceCheck.HasValue() && UE::MVVM::BindingHelper::TryGetPropertyTypeForSourceBinding(LeafField).HasValue();
+	const bool bIsWritable = DestinationCheck.HasValue() && UE::MVVM::BindingHelper::TryGetPropertyTypeForDestinationBinding(LeafField).HasValue();
+	if (!bIsReadable && !bIsWritable && (SourceCheck.HasError() || DestinationCheck.HasError()))
+	{
+		FMVVMBindableFieldListResult Result;
+		Result.ErrorMessage = SourceCheck.HasError() ? SourceCheck.GetError() : DestinationCheck.GetError();
+		return Result;
+	}
 
 	// OwningClass is passed as both Container and Accessor, granting full access for this read-only lookup.
 	bool bHasNotify = false;
@@ -1090,6 +1220,20 @@ FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, UObject
 		return FGuid();
 	}
 
+	const TValueOrError<void, FString> SourceCheck = ValidateBindingFieldPath(WidgetBlueprint, SourcePath, EFieldPathUsage::Read);
+	if (SourceCheck.HasError())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view binding. SourcePropertyPath '%s' can't be used as a binding source: %s"), *SourcePropertyPath, *SourceCheck.GetError()));
+		return FGuid();
+	}
+
+	const TValueOrError<void, FString> DestinationCheck = ValidateBindingFieldPath(WidgetBlueprint, DestinationPath, EFieldPathUsage::Write);
+	if (DestinationCheck.HasError())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view binding. DestinationPropertyPath '%s' can't be used as a binding destination: %s"), *DestinationPropertyPath, *DestinationCheck.GetError()));
+		return FGuid();
+	}
+
 	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
 	if (!IsValid(View))
 	{
@@ -1112,6 +1256,31 @@ FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, UObject
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view binding. Conversion function '%s' does not exist or can't convert from '%s' to '%s'. See ListConversionFunctions. WidgetBlueprint functions must be Pure and Const, take the source type as input, return the destination type, and be compiled first."),
 			*ConversionName.ToString(), *SourcePropertyPath, *DestinationPropertyPath));
 		return FGuid();
+	}
+
+	// An async conversion node sets the destination from its own graph, built by CreateSetterGraph. Unlike the native write
+	// path, that also needs a struct container in the destination path to be writable. A widget or ViewModel added since
+	// the last compile has no variable to resolve the path against yet, so the check waits for the compiler then.
+	const TArray<UE::MVVM::FMVVMConstFieldVariant> DestinationFields = DestinationPath.GetCompleteFields(WidgetBlueprint);
+	if (!DestinationFields.IsEmpty() && !DestinationFields[0].IsEmpty())
+	{
+		for (const bool bSourceToDestination : { true, false })
+		{
+			const UMVVMBlueprintViewConversionFunction* ConversionFunction = NewBinding.Conversion.GetConversionFunction(bSourceToDestination);
+			if (ConversionFunction == nullptr || !ConversionFunction->IsUbergraphPage())
+			{
+				continue;
+			}
+
+			const TValueOrError<void, FText> SetterCheck = UE::MVVM::ConversionFunctionHelper::CanCreateSetterGraph(WidgetBlueprint, DestinationPath);
+			if (SetterCheck.HasError())
+			{
+				MVVMEditorSubsystem->RemoveBinding(WidgetBlueprint, NewBinding);
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view binding. Conversion function '%s' is async and can't set DestinationPropertyPath '%s': %s"),
+					*ConversionName.ToString(), *DestinationPropertyPath, *SetterCheck.GetError().ToString()));
+				return FGuid();
+			}
+		}
 	}
 	return NewBinding.BindingId;
 }
@@ -1412,6 +1581,20 @@ UMVVMBlueprintViewEvent* UMVVMToolset::CreateViewEventBinding(UWidgetBlueprint* 
 		return nullptr;
 	}
 
+	const TValueOrError<void, FString> EventCheck = ValidateBindingFieldPath(WidgetBlueprint, EventPath, EFieldPathUsage::Read);
+	if (EventCheck.HasError())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view event binding. EventPropertyPath '%s' can't be used as an event: %s"), *EventPropertyPath, *EventCheck.GetError()));
+		return nullptr;
+	}
+
+	const TValueOrError<void, FString> DestinationCheck = ValidateBindingFieldPath(WidgetBlueprint, DestinationPath, EFieldPathUsage::EventCall);
+	if (DestinationCheck.HasError())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view event binding. DestinationPropertyPath '%s' can't be called by an event: %s"), *DestinationPropertyPath, *DestinationCheck.GetError()));
+		return nullptr;
+	}
+
 	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
 	if (!IsValid(View))
 	{
@@ -1624,8 +1807,22 @@ UMVVMBlueprintViewCondition* UMVVMToolset::AddViewCondition(UWidgetBlueprint* Wi
 		return nullptr;
 	}
 
-	// The compiler leaves a source of any other type unlinked without an error, and the condition then compares against 0.
 	const TArray<UE::MVVM::FMVVMConstFieldVariant> SourceFields = SourcePath.GetCompleteFields(WidgetBlueprint);
+	const TValueOrError<void, FString> SourceCheck = ValidateBindingFieldPath(WidgetBlueprint, SourcePath, EFieldPathUsage::Read);
+	if (SourceCheck.HasError())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to add view condition. SourcePropertyPath '%s' can't be used as a condition source: %s"), *SourcePropertyPath, *SourceCheck.GetError()));
+		return nullptr;
+	}
+
+	const TValueOrError<void, FString> DestinationCheck = ValidateBindingFieldPath(WidgetBlueprint, DestinationPath, EFieldPathUsage::EventCall);
+	if (DestinationCheck.HasError())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to add view condition. DestinationPropertyPath '%s' can't be used as a condition destination: %s"), *DestinationPropertyPath, *DestinationCheck.GetError()));
+		return nullptr;
+	}
+
+	// The compiler leaves a source of any other type unlinked without an error, and the condition then compares against 0.
 	const FProperty* SourceProperty = nullptr;
 	if (!SourceFields.IsEmpty())
 	{
