@@ -1765,7 +1765,8 @@ static bool PrePopulateVerseFields_Inner(const UVerseClass* VerseClass, UObject*
 							{
 								if (UBaseVerseSubobject* SubObj = Cast<UBaseVerseSubobject>(Object))
 								{
-									UE::AccessSpecifier::SetOwningFieldAccessSpecifier(SubObj, Meta->AccessSpecifier);
+									// The compiler only records scopes for <scoped{...}>, so the other scope-based levels take theirs from the declaring class here.
+									UE::AccessSpecifier::SetOwningFieldAccessSpecifier(SubObj, UE::AccessSpecifier::ResolveImpliedAccessScope(Meta->AccessSpecifier, OwnerClass->GetWeakVersePath()));
 								}
 							}
 						}

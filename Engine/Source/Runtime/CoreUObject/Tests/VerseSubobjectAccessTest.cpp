@@ -94,6 +94,8 @@ TEST_CASE("UE::CoreUObject::VerseSubobjectAccess::RuntimeVerseAccessRebuild", "[
 
 	SECTION("A caller without a Verse path is denied scoped access")
 	{
+		// The invalid caller is the point of this test, so the registry's missing-context warning is expected and silenced.
+		FLogScopedVerbosityOverride SuppressMissingCallerWarning(&LogVersePathRegistry, ELogVerbosity::Fatal);
 		FRuntimeVerseAccessSpecifier RuntimeAccess;
 		RuntimeAccess.Rebuild(FVerseAccessSpecifier(EVerseAccessLevel::Scoped, { FVerseSubobjectAccessTestRegistryHelper::GrantedModulePath }));
 
@@ -122,6 +124,8 @@ TEST_CASE("UE::CoreUObject::VerseSubobjectAccess::RuntimeVerseAccessRebuild", "[
 
 	SECTION("A scope-based level with no authored scopes denies every caller instead of defaulting to Public")
 	{
+		// Each level below is built with no scope on purpose, so the empty-scope warning is expected and silenced.
+		FLogScopedVerbosityOverride SuppressEmptyScopeWarning(&LogVerseSubobjectAccess, ELogVerbosity::Fatal);
 		for (EVerseAccessLevel AccessLevel : { EVerseAccessLevel::Internal, EVerseAccessLevel::Protected, EVerseAccessLevel::Private, EVerseAccessLevel::Scoped })
 		{
 			UE_LOGF(LogVerseSubobjectAccessTest, Display, "[RuntimeVerseAccessRebuild] Level %d with no scopes: expecting access denied", static_cast<int32>(AccessLevel));
@@ -292,6 +296,116 @@ TEST_CASE("UE::CoreUObject::VerseSubobjectAccess::IsDirectlyAccessible", "[CoreU
 			bGrantedResult ? TEXT("true") : TEXT("false"), bDeniedResult ? TEXT("true") : TEXT("false"));
 		CHECK(bGrantedResult);
 		CHECK_FALSE(bDeniedResult);
+	}
+}
+
+// Registers a module holding a class and a nested class, mirroring the paths a Verse class declaration produces.
+class FVerseSubobjectImpliedScopeRegistryHelper
+{
+public:
+	static constexpr const TCHAR* ModulePath = TEXT("/verse.org/VerseSubobjectImpliedScopeTest");
+	static constexpr const TCHAR* ClassPath = TEXT("/verse.org/VerseSubobjectImpliedScopeTest/outer_class");
+	static constexpr const TCHAR* NestedClassPath = TEXT("/verse.org/VerseSubobjectImpliedScopeTest/outer_class/inner_class");
+	static constexpr const TCHAR* UnregisteredClassPath = TEXT("/verse.org/VerseSubobjectImpliedScopeUnregistered/some_class");
+	static constexpr const TCHAR* OutsideModulePath = TEXT("/verse.org/VerseSubobjectImpliedScopeOutside");
+
+	FVerseSubobjectImpliedScopeRegistryHelper()
+	{
+		FRegistryBuilder Builder(PackageName);
+		Builder.RegisterPath({ .Path = FStrongVersePath(TEXT("/verse.org")), .Kind = EPathKind::Module, .ReadAccess = EVerseAccessLevel::Public });
+		// The module is Internal so the end-to-end check below can observe containment through CanRead.
+		Builder.RegisterPath({ .Path = FStrongVersePath(ModulePath), .Parent = FStrongVersePath(TEXT("/verse.org")), .Kind = EPathKind::Module, .ReadAccess = EVerseAccessLevel::Internal });
+		Builder.RegisterPath({ .Path = FStrongVersePath(ClassPath), .Parent = FStrongVersePath(ModulePath), .Kind = EPathKind::Class, .ReadAccess = EVerseAccessLevel::Public });
+		Builder.RegisterPath({ .Path = FStrongVersePath(NestedClassPath), .Parent = FStrongVersePath(ClassPath), .Kind = EPathKind::Class, .ReadAccess = EVerseAccessLevel::Public });
+		Builder.RegisterPath({ .Path = FStrongVersePath(OutsideModulePath), .Parent = FStrongVersePath(TEXT("/verse.org")), .Kind = EPathKind::Module, .ReadAccess = EVerseAccessLevel::Public });
+		FVerseSubobjectAccessTestRegistryHelper::RegisterPackage(Builder);
+	}
+
+	~FVerseSubobjectImpliedScopeRegistryHelper()
+	{
+		FVerseSubobjectAccessTestRegistryHelper::UnregisterPackage(PackageName);
+	}
+
+	static FVerseAccessSpecifier Resolve(EVerseAccessLevel AccessLevel, const TCHAR* DeclaringClassPath, TArray<FString> AuthoredScopes = {})
+	{
+		const FVerseAccessSpecifier Result = ResolveImpliedAccessScope(FVerseAccessSpecifier(AccessLevel, MoveTemp(AuthoredScopes)), FStrongVersePath(DeclaringClassPath).ToWeak());
+		UE_LOGF(LogVerseSubobjectAccessTest, Display, "[ResolveImpliedAccessScope] Level=%d Class='%ls' -> %d scope(s)%ls%ls", static_cast<int32>(AccessLevel), DeclaringClassPath,
+			Result.GetAccessScopes().Num(), Result.GetAccessScopes().IsEmpty() ? TEXT("") : TEXT(": "), Result.GetAccessScopes().IsEmpty() ? TEXT("") : *Result.GetAccessScopes()[0]);
+		return Result;
+	}
+
+private:
+	static inline const FName PackageName = FName(TEXT("VerseSubobjectImpliedScopeTestPackage"));
+};
+
+TEST_CASE("UE::CoreUObject::VerseSubobjectAccess::ResolveImpliedAccessScope", "[CoreUObject][Verse]")
+{
+	using FHelper = FVerseSubobjectImpliedScopeRegistryHelper;
+	FHelper Helper;
+
+	SECTION("Internal implies the module enclosing the declaring class")
+	{
+		const FVerseAccessSpecifier Result = FHelper::Resolve(EVerseAccessLevel::Internal, FHelper::ClassPath);
+		REQUIRE(Result.GetAccessScopes().Num() == 1);
+		CHECK(Result.GetAccessScopes()[0] == FHelper::ModulePath);
+		CHECK(Result.GetAccess() == EVerseAccessLevel::Internal);
+	}
+
+	SECTION("Internal on a nested class walks past the outer class to the module")
+	{
+		const FVerseAccessSpecifier Result = FHelper::Resolve(EVerseAccessLevel::Internal, FHelper::NestedClassPath);
+		REQUIRE(Result.GetAccessScopes().Num() == 1);
+		CHECK(Result.GetAccessScopes()[0] == FHelper::ModulePath);
+	}
+
+	SECTION("Internal on an unregistered class falls back to its lexical parent")
+	{
+		const FVerseAccessSpecifier Result = FHelper::Resolve(EVerseAccessLevel::Internal, FHelper::UnregisteredClassPath);
+		REQUIRE(Result.GetAccessScopes().Num() == 1);
+		CHECK(Result.GetAccessScopes()[0] == TEXT("/verse.org/VerseSubobjectImpliedScopeUnregistered"));
+	}
+
+	SECTION("Private and Protected imply the declaring class itself")
+	{
+		for (EVerseAccessLevel AccessLevel : { EVerseAccessLevel::Private, EVerseAccessLevel::Protected })
+		{
+			const FVerseAccessSpecifier Result = FHelper::Resolve(AccessLevel, FHelper::NestedClassPath);
+			REQUIRE(Result.GetAccessScopes().Num() == 1);
+			CHECK(Result.GetAccessScopes()[0] == FHelper::NestedClassPath);
+			CHECK(Result.GetAccess() == AccessLevel);
+		}
+	}
+
+	SECTION("Public, EpicInternal and Scoped are returned unchanged")
+	{
+		for (EVerseAccessLevel AccessLevel : { EVerseAccessLevel::Public, EVerseAccessLevel::EpicInternal, EVerseAccessLevel::Scoped })
+		{
+			const FVerseAccessSpecifier Result = FHelper::Resolve(AccessLevel, FHelper::ClassPath);
+			CHECK(Result.GetAccessScopes().IsEmpty());
+			CHECK(Result.GetAccess() == AccessLevel);
+		}
+	}
+
+	SECTION("Authored scopes win over the implied scope")
+	{
+		const FVerseAccessSpecifier Result = FHelper::Resolve(EVerseAccessLevel::Internal, FHelper::ClassPath, { FHelper::OutsideModulePath });
+		REQUIRE(Result.GetAccessScopes().Num() == 1);
+		CHECK(Result.GetAccessScopes()[0] == FHelper::OutsideModulePath);
+	}
+
+	SECTION("An invalid declaring class path leaves the specifier unchanged")
+	{
+		const FVerseAccessSpecifier Result = ResolveImpliedAccessScope(FVerseAccessSpecifier(EVerseAccessLevel::Internal), FWeakVersePath());
+		CHECK(Result.GetAccessScopes().IsEmpty());
+		CHECK(Result.GetAccess() == EVerseAccessLevel::Internal);
+	}
+
+	SECTION("The implied Internal scope grants callers in the module and denies callers outside it")
+	{
+		FRuntimeVerseAccessSpecifier RuntimeAccess;
+		RuntimeAccess.Rebuild(FHelper::Resolve(EVerseAccessLevel::Internal, FHelper::NestedClassPath));
+		CHECK(RuntimeAccess.IsAccessibleBy(FStrongVersePath(FHelper::ClassPath).ToWeak()));
+		CHECK_FALSE(RuntimeAccess.IsAccessibleBy(FStrongVersePath(FHelper::OutsideModulePath).ToWeak()));
 	}
 }
 

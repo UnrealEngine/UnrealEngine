@@ -29,6 +29,13 @@ COREUOBJECT_API FVerseAccessSpecifier GetOwningFieldAccessSpecifier(TNotNull<con
 COREUOBJECT_API void SetOwningFieldAccessSpecifier(TNotNull<UBaseVerseSubobject*> Subobject, const FVerseAccessSpecifier& InSpec);
 
 /**
+ * Returns the specifier with the scope its access level implies from the declaring class when none was authored.
+ * Internal implies the module enclosing the class, Private and Protected imply the class itself.
+ * Public, EpicInternal, Scoped, authored scopes and an invalid class path are returned unchanged.
+ */
+COREUOBJECT_API FVerseAccessSpecifier ResolveImpliedAccessScope(const FVerseAccessSpecifier& InSpec, const UE::Core::FWeakVersePath& DeclaringClassPath);
+
+/**
  * Returns the Verse path of the Verse code that called into the currently-executing native function.
  */
 COREUOBJECT_API UE::Core::FWeakVersePath GetCallerVersePath();

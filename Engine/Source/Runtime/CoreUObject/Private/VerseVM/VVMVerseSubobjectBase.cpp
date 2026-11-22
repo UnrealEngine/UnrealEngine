@@ -26,6 +26,40 @@ void SetOwningFieldAccessSpecifier(TNotNull<UBaseVerseSubobject*> Subobject, con
 	Subobject->RuntimeVerseAccess.Rebuild(InSpec);
 }
 
+FVerseAccessSpecifier ResolveImpliedAccessScope(const FVerseAccessSpecifier& InSpec, const UE::Core::FWeakVersePath& DeclaringClassPath)
+{
+	const EVerseAccessLevel AccessLevel = InSpec.GetAccess().Get(EVerseAccessLevel::Public);
+	const bool bImpliesClassScope = AccessLevel == EVerseAccessLevel::Private || AccessLevel == EVerseAccessLevel::Protected;
+	const bool bImpliesModuleScope = AccessLevel == EVerseAccessLevel::Internal;
+	if ((!bImpliesClassScope && !bImpliesModuleScope) || !InSpec.GetAccessScopes().IsEmpty() || !DeclaringClassPath.IsValidHandle())
+	{
+		return InSpec;
+	}
+
+	UE::Core::FWeakVersePath ScopePath = DeclaringClassPath;
+	if (bImpliesModuleScope)
+	{
+		// Nested classes sit below their outer class, so walk up until a path the registry knows as a module.
+		// A parent without registry data ends the walk there, since an unregistered top-level class still has its module as its lexical parent.
+		// On a first compile the package is registered only after its CDOs are built, so a nested class would stop at its outer class here.
+		// Field attributes are limited to native classes, which are declared at module scope, so that case has no producer today.
+		const UE::VersePathRegistry::FVersePathRegistry& Registry = UE::VersePathRegistry::FVersePathRegistry::Get();
+		UE::VersePathRegistry::FPathData PathData;
+		ScopePath = ScopePath.GetParent();
+		while (ScopePath.IsValidHandle() && Registry.TryGetPathData(ScopePath, PathData) && PathData.Kind != UE::VersePathRegistry::EPathKind::Module)
+		{
+			ScopePath = ScopePath.GetParent();
+		}
+	}
+
+	if (!ScopePath.IsValidHandle())
+	{
+		return InSpec;
+	}
+
+	return FVerseAccessSpecifier(AccessLevel, {FString(*ScopePath.ToString())});
+}
+
 UE::Core::FWeakVersePath GetCallerVersePath()
 {
 	return ::Verse::VerseVM::GetCallerVersePath();
