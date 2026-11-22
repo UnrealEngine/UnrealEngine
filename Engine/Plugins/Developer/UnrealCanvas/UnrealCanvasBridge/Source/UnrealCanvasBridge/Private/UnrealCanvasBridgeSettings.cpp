@@ -6,6 +6,7 @@
 #include "Modules/ModuleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/Paths.h"
+#include "UnrealCanvasSettingsVisibility.h"
 #include "Install/UnrealCanvasInstallState.h"
 
 UUnrealCanvasBridgeSettings::UUnrealCanvasBridgeSettings()
@@ -22,6 +23,7 @@ UUnrealCanvasBridgeSettings::UUnrealCanvasBridgeSettings()
 	DeveloperModeURL = TEXT("http://localhost:1420");
 	// SelectedVersionFolder is empty by default and only used when VersionSelectionMode == Pinned.
 	UnrealCanvasServerURL = TEXT("http://localhost:7777");
+	BuildSource = GetDefaultBuildSource(UE::UnrealCanvasBridge::ListsAllBuildSettings());
 }
 
 void UUnrealCanvasBridgeSettings::PostInitProperties()
@@ -160,21 +162,33 @@ FString UUnrealCanvasBridgeSettings::GetFirstValidAIModelsPath() const
 
 TArray<FString> UUnrealCanvasBridgeSettings::GetDiscoveryBuildsPaths() const
 {
-	if (UsesArtifactoryBuilds())
+	if (UsesRemoteBuilds())
 	{
 		return { UE::UnrealCanvasBridge::GetInstallRoot() };
 	}
 	return GetValidBuildsPaths();
 }
 
-FString UUnrealCanvasBridgeSettings::GetEffectiveArtifactoryUrl() const
+EUnrealCanvasBuildSource UUnrealCanvasBridgeSettings::GetEffectiveBuildSource() const
 {
-	if (BuildSource != EUnrealCanvasBuildSource::Artifactory)
+	return ResolveBuildSource(UE::UnrealCanvasBridge::ListsAllBuildSettings(), BuildSource);
+}
+
+FString UUnrealCanvasBridgeSettings::GetEffectiveStoreUrl() const
+{
+	FString Url;
+	switch (GetEffectiveBuildSource())
 	{
+	case EUnrealCanvasBuildSource::Artifactory:
+		Url = ArtifactoryServerUrl.TrimStartAndEnd();
+		break;
+	case EUnrealCanvasBuildSource::Releases:
+		Url = UE::UnrealCanvas::ExternalNames::PublicReleaseStoreUrl;
+		break;
+	case EUnrealCanvasBuildSource::LocalPaths:
 		return FString();
 	}
 
-	FString Url = ArtifactoryServerUrl.TrimStartAndEnd();
 	while (Url.EndsWith(TEXT("/")))
 	{
 		Url.LeftChopInline(1, EAllowShrinking::No);

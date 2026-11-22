@@ -74,6 +74,11 @@ namespace UE::UnrealCanvasBridge
 
 		/** Entries the index listed that failed validation and were left out. */
 		int32 DroppedEntries = 0;
+
+		/** The index's download_base, without a trailing slash: where zips are served
+		 *  from when that is not the store itself. Empty for a store that serves its
+		 *  own zips. See MakeDownloadUrl. */
+		FString DownloadBaseUrl;
 	};
 
 	/**
@@ -106,6 +111,19 @@ namespace UE::UnrealCanvasBridge
 	 */
 	UNREALCANVASBRIDGE_API FString MakeStoreUrl(const FString& StoreUrl, const FString& RelativePath);
 
+	/**
+	 * The URL of one of Build's zips, or empty when it is not a URL MakeStoreUrl accepts.
+	 * A store that serves its own zips keeps them beside the manifest:
+	 * "<StoreUrl>/<Build.Path><ZipName>". A store whose index names a download_base
+	 * holds only the index and manifests, and its zips are the files of a release
+	 * named after the version: "<DownloadBaseUrl>/<Build.Version>/<ZipName>".
+	 */
+	UNREALCANVASBRIDGE_API FString MakeDownloadUrl(
+		const FString& StoreUrl,
+		const FString& DownloadBaseUrl,
+		const FUnrealCanvasRemoteBuild& Build,
+		const FString& ZipName);
+
 	/** The Lore library a manifest's internal_assets block pins for one platform. */
 	struct UNREALCANVASBRIDGE_API FUnrealCanvasLoreAsset
 	{
@@ -131,7 +149,10 @@ namespace UE::UnrealCanvasBridge
 		/** The bytes as served, kept so the installed build carries exactly them. */
 		FString Json;
 
-		/** <StoreUrl>/<Path><zip> for the running platform. */
+		/** The store the manifest was fetched from. */
+		FString StoreUrl;
+
+		/** MakeDownloadUrl for the running platform's zip. */
 		FString ZipUrl;
 
 		TOptional<FUnrealCanvasLoreAsset> Lore;
@@ -168,7 +189,7 @@ namespace UE::UnrealCanvasBridge
 			Cached,
 			/** The server could not be read and there is no cache for this URL. */
 			Unavailable,
-			/** Artifactory mode, but the URL is not a plain https URL MakeStoreUrl accepts. */
+			/** A build server is selected, but its URL is not a plain https URL MakeStoreUrl accepts. */
 			InvalidUrl,
 		};
 
@@ -209,6 +230,8 @@ namespace UE::UnrealCanvasBridge
 		void SetFailed(const FText& Reason);
 
 		FString StoreUrl;
+		/** FUnrealCanvasRemoteIndex::DownloadBaseUrl of the index Builds came from. */
+		FString DownloadBaseUrl;
 		TArray<FUnrealCanvasRemoteBuild> Builds;
 		EStatus Status = EStatus::Off;
 		FText FailureReason;

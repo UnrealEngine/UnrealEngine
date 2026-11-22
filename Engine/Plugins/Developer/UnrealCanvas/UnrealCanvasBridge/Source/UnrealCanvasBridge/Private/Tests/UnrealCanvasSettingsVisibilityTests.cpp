@@ -26,7 +26,7 @@ bool FUnrealCanvasSettingsVisibilityTest::RunTest(const FString& Parameters)
 		Settings->VersionSelectionMode = EUnrealCanvasVersionSelectionMode::Latest;
 		Settings->bShowPreviewBuilds = false;
 		Settings->bShowVersionToolbar = false;
-		Settings->BuildSource = EUnrealCanvasBuildSource::LocalPaths;
+		Settings->BuildSource = EUnrealCanvasBuildSource::Releases;
 		Settings->ArtifactoryServerUrl.Empty();
 		Settings->BuildsSearchPaths = { InstallRoot };
 		Settings->bUseDeveloperMode = false;
@@ -46,44 +46,57 @@ bool FUnrealCanvasSettingsVisibilityTest::RunTest(const FString& Parameters)
 	};
 
 	UUnrealCanvasBridgeSettings* Settings = MakeSingleBuildSettings();
-	TestGroups(TEXT("list all"), DecideSettingsVisibility(/*bListAll=*/true, *Settings, 1, InstallRoot), true, true, true);
-	TestGroups(TEXT("one build"), DecideSettingsVisibility(/*bListAll=*/false, *Settings, 1, InstallRoot), false, false, false);
-	TestGroups(TEXT("no build yet"), DecideSettingsVisibility(/*bListAll=*/false, *Settings, 0, InstallRoot), false, false, false);
-	TestGroups(TEXT("two versions"), DecideSettingsVisibility(/*bListAll=*/false, *Settings, 2, InstallRoot), true, false, false);
+	TestGroups(TEXT("list all"), DecideSettingsVisibility(/*bListAll=*/true, *Settings), true, true, true);
+	TestGroups(TEXT("one build"), DecideSettingsVisibility(/*bListAll=*/false, *Settings), false, false, false);
+	TestEqual(TEXT("an internal build starts on local paths"),
+		UUnrealCanvasBridgeSettings::GetDefaultBuildSource(/*bInternalBuild=*/true), EUnrealCanvasBuildSource::LocalPaths);
+	TestEqual(TEXT("any other build starts on the public releases"),
+		UUnrealCanvasBridgeSettings::GetDefaultBuildSource(/*bInternalBuild=*/false), EUnrealCanvasBuildSource::Releases);
+	for (const EUnrealCanvasBuildSource Saved : { EUnrealCanvasBuildSource::LocalPaths, EUnrealCanvasBuildSource::Artifactory, EUnrealCanvasBuildSource::Releases })
+	{
+		TestEqual(TEXT("an internal build uses the saved build source"),
+			UUnrealCanvasBridgeSettings::ResolveBuildSource(/*bInternalBuild=*/true, Saved), Saved);
+		TestEqual(TEXT("any other build uses the public releases whatever was saved"),
+			UUnrealCanvasBridgeSettings::ResolveBuildSource(/*bInternalBuild=*/false, Saved), EUnrealCanvasBuildSource::Releases);
+	}
 
 	Settings->BuildsSearchPaths = { InstallRoot.Replace(TEXT("/"), TEXT("\\")) };
-	TestGroups(TEXT("install folder, other separators"), DecideSettingsVisibility(/*bListAll=*/false, *Settings, 1, InstallRoot), false, false, false);
+	TestGroups(TEXT("install folder, other separators"), DecideSettingsVisibility(/*bListAll=*/false, *Settings), false, false, false);
 	Settings->BuildsSearchPaths.Empty();
-	TestGroups(TEXT("empty folder list"), DecideSettingsVisibility(/*bListAll=*/false, *Settings, 1, InstallRoot), false, false, false);
+	TestGroups(TEXT("empty folder list"), DecideSettingsVisibility(/*bListAll=*/false, *Settings), false, false, false);
 
 	Settings = MakeSingleBuildSettings();
 	Settings->VersionSelectionMode = EUnrealCanvasVersionSelectionMode::Pinned;
-	TestGroups(TEXT("pinned"), DecideSettingsVisibility(/*bListAll=*/false, *Settings, 1, InstallRoot), true, false, false);
+	TestGroups(TEXT("pinned"), DecideSettingsVisibility(/*bListAll=*/false, *Settings), true, false, false);
 
 	Settings = MakeSingleBuildSettings();
 	Settings->bShowPreviewBuilds = true;
-	TestGroups(TEXT("preview builds"), DecideSettingsVisibility(/*bListAll=*/false, *Settings, 1, InstallRoot), true, false, false);
+	TestGroups(TEXT("preview builds"), DecideSettingsVisibility(/*bListAll=*/false, *Settings), true, false, false);
 
 	Settings = MakeSingleBuildSettings();
 	Settings->bShowVersionToolbar = true;
-	TestGroups(TEXT("version toolbar"), DecideSettingsVisibility(/*bListAll=*/false, *Settings, 1, InstallRoot), true, false, false);
+	TestGroups(TEXT("version toolbar"), DecideSettingsVisibility(/*bListAll=*/false, *Settings), true, false, false);
 
-	// A build source that is set lists version selection too, where Refresh Versions is.
+	// Nothing saved in the build source group lists it: these engines do not read it.
 	Settings = MakeSingleBuildSettings();
 	Settings->BuildSource = EUnrealCanvasBuildSource::Artifactory;
-	TestGroups(TEXT("build server chosen"), DecideSettingsVisibility(/*bListAll=*/false, *Settings, 1, InstallRoot), true, true, false);
+	TestGroups(TEXT("build server chosen"), DecideSettingsVisibility(/*bListAll=*/false, *Settings), false, false, false);
+
+	Settings = MakeSingleBuildSettings();
+	Settings->BuildSource = EUnrealCanvasBuildSource::LocalPaths;
+	TestGroups(TEXT("local paths chosen"), DecideSettingsVisibility(/*bListAll=*/false, *Settings), false, false, false);
 
 	Settings = MakeSingleBuildSettings();
 	Settings->ArtifactoryServerUrl = TEXT("https://example.invalid/builds");
-	TestGroups(TEXT("build server URL"), DecideSettingsVisibility(/*bListAll=*/false, *Settings, 1, InstallRoot), true, true, false);
+	TestGroups(TEXT("build server URL"), DecideSettingsVisibility(/*bListAll=*/false, *Settings), false, false, false);
 
 	Settings = MakeSingleBuildSettings();
 	Settings->BuildsSearchPaths.Add(TEXT("D:/Shared/Builds"));
-	TestGroups(TEXT("another builds folder"), DecideSettingsVisibility(/*bListAll=*/false, *Settings, 1, InstallRoot), true, true, false);
+	TestGroups(TEXT("another builds folder"), DecideSettingsVisibility(/*bListAll=*/false, *Settings), false, false, false);
 
 	Settings = MakeSingleBuildSettings();
 	Settings->bUseDeveloperMode = true;
-	TestGroups(TEXT("developer mode"), DecideSettingsVisibility(/*bListAll=*/false, *Settings, 1, InstallRoot), false, false, true);
+	TestGroups(TEXT("developer mode"), DecideSettingsVisibility(/*bListAll=*/false, *Settings), false, false, true);
 
 	return true;
 }
