@@ -11,7 +11,7 @@
 namespace UE::MeshPartition
 {
 
-void AddMeshSkirt(FMeshData& InOutMeshData, const FMeshSkirtSettings& InSettings, bool bInExtrapolateUVs)
+void AddMeshSkirt(FMeshData& InOutMeshData, const FMeshSkirtSettings& InSettings, bool bInExtrapolateUVs, TArray<int32>* OutSkirtTriangleIDs)
 {
 	using namespace UE::Geometry;
 
@@ -154,7 +154,7 @@ void AddMeshSkirt(FMeshData& InOutMeshData, const FMeshSkirtSettings& InSettings
 		return { NonWeldedBoundaryVID, NewSkirtVID };
 	};
 
-	auto AddTri = [&InOutMeshData](const FIndex3i& Tri, int32 SourceTID)
+	auto AddTri = [&InOutMeshData, OutSkirtTriangleIDs](const FIndex3i& Tri, int32 SourceTID)
 	{
 		if (Tri.A == INDEX_NONE || Tri.B == INDEX_NONE || Tri.C == INDEX_NONE)
 		{
@@ -164,6 +164,10 @@ void AddMeshSkirt(FMeshData& InOutMeshData, const FMeshSkirtSettings& InSettings
 		if (ensure(NewTID >= 0))
 		{
 			InOutMeshData.SetBaseID(NewTID, InOutMeshData.GetBaseID(SourceTID));
+			if (OutSkirtTriangleIDs)
+			{
+				OutSkirtTriangleIDs->Add(NewTID);
+			}
 		}
 	};
 	MeshBoundaries::ExtrudeBoundaryLoopEdges(InOutMeshData, BoundaryVertLoops, BoundaryTriLoops, GetOrCreateOffsetVert, AddTri);

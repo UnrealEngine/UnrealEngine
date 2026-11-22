@@ -51,7 +51,8 @@ public:
 	float BoundaryMinPerimeter = 1000.f;
 };
 
-UE_API void AddMeshSkirt(FMeshData& InOutMeshData, const FMeshSkirtSettings& InSettings, bool bInExtrapolateUVs = false);
+/** @param OutSkirtTriangleIDs If non-null, receives the IDs of the added skirt triangles. */
+UE_API void AddMeshSkirt(FMeshData& InOutMeshData, const FMeshSkirtSettings& InSettings, bool bInExtrapolateUVs = false, TArray<int32>* OutSkirtTriangleIDs = nullptr);
 
 } // namespace UE::MeshPartition
 

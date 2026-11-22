@@ -44,7 +44,8 @@ void SimplifyDynamicMesh(
 	const TSet<int32>* InFullyConstrainedVerts,
 	const UE::Geometry::FDynamicMeshWeightAttribute* InDensityWeightLayer,
 	float InRelativeDensity,
-	FSimplifyMeasuredDeviation* OutMeasuredDeviation)
+	FSimplifyMeasuredDeviation* OutMeasuredDeviation,
+	bool bConstrainGroupBoundaries)
 {
 	using namespace UE::Geometry;
 	using namespace SimplifyUtilsLocals;
@@ -136,6 +137,8 @@ void SimplifyDynamicMesh(
 	Simplifier.DEBUG_CHECK_LEVEL = 0;
 	Simplifier.bRetainQuadricMemory = QEMOptions.bRetainQuadricMemory;
 	Simplifier.bAllowSeamCollapse = QEMOptions.bAllowSeamCollapse;
+	Simplifier.bComputeAttributesAtFinalPosition = true;
+	Simplifier.bKeepTargetConstrainedVertexOnFallback = bConstrainGroupBoundaries;
 
 	if (QEMOptions.bAllowSeamCollapse)
 	{
@@ -149,8 +152,9 @@ void SimplifyDynamicMesh(
 	const EEdgeRefineFlags MeshBoundaryConstraints   = bFullyConstrainOpenBoundary
 		? EEdgeRefineFlags::FullyConstrained
 		: (EEdgeRefineFlags)((int)EEdgeRefineFlags::CollapseOnly | (int)EEdgeRefineFlags::NoTopologyMerge);
-	const EEdgeRefineFlags GroupBorderConstraints    = EEdgeRefineFlags::NoConstraint;
 	const EEdgeRefineFlags MaterialBorderConstraints = (EEdgeRefineFlags)((int)EEdgeRefineFlags::CollapseOnly | (int)EEdgeRefineFlags::NoTopologyMerge);
+	check(!(bConstrainGroupBoundaries && bFullyConstrainOpenBoundary));
+	const EEdgeRefineFlags GroupBorderConstraints    = bConstrainGroupBoundaries ? MaterialBorderConstraints : EEdgeRefineFlags::NoConstraint;
 
 	FMeshConstraints Constraints;
 	FMeshConstraintsUtil::ConstrainAllBoundariesAndSeams(Constraints, EditMesh,
@@ -161,7 +165,13 @@ void SimplifyDynamicMesh(
 	{
 		// If not fully constraining boundary, still try to keep its shape
 		constexpr double MeshBoundaryCornerAngleThresholdDegrees = 45.;
-		FMeshConstraintsUtil::SetBoundaryConstraintsWithProjection(Constraints, FMeshConstraintsUtil::EBoundaryType::Mesh, EditMesh, MeshBoundaryCornerAngleThresholdDegrees);
+		// Group boundaries include the mesh boundary
+		const FMeshConstraintsUtil::EBoundaryType BoundaryType = bConstrainGroupBoundaries ? FMeshConstraintsUtil::EBoundaryType::Group : FMeshConstraintsUtil::EBoundaryType::Mesh;
+		FMeshConstraintsUtil::SetBoundaryConstraintsWithProjection(Constraints, BoundaryType, EditMesh, MeshBoundaryCornerAngleThresholdDegrees);
+	}
+	if (bConstrainGroupBoundaries)
+	{
+		Simplifier.GroupBoundaryConstraint = GroupBorderConstraints;
 	}
 
 	// Apply caller-supplied vertex overrides last so they win over the boundary/seam defaults.

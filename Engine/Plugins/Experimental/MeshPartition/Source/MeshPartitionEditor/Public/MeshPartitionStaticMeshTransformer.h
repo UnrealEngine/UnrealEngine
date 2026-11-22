@@ -219,10 +219,10 @@ private:
 	UE::Tasks::FTask StartStaticMeshBuild(MeshPartition::FTransformerContext& InTransformerContext, UE::Tasks::TTask<TArray<UStaticMesh*>>& InCreateStaticMeshesTask, const int32 InTransformerUnitIndex) const;
 
 	/** Kicks the derived-data round trip (or a direct build task when DDC reads are disabled) for one reduced LOD and returns the pending build task. */
-	UE::Tasks::FTask StartLODSimplification(const MeshPartition::FTransformerContext& InTransformerContext, const MeshPartition::FTransformerUnit& InTransformerUnit, const TSharedRef<const MeshPartition::FMeshData>& InMeshData, const int32 InLODIndex, const FBlake3Hash& InMeshContentHash, const bool bInAllowDDCRead, const bool bInAllowDDCWrite, const TSharedRef<TArray<StaticMeshTransformerPrivate::FSimplifiedLODBuildState>>& InLODStates) const;
+	UE::Tasks::FTask StartLODSimplification(const MeshPartition::FTransformerContext& InTransformerContext, const MeshPartition::FTransformerUnit& InTransformerUnit, const TSharedRef<const MeshPartition::FMeshData>& InMeshData, const TSharedRef<const TArray<int32>>& InSkirtTriangleIDs, const int32 InLODIndex, const FBlake3Hash& InMeshContentHash, const bool bInAllowDDCRead, const bool bInAllowDDCWrite, const TSharedRef<TArray<StaticMeshTransformerPrivate::FSimplifiedLODBuildState>>& InLODStates) const;
 
 	/** Produces the built LOD state. */
-	void BuildSimplifiedLOD(const MeshPartition::FTransformerContext& InTransformerContext, const MeshPartition::FTransformerUnit& InTransformerUnit, const MeshPartition::FMeshData& InMeshData, const int32 InLODIndex, FSharedBuffer&& InPayload, const bool bInAllowDDCWrite, StaticMeshTransformerPrivate::FSimplifiedLODBuildState& InOutLODState) const;
+	void BuildSimplifiedLOD(const MeshPartition::FTransformerContext& InTransformerContext, const MeshPartition::FTransformerUnit& InTransformerUnit, const MeshPartition::FMeshData& InMeshData, TConstArrayView<int32> InSkirtTriangleIDs, const int32 InLODIndex, FSharedBuffer&& InPayload, const bool bInAllowDDCWrite, StaticMeshTransformerPrivate::FSimplifiedLODBuildState& InOutLODState) const;
 
 	void BuildStaticMeshLODs(MeshPartition::FTransformerContext& InTransformerContext, const MeshPartition::FTransformerUnit& InTransformerUnit, UStaticMesh* InStaticMesh, const TSharedRef<const MeshPartition::FMeshData>& InMeshData, const double InBoundsSphereRadius, TArray<StaticMeshTransformerPrivate::FSimplifiedLODBuildState>& InLODStates) const;
 
@@ -254,6 +254,14 @@ protected:
 	// tangent basis matching the surface.
 	UPROPERTY(EditAnywhere, Category = "Static Mesh|Skirt", meta = (EditCondition = "bApplyMeshSkirt"))
 	bool bExtrapolateSkirtUVs = false;
+
+	// Keep each section's edge in place when reducing LODs. Vertices on the edge between surface and skirt only merge along that edge.
+	UPROPERTY(EditAnywhere, Category = "Static Mesh|Skirt", meta = (EditCondition = "bApplyMeshSkirt"))
+	bool bPreserveSkirtBorder = false;
+
+	// Store UVs at full precision.
+	UPROPERTY(EditAnywhere, Category = "Static Mesh")
+	bool bUseFullPrecisionUVs = false;
 
 	UPROPERTY(EditAnywhere, Category = "Nanite")
 	bool bUseNanite = true;

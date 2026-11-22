@@ -1965,6 +1965,10 @@ ESimplificationResult TMeshSimplification<QuadricErrorType>::CollapseEdge(int ed
 					return ESimplificationResult::Failed_GeometricDeviation;
 				}
 				// project new position back onto the edge
+				if (bKeepTargetConstrainedVertexOnFallback && Constraints && Constraints->GetVertexConstraint(iKeep).Target != nullptr)
+				{
+					collapse_t = 0;
+				}
 				vNewPos = (1.0-collapse_t)*Mesh->GetVertex(iKeep) + (collapse_t)*Mesh->GetVertex(iCollapse);
 				if (CheckIfCollapseWithinGeometricTolerance(iKeep, iCollapse, vNewPos, t0, t1) == false)
 				{
@@ -2365,7 +2369,7 @@ void TMeshSimplification<FAttrBasedQuadricErrord>::UpdateVertexAttributes(int ed
 {
 	// Update the normal
 	FAttrBasedQuadricErrord& Quadric = EdgeQuadrics[edgeID].q;
-	FVector3d collapse_pt = EdgeQuadrics[edgeID].collapse_pt;
+	FVector3d collapse_pt = bComputeAttributesAtFinalPosition ? Mesh->GetVertex(va) : EdgeQuadrics[edgeID].collapse_pt;
 
 	FVector3d UpdatedNormald;
 	Quadric.ComputeAttributes(collapse_pt, UpdatedNormald);
@@ -2404,7 +2408,7 @@ void TMeshSimplification<FAttrBasedQuadricErrorV2d>::UpdateVertexAttributes(int 
 {
 	// Update the normal
 	const FAttrBasedQuadricErrorV2d& Q = EdgeQuadrics[edgeID].q;
-	FVector3d collapse_pt = EdgeQuadrics[edgeID].collapse_pt;
+	FVector3d collapse_pt = bComputeAttributesAtFinalPosition ? Mesh->GetVertex(va) : EdgeQuadrics[edgeID].collapse_pt;
 
 	const FAttrBasedQuadricErrorV2d::FAttrArray WedgeAttributes = Q.ComputeAttributes(collapse_pt);
 	const int AttributeCount = Q.GetAttributeCount();

@@ -110,6 +110,7 @@ namespace UE::MeshPartition
 	 * @param InDensityWeightLayer    Optional per-vertex weight channel used with InRelativeDensity to bias the per-edge target length / geometric error of the active termination criterion.
 	 * @param InRelativeDensity       >0 preserves detail in high-weight regions; <0 simplifies them more.
 	 * @param OutMeasuredDeviation    If non-null, stores Hausdorff distances vs the pre-simplification surface.
+	 * @param bConstrainGroupBoundaries Collapse edges on a triangle group boundary only along that boundary. Requires bFullyConstrainOpenBoundary to be false.
 	 */
 	UE_API void SimplifyDynamicMesh(
 		UE::Geometry::FDynamicMesh3& EditMesh,
@@ -120,7 +121,8 @@ namespace UE::MeshPartition
 		const TSet<int32>* InFullyConstrainedVerts = nullptr,
 		const UE::Geometry::FDynamicMeshWeightAttribute* InDensityWeightLayer = nullptr,
 		float InRelativeDensity = 0.f,
-		FSimplifyMeasuredDeviation* OutMeasuredDeviation = nullptr);
+		FSimplifyMeasuredDeviation* OutMeasuredDeviation = nullptr,
+		bool bConstrainGroupBoundaries = false);
 
 } // namespace UE::MeshPartition
 

@@ -108,6 +108,19 @@ public:
 	bool bPreventTinyTriangles = false;
 
 	/**
+	 * If true, attributes of the kept vertex are evaluated at its final position. If false, at the quadric's optimal point.
+	 * The two differ when a constraint, a projection target or the geometric tolerance moves the vertex.
+	 * Only used by the attribute-aware simplifiers. Does not cover vertices moved by ETargetProjectionMode::AfterRefinement.
+	 */
+	bool bComputeAttributesAtFinalPosition = false;
+
+	/**
+	 * If true, a kept vertex with a constraint projection target stays in place when its projected position fails the geometric tolerance.
+	 * If false, it moves to a point on the collapsed edge, which can be off the target.
+	 */
+	bool bKeepTargetConstrainedVertexOnFallback = false;
+
+	/**
 	 * If true, we prevent collapses that would move edge midpoints away from their constraint target by more than the edge constraint's threshold distance (if any)
 	 */
 	bool bLimitConstrainedSeamMovement = false;

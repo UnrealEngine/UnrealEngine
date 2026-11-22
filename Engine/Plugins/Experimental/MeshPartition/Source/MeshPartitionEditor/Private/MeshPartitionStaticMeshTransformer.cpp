@@ -58,14 +58,33 @@ namespace UE::MeshPartition::StaticMeshTransformerPrivate
 		return CustomVersions;
 	}
 
-	FBlake3Hash ComputeSimplifiedLODBuildKey(const FMeshPartitionSimplifyCoreParams& InCoreParams, const bool bInShouldRecomputeTangents, const FBlake3Hash& InMeshContentHash)
+	/** Puts skirt triangles in their own triangle group. The group boundary is the set of edges between skirt and surface. */
+	void SetSkirtTriangleGroup(Geometry::FDynamicMesh3& InOutMesh, TConstArrayView<int32> InSkirtTriangleIDs)
+	{
+		InOutMesh.EnableTriangleGroups(0);
+		for (int32 TID : InSkirtTriangleIDs)
+		{
+			if (InOutMesh.IsTriangle(TID))
+			{
+				InOutMesh.SetTriangleGroup(TID, 1);
+			}
+		}
+	}
+
+	// Generate a new random guid before submitting any change to simplified LOD results
+	FGuid GetSimplifiedLODBuildVersionKey()
+	{
+		static const FGuid SimplifiedLODBuildVersionKey(TEXT("864c8f41-aace-436b-b78d-64f1fe319bc8"));
+		return SimplifiedLODBuildVersionKey;
+	}
+
+	FBlake3Hash ComputeSimplifiedLODBuildKey(const FMeshPartitionSimplifyCoreParams& InCoreParams, const bool bInShouldRecomputeTangents, const bool bInPreserveSkirtBorder, const FBlake3Hash& InMeshContentHash)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::StaticMesh::ComputeSimplifiedLODBuildKey);
 
 		MeshPartition::FDependencyHash SettingsHash;
 
-		static constexpr FGuid SimplifiedLODBuildVersionKey(TEXT("3f6b2a91-7c4e-4d18-9a0b-5e2f8c6d1a47"));
-		SettingsHash += SimplifiedLODBuildVersionKey;
+		SettingsHash += GetSimplifiedLODBuildVersionKey();
 
 		for (const ::FCustomVersion& CustomVersion : GetSimplifiedLODPayloadCustomVersions().GetAllVersions())
 		{
@@ -76,6 +95,12 @@ namespace UE::MeshPartition::StaticMeshTransformerPrivate
 		SettingsHash.AddUStructDependencyViaReflection(InCoreParams);
 
 		SettingsHash += bInShouldRecomputeTangents;
+
+		// Hash only when set
+		if (bInPreserveSkirtBorder)
+		{
+			SettingsHash += bInPreserveSkirtBorder;
+		}
 
 		FBlake3 Hasher;
 
@@ -324,6 +349,7 @@ void FStaticMeshTransformer::GatherDependencies(MeshPartition::IDependencyInterf
 		if (LOD.bReduceMesh)
 		{
 			InDependencies.AddUStructDependencyViaReflection(LOD.SimplifierSettings);
+			InDependencies += StaticMeshTransformerPrivate::GetSimplifiedLODBuildVersionKey();
 		}
 	}
 
@@ -340,6 +366,11 @@ void FStaticMeshTransformer::GatherDependencies(MeshPartition::IDependencyInterf
 		InDependencies += MeshSkirtSettings.VertexSnapTolerance;
 		InDependencies += MeshSkirtSettings.BoundaryMinPerimeter;
 		InDependencies += bExtrapolateSkirtUVs;
+	}
+	const uint8 OptionalFlags = (bApplyMeshSkirt && bPreserveSkirtBorder ? 1 : 0) | (bUseFullPrecisionUVs ? 2 : 0);
+	if (OptionalFlags != 0)
+	{
+		InDependencies += OptionalFlags;
 	}
 	InDependencies += bUseNanite;
 	InDependencies += NaniteFallbackMode;
@@ -433,6 +464,8 @@ UE::Tasks::FTask FStaticMeshTransformer::StartStaticMeshBuild(MeshPartition::FTr
 	// mutation of the transformer mesh data must be performed on a heap-owned copy of the mesh.
 	TSharedRef<const FMeshData> MeshDataToConvert = TransformerUnit.MeshData.ToSharedRef();
 
+	const TSharedRef<TArray<int32>> SkirtTriangleIDs = MakeShared<TArray<int32>>();
+
 	const bool bMustModifyTransformerMesh = TransformerUnit.bShouldRecomputeNormals || bApplyMeshSkirt;
 	if (bMustModifyTransformerMesh)
 	{
@@ -446,7 +479,7 @@ UE::Tasks::FTask FStaticMeshTransformer::StartStaticMeshBuild(MeshPartition::FTr
 
 		if (bApplyMeshSkirt)
 		{
-			MeshPartition::AddMeshSkirt(*ModifiedMeshData, MeshSkirtSettings, bExtrapolateSkirtUVs);
+			MeshPartition::AddMeshSkirt(*ModifiedMeshData, MeshSkirtSettings, bExtrapolateSkirtUVs, bPreserveSkirtBorder ? &SkirtTriangleIDs.Get() : nullptr);
 		}
 		
 		MeshDataToConvert = ModifiedMeshData;
@@ -460,6 +493,7 @@ UE::Tasks::FTask FStaticMeshTransformer::StartStaticMeshBuild(MeshPartition::FTr
 
 		// normals already computed before applying the skirt
 		MeshPartition::EditorUtils::BuildSourceModel(SourceModel, *MeshDataToConvert, false, TransformerUnit.bShouldRecomputeTangents);
+		SourceModel.BuildSettings.bUseFullPrecisionUVs = bUseFullPrecisionUVs;
 		return {};
 	}
 
@@ -536,7 +570,7 @@ UE::Tasks::FTask FStaticMeshTransformer::StartStaticMeshBuild(MeshPartition::FTr
 			continue;
 		}
 
-		PendingLODBuilds.Add(StartLODSimplification(InTransformerContext, TransformerUnit, MeshDataToConvert, LODIndex, MeshContentHash, bAllowDDCRead, bAllowDDCWrite, LODStates));
+		PendingLODBuilds.Add(StartLODSimplification(InTransformerContext, TransformerUnit, MeshDataToConvert, SkirtTriangleIDs, LODIndex, MeshContentHash, bAllowDDCRead, bAllowDDCWrite, LODStates));
 	}
 
 	return UE::Tasks::Launch(TEXT("FStaticMeshTransformer::BuildStaticMeshLODs"),
@@ -547,7 +581,7 @@ UE::Tasks::FTask FStaticMeshTransformer::StartStaticMeshBuild(MeshPartition::FTr
 		UE::Tasks::Prerequisites(PendingLODBuilds));
 }
 
-UE::Tasks::FTask FStaticMeshTransformer::StartLODSimplification(const MeshPartition::FTransformerContext& InTransformerContext, const MeshPartition::FTransformerUnit& InTransformerUnit, const TSharedRef<const MeshPartition::FMeshData>& InMeshData, const int32 InLODIndex, const FBlake3Hash& InMeshContentHash, const bool bInAllowDDCRead, const bool bInAllowDDCWrite, const TSharedRef<TArray<StaticMeshTransformerPrivate::FSimplifiedLODBuildState>>& InLODStates) const
+UE::Tasks::FTask FStaticMeshTransformer::StartLODSimplification(const MeshPartition::FTransformerContext& InTransformerContext, const MeshPartition::FTransformerUnit& InTransformerUnit, const TSharedRef<const MeshPartition::FMeshData>& InMeshData, const TSharedRef<const TArray<int32>>& InSkirtTriangleIDs, const int32 InLODIndex, const FBlake3Hash& InMeshContentHash, const bool bInAllowDDCRead, const bool bInAllowDDCWrite, const TSharedRef<TArray<StaticMeshTransformerPrivate::FSimplifiedLODBuildState>>& InLODStates) const
 {
 	using namespace StaticMeshTransformerPrivate;
 
@@ -555,7 +589,7 @@ UE::Tasks::FTask FStaticMeshTransformer::StartLODSimplification(const MeshPartit
 
 	if (bInAllowDDCRead || bInAllowDDCWrite)
 	{
-		LODState.BuildKey = ComputeSimplifiedLODBuildKey(LODState.ResolvedSettings.ToCoreParams(), InTransformerUnit.bShouldRecomputeTangents, InMeshContentHash);
+		LODState.BuildKey = ComputeSimplifiedLODBuildKey(LODState.ResolvedSettings.ToCoreParams(), InTransformerUnit.bShouldRecomputeTangents, !InSkirtTriangleIDs->IsEmpty(), InMeshContentHash);
 	}
 
 	// Lifetime note: both paths' task lambdas must capture the LODStates array to ensure it stays alive for the duration of the tasks.
@@ -563,22 +597,22 @@ UE::Tasks::FTask FStaticMeshTransformer::StartLODSimplification(const MeshPartit
 	if (bInAllowDDCRead)
 	{
 		return RequestDerivedDataPayload(GetSimplifiedLODChannel(), LODState.BuildKey, InTransformerContext.DDCRequestOwner,
-			[this, &InTransformerContext, &InTransformerUnit, InMeshData, InLODStates, InLODIndex, bInAllowDDCWrite](FSharedBuffer&& InPayload)
+			[this, &InTransformerContext, &InTransformerUnit, InMeshData, InSkirtTriangleIDs, InLODStates, InLODIndex, bInAllowDDCWrite](FSharedBuffer&& InPayload)
 			{
-				BuildSimplifiedLOD(InTransformerContext, InTransformerUnit, *InMeshData, InLODIndex, MoveTemp(InPayload), bInAllowDDCWrite, (*InLODStates)[InLODIndex]);
+				BuildSimplifiedLOD(InTransformerContext, InTransformerUnit, *InMeshData, *InSkirtTriangleIDs, InLODIndex, MoveTemp(InPayload), bInAllowDDCWrite, (*InLODStates)[InLODIndex]);
 			});
 	}
 	else
 	{
 		return UE::Tasks::Launch(TEXT("FStaticMeshTransformer::BuildSimplifiedLOD"),
-			[this, &InTransformerContext, &InTransformerUnit, InMeshData, InLODStates, InLODIndex, bInAllowDDCWrite]()
+			[this, &InTransformerContext, &InTransformerUnit, InMeshData, InSkirtTriangleIDs, InLODStates, InLODIndex, bInAllowDDCWrite]()
 			{
-				BuildSimplifiedLOD(InTransformerContext, InTransformerUnit, *InMeshData, InLODIndex, FSharedBuffer(), bInAllowDDCWrite, (*InLODStates)[InLODIndex]);
+				BuildSimplifiedLOD(InTransformerContext, InTransformerUnit, *InMeshData, *InSkirtTriangleIDs, InLODIndex, FSharedBuffer(), bInAllowDDCWrite, (*InLODStates)[InLODIndex]);
 			});
 	}
 }
 
-void FStaticMeshTransformer::BuildSimplifiedLOD(const MeshPartition::FTransformerContext& InTransformerContext, const MeshPartition::FTransformerUnit& InTransformerUnit, const MeshPartition::FMeshData& InMeshData, const int32 InLODIndex, FSharedBuffer&& InPayload, const bool bInAllowDDCWrite, StaticMeshTransformerPrivate::FSimplifiedLODBuildState& InOutLODState) const
+void FStaticMeshTransformer::BuildSimplifiedLOD(const MeshPartition::FTransformerContext& InTransformerContext, const MeshPartition::FTransformerUnit& InTransformerUnit, const MeshPartition::FMeshData& InMeshData, TConstArrayView<int32> InSkirtTriangleIDs, const int32 InLODIndex, FSharedBuffer&& InPayload, const bool bInAllowDDCWrite, StaticMeshTransformerPrivate::FSimplifiedLODBuildState& InOutLODState) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshTransformer::BuildSimplifiedLOD);
 
@@ -626,9 +660,20 @@ void FStaticMeshTransformer::BuildSimplifiedLOD(const MeshPartition::FTransforme
 
 		// Normals were already recomputed before the skirt was added (see BuildStaticMesh),
 		// so don't let the simplifier overwrite them post-weld.
+		const bool bConstrainSkirtBorder = !InSkirtTriangleIDs.IsEmpty();
+		if (bConstrainSkirtBorder)
+		{
+			SetSkirtTriangleGroup(DynamicMesh, InSkirtTriangleIDs);
+		}
+
 		MeshPartition::SimplifyDynamicMesh(DynamicMesh, CoreParams, /*bShouldRecomputeNormals*/ false, InTransformerUnit.bShouldRecomputeTangents,
 			/*bFullyConstrainOpenBoundary*/ false, /*InFullyConstrainedVerts*/ nullptr,
-			/*InDensityWeightLayer*/ nullptr, /*InRelativeDensity*/ 0.f, &Deviations);
+			/*InDensityWeightLayer*/ nullptr, /*InRelativeDensity*/ 0.f, &Deviations, bConstrainSkirtBorder);
+
+		if (bConstrainSkirtBorder)
+		{
+			DynamicMesh.DiscardTriangleGroups();
+		}
 
 		if (bInAllowDDCWrite && !InTransformerContext.bWasCancelled)
 		{
@@ -696,6 +741,7 @@ void FStaticMeshTransformer::BuildStaticMeshLODs(MeshPartition::FTransformerCont
 		BuildSettings.bRecomputeNormals  = false; // already applied before the skirt
 		BuildSettings.bRecomputeTangents = !bWillSimplify && InTransformerUnit.bShouldRecomputeTangents;
 		BuildSettings.bGenerateLightmapUVs = false;
+		BuildSettings.bUseFullPrecisionUVs = bUseFullPrecisionUVs;
 		BuildSettings.DistanceFieldResolutionScale = 0.0f;
 		BuildSettings.MaxLumenMeshCards = 4;
 
