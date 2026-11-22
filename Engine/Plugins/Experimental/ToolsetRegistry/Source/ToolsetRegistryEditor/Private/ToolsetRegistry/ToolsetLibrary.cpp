@@ -561,8 +561,11 @@ FString UToolsetLibrary::StructToJson(const FInstancedStruct& Value)
 	}
 	// Converted as a property of the struct's type, so a converter registered for the type, such as
 	// FTransform's, converts it whole, as it would a tool parameter. Heap-allocated because an FField
-	// gets its class from its operator new.
-	const TUniquePtr<FStructProperty> Property = MakeUnique<FStructProperty>(FFieldVariant(), NAME_None);
+	// gets its class from its operator new. Owned by the struct, as a member of it would be, because a
+	// converter may walk the owner chain of any property it is offered (GetOwnerClass and GetOwnerStruct,
+	// for one, cast it with a check), and an ownerless property would take the editor down.
+	const TUniquePtr<FStructProperty> Property = MakeUnique<FStructProperty>(
+		FFieldVariant(const_cast<UScriptStruct*>(Struct)), NAME_None);
 	Property->Struct = const_cast<UScriptStruct*>(Struct);
 	Property->SetElementSize(Struct->GetStructureSize());
 	const TSharedPtr<FJsonValue> Json = ToolsetJson::PropertyToJsonData(Property.Get(), Value.GetMemory());
