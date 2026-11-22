@@ -856,6 +856,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		Builder.GenerateNewClassName();
+		MetaSoundObject->MarkPackageDirty();
 
 		{
 			AssetSubsystemPrivate::AddClassInfo(GetTransactor(), TagDataMapCriticalSection, ClassInfoMap, FMetaSoundAssetClassInfo(*DocInterface));
