@@ -89,6 +89,10 @@ class UNetObjectGridFilter : public UNetObjectFilter
 {
 	GENERATED_BODY()
 
+public:
+	/** Returns whether the filter's config defines a profile with this name. */
+	IRISCORE_API bool HasFilterProfile(FName ProfileName) const;
+
 protected:
 	// UNetObjectFilter interface
 	IRISCORE_API virtual void OnInit(const FNetObjectFilterInitParams&) override;
