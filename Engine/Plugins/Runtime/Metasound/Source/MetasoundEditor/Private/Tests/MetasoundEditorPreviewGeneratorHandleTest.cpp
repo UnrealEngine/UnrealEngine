@@ -121,6 +121,65 @@ void FMetaSoundEditorPreviewGeneratorHandleSpec::Define()
 			});
 	});
 
+	It(TEXT("exposes render cost to Python only"), [this]()
+	{
+		const UFunction* Function = UMetasoundGeneratorHandle::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UMetasoundGeneratorHandle, GetRelativeRenderCost));
+		if (!TestNotNull(TEXT("GetRelativeRenderCost"), Function))
+		{
+			return;
+		}
+		TestTrue(TEXT("PythonCallable"), Function->HasMetaData(TEXT("PythonCallable")));
+		TestFalse(TEXT("BlueprintCallable"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
+	});
+
+	LatentIt(TEXT("returns a handle that reports render cost while playing and 0 once stopped"), EAsyncExecution::TaskGraphMainThread, FTimespan::FromSeconds(25.0), [this](const FDoneDelegate& Done)
+	{
+		USoundBase* MetaSound = LoadMetaSound();
+		if (!TestNotNull(TEXT("MetaSound"), MetaSound) || !HasAudio() || !StartPreview(MetaSound))
+		{
+			Done.Execute();
+			return;
+		}
+
+		UMetasoundGeneratorHandle* Handle = MetaSoundEditor->GetPreviewMetaSoundGeneratorHandle();
+		if (!TestNotNull(TEXT("Handle"), Handle))
+		{
+			Done.Execute();
+			return;
+		}
+
+		const double PlayingDeadline = FPlatformTime::Seconds() + 10.0;
+		TSharedRef<double> StoppedDeadline = MakeShared<double>(0.0);
+		FTSTicker::GetCoreTicker().AddTicker(TEXT("MetaSoundEditorPreviewGeneratorHandleSpec"), 0.0f,
+			[this, Done, PlayingDeadline, StoppedDeadline, StrongHandle = TStrongObjectPtr<UMetasoundGeneratorHandle>(Handle)](float) -> bool
+			{
+				const float Cost = StrongHandle->GetRelativeRenderCost();
+				if (*StoppedDeadline == 0.0)
+				{
+					if (Cost <= 0.f && FPlatformTime::Seconds() <= PlayingDeadline)
+					{
+						return true;
+					}
+					if (!TestTrue(FString::Printf(TEXT("Playing render cost %g is at least 1"), Cost), Cost >= 1.f))
+					{
+						Done.Execute();
+						return false;
+					}
+					Preview->StopPreview();
+					*StoppedDeadline = FPlatformTime::Seconds() + 10.0;
+					return true;
+				}
+
+				if (Cost > 0.f && FPlatformTime::Seconds() <= *StoppedDeadline)
+				{
+					return true;
+				}
+				TestEqual(TEXT("Stopped render cost"), Cost, 0.f);
+				Done.Execute();
+				return false;
+			});
+	});
+
 	It(TEXT("returns None while a sound that isn't a MetaSound previews"), [this]()
 	{
 		USoundWave* Wave = LoadObject<USoundWave>(nullptr, TEXT("/Engine/EngineSounds/1kSineTonePing.1kSineTonePing"));
