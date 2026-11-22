@@ -10,6 +10,8 @@
 
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "AsyncFunctionResult/AsyncFunctionResultContext.h"
+#include "AsyncFunctionResultEditor/ScopedCaptureStep.h"
+#include "Tests/TransactionBufferOverrideTestObject.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -145,6 +147,101 @@ void FAsyncFunctionResultTestCaptureStep::Define()
 		Result->EndCaptureStep();
 		Result->EndCaptureStep();
 		TestTrue(TEXT("the editor's buffer is untouched"), GEditor->Trans == EditorsOwnBuffer);
+	});
+
+	Describe(TEXT("FScopedCaptureStep"), [this]
+	{
+		It(TEXT("installs the call's capture buffer for its scope and restores the editor's after"),
+			[this]
+		{
+			if (!TestNotNull(TEXT("the editor is available"), GEditor))
+			{
+				return;
+			}
+
+			TStrongObjectPtr<UTransBuffer> Buffer = MakeCaptureBuffer();
+			TStrongObjectPtr<UAsyncFunctionResult> Result(NewObject<UAsyncFunctionResult>());
+			Result->SetToolCallContext(ContextWithCaptureBuffer(Buffer.Get()));
+			UTransactor* const EditorsOwnBuffer = GEditor->Trans;
+
+			{
+				UE::AsyncFunctionResult::FScopedCaptureStep CaptureStep(Result.Get());
+				TestTrue(TEXT("the call's buffer is installed in the scope"),
+					GEditor->Trans == static_cast<UTransactor*>(Buffer.Get()));
+			}
+			TestTrue(TEXT("the editor's own buffer is back after the scope"),
+				GEditor->Trans == EditorsOwnBuffer);
+		});
+
+		It(TEXT("records an edit made in its scope and not one made after it"), [this]
+		{
+			if (!TestNotNull(TEXT("the editor is available"), GEditor))
+			{
+				return;
+			}
+
+			TStrongObjectPtr<UTransBuffer> Buffer = MakeCaptureBuffer();
+			TStrongObjectPtr<UAsyncFunctionResult> Result(NewObject<UAsyncFunctionResult>());
+			Result->SetToolCallContext(ContextWithCaptureBuffer(Buffer.Get()));
+			TStrongObjectPtr<UTransactionBufferOverrideTestObject> EditedObject(
+				NewObject<UTransactionBufferOverrideTestObject>(
+					GetTransientPackage(), NAME_None, RF_Transactional));
+
+			bool bRecordedInScope = false;
+			{
+				UE::AsyncFunctionResult::FScopedCaptureStep CaptureStep(Result.Get());
+				bRecordedInScope = EditedObject->Modify();
+				EditedObject->Value = 1.0f;
+			}
+			TestTrue(TEXT("the edit in the scope was recorded"), bRecordedInScope);
+			TestFalse(TEXT("an edit after the scope reaches no buffer"), EditedObject->Modify());
+			TestEqual(TEXT("the call's buffer holds the scope's edit"),
+				Buffer->GetQueueLength(), 1);
+		});
+
+		It(TEXT("does nothing when no context has been installed"), [this]
+		{
+			// The synchronous part of a tool runs before its result has a context, inside the
+			// dispatch's own span, so a tool can open the same scope on every path.
+			if (!TestNotNull(TEXT("the editor is available"), GEditor))
+			{
+				return;
+			}
+
+			TStrongObjectPtr<UAsyncFunctionResult> Result(NewObject<UAsyncFunctionResult>());
+			UTransactor* const EditorsOwnBuffer = GEditor->Trans;
+
+			{
+				UE::AsyncFunctionResult::FScopedCaptureStep CaptureStep(Result.Get());
+				TestTrue(TEXT("the editor's buffer is untouched in the scope"),
+					GEditor->Trans == EditorsOwnBuffer);
+			}
+			TestTrue(TEXT("and after it"), GEditor->Trans == EditorsOwnBuffer);
+		});
+
+		It(TEXT("leaves an enclosing step open when its scope ends"), [this]
+		{
+			if (!TestNotNull(TEXT("the editor is available"), GEditor))
+			{
+				return;
+			}
+
+			TStrongObjectPtr<UTransBuffer> Buffer = MakeCaptureBuffer();
+			TStrongObjectPtr<UAsyncFunctionResult> Result(NewObject<UAsyncFunctionResult>());
+			Result->SetToolCallContext(ContextWithCaptureBuffer(Buffer.Get()));
+			UTransactor* const EditorsOwnBuffer = GEditor->Trans;
+
+			TestTrue(TEXT("the enclosing step opens"), Result->BeginCaptureStep());
+			{
+				UE::AsyncFunctionResult::FScopedCaptureStep CaptureStep(Result.Get());
+			}
+			TestTrue(TEXT("the enclosing step's buffer is still installed"),
+				GEditor->Trans == static_cast<UTransactor*>(Buffer.Get()));
+
+			Result->EndCaptureStep();
+			TestTrue(TEXT("the enclosing step's end restores the editor's buffer"),
+				GEditor->Trans == EditorsOwnBuffer);
+		});
 	});
 }
 
