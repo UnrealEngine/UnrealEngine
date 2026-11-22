@@ -5,6 +5,7 @@
 #include "RigVMHost.h"
 #include "RigVMModule.h"
 #include "RigVMCore/RigVMMemoryStorage.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 #include "StructUtils/PropertyBag.h"
 #include "Misc/StringOutputDevice.h"
 #include "UObject/ObjectPtr.h"
@@ -587,14 +588,14 @@ bool URigVMRuntimeAsset::ChangeMemberVariableType(const FName& InName, const FSt
 		if ((bIsObjectPath && NewCPPTypeObject == nullptr) || NewCPPType.IsEmpty() ||
 			(NewCPPTypeObject == nullptr && RigVMTypeUtils::RequiresCPPTypeObject(NewBaseCPPType)))
 		{
-			UE_LOGF(LogRigVM, Warning, "Cannot change type of variable '%ls': type '%ls' could not be found.", *InName.ToString(), *InCPPType);
+			UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot change the type of the variable '%s'. The type '%s' could not be found."), *InName.ToString(), *InCPPType));
 			return false;
 		}
 
 		// reject types the property bag can't store, as the variable would be removed and not re-added
 		if (!UE::RigVM::Private::IsSupportedVariableType(NewCPPType, NewCPPTypeObject))
 		{
-			UE_LOGF(LogRigVM, Warning, "Cannot change type of variable '%ls': type '%ls' is not supported.", *InName.ToString(), *InCPPType);
+			UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot change the type of the variable '%s'. The type '%s' is not supported."), *InName.ToString(), *InCPPType));
 			return false;
 		}
 
@@ -628,7 +629,7 @@ bool URigVMRuntimeAsset::ChangeMemberVariableType(const FName& InName, const FSt
 		const bool bChanged = Variables.Num() > NumVariablesBeforeAdd;
 		if (!bChanged)
 		{
-			UE_LOGF(LogRigVM, Warning, "Cannot change type of variable '%ls': type '%ls' could not be added.", *InName.ToString(), *InCPPType);
+			UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot change the type of the variable '%s'. The type '%s' could not be added, the variable was restored."), *InName.ToString(), *InCPPType));
 			Variables.AddProperties({UE::RigVM::Private::MakeRebuildDescription(OldVariable, MoveTemp(PriorMetaData))});
 		}
 
@@ -921,7 +922,7 @@ FName URigVMRuntimeAsset::AddHostMemberVariableFromExternal(FRigVMExternalVariab
 	RigVMTypeUtils::CPPTypeFromExternalVariable(InVariableToCreate, CPPType, &CPPTypeObject);
 	if (!UE::RigVM::Private::IsSupportedVariableType(CPPType, CPPTypeObject))
 	{
-		UE_LOGF(LogRigVM, Warning, "Cannot create variable '%ls': type '%ls' is not supported.", *InVariableToCreate.GetName().ToString(), *InVariableToCreate.GetExtendedCPPType().ToString());
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot create the variable '%s'. The type '%s' is not supported."), *InVariableToCreate.GetName().ToString(), *InVariableToCreate.GetExtendedCPPType().ToString()));
 		return NAME_None;
 	}
 
