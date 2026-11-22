@@ -46,8 +46,13 @@ namespace UE::EditorToolset
 	 *
 	 * Raises if Owner is null, ComponentType is not an ActorComponent subclass, or the underlying
 	 * subobject creation fails.
+	 *
+	 * If UndoDescription is not empty, the edit is recorded as one undo transaction with that title,
+	 * opened once the arguments check out. Otherwise it records none of its own, so a caller can
+	 * wrap it in a transaction.
 	 */
-	UActorComponent* AddComponent(UObject* Owner, UClass* ComponentType, const FString& Name);
+	UActorComponent* AddComponent(
+		UObject* Owner, UClass* ComponentType, const FString& Name, const FText& UndoDescription = FText::GetEmpty());
 
 	/**
 	 * Adds a new component subobject as a child of BaseHandle, renames it to Name, and returns the
