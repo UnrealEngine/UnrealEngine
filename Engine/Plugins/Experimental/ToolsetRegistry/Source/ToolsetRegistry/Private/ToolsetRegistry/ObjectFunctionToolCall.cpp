@@ -677,12 +677,15 @@ namespace UE::ToolsetRegistry
 		// A parameter is a fresh slot with no existing value to keep the missing members of a partial
 		// immutable struct (FQuat, an optional's FVector, ...) from, so require them all.
 		// Diagnostics are collected so the nested-key check below can see what conversion dropped.
+		// A number an integer parameter can't hold is refused rather than narrowed (3000000000 for an int32
+		// would arrive as -1294967296), and so is one outside the bounds the parameter declares.
 		FText ConversionFailReason;
 		TArray<FJsonImportDiagnostic> ConversionDiagnostics;
 		const bool bJsonConversionOk = !FrameMemory ||
 			ToolsetJson::JsonDataToStruct(
 				FunctionInputParamsJsonObject.ToSharedRef(), LiveFunction, FrameMemory,
-				&ConversionDiagnostics, /*Outer=*/nullptr, EJsonObjectImportFlags::StrictForImmutableStructs,
+				&ConversionDiagnostics, /*Outer=*/nullptr,
+				EJsonObjectImportFlags::StrictForImmutableStructs | EJsonObjectImportFlags::EnforceDeclaredBounds,
 				&ConversionFailReason);
 
 		// Prefer a script error raised during the conversion (specific, e.g. "X is not a valid Y for
