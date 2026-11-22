@@ -196,6 +196,9 @@ public:
 	/** If false, then PIE won't try to ask the Online Subsystem/"Use Online Logins" feature if it should authenticate the PIE sessions. */
 	bool bAllowOnlineSubsystem;
 
+	/** Host options in the form ?Key=Value?Flag?-Key. Uses native URL parsing and separate-process command-line handling. */
+	FString AdditionalUrlOptions;
+
 	bool HasPlayWorldPlacement() const
 	{
 		return WorldType != EPlaySessionWorldType::SimulateInEditor && StartLocation.IsSet();
