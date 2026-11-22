@@ -45,6 +45,13 @@ public:
 	 *        false, each mesh produces its own.
 	 * @param bReplaceExisting Overwrite existing assets the import would produce instead of failing.
 	 * @param bSave Save the imported assets; otherwise they are left unsaved.
+	 * @param ImportUniformScale Uniform scale applied to the geometry as it is imported, so a file
+	 *        exported in the wrong units is corrected by the one import build rather than by a
+	 *        second build afterwards. Must be greater than zero.
+	 * @param bRecomputeNormals When true, normals in the file are ignored and recomputed; when
+	 *        false, the file's normals are kept.
+	 * @param bImportCollision When true, collision shapes in the file are imported, and a
+	 *        fallback is generated when it has none; when false, the mesh gets no collision.
 	 * @return A pending result that completes with the assets the import produced: the
 	 *         StaticMeshes plus any Materials and Texture2Ds, in no particular order, so filter by
 	 *         type rather than relying on position.
@@ -53,7 +60,8 @@ public:
 	static UAsyncImportResult* ImportFile(
 		const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
 		bool bImportMaterials = true, bool bImportTextures = true, bool bCombineMeshes = false,
-		bool bReplaceExisting = false, bool bSave = false);
+		bool bReplaceExisting = false, bool bSave = false, float ImportUniformScale = 1.0f,
+		bool bRecomputeNormals = true, bool bImportCollision = true);
 
 	/**
 	 * Returns the number of LODs in a static mesh asset.
