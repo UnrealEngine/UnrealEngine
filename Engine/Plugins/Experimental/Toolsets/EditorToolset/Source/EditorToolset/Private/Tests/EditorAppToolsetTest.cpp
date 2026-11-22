@@ -1510,6 +1510,7 @@ void FEditorAppToolsetSpec::Define()
 	// Deterministic timing for startup, warmup, and deferred world creation.
 	Describe(TEXT("PIEStartup"), [this]()
 	{
+		using UE::EditorToolset::EPIEStartupPhase;
 		using UE::EditorToolset::EPIEStartupStatus;
 		using UE::EditorToolset::FPIEStartupState;
 
@@ -1554,16 +1555,28 @@ void FEditorAppToolsetSpec::Define()
 			// Late world creation must not extend the deadline.
 			FPIEStartupState QueuedState(100.0, 2.0, 30.0);
 			TestEqual(TEXT("Missing event times out"), QueuedState.Tick(131.0, false, false), EPIEStartupStatus::TimedOut);
+			TestEqual(TEXT("Queued request has no session"), QueuedState.GetPhase(), EPIEStartupPhase::Requested);
 
 			FPIEStartupState LoginState(100.0, 2.0, 30.0);
 			LoginState.OnPostStarted();
 			TestEqual(TEXT("Login remains pending before deadline"), LoginState.Tick(129.0, true, false), EPIEStartupStatus::Waiting);
 			TestEqual(TEXT("Missing world times out"), LoginState.Tick(131.0, true, false), EPIEStartupStatus::TimedOut);
+			TestEqual(TEXT("Pending login is still starting"), LoginState.GetPhase(), EPIEStartupPhase::Starting);
 
 			FPIEStartupState WarmupState(100.0, 5.0, 30.0);
 			WarmupState.OnPostStarted();
 			TestEqual(TEXT("Late world begins warmup"), WarmupState.Tick(129.0, true, true), EPIEStartupStatus::Waiting);
 			TestEqual(TEXT("Warmup does not extend deadline"), WarmupState.Tick(131.0, true, true), EPIEStartupStatus::TimedOut);
+			TestEqual(TEXT("Started session is warming up"), WarmupState.GetPhase(), EPIEStartupPhase::WarmingUp);
+		});
+
+		It(TEXT("knows the session started when the deadline passes during a blocked load"), [this]()
+		{
+			// The ticker cannot run during a blocking load, so the first tick can arrive after the deadline with PIE already started.
+			FPIEStartupState State(0.0, 2.0, 30.0);
+			State.OnPostStarted();
+			TestEqual(TEXT("Deadline still applies"), State.Tick(60.0, true, true), EPIEStartupStatus::TimedOut);
+			TestEqual(TEXT("Started session is warming up"), State.GetPhase(), EPIEStartupPhase::WarmingUp);
 		});
 
 		It(TEXT("with zero warmup waits for a world"), [this]()
