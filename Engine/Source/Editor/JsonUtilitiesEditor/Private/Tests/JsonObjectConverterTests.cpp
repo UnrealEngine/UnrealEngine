@@ -2093,6 +2093,218 @@ void FJsonObjectConverterSpec::Define()
 		});
 	});
 
+	Describe("EnforceDeclaredBounds", [this]()
+	{
+		// Imports Json into an FJsonObjectConverterBounds with the given flags, collecting the diagnostics.
+		auto ImportBounds = [](const TSharedRef<FJsonObject>& Json, EJsonObjectImportFlags ImportFlags, FJsonObjectConverterBounds& OutTarget, TArray<FJsonImportDiagnostic>& OutDiagnostics)
+		{
+			FText FailReason;
+			return FJsonObjectConverter::JsonObjectToUStruct(
+				Json, FJsonObjectConverterBounds::StaticStruct(), &OutTarget, 0, 0, false, &FailReason, nullptr, &OutDiagnostics, ImportFlags);
+		};
+		auto ArrayOf = [](std::initializer_list<double> Numbers)
+		{
+			TArray<TSharedPtr<FJsonValue>> Values;
+			for (const double Number : Numbers)
+			{
+				Values.Add(MakeShared<FJsonValueNumber>(Number));
+			}
+			return Values;
+		};
+
+		It("Does not enforce the bounds by default", [this, ImportBounds]()
+		{
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("Count"), 42.0);
+			Json->SetStringField(TEXT("Label"), TEXT("far too long"));
+			FJsonObjectConverterBounds Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestTrue("Imported", ImportBounds(Json, EJsonObjectImportFlags::None, Target, Diagnostics));
+			TestEqual("Count", Target.Count, 42);
+			TestEqual("Label", Target.Label, FString(TEXT("far too long")));
+			TestEqual("No diagnostics", Diagnostics.Num(), 0);
+		});
+
+		It("Accepts values inside the bounds, and at them", [this, ImportBounds]()
+		{
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("Count"), 10.0);
+			Json->SetNumberField(TEXT("Scale"), 0.5);
+			Json->SetStringField(TEXT("Label"), TEXT("four"));
+			FJsonObjectConverterBounds Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestTrue("Imported", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestEqual("Count", Target.Count, 10);
+			TestEqual("No diagnostics", Diagnostics.Num(), 0);
+		});
+
+		It("Fails on a number above its ClampMax and says so", [this, ImportBounds]()
+		{
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("Count"), 42.0);
+			FJsonObjectConverterBounds Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
+			{
+				TestTrue("OutOfBounds", Diagnostics[0].Kind == EJsonImportDiagnosticKind::OutOfBounds);
+				TestEqual("Path", Diagnostics[0].Path, FString(TEXT("Count")));
+				TestEqual("Message", Diagnostics[0].Message, FString(TEXT("takes an integer from 0 to 10, got 42")));
+			}
+		});
+
+		It("Fails on a number below a lone ClampMin, quoting the number it was given", [this, ImportBounds]()
+		{
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("Scale"), 0.25);
+			FJsonObjectConverterBounds Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
+			{
+				TestEqual("Message", Diagnostics[0].Message, FString(TEXT("takes a number of at least 0.5, got 0.25")));
+			}
+		});
+
+		It("Fails on text longer than its MaxLength", [this, ImportBounds]()
+		{
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetStringField(TEXT("Label"), TEXT("too long"));
+			FJsonObjectConverterBounds Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
+			{
+				TestEqual("Message", Diagnostics[0].Message, FString(TEXT("takes at most 4 characters, got 8")));
+			}
+		});
+
+		It("Checks each TArray element against the bounds the array declares", [this, ImportBounds, ArrayOf]()
+		{
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetArrayField(TEXT("Counts"), ArrayOf({ 1.0, 2.0, 11.0 }));
+			FJsonObjectConverterBounds Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
+			{
+				TestEqual("Path names the element", Diagnostics[0].Path, FString(TEXT("Counts[2]")));
+			}
+
+			Json->SetArrayField(TEXT("Counts"), ArrayOf({ 1.0, 2.0, 10.0 }));
+			Diagnostics.Reset();
+			TestTrue("Accepted inside the bounds", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestEqual("Imported", Target.Counts, TArray<int32>({ 1, 2, 10 }));
+		});
+
+		It("Checks each TSet element against the bounds the set declares", [this, ImportBounds]()
+		{
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TArray<TSharedPtr<FJsonValue>> Labels;
+			Labels.Add(MakeShared<FJsonValueString>(TEXT("ok")));
+			Labels.Add(MakeShared<FJsonValueString>(TEXT("too long")));
+			Json->SetArrayField(TEXT("Labels"), Labels);
+			FJsonObjectConverterBounds Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
+			{
+				TestEqual("Path names the element", Diagnostics[0].Path, FString(TEXT("Labels[1]")));
+			}
+		});
+
+		It("Checks the number it was given, not the narrowed value it would store", [this, ImportBounds]()
+		{
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			// 300 narrows to 44 in a uint8, which is inside the bound.
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("Small"), 300.0);
+			FJsonObjectConverterBounds Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
+			{
+				TestEqual("Message", Diagnostics[0].Message, FString(TEXT("takes an integer of at most 200, got 300")));
+			}
+
+			Json->SetNumberField(TEXT("Small"), 200.0);
+			Diagnostics.Reset();
+			TestTrue("Accepted at the bound", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestEqual("Small", static_cast<int32>(Target.Small), 200);
+		});
+
+		It("Leaves a property that declares no bounds alone", [this, ImportBounds]()
+		{
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("Unbounded"), 1000000.0);
+			FJsonObjectConverterBounds Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestTrue("Imported", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestEqual("Unbounded", Target.Unbounded, 1000000);
+		});
+
+		It("Is forwarded by JsonObjectToUStruct's templated overload", [this]()
+		{
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("Count"), 42.0);
+			FJsonObjectConverterBounds Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestFalse("Rejected", FJsonObjectConverter::JsonObjectToUStruct(
+				Json, &Target, 0, 0, false, nullptr, nullptr, &Diagnostics, EJsonObjectImportFlags::EnforceDeclaredBounds));
+			TestEqual("One diagnostic", Diagnostics.Num(), 1);
+
+			Diagnostics.Reset();
+			TestTrue("Accepted without the flag", FJsonObjectConverter::JsonObjectToUStruct(Json, &Target, 0, 0, false, nullptr, nullptr, &Diagnostics));
+			TestEqual("Imported", Target.Count, 42);
+		});
+
+		It("Is forwarded by JsonObjectStringToUStruct", [this]()
+		{
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			AddExpectedError(TEXT("Unable to deserialize"), EAutomationExpectedErrorFlags::Contains, 0);
+			FJsonObjectConverterBounds Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestFalse("Rejected", FJsonObjectConverter::JsonObjectStringToUStruct(
+				FString(TEXT("{\"Label\":\"too long\"}")), &Target, 0, 0, false, nullptr, nullptr, &Diagnostics, EJsonObjectImportFlags::EnforceDeclaredBounds));
+			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
+			{
+				TestTrue("OutOfBounds", Diagnostics[0].Kind == EJsonImportDiagnosticKind::OutOfBounds);
+			}
+
+			Diagnostics.Reset();
+			TestTrue("Accepted inside the bounds", FJsonObjectConverter::JsonObjectStringToUStruct(
+				FString(TEXT("{\"Label\":\"four\",\"Counts\":[0,10]}")), &Target, 0, 0, false, nullptr, nullptr, &Diagnostics, EJsonObjectImportFlags::EnforceDeclaredBounds));
+			TestEqual("Label", Target.Label, FString(TEXT("four")));
+			TestEqual("Counts", Target.Counts, TArray<int32>({ 0, 10 }));
+		});
+
+		It("Is forwarded by JsonArrayStringToUStruct and JsonArrayToUStruct", [this]()
+		{
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			AddExpectedError(TEXT("Unable to convert element"), EAutomationExpectedErrorFlags::Contains, 0);
+			AddExpectedError(TEXT("Error parsing one of the elements"), EAutomationExpectedErrorFlags::Contains, 0);
+			TArray<FJsonObjectConverterBounds> Targets;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestFalse("Rejected", FJsonObjectConverter::JsonArrayStringToUStruct(
+				FString(TEXT("[{\"Count\":1},{\"Count\":11}]")), &Targets, 0, 0, false, nullptr, nullptr, &Diagnostics, EJsonObjectImportFlags::EnforceDeclaredBounds));
+			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
+			{
+				TestEqual("Message", Diagnostics[0].Message, FString(TEXT("takes an integer from 0 to 10, got 11")));
+			}
+
+			Diagnostics.Reset();
+			TestTrue("Accepted inside the bounds", FJsonObjectConverter::JsonArrayStringToUStruct(
+				FString(TEXT("[{\"Count\":1},{\"Count\":10}]")), &Targets, 0, 0, false, nullptr, nullptr, &Diagnostics, EJsonObjectImportFlags::EnforceDeclaredBounds));
+			TestEqual("Imported", Targets.Num(), 2);
+		});
+	});
+
 	Describe("bStrictMode missing members", [this]()
 	{
 		It("Fails when a member after the last present key is missing", [this]()

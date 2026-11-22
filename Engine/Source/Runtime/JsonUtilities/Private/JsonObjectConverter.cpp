@@ -799,6 +799,107 @@ namespace
 			BuildImportPath(PathNode), nullptr, Property, FString(), ActualType });
 	}
 
+#if WITH_METADATA
+	// The property whose metadata Key governs Property: the property itself, else the TArray, TSet or TOptional holding it,
+	// as UHT declares an element's metadata on the container and leaves the inner property none.
+	const FProperty* FindDeclaredBoundsOwner(const FProperty& Property, const FName Key)
+	{
+		if (Property.HasMetaData(Key))
+		{
+			return &Property;
+		}
+		const FProperty* Owner = Property.GetOwner<FProperty>();
+		return Owner && (Owner->IsA<FArrayProperty>() || Owner->IsA<FSetProperty>() || Owner->IsA<FOptionalProperty>()) && Owner->HasMetaData(Key) ? Owner : nullptr;
+	}
+
+	// Describes how the value Property holds at Value breaks its declared ClampMin, ClampMax or MaxLength.
+	// False when it breaks none, or Property declares none or holds neither a number nor text.
+	// Source is the JSON Value was imported from, whose number the message quotes rather than the one a float property rounded it to.
+	bool FindDeclaredBoundsViolation(const FProperty& Property, const void* Value, const FJsonValue& Source, FString& OutMessage)
+	{
+		static const FName NAME_ClampMin = "ClampMin";
+		static const FName NAME_ClampMax = "ClampMax";
+		static const FName NAME_MaxLength = "MaxLength";
+
+		if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(&Property))
+		{
+			const FProperty* MinOwner = FindDeclaredBoundsOwner(Property, NAME_ClampMin);
+			const FProperty* MaxOwner = FindDeclaredBoundsOwner(Property, NAME_ClampMax);
+			if (!MinOwner && !MaxOwner)
+			{
+				return false;
+			}
+
+			double Number = NumericProperty->IsFloatingPoint() ? NumericProperty->GetFloatingPointPropertyValue(Value)
+				: NumericProperty->IsA<FUInt64Property>() ? static_cast<double>(NumericProperty->GetUnsignedIntPropertyValue(Value))
+				: static_cast<double>(NumericProperty->GetSignedIntPropertyValue(Value));
+			// An integer property narrows the JSON number as it stores it (300 becomes 44 in a uint8), so check the number
+			// that was given. Anything else, such as a numeric string, was range checked as it was parsed.
+			if (NumericProperty->IsInteger())
+			{
+				Source.TryGetNumber(Number);
+			}
+			const double Min = MinOwner ? MinOwner->GetDoubleMetaData(NAME_ClampMin) : 0.0;
+			const double Max = MaxOwner ? MaxOwner->GetDoubleMetaData(NAME_ClampMax) : 0.0;
+
+			// A float property stores a float, so its bounds are compared as the floats they would be stored as.
+			const bool bStoresFloat = NumericProperty->IsA<FFloatProperty>();
+			const double StoredMin = bStoresFloat ? static_cast<double>(static_cast<float>(Min)) : Min;
+			const double StoredMax = bStoresFloat ? static_cast<double>(static_cast<float>(Max)) : Max;
+			if ((!MinOwner || Number >= StoredMin) && (!MaxOwner || Number <= StoredMax))
+			{
+				return false;
+			}
+
+			const TCHAR* NumberKind = NumericProperty->IsInteger() ? TEXT("an integer") : TEXT("a number");
+			double Quoted = Number;
+			Source.TryGetNumber(Quoted);
+			const FString Got = FString::SanitizeFloat(Quoted, 0);
+			if (MinOwner && MaxOwner)
+			{
+				OutMessage = FString::Printf(TEXT("takes %s from %s to %s, got %s"), NumberKind, *FString::SanitizeFloat(Min, 0), *FString::SanitizeFloat(Max, 0), *Got);
+			}
+			else if (MinOwner)
+			{
+				OutMessage = FString::Printf(TEXT("takes %s of at least %s, got %s"), NumberKind, *FString::SanitizeFloat(Min, 0), *Got);
+			}
+			else
+			{
+				OutMessage = FString::Printf(TEXT("takes %s of at most %s, got %s"), NumberKind, *FString::SanitizeFloat(Max, 0), *Got);
+			}
+			return true;
+		}
+
+		FString Text;
+		if (const FStrProperty* StringProperty = CastField<FStrProperty>(&Property))
+		{
+			Text = StringProperty->GetPropertyValue(Value);
+		}
+		else if (const FNameProperty* NameProperty = CastField<FNameProperty>(&Property))
+		{
+			Text = NameProperty->GetPropertyValue(Value).ToString();
+		}
+		else if (const FTextProperty* TextProperty = CastField<FTextProperty>(&Property))
+		{
+			Text = TextProperty->GetPropertyValue(Value).ToString();
+		}
+		else
+		{
+			return false;
+		}
+
+		const FProperty* LengthOwner = FindDeclaredBoundsOwner(Property, NAME_MaxLength);
+		const int32 MaxLength = LengthOwner ? LengthOwner->GetIntMetaData(NAME_MaxLength) : 0;
+		if (MaxLength <= 0 || Text.Len() <= MaxLength)
+		{
+			return false;
+		}
+
+		OutMessage = FString::Printf(TEXT("takes at most %d characters, got %d"), MaxLength, Text.Len());
+		return true;
+	}
+#endif // WITH_METADATA
+
 	bool ImportIntegerFromString(const FString& Text, const FNumericProperty* NumericProperty, void* OutValue)
 	{
 		const FString Trimmed = Text.TrimStartAndEnd();
@@ -853,8 +954,10 @@ namespace
 	bool JsonValueToFPropertyWithContainer(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* OutValue, const UStruct* ContainerStruct, void* Container, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, const EJsonObjectImportFlags ImportFlags, FText* OutFailReason, const FJsonObjectConverter::CustomImportCallback* ImportCb, TArray<FJsonImportDiagnostic>* OutDiagnostics, const FImportPathNode* PathNode);
 	bool JsonAttributesToUStructWithContainer(const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JsonAttributes, const UStruct* StructDefinition, void* OutStruct, const UStruct* ContainerStruct, void* Container, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, const EJsonObjectImportFlags ImportFlags, FText* OutFailReason, const FJsonObjectConverter::CustomImportCallback* ImportCb, TArray<FJsonImportDiagnostic>* OutDiagnostics, const FImportPathNode* PathNode);
 
-	/** Convert JSON to property, assuming either the property is not an array or the value is an individual array element */
-	bool ConvertScalarJsonValueToFPropertyWithContainer(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* OutValue, const UStruct* ContainerStruct, void* Container, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, const EJsonObjectImportFlags ImportFlags, FText* OutFailReason, const FJsonObjectConverter::CustomImportCallback* ImportCb, TArray<FJsonImportDiagnostic>* OutDiagnostics, const FImportPathNode* PathNode)
+	bool ConvertScalarJsonValueToFPropertyWithContainer(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* OutValue, const UStruct* ContainerStruct, void* Container, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, const EJsonObjectImportFlags ImportFlags, FText* OutFailReason, const FJsonObjectConverter::CustomImportCallback* ImportCb, TArray<FJsonImportDiagnostic>* OutDiagnostics, const FImportPathNode* PathNode);
+
+	/** Convert JSON to property, assuming either the property is not an array or the value is an individual array element, leaving the declared bounds unchecked */
+	bool ConvertScalarJsonValueToFPropertyUnbounded(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* OutValue, const UStruct* ContainerStruct, void* Container, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, const EJsonObjectImportFlags ImportFlags, FText* OutFailReason, const FJsonObjectConverter::CustomImportCallback* ImportCb, TArray<FJsonImportDiagnostic>* OutDiagnostics, const FImportPathNode* PathNode)
 	{
 		if (ImportCb && ImportCb->IsBound())
 		{
@@ -1636,6 +1739,34 @@ namespace
 		return true;
 	}
 
+	/** Convert JSON to property, assuming either the property is not an array or the value is an individual array element */
+	bool ConvertScalarJsonValueToFPropertyWithContainer(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* OutValue, const UStruct* ContainerStruct, void* Container, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, const EJsonObjectImportFlags ImportFlags, FText* OutFailReason, const FJsonObjectConverter::CustomImportCallback* ImportCb, TArray<FJsonImportDiagnostic>* OutDiagnostics, const FImportPathNode* PathNode)
+	{
+		if (!ConvertScalarJsonValueToFPropertyUnbounded(JsonValue, Property, OutValue, ContainerStruct, Container, CheckFlags, SkipFlags, bStrictMode, ImportFlags, OutFailReason, ImportCb, OutDiagnostics, PathNode))
+		{
+			return false;
+		}
+
+#if WITH_METADATA
+		// The caller's value is discarded when the import fails, so the check can follow the write and read back what was stored.
+		FString OutOfBoundsMessage;
+		if (EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::EnforceDeclaredBounds) && FindDeclaredBoundsViolation(*Property, OutValue, *JsonValue, OutOfBoundsMessage))
+		{
+			const FString Path = BuildImportPath(PathNode);
+			if (OutFailReason)
+			{
+				*OutFailReason = FText::Format(LOCTEXT("FailImportOutOfBounds", "Property {0} {1}"), FText::FromString(Path.IsEmpty() ? Property->GetAuthoredName() : Path), FText::AsCultureInvariant(OutOfBoundsMessage));
+			}
+			if (OutDiagnostics)
+			{
+				OutDiagnostics->Add(FJsonImportDiagnostic{ EJsonImportDiagnosticKind::OutOfBounds, Path, nullptr, Property, FString(), EJson::None, MoveTemp(OutOfBoundsMessage) });
+			}
+			return false;
+		}
+#endif // WITH_METADATA
+
+		return true;
+	}
 
 	bool JsonValueToFPropertyWithContainer(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* OutValue, const UStruct* ContainerStruct, void* Container, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, const EJsonObjectImportFlags ImportFlags, FText* OutFailReason, const FJsonObjectConverter::CustomImportCallback* ImportCb, TArray<FJsonImportDiagnostic>* OutDiagnostics, const FImportPathNode* PathNode)
 	{

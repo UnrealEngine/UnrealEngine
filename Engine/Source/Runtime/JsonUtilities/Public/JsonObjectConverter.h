@@ -65,6 +65,15 @@ enum class EJsonObjectImportFlags
 	 * keep a missing member from, so a partial one is almost always a mistake. Other structs stay lenient.
 	 */
 	StrictForImmutableStructs = 1 << 0,
+
+	/**
+	 * Importing a number outside the ClampMin/ClampMax its property declares, or text longer than its MaxLength,
+	 * fails, with an OutOfBounds diagnostic. As with any failed import, what was written before the failure is not
+	 * rolled back, so import into a copy to keep the target intact. A TArray or TSet declares these on the
+	 * container, and they apply to each of its elements. Without this flag the metadata is not enforced, as it is
+	 * a hint to editor UI that C++ may exceed. Needs the property metadata, so it checks nothing without WITH_METADATA.
+	 */
+	EnforceDeclaredBounds = 1 << 1,
 };
 
 ENUM_CLASS_FLAGS(EJsonObjectImportFlags)
@@ -77,21 +86,23 @@ enum class EJsonImportDiagnosticKind : uint8
 {
 	UnmatchedKey,   // a JSON key resolved to no FProperty on the target struct
 	TypeMismatch,   // a scalar property was given a JSON value of an incompatible type
+	OutOfBounds,    // a value broke the ClampMin/ClampMax/MaxLength its property declares, with EnforceDeclaredBounds
 };
 
 /**
- * One issue collected during import when an OutDiagnostics sink is supplied. Purely
- * additive: collecting these does not change the converter's return value (callers decide
- * what a diagnostic means). Path is relative to the import root passed to the entry point.
+ * One issue collected during import when an OutDiagnostics sink is supplied. Collecting these does not
+ * change the converter's return value (callers decide what a diagnostic means), except OutOfBounds, which
+ * is only collected when the import fails over it. Path is relative to the import root passed to the entry point.
  */
 struct FJsonImportDiagnostic
 {
 	EJsonImportDiagnosticKind Kind = EJsonImportDiagnosticKind::UnmatchedKey;
 	FString Path;
 	const UStruct* Struct = nullptr;       // set for UnmatchedKey
-	const FProperty* Property = nullptr;   // set for TypeMismatch
+	const FProperty* Property = nullptr;   // set for TypeMismatch and OutOfBounds
 	FString JsonKey;                       // set for UnmatchedKey
 	EJson ActualType = EJson::None;        // set for TypeMismatch
+	FString Message;                       // set for OutOfBounds: what the property takes and what it got, without the path
 };
 
 /** Class that handles converting Json objects to and from UStructs */
@@ -353,11 +364,12 @@ public: // JSON -> UStruct
 	 * @param bStrictMode Whether to strictly check the json attributes
 	 * @param OutFailReason Reason of the failure if any
 	 * @param ImportCb Optional callback to override import behaviour, if this returns false it will fallback to the default
+	 * @param ImportFlags Import options, e.g. EnforceDeclaredBounds
 	 *
 	 * @return False if any properties matched but failed to deserialize
 	 */
 	template<typename OutStructType>
-	static bool JsonObjectStringToUStruct(const FString& JsonString, OutStructType* OutStruct, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr)
+	static bool JsonObjectStringToUStruct(const FString& JsonString, OutStructType* OutStruct, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr, EJsonObjectImportFlags ImportFlags = EJsonObjectImportFlags::None)
 	{
 		TSharedPtr<FJsonObject> JsonObject;
 		TSharedRef<TJsonReader<> > JsonReader = TJsonReaderFactory<>::Create(JsonString);
@@ -370,7 +382,7 @@ public: // JSON -> UStruct
 			}
 			return false;
 		}
-		if (!FJsonObjectConverter::JsonObjectToUStruct(JsonObject.ToSharedRef(), OutStruct, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics))
+		if (!FJsonObjectConverter::JsonObjectToUStruct(JsonObject.ToSharedRef(), OutStruct, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics, ImportFlags))
 		{
 			UE_LOGF(LogJson, Warning, "JsonObjectStringToUStruct - Unable to deserialize. json=[%ls]", *JsonString);
 			if (OutFailReason)
@@ -392,11 +404,12 @@ public: // JSON -> UStruct
 	 * @param bStrictMode Whether to strictly check the json attributes
 	 * @param OutFailReason Reason of the failure if any
 	 * @param ImportCb Optional callback to override import behaviour, if this returns false it will fallback to the default
+	 * @param ImportFlags Import options, e.g. EnforceDeclaredBounds
 	 *
 	 * @return False if any properties matched but failed to deserialize.
 	 */
 	template<typename OutStructType>
-	static bool JsonArrayStringToUStruct(const FString& JsonString, TArray<OutStructType>* OutStructArray, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr)
+	static bool JsonArrayStringToUStruct(const FString& JsonString, TArray<OutStructType>* OutStructArray, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr, EJsonObjectImportFlags ImportFlags = EJsonObjectImportFlags::None)
 	{
 		TArray<TSharedPtr<FJsonValue> > JsonArray;
 		TSharedRef<TJsonReader<> > JsonReader = TJsonReaderFactory<>::Create(JsonString);
@@ -409,7 +422,7 @@ public: // JSON -> UStruct
 			}
 			return false;
 		}
-		if (!JsonArrayToUStruct(JsonArray, OutStructArray, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics))
+		if (!JsonArrayToUStruct(JsonArray, OutStructArray, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics, ImportFlags))
 		{
 			UE_LOGF(LogJson, Warning, "JsonArrayStringToUStruct - Error parsing one of the elements. json=[%ls]", *JsonString);
 			if (OutFailReason)
@@ -431,11 +444,12 @@ public: // JSON -> UStruct
 	 * @param bStrictMode Whether to strictly check the json attributes
 	 * @param OutFailReason Reason of the failure if any
 	 * @param ImportCb Optional callback to override import behaviour, if this returns false it will fallback to the default
+	 * @param ImportFlags Import options, e.g. EnforceDeclaredBounds
 	 *
 	 * @return False if any of the matching elements are not an object, or if one of the matching elements could not be converted to the specified UStruct type.
 	 */
 	template<typename OutStructType>
-	static bool JsonArrayToUStruct(const TArray<TSharedPtr<FJsonValue>>& JsonArray, TArray<OutStructType>* OutStructArray, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr)
+	static bool JsonArrayToUStruct(const TArray<TSharedPtr<FJsonValue>>& JsonArray, TArray<OutStructType>* OutStructArray, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr, EJsonObjectImportFlags ImportFlags = EJsonObjectImportFlags::None)
 	{
 		OutStructArray->SetNum(JsonArray.Num());
 		for (int32 i = 0; i < JsonArray.Num(); ++i)
@@ -450,7 +464,7 @@ public: // JSON -> UStruct
 				}
 				return false;
 			}
-			if (!FJsonObjectConverter::JsonObjectToUStruct(Value->AsObject().ToSharedRef(), OutStructType::StaticStruct(), &(*OutStructArray)[i], CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics))
+			if (!FJsonObjectConverter::JsonObjectToUStruct(Value->AsObject().ToSharedRef(), OutStructType::StaticStruct(), &(*OutStructArray)[i], CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics, ImportFlags))
 			{
 				UE_LOGF(LogJson, Warning, "JsonArrayToUStruct - Unable to convert element [%i].", i);
 				if (OutFailReason)
