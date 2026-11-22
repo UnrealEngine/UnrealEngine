@@ -1265,72 +1265,54 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 	}
 	else
 	{
+		bool bIncludeInRealmIsDecided = false;
 		const FNameBuilder TargetPackageName(Value.GetLongPackageFName());
-		const bool bTargetIsGeneratedPackage = FPackageName::IsUnderGeneratedPackageSubPath(TargetPackageName.ToView());
-		if (!TargetStatus->bClassDataIsSet)
+
 		{
-			// A cook-generated package is in memory only in a process that populated its generator, and its class can
-			// not be read from disk. Treat it as not loaded in every process so that the recorded NativeClass
-			// dependency does not depend on which process saves the referencer.
-			if (UObject* TargetObject = bTargetIsGeneratedPackage ? nullptr : Value.ResolveObject(); TargetObject)
+			if (!CanStripUncookableSoftObjectPaths(SaveContext.GetTargetCapabilities(), SaveContext.GetTargetPlatform()))
 			{
-				// The target object is already loaded, read Class from GetClass rather than package on disk.
-				UClass* ClosestNativeClass = TargetObject->GetClass();
-				while (!ClosestNativeClass->HasAnyClassFlags(CLASS_Native))
-				{
-					ClosestNativeClass = ClosestNativeClass->GetSuperClass();
-				}
-				TargetStatus->ClosestNativeClassOfTarget = ClosestNativeClass;
-				TargetStatus->bClassDataIsSet = true;
-			}
-			else
-			{
-				// The target object is not loaded. Try to find its class from its package header on disk.
-				UE::SavePackageUtilities::TryFindNativeClassOfSoftPath(SaveContext, Value, TargetStatus);
-				// Note that TargetStatus pointer may have changed, because we may have added other values to
-				// SaveContext's SoftObjectStatus map.
+				// The current platform has opted out of stripping any softobjectpaths; keep them all.
+				bIncludeInRealm = true;
+				bIncludeInRealmIsDecided = true;
 			}
 		}
-
-		if (!CanStripUncookableSoftObjectPaths(SaveContext.GetTargetCapabilities(), SaveContext.GetTargetPlatform()))
+		if (!bIncludeInRealmIsDecided)
 		{
+			if (IsSoftObjectPathUncookableDueToObjectProperties(Value, TargetPackageName, TargetStatus))
+			{
+				// The object's per-object properties make it unsaveable, such as being an object in the
+				// /Engine/Transient package.
+				bIncludeInRealm = false;
+				bIncludeInRealmIsDecided = true;
+			}
+		}
+		if (!bIncludeInRealmIsDecided)
+		{
+			if (IsSoftObjectPathUncookableDueToClass(Value, TargetPackageName, TargetStatus))
+			{
+				// The object's class requested that its instances not be cooked.
+				bIncludeInRealm = false;
+				bIncludeInRealmIsDecided = true;
+			}
+			// Make the soft path's native class a Save build dependency so that changing the class's cook
+			// behavior (the predicates ComputeNeedsCook derives its verdict from, or its instance-data requirement)
+			// and bumping the class's schema retriggers a recook of this package, mirroring the hard-reference handling in
+			// FSaveContext::ResolveForSave.
+			if (TargetStatus->ClosestNativeClassOfTarget)
+			{
+				FObjectSaveContextData& ObjectSaveContext = SaveContext.GetObjectSaveContext();
+				TArray<UE::Cook::FCookDependency>& SaveDependencies =
+					ObjectSaveContext.BuildResultDependencies.FindOrAdd(UE::Cook::BuildResult::NAME_Save);
+				SaveDependencies.Add(UE::Cook::FCookDependency::NativeClass(TargetStatus->ClosestNativeClassOfTarget));
+			}
+		}
+		if (!bIncludeInRealmIsDecided)
+		{
+			// No exclusions apply, include it.
 			bIncludeInRealm = true;
+			bIncludeInRealmIsDecided = true;
 		}
-		else if (!TargetStatus->ClosestNativeClassOfTarget)
-		{
-			// If we can't find the class, treat it conservatively as NeedsCook=true
 
-			// We don't currently handle finding the class of SoftObjectPaths from generated packages, and we
-			// do not need to report those for Content is Missing from Cook issues. Silently
-			// treat those conservatively.
-			if (!bTargetIsGeneratedPackage)
-			{
-				// For other packages, log a warning about them, because we can not robustly detect whether
-				// their missing from cook is a problem. The occurrences of these cases can be indeterministic
-				// depending on whether the object was previously loaded.
-				UE_LOGF(LogSavePackage, Verbose,
-					"ReferencesOfUncooked: when saving %ls, we can not identify the class of a SoftObjectPath it imports: %ls. "
-					"We can not verify whether it is safe to exclude this SoftObjectPath from the cook. We are including it in the cook.",
-					*SaveContext.GetPackage()->GetName(), *Value.ToString());
-			}
-			bIncludeInRealm = true;
-		}
-		else
-		{
-			// Decide from the class alone, even if the target is loaded, to avoid cook indeterminism. For a class that
-			// requires instance data to know NeedsCook, we conservatively mark it as NeedsCook=true.
-			const UE::Cook::ENeedsCook NeedsCook = UE::SavePackageUtilities::ComputeNeedsCook_BaseCase(
-				TargetStatus->ClosestNativeClassOfTarget, nullptr, SaveContext.GetTargetCapabilities(),
-				SaveContext.GetTargetPlatform(), false /* bLogDisallowedObjects */);
-			bIncludeInRealm = NeedsCook != UE::Cook::ENeedsCook::No;
-
-			if (!bIncludeInRealm)
-			{
-				UE_LOGF(LogSavePackage, Display, "ReferencesOfUncooked: Package %ls is removing its reference to %ls'%ls'.",
-					*SaveContext.GetPackage()->GetName(), *TargetStatus->ClosestNativeClassOfTarget->GetPathName(),
-					*Value.ToString());
-			}
-		}
 		TargetStatus->bCookInclusionDataIsSet = true;
 
 		// Note that bCollectable=false suppresses reporting but not InclusionInRealm. This is required because a
@@ -1340,18 +1322,6 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 		// If we did want to set bInclusionInRealm=false if bCollectable=false, we would have to do that assignment
 		// at the end of harvesting, since bCollectable can be different between Serialize calls.
 		TargetStatus->SetIncludedInRealm(ESaveRealm::Game, bIncludeInRealm);
-
-		// Make the soft path's native class a Save build dependency so that changing the class's cook
-		// behavior (the predicates ComputeNeedsCook derives its verdict from, or its instance-data requirement)
-		// and bumping the class's schema retriggers a recook of this package, mirroring the hard-reference handling in
-		// FSaveContext::ResolveForSave.
-		if (TargetStatus->ClosestNativeClassOfTarget)
-		{
-			FObjectSaveContextData& ObjectSaveContext = SaveContext.GetObjectSaveContext();
-			TArray<UE::Cook::FCookDependency>& SaveDependencies =
-				ObjectSaveContext.BuildResultDependencies.FindOrAdd(UE::Cook::BuildResult::NAME_Save);
-			SaveDependencies.Add(UE::Cook::FCookDependency::NativeClass(TargetStatus->ClosestNativeClassOfTarget));
-		}
 	}
 
 	// Setting bIncludeInRealm=false should have the same effect on collection as if it were an uncollectable reference
@@ -1375,6 +1345,83 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 		// will forward to operator<<(FName) with NAME_None, so we have to make sure we have harvested NAME_None.
 		Realm.GetNamesReferencedFromExportData().Add(FName(NAME_None).GetDisplayIndex());
 	}
+}
+
+bool FPackageHarvester::IsSoftObjectPathUncookableDueToObjectProperties(const FSoftObjectPath& Value,
+	FStringView TargetPackageName, UE::SavePackageUtilities::FSoftObjectStatus*& TargetStatus)
+{
+	if (FPackageName::IsInEngineTransientPackages(TargetPackageName))
+	{
+		UE_LOGF(LogSavePackage, Display, "ReferencesOfUncooked: Package %ls, Platform %ls, is removing its reference to '%ls': Transient.",
+			*SaveContext.GetPackage()->GetName(), *SaveContext.GetTargetPlatform()->PlatformName(), *Value.ToString());
+		return true;
+	}
+	return false;
+}
+
+bool FPackageHarvester::IsSoftObjectPathUncookableDueToClass(const FSoftObjectPath& Value,
+	FStringView TargetPackageName, UE::SavePackageUtilities::FSoftObjectStatus*& TargetStatus)
+{
+	const bool bTargetIsGeneratedPackage = FPackageName::IsUnderGeneratedPackageSubPath(TargetPackageName);
+	if (!TargetStatus->bClassDataIsSet)
+	{
+		// A cook-generated package is in memory only in a process that populated its generator, and its class can
+		// not be read from disk. Treat it as not loaded in every process so that the recorded NativeClass
+		// dependency does not depend on which process saves the referencer.
+		if (UObject* TargetObject = bTargetIsGeneratedPackage ? nullptr : Value.ResolveObject(); TargetObject)
+		{
+			// The target object is already loaded, read Class from GetClass rather than package on disk.
+			UClass* ClosestNativeClass = TargetObject->GetClass();
+			while (!ClosestNativeClass->HasAnyClassFlags(CLASS_Native))
+			{
+				ClosestNativeClass = ClosestNativeClass->GetSuperClass();
+			}
+			TargetStatus->ClosestNativeClassOfTarget = ClosestNativeClass;
+			TargetStatus->bClassDataIsSet = true;
+		}
+		else
+		{
+			// The target object is not loaded. Try to find its class from its package header on disk.
+			UE::SavePackageUtilities::TryFindNativeClassOfSoftPath(SaveContext, Value, TargetStatus);
+			// Note that TargetStatus pointer may have changed, because we may have added other values to
+			// SaveContext's SoftObjectStatus map.
+		}
+	}
+
+	if (!TargetStatus->ClosestNativeClassOfTarget)
+	{
+		// If we can't find the class, treat it conservatively as NeedsCook=true
+
+		// We don't currently handle finding the class of SoftObjectPaths from generated packages, and we
+		// do not need to report those for Content is Missing from Cook issues. Silently
+		// treat those conservatively.
+		if (!bTargetIsGeneratedPackage)
+		{
+			// For other packages, log a warning about them, because we can not robustly detect whether
+			// their missing from cook is a problem. The occurrences of these cases can be indeterministic
+			// depending on whether the object was previously loaded.
+			UE_LOGF(LogSavePackage, Verbose,
+				"ReferencesOfUncooked: when saving %ls, we can not identify the class of a SoftObjectPath it imports: %ls. "
+				"We can not verify whether it is safe to exclude this SoftObjectPath from the cook. We are including it in the cook.",
+				*SaveContext.GetPackage()->GetName(), *Value.ToString());
+		}
+		return false;
+	}
+
+	// Decide from the class alone, even if the target is loaded, to avoid cook indeterminism. For a class that
+	// requires instance data to know NeedsCook, we conservatively mark it as NeedsCook=true.
+	const UE::Cook::ENeedsCook NeedsCook = UE::SavePackageUtilities::ComputeNeedsCook_BaseCase(
+		TargetStatus->ClosestNativeClassOfTarget, nullptr, SaveContext.GetTargetCapabilities(),
+		SaveContext.GetTargetPlatform(), false /* bLogDisallowedObjects */);
+	if (NeedsCook == UE::Cook::ENeedsCook::No)
+	{
+		UE_LOGF(LogSavePackage, Display, "ReferencesOfUncooked: Package %ls, Platform %ls, is removing its reference to %ls'%ls': NeedsCook == No.",
+			*SaveContext.GetPackage()->GetName(), *SaveContext.GetTargetPlatform()->PlatformName(),
+			*TargetStatus->ClosestNativeClassOfTarget->GetPathName(), *Value.ToString());
+		return true;
+	}
+
+	return false;
 }
 #endif // WITH_EDITOR
 

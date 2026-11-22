@@ -4,6 +4,7 @@
 
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "Containers/StringView.h"
 #include "Containers/Queue.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
@@ -15,6 +16,7 @@ enum class ESaveRealm : uint32;
 enum class EIllegalRefReason : uint8;
 class FSaveContext;
 class UObject;
+namespace UE::SavePackageUtilities { struct FSoftObjectStatus; }
 namespace UE::SavePackageUtilities { struct FObjectStatus; }
 struct FWeakObjectPtr;
 struct FLazyObjectPtr;
@@ -180,6 +182,14 @@ private:
 
 #if WITH_EDITORONLY_DATA
 	void HarvestImportTypeHierarchyNames(const UObject* Import);
+#endif
+#if WITH_EDITOR
+	// Helpers for HarvestSoftObjectPathForCook. The SaveContext's SoftObjectStatusCache might be modified during
+	// these functions; if so, TargetStatus is recalculated.
+	bool IsSoftObjectPathUncookableDueToObjectProperties(const FSoftObjectPath& Value, FStringView TargetPackageName,
+		UE::SavePackageUtilities::FSoftObjectStatus*& TargetStatus);
+	bool IsSoftObjectPathUncookableDueToClass(const FSoftObjectPath& Value, FStringView TargetPackageName,
+		UE::SavePackageUtilities::FSoftObjectStatus*& TargetStatus);
 #endif
 
 	void AppendCurrentExportDependencies();
