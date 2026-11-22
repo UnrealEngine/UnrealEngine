@@ -338,5 +338,10 @@ TSharedPtr<FJsonObject> UConsoleToolset::CVarToJson(IConsoleObject* CVar)
 
 bool UConsoleToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
 {
+	// Restricted providers scope what creators see, and creators only run Shipping editors
+#if UE_BUILD_SHIPPING
 	return Provider->IsRestricted();
+#else
+	return false;
+#endif
 }
