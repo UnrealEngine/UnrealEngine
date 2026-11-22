@@ -15,6 +15,10 @@ class UMVVMViewModelContextResolver;
 class UPanelWidget;
 enum class EMVVMBlueprintViewModelContextCreationType : uint8;
 enum class EMVVMExecutionMode : uint8;
+namespace UE::MVVM
+{
+	struct FMVVMConstFieldVariant;
+}
 
 /**
  * 
@@ -90,6 +94,8 @@ public:
 	UE_API bool PropertyHasFiltering(const UStruct* ObjectStruct, const FProperty* Property) const;
 	UE_API bool IsPropertyAllowed(const UBlueprint* Context, const UStruct* ObjectStruct, const FProperty* Property) const;
 	UE_API bool IsFunctionAllowed(const UBlueprint* Context, const UClass* ObjectClass, const UFunction* Function) const;
+	/** Is every field of the path valid and allowed, each one tested against the container of the field before it. The first field is tested against RootContainer. */
+	UE_API bool IsPropertyPathAllowed(const UBlueprint* Context, const UStruct* RootContainer, TArrayView<const UE::MVVM::FMVVMConstFieldVariant> PropertyPath) const;
 	UE_API bool IsConversionFunctionAllowed(const UBlueprint* Context, const UFunction* Function) const;
 	UE_API bool IsConversionFunctionAllowed(const UBlueprint* Context, const TSubclassOf<UK2Node> Function) const;
 
