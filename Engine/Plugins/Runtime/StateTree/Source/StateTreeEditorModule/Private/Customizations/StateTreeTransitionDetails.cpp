@@ -18,6 +18,7 @@
 #include "StateTreeEditorStyle.h"
 #include "StateTreePropertyHelpers.h"
 #include "StateTreeEditorDataClipboardHelpers.h"
+#include "StateTreeNodeRulesPrivate.h"
 #include "StateTreeTypes.h"
 #include "TextStyleDecorator.h"
 #include "Widgets/Images/SImage.h"
@@ -189,6 +190,7 @@ EStateTreeVisitor VisitNestedHierarchyIncludingLinks_Internal(const TMap<UStateT
 	return EStateTreeVisitor::Break;
 }
 
+// Declared in StateTreeNodeRulesPrivate.h: the script rules use it too, to match the reactivation edit condition below.
 void VisitNestedHierarchyIncludingLinks(UStateTreeEditorData* EditorData, UStateTreeState& NestedStateLeaf, TFunctionRef<EStateTreeVisitor(UStateTreeState& State)> InFunc)
 {
 	// We need to visit our nested state, considering links. Suppose we have:

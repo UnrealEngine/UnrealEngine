@@ -5,6 +5,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "Templates/Function.h"
 #include "UObject/ObjectPtr.h"
 
 class UClass;
@@ -17,8 +18,16 @@ struct FStateTreeEditorNode;
 struct FStateTreeTransition;
 enum class EStateTreeBindableStructSource : uint8;
 enum class EStateTreeStateType : uint8;
+enum class EStateTreeTransitionPriority : uint8;
 enum class EStateTreeTransitionTrigger : uint8;
 enum class EStateTreeTransitionType : uint8;
+enum class EStateTreeVisitor : uint8;
+
+/**
+ * Visits NestedStateLeaf, then its parents and the linked states that link to any of them, each once, until InFunc breaks.
+ * Defined with the transition details customization, which edits a transition's reactivation only for a target among these states.
+ */
+void VisitNestedHierarchyIncludingLinks(UStateTreeEditorData* EditorData, UStateTreeState& NestedStateLeaf, TFunctionRef<EStateTreeVisitor(UStateTreeState& State)> InFunc);
 
 namespace UE::StateTree::Editor::Private
 {
@@ -51,6 +60,35 @@ namespace UE::StateTree::Editor::Private
  */
 [[nodiscard]] bool RaiseScriptErrorIfTransitionRefused(const UStateTreeState& InState, EStateTreeTransitionTrigger InTrigger, EStateTreeTransitionType InType,
 	const UStateTreeState* InTargetState, const FGameplayTag& InEventTag);
+
+/**
+ * As RaiseScriptErrorIfTransitionRefused, for giving InTransition a new trigger while it keeps its target: an On Event trigger needs
+ * InEventTag, InEventPayload or both, and the other triggers take neither.
+ */
+[[nodiscard]] bool RaiseScriptErrorIfTransitionTriggerRefused(const UStateTreeState& InState, const FStateTreeTransition& InTransition, EStateTreeTransitionTrigger InTrigger,
+	const FGameplayTag& InEventTag, const UScriptStruct* InEventPayload);
+
+/** As RaiseScriptErrorIfTransitionRefused, for giving InTransition a new type and target state while it keeps its trigger. */
+[[nodiscard]] bool RaiseScriptErrorIfTransitionTargetRefused(const UStateTreeState& InState, const FStateTreeTransition& InTransition, EStateTreeTransitionType InType,
+	const UStateTreeState* InTargetState);
+
+/** Raises a script error and returns true for the hidden priority None, or a priority on a completion trigger, which the details panel hides. */
+[[nodiscard]] bool RaiseScriptErrorIfTransitionPriorityRefused(const UStateTreeState& InState, const FStateTreeTransition& InTransition, EStateTreeTransitionPriority InPriority);
+
+/** Raises a script error and returns true for a delay on a completion trigger, which the details panel hides, or values outside the panel's range. */
+[[nodiscard]] bool RaiseScriptErrorIfTransitionDelayRefused(const UStateTreeState& InState, const FStateTreeTransition& InTransition, float InDuration, float InRandomVariance);
+
+/** Raises a script error and returns true for a required event on a trigger other than On Event, or one with neither a tag nor a payload struct. */
+[[nodiscard]] bool RaiseScriptErrorIfTransitionRequiredEventRefused(const UStateTreeState& InState, const FStateTreeTransition& InTransition, const FGameplayTag& InTag,
+	const UScriptStruct* InPayloadStruct);
+
+/**
+ * Raises a script error and returns true when the details panel would not let a user set InTransition's target-state reactivation:
+ * the editor schema of InState's tree must allow it, and the target must be a state VisitNestedHierarchyIncludingLinks visits from
+ * InState (InState, its parents, the linked states that link to the subtree it is in, and their parents). Also refuses a tree with a
+ * linked state that links to no state in it, which the visit cannot follow.
+ */
+[[nodiscard]] bool RaiseScriptErrorIfTransitionReactivationRefused(UStateTreeState& InState, const FStateTreeTransition& InTransition);
 
 /** Raises a script error and returns true for a state type the schema does not allow, but only when called from script or Blueprint. */
 [[nodiscard]] bool RaiseScriptErrorIfStateTypeRefused(const UStateTreeEditorData* InEditorData, EStateTreeStateType InStateType);
