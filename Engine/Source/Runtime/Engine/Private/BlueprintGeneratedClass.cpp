@@ -2168,20 +2168,24 @@ void UBlueprintGeneratedClass::GetDefaultObjectPreloadDependencies(TArray<UObjec
 			OutDeps.Add(SparseClassDataArchetype);
 		}
 
-		// Add anything that the sparse class data also depends on
-		const void* SparseClassDataToUse = GetSparseClassData(EGetSparseClassDataMethod::ArchetypeIfNull);
-		if (UScriptStruct::ICppStructOps* CppStructOps = SparseClassDataStruct->GetCppStructOps())
+		// Add anything that the sparse class data also depends on. A class that is still loading reads only its own data: the archetype's
+		// belongs to the super class, whose default object may be serializing on another loading thread
+		const bool bLoading = HasAnyFlags(RF_WasLoaded) && !HasAnyFlags(RF_LoadCompleted);
+		if (const void* SparseClassDataToUse = GetSparseClassData(bLoading ? EGetSparseClassDataMethod::ReturnIfNull : EGetSparseClassDataMethod::ArchetypeIfNull))
 		{
-			CppStructOps->GetPreloadDependencies(const_cast<void*>(SparseClassDataToUse), OutDeps);
-		}
-		// The iterator will recursively loop through all structs in structs/containers too.
-		for (TPropertyValueIterator<FStructProperty> It(SparseClassDataStruct, SparseClassDataToUse); It; ++It)
-		{
-			const UScriptStruct* StructType = It.Key()->Struct;
-			if (UScriptStruct::ICppStructOps* CppStructOps = StructType->GetCppStructOps())
+			if (UScriptStruct::ICppStructOps* CppStructOps = SparseClassDataStruct->GetCppStructOps())
 			{
-				void* StructDataPtr = const_cast<void*>(It.Value());
-				CppStructOps->GetPreloadDependencies(StructDataPtr, OutDeps);
+				CppStructOps->GetPreloadDependencies(const_cast<void*>(SparseClassDataToUse), OutDeps);
+			}
+			// The iterator will recursively loop through all structs in structs/containers too.
+			for (TPropertyValueIterator<FStructProperty> It(SparseClassDataStruct, SparseClassDataToUse); It; ++It)
+			{
+				const UScriptStruct* StructType = It.Key()->Struct;
+				if (UScriptStruct::ICppStructOps* CppStructOps = StructType->GetCppStructOps())
+				{
+					void* StructDataPtr = const_cast<void*>(It.Value());
+					CppStructOps->GetPreloadDependencies(StructDataPtr, OutDeps);
+				}
 			}
 		}
 	}
