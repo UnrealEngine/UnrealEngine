@@ -21,6 +21,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeState)
 
+#define LOCTEXT_NAMESPACE "StateTreeState"
+
 namespace UE::StateTree::Editor
 {
 	bool bCopyParameterBindingsOnTickByDefault = false;
@@ -729,6 +731,52 @@ namespace UE::StateTree::Editor::Private
 			EditorData->RemoveInvalidBindings();
 		}
 	}
+
+	static TSharedPtr<FStateTreeViewModel> FindViewModel(const UStateTreeState& InState)
+	{
+		const UStateTree* StateTree = InState.GetTypedOuter<UStateTree>();
+		UStateTreeEditingSubsystem* EditingSubsystem = (StateTree && GEditor) ? GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>() : nullptr;
+		return EditingSubsystem ? EditingSubsystem->FindViewModel(StateTree) : nullptr;
+	}
+
+	/**
+	 * Runs InEdit on InState's transitions as the editor's own edits do: in a transaction, between PreEditChange and
+	 * PostEditChangeChainProperty, so the asset is marked modified and an open editor's view models are notified.
+	 * InArrayIndex is the edited transition, or INDEX_NONE when PostEditChange must not treat one transition as edited.
+	 */
+	static void EditTransitions(UStateTreeState& InState, const FText& InDescription, const int32 InArrayIndex, const EPropertyChangeType::Type InChangeType,
+		TFunctionRef<void()> InEdit)
+	{
+		// PostEditChangeChainProperty reaches the editing subsystem through GEditor without checking it.
+		UStateTreeEditorData* EditorData = InState.GetTypedOuter<UStateTreeEditorData>();
+		if (EditorData == nullptr || GEditor == nullptr)
+		{
+			InState.Modify();
+			InEdit();
+			if (UStateTree* StateTree = InState.GetTypedOuter<UStateTree>())
+			{
+				UStateTreeEditingSubsystem::MarkAsModified(StateTree);
+			}
+			return;
+		}
+
+		UE::StateTree::PropertyHelpers::ModifyStateInPreAndPostEdit(InDescription, &InState, EditorData, TEXT("Transitions"),
+			[&InEdit](TNotNull<UStateTreeState*> OwnerState, TNotNull<UStateTreeEditorData*>, const FStateTreeEditPropertyPath&)
+			{
+				OwnerState->Modify();
+				InEdit();
+			},
+			InArrayIndex, InChangeType);
+
+		// The state rows of the tree view, which summarize the transitions, refresh on the first, as after an edit in the details
+		// panel. The editor mode rebuilds an open details panel on the second, as after the view model's own node edits.
+		if (const TSharedPtr<FStateTreeViewModel> ViewModel = FindViewModel(InState))
+		{
+			const FPropertyChangedEvent ChangedEvent(FindFProperty<FProperty>(UStateTreeState::StaticClass(), GET_MEMBER_NAME_CHECKED(UStateTreeState, Transitions)), InChangeType);
+			ViewModel->NotifyStatesChangedExternally({ &InState }, ChangedEvent);
+			ViewModel->GetOnStateNodesChanged().Broadcast(&InState);
+		}
+	}
 }
 
 bool UStateTreeState::K2_RemoveChildState(UStateTreeState* ChildState)
@@ -765,6 +813,168 @@ FStateTreeTransition& UStateTreeState::AddTransition(const EStateTreeTransitionT
 void UStateTreeState::AddTransitionImpl(FStateTreeTransition& Transition)
 {
 	Transition.ID = FGuid::NewGuid();
+}
+
+FGuid UStateTreeState::K2_AddTransition(const EStateTreeTransitionTrigger Trigger, const EStateTreeTransitionType TransitionType, UStateTreeState* TargetState, const FGameplayTag EventTag)
+{
+	using namespace UE::StateTree::Editor::Private;
+	if (RaiseScriptErrorIfTransitionRefused(*this, Trigger, TransitionType, TargetState, EventTag))
+	{
+		return FGuid();
+	}
+
+	// PostEditChange treats an added transition at a known index as the add button's default and rewrites a transition with
+	// no target state to On State Completed. The index is withheld to keep what the caller asked for, so the add is
+	// announced to the view model here instead.
+	FGuid NewTransition;
+	EditTransitions(*this, LOCTEXT("AddTransitionTransaction", "Add Transition"), INDEX_NONE, EPropertyChangeType::ArrayAdd,
+		[this, Trigger, EventTag, TransitionType, TargetState, &NewTransition]()
+		{
+			NewTransition = AddTransition(Trigger, EventTag, TransitionType, TargetState).ID;
+		});
+	if (const TSharedPtr<FStateTreeViewModel> ViewModel = FindViewModel(*this))
+	{
+		ViewModel->GetTransitionViewModel().HandleOnTransitionsAdded(this, { NewTransition });
+	}
+	return NewTransition;
+}
+
+bool UStateTreeState::K2_MoveTransition(FGuid Transition, int32 Index)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 CurrentIndex = FindTransitionIndexOrRaiseScriptError(Transitions, Transition, GetScriptErrorName(*this));
+	if (CurrentIndex == INDEX_NONE
+		|| RaiseScriptErrorIfMoveIndexInvalid(Index, Transitions.Num(), TEXT("transitions"), GetScriptErrorName(*this))
+		|| CurrentIndex == Index)
+	{
+		return false;
+	}
+
+	EditTransitions(*this, LOCTEXT("MoveTransitionTransaction", "Move Transition"), INDEX_NONE, EPropertyChangeType::ArrayMove,
+		[this, CurrentIndex, Index]()
+		{
+			FStateTreeTransition MovedTransition = MoveTemp(Transitions[CurrentIndex]);
+			Transitions.RemoveAt(CurrentIndex);
+			Transitions.Insert(MoveTemp(MovedTransition), FMath::Clamp(Index, 0, Transitions.Num()));
+		});
+	return true;
+}
+
+bool UStateTreeState::K2_RemoveTransition(FGuid Transition)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 Index = FindTransitionIndexOrRaiseScriptError(Transitions, Transition, GetScriptErrorName(*this));
+	if (Index == INDEX_NONE)
+	{
+		return false;
+	}
+
+	// No index: after the removal it would name the transition that took the removed one's place.
+	EditTransitions(*this, LOCTEXT("RemoveTransitionTransaction", "Remove Transition"), INDEX_NONE, EPropertyChangeType::ArrayRemove,
+		[this, Index]()
+		{
+			Transitions.RemoveAt(Index);
+			RemoveBindingsIntoRemoved(*this);
+		});
+	return true;
+}
+
+FGuid UStateTreeState::K2_AddTransitionCondition(FGuid Transition, UScriptStruct* Condition)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 TransitionIndex = FindTransitionIndexOrRaiseScriptError(Transitions, Transition, GetScriptErrorName(*this));
+	if (TransitionIndex == INDEX_NONE
+		|| RaiseScriptErrorIfTransitionConditionRefused(GetTypedOuter<UStateTreeEditorData>(), Condition))
+	{
+		return FGuid();
+	}
+
+	FGuid NewCondition;
+	EditTransitions(*this, LOCTEXT("AddTransitionConditionTransaction", "Add Transition Condition"), TransitionIndex, EPropertyChangeType::ValueSet,
+		[this, TransitionIndex, Condition, &NewCondition]()
+		{
+			FStateTreeEditorNode& CondNode = Transitions[TransitionIndex].Conditions.AddDefaulted_GetRef();
+			CondNode.InitializeAs(this, Condition);
+			NewCondition = CondNode.ID;
+		});
+	return NewCondition;
+}
+
+FGuid UStateTreeState::K2_AddBlueprintTransitionCondition(FGuid Transition, TSubclassOf<UStateTreeConditionBlueprintBase> Condition)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 TransitionIndex = FindTransitionIndexOrRaiseScriptError(Transitions, Transition, GetScriptErrorName(*this));
+	if (TransitionIndex == INDEX_NONE
+		|| RaiseScriptErrorIfBlueprintTransitionConditionRefused(GetTypedOuter<UStateTreeEditorData>(), Condition))
+	{
+		return FGuid();
+	}
+
+	FGuid NewCondition;
+	EditTransitions(*this, LOCTEXT("AddTransitionConditionTransaction", "Add Transition Condition"), TransitionIndex, EPropertyChangeType::ValueSet,
+		[this, TransitionIndex, Condition, &NewCondition]()
+		{
+			FStateTreeEditorNode& EditorNode = Transitions[TransitionIndex].Conditions.AddDefaulted_GetRef();
+			FStateTreeBlueprintConditionWrapper ConditionWrapper;
+			ConditionWrapper.ConditionClass = Condition;
+			EditorNode.InitializeAs<FStateTreeBlueprintConditionWrapper>(this, MoveTemp(ConditionWrapper));
+			NewCondition = EditorNode.ID;
+		});
+	return NewCondition;
+}
+
+bool UStateTreeState::K2_MoveTransitionCondition(FGuid Transition, FGuid Condition, int32 Index)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 TransitionIndex = FindTransitionIndexOrRaiseScriptError(Transitions, Transition, GetScriptErrorName(*this));
+	if (TransitionIndex == INDEX_NONE)
+	{
+		return false;
+	}
+
+	TArray<FStateTreeEditorNode>& Conditions = Transitions[TransitionIndex].Conditions;
+	const int32 CurrentIndex = FindTransitionConditionIndexOrRaiseScriptError(Conditions, Condition, GetScriptErrorName(*this));
+	if (CurrentIndex == INDEX_NONE
+		|| RaiseScriptErrorIfMoveIndexInvalid(Index, Conditions.Num(), TEXT("transition conditions"), GetScriptErrorName(*this))
+		|| CurrentIndex == Index)
+	{
+		return false;
+	}
+
+	EditTransitions(*this, LOCTEXT("MoveTransitionConditionTransaction", "Move Transition Condition"), TransitionIndex, EPropertyChangeType::ValueSet,
+		[this, TransitionIndex, CurrentIndex, Index]()
+		{
+			TArray<FStateTreeEditorNode>& EditedConditions = Transitions[TransitionIndex].Conditions;
+			FStateTreeEditorNode CondNode = MoveTemp(EditedConditions[CurrentIndex]);
+			EditedConditions.RemoveAt(CurrentIndex);
+			EditedConditions.Insert(MoveTemp(CondNode), FMath::Clamp(Index, 0, EditedConditions.Num()));
+		});
+	return true;
+}
+
+bool UStateTreeState::K2_RemoveTransitionCondition(FGuid Transition, FGuid Condition)
+{
+	using namespace UE::StateTree::Editor::Private;
+	const int32 TransitionIndex = FindTransitionIndexOrRaiseScriptError(Transitions, Transition, GetScriptErrorName(*this));
+	if (TransitionIndex == INDEX_NONE)
+	{
+		return false;
+	}
+
+	TArray<FStateTreeEditorNode>& Conditions = Transitions[TransitionIndex].Conditions;
+	const int32 Index = FindTransitionConditionIndexOrRaiseScriptError(Conditions, Condition, GetScriptErrorName(*this));
+	if (Index == INDEX_NONE)
+	{
+		return false;
+	}
+
+	EditTransitions(*this, LOCTEXT("RemoveTransitionConditionTransaction", "Remove Transition Condition"), TransitionIndex, EPropertyChangeType::ValueSet,
+		[this, TransitionIndex, Index]()
+		{
+			Transitions[TransitionIndex].Conditions.RemoveAt(Index);
+			RemoveBindingsIntoRemoved(*this);
+		});
+	return true;
 }
 
 FGuid UStateTreeState::K2_AddEnterCondition(UScriptStruct* EnterCondition)
@@ -949,3 +1159,5 @@ bool UStateTreeState::K2_RemoveConsideration(FGuid Consideration)
 	RemoveBindingsIntoRemoved(*this);
 	return true;
 }
+
+#undef LOCTEXT_NAMESPACE
