@@ -1753,15 +1753,14 @@ public:
 		return Effects;
 	}
 
-	const TMap<USoundMix*, FSoundMixState>& GetSoundMixModifiers() const
-	{
-		return ObjectPtrDecay(SoundMixModifiers);
-	}
-
-	/** Overrides from SetSoundMixClassOverride, by Sound Mix and then Sound Class. Kept until cleared, whether or not the mix is applied. */
 	const TMap<USoundMix*, FSoundMixClassOverrideMap>& GetSoundMixClassEffectOverrides() const
 	{
 		return SoundMixClassEffectOverrides;
+	}
+
+	const TMap<USoundMix*, FSoundMixState>& GetSoundMixModifiers() const
+	{
+		return ObjectPtrDecay(SoundMixModifiers);
 	}
 
 	const TArray<USoundMix*>& GetPrevPassiveSoundMixModifiers() const
@@ -1861,16 +1860,6 @@ public:
 	/** Returns the game's delta time */
 	ENGINE_API float GetGameDeltaTime() const;
 
-	/**
-	 * Returns whether this update's delta time is the audio the device rendered since its previous update, rather than
-	 * the engine's frame time. True for Deterministic devices when no audio thread runs, unless
-	 * au.Deterministic.DeltaFromRenderedTime is 0.
-	 */
-	bool IsDeviceDeltaRenderedTime() const
-	{
-		return bDeviceDeltaIsRenderedTime;
-	}
-
 	/** Returns if the specific listener is using an attenuation override position. */
 	ENGINE_API bool IsUsingListenerAttenuationOverride(int32 ListenerIndex) const;
 
@@ -1888,12 +1877,6 @@ public:
 	}
 
 private:
-	/** On a Deterministic device, replaces the delta UpdateDeviceDeltaTime set with the audio rendered since the previous update. */
-	void UpdateRenderedTimeDeltaTime();
-
-	/** The delta time that sound state advances by in this update, where it otherwise follows the game's delta time. */
-	float GetSoundUpdateDeltaTime() const;
-
 	/** Processes the set of pending sounds that need to be stopped */
 	void ProcessingPendingActiveSoundStops(bool bForceDelete = false);
 
@@ -2289,15 +2272,6 @@ private:
 
 	/** Whether or not we force the use of attenuation for non-game worlds (as by default we only care about game worlds) */
 	uint8 bUseAttenuationForNonGameWorlds:1;
-
-	/** See IsDeviceDeltaRenderedTime(). Audio thread owned. */
-	bool bDeviceDeltaIsRenderedTime = false;
-
-	/** The audio clock at the previous update. Audio thread owned. */
-	double AudioClockAtLastUpdate = 0.0;
-
-	/** The audio clock when virtual loops were last updated, by the device update or a listener change. Audio thread owned. */
-	double AudioClockAtLastVirtualLoopUpdate = 0.0;
 
 	/** The audio thread update delta time for this audio thread update tick. */
 
