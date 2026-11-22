@@ -306,6 +306,19 @@ public:
 	virtual bool PostExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext) override;
 };
 
+/** Release our locks on files that have no changes. Without input files, all our locks in the repository are considered. */
+class FLoreRevertUnchangedWorker : public FLoreTimedWorker<FRepositoryOutputContextWithStates>
+{
+public:
+	FLoreRevertUnchangedWorker() { bCanAutoMultiplexAll = true; };
+	virtual ~FLoreRevertUnchangedWorker() = default;
+	/** ILoreSourceControlWorker interface */
+	virtual FName GetName() const override;
+	virtual void PreExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext) override;
+	virtual bool ExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext) override;
+	virtual bool PostExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext) override;
+};
+
 /** Copy a file from source to destination. */
 class FLoreCopyWorker : public FLoreTimedWorker<FRepositoryOutputContextWithStates>
 {

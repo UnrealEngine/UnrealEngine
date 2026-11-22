@@ -519,6 +519,16 @@ bool RunLockFileStatus(
 	TMap<FString, FString>& OutLockedBy
 );
 
+bool RunLockFileStatusOwn(
+	const FString& InRepositoryRoot,
+	const FString& InBranch,
+	const TArray<FString>& InFiles,
+	TArray<FString>& OutMessages,
+	TArray<FString>& OutWarnings,
+	TArray<FString>& OutErrors,
+	TSet<FString>& OutLockedByYou
+);
+
 bool RunLockFileRelease(
 	const FString& InRepositoryRoot,
 	const FString& InBranch,

@@ -87,6 +87,7 @@ void FLoreSourceControlModule::StartupModule()
 	LoreSourceControlProvider->RegisterWorker("MarkForAdd", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreMarkForAddWorker>));
 	LoreSourceControlProvider->RegisterWorker("Delete", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreDeleteWorker>));
 	LoreSourceControlProvider->RegisterWorker("Revert", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreRevertWorker>));
+	LoreSourceControlProvider->RegisterWorker("RevertUnchanged", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreRevertUnchangedWorker>));
 	LoreSourceControlProvider->RegisterWorker("SyncPreview", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreSyncPreviewWorker>));
 	LoreSourceControlProvider->RegisterWorker("Sync", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreSyncWorker>));
 	LoreSourceControlProvider->RegisterWorker("UpdateStatus", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreUpdateStatusWorker>));

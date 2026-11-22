@@ -5924,6 +5924,38 @@ bool RunLockFileStatus(
 	return RunLockFileStatus(InRepositoryRoot, InBranch, DummyFiles, DummyMessages, DummyWarnings, DummyErrors, OutLockedByYou, OutLockedByOther);
 }
 
+bool RunLockFileStatusOwn(
+	const FString& InRepositoryRoot,
+	const FString& InBranch,
+	const TArray<FString>& InFiles,
+	TArray<FString>& OutMessages,
+	TArray<FString>& OutWarnings,
+	TArray<FString>& OutErrors,
+	TSet<FString>& OutLockedByYou)
+{
+	if (InFiles.IsEmpty())
+	{
+		TArray<FLoreSourceControlLock> Locks;
+		if (LoreSourceControlHelpers::RunLockQuery(InRepositoryRoot, InBranch, LoreSourceControlCached::GetUserId(), OutMessages, OutWarnings, OutErrors, Locks))
+		{
+			OutLockedByYou.Reserve(Locks.Num());
+			for (FLoreSourceControlLock& Lock : Locks)
+			{
+				OutLockedByYou.Add(MoveTemp(Lock.AbsolutePath));
+			}
+
+			return true;
+		}
+	}
+	else
+	{
+		TSet<FString> LockedByOther;
+		return LoreSourceControlHelpers::RunLockStatus(InRepositoryRoot, InBranch, InFiles, OutMessages, OutWarnings, OutErrors, OutLockedByYou, LockedByOther);
+	}
+
+	return false;
+}
+
 bool RunLockFileStatus(
 	const FString& InRepositoryRoot,
 	const FString& InBranch,

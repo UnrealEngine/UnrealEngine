@@ -3394,6 +3394,112 @@ bool FLoreRevertWorker::PostExecuteRepository(const FRepositoryInputContext& InC
 
 
 
+FName FLoreRevertUnchangedWorker::GetName() const
+{
+	return "RevertUnchanged";
+}
+
+void FLoreRevertUnchangedWorker::PreExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
+{
+	check(IsInGameThread());
+}
+
+bool FLoreRevertUnchangedWorker::ExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLoreRevertUnchangedWorker::Execute);
+
+	check(InContext.Operation->GetName() == GetName());
+
+	if (!LoreSourceControlHelpers::CacheMinimalState(InContext.RepositoryRoot, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
+	{
+		OutContext.bCommandSuccessful = false;
+		return OutContext.bCommandSuccessful;
+	}
+
+	const FString BranchId = LoreSourceControlCached::GetLocalBranchId(InContext.RepositoryRoot);
+
+	// An empty file list queries all locks in the repository.
+	TSet<FString> LockedByYou;
+	if (!LoreSourceControlAPI::RunLockFileStatusOwn(InContext.RepositoryRoot, BranchId, InContext.Files, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, LockedByYou))
+	{
+		OutContext.bCommandSuccessful = false;
+		return OutContext.bCommandSuccessful;
+	}
+
+	TArray<FString> UnchangedFiles;
+	if (LockedByYou.Num() > 0)
+	{
+		TArray<FString> Parameters;
+		Parameters.Add(TEXT("--skip-lock-status"));
+
+		TArray<FLoreSourceControlState> LockedStates;
+		if (LoreSourceControlPersonalBranch::IsActive(InContext.RepositoryRoot))
+		{
+			if (!LoreSourceControlAPI::RunBranchFileStatus(InContext.RepositoryRoot, DefaultStatusParameters(InContext.RepositoryRoot), LockedByYou.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, LockedStates))
+			{
+				OutContext.bCommandSuccessful = false;
+				return OutContext.bCommandSuccessful;
+			}
+		}
+		else
+		{
+			if (!LoreSourceControlAPI::RunRepositoryFileStatus(InContext.RepositoryRoot, DefaultStatusParameters(InContext.RepositoryRoot), LockedByYou.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, LockedStates))
+			{
+				OutContext.bCommandSuccessful = false;
+				return OutContext.bCommandSuccessful;
+			}
+		}
+
+		for (const FLoreSourceControlState& State : LockedStates)
+		{
+			if (State.IsCheckedOut() && !State.IsModified() && !State.IsMerged())
+			{
+				UnchangedFiles.Add(State.GetFilename());
+			}
+		}
+	}
+
+	if (UnchangedFiles.Num() > 0)
+	{
+		if (!LoreSourceControlAPI::RunLockFileReleaseOwn(InContext.RepositoryRoot, BranchId, UnchangedFiles, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles))
+		{
+			OutContext.bCommandSuccessful = false;
+			return OutContext.bCommandSuccessful;
+		}
+	}
+
+	if (OutContext.AffectedFiles.Num() > 0)
+	{
+		if (LoreSourceControlPersonalBranch::IsActive(InContext.RepositoryRoot))
+		{
+			LoreSourceControlAPI::RunBranchFileStatus(InContext.RepositoryRoot, DefaultStatusParameters(InContext.RepositoryRoot), OutContext.AffectedFiles.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
+		}
+		else
+		{
+			LoreSourceControlAPI::RunRepositoryFileStatus(InContext.RepositoryRoot, DefaultStatusParameters(InContext.RepositoryRoot), OutContext.AffectedFiles.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
+		}
+	}
+
+	FLoreSourceControlModule::Get().GetCheckoutStatusCache().Invalidate(InContext.RepositoryRoot, OutContext.States);
+
+	const FString Message = FText::Format(
+		LOCTEXT("MessageRevertUnchanged", "Reverted {0} unchanged {0}|plural(one=file,other=files)."), FText::AsNumber(OutContext.AffectedFiles.Num())
+	).ToString();
+	OutContext.InfoMessages.Emplace(Message);
+
+	OutContext.bCommandSuccessful = true;
+	return OutContext.bCommandSuccessful;
+}
+
+bool FLoreRevertUnchangedWorker::PostExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
+{
+	check(IsInGameThread());
+
+	return UpdateCachedStates(OutContext.States);
+}
+
+
+
 FName FLoreCopyWorker::GetName() const
 {
 	return "Copy";
@@ -6827,18 +6933,15 @@ bool FLoreBranchSwitchWorker::ExecuteRepository(const FRepositoryInputContext& I
 
 	if (Files.Num() > 0)
 	{
+		TArray<FString> Parameters;
+		Parameters.Add(TEXT("--skip-lock-status"));
+
 		if (LoreSourceControlPersonalBranch::IsActive(InContext.RepositoryRoot))
 		{
-			TArray<FString> Parameters;
-			Parameters.Add(TEXT("--skip-lock-status"));
-
 			LoreSourceControlAPI::RunBranchStatus(InContext.RepositoryRoot, Parameters, Files.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
 		}
 		else
 		{
-			TArray<FString> Parameters;
-			Parameters.Add(TEXT("--skip-lock-status"));
-
 			LoreSourceControlAPI::RunRepositoryStatus(InContext.RepositoryRoot, Parameters, Files.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
 		}
 	}
