@@ -2,6 +2,7 @@
 
 #include "StaticMeshToolset.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Editor.h"
 #include "EditorToolsetHelpers.h"
 #include "Engine/StaticMesh.h"
@@ -25,21 +26,32 @@ namespace
 UAsyncImportResult* UStaticMeshToolset::ImportFile(
 	const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
 	bool bImportMaterials, bool bImportTextures, bool bCombineMeshes,
-	bool bReplaceExisting, bool bSave)
+	bool bReplaceExisting, bool bSave, float ImportUniformScale, bool bRecomputeNormals, bool bImportCollision)
 {
+	using namespace UE::AsyncFunctionResult;
+
+	if (!FMath::IsFinite(ImportUniformScale) || ImportUniformScale <= 0.0f)
+	{
+		return MakeErrorResult<UAsyncImportResult>(FString::Printf(
+			TEXT("ImportUniformScale must be a finite number greater than zero, not %g."), ImportUniformScale));
+	}
+
 	return UE::EditorToolset::ImportMeshFile(FolderPath, AssetName, SourceFile, bImportMaterials, bImportTextures,
 		bReplaceExisting, bSave, UStaticMesh::StaticClass(),
-		[bCombineMeshes](UInterchangeGenericAssetsPipeline& Pipeline)
+		[bCombineMeshes, ImportUniformScale, bRecomputeNormals, bImportCollision](UInterchangeGenericAssetsPipeline& Pipeline)
 		{
+			Pipeline.ImportOffsetUniformScale = ImportUniformScale;
 			// Forces the mesh type the way UInterchangeGenericMeshPipeline does for a custom LOD
 			// import, so the project's mesh-type gates cannot leave the import with no StaticMesh.
 			if (Pipeline.CommonMeshesProperties)
 			{
 				Pipeline.CommonMeshesProperties->ForceAllMeshAsType = EInterchangeForceMeshType::IFMT_StaticMesh;
 				Pipeline.CommonMeshesProperties->bConvertStaticsWithAnimatedTransformToSkeletals = false;
+				Pipeline.CommonMeshesProperties->bRecomputeNormals = bRecomputeNormals;
 			}
 			if (Pipeline.MeshPipeline)
 			{
+				Pipeline.MeshPipeline->bCollision = bImportCollision;
 				Pipeline.MeshPipeline->bImportStaticMeshes = true;
 				Pipeline.MeshPipeline->bImportSkeletalMeshes = false;
 				Pipeline.MeshPipeline->CombineStaticMeshesBehavior = bCombineMeshes
