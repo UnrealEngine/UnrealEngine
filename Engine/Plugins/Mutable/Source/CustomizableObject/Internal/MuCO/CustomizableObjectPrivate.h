@@ -794,6 +794,8 @@ struct FModelStreamableBulkData
 	TArray<EMutableFileFlags> BulkDataFlags;
 	TArray<FByteBulkData> StreamableBulkData;
 
+	bool bIsCooked = false;
+
 #if WITH_EDITORONLY_DATA
 	// Used to know if roms and other resources must be streamed from the DDC.
 	bool bIsStoredInDDC = false;
@@ -1399,6 +1401,7 @@ class UCustomizableObjectPrivate : public UObject
 
 public:
 	// UObject interface
+	virtual void PostInitProperties() override;
 	virtual void PostLoad() override;
 
 	/** Must be called after unlocking the CustomizableObject. */
@@ -1493,7 +1496,9 @@ public:
 	CUSTOMIZABLEOBJECT_API bool TryUpdateIsChildObject();
 
 	CUSTOMIZABLEOBJECT_API void SetIsChildObject(bool bIsChildObject);
-	
+
+	CUSTOMIZABLEOBJECT_API bool IsCookedForEditor() const;
+
 #if WITH_EDITOR
 	/** See ICustomizableObjectEditorModule::IsCompilationOutOfDate. */
 	CUSTOMIZABLEOBJECT_API bool IsCompilationOutOfDate(bool bSkipIndirectReferences, TArray<FName>& OutOfDatePackages, TArray<FName>& AddedPackages, TArray<FName>& RemovedPackages, bool& bReleaseVersionDiff) const;
@@ -1579,6 +1584,8 @@ public:
 
 	/** Map of PlatformName to CachedPlatformData. Only valid while cooking. */
 	TMap<FString, UE::Mutable::Private::FMutableCachedPlatformData> CachedPlatformsData;
+
+	bool bIsCookedForEditor = false;
 
 #endif
 

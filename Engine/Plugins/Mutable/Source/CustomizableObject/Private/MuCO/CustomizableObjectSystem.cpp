@@ -463,7 +463,10 @@ bool TickWarnings(float DeltaTime)
 		
 		for (const UCustomizableObject* Object : Objects)
 		{
-			Context->Objects.Add(Object);
+			if (!Object->GetPrivate()->IsCookedForEditor())
+			{
+				Context->Objects.Add(Object);
+			}
 		}
 		
 		OutOfDateWarning_Async(Context);
@@ -1244,7 +1247,7 @@ void TryAutomaticCompilation(UCustomizableObjectInstance* Instance)
 	}
 
 	UCustomizableObject* Object = Instance->GetCustomizableObject();
-	if (!IsValid(Object))
+	if (!IsValid(Object) || Object->GetPrivate()->IsCookedForEditor())
 	{
 		return;
 	}
