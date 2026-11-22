@@ -652,8 +652,6 @@ void SNiagaraRibbonShapeEditor::SetVertexPosComponent(int32 Index, int32 Axis, f
 	{
 		P.Y = NewValue;
 	}
-	RegenerateNormalsIfAuto();
-	RegenerateTextureVIfAuto();
 	NotifyPostChange(EPropertyChangeType::ValueSet);
 	NotifyFinished();
 }
@@ -805,8 +803,6 @@ void SNiagaraRibbonShapeEditor::InsertVertexAt(int32 Index, const FVector2f& Pos
 	FNiagaraRibbonShapeCustomVertex NewVert;
 	NewVert.Position = Position;
 	Props->CustomVertices.Insert(NewVert, Index);
-	RegenerateNormalsIfAuto();
-	RegenerateTextureVIfAuto();
 	NotifyPostChange(EPropertyChangeType::ArrayAdd);
 	NotifyFinished();
 	SetSelectedVertex(Index);
@@ -882,8 +878,6 @@ void SNiagaraRibbonShapeEditor::RemoveVertex(int32 Index)
 	const FScopedTransaction Transaction(LOCTEXT("RemoveRibbonVertex", "Remove Ribbon Vertex"));
 	NotifyPreChange();
 	Props->CustomVertices.RemoveAt(Index);
-	RegenerateNormalsIfAuto();
-	RegenerateTextureVIfAuto();
 	NotifyPostChange(EPropertyChangeType::ArrayRemove);
 	NotifyFinished();
 
@@ -911,8 +905,6 @@ void SNiagaraRibbonShapeEditor::ApplyVertices(const TArray<FNiagaraRibbonShapeCu
 	const FScopedTransaction Transaction(LOCTEXT("ApplyRibbonVerts", "Set Ribbon Cross-Section"));
 	NotifyPreChange();
 	Props->CustomVertices = NewVerts;
-	RegenerateNormalsIfAuto();
-	RegenerateTextureVIfAuto();
 	NotifyPostChange(EPropertyChangeType::ValueSet);
 	NotifyFinished();
 	SetSelectedVertex(INDEX_NONE);
@@ -1001,7 +993,7 @@ FReply SNiagaraRibbonShapeEditor::OnGenerateNormals()
 
 	const FScopedTransaction Transaction(LOCTEXT("RecomputeRibbonNormals", "Generate Ribbon Normals"));
 	NotifyPreChange();
-	RegenerateNormals();
+	Props->GenerateCustomShapeNormals();
 	NotifyPostChange(EPropertyChangeType::ValueSet);
 	NotifyFinished();
 	return FReply::Handled();
@@ -1017,81 +1009,10 @@ FReply SNiagaraRibbonShapeEditor::OnGenerateTextureV()
 
 	const FScopedTransaction Transaction(LOCTEXT("GenerateRibbonV", "Generate Ribbon Texture V"));
 	NotifyPreChange();
-	RegenerateTextureV();
+	Props->GenerateCustomShapeTextureV();
 	NotifyPostChange(EPropertyChangeType::ValueSet);
 	NotifyFinished();
 	return FReply::Handled();
-}
-
-void SNiagaraRibbonShapeEditor::RegenerateNormals()
-{
-	if (UNiagaraRibbonRendererProperties* Props = GetProperties())
-	{
-		for (FNiagaraRibbonShapeCustomVertex& Vert : Props->CustomVertices)
-		{
-			Vert.Normal = Vert.Position.GetSafeNormal();
-		}
-	}
-}
-
-void SNiagaraRibbonShapeEditor::RegenerateNormalsIfAuto()
-{
-	if (IsAutoNormals())
-	{
-		RegenerateNormals();
-	}
-}
-
-void SNiagaraRibbonShapeEditor::RegenerateTextureV()
-{
-	UNiagaraRibbonRendererProperties* Props = GetProperties();
-	if (!Props)
-	{
-		return;
-	}
-
-	TArray<FNiagaraRibbonShapeCustomVertex>& Verts = Props->CustomVertices;
-	const int32 Num = Verts.Num();
-	if (Num == 0)
-	{
-		return;
-	}
-	if (Num == 1)
-	{
-		Verts[0].TextureV = 0.0f;
-		return;
-	}
-
-	const bool bClosed = IsClosed();
-
-	TArray<float> Cumulative;
-	Cumulative.SetNumUninitialized(Num);
-	Cumulative[0] = 0.0f;
-	for (int32 Index = 1; Index < Num; ++Index)
-	{
-		Cumulative[Index] = Cumulative[Index - 1] + (Verts[Index].Position - Verts[Index - 1].Position).Size();
-	}
-
-	float Total = Cumulative[Num - 1];
-	if (bClosed)
-	{
-		Total += (Verts[0].Position - Verts[Num - 1].Position).Size();
-	}
-
-	const float Denom = bClosed ? (float)Num : (float)(Num - 1);
-	for (int32 Index = 0; Index < Num; ++Index)
-	{
-		// Fall back to even spacing if the cross-section has zero length.
-		Verts[Index].TextureV = (Total > UE_SMALL_NUMBER) ? (Cumulative[Index] / Total) : ((float)Index / Denom);
-	}
-}
-
-void SNiagaraRibbonShapeEditor::RegenerateTextureVIfAuto()
-{
-	if (IsAutoV())
-	{
-		RegenerateTextureV();
-	}
 }
 
 FReply SNiagaraRibbonShapeEditor::OnCopyVertices()
@@ -1167,16 +1088,6 @@ void SNiagaraRibbonShapeEditor::OnClosedChanged(ECheckBoxState NewState)
 	{
 		ShapeClosedHandle->SetValue(NewState == ECheckBoxState::Checked);
 	}
-
-	// Closing/opening the loop changes the perimeter, so keep auto V in sync.
-	if (IsAutoV())
-	{
-		const FScopedTransaction Transaction(LOCTEXT("AutoVOnClosedChange", "Update Ribbon Texture V"));
-		NotifyPreChange();
-		RegenerateTextureV();
-		NotifyPostChange(EPropertyChangeType::ValueSet);
-		NotifyFinished();
-	}
 }
 
 bool SNiagaraRibbonShapeEditor::IsAutoV() const
@@ -1196,16 +1107,6 @@ void SNiagaraRibbonShapeEditor::OnAutoVChanged(ECheckBoxState NewState)
 	{
 		AutoGenerateVHandle->SetValue(NewState == ECheckBoxState::Checked);
 	}
-
-	// Turning the option on immediately bakes the normalized-length V values.
-	if (NewState == ECheckBoxState::Checked)
-	{
-		const FScopedTransaction Transaction(LOCTEXT("AutoVOnEnable", "Generate Ribbon Texture V"));
-		NotifyPreChange();
-		RegenerateTextureV();
-		NotifyPostChange(EPropertyChangeType::ValueSet);
-		NotifyFinished();
-	}
 }
 
 bool SNiagaraRibbonShapeEditor::IsAutoNormals() const
@@ -1224,16 +1125,6 @@ void SNiagaraRibbonShapeEditor::OnAutoNormalsChanged(ECheckBoxState NewState)
 	if (AutoGenerateNormalsHandle.IsValid())
 	{
 		AutoGenerateNormalsHandle->SetValue(NewState == ECheckBoxState::Checked);
-	}
-
-	// Turning the option on immediately bakes outward normals.
-	if (NewState == ECheckBoxState::Checked)
-	{
-		const FScopedTransaction Transaction(LOCTEXT("AutoNormalsOnEnable", "Generate Ribbon Normals"));
-		NotifyPreChange();
-		RegenerateNormals();
-		NotifyPostChange(EPropertyChangeType::ValueSet);
-		NotifyFinished();
 	}
 }
 
@@ -1256,6 +1147,12 @@ void SNiagaraRibbonShapeEditor::NotifyPostChange(EPropertyChangeType::Type Chang
 	if (CustomVerticesHandle.IsValid())
 	{
 		CustomVerticesHandle->NotifyPostChange(ChangeType);
+	}
+	else if (UNiagaraRibbonRendererProperties* Props = GetProperties())
+	{
+		// The properties apply auto generation on a custom vertex change.
+		FPropertyChangedEvent ChangedEvent(UNiagaraRibbonRendererProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UNiagaraRibbonRendererProperties, CustomVertices)), ChangeType);
+		Props->PostEditChangeProperty(ChangedEvent);
 	}
 }
 
@@ -1771,8 +1668,6 @@ FReply SNiagaraRibbonShapeCanvas::OnMouseMove(const FGeometry& MyGeometry, const
 	}
 
 	Props->CustomVertices[DraggingVertex].Position = LocalToShape(MyGeometry, LocalPos);
-	Owner->RegenerateNormalsIfAuto();
-	Owner->RegenerateTextureVIfAuto();
 	Owner->NotifyPostChange(EPropertyChangeType::Interactive);
 
 	return FReply::Handled();
