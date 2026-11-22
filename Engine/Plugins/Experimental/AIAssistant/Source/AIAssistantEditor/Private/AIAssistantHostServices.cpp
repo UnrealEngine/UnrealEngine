@@ -8,9 +8,9 @@
 #include "ContentBrowserItem.h"
 #include "CoreGlobals.h"
 #include "DragAndDrop/AssetDragDropOp.h"
-#include "Editor.h"
 #include "EditorScriptingHelpers.h"
 #include "Engine/World.h"
+#include "EditorShowObject.h"
 #include "FileHelpers.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -18,7 +18,6 @@
 #include "IContentBrowserSingleton.h"
 #include "ImageUtils.h"
 #include "IModelContextProtocolModule.h"
-#include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/Base64.h"
 #include "Misc/ObjectThumbnail.h"
 #include "Misc/Paths.h"
@@ -30,7 +29,6 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
-#include "Subsystems/AssetEditorSubsystem.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/SoftObjectPath.h"
 
@@ -80,34 +78,12 @@ namespace UE::AIAssistant
 			return Assets;
 		}
 
-		void ShowObjectPath(const FSoftObjectPath& LinkedPath)
+		void ShowObjectPath(const FSoftObjectPath& ObjectPath)
 		{
-			IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-			// A link can name an asset that has since been renamed or moved.
-			const FSoftObjectPath ObjectPath = AssetRegistry.GetRedirectedObjectPath(LinkedPath);
-			const FAssetData Data = AssetRegistry.GetAssetByObjectPath(ObjectPath.GetWithoutSubPath());
-			if (!Data.IsValid())
+			FString FailureReason;
+			if (!UE::Editor::ShowObject(ObjectPath, &FailureReason))
 			{
-				UE_LOGF(LogAIAssistant, Warning, "Asset not found at path: %ls", *ObjectPath.ToString());
-				return;
-			}
-			// Opening a map reloads the level without asking to save it, so a map is only revealed, as a plain asset is.
-			if (ObjectPath.GetSubPathString().IsEmpty() || Data.IsInstanceOf<UWorld>())
-			{
-				// SyncBrowserToAssets works from FAssetData, so revealing does not load the asset.
-				IContentBrowserSingleton::Get().SyncBrowserToAssets({ Data });
-				return;
-			}
-			// Opening the editor loads the asset, so the subobject can be resolved.
-			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(ObjectPath);
-			if (const UObject* Subobject = ObjectPath.ResolveObject())
-			{
-				// Focuses a Blueprint graph or node, as a Find in Blueprints result does. Other assets ignore it.
-				FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(Subobject);
-			}
-			else
-			{
-				UE_LOGF(LogAIAssistant, Warning, "Subobject not found, so only its asset is open: %ls", *ObjectPath.ToString());
+				UE_LOGF(LogAIAssistant, Warning, "%ls", *FailureReason);
 			}
 		}
 
