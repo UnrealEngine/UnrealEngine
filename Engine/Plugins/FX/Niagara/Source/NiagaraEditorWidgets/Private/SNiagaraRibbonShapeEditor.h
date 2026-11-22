@@ -94,14 +94,6 @@ private:
 	void OnAutoNormalsChanged(ECheckBoxState NewState);
 	bool IsAutoNormals() const;
 
-	// Writes normalized-length V into every vertex; the *IfAuto form is a no-op unless the option is on.
-	void RegenerateTextureV();
-	void RegenerateTextureVIfAuto();
-
-	// Writes outward normals into every vertex; the *IfAuto form is a no-op unless the option is on.
-	void RegenerateNormals();
-	void RegenerateNormalsIfAuto();
-
 	void NotifyPreChange();
 	void NotifyPostChange(EPropertyChangeType::Type ChangeType);
 	void NotifyFinished();
