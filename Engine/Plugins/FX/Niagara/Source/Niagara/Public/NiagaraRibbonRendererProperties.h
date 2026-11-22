@@ -103,7 +103,7 @@ enum class ENiagaraRibbonShapeMode : uint8
 	Custom
 };
 
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FNiagaraRibbonShapeCustomVertex
 {
 	GENERATED_BODY();
@@ -270,7 +270,13 @@ public:
 	NIAGARA_API virtual void GetRendererFeedback(const FVersionedNiagaraEmitter& InEmitter, TArray<FNiagaraRendererFeedback>& OutErrors, TArray<FNiagaraRendererFeedback>& OutWarnings, TArray<FNiagaraRendererFeedback>& OutInfo) const override;
 	NIAGARA_API virtual void GetRendererMaterialUsageFeedback(TArray<FNiagaraRendererFeedback>& OutFeedback) const override;
 
-	NIAGARA_API virtual TArray<FNiagaraVariable> GetBoundAttributes() const override; 
+	NIAGARA_API virtual TArray<FNiagaraVariable> GetBoundAttributes() const override;
+
+	/** Points each custom shape vertex's normal outward from the cross-section origin. The caller notifies the change. */
+	NIAGARA_API void GenerateCustomShapeNormals();
+
+	/** Sets each custom shape vertex's V to its normalized distance along the cross-section. The caller notifies the change. */
+	NIAGARA_API void GenerateCustomShapeTextureV();
 #endif
 #if WITH_EDITORONLY_DATA
 	NIAGARA_API virtual bool IsSupportedVariableForBinding(const FNiagaraVariableBase& InSourceForBinding, const FName& InTargetBindingName) const override;
