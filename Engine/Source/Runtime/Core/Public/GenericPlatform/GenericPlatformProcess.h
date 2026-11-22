@@ -711,6 +711,16 @@ struct FGenericPlatformProcess
 	static CORE_API void WaitForProc( FProcHandle & ProcessHandle );
 
 	/**
+	 * Waits for a process to stop via polling and sleeps; gives up after a timeout.
+	 *
+	 * @param ProcessHandle handle returned from FPlatformProcess::CreateProc
+	 * @param TimeoutSeconds maximum time to wait for the process to stop, in seconds
+	 * @param SleepIntervalSeconds how often IsProcRunning() is polled
+	 * @return true if the process stopped within the timeout
+	 */
+	static CORE_API bool WaitForProcWithTimeout( FProcHandle & ProcessHandle, double TimeoutSeconds, double SleepIntervalSeconds );
+
+	/**
 	 * Cleans up FProcHandle after we're done with it.
 	 *
 	 * @param ProcessHandle handle returned from FPlatformProcess::CreateProc.
