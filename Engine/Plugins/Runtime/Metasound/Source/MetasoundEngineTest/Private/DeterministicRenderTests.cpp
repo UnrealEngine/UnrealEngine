@@ -4,10 +4,12 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITORONLY_DATA
 
+#include "ActiveSound.h"
 #include "Audio.h"
 #include "AudioDevice.h"
 #include "AudioDeviceHandle.h"
 #include "AudioDeviceManager.h"
+#include "AudioDynamicParameter.h"
 #include "AudioMixerDevice.h"
 #include "AudioMixerPlatformNonRealtime.h"
 #include "AudioMixerSubmix.h"
@@ -21,6 +23,10 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopedCVar.h"
 #include "Sound/SoundBase.h"
+#include "Sound/SoundCue.h"
+#include "Sound/SoundNodeDelay.h"
+#include "Sound/SoundNodeDoppler.h"
+#include "Sound/SoundNodeWavePlayer.h"
 #include "Sound/SoundWave.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -42,6 +48,10 @@ namespace AudioDeterministicRenderTest
 	constexpr float LongToneStartSeconds = 10.0f;
 	constexpr uint32 LongToneMinNumChunks = 4;
 
+	// Far from any whole number of blocks, so a device that advances its sounds by the app's delta time instead of
+	// the audio it rendered stands out.
+	constexpr float UnrelatedAppDeltaSeconds = 0.1f;
+
 	struct FRender
 	{
 		// Interleaved, recorded from the device's main submix.
@@ -49,6 +59,80 @@ namespace AudioDeterministicRenderTest
 		int32 NumChannels = 0;
 		int32 BlockFrames = 0;
 	};
+
+	struct FDeterministicDevice
+	{
+		FAudioDeviceHandle Handle;
+		Audio::FMixerDevice* MixerDevice = nullptr;
+		Audio::FMixerPlatformNonRealtime* Platform = nullptr;
+		int32 BlockFrames = 0;
+		double BlockSeconds = 0.0;
+	};
+
+	static bool RequestDeterministicDevice(FAutomationTestBase& Test, const FString& InName, FDeterministicDevice& OutDevice)
+	{
+		// The tests update the device and read its sounds on this thread, which only works without an audio thread, as
+		// in the editor.
+		if (FAudioThread::IsUsingThreadedAudio())
+		{
+			Test.AddWarning(TEXT("This process runs an audio thread; skipping."));
+			return false;
+		}
+
+		FAudioDeviceParams Params;
+		Params.Scope = EAudioDeviceScope::Unique;
+		Params.RenderMode = Audio::EDeviceRenderMode::Deterministic;
+		OutDevice.Handle = FAudioDeviceManager::Get()->RequestAudioDevice(Params);
+		if (!Test.TestTrue(FString::Printf(TEXT("%s: created a Deterministic audio device"), *InName), OutDevice.Handle.IsValid() && OutDevice.Handle->GetRenderMode() == Audio::EDeviceRenderMode::Deterministic))
+		{
+			return false;
+		}
+
+		// The non-realtime renderer is the only mixer platform that reports itself non-realtime.
+		OutDevice.MixerDevice = static_cast<Audio::FMixerDevice*>(OutDevice.Handle.GetAudioDevice());
+		Audio::IAudioMixerPlatformInterface* Platform = OutDevice.MixerDevice->GetAudioMixerPlatform();
+		if (!Test.TestTrue(FString::Printf(TEXT("%s: the device uses the non-realtime renderer"), *InName), Platform && Platform->IsNonRealtime()))
+		{
+			return false;
+		}
+		OutDevice.Platform = static_cast<Audio::FMixerPlatformNonRealtime*>(Platform);
+
+		OutDevice.BlockFrames = OutDevice.MixerDevice->GetNumOutputFrames();
+		OutDevice.BlockSeconds = static_cast<double>(OutDevice.BlockFrames) / OutDevice.MixerDevice->GetDeviceSampleRate();
+		return true;
+	}
+
+	static const FActiveSound* FindActiveSound(const FAudioDevice& InDevice, uint64 InAudioComponentID)
+	{
+		for (const FActiveSound* ActiveSound : InDevice.GetActiveSounds())
+		{
+			if (ActiveSound && ActiveSound->GetAudioComponentID() == InAudioComponentID)
+			{
+				return ActiveSound;
+			}
+		}
+		return nullptr;
+	}
+
+	// Built without the cue editor's graph, which playback doesn't need.
+	static USoundCue* CreateDelayedWaveCue(USoundWave& InWave, float InDelaySeconds)
+	{
+		USoundCue* Cue = NewObject<USoundCue>();
+
+		USoundNodeWavePlayer* WavePlayer = NewObject<USoundNodeWavePlayer>(Cue);
+		WavePlayer->SetSoundWave(&InWave);
+
+		USoundNodeDelay* Delay = NewObject<USoundNodeDelay>(Cue);
+		Delay->DelayMin = InDelaySeconds;
+		Delay->DelayMax = InDelaySeconds;
+		Delay->ChildNodes.Add(WavePlayer);
+
+		Cue->FirstNode = Delay;
+		Cue->AllNodes.Add(Delay);
+		Cue->AllNodes.Add(WavePlayer);
+		Cue->CacheAggregateValues();
+		return Cue;
+	}
 
 	// Returns INDEX_NONE if the render is silent.
 	int32 FindFirstNonZeroFrame(const FRender& InRender)
@@ -74,39 +158,30 @@ namespace AudioDeterministicRenderTest
 
 	bool RenderOnFreshDevice(FAutomationTestBase& Test, const FString& InName, USoundBase& InSound, float InStartSeconds, FRender& OutRender)
 	{
-		FAudioDeviceParams Params;
-		Params.Scope = EAudioDeviceScope::Unique;
-		Params.RenderMode = Audio::EDeviceRenderMode::Deterministic;
-		FAudioDeviceHandle Device = FAudioDeviceManager::Get()->RequestAudioDevice(Params);
-		if (!Test.TestTrue(FString::Printf(TEXT("%s: created a Deterministic audio device"), *InName), Device.IsValid() && Device->GetRenderMode() == Audio::EDeviceRenderMode::Deterministic))
+		FDeterministicDevice DeterministicDevice;
+		if (!RequestDeterministicDevice(Test, InName, DeterministicDevice))
 		{
 			return false;
 		}
-
-		// The non-realtime renderer is the only mixer platform that reports itself non-realtime.
-		Audio::FMixerDevice* MixerDevice = static_cast<Audio::FMixerDevice*>(Device.GetAudioDevice());
-		Audio::IAudioMixerPlatformInterface* Platform = MixerDevice->GetAudioMixerPlatform();
-		if (!Test.TestTrue(FString::Printf(TEXT("%s: the device uses the non-realtime renderer"), *InName), Platform && Platform->IsNonRealtime()))
-		{
-			return false;
-		}
-		Audio::FMixerPlatformNonRealtime& NonRealtimePlatform = *static_cast<Audio::FMixerPlatformNonRealtime*>(Platform);
+		const FAudioDeviceHandle& Device = DeterministicDevice.Handle;
+		Audio::FMixerDevice* MixerDevice = DeterministicDevice.MixerDevice;
+		Audio::FMixerPlatformNonRealtime& NonRealtimePlatform = *DeterministicDevice.Platform;
 
 		// Otherwise every Update would also render a tick's worth of audio by itself.
 		const FScopedCVar<int32> RenderEveryTick(TEXT("au.nrt.RenderEveryTick"), 0);
 
-		const int32 BlockFrames = MixerDevice->GetNumOutputFrames();
-		const double BlockSeconds = static_cast<double>(BlockFrames) / MixerDevice->GetDeviceSampleRate();
+		const int32 BlockFrames = DeterministicDevice.BlockFrames;
+		const double BlockSeconds = DeterministicDevice.BlockSeconds;
 		const int32 BlocksAfterPlay = FMath::CeilToInt32(SecondsAfterPlay / BlockSeconds);
 
-		// Update advances sounds by the app's delta time. Matching it to the rendered time keeps the editor's frame
-		// rate out of the render.
+		// A Deterministic device advances its sounds by the audio it rendered, so the editor's frame rate stays out of
+		// the render. An app delta time unrelated to the block length checks that.
 		const double PreviousDeltaTime = FApp::GetDeltaTime();
 		ON_SCOPE_EXIT
 		{
 			FApp::SetDeltaTime(PreviousDeltaTime);
 		};
-		FApp::SetDeltaTime(BlockSeconds);
+		FApp::SetDeltaTime(UnrelatedAppDeltaSeconds);
 
 		Audio::FMixerSubmixPtr MainSubmix = MixerDevice->GetMainSubmix().Pin();
 		if (!Test.TestTrue(FString::Printf(TEXT("%s: found the device's main submix"), *InName), MainSubmix.IsValid()))
@@ -478,6 +553,362 @@ bool FAudioDeterministicRenderMetaSoundWavePlayerFromStartTimeTest::RunTest(cons
 	}
 
 	TestRendersRepeatably(*this, *MetaSound);
+	return true;
+}
+namespace AudioDeterministicRenderTest
+{
+	// Longer than the test renders, so the fade is still running at the end.
+	constexpr float FadeSeconds = 10.0f;
+
+	// Pumps a fresh device by hand with a different amount of audio before each Update, including none, and checks how
+	// far each Update moves a playing sound: the device delta, the sound's playback time and its component's fade, and the
+	// device's global pitch ramp. With bInExpectRenderedTime false, each Update should move it by the app's delta time instead.
+	static void TestSoundAdvancesPerUpdate(FAutomationTestBase& Test, bool bInExpectRenderedTime)
+	{
+		FDeterministicDevice Device;
+		if (!RequestDeterministicDevice(Test, TEXT("Device"), Device))
+		{
+			return;
+		}
+
+		const FScopedCVar<int32> RenderEveryTick(TEXT("au.nrt.RenderEveryTick"), 0);
+
+		const double PreviousDeltaTime = FApp::GetDeltaTime();
+		ON_SCOPE_EXIT
+		{
+			FApp::SetDeltaTime(PreviousDeltaTime);
+		};
+		FApp::SetDeltaTime(UnrelatedAppDeltaSeconds);
+
+		// Looping, so it keeps playing however long the device's blocks are.
+		TStrongObjectPtr<USoundWave> Wave(CreateToneWave(ESoundWaveLoadingBehavior::ForceInline));
+		Wave->bLooping = true;
+
+		TStrongObjectPtr<UAudioComponent> Component(NewObject<UAudioComponent>());
+		Component->bAutoActivate = false;
+		Component->bAllowSpatialization = false;
+		Component->AudioDeviceID = Device.Handle.GetDeviceID();
+		Component->SetSound(Wave.Get());
+		Component->Play();
+		ON_SCOPE_EXIT
+		{
+			Component->Stop();
+		};
+
+		RenderBlocks(*Device.MixerDevice, *Device.Platform, 1, Device.BlockSeconds);
+		Device.MixerDevice->Update(true);
+
+		const uint64 AudioComponentID = Component->GetAudioComponentID();
+		if (!Test.TestNotNull(TEXT("The sound is playing on the device"), FindActiveSound(*Device.MixerDevice, AudioComponentID)))
+		{
+			return;
+		}
+
+		Component->AdjustVolume(FadeSeconds, 0.0f, EAudioFaderCurve::Linear);
+		Device.MixerDevice->SetGlobalPitchModulation(2.0f, FadeSeconds);
+		ON_SCOPE_EXIT
+		{
+			Device.MixerDevice->SetGlobalPitchModulation(1.0f, 0.0f);
+		};
+		Device.MixerDevice->Update(true);
+
+		constexpr int32 BlocksPerUpdate[] = { 3, 1, 0, 5 };
+		for (const int32 NumBlocks : BlocksPerUpdate)
+		{
+			const double ClockBefore = Device.MixerDevice->GetAudioClock();
+			for (int32 BlockIndex = 0; BlockIndex < NumBlocks; ++BlockIndex)
+			{
+				Device.Platform->RenderAudio(Device.BlockSeconds);
+			}
+			const double RenderedSeconds = Device.MixerDevice->GetAudioClock() - ClockBefore;
+			Test.TestEqual(FString::Printf(TEXT("%d blocks: rendered %d blocks of audio"), NumBlocks, NumBlocks), RenderedSeconds, NumBlocks * Device.BlockSeconds, 1.0e-9);
+
+			const float ExpectedDelta = bInExpectRenderedTime ? static_cast<float>(RenderedSeconds) : UnrelatedAppDeltaSeconds;
+
+			// Looked up around each update rather than kept, since an update may delete the device's sounds.
+			const FActiveSound* ActiveSound = FindActiveSound(*Device.MixerDevice, AudioComponentID);
+			if (ActiveSound == nullptr)
+			{
+				Test.AddError(FString::Printf(TEXT("%d blocks: the sound stopped playing before the update"), NumBlocks));
+				return;
+			}
+
+			Test.TestTrue(FString::Printf(TEXT("%d blocks: the component's fade is running"), NumBlocks), ActiveSound->ComponentVolumeFader.IsFading());
+
+			// The fade's step depends on how much of it is left, so the expected volume comes from a copy of the fader
+			// advanced by the expected delta.
+			const float PlaybackTimeBefore = ActiveSound->PlaybackTimeUnscaled;
+			Audio::FVolumeFader ExpectedFader = ActiveSound->ComponentVolumeFader;
+			ExpectedFader.Update(ExpectedDelta);
+			const float GlobalPitchBefore = Device.MixerDevice->GetGlobalPitchScale().GetValue();
+			FDynamicParameter ExpectedGlobalPitch = Device.MixerDevice->GetGlobalPitchScale();
+			ExpectedGlobalPitch.Update(ExpectedDelta);
+
+			Device.MixerDevice->Update(true);
+
+			ActiveSound = FindActiveSound(*Device.MixerDevice, AudioComponentID);
+			if (ActiveSound == nullptr)
+			{
+				Test.AddError(FString::Printf(TEXT("%d blocks: the sound stopped playing during the update"), NumBlocks));
+				return;
+			}
+
+			constexpr float Tolerance = 1.0e-5f;
+			Test.TestEqual(FString::Printf(TEXT("%d blocks: the device delta time"), NumBlocks), Device.MixerDevice->GetDeviceDeltaTime(), ExpectedDelta, Tolerance);
+			Test.TestEqual(FString::Printf(TEXT("%d blocks: how far the sound's playback time moved"), NumBlocks), ActiveSound->PlaybackTimeUnscaled - PlaybackTimeBefore, ExpectedDelta, Tolerance);
+			Test.TestEqual(FString::Printf(TEXT("%d blocks: the component's fade volume"), NumBlocks), ActiveSound->ComponentVolumeFader.GetVolume(), ExpectedFader.GetVolume(), 1.0e-6f);
+
+			const float GlobalPitchAfter = Device.MixerDevice->GetGlobalPitchScale().GetValue();
+			Test.TestEqual(FString::Printf(TEXT("%d blocks: the global pitch"), NumBlocks), GlobalPitchAfter, ExpectedGlobalPitch.GetValue(), 1.0e-6f);
+
+			if (ExpectedDelta == 0.0f)
+			{
+				Test.TestEqual(FString::Printf(TEXT("%d blocks: the global pitch ramp holds"), NumBlocks), GlobalPitchAfter, GlobalPitchBefore, 0.0f);
+			}
+		}
+
+		Test.TestTrue(TEXT("The global pitch ramp ran"), Device.MixerDevice->GetGlobalPitchScale().GetValue() > 1.0f);
+	}
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioDeterministicRenderSoundsAdvanceByRenderedTimeTest,
+	"Audio.Mixer.DeterministicRender.SoundsAdvanceByRenderedTime",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAudioDeterministicRenderSoundsAdvanceByRenderedTimeTest::RunTest(const FString& Parameters)
+{
+	using namespace AudioDeterministicRenderTest;
+
+	if (!IsAudioEnabled(*this))
+	{
+		return true;
+	}
+
+	const FScopedCVar<int32> DeltaFromRenderedTime(TEXT("au.Deterministic.DeltaFromRenderedTime"), 1);
+	constexpr bool bExpectRenderedTime = true;
+	TestSoundAdvancesPerUpdate(*this, bExpectRenderedTime);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioDeterministicRenderSoundsAdvanceByAppDeltaWhenDisabledTest,
+	"Audio.Mixer.DeterministicRender.SoundsAdvanceByAppDeltaWhenDisabled",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAudioDeterministicRenderSoundsAdvanceByAppDeltaWhenDisabledTest::RunTest(const FString& Parameters)
+{
+	using namespace AudioDeterministicRenderTest;
+
+	if (!IsAudioEnabled(*this))
+	{
+		return true;
+	}
+
+	const FScopedCVar<int32> DeltaFromRenderedTime(TEXT("au.Deterministic.DeltaFromRenderedTime"), 0);
+	constexpr bool bExpectRenderedTime = false;
+	TestSoundAdvancesPerUpdate(*this, bExpectRenderedTime);
+	return true;
+}
+
+// A Sound Cue Delay node waits on the sound's playback time, so the delay lands at the same point in the render at any
+// frame rate.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioDeterministicRenderSoundCueDelayTest,
+	"Audio.Mixer.DeterministicRender.SoundCueDelay",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAudioDeterministicRenderSoundCueDelayTest::RunTest(const FString& Parameters)
+{
+	using namespace AudioDeterministicRenderTest;
+
+	if (!IsAudioEnabled(*this))
+	{
+		return true;
+	}
+
+	const FScopedCVar<int32> DeltaFromRenderedTime(TEXT("au.Deterministic.DeltaFromRenderedTime"), 1);
+	constexpr float DelaySeconds = 0.5f;
+	TStrongObjectPtr<USoundWave> Wave(CreateToneWave(ESoundWaveLoadingBehavior::ForceInline));
+	TStrongObjectPtr<USoundCue> Cue(CreateDelayedWaveCue(*Wave, DelaySeconds));
+
+	FRender Render;
+	if (!RenderOnFreshDevice(*this, TEXT("Render"), *Cue, 0.0f, Render))
+	{
+		return true;
+	}
+
+	// Updates only see the delay end to within a block, and the wave plays from the block after the Update that starts
+	// it, so it starts between one block before and two blocks after the end of the delay.
+	const int32 PlayFrame = BlocksBeforePlay * Render.BlockFrames;
+	const int32 DelayEndFrame = PlayFrame + FMath::CeilToInt32(DelaySeconds * ToneSampleRate);
+	const int32 FirstNonZeroFrame = FindFirstNonZeroFrame(Render);
+	TestTrue(
+		FString::Printf(TEXT("The wave starts within a block or two of the end of the delay, frames %d to %d (first non-zero frame: %d; -1 means silent)"),
+			DelayEndFrame - Render.BlockFrames, DelayEndFrame + 2 * Render.BlockFrames - 1, FirstNonZeroFrame),
+		FirstNonZeroFrame >= DelayEndFrame - Render.BlockFrames && FirstNonZeroFrame < DelayEndFrame + 2 * Render.BlockFrames);
+	return true;
+}
+
+namespace AudioDeterministicRenderTest
+{
+	// Unsmoothed, so each update's pitch follows that update's velocity alone.
+	static USoundCue* CreateDopplerWaveCue(USoundWave& InWave)
+	{
+		USoundCue* Cue = NewObject<USoundCue>();
+
+		// Looping, so it keeps playing however long the device's blocks are. A cue's wave player loops by its own flag, not the wave's.
+		USoundNodeWavePlayer* WavePlayer = NewObject<USoundNodeWavePlayer>(Cue);
+		WavePlayer->SetSoundWave(&InWave);
+		WavePlayer->bLooping = true;
+
+		USoundNodeDoppler* Doppler = NewObject<USoundNodeDoppler>(Cue);
+		Doppler->DopplerIntensity = 1.0f;
+		Doppler->bUseSmoothing = false;
+		Doppler->ChildNodes.Add(WavePlayer);
+
+		Cue->FirstNode = Doppler;
+		Cue->AllNodes.Add(Doppler);
+		Cue->AllNodes.Add(WavePlayer);
+		Cue->CacheAggregateValues();
+		return Cue;
+	}
+
+	// Moves the playing sound directly: an unregistered component doesn't pass its own moves on to its sound.
+	static void SetActiveSoundLocation(FAudioDevice& InDevice, uint64 InAudioComponentID, const FVector& InLocation)
+	{
+		InDevice.SendCommandToActiveSounds(InAudioComponentID, [InLocation](FActiveSound& ActiveSound)
+		{
+			ActiveSound.Transform.SetTranslation(InLocation);
+		});
+	}
+
+	static const FWaveInstance* FindFirstWaveInstance(const FActiveSound& InActiveSound)
+	{
+		for (const TPair<UPTRINT, FWaveInstance*>& Pair : InActiveSound.GetWaveInstances())
+		{
+			if (Pair.Value)
+			{
+				return Pair.Value;
+			}
+		}
+		return nullptr;
+	}
+}
+
+namespace AudioDeterministicRenderTest
+{
+	// Plays a sound approaching the still listener at a steady game speed, one frame per entry of InBlocksPerFrame: each
+	// frame the app's delta time passes, the sound moves as far as it travels in that time, and the device renders that
+	// many blocks before updating. Velocity is game motion over the frame time, so the Doppler pitch should be the same
+	// whatever a frame renders.
+	static void TestDopplerPerFrame(FAutomationTestBase& Test, TConstArrayView<int32> InBlocksPerFrame)
+	{
+		FDeterministicDevice Device;
+		if (!RequestDeterministicDevice(Test, TEXT("Device"), Device))
+		{
+			return;
+		}
+
+		const FScopedCVar<int32> RenderEveryTick(TEXT("au.nrt.RenderEveryTick"), 0);
+
+		// A block and a half, so frames that render whole blocks render one or two of them, as Movie Render Queue's do.
+		const float FrameSeconds = static_cast<float>(1.5 * Device.BlockSeconds);
+		const double PreviousDeltaTime = FApp::GetDeltaTime();
+		ON_SCOPE_EXIT
+		{
+			FApp::SetDeltaTime(PreviousDeltaTime);
+		};
+		FApp::SetDeltaTime(FrameSeconds);
+
+		TStrongObjectPtr<USoundWave> Wave(CreateToneWave(ESoundWaveLoadingBehavior::ForceInline));
+		TStrongObjectPtr<USoundCue> Cue(CreateDopplerWaveCue(*Wave));
+
+		// Against the Doppler node's speed of sound of 33000 units per second, a sound approaching at 3000 plays at
+		// 1 / (1 - 3000 / 33000) = 1.10 times its pitch.
+		constexpr double StartDistance = 10000.0;
+		constexpr double SpeedTowardListener = 3000.0;
+		constexpr float ExpectedPitch = 1.0f / (1.0f - static_cast<float>(SpeedTowardListener) / 33000.0f);
+
+		TStrongObjectPtr<UAudioComponent> Component(NewObject<UAudioComponent>());
+		Component->bAutoActivate = false;
+		Component->bAllowSpatialization = false;
+		Component->AudioDeviceID = Device.Handle.GetDeviceID();
+		Component->SetSound(Cue.Get());
+		Component->SetWorldLocation(FVector(StartDistance, 0.0, 0.0));
+		Component->Play();
+		ON_SCOPE_EXIT
+		{
+			Component->Stop();
+		};
+
+		const uint64 AudioComponentID = Component->GetAudioComponentID();
+		FVector SoundLocation(StartDistance, 0.0, 0.0);
+		const auto RunFrame = [&Device, AudioComponentID, &SoundLocation, FrameSeconds](int32 InNumBlocks)
+		{
+			SoundLocation.X -= SpeedTowardListener * FrameSeconds;
+			SetActiveSoundLocation(*Device.MixerDevice, AudioComponentID, SoundLocation);
+			for (int32 BlockIndex = 0; BlockIndex < InNumBlocks; ++BlockIndex)
+			{
+				Device.Platform->RenderAudio(Device.BlockSeconds);
+			}
+			Device.MixerDevice->Update(true);
+		};
+
+		// The first update measures the sound's velocity from the origin; the next one measures its real speed.
+		Device.MixerDevice->Update(true);
+		RunFrame(1);
+
+		for (const int32 NumBlocks : InBlocksPerFrame)
+		{
+			RunFrame(NumBlocks);
+
+			const FActiveSound* ActiveSound = FindActiveSound(*Device.MixerDevice, AudioComponentID);
+			const FWaveInstance* WaveInstance = ActiveSound ? FindFirstWaveInstance(*ActiveSound) : nullptr;
+			if (WaveInstance == nullptr)
+			{
+				Test.AddError(FString::Printf(TEXT("A frame rendering %d blocks: the sound isn't playing a wave"), NumBlocks));
+				return;
+			}
+			Test.TestEqual(FString::Printf(TEXT("A frame rendering %d blocks: the Doppler pitch"), NumBlocks), WaveInstance->Pitch, ExpectedPitch, 1.0e-3f);
+		}
+	}
+}
+
+// Movie Render Queue frames render a varying number of whole blocks. A sound moving at a steady speed keeps the same
+// Doppler shift through them.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioDeterministicRenderDopplerOneOrTwoBlocksTest,
+	"Audio.Mixer.DeterministicRender.DopplerSameForOneOrTwoBlockFrames",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAudioDeterministicRenderDopplerOneOrTwoBlocksTest::RunTest(const FString& Parameters)
+{
+	using namespace AudioDeterministicRenderTest;
+
+	if (!IsAudioEnabled(*this))
+	{
+		return true;
+	}
+
+	const FScopedCVar<int32> DeltaFromRenderedTime(TEXT("au.Deterministic.DeltaFromRenderedTime"), 1);
+	constexpr int32 BlocksPerFrame[] = { 1, 2, 1, 2 };
+	TestDopplerPerFrame(*this, BlocksPerFrame);
+	return true;
+}
+
+// A frame that renders nothing still measures the sound's motion over the frame, so it doesn't drop the Doppler shift.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioDeterministicRenderDopplerWithoutRenderTest,
+	"Audio.Mixer.DeterministicRender.DopplerAcrossUpdateWithoutRender",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAudioDeterministicRenderDopplerWithoutRenderTest::RunTest(const FString& Parameters)
+{
+	using namespace AudioDeterministicRenderTest;
+
+	if (!IsAudioEnabled(*this))
+	{
+		return true;
+	}
+
+	const FScopedCVar<int32> DeltaFromRenderedTime(TEXT("au.Deterministic.DeltaFromRenderedTime"), 1);
+	constexpr int32 BlocksPerFrame[] = { 1, 0, 2, 0, 1 };
+	TestDopplerPerFrame(*this, BlocksPerFrame);
 	return true;
 }
 
