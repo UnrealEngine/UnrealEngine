@@ -46,6 +46,15 @@ namespace UE::MetaSoundToolset::Library
 		const FMetaSoundToolsetNode& Node, const FGuid& PageId);
 
 	/**
+	 * A node's pins in the order the MetaSound editor draws them (FGraphBuilder::SynchronizeNodePins): the
+	 * pins a user can connect, by the class interface's sort order and then display name, followed by the
+	 * rest in document order. A null Class leaves document order. The pointers are into Node.
+	 */
+	void GetNodeVerticesInDisplayOrder(const FMetaSoundFrontendDocumentBuilder& DocBuilder,
+		const FMetasoundFrontendNode& Node, const FMetasoundFrontendClass* Class, const FGuid& PageId,
+		TArray<const FMetasoundFrontendVertex*>& OutInputs, TArray<const FMetasoundFrontendVertex*>& OutOutputs);
+
+	/**
 	 * The interface the node's class declares, accounting for a node configuration.
 	 * For naming a node's pins with their descriptions, which the node itself does not carry.
 	 */
@@ -199,10 +208,13 @@ namespace UE::MetaSoundToolset::Library
 	// ---------- Layout ----------
 
 	/**
-	 * Arranges the active page's nodes left to right by connection depth, discarding any manual
-	 * arrangement. OutNodesPositioned counts the nodes written, which is every node on the page.
-	 * Returns false when the builder is null, or when the build page carries no graph -- the case
-	 * that otherwise arranges nothing and reads as success.
+	 * Arranges the active page's drawn nodes left to right by connection depth, discarding any manual
+	 * arrangement. Each comment box is laid out as a block holding its members and refit around them.
+	 * Node sizes are estimated from the document, so the result does not depend on whether the asset
+	 * editor is open. One undo transaction, which restores an asset; a transient builder's document is not
+	 * transactional, so it records nothing. OutNodesPositioned counts the nodes written, which is every
+	 * node the editor draws. Returns false when the builder is null, or when the build page carries no
+	 * graph -- the case that otherwise arranges nothing and reads as success.
 	 */
 	bool LayoutGraph(UMetaSoundBuilderBase* Builder, int32& OutNodesPositioned);
 
