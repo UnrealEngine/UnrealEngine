@@ -66,6 +66,33 @@ TArray<FString> FGpuData::MakeLoadWarnings() const
 		Warnings.Add(FString::Printf(TEXT("GPU: %u queue declarations with another name were ignored: the first name is kept (%s)."),
 			Errors.NumRedeclarations, *FormatGpuQueueCounts(*this, &FGpuDataErrors::NumRedeclarations)));
 	}
+	if (Errors.NumEventsBeforeQueueSpec > 0)
+	{
+		Warnings.Add(FString::Printf(TEXT("GPU: %llu work, wait and breadcrumb begin and end events were dropped: they came before their queue was declared (%s)."),
+			Errors.NumEventsBeforeQueueSpec, *FormatGpuQueueCounts(*this, &FGpuDataErrors::NumEventsBeforeQueueSpec)));
+	}
+	if (!NumEventsByUndeclaredQueue.IsEmpty())
+	{
+		TArray<uint32> QueueIds;
+		NumEventsByUndeclaredQueue.GetKeys(QueueIds);
+		QueueIds.Sort();
+		uint64 NumEvents = 0;
+		TArray<FString> Parts;
+		for (uint32 QueueId : QueueIds)
+		{
+			const uint64 Count = NumEventsByUndeclaredQueue[QueueId];
+			NumEvents += Count;
+			Parts.Add(FString::Printf(TEXT("queue id %u: %llu"), QueueId, Count));
+		}
+		Warnings.Add(FString::Printf(TEXT("GPU: %llu work, wait and breadcrumb begin and end events were dropped: their queue is not declared in the trace (%s)."),
+			NumEvents, *FString::Join(Parts, TEXT(", "))));
+	}
+	// Last: it can refer to the warnings before it.
+	FString NoKeptIntervals = MakeNoKeptIntervalsWarning();
+	if (!NoKeptIntervals.IsEmpty())
+	{
+		Warnings.Add(MoveTemp(NoKeptIntervals));
+	}
 	return Warnings;
 }
 
@@ -77,6 +104,39 @@ bool FGpuData::HasGpuWork() const
 bool FGpuData::HasGpuWait() const
 {
 	return NumWaitIntervals > 0;
+}
+
+bool FGpuData::HasNoGpuScopes() const
+{
+	return !Queues.IsEmpty() && NumWorkEvents == 0 && NumBreadcrumbs == 0 && Errors.NumEventsBeforeQueueSpec == 0
+		&& NumEventsByUndeclaredQueue.IsEmpty();
+}
+
+bool FGpuData::HasDroppedGpuEvents() const
+{
+	return Errors.NumFrameDecodeFailures > 0 || Errors.NumScopesWithNoMetadata > 0 || Errors.NumEndsWithNoOpenScope > 0
+		|| Errors.NumEventsBeforeQueueSpec > 0 || !NumEventsByUndeclaredQueue.IsEmpty();
+}
+
+FString FGpuData::MakeNoKeptIntervalsWarning() const
+{
+	const bool bDroppedEvents = HasDroppedGpuEvents();
+	if (NumWorkIntervals > 0 || NumWaitIntervals > 0 || (NumFrameZeroIntervals == 0 && !bDroppedEvents))
+	{
+		return FString();
+	}
+	const TCHAR* const FrameZeroText = TEXT("Frame 0 is the work before the queue's first frame boundary, or before its second when the trace starts with the engine.");
+	if (!bDroppedEvents)
+	{
+		return FString::Printf(TEXT("GPU: the trace has no GPU times: all its %llu work and wait intervals are in GPU frame 0, which the GPU tools leave out, as it is not one whole frame. %s"),
+			NumFrameZeroIntervals, FrameZeroText);
+	}
+	if (NumFrameZeroIntervals == 0)
+	{
+		return TEXT("GPU: the trace has no GPU times: no GPU work or wait interval was kept, and GPU events were dropped while loading, as the GPU warnings before this one say.");
+	}
+	return FString::Printf(TEXT("GPU: the trace has no GPU times: no GPU work or wait interval was kept. %llu work and wait intervals are in GPU frame 0, which the GPU tools leave out, as it is not one whole frame, and GPU events were dropped while loading, as the GPU warnings before this one say. %s"),
+		NumFrameZeroIntervals, FrameZeroText);
 }
 
 void FGpuData::GetTimeSpan(double& OutStart, double& OutEnd) const

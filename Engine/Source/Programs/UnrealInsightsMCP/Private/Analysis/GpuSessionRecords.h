@@ -22,6 +22,7 @@ struct FGpuDataErrors
 	uint32 NumOpenAtEnd = 0;            // work scopes still open at the end of the trace, ended at the last time
 	uint64 NumUnnamedBreadcrumbs = 0;   // breadcrumb events whose timer never got a name
 	uint32 NumRedeclarations = 0;       // QueueSpec events for a known queue id with a different name, ignored
+	uint64 NumEventsBeforeQueueSpec = 0; // work, wait and breadcrumb begin and end events dropped: before the QueueSpec
 
 	void Add(const FGpuDataErrors& Other)
 	{
@@ -32,6 +33,7 @@ struct FGpuDataErrors
 		NumOpenAtEnd += Other.NumOpenAtEnd;
 		NumUnnamedBreadcrumbs += Other.NumUnnamedBreadcrumbs;
 		NumRedeclarations += Other.NumRedeclarations;
+		NumEventsBeforeQueueSpec += Other.NumEventsBeforeQueueSpec;
 	}
 };
 
@@ -125,6 +127,11 @@ struct FGpuData
 	uint64 NumWaitIntervals = 0;
 	double EarliestStartTime = TNumericLimits<double>::Max();
 	double LatestEndTime = TNumericLimits<double>::Lowest();
+	uint64 NumWorkEvents = 0;         // GpuWork and GpuWait begin and end events, also those of dropped intervals
+	uint64 NumFrameZeroIntervals = 0; // GpuWork and GpuWait intervals of GPU frame 0, dropped (see MakeNoKeptIntervalsWarning)
+	// Queue id --> the work, wait and breadcrumb begin and end events of a queue with no QueueSpec in the trace, dropped.
+	// Such a queue is not in Queues.
+	TMap<uint32, uint64> NumEventsByUndeclaredQueue;
 
 	// Per-frame values, built by BuildFrames after loading, read-only afterwards.
 	TArray<FGpuFrame> Frames;                 // in StartTime order (equal times: lower frame number first)
@@ -134,11 +141,32 @@ struct FGpuData
 	uint64 NumBreadcrumbs = 0;                // breadcrumbs of all timers, unnamed ones too, all queues
 
 	// The problems in the GPU data found while loading the trace: one string for each kind with a count above 0,
-	// with the queues. Empty for good data.
+	// with the queues (the ids of those not declared), then MakeNoKeptIntervalsWarning. Empty for good data.
 	TArray<FString> MakeLoadWarnings() const;
 
 	bool HasGpuWork() const;
 	bool HasGpuWait() const;
+
+	// True when the trace declares GPU queues but has no GpuWork, GpuWait or breadcrumb scope, kept or dropped, so there
+	// is no GPU time. The null RHI (-nullrhi) declares one graphics queue and sends only frame boundaries. A scope before
+	// its queue's QueueSpec, or on a queue with none, counts too (NumEventsBeforeQueueSpec, NumEventsByUndeclaredQueue).
+	// TraceServices' analyzer drops a work end without its begin (a trace that starts inside a scope) before the provider
+	// sees it: such an end is not a scope.
+	bool HasNoGpuScopes() const;
+
+	// True when GPU work, wait or breadcrumb events were dropped while loading for a reason other than GPU frame 0: no
+	// frame number, no metadata, an end with no open scope, before their queue's QueueSpec, or on a queue without one.
+	// Each reason has its load warning.
+	bool HasDroppedGpuEvents() const;
+
+	// For GPU data with GpuWork or GpuWait intervals in GPU frame 0, which is dropped, or with dropped events
+	// (HasDroppedGpuEvents), but no interval kept: says that the trace has no GPU times. When frame 0 holds all the
+	// intervals, that this is why; else, that no interval was kept, how many frame 0 holds, and that events were dropped,
+	// as the load warnings before it say. Empty for any other GPU data. The analyzer gives work the frame number of its
+	// queue's last frame boundary, 0 before the first; a boundary carries the number of the frame it ends, and the
+	// engine's first frame is 0, so in a trace from the engine's start frame 0 lasts until the second boundary. Frame 0
+	// is dropped in every trace; it leaves no GPU time only when it holds all the intervals.
+	FString MakeNoKeptIntervalsWarning() const;
 
 	// The earliest interval start and the latest interval end, on any queue. 0 and 0 when there is no interval.
 	void GetTimeSpan(double& OutStart, double& OutEnd) const;

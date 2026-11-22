@@ -1,7 +1,8 @@
 """GPU data of trace_open with include_gpu: the GPU queues as trace_gpu_queues gives them (work or wait); the GPU
 counters in trace_counter_values; the warnings of the trace_open answer (problems in the GPU data found at load);
 include_gpu and has_gpu_data true in the trace_open answer. Expected values come from the same run, not from one trace.
-Needs UIMCP_TEST_GPU_TRACE, a trace with GPU events (-trace=gpu,frame,cpu). Any platform."""
+Needs UIMCP_TEST_GPU_TRACE, a trace with GPU events (-trace=gpu,frame,cpu) from a real RHI: a -nullrhi run has a GPU
+queue but no GPU work, and fails the queues section. Any platform."""
 import itertools
 import os
 
@@ -65,10 +66,19 @@ need(not is_error and gpu_answer.get("queues"),
 queues = gpu_answer["queues"]
 for queue in queues:
     info(str(queue))
-# Catches GPU data that loads empty: test_gpu_tools.py passes on all-zero queues.
-check(any(queue.get("work_count", 0) > 0 or queue.get("wait_ms", 0) > 0 for queue in queues),
-      f"the queues have work or wait (work_count {[q.get('work_count') for q in queues]}, wait_ms "
-      f"{[q.get('wait_ms') for q in queues]})")
+# Catches GPU data that loads empty: test_gpu_tools.py passes on all-zero queues. A -nullrhi run has no GPU work
+# either: the null RHI declares one graphics queue and sends only frame boundaries.
+has_activity = any(queue.get("work_count", 0) > 0 or queue.get("wait_ms", 0) > 0 for queue in queues)
+hint = ""
+if not has_activity:
+    session_info = tool_json(p.tool(next(rids), "call_tool", {"toolset_name": "trace-cpu", "tool_name": "trace_session_info",
+                                                              "arguments": {}}, timeout=60))
+    # FParse::Param takes a switch with - or /.
+    if {"-nullrhi", "/nullrhi"} & set(str(session_info.get("command_line", "")).lower().split()):
+        hint = ("; the trace is from a -nullrhi run, which has no GPU work: set UIMCP_TEST_GPU_TRACE to a capture "
+                "with a real RHI")
+check(has_activity, f"the queues have work or wait (work_count {[q.get('work_count') for q in queues]}, wait_ms "
+                    f"{[q.get('wait_ms') for q in queues]}){hint}")
 
 section("counters: the analyzer's per-queue counters reach trace_counter_values")
 working = [queue for queue in queues if queue["work_count"] > 0]

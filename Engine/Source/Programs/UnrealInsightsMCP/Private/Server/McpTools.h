@@ -61,8 +61,10 @@ namespace McpTools
 	 *               bIncludeVerse is true, also {include_verse, has_verse_data,
 	 *               verse_sample_count}; when (and only when) bIncludeGpu is true, also
 	 *               {include_gpu, has_gpu_data} -- withheld otherwise so the default result
-	 *               keeps its existing key set. When bIncludeVerse is false and the
-	 *               trace carries Verse samples, also {verse_samples_present, verse_hint}.
+	 *               keeps its existing key set; warnings, present only when the GPU data has
+	 *               problems, its queues have no GPU scope, or none of its intervals was kept, lists them.
+	 *               When bIncludeVerse is false and the trace carries Verse samples, also
+	 *               {verse_samples_present, verse_hint}.
 	 *               session_id is the id the other tools take for this trace; evicted, present only
 	 *               when the session caps freed traces for this one (before the load, or after it by
 	 *               ApplySessionCaps), lists them as {session_id, file}; an error result carries it too,
@@ -395,7 +397,10 @@ namespace McpTools
 	 *                   one fully outside the GPU data, is empty (end = start = the nearest data edge).
 	 * @return JSON: {range:{start_s, end_s, range_ms}, queue_count, queues:[{name, gpu, type,
 	 *               index, work_count, zero_length_work_count, busy_ms, wait_ms, idle_ms,
-	 *               busy_pct, wait_pct, idle_pct, avg_busy_ms_per_frame}]}.
+	 *               busy_pct, wait_pct, idle_pct, avg_busy_ms_per_frame}], warnings}. warnings only
+	 *               for GPU data with no GPU time (all values 0): queues without GPU scopes, or no interval
+	 *               kept (all in frame 0, or events dropped while loading), with the trace_open warning
+	 *               about them, and for dropped events the trace_open warnings that say why.
 	 *               Errors: trace not loaded; opened without include_gpu; no GPU queue.
 	 */
 	FString TraceGpuQueues(const FInsightsTraceSession& Session, double StartTime, double EndTime, bool& bOutIsError);
@@ -417,7 +422,9 @@ namespace McpTools
 	 *               warnings}. Distributions are {min, avg, p50, p95, p99, max}; idle_ms has only
 	 *               {min, avg, p50}. With no frame in the range: no first_frame_s, last_frame_s or
 	 *               distributions. warnings only when there is at least one.
-	 *               Errors: trace not loaded; opened without include_gpu; no GPU queue; no GpuWork.
+	 *               Errors: trace not loaded; opened without include_gpu; no GPU queue; no GpuWork (for
+	 *               queues without any GPU scope or with no interval kept, the trace_open warning about
+	 *               them, and for dropped events the trace_open warnings that say why, joined).
 	 */
 	FString TraceGpuFrameSummary(const FInsightsTraceSession& Session, double BudgetMs, bool bBudgetGiven, double StartTime, double EndTime, int32 TopN, bool& bOutIsError);
 
@@ -434,7 +441,10 @@ namespace McpTools
 	 *               max_queue_over_budget_count, max_queue_over_budget_pct, gpu_counters, warnings}.
 	 *               queues and the frame values are the same as trace_gpu_queues and
 	 *               trace_gpu_frame_summary with no time arguments. With no GPU queue: only
-	 *               {gpu_data:"none", warnings}, not an error. With no GpuWork: no frame values,
+	 *               {gpu_data:"none", warnings}, not an error; warnings: that there is no GPU data,
+	 *               then those of trace_open. gpu_data is "empty" for queues without
+	 *               GPU scopes (FGpuData::HasNoGpuScopes), else "available". warnings: those of the
+	 *               frame values, then those of trace_open. With no GpuWork: no frame values,
 	 *               from gpu_frame_count to max_queue_over_budget_pct. With no frame: no first_frame_s,
 	 *               last_frame_s or distributions. warnings only when there is at least one.
 	 *               Errors: trace not loaded; opened without include_gpu.
