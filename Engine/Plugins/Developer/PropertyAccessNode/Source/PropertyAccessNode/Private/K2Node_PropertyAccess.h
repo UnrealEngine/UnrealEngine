@@ -65,6 +65,8 @@ public:
 	virtual FString ResolveReferenceValue(const FString& Value, IK2Node_ReferenceIdentityInterface* NodeToConfigure, FString& OutError) const override;
 
 private:
+	friend class FAnimGraphEditorUtils;
+
 	/** Path that this access exposes */
 	UPROPERTY()
 	TArray<FString> Path;
