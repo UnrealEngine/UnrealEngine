@@ -114,11 +114,22 @@ void FIKRigSetTransform::OnGoalMovedToDifferentBone(const FName& InGoalName, con
 
 FIKRigSetTransformSettings UIKRigSetTransformController::GetSolverSettings()
 {
+	if (!HasSolver(TEXT("GetSolverSettings")))
+	{
+		return FIKRigSetTransformSettings();
+	}
+
 	return *static_cast<FIKRigSetTransformSettings*>(SolverToControl->GetSolverSettings());
 }
 
 void UIKRigSetTransformController::SetSolverSettings(FIKRigSetTransformSettings InSettings)
 {
+	if (!HasSolver(TEXT("SetSolverSettings")))
+	{
+		return;
+	}
+
+	FScopedSolverEdit Edit(*this);
 	SolverToControl->SetSolverSettings(&InSettings);
 }
 

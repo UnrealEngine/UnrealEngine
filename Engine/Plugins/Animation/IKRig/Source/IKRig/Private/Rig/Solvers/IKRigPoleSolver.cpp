@@ -11,6 +11,8 @@
 void FIKRigPoleSolver::Initialize(const FIKRigSkeleton& InIKRigSkeleton)
 {
 	Chain.Empty();
+	// a solver is initialized again after every edit, so start the children over rather than adding them a second time
+	ChildrenToUpdate.Reset();
 	
 	int32 BoneIndex = InIKRigSkeleton.GetBoneIndexFromName(Settings.EndBone);
 	const int32 RootIndex = InIKRigSkeleton.GetBoneIndexFromName(Settings.StartBone);
@@ -212,11 +214,22 @@ FName FIKRigPoleSolver::GetEndBone() const
 
 FIKRigPoleSolverSettings UIKRigPoleSolverController::GetSolverSettings()
 {
+	if (!HasSolver(TEXT("GetSolverSettings")))
+	{
+		return FIKRigPoleSolverSettings();
+	}
+
 	return *static_cast<FIKRigPoleSolverSettings*>(SolverToControl->GetSolverSettings());
 }
 
 void UIKRigPoleSolverController::SetSolverSettings(FIKRigPoleSolverSettings InSettings)
 {
+	if (!HasSolver(TEXT("SetSolverSettings")))
+	{
+		return;
+	}
+
+	FScopedSolverEdit Edit(*this);
 	SolverToControl->SetSolverSettings(&InSettings);
 }
 

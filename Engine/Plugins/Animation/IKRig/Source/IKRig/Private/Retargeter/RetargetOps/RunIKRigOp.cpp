@@ -208,6 +208,12 @@ bool FIKRetargetRunIKRigOp::Initialize(
 	GoalBoneIndicesMap.Reset();
 	for (UIKRigEffectorGoal* Goal : Settings.IKRigAsset->GetGoalArray())
 	{
+		// an undo can leave a goal entry that garbage collection then nulls (the IK Rig processor skips these too)
+		if (!Goal)
+		{
+			continue;
+		}
+
 		const int32 BoneIndex = InTargetSkeleton.FindBoneIndexByName(Goal->BoneName);
 		if (BoneIndex != INDEX_NONE)
 		{
@@ -230,7 +236,7 @@ bool FIKRetargetRunIKRigOp::Initialize(
 			
 			for (UIKRigEffectorGoal* Goal : AllGoals)
 			{
-				if (Goal->GoalName != Chain.IKGoalName)
+				if (!Goal || Goal->GoalName != Chain.IKGoalName)
 				{
 					continue;
 				}

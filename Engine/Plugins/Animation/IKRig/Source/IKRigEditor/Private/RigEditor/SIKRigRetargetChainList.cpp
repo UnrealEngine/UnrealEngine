@@ -55,6 +55,12 @@ void SIKRigRetargetChainRow::Construct(
 	const TArray<UIKRigEffectorGoal*>& AssetGoals =  IKRigAsset->GetGoalArray();
 	for (const UIKRigEffectorGoal* Goal : AssetGoals)
 	{
+		// an undo can leave a goal entry that garbage collection then nulls
+		if (!Goal)
+		{
+			continue;
+		}
+
 		GoalOptions.Add(MakeShareable(new FString(Goal->GoalName.ToString())));
 	}
 
