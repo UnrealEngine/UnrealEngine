@@ -3285,6 +3285,29 @@ void FToolsetLibrarySpec::Define()
 			TestTrue(TEXT("Error names the refused value"), Error.Contains(TEXT("got 43")));
 		});
 
+		It(TEXT("takes an array holding an out-of-range element when it is written back unchanged, and refuses one that has changed"), [this, SetAndCaptureError]()
+		{
+			UToolsetBoundsTestObject* Object = NewObject<UToolsetBoundsTestObject>();
+			Object->BoundedInts = { 1, 42 };
+			TestTrue(TEXT("Writing the live array back succeeds"), UToolsetLibrary::SetObjectProperties(Object, TEXT(R"json({"BoundedInts": [1, 42]})json")));
+			TestEqual(TEXT("Live array kept"), Object->BoundedInts, TArray<int32>({ 1, 42 }));
+
+			// The array is taken whole or refused whole: adding a valid element does not excuse the element already out of range.
+			bool bSet = true;
+			FString Error = SetAndCaptureError(Object, TEXT(R"json({"BoundedInts": [1, 42, 3]})json"), bSet);
+			TestFalse(TEXT("Appending a valid element reports failure"), bSet);
+			TestEqual(TEXT("Live array still kept"), Object->BoundedInts, TArray<int32>({ 1, 42 }));
+			TestTrue(TEXT("Error names the element already out of range"), Error.Contains(TEXT("BoundedInts[1]")) && Error.Contains(TEXT("got 42")));
+
+			Error = SetAndCaptureError(Object, TEXT(R"json({"BoundedInts": [1, 43]})json"), bSet);
+			TestFalse(TEXT("Changing the element to another bad value reports failure"), bSet);
+			TestEqual(TEXT("Live array kept again"), Object->BoundedInts, TArray<int32>({ 1, 42 }));
+			TestTrue(TEXT("Error names the refused value"), Error.Contains(TEXT("got 43")));
+
+			TestTrue(TEXT("Correcting the element, without changing the size, succeeds"), UToolsetLibrary::SetObjectProperties(Object, TEXT(R"json({"BoundedInts": [1, 2]})json")));
+			TestEqual(TEXT("Array written"), Object->BoundedInts, TArray<int32>({ 1, 2 }));
+		});
+
 		It(TEXT("checks the shape of a value before its bounds"), [this, SetAndCaptureError]()
 		{
 			UToolsetBoundsTestObject* Object = NewObject<UToolsetBoundsTestObject>();
