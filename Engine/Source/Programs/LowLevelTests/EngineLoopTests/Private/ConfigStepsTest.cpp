@@ -1,0 +1,40 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "EngineLoopSteps.inl"
+
+#include "HAL/PlatformOutputDevices.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
+#include "TestRunner.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+namespace UE::EngineLoop
+{
+
+// Starts and stops the process, which can be done once, so this is the only test of its target.
+TEST_CASE("EngineLoop::Process::Config", "[EngineLoop][Process]")
+{
+	FContext Context;
+	{
+		const FOutputDeviceError* BroadcastError = nullptr;
+		const FDelegateHandle Handle = FCoreDelegates::OnOutputDevicesInit.AddLambda([&BroadcastError] { BroadcastError = GError; });
+
+		FLoop Loop(Context);
+		Loop.Add(GetProcessSteps());
+		Loop.Add(GetCoreSteps());
+		Loop.Require({ Steps::Config });
+		REQUIRE(Loop.Init());
+		FCoreDelegates::OnOutputDevicesInit.Remove(Handle);
+		CHECK(BroadcastError == FPlatformOutputDevices::GetError());
+		REQUIRE(GConfig != nullptr);
+		CHECK(GConfig->IsReadyForUse());
+		CHECK(FCoreDelegates::GetOnPakFileMounted2().IsBound());
+	}
+	CHECK(GConfig == nullptr);
+	CHECK(!Context.IsExitRequested());
+}
+
+} // namespace UE::EngineLoop
+
+LLT_MAIN
