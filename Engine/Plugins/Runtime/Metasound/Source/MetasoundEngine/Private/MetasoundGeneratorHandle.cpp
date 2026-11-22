@@ -208,6 +208,16 @@ namespace Metasound
 		return 0;
 	}
 
+	float FMetasoundGeneratorHandle::GetRelativeRenderCost() const
+	{
+		if (const TSharedPtr<FMetasoundGenerator> PinnedGenerator = Generator.Pin())
+		{
+			return PinnedGenerator->GetRelativeRenderCost();
+		}
+
+		return 0.f;
+	}
+
 	FString FMetasoundGeneratorHandle::ToString() const
 	{
 		if (!IsValid())
@@ -867,6 +877,16 @@ double UMetasoundGeneratorHandle::GetCPUCoreUtilization() const
 	}
 
 	return 0;
+}
+
+float UMetasoundGeneratorHandle::GetRelativeRenderCost() const
+{
+	if (IsValid())
+	{
+		return GeneratorHandle->GetRelativeRenderCost();
+	}
+
+	return 0.f;
 }
 
 bool UMetasoundGeneratorHandle::InitGeneratorHandle(TWeakObjectPtr<UAudioComponent>&& AudioComponent)
