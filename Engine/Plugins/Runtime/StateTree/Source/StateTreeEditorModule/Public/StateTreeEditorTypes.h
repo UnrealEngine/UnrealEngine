@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Math/Color.h"
 #include "Misc/Guid.h"
@@ -11,7 +13,10 @@
 #include "StateTreeDelegate.h"
 #include "StateTreePropertyBindings.h"
 #include "UObject/Class.h"
+#include "UObject/ObjectPtr.h"
 #include "StateTreeEditorTypes.generated.h"
+
+class UStateTreeState;
 
 /** A binding address and its owner. Plain identity fields expose the path's editor-only identity to script. */
 USTRUCT(meta = (PythonType))
@@ -69,6 +74,70 @@ struct FStateTreeBindingInfo
 
 	UPROPERTY(meta = (PythonReadOnly))
 	FString Description;
+};
+
+/** What UStateTreeEditingSubsystem::RepairEditorData changed in a State Tree's editor data. */
+USTRUCT(meta = (PythonType))
+struct FStateTreeRepairReport
+{
+	GENERATED_BODY()
+
+	/** Whether the editor data changed at all, including by fixes not listed below, such as a state link renamed to match its state. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bModified = false;
+
+	/** States whose parent or outer did not match the hierarchy and was corrected. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<TObjectPtr<UStateTreeState>> ReparentedStates;
+
+	/** Nodes that shared their ID with another node and were given a new one. Their bindings were copied to the new ID. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TMap<FGuid, FGuid> NewNodeIDToPreviousID;
+
+	/**
+	 * IDs of the nodes the pass removed, such as tasks or conditions the schema does not allow. Bindings into them are removed by the
+	 * next repair or compile, so they are not in RemovedBindingCount.
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FGuid> RemovedNodes;
+
+	/** Bindings removed because their target no longer resolves, or because another binding already covers their target. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 RemovedBindingCount = 0;
+};
+
+/** Estimated runtime memory of one part of a compiled State Tree, as the editor's Statistics panel lists it. Sizes are in bytes. */
+USTRUCT(meta = (PythonType))
+struct FStateTreeMemoryUsageInfo
+{
+	GENERATED_BODY()
+
+	/** The part's name in the Statistics panel, such as "State Tree Max" for the largest estimate of one running instance, or "State <name>" for a subtree. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Name;
+
+	/**
+	 * The root state of the subtree this part covers. None for the parts that cover the whole tree, and for a subtree whose root
+	 * state has been removed since the last compile.
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<UStateTreeState> State;
+
+	/** Nodes counted in this part's estimate. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 NodeCount = 0;
+
+	/** Estimated memory of this part. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 EstimatedMemoryUsage = 0;
+
+	/** Nodes in the largest subtree this part links to. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 ChildNodeCount = 0;
+
+	/** Estimated memory of the largest subtree this part links to. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 EstimatedChildMemoryUsage = 0;
 };
 
 /**
