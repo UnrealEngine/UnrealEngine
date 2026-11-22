@@ -7,16 +7,21 @@
 #include "HAL/Event.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
-#include "HAL/PlatformProperties.h"
 #include "HAL/PlatformTime.h"
 #include "Math/Color.h"
 #include "Math/IntPoint.h"
+#include "MediaToolsetVideo/FfmpegVideoBackends.h"
 #include "MediaToolsetVideo/MediaRequest.h"
 #include "MediaToolsetVideo/VideoFileWriter.h"
 #include "MediaToolsetVideo/VideoFrameReader.h"
 #include "MediaToolsetVideo/VideoRecording.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "VideoBackendSelection.h"
+
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
 
 #include <atomic>
 
@@ -100,6 +105,14 @@ BEGIN_DEFINE_SPEC(FVideoRecordingSpec, "AIAssistant.Toolsets.MediaToolset.Record
 
 	UE::MediaToolsetVideo::FVideoRecordingSettings MakeSettings(int64 QueueBudgetBytes = 0);
 
+	/**
+	 * Records into an ffmpeg child that never reads its stdin, waits until the worker is blocked writing a frame to
+	 * it, then checks that Discard and Join return promptly, far inside the stall watchdog's timeout, leaving nothing
+	 * on disk. With bPipeOutlivesChild the pipe stays open after the child dies, as when an unrelated process
+	 * inherited a copy of its read end.
+	 */
+	void TestDiscardUnblocksFfmpegWrite(bool bPipeOutlivesChild);
+
 	void OpenGates()
 	{
 		if (FakeState->OpenGate)
@@ -144,6 +157,118 @@ UE::MediaToolsetVideo::FVideoRecordingSettings FVideoRecordingSpec::MakeSettings
 	Settings.NominalFrameRate = 10.0;
 	Settings.QueueBudgetBytes = QueueBudgetBytes;
 	return Settings;
+}
+
+void FVideoRecordingSpec::TestDiscardUnblocksFfmpegWrite(bool bPipeOutlivesChild)
+{
+	using namespace UE::MediaToolsetVideo;
+	FString UnavailableReason;
+	if (!IsFfmpegWriterAvailable(UnavailableReason))
+	{
+		AddInfo(FString::Printf(TEXT("Skipped: the ffmpeg writer is unavailable. %s"), *UnavailableReason));
+		return;
+	}
+
+	constexpr double WatchdogSeconds = 600.0;
+	// The test's copy of ffmpeg's stdin read end, through which it sees frame bytes waiting in the pipe.
+	const TSharedRef<std::atomic<void*>> ChildStdInRead = MakeShared<std::atomic<void*>>(nullptr);
+	const TSharedRef<std::atomic<bool>> bWriting = MakeShared<std::atomic<bool>>(false);
+	FFfmpegWriterTestOptions Options;
+	Options.Encoder = TEXT("libx264");
+	Options.StallTimeoutSeconds = WatchdogSeconds;
+	Options.ArgumentsOverride = {
+		TEXT("-hide_banner"), TEXT("-nostdin"), TEXT("-loglevel"), TEXT("error"), TEXT("-re"),
+		TEXT("-f"), TEXT("lavfi"), TEXT("-i"), TEXT("color=c=black:s=16x16:r=1"),
+		TEXT("-f"), TEXT("null"), TEXT("-"),
+	};
+#if PLATFORM_WINDOWS
+	Options.OnChildStdInRead = [ChildStdInRead](void* ReadEnd)
+	{
+		*ChildStdInRead = ReadEnd;
+	};
+#endif
+	Options.OnStdInWrite = [bWriting]()
+	{
+		*bWriting = true;
+	};
+	FVideoRecording::SetWriterFactoryForTesting([Options]()
+	{
+		return CreateFfmpegVideoFileWriterForTesting(Options);
+	});
+	const auto CloseChildStdInRead = [ChildStdInRead]()
+	{
+		if (void* ReadEnd = ChildStdInRead->exchange(nullptr))
+		{
+			FPlatformProcess::ClosePipe(ReadEnd, nullptr);
+		}
+	};
+	// Bytes waiting in the pipe mean a write of a frame bigger than the pipe holds has begun and cannot finish.
+	// Elsewhere the best sign is that the write is about to begin.
+	const auto IsWriteBlocked = [ChildStdInRead, bWriting]()
+	{
+#if PLATFORM_WINDOWS
+		::DWORD Available = 0;
+		void* const ReadEnd = ChildStdInRead->load();
+		return ReadEnd && ::PeekNamedPipe(ReadEnd, nullptr, 0, nullptr, &Available, nullptr) && Available > 0;
+#else
+		return bWriting->load();
+#endif
+	};
+
+	FMediaRequestTracker Tracker(TEXT("RecordingTests"));
+	Tracker.Initialize();
+	// A frame larger than any pipe buffer, so writing one to a child that never reads blocks.
+	FVideoRecordingSettings Settings = MakeSettings();
+	Settings.Dimensions = FIntPoint(512, 512);
+	FRecordingRef Recording = FVideoRecording::Start(Tracker, Settings);
+	// The writer holds the first frame until the second arrives, then writes the first.
+	TestTrue(TEXT("The first frame queues"), Recording->EnqueueFrame(MakeRecordingFrame(Settings.Dimensions), 0.0));
+	TestTrue(TEXT("The second frame queues"), Recording->EnqueueFrame(MakeRecordingFrame(Settings.Dimensions), 0.1));
+
+	for (const double Deadline = FPlatformTime::Seconds() + 30.0; !IsWriteBlocked() && !Recording->TryJoin(); )
+	{
+		if (FPlatformTime::Seconds() > Deadline)
+		{
+			break;
+		}
+		FPlatformProcess::Sleep(0.005f);
+	}
+	if (!TestTrue(TEXT("The worker is blocked writing a frame to ffmpeg"), IsWriteBlocked()))
+	{
+		AddError(Recording->GetProgress().Error);
+		CloseChildStdInRead();
+		Recording->Discard();
+		Recording->Join();
+		Tracker.Shutdown();
+		return;
+	}
+	if (!bPipeOutlivesChild)
+	{
+		// Now ffmpeg holds the only read end, so killing it breaks the pipe.
+		CloseChildStdInRead();
+	}
+
+	const double StartSeconds = FPlatformTime::Seconds();
+	Recording->Discard();
+	// Bounded, so a write the discard fails to end fails this test rather than hanging the run.
+	bool bJoined = Recording->TryJoin();
+	for (const double Deadline = StartSeconds + 20.0; !bJoined && FPlatformTime::Seconds() < Deadline; bJoined = Recording->TryJoin())
+	{
+		FPlatformProcess::Sleep(0.005f);
+	}
+	const double ElapsedSeconds = FPlatformTime::Seconds() - StartSeconds;
+	// Releases the write if the discard did not, so the worker can be joined either way.
+	CloseChildStdInRead();
+	if (!bJoined)
+	{
+		Recording->Join();
+	}
+	TestTrue(TEXT("The discard ended the blocked write by itself"), bJoined);
+	TestTrue(FString::Printf(TEXT("Discard and Join took %.2f seconds, under 10 with the watchdog at %.0f"), ElapsedSeconds, WatchdogSeconds), ElapsedSeconds < 10.0);
+	TestTrue(TEXT("Discarded"), Recording->GetProgress().State == EVideoRecordingState::Discarded);
+	TestFalse(TEXT("No .mp4"), IFileManager::Get().FileExists(*Settings.FilesystemPath));
+	TestFalse(TEXT("No .partial"), IFileManager::Get().FileExists(*(Settings.FilesystemPath + TEXT(".partial"))));
+	Tracker.Shutdown();
 }
 
 void FVideoRecordingSpec::Define()
@@ -448,12 +573,18 @@ void FVideoRecordingSpec::Define()
 		Error.Reset();
 		TestEqual(TEXT("Without seams, IsSupported is the writer's own check"), FVideoRecording::IsSupported(Error), bPlatformSupported);
 		TestEqual(TEXT("And reports the writer's own error"), Error, PlatformError);
+		EVideoBackend Backend = EVideoBackend::MediaFoundation;
+		FString BackendError;
+		if (TestTrue(TEXT("r.MediaToolsetVideo.Backend names a backend"), GetSelectedVideoBackend(Backend, BackendError)))
+		{
+			FString BackendCheckError;
 #if MEDIATOOLSET_WITH_MEDIA_FOUNDATION
-		FString InstalledError;
-		TestEqual(TEXT("The writer's check is the Media Foundation install check"), bPlatformSupported, IsMediaFoundationInstalled(InstalledError));
+			const bool bBackendAvailable = Backend == EVideoBackend::Ffmpeg ? IsFfmpegWriterAvailable(BackendCheckError) : IsMediaFoundationInstalled(BackendCheckError);
 #else
-		TestTrue(FString::Printf(TEXT("Error '%s' names the platform"), *PlatformError), !bPlatformSupported && PlatformError.Contains(FString(FPlatformProperties::IniPlatformName())));
+			const bool bBackendAvailable = Backend == EVideoBackend::Ffmpeg && IsFfmpegWriterAvailable(BackendCheckError);
 #endif
+			TestEqual(TEXT("The writer's check is the selected backend's own check"), bPlatformSupported, bBackendAvailable);
+		}
 	});
 
 	It("NoFramesFailsWithoutFile", [this]()
@@ -503,6 +634,19 @@ void FVideoRecordingSpec::Define()
 		WaitForTerminal(Recording);
 		Tracker.Shutdown();
 	});
+
+	It("DiscardUnblocksAnFfmpegWriteThatIsNeverRead", [this]()
+	{
+		TestDiscardUnblocksFfmpegWrite(false);
+	});
+
+#if PLATFORM_WINDOWS
+	// Windows only: elsewhere an abort only kills the child, so a write whose pipe outlives it stays blocked.
+	It("DiscardUnblocksAnFfmpegWriteWhosePipeOutlivesTheChild", [this]()
+	{
+		TestDiscardUnblocksFfmpegWrite(true);
+	});
+#endif
 
 #if MEDIATOOLSET_WITH_MEDIA_FOUNDATION
 	It("RealWriterDiscardLeavesNothing", [this]()

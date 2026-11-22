@@ -3,7 +3,6 @@
 #include "MediaToolsetVideo/VideoFileWriter.h"
 
 #include "HAL/Platform.h"
-#include "HAL/PlatformProperties.h"
 
 #if MEDIATOOLSET_WITH_MEDIA_FOUNDATION
 
@@ -17,6 +16,7 @@
 #include "MediaToolsetVideoLog.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Paths.h"
+#include "VideoBackendSelection.h"
 
 #include "Windows/WindowsHWrapper.h"
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -87,12 +87,16 @@ namespace
 			{
 				continue;
 			}
+			// A processor without attributes cannot take the setting, but still converts colour, so the recording goes
+			// on; only its gaps may show the frame that ends them.
 			TComPtr<IMFAttributes> TransformAttributes;
 			Hr = Transform->GetAttributes(&TransformAttributes);
-			if (SUCCEEDED(Hr))
+			if (FAILED(Hr) || !TransformAttributes)
 			{
-				Hr = TransformAttributes->SetUINT32(MF_XVP_DISABLE_FRC, 1);
+				UE_LOGF(LogMediaToolsetVideo, Warning, "The video processor exposes no attributes (%ls), so its frame-rate conversion stays on.", *DescribeWriterHResult(Hr));
+				continue;
 			}
+			Hr = TransformAttributes->SetUINT32(MF_XVP_DISABLE_FRC, 1);
 			if (FAILED(Hr))
 			{
 				return Hr;
@@ -491,31 +495,9 @@ bool FWindowsVideoFileWriter::Finalize(FString& OutError)
 	return true;
 }
 
-TUniquePtr<IVideoFileWriter> IVideoFileWriter::Create()
+TUniquePtr<IVideoFileWriter> CreateMediaFoundationVideoFileWriter()
 {
 	return MakeUnique<FWindowsVideoFileWriter>();
-}
-
-bool IVideoFileWriter::IsSupported(FString& OutError)
-{
-	return IsMediaFoundationInstalled(OutError);
-}
-
-} // namespace UE::MediaToolsetVideo
-
-#else // MEDIATOOLSET_WITH_MEDIA_FOUNDATION
-
-namespace UE::MediaToolsetVideo
-{
-TUniquePtr<IVideoFileWriter> IVideoFileWriter::Create()
-{
-	return nullptr;
-}
-
-bool IVideoFileWriter::IsSupported(FString& OutError)
-{
-	OutError = FString::Printf(TEXT("Video recording is not supported on %s: it needs Windows Media Foundation."), *FString(FPlatformProperties::IniPlatformName()));
-	return false;
 }
 
 } // namespace UE::MediaToolsetVideo
