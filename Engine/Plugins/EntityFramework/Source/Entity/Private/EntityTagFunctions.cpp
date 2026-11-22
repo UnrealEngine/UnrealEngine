@@ -111,10 +111,24 @@ TOptional<EVerseTrue> ContainsAnyTag(const TNonNullPtr<const entity> InEntity, c
 	return TOptional<EVerseTrue>{};
 }
 
-TArray<TNonNullPtr<entity>> FindDescendantEntitiesWithTag(const TNonNullPtr<entity> InEntity, castable_subtype<tag> tag_type)
+// A null caller path is a native caller and is never filtered; a Verse caller path filters per Entity.EnforceAccessSpecifiers.
+TArray<TNonNullPtr<entity>> Private::FindDescendantEntitiesWithTagImpl(const TNonNullPtr<entity> InEntity, castable_subtype<tag> tag_type, const UE::Core::FWeakVersePath* CallerPath)
 {
 	TArray<TNonNullPtr<entity>> Results;
 	VERSE_TAG_RETURN_IF_NULL_TYPE(tag_type, InEntity, Results);
+
+	const bool bFilterAccess = CallerPath && CVarEnforceAccessSpecifiers.GetValueOnAnyThread();
+	// The tag component itself is not checked: this epic_internal implementation reads tags on the caller's behalf, so only the path to the entity matters.
+	// Tag caches are not path aware, so their hits are checked against the hierarchy between the query root and the entity.
+	auto AppendTagged = [&Results, &InEntity, CallerPath, bFilterAccess](const TArray<TNonNullPtr<entity>>& Tagged) {
+		for (const TNonNullPtr<entity>& Entity : Tagged)
+		{
+			if (!bFilterAccess || FForEachEntityHelper::IsDescendantAccessible(InEntity, Entity, *CallerPath))
+			{
+				Results.Emplace(Entity);
+			}
+		}
+	};
 
 	// If not in the scene or simple traversal is forced do a trivial (and expensive) traversal of all children not using any entity caches.
 	if (!InEntity->IsInScene() || UNLIKELY(GVerseEntityTagFunctionsUseSimpleEntityTraversal)
@@ -128,10 +142,18 @@ TArray<TNonNullPtr<entity>> FindDescendantEntitiesWithTag(const TNonNullPtr<enti
 			{
 				Results.Emplace(Entity);
 			}
-			return true;
+			return FForEachEntityHelper::EControlFlow::StepInto;
 		};
 
-		FForEachEntityHelper::ForEachEntityAndDescendants(InEntity, PerEntityFunctor, true);
+		PerEntityFunctor(InEntity);
+		if (CallerPath)
+		{
+			FForEachEntityHelper::VisitDescendants(InEntity, PerEntityFunctor, *CallerPath);
+		}
+		else
+		{
+			FForEachEntityHelper::VisitDescendants(InEntity, PerEntityFunctor);
+		}
 	}
 	// Expect the world to be set up as well as the tag_query_manager_component if the entity is in the scene.
 	else 
@@ -141,7 +163,7 @@ TArray<TNonNullPtr<entity>> FindDescendantEntitiesWithTag(const TNonNullPtr<enti
 		if (ensure(EntityRegistry))
 		{
 			tag_query_manager_component* RootTagQueryManagerComponent = nullptr;
-			auto PerEntityRegistryFunctor = [&Results, &tag_type, &RootTagQueryManagerComponent](TNonNullPtr<IEntityRegistryQueryHelper> EntityRegistryQueryHelper) {
+			auto PerEntityRegistryFunctor = [&Results, &tag_type, &RootTagQueryManagerComponent, &AppendTagged](TNonNullPtr<IEntityRegistryQueryHelper> EntityRegistryQueryHelper) {
 				for (component* C : EntityRegistryQueryHelper->FindComponents(tag_query_manager_component::StaticClass()))
 				{
 					tag_query_manager_component* TagQueryManagerComponent = static_cast<tag_query_manager_component*>(C);
@@ -149,19 +171,19 @@ TArray<TNonNullPtr<entity>> FindDescendantEntitiesWithTag(const TNonNullPtr<enti
 					// If this is the iteration we found the RootTagQueryManagerComponent we should skip it here, it has been taken care of in the PerEntityFunctor.
 					if (TagQueryManagerComponent != RootTagQueryManagerComponent)
 					{
-						Results.Append(TagQueryManagerComponent->FindEntitiesWithTag(tag_type));
+						AppendTagged(TagQueryManagerComponent->FindEntitiesWithTag(tag_type));
 					}
 				}
 				};
 
-			auto PerEntityFunctor = [&Results, &tag_type, &RootTagQueryManagerComponent](TNonNullPtr<entity> Entity) {
+			auto PerEntityFunctor = [&Results, &tag_type, &RootTagQueryManagerComponent, &AppendTagged](TNonNullPtr<entity> Entity) {
 				// If we haven't found a tag_query_manager_component at this point we need to look for it. Once we have found one we should stop looking, if there are more nested simulations under us the PerEntityRegistryFunctor will take care of all those tagged entities. 
 				if (!RootTagQueryManagerComponent)
 				{
 					if (tag_query_manager_component* TagQueryManagerComponent = Entity->GetComponentByType<tag_query_manager_component>())
 					{
 						RootTagQueryManagerComponent = TagQueryManagerComponent;
-						Results.Append(TagQueryManagerComponent->FindEntitiesWithTag(tag_type));
+						AppendTagged(TagQueryManagerComponent->FindEntitiesWithTag(tag_type));
 					}
 					else if (Entity->ContainsTag(tag_type))
 					{
@@ -170,11 +192,28 @@ TArray<TNonNullPtr<entity>> FindDescendantEntitiesWithTag(const TNonNullPtr<enti
 				}
 			};
 
-			EntityRegistry->TraverseDescendantEntityHierarchy(InEntity, PerEntityFunctor, PerEntityRegistryFunctor);
+			if (CallerPath)
+			{
+				EntityRegistry->TraverseDescendantEntityHierarchy(InEntity, PerEntityFunctor, PerEntityRegistryFunctor, *CallerPath);
+			}
+			else
+			{
+				EntityRegistry->TraverseDescendantEntityHierarchy(InEntity, PerEntityFunctor, PerEntityRegistryFunctor);
+			}
 		}
 	}
 
 	return Results;
+}
+
+TArray<TNonNullPtr<entity>> FindDescendantEntitiesWithTag(const TNonNullPtr<entity> InEntity, castable_subtype<tag> tag_type)
+{
+	return Private::FindDescendantEntitiesWithTagImpl(InEntity, tag_type, nullptr);
+}
+
+TArray<TNonNullPtr<entity>> FindDescendantEntitiesWithTag(const TNonNullPtr<entity> InEntity, castable_subtype<tag> tag_type, const UE::Core::FWeakVersePath& CallerPath)
+{
+	return Private::FindDescendantEntitiesWithTagImpl(InEntity, tag_type, &CallerPath);
 }
 
 TArray<TNonNullPtr<entity>> FindAncestorEntitiesWithTag(const TNonNullPtr<entity> InEntity, castable_subtype<tag> tag_type)
@@ -221,7 +260,7 @@ namespace verse
 
 TArray<TNonNullPtr<entity>> SceneGraph::operator_U_2eFindDescendantEntitiesWithTag_U(TNonNullPtr<entity> InEntity, castable_subtype<tag> tag_type)
 {
-	return EntityTagFunctions::FindDescendantEntitiesWithTag(InEntity, tag_type);
+	return EntityTagFunctions::FindDescendantEntitiesWithTag(InEntity, tag_type, UE::AccessSpecifier::GetCallerVersePath());
 }
 
 TArray<TNonNullPtr<entity>> SceneGraph::operator_U_2eFindAncestorEntitiesWithTag_U(TNonNullPtr<entity> InEntity, castable_subtype<tag> tag_type)

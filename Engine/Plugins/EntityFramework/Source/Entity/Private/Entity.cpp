@@ -58,6 +58,7 @@
 #include "SceneGraph.entity.gen.ipp"
 #include "SceneGraph.origin.gen.h"
 #include "SceneGraph.scene_event.gen.ipp"
+#include "SceneGraph.internal_access_specifier.gen.ipp"
 #include "Entity.gen.ipp"
 
 #include "Iris/ReplicationSystem/ReplicationFragment.h"
@@ -90,6 +91,8 @@
 #if WITH_EDITOR
 #include "VerseFields/VerseFieldsAPI.h"
 #endif
+
+#include "EntitySerializedDataAccess.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Entity)
 
@@ -191,6 +194,7 @@ namespace UE::Entity::TEDS::Private
 namespace verse
 {
 	TAutoConsoleVariable<bool> CVarRestrictedEntityMoveIsRuntimeError(TEXT("Entity.RestrictedEntityMoveIsRuntimeError"), false, TEXT("If true, moving a restricted entity causes a runtime error. Otherwise log a warning and silently skip."), ECVF_Default);
+	TAutoConsoleVariable<bool> CVarEnforceAccessSpecifiers(TEXT("Entity.EnforceAccessSpecifiers"), false, TEXT("If true, enforce access specifiers when attempting to get components and entities."), ECVF_Default);
 }
 
 #if WITH_EDITOR
@@ -1354,6 +1358,16 @@ TOptional<TNonNullPtr<entity>> entity::GetParent()
 
 void entity::AddEntities(TArray<TNonNullPtr<entity>> const& NewChildEntities)
 {
+	AddEntitiesWithAccess(NewChildEntities, {});
+}
+
+void entity::AddEntities(TArray<TNonNullPtr<verse::entity>> const& NewChildEntities, Einternal_access_specifier Specifier)
+{
+	AddEntitiesWithAccess(NewChildEntities, Specifier == Einternal_access_specifier::Public ? EVerseAccessLevel::Public : EVerseAccessLevel::EpicInternal);
+}
+
+void entity::AddEntitiesWithAccess(TArray<TNonNullPtr<entity>> const& NewChildEntities, TOptional<EVerseAccessLevel> AccessLevel)
+{
 	TArray<const TNotNull<entity*>> ValidatedNewChildEntities;
 	ValidatedNewChildEntities.Reserve(NewChildEntities.Num());
 
@@ -1384,7 +1398,7 @@ void entity::AddEntities(TArray<TNonNullPtr<entity>> const& NewChildEntities)
 
 	if (ValidatedNewChildEntities.Num())
 	{
-		AddEntitiesNative(ValidatedNewChildEntities);
+		AddEntitiesNative(ValidatedNewChildEntities, AccessLevel);
 	}
 }
 
@@ -1412,22 +1426,47 @@ entity::EOperationResult entity::RemoveFromParentInternal()
 TArray<TNonNullPtr<entity>> entity::GetEntities() const
 {
 	TArray<TNonNullPtr<entity>> Results;
+	GetEntities(Results, EEntityIterationFlags::IncludePending, UE::AccessSpecifier::GetCallerVersePath());
+	return Results;
+}
+
+TArray<TNonNullPtr<entity>> entity::GetEntitiesInternal() const
+{
+	TArray<TNonNullPtr<entity>> Results;
 	GetEntities(Results);
 	return Results;
 }
 
 void entity::GetEntities(TArray<TNonNullPtr<entity>>& Results, EEntityIterationFlags Flags) const
 {
+	GetEntitiesImpl(Results, Flags, nullptr);
+}
+
+void entity::GetEntities(TArray<TNonNullPtr<entity>>& Results, EEntityIterationFlags Flags, const UE::Core::FWeakVersePath& CallerPath) const
+{
+	GetEntitiesImpl(Results, Flags, &CallerPath);
+}
+
+void entity::GetEntitiesImpl(TArray<TNonNullPtr<entity>>& Results, EEntityIterationFlags Flags, const UE::Core::FWeakVersePath* CallerPath) const
+{
+	const bool bEnforceAccessSpecifiers = CallerPath && CVarEnforceAccessSpecifiers.GetValueOnAnyThread();
 	const bool bSkipValidCheck = !!(Flags & EEntityIterationFlags::SkipValidCheck);
 	const bool bIncludePending = !!(Flags & EEntityIterationFlags::IncludePending);
 
 	Results.Reserve(FEntitySerializedDataAccess::GetNumOwnedEntities(this));
-	FEntitySerializedDataAccess::ForEachOwnedEntity(this, [&Results, bSkipValidCheck](entity* Entity)
+	FEntitySerializedDataAccess::ForEachOwnedEntity(this, [&Results, CallerPath, bSkipValidCheck, bEnforceAccessSpecifiers](entity* Entity)
 	{
-		if (!bSkipValidCheck || IsValid(Entity))
+		if (bSkipValidCheck && !IsValid(Entity))
 		{
-			Results.Emplace(Entity);
+			return EIteration::Continue;
 		}
+	
+		if (bEnforceAccessSpecifiers && !Entity->IsDirectlyAccessible(*CallerPath))
+		{
+			return EIteration::Continue;
+		}
+		
+		Results.Emplace(Entity);
 		return EIteration::Continue;
 	}
 	, bSkipValidCheck);
@@ -1435,14 +1474,17 @@ void entity::GetEntities(TArray<TNonNullPtr<entity>>& Results, EEntityIterationF
 	if (bIncludePending)
 	{
 		// Look for all pending operations that could affect the results
-		ForEachEntityOperation(this, [&Results](const FEntityPendingOperation& Operation)
+		ForEachEntityOperation(this, [&Results, CallerPath, bEnforceAccessSpecifiers](const FEntityPendingOperation& Operation)
 		{
 			switch (Operation.Type)
 			{
 			case EEntityOperationType::AddEntity:
 				if (entity* PendingEntity = CastChecked<entity>(Operation.Object))
 				{
-					Results.Emplace(PendingEntity);
+					if (!bEnforceAccessSpecifiers || PendingEntity->IsDirectlyAccessible(*CallerPath))
+					{
+						Results.Emplace(PendingEntity);
+					}
 				}
 				break;
 			case EEntityOperationType::RemoveEntity:
@@ -1472,16 +1514,46 @@ bool entity::ContainsEntity(TNotNull<const entity*> Entity) const
 
 TOptional<TNonNullPtr<component>> entity::GetComponent(verse::castable_subtype<component> ComponentType)
 {
-	component* FoundComponent = GetComponentByClass(ComponentType.AsUEClassChecked());
+	const UClass* ComponentClass = ComponentType.AsUEClassChecked();
+	component* FoundComponent = GetComponentByClass(ComponentClass);
 	if (!FoundComponent)
 	{
 		return NullOpt;
 	}
 
-	return TNonNullPtr{FoundComponent};
+	if (!CVarEnforceAccessSpecifiers.GetValueOnAnyThread())
+	{
+		return TNonNullPtr{FoundComponent};
+	}
+
+	const UE::Core::FWeakVersePath CallerPath = UE::AccessSpecifier::GetCallerVersePath();
+	if (FoundComponent->IsDirectlyAccessible(CallerPath))
+	{
+		return TNonNullPtr{FoundComponent};
+	}
+
+	// Uniqueness is per key type, so a base type query can have other matches; return the first one the caller can see.
+	TArray<TNonNullPtr<component>> AccessibleComponents;
+	GetComponents(AccessibleComponents, EEntityIterationFlags::IncludePending, CallerPath);
+	for (const TNonNullPtr<component>& Component : AccessibleComponents)
+	{
+		if (Component->IsA(ComponentClass))
+		{
+			return Component;
+		}
+	}
+
+	return NullOpt;
 }
 
 TArray<TNonNullPtr<component>> entity::GetComponents() const
+{
+	TArray<TNonNullPtr<component>> Results;
+	GetComponents(Results, EEntityIterationFlags::IncludePending, UE::AccessSpecifier::GetCallerVersePath());
+	return Results;
+}
+
+TArray<TNonNullPtr<component>> entity::GetComponentsInternal() const
 {
 	TArray<TNonNullPtr<component>> Results;
 	GetComponents(Results);
@@ -1490,6 +1562,17 @@ TArray<TNonNullPtr<component>> entity::GetComponents() const
 
 void entity::GetComponents(TArray<TNonNullPtr<component>>& Results, EEntityIterationFlags Flags) const
 {
+	GetComponentsImpl(Results, Flags, nullptr);
+}
+
+void entity::GetComponents(TArray<TNonNullPtr<component>>& Results, EEntityIterationFlags Flags, const UE::Core::FWeakVersePath& CallerPath) const
+{
+	GetComponentsImpl(Results, Flags, &CallerPath);
+}
+
+void entity::GetComponentsImpl(TArray<TNonNullPtr<component>>& Results, EEntityIterationFlags Flags, const UE::Core::FWeakVersePath* CallerPath) const
+{
+	const bool bEnforceAccessSpecifiers = CallerPath && CVarEnforceAccessSpecifiers.GetValueOnAnyThread();
 	bool bSkipValidCheck = !!(Flags & EEntityIterationFlags::SkipValidCheck);
 	if (!bSkipValidCheck)
 	{
@@ -1499,26 +1582,37 @@ void entity::GetComponents(TArray<TNonNullPtr<component>>& Results, EEntityItera
 	const bool bIncludePending = !!(Flags & EEntityIterationFlags::IncludePending);
 
 	Results.Reserve(FEntitySerializedDataAccess::GetNumComponents(this));
-	FEntitySerializedDataAccess::ForEachComponent(this, [&Results, bSkipValidCheck](component* Component)
+	FEntitySerializedDataAccess::ForEachComponent(this, [&Results, CallerPath, bSkipValidCheck, bEnforceAccessSpecifiers](component* Component)
 	{
-		if (!bSkipValidCheck || IsValid(Component))
+		if (bSkipValidCheck && !IsValid(Component))
 		{
-			Results.Emplace(Component);
+			return EIteration::Continue;
 		}
+		
+		if (bEnforceAccessSpecifiers && !Component->IsDirectlyAccessible(*CallerPath))
+		{
+			return EIteration::Continue;
+		}
+		
+		Results.Emplace(Component);
 		return EIteration::Continue;
 	}, bSkipValidCheck);
 
 	if (bIncludePending)
 	{
 		// Look for all pending operations that could affect the results
-		ForEachEntityOperation(this, [&Results](const FEntityPendingOperation& Operation)
+		ForEachEntityOperation(this, [&Results, CallerPath, bEnforceAccessSpecifiers](const FEntityPendingOperation& Operation)
 		{
 			switch (Operation.Type)
 			{
 			case EEntityOperationType::AddComponent:
 			{
 				component* PendingComp = CastChecked<component>(Operation.Object);
-				Results.Emplace(PendingComp);
+				
+				if (!bEnforceAccessSpecifiers || PendingComp->IsDirectlyAccessible(*CallerPath))
+				{
+					Results.Emplace(PendingComp);
+				}
 			}
 			break;
 			case EEntityOperationType::RemoveComponent:
@@ -1549,13 +1643,23 @@ bool entity::ContainsComponent(TNotNull<const component*> Component) const
 
 void entity::AddComponents(TArray<TNonNullPtr<verse::component>> const& NewComponents)
 {
+	AddComponentsWithAccess(NewComponents, {});
+}
+
+void entity::AddComponents(TArray<TNonNullPtr<verse::component>> const& NewComponents, Einternal_access_specifier Specifier)
+{
+	AddComponentsWithAccess(NewComponents, Specifier == Einternal_access_specifier::Public ? EVerseAccessLevel::Public : EVerseAccessLevel::EpicInternal);
+}
+
+void entity::AddComponentsWithAccess(TArray<TNonNullPtr<component>> const& NewComponents, TOptional<EVerseAccessLevel> AccessLevel)
+{
 	TArray<TNotNull<component*>> NewComponentsArray;
 	NewComponentsArray.Reserve(NewComponents.Num());
 	for (TNonNullPtr<component> NewComponent : NewComponents)
 	{
 		NewComponentsArray.Emplace(NewComponent);
 	}
-	AddComponentsNative(NewComponentsArray);
+	AddComponentsNative(NewComponentsArray, AccessLevel);
 }
 
 void entity::RemoveComponents(TArray<TNonNullPtr<component>> const& ComponentsToRemove)
@@ -2792,7 +2896,7 @@ entity* entity::CreateEntityNative(const TSubclassOf<entity> EntityType, FName N
 	return Entity;
 }
 
-bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
+bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities, TOptional<EVerseAccessLevel> AccessLevel)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(entity::AddEntitiesInternal);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(SG_AddEntities);
@@ -2859,6 +2963,12 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
 				checkf(Entity->GetParentNative() == this, TEXT("Make sure if the parent is set to this entity"));
 			}
 
+			// Access only changes through a remove and re-add, which replicates it; an in-place update would leave clients on the old level.
+			if (AccessLevel && UE::AccessSpecifier::GetOwningFieldAccessSpecifier(NotNullGet(Entity)).GetAccess().Get(EVerseAccessLevel::Public) != *AccessLevel)
+			{
+				UE_LOGF(LogEntity, Warning, "%s: '%ls(0x%p)' adding '%ls(0x%p)' with access %ls ignored (already owned); remove and re-add the entity to change its access.", __FUNCTION__, *GetName(), this, *Entity->GetName(), static_cast<entity*>(Entity), *LexToString(*AccessLevel));
+			}
+
 			UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)' adding '%ls(0x%p)' skipped (already owned)", __FUNCTION__, *GetName(), this, *Entity->GetName(), static_cast<entity*>(Entity));
 			bResult = false;
 			continue;
@@ -2907,6 +3017,12 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
 		UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)' adding '%ls(0x%p)'", __FUNCTION__, *GetName(), this, *Entity->GetName(), static_cast<entity*>(Entity));
 		Entity->SetParentInternal(this);
 
+		// Apply the access now so no lifetime notification below can observe the child with its previous access.
+		if (AccessLevel)
+		{
+			UE::AccessSpecifier::SetOwningFieldAccessSpecifier(NotNullGet(Entity), FVerseAccessSpecifier(*AccessLevel));
+		}
+
 #if WITH_EDITOR
 		// ensure consistency of settings
 		ensureMsgf(!GetWorld() || GetWorld()->IsGameWorld() || GetSaveOwnedEntitiesAsExternalFiles() == !!Entity->GetExternalPackage() || Entity->HasAllFlags(RF_Transient), TEXT("Adding sub entity %s with inconsistent external packaging to %s"), *Entity->GetFullName(), *GetFullName());
@@ -2923,9 +3039,9 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
 		// Need to queue the operation on the previous parent because it needs to happen after the entity is removed from it.
 		// The previous parent is recorded rather than read back, since an invalid outer is not reported by GetParentNative().
 		QueueOperationForEntity(PendingMove.Value,
-			FEntityPendingOperation([NewParent=this, EntityToAdd=NotNullGet(PendingMove.Key)](TNotNull<entity*>)
+			FEntityPendingOperation([NewParent=this, EntityToAdd=NotNullGet(PendingMove.Key), AccessLevel](TNotNull<entity*>)
 			{
-				NewParent->AddEntityInternal(EntityToAdd);
+				NewParent->AddEntityInternal(EntityToAdd, AccessLevel);
 			}));
 	}
 
@@ -3046,9 +3162,9 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
 	return bResult;
 }
 
-bool entity::AddEntitiesNative(TArrayView<const TNotNull<entity*>> NewChildEntities)
+bool entity::AddEntitiesNative(TArrayView<const TNotNull<entity*>> NewChildEntities, TOptional<EVerseAccessLevel> AccessLevel)
 {
-	return AddEntitiesInternal(NewChildEntities);
+	return AddEntitiesInternal(NewChildEntities, AccessLevel);
 }
 
 bool entity::RemoveEntitiesNative(TArrayView<const TNotNull<entity*>> ChildEntities)
@@ -3257,7 +3373,7 @@ entity::EAddComponentResult entity::CanAddComponent(TNotNull<const component*> N
 	return EAddComponentResult::Ok;
 }
 
-bool entity::AddComponentsNative(TArrayView<const TNotNull<component*>> NewComponents)
+bool entity::AddComponentsNative(TArrayView<const TNotNull<component*>> NewComponents, TOptional<EVerseAccessLevel> AccessLevel)
 {
 	// All components that are valid to be added will be added. Other components are rejected.
 	TArray<TNotNull<component*>> ValidComponentsToAdd;
@@ -3276,6 +3392,12 @@ bool entity::AddComponentsNative(TArrayView<const TNotNull<component*>> NewCompo
 			continue;
 		case EAddComponentResult::TypeAlreadyPresent:
 			UE_LOGF(LogEntity, Warning, "A component of type(%ls) already exist on this entity(%ls)", *NewComponent->GetClass()->GetName(), *GetName());
+
+			// Access only changes through a remove and re-add, which replicates it; an in-place update would leave clients on the old level.
+			if (AccessLevel && ExistingEntity == this && UE::AccessSpecifier::GetOwningFieldAccessSpecifier(NotNullGet(NewComponent)).GetAccess().Get(EVerseAccessLevel::Public) != *AccessLevel)
+			{
+				UE_LOGF(LogEntity, Warning, "Adding component(%ls) with access %ls to entity(%ls) ignored (already owned); remove and re-add the component to change its access.", *NewComponent->GetClass()->GetName(), *LexToString(*AccessLevel), *GetName());
+			}
 			continue;
 		case EAddComponentResult::TypeAlreadyInList:
 			UE_LOGF(LogEntity, Warning, "A component of type(%ls) already exist on NewComponents array passed to entity(%ls)", *NewComponent->GetClass()->GetName(), *GetName());
@@ -3297,12 +3419,12 @@ bool entity::AddComponentsNative(TArrayView<const TNotNull<component*>> NewCompo
 
 		ValidComponentsToAdd.Emplace(NewComponent);
 	}
-	AddComponentsInternal(ValidComponentsToAdd);
+	AddComponentsInternal(ValidComponentsToAdd, AccessLevel);
 
 	return ValidComponentsToAdd.Num() == NewComponents.Num();
 }
 
-void entity::AddComponentsInternal(TArrayView<const TNotNull<component*>> NewComponents)
+void entity::AddComponentsInternal(TArrayView<const TNotNull<component*>> NewComponents, TOptional<EVerseAccessLevel> AccessLevel)
 {
 
 	// Note that the entities/components are added synchronously or to the pending operations, but
@@ -3349,6 +3471,12 @@ void entity::AddComponentsInternal(TArrayView<const TNotNull<component*>> NewCom
 
 		NewComponent->InitializeEntityPropertyInternal(this);
 
+		// Apply the access now so no lifetime notification below can observe the component with its previous access.
+		if (AccessLevel)
+		{
+			UE::AccessSpecifier::SetOwningFieldAccessSpecifier(NotNullGet(NewComponent), FVerseAccessSpecifier(*AccessLevel));
+		}
+
 		// Only take ownership if the outer is not already the current entity
 		if (NewComponent->GetOuter() != this)
 		{
@@ -3392,8 +3520,8 @@ void entity::AddComponentsInternal(TArrayView<const TNotNull<component*>> NewCom
 	// recursing through AddComponent calls we only initialize the new dependencies, not components being added
 	// up the callstack. If we didn't do this, then recursively adding a component in one call might mistakenly
 	// init other components in the NewComponents queue further up the callstack.
-	const int NewlyAddedComponentStartIndex = GetComponents().Num();
-	const int NewlyAddedEntityStartIndex = GetEntities().Num();
+	const int NewlyAddedComponentStartIndex = GetComponentsInternal().Num();
+	const int NewlyAddedEntityStartIndex = GetEntitiesInternal().Num();
 
 	if (bShouldNotifyInitialize)
 	{
@@ -3429,7 +3557,7 @@ void entity::AddComponentsInternal(TArrayView<const TNotNull<component*>> NewCom
 		// Entities and components could have been added as a result of the previous NotifyInitialized
 		// We now pull them through the AddedToScene phase in lockstep with the other newly 
 		// added components.
-		TArray<TNonNullPtr<component>> CurrentComponents = GetComponents();
+		TArray<TNonNullPtr<component>> CurrentComponents = GetComponentsInternal();
 		for (int I = NewlyAddedComponentStartIndex; I < CurrentComponents.Num(); I++)
 		{
 			component* Component = CurrentComponents[I];
@@ -3439,7 +3567,7 @@ void entity::AddComponentsInternal(TArrayView<const TNotNull<component*>> NewCom
 			}
 		}
 
-		TArray<TNonNullPtr<entity>> CurrentEntities = GetEntities();
+		TArray<TNonNullPtr<entity>> CurrentEntities = GetEntitiesInternal();
 		for (int I = NewlyAddedEntityStartIndex; I < CurrentEntities.Num(); I++)
 		{
 			entity* AddedEntity = CurrentEntities[I];
@@ -3455,7 +3583,7 @@ void entity::AddComponentsInternal(TArrayView<const TNotNull<component*>> NewCom
 		// This will limit the newly added component to BeganSimulation 
 		NotificationStateForReentrance = EEntityNotificationState::BeginningSimulation;
 
-		const TArray<TNonNullPtr<component>> CurrentComponents = GetComponents();
+		const TArray<TNonNullPtr<component>> CurrentComponents = GetComponentsInternal();
 
 		// Check for a replication_component and make sure to call PreBeginSimulation on it
 		{
@@ -3501,7 +3629,7 @@ void entity::AddComponentsInternal(TArrayView<const TNotNull<component*>> NewCom
 			}
 		}
 
-		TArray<TNonNullPtr<entity>> CurrentEntities = GetEntities();
+		TArray<TNonNullPtr<entity>> CurrentEntities = GetEntitiesInternal();
 		for (int I = NewlyAddedEntityStartIndex; I < CurrentEntities.Num(); I++)
 		{
 			entity* AddedEntity = CurrentEntities[I];
@@ -3731,8 +3859,8 @@ void entity::SyncComponentNotificationState(TNotNull<component*> ComponentToSync
 	bool bShouldNotifyBeginSimulation = false;
 	GetRequiredNotifications(NotificationStateForReentrance, bShouldNotifyInitialize, bShouldNotifyAddedToScene, bShouldNotifyBeginSimulation);
 
-	const int NewlyAddedComponentStartIndex = GetComponents().Num();
-	const int NewlyAddedEntityStartIndex = GetEntities().Num();
+	const int NewlyAddedComponentStartIndex = GetComponentsInternal().Num();
+	const int NewlyAddedEntityStartIndex = GetEntitiesInternal().Num();
 
 	switch (ComponentToSync->NotificationState)
 	{
@@ -3768,7 +3896,7 @@ void entity::SyncComponentNotificationState(TNotNull<component*> ComponentToSync
 			// Entities and components could have been added as a result of the previous NotifyInitialized
 			// We now pull them through the AddedToScene phase in lockstep with the other newly 
 			// added components.
-			TArray<TNonNullPtr<component>> CurrentComponents = GetComponents();
+			TArray<TNonNullPtr<component>> CurrentComponents = GetComponentsInternal();
 			for (int I = NewlyAddedComponentStartIndex; I < CurrentComponents.Num(); I++)
 			{
 				component* CurrentComponent = CurrentComponents[I];
@@ -3778,7 +3906,7 @@ void entity::SyncComponentNotificationState(TNotNull<component*> ComponentToSync
 				}
 			}
 
-			TArray<TNonNullPtr<entity>> CurrentEntities = GetEntities();
+			TArray<TNonNullPtr<entity>> CurrentEntities = GetEntitiesInternal();
 			for (int I = NewlyAddedEntityStartIndex; I < CurrentEntities.Num(); I++)
 			{
 				entity* AddedEntity = CurrentEntities[I];
@@ -3800,7 +3928,7 @@ void entity::SyncComponentNotificationState(TNotNull<component*> ComponentToSync
 			// Entities and components could have been added as a result of the previous NotifyInitialized
 			// or NotifyAddedToScene calls. We now pull them through the BeginSimulation phase
 			// in lockstep with the other newly added components.
-			TArray<TNonNullPtr<component>> CurrentComponents = GetComponents();
+			TArray<TNonNullPtr<component>> CurrentComponents = GetComponentsInternal();
 			for (int I = NewlyAddedComponentStartIndex; I < CurrentComponents.Num(); I++)
 			{
 				component* CurrentComponent = CurrentComponents[I];
@@ -3810,7 +3938,7 @@ void entity::SyncComponentNotificationState(TNotNull<component*> ComponentToSync
 				}
 			}
 
-			TArray<TNonNullPtr<entity>> CurrentEntities = GetEntities();
+			TArray<TNonNullPtr<entity>> CurrentEntities = GetEntitiesInternal();
 			for (int I = NewlyAddedEntityStartIndex; I < CurrentEntities.Num(); I++)
 			{
 				entity* AddedEntity = CurrentEntities[I];
@@ -4311,7 +4439,6 @@ FVerseResult operator_U_2ePreload_U(TVerseCall<bool> Call, TNonNullPtr<verse::en
 
 	return Call.Suspend(verse::FExecutionContext::GetActiveContext());
 }
-
 TOptional<EVerseTrue> operator_U_2eIsInScene_U(TNonNullPtr<verse::entity> Entity)
 {
 	return Entity->IsInScene() ? TOptional<EVerseTrue>{EVerseTrue::Value} : NullOpt;
@@ -4443,16 +4570,16 @@ void FForEachEntityComponentHelper::ForEachComponentInternal(TNotNull<const vers
 **************************/
 
 template<typename FunctorType>
-static void ForEachEntityInternalImpl(TNotNull<verse::entity*> Entity, FunctorType&& Functor, EEntityIterationFlags Flags)
+static void ForEachEntityInternalImpl(TNotNull<verse::entity*> Entity, FunctorType&& Functor, EEntityIterationFlags Flags, const UE::Core::FWeakVersePath* CallerPath = nullptr)
 {
 	const bool bSkipValidCheck = !!(Flags & EEntityIterationFlags::SkipValidCheck);
 	const bool bIncludePending = !!(Flags & EEntityIterationFlags::IncludePending);
 
-	if (bIncludePending)
+	// Pending operations and access filtering both need the full GetEntities path rather than the raw serialized data.
+	if (bIncludePending || CallerPath)
 	{
-		// Relying on GetEntities to consider pending operations
 		TArray<TNonNullPtr<verse::entity>> OwnedEntities;
-		Entity->GetEntities(OwnedEntities, Flags);
+		FForEachEntityHelper::GetOwnedEntities(Entity, OwnedEntities, Flags, CallerPath);
 
 		for (UObject* OwnedEntityPtr : OwnedEntities)
 		{
@@ -4512,9 +4639,34 @@ void FForEachEntityHelper::ForEachEntityInternal(TNotNull<const verse::entity*> 
 	ForEachEntityInternalImpl(VisitEntity, Functor, Flags);
 }
 
-void FForEachEntityHelper::VisitDescendantsInternal(TNotNull<verse::entity*> Entity, TFunctionRef<EControlFlow(TNotNull<verse::entity*> Entity)> Functor)
+void FForEachEntityHelper::GetOwnedEntities(TNotNull<const verse::entity*> Entity, TArray<TNonNullPtr<verse::entity>>& OutEntities, EEntityIterationFlags Flags, const UE::Core::FWeakVersePath* CallerPath)
 {
-	auto VisitEntity = [Functor](TNotNull<verse::entity*> VisitedEntity, auto VisitDescendant) -> EControlFlow
+	if (CallerPath)
+	{
+		Entity->GetEntities(OutEntities, Flags, *CallerPath);
+	}
+	else
+	{
+		Entity->GetEntities(OutEntities, Flags);
+	}
+}
+
+bool FForEachEntityHelper::IsDescendantAccessible(TNotNull<const verse::entity*> Root, const verse::entity* Entity, const UE::Core::FWeakVersePath& CallerPath)
+{
+	const verse::entity* RootEntity = Root;
+	for (; Entity && Entity != RootEntity; Entity = Entity->GetParentNative())
+	{
+		if (!Entity->IsDirectlyAccessible(CallerPath))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void FForEachEntityHelper::VisitDescendantsInternal(TNotNull<verse::entity*> Entity, TFunctionRef<EControlFlow(TNotNull<verse::entity*> Entity)> Functor, const UE::Core::FWeakVersePath* CallerPath)
+{
+	auto VisitEntity = [Functor, CallerPath](TNotNull<verse::entity*> VisitedEntity, auto VisitDescendant) -> EControlFlow
 	{
 		EControlFlow RetValue = EControlFlow::StepOver;
 		ForEachEntityInternalImpl(VisitedEntity, [&Functor, &RetValue, VisitDescendant](TNotNull<verse::entity*> Descendant)
@@ -4544,20 +4696,20 @@ void FForEachEntityHelper::VisitDescendantsInternal(TNotNull<verse::entity*> Ent
 					return true;
 			}
 		}
-		, EEntityIterationFlags::IncludePending);
+		, EEntityIterationFlags::IncludePending, CallerPath);
 		return RetValue;
 	};
 	VisitEntity(Entity, VisitEntity);
 }
 
-void FForEachEntityHelper::VisitDescendantsInternal(TNotNull<const verse::entity*> Entity, TFunctionRef<EControlFlow(TNotNull<const verse::entity*> Entity)> Functor)
+void FForEachEntityHelper::VisitDescendantsInternal(TNotNull<const verse::entity*> Entity, TFunctionRef<EControlFlow(TNotNull<const verse::entity*> Entity)> Functor, const UE::Core::FWeakVersePath* CallerPath)
 {
 	// Defer to the non-const overload
 	TNotNull<verse::entity*> VisitEntity = const_cast<verse::entity*>(static_cast<const verse::entity*>(Entity));
 	VisitDescendantsInternal(VisitEntity, [&Functor](TNotNull<verse::entity*> VisitedEntity)
 	{
 		return Functor(VisitedEntity);
-	});
+	}, CallerPath);
 
 }
 

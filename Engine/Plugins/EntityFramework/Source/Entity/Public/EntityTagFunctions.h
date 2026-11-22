@@ -27,7 +27,15 @@ namespace EntityTagFunctions
 	ENTITY_API TInterfaceInstance<has_tags> AsHasTags(const TNonNullPtr<entity> InEntity);
 
 	ENTITY_API TArray<TNonNullPtr<entity>> FindDescendantEntitiesWithTag(const TNonNullPtr<entity> InEntity, castable_subtype<tag> tag_type);
+	// Access-filtered variant for Verse callers; tagged entities reachable only through fields CallerPath cannot read are omitted per Entity.EnforceAccessSpecifiers.
+	ENTITY_API TArray<TNonNullPtr<entity>> FindDescendantEntitiesWithTag(const TNonNullPtr<entity> InEntity, castable_subtype<tag> tag_type, const UE::Core::FWeakVersePath& CallerPath);
 	ENTITY_API TArray<TNonNullPtr<entity>> FindAncestorEntitiesWithTag(const TNonNullPtr<entity> InEntity, castable_subtype<tag> tag_type);
+
+namespace Private
+{
+	// Shared body of FindDescendantEntitiesWithTag; a null CallerPath is a native caller and is never filtered.
+	TArray<TNonNullPtr<entity>> FindDescendantEntitiesWithTagImpl(const TNonNullPtr<entity> InEntity, castable_subtype<tag> tag_type, const UE::Core::FWeakVersePath* CallerPath);
+} // namespace Private
 } // namespace EntityTagFunctions
 
 } // namespace verse

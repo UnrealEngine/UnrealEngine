@@ -41,7 +41,7 @@ public:
 #endif
 
 private:
-	friend TArray<TNonNullPtr<entity>> verse::EntityTagFunctions::FindDescendantEntitiesWithTag(const TNonNullPtr<entity> InEntity, castable_subtype<tag> tag_type);
+	friend TArray<TNonNullPtr<entity>> verse::EntityTagFunctions::Private::FindDescendantEntitiesWithTagImpl(const TNonNullPtr<entity> InEntity, castable_subtype<tag> tag_type, const UE::Core::FWeakVersePath* CallerPath);
 
 #if WITH_AUTOMATION_WORKER
 	friend class FVerseTagQueryTest::FTagQueryTestFixture;

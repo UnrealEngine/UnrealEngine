@@ -64,7 +64,8 @@ static int32 FindNextUnusedDuplicateSuffix(const verse::entity* ParentEntity, co
 	if (!SuffixesMap.Contains(ParentEntity))
 	{
 		TMap<FString, TSet<int32>>& ParentEntityMap = SuffixesMap.FindOrAdd(ParentEntity);
-		TArray<TNonNullPtr<verse::entity>> SiblingEntities = ParentEntity->GetEntities();
+		TArray<TNonNullPtr<verse::entity>> SiblingEntities;
+		ParentEntity->GetEntities(SiblingEntities);
 		for (verse::entity* SiblingEntity : SiblingEntities)
 		{
 			int32 SiblingDuplicateSuffix = FirstInstanceNoDuplicateSuffix;

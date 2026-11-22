@@ -288,7 +288,9 @@ verse::agent* UVerseSimulationSubsystem::TryFindAgentInRootSimulation(const FUni
 		return nullptr;
 	}
 
-	for (TNonNullPtr<verse::entity> Child : ASimulationEntity::GetRootSimulationEntity(World)->GetEntities())
+	TArray<TNonNullPtr<verse::entity>> Children;
+	ASimulationEntity::GetRootSimulationEntity(World)->GetEntities(Children);
+	for (TNonNullPtr<verse::entity> Child : Children)
 	{
 		if (verse::agent* Agent = Cast<verse::agent>(Child.Get()))
 		{

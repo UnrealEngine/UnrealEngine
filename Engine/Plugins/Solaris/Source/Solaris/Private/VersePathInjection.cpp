@@ -11,6 +11,7 @@
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMPackageTypes.h"
 #include "VerseScriptReflection.h"
+#include "VerseVM/VVMVerseSubobjectBase.h"
 #include "uLang/CompilerPasses/CompilerTypes.h"
 #include "uLang/Semantics/Expression.h"
 #include "uLang/Semantics/SemanticFunction.h"
@@ -69,6 +70,41 @@ AUTORTFM_DISABLE static bool IsDefinitionFromPackage(const uLang::CAstPackage& P
 			return false;
 		}
 		return true;
+	}
+}
+
+// An inherited subobject's archetype lives in a super class CDO and the super prefab registers it under its own path.
+static bool IsInheritedPrefabSubobject(const UObject* Subobject, const UObject* CDO)
+{
+	const UObject* Archetype = Subobject ? Subobject->GetArchetype() : nullptr;
+	const UObject* ArchetypeOwner = Archetype ? Archetype->GetOuter() : nullptr;
+	return ArchetypeOwner && ArchetypeOwner != CDO && ArchetypeOwner->HasAnyFlags(RF_ClassDefaultObject) && CDO->GetClass()->IsChildOf(ArchetypeOwner->GetClass());
+}
+
+// Converts the editor-authored VerseAccessibility on a prefab entity/component into the access level and scope paths the registry expects.
+static void GetSubobjectMemberAccess(const UObject* Object, EVerseAccessLevel& OutReadAccess, ::TArray<UE::Core::FStrongVersePath>& OutReadScopeAccessPaths)
+{
+	const UBaseVerseSubobject* Subobject = Cast<UBaseVerseSubobject>(Object);
+	if (!Subobject)
+	{
+		OutReadAccess = EVerseAccessLevel::Public;
+		return;
+	}
+
+	const FVerseAccessSpecifier& Specifier = UE::AccessSpecifier::GetOwningFieldAccessSpecifier(Subobject);
+	OutReadAccess = Specifier.GetAccess().Get(EVerseAccessLevel::Public);
+	if (OutReadAccess == EVerseAccessLevel::Scoped)
+	{
+		for (const FString& ScopePath : Specifier.GetAccessScopes())
+		{
+			UE::Core::FStrongVersePath StrongPath{FWideStringView(*ScopePath)};
+			if (!StrongPath.IsValidHandle())
+			{
+				// The registry rejects the whole field for a malformed scope, so surface the cause here where the object is known.
+				UE_LOGF(LogVersePathInjection, Error, "'%ls' has access scope '%ls' that is not a valid Verse path; the field will not be registered.", *Object->GetPathName(), *ScopePath);
+			}
+			OutReadScopeAccessPaths.Emplace(MoveTemp(StrongPath));
+		}
 	}
 }
 
@@ -823,6 +859,10 @@ bool FVersePathInjection::PopulatePrefabRegistry(UE::VersePathRegistry::FRegistr
 			for (int32 Index = 0; Index < ArrayNum; ++Index)
 			{
 				UObject* Entity = InnerProperty->GetObjectPropertyValue(ArrayHelper.GetRawPtr(Index));
+				if (IsInheritedPrefabSubobject(Entity, CDO))
+				{
+					continue;
+				}
 				VersePathBuilder.RemoveSuffix(VersePathBuilder.Len() - BasePathLen);
 				// Entities defined in Blueprint-based Prefabs can have grammar non-conforming names so we generate them here
 				VersePathBuilder.Appendf("/%ls", *FVersePathRegistry::GenerateEntityNameForBlueprintPrefab(Entity));
@@ -832,7 +872,7 @@ bool FVersePathInjection::PopulatePrefabRegistry(UE::VersePathRegistry::FRegistr
 				checkf(EntityFieldDesc.Path, TEXT("Prefab entity field '%hs' is not a valid verse path"), VersePathBuilder.ToString());
 				EntityFieldDesc.Parent = UE::Core::FStrongVersePath(ClassScopePath);
 				EntityFieldDesc.Kind = EPathKind::Data;
-				EntityFieldDesc.ReadAccess = EVerseAccessLevel::Internal; // Default. Need to look up tags for the actual permissions if any
+				GetSubobjectMemberAccess(Entity, EntityFieldDesc.ReadAccess, EntityFieldDesc.ReadScopeAccessPaths);
 				EntityFieldDesc.Flags = EFlags::None;
 				OutPrefabRegistryBuilder.RegisterPath(EntityFieldDesc);
 			}
@@ -846,6 +886,10 @@ bool FVersePathInjection::PopulatePrefabRegistry(UE::VersePathRegistry::FRegistr
 			for (int32 Index = 0; Index < ArrayNum; ++Index)
 			{
 				UObject* Component = InnerProperty->GetObjectPropertyValue(ArrayHelper.GetRawPtr(Index));
+				if (IsInheritedPrefabSubobject(Component, CDO))
+				{
+					continue;
+				}
 				VersePathBuilder.RemoveSuffix(VersePathBuilder.Len() - BasePathLen);
 				// Components defined in Blueprint-based Prefabs can have grammar non-conforming names so we generate them here
 				VersePathBuilder.Appendf("/%ls", *FVersePathRegistry::GenerateComponentNameForBlueprintPrefab(Component->GetClass()));
@@ -855,7 +899,7 @@ bool FVersePathInjection::PopulatePrefabRegistry(UE::VersePathRegistry::FRegistr
 				checkf(ComponentFieldDesc.Path, TEXT("Prefab component field '%hs' is not a valid verse path"), VersePathBuilder.ToString());
 				ComponentFieldDesc.Parent = UE::Core::FStrongVersePath(ClassScopePath);
 				ComponentFieldDesc.Kind = EPathKind::Data;
-				ComponentFieldDesc.ReadAccess = EVerseAccessLevel::Internal; // Default. Need to look up tags for the actual permissions if any
+				GetSubobjectMemberAccess(Component, ComponentFieldDesc.ReadAccess, ComponentFieldDesc.ReadScopeAccessPaths);
 				ComponentFieldDesc.Flags = EFlags::None;
 				OutPrefabRegistryBuilder.RegisterPath(ComponentFieldDesc);
 			}

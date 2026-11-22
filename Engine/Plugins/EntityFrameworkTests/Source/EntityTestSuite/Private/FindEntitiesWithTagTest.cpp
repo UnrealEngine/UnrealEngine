@@ -207,6 +207,35 @@ namespace FVerseTagQueryTest
 					});
 				});
 
+				Describe("AccessSpecifiers", [this]()
+				{
+					BeforeEach([this]()
+					{
+						verse::CVarEnforceAccessSpecifiers->Set(true);
+						UE::AccessSpecifier::SetForceEpicInternalHidden(true);
+						UE::AccessSpecifier::SetOwningFieldAccessSpecifier(B, FVerseAccessSpecifier(EVerseAccessLevel::EpicInternal));
+					});
+
+					AfterEach([]()
+					{
+						verse::CVarEnforceAccessSpecifiers->Set(false);
+						UE::AccessSpecifier::SetForceEpicInternalHidden(false);
+					});
+
+					It("Omits tagged descendants behind a hidden entity field for a Verse caller", [this]()
+					{
+						const TSet<TNonNullPtr<verse::entity>> Filtered(verse::EntityTagFunctions::FindDescendantEntitiesWithTag(Root, verse::verse_tags_test_tag_animal_insect_butterfly::StaticClass(), UE::Core::InvalidVersePathHandle));
+						const TSet<TNonNullPtr<verse::entity>> FromVerse(verse::SceneGraph::operator_U_2eFindDescendantEntitiesWithTag_U(Root, verse::verse_tags_test_tag_animal_insect_butterfly::StaticClass()));
+						const TSet<TNonNullPtr<verse::entity>> Native(verse::EntityTagFunctions::FindDescendantEntitiesWithTag(Root, verse::verse_tags_test_tag_animal_insect_butterfly::StaticClass()));
+
+						ENTITY_TEST_TRUE(TEXT("Expected the visible tagged entity to be found"), Filtered.Contains(AA));
+						ENTITY_TEST_TRUE(TEXT("Expected the tagged entity behind the hidden field to be omitted"), !Filtered.Contains(BB));
+						ENTITY_TEST_TRUE(TEXT("Expected the Verse native to return the visible tagged entity"), FromVerse.Contains(AA));
+						ENTITY_TEST_TRUE(TEXT("Expected the Verse native to omit the tagged entity behind the hidden field"), !FromVerse.Contains(BB));
+						ENTITY_TEST_TRUE(TEXT("Expected a native query to see the tagged entity behind the hidden field"), Native.Contains(BB));
+					});
+				});
+
 				Describe("FindAncestorEntitiesWithTag", [this]()
 				{
 					It("Finds all ancestor entities with direct tag match", [this]()
@@ -269,6 +298,29 @@ namespace FVerseTagQueryTest
 
 				Describe("FindDescendantEntitiesWithTag", [this]()
 				{
+					It("Omits tagged entities behind a hidden entity field for a Verse caller", [this]()
+					{
+						verse::CVarEnforceAccessSpecifiers->Set(true);
+						UE::AccessSpecifier::SetForceEpicInternalHidden(true);
+						UE::AccessSpecifier::SetOwningFieldAccessSpecifier(B, FVerseAccessSpecifier(EVerseAccessLevel::EpicInternal));
+						ON_SCOPE_EXIT
+						{
+							verse::CVarEnforceAccessSpecifiers->Set(false);
+							UE::AccessSpecifier::SetForceEpicInternalHidden(false);
+						};
+
+						const TSet<TNonNullPtr<verse::entity>> Filtered(verse::EntityTagFunctions::FindDescendantEntitiesWithTag(SimulationEntity, verse::verse_tags_test_tag_animal_insect_butterfly::StaticClass(), UE::Core::InvalidVersePathHandle));
+						const TSet<TNonNullPtr<verse::entity>> FromVerse(verse::SceneGraph::operator_U_2eFindDescendantEntitiesWithTag_U(SimulationEntity, verse::verse_tags_test_tag_animal_insect_butterfly::StaticClass()));
+						const TSet<TNonNullPtr<verse::entity>> Native(verse::EntityTagFunctions::FindDescendantEntitiesWithTag(SimulationEntity, verse::verse_tags_test_tag_animal_insect_butterfly::StaticClass()));
+
+						ENTITY_TEST_TRUE(TEXT("Entity is not in the expected state"), SimulationEntity->IsInScene());
+						ENTITY_TEST_TRUE(TEXT("Expected the visible tagged entity to be found"), Filtered.Contains(AA));
+						ENTITY_TEST_TRUE(TEXT("Expected the tagged entity behind the hidden field to be omitted"), !Filtered.Contains(BB));
+						ENTITY_TEST_TRUE(TEXT("Expected the Verse native to return the visible tagged entity"), FromVerse.Contains(AA));
+						ENTITY_TEST_TRUE(TEXT("Expected the Verse native to omit the tagged entity behind the hidden field"), !FromVerse.Contains(BB));
+						ENTITY_TEST_TRUE(TEXT("Expected a native query to see the tagged entity behind the hidden field"), Native.Contains(BB));
+					});
+
 					It("Finds all entities with direct tag match", [this]()
 					{
 						const TSet<TNonNullPtr<verse::entity>> Expected = { AA, BB };

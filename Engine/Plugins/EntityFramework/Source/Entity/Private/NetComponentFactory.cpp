@@ -35,18 +35,64 @@ namespace UE::Net
 //------------------------------------------------------------------------
 // FNetStaticComponentCreationHeader
 //------------------------------------------------------------------------
-FString FNetStaticComponentCreationHeader::ToString() const 
-{ 
+bool FNetStaticComponentCreationHeader::Serialize(const FCreationHeaderContext& Context) const
+{
+	if (!Super::Serialize(Context))
+	{
+		return false;
+	}
+
+	AccessOverride.Serialize(Context.Serialization.GetBitStreamWriter());
+	return true;
+}
+
+bool FNetStaticComponentCreationHeader::Deserialize(const FCreationHeaderContext& Context)
+{
+	if (!Super::Deserialize(Context))
+	{
+		return false;
+	}
+
+	AccessOverride.Deserialize(Context.Serialization.GetBitStreamReader());
+	return true;
+}
+
+FString FNetStaticComponentCreationHeader::ToString() const
+{
 	return FString::Printf(TEXT("\n\tFNetStaticComponentCreationHeader (ProtocolId:0x%x):\n\t"
-								"ObjectReference=%s\n\t")
+								"ObjectReference=%s\n\t"
+								"AccessOverride=%s\n\t")
 							, GetProtocolId()
 						   	, *ObjectReference.ToString()
+						   	, *AccessOverride.ToString()
 						   );
 }
 
 //------------------------------------------------------------------------
 // FNetDynamicComponentCreationHeader
 //------------------------------------------------------------------------
+
+bool FNetDynamicComponentCreationHeader::Serialize(const FCreationHeaderContext& Context) const
+{
+	if (!Super::Serialize(Context))
+	{
+		return false;
+	}
+
+	AccessOverride.Serialize(Context.Serialization.GetBitStreamWriter());
+	return true;
+}
+
+bool FNetDynamicComponentCreationHeader::Deserialize(const FCreationHeaderContext& Context)
+{
+	if (!Super::Deserialize(Context))
+	{
+		return false;
+	}
+
+	AccessOverride.Deserialize(Context.Serialization.GetBitStreamReader());
+	return true;
+}
 
 FString FNetDynamicComponentCreationHeader::ToString() const
 {
@@ -55,13 +101,15 @@ FString FNetDynamicComponentCreationHeader::ToString() const
 								"OuterReference=%s\n\t"
 								"bUsePersistenLevel=%u\n\t"
 								"bOuterIsTransientLevel=%u\n\t"
-								"bOuterIsRootObject=%u\n\t")
+								"bOuterIsRootObject=%u\n\t"
+								"AccessOverride=%s\n\t")
 						   , GetProtocolId()
 						   , *TemplateReference.ToString()
 						   , *OuterReference.ToString()
 						   , bUsePersistentLevel
 						   , bOuterIsTransientLevel
 						   , bOuterIsRootObject
+						   , *AccessOverride.ToString()
 						   );
 }
 
@@ -183,6 +231,7 @@ UNetObjectFactory::FInstantiateResult UNetComponentFactory::InstantiateReplicate
 			*GetNameSafe(StableComponent), StableComponent,
 			*GetNameSafe(Entity), Entity);
 
+		ComponentHeader->AccessOverride.ApplyTo(StableComponent);
 		OnComponentInstantiated(StableComponent);
 		
 		// Attach to this stable component
@@ -245,6 +294,7 @@ UNetObjectFactory::FInstantiateResult UNetComponentFactory::InstantiateReplicate
 		{
 			UE_LOGF(LogNetEntity, Verbose, "%s %ls: Found existing component: %ls of class: %ls in Entity: %ls. Reusing it instead of spawning a new component", __FUNCTION__, *Context.Handle.ToString(), *GetNameSafe(ExistingComponent), *GetNameSafe(ComponentClass), *Bridge->PrintObjectFromNetRefHandle(Context.RootObjectOfSubObject));
 
+			ComponentHeader->AccessOverride.ApplyTo(ExistingComponent);
 			OnComponentInstantiated(ExistingComponent);
 
 			return FInstantiateResult
@@ -269,7 +319,9 @@ UNetObjectFactory::FInstantiateResult UNetComponentFactory::InstantiateReplicate
 	const FInstantiateResult Result = Super::InstantiateReplicatedObjectFromHeader(Context, Header);
 	if (Result.Instance)
 	{
-		OnComponentInstantiated(CastChecked<verse::component>(Result.Instance));
+		verse::component* NewComponent = CastChecked<verse::component>(Result.Instance);
+		ComponentHeader->AccessOverride.ApplyTo(NewComponent);
+		OnComponentInstantiated(NewComponent);
 	}
 
 	return Result;
@@ -336,6 +388,7 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UNetComponentFactory::CreateAndFil
 		// Very little needed since we don't need to spawn the object on the remote.
 		TUniquePtr<FNetStaticComponentCreationHeader> Header(new FNetStaticComponentCreationHeader);
 		Header->ObjectReference = ComponentRef;
+		Header->AccessOverride.FillFrom(Component);
 		return Header;
 	}
 	// Dynamic objects
@@ -344,6 +397,7 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UNetComponentFactory::CreateAndFil
 		TUniquePtr<FNetDynamicComponentCreationHeader> Header(new FNetDynamicComponentCreationHeader);
 		if (Super::FillDynamicHeader(Header.Get(), Component, Handle))
 		{
+			Header->AccessOverride.FillFrom(Component);
 			return Header;
 		}
 	}

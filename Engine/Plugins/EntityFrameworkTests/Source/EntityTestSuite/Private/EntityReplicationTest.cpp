@@ -957,6 +957,63 @@ void FEntityReplication_Basic::Define()
 			}
 		});
 
+		It("Dynamic entity and component keep their access level on the client", [this]()
+		{
+			verse::entity* ServerSubEntity = NewObject<verse::entity>(ServerContext.World);
+			ServerEntity.Entity->AddEntitiesNative({ ServerSubEntity }, EVerseAccessLevel::EpicInternal);
+			FEntityAutomationAccess::CreateComponent<verse::replication_component>(ServerSubEntity);
+			verse::test_replication_component* ServerComponent = FEntityAutomationAccess::CreateComponent<verse::test_replication_component>(ServerSubEntity);
+			UE::AccessSpecifier::SetOwningFieldAccessSpecifier(ServerComponent, FVerseAccessSpecifier(EVerseAccessLevel::EpicInternal));
+
+			TestWorld->TickAll();
+
+			verse::entity* ClientSubEntity = Cast<verse::entity>(TestWorld->FindReplicatedObjectOnClient(ServerSubEntity, ClientId));
+			ENTITY_TEST_NOT_NULL(TEXT("Expecting the dynamic child entity to replicate"), ClientSubEntity);
+			if (ClientSubEntity)
+			{
+				ENTITY_TEST_TRUE(TEXT("Expecting the client child entity to keep the EpicInternal access level"), UE::AccessSpecifier::GetOwningFieldAccessSpecifier(ClientSubEntity).GetAccess().Get(EVerseAccessLevel::Public) == EVerseAccessLevel::EpicInternal);
+
+				verse::test_replication_component* ClientComponent = ClientSubEntity->GetComponentByType<verse::test_replication_component>();
+				ENTITY_TEST_NOT_NULL(TEXT("Expecting the dynamic component to replicate"), ClientComponent);
+				if (ClientComponent)
+				{
+					ENTITY_TEST_TRUE(TEXT("Expecting the client component to keep the EpicInternal access level"), UE::AccessSpecifier::GetOwningFieldAccessSpecifier(ClientComponent).GetAccess().Get(EVerseAccessLevel::Public) == EVerseAccessLevel::EpicInternal);
+				}
+			}
+
+			// Re-adding with a different specifier must reach the client even though the subobjects already replicated once.
+			ServerSubEntity->RemoveFromParent();
+			UE::AccessSpecifier::SetOwningFieldAccessSpecifier(ServerComponent, FVerseAccessSpecifier(EVerseAccessLevel::Public));
+			ServerEntity.Entity->AddEntitiesNative({ ServerSubEntity }, EVerseAccessLevel::Public);
+			TestWorld->TickAll();
+
+			ClientSubEntity = Cast<verse::entity>(TestWorld->FindReplicatedObjectOnClient(ServerSubEntity, ClientId));
+			ENTITY_TEST_NOT_NULL(TEXT("Expecting the re-added child entity to replicate"), ClientSubEntity);
+			if (ClientSubEntity)
+			{
+				ENTITY_TEST_TRUE(TEXT("Expecting the re-added client child entity to be Public"), UE::AccessSpecifier::GetOwningFieldAccessSpecifier(ClientSubEntity).GetAccess().Get(EVerseAccessLevel::Public) == EVerseAccessLevel::Public);
+
+				verse::test_replication_component* ClientComponent = ClientSubEntity->GetComponentByType<verse::test_replication_component>();
+				ENTITY_TEST_NOT_NULL(TEXT("Expecting the re-added component to replicate"), ClientComponent);
+				if (ClientComponent)
+				{
+					ENTITY_TEST_TRUE(TEXT("Expecting the re-added client component to be Public"), UE::AccessSpecifier::GetOwningFieldAccessSpecifier(ClientComponent).GetAccess().Get(EVerseAccessLevel::Public) == EVerseAccessLevel::Public);
+				}
+
+				// A stable component already exists on the client, so its creation header has to carry the server's access too.
+				verse::test_stable_component* ServerStableComponent = ServerSubEntity->CreateComponentNative<verse::test_stable_component>();
+				verse::test_stable_component* ClientStableComponent = ClientSubEntity->CreateComponentNative<verse::test_stable_component>();
+				UE::AccessSpecifier::SetOwningFieldAccessSpecifier(ServerStableComponent, FVerseAccessSpecifier(EVerseAccessLevel::EpicInternal));
+				TestWorld->TickAll();
+
+				ENTITY_TEST_TRUE(TEXT("Expecting the stable component to bind to the client's existing one"), TestWorld->FindReplicatedObjectOnClient<verse::test_stable_component>(ServerStableComponent, ClientId) == ClientStableComponent);
+				ENTITY_TEST_TRUE(TEXT("Expecting the client stable component to take the server's EpicInternal access level"), UE::AccessSpecifier::GetOwningFieldAccessSpecifier(ClientStableComponent).GetAccess().Get(EVerseAccessLevel::Public) == EVerseAccessLevel::EpicInternal);
+			}
+
+			ServerSubEntity->RemoveFromParent();
+			TestWorld->TickAll();
+		});
+
 		It("Dynamic Entity", [this]()
 		{
 			verse::entity* ServerDynamicEntity = NewObject<verse::entity>(ServerContext.World);

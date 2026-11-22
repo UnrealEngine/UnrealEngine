@@ -46,6 +46,8 @@ public:
 	virtual TArray<TNonNullPtr<verse::component>> FindAncestorComponents(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType) const PURE_VIRTUAL(UEntityRegistryBase::FindAncestorComponents, return {}; );
 
 	virtual void TraverseDescendantEntityHierarchy(TNonNullPtr<verse::entity> InEntity, TFunctionRef<void(TNonNullPtr<verse::entity>)> PerEntityFunctor, TFunctionRef<void(TNonNullPtr<IEntityRegistryQueryHelper>)> PerEntityRegistryFunctor) const PURE_VIRTUAL(UEntityRegistryBase::TraverseDescendantEntityHierarchy, );
+	// Access-filtered traversal for Verse callers; children CallerPath cannot read are pruned per Entity.EnforceAccessSpecifiers.
+	virtual void TraverseDescendantEntityHierarchy(TNonNullPtr<verse::entity> InEntity, TFunctionRef<void(TNonNullPtr<verse::entity>)> PerEntityFunctor, TFunctionRef<void(TNonNullPtr<IEntityRegistryQueryHelper>)> PerEntityRegistryFunctor, const UE::Core::FWeakVersePath& CallerPath) const PURE_VIRTUAL(UEntityRegistryBase::TraverseDescendantEntityHierarchy, );
 	virtual void TraverseAncestorEntityHierarchy(TNonNullPtr<verse::entity> InEntity, TFunctionRef<void(TNonNullPtr<verse::entity>)> PerEntityFunctor) const PURE_VIRTUAL(UEntityRegistryBase::TraverseAncestorEntityHierarchy, );
 
 	virtual bool SendUp(TNonNullPtr<verse::entity> Entity, TInterfaceInstance<verse::scene_event> SceneEvent, const bool bOriginIsExternalSim) const PURE_VIRTUAL(UEntityRegistryBase::SendUp, return false; );

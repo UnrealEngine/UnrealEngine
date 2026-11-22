@@ -664,7 +664,8 @@ void FEntityElementEditorPasteImporter::Import(FContext& InContext)
 		return;
 	}
 	verse::entity* LevelEntity = LevelEntityActor->GetLevelEntity();
-	const TArray<TNonNullPtr<verse::entity>>& Entities = LevelEntity->GetEntities();
+	TArray<TNonNullPtr<verse::entity>> Entities;
+	LevelEntity->GetEntities(Entities);
 	
 	// Figure out what context we're pasting in
 	UObject* OuterForRestoreParent = LevelEntityActor->GetPackage(); // default to level

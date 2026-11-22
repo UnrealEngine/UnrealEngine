@@ -124,7 +124,7 @@ TArray<TNonNullPtr<component>> entity_registry_component::FindComponents(TNonNul
 	{
 		for (entity* E : FoundEntities)
 		{
-			Results.Append(E->GetComponents());
+			E->GetComponents(Results);
 		}
 	}
 	else

@@ -106,20 +106,63 @@ namespace UE::Net::Private
 namespace UE::Net
 {
 
-FString FNetEntityCreationHeader::ToString() const 
-{ 
+void FNetSubobjectAccessOverride::FillFrom(TNotNull<const UBaseVerseSubobject*> Subobject)
+{
+	const EVerseAccessLevel AccessLevel = UE::AccessSpecifier::GetOwningFieldAccessSpecifier(Subobject).GetAccess().Get(EVerseAccessLevel::Public);
+	bHasOverride = AccessLevel == EVerseAccessLevel::Public || AccessLevel == EVerseAccessLevel::EpicInternal;
+	bIsEpicInternal = AccessLevel == EVerseAccessLevel::EpicInternal;
+
+	// TODO: Resolve SOL-10638 to replicate the other levels, which also need their module or class path on the wire.
+	if (!bHasOverride)
+	{
+		UE_LOGF(LogNetEntity, Log, "%s %ls has owning-field access %ls, which the creation header cannot carry; the client keeps its own access.", __FUNCTION__, *Subobject->GetName(), *LexToString(AccessLevel));
+	}
+}
+
+void FNetSubobjectAccessOverride::Serialize(FNetBitStreamWriter* Writer) const
+{
+	if (Writer->WriteBool(bHasOverride))
+	{
+		Writer->WriteBool(bIsEpicInternal);
+	}
+}
+
+void FNetSubobjectAccessOverride::Deserialize(FNetBitStreamReader* Reader)
+{
+	bHasOverride = Reader->ReadBool();
+	bIsEpicInternal = bHasOverride && Reader->ReadBool();
+}
+
+void FNetSubobjectAccessOverride::ApplyTo(TNotNull<UBaseVerseSubobject*> Subobject) const
+{
+	// Applied whenever present so a re-add that goes back to Public also reaches a client that still holds the subobject.
+	if (bHasOverride)
+	{
+		UE::AccessSpecifier::SetOwningFieldAccessSpecifier(Subobject, FVerseAccessSpecifier(bIsEpicInternal ? EVerseAccessLevel::EpicInternal : EVerseAccessLevel::Public));
+	}
+}
+
+FString FNetSubobjectAccessOverride::ToString() const
+{
+	return bHasOverride ? (bIsEpicInternal ? TEXT("EpicInternal") : TEXT("Public")) : TEXT("None");
+}
+
+FString FNetEntityCreationHeader::ToString() const
+{
 	return FString::Printf(TEXT("\n\tFNetEntityCreationHeader (ProtocolId:0x%x):\n\t"
 								"%s\n\t"
 								"StableEntityReference=%s\n\t"
 								"ParentEntity=%s\n\t"
 								"bUseDefaultEntityClass=%s\n\t"
-								"EntityClassReference=%s")
+								"EntityClassReference=%s\n\t"
+								"AccessOverride=%s")
 							, GetProtocolId()
 							, bIsStableEntity?TEXT("Stable"):TEXT("Dynamic")
 							, *StableEntityReference.ToString()
 							, *ParentEntity.ToString()
 							, bUseDefaultEntityClass?TEXT("DefaultClass"):TEXT("Custom")
 							, *EntityClassReference.ToString()
+							, *AccessOverride.ToString()
 						   );
 }
 
@@ -213,7 +256,8 @@ UNetEntityFactory::FInstantiateResult UNetEntityFactory::InstantiateReplicatedOb
 
 				// Build the list of replicated child entities
 				{
-					const TArray<TNonNullPtr<verse::entity>> ChildEntities = EntityPtr->GetEntities();				
+					TArray<TNonNullPtr<verse::entity>> ChildEntities;
+					EntityPtr->GetEntities(ChildEntities);
 					ReplicatedChildEntities.Reserve(ChildEntities.Num());
 	
 					// Look if any children entities have a replication_component and disabled replication with it.
@@ -281,6 +325,9 @@ UNetEntityFactory::FInstantiateResult UNetEntityFactory::InstantiateReplicatedOb
 
 			return InstantiateResult;
 		}
+
+		// Apply before any reparenting so no lifetime notification observes the stable entity with its previous access.
+		EntityHeader->AccessOverride.ApplyTo(EntityPtr);
 
 		// If this entity has a parent different from it's outer
 		if (EntityHeader->bHasDifferentParentFromOuter)
@@ -372,6 +419,8 @@ UNetEntityFactory::FInstantiateResult UNetEntityFactory::InstantiateReplicatedOb
 		}
 		return ErrorResult;
 	}
+
+	EntityHeader->AccessOverride.ApplyTo(EntityPtr);
 
 	// We don't add the entity to it's parent until PostNetInit and any preloading is done.
 
@@ -711,6 +760,8 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UNetEntityFactory::CreateAndFillHe
 #endif
 	}
 
+	EntityHeader->AccessOverride.FillFrom(EntityPtr);
+
 	// Fill the components removed array
 	{
 		if (verse::replication_component* RepComponent = EntityPtr->GetComponentByType<verse::replication_component>())
@@ -772,7 +823,10 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UNetEntityFactory::CreateAndDeseri
 			FNameTokenStore* NameStore = TokenStore->GetDataStore<FNameTokenStore>();
 			EntityHeader->EntityName = NameStore->ResolveToken(NameToken, Context.Serialization.GetRemoteNetTokenStoreState());
 		}
+
 	}
+
+	EntityHeader->AccessOverride.Deserialize(Reader);
 
 	// Read the removed component classes
 	{
@@ -835,7 +889,10 @@ bool UNetEntityFactory::SerializeHeader(const UE::Net::FCreationHeaderContext& C
 			TokenStore->WriteNetTokenWithKnownType<FNameTokenStore>(Context.Serialization, NameToken);
 			FNetTokenStore::AppendExport(Context.Serialization, NameToken);
 		}
+
 	}
+
+	EntityHeader->AccessOverride.Serialize(Writer);
 
 	// Write the removed component classes
 	{

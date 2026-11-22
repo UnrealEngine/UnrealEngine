@@ -124,7 +124,9 @@ FSceneGraphEntityList USceneGraphEditorSubsystem::ListEntities(UBaseEntity* Root
 		}
 		else
 		{
-			for (TNonNullPtr<verse::entity> Child : Root->GetEntities())
+			TArray<TNonNullPtr<verse::entity>> Children;
+			Root->GetEntities(Children);
+			for (TNonNullPtr<verse::entity> Child : Children)
 			{
 				Collect(Child);
 			}
@@ -221,7 +223,9 @@ TArray<FSceneGraphEntityComponentInfo> USceneGraphEditorSubsystem::GetComponents
 		return Out;
 	}
 
-	for (TNonNullPtr<verse::component> Component : VerseEntity->GetComponents())
+	TArray<TNonNullPtr<verse::component>> Components;
+	VerseEntity->GetComponents(Components);
+	for (TNonNullPtr<verse::component> Component : Components)
 	{
 		Out.Add(MakeComponentInfo(Component));
 	}

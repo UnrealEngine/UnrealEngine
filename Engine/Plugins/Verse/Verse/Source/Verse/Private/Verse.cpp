@@ -246,20 +246,7 @@ namespace verse
 	{
 		// 0=CanCallerAccessEpicInternal_Impl<native>, 1=CanCallerAccessEpicInternal<native_callable>, 2=API caller, 3=Caller's caller (what we want to check)
 		constexpr int32 CallerDepth = 3;
-
-		bool bCanAccess = false;
-		UE_AUTORTFM_OPEN
-		{
-			bool bIsNativeCaller = false;
-#if WITH_VERSE_VM
-			::Verse::FRunningContext Context = ::Verse::FRunningContextPromise();
-			const ::Verse::VProcedure* Caller = Context.ResolveCaller(CallerDepth, bIsNativeCaller);
-#else
-			const UVerseFunction* Caller = FFrame::ResolveVerseCaller(CallerDepth, bIsNativeCaller);
-#endif
-			bCanAccess = bIsNativeCaller || (Caller && Caller->CanAccessEpicInternal());
-		};
-		return bCanAccess;
+		return ::Verse::VerseVM::CanCallerAccessEpicInternal(CallerDepth);
 	}
 
 	bool ImplementsInterfaceDirectly(const UVerseClass* VerseType, const UClass* InterfaceClassType)

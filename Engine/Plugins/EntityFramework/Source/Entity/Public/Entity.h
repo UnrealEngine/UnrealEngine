@@ -16,11 +16,12 @@
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #endif // WITH_TEDS_PREFAB_INTEGRATION
 
-
+#include "SceneGraph.internal_access_specifier.gen.h"
 #include "SceneGraph.entity.gen.h"
 #include "SceneGraph.scene_event.gen.h"
 
 #include <type_traits>
+#include "Misc/VersePath.h"
 
 #include "Entity.generated.h"
 
@@ -50,6 +51,7 @@ namespace verse
 	struct FScopedEntityOperation;
 
 	extern ENTITY_API TAutoConsoleVariable<bool> CVarRestrictedEntityMoveIsRuntimeError;
+	extern ENTITY_API TAutoConsoleVariable<bool> CVarEnforceAccessSpecifiers;
 
 	namespace Assets
 	{
@@ -316,10 +318,12 @@ public:
 	 *   For example, if an entity is not allowed to leave its playspace, this would fail if you reparent
 	 *   to an entity from another playspace.
 	 * @param NewChildEntities List of all the entities to add
+	 * @param AccessLevel Optional Verse access applied to each added child's owning field before any lifetime notification runs
 	 * @return true if all entities were successfully added
 	 */
-	ENTITY_API bool AddEntitiesNative(TArrayView<const TNotNull<entity*>> NewChildEntities);
+	ENTITY_API bool AddEntitiesNative(TArrayView<const TNotNull<entity*>> NewChildEntities, TOptional<EVerseAccessLevel> AccessLevel = {});
 	ENTITY_API virtual void AddEntities(TArray<TNonNullPtr<entity>> const& NewChildEntities);
+	ENTITY_API virtual void AddEntities(TArray<TNonNullPtr<verse::entity>> const& NewChildEntities, Einternal_access_specifier Specifier);
 
 	/** Attempts to remove the provided entities from this entity
 	 * @param ChildEntities List of all the entities to remove
@@ -341,11 +345,15 @@ public:
 	}
 
 	/**
-	 * Returns the child entities belonging to Self which are accessible from the calling context.
+	 * Returns the child entities belonging to Self which are accessible from the calling Verse context.
+	 * Native code should use the out-parameter overloads instead.
 	 * @return list of child entities
 	 */
 	ENTITY_API TArray<TNonNullPtr<entity>> GetEntities() const;
+	/** Unfiltered iteration for native callers. */
 	ENTITY_API void GetEntities(TArray<TNonNullPtr<entity>>& OutResults, EEntityIterationFlags Flags = EEntityIterationFlags::IncludePending) const;
+	/** Iteration filtered for CallerPath per Entity.EnforceAccessSpecifiers; the invalid handle means no Verse caller and never grants scoped access. */
+	ENTITY_API void GetEntities(TArray<TNonNullPtr<entity>>& OutResults, EEntityIterationFlags Flags, const UE::Core::FWeakVersePath& CallerPath) const;
 
 	/** Returns the number of child entities belonging to this entity. */
 	ENTITY_API int32 GetEntityNum() const;
@@ -373,7 +381,8 @@ public:
 	 * @return true if all components were successfully added, false otherwise
 	 */
 	ENTITY_API virtual void AddComponents(TArray<TNonNullPtr<component>> const& NewComponents);
-	ENTITY_API bool AddComponentsNative(TArrayView<const TNotNull<component*>> NewComponents);
+	ENTITY_API bool AddComponentsNative(TArrayView<const TNotNull<component*>> NewComponents, TOptional<EVerseAccessLevel> AccessLevel = {});
+	ENTITY_API virtual void AddComponents(TArray<TNonNullPtr<verse::component>> const& Components, Einternal_access_specifier Specifier);
 
 	/** Result of CanAddComponent. */
 	enum class EAddComponentResult : uint8
@@ -453,11 +462,13 @@ public:
 	ENTITY_API TArray<TNonNullPtr<component>> GetComponents() const;
 
 	/**
-	 * Fills out an array of child components belonging to this entity.
+	 * Fills out an array of child components belonging to this entity, unfiltered for native callers.
 	 * @param OutResults Array to append child components to
 	 * @param Flags Override behavior for specific use cases
 	 */
 	ENTITY_API void GetComponents(TArray<TNonNullPtr<component>>& OutResults, EEntityIterationFlags Flags = EEntityIterationFlags::IncludePending) const;
+	/** Iteration filtered for CallerPath per Entity.EnforceAccessSpecifiers; the invalid handle means no Verse caller and never grants scoped access. */
+	ENTITY_API void GetComponents(TArray<TNonNullPtr<component>>& OutResults, EEntityIterationFlags Flags, const UE::Core::FWeakVersePath& CallerPath) const;
 	
 	/** Returns the number of components belonging to this entity. */
 	ENTITY_API int32 GetComponentNum() const;
@@ -730,9 +741,9 @@ protected:
 	 * @param Entity The actual entity to add as a child
 	 * @return true if the entity was successfully added
 	 */
-	bool AddEntityInternal(TNotNull<entity*> Entity)
+	bool AddEntityInternal(TNotNull<entity*> Entity, TOptional<EVerseAccessLevel> AccessLevel = {})
 	{
-		return AddEntitiesInternal({Entity});
+		return AddEntitiesInternal({Entity}, AccessLevel);
 	}
 
 	/**
@@ -741,9 +752,13 @@ protected:
 	 * If this is called while an operation is processing then the add will get queued until the operation completes,
 	 * otherwise the entities will be added immediately.
 	 * @param Entities The list of entities to add as children
+	 * @param AccessLevel Optional Verse access applied to each added child's owning field, carried through queued adds and pending moves
 	 * @return true if all the entities were successfully added
 	 */
-	ENTITY_API bool AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities);
+	ENTITY_API bool AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities, TOptional<EVerseAccessLevel> AccessLevel = {});
+
+	/** Validates the Verse-facing entity list and forwards it to AddEntitiesNative with the requested access. */
+	void AddEntitiesWithAccess(TArray<TNonNullPtr<entity>> const& NewChildEntities, TOptional<EVerseAccessLevel> AccessLevel);
 
 	/**
 	 * Removes a given child entity from this entity.
@@ -779,7 +794,10 @@ protected:
 	ENTITY_API EOperationResult RemoveFromParentInternal();
 
 	/** Adds a batch of components to this entity, it will fail if it already contains a component of any component types being added. */
-	void AddComponentsInternal(TArrayView<const TNotNull<component*>> NewComponents);
+	void AddComponentsInternal(TArrayView<const TNotNull<component*>> NewComponents, TOptional<EVerseAccessLevel> AccessLevel = {});
+
+	/** Converts the Verse-facing component list and forwards it to AddComponentsNative with the requested access. */
+	void AddComponentsWithAccess(TArray<TNonNullPtr<component>> const& NewComponents, TOptional<EVerseAccessLevel> AccessLevel);
 
 	/**
 	 * Removes a given component or type of component from this entity, it will fail if component can't be found.
@@ -807,6 +825,13 @@ protected:
 	 * (entity not in a valid state or provided components are not owned)
 	 */	
 	ENTITY_API EOperationResult RemoveComponentsInternal(TArrayView<const TNotNull<component*>> Components);
+
+	/** Unfiltered by-value iteration for entity bookkeeping; never exposed to Verse. */
+	TArray<TNonNullPtr<entity>> GetEntitiesInternal() const;
+	TArray<TNonNullPtr<component>> GetComponentsInternal() const;
+	/** Shared iteration bodies; a null CallerPath is a native caller and never filters. */
+	void GetEntitiesImpl(TArray<TNonNullPtr<entity>>& OutResults, EEntityIterationFlags Flags, const UE::Core::FWeakVersePath* CallerPath) const;
+	void GetComponentsImpl(TArray<TNonNullPtr<component>>& OutResults, EEntityIterationFlags Flags, const UE::Core::FWeakVersePath* CallerPath) const;
 
 #if WITH_EDITOR
 public:
@@ -1013,6 +1038,21 @@ struct FForEachEntityHelper
 	}
 
 	/**
+	 * Access-filtered variant of VisitDescendants for Verse-facing queries.
+	 * Children that CallerPath cannot read are pruned along with their subtrees when Entity.EnforceAccessSpecifiers is on.
+	 * Native bookkeeping should use the overload without a caller path, which never filters.
+	 */
+	template<typename NotNullEntityType, typename VisitorType
+		UE_REQUIRES(std::is_convertible_v<NotNullEntityType, TNotNull<verse::entity*>> || std::is_convertible_v<NotNullEntityType, TNotNull<const verse::entity*>>)>
+	static void VisitDescendants(NotNullEntityType&& Entity, VisitorType&& Functor, const UE::Core::FWeakVersePath& CallerPath)
+	{
+		static constexpr bool IsConst = std::is_const_v<std::remove_reference_t<decltype(*Entity)>>;
+		using DesiredEntityType = TNotNull<std::conditional_t<IsConst, const verse::entity, verse::entity>*>;
+		using DesiredVisitorType = TFunctionRef<EControlFlow(DesiredEntityType)>;
+		VisitDescendantsInternal(DesiredEntityType(Forward<NotNullEntityType>(Entity)), DesiredVisitorType(Forward<VisitorType>(Functor)), &CallerPath);
+	}
+
+	/**
 	 * Iterate through the subtree of child entities and call the given Functor on each encountered entity, continuing
 	 * if the function returns true and stopping if it returns false.
 	 *
@@ -1065,6 +1105,12 @@ struct FForEachEntityHelper
 	 */
 	ENTITY_API static void CopyOwnedEntitiesToArray(TNotNull<const verse::entity*> Entity, TArray<TObjectPtr<verse::entity>>& OutArray, bool bSkipValidCheck = false);
 
+	/** Copies the owned entities; a null CallerPath is a native caller and never filters, a caller path filters per Entity.EnforceAccessSpecifiers. */
+	ENTITY_API static void GetOwnedEntities(TNotNull<const verse::entity*> Entity, TArray<TNonNullPtr<verse::entity>>& OutEntities, EEntityIterationFlags Flags, const UE::Core::FWeakVersePath* CallerPath = nullptr);
+
+	/** True when every entity field from Root down to Entity is readable by CallerPath; cache-based queries use this because caches are not path aware. */
+	ENTITY_API static bool IsDescendantAccessible(TNotNull<const verse::entity*> Root, const verse::entity* Entity, const UE::Core::FWeakVersePath& CallerPath);
+
 private:
 #if UE_ENABLE_NOTNULL_WRAPPER
 	ENTITY_API static void ForEachEntityInternal(TNotNull<verse::entity*> Entity,
@@ -1082,9 +1128,9 @@ private:
 		EEntityIterationFlags Flags = EEntityIterationFlags::None);
 
 	ENTITY_API static void VisitDescendantsInternal(TNotNull<verse::entity*> Entity,
-		TFunctionRef<EControlFlow(TNotNull<verse::entity*> Entity)> Functor);
+		TFunctionRef<EControlFlow(TNotNull<verse::entity*> Entity)> Functor, const UE::Core::FWeakVersePath* CallerPath = nullptr);
 	ENTITY_API static void VisitDescendantsInternal(TNotNull<const verse::entity*> Entity,
-		TFunctionRef<EControlFlow(TNotNull<const verse::entity*> Entity)> Functor);
+		TFunctionRef<EControlFlow(TNotNull<const verse::entity*> Entity)> Functor, const UE::Core::FWeakVersePath* CallerPath = nullptr);
 
 	ENTITY_API static void ForEachEntityAndDescendantsInternal(TNotNull<verse::entity*> StartEntity,
 		TFunctionRef<bool /*bShouldContinue*/(TNotNull<verse::entity*> Entity)> Functor,

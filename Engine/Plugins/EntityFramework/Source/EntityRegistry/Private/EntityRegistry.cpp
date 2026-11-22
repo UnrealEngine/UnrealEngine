@@ -20,8 +20,61 @@ IMPLEMENT_MODULE(FDefaultModuleImpl, EntityRegistry)
 
 namespace EntityRegistry
 {
+	// A null caller path is a native caller and is never filtered; a Verse caller path filters per Entity.EnforceAccessSpecifiers.
+	static bool ShouldFilterAccess(const UE::Core::FWeakVersePath* CallerPath)
+	{
+		return CallerPath && verse::CVarEnforceAccessSpecifiers.GetValueOnAnyThread();
+	}
 
-	TArray<TNonNullPtr<verse::entity>> FindDescendantEntities(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::entity> EntityType)
+	// Collects the components of ComponentTypeClass that CallerPath may read through the entity's access-filtered component list.
+	static void AppendAccessibleComponentsOfType(TNonNullPtr<verse::entity> Entity, UClass* ComponentTypeClass, const UE::Core::FWeakVersePath& CallerPath, TArray<TNonNullPtr<verse::component>>& OutResults)
+	{
+		TArray<TNonNullPtr<verse::component>> Components;
+		Entity->GetComponents(Components, EEntityIterationFlags::IncludePending, CallerPath);
+		for (const TNonNullPtr<verse::component>& Component : Components)
+		{
+			if (Component->IsA(ComponentTypeClass))
+			{
+				OutResults.Emplace(Component);
+			}
+		}
+	}
+
+	static bool HasAccessibleComponentOfType(TNonNullPtr<verse::entity> Entity, UClass* ComponentTypeClass, const UE::Core::FWeakVersePath& CallerPath)
+	{
+		TArray<TNonNullPtr<verse::component>> Components;
+		AppendAccessibleComponentsOfType(Entity, ComponentTypeClass, CallerPath, Components);
+		return Components.Num() > 0;
+	}
+
+	// First component of ComponentTypeClass on the entity that CallerPath may read, or null when every match is hidden.
+	static verse::component* FindFirstAccessibleComponentOfType(TNonNullPtr<verse::entity> Entity, UClass* ComponentTypeClass, const UE::Core::FWeakVersePath& CallerPath)
+	{
+		TArray<TNonNullPtr<verse::component>> Components;
+		Entity->GetComponents(Components, EEntityIterationFlags::IncludePending, CallerPath);
+		for (const TNonNullPtr<verse::component>& Component : Components)
+		{
+			if (Component->IsA(ComponentTypeClass))
+			{
+				return Component;
+			}
+		}
+		return nullptr;
+	}
+
+	static void TraverseDescendants(TNonNullPtr<verse::entity> InEntity, TFunctionRef<void(TNonNullPtr<verse::entity>)> PerEntityFunctor, TFunctionRef<void(TNonNullPtr<IEntityRegistryQueryHelper>)> PerEntityRegistryFunctor, const UE::Core::FWeakVersePath* CallerPath)
+	{
+		if (CallerPath)
+		{
+			TraverseDescendantEntityHierarchy(InEntity, PerEntityFunctor, PerEntityRegistryFunctor, *CallerPath);
+		}
+		else
+		{
+			TraverseDescendantEntityHierarchy(InEntity, PerEntityFunctor, PerEntityRegistryFunctor);
+		}
+	}
+
+	static TArray<TNonNullPtr<verse::entity>> FindDescendantEntitiesImpl(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::entity> EntityType, const UE::Core::FWeakVersePath* CallerPath)
 	{
 		TArray<TNonNullPtr<verse::entity>> Results;
 
@@ -34,8 +87,15 @@ namespace EntityRegistry
 
 		UClass* EntityTypeClass = EntityType.AsUEClassChecked();
 
-		auto PerEntityRegistryFunctor = [&Results, &EntityTypeClass](TNonNullPtr<IEntityRegistryQueryHelper> EntityRegistryQueryHelper) {
-			Results.Append(EntityRegistryQueryHelper->FindEntities(EntityTypeClass));
+		const bool bFilterAccess = ShouldFilterAccess(CallerPath);
+		auto PerEntityRegistryFunctor = [&Results, &EntityTypeClass, &InEntity, CallerPath, bFilterAccess](TNonNullPtr<IEntityRegistryQueryHelper> EntityRegistryQueryHelper) {
+			for (const TNonNullPtr<verse::entity>& Entity : EntityRegistryQueryHelper->FindEntities(EntityTypeClass))
+			{
+				if (!bFilterAccess || FForEachEntityHelper::IsDescendantAccessible(InEntity, Entity, *CallerPath))
+				{
+					Results.Emplace(Entity);
+				}
+			}
 			};
 
 		auto PerEntityFunctor = [&Results, &EntityTypeClass](TNonNullPtr<verse::entity> Entity) {
@@ -45,12 +105,12 @@ namespace EntityRegistry
 			}
 			};
 
-		TraverseDescendantEntityHierarchy(InEntity, PerEntityFunctor, PerEntityRegistryFunctor);
+		TraverseDescendants(InEntity, PerEntityFunctor, PerEntityRegistryFunctor, CallerPath);
 
 		return Results;
 	}
 
-	TArray<TNonNullPtr<verse::entity>> FindDescendantEntitiesWithComponent(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
+	static TArray<TNonNullPtr<verse::entity>> FindDescendantEntitiesWithComponentImpl(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType, const UE::Core::FWeakVersePath* CallerPath)
 	{
 		TArray<TNonNullPtr<verse::entity>> Results;
 
@@ -63,23 +123,30 @@ namespace EntityRegistry
 
 		UClass* ComponentTypeClass = ComponentType.AsUEClassChecked();
 
-		auto PerEntityRegistryFunctor = [&Results, &ComponentTypeClass](TNonNullPtr<IEntityRegistryQueryHelper> EntityRegistryQueryHelper) {
-			Results.Append(EntityRegistryQueryHelper->FindEntitiesWithComponent(ComponentTypeClass));
+		const bool bFilterAccess = ShouldFilterAccess(CallerPath);
+		auto PerEntityRegistryFunctor = [&Results, &ComponentTypeClass, &InEntity, CallerPath, bFilterAccess](TNonNullPtr<IEntityRegistryQueryHelper> EntityRegistryQueryHelper) {
+			for (const TNonNullPtr<verse::entity>& Entity : EntityRegistryQueryHelper->FindEntitiesWithComponent(ComponentTypeClass))
+			{
+				if (!bFilterAccess || (FForEachEntityHelper::IsDescendantAccessible(InEntity, Entity, *CallerPath) && HasAccessibleComponentOfType(Entity, ComponentTypeClass, *CallerPath)))
+				{
+					Results.Emplace(Entity);
+				}
+			}
 			};
 
-		auto PerEntityFunctor = [&Results, &ComponentTypeClass](TNonNullPtr<verse::entity> Entity) {
-			if (Entity->HasComponentOfType(ComponentTypeClass))
+		auto PerEntityFunctor = [&Results, &ComponentTypeClass, CallerPath, bFilterAccess](TNonNullPtr<verse::entity> Entity) {
+			if (bFilterAccess ? HasAccessibleComponentOfType(Entity, ComponentTypeClass, *CallerPath) : Entity->HasComponentOfType(ComponentTypeClass))
 			{
 				Results.Emplace(Entity);
 			}
 			};
 
-		TraverseDescendantEntityHierarchy(InEntity, PerEntityFunctor, PerEntityRegistryFunctor);
+		TraverseDescendants(InEntity, PerEntityFunctor, PerEntityRegistryFunctor, CallerPath);
 
 		return Results;
 	}
 
-	TArray<TNonNullPtr<verse::component>> FindDescendantComponents(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
+	static TArray<TNonNullPtr<verse::component>> FindDescendantComponentsImpl(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType, const UE::Core::FWeakVersePath* CallerPath)
 	{
 		TArray<TNonNullPtr<verse::component>> Results;
 
@@ -92,14 +159,55 @@ namespace EntityRegistry
 
 		UClass* ComponentTypeClass = ComponentType.AsUEClassChecked();
 
-		auto PerEntityRegistryFunctor = [&Results, &ComponentTypeClass](TNonNullPtr<IEntityRegistryQueryHelper> EntityRegistryQueryHelper) {
-			Results.Append(EntityRegistryQueryHelper->FindComponents(ComponentTypeClass));
+		const bool bFilterAccess = ShouldFilterAccess(CallerPath);
+		// A base component query caches every component of each entity, while a subtype query caches one per entity.
+		const bool bSingleMatchPerEntity = ComponentTypeClass != verse::component::StaticClass();
+		auto PerEntityRegistryFunctor = [&Results, &ComponentTypeClass, &InEntity, CallerPath, bFilterAccess, bSingleMatchPerEntity](TNonNullPtr<IEntityRegistryQueryHelper> EntityRegistryQueryHelper) {
+			for (const TNonNullPtr<verse::component>& Component : EntityRegistryQueryHelper->FindComponents(ComponentTypeClass))
+			{
+				if (!bFilterAccess)
+				{
+					Results.Emplace(Component);
+					continue;
+				}
+
+				verse::entity* Entity = Component->GetEntity();
+				if (!Entity || !FForEachEntityHelper::IsDescendantAccessible(InEntity, Entity, *CallerPath))
+				{
+					continue;
+				}
+
+				if (Component->IsDirectlyAccessible(*CallerPath))
+				{
+					Results.Emplace(Component);
+				}
+				else if (bSingleMatchPerEntity)
+				{
+					// The cached match is hidden, so look for a visible sibling of the queried type before dropping the entity.
+					if (verse::component* Visible = FindFirstAccessibleComponentOfType(Entity, ComponentTypeClass, *CallerPath))
+					{
+						Results.Emplace(Visible);
+					}
+				}
+			}
 			};
 
-		auto PerEntityFunctor = [&Results, &ComponentTypeClass](TNonNullPtr<verse::entity> Entity) {
-			if (ComponentTypeClass == verse::component::StaticClass())
+		auto PerEntityFunctor = [&Results, &ComponentTypeClass, CallerPath, bFilterAccess](TNonNullPtr<verse::entity> Entity) {
+			// A subtype query yields one component per entity on every path, so the filtered form takes the first visible match like the cache does.
+			if (bFilterAccess && ComponentTypeClass == verse::component::StaticClass())
 			{
-				Results.Append(Entity->GetComponents());
+				AppendAccessibleComponentsOfType(Entity, ComponentTypeClass, *CallerPath, Results);
+			}
+			else if (bFilterAccess)
+			{
+				if (verse::component* Component = FindFirstAccessibleComponentOfType(Entity, ComponentTypeClass, *CallerPath))
+				{
+					Results.Emplace(Component);
+				}
+			}
+			else if (ComponentTypeClass == verse::component::StaticClass())
+			{
+				Entity->GetComponents(Results);
 			}
 			else if (verse::component* Component = Entity->GetComponentByType(ComponentTypeClass))
 			{
@@ -107,9 +215,39 @@ namespace EntityRegistry
 			}
 			};
 
-		TraverseDescendantEntityHierarchy(InEntity, PerEntityFunctor, PerEntityRegistryFunctor);
+		TraverseDescendants(InEntity, PerEntityFunctor, PerEntityRegistryFunctor, CallerPath);
 
 		return Results;
+	}
+
+	TArray<TNonNullPtr<verse::entity>> FindDescendantEntities(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::entity> EntityType)
+	{
+		return FindDescendantEntitiesImpl(InEntity, EntityType, nullptr);
+	}
+
+	TArray<TNonNullPtr<verse::entity>> FindDescendantEntities(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::entity> EntityType, const UE::Core::FWeakVersePath& CallerPath)
+	{
+		return FindDescendantEntitiesImpl(InEntity, EntityType, &CallerPath);
+	}
+
+	TArray<TNonNullPtr<verse::entity>> FindDescendantEntitiesWithComponent(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
+	{
+		return FindDescendantEntitiesWithComponentImpl(InEntity, ComponentType, nullptr);
+	}
+
+	TArray<TNonNullPtr<verse::entity>> FindDescendantEntitiesWithComponent(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType, const UE::Core::FWeakVersePath& CallerPath)
+	{
+		return FindDescendantEntitiesWithComponentImpl(InEntity, ComponentType, &CallerPath);
+	}
+
+	TArray<TNonNullPtr<verse::component>> FindDescendantComponents(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
+	{
+		return FindDescendantComponentsImpl(InEntity, ComponentType, nullptr);
+	}
+
+	TArray<TNonNullPtr<verse::component>> FindDescendantComponents(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType, const UE::Core::FWeakVersePath& CallerPath)
+	{
+		return FindDescendantComponentsImpl(InEntity, ComponentType, &CallerPath);
 	}
 
 	TArray<TNonNullPtr<verse::entity>> FindAncestorEntities(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::entity> EntityType)
@@ -137,7 +275,7 @@ namespace EntityRegistry
 		return Results;
 	}
 
-	TArray<TNonNullPtr<verse::entity>> FindAncestorEntitiesWithComponent(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
+	static TArray<TNonNullPtr<verse::entity>> FindAncestorEntitiesWithComponentImpl(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType, const UE::Core::FWeakVersePath* CallerPath)
 	{
 		TArray<TNonNullPtr<verse::entity>> Results;
 
@@ -150,8 +288,10 @@ namespace EntityRegistry
 
 		UClass* ComponentTypeClass = ComponentType.AsUEClassChecked();
 
-		auto PerEntityFunctor = [&Results, &ComponentTypeClass](TNonNullPtr<verse::entity> Entity) {
-			if (Entity->HasComponentOfType(ComponentTypeClass))
+		// GetParent is intentionally unfiltered, so an ancestor is always observable and only its component fields are checked.
+		const bool bFilterAccess = ShouldFilterAccess(CallerPath);
+		auto PerEntityFunctor = [&Results, &ComponentTypeClass, CallerPath, bFilterAccess](TNonNullPtr<verse::entity> Entity) {
+			if (bFilterAccess ? HasAccessibleComponentOfType(Entity, ComponentTypeClass, *CallerPath) : Entity->HasComponentOfType(ComponentTypeClass))
 			{
 				Results.Emplace(Entity);
 			}
@@ -162,7 +302,17 @@ namespace EntityRegistry
 		return Results;
 	}
 
-	TArray<TNonNullPtr<verse::component>> FindAncestorComponents(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
+	TArray<TNonNullPtr<verse::entity>> FindAncestorEntitiesWithComponent(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
+	{
+		return FindAncestorEntitiesWithComponentImpl(InEntity, ComponentType, nullptr);
+	}
+
+	TArray<TNonNullPtr<verse::entity>> FindAncestorEntitiesWithComponent(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType, const UE::Core::FWeakVersePath& CallerPath)
+	{
+		return FindAncestorEntitiesWithComponentImpl(InEntity, ComponentType, &CallerPath);
+	}
+
+	static TArray<TNonNullPtr<verse::component>> FindAncestorComponentsImpl(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType, const UE::Core::FWeakVersePath* CallerPath)
 	{
 		TArray<TNonNullPtr<verse::component>> Results;
 
@@ -175,10 +325,24 @@ namespace EntityRegistry
 
 		UClass* ComponentTypeClass = ComponentType.AsUEClassChecked();
 
-		auto PerEntityFunctor = [&Results, &ComponentTypeClass](TNonNullPtr<verse::entity> Entity) {
-			if (ComponentTypeClass == verse::component::StaticClass())
+		// GetParent is intentionally unfiltered, so an ancestor is always observable and only its component fields are checked.
+		const bool bFilterAccess = ShouldFilterAccess(CallerPath);
+		auto PerEntityFunctor = [&Results, &ComponentTypeClass, CallerPath, bFilterAccess](TNonNullPtr<verse::entity> Entity) {
+			// A subtype query yields one component per entity on every path, so the filtered form takes the first visible match like the cache does.
+			if (bFilterAccess && ComponentTypeClass == verse::component::StaticClass())
 			{
-				Results.Append(Entity->GetComponents());
+				AppendAccessibleComponentsOfType(Entity, ComponentTypeClass, *CallerPath, Results);
+			}
+			else if (bFilterAccess)
+			{
+				if (verse::component* Component = FindFirstAccessibleComponentOfType(Entity, ComponentTypeClass, *CallerPath))
+				{
+					Results.Emplace(Component);
+				}
+			}
+			else if (ComponentTypeClass == verse::component::StaticClass())
+			{
+				Entity->GetComponents(Results);
 			}
 			else if (verse::component* Component = Entity->GetComponentByType(ComponentTypeClass))
 			{
@@ -191,7 +355,18 @@ namespace EntityRegistry
 		return Results;
 	}
 
-	void TraverseDescendantEntityHierarchy(TNonNullPtr<verse::entity> InEntity, TFunctionRef<void(TNonNullPtr<verse::entity>)> PerEntityFunctor, TFunctionRef<void(TNonNullPtr<IEntityRegistryQueryHelper>)> PerEntityRegistryFunctor)
+	TArray<TNonNullPtr<verse::component>> FindAncestorComponents(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
+	{
+		return FindAncestorComponentsImpl(InEntity, ComponentType, nullptr);
+	}
+
+	TArray<TNonNullPtr<verse::component>> FindAncestorComponents(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType, const UE::Core::FWeakVersePath& CallerPath)
+	{
+		return FindAncestorComponentsImpl(InEntity, ComponentType, &CallerPath);
+	}
+
+	// Shared traversal body; TryVisitRegistry is forwarded by the friend overloads because the registry hook is private.
+	static void TraverseDescendantsImpl(TNonNullPtr<verse::entity> InEntity, TFunctionRef<void(TNonNullPtr<verse::entity>)> PerEntityFunctor, TFunctionRef<FForEachEntityHelper::EControlFlow(TNonNullPtr<verse::entity>)> TryVisitRegistry, const UE::Core::FWeakVersePath* CallerPath)
 	{
 		// Verse code can legitimately hold an entity reference across the entity's destruction (e.g. across
 		// a task suspension point). A query rooted at a garbage entity must yield no results; iterating its
@@ -203,13 +378,38 @@ namespace EntityRegistry
 		}
 
 		PerEntityFunctor(InEntity);
-		if (UEntityRegistry::TryVisitDescendantEntityRegistryComponents(InEntity, PerEntityRegistryFunctor) == FForEachEntityHelper::EControlFlow::StepInto)
+		if (TryVisitRegistry(InEntity) != FForEachEntityHelper::EControlFlow::StepInto)
 		{
-			FForEachEntityHelper::VisitDescendants(InEntity, [&PerEntityFunctor, &PerEntityRegistryFunctor](TNonNullPtr<verse::entity> ChildEntity) {
-				PerEntityFunctor(ChildEntity);
-				return UEntityRegistry::TryVisitDescendantEntityRegistryComponents(ChildEntity, PerEntityRegistryFunctor);
-				});
+			return;
 		}
+
+		auto Visitor = [&PerEntityFunctor, &TryVisitRegistry](TNonNullPtr<verse::entity> ChildEntity) {
+			PerEntityFunctor(ChildEntity);
+			return TryVisitRegistry(ChildEntity);
+			};
+
+		if (CallerPath)
+		{
+			FForEachEntityHelper::VisitDescendants(InEntity, Visitor, *CallerPath);
+		}
+		else
+		{
+			FForEachEntityHelper::VisitDescendants(InEntity, Visitor);
+		}
+	}
+
+	void TraverseDescendantEntityHierarchy(TNonNullPtr<verse::entity> InEntity, TFunctionRef<void(TNonNullPtr<verse::entity>)> PerEntityFunctor, TFunctionRef<void(TNonNullPtr<IEntityRegistryQueryHelper>)> PerEntityRegistryFunctor)
+	{
+		TraverseDescendantsImpl(InEntity, PerEntityFunctor, [&PerEntityRegistryFunctor](TNonNullPtr<verse::entity> Entity) {
+			return UEntityRegistry::TryVisitDescendantEntityRegistryComponents(Entity, PerEntityRegistryFunctor);
+			}, nullptr);
+	}
+
+	void TraverseDescendantEntityHierarchy(TNonNullPtr<verse::entity> InEntity, TFunctionRef<void(TNonNullPtr<verse::entity>)> PerEntityFunctor, TFunctionRef<void(TNonNullPtr<IEntityRegistryQueryHelper>)> PerEntityRegistryFunctor, const UE::Core::FWeakVersePath& CallerPath)
+	{
+		TraverseDescendantsImpl(InEntity, PerEntityFunctor, [&PerEntityRegistryFunctor](TNonNullPtr<verse::entity> Entity) {
+			return UEntityRegistry::TryVisitDescendantEntityRegistryComponents(Entity, PerEntityRegistryFunctor);
+			}, &CallerPath);
 	}
 
 	void TraverseAncestorEntityHierarchy(TNonNullPtr<verse::entity> InEntity, TFunctionRef<void(TNonNullPtr<verse::entity>)> PerEntityFunctor)
@@ -299,6 +499,11 @@ TArray<TNonNullPtr<verse::component>> UEntityRegistry::FindAncestorComponents(TN
 void UEntityRegistry::TraverseDescendantEntityHierarchy(TNonNullPtr<verse::entity> InEntity, TFunctionRef<void(TNonNullPtr<verse::entity>)> PerEntityFunctor, TFunctionRef<void(TNonNullPtr<IEntityRegistryQueryHelper>)> PerEntityRegistryFunctor) const
 {
 	EntityRegistry::TraverseDescendantEntityHierarchy(InEntity, PerEntityFunctor, PerEntityRegistryFunctor);
+}
+
+void UEntityRegistry::TraverseDescendantEntityHierarchy(TNonNullPtr<verse::entity> InEntity, TFunctionRef<void(TNonNullPtr<verse::entity>)> PerEntityFunctor, TFunctionRef<void(TNonNullPtr<IEntityRegistryQueryHelper>)> PerEntityRegistryFunctor, const UE::Core::FWeakVersePath& CallerPath) const
+{
+	EntityRegistry::TraverseDescendantEntityHierarchy(InEntity, PerEntityFunctor, PerEntityRegistryFunctor, CallerPath);
 }
 
 void UEntityRegistry::TraverseAncestorEntityHierarchy(TNonNullPtr<verse::entity> InEntity, TFunctionRef<void(TNonNullPtr<verse::entity>)> PerEntityFunctor) const
@@ -460,17 +665,17 @@ namespace verse
 
 		TArray<TNonNullPtr<verse::entity>> operator_U_2eFindDescendantEntities_U(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::entity> EntityType)
 		{
-			return EntityRegistry::FindDescendantEntities(InEntity, EntityType);
+			return EntityRegistry::FindDescendantEntities(InEntity, EntityType, UE::AccessSpecifier::GetCallerVersePath());
 		}
 
 		TArray<TNonNullPtr<verse::entity>> operator_U_2eFindDescendantEntitiesWithComponent_U(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
 		{
-			return EntityRegistry::FindDescendantEntitiesWithComponent(InEntity, ComponentType);
+			return EntityRegistry::FindDescendantEntitiesWithComponent(InEntity, ComponentType, UE::AccessSpecifier::GetCallerVersePath());
 		}
 
 		TArray<TNonNullPtr<verse::component>> operator_U_2eFindDescendantComponents_U(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
 		{
-			return EntityRegistry::FindDescendantComponents(InEntity, ComponentType);
+			return EntityRegistry::FindDescendantComponents(InEntity, ComponentType, UE::AccessSpecifier::GetCallerVersePath());
 		}
 
 		TArray<TNonNullPtr<verse::entity>> operator_U_2eFindAncestorEntities_U(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::entity> EntityType)
@@ -480,17 +685,17 @@ namespace verse
 
 		TArray<TNonNullPtr<verse::entity>> operator_U_2eFindAncestorEntitiesWithComponent_U(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
 		{
-			return EntityRegistry::FindAncestorEntitiesWithComponent(InEntity, ComponentType);
+			return EntityRegistry::FindAncestorEntitiesWithComponent(InEntity, ComponentType, UE::AccessSpecifier::GetCallerVersePath());
 		}
 
 		TArray<TNonNullPtr<verse::entity>> operator_U_2eFindAncestorEntitiesWithComponentPredicts_U(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
 		{
-			return EntityRegistry::FindAncestorEntitiesWithComponent(InEntity, ComponentType);
+			return EntityRegistry::FindAncestorEntitiesWithComponent(InEntity, ComponentType, UE::AccessSpecifier::GetCallerVersePath());
 		}
 
 		TArray<TNonNullPtr<verse::component>> operator_U_2eFindAncestorComponents_U(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
 		{
-			return EntityRegistry::FindAncestorComponents(InEntity, ComponentType);
+			return EntityRegistry::FindAncestorComponents(InEntity, ComponentType, UE::AccessSpecifier::GetCallerVersePath());
 		}
 
 	} // namespace SceneGraph

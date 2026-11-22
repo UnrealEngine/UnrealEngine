@@ -124,7 +124,8 @@ bool component::IsInEntity() const
 	{
 		if (entity* ValidEntity = GetEntity())
 		{
-			TArray<TNonNullPtr<component>> EntityComponents = ValidEntity->GetComponents();
+			TArray<TNonNullPtr<component>> EntityComponents;
+			ValidEntity->GetComponents(EntityComponents);
 			for (component* Component : EntityComponents)
 			{
 				if (Component == this)

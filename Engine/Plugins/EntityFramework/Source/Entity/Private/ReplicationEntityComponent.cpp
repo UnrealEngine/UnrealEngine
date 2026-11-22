@@ -309,7 +309,9 @@ void replication_component::StartReplicationPostBeginSim()
 	if (IsSimulating() && IsReplicationEnabled() && !bIsAddedToIris)
 	{
 		// Make sure all components are registered
-		for (TNonNullPtr<component> Component : Entity->GetComponents())
+		TArray<TNonNullPtr<component>> Components;
+		Entity->GetComponents(Components);
+		for (TNonNullPtr<component> Component : Components)
 		{
 			if (Component->IsSupportedForNetworking() && !ReplicatedDataRegistry.IsRegistered(Component))
 			{
@@ -1169,7 +1171,8 @@ void replication_component::PopReplicatedComponent(TNotNull<verse::component*> S
 	if (StoppedComponent == LastReplicatedComponent)
 	{
 		// Find the component added before this one
-		const TArray<TNonNullPtr<component>> Components = Entity->GetComponents();
+		TArray<TNonNullPtr<component>> Components;
+		Entity->GetComponents(Components);
 
 		for (int32 i=Components.Num()-1; i >= 0; --i)
 		{

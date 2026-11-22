@@ -38,7 +38,9 @@ public:
 
 	UE_API virtual void RemoveFromParent() override;
 	UE_API virtual void AddEntities(TArray<TNonNullPtr<entity>> const& NewChildEntities) override;
+	UE_API virtual void AddEntities(TArray<TNonNullPtr<verse::entity>> const& NewChildEntities, Einternal_access_specifier Specifier) override;
 	UE_API virtual void AddComponents(TArray<TNonNullPtr<component>> const& NewComponents) override;
+	UE_API virtual void AddComponents(TArray<TNonNullPtr<verse::component>> const& NewComponents, Einternal_access_specifier Specifier) override;
 	UE_API virtual void RemoveComponents(TArray<TNonNullPtr<component>> const& ComponentsToRemove) override;
 
 	/** Returns this agent's NetId. Reads from User on the server; falls back to the replicated UniqueNetId on clients. */
@@ -49,6 +51,7 @@ public:
 protected:
 	UE_API virtual bool IsValidParent(TNonNullPtr<verse::entity> Entity) const override;
 
+	bool IsRestrictedEntity() const;
 	virtual void AddedToScene(TNotNull<UWorld*> InWorld) override;
 
 private: 

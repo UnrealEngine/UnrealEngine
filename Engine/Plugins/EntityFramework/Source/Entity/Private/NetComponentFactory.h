@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Net/Iris/ReplicationSystem/NetSubObjectFactory.h"
+#include "NetEntityFactory.h"
 
 #include "NetComponentFactory.generated.h"
 
@@ -13,8 +14,11 @@ class FNetStaticComponentCreationHeader : public FNetStaticSubObjectCreationHead
 {
 public:
 
-	// No extra parameters needed for now.
-	
+	/** The owning field's access on the server; a stable component already exists on the client, so this is the only way a re-add reaches it. */
+	FNetSubobjectAccessOverride AccessOverride;
+
+	virtual bool Serialize(const FCreationHeaderContext& Context) const override;
+	virtual bool Deserialize(const FCreationHeaderContext& Context) override;
 	virtual FString ToString() const override;
 
 private:
@@ -26,8 +30,11 @@ class FNetDynamicComponentCreationHeader : public FNetDynamicSubObjectCreationHe
 {
 public:
 
-	// No extra parameters needed for now.
+	/** The owning field's access on the server. */
+	FNetSubobjectAccessOverride AccessOverride;
 
+	virtual bool Serialize(const FCreationHeaderContext& Context) const override;
+	virtual bool Deserialize(const FCreationHeaderContext& Context) override;
 	virtual FString ToString() const override;
 
 private:

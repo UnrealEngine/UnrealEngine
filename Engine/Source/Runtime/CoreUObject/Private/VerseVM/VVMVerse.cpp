@@ -2,12 +2,15 @@
 
 #include "VerseVM/VVMVerse.h"
 #include "AutoRTFM.h"
+#include "AutoRTFM/Defines.h"
+#include "Containers/VersePath.h"
+#include "UObject/Stack.h"
 #include "UObject/VerseValueProperty.h"
+#include "Verse/VersePathRegistry.h"
+#include "VerseVM/Inline/VVMContextImplInline.h"
 #include "VerseVM/VVMCoroutine.h"
 #include "VerseVM/VVMEmergentTypeCreator.h"
-#if !WITH_VERSE_VM
 #include "VerseVM/VVMExecutionContext.h"
-#endif
 #include "VerseVM/VVMFalse.h"
 #include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMGlobalProgram.h"
@@ -16,6 +19,7 @@
 #include "VerseVM/VVMTask.h"
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseEnum.h"
+#include "VerseVM/VVMVerseFunction.h"
 #include "VerseVM/VVMVerseStruct.h"
 #include "VerseVM/VVMWeakCellMap.h"
 
@@ -114,6 +118,45 @@ void VerseVM::SetEngineEnvironment(IEngineEnvironment* Environment)
 {
 	ensure(Environment == nullptr || Private::GEngineEnvironment == nullptr);
 	Private::GEngineEnvironment = Environment;
+}
+
+bool VerseVM::CanCallerAccessEpicInternal(int32 CallerDepth)
+{
+	bool bCanAccess = false;
+	UE_AUTORTFM_OPEN
+	{
+		bool bIsNativeCaller = false;
+#if WITH_VERSE_VM
+		FRunningContext Context = FRunningContextPromise();
+		const VProcedure* Caller = Context.ResolveCaller(CallerDepth, bIsNativeCaller);
+#else
+		const UVerseFunction* Caller = FFrame::ResolveVerseCaller(CallerDepth, bIsNativeCaller);
+#endif
+		bCanAccess = bIsNativeCaller || (Caller && Caller->CanAccessEpicInternal());
+	};
+	return bCanAccess;
+}
+
+UE::Core::FWeakVersePath VerseVM::GetCallerVersePath(int32 CallerDepth)
+{
+	UE::Core::FWeakVersePath CallerPath = UE::Core::InvalidVersePathHandle;
+	UE_AUTORTFM_OPEN
+	{
+		bool bIsNativeCaller = false;
+#if WITH_VERSE_VM
+		FRunningContext Context = FRunningContextPromise();
+		if (const VProcedure* Caller = Context.ResolveCaller(CallerDepth, bIsNativeCaller))
+		{
+			CallerPath = Caller->VersePathData.GetWeakVersePath();
+		}
+#else
+		if (const UVerseFunction* Caller = FFrame::ResolveVerseCaller(CallerDepth, bIsNativeCaller))
+		{
+			CallerPath = Caller->GetWeakVersePath();
+		}
+#endif
+	};
+	return CallerPath;
 }
 
 bool VerseVM::IsUHTGeneratedVerseVNIObject(UObject* Object)

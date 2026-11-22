@@ -704,6 +704,152 @@ namespace FEntityTest
 				ENTITY_TEST_TRUE(TEXT("SubEntity should no longer have a child reference to Comp1"), SubEntity->GetComponents().Find(Comp1) < 0);
 			});
 		});
+
+		Describe("AccessSpecifiers", [this]()
+		{
+			static auto IsVisibleEntity = [](verse::entity* Entity, verse::entity* SubEntity) { return Entity->GetEntities().Find(SubEntity) != INDEX_NONE; };
+			static auto IsVisibleComponent = [](verse::entity* Entity, verse::component* Component) { return Entity->GetComponents().Find(Component) != INDEX_NONE; };
+		
+			AfterEach([]()
+			{
+				verse::CVarEnforceAccessSpecifiers->Set(false);
+				UE::AccessSpecifier::SetForceEpicInternalHidden(false);
+				UE::AccessSpecifier::SetForceEpicInternalVisible(false);
+			});
+
+			It("DoesNotFilterEpicInternalChildrenWhenEnforcementDisabled", [this]()
+			{
+				ENTITY_VERSE_API_TEST_HARNESS
+				UE::AccessSpecifier::SetForceEpicInternalHidden(true);
+
+				verse::entity* SubEntity = NewObject<verse::entity>();
+				Entity->AddEntities(TArray<TNonNullPtr<verse::entity>>({SubEntity}), Einternal_access_specifier::EpicInternal);
+
+				verse::component* Comp1 = NewObject<verse::lambda_test_component>();
+				Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({Comp1}), Einternal_access_specifier::EpicInternal);
+
+				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal child entity to still be returned when access specifier enforcement is disabled"), IsVisibleEntity(Entity, SubEntity));
+				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal component to still be returned when access specifier enforcement is disabled"), IsVisibleComponent(Entity, Comp1));
+			});
+
+			It("MakesEpicInternalChildrenVisibleWhenForceVisible", [this]()
+			{
+				ENTITY_VERSE_API_TEST_HARNESS
+				verse::CVarEnforceAccessSpecifiers->Set(true);
+				UE::AccessSpecifier::SetForceEpicInternalHidden(false);
+				UE::AccessSpecifier::SetForceEpicInternalVisible(true);
+
+				verse::entity* SubEntity = NewObject<verse::entity>();
+				Entity->AddEntities(TArray<TNonNullPtr<verse::entity>>({SubEntity}), Einternal_access_specifier::EpicInternal);
+
+				verse::component* Comp1 = NewObject<verse::lambda_test_component>();
+				Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({Comp1}), Einternal_access_specifier::EpicInternal);
+
+				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal child entity to be visible when force-visible is enabled"), IsVisibleEntity(Entity, SubEntity));
+				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal component to be visible when force-visible is enabled"), IsVisibleComponent(Entity, Comp1));
+			});
+
+			It("ReturnsAccessibleBaseTypeMatchWhenFirstMatchIsHidden", [this]()
+			{
+				ENTITY_VERSE_API_TEST_HARNESS
+				verse::CVarEnforceAccessSpecifiers->Set(true);
+				UE::AccessSpecifier::SetForceEpicInternalHidden(true);
+
+				verse::component* Hidden = NewObject<verse::lambda_test_component>();
+				Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({Hidden}), Einternal_access_specifier::EpicInternal);
+				verse::component* Visible = NewObject<verse::lambda_test_component_2>();
+				Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({Visible}));
+
+				const TOptional<TNonNullPtr<verse::component>> AnyComponent = Entity->GetComponent(verse::component::StaticClass());
+				ENTITY_TEST_TRUE(TEXT("Expecting a base type query to skip the hidden component and return the visible one"), AnyComponent.IsSet() && AnyComponent->Get() == Visible);
+				ENTITY_TEST_FALSE(TEXT("Expecting a query for the hidden component's own type to return nothing"), Entity->GetComponent(verse::lambda_test_component::StaticClass()).IsSet());
+			});
+
+			It("HidesEpicInternalChildrenWhenForceHidden", [this]()
+			{
+				ENTITY_VERSE_API_TEST_HARNESS
+				verse::CVarEnforceAccessSpecifiers->Set(true);
+				UE::AccessSpecifier::SetForceEpicInternalHidden(true);
+
+				verse::entity* SubEntity = NewObject<verse::entity>();
+				Entity->AddEntities(TArray<TNonNullPtr<verse::entity>>({SubEntity}), Einternal_access_specifier::EpicInternal);
+
+				verse::component* Comp1 = NewObject<verse::lambda_test_component>();
+				Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({Comp1}), Einternal_access_specifier::EpicInternal);
+
+				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal child entity to be hidden when force-hidden is enabled"), !IsVisibleEntity(Entity, SubEntity));
+				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal component to be hidden when force-hidden is enabled"), !IsVisibleComponent(Entity, Comp1));
+			});
+
+			It("UpdatesEntitySpecifierWhenReAddedWithDifferentSpecifierAfterRemoval", [this]()
+			{
+				ENTITY_VERSE_API_TEST_HARNESS
+				verse::CVarEnforceAccessSpecifiers->Set(true);
+				UE::AccessSpecifier::SetForceEpicInternalHidden(true);
+
+				verse::entity* SubEntity = NewObject<verse::entity>();
+				Entity->AddEntities(TArray<TNonNullPtr<verse::entity>>({SubEntity}), Einternal_access_specifier::EpicInternal);
+				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal child entity to be hidden before re-adding"), !IsVisibleEntity(Entity, SubEntity));
+
+				SubEntity->RemoveFromParent();
+				Entity->AddEntities(TArray<TNonNullPtr<verse::entity>>({SubEntity}), Einternal_access_specifier::Public);
+
+				ENTITY_TEST_TRUE(TEXT("Expecting the child entity to be visible after being re-added as public"), IsVisibleEntity(Entity, SubEntity));
+			});
+
+			It("KeepsEntitySpecifierWhenAddedAgainWithoutRemoval", [this]()
+			{
+				ENTITY_VERSE_API_TEST_HARNESS
+				verse::CVarEnforceAccessSpecifiers->Set(true);
+				UE::AccessSpecifier::SetForceEpicInternalHidden(true);
+
+				// Access only changes through a remove and re-add, so the duplicate add warns and leaves it alone.
+				AddExpectedMessagePlain(TEXT("ignored (already owned)"), EAutomationExpectedMessageFlags::Contains, 1);
+
+				verse::entity* SubEntity = NewObject<verse::entity>();
+				Entity->AddEntities(TArray<TNonNullPtr<verse::entity>>({SubEntity}), Einternal_access_specifier::EpicInternal);
+				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal child entity to be hidden before the second add call"), !IsVisibleEntity(Entity, SubEntity));
+
+				Entity->AddEntities(TArray<TNonNullPtr<verse::entity>>({SubEntity}), Einternal_access_specifier::Public);
+
+				ENTITY_TEST_TRUE(TEXT("Expecting the child entity to stay hidden after being added again as public without being removed first"), !IsVisibleEntity(Entity, SubEntity));
+			});
+
+			It("UpdatesComponentSpecifierWhenReAddedWithDifferentSpecifierAfterRemoval", [this]()
+			{
+				ENTITY_VERSE_API_TEST_HARNESS
+				verse::CVarEnforceAccessSpecifiers->Set(true);
+				UE::AccessSpecifier::SetForceEpicInternalHidden(true);
+
+				verse::component* Comp1 = NewObject<verse::lambda_test_component>();
+				Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({Comp1}), Einternal_access_specifier::EpicInternal);
+				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal component to be hidden before re-adding"), !IsVisibleComponent(Entity, Comp1));
+
+				Entity->RemoveComponent(Comp1);
+				Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({Comp1}), Einternal_access_specifier::Public);
+
+				ENTITY_TEST_TRUE(TEXT("Expecting the component to be visible after being re-added as public"), IsVisibleComponent(Entity, Comp1));
+			});
+
+			It("KeepsComponentSpecifierWhenAddedAgainWithoutRemoval", [this]()
+			{
+				ENTITY_VERSE_API_TEST_HARNESS
+				verse::CVarEnforceAccessSpecifiers->Set(true);
+				UE::AccessSpecifier::SetForceEpicInternalHidden(true);
+
+				// Access only changes through a remove and re-add, so the duplicate add warns and leaves it alone.
+				AddExpectedMessagePlain(TEXT("already exist on this entity"), EAutomationExpectedMessageFlags::Contains, -1);
+				AddExpectedMessagePlain(TEXT("ignored (already owned)"), EAutomationExpectedMessageFlags::Contains, 1);
+
+				verse::component* Comp1 = NewObject<verse::lambda_test_component>();
+				Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({Comp1}), Einternal_access_specifier::EpicInternal);
+				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal component to be hidden before the second add call"), !IsVisibleComponent(Entity, Comp1));
+
+				Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({Comp1}), Einternal_access_specifier::Public);
+
+				ENTITY_TEST_TRUE(TEXT("Expecting the component to stay hidden after being added again as public without being removed first"), !IsVisibleComponent(Entity, Comp1));
+			});
+		});
 	}
 } // FEntityTest
 

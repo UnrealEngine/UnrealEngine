@@ -4,6 +4,11 @@
 
 #include "CoreMinimal.h"
 
+namespace UE::Core
+{
+struct FWeakVersePath;
+}
+
 namespace Verse
 {
 class IEngineEnvironment;
@@ -18,6 +23,16 @@ public:
 	COREUOBJECT_API static IEngineEnvironment* GetEngineEnvironment();
 	COREUOBJECT_API static void SetEngineEnvironment(IEngineEnvironment* Environment);
 	COREUOBJECT_API static bool IsUHTGeneratedVerseVNIObject(UObject* Object);
+
+	/**
+	 * Returns true if the Verse code that called into the currently-executing native function can access epic_internal.
+	 */
+	COREUOBJECT_API static bool CanCallerAccessEpicInternal(int32 CallerDepth = 1);
+
+	/**
+	 * Returns the Verse path of the Verse code that called into the currently-executing native function, or an invalid path if there is none.
+	 */
+	COREUOBJECT_API static UE::Core::FWeakVersePath GetCallerVersePath(int32 CallerDepth = 1);
 };
 
 // Starts and stops the Verse runtime the build has: the VM, or the execution context without it.

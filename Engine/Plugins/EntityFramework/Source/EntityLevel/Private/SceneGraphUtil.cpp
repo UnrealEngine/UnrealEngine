@@ -731,7 +731,9 @@ bool UE::SceneGraphUtil::PrefabIsReferencedBy(TNotNull<const UClass*> SearchFor,
 
 		auto QueueChildren = [&RemainingDependencies](TNotNull<verse::entity*> ChildEntity)
 		{
-			for (TNonNullPtr<verse::entity>& SubChildEntity : ChildEntity->GetEntities())
+			TArray<TNonNullPtr<verse::entity>> SubChildEntities;
+			ChildEntity->GetEntities(SubChildEntities);
+			for (TNonNullPtr<verse::entity>& SubChildEntity : SubChildEntities)
 			{
 				RemainingDependencies.EmplaceLast(SubChildEntity.Get());
 			}

@@ -6,6 +6,9 @@ using { /Verse.org/Simulation }
 using { /Verse.org/Simulation/Tags }
 using { /Verse.org/SpatialMath }
 
+internal_access_specifier<native><epic_internal> := enum<open>:
+    Public
+    EpicInternal
 
 @doc("An event which can be sent through the scene graph.")
 scene_event<public><native> := interface{}
@@ -52,6 +55,7 @@ entity<native><public> := class<concrete><unique><transacts><castable>(base_enti
          }  * If child entity already has a parent, removes the entity from its current parent and adds it to the new one.\n{
          }  * Added child entities will move through their lifetime methods until they match the state of the new parent.")
     AddEntities<native><public><final>(NewChildEntities:[]entity):void
+    AddEntities<native><epic_internal><final>(NewChildEntities:[]entity, Specifier:internal_access_specifier):void
 
     @doc("Returns the child entities belonging to this entity which are accessible from the calling context.\n{
          }  * This method only gets the direct entity children. To query multiple levels down the entity structure use\n{
@@ -79,6 +83,7 @@ entity<native><public> := class<concrete><unique><transacts><castable>(base_enti
          }      2. All components have `OnAddedToScene` called (if this entity is in the scene).\n{
          }      3. All components have `OnBeginSimulation` called (if this entity is simulating).")
     AddComponents<native><public><final>(Components:[]component):void
+    AddComponents<native><epic_internal><final>(Components:[]component, Specifier:internal_access_specifier):void
 
     ############################
     # origin overrides

@@ -48,7 +48,9 @@ void ULevelEntityReregisterSubsystem::OnGlobalComponentReregisterContextCreated(
 	if (verse::simulation_entity* RootSimEntity = ASimulationEntity::GetRootSimulationEntity(GetWorld()))
 	{
 		TArray<TNotNull<verse::entity*>> TransientEntities;
-		for (TNonNullPtr<verse::entity> Child : RootSimEntity->GetEntities())
+		TArray<TNonNullPtr<verse::entity>> Children;
+		RootSimEntity->GetEntities(Children);
+		for (TNonNullPtr<verse::entity> Child : Children)
 		{
 			verse::entity* ChildEntity = Child.Get();
 			if (!ChildEntity->IsA<verse::level_entity>() && !ChildEntity->IsA<verse::simulation_entity>())

@@ -8,8 +8,11 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 
 #include "Iris/Core/NetObjectReference.h"
+#include "Misc/NotNull.h"
 
 #include "NetEntityFactory.generated.h"
+
+class UBaseVerseSubobject;
 
 namespace verse
 {
@@ -18,6 +21,23 @@ namespace verse
 
 namespace UE::Net
 {
+
+class FNetBitStreamReader;
+class FNetBitStreamWriter;
+
+/** Owning-field access carried by a creation header so the client mirrors the server, including on a re-add of a stable subobject. */
+struct FNetSubobjectAccessOverride
+{
+	/** Only Public and EpicInternal fit in one bit, so any other level sends no override and the client keeps its authored access (SOL-10638). */
+	bool bHasOverride = false;
+	bool bIsEpicInternal = false;
+
+	void FillFrom(TNotNull<const UBaseVerseSubobject*> Subobject);
+	void Serialize(FNetBitStreamWriter* Writer) const;
+	void Deserialize(FNetBitStreamReader* Reader);
+	void ApplyTo(TNotNull<UBaseVerseSubobject*> Subobject) const;
+	FString ToString() const;
+};
 
 class FNetEntityCreationHeader : public FNetObjectCreationHeader
 {
@@ -47,6 +67,11 @@ public:
 
 	/** Unique name to apply on the client. When None the client will use the auto-generated name. */
 	FName EntityName;
+
+	// Common to both
+
+	/** The owning field's access on the server, sent for stable and dynamic entities alike. */
+	FNetSubobjectAccessOverride AccessOverride;
 
 	virtual FString ToString() const override;
 };

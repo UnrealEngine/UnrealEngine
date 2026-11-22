@@ -30,6 +30,9 @@ struct FVersePathVisitor;
 class FSolarisIde;
 class FVersePathRegistryTestsBase;
 class FVersePathRegistryBenchmarksBase;
+class FVerseSubobjectAccessTestRegistryHelper;
+namespace FEntityTest { class FEntityAccessSpecifierBenchmarkFixture; }
+namespace FVerseSubobjectPrefabAccessTests { class FVerseSubobjectPrefabAccessTestFixture; }
 
 namespace UE::VersePathRegistry
 {
@@ -490,6 +493,9 @@ private:
 	friend class ::FSolarisIde;
 	friend class ::FVersePathRegistryTestsBase;
 	friend class ::FVersePathRegistryBenchmarksBase;
+	friend class ::FVerseSubobjectAccessTestRegistryHelper;
+	friend class ::FEntityTest::FEntityAccessSpecifierBenchmarkFixture;
+	friend class ::FVerseSubobjectPrefabAccessTests::FVerseSubobjectPrefabAccessTestFixture;
 	friend class FRegistryBuilder;
 	friend class UVersePathRegistryPayload;
 	

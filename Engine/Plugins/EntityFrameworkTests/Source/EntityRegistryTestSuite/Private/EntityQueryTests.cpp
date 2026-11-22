@@ -4,6 +4,7 @@
 #include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "Entity.h"
+#include "EntityRegistry.h"
 #include "EntityRegistryTestUtil.h"
 #include "EntityTestUtils.h"
 #include "MeshEntityComponent.h"
@@ -270,6 +271,125 @@ namespace FEntityQueryTest
 				const TArray<TNonNullPtr<verse::component>> Found = verse::SceneGraph::operator_U_2eFindDescendantComponents_U(Root, verse::entity_registry_unused_test_component::StaticClass());
 
 				ENTITY_TEST_EQUAL(TEXT("Incorrect elements found in search"), Found.Num(), 0);
+			});
+		});
+
+		Describe("AccessSpecifiers", [this]()
+		{
+			BeforeEach([this]()
+			{
+				verse::CVarEnforceAccessSpecifiers->Set(true);
+				UE::AccessSpecifier::SetForceEpicInternalHidden(true);
+
+				FEntityAutomationAccess::CreateComponent<verse::entity_registry_test_component>(AA);
+				FEntityAutomationAccess::CreateComponent<verse::entity_registry_test_component>(BB);
+			});
+
+			AfterEach([]()
+			{
+				verse::CVarEnforceAccessSpecifiers->Set(false);
+				UE::AccessSpecifier::SetForceEpicInternalHidden(false);
+			});
+
+			It("Omits descendants behind a hidden entity field for a Verse caller", [this]()
+			{
+				UE::AccessSpecifier::SetOwningFieldAccessSpecifier(B, FVerseAccessSpecifier(EVerseAccessLevel::EpicInternal));
+
+				const TSet<TNonNullPtr<verse::entity>> Entities(EntityRegistry::FindDescendantEntities(Root, verse::entity_registry_test_entity::StaticClass(), UE::Core::InvalidVersePathHandle));
+				const TSet<TNonNullPtr<verse::entity>> EntitiesWithComponent(EntityRegistry::FindDescendantEntitiesWithComponent(Root, verse::entity_registry_test_component::StaticClass(), UE::Core::InvalidVersePathHandle));
+				const TSet<TNonNullPtr<verse::component>> Components(EntityRegistry::FindDescendantComponents(Root, verse::entity_registry_test_component::StaticClass(), UE::Core::InvalidVersePathHandle));
+
+				ENTITY_TEST_TRUE(TEXT("Expected the visible entity to be found"), Entities.Contains(AA));
+				ENTITY_TEST_TRUE(TEXT("Expected the entity behind the hidden field to be omitted"), !Entities.Contains(BB));
+				ENTITY_TEST_TRUE(TEXT("Expected the visible entity with component to be found"), EntitiesWithComponent.Contains(AA));
+				ENTITY_TEST_TRUE(TEXT("Expected the entity with component behind the hidden field to be omitted"), !EntitiesWithComponent.Contains(BB));
+				ENTITY_TEST_TRUE(TEXT("Expected the visible component to be found"), Components.Contains(AA->GetComponentByType<verse::entity_registry_test_component>()));
+				ENTITY_TEST_TRUE(TEXT("Expected the component behind the hidden field to be omitted"), !Components.Contains(BB->GetComponentByType<verse::entity_registry_test_component>()));
+			});
+
+			It("Omits a hidden component for a Verse caller", [this]()
+			{
+				UE::AccessSpecifier::SetOwningFieldAccessSpecifier(BB->GetComponentByType<verse::entity_registry_test_component>(), FVerseAccessSpecifier(EVerseAccessLevel::EpicInternal));
+
+				const TSet<TNonNullPtr<verse::entity>> Entities(EntityRegistry::FindDescendantEntities(Root, verse::entity_registry_test_entity::StaticClass(), UE::Core::InvalidVersePathHandle));
+				const TSet<TNonNullPtr<verse::entity>> EntitiesWithComponent(EntityRegistry::FindDescendantEntitiesWithComponent(Root, verse::entity_registry_test_component::StaticClass(), UE::Core::InvalidVersePathHandle));
+				const TSet<TNonNullPtr<verse::component>> Components(EntityRegistry::FindDescendantComponents(Root, verse::entity_registry_test_component::StaticClass(), UE::Core::InvalidVersePathHandle));
+
+				ENTITY_TEST_TRUE(TEXT("Expected the entity owning the hidden component to still be found"), Entities.Contains(BB));
+				ENTITY_TEST_TRUE(TEXT("Expected the entity with only a hidden component to be omitted"), !EntitiesWithComponent.Contains(BB));
+				ENTITY_TEST_TRUE(TEXT("Expected the visible component to be found"), Components.Contains(AA->GetComponentByType<verse::entity_registry_test_component>()));
+				ENTITY_TEST_TRUE(TEXT("Expected the hidden component to be omitted"), !Components.Contains(BB->GetComponentByType<verse::entity_registry_test_component>()));
+			});
+
+			It("Filters registry cache results behind a hidden entity field", [this]()
+			{
+				UE::AccessSpecifier::SetOwningFieldAccessSpecifier(B, FVerseAccessSpecifier(EVerseAccessLevel::EpicInternal));
+
+				const TSet<TNonNullPtr<verse::entity>> Entities(EntityRegistry::FindDescendantEntities(SimulationEntity, verse::entity_registry_test_entity::StaticClass(), UE::Core::InvalidVersePathHandle));
+				const TSet<TNonNullPtr<verse::entity>> EntitiesWithComponent(EntityRegistry::FindDescendantEntitiesWithComponent(SimulationEntity, verse::entity_registry_test_component::StaticClass(), UE::Core::InvalidVersePathHandle));
+				const TSet<TNonNullPtr<verse::component>> Components(EntityRegistry::FindDescendantComponents(SimulationEntity, verse::entity_registry_test_component::StaticClass(), UE::Core::InvalidVersePathHandle));
+
+				ENTITY_TEST_TRUE(TEXT("Expected the visible entity to be found through the registry"), Entities.Contains(AA));
+				ENTITY_TEST_TRUE(TEXT("Expected the registry result behind the hidden field to be omitted"), !Entities.Contains(BB));
+				ENTITY_TEST_TRUE(TEXT("Expected the visible entity with component to be found through the registry"), EntitiesWithComponent.Contains(AA));
+				ENTITY_TEST_TRUE(TEXT("Expected the registry entity with component behind the hidden field to be omitted"), !EntitiesWithComponent.Contains(BB));
+				ENTITY_TEST_TRUE(TEXT("Expected the visible component to be found through the registry"), Components.Contains(AA->GetComponentByType<verse::entity_registry_test_component>()));
+				ENTITY_TEST_TRUE(TEXT("Expected the registry component behind the hidden field to be omitted"), !Components.Contains(BB->GetComponentByType<verse::entity_registry_test_component>()));
+			});
+
+			It("Filters through the Verse natives", [this]()
+			{
+				UE::AccessSpecifier::SetOwningFieldAccessSpecifier(B, FVerseAccessSpecifier(EVerseAccessLevel::EpicInternal));
+
+				const TSet<TNonNullPtr<verse::entity>> Entities(verse::SceneGraph::operator_U_2eFindDescendantEntities_U(Root, verse::entity_registry_test_entity::StaticClass()));
+				const TSet<TNonNullPtr<verse::entity>> EntitiesWithComponent(verse::SceneGraph::operator_U_2eFindDescendantEntitiesWithComponent_U(Root, verse::entity_registry_test_component::StaticClass()));
+				const TSet<TNonNullPtr<verse::component>> Components(verse::SceneGraph::operator_U_2eFindDescendantComponents_U(Root, verse::entity_registry_test_component::StaticClass()));
+
+				ENTITY_TEST_TRUE(TEXT("Expected FindDescendantEntities to return the visible entity"), Entities.Contains(AA));
+				ENTITY_TEST_TRUE(TEXT("Expected FindDescendantEntities to omit the entity behind the hidden field"), !Entities.Contains(BB));
+				ENTITY_TEST_TRUE(TEXT("Expected FindDescendantEntitiesWithComponent to return the visible entity"), EntitiesWithComponent.Contains(AA));
+				ENTITY_TEST_TRUE(TEXT("Expected FindDescendantEntitiesWithComponent to omit the entity behind the hidden field"), !EntitiesWithComponent.Contains(BB));
+				ENTITY_TEST_TRUE(TEXT("Expected FindDescendantComponents to return the visible component"), Components.Contains(AA->GetComponentByType<verse::entity_registry_test_component>()));
+				ENTITY_TEST_TRUE(TEXT("Expected FindDescendantComponents to omit the component behind the hidden field"), !Components.Contains(BB->GetComponentByType<verse::entity_registry_test_component>()));
+			});
+
+			It("Omits a hidden ancestor component for a Verse caller", [this]()
+			{
+				UE::AccessSpecifier::SetOwningFieldAccessSpecifier(AA->GetComponentByType<verse::entity_registry_test_component>(), FVerseAccessSpecifier(EVerseAccessLevel::EpicInternal));
+
+				const TSet<TNonNullPtr<verse::component>> Filtered(EntityRegistry::FindAncestorComponents(AAA, verse::entity_registry_test_component::StaticClass(), UE::Core::InvalidVersePathHandle));
+				const TSet<TNonNullPtr<verse::component>> FilteredAny(EntityRegistry::FindAncestorComponents(AAA, verse::component::StaticClass(), UE::Core::InvalidVersePathHandle));
+				const TSet<TNonNullPtr<verse::component>> FromVerse(verse::SceneGraph::operator_U_2eFindAncestorComponents_U(AAA, verse::entity_registry_test_component::StaticClass()));
+				const TSet<TNonNullPtr<verse::component>> Native(EntityRegistry::FindAncestorComponents(AAA, verse::entity_registry_test_component::StaticClass()));
+
+				ENTITY_TEST_TRUE(TEXT("Expected the hidden ancestor component to be omitted"), !Filtered.Contains(AA->GetComponentByType<verse::entity_registry_test_component>()));
+				ENTITY_TEST_TRUE(TEXT("Expected the hidden ancestor component to be omitted from the base type query"), !FilteredAny.Contains(AA->GetComponentByType<verse::entity_registry_test_component>()));
+				ENTITY_TEST_TRUE(TEXT("Expected the Verse native to omit the hidden ancestor component"), !FromVerse.Contains(AA->GetComponentByType<verse::entity_registry_test_component>()));
+				ENTITY_TEST_TRUE(TEXT("Expected a native query to see the hidden ancestor component"), Native.Contains(AA->GetComponentByType<verse::entity_registry_test_component>()));
+			});
+
+			It("Omits an ancestor whose only matching component is hidden for a Verse caller", [this]()
+			{
+				UE::AccessSpecifier::SetOwningFieldAccessSpecifier(AA->GetComponentByType<verse::entity_registry_test_component>(), FVerseAccessSpecifier(EVerseAccessLevel::EpicInternal));
+
+				const TSet<TNonNullPtr<verse::entity>> Filtered(EntityRegistry::FindAncestorEntitiesWithComponent(AAA, verse::entity_registry_test_component::StaticClass(), UE::Core::InvalidVersePathHandle));
+				const TSet<TNonNullPtr<verse::entity>> FromVerse(verse::SceneGraph::operator_U_2eFindAncestorEntitiesWithComponent_U(AAA, verse::entity_registry_test_component::StaticClass()));
+				const TSet<TNonNullPtr<verse::entity>> Native(EntityRegistry::FindAncestorEntitiesWithComponent(AAA, verse::entity_registry_test_component::StaticClass()));
+
+				ENTITY_TEST_TRUE(TEXT("Expected the ancestor with only a hidden component to be omitted"), !Filtered.Contains(AA));
+				ENTITY_TEST_TRUE(TEXT("Expected the Verse native to omit the ancestor with only a hidden component"), !FromVerse.Contains(AA));
+				ENTITY_TEST_TRUE(TEXT("Expected a native query to see the ancestor with the hidden component"), Native.Contains(AA));
+			});
+
+			It("Does not filter native queries", [this]()
+			{
+				UE::AccessSpecifier::SetOwningFieldAccessSpecifier(B, FVerseAccessSpecifier(EVerseAccessLevel::EpicInternal));
+
+				const TSet<TNonNullPtr<verse::entity>> Entities(EntityRegistry::FindDescendantEntities(Root, verse::entity_registry_test_entity::StaticClass()));
+				const TSet<TNonNullPtr<verse::component>> Components(EntityRegistry::FindDescendantComponents(Root, verse::entity_registry_test_component::StaticClass()));
+
+				ENTITY_TEST_TRUE(TEXT("Expected a native query to see the entity behind the hidden field"), Entities.Contains(BB));
+				ENTITY_TEST_TRUE(TEXT("Expected a native query to see the component behind the hidden field"), Components.Contains(BB->GetComponentByType<verse::entity_registry_test_component>()));
 			});
 		});
 
