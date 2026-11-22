@@ -70,12 +70,7 @@ struct FVersePathKindRootTag : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
-/**
- * Reserved tag for Verse path rows whose kind has not yet been determined. Not
- * stamped by any live code path today; kept for future writers that create stub
- * rows ahead of VPR sync. When VPR sync delivers authoritative path data, the
- * sync swaps this tag for the real kind tag (Module/Class/Interface/Domain/Alias/Field).
- */
+/** A Verse path row whose kind isn't known yet. The next Verse compile that declares it replaces this with the real kind tag. */
 USTRUCT(meta = (DisplayName = "Verse path kind: Undetermined", Hidden))
 struct FVersePathKindUndeterminedTag : public FEditorDataStorageTag
 {
@@ -106,10 +101,8 @@ struct FVersePathIsFinalTag : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
-// Stamped on Domain rows (FVersePathKindDomainTag) whose name matches the hardcoded
-// EpicInternal list: Verse.org, UnrealEngine.com, Fortnite.com. Mirrors the list in
-// Solaris SemanticProgram.cpp. Any scope under one of these domains is granted
-// EpicInternal access to EpicInternal-scoped targets.
+// A scope whose code may use epic_internal definitions: an Epic domain (Verse.org, UnrealEngine.com, Fortnite.com, Script), a scope a Verse
+// compile flags, or a class in an InternalUser plugin. Rows under it inherit the permission.
 USTRUCT(meta = (DisplayName = "Verse path: EpicInternal domain", Hidden))
 struct FVersePathEpicInternalTag : public FEditorDataStorageTag
 {
@@ -206,17 +199,17 @@ struct FVersePathRegistryHandleColumn final : public FEditorDataStorageColumn
 // Module-level instance data
 //
 
-// These live on the value side, not on the Verse path rows above: a module-level instance gets an ICompatibilityProvider UObject row, and it 
+// These live on the value side, not on the Verse path rows above: a module-level instance gets an ICompatibilityProvider UObject row, and it
 // has a relation setup with the verse path row as the object and the value row as the subject. This mirrors entity field rows.
 
-// Present on the value row of a Verse module-level instance. 
+// Present on the value row of a Verse module-level instance.
 USTRUCT(meta = (DisplayName = "Verse module-level instance", Hidden))
 struct FVerseModuleInstanceTag : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };
 
-// Column on the value (subject) row that contains a link to the field (object) row. Added to value rows who have been registered with 
+// Column on the value (subject) row that contains a link to the field (object) row. Added to value rows who have been registered with
 // TEDS Compatibility but the rows are reserved because of the delayed registration. TEDS Relations currently does not support reserved rows,
 // so we run a processor that creates the relation once the value row has been assigned to a table.
 // Mirrors FVerseFieldPendingReinstancingColumn in TedsVerseEntityFields

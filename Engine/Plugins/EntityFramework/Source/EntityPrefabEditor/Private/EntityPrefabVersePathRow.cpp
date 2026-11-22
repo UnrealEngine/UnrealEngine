@@ -3,13 +3,15 @@
 #include "EntityPrefabVersePathRow.h"
 
 #include "Containers/VersePath.h"
-#include "DataStorage/MapKey.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "EntityPrefab.h"
-#include "IVerseAccessSpecifierProvider.h"
+#include "TedsVersePathClassRow.h"
+#include "TedsVersePathRegistry.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogEntityPrefabVersePathRow, Log, All);
 
 namespace UE::EntityPrefabEditor
 {
@@ -38,18 +40,15 @@ namespace UE::EntityPrefabEditor
 				{
 					Params.ReadAccess = EVerseAccessLevel::Scoped;
 
-					// The grant path is the class's own enclosing module, i.e. CreateVersePathClassRow's
-					// NormalizedPath with its last segment stripped; ApplyAccessGrants resolves this to the
-					// same row that EnsureAncestorChain wires up as the class row's VersePathChildOf parent.
+					// A private prefab is readable only from its own enclosing module.
 					const UClass* Class = Prefab.GeneratedClass.Get();
 					const UE::Core::FVersePath ClassVersePath = Class ? Class->GetVersePath() : UE::Core::FVersePath();
 					if (ClassVersePath.IsValid())
 					{
-						const FString NormalizedClassPath = NormalizeVersePathForLookup(ClassVersePath.ToString());
-						const int32 SeparatorIndex = FindLastVersePathSeparator(NormalizedClassPath);
-						if (SeparatorIndex != INDEX_NONE)
+						FString EnclosingModulePath = GetParentVersePath(ClassVersePath.ToString());
+						if (!EnclosingModulePath.IsEmpty())
 						{
-							Params.ReadGrantPaths.Add(NormalizedClassPath.Left(SeparatorIndex));
+							Params.ReadGrantPaths.Add(MoveTemp(EnclosingModulePath));
 						}
 					}
 				}
@@ -61,6 +60,22 @@ namespace UE::EntityPrefabEditor
 				break;
 			}
 			return Params;
+		}
+
+		void LogVersePathClassRowError(const UE::UnifiedError::FError& Error, const UEntityPrefab& Prefab)
+		{
+			namespace Errors = UE::Editor::DataStorage::VersePathRegistry;
+
+			const FString Message = Error.CreateErrorMessage().ToString();
+			// A prefab with no Verse path, or before the registry is up, is expected; anything else needs attention.
+			if (Error == Errors::InvalidVersePath || Error == Errors::RegistryNotReady)
+			{
+				UE_LOGF(LogEntityPrefabVersePathRow, Verbose, "Verse path row of '%ls' not updated: %ls", *Prefab.GetPathName(), *Message);
+			}
+			else
+			{
+				UE_LOGF(LogEntityPrefabVersePathRow, Warning, "Verse path row of '%ls' not updated: %ls", *Prefab.GetPathName(), *Message);
+			}
 		}
 	}
 
@@ -106,19 +121,36 @@ namespace UE::EntityPrefabEditor
 			return InvalidRowHandle;
 		}
 
-		const UE::Core::FVersePath VersePath = GeneratedClass->GetVersePath();
-		if (!VersePath.IsValid())
+		// An error means the class has no Verse path, so there is no row to find or create.
+		const TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> ExistingRow = ResolveClassVersePathRow(Storage, *GeneratedClass);
+		if (ExistingRow.HasError())
 		{
 			return InvalidRowHandle;
 		}
-
-		const FString NormalizedPath = NormalizeVersePathForLookup(VersePath.ToString());
-		const RowHandle ExistingRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(FStringView(NormalizedPath)));
-		if (Storage.IsRowAvailable(ExistingRow))
+		if (ExistingRow.GetValue() != InvalidRowHandle)
 		{
-			return ExistingRow;
+			return ExistingRow.GetValue();
 		}
 
-		return CreateVersePathClassRow(Storage, *GeneratedClass, MakeParamsForPrefab(Prefab));
+		const TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> Created =
+			CreateVersePathClassRow(Storage, *GeneratedClass, MakeParamsForPrefab(Prefab));
+		LogVersePathClassRowFailure(Created, Prefab);
+		return Created.GetValueOr(InvalidRowHandle);
+	}
+
+	void LogVersePathClassRowFailure(const TValueOrError<FTedsRowHandle, UE::UnifiedError::FError>& Result, const UEntityPrefab& Prefab)
+	{
+		if (Result.HasError())
+		{
+			Private::LogVersePathClassRowError(Result.GetError(), Prefab);
+		}
+	}
+
+	void LogVersePathClassRowFailure(const TValueOrError<void, UE::UnifiedError::FError>& Result, const UEntityPrefab& Prefab)
+	{
+		if (Result.HasError())
+		{
+			Private::LogVersePathClassRowError(Result.GetError(), Prefab);
+		}
 	}
 }

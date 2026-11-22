@@ -24,6 +24,8 @@
 #include "PrefabEditorViewportCapabilityColumns.h"
 #include "PrefabEditorViewportContextColumns.h"
 #include "PrefabEditorViewportLocalCapabilityColumns.h"
+#include "TedsVersePathAccess.h"
+#include "TedsVersePathRegistry.h"
 #include "Viewports.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "SEntityPrefabViewport.h"
@@ -110,11 +112,9 @@
 #include "Widgets/Input/SHyperlink.h"
 #include "Containers/VersePath.h"
 #include "DataStorage/MapKey.h"
-#include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "EntityPrefab.h"
 #include "EntityPrefabVersePathRow.h"
-#include "IVerseAccessSpecifierProvider.h"
 #include "VerseVM/VVMVerseClass.h"
 #include "Widgets/SVerseAccessSpecifierCombo.h"
 #include "Widgets/SVerseScopeGrantsList.h"
@@ -3373,17 +3373,13 @@ UE::Editor::DataStorage::RowHandle FEntityPrefabToolkit::GetVerseRowForOpenedPre
 	}
 	else if (const UClass* GeneratedClass = GetPrefabGeneratedClass())
 	{
-		// View-only prefabs (cooked, or in a cooked-for-editor package) can't have their access edited, and their rows come
-		// from cooked VPR payloads, so only look the row up.
-		const UE::Core::FVersePath VersePath = GeneratedClass->GetVersePath();
-		if (VersePath.IsValid())
-		{
-			const FString NormalizedPath = NormalizeVersePathForLookup(VersePath.ToString());
-			Row = DataStorage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(FStringView(NormalizedPath)));
-		}
+		// View-only prefabs (cooked, or in a cooked-for-editor package) can't have their access edited, and their rows come from cooked
+		// data, so only look the row up.
+		Row = ResolveClassVersePathRow(*DataStorage, *GeneratedClass).GetValueOr(FTedsRowHandle{});
 	}
 
-	if (!DataStorage->IsRowAvailable(Row) || !IsVerseClassOrInterfaceRow(*DataStorage, Row))
+	const EVersePathKind Kind = GetVersePathKind(*DataStorage, Row).GetValueOr(EVersePathKind::Undetermined);
+	if (Kind != EVersePathKind::Class && Kind != EVersePathKind::Interface)
 	{
 		return InvalidRowHandle;
 	}
@@ -3395,11 +3391,11 @@ bool FEntityPrefabToolkit::RowHasConstructorAccess(UE::Editor::DataStorage::RowH
 {
 	using namespace UE::Editor::DataStorage;
 
-	if (DataStorage == nullptr || !DataStorage->IsRowAvailable(Row))
+	if (DataStorage == nullptr)
 	{
 		return false;
 	}
-	return DataStorage->HasColumns<FVersePathConstructorAccessColumn>(Row);
+	return GetVersePathAccess(*DataStorage, Row, EVersePathAccessSetting::Construct).HasValue();
 }
 
 void FEntityPrefabToolkit::Tick(float DeltaTime)

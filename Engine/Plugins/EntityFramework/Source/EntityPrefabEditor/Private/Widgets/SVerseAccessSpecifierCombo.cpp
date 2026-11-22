@@ -2,18 +2,20 @@
 
 #include "Widgets/SVerseAccessSpecifierCombo.h"
 
-#include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "EntityPrefab.h"
-#include "IVerseAccessSpecifierProvider.h"
 #include "Internationalization/Text.h"
+#include "Logging/LogMacros.h"
 #include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
+#include "TedsVersePathAccess.h"
 #include "UObject/Class.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogVerseAccessSpecifierCombo, Log, All);
 
 #define LOCTEXT_NAMESPACE "VerseAccessSpecifierCombo"
 
@@ -26,6 +28,13 @@ namespace VerseAccessSpecifierComboLocals
 			? Enum->GetDisplayNameTextByValue(static_cast<int64>(Value))
 			: FText::AsCultureInvariant(TEXT("(unknown)"));
 	}
+}
+
+UE::Editor::DataStorage::EVersePathAccessSetting UE::EntityPrefabEditor::ToVersePathAccessSetting(EVerseAccessSpecifierComboVerb Verb)
+{
+	return Verb == EVerseAccessSpecifierComboVerb::Read
+		? UE::Editor::DataStorage::EVersePathAccessSetting::Read
+		: UE::Editor::DataStorage::EVersePathAccessSetting::Construct;
 }
 
 void SVerseAccessSpecifierCombo::Construct(const FArguments& InArgs)
@@ -46,7 +55,7 @@ void SVerseAccessSpecifierCombo::Construct(const FArguments& InArgs)
 	Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::Internal));
 	Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::Scoped));
 
-	if (ScopeAllowsEpicInternal())
+	if (Storage != nullptr && IsEpicInternalAccessAllowed(*Storage, VerseRow).GetValueOr(false))
 	{
 		Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::EpicInternal));
 	}
@@ -148,17 +157,12 @@ TOptional<EVerseAccessLevel> SVerseAccessSpecifierCombo::ReadAccessValue(
 	EVerseAccessSpecifierComboVerb InVerb)
 {
 	using namespace UE::Editor::DataStorage;
-	if (InStorage == nullptr || !InStorage->IsRowAvailable(InVerseRow))
+	if (InStorage == nullptr)
 	{
 		return {};
 	}
-	if (InVerb == EVerseAccessSpecifierComboVerb::Read)
-	{
-		const FVersePathReadAccessColumn* Col = InStorage->GetColumn<FVersePathReadAccessColumn>(InVerseRow);
-		return Col ? TOptional<EVerseAccessLevel>(Col->ReadAccess) : TOptional<EVerseAccessLevel>{};
-	}
-	const FVersePathConstructorAccessColumn* Col = InStorage->GetColumn<FVersePathConstructorAccessColumn>(InVerseRow);
-	return Col ? TOptional<EVerseAccessLevel>(Col->ConstructorAccess) : TOptional<EVerseAccessLevel>{};
+	const EVersePathAccessSetting AccessSetting = UE::EntityPrefabEditor::ToVersePathAccessSetting(InVerb);
+	return FindVersePathAccess(*InStorage, InVerseRow, AccessSetting).GetValueOr(TOptional<EVerseAccessLevel>());
 }
 
 TOptional<EVerseAccessLevel> SVerseAccessSpecifierCombo::GetCurrentValue() const
@@ -175,44 +179,26 @@ void SVerseAccessSpecifierCombo::SetCurrentValue(EVerseAccessLevel NewValue)
 		return;
 	}
 
-	// Open an undo transaction that covers the column write and the authored-tag add.
-	// FactoryTransactionAnnotation on UEntityPrefab snapshots the TEDS state into the
-	// transaction record so PostEditUndo can roll it back. Modify() is the standard way
-	// to dirty the prefab and register it as touched by the transaction.
+	// Checked before Modify() so a refused pick doesn't dirty the package.
+	if (NewValue == EVerseAccessLevel::EpicInternal && !IsEpicInternalAccessAllowed(*Storage, VerseRow).GetValueOr(false))
+	{
+		return;
+	}
+
+	// Modify() registers the prefab with the transaction, whose annotation captures the access so undo can restore it.
 	FScopedTransaction Transaction(LOCTEXT("EditVerseAccessTx", "Edit Verse Access Specifier"));
 	if (UEntityPrefab* Prefab = WeakPrefab.Get())
 	{
 		Prefab->Modify();
 	}
 
-	if (Verb == EVerseAccessSpecifierComboVerb::Read)
+	const TValueOrError<void, UE::UnifiedError::FError> Result =
+		SetVersePathAccess(*Storage, VerseRow, UE::EntityPrefabEditor::ToVersePathAccessSetting(Verb), NewValue);
+	if (Result.HasError())
 	{
-		if (FVersePathReadAccessColumn* Col = Storage->GetColumn<FVersePathReadAccessColumn>(VerseRow))
-		{
-			Col->ReadAccess = NewValue;
-		}
-		else
-		{
-			FVersePathReadAccessColumn NewCol{};
-			NewCol.ReadAccess = NewValue;
-			Storage->AddColumn(VerseRow, MoveTemp(NewCol));
-		}
+		UE_LOGF(LogVerseAccessSpecifierCombo, Warning, "Could not set the access level: %ls", *Result.GetError().CreateErrorMessage().ToString());
+		Transaction.Cancel();
 	}
-	else
-	{
-		if (FVersePathConstructorAccessColumn* Col = Storage->GetColumn<FVersePathConstructorAccessColumn>(VerseRow))
-		{
-			Col->ConstructorAccess = NewValue;
-		}
-		else
-		{
-			FVersePathConstructorAccessColumn NewCol{};
-			NewCol.ConstructorAccess = NewValue;
-			Storage->AddColumn(VerseRow, MoveTemp(NewCol));
-		}
-	}
-
-	Storage->AddColumn<FVersePathAccessAuthoredTag>(VerseRow);
 }
 
 bool SVerseAccessSpecifierCombo::HasVerseRow() const
@@ -223,35 +209,6 @@ bool SVerseAccessSpecifierCombo::HasVerseRow() const
 bool SVerseAccessSpecifierCombo::IsEditable() const
 {
 	return HasVerseRow() && WeakPrefab.IsValid();
-}
-
-bool SVerseAccessSpecifierCombo::ScopeAllowsEpicInternal() const
-{
-	using namespace UE::Editor::DataStorage;
-
-	if (Storage == nullptr || !Storage->IsRowAvailable(VerseRow))
-	{
-		return false;
-	}
-
-	const RelationTypeHandle ChildOf = Storage->FindRelationType(VersePathChildOfRelationName);
-	if (ChildOf == InvalidRelationTypeHandle)
-	{
-		return false;
-	}
-
-	// Walk up VersePathChildOf looking for the tag. The depth bound guards against cycles.
-	RowHandle Current = VerseRow;
-	for (int32 Depth = 0; Depth < VersePathMaxAncestorDepth && Storage->IsRowAvailable(Current); ++Depth)
-	{
-		if (Storage->HasColumns<FVersePathEpicInternalTag>(Current))
-		{
-			return true;
-		}
-		Current = Storage->GetRelationObject(ChildOf, Current);
-	}
-
-	return false;
 }
 
 TSharedRef<SWidget> SVerseAccessSpecifierCombo::OnGenerateOptionWidget(TSharedPtr<EVerseAccessLevel> Value) const

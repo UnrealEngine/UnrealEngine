@@ -2,19 +2,21 @@
 
 #include "Widgets/SVerseScopeGrantsList.h"
 
-#include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "EntityPrefab.h"
-#include "IVerseAccessSpecifierProvider.h"
 #include "Internationalization/Text.h"
+#include "Logging/LogMacros.h"
 #include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
+#include "TedsVersePathAccess.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SVersePathBuilderWidget.h"
 #include "Widgets/Text/STextBlock.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogVerseScopeGrantsList, Log, All);
 
 #define LOCTEXT_NAMESPACE "VerseScopeGrantsList"
 
@@ -27,16 +29,6 @@ void SVerseScopeGrantsList::Construct(const FArguments& InArgs)
 	VerseRow = InArgs._VerseRow;
 	Verb = InArgs._Verb;
 	WeakPrefab = InArgs._Prefab;
-
-	switch (Verb)
-	{
-	case EVerseAccessSpecifierComboVerb::Read:
-		GrantRelation = Storage->FindRelationType(VersePathGrantsReadAccessRelationName);
-		break;
-	case EVerseAccessSpecifierComboVerb::Construct:
-		GrantRelation = Storage->FindRelationType(VersePathGrantsConstructionAccessRelationName);
-		break;
-	}
 
 	// ChildSlot is split into two siblings: EntryRowsBox (one slot per FGrantEntry) and a fixed
 	// footer row carrying "+ Add Scope". Splitting them lets AppendEntrySlot / RemoveEntrySlot
@@ -109,16 +101,12 @@ void SVerseScopeGrantsList::ReconcileEntriesWithStorage()
 {
 	using namespace UE::Editor::DataStorage;
 
-	if (GrantRelation == InvalidRelationTypeHandle || !Storage->IsRowAvailable(VerseRow))
+	if (!Storage->IsRowAvailable(VerseRow))
 	{
 		return;
 	}
 
-	TArray<RowHandle, TInlineAllocator<8>> GranteeRows;
-	Storage->ForEachRelationObject(GrantRelation, VerseRow, [&GranteeRows](RowHandle Grantee)
-	{
-		GranteeRows.AddUnique(Grantee);
-	});
+	const TArray<RowHandle> GranteeRows = GetGranteeRows();
 
 	for (int32 EntryIndex = Entries.Num() - 1; EntryIndex >= 0; --EntryIndex)
 	{
@@ -249,7 +237,7 @@ void SVerseScopeGrantsList::OnBuilderPathChanged(RowHandle NewLeafRow, TWeakPtr<
 		return;
 	}
 
-	if (Storage == nullptr || !Storage->IsRowAvailable(VerseRow) || GrantRelation == InvalidRelationTypeHandle)
+	if (Storage == nullptr || !Storage->IsRowAvailable(VerseRow))
 	{
 		return;
 	}
@@ -269,31 +257,40 @@ void SVerseScopeGrantsList::OnBuilderPathChanged(RowHandle NewLeafRow, TWeakPtr<
 		return;
 	}
 
-	// Open an undo transaction so the destroy/create pair rolls back atomically. The
-	// prefab's FactoryTransactionAnnotation snapshots the grant list into the transaction
-	// record; Modify() registers the prefab as touched so PostEditUndo fires on it.
+	const TArray<RowHandle> GranteeRows = GetGranteeRows();
+	const bool bRemovesGrant = OldGrantee != InvalidRowHandle && GranteeRows.Contains(OldGrantee);
+	const bool bAddsGrant = NewLeafRow != InvalidRowHandle && !GranteeRows.Contains(NewLeafRow);
+	if (!bRemovesGrant && !bAddsGrant)
+	{
+		// Nothing changes in TEDS, so don't dirty the prefab.
+		Entry->GranteeRow = NewLeafRow;
+		return;
+	}
+
+	// Modify() registers the prefab with the transaction, whose annotation captures the grants so undo can restore them.
 	FScopedTransaction Transaction(LOCTEXT("EditVerseScopeGrant", "Edit Verse Scope Grant"));
 	if (UEntityPrefab* Prefab = WeakPrefab.Get())
 	{
 		Prefab->Modify();
 	}
 
-	if (Storage->IsRowAvailable(OldGrantee))
+	const TValueOrError<void, UE::UnifiedError::FError> Result =
+		ReplaceVersePathAccessGrant(*Storage, VerseRow, UE::EntityPrefabEditor::ToVersePathAccessSetting(Verb), OldGrantee, NewLeafRow);
+	if (Result.HasError())
 	{
-		Storage->DestroyRelation(GrantRelation, VerseRow, OldGrantee);
+		UE_LOGF(LogVerseScopeGrantsList, Warning, "Could not change the scope grant: %ls", *Result.GetError().CreateErrorMessage().ToString());
+		Transaction.Cancel();
+		return;
 	}
-	// Guard against creating a duplicate relation row. The grant relations are non-exclusive
-	// in both directions, so UEditorDataStorage::CreateRelation will not deduplicate for us.
-	if (NewLeafRow != InvalidRowHandle && !Storage->HasRelation(GrantRelation, VerseRow, NewLeafRow))
-	{
-		Storage->CreateRelation(GrantRelation, VerseRow, NewLeafRow);
-	}
-
-	// The edit above is not in any compile yet, so the next VPR sync would clear it.
-	// Add Authored to prevent that from happening.
-	Storage->AddColumn<FVersePathAccessAuthoredTag>(VerseRow);
 
 	Entry->GranteeRow = NewLeafRow;
+}
+
+TArray<SVerseScopeGrantsList::RowHandle> SVerseScopeGrantsList::GetGranteeRows() const
+{
+	using namespace UE::Editor::DataStorage;
+
+	return GetVersePathAccessGranteeRows(*Storage, VerseRow, UE::EntityPrefabEditor::ToVersePathAccessSetting(Verb)).GetValueOr(TArray<RowHandle>());
 }
 
 bool SVerseScopeGrantsList::IsRowAcceptableForEntry(RowHandle Row, TWeakPtr<FGrantEntry> ExcludeEntry) const
@@ -303,6 +300,13 @@ bool SVerseScopeGrantsList::IsRowAcceptableForEntry(RowHandle Row, TWeakPtr<FGra
 	if (Row == InvalidRowHandle)
 	{
 		return true;
+	}
+
+	// Only an Epic-internal row can grant access to an epic_internal scope.
+	if (Storage != nullptr && IsEpicInternalAccessAllowed(*Storage, Row).GetValueOr(false)
+		&& !IsEpicInternalAccessAllowed(*Storage, VerseRow).GetValueOr(false))
+	{
+		return false;
 	}
 
 	const TSharedPtr<FGrantEntry> ExcludePinned = ExcludeEntry.Pin();
@@ -341,30 +345,31 @@ void SVerseScopeGrantsList::OnDeleteClicked(TWeakPtr<FGrantEntry> WeakEntry)
 	}
 
 	const RowHandle Grantee = Entry->GranteeRow;
-	// HasRelation guard mirrors OnBuilderPathChanged: a recycled handle could match an
-	// unrelated live row that happens to share a grant with VerseRow, so we must confirm
-	// the specific (VerseRow, Grantee) relation actually exists before destroying it.
-	const bool bDestroyedRelation = (Storage != nullptr
+	// Confirms VerseRow still grants Grantee: a recycled handle could otherwise match an unrelated row.
+	const bool bHasRelation = (Storage != nullptr
 		&& Storage->IsRowAvailable(VerseRow)
-		&& GrantRelation != InvalidRelationTypeHandle
 		&& Storage->IsRowAvailable(Grantee)
-		&& Storage->HasRelation(GrantRelation, VerseRow, Grantee));
+		&& GetGranteeRows().Contains(Grantee));
 
 	// Only open a transaction for the path that actually mutates TEDS state. Removing an
 	// empty-row entry (no grantee yet) is purely UI cleanup; no need to dirty the prefab.
 	// The FScopedTransaction destructor commits when the inner scope exits, before the
 	// trailing UI cleanup runs; that ordering is fine since the cleanup does not touch
 	// TEDS.
-	if (bDestroyedRelation)
+	if (bHasRelation)
 	{
 		FScopedTransaction Transaction(LOCTEXT("DeleteVerseScopeGrant", "Delete Verse Scope Grant"));
 		if (UEntityPrefab* Prefab = WeakPrefab.Get())
 		{
 			Prefab->Modify();
 		}
-		Storage->DestroyRelation(GrantRelation, VerseRow, Grantee);
-		// Same reason as OnBuilderPathChanged: an unsaved removal must survive the next sync.
-		Storage->AddColumn<FVersePathAccessAuthoredTag>(VerseRow);
+		const TValueOrError<void, UE::UnifiedError::FError> Result =
+			ReplaceVersePathAccessGrant(*Storage, VerseRow, UE::EntityPrefabEditor::ToVersePathAccessSetting(Verb), Grantee, InvalidRowHandle);
+		if (Result.HasError())
+		{
+			UE_LOGF(LogVerseScopeGrantsList, Warning, "Could not remove the scope grant: %ls", *Result.GetError().CreateErrorMessage().ToString());
+			Transaction.Cancel();
+		}
 	}
 
 	// Remove only this entry's slot from EntryRowsBox: sibling entries keep their

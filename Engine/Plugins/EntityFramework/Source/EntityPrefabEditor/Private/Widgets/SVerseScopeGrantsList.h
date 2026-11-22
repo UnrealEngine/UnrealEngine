@@ -40,7 +40,6 @@ class SVerseScopeGrantsList : public SCompoundWidget
 public:
 	using ICoreProvider = UE::Editor::DataStorage::ICoreProvider;
 	using RowHandle = UE::Editor::DataStorage::RowHandle;
-	using RelationTypeHandle = UE::Editor::DataStorage::RelationTypeHandle;
 
 	SLATE_BEGIN_ARGS(SVerseScopeGrantsList)
 			: _Storage(nullptr)
@@ -86,7 +85,13 @@ private:
 	void OnBuilderPathChanged(RowHandle NewLeafRow, TWeakPtr<FGrantEntry> WeakEntry);
 	void OnDeleteClicked(TWeakPtr<FGrantEntry> WeakEntry);
 
-	/** Returns true iff `Row` is not already held by any entry other than `ExcludeEntry`. */
+	/** The rows currently granted Verb access to VerseRow; empty when they can't be read. */
+	TArray<RowHandle> GetGranteeRows() const;
+
+	/**
+	 * True when `Row` isn't held by any entry other than `ExcludeEntry` and this definition may grant it; an epic_internal scope needs an
+	 * Epic-internal definition.
+	 */
 	bool IsRowAcceptableForEntry(RowHandle Row, TWeakPtr<FGrantEntry> ExcludeEntry) const;
 
 	EVisibility GetEmptyInfoVisibility() const;
@@ -94,7 +99,6 @@ private:
 	ICoreProvider* Storage = nullptr;
 	RowHandle VerseRow = UE::Editor::DataStorage::InvalidRowHandle;
 	EVerseAccessSpecifierComboVerb Verb = EVerseAccessSpecifierComboVerb::Read;
-	RelationTypeHandle GrantRelation = UE::Editor::DataStorage::InvalidRelationTypeHandle;
 	TWeakObjectPtr<UEntityPrefab> WeakPrefab;
 
 	TArray<TSharedPtr<FGrantEntry>> Entries;

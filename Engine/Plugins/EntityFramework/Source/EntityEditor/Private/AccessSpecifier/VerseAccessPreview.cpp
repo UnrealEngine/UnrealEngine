@@ -4,12 +4,12 @@
 
 #include "AccessSpecifier/VerseAccessSpecifierWidgets.h"
 #include "AccessSpecifier/VerseAccessUtil.h"
-#include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "ISolarisEditorModule.h"
 #include "IVerseAccessSpecifierProvider.h"
 #include "TedsTableViewerUtils.h"
+#include "TedsVersePathRegistry.h"
 
 UE_DEFINE_ERROR_MODULE(UE::EntityEditor::AccessSpecifier);
 UE_DEFINE_ERROR(UE::EntityEditor::AccessSpecifier, ScopeRowUnavailable);
@@ -24,8 +24,10 @@ namespace UE::EntityEditor::AccessSpecifier::Private
 	// Domains include path segments with no Verse definition of their own, such as a creator's top-level path
 	bool CanPreviewScopedFrom(const UE::Editor::DataStorage::ICoreProvider& Storage, FTedsRowHandle Row)
 	{
-		return Storage.IsRowAvailable(Row)
-			&& (Storage.HasColumns<FVersePathKindModuleTag>(Row) || Storage.HasColumns<FVersePathKindDomainTag>(Row));
+		using namespace UE::Editor::DataStorage;
+
+		const EVersePathKind Kind = GetVersePathKind(Storage, Row).GetValueOr(EVersePathKind::Undetermined);
+		return Kind == EVersePathKind::Module || Kind == EVersePathKind::Domain;
 	}
 }
 
@@ -86,7 +88,12 @@ TValueOrError<void, UE::UnifiedError::FError> UE::EntityEditor::AccessSpecifier:
 	}
 	case EVerseAccessPreviewMode::Public:
 	{
-		NewAccessPreview.PreviewVerseRow = GetVersePathRootRow(Storage);
+		TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> RootRow = GetVersePathRootRow(Storage);
+		if (RootRow.HasError())
+		{
+			return MakeError(RootRow.StealError());
+		}
+		NewAccessPreview.PreviewVerseRow = RootRow.GetValue();
 		break;
 	}
 	case EVerseAccessPreviewMode::Scoped:

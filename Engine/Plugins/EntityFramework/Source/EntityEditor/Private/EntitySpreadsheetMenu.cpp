@@ -15,7 +15,6 @@
 #include "DataStorage/Scope/EditorDataScopeColumns.h"
 #include "Editor.h"
 #include "EditorModeManager.h"
-#include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementPackageColumns.h"
@@ -36,6 +35,7 @@
 #include "SceneGraphUtil.h"
 #include "Styling/AppStyle.h"
 #include "TedsObjectPropertyValue.h"
+#include "TedsVersePathRegistry.h"
 #include "ToolMenus.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
@@ -147,10 +147,10 @@ namespace UE::EntityEditor
 				{
 					TStringBuilder<256> PathBuilder;
 					PathBuilder << OwnerPath.AsStringView() << TEXT('/') << VerseName;
-					const RowHandle TargetRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(FString(PathBuilder)));
+					const RowHandle TargetRow = ResolveVersePathRow(Storage, PathBuilder.ToView()).GetValueOr(FTedsRowHandle{});
 					if (TargetRow != InvalidRowHandle)
 					{
-						if (Verb == EVerseAccessVerb::Write && Storage.HasColumns<FVersePathIsFinalTag>(TargetRow))
+						if (Verb == EVerseAccessVerb::Write && HasVersePathFlag(Storage, TargetRow, EVersePathFlag::Final).GetValueOr(false))
 						{
 							return false;
 						}

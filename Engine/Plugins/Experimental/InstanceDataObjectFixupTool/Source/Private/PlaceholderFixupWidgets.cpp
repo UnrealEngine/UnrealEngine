@@ -13,7 +13,6 @@
 #include "Editor/UnrealEdEngine.h"
 #include "EditorModeManager.h"
 #include "Elements/Columns/TedsTypeInfoColumns.h"
-#include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
@@ -821,7 +820,7 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 			Queries::Select()
 			.Where()
 				.All<FClassTypeInfoTag>()
-				.None<FPlaceholderTypeTag, FVersePathIsAbstractTag>()
+				.None<FPlaceholderTypeTag>()
 			.Compile());
 
 		TSharedRef<QueryStack::FRowQueryResultsNode> QueryResultsNode = MakeShared<QueryStack::FRowQueryResultsNode>(

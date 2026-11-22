@@ -83,7 +83,6 @@ private:
 		ICoreProvider& Storage,
 		const TArray<TPair<RowHandle, FPathData>>& TouchedRows);
 	TableHandle TableForKind(EPathKind Kind) const;
-	FString GetVersePathForRow(ICoreProvider& Storage, RowHandle Row) const;
 
 	const TableHandle VersePathTable;
 	const TableHandle VersePathDomainTable;

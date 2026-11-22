@@ -3,11 +3,12 @@
 #include "AccessSpecifier/FieldAccessUtil.h"
 
 #include "DataStorage/Features.h"
-#include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Entity.h"
 #include "IVerseAccessSpecifierProvider.h"
+#include "TedsVersePathAccess.h"
+#include "TedsVersePathRegistry.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
@@ -141,33 +142,10 @@ namespace UE::EntityEditor::AccessSpecifier
 			return false;
 		}
 
-		const RelationTypeHandle ChildOfHandle = Storage.FindRelationType(VersePathChildOfRelationName);
-		if (ChildOfHandle == InvalidRelationTypeHandle)
-		{
-			return false;
-		}
-
 		for (const FFieldAccessTarget& Target : Targets)
 		{
-			// Field row -> owning entity's declaring class Verse path row.
-			RowHandle Current = ResolveFieldDeclaringClassVersePathRow(Storage, Target.FieldRow);
-			if (Current == InvalidRowHandle)
-			{
-				return false;
-			}
-
-			// Walk up looking for the tag, same bounded walk as SVerseAccessSpecifierCombo::ScopeAllowsEpicInternal
-			bool bAllowed = false;
-			for (int32 Depth = 0; Depth < VersePathMaxAncestorDepth && Storage.IsRowAvailable(Current); ++Depth)
-			{
-				if (Storage.HasColumns<FVersePathEpicInternalTag>(Current))
-				{
-					bAllowed = true;
-					break;
-				}
-				Current = Storage.GetRelationObject(ChildOfHandle, Current);
-			}
-			if (!bAllowed)
+			const RowHandle DeclaringClassRow = ResolveFieldDeclaringClassVersePathRow(Storage, Target.FieldRow).GetValueOr(FTedsRowHandle{});
+			if (!IsEpicInternalAccessAllowed(Storage, DeclaringClassRow).GetValueOr(false))
 			{
 				return false;
 			}

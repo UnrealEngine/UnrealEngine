@@ -4,8 +4,6 @@
 
 #include "Columns/VerseAccessSpecifierColumns.h"
 #include "Containers/VersePath.h"
-#include "DataStorage/MapKey.h"
-#include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h" // FTypedElementUObjectColumn
 #include "Elements/Columns/TypedElementTypeInfoColumns.h" // FTypedElementClassTypeInfoColumn
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -14,6 +12,7 @@
 #include "ISolarisEditorModule.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "SceneGraphEditorUtil.h"
+#include "TedsVersePathRegistry.h"
 #include "uLang/SourceProject/VerseVersion.h"
 #include "UObject/Class.h"
 #include "Verse/VerseFieldPath.h"
@@ -101,12 +100,12 @@ namespace UE::EntityEditor::AccessSpecifier::Private
 			return InvalidRowHandle;
 		}
 
-		const UE::Core::FVersePath ClassVersePath = Class->GetVersePath();
-		if (!ensureMsgf(ClassVersePath.IsValid(), TEXT("Class %s has no Verse path!"), *Class->GetName()))
+		const TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> ClassRow = ResolveClassVersePathRow(Storage, *Class);
+		if (!ensureMsgf(ClassRow.HasValue(), TEXT("Class %s has no Verse path!"), *Class->GetName()))
 		{
 			return InvalidRowHandle;
 		}
-		return Storage.LookupMappedRow(VersePathMappingDomain, FMapKey(ClassVersePath));
+		return ClassRow.GetValue();
 	}
 
 	using FProviderClassQuery = UE::Editor::DataStorage::FVerseAccessResult (UE::Editor::DataStorage::IVerseAccessSpecifierProvider::*)(
@@ -174,7 +173,7 @@ FText UE::EntityEditor::AccessSpecifier::DescribeAccessDenial(
 	if (Decision.Denial.Reason == EVerseAccessDenial::Final)
 	{
 		return FText::Format(LOCTEXT("FinalNotInheritable", "'{0}' is final, so it cannot be inherited from."),
-			FText::FromString(GetVersePathStringForRow(Storage, Decision.Denial.SubjectRow)));
+			FText::FromString(GetVersePathStringForRow(Storage, Decision.Denial.SubjectRow).GetValueOr(FString())));
 	}
 	return FText::GetEmpty();
 }
@@ -238,10 +237,10 @@ UE::Editor::DataStorage::FVerseAccessDecision UE::EntityEditor::AccessSpecifier:
 	}
 
 	// The provider didn't answer. <final> is a language rule rather than an access specifier, so it holds regardless.
-	if (SuperClass != nullptr && SuperClass->GetVersePath().IsValid())
+	if (SuperClass != nullptr)
 	{
-		const RowHandle ClassRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKey(SuperClass->GetVersePath()));
-		if (ClassRow != InvalidRowHandle && Storage.HasColumns<FVersePathIsFinalTag>(ClassRow))
+		const RowHandle ClassRow = ResolveClassVersePathRow(Storage, *SuperClass).GetValueOr(FTedsRowHandle{});
+		if (HasVersePathFlag(Storage, ClassRow, EVersePathFlag::Final).GetValueOr(false))
 		{
 			return FVerseAccessDecision{
 				.Denial = FVerseAccessDenial{ .Reason = EVerseAccessDenial::Final, .SubjectRow = ClassRow, .Verb = EVerseAccessVerb::Construct } };
@@ -316,7 +315,7 @@ UE::Editor::DataStorage::FVerseAccessDecision UE::EntityEditor::AccessSpecifier:
 
 	const UE::Core::FVersePath FieldPath = UE::VersePathRegistry::GetFieldVersePath(Property);
 	const FTedsRowHandle FieldRow = FieldPath.IsValid()
-		? Storage.LookupMappedRow(VersePathMappingDomain, FMapKey(FieldPath))
+		? ResolveVersePathRow(Storage, FieldPath.ToString()).GetValueOr(FTedsRowHandle{})
 		: FTedsRowHandle{};
 	if (FieldRow == FTedsRowHandle{})
 	{

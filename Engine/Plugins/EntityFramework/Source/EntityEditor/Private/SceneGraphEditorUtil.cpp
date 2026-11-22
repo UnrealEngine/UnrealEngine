@@ -9,13 +9,11 @@
 #include "Columns/EntityIdentificationColumns.h" // FEntityTag
 #include "Containers/VersePath.h"
 #include "DataStorage/Features.h"
-#include "DataStorage/MapKey.h"
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "DataStorage/Scope/EditorDataScopeColumns.h"
 #include "EntityEditorModule.h"
 #include "EntityReferenceCleanup.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
-#include "IVerseAccessSpecifierProvider.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Editor/UnrealEdEngine.h"
@@ -55,6 +53,7 @@
 #include "UObject/OverriddenObjectsExternalHandler.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "UObject/OverriddenPropertySet.h"
+#include "TedsVersePathRegistry.h"
 #include "VerseVM/VVMPersistence.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "ISceneOutliner.h"
@@ -1171,7 +1170,7 @@ UE::Editor::DataStorage::RowHandle UE::SceneGraphEditorUtil::ResolveEditingScope
 	{
 		return InvalidRowHandle;
 	}
-	return Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(NormalizeVersePathForLookup(ScopeVersePath)));
+	return ResolveVersePathRow(Storage, ScopeVersePath).GetValueOr(FTedsRowHandle{});
 }
 
 FString UE::SceneGraphEditorUtil::ResolveEditingScopeVersePath(

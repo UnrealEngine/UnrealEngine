@@ -7,12 +7,12 @@
 #include "Containers/PagedArray.h"
 #include "Containers/Set.h"
 #include "DataStorage/MapKey.h"
-#include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "HAL/IConsoleManager.h"
-#include "IVerseAccessSpecifierProvider.h"
 #include "Misc/MemStack.h"
 #include "Misc/VersePath.h"
+#include "TedsVersePathRegistry.h"
+#include "TedsVersePathRegistryColumns.h"
 #include "Verse/VersePathRegistry.h"
 #include "VersePathRegistryView.h"
 #include "VersePathRowUtils.h"
@@ -29,22 +29,6 @@ FAutoConsoleVariableRef CVarTedsVprLogPathInterning(
 
 namespace
 {
-	// Class-like discriminator used when reconstructing path separators from TEDS row data.
-	bool IsVerseClassOrInterfaceRow(
-		UE::Editor::DataStorage::ICoreProvider& Storage,
-		UE::Editor::DataStorage::RowHandle Row)
-	{
-		return Storage.HasColumns<FVersePathKindClassTag>(Row)
-			|| Storage.HasColumns<FVersePathKindInterfaceTag>(Row);
-	}
-
-	// Interning key form for VersePathMappingDomain. Forwards to the shared encoder so writer and
-	// readers can't drift; see UE::Editor::DataStorage::NormalizeVersePathForLookup.
-	FString NormalizeVersePath(const FString& Path)
-	{
-		return UE::Editor::DataStorage::NormalizeVersePathForLookup(Path);
-	}
-
 	// Applies the var/abstract/final/EpicInternal/IgnoreAccessSpecifiers flag tags and the kind tag identifying the row
 	void ApplyKindAndFlagTags(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
@@ -116,11 +100,6 @@ UTedsVersePathRegistryFactory::FWriterImpl::FWriterImpl(const FInit& Init)
 	check(Registry);
 }
 
-FString UTedsVersePathRegistryFactory::FWriterImpl::GetVersePathForRow(ICoreProvider& Storage, RowHandle Row) const
-{
-	return UE::Editor::DataStorage::GetVersePathStringForRow(Storage, Row);
-}
-
 UE::Editor::DataStorage::TableHandle UTedsVersePathRegistryFactory::FWriterImpl::TableForKind(EPathKind Kind) const
 {
 	switch (Kind)
@@ -190,7 +169,7 @@ UE::Editor::DataStorage::RowHandle UTedsVersePathRegistryFactory::FWriterImpl::C
 {
 	using namespace UE::Editor::DataStorage;
 
-	const FString VersePath(PathData.Path.ToString());
+	const FString VersePath = UE::Editor::DataStorage::NormalizeVersePathForLookup(FString(PathData.Path.ToString()));
 	RowHandle Row = ResolveInternedRow(Storage, VersePath);
 	if (Row != InvalidRowHandle)
 	{
@@ -279,7 +258,8 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 		FPathData ParentData;
 		if (Registry->TryGetPathData(PathData.ClassSuper, ParentData))
 		{
-			const RowHandle ParentRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(FString(ParentData.Path.ToString())));
+			const RowHandle ParentRow = Storage.LookupMappedRow(
+				VersePathMappingDomain, FMapKeyView(UE::Editor::DataStorage::NormalizeVersePathForLookup(FString(ParentData.Path.ToString()))));
 			if (ParentRow != InvalidRowHandle)
 			{
 				VersePathRowUtils::DestroyThenCreateExclusiveRelation(Storage, VersePathSubClassRelation, Row, ParentRow);
@@ -313,7 +293,8 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 			{
 				continue;
 			}
-			const RowHandle GranteeRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(FString(GranteeData.Path.ToString())));
+			const RowHandle GranteeRow = Storage.LookupMappedRow(
+				VersePathMappingDomain, FMapKeyView(UE::Editor::DataStorage::NormalizeVersePathForLookup(FString(GranteeData.Path.ToString()))));
 			if (GranteeRow == InvalidRowHandle)
 			{
 				continue;
@@ -336,7 +317,8 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 			{
 				continue;
 			}
-			const RowHandle GranteeRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(FString(GranteeData.Path.ToString())));
+			const RowHandle GranteeRow = Storage.LookupMappedRow(
+				VersePathMappingDomain, FMapKeyView(UE::Editor::DataStorage::NormalizeVersePathForLookup(FString(GranteeData.Path.ToString()))));
 			if (GranteeRow == InvalidRowHandle)
 			{
 				continue;
@@ -361,7 +343,8 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 			{
 				continue;
 			}
-			const RowHandle GranteeRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(FString(GranteeData.Path.ToString())));
+			const RowHandle GranteeRow = Storage.LookupMappedRow(
+				VersePathMappingDomain, FMapKeyView(UE::Editor::DataStorage::NormalizeVersePathForLookup(FString(GranteeData.Path.ToString()))));
 			if (GranteeRow == InvalidRowHandle)
 			{
 				continue;
@@ -392,7 +375,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::EnsureVersePathChildOfRelations
 		}
 
 		// Normalize before slicing so every ancestor stub inherits the canonical key form.
-		const FString LeafPath(Pair.Value.Path.ToString());
+		const FString LeafPath = UE::Editor::DataStorage::NormalizeVersePathForLookup(FString(Pair.Value.Path.ToString()));
 		VersePathRowUtils::EnsureAncestorChain(
 			Storage, VersePathDomainTable, VersePathChildOfRelation, LeafPath, LeafRow);
 	}
@@ -449,7 +432,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::PerformInitialSync(ICoreProvide
 			continue;
 		}
 
-		const FString NormalizedPath(PathData.Path.ToString());
+		const FString NormalizedPath = UE::Editor::DataStorage::NormalizeVersePathForLookup(FString(PathData.Path.ToString()));
 
 		if (const FTedsRowHandle ExistingRow = ResolveInternedRow(Storage, NormalizedPath);
 			ExistingRow != FTedsRowHandle{})
@@ -573,7 +556,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::OnVprAppended(
 		FPathData PathData;
 		if (VPR.TryGetPathData(Handle, PathData))
 		{
-			SurvivingPaths.Add(FString(PathData.Path.ToString()));
+			SurvivingPaths.Add(UE::Editor::DataStorage::NormalizeVersePathForLookup(FString(PathData.Path.ToString())));
 		}
 	}
 	for (const TPair<FPathHandle, FPathHandle>& Pair : Events.UpdatedPaths)
@@ -581,13 +564,13 @@ void UTedsVersePathRegistryFactory::FWriterImpl::OnVprAppended(
 		FPathData PD;
 		if (VPR.TryGetPathData(Pair.Value, PD))
 		{
-			SurvivingPaths.Add(FString(PD.Path.ToString()));
+			SurvivingPaths.Add(UE::Editor::DataStorage::NormalizeVersePathForLookup(FString(PD.Path.ToString())));
 		}
 	}
 
 	for (const TPair<FPathHandle, UE::Core::FStrongVersePath>& RemovedPair : Events.RemovedPaths)
 	{
-		const FString Path = NormalizeVersePath(FString(RemovedPair.Value.ToString()));
+		const FString Path = UE::Editor::DataStorage::NormalizeVersePathForLookup(FString(RemovedPair.Value.ToString()));
 		if (SurvivingPaths.Contains(Path))
 		{
 			continue;
@@ -639,7 +622,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::OnVprAppended(
 			if (PathData.Kind == EPathKind::Function)
 			{
 				// Functions get no row, so a row left from the path's previous kind goes.
-				const FString VersePath(PathData.Path.ToString());
+				const FString VersePath = UE::Editor::DataStorage::NormalizeVersePathForLookup(FString(PathData.Path.ToString()));
 				if (const RowHandle StaleRow = ResolveInternedRow(Storage, VersePath); StaleRow != InvalidRowHandle)
 				{
 					Storage.RemoveRow(StaleRow);

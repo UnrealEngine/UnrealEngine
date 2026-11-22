@@ -7,11 +7,9 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/VersePath.h"
 #include "DataStorage/Features.h"
-#include "DataStorage/MapKey.h"
 #include "Editor.h"
 #include "Editor/AssetReferenceFilter.h"
 #include "Editor/EditorEngine.h"
-#include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Engine/Level.h"
@@ -22,6 +20,7 @@
 #include "Misc/PathViews.h"
 #include "Misc/StringBuilder.h"
 #include "SceneGraphEditorUtil.h"
+#include "TedsVersePathRegistry.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogClassAccessValidator, Log, All);
@@ -324,13 +323,14 @@ TValueOrError<UE::EntityEditor::FClassAccessValidator, UE::UnifiedError::FError>
 
 	// Folders without Verse source or reflected assets have no module, so the nearest enclosing module at or below the mount point stands in for them.
 	const UE::Core::FVersePath MountVersePath = FPackageName::LongPackagePathToVersePath(WriteToString<128>(TEXT("/"), FPathViews::GetMountPointNameFromPath(InPackagePath)));
-	FString LookupPath = NormalizeVersePathForLookup(FolderVersePath.ToString());
-	const FString StopAtPath = MountVersePath.IsValid() ? NormalizeVersePathForLookup(MountVersePath.ToString()) : LookupPath;
+	FString LookupPath = FolderVersePath.ToString();
+	const FString StopAtPath = MountVersePath.IsValid() ? MountVersePath.ToString() : LookupPath;
 	while (true)
 	{
 		// A folder's path can also match a class or another definition; only a module, or the stub left for one, stands in for the folder.
-		const FTedsRowHandle Row = Validator.Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(LookupPath));
-		if (Row != FTedsRowHandle{} && (Validator.Storage->HasColumns<FVersePathKindModuleTag>(Row) || Validator.Storage->HasColumns<FVersePathKindDomainTag>(Row)))
+		const FTedsRowHandle Row = ResolveVersePathRow(*Validator.Storage, LookupPath).GetValueOr(FTedsRowHandle{});
+		const EVersePathKind Kind = GetVersePathKind(*Validator.Storage, Row).GetValueOr(EVersePathKind::Undetermined);
+		if (Kind == EVersePathKind::Module || Kind == EVersePathKind::Domain)
 		{
 			Validator.ScopeVersePathRow = Row;
 			break;

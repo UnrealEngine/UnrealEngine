@@ -1,19 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "IVerseAccessSpecifierProvider.h"
+#include "TedsVersePathClassRow.h"
 
 #include "Containers/Set.h"
 #include "Containers/VersePath.h"
 #include "DataStorage/MapKey.h"
-#include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/PathViews.h"
+#include "TedsVersePathAccess.h"
+#include "TedsVersePathRegistry.h"
+#include "TedsVersePathRegistryColumns.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 #include "VersePathRowUtils.h"
 
-namespace UE::Editor::DataStorage::VersePathClassRowPrivate
+namespace UE::Editor::DataStorage::VersePathClassRow::Private
 {
 	// Resolves the class's Verse path in normalized lookup form.
 	bool TryGetNormalizedClassPath(const UClass& Class, FString& OutPath)
@@ -40,57 +42,6 @@ namespace UE::Editor::DataStorage::VersePathClassRowPrivate
 		return Plugin.IsValid() && Plugin->GetDescriptor().VerseScope == EVerseScope::InternalUser;
 	}
 
-	// Rebuilds Row's grant edges for RelationName
-	void ApplyAccessGrants(
-		ICoreProvider& Storage,
-		TableHandle StubTable,
-		RelationTypeHandle ChildOfRelation,
-		FName RelationName,
-		RowHandle Row,
-		const TArray<FString>& GrantPaths)
-	{
-		const RelationTypeHandle GrantRelation = Storage.FindRelationType(RelationName);
-		if (GrantRelation == InvalidRelationTypeHandle)
-		{
-			return;
-		}
-
-		VersePathRowUtils::ClearRelationsWhereSubject(Storage, GrantRelation, Row);
-
-		for (const FString& GrantPath : GrantPaths)
-		{
-			const FString NormalizedGrantPath = NormalizeVersePathForLookup(GrantPath);
-			if (NormalizedGrantPath.IsEmpty())
-			{
-				continue;
-			}
-
-			RowHandle GranteeRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(NormalizedGrantPath));
-			if (GranteeRow != InvalidRowHandle && !Storage.IsRowAvailable(GranteeRow))
-			{
-				// Drop a dead mapping first.
-				Storage.RemoveRowMapping(VersePathMappingDomain, FMapKeyView(NormalizedGrantPath));
-				GranteeRow = InvalidRowHandle;
-			}
-
-			if (GranteeRow == InvalidRowHandle)
-			{
-				GranteeRow = VersePathRowUtils::EnsureStubRow(Storage, StubTable, NormalizedGrantPath);
-				VersePathRowUtils::EnsureAncestorChain(
-					Storage, StubTable, ChildOfRelation, NormalizedGrantPath, GranteeRow);
-			}
-
-			if (GranteeRow == InvalidRowHandle)
-			{
-				UE_LOGF(LogTedsVersePathSync, Warning,
-					"CreateVersePathClassRow: could not resolve or mint a row for grant path '%ls', the grant is lost.",
-					*GrantPath);
-				continue;
-			}
-			Storage.CreateRelation(GrantRelation, Row, GranteeRow);
-		}
-	}
-
 	// A class under an Epic internal module inherits the tag.
 	bool HasEpicInternalAncestor(ICoreProvider& Storage, RelationTypeHandle ChildOfRelation, RowHandle Row)
 	{
@@ -106,10 +57,8 @@ namespace UE::Editor::DataStorage::VersePathClassRowPrivate
 		return false;
 	}
 
-	// Creates or refreshes the Data kind row for one prefab CDO member and returns its mapping key.
-	// The key is composed from the normalized class path and then normalized again, so it is byte
-	// identical to the keys the rename and remove descendant walks recompute. 
-	// A compile-adopted row (non-zero registry handle) is left untouched because the VPR mirror owns it.
+	// Creates or refreshes the field row for one prefab CDO member and returns its mapping key, built the same way as the keys the rename
+	// and remove walks recompute. A row a Verse compile owns is left alone.
 	FString SeedPrefabMemberRow(
 		ICoreProvider& Storage,
 		TableHandle FieldTable,
@@ -129,8 +78,7 @@ namespace UE::Editor::DataStorage::VersePathClassRowPrivate
 
 		if (MemberRow != InvalidRowHandle)
 		{
-			const FVersePathRegistryHandleColumn* Handle = Storage.GetColumn<FVersePathRegistryHandleColumn>(MemberRow);
-			if (Handle && (Handle->Index != 0 || Handle->Generation != 0))
+			if (VersePathRowUtils::HasVersePathRegistryHandle(Storage, MemberRow))
 			{
 				return MemberKey;
 			}
@@ -158,10 +106,8 @@ namespace UE::Editor::DataStorage::VersePathClassRowPrivate
 		return MemberKey;
 	}
 
-	// Collects prefab member names from the class CDO, walking OwnedEntities and Components with
-	// the same reflection the Verse compile path uses (FVersePathInjection::PopulatePrefabRegistry).
-	// Returns false when the class is not a prefab (both array properties required, matching
-	// the compile path) or has no CDO.
+	// Collects prefab member names from the class CDO the same way the Verse compile does (FVersePathInjection::PopulatePrefabRegistry).
+	// Returns false when the class isn't a prefab or has no CDO.
 	bool TryGetPrefabMemberNames(const UClass& Class, TArray<FString>& OutMemberNames)
 	{
 		FProperty* OwnedEntitiesProperty = Class.FindPropertyByName(FName("OwnedEntities"));
@@ -171,7 +117,7 @@ namespace UE::Editor::DataStorage::VersePathClassRowPrivate
 			return false;
 		}
 
-		const UObject* ClassDefaultObject = Class.GetDefaultObject(false);
+		const UObject* ClassDefaultObject = Class.GetDefaultObject(/*bCreateIfNeeded=*/ false);
 		if (!ClassDefaultObject)
 		{
 			return false;
@@ -208,26 +154,50 @@ namespace UE::Editor::DataStorage::VersePathClassRowPrivate
 
 namespace UE::Editor::DataStorage
 {
-	RowHandle CreateVersePathClassRow(ICoreProvider& Storage, const UClass& Class, const FVersePathClassRowParams& Params)
+	TValueOrError<bool, UE::UnifiedError::FError> IsEpicInternalAccessAllowedForClass(ICoreProvider& Storage, const UClass& Class)
 	{
-		using namespace VersePathClassRowPrivate;
+		using namespace VersePathClassRow::Private;
 
-		const TableHandle ClassTable = Storage.FindTable(VersePathClassTableName);
-		const TableHandle DomainTable = Storage.FindTable(VersePathDomainTableName);
-		const RelationTypeHandle ChildOfRelation = Storage.FindRelationType(VersePathChildOfRelationName);
-		if (ClassTable == InvalidTableHandle || DomainTable == InvalidTableHandle
-			|| ChildOfRelation == InvalidRelationTypeHandle)
+		// A live row already holds the answer, whichever compile or editor path tagged it.
+		const RowHandle Row = ResolveClassVersePathRow(Storage, Class).GetValueOr(FTedsRowHandle{});
+		if (Row != InvalidRowHandle)
 		{
-			UE_LOGF(LogTedsVersePathSync, Verbose,
-				"CreateVersePathClassRow: tables are not registered yet, skipping '%ls'.",
-				*Class.GetName());
-			return InvalidRowHandle;
+			return IsEpicInternalAccessAllowed(Storage, Row);
+		}
+
+		if (OwningPluginIsInternalUser(Class))
+		{
+			return MakeValue(true);
 		}
 
 		FString NormalizedPath;
 		if (!TryGetNormalizedClassPath(Class, NormalizedPath))
 		{
-			return InvalidRowHandle;
+			return MakeError(VersePathRegistry::InvalidVersePath(Class.GetPathName()));
+		}
+		return MakeValue(VersePathRowUtils::IsEpicInternalAccessAllowedForPath(Storage, NormalizedPath));
+	}
+
+	TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> CreateVersePathClassRow(
+		ICoreProvider& Storage, const UClass& Class, const FVersePathClassRowParams& Params)
+	{
+		using namespace VersePathClassRow::Private;
+
+		// The field table is checked too, so the member sync at the end can't fail after the row is made.
+		const TableHandle ClassTable = Storage.FindTable(VersePathClassTableName);
+		const TableHandle DomainTable = Storage.FindTable(VersePathDomainTableName);
+		const TableHandle FieldTable = Storage.FindTable(VersePathFieldTableName);
+		const RelationTypeHandle ChildOfRelation = Storage.FindRelationType(VersePathChildOfRelationName);
+		if (ClassTable == InvalidTableHandle || DomainTable == InvalidTableHandle || FieldTable == InvalidTableHandle
+			|| ChildOfRelation == InvalidRelationTypeHandle)
+		{
+			return MakeError(VersePathRegistry::RegistryNotReady());
+		}
+
+		FString NormalizedPath;
+		if (!TryGetNormalizedClassPath(Class, NormalizedPath))
+		{
+			return MakeError(VersePathRegistry::InvalidVersePath(Class.GetPathName()));
 		}
 
 		bool bAllocatedNewRow = false;
@@ -236,11 +206,10 @@ namespace UE::Editor::DataStorage
 		{
 			if (Storage.HasColumns<FVersePathKindClassTag>(Row))
 			{
-				// A compile-adopted row is returned untouched; any other class row has Params set below.
-				const FVersePathRegistryHandleColumn* Handle = Storage.GetColumn<FVersePathRegistryHandleColumn>(Row);
-				if (Handle && (Handle->Index != 0 || Handle->Generation != 0))
+				// A row a Verse compile owns is returned untouched; any other class row has Params set below.
+				if (VersePathRowUtils::HasVersePathRegistryHandle(Storage, Row))
 				{
-					return Row;
+					return MakeValue(Row);
 				}
 			}
 			else if (Storage.HasColumns<FVersePathKindDomainTag>(Row) || Storage.HasColumns<FVersePathKindUndeterminedTag>(Row))
@@ -255,10 +224,7 @@ namespace UE::Editor::DataStorage
 			}
 			else
 			{
-				UE_LOGF(LogTedsVersePathSync, Warning,
-					"CreateVersePathClassRow: '%ls' is already mapped to a row that is neither a class nor a promotable stub, refusing to set it.",
-					*NormalizedPath);
-				return InvalidRowHandle;
+				return MakeError(VersePathRegistry::VersePathOccupied(NormalizedPath));
 			}
 		}
 		else
@@ -283,7 +249,7 @@ namespace UE::Editor::DataStorage
 				Storage.RemoveRow(Row);
 				Storage.RemoveRowMapping(VersePathMappingDomain, FMapKeyView(NormalizedPath));
 			}
-			return InvalidRowHandle;
+			return MakeError(VersePathRegistry::NotAClassRow(NormalizedPath));
 		}
 
 		if (FVersePathNameSegmentColumn* NameSegment = Storage.GetColumn<FVersePathNameSegmentColumn>(Row))
@@ -292,20 +258,6 @@ namespace UE::Editor::DataStorage
 		}
 		ReadAccess->ReadAccess = Params.ReadAccess;
 		ConstructorAccess->ConstructorAccess = Params.ConstructorAccess;
-
-		// Removed when not authored, so promoting a previously authored stub cannot keep a stale tag.
-		if (Params.bAuthored)
-		{
-			Storage.AddColumn<FVersePathAccessAuthoredTag>(Row);
-		}
-		else
-		{
-			Storage.RemoveColumn<FVersePathAccessAuthoredTag>(Row);
-		}
-		ApplyAccessGrants(Storage, DomainTable, ChildOfRelation,
-			VersePathGrantsReadAccessRelationName, Row, Params.ReadGrantPaths);
-		ApplyAccessGrants(Storage, DomainTable, ChildOfRelation,
-			VersePathGrantsConstructionAccessRelationName, Row, Params.ConstructGrantPaths);
 
 		if (Class.HasAnyClassFlags(CLASS_Abstract))
 		{
@@ -329,6 +281,34 @@ namespace UE::Editor::DataStorage
 			Storage.RemoveColumn<FVersePathEpicInternalTag>(Row);
 		}
 
+		// After the Epic internal tag, which decides whether epic_internal scopes can be granted.
+		for (const EVersePathAccessSetting Verb : { EVersePathAccessSetting::Read, EVersePathAccessSetting::Construct })
+		{
+			const TArray<FString>& GrantPaths = (Verb == EVersePathAccessSetting::Read) ? Params.ReadGrantPaths : Params.ConstructGrantPaths;
+			TValueOrError<TArray<FString>, UE::UnifiedError::FError> GrantResult = SetVersePathAccessGrants(Storage, Row, Verb, GrantPaths);
+			if (GrantResult.HasError())
+			{
+				UE_LOGF(LogTedsVersePathSync, Warning, "CreateVersePathClassRow: grants not applied to '%ls'. %ls",
+					*NormalizedPath, *GrantResult.GetError().CreateErrorMessage().ToString());
+			}
+			else if (!GrantResult.GetValue().IsEmpty())
+			{
+				UE_LOGF(LogTedsVersePathSync, Warning, "CreateVersePathClassRow: dropped grant paths on '%ls': %ls",
+					*NormalizedPath, *FString::Join(GrantResult.GetValue(), TEXT(", ")));
+			}
+		}
+
+		// SetVersePathAccessGrants tags the row authored, so Params.bAuthored is applied after it. Removed when not authored, so
+		// promoting a previously authored stub cannot keep a stale tag.
+		if (Params.bAuthored)
+		{
+			Storage.AddColumn<FVersePathAccessAuthoredTag>(Row);
+		}
+		else
+		{
+			Storage.RemoveColumn<FVersePathAccessAuthoredTag>(Row);
+		}
+
 		// Skipped silently when the superclass has no row yet, since a later compile creates it.
 		if (const UClass* SuperClass = Class.GetSuperClass())
 		{
@@ -336,7 +316,7 @@ namespace UE::Editor::DataStorage
 			if (TryGetNormalizedClassPath(*SuperClass, NormalizedSuperPath))
 			{
 				const RowHandle SuperRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(NormalizedSuperPath));
-				if (SuperRow != InvalidRowHandle)
+				if (Storage.IsRowAvailable(SuperRow))
 				{
 					const RelationTypeHandle SubClassRelation = Storage.FindRelationType(VersePathSubClassRelationName);
 					VersePathRowUtils::DestroyThenCreateExclusiveRelation(Storage, SubClassRelation, Row, SuperRow);
@@ -344,42 +324,42 @@ namespace UE::Editor::DataStorage
 			}
 		}
 
-		// The asset factory adds CDO members before any Verse compile runs, so the compile path
-		// has not seeded them yet; without this a fresh prefab has no member rows at all.
-		SyncVersePathClassMemberRows(Storage, Class);
-
-		return Row;
+		// The asset factory adds CDO members before any Verse compile runs, so without this a new prefab has no member rows.
+		TValueOrError<void, UE::UnifiedError::FError> SyncResult = SyncVersePathClassMemberRows(Storage, Class);
+		if (SyncResult.HasError())
+		{
+			UE_LOGF(LogTedsVersePathSync, Warning, "CreateVersePathClassRow: member rows not synced for '%ls'. %ls",
+				*NormalizedPath, *SyncResult.GetError().CreateErrorMessage().ToString());
+		}
+		return MakeValue(Row);
 	}
 
-	void SyncVersePathClassMemberRows(ICoreProvider& Storage, const UClass& Class)
+	TValueOrError<void, UE::UnifiedError::FError> SyncVersePathClassMemberRows(ICoreProvider& Storage, const UClass& Class)
 	{
-		using namespace VersePathClassRowPrivate;
+		using namespace VersePathClassRow::Private;
 
 		const TableHandle FieldTable = Storage.FindTable(VersePathFieldTableName);
 		const RelationTypeHandle ChildOfRelation = Storage.FindRelationType(VersePathChildOfRelationName);
 		if (FieldTable == InvalidTableHandle || ChildOfRelation == InvalidRelationTypeHandle)
 		{
-			UE_LOGF(LogTedsVersePathSync, Verbose,
-				"SyncVersePathClassMemberRows: tables are not registered yet, skipping '%ls'.",
-				*Class.GetName());
-			return;
+			return MakeError(VersePathRegistry::RegistryNotReady());
 		}
 
 		FString NormalizedClassPath;
 		if (!TryGetNormalizedClassPath(Class, NormalizedClassPath))
 		{
-			return;
+			return MakeError(VersePathRegistry::InvalidVersePath(Class.GetPathName()));
 		}
 		const RowHandle ClassRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(NormalizedClassPath));
 		if (ClassRow == InvalidRowHandle || !Storage.IsRowAvailable(ClassRow))
 		{
-			return;
+			return MakeValue();
 		}
 
 		TArray<FString> MemberNames;
 		if (!TryGetPrefabMemberNames(Class, MemberNames))
 		{
-			return;
+			return MakeValue();
 		}
 
 		TSet<FString> DesiredKeys;
@@ -390,8 +370,7 @@ namespace UE::Editor::DataStorage
 				Storage, FieldTable, ChildOfRelation, ClassRow, NormalizedClassPath, MemberName));
 		}
 
-		// Field rows whose member left the CDO are removed. The compiler path never prunes
-		// them (the mirror only appends), so edit-time removal has to happen here.
+		// A Verse compile never removes member rows, so a member that left the CDO is removed here.
 		TArray<RowHandle> ChildRows;
 		Storage.GetRelationSubjects(ChildOfRelation, ClassRow, ChildRows);
 		for (const RowHandle ChildRow : ChildRows)
@@ -400,8 +379,7 @@ namespace UE::Editor::DataStorage
 			{
 				continue;
 			}
-			const FVersePathRegistryHandleColumn* Handle = Storage.GetColumn<FVersePathRegistryHandleColumn>(ChildRow);
-			if (Handle && (Handle->Index != 0 || Handle->Generation != 0))
+			if (VersePathRowUtils::HasVersePathRegistryHandle(Storage, ChildRow))
 			{
 				continue;
 			}
@@ -413,25 +391,6 @@ namespace UE::Editor::DataStorage
 			const FString ChildKey = NormalizeVersePathForLookup(
 				NormalizedClassPath + TEXT("/") + NameSegment->NameSegment.ToString());
 			if (DesiredKeys.Contains(ChildKey))
-			{
-				continue;
-			}
-
-			const FName GrantRelationNames[] = {
-				VersePathGrantsReadAccessRelationName,
-				VersePathGrantsWriteAccessRelationName,
-				VersePathGrantsConstructionAccessRelationName};
-			bool bIsGrantTarget = false;
-			for (const FName& RelationName : GrantRelationNames)
-			{
-				const RelationTypeHandle GrantRelation = Storage.FindRelationType(RelationName);
-				if (GrantRelation != InvalidRelationTypeHandle && Storage.HasRelationSubject(GrantRelation, ChildRow))
-				{
-					bIsGrantTarget = true;
-					break;
-				}
-			}
-			if (bIsGrantTarget)
 			{
 				continue;
 			}
@@ -452,33 +411,27 @@ namespace UE::Editor::DataStorage
 			}
 			Storage.RemoveRow(ChildRow);
 		}
+		return MakeValue();
 	}
 
-	RowHandle RenameVersePathClassRow(ICoreProvider& Storage, FStringView OldVersePath, const UClass& Class)
+	TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> RenameVersePathClassRow(
+		ICoreProvider& Storage, FStringView OldVersePath, const UClass& Class)
 	{
-		using namespace VersePathClassRowPrivate;
+		using namespace VersePathClassRow::Private;
 
 		const TableHandle DomainTable = Storage.FindTable(VersePathDomainTableName);
 		const RelationTypeHandle ChildOfRelation = Storage.FindRelationType(VersePathChildOfRelationName);
 		if (DomainTable == InvalidTableHandle || ChildOfRelation == InvalidRelationTypeHandle)
 		{
-			UE_LOGF(LogTedsVersePathSync, Verbose,
-				"RenameVersePathClassRow: tables are not registered yet, skipping '%ls'.",
-				*Class.GetName());
-			return InvalidRowHandle;
+			return MakeError(VersePathRegistry::RegistryNotReady());
 		}
 
 		FString NewPath;
 		if (!TryGetNormalizedClassPath(Class, NewPath))
 		{
-			return InvalidRowHandle;
+			return MakeError(VersePathRegistry::InvalidVersePath(Class.GetPathName()));
 		}
 		const FString OldPath = NormalizeVersePathForLookup(OldVersePath);
-
-		if (OldPath == NewPath)
-		{
-			return Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(OldPath));
-		}
 
 		const RowHandle SourceRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(OldPath));
 		if (SourceRow == InvalidRowHandle || !Storage.IsRowAvailable(SourceRow))
@@ -488,7 +441,18 @@ namespace UE::Editor::DataStorage
 			{
 				Storage.RemoveRowMapping(VersePathMappingDomain, FMapKeyView(OldPath));
 			}
-			return InvalidRowHandle;
+			return MakeValue(FTedsRowHandle{});
+		}
+
+		// Only a class row moves; a module or other definition at OldVersePath is left alone.
+		if (!Storage.HasColumns<FVersePathKindClassTag>(SourceRow))
+		{
+			return MakeError(VersePathRegistry::NotAClassRow(OldPath));
+		}
+
+		if (OldPath == NewPath)
+		{
+			return MakeValue(SourceRow);
 		}
 
 		// Check the destination before unmapping the old path.
@@ -496,10 +460,7 @@ namespace UE::Editor::DataStorage
 		if (DestinationRow != InvalidRowHandle && DestinationRow != SourceRow
 			&& Storage.IsRowAvailable(DestinationRow))
 		{
-			UE_LOGF(LogTedsVersePathSync, Warning,
-				"RenameVersePathClassRow: destination '%ls' is already occupied by a different row, refusing to rename '%ls'.",
-				*NewPath, *OldPath);
-			return InvalidRowHandle;
+			return MakeError(VersePathRegistry::VersePathOccupied(NewPath));
 		}
 
 		Storage.RemoveRowMapping(VersePathMappingDomain, FMapKeyView(OldPath));
@@ -551,48 +512,37 @@ namespace UE::Editor::DataStorage
 				Storage.MapRow(VersePathMappingDomain, FMapKey(NewKey), DescendantRow);
 			});
 
-		return SourceRow;
+		return MakeValue(SourceRow);
 	}
 
-	void RemoveVersePathClassRow(ICoreProvider& Storage, FStringView VersePath)
+	TValueOrError<void, UE::UnifiedError::FError> RemoveVersePathClassRow(ICoreProvider& Storage, FStringView VersePath)
 	{
+		const RelationTypeHandle ChildOfRelation = Storage.FindRelationType(VersePathChildOfRelationName);
+		if (ChildOfRelation == InvalidRelationTypeHandle)
+		{
+			return MakeError(VersePathRegistry::RegistryNotReady());
+		}
+
 		const FString NormalizedPath = NormalizeVersePathForLookup(VersePath);
 		const RowHandle Row = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(NormalizedPath));
 		if (Row == InvalidRowHandle || !Storage.IsRowAvailable(Row))
 		{
-			return;
+			return MakeValue();
 		}
 
-		// Only class rows are removed.
 		if (!Storage.HasColumns<FVersePathKindClassTag>(Row))
 		{
-			return;
+			return MakeError(VersePathRegistry::NotAClassRow(NormalizedPath));
 		}
 
-		// A compile-adopted row (non-zero registry handle) is left alone.
-		const FVersePathRegistryHandleColumn* Handle = Storage.GetColumn<FVersePathRegistryHandleColumn>(Row);
-		if (Handle && (Handle->Index != 0 || Handle->Generation != 0))
+		// A row a Verse compile owns is left alone.
+		if (VersePathRowUtils::HasVersePathRegistryHandle(Storage, Row))
 		{
-			return;
-		}
-
-		// A row targeted by any grant relation is left in place and a new asset at the same path reuses it.
-		const FName GrantRelationNames[] = {
-			VersePathGrantsReadAccessRelationName,
-			VersePathGrantsWriteAccessRelationName,
-			VersePathGrantsConstructionAccessRelationName};
-		for (const FName& RelationName : GrantRelationNames)
-		{
-			const RelationTypeHandle GrantRelation = Storage.FindRelationType(RelationName);
-			if (GrantRelation != InvalidRelationTypeHandle && Storage.HasRelationSubject(GrantRelation, Row))
-			{
-				return;
-			}
+			return MakeValue();
 		}
 
 		// Descendant rows die with the class row through the ChildOf cascade, but their key
 		// mappings do not. Unmap them while the rows still exist to compare against.
-		const RelationTypeHandle ChildOfRelation = Storage.FindRelationType(VersePathChildOfRelationName);
 		VersePathRowUtils::ForEachDescendantKey(Storage, ChildOfRelation, Row, NormalizedPath, NormalizedPath,
 			[&Storage](RowHandle DescendantRow, const FString& Key, const FString& /*NewKey*/)
 			{
@@ -604,5 +554,6 @@ namespace UE::Editor::DataStorage
 
 		Storage.RemoveRow(Row);
 		Storage.RemoveRowMapping(VersePathMappingDomain, FMapKeyView(NormalizedPath));
+		return MakeValue();
 	}
 }

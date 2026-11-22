@@ -12,7 +12,6 @@
 #include "DataStorage/MapKey.h"
 #include "DataStorage/Scope/EditorDataScopeColumns.h"
 #include "Elements/Columns/TedsTypeInfoColumns.h"
-#include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
@@ -40,6 +39,8 @@
 #include "Runtime/CoreUObject/Internal/UObject/UObjectArchetypeHelper.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
+#include "TedsVersePathAccess.h"
+#include "TedsVersePathRegistry.h"
 #include "Templates/SubclassOf.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
@@ -167,13 +168,12 @@ namespace FVerseAccessProviderTests
 		RowHandle EpicDomainRow = InvalidRowHandle;
 		RowHandle EpicModuleRow = InvalidRowHandle;
 
-		RelationTypeHandle ChildOfRelation = InvalidRelationTypeHandle;
-		RelationTypeHandle SubClassRelation = InvalidRelationTypeHandle;
 		RelationTypeHandle TypeInheritsFromRelation = InvalidRelationTypeHandle;
 
 		TArray<RowHandle> RowsToRemove;
 		TArray<RowHandle> ScopeRowsToRemove;
 		TArray<FMappedKey> MappingsToRemove;
+		TArray<FString> VersePathsToUnmap;
 		TArray<UObject*> Assets;
 		TArray<UObject*> RootedObjects;
 		TArray<UObject*> CachedArchetypeObjects;
@@ -191,13 +191,6 @@ namespace FVerseAccessProviderTests
 		FString MakeSyntheticPath(const TCHAR* Suffix) const
 		{
 			return FString::Printf(TEXT("/accessprovidertests%s.com/%s"), *RunId, Suffix);
-		}
-
-		FString LastPathSegment(FStringView Path) const
-		{
-			const FString PathString(Path);
-			const int32 Index = FindLastVersePathSeparator(Path);
-			return Index == INDEX_NONE ? PathString : PathString.RightChop(Index + 1);
 		}
 
 		TableHandle RequireTable(FName TableName)
@@ -250,20 +243,9 @@ namespace FVerseAccessProviderTests
 			return true;
 		}
 
-		void MapTrackedPath(const FString& Path, RowHandle Row)
+		RowHandle LookupPathRow(FStringView Path) const
 		{
-			const RowHandle Existing = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(Path));
-			if (Existing != InvalidRowHandle && Existing != Row && Storage->IsRowAvailable(Existing))
-			{
-				AddError(FString::Printf(TEXT("Synthetic Verse path '%s' was already mapped to a live row."), *Path));
-				return;
-			}
-			if (Existing != InvalidRowHandle && Existing != Row)
-			{
-				Storage->RemoveRowMapping(VersePathMappingDomain, FMapKeyView(Path));
-			}
-			Storage->MapRow(VersePathMappingDomain, FMapKey(Path), Row);
-			TrackMapping(VersePathMappingDomain, FMapKey(Path));
+			return ResolveVersePathRow(*Storage, Path).GetValueOr(FTedsRowHandle{});
 		}
 
 		FPathRowSnapshot SnapshotPathRows(TConstArrayView<FString> Paths) const
@@ -274,7 +256,7 @@ namespace FVerseAccessProviderTests
 			{
 				Snapshot.Add(FPathRowSnapshotEntry{
 					.Path = Path,
-					.BeforeRow = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(Path)),
+					.BeforeRow = LookupPathRow(Path),
 				});
 			}
 			return Snapshot;
@@ -320,13 +302,13 @@ namespace FVerseAccessProviderTests
 		{
 			const FPathRowSnapshotEntry* Entry = FindSnapshotEntry(Snapshot, Path);
 			const RowHandle BeforeRow = Entry ? Entry->BeforeRow : InvalidRowHandle;
-			const RowHandle AfterRow = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(Path));
+			const RowHandle AfterRow = LookupPathRow(Path);
 			if ((BeforeRow == InvalidRowHandle || !Storage->IsRowAvailable(BeforeRow))
 				&& AfterRow != InvalidRowHandle
 				&& Storage->IsRowAvailable(AfterRow))
 			{
 				RowsToRemove.AddUnique(AfterRow);
-				TrackMapping(VersePathMappingDomain, FMapKey(Path));
+				VersePathsToUnmap.Add(Path);
 			}
 		}
 
@@ -338,84 +320,51 @@ namespace FVerseAccessProviderTests
 			}
 		}
 
-		RowHandle AddPathRow(FName TableName, const FString& Path, RowHandle ParentRow = InvalidRowHandle)
+		RowHandle AddPathRow(EVersePathKind Kind, const FString& Path, RowHandle ParentRow = InvalidRowHandle)
 		{
-			const RowHandle Row = AddTrackedRow(TableName);
+			const RowHandle Row = AddVersePathRowForTesting(*Storage, Kind, Path, ParentRow);
 			if (Row == InvalidRowHandle)
 			{
+				AddError(FString::Printf(TEXT("Failed to stage synthetic Verse path '%s'; it may already map to a live row."), *Path));
 				return InvalidRowHandle;
 			}
-
-			if (FVersePathNameSegmentColumn* Segment = Storage->GetColumn<FVersePathNameSegmentColumn>(Row))
-			{
-				Segment->NameSegment = FName(LastPathSegment(Path));
-			}
-			else
-			{
-				Storage->AddColumn(Row, FVersePathNameSegmentColumn{ .NameSegment = FName(LastPathSegment(Path)) });
-			}
-
-			// Map the key form the registry interns rows under, as callers may pass a path straight from FVersePath
-			MapTrackedPath(NormalizeVersePathForLookup(Path), Row);
-			if (ParentRow != InvalidRowHandle)
-			{
-				Storage->CreateRelation(ChildOfRelation, Row, ParentRow);
-			}
+			RowsToRemove.Add(Row);
+			VersePathsToUnmap.Add(Path);
 			return Row;
 		}
 
 		RowHandle AddDomainRow(const FString& Path, bool bEpicInternal = false)
 		{
-			const RowHandle Row = AddPathRow(VersePathDomainTableName, Path);
+			const RowHandle Row = AddPathRow(EVersePathKind::Domain, Path);
 			if (bEpicInternal && Row != InvalidRowHandle)
 			{
-				Storage->AddColumn<FVersePathEpicInternalTag>(Row);
+				SetVersePathFlagForTesting(*Storage, Row, EVersePathFlag::EpicInternalScope, /*bSet=*/ true);
 			}
 			return Row;
 		}
 
 		RowHandle AddModuleRow(const FString& Path, RowHandle ParentRow)
 		{
-			return AddPathRow(VersePathModuleTableName, Path, ParentRow);
+			return AddPathRow(EVersePathKind::Module, Path, ParentRow);
 		}
 
 		void SetPathReadAccess(RowHandle Row, EVerseAccessLevel ReadAccess)
 		{
-			if (FVersePathReadAccessColumn* Read = Storage->GetColumn<FVersePathReadAccessColumn>(Row))
-			{
-				Read->ReadAccess = ReadAccess;
-			}
-			else
-			{
-				Storage->AddColumn(Row, FVersePathReadAccessColumn{ .ReadAccess = ReadAccess });
-			}
+			// Report a refused write here, at its cause.
+			TestFalse(TEXT("Expected SetPathReadAccess to succeed."),
+				SetVersePathAccess(*Storage, Row, EVersePathAccessSetting::Read, ReadAccess).HasError());
 		}
 
 		void SetClassAccess(RowHandle Row, EVerseAccessLevel ReadAccess, EVerseAccessLevel ConstructorAccess = EVerseAccessLevel::Public)
 		{
 			SetPathReadAccess(Row, ReadAccess);
-
-			if (FVersePathConstructorAccessColumn* Constructor = Storage->GetColumn<FVersePathConstructorAccessColumn>(Row))
-			{
-				Constructor->ConstructorAccess = ConstructorAccess;
-			}
-			else
-			{
-				Storage->AddColumn(Row, FVersePathConstructorAccessColumn{ .ConstructorAccess = ConstructorAccess });
-			}
+			TestFalse(TEXT("Expected SetClassAccess to succeed."),
+				SetVersePathAccess(*Storage, Row, EVersePathAccessSetting::Construct, ConstructorAccess).HasError());
 		}
 
 		void ReparentPathRow(RowHandle Row, RowHandle ParentRow)
 		{
-			const RowHandle ExistingParent = Storage->GetRelationObject(ChildOfRelation, Row);
-			if (ExistingParent != InvalidRowHandle && ExistingParent != ParentRow)
-			{
-				Storage->DestroyRelation(ChildOfRelation, Row, ExistingParent);
-			}
-			if (ParentRow != InvalidRowHandle && ExistingParent != ParentRow)
-			{
-				Storage->CreateRelation(ChildOfRelation, Row, ParentRow);
-			}
+			SetVersePathParentRowForTesting(*Storage, Row, ParentRow);
 		}
 
 		UEntityPrefab* CreateTestPrefab(FString Name, TSubclassOf<verse::entity> BaseType = verse::entity::StaticClass())
@@ -455,21 +404,14 @@ namespace FVerseAccessProviderTests
 
 		void TrackOwnedVersePathAncestors(FStringView LeafPath, const FPathRowSnapshot& Snapshot)
 		{
-			FStringView Remaining = LeafPath;
-			while (true)
+			FString AncestorPath = GetParentVersePath(LeafPath);
+			while (!AncestorPath.IsEmpty())
 			{
-				const int32 Separator = FindLastVersePathSeparator(Remaining);
-				if (Separator <= 0)
-				{
-					break;
-				}
-
-				const FString AncestorPath(Remaining.Left(Separator));
 				if (AncestorPath.Contains(RunId) || FindSnapshotEntry(Snapshot, AncestorPath) != nullptr)
 				{
 					TrackPathRowCreatedSinceSnapshot(AncestorPath, Snapshot);
 				}
-				Remaining = Remaining.Left(Separator);
+				AncestorPath = GetParentVersePath(AncestorPath);
 			}
 		}
 
@@ -495,35 +437,24 @@ namespace FVerseAccessProviderTests
 			Result.Class = Prefab.GeneratedClass.Get();
 			Result.Path = NormalizedPathFor(*Result.Class);
 
-			RowHandle Row = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(Result.Path));
-			if (Row == InvalidRowHandle || !Storage->IsRowAvailable(Row))
+			RowHandle Row = LookupPathRow(Result.Path);
+			if (Row == InvalidRowHandle)
 			{
-				if (Row != InvalidRowHandle)
-				{
-					Storage->RemoveRowMapping(VersePathMappingDomain, FMapKeyView(Result.Path));
-				}
-				Row = AddTrackedRow(VersePathClassTableName);
-				MapTrackedPath(Result.Path, Row);
+				Row = AddPathRow(EVersePathKind::Class, Result.Path, ParentModule);
 			}
 			else
 			{
 				RowsToRemove.AddUnique(Row);
-				TrackMapping(VersePathMappingDomain, FMapKey(Result.Path));
+				VersePathsToUnmap.Add(Result.Path);
 			}
 
-			if (FVersePathNameSegmentColumn* Segment = Storage->GetColumn<FVersePathNameSegmentColumn>(Row))
-			{
-				Segment->NameSegment = FName(LastPathSegment(Result.Path));
-			}
-			else
-			{
-				Storage->AddColumn(Row, FVersePathNameSegmentColumn{ .NameSegment = FName(LastPathSegment(Result.Path)) });
-			}
-			Storage->AddColumn<FVersePathKindClassTag>(Row);
-			SetClassAccess(Row, ReadAccess);
-			Storage->RemoveColumn<FVersePathAccessAuthoredTag>(Row);
-			Storage->RemoveColumn<FVersePathEpicInternalTag>(Row);
+			TestTrue(TEXT("Expected the staged class row to be a Class."),
+				GetVersePathKind(*Storage, Row).GetValueOr(EVersePathKind::Undetermined) == EVersePathKind::Class);
 			ReparentPathRow(Row, ParentModule);
+			SetClassAccess(Row, ReadAccess);
+			// Staged rows stand in for compiled classes, so they start unauthored.
+			SetVersePathAccessAuthoredForTesting(*Storage, Row, /*bAuthored=*/ false);
+			SetVersePathFlagForTesting(*Storage, Row, EVersePathFlag::EpicInternalScope, /*bSet=*/ false);
 
 			Result.VerseRow = Row;
 			return Result;
@@ -531,10 +462,7 @@ namespace FVerseAccessProviderTests
 
 		void RegisterSubclass(const FRegisteredClass& Child, const FRegisteredClass& Parent)
 		{
-			if (Child.VerseRow != InvalidRowHandle && Parent.VerseRow != InvalidRowHandle)
-			{
-				Storage->CreateRelation(SubClassRelation, Child.VerseRow, Parent.VerseRow);
-			}
+			AddVersePathSubClassForTesting(*Storage, Child.VerseRow, Parent.VerseRow);
 		}
 
 		void SetTypeColumns(RowHandle TypeRow, const UClass& Class, const FString& VersePath)
@@ -588,7 +516,7 @@ namespace FVerseAccessProviderTests
 			FRegisteredClass Result;
 			Result.Class = verse::transform_component::StaticClass();
 			Result.Path = NormalizedPathFor(*Result.Class);
-			Result.VerseRow = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(Result.Path));
+			Result.VerseRow = LookupPathRow(Result.Path);
 			Result.TypeRow = Storage->LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKeyView(Result.Class));
 			SharedClassMappings.Add(FSharedClassMapping{
 				.Class = Result.Class,
@@ -599,7 +527,7 @@ namespace FVerseAccessProviderTests
 
 			if (Result.VerseRow == InvalidRowHandle)
 			{
-				Result.VerseRow = AddPathRow(VersePathClassTableName, Result.Path, ModuleARow);
+				Result.VerseRow = AddPathRow(EVersePathKind::Class, Result.Path, ModuleARow);
 				SetClassAccess(Result.VerseRow, EVerseAccessLevel::Public);
 			}
 			if (Result.TypeRow == InvalidRowHandle)
@@ -742,8 +670,7 @@ namespace FVerseAccessProviderTests
 				return InvalidRowHandle;
 			}
 			RowsToRemove.Add(FieldRow);
-			TestFalse(TEXT("Field has no Verse name segment."), Storage->HasColumns<FVersePathNameSegmentColumn>(FieldRow));
-			TestEqual(TEXT("Field has no Verse path parent."), Storage->GetRelationObject(ChildOfRelation, FieldRow), InvalidRowHandle);
+			TestTrue(TEXT("Field isn't a Verse path row."), GetVersePathName(*Storage, FieldRow).HasError());
 			return FieldRow;
 		}
 
@@ -847,10 +774,10 @@ namespace FVerseAccessProviderTests
 			EpicModuleRow = AddModuleRow(EpicModulePath, EpicDomainRow);
 
 			TestEqual(TEXT("Expected normalized ModuleA path to resolve the synthetic module row."),
-				Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(NormalizeVersePathForLookup(ModuleAPath))),
+				LookupPathRow(NormalizeVersePathForLookup(ModuleAPath)),
 				ModuleARow);
 			TestEqual(TEXT("Expected normalized ModuleB path to resolve the synthetic module row."),
-				Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(NormalizeVersePathForLookup(ModuleBPath))),
+				LookupPathRow(NormalizeVersePathForLookup(ModuleBPath)),
 				ModuleBRow);
 
 			return DomainRow != InvalidRowHandle
@@ -1104,8 +1031,6 @@ namespace FVerseAccessProviderTests
 				return;
 			}
 
-			ChildOfRelation = Storage->FindRelationType(VersePathChildOfRelationName);
-			SubClassRelation = Storage->FindRelationType(VersePathSubClassRelationName);
 			TypeInheritsFromRelation = Storage->FindRelationType(TypeInfo::TypeInheritsFromRelationName);
 
 			// Staging a row fails unless the field table and both field relations are registered.
@@ -1117,15 +1042,11 @@ namespace FVerseAccessProviderTests
 				Storage->RemoveRow(ProbeRow);
 			}
 
-			TestTrue(TEXT("Expected VersePathChildOf relation."), ChildOfRelation != InvalidRelationTypeHandle);
-			TestTrue(TEXT("Expected VersePathSubClass relation."), SubClassRelation != InvalidRelationTypeHandle);
 			TestTrue(TEXT("Expected the Verse field table and both field relations."), bFieldRowsAvailable);
 			TestTrue(TEXT("Expected TypeInheritsFrom relation."), TypeInheritsFromRelation != InvalidRelationTypeHandle);
 
 			const bool bRequiredHandlesReady =
-				ChildOfRelation != InvalidRelationTypeHandle
-				&& SubClassRelation != InvalidRelationTypeHandle
-				&& bFieldRowsAvailable
+				bFieldRowsAvailable
 				&& TypeInheritsFromRelation != InvalidRelationTypeHandle;
 			if (!bRequiredHandlesReady)
 			{
@@ -1167,6 +1088,11 @@ namespace FVerseAccessProviderTests
 				{
 					Storage->RemoveRowMapping(Mapping.Domain, FMapKeyView(Mapping.Key));
 					TestEqual(TEXT("Expected synthetic row mapping to be removed."), Storage->LookupMappedRow(Mapping.Domain, FMapKeyView(Mapping.Key)), InvalidRowHandle);
+				}
+				for (const FString& Path : VersePathsToUnmap)
+				{
+					RemoveVersePathRowMappingForTesting(*Storage, Path);
+					TestEqual(TEXT("Expected synthetic Verse path mapping to be removed."), LookupPathRow(Path), InvalidRowHandle);
 				}
 
 				for (int32 Index = RowsToRemove.Num() - 1; Index >= 0; --Index)
@@ -1224,13 +1150,13 @@ namespace FVerseAccessProviderTests
 				{
 					TestEqual(
 						TEXT("Expected shared Verse path mapping to remain unchanged."),
-						Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(Entry.Path)),
+						LookupPathRow(Entry.Path),
 						Entry.BeforeRow);
 				}
 				for (const FSharedClassMapping& Mapping : SharedClassMappings)
 				{
 					TestEqual(TEXT("Shared native class Verse mapping is preserved."),
-						Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(Mapping.Path)), Mapping.VerseRow);
+						LookupPathRow(Mapping.Path), Mapping.VerseRow);
 					TestEqual(TEXT("Shared native class TypeInfo mapping is preserved."),
 						Storage->LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKeyView(Mapping.Class)), Mapping.TypeRow);
 					if (Mapping.VerseRow != InvalidRowHandle)
@@ -1244,6 +1170,7 @@ namespace FVerseAccessProviderTests
 				}
 			}
 			MappingsToRemove.Empty();
+			VersePathsToUnmap.Empty();
 			RowsToRemove.Empty();
 			ScopeRowsToRemove.Empty();
 			SharedPathSnapshot.Empty();
@@ -1327,7 +1254,7 @@ namespace FVerseAccessProviderTests
 			{
 				return;
 			}
-			const RowHandle RootRow = GetVersePathRootRow(*Storage);
+			const RowHandle RootRow = GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{});
 			TestTrue(TEXT("Expected the Verse path root to be registered."), RootRow != InvalidRowHandle);
 			if (RootRow == InvalidRowHandle)
 			{
@@ -1337,19 +1264,20 @@ namespace FVerseAccessProviderTests
 			// Its own domain, since the fixture has already mapped the synthetic one
 			const FString RootDomainPath = FString::Printf(TEXT("/accessprovidertestsroot%s.com"), *RunId);
 			const FString ModulePath = RootDomainPath + TEXT("/UnderRoot");
-			const RowHandle RootDomainRow = AddPathRow(VersePathDomainTableName, RootDomainPath, RootRow);
-			const RowHandle ModuleRow = AddPathRow(VersePathModuleTableName, ModulePath, RootDomainRow);
-			TestEqual(TEXT("Paths leave out the root."), GetVersePathStringForRow(*Storage, ModuleRow), ModulePath);
+			const RowHandle RootDomainRow = AddPathRow(EVersePathKind::Domain, RootDomainPath, RootRow);
+			const RowHandle ModuleRow = AddPathRow(EVersePathKind::Module, ModulePath, RootDomainRow);
+			TestEqual(TEXT("Paths leave out the root."), GetVersePathStringForRow(*Storage, ModuleRow).GetValueOr(FString()), ModulePath);
 
 			// Domain rows have no access of their own, so the default is checked as the domain encloses a Public module
 			SetPathReadAccess(ModuleRow, EVerseAccessLevel::Public);
 			ExpectRead(TEXT("A row under the root defaults to Public"), RootRow, ModuleRow, EExpectedAccess::Allowed);
 
 			// Domains the registry synced are put under the root as their rows are made
-			const RowHandle VerseOrgRow = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(TEXTVIEW("/verse.org")));
+			const RowHandle VerseOrgRow = LookupPathRow(TEXT("/verse.org"));
 			if (Storage->IsRowAvailable(VerseOrgRow))
 			{
-				TestEqual(TEXT("A synced domain sits under the root."), Storage->GetRelationObject(ChildOfRelation, VerseOrgRow), RootRow);
+				TestEqual(TEXT("A synced domain sits under the root."),
+					GetVersePathParentRow(*Storage, VerseOrgRow).GetValueOr(FTedsRowHandle{}), RootRow);
 			}
 		});
 
@@ -1359,15 +1287,16 @@ namespace FVerseAccessProviderTests
 			{
 				return;
 			}
-			const RowHandle RootRow = GetVersePathRootRow(*Storage);
+			const RowHandle RootRow = GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{});
 			TestTrue(TEXT("Expected the Verse path root to be registered."), RootRow != InvalidRowHandle);
 			if (RootRow == InvalidRowHandle)
 			{
 				return;
 			}
-			TestEqual(TEXT("Expected the Verse path root to have no parent."), Storage->GetRelationObject(ChildOfRelation, RootRow), InvalidRowHandle);
+			const TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> RootParent = GetVersePathParentRow(*Storage, RootRow);
+			TestTrue(TEXT("Expected the Verse path root to have no parent."), RootParent.HasValue() && RootParent.GetValue() == InvalidRowHandle);
 			TestEqual(TEXT("Expected the Verse path root's path to map back to it."),
-				Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(GetVersePathStringForRow(*Storage, RootRow))), RootRow);
+				LookupPathRow(GetVersePathStringForRow(*Storage, RootRow).GetValueOr(FString())), RootRow);
 
 			FRegisteredClass Base;
 			FRegisteredClass Derived;
@@ -1608,7 +1537,7 @@ namespace FVerseAccessProviderTests
 
 			const RowHandle InstanceFieldRow = AddInheritedFieldInstance(Derived, Base, ValueType, FName("RegisteredMissingDeclaringPath"));
 			ExpectRead(TEXT("Registered inherited field allows declaration module before unmapping"), Base.VerseRow, InstanceFieldRow, EExpectedAccess::Allowed);
-			Storage->RemoveRowMapping(VersePathMappingDomain, FMapKeyView(Base.Path));
+			RemoveVersePathRowMappingForTesting(*Storage, Base.Path);
 
 			ExpectRead(TEXT("Registered inherited field requires its declaring class path mapping"), Base.VerseRow, InstanceFieldRow, EExpectedAccess::NotAllowed);
 			ExpectRead(TEXT("Registered inherited field does not fall back to queried owner mapping"), Derived.VerseRow, InstanceFieldRow, EExpectedAccess::NotAllowed);
@@ -1800,7 +1729,7 @@ namespace FVerseAccessProviderTests
 				return;
 			}
 			const FString NativePath = NormalizedPathFor(*NativeClass);
-			RowHandle NativeVerseRow = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(NativePath));
+			RowHandle NativeVerseRow = LookupPathRow(NativePath);
 			SharedClassMappings.Add(FSharedClassMapping{
 				.Class = NativeClass,
 				.Path = NativePath,
@@ -1809,7 +1738,7 @@ namespace FVerseAccessProviderTests
 			});
 			if (NativeVerseRow == InvalidRowHandle)
 			{
-				NativeVerseRow = AddPathRow(VersePathClassTableName, NativePath, ModuleARow);
+				NativeVerseRow = AddPathRow(EVersePathKind::Class, NativePath, ModuleARow);
 				SetClassAccess(NativeVerseRow, EVerseAccessLevel::Public);
 			}
 			if (!TestTrue(TEXT("Native entity class Verse row is available."), Storage->IsRowAvailable(NativeVerseRow)))
@@ -2517,7 +2446,10 @@ namespace FVerseAccessProviderTests
 			{
 				TestTrue(TEXT("The level field is a local declaration."), UE::EntityEditor::VerseFields::IsFieldDeclaredHere(*Storage, FieldRow));
 				TestFalse(TEXT("New level fields have no authored read policy."), Provider->GetFieldAccessLevel(*Storage, FieldRow, EVerseAccessVerb::Read).IsSet());
-				TestEqual(TEXT("A level object has no declaring class scope."), ResolveFieldDeclaringClassVersePathRow(*Storage, FieldRow), InvalidRowHandle);
+				const TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> DeclaringClassRow =
+					ResolveFieldDeclaringClassVersePathRow(*Storage, FieldRow);
+				TestTrue(TEXT("A level object has no declaring class scope."),
+					DeclaringClassRow.HasValue() && DeclaringClassRow.GetValue() == InvalidRowHandle);
 				ExpectRead(TEXT("Unset level field is visible from its module"), ModuleARow, FieldRow, EExpectedAccess::Allowed);
 				ExpectRead(TEXT("Public default also allows another module"), ModuleBRow, FieldRow, EExpectedAccess::Allowed);
 			}
@@ -2906,7 +2838,7 @@ namespace FVerseAccessProviderTests
 				WorldModulePath, AddObjectRow(*ALevelEntity::GetLevelEntityActor(Parent)->GetLevelEntity()));
 			const FVerseAccessResult Result = Provider->CanRead(*Storage,
 				UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, LevelScopeRow, ValueRow), FieldRow);
-			const RowHandle DeclaringClassRow = ResolveFieldDeclaringClassVersePathRow(*Storage, FieldRow);
+			const RowHandle DeclaringClassRow = ResolveFieldDeclaringClassVersePathRow(*Storage, FieldRow).GetValueOr(FTedsRowHandle{});
 			AddInfo(FString::Printf(TEXT("Pasted field access allowed: %d; declaring class row: %llu (invalid=%llu)."),
 				IsAllowed(Result) ? 1 : 0, static_cast<uint64>(DeclaringClassRow), static_cast<uint64>(InvalidRowHandle)));
 			TestTrue(TEXT("The level can still read the field after pasting"), IsAllowed(Result));
@@ -2928,15 +2860,8 @@ namespace FVerseAccessProviderTests
 			}
 
 			const FString MemberPath = ValueType.Path + TEXT("/SyntheticMember");
-			const RowHandle MemberRow = AddPathRow(VersePathFieldTableName, MemberPath, ValueType.VerseRow);
-			if (FVersePathReadAccessColumn* ReadAccess = Storage->GetColumn<FVersePathReadAccessColumn>(MemberRow))
-			{
-				ReadAccess->ReadAccess = EVerseAccessLevel::Internal;
-			}
-			else
-			{
-				Storage->AddColumn(MemberRow, FVersePathReadAccessColumn{ .ReadAccess = EVerseAccessLevel::Internal });
-			}
+			const RowHandle MemberRow = AddPathRow(EVersePathKind::Field, MemberPath, ValueType.VerseRow);
+			SetPathReadAccess(MemberRow, EVerseAccessLevel::Internal);
 
 			ExpectReadNoVisibleType(TEXT("VPR member allows declaring module"), Base.VerseRow, MemberRow, EExpectedAccess::Allowed);
 			ExpectReadNoVisibleType(TEXT("VPR member denies sibling module"), Derived.VerseRow, MemberRow, EExpectedAccess::NotAllowed);
@@ -2987,23 +2912,12 @@ namespace FVerseAccessProviderTests
 				return;
 			}
 
-			const RelationTypeHandle GrantsRead = Storage->FindRelationType(VersePathGrantsReadAccessRelationName);
-			if (!TestTrue(TEXT("Read grant relation type exists."), GrantsRead != InvalidRelationTypeHandle))
-			{
-				return;
-			}
 			const RowHandle ModuleCRow = AddModuleRow(MakeSyntheticPath(TEXT("module_c")), DomainRow);
 
-			const RowHandle MemberRow = AddPathRow(VersePathFieldTableName, ValueType.Path + TEXT("/ScopedMember"), ValueType.VerseRow);
-			if (FVersePathReadAccessColumn* ReadAccess = Storage->GetColumn<FVersePathReadAccessColumn>(MemberRow))
-			{
-				ReadAccess->ReadAccess = EVerseAccessLevel::Scoped;
-			}
-			else
-			{
-				Storage->AddColumn(MemberRow, FVersePathReadAccessColumn{ .ReadAccess = EVerseAccessLevel::Scoped });
-			}
-			Storage->CreateRelation(GrantsRead, MemberRow, ModuleBRow);
+			const RowHandle MemberRow = AddPathRow(EVersePathKind::Field, ValueType.Path + TEXT("/ScopedMember"), ValueType.VerseRow);
+			SetPathReadAccess(MemberRow, EVerseAccessLevel::Scoped);
+			TestFalse(TEXT("Expected the read grant to apply."),
+				ReplaceVersePathAccessGrant(*Storage, MemberRow, EVersePathAccessSetting::Read, InvalidRowHandle, ModuleBRow).HasError());
 
 			ExpectReadNoVisibleType(TEXT("Scoped member allows declaring module"), Base.VerseRow, MemberRow, EExpectedAccess::Allowed);
 			ExpectReadNoVisibleType(TEXT("Scoped member allows child of declaring module"), ModuleAChildRow, MemberRow, EExpectedAccess::Allowed);
@@ -3026,15 +2940,8 @@ namespace FVerseAccessProviderTests
 				return;
 			}
 
-			const RowHandle MemberRow = AddPathRow(VersePathFieldTableName, ValueType.Path + TEXT("/UngrantedScopedMember"), ValueType.VerseRow);
-			if (FVersePathReadAccessColumn* ReadAccess = Storage->GetColumn<FVersePathReadAccessColumn>(MemberRow))
-			{
-				ReadAccess->ReadAccess = EVerseAccessLevel::Scoped;
-			}
-			else
-			{
-				Storage->AddColumn(MemberRow, FVersePathReadAccessColumn{ .ReadAccess = EVerseAccessLevel::Scoped });
-			}
+			const RowHandle MemberRow = AddPathRow(EVersePathKind::Field, ValueType.Path + TEXT("/UngrantedScopedMember"), ValueType.VerseRow);
+			SetPathReadAccess(MemberRow, EVerseAccessLevel::Scoped);
 
 			ExpectReadNoVisibleType(TEXT("Ungranted scoped member allows declaring module"), Base.VerseRow, MemberRow, EExpectedAccess::Allowed);
 			ExpectReadNoVisibleType(TEXT("Ungranted scoped member denies sibling module"), Derived.VerseRow, MemberRow, EExpectedAccess::NotAllowed);
@@ -3055,11 +2962,12 @@ namespace FVerseAccessProviderTests
 				return;
 			}
 
-			const RowHandle EditorIgnoreAccessSpecifiersRow = AddPathRow(VersePathFieldTableName, ValueType.Path + TEXT("/EditorIgnoreAccessSpecifiersMember"), ValueType.VerseRow);
-			const RowHandle PrivateRow = AddPathRow(VersePathFieldTableName, ValueType.Path + TEXT("/PrivateMember"), ValueType.VerseRow);
+			const RowHandle EditorIgnoreAccessSpecifiersRow =
+				AddPathRow(EVersePathKind::Field, ValueType.Path + TEXT("/EditorIgnoreAccessSpecifiersMember"), ValueType.VerseRow);
+			const RowHandle PrivateRow = AddPathRow(EVersePathKind::Field, ValueType.Path + TEXT("/PrivateMember"), ValueType.VerseRow);
 			SetPathReadAccess(EditorIgnoreAccessSpecifiersRow, EVerseAccessLevel::Private);
 			SetPathReadAccess(PrivateRow, EVerseAccessLevel::Private);
-			Storage->AddColumn<FVersePathIgnoreAccessSpecifiersTag>(EditorIgnoreAccessSpecifiersRow);
+			SetVersePathFlagForTesting(*Storage, EditorIgnoreAccessSpecifiersRow, EVersePathFlag::IgnoreAccessSpecifiers, /*bSet=*/ true);
 
 			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers private member is readable from its declaring module"), Base.VerseRow, EditorIgnoreAccessSpecifiersRow, EExpectedAccess::Allowed);
 			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers private member is readable from a sibling module"), Derived.VerseRow, EditorIgnoreAccessSpecifiersRow, EExpectedAccess::Allowed);
@@ -3076,11 +2984,12 @@ namespace FVerseAccessProviderTests
 
 			const RowHandle HiddenModuleRow = AddModuleRow(MakeSyntheticPath(TEXT("module_a/hidden")), ModuleARow);
 			SetPathReadAccess(HiddenModuleRow, EVerseAccessLevel::Internal);
-			const RowHandle ClassRow = AddPathRow(VersePathClassTableName, MakeSyntheticPath(TEXT("module_a/hidden/HiddenClass")), HiddenModuleRow);
+			const RowHandle ClassRow = AddPathRow(EVersePathKind::Class, MakeSyntheticPath(TEXT("module_a/hidden/HiddenClass")), HiddenModuleRow);
 			SetClassAccess(ClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
-			const RowHandle MemberRow = AddPathRow(VersePathFieldTableName, MakeSyntheticPath(TEXT("module_a/hidden/HiddenClass/EditorIgnoreAccessSpecifiersMember")), ClassRow);
+			const RowHandle MemberRow = AddPathRow(
+				EVersePathKind::Field, MakeSyntheticPath(TEXT("module_a/hidden/HiddenClass/EditorIgnoreAccessSpecifiersMember")), ClassRow);
 			SetPathReadAccess(MemberRow, EVerseAccessLevel::Private);
-			Storage->AddColumn<FVersePathIgnoreAccessSpecifiersTag>(MemberRow);
+			SetVersePathFlagForTesting(*Storage, MemberRow, EVersePathFlag::IgnoreAccessSpecifiers, /*bSet=*/ true);
 
 			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers member behind an internal module is hidden from outside it"), ModuleBRow, MemberRow, EExpectedAccess::NotAllowed);
 			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers member behind an internal module is readable where the module is"), ModuleARow, MemberRow, EExpectedAccess::Allowed);
@@ -3101,11 +3010,20 @@ namespace FVerseAccessProviderTests
 				return;
 			}
 
-			const RowHandle MemberRow = AddPathRow(VersePathFieldTableName, ValueType.Path + TEXT("/EpicInternalEditorIgnoreAccessSpecifiersMember"), ValueType.VerseRow);
-			const RowHandle EpicInternalRow = AddPathRow(VersePathFieldTableName, ValueType.Path + TEXT("/EpicInternalMember"), ValueType.VerseRow);
+			// EpicInternal is only a legal access level under an Epic-internal module, so the members live on a class there.
+			UEntityPrefab* EpicPrefab = CreateTestPrefab(TEXT("EditorIgnoreEpicInternalOwner"));
+			if (!TestNotNull(TEXT("Expected the epic-internal owner prefab to be valid."), EpicPrefab))
+			{
+				return;
+			}
+			const FRegisteredClass EpicClass = RegisterClassInModule(*EpicPrefab, EpicModuleRow);
+
+			const RowHandle MemberRow =
+				AddPathRow(EVersePathKind::Field, EpicClass.Path + TEXT("/EpicInternalEditorIgnoreAccessSpecifiersMember"), EpicClass.VerseRow);
+			const RowHandle EpicInternalRow = AddPathRow(EVersePathKind::Field, EpicClass.Path + TEXT("/EpicInternalMember"), EpicClass.VerseRow);
 			SetPathReadAccess(MemberRow, EVerseAccessLevel::EpicInternal);
 			SetPathReadAccess(EpicInternalRow, EVerseAccessLevel::EpicInternal);
-			Storage->AddColumn<FVersePathIgnoreAccessSpecifiersTag>(MemberRow);
+			SetVersePathFlagForTesting(*Storage, MemberRow, EVersePathFlag::IgnoreAccessSpecifiers, /*bSet=*/ true);
 
 			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers epic_internal member is readable outside Epic domains"), Derived.VerseRow, MemberRow, EExpectedAccess::Allowed);
 			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers epic_internal member is readable from an Epic domain"), EpicModuleRow, MemberRow, EExpectedAccess::Allowed);
@@ -3127,15 +3045,12 @@ namespace FVerseAccessProviderTests
 				return;
 			}
 
-			const RelationTypeHandle GrantsConstruct = Storage->FindRelationType(VersePathGrantsConstructionAccessRelationName);
-			if (!TestTrue(TEXT("Construction grant relation type exists."), GrantsConstruct != InvalidRelationTypeHandle))
-			{
-				return;
-			}
 			const RowHandle ModuleCRow = AddModuleRow(MakeSyntheticPath(TEXT("module_c")), DomainRow);
 
 			SetClassAccess(ValueType.VerseRow, EVerseAccessLevel::Public, EVerseAccessLevel::Scoped);
-			Storage->CreateRelation(GrantsConstruct, ValueType.VerseRow, ModuleCRow);
+			TestFalse(TEXT("Expected the construction grant to apply."),
+				ReplaceVersePathAccessGrant(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Construct, InvalidRowHandle, ModuleCRow)
+					.HasError());
 
 			ExpectConstructNoVisibleType(TEXT("Scoped construction allows declaring module"), Base.VerseRow, ValueType.VerseRow, EExpectedAccess::Allowed);
 			ExpectConstructNoVisibleType(TEXT("Scoped construction allows granted module"), ModuleCRow, ValueType.VerseRow, EExpectedAccess::Allowed);
@@ -3153,7 +3068,7 @@ namespace FVerseAccessProviderTests
 			const RowHandle PrefabsRow = AddModuleRow(MakeSyntheticPath(TEXT("module_a/prefabs")), ModuleARow);
 			const RowHandle BlocksRow = AddModuleRow(MakeSyntheticPath(TEXT("module_a/prefabs/blocks")), PrefabsRow);
 			const RowHandle PrefabsSiblingRow = AddModuleRow(MakeSyntheticPath(TEXT("module_a/prefabs/other")), PrefabsRow);
-			const RowHandle ClassRow = AddPathRow(VersePathClassTableName, MakeSyntheticPath(TEXT("module_a/prefabs/blocks/BlockClass")), BlocksRow);
+			const RowHandle ClassRow = AddPathRow(EVersePathKind::Class, MakeSyntheticPath(TEXT("module_a/prefabs/blocks/BlockClass")), BlocksRow);
 			SetClassAccess(ClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
 			SetPathReadAccess(BlocksRow, EVerseAccessLevel::Internal);
 
@@ -3181,17 +3096,20 @@ namespace FVerseAccessProviderTests
 			}
 
 			// A Domain-table row is what EnsureStubRow leaves for a path the compiler hasn't registered
-			const RowHandle StubRow = AddPathRow(VersePathDomainTableName, MakeSyntheticPath(TEXT("module_a/uncompiled")), ModuleARow);
-			const RowHandle ClassRow = AddPathRow(VersePathClassTableName, MakeSyntheticPath(TEXT("module_a/uncompiled/StubbedClass")), StubRow);
+			const RowHandle StubRow = AddPathRow(EVersePathKind::Domain, MakeSyntheticPath(TEXT("module_a/uncompiled")), ModuleARow);
+			const RowHandle ClassRow = AddPathRow(EVersePathKind::Class, MakeSyntheticPath(TEXT("module_a/uncompiled/StubbedClass")), StubRow);
 			SetClassAccess(ClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
-			TestFalse(TEXT("The stub row has no read access column."), Storage->HasColumns<FVersePathReadAccessColumn>(StubRow));
+			const TValueOrError<EVerseAccessLevel, UE::UnifiedError::FError> StubAccess =
+				GetVersePathAccess(*Storage, StubRow, EVersePathAccessSetting::Read);
+			TestTrue(TEXT("The stub row has no access level."),
+				StubAccess.HasError() && StubAccess.GetError() == VersePathRegistry::NoAccessLevel);
 
 			ExpectReadNoVisibleType(TEXT("A stub enclosing row hides its class from outside its parent module"), ModuleBRow, ClassRow, EExpectedAccess::NotAllowed);
 			ExpectReadNoVisibleType(TEXT("A stub enclosing row allows its parent module"), ModuleARow, ClassRow, EExpectedAccess::Allowed);
 			ExpectConstructNoVisibleType(TEXT("A stub enclosing row allows construction from its parent module"), ModuleARow, ClassRow, EExpectedAccess::Allowed);
 
 			// DomainRow is a top-level stub too, and like a VersePath-implied module it must not hide anything
-			const RowHandle TopLevelClassRow = AddPathRow(VersePathClassTableName, MakeSyntheticPath(TEXT("module_b/TopLevelClass")), ModuleBRow);
+			const RowHandle TopLevelClassRow = AddPathRow(EVersePathKind::Class, MakeSyntheticPath(TEXT("module_b/TopLevelClass")), ModuleBRow);
 			SetClassAccess(TopLevelClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
 			ExpectReadNoVisibleType(TEXT("A top-level stub without read access is public"), ModuleARow, TopLevelClassRow, EExpectedAccess::Allowed);
 		});
@@ -3246,10 +3164,419 @@ namespace FVerseAccessProviderTests
 				IsAllowed(Provider->CanConstruct(*Storage, ModuleBRow, ValueType.TypeRow)));
 
 			SetClassAccess(ValueType.VerseRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
-			Storage->AddColumn<FVersePathIsAbstractTag>(ValueType.VerseRow);
+			SetVersePathFlagForTesting(*Storage, ValueType.VerseRow, EVersePathFlag::Abstract, /*bSet=*/ true);
 			TestTrue(TEXT("Constructing an abstract type through its TypeInfo row is an Abstract denial"),
 				IsDenied(Provider->CanConstruct(*Storage, ModuleARow, ValueType.TypeRow), EVerseAccessDenial::Abstract));
-			Storage->RemoveColumn<FVersePathIsAbstractTag>(ValueType.VerseRow);
+			SetVersePathFlagForTesting(*Storage, ValueType.VerseRow, EVersePathFlag::Abstract, /*bSet=*/ false);
+		});
+
+		It("AccessFunctionsRefuseRowsWithoutThatSetting", [this]()
+		{
+			// A row with no access level, and Construct on a member, are each refused with their own error.
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const RowHandle StubRow = AddPathRow(EVersePathKind::Domain, MakeSyntheticPath(TEXT("module_a/no_access")), ModuleARow);
+			const TValueOrError<void, UE::UnifiedError::FError> StubResult =
+				SetVersePathAccess(*Storage, StubRow, EVersePathAccessSetting::Read, EVerseAccessLevel::Public);
+			TestTrue(TEXT("Expected a placeholder row to be refused with NoAccessLevel."),
+				StubResult.HasError() && StubResult.GetError() == VersePathRegistry::NoAccessLevel);
+
+			const RowHandle MemberRow = AddPathRow(EVersePathKind::Field, ValueType.Path + TEXT("/RefusedMember"), ValueType.VerseRow);
+			SetPathReadAccess(MemberRow, EVerseAccessLevel::Internal);
+			const TValueOrError<EVerseAccessLevel, UE::UnifiedError::FError> MemberConstruct =
+				GetVersePathAccess(*Storage, MemberRow, EVersePathAccessSetting::Construct);
+			TestTrue(TEXT("Expected Construct on a member to be refused with NotConstructible."),
+				MemberConstruct.HasError() && MemberConstruct.GetError() == VersePathRegistry::NotConstructible);
+			TestEqual(TEXT("Expected the member's Read access to still be readable."),
+				GetVersePathAccess(*Storage, MemberRow, EVersePathAccessSetting::Read).GetValueOr(EVerseAccessLevel::Public),
+				EVerseAccessLevel::Internal);
+		});
+
+		It("ReplaceGrantAddsAndRemoves", [this]()
+		{
+			// Add, replace, then remove a single grant.
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			SetClassAccess(ValueType.VerseRow, EVerseAccessLevel::Scoped, EVerseAccessLevel::Public);
+			TestTrue(TEXT("Expected no grantees before any grant is added."),
+				GetVersePathAccessGranteeRows(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read).GetValueOr(TArray<RowHandle>()).IsEmpty());
+
+			TestFalse(TEXT("Expected adding a grant to succeed."),
+				ReplaceVersePathAccessGrant(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read, InvalidRowHandle, ModuleBRow).HasError());
+			TArray<RowHandle> Grantees =
+				GetVersePathAccessGranteeRows(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read).GetValueOr(TArray<RowHandle>());
+			TestEqual(TEXT("Expected one grantee after adding."), Grantees.Num(), 1);
+			TestTrue(TEXT("Expected the added grantee to be ModuleBRow."), Grantees.Contains(ModuleBRow));
+
+			TestFalse(TEXT("Expected replacing a grant to succeed."),
+				ReplaceVersePathAccessGrant(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read, ModuleBRow, ModuleARow).HasError());
+			Grantees = GetVersePathAccessGranteeRows(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read).GetValueOr(TArray<RowHandle>());
+			TestEqual(TEXT("Expected one grantee after replacing."), Grantees.Num(), 1);
+			TestTrue(TEXT("Expected the replaced grantee to be ModuleARow."), Grantees.Contains(ModuleARow));
+
+			TestFalse(TEXT("Expected removing a grant to succeed."),
+				ReplaceVersePathAccessGrant(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read, ModuleARow, InvalidRowHandle).HasError());
+			TestTrue(TEXT("Expected no grantees after removing."),
+				GetVersePathAccessGranteeRows(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read).GetValueOr(TArray<RowHandle>()).IsEmpty());
+		});
+
+		It("WritesMarkTheRowAuthored", [this]()
+		{
+			// Setting an access level marks the row authored; adding a grantee that is already granted doesn't.
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			TestFalse(TEXT("Expected staging a grant to succeed."),
+				ReplaceVersePathAccessGrant(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read, InvalidRowHandle, ModuleARow)
+					.HasError());
+			SetVersePathAccessAuthoredForTesting(*Storage, ValueType.VerseRow, /*bAuthored=*/ false);
+			TestFalse(TEXT("Expected re-adding an existing grantee to succeed."),
+				ReplaceVersePathAccessGrant(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read, InvalidRowHandle, ModuleARow)
+					.HasError());
+			TestFalse(TEXT("Expected re-adding an existing grantee to leave the row unauthored."),
+				IsVersePathAccessAuthored(*Storage, ValueType.VerseRow).GetValueOr(true));
+			TestTrue(TEXT("Expected ModuleARow to still be the only grantee."),
+				GetVersePathAccessGranteeRows(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read).GetValueOr(TArray<RowHandle>())
+					== TArray<RowHandle>{ModuleARow});
+
+			TestFalse(TEXT("Expected setting Read access to succeed."),
+				SetVersePathAccess(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read, EVerseAccessLevel::Internal).HasError());
+			TestTrue(TEXT("Expected the row to be authored after setting."),
+				IsVersePathAccessAuthored(*Storage, ValueType.VerseRow).GetValueOr(false));
+		});
+
+		It("PrefabUndoRestoresClassAccess", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const TSharedPtr<ITransactionObjectAnnotation> Annotation = ValueType.Prefab->FindOrCreateTransactionAnnotation();
+			if (!TestTrue(TEXT("Expected the prefab to make an access annotation."), Annotation.IsValid()))
+			{
+				return;
+			}
+
+			TestFalse(TEXT("Expected setting Read access to succeed."),
+				SetVersePathAccess(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read, EVerseAccessLevel::Scoped).HasError());
+			TestFalse(TEXT("Expected adding a grant to succeed."),
+				ReplaceVersePathAccessGrant(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read, InvalidRowHandle, ModuleARow)
+					.HasError());
+
+			ValueType.Prefab->PostEditUndo(Annotation);
+
+			const TValueOrError<EVerseAccessLevel, UE::UnifiedError::FError> Read =
+				GetVersePathAccess(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read);
+			TestTrue(TEXT("Expected undo to put Read access back to Public."), Read.HasValue() && Read.GetValue() == EVerseAccessLevel::Public);
+			TestTrue(TEXT("Expected undo to remove the added grant."),
+				GetVersePathAccessGranteeRows(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read).GetValueOr(TArray<RowHandle>())
+					.IsEmpty());
+			TestFalse(TEXT("Expected undo to leave the row unauthored."), IsVersePathAccessAuthored(*Storage, ValueType.VerseRow).GetValueOr(true));
+		});
+
+		It("PrefabUndoRestoresAnEditAfterACompileAdoptsTheRow", [this]()
+		{
+			// A compile keeps authored access when it adopts a row, so the edit is still there to undo.
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const TSharedPtr<ITransactionObjectAnnotation> Annotation = ValueType.Prefab->FindOrCreateTransactionAnnotation();
+			if (!TestTrue(TEXT("Expected the prefab to make an access annotation."), Annotation.IsValid()))
+			{
+				return;
+			}
+
+			TestFalse(TEXT("Expected setting Read access to succeed."),
+				SetVersePathAccess(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read, EVerseAccessLevel::Internal).HasError());
+			SetVersePathRegistryHandleForTesting(*Storage, ValueType.VerseRow, /*bHasRegistryHandle=*/ true);
+
+			ValueType.Prefab->PostEditUndo(Annotation);
+			SetVersePathRegistryHandleForTesting(*Storage, ValueType.VerseRow, /*bHasRegistryHandle=*/ false);
+
+			const TValueOrError<EVerseAccessLevel, UE::UnifiedError::FError> Read =
+				GetVersePathAccess(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read);
+			TestTrue(TEXT("Expected undo to put Read access back to Public."), Read.HasValue() && Read.GetValue() == EVerseAccessLevel::Public);
+			TestFalse(TEXT("Expected undo to leave the row unauthored."), IsVersePathAccessAuthored(*Storage, ValueType.VerseRow).GetValueOr(true));
+		});
+
+		It("EpicInternalRefusedOutsideModule", [this]()
+		{
+			// EpicInternal is refused off an Epic-internal module, and allowed under one.
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const EVerseAccessLevel BeforeAccess = GetVersePathAccess(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read)
+				.GetValueOr(EVerseAccessLevel::Public);
+			const TValueOrError<void, UE::UnifiedError::FError> RefusedResult =
+				SetVersePathAccess(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read, EVerseAccessLevel::EpicInternal);
+			TestTrue(TEXT("Expected EpicInternal to be refused with EpicInternalNotAllowed on a class outside an Epic-internal module."),
+				RefusedResult.HasError() && RefusedResult.GetError() == VersePathRegistry::EpicInternalNotAllowed);
+			TestEqual(TEXT("Expected the access value to be unchanged after the refusal."),
+				GetVersePathAccess(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read).GetValueOr(EVerseAccessLevel::Public), BeforeAccess);
+
+			UEntityPrefab* EpicPrefab = CreateTestPrefab(TEXT("EpicInternalAllowed"));
+			if (!TestNotNull(TEXT("Expected the epic-internal test prefab to be valid."), EpicPrefab))
+			{
+				return;
+			}
+			const FRegisteredClass EpicClass = RegisterClassInModule(*EpicPrefab, EpicModuleRow);
+			TestFalse(TEXT("Expected EpicInternal to succeed under an Epic-internal module."),
+				SetVersePathAccess(*Storage, EpicClass.VerseRow, EVersePathAccessSetting::Read, EVerseAccessLevel::EpicInternal).HasError());
+			TestEqual(TEXT("Expected the row to report EpicInternal after the write."),
+				GetVersePathAccess(*Storage, EpicClass.VerseRow, EVersePathAccessSetting::Read).GetValueOr(EVerseAccessLevel::Public),
+				EVerseAccessLevel::EpicInternal);
+		});
+
+		It("GrantsMintStubsForUnknownPaths", [this]()
+		{
+			// An unresolved grant path gets a stub row rather than being dropped, so a grant can name a module that isn't registered yet.
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			SetClassAccess(ValueType.VerseRow, EVerseAccessLevel::Scoped, EVerseAccessLevel::Public);
+
+			const FString UnknownPath = MakeSyntheticPath(TEXT("module_not_registered_yet"));
+			const FPathRowSnapshot BeforeSnapshot = SnapshotPathRows(TArray<FString>{ UnknownPath });
+
+			TArray<FString> RequestedPaths;
+			RequestedPaths.Add(ModuleBPath);
+			RequestedPaths.Add(UnknownPath);
+
+			const TValueOrError<TArray<FString>, UE::UnifiedError::FError> GrantResult =
+				SetVersePathAccessGrants(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read, RequestedPaths);
+			TestTrue(TEXT("Expected minting a stub for an unknown path to succeed with nothing dropped."),
+				GrantResult.HasValue() && GrantResult.GetValue().IsEmpty());
+			TrackPathRowCreatedSinceSnapshot(UnknownPath, BeforeSnapshot);
+
+			const TArray<FString> AppliedPaths =
+				GetVersePathAccessGrants(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read).GetValueOr(TArray<FString>());
+			TestEqual(TEXT("Expected both paths to be granted."), AppliedPaths.Num(), 2);
+			TestTrue(TEXT("Expected ModuleBPath to be granted."),
+				AppliedPaths.Contains(NormalizeVersePathForLookup(ModuleBPath)));
+			TestTrue(TEXT("Expected the new stub to be granted."),
+				AppliedPaths.Contains(NormalizeVersePathForLookup(UnknownPath)));
+		});
+
+		It("GrantsDropPathsTheRowCannotGrant", [this]()
+		{
+			// Only an Epic-internal row can grant an epic_internal scope; malformed paths and non-Verse grantees are refused.
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			SetClassAccess(ValueType.VerseRow, EVerseAccessLevel::Scoped, EVerseAccessLevel::Public);
+
+			TArray<FString> RequestedPaths;
+			RequestedPaths.Add(ModuleBPath);
+			RequestedPaths.Add(EpicModulePath);
+			RequestedPaths.Add(TEXT("no_leading_slash"));
+			RequestedPaths.Add(FString());
+			const TValueOrError<TArray<FString>, UE::UnifiedError::FError> GrantResult =
+				SetVersePathAccessGrants(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read, RequestedPaths);
+			if (!TestTrue(TEXT("Expected the grant write to succeed."), GrantResult.HasValue()))
+			{
+				return;
+			}
+			TestEqual(TEXT("Expected the epic_internal scope and both malformed paths to be dropped."), GrantResult.GetValue().Num(), 3);
+			TestTrue(TEXT("Expected the epic_internal scope to be dropped."), GrantResult.GetValue().Contains(EpicModulePath));
+			TestTrue(TEXT("Expected a path without a leading '/' to be dropped."), GrantResult.GetValue().Contains(TEXT("no_leading_slash")));
+			const TArray<RowHandle> Grantees =
+				GetVersePathAccessGranteeRows(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read).GetValueOr(TArray<RowHandle>());
+			TestEqual(TEXT("Expected only the ordinary module to be granted."), Grantees.Num(), 1);
+			TestTrue(TEXT("Expected ModuleBRow to be granted."), Grantees.Contains(ModuleBRow));
+
+			const TValueOrError<void, UE::UnifiedError::FError> EpicScopeResult =
+				ReplaceVersePathAccessGrant(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read, InvalidRowHandle, EpicModuleRow);
+			TestTrue(TEXT("Expected granting an epic_internal scope to be refused with EpicInternalScopeGrantNotAllowed."),
+				EpicScopeResult.HasError() && EpicScopeResult.GetError() == VersePathRegistry::EpicInternalScopeGrantNotAllowed);
+
+			const TValueOrError<void, UE::UnifiedError::FError> TypeRowResult =
+				ReplaceVersePathAccessGrant(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read, InvalidRowHandle, ValueType.TypeRow);
+			TestTrue(TEXT("Expected a grantee that isn't a Verse path row to be refused with NotAVersePathRow."),
+				TypeRowResult.HasError() && TypeRowResult.GetError() == VersePathRegistry::NotAVersePathRow);
+
+			UEntityPrefab* EpicPrefab = CreateTestPrefab(TEXT("EpicInternalGrantor"));
+			if (!TestNotNull(TEXT("Expected the epic-internal test prefab to be valid."), EpicPrefab))
+			{
+				return;
+			}
+			const FRegisteredClass EpicClass = RegisterClassInModule(*EpicPrefab, EpicModuleRow);
+			SetClassAccess(EpicClass.VerseRow, EVerseAccessLevel::Scoped, EVerseAccessLevel::Public);
+			TestFalse(TEXT("Expected an Epic-internal row to grant an epic_internal scope."),
+				ReplaceVersePathAccessGrant(*Storage, EpicClass.VerseRow, EVersePathAccessSetting::Read, InvalidRowHandle, EpicModuleRow).HasError());
+			TestTrue(TEXT("Expected EpicModuleRow to be granted."),
+				GetVersePathAccessGranteeRows(*Storage, EpicClass.VerseRow, EVersePathAccessSetting::Read).GetValueOr(TArray<RowHandle>())
+					.Contains(EpicModuleRow));
+		});
+
+		It("RowFunctionsRefuseNonVersePathRows", [this]()
+		{
+			// A live row that isn't a Verse path row, and a removed one, are refused with NotAVersePathRow.
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> ParentResult = GetVersePathParentRow(*Storage, ValueType.TypeRow);
+			TestTrue(TEXT("Expected the parent of a type row to be refused."),
+				ParentResult.HasError() && ParentResult.GetError() == VersePathRegistry::NotAVersePathRow);
+			const TValueOrError<TArray<RowHandle>, UE::UnifiedError::FError> ChildrenResult = GetVersePathChildRows(*Storage, ValueType.TypeRow);
+			TestTrue(TEXT("Expected the children of a type row to be refused."),
+				ChildrenResult.HasError() && ChildrenResult.GetError() == VersePathRegistry::NotAVersePathRow);
+			const TValueOrError<EVerseAccessLevel, UE::UnifiedError::FError> AccessResult =
+				GetVersePathAccess(*Storage, ValueType.TypeRow, EVersePathAccessSetting::Read);
+			TestTrue(TEXT("Expected the access level of a type row to be refused."),
+				AccessResult.HasError() && AccessResult.GetError() == VersePathRegistry::NotAVersePathRow);
+
+			const RowHandle RemovedRow = AddPathRow(EVersePathKind::Class, MakeSyntheticPath(TEXT("module_a/RemovedClass")), ModuleARow);
+			Storage->RemoveRow(RemovedRow);
+			const TValueOrError<EVersePathKind, UE::UnifiedError::FError> RemovedKind = GetVersePathKind(*Storage, RemovedRow);
+			TestTrue(TEXT("Expected a removed row to be refused."),
+				RemovedKind.HasError() && RemovedKind.GetError() == VersePathRegistry::NotAVersePathRow);
+		});
+
+		It("ResolvesAndReadsStagedRows", [this]()
+		{
+			// Lookups normalize their input, and the readers report what the staged rows hold.
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> EmptyPath = ResolveVersePathRow(*Storage, FString());
+			TestTrue(TEXT("Expected an empty path to be refused with InvalidVersePath."),
+				EmptyPath.HasError() && EmptyPath.GetError() == VersePathRegistry::InvalidVersePath);
+			const TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> RelativePath = ResolveVersePathRow(*Storage, TEXT("no_leading_slash"));
+			TestTrue(TEXT("Expected a path without a leading '/' to be refused with InvalidVersePath."),
+				RelativePath.HasError() && RelativePath.GetError() == VersePathRegistry::InvalidVersePath);
+
+			const int32 DomainEnd = ModuleAPath.Find(TEXT("/"), ESearchCase::CaseSensitive, ESearchDir::FromStart, 1);
+			const FString UpperDomainPath = ModuleAPath.Left(DomainEnd).ToUpper() + ModuleAPath.RightChop(DomainEnd);
+			TestEqual(TEXT("Expected an upper-case domain to resolve the same row."),
+				ResolveVersePathRow(*Storage, UpperDomainPath).GetValueOr(FTedsRowHandle{}), ModuleARow);
+			TestEqual(TEXT("Expected a class to resolve its own Verse path row."),
+				ResolveClassVersePathRow(*Storage, *ValueType.Class).GetValueOr(FTedsRowHandle{}), ValueType.VerseRow);
+
+			TestTrue(TEXT("Expected ModuleA to list its child module."),
+				GetVersePathChildRows(*Storage, ModuleARow).GetValueOr(TArray<RowHandle>()).Contains(ModuleAChildRow));
+			TestTrue(TEXT("Expected the Epic domain to be an epic_internal scope."),
+				HasVersePathFlag(*Storage, EpicDomainRow, EVersePathFlag::EpicInternalScope).GetValueOr(false));
+			TestFalse(TEXT("Expected the ordinary domain not to be an epic_internal scope."),
+				HasVersePathFlag(*Storage, DomainRow, EVersePathFlag::EpicInternalScope).GetValueOr(true));
+			TestTrue(TEXT("Expected EpicInternal to be legal under the Epic module."),
+				IsEpicInternalAccessAllowed(*Storage, EpicModuleRow).GetValueOr(false));
+			TestFalse(TEXT("Expected EpicInternal not to be legal under ModuleA."),
+				IsEpicInternalAccessAllowed(*Storage, ModuleARow).GetValueOr(true));
+
+			const RowHandle ClassRow = AddPathRow(EVersePathKind::Class, MakeSyntheticPath(TEXT("module_a/FindClass")), ModuleARow);
+			SetClassAccess(ClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
+			ClearVersePathAccessForTesting(*Storage, ClassRow, EVersePathAccessSetting::Read);
+			const TValueOrError<TOptional<EVerseAccessLevel>, UE::UnifiedError::FError> FoundRead =
+				FindVersePathAccess(*Storage, ClassRow, EVersePathAccessSetting::Read);
+			TestTrue(TEXT("Expected Find to report no Read level of the row's own."), FoundRead.HasValue() && !FoundRead.GetValue().IsSet());
+			TestEqual(TEXT("Expected Get to fall back to Internal for a nested row."),
+				GetVersePathAccess(*Storage, ClassRow, EVersePathAccessSetting::Read).GetValueOr(EVerseAccessLevel::Public),
+				EVerseAccessLevel::Internal);
+			const TOptional<EVerseAccessLevel> FoundConstruct =
+				FindVersePathAccess(*Storage, ClassRow, EVersePathAccessSetting::Construct).GetValueOr(TOptional<EVerseAccessLevel>());
+			TestTrue(TEXT("Expected Find to report the Construct level that was set."),
+				FoundConstruct.IsSet() && FoundConstruct.GetValue() == EVerseAccessLevel::Public);
 		});
 
 		It("InheritsByReadAccessConstructorAccessAndFinality", [this]()
@@ -3259,23 +3586,23 @@ namespace FVerseAccessProviderTests
 				return;
 			}
 
-			const RowHandle ClassRow = AddPathRow(VersePathClassTableName, MakeSyntheticPath(TEXT("module_a/InheritedClass")), ModuleARow);
+			const RowHandle ClassRow = AddPathRow(EVersePathKind::Class, MakeSyntheticPath(TEXT("module_a/InheritedClass")), ModuleARow);
 			SetClassAccess(ClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Internal);
 			ExpectInherit(TEXT("An internal constructor allows inheriting from the declaring module"), ModuleARow, ClassRow, EExpectedAccess::Allowed);
 			ExpectInherit(TEXT("An internal constructor refuses inheriting from another module"), ModuleBRow, ClassRow, EExpectedAccess::NotAllowed);
 
 			SetClassAccess(ClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
-			Storage->AddColumn<FVersePathIsAbstractTag>(ClassRow);
+			SetVersePathFlagForTesting(*Storage, ClassRow, EVersePathFlag::Abstract, /*bSet=*/ true);
 			ExpectInherit(TEXT("An abstract class can be inherited from"), ModuleBRow, ClassRow, EExpectedAccess::Allowed);
 			ExpectConstructNoVisibleType(TEXT("An abstract class still cannot be constructed"), ModuleBRow, ClassRow, EExpectedAccess::NotAllowed);
-			Storage->RemoveColumn<FVersePathIsAbstractTag>(ClassRow);
+			SetVersePathFlagForTesting(*Storage, ClassRow, EVersePathFlag::Abstract, /*bSet=*/ false);
 
-			Storage->AddColumn<FVersePathIsFinalTag>(ClassRow);
+			SetVersePathFlagForTesting(*Storage, ClassRow, EVersePathFlag::Final, /*bSet=*/ true);
 			ExpectInherit(TEXT("A final class cannot be inherited from"), ModuleARow, ClassRow, EExpectedAccess::NotAllowed);
 			TestTrue(TEXT("Inheriting from a final class is a Final denial."), IsDenied(Provider->CanInherit(*Storage, ModuleARow, ClassRow), EVerseAccessDenial::Final));
 			TestTrue(TEXT("Inheriting with no scope is a ScopeUnresolved error."),
 				IsError(Provider->CanInherit(*Storage, InvalidRowHandle, ClassRow), EVerseAccessError::ScopeUnresolved));
-			Storage->RemoveColumn<FVersePathIsFinalTag>(ClassRow);
+			SetVersePathFlagForTesting(*Storage, ClassRow, EVersePathFlag::Final, /*bSet=*/ false);
 
 			TestTrue(TEXT("Inheriting a non-final class with no scope is a ScopeUnresolved error."),
 				IsError(Provider->CanInherit(*Storage, InvalidRowHandle, ClassRow), EVerseAccessError::ScopeUnresolved));
@@ -3291,7 +3618,7 @@ namespace FVerseAccessProviderTests
 				return;
 			}
 
-			const RowHandle ClassRow = AddPathRow(VersePathClassTableName, MakeSyntheticPath(TEXT("module_a/ReasonClass")), ModuleARow);
+			const RowHandle ClassRow = AddPathRow(EVersePathKind::Class, MakeSyntheticPath(TEXT("module_a/ReasonClass")), ModuleARow);
 			SetClassAccess(ClassRow, EVerseAccessLevel::Internal, EVerseAccessLevel::Public);
 
 			TestTrue(TEXT("An allowed read is allowed."), IsAllowed(Provider->CanRead(*Storage, ModuleARow, ClassRow)));
@@ -3307,7 +3634,7 @@ namespace FVerseAccessProviderTests
 			}
 
 			SetClassAccess(ClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
-			Storage->AddColumn<FVersePathIsAbstractTag>(ClassRow);
+			SetVersePathFlagForTesting(*Storage, ClassRow, EVersePathFlag::Abstract, /*bSet=*/ true);
 			const FVerseAccessResult Abstract = Provider->CanConstruct(*Storage, ModuleARow, ClassRow);
 			TestTrue(TEXT("Constructing an abstract class is an Abstract denial."), IsDenied(Abstract, EVerseAccessDenial::Abstract));
 			if (Abstract.HasValue())
@@ -3317,7 +3644,7 @@ namespace FVerseAccessProviderTests
 			}
 			TestTrue(TEXT("Constructing with no scope is a ScopeUnresolved error."),
 				IsError(Provider->CanConstruct(*Storage, InvalidRowHandle, ClassRow), EVerseAccessError::ScopeUnresolved));
-			Storage->RemoveColumn<FVersePathIsAbstractTag>(ClassRow);
+			SetVersePathFlagForTesting(*Storage, ClassRow, EVersePathFlag::Abstract, /*bSet=*/ false);
 			TestTrue(TEXT("Reading with no scope is a ScopeUnresolved error."),
 				IsError(Provider->CanRead(*Storage, InvalidRowHandle, ClassRow), EVerseAccessError::ScopeUnresolved));
 
@@ -3347,7 +3674,8 @@ namespace FVerseAccessProviderTests
 
 			const RowHandle ReasonsRow = AddModuleRow(MakeSyntheticPath(TEXT("module_a/reasons")), ModuleARow);
 			const RowHandle HiddenModuleRow = AddModuleRow(MakeSyntheticPath(TEXT("module_a/reasons/hidden")), ReasonsRow);
-			const RowHandle ClassRow = AddPathRow(VersePathClassTableName, MakeSyntheticPath(TEXT("module_a/reasons/hidden/PublicClass")), HiddenModuleRow);
+			const RowHandle ClassRow =
+				AddPathRow(EVersePathKind::Class, MakeSyntheticPath(TEXT("module_a/reasons/hidden/PublicClass")), HiddenModuleRow);
 			SetClassAccess(ClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
 			SetPathReadAccess(HiddenModuleRow, EVerseAccessLevel::Internal);
 
@@ -3361,7 +3689,7 @@ namespace FVerseAccessProviderTests
 			TestEqual(TEXT("The denial is about the enclosing module, not the class."), Result.GetValue().Denial.SubjectRow, HiddenModuleRow);
 
 			const FString Reason = Provider->DescribeDenial(*Storage, Result.GetValue().Denial).ToString();
-			const FString HiddenModulePath = GetVersePathStringForRow(*Storage, HiddenModuleRow);
+			const FString HiddenModulePath = GetVersePathStringForRow(*Storage, HiddenModuleRow).GetValueOr(FString());
 			TestTrue(TEXT("The reason names the enclosing module that hides the class."), Reason.Contains(FString::Printf(TEXT("'%s'"), *HiddenModulePath)));
 			TestFalse(TEXT("The reason does not blame the public class itself."), Reason.Contains(TEXT("PublicClass")));
 		});
@@ -3395,7 +3723,8 @@ namespace FVerseAccessProviderTests
 			const FString Reason = Provider->DescribeDenial(*Storage, Result.GetValue().Denial).ToString();
 			TestTrue(TEXT("The reason names the field."), Reason.Contains(TEXT("'ReasonPrivateField'")));
 			TestTrue(TEXT("The reason names the declaring class as the only place it is accessible from."),
-				Reason.Contains(FString::Printf(TEXT("from subpaths of %s"), *GetVersePathStringForRow(*Storage, Base.VerseRow))));
+				Reason.Contains(
+					FString::Printf(TEXT("from subpaths of %s"), *GetVersePathStringForRow(*Storage, Base.VerseRow).GetValueOr(FString()))));
 
 			TestTrue(TEXT("A private field read with no scope is a ScopeUnresolved error."),
 				IsError(Provider->CanRead(*Storage, InvalidRowHandle, FieldRow), EVerseAccessError::ScopeUnresolved));
@@ -3448,9 +3777,9 @@ namespace FVerseAccessProviderTests
 
 			const RowHandle ModuleRow = AddModuleRow(MakeSyntheticPath(TEXT("module_a/errors")), ModuleARow);
 			SetPathReadAccess(ModuleRow, EVerseAccessLevel::Public);
-			const RowHandle InterfaceRow = AddPathRow(VersePathInterfaceTableName, MakeSyntheticPath(TEXT("module_a/ErrorInterface")), ModuleARow);
+			const RowHandle InterfaceRow = AddPathRow(EVersePathKind::Interface, MakeSyntheticPath(TEXT("module_a/ErrorInterface")), ModuleARow);
 			SetClassAccess(InterfaceRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
-			const RowHandle ClassRow = AddPathRow(VersePathClassTableName, MakeSyntheticPath(TEXT("module_a/ErrorClass")), ModuleARow);
+			const RowHandle ClassRow = AddPathRow(EVersePathKind::Class, MakeSyntheticPath(TEXT("module_a/ErrorClass")), ModuleARow);
 			SetClassAccess(ClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Internal);
 
 			TestTrue(TEXT("Constructing an interface is an Interface denial."),
@@ -3467,7 +3796,7 @@ namespace FVerseAccessProviderTests
 			TestTrue(TEXT("An internal constructor denies inheritance from another module as a SupertypeConstructorAccess denial."),
 				IsDenied(Provider->CanInherit(*Storage, ModuleBRow, ClassRow), EVerseAccessDenial::SupertypeConstructorAccess));
 
-			Storage->RemoveColumn<FVersePathConstructorAccessColumn>(ClassRow);
+			ClearVersePathAccessForTesting(*Storage, ClassRow, EVersePathAccessSetting::Construct);
 			TestTrue(TEXT("A class with no constructor access to check is an Unspecified denial."),
 				IsDenied(Provider->CanConstruct(*Storage, ModuleARow, ClassRow), EVerseAccessDenial::Unspecified));
 			TestTrue(TEXT("A class with no constructor access to check cannot be inherited from either."),

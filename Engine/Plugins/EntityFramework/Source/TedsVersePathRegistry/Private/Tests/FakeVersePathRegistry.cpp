@@ -4,8 +4,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "IVerseAccessSpecifierProvider.h"
 #include "Misc/AssertionMacros.h"
+#include "VersePathRowUtils.h"
 
 namespace UE::Editor::DataStorage::VersePathSync::Tests
 {

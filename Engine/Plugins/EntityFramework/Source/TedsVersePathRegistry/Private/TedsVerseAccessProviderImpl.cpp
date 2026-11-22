@@ -8,7 +8,6 @@
 #include "DataStorage/Features.h"
 #include "DataStorage/MapKey.h"
 #include "Elements/Columns/TedsTypeInfoColumns.h"
-#include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
@@ -17,6 +16,8 @@
 #include "HAL/IConsoleManager.h"
 #include "IVerseAccessSpecifierProvider.h"
 #include "Misc/Paths.h"
+#include "TedsVersePathRegistry.h"
+#include "TedsVersePathRegistryColumns.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
 #include "Verse/VersePathRegistry.h"
@@ -200,7 +201,7 @@ namespace
 		UE::Editor::DataStorage::RowHandle Row,
 		UE::Editor::DataStorage::RelationTypeHandle ChildOfRelation)
 	{
-		const FString VersePath = UE::Editor::DataStorage::GetVersePathStringForRow(Storage, Row);
+		const FString VersePath = UE::Editor::DataStorage::GetVersePathStringForRow(Storage, Row).GetValueOr(FString());
 		return FText::FromString(VersePath.IsEmpty() ? DebugGetVersePathForRow(Storage, Row, ChildOfRelation) : VersePath);
 	}
 
@@ -983,7 +984,7 @@ UE::Editor::DataStorage::RowHandle UTedsVersePathRegistryFactory::FAccessProvide
 			DebugContext, TypeInfoRow.AsNumber());
 		return InvalidRowHandle;
 	}
-	const FString VersePathStr = UE::Core::FVersePath::MakeKeyString(VersePathColumn->VersePath.ToString());
+	const FString VersePathStr = NormalizeVersePathForLookup(VersePathColumn->VersePath.ToString());
 	return Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(VersePathStr));
 }
 
@@ -1160,9 +1161,9 @@ UE::Editor::DataStorage::FVerseAccessDecision UTedsVersePathRegistryFactory::FAc
 				Ancestor.AsNumber());
 			continue;
 		}
-		const FString& AncestorVersePathStr = AncestorVersePathColumn->VersePath.ToString();
+		const FString AncestorVersePathStr = AncestorVersePathColumn->VersePath.ToString();
 		const RowHandle AncestorVersePathRow = Storage.LookupMappedRow(
-			VersePathMappingDomain, FMapKeyView(UE::Core::FVersePath::MakeKeyString(AncestorVersePathStr)));
+			VersePathMappingDomain, FMapKeyView(NormalizeVersePathForLookup(AncestorVersePathStr)));
 		if (AncestorVersePathRow == InvalidRowHandle)
 		{
 			UE_LOGF(LogTedsVerseAccess, Warning,

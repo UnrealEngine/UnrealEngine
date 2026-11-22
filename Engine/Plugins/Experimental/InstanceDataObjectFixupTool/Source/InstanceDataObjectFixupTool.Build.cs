@@ -41,7 +41,6 @@ namespace UnrealBuildTool.Rules
 					"EntityLevel",
 					"EntityPrefabEditor",
 					"SceneOutliner",
-					"TedsVersePathRegistry",
 					"TedsEditorCompatibility",
 					"TedsEverythingPicker",
 					"VerseNative",

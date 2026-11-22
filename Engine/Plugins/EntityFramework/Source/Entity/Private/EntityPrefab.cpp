@@ -7,22 +7,21 @@
 #if WITH_EDITOR
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Deque.h"
-#include "Containers/VersePath.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/Handles.h"
 #include "Editor.h"
 #include "Editor/Transactor.h"
-#include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Entity.h"
-#include "EntityPrefabAccessSpecifierAnnotation.h"
-#include "IVerseAccessSpecifierProvider.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/ITransactionObjectAnnotation.h"
 #include "Misc/PackagePath.h"
 #include "Misc/PackageSegment.h"
 #include "Misc/StringOutputDevice.h"
 #include "SimulationEntity.h"
+#include "TedsVersePathAccess.h"
+#include "TedsVersePathClassRow.h"
+#include "TedsVersePathRegistry.h"
 #include "ThumbnailRendering/ThumbnailManager.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
@@ -70,7 +69,7 @@ namespace EntityPrefabInternal
 		UE::Editor::DataStorage::ICoreProvider& Storage,
 		UE::Editor::DataStorage::RowHandle PrefabRow,
 		EVerseAccessLevel Access,
-		const FName& GrantRelationName)
+		UE::Editor::DataStorage::EVersePathAccessSetting Setting)
 	{
 		using namespace UE::Editor::DataStorage;
 
@@ -79,22 +78,7 @@ namespace EntityPrefabInternal
 			return FVerseAccessSpecifier(Access);
 		}
 
-		const RelationTypeHandle GrantRel = Storage.FindRelationType(GrantRelationName);
-		if (GrantRel == InvalidRelationTypeHandle)
-		{
-			return FVerseAccessSpecifier(Access);
-		}
-
-		TArray<FString> ScopePaths;
-		Storage.ForEachRelationObject(GrantRel, PrefabRow,
-			[&Storage, &ScopePaths](RowHandle Grantee)
-			{
-				FString Path = GetVersePathStringForRow(Storage, Grantee);
-				if (!Path.IsEmpty())
-				{
-					ScopePaths.Add(MoveTemp(Path));
-				}
-			});
+		TArray<FString> ScopePaths = GetVersePathAccessGrants(Storage, PrefabRow, Setting).GetValueOr(TArray<FString>());
 		ScopePaths.Sort();
 		return FVerseAccessSpecifier(Access, MoveTemp(ScopePaths));
 	}
@@ -113,43 +97,38 @@ namespace EntityPrefabInternal
 			return;
 		}
 
-		const UE::Core::FVersePath VersePath = Prefab->GeneratedClass->GetVersePath();
-		if (!VersePath.IsValid())
-		{
-			return;
-		}
-
 		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		if (Storage == nullptr)
 		{
 			return;
 		}
 
-		const RowHandle PrefabRow = Storage->LookupMappedRow(VersePathMappingDomain, FMapKey(VersePath));
-		if (!Storage->IsRowAvailable(PrefabRow))
+		const RowHandle PrefabRow = ResolveClassVersePathRow(*Storage, *Prefab->GeneratedClass.Get()).GetValueOr(FTedsRowHandle{});
+		if (PrefabRow == InvalidRowHandle)
 		{
 			return;
 		}
 
-		if (!Storage->HasColumns<FVersePathAccessAuthoredTag>(PrefabRow))
+		if (!IsVersePathAccessAuthored(*Storage, PrefabRow).GetValueOr(false))
 		{
 			// Neither axis was authored; nothing the user set to persist.
 			return;
 		}
 
-		const FVersePathReadAccessColumn* ReadCol =
-			Storage->GetColumn<FVersePathReadAccessColumn>(PrefabRow);
-		const FVersePathConstructorAccessColumn* ConstructCol =
-			Storage->GetColumn<FVersePathConstructorAccessColumn>(PrefabRow);
-		if (ReadCol == nullptr || ConstructCol == nullptr)
+		// Only levels the row actually holds are persisted, never the fallback.
+		const TOptional<EVerseAccessLevel> ReadAccess =
+			FindVersePathAccess(*Storage, PrefabRow, EVersePathAccessSetting::Read).GetValueOr(TOptional<EVerseAccessLevel>());
+		const TOptional<EVerseAccessLevel> ConstructAccess =
+			FindVersePathAccess(*Storage, PrefabRow, EVersePathAccessSetting::Construct).GetValueOr(TOptional<EVerseAccessLevel>());
+		if (!ReadAccess.IsSet() || !ConstructAccess.IsSet())
 		{
 			return;
 		}
 
 		Prefab->SetReadAccess(BuildAccessSpecifier(
-			*Storage, PrefabRow, ReadCol->ReadAccess, VersePathGrantsReadAccessRelationName));
+			*Storage, PrefabRow, ReadAccess.GetValue(), EVersePathAccessSetting::Read));
 		Prefab->SetConstructAccess(BuildAccessSpecifier(
-			*Storage, PrefabRow, ConstructCol->ConstructorAccess, VersePathGrantsConstructionAccessRelationName));
+			*Storage, PrefabRow, ConstructAccess.GetValue(), EVersePathAccessSetting::Construct));
 	}
 
 	bool IsObjectConcrete(UObject& RootObject, TSet<UObject*>& VisitedObjects)
@@ -589,21 +568,19 @@ void UEntityPrefab::GeneratedClassPostSaveRoot(FObjectPostSaveRootContext Object
 
 TSharedPtr<ITransactionObjectAnnotation> UEntityPrefab::FactoryTransactionAnnotation(const ETransactionAnnotationCreationMode InCreationMode) const
 {
-	if (InCreationMode == ETransactionAnnotationCreationMode::DefaultInstance)
-	{
-		return MakeShared<FAccessSpecifierAnnotation>();
-	}
-	return MakeShared<FAccessSpecifierAnnotation>(*this);
+	using UE::Editor::DataStorage::FVersePathClassTransactionAccess;
+
+	const UClass* Class = InCreationMode == ETransactionAnnotationCreationMode::DefaultInstance ? nullptr : GeneratedClass.Get();
+	return FVersePathClassTransactionAccess::MakeClassAccessAnnotation(Class);
 }
 
 void UEntityPrefab::PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation)
 {
-	if (TransactionAnnotation.IsValid())
+	if (TransactionAnnotation.IsValid() && GeneratedClass)
 	{
-		static_cast<const FAccessSpecifierAnnotation*>(TransactionAnnotation.Get())->Restore(*this);
+		UE::Editor::DataStorage::FVersePathClassTransactionAccess::RestoreClassAccessAnnotation(*GeneratedClass.Get(), *TransactionAnnotation);
 	}
 	Super::PostEditUndo(TransactionAnnotation);
 }
-
 
 #endif // WITH_EDITOR

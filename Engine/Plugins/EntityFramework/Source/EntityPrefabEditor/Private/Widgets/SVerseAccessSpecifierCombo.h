@@ -16,21 +16,23 @@ class UEntityPrefab;
 namespace UE::Editor::DataStorage
 {
 	class ICoreProvider;
+	enum class EVersePathAccessSetting : uint8;
 }
 
 template <typename OptionType>
 class SComboBox;
 
-/**
- * Verbs supported by the combo. Picks which TEDS column it reads/writes:
- *   Read      -> FVersePathReadAccessColumn::ReadAccess
- *   Construct -> FVersePathConstructorAccessColumn::ConstructorAccess
- */
+/** Which access setting the combo edits. */
 enum class EVerseAccessSpecifierComboVerb : uint8
 {
 	Read,
 	Construct
 };
+
+namespace UE::EntityPrefabEditor
+{
+	UE::Editor::DataStorage::EVersePathAccessSetting ToVersePathAccessSetting(EVerseAccessSpecifierComboVerb Verb);
+}
 
 class SVerseAccessSpecifierCombo;
 
@@ -43,18 +45,17 @@ struct TWidgetTypeTraits<SVerseAccessSpecifierCombo>
 /**
  * Combo box for editing a single verse access specifier on a TEDS verse path row.
  *
- * - Source items: Public, Internal, Scoped, plus EpicInternal when the row or one of its
- *   ancestors carries FVersePathEpicInternalTag. Private and Protected are intentionally
- *   omitted: Verse only permits them on inner classes or interfaces, and prefab-asset
- *   classes are neither.
- * - Unspecified is never a source item. When the current column value is Unspecified, a
- *   warning icon appears to prompt the user to pick a real value.
- * - Writes set the column and add FVersePathAccessAuthoredTag to prevent in-session VPR
- *   sync from clobbering the user's choice.
+ * - Source items: Public, Internal, Scoped, plus EpicInternal when IsEpicInternalAccessAllowed
+ *   is true for the row. Private and Protected are intentionally omitted: Verse only permits
+ *   them on inner classes or interfaces, and prefab-asset classes are neither.
+ * - Unspecified is never a source item. When the current value is Unspecified, a warning icon
+ *   appears to prompt the user to pick a real value.
+ * - Writes go through SetVersePathAccess, which marks the row authored so an in-session
+ *   VPR sync won't clobber the user's choice.
  *
  * Scope grants (for the Scoped access value) are NOT rendered by this widget: callers
  * embed SVerseScopeGrantsList in their own layout (e.g. a separate panel row) and use
- * ReadAccessValue() to gate its visibility against the current column value.
+ * ReadAccessValue() to gate its visibility against the current access level.
  *
  * TEDS is the source of truth and other writers (VPR sync, undo) mutate the column in place
  * without notifying anyone, so the widget re-reads it every tick rather than relying on an
@@ -88,9 +89,9 @@ public:
 	void Construct(const FArguments& InArgs);
 
 	/**
-	 * Reads the current access enum value for the given row + verb directly from TEDS.
-	 * Returns Unspecified when the row has no matching column (or Storage is null).
-	 * Used by callers (e.g. the toolkit) to gate scope-list visibility on per-tick layout.
+	 * Reads the current access level for the given row + verb. Unset when the row has no such
+	 * access (or Storage is null). Used by callers (e.g. the toolkit) to gate scope-list
+	 * visibility on per-tick layout.
 	 */
 	static TOptional<EVerseAccessLevel> ReadAccessValue(
 		ICoreProvider* Storage,
@@ -114,9 +115,6 @@ private:
 	 *  OnSelectionChanged for a pick equal to that cache, so letting it drift leaves one dropdown
 	 *  entry inert; it also drives the check mark shown next to the selected row. */
 	void RefreshSelectedItem();
-
-	/** True when the row or one of its VersePathChildOf ancestors carries FVersePathEpicInternalTag. */
-	bool ScopeAllowsEpicInternal() const;
 
 	/** True when Storage/VerseRow resolve to a usable row. */
 	bool HasVerseRow() const;

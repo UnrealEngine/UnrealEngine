@@ -2,15 +2,10 @@
 
 #include "Widgets/SVersePathBuilderWidget.h"
 
-#include "DataStorage/Features.h"
-#include "Elements/Columns/TedsVersePathRegistryColumns.h"
-#include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
-#include "Elements/Interfaces/TypedElementQueryStorageInterfaces.h"
 #include "Internationalization/Text.h"
-#include "IVerseAccessSpecifierProvider.h"
-#include "Containers/PagedArray.h"
 #include "Styling/AppStyle.h"
+#include "TedsVersePathRegistry.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SSuggestionTextBox.h"
 #include "Widgets/SBoxPanel.h"
@@ -20,18 +15,13 @@
 void SVersePathBuilderWidget::Construct(const FArguments& InArgs)
 {
 	using namespace UE::Editor::DataStorage;
-	using namespace UE::Editor::DataStorage::Queries;
 
 	Storage = InArgs._Storage;
 	check(Storage != nullptr);
 	OnPathChanged = InArgs._OnPathChanged;
 	IsRowAcceptable = InArgs._IsRowAcceptable;
 
-	ChildOfHandle = Storage->FindRelationType(VersePathChildOfRelationName);
-	TopLevelQueryHandle = Storage->RegisterQuery(
-		Select().Where().Any<FVersePathKindModuleTag, FVersePathKindDomainTag>().Compile());
-
-	const FString InitialPath = GetVersePathStringForRow(*Storage, InArgs._InitialSelection);
+	const FString InitialPath = GetVersePathStringForRow(*Storage, InArgs._InitialSelection).GetValueOr(FString());
 
 	ChildSlot
 	[
@@ -69,24 +59,6 @@ void SVersePathBuilderWidget::Construct(const FArguments& InArgs)
 	Validate(InitialPath, /*bFireDelegateOnChange=*/false);
 }
 
-SVersePathBuilderWidget::~SVersePathBuilderWidget()
-{
-	using namespace UE::Editor::DataStorage;
-
-	// Re-resolve the storage feature here rather than dereferencing the cached `Storage`
-	// pointer: at editor shutdown the data-storage feature can be torn down before widget
-	// destruction, leaving the cached pointer dangling. If the feature is gone, the engine
-	// has already cleaned up our query handle, so skipping the unregister is safe.
-	if (TopLevelQueryHandle != InvalidQueryHandle)
-	{
-		if (ICoreProvider* LiveStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
-		{
-			LiveStorage->UnregisterQuery(TopLevelQueryHandle);
-		}
-		TopLevelQueryHandle = InvalidQueryHandle;
-	}
-}
-
 void SVersePathBuilderWidget::Validate(const FString& Text, bool bFireDelegateOnChange)
 {
 	using namespace UE::Editor::DataStorage;
@@ -100,21 +72,19 @@ void SVersePathBuilderWidget::Validate(const FString& Text, bool bFireDelegateOn
 	}
 	else
 	{
-		const FString LookupKey = NormalizeVersePathForLookup(Text);
-		const RowHandle Row = Storage->LookupMappedRow(
-			VersePathMappingDomain, FMapKeyView(FStringView(LookupKey)));
-		if (!Storage->IsRowAvailable(Row))
+		const RowHandle Row = ResolveVersePathRow(*Storage, Text).GetValueOr(FTedsRowHandle{});
+		const EVersePathKind Kind = GetVersePathKind(*Storage, Row).GetValueOr(EVersePathKind::Undetermined);
+		if (Row == InvalidRowHandle)
 		{
 			NewState = EValidationState::NotFound;
 		}
-		else if (!Storage->HasColumns<FVersePathKindModuleTag>(Row)
-			&& !Storage->HasColumns<FVersePathKindDomainTag>(Row))
+		else if (Kind != EVersePathKind::Module && Kind != EVersePathKind::Domain)
 		{
 			NewState = EValidationState::NotModuleOrDomain;
 		}
 		else if (IsRowAcceptable.IsBound() && !IsRowAcceptable.Execute(Row))
 		{
-			NewState = EValidationState::Duplicate;
+			NewState = EValidationState::NotAcceptable;
 		}
 		else
 		{
@@ -126,7 +96,9 @@ void SVersePathBuilderWidget::Validate(const FString& Text, bool bFireDelegateOn
 	const bool bRowChanged = (NewRow != CurrentLeafRow);
 	ValidationState = NewState;
 
-	if (bFireDelegateOnChange)
+	// Committing a rejected path keeps the current row, so a typo can't drop it. Only an empty path clears it.
+	const bool bCommitsRow = NewState == EValidationState::Valid || NewState == EValidationState::Empty;
+	if (bFireDelegateOnChange && bCommitsRow)
 	{
 		CurrentLeafRow = NewRow;
 		if (bRowChanged)
@@ -153,7 +125,6 @@ void SVersePathBuilderWidget::OnTextCommitted(const FText& Text, ETextCommit::Ty
 void SVersePathBuilderWidget::OnShowingSuggestions(const FString& CurrentText, TArray<FString>& OutSuggestions)
 {
 	using namespace UE::Editor::DataStorage;
-	using namespace UE::Editor::DataStorage::Queries;
 
 	// Split the typed text at the last '/'. Everything to the left (excluding the slash) is the
 	// parent path that we resolve to a TEDS row; everything to the right is the partial segment
@@ -177,31 +148,22 @@ void SVersePathBuilderWidget::OnShowingSuggestions(const FString& CurrentText, T
 
 	if (ParentPath.IsEmpty())
 	{
-		// Root level: enumerate all top-level module and domain rows.
-		// Top-level rows are almost always modules (e.g. "/game"), with domains also possible.
-		if (TopLevelQueryHandle == InvalidQueryHandle || ChildOfHandle == InvalidRelationTypeHandle)
+		// Root level: the top-level module and domain rows, which are almost always modules (e.g. "/game").
+		const RowHandle RootRow = GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{});
+		const TValueOrError<TArray<RowHandle>, UE::UnifiedError::FError> TopLevelRows = GetVersePathChildRows(*Storage, RootRow);
+		if (TopLevelRows.HasError())
 		{
 			return;
 		}
 
-		// Collect handles inside the callback; ICoreProvider calls are not allowed there.
-		FMemMark Mark(FMemStack::Get());
-		constexpr int32 RowHandlesPerPage = 1024;
-		TPagedArray<RowHandle, sizeof(RowHandle) * RowHandlesPerPage, TMemStackAllocator<>> Candidates;
-		Storage->RunQuery(TopLevelQueryHandle,
-			[&Candidates](const FQueryDescription&, IDirectQueryContext& Ctx)
-			{
-				Candidates.Append(Ctx.GetRowHandles());
-			});
-
-		const RowHandle RootRow = GetVersePathRootRow(*Storage);
-		for (const RowHandle Row : Candidates)
+		for (const RowHandle Row : TopLevelRows.GetValue())
 		{
-			if (Storage->GetRelationObject(ChildOfHandle, Row) != RootRow)
+			const EVersePathKind Kind = GetVersePathKind(*Storage, Row).GetValueOr(EVersePathKind::Undetermined);
+			if (Kind != EVersePathKind::Module && Kind != EVersePathKind::Domain)
 			{
 				continue;
 			}
-			FString Path = GetVersePathStringForRow(*Storage, Row);
+			FString Path = GetVersePathStringForRow(*Storage, Row).GetValueOr(FString());
 			if (Path.IsEmpty())
 			{
 				continue;
@@ -219,40 +181,37 @@ void SVersePathBuilderWidget::OnShowingSuggestions(const FString& CurrentText, T
 	}
 	else
 	{
-		// Non-root: look up the parent row and enumerate its direct children via VersePathChildOf.
-		if (ChildOfHandle == InvalidRelationTypeHandle)
-		{
-			return;
-		}
-		
-		const FString ParentLookupKey = NormalizeVersePathForLookup(ParentPath);
-		const RowHandle ParentRow = Storage->LookupMappedRow(
-			VersePathMappingDomain, FMapKeyView(FStringView(ParentLookupKey)));
-		if (!Storage->IsRowAvailable(ParentRow))
+		// Non-root: look up the parent row and enumerate its direct children.
+		const RowHandle ParentRow = ResolveVersePathRow(*Storage, ParentPath).GetValueOr(FTedsRowHandle{});
+		if (ParentRow == InvalidRowHandle)
 		{
 			return;
 		}
 
-		Storage->ForEachRelationSubject(ChildOfHandle, ParentRow,
-			[&](const RowHandle ChildRow)
+		const TValueOrError<TArray<RowHandle>, UE::UnifiedError::FError> ChildRows = GetVersePathChildRows(*Storage, ParentRow);
+		if (ChildRows.HasError())
+		{
+			return;
+		}
+
+		for (const RowHandle ChildRow : ChildRows.GetValue())
+		{
+			const TValueOrError<FName, UE::UnifiedError::FError> ChildName = GetVersePathName(*Storage, ChildRow);
+			if (ChildName.HasError())
 			{
-				const FVersePathNameSegmentColumn* Seg =
-					Storage->GetColumn<FVersePathNameSegmentColumn>(ChildRow);
-				if (Seg == nullptr)
+				continue;
+			}
+			const FString ChildSeg = ChildName.GetValue().ToString();
+			if (PartialSeg.IsEmpty()
+				|| ChildSeg.StartsWith(PartialSeg, ESearchCase::IgnoreCase))
+			{
+				FString ChildPath = GetVersePathStringForRow(*Storage, ChildRow).GetValueOr(FString());
+				if (!ChildPath.IsEmpty())
 				{
-					return;
+					OutSuggestions.Add(MoveTemp(ChildPath));
 				}
-				const FString ChildSeg = Seg->NameSegment.ToString();
-				if (PartialSeg.IsEmpty()
-					|| ChildSeg.StartsWith(PartialSeg, ESearchCase::IgnoreCase))
-				{
-					FString ChildPath = GetVersePathStringForRow(*Storage, ChildRow);
-					if (!ChildPath.IsEmpty())
-					{
-						OutSuggestions.Add(MoveTemp(ChildPath));
-					}
-				}
-			});
+			}
+		}
 	}
 
 	OutSuggestions.Sort();
@@ -262,7 +221,7 @@ EVisibility SVersePathBuilderWidget::GetWarningVisibility() const
 {
 	return (ValidationState == EValidationState::NotFound
 			|| ValidationState == EValidationState::NotModuleOrDomain
-			|| ValidationState == EValidationState::Duplicate)
+			|| ValidationState == EValidationState::NotAcceptable)
 		? EVisibility::Visible
 		: EVisibility::Collapsed;
 }
@@ -277,9 +236,9 @@ FText SVersePathBuilderWidget::GetWarningTooltip() const
 	case EValidationState::NotModuleOrDomain:
 		return LOCTEXT("Warning_NotModuleOrDomain",
 			"The verse path must end in a module. Classes, fields, and other kinds are not allowed.");
-	case EValidationState::Duplicate:
-		return LOCTEXT("Warning_Duplicate",
-			"This verse path is already used by another scope grant.");
+	case EValidationState::NotAcceptable:
+		return LOCTEXT("Warning_NotGrantable",
+			"This verse path can't be granted here: another grant uses it, or only Epic-internal definitions can grant this scope.");
 	default:
 		return FText::GetEmpty();
 	}

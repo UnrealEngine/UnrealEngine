@@ -8,7 +8,6 @@
 #include "DataStorage/Features.h"
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "DetailLayoutBuilder.h"
-#include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
@@ -25,6 +24,7 @@
 #include "TedsQueryNode.h"
 #include "TedsRowFilterNode.h"
 #include "TedsRowQueryResultsNode.h"
+#include "TedsVersePathRegistry.h"
 #include "VersePickerContextUtil.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -517,8 +517,7 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SVerseObjectPickerBase
 	using namespace UE::Editor::DataStorage::Queries;
 
 	TSharedRef<QueryStack::FQueryNode> InstanceQueryNode =
-		MakeShared<QueryStack::FQueryNode>(*DataStorage,
-			Select().Where().All<FTypedElementUObjectColumn, FVerseModuleInstanceTag>().Compile());
+		MakeShared<QueryStack::FQueryNode>(*DataStorage, SelectVerseModuleInstanceRows());
 
 	TSharedRef<QueryStack::FRowQueryResultsNode> InstanceResultsNode =
 		MakeShared<QueryStack::FRowQueryResultsNode>(*DataStorage, InstanceQueryNode,

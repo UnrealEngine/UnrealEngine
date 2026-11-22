@@ -16,6 +16,7 @@
 #include "PropertyEditorModule.h"
 #include "PropertyHandle.h"
 #include "Styling/AppStyle.h"
+#include "TedsVersePathRegistry.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/UnrealType.h"
 #include "Widgets/Images/SImage.h"
@@ -183,7 +184,7 @@ FText SVerseAccessPreviewBanner::GetBannerText() const
 		}
 		// Built each time, since a rename changes the path without changing its row
 		return FText::Format(LOCTEXT("PreviewingScoped", "Previewing Access Specifiers (Scoped from {0})"),
-			FText::FromString(GetVersePathStringForRow(*Storage, Preview.PreviewVerseRow)));
+			FText::FromString(GetVersePathStringForRow(*Storage, Preview.PreviewVerseRow).GetValueOr(FString())));
 	}
 	}
 	return FText::GetEmpty();

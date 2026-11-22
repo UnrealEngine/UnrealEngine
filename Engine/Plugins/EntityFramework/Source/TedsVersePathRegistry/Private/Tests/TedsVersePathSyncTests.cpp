@@ -12,15 +12,16 @@
 #include "Containers/UnrealString.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/MapKey.h"
-#include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
-#include "IVerseAccessSpecifierProvider.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
+#include "TedsVersePathRegistry.h"
+#include "TedsVersePathRegistryColumns.h"
 #include "TedsVersePathSyncImpl.h"
 #include "Templates/UniquePtr.h"
 #include "Tests/FakeVersePathRegistry.h"
 #include "Verse/VersePathRegistry.h"
+#include "VersePathRowUtils.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
 
 namespace UE::Editor::DataStorage::VersePathSync::Tests
@@ -376,7 +377,8 @@ namespace UE::Editor::DataStorage::VersePathSync::Tests
 				TestEqual(TEXT("Interface is a child of its module"), Storage->GetRelationObject(ChildOfRelation, ShapeRow), ModRow);
 				TestEqual(TEXT("Alias is a child of its module"), Storage->GetRelationObject(ChildOfRelation, NicknameRow), ModRow);
 				TestEqual(TEXT("Module is a child of the root domain"), Storage->GetRelationObject(ChildOfRelation, ModRow), RootRow);
-				TestEqual(TEXT("Root domain is a child of the Verse path root"), Storage->GetRelationObject(ChildOfRelation, RootRow), GetVersePathRootRow(*Storage));
+				TestEqual(TEXT("Root domain is a child of the Verse path root"), Storage->GetRelationObject(ChildOfRelation, RootRow),
+					GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{}));
 
 				TestEqual(TEXT("Derived class is a subclass of its super"), Storage->GetRelationObject(SubClassRelation, DerivedRow), BaseRow);
 				TestEqual(TEXT("Base class has no super"), Storage->GetRelationObject(SubClassRelation, BaseRow), FTedsRowHandle{});

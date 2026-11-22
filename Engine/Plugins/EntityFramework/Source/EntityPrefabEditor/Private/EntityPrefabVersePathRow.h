@@ -3,7 +3,7 @@
 #pragma once
 
 #include "DataStorage/Handles.h"
-#include "IVerseAccessSpecifierProvider.h"
+#include "TedsVersePathClassRow.h"
 
 class UEntityPrefab;
 
@@ -38,4 +38,8 @@ namespace UE::EntityPrefabEditor
 	[[nodiscard]] UE::Editor::DataStorage::RowHandle FindOrCreateVersePathRow(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
 		const UEntityPrefab& Prefab);
+
+	/** Logs the error, if any, of a class row call made for Prefab. Only a path collision is a warning; the rest are expected while assets load. */
+	void LogVersePathClassRowFailure(const TValueOrError<FTedsRowHandle, UE::UnifiedError::FError>& Result, const UEntityPrefab& Prefab);
+	void LogVersePathClassRowFailure(const TValueOrError<void, UE::UnifiedError::FError>& Result, const UEntityPrefab& Prefab);
 }

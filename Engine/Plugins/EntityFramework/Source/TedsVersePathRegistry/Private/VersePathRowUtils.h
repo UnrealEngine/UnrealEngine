@@ -2,15 +2,58 @@
 
 #pragma once
 
+#include "Containers/StringFwd.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "DataStorage/Handles.h"
 #include "Logging/LogMacros.h"
 #include "Templates/Function.h"
+#include "UObject/NameTypes.h"
+
+class UObject;
 
 namespace UE::Editor::DataStorage
 {
 	class ICoreProvider;
+
+	/** Feature name for use with GetVerseAccessSpecifierProvider(). */
+	extern const FName VerseAccessSpecifierFeatureName;
+
+	/** Mapping domain that normalized Verse path strings are registered under. */
+	extern const FName VersePathMappingDomain;
+
+	/** Names of the Verse Path tables registered by TedsVersePathRegistry. */
+	extern const FName VersePathTableName;
+	extern const FName VersePathDomainTableName;
+	extern const FName VersePathModuleTableName;
+	extern const FName VersePathClassTableName;
+	extern const FName VersePathInterfaceTableName;
+	extern const FName VersePathFunctionTableName;
+	extern const FName VersePathFieldTableName;
+	extern const FName VersePathAliasTableName;
+
+	/** Upper bound on walks up or down the parent chain, so a cycle can't loop forever. Far deeper than any real Verse nesting. */
+	inline constexpr int32 VersePathMaxAncestorDepth = 64;
+
+	/** Relation type names. Look up handles via ICoreProvider::FindRelationType(). */
+	extern const FName VersePathChildOfRelationName;
+	extern const FName VersePathSubClassRelationName;
+	extern const FName VersePathImplementsRelationName;
+	extern const FName VersePathGrantsReadAccessRelationName;
+	extern const FName VersePathGrantsWriteAccessRelationName;
+	extern const FName VersePathGrantsConstructionAccessRelationName;
+
+	/**
+	 * Index of the last '/' or '.' separator in a Verse path, or INDEX_NONE. '.' counts as a separator only when the path has 2+ '/'
+	 * characters, because the Verse compiler emits '.' before data fields (e.g. "/domain.com/Module/Class.Field").
+	 */
+	int32 FindLastVersePathSeparator(FStringView Path);
+
+	/**
+	 * The Verse path row of the class that declares SourceObject: its outermost object must be its class's default object. Returns
+	 * InvalidRowHandle when it isn't (worlds, placed instances), or the class has no registered Verse class row.
+	 */
+	RowHandle ResolveObjectDeclaringClassVersePathRow(ICoreProvider& Storage, const UObject& SourceObject);
 }
 
 // Defined in TedsVersePathSyncImpl.cpp.
@@ -21,15 +64,24 @@ extern int32 GTedsVprLogPathInterning;
 
 namespace UE::Editor::DataStorage::VersePathRowUtils
 {
+	// True when Row exists and is a Verse path row. Every Verse path row has a name segment, whatever its kind.
+	bool IsVersePathRow(const ICoreProvider& Storage, RowHandle Row);
+
+	// True when the Verse path registry sync wrote Row, so a compile owns it and the editor must leave it alone.
+	bool HasVersePathRegistryHandle(ICoreProvider& Storage, RowHandle Row);
+
 	// Path and name segment of the Verse path root. Not a valid FVersePath, so assets and user input can never name it.
 	inline constexpr FStringView RootVersePath = TEXTVIEW("/");
 
 	// Finds the root, creating it in the Verse path table if it doesn't exist yet.
 	RowHandle EnsureRootRow(ICoreProvider& Storage);
 
-	// Finds the row for NormalizedPath, creating it in StubTable when absent. NormalizedPath must
-	// already be in NormalizeVersePathForLookup form.
+	// Finds the live row for NormalizedPath, creating it in StubTable when absent. NormalizedPath must already be in
+	// NormalizeVersePathForLookup form. A top-level row in an Epic domain is tagged Epic-internal.
 	RowHandle EnsureStubRow(ICoreProvider& Storage, TableHandle StubTable, FStringView NormalizedPath);
+
+	// IsEpicInternalAccessAllowed for the row NormalizedPath has or would have, whether or not that row or its ancestors exist yet.
+	bool IsEpicInternalAccessAllowedForPath(ICoreProvider& Storage, FStringView NormalizedPath);
 
 	// Mints any missing ancestor rows of NormalizedPath and wires the VersePathChildOf chain down to LeafRow.
 	void EnsureAncestorChain(
@@ -41,6 +93,9 @@ namespace UE::Editor::DataStorage::VersePathRowUtils
 
 	// Returns the substring after the last separator, or the whole path when there is none.
 	FStringView GetVersePathLastSegment(FStringView Path);
+
+	// Writes NormalizeVersePathForLookup(Path) into OutKey, so a lookup can build its key on the stack.
+	void BuildVersePathLookupKey(FStringView Path, FStringBuilderBase& OutKey);
 
 	// Breaks any existing exclusive relation on either end, then creates the new one. Returns
 	// InvalidRowHandle when nothing was created.

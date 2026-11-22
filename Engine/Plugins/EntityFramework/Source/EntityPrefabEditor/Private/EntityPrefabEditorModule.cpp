@@ -6,8 +6,6 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "DataStorage/Features.h"
-#include "DataStorage/MapKey.h"
-#include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "EntityClassTypeActions.h"
 #include "EntityPrefabThumbnailRenderer.h"
@@ -19,7 +17,9 @@
 #include "ToolMenus.h"
 #include "EntityPrefabEditorSettings.h"
 #include "EntityPrefabVersePathRow.h"
-#include "IVerseAccessSpecifierProvider.h"
+#include "TedsVersePathAccess.h"
+#include "TedsVersePathClassRow.h"
+#include "TedsVersePathRegistry.h"
 
 #include "Containers/VersePath.h"
 #include "Misc/App.h"
@@ -252,7 +252,7 @@ void FEntityPrefabEditorModule::OnInMemoryAssetCreated(UObject* Object)
 	}
 
 	const FVersePathClassRowParams Params = UE::EntityPrefabEditor::MakeParamsForPrefab(*Prefab);
-	CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get(), Params);
+	UE::EntityPrefabEditor::LogVersePathClassRowFailure(CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get(), Params), *Prefab);
 }
 
 void FEntityPrefabEditorModule::OnAssetRenamed(const FAssetData& AssetData, const FString& OldObjectPath)
@@ -277,21 +277,19 @@ void FEntityPrefabEditorModule::OnAssetRenamed(const FAssetData& AssetData, cons
 	const UE::Core::FVersePath OldClassVersePath = FPackageName::GetVersePath(
 		FTopLevelAssetPath(OldAssetPath.GetLongPackageFName(), OldAssetPath.GetAssetFName()));
 	const FString OldVersePath = OldClassVersePath.IsValid()
-		? NormalizeVersePathForLookup(OldClassVersePath.ToString())
+		? OldClassVersePath.ToString()
 		: FString();
 	const FVersePathClassRowParams Params = UE::EntityPrefabEditor::MakeParamsForPrefab(*Prefab);
 
-	const RowHandle OldRow = OldVersePath.IsEmpty()
-		? InvalidRowHandle
-		: Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(OldVersePath));
-	if (OldRow != InvalidRowHandle && Storage->IsRowAvailable(OldRow))
+	const RowHandle OldRow = ResolveVersePathRow(*Storage, OldVersePath).GetValueOr(FTedsRowHandle{});
+	if (OldRow != InvalidRowHandle)
 	{
-		RenameVersePathClassRow(*Storage, OldVersePath, *Prefab->GeneratedClass.Get());
+		UE::EntityPrefabEditor::LogVersePathClassRowFailure(RenameVersePathClassRow(*Storage, OldVersePath, *Prefab->GeneratedClass.Get()), *Prefab);
 	}
 	else if (Params.bAuthored)
 	{
 		// Create a row for an authored asset that has none; an unauthored prefab is left alone.
-		CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get(), Params);
+		UE::EntityPrefabEditor::LogVersePathClassRowFailure(CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get(), Params), *Prefab);
 	}
 }
 
@@ -314,10 +312,10 @@ void FEntityPrefabEditorModule::OnInMemoryAssetDeleted(UObject* Object)
 
 	// The asset's own Verse path matches the generated class's row key, because
 	// UBlueprintGeneratedClass::GetVersePath strips "_C" down to the asset name.
-	const FString VersePath = NormalizeVersePathForLookup(Prefab->GetVersePath().ToString());
+	const FString VersePath = Prefab->GetVersePath().ToString();
 	if (!VersePath.IsEmpty())
 	{
-		RemoveVersePathClassRow(*Storage, VersePath);
+		UE::EntityPrefabEditor::LogVersePathClassRowFailure(RemoveVersePathClassRow(*Storage, VersePath), *Prefab);
 	}
 }
 
@@ -340,24 +338,17 @@ void FEntityPrefabEditorModule::OnObjectPropertyChanged(UObject* Object, FProper
 			return;
 		}
 
-		const UE::Core::FVersePath ClassVersePath = ChangedPrefab->GeneratedClass->GetVersePath();
-		if (!ClassVersePath.IsValid())
-		{
-			return;
-		}
-		const FString ClassPath = NormalizeVersePathForLookup(ClassVersePath.ToString());
-		const RowHandle ClassRow = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(ClassPath));
+		const RowHandle ClassRow = ResolveClassVersePathRow(*Storage, *ChangedPrefab->GeneratedClass.Get()).GetValueOr(FTedsRowHandle{});
 
 		// An authored row keeps the user's explicit choice over the package flag.
-		if (ClassRow == InvalidRowHandle
-			|| !Storage->IsRowAvailable(ClassRow)
-			|| Storage->HasColumns<FVersePathAccessAuthoredTag>(ClassRow))
+		if (ClassRow == InvalidRowHandle || IsVersePathAccessAuthored(*Storage, ClassRow).GetValueOr(false))
 		{
 			return;
 		}
 
 		const FVersePathClassRowParams Params = UE::EntityPrefabEditor::MakeParamsForPrefab(*ChangedPrefab);
-		CreateVersePathClassRow(*Storage, *ChangedPrefab->GeneratedClass.Get(), Params);
+		UE::EntityPrefabEditor::LogVersePathClassRowFailure(
+			CreateVersePathClassRow(*Storage, *ChangedPrefab->GeneratedClass.Get(), Params), *ChangedPrefab);
 		return;
 	}
 
@@ -386,7 +377,7 @@ void FEntityPrefabEditorModule::OnObjectPropertyChanged(UObject* Object, FProper
 	{
 		return;
 	}
-	SyncVersePathClassMemberRows(*Storage, *Prefab->GeneratedClass.Get());
+	UE::EntityPrefabEditor::LogVersePathClassRowFailure(SyncVersePathClassMemberRows(*Storage, *Prefab->GeneratedClass.Get()), *Prefab);
 }
 
 void FEntityPrefabEditorModule::RegisterThumbnailRenderer()

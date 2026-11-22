@@ -14,12 +14,12 @@
 #include "ObjectTools.h"
 #include "SceneGraphUtil.h"
 #include "EntityPrefab.h"
-#include "IVerseAccessSpecifierProvider.h"
 #include "TransformEntityComponent.h"
-#include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "DataStorage/Features.h"
-#include "DataStorage/MapKey.h"
+#include "TedsVersePathAccess.h"
+#include "TedsVersePathClassRow.h"
+#include "TedsVersePathRegistry.h"
 
 #define LOCTEXT_NAMESPACE "VersePathClassRowTests"
 
@@ -116,7 +116,7 @@ namespace FVersePathClassRowTests
 
 		RowHandle LookupRow(const FString& NormalizedPath) const
 		{
-			return Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(FStringView(NormalizedPath)));
+			return ResolveVersePathRow(*Storage, NormalizedPath).GetValueOr(FTedsRowHandle{});
 		}
 
 	END_DEFINE_SPEC(FVersePathClassRowTestFixture)
@@ -152,7 +152,7 @@ namespace FVersePathClassRowTests
 			}
 		});
 
-		It("CreatesClassRowWithExplicitAccessColumns", [this]()
+		It("CreatesClassRowWithAccessLevels", [this]()
 		{
 			UEntityPrefab* Prefab = CreateTestPrefab(TEXT("CreateRow"));
 			if (!Prefab)
@@ -160,20 +160,23 @@ namespace FVersePathClassRowTests
 				return;
 			}
 
-			const RowHandle Row = CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get());
+			const RowHandle Row = CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get()).GetValueOr(InvalidRowHandle);
 			ENTITY_TEST_TRUE(TEXT("Expecting the created row to be available."), Storage->IsRowAvailable(Row));
-			ENTITY_TEST_TRUE(TEXT("Expecting a class row."), Storage->HasColumns<FVersePathKindClassTag>(Row));
+			ENTITY_TEST_TRUE(TEXT("Expecting a class row."),
+				GetVersePathKind(*Storage, Row).GetValueOr(EVersePathKind::Undetermined) == EVersePathKind::Class);
 
-			const FVersePathReadAccessColumn* Read = Storage->GetColumn<FVersePathReadAccessColumn>(Row);
-			ENTITY_TEST_NOT_NULL(TEXT("Expecting a read access column."), Read);
-			const FVersePathConstructorAccessColumn* Ctor = Storage->GetColumn<FVersePathConstructorAccessColumn>(Row);
-			ENTITY_TEST_NOT_NULL(TEXT("Expecting a constructor access column."), Ctor);
-			if (!Read || !Ctor)
+			const TValueOrError<EVerseAccessLevel, UE::UnifiedError::FError> ReadAccess =
+				GetVersePathAccess(*Storage, Row, EVersePathAccessSetting::Read);
+			ENTITY_TEST_TRUE(TEXT("Expecting a read access level."), ReadAccess.HasValue());
+			const TValueOrError<EVerseAccessLevel, UE::UnifiedError::FError> ConstructAccess =
+				GetVersePathAccess(*Storage, Row, EVersePathAccessSetting::Construct);
+			ENTITY_TEST_TRUE(TEXT("Expecting a constructor access level."), ConstructAccess.HasValue());
+			if (!ReadAccess.HasValue() || !ConstructAccess.HasValue())
 			{
 				return;
 			}
-			ENTITY_TEST_EQUAL(TEXT("Expecting read access set Public."), Read->ReadAccess, EVerseAccessLevel::Public);
-			ENTITY_TEST_EQUAL(TEXT("Expecting constructor access set Internal."), Ctor->ConstructorAccess, EVerseAccessLevel::Internal);
+			ENTITY_TEST_EQUAL(TEXT("Expecting read access set Public."), ReadAccess.GetValue(), EVerseAccessLevel::Public);
+			ENTITY_TEST_EQUAL(TEXT("Expecting constructor access set Internal."), ConstructAccess.GetValue(), EVerseAccessLevel::Internal);
 
 			// The row is mapped in the mapping domain, not just floating.
 			ENTITY_TEST_EQUAL(TEXT("Expecting the row to resolve by its Verse path."), LookupRow(NormalizedPathFor(*Prefab)), Row);
@@ -194,17 +197,18 @@ namespace FVersePathClassRowTests
 			Params.ConstructorAccess = EVerseAccessLevel::Internal;
 			Params.bAuthored         = true;
 
-			const RowHandle Row = CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get(), Params);
-			const FVersePathReadAccessColumn* Read = Storage->GetColumn<FVersePathReadAccessColumn>(Row);
-			ENTITY_TEST_NOT_NULL(TEXT("Expecting a read access column."), Read);
-			if (!Read)
+			const RowHandle Row = CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get(), Params).GetValueOr(InvalidRowHandle);
+			const TOptional<EVerseAccessLevel> ReadAccess =
+				FindVersePathAccess(*Storage, Row, EVersePathAccessSetting::Read).GetValueOr(TOptional<EVerseAccessLevel>());
+			ENTITY_TEST_TRUE(TEXT("Expecting the row to hold its own read access level."), ReadAccess.IsSet());
+			if (!ReadAccess.IsSet())
 			{
 				return;
 			}
 			ENTITY_TEST_EQUAL(TEXT("Expecting the caller's level, not the default."),
-				Read->ReadAccess, EVerseAccessLevel::Internal);
+				ReadAccess.GetValue(), EVerseAccessLevel::Internal);
 			ENTITY_TEST_TRUE(TEXT("Expecting the row to be marked authored."),
-				Storage->HasColumns<FVersePathAccessAuthoredTag>(Row));
+				IsVersePathAccessAuthored(*Storage, Row).GetValueOr(false));
 
 			RemoveVersePathClassRow(*Storage, NormalizedPathFor(*Prefab));
 		});
@@ -217,40 +221,40 @@ namespace FVersePathClassRowTests
 				return;
 			}
 
-			const RowHandle Row = CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get());
+			const RowHandle Row = CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get()).GetValueOr(InvalidRowHandle);
+			ENTITY_TEST_TRUE(TEXT("Expecting the class row to be created."), Storage->IsRowAvailable(Row));
 			ENTITY_TEST_FALSE(TEXT("Expecting a defaulted row NOT to be marked authored."),
-				Storage->HasColumns<FVersePathAccessAuthoredTag>(Row));
+				IsVersePathAccessAuthored(*Storage, Row).GetValueOr(true));
 
 			RemoveVersePathClassRow(*Storage, NormalizedPathFor(*Prefab));
 		});
 
 		It("CreatesReadGrantRelationsForScopedAuthoredPolicy", [this]()
 		{
-			// The grantee must be a real row, so create a second prefab and grant to its path.
-			UEntityPrefab* Grantee = CreateTestPrefab(TEXT("GranteeModule"));
-			UEntityPrefab* Prefab  = CreateTestPrefab(TEXT("ScopedParams"));
-			if (!Grantee || !Prefab)
+			UEntityPrefab* Prefab = CreateTestPrefab(TEXT("ScopedParams"));
+			if (!Prefab)
 			{
 				return;
 			}
-			const RowHandle GranteeRow = CreateVersePathClassRow(*Storage, *Grantee->GeneratedClass.Get());
-			const FString GranteePath  = NormalizedPathFor(*Grantee);
 
+			// Only a module can be granted access, so grant the module that contains the prefab.
+			const FString ModulePath = GetParentVersePath(NormalizedPathFor(*Prefab));
 			FVersePathClassRowParams Params;
 			Params.ReadAccess = EVerseAccessLevel::Scoped;
-			Params.bAuthored  = true;
-			Params.ReadGrantPaths.Add(GranteePath);
+			Params.bAuthored = true;
+			Params.ReadGrantPaths.Add(ModulePath);
 
-			const RowHandle Row = CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get(), Params);
+			const RowHandle Row = CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get(), Params).GetValueOr(InvalidRowHandle);
+			const RowHandle GranteeRow = LookupRow(ModulePath);
+			ENTITY_TEST_TRUE(TEXT("Expecting the module to have a row."), Storage->IsRowAvailable(GranteeRow));
 
-			const RelationTypeHandle GrantRel = Storage->FindRelationType(VersePathGrantsReadAccessRelationName);
-			ENTITY_TEST_TRUE(TEXT("Expecting the read-grant relation type to exist."),
-				GrantRel != InvalidRelationTypeHandle);
-			ENTITY_TEST_TRUE(TEXT("Expecting a read grant edge to the grantee row."),
-				Storage->HasRelation(GrantRel, Row, GranteeRow));
+			const TValueOrError<TArray<RowHandle>, UE::UnifiedError::FError> Grantees =
+				GetVersePathAccessGranteeRows(*Storage, Row, EVersePathAccessSetting::Read);
+			ENTITY_TEST_TRUE(TEXT("Expecting the read grants to be readable."), Grantees.HasValue());
+			ENTITY_TEST_TRUE(TEXT("Expecting a read grant to the module row."),
+				Grantees.HasValue() && Grantees.GetValue().Contains(GranteeRow));
 
 			RemoveVersePathClassRow(*Storage, NormalizedPathFor(*Prefab));
-			RemoveVersePathClassRow(*Storage, GranteePath);
 		});
 
 		It("CreateRetainsAllSiblingSubclassRelations", [this]()
@@ -269,15 +273,14 @@ namespace FVersePathClassRowTests
 				return;
 			}
 
-			const RowHandle ParentRow = CreateVersePathClassRow(*Storage, *ParentClass.Get());
-			const RowHandle ChildARow = CreateVersePathClassRow(*Storage, *ChildA->GeneratedClass.Get());
-			const RowHandle ChildBRow = CreateVersePathClassRow(*Storage, *ChildB->GeneratedClass.Get());
-			const RelationTypeHandle SubClassRelation = Storage->FindRelationType(VersePathSubClassRelationName);
+			const RowHandle ParentRow = CreateVersePathClassRow(*Storage, *ParentClass.Get()).GetValueOr(InvalidRowHandle);
+			const RowHandle ChildARow = CreateVersePathClassRow(*Storage, *ChildA->GeneratedClass.Get()).GetValueOr(InvalidRowHandle);
+			const RowHandle ChildBRow = CreateVersePathClassRow(*Storage, *ChildB->GeneratedClass.Get()).GetValueOr(InvalidRowHandle);
 
 			ENTITY_TEST_TRUE(TEXT("Expecting the first child to remain related to the shared parent."),
-				Storage->HasRelation(SubClassRelation, ChildARow, ParentRow));
+				IsVersePathSubClassForTesting(*Storage, ChildARow, ParentRow));
 			ENTITY_TEST_TRUE(TEXT("Expecting the second child to be related to the shared parent."),
-				Storage->HasRelation(SubClassRelation, ChildBRow, ParentRow));
+				IsVersePathSubClassForTesting(*Storage, ChildBRow, ParentRow));
 
 			RemoveVersePathClassRow(*Storage, NormalizedPathFor(*ChildA));
 			RemoveVersePathClassRow(*Storage, NormalizedPathFor(*ChildB));
@@ -291,7 +294,8 @@ namespace FVersePathClassRowTests
 			{
 				return;
 			}
-			const RowHandle OriginalRow = CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get());
+			const RowHandle OriginalRow = CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get()).GetValueOr(InvalidRowHandle);
+			ENTITY_TEST_TRUE(TEXT("Expecting the class row to be created."), Storage->IsRowAvailable(OriginalRow));
 			const FString OldPath = NormalizedPathFor(*Prefab);
 
 			// Rename the asset in place; the generated class picks up the new package/name synchronously.
@@ -308,7 +312,7 @@ namespace FVersePathClassRowTests
 			const FString NewPath = NormalizedPathFor(*Prefab);
 			ENTITY_TEST_TRUE(TEXT("Expecting the rename to change the Verse path."), NewPath != OldPath);
 
-			const RowHandle NewRow = RenameVersePathClassRow(*Storage, OldPath, *Prefab->GeneratedClass.Get());
+			const RowHandle NewRow = RenameVersePathClassRow(*Storage, OldPath, *Prefab->GeneratedClass.Get()).GetValueOr(InvalidRowHandle);
 			ENTITY_TEST_EQUAL(TEXT("Expecting the same row to be reused."), NewRow, OriginalRow);
 			ENTITY_TEST_EQUAL(TEXT("Expecting the new path to resolve to it."), LookupRow(NewPath), OriginalRow);
 			ENTITY_TEST_EQUAL(TEXT("Expecting the old path to no longer resolve."), LookupRow(OldPath), InvalidRowHandle);
@@ -324,13 +328,14 @@ namespace FVersePathClassRowTests
 			{
 				return;
 			}
-			const RowHandle ARow = CreateVersePathClassRow(*Storage, *A->GeneratedClass.Get());
+			const RowHandle ARow = CreateVersePathClassRow(*Storage, *A->GeneratedClass.Get()).GetValueOr(InvalidRowHandle);
 			CreateVersePathClassRow(*Storage, *B->GeneratedClass.Get());
 			const FString APath = NormalizedPathFor(*A);
 
 			// Ask to move A onto B's still-occupied path by passing B's class as the destination.
-			const RowHandle Result = RenameVersePathClassRow(*Storage, APath, *B->GeneratedClass.Get());
-			ENTITY_TEST_EQUAL(TEXT("Expecting the rename to be refused."), Result, InvalidRowHandle);
+			const TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> Result = RenameVersePathClassRow(*Storage, APath, *B->GeneratedClass.Get());
+			ENTITY_TEST_TRUE(TEXT("Expecting the rename to be refused because the destination is taken."),
+				Result.HasError() && Result.GetError() == VersePathRegistry::VersePathOccupied);
 			ENTITY_TEST_EQUAL(TEXT("Expecting A to remain mapped at its original path."), LookupRow(APath), ARow);
 
 			RemoveVersePathClassRow(*Storage, APath);
@@ -345,29 +350,31 @@ namespace FVersePathClassRowTests
 				return;
 			}
 
-			const RowHandle Row = CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get());
+			const RowHandle Row = CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get()).GetValueOr(InvalidRowHandle);
 			ENTITY_TEST_FALSE(TEXT("Expecting the first create NOT to mark the row authored."),
-				Storage->HasColumns<FVersePathAccessAuthoredTag>(Row));
+				IsVersePathAccessAuthored(*Storage, Row).GetValueOr(true));
 
 			FVersePathClassRowParams Params;
-			Params.ReadAccess        = EVerseAccessLevel::Internal;
+			Params.ReadAccess = EVerseAccessLevel::Internal;
 			Params.ConstructorAccess = EVerseAccessLevel::Internal;
-			Params.bAuthored         = true;
+			Params.bAuthored = true;
 
 			// A class row that was never compile-adopted has Params set in place rather than being returned untouched.
-			const RowHandle SecondRow = CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get(), Params);
+			const RowHandle SecondRow =
+				CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get(), Params).GetValueOr(InvalidRowHandle);
 			ENTITY_TEST_EQUAL(TEXT("Expecting the same row to be reused."), SecondRow, Row);
 
-			const FVersePathReadAccessColumn* Read = Storage->GetColumn<FVersePathReadAccessColumn>(Row);
-			ENTITY_TEST_NOT_NULL(TEXT("Expecting a read access column."), Read);
-			if (!Read)
+			const TValueOrError<EVerseAccessLevel, UE::UnifiedError::FError> ReadAccess =
+				GetVersePathAccess(*Storage, Row, EVersePathAccessSetting::Read);
+			ENTITY_TEST_TRUE(TEXT("Expecting a read access level."), ReadAccess.HasValue());
+			if (!ReadAccess.HasValue())
 			{
 				return;
 			}
 			ENTITY_TEST_EQUAL(TEXT("Expecting the second create to apply the caller's level."),
-				Read->ReadAccess, EVerseAccessLevel::Internal);
+				ReadAccess.GetValue(), EVerseAccessLevel::Internal);
 			ENTITY_TEST_TRUE(TEXT("Expecting the second create to mark the row authored."),
-				Storage->HasColumns<FVersePathAccessAuthoredTag>(Row));
+				IsVersePathAccessAuthored(*Storage, Row).GetValueOr(false));
 
 			RemoveVersePathClassRow(*Storage, NormalizedPathFor(*Prefab));
 		});
@@ -384,7 +391,7 @@ namespace FVersePathClassRowTests
 			const FString StubPath = NormalizedPathFor(*Prefab) + TEXT("stubtarget");
 			FVersePathClassRowParams Params;
 			Params.ReadAccess = EVerseAccessLevel::Scoped;
-			Params.bAuthored  = true;
+			Params.bAuthored = true;
 			Params.ReadGrantPaths.Add(StubPath);
 			CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get(), Params);
 
@@ -392,41 +399,15 @@ namespace FVersePathClassRowTests
 			ENTITY_TEST_TRUE(TEXT("Expecting the grant target stub to have been minted."),
 				Storage->IsRowAvailable(StubRow));
 
-			RemoveVersePathClassRow(*Storage, StubPath);
-			ENTITY_TEST_TRUE(TEXT("Expecting the stub to survive, it is not a class row."),
-				Storage->IsRowAvailable(StubRow));
+			const TValueOrError<void, UE::UnifiedError::FError> RemoveResult = RemoveVersePathClassRow(*Storage, StubPath);
+			ENTITY_TEST_TRUE(TEXT("Expecting Remove to refuse the stub, it is not a class row."),
+				RemoveResult.HasError() && RemoveResult.GetError() == VersePathRegistry::NotAClassRow);
+			ENTITY_TEST_TRUE(TEXT("Expecting the stub to survive."), Storage->IsRowAvailable(StubRow));
 
 			RemoveVersePathClassRow(*Storage, NormalizedPathFor(*Prefab));
-		});
-
-		It("RemoveLeavesGrantTargetInPlace", [this]()
-		{
-			UEntityPrefab* Grantee = CreateTestPrefab(TEXT("GrantTarget"));
-			UEntityPrefab* Granter = CreateTestPrefab(TEXT("Granter"));
-			if (!Grantee || !Granter)
-			{
-				return;
-			}
-			const RowHandle GranteeRow = CreateVersePathClassRow(*Storage, *Grantee->GeneratedClass.Get());
-			const FString GranteePath  = NormalizedPathFor(*Grantee);
-
-			FVersePathClassRowParams Params;
-			Params.ReadAccess = EVerseAccessLevel::Scoped;
-			Params.bAuthored  = true;
-			Params.ReadGrantPaths.Add(GranteePath);
-			CreateVersePathClassRow(*Storage, *Granter->GeneratedClass.Get(), Params);
-
-			// While the granter's edge targets the grantee, removal would rewrite the granter's
-			// saved scope list on its next save, so it must be refused.
-			RemoveVersePathClassRow(*Storage, GranteePath);
-			ENTITY_TEST_TRUE(TEXT("Expecting the grant target row to survive removal."),
-				Storage->IsRowAvailable(GranteeRow));
-
-			// Removing the granter destroys its edges, which releases the grantee.
-			RemoveVersePathClassRow(*Storage, NormalizedPathFor(*Granter));
-			RemoveVersePathClassRow(*Storage, GranteePath);
-			ENTITY_TEST_FALSE(TEXT("Expecting the grant target row to be removable once unreferenced."),
-				Storage->IsRowAvailable(GranteeRow));
+			// The stub is a sibling of the class row, so removing the class row leaves it behind.
+			RemoveVersePathRowMappingForTesting(*Storage, StubPath);
+			Storage->RemoveRow(StubRow);
 		});
 
 		It("ForceDeletingThePrefabRemovesTheRow", [this]()
@@ -514,30 +495,28 @@ namespace FVersePathClassRowTests
 				return;
 			}
 
-			const RowHandle ClassRow = CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get());
+			const RowHandle ClassRow = CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get()).GetValueOr(InvalidRowHandle);
 			const FString MemberKey = TransformMemberKeyFor(*Prefab);
 			const RowHandle MemberRow = LookupRow(MemberKey);
 			ENTITY_TEST_TRUE(TEXT("Expecting the member key to map to an available row."),
 				Storage->IsRowAvailable(MemberRow));
 			ENTITY_TEST_TRUE(TEXT("Expecting a Data kind field row."),
-				Storage->HasColumns<FVersePathKindFieldTag>(MemberRow));
+				GetVersePathKind(*Storage, MemberRow).GetValueOr(EVersePathKind::Undetermined) == EVersePathKind::Field);
 
-			const FVersePathReadAccessColumn* Read = Storage->GetColumn<FVersePathReadAccessColumn>(MemberRow);
-			ENTITY_TEST_NOT_NULL(TEXT("Expecting a read access column."), Read);
-			const FVersePathRegistryHandleColumn* Handle = Storage->GetColumn<FVersePathRegistryHandleColumn>(MemberRow);
-			ENTITY_TEST_NOT_NULL(TEXT("Expecting a registry handle column."), Handle);
-			if (!Read || !Handle)
+			const TOptional<EVerseAccessLevel> ReadAccess =
+				FindVersePathAccess(*Storage, MemberRow, EVersePathAccessSetting::Read).GetValueOr(TOptional<EVerseAccessLevel>());
+			ENTITY_TEST_TRUE(TEXT("Expecting the member row to hold its own read access level."), ReadAccess.IsSet());
+			if (!ReadAccess.IsSet())
 			{
 				return;
 			}
 			ENTITY_TEST_EQUAL(TEXT("Expecting the compile path's Internal default."),
-				Read->ReadAccess, EVerseAccessLevel::Internal);
-			ENTITY_TEST_TRUE(TEXT("Expecting a zero registry handle; the row is seeded, not mirror owned."),
-				Handle->Index == 0 && Handle->Generation == 0);
+				ReadAccess.GetValue(), EVerseAccessLevel::Internal);
+			ENTITY_TEST_FALSE(TEXT("Expecting the row to be seeded, not owned by a Verse compile."),
+				HasVersePathRegistryHandleForTesting(*Storage, MemberRow));
 
-			const RelationTypeHandle ChildOf = Storage->FindRelationType(VersePathChildOfRelationName);
 			ENTITY_TEST_EQUAL(TEXT("Expecting the member row's parent to be the class row."),
-				Storage->GetRelationObject(ChildOf, MemberRow), ClassRow);
+				GetVersePathParentRow(*Storage, MemberRow).GetValueOr(InvalidRowHandle), ClassRow);
 
 			RemoveVersePathClassRow(*Storage, NormalizedPathFor(*Prefab));
 		});
@@ -576,8 +555,7 @@ namespace FVersePathClassRowTests
 			ENTITY_TEST_EQUAL(TEXT("Expecting the new member key to map to the same row."),
 				LookupRow(NewMemberKey), MemberRow);
 			const RowHandle OldKeyRow = LookupRow(OldMemberKey);
-			ENTITY_TEST_TRUE(TEXT("Expecting the old member key to no longer map to an available row."),
-				OldKeyRow == InvalidRowHandle || !Storage->IsRowAvailable(OldKeyRow));
+			ENTITY_TEST_EQUAL(TEXT("Expecting the old member key to no longer resolve to a row."), OldKeyRow, InvalidRowHandle);
 
 			RemoveVersePathClassRow(*Storage, NormalizedPathFor(*Prefab));
 		});
@@ -589,7 +567,7 @@ namespace FVersePathClassRowTests
 			{
 				return;
 			}
-			const RowHandle ClassRow = CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get());
+			const RowHandle ClassRow = CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get()).GetValueOr(InvalidRowHandle);
 			const FString MemberKey = TransformMemberKeyFor(*Prefab);
 			const RowHandle MemberRow = LookupRow(MemberKey);
 			ENTITY_TEST_TRUE(TEXT("Expecting the member row to be mapped before the delete."),
@@ -598,8 +576,7 @@ namespace FVersePathClassRowTests
 			RemoveVersePathClassRow(*Storage, NormalizedPathFor(*Prefab));
 
 			const RowHandle KeyRow = LookupRow(MemberKey);
-			ENTITY_TEST_TRUE(TEXT("Expecting the member key to be unmapped after the delete."),
-				KeyRow == InvalidRowHandle || !Storage->IsRowAvailable(KeyRow));
+			ENTITY_TEST_EQUAL(TEXT("Expecting the member key to no longer resolve to a row after the delete."), KeyRow, InvalidRowHandle);
 			ENTITY_TEST_FALSE(TEXT("Expecting the class row to be destroyed by the remove."),
 				Storage->IsRowAvailable(ClassRow));
 			// Cascade destruction of member rows via ChildOf is deferred to the next Mass command
@@ -630,34 +607,26 @@ namespace FVersePathClassRowTests
 
 			verse::entity* CDOEntity = GetMutableDefault<verse::entity>(Prefab->GeneratedClass);
 			ENTITY_TEST_NOT_NULL(TEXT("Expecting the generated class to have a CDO entity."), CDOEntity);
-			FVersePathRegistryHandleColumn* Handle = Storage->GetColumn<FVersePathRegistryHandleColumn>(MemberRow);
-			ENTITY_TEST_NOT_NULL(TEXT("Expecting a registry handle column."), Handle);
-			if (!CDOEntity || !Handle)
+			if (!CDOEntity)
 			{
 				return;
 			}
 
-			// While the handle is non-zero the row counts as mirror owned and must survive the
-			// member's removal from the CDO.
-			Handle->Index = 1;
+			// While the row is owned by a Verse compile it must survive the member's removal from the CDO.
+			SetVersePathRegistryHandleForTesting(*Storage, MemberRow, /*bHasRegistryHandle=*/ true);
 			ENTITY_TEST_TRUE(TEXT("Expecting the component to be removable from the CDO."),
 				CDOEntity->RemoveComponentOfType<verse::transform_component>());
 			SyncVersePathClassMemberRows(*Storage, *Prefab->GeneratedClass.Get());
-			ENTITY_TEST_TRUE(TEXT("Expecting the mirror-owned member row to survive the sync."),
+			ENTITY_TEST_TRUE(TEXT("Expecting the compile-owned member row to survive the sync."),
 				Storage->IsRowAvailable(MemberRow));
 
-			// With a zero handle the stale row and its mapping must go.
-			Handle = Storage->GetColumn<FVersePathRegistryHandleColumn>(MemberRow);
-			if (Handle)
-			{
-				Handle->Index = 0;
-			}
+			// Once it isn't, the stale row and its mapping must go.
+			SetVersePathRegistryHandleForTesting(*Storage, MemberRow, /*bHasRegistryHandle=*/ false);
 			SyncVersePathClassMemberRows(*Storage, *Prefab->GeneratedClass.Get());
 			ENTITY_TEST_FALSE(TEXT("Expecting the stale member row to be removed."),
 				Storage->IsRowAvailable(MemberRow));
 			const RowHandle KeyRow = LookupRow(MemberKey);
-			ENTITY_TEST_TRUE(TEXT("Expecting the stale member key to be unmapped."),
-				KeyRow == InvalidRowHandle || !Storage->IsRowAvailable(KeyRow));
+			ENTITY_TEST_EQUAL(TEXT("Expecting the stale member key to no longer resolve to a row."), KeyRow, InvalidRowHandle);
 
 			RemoveVersePathClassRow(*Storage, NormalizedPathFor(*Prefab));
 		});
