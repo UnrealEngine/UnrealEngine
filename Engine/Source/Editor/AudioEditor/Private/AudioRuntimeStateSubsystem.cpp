@@ -3,6 +3,7 @@
 #include "AudioRuntimeStateSubsystem.h"
 
 #include "Audio/AudioDebug.h"
+#include "AudioBusSubsystem.h"
 #include "AudioDevice.h"
 #include "AudioDeviceManager.h"
 #include "AudioEditorScriptingUtils.h"
@@ -503,6 +504,52 @@ FAudioSubmixEffectChain UAudioRuntimeStateSubsystem::GetSubmixEffectChain(const 
 	});
 
 	return SubmixEffectChain;
+}
+
+TArray<UAudioBus*> UAudioRuntimeStateSubsystem::GetAudioBusesRegisteredToSubmix(const UObject* WorldContextObject, USoundSubmix* Submix) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+	using namespace UE::Audio::EditorScripting;
+
+	TArray<UAudioBus*> AudioBuses;
+
+	const TCHAR* FunctionName = TEXT("GetAudioBusesRegisteredToSubmix");
+	if (!Submix)
+	{
+		RaiseError(FunctionName, TEXT("Submix must not be None"));
+		return AudioBuses;
+	}
+
+	if (!CheckCanReadAsset(FunctionName, Submix))
+	{
+		return AudioBuses;
+	}
+
+	FAudioDevice* AudioDevice = FindAudioDevice(FunctionName, WorldContextObject);
+	if (!AudioDevice)
+	{
+		return AudioBuses;
+	}
+
+	Audio::FMixerDevice* MixerDevice = static_cast<Audio::FMixerDevice*>(AudioDevice);
+	if (!MixerDevice->GetSubmixInstance(Submix).IsValid())
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("the audio device doesn't know '%s' yet; load or edit it first"), *ToDisplayPath(Submix)));
+		return AudioBuses;
+	}
+
+	if (const UAudioBusSubsystem* AudioBusSubsystem = MixerDevice->GetSubsystem<UAudioBusSubsystem>())
+	{
+		AudioBuses = AudioBusSubsystem->GetSubmixAudioBuses(*Submix);
+	}
+
+	// UEFN hides engine and game content, so don't name buses the user couldn't open.
+	AudioBuses.RemoveAll([](const UAudioBus* AudioBus)
+	{
+		return !CanReadAsset(AudioBus);
+	});
+
+	return AudioBuses;
 }
 
 FAudioFadingScale UAudioRuntimeStateSubsystem::GetGlobalPitchModulation(const UObject* WorldContextObject) const
