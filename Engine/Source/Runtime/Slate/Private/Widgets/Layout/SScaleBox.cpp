@@ -282,7 +282,8 @@ void SScaleBox::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedCh
 		ArrangedChildren.AddWidget(ChildVisibility, AllottedGeometry.MakeChild(
 			ChildSlot.GetWidget(),
 			SlotWidgetDesiredSize,
-			FSlateLayoutTransform(FinalScale, FVector2f(LastFinalOffset))
+			// LastFinalOffset is a local offset; the layout transform takes it in the parent's space.
+			FSlateLayoutTransform(FinalScale, TransformPoint(FinalScale, FVector2f(LastFinalOffset)))
 		));
 	}
 }

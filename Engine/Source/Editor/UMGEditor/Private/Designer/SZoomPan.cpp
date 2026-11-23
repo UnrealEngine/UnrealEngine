@@ -47,7 +47,8 @@ void SZoomPan::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChi
 		ArrangedChildren.AddWidget( ChildVisibility, AllottedGeometry.MakeChild(
 				ChildSlot.GetWidget(),
 				ChildSlot.GetWidget()->GetDesiredSize(),
-				FSlateLayoutTransform(ZoomAmount.Get(), FVector2f(FVector2D(XResult.Offset, YResult.Offset) - ViewOffset.Get()))
+				// The offset is a local offset; the layout transform takes it in the parent's space.
+				FSlateLayoutTransform(ZoomAmount.Get(), TransformPoint(ZoomAmount.Get(), FVector2f(FVector2D(XResult.Offset, YResult.Offset) - ViewOffset.Get())))
 		) );
 	}
 }
