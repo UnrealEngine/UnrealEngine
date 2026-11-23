@@ -9,7 +9,9 @@ public class SkeletalMeshEditor : ModuleRules
 	{
         PublicDependencyModuleNames.AddRange(
             new string[] {
+                "AsyncFunctionResult",
                 "Persona",
+                "ToolsetCore",
             }
         );
 
@@ -45,7 +47,14 @@ public class SkeletalMeshEditor : ModuleRules
 				"InterchangeCore",
 				"InterchangeEngine",
 				"WorkspaceMenuStructure",
-				"TypedElementRuntime"
+				"TypedElementRuntime",
+				"AnimationCore",
+				"AnimGraphRuntime",
+				"AssetTools",
+				"MeshDescription",
+				"MeshReductionInterface",
+				"SkeletalMeshDescription",
+				"StaticMeshDescription"
 			}
 		);
 	}
