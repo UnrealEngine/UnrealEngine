@@ -195,6 +195,25 @@ uint64 ComputeHLODActorUniqueHash(const UHLODLayer* HLODLayer, const FGuid CellG
 	return HLODActorHash;
 }
 
+// Extends an HLOD actor hash with the path of its HLOD layer, to tell apart HLOD layers that share the same name
+static uint64 CombineHLODLayerPathHash(const UHLODLayer* HLODLayer, uint64 HLODActorHash)
+{
+	const FString HLODLayerPathName = HLODLayer->GetPathName();
+	if (!CVarHLODUseLegacy32BitNameHash.GetValueOnGameThread())
+	{
+		return CityHash64WithSeed(*HLODLayerPathName, HLODLayerPathName.NumBytesWithNull(), HLODActorHash);
+	}
+	else
+	{
+		return HLODPersistentHashCombine(static_cast<uint32>(HLODActorHash), FCrc::StrCrc32(*HLODLayerPathName));
+	}
+}
+
+static FName GetHLODActorName(const UHLODLayer* HLODLayer, uint64 HLODActorHash)
+{
+	return *FString::Printf(TEXT("%s_%016" UINT64_x_FMT), *HLODLayer->GetName(), HLODActorHash);
+}
+
 TArray<AWorldPartitionHLOD*> FWorldPartitionHLODUtilities::CreateHLODActors(FHLODCreationContext& InCreationContext, const FHLODCreationParams& InCreationParams, const TArray<IStreamingGenerationContext::FActorInstance>& InActors)
 {
 	TMap<FPerHLODLayerKey, FPerHLODLayerData> PerHLODLayerDataMap;
@@ -236,6 +255,14 @@ TArray<AWorldPartitionHLOD*> FWorldPartitionHLODUtilities::CreateHLODActors(FHLO
 		}
 	}
 
+	// HLOD actors are named after the name of their HLOD layer, not its path, so HLOD layers sharing a name resolve to the same HLOD actor name in a cell
+	TMap<FName, int32> NumHLODLayersPerHLODActorName;
+	for (const auto& Pair : PerHLODLayerDataMap)
+	{
+		const uint64 HLODActorHash = ComputeHLODActorUniqueHash(Pair.Key.Layer, InCreationParams.CellGuid, Pair.Key.bCustomHLOD);
+		NumHLODLayersPerHLODActorName.FindOrAdd(GetHLODActorName(Pair.Key.Layer, HLODActorHash))++;
+	}
+
 	TArray<AWorldPartitionHLOD*> HLODActors;
 	for (auto& Pair : PerHLODLayerDataMap)
 	{
@@ -246,7 +273,13 @@ TArray<AWorldPartitionHLOD*> FWorldPartitionHLODUtilities::CreateHLODActors(FHLO
 		check(!SourceActorsMap.IsEmpty());
 
 		uint64 HLODActorHash = ComputeHLODActorUniqueHash(HLODLayer, InCreationParams.CellGuid, bCustomHLOD);
-		FName HLODActorName = *FString::Printf(TEXT("%s_%016" UINT64_x_FMT), *HLODLayer->GetName(), HLODActorHash);
+		if (NumHLODLayersPerHLODActorName.FindChecked(GetHLODActorName(HLODLayer, HLODActorHash)) > 1)
+		{
+			// When the name of this HLOD layer collides with another HLOD layer used in this cell, also hash its path so that each gets its own HLOD actor. HLOD layers without a name collision keep their HLOD actor name.
+			UE_LOGF(LogHLODBuilder, Log, "HLOD layer \"%ls\" shares its name with another HLOD layer used in cell \"%ls\", the name of its HLOD actor includes a hash of its path.", *HLODLayer->GetPathName(), *InCreationParams.CellName);
+			HLODActorHash = CombineHLODLayerPathHash(HLODLayer, HLODActorHash);
+		}
+		FName HLODActorName = GetHLODActorName(HLODLayer, HLODActorHash);
 		FName HLODResourcesPackagePath = NAME_None;
 		if (!InCreationParams.HLODResourcesFolder.IsNone())
 		{
@@ -326,7 +359,13 @@ TArray<AWorldPartitionHLOD*> FWorldPartitionHLODUtilities::CreateHLODActors(FHLO
 			HLODActor->SetSourceActors(HLODSourceActors);
 			DirtyReason = TEXT("SourceActors");
 		}
-		check(HLODSourceActors->GetHLODLayer() == HLODLayer);
+		else if (HLODSourceActors->GetHLODLayer() != HLODLayer)
+		{
+			// An existing HLOD actor is found again once its source actors are all moved to another HLOD layer asset of the same name
+			UE_LOGF(LogHLODBuilder, Display, "HLOD layer of existing HLOD actor \"%ls\" changed from \"%ls\" to \"%ls\".", *HLODActor->GetActorLabel(), *GetPathNameSafe(HLODSourceActors->GetHLODLayer()), *HLODLayer->GetPathName());
+			HLODSourceActors->SetHLODLayer(HLODLayer);
+			DirtyReason = TEXT("HLODLayer");
+		}
 
 		// Assign source actors
 		{
