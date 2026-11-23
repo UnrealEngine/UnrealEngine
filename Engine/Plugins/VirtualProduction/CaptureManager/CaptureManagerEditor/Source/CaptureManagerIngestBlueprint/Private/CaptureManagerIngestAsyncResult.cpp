@@ -34,6 +34,11 @@ void UCaptureManagerIngestAsyncResult::Start(
 	// Dynamic delegates only reference this object weakly and the caller may drop the returned pointer, so
 	// nothing else keeps it alive across the async gap.
 	UCaptureCancellableAsyncResult::Start();
+
+	// Not waited for at exit: the ingest dispatcher stops and waits for its worker then, and the worker never touches
+	// this object. Waiting for this result would never end, as it settles through the core ticker, which the exit resets.
+	EndWork();
+
 	bPending = true;
 	bCancelDispatched = false;
 

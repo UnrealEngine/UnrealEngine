@@ -27,8 +27,11 @@ public:
 	/**
 	 * Drain active tasks and reject future work. Signals all running ingests
 	 * to stop via their FStopToken, discards queued items, then blocks until
-	 * every in-flight task has completed. Called from ShutdownModule on the
-	 * game thread.
+	 * every in-flight task has completed. Called on the game thread before the
+	 * engine exits, and again from ShutdownModule, where it has nothing left
+	 * to do. The ingests must not wait for the game thread meanwhile: they
+	 * marshal to it with TryCallOnGameThread, which gives up once exit is
+	 * requested.
 	 */
 	void Shutdown();
 
