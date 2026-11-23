@@ -20,7 +20,6 @@
 #if WITH_EDITORONLY_DATA
 #include "GaussianSplatDerivedData.h"
 #include "DerivedDataCache.h"
-#include "DerivedDataCacheInterface.h"
 #include "HAL/PlatformTime.h"
 #include "Interfaces/ITargetPlatform.h"
 #endif
@@ -471,7 +470,7 @@ FString UGaussianSplat::BuildDerivedDataKey() const
 		KeySuffix.Append(LexToString(SourceHash));
 	}
 
-	return FDerivedDataCacheInterface::BuildCacheKey(TEXT("GaussianSplat"), GAUSSIANSPLAT_DERIVED_DATA_VERSION, *KeySuffix);
+	return UE::DerivedData::BuildLegacyCacheKeyString(TEXT("GaussianSplat"), GAUSSIANSPLAT_DERIVED_DATA_VERSION, KeySuffix);
 }
 
 void UGaussianSplat::BuildDerivedData()

@@ -21,12 +21,17 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
+			if (Target.bBuildWithEditorOnlyData)
+			{
+				// GaussianSplat.cpp and GaussianSplatDerivedData.cpp use the DerivedDataCache exports under WITH_EDITORONLY_DATA.
+				PrivateDependencyModuleNames.Add("DerivedDataCache");
+			}
+
 			if (Target.bBuildEditor == true)
 			{
 				PrivateDependencyModuleNames.AddRange(
 					new[]
 					{
-						"DerivedDataCache",
 						"TargetPlatform",
 						"UnrealEd"
 					}
