@@ -39,6 +39,12 @@ namespace UE::Anim
 		void FinishCompilation(TArrayView<UAnimSequence* const> InAnimSequences);
 		void FinishCompilation(TArrayView<USkeleton* const> InSkeletons);
 
+		// True once Shutdown has run. Nothing finishes compilation after that, so no new compression work may start.
+		bool HasShutdown() const
+		{
+			return bHasShutdown;
+		}
+
 	protected:
 		virtual void ProcessAsyncTasks(bool bLimitExecutionTime = false) override;
 		void ProcessAnimSequences(bool bLimitExecutionTime, int32 MinBatchSize = 1);
@@ -55,6 +61,7 @@ namespace UE::Anim
 		TSet<TWeakObjectPtr<UAnimSequence>> RegisteredAnimSequences;
 		TUniquePtr<FAsyncCompilationNotification> Notification;
 		FDelegateHandle PostReachabilityAnalysisHandle;
+		bool bHasShutdown = false;
 	};
 }
 

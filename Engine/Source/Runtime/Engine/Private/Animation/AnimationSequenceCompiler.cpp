@@ -88,6 +88,7 @@ namespace UE::Anim
 		}
 		
 		FCoreUObjectDelegates::PostReachabilityAnalysis.Remove(PostReachabilityAnalysisHandle);
+		bHasShutdown = true;
 	}
 
 	FName FAnimSequenceCompilingManager::GetStaticAssetTypeName()
@@ -258,8 +259,8 @@ namespace UE::Anim
 				{
 					for (UAnimSequence* AnimSequence : SequencesToProcess)
 					{
-						const bool bHasMeshUpdateLeft = ProcessedAnimSequences.Num() <= MaxToProcess;
-						if (bHasMeshUpdateLeft && AnimSequence->IsAsyncTaskComplete())
+						const bool bHasSequenceUpdateLeft = ProcessedAnimSequences.Num() <= MaxToProcess;
+						if (bHasSequenceUpdateLeft && AnimSequence->IsAsyncTaskComplete())
 						{
 							ApplyCompilation(AnimSequence);
 							ProcessedAnimSequences.Add(AnimSequence);
@@ -306,20 +307,35 @@ namespace UE::Anim
 
 	void FAnimSequenceCompilingManager::ApplyCompilation(UAnimSequence* InAnimSequence)
 	{
-		// If AsyncTask is null here, the task got canceled so we don't need to do anything
+		if (InAnimSequence == nullptr)
+		{
+			return;
+		}
+
+		// Callers unregister the sequence right after this, so any task left in its CacheTasksByKeyHash would never
+		// be finished, and the next BeginCacheDerivedData for the same key asserts on it. Every branch that does not
+		// apply the results must therefore still finish the tasks, without keeping the results.
 		if (!IsEngineExitRequested())
 		{
 			check(IsInGameThread());
 			TRACE_CPUPROFILER_EVENT_SCOPE(PostCompilation);
-			if (InAnimSequence && !InAnimSequence->IsUnreachable() && InAnimSequence->GetSkeleton() && !InAnimSequence->GetSkeleton()->IsUnreachable())
+			if (!InAnimSequence->IsUnreachable() && InAnimSequence->GetSkeleton() && !InAnimSequence->GetSkeleton()->IsUnreachable())
 			{
 				InAnimSequence->FinishAsyncTasks();
 			}
-			else if (InAnimSequence)
-			{				
+			else
+			{
+				const USkeleton* Skeleton = InAnimSequence->GetSkeleton();
 				UE_LOGF(LogAnimation, Display, "Failed to finish Async Animation Compression for %ls, as it is either unreachable (%i) has a null skeleton (%i) or its skeleton (%ls) is unreachable (%i)", *InAnimSequence->GetName(),
-					InAnimSequence->IsUnreachable(), InAnimSequence->GetSkeleton() == nullptr,  InAnimSequence->GetSkeleton() == nullptr ? TEXT("null") :  *InAnimSequence->GetName(), InAnimSequence->GetSkeleton()->IsUnreachable());
+					InAnimSequence->IsUnreachable(), Skeleton == nullptr, Skeleton == nullptr ? TEXT("null") : *Skeleton->GetName(), Skeleton != nullptr && Skeleton->IsUnreachable());
+				InAnimSequence->FinishAsyncTasks(/*bKeepResults*/ false);
 			}
+		}
+		else
+		{
+			// Keeping the results during engine exit would reach into the target platform manager and the asset
+			// registry, but the tasks still have to go
+			InAnimSequence->FinishAsyncTasks(/*bKeepResults*/ false);
 		}
 	}
 	void FAnimSequenceCompilingManager::UpdateCompilationNotification()
@@ -332,7 +348,7 @@ namespace UE::Anim
 	{
 		if (GetNumRemainingAssets())
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FAnimSequenceCompilingManager::CancelUnreachableMeshes);
+			TRACE_CPUPROFILER_EVENT_SCOPE(FAnimSequenceCompilingManager::CancelUnreachableAnimSequences);
 
 			TArray<UAnimSequence*> PendingAnimationSequences;
 			PendingAnimationSequences.Reserve(GetNumRemainingAssets());
@@ -357,7 +373,7 @@ namespace UE::Anim
 						}
 						
 						UE_LOGF(LogAnimation, Display, "Cancelling Async Animation Compression for %ls, as it is either unreachable (%i) has a null skeleton (%i) or its skeleton (%ls) is unreachable (%i)", *AnimSequence->GetName(),
-							AnimSequence->IsUnreachable(), AnimSequence->GetSkeleton() == nullptr,  AnimSequence->GetSkeleton() == nullptr ? TEXT("null") :  *AnimSequence->GetName(), AnimSequence->GetSkeleton()->IsUnreachable());
+							bAnimSequenceUnreachable, bNullSkeleton, bNullSkeleton ? TEXT("null") : *AnimSequence->GetSkeleton()->GetName(), !bNullSkeleton && bSkeletonUnreachable);
 					}
 				}
 			}
