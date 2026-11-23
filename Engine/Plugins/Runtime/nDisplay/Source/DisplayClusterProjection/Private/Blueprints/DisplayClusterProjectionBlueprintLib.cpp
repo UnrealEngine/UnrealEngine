@@ -38,3 +38,11 @@ void UDisplayClusterProjectionBlueprintLib::CameraPolicySetCamera(const FString&
 		}
 	}
 }
+
+TArray<FString> UDisplayClusterProjectionBlueprintLib::GetProjectionPolicyTypes()
+{
+	TArray<FString> ProjectionTypes;
+	IDisplayClusterProjection::Get().GetSupportedProjectionTypes(ProjectionTypes);
+	ProjectionTypes.Sort();
+	return ProjectionTypes;
+}

@@ -159,7 +159,8 @@ public:
 
 	/** Creates screens, nodes and viewports from the regions of an MPCDI file, as the Config Editor's "Import MPCDI"
 	 *  does. Existing items with the generated names (<Region>_Node, <Region>_Viewport, <Region>_Screen) are updated.
-	 *  Returns the node ids created or updated. Transacted; recompiles the asset.
+	 *  Returns the node ids created or updated. Transacted, including the placed stages. Like the Config Editor's import,
+	 *  it marks the asset structurally modified instead of compiling it, so placed stages keep their undo history.
 	 *  Raises if the file doesn't exist or can't be read, the asset's folder isn't writable, or Options names a component
 	 *  that doesn't exist. */
 	UFUNCTION(meta = (PythonCallable))

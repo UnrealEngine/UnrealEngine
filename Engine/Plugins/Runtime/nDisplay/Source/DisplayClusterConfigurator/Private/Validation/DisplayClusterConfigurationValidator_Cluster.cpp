@@ -9,6 +9,7 @@
 #include "Kismet2/CompilerResultsLog.h"
 #include "Render/DisplayDevice/Components/DisplayClusterDisplayDeviceBaseComponent.h"
 
+#include "DisplayClusterConfigurationStrings.h"
 #include "DisplayClusterConfigurationTypes.h"
 
 #define LOCTEXT_NAMESPACE "DCCfgValidator_Cluster"
@@ -43,6 +44,9 @@ void UDisplayClusterConfigurationValidator_Cluster::Validate(const UDisplayClust
 		&UDisplayClusterConfigurationValidator_Cluster::Validate_PrimaryNodeExists,
 		&UDisplayClusterConfigurationValidator_Cluster::Validate_OffscreenNodes,
 		&UDisplayClusterConfigurationValidator_Cluster::Validate_Viewports,
+		&UDisplayClusterConfigurationValidator_Cluster::Validate_Failover,
+		&UDisplayClusterConfigurationValidator_Cluster::Validate_PrimaryNodePorts,
+		&UDisplayClusterConfigurationValidator_Cluster::Validate_SyncPolicies,
 	};
 
 	// Validate...
@@ -224,6 +228,153 @@ bool UDisplayClusterConfigurationValidator_Cluster::Validate_Viewports(const UDi
 			}
 		}
 	}
+
+	return true;
+}
+
+bool UDisplayClusterConfigurationValidator_Cluster::Validate_Failover(const UDisplayClusterBlueprint* DCBlueprint, const UDisplayClusterConfigurationData* ConfigData)
+{
+	const UDisplayClusterConfigurationCluster* Cluster = ConfigData->Cluster;
+	const FDisplayClusterConfigurationFailoverSettings& Failover = Cluster->Failover;
+
+	struct FNodeList
+	{
+		FText Name;
+		const FDisplayClusterConfigurationClusterItemReferenceList* List;
+	};
+
+	const FNodeList NodeLists[] =
+	{
+		{ LOCTEXT("FailoverList_PrimaryBackups", "Prioritized Primary Backups"), &Failover.PrimaryBackups },
+		{ LOCTEXT("FailoverList_CriticalNodes", "Critical Nodes"), &Failover.CriticalNodes },
+	};
+
+	for (const FNodeList& NodeList : NodeLists)
+	{
+		for (const FString& NodeId : NodeList.List->ItemNames)
+		{
+			if (!Cluster->Nodes.Contains(NodeId))
+			{
+				const FText Message = FText::Format(
+					LOCTEXT("Result_FailoverNodeNotFound", "Failover list '{0}' of @@ names cluster node '{1}', which doesn't exist."),
+					NodeList.Name,
+					FText::FromString(NodeId));
+
+				GetCompilerResults().Error(*Message.ToString(), Cluster);
+			}
+		}
+	}
+
+	return true;
+}
+
+bool UDisplayClusterConfigurationValidator_Cluster::Validate_PrimaryNodePorts(const UDisplayClusterBlueprint* DCBlueprint, const UDisplayClusterConfigurationData* ConfigData)
+{
+	// Ports below 1024 are reserved by the OS; uint16 can't exceed 65535
+	constexpr int32 MinPort = 1024;
+
+	const UDisplayClusterConfigurationCluster* Cluster = ConfigData->Cluster;
+	const FDisplayClusterConfigurationPrimaryNodePorts& Ports = Cluster->PrimaryNode.Ports;
+
+	struct FNamedPort
+	{
+		const TCHAR* Name;
+		int32 Port;
+	};
+
+	const TArray<FNamedPort> NamedPorts =
+	{
+		{ GET_MEMBER_NAME_STRING_CHECKED(FDisplayClusterConfigurationPrimaryNodePorts, ClusterSync), Ports.ClusterSync },
+		{ GET_MEMBER_NAME_STRING_CHECKED(FDisplayClusterConfigurationPrimaryNodePorts, ClusterEventsJson), Ports.ClusterEventsJson },
+		{ GET_MEMBER_NAME_STRING_CHECKED(FDisplayClusterConfigurationPrimaryNodePorts, ClusterEventsBinary), Ports.ClusterEventsBinary },
+	};
+
+	for (int32 Index = 0; Index < NamedPorts.Num(); ++Index)
+	{
+		const FNamedPort& NamedPort = NamedPorts[Index];
+
+		if (NamedPort.Port < MinPort)
+		{
+			const FText Message = FText::Format(
+				LOCTEXT("Result_PortOutOfRange", "Primary node port {0} of @@ is {1}. Ports must be in the range 1024-65535."),
+				FText::FromString(FString(NamedPort.Name)),
+				FText::AsNumber(NamedPort.Port, &FNumberFormattingOptions::DefaultNoGrouping()));
+
+			GetCompilerResults().Error(*Message.ToString(), Cluster);
+		}
+
+		for (int32 OtherIndex = Index + 1; OtherIndex < NamedPorts.Num(); ++OtherIndex)
+		{
+			if (NamedPort.Port == NamedPorts[OtherIndex].Port)
+			{
+				const FText Message = FText::Format(
+					LOCTEXT("Result_DuplicatePort", "Primary node ports {0} and {1} of @@ both use port {2}. Each port must be different."),
+					FText::FromString(FString(NamedPort.Name)),
+					FText::FromString(FString(NamedPorts[OtherIndex].Name)),
+					FText::AsNumber(NamedPort.Port, &FNumberFormattingOptions::DefaultNoGrouping()));
+
+				GetCompilerResults().Error(*Message.ToString(), Cluster);
+			}
+		}
+	}
+
+	return true;
+}
+
+bool UDisplayClusterConfigurationValidator_Cluster::Validate_SyncPolicies(const UDisplayClusterBlueprint* DCBlueprint, const UDisplayClusterConfigurationData* ConfigData)
+{
+	using namespace DisplayClusterConfigurationStrings::config::cluster;
+
+	const UDisplayClusterConfigurationCluster* Cluster = ConfigData->Cluster;
+
+	// The names the runtime accepts. UDisplayClusterConfigurationData::RenderSyncPolicies lists only the ones the editor offers.
+	const TArray<FString> RenderSyncTypes =
+	{
+		render_sync::None,
+		render_sync::Ethernet,
+		render_sync::EthernetBarrier,
+		render_sync::Nvidia,
+		render_sync::NvidiaSwapBarrier,
+		render_sync::NvidiaSwapGroup,
+		render_sync::NvidiaPresentBarrier,
+	};
+
+	const TArray<FString> InputSyncTypes =
+	{
+		input_sync::InputSyncPolicyNone,
+		input_sync::InputSyncPolicyReplicatePrimary,
+	};
+
+	auto ValidatePolicy = [Cluster](const FDisplayClusterConfigurationPolymorphicEntity& Policy, const TArray<FString>& KnownTypes, const FText& PolicyName)
+	{
+#if WITH_EDITORONLY_DATA
+		// Custom policies are registered at runtime by other plugins
+		if (Policy.bIsCustom)
+		{
+			return;
+		}
+#endif
+
+		const bool bIsKnown = KnownTypes.ContainsByPredicate([&Policy](const FString& KnownType)
+			{
+				return KnownType.Equals(Policy.Type, ESearchCase::IgnoreCase);
+			});
+
+		// A warning, as a plugin can register more types at runtime
+		if (!bIsKnown)
+		{
+			const FText Message = FText::Format(
+				LOCTEXT("Result_UnknownSyncPolicy", "{0} type '{1}' of @@ is not a built-in type ({2}). It works only if a plugin registers it at runtime."),
+				PolicyName,
+				FText::FromString(Policy.Type),
+				FText::FromString(FString::Join(KnownTypes, TEXT(", "))));
+
+			GetCompilerResults().Warning(*Message.ToString(), Cluster);
+		}
+	};
+
+	ValidatePolicy(Cluster->Sync.RenderSyncPolicy, RenderSyncTypes, LOCTEXT("RenderSyncPolicyName", "Render sync policy"));
+	ValidatePolicy(Cluster->Sync.InputSyncPolicy, InputSyncTypes, LOCTEXT("InputSyncPolicyName", "Input sync policy"));
 
 	return true;
 }
