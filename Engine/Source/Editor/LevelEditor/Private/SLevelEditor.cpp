@@ -80,6 +80,7 @@
 #include "EditorInteractiveGizmoManager.h"
 #include "ZenEditor.h"
 #include "EditorModeManager.h"
+#include "UObject/ObjectSaveContext.h"
 #include "EditorViewportLayout.h"
 #include "LevelViewportTabContent.h"
 #include "SLevelViewport.h"
@@ -325,6 +326,7 @@ void SLevelEditor::Construct( const SLevelEditor::FArguments& InArgs)
 		}
 	}
 	FEditorDelegates::MapChange.AddRaw(this, &SLevelEditor::HandleEditorMapChange);
+	FEditorDelegates::PostSaveWorldWithContext.AddRaw(this, &SLevelEditor::HandlePostSaveWorld);
 	FEditorDelegates::OnAssetsDeleted.AddRaw(this, &SLevelEditor::HandleAssetsDeleted);
 
 	HandleEditorMapChange(MapChangeEventFlags::NewMap);
@@ -474,6 +476,7 @@ SLevelEditor::~SLevelEditor()
 	}
 
 	FEditorDelegates::OnAssetsDeleted.RemoveAll(this);
+	FEditorDelegates::PostSaveWorldWithContext.RemoveAll(this);
 	FEditorDelegates::MapChange.RemoveAll(this);
 
 	if (GEngine)
@@ -2175,36 +2178,9 @@ void SLevelEditor::HandleEditorMapChange( uint32 MapChangeFlags )
 		WorldSettingsView->SetObject(GetWorld()->GetWorldSettings(), true);
 	}
 
-	// Update the editing verse scope on the scope row when a new map is loaded
 	if (MapChangeFlags == MapChangeEventFlags::NewMap)
 	{
-		using namespace UE::Editor::DataStorage;
-		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
-		{
-			// Published on the root holder so anything later inserted below it can shadow this scope without losing it.
-			if (Storage->IsRowAvailable(LevelEditorRootScopeRow))
-			{
-				// Only the level's own path belongs to this widget. The base entry is shared with the entity editor, which owns its root
-				// row, so read what is there and replace a single field rather than the whole stack.
-				FEditingVerseScopeStack ScopeStack;
-				if (const FEditingVerseScopeStack* Existing = Storage->GetScopeData<FEditingVerseScopeStack>(LevelEditorRootScopeRow))
-				{
-					ScopeStack = *Existing;
-				}
-				if (ScopeStack.Stack.IsEmpty())
-				{
-					ScopeStack.Stack.AddDefaulted();
-				}
-
-				if (UWorld* EditorWorld = GetWorld())
-				{
-					// The level itself is not a registered Verse path, so the leaf segment of GetVersePath() is meaningless. Drop it so
-					// the editing scope is the enclosing module instead.
-					ScopeStack.Stack[0].VersePath = FPaths::GetPath(EditorWorld->GetVersePath().ToString());
-				}
-				Storage->SetScopeData<FEditingVerseScopeStack>(LevelEditorRootScopeRow, MoveTemp(ScopeStack));
-			}
-		}
+		RefreshEditingVerseScopePath();
 	}
 
 	// We want to recreate all the Scene Outliners on loading a new map
@@ -2234,6 +2210,71 @@ void SLevelEditor::HandleEditorMapChange( uint32 MapChangeFlags )
 			}
 		}
 	}
+}
+
+void SLevelEditor::HandlePostSaveWorld(UWorld* SavedWorld, FObjectPostSaveContext ObjectSaveContext)
+{
+	// Saving a level to a new path renames it in place without a map change, so its Verse path has to be picked up here.
+	if (SavedWorld != nullptr && SavedWorld == GetWorld() && ObjectSaveContext.SaveSucceeded())
+	{
+		RefreshEditingVerseScopePath();
+	}
+}
+
+void SLevelEditor::RefreshEditingVerseScopePath()
+{
+	using namespace UE::Editor::DataStorage;
+
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (Storage == nullptr)
+	{
+		return;
+	}
+
+	if (!Storage->IsRowAvailable(LevelEditorRootScopeRow))
+	{
+		return;
+	}
+
+	// Only the level's own path belongs to this widget. The base entry is shared with the entity editor, which owns its root row, so read
+	// what is there and replace a single field rather than the whole stack.
+	FEditingVerseScopeStack ScopeStack;
+	if (const FEditingVerseScopeStack* Existing = Storage->GetScopeData<FEditingVerseScopeStack>(LevelEditorRootScopeRow))
+	{
+		ScopeStack = *Existing;
+	}
+	if (ScopeStack.Stack.IsEmpty())
+	{
+		ScopeStack.Stack.AddDefaulted();
+	}
+
+	if (UWorld* EditorWorld = GetWorld())
+	{
+		const UE::Core::FVersePath WorldVersePath = EditorWorld->GetVersePath();
+		if (WorldVersePath.IsValid())
+		{
+			// The level itself is not a registered Verse path, so the leaf segment of GetVersePath() is meaningless. Drop it so the editing
+			// scope is the enclosing module instead.
+			ScopeStack.Stack[0].VersePath = FPaths::GetPath(WorldVersePath.ToString());
+		}
+		else
+		{
+			// Levels outside any Verse module (e.g. new levels in /Temp) use the enclosing scope's path, such as a project root.
+			const RowHandle ParentScopeRow = Storage->GetParentScope(LevelEditorRootScopeRow);
+			const FEditingVerseScopeStack* ParentScopeStack = Storage->GetScopeData<FEditingVerseScopeStack>(ParentScopeRow);
+			if (ParentScopeStack != nullptr && !ParentScopeStack->Stack.IsEmpty())
+			{
+				ScopeStack.Stack[0].VersePath = ParentScopeStack->Stack[0].VersePath;
+			}
+			else
+			{
+				ScopeStack.Stack[0].VersePath.Reset();
+			}
+		}
+	}
+
+	// Published on the root holder so anything later inserted below it can shadow this scope without losing it.
+	Storage->SetScopeData<FEditingVerseScopeStack>(LevelEditorRootScopeRow, MoveTemp(ScopeStack));
 }
 
 void SLevelEditor::HandleAssetsDeleted(const TArray<UClass*>& DeletedClasses)

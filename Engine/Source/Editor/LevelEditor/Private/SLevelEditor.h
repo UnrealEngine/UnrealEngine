@@ -18,6 +18,7 @@
 #include "ActorDetailsSCSEditorUICustomization.h"
 #include "DataStorage/Handles.h"
 
+class FObjectPostSaveContext;
 class IAssetEditorInstance;
 class IDetailsView;
 class SActorDetails;
@@ -253,6 +254,13 @@ private:
 
 	/** Handles Editor map changes */
 	void HandleEditorMapChange( uint32 MapChangeFlags );
+
+	/** Handles Editor world saves */
+	void HandlePostSaveWorld(UWorld* SavedWorld, FObjectPostSaveContext ObjectSaveContext);
+
+	/** Publishes the current world's Verse path, or the enclosing scope's when it has none, as the base entry of the FEditingVerseScopeStack
+	* on LevelEditorRootScopeRow. */
+	void RefreshEditingVerseScopePath();
 
 	/** Handles deletion of assets */
 	void HandleAssetsDeleted(const TArray<UClass*>& DeletedClasses);
