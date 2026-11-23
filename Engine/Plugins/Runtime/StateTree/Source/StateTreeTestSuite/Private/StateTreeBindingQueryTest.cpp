@@ -236,6 +236,56 @@ struct FStateTreeTest_BindingQuery_QueryOptions : FStateTreeTestBase
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_BindingQuery_QueryOptions, "System.StateTree.BindingQuery.QueryOptions");
 
+struct FStateTreeTest_BindingQuery_EventPayloadOptions : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+		UStateTreeState& Root = EditorData.AddSubTree(FName("Root"));
+		Root.bHasRequiredEventToEnter = true;
+		Root.RequiredEventToEnter.PayloadStruct = FStateTreeTest_PropertyStruct::StaticStruct();
+		const FGuid EventID = Root.GetEventID();
+		const FGuid TargetID = Root.AddTask<FTestTask_PrintValue>(FName("Target")).ID;
+
+		const TArray<FPropertyBindingPath> EventProperties = Editor::Bindings::GetBindableProperties(EditorData, EventID);
+		const FPropertyBindingPath* PayloadField = EventProperties.FindByPredicate([](const FPropertyBindingPath& Path)
+		{
+			return Editor::Bindings::PathToScriptString(Path) == TEXT("Payload.A");
+		});
+		AITEST_NOT_NULL(TEXT("The event's properties include its payload fields"), PayloadField);
+		AITEST_TRUE(TEXT("The payload segment records the payload type"),
+			PayloadField->GetSegments()[0].GetInstanceStruct() == FStateTreeTest_PropertyStruct::StaticStruct());
+		AITEST_TRUE(TEXT("The listed payload field equals the path resolved from its address"),
+			*PayloadField == EditorData.ResolveBindingPath(EventID, TEXT("Payload.A")));
+		AITEST_FALSE(TEXT("Depth one stops at the payload itself"),
+			Editor::Bindings::GetBindableProperties(EditorData, EventID, 1).ContainsByPredicate([](const FPropertyBindingPath& Path)
+			{
+				return Path.NumSegments() > 1;
+			}));
+
+		const FPropertyBindingPath Target(TargetID, FName("Value"));
+		const TArray<FStateTreeBindingEndpoint> Options = Editor::Bindings::GetBindingOptions(EditorData, Target, true);
+		const FStateTreeBindingEndpoint* PayloadOption = Options.FindByPredicate([EventID](const FStateTreeBindingEndpoint& Option)
+		{
+			return Option.OwnerID == EventID && Option.Path == TEXT("Payload.A");
+		});
+		AITEST_NOT_NULL(TEXT("A payload field is offered as a binding source"), PayloadOption);
+		const FStateTreePropertyPathBinding Binding(PayloadOption->BindingPath, Target, false);
+		AITEST_TRUE(TEXT("The offered payload field validates"), Editor::Bindings::CanBind(EditorData, Binding).bSuccess);
+		AITEST_TRUE(TEXT("The offered payload field can be bound"), Editor::Bindings::SetBinding(EditorData, Binding).bSuccess);
+
+		Root.RequiredEventToEnter.PayloadStruct = nullptr;
+		AITEST_FALSE(TEXT("An event without a payload type offers no payload fields"),
+			Editor::Bindings::GetBindingOptions(EditorData, Target).ContainsByPredicate([EventID](const FStateTreeBindingEndpoint& Option)
+			{
+				return Option.OwnerID == EventID && Option.Path.StartsWith(TEXT("Payload."));
+			}));
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_BindingQuery_EventPayloadOptions, "System.StateTree.BindingQuery.EventPayloadOptions");
+
 struct FStateTreeTest_BindingQuery_QueryPreparation : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
