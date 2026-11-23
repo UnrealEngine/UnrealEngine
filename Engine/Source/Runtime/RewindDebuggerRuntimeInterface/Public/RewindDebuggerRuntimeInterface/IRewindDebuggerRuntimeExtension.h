@@ -23,6 +23,10 @@ struct FRemoteSessionsManager;
 
 namespace RewindDebugger
 {
+/**
+ * Calls each callback under the modular feature lock, possibly on the trace worker.
+ * Callbacks must stay short, must not wait on another thread, and must not start or stop a recording.
+ */
 UE_API extern void IterateExtensions(TFunctionRef<void(IRewindDebuggerRuntimeExtension* Extension)> IteratorFunction);
 }
 
@@ -34,6 +38,8 @@ struct FMessageEndpointBuilder;
  * Interface class for extensions which add functionality to the rewind debugger runtime.
  * These get callbacks on recording start/stop, to enable/disable trace channels and on clear to clean up any cached data.
  * They can also register and handle messages for remote sessions debugging.
+ * Callbacks run under the modular feature lock, and RecordingStarted can run on the trace worker.
+ * Callbacks must stay short, must not wait on another thread, and must not start or stop a recording.
  */
 class IRewindDebuggerRuntimeExtension : public IModularFeature
 {

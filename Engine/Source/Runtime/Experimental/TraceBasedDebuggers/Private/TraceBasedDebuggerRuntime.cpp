@@ -4,8 +4,13 @@
 
 #if WITH_TRACE_BASED_DEBUGGERS
 
+#include "Async/RecursiveMutex.h"
 #include "Containers/Ticker.h"
+#include "CoreGlobals.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ScopeLock.h"
 #include "RelayTraceDataWriter.h"
 #include "RemoteSessionsManager.h"
 #include "SessionInfo.h"
@@ -46,6 +51,33 @@ static FAutoConsoleVariableRef CVarDebugDisallowDirectTransport(
 	TEXT(" Toggling it while a controller has already discovered this instance exercises the stale-capabilities rejection path."),
 	ECVF_Cheat);
 
+/** The trace IO thread writes through this state, so the game thread replaces or closes the writer only under Mutex. */
+struct FRuntimeModule::FRelayWriterState
+{
+	/** Recursive because a write can fire NewDataAvailable, whose pump takes the mutex again */
+	UE::FRecursiveMutex Mutex;
+	TSharedPtr<FRelayTraceDataWriter, ESPMode::ThreadSafe> Writer;
+	FRelayTraceDataDelegate Executor;
+
+	/** Game thread only; cleared when the recording that created this state ends, so a late overflow cannot stop a newer recording */
+	FRuntimeModule* Owner = nullptr;
+};
+
+struct FRuntimeModule::FExternalTraceStopState
+{
+	// Game thread only; cleared before stop hooks can start a new recording.
+	FRuntimeModule* Owner = nullptr;
+};
+
+// Trace is process-wide. A new recording may take over before an external stop reaches the game thread.
+static FRuntimeModule* GActiveRecordingRuntime = nullptr;
+
+/**
+ * Newest runtime whose stop hooks are running and whose channel restore has not run yet; each one links to the next older one.
+ * Recordings start and stop on the game thread only, so this list needs no lock.
+ */
+static FRuntimeModule* GNewestPendingChannelRestore = nullptr;
+
 FRuntimeModule::FRuntimeModule(const FLogCategoryAlias& InLogCategory, const FGuid& InDebuggerTypeID)
 	: LogCategory(InLogCategory)
 	, DebuggerGuid(InDebuggerTypeID)
@@ -54,6 +86,13 @@ FRuntimeModule::FRuntimeModule(const FLogCategoryAlias& InLogCategory, const FGu
 
 FRuntimeModule::~FRuntimeModule()
 {
+	checkf(!IsRecording(), TEXT("Stop recording before destroying the trace-based debugger runtime."));
+	if (GActiveRecordingRuntime == this)
+	{
+		GActiveRecordingRuntime = nullptr;
+	}
+	FTraceAuxiliary::OnTraceStopped.Remove(OnTraceStoppedDelegateHandle);
+	RemovePendingChannelRestore();
 }
 
 bool FRuntimeModule::TryRecordOnStartup()
@@ -163,6 +202,11 @@ void FRuntimeModule::StartRecording(const TConstArrayView<FString> Args)
 
 void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecordingStartCommand)
 {
+	if (!ensureMsgf(IsInGameThread(), TEXT("StartRecording requires the game thread.")))
+	{
+		return;
+	}
+
 	using namespace UE::TraceBasedDebuggers;
 
 	// Reject unsupported transports before touching trace state: a stale controller view is expected, not a bug,
@@ -176,6 +220,13 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 		return;
 	}
 
+	if (GActiveRecordingRuntime == this
+		&& FTraceAuxiliary::GetConnectionType() == FTraceAuxiliary::EConnectionType::None
+		&& !TryFinishPreviousRecording())
+	{
+		return;
+	}
+
 	// Reset the channels-enabled event so WaitForTraceChannelsEnabled will block
 	// until HandleTraceConnectionEstablished completes
 	TraceChannelsEnabledEvent->Reset();
@@ -184,6 +235,12 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 	{
 		UE_LOGF_REF(LogCategory, Log, "[%s] There is an active recording. Attempting to stop it...", __func__)
 		StopRecording();
+		if (GActiveRecordingRuntime)
+		{
+			ReportRecordingStartFailure(LOCTEXT("TraceRestartedDuringTakeover",
+				"Another recording started while stopping the active trace session."));
+			return;
+		}
 	}
 
 	// Start with a generic Failure reason
@@ -199,16 +256,47 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 	{
 		UE_LOGF_REF(LogCategory, Log, "[%s] There is an active trace session. attempting to disconnect...", __func__);
 
+		const TSharedPtr<FExternalTraceStopState, ESPMode::ThreadSafe> PreviousStopState =
+			GActiveRecordingRuntime ? GActiveRecordingRuntime->ExternalTraceStopState : nullptr;
+		const auto HasReplacementRecording = [&PreviousStopState]()
+		{
+			return GActiveRecordingRuntime && GActiveRecordingRuntime->ExternalTraceStopState != PreviousStopState;
+		};
+
 		//TODO: We should make the wait async like we do whe we attempt to connect to a live session
-		if (FTraceAuxiliary::Stop() && WaitForTraceSessionDisconnect())
+		const bool bDisconnected = WaitForTraceSessionDisconnect(HasReplacementRecording);
+		if (HasReplacementRecording())
+		{
+			ReportRecordingStartFailure(LOCTEXT("TraceRestartedDuringTakeover",
+				"Another recording started while stopping the active trace session."));
+			return;
+		}
+
+		if (bDisconnected)
 		{
 			UE_LOGF_REF(LogCategory, Log, "[%s] Successful disconnect attempt!.", __func__);
 		}
 		else
 		{
+			// The start cannot succeed while the other trace is connected, so fail before changing channels or running the start hook
 			FailureReason = LOCTEXT("FailedToStopActiveRecordingErrorMessage", "Failed to Stop active Trace Session.");
+			ReportRecordingStartFailure(FailureReason);
+			return;
 		}
 	}
+	else if (FTraceAuxiliary::GetConnectionType() != FTraceAuxiliary::EConnectionType::None)
+	{
+		// A rejected pending connection leaves its type set while nothing traces
+		UE_LOGF_REF(LogCategory, Log, "[%s] Ignoring a stale trace connection type with no active trace session.", __func__);
+	}
+
+	if (!TryFinishPreviousRecording())
+	{
+		return;
+	}
+
+	// A stop hook of any runtime can start a new recording before that stop restores the channels, so restore them before the new snapshot
+	ApplyPendingChannelRestores();
 
 	// Disable current channels when beginning the "start recording" action, then wait
 	// for the connection to be established to enable the required channels (i.e., HandleTraceConnectionEstablished)
@@ -217,7 +305,7 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 	// Allow derived classes to perform additional actions before we start the traces
 	OnRecordingStartingInternal();
 
-	AccumulatedRecordingTime = 0.0f;
+	RecordingTimeSource->ElapsedTime.store(0.f, std::memory_order_release);
 
 	// The trace worker thread promotes the connection and broadcasts OnConnection on its own cadence, so it can fire before Start returns.
 	// Everything HandleTraceConnectionEstablished reads must be in place, and the handler bound, before the trace is started.
@@ -234,6 +322,8 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 	{
 		ActiveRecordingRequesterId = FApp::GetInstanceId();
 	}
+
+	bRecordingActive.store(true, std::memory_order_release);
 
 	if (ensureMsgf(!OnConnectionDelegateHandle.IsValid(), TEXT("Starting a trace while we are waiting for a pending connection")))
 	{
@@ -278,25 +368,55 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 				break;
 			}
 
-			if (RelayWriter && !RelayWriter->IsClosed())
+			if (RelayWriterState)
 			{
-				UE_LOGF_REF(LogCategory, Warning, "[%s] Attempting to relay trace, but there is a relay writer still open", __func__);
-				RelayWriter->Close();
+				RelayWriterState->Owner = nullptr;
+				UE::TScopeLock WriterLock(RelayWriterState->Mutex);
+				if (!RelayWriterState->Writer->IsClosed())
+				{
+					UE_LOGF_REF(LogCategory, Warning, "[%s] Attempting to relay trace, but there is a relay writer still open", __func__);
+					RelayWriterState->Writer->Close();
+				}
 			}
 
-			RelayWriter = MakeUnique<FRelayTraceDataWriter>(LogCategory);
+			RelayWriterState = MakeShared<FRelayWriterState, ESPMode::ThreadSafe>();
+			RelayWriterState->Writer = MakeShared<FRelayTraceDataWriter, ESPMode::ThreadSafe>(LogCategory);
+			RelayWriterState->Executor = ExternalRelayExecutorDelegate;
+			RelayWriterState->Owner = this;
 
 			constexpr int32 MinBunchSize = 4096;
-			RelayWriter->SetMaxBytesPerBunch(FMath::Clamp(CVarMaxBytesPerRelayChunk->GetInt(), MinBunchSize, std::numeric_limits<int32>::max()));
+			RelayWriterState->Writer->SetMaxBytesPerBunch(FMath::Clamp(CVarMaxBytesPerRelayChunk->GetInt(), MinBunchSize, std::numeric_limits<int32>::max()));
 
 			constexpr int32 MinBufferSizeLimit = 2097152;
-			RelayWriter->SetMaxAllowedPendingBytes(FMath::Clamp(CVarMaxPendingBytesInRelayWriter->GetInt(), MinBufferSizeLimit, std::numeric_limits<int32>::max()));
+			RelayWriterState->Writer->SetMaxAllowedPendingBytes(FMath::Clamp(CVarMaxPendingBytesInRelayWriter->GetInt(), MinBufferSizeLimit, std::numeric_limits<int32>::max()));
 
-			bIsRecording = FTraceAuxiliary::Relay(reinterpret_cast<UPTRINT>(RelayWriter.Get()), FRelayTraceDataWriter::WriteHelper, FRelayTraceDataWriter::CloseHelper, nullptr, &TracingOptions);
+			// The trace worker can write as soon as Relay accepts the handle
+			SetupRelayDataPumpDelegates();
 
-			if (bIsRecording)
+			// The trace closes asynchronously, so the IO handle keeps this recording's writer alive until its close callback
+			using FRelayHandle = TSharedPtr<FRelayWriterState, ESPMode::ThreadSafe>;
+			FRelayHandle* const RelayHandle = new FRelayHandle(RelayWriterState);
+			bIsRecording = FTraceAuxiliary::Relay(reinterpret_cast<UPTRINT>(RelayHandle),
+				[](UPTRINT Handle, const void* Data, uint32 Size)
+				{
+					const FRelayHandle& State = *reinterpret_cast<FRelayHandle*>(Handle);
+					UE::TScopeLock WriterLock(State->Mutex);
+					return FRelayTraceDataWriter::WriteHelper(reinterpret_cast<UPTRINT>(State->Writer.Get()), Data, Size);
+				},
+				[](UPTRINT Handle)
+				{
+					const TUniquePtr<FRelayHandle> State(reinterpret_cast<FRelayHandle*>(Handle));
+					UE::TScopeLock WriterLock((*State)->Mutex);
+					if (!(*State)->Writer->IsClosed())
+					{
+						(*State)->Writer->Close();
+					}
+				}, nullptr, &TracingOptions);
+
+			if (!bIsRecording)
 			{
-				SetupRelayDataPumpDelegates();
+				delete RelayHandle;
+				ClearRelayDataPumpDelegates();
 			}
 
 			break;
@@ -315,10 +435,31 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 
 	if (ensureMsgf(bIsRecording, TEXT("Failed to start recording | Reason [%s]"), *FailureReason.ToString()))
 	{
-		// Start Listening for Trace Stopped events, in case Trace is stopped outside our control so we can gracefully stop recording and log a warning
+		GActiveRecordingRuntime = this;
 		if (ensureMsgf(!OnTraceStoppedDelegateHandle.IsValid(), TEXT("Starting a trace while we are waiting for a trace session to stop.")))
 		{
-			OnTraceStoppedDelegateHandle = FTraceAuxiliary::OnTraceStopped.AddRaw(this, &FRuntimeModule::HandleTraceStopRequest);
+			ExternalTraceStopState = MakeShared<FExternalTraceStopState, ESPMode::ThreadSafe>();
+			ExternalTraceStopState->Owner = this;
+			OnTraceStoppedDelegateHandle = FTraceAuxiliary::OnTraceStopped.AddLambda(
+				[WeakStopState = ExternalTraceStopState.ToWeakPtr()](FTraceAuxiliary::EConnectionType, const FString&)
+				{
+					auto Stop = [WeakStopState]()
+					{
+						if (const TSharedPtr<FExternalTraceStopState, ESPMode::ThreadSafe> State = WeakStopState.Pin(); State && State->Owner)
+						{
+							State->Owner->HandleTraceStopRequest();
+						}
+					};
+
+					if (IsInGameThread())
+					{
+						Stop();
+					}
+					else
+					{
+						ExecuteOnGameThread(TEXT("TraceBasedDebuggerExternalStop"), MoveTemp(Stop));
+					}
+				});
 		}
 	}
 	else
@@ -327,7 +468,14 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 		OnConnectionDelegateHandle = FDelegateHandle();
 		CurrentTransportMode = ETraceTransportMode::Invalid;
 		ActiveRecordingRequesterId = FGuid{};
-		RelayWriter = nullptr;
+		bRecordingActive.store(false, std::memory_order_release);
+		RecordingTimeSource->ElapsedTime.store(-1.f, std::memory_order_release);
+		if (RelayWriterState)
+		{
+			RelayWriterState->Owner = nullptr;
+		}
+
+		RelayWriterState.Reset();
 		RestoreTraceChannelsToPreRecordingState();
 		ReportRecordingStartFailure(FailureReason);
 	}
@@ -335,28 +483,71 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 
 void FRuntimeModule::StopRecording()
 {
+	if (!ensureMsgf(IsInGameThread(), TEXT("StopRecording requires the game thread.")))
+	{
+		return;
+	}
+
+	StopRecordingInternal(ETraceStopMode::StopAndWait);
+}
+
+void FRuntimeModule::StopRecordingInternal(const ETraceStopMode StopMode)
+{
+	check(IsInGameThread());
+	// Removal waits for an in-progress broadcast on another thread.
 	FTraceAuxiliary::OnConnection.RemoveAll(this);
 	OnConnectionDelegateHandle = FDelegateHandle();
 
-	FTraceAuxiliary::OnTraceStopped.RemoveAll(this);
-	OnTraceStoppedDelegateHandle = FDelegateHandle();
+	FTraceAuxiliary::OnTraceStopped.Remove(OnTraceStoppedDelegateHandle);
+	OnTraceStoppedDelegateHandle.Reset();
+	// An external stop already queued for the game thread sees a cleared owner.
+	if (ExternalTraceStopState)
+	{
+		ExternalTraceStopState->Owner = nullptr;
+		ExternalTraceStopState.Reset();
+	}
+	if (GActiveRecordingRuntime == this)
+	{
+		GActiveRecordingRuntime = nullptr;
+	}
 
 	// Reset the channels-enabled event since we are stopping
 	TraceChannelsEnabledEvent->Reset();
 
 	CurrentTransportMode = ETraceTransportMode::Invalid;
 
-	if (!IsRecording())
+	if (!bRecordingActive.exchange(false, std::memory_order_acq_rel))
 	{
 		UE_LOGF_REF(LogCategory, Warning, "[%s] Attempted to stop recording when there is no recording active.", __func__);
 		return;
 	}
 
 #if UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED
-	RestoreTraceChannelsToPreRecordingState();
+	// Stop hooks expect tracing channels to be back in their pre-recording state.
+	ApplyPreRecordingTraceChannelState();
 
-	StopTrace();
+	// Waiting for the close lets the relay writer receive the last worker updates before it closes
+	if (StopMode == ETraceStopMode::StopAndWait)
+	{
+		StopTrace();
+	}
 #endif
+
+	// Close the relay writer before clearing the data pump delegates so the final
+	// incomplete bunch flush in Close() can still trigger the relay transport via
+	// NewDataAvailableDelegate. Without this ordering, data accumulated in the
+	// current bunch that never reached the bunch-size threshold is silently lost.
+	if (RelayWriterState)
+	{
+		RelayWriterState->Owner = nullptr;
+		UE::TScopeLock WriterLock(RelayWriterState->Mutex);
+		if (!RelayWriterState->Writer->IsClosed())
+		{
+			RelayWriterState->Writer->Close();
+		}
+	}
+
+	ClearRelayDataPumpDelegates();
 
 	if (RecordingTimerHandle.IsValid())
 	{
@@ -364,22 +555,21 @@ void FRuntimeModule::StopRecording()
 		RecordingTimerHandle.Reset();
 	}
 
-	// Close the relay writer before clearing the data pump delegates so the final
-	// incomplete bunch flush in Close() can still trigger the relay transport via
-	// NewDataAvailableDelegate. Without this ordering, data accumulated in the
-	// current bunch that never reached the bunch-size threshold is silently lost.
-	if (RelayWriter)
-	{
-		RelayWriter->Close();
-	}
-
-	ClearRelayDataPumpDelegates();
-
 	ActiveRecordingRequesterId = FGuid{};
-	AccumulatedRecordingTime = 0.0f;
+	RecordingTimeSource->ElapsedTime.store(-1.f, std::memory_order_release);
+
+	// Extensions restore their own channel snapshots in the stop hooks, so the pre-recording state is restored after them
+	OlderPendingChannelRestore = GNewestPendingChannelRestore;
+	GNewestPendingChannelRestore = this;
 
 	// Allow derived classes to perform additional actions
 	OnRecordingStoppedInternal();
+
+	// A recording started from a stop hook has already applied this restore
+	if (RemovePendingChannelRestore())
+	{
+		RestoreTraceChannelsToPreRecordingState();
+	}
 }
 
 
@@ -387,9 +577,9 @@ int64 FRuntimeModule::GetBufferedDataBytesSize() const
 {
 	FGuardedInt64 RelaySendBufferSize(0);
 
-	if (RelayWriter)
+	if (RelayWriterState)
 	{
-		RelaySendBufferSize += RelayWriter->GetQueuedBytesNum();
+		RelaySendBufferSize += RelayWriterState->Writer->GetQueuedBytesNum();
 	}
 
 	if (ExternalRelayBufferSizeProviderDelegate.IsBound())
@@ -420,10 +610,41 @@ FTraceConnectionDetails FRuntimeModule::GetCurrentTraceConnectionDetails() const
 	return Details;
 }
 
+FRelayTraceDataWriter* FRuntimeModule::GetRelayTraceWriterInstance() const
+{
+	return RelayWriterState ? RelayWriterState->Writer.Get() : nullptr;
+}
+
 void FRuntimeModule::StopTrace()
 {
-	bRequestedStop = true;
-	FTraceAuxiliary::Stop();
+	// Stop() is refused while a connection is pending, and IsTracing() is briefly false while the writer promotes it, hence the type check.
+	// The deadline bounds the wait when trace has panicked or runs before a fork, when a rejected pending connection
+	// leaves a stale type, and when another tool starts a trace during the wait.
+	const double Deadline = FPlatformTime::Seconds() + CVarMaxTimeToWaitForDisconnect->GetFloat();
+	bool bStopAccepted = false;
+	bool bTimedOut = false;
+	while (UE::Trace::IsTracing() || FTraceAuxiliary::GetConnectionType() != FTraceAuxiliary::EConnectionType::None)
+	{
+		if (!bStopAccepted)
+		{
+			bStopAccepted = FTraceAuxiliary::Stop();
+		}
+
+		// With frame-based tracing, the blocked game thread must process the pending connect or stop itself
+		UE::Trace::Update();
+		if (FPlatformTime::Seconds() >= Deadline)
+		{
+			bTimedOut = true;
+			break;
+		}
+
+		FPlatformProcess::SleepNoStats(0.01f);
+	}
+
+	if (bTimedOut)
+	{
+		UE_LOGF_REF(LogCategory, Warning, "[%s] Trace did not disconnect before the stop deadline.", __func__);
+	}
 }
 
 void FRuntimeModule::GenerateRecordingFileName(FString& OutFileName) const
@@ -483,6 +704,11 @@ void FRuntimeModule::RegisterExternalRelayExecutor(const FRelayTraceDataDelegate
 	}
 
 	ExternalRelayExecutorDelegate = InExternalRelayExecutor;
+	if (RelayWriterState)
+	{
+		UE::TScopeLock WriterLock(RelayWriterState->Mutex);
+		RelayWriterState->Executor = InExternalRelayExecutor;
+	}
 }
 
 void FRuntimeModule::RegisterExternalRelayOverflowHandler(const FSimpleDelegate& InExternalRelayOverflowHandler)
@@ -502,6 +728,13 @@ void FRuntimeModule::UnregisterExternalRelayOverflowHandler()
 
 void FRuntimeModule::UnregisterCurrentExternalRelayExecutor()
 {
+	// The lock waits for a relay call in progress on the trace IO thread
+	if (RelayWriterState)
+	{
+		UE::TScopeLock WriterLock(RelayWriterState->Mutex);
+		RelayWriterState->Executor.Unbind();
+	}
+
 	ExternalRelayExecutorDelegate.Unbind();
 }
 
@@ -543,39 +776,54 @@ void FRuntimeModule::HandleRelayOverflow()
 	StopRecording();
 }
 
-void FRuntimeModule::RelayTraceData() const
-{
-	if (ensure(ExternalRelayExecutorDelegate.IsBound() && RelayWriter.IsValid()))
-	{
-		ExternalRelayExecutorDelegate.Execute(*RelayWriter);
-	}
-}
-
 void FRuntimeModule::SetupRelayDataPumpDelegates()
 {
-	if (!ensure(RelayWriter))
+	if (!ensure(RelayWriterState))
 	{
 		return;
 	}
 
-	RelayWriter->OnNewDataAvailable().BindRaw(this, &FRuntimeModule::RelayTraceData);
-	RelayWriter->OnDataOverflow().BindRaw(this, &FRuntimeModule::HandleRelayOverflow);
+	// The IO handle can keep the writer alive after this module, so the pumps reach it only through the state
+	const TWeakPtr<FRelayWriterState, ESPMode::ThreadSafe> WeakWriterState = RelayWriterState;
+	RelayWriterState->Writer->OnNewDataAvailable().BindLambda([WeakWriterState]()
+		{
+			if (const TSharedPtr<FRelayWriterState, ESPMode::ThreadSafe> State = WeakWriterState.Pin())
+			{
+				UE::TScopeLock WriterLock(State->Mutex);
+				State->Executor.ExecuteIfBound(*State->Writer);
+			}
+		});
+
+	// The writer overflows on the trace worker, which is the thread that has to close the trace, so the stop runs on the game thread
+	RelayWriterState->Writer->OnDataOverflow().BindLambda([WeakWriterState]()
+		{
+			ExecuteOnGameThread(TEXT("TraceBasedDebuggerRelayOverflow"), [WeakWriterState]()
+				{
+					const TSharedPtr<FRelayWriterState, ESPMode::ThreadSafe> State = WeakWriterState.Pin();
+					if (State && State->Owner)
+					{
+						State->Owner->HandleRelayOverflow();
+					}
+				});
+		});
 }
 
 void FRuntimeModule::ClearRelayDataPumpDelegates()
 {
-	if (RelayWriter)
+	if (RelayWriterState)
 	{
-		RelayWriter->OnNewDataAvailable().Unbind();
-		RelayWriter->OnDataOverflow().Unbind();
+		UE::TScopeLock WriterLock(RelayWriterState->Mutex);
+		RelayWriterState->Writer->OnNewDataAvailable().Unbind();
+		RelayWriterState->Writer->OnDataOverflow().Unbind();
 	}
 }
 
 bool FRuntimeModule::RecordingTimerTick(float DeltaTime)
 {
-	if (IsRecording())
+	const float ElapsedTime = RecordingTimeSource->ElapsedTime.load(std::memory_order_relaxed);
+	if (ElapsedTime >= 0.f)
 	{
-		AccumulatedRecordingTime += DeltaTime;
+		RecordingTimeSource->ElapsedTime.store(ElapsedTime + DeltaTime, std::memory_order_release);
 	}
 
 	return true;
@@ -624,24 +872,42 @@ static void OpenErrorDialogDeferred(const FText& InMessage)
 }
 #endif
 
-void FRuntimeModule::HandleTraceStopRequest(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
+void FRuntimeModule::HandleTraceStopRequest()
 {
-	if (IsRecording())
+	if (!IsRecording())
 	{
-		if (!ensure(bRequestedStop))
-		{
-			UE_LOGF_REF(LogCategory, Warning, "Trace Recording has been stopped unexpectedly");
-
-#if WITH_EDITOR
-			OpenErrorDialogDeferred(LOCTEXT("UnexpectedStopMessage",
-				"Trace recording has been stopped unexpectedly. Debugger cannot continue with the recording session... "));
-#endif
-		}
-
-		StopRecording();
+		return;
 	}
 
-	bRequestedStop = false;
+	// Other tools can stop trace on purpose, for example when another debugger takes over.
+	UE_LOGF_REF(LogCategory, Warning, "Trace Recording has been stopped unexpectedly");
+
+#if WITH_EDITOR
+	OpenErrorDialogDeferred(LOCTEXT("UnexpectedStopMessage",
+		"Trace recording has been stopped unexpectedly. Debugger cannot continue with the recording session... "));
+#endif
+
+	StopRecordingInternal(ETraceStopMode::AlreadyStopping);
+}
+
+bool FRuntimeModule::TryFinishPreviousRecording()
+{
+	if (!GActiveRecordingRuntime)
+	{
+		return true;
+	}
+
+	GActiveRecordingRuntime->HandleTraceStopRequest();
+	if (!GActiveRecordingRuntime)
+	{
+		return true;
+	}
+
+	// A stop hook can start a recording before the takeover resumes.
+	ReportRecordingStartFailure(LOCTEXT("TraceRestartedDuringTakeover",
+		"Another recording started while stopping the active trace session."));
+
+	return false;
 }
 
 void FRuntimeModule::ReportRecordingStartFailure(const FText& InFailureReason)
@@ -656,8 +922,14 @@ void FRuntimeModule::ReportRecordingStartFailure(const FText& InFailureReason)
 	OnRecordingStartFailedInternal(InFailureReason);
 }
 
-bool FRuntimeModule::WaitForTraceSessionDisconnect()
+bool FRuntimeModule::WaitForTraceSessionDisconnect(TFunctionRef<bool()> HasReplacementRecording)
 {
+	// Stop() is refused while the other session's connection is still pending, so it is retried while waiting
+	bool bStopAccepted = FTraceAuxiliary::Stop();
+	if (HasReplacementRecording())
+	{
+		return false;
+	}
 	const float MaxWaitTime = CVarMaxTimeToWaitForDisconnect->GetFloat();
 
 	// Counting whole intervals keeps the slow task's completed work exactly at its total, which FSlowTask's overflow ensure requires
@@ -675,6 +947,21 @@ bool FRuntimeModule::WaitForTraceSessionDisconnect()
 
 	for (int32 IntervalIndex = 0; IntervalIndex < NumWaitIntervals; ++IntervalIndex)
 	{
+		// With frame-based tracing, the blocked game thread must process the pending connect or stop itself
+		UE::Trace::Update();
+		if (HasReplacementRecording())
+		{
+			return false;
+		}
+		if (!bStopAccepted)
+		{
+			bStopAccepted = FTraceAuxiliary::Stop();
+			if (HasReplacementRecording())
+			{
+				return false;
+			}
+		}
+
 		FPlatformProcess::Sleep(WaitIntervalSeconds);
 
 		if (!FTraceAuxiliary::IsConnected())
@@ -764,18 +1051,49 @@ void FRuntimeModule::SaveAndDisabledCurrentEnabledTraceChannels()
 #endif
 }
 
-void FRuntimeModule::RestoreTraceChannelsToPreRecordingState()
+void FRuntimeModule::ApplyPreRecordingTraceChannelState() const
 {
 #if UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED
-	UE_LOGF_REF(LogCategory, Log, "[%s] Restoring trace channels state...", __func__);
-
 	for (const TPair<FString, bool>& ChannelWithState : OriginalTraceChannelsState)
 	{
 		Trace::ToggleChannel(GetData(ChannelWithState.Key), ChannelWithState.Value);
 	}
 
+#endif
+}
+
+void FRuntimeModule::RestoreTraceChannelsToPreRecordingState()
+{
+#if UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED
+	UE_LOGF_REF(LogCategory, Log, "[%s] Restoring trace channels state...", __func__);
+	ApplyPreRecordingTraceChannelState();
 	OriginalTraceChannelsState.Reset();
 #endif
+}
+
+void FRuntimeModule::ApplyPendingChannelRestores()
+{
+	while (FRuntimeModule* const Runtime = GNewestPendingChannelRestore)
+	{
+		GNewestPendingChannelRestore = Runtime->OlderPendingChannelRestore;
+		Runtime->OlderPendingChannelRestore = nullptr;
+		Runtime->RestoreTraceChannelsToPreRecordingState();
+	}
+}
+
+bool FRuntimeModule::RemovePendingChannelRestore()
+{
+	for (FRuntimeModule** Link = &GNewestPendingChannelRestore; *Link; Link = &(*Link)->OlderPendingChannelRestore)
+	{
+		if (*Link == this)
+		{
+			*Link = OlderPendingChannelRestore;
+			OlderPendingChannelRestore = nullptr;
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void FRuntimeModule::EnableRequiredTraceChannels()

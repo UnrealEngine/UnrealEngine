@@ -6,8 +6,11 @@
 #include "Containers/Ticker.h"
 #include "HAL/Event.h"
 #include "Misc/Guid.h"
+#include "Misc/Optional.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
+#include "Templates/SharedPointer.h"
 #include "TraceDataRelayTransport.h"
+#include <atomic>
 
 #define UE_API TRACEBASEDDEBUGGERS_API
 
@@ -23,6 +26,23 @@ DECLARE_DELEGATE_OneParam(FRelayTraceDataDelegate, FRelayTraceDataWriter&)
 DECLARE_DELEGATE_RetVal(FTraceConnectionDetails, FExternalTraceConnectionStatusDelegate)
 DECLARE_DELEGATE_RetVal(uint64, FExternalRelayBufferQueueSizeDelegate)
 
+/** Recording elapsed time that any thread can read; only the owning runtime writes it, on the game thread. */
+class FRecordingTimeSource
+{
+public:
+	/** @return Seconds since the recording started, or unset outside an active recording. */
+	TOptional<float> ReadTime() const
+	{
+		const float Time = ElapsedTime.load(std::memory_order_acquire);
+
+		return Time >= 0.f ? TOptional<float>(Time) : TOptional<float>();
+	}
+
+private:
+	friend class FRuntimeModule;
+	std::atomic<float> ElapsedTime{-1.f};
+};
+
 class FRuntimeModule
 {
 #if NO_LOGGING
@@ -35,6 +55,7 @@ protected:
 	FRuntimeModule() = delete;
 	UE_API explicit FRuntimeModule(const FLogCategoryAlias& InLogCategory, const FGuid& InDebuggerTypeID);
 
+	/** The owner must stop recording before destruction, while its stop hooks are still available. */
 	UE_API virtual ~FRuntimeModule();
 
 	/**
@@ -46,6 +67,7 @@ protected:
 public:
 	/**
 	 * Starts a recording by starting a Trace session. It will stop any existing trace session.
+	 * Game thread only: a call from another thread is ignored.
 	 * @param Args : Arguments array usually provided by the commandline. Used to determine if we want to record to file or a local trace server.
 	 * Available options are:
 	 * - "" (default): trace to file using GenerateRecordingFileName
@@ -61,20 +83,21 @@ public:
 	 * Starts a recording by starting a Trace session. It will stop any existing trace session,
 	 * except when the command requests a transport mode this instance does not support (see GetSupportedTransportModes),
 	 * in which case the command is rejected and any active trace session is left untouched.
+	 * Game thread only: a call from another thread is ignored.
 	 * @param InRecordingStartCommand : Used to determine if we want to record to file or a local trace server among other settings
 	 */
 	UE_API void StartRecording(const FStartRecordingCommandMessage& InRecordingStartCommand);
 
-	/* Stops an active recording */
+	/** Stops an active recording. Game thread only: a call from another thread is ignored. */
 	UE_API void StopRecording();
 
 	/**
 	 * Returns true from the moment a start request is accepted until StopRecording or a failed start rolls it back.
-	 * The trace may not be connected yet while this is true.
+	 * The trace may not be connected yet while this is true. Safe to call from any thread.
 	 */
 	bool IsRecording() const
 	{
-		return ActiveRecordingRequesterId.IsValid();
+		return bRecordingActive.load(std::memory_order_acquire);
 	}
 
 	/** @return Unique identifier of the application instance that requested the current recording, if active. */
@@ -103,7 +126,13 @@ public:
 	/** Returns the accumulated recording time in seconds since the recording started */
 	float GetAccumulatedRecordingTime() const
 	{
-		return AccumulatedRecordingTime;
+		return RecordingTimeSource->ReadTime().Get(0.f);
+	}
+
+	/** Returns the recording clock, which any thread can read and which outlives this module. */
+	TSharedRef<const FRecordingTimeSource, ESPMode::ThreadSafe> GetRecordingTimeSource() const
+	{
+		return RecordingTimeSource;
 	}
 
 	/** Returns the accumulated current send buffer size used by the relay transport system - This should be used for logging or UI feedback only */
@@ -194,10 +223,7 @@ public:
 		DisallowedTransportModes = InDisallowedModes;
 	}
 
-	FRelayTraceDataWriter* GetRelayTraceWriterInstance() const
-	{
-		return RelayWriter.Get();
-	}
+	UE_API FRelayTraceDataWriter* GetRelayTraceWriterInstance() const;
 
 protected:
 	UE_API virtual void OnRecordingStartingInternal();
@@ -230,15 +256,23 @@ private:
 
 	void HandleRelayOverflow();
 
-	void RelayTraceData() const;
-
 	void SetupRelayDataPumpDelegates();
 	void ClearRelayDataPumpDelegates();
 
 	/** Stops the current Trace session */
 	void StopTrace();
 
-	/** Queues a full Capture of the simulation on the next frame */
+	enum class ETraceStopMode : uint8
+	{
+		/** Stops the trace and waits for it to close */
+		StopAndWait,
+		/** The trace is already closing, as inside an OnTraceStopped broadcast */
+		AlreadyStopping
+	};
+
+	void StopRecordingInternal(ETraceStopMode StopMode);
+
+	/** Advances the recording clock while a recording is active. */
 	bool RecordingTimerTick(float DeltaTime);
 
 	void HandleTraceConnectionEstablished();
@@ -247,19 +281,29 @@ private:
 	 * Used to handle stop requests to the active trace session that were not done by us
 	 * That is a possible scenario because Trace is shared by other In-Editor tools
 	 */
-	void HandleTraceStopRequest(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
+	void HandleTraceStopRequest();
 
-	bool WaitForTraceSessionDisconnect();
+	/** Completes the previous stop before a replacement recording saves the channels. */
+	bool TryFinishPreviousRecording();
+
+	bool WaitForTraceSessionDisconnect(TFunctionRef<bool()> HasReplacementRecording);
 
 	/**
 	 * Logs the failure, shows the editor dialog when available and notifies derived classes.
-	 * Shared by every StartRecording failure exit
+	 * Reports operational StartRecording failures.
 	 */
 	void ReportRecordingStartFailure(const FText& InFailureReason);
 
 	void EnableRequiredTraceChannels();
 	void SaveAndDisabledCurrentEnabledTraceChannels();
+	void ApplyPreRecordingTraceChannelState() const;
 	void RestoreTraceChannelsToPreRecordingState();
+
+	/** Runs the pending channel restore of every runtime whose stop hooks are running, newest stop first */
+	static void ApplyPendingChannelRestores();
+
+	/** Removes this runtime from the pending channel restores without restoring; returns whether it was pending */
+	bool RemovePendingChannelRestore();
 
 	FTSTicker::FDelegateHandle RecordingTimerHandle;
 	FTSTicker::FDelegateHandle RelayExecutorTickerHandle;
@@ -267,7 +311,13 @@ private:
 	FDelegateHandle OnConnectionDelegateHandle;
 	FDelegateHandle OnTraceStoppedDelegateHandle;
 
-	TUniquePtr<FRelayTraceDataWriter> RelayWriter;
+	/** Identifies the recording that an external stop was broadcast for. */
+	struct FExternalTraceStopState;
+	TSharedPtr<FExternalTraceStopState, ESPMode::ThreadSafe> ExternalTraceStopState;
+
+	/** Relay writer of the latest relay recording, shared with the trace IO handle until the trace closes */
+	struct FRelayWriterState;
+	TSharedPtr<FRelayWriterState, ESPMode::ThreadSafe> RelayWriterState;
 
 	FSimpleMulticastDelegate TraceConnectionDetailsUpdatedDelegate;
 	FSimpleDelegate ExternalRelayOverflowHandlerDelegate;
@@ -283,14 +333,22 @@ private:
 	/** Id of the application instance that requested the current active recording; invalid if not currently recording */
 	FGuid ActiveRecordingRequesterId = FGuid{};
 
-	float AccumulatedRecordingTime = 0.0f;
+	/** Backs IsRecording, which the trace worker and other threads read */
+	std::atomic<bool> bRecordingActive{false};
+
+	TSharedRef<FRecordingTimeSource, ESPMode::ThreadSafe> RecordingTimeSource =
+		MakeShared<FRecordingTimeSource, ESPMode::ThreadSafe>();
 
 	ETraceTransportMode CurrentTransportMode = ETraceTransportMode::Invalid;
 
 	/** Transport modes this instance must neither advertise nor accept, set by game-specific modules */
 	ETraceTransportCapabilities DisallowedTransportModes = ETraceTransportCapabilities::None;
 
-	bool bRequestedStop = false;
+	/**
+	 * Next older runtime with a pending channel restore, while this runtime's stop hooks run.
+	 * Trace channels are global, so a recording that any runtime starts from a stop hook first applies every pending restore.
+	 */
+	FRuntimeModule* OlderPendingChannelRestore = nullptr;
 
 	/** Event signaled when HandleTraceConnectionEstablished completes and trace channels are enabled */
 	FEventRef TraceChannelsEnabledEvent{EEventMode::ManualReset};

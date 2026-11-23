@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Input/Reply.h"
+#include "Types/ISlateMetaData.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Layout/SScrollBar.h"
@@ -13,6 +14,17 @@
 class FPaintArgs;
 class FSlateWindowElementList;
 class FTimeSliderController;
+
+/** Lets a widget inside an SSimpleTimeSlider handle a mouse press before the slider scrubs or pans. */
+class FSimpleTimeSliderInputMetaData : public ISlateMetaData
+{
+public:
+	SLATE_METADATA_TYPE(FSimpleTimeSliderInputMetaData, ISlateMetaData)
+	DECLARE_DELEGATE_RetVal_TwoParams(FReply, FOnMouseButtonDown, const FGeometry&, const FPointerEvent&)
+
+	/** Receives the marked widget's geometry; an unhandled reply lets the slider scrub or pan. */
+	FOnMouseButtonDown OnMouseButtonDown;
+};
 
 class SSimpleTimeSlider : public SCompoundWidget
 {

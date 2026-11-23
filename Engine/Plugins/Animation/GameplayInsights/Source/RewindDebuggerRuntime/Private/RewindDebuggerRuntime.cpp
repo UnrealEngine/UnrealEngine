@@ -34,6 +34,12 @@ namespace RewindDebugger
 	
 	void FRewindDebuggerRuntime::Shutdown()
 	{
+		// The trace delegates, the clock ticker and the relay pump of an active recording are bound to this instance
+		if (InternalInstance && InternalInstance->IsRecording())
+		{
+			InternalInstance->StopRecording();
+		}
+
 		delete InternalInstance;
 		InternalInstance = nullptr;
 	}

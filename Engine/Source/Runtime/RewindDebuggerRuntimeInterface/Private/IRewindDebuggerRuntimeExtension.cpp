@@ -10,7 +10,8 @@ namespace RewindDebugger
 
 void IterateExtensions(TFunctionRef<void(IRewindDebuggerRuntimeExtension* Extension)> IteratorFunction)
 {
-	// update extensions
+	// A trace connection can invoke extensions while the game thread unregisters them.
+	IModularFeatures::FScopedLockModularFeatureList Lock;
 	IModularFeatures& ModularFeatures = IModularFeatures::Get();
 
 	const int32 NumExtensions = ModularFeatures.GetModularFeatureImplementationCount(IRewindDebuggerRuntimeExtension::ModularFeatureName);

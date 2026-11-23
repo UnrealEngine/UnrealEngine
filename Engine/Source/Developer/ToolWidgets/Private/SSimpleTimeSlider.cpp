@@ -3,6 +3,7 @@
 #include "SSimpleTimeSlider.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Layout/WidgetPath.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
 
@@ -314,6 +315,35 @@ int32 SSimpleTimeSlider::OnPaintTimeSlider( bool bMirrorLabels, const FGeometry&
 
 FReply SSimpleTimeSlider::OnPreviewMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
+	// The preview pass reaches the slider before its children, so a marked child gets the press first
+	if (const FWidgetPath* const EventPath = MouseEvent.GetEventPath())
+	{
+		for (int32 Index = EventPath->Widgets.Num() - 1; Index >= 0; --Index)
+		{
+			const FArrangedWidget& Child = EventPath->Widgets[Index];
+			if (&Child.Widget.Get() == this)
+			{
+				break;
+			}
+
+			const TSharedPtr<FSimpleTimeSliderInputMetaData> Metadata = Child.Widget->GetMetaData<FSimpleTimeSliderInputMetaData>();
+			if (Metadata && Metadata->OnMouseButtonDown.IsBound())
+			{
+				const TOptional<FVirtualPointerPosition> VirtualPosition = EventPath->GetVirtualPointerPosition(Index);
+				const FPointerEvent ChildEvent = VirtualPosition.IsSet()
+					? FPointerEvent::MakeTranslatedEvent(MouseEvent, VirtualPosition.GetValue())
+					: MouseEvent;
+				const FReply Reply = Metadata->OnMouseButtonDown.Execute(Child.Geometry, ChildEvent);
+				if (Reply.IsEventHandled())
+				{
+					return Reply;
+				}
+
+				break;
+			}
+		}
+	}
+
 	bool bHandleLeftMouseButton = MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton;
 	bool bHandleRightMouseButton = MouseEvent.GetEffectingButton() == EKeys::RightMouseButton && AllowPan.Get();
 	
