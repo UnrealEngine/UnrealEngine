@@ -8,6 +8,7 @@
 #if WITH_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR
 
 using UE::Navigation::NavMeshTestUtils::FNavMeshTestEnvironment;
+using UE::Navigation::NavMeshTestUtils::GetSharedNavMeshTestEnvironment;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshPathfinding_SamePoint,
 	"System.Navigation.NavMesh.Pathfinding.SamePoint",
@@ -15,11 +16,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshPathfinding_SamePoint,
 
 bool FNavMeshPathfinding_SamePoint::RunTest(const FString& Parameters)
 {
-	FNavMeshTestEnvironment Environment;
-	if (!Environment.Setup(*this))
+	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
+	if (!SharedEnvironment)
 	{
 		return false;
 	}
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
 
 	FPathFindingQuery Query(nullptr, *Environment.NavMesh, Environment.NavMeshOrigin, Environment.NavMeshOrigin);
 	FPathFindingResult Result = Environment.NavSys->FindPathSync(Query);
@@ -35,11 +37,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshPathfinding_Unreachable,
 
 bool FNavMeshPathfinding_Unreachable::RunTest(const FString& Parameters)
 {
-	FNavMeshTestEnvironment Environment;
-	if (!Environment.Setup(*this))
+	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
+	if (!SharedEnvironment)
 	{
 		return false;
 	}
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
 
 	const FVector FarPoint(1e7f, 1e7f, 1e7f);
 	FPathFindingQuery Query(nullptr, *Environment.NavMesh, Environment.NavMeshOrigin, FarPoint);
@@ -61,11 +64,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshPathfinding_StraightLine,
 
 bool FNavMeshPathfinding_StraightLine::RunTest(const FString& Parameters)
 {
-	FNavMeshTestEnvironment Environment;
-	if (!Environment.Setup(*this))
+	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
+	if (!SharedEnvironment)
 	{
 		return false;
 	}
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
 
 	const FVector PointA = Environment.NavMeshOrigin + FVector(200.f, 0.f, 0.f);
 	const FVector PointB = Environment.NavMeshOrigin - FVector(200.f, 0.f, 0.f);
@@ -97,11 +101,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshPathfinding_PathHasPoints,
 
 bool FNavMeshPathfinding_PathHasPoints::RunTest(const FString& Parameters)
 {
-	FNavMeshTestEnvironment Environment;
-	if (!Environment.Setup(*this))
+	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
+	if (!SharedEnvironment)
 	{
 		return false;
 	}
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
 
 	const FVector PointA = Environment.NavMeshOrigin + FVector(300.f, 0.f, 0.f);
 	const FVector PointB = Environment.NavMeshOrigin - FVector(300.f, 0.f, 0.f);
@@ -135,11 +140,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshPathfinding_WithFilter,
 
 bool FNavMeshPathfinding_WithFilter::RunTest(const FString& Parameters)
 {
-	FNavMeshTestEnvironment Environment;
-	if (!Environment.Setup(*this))
+	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
+	if (!SharedEnvironment)
 	{
 		return false;
 	}
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
 
 	// Create a filter with default area cost, verify pathfinding still works
 	FSharedNavQueryFilter Filter = MakeShareable(new FNavigationQueryFilter());

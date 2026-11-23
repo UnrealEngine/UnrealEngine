@@ -16,6 +16,9 @@
 #include "Misc/ConfigCacheIni.h"
 #include "ActorFactories/ActorFactory.h"
 #include "Builders/CubeBuilder.h"
+#include "Editor.h"
+#include "Templates/UniquePtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 namespace UE::Navigation::NavMeshTestUtils
 {
@@ -275,6 +278,99 @@ bool FNavMeshTestEnvironment::IsPointOnNavMesh(const FVector& Point) const
 	FNavLocation OutLocation;
 	const FVector Extent(50.f, 50.f, 250.f);
 	return NavMesh->ProjectPoint(Point, OutLocation, Extent);
+}
+
+namespace Private
+{
+	struct FSharedNavMeshTestState
+	{
+		TUniquePtr<FNavMeshTestEnvironment> Environment;
+		TWeakObjectPtr<UWorld> World;
+		TWeakObjectPtr<UNavigationSystemV1> NavSys;
+		TWeakObjectPtr<ARecastNavMesh> NavMesh;
+		FDelegateHandle TestStartHandle;
+		FDelegateHandle AfterAllTestsHandle;
+	};
+
+	FSharedNavMeshTestState& GetSharedNavMeshTestState()
+	{
+		static FSharedNavMeshTestState State;
+		return State;
+	}
+
+	// The config values set by the shared environment must not leak into the tests that run after the suite.
+	void HandleTestStart(FAutomationTestBase* Test)
+	{
+		if (!Test || !Test->GetBeautifiedTestName().StartsWith(TEXT("System.Navigation.NavMesh.")))
+		{
+			ResetSharedNavMeshTestEnvironment();
+		}
+	}
+
+	// Another test or a map load can replace the editor world between two tests, and the old world stays
+	// reachable through a weak pointer until the next GC, so the editor world is compared as well.
+	bool IsSharedNavMeshTestStateUsable(const FSharedNavMeshTestState& State)
+	{
+		const UWorld* World = State.World.Get();
+		const UNavigationSystemV1* NavSys = State.NavSys.Get();
+		const ARecastNavMesh* NavMesh = State.NavMesh.Get();
+		return State.Environment
+			&& World
+			&& NavSys
+			&& NavMesh
+			&& GEditor
+			&& GEditor->GetEditorWorldContext().World() == World
+			&& FNavigationSystem::GetCurrent<UNavigationSystemV1>(World) == NavSys
+			&& NavMesh->GetWorld() == World
+			&& NavMesh->GetNumActiveTiles() > 0;
+	}
+} // namespace Private
+
+const FNavMeshTestEnvironment* GetSharedNavMeshTestEnvironment(FAutomationTestBase& Test)
+{
+	Private::FSharedNavMeshTestState& State = Private::GetSharedNavMeshTestState();
+	if (Private::IsSharedNavMeshTestStateUsable(State))
+	{
+		return State.Environment.Get();
+	}
+
+	// Restore the config of the stale environment before the new one saves the values it overrides.
+	ResetSharedNavMeshTestEnvironment();
+
+	TUniquePtr<FNavMeshTestEnvironment> Environment = MakeUnique<FNavMeshTestEnvironment>();
+	if (!Environment->Setup(Test))
+	{
+		return nullptr;
+	}
+
+	State.World = Environment->World;
+	State.NavSys = Environment->NavSys;
+	State.NavMesh = Environment->NavMesh;
+	State.Environment = MoveTemp(Environment);
+	FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+	State.TestStartHandle = Framework.OnTestStartEvent.AddStatic(&Private::HandleTestStart);
+	State.AfterAllTestsHandle = Framework.OnAfterAllTestsEvent.AddStatic(&ResetSharedNavMeshTestEnvironment);
+	return State.Environment.Get();
+}
+
+void ResetSharedNavMeshTestEnvironment()
+{
+	Private::FSharedNavMeshTestState& State = Private::GetSharedNavMeshTestState();
+	FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+	if (State.TestStartHandle.IsValid())
+	{
+		Framework.OnTestStartEvent.Remove(State.TestStartHandle);
+		State.TestStartHandle.Reset();
+	}
+	if (State.AfterAllTestsHandle.IsValid())
+	{
+		Framework.OnAfterAllTestsEvent.Remove(State.AfterAllTestsHandle);
+		State.AfterAllTestsHandle.Reset();
+	}
+	State.Environment.Reset();
+	State.World.Reset();
+	State.NavSys.Reset();
+	State.NavMesh.Reset();
 }
 
 } // namespace UE::Navigation::NavMeshTestUtils

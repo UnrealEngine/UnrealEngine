@@ -6,6 +6,7 @@
 #if WITH_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR
 
 using UE::Navigation::NavMeshTestUtils::FNavMeshTestEnvironment;
+using UE::Navigation::NavMeshTestUtils::GetSharedNavMeshTestEnvironment;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshRandomPoint_WithinRadius,
 	"System.Navigation.NavMesh.RandomPoint.WithinRadius",
@@ -13,11 +14,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshRandomPoint_WithinRadius,
 
 bool FNavMeshRandomPoint_WithinRadius::RunTest(const FString& Parameters)
 {
-	FNavMeshTestEnvironment Environment;
-	if (!Environment.Setup(*this))
+	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
+	if (!SharedEnvironment)
 	{
 		return false;
 	}
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
 
 	constexpr float Radius = 500.f;
 	constexpr int32 NumSamples = 10;
@@ -49,11 +51,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshRandomPoint_AllOnNavMesh,
 
 bool FNavMeshRandomPoint_AllOnNavMesh::RunTest(const FString& Parameters)
 {
-	FNavMeshTestEnvironment Environment;
-	if (!Environment.Setup(*this))
+	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
+	if (!SharedEnvironment)
 	{
 		return false;
 	}
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
 
 	constexpr float Radius = 800.f;
 	constexpr int32 NumSamples = 10;

@@ -6,6 +6,7 @@
 #if WITH_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR
 
 using UE::Navigation::NavMeshTestUtils::FNavMeshTestEnvironment;
+using UE::Navigation::NavMeshTestUtils::GetSharedNavMeshTestEnvironment;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshQuery_MoveAlongSurface,
 	"System.Navigation.NavMesh.Query.MoveAlongSurface",
@@ -13,11 +14,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshQuery_MoveAlongSurface,
 
 bool FNavMeshQuery_MoveAlongSurface::RunTest(const FString& Parameters)
 {
-	FNavMeshTestEnvironment Environment;
-	if (!Environment.Setup(*this))
+	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
+	if (!SharedEnvironment)
 	{
 		return false;
 	}
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
 
 	// Project start point to get a valid FNavLocation with NodeRef
 	FNavLocation StartLoc;
@@ -61,11 +63,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshQuery_CalcPathLength,
 
 bool FNavMeshQuery_CalcPathLength::RunTest(const FString& Parameters)
 {
-	FNavMeshTestEnvironment Environment;
-	if (!Environment.Setup(*this))
+	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
+	if (!SharedEnvironment)
 	{
 		return false;
 	}
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
 
 	const FVector PointA = Environment.NavMeshOrigin + FVector(200.f, 0.f, 0.f);
 	const FVector PointB = Environment.NavMeshOrigin - FVector(200.f, 0.f, 0.f);
@@ -100,11 +103,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshQuery_CalcPathCost,
 
 bool FNavMeshQuery_CalcPathCost::RunTest(const FString& Parameters)
 {
-	FNavMeshTestEnvironment Environment;
-	if (!Environment.Setup(*this))
+	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
+	if (!SharedEnvironment)
 	{
 		return false;
 	}
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
 
 	const FVector PointA = Environment.NavMeshOrigin + FVector(200.f, 0.f, 0.f);
 	const FVector PointB = Environment.NavMeshOrigin - FVector(200.f, 0.f, 0.f);

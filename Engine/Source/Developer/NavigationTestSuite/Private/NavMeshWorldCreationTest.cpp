@@ -8,6 +8,7 @@
 #include "NavMeshTestWorld.h"
 
 using UE::Navigation::NavMeshTestUtils::FNavMeshTestEnvironment;
+using UE::Navigation::NavMeshTestUtils::GetSharedNavMeshTestEnvironment;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshWorldCreation_Exists,
 	"System.Navigation.NavMesh.Setup.TilesExist",
@@ -15,11 +16,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshWorldCreation_Exists,
 
 bool FNavMeshWorldCreation_Exists::RunTest(const FString& Parameters)
 {
-	FNavMeshTestEnvironment Environment;
-	if (!Environment.Setup(*this))
+	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
+	if (!SharedEnvironment)
 	{
 		return false;
 	}
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
 
 	TestTrue(TEXT("NavMesh should have tiles"), Environment.NavMesh->GetNumActiveTiles() > 0);
 	TestTrue(TEXT("Origin should be on navmesh"), Environment.IsPointOnNavMesh(Environment.NavMeshOrigin));
@@ -33,6 +35,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshWorldCreation_RebuildAfterCleanup,
 
 bool FNavMeshWorldCreation_RebuildAfterCleanup::RunTest(const FString& Parameters)
 {
+	// Cleans up the navmesh, so it cannot use the shared environment.
 	FNavMeshTestEnvironment Environment;
 	if (!Environment.Setup(*this))
 	{
@@ -53,11 +56,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshWorldCreation_Pathfinding,
 
 bool FNavMeshWorldCreation_Pathfinding::RunTest(const FString& Parameters)
 {
-	FNavMeshTestEnvironment Environment;
-	if (!Environment.Setup(*this))
+	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
+	if (!SharedEnvironment)
 	{
 		return false;
 	}
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
 
 	const FVector PointA = Environment.NavMeshOrigin + FVector(500.f, 0.f, 0.f);
 	const FVector PointB = Environment.NavMeshOrigin - FVector(500.f, 0.f, 0.f);
@@ -84,11 +88,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshWorldCreation_Projection,
 
 bool FNavMeshWorldCreation_Projection::RunTest(const FString& Parameters)
 {
-	FNavMeshTestEnvironment Environment;
-	if (!Environment.Setup(*this))
+	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
+	if (!SharedEnvironment)
 	{
 		return false;
 	}
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
 
 	FNavLocation ProjectedLoc;
 	const FVector TestPoint(0.f, 0.f, 50.f);

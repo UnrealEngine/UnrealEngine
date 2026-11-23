@@ -6,6 +6,7 @@
 #if WITH_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR
 
 using UE::Navigation::NavMeshTestUtils::FNavMeshTestEnvironment;
+using UE::Navigation::NavMeshTestUtils::GetSharedNavMeshTestEnvironment;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshRaycast_SamePoint,
 	"System.Navigation.NavMesh.Raycast.SamePoint",
@@ -13,11 +14,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshRaycast_SamePoint,
 
 bool FNavMeshRaycast_SamePoint::RunTest(const FString& Parameters)
 {
-	FNavMeshTestEnvironment Environment;
-	if (!Environment.Setup(*this))
+	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
+	if (!SharedEnvironment)
 	{
 		return false;
 	}
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
 
 	FVector HitLocation;
 	const bool bHit = ARecastNavMesh::NavMeshRaycast(
@@ -35,11 +37,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshRaycast_OffNavMesh,
 
 bool FNavMeshRaycast_OffNavMesh::RunTest(const FString& Parameters)
 {
-	FNavMeshTestEnvironment Environment;
-	if (!Environment.Setup(*this))
+	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
+	if (!SharedEnvironment)
 	{
 		return false;
 	}
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
 
 	const FVector FarPoint = Environment.NavMeshOrigin + FVector(1e6f, 0.f, 0.f);
 	FVector HitLocation;
@@ -58,11 +61,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshRaycast_ClearPath,
 
 bool FNavMeshRaycast_ClearPath::RunTest(const FString& Parameters)
 {
-	FNavMeshTestEnvironment Environment;
-	if (!Environment.Setup(*this))
+	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
+	if (!SharedEnvironment)
 	{
 		return false;
 	}
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
 
 	// Short raycast near the center of the flat floor - should be clear
 	const FVector PointA = Environment.NavMeshOrigin + FVector(50.f, 0.f, 0.f);

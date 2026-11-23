@@ -79,6 +79,17 @@ private:
 	TArray<FSavedConfigEntry> SavedConfigValues;
 };
 
+// Returns the environment shared by the read-only NavMesh tests, or null after reporting an error on Test.
+// Building a world costs seconds, so it is built on first use and rebuilt only when the editor world, the
+// navigation system, or the navmesh it holds changed since. Tests using it must not change the world, the
+// navmesh, or the navigation config; such a test sets up its own FNavMeshTestEnvironment instead.
+// The config values set by Setup stay set until a test outside System.Navigation.NavMesh starts or the
+// automation session ends.
+const FNavMeshTestEnvironment* GetSharedNavMeshTestEnvironment(FAutomationTestBase& Test);
+
+// Destroys the shared environment and restores the config values it set.
+void ResetSharedNavMeshTestEnvironment();
+
 } // namespace UE::Navigation::NavMeshTestUtils
 
 #endif // WITH_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR
