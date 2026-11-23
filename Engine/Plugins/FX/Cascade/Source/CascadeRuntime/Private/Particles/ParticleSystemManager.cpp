@@ -282,6 +282,7 @@ FParticleSystemWorldManager::FParticleSystemWorldManager(UWorld* InWorld)
 	}
 
 	PostGarbageCollectHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddRaw(this, &FParticleSystemWorldManager::HandlePostGarbageCollect);
+	PreGarbageCollectHandle = FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddRaw(this, &FParticleSystemWorldManager::HandlePreGarbageCollect);
 }
 
 FParticleSystemWorldManager::~FParticleSystemWorldManager()
@@ -361,11 +362,19 @@ void FParticleSystemWorldManager::HandlePostGarbageCollect()
 	}
 }
 
+void FParticleSystemWorldManager::HandlePreGarbageCollect()
+{
+	// Unregistering only flags a component, which would otherwise keep its level alive through this GC.
+	// Like HandlePostGarbageCollect, this assumes no GC starts while a tick group runs: dispatched async ticks hold handles into these arrays.
+	ClearPendingUnregister();
+}
+
 void FParticleSystemWorldManager::Cleanup()
 {
 	UE_LOGF(LogParticles, Verbose, "| FParticleSystemWorldManager::Cleanup() | %p |", this);
 
 	FCoreUObjectDelegates::GetPostGarbageCollect().Remove(PostGarbageCollectHandle);
+	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Remove(PreGarbageCollectHandle);
 
 	// Clear out pending particle system components.
 	for (UParticleSystemComponent* PendingRegisterPSC : PendingRegisterPSCs)
@@ -470,7 +479,7 @@ void FParticleSystemWorldManager::UnregisterComponent(UParticleSystemComponent* 
 		{
 			FPSCTickData& TickData = PSCTickData[Handle];
 
-			//Don't remove us immediately from the arrays as this can occur mid tick. Just mark us for removal next frame.
+			//Don't remove us immediately from the arrays as this can occur mid tick. Just mark us for removal at the next garbage collect or next frame, whichever comes first.
 			TickData.bPendingUnregister = true;
 			PSC->SetPendingManagerRemove(true);
 			TickData.bPendingReregister = false;//Clear if we were due for re register.

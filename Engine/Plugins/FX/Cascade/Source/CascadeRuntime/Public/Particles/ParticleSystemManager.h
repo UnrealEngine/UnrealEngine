@@ -44,7 +44,7 @@ struct FPSCTickData
 
 	/** True if this PSC can have it's concurrent tick run on task threads. If not, everything is done on the GT. */
  	uint8 bCanTickConcurrent : 1;
-	/** True if we've unregistered during this frame. Skips the tick this frame and will remove from the lists next frame. */
+	/** True if we've unregistered during this frame. Skips the tick this frame and will remove from the lists at the next garbage collect or next frame, whichever comes first. */
 	uint8 bPendingUnregister : 1;
 	/** True if we've been registered on the same frame we've just unregistered. These need to be immediately re-registered once they've been removed. */
 	uint8 bPendingReregister : 1;
@@ -151,6 +151,9 @@ protected:
 	/** Clean up dead components post GC */
 	void HandlePostGarbageCollect();
 
+	/** Drop unregistered components before GC, so they don't keep their level alive until the next tick */
+	void HandlePreGarbageCollect();
+
 
 private:
 
@@ -192,6 +195,8 @@ private:
 
 	/** Callback to remove and PSCs that the GC frees. */
 	FDelegateHandle PostGarbageCollectHandle;
+
+	FDelegateHandle PreGarbageCollectHandle;
 
 	FPSCManagerAsyncTickBatch AsyncTickBatch;
 
