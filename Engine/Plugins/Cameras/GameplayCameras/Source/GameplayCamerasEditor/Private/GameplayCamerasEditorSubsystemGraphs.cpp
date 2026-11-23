@@ -370,7 +370,8 @@ TArray<FName> UGameplayCamerasEditorSubsystem::GetCameraGraphNames(UObject* Asse
 	using namespace UE::Cameras::Private::Graphs;
 
 	TArray<FName> Names;
-	if (!CheckAssetAccess(Asset, false))
+	// CheckAssetAccess raises for None; testing Asset too lets static analysis see that it is set below.
+	if (!CheckAssetAccess(Asset, false) || Asset == nullptr)
 	{
 		return Names;
 	}
