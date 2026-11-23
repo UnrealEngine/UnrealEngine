@@ -318,11 +318,16 @@ bool FGameplayCamerasGraphScriptingTests::RunTest(const FString& Parameters)
 	const FName SharedTransitions(TEXT("SharedTransitions"));
 	UCameraRigTransition* SharedTransition = Cast<UCameraRigTransition>(
 		Subsystem->AddCameraGraphNode(CameraAsset.Get(), SharedTransitions, UCameraRigTransition::StaticClass(), FVector2D(300, 0)));
+	if (SharedTransition == nullptr)
+	{
+		AddError(TEXT("AddCameraGraphNode adds a transition to a camera asset's shared transitions"));
+		return false;
+	}
 	TestEqual(TEXT("A shared enter transition pin is added"),
 		Subsystem->AddCameraGraphArrayPin(CameraAsset.Get(), SharedTransitions, CameraAsset.Get(), TEXT("EnterTransitions"), -1), FString(TEXT("EnterTransitions[0]")));
 	Subsystem->ConnectCameraGraphPins(CameraAsset.Get(), SharedTransitions, CameraAsset.Get(), TEXT("EnterTransitions[0]"), SharedTransition, TEXT("Self"));
 	TestTrue(TEXT("The camera asset has the shared enter transition"),
-		SharedTransition && CameraAsset->GetEnterTransitions().Num() == 1 && CameraAsset->GetEnterTransitions()[0] == SharedTransition);
+		CameraAsset->GetEnterTransitions().Num() == 1 && CameraAsset->GetEnterTransitions()[0] == SharedTransition);
 
 	TStrongObjectPtr<UCameraShakeAsset> Shake(NewObject<UCameraShakeAsset>(GetTransientPackage(), NAME_None, RF_Transactional));
 	TestEqual(TEXT("A camera shake has a node tree"), Subsystem->GetCameraGraphNames(Shake.Get()), TArray<FName>{ NodeTree });
