@@ -4,16 +4,24 @@
 #include "TestPALLog.h"
 #include "Parent.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/FileHelper.h"
+#include "Misc/FeedbackContext.h"
 #include "Misc/Guid.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "Stats/StatsMisc.h"
+#include "HAL/FileManager.h"
+#include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformCrashContext.h"
+#include "HAL/PlatformFileManager.h"
 #include "GenericPlatform/GenericApplication.h"
 
 #include "TestDirectoryWatcher.h"
-#include "RequiredProgramMainCPPInclude.h"
+#include "TestPALLoop.h"
 #include "HAL/MallocPoisonProxy.h"
 #include "HAL/ThreadSafeCounter64.h"
 
@@ -22,7 +30,7 @@
 
 DEFINE_LOG_CATEGORY(LogTestPAL);
 
-IMPLEMENT_APPLICATION(TestPAL, "TestPAL");
+IMPLEMENT_PROGRAM_MODULE(TestPAL, "TestPAL");
 
 #define ARG_PROC_TEST                     "proc"
 #define ARG_PROC_TEST_CHILD               "proc-child"
@@ -72,7 +80,7 @@ int32 ProcRunAsChild(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 
 	// set a random delay pretending to do some useful work up to a minute. 
 	srand(FPlatformProcess::GetCurrentProcessId());
@@ -94,8 +102,6 @@ int32 ProcRunAsChild(const TCHAR* CommandLine)
 
 	UE_LOGF(LogTestPAL, Display, "Child (pid %d) finished work.", FPlatformProcess::GetCurrentProcessId());
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 	return 0;
 }
 
@@ -107,7 +113,7 @@ int32 ProcRunAsParent(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 	UE_LOGF(LogTestPAL, Display, "Running proc test as parent.");
 
 	// Run child instance continuously
@@ -118,8 +124,6 @@ int32 ProcRunAsParent(const TCHAR* CommandLine)
 
 	UE_LOGF(LogTestPAL, Display, "Parent quit.");
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 	return 0;
 }
 
@@ -132,7 +136,7 @@ int32 ProcKillTreeRunAsGrandchild(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 	UE_LOGF(LogTestPAL, Display, "Running proc-killtree test as grandchild (pid %d), spinning until killed.",
 		FPlatformProcess::GetCurrentProcessId());
 
@@ -141,8 +145,6 @@ int32 ProcKillTreeRunAsGrandchild(const TCHAR* CommandLine)
 		FPlatformProcess::Sleep(0.25f);
 	}
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 	return 0;
 }
 
@@ -155,14 +157,12 @@ int32 ProcKillTreeRunAsChild(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 
 	FString PidFilePath;
 	if (!FParse::Value(CommandLine, TEXT("pidfile="), PidFilePath))
 	{
 		UE_LOGF(LogTestPAL, Error, "proc-killtree-child requires a -pidfile=<path> argument.");
-		FEngineLoop::AppPreExit();
-		FEngineLoop::AppExit();
 		return 1;
 	}
 
@@ -177,8 +177,6 @@ int32 ProcKillTreeRunAsChild(const TCHAR* CommandLine)
 	if (!GrandchildHandle.IsValid())
 	{
 		UE_LOGF(LogTestPAL, Error, "proc-killtree-child: failed to spawn grandchild.");
-		FEngineLoop::AppPreExit();
-		FEngineLoop::AppExit();
 		return 1;
 	}
 
@@ -192,8 +190,6 @@ int32 ProcKillTreeRunAsChild(const TCHAR* CommandLine)
 		FPlatformProcess::TerminateProc(GrandchildHandle, true);
 		FPlatformProcess::WaitForProc(GrandchildHandle);
 		FPlatformProcess::CloseProc(GrandchildHandle);
-		FEngineLoop::AppPreExit();
-		FEngineLoop::AppExit();
 		return 1;
 	}
 
@@ -206,8 +202,6 @@ int32 ProcKillTreeRunAsChild(const TCHAR* CommandLine)
 	FPlatformProcess::WaitForProc(GrandchildHandle);
 	FPlatformProcess::CloseProc(GrandchildHandle);
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 	return 0;
 }
 
@@ -221,7 +215,7 @@ int32 ProcKillTreeRunAsParent(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 	UE_LOGF(LogTestPAL, Display, "Running proc-killtree test as parent (pid %d).",
 		FPlatformProcess::GetCurrentProcessId());
 
@@ -240,8 +234,6 @@ int32 ProcKillTreeRunAsParent(const TCHAR* CommandLine)
 	if (!ChildHandle.IsValid())
 	{
 		UE_LOGF(LogTestPAL, Error, "Failed to spawn child process.");
-		FEngineLoop::AppPreExit();
-		FEngineLoop::AppExit();
 		return 1;
 	}
 
@@ -260,8 +252,6 @@ int32 ProcKillTreeRunAsParent(const TCHAR* CommandLine)
 			FPlatformProcess::WaitForProc(ChildHandle);
 			FPlatformProcess::CloseProc(ChildHandle);
 			IFileManager::Get().Delete(*PidFilePath);
-			FEngineLoop::AppPreExit();
-			FEngineLoop::AppExit();
 			return 1;
 		}
 		FPlatformProcess::Sleep(0.05f);
@@ -279,8 +269,6 @@ int32 ProcKillTreeRunAsParent(const TCHAR* CommandLine)
 		FPlatformProcess::WaitForProc(ChildHandle);
 		FPlatformProcess::CloseProc(ChildHandle);
 		IFileManager::Get().Delete(*PidFilePath);
-		FEngineLoop::AppPreExit();
-		FEngineLoop::AppExit();
 		return 1;
 	}
 
@@ -292,8 +280,6 @@ int32 ProcKillTreeRunAsParent(const TCHAR* CommandLine)
 		FPlatformProcess::WaitForProc(ChildHandle);
 		FPlatformProcess::CloseProc(ChildHandle);
 		IFileManager::Get().Delete(*PidFilePath);
-		FEngineLoop::AppPreExit();
-		FEngineLoop::AppExit();
 		return 1;
 	}
 	UE_LOGF(LogTestPAL, Display, "Grandchild PID is %u. Verifying both processes are running before the kill.",
@@ -305,8 +291,6 @@ int32 ProcKillTreeRunAsParent(const TCHAR* CommandLine)
 		UE_LOGF(LogTestPAL, Error, "Child (pid %u) is not running before TerminateProc - test invalid.", ChildPid);
 		FPlatformProcess::CloseProc(ChildHandle);
 		IFileManager::Get().Delete(*PidFilePath);
-		FEngineLoop::AppPreExit();
-		FEngineLoop::AppExit();
 		return 1;
 	}
 
@@ -317,8 +301,6 @@ int32 ProcKillTreeRunAsParent(const TCHAR* CommandLine)
 		FPlatformProcess::WaitForProc(ChildHandle);
 		FPlatformProcess::CloseProc(ChildHandle);
 		IFileManager::Get().Delete(*PidFilePath);
-		FEngineLoop::AppPreExit();
-		FEngineLoop::AppExit();
 		return 1;
 	}
 
@@ -382,8 +364,6 @@ int32 ProcKillTreeRunAsParent(const TCHAR* CommandLine)
 			ChildPid, GrandchildPid);
 	}
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 	return (bChildDead && bGrandchildDead) ? 0 : 1;
 }
 
@@ -398,7 +378,7 @@ int32 ProcOpenProcessTest(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 
 	UE_LOGF(LogTestPAL, Display, "Running proc-openprocess test (pid %d).",
 		FPlatformProcess::GetCurrentProcessId());
@@ -412,8 +392,6 @@ int32 ProcOpenProcessTest(const TCHAR* CommandLine)
 	if (!SpawnHandle.IsValid())
 	{
 		UE_LOGF(LogTestPAL, Error, "FAILED: could not spawn child process.");
-		FEngineLoop::AppPreExit();
-		FEngineLoop::AppExit();
 		return 1;
 	}
 
@@ -428,8 +406,6 @@ int32 ProcOpenProcessTest(const TCHAR* CommandLine)
 		FPlatformProcess::TerminateProc(SpawnHandle, true);
 		FPlatformProcess::WaitForProc(SpawnHandle);
 		FPlatformProcess::CloseProc(SpawnHandle);
-		FEngineLoop::AppPreExit();
-		FEngineLoop::AppExit();
 		return 1;
 	}
 
@@ -441,8 +417,6 @@ int32 ProcOpenProcessTest(const TCHAR* CommandLine)
 		FPlatformProcess::WaitForProc(SpawnHandle);
 		FPlatformProcess::CloseProc(SpawnHandle);
 		FPlatformProcess::CloseProc(OpenHandle);
-		FEngineLoop::AppPreExit();
-		FEngineLoop::AppExit();
 		return 1;
 	}
 
@@ -465,8 +439,6 @@ int32 ProcOpenProcessTest(const TCHAR* CommandLine)
 		FPlatformProcess::CloseProc(OpenHandle);
 		// SpawnHandle was already reaped via WaitForProc above; just close it.
 		FPlatformProcess::CloseProc(SpawnHandle);
-		FEngineLoop::AppPreExit();
-		FEngineLoop::AppExit();
 		return 1;
 	}
 
@@ -475,8 +447,6 @@ int32 ProcOpenProcessTest(const TCHAR* CommandLine)
 	FPlatformProcess::CloseProc(OpenHandle);
 	FPlatformProcess::CloseProc(SpawnHandle);
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 	return 0;
 }
 
@@ -510,7 +480,7 @@ int32 CaseTest(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 	
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 	UE_LOGF(LogTestPAL, Display, "Running case sensitivity test.");
 	
 	TestCaseInsensitiveFile(TEXT("Test.Test"), TEXT("teSt.teSt"));
@@ -521,8 +491,6 @@ int32 CaseTest(const TCHAR* CommandLine)
 
 	TestCaseInsensitiveFile(AbsFile, AbsFileUpper);
 	
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 	return 0;
 }
 
@@ -534,7 +502,7 @@ int32 MessageBoxTest(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 	UE_LOGF(LogTestPAL, Display, "Running message box test.");
 	
 	FString Display(TEXT("I am a big big string in a big big game, it's not a big big thing if you print me. But I do do feel that I do do will be displayed wrong, displayed wrong...  or not."));
@@ -543,8 +511,6 @@ int32 MessageBoxTest(const TCHAR* CommandLine)
 
 	UE_LOGF(LogTestPAL, Display, "MessageBoxExt result: %d.", static_cast<int32>(Result));
 	
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 	return 0;
 }
 
@@ -603,7 +569,7 @@ int32 ThreadSingletonTest(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 	UE_LOGF(LogTestPAL, Display, "Running thread singleton test.");
 
 	const int kNumTestThreads = 10;
@@ -632,8 +598,6 @@ int32 ThreadSingletonTest(const TCHAR* CommandLine)
 		RunnableArray[Idx] = nullptr;
 	}
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 	return 0;
 }
 
@@ -654,7 +618,7 @@ int32 SysInfoTest(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 	UE_LOGF(LogTestPAL, Display, "Running system info test.");
 
 	bool bIsRunningOnBattery = FPlatformMisc::IsRunningOnBattery();
@@ -700,8 +664,6 @@ int32 SysInfoTest(const TCHAR* CommandLine)
 	}
 #endif // PLATFORM_LINUX
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 	return 0;
 }
 
@@ -713,7 +675,7 @@ int32 CrashTest(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 	UE_LOGF(LogTestPAL, Display, "Running crash test (this should not exit).");
 
 	UE_LOG_CONTEXT("FunctionName", "CrashTest");
@@ -745,8 +707,6 @@ int32 CrashTest(const TCHAR* CommandLine)
 		*(int *)0x10 = 0x11;
 	}
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 	return 0;
 }
 
@@ -758,7 +718,7 @@ int32 EnsureTest(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 	UE_LOGF(LogTestPAL, Display, "Running ensure test.");
 
 	// try ensures first (each ensure fires just once)
@@ -866,8 +826,6 @@ int32 EnsureTest(const TCHAR* CommandLine)
 
 	}
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 	return 0;
 }
 
@@ -879,7 +837,7 @@ int32 StringPrecisionTest(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 	UE_LOGF(LogTestPAL, Display, "Running string precision test.");
 
 	const FString TestString(TEXT("TestString"));
@@ -896,8 +854,6 @@ int32 StringPrecisionTest(const TCHAR* CommandLine)
 		++Width;
 	}
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 	return 0;
 }
 
@@ -909,7 +865,7 @@ int32 DynamicLibraryTest(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 	UE_LOGF(LogTestPAL, Display, "Attempting to load Steam library");
 
 	FString RootSteamPath;
@@ -967,8 +923,6 @@ int32 DynamicLibraryTest(const TCHAR* CommandLine)
 		SteamDLLHandle = nullptr;
 	}
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 	return 0;
 }
 
@@ -982,7 +936,7 @@ int32 GetAllocationSizeTest(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 	UE_LOGF(LogTestPAL, Display, "Running GMalloc->GetAllocationSize() test.");
 
 	struct Allocation
@@ -1073,8 +1027,6 @@ int32 GetAllocationSizeTest(const TCHAR* CommandLine)
 
 	Allocs.Empty();
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 	return 0;
 }
 
@@ -1086,7 +1038,7 @@ int32 StringsAllocationTest(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 	UE_LOGF(LogTestPAL, Display, "Running StringsAllocationTest test.");
 
 	const int32 NumOfStrings = 1000000;
@@ -1113,7 +1065,6 @@ int32 StringsAllocationTest(const TCHAR* CommandLine)
 	delete [] Strings;
 
 	// UE::Private::GMalloc = OldGMalloc;
-	FEngineLoop::AppExit();
 	return 0;
 }
 
@@ -1162,7 +1113,7 @@ int32 CreateGuidTest(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 	UE_LOGF(LogTestPAL, Display, "Running CreateGuid test.");
 
 	TArray<FRunnable*> RunnableArray;
@@ -1242,7 +1193,6 @@ int32 CreateGuidTest(const TCHAR* CommandLine)
 	}
 
 	// UE::Private::GMalloc = OldGMalloc;
-	FEngineLoop::AppExit();
 	return 0;
 }
 
@@ -1354,7 +1304,7 @@ int32 MallocThreadingTest(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 
 	TArray<FRunnable*> RunnableArray;
 	TArray<FRunnableThread*> ThreadArray;
@@ -1435,8 +1385,6 @@ int32 MallocThreadingTest(const TCHAR* CommandLine)
 	UE_LOGF(LogTestPAL, Display, "Peak used resident RAM: %llu MB (%llu KB, %llu bytes)", Stats.PeakUsedPhysical / (1024 * 1024), Stats.PeakUsedPhysical / 1024, Stats.PeakUsedPhysical);
 	UE_LOGF(LogTestPAL, Display, "Peak used virtual RAM:  %llu MB (%llu KB, %llu bytes)", Stats.PeakUsedVirtual / (1024 * 1024), Stats.PeakUsedVirtual / 1024, Stats.PeakUsedVirtual);
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 	return 0;
 }
 
@@ -1579,7 +1527,7 @@ int32 MallocReplayTest(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 
 	FString ReplayFileName;
 	if (FParse::Value(CommandLine, TEXT("replayfile="), ReplayFileName))
@@ -1599,8 +1547,6 @@ int32 MallocReplayTest(const TCHAR* CommandLine)
 		UE_LOGF(LogTestPAL, Error, "No file to replay. Pass -replayfile=PathToFile.txt");
 	}
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 	return 0;
 }
 
@@ -1687,7 +1633,7 @@ int32 ThreadPriorityTest(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 
 	UE_LOGF(LogTestPAL, Display, "Accepted options:");
 	UE_LOGF(LogTestPAL, Display, "    -secondstorun=N (for how long to run)");
@@ -1800,8 +1746,6 @@ int32 ThreadPriorityTest(const TCHAR* CommandLine)
 			AllThreadsTimes[Prio]);
 	}
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 	return 0;
 }
 
@@ -1880,7 +1824,7 @@ int32 InlineCallstacksTest(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 
 	/*  Three unique cases that we can only test two:
 	 *
@@ -1969,7 +1913,7 @@ int32 ThreadTraceTest(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 
 	// Dump the callstack/backtrace of the thread that is running
 	{
@@ -1989,8 +1933,6 @@ int32 ThreadTraceTest(const TCHAR* CommandLine)
 		delete ThreadStackTest;
 	}
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 
 	return 0;
 }
@@ -2076,13 +2018,10 @@ int32 StackWalkIgnoreCountTest(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 
 	const int32 NumFailures = TestPAL::StackWalk::Outer();
 	UE_LOGF(LogTestPAL, Display, "StackWalk IgnoreCount test: %d failure(s)", NumFailures);
-
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 
 	return NumFailures == 0 ? 0 : 1;
 #else
@@ -2098,7 +2037,7 @@ int32 ForkTest(const TCHAR* CommandLine)
 		FPlatformCrashContext::SetHandler(nullptr);
 		FPlatformMisc::SetGracefulTerminationHandler();
 
-		GEngineLoop.PreInit(CommandLine);
+		FTestPALLoop Loop(CommandLine);
 
 		if (FPlatformProcess::SupportsMultithreading())
 		{
@@ -2120,15 +2059,12 @@ int32 ForkTest(const TCHAR* CommandLine)
 				UE_LOGF(LogTestPAL, Display, "Parent process: %d IsChildProcess: %d", FPlatformProcess::GetCurrentProcessId(), FForkProcessHelper::IsForkedChildProcess());
 			}
 		}
-
-		FEngineLoop::AppPreExit();
-		FEngineLoop::AppExit();
 	}
 
 	return 0;
 }
 
-/** 
+/**
  * Launch the external tool as a process and wait for it to complete
  *
  * Set executable and parameters via something like:
@@ -2144,7 +2080,7 @@ int32 ExecProcessTest(const TCHAR *CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 
 	if (!FParse::Value(CommandLine, TEXT("exe="), Exe))
 	{
@@ -2167,8 +2103,6 @@ int32 ExecProcessTest(const TCHAR *CommandLine)
 	UE_LOGF(LogTestPAL, Display, "  StdOut:%ls", *OutStdOut);
 	UE_LOGF(LogTestPAL, Display, "  StdErr:%ls", *OutStdErr);
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 
 	return 0;
 }
@@ -2182,7 +2116,7 @@ int32 FileKeepOpenTest(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 
 	FString FileName;
 	if (!FParse::Value(CommandLine, TEXT("-file="), FileName))
@@ -2213,8 +2147,6 @@ int32 FileKeepOpenTest(const TCHAR* CommandLine)
 		UE_LOGF(LogTestPAL, Display, "IsEngineExitRequested = %d", IsEngineExitRequested());
 	}
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 
 	return 0;
 }
@@ -2228,7 +2160,7 @@ int32 FileReplaceOpenTest(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 
 	FString FileSourceName;
 	if (!FParse::Value(CommandLine, TEXT("-filesource="), FileSourceName))
@@ -2262,8 +2194,6 @@ int32 FileReplaceOpenTest(const TCHAR* CommandLine)
 		UE_LOGF(LogTestPAL, Display, "Successfully replaced file '%ls'!", *FileTargetName);
 	}
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 
 	return 0;
 }
@@ -2278,7 +2208,7 @@ int32 FileDeleteMappedTest(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 
 	FString MmappedFile = FPaths::CreateTempFilename(TEXT("."));
 
@@ -2339,8 +2269,6 @@ int32 FileDeleteMappedTest(const TCHAR* CommandLine)
 		UE_LOGF(LogTestPAL, Display, "Successfully deleted file '%ls' on a %lld try!", *MmappedFile, NumTry);
 	}
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 
 	return 0;
 }
@@ -2351,7 +2279,7 @@ int32 CmdlineParseTest(const TCHAR *CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 	
 	void* ReadPipe = nullptr;
 	void* WritePipe = nullptr;
@@ -2389,8 +2317,6 @@ int32 CmdlineParseTest(const TCHAR *CommandLine)
 
 	UE_LOGF(LogTestPAL, Display, "Parse command line test %ls", (NotOk)?TEXT("failed!"):TEXT("succeeded!"));
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 
 	return NotOk;
 }
@@ -2535,7 +2461,7 @@ int32 MultiplexedMain(int32 ArgC, char* ArgV[])
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 	
-	GEngineLoop.PreInit(*TestPAL::CommandLine);
+	FTestPALLoop Loop(*TestPAL::CommandLine);
 	UE_LOGF(LogTestPAL, Warning, "Unable to find any known test name, no test started.");
 
 	UE_LOGF(LogTestPAL, Warning, "");
@@ -2577,8 +2503,6 @@ int32 MultiplexedMain(int32 ArgC, char* ArgV[])
 	UE_LOGF(LogTestPAL, Warning, "");
 	UE_LOGF(LogTestPAL, Warning, "Pass one of those to run an appropriate test.");
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 	return 1;
 }
 

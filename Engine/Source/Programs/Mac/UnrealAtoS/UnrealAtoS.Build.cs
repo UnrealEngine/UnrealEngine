@@ -6,14 +6,13 @@ public class UnrealAtoS : ModuleRules
 {
 	public UnrealAtoS( ReadOnlyTargetRules Target ) : base(Target)
 	{
-		PrivateDependencyModuleNames.Add("MainLoop");
-		PrivateIncludePathModuleNames.Add( "Launch" );
 		bRequiresPlatformSDK = true;
-	
+
 		PrivateDependencyModuleNames.AddRange(
-			new string[] 
-			{ 
+			new string[]
+			{
 				"Core",
+				"MainLoop",
 				"Projects",
                 "ApplicationCore"
 			}

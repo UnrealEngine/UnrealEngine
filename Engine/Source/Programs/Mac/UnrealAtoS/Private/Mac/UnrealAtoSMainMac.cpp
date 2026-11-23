@@ -3,24 +3,29 @@
 #include "UnrealAtoSApp.h"
 
 #include "CoreMinimal.h"
-#include "RequiredProgramMainCPPInclude.h"
 #include "HAL/ExceptionHandling.h"
 #include "HAL/PlatformCrashContext.h"
+#include "Modules/ModuleManager.h"
 
-IMPLEMENT_APPLICATION( UnrealAtoS, "UnrealAtoS" )
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
+
+IMPLEMENT_PROGRAM_MODULE( UnrealAtoS, "UnrealAtoS" )
 
  // Main entry point to the application
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
+	using namespace UE::MainLoop;
+
 	FPlatformMisc::SetGracefulTerminationHandler();
 	FPlatformCrashContext::SetHandler(nullptr);
-	
-	GEngineLoop.PreInit( ArgC, ArgV );
 
-	const int32 Result = RunUnrealAtoS( ArgC, ArgV );
-	
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
-	
-	return Result;
+	FContext Context( ArgC, ArgV );
+	FLoop Loop( Context );
+	AddProgramSteps( Loop );
+	if ( !Loop.Init() )
+	{
+		return Context.GetExitCode();
+	}
+
+	return RunUnrealAtoS( ArgC, ArgV );
 }

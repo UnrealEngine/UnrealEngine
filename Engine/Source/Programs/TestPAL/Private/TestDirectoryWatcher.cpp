@@ -6,9 +6,9 @@
 
 #include "IDirectoryWatcher.h"
 #include "DirectoryWatcherModule.h"
-#include "LaunchEngineLoop.h"	// GEngineLoop
 #include "Modules/ModuleManager.h"
 #include "TestPALLog.h"
+#include "TestPALLoop.h"
 #include "HAL/PlatformCrashContext.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
@@ -114,7 +114,7 @@ int32 DirectoryWatcherTest(const TCHAR* CommandLine)
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
-	GEngineLoop.PreInit(CommandLine);
+	FTestPALLoop Loop(CommandLine);
 	UE_LOGF(LogTestPAL, Display, "Running directory watcher test.");
 
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
@@ -194,8 +194,6 @@ int32 DirectoryWatcherTest(const TCHAR* CommandLine)
 		UE_LOGF(LogTestPAL, Fatal, "Could not create test directory %ls.", *TestDir);
 	}
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
 	return 0;
 }
 

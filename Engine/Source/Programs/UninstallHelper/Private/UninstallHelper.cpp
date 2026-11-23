@@ -2,9 +2,15 @@
 
 #include "UninstallHelper.h"
 
-#include "RequiredProgramMainCPPInclude.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 
-IMPLEMENT_APPLICATION(UninstallHelper, "UninstallHelper");
+IMPLEMENT_PROGRAM_MODULE(UninstallHelper, "UninstallHelper");
 DEFINE_LOG_CATEGORY(LogUninstallHelper);
 
 namespace UninstallHelper
