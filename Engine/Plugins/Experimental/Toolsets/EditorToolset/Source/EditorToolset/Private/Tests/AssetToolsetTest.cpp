@@ -841,6 +841,38 @@ void FAssetToolsetSpec::Define()
 			});
 		});
 
+		It(TEXT("filters by whether packages are saved editor-only, and unset returns both"), [this]()
+		{
+			const FString Folder = Sandbox->UniqueSubfolder(TEXT("FindEditorOnly"));
+			UAssetToolsetTestAsset* EditorOnlyAsset = Sandbox->CreateAssetIn(Folder, TEXT("EditorOnlyAsset"));
+			EditorOnlyAsset->GetPackage()->SetPackageFlags(PKG_EditorOnly);
+			UAssetToolset::SaveAsset(Folder / TEXT("EditorOnlyAsset"));
+			Sandbox->CreateSavedAssetIn(Folder, TEXT("GameAsset"));
+			IAssetRegistry::Get()->ScanPathsSynchronous({Folder}, true);
+
+			FAssetSearchFilter UnsetFilter;
+			UnsetFilter.FolderPath = Folder;
+			TStrongObjectPtr<UToolCallAsyncResultAssetPaths> UnsetPending(UAssetToolset::FindAssets(UnsetFilter));
+
+			FAssetSearchFilter EditorOnlyFilter = UnsetFilter;
+			EditorOnlyFilter.bEditorOnly = true;
+			TStrongObjectPtr<UToolCallAsyncResultAssetPaths> EditorOnlyPending(UAssetToolset::FindAssets(EditorOnlyFilter));
+
+			FAssetSearchFilter GameFilter = UnsetFilter;
+			GameFilter.bEditorOnly = false;
+			TStrongObjectPtr<UToolCallAsyncResultAssetPaths> GamePending(UAssetToolset::FindAssets(GameFilter));
+
+			FindAssetsThen({UnsetPending, EditorOnlyPending, GamePending}, [this, UnsetPending, EditorOnlyPending, GamePending, Folder]()
+			{
+				const FString EditorOnlyPath = Folder / TEXT("EditorOnlyAsset.EditorOnlyAsset");
+				const FString GamePath = Folder / TEXT("GameAsset.GameAsset");
+				TestTrue(TEXT("unset finds the editor-only asset"), UnsetPending->Value.Contains(EditorOnlyPath));
+				TestTrue(TEXT("unset finds the game asset"), UnsetPending->Value.Contains(GamePath));
+				TestEqual(TEXT("true finds only the editor-only asset"), EditorOnlyPending->Value, TArray<FString>({ EditorOnlyPath }));
+				TestEqual(TEXT("false finds only the game asset"), GamePending->Value, TArray<FString>({ GamePath }));
+			});
+		});
+
 		It(TEXT("excludes an unsaved in-memory asset"), [this]()
 		{
 			const FString Folder = Sandbox->UniqueSubfolder(TEXT("FindUnsaved"));

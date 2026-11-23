@@ -280,6 +280,19 @@ namespace
 			{
 				ARFilter.TagsAndValues.Add(FName(*Filter.Tags[0].Key), Filter.Tags[0].Value);
 			}
+			// Lets the registry drop non matching packages itself, rather than copying every asset
+			// under the folder only for the per asset check below to discard most of them.
+			if (Filter.bEditorOnly.IsSet())
+			{
+				if (Filter.bEditorOnly.GetValue())
+				{
+					ARFilter.WithPackageFlags |= PKG_EditorOnly;
+				}
+				else
+				{
+					ARFilter.WithoutPackageFlags |= PKG_EditorOnly;
+				}
+			}
 
 			Task = UE::Tasks::Launch(TEXT("FindAssets.Query"), [this]
 			{
@@ -316,6 +329,12 @@ namespace
 			TArray<FString> FoundAssets;
 			for (const FAssetData& AssetDataItem : AssetDataList)
 			{
+				// A safety net for the registry's package flag filter, in case an asset registry path doesn't apply
+				// WithPackageFlags or WithoutPackageFlags. It is cheap, so it runs before the string work below.
+				if (Filter.bEditorOnly.IsSet() && AssetDataItem.HasAnyPackageFlags(PKG_EditorOnly) != Filter.bEditorOnly.GetValue())
+				{
+					continue;
+				}
 				const FName PackageName = AssetDataItem.PackageName;
 				TArray<FString> Parts;
 				PackageName.ToString().ParseIntoArray(Parts, TEXT("/"));

@@ -7,6 +7,7 @@
 #include "Features/EditorFeatures.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlOperation.h"
 #include "ISourceControlProvider.h"
@@ -231,21 +232,39 @@ FPluginToolsetInfo UPluginToolset::GetPluginInfo(const FString& PluginName)
 	Info.ContentDir = Plugin->GetContentDir();
 	Info.DescriptorPath = Plugin->GetDescriptorFileName();
 	Info.MountedAssetPath = Plugin->GetMountedAssetPath();
+	Info.bIsRootPlugin = Plugin->IsRootPlugin();
 	return Info;
 }
 
-TArray<FPluginDependencyToolsetInfo> UPluginToolset::GetPluginDependencies(const FString& PluginName)
+TArray<FPluginDependencyToolsetInfo> UPluginToolset::GetPluginDependencies(const FString& PluginName, bool bEffectiveOnly)
 {
-	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
+	IPluginManager& PluginManager = IPluginManager::Get();
+	const TSharedPtr<IPlugin> Plugin = PluginManager.FindPlugin(PluginName);
 	if (!Plugin.IsValid())
 	{
 		UE::PluginToolset::Private::RaiseError(FString::Printf(TEXT("Plugin could not be found: %s"), *PluginName));
 		return {};
 	}
 
+	// Mirrors the reference filter of FPluginManager::ConfigureEnabledPluginForTarget, which is private, so keep the
+	// two in sync. Its allowlist of optional plugins isn't public, so an optional entry counts whenever the plugin it
+	// names is enabled.
+	const FString Platform = FPlatformMisc::GetUBTPlatform();
+	const EBuildConfiguration Configuration = FApp::GetBuildConfiguration();
+	const EBuildTargetType TargetType = FApp::GetBuildTargetType();
+	const auto IsEffective = [&PluginManager, &Platform, Configuration, TargetType](const FPluginReferenceDescriptor& Ref)
+	{
+		return Ref.bEnabled && Ref.IsEnabledForPlatform(Platform) && Ref.IsEnabledForTargetConfiguration(Configuration)
+			&& Ref.IsEnabledForTarget(TargetType) && PluginManager.FindEnabledPlugin(Ref.Name).IsValid();
+	};
+
 	TArray<FPluginDependencyToolsetInfo> Result;
 	for (const FPluginReferenceDescriptor& Ref : Plugin->GetDescriptor().Plugins)
 	{
+		if (bEffectiveOnly && !IsEffective(Ref))
+		{
+			continue;
+		}
 		FPluginDependencyToolsetInfo& Entry = Result.AddDefaulted_GetRef();
 		Entry.Name = Ref.Name;
 		Entry.bOptional = Ref.bOptional;
