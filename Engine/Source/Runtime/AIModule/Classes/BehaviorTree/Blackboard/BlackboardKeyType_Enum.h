@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/NotNull.h"
 #include "UObject/ObjectMacros.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyType.h"
 #include "BlackboardKeyType_Enum.generated.h"
@@ -41,6 +42,15 @@ class UBlackboardKeyType_Enum : public UBlackboardKeyType
 	AIMODULE_API virtual bool IsAllowedByFilter(UBlackboardKeyType* FilterOb) const override;
 
 	AIMODULE_API virtual void InitializeMemory(UBlackboardComponent& OwnerComp, uint8* MemoryBlock) override;
+
+#if WITH_EDITOR
+	/**
+	 * Checks that every entry of Enum fits the key's storage (FDataType); the enum's internal MAX entry is not checked.
+	 * @param Enum The enum to check.
+	 * @return Why Enum cannot be held, naming the entries out of range; unset when it can.
+	 */
+	static AIMODULE_API TOptional<FString> ValidateEnumRange(TNotNull<const UEnum*> Enum);
+#endif
 
 protected:
 #if WITH_EDITOR

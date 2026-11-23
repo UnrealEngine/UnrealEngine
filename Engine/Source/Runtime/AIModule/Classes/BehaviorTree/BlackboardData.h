@@ -97,11 +97,18 @@ public:
 	AIMODULE_API virtual void PostLoad() override;
 #if WITH_EDITOR
 	AIMODULE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	AIMODULE_API virtual void PostEditUndo() override;
+	AIMODULE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
 	AIMODULE_API void PropagateKeyChangesToDerivedBlackboardAssets();
 
 	/** @return true if blackboard keys are not conflicting with parent key chain */
 	AIMODULE_API bool IsValid() const;
+
+#if WITH_EDITOR
+	/** @return the asset in this blackboard's parent chain, this one included, that declares KeyName; null when none does */
+	AIMODULE_API const UBlackboardData* FindKeyOwner(FName KeyName) const;
+#endif // WITH_EDITOR
 
 	/** updates persistent key with given name, depending on currently defined entries and parent chain
 	 *  @return key type of newly created entry for further setup
@@ -151,6 +158,7 @@ public:
 	/** forces update of FirstKeyID, which depends on parent chain */
 	AIMODULE_API void UpdateKeyIDs();
 
+	/** recomputes HasSynchronizedKeys from this asset's keys and its parent */
 	AIMODULE_API void UpdateIfHasSynchronizedKeys();
 
 	/** fix entries with deprecated key types */
