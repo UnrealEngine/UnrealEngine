@@ -30,9 +30,15 @@
 #include "Editor/EditorEngine.h"
 #include "Editor/TransBuffer.h"
 #include "Engine/Blueprint.h"
+#include "HAL/FileManager.h"
+#include "ImageCore.h"
+#include "ImageUtils.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "MovieScene.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "ScopedTransaction.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
@@ -2097,6 +2103,150 @@ void FWidgetBlueprintEditorSubsystemSpec_ReplaceWidgetWithNamedSlot::Define()
 		TestEqual(TEXT("tree"), OpTest::DescribeTree(RootBlueprint), TEXT("H"));
 		TestTrue(TEXT("undo"), GEditor->UndoTransaction());
 		TestEqual(TEXT("restored"), OpTest::DescribeTree(RootBlueprint), TEXT("Area(Header=H)"));
+	});
+}
+
+// ============================================================================
+// ExportWidgetPreviewToPNG
+// ============================================================================
+
+namespace UE::UMGEditor::Tests::PreviewExportPrivate
+{
+	/** Folder the exported files go to. The spec deletes it when it finishes. */
+	inline FString GetOutputDir()
+	{
+		return FPaths::Combine(FPaths::AutomationTransientDir(), TEXT("UMGEditorTestPreviewExport"));
+	}
+
+	inline bool HasPngSignature(const FString& Filename)
+	{
+		TArray<uint8> Bytes;
+		return FFileHelper::LoadFileToArray(Bytes, *Filename)
+			&& Bytes.Num() > 8
+			&& Bytes[0] == 0x89 && Bytes[1] == 'P' && Bytes[2] == 'N' && Bytes[3] == 'G';
+	}
+}
+
+namespace PreviewExportTest = UE::UMGEditor::Tests::PreviewExportPrivate;
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_PreviewExport,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.PreviewExport", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_PreviewExport)
+
+void FWidgetBlueprintEditorSubsystemSpec_PreviewExport::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+		IFileManager::Get().DeleteDirectory(*PreviewExportTest::GetOutputDir(), /*RequireExists=*/false, /*Tree=*/true);
+	});
+
+	AfterAll([this]()
+	{
+		IFileManager::Get().DeleteDirectory(*PreviewExportTest::GetOutputDir(), /*RequireExists=*/false, /*Tree=*/true);
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	It("Writes the preview to a PNG file without an open editor, creating missing folders", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("ExportPng"), UBorder::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		const FString Filename = FPaths::Combine(PreviewExportTest::GetOutputDir(), TEXT("Nested"), TEXT("Preview.png"));
+		TestTrue(TEXT("Exported"), UWidgetBlueprintEditorSubsystem::Get()->ExportWidgetPreviewToPNG(Blueprint, Filename));
+		TestTrue(TEXT("File is a PNG"), PreviewExportTest::HasPngSignature(Filename));
+
+		FImage Image;
+		if (TestTrue(TEXT("PNG decodes"), FImageUtils::LoadImage(*Filename, Image)))
+		{
+			TestTrue(TEXT("Image has pixels"), Image.SizeX > 0 && Image.SizeY > 0);
+		}
+	});
+
+	It("Replaces an existing file", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("ExportReplace"), UBorder::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		const FString Filename = FPaths::Combine(PreviewExportTest::GetOutputDir(), TEXT("Replace.png"));
+		FFileHelper::SaveStringToFile(TEXT("not a png"), *Filename);
+
+		TestTrue(TEXT("Exported"), UWidgetBlueprintEditorSubsystem::Get()->ExportWidgetPreviewToPNG(Blueprint, Filename));
+		TestTrue(TEXT("File is a PNG"), PreviewExportTest::HasPngSignature(Filename));
+	});
+
+	It("Raises no script error on a valid call", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("ExportScriptOk"), UBorder::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UE::UMGEditor::Tests::FScriptCall Call(UWidgetBlueprintEditorSubsystem::Get(), TEXT("ExportWidgetPreviewToPNG"));
+		Call.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		Call.Param<FString>(TEXT("Filename")) = FPaths::Combine(PreviewExportTest::GetOutputDir(), TEXT("Script.png"));
+		TestEqual(TEXT("Errors"), Call.CallAndCaptureErrors(), FString());
+		TestTrue(TEXT("Result"), Call.Param<bool>(TEXT("ReturnValue")));
+	});
+
+	It("Reports a failure through the error message of the C++ overload", [this]()
+	{
+		FText ErrorMessage;
+		TestFalse(TEXT("Null blueprint"), UWidgetBlueprintEditorSubsystem::ExportWidgetPreviewToPNG(nullptr, FPaths::Combine(PreviewExportTest::GetOutputDir(), TEXT("Overload.png")), ErrorMessage));
+		TestEqual(TEXT("Error message"), ErrorMessage.ToString(), FString(TEXT("WidgetBlueprint is required.")));
+	});
+
+	It("Raises a script error for a null blueprint or an empty filename", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("ExportBadArgs"), UBorder::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UE::UMGEditor::Tests::FScriptCall NullBlueprint(UWidgetBlueprintEditorSubsystem::Get(), TEXT("ExportWidgetPreviewToPNG"));
+		NullBlueprint.Param<FString>(TEXT("Filename")) = FPaths::Combine(PreviewExportTest::GetOutputDir(), TEXT("Null.png"));
+		TestEqual(TEXT("Null blueprint"), NullBlueprint.CallAndCaptureErrors(), FString(TEXT("ExportWidgetPreviewToPNG: WidgetBlueprint is required.")));
+		TestFalse(TEXT("Null blueprint result"), NullBlueprint.Param<bool>(TEXT("ReturnValue")));
+
+		for (const TCHAR* EmptyName : { TEXT(""), TEXT("  ") })
+		{
+			UE::UMGEditor::Tests::FScriptCall EmptyFilename(UWidgetBlueprintEditorSubsystem::Get(), TEXT("ExportWidgetPreviewToPNG"));
+			EmptyFilename.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+			EmptyFilename.Param<FString>(TEXT("Filename")) = EmptyName;
+			TestEqual(FString::Printf(TEXT("Filename '%s'"), EmptyName), EmptyFilename.CallAndCaptureErrors(), FString(TEXT("ExportWidgetPreviewToPNG: Filename is required.")));
+		}
+	});
+
+	It("Raises a script error and writes nothing when the blueprint has no generated class", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("ExportNoClass"), UBorder::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UClass* GeneratedClass = Blueprint->GeneratedClass;
+		Blueprint->GeneratedClass = nullptr;
+		ON_SCOPE_EXIT
+		{
+			Blueprint->GeneratedClass = GeneratedClass;
+		};
+
+		const FString Filename = FPaths::Combine(PreviewExportTest::GetOutputDir(), TEXT("NoClass.png"));
+		UE::UMGEditor::Tests::FScriptCall Call(UWidgetBlueprintEditorSubsystem::Get(), TEXT("ExportWidgetPreviewToPNG"));
+		Call.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		Call.Param<FString>(TEXT("Filename")) = Filename;
+		TestEqual(TEXT("Error"), Call.CallAndCaptureErrors(),
+			FString::Printf(TEXT("ExportWidgetPreviewToPNG: '%s' has no generated class. Compile it first."), *Blueprint->GetName()));
+		TestFalse(TEXT("No file"), IFileManager::Get().FileExists(*Filename));
 	});
 }
 
