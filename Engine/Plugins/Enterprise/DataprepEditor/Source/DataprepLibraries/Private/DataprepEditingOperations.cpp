@@ -12,7 +12,6 @@
 #include "Engine/Blueprint.h"
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
-#include "DerivedDataCacheInterface.h"
 #include "Editor.h"
 #include "Engine/Level.h"
 #include "Engine/StaticMesh.h"
@@ -1128,17 +1127,6 @@ namespace DatasmithEditingOperationsUtils
 
 		if (StaticMeshes.Num() > 0)
 		{
-			FDerivedDataCacheInterface& DDC = GetDerivedDataCacheRef();
-
-			for (UStaticMesh* StaticMesh : StaticMeshes)
-			{
-				if (FStaticMeshRenderData* RenderData = StaticMesh->GetRenderData())
-				{
-					// Mark this mesh render data as transient in order to delete any file written in the DDC
-					DDC.MarkTransient(*RenderData->DerivedDataKey);
-				}
-			}
-
 			ObjectsToDelete.Append(StaticMeshes.Array());
 		}
 
