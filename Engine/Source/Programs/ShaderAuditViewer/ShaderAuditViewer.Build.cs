@@ -12,6 +12,7 @@ public class ShaderAuditViewer : ModuleRules
 			new string[] {
 				"ApplicationCore",
 				"Core",
+				"MainLoop",
 				"CoreUObject",
 				"DesktopPlatform",
 				"InputCore",

@@ -15,6 +15,7 @@ public class ChaosVisualDebugger : ModuleRules
 				"Core",
 				"CoreUObject",
 				"Engine",
+				"MainLoop",
 				"InputCore",
 				"InstallBundleManager",
 				"MediaUtils",

@@ -11,6 +11,7 @@ public class SwitchboardListenerHelper : ModuleRules
 			new string[] {
 				"ApplicationCore", // for LaunchEngineLoop.cpp dependency
 				"Core",
+				"MainLoop",
 				"CoreUObject",
 				"Json",
 				"Networking",

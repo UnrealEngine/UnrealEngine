@@ -20,6 +20,7 @@ public class PlayerInputDebuggerLaunch : ModuleRules
 			{
 				"ApplicationCore",
 				"Core",
+				"MainLoop",
 				"CoreUObject",
 				"DesktopPlatform",
 				"InputCore",

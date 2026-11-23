@@ -25,6 +25,7 @@
 #include "Internationalization/TextLocalizationManagerGlobals.h"
 #include "Logging/LogSuppressionInterface.h"
 #include "Logging/StructuredLog.h"
+#include "MainLoopCoreSteps.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Async/Fundamental/Scheduler.h"
 #include "MemPro/MemProProfiler.h"
@@ -6080,118 +6081,6 @@ void FEngineLoop::ClearPendingCleanupObjects()
 #endif // WITH_ENGINE
 
 
-static TAutoConsoleVariable<int32> CVarLogTimestamp(
-	TEXT("log.Timestamp"),
-	1,
-	TEXT("Defines if time is included in each line in the log file and in what form. Layout: [time][frame mod 1000]\n"
-	     "  0 = Do not display log timestamps\n"
-	     "  1 = Log time stamps in UTC and frame time (default) e.g. [2015.11.25-21.28.50:803][376]\n"
-	     "  2 = Log timestamps in seconds elapsed since GStartTime e.g. [0130.29][420]"
-	     "  3 = Log timestamps in local time and frame time e.g. [2017.08.04-17.59.50:803][420]"
-	     "  4 = Log timestamps with the engine's timecode and frame time e.g. [17:59:50:18][420]"),
-	ECVF_Default);
-
-
-static TAutoConsoleVariable<int32> CVarLogCategory(
-	TEXT("log.Category"),
-	1,
-	TEXT("Defines if the categoy is included in each line in the log file and in what form.\n"
-	     "  0 = Do not log category\n"
-	     "  2 = Log the category (default)"),
-	ECVF_Default);
-
-
-// Gets called any time cvars change (on the main thread)
-static void CVarLogSinkFunction()
-{
-	{
-		// for debugging
-		ELogTimes::Type OldGPrintLogTimes = GPrintLogTimes;
-
-		int32 LogTimestampValue = CVarLogTimestamp.GetValueOnGameThread();
-
-		// Note GPrintLogTimes can be used on multiple threads but it should be no issue to change it on the fly
-		switch(LogTimestampValue)
-		{
-			default:
-			case 0: GPrintLogTimes = ELogTimes::None; break;
-			case 1: GPrintLogTimes = ELogTimes::UTC; break;
-			case 2: GPrintLogTimes = ELogTimes::SinceGStartTime; break;
-			case 3: GPrintLogTimes = ELogTimes::Local; break;
-			case 4: GPrintLogTimes = ELogTimes::Timecode; break;
-		}
-	}
-
-	{
-		int32 LogCategoryValue = CVarLogCategory.GetValueOnGameThread();
-
-		// Note GPrintLogCategory can be used on multiple threads but it should be no issue to change it on the fly
-		GPrintLogCategory = LogCategoryValue != 0;
-	}
-}
-
-
-FAutoConsoleVariableSink CVarLogSink(FConsoleCommandDelegate::CreateStatic(&CVarLogSinkFunction));
-
-static void CheckForPrintTimesOverride()
-{
-	// Determine whether to override the default setting for including timestamps in the log.
-	FString LogTimes;
-	if (GConfig->GetString( TEXT( "LogFiles" ), TEXT( "LogTimes" ), LogTimes, GEngineIni ))
-	{
-		if (LogTimes == TEXT( "None" ))
-		{
-			CVarLogTimestamp->Set((int)ELogTimes::None, ECVF_SetBySystemSettingsIni);
-		}
-		else if (LogTimes == TEXT( "UTC" ))
-		{
-			CVarLogTimestamp->Set((int)ELogTimes::UTC, ECVF_SetBySystemSettingsIni);
-		}
-		else if (LogTimes == TEXT( "SinceStart" ))
-		{
-			CVarLogTimestamp->Set((int)ELogTimes::SinceGStartTime, ECVF_SetBySystemSettingsIni);
-		}
-		else if (LogTimes == TEXT( "Local" ))
-		{
-			CVarLogTimestamp->Set((int)ELogTimes::Local, ECVF_SetBySystemSettingsIni);
-		}
-		else if (LogTimes == TEXT( "Timecode" ))
-		{
-			CVarLogTimestamp->Set((int)ELogTimes::Timecode, ECVF_SetBySystemSettingsIni);
-		}
-		// Assume this is a bool for backward compatibility
-		else if (FCString::ToBool( *LogTimes ))
-		{
-			CVarLogTimestamp->Set((int)ELogTimes::UTC, ECVF_SetBySystemSettingsIni);
-		}
-	}
-
-	if (FParse::Param( FCommandLine::Get(), TEXT( "LOGTIMES" ) ))
-	{
-		CVarLogTimestamp->Set((int)ELogTimes::UTC, ECVF_SetByCommandline);
-	}
-	else if (FParse::Param( FCommandLine::Get(), TEXT( "UTCLOGTIMES" ) ))
-	{
-		CVarLogTimestamp->Set((int)ELogTimes::UTC, ECVF_SetByCommandline);
-	}
-	else if (FParse::Param( FCommandLine::Get(), TEXT( "NOLOGTIMES" ) ))
-	{
-		CVarLogTimestamp->Set((int)ELogTimes::None, ECVF_SetByCommandline);
-	}
-	else if (FParse::Param( FCommandLine::Get(), TEXT( "LOGTIMESINCESTART" ) ))
-	{
-		CVarLogTimestamp->Set((int)ELogTimes::SinceGStartTime, ECVF_SetByCommandline);
-	}
-	else if (FParse::Param( FCommandLine::Get(), TEXT( "LOCALLOGTIMES" ) ))
-	{
-		CVarLogTimestamp->Set((int)ELogTimes::Local, ECVF_SetByCommandline);
-	}
-	else if (FParse::Param(FCommandLine::Get(), TEXT( "LOGTIMECODE" )))
-	{
-		CVarLogTimestamp->Set((int)ELogTimes::Timecode, ECVF_SetByCommandline);
-	}
-}
-
 #if UE_EDITOR
 //Standardize paths when deciding  if running the proper editor exe. 
 void CleanUpPath(FString& InPath)
@@ -6470,7 +6359,7 @@ bool FEngineLoop::AppInit()
 		FPlatformStackWalk::Init();
 	}
 
-	CheckForPrintTimesOverride();
+	UE::MainLoop::InitLogTimes();
 
 	// Check whether the project or any of its plugins are missing or are out of date
 #if UE_EDITOR && !IS_MONOLITHIC

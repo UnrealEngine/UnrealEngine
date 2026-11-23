@@ -18,6 +18,7 @@ public class AutoRTFMEngineTests : ModuleRules
 				"AutomationWorker",
 				"Core",
 				"Engine",
+				"MainLoop",
 				"GeometryCore",
 				"HeadMountedDisplay",
 				"HTTP",

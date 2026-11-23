@@ -54,14 +54,8 @@ public class Launch : ModuleRules
 				"SandboxFile",
 				"ApplicationCore",
 				"TraceLog",
+				"MainLoop",
 			});
-
-		// Only the step loop uses MainLoop, and the old flow registers console variables that MainLoop also registers.
-		// Goes to every target together with UE_LAUNCH_STEP_LOOP in LaunchEngineLoop.h.
-		if (!bWithEngine)
-		{
-			PrivateDependencyModuleNames.Add("MainLoop");
-		}
 
 		if (bWithEngine)
 		{

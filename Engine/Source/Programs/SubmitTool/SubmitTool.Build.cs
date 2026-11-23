@@ -24,6 +24,7 @@ public class SubmitTool : ModuleRules
 				"SubmitToolCore",
 				"AppFramework",
 				"Core",
+				"MainLoop",
 				"CoreUObject",
 				"InputCore",
 				"ApplicationCore",

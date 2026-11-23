@@ -12,6 +12,7 @@ public class UnrealEditorServices : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
+				"MainLoop",
 				"ApplicationCore",
 				"DesktopPlatform",
 				"Json",

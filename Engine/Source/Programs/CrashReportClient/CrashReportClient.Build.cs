@@ -15,6 +15,7 @@ public class CrashReportClient : ModuleRules
 			{
 				"Core",
 				"CoreUObject",
+				"MainLoop",
 				"ApplicationCore",
 				"CrashReportCore",
 				"HTTP",

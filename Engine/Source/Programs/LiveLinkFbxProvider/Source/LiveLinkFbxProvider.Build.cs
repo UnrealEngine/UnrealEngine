@@ -15,6 +15,7 @@ public class LiveLinkFbxProvider : ModuleRules
 		{
 			"ApplicationCore",
 			"Core",
+			"MainLoop",
 			"CoreUObject",
 			"Projects",
 			"LiveLinkInterface",

@@ -12,6 +12,7 @@ public class UnrealMultiUserSlateServer : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
+				"MainLoop",
 				"CoreUObject",
 				"Concert",
 				"ConcertServer",

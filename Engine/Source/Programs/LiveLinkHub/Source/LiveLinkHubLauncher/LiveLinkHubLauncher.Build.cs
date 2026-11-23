@@ -30,6 +30,7 @@ public class LiveLinkHubLauncher : ModuleRules
 				"CoreUObject",
 				"DesktopPlatform",
 				"Engine",
+				"MainLoop",
 				"InputCore",
 				"InstallBundleManager",
 				"MediaUtils",

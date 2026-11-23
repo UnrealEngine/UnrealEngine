@@ -13,6 +13,7 @@ public class ShaderCompileWorker : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
+				"MainLoop",
 				"Projects",
 				"RenderCore",
 				"RHI",

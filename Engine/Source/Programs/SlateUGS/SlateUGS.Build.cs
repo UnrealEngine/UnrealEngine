@@ -15,6 +15,7 @@ public class SlateUGS : ModuleRules
 				"UGSCore",
 				"AppFramework",
 				"Core",
+				"MainLoop",
 				"ApplicationCore",
 				"Projects",
 				"Slate",

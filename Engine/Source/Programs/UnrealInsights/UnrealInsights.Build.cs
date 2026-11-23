@@ -17,6 +17,7 @@ public class UnrealInsights : ModuleRules
 				"AppFramework",
 				"ApplicationCore",
 				"Core",
+				"MainLoop",
 				"CoreUObject",
 				"Projects",
 				"Slate",

@@ -12,6 +12,7 @@ public class UnrealMultiUserServer : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
+				"MainLoop",
 				"CoreUObject",
 				"Concert",
 				"ConcertServer",

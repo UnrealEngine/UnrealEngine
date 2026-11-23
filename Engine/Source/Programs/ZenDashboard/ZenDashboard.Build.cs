@@ -15,6 +15,7 @@ public class ZenDashboard : ModuleRules
 			{
 				"ApplicationCore",
 				"Core",
+				"MainLoop",
 				"HTTP",
 				"Json",
 				"Projects",

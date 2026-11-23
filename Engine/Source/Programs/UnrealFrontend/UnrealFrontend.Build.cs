@@ -23,6 +23,7 @@ public class UnrealFrontend : ModuleRules
 				"ApplicationCore",
 				"AutomationController",
 				"Core",
+				"MainLoop",
 				"CoreUObject",
 				"DeviceManager",
 				"LauncherServices",

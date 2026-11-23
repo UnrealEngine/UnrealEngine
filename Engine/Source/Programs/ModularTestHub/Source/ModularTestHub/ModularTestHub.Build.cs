@@ -16,6 +16,7 @@ public class ModularTestHub : ModuleRules
 				"CoreUObject",
 				"DesktopPlatform",
 				"Engine",
+				"MainLoop",
 				"InputCore",
 				"InstallBundleManager",
 				"MediaUtils",

@@ -15,6 +15,7 @@ public class BuildStorageTool : ModuleRules
 				"Analytics",
 				"ApplicationCore",
 				"Core",
+				"MainLoop",
 				"DesktopPlatform",
 				"Json",
 				"OutputLog",

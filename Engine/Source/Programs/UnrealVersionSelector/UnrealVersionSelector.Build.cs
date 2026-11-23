@@ -10,12 +10,12 @@ public class UnrealVersionSelector : ModuleRules
 
 		if (Target.Platform == UnrealTargetPlatform.Linux)
 		{
-			PrivateDependencyModuleNames.AddRange(new string[] { "Core", "Projects", "DesktopPlatform", "CoreUObject", "ApplicationCore", "Slate", "SlateCore", "StandaloneRenderer", "SlateFileDialogs" });
+			PrivateDependencyModuleNames.AddRange(new string[] { "Core", "MainLoop", "Projects", "DesktopPlatform", "CoreUObject", "ApplicationCore", "Slate", "SlateCore", "StandaloneRenderer", "SlateFileDialogs" });
 			PrivateDependencyModuleNames.AddRange(new string[] { "UnixCommonStartup" });
  		}
 		else
 		{
-			PrivateDependencyModuleNames.AddRange(new string[] { "Core", "Projects", "DesktopPlatform", "ApplicationCore" });
+			PrivateDependencyModuleNames.AddRange(new string[] { "Core", "MainLoop", "Projects", "DesktopPlatform", "ApplicationCore" });
 		}
 
         PrivateDependencyModuleNames.Add("Json");

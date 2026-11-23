@@ -11,6 +11,7 @@ public class UnrealLaunchDaemon : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
+				"MainLoop",
 				"ApplicationCore",
 				"NetworkFile",
 				"Projects",

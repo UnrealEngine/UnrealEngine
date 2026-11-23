@@ -9,6 +9,7 @@ public class UnrealRecoverySvc : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
+				"MainLoop",
 				"CoreUObject",
 				"Concert",
 				"ConcertServer",

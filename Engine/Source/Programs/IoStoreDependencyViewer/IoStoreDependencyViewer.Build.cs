@@ -20,6 +20,7 @@ public class IoStoreDependencyViewer : ModuleRules
 			"ApplicationCore",
 			"BuildSettings",
 			"Core",
+			"MainLoop",
 			"CoreUObject",
 			"DesktopPlatform",
 			"HTTP",

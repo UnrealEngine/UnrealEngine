@@ -8,6 +8,7 @@ public class SwitchboardListenerCmd : ModuleRules
 	{
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"MainLoop",
 				"SblCore",
 			}
 		);
