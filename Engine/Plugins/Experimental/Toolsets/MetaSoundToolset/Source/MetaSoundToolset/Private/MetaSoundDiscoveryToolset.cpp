@@ -34,9 +34,14 @@ FMetaSoundNodeClassPins UMetaSoundDiscoveryToolset::DescribeNodeClass(
 		FMetasoundFrontendClassName(FName(*Namespace), FName(*Name), FName(*Variant)));
 }
 
-TArray<FMetasoundFrontendVersion> UMetaSoundDiscoveryToolset::FindInterfaces()
+TArray<FMetasoundFrontendVersion> UMetaSoundDiscoveryToolset::GetAllInterfaces()
 {
-	return UE::MetaSoundToolset::Library::GetInterfaces();
+	return UMetaSoundEditorSubsystem::GetAllInterfaces();
+}
+
+FMetaSoundInterfaceInfo UMetaSoundDiscoveryToolset::GetInterfaceInfo(const FString& InterfaceName)
+{
+	return UMetaSoundEditorSubsystem::GetInterfaceInfo(FName(*InterfaceName));
 }
 
 TArray<FMetaSoundDataTypeInfo> UMetaSoundDiscoveryToolset::FindGraphMemberDataTypes(const FString& Pattern)
