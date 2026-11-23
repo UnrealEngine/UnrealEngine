@@ -47,6 +47,7 @@ namespace UE::Toolset { class FToolsetRegistration; }
  * Values are in Unreal text export format, e.g. "0.5", "(R=1,G=0,B=0,A=1)" or "/Game/Meshes/SKM_Body.SKM_Body".
  * Asset paths may be content browser virtual paths (e.g. "/All/Game/...").
  * The object's own settings (compile options...) are GetCustomizableObjectInfo's Properties, set with SetCustomizableObjectProperties.
+ * UV layouts are read with GetLayoutInfo and GetLayoutUVInfo, and edited with SetLayoutProperties and the layout block functions.
  * As in the content browser, objects in folders the user cannot see are not found, read-only folders cannot be edited, and an
  * object cannot reference an asset the project's asset reference policy refuses (e.g. free content referencing paid content).
  *
@@ -314,21 +315,95 @@ public:
 	UE_API void SetPinHidden(UCustomizableObject* Object, const FString& PinPath, bool bHidden, const FString& Direction = TEXT(""));
 
 	/**
-	 * Sets settings of a UV layout, as listed in its Properties, as the node's layout editor edits them, as one undo step: the
-	 * layouts of a mesh pin (Skeletal Mesh, Skeletal Mesh Parameter and Table nodes), or a node's own layout (the blocks an
-	 * Edit Mesh Section patches or a Remove Mesh Blocks removes, which select nothing on a new node). Grid sizes are powers of
-	 * two up to 128, GridSize at most MaxGridSize with the Fixed PackingStrategy, and blocks are rectangles of grid cells inside
-	 * GridSize. A block given without an Id gets a new one. Nothing is set if any setting cannot be.
+	 * Sets settings of a UV layout (its Properties), as its layout editor does, as one undo step: a mesh pin's layout, or a
+	 * node's own (e.g. the blocks an Edit Mesh Section patches; none on a new node). A new mesh pin layout is 4x4 with one
+	 * block covering it. Grid sizes are powers of two up to 128; with the Fixed PackingStrategy, GridSize is at most
+	 * MaxGridSize. A new GridSize scales the blocks to keep covering the same UVs; one that would make two blocks without a
+	 * mask overlap that did not before is refused, as only the first would get the vertices of the shared cells. Blocks are
+	 * edited with the block functions. Nothing is set if any setting cannot be.
 	 * @param Object The Customizable Object to edit.
-	 * @param NodeNameOrPinPath The node, for its own layouts, or the path of a mesh pin, for the pin's layouts.
-	 * @param LayoutIndex The layout's Index in the node's or the pin's Layouts.
-	 * @param Properties Setting name to value, in the format of SetNodeProperties, e.g. GridSize "(X=8,Y=8)" or Blocks
-	 *                   "((Min=(X=0,Y=0),Max=(X=4,Y=2)),(Min=(X=4,Y=0),Max=(X=8,Y=8),Priority=1))".
+	 * @param NodeNameOrPinPath The node, for its own layouts, or the path of a mesh pin.
+	 * @param LayoutIndex From 0 to the node's or the pin's NumLayouts - 1.
+	 * @param Properties Setting name to value, as for SetNodeProperties, e.g. GridSize "(X=8,Y=8)".
 	 * @param Direction "Input" or "Output", for a pin path, as for SetPinName.
-	 * @return The node.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API FCustomizableObjectScriptingNodeInfo SetLayout(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const TMap<FString, FString>& Properties, const FString& Direction = TEXT(""));
+	UE_API void SetLayoutProperties(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const TMap<FString, FString>& Properties, const FString& Direction = TEXT(""));
+
+	/**
+	 * Returns a UV layout: its settings and its blocks, with the Ids the block functions take.
+	 * @param Object The Customizable Object to read.
+	 * @param NodeNameOrPinPath The node or the mesh pin, as for SetLayoutProperties.
+	 * @param LayoutIndex From 0 to the node's or the pin's NumLayouts - 1.
+	 * @param Direction "Input" or "Output", for a pin path, as for SetPinName.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API FCustomizableObjectScriptingLayoutInfo GetLayoutInfo(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const FString& Direction = TEXT(""));
+
+	/**
+	 * Returns what a UV layout's layout editor shows of its mesh: the grid cells its UVs fall in, those no block covers, and
+	 * the automatic blocks. Loads the mesh if needed.
+	 * @param Object The Customizable Object to read.
+	 * @param NodeNameOrPinPath The node or the mesh pin, as for SetLayoutProperties.
+	 * @param LayoutIndex From 0 to the node's or the pin's NumLayouts - 1.
+	 * @param Direction "Input" or "Output", for a pin path, as for SetPinName.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API FCustomizableObjectScriptingLayoutUVInfo GetLayoutUVInfo(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const FString& Direction = TEXT(""));
+
+	/**
+	 * Adds the automatic blocks (GetLayoutUVInfo's AutomaticBlocks) to a UV layout's blocks, as the layout editor's Consolidate
+	 * Blocks does, as one undo step, so that they can be edited. Compiling makes them anyway. Every block gets a new Id. Needs
+	 * a mesh (a modifier's layout has none), the Rectangles AutomaticBlocksStrategy and a PackingStrategy other than Overlay.
+	 * @param Object The Customizable Object to edit.
+	 * @param NodeNameOrPinPath The node or the mesh pin, as for SetLayoutProperties.
+	 * @param LayoutIndex From 0 to the node's or the pin's NumLayouts - 1.
+	 * @param Direction "Input" or "Output", for a pin path, as for SetPinName.
+	 * @return The layout's blocks, the added ones last.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API TArray<FCustomizableObjectScriptingLayoutBlockInfo> AddAutomaticLayoutBlocks(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const FString& Direction = TEXT(""));
+
+	/**
+	 * Adds a block to a UV layout, with a new Id, as the layout editor's Add Block does, as one undo step. Not for an Overlay
+	 * layout. Nothing is added if any value cannot be set.
+	 * @param Object The Customizable Object to edit.
+	 * @param NodeNameOrPinPath The node or the mesh pin, as for SetLayoutProperties.
+	 * @param LayoutIndex From 0 to the node's or the pin's NumLayouts - 1.
+	 * @param Min Top left cell.
+	 * @param Max Bottom right corner, excluded: Min (0,0) and Max (2,1) is two cells.
+	 * @param Properties Its other fields, as for SetLayoutBlockProperties, e.g. Priority "1". Empty for the defaults.
+	 * @param Direction "Input" or "Output", for a pin path, as for SetPinName.
+	 * @return The new block.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API FCustomizableObjectScriptingLayoutBlockInfo AddLayoutBlock(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, FIntPoint Min, FIntPoint Max, const TMap<FString, FString>& Properties, const FString& Direction = TEXT(""));
+
+	/**
+	 * Removes blocks of a UV layout, as the layout editor's Delete does, as one undo step. Not for an Overlay layout. Nothing
+	 * is removed if any block is not found.
+	 * @param Object The Customizable Object to edit.
+	 * @param NodeNameOrPinPath The node or the mesh pin, as for SetLayoutProperties.
+	 * @param LayoutIndex From 0 to the node's or the pin's NumLayouts - 1.
+	 * @param BlockIds The Ids of the blocks.
+	 * @param Direction "Input" or "Output", for a pin path, as for SetPinName.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void RemoveLayoutBlocks(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const TArray<FString>& BlockIds, const FString& Direction = TEXT(""));
+
+	/**
+	 * Sets the same field values on blocks of a UV layout, as the layout editor does on the selected blocks, as one undo step,
+	 * keeping their Ids. A value can give only some fields: e.g. Max "(X=2)" keeps each block's Max.Y. Not for an Overlay
+	 * layout. Nothing is set if any block is not found or any value cannot be set.
+	 * @param Object The Customizable Object to edit.
+	 * @param NodeNameOrPinPath The node or the mesh pin, as for SetLayoutProperties.
+	 * @param LayoutIndex From 0 to the node's or the pin's NumLayouts - 1.
+	 * @param BlockIds The Ids of the blocks.
+	 * @param Properties Field name to value (the block's Properties), e.g. Max "(X=4,Y=2)" or Priority "1".
+	 * @param Direction "Input" or "Output", for a pin path, as for SetPinName.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void SetLayoutBlockProperties(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const TArray<FString>& BlockIds, const TMap<FString, FString>& Properties, const FString& Direction = TEXT(""));
 
 	/**
 	 * Sets the Expose Pin node an External Pin node takes its value from, as its details panel does: the External Pin's
