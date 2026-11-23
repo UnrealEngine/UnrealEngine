@@ -14,7 +14,7 @@ struct FCameraSingleCurve
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	FRichCurve Curve;
 
 	UE_API float GetValue(float InTime) const;
