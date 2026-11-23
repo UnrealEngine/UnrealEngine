@@ -51,6 +51,14 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogMaterialEditingLibrary, Log, All);
 
+/** The name scripts use for an input named InputName: the shortened name the graph shows on the pin, or InputName when the graph shows no name. */
+static FName GetInputScriptName(FName InputName)
+{
+	const FName ShortenedName = UMaterialGraphNode::GetShortenPinName(InputName);
+	// The graph hides the name of an expression's lone "Input" pin, which would leave scripts nothing to pass but "".
+	return ShortenedName.IsNone() ? InputName : ShortenedName;
+}
+
 /** The name scripts use for an input: the shortened name the graph shows on the pin, or the property name when the graph shows no name. */
 static FName GetExpressionInputScriptName(UMaterialExpression* Expression, int32 InputIndex)
 {
@@ -60,10 +68,7 @@ static FName GetExpressionInputScriptName(UMaterialExpression* Expression, int32
 		return FuncCall->GetInputNameWithType(InputIndex, false);
 	}
 
-	const FName ExpressionInputName = Expression->GetInputName(InputIndex);
-	const FName ShortenedName = UMaterialGraphNode::GetShortenPinName(ExpressionInputName);
-	// The graph hides the name of an expression's lone "Input" pin, which would leave scripts nothing to pass but "".
-	return ShortenedName.IsNone() ? ExpressionInputName : ShortenedName;
+	return GetInputScriptName(Expression->GetInputName(InputIndex));
 }
 
 /** Util to find expression  */
@@ -3140,4 +3145,229 @@ TArray<UMaterialExpressionNamedRerouteUsage*> UMaterialEditingLibrary::GetNamedR
 		}
 	}
 	return Usages;
+}
+
+// Adds the names a Custom node's code gives an input or additional output to OutNames. Each gets a parameter under its
+// own name, and an input also gets one more, depending on what is connected to it: <Input>Sampler when a texture is,
+// and LWC<Input> when a large world coordinate value is.
+static void GetCustomCodeNames(FName Name, bool bIsInput, TArray<FString, TInlineAllocator<3>>& OutNames)
+{
+	const FString NameString = Name.ToString();
+	OutNames.Add(NameString);
+	if (bIsInput)
+	{
+		OutNames.Add(NameString + TEXT("Sampler"));
+		OutNames.Add(TEXT("LWC") + NameString);
+	}
+}
+
+// Raises and returns false unless Name can name a new input (bIsInput) or additional output of Custom. The node's code
+// becomes an HLSL function whose parameters are a first one named Parameters, then those of the named inputs and
+// additional outputs, and whose return value is the main output. Connecting by name has to be able to find the new
+// pin, and the graph has to be able to tell it from the other pins. Names are compared ignoring case, as connecting by
+// name does. HLSL keywords other than return aren't checked; compiling the material names them.
+static bool CheckCustomPinName(const UMaterialExpressionCustom* Custom, FName Name, bool bIsInput)
+{
+	const TCHAR* Argument = bIsInput ? TEXT("InputName") : TEXT("OutputName");
+
+	// The code can't read an input with no name, and an additional output with no name gets no pin.
+	if (Name.IsNone())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s must not be empty."), Argument));
+		return false;
+	}
+
+	const FString NameString = Name.ToString();
+	for (int32 Index = 0; Index < NameString.Len(); ++Index)
+	{
+		const TCHAR Char = NameString[Index];
+		const bool bLetter = (Char >= TEXT('a') && Char <= TEXT('z')) || (Char >= TEXT('A') && Char <= TEXT('Z')) || Char == TEXT('_');
+		const bool bDigit = Char >= TEXT('0') && Char <= TEXT('9');
+		if (!bLetter && !(bDigit && Index > 0))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s' can't be a name in the node's code: use letters, digits and underscores, starting with a letter or underscore."), Argument, *NameString));
+			return false;
+		}
+	}
+
+	// An additional output named return would also share its pin name with the main output.
+	if (Name == FName(TEXT("return")) || Name == FName(TEXT("Parameters")))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s' is a name the node's code already uses."), Argument, *NameString));
+		return false;
+	}
+
+	// The graph names an input's pin by the input's shortened name. An input whose name shortens to nothing, which is one
+	// with no name or one named Input, gets a pin that shows no name, named after the first of Input, Input2, Input3...
+	// that no earlier pin has. Connecting by name looks an input up by the name its pin shows, and the graph moves wires
+	// by pin name when it rebuilds the node's pins, so two pins of one name could swap their wires.
+	if (bIsInput && UMaterialGraphNode::GetShortenPinName(Name).IsNone())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("An input named '%s' would show no name on its pin, as an input with no name does."), *NameString));
+		return false;
+	}
+
+	const FName ScriptName = GetInputScriptName(Name);
+	TArray<FName, TInlineAllocator<8>> PinNames;
+	for (int32 InputIndex = 0; InputIndex < Custom->Inputs.Num(); ++InputIndex)
+	{
+		const FName InputName = Custom->Inputs[InputIndex].InputName;
+		if (InputName == Name)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' already has an input named '%s'."), *Custom->GetPathName(), *InputName.ToString()));
+			return false;
+		}
+
+		FName PinName = UMaterialGraphNode::GetShortenPinName(InputName);
+		const bool bShowsNoName = PinName.IsNone();
+		if (bShowsNoName)
+		{
+			PinName = FName(TEXT("Input"));
+			for (int32 Suffix = 2; PinNames.Contains(PinName); ++Suffix)
+			{
+				PinName = FName(*FString::Printf(TEXT("Input%d"), Suffix));
+			}
+		}
+		PinNames.Add(PinName);
+
+		if (bIsInput && PinName == ScriptName)
+		{
+			if (bShowsNoName)
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("An input named '%s' would have the same pin name as input %d of '%s', which shows no name on its pin and which the graph names '%s', so the graph could move the new input's wires to that input."),
+					*NameString, InputIndex, *Custom->GetPathName(), *PinName.ToString()));
+			}
+			else
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("An input named '%s' would be shown on its pin as '%s', as input '%s' of '%s' is, so connecting by name couldn't tell them apart."),
+					*NameString, *ScriptName.ToString(), *InputName.ToString(), *Custom->GetPathName()));
+			}
+			return false;
+		}
+	}
+
+	for (const FCustomOutput& Output : Custom->AdditionalOutputs)
+	{
+		if (Output.OutputName == Name)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' already has an output named '%s'."), *Custom->GetPathName(), *Output.OutputName.ToString()));
+			return false;
+		}
+	}
+
+	// What is connected to an input is known only once the material compiles, so the new name is checked against the
+	// extra parameters any input could get, and the extra parameters of a new input against every name.
+	TArray<FString, TInlineAllocator<3>> NewCodeNames;
+	GetCustomCodeNames(Name, bIsInput, NewCodeNames);
+	const auto CheckCodeNames = [Custom, Argument, &NameString, &NewCodeNames](FName OtherName, bool bOtherIsInput)
+	{
+		if (OtherName.IsNone())
+		{
+			return true;
+		}
+
+		TArray<FString, TInlineAllocator<3>> OtherCodeNames;
+		GetCustomCodeNames(OtherName, bOtherIsInput, OtherCodeNames);
+		for (const FString& NewCodeName : NewCodeNames)
+		{
+			for (const FString& OtherCodeName : OtherCodeNames)
+			{
+				if (NewCodeName.Equals(OtherCodeName, ESearchCase::IgnoreCase))
+				{
+					UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s' could clash with %s '%s' of '%s', as the node's code could give both a parameter named '%s'. An input also gets a parameter named <input>Sampler when a texture is connected to it, and LWC<input> when a large world coordinate value is."),
+						Argument, *NameString, bOtherIsInput ? TEXT("input") : TEXT("output"), *OtherName.ToString(), *Custom->GetPathName(), *OtherCodeName));
+					return false;
+				}
+			}
+		}
+		return true;
+	};
+
+	for (const FCustomInput& Input : Custom->Inputs)
+	{
+		if (!CheckCodeNames(Input.InputName, /*bOtherIsInput*/ true))
+		{
+			return false;
+		}
+	}
+
+	for (const FCustomOutput& Output : Custom->AdditionalOutputs)
+	{
+		if (!CheckCodeNames(Output.OutputName, /*bOtherIsInput*/ false))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+// Adds an entry to the Custom node's Inputs or AdditionalOutputs with AddEntry, then rebuilds the node's outputs and the
+// pins of its graph node, if it has one, as adding an entry in the details panel does. Unlike the details panel, it
+// doesn't recompile the material, as creating and connecting nodes doesn't, so a script adding several pins compiles
+// once, when it's done.
+static void AddToCustomExpressionList(UMaterialExpressionCustom* Custom, TFunctionRef<void()> AddEntry)
+{
+	Custom->Modify();
+	AddEntry();
+	Custom->RebuildOutputs();
+	if (Custom->GraphNode)
+	{
+		Custom->GraphNode->ReconstructNode();
+	}
+
+	Custom->MarkPackageDirty();
+	MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Cast<UMaterial>(Custom->GetOuter()));
+}
+
+int32 UMaterialEditingLibrary::AddCustomInput(UMaterialExpressionCustom* Custom, FName InputName)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	if (!RequireExpressionInCollection(Custom, TEXT("Custom")))
+	{
+		return INDEX_NONE;
+	}
+
+	// The node's code reads the input as a variable of this name, so the details panel removes its spaces.
+	const FName Name(InputName.ToString().Replace(TEXT(" "), TEXT("")));
+	if (!CheckCustomPinName(Custom, Name, /*bIsInput*/ true))
+	{
+		return INDEX_NONE;
+	}
+
+	AddToCustomExpressionList(Custom, [Custom, Name]()
+	{
+		Custom->Inputs.AddDefaulted_GetRef().InputName = Name;
+	});
+	return Custom->Inputs.Num() - 1;
+}
+
+int32 UMaterialEditingLibrary::AddCustomOutput(UMaterialExpressionCustom* Custom, FName OutputName, ECustomMaterialOutputType OutputType)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	if (!RequireExpressionInCollection(Custom, TEXT("Custom")))
+	{
+		return INDEX_NONE;
+	}
+
+	if (!CheckCustomPinName(Custom, OutputName, /*bIsInput*/ false))
+	{
+		return INDEX_NONE;
+	}
+
+	if (OutputType < 0 || OutputType >= CMOT_MAX)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("OutputType %d is not an output type."), static_cast<int32>(OutputType)));
+		return INDEX_NONE;
+	}
+
+	AddToCustomExpressionList(Custom, [Custom, OutputName, OutputType]()
+	{
+		FCustomOutput& Output = Custom->AdditionalOutputs.AddDefaulted_GetRef();
+		Output.OutputName = OutputName;
+		Output.OutputType = OutputType;
+	});
+	return Custom->AdditionalOutputs.Num() - 1;
 }
