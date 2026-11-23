@@ -844,10 +844,11 @@ void USkeletalMeshBackedDynamicMeshComponent::MirrorMorphTargetsDirect(FDynamicM
 		return;
 	}
 
+	const SkeletalMeshToolsHelper::FMorphTargetSymmetryContext SymmetryContext(Mesh, *ReadOnlySymmetry);
 	for (const FName& Name : MorphsToEdit)
 	{
 		// nullptr OutDeltaChange: this path's change tracking is the surrounding FChangeScope + MorphTargetChangeTracker.
-		SkeletalMeshToolsHelper::MirrorMorphTargetOnMesh(Mesh, Name, *ReadOnlySymmetry);
+		SkeletalMeshToolsHelper::MirrorMorphTargetOnMesh(Mesh, Name, SymmetryContext);
 	}
 
 	for (const FName& Name : MorphsToEdit)
@@ -884,69 +885,10 @@ void USkeletalMeshBackedDynamicMeshComponent::FlipMorphTargetsDirect(FDynamicMes
 		return;
 	}
 
+	const SkeletalMeshToolsHelper::FMorphTargetSymmetryContext SymmetryContext(Mesh, *ReadOnlySymmetry);
 	for (const FName& Name : MorphsToEdit)
 	{
-		FDynamicMeshMorphTargetAttribute* SourceMorphTargetAttribute = Mesh.Attributes()->GetMorphTargetAttribute(Name);
-		if (!ensure(SourceMorphTargetAttribute))
-		{
-			continue;
-		}
-
-		ParallelFor(Mesh.MaxVertexID(), [&](int32 VertID)
-		{
-			if (!Mesh.IsVertex(VertID))
-			{
-				return;
-			}
-
-			FVector Position = Mesh.GetVertex(VertID);
-
-			FVector Delta;
-			SourceMorphTargetAttribute->GetValue(VertID, Delta);
-
-			constexpr bool bForceSameSizeWithGaps = true;
-			TArray<int32> MirroredVertID;
-			ReadOnlySymmetry->GetMirrorVertexROI({VertID}, MirroredVertID, bForceSameSizeWithGaps);
-
-			// INDEX_NONE means either an on-plane vert or an unmatched vert with no mirror pair.
-			// Constrain (Position + Delta) to the symmetry plane: if the constraint changes the delta,
-			// the delta has a symmetry-axis component, indicating the vert is on-plane — flip it.
-			// If unchanged, the vert is either unmatched or has no axis component to flip — skip.
-			if (MirroredVertID[0] == INDEX_NONE)
-			{
-				TArray<FVector> ConstrainedPosition;
-				ConstrainedPosition.Add(Position + Delta);
-				ReadOnlySymmetry->ApplySymmetryPlaneConstraints({VertID}, ConstrainedPosition);
-
-				FVector ConstrainedDelta = ConstrainedPosition[0] - Position;
-
-				if (!ConstrainedDelta.Equals(Delta))
-				{
-					FVector FlippedDelta = ReadOnlySymmetry->GetMirroredAxis(Delta);
-					SourceMorphTargetAttribute->SetValue(VertID, FlippedDelta);
-				}
-			}
-			else
-			{
-				// Process positive side only; read both deltas, then swap with mirrored axis
-				if (Position.X < 0)
-				{
-					return;
-				}
-
-				int32 NegVertID = MirroredVertID[0];
-
-				FVector NegDelta;
-				SourceMorphTargetAttribute->GetValue(NegVertID, NegDelta);
-
-				FVector MirroredNegDelta = ReadOnlySymmetry->GetMirroredAxis(NegDelta);
-				FVector MirroredPosDelta = ReadOnlySymmetry->GetMirroredAxis(Delta);
-
-				// Swap: pos_vert gets mirrored neg delta, neg_vert gets mirrored pos delta
-				SourceMorphTargetAttribute->SetValue(VertID, MirroredNegDelta);
-				SourceMorphTargetAttribute->SetValue(NegVertID, MirroredPosDelta);
-			}
-		});
+		SkeletalMeshToolsHelper::FlipMorphTargetOnMesh(Mesh, Name, SymmetryContext);
 	}
 
 	for (const FName& Name : MorphsToEdit)
