@@ -11,6 +11,8 @@ FDataflowStrokeCurveSamplerNode::FDataflowStrokeCurveSamplerNode(const UE::Dataf
 	RegisterInputConnection(&Curves);
 	RegisterInputConnection(&Surface);
 	RegisterInputConnection(&FalloffRadius);
+	RegisterInputConnection(&NeighbourCount);
+	RegisterInputConnection(&NormalReachScale);
 	RegisterInputConnection(&ThicknessInfluence);
 	RegisterInputConnection(&NormalThreshold);
 	RegisterInputConnection(&bProjectToSurfaceTangent);
@@ -20,6 +22,7 @@ FDataflowStrokeCurveSamplerNode::FDataflowStrokeCurveSamplerNode(const UE::Dataf
 	RegisterOutputConnection(&Vector);
 	RegisterOutputConnection(&Weight);
 	RegisterOutputConnection(&Param);
+	RegisterOutputConnection(&Length);
 }
 
 void FDataflowStrokeCurveSamplerNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -28,7 +31,7 @@ void FDataflowStrokeCurveSamplerNode::Evaluate(UE::Dataflow::FContext& Context, 
 	{
 		SafeForwardInput(Context, &Surface, &Surface);
 	}
-	else if (Out->IsA(&Vector) || Out->IsA(&Weight) || Out->IsA(&Param))
+	else if (Out->IsA(&Vector) || Out->IsA(&Weight) || Out->IsA(&Param) || Out->IsA(&Length))
 	{
 		const FDataflowStrokeCurves& InCurves = GetValue(Context, &Curves);
 		if (InCurves.Curves.IsEmpty())
@@ -38,6 +41,8 @@ void FDataflowStrokeCurveSamplerNode::Evaluate(UE::Dataflow::FContext& Context, 
 
 		UE::Dataflow::StrokeCurves::FCurveEvaluatorSettings Settings;
 		Settings.FalloffRadius = GetValue(Context, &FalloffRadius);
+		Settings.NeighbourCount = GetValue(Context, &NeighbourCount);
+		Settings.NormalReachScale = GetValue(Context, &NormalReachScale);
 		Settings.ThicknessInfluence = GetValue(Context, &ThicknessInfluence);
 		Settings.NormalThreshold = GetValue(Context, &NormalThreshold);
 		Settings.bProjectToSurfaceTangent = GetValue(Context, &bProjectToSurfaceTangent);
@@ -47,9 +52,9 @@ void FDataflowStrokeCurveSamplerNode::Evaluate(UE::Dataflow::FContext& Context, 
 			MakeShared<UE::Dataflow::StrokeCurves::FCurveFieldEvaluator>(
 				FDataflowStrokeCurves(InCurves), GetValue(Context, &Surface), Settings);
 
-		// All three outputs are set from the one evaluator, because each is evaluated separately and
-		// would otherwise build its own: three copies of the surface mesh, three AABB trees and
-		// three curve caches for one drawing. Setting them together leaves the other two cached.
+		// Every output is set from the one evaluator, because each is evaluated separately and would
+		// otherwise build its own: a copy of the surface mesh, an AABB tree and a curve cache apiece
+		// for one drawing. Setting them together leaves the rest cached.
 		const TSharedRef<FDataflowStrokeCurveVectorSampler> VectorImpl =
 			MakeShared<FDataflowStrokeCurveVectorSampler>(Evaluator);
 		SetValue(Context, FDataflowVectorSampler(VectorImpl.ToSharedPtr()), &Vector);
@@ -61,5 +66,9 @@ void FDataflowStrokeCurveSamplerNode::Evaluate(UE::Dataflow::FContext& Context, 
 		const TSharedRef<FDataflowStrokeCurveFloatSampler> ParamImpl =
 			MakeShared<FDataflowStrokeCurveFloatSampler>(Evaluator, EDataflowStrokeCurveFloatOutput::Param);
 		SetValue(Context, FDataflowFloatSampler(ParamImpl.ToSharedPtr()), &Param);
+
+		const TSharedRef<FDataflowStrokeCurveFloatSampler> LengthImpl =
+			MakeShared<FDataflowStrokeCurveFloatSampler>(Evaluator, EDataflowStrokeCurveFloatOutput::Length);
+		SetValue(Context, FDataflowFloatSampler(LengthImpl.ToSharedPtr()), &Length);
 	}
 }
