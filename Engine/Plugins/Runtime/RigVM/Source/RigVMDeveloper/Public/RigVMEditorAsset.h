@@ -252,6 +252,10 @@ public:
 	virtual void SetAutoVMRecompile(bool bAutoRecompile)  { bAutoRecompileVM = bAutoRecompile; }
 	virtual bool GetAutoVMRecompile() const  { return bAutoRecompileVM; }
 	UE_API virtual void IncrementVMRecompileBracket();
+
+	// Closes one recompile bracket.
+	// Closing the outermost bracket recompiles the VM when auto recompile is on, and runs the structural refresh that edits inside the bracket deferred.
+	// Overrides must call this base.
 	UE_API virtual void DecrementVMRecompileBracket();
 
 	UE_API virtual void SetEditingLocked(bool InEditingLocked );
@@ -758,6 +762,9 @@ protected:
 	bool bErrorsDuringCompilation;
 	bool bSuspendPythonMessagesForRigVMClient;
 	bool bMarkBlueprintAsStructurallyModifiedPending;
+
+	// Runs the structural refresh that edits inside a recompile bracket deferred, if one is pending.
+	void FlushPendingStructuralRefresh();
 
 	// Set the first time HandlePackageDone() runs for this asset. HandlePackageDone can be driven early/out-of-
 	// order by a dependent (a modular rig finalizing its modules before recompiling), so this guards against

@@ -14,6 +14,44 @@
 #include "Misc/TransactionObjectEvent.h"
 #endif
 
+namespace UE::RigVM::Private
+{
+	// Holds the recompile bracket of the action's client host while the action undoes or redoes.
+	// One action can run several model steps, for example a pin type change and then a function reference refresh.
+	// Each step opens and closes its own compile bracket.
+	// Without an outer bracket, the host recompiles while the model is only partly restored.
+	// The scope calls the host directly, because the undo can remove the graph and a graph notification would then be lost.
+	class FActionHostRecompileBracketScope
+	{
+	public:
+		explicit FActionHostRecompileBracketScope(const FRigVMBaseAction& InAction)
+		{
+			if (const URigVMController* Controller = InAction.GetController())
+			{
+				Host = Controller->GetClientHost();
+			}
+			if (Host != nullptr)
+			{
+				Host->IncrementVMRecompileBracket();
+			}
+		}
+
+		~FActionHostRecompileBracketScope()
+		{
+			if (Host != nullptr)
+			{
+				Host->DecrementVMRecompileBracket();
+			}
+		}
+
+		FActionHostRecompileBracketScope(const FActionHostRecompileBracketScope&) = delete;
+		FActionHostRecompileBracketScope& operator=(const FActionHostRecompileBracketScope&) = delete;
+
+	private:
+		IRigVMClientHost* Host = nullptr;
+	};
+}
+
 UScriptStruct* FRigVMActionKey::GetScriptStruct() const
 {
 	return FindObjectChecked<UScriptStruct>(nullptr, *ScriptStructPath);		
@@ -151,8 +189,16 @@ bool URigVMActionStack::Undo(URigVMController* InController)
 	TGuardValue<int32> TabDepthGuard(LogActionDepth, 0);
 	LogAction(Wrapper.GetScriptStruct(), *Wrapper.GetAction(), FRigVMBaseAction::UndoPrefix);
 #endif
-	
-	if (Wrapper.GetAction(InController)->Undo())
+
+	FRigVMBaseAction* Action = Wrapper.GetAction(InController);
+	bool bUndone = false;
+	{
+		// Recompile once, after the whole action is undone.
+		const UE::RigVM::Private::FActionHostRecompileBracketScope RecompileBracket(*Action);
+		bUndone = Action->Undo();
+	}
+
+	if (bUndone)
 	{
 		RedoActions.Add(KeyToUndo);
 		return true;
@@ -186,8 +232,16 @@ bool URigVMActionStack::Redo(URigVMController* InController)
 	TGuardValue<int32> TabDepthGuard(LogActionDepth, 0);
 	LogAction(Wrapper.GetScriptStruct(), *Wrapper.GetAction(), FRigVMBaseAction::RedoPrefix);
 #endif
-	
-	if (Wrapper.GetAction(InController)->Redo())
+
+	FRigVMBaseAction* Action = Wrapper.GetAction(InController);
+	bool bRedone = false;
+	{
+		// Recompile once, after the whole action is redone.
+		const UE::RigVM::Private::FActionHostRecompileBracketScope RecompileBracket(*Action);
+		bRedone = Action->Redo();
+	}
+
+	if (bRedone)
 	{
 		UndoActions.Add(KeyToRedo);
 		ActionIndex = UndoActions.Num();
