@@ -17,14 +17,14 @@ class UBlackboardKeyType_Enum : public UBlackboardKeyType
 	typedef uint8 FDataType;
 	static AIMODULE_API const FDataType InvalidValue;
 
-	UPROPERTY(Category=Blackboard, EditDefaultsOnly)
+	UPROPERTY(Category=Blackboard, EditDefaultsOnly, meta=(ScriptNoExport))
 	TObjectPtr<UEnum> EnumType;
 
 	/** name of enum defined in c++ code, will take priority over asset from EnumType property */
-	UPROPERTY(Category=Blackboard, EditDefaultsOnly)
+	UPROPERTY(Category=Blackboard, EditDefaultsOnly, meta=(ScriptNoExport))
 	FString EnumName;
 
-	UPROPERTY(Category=Blackboard, EditDefaultsOnly)
+	UPROPERTY(Category=Blackboard, EditDefaultsOnly, meta=(ScriptNoExport))
 	uint8 DefaultValue = 0;
 
 	/** set when EnumName override is valid and active */
@@ -55,6 +55,7 @@ class UBlackboardKeyType_Enum : public UBlackboardKeyType
 protected:
 #if WITH_EDITOR
 	AIMODULE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_DEPRECATED(6.0, "Use ValidateEnumRange, which returns a reason naming the out-of-range entries instead of logging and opening a dialog.")
 	static AIMODULE_API bool ValidateEnum(const UEnum& EnumType);
 #endif
 

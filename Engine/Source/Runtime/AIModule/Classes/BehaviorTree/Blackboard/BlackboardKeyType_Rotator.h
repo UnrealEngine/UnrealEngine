@@ -26,7 +26,7 @@ class UBlackboardKeyType_Rotator : public UBlackboardKeyType
 	UPROPERTY(EditDefaultsOnly, Category = Blackboard, meta = (EditCondition = "bUseDefaultValue"))
 	FRotator DefaultValue = FRotator::ZeroRotator;
 
-	UPROPERTY()
+	UPROPERTY(EditDefaultsOnly, Category = Blackboard, meta = (InlineEditConditionToggle))
 	bool bUseDefaultValue = false;
 
 protected:

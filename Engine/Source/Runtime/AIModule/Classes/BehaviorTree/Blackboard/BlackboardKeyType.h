@@ -19,7 +19,7 @@ struct FBlackboardInstancedKeyMemory
 	int32 KeyIdx;
 };
 
-UCLASS(EditInlineNew, Abstract, CollapseCategories, AutoExpandCategories=(Blackboard), MinimalAPI)
+UCLASS(EditInlineNew, Abstract, CollapseCategories, AutoExpandCategories=(Blackboard), MinimalAPI, meta=(PythonType))
 class UBlackboardKeyType : public UObject
 {
 	GENERATED_UCLASS_BODY()

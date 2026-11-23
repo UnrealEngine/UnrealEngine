@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "BehaviorTree/BehaviorTreeTypes.h"
+#include "Scripting/BlackboardScriptingTypes.h"
 #include "Templates/SubclassOf.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "UObject/SoftObjectPath.h"
@@ -215,6 +216,8 @@ public:
 
 	// ---------------------------------------------------------------- //
 	// Blackboard
+	// these delegate to BlackboardEditingSubsystem, which also offers SetParent, RenameKey, CopyKey, GetKeyOwner, GetKeys and the
+	// per-key setters (the blackboard's Keys array is not exposed to script); their errors name the subsystem function, e.g. "AddKey:"
 	// ---------------------------------------------------------------- //
 
 	/**
@@ -227,24 +230,28 @@ public:
 	static UBlackboardData* CreateBlackboardData(const FDirectoryPath& FolderPath, const FString& AssetName);
 
 	/**
-	 * Adds a key to the blackboard.
+	 * Adds a key to the blackboard. Same as BlackboardEditingSubsystem.AddKey.
 	 * @param Blackboard The blackboard to modify.
 	 * @param KeyName Name for the new key.
-	 * @param KeyType A concrete, placeable key-type class.
+	 *   Raises when the name is taken by this blackboard, inherited from a parent, or declared by a derived blackboard.
+	 * @param KeyType A concrete key-type class the Blackboard editor's key type picker offers; raises for one it hides (e.g. the deprecated
+	 *   NativeEnum, which is HideDropDown and not EditInlineNew).
 	 * @param bInstanceSynced Whether the key is synchronized across all instances of the blackboard.
-	 * @return The new key's (instanced) key-type object, for further configuration; null if a key of that name already exists.
+	 * @return The new key as BlackboardEditingSubsystem.GetKeyInfo describes it, empty when it raised; configure the key through
+	 *   BlackboardEditingSubsystem's typed setters.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BehaviorTreeToolset")
-	static UBlackboardKeyType* AddBlackboardKey(UBlackboardData* Blackboard, FName KeyName, TSubclassOf<UBlackboardKeyType> KeyType, bool bInstanceSynced = false);
+	static FBlackboardKeyInfo AddBlackboardKey(
+		UBlackboardData* Blackboard, FName KeyName, TSubclassOf<UBlackboardKeyType> KeyType, bool bInstanceSynced = false);
 
 	/**
-	 * Removes a key from the blackboard.
+	 * Removes one of the blackboard's own keys. Same as BlackboardEditingSubsystem.RemoveKey: raises for an inherited or unknown key and
+	 * for the AI system's persistent SelfActor key while it adds one.
 	 * @param Blackboard The blackboard to modify.
 	 * @param KeyName The key to remove.
-	 * @return True if a key was removed, false if no key of that name exists.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BehaviorTreeToolset")
-	static bool RemoveBlackboardKey(UBlackboardData* Blackboard, FName KeyName);
+	static void RemoveBlackboardKey(UBlackboardData* Blackboard, FName KeyName);
 
 	/**
 	 * Returns the blackboard's own key names, not including parent-chain keys.

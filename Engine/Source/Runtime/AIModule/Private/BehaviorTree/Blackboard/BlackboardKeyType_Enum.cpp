@@ -99,15 +99,33 @@ void UBlackboardKeyType_Enum::PostEditChangeProperty(struct FPropertyChangedEven
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (PropertyChangedEvent.Property &&
-		PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UBlackboardKeyType_Enum, EnumName))
+	// logs why EnumType has entries the key cannot hold and clears it; true when it did
+	const auto ClearEnumOutOfRange = [this]()
+	{
+		const TOptional<FString> Reason = EnumType != nullptr ? ValidateEnumRange(EnumType.Get()) : TOptional<FString>();
+		if (!Reason)
+		{
+			return false;
+		}
+		UE_LOGF(LogBehaviorTree, Error, "%ls", *Reason.GetValue());
+		EnumType = nullptr;
+		return true;
+	};
+
+	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UBlackboardKeyType_Enum, EnumName))
 	{
 		EnumType = UClass::TryFindTypeSlow<UEnum>(EnumName, EFindFirstObjectOptions::ExactClass);
-
-		if (EnumType != nullptr && !ValidateEnum(*EnumType))
+		if (ClearEnumOutOfRange())
 		{
-			EnumType = nullptr;
+			UE::AI::Private::OpenUnsupportedEnumDialog();
 		}
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UBlackboardKeyType_Enum, EnumType))
+	{
+		// the default value indexed the previous enum; the details panel resets it the same way
+		DefaultValue = 0;
+		ClearEnumOutOfRange();
 	}
 
 	bIsEnumNameValid = EnumType && !EnumName.IsEmpty();
