@@ -26,5 +26,7 @@ public class MultiServerReplication : ModuleRules
 		);
 
         bAllowUETypesInNamespaces = true;
+
+        ModuleSymbolVisibility = SymbolVisibility.VisibileForDll;
     }
 }
