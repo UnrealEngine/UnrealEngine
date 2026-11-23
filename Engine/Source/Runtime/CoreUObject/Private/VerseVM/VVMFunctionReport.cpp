@@ -27,7 +27,7 @@ FReportedFunction& FReportedFunctions::FindOrAdd(FName Name, FName Qualifier)
 	TUniquePtr<FReportedFunction>& Function = ReportedFunctions.FindOrAdd({Name, Qualifier});
 	if (!Function)
 	{
-		Function = MakeUnique<FReportedFunction>(FReportedFunction{.Name = Name, .Qualifier = Qualifier});
+		Function = MakeUnique<FReportedFunction>(Name, Qualifier);
 	}
 	return *Function;
 }
@@ -38,10 +38,9 @@ void FReportedFunctions::Harvest(TFunctionRef<void(FName Name, FName Qualifier, 
 	for (TPair<TPair<FName, FName>, TUniquePtr<FReportedFunction>>& Pair : ReportedFunctions)
 	{
 		FReportedFunction& Function = *Pair.Value;
-		if (Function.NumCalls)
+		if (const uint64 NumCalls = Function.NumCalls.exchange(0, std::memory_order_relaxed))
 		{
-			Visitor(Function.Name, Function.Qualifier, Function.NumCalls);
-			Function.NumCalls = 0;
+			Visitor(Function.Name, Function.Qualifier, NumCalls);
 		}
 	}
 }
@@ -51,7 +50,7 @@ void FReportedFunctions::ResetNumCalls()
 	UE::TUniqueLock Lock(Mutex);
 	for (TPair<TPair<FName, FName>, TUniquePtr<FReportedFunction>>& Pair : ReportedFunctions)
 	{
-		Pair.Value->NumCalls = 0;
+		Pair.Value->NumCalls.store(0, std::memory_order_relaxed);
 	}
 }
 

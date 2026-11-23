@@ -8,19 +8,28 @@
 #include "Templates/Function.h"
 #include "UObject/NameTypes.h"
 
+#include <atomic>
+
 namespace Verse
 {
 struct FStructuredArchiveVisitor;
 
 struct FReportedFunction
 {
+	FReportedFunction(FName InName, FName InQualifier)
+		: Name(InName)
+		, Qualifier(InQualifier)
+	{
+	}
+
 	FName Name;
 	FName Qualifier;
-	uint64 NumCalls = 0;
+	// Atomic because several threads can run Verse code at once
+	std::atomic<uint64> NumCalls = 0;
 
 	FORCEINLINE void CountCall()
 	{
-		++NumCalls;
+		NumCalls.fetch_add(1, std::memory_order_relaxed);
 	}
 };
 
