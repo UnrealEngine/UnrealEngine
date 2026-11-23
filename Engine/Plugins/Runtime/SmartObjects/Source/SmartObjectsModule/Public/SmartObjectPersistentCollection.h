@@ -268,11 +268,11 @@ protected:
 	UE_API virtual void PostEditUndo() override;
 	
 	/** Removes all entries from the collection. */
-	UFUNCTION(CallInEditor, Category = SmartObject)
+	UFUNCTION(CallInEditor, Category = SmartObject, meta = (PythonCallable))
 	UE_API void ClearCollection();
 
 	/** Rebuild entries in the collection using all the SmartObjectComponents currently loaded in the level. */
-	UFUNCTION(CallInEditor, Category = SmartObject)
+	UFUNCTION(CallInEditor, Category = SmartObject, meta = (PythonCallable))
 	UE_API void RebuildCollection();
 
 	/** Adds contents of InComponents to the stored SmartObjectContainer. Note that function does not clear out 
