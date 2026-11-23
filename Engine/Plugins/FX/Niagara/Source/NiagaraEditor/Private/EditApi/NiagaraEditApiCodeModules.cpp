@@ -344,7 +344,7 @@ void UNiagaraEditApiCodeModules::RemoveScratchModule(UNiagaraSystem* System, UNi
 	RefreshOpenScratchPads(*System);
 }
 
-void UNiagaraEditApiCodeModules::AddToStack(UNiagaraSystem* System, FGuid EmitterHandleId, ENiagaraEditApiScriptUsage Usage, FGuid UsageId, UNiagaraScript* Module, int32 Index, bool bShouldTransact)
+void UNiagaraEditApiCodeModules::AddToStack(UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraEditApiScriptUsage Usage, FGuid UsageId, UNiagaraScript* Module, int32 Index, bool bShouldTransact)
 {
 	using namespace NiagaraEditApiCodeModulesPrivate;
 	if (System == nullptr || Module == nullptr)
@@ -358,11 +358,12 @@ void UNiagaraEditApiCodeModules::AddToStack(UNiagaraSystem* System, FGuid Emitte
 		RaiseError<void>(FString::Printf(TEXT("%s names no module stack."), *StaticEnum<ENiagaraEditApiScriptUsage>()->GetNameStringByValue(static_cast<int64>(Usage))));
 		return;
 	}
-	// The emitter handle id is resolved at the boundary, so a wrong one is answered with the ids the caller can use.
-	if (EmitterHandleId.IsValid() && !System->GetEmitterHandles().ContainsByPredicate([&EmitterHandleId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == EmitterHandleId; }))
+	// An empty handle addresses the system's own stacks.
+	const FGuid EmitterHandleId = EmitterHandle.GetId();
+	FString HandleError;
+	if (EmitterHandleId.IsValid() && !UE::Niagara::EditApi::FindEmitterHandle(*System, EmitterHandle, HandleError))
 	{
-		const FString Handles = FString::JoinBy(System->GetEmitterHandles(), TEXT(", "), [](const FNiagaraEmitterHandle& Handle) { return FString::Printf(TEXT("%s %s"), *Handle.GetName().ToString(), *UE::Niagara::EditApi::FormatId(Handle.GetId())); });
-		RaiseError<void>(FString::Printf(TEXT("'%s' has no emitter handle %s. It has %s; compilation.get_compile_state lists them with their stacks."), *System->GetPathName(), *UE::Niagara::EditApi::FormatId(EmitterHandleId), Handles.IsEmpty() ? TEXT("none") : *Handles));
+		RaiseError<void>(HandleError);
 		return;
 	}
 	FText Reason;

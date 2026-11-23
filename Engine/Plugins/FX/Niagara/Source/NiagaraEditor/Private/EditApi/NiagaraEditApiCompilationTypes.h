@@ -70,7 +70,7 @@ namespace UE::Niagara::EditApi
 	TArray<ENiagaraEditApiScriptUsage> GetModuleUsages(int32 ModuleUsageBitmask);
 }
 
-/** One script a compile of the system builds. Usage, usage id and the emitter handle's id address it in get_generated_hlsl. */
+/** One script a compile of the system builds. Usage, usage id and the emitter handle address it in get_generated_hlsl. */
 USTRUCT(meta = (PythonType))
 struct FNiagaraEditApiScriptCompileState
 {

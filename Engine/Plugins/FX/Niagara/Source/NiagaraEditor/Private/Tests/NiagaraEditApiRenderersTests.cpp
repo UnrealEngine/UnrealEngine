@@ -94,7 +94,7 @@ BEGIN_DEFINE_SPEC(FNiagaraEditApiRenderersSpec, "Niagara.Editor.EditApi.Renderer
 	TStrongObjectPtr<UNiagaraSystem> System;
 	TStrongObjectPtr<UTransactor> OriginalTransactor;
 	TStrongObjectPtr<UTransBuffer> Transactions;
-	FGuid HandleId;
+	FNiagaraEmitterHandle EmitterHandle;
 	UNiagaraRendererProperties* InheritedRenderer = nullptr;
 
 	/** Script errors Call raised, which Python turns into exceptions. */
@@ -131,7 +131,7 @@ BEGIN_DEFINE_SPEC(FNiagaraEditApiRenderersSpec, "Niagara.Editor.EditApi.Renderer
 
 	UNiagaraRendererProperties* Add(TSubclassOf<UNiagaraRendererProperties> RendererClass, int32 Index = INDEX_NONE)
 	{
-		return NiagaraEditApiRenderersTestsPrivate::Api()->AddRenderer(System.Get(), HandleId, RendererClass, Index);
+		return NiagaraEditApiRenderersTestsPrivate::Api()->AddRenderer(System.Get(), EmitterHandle, RendererClass, Index);
 	}
 
 	FString LastTransactionTitle() const
@@ -156,7 +156,7 @@ void FNiagaraEditApiRenderersSpec::Define()
 		// A renderer on the base emitter is inherited by the system's copy.
 		BaseEmitter->AddRenderer(NewObject<UNiagaraSpriteRendererProperties>(BaseEmitter.Get(), NAME_None, RF_Transactional), BaseEmitter->GetExposedVersion().VersionGuid);
 		System.Reset(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(BaseEmitter.Get()));
-		HandleId = Handle().GetId();
+		EmitterHandle = Handle();
 		InheritedRenderer = Renderers()[0];
 		Transactions->Reset(NSLOCTEXT("NiagaraEditApiRenderersTests", "FixtureReady", "Renderer edit API fixture ready"));
 	});
@@ -183,7 +183,7 @@ void FNiagaraEditApiRenderersSpec::Define()
 		{
 			return;
 		}
-		TestEqual(TEXT("Listing matches the emitter's order"), Api()->GetRenderers(System.Get(), HandleId), TArray<UNiagaraRendererProperties*>({ Mesh, InheritedRenderer, Sprite }));
+		TestEqual(TEXT("Listing matches the emitter's order"), Api()->GetRenderers(System.Get(), EmitterHandle), TArray<UNiagaraRendererProperties*>({ Mesh, InheritedRenderer, Sprite }));
 		TestEqual(TEXT("The sprite gets the editor's default material"), Sprite->Material.Get(), Cast<UMaterialInterface>(Settings->DefaultSpriteRendererMaterial.TryLoad()));
 		TestTrue(TEXT("The mesh gets the editor's default mesh"), Mesh->Meshes.Num() == 1 && Mesh->Meshes[0].Mesh == Cast<UStaticMesh>(Settings->DefaultMeshRendererMesh.TryLoad()));
 		TestTrue(TEXT("Added renderers are transactional"), Sprite->HasAnyFlags(RF_Transactional) && Mesh->HasAnyFlags(RF_Transactional));
@@ -227,7 +227,7 @@ void FNiagaraEditApiRenderersSpec::Define()
 		UNiagaraRendererProperties* Sprite = nullptr;
 		{
 			const FScopedTransaction Transaction(NSLOCTEXT("NiagaraEditApiRenderersTests", "Batch", "Batch"));
-			Sprite = Api()->AddRenderer(System.Get(), HandleId, UNiagaraSpriteRendererProperties::StaticClass(), INDEX_NONE, false);
+			Sprite = Api()->AddRenderer(System.Get(), EmitterHandle, UNiagaraSpriteRendererProperties::StaticClass(), INDEX_NONE, false);
 			if (Sprite)
 			{
 				Api()->MoveRenderer(Sprite, 0, false);
@@ -243,46 +243,46 @@ void FNiagaraEditApiRenderersSpec::Define()
 
 		// A new transaction would replace the redo entry and keep the queue length, so start from an empty queue.
 		Transactions->Reset(NSLOCTEXT("NiagaraEditApiRenderersTests", "Untransacted", "Untransacted add ready"));
-		UNiagaraRendererProperties* Untransacted = Api()->AddRenderer(System.Get(), HandleId, UNiagaraSpriteRendererProperties::StaticClass(), INDEX_NONE, false);
+		UNiagaraRendererProperties* Untransacted = Api()->AddRenderer(System.Get(), EmitterHandle, UNiagaraSpriteRendererProperties::StaticClass(), INDEX_NONE, false);
 		TestNotNull(TEXT("An untransacted add still adds"), Untransacted);
 		TestEqual(TEXT("An untransacted add outside a transaction records nothing"), Transactions->GetQueueLength(), 0);
 	});
 
 	It("Lightweight emitters list, add and remove only the renderers they can run", [this]()
 	{
-		const FGuid LightweightId = GEditor->GetEditorSubsystem<UNiagaraEditApiSubsystem>()->Lightweight->AddLightweightEmitter(System.Get()).GetId();
-		const TArray<TSubclassOf<UNiagaraRendererProperties>> Classes = Api()->GetRendererClasses(System.Get(), LightweightId);
+		const FNiagaraEmitterHandle LightweightHandle = GEditor->GetEditorSubsystem<UNiagaraEditApiSubsystem>()->Lightweight->AddLightweightEmitter(System.Get());
+		const TArray<TSubclassOf<UNiagaraRendererProperties>> Classes = Api()->GetRendererClasses(System.Get(), LightweightHandle);
 		TestTrue(TEXT("Sprites are offered to lightweight emitters"), Classes.Contains(UNiagaraSpriteRendererProperties::StaticClass()));
 		TestFalse(TEXT("The component renderer is not offered to lightweight emitters"), Classes.Contains(UNiagaraComponentRendererProperties::StaticClass()));
 		const bool bComponentVisible = GetDefault<UNiagaraEditorSettings>()->IsVisibleClass(UNiagaraComponentRendererProperties::StaticClass());
-		TestEqual(TEXT("Standard emitters are offered the component renderer when this editor allows it"), Api()->GetRendererClasses(System.Get(), HandleId).Contains(UNiagaraComponentRendererProperties::StaticClass()), bComponentVisible);
+		TestEqual(TEXT("Standard emitters are offered the component renderer when this editor allows it"), Api()->GetRendererClasses(System.Get(), EmitterHandle).Contains(UNiagaraComponentRendererProperties::StaticClass()), bComponentVisible);
 		for (const TSubclassOf<UNiagaraRendererProperties>& RendererClass : Classes)
 		{
 			TestTrue(FString::Printf(TEXT("%s supports lightweight emitters"), *GetNameSafe(RendererClass.Get())), RendererClass->HasMetaData(TEXT("SupportsStateless")));
 		}
 
-		const TArray<UNiagaraRendererProperties*> Before = Api()->GetRenderers(System.Get(), LightweightId);
+		const TArray<UNiagaraRendererProperties*> Before = Api()->GetRenderers(System.Get(), LightweightHandle);
 		const int32 QueueLength = Transactions->GetQueueLength();
-		TestRaised(TEXT("Adding a component renderer to a lightweight emitter"), [this, LightweightId]() { Api()->AddRenderer(System.Get(), LightweightId, UNiagaraComponentRendererProperties::StaticClass()); }, TEXT("is not a renderer emitter"));
+		TestRaised(TEXT("Adding a component renderer to a lightweight emitter"), [this, LightweightHandle]() { Api()->AddRenderer(System.Get(), LightweightHandle, UNiagaraComponentRendererProperties::StaticClass()); }, TEXT("is not a renderer emitter"));
 		TestEqual(TEXT("A refused add records nothing"), Transactions->GetQueueLength(), QueueLength);
 
-		UNiagaraRendererProperties* Sprite = Api()->AddRenderer(System.Get(), LightweightId, UNiagaraSpriteRendererProperties::StaticClass(), 0);
+		UNiagaraRendererProperties* Sprite = Api()->AddRenderer(System.Get(), LightweightHandle, UNiagaraSpriteRendererProperties::StaticClass(), 0);
 		if (!TestNotNull(TEXT("A sprite is added to the lightweight emitter"), Sprite))
 		{
 			return;
 		}
-		const TArray<UNiagaraRendererProperties*> After = Api()->GetRenderers(System.Get(), LightweightId);
+		const TArray<UNiagaraRendererProperties*> After = Api()->GetRenderers(System.Get(), LightweightHandle);
 		TestTrue(TEXT("The sprite is first in the lightweight emitter"), After.Num() == Before.Num() + 1 && After[0] == Sprite);
 		TestTrue(TEXT("The sprite belongs to the lightweight emitter"), Sprite->GetOuter() == System->GetEmitterHandles()[1].GetStatelessEmitter());
 		TestEqual(TEXT("The standard emitter is unchanged"), Renderers(), TArray<UNiagaraRendererProperties*>({ InheritedRenderer }));
 		TestNotRaised(TEXT("Removing the lightweight sprite"), [Sprite]() { Api()->RemoveRenderer(Sprite); });
-		TestEqual(TEXT("The lightweight emitter is back as it was"), Api()->GetRenderers(System.Get(), LightweightId), Before);
+		TestEqual(TEXT("The lightweight emitter is back as it was"), Api()->GetRenderers(System.Get(), LightweightHandle), Before);
 	});
 
 	It("External edits add to and remove from lightweight emitters through the shared operations, and refuse what the stack refuses", [this]()
 	{
 		const FNiagaraEmitterHandle LightweightHandle = GEditor->GetEditorSubsystem<UNiagaraEditApiSubsystem>()->Lightweight->AddLightweightEmitter(System.Get());
-		const TArray<UNiagaraRendererProperties*> Before = Api()->GetRenderers(System.Get(), LightweightHandle.GetId());
+		const TArray<UNiagaraRendererProperties*> Before = Api()->GetRenderers(System.Get(), LightweightHandle);
 		FNiagaraExt_StackItemReference Location;
 		Location.System = System.Get();
 		Location.EmitterName = LightweightHandle.GetName();
@@ -292,7 +292,7 @@ void FNiagaraEditApiRenderersSpec::Define()
 		FNiagaraExt_RendererRef AddedRef;
 		UNiagaraExternalEditUtilities::AddRenderer(Location, UNiagaraSpriteRendererProperties::StaticClass(), AddedRef, AddContext);
 		TestTrue(FString::Printf(TEXT("The add reports no errors (%d)"), AddContext.Errors.Num()), AddContext.Errors.IsEmpty());
-		const TArray<UNiagaraRendererProperties*> After = Api()->GetRenderers(System.Get(), LightweightHandle.GetId());
+		const TArray<UNiagaraRendererProperties*> After = Api()->GetRenderers(System.Get(), LightweightHandle);
 		TestTrue(TEXT("The sprite is added first to the lightweight emitter"), AddedRef.RendererIndex == 0 && After.Num() == Before.Num() + 1 && After[0]->IsA<UNiagaraSpriteRendererProperties>());
 
 		FNiagaraExternalEditContext TopologyContext(System.Get());
@@ -305,13 +305,13 @@ void FNiagaraEditApiRenderersSpec::Define()
 		Location.RendererIndex = AddedRef.RendererIndex;
 		UNiagaraExternalEditUtilities::RemoveRenderer(Location, RemoveContext);
 		TestTrue(FString::Printf(TEXT("The removal reports no errors (%d)"), RemoveContext.Errors.Num()), RemoveContext.Errors.IsEmpty());
-		TestEqual(TEXT("The returned index removes the added sprite"), Api()->GetRenderers(System.Get(), LightweightHandle.GetId()), Before);
+		TestEqual(TEXT("The returned index removes the added sprite"), Api()->GetRenderers(System.Get(), LightweightHandle), Before);
 
 		FNiagaraExternalEditContext RefusedAddContext(System.Get());
 		FNiagaraExt_RendererRef RefusedRef;
 		UNiagaraExternalEditUtilities::AddRenderer(Location, UNiagaraComponentRendererProperties::StaticClass(), RefusedRef, RefusedAddContext);
 		TestFalse(TEXT("A component renderer on a lightweight emitter is refused with an error"), RefusedAddContext.Errors.IsEmpty());
-		TestEqual(TEXT("The refused add changes nothing"), Api()->GetRenderers(System.Get(), LightweightHandle.GetId()), Before);
+		TestEqual(TEXT("The refused add changes nothing"), Api()->GetRenderers(System.Get(), LightweightHandle), Before);
 
 		FNiagaraExt_StackItemReference InheritedLocation;
 		InheritedLocation.System = System.Get();
@@ -330,7 +330,7 @@ void FNiagaraEditApiRenderersSpec::Define()
 		if (!Settings->IsVisibleClass(ComponentClass))
 		{
 			AddInfo(TEXT("This editor already hides the component renderer; the restriction is covered by the editor's own filter."));
-			TestFalse(TEXT("A hidden component renderer is not offered"), Api()->GetRendererClasses(System.Get(), HandleId).Contains(ComponentClass));
+			TestFalse(TEXT("A hidden component renderer is not offered"), Api()->GetRendererClasses(System.Get(), EmitterHandle).Contains(ComponentClass));
 			TestRaised(TEXT("Adding the hidden component renderer"), [this]() { Add(UNiagaraComponentRendererProperties::StaticClass()); }, TEXT("is not a renderer emitter"));
 			return;
 		}
@@ -342,8 +342,8 @@ void FNiagaraEditApiRenderersSpec::Define()
 			GetMutableDefault<UNiagaraEditorSettings>()->SetOnIsClassVisible(UNiagaraEditorSettings::FOnIsClassAllowed());
 		};
 
-		TestFalse(TEXT("A hidden class is not offered"), Api()->GetRendererClasses(System.Get(), HandleId).Contains(ComponentClass));
-		TestTrue(TEXT("Visible classes are still offered"), Api()->GetRendererClasses(System.Get(), HandleId).Contains(UNiagaraSpriteRendererProperties::StaticClass()));
+		TestFalse(TEXT("A hidden class is not offered"), Api()->GetRendererClasses(System.Get(), EmitterHandle).Contains(ComponentClass));
+		TestTrue(TEXT("Visible classes are still offered"), Api()->GetRendererClasses(System.Get(), EmitterHandle).Contains(UNiagaraSpriteRendererProperties::StaticClass()));
 		TestRaised(TEXT("Adding a hidden class"), [this]() { Add(UNiagaraComponentRendererProperties::StaticClass()); }, TEXT("is not a renderer emitter"));
 		TestEqual(TEXT("Nothing is added"), Renderers(), TArray<UNiagaraRendererProperties*>({ InheritedRenderer }));
 	});
@@ -355,12 +355,16 @@ void FNiagaraEditApiRenderersSpec::Define()
 		TestRaised(TEXT("A null class"), [this]() { Add(nullptr); }, TEXT("None"));
 		TestRaised(TEXT("An index past the end"), [this]() { Add(UNiagaraSpriteRendererProperties::StaticClass(), 2); }, TEXT("has 1 renderer, so use 0 to 1"));
 		TestRaised(TEXT("A negative index other than -1"), [this]() { Add(UNiagaraSpriteRendererProperties::StaticClass(), -2); }, TEXT("out of range"));
-		const FGuid UnknownId = FGuid::NewGuid();
+		const FNiagaraEmitterHandle UnknownHandle(EmitterHandle.GetInstance());
 		TArray<UNiagaraRendererProperties*> Listed = { nullptr };
-		TestRaised(TEXT("An unknown handle"), [this, &Listed, UnknownId]() { Listed = Api()->GetRenderers(System.Get(), UnknownId); }, UE::Niagara::EditApi::FormatId(UnknownId));
+		TestRaised(TEXT("An unknown handle"), [this, &Listed, &UnknownHandle]() { Listed = Api()->GetRenderers(System.Get(), UnknownHandle); }, UE::Niagara::EditApi::FormatId(UnknownHandle.GetId()));
 		TestTrue(TEXT("An unknown handle lists nothing"), Listed.IsEmpty());
-		TestRaised(TEXT("Classes for an unknown handle"), [this, UnknownId]() { Api()->GetRendererClasses(System.Get(), UnknownId); }, UE::Niagara::EditApi::FormatId(UnknownId));
-		TestRaised(TEXT("A null system"), [this]() { Api()->GetRenderers(nullptr, HandleId); }, TEXT("null"));
+		TestRaised(TEXT("Classes for an unknown handle"), [this, &UnknownHandle]() { Api()->GetRendererClasses(System.Get(), UnknownHandle); }, UE::Niagara::EditApi::FormatId(UnknownHandle.GetId()));
+		TestRaised(TEXT("A null system"), [this]() { Api()->GetRenderers(nullptr, EmitterHandle); }, TEXT("null"));
+		TStrongObjectPtr<UNiagaraSystem> Duplicate(DuplicateObject<UNiagaraSystem>(System.Get(), GetTransientPackage()));
+		const FNiagaraEmitterHandle& DuplicateHandle = Duplicate->GetEmitterHandles()[0];
+		TestEqual(TEXT("The duplicate keeps the handle's id"), DuplicateHandle.GetId(), EmitterHandle.GetId());
+		TestRaised(TEXT("A duplicated system's handle"), [this, &DuplicateHandle]() { Api()->AddRenderer(System.Get(), DuplicateHandle, UNiagaraSpriteRendererProperties::StaticClass()); }, TEXT("another system"));
 		TestRaised(TEXT("A null renderer to remove"), []() { Api()->RemoveRenderer(nullptr); }, TEXT("null"));
 		TestRaised(TEXT("A null renderer to move"), []() { Api()->MoveRenderer(nullptr, 0); }, TEXT("null"));
 		TestRaised(TEXT("Moving out of range"), [this]() { Api()->MoveRenderer(InheritedRenderer, 5); }, TEXT("out of range"));
@@ -690,8 +694,8 @@ void FNiagaraEditApiRenderersSpec::Define()
 
 	It("Lightweight renderer property writes reinitialize their system", [this]()
 	{
-		const FGuid LightweightId = GEditor->GetEditorSubsystem<UNiagaraEditApiSubsystem>()->Lightweight->AddLightweightEmitter(System.Get()).GetId();
-		UNiagaraRendererProperties* Sprite = Api()->AddRenderer(System.Get(), LightweightId, UNiagaraSpriteRendererProperties::StaticClass());
+		const FNiagaraEmitterHandle LightweightHandle = GEditor->GetEditorSubsystem<UNiagaraEditApiSubsystem>()->Lightweight->AddLightweightEmitter(System.Get());
+		UNiagaraRendererProperties* Sprite = Api()->AddRenderer(System.Get(), LightweightHandle, UNiagaraSpriteRendererProperties::StaticClass());
 		if (!TestNotNull(TEXT("A lightweight renderer is added"), Sprite))
 		{
 			return;

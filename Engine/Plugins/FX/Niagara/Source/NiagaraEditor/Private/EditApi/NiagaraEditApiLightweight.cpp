@@ -625,7 +625,7 @@ FNiagaraEmitterHandle UNiagaraEditApiLightweight::AddLightweightEmitter(UNiagara
 	return *Added;
 }
 
-FNiagaraEmitterHandle UNiagaraEditApiLightweight::CopyEmitterHandle(UNiagaraSystem* SourceSystem, FGuid SourceEmitterHandleId, UNiagaraSystem* TargetSystem, bool bShouldTransact)
+FNiagaraEmitterHandle UNiagaraEditApiLightweight::CopyEmitterHandle(UNiagaraSystem* SourceSystem, const FNiagaraEmitterHandle& SourceEmitterHandle, UNiagaraSystem* TargetSystem, bool bShouldTransact)
 {
 	using namespace NiagaraEditApiLightweightPrivate;
 	if (!SourceSystem || !TargetSystem)
@@ -633,9 +633,10 @@ FNiagaraEmitterHandle UNiagaraEditApiLightweight::CopyEmitterHandle(UNiagaraSyst
 		RaiseError<void>(TEXT("Source and target systems must both be valid."));
 		return FNiagaraEmitterHandle();
 	}
-	if (!FindHandle(*SourceSystem, SourceEmitterHandleId))
+	FString Error;
+	if (!UE::Niagara::EditApi::FindEmitterHandle(*SourceSystem, SourceEmitterHandle, Error))
 	{
-		RaiseError<void>(FString::Printf(TEXT("No emitter handle %s on '%s'."), *FormatId(SourceEmitterHandleId), *SourceSystem->GetPathName()));
+		RaiseError<void>(Error);
 		return FNiagaraEmitterHandle();
 	}
 	if (!UE::Niagara::AssetOperations::CanAddEmitters(*TargetSystem))
@@ -643,7 +644,7 @@ FNiagaraEmitterHandle UNiagaraEditApiLightweight::CopyEmitterHandle(UNiagaraSyst
 		RaiseError<void>(FString::Printf(TEXT("'%s' has no system script source; create systems with NiagaraSystemFactoryNew."), *TargetSystem->GetPathName()));
 		return FNiagaraEmitterHandle();
 	}
-	const FGuid NewEmitterHandleId = UE::Niagara::AssetOperations::CopyEmitterHandle(*SourceSystem, SourceEmitterHandleId, *TargetSystem, NAME_None, bShouldTransact);
+	const FGuid NewEmitterHandleId = UE::Niagara::AssetOperations::CopyEmitterHandle(*SourceSystem, SourceEmitterHandle.GetId(), *TargetSystem, NAME_None, bShouldTransact);
 	const FNiagaraEmitterHandle* Copied = FindHandle(*TargetSystem, NewEmitterHandleId);
 	if (!Copied)
 	{

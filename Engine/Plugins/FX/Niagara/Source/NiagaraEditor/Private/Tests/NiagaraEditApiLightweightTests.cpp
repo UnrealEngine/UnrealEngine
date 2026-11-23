@@ -291,7 +291,7 @@ void FNiagaraEditApiLightweightSpec::Define()
 		It("Copying keeps the lightweight mode and its spawn entries", [this]()
 		{
 			Api()->CreateSpawnInfo(Stateless, FNiagaraStatelessSpawnInfo());
-			const FNiagaraEmitterHandle Copied = Api()->CopyEmitterHandle(System.Get(), Handle.GetId(), OtherSystem.Get());
+			const FNiagaraEmitterHandle Copied = Api()->CopyEmitterHandle(System.Get(), Handle, OtherSystem.Get());
 			TestNotNull(TEXT("The copy is on the target system"), FindHandle(*OtherSystem, Copied.GetId()));
 			TestEqual(TEXT("The copy is lightweight"), Copied.GetEmitterMode(), ENiagaraEmitterMode::Stateless);
 			TestEqual(TEXT("The copy has the same spawn entries"), Api()->GetSpawnInfos(Copied.GetStatelessEmitter()).Num(), 2);
@@ -300,9 +300,9 @@ void FNiagaraEditApiLightweightSpec::Define()
 		It("Copying refuses an unknown handle and a null system", [this]()
 		{
 			const int32 NumTargetHandles = OtherSystem->GetEmitterHandles().Num();
-			const FGuid UnknownId = FGuid::NewGuid();
-			TestRaised(TEXT("An unknown handle"), [this, UnknownId]() { Api()->CopyEmitterHandle(System.Get(), UnknownId, OtherSystem.Get()); }, *UE::Niagara::EditApi::FormatId(UnknownId));
-			TestRaised(TEXT("A null target"), [this]() { Api()->CopyEmitterHandle(System.Get(), Handle.GetId(), nullptr); }, TEXT("valid"));
+			const FNiagaraEmitterHandle UnknownHandle(*Handle.GetStatelessEmitter());
+			TestRaised(TEXT("An unknown handle"), [this, &UnknownHandle]() { Api()->CopyEmitterHandle(System.Get(), UnknownHandle, OtherSystem.Get()); }, *UE::Niagara::EditApi::FormatId(UnknownHandle.GetId()));
+			TestRaised(TEXT("A null target"), [this]() { Api()->CopyEmitterHandle(System.Get(), Handle, nullptr); }, TEXT("valid"));
 			TestEqual(TEXT("Refused copies add nothing"), OtherSystem->GetEmitterHandles().Num(), NumTargetHandles);
 		});
 
@@ -312,7 +312,7 @@ void FNiagaraEditApiLightweightSpec::Define()
 			TestFalse(TEXT("A bare system can't take emitters"), UE::Niagara::AssetOperations::CanAddEmitters(*Bare));
 			TestTrue(TEXT("A factory system can take emitters"), UE::Niagara::AssetOperations::CanAddEmitters(*System));
 			TestRaised(TEXT("Adding to a bare system"), [&Bare]() { Api()->AddLightweightEmitter(Bare.Get()); }, TEXT("NiagaraSystemFactoryNew"));
-			TestRaised(TEXT("Copying into a bare system"), [this, &Bare]() { Api()->CopyEmitterHandle(System.Get(), Handle.GetId(), Bare.Get()); }, TEXT("NiagaraSystemFactoryNew"));
+			TestRaised(TEXT("Copying into a bare system"), [this, &Bare]() { Api()->CopyEmitterHandle(System.Get(), Handle, Bare.Get()); }, TEXT("NiagaraSystemFactoryNew"));
 			TestFalse(TEXT("The standard add refuses a bare system"), UE::Niagara::AssetOperations::AddEmitter(*Bare, *Emitter, Emitter->GetExposedVersion().VersionGuid).IsValid());
 			TestEqual(TEXT("Refused adds leave the bare system empty"), Bare->GetEmitterHandles().Num(), 0);
 		});
@@ -622,7 +622,7 @@ void FNiagaraEditApiLightweightSpec::Define()
 		{
 			const FNiagaraApiVariableDescriptor Speed = Parameter(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Speed"));
 			Api()->SetDistributionBinding(ModuleRef(TEXT("CameraOffset"), TEXT("CameraOffsetDistribution")), Speed);
-			UNiagaraStatelessEmitter* Copied = Api()->CopyEmitterHandle(System.Get(), Handle.GetId(), OtherSystem.Get()).GetStatelessEmitter();
+			UNiagaraStatelessEmitter* Copied = Api()->CopyEmitterHandle(System.Get(), Handle, OtherSystem.Get()).GetStatelessEmitter();
 			if (TestNotNull(TEXT("The copy is lightweight"), Copied))
 			{
 				const TArray<FNiagaraApiVariableDescriptor> Unresolved = Api()->GetUnresolvedBindings(Copied);
@@ -673,7 +673,7 @@ void FNiagaraEditApiLightweightSpec::Define()
 			SpawnInfo.Amount.ParameterBinding = FNiagaraVariableBase(FNiagaraTypeDefinition::GetIntDef(), TEXT("User.Count"));
 			Api()->CreateSpawnInfo(Stateless, SpawnInfo);
 			TestTrue(TEXT("The original resolves"), Api()->GetUnresolvedBindings(Stateless).IsEmpty());
-			UNiagaraStatelessEmitter* Copied = Api()->CopyEmitterHandle(System.Get(), Handle.GetId(), OtherSystem.Get()).GetStatelessEmitter();
+			UNiagaraStatelessEmitter* Copied = Api()->CopyEmitterHandle(System.Get(), Handle, OtherSystem.Get()).GetStatelessEmitter();
 			if (TestNotNull(TEXT("The copy is lightweight"), Copied))
 			{
 				const TArray<FNiagaraApiVariableDescriptor> Unresolved = Api()->GetUnresolvedBindings(Copied);
@@ -703,7 +703,7 @@ void FNiagaraEditApiLightweightSpec::Define()
 			State.LoopDuration.ParameterExpression = MakeFloatBindingExpression(TEXT("User.Other"));
 			TestRaised(TEXT("Changing the expression"), [this, State]() { Api()->SetEmitterState(Stateless, State); }, TEXT("Expression mode"));
 			TestTrue(TEXT("The original resolves"), Api()->GetUnresolvedBindings(Stateless).IsEmpty());
-			UNiagaraStatelessEmitter* Copied = Api()->CopyEmitterHandle(System.Get(), Handle.GetId(), OtherSystem.Get()).GetStatelessEmitter();
+			UNiagaraStatelessEmitter* Copied = Api()->CopyEmitterHandle(System.Get(), Handle, OtherSystem.Get()).GetStatelessEmitter();
 			if (TestNotNull(TEXT("The copy is lightweight"), Copied))
 			{
 				const TArray<FNiagaraApiVariableDescriptor> Unresolved = Api()->GetUnresolvedBindings(Copied);
@@ -1036,7 +1036,7 @@ void FNiagaraEditApiLightweightSpec::Define()
 		It("An id from a copied emitter is refused on the copy even though the entry keeps its SourceId", [this]()
 		{
 			const FNiagaraEditApiLightweightSpawnInfoId OriginalId = Api()->GetSpawnInfos(Stateless)[0];
-			UNiagaraStatelessEmitter* Copy = Api()->CopyEmitterHandle(System.Get(), Handle.GetId(), System.Get()).GetStatelessEmitter();
+			UNiagaraStatelessEmitter* Copy = Api()->CopyEmitterHandle(System.Get(), Handle, System.Get()).GetStatelessEmitter();
 			if (!TestNotNull(TEXT("The copy is lightweight"), Copy))
 			{
 				return;
@@ -1076,8 +1076,8 @@ void FNiagaraEditApiLightweightSpec::Define()
 			TestEqual(TEXT("Listing records nothing"), Transactions->GetQueueLength(), QueueLength);
 
 			// Unsaved ids given on load must not differ between cooks, so they come from position rather than a random guid or the path.
-			UNiagaraStatelessEmitter* Copied = Api()->CopyEmitterHandle(System.Get(), Handle.GetId(), OtherSystem.Get()).GetStatelessEmitter();
-			UNiagaraStatelessEmitter* CopiedAgain = Api()->CopyEmitterHandle(System.Get(), Handle.GetId(), OtherSystem.Get()).GetStatelessEmitter();
+			UNiagaraStatelessEmitter* Copied = Api()->CopyEmitterHandle(System.Get(), Handle, OtherSystem.Get()).GetStatelessEmitter();
+			UNiagaraStatelessEmitter* CopiedAgain = Api()->CopyEmitterHandle(System.Get(), Handle, OtherSystem.Get()).GetStatelessEmitter();
 			if (TestNotNull(TEXT("The copy is lightweight"), Copied) && TestNotNull(TEXT("The second copy is lightweight"), CopiedAgain))
 			{
 				TestTrue(TEXT("Loading the copy gives the entry an id"), Copied->GetSpawnInfoByIndex(0)->SourceId.IsValid());

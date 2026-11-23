@@ -32,7 +32,7 @@ public:
 
 	/** Keeps the handle's mode and gives the copy a unique name. The systems may be the same. */
 	UFUNCTION(meta = (PythonCallable))
-	FNiagaraEmitterHandle CopyEmitterHandle(UNiagaraSystem* SourceSystem, FGuid SourceEmitterHandleId, UNiagaraSystem* TargetSystem, bool bShouldTransact = true);
+	FNiagaraEmitterHandle CopyEmitterHandle(UNiagaraSystem* SourceSystem, const FNiagaraEmitterHandle& SourceEmitterHandle, UNiagaraSystem* TargetSystem, bool bShouldTransact = true);
 
 	/** One module per class the template lists, enabled or not. */
 	UFUNCTION(meta = (PythonCallable))

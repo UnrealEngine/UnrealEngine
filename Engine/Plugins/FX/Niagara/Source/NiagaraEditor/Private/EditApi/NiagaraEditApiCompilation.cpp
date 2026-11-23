@@ -1117,12 +1117,19 @@ TArray<FNiagaraEditApiDiagnostic> UNiagaraEditApiCompilation::GetDiagnostics(UNi
 	return Diagnostics;
 }
 
-FString UNiagaraEditApiCompilation::GetGeneratedHlsl(const UNiagaraSystem* System, FGuid EmitterHandleId, ENiagaraEditApiScriptUsage Usage, FGuid UsageId) const
+FString UNiagaraEditApiCompilation::GetGeneratedHlsl(const UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraEditApiScriptUsage Usage, FGuid UsageId) const
 {
 	using namespace NiagaraEditApiCompilationPrivate;
 	if (System == nullptr)
 	{
 		return RaiseError<FString>(TEXT("System is null."));
+	}
+	// An empty handle addresses the system's own scripts.
+	const FGuid EmitterHandleId = EmitterHandle.GetId();
+	FString HandleError;
+	if (EmitterHandleId.IsValid() && !UE::Niagara::EditApi::FindEmitterHandle(*System, EmitterHandle, HandleError))
+	{
+		return RaiseError<FString>(HandleError);
 	}
 	const TArray<FCompiledScript> CompiledScripts = UE::Niagara::CompileReadiness::GetCompiledScripts(*System);
 	const FCompiledScript* Found = CompiledScripts.FindByPredicate([&EmitterHandleId, Usage, &UsageId](const FCompiledScript& Candidate)
@@ -1132,7 +1139,7 @@ FString UNiagaraEditApiCompilation::GetGeneratedHlsl(const UNiagaraSystem* Syste
 	const FString UsageName = StaticEnum<ENiagaraEditApiScriptUsage>()->GetNameStringByValue(static_cast<int64>(Usage));
 	if (Found == nullptr)
 	{
-		return RaiseError<FString>(FString::Printf(TEXT("'%s' compiles no %s script with usage id %s for emitter handle %s; get_compile_state lists the scripts it compiles."), *System->GetPathName(), *UsageName, *FormatId(UsageId), *FormatId(EmitterHandleId)));
+		return RaiseError<FString>(FString::Printf(TEXT("'%s' compiles no %s script with usage id %s for %s; get_compile_state lists the scripts it compiles."), *System->GetPathName(), *UsageName, *FormatId(UsageId), EmitterHandleId.IsValid() ? *FString::Printf(TEXT("emitter '%s'"), *EmitterHandle.GetName().ToString()) : TEXT("the system")));
 	}
 	if (UE::Niagara::CompileReadiness::GetScriptState(*Found->Script) == EScriptState::Stale)
 	{

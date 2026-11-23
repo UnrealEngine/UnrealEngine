@@ -16,17 +16,16 @@ namespace NiagaraEditApiSimulationStagesPrivate
 	using UE::Niagara::EditApi::RaiseError;
 
 	/** A standard emitter's handle, or null with OutError set. */
-	const FNiagaraEmitterHandle* FindEmitterHandle(const UNiagaraSystem* System, const FGuid& EmitterHandleId, FString& OutError)
+	const FNiagaraEmitterHandle* FindEmitterHandle(const UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle, FString& OutError)
 	{
 		if (System == nullptr)
 		{
 			OutError = TEXT("System is null.");
 			return nullptr;
 		}
-		const FNiagaraEmitterHandle* Handle = System->GetEmitterHandles().FindByPredicate([&EmitterHandleId](const FNiagaraEmitterHandle& Candidate) { return Candidate.GetId() == EmitterHandleId; });
+		const FNiagaraEmitterHandle* Handle = UE::Niagara::EditApi::FindEmitterHandle(*System, EmitterHandle, OutError);
 		if (Handle == nullptr)
 		{
-			OutError = FString::Printf(TEXT("'%s' has no emitter handle %s."), *System->GetPathName(), *FormatId(EmitterHandleId));
 			return nullptr;
 		}
 		// A lightweight handle still carries an empty standard emitter, so its data alone would not tell.
@@ -63,11 +62,11 @@ namespace NiagaraEditApiSimulationStagesPrivate
 	}
 }
 
-TArray<UNiagaraSimulationStageBase*> UNiagaraEditApiSimulationStages::GetSimulationStages(const UNiagaraSystem* System, FGuid EmitterHandleId) const
+TArray<UNiagaraSimulationStageBase*> UNiagaraEditApiSimulationStages::GetSimulationStages(const UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle) const
 {
 	using namespace NiagaraEditApiSimulationStagesPrivate;
 	FString Error;
-	const FNiagaraEmitterHandle* Handle = FindEmitterHandle(System, EmitterHandleId, Error);
+	const FNiagaraEmitterHandle* Handle = FindEmitterHandle(System, EmitterHandle, Error);
 	if (!Handle)
 	{
 		RaiseError<void>(Error);
@@ -76,11 +75,11 @@ TArray<UNiagaraSimulationStageBase*> UNiagaraEditApiSimulationStages::GetSimulat
 	return TArray<UNiagaraSimulationStageBase*>(Handle->GetEmitterData()->GetSimulationStages());
 }
 
-UNiagaraSimulationStageBase* UNiagaraEditApiSimulationStages::AddSimulationStage(UNiagaraSystem* System, FGuid EmitterHandleId, TSubclassOf<UNiagaraSimulationStageBase> StageClass, int32 Index, bool bShouldTransact)
+UNiagaraSimulationStageBase* UNiagaraEditApiSimulationStages::AddSimulationStage(UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle, TSubclassOf<UNiagaraSimulationStageBase> StageClass, int32 Index, bool bShouldTransact)
 {
 	using namespace NiagaraEditApiSimulationStagesPrivate;
 	FString Error;
-	const FNiagaraEmitterHandle* Handle = FindEmitterHandle(System, EmitterHandleId, Error);
+	const FNiagaraEmitterHandle* Handle = FindEmitterHandle(System, EmitterHandle, Error);
 	if (!Handle)
 	{
 		RaiseError<void>(Error);

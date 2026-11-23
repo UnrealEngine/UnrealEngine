@@ -4,6 +4,7 @@
 
 #include "EditApi/NiagaraEditApiParameterBindingHandle.h"
 #include "Misc/Guid.h"
+#include "NiagaraEmitterHandle.h"
 #include "NiagaraRendererProperties.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/Object.h"
@@ -41,8 +42,8 @@ struct FNiagaraApiMaterialParameterDescriptor
  * Renderers of an emitter in a system: the objects that draw its particles, such as sprites, meshes or ribbons, listed in stack order.
  *
  * A renderer is a UObject; its settings, including whether it is enabled, are properties set with set_editor_property, and its attribute
- * bindings go through parameter_bindings. An emitter is addressed by its handle id within the system, and works for standard and
- * lightweight emitters alike. A renderer of a standard emitter belongs to the version the handle selects.
+ * bindings go through parameter_bindings. An emitter is addressed by its handle, one of system.get_editor_property("emitter_handles"),
+ * and works for standard and lightweight emitters alike. A renderer of a standard emitter belongs to the version the handle selects.
  *
  * A failure raises and leaves the asset unchanged. A write is one undo step, titled as the stack titles the same edit.
  */
@@ -54,18 +55,18 @@ class UNiagaraEditApiRenderers : public UObject
 public:
 	/** In stack order. */
 	UFUNCTION(meta = (PythonCallable))
-	TArray<UNiagaraRendererProperties*> GetRenderers(const UNiagaraSystem* System, FGuid EmitterHandleId) const;
+	TArray<UNiagaraRendererProperties*> GetRenderers(const UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle) const;
 
 	/** The classes the stack offers to add to this emitter: ones this editor allows, and for a lightweight emitter only those it can run. */
 	UFUNCTION(meta = (PythonCallable))
-	TArray<TSubclassOf<UNiagaraRendererProperties>> GetRendererClasses(const UNiagaraSystem* System, FGuid EmitterHandleId) const;
+	TArray<TSubclassOf<UNiagaraRendererProperties>> GetRendererClasses(const UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle) const;
 
 	/**
 	 * Adds a renderer of RendererClass at Index in stack order, -1 appending, with the editor's default material or mesh. On a standard
 	 * emitter, attributes it needs that the spawn script does not write are added to the spawn script, as the stack does.
 	 */
 	UFUNCTION(meta = (PythonCallable))
-	UNiagaraRendererProperties* AddRenderer(UNiagaraSystem* System, FGuid EmitterHandleId, TSubclassOf<UNiagaraRendererProperties> RendererClass, int32 Index = -1, bool bShouldTransact = true);
+	UNiagaraRendererProperties* AddRenderer(UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle, TSubclassOf<UNiagaraRendererProperties> RendererClass, int32 Index = -1, bool bShouldTransact = true);
 
 	/** Renderers inherited from the parent emitter can only be removed there. */
 	UFUNCTION(meta = (PythonCallable))

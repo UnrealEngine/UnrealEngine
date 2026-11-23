@@ -124,10 +124,10 @@ public:
 
 	/**
 	 * Adds a call to a module, one of the system's scratch pads or a module asset, to a stack at Index in module order, -1 appending. A system
-	 * stack takes an empty emitter handle id; event handler and simulation stage stacks also take their usage id. compilation.get_compile_state
-	 * lists both. Raises for a simulation stage that could not write the module's outputs; a stage changed after is not checked again, and its
+	 * stack takes an empty unreal.NiagaraEmitterHandle(); event handler and simulation stage stacks also take their usage id. Script states from
+	 * compilation.get_compile_state give both. Raises for a simulation stage that could not write the module's outputs; a stage changed after is not checked again, and its
 	 * compile warns of the values it drops.
 	 */
 	UFUNCTION(meta = (PythonCallable))
-	void AddToStack(UNiagaraSystem* System, FGuid EmitterHandleId, ENiagaraEditApiScriptUsage Usage, FGuid UsageId, UNiagaraScript* Module, int32 Index = -1, bool bShouldTransact = true);
+	void AddToStack(UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraEditApiScriptUsage Usage, FGuid UsageId, UNiagaraScript* Module, int32 Index = -1, bool bShouldTransact = true);
 };

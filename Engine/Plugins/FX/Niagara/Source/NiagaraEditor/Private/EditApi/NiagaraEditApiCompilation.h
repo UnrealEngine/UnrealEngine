@@ -53,9 +53,9 @@ public:
 	UFUNCTION(meta = (PythonCallable))
 	TArray<FNiagaraEditApiDiagnostic> GetDiagnostics(UNiagaraSystem* System) const;
 
-	/** The HLSL generated for one script by its last compile; raises when the script is stale. Script states from get_compile_state give the arguments. */
+	/** The HLSL generated for one script by its last compile; raises when the script is stale. Script states from get_compile_state give the arguments, with an empty handle for the system's scripts. */
 	UFUNCTION(meta = (PythonCallable))
-	FString GetGeneratedHlsl(const UNiagaraSystem* System, FGuid EmitterHandleId, ENiagaraEditApiScriptUsage Usage, FGuid UsageId) const;
+	FString GetGeneratedHlsl(const UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraEditApiScriptUsage Usage, FGuid UsageId) const;
 
 	/**
 	 * Runs the system on its own component in a preview world, never a placed one, and samples every frame through a simulation

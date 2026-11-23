@@ -19,19 +19,14 @@ namespace NiagaraEditApiRenderersPrivate
 	using UE::Niagara::EditApi::RaiseError;
 
 	/** The handle, or null with OutError set. */
-	const FNiagaraEmitterHandle* FindEmitterHandle(const UNiagaraSystem* System, const FGuid& EmitterHandleId, FString& OutError)
+	const FNiagaraEmitterHandle* FindEmitterHandle(const UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle, FString& OutError)
 	{
 		if (System == nullptr)
 		{
 			OutError = TEXT("System is null.");
 			return nullptr;
 		}
-		const FNiagaraEmitterHandle* Handle = System->GetEmitterHandles().FindByPredicate([&EmitterHandleId](const FNiagaraEmitterHandle& Candidate) { return Candidate.GetId() == EmitterHandleId; });
-		if (Handle == nullptr)
-		{
-			OutError = FString::Printf(TEXT("'%s' has no emitter handle %s."), *System->GetPathName(), *FormatId(EmitterHandleId));
-		}
-		return Handle;
+		return UE::Niagara::EditApi::FindEmitterHandle(*System, EmitterHandle, OutError);
 	}
 
 	FString DescribeRenderer(const UNiagaraRendererProperties& Renderer)
@@ -106,11 +101,11 @@ namespace NiagaraEditApiRenderersPrivate
 	}
 }
 
-TArray<UNiagaraRendererProperties*> UNiagaraEditApiRenderers::GetRenderers(const UNiagaraSystem* System, FGuid EmitterHandleId) const
+TArray<UNiagaraRendererProperties*> UNiagaraEditApiRenderers::GetRenderers(const UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle) const
 {
 	using namespace NiagaraEditApiRenderersPrivate;
 	FString Error;
-	const FNiagaraEmitterHandle* Handle = FindEmitterHandle(System, EmitterHandleId, Error);
+	const FNiagaraEmitterHandle* Handle = FindEmitterHandle(System, EmitterHandle, Error);
 	if (!Handle)
 	{
 		return RaiseError<TArray<UNiagaraRendererProperties*>>(Error);
@@ -118,11 +113,11 @@ TArray<UNiagaraRendererProperties*> UNiagaraEditApiRenderers::GetRenderers(const
 	return TArray<UNiagaraRendererProperties*>(UE::Niagara::AssetOperations::GetRenderers(*Handle));
 }
 
-TArray<TSubclassOf<UNiagaraRendererProperties>> UNiagaraEditApiRenderers::GetRendererClasses(const UNiagaraSystem* System, FGuid EmitterHandleId) const
+TArray<TSubclassOf<UNiagaraRendererProperties>> UNiagaraEditApiRenderers::GetRendererClasses(const UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle) const
 {
 	using namespace NiagaraEditApiRenderersPrivate;
 	FString Error;
-	const FNiagaraEmitterHandle* Handle = FindEmitterHandle(System, EmitterHandleId, Error);
+	const FNiagaraEmitterHandle* Handle = FindEmitterHandle(System, EmitterHandle, Error);
 	if (!Handle)
 	{
 		return RaiseError<TArray<TSubclassOf<UNiagaraRendererProperties>>>(Error);
@@ -135,11 +130,11 @@ TArray<TSubclassOf<UNiagaraRendererProperties>> UNiagaraEditApiRenderers::GetRen
 	return RendererClasses;
 }
 
-UNiagaraRendererProperties* UNiagaraEditApiRenderers::AddRenderer(UNiagaraSystem* System, FGuid EmitterHandleId, TSubclassOf<UNiagaraRendererProperties> RendererClass, int32 Index, bool bShouldTransact)
+UNiagaraRendererProperties* UNiagaraEditApiRenderers::AddRenderer(UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle, TSubclassOf<UNiagaraRendererProperties> RendererClass, int32 Index, bool bShouldTransact)
 {
 	using namespace NiagaraEditApiRenderersPrivate;
 	FString Error;
-	const FNiagaraEmitterHandle* Handle = FindEmitterHandle(System, EmitterHandleId, Error);
+	const FNiagaraEmitterHandle* Handle = FindEmitterHandle(System, EmitterHandle, Error);
 	if (!Handle)
 	{
 		return RaiseError<UNiagaraRendererProperties*>(Error);

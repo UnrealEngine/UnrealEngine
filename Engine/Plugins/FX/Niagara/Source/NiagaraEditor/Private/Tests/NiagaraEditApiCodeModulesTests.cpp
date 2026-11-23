@@ -206,7 +206,7 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 		UNiagaraScript* Module = CreateSizeModule(500.0f);
 		const int32 NumModules = UpdateModules().Num();
 		const int32 QueueLength = Transactions->GetQueueLength();
-		TestNotRaised(TEXT("Appending to particle update"), [this, Module]() { Api()->CodeModules->AddToStack(System.Get(), EmitterId, ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module); });
+		TestNotRaised(TEXT("Appending to particle update"), [this, Module]() { Api()->CodeModules->AddToStack(System.Get(), System->GetEmitterHandles()[0], ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module); });
 		const TArray<UNiagaraNodeFunctionCall*> Modules = UpdateModules();
 		if (!TestEqual(TEXT("The stack has one more module"), Modules.Num(), NumModules + 1))
 		{
@@ -216,7 +216,7 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 		TestEqual(TEXT("It is one undo step"), Transactions->GetQueueLength(), QueueLength + 1);
 		TestDrawnSize(TEXT("Every particle is drawn at the module's size"), 500.0f, 500.0f);
 
-		TestNotRaised(TEXT("Inserting at the top of particle spawn"), [this, Module]() { Api()->CodeModules->AddToStack(System.Get(), EmitterId, ENiagaraEditApiScriptUsage::ParticleSpawn, FGuid(), Module, 0); });
+		TestNotRaised(TEXT("Inserting at the top of particle spawn"), [this, Module]() { Api()->CodeModules->AddToStack(System.Get(), System->GetEmitterHandles()[0], ENiagaraEditApiScriptUsage::ParticleSpawn, FGuid(), Module, 0); });
 		UNiagaraScript* SpawnScript = FNiagaraEditorUtilities::GetScriptFromSystem(*System, EmitterId, ENiagaraScriptUsage::ParticleSpawnScript, FGuid());
 		TArray<UNiagaraNodeFunctionCall*> SpawnModules;
 		FNiagaraStackGraphUtilities::GetOrderedModuleNodes(*FNiagaraEditorUtilities::GetScriptOutputNode(*SpawnScript), SpawnModules);
@@ -230,7 +230,7 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 	It("Setting a definition replaces the module that stacks call, and can be undone", [this]()
 	{
 		UNiagaraScript* Module = CreateSizeModule(500.0f);
-		Api()->CodeModules->AddToStack(System.Get(), EmitterId, ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module);
+		Api()->CodeModules->AddToStack(System.Get(), System->GetEmitterHandles()[0], ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module);
 		TestDrawnSize(TEXT("It first draws at 500"), 500.0f, 500.0f);
 
 		// A renamed input with a new default, so the calling module has to follow the new signature.
@@ -261,8 +261,8 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 	It("A changed default reaches the modules in stacks still at the old one, and keeps values changed there", [this]()
 	{
 		UNiagaraScript* Module = CreateSizeModule(500.0f);
-		Api()->CodeModules->AddToStack(System.Get(), EmitterId, ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module);
-		Api()->CodeModules->AddToStack(System.Get(), EmitterId, ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module);
+		Api()->CodeModules->AddToStack(System.Get(), System->GetEmitterHandles()[0], ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module);
+		Api()->CodeModules->AddToStack(System.Get(), System->GetEmitterHandles()[0], ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module);
 		TestDrawnSize(TEXT("Both draw at 500"), 500.0f, 500.0f);
 		const TArray<UNiagaraNodeFunctionCall*> Modules = UpdateModules();
 		UNiagaraScript* UpdateScript = FNiagaraEditorUtilities::GetScriptFromSystem(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid());
@@ -386,23 +386,23 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 	{
 		UNiagaraScript* Module = CreateSizeModule(500.0f);
 		const int32 NumModules = UpdateModules().Num();
-		TestRaised(TEXT("A stack the module does not list"), [this, Module]() { Api()->CodeModules->AddToStack(System.Get(), EmitterId, ENiagaraEditApiScriptUsage::EmitterUpdate, FGuid(), Module); }, TEXT("cannot be added to the"));
-		TestRaised(TEXT("An index past the end"), [this, Module, NumModules]() { Api()->CodeModules->AddToStack(System.Get(), EmitterId, ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module, NumModules + 1); }, TEXT("is outside the stack"));
-		TestRaised(TEXT("A system usage with an emitter"), [this, Module]() { Api()->CodeModules->AddToStack(System.Get(), EmitterId, ENiagaraEditApiScriptUsage::SystemUpdate, FGuid(), Module); }, TEXT("takes no emitter handle"));
-		TestRaised(TEXT("An emitter usage without one"), [this, Module]() { Api()->CodeModules->AddToStack(System.Get(), FGuid(), ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module); }, TEXT("needs the emitter's handle"));
-		TestRaised(TEXT("A usage that is not a stack"), [this, Module]() { Api()->CodeModules->AddToStack(System.Get(), EmitterId, ENiagaraEditApiScriptUsage::GpuCompute, FGuid(), Module); }, TEXT("names no module stack"));
-		TestRaised(TEXT("An emitter the system does not have"), [this, Module]() { Api()->CodeModules->AddToStack(System.Get(), FGuid::NewGuid(), ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module); }, FString::Printf(TEXT("It has %s"), *System->GetEmitterHandles()[0].GetName().ToString()));
+		TestRaised(TEXT("A stack the module does not list"), [this, Module]() { Api()->CodeModules->AddToStack(System.Get(), System->GetEmitterHandles()[0], ENiagaraEditApiScriptUsage::EmitterUpdate, FGuid(), Module); }, TEXT("cannot be added to the"));
+		TestRaised(TEXT("An index past the end"), [this, Module, NumModules]() { Api()->CodeModules->AddToStack(System.Get(), System->GetEmitterHandles()[0], ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module, NumModules + 1); }, TEXT("is outside the stack"));
+		TestRaised(TEXT("A system usage with an emitter"), [this, Module]() { Api()->CodeModules->AddToStack(System.Get(), System->GetEmitterHandles()[0], ENiagaraEditApiScriptUsage::SystemUpdate, FGuid(), Module); }, TEXT("takes no emitter handle"));
+		TestRaised(TEXT("An emitter usage without one"), [this, Module]() { Api()->CodeModules->AddToStack(System.Get(), FNiagaraEmitterHandle(), ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module); }, TEXT("needs the emitter's handle"));
+		TestRaised(TEXT("A usage that is not a stack"), [this, Module]() { Api()->CodeModules->AddToStack(System.Get(), System->GetEmitterHandles()[0], ENiagaraEditApiScriptUsage::GpuCompute, FGuid(), Module); }, TEXT("names no module stack"));
+		TestRaised(TEXT("An emitter the system does not have"), [this, Module]() { Api()->CodeModules->AddToStack(System.Get(), FNiagaraEmitterHandle(System->GetEmitterHandles()[0].GetInstance()), ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module); }, FString::Printf(TEXT("it has '%s'"), *System->GetEmitterHandles()[0].GetName().ToString()));
 
 		FNiagaraApiCodeModuleDefinition StageDefinition = MakeSizeDefinition(1.0f);
 		StageDefinition.Usages = { ENiagaraEditApiScriptUsage::SimulationStage };
 		UNiagaraScript* StageModule = Api()->CodeModules->CreateScratchModule(System.Get(), TEXT("StageSize"), StageDefinition);
-		TestRaised(TEXT("A simulation stage the emitter does not have"), [this, StageModule]() { Api()->CodeModules->AddToStack(System.Get(), EmitterId, ENiagaraEditApiScriptUsage::SimulationStage, FGuid::NewGuid(), StageModule); }, TEXT("stack for emitter handle"));
+		TestRaised(TEXT("A simulation stage the emitter does not have"), [this, StageModule]() { Api()->CodeModules->AddToStack(System.Get(), System->GetEmitterHandles()[0], ENiagaraEditApiScriptUsage::SimulationStage, FGuid::NewGuid(), StageModule); }, TEXT("stack for emitter handle"));
 
-		const FGuid LightweightId = Api()->Lightweight->AddLightweightEmitter(System.Get()).GetId();
-		TestRaised(TEXT("A lightweight emitter"), [this, Module, LightweightId]() { Api()->CodeModules->AddToStack(System.Get(), LightweightId, ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module); }, TEXT("is lightweight"));
+		const FNiagaraEmitterHandle LightweightHandle = Api()->Lightweight->AddLightweightEmitter(System.Get());
+		TestRaised(TEXT("A lightweight emitter"), [this, Module, LightweightHandle]() { Api()->CodeModules->AddToStack(System.Get(), LightweightHandle, ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module); }, TEXT("is lightweight"));
 
 		TStrongObjectPtr<UNiagaraSystem> OtherSystem(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(BaseEmitter.Get()));
-		TestRaised(TEXT("Another system's scratch pad"), [this, &OtherSystem, Module]() { Api()->CodeModules->AddToStack(OtherSystem.Get(), OtherSystem->GetEmitterHandles()[0].GetId(), ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module); }, TEXT("make it a scratch pad of this system"));
+		TestRaised(TEXT("Another system's scratch pad"), [this, &OtherSystem, Module]() { Api()->CodeModules->AddToStack(OtherSystem.Get(), OtherSystem->GetEmitterHandles()[0], ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module); }, TEXT("make it a scratch pad of this system"));
 		OtherSystem->KillAllActiveCompilations();
 		TestEqual(TEXT("Nothing was added"), UpdateModules().Num(), NumModules);
 	});
@@ -411,7 +411,7 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 	{
 		// Simulation stages run on GPU emitters only.
 		System->GetEmitterHandles()[0].GetEmitterData()->SimTarget = ENiagaraSimTarget::GPUComputeSim;
-		UNiagaraSimulationStageGeneric* Stage = Cast<UNiagaraSimulationStageGeneric>(Api()->SimulationStages->AddSimulationStage(System.Get(), EmitterId, UNiagaraSimulationStageGeneric::StaticClass()));
+		UNiagaraSimulationStageGeneric* Stage = Cast<UNiagaraSimulationStageGeneric>(Api()->SimulationStages->AddSimulationStage(System.Get(), System->GetEmitterHandles()[0], UNiagaraSimulationStageGeneric::StaticClass()));
 		if (!TestNotNull(TEXT("The stage is added"), Stage))
 		{
 			return;
@@ -428,7 +428,7 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 		{
 			return;
 		}
-		auto Add = [this, Module, StageId]() { Api()->CodeModules->AddToStack(System.Get(), EmitterId, ENiagaraEditApiScriptUsage::SimulationStage, StageId, Module); };
+		auto Add = [this, Module, StageId]() { Api()->CodeModules->AddToStack(System.Get(), System->GetEmitterHandles()[0], ENiagaraEditApiScriptUsage::SimulationStage, StageId, Module); };
 		const int32 QueueLength = Transactions->GetQueueLength();
 		TestRaised(TEXT("A stage iterating over particles"), Add, TEXT("does not iterate over a data interface"));
 		Stage->IterationSource = ENiagaraIterationSource::DataInterface;
@@ -456,7 +456,7 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 	{
 		UNiagaraScript* Module = CreateSizeModule(500.0f);
 		const int32 NumModules = UpdateModules().Num();
-		Api()->CodeModules->AddToStack(System.Get(), EmitterId, ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module);
+		Api()->CodeModules->AddToStack(System.Get(), System->GetEmitterHandles()[0], ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module);
 		const int32 QueueLength = Transactions->GetQueueLength();
 		TestNotRaised(TEXT("Removing"), [this, Module]() { Api()->CodeModules->RemoveScratchModule(System.Get(), Module); });
 		TestFalse(TEXT("The system no longer lists it"), Api()->CodeModules->GetScratchModules(System.Get()).Contains(Module));
@@ -495,7 +495,7 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 		TestNotRaised(TEXT("Setting the asset's definition"), [this, &Asset, &Definition]() { Api()->CodeModules->SetCodeModule(Asset.Get(), Definition); });
 		TestTrue(TEXT("It is still an asset"), Asset->IsAsset());
 		TestEqual(TEXT("The definition reads back"), Api()->CodeModules->GetCodeModule(Asset.Get()).Code, Definition.Code);
-		TestNotRaised(TEXT("Adding the asset to a stack"), [this, &Asset]() { Api()->CodeModules->AddToStack(System.Get(), EmitterId, ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Asset.Get()); });
+		TestNotRaised(TEXT("Adding the asset to a stack"), [this, &Asset]() { Api()->CodeModules->AddToStack(System.Get(), System->GetEmitterHandles()[0], ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Asset.Get()); });
 		TestDrawnSize(TEXT("The curve's value is added to the size"), 600.0f, 601.0f);
 
 		// An emitter asset's stack, with no system, holds the asset's default as its own value, and follows a new one.
@@ -585,7 +585,7 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 			const FScopedTransaction CallerTransaction(NSLOCTEXT("NiagaraEditApiCodeModulesTests", "CallerTransaction", "Caller's transaction"));
 			UNiagaraScript* Module = nullptr;
 			TestNotRaised(TEXT("Creating without a transaction"), [this, &Module]() { Module = Api()->CodeModules->CreateScratchModule(System.Get(), TEXT("SetSize"), MakeSizeDefinition(1.0f), false); });
-			TestNotRaised(TEXT("Adding without a transaction"), [this, Module]() { Api()->CodeModules->AddToStack(System.Get(), EmitterId, ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module, -1, false); });
+			TestNotRaised(TEXT("Adding without a transaction"), [this, Module]() { Api()->CodeModules->AddToStack(System.Get(), System->GetEmitterHandles()[0], ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module, -1, false); });
 			TestNotRaised(TEXT("Setting without a transaction"), [this, Module]() { Api()->CodeModules->SetCodeModule(Module, MakeSizeDefinition(2.0f), false); });
 			TestNotRaised(TEXT("Removing without a transaction"), [this, Module]() { Api()->CodeModules->RemoveScratchModule(System.Get(), Module, false); });
 		}

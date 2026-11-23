@@ -38,7 +38,7 @@ BEGIN_DEFINE_SPEC(FNiagaraEditApiSimulationStagesSpec, "Niagara.Editor.EditApi.S
 	TStrongObjectPtr<UNiagaraSystem> System;
 	TStrongObjectPtr<UTransactor> OriginalTransactor;
 	TStrongObjectPtr<UTransBuffer> Transactions;
-	FGuid HandleId;
+	FNiagaraEmitterHandle EmitterHandle;
 	UNiagaraSimulationStageBase* InheritedStage = nullptr;
 
 	/** Script errors Call raised, which Python turns into exceptions. */
@@ -70,7 +70,7 @@ BEGIN_DEFINE_SPEC(FNiagaraEditApiSimulationStagesSpec, "Niagara.Editor.EditApi.S
 
 	UNiagaraSimulationStageBase* Add(int32 Index)
 	{
-		return NiagaraEditApiSimulationStagesTestsPrivate::Api()->AddSimulationStage(System.Get(), HandleId, UNiagaraSimulationStageGeneric::StaticClass(), Index);
+		return NiagaraEditApiSimulationStagesTestsPrivate::Api()->AddSimulationStage(System.Get(), EmitterHandle, UNiagaraSimulationStageGeneric::StaticClass(), Index);
 	}
 
 	TArray<UNiagaraSimulationStageBase*> Stages() const
@@ -99,7 +99,7 @@ void FNiagaraEditApiSimulationStagesSpec::Define()
 		// A stage on the base emitter is inherited by the system's copy.
 		UE::Niagara::AssetOperations::AddSimulationStage(FVersionedNiagaraEmitter(BaseEmitter.Get(), BaseEmitter->GetExposedVersion().VersionGuid), UNiagaraSimulationStageGeneric::StaticClass(), INDEX_NONE, false);
 		System.Reset(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(BaseEmitter.Get()));
-		HandleId = System->GetEmitterHandles()[0].GetId();
+		EmitterHandle = System->GetEmitterHandles()[0];
 		EmitterData()->SimTarget = ENiagaraSimTarget::GPUComputeSim;
 		InheritedStage = Stages()[0];
 		Transactions->Reset(NSLOCTEXT("NiagaraEditApiSimulationStagesTests", "FixtureReady", "Simulation stage edit API fixture ready"));
@@ -126,7 +126,7 @@ void FNiagaraEditApiSimulationStagesSpec::Define()
 		{
 			return;
 		}
-		TestEqual(TEXT("Listing matches the emitter's order"), Api()->GetSimulationStages(System.Get(), HandleId), TArray<UNiagaraSimulationStageBase*>({ First, InheritedStage, Last }));
+		TestEqual(TEXT("Listing matches the emitter's order"), Api()->GetSimulationStages(System.Get(), EmitterHandle), TArray<UNiagaraSimulationStageBase*>({ First, InheritedStage, Last }));
 		const int32 QueueLength = Transactions->GetQueueLength();
 		TestNotRaised(TEXT("Moving the last stage first"), [this, Last]() { Api()->MoveSimulationStage(Last, 0); });
 		TestEqual(TEXT("The moved stage is first"), Stages(), TArray<UNiagaraSimulationStageBase*>({ Last, First, InheritedStage }));
@@ -162,7 +162,7 @@ void FNiagaraEditApiSimulationStagesSpec::Define()
 		UNiagaraSimulationStageBase* Stage = nullptr;
 		{
 			const FScopedTransaction Transaction(NSLOCTEXT("NiagaraEditApiSimulationStagesTests", "Batch", "Batch"));
-			Stage = Api()->AddSimulationStage(System.Get(), HandleId, UNiagaraSimulationStageGeneric::StaticClass(), INDEX_NONE, false);
+			Stage = Api()->AddSimulationStage(System.Get(), EmitterHandle, UNiagaraSimulationStageGeneric::StaticClass(), INDEX_NONE, false);
 			if (Stage)
 			{
 				Api()->MoveSimulationStage(Stage, 0, false);
@@ -179,9 +179,9 @@ void FNiagaraEditApiSimulationStagesSpec::Define()
 
 	It("Lightweight and CPU emitters are refused, since neither runs stages", [this]()
 	{
-		const FGuid LightweightId = GEditor->GetEditorSubsystem<UNiagaraEditApiSubsystem>()->Lightweight->AddLightweightEmitter(System.Get()).GetId();
-		TestRaised(TEXT("Listing a lightweight emitter"), [this, LightweightId]() { Api()->GetSimulationStages(System.Get(), LightweightId); }, TEXT("is lightweight"));
-		TestRaised(TEXT("Adding to a lightweight emitter"), [this, LightweightId]() { Api()->AddSimulationStage(System.Get(), LightweightId, UNiagaraSimulationStageGeneric::StaticClass()); }, TEXT("is lightweight"));
+		const FNiagaraEmitterHandle LightweightHandle = GEditor->GetEditorSubsystem<UNiagaraEditApiSubsystem>()->Lightweight->AddLightweightEmitter(System.Get());
+		TestRaised(TEXT("Listing a lightweight emitter"), [this, LightweightHandle]() { Api()->GetSimulationStages(System.Get(), LightweightHandle); }, TEXT("is lightweight"));
+		TestRaised(TEXT("Adding to a lightweight emitter"), [this, LightweightHandle]() { Api()->AddSimulationStage(System.Get(), LightweightHandle, UNiagaraSimulationStageGeneric::StaticClass()); }, TEXT("is lightweight"));
 		EmitterData()->SimTarget = ENiagaraSimTarget::CPUSim;
 		const int32 QueueLength = Transactions->GetQueueLength();
 		UNiagaraSimulationStageBase* Stage = nullptr;
@@ -194,13 +194,13 @@ void FNiagaraEditApiSimulationStagesSpec::Define()
 	It("Bad classes, indices, handles and stages are refused without a change or a transaction", [this]()
 	{
 		const int32 QueueLength = Transactions->GetQueueLength();
-		TestRaised(TEXT("The abstract base class"), [this]() { Api()->AddSimulationStage(System.Get(), HandleId, UNiagaraSimulationStageBase::StaticClass()); }, TEXT("not a concrete simulation stage class"));
+		TestRaised(TEXT("The abstract base class"), [this]() { Api()->AddSimulationStage(System.Get(), EmitterHandle, UNiagaraSimulationStageBase::StaticClass()); }, TEXT("not a concrete simulation stage class"));
 		TestRaised(TEXT("An index past the end"), [this]() { Add(3); }, TEXT("has 1 stage, so use 0 to 1"));
-		const FGuid UnknownId = FGuid::NewGuid();
+		const FNiagaraEmitterHandle UnknownHandle(EmitterHandle.GetInstance());
 		TArray<UNiagaraSimulationStageBase*> Listed = { nullptr };
-		TestRaised(TEXT("An unknown handle"), [this, &Listed, UnknownId]() { Listed = Api()->GetSimulationStages(System.Get(), UnknownId); }, UE::Niagara::EditApi::FormatId(UnknownId));
+		TestRaised(TEXT("An unknown handle"), [this, &Listed, &UnknownHandle]() { Listed = Api()->GetSimulationStages(System.Get(), UnknownHandle); }, UE::Niagara::EditApi::FormatId(UnknownHandle.GetId()));
 		TestTrue(TEXT("An unknown handle lists nothing"), Listed.IsEmpty());
-		TestRaised(TEXT("A null system"), [this]() { Api()->GetSimulationStages(nullptr, HandleId); }, TEXT("null"));
+		TestRaised(TEXT("A null system"), [this]() { Api()->GetSimulationStages(nullptr, EmitterHandle); }, TEXT("null"));
 		TestRaised(TEXT("A null stage"), [this]() { Api()->RemoveSimulationStage(nullptr); }, TEXT("null"));
 		TestRaised(TEXT("Moving out of range"), [this]() { Api()->MoveSimulationStage(InheritedStage, 5); }, TEXT("out of range"));
 		TestEqual(TEXT("Refusals record nothing"), Transactions->GetQueueLength(), QueueLength);

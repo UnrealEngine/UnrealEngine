@@ -62,7 +62,7 @@ BEGIN_DEFINE_SPEC(FNiagaraEditApiMaterialParametersSpec, "Niagara.Editor.EditApi
 	TStrongObjectPtr<UTexture2D> Texture;
 	TStrongObjectPtr<UTransactor> OriginalTransactor;
 	TStrongObjectPtr<UTransBuffer> Transactions;
-	FGuid HandleId;
+	FNiagaraEmitterHandle EmitterHandle;
 	UNiagaraSpriteRendererProperties* Sprite = nullptr;
 
 	FString CaptureScriptErrors(TFunction<void()>&& Call)
@@ -131,8 +131,8 @@ void FNiagaraEditApiMaterialParametersSpec::Define()
 		BaseEmitter.Reset(FNiagaraEditorTestUtilities::CreateEmptyTestEmitter());
 		System.Reset(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(BaseEmitter.Get()));
 		System->GetExposedParameters().AddParameter(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Glow")), true, true);
-		HandleId = System->GetEmitterHandles()[0].GetId();
-		Sprite = Cast<UNiagaraSpriteRendererProperties>(Renderers()->AddRenderer(System.Get(), HandleId, UNiagaraSpriteRendererProperties::StaticClass()));
+		EmitterHandle = System->GetEmitterHandles()[0];
+		Sprite = Cast<UNiagaraSpriteRendererProperties>(Renderers()->AddRenderer(System.Get(), EmitterHandle, UNiagaraSpriteRendererProperties::StaticClass()));
 		if (Sprite != nullptr)
 		{
 			Sprite->Material = Material.Get();
@@ -263,7 +263,7 @@ void FNiagaraEditApiMaterialParametersSpec::Define()
 		TestRaised(TEXT("Removing it again"), [this]() { Renderers()->RemoveMaterialParameter(Sprite, TEXT("Glow")); }, TEXT("has no entry for 'Glow'"));
 		TestRaised(TEXT("Adding a name the materials lack"), [this]() { Renderers()->AddMaterialParameter(Sprite, TEXT("Missing")); }, TEXT("Available: Glow, Mask, Tint, UseMask"));
 
-		UNiagaraRendererProperties* Light = Renderers()->AddRenderer(System.Get(), HandleId, UNiagaraLightRendererProperties::StaticClass());
+		UNiagaraRendererProperties* Light = Renderers()->AddRenderer(System.Get(), EmitterHandle, UNiagaraLightRendererProperties::StaticClass());
 		if (TestNotNull(TEXT("The light is added"), Light))
 		{
 			TestRaised(TEXT("Listing a renderer without material parameters"), [this, Light]() { Renderers()->GetMaterialParameters(Light); }, TEXT("has no material parameters"));
@@ -289,7 +289,7 @@ void FNiagaraEditApiMaterialParametersSpec::Define()
 
 	It("Binding an int to a binding that takes an ID says how a stack makes one", [this]()
 	{
-		UNiagaraRendererProperties* Ribbon = Renderers()->AddRenderer(System.Get(), HandleId, UNiagaraRibbonRendererProperties::StaticClass());
+		UNiagaraRendererProperties* Ribbon = Renderers()->AddRenderer(System.Get(), EmitterHandle, UNiagaraRibbonRendererProperties::StaticClass());
 		if (!TestNotNull(TEXT("The ribbon is added"), Ribbon))
 		{
 			return;

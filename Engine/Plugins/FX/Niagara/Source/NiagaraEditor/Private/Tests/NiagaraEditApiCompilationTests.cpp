@@ -314,7 +314,7 @@ void FNiagaraEditApiCompilationSpec::Define()
 		if (TestTrue(FString::Printf(TEXT("The error gives its generated HLSL line (%d)"), Error->HlslLine), Error->HlslLine > 0) && TestNotNull(TEXT("The script holding the error failed"), FailedScript) && FailedScript != nullptr)
 		{
 			FString Hlsl;
-			const FString HlslError = CaptureScriptErrors([this, FailedScript, &Hlsl]() { Hlsl = Api()->GetGeneratedHlsl(System.Get(), FailedScript->EmitterHandle.GetId(), FailedScript->Usage, FailedScript->UsageId); });
+			const FString HlslError = CaptureScriptErrors([this, FailedScript, &Hlsl]() { Hlsl = Api()->GetGeneratedHlsl(System.Get(), FailedScript->EmitterHandle, FailedScript->Usage, FailedScript->UsageId); });
 			TestTrue(FString::Printf(TEXT("The failed script keeps its HLSL (%d chars): %s"), Hlsl.Len(), *HlslError), HlslError.IsEmpty());
 			TArray<FString> Lines;
 			Hlsl.ParseIntoArrayLines(Lines, false);
@@ -534,7 +534,7 @@ void FNiagaraEditApiCompilationSpec::Define()
 			return;
 		}
 		FString Hlsl;
-		const FString HlslError = CaptureScriptErrors([this, &Hlsl]() { Hlsl = Api()->GetGeneratedHlsl(System.Get(), FGuid(), ENiagaraEditApiScriptUsage::SystemUpdate, FGuid()); });
+		const FString HlslError = CaptureScriptErrors([this, &Hlsl]() { Hlsl = Api()->GetGeneratedHlsl(System.Get(), FNiagaraEmitterHandle(), ENiagaraEditApiScriptUsage::SystemUpdate, FGuid()); });
 		TestTrue(FString::Printf(TEXT("The compiled system update script holds the zero rate: %s"), *HlslError), HlslError.IsEmpty() && Hlsl.Contains(TEXT("(float)(0.0)")));
 		const FNiagaraEditApiSimulationSample Sample = Api()->Simulate(System.Get(), 1.0f, 30.0f);
 		TestTrue(FString::Printf(TEXT("A zero spawn rate spawns nothing (peak %d)"), Sample.Emitters.IsEmpty() ? -1 : Sample.Emitters[0].PeakCount), Sample.Emitters.Num() == 1 && Sample.Emitters[0].PeakCount == 0);
@@ -656,7 +656,7 @@ void FNiagaraEditApiCompilationSpec::Define()
 		TestTrue(TEXT("A zero frame rate"), CaptureScriptErrors([this]() { Api()->Simulate(System.Get(), 1.0f, 0.0f); }).Contains(TEXT("FramesPerSecond")));
 		TestTrue(TEXT("Too many frames to simulate"), CaptureScriptErrors([this]() { Api()->Simulate(System.Get(), 200.0f, 30.0f); }).Contains(TEXT("at most 3600 frames")));
 		TestTrue(TEXT("Too long to validate"), CaptureScriptErrors([this]() { Api()->Validate(System.Get(), 200.0f); }).Contains(TEXT("at most 120")));
-		TestTrue(TEXT("A script the system doesn't compile"), CaptureScriptErrors([this]() { Api()->GetGeneratedHlsl(System.Get(), HandleId, ENiagaraEditApiScriptUsage::ParticleEvent, FGuid::NewGuid()); }).Contains(TEXT("get_compile_state")));
+		TestTrue(TEXT("A script the system doesn't compile"), CaptureScriptErrors([this]() { Api()->GetGeneratedHlsl(System.Get(), System->GetEmitterHandles()[0], ENiagaraEditApiScriptUsage::ParticleEvent, FGuid::NewGuid()); }).Contains(TEXT("get_compile_state")));
 	});
 
 	It("Generated HLSL is returned for a compiled script and refused for a stale one", [this]()
@@ -670,13 +670,13 @@ void FNiagaraEditApiCompilationSpec::Define()
 		{
 			return;
 		}
-		const FString Hlsl = Api()->GetGeneratedHlsl(System.Get(), FGuid(), ENiagaraEditApiScriptUsage::SystemUpdate, FGuid());
+		const FString Hlsl = Api()->GetGeneratedHlsl(System.Get(), FNiagaraEmitterHandle(), ENiagaraEditApiScriptUsage::SystemUpdate, FGuid());
 		TestTrue(FString::Printf(TEXT("The system update script has HLSL holding the emitter's modules (%d chars)"), Hlsl.Len()), Hlsl.Contains(TEXT("SpawnRate")));
 		if (!EditEmitterGraph())
 		{
 			return;
 		}
-		TestTrue(TEXT("A stale script is refused"), CaptureScriptErrors([this]() { Api()->GetGeneratedHlsl(System.Get(), FGuid(), ENiagaraEditApiScriptUsage::SystemUpdate, FGuid()); }).Contains(TEXT("stale")));
+		TestTrue(TEXT("A stale script is refused"), CaptureScriptErrors([this]() { Api()->GetGeneratedHlsl(System.Get(), FNiagaraEmitterHandle(), ENiagaraEditApiScriptUsage::SystemUpdate, FGuid()); }).Contains(TEXT("stale")));
 	});
 }
 
