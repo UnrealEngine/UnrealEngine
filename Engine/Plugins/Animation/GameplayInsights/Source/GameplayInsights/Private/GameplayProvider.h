@@ -146,6 +146,9 @@ public:
 	/** Search PawnPossession timeline to find the Controller Object Id for a Pawn (or 0 if none)*/
 	virtual uint64 FindPossessingController(uint64 Pawn, double Time) const override;
 
+	/** Every controller whose PawnPossession interval for the pawn overlaps [InStartTime, InEndTime], once per interval. */
+	virtual void EnumeratePossessingControllers(uint64 InPawnId, double InStartTime, double InEndTime, TFunctionRef<void(uint64 ControllerId)> Callback) const override;
+
 	/** find the Transform of an object within a frame that Starts at InStartTime, and ends at InEndTime */
 	virtual bool GetObjectTransform(uint64 InObjectId, double InStartTime, double InEndTime, FTransform& OutTransform) const override;
 

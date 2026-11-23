@@ -1,5 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+// Core
+#include "Misc/Paths.h"
+
+// Standard library
+#include <limits>
+
 // CQTest
 #include "CQTest.h"
 
@@ -18,6 +24,11 @@ TEST_CLASS(RewindDebuggerToolsetTest, "AIAssistant.Toolsets.RewindDebuggerToolse
 		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"RecordingDuration\""))));
 		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"TraceRangeStart\""))));
 		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"TraceRangeEnd\""))));
+		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"AnalysisComplete\""))));
+		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"SessionDuration\""))));
+		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"SessionName\""))));
+		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"RecordingStartTraceTime\""))));
+		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"PendingAnalysisMessageCount\""))));
 	}
 
 	TEST_METHOD(GetSessionInfo_NoSession_IsActiveFalse)
@@ -138,6 +149,52 @@ TEST_CLASS(RewindDebuggerToolsetTest, "AIAssistant.Toolsets.RewindDebuggerToolse
 	{
 		const FString Result = URewindDebuggerToolset::ListObjectTraceEvents(0, 0.0, 1.0, TEXT(""), TEXT(""), TEXT(""), 100, 0);
 		ASSERT_THAT(IsTrue(Result == TEXT("[]")));
+	}
+
+	// -- OpenTraceFile --
+
+	TEST_METHOD(OpenTraceFile_EmptyPath_ReturnsError)
+	{
+		const FString Result = URewindDebuggerToolset::OpenTraceFile(TEXT(""));
+		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"Error\""))));
+		ASSERT_THAT(IsFalse(Result.Contains(TEXT("\"Opened\""))));
+	}
+
+	TEST_METHOD(OpenTraceFile_RelativePath_ReturnsError)
+	{
+		const FString Result = URewindDebuggerToolset::OpenTraceFile(TEXT("Recordings/Missing.utrace"));
+		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"Error\""))));
+		ASSERT_THAT(IsFalse(Result.Contains(TEXT("\"Opened\""))));
+	}
+
+	TEST_METHOD(OpenTraceFile_WrongExtension_ReturnsError)
+	{
+		const FString Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir(), TEXT("RewindDebuggerToolsetTestMissing.txt"));
+		const FString Result = URewindDebuggerToolset::OpenTraceFile(Path);
+		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"Error\""))));
+		ASSERT_THAT(IsFalse(Result.Contains(TEXT("\"Opened\""))));
+	}
+
+	TEST_METHOD(OpenTraceFile_MissingFile_ReturnsError)
+	{
+		const FString Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir(), TEXT("RewindDebuggerToolsetTestMissing.utrace"));
+		const FString Result = URewindDebuggerToolset::OpenTraceFile(Path);
+		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"Error\""))));
+		ASSERT_THAT(IsFalse(Result.Contains(TEXT("\"Opened\""))));
+	}
+
+	// -- CloseTrace --
+
+	TEST_METHOD(CloseTrace_NothingToClose_ReturnsError)
+	{
+		// CloseTrace clears a loaded session, so it is only called when none is loaded and no recording data is held.
+		const FString SessionInfo = URewindDebuggerToolset::GetSessionInfo();
+		ASSERT_THAT(IsTrue(SessionInfo.Contains(TEXT("\"IsActive\": false"))));
+		ASSERT_THAT(IsTrue(SessionInfo.Contains(TEXT("\"RecordingDuration\": 0,"))));
+
+		const FString Result = URewindDebuggerToolset::CloseTrace();
+		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"Error\""))));
+		ASSERT_THAT(IsFalse(Result.Contains(TEXT("\"Closed\""))));
 	}
 
 	// -- GetTraceEventDetails --
