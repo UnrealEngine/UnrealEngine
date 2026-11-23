@@ -701,7 +701,7 @@ namespace UE::UnrealCanvasBridge::WindowShare
 			}
 			const FVector2D Size = FVector2D(Rect.GetSize()).ComponentMin(AreaSize);
 			const FVector2D Position = FVector2D(Rect.GetTopLeft()).ComponentMax(AreaMin).ComponentMin(AreaMin + AreaSize - Size);
-			Window->ReshapeWindow(Position, Size);
+			Window->ReshapeWindow(FVector2f(Position), FVector2f(Size));
 			UE_LOGF(LogUnrealCanvasBridge, Log, "[WindowShare] window '%ls' at (%.0f,%.0f) %.0fx%.0f covered a share; moved to (%.0f,%.0f) %.0fx%.0f",
 				*Window->GetTitle().ToString(), Rect.Left, Rect.Top, Rect.GetSize().X, Rect.GetSize().Y, Position.X, Position.Y, Size.X, Size.Y);
 		}
@@ -833,7 +833,7 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		Info.DpiScale = Share.DpiScale;
 		if (Share.Host.IsValid())
 		{
-			const FVector2D Size = Share.Host->GetSizeInScreen();
+			const FVector2D Size = FVector2D(Share.Host->GetSizeInScreen());
 			Info.Width = FMath::RoundToInt32(Size.X);
 			Info.Height = FMath::RoundToInt32(Size.Y);
 		}
@@ -853,12 +853,12 @@ namespace UE::UnrealCanvasBridge::WindowShare
 	void FManager::ResizeHost(FShare& Share, int32 Width, int32 Height, TOptional<float> DpiScale)
 	{
 		const FIntPoint Size(FMath::Clamp(Width, MinShareWidth, MaxShareExtent), FMath::Clamp(Height, MinShareHeight, MaxShareExtent));
-		const FVector2D Current = Share.Host->GetSizeInScreen();
+		const FVector2D Current = FVector2D(Share.Host->GetSizeInScreen());
 		if (FMath::RoundToInt32(Current.X) != Size.X || FMath::RoundToInt32(Current.Y) != Size.Y)
 		{
 			// The null window tells Slate, which makes the window's back buffer anew at that size for the next frame;
 			// the capture takes each frame's size from the back buffer, so its copies follow.
-			Share.Host->ReshapeWindow(Share.Host->GetPositionInScreen(), FVector2D(Size));
+			Share.Host->ReshapeWindow(Share.Host->GetPositionInScreen(), FVector2f(Size));
 			// An open menu stays where it opened while what it hangs from moves with the new layout; close it, as
 			// resizing a window under an open menu does on a desktop.
 			for (const TWeakPtr<SWindow>& WeakPopup : Share.Popups)
@@ -879,7 +879,7 @@ namespace UE::UnrealCanvasBridge::WindowShare
 				Share.DpiScale = Scale;
 			}
 		}
-		const FVector2D After = Share.Host->GetSizeInScreen();
+		const FVector2D After = FVector2D(Share.Host->GetSizeInScreen());
 		UE_LOGF(LogUnrealCanvasBridge, Log, "[WindowShare] share %u resized from %.0fx%.0f to %.0fx%.0f (asked %dx%d), DPI %.2f",
 			Share.Id, Current.X, Current.Y, After.X, After.Y, Width, Height, Share.Host->GetDPIScaleFactor());
 	}
@@ -986,8 +986,8 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		TSharedRef<SWindow> Host = SNew(SWindow)
 			.Type(EWindowType::Normal)
 			.Title(FText::FromString(FString::Printf(TEXT("Shared: %s"), *Asset->GetName())))
-			.ScreenPosition(Origin)
-			.ClientSize(FVector2D(Width, Height))
+			.ScreenPosition(FVector2f(Origin))
+			.ClientSize(FVector2f(static_cast<float>(Width), static_cast<float>(Height)))
 			.AutoCenter(EAutoCenter::None)
 			.CreateTitleBar(false)
 			.SizingRule(ESizingRule::FixedSize)
@@ -1081,8 +1081,8 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		Streamer.SetDefaultShare(Share->Id);
 		OutShare = Describe(Share.Get());
 
-		const FVector2D Position = Host->GetPositionInScreen();
-		const FVector2D Size = Host->GetSizeInScreen();
+		const FVector2D Position = FVector2D(Host->GetPositionInScreen());
+		const FVector2D Size = FVector2D(Host->GetSizeInScreen());
 		UE_LOGF(LogUnrealCanvasBridge, Log, "[WindowShare] share %u: %ls in a window at (%.0f,%.0f) size %.0fx%.0f (asked %dx%d), DPI %.2f, stream port %d",
 			Share->Id, *Asset->GetName(), Position.X, Position.Y, Size.X, Size.Y, Width, Height, Host->GetDPIScaleFactor(), Streamer.GetPort());
 		return true;
@@ -1249,8 +1249,8 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		FSlateApplication::Get().GetAllVisibleWindowsOrdered(Ordered);
 		for (const TSharedRef<SWindow>& Window : Ordered)
 		{
-			const FVector2D Position = Window->GetPositionInScreen();
-			const FVector2D Size = Window->GetSizeInScreen();
+			const FVector2D Position = FVector2D(Window->GetPositionInScreen());
+			const FVector2D Size = FVector2D(Window->GetSizeInScreen());
 			UE_LOGF(LogUnrealCanvasBridge, Log, "[WindowShare]   window '%ls' type %d at (%.0f,%.0f) %.0fx%.0f active %ls modal %ls opacity %.2f",
 				*Window->GetTitle().ToString(), static_cast<int32>(Window->GetType()), Position.X, Position.Y, Size.X, Size.Y,
 				Window->IsActive() ? TEXT("yes") : TEXT("no"), Window->IsModalWindow() ? TEXT("yes") : TEXT("no"), Window->GetOpacity());
@@ -1355,7 +1355,7 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		for (int32 Index = Share.Popups.Num() - 1; Index >= 0; --Index)
 		{
 			const TSharedPtr<SWindow> Popup = Share.Popups[Index].Pin();
-			if (Popup.IsValid() && Popup->GetRectInScreen().ContainsPoint(Screen) && Popup->AcceptsInput())
+			if (Popup.IsValid() && Popup->GetRectInScreen().ContainsPoint(FVector2f(Screen)) && Popup->AcceptsInput())
 			{
 				Target = Popup;
 				break;
@@ -1365,7 +1365,7 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		{
 			return FWidgetPath();
 		}
-		return FWidgetPath(Target->GetHittestGrid().GetBubblePath(Screen, Slate.GetCursorRadius(), false, Slate.GetUserIndexForMouse()));
+		return FWidgetPath(Target->GetHittestGrid().GetBubblePath(FVector2f(Screen),Slate.GetCursorRadius(), false, Slate.GetUserIndexForMouse()));
 	}
 
 	void FManager::ActivateUnder(const FVector2D& Screen, const FWidgetPath& SlatePath)
@@ -1398,6 +1398,8 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		FSlateApplication& Slate = FSlateApplication::Get();
 		const FVector2D Screen = FVector2D(Share.Host->GetPositionInScreen()) + FVector2D(Input.X, Input.Y);
 		const FVector2D Last = Share.LastScreenPosition.IsZero() ? Screen : Share.LastScreenPosition;
+		const FVector2f ScreenF(Screen);
+		const FVector2f LastF(Last);
 		const FModifierKeysState Modifiers = ToModifierKeys(Input.Modifiers);
 		const uint32 User = Slate.GetUserIndexForMouse();
 		const uint32 Pointer = FSlateApplication::CursorPointerIndex;
@@ -1411,7 +1413,7 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		{
 		case EInputKind::MouseMove:
 		{
-			const FPointerEvent Event(User, Pointer, Screen, Last, Share.PressedButtons, EKeys::Invalid, 0.0f, Modifiers);
+			const FPointerEvent Event(User, Pointer, ScreenF, LastF, Share.PressedButtons, EKeys::Invalid, 0.0f, Modifiers);
 			if (bSlateRoute || Slate.HasAnyMouseCaptor())
 			{
 				Slate.ProcessMouseMoveEvent(Event);
@@ -1426,8 +1428,8 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		case EInputKind::MouseDoubleClick:
 		{
 			Share.PressedButtons.Add(Button);
-			const FPointerEvent Event(User, Pointer, Screen, Last, Share.PressedButtons, Button, 0.0f, Modifiers);
-			const FWidgetPath SlatePath = Slate.LocateWindowUnderMouse(Screen, Slate.GetInteractiveTopLevelWindows(), false, User);
+			const FPointerEvent Event(User, Pointer, ScreenF, LastF, Share.PressedButtons, Button, 0.0f, Modifiers);
+			const FWidgetPath SlatePath = Slate.LocateWindowUnderMouse(ScreenF,Slate.GetInteractiveTopLevelWindows(), false, User);
 			const FWidgetPath GridPath = PathInShare(Share, Screen);
 			if (GLogInput)
 			{
@@ -1461,7 +1463,7 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		case EInputKind::MouseUp:
 		{
 			Share.PressedButtons.Remove(Button);
-			const FPointerEvent Event(User, Pointer, Screen, Last, Share.PressedButtons, Button, 0.0f, Modifiers);
+			const FPointerEvent Event(User, Pointer, ScreenF, LastF, Share.PressedButtons, Button, 0.0f, Modifiers);
 			if (bSlateRoute || Slate.HasAnyMouseCaptor())
 			{
 				Slate.ProcessMouseButtonUpEvent(Event);
@@ -1474,7 +1476,7 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		}
 		case EInputKind::MouseWheel:
 		{
-			const FPointerEvent Event(User, Pointer, Screen, Screen, Share.PressedButtons, EKeys::Invalid, Input.WheelDelta, Modifiers);
+			const FPointerEvent Event(User, Pointer, ScreenF, ScreenF, Share.PressedButtons, EKeys::Invalid, Input.WheelDelta, Modifiers);
 			if (bSlateRoute)
 			{
 				Slate.ProcessMouseWheelOrGestureEvent(Event, nullptr);
@@ -1577,12 +1579,12 @@ namespace UE::UnrealCanvasBridge::WindowShare
 			return;
 		}
 		AdoptedModal = Modal;
-		const FVector2D HostPosition = Target->Host->GetPositionInScreen();
-		const FVector2D HostSize = Target->Host->GetSizeInScreen();
-		const FVector2D ModalSize = Modal->GetSizeInScreen();
+		const FVector2D HostPosition = FVector2D(Target->Host->GetPositionInScreen());
+		const FVector2D HostSize = FVector2D(Target->Host->GetSizeInScreen());
+		const FVector2D ModalSize = FVector2D(Modal->GetSizeInScreen());
 		const FVector2D Position = HostPosition + ((HostSize - ModalSize) * 0.5).ComponentMax(FVector2D::ZeroVector);
-		const FVector2D Before = Modal->GetPositionInScreen();
-		Modal->MoveWindowTo(Position);
+		const FVector2D Before = FVector2D(Modal->GetPositionInScreen());
+		Modal->MoveWindowTo(FVector2f(Position));
 		UE_LOGF(LogUnrealCanvasBridge, Log, "[WindowShare] modal '%ls' %.0fx%.0f moved from (%.0f,%.0f) to (%.0f,%.0f) over share %u",
 			*Modal->GetTitle().ToString(), ModalSize.X, ModalSize.Y, Before.X, Before.Y, Position.X, Position.Y, Target->Id);
 	}
@@ -1663,7 +1665,7 @@ namespace UE::UnrealCanvasBridge::WindowShare
 			FUnrealCanvasWindowShareDemand Demand;
 			const bool bWanted = Streamer.GetShareDemand(Share->Id, Demand);
 			UpdateSharedOutput(Share.Get(), bWanted && Demand.bSharedTexture, Now);
-			const FVector2D HostSize = Share->Host->GetSizeInScreen();
+			const FVector2D HostSize = FVector2D(Share->Host->GetSizeInScreen());
 			FUnrealCanvasWindowShareState State;
 			State.Width = FMath::RoundToInt32(HostSize.X);
 			State.Height = FMath::RoundToInt32(HostSize.Y);
@@ -1681,7 +1683,7 @@ namespace UE::UnrealCanvasBridge::WindowShare
 			{
 				continue;
 			}
-			const FVector2D HostPosition = Share->Host->GetPositionInScreen();
+			const FVector2D HostPosition = FVector2D(Share->Host->GetPositionInScreen());
 			const FSlateRect HostRect = Share->Host->GetRectInScreen();
 			FUnrealCanvasWindowCapture::FPlan Plan;
 			Plan.ShareId = Share->Id;

@@ -54,7 +54,7 @@ TSharedPtr<FSlateDynamicImageBrush> FUnrealCanvasImageBrushCache::Store(
 	}
 
 	const TSharedPtr<FSlateDynamicImageBrush> Brush = FSlateDynamicImageBrush::CreateWithImageData(
-		ResourceName, FVector2D(Image.Width, Image.Height), Image.Pixels);
+		ResourceName, FVector2f(static_cast<float>(Image.Width), static_cast<float>(Image.Height)), Image.Pixels);
 
 	if (!Brush.IsValid())
 	{

@@ -287,7 +287,7 @@ namespace UE::UnrealCanvasBridge::AssetDragWatch
 		{
 			if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 			{
-				Released(MouseEvent.GetScreenSpacePosition());
+				Released(FVector2D(MouseEvent.GetScreenSpacePosition()));
 			}
 			return false;
 		}
@@ -354,7 +354,7 @@ namespace UE::UnrealCanvasBridge::AssetDragWatch
 			return false;
 		}
 		const TArray<FAssetData> Assets = DraggedAssets();
-		const FWatcher* Watcher = Assets.IsEmpty() ? nullptr : WatcherOf(ProcessAt(FSlateApplication::Get().GetCursorPos()));
+		const FWatcher* Watcher = Assets.IsEmpty() ? nullptr : WatcherOf(ProcessAt(FVector2D(FSlateApplication::Get().GetCursorPos())));
 		if (Watcher != nullptr)
 		{
 			Label(*Watcher, Assets);

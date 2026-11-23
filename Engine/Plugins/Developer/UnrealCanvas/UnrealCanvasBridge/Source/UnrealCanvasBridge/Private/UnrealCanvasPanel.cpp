@@ -2032,8 +2032,8 @@ void SUnrealCanvasPanel::SetFullscreen(bool bEnable)
 			}
 		}
 
-		const FVector2D Position(Rect.Left, Rect.Top);
-		const FVector2D Size(Rect.Right - Rect.Left, Rect.Bottom - Rect.Top);
+		const FVector2f Position(static_cast<float>(Rect.Left), static_cast<float>(Rect.Top));
+		const FVector2f Size(static_cast<float>(Rect.Right - Rect.Left), static_cast<float>(Rect.Bottom - Rect.Top));
 
 		TSharedRef<SWindow> Window = SNew(SWindow)
 			.Type(EWindowType::Normal)

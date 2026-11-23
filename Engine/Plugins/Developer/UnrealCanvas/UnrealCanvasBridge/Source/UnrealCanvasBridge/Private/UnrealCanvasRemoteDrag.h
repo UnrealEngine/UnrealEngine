@@ -25,7 +25,7 @@ namespace UE::UnrealCanvasBridge
 	 * Whether ScreenPoint, in desktop pixels, is on a window of this process that no other program's window covers there.
 	 * An editor that renders offscreen has no windows on the desktop, so there its own windows' rectangles decide.
 	 */
-	bool IsOnOwnWindow(const FVector2D& ScreenPoint);
+	bool IsOnOwnWindow(const FVector2f& ScreenPoint);
 
 	/** A drag carried over the editor needs a Content Browser or a level to drop into, so a level editor offers it. */
 	void AddRemoteDragTools(FUnrealCanvasToolList& OutTools);

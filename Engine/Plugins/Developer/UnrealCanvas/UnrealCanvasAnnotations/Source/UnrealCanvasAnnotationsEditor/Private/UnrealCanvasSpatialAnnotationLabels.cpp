@@ -61,7 +61,7 @@ namespace UnrealCanvasSpatialAnnotation
 				return {};
 			}
 			const FGeometry& Geometry = Widget->GetCachedGeometry();
-			const FVector2D  ScreenPos = MouseEvent.GetScreenSpacePosition();
+			const FVector2f  ScreenPos = MouseEvent.GetScreenSpacePosition();
 			if (!Geometry.IsUnderLocation(ScreenPos))
 			{
 				return {};
@@ -72,8 +72,8 @@ namespace UnrealCanvasSpatialAnnotation
 			{
 				return {};
 			}
-			const FVector2D LocalPos  = Geometry.AbsoluteToLocal(ScreenPos);
-			const FVector2D LocalSize = Geometry.GetLocalSize();
+			const FVector2D LocalPos  = FVector2D(Geometry.AbsoluteToLocal(ScreenPos));
+			const FVector2D LocalSize = FVector2D(Geometry.GetLocalSize());
 			const FIntPoint SizeXY    = SceneViewport.GetSizeXY();
 			if (LocalSize.X <= 0.f || LocalSize.Y <= 0.f || SizeXY.X <= 0 || SizeXY.Y <= 0)
 			{

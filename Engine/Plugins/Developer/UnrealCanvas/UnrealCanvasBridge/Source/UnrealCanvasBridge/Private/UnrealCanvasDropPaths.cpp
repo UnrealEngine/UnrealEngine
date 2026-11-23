@@ -5,6 +5,7 @@
 #include "AssetSelection.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
@@ -42,7 +43,7 @@ namespace UnrealCanvasDropPathDefs
 	constexpr const TCHAR* DragOutEndEvent = TEXT("ue:drag-out-end");
 
 	/** The drag-out label sits below and right of the cursor, clear of what the cursor points at. */
-	const FVector2D DecoratorOffset(16.0, 16.0);
+	const FVector2f DecoratorOffset(16.0f, 16.0f);
 
 	FString ToJson(const TSharedRef<FJsonObject>& Object)
 	{
@@ -53,7 +54,7 @@ namespace UnrealCanvasDropPathDefs
 
 	/** Whether Panel shows at Point, in desktop pixels, now: its window is up and on top there, and that window's widgets
 	 *  put the panel there, which they do not for a panel in a tab behind another. */
-	bool IsPanelShownAt(const TSharedRef<const SWidget>& Panel, const FVector2D& Point)
+	bool IsPanelShownAt(const TSharedRef<const SWidget>& Panel, const FVector2f& Point)
 	{
 		FSlateApplication& Slate = FSlateApplication::Get();
 		const TSharedPtr<SWindow> Window = Slate.FindWidgetWindow(Panel);
@@ -79,6 +80,43 @@ namespace UnrealCanvasDropPathDefs
 	}
 }
 
+/** Keeps where the left mouse button goes up to drop a drag out, in desktop pixels. */
+class FUnrealCanvasDragOutRelease : public IInputProcessor
+{
+public:
+	explicit FUnrealCanvasDragOutRelease(const TSharedRef<FDragDropOperation>& InOperation)
+		: Operation(InOperation)
+	{
+	}
+
+	TOptional<FVector2f> Released;
+
+	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override
+	{
+	}
+
+	virtual bool HandleMouseButtonUpEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
+	{
+		// Only while the drag is still Slate's: Slate drops it on this button up, after the preprocessors. A release
+		// after Escape ended it is no drop.
+		const TSharedPtr<FDragDropOperation> Dragged = Operation.Pin();
+		if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && !Released.IsSet() && Dragged.IsValid()
+			&& SlateApp.GetDragDroppingContent() == Dragged)
+		{
+			Released = FVector2f(MouseEvent.GetScreenSpacePosition());
+		}
+		return false;
+	}
+
+	virtual const TCHAR* GetDebugName() const override
+	{
+		return TEXT("UnrealCanvasDragOutRelease");
+	}
+
+private:
+	TWeakPtr<FDragDropOperation> Operation;
+};
+
 void UUnrealCanvasDropBinding::BeginDestroy()
 {
 	if (DragOutTicker.IsValid())
@@ -86,6 +124,11 @@ void UUnrealCanvasDropBinding::BeginDestroy()
 		FTSTicker::GetCoreTicker().RemoveTicker(DragOutTicker);
 		DragOutTicker.Reset();
 	}
+	if (DragOutRelease.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().UnregisterInputPreProcessor(DragOutRelease);
+	}
+	DragOutRelease.Reset();
 	// Stops listening without deleting: assets are not deleted while the editor tears down.
 	DragOutImports.Reset();
 	if (DragOutDecorator.IsValid() && FSlateApplication::IsInitialized())
@@ -173,7 +216,7 @@ bool UUnrealCanvasDropBinding::BeginDragOut(const FString& Request)
 		PanelWidgets.Emplace(FoundPath.Widgets[Index]);
 	}
 	const FWidgetPath PanelPath(PanelWidgets);
-	const FVector2D Cursor = Slate.GetCursorPos();
+	const FVector2f Cursor = Slate.GetCursorPos();
 	FWidgetPath UnderCursor = Slate.LocateWindowUnderMouse(Cursor, Slate.GetInteractiveTopLevelWindows());
 	if (!UnderCursor.IsValid())
 	{
@@ -201,6 +244,8 @@ bool UUnrealCanvasDropBinding::BeginDragOut(const FString& Request)
 	DragOut = Operation;
 	DragOutImports = MakeUnique<FUnrealCanvasDragImports>(MoveTemp(RequestFiles), MoveTemp(Folder));
 	DragOutCursor = Cursor;
+	DragOutRelease = MakeShared<FUnrealCanvasDragOutRelease>(Operation);
+	Slate.RegisterInputPreProcessor(DragOutRelease);
 
 	// A drag of files draws nothing at the cursor. Without a label the drag looks like nothing is held.
 	if (!Label.IsEmpty())
@@ -237,7 +282,7 @@ int32 UUnrealCanvasDropBinding::ProcessId() const
 
 FString UUnrealCanvasDropBinding::PanelPointAt(float X, float Y) const
 {
-	const FVector2D Point(X, Y);
+	const FVector2f Point(X, Y);
 	FVector2D Fraction(0.5, 0.5);
 	bool bInside = false;
 	const TSharedPtr<SUnrealCanvasDropPathTap> PanelWidget = Panel.Pin();
@@ -247,8 +292,8 @@ FString UUnrealCanvasDropBinding::PanelPointAt(float X, float Y) const
 		// two later, and the panel's window has just come to the front without moving. Absolute space is desktop
 		// pixels, as the point is.
 		const FGeometry& Geometry = PanelWidget->GetTickSpaceGeometry();
-		const FVector2D Local = Geometry.AbsoluteToLocal(Point);
-		const FVector2D Size = Geometry.GetLocalSize();
+		const FVector2D Local = FVector2D(Geometry.AbsoluteToLocal(Point));
+		const FVector2D Size = FVector2D(Geometry.GetLocalSize());
 		if (Size.X > 0.0 && Size.Y > 0.0)
 		{
 			Fraction = Local / Size;
@@ -263,13 +308,12 @@ FString UUnrealCanvasDropBinding::PanelPointAt(float X, float Y) const
 	return UnrealCanvasDropPathDefs::ToJson(Detail);
 }
 
-FString UUnrealCanvasDropBinding::CursorDetail() const
+FString UUnrealCanvasDropBinding::CursorDetail(const FVector2f& Point) const
 {
-	const FVector2D Cursor = FSlateApplication::Get().GetCursorPos();
 	const TSharedRef<FJsonObject> Detail = MakeShared<FJsonObject>();
-	Detail->SetNumberField(TEXT("x"), Cursor.X);
-	Detail->SetNumberField(TEXT("y"), Cursor.Y);
-	Detail->SetBoolField(TEXT("outside"), !UE::UnrealCanvasBridge::IsOnOwnWindow(Cursor));
+	Detail->SetNumberField(TEXT("x"), Point.X);
+	Detail->SetNumberField(TEXT("y"), Point.Y);
+	Detail->SetBoolField(TEXT("outside"), !UE::UnrealCanvasBridge::IsOnOwnWindow(Point));
 	return UnrealCanvasDropPathDefs::ToJson(Detail);
 }
 
@@ -278,7 +322,7 @@ bool UUnrealCanvasDropBinding::TickDragOut(float DeltaTime)
 	const TSharedPtr<FDragDropOperation> Operation = DragOut.Pin();
 	if (Operation.IsValid() && FSlateApplication::IsInitialized() && FSlateApplication::Get().GetDragDroppingContent() == Operation)
 	{
-		const FVector2D Cursor = FSlateApplication::Get().GetCursorPos();
+		const FVector2f Cursor = FSlateApplication::Get().GetCursorPos();
 		if (DragOutDecorator.IsValid())
 		{
 			DragOutDecorator->MoveWindowTo(Cursor + UnrealCanvasDropPathDefs::DecoratorOffset);
@@ -288,7 +332,7 @@ bool UUnrealCanvasDropBinding::TickDragOut(float DeltaTime)
 			DragOutCursor = Cursor;
 			if (const TSharedPtr<SUnrealCanvasDropPathTap> PanelWidget = Panel.Pin())
 			{
-				PanelWidget->DispatchPageEvent(UnrealCanvasDropPathDefs::DragOutMoveEvent, CursorDetail());
+				PanelWidget->DispatchPageEvent(UnrealCanvasDropPathDefs::DragOutMoveEvent, CursorDetail(Cursor));
 			}
 		}
 		return true;
@@ -314,12 +358,27 @@ void UUnrealCanvasDropBinding::EndDragOut()
 		DragOutImports.Reset();
 	}
 	DragOut.Reset();
+	TOptional<FVector2f> Released;
+	if (DragOutRelease.IsValid())
+	{
+		Released = DragOutRelease->Released;
+		if (FSlateApplication::IsInitialized())
+		{
+			FSlateApplication::Get().UnregisterInputPreProcessor(DragOutRelease);
+		}
+		DragOutRelease.Reset();
+	}
 
-	// Where the drag ended: a drop off this process's windows is one the page may hand to another program.
+	// Where the drag ended: a drop off this process's windows is one the page may hand to another program. A drag ended
+	// another way, such as by Escape, is reported where the cursor is.
 	if (const TSharedPtr<SUnrealCanvasDropPathTap> PanelWidget = Panel.Pin())
 	{
-		PanelWidget->DispatchPageEvent(UnrealCanvasDropPathDefs::DragOutEndEvent,
-			FSlateApplication::IsInitialized() ? CursorDetail() : FString(TEXT("{}")));
+		FString Detail = TEXT("{}");
+		if (FSlateApplication::IsInitialized())
+		{
+			Detail = CursorDetail(Released.IsSet() ? Released.GetValue() : FVector2f(FSlateApplication::Get().GetCursorPos()));
+		}
+		PanelWidget->DispatchPageEvent(UnrealCanvasDropPathDefs::DragOutEndEvent, Detail);
 	}
 }
 
@@ -398,8 +457,8 @@ FReply SUnrealCanvasDropPathTap::OnDrop(const FGeometry& MyGeometry, const FDrag
 	}
 
 	// The drop point as a fraction of the panel: the page scales it by its own size, which is in CSS pixels.
-	const FVector2D Local = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition());
-	const FVector2D Size = MyGeometry.GetLocalSize();
+	const FVector2D Local = FVector2D(MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition()));
+	const FVector2D Size = FVector2D(MyGeometry.GetLocalSize());
 	const TSharedRef<FJsonObject> Detail = MakeShared<FJsonObject>();
 	Detail->SetArrayField(TEXT("assets"), Entries);
 	Detail->SetNumberField(TEXT("u"), Size.X > 0.0 ? Local.X / Size.X : 0.5);

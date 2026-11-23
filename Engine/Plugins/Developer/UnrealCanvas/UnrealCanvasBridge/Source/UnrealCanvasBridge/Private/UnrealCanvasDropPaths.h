@@ -14,6 +14,7 @@
 #include "UnrealCanvasDropPaths.generated.h"
 
 class FDragDropOperation;
+class FUnrealCanvasDragOutRelease;
 class STextBlock;
 class SUnrealCanvasDropPathTap;
 class SWebBrowser;
@@ -61,7 +62,7 @@ public:
 	 * While the drag lasts the page hears `ue:drag-out-move` {x, y, outside} whenever the cursor moves: its desktop
 	 * position, and whether it is off every window of this process (over another program, such as the editor Unreal
 	 * Canvas App is connected to, which the page can hand the drop to). It hears `ue:drag-out-end` {x, y, outside} once
-	 * the drag is over, whatever took it.
+	 * the drag is over, whatever took it: where the mouse button went up, or the cursor if the drag ended another way.
 	 *
 	 * @return Whether the drag started.
 	 */
@@ -92,8 +93,8 @@ public:
 private:
 	bool TickDragOut(float DeltaTime);
 	void EndDragOut();
-	/** The cursor's desktop position, and whether it is off every window of this process, as JSON. */
-	FString CursorDetail() const;
+	/** A desktop position, and whether it is off every window of this process, as JSON. */
+	FString CursorDetail(const FVector2f& Point) const;
 
 	TArray<FString> Files;
 	double CapturedAt = 0.0;
@@ -106,7 +107,9 @@ private:
 	TSharedPtr<SWindow> DragOutDecorator;
 	TSharedPtr<STextBlock> DragOutLabel;
 	/** Where the cursor was when the page last heard it move. */
-	FVector2D DragOutCursor = FVector2D::ZeroVector;
+	FVector2f DragOutCursor = FVector2f::ZeroVector;
+	/** Sees where the button goes up to drop, which the ticker finds only a tick later, after the cursor may have moved. */
+	TSharedPtr<FUnrealCanvasDragOutRelease> DragOutRelease;
 	FTSTicker::FDelegateHandle DragOutTicker;
 };
 

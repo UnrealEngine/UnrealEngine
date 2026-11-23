@@ -780,7 +780,7 @@ void SUnrealCanvasGraphView::ClipboardFromConsole(const TArray<FString>& Args)
 		}
 		else if (View->GraphEditor.IsValid())
 		{
-			const UE::Slate::FDeprecateVector2DResult Location = View->GraphEditor->GetPasteLocation2f();
+			const FVector2f Location = View->GraphEditor->GetPasteLocation2f();
 			Cursor = FIntPoint(FMath::RoundToInt(Location.X), FMath::RoundToInt(Location.Y));
 		}
 		Payload->SetBoolField(TEXT("anchorForced"), Args.Num() >= 3);
@@ -1361,7 +1361,7 @@ void SUnrealCanvasGraphView::PasteFromClipboard()
 	// space when the paste came from a keystroke over the panel, and the view centre when it came from a
 	// menu -- which is the difference between "paste where I am looking" and "paste at wherever the mouse
 	// happened to be when I opened the menu".
-	const UE::Slate::FDeprecateVector2DResult Location = GraphEditor->GetPasteLocation2f();
+	const FVector2f Location = GraphEditor->GetPasteLocation2f();
 	const FIntPoint Cursor(FMath::RoundToInt(Location.X), FMath::RoundToInt(Location.Y));
 
 	PastePayload(

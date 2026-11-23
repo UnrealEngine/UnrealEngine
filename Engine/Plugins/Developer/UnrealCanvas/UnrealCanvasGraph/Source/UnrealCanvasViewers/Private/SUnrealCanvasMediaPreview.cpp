@@ -495,7 +495,7 @@ bool SUnrealCanvasMediaPreview::ParkPicture()
 	UnrealCanvasMediaPreviewParking::FParked Entry;
 	Entry.Player = MoveTemp(Player);
 	Entry.Texture = MoveTemp(Texture);
-	Entry.ImageSize = Brush.ImageSize;
+	Entry.ImageSize = FVector2D(Brush.ImageSize);
 	Entry.At = FPlatformTime::Seconds();
 	UnrealCanvasMediaPreviewParking::Park(ResumeKey, MoveTemp(Entry));
 	return true;
@@ -520,7 +520,7 @@ void SUnrealCanvasMediaPreview::AdoptParkedPicture()
 	HeldSince = FPlatformTime::Seconds();
 	HeldTicksSinceLanded = -1;
 	Brush.SetResourceObject(HeldTexture.Get());
-	Brush.ImageSize = Entry.ImageSize;
+	Brush.ImageSize = FVector2f(Entry.ImageSize);
 	UE_LOGF(LogUnrealCanvasViewers, Log, "Unreal Canvas media: carrying the picture over to '%ls'", *FPaths::GetCleanFilename(FilePath));
 }
 
@@ -945,7 +945,7 @@ void SUnrealCanvasMediaPreview::Tick(const FGeometry& AllottedGeometry, const do
 			Brush.SetResourceObject(Texture.Get());
 		}
 
-		const FVector2D SurfaceSize(SurfaceWidth, SurfaceHeight);
+		const FVector2f SurfaceSize(static_cast<float>(SurfaceWidth), static_cast<float>(SurfaceHeight));
 		if (Brush.ImageSize != SurfaceSize)
 		{
 			// Feeds the SScaleBox: without a real image size the aspect ratio is whatever the brush was
@@ -1681,7 +1681,7 @@ int64 SUnrealCanvasMediaPreview::FrameTicks() const
 
 bool SUnrealCanvasMediaPreview::IsInScrubBand(const FGeometry& MyGeometry, const FVector2D& ScreenPosition) const
 {
-	const FVector2D Local = MyGeometry.AbsoluteToLocal(ScreenPosition);
+	const FVector2D Local = FVector2D(MyGeometry.AbsoluteToLocal(FVector2f(ScreenPosition)));
 	const float Height = static_cast<float>(MyGeometry.GetLocalSize().Y);
 
 	// Clamped to a third of the body so a very short tile does not become all scrub band and lose the
@@ -1710,7 +1710,7 @@ FReply SUnrealCanvasMediaPreview::OnMouseButtonDown(const FGeometry& MyGeometry,
 	// instead, so , and . work again after clicking elsewhere, without starting the clip.
 	if (bShowTransport && bHasPicture)
 	{
-		const FVector2D At = MouseEvent.GetScreenSpacePosition();
+		const FVector2f At = MouseEvent.GetScreenSpacePosition();
 		const bool bOnPicture = PictureImage.IsValid() && PictureImage->GetTickSpaceGeometry().IsUnderLocation(At);
 		const bool bOnTransport = VideoTransport.IsValid() && VideoTransport->GetVisibility().IsVisible()
 			&& VideoTransport->GetTickSpaceGeometry().IsUnderLocation(At);
@@ -1724,10 +1724,10 @@ FReply SUnrealCanvasMediaPreview::OnMouseButtonDown(const FGeometry& MyGeometry,
 	// on a pictureless tile it would be an invisible fourteen-pixel trap under the transport bar that
 	// scrubbed against the whole row's width -- i.e. against a different scale than the track the user
 	// can see. The transport owns seeking there, and it measures its own geometry.
-	if (bShowScrubBar && !bShowTransport && bHasPicture && IsInScrubBand(MyGeometry, MouseEvent.GetScreenSpacePosition()))
+	if (bShowScrubBar && !bShowTransport && bHasPicture && IsInScrubBand(MyGeometry, FVector2D(MouseEvent.GetScreenSpacePosition())))
 	{
 		bScrubbing = true;
-		const FVector2D Local = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		const FVector2D Local = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 		const float Width = static_cast<float>(MyGeometry.GetLocalSize().X);
 		ScrubTo(Width > 0.f ? static_cast<float>(Local.X) / Width : 0.f);
 
@@ -1917,7 +1917,7 @@ FReply SUnrealCanvasMediaPreview::OnMouseMove(const FGeometry& MyGeometry, const
 		return FReply::Unhandled();
 	}
 
-	const FVector2D Local = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	const FVector2D Local = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 	const float Width = static_cast<float>(MyGeometry.GetLocalSize().X);
 	ScrubTo(Width > 0.f ? static_cast<float>(Local.X) / Width : 0.f);
 
