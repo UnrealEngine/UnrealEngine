@@ -2104,11 +2104,13 @@ FSubstrateData GetSubstrateVolumetric6AxisBSDF(
 	SubstrateData.InlinedBSDF.Coverage = 1.0f;
 #endif
 
+#endif // MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
+
 #if USE_DEVELOPMENT_SHADERS
+	// Outside of the MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS because previews are compiled as unlit and do not get that define.
 	SubstrateData.PreviewColor			= Albedo;
 #endif
 
-#endif // MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
 	return SubstrateData;
 }
 

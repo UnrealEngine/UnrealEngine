@@ -193,7 +193,7 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 	if (ShadingModel == SHADINGMODELID_SINGLELAYERWATER)
 	{
 		const float3 WaterExtinction = WaterScatteringCoefficients + WaterAbsorptionCoefficients;
-		const float3 WaterAlbedo = WaterScatteringCoefficients / WaterExtinction;
+		const float3 WaterAlbedo = WaterScatteringCoefficients / max(WaterExtinction, 1e-12f); // Avoid division by 0 (e.g. default inputs).
 
 		return GetSubstrateSingleLayerWaterBSDF(
 			BaseColor, 				// BaseColor
@@ -531,6 +531,11 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 	Slab.InlinedBSDF.Coverage = LegacySlab.Weight * FinalWeight;	//////////////////// Remove FinalWeight? Do that in CreateLegacySlab?
 #endif
 
+#if USE_DEVELOPMENT_SHADERS
+	// Material graph node previews are compiled as unlit, so none of the MATERIAL_SHADINGMODEL_* branches above are compiled in, so Derive the preview color from the input shading model.
+	Slab.PreviewColor = ShadingModel == SHADINGMODELID_UNLIT ? Emissive : BaseColor;
+#endif
+
 	return Slab;
 }
 
@@ -650,7 +655,7 @@ FSubstrateData SubstrateConvertLegacyMaterialStatic(
 	else if (ShadingModel == SHADINGMODELID_SINGLELAYERWATER)
 	{
 		const float3 WaterExtinction= WaterScatteringCoefficients + WaterAbsorptionCoefficients;
-		const float3 WaterAlbedo	= WaterScatteringCoefficients / WaterExtinction;
+		const float3 WaterAlbedo	= WaterScatteringCoefficients / max(WaterExtinction, 1e-12f); // Avoid division by 0 (e.g. default inputs).
 
 		Out = GetSubstrateSingleLayerWaterBSDF(
 				BaseColor, 				// BaseColor
