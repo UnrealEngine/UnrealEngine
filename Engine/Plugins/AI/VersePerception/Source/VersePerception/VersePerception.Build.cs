@@ -9,7 +9,7 @@ public class VersePerception : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		
-		SetupVerse("/Verse.org/Perception", VerseScope.PublicAPI);
+		SetupVerse("/Verse.org", VerseScope.PublicAPI);
 		
 		PublicDependencyModuleNames.AddRange(
 			new string[]

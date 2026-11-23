@@ -5,7 +5,7 @@
 #include "Perception.spatial_sense_detector.gen.ipp"
 #include "Perception.spatial_sense_emitter.gen.ipp"
 #include "SpatialSenseProxy.h"
-#include "VersePerception.gen.h"
+#include "VersePerception.Perception.gen.h"
 
 namespace
 {

@@ -3,7 +3,7 @@
 #include "Component.h"
 #include "SightPerceptionComponents.h"
 #include "SightProxyRegistry.h"
-#include "VersePerception.gen.h"
+#include "VersePerception.Perception.gen.h"
 
 namespace verse
 {

@@ -19,7 +19,7 @@
 #include "SpatialSenseProxy.h"
 #include "Templates/NonNullPointer.h"
 #include "Utils/ContentScopeRepository.h"
-#include "VersePerception.gen.h"
+#include "VersePerception.Perception.gen.h"
 #include "VerseStm.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHearingNoiseBridge, Log, All);

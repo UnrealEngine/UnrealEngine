@@ -6,7 +6,7 @@
 #include "VerseTuple.h"
 #include "VerseValue.h"
 
-#include "VersePerception.gen.h"
+#include "VersePerception.Perception.gen.h"
 
 namespace verse
 {
