@@ -12,10 +12,17 @@
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Sound/SoundSubmix.h"
 #include "SubmixEffects/AudioMixerSubmixEffectEQ.h"
 #include "Templates/Function.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
 BEGIN_DEFINE_SPEC(
@@ -28,7 +35,16 @@ BEGIN_DEFINE_SPEC(
 	TStrongObjectPtr<USoundSubmix> Submix;
 	TStrongObjectPtr<USubmixEffectSubmixEQPreset> Preset;
 	TStrongObjectPtr<USubmixEffectSubmixEQPreset> OtherPreset;
+	TStrongObjectPtr<UWorld> ScratchWorld;
 	FTSTicker::FDelegateHandle WaitHandle;
+	// USoundSubmix also takes an FAudioDevice*, so a bare nullptr is ambiguous.
+	static constexpr const UObject* NoWorldContext = nullptr;
+	// Unique to this run, so the cleanup never deletes anything it didn't write.
+	const FString RunId = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const FString RecordingFolder = TEXT("AudioMixerBlueprintLibrarySpec_") + RunId;
+	// A file by this name in the bounce folder keeps the wav writer from creating BlockedFolder under it.
+	const FString BlockingFile = TEXT("AudioMixerBlueprintLibrarySpecBlocked_") + RunId;
+	const FString BlockedFolder = BlockingFile / TEXT("Takes");
 
 	// A world whose audio device the library resolves, so the calls reach the device as a script's would.
 	static const UObject* FindWorldContext()
@@ -62,6 +78,35 @@ BEGIN_DEFINE_SPEC(
 	void ExpectNoRaise(const FString& What, TFunction<void()>&& Call)
 	{
 		TestEqual(What, CaptureErrors(MoveTemp(Call)), FString());
+	}
+
+	// For a raise whose text the caller expects in the log, since how often it's logged differs by entry point. The failure
+	// message leaves out the expected text: an expected message would match it and hide the failure.
+	void TestRaised(const FString& Expected, TFunction<void()>&& Call)
+	{
+		const FString Raised = CaptureErrors(MoveTemp(Call));
+		TestTrue(FString::Printf(TEXT("Raised the expected error, not [%s]"), *Raised), Raised.Contains(Expected));
+	}
+
+	// Under the bounce folder, where the recording tests write.
+	static FString GetBouncedPath(const FString& RelativePath)
+	{
+		return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("BouncedWavFiles") / RelativePath);
+	}
+
+	// A realtime device renders on its own thread, a non-realtime one each tick, so wait on both before stopping a recording.
+	void AfterRendering(TFunction<void()>&& Then)
+	{
+		const double ReadySeconds = FPlatformTime::Seconds() + 0.25;
+		TSharedRef<int32> NumTicks = MakeShared<int32>(0);
+		WhenTrue([ReadySeconds, NumTicks]()
+			{
+				return ++(*NumTicks) >= 5 && FPlatformTime::Seconds() >= ReadySeconds;
+			},
+			[Then = MoveTemp(Then)](bool)
+			{
+				Then();
+			});
 	}
 
 	bool IsSubmixRunning() const
@@ -116,6 +161,7 @@ void FAudioMixerBlueprintLibrarySpec::Define()
 		Submix.Reset();
 		Preset.Reset();
 		OtherPreset.Reset();
+		ScratchWorld.Reset();
 	});
 
 	Describe(TEXT("Arguments"), [this]()
@@ -260,6 +306,193 @@ void FAudioMixerBlueprintLibrarySpec::Define()
 		});
 	});
 
+	Describe(TEXT("Recording"), [this]()
+	{
+		AfterEach([this]()
+		{
+			IFileManager::Get().DeleteDirectory(*GetBouncedPath(RecordingFolder), false /* bRequireExists */, true /* bTree */);
+			IFileManager::Get().Delete(*GetBouncedPath(BlockingFile), false /* bRequireExists */, true /* bEvenReadOnly */, true /* bQuiet */);
+		});
+
+		It(TEXT("raise from the library when the world has no audio device"), [this]()
+		{
+			ScratchWorld.Reset(NewObject<UWorld>(GetTransientPackage()));
+			ScratchWorld->bAllowAudioPlayback = false;
+			const FString NoDevice = TEXT("'") + ScratchWorld->GetName() + TEXT("' has no audio device");
+
+			// The library logs its own error, so the raise text is logged only by the raise.
+			AddExpectedMessagePlain(TEXT("Output recording is an audio mixer only feature"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 2);
+			AddExpectedMessagePlain(TEXT("StartRecordingOutput: ") + NoDevice, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			AddExpectedMessagePlain(TEXT("StopRecordingOutput: ") + NoDevice, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			TestRaised(TEXT("StartRecordingOutput: ") + NoDevice, [this]()
+			{
+				UAudioMixerBlueprintLibrary::StartRecordingOutput(ScratchWorld.Get(), 1.0f);
+			});
+			TestRaised(TEXT("StopRecordingOutput: ") + NoDevice, [this]()
+			{
+				UAudioMixerBlueprintLibrary::StopRecordingOutput(ScratchWorld.Get(), EAudioRecordingExportType::WavFile, TEXT("Take"), RecordingFolder);
+			});
+		});
+
+		It(TEXT("raise from the library and the submix for a None world context"), [this]()
+		{
+			const FString NoDevice = TEXT("'None' has no audio device");
+			AddExpectedMessagePlain(TEXT("A null object was passed as a world context object"), ELogVerbosity::Warning,
+				EAutomationExpectedMessageFlags::Contains, 4);
+			AddExpectedMessagePlain(TEXT("Output recording is an audio mixer only feature"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 2);
+			// Once each from the library's raise, and the submix's log and raise.
+			AddExpectedMessagePlain(TEXT("StartRecordingOutput: ") + NoDevice, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 3);
+			AddExpectedMessagePlain(TEXT("StopRecordingOutput: ") + NoDevice, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 3);
+			TestRaised(TEXT("StartRecordingOutput: ") + NoDevice, []()
+			{
+				UAudioMixerBlueprintLibrary::StartRecordingOutput(nullptr, 1.0f);
+			});
+			TestRaised(TEXT("StopRecordingOutput: ") + NoDevice, [this]()
+			{
+				UAudioMixerBlueprintLibrary::StopRecordingOutput(nullptr, EAudioRecordingExportType::WavFile, TEXT("Take"), RecordingFolder);
+			});
+			TestRaised(TEXT("StartRecordingOutput: ") + NoDevice, [this]()
+			{
+				Submix->StartRecordingOutput(NoWorldContext, 1.0f);
+			});
+			TestRaised(TEXT("StopRecordingOutput: ") + NoDevice, [this]()
+			{
+				Submix->StopRecordingOutput(NoWorldContext, EAudioRecordingExportType::WavFile, TEXT("Take"), RecordingFolder);
+			});
+		});
+
+		It(TEXT("raise for a wav file name or path the bounce folder refuses"), [this]()
+		{
+			const FString Refused = TEXT("StopRecordingOutput: can't write wav file 'Take' in '..'");
+			// The submix's own stop does nothing without an audio device.
+			const int32 NumCalls = MixerDevice ? 2 : 1;
+			AddExpectedMessagePlain(TEXT("Refusing to write wav file 'Take' in '..'"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, NumCalls);
+			AddExpectedMessagePlain(Refused, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, NumCalls);
+			TestRaised(Refused, [this]()
+			{
+				UAudioMixerBlueprintLibrary::StopRecordingOutput(WorldContext, EAudioRecordingExportType::WavFile, TEXT("Take"), TEXT(".."));
+			});
+			if (MixerDevice)
+			{
+				TestRaised(Refused, [this]()
+				{
+					Submix->StopRecordingOutput(WorldContext, EAudioRecordingExportType::WavFile, TEXT("Take"), TEXT(".."));
+				});
+			}
+		});
+
+		It(TEXT("only log while the RaiseScriptErrors killswitch is off"), [this]()
+		{
+			IConsoleVariable* RaiseErrors = IConsoleManager::Get().FindConsoleVariable(TEXT("au.SubmixRecording.RaiseScriptErrors"));
+			if (!TestNotNull(TEXT("au.SubmixRecording.RaiseScriptErrors"), RaiseErrors))
+			{
+				return;
+			}
+			const bool bWasRaising = RaiseErrors->GetBool();
+			RaiseErrors->Set(false, ECVF_SetByCode);
+			ON_SCOPE_EXIT
+			{
+				RaiseErrors->Set(bWasRaising, ECVF_SetByCode);
+			};
+
+			AddExpectedMessagePlain(TEXT("A null object was passed as a world context object"), ELogVerbosity::Warning,
+				EAutomationExpectedMessageFlags::Contains, 2);
+			AddExpectedMessagePlain(TEXT("Output recording is an audio mixer only feature"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+			AddExpectedMessagePlain(TEXT("StartRecordingOutput: 'None' has no audio device"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			ExpectNoRaise(TEXT("Library StartRecordingOutput raised"), []()
+			{
+				UAudioMixerBlueprintLibrary::StartRecordingOutput(nullptr, 1.0f);
+			});
+			ExpectNoRaise(TEXT("Submix StartRecordingOutput raised"), [this]()
+			{
+				Submix->StartRecordingOutput(NoWorldContext, 1.0f);
+			});
+		});
+
+		LatentIt(TEXT("raise when the wav file can't be written"), FTimespan::FromSeconds(20.0), [this](const FDoneDelegate& Done)
+		{
+			if (!MixerDevice)
+			{
+				AddInfo(TEXT("No audio device; skipping."));
+				Done.Execute();
+				return;
+			}
+			if (!TestTrue(TEXT("Blocking file written"), FFileHelper::SaveStringToFile(TEXT("Blocks the folder"), *GetBouncedPath(BlockingFile))))
+			{
+				Done.Execute();
+				return;
+			}
+
+			const FString CantWrite = TEXT("StopRecordingOutput: couldn't write wav file 'Take' in '") + BlockedFolder + TEXT("'");
+			AddExpectedMessagePlain(TEXT("Write to Wav File failed"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 2);
+			AddExpectedMessagePlain(CantWrite, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+			UAudioMixerBlueprintLibrary::StartRecordingOutput(WorldContext, 1.0f);
+			AfterRendering([this, Done, CantWrite]()
+			{
+				TestRaised(CantWrite, [this]()
+				{
+					UAudioMixerBlueprintLibrary::StopRecordingOutput(WorldContext, EAudioRecordingExportType::WavFile, TEXT("Take"), BlockedFolder);
+				});
+
+				USoundSubmix* MainSubmix = &MixerDevice->GetMainSubmixObject();
+				MainSubmix->StartRecordingOutput(WorldContext, 1.0f);
+				AfterRendering([this, Done, CantWrite, MainSubmix]()
+				{
+					TestRaised(CantWrite, [this, MainSubmix]()
+					{
+						MainSubmix->StopRecordingOutput(WorldContext, EAudioRecordingExportType::WavFile, TEXT("Take"), BlockedFolder);
+					});
+					Done.Execute();
+				});
+			});
+		});
+
+		LatentIt(TEXT("write a recording to a wav file without raising"), FTimespan::FromSeconds(20.0), [this](const FDoneDelegate& Done)
+		{
+			if (!MixerDevice)
+			{
+				AddInfo(TEXT("No audio device; skipping."));
+				Done.Execute();
+				return;
+			}
+
+			UAudioMixerBlueprintLibrary::StartRecordingOutput(WorldContext, 1.0f);
+			AfterRendering([this, Done]()
+			{
+				ExpectNoRaise(TEXT("Library StopRecordingOutput raised"), [this]()
+				{
+					UAudioMixerBlueprintLibrary::StopRecordingOutput(WorldContext, EAudioRecordingExportType::WavFile, TEXT("LibraryTake"), RecordingFolder);
+				});
+
+				USoundSubmix* MainSubmix = &MixerDevice->GetMainSubmixObject();
+				MainSubmix->StartRecordingOutput(WorldContext, 1.0f);
+				AfterRendering([this, Done, MainSubmix]()
+				{
+					ExpectNoRaise(TEXT("Submix StopRecordingOutput raised"), [this, MainSubmix]()
+					{
+						MainSubmix->StopRecordingOutput(WorldContext, EAudioRecordingExportType::WavFile, TEXT("SubmixTake"), RecordingFolder);
+					});
+
+					const FString LibraryFile = GetBouncedPath(RecordingFolder / TEXT("LibraryTake.wav"));
+					const FString SubmixFile = GetBouncedPath(RecordingFolder / TEXT("SubmixTake.wav"));
+					WhenTrue([LibraryFile, SubmixFile]()
+						{
+							return IFileManager::Get().FileExists(*LibraryFile) && IFileManager::Get().FileExists(*SubmixFile);
+						},
+						[this, Done](bool bWritten)
+						{
+							TestTrue(TEXT("Both wav files written"), bWritten);
+							// The writers report back on a later tick; let them finish before the files are deleted.
+							AfterRendering([Done]()
+							{
+								Done.Execute();
+							});
+						});
+				});
+			});
+		});
+	});
+
 	Describe(TEXT("Running submix"), [this]()
 	{
 		LatentBeforeEach([this](const FDoneDelegate& Done)
@@ -312,6 +545,28 @@ void FAudioMixerBlueprintLibrarySpec::Define()
 			ExpectNoRaise(TEXT("ClearSubmixEffects raised"), [this]()
 			{
 				UAudioMixerBlueprintLibrary::ClearSubmixEffects(WorldContext, Submix.Get());
+			});
+		});
+
+		// A registered submix that never recorded has an empty buffer, unlike the Main Submix, which keeps its last recording.
+		It(TEXT("raises when stopping a recording that was never started"), [this]()
+		{
+			if (!MixerDevice)
+			{
+				AddInfo(TEXT("No audio device; skipping."));
+				return;
+			}
+			const FString NothingRecorded = TEXT("StopRecordingOutput: nothing was recorded from '") + Submix->GetPathName() + TEXT("'");
+			AddExpectedMessagePlain(TEXT("No audio data. Did you call Start Recording Output?"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			// Once from the library's raise, which already warned in its own words, and twice from the submix's log and raise.
+			AddExpectedMessagePlain(NothingRecorded, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 3);
+			TestRaised(NothingRecorded, [this]()
+			{
+				UAudioMixerBlueprintLibrary::StopRecordingOutput(WorldContext, EAudioRecordingExportType::WavFile, TEXT("Take"), RecordingFolder, Submix.Get());
+			});
+			TestRaised(NothingRecorded, [this]()
+			{
+				Submix->StopRecordingOutput(WorldContext, EAudioRecordingExportType::WavFile, TEXT("Take"), RecordingFolder);
 			});
 		});
 
