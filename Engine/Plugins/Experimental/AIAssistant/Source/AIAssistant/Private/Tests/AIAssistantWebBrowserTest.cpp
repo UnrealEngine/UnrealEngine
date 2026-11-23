@@ -361,6 +361,9 @@ namespace UE::AIAssistant
 		FTickerDelegate PendingRetry;
 		TArray<TFunction<void(bool, FString)>> PendingCompletions;
 	};
+
+	/** The error text of a selection that the page rejects while the user has to sign in. */
+	const TCHAR* const SignInRequiredError = TEXT(R"({"code":"sign_in_required","message":"Sign-in is required to select conversation SavedConversation."})");
 }
 
 BEGIN_DEFINE_SPEC(FAIAssistantWebBrowserSelectionSpec, "AIAssistant.Assistant.WebBrowser.ConversationSelection", AIAssistantTest::Flags | EAutomationTestFlags::ProgramContext)
@@ -605,6 +608,111 @@ void FAIAssistantWebBrowserSelectionSpec::Define()
 		FWebBrowserSelectionTestAccessor::SetSelectionState(*Browser, MakeConversationId(TEXT("MissingConversation")), 2, 7);
 		FWebBrowserSelectionTestAccessor::HandleSelection(*Browser, 2, false, TEXT("not found"));
 		TestEqual(TEXT("a terminal failure does not report success"), SuccessCount, 0);
+	});
+
+	It(TEXT("waits for a sign-in without retrying, and requests the conversation again when another page has replaced the one that asked"), [this]()
+	{
+		const TSharedRef<FConversationSelectionTestBrowser> TestBrowser = MakeShared<FConversationSelectionTestBrowser>();
+		// AfterEach reports the exit before it releases this browser, as it does for the browser from BeforeEach.
+		Browser = TestBrowser;
+		FWebBrowserSelectionTestAccessor::SetCurrentConfig(*TestBrowser, CurrentConfig);
+		// The load completion below needs a web application.
+		const TSharedPtr<FWebApplication> WebApplication = MakeFakeWebApiApplication(*TestBrowser, MakeShared<FFakeWebApiEnvironment>());
+		if (!TestTrue(TEXT("the browser makes a web application"), WebApplication.IsValid()))
+		{
+			return;
+		}
+		FWebBrowserSelectionTestAccessor::InstallWebApplication(*TestBrowser, WebApplication);
+		TArray<FString> NeedsSignInConversationIds;
+		int32 FailureCount = 0;
+		int32 SuccessCount = 0;
+		TestBrowser->OnConversationSelectionNeedsSignIn.AddLambda([&NeedsSignInConversationIds](const FConversationId& ConversationId) { NeedsSignInConversationIds.Add(ConversationId.Id); });
+		TestBrowser->OnConversationSelectionFailed.AddLambda([&FailureCount](const FConversationId&, const FString&) { ++FailureCount; });
+		TestBrowser->OnConversationSelectionSucceeded.AddLambda([&SuccessCount](const FConversationId&) { ++SuccessCount; });
+		const FConversationId ConversationId = MakeConversationId(TEXT("SavedConversation"));
+		TestBrowser->SelectConversation(ConversationId);
+		// After seven failures, one more failure would be the last attempt.
+		for (int32 Attempt = 0; Attempt < 7; ++Attempt)
+		{
+			TestBrowser->CompleteNextRequest(false, TEXT("not ready"));
+			TestBrowser->RetrySelection();
+		}
+		if (!TestEqual(TEXT("the eighth attempt is requested"), TestBrowser->RequestedConversationIds.Num(), 8))
+		{
+			return;
+		}
+		// The page that answers has reported its load.
+		FWebBrowserSelectionTestAccessor::SetPageLoaded(*TestBrowser);
+		TestBrowser->CompleteNextRequest(false, SignInRequiredError);
+		if (TestEqual(TEXT("the sign-in is reported once"), NeedsSignInConversationIds.Num(), 1))
+		{
+			TestEqual(TEXT("the sign-in is reported for the conversation"), NeedsSignInConversationIds[0], ConversationId.Id);
+		}
+		TestEqual(TEXT("the sign-in is not reported as a failure"), FailureCount, 0);
+		TestBrowser->RetrySelection();
+		TestEqual(TEXT("no retry is requested"), TestBrowser->RequestedConversationIds.Num(), 8);
+		FWebBrowserSelectionTestAccessor::HandlePageLoadCompleted(*TestBrowser, EWebBrowserDocumentState::Completed);
+		TestEqual(TEXT("a later load report of the page that asked requests nothing"), TestBrowser->RequestedConversationIds.Num(), 8);
+		// A main-frame navigation replaces the page, and the new page reports its load.
+		FWebBrowserSelectionTestAccessor::SetPageLoading(*TestBrowser);
+		FWebBrowserSelectionTestAccessor::HandlePageLoadCompleted(*TestBrowser, EWebBrowserDocumentState::Completed);
+		if (!TestEqual(TEXT("the first load report of the next page requests the conversation again"), TestBrowser->RequestedConversationIds.Num(), 9))
+		{
+			return;
+		}
+		TestEqual(TEXT("the same conversation is requested"), TestBrowser->RequestedConversationIds[8].Id, ConversationId.Id);
+		// The failures before the sign-in no longer count, so this failure is retried.
+		TestBrowser->CompleteNextRequest(false, TEXT("not ready"));
+		TestEqual(TEXT("a failure after the sign-in is not the last attempt"), FailureCount, 0);
+		TestBrowser->RetrySelection();
+		if (!TestEqual(TEXT("the failure after the sign-in is retried"), TestBrowser->RequestedConversationIds.Num(), 10))
+		{
+			return;
+		}
+		TestBrowser->CompleteNextRequest(true);
+		TestEqual(TEXT("the retry reports success"), SuccessCount, 1);
+		if (TestEqual(TEXT("the retry navigates"), TestBrowser->NavigatedConversationIds.Num(), 1))
+		{
+			TestEqual(TEXT("the saved conversation is navigated to"), TestBrowser->NavigatedConversationIds[0].Id, ConversationId.Id);
+		}
+	});
+
+	It(TEXT("requests a conversation that is selected while another one waits for a sign-in"), [this]()
+	{
+		const TSharedRef<FConversationSelectionTestBrowser> TestBrowser = MakeShared<FConversationSelectionTestBrowser>();
+		TestBrowser->SelectConversation(MakeConversationId(TEXT("SavedConversation")));
+		TestBrowser->CompleteNextRequest(false, SignInRequiredError);
+		TestBrowser->SelectConversation(MakeConversationId(TEXT("OtherConversation")));
+		if (TestEqual(TEXT("the new selection is requested without a page load"), TestBrowser->RequestedConversationIds.Num(), 2))
+		{
+			TestEqual(TEXT("the new conversation is requested"), TestBrowser->RequestedConversationIds[1].Id, FString(TEXT("OtherConversation")));
+		}
+	});
+
+	It(TEXT("reads a sign-in only from a JSON object whose code is sign_in_required"), [this]()
+	{
+		// This browser records a scheduled retry, and does not start a ticker for it.
+		const TSharedRef<FConversationSelectionTestBrowser> TestBrowser = MakeShared<FConversationSelectionTestBrowser>();
+		int32 NeedsSignInCount = 0;
+		TestBrowser->OnConversationSelectionNeedsSignIn.AddLambda([&NeedsSignInCount](const FConversationId&) { ++NeedsSignInCount; });
+		// Returns true when the error is reported as a sign-in. Any other error schedules a retry.
+		const auto NeedsSignIn = [this, &TestBrowser, &NeedsSignInCount](const FString& ErrorMessage)
+		{
+			const int32 CountBefore = NeedsSignInCount;
+			FWebBrowserSelectionTestAccessor::SetSelectionState(*TestBrowser, MakeConversationId(TEXT("SavedConversation")), 2, 0);
+			FWebBrowserSelectionTestAccessor::HandleSelection(*TestBrowser, 2, false, ErrorMessage);
+			const bool bReported = NeedsSignInCount > CountBefore;
+			TestEqual(*FString::Printf(TEXT("a retry is scheduled only for another error: %s"), *ErrorMessage), FWebBrowserSelectionTestAccessor::IsRetryScheduled(*TestBrowser), !bReported);
+			return bReported;
+		};
+		TestTrue(TEXT("the page's rejection"), NeedsSignIn(SignInRequiredError));
+		TestTrue(TEXT("the code alone"), NeedsSignIn(TEXT(R"({"code":"sign_in_required"})")));
+		TestFalse(TEXT("another code"), NeedsSignIn(TEXT(R"({"code":"not_found","message":"sign_in_required"})")));
+		TestFalse(TEXT("a code that is a number"), NeedsSignIn(TEXT(R"({"code":401})")));
+		TestFalse(TEXT("an HTTP error whose body has the code"), NeedsSignIn(TEXT(R"({"status":404,"error":{"code":"sign_in_required"}})")));
+		TestFalse(TEXT("the text of an Error"), NeedsSignIn(TEXT(R"("Error: sign_in_required")")));
+		TestFalse(TEXT("text that is not JSON"), NeedsSignIn(TEXT("Web application unavailable")));
+		TestFalse(TEXT("no text"), NeedsSignIn(FString()));
 	});
 
 	It("reconnects through the connection widget only when the web application failed", [this, CanUseSlate]()
