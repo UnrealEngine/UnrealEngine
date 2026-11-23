@@ -4,7 +4,6 @@
 
 #include "MoverTypes.h"
 #include "StructUtils/InstancedStruct.h"
-#include "UObject/StrongObjectPtr.h"
 #include "UserDefinedStructSupport.generated.h"
 
 class UUserDefinedStruct;
@@ -20,39 +19,27 @@ class UUserDefinedStruct;
  * - any differences between any struct contents will trigger reconciliation, even small floating point number differences
  * - only boolean values can be merged
  * - interpolation will take the entire struct instance from the highest weight frame
+ *
+ * Every live instance keeps its User-Defined Struct type reachable by GC. Instances are often owned by native containers
+ * (simulation working state, Network Prediction frame buffers) that are only released by C++ destructors during the GC purge.
+ * Without this, the type could be freed earlier in that same purge, and destroying StructInstance would then read the freed type.
  */
 USTRUCT()
 struct FMoverUserDefinedDataStruct : public FMoverDataStructBase
 {
 	GENERATED_BODY()
 
-private:
-	// Keeps the User-Defined Struct type alive while StructInstance holds an instance of it. Copies of Mover data are freed from
-	// C++ destructors of many holders, often during the garbage collector's purge, and destroying the instance needs its type.
-	// Declared before StructInstance so it is released only after the instance is destroyed. Kept in sync with StructInstance by
-	// this struct's own members (and copies of it): code that fills or retypes StructInstance directly must use InitializeAs instead,
-	// otherwise that wrapper does not keep its type alive. Only the User-Defined Struct type itself is kept alive, not types
-	// held by Instanced Struct or Property Bag members inside it.
-	TStrongObjectPtr<const UScriptStruct> StructTypeRef;
-
 public:
+	UE_API FMoverUserDefinedDataStruct();
+	UE_API FMoverUserDefinedDataStruct(const FMoverUserDefinedDataStruct& Other);
+	UE_API FMoverUserDefinedDataStruct(FMoverUserDefinedDataStruct&& Other);
+	UE_API virtual ~FMoverUserDefinedDataStruct() override;
+
+	FMoverUserDefinedDataStruct& operator=(const FMoverUserDefinedDataStruct& Other) = default;
+	UE_API FMoverUserDefinedDataStruct& operator=(FMoverUserDefinedDataStruct&& Other);
+
 	UPROPERTY()
-	FInstancedStruct StructInstance;	// this always represents a User-Defined Struct from Blueprint. Create or retype it only with InitializeAs.
-
-	FMoverUserDefinedDataStruct() = default;
-	FMoverUserDefinedDataStruct(const FMoverUserDefinedDataStruct& Other)
-		: Super(Other)
-		, StructTypeRef(Other.StructInstance.GetScriptStruct())
-		, StructInstance(Other.StructInstance)
-	{
-	}
-	UE_API FMoverUserDefinedDataStruct& operator=(const FMoverUserDefinedDataStruct& Other);
-
-	// Initializes StructInstance as an instance of InUserDefinedStruct (copying InStructMemory when given) and keeps that type alive
-	UE_API void InitializeAs(const UScriptStruct* InUserDefinedStruct, const uint8* InStructMemory = nullptr);
-
-	// Tagged serialization can retype StructInstance
-	UE_API void PostSerialize(const FArchive& Ar);
+	FInstancedStruct StructInstance;	// this always represents a User-Defined Struct from Blueprint
 
 	// Implementation of FMoverDataStructBase
 	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
@@ -68,21 +55,27 @@ public:
 	virtual const UScriptStruct* GetDataScriptStruct() const override;
 
 	static bool NetSerializeUserDefinedStruct(FInstancedStruct& UDSStructInstance, FArchive& Ar, UPackageMap* Map);
-
-private:
-	// Points StructTypeRef at StructInstance's current type. Call after every write to StructInstance, so the old type outlives the old instance.
-	void UpdateStructTypeRef();
 };
 
-template<>
-struct TStructOpsTypeTraits<FMoverUserDefinedDataStruct> : public TStructOpsTypeTraitsBase2<FMoverUserDefinedDataStruct>
+// Instances register their own address with GC tracking, so they must never be relocated with a raw memory copy: keep them
+// heap-allocated, as FMoverDataCollection does via TSharedPtr. Marking the type as not trivially relocatable only makes UE
+// containers (TArray, TSet, TMap, etc.) warn at compile time when instantiated with it by value. It does not prevent
+// relocation, and reflection-driven arrays get no warning at all.
+template <>
+struct TIsTriviallyRelocatable<FMoverUserDefinedDataStruct>
 {
-	enum
-	{
-		WithCopy = true,
-		WithPostSerialize = true
-	};
+	static inline constexpr bool Value = false;
 };
+
+namespace UE::Mover::Private
+{
+	/** Starts / stops reporting the User-Defined Struct types of live FMoverUserDefinedDataStruct instances to GC. Called by FMoverModule. */
+	void RegisterUserDefinedDataStructTypeRetainer();
+	void UnregisterUserDefinedDataStructTypeRetainer();
+
+	/** Number of FMoverUserDefinedDataStruct instances currently alive. */
+	int32 GetNumLiveUserDefinedDataStructs();
+}
 
 
 #undef UE_API

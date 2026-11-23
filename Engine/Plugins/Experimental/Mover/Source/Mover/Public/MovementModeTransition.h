@@ -75,7 +75,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = Mover, meta = (MustImplement = "/Script/Mover.MovementSettingsInterface"))
 	TArray<TSubclassOf<UObject>> SharedSettingsClasses;
 
-	/** Whether this transition should reenter a mode if it evaluates true and wants to transition into a mode the actor is already in */
+	/**
+	 * Whether this transition can trigger when it evaluates to the mode the actor is already in. When it does, Trigger runs and the rest of
+	 * the step is given back to that mode, but the mode isn't exited and reentered, and no mode change event occurs. Usually combined with
+	 * bFirstSubStepOnly, since otherwise the transition can trigger again in every substep.
+	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = Mover)
 	uint8 bAllowModeReentry : 1 = 0;
 

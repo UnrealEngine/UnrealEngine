@@ -50,6 +50,6 @@ void UMetaHumanMassCrowdRepresentationActorManagement::TeleportActor(const FTran
 		TSharedPtr<FTeleportEffect> TeleportEffect = MakeShared<FTeleportEffect>();
 		TeleportEffect->TargetLocation = Actor.GetActorLocation();
 		TeleportEffect->bUseActorRotation = true;
-		MoverComp->QueueInstantMovementEffect(TeleportEffect);
+		MoverComp->QueueInstantMovementEffect(FQueueInstantMovementEffectParams(TeleportEffect));
 	}
 }

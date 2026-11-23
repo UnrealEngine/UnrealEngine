@@ -15,8 +15,8 @@ class UChaosCharacterCrouchCheck : public UChaosMovementModeTransition
 public:
 	CHAOSMOVER_API UChaosCharacterCrouchCheck(const FObjectInitializer& ObjectInitializer);
 
-	CHAOSMOVER_API virtual void OnRegistered();
-	CHAOSMOVER_API virtual void OnUnregistered();
+	CHAOSMOVER_API virtual void OnRegistered() override;
+	CHAOSMOVER_API virtual void OnUnregistered() override;
 
 	CHAOSMOVER_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
 	CHAOSMOVER_API virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
@@ -62,6 +62,10 @@ protected:
 
 	float OriginalCapsuleHalfHeight = 0.0f;
 	float OriginalCapsuleRadius = 0.0f;
+
+	/** Logic for the stance modifier this transition crouches with, registered with the simulation when the transition is registered. */
+	UPROPERTY(Transient)
+	TObjectPtr<class UChaosStanceModifierLogic> StanceModifierLogic;
 
 	mutable bool bTriggerCrouch = false;
 	mutable bool bTriggerUncrouch = false;

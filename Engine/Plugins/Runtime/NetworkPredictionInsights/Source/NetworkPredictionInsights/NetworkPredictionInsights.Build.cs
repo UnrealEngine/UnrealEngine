@@ -21,6 +21,7 @@ namespace UnrealBuildTool.Rules
 				"TraceInsightsCore",
 				"AssetRegistry",
 				"ApplicationCore",
+				"WorkspaceMenuStructure",
 			});
 
 			if (Target.bCompileAgainstEngine)

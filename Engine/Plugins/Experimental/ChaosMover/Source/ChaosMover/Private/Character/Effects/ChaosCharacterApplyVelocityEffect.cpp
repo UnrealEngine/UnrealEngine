@@ -27,7 +27,7 @@ bool FChaosCharacterApplyVelocityEffect::ApplyMovementEffect_Async(FApplyMovemen
 	const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
 	if (!SimInputs)
 	{
-		UE_LOGF(LogChaosMover, Warning, "ChaosCharacterApplyVelocityEffect requires FChaosMoverSimulationDefaultInputs");
+		CHAOSMOVER_STEP_LOGF(Warning, Simulation, ApplyEffectParams.TimeStep ? *ApplyEffectParams.TimeStep : FMoverTimeStep(), "ChaosCharacterApplyVelocityEffect requires FChaosMoverSimulationDefaultInputs");
 		return false;
 	}
 
@@ -43,8 +43,8 @@ bool FChaosCharacterApplyVelocityEffect::ApplyMovementEffect_Async(FApplyMovemen
 	{
 	case EChaosMoverVelocityEffectMode::Impulse:
 		{
-			Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-			float Mass = ReadInterface.GetMass({ SimInputs->PhysicsObject });
+			const Chaos::FPBDRigidParticleHandle* Particle = Simulation->GetControlledParticle();
+			const float Mass = Particle ? static_cast<float>(Particle->M()) : 0.0f;
 			if (Mass > UE_SMALL_NUMBER)
 			{
 				Velocity += (1.0f / Mass) * VelocityOrImpulseToApply;

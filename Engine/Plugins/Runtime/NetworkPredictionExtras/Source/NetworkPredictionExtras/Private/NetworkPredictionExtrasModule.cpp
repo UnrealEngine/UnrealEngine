@@ -6,6 +6,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #endif
 
 
@@ -29,7 +30,7 @@ void FNetworkPredictionExtrasModule::StartupModule()
 	});
 
 #if WITH_EDITOR
-	PieHandle = FEditorDelegates::PreBeginPIE.AddLambda([this](const bool bBegan)
+	PieHandle = UE::Editor::PIE::OnPreBegin.AddLambda([this](const bool bBegan)
 	{
 		UMockRootMotionSourceClassMap::BuildClassMap();
 	});
@@ -44,7 +45,7 @@ void FNetworkPredictionExtrasModule::ShutdownModule()
 	PostEngineInitHandle.Reset();
 
 #if WITH_EDITOR
-	FEditorDelegates::PreBeginPIE.Remove(PieHandle);
+	UE::Editor::PIE::OnPreBegin.Remove(PieHandle);
 	PieHandle.Reset();
 #endif
 }

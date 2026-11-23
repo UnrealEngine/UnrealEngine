@@ -10,7 +10,30 @@
 #include "UserDefinedStructSupport.h"
 #include "HAL/IConsoleManager.h"
 
+#include <atomic>
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoverTypes)
+
+namespace UE::Mover::Private
+{
+	std::atomic<uint64> InstanceHandleGenerator{ 0 };
+}
+
+FMoverInstanceHandle FMoverInstanceHandle::Generate()
+{
+	FMoverInstanceHandle Handle;
+	uint64 GeneratedId = InvalidId;
+
+	// Skip the reserved id if the counter wraps.
+	do
+	{
+		GeneratedId = UE::Mover::Private::InstanceHandleGenerator.fetch_add(1, std::memory_order_relaxed) + 1;
+	}
+	while (GeneratedId == InvalidId);
+
+	Handle.Id = GeneratedId;
+	return Handle;
+}
 
 #define LOCTEXT_NAMESPACE "MoverData"
 
@@ -149,11 +172,6 @@ bool FMoverDataCollection::SerializeDebugData(FArchive& Ar)
 			{
 				FMoverDataStructBase* NewMoverData = AddDataByType(MoveDataStruct);
 				MoveDataStruct->SerializeBin(Ar, NewMoverData);
-				// SerializeBin skips the type's post-serialize step (FMoverUserDefinedDataStruct refreshes its type reference there)
-				if (UScriptStruct::ICppStructOps* StructOps = MoveDataStruct->GetCppStructOps(); StructOps && StructOps->HasPostSerialize())
-				{
-					StructOps->PostSerialize(Ar, NewMoverData);
-				}
 			}
 		}
 	}
@@ -420,7 +438,7 @@ FMoverDataStructBase* FMoverDataCollection::AddDataByType(const UScriptStruct* D
 		if (DataStructType->IsA<UUserDefinedStruct>())
 		{
 			NewDataInstance = CreateDataByType(FMoverUserDefinedDataStruct::StaticStruct());
-			static_cast<FMoverUserDefinedDataStruct*>(NewDataInstance.Get())->InitializeAs(DataStructType);
+			static_cast<FMoverUserDefinedDataStruct*>(NewDataInstance.Get())->StructInstance.InitializeAs(DataStructType);
 		}
 		else
 		{
@@ -651,7 +669,7 @@ DEFINE_FUNCTION(UMoverDataCollectionLibrary::execK2_AddDataToCollection)
 			if (SourceStructProp->Struct->IsA<UUserDefinedStruct>())
 			{
 				FMoverUserDefinedDataStruct UserDefinedDataWrapper;
-				UserDefinedDataWrapper.InitializeAs(SourceStructProp->Struct, (uint8*)SourceDataAsRawPtr);
+				UserDefinedDataWrapper.StructInstance.InitializeAs(SourceStructProp->Struct, (uint8*)SourceDataAsRawPtr);
 
 				TargetCollection.AddDataByCopy(&UserDefinedDataWrapper);
 			}

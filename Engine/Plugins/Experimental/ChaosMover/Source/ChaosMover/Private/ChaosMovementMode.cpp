@@ -6,6 +6,7 @@
 #include "ChaosMover/ChaosMoverLog.h"
 #if WITH_EDITOR
 #include "ChaosMover/Backends/ChaosMoverBackend.h"
+#include "ChaosMover/Backends/ChaosMoverBackendComponent.h"
 #include "Internationalization/Text.h"
 #include "Misc/DataValidation.h"
 #include "MoverComponent.h"
@@ -35,13 +36,9 @@ void UChaosMovementMode::SetSimulation(UChaosMoverSimulation* InSimulation)
 
 void UChaosMovementMode::CollectSimulationInterfaces(FChaosMoverSimulationInterfaceCache& OutCache)
 {
-	if (IChaosPreSimulationTickInterface* PreSim = Cast<IChaosPreSimulationTickInterface>(this))
+	if (IChaosMoverSimulationTickInterface* SimTick = Cast<IChaosMoverSimulationTickInterface>(this))
 	{
-		OutCache.PreSimInterfaces.AddUnique(PreSim);
-	}
-	if (IChaosPostSimulationTickInterface* PostSim = Cast<IChaosPostSimulationTickInterface>(this))
-	{
-		OutCache.PostSimInterfaces.AddUnique(PostSim);
+		OutCache.SimTickInterfaces.AddUnique(SimTick);
 	}
 }
 

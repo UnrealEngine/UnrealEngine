@@ -103,7 +103,7 @@ void UBaseMovementMode::SimulationTick_Implementation(const FSimulationTickParam
 
 UMoverComponent* UBaseMovementMode::K2_GetMoverComponent() const
 {
-	return Cast<UMoverComponent>(GetOuter());
+	return GetTypedOuter<UMoverComponent>();
 }
 
 #if WITH_EDITOR
