@@ -11,9 +11,13 @@
 #include "Dom/JsonValue.h"
 #include "HttpFwd.h"
 #include "Interfaces/IHttpResponse.h"
+#include "IPAddress.h"
+#include "Misc/ScopeExit.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "SocketSubsystem.h"
+#include "Sockets.h"
 
 namespace UE::ModelContextProtocol::Tests
 {
@@ -171,5 +175,61 @@ namespace UE::ModelContextProtocol::Tests
 			return nullptr;
 		}
 		return JsonObject;
+	}
+
+	/**
+	 * Returns a loopback TCP port that was free during the call, or 0 when no port could be bound.
+	 *
+	 * The call releases the port before it returns, so another process can bind the port before the caller does.
+	 */
+	inline uint32 FindAvailablePort()
+	{
+		ISocketSubsystem* const SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+		if (!SocketSubsystem)
+		{
+			return 0;
+		}
+		FSocket* const Socket = SocketSubsystem->CreateSocket(NAME_Stream, TEXT("ModelContextProtocolTestPort"), false);
+		if (!Socket)
+		{
+			return 0;
+		}
+		ON_SCOPE_EXIT { SocketSubsystem->DestroySocket(Socket); };
+		const TSharedRef<FInternetAddr> Address = SocketSubsystem->CreateInternetAddr();
+		Address->SetIp(0x7F000001);
+		Address->SetPort(0);
+		if (!Socket->Bind(*Address))
+		{
+			return 0;
+		}
+		Socket->GetAddress(*Address);
+		return static_cast<uint32>(Address->GetPort());
+	}
+
+	/**
+	 * Tries PreferredPort when it is nonzero, then ports from FindAvailablePort(), and stops at the first port that Server starts on.
+	 *
+	 * @param Server The server to start.
+	 * @param UrlPath The URL path that Server serves.
+	 * @param PreferredPort The port to try first, or 0 to try only ports from FindAvailablePort().
+	 * @return The port that Server started on, or 0 when ten attempts did not start Server.
+	 */
+	inline uint32 StartOnAvailablePort(FModelContextProtocolServer& Server, const FString& UrlPath, uint32 PreferredPort = 0)
+	{
+		for (int32 Attempt = 0; Attempt < 10; ++Attempt)
+		{
+			const uint32 Port = PreferredPort != 0 ? PreferredPort : FindAvailablePort();
+			PreferredPort = 0;
+			if (Port == 0)
+			{
+				continue;
+			}
+			Server.Start(Port, UrlPath);
+			if (Server.IsRunning() && Server.GetPort() == Port)
+			{
+				return Port;
+			}
+		}
+		return 0;
 	}
 }
