@@ -313,7 +313,8 @@ namespace UE::Editor::DataStorage
 			.WidgetRowHandle(TableViewerRowUIRow)
 			.TableViewerWidgetRowHandle(GetWidgetRowHandle())
 			.Item(InItem)
-			.GenerateToolTip(bGenerateRowToolTip);
+			.GenerateToolTip(bGenerateRowToolTip)
+			.OnSetupCellWidgetRow(OnSetupCellWidgetRow);
 
 		return Row;
 	}

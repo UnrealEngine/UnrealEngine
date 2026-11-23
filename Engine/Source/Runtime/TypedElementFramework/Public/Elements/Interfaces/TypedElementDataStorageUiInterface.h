@@ -528,8 +528,9 @@ namespace UE::Editor::DataStorage
 
 		/**
 		 * Registers a decorator widget factory against a specific column
-		 * Decorator widgets are added onto TEDS UI widgets for the specified purpose when the widget row
-		 * has the column/tag they are registered against.
+		 * Decorator widgets are added onto TEDS UI widgets for the specified purpose, or any purpose descending from it,
+		 * when the widget row has the column/tag they are registered against. For a given column, a decorator registered on
+		 * a nearer purpose overrides one registered on an ancestor.
 		 * @see FTedsDecoratorWidgetConstructor
 		 */
 		template<TColumnType ColumnType>
@@ -537,8 +538,9 @@ namespace UE::Editor::DataStorage
 
 		/**
 		 * Registers a decorator widget factory against a specific column.
-		 * Decorator widgets are added onto TEDS UI widgets for the specified purpose when the widget row
-		 * has the column/tag they are registered against.
+		 * Decorator widgets are added onto TEDS UI widgets for the specified purpose, or any purpose descending from it,
+		 * when the widget row has the column/tag they are registered against. For a given column, a decorator registered on
+		 * a nearer purpose overrides one registered on an ancestor.
 		 * @see FTedsDecoratorWidgetConstructor
 		 */
 		virtual bool RegisterDecoratorWidgetFactory(RowHandle PurposeRow, const UScriptStruct* Constructor,
@@ -652,6 +654,13 @@ namespace UE::Editor::DataStorage
 		 * NOTE: This will include any decorator widgets that match with the given row
 		 */
 		virtual TSharedPtr<SWidget> ConstructInternalWidget(RowHandle Row, FTypedElementWidgetConstructor& Constructor,
+			const FMetaDataView& Arguments) = 0;
+
+		/**
+		 * Wraps Content in the decorators registered for PurposeRow and its ancestor purposes that match the columns on WidgetRow.
+		 * Returns Content unchanged when no decorator matches.
+		 */
+		virtual TSharedRef<SWidget> DecorateWidget(RowHandle WidgetRow, RowHandle PurposeRow, const TSharedRef<SWidget>& Content,
 			const FMetaDataView& Arguments) = 0;
 
 		/** Create the container widget that every TEDS UI widget is stored in */

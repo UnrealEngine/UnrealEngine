@@ -372,52 +372,37 @@ bool UEditorDataStorageUi::RegisterDecoratorWidgetFactory(UE::Editor::DataStorag
 
 	using namespace UE::Editor::DataStorage::Queries;
 		
+	// Decorators are matched by their column against the widget row's columns, so the column is stored as the factory's condition for
+	// every purpose type. Without it the decorator would never match.
+	if (!ensureMsgf(Column, TEXT("Decorator widget factory '%s' needs a column to be registered against."), *Constructor->GetName()))
+	{
+		return false;
+	}
+
 	if (FWidgetPurposeColumn* PurposeInfo = Storage->GetColumn<FWidgetPurposeColumn>(PurposeRow))
 	{
 		constexpr bool bIsDecoratorWidget = true;
+		RowHandle FactoryRow = InvalidRowHandle;
 
 		switch (PurposeInfo->PurposeType)
 		{
 		case EPurposeType::Generic:
-			{
-				RowHandle FactoryRow = RegisterWidgetFactoryRow(PurposeRow, bIsDecoratorWidget);
-				Storage->AddColumn(FactoryRow, FWidgetFactoryConstructorTypeInfoColumn{.Constructor = Constructor});
-			}
+		case EPurposeType::UniqueByNameAndColumn:
+			FactoryRow = RegisterWidgetFactoryRow(PurposeRow, bIsDecoratorWidget);
 			break;
 		case EPurposeType::UniqueByName:
-			{
-				if (Column)
-				{
-					RowHandle FactoryRow = RegisterUniqueWidgetFactoryRow(PurposeRow, bIsDecoratorWidget);
-					Storage->AddColumn(FactoryRow, FWidgetFactoryConstructorTypeInfoColumn{.Constructor = Constructor});
-				}
-				else
-				{
-					return false;
-				}
-			}
+			FactoryRow = RegisterUniqueWidgetFactoryRow(PurposeRow, bIsDecoratorWidget);
 			break;
-		case EPurposeType::UniqueByNameAndColumn:
-			{
-				if (Column)
-				{
-					FConditions ColumnConditions{TColumn(Column)};
-					ColumnConditions.Compile(FEditorStorageQueryConditionCompileContext(Storage));
-						
-					RowHandle FactoryRow = RegisterWidgetFactoryRow(PurposeRow, bIsDecoratorWidget);
-					Storage->AddColumn(FactoryRow, FWidgetFactoryConstructorTypeInfoColumn{.Constructor = Constructor});
-					Storage->AddColumn(FactoryRow, FWidgetFactoryConditionsColumn{.Conditions =ColumnConditions});
-				}
-				else
-				{
-					return false;
-				}
-				break;
-			}
 		default:
 			checkf(false, TEXT("Unexpected UE::Editor::DataStorage::IUiProvider::EPurposeType found provided when registering widget factory."));
 			return false;
 		}
+
+		FConditions ColumnConditions{TColumn(Column)};
+		ColumnConditions.Compile(FEditorStorageQueryConditionCompileContext(Storage));
+
+		Storage->AddColumn(FactoryRow, FWidgetFactoryConstructorTypeInfoColumn{.Constructor = Constructor});
+		Storage->AddColumn(FactoryRow, FWidgetFactoryConditionsColumn{.Conditions = MoveTemp(ColumnConditions)});
 	}
 	else
 	{
@@ -1317,6 +1302,19 @@ void UEditorDataStorageUi::GetDecoratorWidgetFactories(UE::Editor::DataStorage::
 		}));
 }
 
+bool UEditorDataStorageUi::IsSameOrAncestorPurpose(UE::Editor::DataStorage::RowHandle AncestorPurpose, UE::Editor::DataStorage::RowHandle Purpose) const
+{
+	while (Storage->HasColumns<FWidgetPurposeColumn>(Purpose))
+	{
+		if (Purpose == AncestorPurpose)
+		{
+			return true;
+		}
+		Purpose = Storage->GetParentRow(WidgetPurposesHierarchyHandle, Purpose);
+	}
+	return false;
+}
+
 const UE::Editor::DataStorage::Queries::FConditions& UEditorDataStorageUi::GetFactoryConditions(UE::Editor::DataStorage::RowHandle FactoryRow) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
@@ -1340,61 +1338,91 @@ TSharedPtr<SWidget> UEditorDataStorageUi::CreateDecoratorWidgets(UE::Editor::Dat
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	using namespace UE::Editor::DataStorage;
-	RowHandle FactoryRow = Constructor.GetWidgetFactoryRow();
 
-	if (FWidgetFactoryColumn* FactoryColumn = Storage->GetColumn<FWidgetFactoryColumn>(FactoryRow))
+	if (!InternalWidget)
 	{
-		RowHandle PurposeRow = FactoryColumn->PurposeRowHandle;
+		return InternalWidget;
+	}
 
-		if (Storage->IsRowAvailable(PurposeRow))
-		{
-			// First get all the decorator widgets for this purpose and all the columns on the UI row so we can figure out which decorators are
-			// actually needed
-			TArray<RowHandle> Factories;
-			GetDecoratorWidgetFactories(PurposeRow, Factories);
-			
-			TArray<TWeakObjectPtr<const UScriptStruct>> Columns;
-			Storage->ListColumns(WidgetRowHandle, [&Columns](const UScriptStruct& ColumnType)
-			{
-				Columns.Emplace(&ColumnType);
-			});
-
-			Columns.Sort(
-				[](const TWeakObjectPtr<const UScriptStruct>& Lhs, const TWeakObjectPtr<const UScriptStruct>& Rhs)
-				{
-					return Lhs->GetName() < Rhs->GetName();
-				});
-
-			TArray<TSharedPtr<FTedsDecoratorWidgetConstructor>> Decorators;
-
-			FWidgetConstructionMethod ConstructionCallback = [this, Arguments, &Decorators]
-				(UE::Editor::DataStorage::RowHandle FactoryRow, TArray<TWeakObjectPtr<const UScriptStruct>> MatchedColumns)
-			{
-				TSharedPtr<FTedsDecoratorWidgetConstructor> Constructor = CreateSingleDecoratorWidget(FactoryRow, Arguments, MatchedColumns);
-				Decorators.Add(MoveTemp(Constructor));
-				return true;
-			};
-
-			// Decorator widgets can only match against a single column, so we can re-use the single match algorithm to figure out which ones
-			// match the columns on the widget row
-			CreateWidgetConstructors_SingleMatch(Factories, Columns, ConstructionCallback);
-
-			// If this widget was created for a specific data row, also let the decorator know about that
-			RowHandle TargetRow = InvalidRowHandle;
-			if (FTypedElementRowReferenceColumn* RowReferenceColumn = Storage->GetColumn<FTypedElementRowReferenceColumn>(WidgetRowHandle))
-			{
-				TargetRow = RowReferenceColumn->Row;
-			}
-
-			// Create each decorator widget, compounding the result widget of the previous operation onto the current widget
-			for (TSharedPtr<FTedsDecoratorWidgetConstructor>& ConstructorIt : Decorators)
-			{
-				InternalWidget = ConstructorIt->CreateDecoratorWidget(InternalWidget, Storage, this, TargetRow, WidgetRowHandle, Arguments);
-			}
-		}
+	if (FWidgetFactoryColumn* FactoryColumn = Storage->GetColumn<FWidgetFactoryColumn>(Constructor.GetWidgetFactoryRow()))
+	{
+		return DecorateWidget(WidgetRowHandle, FactoryColumn->PurposeRowHandle, InternalWidget.ToSharedRef(), Arguments);
 	}
 
 	return InternalWidget;
+}
+
+TSharedRef<SWidget> UEditorDataStorageUi::DecorateWidget(UE::Editor::DataStorage::RowHandle WidgetRow, UE::Editor::DataStorage::RowHandle PurposeRow,
+	const TSharedRef<SWidget>& Content, const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!Storage->IsRowAvailable(WidgetRow))
+	{
+		return Content;
+	}
+
+	TArray<TWeakObjectPtr<const UScriptStruct>> Columns;
+	Storage->ListColumns(WidgetRow, [&Columns](const UScriptStruct& ColumnType)
+	{
+		Columns.Emplace(&ColumnType);
+	});
+
+	Columns.Sort(
+		[](const TWeakObjectPtr<const UScriptStruct>& Lhs, const TWeakObjectPtr<const UScriptStruct>& Rhs)
+		{
+			return Lhs->GetName() < Rhs->GetName();
+		});
+
+	TArray<TSharedPtr<FTedsDecoratorWidgetConstructor>> Decorators;
+
+	FWidgetConstructionMethod ConstructionCallback = [this, Arguments, &Decorators]
+		(RowHandle FactoryRow, TArray<TWeakObjectPtr<const UScriptStruct>> MatchedColumns)
+	{
+		if (TSharedPtr<FTedsDecoratorWidgetConstructor> Constructor = CreateSingleDecoratorWidget(FactoryRow, Arguments, MatchedColumns))
+		{
+			Decorators.Add(MoveTemp(Constructor));
+		}
+		return true;
+	};
+
+	// Walk up the purpose hierarchy the way widget factory matching does. Matched columns are removed, so a decorator registered on a
+	// nearer purpose overrides one for the same column on an ancestor, while decorators for other columns are still picked up from ancestors.
+	TArray<RowHandle> Factories;
+	while (!Columns.IsEmpty() && Storage->HasColumns<FWidgetPurposeColumn>(PurposeRow))
+	{
+		Factories.Reset();
+		GetDecoratorWidgetFactories(PurposeRow, Factories);
+		// Decorator widgets can only match against a single column, so we can re-use the single match algorithm to figure out which ones
+		// match the columns on the widget row
+		CreateWidgetConstructors_SingleMatch(Factories, Columns, ConstructionCallback);
+
+		PurposeRow = Storage->GetParentRow(WidgetPurposesHierarchyHandle, PurposeRow);
+	}
+
+	if (Decorators.IsEmpty())
+	{
+		return Content;
+	}
+
+	// If this widget was created for a specific data row, also let the decorator know about that
+	RowHandle TargetRow = InvalidRowHandle;
+	if (FTypedElementRowReferenceColumn* RowReferenceColumn = Storage->GetColumn<FTypedElementRowReferenceColumn>(WidgetRow))
+	{
+		TargetRow = RowReferenceColumn->Row;
+	}
+
+	// Create each decorator widget, compounding the result widget of the previous operation onto the current widget
+	TSharedRef<SWidget> Result = Content;
+	for (TSharedPtr<FTedsDecoratorWidgetConstructor>& ConstructorIt : Decorators)
+	{
+		if (TSharedPtr<SWidget> Decorated = ConstructorIt->CreateDecoratorWidget(Result, Storage, this, TargetRow, WidgetRow, Arguments))
+		{
+			Result = Decorated.ToSharedRef();
+		}
+	}
+
+	return Result;
 }
 
 void UEditorDataStorageUi::RegisterDecoratorWidgetObservers(UE::Editor::DataStorage::RowHandle PurposeRowHandle, const UScriptStruct* DecoratorColumn)
@@ -1410,7 +1438,8 @@ void UEditorDataStorageUi::RegisterDecoratorWidgetObservers(UE::Editor::DataStor
 			FObserver(FObserver::EEvent::Add, DecoratorColumn).SetExecutionMode(EExecutionMode::GameThread),
 			[PurposeRowHandle, this](IQueryContext& Context, RowHandle Row, const FWidgetPurposeReferenceColumn& PurposeColumn)
 			{
-				if (PurposeColumn.PurposeRowHandle == PurposeRowHandle)
+				// Decorators also apply to widgets made for descendant purposes, see DecorateWidget
+				if (IsSameOrAncestorPurpose(PurposeRowHandle, PurposeColumn.PurposeRowHandle))
 				{
 					// Defer the actual decorator update since widget construction could be accessing the data storage directly for data
 					WidgetsToUpdateDecorators.Add(Row);
@@ -1431,7 +1460,8 @@ void UEditorDataStorageUi::RegisterDecoratorWidgetObservers(UE::Editor::DataStor
 			FObserver(FObserver::EEvent::Remove, DecoratorColumn).SetExecutionMode(EExecutionMode::GameThread),
 			[PurposeRowHandle, this](IQueryContext& Context, RowHandle Row, const FWidgetPurposeReferenceColumn& PurposeColumn)
 			{
-				if (PurposeColumn.PurposeRowHandle == PurposeRowHandle)
+				// Decorators also apply to widgets made for descendant purposes, see DecorateWidget
+				if (IsSameOrAncestorPurpose(PurposeRowHandle, PurposeColumn.PurposeRowHandle))
 				{
 					// Defer the actual decorator update since widget construction could be accessing the data storage directly for data
 					WidgetsToUpdateDecorators.Add(Row);

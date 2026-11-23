@@ -41,6 +41,11 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 		return TableViewerRowWidgetTableName;
 	}
 
+	IUiProvider::FPurposeID GetRowWidgetPurposeID()
+	{
+		return IUiProvider::FPurposeInfo("TableViewer", "Row", NAME_None).GeneratePurposeID();
+	}
+
 	const UScriptStruct* GetTableViewerCellWidgetTag(ICoreProvider& DataStorage, const FName& TableViewerIdentifier)
 	{
 		return DataStorage.GenerateDynamicColumnType(*FTedsDynamicTableViewerCellWidgetTag::StaticStruct(), TableViewerIdentifier);
@@ -585,6 +590,19 @@ void UTedsTableViewerFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvi
 	}
 	
 	DataStorage.RegisterTable<FTableViewerRowTag, FTypedElementRowReferenceColumn, FHideRowFromUITag>(TableViewerUtils::TableViewerRowWidgetTableName);
+}
+
+void UTedsTableViewerFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	// Parented to General.Cell so rows pick up the general purpose decorators (e.g. hover tracking), since decorators apply to descendant purposes
+	DataStorageUi.RegisterWidgetPurpose(
+		IUiProvider::FPurposeInfo("TableViewer", "Row", NAME_None,
+			IUiProvider::EPurposeType::UniqueByNameAndColumn,
+			NSLOCTEXT("TedsTableViewerUtils", "TableViewerRowPurpose_Description",
+				"Decorators for whole table viewer rows, matched against the columns on the row's UI row."),
+			DataStorageUi.GetGeneralWidgetPurposeID()));
 }
 
 void UTedsTableViewerFactory::RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage)

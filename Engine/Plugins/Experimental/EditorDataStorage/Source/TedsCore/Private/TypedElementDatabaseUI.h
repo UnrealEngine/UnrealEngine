@@ -118,7 +118,10 @@ public:
 
 	virtual TSharedPtr<SWidget> ConstructInternalWidget(UE::Editor::DataStorage::RowHandle Row, FTypedElementWidgetConstructor& Constructor,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
-	
+
+	UE_API TSharedRef<SWidget> DecorateWidget(UE::Editor::DataStorage::RowHandle WidgetRow, UE::Editor::DataStorage::RowHandle PurposeRow,
+		const TSharedRef<SWidget>& Content, const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+
 	UE_API void ListWidgetPurposes(const WidgetPurposeCallback& Callback) const override;
 
 	UE_API bool SupportsExtension(FName Extension) const override;
@@ -219,6 +222,9 @@ private:
 
 	// The query conditions for the provided factory
 	UE_API const UE::Editor::DataStorage::Queries::FConditions& GetFactoryConditions(UE::Editor::DataStorage::RowHandle FactoryRow) const;
+
+	// True if Purpose is AncestorPurpose or one of its descendants in the widget purpose hierarchy
+	bool IsSameOrAncestorPurpose(UE::Editor::DataStorage::RowHandle AncestorPurpose, UE::Editor::DataStorage::RowHandle Purpose) const;
 
 	// Create decorator widgets for the given TEDS UI widget
 	UE_API TSharedPtr<SWidget> CreateDecoratorWidgets(UE::Editor::DataStorage::RowHandle WidgetRowHandle, TSharedPtr<SWidget> InternalWidget, FTypedElementWidgetConstructor& Constructor, const UE::Editor::DataStorage::FMetaDataView& Arguments);

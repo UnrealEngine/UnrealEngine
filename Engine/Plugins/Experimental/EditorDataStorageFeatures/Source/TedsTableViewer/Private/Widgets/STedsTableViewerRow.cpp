@@ -128,6 +128,13 @@ namespace UE::Editor::DataStorage
 					WrappedContent
 				];
 		}
+		// Decorators go around the row's content, never around the row itself, since the list needs the ITableRow back.
+		// The UI row persists while the row is virtualized away, so a regenerated row is decorated again from the same tags.
+		if (IUiProvider* StorageUi = TableViewerModel->GetDataStorageUiProvider())
+		{
+			WrappedContent = StorageUi->DecorateWidget(WidgetRowHandle, StorageUi->FindPurpose(TableViewerUtils::GetRowWidgetPurposeID()),
+				WrappedContent, FMetaDataView());
+		}
 		SMultiColumnTableRow<TableViewerItemPtr>::ConstructChildren(InOwnerTableMode, InPadding, WrappedContent);
 	}
 

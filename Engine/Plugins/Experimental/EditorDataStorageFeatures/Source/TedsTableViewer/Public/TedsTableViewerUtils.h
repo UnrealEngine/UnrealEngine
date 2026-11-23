@@ -73,6 +73,9 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 
 	TEDSTABLEVIEWER_API FName GetRowWidgetTableName();
 
+	// Gets the purpose for the table viewer row UI rows
+	TEDSTABLEVIEWER_API IUiProvider::FPurposeID GetRowWidgetPurposeID();
+
 	// Get the cell widget tag of the table viewer with the given identifier, the same tag ITableViewer::GetCellWidgetTag returns
 	TEDSTABLEVIEWER_API const UScriptStruct* GetTableViewerCellWidgetTag(ICoreProvider& DataStorage, const FName& TableViewerIdentifier);
 	
@@ -153,5 +156,6 @@ public:
 	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	void RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	void RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
 

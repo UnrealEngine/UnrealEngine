@@ -148,7 +148,10 @@ namespace UE::Editor::DataStorage
 
 	protected:
 
-		/** Overridden from SMultiColumnTableRow. Applies OnWrapRowContent to the row's content, then puts MakeLeadingRowContent ahead of it. */
+		/**
+		 * Overridden from SMultiColumnTableRow. Applies OnWrapRowContent to the row's content, puts MakeLeadingRowContent ahead of it,
+		 * then wraps the result in any TableViewer.Row decorators matching the row's UI row.
+		 */
 		TEDSTABLEVIEWER_API virtual void ConstructChildren(ETableViewMode::Type InOwnerTableMode, const TAttribute<FMargin>& InPadding,
 			const TSharedRef<SWidget>& InContent) override;
 
