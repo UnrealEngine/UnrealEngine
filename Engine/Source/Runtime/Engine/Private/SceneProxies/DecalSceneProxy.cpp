@@ -13,6 +13,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "MeshBatch.h"
+#include "MeshMaterialShader.h"
 #include "MeshUVChannelInfo.h"
 #include "PrimitiveSceneDesc.h"
 #include "PrimitiveViewRelevance.h"
@@ -26,6 +27,68 @@
 
 /** The decal box has a single (unused) UV channel. */
 static constexpr int32 GDecalBoxNumTexCoords = 1;
+
+/** Shader types that draw the decal box, see FDecalSceneProxy::RegisterBoxShaderType. */
+static TArray<FDecalSceneProxy::FGetBoxShaderType, TInlineAllocator<4>>& GetDecalBoxShaderTypes()
+{
+	static TArray<FDecalSceneProxy::FGetBoxShaderType, TInlineAllocator<4>> ShaderTypes;
+	return ShaderTypes;
+}
+
+void FDecalSceneProxy::RegisterBoxShaderType(FGetBoxShaderType InGetShaderType)
+{
+	GetDecalBoxShaderTypes().Add(InGetShaderType);
+}
+
+void FDecalSceneProxy::UnregisterBoxShaderType(FGetBoxShaderType InGetShaderType)
+{
+	GetDecalBoxShaderTypes().RemoveSingleSwap(InGetShaderType);
+}
+
+/**
+ * Vertex factory of the projected decal box. A local vertex factory with its own type, so that decal materials compile
+ * the projected decal shaders for it whatever their mesh usage flags say, without opening the local vertex factory to them.
+ * It compiles for the registered shader types only, any other mesh material shader type that accepts decal materials
+ * (base pass, runtime virtual texture, debug view modes) would otherwise add unused shaders to every decal material.
+ */
+class FDecalBoxVertexFactory final : public FLocalVertexFactory
+{
+	DECLARE_VERTEX_FACTORY_TYPE(FDecalBoxVertexFactory);
+
+public:
+	explicit FDecalBoxVertexFactory(const ERHIFeatureLevel::Type InFeatureLevel)
+		: FLocalVertexFactory(InFeatureLevel, "FDecalBoxVertexFactory")
+	{
+	}
+
+	static bool ShouldCompilePermutation(FVertexFactoryShaderPermutationParameters const& InParameters)
+	{
+		if (InParameters.MaterialParameters.MaterialDomain != MD_DeferredDecal)
+		{
+			return false;
+		}
+
+		for (const FDecalSceneProxy::FGetBoxShaderType GetShaderType : GetDecalBoxShaderTypes())
+		{
+			if (GetShaderType() == InParameters.ShaderType)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+};
+
+IMPLEMENT_VERTEX_FACTORY_PARAMETER_TYPE(FDecalBoxVertexFactory, SF_Vertex, FLocalVertexFactoryShaderParameters);
+
+// No lighting, position only, ray tracing or skinning flags, the box only draws in the mesh decal passes.
+IMPLEMENT_VERTEX_FACTORY_TYPE(FDecalBoxVertexFactory, "/Engine/Private/LocalVertexFactory.ush",
+	  EVertexFactoryFlags::UsedWithMaterials
+	| EVertexFactoryFlags::SupportsCachingMeshDrawCommands
+	| EVertexFactoryFlags::SupportsGPUScene
+	| EVertexFactoryFlags::SupportsManualVertexFetch
+	| EVertexFactoryFlags::SupportsPSOPrecaching
+);
 
 /**
  * Binds the vertex streams of the decal box. Shared by the vertex factory of the draws and by the vertex declaration
@@ -41,7 +104,7 @@ static void BindDecalBoxVertexData(FStaticMeshVertexBuffers const& InBuffers, FL
 }
 
 /**
- * Unit box [-1, 1] mesh shared by every decal primitive, with one local vertex factory per feature level.
+ * Unit box [-1, 1] mesh shared by every decal primitive, with one vertex factory per feature level.
  * Sharing one vertex factory (and so one vertex factory uniform buffer) keeps the cached mesh draw commands of decals
  * with the same material identical, which drawing them in one instanced draw needs.
  * The index buffer uses the GCubeIndices winding, for which the default cull mode CM_CW culls the faces that point
@@ -104,8 +167,8 @@ public:
 		}
 
 		{
-			TUniquePtr<FLocalVertexFactory>& VertexFactory = VertexFactories[InFeatureLevel];
-			VertexFactory = MakeUnique<FLocalVertexFactory>(InFeatureLevel, "FDecalBoxMesh");
+			TUniquePtr<FDecalBoxVertexFactory>& VertexFactory = VertexFactories[InFeatureLevel];
+			VertexFactory = MakeUnique<FDecalBoxVertexFactory>(InFeatureLevel);
 
 			FLocalVertexFactory::FDataType Data;
 			BindDecalBoxVertexData(Buffers, VertexFactory.Get(), Data);
@@ -116,7 +179,7 @@ public:
 
 	virtual void ReleaseRHI() override
 	{
-		for (TUniquePtr<FLocalVertexFactory>& VertexFactory : VertexFactories)
+		for (TUniquePtr<FDecalBoxVertexFactory>& VertexFactory : VertexFactories)
 		{
 			if (VertexFactory)
 			{
@@ -147,7 +210,7 @@ public:
 
 	FStaticMeshVertexBuffers Buffers;
 	FDynamicMeshIndexBuffer16 IndexBuffer;
-	TUniquePtr<FLocalVertexFactory> VertexFactories[ERHIFeatureLevel::Num];
+	TUniquePtr<FDecalBoxVertexFactory> VertexFactories[ERHIFeatureLevel::Num];
 	bool bBuffersInitialized = false;
 };
 
@@ -561,14 +624,21 @@ const FLocalVertexFactory* FDecalSceneProxy::GetBoxVertexFactory(ERHIFeatureLeve
 	return GDecalBoxMesh.GetVertexFactory(InFeatureLevel);
 }
 
+const FVertexFactoryType* FDecalSceneProxy::GetBoxVertexFactoryType()
+{
+	return &FDecalBoxVertexFactory::StaticType;
+}
+
 FPSOPrecacheVertexFactoryData FDecalSceneProxy::GetBoxPSOPrecacheVertexFactoryData()
 {
-	if (FLocalVertexFactory::StaticType.SupportsManualVertexFetch(GMaxRHIFeatureLevel))
+	// PSOs are precached for the runtime switched feature level, which can be below the maximum one.
+	const ERHIFeatureLevel::Type FeatureLevel = GetRuntimeSwitchedFeatureLevel();
+	if (FDecalBoxVertexFactory::StaticType.SupportsManualVertexFetch(FeatureLevel))
 	{
-		return FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType);
+		return FPSOPrecacheVertexFactoryData(&FDecalBoxVertexFactory::StaticType);
 	}
 
-	// Without manual vertex fetch the vertex declaration is part of the PSO, and the default one of the local vertex
+	// Without manual vertex fetch the vertex declaration is part of the PSO, and the default one of the vertex
 	// factory has more texture coordinates than the box. The layout does not depend on the vertex count.
 	FStaticMeshVertexBuffers Buffers;
 	Buffers.PositionVertexBuffer.Init(1);
@@ -579,8 +649,8 @@ FPSOPrecacheVertexFactoryData FDecalSceneProxy::GetBoxPSOPrecacheVertexFactoryDa
 	BindDecalBoxVertexData(Buffers, nullptr, Data);
 
 	FVertexDeclarationElementList Elements;
-	FLocalVertexFactory::GetVertexElements(GMaxRHIFeatureLevel, EVertexInputStreamType::Default, false, Data, Elements);
-	return FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType, Elements);
+	FLocalVertexFactory::GetVertexElements(FeatureLevel, EVertexInputStreamType::Default, false, Data, Elements);
+	return FPSOPrecacheVertexFactoryData(&FDecalBoxVertexFactory::StaticType, Elements);
 }
 
 const FMaterialRenderProxy* FDecalSceneProxy::GetDecalMaterialRenderProxy() const

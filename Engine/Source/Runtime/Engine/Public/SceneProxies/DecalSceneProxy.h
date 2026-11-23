@@ -15,6 +15,8 @@ struct FPSOPrecacheVertexFactoryData;
 class FLocalVertexFactory;
 class FMaterialRenderProxy;
 class FSceneInterface;
+class FShaderType;
+class FVertexFactoryType;
 class UMaterialInterface;
 
 /**
@@ -206,6 +208,21 @@ public:
 	 * platforms without manual vertex fetch, so the precached PSOs match the draws (any thread).
 	 */
 	static UE_API FPSOPrecacheVertexFactoryData GetBoxPSOPrecacheVertexFactoryData();
+
+	/** The vertex factory type of the decal box. Shader types that draw the box compile for this type only (any thread). */
+	static UE_API const FVertexFactoryType* GetBoxVertexFactoryType();
+
+	/** Returns a registered shader type. A function, so that registering does not create the shader type during static initialization. */
+	using FGetBoxShaderType = const FShaderType* (*)();
+
+	/**
+	 * Registers a shader type that draws the decal box. The box vertex factory compiles for the registered shader types
+	 * only, so that it adds no other mesh material shaders to decal materials. Call during static initialization.
+	 */
+	static UE_API void RegisterBoxShaderType(FGetBoxShaderType InGetShaderType);
+
+	/** Removes a registered shader type, for the module that registered it to call when it unloads. */
+	static UE_API void UnregisterBoxShaderType(FGetBoxShaderType InGetShaderType);
 
 private:
 	/** Recomputes the instance to relative world transforms of CPU-built instances after a primitive transform change. */

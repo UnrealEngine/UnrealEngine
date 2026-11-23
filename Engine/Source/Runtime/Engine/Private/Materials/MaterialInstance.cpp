@@ -63,6 +63,7 @@
 #include "RenderUtils.h"
 #include "Math/PerspectiveMatrix.h"
 #include "SceneManagement.h"
+#include "SceneProxies/DecalSceneProxy.h"
 #include "ShaderCodeLibrary.h"
 #include "Curves/CurveLinearColor.h"
 #include "Curves/CurveLinearColorAtlas.h"
@@ -5267,6 +5268,11 @@ void UMaterialInstance::PostLoad()
 		TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
 		FPSOPrecacheVertexFactoryDataList VertexFactoryDataList;
 		VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType));
+		if (IsDeferredDecal() && PipelineStateCache::IsPSOPrecachingEnabled())
+		{
+			// Projected decals draw the decal box, which has its own vertex factory type.
+			VertexFactoryDataList.Add(FDecalSceneProxy::GetBoxPSOPrecacheVertexFactoryData());
+		}
 		FPSOPrecacheParams PSOPrecacheParams;
 		PrecachePSOs(VertexFactoryDataList, PSOPrecacheParams, EPSOPrecachePriority::High, MaterialPSOPrecacheRequestIDs);
 	}

@@ -1797,7 +1797,8 @@ void FilterInvalidPSOs(TSet<FPipelineCacheFileFormatPSO>& InOutPSOs, const FStab
 	const TCHAR* VFactoriesUsableWithEmptyVertexDecl_Table[] =
 	{
 		TEXT("FNiagaraRibbonVertexFactory"),
-		TEXT("FLocalVertexFactory")
+		TEXT("FLocalVertexFactory"),
+		TEXT("FDecalBoxVertexFactory")
 	};
 
 	TSet<FName> VFactoriesUsableWithEmptyVertexDecl;

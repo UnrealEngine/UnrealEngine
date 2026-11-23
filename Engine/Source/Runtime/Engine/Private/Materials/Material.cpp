@@ -54,6 +54,7 @@
 #include "PSOPrecacheMaterial.h"
 
 #include "SceneManagement.h"
+#include "SceneProxies/DecalSceneProxy.h"
 #include "SceneView.h"
 #include "Materials/MaterialUniformExpressions.h"
 #include "Engine/SubsurfaceProfile.h"
@@ -5287,6 +5288,11 @@ void UMaterial::PostLoad()
 		TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
 		FPSOPrecacheVertexFactoryDataList VertexFactoryDataList;
 		VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType));
+		if (IsDeferredDecal() && PipelineStateCache::IsPSOPrecachingEnabled())
+		{
+			// Projected decals draw the decal box, which has its own vertex factory type.
+			VertexFactoryDataList.Add(FDecalSceneProxy::GetBoxPSOPrecacheVertexFactoryData());
+		}
 		FPSOPrecacheParams PSOPrecacheParams;
 		PrecachePSOs(VertexFactoryDataList, PSOPrecacheParams, EPSOPrecachePriority::High, MaterialPSOPrecacheRequestIDs);
 	}
@@ -5728,8 +5734,9 @@ bool UMaterial::CanEditChange(const FProperty* InProperty) const
 		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, bUsedWithStaticMesh))
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
-			// Don't bother to allow changes on DeferredDecal or Volume, they have shaders mixed into LocalVertexFactory which are needed
-			return MaterialDomain == MD_Surface || MaterialDomain == MD_UI || MaterialDomain == MD_PostProcess || MaterialDomain == MD_LightFunction;
+			// Don't bother to allow changes on Volume, it has shaders mixed into LocalVertexFactory which are needed.
+			// Deferred decal materials draw projected decals with their own vertex factory, and only need this usage when applied to meshes.
+			return MaterialDomain == MD_Surface || MaterialDomain == MD_DeferredDecal || MaterialDomain == MD_UI || MaterialDomain == MD_PostProcess || MaterialDomain == MD_LightFunction;
 		}
 		else if (FCString::Strncmp(*PropertyName, TEXT("bUsedWith"), 9) == 0)
 		{

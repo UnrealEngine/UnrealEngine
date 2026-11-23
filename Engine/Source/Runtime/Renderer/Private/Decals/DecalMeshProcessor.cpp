@@ -5,7 +5,6 @@
 #include "Decals/DecalRendering.h"
 #include "Decals/DecalRenderingCommon.h"
 #include "Decals/DecalSceneExtension.h"
-#include "LocalVertexFactory.h"
 #include "MaterialDomain.h"
 #include "MaterialShaderType.h"
 #include "MaterialShared.h"
@@ -25,6 +24,7 @@
 #include "SceneTexturesConfig.h"
 #include "SceneUtils.h"
 #include "SceneView.h"
+#include "VertexFactory.h"
 
 static constexpr uint32 GetMeshDecalStencilRef()
 {
@@ -79,30 +79,17 @@ static ERasterizerCullMode GetProjectedDecalCullMode(const FMeshPassProcessor::F
 	return bReverseCulling ? CM_CCW : CM_CW;
 }
 
-/** Projected decal shaders only exist for the decal box (local vertex factory), on desktop and mobile platforms. */
+/** Projected decal shaders only exist for the decal box vertex factory, on desktop and mobile platforms. */
 static bool ShouldCompileProjectedDecalPermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 {
 	return Parameters.MaterialParameters.MaterialDomain == MD_DeferredDecal
-		&& Parameters.VertexFactoryType == &FLocalVertexFactory::StaticType;
+		&& Parameters.VertexFactoryType == FDecalSceneProxy::GetBoxVertexFactoryType();
 }
 
-/**
- * Mesh decal shaders draw decal materials applied to meshes. The local vertex factory compiles for every decal material
- * because of the projected decal box, so the mesh decal shaders ask for the mesh usage it waives for the box.
- */
+/** Mesh decal shaders draw decal materials applied to meshes. The decal box vertex factory does not compile for them. */
 static bool ShouldCompileMeshDecalPermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 {
-	if (Parameters.MaterialParameters.MaterialDomain != MD_DeferredDecal)
-	{
-		return false;
-	}
-
-	if (Parameters.VertexFactoryType != &FLocalVertexFactory::StaticType)
-	{
-		return true;
-	}
-
-	return FLocalVertexFactory::IsSelectedByMaterialUsage(Parameters.Platform, Parameters.MaterialParameters);
+	return Parameters.MaterialParameters.MaterialDomain == MD_DeferredDecal;
 }
 
 EDecalRenderStage GetMeshDecalPassRenderStage(const ERHIFeatureLevel::Type InFeatureLevel, const EDecalRenderTargetMode InRenderTargetMode, const EShadingPath InShadingPath)
@@ -351,6 +338,40 @@ public:
 };
 
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FProjectedDecalAmbientOcclusionPS, TEXT("/Engine/Private/ProjectedDecal.usf"), TEXT("MainPS"), SF_Pixel);
+
+template <typename TShaderType>
+static const FShaderType* GetProjectedDecalShaderType()
+{
+	return &TShaderType::GetStaticType();
+}
+
+/** The decal box vertex factory compiles for the shader types registered with it only. */
+static const struct FProjectedDecalShaderTypeRegistration
+{
+	FProjectedDecalShaderTypeRegistration()
+	{
+		for (const FDecalSceneProxy::FGetBoxShaderType GetShaderType : ShaderTypes)
+		{
+			FDecalSceneProxy::RegisterBoxShaderType(GetShaderType);
+		}
+	}
+
+	~FProjectedDecalShaderTypeRegistration()
+	{
+		for (const FDecalSceneProxy::FGetBoxShaderType GetShaderType : ShaderTypes)
+		{
+			FDecalSceneProxy::UnregisterBoxShaderType(GetShaderType);
+		}
+	}
+
+	const FDecalSceneProxy::FGetBoxShaderType ShaderTypes[4] =
+	{
+		&GetProjectedDecalShaderType<FProjectedDecalVS>,
+		&GetProjectedDecalShaderType<FProjectedDecalPS>,
+		&GetProjectedDecalShaderType<FProjectedDecalEmissivePS>,
+		&GetProjectedDecalShaderType<FProjectedDecalAmbientOcclusionPS>,
+	};
+} GProjectedDecalShaderTypeRegistration;
 
 /** Adds the projected decal shader types of a decal render stage. */
 static void AddProjectedDecalShaderTypes(EDecalRenderStage InDecalRenderStage, FMaterialShaderTypes& OutShaderTypes)
@@ -667,7 +688,7 @@ void FMeshDecalMeshProcessor::CollectProjectedDecalPSOInitializers(
 	const EDecalRenderStage InDecalRenderStage,
 	TArray<FPSOPrecacheData>& OutPSOInitializers)
 {
-	if (InVertexFactoryData.VertexFactoryType != &FLocalVertexFactory::StaticType)
+	if (InVertexFactoryData.VertexFactoryType != FDecalSceneProxy::GetBoxVertexFactoryType())
 	{
 		return;
 	}
