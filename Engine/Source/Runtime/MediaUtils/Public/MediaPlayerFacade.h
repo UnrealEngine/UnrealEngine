@@ -34,6 +34,7 @@
 
 class FMediaFrameRateMonitor;
 class FMediaSampleCache;
+class IMediaClock;
 class IMediaModule;
 class IMediaOptions;
 class IMediaPlayer;
@@ -855,6 +856,32 @@ public:
 
 public:
 
+	//~ Media clock
+
+	/**
+	 * Set the clock this player runs on, without registering the facade on it: use UMediaPlayer::SetMediaClock, which
+	 * does both. Game thread only.
+	 *
+	 * @param InClock The clock to use, or an invalid pointer for the global clock.
+	 */
+	MEDIAUTILS_API void SetMediaClock(const TSharedPtr<IMediaClock, ESPMode::ThreadSafe>& InClock);
+
+	/**
+	 * Get the clock set with SetMediaClock. Game thread only.
+	 *
+	 * @return The clock, or an invalid pointer if this player runs on the global clock.
+	 */
+	MEDIAUTILS_API TSharedPtr<IMediaClock, ESPMode::ThreadSafe> GetMediaClock() const;
+
+	/**
+	 * Get the clock this player runs on, which sinks attached to it register on. Game thread only.
+	 *
+	 * @return The clock set with SetMediaClock, or the global clock.
+	 */
+	MEDIAUTILS_API TSharedPtr<IMediaClock, ESPMode::ThreadSafe> ResolveMediaClock() const;
+
+public:
+
 	/** Get an event delegate that is invoked when a media event occurred. */
 	DECLARE_EVENT_OneParam(FMediaPlayerFacade, FOnMediaEvent, EMediaEvent /*Event*/)
 	FOnMediaEvent& OnMediaEvent()
@@ -1166,6 +1193,12 @@ private:
 
 	/** UMediaplayer we are working with */
 	TWeakObjectPtr<UMediaPlayer> MediaPlayer;
+
+	/** The clock set with SetMediaClock; unset means the global clock. */
+	TSharedPtr<IMediaClock, ESPMode::ThreadSafe> MediaClockOverride;
+
+	/** Set when the player closed on a thread ticking a local clock: the next Close, on the game thread, destroys it. */
+	bool bDestroyPlayerOnGameThread = false;
 
 	/** Control interface for lifecycle manager delegate */
 	IMediaPlayerLifecycleManagerDelegate::IControlRef LifecycleManagerDelegateControl;

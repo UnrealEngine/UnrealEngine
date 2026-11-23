@@ -7,15 +7,24 @@
 #include "Templates/SharedPointer.h"
 
 #include "IMediaClock.h"
+#include "IMediaClockDriver.h"
 
 class IMediaClockSink;
 
 
 /**
  * Implements the media clock.
+ *
+ * A clock is both the sink-facing IMediaClock that sinks register on and the
+ * owner-facing IMediaClockDriver that advances it. Handing out only one of the two
+ * views is what keeps a sink from ticking the clock that ticks it.
+ *
+ * Instances must be owned by a shared pointer - see UE::Media::CreateClock.
  */
 class FMediaClock
 	: public IMediaClock
+	, public IMediaClockDriver
+	, public TSharedFromThis<FMediaClock, ESPMode::ThreadSafe>
 {
 public:
 
@@ -24,41 +33,14 @@ public:
 
 public:
 
-	/**
-	 * Tick all clock sinks in the Input stage.
-	 *
-	 * @see TickOutput, TickRender, TickUpdate
-	 */
-	void TickInput();
+	//~ IMediaClockDriver interface
 
-	/**
-	 * Tick all clock sinks in the Output stage.
-	 *
-	 * @see TickInput, TickRender, TickUpdate
-	 */
-	void TickOutput();
-
-	/**
-	 * Tick all clock sinks in the Render stage.
-	 *
-	 * @see TickInput, TickOutput, TickUpdate
-	 */
-	void TickRender();
-
-	/**
-	 * Tick all clock sinks in the Update stage.
-	 *
-	 * @see TickInput, TickOutput, TickRender
-	 */
-	void TickFetch();
-
-	/**
-	 * Update the current time code.
-	 *
-	 * @param NewTimecode The new time code.
-	 * @param NewTimecodeLocked Whether media objects should lock to the time code.
-	 */
-	void UpdateTimecode(const FTimespan NewTimecode, bool NewTimecodeLocked);
+	virtual TSharedRef<IMediaClock, ESPMode::ThreadSafe> GetClock() override;
+	virtual void UpdateTimecode(FTimespan NewTimecode, bool bNewTimecodeLocked) override;
+	virtual void TickInput() override;
+	virtual void TickFetch() override;
+	virtual void TickRender() override;
+	virtual void TickOutput() override;
 
 public:
 
@@ -93,7 +75,7 @@ private:
 	FTimespan Timecode;
 
 	/** Whether the time code is locked to an external clock. */
-	bool TimecodeLocked;
+	bool TimecodeLocked = false;
 
 	/**
 	 * Updates the Sink array to reflect what has been added and removed since the last call to UpdateSinkArray.

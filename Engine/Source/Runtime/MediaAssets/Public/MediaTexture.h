@@ -7,6 +7,7 @@
 #include "Engine/Texture.h"
 #include "Math/Color.h"
 #include "Math/IntPoint.h"
+#include "MediaClockBinding.h"
 #include "MediaSampleQueue.h"
 #include "Misc/Timespan.h"
 #include "Templates/Atomic.h"
@@ -18,6 +19,7 @@
 
 class FMediaPlayerFacade;
 class FMediaTextureClockSink;
+class FMediaTextureResource;
 class IMediaTextureSample;
 class UMediaPlayer;
 
@@ -321,8 +323,20 @@ private:
 
 	friend class FMediaTextureClockSink;
 
+	/** Move the clock sink, once created, to the clock the current player runs on. */
+	void UpdateClockSinkBinding();
+
+	/** Get the media resource from whichever thread ticks the texture (GetResource() is for the named threads only). */
+	FMediaTextureResource* GetMediaResource();
+
+	/** Set the sRGB flag from the current sample. A tick off the game thread leaves it to the next game thread tick. */
+	void SetOutputSrgb(bool bInSrgb);
+
 	/** The texture's media clock sink. */
 	TSharedPtr<FMediaTextureClockSink, ESPMode::ThreadSafe> ClockSink;
+
+	/** Registration of ClockSink on the current player's clock. */
+	FMediaClockSinkBinding ClockSinkBinding;
 
 	/** The default external texture GUID if no media player is assigned. */
 	FGuid CurrentGuid;

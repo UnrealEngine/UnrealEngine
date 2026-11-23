@@ -6,10 +6,16 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "FileMediaSource.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "HAL/Runnable.h"
+#include "HAL/RunnableThread.h"
 #include "IImageWrapperModule.h"
+#include "IMediaClock.h"
+#include "IMediaClockDriver.h"
 #include "IMediaControls.h"
 #include "IMediaEventSink.h"
+#include "IMediaModule.h"
 #include "IMediaPlayer.h"
 #include "ImageCore.h"
 #include "ImageUtils.h"
@@ -20,13 +26,17 @@
 #include "MediaPlaylist.h"
 #include "MediaSource.h"
 #include "MediaTexture.h"
+#include "Misc/Optional.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "RHICommandList.h"
 #include "RHIGlobals.h"
 #include "ScreenPass.h"
 #include "TextureResource.h"
+#include "UObject/GarbageCollection.h"
 #include "TmvMediaLog.h"
 #include "TmvMediaPlayerFrameProducerResource.h"
 #include "TmvMediaTranscodeMediaTexture.h"
@@ -123,6 +133,54 @@ namespace UE::TmvMedia::Private
 		FTimespan LastSampleDuration;
 		std::atomic<uint32> FlushCount = 0;
 	};
+
+	static int32 GStepOnThread = 1;
+	static FAutoConsoleVariableRef CVarStepOnThread(
+		TEXT("TmvMedia.Transcode.MediaPlayer.StepOnThread"),
+		GStepOnThread,
+		TEXT("At 1 (default) a media player transcode job runs its player on a media clock and a thread of its own, from ")
+		TEXT("opening to the end of the media, and waits there for each frame's decode, so the game thread never does. At 0 ")
+		TEXT("the player runs on the engine's media clock and the game thread reads its frames (see ")
+		TEXT("TmvMedia.Transcode.MediaPlayer.PumpBudgetMs). Read when a job starts; jobs with a video overlay, and players ")
+		TEXT("without V2 playback timing or that can't block on a fetch, always run on the game thread."));
+
+	/** Without a frame for this long, the step thread fails the job: the player's fetch stops blocking for good after MediaUtils.BlockOnFetchTimeout. */
+	static constexpr double GStepThreadStallSeconds = 15.0;
+
+	/** How long the step thread waits for a frame asked for again after the player reported its end, as HandlePlaying does. */
+	static constexpr double GStepThreadAskAgainSeconds = 2.0;
+
+	/** Runs a function on its own thread until it returns, passing it the stop request. */
+	class FFrameStepRunnable : public FRunnable
+	{
+	public:
+		explicit FFrameStepRunnable(TUniqueFunction<void(const std::atomic<bool>&)>&& InBody)
+			: Body(MoveTemp(InBody))
+		{
+		}
+
+		virtual uint32 Run() override
+		{
+			Body(bStopRequested);
+			return 0;
+		}
+
+		virtual void Stop() override
+		{
+			bStopRequested = true;
+		}
+
+	private:
+		TUniqueFunction<void(const std::atomic<bool>&)> Body;
+		std::atomic<bool> bStopRequested = false;
+	};
+
+	/** Whether the overlay at InPath is a still, read whole, rather than a video, which gets a player of its own. By extension. */
+	bool IsStillOverlay(const FString& InPath)
+	{
+		IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>("ImageWrapper");
+		return ImageWrapperModule.GetImageFormatFromExtension(*InPath) != EImageFormat::Invalid;
+	}
 }
 
 #define LOCTEXT_NAMESPACE "TmvMediaPlayerFrameProducer"
@@ -220,6 +278,23 @@ UTmvMediaPlayerFrameProducer::UTmvMediaPlayerFrameProducer()
 	bHasAsyncQueue = true;
 }
 
+// Defined here, where the step thread's types are complete.
+UTmvMediaPlayerFrameProducer::UTmvMediaPlayerFrameProducer(FVTableHelper& Helper)
+	: Super(Helper)
+{
+}
+
+UTmvMediaPlayerFrameProducer::~UTmvMediaPlayerFrameProducer() = default;
+
+void UTmvMediaPlayerFrameProducer::BeginDestroy()
+{
+	// The step thread uses this producer until it's joined. Garbage collection calls this after releasing its lock, so
+	// the thread can still take its garbage collection guard and finish its step.
+	StopStepThread();
+
+	Super::BeginDestroy();
+}
+
 bool UTmvMediaPlayerFrameProducer::Start(UTmvMediaTranscodeJob* InParentJob)
 {
 	if (!InParentJob)
@@ -272,17 +347,43 @@ bool UTmvMediaPlayerFrameProducer::Start(UTmvMediaTranscodeJob* InParentJob)
 	MediaPlayer->PlayOnOpen = false;
 	MediaPlayer->SetLooping(false);
 
-	// UMediaPlayer::HandlePlayerMediaEvent
-	MediaPlayer->OnMediaClosed.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaClosed);
-	MediaPlayer->OnMediaOpened.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaOpened);
-	MediaPlayer->OnMediaOpenFailed.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaOpenFailed);
-	MediaPlayer->OnEndReached.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaEndReached);
-	MediaPlayer->OnPlaybackResumed.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaResumed);
-	MediaPlayer->OnPlaybackSuspended.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaSuspended);
-	MediaPlayer->OnSeekCompleted.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaSeekCompleted);
-	MediaPlayer->OnTracksChanged.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaTrackChanged);
-	MediaPlayer->OnBufferingStart.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaBuffering);
-	MediaPlayer->OnBufferingCompleted.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaBufferingCompleted);
+	// A video overlay's player is stepped from the game thread along with the media player (see SyncOverlay).
+	const bool bVideoOverlay = InParentJob->Settings.bEnableOverlay
+		&& !UE::TmvMedia::Private::IsStillOverlay(InParentJob->Settings.GetAbsoluteOverlayPath());
+	bStepsOnThread = UE::TmvMedia::Private::GStepOnThread != 0 && !bVideoOverlay;
+
+	// On the step thread, the player runs on a clock of the job's own: nothing else in the process shares its timebase,
+	// and the engine's media clock doesn't tick it on the game thread meanwhile. Set before the media texture is pointed
+	// at the player below, as the texture takes the clock its player is on.
+	if (bStepsOnThread)
+	{
+		MediaClockDriver = UE::Media::CreateClock();
+		MediaClockTime = FTimespan::Zero();
+		ClockSteppedFrameTime = FTimespan::MinValue();
+		MediaPlayer->SetMediaClock(MediaClockDriver->GetClock());
+	}
+
+	// On the step thread, the player's events are broadcast there; UFUNCTION handlers can't run off the game thread, so
+	// HandleMediaPlayerEvent takes them all, for the whole job.
+	bHandlesEventsNatively = bStepsOnThread;
+	if (bHandlesEventsNatively)
+	{
+		MediaPlayer->GetPlayerFacade()->SetAreEventsSafeForAnyThread(true);
+	}
+	else
+	{
+		// UMediaPlayer::HandlePlayerMediaEvent
+		MediaPlayer->OnMediaClosed.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaClosed);
+		MediaPlayer->OnMediaOpened.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaOpened);
+		MediaPlayer->OnMediaOpenFailed.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaOpenFailed);
+		MediaPlayer->OnEndReached.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaEndReached);
+		MediaPlayer->OnPlaybackResumed.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaResumed);
+		MediaPlayer->OnPlaybackSuspended.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaSuspended);
+		MediaPlayer->OnSeekCompleted.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaSeekCompleted);
+		MediaPlayer->OnTracksChanged.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaTrackChanged);
+		MediaPlayer->OnBufferingStart.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaBuffering);
+		MediaPlayer->OnBufferingCompleted.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaBufferingCompleted);
+	}
 
 	// Low-level event multicast used to seek-on-open early enough that the seek lands before any
 	// first-frame sample is auto-emitted. Mirrors FMovieSceneMediaData::HandleMediaPlayerEvent.
@@ -329,6 +430,7 @@ bool UTmvMediaPlayerFrameProducer::Start(UTmvMediaTranscodeJob* InParentJob)
 	FailureReason = FText::GetEmpty();
 	LastMovedSampleTime = FTimespan::MinValue();
 	PumpedSampleTimesInFlight.Reset();
+	StepStats = FStepStats();
 
 	bOverlayReady = true;
 	bOverlayVisible = true;
@@ -348,11 +450,17 @@ bool UTmvMediaPlayerFrameProducer::Start(UTmvMediaTranscodeJob* InParentJob)
 		return false;
 	}
 
+	if (bStepsOnThread)
+	{
+		TryStartStepThread(InParentJob);
+	}
+
 	return Super::Start(InParentJob);
 }
 
 void UTmvMediaPlayerFrameProducer::RequestStop(UTmvMediaTranscodeJob* InParentJob)
 {
+	StopStepThread();
 	if (StoppingResource)
 	{
 		TryFinishStopping(InParentJob);
@@ -419,7 +527,22 @@ void UTmvMediaPlayerFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, cons
 	// and if that brought up the system file selector box the time spent in the file selector is included
 	// in the delta time.
 	float DeltaTime = FMath::Min(InTime.DeltaTime, 0.1f);
-	
+
+	// The step thread stopped stepping on its own: the state machine is this thread's again.
+	if (StepThread && bStepThreadFinished)
+	{
+		StopStepThread();
+		if (!bStepsOnThread)
+		{
+			HandBackToGameThread();
+		}
+		else if (CurrentState == EState::MediaCompleted)
+		{
+			// Every render the step thread enqueued is before this fence.
+			MediaCompletedFence.BeginFence();
+		}
+	}
+
 	// Note: using a weak ptr to the resource in case it gets canceled before the render command runs.
 	ENQUEUE_RENDER_COMMAND(ProcessPendingReadbackRequests)([ProducerResourceWeak = ProducerResource.ToWeakPtr(), InTime](FRHICommandListImmediate& InRHICmdList)
 	{
@@ -428,7 +551,14 @@ void UTmvMediaPlayerFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, cons
 			ProducerResource->ProcessPendingReadbackRequests(InRHICmdList, InTime);
 		}
 	});
-	
+
+	if (StepThread)
+	{
+		// The step thread owns the player until the media completes. A memory refusal still fails the job from here.
+		TryFailOnInsufficientMemory(InParentJob);
+		return;
+	}
+
 	switch(CurrentState)
 	{
 	case EState::Closed:
@@ -441,6 +571,11 @@ void UTmvMediaPlayerFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, cons
 			if (!bOverlayReady && TryReadyOverlay(InParentJob) && !OpenMediaPlayer())
 			{
 				CurrentState = EState::Failed;
+				break;
+			}
+
+			if (bStepsOnThread && TryStartStepThread(InParentJob))
+			{
 				break;
 			}
 
@@ -478,49 +613,11 @@ void UTmvMediaPlayerFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, cons
 
 				if (RenderedFrameTime != FTimespan::MinValue())
 				{
-					// Consider the first rendered frame to be the start of the video.
-					MediaStartTime = CurrentTime = RenderedFrameTime;
-					UE_LOGF(LogTmvMedia, Verbose,
-						"Transcode Frame Producer: Received First Frame %ls",
-						*ToString(MediaStartTime));
-
-					const FTimespan RenderedFrameDuration = ProducerResource->GetLastRenderedSampleDuration();
-
-					// Validation logging. Doesn't mean things won't work, but might need investigating.
-					if (MediaFrameDuration != FTimespan::Zero() && MediaFrameDuration != RenderedFrameDuration)
+					if (!StartPlayingFromFirstFrame(RenderedFrameTime))
 					{
-						UE_LOGF(LogTmvMedia, Warning,
-							"Transcode Frame Producer: Frame duration mismatch: %ls (player) vs %ls (sample).",
-							*ToString(MediaFrameDuration), *ToString(RenderedFrameDuration));
-					}
-					
-					// We need to guard in case the provided frame duration is zero, getting the job stuck.
-					const FTimespan FrameDuration = (RenderedFrameDuration > FTimespan::Zero()) ? RenderedFrameDuration : MediaFrameDuration;
-
-					if (FrameDuration <= FTimespan::Zero())
-					{
-						UE_LOGF(LogTmvMedia, Error,
-							"Transcode Frame Producer: Can't safely block/advance player without a frame duration: %ls (player) vs %ls (sample).",
-							*ToString(MediaFrameDuration), *ToString(RenderedFrameDuration));
-						CurrentState = EState::Failed;
 						return;
 					}
-					
-					// The first frame came through the media clock's tick; the pump can take over from the next one.
-					const TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> Player = MediaPlayer->GetPlayerFacade()->GetPlayer();
-					bCanPumpFrames = GTmvTranscodeMediaPlayerPumpBudgetMs > 0.0f && Player.IsValid()
-						&& Player->GetPlayerFeatureFlag(IMediaPlayer::EFeatureFlag::UsePlaybackTimingV2);
-					LastMovedSampleTime = RenderedFrameTime;
 
-					// Since we already rendered the first frame, we want to block on the next one.
-					CurrentTime += FrameDuration;
-					UE_LOGF(LogTmvMedia, Verbose,
-						"Transcode Frame Producer: Initial SetBlockOnTimeRange [%ls, %ls) (target frame after first).",
-						*ToString(CurrentTime), *ToString(CurrentTime + FrameDuration));
-					MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>(CurrentTime, CurrentTime + FrameDuration));
-					SyncOverlay(CurrentTime - MediaStartTime);
-				
-					MediaPlayer->Play();
 					if (MediaPlayer->IsPreparing())
 					{
 						CurrentState = EState::Preparing;
@@ -1083,9 +1180,489 @@ void UTmvMediaPlayerFrameProducer::CompleteMedia()
 	CurrentState = EState::MediaCompleted;
 	WatchdogTimeRemaining = 10.0f;
 	LastSubmittedCount = ProducerResource ? ProducerResource->GetSubmittedCount() : 0;
-	MediaCompletedFence.BeginFence();
+	if (IsInGameThread())
+	{
+		// On the step thread, the game thread begins it once it has joined the thread (see Tick).
+		MediaCompletedFence.BeginFence();
+	}
 	// removing the block on range ensures the player can complete without blocking.
 	MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>::Empty());
+}
+
+bool UTmvMediaPlayerFrameProducer::StartPlayingFromFirstFrame(const FTimespan& InRenderedFrameTime)
+{
+	using namespace UE::TmvMedia;
+
+	// Consider the first rendered frame to be the start of the video.
+	MediaStartTime = CurrentTime = InRenderedFrameTime;
+	UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: Received First Frame %ls", *ToString(MediaStartTime));
+
+	const FTimespan RenderedFrameDuration = ProducerResource->GetLastRenderedSampleDuration();
+
+	// Validation logging. Doesn't mean things won't work, but might need investigating.
+	if (MediaFrameDuration != FTimespan::Zero() && MediaFrameDuration != RenderedFrameDuration)
+	{
+		UE_LOGF(LogTmvMedia, Warning,
+			"Transcode Frame Producer: Frame duration mismatch: %ls (player) vs %ls (sample).",
+			*ToString(MediaFrameDuration), *ToString(RenderedFrameDuration));
+	}
+
+	// We need to guard in case the provided frame duration is zero, getting the job stuck.
+	const FTimespan FrameDuration = (RenderedFrameDuration > FTimespan::Zero()) ? RenderedFrameDuration : MediaFrameDuration;
+
+	if (FrameDuration <= FTimespan::Zero())
+	{
+		UE_LOGF(LogTmvMedia, Error,
+			"Transcode Frame Producer: Can't safely block/advance player without a frame duration: %ls (player) vs %ls (sample).",
+			*ToString(MediaFrameDuration), *ToString(RenderedFrameDuration));
+		CurrentState = EState::Failed;
+		return false;
+	}
+
+	// The first frame came through the media clock's tick; on the game thread, the pump can take over from the next one.
+	const TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> Player = MediaPlayer->GetPlayerFacade()->GetPlayer();
+	bCanPumpFrames = GTmvTranscodeMediaPlayerPumpBudgetMs > 0.0f && Player.IsValid()
+		&& Player->GetPlayerFeatureFlag(IMediaPlayer::EFeatureFlag::UsePlaybackTimingV2);
+	LastMovedSampleTime = InRenderedFrameTime;
+
+	// Since we already rendered the first frame, we want to block on the next one.
+	CurrentTime += FrameDuration;
+	UE_LOGF(LogTmvMedia, Verbose,
+		"Transcode Frame Producer: Initial SetBlockOnTimeRange [%ls, %ls) (target frame after first).",
+		*ToString(CurrentTime), *ToString(CurrentTime + FrameDuration));
+	MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>(CurrentTime, CurrentTime + FrameDuration));
+	SyncOverlay(CurrentTime - MediaStartTime);
+
+	MediaPlayer->Play();
+	return true;
+}
+
+void UTmvMediaPlayerFrameProducer::TickMediaClockPlayer(const FTimespan& InDelta)
+{
+	if (!MediaClockDriver.IsValid())
+	{
+		return;	// closed, or on the engine's media clock
+	}
+
+	MediaClockTime += InDelta;
+	MediaClockDriver->UpdateTimecode(MediaClockTime, /*bNewTimecodeLocked*/ false);
+	MediaClockDriver->TickInput();
+	MediaClockDriver->TickFetch();
+}
+
+void UTmvMediaPlayerFrameProducer::TickMediaClockOutputs()
+{
+	if (!MediaClockDriver.IsValid())
+	{
+		return;	// closed, or on the engine's media clock
+	}
+
+	// Stage order is part of the sink contract - see IMediaClockSink.
+	MediaClockDriver->TickRender();
+	MediaClockDriver->TickOutput();
+}
+
+void UTmvMediaPlayerFrameProducer::HandBackToGameThread()
+{
+	UE_LOGF(LogTmvMedia, Log, "Transcode Frame Producer: reading the player's frames on the game thread.");
+
+	// The media texture follows its player to the engine's clock on its next update, which its own clock's tick runs: set
+	// it again, as this clock stops.
+	MediaPlayer->SetMediaClock(nullptr);
+	MediaTexture->SetMediaPlayer(MediaPlayer);
+	MediaClockDriver.Reset();
+}
+
+void UTmvMediaPlayerFrameProducer::StartStepThread(UTmvMediaTranscodeJob* InParentJob)
+{
+	bStepThreadFinished = false;
+	StepRunnable = MakeUnique<UE::TmvMedia::Private::FFrameStepRunnable>(
+		[this, InParentJob](const std::atomic<bool>& bInStopRequested)
+		{
+			RunStepThread(InParentJob, bInStopRequested);
+			bStepThreadFinished = true;
+		});
+	StepThread.Reset(FRunnableThread::Create(StepRunnable.Get(), TEXT("TmvMediaFrameStep")));
+	if (!StepThread)
+	{
+		UE_LOGF(LogTmvMedia, Warning, "Transcode Frame Producer: failed to create the step thread.");
+		StepRunnable.Reset();
+		bStepsOnThread = false;
+		HandBackToGameThread();
+	}
+}
+
+bool UTmvMediaPlayerFrameProducer::TryStartStepThread(UTmvMediaTranscodeJob* InParentJob)
+{
+	if (!MediaPlayer->GetPlayerFacade()->GetPlayer().IsValid())
+	{
+		return false;
+	}
+
+	UE_LOGF(LogTmvMedia, Log, "Transcode Frame Producer: running the player on the step thread.");
+	StartStepThread(InParentJob);
+	return true;
+}
+
+void UTmvMediaPlayerFrameProducer::StopStepThread()
+{
+	if (StepThread)
+	{
+		StepThread->Kill(/*bShouldWait*/ true);
+		StepThread.Reset();
+	}
+	StepRunnable.Reset();
+}
+
+bool UTmvMediaPlayerFrameProducer::StartPlaybackOnStepThread(UTmvMediaTranscodeJob* InParentJob, const std::atomic<bool>& bInStopRequested, FTimespan& OutFrameDuration)
+{
+	using namespace UE::TmvMedia;
+
+	double LastTickTime = FPlatformTime::Seconds();
+	double PhaseStartTime = LastTickTime;
+
+	// Ticks the clock by the time since the last tick, as the engine's clock would, or without moving it. See
+	// RunStepThread for why the player's half runs outside the garbage collection guard.
+	auto TickClock = [this, &LastTickTime](bool bInAdvance)
+	{
+		const double Now = FPlatformTime::Seconds();
+		TickMediaClockPlayer(bInAdvance ? FTimespan::FromSeconds(FMath::Min(Now - LastTickTime, 0.1)) : FTimespan::Zero());
+		LastTickTime = Now;
+
+		FGCScopeGuard GCGuard;
+		TickMediaClockOutputs();
+	};
+
+	auto IsPhaseStalled = [&PhaseStartTime](const TCHAR* InWaitingFor)
+	{
+		if ((FPlatformTime::Seconds() - PhaseStartTime) <= Private::GStepThreadStallSeconds)
+		{
+			return false;
+		}
+		UE_LOGF(LogTmvMedia, Error, "Transcode Frame Producer: Timed out waiting for %ls.", InWaitingFor);
+		return true;
+	};
+
+	// Opening. The player's events, MediaOpened included, are handled on this thread (see HandleMediaPlayerEvent).
+	while (CurrentState == EState::Opening)
+	{
+		if (bInStopRequested)
+		{
+			return false;
+		}
+		if (IsPhaseStalled(TEXT("media to open")))
+		{
+			CurrentState = EState::TimedOut;
+			return false;
+		}
+		TickClock(true);
+		FPlatformProcess::SleepNoStats(0.001f);
+	}
+
+	{
+		FGCScopeGuard GCGuard;
+		const TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> NativePlayer = MediaPlayer->GetPlayerFacade()->GetPlayer();
+		if (CurrentState == EState::Open
+			&& !(NativePlayer.IsValid() && NativePlayer->GetPlayerFeatureFlag(IMediaPlayer::EFeatureFlag::UsePlaybackTimingV2)))
+		{
+			// With V1 timing the player's own clock decides which frame it shows; the game thread's path handles that.
+			UE_LOGF(LogTmvMedia, Log, "Transcode Frame Producer: the player uses V1 playback timing; handing it back to the game thread.");
+			bStepsOnThread = false;
+			return false;
+		}
+	}
+	PhaseStartTime = FPlatformTime::Seconds();
+
+	// The first frame. The seek on open set a block on range on it, so the fetch waits for it on this thread.
+	FTimespan RenderedFrameTime;
+	while ((RenderedFrameTime = ProducerResource->GetLastRenderedSampleTime()) == FTimespan::MinValue())
+	{
+		if (bInStopRequested || CurrentState != EState::Open)
+		{
+			return false;
+		}
+		if (IsPhaseStalled(TEXT("media to start rendering")))
+		{
+			CurrentState = EState::TimedOut;
+			return false;
+		}
+		{
+			FGCScopeGuard GCGuard;
+			TryUpdateMediaInfo();
+		}
+		TickClock(true);
+		FPlatformProcess::SleepNoStats(0.001f);
+	}
+
+	{
+		FGCScopeGuard GCGuard;
+		TryUpdateMediaInfo();
+		// The media info can show the job can't read the media (a trim past its end).
+		if (CurrentState != EState::Open || !StartPlayingFromFirstFrame(RenderedFrameTime))
+		{
+			return false;
+		}
+	}
+
+	// The game thread may fail the job meanwhile (memory refusal); only move on from the state this thread expects.
+	EState ExpectedState = EState::Open;
+	if (!CurrentState.compare_exchange_strong(ExpectedState, EState::Preparing))
+	{
+		return false;
+	}
+
+	// Playback starting, then the player accepting to block on a fetch. Until then the clock does not move, so the player
+	// stays on the frame after the first. The memory limit can't be waited for here: it needs a captured frame's size, and
+	// an output rate below half the source's drops the first frame uncaptured.
+	PhaseStartTime = FPlatformTime::Seconds();
+	while (true)
+	{
+		if (bInStopRequested || CurrentState != EState::Preparing)
+		{
+			return false;
+		}
+
+		bool bReady = false;
+		bool bPreparing = false;
+		bool bCannotBlock = false;
+		{
+			FGCScopeGuard GCGuard;
+			TryApplyMemoryAwareConcurrencyLimit(InParentJob);
+			const TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> NativePlayer = MediaPlayer->GetPlayerFacade()->GetPlayer();
+			bPreparing = MediaPlayer->IsPreparing();
+			if (!bPreparing && NativePlayer.IsValid())
+			{
+				IMediaControls& Controls = NativePlayer->GetControls();
+				bReady = Controls.CanControl(EMediaControl::BlockOnFetch);
+				bCannotBlock = !bReady && Controls.GetState() == EMediaState::Playing;
+			}
+		}
+		if (bReady)
+		{
+			break;
+		}
+		if (bCannotBlock)
+		{
+			// A player that plays without blocking on a fetch would run past the frames this thread asks for.
+			UE_LOGF(LogTmvMedia, Log, "Transcode Frame Producer: the player cannot block on a fetch; handing it back to the game thread.");
+			bStepsOnThread = false;
+			return false;
+		}
+		TickClock(bPreparing);
+		if (IsPhaseStalled(TEXT("media to prepare")))
+		{
+			CurrentState = EState::TimedOut;
+			return false;
+		}
+		FPlatformProcess::SleepNoStats(0.001f);
+	}
+
+	{
+		FGCScopeGuard GCGuard;
+		if (MediaFrameDuration == FTimespan::Zero())
+		{
+			TryUpdateFrameDuration();
+		}
+	}
+	if (MediaFrameDuration == FTimespan::Zero())
+	{
+		UE_LOGF(LogTmvMedia, Error, "Unable to get a valid frame duration for \"%ls\". Transcoding will fail.", *MediaSource->GetUrl());
+		UE_LOGF(LogTmvMedia, Error, "This is likely a variable frame rate media and is not supported.");
+		CurrentState = EState::NotSupported;
+		return false;
+	}
+
+	// We need to guard in case the provided frame duration is zero, getting the job stuck.
+	const FTimespan RenderedSampleDuration = ProducerResource->GetLastRenderedSampleDuration();
+	OutFrameDuration = (RenderedSampleDuration > FTimespan::Zero()) ? RenderedSampleDuration : MediaFrameDuration;
+
+	ExpectedState = EState::Preparing;
+	return CurrentState.compare_exchange_strong(ExpectedState, EState::Playing);
+}
+
+void UTmvMediaPlayerFrameProducer::RunStepThread(UTmvMediaTranscodeJob* InParentJob, const std::atomic<bool>& bInStopRequested)
+{
+	FTimespan FrameDuration;
+	if (!StartPlaybackOnStepThread(InParentJob, bInStopRequested, FrameDuration))
+	{
+		return;
+	}
+
+	// The first frame rendered before playback started. Moving past it like any other frame also completes a source
+	// that has only that one.
+	{
+		FGCScopeGuard GCGuard;
+		MoveToNextFrame(InParentJob, MediaStartTime, FrameDuration);
+	}
+
+	double LastProgressTime = FPlatformTime::Seconds();
+
+	while (!bInStopRequested && CurrentState == EState::Playing)
+	{
+		// Frames handed to the media texture are counted by the resource only once the render thread captures them,
+		// so count the ones still on their way, or stepping would overrun the pipeline while the render thread catches up.
+		const FTimespan RenderedSampleTime = ProducerResource->GetLastRenderedSampleTime();
+		const int64 FramesNotYetCaptured = FMath::Max<int64>(0,
+			FMath::RoundToInt64(static_cast<double>((CurrentTime - RenderedSampleTime).GetTicks()) / FrameDuration.GetTicks()) - 1);
+
+		if (ProducerResource->GetSubmittedCount() + FramesNotYetCaptured >= MaxProcessingFrames)
+		{
+			++StepStats.PipelineWaits;
+			LastProgressTime = FPlatformTime::Seconds();	// Waiting on the encoder is not a stall.
+			FPlatformProcess::SleepNoStats(0.001f);
+			continue;
+		}
+
+		// The player's half of the tick runs outside the garbage collection guard: its fetch waits for the decode, and
+		// garbage collection on the game thread waits for every guard to be released. It only reaches UObjects this
+		// producer keeps referenced, which garbage collection does not destroy. The media texture's half, and this
+		// producer's own UObject calls, run inside it.
+		const bool bNewFrame = (CurrentTime != ClockSteppedFrameTime);
+		ClockSteppedFrameTime = CurrentTime;
+		TickMediaClockPlayer(bNewFrame ? FrameDuration : FTimespan::Zero());
+
+		UE::TmvMedia::Private::FDeliveredSample Delivered;
+		{
+			FGCScopeGuard GCGuard;
+			TickMediaClockOutputs();
+			Delivered = DeliveredSamplesSink->GetLastDelivered();
+		}
+
+		if (Delivered.Time <= LastMovedSampleTime)
+		{
+			if (bMediaEndReached)
+			{
+				// A player can report its end while its last frames are still on their way, and the fetch then still
+				// waits for them; it returns without one only once it times out (a frame past the last one).
+				if (!HandleEndOnStepThread(bInStopRequested))
+				{
+					break;
+				}
+				Delivered = DeliveredSamplesSink->GetLastDelivered();
+			}
+			else
+			{
+				// The fetch only returns without the frame when it stops blocking, which it does for good once it times out.
+				++StepStats.FetchRetries;
+				if ((FPlatformTime::Seconds() - LastProgressTime) > UE::TmvMedia::Private::GStepThreadStallSeconds)
+				{
+					UE_LOGF(LogTmvMedia, Error, "Transcode Frame Producer: the player delivered no frame for %.0f s, waiting for %ls.",
+						UE::TmvMedia::Private::GStepThreadStallSeconds, *UE::TmvMedia::ToString(CurrentTime));
+					CurrentState = EState::TimedOut;
+					break;
+				}
+				FPlatformProcess::SleepNoStats(0.0f);
+				continue;
+			}
+		}
+
+		FGCScopeGuard GCGuard;
+		LastProgressTime = FPlatformTime::Seconds();
+		++StepStats.Frames;
+
+		// As on the pump: raises the in-flight ceiling from 1 once a captured frame's size is known.
+		TryApplyMemoryAwareConcurrencyLimit(InParentJob);
+
+		if (!Delivered.bHasPixels)
+		{
+			// The media texture doesn't render a sample without pixels (an image sequence's filled gap) and still shows the
+			// previous frame, which stands for this one. Queued now: later frames may already be on their way to the texture.
+			HeldFrameSampleTime = Delivered.Time;
+			ENQUEUE_RENDER_COMMAND(TmvMediaCaptureHeldFrame)([Resource = ProducerResource, Delivered](FRHICommandListImmediate&)
+			{
+				Resource->CaptureHeldFrame_RenderThread(Delivered.Time, Delivered.Duration);
+			});
+		}
+
+		// Players recycle a decoded frame only once the GPU work that read it has run, which the engine otherwise submits
+		// at the end of the frame, so a player with a small frame pool would run dry. The readbacks of the frames stepped
+		// so far can then complete without waiting for the game thread's next poll.
+		ENQUEUE_RENDER_COMMAND(TmvMediaStepFlush)([ProducerResourceWeak = ProducerResource.ToWeakPtr()](FRHICommandListImmediate& InRHICmdList)
+		{
+			InRHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources, ERHISubmitFlags::SubmitToGPU);
+			if (const TSharedPtr<FTmvMediaPlayerFrameProducerResource> Resource = ProducerResourceWeak.Pin())
+			{
+				Resource->ProcessPendingReadbackRequests(InRHICmdList, FTmvMediaTranscodeJobTime());
+			}
+		});
+
+		// Follow each frame's own duration, as the game thread's path does.
+		if (Delivered.Duration > FTimespan::Zero())
+		{
+			FrameDuration = Delivered.Duration;
+		}
+		if (!MoveToNextFrame(InParentJob, Delivered.Time, FrameDuration))
+		{
+			break;
+		}
+	}
+
+	UE_LOGF(LogTmvMedia, Log,
+		"Transcode Frame Producer: step thread stepped %d frame(s); it waited for room in the pipeline (%d frames) %d time(s) and asked for a frame again %d time(s).",
+		StepStats.Frames, MaxProcessingFrames, StepStats.PipelineWaits, StepStats.FetchRetries);
+}
+
+bool UTmvMediaPlayerFrameProducer::HandleEndOnStepThread(const std::atomic<bool>& bInStopRequested)
+{
+	using namespace UE::TmvMedia;
+
+	// As in HandlePlaying: while a whole frame still fits before the end of the playback range, the frame after the last
+	// one delivered is asked for again with a seek, once, without blocking on it; a frame still missing then is not there
+	// (a longer sound track sets the range).
+	UE::TmvMedia::Private::FDeliveredSample LastDelivered;
+	{
+		FGCScopeGuard GCGuard;
+		LastDelivered = DeliveredSamplesSink->GetLastDelivered();
+		const FTimespan FrameDuration = LastDelivered.Duration > FTimespan::Zero() ? LastDelivered.Duration : MediaFrameDuration;
+		const FTimespan NextFrame = LastDelivered.Time + FrameDuration;
+		const FTimespan Tolerance = FMath::Max(FrameDuration * 0.1, FTimespan(2));
+		bool bAskingAgain = false;
+		if (!bAskedAgainAfterEnd && FrameDuration > FTimespan::Zero() && !MediaPlaybackRange.IsEmpty()
+			&& NextFrame + FrameDuration <= MediaPlaybackRange.GetUpperBoundValue() + Tolerance && MediaPlayer->SupportsSeeking())
+		{
+			bAskedAgainAfterEnd = true;
+			MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>::Empty());
+			bAskingAgain = MediaPlayer->Seek(NextFrame);
+		}
+		if (!bAskingAgain)
+		{
+			UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: Media ended at %ls, before the playback range [%ls, %ls].",
+				*ToString(LastDelivered.Time), *ToString(MediaPlaybackRange.GetLowerBound()), *ToString(MediaPlaybackRange.GetUpperBound()));
+			CompleteMedia();
+			return false;
+		}
+		UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: the player ended at %ls, a frame short of the playback range end %ls: asking again for the frame at %ls.",
+			*ToString(LastDelivered.Time), *ToString(MediaPlaybackRange.GetUpperBoundValue()), *ToString(NextFrame));
+		bMediaEndReached = false;
+		MediaPlayer->Play();
+	}
+
+	// Without a block on range, the player delivers the frame as its clock reaches it, so the clock follows real time here.
+	const double Deadline = FPlatformTime::Seconds() + Private::GStepThreadAskAgainSeconds;
+	double LastTickTime = FPlatformTime::Seconds();
+	while (!bInStopRequested && CurrentState == EState::Playing)
+	{
+		const double Now = FPlatformTime::Seconds();
+		TickMediaClockPlayer(FTimespan::FromSeconds(FMath::Min(Now - LastTickTime, 0.1)));
+		LastTickTime = Now;
+
+		{
+			FGCScopeGuard GCGuard;
+			TickMediaClockOutputs();
+			if (DeliveredSamplesSink->GetLastDelivered().Time > LastDelivered.Time)
+			{
+				return true;
+			}
+			if (bMediaEndReached || Now > Deadline)
+			{
+				UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: no frame came after %ls: the media ends there.", *ToString(LastDelivered.Time));
+				CompleteMedia();
+				return false;
+			}
+		}
+		FPlatformProcess::SleepNoStats(0.001f);
+	}
+	return false;
 }
 
 bool UTmvMediaPlayerFrameProducer::OpenMediaPlayer()
@@ -1108,8 +1685,7 @@ bool UTmvMediaPlayerFrameProducer::StartOverlay(UTmvMediaTranscodeJob* InParentJ
 	};
 
 	// By extension: a still is read whole, and a video can be large.
-	IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>("ImageWrapper");
-	if (ImageWrapperModule.GetImageFormatFromExtension(*OverlayPath) != EImageFormat::Invalid)
+	if (UE::TmvMedia::Private::IsStillOverlay(OverlayPath))
 	{
 		FImage Image;
 		if (!FImageUtils::LoadImage(*OverlayPath, Image))
@@ -1379,6 +1955,9 @@ void UTmvMediaPlayerFrameProducer::TryCaptureHeldFrame(const FTimespan& InRender
 
 void UTmvMediaPlayerFrameProducer::Close(const UTmvMediaTranscodeJob* InParentJob)
 {
+	// Before anything the step thread uses is released.
+	StopStepThread();
+
 	if (ProducerResource)
 	{
 		// Note: using a shared ptr to keep it alive until the command is executed.
@@ -1411,9 +1990,19 @@ void UTmvMediaPlayerFrameProducer::Close(const UTmvMediaTranscodeJob* InParentJo
 		MediaPlayer->OnBufferingCompleted.RemoveAll(this);
 		MediaPlayer->OnMediaEvent().RemoveAll(this);
 
+		// Nothing ticks the job's clock any more: on the engine's clock, the player's closed event destroys it on the game
+		// thread, as on the pump path, instead of leaving it for garbage collection.
+		if (MediaClockDriver.IsValid())
+		{
+			MediaPlayer->SetMediaClock(nullptr);
+		}
 		MediaPlayer->Close();
 		MediaPlayer = nullptr;
 	}
+
+	// Released after the player and texture, so that they unregister from the clock while
+	// it is still alive rather than relying on their bindings noticing it has expired.
+	MediaClockDriver.Reset();
 
 	CloseOverlay();
 
@@ -1660,10 +2249,48 @@ void UTmvMediaPlayerFrameProducer::OnMediaBufferingCompleted()
 
 void UTmvMediaPlayerFrameProducer::HandleMediaPlayerEvent(EMediaEvent Event)
 {
-	if (Event != EMediaEvent::MediaOpened || MediaPlayer == nullptr)
+	if (MediaPlayer == nullptr)
 	{
 		return;
 	}
+
+	// On the step thread, the handlers below use the player and this producer while garbage collection may run.
+	TOptional<FGCScopeGuard> GCGuard;
+	if (!IsInGameThread())
+	{
+		GCGuard.Emplace();
+	}
+
+	if (bHandlesEventsNatively)
+	{
+		switch (Event)
+		{
+		case EMediaEvent::MediaOpenFailed:
+			OnMediaOpenFailed(MediaPlayer->GetUrl());
+			return;
+		case EMediaEvent::PlaybackEndReached:
+			OnMediaEndReached();
+			return;
+		case EMediaEvent::TracksChanged:
+			OnMediaTrackChanged();
+			return;
+		default:
+			break;
+		}
+	}
+
+	if (Event != EMediaEvent::MediaOpened)
+	{
+		return;
+	}
+
+	ON_SCOPE_EXIT
+	{
+		if (bHandlesEventsNatively)
+		{
+			OnMediaOpened(MediaPlayer->GetUrl());
+		}
+	};
 
 	if (!MediaPlayer->SupportsSeeking())
 	{
