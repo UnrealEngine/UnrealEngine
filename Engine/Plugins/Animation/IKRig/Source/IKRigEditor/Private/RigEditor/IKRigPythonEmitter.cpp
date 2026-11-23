@@ -221,7 +221,34 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 			FString Text = TEXT("(");
 			for (int32 Index = 0; Index < Array.Num(); ++Index)
 			{
-				Text += (Index > 0 ? TEXT(",") : TEXT("")) + ExportPreciseValueText(*ArrayProperty->Inner, Array.GetRawPtr(Index));
+				Text += (Index > 0 ? TEXT(",") : TEXT("")) + ExportPreciseValueText(*ArrayProperty->Inner, Array.GetRawPtr(Index), bDecimalOnly);
+			}
+			Text += TEXT(")");
+			return Text;
+		}
+		if (const FSetProperty* SetProperty = CastField<FSetProperty>(&InProperty))
+		{
+			FScriptSetHelper Set(SetProperty, InValue);
+			FString Text = TEXT("(");
+			bool bFirst = true;
+			for (FScriptSetHelper::FIterator It(Set); It; ++It)
+			{
+				Text += (bFirst ? TEXT("") : TEXT(",")) + ExportPreciseValueText(*SetProperty->ElementProp, Set.GetElementPtr(It), bDecimalOnly);
+				bFirst = false;
+			}
+			Text += TEXT(")");
+			return Text;
+		}
+		if (const FMapProperty* MapProperty = CastField<FMapProperty>(&InProperty))
+		{
+			FScriptMapHelper Map(MapProperty, InValue);
+			FString Text = TEXT("(");
+			bool bFirst = true;
+			for (FScriptMapHelper::FIterator It(Map); It; ++It)
+			{
+				Text += FString::Printf(TEXT("%s(%s,%s)"), bFirst ? TEXT("") : TEXT(","),
+					*ExportPreciseValueText(*MapProperty->KeyProp, Map.GetKeyPtr(It), bDecimalOnly), *ExportPreciseValueText(*MapProperty->ValueProp, Map.GetValuePtr(It), bDecimalOnly));
+				bFirst = false;
 			}
 			Text += TEXT(")");
 			return Text;
@@ -239,8 +266,12 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 		{
 			return ExportPreciseValueText(InProperty, InValue, true);
 		}
-		const bool bHasFloatingPoint = CastField<FStructProperty>(&InProperty) || CastField<FArrayProperty>(&InProperty);
-		return bHasFloatingPoint ? ExportPreciseValueText(InProperty, InValue) : ExportValueText(InProperty, InValue);
+		// the numbers in an array, set or map are plain too: the controller does not take an exponent there either
+		if (CastField<FArrayProperty>(&InProperty) || CastField<FSetProperty>(&InProperty) || CastField<FMapProperty>(&InProperty))
+		{
+			return ExportPreciseValueText(InProperty, InValue, true);
+		}
+		return CastField<FStructProperty>(&InProperty) ? ExportPreciseValueText(InProperty, InValue) : ExportValueText(InProperty, InValue);
 	}
 
 	// A Python expression for the value of InProperty at InValue, to pass to set_editor_property on the object InOwnerExpression evaluates to.
@@ -993,11 +1024,19 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 			Script.Add(FString::Printf(TEXT("_expect(retargeter_controller.set_variable_value_type(%s, type(retargeter_controller.get_variable_value_type(%s)).cast(%d), %s), True, 'set_variable_value_type')"),
 				*VariableName, *VariableName, static_cast<int32>(Controller->GetVariableValueType(Variable)), *ToPythonAsset(Controller->GetVariableValueTypeObject(Variable))));
 			const FPropertyBagPropertyDesc* Desc = Variables ? Variables->Bag.FindPropertyDescByName(Variable) : nullptr;
-			if (Desc && !Desc->ContainerTypes.IsEmpty())
+			if (Desc && Desc->ContainerTypes.Num() > 1)
 			{
 				Script.AddUnsettable(FString::Printf(TEXT("Variables[%s]"), *VariableName),
-					TEXT("the variable holds a container of values, and no script function sets a variable's container type, so the script makes it hold one value and does not set its default value"));
+					TEXT("the variable holds containers of containers, and SetVariableContainerType makes one container, so the script makes it hold one value and does not set its default value"));
 				continue;
+			}
+			// an array, set or map of values of the variable's type, made after the type (setting the type makes the variable hold one value)
+			if (Desc && Desc->ContainerTypes.Num() == 1)
+			{
+				const bool bIsMap = Desc->ContainerTypes.GetFirstContainerType() == EPropertyBagContainerType::Map;
+				Script.Add(FString::Printf(TEXT("_expect(retargeter_controller.set_variable_container_type(%s, unreal.PropertyBagContainerType.cast(%d), type(retargeter_controller.get_variable_value_type(%s)).cast(%d), %s), True, 'set_variable_container_type')"),
+					*VariableName, static_cast<int32>(Desc->ContainerTypes.GetFirstContainerType()), *VariableName,
+					static_cast<int32>(bIsMap ? Desc->KeyType : EPropertyBagPropertyType::Name), *ToPythonAsset(bIsMap ? Desc->KeyTypeObject.Get() : nullptr)));
 			}
 			// the value's text in full precision (the controller's text can round a small float to zero)
 			const void* BagMemory = Variables ? Variables->Bag.GetValue().GetMemory() : nullptr;
@@ -1009,7 +1048,7 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 		}
 
 		// override sets, each made and given its parent before the next, a parent before its children and otherwise in display order. The
-		// controller adds a set at the root with the next display order after the root-level sets (counting the new set itself at 0), keeps
+		// controller adds a set at the root with the next display order after the root-level sets (0 if there are none), keeps
 		// it when the set is given a parent, and after each of those renumbers the sets under any parent whose display orders repeat (by
 		// display order, then name). The display orders the script makes are worked out here the same way, and a place it cannot make is
 		// named as unsettable.
@@ -1068,7 +1107,7 @@ namespace UE::IKRigEditor::PythonEmitterPrivate
 			PendingSets.RemoveAt(NextIndex == INDEX_NONE ? 0 : NextIndex);
 			OverrideSets.Add(SetName);
 
-			int32 HighestRootOrder = 0;
+			int32 HighestRootOrder = -1;
 			for (const TPair<FName, TPair<FName, int32>>& Made : MadeSets)
 			{
 				HighestRootOrder = Made.Value.Key.IsNone() ? FMath::Max(HighestRootOrder, Made.Value.Value) : HighestRootOrder;

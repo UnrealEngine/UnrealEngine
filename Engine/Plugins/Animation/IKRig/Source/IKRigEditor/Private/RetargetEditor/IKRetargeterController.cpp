@@ -1125,8 +1125,9 @@ int32 UIKRetargeterController::GetIndexOfOpByName(const FName InOpName) const
 {
 	return Asset->RetargetOps.IndexOfByPredicate([&](const FInstancedStruct& InOpStruct)
 	{
+		// an entry whose op type is no longer available holds no op
 		const FIKRetargetOpBase* Op = InOpStruct.GetPtr<FIKRetargetOpBase>();
-		return Op->GetName().IsEqual(InOpName, ENameCase::IgnoreCase); 
+		return Op && Op->GetName().IsEqual(InOpName, ENameCase::IgnoreCase);
 	});
 }
 
@@ -2421,7 +2422,8 @@ void UIKRetargeterController::SetRotationOffsetForRetargetPoseBone(
 {
 	FScopeLock Lock(&ControllerLock);
 
-	// add bone offset to pose
+	// add bone offset to pose (recorded in the caller's transaction, if there is one, and the retargeter is marked modified)
+	GetAsset()->Modify();
 	FIKRetargetPose& Pose = GetCurrentRetargetPose(SourceOrTarget);
 	Pose.SetDeltaRotationForBone(BoneName, RotationOffset);
 
@@ -2456,6 +2458,8 @@ void UIKRetargeterController::SetRootOffsetInRetargetPose(
 	const ERetargetSourceOrTarget SourceOrTarget) const
 {
 	FScopeLock Lock(&ControllerLock);
+	// recorded in the caller's transaction, if there is one, and the retargeter is marked modified
+	GetAsset()->Modify();
 	GetCurrentRetargetPose(SourceOrTarget).SetRootTranslationDelta(TranslationOffset);
 }
 
@@ -2559,6 +2563,71 @@ FVector UIKRetargeterController::GetRetargetPoseRootOffset(const FName PoseName,
 	}
 
 	return Pose->GetRootTranslationDelta();
+}
+
+bool UIKRetargeterController::SetRetargetPoseBoneRotationOffset(
+	const FName PoseName,
+	const FName BoneName,
+	const FQuat& RotationOffset,
+	const ERetargetSourceOrTarget SourceOrTarget) const
+{
+	using namespace IKRetargeterControllerPrivate;
+	static const TCHAR* FunctionName = TEXT("SetRetargetPoseBoneRotationOffset");
+	FScopeLock Lock(&ControllerLock);
+
+	if (!GetRetargetPoses(SourceOrTarget).Contains(PoseName))
+	{
+		RefuseScriptCall(FunctionName, FString::Printf(TEXT("Retarget pose does not exist: %s."), *PoseName.ToString()));
+		return false;
+	}
+	if (BoneName == NAME_None)
+	{
+		RefuseScriptCall(FunctionName, TEXT("No bone was given."));
+		return false;
+	}
+	USkeletalMesh* SkeletalMesh = GetAsset()->GetPreviewMesh(SourceOrTarget);
+	if (SkeletalMesh && SkeletalMesh->GetRefSkeleton().FindBoneIndex(BoneName) == INDEX_NONE)
+	{
+		RefuseScriptCall(FunctionName, FString::Printf(TEXT("The %s preview mesh, %s, has no bone named %s."),
+			SourceOrTarget == ERetargetSourceOrTarget::Source ? TEXT("source") : TEXT("target"), *SkeletalMesh->GetName(), *BoneName.ToString()));
+		return false;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("SetRetargetPoseBoneRotationOffset", "Set Retarget Pose Bone Rotation"));
+	GetAsset()->Modify();
+	FIKRetargetPose& Pose = GetRetargetPoses(SourceOrTarget).FindChecked(PoseName);
+	Pose.SetDeltaRotationForBone(BoneName, RotationOffset);
+
+	// sort the pose hierarchically based on skeleton, as SetRotationOffsetForRetargetPoseBone does
+	if (SkeletalMesh)
+	{
+		TWeakPtr<const FIKRigSkeleton> IKRigSkeleton = GetCachedIKRigSkeleton(SkeletalMesh);
+		if (IKRigSkeleton.IsValid())
+		{
+			Pose.SortHierarchically(*IKRigSkeleton.Pin().Get());
+		}
+	}
+	return true;
+}
+
+bool UIKRetargeterController::SetRetargetPoseRootOffset(
+	const FName PoseName,
+	const FVector& TranslationOffset,
+	const ERetargetSourceOrTarget SourceOrTarget) const
+{
+	FScopeLock Lock(&ControllerLock);
+
+	FIKRetargetPose* Pose = GetRetargetPoses(SourceOrTarget).Find(PoseName);
+	if (!Pose)
+	{
+		IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("SetRetargetPoseRootOffset"), FString::Printf(TEXT("Retarget pose does not exist: %s."), *PoseName.ToString()));
+		return false;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("SetRetargetPoseRootOffset", "Set Retarget Pose Root Offset"));
+	GetAsset()->Modify();
+	Pose->SetRootTranslationDelta(TranslationOffset);
+	return true;
 }
 
 FName UIKRetargeterController::ImportRetargetPoseFromPoseAsset(
@@ -2925,11 +2994,11 @@ FName UIKRetargeterController::AddNewRetargetOverrideSet(FName InOverrideSetName
     FRetargetOverrideSet& NewSet = Asset->OverrideSets.Add(UniqueName);
     NewSet.Name = UniqueName;
 
-	// Place at the bottom of root-level sets by assigning the next available display order.
+	// Place at the bottom of root-level sets by assigning the next available display order (the new set itself, still at 0, is not counted).
 	int32 MaxDisplayOrder = -1;
 	for (const TTuple<FName, FRetargetOverrideSet>& Entry : Asset->GetOverrideSets())
 	{
-		if (Entry.Value.ParentName == NAME_None && Entry.Value.DisplayOrder > MaxDisplayOrder)
+		if (Entry.Key != UniqueName && Entry.Value.ParentName == NAME_None && Entry.Value.DisplayOrder > MaxDisplayOrder)
 		{
 			MaxDisplayOrder = Entry.Value.DisplayOrder;
 		}
@@ -2966,11 +3035,11 @@ FName UIKRetargeterController::DuplicateRetargetOverrideSet(FName InOverrideSetN
 	NewSet.bActiveByDefault = bSourceActiveByDefault;
 	NewSet.OpOverrides = SourceOpOverrides;
 
-	// Place the duplicate at the bottom of its sibling group.
+	// Place the duplicate at the bottom of its sibling group (the duplicate itself, still at 0, is not counted).
 	int32 MaxDisplayOrder = -1;
 	for (const TTuple<FName, FRetargetOverrideSet>& Entry : Asset->GetOverrideSets())
 	{
-		if (Entry.Value.ParentName == SourceParentName && Entry.Value.DisplayOrder > MaxDisplayOrder)
+		if (Entry.Key != UniqueName && Entry.Value.ParentName == SourceParentName && Entry.Value.DisplayOrder > MaxDisplayOrder)
 		{
 			MaxDisplayOrder = Entry.Value.DisplayOrder;
 		}
