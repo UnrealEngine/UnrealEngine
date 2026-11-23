@@ -1106,7 +1106,7 @@ window.ueCompat = (() => {
         console.log('WEB_TIER ' + JSON.stringify(picked));
         return (forced ? ['-WebScreenPercentage=' + forced] : []).concat(forwardArgs(), workerCap('forward'));
       }
-      if (query.get('harness') === '1' && query.get('gpucheck') !== '1' && !benchMode) {
+      if (ueHarnessRun && query.get('gpucheck') !== '1' && !benchMode) {
         if (forced) { picked = { source: 'forced', screen_percentage: forced }; return ['-WebScreenPercentage=' + forced].concat(await harnessTierArgs()); }
         return harnessTierArgs();
       }
@@ -1304,7 +1304,8 @@ window.ueCompat = (() => {
     // Worker for it (without one the browser makes that Worker past the pool while the engine's start-up waits for it). The
     // engine's rule (WasmStartup.cpp WasmStartup_SavedMode, on the user agent, not the device profile): ?saved=memory keeps
     // Saved in memory, ?saved=opfs on OPFS, else memory on an iPhone or iPad and OPFS elsewhere. A threaded pool already holds it
-    const savedLink = query.get('saved');
+    // (?saved= counts where the page's diagnostic switches do, index.html ueDiagnostics, as the engine reads it)
+    const savedLink = ueDiagnostics ? query.get('saved') : null;
     // (and memory where the browser refused OPFS: wasm-loader.js sets ueSavedInMemory before it asks for this)
     const savedOnOpfs = window.ueSavedInMemory === true ? false : savedLink === 'memory' ? false : savedLink === 'opfs' ? true : !exprIos;
     const singlePool = 1 + (audioThread ? 1 : 0) + (savedOnOpfs ? 1 : 0);
@@ -1330,7 +1331,7 @@ window.ueCompat = (() => {
   // ok false when the engine would use OPFS and the browser refuses it, so the page keeps Saved in memory instead (the
   // engine reads window.ueSavedInMemory). A check that does not settle within 3 s counts as ok (the engine's own try decides)
   function opfs() {
-    const link = new URLSearchParams(location.search).get('saved');
+    const link = ueDiagnostics ? new URLSearchParams(location.search).get('saved') : null;
     if (link === 'memory' || (link !== 'opfs' && appleTouchUa())) return Promise.resolve({ ok: true, why: 'saved in memory already' });
     if (!navigator.storage || typeof navigator.storage.getDirectory !== 'function') return Promise.resolve({ ok: false, why: 'no navigator.storage.getDirectory' });
     const wait = new Promise((resolve) => setTimeout(() => resolve({ ok: true, why: 'no answer in 3 s' }), 3000));
@@ -1399,4 +1400,4 @@ if (query.get('compat') === '1') {
 
 // Harness runs (?harness=1: run_page.py): the report once in the console, so every run records its browser and adapter
 // (after the start gate, wasm-gate.js, which a harness run passes unless its link names ?startgate=)
-if (query.get('harness') === '1') Promise.resolve(window.ueStartGate).then(() => window.ueCompat.report()).then(r => console.log('WEB_COMPAT ' + JSON.stringify(r)));
+if (ueHarnessRun) Promise.resolve(window.ueStartGate).then(() => window.ueCompat.report()).then(r => console.log('WEB_COMPAT ' + JSON.stringify(r)));

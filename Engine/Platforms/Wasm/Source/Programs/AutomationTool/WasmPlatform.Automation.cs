@@ -791,6 +791,67 @@ public class WasmPlatform : Platform
 		{
 			SC.ArchivedFiles.Remove(Leftover);
 		}
+		RefuseForeignArchiveFolder(SC);
+	}
+
+	/// <summary>Refuses, before anything is copied, an -archive folder that holds files but no earlier archive of a web stage (no
+	/// wasm-cache.json or wasm-manifest.json, the lists only a web stage writes; an index.html alone could be any site's):
+	/// ProcessArchivedProject deletes what an earlier archive left there, and a folder of other files is not one to delete from
+	/// (name an empty or new -archivedirectory)</summary>
+	/// <param name="SC">The stage's deployment context</param>
+	static void RefuseForeignArchiveFolder(DeploymentContext SC)
+	{
+		if (!DirectoryReference.Exists(SC.ArchiveDirectory)
+			|| FileReference.Exists(FileReference.Combine(SC.ArchiveDirectory, "wasm-cache.json"))
+			|| FileReference.Exists(FileReference.Combine(SC.ArchiveDirectory, "wasm-manifest.json")))
+		{
+			return;
+		}
+		FileReference First = DirectoryReference.EnumerateFiles(SC.ArchiveDirectory, "*", SearchOption.AllDirectories).FirstOrDefault();
+		if (First != null)
+		{
+			throw new AutomationException("Wasm: -archive: {0} holds files but no archived web stage ({1}, no wasm-cache.json or wasm-manifest.json): an archive is the site and must hold this build only: name an empty or new -archivedirectory",
+				SC.ArchiveDirectory, First.MakeRelativeTo(SC.ArchiveDirectory));
+		}
+	}
+
+	/// <summary>After -archive's copy (ApplyArchiveManifest), under the stage's and the folder's locks: UAT never empties the folder
+	/// it copies into, so the files of an earlier archive there that this one does not have (an earlier Development Game.js and
+	/// .wasm beside a Shipping build, the paks of a removed chunk, an older .br) are deleted, and the folders they leave empty, so
+	/// the archive is this build only (Build/Tools/deploy: deploy.py and check_stage.py refuse a folder with files its lists do
+	/// not name). The launchers and serve.py beside the folder, and its -Debug folder, are not in it</summary>
+	/// <param name="Params">The command's parameters</param>
+	/// <param name="SC">The stage's deployment context</param>
+	public override void ProcessArchivedProject(ProjectParams Params, DeploymentContext SC)
+	{
+		base.ProcessArchivedProject(Params, SC);
+		if (SC.ArchiveDirectory == null || !DirectoryReference.Exists(SC.ArchiveDirectory) || SC.ArchivedFiles.Count == 0)
+		{
+			return;
+		}
+		HashSet<string> Archived = new HashSet<string>(SC.ArchivedFiles.Values.Select(x => FileReference.Combine(SC.ArchiveDirectory, x).FullName),
+			OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
+		// links are neither followed nor deleted: a delete through a linked folder would reach outside the archive
+		EnumerationOptions Walk = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+		int Deleted = 0;
+		foreach (string File in Directory.EnumerateFiles(SC.ArchiveDirectory.FullName, "*", Walk).ToList())
+		{
+			FileReference Stale = new FileReference(File);
+			if (!Archived.Contains(Stale.FullName))
+			{
+				Logger.LogInformation("Wasm: -archive: deleted {File}: an earlier archive's file this build does not have", Stale.MakeRelativeTo(SC.ArchiveDirectory));
+				FileUtils.ForceDeleteFile(Stale);
+				++Deleted;
+			}
+		}
+		foreach (string Folder in Directory.EnumerateDirectories(SC.ArchiveDirectory.FullName, "*", Walk).OrderByDescending(x => x.Length).ToList())
+		{
+			if (!Directory.EnumerateFileSystemEntries(Folder).Any())
+			{
+				Directory.Delete(Folder);
+			}
+		}
+		Logger.LogInformation("Wasm: -archive: {Count} files of an earlier archive deleted from {Archive}", Deleted, SC.ArchiveDirectory);
 	}
 
 	/// <summary>The command whose stage step deleted the page's file lists (PreStage). UAT keeps one platform instance and passes
@@ -2131,6 +2192,30 @@ public class WasmPlatform : Platform
 			DesktopCount, DesktopBytes / 1048576.0, DeferredCount, DeferredBytes / 1048576.0);
 	}
 
+	/// <summary>UECommandLine.txt is one of the page's own files (wasm-loader.js reads the map and the project's arguments from it),
+	/// so every visitor of the site can read it: generic UAT writes -cmdline=... into it as given. Package says so, and warns about
+	/// an argument whose name reads like a credential (ISEC-11867; release_scan.py, which check_stage.py and deploy.py run, finds
+	/// secret-shaped values, not every private one). The values are not logged</summary>
+	/// <param name="StageDirectory">The staged Wasm folder</param>
+	static void WarnPublicCommandLine(DirectoryReference StageDirectory)
+	{
+		FileReference CommandLine = FileReference.Combine(StageDirectory, "UECommandLine.txt");
+		if (!FileReference.Exists(CommandLine))
+		{
+			return;
+		}
+		string Text = FileReference.ReadAllText(CommandLine);
+		int Count = Text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries).Length;
+		Logger.LogInformation("Wasm: UECommandLine.txt ({Count} arguments) is served with the page: every visitor can read it", Count);
+		foreach (System.Text.RegularExpressions.Match Argument in System.Text.RegularExpressions.Regex.Matches(Text,
+			@"(?:^|\s)""?[-/]([A-Za-z0-9_.]*(?:token|secret|passw|apikey|api_key|auth|ticket|credential|session|cookie)[A-Za-z0-9_.]*)=",
+			System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+		{
+			Logger.LogWarning("Wasm: UECommandLine.txt passes -{Name}=...: the staged command line (-cmdline=) is public on the web, served to every visitor of the page; pass a credential another way",
+				Argument.Groups[1].Value);
+		}
+	}
+
 	public override void Package(ProjectParams Params, DeploymentContext SC, int WorkingCL)
 	{
 		// The lists describe the stage the last Package finished; this one changes it, under the stage's lock, and writes them
@@ -2142,6 +2227,7 @@ public class WasmPlatform : Platform
 			HoldArchiveLock(SC, "-package");
 		}
 		RequireStagedPage(SC, "-package");
+		WarnPublicCommandLine(SC.StageDirectory);
 		DeletePageLists(SC.StageDirectory);
 		RemoveUnloadedFiles(SC.StageDirectory, Params.ShortProjectName);
 		ApplyRelayout(Params, SC);

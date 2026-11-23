@@ -48,7 +48,15 @@
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, WasmPage);
 
-#if PLATFORM_WASM && !UE_BUILD_SHIPPING
+// window.ueExec runs any console command for any script on the page (an extension, a third-party script, a compromised host),
+// so it is in Development and Debug builds only (ISEC-11867; Docs/Shipping.md). A Test build has it only when its target opts in:
+// GlobalDefinitions.Add("UE_WASMPAGE_EXEC_IN_TEST=1"), for a Test build measured on your own machines
+#ifndef UE_WASMPAGE_EXEC_IN_TEST
+#define UE_WASMPAGE_EXEC_IN_TEST 0
+#endif
+#define UE_WASMPAGE_EXEC (PLATFORM_WASM && !UE_BUILD_SHIPPING && (!UE_BUILD_TEST || UE_WASMPAGE_EXEC_IN_TEST))
+
+#if UE_WASMPAGE_EXEC
 // The page's command channel: window.ueExec(cmd) queues a console command on the browser main thread, which hands it to
 // the game thread through a buffer in wasm memory (UE::WasmPage::PollExec). Neither side waits for the other (a
 // synchronous proxy from the game thread to the main thread deadlocked the game). Commands typed into DevTools or sent by
@@ -328,6 +336,8 @@ namespace UE::WasmPage
 		ELogVerbosity::Type PrintedElsewhere = ELogVerbosity::NoLogging;
 	};
 
+#endif
+#if UE_WASMPAGE_EXEC
 	/**
 	 * Game thread, end of frame: runs the command window.ueExec handed over (one per frame; the page refills every 50 ms) as
 	 * UEngine::TickDeferredCommands runs a deferred command (through the debug local player, else the engine, replying on
@@ -359,7 +369,7 @@ namespace UE::WasmPage
 	static void WatchPlayerChoice(const FState& S);
 	static void OnEndFrame()
 	{
-#if PLATFORM_WASM && !UE_BUILD_SHIPPING
+#if UE_WASMPAGE_EXEC
 		PollExec();
 #endif
 		FState& S = State();
@@ -912,9 +922,11 @@ namespace UE::WasmPage
 				StoreStartWindowMode(Metrics);
 			}
 #endif
-#if PLATFORM_WASM && !UE_BUILD_SHIPPING
+#if UE_WASMPAGE_EXEC
 			emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
 				[](void*) { WasmPage_InstallExec(double(UPTRINT(GExecBuffer)), double(UPTRINT(&GExecFull)), ExecBufferSize); }, nullptr);
+#endif
+#if PLATFORM_WASM && !UE_BUILD_SHIPPING
 			// Testers share tabs and screenshots: the renderer in the tab title says which build and tier they ran
 			const char* Renderer = GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5 ? "desktop SM5"
 				: IsMobileDeferredShadingEnabled(GMaxRHIShaderPlatform) ? "mobile deferred" : "mobile forward";

@@ -10,7 +10,8 @@
 // (an event sent from the game thread can run ahead of the frame that shows the level); one that prints nothing lifts it on the
 // event.
 
-const harness = query.get('harness') === '1';
+// (?harness=1 counts only on a Development page or a harness run: index.html ueHarnessRun)
+const harness = ueHarnessRun;
 const cover = $('cover');
 const hint = $('hint');
 const startOnClick = pageMeta('ue-start', 'auto') === 'click' && !harness;

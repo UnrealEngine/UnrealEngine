@@ -79,5 +79,97 @@ expect('a late file split into "parts" fails (the page reads a late file before 
        [('Game/Content/Paks/pakchunk3-Wasm.ucas', {'late': True, 'parts': [{'url': 'Game/Content/Paks/pakchunk3-Wasm.ucas.0', 'sha1': '0'}]})], False)
 expect('a start-up file split into "parts" passes',
        [('Game/Content/Paks/pakchunk0-Wasm.utoc', {'parts': [{'url': 'Game/Content/Paks/pakchunk0-Wasm.utoc.0', 'sha1': '0'}]})], True)
+
+
+def unlisted_check(extra_files, listed_extra=()):
+    """the unlisted-files check of a stage with extra files on disk (and extra entries in both lists)"""
+    with tempfile.TemporaryDirectory() as stage:
+        make_stage(stage, list(listed_extra))
+        for rel in ('Game/Binaries/Wasm/Game.js', 'Game/Binaries/Wasm/Game.wasm'):   # make_stage leaves them out of the lists
+            os.remove(os.path.join(stage, *rel.split('/')))
+        for rel in extra_files:
+            write(stage, rel, b'{}' if rel.endswith('.json') else b'x' * 64)
+        r = check_stage.check(stage)
+    return next(c for c in r['checks'] if 'named by the lists' in c['check'])
+
+
+def expect_unlisted(name, extra_files, want, listed_extra=()):
+    c = unlisted_check(extra_files, listed_extra)
+    ok = c['pass'] == want
+    print(('pass ' if ok else 'FAIL ') + name + ('' if ok else ': ' + c['check']))
+    if not ok:
+        FAILED.append(name)
+
+
+expect_unlisted('a stage whose files below the root are all listed passes (the .br of a listed file and the layout record too)',
+                ['Game/Content/Paks/pakchunk0-Wasm.ucas.br', 'Game/Content/Paks/WasmPakLayout.json', 'NOTICES.txt'], True)
+expect_unlisted("an earlier build's Development Game.js/.wasm beside the lists' Shipping build fails",
+                ['Game/Binaries/Wasm/Game.js', 'Game/Binaries/Wasm/Game.wasm'], False)
+expect_unlisted("a removed chunk's pak left in Content/Paks fails", ['Game/Content/Paks/pakchunk7-Wasm.pak'], False)
+expect_unlisted("an unlisted file's .br fails", ['Game/Content/Paks/pakchunk7-Wasm.pak.br'], False)
+expect_unlisted("a listed container's pieces pass",
+                ['Game/Content/Paks/pakchunk0-Wasm.utoc.0'], True,
+                [('Game/Content/Paks/pakchunk0-Wasm.utoc', {'parts': [{'url': 'Game/Content/Paks/pakchunk0-Wasm.utoc.0', 'sha1': '0'}]})])
+expect_unlisted("the page's fixed root files pass (the worker, the install manifest, the command line, their .br)",
+                ['sw.js', 'sw.js.br', 'manifest.webmanifest', 'UECommandLine.txt', '_headers'], True)
+expect_unlisted("a page script the page does not load fails (an earlier template's wasm-old.js)", ['wasm-old.js'], False)
+expect_unlisted("a root file the page does not name fails (an earlier template's script)", ['old-loader.js'], False)
+expect_unlisted('a layout record outside Content/Paks fails', ['Game/Config/WasmPakLayout.json'], False)
+expect_unlisted('a .tmp (a write that never finished) fails, at the root and below it', ['Game/Content/partial.tmp'], False)
+expect_unlisted('a .tmp at the root fails', ['index.html.tmp'], False)
+
+
+def expect_named_icon():
+    with tempfile.TemporaryDirectory() as stage:
+        make_stage(stage, [])
+        for rel in ('Game/Binaries/Wasm/Game.js', 'Game/Binaries/Wasm/Game.wasm'):
+            os.remove(os.path.join(stage, *rel.split('/')))
+        write(stage, 'index.html', b'<html><head><meta name="ue-project" content="Game"><link rel="apple-touch-icon" href="my-icon.png">'
+              b'<script src="wasm-play.js"></script><script>load(\'wasm-debug.js\')</script></head></html>')
+        for rel in ('wasm-play.js', 'wasm-play.js.br', 'wasm-debug.js'):
+            write(stage, rel)
+        write(stage, 'manifest.webmanifest', b'{"icons": [{"src": "./big-icon.png"}]}')
+        write(stage, 'my-icon.png')
+        write(stage, 'big-icon.png')
+        unlisted, problems = check_stage.unlisted_files(stage)
+    ok = unlisted == [] and not problems
+    print(('pass ' if ok else 'FAIL ') + "the scripts the page loads, and the icons it and its install manifest name, pass at the root" + ('' if ok else f': {unlisted} {problems}'))
+    if not ok:
+        FAILED.append('named icon')
+    # a stale script the page names only in a comment or a string is not loaded: it still blocks
+    with tempfile.TemporaryDirectory() as stage:
+        make_stage(stage, [])
+        for rel in ('Game/Binaries/Wasm/Game.js', 'Game/Binaries/Wasm/Game.wasm'):
+            os.remove(os.path.join(stage, *rel.split('/')))
+        write(stage, 'index.html', b'<html><head><!-- <script src="old-loader.js"></script> --><script>var was = "old-shell.js";'
+              b' var tag = \'<img src="old-img.js">\';</script><style>/* <img src="old-style.js"> */</style>'
+              b'<title><script src="old-title.js"></script></title></head><body><textarea><img src="old-text.js"></textarea>'
+              b'<template><img src="old-tmpl.js"></template><noscript><img src="old-nos.js"></noscript>'
+              b'<template><template></template><img src="old-nest.js"></template><img src="kept.png">'
+              b'<textarea/><img src="old-slash.js"></textarea><link rel="icon" href="kept2.png"/></body></html>')
+        stale = ['old-img.js', 'old-loader.js', 'old-nest.js', 'old-nos.js', 'old-shell.js', 'old-slash.js', 'old-style.js', 'old-text.js',
+                 'old-title.js', 'old-tmpl.js']
+        write(stage, 'kept2.png')
+        for rel in stale + ['kept.png']:
+            write(stage, rel)
+        unlisted, problems = check_stage.unlisted_files(stage)
+    ok = sorted(unlisted) == stale
+    print(('pass ' if ok else 'FAIL ') + "a root script the page names only in a comment, a script or a style block fails" + ('' if ok else f': {unlisted} {problems}'))
+    if not ok:
+        FAILED.append('named in a comment')
+
+
+def expect_bad_parts():
+    with tempfile.TemporaryDirectory() as stage:
+        make_stage(stage, [('Game/Content/Paks/pakchunk0-Wasm.utoc', {'parts': 1})])
+        unlisted, problems = check_stage.unlisted_files(stage)
+    ok = unlisted is None and any('"parts" is not a list' in p for p in problems)
+    print(('pass ' if ok else 'FAIL ') + 'an entry whose "parts" is not a list is a list problem, not an exception' + ('' if ok else f': {problems}'))
+    if not ok:
+        FAILED.append('bad parts')
+
+
+expect_named_icon()
+expect_bad_parts()
 print('all passed' if not FAILED else f'{len(FAILED)} FAILED')
 sys.exit(1 if FAILED else 0)

@@ -5,7 +5,7 @@ relay, which forwards it to the UDP address in the request path, and sends each 
 to the host (a stock Windows listen or dedicated server); the host sees an ordinary UDP client per WebSocket.
 
   python -I ws_relay.py [--port 8889] [--bind 127.0.0.1] [--allow 127.0.0.0/8 --allow 192.168.0.0/16 ...] [--beacon-port 14001]
-                        [--tcp-port 1981 ...]
+                        [--tcp-port 1981 ...] [--tcp-only] [--max-connections 64] [--idle-timeout 300]
 Run it on the machine with the browser (the default listens on loopback only); --bind 0.0.0.0 shares it with the network.
                         [--tls-cert cert.pem --tls-key key.pem]
 
@@ -20,7 +20,10 @@ Endpoints:
       server's recorder is 1981); the same --allow list applies. A side whose send buffer is full stops the relay reading the
       other side, so a stream never loses bytes.
 Only pages served from the relay's own IP address or machine name (or --origin) may connect, so another web page in the
-same browser can't use the relay to reach the LAN. Standard library only, like serve.py.
+same browser can't use the relay to reach the LAN. --tcp-only turns /udp and /beacon off: with --allow <ip>/32 and one
+--tcp-port, the relay reaches one TCP address and nothing else (webrun.py --insights runs it so, for the trace server).
+At most --max-connections WebSockets at once (default 64; more get 503 before the upgrade), and one with no message either
+way for --idle-timeout seconds (default 300; 0: none) is closed. Standard library only, like serve.py.
 """
 
 from __future__ import annotations
@@ -45,6 +48,10 @@ MAX_MESSAGE = 64 * 1024
 # A WebSocket whose send buffer is over this drops datagrams (UDP semantics) instead of buffering without bound
 MAX_BUFFERED = 1024 * 1024
 FORBIDDEN = b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+BUSY = b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+# After the upgrade: at most this many WebSockets at once, and one with no message either way for IDLE_SECONDS is closed
+MAX_CONNECTIONS = 64
+IDLE_SECONDS = 300.0
 
 
 def log(**fields) -> None:
@@ -122,6 +129,7 @@ class BeaconPort(asyncio.DatagramProtocol):
     def __init__(self, port: int):
         self.port = port
         self.clients: set = set()
+        self.idles: dict = {}  # each client's Idle: a reply forwarded to it is traffic too
         self.sender = None  # (transport, local port) of the socket queries are broadcast from
         self.listener = None
         self.starting = None  # the start() task; every client of this port waits on the same one
@@ -160,6 +168,8 @@ class BeaconPort(asyncio.DatagramProtocol):
         for writer in list(self.clients):
             if not writer.is_closing() and writer.transport.get_write_buffer_size() <= MAX_BUFFERED:
                 write_frame(writer, 0x2, header + data)
+                if writer in self.idles:
+                    self.idles[writer].touch()
 
     def broadcast(self, data: bytes) -> None:
         self.sender[0].sendto(data, ("255.255.255.255", self.port))
@@ -181,8 +191,33 @@ def is_ip_literal(host: str) -> bool:
         return False
 
 
+class Idle:
+    """The last time a WebSocket's session moved a message either way; watch() returns once it has been still for the limit"""
+
+    def __init__(self, limit: float):
+        self.limit = limit
+        self.last = time.monotonic()
+
+    def touch(self) -> None:
+        self.last = time.monotonic()
+
+    async def watch(self) -> str:
+        if not self.limit:
+            await asyncio.Event().wait()   # no limit: never returns (cancelled with the session)
+        while True:
+            left = self.last + self.limit - time.monotonic()
+            if left <= 0:
+                return f"idle for {self.limit:g} s"
+            await asyncio.sleep(left)
+
+
 class Relay:
-    def __init__(self, allow: list[str], origins: list[str], beacon_ports: list[int], tcp_ports: list[int] | None = None):
+    def __init__(self, allow: list[str], origins: list[str], beacon_ports: list[int], tcp_ports: list[int] | None = None,
+                 tcp_only: bool = False, max_connections: int = MAX_CONNECTIONS, idle_seconds: float = IDLE_SECONDS):
+        self.tcp_only = tcp_only
+        self.max_connections = max_connections
+        self.idle_seconds = idle_seconds
+        self.connections = 0
         self.beacon_ports = set(beacon_ports)
         self.tcp_ports = set(tcp_ports or [])
         self.allow = [ipaddress.ip_network(a, strict=False) for a in allow]
@@ -211,16 +246,25 @@ class Relay:
                     del self.beacons[port]  # so the next connection retries instead of waiting on the failed start
                 return
             log(event="beacon_open", port=port, peer=str(peer), clients=len(beacon.clients))
-            while True:
-                data = await read_message(reader, writer)
-                queries += 1
-                beacon.broadcast(data)
+            idle = Idle(self.idle_seconds)
+            beacon.idles[writer] = idle
+
+            async def pump() -> str:
+                nonlocal queries
+                while True:
+                    data = await read_message(reader, writer)
+                    idle.touch()
+                    queries += 1
+                    beacon.broadcast(data)
+
+            reason = await first_of(pump(), idle.watch())
         except WebSocketClosed as error:
             reason = str(error)
         except (asyncio.IncompleteReadError, ConnectionError) as error:
             reason = type(error).__name__
         finally:
             beacon.clients.discard(writer)
+            beacon.idles.pop(writer, None)
             if not beacon.clients:
                 beacon.close()
                 if self.beacons.get(port) is beacon:
@@ -251,28 +295,33 @@ class Relay:
                 pass
             return
         log(event="tcp_open", client=client, peer=str(peer), to=target, tcp_local=str(tcp_writer.get_extra_info("sockname")))
+        idle = Idle(self.idle_seconds)
 
         async def ws_to_tcp() -> str:
             while True:
                 data = await read_message(reader, writer)
+                idle.touch()
                 stats["to_tcp"] += 1
                 stats["bytes_to_tcp"] += len(data)
                 tcp_writer.write(data)
                 if tcp_writer.transport.get_write_buffer_size() > MAX_BUFFERED:
                     await tcp_writer.drain()
+                    idle.touch()  # the drain finishing is the peer taking data: a slow reader is not an idle one
 
         async def tcp_to_ws() -> str:
             while True:
                 data = await tcp_reader.read(60000)
                 if not data:
                     return "closed by the TCP peer"
+                idle.touch()
                 stats["to_ws"] += 1
                 stats["bytes_to_ws"] += len(data)
                 write_frame(writer, 0x2, data)
                 if writer.transport.get_write_buffer_size() > MAX_BUFFERED:
                     await writer.drain()
+                    idle.touch()
 
-        tasks = [asyncio.ensure_future(ws_to_tcp()), asyncio.ensure_future(tcp_to_ws())]
+        tasks = [asyncio.ensure_future(ws_to_tcp()), asyncio.ensure_future(tcp_to_ws()), asyncio.ensure_future(idle.watch())]
         reason = "closed"
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
@@ -328,6 +377,16 @@ class Relay:
         return ip.version == 4 and any(ip in net for net in self.allow)
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        """One connection: the request, then (upgraded) one session, counted against --max-connections while it lasts. Only
+        an upgrade takes a slot: a connection that never finishes its request holds none"""
+        slot = {"held": False}
+        try:
+            await self.handle_request(reader, writer, slot)
+        finally:
+            if slot["held"]:
+                self.connections -= 1
+
+    async def handle_request(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, slot: dict) -> None:
         peer = writer.get_extra_info("peername")
         try:
             request = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 10)
@@ -350,6 +409,23 @@ class Relay:
         if is_upgrade and not self.origin_allowed(headers):
             # Without this, any web page the user opens could use the relay to send UDP into their LAN
             log(event="refused_origin", peer=str(peer), origin=headers.get("origin", ""))
+            writer.write(FORBIDDEN)
+            await writer.drain()
+            writer.close()
+            return
+        if is_upgrade and self.connections >= self.max_connections:
+            # every open WebSocket holds a socket (and a UDP or TCP leg) until it closes: a page cannot open them without bound
+            log(event="refused_busy", peer=str(peer), connections=self.connections, max=self.max_connections)
+            writer.write(BUSY)
+            await writer.drain()
+            writer.close()
+            return
+        if is_upgrade:
+            self.connections += 1
+            slot["held"] = True
+        if is_upgrade and self.tcp_only and url.path in ("/udp", "/beacon"):
+            # --tcp-only (webrun.py --insights): only the trace server's TCP address, no datagrams into the network
+            log(event="refused_tcp_only", peer=str(peer), path=url.path)
             writer.write(FORBIDDEN)
             await writer.drain()
             writer.close()
@@ -403,9 +479,12 @@ class Relay:
         self.next_client += 1
         stats = {"to_udp": 0, "to_ws": 0, "bytes_to_udp": 0, "bytes_to_ws": 0}
 
+        idle = Idle(self.idle_seconds)
+
         def to_ws(data: bytes) -> None:
             if writer.is_closing() or writer.transport.get_write_buffer_size() > MAX_BUFFERED:
                 return
+            idle.touch()
             stats["to_ws"] += 1
             stats["bytes_to_ws"] += len(data)
             write_frame(writer, 0x2, data)
@@ -415,12 +494,17 @@ class Relay:
         transport, _ = await loop.create_datagram_endpoint(lambda: UdpLeg(to_ws), remote_addr=(host, int(port_text)))
         log(event="open", client=client, peer=str(peer), to=target, udp_local=str(transport.get_extra_info("sockname")))
         reason = "closed"
-        try:
+
+        async def pump() -> str:
             while True:
                 data = await read_message(reader, writer)
+                idle.touch()
                 stats["to_udp"] += 1
                 stats["bytes_to_udp"] += len(data)
                 transport.sendto(data)
+
+        try:
+            reason = await first_of(pump(), idle.watch())
         except WebSocketClosed as error:
             reason = str(error)
         except (asyncio.IncompleteReadError, ConnectionError) as error:
@@ -433,6 +517,18 @@ class Relay:
                 writer.close()
             except Exception:
                 pass
+
+
+async def first_of(*jobs) -> str:
+    """Runs the jobs until the first ends; cancels the others. Returns that one's result, or raises its error"""
+    tasks = [asyncio.ensure_future(job) for job in jobs]
+    try:
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        return next(iter(done)).result()
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 async def main(argv=None) -> int:
@@ -451,10 +547,17 @@ async def main(argv=None) -> int:
                         help="page origin allowed to use the relay, e.g. https://games.example.com (repeatable; '*' allows any). "
                              "Pages served from the relay's own IP address, loopback or machine name are always allowed; "
                              "any other host name must be listed")
+    parser.add_argument("--tcp-only", action="store_true",
+                        help="refuse /udp and /beacon: only /tcp to the --tcp-port ports inside --allow (webrun.py --insights)")
+    parser.add_argument("--max-connections", type=int, default=MAX_CONNECTIONS,
+                        help=f"WebSockets open at once (default {MAX_CONNECTIONS}; more get 503)")
+    parser.add_argument("--idle-timeout", type=float, default=IDLE_SECONDS,
+                        help=f"seconds a WebSocket may move no message either way before it is closed (default {IDLE_SECONDS:g}; 0: none)")
     parser.add_argument("--tls-cert", help="PEM certificate: serve wss:// (an https page can only reach wss://)")
     parser.add_argument("--tls-key", help="PEM private key for --tls-cert")
     args = parser.parse_args(argv)
-    relay = Relay(args.allow or DEFAULT_ALLOW, args.origin, args.beacon_port or [14001], args.tcp_port)
+    relay = Relay(args.allow or DEFAULT_ALLOW, args.origin, args.beacon_port or [14001], args.tcp_port, args.tcp_only,
+                  args.max_connections, args.idle_timeout)
     context = None
     if args.tls_cert:
         context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
@@ -462,7 +565,8 @@ async def main(argv=None) -> int:
     server = await asyncio.start_server(relay.handle, args.bind, args.port, ssl=context)
     scheme = "wss" if context else "ws"
     log(event="listening", url=f"{scheme}://{args.bind}:{args.port}/udp?to=<ip>:<port>", allow=[str(n) for n in relay.allow],
-        tcp_ports=sorted(relay.tcp_ports))
+        tcp_ports=sorted(relay.tcp_ports), tcp_only=relay.tcp_only, max_connections=relay.max_connections,
+        idle_timeout=relay.idle_seconds)
     async with server:
         await server.serve_forever()
     return 0

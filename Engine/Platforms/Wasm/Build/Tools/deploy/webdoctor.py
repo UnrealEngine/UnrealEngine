@@ -100,6 +100,7 @@ import ipaddress
 import json
 import os
 import re
+import socket
 import sys
 import tempfile
 import threading
@@ -135,6 +136,107 @@ def mixed(page, url):
     return urllib.parse.urlsplit(page).scheme == 'https' and not secure_context(url)
 
 
+# ISEC-11867: what a hop may reach. A host the doctor checks decides its redirects (and the URLs its lists name), so a hop may
+# not go to an address more internal than the URL it was given: public < private (RFC 1918, shared 100.64/10, IPv6 ULA) <
+# loopback < link-local, unspecified, multicast or reserved (cloud metadata at 169.254.169.254). Checking a public site never
+# reaches this machine's or its network's services; checking a LAN or loopback host works as before. Only http and https
+ADDRESS_CLASSES = ('public', 'private', 'loopback', 'link-local or reserved')
+
+
+def address_rank(ip):
+    """The ADDRESS_CLASSES index of an ipaddress address"""
+    if getattr(ip, 'ipv4_mapped', None):
+        ip = ip.ipv4_mapped
+    if ip.is_loopback:
+        return 2
+    if ip.is_link_local or ip.is_unspecified or ip.is_multicast or ip.is_reserved:
+        return 3
+    if ip.is_private or ip in ipaddress.ip_network('100.64.0.0/10'):
+        return 1
+    return 0
+
+
+def host_addresses(host, resolve=None):
+    """(the ADDRESS_CLASSES indexes of a host's addresses, the addresses as strings): an address itself, or every address a
+    name resolves to; None when it does not resolve"""
+    try:
+        ip = ipaddress.ip_address(host.strip('[]'))
+        return [address_rank(ip)], [str(ip)]
+    except ValueError:
+        pass
+    try:
+        infos = (resolve or socket.getaddrinfo)(host, None)
+    except (OSError, UnicodeError):
+        return None
+    ranks, addresses = [], []
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0].split('%')[0])
+        except ValueError:
+            continue
+        ranks.append(address_rank(ip))
+        addresses.append(info[4][0])
+    return (ranks, addresses) if ranks else None
+
+
+def refused_hop(start, url, resolve=None, pins=None):
+    """Why a request to url, reached from the given URL start (a redirect, or a URL the page's files name), is refused; None
+    when it may go. start counts as its least internal address (the class it can be reached at from outside), url as its most
+    internal one. A name that does not resolve is refused: its class cannot be checked. pins: a dict that gets the addresses
+    url's name was checked at, which the connection then uses (PinnedHandler), so a second lookup cannot answer another class"""
+    target = urllib.parse.urlsplit(url)
+    if target.scheme not in ('http', 'https'):
+        return f'{url}: only http and https are followed'
+    base = host_addresses(urllib.parse.urlsplit(start).hostname or '', resolve)
+    if base is None:
+        return f'{url}: the host checked ({start}) does not resolve, so what it may reach cannot be checked'
+    checked = host_addresses(target.hostname or '', resolve)
+    if checked is None:
+        return f'{url}: its host does not resolve, so its address class cannot be checked'
+    low, rank = min(base[0]), max(checked[0])
+    if rank > low:
+        return (f'{url} is a {ADDRESS_CLASSES[rank]} address, more internal than the {ADDRESS_CLASSES[low]} host checked '
+                f'({start}): not followed (give that URL itself to check it)')
+    if pins is not None and target.hostname:
+        pins[target.hostname.lower()] = checked[1]
+    return None
+
+
+class PinnedConnection:
+    """An HTTP(S) connection to the addresses its host was checked at (refused_hop's pins), not a second lookup of its name,
+    which could answer another class. The Host header and TLS (SNI, the certificate) still use the name"""
+    def __init__(self, *args, pins=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        addresses = (pins or {}).get((self.host or '').lower())
+        if addresses:
+            def connect(address, *a, **kw):
+                error = None
+                for ip in addresses:
+                    try:
+                        return socket.create_connection((ip, address[1]), *a, **kw)
+                    except OSError as e:
+                        error = e
+                raise error
+            self._create_connection = connect
+
+
+class PinnedHTTP(PinnedConnection, http.client.HTTPConnection):
+    pass
+
+
+class PinnedHTTPS(PinnedConnection, http.client.HTTPSConnection):
+    pass
+
+
+class PinnedHandler(urllib.request.HTTPHandler, urllib.request.HTTPSHandler):
+    def http_open(self, req):
+        return self.do_open(lambda *a, **kw: PinnedHTTP(*a, pins=getattr(req, 'pins', None), **kw), req)
+
+    def https_open(self, req):
+        return self.do_open(lambda *a, **kw: PinnedHTTPS(*a, pins=getattr(req, 'pins', None), **kw), req,
+                            context=self._context)
+
+
 class Redirects(urllib.request.HTTPRedirectHandler):
     """Follows redirects as browsers do: a 308 like a 307 (urllib follows 308 only from Python 3.11 on), and never, for a
     request made for a page (request(page=...)), to a URL that page could not fetch: mixed() refuses the hop, as the
@@ -145,15 +247,29 @@ class Redirects(urllib.request.HTTPRedirectHandler):
         page = getattr(req, 'page', None)
         if page and mixed(page, newurl):
             raise urllib.error.URLError(f'redirected to {newurl}, which {page} cannot fetch (mixed content)')
+        start = getattr(req, 'start', None) or req.full_url
+        pins = {}
+        why = refused_hop(start, newurl, pins=pins)
+        if why:
+            raise urllib.error.URLError(f'redirected to {why}')
         new = super().redirect_request(req, fp, 307 if code == 308 else code, msg, headers, newurl)
         if new is not None:
             new.page = page
+            new.start = start
+            new.pins = pins
             if req.get_method() == 'HEAD':
                 new.method = 'HEAD'   # a browser's HEAD stays a HEAD across a redirect (urllib's would become a GET)
         return new
 
 
-OPENER = urllib.request.build_opener(Redirects)
+def make_opener():
+    # No proxy, whatever the environment says (ProxyHandler({}) replaces the default one that reads http_proxy/https_proxy):
+    # through a proxy the connection goes to the proxy, which looks the name up again itself, so the address the hop was
+    # checked at (PinnedHandler) would not be the one reached
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), Redirects, PinnedHandler)
+
+
+OPENER = make_opener()
 
 
 def fields(message):
@@ -167,19 +283,26 @@ def fields(message):
     return out
 
 
-def request(url, method='GET', headers=None, read=True, final_url=False, page=None, timeout=30):
+def request(url, method='GET', headers=None, read=True, final_url=False, page=None, timeout=30, start=None):
     """(status, headers as fields() gives them, body), and with final_url a fourth item: the URL that answered, after
     redirects. page: the page a subresource request is made for (mixed content is refused, on the first URL and every
     redirect, as that page's browser refuses it). read: True for the whole body, False for none, a byte count to read at most
     (so a host that answers a range with the whole file costs no more than that), or a function of the status that
     returns one of those, called once the status has arrived. A request that fails sets headers[ERROR] to the reason: with
     status 0 when no response arrived, with the response's status and headers when its body was cut short (the
-    connection dropped before Content-Length)."""
+    connection dropped before Content-Length). start: for a URL derived from what a host sent that is not a page's
+    subresource (the page's <base>), the URL checked, whose class it is held to as a subresource is (ISEC-11867)."""
     try:
         req = urllib.request.Request(url, method=method, headers=headers or {})
         req.page = page   # a subresource request made for this page: mixed content is refused on every hop
         if page and mixed(page, url):
             raise urllib.error.URLError(f'{page} cannot fetch {url} (mixed content)')
+        # every hop is held to the class of the first URL: the page's for a URL its files name, else this request's (ISEC-11867)
+        req.start = page or start or url
+        req.pins = {}
+        why = refused_hop(req.start, url, pins=req.pins) if page or start else None
+        if why:
+            raise urllib.error.URLError(why)
         with OPENER.open(req, timeout=timeout) as r:
             h = fields(r.headers)
             body = b''
@@ -722,7 +845,7 @@ def doctor(url, hash_containers=False):
     if page_ok and page_url == index_url:
         idx_s, idx_h, idx_metas, idx_final = s, h, metas, page_url
     else:
-        idx_s, idx_h, idx_body, idx_final = request(index_url, final_url=True)
+        idx_s, idx_h, idx_body, idx_final = request(index_url, final_url=True, start=given)
         idx_metas = page_metas(idx_body)[0] if is_page(idx_s, idx_h) else {}
     same = page_ok and is_page(idx_s, idx_h) and idx_metas == metas
     idx_detail = (f'{index_url}' + (f' (redirected to {idx_final})' if idx_final != index_url else '') +
@@ -745,7 +868,7 @@ def doctor(url, hash_containers=False):
     meta = metas.get('ue-sw-isolation') == '1'
     unreadable = f'; its HTML cannot be read past a point ({error})' if error and 'ue-sw-isolation' not in metas else ''
     sw_url = page_request_url('sw.js?isolate=1' if meta else 'sw.js', doc_base)[0]   # (register(swUrl()), against the document base)
-    sw_s, sw_h, _, sw_final = request(sw_url, final_url=True)
+    sw_s, sw_h, _, sw_final = request(sw_url, final_url=True, start=given)
     # The browser fetches a service worker script with redirect mode "error": a redirect fails its registration
     sw_moved = sw_final != sw_url
     sw_js = sw_s == 200 and ERROR not in sw_h and sw_h.get('content-type', '').split(';')[0].strip() in JS_TYPES and not sw_moved
@@ -2252,11 +2375,11 @@ def browser_rules_test():
     with tempfile.TemporaryDirectory() as d:   # request() itself: a redirect hop and a first URL, for an https page
         srv = serve(host(d, 'x'))
         try:
-            hop = request(f'http://127.0.0.1:{srv.server_address[1]}/x', page='https://game.example/')
-            same = request(f'http://127.0.0.1:{srv.server_address[1]}/x', page='http://game.example/')
+            hop = request(f'http://127.0.0.1:{srv.server_address[1]}/x', page='https://localhost/')
+            same = request(f'http://127.0.0.1:{srv.server_address[1]}/x', page='http://localhost/')
         finally:
             srv.stop()
-        first = request('http://192.0.2.1/x', page='https://game.example/')
+        first = request('http://192.0.2.1/x', page='https://localhost/')
     hit = 'mixed content' in hop[1].get(ERROR, '') and 'mixed content' in first[1].get(ERROR, '') and \
         'mixed content' not in same[1].get(ERROR, '')
     ok &= hit
@@ -3273,8 +3396,74 @@ def code_file_test():
     return ok
 
 
+def hop_rules_test():
+    """ISEC-11867: redirects and named URLs never reach an address more internal than the URL checked"""
+    names = {'site.example': '93.184.215.14', 'lan.example': '10.1.2.3', 'meta.example': '169.254.169.254',
+             'both.example': ['93.184.215.14', '127.0.0.1'], 'cdn.example.org': '151.101.1.1', 'localhost': '127.0.0.1'}
+    def resolve(host, _port):
+        a = names.get(host)
+        if a is None:
+            raise OSError('no such host')
+        return [(0, 0, 0, '', (x, 0)) for x in (a if isinstance(a, list) else [a])]
+    cases = [('http://site.example/', 'http://127.0.0.1:8080/x', False), ('http://site.example/', 'http://169.254.169.254/latest', False),
+             ('http://site.example/', 'http://lan.example/', False), ('http://site.example/', 'http://meta.example/', False),
+             ('http://site.example/', 'http://both.example/', False), ('http://site.example/', 'http://[::1]/', False),
+             ('http://site.example/', 'http://[::ffff:127.0.0.1]/', False), ('http://site.example/', 'file:///etc/passwd', False),
+             ('http://site.example/', 'ftp://site.example/', False), ('http://site.example/', 'https://site.example/v2/', True),
+             ('http://site.example/', 'https://cdn.example.org/', True), ('http://lan.example/', 'http://10.9.9.9/', True),
+             ('http://lan.example/', 'http://site.example/', True), ('http://127.0.0.1:8900/', 'http://127.0.0.1:8901/', True),
+             ('http://127.0.0.1:8900/', 'http://169.254.0.2/', False), ('http://localhost/', 'http://lan.example/', True),
+             ('http://site.example/', 'http://gone.example/', False), ('http://gone.example/', 'http://127.0.0.1/', False),
+             ('http://both.example/', 'http://127.0.0.1/', False), ('http://both.example/', 'http://site.example/', True)]
+    wrong = [f'{a} -> {b}' for a, b, allowed in cases if (refused_hop(a, b, resolve) is None) != allowed]
+    pins = {}
+    if refused_hop('http://site.example/', 'https://cdn.example.org/x', resolve, pins) or pins != {'cdn.example.org': ['151.101.1.1']}:
+        wrong.append(f'an allowed hop pins its checked address ({pins})')
+    # the pinned connection goes to the checked address, whatever the name answers later (a second lookup could rebind it)
+    class Answer(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+    srv = serve(Answer)
+    try:
+        req = urllib.request.Request(f'http://pinned.invalid:{srv.server_address[1]}/x')
+        req.pins = {'pinned.invalid': ['127.0.0.1']}
+        with OPENER.open(req, timeout=10) as r:
+            if r.status != 200:
+                wrong.append(f'a pinned request answers {r.status}')
+        # a proxy in the environment is not used: the request still reaches the pinned address directly (a dead proxy would fail it)
+        saved = {k: os.environ.get(k) for k in ('http_proxy', 'HTTP_PROXY', 'no_proxy', 'NO_PROXY')}
+        os.environ.update({'http_proxy': 'http://127.0.0.1:9', 'HTTP_PROXY': 'http://127.0.0.1:9', 'no_proxy': '', 'NO_PROXY': ''})
+        try:
+            req = urllib.request.Request(f'http://pinned.invalid:{srv.server_address[1]}/x')
+            req.pins = {'pinned.invalid': ['127.0.0.1']}
+            with make_opener().open(req, timeout=10) as r:
+                if r.status != 200:
+                    wrong.append(f'with a proxy in the environment, a pinned request answers {r.status}')
+        except Exception as e:
+            wrong.append(f'a proxy in the environment is used ({e})')
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+    except Exception as e:
+        wrong.append(f'a pinned request to a name that does not resolve fails ({e})')
+    finally:
+        srv.stop()
+    print(('pass' if not wrong else 'FAIL') + ' ISEC-11867: a redirect or named URL never goes more internal than the host checked'
+          + (f' ({wrong})' if wrong else ''))
+    return not wrong
+
+
 def self_test():
-    ok = page_rules_test()
+    ok = hop_rules_test()
+    ok &= page_rules_test()
     ok &= request_url_test()
     ok &= code_file_test()
     ok &= page_url_test()
