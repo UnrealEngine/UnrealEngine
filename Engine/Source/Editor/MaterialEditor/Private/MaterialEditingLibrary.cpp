@@ -106,6 +106,28 @@ static FExpressionInput* GetExpressionInputByName(UMaterialExpression* Expressio
 	return nullptr;
 }
 
+// The name of an output that has none of its own, from the channels it masks: "R", "G", "B" or "A" for one channel, and
+// "RGB" for the first three, as on a VertexColor. Empty for any other output, such as a Constant's only output.
+// GetExpressionOutputIndexByName and GetExpressionOutputName both use it, so a listed name always connects.
+static const TCHAR* GetMaskedOutputName(const FExpressionOutput& Output)
+{
+	if (!Output.Mask)
+	{
+		return TEXT("");
+	}
+
+	const int32 Channels = (Output.MaskR ? 1 : 0) | (Output.MaskG ? 2 : 0) | (Output.MaskB ? 4 : 0) | (Output.MaskA ? 8 : 0);
+	switch (Channels)
+	{
+	case 1: return TEXT("R");
+	case 2: return TEXT("G");
+	case 4: return TEXT("B");
+	case 8: return TEXT("A");
+	case 1 | 2 | 4: return TEXT("RGB");
+	default: return TEXT("");
+	}
+}
+
 static int32 GetExpressionOutputIndexByName(UMaterialExpression* Expression, const FName OutputName)
 {
 	check(Expression);
@@ -127,46 +149,23 @@ static int32 GetExpressionOutputIndexByName(UMaterialExpression* Expression, con
 	}
 	else
 	{
-		// Iterate over outputs and look for name match
-		for (int OutIdx = 0; OutIdx < ExpressionOutputs.Num(); OutIdx++)
+		// Make sure custom channel names get priority over mask names. If channel G has custom name R,
+		// it should be picked when R is used to get the output index.
+		for (int OutIdx = 0; OutIdx < ExpressionOutputs.Num() && Result == INDEX_NONE; OutIdx++)
 		{
-			bool bFoundMatch = false;
-
 			const FExpressionOutput& Output = ExpressionOutputs[OutIdx];
-			// If output name is no empty - see if it matches
-			if(!Output.OutputName.IsNone())
-			{
-				if (OutputName == Output.OutputName)
-				{
-					bFoundMatch = true;
-				}
-			}
-			// if it is empty we look for R/G/B/A
-			else
-			{
-				if (Output.MaskR && !Output.MaskG && !Output.MaskB && !Output.MaskA && OutputName == TEXT("R"))
-				{
-					bFoundMatch = true;
-				}
-				else if (!Output.MaskR && Output.MaskG && !Output.MaskB && !Output.MaskA && OutputName == TEXT("G"))
-				{
-					bFoundMatch = true;
-				}
-				else if (!Output.MaskR && !Output.MaskG && Output.MaskB && !Output.MaskA && OutputName == TEXT("B"))
-				{
-					bFoundMatch = true;
-				}
-				else if (!Output.MaskR && !Output.MaskG && !Output.MaskB && Output.MaskA && OutputName == TEXT("A"))
-				{
-					bFoundMatch = true;
-				}
-			}
-
-			// Got a match, remember the index, exit iteration
-			if (bFoundMatch)
+			if (!Output.OutputName.IsNone() && OutputName == Output.OutputName)
 			{
 				Result = OutIdx;
-				break;
+			}
+		}
+		// An output with no name of its own goes by the channels it masks.
+		for (int OutIdx = 0; OutIdx < ExpressionOutputs.Num() && Result == INDEX_NONE; OutIdx++)
+		{
+			const FExpressionOutput& Output = ExpressionOutputs[OutIdx];
+			if (Output.OutputName.IsNone() && OutputName == FName(GetMaskedOutputName(Output)))
+			{
+				Result = OutIdx;
 			}
 		}
 	}
@@ -1448,30 +1447,7 @@ UMaterialExpression* UMaterialEditingLibrary::GetMaterialPropertyInputNode(UMate
 
 static FString GetExpressionOutputName(const FExpressionOutput& Output)
 {
-	if (!Output.OutputName.IsNone())
-	{
-		return Output.OutputName.ToString();
-	}
-	else if (Output.Mask)
-	{
-		if (Output.MaskR && !Output.MaskG && !Output.MaskB && !Output.MaskA)
-		{
-			return TEXT("R");
-		}
-		else if (!Output.MaskR && Output.MaskG && !Output.MaskB && !Output.MaskA)
-		{
-			return TEXT("G");
-		}
-		else if (!Output.MaskR && !Output.MaskG && Output.MaskB && !Output.MaskA)
-		{
-			return TEXT("B");
-		}
-		else if (!Output.MaskR && !Output.MaskG && !Output.MaskB && Output.MaskA)
-		{
-			return TEXT("A");
-		}
-	}
-	return FString();
+	return Output.OutputName.IsNone() ? FString(GetMaskedOutputName(Output)) : Output.OutputName.ToString();
 }
 
 FString UMaterialEditingLibrary::GetMaterialPropertyInputNodeOutputName(UMaterial* Material, EMaterialProperty Property)
