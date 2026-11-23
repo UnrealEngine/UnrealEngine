@@ -981,12 +981,11 @@ FString FRigControlValue::ToPythonString(ERigControlType InControlType) const
 		}
 		case ERigControlType::Transform:
 		{
-			const FTransform_Float Transform = Get<FTransform_Float>();
+			const FTransform Transform = Get<FTransform_Float>().ToTransform();
 
-			return EulerTransformToPythonString(
-				Transform.GetTranslation(),
-				FRotator3f(Transform.GetRotation().Rotator()),
-				Transform.GetScale3D());
+			return FString::Printf(TEXT("%s.make_control_value_from_transform(%s)"),
+				*HierarchyName,
+				*RigVMPythonUtils::TransformToPythonString(Transform));
 		}
 		case ERigControlType::EulerTransform:
 		{
@@ -1017,10 +1016,16 @@ FString FRigControlValue::ToPythonString(ERigControlType InControlType) const
 		{
 			const FTransformNoScale_Float TransformNoScale = Get<FTransformNoScale_Float>();
 
-			return EulerTransformToPythonString(
-				TransformNoScale.GetTranslation(),
-				FRotator3f(TransformNoScale.GetRotation().Rotator()),
-				FVector3f::OneVector);
+			return FString::Printf(TEXT("%s.make_control_value_from_transform_no_scale(%s(location=[%s,%s,%s],rotation=[%s,%s,%s,%s]))"),
+				*HierarchyName,
+				*RigVMPythonUtils::StructToPythonName(FTransformNoScale::StaticStruct()),
+				*RigVMPythonUtils::FloatToPythonString(TransformNoScale.TranslationX),
+				*RigVMPythonUtils::FloatToPythonString(TransformNoScale.TranslationY),
+				*RigVMPythonUtils::FloatToPythonString(TransformNoScale.TranslationZ),
+				*RigVMPythonUtils::FloatToPythonString(TransformNoScale.RotationX),
+				*RigVMPythonUtils::FloatToPythonString(TransformNoScale.RotationY),
+				*RigVMPythonUtils::FloatToPythonString(TransformNoScale.RotationZ),
+				*RigVMPythonUtils::FloatToPythonString(TransformNoScale.RotationW));
 		}
 		default:
 		{
