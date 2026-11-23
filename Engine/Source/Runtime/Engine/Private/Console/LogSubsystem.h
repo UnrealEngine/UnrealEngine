@@ -2,16 +2,21 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "Containers/Array.h"
+#include "Containers/Map.h"
+#include "Containers/UnrealString.h"
 
-#include "ToolsetRegistry/ToolsetDefinition.h"
+#include "Misc/Optional.h"
+#include "Subsystems/EngineSubsystem.h"
+#include "ToolsetCore/ToolsetProvider.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 
-#include "LogsToolset.generated.h"
+#include "LogSubsystem.generated.h"
 
 /// Provides tools for reading the Unreal Engine output log and controlling
 /// log category verbosity.
-UCLASS(BlueprintType, MinimalAPI)
-class ULogsToolset : public UToolsetDefinition
+UCLASS()
+class ULogSubsystem : public UEngineSubsystem, public IToolsetProvider
 {
 	GENERATED_BODY()
 
@@ -32,8 +37,8 @@ public:
 	 *   can be slightly longer than this value. Pass 0 for no limit.
 	 * @return A list of matching log entries in chronological order.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", PythonCallable), Category = "LogsToolset")
-	static TArray<FString> GetLogEntries(
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", PythonCallable), Category = "LogSubsystem")
+	TArray<FString> GetLogEntries(
 		const FString& LogCategory = TEXT(""), const FString& Pattern = TEXT(""), int32 MaxEntries = 1000,
 		const FString& LogFilePath = TEXT(""), int32 MaxCharsPerEntry = 2000);
 
@@ -44,8 +49,8 @@ public:
 	 *   categories are used.
 	 * @return A sorted list of log category names, e.g. ["LogBlueprint", "LogTemp"].
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", PythonCallable), Category = "LogsToolset")
-	static TArray<FString> GetLogCategories(
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", PythonCallable), Category = "LogSubsystem")
+	TArray<FString> GetLogCategories(
 		const FString& Filter = TEXT(""), const FString& LogFilePath = TEXT(""));
 
 	/**
@@ -55,8 +60,8 @@ public:
 	 *   "Warning", "Display", "Log", "Verbose", or "VeryVerbose". Raises a script error
 	 *   if the category is not found.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", PythonCallable), Category = "LogsToolset")
-	static FString GetVerbosity(const FString& LogCategory);
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", PythonCallable), Category = "LogSubsystem")
+	FString GetVerbosity(const FString& LogCategory);
 
 	/**
 	 * Sets the verbosity level for a log category.
@@ -66,8 +71,19 @@ public:
 	 *   Raises a script error if the category is not registered or the verbosity is above its
 	 *   compile-time maximum.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", PythonCallable), Category = "LogsToolset")
-	static void SetVerbosity(const FString& LogCategory, const FString& Verbosity);
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", PythonCallable), Category = "LogSubsystem")
+	void SetVerbosity(const FString& LogCategory, const FString& Verbosity);
+
+	//~ Begin IToolsetProvider Interface
+	virtual bool UsesInstanceDispatch() const override;
+	virtual UObject* ResolveToolDispatchTarget() const override;
+	//~ End IToolsetProvider Interface
+
+	//~ Begin USubsystem Interface
+	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+	//~ End USubsystem Interface
 
 private:
 	/**
@@ -86,5 +102,7 @@ private:
 	static bool IsAllowedExternalLogPath(const FString& LogFilePath);
 	static TArray<FString> ReadLogLines(const FString& LogFilePath);
 
-	friend class FLogsToolsetSpec;
+	TOptional<UE::Toolset::FToolsetRegistration> ToolsetRegistration;
+
+	friend class FLogSubsystemSpec;
 };
