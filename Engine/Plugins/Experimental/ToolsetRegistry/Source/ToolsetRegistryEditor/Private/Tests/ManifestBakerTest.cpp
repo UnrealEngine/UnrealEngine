@@ -19,6 +19,7 @@
 #include "ToolsetRegistry/ToolAccessMode.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
+#include "ToolsetRegistryEditor/Module.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -102,6 +103,7 @@ BEGIN_DEFINE_SPEC(FManifestBakerSpec, "AIAssistant.ToolsetRegistry.ManifestBaker
 	ToolsetRegistryTest::Flags)
 	TUniquePtr<FScopedRegistration> Registration;
 	TStrongObjectPtr<UToolsetRegistryManifest> Manifest;
+	TArray<FName> ReportedPlugins;
 END_DEFINE_SPEC(FManifestBakerSpec)
 
 void FManifestBakerSpec::Define()
@@ -451,6 +453,43 @@ void FManifestBakerSpec::Define()
 		});
 	});
 
+	Describe(TEXT("cooked-runtime support inference"), [this]()
+	{
+		BeforeEach([this]()
+		{
+			ReportedPlugins.Reset();
+			// Forwards so registrations from anything else during the test still reach the editor handler.
+			UE::ToolsetRegistry::SetRuntimeToolsetPluginCallback([this](FName PluginName)
+			{
+				ReportedPlugins.Add(PluginName);
+				UE::ToolsetRegistry::Private::OnRuntimeToolsetPluginRegistered(PluginName);
+			});
+		});
+
+		AfterEach([this]()
+		{
+			UE::ToolsetRegistry::SetRuntimeToolsetPluginCallback(&UE::ToolsetRegistry::Private::OnRuntimeToolsetPluginRegistered);
+		});
+
+		It(TEXT("reports the owning plugin when a toolset with an AIRuntimeCallable tool registers"), [this]()
+		{
+			FScopedRegistration RuntimeRegistration(UManifestBakerTestToolset::StaticClass());
+			TestTrue(TEXT("Owning plugin reported"), ReportedPlugins.Contains(TestPluginName));
+		});
+
+		It(TEXT("does not report a toolset with only AICallable tools"), [this]()
+		{
+			if (!TestFalse(TEXT("Fixture not registered before the test"),
+				UToolsetRegistry::IsToolsetClassRegistered(UInterfaceOnlyToolset::StaticClass())))
+			{
+				return;
+			}
+			FScopedRegistration EditorOnlyRegistration(UInterfaceOnlyToolset::StaticClass());
+			TestTrue(TEXT("Fixture registered"),
+				UToolsetRegistry::IsToolsetClassRegistered(UInterfaceOnlyToolset::StaticClass()));
+			TestTrue(TEXT("No plugin reported"), ReportedPlugins.IsEmpty());
+		});
+	});
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

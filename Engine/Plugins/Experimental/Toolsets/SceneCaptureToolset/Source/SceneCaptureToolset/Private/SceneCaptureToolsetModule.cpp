@@ -28,7 +28,6 @@ class FSceneCaptureToolsetModule : public IModuleInterface
 		UToolsetRegistry::RegisterToolsetClass(USceneCaptureToolset::StaticClass());
 
 		UE::SceneCaptureToolset::ValidateSfgVisualizeFlagNames();
-		UToolsetRegistry::EnableCookedRuntimeSupport("SceneCaptureToolset");
 	}
 
 	virtual void ShutdownModule() override

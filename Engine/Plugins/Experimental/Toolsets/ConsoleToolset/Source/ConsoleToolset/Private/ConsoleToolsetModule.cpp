@@ -14,7 +14,6 @@ class FConsoleToolsetModule : public IModuleInterface
 	{
 		UToolsetRegistry::RegisterToolsetClass(UConsoleToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(ULogsToolset::StaticClass());
-		UToolsetRegistry::EnableCookedRuntimeSupport(TEXT("ConsoleToolset"));
 	}
 
 	void ShutdownModule()

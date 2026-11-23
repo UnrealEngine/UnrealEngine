@@ -12,8 +12,8 @@
  *
  * ToolsetRegistry ships the only instance, at /ToolsetRegistry/ToolsetManifestSeed. The seed itself
  * is empty -- it exists only so the cooker can attach FToolsetManifestCookPackageSplitter to it.
- * During cook, the splitter emits one UToolsetRegistryManifest per plugin that called
- * UToolsetRegistry::EnableCookedRuntimeSupport, at /ToolsetRegistry/ToolsetManifestSeed/_Generated_/<PluginName>.
+ * During cook, the splitter emits one UToolsetRegistryManifest per plugin that registered a toolset
+ * with AIRuntimeCallable tools, at /ToolsetRegistry/ToolsetManifestSeed/_Generated_/<PluginName>.
  */
 UCLASS(MinimalAPI)
 class UToolsetManifestSeed : public UObject

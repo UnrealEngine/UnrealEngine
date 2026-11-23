@@ -34,6 +34,7 @@
 #include "ToolsetRegistry/RunOnMainThread.h"
 #include "ToolsetRegistry/SpatialConverter.h"
 #include "ToolsetRegistry/ToolsetErrorReporting.h"
+#include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistry/ToolsetRegistrySettings.h"
 #include "ToolsetRegistry/TransformConverter.h"
 #include "ToolsetRegistry/Toolset.h"
@@ -344,6 +345,9 @@ namespace UE::ToolsetRegistry
 			{
 				UE_LOGF(LogToolsetRegistry, Display,
 					"Re-registered Toolset %ls after its class was reinstanced", *ToolsetName);
+#if WITH_EDITOR
+				Private::ReportIfRuntimeToolset(NewClass);
+#endif
 			}
 			else
 			{

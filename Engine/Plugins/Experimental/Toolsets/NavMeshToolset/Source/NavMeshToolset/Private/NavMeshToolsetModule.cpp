@@ -14,12 +14,6 @@ void FNavMeshToolsetModule::StartupModule()
 	// targets compile stubs only.
 #if WITH_RECAST && !UE_BUILD_SHIPPING
 	UToolsetRegistry::RegisterToolsetClass(UNavMeshToolset::StaticClass());
-
-	// Also register the AIRuntimeCallable tools outside the editor, where the live navmesh is.
-	// EnableCookedRuntimeSupport routes through a callback that ToolsetRegistryEditor installs in
-	// its own StartupModule; this module loads at PostEngineInit (see .uplugin) so that callback
-	// is guaranteed installed, in editors and commandlets alike, before this runs.
-	UToolsetRegistry::EnableCookedRuntimeSupport(TEXT("NavMeshToolset"));
 #elif !WITH_RECAST
 	UE_LOGF(LogNavMeshToolset, Display,
 		"NavMeshToolset tools are unavailable: this target was built without Recast (bCompileRecast=false).");
