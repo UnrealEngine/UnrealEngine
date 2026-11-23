@@ -9,6 +9,7 @@
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundPolymorphic.h"
 #include "MetasoundPrimitives.h"
+#include "TypeFamily/ChannelTypeFamily.h"
 
 // Covers IDataTypeRegistry::FindDefaultConcreteDataType with the CAT data types, from the C++ root down through the schemas.
 
@@ -96,7 +97,8 @@ TEST_CLASS(MetasoundDataTypeDefaultConcreteTests, "Audio.Metasound.DataTypeRegis
 		ASSERT_THAT(AreEqual(FName("Cat:AmbisonicsOrder1"), FindDefaultConcrete("Cat:Soundfield")));
 	}
 
-	// A default that resolves is a concrete descendant of the abstract data type.
+	// Every abstract data type resolves, and to a concrete descendant. A default chain that ends at nothing, such as a pruned
+	// schema still named as a default, would otherwise only show up as an assert on the first abstract-typed vertex.
 	TEST_METHOD(EveryDefaultIsAConcreteDescendant)
 	{
 		using namespace Metasound;
@@ -111,14 +113,44 @@ TEST_CLASS(MetasoundDataTypeDefaultConcreteTests, "Audio.Metasound.DataTypeRegis
 			}
 
 			const FName Default = FindDefaultConcrete(InInfo.DataTypeName);
+			if (Default.IsNone())
+			{
+				Problems.Add(FString::Printf(TEXT("%s resolves to nothing (its default is '%s')"),
+					*InInfo.DataTypeName.ToString(), *InInfo.DefaultConcreteDataTypeName.ToString()));
+				return;
+			}
+
 			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-			const bool bIsDescendant = !Default.IsNone() && IsCastable(Default, InInfo.DataTypeName);
+			const bool bIsDescendant = IsCastable(Default, InInfo.DataTypeName);
 			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-			if (!Default.IsNone() && (IsAbstract(Default) || !bIsDescendant))
+			if (IsAbstract(Default) || !bIsDescendant)
 			{
 				Problems.Add(FString::Printf(TEXT("%s resolves to '%s'"), *InInfo.DataTypeName.ToString(), *Default.ToString()));
 			}
 		});
+		ASSERT_THAT(IsTrue(Problems.IsEmpty(), FString::Join(Problems, TEXT("; "))));
+	}
+
+	// The channel registry keeps its own default chain, and FindConcreteChannelChecked asserts when it ends at nothing.
+	TEST_METHOD(EveryAbstractChannelFormatHasAConcreteDefault)
+	{
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		const Audio::IChannelTypeRegistry& Registry = Audio::GetChannelRegistry();
+		ASSERT_THAT(IsTrue(Registry.FindChannel("Cat:Discrete") != nullptr, TEXT("The CAT formats are registered")));
+		TArray<FString> Problems;
+		for (const TSharedRef<const Audio::FChannelTypeFamily>& Format : Registry.GetAllChannelFormats())
+		{
+			if (Format->IsAbstract() && !Registry.FindConcreteChannel(Format->GetName()))
+			{
+				TArray<FString> Chain;
+				for (const Audio::FChannelTypeFamily* Link = &Format.Get(); Link; Link = Link->GetDefaultChild())
+				{
+					Chain.Add(Link->GetName().ToString());
+				}
+				Problems.Add(FString::Join(Chain, TEXT(" -> ")) + TEXT(" -> (none)"));
+			}
+		}
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		ASSERT_THAT(IsTrue(Problems.IsEmpty(), FString::Join(Problems, TEXT("; "))));
 	}
 
