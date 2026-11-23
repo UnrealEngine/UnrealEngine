@@ -1218,6 +1218,63 @@ void UNiagaraEmitter::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 	OnPropertiesChangedDelegate.Broadcast();
 }
 
+void UNiagaraEmitter::PreEditUndo()
+{
+	Super::PreEditUndo();
+
+	// Undo and redo can replace anything RebindNotifications binds, so PostEditUndo unbinds what was bound here and binds what remains.
+	NotificationSourcesBeforeUndo.Reset();
+	for (const FVersionedNiagaraEmitterData& EmitterData : VersionData)
+	{
+		NotificationSourcesBeforeUndo.Append({ EmitterData.GraphSource.Get(), EmitterData.EmitterSpawnScriptProps.Script.Get(), EmitterData.EmitterUpdateScriptProps.Script.Get(), EmitterData.SpawnScriptProps.Script.Get(), EmitterData.UpdateScriptProps.Script.Get(), EmitterData.EditorData.Get() });
+		for (const FNiagaraEventScriptProperties& EventScriptProperties : EmitterData.EventHandlerScriptProps)
+		{
+			NotificationSourcesBeforeUndo.Add(EventScriptProperties.Script.Get());
+		}
+		for (UNiagaraSimulationStageBase* SimulationStage : EmitterData.SimulationStages)
+		{
+			if (SimulationStage)
+			{
+				NotificationSourcesBeforeUndo.Append({ SimulationStage, SimulationStage->Script.Get() });
+			}
+		}
+		for (UNiagaraRendererProperties* Renderer : EmitterData.RendererProperties)
+		{
+			NotificationSourcesBeforeUndo.Add(Renderer);		}
+	}
+}
+
+void UNiagaraEmitter::PostEditUndo()
+{
+	for (const TWeakObjectPtr<UObject>& NotificationSourcePtr : NotificationSourcesBeforeUndo)
+	{
+		UObject* NotificationSource = NotificationSourcePtr.Get();
+		if (UNiagaraScriptSourceBase* GraphSource = Cast<UNiagaraScriptSourceBase>(NotificationSource))
+		{
+			GraphSource->OnChanged().RemoveAll(this);
+		}
+		else if (UNiagaraScript* Script = Cast<UNiagaraScript>(NotificationSource))
+		{
+			Script->RapidIterationParameters.RemoveAllOnChangedHandlers(this);
+		}
+		else if (UNiagaraSimulationStageBase* SimulationStage = Cast<UNiagaraSimulationStageBase>(NotificationSource))
+		{
+			SimulationStage->OnChanged().RemoveAll(this);
+		}
+		else if (UNiagaraRendererProperties* Renderer = Cast<UNiagaraRendererProperties>(NotificationSource))
+		{
+			Renderer->OnChanged().RemoveAll(this);
+		}
+		else if (UNiagaraEditorDataBase* EditorDataBase = Cast<UNiagaraEditorDataBase>(NotificationSource))
+		{
+			EditorDataBase->OnPersistentDataChanged().RemoveAll(this);
+		}
+	}
+	NotificationSourcesBeforeUndo.Reset();
+	RebindNotifications();
+	Super::PostEditUndo();
+}
+
 void UNiagaraEmitter::PostEditChangeVersionedProperty(FPropertyChangedEvent& PropertyChangedEvent, const FGuid& Version)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);

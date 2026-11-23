@@ -56,7 +56,7 @@ struct FNiagaraMeshMICOverride
 	TObjectPtr<UMaterialInstanceConstant> ReplacementMaterial;
 };
 
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FNiagaraMeshMaterialOverride
 {
 	GENERATED_USTRUCT_BODY()
