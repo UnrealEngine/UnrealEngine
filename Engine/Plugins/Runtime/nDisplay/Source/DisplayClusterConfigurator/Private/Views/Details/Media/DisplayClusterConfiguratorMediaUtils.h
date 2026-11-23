@@ -23,11 +23,8 @@ public:
 
 public:
 
-	/** Returns media initializers */
-	const TArray<IDisplayClusterModularFeatureMediaInitializer*>& GetMediaInitializers() const
-	{
-		return MediaInitializers;
-	}
+	/** Returns the media initializers registered now */
+	TArray<IDisplayClusterModularFeatureMediaInitializer*> GetMediaInitializers() const;
 
 	/** Returns true if a media initializer can set up the media object. */
 	bool IsMediaObjectSupported(const UObject* InMediaObject) const;
@@ -61,9 +58,6 @@ public:
 	}
 
 private:
-
-	/** Media initializers (modular features) available. */
-	TArray<IDisplayClusterModularFeatureMediaInitializer*> MediaInitializers;
 
 	/** Tiled media reset to defaults event */
 	FResetToDefaultsEvent MediaResetToDefaultsEvent;

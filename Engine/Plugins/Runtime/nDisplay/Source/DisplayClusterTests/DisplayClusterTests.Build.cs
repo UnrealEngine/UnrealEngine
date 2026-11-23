@@ -15,6 +15,7 @@ public class DisplayClusterTests : ModuleRules
 				"DisplayClusterLightCardEditor",
 				"DisplayClusterLightCardExtender",
 				"DisplayClusterMedia",
+				"DisplayClusterModularFeaturesEditor",
 				"DisplayClusterOperator",
 				"DisplayClusterProjection",
 				"DisplayClusterScenePreview",

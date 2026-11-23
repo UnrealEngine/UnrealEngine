@@ -258,12 +258,6 @@ private:
 	/** List of all offscreen nodes. */
 	TSet<FString> OffscreenNodes;
 
-	/** Node-to-host map. */
-	TMap<FString, FString> NodeToHostMap;
-
-	/** Cluster nodes per host. */
-	TMap<FString, TSet<FString>> HostToNodesMap;
-
 	/** Whether user completed configuration. */
 	bool bConfigurationCompleted = false;
 

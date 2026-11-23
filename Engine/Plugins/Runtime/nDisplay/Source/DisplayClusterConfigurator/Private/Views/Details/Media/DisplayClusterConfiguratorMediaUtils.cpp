@@ -1,9 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Views/Details/Media/DisplayClusterConfiguratorMediaUtils.h"
-
-#include "IDisplayClusterModularFeatureMediaInitializer.h"
-#include "Features/IModularFeatures.h"
+#include "Views/Details/Media/DisplayClusterConfiguratorMediaTileUtils.h"
 
 #include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
@@ -23,24 +21,21 @@ FDisplayClusterConfiguratorMediaUtils& FDisplayClusterConfiguratorMediaUtils::Ge
 
 FDisplayClusterConfiguratorMediaUtils::FDisplayClusterConfiguratorMediaUtils()
 {
-	// Obtain media initializer modular features once. We don't expect any of them to be loaded dynamically in runtime.
-	IModularFeatures& ModularFeatures = IModularFeatures::Get();
-	ModularFeatures.LockModularFeatureList();
-	MediaInitializers = ModularFeatures.GetModularFeatureImplementations<IDisplayClusterModularFeatureMediaInitializer>(IDisplayClusterModularFeatureMediaInitializer::ModularFeatureName);
-	ModularFeatures.UnlockModularFeatureList();
+}
+
+TArray<IDisplayClusterModularFeatureMediaInitializer*> FDisplayClusterConfiguratorMediaUtils::GetMediaInitializers() const
+{
+	return UE::DisplayClusterConfigurator::MediaTiles::GetMediaInitializers();
 }
 
 bool FDisplayClusterConfiguratorMediaUtils::IsMediaObjectSupported(const UObject* InMediaObject) const
 {
-	return MediaInitializers.ContainsByPredicate([InMediaObject](IDisplayClusterModularFeatureMediaInitializer* Initializer)
-		{
-			return Initializer ? Initializer->IsMediaObjectSupported(InMediaObject) : false;
-		});
+	return UE::DisplayClusterConfigurator::MediaTiles::FindMediaInitializer(InMediaObject) != nullptr;
 }
 
 bool FDisplayClusterConfiguratorMediaUtils::AreMediaObjectsCompatible(const UObject* InMediaSource, const UObject* InMediaOutput) const
 {
-	return MediaInitializers.ContainsByPredicate([InMediaSource, InMediaOutput](IDisplayClusterModularFeatureMediaInitializer* Initializer)
+	return GetMediaInitializers().ContainsByPredicate([InMediaSource, InMediaOutput](IDisplayClusterModularFeatureMediaInitializer* Initializer)
 		{
 			return Initializer ? Initializer->AreMediaObjectsCompatible(InMediaSource, InMediaOutput) : false;
 		});
@@ -48,29 +43,12 @@ bool FDisplayClusterConfiguratorMediaUtils::AreMediaObjectsCompatible(const UObj
 
 bool FDisplayClusterConfiguratorMediaUtils::GetMediaPropagationTypes(const UObject* InMediaSource, const UObject* InMediaOutput, EMediaStreamPropagationType& OutPropagationTypes) const
 {
-	for (IDisplayClusterModularFeatureMediaInitializer* Initializer : MediaInitializers)
-	{
-		if (Initializer && Initializer->GetSupportedMediaPropagationTypes(InMediaSource, InMediaOutput, OutPropagationTypes))
-		{
-			return true;
-		}
-	}
-
-	return false;
+	return UE::DisplayClusterConfigurator::MediaTiles::GetMediaPropagationTypes(InMediaSource, InMediaOutput, OutPropagationTypes);
 }
 
 bool FDisplayClusterConfiguratorMediaUtils::InitializeMediaObjectForFullFrame(UObject* InMediaObject, const FMediaObjectOwnerInfo& InOwnerInfo) const
 {
-	for (IDisplayClusterModularFeatureMediaInitializer* Initializer : MediaInitializers)
-	{
-		if (Initializer && Initializer->IsMediaObjectSupported(InMediaObject))
-		{
-			Initializer->InitializeMediaObjectForFullFrame(InMediaObject, InOwnerInfo);
-			return true;
-		}
-	}
-
-	return false;
+	return UE::DisplayClusterConfigurator::MediaTiles::InitializeMediaObject(InMediaObject, InOwnerInfo, nullptr);
 }
 
 FMediaObjectOwnerInfo FDisplayClusterConfiguratorMediaUtils::GetBloomMapOwnerInfo(const FString& InCameraName, uint8 InCameraIndex)

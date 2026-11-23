@@ -45,19 +45,8 @@ protected:
 
 private:
 
-	/** Helper data provider for ICVFX cameras. */
-	bool GetOwnerData(const UDisplayClusterICVFXCameraComponent* ICVFXCameraComponent, FMediaObjectOwnerInfo& OutOwnerInfo) const;
-
-	/** Helper data provider for viewports. */
-	bool GetOwnerData(const UDisplayClusterConfigurationViewport* ViewportCfg, FMediaObjectOwnerInfo& OutOwnerInfo) const;
-
-	/** Helper data provider for cluster nodes. */
-	bool GetOwnerData(const UDisplayClusterConfigurationClusterNode* NodeCfg, FMediaObjectOwnerInfo& OutOwnerInfo) const;
-
 	/** Helper data provider for the bloom map, the only media in the root actor's own details. */
 	bool GetOwnerData(const ADisplayClusterRootActor* RootActor, FMediaObjectOwnerInfo& OutOwnerInfo) const;
-
-private:
 
 	/** Handles media source/output change callbacks */
 	void OnMediaObjectChanged();

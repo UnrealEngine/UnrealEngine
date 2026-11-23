@@ -102,6 +102,18 @@ enum class EDisplayClusterMediaTileTarget : uint8
 	ICVFXCamera
 };
 
+/** How UDisplayClusterConfiguratorEditorSubsystem::ConfigureMediaTiles lays out ICVFX tile groups (the dialog derives it from the media classes). */
+UENUM(BlueprintType)
+enum class EDisplayClusterMediaTileDistribution : uint8
+{
+	/** Use what the registered media initializer reports for OutputClass and InputClass, as the dialog does (e.g. Rivermax: Multicast, shared memory: LocalMulticast). */
+	Auto,
+	/** Each tile is sent once, by one node, to receivers on any host. */
+	Multicast,
+	/** Every host with media renders, sends and receives its own full set of tiles. */
+	LocalMulticast
+};
+
 /** Input of UDisplayClusterConfiguratorEditorSubsystem::ConfigureMediaTiles (the "Configure Tiles" dialog). */
 USTRUCT(BlueprintType)
 struct DISPLAYCLUSTERCONFIGURATOR_API FDisplayClusterMediaTileSetup
@@ -126,11 +138,19 @@ struct DISPLAYCLUSTERCONFIGURATOR_API FDisplayClusterMediaTileSetup
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "nDisplay")
 	TSubclassOf<UMediaSource> InputClass;
 
-	/** Nodes that render and send tiles; tiles are distributed across them in order. */
+	/**
+	 * ICVFX only: nodes that render and send tiles; tiles are distributed across them in order, row by row, reusing
+	 * them when there are fewer nodes than tiles (LocalMulticast: per host, in alphabetical order). A node backbuffer's
+	 * tiles are sent by the target node itself: leave this empty or list only that node.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "nDisplay")
 	TArray<FString> SendingNodeIds;
 
-	/** ICVFX only: nodes that receive the tiles; empty = every node. */
+	/** ICVFX only: nodes that receive the tiles; empty = every node. A node gets no input for the tiles it sends. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "nDisplay")
 	TArray<FString> ReceivingNodeIds;
+
+	/** ICVFX only. Auto raises if no registered media initializer supports OutputClass and InputClass. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "nDisplay")
+	EDisplayClusterMediaTileDistribution Distribution = EDisplayClusterMediaTileDistribution::Auto;
 };

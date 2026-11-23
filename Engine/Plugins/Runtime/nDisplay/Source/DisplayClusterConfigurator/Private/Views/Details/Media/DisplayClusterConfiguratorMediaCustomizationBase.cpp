@@ -2,6 +2,7 @@
 
 #include "Views/Details/Media/DisplayClusterConfiguratorMediaCustomizationBase.h"
 #include "Views/Details/Media/DisplayClusterConfiguratorMediaCustomizationCVars.h"
+#include "Views/Details/Media/DisplayClusterConfiguratorMediaTileUtils.h"
 #include "Views/Details/Media/DisplayClusterConfiguratorMediaUtils.h"
 
 #include "Components/DisplayClusterICVFXCameraComponent.h"
@@ -93,19 +94,13 @@ void FDisplayClusterConfiguratorMediaFullFrameCustomizationBase::ModifyMediaObje
 	}
 
 	// Find a suitable initializer, and let it process new media data
-	const TArray<IDisplayClusterModularFeatureMediaInitializer*> MediaInitializers = FDisplayClusterConfiguratorMediaUtils::Get().GetMediaInitializers();
-	for (IDisplayClusterModularFeatureMediaInitializer* Initializer : MediaInitializers)
+	if (IDisplayClusterModularFeatureMediaInitializer* Initializer = UE::DisplayClusterConfigurator::MediaTiles::FindMediaInitializer(NewMediaObject))
 	{
-		if (Initializer && Initializer->IsMediaObjectSupported(NewMediaObject))
-		{
-			FScopedTransaction Transaction(LOCTEXT("ResetMediaSettings", "Reset Media Settings"));
+		FScopedTransaction Transaction(LOCTEXT("ResetMediaSettings", "Reset Media Settings"));
 
-			NewMediaObject->Modify();
+		NewMediaObject->Modify();
 
-			PerformMediaInitialization(Owner, NewMediaObject, Initializer);
-
-			break;
-		}
+		PerformMediaInitialization(Owner, NewMediaObject, Initializer);
 	}
 }
 
@@ -116,8 +111,7 @@ bool FDisplayClusterConfiguratorMediaFullFrameCustomizationBase::PerformMediaIni
 
 	if (bGotOwnerData && Initializer)
 	{
-		Initializer->InitializeMediaObjectForFullFrame(MediaObject, OwnerInfo);
-		return true;
+		return UE::DisplayClusterConfigurator::MediaTiles::InitializeMediaObject(MediaObject, OwnerInfo, nullptr, Initializer);
 	}
 
 	return false;
@@ -125,17 +119,25 @@ bool FDisplayClusterConfiguratorMediaFullFrameCustomizationBase::PerformMediaIni
 
 bool FDisplayClusterConfiguratorMediaFullFrameCustomizationBase::GetOwnerData(const UObject* Owner, FMediaObjectOwnerInfo& OutOwnerInfo) const
 {
-	if (const UDisplayClusterICVFXCameraComponent* ICVFXCameraComponent = Cast<UDisplayClusterICVFXCameraComponent>(Owner))
+	if (Owner && Owner->IsA<UDisplayClusterICVFXCameraComponent>())
 	{
-		return GetOwnerData(ICVFXCameraComponent, OutOwnerInfo);
+		// Cameras are numbered among the cameras of the actor that owns them
+		const TArray<FString> ICVFXCameraNames = UE::DisplayClusterConfigurator::MediaTiles::GetICVFXCameraNames(GetOwningActor());
+		if (!UE::DisplayClusterConfigurator::MediaTiles::GetOwnerInfo(Owner, ICVFXCameraNames, OutOwnerInfo))
+		{
+			return false;
+		}
+
+		if (bBloomCameraMapMedia)
+		{
+			OutOwnerInfo = FDisplayClusterConfiguratorMediaUtils::GetBloomMapOwnerInfo(OutOwnerInfo.OwnerName, OutOwnerInfo.OwnerUniqueIdx);
+		}
+
+		return true;
 	}
-	else if (const UDisplayClusterConfigurationViewport* ViewportCfg = Cast<UDisplayClusterConfigurationViewport>(Owner))
+	else if (Owner && (Owner->IsA<UDisplayClusterConfigurationViewport>() || Owner->IsA<UDisplayClusterConfigurationClusterNode>()))
 	{
-		return GetOwnerData(ViewportCfg, OutOwnerInfo);
-	}
-	else if (const UDisplayClusterConfigurationClusterNode* NodeCfg = Cast<UDisplayClusterConfigurationClusterNode>(Owner))
-	{
-		return GetOwnerData(NodeCfg, OutOwnerInfo);
+		return UE::DisplayClusterConfigurator::MediaTiles::GetOwnerInfo(Owner, {}, OutOwnerInfo);
 	}
 	else if (const ADisplayClusterRootActor* RootActor = Cast<ADisplayClusterRootActor>(Owner))
 	{
@@ -144,132 +146,6 @@ bool FDisplayClusterConfiguratorMediaFullFrameCustomizationBase::GetOwnerData(co
 	else
 	{
 		checkNoEntry();
-	}
-
-	return false;
-}
-
-bool FDisplayClusterConfiguratorMediaFullFrameCustomizationBase::GetOwnerData(const UDisplayClusterICVFXCameraComponent* ICVFXCameraComponent, FMediaObjectOwnerInfo& OutOwnerInfo) const
-{
-	if (const AActor* const OwningActor = GetOwningActor())
-	{
-		// Get all camera components
-		TArray<UDisplayClusterICVFXCameraComponent*> ICVFXCameras;
-		OwningActor->GetComponents(ICVFXCameras);
-
-		const int32 CamerasAmount = ICVFXCameras.Num();
-		if (CamerasAmount > 0)
-		{
-			// Sort by name to always keep the same ABC-order
-			ICVFXCameras.Sort([](const UDisplayClusterICVFXCameraComponent& LHS, const UDisplayClusterICVFXCameraComponent& RHS)
-				{
-					return LHS.GetName().Compare(RHS.GetName(), ESearchCase::IgnoreCase) < 0;
-				});
-
-			FString OrigCameraName = ICVFXCameraComponent->GetName();
-			OrigCameraName.RemoveFromEnd(TEXT("_GEN_VARIABLE"));
-
-			// Find camera index in the list
-			for (uint8 CameraIdx = 0; CameraIdx < CamerasAmount; ++CameraIdx)
-			{
-				if (ICVFXCameras[CameraIdx]->GetName().Equals(OrigCameraName, ESearchCase::IgnoreCase))
-				{
-					if (bBloomCameraMapMedia)
-					{
-						OutOwnerInfo = FDisplayClusterConfiguratorMediaUtils::GetBloomMapOwnerInfo(OrigCameraName, CameraIdx);
-						return true;
-					}
-
-					OutOwnerInfo.OwnerType = FMediaObjectOwnerInfo::EMediaObjectOwnerType::ICVFXCamera;
-					OutOwnerInfo.OwnerName = OrigCameraName;
-					OutOwnerInfo.OwnerUniqueIdx = CameraIdx;
-
-					return true;
-				}
-			}
-		}
-	}
-
-	return false;
-}
-
-bool FDisplayClusterConfiguratorMediaFullFrameCustomizationBase::GetOwnerData(const UDisplayClusterConfigurationViewport* ViewportCfg, FMediaObjectOwnerInfo& OutOwnerInfo) const
-{
-	// Get cluster node that holds the viewport requested
-	if (const UDisplayClusterConfigurationClusterNode* const ClusterNodeCfg = ViewportCfg->GetTypedOuter<UDisplayClusterConfigurationClusterNode>())
-	{
-		// Find the pair that holds the viewport requested
-		for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& ViewportIt : ClusterNodeCfg->Viewports)
-		{
-			if (ViewportIt.Value == ViewportCfg)
-			{
-				// Get ABC-sorted list of the viewport IDs
-				TArray<FString> ViewportIds;
-				ClusterNodeCfg->Viewports.GenerateKeyArray(ViewportIds);
-				ViewportIds.Sort();
-
-				// Find viewport index
-				for (int32 ViewportIdx = 0; ViewportIdx < ViewportIds.Num(); ++ViewportIdx)
-				{
-					if (ViewportIds[ViewportIdx].Equals(ViewportIt.Key, ESearchCase::IgnoreCase))
-					{
-						checkSlow(ViewportIdx < TNumericLimits<uint8>::Max());
-
-						OutOwnerInfo.OwnerType = FMediaObjectOwnerInfo::EMediaObjectOwnerType::Viewport;
-						OutOwnerInfo.OwnerName = ViewportIt.Key;
-						OutOwnerInfo.OwnerUniqueIdx = static_cast<uint8>(ViewportIdx);
-
-						// Here we leverage cluster node data provider to get unique cluster node index
-						{
-							FMediaObjectOwnerInfo TempNodeInfo;
-							if (GetOwnerData(ClusterNodeCfg, TempNodeInfo))
-							{
-								OutOwnerInfo.ClusterNodeUniqueIdx = TempNodeInfo.ClusterNodeUniqueIdx;
-							}
-						}
-
-						return true;
-					}
-				}
-			}
-		}
-	}
-
-	return false;
-}
-
-bool FDisplayClusterConfiguratorMediaFullFrameCustomizationBase::GetOwnerData(const UDisplayClusterConfigurationClusterNode* NodeCfg, FMediaObjectOwnerInfo& OutOwnerInfo) const
-{
-	// Get cluster object holding the node requested
-	if (const UDisplayClusterConfigurationCluster* const ClusterCfg = NodeCfg->GetTypedOuter<UDisplayClusterConfigurationCluster>())
-	{
-		// Find the pair that holds the node requested
-		for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& NodeIt : ClusterCfg->Nodes)
-		{
-			if (NodeIt.Value == NodeCfg)
-			{
-				// Get ABC-sorted list of the cluster nodes
-				TArray<FString> NodeIds;
-				ClusterCfg->Nodes.GenerateKeyArray(NodeIds);
-				NodeIds.Sort();
-
-				// Find node index
-				for (int32 NodeIdx = 0; NodeIdx < ClusterCfg->Nodes.Num(); ++NodeIdx)
-				{
-					if (NodeIds[NodeIdx].Equals(NodeIt.Key, ESearchCase::IgnoreCase))
-					{
-						checkSlow(NodeIdx < TNumericLimits<uint8>::Max());
-
-						OutOwnerInfo.OwnerType = FMediaObjectOwnerInfo::EMediaObjectOwnerType::Backbuffer;
-						OutOwnerInfo.OwnerName = NodeIt.Key;
-						OutOwnerInfo.OwnerUniqueIdx = static_cast<uint8>(NodeIdx);
-						OutOwnerInfo.ClusterNodeUniqueIdx = static_cast<uint8>(NodeIdx);
-
-						return true;
-					}
-				}
-			}
-		}
 	}
 
 	return false;
@@ -343,8 +219,7 @@ bool FDisplayClusterConfiguratorMediaTileCustomizationBase::PerformMediaInitiali
 		{
 			if (Initializer)
 			{
-				Initializer->InitializeMediaObjectForTile(MediaObject, OwnerInfo, TilePos);
-				return true;
+				return UE::DisplayClusterConfigurator::MediaTiles::InitializeMediaObject(MediaObject, OwnerInfo, &TilePos, Initializer);
 			}
 		}
 	}

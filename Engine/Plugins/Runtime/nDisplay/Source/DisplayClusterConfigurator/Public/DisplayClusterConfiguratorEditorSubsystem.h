@@ -195,16 +195,20 @@ public:
 	// Media tiles (DisplayClusterConfiguratorEditorSubsystem_Media.cpp)
 
 	/** Lays out tiled media for a node's backbuffer or an ICVFX camera's inner frustum, like the "Configure Tiles" dialog:
-	 *  sets the split layout, creates one output (and, for ICVFX, one input) media object per tile of the given classes,
-	 *  assigns the tile groups to the nodes, and initializes stream addresses/ports with the registered media initializers.
-	 *  Replaces the target's existing tile configuration. Transacted.
+	 *  enables the target's media (and the camera's tiled split), sets the split layout, creates one output (and, for ICVFX,
+	 *  one input per receiving node) media object per tile of the given classes, assigns the tile groups to the nodes, and
+	 *  initializes stream addresses/ports with the registered media initializers (skipped when the console variable
+	 *  nDisplay.Media.MediaAutoInitialization is 0). Replaces the target's existing tile configuration. Transacted.
 	 *  Raises if the target doesn't exist, Layout is outside 1-4 x 1-4 or is 1x1 (use full-frame media), a node id is
-	 *  unknown, or a class is null or abstract. */
+	 *  unknown, a class is null or abstract, a NodeBackbuffer setup has an input class, receivers or another sender, an
+	 *  ICVFX setup has no sending node, or the nodes leave a tile without a sender or a host without a receiver. */
 	UFUNCTION(meta = (PythonCallable))
 	UE_API void ConfigureMediaTiles(UDisplayClusterBlueprint* Blueprint, const FDisplayClusterMediaTileSetup& Setup);
 
 	/** Initializes the stream addresses/ports (or shared memory names) of every media object in the asset, as the media
-	 *  details panel does when a media object is assigned. Transacted. Returns the number of media objects initialized. */
+	 *  details panel does when a media object is assigned. Transacted. Returns the number of media objects initialized:
+	 *  objects no registered initializer supports are skipped, and nothing is initialized (0) when the console variable
+	 *  nDisplay.Media.MediaAutoInitialization is 0. */
 	UFUNCTION(meta = (PythonCallable))
 	UE_API int32 InitializeMediaObjects(UDisplayClusterBlueprint* Blueprint);
 };
