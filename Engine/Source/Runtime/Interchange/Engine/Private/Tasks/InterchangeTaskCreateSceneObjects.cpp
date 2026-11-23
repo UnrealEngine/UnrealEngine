@@ -69,8 +69,8 @@ void UE::Interchange::FTaskCreateSceneObjects_GameThread::Execute()
 
 	for (UInterchangeFactoryBaseNode* FactoryNode : FactoryNodes)
 	{
-		// Don't create actors on a first import if they're disabled
-		if (!FactoryNode || !FactoryNode->IsEnabled())
+		// Don't create actors on a first import if they're disabled, or if the user opted out of them before import
+		if (!FactoryNode || !FactoryNode->IsEnabled() || FactoryNode->ShouldSkipNodeImport())
 		{
 			continue;
 		}
