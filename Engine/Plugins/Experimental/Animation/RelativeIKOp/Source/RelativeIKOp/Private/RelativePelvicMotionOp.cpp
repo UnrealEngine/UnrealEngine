@@ -1567,12 +1567,20 @@ void FIKRetargetPelvicMotionOp::ResetDebugInfo()
 
 FIKRetargetPelvicMotionOpSettings UIKRetargetPelvicMotionController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetPelvicMotionOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetPelvicMotionController::SetSettings(FIKRetargetPelvicMotionOpSettings InSettings)
 {
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetPelvicMotionOpSettings::StaticStruct(), InSettings);
 }
 
 #undef LOCTEXT_NAMESPACE

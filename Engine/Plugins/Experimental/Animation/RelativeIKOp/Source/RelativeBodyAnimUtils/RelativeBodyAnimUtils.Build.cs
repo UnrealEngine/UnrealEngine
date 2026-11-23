@@ -50,7 +50,8 @@ namespace UnrealBuildTool.Rules
 				"SkeletalMeshDescription",
 				"AnimationModifiers",
 				"AnimationBlueprintLibrary",
-				"RelativeBodyAnimInfo"
+				"RelativeBodyAnimInfo",
+				"UnrealEd"
 				}
 				);
 

@@ -10352,12 +10352,20 @@ void FIKRetargetProximityIKOp::DebugDraw(
 
 FIKRetargetProximityIKOpSettings UIKRetargetProximityIKController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetProximityIKOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetProximityIKController::SetSettings(FIKRetargetProximityIKOpSettings InSettings)
 {
-	reinterpret_cast<FIKRetargetProximityIKOpSettings*>(OpSettingsToControl)->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetProximityIKOpSettings::StaticStruct(), InSettings);
 }
 
 #undef LOCTEXT_NAMESPACE
