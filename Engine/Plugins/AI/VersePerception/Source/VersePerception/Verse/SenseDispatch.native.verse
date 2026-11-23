@@ -54,7 +54,7 @@ Perception<public> := module:
             set Woken = false
             Sleep(0.0)
 
-        @doc("Drop every undelivered event without sending it. For end-of-simulation, where the queued receivers belong to a session that is going away.")
+        @doc("Drop every undelivered event without sending it. For end-of-simulation, once the detector has drained the queue and ended its detections.")
         Clear<internal>():void =
             set Pending = array{}
 

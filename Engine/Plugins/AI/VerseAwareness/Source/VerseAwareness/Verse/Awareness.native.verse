@@ -271,7 +271,7 @@ Perception<epic_internal> := module:
                 Reevaluate()
                 Flush()
 
-        # Detectors do not send `Inactive` when they stop simulating, so nothing is kept across a simulation.
+        # Once the subscriptions are cancelled no `Inactive` can reach a record, so nothing is kept across a simulation.
         OnEndSimulation<override>():void =
             for (Subscription : Subscriptions):
                 Subscription.Cancel()

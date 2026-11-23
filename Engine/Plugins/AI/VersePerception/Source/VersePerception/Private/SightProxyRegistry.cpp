@@ -625,7 +625,7 @@ void USightProxyRegistry::UnregisterDetectorByKey(FObjectKey Key)
 		return;
 	}
 
-	// Sightings are not closed: Verse resets its own record when a detector leaves, and its delivery loop has stopped.
+	// Sightings are not closed here: the Verse detector ends the ones it delivered when it leaves.
 	if (UAIPerceptionSystem* PerceptionSystem = UAIPerceptionSystem::GetCurrent(GetWorld()))
 	{
 		PerceptionSystem->UnregisterListener(Observer);

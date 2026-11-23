@@ -238,21 +238,39 @@ Perception<public> := module:
                 Queue.WaitForWork()
                 Queue.Drain()
 
-        # The component instance is reused if its entity re-enters the scene, so clear the registration,
-        # pending events and delivery records here.
+        # Ends every detection delivered to a subscriber. The component instance is reused if its entity re-enters the scene,
+        # so clear the registration, pending events and delivery records here.
         OnEndSimulation<override>():void =
             set Simulating = false
             if (Reg := Registration?):
                 Reg.Cancel()
             set Registration = false
             set Registered = false
+            # Cleared before draining, so a subscriber added by a receiver during the drain has no sighting to replay.
             set CurrentSightings = map{}
+            # Delivers what is queued first, so every Active a subscriber holds has reached it before it is ended.
+            Queue.Drain()
+            for (End : TakeDeliveredEnds()):
+                if (IsSubscribed[End(0).Id]):
+                    End(1).Apply()
+                    End(0).Receiver.SendDown(End(1).Event)
             Queue.Clear()
-            var Reset:[]sight_subscription = array{}
-            for (S : Subscriptions):
-                set Reset = Reset + array{sight_subscription{Id := S.Id, Receiver := S.Receiver, Filter := S.Filter}}
-            set Subscriptions = Reset
             (super:)OnEndSimulation()
+
+        # Empties every subscription's delivery record, returning the subscription and the end of each Active it held.
+        TakeDeliveredEnds<private>()<transacts>:[]tuple(sight_subscription, sight_detection_end) =
+            DetectorPosition := Entity.GetGlobalTransform().Translation
+            var Ends:[]tuple(sight_subscription, sight_detection_end) = array{}
+            for (Sub : Subscriptions):
+                for (Emitter -> Held : Sub.Delivered):
+                    set Ends += array{(Sub, sight_detection_end{Event := Held, Data := Emitter.GetSightData(DetectorPosition)})}
+                set Sub.Delivered = map{}
+            Ends
+
+        # Succeeds while the subscription with this id has not been cancelled.
+        IsSubscribed<private>(Id:int)<reads><decides>:void =
+            Live := for (S : Subscriptions, S.Id = Id) { S }
+            Live.Length > 0
 
         @doc("Subscribes Receiver to sight events.\n{
             }When a `sight_detection_event` from this detector passes Filter, it is sent down to Receiver.\n{

@@ -158,20 +158,40 @@ Perception<public> := module:
                 ReconcileMeshSubscriptions()
                 Queue.Drain()
 
-        # Tear down the collide listeners and reset wiring state, so this instance works again if its
-        # entity re-enters the scene.
+        # End every detection delivered to a subscriber, tear down the collide listeners and reset wiring state,
+        # so this instance works again if its entity re-enters the scene.
         OnEndSimulation<override>():void =
+            # Torn down before draining, so a subscriber added by a receiver during the drain has no contact to replay.
+            Contacts := CurrentTouches
             TearDownMeshSubscriptions()
             # The instance is reused if its entity re-enters the scene, so leave no wiring state or
             # queued work behind. Subscriptions deliberately survive: they are what makes the reconcile
             # re-wire on resume, and clearing them would silently void every cancelable a subscriber holds.
             set Wired = false
             set MeshesDirty = false
+            # Delivers what is queued first, so every Active a subscriber holds has reached it before it is ended.
+            Queue.Drain()
+            for (End : TakeDeliveredEnds(Contacts)):
+                if (IsSubscribed[End(0).Id]):
+                    End(1).Apply()
+                    End(0).Receiver.SendDown(End(1).Event)
             Queue.Clear()
-            # The contacts and their queued events are gone, so no Inactive can follow these.
-            for (Sub : Subscriptions):
-                set Sub.Delivered = map{}
             (super:)OnEndSimulation()
+
+        # Empties every subscription's delivery record, returning the subscription and the end of each Active it held.
+        TakeDeliveredEnds<private>(Contacts:[entity]touch_contact)<transacts>:[]tuple(touch_subscription, touch_detection_end) =
+            var Ends:[]tuple(touch_subscription, touch_detection_end) = array{}
+            for (Sub : Subscriptions):
+                for (Emitter -> Held : Sub.Delivered):
+                    Data := if (Contact := Contacts[Emitter.Entity]) then Contact.Data else Held.TouchData
+                    set Ends += array{(Sub, touch_detection_end{Event := Held, Data := Data})}
+                set Sub.Delivered = map{}
+            Ends
+
+        # Succeeds while the subscription with this id has not been cancelled.
+        IsSubscribed<private>(Id:int)<reads><decides>:void =
+            Live := for (S : Subscriptions, S.Id = Id) { S }
+            Live.Length > 0
 
         @doc("Subscribe Receiver to touch events from this detector. Filter runs against each event; deciding delivers to Receiver.OnReceive (via SendDown). Cancel the returned cancelable to unsubscribe. On the first subscriber the detector wires up its mesh collision listeners.")
         Subscribe<public>(Receiver:entity, Filter:touch_filter)<transacts>:cancelable =
