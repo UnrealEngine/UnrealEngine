@@ -19,7 +19,10 @@ public:
 
 namespace UE::ToolsetRegistry::Private
 {
-	// Returns the plugins that called UToolsetRegistry::EnableCookedRuntimeSupport, sorted. Plugins
-	// that opt in after this call missed the cook's manifests and are logged as errors.
+	// Returns the plugins that registered a toolset with AIRuntimeCallable tools, sorted. Plugins
+	// that register one after this call missed the cook's manifests and are logged as errors.
 	TArray<FName> SnapshotRuntimeEnabledPluginsForCook();
+
+	// The handler this module installs with SetRuntimeToolsetPluginCallback.
+	void OnRuntimeToolsetPluginRegistered(FName PluginName);
 }

@@ -18,7 +18,7 @@
  * Splits the shared UToolsetManifestSeed to emit a UToolsetRegistryManifest per plugin at cook time.
  *
  * ToolsetRegistry commits the only seed. During cook, this splitter fires for it and generates one
- * manifest package per plugin that called UToolsetRegistry::EnableCookedRuntimeSupport, which the
+ * manifest package per plugin that registered a toolset with AIRuntimeCallable tools, which the
  * cooked runtime loads via UToolsetRegistry::RegisterToolsetClass.
  */
 class FToolsetManifestCookPackageSplitter : public ICookPackageSplitter
@@ -66,12 +66,11 @@ public:
 		}
 		else
 		{
-			// Plugin opted into cooked-runtime support but registered no valid toolsets during this cook.
+			// The plugin's runtime toolsets were unregistered before the manifest was baked.
 			// Emit an empty manifest so the cook succeeds cleanly
 			UE_LOGF(LogToolsetRegistry, Warning,
-				"Plugin '%ls' opted into cooked-runtime toolset support but registered no valid "
-				"toolsets. Emitting an empty manifest. If this plugin no longer ships runtime "
-				"toolsets, remove the EnableCookedRuntimeSupport call.",
+				"Plugin '%ls' registered a toolset with AIRuntimeCallable tools but has no registered "
+				"toolsets left to bake. Emitting an empty manifest.",
 				*PluginName.ToString());
 
 			Manifest = NewObject<UToolsetRegistryManifest>(
