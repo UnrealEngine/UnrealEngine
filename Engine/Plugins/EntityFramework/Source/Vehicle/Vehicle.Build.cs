@@ -6,7 +6,8 @@ public class Vehicle : ModuleRules
 {
 	public Vehicle(ReadOnlyTargetRules Target) : base(Target)
 	{
-		SetupVerse("/UnrealEngine.com/Vehicles", VerseScope.PublicAPI);
+		// The Vehicles module is declared explicitly in Verse so it can carry an @available attribute.
+		SetupVerse("/UnrealEngine.com", VerseScope.PublicAPI);
 
 		PublicDependencyModuleNames.AddRange(
 			new string[]
