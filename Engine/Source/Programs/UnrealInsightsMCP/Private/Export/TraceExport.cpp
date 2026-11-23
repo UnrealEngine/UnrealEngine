@@ -184,6 +184,9 @@ void PrintCommandLineUsage()
 	fprintf(stderr, "                                              needed; loaded traces survive MCP client reconnects.\n");
 	fprintf(stderr, "                                              The daemon's idle grace (UNREAL_INSIGHTS_MCP_IDLE_SHUTDOWN_S,\n");
 	fprintf(stderr, "                                              default 30 s) is that of the proxy that starts it.\n");
+	fprintf(stderr, "                                              Recording a process on another computer (trace_start's recorder)\n");
+	fprintf(stderr, "                                              is off unless UNREAL_INSIGHTS_MCP_ALLOW_REMOTE_RECORDING=1, set\n");
+	fprintf(stderr, "                                              the same way: the recorder then accepts any computer's connection.\n");
 	fprintf(stderr, "  UnrealInsightsMCP -mcp-daemon               The daemon. Started by -mcp-proxy, not meant to be run directly.\n");
 	fprintf(stderr, "  UnrealInsightsMCP -help                     This text (also -h, -?, --help).\n");
 	fprintf(stderr, "  UnrealInsightsMCP -version                  The version and build info, on stdout (also --version).\n");
