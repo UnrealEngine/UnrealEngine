@@ -23,6 +23,8 @@ enum class EMediaCaptureConversionOperation : int8
 	INVERT_ALPHA,
 	SET_ALPHA_ONE,
 	RGB10_TO_R210_444,
+	RGB10_TO_RGB10_LE_444, //~ 10-bit RGB 4:4:4 at SMPTE levels (64-940), little-endian 2:10:10:10 with red in the low bits
+	RGB10_TO_RGB10_LE_FULL_444, //~ The same word layout at full range (codes 0-1023)
 	CUSTOM, //~ If Custom used, OnCustomCapture_RenderingThread, GetCustomOutputSize and GetCustomOutputPixelFormat on the MediaCapture need to be implemented
 };
 
