@@ -398,40 +398,33 @@ TArray<FProperty*> PCGEditorScripting::Graph::GetNodePropertiesFromSettings(TSub
 	return Properties;
 }
 
-const TMap<FName, UPCGSettings*>& PCGEditorScripting::Graph::GetNodeNameToSettingsMap()
+TMap<FName, UPCGSettings*> PCGEditorScripting::Graph::GetNodeNameToSettingsMap()
 {
 	ensure(IsInGameThread());
-	static TMap<FName, UPCGSettings*> NodeNameToSettingsMap;
+	TMap<FName, UPCGSettings*> NodeNameToSettingsMap;
 
-	if (NodeNameToSettingsMap.IsEmpty())
+	TArray<UClass*> PCGSettingsClasses;
+	GetDerivedClasses(UPCGSettings::StaticClass(), PCGSettingsClasses, true);
+
+	for (UClass* PCGSettingClass : PCGSettingsClasses)
 	{
-		TArray<UClass*> PCGSettingsClasses;
-		GetDerivedClasses(UPCGSettings::StaticClass(), PCGSettingsClasses, true);
-		TMap<FName, TSubclassOf<UPCGSettings>> SettingsMap;
-		UPackage* PCGPackage = FindPackage(nullptr, TEXT("/Script/PCG"));
-		UPackage* PCGPythonInteropEditorPackage = FindPackage(nullptr, TEXT("/Script/PCGPythonInteropEditor"));
-
-		for (UClass* PCGSettingClass : PCGSettingsClasses)
+		if (PCGSettingClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Hidden))
 		{
-			if (PCGSettingClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Hidden))
-			{
-				continue;
-			}
-
-			if (!PCGSettingClass->IsInPackage(PCGPackage)
-				&& (!PCGPythonInteropEditorPackage || !PCGSettingClass->IsInPackage(PCGPythonInteropEditorPackage)))
-			{
-				continue;
-			}
-
-			UPCGSettings* PCGSettings = GetRealDefaultObject(PCGSettingClass);
-			if (!PCGSettings || !PCGSettings->bExposeToLibrary)
-			{
-				continue;
-			}
-
-			NodeNameToSettingsMap.Add(FName(*PCGSettings->GetDefaultNodeTitle().ToString()), PCGSettings);
+			continue;
 		}
+
+		if (!PCGSettingClass->HasAnyClassFlags(CLASS_Native))
+		{
+			continue;
+		}
+
+		UPCGSettings* PCGSettings = GetRealDefaultObject(PCGSettingClass);
+		if (!PCGSettings || !PCGSettings->bExposeToLibrary)
+		{
+			continue;
+		}
+
+		NodeNameToSettingsMap.Add(FName(*PCGSettings->GetDefaultNodeTitle().ToString()), PCGSettings);
 	}
 
 	return NodeNameToSettingsMap;
