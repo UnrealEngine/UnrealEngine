@@ -47,6 +47,7 @@ void FWaveTransformationEffectChain::ProcessAudio(Audio::FWaveformTransformation
 	const int32 NumBlockSamples = 1024 * InOutWaveInfo.NumChannels;
 	
 	Audio::FAlignedFloatBuffer OutputBuffer;
+	Audio::FAlignedFloatBuffer PaddedBlock;
 
 	OutputBuffer.AddUninitialized(NumBlockSamples);
 
@@ -68,12 +69,22 @@ void FWaveTransformationEffectChain::ProcessAudio(Audio::FWaveformTransformation
 
 		while(SampleIndex < InputAudio.Num())
 		{
-			InputData.InputSourceEffectBufferPtr = &InputAudio[SampleIndex];
 			SamplesToProcess = FMath::Clamp(InputAudio.Num() - SampleIndex, 0, NumBlockSamples);
+			InputData.InputSourceEffectBufferPtr = &InputAudio[SampleIndex];
+
+			// Effects get a full block, as they do when playing, so a short last block is zero-padded rather than read past
+			// the end of the audio.
+			if (SamplesToProcess < NumBlockSamples)
+			{
+				PaddedBlock.Reset();
+				PaddedBlock.AddZeroed(NumBlockSamples);
+				FMemory::Memcpy(PaddedBlock.GetData(), &InputAudio[SampleIndex], SamplesToProcess * sizeof(float));
+				InputData.InputSourceEffectBufferPtr = PaddedBlock.GetData();
+			}
 
 			EffectPtr->ProcessAudio(InputData, OutputBuffer.GetData());
 			
-			FMemory::Memcpy(InputData.InputSourceEffectBufferPtr, OutputBuffer.GetData(), SamplesToProcess * sizeof(float));
+			FMemory::Memcpy(&InputAudio[SampleIndex], OutputBuffer.GetData(), SamplesToProcess * sizeof(float));
 			SampleIndex += SamplesToProcess;
 		}
 	}
