@@ -12,6 +12,7 @@
 #include "AssetToolsModule.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "ContentBrowserDataSubsystem.h"
+#include "Editor.h"
 #include "IContentBrowserDataModule.h"
 #include "Misc/PackageName.h"
 #include "Engine/SkeletalMesh.h"
@@ -19,6 +20,7 @@
 #include "Misc/OutputDeviceNull.h"
 #include "Retargeter/IKRetargeter.h"
 #include "RigEditor/IKRigController.h"
+#include "IKRigAssetReferenceFilter.h"
 #include "IKRigEditor.h"
 #include "IKRigLogger.h"
 #include "PropertyBagDetails.h"
@@ -55,6 +57,52 @@ namespace IKRetargeterControllerPrivate
 			UE_LOGF(LogIKRigEditor, Warning, "%ls: %ls", InFunctionName, *InReason);
 		}
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: %s"), InFunctionName, *InReason));
+	}
+
+	// False, after refusing the call, when the editor's asset reference filter does not let the retargeter reference InReferencedAsset from a
+	// property with the given flags (the pickers in the editor would not offer it). Clearing a reference, and any asset when no filter is made,
+	// is allowed.
+	static bool CheckAssetReference(const TCHAR* InFunctionName, const UIKRetargeter* InRetargeter, const UObject* InReferencedAsset, const EAssetReferenceFilterProperties InProperties)
+	{
+		FString Refusal;
+		if (UE::IKRigEditor::Private::PassesAssetReferenceFilter(InRetargeter, InReferencedAsset, InProperties, Refusal))
+		{
+			return true;
+		}
+
+		RefuseScriptCall(InFunctionName, Refusal);
+		return false;
+	}
+
+	// As above, for a reference given by path, which is judged without loading the asset.
+	static bool CheckAssetReference(const TCHAR* InFunctionName, const UIKRetargeter* InRetargeter, const FSoftObjectPath& InReferencedAsset, const EAssetReferenceFilterProperties InProperties)
+	{
+		FString Refusal;
+		if (UE::IKRigEditor::Private::PassesAssetReferenceFilter(InRetargeter, InReferencedAsset, InProperties, Refusal))
+		{
+			return true;
+		}
+
+		RefuseScriptCall(InFunctionName, Refusal);
+		return false;
+	}
+
+	// The flags the editor's pickers give the asset reference filter for one of the retargeter's own properties.
+	static EAssetReferenceFilterProperties GetRetargeterPropertyFlags(const FName InPropertyName)
+	{
+		const FProperty* Property = UIKRetargeter::StaticClass()->FindPropertyByName(InPropertyName);
+		return UE::IKRigEditor::Private::GetAssetReferenceFilterProperties(MakeArrayView(&Property, Property ? 1 : 0));
+	}
+
+	static EAssetReferenceFilterProperties GetIKRigPropertyFlags(const ERetargetSourceOrTarget InSourceOrTarget)
+	{
+		// the retargeter's properties are private (its controller is a friend, these helpers are not), so they are found by name
+		return GetRetargeterPropertyFlags(InSourceOrTarget == ERetargetSourceOrTarget::Source ? FName(TEXT("SourceIKRigAsset")) : FName(TEXT("TargetIKRigAsset")));
+	}
+
+	static EAssetReferenceFilterProperties GetPreviewMeshPropertyFlags(const ERetargetSourceOrTarget InSourceOrTarget)
+	{
+		return GetRetargeterPropertyFlags(InSourceOrTarget == ERetargetSourceOrTarget::Source ? FName(TEXT("SourcePreviewMesh")) : FName(TEXT("TargetPreviewMesh")));
 	}
 
 	// Refuses a call that names a property override that does not exist, saying whether the set or the override is missing.
@@ -160,6 +208,46 @@ namespace IKRetargeterControllerPrivate
 		FMemory::Free(Scratch);
 		return bIsValue;
 	}
+
+	// False, after refusing the call, when InNewText, a value of InProperty, holds an asset reference, directly or nested in structs and
+	// containers, that differs from the one in the same place in InCurrentText and that the editor's asset reference filter does not let the
+	// retargeter reference (see UE::IKRig::ForEachChangedObjectReference). Soft references are judged by path, without loading the asset.
+	// InOuterProperties are the properties that contain InProperty, outermost first, for the flags the editor's pickers would give the filter.
+	// InNewText must be a value of the property's type (see IsTextAValueOfProperty).
+	static bool CheckAssetReferencesInText(
+		const TCHAR* InFunctionName,
+		const UIKRetargeter* InRetargeter,
+		const FProperty& InProperty,
+		TConstArrayView<const FProperty*> InOuterProperties,
+		const FString& InNewText,
+		const FString& InCurrentText)
+	{
+		void* NewValue = FMemory::Malloc(InProperty.GetSize(), InProperty.GetMinAlignment());
+		void* CurrentValue = FMemory::Malloc(InProperty.GetSize(), InProperty.GetMinAlignment());
+		InProperty.InitializeValue(NewValue);
+		InProperty.InitializeValue(CurrentValue);
+
+		bool bPasses = true;
+		const bool bHasNewValue = ImportTextIntoValue(InProperty, NewValue, InNewText);
+		const bool bHasCurrentValue = ImportTextIntoValue(InProperty, CurrentValue, InCurrentText);
+		if (bHasNewValue)
+		{
+			bPasses = UE::IKRig::ForEachChangedObjectReference(InProperty, NewValue, bHasCurrentValue ? CurrentValue : nullptr,
+				[InFunctionName, InRetargeter, InOuterProperties](const FSoftObjectPath& InReferencedAsset, TConstArrayView<const FProperty*> InPropertyChain)
+				{
+					TArray<const FProperty*, TInlineAllocator<8>> FullChain;
+					FullChain.Append(InOuterProperties.GetData(), InOuterProperties.Num());
+					FullChain.Append(InPropertyChain.GetData(), InPropertyChain.Num());
+					return CheckAssetReference(InFunctionName, InRetargeter, InReferencedAsset, UE::IKRigEditor::Private::GetAssetReferenceFilterProperties(FullChain));
+				});
+		}
+
+		InProperty.DestroyValue(NewValue);
+		InProperty.DestroyValue(CurrentValue);
+		FMemory::Free(NewValue);
+		FMemory::Free(CurrentValue);
+		return bPasses;
+	}
 }
 
 
@@ -215,7 +303,62 @@ void UIKRetargeterController::CleanAsset() const
 
 void UIKRetargeterController::SetIKRig(const ERetargetSourceOrTarget SourceOrTarget, UIKRigDefinition* IKRig) const
 {
+	using namespace IKRetargeterControllerPrivate;
+
 	FScopeLock Lock(&ControllerLock);
+
+	// the IK Rig the retargeter already has is not checked again
+	if (IKRig != Asset->GetIKRig(SourceOrTarget) && !CheckAssetReference(TEXT("SetIKRig"), Asset, IKRig, GetIKRigPropertyFlags(SourceOrTarget)))
+	{
+		return;
+	}
+
+	// the IK Rig's preview mesh is copied unless the asset reference filter refuses it; then the retargeter keeps showing the preview mesh it
+	// showed, stored as its own if it was its IK Rig's, so that it does not fall back to the refused mesh of the new IK Rig
+	TSoftObjectPtr<USkeletalMesh>& PreviewMesh = SourceOrTarget == ERetargetSourceOrTarget::Source ? Asset->SourcePreviewMesh : Asset->TargetPreviewMesh;
+	USkeletalMesh* RigPreviewMesh = IKRig ? IKRig->GetPreviewMesh() : nullptr;
+	USkeletalMesh* PreviewMeshToStore = RigPreviewMesh;
+	bool bStorePreviewMesh = IKRig != nullptr;
+	FString PreviewMeshWarning;
+	if (RigPreviewMesh && RigPreviewMesh != PreviewMesh.Get())
+	{
+		const EAssetReferenceFilterProperties PreviewMeshFlags = GetPreviewMeshPropertyFlags(SourceOrTarget);
+		FString Refusal;
+		if (!UE::IKRigEditor::Private::PassesAssetReferenceFilter(Asset, RigPreviewMesh, PreviewMeshFlags, Refusal))
+		{
+			// off the game thread the filter cannot be asked, so the whole call is refused
+			if (!IsInGameThread())
+			{
+				RefuseScriptCall(TEXT("SetIKRig"), Refusal);
+				return;
+			}
+
+			USkeletalMesh* PreviousPreviewMesh = PreviewMesh.IsNull() ? GetPreviewMesh(SourceOrTarget) : nullptr;
+			FString PreviousRefusal;
+			if (!PreviewMesh.IsNull())
+			{
+				bStorePreviewMesh = false;
+				PreviewMeshWarning = FString::Printf(TEXT("The IK Rig was set, but the retargeter keeps its preview mesh, %s, instead of the IK Rig's. %s"), *PreviewMesh.ToString(), *Refusal);
+			}
+			else if (PreviousPreviewMesh && PreviousPreviewMesh != RigPreviewMesh
+				&& UE::IKRigEditor::Private::PassesAssetReferenceFilter(Asset, PreviousPreviewMesh, PreviewMeshFlags, PreviousRefusal))
+			{
+				PreviewMeshToStore = PreviousPreviewMesh;
+				PreviewMeshWarning = FString::Printf(TEXT("The IK Rig was set, but the retargeter keeps the preview mesh it showed, %s, now stored as its own preview mesh, instead of the IK Rig's. %s"),
+					*PreviousPreviewMesh->GetPathName(), *Refusal);
+			}
+			else
+			{
+				bStorePreviewMesh = false;
+				PreviewMeshWarning = FString::Printf(TEXT("The IK Rig was set, but its preview mesh was not copied and the retargeter had no preview mesh of its own to keep, so no preview mesh is set on the retargeter (set one with SetPreviewMesh). %s"),
+					*Refusal);
+			}
+		}
+	}
+	if (!PreviewMeshWarning.IsEmpty())
+	{
+		UE_LOGF(LogIKRigEditor, Warning, "SetIKRig: %ls", *PreviewMeshWarning);
+	}
 
 	FScopedTransaction Transaction(LOCTEXT("SetIKRig_Transaction", "Set IK Rig"));
 	Asset->Modify();
@@ -224,12 +367,14 @@ void UIKRetargeterController::SetIKRig(const ERetargetSourceOrTarget SourceOrTar
 	if (SourceOrTarget == ERetargetSourceOrTarget::Source)
 	{
 		Asset->SourceIKRigAsset = IKRig;
-		Asset->SourcePreviewMesh = IKRig ? IKRig->GetPreviewMesh() : Asset->SourcePreviewMesh;
 	}
 	else
 	{
 		Asset->TargetIKRigAsset = IKRig;
-		Asset->TargetPreviewMesh = IKRig ? IKRig->GetPreviewMesh() : Asset->TargetPreviewMesh;
+	}
+	if (bStorePreviewMesh)
+	{
+		PreviewMesh = PreviewMeshToStore;
 	}
 	
 	// re-ask to fix root height for this mesh
@@ -296,6 +441,14 @@ void UIKRetargeterController::SetPreviewMesh(
 	USkeletalMesh* PreviewMesh) const
 {
 	FScopeLock Lock(&ControllerLock);
+
+	// the preview mesh the retargeter already stores is not checked again
+	const TSoftObjectPtr<USkeletalMesh>& StoredPreviewMesh = SourceOrTarget == ERetargetSourceOrTarget::Source ? Asset->SourcePreviewMesh : Asset->TargetPreviewMesh;
+	if (PreviewMesh != StoredPreviewMesh.Get()
+		&& !IKRetargeterControllerPrivate::CheckAssetReference(TEXT("SetPreviewMesh"), Asset, PreviewMesh, IKRetargeterControllerPrivate::GetPreviewMeshPropertyFlags(SourceOrTarget)))
+	{
+		return;
+	}
 
 	FScopedTransaction Transaction(LOCTEXT("SetPreviewMesh_Transaction", "Set Preview Mesh"));
 	Asset->Modify();
@@ -722,6 +875,53 @@ void UIKRetargeterController::RunOpInitialSetup(const int32 InOpIndex) const
 
 void UIKRetargeterController::AssignIKRigToAllOps(const ERetargetSourceOrTarget InSourceOrTarget, const UIKRigDefinition* InIKRig) const
 {
+	// each op decides what assigning the IK Rig changes, so the assignment is first made on a copy of the op stack, and only the references it
+	// changes in an op are checked: an op that already has the IK Rig is not checked again
+	if (InIKRig && GEditor && GEditor->OnMakeAssetReferenceFilter().IsBound())
+	{
+		TArray<FInstancedStruct> AssignedOps = Asset->RetargetOps;
+		for (int32 OpIndex = AssignedOps.Num() - 1; OpIndex >= 0; --OpIndex)
+		{
+			FIKRetargetOpBase* Op = AssignedOps[OpIndex].GetMutablePtr<FIKRetargetOpBase>();
+			if (!Op)
+			{
+				continue;
+			}
+			const FName ParentOpName = Op->GetParentOpName();
+			const FInstancedStruct* ParentOpStruct = ParentOpName.IsNone() ? nullptr : AssignedOps.FindByPredicate([ParentOpName](const FInstancedStruct& InOpStruct)
+			{
+				const FIKRetargetOpBase* CandidateOp = InOpStruct.GetPtr<FIKRetargetOpBase>();
+				return CandidateOp && CandidateOp->GetName() == ParentOpName;
+			});
+			Op->OnAssignIKRig(InSourceOrTarget, InIKRig, ParentOpStruct ? ParentOpStruct->GetPtr<FIKRetargetOpBase>() : nullptr);
+		}
+
+		for (int32 OpIndex = 0; OpIndex < AssignedOps.Num(); ++OpIndex)
+		{
+			const UScriptStruct* OpType = Asset->RetargetOps[OpIndex].GetScriptStruct();
+			const void* CurrentOp = Asset->RetargetOps[OpIndex].GetMemory();
+			const void* AssignedOp = AssignedOps[OpIndex].GetMemory();
+			if (!OpType || !CurrentOp || !AssignedOp)
+			{
+				continue;
+			}
+			for (TFieldIterator<FProperty> PropertyIt(OpType); PropertyIt; ++PropertyIt)
+			{
+				const FProperty* Property = *PropertyIt;
+				const bool bPasses = UE::IKRig::ForEachChangedObjectReference(*Property, Property->ContainerPtrToValuePtr<void>(AssignedOp), Property->ContainerPtrToValuePtr<void>(CurrentOp),
+					[this](const FSoftObjectPath& InReferencedAsset, TConstArrayView<const FProperty*> InPropertyChain)
+					{
+						return IKRetargeterControllerPrivate::CheckAssetReference(TEXT("AssignIKRigToAllOps"), Asset, InReferencedAsset,
+							UE::IKRigEditor::Private::GetAssetReferenceFilterProperties(InPropertyChain));
+					});
+				if (!bPasses)
+				{
+					return;
+				}
+			}
+		}
+	}
+
 	FScopedTransaction Transaction(LOCTEXT("RunOpInitialSetup_Label", "Run Op Initial Setup"));
 	FScopedReinitializeIKRetargeter Reinitialize(this, ERetargetRefreshMode::ProcessorAndOpStack);
 	Asset->Modify();
@@ -2670,7 +2870,8 @@ bool UIKRetargeterController::SetPropertyOverrideValue(const FName InOverrideSet
 {
 	using namespace IKRetargeterControllerPrivate;
 
-	if (!FindPropertyOverride(InOverrideSetName, InOpName, InPropertyPath))
+	const FRetargetOpPropertyOverride* PropertyOverride = FindPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
+	if (!PropertyOverride)
 	{
 		RefuseMissingPropertyOverride(TEXT("SetPropertyOverrideValue"), FindOverrideSet(InOverrideSetName) != nullptr, InOverrideSetName, InOpName, InPropertyPath);
 		return false;
@@ -2699,6 +2900,20 @@ bool UIKRetargeterController::SetPropertyOverrideValue(const FName InOverrideSet
 	if (!ImportTextIntoValue(*LeafProperty, ValuePtr, InValue))
 	{
 		RefuseScriptCall(TEXT("SetPropertyOverrideValue"), FString::Printf(TEXT("\"%s\" is not a value of %s, which is a %s."), *InValue, *InPropertyPath, *LeafProperty->GetCPPType()));
+		return false;
+	}
+
+	// the properties of the op's settings that lead to the overridden one, for the flags the editor's pickers would give the filter
+	TArray<const FProperty*, TInlineAllocator<4>> OuterProperties;
+	for (int32 SegmentIndex = 0; SegmentIndex < Segments.Num() - 1; ++SegmentIndex)
+	{
+		if (const FProperty* SegmentProperty = Segments[SegmentIndex].Property.Get())
+		{
+			OuterProperties.Add(SegmentProperty);
+		}
+	}
+	if (!CheckAssetReferencesInText(TEXT("SetPropertyOverrideValue"), Asset, *LeafProperty, OuterProperties, InValue, PropertyOverride->GetValueString()))
+	{
 		return false;
 	}
 
@@ -3619,6 +3834,14 @@ bool UIKRetargeterController::SetVariableValueType(const FName InVariableName, c
 		return false;
 	}
 
+	// the editor's variable type picker only offers the types the asset reference filter allows; the type object the variable already has is
+	// not checked again (the type object is not held by a property, so the filter is asked with no property flags)
+	if (InValueTypeObject != PropertyDesc->ValueTypeObject
+		&& !CheckAssetReference(TEXT("SetVariableValueType"), Asset, InValueTypeObject, EAssetReferenceFilterProperties::None))
+	{
+		return false;
+	}
+
 	FPropertyBagPropertyDesc NewDesc = *PropertyDesc;
 	NewDesc.ValueType = InValueType;
 	NewDesc.ValueTypeObject = InValueTypeObject;
@@ -3652,6 +3875,14 @@ bool UIKRetargeterController::SetVariableDefaultValue(const FName InVariableName
 	if (!IsTextAValueOfProperty(*VariableProperty, InValue))
 	{
 		RefuseScriptCall(TEXT("SetVariableDefaultValue"), FString::Printf(TEXT("\"%s\" is not a value of the variable %s, which is a %s."), *InValue, *InVariableName.ToString(), *VariableProperty->GetCPPType()));
+		return false;
+	}
+
+	const TValueOrError<FString, EPropertyBagResult> CurrentValue = Asset->GetVariables().Bag.GetValueSerializedString(InVariableName);
+	const FProperty* VariablesProperty = UIKRetargeter::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UIKRetargeter, Variables));
+	if (!CheckAssetReferencesInText(TEXT("SetVariableDefaultValue"), Asset, *VariableProperty, MakeArrayView(&VariablesProperty, VariablesProperty ? 1 : 0),
+		InValue, CurrentValue.HasValue() ? CurrentValue.GetValue() : FString()))
+	{
 		return false;
 	}
 
