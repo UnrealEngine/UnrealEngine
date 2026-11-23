@@ -37,6 +37,11 @@
 #include "UMGEditorModule.h"
 #include "UMGEditorProjectSettings.h"
 #include "UObject/EnumProperty.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "ImageUtils.h"
+#include "Misc/FileHelper.h"
+#include "Misc/ScopeExit.h"
+#include "Serialization/BufferArchive.h"
 #include "UObject/ScriptInterface.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditor.h"
@@ -2686,6 +2691,78 @@ FUMGWidgetInfo UWidgetBlueprintEditorSubsystem::GetWidgetInfo(UWidget* Widget, U
 	Info.bIsVariable = Widget->bIsVariable;
 	Info.bInherited = false;
 	return Info;
+}
+
+// ============================================================================
+// Preview export
+// ============================================================================
+
+bool UWidgetBlueprintEditorSubsystem::ExportWidgetPreviewToPNG(UWidgetBlueprint* WidgetBlueprint, const FString& Filename, FText& OutErrorMessage)
+{
+	if (!WidgetBlueprint)
+	{
+		OutErrorMessage = LOCTEXT("ExportWidgetBlueprint_NoBlueprint", "WidgetBlueprint is required.");
+		return false;
+	}
+
+	if (Filename.TrimStartAndEnd().IsEmpty())
+	{
+		OutErrorMessage = LOCTEXT("ExportWidgetBlueprint_NoFilename", "Filename is required.");
+		return false;
+	}
+
+	if (!WidgetBlueprint->GeneratedClass)
+	{
+		OutErrorMessage = FText::Format(LOCTEXT("ExportWidgetBlueprint_NoGeneratedClass", "'{0}' has no generated class. Compile it first."), FText::FromString(WidgetBlueprint->GetName()));
+		return false;
+	}
+
+	// Without an open editor there is no designer preview, so render a design time instance like the Content Browser thumbnail renderer does.
+	FWidgetBlueprintEditor* BlueprintEditor = Private::GetWidgetBlueprintEditorIfOpen(WidgetBlueprint);
+	UUserWidget* EditorPreview = BlueprintEditor ? BlueprintEditor->GetPreview() : nullptr;
+	UUserWidget* PreviewWidget = EditorPreview ? EditorPreview : FWidgetBlueprintEditorUtils::CreateUserWidgetFromBlueprint(
+		GEditor->GetEditorWorldContext().World(),
+		WidgetBlueprint,
+		FWidgetBlueprintEditorUtils::FCreateWidgetFromBlueprintParams{ EWidgetDesignFlags::Designing | EWidgetDesignFlags::ExecutePreConstruct });
+	ON_SCOPE_EXIT
+	{
+		if (PreviewWidget != EditorPreview)
+		{
+			FWidgetBlueprintEditorUtils::DestroyUserWidget(PreviewWidget);
+		}
+	};
+
+	UTextureRenderTarget2D* RenderTarget2D = NewObject<UTextureRenderTarget2D>();
+	if (!FWidgetBlueprintEditorUtils::DrawSWidgetInRenderTarget(PreviewWidget, RenderTarget2D).IsSet())
+	{
+		OutErrorMessage = LOCTEXT("ExportWidgetBlueprint_ImageSourceFailedToCreate", "Failed to create image source.");
+		return false;
+	}
+
+	FBufferArchive Buffer;
+	if (!FImageUtils::ExportRenderTarget2DAsPNG(RenderTarget2D, Buffer))
+	{
+		OutErrorMessage = LOCTEXT("ExportWidgetBlueprint_EncodeFailed", "Failed to encode the preview as PNG.");
+		return false;
+	}
+
+	if (!FFileHelper::SaveArrayToFile(Buffer, *Filename))
+	{
+		OutErrorMessage = FText::Format(LOCTEXT("ExportWidgetBlueprint_WriteFailed", "Failed to write '{0}'."), FText::FromString(Filename));
+		return false;
+	}
+	return true;
+}
+
+bool UWidgetBlueprintEditorSubsystem::ExportWidgetPreviewToPNG(UWidgetBlueprint* WidgetBlueprint, const FString& Filename)
+{
+	FText ErrorMessage;
+	if (!ExportWidgetPreviewToPNG(WidgetBlueprint, Filename, ErrorMessage))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("ExportWidgetPreviewToPNG: %s"), *ErrorMessage.ToString()));
+		return false;
+	}
+	return true;
 }
 
 // ============================================================================
