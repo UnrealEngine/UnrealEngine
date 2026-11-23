@@ -35,6 +35,14 @@ public:
 	/** Ends the drag: stops listening and deletes the imports it did not leave in the level. */
 	void Finish();
 
+	/**
+	 * The file to import into Folder: File itself, or a copy beside it whose name nothing in Folder has yet. Interchange
+	 * puts what a file makes in a folder named after the file, whatever name the task asks for, so a second drag of one
+	 * file would collide with what the first made and import nothing. The copy takes the file's Content Credentials
+	 * sidecar along. A name already used on disk beside File is skipped, so no file there is replaced.
+	 */
+	static FString MakeUniqueSource(const FString& File, const FString& Folder);
+
 	const TArray<FString>& GetFiles() const
 	{
 		return Files;
