@@ -253,7 +253,7 @@ public:
 
 	static inline FVulkanCommandListContext& Get(FRHICommandListBase& RHICmdList)
 	{
-		return static_cast<FVulkanCommandListContext&>(RHICmdList.GetContext().GetLowestLevelContext());
+		return static_cast<FVulkanCommandListContext&>(RHICmdList.GetComputeContext().GetLowestLevelContext());
 	}
 
 	inline bool IsImmediate() const
