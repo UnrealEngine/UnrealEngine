@@ -83,8 +83,14 @@ public:
 	/** Save a pose of selected Controls*/
 	TSharedPtr< FUICommandInfo > SavePose;
 
-	/** Save a pose of every Control on the rig*/
+	/** Save the whole pose of the rig, both local and world */
 	TSharedPtr< FUICommandInfo > SaveWholePose;
+
+	/** Paste the saved world-space pose */
+	TSharedPtr< FUICommandInfo > PasteSelectedWorldPose;
+
+	/** Paste the saved world-space pose relative to the last selected Control */
+	TSharedPtr< FUICommandInfo > PasteSelectedWorldPoseRelative;
 
 	/** Select Controls in saved Pose*/
 	TSharedPtr< FUICommandInfo > SelectPose;

@@ -407,7 +407,7 @@ void FControlRigControlPose::PastePoseInternal(UControlRig* ControlRig, bool bDo
 	TArray<FRigControlElement*> SortedControls = ControlRig->GetHierarchy()->GetElementsOfType<FRigControlElement>(true, true);
 
 	const bool bDoLocal = true;
-	const bool bSetupUndo = false;
+	const bool bSetupUndo = PasteContext.bSetupUndo;
 	URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
 
 	FRigPose ControlsAfterBackwardsSolve;
