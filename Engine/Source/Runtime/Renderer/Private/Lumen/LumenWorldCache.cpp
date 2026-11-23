@@ -645,9 +645,10 @@ class FLumenWorldCacheTracePaths : public FLumenHardwareRayTracingShaderBase
 	class FTracePathsPass : SHADER_PERMUTATION_ENUM_CLASS("TRACE_PATHS_PASS", LumenWorldCache::ETracePathsPass);
 	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FDebugMode, FTracePathsPass>;
 
-	static Lumen::EThreadGroupShape GetThreadGroupShape()
+	// BookmarkResolve runs over a linear list of material sorted path vertices, all other passes over 2d tiles of paths
+	static Lumen::EThreadGroupShape GetThreadGroupShape(const FPermutationDomain& PermutationVector)
 	{
-		return Lumen::EThreadGroupShape::Tile2D;
+		return PermutationVector.Get<FTracePathsPass>() == LumenWorldCache::ETracePathsPass::BookmarkResolve ? Lumen::EThreadGroupShape::Linear : Lumen::EThreadGroupShape::Tile2D;
 	}
 
 	static constexpr int32 BookmarkResolveDispatchStride = 1024;
@@ -701,9 +702,6 @@ class FLumenWorldCacheTracePaths : public FLumenHardwareRayTracingShaderBase
 		if (PermutationVector.Get<FTracePathsPass>() == LumenWorldCache::ETracePathsPass::BookmarkResolve)
 		{
 			OutEnvironment.SetDefine(TEXT("BOOKMARK_RESOLVE_DISPATCH_STRIDE"), BookmarkResolveDispatchStride);
-
-			// BookmarkResolve runs over a linear list of material sorted path vertices
-			OutEnvironment.SetDefine(TEXT("RAY_TRACING_RAYGEN_THREAD_GROUP_TILE_2D"), 0);
 		}
 
 		if (PermutationVector.Get<FDebugMode>())
@@ -753,9 +751,9 @@ class FLumenWorldCacheDirectLighting : public FLumenHardwareRayTracingShaderBase
 	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FDebugMode, FSortedVertexList>;
 
 	// Without the sorted path list a thread group covers a 2d tile of path vertices
-	static Lumen::EThreadGroupShape GetThreadGroupShape()
+	static Lumen::EThreadGroupShape GetThreadGroupShape(const FPermutationDomain& PermutationVector)
 	{
-		return Lumen::EThreadGroupShape::Tile2D;
+		return PermutationVector.Get<FSortedVertexList>() ? Lumen::EThreadGroupShape::Linear : Lumen::EThreadGroupShape::Tile2D;
 	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType)
@@ -1076,8 +1074,6 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 		FRDGBufferRef SortedVertexListAllocator = nullptr;
 		FRDGBufferRef SortedVertexList = nullptr;
 
-		const FIntPoint InlineThreadGroupSize = FLumenWorldCacheTracePathsCS::GetThreadGroupSize(View.GetShaderPlatform());
-
 		FLumenWorldCacheTracePaths::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenWorldCacheTracePaths::FParameters>();
 		SetLumenHardwareRayTracingSharedParameters(GraphBuilder, View, TracingParameters, &PassParameters->SharedParameters);
 		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
@@ -1118,7 +1114,7 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 					View,
 					TracePermutationVector,
 					TraceParameters,
-					FComputeShaderUtils::GetGroupCount(NumPaths2D, InlineThreadGroupSize),
+					FComputeShaderUtils::GetGroupCount(NumPaths2D, FLumenWorldCacheTracePathsCS::GetThreadGroupSize(View.GetShaderPlatform(), TracePermutationVector)),
 					ComputePassFlags);
 			}
 
@@ -1241,7 +1237,7 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 					View,
 					LastBouncePermutationVector,
 					LastBounceParameters,
-					FComputeShaderUtils::GetGroupCount(NumPaths2D, InlineThreadGroupSize),
+					FComputeShaderUtils::GetGroupCount(NumPaths2D, FLumenWorldCacheTracePathsCS::GetThreadGroupSize(View.GetShaderPlatform(), LastBouncePermutationVector)),
 					ComputePassFlags);
 			}
 		}
@@ -1271,7 +1267,7 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 			DirectLightingPermutationVector.Set<FLumenWorldCacheDirectLighting::FDebugMode>(bDebug);
 			DirectLightingPermutationVector.Set<FLumenWorldCacheDirectLighting::FSortedVertexList>(bSortedVertexList);
 
-			const FIntPoint DirectLightingThreadGroupSize = FLumenWorldCacheDirectLightingCS::GetThreadGroupSize(View.GetShaderPlatform());
+			const FIntPoint DirectLightingThreadGroupSize = FLumenWorldCacheDirectLightingCS::GetThreadGroupSize(View.GetShaderPlatform(), DirectLightingPermutationVector);
 			const int32 DirectLightingGroupSize = DirectLightingThreadGroupSize.X * DirectLightingThreadGroupSize.Y;
 
 			FLumenWorldCacheDirectLightingCS::AddLumenRayTracingDispatch(
