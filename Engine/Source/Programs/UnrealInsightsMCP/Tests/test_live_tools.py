@@ -1,10 +1,12 @@
 """The trace-live toolset without a target: the daemon hosts MessageBus (GEngineLoop.PreInit, messaging started on the
 first live call, its log lines in the daemon log) and leaves on its grace afterwards; describe_toolset lists the nine
 live tools; they wait as long as they are asked; their arguments, the control tools' too (trace_start's destination and
-its arguments), are checked by JSON type in both server modes; the single-process server and a daemon with
-UNREAL_INSIGHTS_MCP_ENABLE_MESSAGING=0 refuse the live tools; the idle daemon stays small (the task graph's workers are
+its arguments, the recorder's included), are checked by JSON type in both server modes; the single-process server and a daemon with
+UNREAL_INSIGHTS_MCP_ENABLE_MESSAGING=0 refuse the live tools; recording a target on another computer is off unless
+UNREAL_INSIGHTS_MCP_ALLOW_REMOTE_RECORDING allows it; the idle daemon stays small (the task graph's workers are
 capped). test_live_target.py runs them against a real target. Any platform."""
 import json
+import os
 import time
 import uuid
 
@@ -17,6 +19,9 @@ require_exe()
 UNKNOWN_INSTANCE = str(uuid.uuid4())
 # Parses as a GUID but is not a valid one: as a trace_targets filter it would list every instance.
 ZERO_INSTANCE = str(uuid.UUID(int=0))
+# The daemon's log line when messaging starts tells whether the recorder takes a target on another computer.
+REMOTE_OFF = "recording a target on another computer is off (UNREAL_INSIGHTS_MCP_ALLOW_REMOTE_RECORDING)"
+REMOTE_ON = "recording a target on another computer is on (UNREAL_INSIGHTS_MCP_ALLOW_REMOTE_RECORDING)"
 LIVE_TOOLS = ["trace_targets", "trace_target_status", "trace_start", "trace_stop", "trace_channels", "trace_pause",
               "trace_resume", "trace_bookmark", "trace_screenshot"]
 
@@ -70,7 +75,17 @@ MALFORMED = [
     # The control tools: a destination named, with the arguments of that destination only; channel names in arrays.
     ("trace_start", {"destination": "file", "path": "a.utrace"}),
     ("trace_start", {"instance_id": UNKNOWN_INSTANCE}),
-    ("trace_start", {"instance_id": UNKNOWN_INSTANCE, "destination": "recorder"}),
+    ("trace_start", {"instance_id": UNKNOWN_INSTANCE, "destination": "nowhere"}),
+    ("trace_start", {"instance_id": UNKNOWN_INSTANCE, "destination": "recorder", "host": "127.0.0.1"}),
+    ("trace_start", {"instance_id": UNKNOWN_INSTANCE, "destination": "recorder", "path": "Profiling/"}),
+    ("trace_start", {"instance_id": UNKNOWN_INSTANCE, "destination": "recorder", "truncate": "yes"}),
+    ("trace_start", {"instance_id": UNKNOWN_INSTANCE, "destination": "recorder", "path": "../outside"}),
+    ("trace_start", {"instance_id": UNKNOWN_INSTANCE, "destination": "recorder", "path": "a/../../outside.utrace"}),
+    ("trace_start", {"instance_id": UNKNOWN_INSTANCE, "destination": "recorder", "path": "~/../../outside"}),
+    ("trace_start", {"instance_id": UNKNOWN_INSTANCE, "destination": "recorder", "path": "a\\..\\..\\outside"}),
+    ("trace_start", {"instance_id": UNKNOWN_INSTANCE, "destination": "recorder", "path": "name\u0000.utrace"}),
+    ("trace_start", {"instance_id": UNKNOWN_INSTANCE, "destination": "file", "path": "name\u0000.utrace"}),
+    ("trace_start", {"instance_id": UNKNOWN_INSTANCE, "destination": "recorder", "path": "name\x7f.utrace"}),
     ("trace_start", {"instance_id": UNKNOWN_INSTANCE, "destination": "file"}),
     ("trace_start", {"instance_id": UNKNOWN_INSTANCE, "destination": "host"}),
     ("trace_start", {"instance_id": UNKNOWN_INSTANCE, "destination": "file", "path": "a", "host": "127.0.0.1"}),
@@ -104,6 +119,9 @@ MALFORMED = [
     ("trace_stop", {"instance_id": UNKNOWN_INSTANCE, "auto_open": True, "open_options": {"include_memory": "yes"}}),
     ("trace_channels", {"instance_id": UNKNOWN_INSTANCE, "enable": ["Cpu"], "disable": ["Cpus"]}),
 ]
+if os.name == "nt":
+    # A drive-relative path names a file in the drive's current folder: neither under Recordings nor a full path.
+    MALFORMED.append(("trace_start", {"instance_id": UNKNOWN_INSTANCE, "destination": "recorder", "path": "C:..\\outside"}))
 MALFORMED_TEXT = [("trace_targets", '{"wait_s": inf}'), ("trace_targets", '{"wait_s": nan}')]
 
 
@@ -140,16 +158,21 @@ check(UNKNOWN_INSTANCE.upper() in tool_error(status).upper() and "did not answer
 stopped, seconds = live(p, 13, "trace_stop", {"instance_id": UNKNOWN_INSTANCE, "wait_s": 1})
 check("did not answer" in tool_error(stopped) and 0.9 <= seconds < 10,
       f"and so is a control tool, trace_stop, before it sends anything ({seconds:.2f} s: {tool_error(stopped)[:80]})")
+recorded, seconds = live(p, 14, "trace_start", {"instance_id": UNKNOWN_INSTANCE, "destination": "recorder", "wait_s": 1})
+recordings = os.path.join(state, "Recordings")
+check("did not answer" in tool_error(recorded) and 0.9 <= seconds < 10 and not (os.path.isdir(recordings) and os.listdir(recordings)),
+      f"and trace_start to the recorder, which creates no file for an instance that does not answer ({seconds:.2f} s: {tool_error(recorded)[:80]})")
 log = daemon_log(state)
 check("Live trace control: messaging started" in log and "LogUdpMessaging" in log,
       "the daemon log reports that messaging started, and carries the engine's log lines")
+check(REMOTE_OFF in log, f"recording a target on another computer is off by default, as the log says ('{REMOTE_OFF}')")
 
 section("the arguments are checked by JSON type, in the daemon")
 codes = malformed_codes(p, 100)
 check(codes == [-32602] * len(codes),
       f"a wait_s out of 0..30, a string, inf or nan; an instance_id that is no GUID or the zero GUID; a pid that is no positive integer; "
       f"session_id or another unknown argument; no instance_id; trace_start without a destination or with another destination's "
-      f"arguments; a path that names a folder or only an extension; channels that are no array of names; a control tool's wait_s of 0; open_options without auto_open, with an "
+      f"arguments; a path that names a folder or only an extension; a relative recorder path that leads out of the Recordings folder; a path with a NUL or a DEL; channels that are no array of names; a control tool's wait_s of 0; open_options without auto_open, with an "
       f"option trace_open does not have, or of the wrong type; enable and disable naming one channel (as the controller matches): "
       f"all -32602 ({len(codes)} calls: {sorted(set(codes), key=str)})")
 
@@ -189,5 +212,16 @@ check("switched off" in tool_error(refused) and "Live trace control is off" in d
       f"trace_targets is a tool error, and the daemon log says the live tools are off ({tool_error(refused)[:80]})")
 off.close()
 stop_daemons(off_state)
+
+section("UNREAL_INSIGHTS_MCP_ALLOW_REMOTE_RECORDING=1 lets the recorder take a target on another computer")
+remote_state = fresh_state("live_tools_remote")
+remote = Proxy(env_for(remote_state, "live-tools-remote", grace=3, UNREAL_INSIGHTS_MCP_ALLOW_REMOTE_RECORDING="1"))
+need(remote.rpc(1, "initialize", INIT, timeout=60), "the proxy answers initialize")
+listed, _ = live(remote, 10, "trace_targets", {"wait_s": 0})
+log = daemon_log(remote_state)
+check(isinstance(tool_json(listed).get("instances"), list) and REMOTE_ON in log and REMOTE_OFF not in log,
+      f"the daemon log says it is on ('{REMOTE_ON}')")
+remote.close()
+stop_daemons(remote_state)
 
 report()

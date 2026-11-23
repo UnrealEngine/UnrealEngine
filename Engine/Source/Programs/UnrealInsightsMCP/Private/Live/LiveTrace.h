@@ -20,9 +20,19 @@ namespace UE::InsightsMCP::LiveTrace
 {
 	/**
 	 * Makes the live tools available; the daemon calls it once GEngineLoop.PreInit has run. Reads the kill switch,
-	 * UNREAL_INSIGHTS_MCP_ENABLE_MESSAGING (off when "0", "false", "off" or "no", in any case).
+	 * UNREAL_INSIGHTS_MCP_ENABLE_MESSAGING (off when "0", "false", "off" or "no", in any case), and
+	 * UNREAL_INSIGHTS_MCP_ALLOW_REMOTE_RECORDING (on when "1", "true", "on" or "yes", in any case; off by default): whether
+	 * trace_start's recorder takes a target on another computer. For one, the recorder listens on every interface and
+	 * keeps the first connection, from whichever computer, so it is the user's choice. The setting is that of the
+	 * environment the daemon starts in: the MCP configuration of the proxy that starts it.
 	 */
 	void EnableInDaemon();
+
+	/**
+	 * Whether a path is relative on this platform: on Windows without a drive and without a leading slash or backslash,
+	 * elsewhere unless it starts with a slash.
+	 */
+	[[nodiscard]] bool IsRelativePath(const FString& Path);
 
 	/** Why the live tools cannot run in this process (the single-process server, or switched off); empty when they can. */
 	[[nodiscard]] FString GetUnavailableReason();
@@ -48,7 +58,9 @@ namespace UE::InsightsMCP::LiveTrace
 	 *
 	 * @return JSON: {wait_s, instances:[{instance_id, session_id, instance_name, pid, device, platform, instance_type,
 	 *               build_date, changelist, current_level, play_has_begun, trace_system_status, is_tracing, is_paused,
-	 *               endpoint, trace_guid, tail_size_bytes, enabled_channel_count, last_seen_s}]}. pid and the session
+	 *               endpoint, trace_guid, tail_size_bytes, enabled_channel_count, last_seen_s, recorder (while the
+	 *               instance traces to this daemon's recorder, or that recorder still writes its file: {file, state,
+	 *               bytes_received})}]}. pid and the session
 	 *               fields are absent until the session service has answered, tail_size_bytes until the settings
 	 *               have, and enabled_channel_count until the channels have.
 	 */
@@ -74,6 +86,8 @@ namespace UE::InsightsMCP::LiveTrace
 		File,
 		/** A trace server, at host[:port] as the target reaches it. */
 		Host,
+		/** The daemon's recorder (TraceRecorder.h): the target sends its trace here, and the daemon writes it to a local file. */
+		Recorder,
 	};
 
 	/** trace_start's arguments, as parsed. */
@@ -82,7 +96,11 @@ namespace UE::InsightsMCP::LiveTrace
 		FString InstanceId;
 		EDestination Destination = EDestination::File;
 
-		/** Destination File: the file's path on the target's machine (a relative one goes under its Profiling folder). */
+		/**
+		 * Destination File: the file's path on the target's machine (a relative one goes under its Profiling folder).
+		 * Destination Recorder: the local file's path (a relative one goes under the Recordings folder of the daemon's
+		 * state directory); empty for a name made of the time and the instance's name, in that folder.
+		 */
 		FString Path;
 
 		/** Destination Host: host[:port] of the trace server. */
@@ -99,7 +117,8 @@ namespace UE::InsightsMCP::LiveTrace
 
 		/**
 		 * Destination File: overwrites an existing file. The runtime keeps this on once told (here, or by its
-		 * -tracefiletrunc argument), so its later traces overwrite existing files too.
+		 * -tracefiletrunc argument), so its later traces overwrite existing files too. Destination Recorder: overwrites an
+		 * existing local file.
 		 */
 		bool bTruncate = false;
 
@@ -108,9 +127,14 @@ namespace UE::InsightsMCP::LiveTrace
 
 	/**
 	 * Starts a trace on an instance that is not tracing (the File or Send command), then waits for a status that shows it
-	 * tracing to the destination requested, and for channel states that show the channels the start turns on.
+	 * tracing to the destination requested, and for channel states that show the channels the start turns on. For the
+	 * recorder, a recorder starts listening first, and the instance is told to send its trace to it: for a process on
+	 * this computer, to 127.0.0.1, where alone the recorder listens; otherwise to this computer's address, the recorder
+	 * listening on every interface. Whether the process runs here comes from its session service, which gets up to 3 s
+	 * (within WaitSeconds) to answer.
 	 *
-	 * @return JSON: {instance_id, is_tracing, is_paused, destination, endpoint, trace_guid, include_history,
+	 * @return JSON: {instance_id, is_tracing, is_paused, destination, endpoint, trace_guid, include_history, recorder
+	 *               (destination recorder: {file, listen_address, state, bytes_received}),
 	 *               enabled_channels[], newly_enabled_channels[] (off before, on now); only when there are some:
 	 *               unknown_channels[] (requested names, and members of requested presets, that are no channel),
 	 *               read_only_channels[] (requested channels, and members of requested presets, that only the command
@@ -131,7 +155,8 @@ namespace UE::InsightsMCP::LiveTrace
 
 		/**
 		 * Set for auto_open: loads the trace file, returning trace_open's result (JSON), or false with its error. Used only
-		 * for a file trace of an instance on this computer, or on a network path, once its size is steady.
+		 * for a file trace of an instance on this computer, or on a network path, once its size is steady, and for a
+		 * recorder's file once the recorder has closed it.
 		 */
 		TFunction<bool(const FString& FilePath, FString& OutResult)> OpenTraceFile;
 
@@ -140,9 +165,12 @@ namespace UE::InsightsMCP::LiveTrace
 
 	/**
 	 * Stops the instance's trace, however it started (launch arguments, trace_start, a console command, Unreal Insights),
-	 * then waits for a status that shows it not tracing. The process keeps running.
+	 * then waits for a status that shows it not tracing, and for a recorder trace, for the recorder to close its file.
+	 * The process keeps running.
 	 *
-	 * @return JSON: {instance_id, stopped, destination (file, host, secure, relay, or unknown when the status names none),
+	 * @return JSON: {instance_id, stopped, destination (file, host, recorder for this daemon's recorder, secure, relay,
+	 *               or unknown when the status names none), recorder (destination recorder: {file, state,
+	 *               bytes_received, file_size, ended_by, error}),
 	 *               endpoint (where the trace went),
 	 *               on_this_computer (once the session service has answered), is_tracing; for a paused trace, was_paused
 	 *               and a warning (the runtime forgets the paused channels at the stop, so they stay off); with
@@ -199,7 +227,11 @@ namespace UE::InsightsMCP::LiveTrace
 	[[nodiscard]] FString Bookmark(const FString& InstanceId, const FString& Label, double WaitSeconds, bool& bOutIsError);
 	[[nodiscard]] FString Screenshot(const FString& InstanceId, const FString& Name, bool bShowUI, double WaitSeconds, bool& bOutIsError);
 
-	/** Releases the trace controller and the session manager; must run before FEngineLoop::AppPreExit. */
+	/**
+	 * Stops the recorder traces first, so that their files are complete: their instances get a stop, and the streams get
+	 * a few seconds to end. Then releases the trace controller and the session manager; must run before
+	 * FEngineLoop::AppPreExit.
+	 */
 	void Shutdown();
 
 } // namespace UE::InsightsMCP::LiveTrace

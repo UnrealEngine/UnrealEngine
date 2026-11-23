@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LiveTrace.h"
+#include "LocalIpc.h"
+#include "TraceRecorder.h"
 #include "UnrealInsightsMCP.h"
 
 #include "Async/TaskGraphInterfaces.h"
@@ -10,6 +12,7 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "IMessageBus.h"
+#include "IPAddress.h"
 #include "IMessagingModule.h"
 #include "ISessionInstanceInfo.h"
 #include "ISessionManager.h"
@@ -18,16 +21,20 @@
 #include "Interfaces/IPluginManager.h"
 #include "JsonDomBuilder.h"
 #include "Misc/CommandLine.h"
+#include "Misc/DateTime.h"
 #include "Misc/Guid.h"
 #include "Misc/Optional.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Parse.h"
 #include "Misc/PathViews.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "SocketSubsystem.h"
 #include "Tasks/Task.h"
 
 namespace UE::InsightsMCP::LiveTrace
@@ -42,6 +49,10 @@ namespace
 
 	bool bEnabledInDaemon = false;
 	bool bSwitchedOff = false;
+	bool bRemoteRecordingAllowed = false;
+
+	/** The switch that lets trace_start's recorder take a target on another computer (EnableInDaemon). */
+	constexpr const TCHAR* RemoteRecordingVariable = TEXT("UNREAL_INSIGHTS_MCP_ALLOW_REMOTE_RECORDING");
 
 	FString ErrorJson(const FString& Message)
 	{
@@ -207,13 +218,19 @@ namespace
 			StatusHandle = Controller->OnStatusReceived().AddRaw(this, &FLiveHost::HandleStatusReceived);
 			SessionManager = FModuleManager::LoadModuleChecked<ISessionServicesModule>(TEXT("SessionServices")).GetSessionManager();
 
-			McpLog(FString::Printf(TEXT("Live trace control: messaging started in %.0f ms"), (FPlatformTime::Seconds() - StartSeconds) * 1000.0));
+			McpLog(FString::Printf(TEXT("Live trace control: messaging started in %.0f ms; recording a target on another computer is %s (%s)"),
+				(FPlatformTime::Seconds() - StartSeconds) * 1000.0, bRemoteRecordingAllowed ? TEXT("on") : TEXT("off"), RemoteRecordingVariable));
 			return true;
 		}
 
 		ITraceController& GetController() const
 		{
 			return *Controller;
+		}
+
+		bool HasController() const
+		{
+			return Controller.IsValid();
 		}
 
 		/**
@@ -410,12 +427,26 @@ namespace
 
 } // namespace
 
+bool IsRelativePath(const FString& Path)
+{
+#if PLATFORM_WINDOWS
+	// FPaths::IsRelative takes a single leading backslash for relative; Windows roots it on the current drive, as "/".
+	return FPaths::IsRelative(Path) && !Path.StartsWith(TEXT("\\"));
+#else
+	// FPaths::IsRelative takes a letter and a colon for a drive on every platform.
+	return !Path.StartsWith(TEXT("/"));
+#endif
+}
+
 void EnableInDaemon()
 {
 	bEnabledInDaemon = true;
 	const FString Value = FPlatformMisc::GetEnvironmentVariable(TEXT("UNREAL_INSIGHTS_MCP_ENABLE_MESSAGING")).TrimStartAndEnd();
 	bSwitchedOff = Value.Equals(TEXT("0")) || Value.Equals(TEXT("false"), ESearchCase::IgnoreCase)
 		|| Value.Equals(TEXT("off"), ESearchCase::IgnoreCase) || Value.Equals(TEXT("no"), ESearchCase::IgnoreCase);
+	const FString Remote = FPlatformMisc::GetEnvironmentVariable(RemoteRecordingVariable).TrimStartAndEnd();
+	bRemoteRecordingAllowed = Remote.Equals(TEXT("1")) || Remote.Equals(TEXT("true"), ESearchCase::IgnoreCase)
+		|| Remote.Equals(TEXT("on"), ESearchCase::IgnoreCase) || Remote.Equals(TEXT("yes"), ESearchCase::IgnoreCase);
 }
 
 FString GetUnavailableReason()
@@ -774,7 +805,7 @@ namespace
 
 	/**
 	 * Whether the trace the status reports is the one Request asked for: the same kind of destination, and its endpoint.
-	 * The endpoint of a host is the host[:port] as given. That of a file is the native absolute path the target made of
+	 * The endpoint of a host, and of the recorder, is the host[:port] as given. That of a file is the native absolute path the target made of
 	 * the path given (which names a file; the registry refuses a folder): the extension made .utrace, and the timestamp
 	 * of -tracefiletimestamps appended to the name. A full path (IsFullTracePath, or on a Linux or Mac target a path with
 	 * one leading slash) is compared with its whole folder; any other may go under the target's Profiling folder, which
@@ -782,7 +813,7 @@ namespace
 	 */
 	bool IsRequestedTrace(const FTraceStatus& Status, const FStartRequest& Request)
 	{
-		if (Request.Destination == EDestination::Host)
+		if (Request.Destination == EDestination::Host || Request.Destination == EDestination::Recorder)
 		{
 			return Status.TraceSystemStatus == FTraceStatus::ETraceSystemStatus::TracingToServer
 				&& Status.Endpoint.Equals(Request.Host, ESearchCase::IgnoreCase);
@@ -851,6 +882,379 @@ namespace
 				return NowSeconds - SameSizeSince >= SteadySeconds;
 			});
 		return bSettled ? EFileState::Settled : EFileState::StillChanging;
+	}
+
+	/** A recorder trace_start started: the instance it records, and the endpoint (host:port) that instance was given. */
+	struct FRecorderEntry
+	{
+		TSharedPtr<FTraceRecorder> Recorder;
+		FGuid InstanceId;
+		FString Endpoint;
+
+		/** What ended the trace when the MCP did: trace_stop, or daemon_shutdown; empty otherwise. */
+		FString StoppedBy;
+	};
+
+	/**
+	 * The recorders trace_start started, oldest first. One whose thread still reads is never released: only the end of
+	 * its stream can end that read (FTraceRecorder::HasThreadReturned).
+	 */
+	FCriticalSection RecordersLock;
+	TArray<FRecorderEntry> Recorders;
+
+	/** How many finished recorders are kept for trace_targets and trace_stop to report. */
+	constexpr int32 MaxFinishedRecorders = 16;
+
+	/** How long the daemon's shutdown waits for the recorder traces it stops to end. */
+	constexpr double RecorderShutdownSeconds = 5.0;
+
+	/** How long the daemon's shutdown waits for the status of an instance with a connected recorder, before its stop. */
+	constexpr double ShutdownStatusSeconds = 2.0;
+
+	/** Drops the oldest finished recorders beyond MaxFinishedRecorders; RecordersLock is held. */
+	void PruneRecorders()
+	{
+		int32 NumFinished = 0;
+		for (const FRecorderEntry& Existing : Recorders)
+		{
+			NumFinished += Existing.Recorder->HasThreadReturned() ? 1 : 0;
+		}
+		for (int32 Index = 0; Index < Recorders.Num() && NumFinished > MaxFinishedRecorders;)
+		{
+			if (Recorders[Index].Recorder->HasThreadReturned())
+			{
+				Recorders.RemoveAt(Index);
+				--NumFinished;
+			}
+			else
+			{
+				++Index;
+			}
+		}
+	}
+
+	/**
+	 * The instance whose recorder, still running, writes FilePath. Requests run one at a time on the main thread, so no
+	 * other start can take the file between this check and the new recorder's entry.
+	 */
+	TOptional<FGuid> FindRecorderWriting(const FString& FilePath)
+	{
+		FScopeLock Lock(&RecordersLock);
+		for (const FRecorderEntry& Entry : Recorders)
+		{
+			if (!Entry.Recorder->HasThreadReturned() && FPaths::IsSamePath(Entry.Recorder->GetStatus().FilePath, FilePath))
+			{
+				return Entry.InstanceId;
+			}
+		}
+		return {};
+	}
+
+	/** Adds a recorder. The registry is pruned whenever it is used, so it also shrinks once recorders finish. */
+	void AddRecorder(const FRecorderEntry& Entry)
+	{
+		FScopeLock Lock(&RecordersLock);
+		Recorders.Add(Entry);
+		PruneRecorders();
+	}
+
+	/**
+	 * The newest recorder that InstanceId was told to trace to at Endpoint, or its newest of all when Endpoint is null.
+	 * With StatusSeconds, the time a status that shows the instance tracing to Endpoint was received: only a recorder
+	 * whose stream had not ended by then, since a later trace can use the endpoint of a finished recorder. (The trace guid
+	 * in a status cannot tell: the runtime reports a connection it is still making as tracing, with the guid of the
+	 * trace before.)
+	 */
+	TSharedPtr<FTraceRecorder> FindRecorder(const FGuid& InstanceId, const FString* Endpoint, double StatusSeconds = 0.0)
+	{
+		FScopeLock Lock(&RecordersLock);
+		PruneRecorders();
+		for (int32 Index = Recorders.Num() - 1; Index >= 0; --Index)
+		{
+			const FRecorderEntry& Entry = Recorders[Index];
+			if (Entry.InstanceId != InstanceId || (Endpoint != nullptr && !Entry.Endpoint.Equals(*Endpoint, ESearchCase::IgnoreCase)))
+			{
+				continue;
+			}
+			if (StatusSeconds > 0.0)
+			{
+				const double EndSeconds = Entry.Recorder->GetStatus().EndSeconds;
+				if (EndSeconds > 0.0 && EndSeconds < StatusSeconds)
+				{
+					continue;
+				}
+			}
+			return Entry.Recorder;
+		}
+		return nullptr;
+	}
+
+	/**
+	 * Records that the MCP ends the recorder's trace (trace_stop, or daemon_shutdown), unless its stream has ended already
+	 * or something else was recorded first. Returns whether it recorded it, so that a stop that could not be sent can
+	 * take it back (ClearRecorderStoppedBy).
+	 */
+	bool SetRecorderStoppedBy(const TSharedPtr<FTraceRecorder>& Recorder, const TCHAR* StoppedBy)
+	{
+		const ERecorderState State = Recorder->GetStatus().State;
+		if (State != ERecorderState::Listening && State != ERecorderState::Connected)
+		{
+			return false;
+		}
+		bool bSet = false;
+		FScopeLock Lock(&RecordersLock);
+		for (FRecorderEntry& Entry : Recorders)
+		{
+			if (Entry.Recorder == Recorder && Entry.StoppedBy.IsEmpty())
+			{
+				Entry.StoppedBy = StoppedBy;
+				bSet = true;
+			}
+		}
+		return bSet;
+	}
+
+	void ClearRecorderStoppedBy(const TSharedPtr<FTraceRecorder>& Recorder)
+	{
+		FScopeLock Lock(&RecordersLock);
+		for (FRecorderEntry& Entry : Recorders)
+		{
+			if (Entry.Recorder == Recorder)
+			{
+				Entry.StoppedBy.Empty();
+			}
+		}
+	}
+
+	/**
+	 * The recorder's file, where it listens, its state and bytes received; once its stream has ended, the file's size and what ended it:
+	 * trace_stop, daemon_shutdown, or target (the instance ended it, by a stop from elsewhere or by exiting); and the
+	 * error of a failed or truncated recorder.
+	 */
+	FJsonDomBuilder::FObject RecorderJson(const TSharedPtr<FTraceRecorder>& Recorder)
+	{
+		FString StoppedBy;
+		{
+			FScopeLock Lock(&RecordersLock);
+			for (const FRecorderEntry& Entry : Recorders)
+			{
+				if (Entry.Recorder == Recorder)
+				{
+					StoppedBy = Entry.StoppedBy;
+				}
+			}
+		}
+		const FRecorderStatus RecorderStatus = Recorder->GetStatus();
+		FJsonDomBuilder::FObject Json;
+		Json.Set(TEXT("file"), RecorderStatus.FilePath)
+			.Set(TEXT("listen_address"), RecorderStatus.ListenAddress)
+			.Set(TEXT("state"), LexToString(RecorderStatus.State))
+			.Set(TEXT("bytes_received"), static_cast<double>(RecorderStatus.BytesReceived));
+		if (RecorderStatus.FileSize >= 0)
+		{
+			Json.Set(TEXT("file_size"), static_cast<double>(RecorderStatus.FileSize));
+		}
+		if (RecorderStatus.State == ERecorderState::Closing || RecorderStatus.State == ERecorderState::Complete || RecorderStatus.State == ERecorderState::Truncated)
+		{
+			Json.Set(TEXT("ended_by"), StoppedBy.IsEmpty() ? FString(TEXT("target")) : StoppedBy);
+		}
+		if (!RecorderStatus.Error.IsEmpty())
+		{
+			Json.Set(TEXT("error"), RecorderStatus.Error);
+		}
+		return Json;
+	}
+
+	/** The folder of the recorder's files: Recordings in the daemon's state directory. */
+	FString GetRecordingsDirectory()
+	{
+		return FPaths::Combine(McpHost::GetStateDirectory(), TEXT("Recordings"));
+	}
+
+	/** Text for a file name: ASCII letters, digits, '-' and '_' kept, anything else made '_'. */
+	FString ToFileNamePart(const FString& Text)
+	{
+		FString Result = Text;
+		for (TCHAR& Char : Result)
+		{
+			if (!(Char < 128 && FChar::IsAlnum(Char)) && Char != TEXT('-') && Char != TEXT('_'))
+			{
+				Char = TEXT('_');
+			}
+		}
+		return Result;
+	}
+
+	/**
+	 * The recorder's file: the path asked for (a relative one goes under the Recordings folder), or a name made of the
+	 * time and the instance's name in that folder, numbered when such a file exists. The extension becomes .utrace.
+	 */
+	FString GetRecorderFilePath(const FString& RequestedPath, const TSharedPtr<ISessionInstanceInfo>& Session, const FGuid& InstanceId)
+	{
+		const FString Directory = GetRecordingsDirectory();
+		FString Path;
+		if (!RequestedPath.IsEmpty())
+		{
+			// With forward slashes, as UE's paths take it on every platform and the request's checks did (not
+			// FPaths::NormalizeFilename, which expands a leading ~ on Linux and Mac): on Windows a path that starts with a
+			// backslash is rooted, as the Windows API has it.
+			FString Requested = RequestedPath.Replace(TEXT("\\"), TEXT("/"));
+			Path = FPaths::SetExtension(IsRelativePath(Requested) ? FPaths::Combine(Directory, Requested) : Requested, TEXT(".utrace"));
+#if PLATFORM_WINDOWS
+			// Rooted on the current drive, as Windows has it: with that drive, so that the path works long too.
+			const FString CurrentDirectory = FPlatformProcess::GetCurrentWorkingDirectory();
+			if (Path.StartsWith(TEXT("/")) && !Path.StartsWith(TEXT("//")) && CurrentDirectory.Len() >= 2 && CurrentDirectory[1] == TEXT(':'))
+			{
+				Path = CurrentDirectory.Left(2) + Path;
+			}
+#endif
+		}
+		else
+		{
+			const FString Name = FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S_")) + ToFileNamePart(Session.IsValid() ? Session->GetInstanceName() : GuidToString(InstanceId));
+			Path = FPaths::Combine(Directory, Name + TEXT(".utrace"));
+			for (int32 Number = 2; IFileManager::Get().FileExists(*Path); ++Number)
+			{
+				Path = FPaths::Combine(Directory, FString::Printf(TEXT("%s_%d.utrace"), *Name, Number));
+			}
+		}
+		return FPaths::ConvertRelativePathToFull(Path);
+	}
+
+	/**
+	 * The host:port the instance is told to send its trace to: 127.0.0.1 for a process on this computer, otherwise this
+	 * computer's IPv4 address: the one the socket subsystem reports, or else (none, or a loopback one, as a host name that
+	 * maps to 127.0.1.1 gives) the first of its adapters'. The recorder
+	 * listens on IPv4 only, and the runtime splits host:port at the first colon. Empty, with OutError, when there is none.
+	 */
+	FString GetRecorderEndpoint(bool bOnThisComputer, uint16 Port, FString& OutError)
+	{
+		if (bOnThisComputer)
+		{
+			return FString::Printf(TEXT("127.0.0.1:%u"), static_cast<uint32>(Port));
+		}
+		ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+		bool bCanBindAll = false;
+		TSharedPtr<FInternetAddr> Address = SocketSubsystem != nullptr ? SocketSubsystem->GetLocalHostAddr(*GLog, bCanBindAll).ToSharedPtr() : TSharedPtr<FInternetAddr>();
+		const auto IsLoopback = [](const FInternetAddr& Candidate) { return Candidate.ToString(/*bAppendPort*/ false).StartsWith(TEXT("127.")); };
+		if (SocketSubsystem != nullptr && (!Address.IsValid() || !Address->IsValid() || Address->GetProtocolType() != FNetworkProtocolTypes::IPv4 || IsLoopback(*Address)))
+		{
+			Address.Reset();
+			TArray<TSharedPtr<FInternetAddr>> Adapters;
+			SocketSubsystem->GetLocalAdapterAddresses(Adapters);
+			for (const TSharedPtr<FInternetAddr>& Adapter : Adapters)
+			{
+				if (Adapter.IsValid() && Adapter->IsValid() && Adapter->GetProtocolType() == FNetworkProtocolTypes::IPv4 && !IsLoopback(*Adapter))
+				{
+					Address = Adapter->Clone();
+					break;
+				}
+			}
+		}
+		if (!Address.IsValid() || !Address->IsValid())
+		{
+			OutError = TEXT("The recorder cannot tell the instance where to send its trace: this computer has no IPv4 network address.");
+			return FString();
+		}
+		Address->SetPort(Port);
+		return Address->ToString(/*bAppendPort*/ true);
+	}
+
+	/**
+	 * Before the controller goes: stops the recorder traces still running, so that their files are complete. A recorder
+	 * that waits for a connection is abandoned. A connected one's instance gets a stop when a status asked for now, within
+	 * ShutdownStatusSeconds, shows it still tracing to that recorder's endpoint: an instance that has ended that trace and
+	 * started another while the recorder reads the rest of the connection keeps the new one, and one that does not answer
+	 * gets no stop, since an older status cannot tell. No other trace can have that endpoint while the recorder's
+	 * connection holds its port. The streams get up to RecorderShutdownSeconds to end. A recorder still reading after that is left to the process's exit, since
+	 * only the end of its stream ends its read; its file then misses what the writer had not written yet.
+	 */
+	void StopRecorders()
+	{
+		TArray<FRecorderEntry> Running;
+		{
+			FScopeLock Lock(&RecordersLock);
+			for (const FRecorderEntry& Entry : Recorders)
+			{
+				if (!Entry.Recorder->HasThreadReturned())
+				{
+					Running.Add(Entry);
+				}
+			}
+		}
+		const bool bHasController = GHost.IsValid() && GHost->HasController();
+		for (const FRecorderEntry& Entry : Running)
+		{
+			// Abandon holds while the recorder listens only: once it has taken its connection, the instance gets a stop.
+			if (Entry.Recorder->Abandon(TEXT("The daemon shut down before the instance connected.")))
+			{
+				continue;
+			}
+			const double AskedSeconds = FPlatformTime::Seconds();
+			if (bHasController)
+			{
+				// The trace status alone tells; the settings and channel replies are not waited for.
+				AwaitStatus(*GHost, Entry.InstanceId, ShutdownStatusSeconds, [AskedSeconds, &Entry](const FKnownStatus& Known)
+				{
+					return Known.StatusSeconds > AskedSeconds || Entry.Recorder->HasThreadReturned();
+				});
+			}
+			if (Entry.Recorder->HasThreadReturned())
+			{
+				continue;
+			}
+			FKnownStatus Known;
+			const bool bFresh = bHasController && GHost->FindStatus(Entry.InstanceId, Known) && Known.StatusSeconds > AskedSeconds;
+			const bool bTracesToRecorder = bFresh && Known.Status.bIsTracing && Known.Status.Endpoint.Equals(Entry.Endpoint, ESearchCase::IgnoreCase);
+			const FString FilePath = Entry.Recorder->GetStatus().FilePath;
+			if (!bTracesToRecorder)
+			{
+				McpLog(FString::Printf(TEXT("Live trace control: the daemon shuts down; instance %s %s (%s), so it gets no stop"),
+					*GuidToString(Entry.InstanceId), bFresh ? TEXT("does not report its recorder trace") : TEXT("did not answer"), *FilePath));
+				continue;
+			}
+			const bool bMarked = SetRecorderStoppedBy(Entry.Recorder, TEXT("daemon_shutdown"));
+			const bool bSent = SendCommand(*GHost, Entry.InstanceId, [](ITraceControllerCommands& Commands) { Commands.Stop(); });
+			if (!bSent && bMarked)
+			{
+				ClearRecorderStoppedBy(Entry.Recorder);
+			}
+			McpLog(FString::Printf(TEXT("Live trace control: the daemon shuts down; %s the recorder trace of instance %s (%s)"),
+				bSent ? TEXT("stopping") : TEXT("cannot stop (the instance left the bus)"), *GuidToString(Entry.InstanceId), *FilePath));
+		}
+		const auto AllReturned = [&Running]()
+		{
+			for (const FRecorderEntry& Entry : Running)
+			{
+				if (!Entry.Recorder->HasThreadReturned())
+				{
+					return false;
+				}
+			}
+			return true;
+		};
+		if (GHost.IsValid())
+		{
+			GHost->Pump(RecorderShutdownSeconds, []() {}, AllReturned);
+		}
+		for (const FRecorderEntry& Entry : Running)
+		{
+			const FRecorderStatus RecorderStatus = Entry.Recorder->GetStatus();
+			if (Entry.Recorder->HasThreadReturned())
+			{
+				McpLog(FString::Printf(TEXT("Live trace control: recorder trace %s %s, %llu bytes"), *RecorderStatus.FilePath, LexToString(RecorderStatus.State), RecorderStatus.BytesReceived));
+			}
+			else
+			{
+				// Releasing it would wait for a read that nothing ends.
+				static TArray<TSharedPtr<FTraceRecorder>>* const LeftRunning = new TArray<TSharedPtr<FTraceRecorder>>();
+				LeftRunning->Add(Entry.Recorder);
+				McpLog(FString::Printf(TEXT("Live trace control: recorder trace %s still received data %.0f s after the stop (%llu bytes); left to the process's exit"),
+					*RecorderStatus.FilePath, RecorderShutdownSeconds, RecorderStatus.BytesReceived));
+			}
+		}
+		FScopeLock Lock(&RecordersLock);
+		Recorders.Empty();
 	}
 
 } // namespace
@@ -942,6 +1346,19 @@ FString Targets(const FTargetsRequest& Request, bool& bOutIsError)
 			Instance.Set(TEXT("enabled_channel_count"), static_cast<double>(CountEnabledChannels(Status)));
 		}
 		Instance.Set(TEXT("last_seen_s"), FMath::RoundToDouble((NowSeconds - Known.ReceivedSeconds) * 10.0) / 10.0);
+		// The recorder of the trace the instance has now, as trace_stop finds it, or else its newest one while that still
+		// writes (its trace stopped, the file not closed yet): not one that finished with an earlier trace.
+		TSharedPtr<FTraceRecorder> Recorder = Status.bIsTracing && Status.TraceSystemStatus == FTraceStatus::ETraceSystemStatus::TracingToServer
+			? FindRecorder(Status.InstanceId, &Status.Endpoint, Known.StatusSeconds) : nullptr;
+		if (!Recorder.IsValid())
+		{
+			Recorder = FindRecorder(Status.InstanceId, nullptr);
+			Recorder = Recorder.IsValid() && !Recorder->HasThreadReturned() ? Recorder : nullptr;
+		}
+		if (Recorder.IsValid())
+		{
+			Instance.Set(TEXT("recorder"), RecorderJson(Recorder));
+		}
 		Instances.Add(Instance);
 	}
 
@@ -1080,18 +1497,95 @@ FString Start(const FStartRequest& Request, bool& bOutIsError)
 			}
 		}
 	}
+	// The recorder listens before the command goes out. Its entry is kept from then on, so that a recorder is never
+	// released while its thread reads; the error returns below abandon it, which ends one without a connection.
+	FStartRequest Requested = Request;
+	TSharedPtr<FTraceRecorder> Recorder;
+	bool bStarted = false;
+	ON_SCOPE_EXIT
+	{
+		if (Recorder.IsValid() && !bStarted)
+		{
+			Recorder->Abandon(TEXT("trace_start failed."));
+		}
+	};
+	// An error once the command has gone out. A recorder that still listens is abandoned; one the instance has
+	// connected to cannot be (only the end of the trace ends it), so the error says so and reports it.
+	const auto StartError = [&Recorder](const FString& Message) -> FString
+	{
+		if (!Recorder.IsValid() || Recorder->Abandon(TEXT("trace_start failed.")))
+		{
+			return ErrorJson(Message);
+		}
+		const FRecorderStatus RecorderStatus = Recorder->GetStatus();
+		const FString Connected = RecorderStatus.IsFinished() ? FString()
+			: FString::Printf(TEXT(" The instance connected to the recorder all the same, which writes %s until that trace ends; trace_stop ends it."), *RecorderStatus.FilePath);
+		return FJsonDomBuilder::FObject()
+			.Set(TEXT("error"), Message + Connected)
+			.Set(TEXT("recorder"), RecorderJson(Recorder))
+			.ToString<TCondensedJsonPrintPolicy>();
+	};
+	if (Request.Destination == EDestination::Recorder)
+	{
+		// Where the target runs decides how the recorder listens (127.0.0.1 only for a target on this computer), and the
+		// session service tells it: give it a moment when it has not answered yet.
+		TSharedPtr<ISessionInstanceInfo> Session = Host->FindSessionInstance(InstanceId);
+		if (!Session.IsValid())
+		{
+			Host->Pump(FMath::Min(Request.WaitSeconds, 3.0), []() {}, [Host, &InstanceId]() { return Host->FindSessionInstance(InstanceId).IsValid(); });
+			Session = Host->FindSessionInstance(InstanceId);
+		}
+		// The wait above ends on a cancel too; nothing has been created or sent yet.
+		if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+		{
+			return ErrorJson(TEXT("trace_start was cancelled before the recorder started."));
+		}
+		const bool bOnThisComputer = IsOnThisComputer(Session).Get(false);
+		// For a target on another computer the recorder listens on every interface and keeps the first connection,
+		// from whichever computer: refused before anything is created, unless the user allowed it.
+		if (!bOnThisComputer && !bRemoteRecordingAllowed)
+		{
+			const FString Where = Session.IsValid()
+				? FString::Printf(TEXT("Instance %s (%s) runs on another computer"), *GuidToString(InstanceId), *Session->GetInstanceName())
+				: FString::Printf(TEXT("Instance %s has not told which computer it runs on (its session service did not answer)"), *GuidToString(InstanceId));
+			return ErrorJson(FString::Printf(TEXT("%s, and the recorder takes a target on this computer only: for one on another computer it would accept a connection from any computer on the network. ")
+				TEXT("The user can allow it with %s=1 in the MCP server's environment (a running daemon keeps the setting it started with). ")
+				TEXT("Without it, use destination host (a trace server) or file."), *Where, RemoteRecordingVariable));
+		}
+		// Two recorders on one file would overwrite, or delete, each other's trace.
+		const FString RecorderFilePath = GetRecorderFilePath(Request.Path, Session, InstanceId);
+		if (const TOptional<FGuid> Writer = FindRecorderWriting(RecorderFilePath))
+		{
+			return ErrorJson(FString::Printf(TEXT("The recorder of instance %s writes %s; a recorder trace needs a file of its own."),
+				*GuidToString(Writer.GetValue()), *RecorderFilePath));
+		}
+		FString RecorderError;
+		Recorder = FTraceRecorder::Start(RecorderFilePath, Request.bTruncate, bOnThisComputer, RecorderError);
+		if (!Recorder.IsValid())
+		{
+			return ErrorJson(RecorderError);
+		}
+		Requested.Host = GetRecorderEndpoint(bOnThisComputer, Recorder->GetPort(), RecorderError);
+		AddRecorder({ Recorder, InstanceId, Requested.Host, FString() });
+		if (Requested.Host.IsEmpty())
+		{
+			return ErrorJson(RecorderError);
+		}
+	}
+
 	const TArray<FString> EnabledBefore = EnabledChannelNames(Before.Status);
 	const FString Channels = FString::Join(Request.Channels, TEXT(","));
 	const double SentSeconds = FPlatformTime::Seconds();
-	const bool bSent = SendCommand(*Host, InstanceId, [&Request, &Channels](ITraceControllerCommands& Commands)
+	const bool bSent = SendCommand(*Host, InstanceId, [&Requested, &Channels](ITraceControllerCommands& Commands)
 	{
-		if (Request.Destination == EDestination::File)
+		if (Requested.Destination == EDestination::File)
 		{
-			Commands.File(Request.Path, Channels, !Request.bIncludeHistory, Request.bTruncate);
+			Commands.File(Requested.Path, Channels, !Requested.bIncludeHistory, Requested.bTruncate);
 		}
 		else
 		{
-			Commands.Send(Request.Host, Channels, !Request.bIncludeHistory);
+			// A trace server, or the recorder.
+			Commands.Send(Requested.Host, Channels, !Requested.bIncludeHistory);
 		}
 	});
 	if (!bSent)
@@ -1131,6 +1625,10 @@ FString Start(const FStartRequest& Request, bool& bOutIsError)
 	{
 		FString Message = FString::Printf(TEXT("Instance %s did not report a trace within %.1f s of the start. Its log says why, for example a file it could not create or a server it could not reach."),
 			*GuidToString(InstanceId), Request.WaitSeconds);
+		if (Recorder.IsValid() && Recorder->GetStatus().ListenAddress != TEXT("127.0.0.1"))
+		{
+			Message += FString::Printf(TEXT(" The recorder listened at %s, which the instance must reach; a firewall on this computer can block it."), *Requested.Host);
+		}
 		if (!Request.Channels.IsEmpty())
 		{
 			TArray<FString> NowOn;
@@ -1145,20 +1643,48 @@ FString Start(const FStartRequest& Request, bool& bOutIsError)
 			Message += NowOn.IsEmpty() ? FString() : FString::Printf(TEXT(" (on: %s)"), *FString::Join(NowOn, TEXT(", ")));
 			Message += TEXT("; trace_channels turns channels off.");
 		}
-		return ErrorJson(Message);
+		return StartError(Message);
 	}
 	if (!After.Status.bIsTracing)
 	{
-		return ErrorJson(FString::Printf(TEXT("Instance %s started a trace (destination %s, endpoint %s) that ended within %.1f s of the start. Its log says why, for example a server that closed the connection or a full disk."),
+		return StartError(FString::Printf(TEXT("Instance %s started a trace (destination %s, endpoint %s) that ended within %.1f s of the start. Its log says why, for example a server that closed the connection or a full disk."),
 			*GuidToString(InstanceId), DestinationName(TracedTo), *TracedEndpoint, Request.WaitSeconds));
 	}
 	// Between the check above and the command, another controller can start a trace, and the runtime then ignores this
 	// start without a reply.
-	if (!IsRequestedTrace(After.Status, Request))
+	if (!IsRequestedTrace(After.Status, Requested))
 	{
-		return ErrorJson(FString::Printf(TEXT("Instance %s is tracing, but not to the destination asked for (destination %s, endpoint %s): another controller started a trace first. trace_stop ends it."),
+		return StartError(FString::Printf(TEXT("Instance %s is tracing, but not to the destination asked for (destination %s, endpoint %s): another controller started a trace first. trace_stop ends it."),
 			*GuidToString(InstanceId), DestinationName(After.Status.TraceSystemStatus), *After.Status.Endpoint));
 	}
+
+	if (Recorder.IsValid())
+	{
+		// The instance connects before it reports the trace, so this is normally over at once. One that has not connected
+		// by the end of the wait (a cancel ends it too) fails the start: the runtime reports a connection it is still
+		// making as tracing, and one that never comes would leave the recorder listening.
+		Host->Pump(Request.WaitSeconds, []() {}, [&Recorder]() { return Recorder->GetStatus().State != ERecorderState::Listening; });
+		const FRecorderStatus RecorderStatus = Recorder->GetStatus();
+		if (RecorderStatus.State == ERecorderState::Listening)
+		{
+			FString Message = FString::Printf(TEXT("Instance %s reported its trace, but did not connect to the recorder within %.1f s."), *GuidToString(InstanceId), Request.WaitSeconds);
+			if (RecorderStatus.ListenAddress != TEXT("127.0.0.1"))
+			{
+				Message += FString::Printf(TEXT(" The recorder listened at %s, which the instance must reach; a firewall on this computer can block it."), *Requested.Host);
+			}
+			return StartError(Message);
+		}
+		if (RecorderStatus.State == ERecorderState::Failed)
+		{
+			return StartError(FString::Printf(TEXT("Instance %s reported its trace, but the recorder failed: %s"), *GuidToString(InstanceId), *RecorderStatus.Error));
+		}
+		if (RecorderStatus.State != ERecorderState::Listening && RecorderStatus.State != ERecorderState::Connected)
+		{
+			return StartError(FString::Printf(TEXT("Instance %s reported its trace, but its connection to the recorder ended at once (%s, %llu bytes). Its log says why."),
+				*GuidToString(InstanceId), LexToString(RecorderStatus.State), RecorderStatus.BytesReceived));
+		}
+	}
+	bStarted = true;
 
 	const TArray<FString> EnabledAfter = EnabledChannelNames(After.Status);
 	TArray<FString> NewlyEnabled;
@@ -1173,12 +1699,16 @@ FString Start(const FStartRequest& Request, bool& bOutIsError)
 	Result.Set(TEXT("instance_id"), GuidToString(InstanceId))
 		.Set(TEXT("is_tracing"), true)
 		.Set(TEXT("is_paused"), After.Status.bIsPaused)
-		.Set(TEXT("destination"), DestinationName(After.Status.TraceSystemStatus))
+		.Set(TEXT("destination"), Recorder.IsValid() ? TEXT("recorder") : DestinationName(After.Status.TraceSystemStatus))
 		.Set(TEXT("endpoint"), After.Status.Endpoint)
 		.Set(TEXT("trace_guid"), GuidToString(After.Status.TraceGuid))
 		.Set(TEXT("include_history"), Request.bIncludeHistory)
 		.Set(TEXT("enabled_channels"), ToJsonArray(EnabledAfter))
 		.Set(TEXT("newly_enabled_channels"), ToJsonArray(NewlyEnabled));
+	if (Recorder.IsValid())
+	{
+		Result.Set(TEXT("recorder"), RecorderJson(Recorder));
+	}
 	if (!Unknown.IsEmpty())
 	{
 		Result.Set(TEXT("unknown_channels"), ToJsonArray(Unknown));
@@ -1225,9 +1755,17 @@ FString Stop(const FStopRequest& Request, bool& bOutIsError)
 	const FString Endpoint = Before.Status.Endpoint;
 	const FTraceStatus::ETraceSystemStatus TracedTo = Before.Status.TraceSystemStatus;
 	const bool bWasPaused = Before.Status.bIsPaused;
+	// A trace to this daemon's recorder is marked as ended by trace_stop before the stop goes out.
+	const TSharedPtr<FTraceRecorder> Recorder = TracedTo == FTraceStatus::ETraceSystemStatus::TracingToServer
+		? FindRecorder(InstanceId, &Endpoint, Before.StatusSeconds) : nullptr;
+	const bool bMarked = Recorder.IsValid() && SetRecorderStoppedBy(Recorder, TEXT("trace_stop"));
 	const double SentSeconds = FPlatformTime::Seconds();
 	if (!SendCommand(*Host, InstanceId, [](ITraceControllerCommands& Commands) { Commands.Stop(); }))
 	{
+		if (bMarked)
+		{
+			ClearRecorderStoppedBy(Recorder);
+		}
 		return InstanceLeftError(InstanceId);
 	}
 	if (!AwaitStatus(*Host, InstanceId, Request.WaitSeconds,
@@ -1239,7 +1777,7 @@ FString Stop(const FStopRequest& Request, bool& bOutIsError)
 	FJsonDomBuilder::FObject Result;
 	Result.Set(TEXT("instance_id"), GuidToString(InstanceId))
 		.Set(TEXT("stopped"), true)
-		.Set(TEXT("destination"), DestinationName(TracedTo))
+		.Set(TEXT("destination"), Recorder.IsValid() ? TEXT("recorder") : DestinationName(TracedTo))
 		.Set(TEXT("endpoint"), Endpoint);
 	const TOptional<bool> bOnThisComputer = IsOnThisComputer(Host->FindSessionInstance(InstanceId));
 	if (bOnThisComputer.IsSet())
@@ -1301,14 +1839,40 @@ FString Stop(const FStopRequest& Request, bool& bOutIsError)
 		}
 	}
 
+	if (Recorder.IsValid())
+	{
+		// The instance closes the connection once its trace has stopped, and the recorder then closes its file.
+		Host->Pump(Request.WaitSeconds, []() {}, [&Recorder]() { return Recorder->GetStatus().IsFinished(); });
+		Result.Set(TEXT("recorder"), RecorderJson(Recorder));
+	}
+
 	if (Request.OpenTraceFile)
 	{
 		FString OpenError;
-		if (TracedTo != FTraceStatus::ETraceSystemStatus::TracingToFile)
+		FString OpenPath;
+		if (Recorder.IsValid())
+		{
+			const FRecorderStatus RecorderStatus = Recorder->GetStatus();
+			if (!RecorderStatus.IsFinished())
+			{
+				OpenError = FString::Printf(TEXT("The recorder was still receiving the trace %.1f s after the stop; trace_targets lists the recorder until it has closed %s, which trace_open opens then."),
+					Request.WaitSeconds, *RecorderStatus.FilePath);
+			}
+			else if (RecorderStatus.State == ERecorderState::Failed)
+			{
+				OpenError = RecorderStatus.Error;
+			}
+			else
+			{
+				// A truncated file is opened too: it holds the trace up to the write that failed.
+				OpenPath = RecorderStatus.FilePath;
+			}
+		}
+		else if (TracedTo != FTraceStatus::ETraceSystemStatus::TracingToFile)
 		{
 			OpenError = Endpoint.IsEmpty()
-				? FString(TEXT("Only a trace to a file can be opened so far, and the target's status does not say where this one went."))
-				: FString::Printf(TEXT("Only a trace to a file can be opened so far; this one went to %s (%s)."), DestinationName(TracedTo), *Endpoint);
+				? FString(TEXT("Only a trace to a file, or to this daemon's recorder, can be opened so far, and the target's status does not say where this one went."))
+				: FString::Printf(TEXT("Only a trace to a file, or to this daemon's recorder, can be opened so far; this one went to %s (%s)."), DestinationName(TracedTo), *Endpoint);
 		}
 		// A file at the same path on this PC is the trace only when the target runs here, or the path is a network one.
 		else if (!bOnThisComputer.Get(false) && !IsNetworkPath(Endpoint))
@@ -1329,9 +1893,14 @@ FString Stop(const FStopRequest& Request, bool& bOutIsError)
 		}
 		else
 		{
+			OpenPath = Endpoint;
+		}
+
+		if (!OpenPath.IsEmpty())
+		{
 			FString Opened;
 			TSharedPtr<FJsonValue> OpenedJson;
-			if (!Request.OpenTraceFile(Endpoint, Opened))
+			if (!Request.OpenTraceFile(OpenPath, Opened))
 			{
 				// trace_open answers {"error": ...}; its text, not the JSON.
 				TSharedPtr<FJsonObject> OpenErrorJson;
@@ -1561,6 +2130,7 @@ FString Screenshot(const FString& InstanceId, const FString& Name, bool bShowUI,
 
 void Shutdown()
 {
+	StopRecorders();
 	if (GHost.IsValid())
 	{
 		GHost->Shutdown();
