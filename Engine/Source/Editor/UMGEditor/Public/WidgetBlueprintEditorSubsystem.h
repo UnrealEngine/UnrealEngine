@@ -11,6 +11,7 @@
 #include "Extensions/UIComponent.h"
 #include "WidgetBlueprintEditorUtils.h"
 #include "EditorSubsystem.h"
+#include "MovieSceneBindingProxy.h"
 #include "UObject/Object.h"
 #include "UObject/SoftObjectPath.h"
 #include "ToolsetCore/ToolsetProvider.h"
@@ -21,6 +22,9 @@
 
 class UWidgetBlueprint;
 class UPanelWidget;
+class UWidgetAnimation;
+class UMovieScene2DTransformSection;
+class UMovieSceneWidgetMaterialTrack;
 class FWidgetBlueprintEditor;
 
 // ============================================================================
@@ -326,9 +330,91 @@ struct FWidgetReplacementReport
 	TArray<FWidgetUnmatchedMember> UnmatchedReferencedFunctions;
 };
 
+/** Summary of one widget animation. Returned by CreateWidgetAnimation, ListWidgetAnimations and FindWidgetAnimation. */
+USTRUCT(BlueprintType, MinimalAPI)
+struct FWidgetAnimationInfo
+{
+	GENERATED_BODY()
+
+	/** The animation. It is a UMovieSceneSequence, so the SequencerScripting tools that take a sequence work on it. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	TObjectPtr<UWidgetAnimation> Animation = nullptr;
+
+	/** The animation's object name, which is also its Blueprint variable name. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	FName AnimationName;
+
+	/** The label the Animations tab shows. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	FString DisplayLabel;
+
+	/** Length of the playback range in seconds. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	float LengthSeconds = 0.0f;
+
+	/** Number of widget binding entries on the animation. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	int32 BindingCount = 0;
+};
+
+/** One binding of a widget animation and the widget it animates. Returned by GetWidgetAnimationBindingInfos. */
+USTRUCT(BlueprintType, MinimalAPI)
+struct FWidgetAnimationBindingInfo
+{
+	GENERATED_BODY()
+
+	/** The binding. Pass its BindingID to RemoveWidgetBinding, or the proxy to any SequencerScripting tool. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	FMovieSceneBindingProxy Binding;
+
+	/** Name of the widget the binding animates; the first one when it animates several. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	FName WidgetName;
+
+	/** For a binding to a widget's slot, the name of the widget that owns the slot. None otherwise. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	FName SlotWidgetName;
+
+	/** True when the binding animates the user widget itself. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	bool bIsRootWidget = false;
+
+	/** False when no widget the binding animates is in the widget tree, or the binding has no widget entry: an orphaned binding that is safe to remove. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	bool bWidgetExists = false;
+};
+
+/** The active channels of a 2D transform section. An inactive channel keeps its keys but does not drive the widget. */
+USTRUCT(BlueprintType, MinimalAPI)
+struct FWidgetAnimation2DTransformChannels
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "UMGToolSet")
+	bool bTranslationX = false;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "UMGToolSet")
+	bool bTranslationY = false;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "UMGToolSet")
+	bool bRotation = false;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "UMGToolSet")
+	bool bScaleX = false;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "UMGToolSet")
+	bool bScaleY = false;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "UMGToolSet")
+	bool bShearX = false;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "UMGToolSet")
+	bool bShearY = false;
+};
+
 /**
  * Creates and edits UMG Widget Blueprints: builds and rearranges the widget tree,
- * manages named slots and UI components, wraps and replaces widgets, and compiles.
+ * manages named slots, UI components and widget animations, wraps and replaces widgets, and compiles.
  * Load this when working with UMG / Widget Blueprint (UserWidget-based) UI assets.
  */
 UCLASS(MinimalAPI)
@@ -684,6 +770,179 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
 	UE_API bool BindToEventProperty(UWidgetBlueprint* WidgetBlueprint, const FName EventName, FName PropertyName, UClass* PropertyClass, bool bShouldJumpToNode = false);
+
+	// ---- Animations ----
+
+	/**
+	 * Creates a widget animation the way the Animations tab's "+ Animation" button does: an empty movie scene at the
+	 * project's default widget animation frame rate, and a display label equal to the name.
+	 * @param WidgetBlueprint The widget blueprint to add the animation to.
+	 * @param AnimationName The animation's name, which is also its Blueprint variable name. Rejected when it has invalid characters or is the name of an animation, widget, function or variable of the blueprint.
+	 * @param LengthSeconds Length of the playback range in seconds. Must be finite and greater than 0.
+	 * @return The new animation's info, or an empty info (Animation is null) on failure.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Animation")
+	UE_API FWidgetAnimationInfo CreateWidgetAnimation(UWidgetBlueprint* WidgetBlueprint, FName AnimationName, float LengthSeconds = 1.0f);
+
+	/**
+	 * Lists the animations of a widget blueprint in the order of the Animations tab.
+	 * @param WidgetBlueprint The widget blueprint to query.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "UMG|Animation")
+	UE_API TArray<FWidgetAnimationInfo> ListWidgetAnimations(UWidgetBlueprint* WidgetBlueprint);
+
+	/**
+	 * Finds an animation of a widget blueprint by name.
+	 * @param WidgetBlueprint The widget blueprint to query.
+	 * @param AnimationName The animation's name.
+	 * @return The animation's info, or an empty info (Animation is null) when the blueprint has no animation with that name.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "UMG|Animation")
+	UE_API FWidgetAnimationInfo FindWidgetAnimation(UWidgetBlueprint* WidgetBlueprint, FName AnimationName);
+
+	/**
+	 * Renames a widget animation, its movie scene and its display label, and updates the graph nodes that use its variable.
+	 * Not supported during PIE.
+	 * @param WidgetBlueprint The widget blueprint that owns the animation.
+	 * @param Animation The animation to rename.
+	 * @param NewName The new name. Rejected for the same names as CreateWidgetAnimation.
+	 * @return true on success, false if validation failed.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Animation")
+	UE_API bool RenameWidgetAnimation(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation, FName NewName);
+
+	/**
+	 * Sets the label the Animations tab shows for a widget animation. The animation's name does not change.
+	 * @param Animation The animation to modify.
+	 * @param DisplayLabel The new label.
+	 * @return true on success, false for a null animation.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Animation")
+	UE_API bool SetWidgetAnimationDisplayLabel(UWidgetAnimation* Animation, const FString& DisplayLabel);
+
+	/**
+	 * Sets the playback range of a widget animation to start at 0 and last LengthSeconds.
+	 * @param Animation The animation to modify.
+	 * @param LengthSeconds Length of the playback range in seconds. Must be finite and greater than 0.
+	 * @return true on success, false if validation failed.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Animation")
+	UE_API bool SetWidgetAnimationLength(UWidgetAnimation* Animation, float LengthSeconds);
+
+	/**
+	 * Deletes a widget animation from a widget blueprint. An open editor that shows the animation shows no animation after.
+	 * Not supported during PIE.
+	 * @param WidgetBlueprint The widget blueprint that owns the animation.
+	 * @param Animation The animation to delete.
+	 * @return true on success, false if validation failed.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Animation")
+	UE_API bool RemoveWidgetAnimation(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation);
+
+	/**
+	 * Duplicates a widget animation with its tracks and bindings, and adds the copy to the end of the blueprint's animation list.
+	 * The copy gets a unique name based on the source animation's name. Not supported during PIE.
+	 * @param WidgetBlueprint The widget blueprint that owns the animation.
+	 * @param Animation The animation to duplicate.
+	 * @return The new animation, or null on failure.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Animation")
+	UE_API UWidgetAnimation* DuplicateWidgetAnimation(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation);
+
+	/**
+	 * Moves a widget animation to a new position in the blueprint's animation list (the order of the Animations tab).
+	 * Not supported during PIE.
+	 * @param WidgetBlueprint The widget blueprint that owns the animation.
+	 * @param Animation The animation to move.
+	 * @param NewIndex The animation's index after the move, from 0 to the number of animations minus 1.
+	 * @return true on success, false if validation failed.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Animation")
+	UE_API bool MoveWidgetAnimation(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation, int32 NewIndex);
+
+	/**
+	 * Binds a widget, or a panel slot with content, to a widget animation. Compiles the blueprint first when it has no generated class.
+	 * @param WidgetBlueprint The widget blueprint that owns the animation.
+	 * @param Animation The animation to bind to.
+	 * @param ObjectToBind A UWidget in WidgetBlueprint's tree, or a UPanelSlot of one (to animate slot properties such as padding).
+	 * @return The binding, for the SequencerScripting tools that take one (MovieSceneBindingExtensions.AddTrack). Empty on failure.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Animation")
+	UE_API FMovieSceneBindingProxy AddWidgetToAnimation(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation, UObject* ObjectToBind);
+
+	/**
+	 * Lists the bindings of a widget animation.
+	 * @param Animation The animation to query.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "UMG|Animation")
+	UE_API TArray<FMovieSceneBindingProxy> GetWidgetAnimationBindings(UWidgetAnimation* Animation);
+
+	/**
+	 * Removes a binding and its tracks from a widget animation.
+	 * @param Animation The animation to modify.
+	 * @param BindingGuid The BindingID of the binding to remove.
+	 * @return true on success, false if validation failed.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Animation")
+	UE_API bool RemoveWidgetBinding(UWidgetAnimation* Animation, FGuid BindingGuid);
+
+	/**
+	 * Lists the bindings of a widget animation with the widget each one animates and whether that widget still exists,
+	 * so a binding left behind by a deleted or renamed widget can be found and passed to RemoveWidgetBinding.
+	 * @param WidgetBlueprint The widget blueprint that owns the animation.
+	 * @param Animation The animation to query.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "UMG|Animation")
+	UE_API TArray<FWidgetAnimationBindingInfo> GetWidgetAnimationBindingInfos(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation);
+
+	/**
+	 * Returns which channels of a 2D transform section are active (translation X/Y, rotation, scale X/Y, shear X/Y).
+	 * @param Section The section to query.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "UMG|Animation")
+	UE_API FWidgetAnimation2DTransformChannels GetTransformMask2D(UMovieScene2DTransformSection* Section);
+
+	/**
+	 * Sets which channels of a 2D transform section are active, as the Active Channels menu of the animation editor does.
+	 * Inactive channels keep their keys.
+	 * @param Section The section to modify.
+	 * @param Channels The channels to activate. Every other channel becomes inactive.
+	 * @return true on success, false for a null section.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Animation")
+	UE_API bool SetTransformMask2D(UMovieScene2DTransformSection* Section, const FWidgetAnimation2DTransformChannels& Channels);
+
+	/**
+	 * Sets the brush property that a Widget Material track animates, and names the track after it. A track with no path animates nothing.
+	 * Sets only the path: it does not create the parameter channels.
+	 * @param Track The track to modify.
+	 * @param BrushPropertyPath Property names from the bound widget to the brush that holds the material, e.g. ["Brush"] on an Image or ["BackgroundImage"] on a Border.
+	 * @return true on success, false for a null track or an empty path.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Animation")
+	UE_API bool SetWidgetMaterialTrackBrushPropertyPath(UMovieSceneWidgetMaterialTrack* Track, const TArray<FName>& BrushPropertyPath);
+
+	/**
+	 * Returns the brush property path of a Widget Material track. Empty when the track has none.
+	 * @param Track The track to query.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "UMG|Animation")
+	UE_API TArray<FName> GetWidgetMaterialTrackBrushPropertyPath(UMovieSceneWidgetMaterialTrack* Track);
+
+	/** Returns true if an animation of WidgetBlueprint can be named NewAnimationName; fills OutErrorMessage on failure. */
+	static UE_API bool VerifyWidgetAnimationRename(UWidgetBlueprint* WidgetBlueprint, const FString& NewAnimationName, FText& OutErrorMessage);
+
+	/** Creates an animation outered to WidgetBlueprint as the Animations tab does. It is not in the blueprint's animation list yet. */
+	static UE_API UWidgetAnimation* ConstructWidgetAnimation(UWidgetBlueprint* WidgetBlueprint, FName AnimationName, float LengthSeconds);
+
+	/** Creates a uniquely named copy of Animation outered to WidgetBlueprint. The copy is not in the blueprint's animation list yet. */
+	static UE_API UWidgetAnimation* CreateWidgetAnimationDuplicate(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation);
+
+	/** Adds an animation outered to WidgetBlueprint to its animation list and refreshes an open editor's Animations tab. The caller owns the transaction. */
+	static UE_API void AddWidgetAnimation(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation);
+
+	/** Renames Animation and its movie scene and sets its display label, without validation. The caller owns the transaction and the variable name map. */
+	static UE_API void SetWidgetAnimationName(UWidgetAnimation* Animation, const FString& NewName);
 
 	// ---- UI Components ----
 
