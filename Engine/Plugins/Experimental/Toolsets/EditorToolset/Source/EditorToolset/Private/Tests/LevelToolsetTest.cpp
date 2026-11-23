@@ -3174,6 +3174,29 @@ void FLevelToolsetSpec::Define()
 		});
 	});
 
+	Describe(TEXT("SaveCurrentLevel"), [this]()
+	{
+		It(TEXT("saves the unsaved external (OFPA) actors of the level"), [this]()
+		{
+			MakeWPLevel(TEXT("SaveCurrentLevelLevel"));
+			AActor* Actor = ULevelToolset::AddToSceneFromClass(AStaticMeshActor::StaticClass(), TEXT("SaveCurrentLevelExternalTest"), FTransform());
+			if (Actor == nullptr)
+			{
+				AddError(TEXT("Actor was not created"));
+				return;
+			}
+			SpawnedActors.Add(TStrongObjectPtr<AActor>(Actor));
+			if (!TestTrue(TEXT("Actor is external (OFPA) in a World Partition level"), ULevelToolset::IsExternalActor(Actor)))
+			{
+				return;
+			}
+			TestTrue(TEXT("Actor package starts dirty (never saved)"), Actor->GetPackage()->IsDirty());
+			const FString Error = CaptureError([]() { ULevelToolset::SaveCurrentLevel(); });
+			TestTrue(TEXT("Does not raise"), Error.IsEmpty());
+			TestFalse(TEXT("Actor package no longer dirty after saving"), Actor->GetPackage()->IsDirty());
+		});
+	});
+
 	Describe(TEXT("DataLayers"), [this]()
 	{
 		It(TEXT("CreateDataLayerAsset produces a DataLayerAsset of the requested type"), [this]()
@@ -3513,6 +3536,9 @@ void FLevelToolsetSpec::Define()
 				{
 					const FString GetCurrentLevelError = CaptureError([]() { ULevelToolset::GetCurrentLevel(); });
 					TestTrue(TEXT("GetCurrentLevel raises during PIE"), GetCurrentLevelError.Contains(TEXT("PIE")));
+
+					const FString SaveCurrentLevelError = CaptureError([]() { ULevelToolset::SaveCurrentLevel(); });
+					TestTrue(TEXT("SaveCurrentLevel raises during PIE"), SaveCurrentLevelError.Contains(TEXT("PIE")));
 
 					const FString AddError = CaptureError([]()
 					{
