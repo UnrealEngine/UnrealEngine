@@ -502,7 +502,7 @@ bool FNavigationPathfindingConnectionsTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Connections contain no raw vector text"), bRawVector);
 		if (TestTrue(TEXT("Connections construct their shared row widget"), ConnectionRow.IsValid()))
 		{
-			const FPointerEvent Click(0, FVector2D::ZeroVector, FVector2D::ZeroVector,
+			const FPointerEvent Click(0, FVector2f::ZeroVector, FVector2f::ZeroVector,
 				TSet<FKey>{EKeys::LeftMouseButton}, EKeys::LeftMouseButton, 0.f, FModifierKeysState());
 			const int32 Builds = Overlay->CardBuilds;
 			ConnectionRow->OnMouseEnter(FGeometry(), Click);
@@ -538,7 +538,7 @@ bool FNavigationPathfindingConnectionsTest::RunTest(const FString& Parameters)
 			{
 				bFoundMissingRow = true;
 				const FNavigationHoverHit Before = Overlay->LastHit;
-				const FPointerEvent Click(0, FVector2D::ZeroVector, FVector2D::ZeroVector,
+				const FPointerEvent Click(0, FVector2f::ZeroVector, FVector2f::ZeroVector,
 					TSet<FKey>{EKeys::LeftMouseButton}, EKeys::LeftMouseButton, 0.f, FModifierKeysState());
 				Widget->OnMouseEnter(FGeometry(), Click);
 				TestEqual(TEXT("An unrecorded neighbor cannot publish a hover target"), Overlay->RowHover.NavDataId, uint64(0));
