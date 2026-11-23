@@ -5551,6 +5551,11 @@ bool SemanticTypeUtils::IsEntitlementType(const CTypeBase* Type, uint32_t Upload
     return false;
 }
 
+bool SemanticTypeUtils::IsConcreteEntitlement(const CClass& Class, uint32_t UploadedAtFnVersion)
+{
+    return Class.IsMarkedConcrete() && IsEntitlementType(&Class, UploadedAtFnVersion);
+}
+
 bool SemanticTypeUtils::IsAgentTypeExclusive(const CTypeBase* Type)
 {
     const CClass* TypeAsClass = Type ? Type->GetNormalType().AsNullable<CClass>() : nullptr;

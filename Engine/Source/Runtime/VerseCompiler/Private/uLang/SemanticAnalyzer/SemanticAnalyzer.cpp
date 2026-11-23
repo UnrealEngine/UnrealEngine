@@ -2740,7 +2740,7 @@ public:
                         GetQualifiedNameString(CompatConstraintClass).AsCString(),
                         MissingEntitlement.AsCString()));
             }
-            else if (CompatConstraintClass.IsConcrete() && !Class.IsConcrete())
+            else if (CompatConstraintClass.IsMarkedConcrete() && !Class.IsMarkedConcrete())
             {
                 _Diagnostics->AppendMissingEntitlement(Class.GetScopePath('/', CScope::EPathMode::PackageRelative));
                 AppendGlitch(
@@ -6406,7 +6406,7 @@ private:
                         }
                     }
 
-                    if (Class->IsConcrete() && SemanticTypeUtils::IsEntitlementType(Class, _Context._Package->_UploadedAtFNVersion))
+                    if (SemanticTypeUtils::IsConcreteEntitlement(*Class, _Context._Package->_UploadedAtFNVersion))
                     {
                         Class->MarkEntitlementCompatConstraint();
                         CAstPackage* Package = Class->GetPackage();

@@ -311,7 +311,6 @@ struct AUTORTFM_DISABLE FImpl
 #endif
 		: Program{Program}
 		, Diagnostics{Diagnostics}
-		, EntitlementDefinition{EntitlementDefinition}
 		, KeyName{GetFName(MessageDefinition, "Key", Diagnostics)}
 		, IconName{GetFName(HasIconDefinition, "Icon", Diagnostics)}
 		, ResolvedAssetPathName{"ResolvedAssetPath"}
@@ -383,13 +382,9 @@ private:
 
 	::TOptional<Verse::Marketplace::FEntitlement> GetEntitlement(FRunningContext Context, const CClass& ClassDefinition)
 	{
-		if (!ClassDefinition.IsConcrete())
-		{
-			return {};
-		}
 		const CAstPackage* AstPackage = ClassDefinition.GetPackage();
 		ULANG_ASSERT(AstPackage);
-		if (!SemanticTypeUtils::IsSubtype(&ClassDefinition, &EntitlementDefinition, AstPackage->_UploadedAtFNVersion))
+		if (!SemanticTypeUtils::IsConcreteEntitlement(ClassDefinition, AstPackage->_UploadedAtFNVersion))
 		{
 			return {};
 		}
@@ -560,8 +555,6 @@ private:
 	const CSemanticProgram& Program;
 
 	CDiagnostics& Diagnostics;
-
-	const CClass& EntitlementDefinition;
 
 	FName KeyName;
 

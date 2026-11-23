@@ -265,6 +265,17 @@ public:
     /// in the type system (see `ETypeConstraintFlags::Concrete`).
     UE_API bool HasConcreteAttribute() const;
 
+    /// Does this class hold the effect attribute `AttributeClass`?  Until its
+    /// effect attributes are analyzed (see `AreEffectAttributesAnalyzed`),
+    /// one is recognized by its plain name alone (see
+    /// `HasAttributeClassHack`), and one named otherwise, e.g. qualified or
+    /// through an alias, goes unnoticed.
+    UE_API bool HasEffectAttributeClass(const CClass* AttributeClass) const;
+
+    /// Is this class concrete (see `IsConcrete`), and marked so, itself or
+    /// through a class it inherits holding a concrete attribute?
+    UE_API bool IsMarkedConcrete() const;
+
     /// May this class be constructed as `t{}`?  It may if it is not an
     /// interface, not abstract, and every data member (including inherited
     /// ones and those of implemented interfaces) has an initializer.  Not

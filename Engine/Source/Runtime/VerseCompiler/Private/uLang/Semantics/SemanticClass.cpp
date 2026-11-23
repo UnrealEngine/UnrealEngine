@@ -379,6 +379,41 @@ bool CClass::HasConcreteAttribute() const
     return GetEffectAttributable().HasAttributeClassHack(GetProgram()._concreteClass, GetProgram());
 }
 
+bool CClass::HasEffectAttributeClass(const CClass* AttributeClass) const
+{
+    if (!AttributeClass)
+    {
+        return false;
+    }
+    const CSemanticProgram& Program = GetProgram();
+    const CAttributable& Attributes = GetEffectAttributable();
+    if (_Generalized->AreEffectAttributesAnalyzed())
+    {
+        return Attributes.HasAttributeClass(AttributeClass, Program);
+    }
+    return Attributes.HasAttributeClassHack(AttributeClass, Program);
+}
+
+bool CClass::IsMarkedConcrete() const
+{
+    if (!IsConcrete())
+    {
+        return false;
+    }
+    // The hierarchy may be cyclic while an erroneous program is being analyzed.
+    const CClass* ConcreteClass = GetProgram()._concreteClass;
+    TSet<const CClass*> Visited;
+    for (const CClass* Class = this; Class && !Visited.Contains(Class); Class = Class->_Superclass)
+    {
+        if (Class->HasEffectAttributeClass(ConcreteClass))
+        {
+            return true;
+        }
+        Visited.Insert(Class);
+    }
+    return false;
+}
+
 bool CClass::IsConcrete() const
 {
     // Concreteness does not depend on the type arguments, so is that of the
@@ -403,21 +438,7 @@ bool CClass::IsConcrete() const
         return false;
     }
     const CSemanticProgram& Program = GetProgram();
-    const CAttributable& Attributes = GetEffectAttributable();
-    const bool bAttributesAnalyzed = AreEffectAttributesAnalyzed();
-    auto HasAttribute = [&](const CClass* AttributeClass) {
-        // The attribute class is null until the core API is populated.
-        if (!AttributeClass)
-        {
-            return false;
-        }
-        if (bAttributesAnalyzed)
-        {
-            return Attributes.HasAttributeClass(AttributeClass, Program);
-        }
-        return Attributes.HasAttributeClassHack(AttributeClass, Program);
-    };
-    if (HasAttribute(Program._abstractClass))
+    if (HasEffectAttributeClass(Program._abstractClass))
     {
         _bConcrete = false;
         return false;
@@ -425,14 +446,14 @@ bool CClass::IsConcrete() const
     // A class marked <concrete> is checked to be (see
     // `ValidateConcreteClassDataMemberValues`), so is, regardless of whether
     // its inheritance has been initialized.
-    if (HasAttribute(Program._concreteClass))
+    if (HasEffectAttributeClass(Program._concreteClass))
     {
         _bConcrete = true;
         return true;
     }
     // Until then, an `abstract` named otherwise than plainly may yet go
     // unnoticed, so is assumed, and the class is not concrete, provisionally.
-    if (!bAttributesAnalyzed)
+    if (!AreEffectAttributesAnalyzed())
     {
         return false;
     }
