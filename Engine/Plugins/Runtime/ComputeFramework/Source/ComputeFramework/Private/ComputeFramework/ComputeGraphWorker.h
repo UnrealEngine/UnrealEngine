@@ -22,7 +22,7 @@ class FComputeKernelShader;
 class FComputeGraphTaskWorker : public IComputeTaskWorker
 {
 public:
-	/** Enqueue a compute graph for execution. */
+	/** Enqueue a compute graph for execution. It supersedes the pending invocations of the same graph by the same non-null owner, which don't run. */
 	void Enqueue(
 		FName InExecutionGroupName,
 		FName InOwnerName,
@@ -117,6 +117,8 @@ private:
 	TArray<int32> PermutationIds;
 	TArray<FIntVector> ThreadCounts;
 	TArray<FComputeDataProviderRenderProxy::FReadbackData> ReadbackDatas;
+	TSet<TPair<const UObject*, FComputeGraphRenderProxy const*>> SupersedingInvocationKeys;
+	TBitArray<> SupersededInvocations;
 
 	/** Data for tracking active asynchronous readbacks. */
 	struct FAsyncReadback

@@ -179,9 +179,34 @@ void FComputeGraphTaskWorker::SubmitWork(FComputeContext& Context)
 	FRDGExternalAccessQueue ExternalAccessQueue;
 
 	TArray<FGraphInvocation> const& GraphInvocations = *FoundGraphInvocations;
+
+	// Several updates can enqueue before one submit, and the newest invocation reads the same newest inputs as the older ones.
+	SupersedingInvocationKeys.Reset();
+	SupersededInvocations.Init(false, GraphInvocations.Num());
+	for (int32 GraphIndex = GraphInvocations.Num() - 1; GraphIndex >= 0; --GraphIndex)
+	{
+		FGraphInvocation const& GraphInvocation = GraphInvocations[GraphIndex];
+		if (GraphInvocation.OwnerPointer == nullptr)
+		{
+			continue;
+		}
+
+		bool bIsSuperseded = false;
+		SupersedingInvocationKeys.Add({ GraphInvocation.OwnerPointer, GraphInvocation.GraphRenderProxy }, &bIsSuperseded);
+		SupersededInvocations[GraphIndex] = bIsSuperseded;
+	}
+
 	for (int32 GraphIndex = 0; GraphIndex < GraphInvocations.Num(); ++GraphIndex)
 	{
 		FGraphInvocation const& GraphInvocation = GraphInvocations[GraphIndex];
+		if (SupersededInvocations[GraphIndex])
+		{
+#if HAS_GPU_STATS
+			GraphInvocation.SendNullKernelTimings();
+#endif
+			continue;
+		}
+
 		FComputeGraphRenderProxy const* GraphRenderProxy = GraphInvocation.GraphRenderProxy;
 		const int32 NumKernels = GraphRenderProxy->KernelInvocations.Num();
 
