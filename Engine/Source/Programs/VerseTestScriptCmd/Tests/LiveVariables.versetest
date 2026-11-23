@@ -577,4 +577,50 @@ assert:
     Y = 0
     set X[1] = VValueArray.elem{Data := 4}
     Y = 0
+
+# Live map `.Length` updates when a key is added
+assert:
+    var X:[int]int = map{0 => 1, 1 => 2, 2 => 3}
+    var live L:int = X.Length
+    L = 3
+    set X[3] = 4
+    L = 4
+
+# Live map `.Length` updates when a key is removed
+assert:
+    var X:[int]int = map{0 => 0, 1 => 1}
+    var live L:int = X.Length
+    L = 2
+    set X[0] : false
+    L = 1
+
+# Live map `.Length` updates when a key is removed from a var of a <reads> map type
+assert:
+    Keep(M:[int]int)<closed><reads>:[int]int = M
+    var X:Keep = map{0 => 0, 1 => 1}
+    var live L:int = X.Length
+    L = 2
+    set X[0] : false
+    L = 1
+
+# Overwriting an existing key leaves a live map `.Length` unchanged
+assert:
+    var X:[int]int = map{0 => 0, 1 => 1}
+    var live L:int = X.Length
+    set X[0] = 5
+    L = 2
+
+# Live map `.Length` updates when the whole map is replaced
+assert:
+    var X:[int]int = map{0 => 0, 1 => 1}
+    var live L:int = X.Length
+    set X = map{7 => 7}
+    L = 1
+
+# A non-live map `.Length` is a snapshot
+assert:
+    var X:[int]int = map{0 => 0, 1 => 1}
+    N := X.Length
+    set X[2] = 2
+    N = 2
 }

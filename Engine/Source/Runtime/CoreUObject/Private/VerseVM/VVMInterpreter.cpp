@@ -2294,6 +2294,15 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 		else if (const VMapBase* Map = Container.DynamicCast<VMapBase>())
 		{
+			// The `.Length` fast path skips Freeze, which is what registers an awaiting task on a mutable
+			// map's key set. Register here instead, since adding or removing a key changes the length
+			if (Task->AwaitPC)
+			{
+				if (VMutableMap* MutableMap = Container.DynamicCast<VMutableMap>())
+				{
+					MutableMap->AddKeySetAwaitTask(Context, *Task);
+				}
+			}
 			DEF(Op.Dest, VInt{static_cast<int32>(Map->Num())});
 		}
 		else if (Container.IsFalse())
