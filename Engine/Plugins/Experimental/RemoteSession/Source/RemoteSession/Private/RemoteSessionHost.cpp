@@ -174,6 +174,12 @@ bool FRemoteSessionHost::ProcessStateChange(const ConnectionState NewState, cons
 #endif //ENABLE_PIXEL_STREAMING_2
 		}
 
+		// Match the client's choice once our hello omits PSVersion, so analytics report MJPEG.
+		if (bIsUsingPixelStreaming && !IsPixelStreamingServerAvailable())
+		{
+			bIsUsingPixelStreaming = false;
+		}
+
 		// Reply in the negotiated protocol before sending channels. Modern clients start
 		// signalling on receipt of our hello, after their access has been granted above.
 		if (IsLegacyConnection())
@@ -254,7 +260,7 @@ void FRemoteSessionHost::AppendExtraInfoToBackChannelPacket(TBackChannelSharedPt
 	if (Packet->GetPath() == kHelloEndPoint)
 	{
 #if ENABLE_PIXEL_STREAMING_2
-		if (FModuleManager::Get().IsModuleLoaded("PixelStreaming2"))
+		if (FModuleManager::Get().IsModuleLoaded("PixelStreaming2") && IsPixelStreamingServerAvailable())
 		{
 			Packet->Write(TEXT("PSVersion"), TEXT("PS2"));
 #if WITH_EDITOR
@@ -423,7 +429,8 @@ void FRemoteSessionHost::StopStandalonePixelStreaming()
 	{
 		IPixelStreaming2Module& PixelStreamingModule = IPixelStreaming2Module::Get();
 		TSharedPtr<IPixelStreaming2Streamer> Streamer = PixelStreamingModule.FindStreamer(PixelStreamingModule.GetDefaultStreamerID());
-		if (Streamer.IsValid() && Streamer->IsStreaming())
+		// Not gated on IsStreaming(): after an unexpected disconnect the streamer is Disconnected with its reconnect timer running.
+		if (Streamer.IsValid())
 		{
 			Streamer->StopStreaming();
 		}
@@ -431,6 +438,21 @@ void FRemoteSessionHost::StopStandalonePixelStreaming()
 
 	OwnedSignallingServer->Stop();
 	OwnedSignallingServer.Reset();
+#endif //ENABLE_PIXEL_STREAMING_2 && WITH_EDITOR
+}
+
+bool FRemoteSessionHost::IsPixelStreamingServerAvailable() const
+{
+#if ENABLE_PIXEL_STREAMING_2 && WITH_EDITOR
+	if (FModuleManager::Get().IsModuleLoaded("PixelStreaming2Editor") || OwnedSignallingServer.IsValid())
+	{
+		return true;
+	}
+
+	// An external connection URL names a server this host doesn't manage, so trust that it is there.
+	return IPixelStreaming2Module::IsAvailable() && !IPixelStreaming2Module::Get().GetDefaultConnectionURL().IsEmpty();
+#else
+	return true;
 #endif //ENABLE_PIXEL_STREAMING_2 && WITH_EDITOR
 }
 

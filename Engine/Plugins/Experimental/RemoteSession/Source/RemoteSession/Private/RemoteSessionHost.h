@@ -65,6 +65,10 @@ protected:
 	/* Stops the streamer and signalling server started by StartStandalonePixelStreaming. */
 	void			StopStandalonePixelStreaming();
 
+	/* False when no signalling server will serve the client, such as when the standalone launch failed,
+	   so the client falls back to MJPEG instead of negotiating PixelStreaming. */
+	bool			IsPixelStreamingServerAvailable() const;
+
 	/* Player endpoint port to advertise to the client, from whichever side owns the signalling server.
 	   Returns 0 when this build cannot host PixelStreaming, so there is nothing to advertise. */
 	int32			GetPixelStreamingViewerPort() const;
