@@ -15,6 +15,8 @@
 #include "Templates/Identity.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
+#include "UObject/ObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include <type_traits>
 
@@ -26,6 +28,27 @@ class FProperty;
  */
 namespace UE::Landscape
 {
+
+/**
+ * Raises an error in the script that called the current function (a Python RuntimeError, prefixed with the class name).
+ * RaiseScriptError is silent without a script frame, so a C++ caller gets the message in the log instead.
+ * @param Message The error text shown to the script author, or logged as an error to LogLandscape when there is no script frame.
+ */
+LANDSCAPE_API void RaiseScriptError(const FString& Message);
+
+/**
+ * Raises a script error when an object is not in the editor world, for the script functions that edit a level : Play In Editor and
+ * preview worlds are copies whose changes are lost, and editor-only updates (component re-registration, the edit layers merge) don't run in them.
+ * @param WorldContextObject The object the script function was called on, or any object that can return its world.
+ * @return true when the error was raised, in which case the calling function should return; false when the object is in the editor world
+ * and nothing was raised:
+ *
+ *   if (RaiseIfNotEditorWorld(this))
+ *   {
+ *       return;
+ *   }
+ */
+LANDSCAPE_API bool RaiseIfNotEditorWorld(const UObject* WorldContextObject);
 
 namespace Private
 {
@@ -159,14 +182,13 @@ namespace Private
 			reinterpret_cast<const uint8*>(&(DefaultObject->*Member)) - reinterpret_cast<const uint8*>(DefaultObject));
 		return FindPropertyByOffsetChecked(ClassType::StaticClass(), Offset);
 	}
-}
 
-/**
- * Raises an error in the script that called the current function (a Python RuntimeError, prefixed with the class name).
- * RaiseScriptError is silent without a script frame, so a C++ caller gets the message in the log instead.
- * @param Message The error text shown to the script author, or logged as an error to LogLandscape when there is no script frame.
- */
-LANDSCAPE_API void RaiseScriptError(const FString& Message);
+	/** Raises the script error of the RaiseIfNull overloads, which only differ in how they test their argument. */
+	inline void RaiseNullArgumentError(FStringView ArgName)
+	{
+		RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (%.*s) Value: None is not allowed"), ArgName.Len(), ArgName.GetData()));
+	}
+}
 
 /**
  * Formats a script argument for an error message.
@@ -358,6 +380,64 @@ bool RaiseIfNotEqual(const T& Value, const TIdentity_T<T>& Other, FStringView Ar
 			ArgName.Len(), ArgName.GetData(),
 			*ArgValueToString(Value),
 			*ArgValueToString(Other)));
+		return true;
+	}
+
+	return false;
+}
+
+/**
+ * Raises a script error naming the argument when a script argument is a null pointer (None in Python).
+ * Only tests for null: an object that was destroyed but not yet garbage collected is still accepted through a raw pointer.
+ * @tparam T The type pointed to. Deduced from Value.
+ * @param Value The pointer the script passed.
+ * @param ArgName The C++ parameter name, reported as written: each scripting environment shows it under a different name.
+ * @return true when the error was raised, in which case the calling function should return without using Value; false when Value
+ * is not null and nothing was raised:
+ *
+ *   if (RaiseIfNull(InEditLayer, TEXTVIEW("InEditLayer")))
+ *   {
+ *       return;
+ *   }
+ */
+template<typename T>
+bool RaiseIfNull(const T* Value, FStringView ArgName)
+{
+	if (Value == nullptr)
+	{
+		Private::RaiseNullArgumentError(ArgName);
+		return true;
+	}
+
+	return false;
+}
+
+/**
+ * Overload for a TObjectPtr, which is tested without being resolved.
+ * @tparam T The type pointed to. Deduced from Value.
+ */
+template<typename T>
+bool RaiseIfNull(const TObjectPtr<T>& Value, FStringView ArgName)
+{
+	if (!Value)
+	{
+		Private::RaiseNullArgumentError(ArgName);
+		return true;
+	}
+
+	return false;
+}
+
+/**
+ * Overload for a TWeakObjectPtr. Also raises when the object it pointed to was destroyed, since the pointer then resolves to null.
+ * @tparam T The type pointed to. Deduced from Value.
+ */
+template<typename T>
+bool RaiseIfNull(const TWeakObjectPtr<T>& Value, FStringView ArgName)
+{
+	if (!Value.IsValid())
+	{
+		Private::RaiseNullArgumentError(ArgName);
 		return true;
 	}
 

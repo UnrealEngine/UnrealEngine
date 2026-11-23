@@ -199,7 +199,7 @@ struct FLandscapeEditDataInterface : public FLandscapeTextureDataInterface
 	LANDSCAPE_API void SetAlphaData(ULandscapeLayerInfoObject* LayerInfo, const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, const uint8* Data, int32 Stride, ELandscapeLayerPaintingRestriction PaintingRestriction, bool bWeightAdjust, bool bTotalWeightAdjust);
 	// Updates weightmaps for all layers. Data points to packed data for all layers in the landscape info
 	LANDSCAPE_API void SetAlphaData(const TSet<ULandscapeLayerInfoObject*>& DirtyLayerInfos, const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, const uint8* Data, int32 Stride, ELandscapeLayerPaintingRestriction PaintingRestriction = ELandscapeLayerPaintingRestriction::None);
-	// Delete a layer and re-normalize other layers
+	// Delete a layer and re-normalize other layers (across all edit layers and the main runtime layer)
 	LANDSCAPE_API void DeleteLayer(ULandscapeLayerInfoObject* LayerInfo);
 	// Fill a layer and re-normalize other layers
 	LANDSCAPE_API void FillLayer(ULandscapeLayerInfoObject* LayerInfo);

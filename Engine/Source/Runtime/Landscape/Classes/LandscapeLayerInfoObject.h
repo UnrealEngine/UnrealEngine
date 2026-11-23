@@ -148,8 +148,16 @@ public:
 	 * @param InBlendGroup : the new blend group, NAME_None for no group
 	 * @param bInModify : true when Modify() needs to be called
 	 */
-	UFUNCTION(meta = (PythonCallable))
 	LANDSCAPE_API void SetBlendGroup(const FName& InBlendGroup, bool bInModify = true);
+
+	/**
+	 * Sets the blend group. Raises a script error unless the blend method is advanced weight blending (PremultipliedAlphaBlending), the
+	 * only one that uses the group : GetBlendGroup would not return the new value otherwise.
+	 * @param InBlendGroup : the new blend group, None for no group
+	 * @param bInModify : true when Modify() needs to be called
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "SetBlendGroup"))
+	UE_INTERNAL LANDSCAPE_API void SetBlendGroup_Script(FName InBlendGroup, bool bInModify = true);
 
 	/** @return the physical material used where this layer is dominant, null when there is none */
 	UFUNCTION(meta = (PythonCallable))
