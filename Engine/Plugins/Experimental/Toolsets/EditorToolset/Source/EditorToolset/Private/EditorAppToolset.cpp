@@ -870,7 +870,7 @@ void UEditorAppToolset::SelectOutlinerFolders(const TArray<FString>& FolderPaths
 	}
 }
 
-void UEditorAppToolset::SelectActors(const TArray<AActor*>& Actors)
+void UEditorAppToolset::SelectActors(const TArray<AActor*>& Actors, bool bSelectSelectionParents)
 {
 	if (!GEditor)
 	{
@@ -885,7 +885,9 @@ void UEditorAppToolset::SelectActors(const TArray<AActor*>& Actors)
 	{
 		if (Actor)
 		{
-			GEditor->SelectActor(Actor, true, false);
+			// SelectActor ignores an actor with a selection parent.
+			AActor* SelectionParent = bSelectSelectionParents ? Actor->GetRootSelectionParent() : nullptr;
+			GEditor->SelectActor(SelectionParent ? SelectionParent : Actor, true, false);
 		}
 	}
 	Selection->EndBatchSelectOperation();
