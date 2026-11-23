@@ -101731,6 +101731,7 @@
     <File Name="Engine/Plugins/Runtime/GeometryScripting/Content/Python/test_recompute_mesh_uvs.py" Hash="08f66e7761bf25b42c5466b662805c577129d0de" />
     <File Name="Engine/Plugins/Runtime/GeometryScripting/Content/Python/test_simple_extrude_polygon.py" Hash="a9e83c7049320b42bba0b071fc76708f2a00ab58" />
     <File Name="Engine/Plugins/Runtime/GeometryScripting/Content/Python/test_uv_distortion_metrics.py" Hash="fbc6554ee31dd343b95e32b4e033fa50a5150116" />
+    <File Name="Engine/Plugins/Runtime/GeometryScripting/Content/Python/test_xatlas_fix_winding.py" Hash="3aaba6ae10fd5aeee5030a9420f14170571e861a" />
     <File Name="Engine/Plugins/Runtime/GooglePAD/Resources/Icon128.png" Hash="101fd384aabc44c2df1c7f0930f75f0ad49d00d2" />
     <File Name="Engine/Plugins/Runtime/GooglePAD/Source/ThirdParty/play-core-native-sdk/libs/arm64-v8a/ndk21.4.7075529/c++_shared/libplaycore.so" Hash="599ccfd132b0cc1aaa99bb9816fa9cc2885a0870" />
     <File Name="Engine/Plugins/Runtime/GooglePAD/Source/ThirdParty/play-core-native-sdk/libs/arm64-v8a/ndk21.4.7075529/c++_shared/libplaycore_static.a" Hash="ea4b1f24fd7790627a6218ea05b2bbd6da7cd756" />
@@ -155552,6 +155553,7 @@
     <Blob Hash="3aab757e9cded9feb80c4b5cca12c4f614aba1fe" Size="683" PackHash="17d3be16b60191607d082ca4a800c0366585de0d" PackOffset="1776473" />
     <Blob Hash="3aab806c37b939578479a2efbf580d93a1a6f9f5" Size="24880" PackHash="af2d55cc091bfa26b4cefb3feabee123869486e3" PackOffset="2034504" />
     <Blob Hash="3aab9aae43cae9f21154d7679e825e925f1db757" Size="7175" PackHash="46fa19c9b4f5ab51c074c0eb372683e615c81fad" PackOffset="431083" />
+    <Blob Hash="3aaba6ae10fd5aeee5030a9420f14170571e861a" Size="2559" PackHash="83d7383fb1428d30dabe20329e482995ff246ff5" PackOffset="8" />
     <Blob Hash="3aac498423357b542ef354eb4ddb57f08b079362" Size="896" PackHash="fc15f65639d2ef94e6128b731f572e25abcec718" PackOffset="279552" />
     <Blob Hash="3aac6f34b44730ac7107db1a2e0b639dd2c4b553" Size="37246" PackHash="eef8e8476acfc6c7194f93dedffd55770a62f044" PackOffset="370050" />
     <Blob Hash="3aad01b81341b5114aae9bb9e6d168c3d6cf22e4" Size="918" PackHash="cdaceeb18f07892924c07186638d4ae21ce6e029" PackOffset="1729079" />
@@ -230554,6 +230556,7 @@
     <Pack Hash="83c26e75614987b0816315db03de7aca670aae61" Size="6769028" CompressedSize="1673474" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="83ca732ad87d72aeac7491dcbbd5b22cbffd2372" Size="472717" CompressedSize="79682" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="83d22e81585e62140ed18a12a0f5f72e25d84e74" Size="38720" CompressedSize="9607" RemotePath="UnrealEngine-60855774" />
+    <Pack Hash="83d7383fb1428d30dabe20329e482995ff246ff5" Size="2567" CompressedSize="996" RemotePath="UnrealEngine-60940246" />
     <Pack Hash="83d99abd11bcb8782d32661775471266e6254ae4" Size="6013418" CompressedSize="1577982" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="83efb8db7e0d790de44d8d4e1daf938dbaf79642" Size="2093280" CompressedSize="590888" RemotePath="UnrealEngine-38451745" />
     <Pack Hash="83f4475480fb78354b575ba648b476581c48cc48" Size="2091160" CompressedSize="1035623" RemotePath="UnrealEngine-53566873" />
