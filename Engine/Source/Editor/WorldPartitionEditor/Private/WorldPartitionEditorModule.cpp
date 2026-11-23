@@ -2,6 +2,7 @@
 #include "WorldPartitionEditorModule.h"
 
 #include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionBlueprintLibrary.h"
 #include "WorldPartition/ErrorHandling/WorldPartitionCheckMessage.h"
 #include "WorldPartition/WorldPartitionHLODsBuilder.h"
 #include "WorldPartition/WorldPartitionMiniMapBuilder.h"
@@ -320,6 +321,8 @@ void FWorldPartitionEditorModule::StartupModule()
 
 	FWorldPartitionClassDescRegistry().Get().Initialize();
 
+	BlueprintLibraryToolsetRegistration.Emplace(UWorldPartitionBlueprintLibrary::StaticClass());
+
 	EditorInitializedHandle = FEditorDelegates::OnEditorInitialized.AddLambda([this](double TimeToInitializeEditor)
 	{
 		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FWorldPartitionEditorModule::RegisterMenus));
@@ -368,6 +371,8 @@ void FWorldPartitionEditorModule::StartupModule()
 
 void FWorldPartitionEditorModule::ShutdownModule()
 {
+	BlueprintLibraryToolsetRegistration.Reset();
+
 	FWorldPartitionClassDescRegistry().Get().Uninitialize();
 	FWorldPartitionClassDescRegistry().Get().TearDown();
 
