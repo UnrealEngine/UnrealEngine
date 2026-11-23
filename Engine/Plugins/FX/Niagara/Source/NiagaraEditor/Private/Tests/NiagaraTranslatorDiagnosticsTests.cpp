@@ -8,9 +8,11 @@
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Culture.h"
 #include "Internationalization/Regex.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 #include "UObject/UObjectIterator.h"
 #include "EdGraphSchema_Niagara.h"
 #include "NiagaraCompilationTestUtilities.h"
+#include "NiagaraEditorCommon.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraGraph.h"
 #include "NiagaraNodeAssignment.h"
@@ -141,7 +143,7 @@ void FNiagaraTranslatorDiagnosticsSpec::Define()
 	Describe(TEXT("ConflictingParameterTypes"), [this]()
 	{
 		// A parameter written with two types is reported as a warning naming it, and translation still succeeds.
-		It(TEXT("WarningSeverityWarnsAndSucceeds"), [this]()
+		It(TEXT("NonBlockingSeverityReportsAndSucceeds"), [this]()
 		{
 			if (!bFixtureReady)
 			{
@@ -279,7 +281,12 @@ void FNiagaraTranslatorDiagnosticsSpec::Define()
 			// The compile task consumes the precompiled data without a null check, so the precompile step must still build a
 			// request for this script; the missing output node has to be reported by the translator as a compile error.
 			FString Failure;
-			const bool bTranslated = FNiagaraCompilationTestUtilities::Translate(*Script, *System, Results, Failure);
+			bool bTranslated = false;
+			{
+				// Without an output node the graph has no referenced data hash, and the warning saying so is expected.
+				LOG_SCOPE_VERBOSITY_OVERRIDE(LogNiagaraEditor, ELogVerbosity::Error);
+				bTranslated = FNiagaraCompilationTestUtilities::Translate(*Script, *System, Results, Failure);
+			}
 			if (!TestTrue(*(TEXT("The precompile step produces a translation request for a script without an output node ") + Failure), bTranslated))
 			{
 				return;
