@@ -7,6 +7,8 @@
 
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <!-- We don't require public documentation for test projects -->
+    <NoWarn>$(NoWarn);1591</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -29,5 +31,4 @@
     <ProjectReference Include="..\Shared\EpicGames.IoStore\EpicGames.IoStore.csproj" />
     <ProjectReference Include="..\Shared\EpicGames.Perforce\EpicGames.Perforce.csproj" />
   </ItemGroup>
-
 </Project>

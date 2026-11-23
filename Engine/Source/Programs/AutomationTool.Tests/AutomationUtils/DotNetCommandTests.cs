@@ -99,7 +99,7 @@ public class DotNetCommandTests
 		Assert.AreEqual("caller-sdk", supplied["MSBuildSDKsPath"]);
 	}
 
-	[DataTestMethod]
+	[TestMethod]
 	[DataRow(0, 1)]
 	[DataRow(1, 2)] // Regression: SpawnTaskBase previously rejected this before DotNetTask checked ErrorLevel.
 	[DataRow(2, 3)]
@@ -108,7 +108,7 @@ public class DotNetCommandTests
 		DotNetCommand.CheckExitCode(exitCode, errorLevel);
 	}
 
-	[DataTestMethod]
+	[TestMethod]
 	[DataRow(-1, 1)]
 	[DataRow(-1, Int32.MaxValue)]
 	[DataRow(0, 0)]
