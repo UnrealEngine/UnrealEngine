@@ -66,6 +66,12 @@ TAutoConsoleVariable<bool> CVarLoreRevisionControlBranchExplorerConsolidatedView
 	gBranchExplorerConsolidatedView,
 	TEXT("Enables the consolidated branch explorer view, switching the graph area between the revision history and the branch graph."));
 
+static bool gBranchExplorerRemoteBranchesEnabled = false;
+TAutoConsoleVariable<bool> CVarLoreRevisionControlBranchExplorerRemoteBranchesEnabled(
+	TEXT("Lore.BranchExplorer.RemoteBranchesEnabled"),
+	gBranchExplorerRemoteBranchesEnabled,
+	TEXT("Lists every remote branch. When disabled, lists branches from the local store only and fetches remote state per branch."));
+
 FAutoConsoleCommand CCmdLoreRevisionControlFocusConflictResolution(
 	TEXT("LoreSourceControl.FocusConflictResolution"),
 	TEXT("Bring conflict resolution panel into focus."),

@@ -584,6 +584,29 @@ public:
 		return true;
 	}
 
+	virtual ELoreSwitchBranchByNameResult SwitchBranchByName(const FString& InBranch) override
+	{
+		// The demo lists every branch, so there is nothing to fetch, nor to take back on failure
+		TSharedPtr<FLoreBranchExplorerBranchData> Branch = GetBranchData(InBranch);
+		if (!Branch.IsValid())
+		{
+			for (const TPair<FString, TSharedPtr<FLoreBranchExplorerBranchData>>& Entry : Branches)
+			{
+				// Matches the real controller: a name only matches a live branch
+				if (Entry.Value.IsValid() && Entry.Value->Name == InBranch && !Entry.Value->bDeletedRemote)
+				{
+					Branch = Entry.Value;
+					break;
+				}
+			}
+		}
+		if (!Branch.IsValid())
+		{
+			return ELoreSwitchBranchByNameResult::NotFound;
+		}
+		return SwitchBranch(Branch.ToSharedRef()) ? ELoreSwitchBranchByNameResult::Switched : ELoreSwitchBranchByNameResult::Failed;
+	}
+
 	virtual bool SwitchBranch(const TSharedRef<FLoreBranchExplorerBranchData> InTargetBranch) override
 	{
 		WorkingBranchId = InTargetBranch->Id;

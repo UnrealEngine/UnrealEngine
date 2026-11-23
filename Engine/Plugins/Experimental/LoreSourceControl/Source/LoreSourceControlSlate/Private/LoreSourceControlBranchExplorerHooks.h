@@ -377,6 +377,16 @@ struct FBranchExplorerRewoundStateChangedEventData
 	bool RewoundState = false;
 };
 
+// Feature flags pushed to the web UI in response to the 'init' message.
+USTRUCT()
+struct FBranchExplorerFeatureFlagsEventData
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	bool RemoteBranchesEnabled = false;
+};
+
 UCLASS()
 class ULoreSourceControlBranchExplorerHooks : public UObject
 {

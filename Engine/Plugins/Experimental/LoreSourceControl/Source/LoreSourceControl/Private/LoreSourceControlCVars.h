@@ -38,4 +38,7 @@ extern TAutoConsoleVariable<bool> CVarLoreRevisionControlTedsLogStateUpdates;
 // Is the consolidated branch explorer view enabled or not?
 extern TAutoConsoleVariable<bool> CVarLoreRevisionControlBranchExplorerConsolidatedView;
 
+// Does the branch list include every remote branch, or only local branches with remote state filled per branch?
+extern TAutoConsoleVariable<bool> CVarLoreRevisionControlBranchExplorerRemoteBranchesEnabled;
+
 }

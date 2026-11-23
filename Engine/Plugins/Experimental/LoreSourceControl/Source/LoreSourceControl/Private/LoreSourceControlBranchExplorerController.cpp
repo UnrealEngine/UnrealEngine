@@ -298,9 +298,44 @@ private:
 	{
 	}
 
+	/**
+	 * Whether a branch event concerns a branch this explorer shows. Without remote branches that is the cached branches,
+	 * plus the archived branches the user made visible, which the listing drops from the cache.
+	 */
+	bool IsTrackedBranch(const FString& InRepositoryRoot, const FString& InBranch) const
+	{
+		if (LoreSourceControlCVars::CVarLoreRevisionControlBranchExplorerRemoteBranchesEnabled.GetValueOnGameThread())
+		{
+			return true;
+		}
+		if (!LoreSourceControlCached::GetBranchId(InRepositoryRoot, InBranch).IsEmpty())
+		{
+			return true;
+		}
+		// Visible archived branches belong to the current repository only, and events may name the branch rather than give its id
+		if (InRepositoryRoot == CurrentRepositoryRoot)
+		{
+			for (const TPair<FString, TSharedPtr<FLoreBranchExplorerBranchData>>& Entry : ArchivedBranches)
+			{
+				if (Entry.Key == InBranch || (Entry.Value.IsValid() && Entry.Value->Name == InBranch))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	void OnBranchCreatedHandler(const FString& InRepositoryRoot, const FLoreEventBranchCreatedData& InEventData)
 	{
 		check(IsInGameThread());
+
+		// Without remote branches only cached branches are handled, fetching others would add remote-only branches to the list.
+		const bool bRemoteBranchesEnabled = LoreSourceControlCVars::CVarLoreRevisionControlBranchExplorerRemoteBranchesEnabled.GetValueOnGameThread();
+		if (!bRemoteBranchesEnabled && LoreSourceControlCached::GetBranchId(InRepositoryRoot, InEventData.Branch).IsEmpty())
+		{
+			return;
+		}
 
 		// Request created branch info to update the cache, instead of requesting a whole BranchList operation.
 		// The operation's Refresh call will broadcast the branch events
@@ -314,6 +349,12 @@ private:
 	{
 		check(IsInGameThread());
 
+		// Fetching untracked branches would add remote-only branches to a local-only list.
+		if (!IsTrackedBranch(InRepositoryRoot, InEventData.Branch))
+		{
+			return;
+		}
+
 		// Request deleted branch info to update the cache, instead of requesting a whole BranchList operation.
 		// The operation's Refresh call will broadcast the branch events
 		TSharedRef<FBranchInfo> Operation = ISourceControlOperation::Create<FBranchInfo>();
@@ -325,6 +366,12 @@ private:
 	void OnBranchPushedHandler(const FString& InRepositoryRoot, const FLoreEventBranchPushedData& InEventData)
 	{
 		check(IsInGameThread());
+
+		// Fetching untracked branches would add remote-only branches to a local-only list.
+		if (!IsTrackedBranch(InRepositoryRoot, InEventData.Branch))
+		{
+			return;
+		}
 
 		// Request pushed branch info to update the cache, instead of requesting a whole BranchList operation.
 		TSharedRef<FBranchInfo> Operation = ISourceControlOperation::Create<FBranchInfo>();
@@ -702,6 +749,38 @@ public:
 			return *Found;
 		}
 		return TSharedPtr<FLoreBranchExplorerBranchData>();
+	}
+
+	virtual ELoreSwitchBranchByNameResult SwitchBranchByName(const FString& InBranch) override
+	{
+		// The explorer's list can lag behind the cache, so what the request adds is told apart from this copy of the cache, taken under its lock
+		const TArray<FLoreSourceControlBranchRef> CachedBranches = LoreSourceControlCached::GetBranches(CurrentRepositoryRoot);
+
+		const TSharedPtr<FLoreBranchExplorerBranchData> Branch = FindOrFetchBranchData(InBranch);
+		if (!Branch.IsValid())
+		{
+			return ELoreSwitchBranchByNameResult::NotFound;
+		}
+
+		if (SwitchBranch(Branch.ToSharedRef()))
+		{
+			return ELoreSwitchBranchByNameResult::Switched;
+		}
+
+		// Only a remote-only branch that this request added is taken back out; local branches and cached ancestors stay
+		const bool bRemoteBranchesEnabled = LoreSourceControlCVars::CVarLoreRevisionControlBranchExplorerRemoteBranchesEnabled.GetValueOnGameThread();
+		const bool bAddedByRequest = !CachedBranches.ContainsByPredicate(
+			[&Branch](const FLoreSourceControlBranchRef& InCachedBranch) { return InCachedBranch->Id == Branch->Id; });
+		const bool bRemoteOnly = Branch->HeadLocal.IsEmpty();
+		if (!bRemoteBranchesEnabled && bAddedByRequest && bRemoteOnly)
+		{
+			UE_LOGF(LogLoreBranchExplorer, Verbose, "Switch to branch '%ls' did not happen, removing it from the branch list.", *InBranch);
+
+			LoreSourceControlCached::RemoveBranch(CurrentRepositoryRoot, Branch->Id);
+			// Rebuilds the list from the cache and tells the graph the branch is gone
+			Refresh();
+		}
+		return ELoreSwitchBranchByNameResult::Failed;
 	}
 
 	virtual FString GetLocalRepositoryRoot() const override
@@ -1797,8 +1876,10 @@ public:
 	{
 		// Fill display names and remote users not in current list
 		TSharedRef<FLoreBranchExplorerFilter> Filter = GetViewFilter();
+		// Without remote branches the list is partial, so owners missing from it are kept.
+		const bool bPrune = LoreSourceControlCVars::CVarLoreRevisionControlBranchExplorerRemoteBranchesEnabled.GetValueOnGameThread();
 		Filter->ShownPersonalBranchOwners.RemoveAll(
-			[this](FLoreBranchExplorerUserData& Entry)
+			[this, bPrune](FLoreBranchExplorerUserData& Entry)
 			{
 				const FLoreBranchExplorerUserData* Found = PersonalBranchOwners.FindByPredicate(
 					[&Entry](const FLoreBranchExplorerUserData& Owner) { return Owner.Id == Entry.Id; });
@@ -1807,7 +1888,7 @@ public:
 					Entry.DisplayName = Found->DisplayName;
 					return false; // Keep
 				}
-				return true; // Remove: owner no longer in branch list
+				return bPrune; // Remove: owner no longer in branch list (kept while local-only, the list is partial)
 			});
 	}
 
@@ -1958,14 +2039,24 @@ private:
 	}
 
 	/**
-	 * Archived branches stay out of the branch list until the user makes them visible, so fall back to a
-	 * synchronous BranchInfo when the id misses the cache. Blocks the game thread; user-driven calls only.
+	 * Archived branches stay out of the branch list until the user makes them visible, and branches created elsewhere
+	 * may not be listed yet, so fall back to a synchronous BranchInfo when the id or name misses the cache.
+	 * Blocks the game thread; user-driven calls only.
 	 */
 	TSharedPtr<FLoreBranchExplorerBranchData> FindOrFetchBranchData(const FString& InBranchId)
 	{
 		if (TSharedPtr<FLoreBranchExplorerBranchData> BranchData = GetBranchData(InBranchId))
 		{
 			return BranchData;
+		}
+
+		for (const TPair<FString, TSharedPtr<FLoreBranchExplorerBranchData>>& Entry : Branches)
+		{
+			// Archived branches keep their name after it is reused, so a name only matches a live branch
+			if (Entry.Value.IsValid() && Entry.Value->Name == InBranchId && !Entry.Value->bDeletedRemote)
+			{
+				return Entry.Value;
+			}
 		}
 
 		UE_LOGF(LogLoreBranchExplorer, Verbose, "Branch '%ls' is not cached, requesting its info.", *InBranchId);
@@ -1978,7 +2069,8 @@ private:
 			return TSharedPtr<FLoreBranchExplorerBranchData>();
 		}
 
-		return GetBranchData(InBranchId);
+		// The request accepts an id or a name, but the branch list is keyed by id
+		return GetBranchData(Operation->GetBranchInfo().FindRef(ELoreBranchInfoKeys::Id));
 	}
 
 	void RebuildBranchList()

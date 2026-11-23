@@ -2,6 +2,7 @@
 
 #include "LoreSourceControlAPI.h"
 #include "LoreSourceControlCached.h"
+#include "LoreSourceControlCVars.h"
 #include "LoreSourceControlGuidCache.h"
 #include "LoreSourceControlRevision.h"
 #include "LoreSourceControlProgress.h"
@@ -1215,6 +1216,12 @@ static FString ToCommonBasePath(const FString& InRepositoryRoot, const TArrayVie
 
 } // namespace Helpers
 
+// Defined with the other branch info calls; the fill-missing pass in Helpers needs it earlier.
+namespace LoreSourceControlAPI
+{
+static bool RunBranchInfoRemote(const FString& InRepositoryRoot, const FString& InBranch);
+}
+
 // Helpers to update the guid cache.
 namespace Helpers
 {
@@ -1312,6 +1319,10 @@ static void UpdateBranchCacheMissing(const FString& InRepositoryRoot, TArray<FSt
 {
 	TArray<FString> BranchesToQuery;
 
+	// A local-only listing has no remote state, so its branches only need the remote view; uncached ancestors still need full information to be added.
+	const bool bRemoteBranchesEnabled = LoreSourceControlCVars::CVarLoreRevisionControlBranchExplorerRemoteBranchesEnabled.GetValueOnAnyThread();
+	TSet<FString> RemoteViewOnly;
+
 	LoreSourceControlCached::Lock.Lock();
 	{
 		if (const TMap<FString, FLoreSourceControlBranchRef>* Branches = LoreSourceControlCached::Branches.Find(InRepositoryRoot))
@@ -1325,6 +1336,10 @@ static void UpdateBranchCacheMissing(const FString& InRepositoryRoot, TArray<FSt
 				if (Branch->HeadRemote.IsEmpty() && !Branch->bDeletedRemote)
 				{
 					BranchesToQuery.Emplace(Branch->Id);
+					if (!bRemoteBranchesEnabled)
+					{
+						RemoteViewOnly.Add(Branch->Id);
+					}
 				}
 				// We need to know the branch information from any branch in a branch stack that is not in the branch list.
 				for (const FLoreSourceControlBranchPoint& BranchPoint : Branch->Stack)
@@ -1342,8 +1357,15 @@ static void UpdateBranchCacheMissing(const FString& InRepositoryRoot, TArray<FSt
 	if (BranchesToQuery.Num() > 0)
 	{
 		ParallelFor(BranchesToQuery.Num(),
-			[&InRepositoryRoot, &BranchesToQuery](int32 Index)
+			[&InRepositoryRoot, &BranchesToQuery, &RemoteViewOnly](int32 Index)
 			{
+				if (RemoteViewOnly.Contains(BranchesToQuery[Index]))
+				{
+					LoreSourceControlAPI::RunBranchInfoRemote(InRepositoryRoot, BranchesToQuery[Index]);
+					UE_LOGF(LogSourceControl, Log, "Explicit remote branch cache update for '%ls'.", *BranchesToQuery[Index]);
+					return;
+				}
+
 				TArray<FString> DummyMessages;
 				TArray<FString> DummyWarnings;
 				TArray<FString> DummyErrors;
@@ -1438,6 +1460,29 @@ static void UpdateBranchCache(const FString& InRepositoryRoot, const TArray<FLor
 		for (const FLoreSourceControlBranchRef& Branch : InBranches)
 		{
 			Branches.Add(Branch->Id, Branch);
+		}
+	}
+	LoreSourceControlCached::Lock.Unlock();
+}
+
+// Never inserts: a remote-view info only knows remote state, so an uncached branch stays uncached.
+static void UpdateBranchCacheRemote(const FString& InRepositoryRoot, const FLoreSourceControlBranchRef& InDescription)
+{
+	LoreSourceControlCached::Lock.Lock();
+	{
+		if (TMap<FString, FLoreSourceControlBranchRef>* Branches = LoreSourceControlCached::Branches.Find(InRepositoryRoot))
+		{
+			if (FLoreSourceControlBranchRef* BranchPtr = Branches->Find(InDescription->Id))
+			{
+				// Copy-on-write: readers may hold the cached ref.
+				FLoreSourceControlBranchRef Branch = MakeShared<FLoreSourceControlBranch>(**BranchPtr);
+				if (!InDescription->HeadRemote.IsEmpty())
+				{
+					Branch->HeadRemote = InDescription->HeadRemote;
+				}
+				Branch->bDeletedRemote = InDescription->bDeletedRemote;
+				*BranchPtr = Branch;
+			}
 		}
 	}
 	LoreSourceControlCached::Lock.Unlock();
@@ -2976,6 +3021,22 @@ static bool RunBranchInfoImpl(
 	return true;
 }
 
+static bool RunBranchInfoRemote(const FString& InRepositoryRoot, const FString& InBranch)
+{
+	TArray<FString> DummyMessages;
+	TArray<FString> DummyWarnings;
+	TArray<FString> DummyErrors;
+
+	FLoreSourceControlBranchPtr Description;
+	if (!RunBranchInfoImpl(InRepositoryRoot, InBranch, /*bLocalView=*/false, /*bRemoteView=*/true, DummyMessages, DummyWarnings, DummyErrors, Description))
+	{
+		return false;
+	}
+
+	Helpers::UpdateBranchCacheRemote(InRepositoryRoot, Description.ToSharedRef());
+	return true;
+}
+
 bool RunBranchInfo(
 	const FString& InRepositoryRoot,
 	const FString& InBranch,
@@ -4276,8 +4337,16 @@ bool RunBranchList(
 {
 	using namespace Helpers;
 
-	const bool bLocal = InParameters.Contains(TEXT("--local"));
+	bool bLocal = InParameters.Contains(TEXT("--local"));
 	const bool bRemote = InParameters.Contains(TEXT("--remote"));
+
+	// Only an unfiltered listing updates the cache. Without remote branches it lists the local store only.
+	const bool bUpdateCache = !bLocal && !bRemote;
+	const bool bRemoteBranchesEnabled = LoreSourceControlCVars::CVarLoreRevisionControlBranchExplorerRemoteBranchesEnabled.GetValueOnAnyThread();
+	if (bUpdateCache && !bRemoteBranchesEnabled)
+	{
+		bLocal = true;
+	}
 
 	{
 		FScopedCall Call(ANSI_TO_TCHAR(__FUNCTION__));
@@ -4377,7 +4446,7 @@ bool RunBranchList(
 	UpdateGuidCache(OutBranches);
 
 	// Don't update cache on partial results.
-	if (!bLocal && !bRemote)
+	if (bUpdateCache)
 	{
 		UpdateBranchCache(InRepositoryRoot, OutBranches);
 		UpdateBranchCacheMissing(InRepositoryRoot, OutMessages, OutWarnings, OutErrors);
@@ -8523,6 +8592,16 @@ FString GetBranchId(const FString& InRepositoryRoot, const FString& InBranch /* 
 
 	static FString EmptyString;
 	return EmptyString;
+}
+
+void RemoveBranch(const FString& InRepositoryRoot, const FString& InBranchId)
+{
+	FScopeLock ScopedLock(&Lock);
+
+	if (TMap<FString, FLoreSourceControlBranchRef>* BranchMap = Branches.Find(InRepositoryRoot))
+	{
+		BranchMap->Remove(InBranchId);
+	}
 }
 
 FString GetBranchName(const FString& InRepositoryRoot, const FString& InBranch /* = FString() */)

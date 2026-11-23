@@ -5,6 +5,7 @@
 #include "SWebBrowser.h"
 #include "Async/Async.h"
 #include "Internationalization/Culture.h"
+#include "HAL/IConsoleManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogLoreBranchExplorerHooks, Log, All);
 
@@ -67,6 +68,13 @@ bool ULoreSourceControlBranchExplorerHooks::FilterImmediate(const FString& Corre
 				ActiveController->IsRewound()
 			};
 			SendEvent(CorrelationId, TEXT("editor:event"), TEXT("rewoundStateChanged"), RewoundEventData);
+
+			// Lore.BranchExplorer.RemoteBranchesEnabled is owned by the Lore module, which this module cannot reference.
+			const IConsoleVariable* RemoteBranchesEnabled = IConsoleManager::Get().FindConsoleVariable(TEXT("Lore.BranchExplorer.RemoteBranchesEnabled"));
+			FBranchExplorerFeatureFlagsEventData FeatureFlagsEventData = {
+				RemoteBranchesEnabled == nullptr || RemoteBranchesEnabled->GetBool()
+			};
+			SendEvent(CorrelationId, TEXT("editor:event"), TEXT("featureFlags"), FeatureFlagsEventData);
 		}
 
 		return true;

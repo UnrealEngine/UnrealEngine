@@ -29,8 +29,11 @@
 #include "Widgets/Input/SMenuAnchor.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
+#include "SSearchToggleButton.h"
 #include "Widgets/Navigation/SBreadcrumbTrail.h"
 #include "Widgets/Notifications/SErrorText.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "Dialog/SCustomDialog.h"
 #include "Fonts/UnicodeBlockRange.h"
 #include "Internationalization/Regex.h"
@@ -41,6 +44,7 @@
 #include "WebBrowserModule.h"
 #include "Misc/CommandLine.h"
 #include "IWebBrowserWindow.h"
+#include "HAL/IConsoleManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogLoreBranchExplorerWindow, Log, All);
 
@@ -1105,6 +1109,15 @@ private:
 		TSharedRef<SScrollBar> VerticalScrollBar = SNew(SScrollBar)
 			.Orientation(Orient_Vertical);
 
+		// Typing does nothing on its own, the branch is only switched to on Enter or through the switch button
+		SAssignNew(BranchSearchBox, SSearchBox)
+			.HintText(LOCTEXT("BranchSearch_Hint", "Branch name"))
+			.OnTextCommitted(this, &SLoreSourceControlBranchExplorerWidget::OnBranchSearchTextCommitted);
+
+		// Only offered while just local branches are listed, as other branches can't be picked from the tree then
+		SAssignNew(BranchSearchToggleButton, SSearchToggleButton, BranchSearchBox.ToSharedRef())
+			.Visibility_Lambda([]() { return IsBranchListLocalOnly() ? EVisibility::Visible : EVisibility::Collapsed; });
+
 		TSharedRef<SWidget> Result = SNew(SBorder)
 		.Padding(2.0f)
 		.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
@@ -1112,15 +1125,65 @@ private:
 		[
 			SNew(SGridPanel)
 			.FillColumn(0, 1.f)
-			.FillRow(1, 1.f)
+			.FillRow(2, 1.f)
 			+ SGridPanel::Slot(0, 0)
 			[
 				// Kept out of the tree so it stays put while the rows scroll
 				SNew(SHeaderRow)
 				+ SHeaderRow::Column(BranchExplorerUtil::BranchesColId)
-				.DefaultLabel(LOCTEXT("BranchList_Header", "Branches"))
+				.HeaderContent()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.f)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("BranchList_Header", "Branches"))
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						BranchSearchToggleButton.ToSharedRef()
+					]
+				]
 			]
 			+ SGridPanel::Slot(0, 1)
+			[
+				// Revealed by the header's search toggle, styled like the Content Browser's search area
+				SNew(SBox)
+				.Visibility_Lambda([this]()
+					{
+						return IsBranchListLocalOnly() && BranchSearchToggleButton.IsValid() && BranchSearchToggleButton->IsExpanded() ? EVisibility::Visible : EVisibility::Collapsed;
+					})
+				[
+					SNew(SBorder)
+					.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
+					.Padding(FMargin(10.f, 2.f))
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.FillWidth(1.f)
+						.VAlign(VAlign_Center)
+						[
+							BranchSearchBox.ToSharedRef()
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(4.f, 0.f, 0.f, 0.f)
+						[
+							SNew(SButton)
+							.Text(LOCTEXT("SwitchToBranchByName", "Switch"))
+							.IsEnabled(this, &SLoreSourceControlBranchExplorerWidget::HasBranchSearchText)
+							.ToolTipText(LOCTEXT("SwitchToBranchByName_ToolTip", "Switch to the branch with this name"))
+							.OnClicked(this, &SLoreSourceControlBranchExplorerWidget::OnSwitchToBranchByNameClicked)
+						]
+					]
+				]
+			]
+			+ SGridPanel::Slot(0, 2)
 			[
 				SAssignNew(BranchTreeScrollBox, SScrollBox)
 				.Orientation(Orient_Horizontal)
@@ -1156,11 +1219,11 @@ private:
 					]
 				]
 			]
-			+ SGridPanel::Slot(1, 1)
+			+ SGridPanel::Slot(1, 2)
 			[
 				VerticalScrollBar
 			]
-			+ SGridPanel::Slot(0, 2)
+			+ SGridPanel::Slot(0, 3)
 			[
 				HorizontalScrollBar
 			]
@@ -1829,6 +1892,14 @@ private:
 			];
 	}
 
+	/** While only local branches are listed, personal branch owners are only partially known, so the filters are disabled */
+	static bool IsBranchListLocalOnly()
+	{
+		// Owned by the Lore module, which this module cannot reference
+		const IConsoleVariable* RemoteBranchesEnabled = IConsoleManager::Get().FindConsoleVariable(TEXT("Lore.BranchExplorer.RemoteBranchesEnabled"));
+		return RemoteBranchesEnabled != nullptr && !RemoteBranchesEnabled->GetBool();
+	}
+
 	TSharedRef<SWidget> GenerateFilterMenuContent()
 	{
 		FMenuBuilder MenuBuilder(true, nullptr);
@@ -1839,7 +1910,9 @@ private:
 
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("ResetFilters_Label", "Reset filters"),
-			LOCTEXT("ResetFilters_Tooltip", "Reset filters to default values"),
+			IsBranchListLocalOnly()
+				? LOCTEXT("ResetFilters_LocalOnly_Tooltip", "Unavailable")
+				: LOCTEXT("ResetFilters_Tooltip", "Reset filters to default values"),
 			FSlateIcon(FRevisionControlStyleManager::Get().GetStyleSetName(), "RevisionControl.Filter.ResetToDefault"),
 			FUIAction(
 				FExecuteAction::CreateSPLambda(this, [this, ViewFilter]()
@@ -1848,14 +1921,17 @@ private:
 						ViewFilter->ShownPersonalBranchOwners.Empty();
 						OnViewFilterChanged();
 					}
-				)
+				),
+				FCanExecuteAction::CreateSPLambda(this, []() { return !IsBranchListLocalOnly(); })
 			),
 			NAME_None,
 			EUserInterfaceActionType::CollapsedButton);
 
 		MenuBuilder.AddSubMenu(
 			LOCTEXT("PersonalBranchShowAll_Label", "Show Personal Branches"),
-			LOCTEXT("PersonalBranchShowAll_Tooltip", "Show other team member's personal branches"),
+			IsBranchListLocalOnly()
+				? LOCTEXT("PersonalBranchShowAll_LocalOnly_Tooltip", "Unavailable")
+				: LOCTEXT("PersonalBranchShowAll_Tooltip", "Show other team member's personal branches"),
 			FNewMenuDelegate::CreateSP(this, &SLoreSourceControlBranchExplorerWidget::GenerateUsersFilterSubmenu),
 			FUIAction(
 				FExecuteAction::CreateSPLambda(this, [this, ViewFilter, PersonalBranchOwners]()
@@ -1864,7 +1940,7 @@ private:
 						ViewFilter->ShownPersonalBranchOwners.Empty();
 						OnViewFilterChanged();
 					}),
-				FCanExecuteAction(),
+				FCanExecuteAction::CreateSPLambda(this, []() { return !IsBranchListLocalOnly(); }),
 				FGetActionCheckState::CreateSPLambda(this, [ViewFilter, PersonalBranchOwners]()
 					{ 
 						if (ViewFilter->bShowAllPersonalBranches)
@@ -1930,7 +2006,7 @@ private:
 								}
 								OnViewFilterChanged();
 							}),
-						FCanExecuteAction(),
+						FCanExecuteAction::CreateSPLambda(this, []() { return !IsBranchListLocalOnly(); }),
 						FIsActionChecked::CreateSPLambda(this, [Owner, ViewFilter]()
 							{
 								return ViewFilter->bShowAllPersonalBranches || ViewFilter->ShownPersonalBranchOwners.Contains(Owner);
@@ -2510,11 +2586,62 @@ private:
 
 	}
 
-	void SwitchToBranch(TSharedPtr<FLoreBranchExplorerBranchData> InBranch)
+	/** Returns whether the switch succeeded */
+	bool SwitchToBranch(TSharedPtr<FLoreBranchExplorerBranchData> InBranch)
 	{
 		if (InBranch.IsValid())
 		{
-			Controller->SwitchBranch(InBranch.ToSharedRef());
+			return Controller->SwitchBranch(InBranch.ToSharedRef());
+		}
+		return false;
+	}
+
+	/** The switch button is enabled as soon as the branch name field has text */
+	bool HasBranchSearchText() const
+	{
+		return BranchSearchBox.IsValid() && !BranchSearchBox->GetText().IsEmpty();
+	}
+
+	/** Switches to the typed branch through the same path as double-clicking it in the tree, the text is passed as typed */
+	void SwitchToBranchByName()
+	{
+		if (!IsBranchListLocalOnly() || !HasBranchSearchText())
+		{
+			return;
+		}
+
+		const FString TypedBranch = BranchSearchBox->GetText().ToString();
+
+		// Requests the branch info when it isn't cached yet, and takes it back out of the list if the switch doesn't happen
+		switch (Controller->SwitchBranchByName(TypedBranch))
+		{
+		case ELoreSwitchBranchByNameResult::NotFound:
+		{
+			FNotificationInfo NotificationInfo(FText::Format(LOCTEXT("SwitchToBranchByName_NotFound", "Could not find branch '{0}'."), FText::FromString(TypedBranch)));
+			NotificationInfo.ExpireDuration = 10.0f;
+			FSlateNotificationManager::Get().AddNotification(NotificationInfo)->SetCompletionState(SNotificationItem::CS_Fail);
+			break;
+		}
+		case ELoreSwitchBranchByNameResult::Switched:
+			BranchSearchBox->SetText(FText::GetEmpty());
+			break;
+		case ELoreSwitchBranchByNameResult::Failed:
+			// The switch shows its own error, or the user cancelled the backup; the typed name stays so they can retry
+			break;
+		}
+	}
+
+	FReply OnSwitchToBranchByNameClicked()
+	{
+		SwitchToBranchByName();
+		return FReply::Handled();
+	}
+
+	void OnBranchSearchTextCommitted(const FText& InText, ETextCommit::Type InCommitType)
+	{
+		if (InCommitType == ETextCommit::OnEnter)
+		{
+			SwitchToBranchByName();
 		}
 	}
 
@@ -3238,6 +3365,10 @@ private:
 	TSharedPtr<SScrollBox> BranchTreeScrollBox;
 	/** Scrolls the tree vertically, which the tree no longer does on its own */
 	TSharedPtr<SScrollBox> BranchTreeVerticalScrollBox;
+	/** Field where a branch name is typed to switch to it, revealed by the header's search toggle */
+	TSharedPtr<SSearchBox> BranchSearchBox;
+	/** Toggle in the branch tree header that shows or hides the branch name field */
+	TSharedPtr<SSearchToggleButton> BranchSearchToggleButton;
 	/** Breadcrumbs widget handler to refresh it */
 	TSharedPtr<SBreadcrumbTrail<FBranchCrumb>> BreadcrumbsWidget;
 

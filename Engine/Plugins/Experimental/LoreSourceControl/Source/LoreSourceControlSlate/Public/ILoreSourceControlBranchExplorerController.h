@@ -154,6 +154,16 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FLoreBranchExplorerSelectedInGraph, const F
 DECLARE_DELEGATE_ThreeParams(FOnEvent, const FString& /*InCorrelationId*/, const FString& /*InEventType*/, const FString& /*InEventData*/);
 DECLARE_DELEGATE_TwoParams(FOnCanCreateBranch, bool /*bInCanCreateBranch*/, const FText& /*InErrorMessage*/);
 
+/** Outcome of switching to a branch typed by id or name */
+enum class ELoreSwitchBranchByNameResult : uint8
+{
+	/** No branch has that id or name */
+	NotFound,
+	/** The branch exists but the switch failed or was cancelled */
+	Failed,
+	Switched,
+};
+
 class ILoreSourceControlBranchExplorerController : public TSharedFromThis<ILoreSourceControlBranchExplorerController>
 {
 public:
@@ -186,6 +196,13 @@ public:
 	virtual FString GetSelectedBranchId() const = 0;
 
 	virtual TSharedPtr<FLoreBranchExplorerBranchData> GetBranchData(const FString& BranchId) const = 0;
+
+	/**
+	 * Switches to the branch with the given id or name, requesting its info first when it isn't listed.
+	 * While only local branches are listed, a branch requested here is taken back out of the list when the switch fails or is cancelled.
+	 * The request is synchronous and blocks the game thread, so call this only from user-driven actions.
+	 */
+	virtual ELoreSwitchBranchByNameResult SwitchBranchByName(const FString& InBranch) = 0;
 
 	/** The repository root of the main repository. */
 	virtual FString GetLocalRepositoryRoot() const = 0;

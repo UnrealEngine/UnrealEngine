@@ -126,6 +126,12 @@ TArray<FLoreSourceControlSnapshotRef> GetRevisions(const FString& InRepositoryRo
 FString GetBranchId(const FString& InRepositoryRoot, const FString& InBranch = FString());
 
 /**
+ * Removes the branch with the given id from the branch cache of the given repository root.
+ * Undoes a branch info request whose branch must not stay listed; the next branch list restores it if it belongs.
+ */
+void RemoveBranch(const FString& InRepositoryRoot, const FString& InBranchId);
+
+/**
  * Gets the *** cached *** branch name for the given repository root.
  */
 FString GetBranchName(const FString& InRepositoryRoot, const FString& InBranch = FString());
