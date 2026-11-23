@@ -30,6 +30,15 @@ public class WebRTC : ModuleRules
 	// against OpenSSL's headers; empty is the original layout.
 	private static string SelectedBuild(ReadOnlyTargetRules Target)
 	{
+		// Android only has the original build, whatever OpenSSL the target links.
+		// It was compiled against OpenSSL 1.1.1t, and the arm64 libwebrtc.a has
+		// those OpenSSL objects archived inside it, so it has to be rebuilt before
+		// it is linked into a target that is on another OpenSSL version.
+		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Android))
+		{
+			return string.Empty;
+		}
+
 		return OpenSSL.GetDependentLibrarySubdirectory(Target);
 	}
 
@@ -150,6 +159,16 @@ public class WebRTC : ModuleRules
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Android) && bShouldUse5414WebRTC)
 			{
+				// The arm64 libwebrtc.a carries its own copy of OpenSSL 1.1.1t, so it
+				// links next to OpenSSL 3 without an error and leaves two OpenSSL
+				// versions in one binary. Stop the build here instead. Builds that do
+				// not link are let through: installed engine builds and static analysis
+				// compile this module's dependents without linking anything.
+				if (OpenSSL.TargetUsesOpenSSL3(Target) && !Target.bDisableLinking)
+				{
+					throw new BuildException("WebRTC for Android was built against OpenSSL 1.1.1t and cannot be linked into a target that uses OpenSSL 3. Rebuild WebRTC for Android against OpenSSL 3, or disable the plugins that depend on it (such as PixelCapture and PixelStreaming2) for Android.");
+				}
+
 				PublicDefinitions.Add("WEBRTC_POSIX=1");
 				PublicDefinitions.Add("WEBRTC_ANDROID=1");
 

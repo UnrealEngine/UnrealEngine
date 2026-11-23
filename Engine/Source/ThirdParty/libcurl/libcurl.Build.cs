@@ -45,16 +45,19 @@ public class libcurl : ModuleRules
 				"ARM64",
 				"x64",
 			};
- 
+
+			// One build per OpenSSL version; see the Windows branch below.
+			string OpenSSLSubdir = OpenSSL.GetDependentLibrarySubdirectory(Target);
+
 			foreach(var Architecture in Architectures)
 			{
 				if (bDebugMode)
 				{
-					PublicAdditionalLibraries.Add(Path.Combine(LibCurlPath, "lib", "Android", Architecture, "Debug", "libcurl-d.a"));
+					PublicAdditionalLibraries.Add(Path.Combine(LibCurlPath, "lib", "Android", Architecture, "Debug", OpenSSLSubdir, "libcurl-d.a"));
 				}
 				else
 				{
-					PublicAdditionalLibraries.Add(Path.Combine(LibCurlPath, "lib", "Android", Architecture, "Release", "libcurl.a"));
+					PublicAdditionalLibraries.Add(Path.Combine(LibCurlPath, "lib", "Android", Architecture, "Release", OpenSSLSubdir, "libcurl.a"));
 				}
 			}
 		}

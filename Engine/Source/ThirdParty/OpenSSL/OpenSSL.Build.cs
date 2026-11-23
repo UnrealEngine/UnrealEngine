@@ -40,7 +40,8 @@ public class OpenSSL : ModuleRules
 		// architectures.
 		return Target.Platform.IsInGroup(UnrealPlatformGroup.Windows)
 			|| Target.Platform == UnrealTargetPlatform.Linux
-			|| Target.Platform == UnrealTargetPlatform.LinuxArm64;
+			|| Target.Platform == UnrealTargetPlatform.LinuxArm64
+			|| Target.Platform == UnrealTargetPlatform.Android;
 	}
 
 	/// <summary>
@@ -147,11 +148,11 @@ public class OpenSSL : ModuleRules
 			string IncludePath = Path.Combine(IncOpenSSLPath, "Android");
 			string LibraryPath = Path.Combine(LibOpenSSLPath, "Android");
 
-			string[] Architectures = new string[] {
-				"ARM64",
-				"x86",
-				"x64",
-			};
+			// 3.x is only built for the architectures UE still targets; the 1.1.1t
+			// folder also holds a 32-bit x86 build.
+			string[] Architectures = TargetUsesOpenSSL3(Target)
+				? new string[] { "ARM64", "x64" }
+				: new string[] { "ARM64", "x86", "x64" };
 
 			PublicSystemIncludePaths.Add(IncludePath);
 

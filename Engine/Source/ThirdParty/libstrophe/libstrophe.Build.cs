@@ -33,8 +33,10 @@ public class libstrophe : ModuleRules
 
 		if (Target.Platform == UnrealTargetPlatform.Android)
 		{
-			PublicAdditionalLibraries.Add(Path.Combine(StropheLibRootPath, "Android", "arm64", ConfigName, "libstrophe.a"));
-			PublicAdditionalLibraries.Add(Path.Combine(StropheLibRootPath, "Android", "x64", ConfigName, "libstrophe.a"));
+			// One build per OpenSSL version, for the same reason as the Unix builds below.
+			string OpenSSLSubdir = OpenSSL.GetDependentLibrarySubdirectory(Target);
+			PublicAdditionalLibraries.Add(Path.Combine(StropheLibRootPath, "Android", "arm64", ConfigName, OpenSSLSubdir, "libstrophe.a"));
+			PublicAdditionalLibraries.Add(Path.Combine(StropheLibRootPath, "Android", "x64", ConfigName, OpenSSLSubdir, "libstrophe.a"));
 		}
 		else if (Target.Platform == UnrealTargetPlatform.IOS || Target.Platform == UnrealTargetPlatform.Mac)
 		{
