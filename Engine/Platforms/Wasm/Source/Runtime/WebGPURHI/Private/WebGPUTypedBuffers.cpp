@@ -29,6 +29,41 @@ static TAutoConsoleVariable<int32> CVarWebGPUTestFailMappedCreate(TEXT("r.WebGPU
 	TEXT("not re-arm it. 0: off"), ECVF_Default);
 #endif
 
+#if PLATFORM_WASM
+#include <emscripten/em_js.h>
+// UE-416157: Data's Size bytes into the mapping of a buffer the RHI created mapped at creation, at Offset, as the bindings'
+// wgpuBufferWriteMappedRange does, but with the mapped range's length checked before the write. WebKit (iOS, the GPU process
+// under memory pressure) can give a buffer mapped at creation a mapping shorter than the range asked for, or an empty one,
+// instead of failing the create: the bindings' TypedArray.set then threw a RangeError ("Range consisting of offset and length
+// are out of bounds") on the browser main thread, which ended as an escaped exception instead of the out-of-memory stop.
+// 1: written; 0: the mapping is short (nothing written; the caller stops as out of memory); -1: getMappedRange threw (nothing
+// written; a line with the browser's text is printed first). EM_JS passes pointers and size_t as a BigInt on wasm64, so they
+// are made Numbers. No backslashes in this body (EM_JS's JavaScript is a C string literal)
+EM_JS(int, WebGPUWriteCreatedMapping, (WGPUBuffer Buffer, size_t Offset, const void* Data, size_t Size), {
+	var At = Number(Offset), Bytes = Number(Size), From = Number(Data);
+	var Mapped;
+	try {
+		Mapped = WebGPU.getJsObject(Number(Buffer)).getMappedRange(At, Bytes);
+	} catch (Ex) {
+		var Text;
+		try {
+			Text = (Ex && typeof Ex === 'object' && 'message' in Ex) ? String(Ex.name || 'Error') + ': ' + String(Ex.message) : String(Ex);
+		} catch (Unprintable) {
+			Text = 'an exception that cannot be printed';
+		}
+		err('WebGPU: getMappedRange(' + At + ', ' + Bytes + ') of a buffer mapped at creation threw: ' + Text);
+		return -1;
+	}
+	var Got = (Mapped && typeof Mapped.byteLength === 'number') ? Mapped.byteLength : 0;
+	if (Got < Bytes) {
+		err('WebGPU: the browser mapped ' + Got + ' of ' + Bytes + ' bytes at offset ' + At + ' of a buffer mapped at creation (a short mapping: no memory for it)');
+		return 0;
+	}
+	new Uint8Array(Mapped, 0, Bytes).set(HEAPU8.subarray(From, From + Bytes));
+	return 1;
+});
+#endif
+
 namespace UE::WebGPU
 {
 namespace
@@ -641,8 +676,9 @@ void WebGPURefillTwinInOrder(FWebGPUBuffer* Buffer, WGPUCommandEncoder Encoder)
 	}
 }
 
-// The mapped-at-creation writes below use wgpuBufferWriteMappedRange, whose ranges must start at a multiple of 8, be a multiple
-// of 4 long and not overlap another range of the mapping; WebGPU zero-fills a buffer mapped at creation
+// The mapped-at-creation writes below (WriteCreatedMapping: wgpuBufferWriteMappedRange's write with the mapped length checked)
+// use ranges that must start at a multiple of 8, be a multiple of 4 long and not overlap another range of the mapping; WebGPU
+// zero-fills a buffer mapped at creation
 
 /** A buffer mapped at creation must be a multiple of 4 bytes (WebGPU refuses others: the browser throws a RangeError and the
  *  create returns no buffer), and these helpers take no empty buffer. Checked in every configuration, so that no buffer can
@@ -678,6 +714,28 @@ static bool TestFailsMappedCreate(WGPUBuffer& Buffer)
 	return false;
 }
 
+/** Size bytes of Data into the mapping of Buffer, a buffer of BufferSize bytes this file created mapped at creation, at Offset
+ *  (UE-416157). A mapping shorter than the range (or none: the browser could not back it) is the same failure as a create that
+ *  returned no buffer, so the program stops as out of memory (WebGPUBufferOutOfMemory), before anything is written; a write
+ *  the browser refuses otherwise is a fatal error. The range follows wgpuBufferWriteMappedRange's rules (see above) */
+static void WriteCreatedMapping(WGPUBuffer Buffer, uint64 BufferSize, uint64 Offset, const void* Data, uint64 Size)
+{
+#if PLATFORM_WASM
+	const int Written = WebGPUWriteCreatedMapping(Buffer, size_t(Offset), Data, size_t(Size));
+	if (Written == 0)
+	{
+		WebGPUBufferOutOfMemory(BufferSize);
+	}
+#else
+	const int Written = wgpuBufferWriteMappedRange(Buffer, size_t(Offset), Data, size_t(Size)) == WGPUStatus_Success ? 1 : -1;
+#endif
+	if (Written != 1)
+	{
+		LowLevelFatalError(TEXT("WebGPU: writing %llu bytes at offset %llu of a buffer mapped at creation (%llu bytes) failed"),
+			(unsigned long long)Size, (unsigned long long)Offset, (unsigned long long)BufferSize);
+	}
+}
+
 WGPUBuffer WebGPUCreateBufferWithData(WGPUBufferUsage Usage, uint64 Size, uint64 DataOffset, const void* Data, uint64 DataSize)
 {
 	CheckMappedAtCreationSize(Size);
@@ -694,12 +752,12 @@ WGPUBuffer WebGPUCreateBufferWithData(WGPUBufferUsage Usage, uint64 Size, uint64
 	const uint8* Bytes = static_cast<const uint8*>(Data);
 	if (DataOffset == 0 && DataSize == Size)
 	{
-		wgpuBufferWriteMappedRange(Buffer, 0, Bytes, size_t(Size));
+		WriteCreatedMapping(Buffer, Size, 0, Bytes, Size);
 	}
 	else
 	{
 		// an image of [Begin, End) of the buffer: zeros with the data's bytes in it
-		auto WriteImage = [Buffer, Bytes, DataOffset, DataSize](uint64 Begin, uint64 End)
+		auto WriteImage = [Buffer, Size, Bytes, DataOffset, DataSize](uint64 Begin, uint64 End)
 		{
 			uint8 Image[16] = {};
 			const uint64 From = FMath::Max(Begin, DataOffset), To = FMath::Min(End, DataOffset + DataSize);
@@ -707,7 +765,7 @@ WGPUBuffer WebGPUCreateBufferWithData(WGPUBufferUsage Usage, uint64 Size, uint64
 			{
 				FMemory::Memcpy(Image + (From - Begin), Bytes + (From - DataOffset), size_t(To - From));
 			}
-			wgpuBufferWriteMappedRange(Buffer, size_t(Begin), Image, size_t(End - Begin));
+			WriteCreatedMapping(Buffer, Size, Begin, Image, End - Begin);
 		};
 		if (Size <= 16)
 		{
@@ -720,7 +778,7 @@ WGPUBuffer WebGPUCreateBufferWithData(WGPUBufferUsage Usage, uint64 Size, uint64
 			WriteImage(0, 8);
 			if (TailStart > 8)
 			{
-				wgpuBufferWriteMappedRange(Buffer, 8, Bytes + (8 - DataOffset), size_t(TailStart - 8));
+				WriteCreatedMapping(Buffer, Size, 8, Bytes + (8 - DataOffset), TailStart - 8);
 			}
 			WriteImage(TailStart, Size);
 		}
@@ -776,12 +834,12 @@ WGPUBuffer WebGPUCreateBufferWithPattern(WGPUBufferUsage Usage, uint64 Size, con
 	}
 	// [Begin, Begin + Bytes) of the pattern, Begin in phase, Bytes rounded up to 4 (the round-up stays in a row's padding)
 	const uint32 Step = ImageValid;
-	auto Fill = [Buffer, Step](uint64 Begin, uint64 Bytes)
+	auto Fill = [Buffer, Size, Step](uint64 Begin, uint64 Bytes)
 	{
 		for (uint64 Done = 0; Done < Bytes; Done += Step)
 		{
 			const uint64 Chunk = FMath::Min<uint64>(Step, Align(Bytes - Done, uint64(4)));
-			wgpuBufferWriteMappedRange(Buffer, size_t(Begin + Done), Image, size_t(Chunk));
+			WriteCreatedMapping(Buffer, Size, Begin + Done, Image, Chunk);
 		}
 	};
 	if (!bByRow)
