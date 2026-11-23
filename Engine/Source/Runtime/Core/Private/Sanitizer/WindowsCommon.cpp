@@ -21,7 +21,7 @@
 namespace UE::Sanitizer::WindowsCommon
 {
 	using UE::Sanitizer::CommonBase::bIsResettingShadow;
-	using UE::Sanitizer::CommonBase::bIsResettingShadowThread;
+	using UE::Sanitizer::CommonBase::ResettingShadowThreadId;
 
 	UPTRINT ShadowBase = 0;
 	UPTRINT ShadowSize = 0;
@@ -195,6 +195,12 @@ namespace UE::Sanitizer::WindowsCommon
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES uint32 GetCurrentThreadId()
 	{
 		return ::GetCurrentThreadId();
+	}
+
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES bool HasThreadLocalStorage()
+	{
+		// TEB::ThreadLocalStoragePointer, which LdrpFreeTls clears during LdrShutdownThread.
+		return __readgsqword(0x58) != 0;
 	}
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void* GetTlsValue(uint32 Index)
@@ -400,7 +406,7 @@ namespace UE::Sanitizer::WindowsCommon
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void ThrottleMemoryAccessesDuringShadowReset()
 	{
-		if (bIsResettingShadow && !bIsResettingShadowThread)
+		if (bIsResettingShadow && ResettingShadowThreadId != ::GetCurrentThreadId())
 		{
 			// If we're resetting the shadow memory, we delay resuming threads until the reset is done.
 			// because we don't want to mess with the bitmap while it's being cleaned up.

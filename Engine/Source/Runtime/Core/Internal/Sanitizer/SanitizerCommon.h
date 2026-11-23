@@ -167,8 +167,10 @@ namespace UE::Sanitizer::CommonBase
 	// (including the page-fault handler committing shadow pages) throttle on this so the resetting
 	// thread is not starved and the shadow bitmap is not modified mid-reset.
 	extern volatile bool bIsResettingShadow;
-	// Set on the thread that performs the shadow reset so it is exempt from the throttling.
-	extern thread_local bool bIsResettingShadowThread;
+	// Id of the thread that performs the shadow reset so it is exempt from the throttling.
+	// Not a thread_local because the throttling also runs on exiting threads whose thread_local
+	// storage has already been freed.
+	extern volatile uint32 ResettingShadowThreadId;
 }
 
 #endif // USING_INSTRUMENTATION

@@ -63,6 +63,9 @@ namespace UE::Sanitizer::WindowsCommon
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void SetTlsValue(uint32 Index, void* Value);
 	// Returns the current thread Id.
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES uint32 GetCurrentThreadId();
+	// Returns whether thread_local variables are still accessible on the current thread.
+	// The loader frees them while the thread exits, before its final NtTerminateThread.
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES bool HasThreadLocalStorage();
 
 	// Rewrites the patchable function prefix with the proper jmp to the target.
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void PrepareTrampoline(void* PatchableFunctionAddress, void* TargetFunctionAddress, bool bUseRETBypass);

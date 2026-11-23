@@ -22,6 +22,13 @@ namespace UE::Sanitizer::RaceDetector {
 
 	extern volatile bool bDetailedLogGlobal;
 
+	// Detailed logging formats through engine code that relies on thread_local storage, so it
+	// must be skipped on an exiting thread once the loader has freed that storage.
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE bool ShouldLogDetailed(uint32 DetailedLogDepth)
+	{
+		return (DetailedLogDepth || bDetailedLogGlobal) && Platform::HasThreadLocalStorage();
+	}
+
 	using UE::Sanitizer::CommonBase::FRWSpinLock;
 	using UE::Sanitizer::CommonBase::TReadScopeLock;
 	using UE::Sanitizer::CommonBase::TWriteScopeLock;
@@ -521,7 +528,7 @@ namespace UE::Sanitizer::RaceDetector {
 		{
 			CurrentClock()++;
 			
-			if (UNLIKELY(DetailedLogDepth || bDetailedLogGlobal))
+			if (UNLIKELY(ShouldLogDetailed(DetailedLogDepth)))
 			{
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] Thread is now at clock %u\n"), ThreadId, CurrentClock());
 			}
@@ -649,7 +656,7 @@ namespace UE::Sanitizer::RaceDetector {
 		template <typename AtomicOpType>
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES void SyncAcquireRelease(FContext& Context, AtomicOpType&& AtomicOp, void* ReturnAddress, void* SyncAddress, const TCHAR* OpName)
 		{
-			if (UNLIKELY(Context.DetailedLogDepth || bDetailedLogGlobal))
+			if (UNLIKELY(ShouldLogDetailed(Context.DetailedLogDepth)))
 			{
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] %s acq_rel of 0x%p from function at 0x%p\n"), Context.ThreadId, OpName, SyncAddress, ReturnAddress);
 			}
@@ -682,7 +689,7 @@ namespace UE::Sanitizer::RaceDetector {
 
 			if (IsAtomicOrderRelaxed(Order))
 			{
-				if (UNLIKELY(Context.DetailedLogDepth || bDetailedLogGlobal))
+				if (UNLIKELY(ShouldLogDetailed(Context.DetailedLogDepth)))
 				{
 					FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] %s %s relaxed of 0x%p from function at 0x%p\n"), Context.ThreadId, OpName, OpResult, SyncAddress, ReturnAddress);
 				}
@@ -692,7 +699,7 @@ namespace UE::Sanitizer::RaceDetector {
 			}
 			else if (AccessType == ACCESS_TYPE_ATOMIC_READ_WRITE && IsAtomicOrderAcquireRelease(Order))
 			{
-				if (UNLIKELY(Context.DetailedLogDepth || bDetailedLogGlobal))
+				if (UNLIKELY(ShouldLogDetailed(Context.DetailedLogDepth)))
 				{
 					FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] %s %s acq_rel of 0x%p from function at 0x%p\n"), Context.ThreadId, OpName, OpResult, SyncAddress, ReturnAddress);
 				}
@@ -701,7 +708,7 @@ namespace UE::Sanitizer::RaceDetector {
 			}
 			else if ((AccessType & ACCESS_TYPE_ATOMIC_READ) == ACCESS_TYPE_ATOMIC_READ && IsAtomicOrderAcquire(Order))
 			{
-				if (UNLIKELY(Context.DetailedLogDepth || bDetailedLogGlobal))
+				if (UNLIKELY(ShouldLogDetailed(Context.DetailedLogDepth)))
 				{
 					FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] %s %s acquire 0x%p from function at 0x%p\n"), Context.ThreadId, OpName, OpResult, SyncAddress, ReturnAddress);
 				}
@@ -710,7 +717,7 @@ namespace UE::Sanitizer::RaceDetector {
 			}
 			else if ((AccessType & ACCESS_TYPE_ATOMIC_WRITE) == ACCESS_TYPE_ATOMIC_WRITE && IsAtomicOrderRelease(Order))
 			{
-				if (UNLIKELY(Context.DetailedLogDepth || bDetailedLogGlobal))
+				if (UNLIKELY(ShouldLogDetailed(Context.DetailedLogDepth)))
 				{
 					FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] %s %s release 0x%p from function at 0x%p\n"), Context.ThreadId, OpName, OpResult, SyncAddress, ReturnAddress);
 				}
@@ -729,7 +736,7 @@ namespace UE::Sanitizer::RaceDetector {
 		// or an external lock that is guaranteed to be held.
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES void SyncReleaseAsSoleOwner(FContext& Context, void* ReturnAddress, void* SyncAddress, const TCHAR* OpName)
 		{
-			if (UNLIKELY(Context.DetailedLogDepth || bDetailedLogGlobal))
+			if (UNLIKELY(ShouldLogDetailed(Context.DetailedLogDepth)))
 			{
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] %s releases 0x%p from function at 0x%p\n"), Context.ThreadId, OpName, SyncAddress, ReturnAddress);
 			}
@@ -739,7 +746,7 @@ namespace UE::Sanitizer::RaceDetector {
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES void SyncAcquireAsSoleOwnerOrReadOwner(FContext& Context, void* ReturnAddress, void* SyncAddress, const TCHAR* OpName)
 		{
-			if (UNLIKELY(Context.DetailedLogDepth || bDetailedLogGlobal))
+			if (UNLIKELY(ShouldLogDetailed(Context.DetailedLogDepth)))
 			{
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] %s acquires 0x%p from function at 0x%p\n"), Context.ThreadId, OpName, SyncAddress, ReturnAddress);
 		 	}

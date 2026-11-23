@@ -11,7 +11,7 @@ DEFINE_LOG_CATEGORY(LogSanitizerCommon);
 namespace UE::Sanitizer::CommonBase
 {
 	volatile bool bIsResettingShadow = false;
-	thread_local bool bIsResettingShadowThread = false;
+	volatile uint32 ResettingShadowThreadId = 0;
 }
 
 #endif // USING_INSTRUMENTATION

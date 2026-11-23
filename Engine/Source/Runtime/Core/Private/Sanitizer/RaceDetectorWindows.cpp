@@ -33,114 +33,6 @@ namespace UE::Sanitizer::RaceDetector {
 	constexpr int32 MinStackSize = 256 * 1024;
 }
 
-// Sentinel used to validate our TLS walking assumptions at runtime.
-static __declspec(thread) volatile uint8 TlsValidationSentinel = 0;
-
-// Tri-state: 0 = not yet checked, 1 = validated OK, -1 = validation failed.
-static volatile int8 TlsCleanupState = 0;
-
-// Walks every loaded module's PE TLS directory and invokes the callback with the
-// base address and size of each per-thread TLS block. No API calls are made —
-// everything is read directly from TEB/PEB/PE structures to avoid reentrancy
-// through detoured functions.
-// Returns false if the TEB or PEB structures couldn't be read.
-template<typename CallbackType>
-INSTRUMENTATION_FUNCTION_ATTRIBUTES static bool ForEachTlsRegion(CallbackType&& Callback)
-{
-	// TEB offset 0x58 (x64) is ThreadLocalStoragePointer
-	void** TlsArray = *(void***)((BYTE*)NtCurrentTeb() + 0x58);
-	if (!TlsArray)
-	{
-		return false;
-	}
-
-	PEB* Peb = NtCurrentTeb()->ProcessEnvironmentBlock;
-	if (!Peb || !Peb->Ldr)
-	{
-		return false;
-	}
-
-	LIST_ENTRY* Head = &Peb->Ldr->InMemoryOrderModuleList;
-	for (LIST_ENTRY* Entry = Head->Flink; Entry != Head; Entry = Entry->Flink)
-	{
-		LDR_DATA_TABLE_ENTRY* LdrEntry = CONTAINING_RECORD(Entry, LDR_DATA_TABLE_ENTRY, InMemoryOrderLinks);
-		BYTE* DllBase = (BYTE*)LdrEntry->DllBase;
-		if (!DllBase) 
-		{
-			continue;
-		}
-
-		IMAGE_DOS_HEADER* DosHeader = (IMAGE_DOS_HEADER*)DllBase;
-		if (DosHeader->e_magic != IMAGE_DOS_SIGNATURE) 
-		{
-			continue;
-		}
-		IMAGE_NT_HEADERS64* NtHeaders = (IMAGE_NT_HEADERS64*)(DllBase + DosHeader->e_lfanew);
-		if (NtHeaders->Signature != IMAGE_NT_SIGNATURE) 
-		{
-			continue;
-		}
-
-		IMAGE_DATA_DIRECTORY& TlsDataDir = NtHeaders->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS];
-		if (TlsDataDir.VirtualAddress == 0) 
-		{
-			continue;
-		}
-
-		IMAGE_TLS_DIRECTORY* TlsDir = (IMAGE_TLS_DIRECTORY*)(DllBase + TlsDataDir.VirtualAddress);
-		DWORD TlsIndex = *(DWORD*)TlsDir->AddressOfIndex;
-		SIZE_T TlsSize = TlsDir->EndAddressOfRawData - TlsDir->StartAddressOfRawData;
-		void* TlsBase = TlsArray[TlsIndex];
-
-		if (TlsBase && TlsSize > 0)
-		{
-			Callback(TlsBase, TlsSize);
-		}
-	}
-
-	return true;
-}
-
-// Validates that ForEachTlsRegion produces correct results by checking that
-// a known __declspec(thread) variable falls within one of the discovered regions.
-INSTRUMENTATION_FUNCTION_ATTRIBUTES static bool ValidateTlsCleanupAssumptions()
-{
-	const BYTE* SentinelAddr = (const BYTE*)&TlsValidationSentinel;
-	bool bFound = false;
-
-	bool bSuccess = ForEachTlsRegion([&](void* TlsBase, SIZE_T TlsSize)
-	{
-		const BYTE* Base = (const BYTE*)TlsBase;
-		if (SentinelAddr >= Base && SentinelAddr < Base + TlsSize)
-		{
-			bFound = true;
-		}
-	});
-
-	return bSuccess && bFound;
-}
-
-// Ensures TLS cleanup has been validated. Called lazily on the first thread
-// shutdown so that all modules are loaded and TLS is fully initialized.
-INSTRUMENTATION_FUNCTION_ATTRIBUTES static bool EnsureTlsCleanupValidated()
-{
-	if (TlsCleanupState == 0)
-	{
-		if (ValidateTlsCleanupAssumptions())
-		{
-			TlsCleanupState = 1;
-		}
-		else
-		{
-			TlsCleanupState = -1;
-			UE_LOGF(LogRaceDetector, Warning,
-				"TLS shadow cleanup disabled: could not validate TEB/PE TLS assumptions on this OS version. "
-				"TLS-related false positives may occur.");
-		}
-	}
-	return TlsCleanupState > 0;
-}
-
 #define START_WINAPI_INSTRUMENTATION(DoIfNotInstrumenting) \
 	DWORD OriginalError = GetLastError(); \
 	FContext* ContextPtr = GetThreadContext(); \
@@ -190,67 +82,6 @@ struct FLastErrorPreservationScope
 	}
 };
 
-// Publish clock, so that if somebody waits on the thread handle, they can acquire the clock
-// to establish an happen before/after relationship.
-// Must be called from thread about to end.
-INSTRUMENTATION_FUNCTION_ATTRIBUTES void InstrumentEndThread()
-{
-	// Important to guard against trying to access TLS if the runtime has shut down
-	// otherwise we might end up with use-after-free during some thread cleanup 
-	// at application exit.
-	if (!bRuntimeInitialized)
-	{
-		return;
-	}
-
-	HANDLE Handle = nullptr;
-	if (FContext* ContextPtr = GetThreadContext(); FContext::IsValid(ContextPtr))
-	{
-		FInstrumentedStartThreadArgs* ThreadArgs = (FInstrumentedStartThreadArgs*)ContextPtr->ThreadArgs;
-		if (ThreadArgs)
-		{
-			// This can only be nullptr if this thread was so quick to execute
-			// that the parent thread didn't have a chance to broadcast the
-			// thread handle yet.
-			while ((Handle = ThreadArgs->ThreadHandle) == nullptr)
-			{
-				FPlatformProcess::YieldThread();
-			}
-			delete ThreadArgs;
-			ContextPtr->ThreadArgs = nullptr;
-		}
-	}
-
-	START_WINAPI_INSTRUMENTATION(ReleaseCurrentContext(); return);
-	if (Handle)
-	{
-		FSyncObjectRef Sync = GetSyncObject(Context, Handle);
-		Sync->SyncReleaseAsSoleOwner(Context, _ReturnAddress(), Handle, TEXT("InstrumentEndThread"));
-		Context.IncrementClock();
-	}
-	
-	// Clean the stack to avoid false positives when it gets reused for another thread.
-	ULONG_PTR LowLimit, HighLimit;
-	GetCurrentThreadStackLimits(&LowLimit, &HighLimit);
-	UE::Sanitizer::RaceDetector::FreeMemoryRange(reinterpret_cast<void*>(LowLimit), HighLimit - LowLimit);
-
-	// Clean TLS to avoid false positives when memory gets reused for another thread.
-	// Validated lazily on the first thread shutdown to ensure all modules are loaded.
-	if (EnsureTlsCleanupValidated())
-	{
-		ForEachTlsRegion([](void* TlsBase, SIZE_T TlsSize)
-		{
-			UE::Sanitizer::RaceDetector::FreeMemoryRange(TlsBase, TlsSize);
-		});
-	}
-
-	ReleaseCurrentContext();
-
-	// We released our context so we can't decrement the count now but we can't decrement it
-	// before releasing the context because it could cause reentrancy.
-	//FINISH_WINAPI_INSTRUMENTATION();
-}
-
 INSTRUMENTATION_FUNCTION_ATTRIBUTES DWORD WINAPI InstrumentedStartThread(LPVOID Param)
 {
 	FInstrumentedStartThreadArgs* ThreadArgs = (FInstrumentedStartThreadArgs*)Param;
@@ -283,8 +114,6 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES DWORD WINAPI InstrumentedStartThread(LPVOID 
 	// Call the real function.
 	DWORD Result = ThreadArgs->RealStartRoutine(ThreadArgs->RealThreadParameter);
 
-	InstrumentEndThread();
-
 	return Result;
 }
 
@@ -308,7 +137,7 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES HANDLE WINAPI DetouredCreateThread(LPSECURIT
 	}
 
 	FInstrumentationScope InstrumentationScope;
-	if (Context.DetailedLogDepth || bDetailedLogGlobal)
+	if (ShouldLogDetailed(Context.DetailedLogDepth))
 	{
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] Creating thread (current clock %d)\n"), Context.ThreadId, Context.CurrentClock());
 	}
@@ -333,7 +162,7 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES UPTRINT WINAPI Detoured_beginthreadex(void* 
 {
 	FContext& Context = EnsureCurrentContext();
 	FInstrumentationScope InstrumentationScope;
-	if (Context.DetailedLogDepth || bDetailedLogGlobal)
+	if (ShouldLogDetailed(Context.DetailedLogDepth))
 	{
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] Creating thread (current clock %d)\n"), Context.ThreadId, Context.CurrentClock());
 	}
@@ -361,25 +190,86 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES UPTRINT WINAPI Detoured_beginthreadex(void* 
 	return Handle;
 }
 
-void (WINAPI* TrueFreeLibraryAndExitThread)(HMODULE hLibModule, DWORD dwExitCode);
-INSTRUMENTATION_FUNCTION_ATTRIBUTES void WINAPI DetouredFreeLibraryAndExitThread(HMODULE hLibModule, DWORD dwExitCode)
+// Final thread-death instrumentation, called from DetouredNtTerminateThread on the dying thread
+// after LdrShutdownThread has run all thread-exit callbacks (FLS destructors, DLL_THREAD_DETACH
+// and TLS callbacks). This is the last user-mode code to execute on this thread, so releasing
+// the context here guarantees nothing the exit callbacks did goes unrecorded.
+// Runs after the CRT's own FLS destructor has torn down this thread's per-thread data, so
+// nothing here may call into the CRT.
+INSTRUMENTATION_FUNCTION_ATTRIBUTES void InstrumentTerminateCurrentThread()
 {
-	InstrumentEndThread();
-	TrueFreeLibraryAndExitThread(hLibModule, dwExitCode);
+	// Important to guard against trying to access TLS if the runtime has shut down
+	// otherwise we might end up with use-after-free during some thread cleanup
+	// at application exit.
+	if (!bRuntimeInitialized)
+	{
+		return;
+	}
+
+	HANDLE Handle = nullptr;
+	if (FContext* ContextPtr = GetThreadContext(); FContext::IsValid(ContextPtr))
+	{
+		FInstrumentedStartThreadArgs* ThreadArgs = (FInstrumentedStartThreadArgs*)ContextPtr->ThreadArgs;
+		if (ThreadArgs)
+		{
+			// This can only be nullptr if this thread was so quick to execute
+			// that the parent thread didn't have a chance to broadcast the
+			// thread handle yet.
+			while ((Handle = ThreadArgs->ThreadHandle) == nullptr)
+			{
+				FPlatformProcess::YieldThread();
+			}
+			delete ThreadArgs;
+			ContextPtr->ThreadArgs = nullptr;
+		}
+	}
+
+	START_WINAPI_INSTRUMENTATION(ReleaseCurrentContext(); return);
+	if (Handle)
+	{
+		// Publish the final clock so that waiters on the thread handle acquire everything this
+		// thread did, including the work of the thread-exit callbacks. The kernel only signals
+		// the thread handle after NtTerminateThread completes, so waiters are guaranteed to
+		// observe this clock.
+		FSyncObjectRef Sync = GetSyncObject(Context, Handle);
+		Sync->SyncReleaseAsSoleOwner(Context, _ReturnAddress(), Handle, TEXT("NtTerminateThread"));
+		Context.IncrementClock();
+	}
+
+	// Clean the stack to avoid false positives when it gets reused for another thread. This must
+	// happen at the very end of the thread's life because the thread-exit callbacks execute on
+	// this stack and would repopulate its shadow after an earlier clean.
+	// TLS shadow is NOT cleaned here: LdrShutdownThread already freed the per-module TLS blocks
+	// (walking them from here would read freed memory). Their shadow is cleared by
+	// DetouredRtlFreeHeap when LdrpFreeTls releases them, which is recorded because this thread's
+	// context is still alive at that point.
+	ULONG_PTR LowLimit, HighLimit;
+	GetCurrentThreadStackLimits(&LowLimit, &HighLimit);
+	UE::Sanitizer::RaceDetector::FreeMemoryRange(reinterpret_cast<void*>(LowLimit), HighLimit - LowLimit);
+
+	ReleaseCurrentContext();
+
+	// We released our context so we can't decrement the count now but we can't decrement it
+	// before releasing the context because it could cause reentrancy.
+	//FINISH_WINAPI_INSTRUMENTATION();
 }
 
-void(__cdecl* True_Cnd_do_broadcast_at_thread_exit)(void);
-INSTRUMENTATION_FUNCTION_ATTRIBUTES void WINAPI Detoured_Cnd_do_broadcast_at_thread_exit()
+typedef NTSTATUS(NTAPI NTTERMINATETHREAD)(HANDLE ThreadHandle, NTSTATUS ExitStatus);
+NTTERMINATETHREAD* TrueNtTerminateThread = nullptr;
+INSTRUMENTATION_FUNCTION_ATTRIBUTES NTSTATUS NTAPI DetouredNtTerminateThread(HANDLE ThreadHandle, NTSTATUS ExitStatus)
 {
-	InstrumentEndThread();
-	True_Cnd_do_broadcast_at_thread_exit();
-}
-
-void (WINAPI* TrueExitThread)(DWORD dwExitCode);
-INSTRUMENTATION_FUNCTION_ATTRIBUTES void WINAPI DetouredExitThread(DWORD dwExitCode)
-{
-	InstrumentEndThread();
-	TrueExitThread(dwExitCode);
+	// All normal self-exits funnel through here: RtlExitUserThread (thread proc return,
+	// ExitThread, _endthreadex, FreeLibraryAndExitThread) runs LdrShutdownThread and then calls
+	// NtTerminateThread with a NULL handle.
+	// Only handle the self-termination forms that cannot fail and return (NULL or the current
+	// thread pseudo handle). A real handle to the current thread could lack THREAD_TERMINATE
+	// rights, in which case NtTerminateThread returns and the thread keeps running, so we must
+	// not have released its context. Cross-thread terminations pass through untouched.
+	if (ThreadHandle == nullptr || ThreadHandle == GetCurrentThread())
+	{
+		InstrumentTerminateCurrentThread();
+	}
+	return TrueNtTerminateThread(ThreadHandle, ExitStatus);
 }
 
 INSTRUMENTATION_FUNCTION_ATTRIBUTES void AcquireWaitHandle(HANDLE Handle, void* ReturnAddress, const TCHAR* OpName)
@@ -1089,7 +979,20 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 			DetourDetach(RealFn, DetouredFn);
 		}
 
-		return DetourTransactionCommit() == NO_ERROR;
+		const bool bDetached = DetourTransactionCommit() == NO_ERROR;
+
+		// Release the allocator only after the detach took effect (which is at transaction
+		// commit, not at DetourDetach) and after in-flight sync object references have drained;
+		// threads that entered a detoured function before the detach can still be touching sync
+		// objects. Shutdown cleared bRuntimeInitialized and RaceDetectorActive before calling
+		// us, so no new references can be taken once the stragglers are done.
+		while (SyncObjectAllocatorGetRefCount() > 0)
+		{
+			SleepMS(1);
+		}
+		ShutdownSyncObjectAllocator();
+
+		return bDetached;
 	}
 }
 
@@ -1117,14 +1020,12 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES int DetourBootFunctions()
 	DetourAttach(&TrueCreateThread, DetouredCreateThread);
 	True_beginthreadex = ::_beginthreadex;
 	DetourAttach(&True_beginthreadex, Detoured_beginthreadex);
-	TrueExitThread = ::ExitThread;
-	DetourAttach(&TrueExitThread, DetouredExitThread);
+	// All self-exit paths (thread proc return, ExitThread, _endthreadex, FreeLibraryAndExitThread)
+	// funnel through NtTerminateThread after LdrShutdownThread, so a single hook covers thread death.
+	TrueNtTerminateThread = (NTTERMINATETHREAD*)GetProcAddress(GetModuleHandleA("ntdll"), "NtTerminateThread");
+	DetourAttach(&TrueNtTerminateThread, DetouredNtTerminateThread);
 	TrueDbgUiRemoteBreakin = (DBGUIREMOTEBREAKIN*)GetProcAddress(GetModuleHandleA("ntdll"), "DbgUiRemoteBreakin");
 	DetourAttach(&TrueDbgUiRemoteBreakin, DetouredDbgUiRemoteBreakin);
-	TrueFreeLibraryAndExitThread = ::FreeLibraryAndExitThread;
-	DetourAttach(&TrueFreeLibraryAndExitThread, DetouredFreeLibraryAndExitThread);
-	True_Cnd_do_broadcast_at_thread_exit = ::_Cnd_do_broadcast_at_thread_exit;
-	DetourAttach(&True_Cnd_do_broadcast_at_thread_exit, Detoured_Cnd_do_broadcast_at_thread_exit);
 
 	LONG Result = DetourTransactionCommit();
 	if (Result != NO_ERROR)

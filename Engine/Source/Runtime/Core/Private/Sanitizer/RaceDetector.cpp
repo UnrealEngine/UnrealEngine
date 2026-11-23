@@ -124,6 +124,9 @@ using namespace UE::Instrumentation;
 namespace UE::Sanitizer::RaceDetector {
 	
 	bool bRuntimeInitialized = false;
+	// Set by Initialize and cleared when Shutdown completes. Shutdown clears bRuntimeInitialized first to
+	// disarm the instrumentation, so that one cannot tell whether the teardown is still in progress.
+	static bool bRuntimeStarted = false;
 
 	UPTRINT ShadowMemoryBase = 0;
 	UPTRINT ShadowMemorySize = 0;
@@ -155,7 +158,7 @@ namespace UE::Sanitizer::RaceDetector {
 	volatile uint32 GracePeriodEpoch = 0;
 
 	using UE::Sanitizer::CommonBase::bIsResettingShadow;
-	using UE::Sanitizer::CommonBase::bIsResettingShadowThread;
+	using UE::Sanitizer::CommonBase::ResettingShadowThreadId;
 	volatile bool bIsDebuggerPresent = false;
 	volatile bool bDetailedLogGlobal = false;
 	volatile void* DetailedLogAddress = nullptr;
@@ -255,7 +258,7 @@ namespace UE::Sanitizer::RaceDetector {
 				Context.ClockBank.Acquire(OldContext->ClockBank, _ReturnAddress());
 			}
 
-			if (Context.DetailedLogDepth || bDetailedLogGlobal)
+			if (ShouldLogDetailed(Context.DetailedLogDepth))
 			{
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] Recycling contextid %d from old thread %d\n"), Context.ThreadId, Context.ContextId, OldContext->ThreadId);
 			}
@@ -265,7 +268,7 @@ namespace UE::Sanitizer::RaceDetector {
 			UE_LOGF(LogRaceDetector, Fatal, "Too many threads active at once");
 		}
 		
-		if (Context.DetailedLogDepth || bDetailedLogGlobal)
+		if (ShouldLogDetailed(Context.DetailedLogDepth))
 		{
 			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] Registered with contextid %d\n"), Context.ThreadId, Context.ContextId);
 		}
@@ -722,7 +725,7 @@ namespace UE::Sanitizer::RaceDetector {
 
 		// This is very practical to scope small section of code that we want to understand
 		// exactly what's going on inside.
-		if (UNLIKELY(Context.DetailedLogDepth || bDetailedLogGlobal))
+		if (UNLIKELY(ShouldLogDetailed(Context.DetailedLogDepth)))
 		{
 			if (DetailedLogAddress == nullptr ||
 				DetailedLogAddress == Ptr)
@@ -1035,7 +1038,7 @@ namespace UE::Sanitizer::RaceDetector {
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] Reset Shadow Memory Started\n"), Platform::GetCurrentThreadId());
 
 		FPlatformAtomics::InterlockedExchange((volatile int8*)&bIsResettingShadow, (int8)1);
-		bIsResettingShadowThread = true;
+		ResettingShadowThreadId = Platform::GetCurrentThreadId();
 
 		if (RaceDetectorActive)
 		{
@@ -1080,7 +1083,7 @@ namespace UE::Sanitizer::RaceDetector {
 			HookInstrumentation();
 		}
 		bIsResettingShadow = false;
-		bIsResettingShadowThread = false;
+		ResettingShadowThreadId = 0;
 	}
 
 	static TUniquePtr<FArchive> RaceDetectorLog;
@@ -1408,9 +1411,10 @@ namespace UE::Sanitizer::RaceDetector {
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void HookAlwaysOnInstrumentation();
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES bool Initialize()
 	{
-		if (bRuntimeInitialized)
+		if (bRuntimeStarted)
 		{
-			return true;
+			// Started but disarmed means a shutdown is in progress or has failed: the runtime is not usable.
+			return bRuntimeInitialized;
 		}
 
 		PopulateHotPatchFunctions();
@@ -1438,6 +1442,7 @@ namespace UE::Sanitizer::RaceDetector {
 		// Set as initialized now otherwise we can end up with messed up callstack state
 		// since we start using incrementation scope inside HookAlwaysOnInstrumentation.
 		bRuntimeInitialized = true;
+		bRuntimeStarted = true;
 
 		HookAlwaysOnInstrumentation();
 		
@@ -1500,7 +1505,7 @@ namespace UE::Sanitizer::RaceDetector {
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void UnhookAlwaysOnInstrumentation();
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES bool Shutdown()
 	{
-		if (!bRuntimeInitialized)
+		if (!bRuntimeStarted)
 		{
 			return true;
 		}
@@ -1508,11 +1513,18 @@ namespace UE::Sanitizer::RaceDetector {
 		// Needed to avoid race with ToggleRaceDetection
 		UE::TUniqueLock ScopeLock(Mutex);
 
+		// Disarm before tearing anything down. Threads still exiting or starting while the
+		// process shuts down check bRuntimeInitialized before publishing on sync objects, and
+		// the WinAPI detours check ShouldInstrument (RaceDetectorActive) before acquiring them.
+		// This matters for threads waking from a detoured wait during the teardown: the
+		// instrumentation runs after the wait returns and must bail out instead of touching
+		// sync objects that CleanupPlatform is about to release.
+		bRuntimeInitialized = false;
+		RaceDetectorActive = 0;
+
 		UnhookInstrumentation();
 
 		ResetShadow();
-
-		Platform::ShutdownSyncObjectAllocator();
 
 		UnhookAlwaysOnInstrumentation();
 
@@ -1531,7 +1543,7 @@ namespace UE::Sanitizer::RaceDetector {
 			// We have no choice but to leak the context tls to avoid crashes if that ever happens.
 		}
 
-		bRuntimeInitialized = false;
+		bRuntimeStarted = false;
 		return true;
 	}
 
