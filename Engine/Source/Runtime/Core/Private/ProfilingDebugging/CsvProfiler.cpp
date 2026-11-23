@@ -1302,7 +1302,7 @@ public:
 #if LIST_VALIDATION
 		LastDebugIndex = -1;
 #endif
-		Counter = 0;
+		Counter.store(0, std::memory_order_relaxed);
 		ConsumerThreadReadIndex = 0;
 		ConsumerThreadDeleteIndex = 0;
 	}
@@ -1331,13 +1331,15 @@ public:
 		checkSlow(!bElementReserved);
 		bElementReserved = true;
 #endif
-		uint32 TailBlockSize = Counter % BlockSize;
+		// Only the producer writes Counter, so it reads its own value without ordering.
+		const uint64 CurrentCounterValue = Counter.load(std::memory_order_relaxed);
+		uint32 TailBlockSize = CurrentCounterValue % BlockSize;
 		if (TailBlockSize == 0)
 		{
 			AddTailBlock();
 		}
 #if LIST_VALIDATION
-		TailBlock->DebugIndices[Counter % BlockSize] = Counter;
+		TailBlock->DebugIndices[CurrentCounterValue % BlockSize] = CurrentCounterValue;
 #endif
 		return &TailBlock->Entries[TailBlockSize];
 	}
@@ -1350,25 +1352,23 @@ public:
 		checkSlow(bElementReserved);
 		bElementReserved = false;
 #endif
-		FPlatformMisc::MemoryBarrier();
-
-		// Keep track of the count of all the elements we ever committed. This value is never reset, even on a PopAll
-		Counter++;
+		// Keep track of the count of all the elements we ever committed. This value is never reset, even on a PopAll.
+		// The release store publishes the element, and any block added for it, to a consumer that loads the new count.
+		Counter.store(Counter.load(std::memory_order_relaxed) + 1, std::memory_order_release);
 	}
 
 	// Called from the consumer thread
 	bool HasNewData() const
 	{
-		volatile uint64 CurrentCounterValue = Counter;
-		FPlatformMisc::MemoryBarrier();
+		const uint64 CurrentCounterValue = Counter.load(std::memory_order_acquire);
 		return CurrentCounterValue > ConsumerThreadReadIndex;
 	}
 
 	// Called from the consumer thread
 	void PopAll(TArray<T>& ElementsOut, int64 MaxSlackMemBytes = -1 )
 	{
-		volatile uint64 CurrentCounterValue = Counter;
-		FPlatformMisc::MemoryBarrier();
+		// The acquire load makes every element counted so far, and the blocks that hold them, visible to this thread.
+		const uint64 CurrentCounterValue = Counter.load(std::memory_order_acquire);
 
 		uint32 MaxElementsToPop = uint32(CurrentCounterValue - ConsumerThreadReadIndex);
 
@@ -1419,8 +1419,7 @@ public:
 
 	inline uint64 GetAllocatedSize() const
 	{
-		volatile uint64 CurrentCounterValue = Counter;
-		FPlatformMisc::MemoryBarrier();
+		const uint64 CurrentCounterValue = Counter.load(std::memory_order_acquire);
 
 		// Use the delete index, so we count all blocks that haven't been deleted yet.
 		uint64 NumElements = CurrentCounterValue - ConsumerThreadDeleteIndex;
@@ -1437,7 +1436,7 @@ private:
 		if (TailBlock == nullptr)
 		{
 			// This must only happen on startup, otherwise it's not thread-safe
-			checkSlow(Counter == 0);
+			checkSlow(Counter.load(std::memory_order_relaxed) == 0);
 			checkSlow(HeadBlock == nullptr);
 			HeadBlock = NewTail;
 		}
@@ -1452,7 +1451,8 @@ private:
 	FBlock* HeadBlock;
 	FBlock* TailBlock;
 
-	volatile uint64 Counter;
+	// The number of elements ever committed. Written only by the producer, and read by the consumer.
+	std::atomic<uint64> Counter;
 
 	// Used from the consumer thread
 	uint64 ConsumerThreadReadIndex;
@@ -2649,22 +2649,22 @@ private:
 	{
 		FCriticalSection TlsCS;
 		TArray<FWeakPtr> TlsInstances;
-		uint32 TlsSlot = FPlatformTLS::InvalidTlsSlot;
+		// Written once by InitTls, before the first capture starts, and read by every thread that records a stat.
+		std::atomic<uint32> TlsSlot { FPlatformTLS::InvalidTlsSlot };
 	} static Singleton;
 
 public:
 	static void InitTls()
 	{
-		if (!FPlatformTLS::IsValidTlsSlot(Singleton.TlsSlot))
+		if (!FPlatformTLS::IsValidTlsSlot(Singleton.TlsSlot.load(std::memory_order_relaxed)))
 		{
-			Singleton.TlsSlot = FPlatformTLS::AllocTlsSlot();
-			FPlatformMisc::MemoryBarrier();
+			Singleton.TlsSlot.store(FPlatformTLS::AllocTlsSlot(), std::memory_order_release);
 		}
 	}
 
 	static bool IsTlsSlotInitialized()
 	{
-		return FPlatformTLS::IsValidTlsSlot(Singleton.TlsSlot);
+		return FPlatformTLS::IsValidTlsSlot(Singleton.TlsSlot.load(std::memory_order_acquire));
 	}
 
 	static FORCENOINLINE FCsvProfilerThreadData* CreateTLSData()
@@ -2673,7 +2673,7 @@ public:
 		UE::TScopeLock Lock(Singleton.TlsCS);
 
 		FSharedPtr ProfilerThreadPtr = MakeShareable(new FCsvProfilerThreadData());
-		FPlatformTLS::SetTlsValue(Singleton.TlsSlot, ProfilerThreadPtr.Get());
+		FPlatformTLS::SetTlsValue(Singleton.TlsSlot.load(std::memory_order_acquire), ProfilerThreadPtr.Get());
 
 		// Keep a weak reference to this thread data in the global array.
 		Singleton.TlsInstances.Emplace(ProfilerThreadPtr);
@@ -2687,7 +2687,7 @@ public:
 
 	static CSV_PROFILER_INLINE FCsvProfilerThreadData& Get()
 	{
-		FCsvProfilerThreadData* ProfilerThread = (FCsvProfilerThreadData*)FPlatformTLS::GetTlsValue(Singleton.TlsSlot);
+		FCsvProfilerThreadData* ProfilerThread = (FCsvProfilerThreadData*)FPlatformTLS::GetTlsValue(Singleton.TlsSlot.load(std::memory_order_acquire));
 		if (UNLIKELY(!ProfilerThread))
 		{
 			ProfilerThread = CreateTLSData();
