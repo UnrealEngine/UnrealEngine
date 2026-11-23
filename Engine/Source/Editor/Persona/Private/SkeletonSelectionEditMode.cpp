@@ -436,8 +436,14 @@ void FSkeletonSelectionEditMode::DrawHUD(FEditorViewportClient* ViewportClient, 
 		return;
 	}
 
+	const USkeletalMesh* SkeletalMeshAsset = PreviewMeshComponent->GetSkeletalMeshAsset();
+	if (SkeletalMeshAsset && SkeletalMeshAsset->IsCompiling())
+	{
+		return;
+	}
+
 	// Retrieve reference skeleton from either current USkeletalMesh, or USkeleton if no mesh is set
-	const FReferenceSkeleton& RefSkeleton = PreviewMeshComponent->GetSkeletalMeshAsset() && !PreviewMeshComponent->GetSkeletalMeshAsset()->IsCompiling() ? PreviewMeshComponent->GetSkeletalMeshAsset()->GetRefSkeleton() : GetAnimPreviewScene().GetPersonaToolkit()->GetSkeleton()->GetReferenceSkeleton();
+	const FReferenceSkeleton& RefSkeleton = SkeletalMeshAsset ? SkeletalMeshAsset->GetRefSkeleton() : GetAnimPreviewScene().GetPersonaToolkit()->GetSkeleton()->GetReferenceSkeleton();
 	const int32 BoneIndex = GetAnimPreviewScene().GetSelectedBoneIndex();
 
 	// Draw name of selected bone
@@ -494,6 +500,17 @@ bool FSkeletonSelectionEditMode::AllowWidgetMove()
 bool FSkeletonSelectionEditMode::IsSelectedBoneRequired() const
 {
 	const UDebugSkelMeshComponent* PreviewMeshComponent = GetAnimPreviewScene().GetPreviewMeshComponent();
+	if (!PreviewMeshComponent)
+	{
+		return false;
+	}
+
+	const USkeletalMesh* SkeletalMeshAsset = PreviewMeshComponent->GetSkeletalMeshAsset();
+	if (SkeletalMeshAsset && SkeletalMeshAsset->IsCompiling())
+	{
+		return false;
+	}
+
 	const int32 SelectedBoneIndex = GetAnimPreviewScene().GetSelectedBoneIndex();
 	if (SelectedBoneIndex != INDEX_NONE && PreviewMeshComponent->GetSkeletalMeshRenderData())
 	{
