@@ -28,6 +28,7 @@ public class MetaHumanAnimatorScripting : ModuleRules
 		{
 			"AssetRegistry",
 			"AssetTools",  // AssetScriptingUtils: the permission lists a project such as UEFN sets
+			"AsyncFunctionResultEditor",
 			"IKRig",
 			"ImageCore",
 			"ImgMedia",

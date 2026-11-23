@@ -10,6 +10,7 @@
 #include "MetaHumanFaceAnimationSolver.h"
 #include "MetaHumanFaceFittingSolver.h"
 #include "MetaHumanFaceTrackerInterface.h"
+#include "AsyncFunctionResultEditor/ScopedCaptureStep.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Features/IModularFeatures.h"
@@ -352,15 +353,13 @@ void UMetaHumanIdentityPreparationAsyncResult::ReceiveTrainingResult(const FPred
 		return;
 	}
 
-	const bool bCaptureStarted = BeginCaptureStep();
-	Op.Identity->Modify();
-	Op.Face->Modify();
-	Op.Face->SetPredictiveSolvers(Trained.PredictiveSolvers);
-	Op.Face->SetPredictiveWithoutTeethSolver(Trained.PredictiveWithoutTeethSolver);
-	Op.Identity->MarkPackageDirty();
-	if (bCaptureStarted)
 	{
-		EndCaptureStep();
+		UE::AsyncFunctionResult::FScopedCaptureStep ScopedStep(this);
+		Op.Identity->Modify();
+		Op.Face->Modify();
+		Op.Face->SetPredictiveSolvers(Trained.PredictiveSolvers);
+		Op.Face->SetPredictiveWithoutTeethSolver(Trained.PredictiveWithoutTeethSolver);
+		Op.Identity->MarkPackageDirty();
 	}
 	GetProgressState()->Set(1.0f);
 	if (Op.Notifier)
