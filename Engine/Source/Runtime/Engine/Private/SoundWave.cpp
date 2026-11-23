@@ -32,7 +32,6 @@
 #include "Subtitles/ISubtitlesAndClosedCaptionsModule.h"
 #include "Subtitles/SubtitlesAndClosedCaptionsTypes.h"
 #include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
-#include "DerivedDataCacheInterface.h"
 #include "EditorFramework/AssetImportData.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "HAL/FileManager.h"
@@ -51,6 +50,8 @@
 #include "Serialization/MemoryReader.h"
 
 #if WITH_EDITORONLY_DATA
+#include "DerivedDataCache.h"
+#include "DerivedDataRequestOwner.h"
 #include "uewav.h"
 #endif
 
@@ -1251,7 +1252,13 @@ uint32 FStreamedAudioChunk::StoreInDerivedDataCache(const FString& InDerivedData
 	}
 
 	const uint32 Result = DerivedData.Num();
-	GetDerivedDataCacheRef().Put(*InDerivedDataKey, DerivedData, SoundWaveName);
+	{
+		using namespace UE::DerivedData;
+		FRequestOwner AsyncOwner(EPriority::Normal);
+		GetCache().PutValue({{{SoundWaveName}, ConvertLegacyCacheKey(InDerivedDataKey),
+			FValue::Compress(MakeSharedBufferFromArray(MoveTemp(DerivedData))), ECachePolicy::Default}}, AsyncOwner);
+		AsyncOwner.KeepAlive();
+	}
 	DerivedDataKey = InDerivedDataKey;
 	BulkData.RemoveBulkData();
 	return Result;
@@ -2359,13 +2366,13 @@ void USoundWave::BeginGetCompressedData(FName Format, const FPlatformAudioCookOv
 
 	if (!GetWorkingSoundWaveData()->CompressedFormatData.Contains(PlatformSpecificFormat) && !AsyncLoadingDataFormats.Contains(PlatformSpecificFormat))
 	{
-		if (GetDerivedDataCache())
+		if (!FPlatformProperties::RequiresCookedData())
 		{
 			COOK_STAT(auto Timer = SoundWaveCookStats::UsageStats.TimeSyncWork());
 			COOK_STAT(Timer.TrackCyclesOnly());
-			FDerivedAudioDataCompressor* DeriveAudioData = new FDerivedAudioDataCompressor(this, Format, PlatformSpecificFormat, CompressionOverrides, InTargetPlatform);
-			uint32 GetHandle = GetDerivedDataCacheRef().GetAsynchronous(DeriveAudioData);
-			AsyncLoadingDataFormats.Add(PlatformSpecificFormat, GetHandle);
+			AsyncLoadingDataFormats.Add(PlatformSpecificFormat, MakeShared<FDerivedAudioDataRequest>(
+				MakeUnique<FDerivedAudioDataCompressor>(this, Format, PlatformSpecificFormat, CompressionOverrides, InTargetPlatform),
+				UE::DerivedData::EPriority::Normal));
 		}
 		else
 		{
@@ -2385,10 +2392,9 @@ bool USoundWave::IsCompressedDataReady(FName Format, const FPlatformAudioCookOve
 
 	FName PlatformSpecificFormat = GetPlatformSpecificFormat(Format, CompressionOverrides);
 
-	const uint32* AsyncHandle = AsyncLoadingDataFormats.Find(PlatformSpecificFormat);
-	if (AsyncHandle)
+	if (const TSharedPtr<FDerivedAudioDataRequest>* AsyncRequest = AsyncLoadingDataFormats.Find(PlatformSpecificFormat))
 	{
-		return GetDerivedDataCacheRef().PollAsynchronousCompletion(*AsyncHandle);
+		return (*AsyncRequest)->Poll();
 	}
 	
 	return true;
@@ -2415,39 +2421,33 @@ FByteBulkData* USoundWave::GetCompressedData(FName Format, const FPlatformAudioC
 	FByteBulkData* Result = &GetWorkingSoundWaveData()->CompressedFormatData.GetFormat(PlatformSpecificFormat);
 	if (!bContainedValidData)
 	{
-		if (!FPlatformProperties::RequiresCookedData() && GetDerivedDataCache())
+#if WITH_EDITORONLY_DATA
+		if (!FPlatformProperties::RequiresCookedData())
 		{
-			TArray<uint8> OutData;
-			bool bDataWasBuilt = false;
-			bool bGetSuccessful = false;
-
-			uint32* AsyncHandle = nullptr;
+			TSharedPtr<FDerivedAudioDataRequest> Request;
 #if WITH_EDITOR
-			AsyncHandle = AsyncLoadingDataFormats.Find(PlatformSpecificFormat);
+			AsyncLoadingDataFormats.RemoveAndCopyValue(PlatformSpecificFormat, Request);
 #endif
 
-			COOK_STAT(auto Timer = AsyncHandle ? SoundWaveCookStats::UsageStats.TimeAsyncWait() : SoundWaveCookStats::UsageStats.TimeSyncWork());
+			COOK_STAT(auto Timer = Request ? SoundWaveCookStats::UsageStats.TimeAsyncWait() : SoundWaveCookStats::UsageStats.TimeSyncWork());
 
-#if WITH_EDITOR
-			if (AsyncHandle)
+			if (!Request)
 			{
-				GetDerivedDataCacheRef().WaitAsynchronousCompletion(*AsyncHandle);
-				bGetSuccessful = GetDerivedDataCacheRef().GetAsynchronousResults(*AsyncHandle, OutData, &bDataWasBuilt);
-				AsyncLoadingDataFormats.Remove(PlatformSpecificFormat);
-			}
-			else
-#endif
-			{
-				FDerivedAudioDataCompressor* DeriveAudioData = new FDerivedAudioDataCompressor(this, Format, PlatformSpecificFormat, CompressionOverrides, InTargetPlatform);
-				bGetSuccessful = GetDerivedDataCacheRef().GetSynchronous(DeriveAudioData, OutData, &bDataWasBuilt);
+				Request = MakeShared<FDerivedAudioDataRequest>(
+					MakeUnique<FDerivedAudioDataCompressor>(this, Format, PlatformSpecificFormat, CompressionOverrides, InTargetPlatform),
+					UE::DerivedData::EPriority::Blocking);
 			}
 
-			if (bGetSuccessful)
+			Request->Wait();
+			const FSharedBuffer& OutData = Request->GetData();
+			const bool bDataWasBuilt = Request->WasBuilt();
+
+			if (OutData.GetSize() > 0)
 			{
-				COOK_STAT(Timer.AddHitOrMiss(bDataWasBuilt ? FCookStats::CallStats::EHitOrMiss::Miss : FCookStats::CallStats::EHitOrMiss::Hit, OutData.Num()));
+				COOK_STAT(Timer.AddHitOrMiss(bDataWasBuilt ? FCookStats::CallStats::EHitOrMiss::Miss : FCookStats::CallStats::EHitOrMiss::Hit, int64(OutData.GetSize())));
 
 				FAudioCookOutputs CookOutput;
-				FMemoryReader Reader(OutData);
+				FMemoryReaderView Reader(OutData.GetView());
 				ensure(CookOutput.Serialize(Reader));
 				
 				Result->Lock(LOCK_READ_WRITE);
@@ -2456,6 +2456,7 @@ FByteBulkData* USoundWave::GetCompressedData(FName Format, const FPlatformAudioC
 			}
 		}
 		else
+#endif // WITH_EDITORONLY_DATA
 		{
 			UE_LOGF(LogAudio, Error, "Attempt to access the DDC when there is none available on sound '%ls', format = %ls. Should have been cooked.", *GetFullName(), *PlatformSpecificFormat.ToString());
 		}
@@ -2543,14 +2544,11 @@ void USoundWave::InvalidateCompressedData(bool bFreeResources, bool bRebuildStre
 void USoundWave::FlushAsyncLoadingDataFormats()
 {
 	// Flush any async results so we don't leak them in the DDC
-	if (GetDerivedDataCache() && AsyncLoadingDataFormats.Num() > 0)
+	if (AsyncLoadingDataFormats.Num() > 0)
 	{
-		TArray<uint8> OutData;
-		for (auto AsyncLoadIt = AsyncLoadingDataFormats.CreateConstIterator(); AsyncLoadIt; ++AsyncLoadIt)
+		for (const TPair<FName, TSharedPtr<FDerivedAudioDataRequest>>& AsyncLoad : AsyncLoadingDataFormats)
 		{
-			uint32 AsyncHandle = AsyncLoadIt.Value();
-			GetDerivedDataCacheRef().WaitAsynchronousCompletion(AsyncHandle);
-			GetDerivedDataCacheRef().GetAsynchronousResults(AsyncHandle, OutData);
+			AsyncLoad.Value->Wait();
 		}
 
 		AsyncLoadingDataFormats.Empty();

@@ -1146,7 +1146,8 @@ public:
 	FGuid CompressedDataGuid;
 
 #if WITH_EDITORONLY_DATA
-	TMap<FName, uint32> AsyncLoadingDataFormats;
+	/** Asynchronous fetches of compressed audio by platform-specific format, started by BeginGetCompressedData. */
+	TMap<FName, TSharedPtr<class FDerivedAudioDataRequest>> AsyncLoadingDataFormats;
 
 	/** FByteBulkData doesn't currently support read-only access from multiple threads, so we limit access to RawData with a critical section on cook. */
 	mutable FCriticalSection RawDataCriticalSection;

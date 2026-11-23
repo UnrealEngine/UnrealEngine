@@ -306,10 +306,9 @@ BEGIN_DEFINE_SPEC(
 		}
 
 		const FPlatformAudioCookOverrides* Overrides = USoundWave::GetPlatformCompressionOverridesForCurrentPlatform();
-		// Held through the interface, like the DDC holds it: the compressor's own destructor isn't exported.
 		const FName HashedFormat = USoundWave::GetPlatformSpecificFormat(Format, Overrides);
-		const TUniquePtr<FDerivedDataPluginInterface> Compressor(
-			new FDerivedAudioDataCompressor(Wave, Format, HashedFormat, Overrides, USoundWave::GetRunningPlatform()));
+		const TUniquePtr<FDerivedAudioDataCompressor> Compressor = MakeUnique<FDerivedAudioDataCompressor>(
+			Wave, Format, HashedFormat, Overrides, USoundWave::GetRunningPlatform());
 
 		// Build directly rather than through the DDC, so a cached result can't hide a change in the encoder.
 		TArray<uint8> Cooked;

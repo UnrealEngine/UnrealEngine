@@ -12,8 +12,6 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Async/Async.h"
 #include "SoundWaveCompiler.h"
-#include "DerivedDataCacheInterface.h"
-#include "DerivedDataCacheKey.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "AudioResampler.h"
 #include "AudioCompressionSettingsUtils.h"
@@ -30,6 +28,9 @@
 #include "IO/IoHash.h"
 
 #if WITH_EDITORONLY_DATA
+#include "DerivedDataCache.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataRequestOwner.h"
 #include "Serialization/MemoryWriter.h"
 #endif
 
@@ -100,6 +101,79 @@ namespace AudioDerivedDataPrivate
 		{
 			OutData[i] = (int16)(InData[i] * FloatToPcm16Scalar);
 		}
+	}
+
+	/** Fetches the value stored under the legacy cache key. Returns a null buffer on a miss or a zero-length value. */
+	FCompressedBuffer GetValue(FStringView Key, FStringView Name, UE::DerivedData::EPriority Priority)
+	{
+		using namespace UE::DerivedData;
+		FCompressedBuffer Data;
+		FRequestOwner Owner(Priority);
+		GetCache().GetValue({{{Name}, ConvertLegacyCacheKey(Key)}}, Owner,
+			[&Data](FCacheGetValueResponse&& Response)
+			{
+				if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
+				{
+					Data = Response.Value.GetData();
+				}
+			});
+		Owner.Wait();
+		return Data;
+	}
+
+	/** Stores the value under the legacy cache key without waiting for the put to complete. */
+	void PutValue(FStringView Key, FStringView Name, FMemoryView Data)
+	{
+		using namespace UE::DerivedData;
+		FRequestOwner AsyncOwner(EPriority::Normal);
+		GetCache().PutValue({{{Name}, ConvertLegacyCacheKey(Key), FValue::Compress(FSharedBuffer::MakeView(Data)), ECachePolicy::Default}}, AsyncOwner);
+		AsyncOwner.KeepAlive();
+	}
+
+	/** Returns true if a value probably exists for every legacy cache key, without fetching the data. */
+	bool AllValuesProbablyExist(TConstArrayView<FString> Keys)
+	{
+		using namespace UE::DerivedData;
+		if (Keys.IsEmpty())
+		{
+			return true;
+		}
+		TArray<FCacheGetValueRequest, TInlineAllocator<8>> Requests;
+		for (const FString& Key : Keys)
+		{
+			Requests.Add({{Key}, ConvertLegacyCacheKey(Key), ECachePolicy::Query | ECachePolicy::SkipData});
+		}
+		std::atomic<bool> bAllExist = true;
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		GetCache().GetValue(Requests, BlockingOwner,
+			[&bAllExist](FCacheGetValueResponse&& Response)
+			{
+				if (Response.Status != EStatus::Ok)
+				{
+					bAllExist.store(false, std::memory_order_relaxed);
+				}
+			});
+		BlockingOwner.Wait();
+		return bAllExist.load(std::memory_order_relaxed);
+	}
+
+	/** Fetches the values for the legacy cache keys into the local cache without returning the data. */
+	void PrefetchValues(TConstArrayView<FString> Keys, FStringView Name)
+	{
+		using namespace UE::DerivedData;
+		if (Keys.IsEmpty())
+		{
+			return;
+		}
+		const UE::FSharedString SharedName(Name);
+		TArray<FCacheGetValueRequest, TInlineAllocator<8>> Requests;
+		for (const FString& Key : Keys)
+		{
+			Requests.Add({SharedName, ConvertLegacyCacheKey(Key), ECachePolicy::Default | ECachePolicy::SkipData});
+		}
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		GetCache().GetValue(Requests, BlockingOwner, [](FCacheGetValueResponse&&) {});
+		BlockingOwner.Wait();
 	}
 }
 
@@ -382,10 +456,10 @@ static void GetStreamedAudioDerivedDataKeySuffix(
  */
 static void GetStreamedAudioDerivedDataKeyFromSuffix(const FString& KeySuffix, FString& OutKey)
 {
-	OutKey = FDerivedDataCacheInterface::BuildCacheKey(
+	OutKey = UE::DerivedData::BuildLegacyCacheKeyString(
 		TEXT("STREAMEDAUDIO"),
 		STREAMEDAUDIO_DERIVEDDATA_VER,
-		*KeySuffix
+		KeySuffix
 		);
 }
 
@@ -402,10 +476,10 @@ static void GetStreamedAudioDerivedChunkKey(
 	FString& OutKey
 	)
 {
-	OutKey = FDerivedDataCacheInterface::BuildCacheKey(
+	OutKey = UE::DerivedData::BuildLegacyCacheKeyString(
 		TEXT("STREAMEDAUDIO"),
 		STREAMEDAUDIO_DERIVEDDATA_VER,
-		*FString::Printf(TEXT("%s_CHUNK%u_%d"), *KeySuffix, ChunkIndex, Chunk.DataSize)
+		FString::Printf(TEXT("%s_CHUNK%u_%d"), *KeySuffix, ChunkIndex, Chunk.DataSize)
 		);
 }
 
@@ -507,7 +581,7 @@ static uint32 PutDerivedDataInCache(
 	// At this point we've stored all the non-inline data in the DDC, so this will only serialize and store the metadata and any inline chunks
 	FMemoryWriter Ar(RawDerivedData, /*bIsPersistent=*/ true);
 	DerivedData->Serialize(Ar, NULL);
-	GetDerivedDataCacheRef().Put(*DerivedDataKey, RawDerivedData, SoundWaveName);
+	AudioDerivedDataPrivate::PutValue(DerivedDataKey, SoundWaveName, MakeMemoryView(RawDerivedData));
 	TotalBytesPut += RawDerivedData.Num();
 	UE_LOGF(LogAudio, Verbose, "%ls  Derived Data: %d bytes", *LogString, RawDerivedData.Num());
 	return TotalBytesPut;
@@ -553,8 +627,8 @@ class FStreamedAudioCacheDerivedDataWorker : public FNonAbandonableTask
 	bool bLoadedFromDDC = false;
 	/** Already tried to built once */
 	bool bHasBeenBuilt = false;
-	/** Handle for retrieving compressed audio for chunking */
-	uint32 CompressedAudioHandle = 0;
+	/** Request for retrieving compressed audio for chunking */
+	TUniquePtr<FDerivedAudioDataRequest> CompressedAudioRequest;
 	/** If the wave file is procedural */
 	bool bIsProcedural = false;
 	/** If the wave file is streaming */
@@ -566,17 +640,17 @@ class FStreamedAudioCacheDerivedDataWorker : public FNonAbandonableTask
 
 	bool GetCompressedData(FAudioCookOutputs& OutData)
 	{
-		if (CompressedAudioHandle)
+		if (CompressedAudioRequest)
 		{
-			GetDerivedDataCacheRef().WaitAsynchronousCompletion(CompressedAudioHandle);
-			TArray<uint8> ByteStream;
-			const bool bResult = GetDerivedDataCacheRef().GetAsynchronousResults(CompressedAudioHandle, ByteStream);
+			CompressedAudioRequest->Wait();
+			const FSharedBuffer& ByteStream = CompressedAudioRequest->GetData();
+			const bool bResult = ByteStream.GetSize() > 0;
 			if (bResult)
 			{
-				FMemoryReader Reader(ByteStream);
+				FMemoryReaderView Reader(ByteStream.GetView());
 				ensure(OutData.Serialize(Reader));
 			}
-			CompressedAudioHandle = 0;
+			CompressedAudioRequest.Reset();
 			return bResult && OutData.EncodedData.Num() > 0;
 		}
 
@@ -1087,8 +1161,9 @@ public:
 		const FName PlatformSpecificFormat = InSoundWave->GetPlatformSpecificFormat(InAudioFormatName, CompressionOverrides);
 
  		// Fetch compressed data directly from the DDC to ensure thread-safety. Will be async if the compressor is thread-safe.
-		FDerivedAudioDataCompressor* DeriveAudioData = new FDerivedAudioDataCompressor(InSoundWave, InAudioFormatName, PlatformSpecificFormat, CompressionOverrides, InTargetPlatform);
-		CompressedAudioHandle = GetDerivedDataCacheRef().GetAsynchronous(DeriveAudioData);
+		CompressedAudioRequest = MakeUnique<FDerivedAudioDataRequest>(
+			MakeUnique<FDerivedAudioDataCompressor>(InSoundWave, InAudioFormatName, PlatformSpecificFormat, CompressionOverrides, InTargetPlatform),
+			UE::DerivedData::EPriority::Normal);
 	}
 
 	/** Does the work to cache derived data. Safe to call from any thread. */
@@ -1100,16 +1175,21 @@ public:
 		// we can't wait on ourself without causing a deadlock.
 		FStreamedAudioBuildScope StreamedAudioBuildScope(DerivedData);
 
-		TArray<uint8> RawDerivedData;
 		bool bForceRebuild = (CacheFlags & EStreamedAudioCacheFlags::ForceRebuild) != 0;
 		bool bInlineChunks = (CacheFlags & EStreamedAudioCacheFlags::InlineChunks) != 0;
 		bool bForDDC = (CacheFlags & EStreamedAudioCacheFlags::ForDDCBuild) != 0;
 		bool bAllowAsyncBuild = (CacheFlags & EStreamedAudioCacheFlags::AllowAsyncBuild) != 0;
 
-		if (!bForceRebuild && GetDerivedDataCacheRef().GetSynchronous(*DerivedData->DerivedDataKey, RawDerivedData, SoundWavePath))
+		FSharedBuffer RawDerivedData;
+		if (!bForceRebuild)
 		{
-			BytesCached = RawDerivedData.Num();
-			FMemoryReader Ar(RawDerivedData, /*bIsPersistent=*/ true);
+			RawDerivedData = AudioDerivedDataPrivate::GetValue(DerivedData->DerivedDataKey, SoundWavePath, UE::DerivedData::EPriority::Blocking).Decompress();
+		}
+
+		if (RawDerivedData)
+		{
+			BytesCached = uint32(RawDerivedData.GetSize());
+			FMemoryReaderView Ar(RawDerivedData.GetView(), /*bIsPersistent=*/ true);
 			DerivedData->Serialize(Ar, NULL);
 			bSucceeded = true;
 			// Load any streaming (not inline) chunks that are necessary for our platform.
@@ -1319,64 +1399,89 @@ bool FStreamedAudioPlatformData::WaitAsyncTaskWithTimeout(float InTimeoutInSecon
  * Executes async DDC gets for chunks stored in the derived data cache.
  * @param Chunks - Chunks to retrieve.
  * @param FirstChunkToLoad - Index of the first chunk to retrieve.
- * @param OutHandles - Handles to the asynchronous DDC gets.
+ * @param Owner - Owner of the asynchronous DDC gets.
+ * @param OutData - Compressed data for each chunk, which is null on a miss or a zero-length value. Valid after the owner completes.
  */
-static void BeginLoadDerivedChunks(TIndirectArray<FStreamedAudioChunk>& Chunks, int32 FirstChunkToLoad, TArray<uint32>& OutHandles)
+static void BeginLoadDerivedChunks(TIndirectArray<FStreamedAudioChunk>& Chunks, int32 FirstChunkToLoad, UE::DerivedData::IRequestOwner& Owner, TArray<FCompressedBuffer>& OutData)
 {
-	FDerivedDataCacheInterface& DDC = GetDerivedDataCacheRef();
-	OutHandles.AddZeroed(Chunks.Num());
+	using namespace UE::DerivedData;
+	OutData.SetNum(Chunks.Num());
+	const UE::FSharedString Name(TEXTVIEW("Unknown SoundWave"));
+	TArray<FCacheGetValueRequest, TInlineAllocator<8>> Requests;
 	for (int32 ChunkIndex = FirstChunkToLoad; ChunkIndex < Chunks.Num(); ++ChunkIndex)
 	{
 		const FStreamedAudioChunk& Chunk = Chunks[ChunkIndex];
 		if (!Chunk.DerivedDataKey.IsEmpty())
 		{
-			OutHandles[ChunkIndex] = DDC.GetAsynchronous(*Chunk.DerivedDataKey, TEXTVIEW("Unknown SoundWave"));
+			Requests.Add({Name, ConvertLegacyCacheKey(Chunk.DerivedDataKey), ECachePolicy::Default, uint64(ChunkIndex)});
 		}
 	}
+	GetCache().GetValue(Requests, Owner,
+		[&OutData](FCacheGetValueResponse&& Response)
+		{
+			if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
+			{
+				OutData[int32(Response.UserData)] = Response.Value.GetData();
+			}
+		});
 }
 
 bool FStreamedAudioPlatformData::TryInlineChunkData()
 {
-	TArray<uint32> AsyncHandles;
-	TArray<uint8> TempData;
-	FDerivedDataCacheInterface& DDC = GetDerivedDataCacheRef();
+	TArray<FCompressedBuffer> ChunkData;
+	UE::DerivedData::FRequestOwner Owner(UE::DerivedData::EPriority::Normal);
 
-	BeginLoadDerivedChunks(Chunks, 0, AsyncHandles);
+	BeginLoadDerivedChunks(Chunks, 0, Owner, ChunkData);
 	for (int32 ChunkIndex = 0; ChunkIndex < Chunks.Num(); ++ChunkIndex)
 	{
 		FStreamedAudioChunk& Chunk = Chunks[ChunkIndex];
 		if (Chunk.DerivedDataKey.IsEmpty() == false)
 		{
-			uint32 AsyncHandle = AsyncHandles[ChunkIndex];
-			bool bLoadedFromDDC = false;
 			COOK_STAT(auto Timer = AudioCookStats::StreamingChunkUsageStats.TimeAsyncWait());
-			DDC.WaitAsynchronousCompletion(AsyncHandle);
-			bLoadedFromDDC = DDC.GetAsynchronousResults(AsyncHandle, TempData);
-			COOK_STAT(Timer.AddHitOrMiss(bLoadedFromDDC ? FCookStats::CallStats::EHitOrMiss::Hit : FCookStats::CallStats::EHitOrMiss::Miss, TempData.Num()));
-			if (bLoadedFromDDC)
-			{
-				int32 ChunkSize = 0;
-				int32 AudioDataSize = 0;
-				FMemoryReader Ar(TempData, /*bIsPersistent=*/ true);
-				Ar << ChunkSize;
-				Ar << AudioDataSize; // Unused for the purposes of this function.
-
-				if (Chunk.BulkData.IsLocked())
-				{
-					UE_LOGF(LogAudioDerivedData, Warning, "In TryInlineChunkData: Raw PCM data already being written to. Chunk: %d DDC Key: %ls ", ChunkIndex, *DerivedDataKey);
-				}
-
-				Chunk.BulkData.Lock(LOCK_READ_WRITE);
-				void* ChunkData = Chunk.BulkData.Realloc(ChunkSize);
-				Ar.Serialize(ChunkData, ChunkSize);
-				Chunk.BulkData.Unlock();
-				Chunk.DerivedDataKey.Empty();
-			}
-			else
+			Owner.Wait();
+			const FCompressedBuffer& CompressedData = ChunkData[ChunkIndex];
+			const bool bLoadedFromDDC = !CompressedData.IsNull();
+			COOK_STAT(Timer.AddHitOrMiss(bLoadedFromDDC ? FCookStats::CallStats::EHitOrMiss::Hit : FCookStats::CallStats::EHitOrMiss::Miss, int64(CompressedData.GetRawSize())));
+			if (!bLoadedFromDDC)
 			{
 				return false;
 			}
-			TempData.Reset();
+
+			// The chunk data follows a header of ChunkSize and AudioDataSize, and is decompressed directly into the bulk data.
+			FCompressedBufferReader Reader(CompressedData);
+			uint8 Header[2 * sizeof(int32)];
+			if (!Reader.TryDecompressTo(MakeMemoryView(Header)))
+			{
+				return false;
+			}
+			int32 ChunkSize = 0;
+			int32 AudioDataSize = 0;
+			FMemoryReaderView HeaderAr(MakeMemoryView(Header), /*bIsPersistent=*/ true);
+			HeaderAr << ChunkSize;
+			HeaderAr << AudioDataSize; // Unused for the purposes of this function.
+			if (ChunkSize < 0)
+			{
+				return false;
+			}
+
+			if (Chunk.BulkData.IsLocked())
+			{
+				UE_LOGF(LogAudioDerivedData, Warning, "In TryInlineChunkData: Raw PCM data already being written to. Chunk: %d DDC Key: %ls ", ChunkIndex, *DerivedDataKey);
+			}
+
+			Chunk.BulkData.Lock(LOCK_READ_WRITE);
+			void* BulkChunkData = Chunk.BulkData.Realloc(ChunkSize);
+			const bool bDecompressed = ChunkSize == 0 || Reader.TryDecompressTo(MakeMemoryView(BulkChunkData, ChunkSize), sizeof(Header));
+			if (!bDecompressed)
+			{
+				Chunk.BulkData.Realloc(0);
+			}
+			Chunk.BulkData.Unlock();
+			if (!bDecompressed)
+			{
+				return false;
+			}
+			Chunk.DerivedDataKey.Empty();
 		}
 	}
 	return true;
@@ -1458,23 +1563,18 @@ int32 FStreamedAudioPlatformData::GetChunkFromDDC(int32 ChunkIndex, uint8** OutC
 	int32 ChunkDataSize = 0;
 
 #if WITH_EDITORONLY_DATA
-	TArray<uint8> TempData;
-
-	// Begin async DDC retrieval
-	FDerivedDataCacheInterface& DDC = GetDerivedDataCacheRef();
-	uint32 AsyncHandle = 0;
 	if (!Chunk.DerivedDataKey.IsEmpty())
 	{
-		if (bMakeSureChunkIsLoaded)
+		// Wait for the DDC get to complete.
+		// Necessary otherwise we will return a ChunkDataSize of 0 which is considered a failure by most callers and will trigger rebuild.
+		using namespace UE::DerivedData;
+		const FCompressedBuffer CompressedData = AudioDerivedDataPrivate::GetValue(Chunk.DerivedDataKey, TEXTVIEW("Unknown SoundWave"),
+			bMakeSureChunkIsLoaded ? EPriority::Blocking : EPriority::Normal);
+		TArray<uint8> TempData;
+		TempData.SetNumUninitialized(IntCastChecked<int32>(CompressedData.GetRawSize()));
+		if (!TempData.IsEmpty() && CompressedData.TryDecompressTo(MakeMemoryView(TempData)))
 		{
-			if (DDC.GetSynchronous(*Chunk.DerivedDataKey, TempData, TEXTVIEW("Unknown SoundWave")))
-			{
-				ChunkDataSize = DeserializeChunkFromDDC(TempData, Chunk, ChunkIndex, OutChunkData);
-			}
-		}
-		else
-		{
-			AsyncHandle = DDC.GetAsynchronous(*Chunk.DerivedDataKey, TEXTVIEW("Unknown SoundWave"));
+			ChunkDataSize = DeserializeChunkFromDDC(MoveTemp(TempData), Chunk, ChunkIndex, OutChunkData);
 		}
 	}
 	else if (Chunk.bLoadedFromCookedPackage)
@@ -1486,17 +1586,6 @@ int32 FStreamedAudioPlatformData::GetChunkFromDDC(int32 ChunkIndex, uint8** OutC
 				ChunkDataSize = Chunk.BulkData.GetBulkDataSize();
 				Chunk.GetCopy((void**)OutChunkData);
 			}
-		}
-	}
-
-	// Wait for async DDC to complete
-	// Necessary otherwise we will return a ChunkDataSize of 0 which is considered a failure by most callers and will trigger rebuild. 
-	if (Chunk.DerivedDataKey.IsEmpty() == false && AsyncHandle)
-	{
-		DDC.WaitAsynchronousCompletion(AsyncHandle);
-		if (DDC.GetAsynchronousResults(AsyncHandle, TempData))
-		{
-			ChunkDataSize = DeserializeChunkFromDDC(TempData, Chunk, ChunkIndex, OutChunkData);
 		}
 	}
 #else // #if WITH_EDITORONLY_DATA
@@ -1527,7 +1616,7 @@ bool FStreamedAudioPlatformData::AreDerivedChunksAvailable(FStringView InContext
 		}
 	}
 	
-	const bool bAllCachedDataProbablyExists = GetDerivedDataCacheRef().AllCachedDataProbablyExists(ChunkKeys);
+	const bool bAllCachedDataProbablyExists = AudioDerivedDataPrivate::AllValuesProbablyExist(ChunkKeys);
 	
 	if (bAllCachedDataProbablyExists)
 	{
@@ -1543,7 +1632,7 @@ bool FStreamedAudioPlatformData::AreDerivedChunksAvailable(FStringView InContext
 					[ChunkKeys, Context]()
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(PrefetchAudioChunks);
-						GetDerivedDataCacheRef().TryToPrefetch(ChunkKeys, Context);
+						AudioDerivedDataPrivate::PrefetchValues(ChunkKeys, Context);
 					},
 					nullptr,
 					EQueuedWorkPriority::Low
@@ -1554,7 +1643,7 @@ bool FStreamedAudioPlatformData::AreDerivedChunksAvailable(FStringView InContext
 		{
 			// Not on the game-thread, prefetch synchronously
 			TRACE_CPUPROFILER_EVENT_SCOPE(PrefetchAudioChunks);
-			GetDerivedDataCacheRef().TryToPrefetch(ChunkKeys, InContext);
+			AudioDerivedDataPrivate::PrefetchValues(ChunkKeys, InContext);
 		}
 	}
 
@@ -2404,6 +2493,83 @@ FString FDerivedAudioDataCompressor::GetDebugContextString() const
 	return CookInputs->SoundName;
 #endif
 }
+
+FDerivedAudioDataCompressor::~FDerivedAudioDataCompressor() = default;
+
+#if WITH_EDITORONLY_DATA
+
+FDerivedAudioDataRequest::FDerivedAudioDataRequest(TUniquePtr<FDerivedAudioDataCompressor>&& InCompressor, UE::DerivedData::EPriority Priority)
+	: Compressor(MoveTemp(InCompressor))
+	, Name(Compressor->GetDebugContextString())
+	, Key(UE::DerivedData::BuildLegacyCacheKey(Compressor->GetPluginName(), Compressor->GetVersionString(), Compressor->GetPluginSpecificCacheKeySuffix()))
+	, bBuildOnWorker(Priority != UE::DerivedData::EPriority::Blocking && Compressor->IsBuildThreadsafe())
+	, Owner(Priority)
+{
+	using namespace UE::DerivedData;
+	FRequestBarrier Barrier(Owner);
+	GetCache().GetValue({{Name, Key}}, Owner,
+		[this](FCacheGetValueResponse&& Response)
+		{
+			if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
+			{
+				Data = Response.Value.GetData().Decompress();
+			}
+			else if (bBuildOnWorker)
+			{
+				Owner.LaunchTask(*Name, [this] { Build(); });
+			}
+			else
+			{
+				bNeedsBuild = true;
+			}
+		});
+}
+
+FDerivedAudioDataRequest::~FDerivedAudioDataRequest()
+{
+	Owner.Cancel();
+	Owner.Wait();
+}
+
+bool FDerivedAudioDataRequest::Poll() const
+{
+	return Owner.Poll();
+}
+
+void FDerivedAudioDataRequest::Wait()
+{
+	Owner.Wait();
+	if (bNeedsBuild)
+	{
+		bNeedsBuild = false;
+		Build();
+	}
+}
+
+void FDerivedAudioDataRequest::Build()
+{
+	using namespace UE::DerivedData;
+	if (Owner.IsCanceled())
+	{
+		return;
+	}
+
+	TArray<uint8> BuildData;
+	if (Compressor->Build(BuildData))
+	{
+		Data = MakeSharedBufferFromArray(MoveTemp(BuildData));
+		bWasBuilt = true;
+
+		FRequestOwner AsyncOwner(EPriority::Normal);
+		GetCache().PutValue({{Name, Key, FValue::Compress(Data), ECachePolicy::Default}}, AsyncOwner);
+		AsyncOwner.KeepAlive();
+	}
+
+	// The cook inputs are no longer needed once the build is complete.
+	Compressor.Reset();
+}
+
+#endif // WITH_EDITORONLY_DATA
 
 /*---------------------------------------
 	USoundWave Derived Data functions

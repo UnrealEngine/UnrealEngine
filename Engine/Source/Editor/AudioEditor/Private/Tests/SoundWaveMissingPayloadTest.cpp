@@ -81,11 +81,9 @@ void FSoundWaveMissingPayloadSpec::Define()
 
 		const FPlatformAudioCookOverrides* Overrides = USoundWave::GetPlatformCompressionOverridesForCurrentPlatform();
 		const FName HashedFormat = USoundWave::GetPlatformSpecificFormat(Audio::NAME_PCM, Overrides);
-		// Held through the interface, like the DDC holds it: the compressor's own destructor isn't exported.
-		const TUniquePtr<FDerivedDataPluginInterface> Compressor(
-			new FDerivedAudioDataCompressor(Wave.Get(), Audio::NAME_PCM, HashedFormat, Overrides, USoundWave::GetRunningPlatform()));
+		FDerivedAudioDataCompressor Compressor(Wave.Get(), Audio::NAME_PCM, HashedFormat, Overrides, USoundWave::GetRunningPlatform());
 		TArray<uint8> Cooked;
-		Compressor->Build(Cooked);
+		Compressor.Build(Cooked);
 		GLog->Flush();
 
 		TestEqual(TEXT("Parse failures logged as warnings"), Capture.NumParseWarnings.load(), 1);

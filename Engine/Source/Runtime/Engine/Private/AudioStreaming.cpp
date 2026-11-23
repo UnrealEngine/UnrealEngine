@@ -7,10 +7,14 @@ AudioStreaming.cpp: Implementation of audio streaming classes.
 #include "AudioStreaming.h"
 #include "Audio.h"
 #include "Misc/CoreStats.h"
-#include "DerivedDataCacheInterface.h"
 #include "Serialization/MemoryReader.h"
 #include "HAL/PlatformFile.h"
 #include "Async/AsyncFileHandle.h"
+
+#if WITH_EDITORONLY_DATA
+#include "DerivedDataCache.h"
+#include "DerivedDataRequestOwner.h"
+#endif
 
 static int32 SpoofFailedStreamChunkLoad = 0;
 FAutoConsoleVariableRef CVarSpoofFailedStreamChunkLoad(
@@ -57,19 +61,35 @@ void FAsyncStreamDerivedChunkWorker::DoWork()
 
 	UE_LOGF(LogAudio, Verbose, "Start of ASync DDC Chunk read for key: %ls", *DerivedDataKey);
 
-	TArray<uint8> DerivedChunkData;
-
-	if (GetDerivedDataCacheRef().GetSynchronous(*DerivedDataKey, DerivedChunkData, TEXTVIEW("Unknown Audio")))
+	FCompressedBuffer DerivedChunkData;
 	{
-		FMemoryReader Ar(DerivedChunkData, true);
+		using namespace UE::DerivedData;
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		GetCache().GetValue({{{TEXTVIEW("Unknown Audio")}, ConvertLegacyCacheKey(DerivedDataKey)}}, BlockingOwner,
+			[&DerivedChunkData](FCacheGetValueResponse&& Response)
+			{
+				if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
+				{
+					DerivedChunkData = Response.Value.GetData();
+				}
+			});
+		BlockingOwner.Wait();
+	}
+
+	// The chunk data follows a header of ChunkSize and AudioDataSize, and is decompressed directly into the destination.
+	FCompressedBufferReader Reader(DerivedChunkData);
+	uint8 Header[2 * sizeof(int32)];
+	if (DerivedChunkData && Reader.TryDecompressTo(MakeMemoryView(Header)))
+	{
+		FMemoryReaderView HeaderAr(MakeMemoryView(Header), true);
 		int32 ChunkSize = 0;
 		int32 AudioDataSize = 0;
-		Ar << ChunkSize;
-		Ar << AudioDataSize;
+		HeaderAr << ChunkSize;
+		HeaderAr << AudioDataSize;
 
 		// Currently, the legacy streaming manager loads in the entire, zero padded chunk, while the cached streaming manager only reads the audio data itself.
 		checkf(AudioDataSize == ExpectedChunkSize || ChunkSize == ExpectedChunkSize, TEXT("Neither the padded chunk size (%d) nor the actual audio data size (%d) was equivalent to the ExpectedSize(%d)"), ChunkSize, AudioDataSize, ExpectedChunkSize);
-		Ar.Serialize(DestChunkData, ExpectedChunkSize);
+		bRequestFailed = ExpectedChunkSize > 0 && !Reader.TryDecompressTo(MakeMemoryView(DestChunkData, ExpectedChunkSize), sizeof(Header));
 	}
 	else
 	{

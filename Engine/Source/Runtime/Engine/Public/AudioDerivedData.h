@@ -3,7 +3,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "DerivedDataPluginInterface.h"
+#include "Memory/SharedBuffer.h"
+
+#if WITH_EDITORONLY_DATA
+#include "Containers/SharedString.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataRequestOwner.h"
+#endif
 
 #include "AudioDerivedData.generated.h"
 
@@ -77,26 +83,70 @@ struct FAudioCookOutputs
 	TArray<uint8> EncodedData;
 };
 
-class FDerivedAudioDataCompressor : public FDerivedDataPluginInterface
+class FDerivedAudioDataCompressor
 {
 private:
 	TUniquePtr<FAudioCookInputs> CookInputs;
 
 public:
 	ENGINE_API FDerivedAudioDataCompressor(USoundWave* InSoundNode, FName InBaseFormat, FName InHashedFormat, const FPlatformAudioCookOverrides* InCompressionOverrides, const ITargetPlatform* InTargetPlatform=nullptr);
+	ENGINE_API ~FDerivedAudioDataCompressor();
 
-	virtual const TCHAR* GetPluginName() const override
+	const TCHAR* GetPluginName() const
 	{
 		return TEXT("Audio");
 	}
 
-	virtual const TCHAR* GetVersionString() const override;
+	ENGINE_API const TCHAR* GetVersionString() const;
 
-	virtual FString GetPluginSpecificCacheKeySuffix() const override;
+	ENGINE_API FString GetPluginSpecificCacheKeySuffix() const;
 	
-	virtual bool IsBuildThreadsafe() const override;
+	ENGINE_API bool IsBuildThreadsafe() const;
 
-	virtual bool Build(TArray<uint8>& OutData) override;
+	ENGINE_API bool Build(TArray<uint8>& OutData);
 
-	virtual FString GetDebugContextString() const override;
+	ENGINE_API FString GetDebugContextString() const;
 };
+
+#if WITH_EDITORONLY_DATA
+/**
+ * Fetches compressed audio from the cache, and builds and stores it on a miss.
+ *
+ * The fetch starts on construction. On a miss, the build runs on a worker when the request is not blocking and the
+ * compressor allows parallel builds, and otherwise runs on the thread that calls Wait. Destroying the request cancels
+ * it and waits for it.
+ */
+class FDerivedAudioDataRequest
+{
+public:
+	FDerivedAudioDataRequest(TUniquePtr<FDerivedAudioDataCompressor>&& Compressor, UE::DerivedData::EPriority Priority);
+	~FDerivedAudioDataRequest();
+
+	FDerivedAudioDataRequest(const FDerivedAudioDataRequest&) = delete;
+	FDerivedAudioDataRequest& operator=(const FDerivedAudioDataRequest&) = delete;
+
+	/** Returns true if the fetch and any build on a worker are complete. A build on the waiting thread may remain. */
+	bool Poll() const;
+
+	/** Waits for the fetch and completes the build if one is required. */
+	void Wait();
+
+	/** Returns the compressed audio after Wait, or a null buffer if the fetch and build both failed. */
+	const FSharedBuffer& GetData() const { return Data; }
+
+	/** Returns whether the compressed audio was built after Wait, rather than fetched from the cache. */
+	bool WasBuilt() const { return bWasBuilt; }
+
+private:
+	void Build();
+
+	TUniquePtr<FDerivedAudioDataCompressor> Compressor;
+	UE::FSharedString Name;
+	UE::DerivedData::FCacheKey Key;
+	FSharedBuffer Data;
+	bool bBuildOnWorker = false;
+	bool bNeedsBuild = false;
+	bool bWasBuilt = false;
+	UE::DerivedData::FRequestOwner Owner;
+};
+#endif // WITH_EDITORONLY_DATA
