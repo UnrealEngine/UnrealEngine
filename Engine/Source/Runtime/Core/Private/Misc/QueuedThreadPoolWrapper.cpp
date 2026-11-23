@@ -290,6 +290,10 @@ void FQueuedThreadPoolWrapper::Schedule(FScheduledWork* Work)
 			{
 				MaxTaskToSchedule--;
 			}
+
+			// The next work can have a lower priority than the one that was just scheduled,
+			// and only blocking work is allowed to be scheduled while paused.
+			QueuedWork.Peek(&NextWorkPriority);
 		}
 		else
 		{
