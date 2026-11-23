@@ -22,7 +22,7 @@ class UMutableGraphEditingSkill : public UAgentSkill
 public:
 	UMutableGraphEditingSkill()
 	{
-		Description = TEXT("Creating, deleting or editing a Mutable Customizable Object (CO) and its graph: nodes, pins, parameters, child objects and compilation.");
+		Description = TEXT("Creating, deleting or editing a Mutable Customizable Object (CO) and its graph: nodes, pins, parameters, UV layouts, child objects and compilation.");
 	}
 
 protected:
@@ -53,9 +53,11 @@ protected:
 		Prompt += TEXT("    only receives images from projections or modifiers (e.g. an Extend Mesh Section's) if its pin's PinMode is Mutable, or\n");
 		Prompt += TEXT("    Default with the node's TextureParametersMode Mutable; otherwise the compiler drops them, and their parameters, silently.\n");
 		Prompt += TEXT("    Set PinMode before linking the pin: it cannot change on a linked pin.\n");
-		Prompt += TEXT("  - A new Edit Mesh Section or Remove Mesh Blocks selects no layout block, so it patches or removes nothing: select the\n");
-		Prompt += TEXT("    blocks with SetLayout on the node (Layouts index 0, block Min/Max in cells of its GridSize). Mesh pins' Layouts set how\n");
-		Prompt += TEXT("    their textures are packed.\n");
+		Prompt += TEXT("  - UV layouts: a mesh pin's layouts (NumLayouts, one per UV channel) set how its textures are packed. An Edit Mesh Section's or Remove\n");
+		Prompt += TEXT("    Mesh Blocks' own layout (LayoutIndex 0) selects what it patches or removes; a new one has no blocks, so it does nothing.\n");
+		Prompt += TEXT("    Blocks are rectangles of grid cells (Min included, Max excluded, (0,0) top left). Read a layout with GetLayoutInfo and the\n");
+		Prompt += TEXT("    cells its UVs fall in with GetLayoutUVInfo (UnassignedCells: those no block covers), then edit blocks by Id with\n");
+		Prompt += TEXT("    AddLayoutBlock, SetLayoutBlockProperties and RemoveLayoutBlocks. Set GridSize and strategies with SetLayoutProperties.\n");
 		Prompt += TEXT("  - Compile options are settings of the object itself (GetCustomizableObjectInfo Properties, SetCustomizableObjectProperties):\n");
 		Prompt += TEXT("    most are set on the root object, which its children compile with (e.g. bUseLegacyLayouts changes how textures are\n");
 		Prompt += TEXT("    packed); a child sets MeshCompileType and the WorkingSet of objects to compile with it.\n");

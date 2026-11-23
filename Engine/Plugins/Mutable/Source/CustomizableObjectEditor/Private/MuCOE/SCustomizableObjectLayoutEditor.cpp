@@ -806,7 +806,11 @@ void SCustomizableObjectLayoutEditor::OnGridSizeChanged(TSharedPtr<FString> NewS
 
 	if (GridSize != CurrentLayout->GetGridSize())
 	{
-		CurrentLayout->SetGridSize(GridSize);
+		const FScopedTransaction Transaction(LOCTEXT("OnGridSizeChanged", "Change Layout Grid Size"));
+		Node->Modify();
+		CurrentLayout->Modify();
+
+		CurrentLayout->ResizeGrid(GridSize);
 
 		Node->Modify();
 
@@ -834,7 +838,7 @@ void SCustomizableObjectLayoutEditor::OnMaxGridSizeChanged(TSharedPtr<FString> N
 		FIntPoint GridSize = CurrentLayout->GetGridSize();
 		GridSize.X = FMath::Clamp(GridSize.X, 1, Size);
 		GridSize.Y = FMath::Clamp(GridSize.Y, 1, Size);
-		CurrentLayout->SetGridSize(GridSize);
+		CurrentLayout->ResizeGrid(GridSize);
 		
 		Node->Modify();
 
@@ -928,7 +932,7 @@ void SCustomizableObjectLayoutEditor::OnPackagingStrategyChanged(TSharedPtr<FStr
 			FIntPoint GridSize = CurrentLayout->GetGridSize();
 			GridSize.X = FMath::Clamp(GridSize.X, 1, MaxGridSize);
 			GridSize.Y = FMath::Clamp(GridSize.Y, 1, MaxGridSize);
-			CurrentLayout->SetGridSize(GridSize);
+			CurrentLayout->ResizeGrid(GridSize);
 		}
 
 		Node->Modify();
@@ -1504,7 +1508,7 @@ void SCustomizableObjectLayoutEditor::FillLayoutComboBoxOptions()
 			{
 				GridSize.X = FMath::Clamp(GridSize.X, 1, MaxGridSize);
 				GridSize.Y = FMath::Clamp(GridSize.Y, 1, MaxGridSize);
-				CurrentLayout->SetGridSize(GridSize);
+				CurrentLayout->ResizeGrid(GridSize);
 			}
 		}
 
