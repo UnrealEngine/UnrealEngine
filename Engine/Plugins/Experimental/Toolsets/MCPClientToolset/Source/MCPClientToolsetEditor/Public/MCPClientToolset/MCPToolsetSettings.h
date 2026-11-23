@@ -117,7 +117,7 @@ struct FMCPServerConfig
 };
 
 /** Editor settings for MCP (Model Context Protocol) server connections.
- *  Configure servers under Editor Preferences > Plugins > MCP Toolset Servers. */
+ *  Configure servers under Editor Preferences > Agentic Workflows > MCP Toolset Servers. */
 UCLASS(Config = EditorPerProjectUserSettings, meta = (DisplayName = "MCP Toolset Servers"), MinimalAPI)
 class UMCPToolsetSettings : public UDeveloperSettings
 {
@@ -131,7 +131,7 @@ public:
 	TArray<FMCPServerConfig> MCPServers;
 
 	virtual FName GetContainerName() const override { return FName("Editor"); }
-	virtual FName GetCategoryName() const override { return FName("Plugins"); }
+	virtual FName GetCategoryName() const override { return FName("AgenticWorkflows"); }
 	virtual FName GetSectionName() const override { return FName("MCP Toolset Servers"); }
 	virtual void OverrideConfigSection(FString& InOutSectionName) override { InOutSectionName = TEXT("/Script/MCPClientToolset.MCPToolsetSettings"); }
 
