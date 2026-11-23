@@ -85,7 +85,7 @@ void FNiagaraToolsetsModule::RegisterToolsets()
 		};
 		Provider.SetObjectProperties = [](UObject* Object, const FString& PropertiesJson)
 		{
-			return UToolsetLibrary::SetObjectProperties(Object, PropertiesJson, EBypassContainerCheck::Yes);
+			return UToolsetLibrary::SetObjectProperties(Object, PropertiesJson, ESetObjectPropertiesFlags::BypassContainerCheck);
 		};
 		UNiagaraExternalEditUtilities::SetPropertyProvider(Provider);
 	}

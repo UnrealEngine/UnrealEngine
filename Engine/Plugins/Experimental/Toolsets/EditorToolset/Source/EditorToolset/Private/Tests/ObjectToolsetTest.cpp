@@ -21,7 +21,9 @@
 #include "Serialization/JsonSerializer.h"
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
+#include "UObject/OverridableManager.h"
 #include "UObject/Package.h"
+#include "UObject/PropertyVisitor.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -53,6 +55,14 @@ BEGIN_DEFINE_SPEC(FObjectToolsetSpec, "AIAssistant.Toolsets.EditorToolset.Object
 		{
 			return Element.Contains(Fragment);
 		});
+	}
+
+	// The override FOverridableManager records on an object's ANumber.
+	EOverriddenPropertyOperation GetANumberOverride(const UObjectToolsetTestObject* Object)
+	{
+		const FProperty* Property = FindFieldChecked<FProperty>(
+			UObjectToolsetTestObject::StaticClass(), GET_MEMBER_NAME_CHECKED(UObjectToolsetTestObject, ANumber));
+		return FOverridableManager::Get().GetOverriddenPropertyOperation(Object, FPropertyVisitorPath{FPropertyVisitorInfo(Property)});
 	}
 
 	// Where Blueprint fixtures are created
@@ -339,6 +349,20 @@ void FObjectToolsetSpec::Define()
 			}
 		});
 
+		It(TEXT("overrides an unchanged value on a tracked object only when asked to"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestObject> Object(NewObject<UObjectToolsetTestObject>());
+			Object->ANumber = 42.f;
+			FOverridableManager::Get().Enable(Object.Get());
+
+			TestTrue(TEXT("Set succeeds"), UObjectToolset::SetProperties(Object.Get(), TEXT("{\"ANumber\":42}")));
+			TestTrue(TEXT("Nothing recorded"), GetANumberOverride(Object.Get()) == EOverriddenPropertyOperation::None);
+
+			TestTrue(TEXT("Set with override succeeds"), UObjectToolset::SetProperties(Object.Get(), TEXT("{\"ANumber\":42}"), true));
+			TestEqual(TEXT("Value unchanged"), Object->ANumber, 42.f);
+			TestTrue(TEXT("Override recorded"), GetANumberOverride(Object.Get()) == EOverriddenPropertyOperation::Replace);
+		});
+
 		It(TEXT("allows a default subobject of a Blueprint CDO"), [this]()
 		{
 			UBlueprint* Blueprint = CreateBlueprint(AStaticMeshActor::StaticClass());
@@ -384,7 +408,7 @@ void FObjectToolsetSpec::Define()
 			{
 				UObjectToolset::ResetProperties(Object.Get(), {FName(TEXT("DoesNotExist"))});
 			});
-			TestTrue(TEXT("Unknown property raises"), Error.Contains(TEXT("could not be read")));
+			TestTrue(TEXT("Unknown property raises"), Error.Contains(TEXT("could not be reset:\n  - 'DoesNotExist'")));
 		});
 
 		It(TEXT("rejects a native CDO"), [this]()
@@ -395,6 +419,16 @@ void FObjectToolsetSpec::Define()
 				UObjectToolset::ResetProperties(CDO, {FName(TEXT("StructProp.Name"))});
 			});
 			TestTrue(TEXT("Refused as non-Blueprint default data"), Error.Contains(TEXT("not a Blueprint class")));
+		});
+
+		It(TEXT("raises for a Blueprint without a generated class"), [this]()
+		{
+			TStrongObjectPtr<UBlueprint> Blueprint(NewObject<UBlueprint>(GetTransientPackage()));
+			const FString Error = CaptureError([&Blueprint]()
+			{
+				UObjectToolset::ResetProperties(Blueprint.Get(), {FName(TEXT("ANumber"))});
+			});
+			TestTrue(TEXT("Missing class raises"), Error.Contains(TEXT("no generated class")));
 		});
 
 		It(TEXT("resets a Blueprint CDO to its parent Blueprint's value"), [this]()
@@ -413,6 +447,10 @@ void FObjectToolsetSpec::Define()
 				TestTrue(TEXT("Reset succeeds"),
 					UObjectToolset::ResetProperties(ChildCDO, {FName(TEXT("InitialLifeSpan"))}));
 				TestEqual(TEXT("Inherited value restored"), ChildCDO->InitialLifeSpan, 3.f);
+
+				ChildCDO->InitialLifeSpan = 5.f;
+				TestTrue(TEXT("Reset through the asset succeeds"), UObjectToolset::ResetProperties(Child, {FName(TEXT("InitialLifeSpan"))}));
+				TestEqual(TEXT("Inherited value restored through the asset"), ChildCDO->InitialLifeSpan, 3.f);
 			}
 		});
 
@@ -452,6 +490,18 @@ void FObjectToolsetSpec::Define()
 				TestTrue(TEXT("Has StructProp.Name"), Result->TryGetStringField(TEXT("StructProp.Name"), Value));
 				TestEqual(TEXT("Reset to the exact empty default"), Value, FString());
 			}
+		});
+
+		It(TEXT("clears the override an object that tracks them recorded on the property"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestObject> Object(NewObject<UObjectToolsetTestObject>());
+			FOverridableManager::Get().Enable(Object.Get());
+			TestTrue(TEXT("Set succeeds"), UObjectToolset::SetProperties(Object.Get(), TEXT("{\"ANumber\":10}")));
+			TestTrue(TEXT("Set records an override"), GetANumberOverride(Object.Get()) == EOverriddenPropertyOperation::Replace);
+
+			TestTrue(TEXT("Reset succeeds"), UObjectToolset::ResetProperties(Object.Get(), {FName(TEXT("ANumber"))}));
+			TestEqual(TEXT("Number reset"), Object->ANumber, 0.f);
+			TestTrue(TEXT("Override cleared"), GetANumberOverride(Object.Get()) == EOverriddenPropertyOperation::None);
 		});
 	});
 

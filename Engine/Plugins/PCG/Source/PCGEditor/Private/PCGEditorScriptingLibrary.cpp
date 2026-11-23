@@ -289,7 +289,7 @@ bool PCGEditorScripting::Graph::SetGraphInstanceParams(UPCGGraphInstance* GraphI
 	TSharedPtr<FJsonObject> Wrapped = MakeShared<FJsonObject>();
 	Wrapped->SetObjectField(TEXT("ParametersOverrides"), Overrides);
 
-	if (!UToolsetLibrary::SetObjectProperties(GraphInstance, Json::ToJsonString(Wrapped), EBypassContainerCheck::Yes))
+	if (!UToolsetLibrary::SetObjectProperties(GraphInstance, Json::ToJsonString(Wrapped), ESetObjectPropertiesFlags::BypassContainerCheck))
 	{
 		GraphInstance->ParametersOverrides = MoveTemp(PreviousOverrides);
 		GraphInstance->OnGraphParametersChanged(EPCGGraphParameterEvent::UndoRedo, NAME_None);
