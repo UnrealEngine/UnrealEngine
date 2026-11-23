@@ -10,7 +10,7 @@
 
 struct FPropertyChangedEvent;
 
-UCLASS(Abstract, MinimalAPI)
+UCLASS(Abstract, MinimalAPI, meta = (PythonType))
 class UEnvQueryNode : public UObject
 {
 	GENERATED_UCLASS_BODY()
