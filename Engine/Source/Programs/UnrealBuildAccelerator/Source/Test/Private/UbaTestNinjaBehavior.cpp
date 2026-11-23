@@ -273,6 +273,49 @@ namespace uba
 		});
 	}
 
+	UBA_TEST(NinjaBehavior, PhonyFreshness)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+		{
+			NinjaFixture f{logger, session, ToView(workingDir), {}};
+			CHECK_TRUE(f.Write("target", TCV("input")));
+			StringBuffer<> source(f.dir);
+			CHECK_TRUE(symlink("target", source.Append(TCV("source")).data) == 0);
+			CHECK_TRUE(f.Write("build.ninja", TCV(
+				"rule make\n  command = touch $out\n"
+				"build result: make middle\nbuild middle: phony | alias\nbuild alias: phony source\n"
+				"build ordered: make || middle\nbuild all: phony result ordered\n")));
+			CHECK_TRUE(f.Run("-stop-on-error") && CheckNinjaNoop(f));
+			StringBuffer<> result(f.dir), alias(f.dir);
+			struct stat info;
+			CHECK_TRUE(stat(result.Append(TCV("result")).data, &info) == 0);
+			timespec newer[] = {{0, UTIME_OMIT}, {info.st_mtim.tv_sec + 10, 0}};
+			CHECK_TRUE(utimensat(AT_FDCWD, source.data, newer, 0) == 0);
+			CHECK_TRUE(f.Run("-n -v"));
+			CHECK_TRUE(ToView(f.output).Contains(TCV("touch result")) && !ToView(f.output).Contains(TCV("touch ordered")));
+			CHECK_TRUE(symlink("target", alias.Append(TCV("alias")).data) == 0);
+			timespec epoch[2]{};
+			CHECK_TRUE(utimensat(AT_FDCWD, alias.data, epoch, AT_SYMLINK_NOFOLLOW) == 0);
+			CHECK_TRUE(CheckNinjaNoop(f));
+			CHECK_TRUE(utimensat(AT_FDCWD, alias.data, newer, AT_SYMLINK_NOFOLLOW) == 0);
+			CHECK_TRUE(f.Run("-n -v") && ToView(f.output).Contains(TCV("touch result")));
+			CHECK_TRUE(f.Write("build.ninja", TCV(
+				"rule make\n  command = touch $out\n"
+				"build result: make force\nbuild force: phony\nbuild ordered: make || force\nbuild all: phony result ordered\n")));
+			CHECK_TRUE(f.Run("-n -v"));
+			CHECK_TRUE(ToView(f.output).Contains(TCV("touch result")) && !ToView(f.output).Contains(TCV("touch ordered")));
+			CHECK_TRUE(f.Write("build.ninja", TCV(
+				"rule make\n  command = touch $out\nrule virtual\n  command = touch marker\n"
+				"build v: virtual\n  phony_output = true\nbuild middle: phony v\nbuild result: make middle\nbuild all: phony result\n")));
+			CHECK_TRUE(f.Run("-stop-on-error") && CheckNinjaNoop(f));
+			CHECK_TRUE(f.Write("v", TCV("leftover")));
+			CHECK_TRUE(utimensat(AT_FDCWD, StringBuffer<>(f.dir).Append(TCV("v")).data, epoch, 0) == 0);
+			CHECK_TRUE(utimensat(AT_FDCWD, result.data, epoch, 0) == 0);
+			CHECK_TRUE(f.Run("-n -v") && ToView(f.output).Contains(TCV("touch result")) && !ToView(f.output).Contains(TCV("touch marker")));
+			return true;
+		});
+	}
+
 	UBA_TEST(NinjaBehavior, GeneratedOrderOnly)
 	{
 		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)

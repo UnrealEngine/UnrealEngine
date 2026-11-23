@@ -450,14 +450,14 @@ namespace uba
 					depsLog    = ctx->depsLog,
 					handle     = handle,
 					primaryOut = p->primaryOut,
-					restat     = p->restat,
+					outputMtime = p->restat ? GetSystemTimeAsFileTime() : 0,
 					cmdHash    = p->cmdHash,
 					pending    = ctx->pendingRecords
 				](const WorkContext&)
 				{
 					depsLog->RecordResult(*logger, handle,
 						primaryOut.empty() ? nullptr : primaryOut.c_str(),
-						restat, cmdHash);
+						outputMtime, cmdHash);
 					if (depsLog->HasErrors())
 					{
 						g_shouldExit = true;

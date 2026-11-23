@@ -307,21 +307,6 @@ namespace uba
 		return id;
 	}
 
-	// Returns wall-clock time in the same units as stored file mtime:
-	// Windows FILETIME (100ns since 1601) / POSIX 100ns since 1970.
-	static u64 NowAsFileMtime()
-	{
-#if PLATFORM_WINDOWS
-		FILETIME ft;
-		GetSystemTimeAsFileTime(&ft);
-		return (u64(ft.dwHighDateTime) << 32) | u64(ft.dwLowDateTime);
-#else
-		timespec ts;
-		clock_gettime(CLOCK_REALTIME, &ts);
-		return u64(ts.tv_sec) * 10'000'000ull + u64(ts.tv_nsec / 100);
-#endif
-	}
-
 	bool NinjaDepsLog::ReadTrackedPath(Logger& logger, BinaryReader& reader, StringBufferBase& path,
 		const ProcessHandle& process, const tchar* kind)
 	{
@@ -335,7 +320,7 @@ namespace uba
 	}
 
 	void NinjaDepsLog::RecordResult(Logger& logger, const ProcessHandle& handle,
-		const tchar* primaryOutputAbsPath, bool restat, u64 cmdHashOverride)
+		const tchar* primaryOutputAbsPath, u64 outputMtime, u64 cmdHashOverride)
 	{
 		const auto& trackedOutputs = handle.GetTrackedOutputs();
 		const auto& trackedInputs  = handle.GetTrackedInputs();
@@ -363,18 +348,11 @@ namespace uba
 		u64 endMs    = TimeToMs(nowTime > m_buildStart ? nowTime - m_buildStart : 0);
 		u64 startMs  = endMs > TimeToMs(wallTime) ? endMs - TimeToMs(wallTime) : 0;
 
-		// restat edges: record "now" — command may not have rewritten output,
-		// stat'd mtime would falsely register older than inputs.
-		u64 mtime64 = 0;
-		if (restat)
-		{
-			mtime64 = NowAsFileMtime();
-		}
-		else
+		if (!outputMtime)
 		{
 			FileBasicInformation fbi;
 			if (GetFileBasicInformation(fbi, logger, firstOutput.data, /*errorOnFail=*/false))
-				mtime64 = fbi.lastWriteTime;
+				outputMtime = fbi.lastWriteTime;
 		}
 
 		// A tool can read an existing output before updating it (for example touch).
@@ -422,8 +400,8 @@ namespace uba
 		u32 recordSize = 4u * (3u + depCount);
 		u32 totalBytes = 4u + recordSize;
 
-		u32 mtimeLo = u32(mtime64 & 0xFFFFFFFFu);
-		u32 mtimeHi = u32(mtime64 >> 32);
+		u32 mtimeLo = u32(outputMtime & 0xFFFFFFFFu);
+		u32 mtimeHi = u32(outputMtime >> 32);
 
 		{
 			Vector<u8> rec(totalBytes);
@@ -473,7 +451,7 @@ namespace uba
 				"%llu\t%llu\t%llu\t%s\t%llx\n",
 				(unsigned long long)startMs,
 				(unsigned long long)endMs,
-				(unsigned long long)mtime64,
+				(unsigned long long)outputMtime,
 				outPathStr,
 				(unsigned long long)cmdHashVal);
 

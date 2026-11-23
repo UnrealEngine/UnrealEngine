@@ -183,12 +183,35 @@ namespace uba
 			return fileKey;
 		};
 
-		for (u32 i = 0; i < edgeCount; ++i)
+		Vector<u8> clean(edgeCount, 0);
+		UnorderedSet<u32> neededAliases;
+		Vector<u32> aliases;
+		UnorderedSet<StringKey> aliasSources;
+		UnorderedMap<StringKey, u64> inputMtimes;
+		for (u32 i : topoOrder)
 		{
-			if (!edgesToBuildFlags[i]) continue;
 			const auto& e = edges[i];
-			if (e.ruleName == phonyId) continue;
+			bool isAlias = e.ruleName == phonyId;
+			if (isAlias)
+			{
+				clean[i] = 1;
+				if (!neededAliases.contains(i)) continue;
+				aliases.push_back(i);
+			}
 
+			auto needInput = [&](u32 id)
+			{
+				u32 producer = id < outputToEdge.size() ? outputToEdge[id] : ~0u;
+				if (producer != ~0u && edges[producer].ruleName == phonyId)
+					neededAliases.insert(producer);
+				return producer;
+			};
+			auto pushInput = [&](u32 id)
+			{
+				StringKey key = pushPathKey(id);
+				if (needInput(id) == ~0u && isAlias && UBA_SUPPORT_SYMLINKS)
+					aliasSources.insert(key);
+			};
 			EdgePaths& ep = edgePaths[i];
 
 			ep.outStart = u32(pathKeys.size());
@@ -201,11 +224,20 @@ namespace uba
 			for (u32 id : e.implicitOutputs) pushPathKey(id);
 
 			ep.inStart = u32(pathKeys.size());
-			for (u32 id : e.inputs) pushPathKey(id);
+			for (u32 id : e.inputs) pushInput(id);
 
 			ep.implicitInStart = u32(pathKeys.size());
-			for (u32 id : e.implicitDeps) pushPathKey(id);
+			for (u32 id : e.implicitDeps) pushInput(id);
 			ep.end = u32(pathKeys.size());
+
+			if (e.phonyOutput)
+				if (auto log = logIndex.logByOutputKey.find(ep.primaryOutKey); log != logIndex.logByOutputKey.end())
+					for (u32 k = ep.outStart; k < ep.inStart; ++k)
+						inputMtimes.emplace(pathKeys[k], log->second.outMtime);
+
+			if (isAlias) continue;
+			if (auto deps = state.discoveredDeps.find(i); deps != state.discoveredDeps.end())
+				for (u32 id : deps->second) needInput(id);
 
 			// Register parent dirs of discovered-deps too.
 			if (ep.primaryOutKey.a != 0 || ep.primaryOutKey.b != 0)
@@ -257,6 +289,15 @@ namespace uba
 							StringKey fileKey = CaseInsensitiveFs
 								? ToStringKeyLower(StringView(full.data, full.count))
 								: ToStringKeyNoCheck(full.data, full.count);
+							#if UBA_SUPPORT_SYMLINKS
+							if (IsSymlink(entry.attributes) && aliasSources.contains(fileKey))
+							{
+								struct stat info;
+								u64 targetTime = stat(full.data, &info) == 0 ? FromTimeSpec(info.st_mtimespec) : ~u64(0);
+								SCOPED_FUTEX(mtimeLock, lock);
+								inputMtimes.emplace(fileKey, targetTime);
+							}
+							#endif
 							if (!entry.lastWritten && IsSymlink(entry.attributes))
 							{
 								SCOPED_FUTEX(mtimeLock, lock);
@@ -279,8 +320,6 @@ namespace uba
 		u64 tAfterStat = GetTime();
 
 		// Phase 3: per-edge freshness check (Pass A). Independent O(1) lookups on mtimeByFileKey.
-		Vector<u8> clean(edgeCount, 0);
-
 		auto getMtime = [&](StringKey key, bool* directoryOutput = nullptr) -> const u64*
 		{
 			auto it = mtimeByFileKey.find(key);
@@ -293,6 +332,38 @@ namespace uba
 				*directoryOutput = true;
 			return &dir->second;
 		};
+
+		auto getInputMtime = [&](StringKey key) -> const u64*
+		{
+			if (!inputMtimes.empty())
+				if (auto it = inputMtimes.find(key); it != inputMtimes.end())
+					return &it->second;
+			return getMtime(key);
+		};
+
+		// Existing alias paths keep their own timestamps. Only absent outputs inherit
+		// their newest input, and an absent alias without prerequisites forces a build.
+		for (auto it = aliases.rbegin(); it != aliases.rend(); ++it)
+		{
+			u32 i = *it;
+			const auto& edge = edges[i];
+			const auto& ep = edgePaths[i];
+			u64 newest = 0;
+			for (u32 k = ep.inStart; k < ep.end; ++k)
+			{
+				if (const u64* t = getInputMtime(pathKeys[k]))
+					newest = Max(newest, *t);
+				else
+					clean[i] = 0;
+			}
+			for (u32 k = ep.outStart; k < ep.inStart; ++k)
+			{
+				if (getMtime(pathKeys[k])) continue;
+				inputMtimes.emplace(pathKeys[k], newest);
+				if (ep.inStart == ep.end && edge.orderOnlyDeps.empty())
+					clean[i] = 0;
+			}
+		}
 
 		// DBG: dirty-reason counters (indexed by reason id)
 		std::atomic<u32> dbgReason[8]{};
@@ -313,7 +384,7 @@ namespace uba
 				u32 i = it.index;
 				if (!edgesToBuildFlags[i]) return;
 				const auto& edge = edges[i];
-				if (edge.ruleName == phonyId) { clean[i] = 1; return; }
+				if (edge.ruleName == phonyId) return;
 
 				if (edge.outputs.empty() && edge.implicitOutputs.empty())
 				{
@@ -411,7 +482,7 @@ namespace uba
 				// Suppress a directory-producing rule only if all its freshness inputs are present.
 				for (u32 k = ep.inStart; k < ep.end; ++k)
 				{
-					const u64* t = getMtime(pathKeys[k]);
+					const u64* t = getInputMtime(pathKeys[k]);
 					if (inputIsClean(pathKeys[k], t))
 						continue;
 					++dbgReason[4];
@@ -436,7 +507,7 @@ namespace uba
 					for (u32 k = 0; k < de.depCount; ++k)
 					{
 						const auto& path = logIndex.GetDep(de.depOffset + k);
-						const u64* t = getMtime(path.key);
+						const u64* t = getInputMtime(path.key);
 						if (inputIsClean(path.key, t))
 							continue;
 						++dbgReason[5];

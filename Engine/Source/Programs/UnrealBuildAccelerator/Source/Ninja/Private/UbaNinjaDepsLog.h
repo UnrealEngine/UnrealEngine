@@ -79,15 +79,14 @@ namespace uba
 		// Record deps + timing for a successful process (exit code == 0).
 		// primaryOutputAbsPath, when non-null, is the edge's declared primary
 		// output (use it to avoid keying off a sidecar like .pdb / .rc.res.d).
-		// restat=true (rule has restat=1 / phony_output): mtime stored as Now()
-		// so a no-op rerun doesn't dirty-mark the edge next run.
+		// Restat and virtual outputs use the completion timestamp captured before dependents run.
 		// cmdHashOverride, non-zero: stored verbatim; otherwise we hash
 		// si.arguments. Callers know the pre-Expand command; arguments here may
 		// be post-Expand (sh -c "..."), so the override avoids coupling the log
 		// format to Expand()'s transformations.
 		void RecordResult(Logger& logger, const ProcessHandle& handle,
 			const tchar* primaryOutputAbsPath = nullptr,
-			bool restat = false,
+			u64 outputMtime = 0,
 			u64 cmdHashOverride = 0);
 
 		// ninjaDir must end with a path separator.
