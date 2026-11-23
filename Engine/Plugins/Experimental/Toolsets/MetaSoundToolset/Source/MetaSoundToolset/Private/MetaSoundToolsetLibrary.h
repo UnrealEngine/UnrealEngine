@@ -62,7 +62,15 @@ namespace UE::MetaSoundToolset::Library
 		const FGuid& NodeId, const FGuid& PageId);
 
 	/**
-	 * The highest registered version of a class, or a zeroed version when the name is not registered.
+	 * The highest registered version of a class the add menus would offer. Unset when no class has
+	 * that name, or its access flags keep it out of new graphs.
+	 *
+	 * Loads an unloaded class too, so a node can be added straight off the listing.
+	 */
+	TOptional<FMetasoundFrontendClass> FindHighestOfferedClass(const FMetasoundFrontendClassName& ClassName);
+
+	/**
+	 * FindHighestOfferedClass's version, or the default 1.0 when it finds nothing, so callers can't tell that from a real 1.0.
 	 * For the callers that have to state a version rather than merely resolve one.
 	 *
 	 * Loads an unloaded class too, so a node can be added straight off the listing.

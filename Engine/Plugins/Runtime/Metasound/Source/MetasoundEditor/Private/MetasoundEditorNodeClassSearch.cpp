@@ -10,6 +10,7 @@
 #include "MetasoundAssetSubsystem.h"
 #include "MetasoundEditorNodeClassTypes.h"
 #include "MetasoundEngineNodesNames.h"
+#include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendQuery.h"
 #include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundFrontendSearchEngine.h"
@@ -774,6 +775,11 @@ FMetaSoundNodeClassSearchResult Metasound::Editor::NodeClass::Private::RunSearch
 	Matched.Reserve(Classes.Num());
 	for (Metasound::Frontend::FMetaSoundClassInfo& Info : Classes)
 	{
+		// Unlike non-addable classes, gated ones stay out even when asked for.
+		if (!Metasound::Frontend::IsNodeClassOffered(Info.AccessFlags))
+		{
+			continue;
+		}
 		if (!Args.bIncludeNonAddable && !Private::IsAddable(Info))
 		{
 			continue;

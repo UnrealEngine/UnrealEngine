@@ -824,7 +824,8 @@ FMetaSoundNodeClassPins UMetaSoundEditorSubsystem::DescribeNodeClass(const FMeta
 	}
 
 	const TOptional<FMetasoundFrontendClass> Match = FindOrRegisterHighestClass(ClassName);
-	if (!Match.IsSet())
+	// A gated class reads as unknown, so scripts can't find it this way either.
+	if (!Match.IsSet() || !Metasound::Frontend::IsNodeClassOffered(Match->Metadata.GetAccessFlags()))
 	{
 		UE::Audio::EditorScripting::RaiseError(TEXT("DescribeNodeClass"), FString::Printf(
 			TEXT("No registered MetaSound class '%s.%s.%s'. Call FindNodeClasses to discover the exact ")
