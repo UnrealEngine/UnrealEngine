@@ -150,7 +150,8 @@
 		{
 			"Name": "ShellToolset",
 			"Enabled": true,
-			"PlatformAllowList": [ "Win64" ]
+			"PlatformAllowList": [ "Win64" ],
+			"TargetAllowList": [ "Editor", "Program" ]
 		},
 		{
 			"Name": "SlateDebugger",
