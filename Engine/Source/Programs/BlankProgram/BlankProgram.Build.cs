@@ -8,6 +8,7 @@ public class BlankProgram : ModuleRules
 	{
 		PublicIncludePathModuleNames.Add("Launch");
 		PrivateDependencyModuleNames.Add("Core");
+		PrivateDependencyModuleNames.Add("MainLoop");
 		PrivateDependencyModuleNames.Add("Projects");
 
 		// to link with CoreUObject module:
