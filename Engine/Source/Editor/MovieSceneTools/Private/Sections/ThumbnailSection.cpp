@@ -416,6 +416,16 @@ void FThumbnailSection::Tick(const FGeometry& AllottedGeometry, const FGeometry&
 	}
 }
 
+bool FThumbnailSection::HasThumbnails() const
+{
+	return true;
+}
+
+void FThumbnailSection::RefreshThumbnails()
+{
+	RedrawThumbnails();
+}
+
 
 FViewportThumbnailSection::FViewportThumbnailSection(TSharedPtr<ISequencer> InSequencer, TSharedPtr<FTrackEditorThumbnailPool> InThumbnailPool, UMovieSceneSection& InSection)
 	: FThumbnailSection(InSequencer, InThumbnailPool, this, InSection)
