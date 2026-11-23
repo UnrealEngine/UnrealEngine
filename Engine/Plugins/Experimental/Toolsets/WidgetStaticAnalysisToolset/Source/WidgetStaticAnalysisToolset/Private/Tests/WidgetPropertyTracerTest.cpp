@@ -26,7 +26,10 @@
 #include "K2Node_VariableSet.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet/KismetTextLibrary.h"
 #include "Misc/AutomationTest.h"
+#include "MVVMBlueprintFunctionReference.h"
+#include "MVVMBlueprintPin.h"
 #include "MVVMBlueprintView.h"
 #include "MVVMBlueprintViewBinding.h"
 #include "MVVMEditorSubsystem.h"
@@ -1187,6 +1190,52 @@ void FWidgetPropertyTracerTest::Define()
 			{
 				TestEqual(TEXT("Source=MVVMBinding"), Result.Chains[0].Source, EWidgetPropertyAssignmentSource::MVVMBinding);
 				TestEqual(TEXT("ApplicationStatus=DeclaredButUnconfirmed"), Result.Chains[0].ApplicationStatus, EWidgetPropertyApplicationStatus::DeclaredButUnconfirmed);
+				TestTrue(TEXT("names the source ViewModel field"), Result.Chains[0].SourceDetail.Contains(TEXT("TestField")));
+			}
+		});
+
+		It("names the ViewModel field an MVVM binding reads through a conversion function", [this]()
+		{
+			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
+			UWidgetConnectionMapperTestWidget* Widget = TestBP->WidgetTree->ConstructWidget<UWidgetConnectionMapperTestWidget>(UWidgetConnectionMapperTestWidget::StaticClass(), TEXT("Solo"));
+			TestBP->WidgetTree->RootWidget = Widget;
+
+			UMVVMEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>() : nullptr;
+			TestNotNull(TEXT("MVVM editor subsystem available"), Subsystem);
+			if (!Subsystem)
+			{
+				return;
+			}
+			Subsystem->RequestView(TestBP);
+			const FGuid ViewModelId = Subsystem->AddViewModel(TestBP, UWidgetConnectionMapperTestViewModel::StaticClass());
+
+			FProperty* TestFieldProperty = UWidgetConnectionMapperTestViewModel::StaticClass()->FindPropertyByName(TEXT("TestField"));
+			FProperty* TextDestinationProperty = UWidgetConnectionMapperTestWidget::StaticClass()->FindPropertyByName(TEXT("TextDestination"));
+			const UFunction* ConversionFunction = UKismetTextLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UKismetTextLibrary, Conv_IntToText));
+			TestNotNull(TEXT("TestField property exists"), TestFieldProperty);
+			TestNotNull(TEXT("TextDestination property exists"), TextDestinationProperty);
+			TestNotNull(TEXT("Conv_IntToText exists"), ConversionFunction);
+			if (!TestFieldProperty || !TextDestinationProperty || !ConversionFunction)
+			{
+				return;
+			}
+
+			FMVVMBlueprintViewBinding& Binding = Subsystem->AddBinding(TestBP);
+			Binding.BindingType = EMVVMBindingMode::OneWayToDestination;
+			Binding.DestinationPath.SetWidgetName(TEXT("Solo"));
+			Binding.DestinationPath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(TextDestinationProperty));
+			Subsystem->SetSourceToDestinationConversionFunction(TestBP, Binding, FMVVMBlueprintFunctionReference(TestBP, ConversionFunction));
+			FMVVMBlueprintPropertyPath TestFieldPath;
+			TestFieldPath.SetViewModelId(ViewModelId);
+			TestFieldPath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(TestFieldProperty));
+			const FName ValuePinName(TEXT("Value"));
+			Subsystem->SetPathForConversionFunctionArgument(TestBP, Binding, FMVVMBlueprintPinId(MakeArrayView(&ValuePinName, 1)), TestFieldPath, /*bSourceToDestination=*/true);
+
+			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP, TEXT("TextDestination"));
+			TestEqual(TEXT("one Chains row"), Result.Chains.Num(), 1);
+			if (Result.Chains.Num() == 1)
+			{
+				TestEqual(TEXT("Source=MVVMBinding"), Result.Chains[0].Source, EWidgetPropertyAssignmentSource::MVVMBinding);
 				TestTrue(TEXT("names the source ViewModel field"), Result.Chains[0].SourceDetail.Contains(TEXT("TestField")));
 			}
 		});
