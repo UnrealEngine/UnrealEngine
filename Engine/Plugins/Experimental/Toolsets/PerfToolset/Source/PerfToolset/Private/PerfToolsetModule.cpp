@@ -5,6 +5,7 @@
 
 #include "CsvProfilerToolset.h"
 #include "GpuProfilerToolset.h"
+#include "MemoryToolset.h"
 #include "StatsToolset.h"
 
 #define LOCTEXT_NAMESPACE "FPerfToolsetModule"
@@ -14,6 +15,7 @@ class FPerfToolsetModule : public IModuleInterface
 	void StartupModule()
 	{
 		UToolsetRegistry::RegisterToolsetClass(UCsvProfilerToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UMemoryToolset::StaticClass());
 #if STATS
 		UToolsetRegistry::RegisterToolsetClass(UStatsToolset::StaticClass());
 #endif
@@ -30,6 +32,7 @@ class FPerfToolsetModule : public IModuleInterface
 #if STATS
 		UToolsetRegistry::UnregisterToolsetClass(UStatsToolset::StaticClass());
 #endif
+		UToolsetRegistry::UnregisterToolsetClass(UMemoryToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UCsvProfilerToolset::StaticClass());
 	}
 };
