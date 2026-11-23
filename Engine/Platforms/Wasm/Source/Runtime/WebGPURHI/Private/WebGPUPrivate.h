@@ -1178,7 +1178,8 @@ namespace UE::WebGPU
 	 * A buffer of Size bytes (a multiple of 4) created mapped at creation, so zero-filled, with DataSize bytes of Data at
 	 * DataOffset (at most 8, and Data reaching to within 8 bytes of the end), written with wgpuBufferWriteMappedRange from
 	 * Data and small stack images: on the web the bindings make no wasm-heap copy of the mapping. Unmapped; never nullptr: when
-	 * the mapping cannot be allocated (wgpuDeviceCreateBuffer returns no buffer) the program stops (WebGPUBufferOutOfMemory).
+	 * the mapping cannot be allocated (wgpuDeviceCreateBuffer returns no buffer, or the browser maps fewer bytes than a write
+	 * needs, as WebKit can under memory pressure: UE-416157) the program stops (WebGPUBufferOutOfMemory), before any write.
 	 * A GPU allocation that fails is not seen here: the buffer comes back invalid and the device reports an out-of-memory
 	 * error. Size must be a non-zero multiple of 4, which is checked in every configuration
 	 */
@@ -1193,9 +1194,10 @@ namespace UE::WebGPU
 	 */
 	WGPUBuffer WebGPUCreateBufferWithPattern(WGPUBufferUsage Usage, uint64 Size, const void* Pattern, uint32 PatternBytes, uint32 RowBytes = 0, uint32 RowPitch = 0);
 	/**
-	 * wgpuDeviceCreateBuffer returned no buffer for a buffer of Size bytes mapped at creation: the mapping could not be
-	 * allocated (the only reason once the size is a non-zero multiple of 4). Stops the program as out of memory through
-	 * FPlatformMemory::OnOutOfMemory on every thread (on the web the platform's stop does not wait on the browser main thread),
+	 * wgpuDeviceCreateBuffer returned no buffer for a buffer of Size bytes mapped at creation, or its mapping is shorter than a
+	 * write into it needs: the mapping could not be allocated (the only reason once the size is a non-zero multiple of 4). Stops
+	 * the program as out of memory through FPlatformMemory::OnOutOfMemory on every thread (on the web the platform's stop does
+	 * not wait on the browser main thread),
 	 * after a line naming the buffer (web: "... buffer mapped at creation (<Size> bytes)")
 	 */
 	[[noreturn]] void WebGPUBufferOutOfMemory(uint64 Size);
