@@ -16,13 +16,6 @@ BEGIN_DEFINE_SPEC(FStatsFrameTreeResultSchemaSpec,
 		return (Obj.IsValid() && Obj->TryGetObjectField(Field, Out)) ? *Out : nullptr;
 	}
 
-	FString StringField(const TSharedPtr<FJsonObject>& Obj, const TCHAR* Field)
-	{
-		FString Out;
-		if (Obj.IsValid()) Obj->TryGetStringField(Field, Out);
-		return Out;
-	}
-
 	TArray<FString> RequiredFields(const TSharedPtr<FJsonObject>& Obj)
 	{
 		TArray<FString> Out;
@@ -33,20 +26,13 @@ BEGIN_DEFINE_SPEC(FStatsFrameTreeResultSchemaSpec,
 	TSharedPtr<FJsonObject> NodeSchema()
 	{
 		TSharedRef<FJsonObject> Schema = GetDefault<UStatsFrameTreeResult>()->MakeJsonSchema();
-		return SubObject(SubObject(Schema, TEXT("definitions")), TEXT("Node"));
+		return SubObject(Schema, TEXT("items"));
 	}
 
 END_DEFINE_SPEC(FStatsFrameTreeResultSchemaSpec)
 
 void FStatsFrameTreeResultSchemaSpec::Define()
 {
-	It("preserves the recursive Children $ref", [this]()
-	{
-		TSharedPtr<FJsonObject> Children = SubObject(SubObject(NodeSchema(), TEXT("properties")), TEXT("Children"));
-		TSharedPtr<FJsonObject> ChildItems = SubObject(Children, TEXT("items"));
-		TestEqual(TEXT("Children.items.$ref"), StringField(ChildItems, TEXT("$ref")), TEXT("#/definitions/Node"));
-	});
-
 	It("requires Name, InclusiveMs and ExclusiveMs", [this]()
 	{
 		TArray<FString> Required = RequiredFields(NodeSchema());

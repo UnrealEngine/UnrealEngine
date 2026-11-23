@@ -36,12 +36,14 @@ TSharedRef<FJsonObject> UStatsFrameTreeResult::MakeJsonSchema() const
 	TSharedRef<FJsonObject> ExclusiveProp = MakeShared<FJsonObject>();
 	ExclusiveProp->SetStringField(TEXT("type"), TEXT("number"));
 
-	TSharedRef<FJsonObject> NodeRef = MakeShared<FJsonObject>();
-	NodeRef->SetStringField(TEXT("$ref"), TEXT("#/definitions/Node"));
+	// Tool schemas can't use $ref, so the recursion is stated in the description rather than the schema.
+	TSharedRef<FJsonObject> ChildProp = MakeShared<FJsonObject>();
+	ChildProp->SetStringField(TEXT("type"), TEXT("object"));
 
 	TSharedRef<FJsonObject> ChildrenProp = MakeShared<FJsonObject>();
 	ChildrenProp->SetStringField(TEXT("type"), TEXT("array"));
-	ChildrenProp->SetObjectField(TEXT("items"), NodeRef);
+	ChildrenProp->SetStringField(TEXT("description"), TEXT("Nested scopes, each with the same fields as this one."));
+	ChildrenProp->SetObjectField(TEXT("items"), ChildProp);
 
 	TSharedRef<FJsonObject> TruncatedProp = MakeShared<FJsonObject>();
 	TruncatedProp->SetStringField(TEXT("type"), TEXT("boolean"));
@@ -63,16 +65,9 @@ TSharedRef<FJsonObject> UStatsFrameTreeResult::MakeJsonSchema() const
 	NodeSchema->SetObjectField(TEXT("properties"), NodeProperties);
 	NodeSchema->SetArrayField(TEXT("required"), NodeRequired);
 
-	TSharedRef<FJsonObject> Definitions = MakeShared<FJsonObject>();
-	Definitions->SetObjectField(TEXT("Node"), NodeSchema);
-
-	TSharedRef<FJsonObject> RootItemRef = MakeShared<FJsonObject>();
-	RootItemRef->SetStringField(TEXT("$ref"), TEXT("#/definitions/Node"));
-
 	TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
 	Schema->SetStringField(TEXT("type"), TEXT("array"));
-	Schema->SetObjectField(TEXT("items"), RootItemRef);
-	Schema->SetObjectField(TEXT("definitions"), Definitions);
+	Schema->SetObjectField(TEXT("items"), NodeSchema);
 	return Schema;
 }
 
