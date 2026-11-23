@@ -18,6 +18,7 @@
 #include "Http/HttpClient.h"
 #include "IO/IoHash.h"
 #include "Memory/MemoryView.h"
+#include "Memory/SharedBuffer.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/SecureHash.h"
@@ -1449,8 +1450,7 @@ TFuture<TIoStatusOr<FCbObject>> FZenStoreHttpClient::GetProjectInfo()
 		TArray64<uint8> GetBuffer;
 		if (Download(*Request, ProjectPath, &GetBuffer, Zen::EContentType::CbObject) && Request->GetResponseCode() == 200)
 		{
-			FCbObjectView Response(GetBuffer.GetData());
-			return TIoStatusOr<FCbObject>(FCbObject::Clone(Response));
+			return TIoStatusOr<FCbObject>(FCbObject(MakeSharedBufferFromArray(MoveTemp(GetBuffer))));
 		}
 		else
 		{
@@ -1486,8 +1486,7 @@ TFuture<TIoStatusOr<FCbObject>> FZenStoreHttpClient::GetOplog(bool bTrimByRefere
 		TArray64<uint8> GetBuffer;
 		if (Download(*Request, Uri, &GetBuffer, Zen::EContentType::CbObject) && Request->GetResponseCode() == 200)
 		{
-			FCbObjectView Response(GetBuffer.GetData());
-			return TIoStatusOr<FCbObject>(FCbObject::Clone(Response));
+			return TIoStatusOr<FCbObject>(FCbObject(MakeSharedBufferFromArray(MoveTemp(GetBuffer))));
 		}
 		else
 		{
@@ -1535,8 +1534,7 @@ TFuture<TArray<TIoStatusOr<FCbObject>>> FZenStoreHttpClient::GetOplogEntries(FSt
 				TArray64<uint8> GetBuffer;
 				if (Download(*Request, Uri, &GetBuffer, Zen::EContentType::CbObject) && Request->GetResponseCode() == 200)
 				{
-					FCbObjectView Response(GetBuffer.GetData());
-					Results.Add(TIoStatusOr<FCbObject>(FCbObject::Clone(Response)));
+					Results.Add(TIoStatusOr<FCbObject>(FCbObject(MakeSharedBufferFromArray(MoveTemp(GetBuffer)))));
 				}
 				else
 				{
@@ -1564,8 +1562,7 @@ TFuture<TIoStatusOr<FCbObject>> FZenStoreHttpClient::GetFiles()
 		TArray64<uint8> GetBuffer;
 		if (Download(*Request, Uri, &GetBuffer, Zen::EContentType::CbObject) && Request->GetResponseCode() == 200)
 		{
-			FCbObjectView Response(GetBuffer.GetData());
-			return TIoStatusOr<FCbObject>(FCbObject::Clone(Response));
+			return TIoStatusOr<FCbObject>(FCbObject(MakeSharedBufferFromArray(MoveTemp(GetBuffer))));
 		}
 		else
 		{
@@ -1591,8 +1588,7 @@ TFuture<TIoStatusOr<FCbObject>> FZenStoreHttpClient::GetChunkInfos()
 		TArray64<uint8> GetBuffer;
 		if (Download(*Request, Uri, &GetBuffer, Zen::EContentType::CbObject) && Request->GetResponseCode() == 200)
 		{
-			FCbObjectView Response(GetBuffer.GetData());
-			return TIoStatusOr<FCbObject>(FCbObject::Clone(Response));
+			return TIoStatusOr<FCbObject>(FCbObject(MakeSharedBufferFromArray(MoveTemp(GetBuffer))));
 		}
 		else
 		{
