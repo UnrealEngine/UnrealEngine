@@ -159,7 +159,7 @@ enum class ENiagaraRibbonUVDistributionMode : uint8
 
 
 /** Defines settings for UV behavior for a UV channel on ribbons. */
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FNiagaraRibbonUVSettings
 {
 	GENERATED_BODY();
