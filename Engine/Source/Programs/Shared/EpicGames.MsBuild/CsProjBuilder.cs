@@ -266,10 +266,13 @@ namespace EpicGames.MsBuild
 				);
 
 				// Dependency files
+				List<GlobResult> copiedNoneGlobs = GetCopiedNoneGlobs(project);
 				IEnumerable<ProjectItem> dependencyItems = [
 					.. project.GetItems("Compile"),
 					.. project.GetItems("Content"),
+					.. project.GetItems("ContentWithTargetPath"),
 					.. project.GetItems("EmbeddedResource"),
+					.. GetCopiedNoneItems(project, copiedNoneGlobs),
 				];
 				buildRecord.Dependencies.UnionWith(dependencyItems.Select(x => ToRecordPath(Path.IsPathRooted(x.EvaluatedInclude) ? Path.GetRelativePath(project.DirectoryPath, x.EvaluatedInclude) : x.EvaluatedInclude)));
 
@@ -277,7 +280,9 @@ namespace EpicGames.MsBuild
 				IEnumerable<GlobResult> globs = [
 					.. project.GetAllGlobs("Compile"),
 					.. project.GetAllGlobs("Content"),
-					.. project.GetAllGlobs("EmbeddedResource")
+					.. project.GetAllGlobs("ContentWithTargetPath"),
+					.. project.GetAllGlobs("EmbeddedResource"),
+					.. copiedNoneGlobs,
 				];
 				buildRecord.Globs.AddRange(globs.Select(glob => new CsProjBuildRecord.Glob()
 				{
@@ -761,9 +766,7 @@ namespace EpicGames.MsBuild
 			Dictionary<ProjectRootElement, (string[] Build, string[] NoneItems)> propertyReferences,
 			ICsProjBuildHook hook)
 		{
-			// A None item that does not say whether it is copied to the output is copied if the project's item definition says so
-			bool noneItemsCopied = project.ItemDefinitions.TryGetValue("None", out ProjectItemDefinition? noneDefinition)
-				&& IsCopiedToOutput(noneDefinition.GetMetadataValue("CopyToOutputDirectory"));
+			bool noneItemsCopied = AreNoneItemsCopiedByDefault(project);
 
 			HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
 
@@ -857,6 +860,65 @@ namespace EpicGames.MsBuild
 		private static bool IsCopiedToOutput(string value)
 		{
 			return !String.IsNullOrEmpty(value) && !String.Equals(value, "Never", StringComparison.OrdinalIgnoreCase);
+		}
+
+		/// <summary>
+		/// Whether the items an item element adds or updates may be copied to the output. CopyToOutputDirectory
+		/// metadata with a condition counts as copying, since the condition is evaluated for each item.
+		/// </summary>
+		/// <param name="item">The item element</param>
+		/// <param name="copiedByDefault">Whether the items are copied if the element doesn't say</param>
+		/// <returns>True if the items may be copied</returns>
+		private static bool MayCopyToOutput(ProjectItemElement item, bool copiedByDefault)
+		{
+			List<ProjectMetadataElement> copyToOutput = [.. item.Metadata.Where(x => String.Equals(x.Name, "CopyToOutputDirectory", StringComparison.OrdinalIgnoreCase))];
+			if (copyToOutput.Count == 0)
+			{
+				return copiedByDefault;
+			}
+			return copyToOutput.Any(x => !String.IsNullOrEmpty(x.Condition)) || IsCopiedToOutput(copyToOutput[^1].Value);
+		}
+
+		/// <summary>
+		/// Whether a None item that doesn't say whether it is copied to the output is copied, which the project's item
+		/// definition decides.
+		/// </summary>
+		/// <param name="project">The evaluated project</param>
+		/// <returns>True if such items are copied</returns>
+		private static bool AreNoneItemsCopiedByDefault(Project project) =>
+			project.ItemDefinitions.TryGetValue("None", out ProjectItemDefinition? noneDefinition)
+				&& IsCopiedToOutput(noneDefinition.GetMetadataValue("CopyToOutputDirectory"));
+
+		/// <summary>
+		/// Gets the globs of the None item elements whose items may be copied to the output. A None Update that may
+		/// copy can make a file any of them finds copied, including one added later, so then it's every None glob.
+		/// </summary>
+		/// <param name="project">The evaluated project</param>
+		/// <returns>The globs</returns>
+		internal static List<GlobResult> GetCopiedNoneGlobs(Project project)
+		{
+			List<GlobResult> globs = project.GetAllGlobs("None");
+			IEnumerable<ProjectItemElement> noneUpdates = project.GetLogicalProject().OfType<ProjectItemElement>()
+				.Where(x => String.Equals(x.ItemType, "None", StringComparison.OrdinalIgnoreCase) && !String.IsNullOrEmpty(x.Update));
+			if (noneUpdates.Any(x => MayCopyToOutput(x, false)))
+			{
+				return globs;
+			}
+			bool copiedByDefault = AreNoneItemsCopiedByDefault(project);
+			return [.. globs.Where(x => MayCopyToOutput(x.ItemElement, copiedByDefault))];
+		}
+
+		/// <summary>
+		/// Gets the None items that are copied to the output, and every item the given globs found.
+		/// </summary>
+		/// <param name="project">The evaluated project</param>
+		/// <param name="copiedGlobs">Globs of the None item elements whose items may be copied, from
+		/// <see cref="GetCopiedNoneGlobs"/></param>
+		/// <returns>The items</returns>
+		internal static IEnumerable<ProjectItem> GetCopiedNoneItems(Project project, IEnumerable<GlobResult> copiedGlobs)
+		{
+			HashSet<ProjectItemElement> globElements = [.. copiedGlobs.Select(x => x.ItemElement)];
+			return project.GetItems("None").Where(x => IsCopiedToOutput(x.GetMetadataValue("CopyToOutputDirectory")) || globElements.Contains(x.Xml));
 		}
 
 		/// <summary>
