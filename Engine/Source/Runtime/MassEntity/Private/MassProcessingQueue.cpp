@@ -112,6 +112,13 @@ namespace UE::Mass
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("Mass FProcessingQueue::Execute");
 
+#if WITH_EDITOR
+		// The editor Mass environment relies on processing blocking the main thread to completion.
+		// The game-side default of bBlockMainThread=false is not safe here, so force it on in editor builds.
+		// Note: this also covers PIE since PIE runs in editor builds; that's an acceptable tradeoff for simplicity.
+		bBlockMainThread = true;
+#endif // WITH_EDITOR
+
 		if (bProcessorListDirty)
 		{
 			InitQueue();
@@ -189,9 +196,14 @@ namespace UE::Mass
 			}
 
 			FinalizeAsyncCleanup(ExecutionContext, OnDoneNotification, OnPreCommandFlushNotification);
+			FGraphEventRef DummyEvent = FFunctionGraphTask::CreateAndDispatchWhenReady(
+				[]()
+				{
+					// Return a dummy event that is valid so the phase manager
+					// doesn't take the bWorkRequested=false path.
+				});
 
-			// Blocking path completes synchronously — nothing for the caller to chain on.
-			return FGraphEventRef();
+			return DummyEvent;
 		}
 		else
 		{
@@ -257,7 +269,14 @@ namespace UE::Mass
 		}
 
 		FinalizeAsyncCleanup(ExecutionContext, OnDoneNotification, OnPreCommandFlushNotification);
-		return FGraphEventRef();
+		FGraphEventRef DummyEvent = FFunctionGraphTask::CreateAndDispatchWhenReady(
+			[]()
+			{
+				// Return a dummy event that is valid so the phase manager
+				// doesn't take the bWorkRequested=false path.
+			});
+
+		return DummyEvent;
 #endif
 	}
 
