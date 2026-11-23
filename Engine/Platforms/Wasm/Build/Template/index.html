@@ -325,17 +325,28 @@ const androidAsked = new URLSearchParams(location.search).get('android');
 if ((androidAsked === '1' || (androidAsked !== '0' && /Android/.test(navigator.userAgent))) && document.documentElement.classList) {
   document.documentElement.classList.add('android');
 }
+const query = new URLSearchParams(location.search);
+const pageMeta = (name, fallback = '') => { const m = document.querySelector('meta[name="' + name + '"]'); return m ? m.content : fallback; };
+// The diagnostic switches of a link (?harness=1, ?saved=, ?swranges=) count only where a link may pass any argument
+// (ue-query-args all: UAT writes it in Development) or on the web harness's own runs (run_page.py sets
+// window.__ueHarnessRun before the page's scripts run). On a Test or Shipping page a link cannot take the cover, the start
+// click (ue-start=click), the start gate or the project's ue-shell script away, move Saved to memory, or swap the service
+// worker (ISEC-11867); the engine reads ?saved= by the same rule (WasmStartup.cpp)
+const ueDiagnostics = pageMeta('ue-query-args', 'safe') === 'all' || window.__ueHarnessRun === true;
+const ueHarnessRun = query.get('harness') === '1' && ueDiagnostics;
+{
+  const ignored = ueDiagnostics ? [] : ['harness', 'saved', 'swranges'].filter((k) => query.has(k));
+  if (ignored.length) console.log('PAGE SWITCHES ignored ?' + ignored.join(', ?') + ' (ue-query-args ' + pageMeta('ue-query-args', 'safe') + ')');
+}
 // The portrait card (#rotate) is off for a game built for portrait (ue-orientation any) and for the test harness
 {
-  const p = new URLSearchParams(location.search), m = document.querySelector('meta[name="ue-orientation"]');
-  if (p.get('orientation') === 'any' || p.get('harness') === '1' || (m && m.content === 'any')) document.documentElement.classList.add('any-orientation');
+  const m = document.querySelector('meta[name="ue-orientation"]');
+  if (query.get('orientation') === 'any' || ueHarnessRun || (m && m.content === 'any')) document.documentElement.classList.add('any-orientation');
 }
 for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = T(el.textContent);
 const megabytes = (n) => (n / 1e6).toFixed(1);
 // The iOS browser's pinch gestures (gesturestart and friends) ignore touch-action on the page itself
 for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
-const query = new URLSearchParams(location.search);
-const pageMeta = (name, fallback = '') => { const m = document.querySelector('meta[name="' + name + '"]'); return m ? m.content : fallback; };
 // The page's own log: its last 1000 console lines (log, warn, error; 500 characters each, seconds since the page opened), which
 // the error card's "Download the log" adds after the game's log, or gives alone when the game stopped before it wrote one
 const pageLog = [];

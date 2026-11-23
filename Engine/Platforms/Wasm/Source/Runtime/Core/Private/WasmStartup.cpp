@@ -64,8 +64,15 @@ EM_JS(double, WasmStartup_GetManifestAddress, (), {
 // Where Saved lives: 0 OPFS, 1 memory (?saved=memory), 2 memory (iOS), 3 memory (the browser refused OPFS: the page's check,
 // wasm-compat.js opfs(), set ueSavedInMemory, e.g. in a private window). OPFS needs a proxy pthread, and WebKit copies the
 // module's data and table into each pthread, which iOS's tab memory limit cannot afford. ?saved=opfs keeps OPFS on iOS
+// ?saved= is a diagnostic switch of the link, read only where the page lets a link pass any argument (<meta name="ue-query-args"
+// content="all">, which UAT writes in Development) or on the web harness's own run (window.__ueHarnessRun, set by run_page.py
+// before the page's scripts). That is the page's own rule (index.html ueDiagnostics) in every build configuration, so the page's
+// OPFS check (wasm-compat.js) and the engine agree on where Saved lives, and a link cannot move a player's saves to memory
+// (ISEC-11867)
 EM_JS(int, WasmStartup_SavedMode, (), {
-	var Query = (typeof location !== "undefined") ? new URLSearchParams(location.search).get("saved") : null;
+	var Meta = (typeof document !== "undefined") ? document.querySelector("meta[name=ue-query-args]") : null;
+	var bLinkCounts = (Meta !== null && Meta.content === "all") || (typeof globalThis !== "undefined" && globalThis["__ueHarnessRun"] === true);
+	var Query = (bLinkCounts && typeof location !== "undefined") ? new URLSearchParams(location.search).get("saved") : null;
 	if (Query === "memory") { return 1; }
 	if (typeof globalThis !== "undefined" && globalThis["ueSavedInMemory"] === true) { return 3; }
 	if (Query === "opfs") { return 0; }

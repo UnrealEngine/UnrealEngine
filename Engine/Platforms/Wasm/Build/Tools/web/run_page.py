@@ -16,6 +16,7 @@ earliest end, 126 hang: the run ended, then the harness hung until its watchdog,
 from __future__ import annotations
 
 import argparse
+import collections
 import json
 import re
 import shutil
@@ -244,13 +245,21 @@ OPFS_LIST_JS = """async () => {
   return out;
 }"""
 
-OPFS_IMAGES_JS = """async () => {
+# The page's OPFS images (screenshots the engine wrote), base64: at most OPFS_IMAGE_COUNT, each at most OPFS_IMAGE_BYTES, all at most
+# OPFS_IMAGES_BYTES (a page that writes without bound must not make the harness hold it all); a skipped image is null
+OPFS_IMAGE_BYTES, OPFS_IMAGES_BYTES, OPFS_IMAGE_COUNT = 32 << 20, 256 << 20, 200
+OPFS_IMAGES_JS = """async (limits) => {
   const out = {};
+  let total = 0, count = 0;
   async function walk(dir, prefix) {
     for await (const [name, handle] of dir.entries()) {
       if (handle.kind === 'directory') { await walk(handle, prefix + name + '/'); }
       else if (/[.](png|jpg)$/i.test(name)) {
-        const bytes = new Uint8Array(await (await handle.getFile()).arrayBuffer());
+        const file = await handle.getFile();
+        if (count >= limits[2] || file.size > limits[0] || total + file.size > limits[1]) { out[prefix + name] = null; continue; }
+        count++;
+        total += file.size;
+        const bytes = new Uint8Array(await file.arrayBuffer());
         let text = '';
         for (let i = 0; i < bytes.length; i += 32768) { text += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768)); }
         out[prefix + name] = btoa(text);
@@ -261,7 +270,9 @@ OPFS_IMAGES_JS = """async () => {
   return out;
 }"""
 
-OPFS_READ_JS = """async (paths) => {
+# --opfs text files and --pull files: one larger than these is not read (null; console.log says so)
+OPFS_TEXT_BYTES, OPFS_PULL_BYTES = 256 << 20, 1 << 30
+OPFS_READ_JS = """async ([paths, limit]) => {
   const out = {};
   const root = await navigator.storage.getDirectory();
   for (const p of paths) {
@@ -269,6 +280,7 @@ OPFS_READ_JS = """async (paths) => {
       let dir = root; const parts = p.split('/').filter(Boolean); const name = parts.pop();
       for (const part of parts) dir = await dir.getDirectoryHandle(part);
       const file = await (await dir.getFileHandle(name)).getFile();
+      if (file.size > limit) { out[p] = null; console.log('HARNESS OPFS ' + p + ' not read: ' + file.size + ' bytes'); continue; }
       out[p] = await file.text();
     } catch (e) { out[p] = null; }
   }
@@ -276,14 +288,16 @@ OPFS_READ_JS = """async (paths) => {
 }"""
 
 # Binary files (base64) for --pull, such as audio captures
-OPFS_PULL_JS = """async (paths) => {
+OPFS_PULL_JS = """async ([paths, limit]) => {
   const out = {};
   const root = await navigator.storage.getDirectory();
   for (const p of paths) {
     try {
       let dir = root; const parts = p.split('/').filter(Boolean); const name = parts.pop();
       for (const part of parts) dir = await dir.getDirectoryHandle(part);
-      const bytes = new Uint8Array(await (await (await dir.getFileHandle(name)).getFile()).arrayBuffer());
+      const file = await (await dir.getFileHandle(name)).getFile();
+      if (file.size > limit) { out[p] = null; continue; }
+      const bytes = new Uint8Array(await file.arrayBuffer());
       let text = '';
       for (let i = 0; i < bytes.length; i += 32768) { text += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768)); }
       out[p] = btoa(text);
@@ -431,6 +445,53 @@ def kill_profile_processes(profile: Path) -> None:
     subprocess.run(["powershell", "-NoProfile", "-Command", script], check=False, capture_output=True)
 
 
+class BoundedLines:
+    """console.log's lines, bounded (ISEC-11867): each line at most MAX_LINE characters; the first HEAD_CHARS characters of
+    lines are kept, then only the last TAIL_LINES lines, with one line in between that says how many were left out. Markers are
+    read from every line as it arrives (on_console), so only console.log loses the middle of a page that logs without bound.
+    Thread-safe: the watchdog may write console.log while the run's thread appends."""
+    MAX_LINE, HEAD_CHARS, TAIL_LINES = 64 << 10, 128 << 20, 20000
+
+    def __init__(self):
+        self.head: list[str] = []
+        self.tail = collections.deque(maxlen=self.TAIL_LINES)
+        self.chars = 0
+        self.dropped = 0
+        self.lock = threading.Lock()
+
+    def append(self, line: str) -> None:
+        # one console message of many lines: each is bounded on its own, so a long one keeps the rest. Walked in place, and each
+        # line copied only up to MAX_LINE, so a huge message is never split into copies of itself
+        start = 0
+        while True:
+            end = line.find("\n", start)
+            stop = len(line) if end < 0 else end
+            over = stop - start - self.MAX_LINE
+            self._keep(line[start:min(stop, start + self.MAX_LINE)] + (f" [harness: {over} more characters not kept]" if over > 0 else ""))
+            if end < 0:
+                return
+            start = end + 1
+
+    def _keep(self, line: str) -> None:
+        with self.lock:
+            if self.chars + len(line) <= self.HEAD_CHARS and not self.tail:
+                self.head.append(line)
+                self.chars += len(line)
+                return
+            if len(self.tail) == self.tail.maxlen:
+                self.dropped += 1
+            self.tail.append(line)
+
+    def __iter__(self):
+        with self.lock:
+            lines = list(self.head)
+            if self.dropped:
+                lines.append(f"[harness] console.log: {self.dropped} lines left out here (over {self.HEAD_CHARS >> 20} MB of "
+                             f"console text; the last {self.TAIL_LINES} lines follow)")
+            lines += list(self.tail)
+        return iter(lines)
+
+
 def build_url(url: str, ue_args: str | None, harness: bool) -> str:
     parts = urllib.parse.urlsplit(url)
     query = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
@@ -529,8 +590,9 @@ def main(argv=None) -> int:
     profile = out / "profile"
     if profile.exists() and not args.keep_profile:
         shutil.rmtree(profile, ignore_errors=True)
-    console_lines: list[str] = []
+    console_lines = BoundedLines()
     markers: list[dict] = []
+    MAX_MARKERS = 100000   # markers kept for result.json (a page printing marker lines without bound); the rest are counted
     state = {"exit": None, "abort": None, "webgpu_errors": 0, "sw_lines": 0, "ini_held": None}
     shots: list[str] = []
     started = time.monotonic()
@@ -759,7 +821,10 @@ def main(argv=None) -> int:
                 if not match:
                     continue
                 kind, rest = match.group(1), match.group(2).strip()
-                markers.append({"t": round(stamp, 3), "kind": kind, "text": rest})
+                if len(markers) < MAX_MARKERS:
+                    markers.append({"t": round(stamp, 3), "kind": kind, "text": rest[:4096]})
+                else:
+                    state["markers_dropped"] = state.get("markers_dropped", 0) + 1
                 if kind in READY_KINDS and state.get("ready_at") is None:
                     state["ready_at"] = time.monotonic()
                     if args.input_anchor == "READY" and anchor["t"] is None:
@@ -812,6 +877,10 @@ def main(argv=None) -> int:
         if args.hide_gpu_feature:
             page.add_init_script(f"({HIDE_GPU_FEATURES_JS})({json.dumps(args.hide_gpu_feature)})")
         page.add_init_script(WASM_MEMORY_JS)
+        if not args.no_harness:
+            # the page's diagnostic switches (?harness=1, ?saved=, ?swranges=) count on a Test or Shipping page only for the
+            # harness's own runs (index.html ueDiagnostics, WasmStartup.cpp): a link alone cannot turn them on
+            page.add_init_script("window.__ueHarnessRun = true;")
         for script in args.init_script:
             page.add_init_script(Path(script).read_text())
         page.on("console", on_console)
@@ -1193,12 +1262,15 @@ def main(argv=None) -> int:
             opfs = {}
             if args.opfs:
                 try:
-                    opfs = bounded_evaluate(page, OPFS_READ_JS, args.opfs, 60)
+                    opfs = bounded_evaluate(page, OPFS_READ_JS, [args.opfs, OPFS_TEXT_BYTES], 60)
                 except Exception as error:
                     console_lines.append(f"[harness] OPFS read failed: {error}")
             try:
                 import base64
-                for name, data in (bounded_evaluate(page, OPFS_IMAGES_JS, None, 60) or {}).items():
+                for name, data in (bounded_evaluate(page, OPFS_IMAGES_JS, [OPFS_IMAGE_BYTES, OPFS_IMAGES_BYTES, OPFS_IMAGE_COUNT], 60) or {}).items():
+                    if data is None:
+                        console_lines.append(f"[harness] OPFS image not read: {str(name)[:120]!r} (over the harness's image limits)")
+                        continue
                     target = opfs_target(out, name)
                     if target is None:
                         console_lines.append(f"[harness] OPFS image not written: {str(name)[:120]!r} is not a path inside opfs/")
@@ -1210,11 +1282,11 @@ def main(argv=None) -> int:
             for item in args.pull:
                 source, _, dest = item.partition("=")
                 try:
-                    data = (bounded_evaluate(page, OPFS_PULL_JS, [source], 60) or {}).get(source)
+                    data = (bounded_evaluate(page, OPFS_PULL_JS, [[source], OPFS_PULL_BYTES], 60) or {}).get(source)
                 except Exception as error:  # the page may be gone
                     data, pull_error = None, str(error).splitlines()[0]
                 else:
-                    pull_error = "not in OPFS"
+                    pull_error = f"not in OPFS, or over {OPFS_PULL_BYTES >> 20} MB"
                 target = Path(dest or Path(source).name)
                 target = target if target.is_absolute() else out / target
                 if data is None:
@@ -1300,6 +1372,7 @@ def main(argv=None) -> int:
         "ready_s": round(state["ready_at"] - started, 3) if state.get("ready_at") else None,
         "reloads": state.get("reloads", 0),
         "markers": markers,
+        **({"markers_dropped": state["markers_dropped"]} if state.get("markers_dropped") else {}),
         "webgpu_errors": max(state["webgpu_errors"], int(harness.get("webgpuErrors", 0) or 0)),
         "frames": harness.get("frames"),
         "heap_peak_bytes": harness.get("heapPeak"),
