@@ -623,14 +623,21 @@ namespace UE::MLDeformer
 		UWorld* World = PreviewScene->GetWorld();
 		for (FMLDeformerEditorActor* EditorActor : EditorActors)
 		{
-			if (EditorActor)
-			{				
+			if (EditorActor && EditorActor->GetActor())
+			{
 				ActorsToDestroy.Add(EditorActor->GetActor());
 			}
 		}
 
 		// Now delete the editor actors, which removes components.
 		DeleteEditorActors();
+
+		// The preview scene releases its world on engine pre-exit, before Slate shutdown destroys the toolkit that owns this model.
+		// QUIT_EDITOR takes that path with the asset editor still open, and the actors are collected together with the world.
+		if (!World)
+		{
+			return;
+		}
 
 		for (AActor* Actor : ActorsToDestroy)
 		{
