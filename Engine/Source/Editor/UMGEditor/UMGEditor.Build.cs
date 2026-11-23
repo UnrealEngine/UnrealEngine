@@ -68,6 +68,7 @@ public class UMGEditor : ModuleRules
 				"ToolMenus",
 				"SlateReflector",
 				"DeveloperSettings",
+				"ImageCore",
 				"ImageWrapper",
 				"ToolWidgets",
 				"WorkspaceMenuStructure"
