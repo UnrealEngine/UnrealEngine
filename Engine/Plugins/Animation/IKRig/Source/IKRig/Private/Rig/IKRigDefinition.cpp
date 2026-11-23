@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Rig/IKRigDefinition.h"
+#include "IKRigLogger.h"
 
 #include "IKRigObjectVersion.h"
 #include "Engine/SkeletalMesh.h"
@@ -368,7 +369,7 @@ void UIKRigDefinition::PostLoad()
 		}
 		else
 		{
-			UE_LOGF(LogTemp, Warning, "IK Rig: unable to load old UObject based solver type. Conversion failed for type:  %ls", *Solver->GetName());
+			UE_LOGF(LogIKRig, Warning, "IK Rig: unable to load old UObject based solver type. Conversion failed for type:  %ls", *Solver->GetName());
 		}
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS

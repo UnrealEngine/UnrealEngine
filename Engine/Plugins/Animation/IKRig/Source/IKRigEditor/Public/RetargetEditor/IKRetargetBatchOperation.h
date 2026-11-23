@@ -274,14 +274,20 @@ public:
 	 * settings in the provided IK Retargeter asset.
 	 * Raises a script error, before it duplicates anything, if none of the retargeter's ops can run (no op is enabled, or the enabled ones need
 	 * IK Rigs that are missing or do not match the meshes), unless the batch only holds assets that need no retargeter, such as Animation Blueprints.
-	 * Raises one too if the run creates nothing, including when the user cancels it.
+	 * An op that runs but cannot change the copies does not count: a Run IK Rig op whose IK Rig has no enabled solver, or a Remap Curves op that
+	 * copies every curve and remaps none (a copy already holds the source's curves).
+	 * Raises one too if the run creates nothing, including when the user cancels it, and names the retargeter if it could not be initialized
+	 * with the meshes after the assets were duplicated (the copies are deleted then).
 	 * Raises one, before it duplicates anything, if any sequence in the batch can only come out empty (it has no frames, or no skeleton),
 	 * and names each one; remove them from the batch and run it again.
 	 * Raises one, before it duplicates anything, if TargetPath is set (and bUseSourcePath is not) but is not in any content folder: it is not
 	 * under a mount point, and is not a virtual path that stands for one.
-	 * Raises one, before it duplicates anything, and names the folder, if a folder the copies would be created in is not writable (the project's
-	 * writable folder permissions, which UEFN restricts; the Content Browser does not offer such a folder either): the folder TargetPath stands
+	 * Raises one, before it duplicates anything, and names the folder, if a folder the copies would be created in is not writable: the folder TargetPath stands
 	 * for (/Game when TargetPath is empty), or, with bUseSourcePath, the folder of any asset the batch would copy, the referenced ones included.
+	 * Raises one, before it loads or duplicates anything, and names each one, if an asset the batch reads is not available: an asset in AssetsToRetarget, the
+	 * IK Retargeter, its IK Rigs, or the meshes (SourceMesh and TargetMesh, or the IK Rigs' preview meshes they fall back to). It raises one
+	 * too, before it duplicates anything, if an asset the batch would copy because a given one references it (a montage's sequences, an
+	 * Animation Blueprint's parents and animations) is not available.
 	 * TargetPath can be a virtual path, as the Content Browser shows it; the assets are created in the package path it stands for, and the
 	 * list holds their package paths. To get their virtual paths, use RunBatchRetargetWithResults (run_batch_retarget_with_results in
 	 * Python), which also returns each one's path in the form TargetPath was given.
@@ -299,7 +305,9 @@ public:
 	 * it was when the batch started, so it is there even when the run deleted it to put the copy in its place (overwrite in the source folder).
 	 * Raises a script error, and returns no results, in the same cases RunBatchRetarget does: a sequence that can only come out empty, a
 	 * retargeter none of whose ops can run, a target path that is not in any content folder, a folder the copies would be created in that is
-	 * not writable, or a run that creates nothing (including a cancelled one). A run where only some assets are skipped or fail does not raise; read the results.
+	 * not writable, an asset it reads or would copy that is in a folder no one may see, or a run that creates nothing (including a cancelled one). A run where only some assets are skipped or fail does not raise; read the results.
+	 * If the retargeter cannot be initialized with the meshes after the assets were duplicated, it raises, deletes the copies, and returns
+	 * each asset as Failed with the reason.
 	 * When TargetPath is a virtual path, as the Content Browser shows it, each result's RetargetedAssetPath is the copy's virtual object path;
 	 * otherwise it is the copy's package object path. RetargetedAsset and SourceAsset always hold package paths, so they load.
 	 * @param Inputs a struct with all the inputs required to run a batch process
@@ -312,7 +320,7 @@ public:
 	 * EditorAssetLibrary, or with unreal.new_object to keep them in memory, for RunBatchRetarget. Each IK Rig gets the mesh, and the retarget
 	 * chains and full body IK of the characterization template that fits its skeleton; the retargeter gets the two IK Rigs, the default ops
 	 * with chains mapped by exact name, a target retarget pose aligned to the source, root motion and pinned IK bones set up, and the IK pass off.
-	 * Raises a script error, and changes nothing, if a mesh is missing or has no skeleton, an asset is missing, the same IK Rig is passed for
+	 * Raises a script error, and changes nothing, if a mesh or an asset is not available, a mesh is missing or has no skeleton, an asset is missing, the same IK Rig is passed for
 	 * both meshes, an IK Rig is already set up (it has a mesh, retarget chains, solvers or goals) or the retargeter already has IK Rigs, a current
 	 * profile or override sets (which would change the generated ops' settings), no
 	 * characterization template fits a mesh's skeleton, or no target chain has a source chain of the same name (so no motion would carry over).
@@ -419,6 +427,10 @@ private:
 	// records an asset whose copy an async run lost, once, so its result is Failed with the reason
 	void RecordFailedAsset(const UObject* InAsset, const FString& InReason);
 
+	// Ends a run that duplicated its assets and then could not retarget them (the retargeter could not be initialized): every asset fails with
+	// InReason, the copies are deleted, and the batch window says why.
+	void FailRunWithoutRetargeting(const FString& InReason);
+
 	// The result for each asset the last RunRetarget handled, requested ones first, each with the asset it is for (compared, never read).
 	// Call after RunRetarget.
 	void GetAssetResults(TArray<TPair<const UObject*, FIKRetargetBatchAssetResult>>& OutResults) const;
@@ -491,6 +503,8 @@ private:
 	TArray<FBatchAssetRecord> SkippedAssets;
 	// the assets whose copy an async run deleted because the asset or its copy was deleted during the run, with the reason
 	TArray<FBatchAssetRecord> FailedAssets;
+	// why the last run retargeted nothing after duplicating its assets (see FailRunWithoutRetargeting); empty if it did not stop that way
+	FString RunFailure;
 };
 
 #undef UE_API

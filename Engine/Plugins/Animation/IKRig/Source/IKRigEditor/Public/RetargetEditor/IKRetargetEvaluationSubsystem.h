@@ -53,6 +53,7 @@ public:
 	 * This is a synchronous call, like RunBatchRetarget; an asynchronous form will come with the batch retarget's.
 	 * Raises a script error, and returns an empty pose, if there is no retargeter, a mesh is missing or has no skeleton, an override set does not exist, the
 	 * retargeter would not run with these meshes (see UIKRetargeterController::ValidateRetargeter()), or SourcePose lacks a bone of the source mesh.
+	 * Raises one, and reads nothing, if the retargeter, its IK Rigs or a mesh it would use is not available.
 	 * @param Retargeter The IK Retargeter to run.
 	 * @param SourcePose The pose to retarget, for the source mesh (for example from AnimPoseExtensions.get_anim_pose_at_frame()).
 	 * @param OverrideSetNames The override sets to apply, as the batch retarget applies them (may be empty).
@@ -76,6 +77,7 @@ public:
 	 * keys its curves can differ slightly). This is a synchronous call, like RunBatchRetarget.
 	 * Raises a script error, and returns an empty pose, if there is no retargeter or animation, the animation has no skeleton, the frame is not in the animation, a mesh has no skeleton or is
 	 * missing, an override set does not exist, or the retargeter would not run with these meshes (see UIKRetargeterController::ValidateRetargeter()).
+	 * Raises one, and reads nothing, if the animation, the retargeter, its IK Rigs or a mesh it would use is not available.
 	 * @param Retargeter The IK Retargeter to run.
 	 * @param Sequence The source animation.
 	 * @param FrameIndex The frame of the animation to retarget, from 0.
@@ -102,6 +104,7 @@ public:
 	 * retarget's.
 	 * Raises a script error, and returns an empty array, if there is no retargeter or animation, the animation has no skeleton, the range is not in the animation, a mesh has no skeleton or is
 	 * missing, an override set does not exist, or the retargeter would not run with these meshes (see UIKRetargeterController::ValidateRetargeter()).
+	 * Raises one, and reads nothing, if the animation, the retargeter, its IK Rigs or a mesh it would use is not available.
 	 * @param Retargeter The IK Retargeter to run.
 	 * @param Sequence The source animation.
 	 * @param StartFrame The first frame to return, from 0.
@@ -129,6 +132,7 @@ public:
 	 * script, so goals with TransformSource Bone are not supported here.
 	 * Raises a script error, and returns an empty pose, if there is no IK Rig, there is no mesh or it has no skeleton, the IK Rig cannot run on the mesh (see
 	 * UIKRigController::ValidateIKRig()), InputPose lacks a bone of the mesh, or a goal is not a goal of the IK Rig.
+	 * Raises one, and reads nothing, if the IK Rig or the mesh is not available.
 	 * @param IKRig The IK Rig to solve.
 	 * @param InputPose The pose to solve from, for the mesh; pass an empty AnimPose to start from the mesh's reference pose.
 	 * @param Goals The goals to solve for, by name (may be empty).
@@ -152,7 +156,8 @@ public:
 	 * frame, and finishes (Animation Blueprints, curve ops, overwrites) on the frame after the last one; it produces the same assets as the
 	 * synchronous batch.
 	 * Raises a script error, duplicates nothing, and returns a result that has already failed with the same reason, if there is no IK
-	 * Retargeter, no assets, or no source or target mesh (none given, and none on the IK Rigs), if Play In Editor is running, or in every case
+	 * Retargeter, no assets, or no source or target mesh (none given, and none on the IK Rigs), if Play In Editor is running, if an earlier
+	 * asynchronous batch with the same IK Retargeter has not finished (await it first), or in every case
 	 * RunBatchRetargetWithResults raises before it duplicates anything: a target path that is not in any content folder, a folder the copies
 	 * would be created in that is not writable, a sequence that can only come out empty, or a retargeter that cannot retarget anything.
 	 * The result fails with an error, and every copy the run made is deleted (as the Retarget Animations window does when it is cancelled), if
@@ -160,7 +165,8 @@ public:
 	 * someone else (a script stops the run with set_error), if the IK Retargeter, its IK Rigs or a mesh is deleted or edited, or an undo or
 	 * redo changes one of them or the copies, during the run, if Play In Editor starts, if a copy is saved before it is finished, or if the run
 	 * creates nothing. A source asset, or its copy, that is deleted during the run does not stop it: that asset's result is Failed, with the
-	 * reason, and its copy is deleted.
+	 * reason, and its copy is deleted. Deleting a copy also deletes its file if it was saved during the run (an autosave, for example), and
+	 * closes any editor open on it.
 	 * @param Inputs a struct with all the inputs required to run a batch process
 	 * @return the result to await; its value is the result for each asset the batch handled */
 	UFUNCTION(meta = (PythonCallable), Category = "IK Batch Retarget")

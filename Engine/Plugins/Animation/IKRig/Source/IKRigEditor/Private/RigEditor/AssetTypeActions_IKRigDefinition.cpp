@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigEditor/AssetTypeActions_IKRigDefinition.h"
+#include "IKRigEditor.h"
 #include "Rig/IKRigDefinition.h"
 #include "RigEditor/IKRigToolkit.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
@@ -76,7 +77,7 @@ void FAssetTypeActions_IKRigDefinition::CreateNewIKRigFromSkeletalMesh(UObject* 
 	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(InSelectedObject);
 	if(!SkeletalMesh)
 	{
-		UE_LOGF(LogTemp, Error, "CreateNewIKRigFromSkeletalMesh: Provided object has to be a SkeletalMesh.");
+		UE_LOGF(LogIKRigEditor, Error, "CreateNewIKRigFromSkeletalMesh: Provided object has to be a SkeletalMesh.");
 		return;
 	}
 
