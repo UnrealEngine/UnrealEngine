@@ -88,11 +88,6 @@ FSaveContext::FSaveContext(UPackage* InPackage, UObject* InAsset, const TCHAR* I
 	const ITargetPlatform* TargetPlatform = SaveArgs.GetTargetPlatform();
 	bCanUseUnversionedPropertySerialization = CanUseUnversionedPropertySerialization(TargetPlatform);
 	bTextFormat = FString(Filename).EndsWith(FPackageName::GetTextAssetPackageExtension()) || FString(Filename).EndsWith(FPackageName::GetTextMapPackageExtension());
-	static const IConsoleVariable* ProcessPrestreamingRequests = IConsoleManager::Get().FindConsoleVariable(TEXT("s.ProcessPrestreamingRequests"));
-	if (ProcessPrestreamingRequests)
-	{
-		bIsProcessingPrestreamPackages = ProcessPrestreamingRequests->GetInt() > 0;
-	}
 	static const IConsoleVariable* FixupStandaloneFlags = IConsoleManager::Get().FindConsoleVariable(TEXT("save.FixupStandaloneFlags"));
 	if (FixupStandaloneFlags)
 	{

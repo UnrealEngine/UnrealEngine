@@ -168,13 +168,6 @@ static FAutoConsoleVariableRef CVar_MaxIncomingRequestsToStall(
 	TEXT("Controls the maximum number of unhandled IO requests before we stall the pak precacher to let the CPU catch up.")
 );
 
-int32 GProcessPrestreamingRequests = 0;
-static FAutoConsoleVariableRef CVar_ProcessPrestreamingRequests(
-	TEXT("s.ProcessPrestreamingRequests"),
-	GProcessPrestreamingRequests,
-	TEXT("If non-zero, then we process prestreaming requests in cooked builds.")
-	);
-
 int32 GEditorLoadPrecacheSizeKB = 0;
 static FAutoConsoleVariableRef CVar_EditorLoadPrecacheSizeKB(
 	TEXT("s.EditorLoadPrecacheSizeKB"),

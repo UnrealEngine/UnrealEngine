@@ -151,7 +151,6 @@ namespace UE::SavePackageUtilities
 
 extern const FName NAME_World;
 extern const FName NAME_Level;
-extern const FName NAME_PrestreamPackage;
 
 void SaveThumbnails(UPackage* InOuter, FLinkerSave* Linker, FStructuredArchive::FSlot Slot);
 

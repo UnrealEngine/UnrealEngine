@@ -670,23 +670,6 @@ void FPackageHarvester::ProcessExport(const FExportWithContext& InProcessContext
 			}
 #endif
 		}
-
-		if (SaveContext.IsProcessingPrestreamingRequests())
-		{
-			Deps.Reset();
-			Export->GetPrestreamPackages(Deps);
-			for (UObject* Dep : Deps)
-			{
-				if (Dep)
-				{
-					UPackage* Pkg = Dep->GetOutermost();
-					if (ensureAlways(!Pkg->HasAnyPackageFlags(PKG_CompiledIn)))
-					{
-						SaveContext.AddPrestreamPackages(Pkg);
-					}
-				}
-			}
-		}
 	}
 }
 

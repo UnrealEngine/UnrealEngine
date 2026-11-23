@@ -800,11 +800,6 @@ public:
 		return bIgnoreHeaderDiffs;
 	}
 
-	bool IsProcessingPrestreamingRequests() const
-	{
-		return bIsProcessingPrestreamPackages;
-	}
-
 	bool IsFixupStandaloneFlags() const
 	{
 		return bIsFixupStandaloneFlags;
@@ -1123,26 +1118,6 @@ public:
 		return CustomVersions;
 	}
 
-	const TSet<TObjectPtr<UPackage>>& GetPrestreamPackages() const
-	{
-		return PrestreamPackages;
-	}
-
-	TSet<TObjectPtr<UPackage>>& GetPrestreamPackages()
-	{
-		return PrestreamPackages;
-	}
-
-	bool IsPrestreamPackage(TObjectPtr<UPackage> InPackage) const
-	{
-		return PrestreamPackages.Contains(InPackage);
-	}
-
-	void AddPrestreamPackages(UPackage* InPackage)
-	{
-		PrestreamPackages.Add(InPackage);
-	}
-
 	void SetCustomVersions(FCustomVersionContainer InCustomVersions)
 	{
 		CustomVersions = MoveTemp(InCustomVersions);
@@ -1388,7 +1363,6 @@ private:
 	int32 CookProgressDisplayMode = 0;
 	bool bCanUseUnversionedPropertySerialization = false;
 	bool bTextFormat = false;
-	bool bIsProcessingPrestreamPackages = false;
 	bool bIsFixupStandaloneFlags = false;
 	bool bPostSaveRootRequired = false;
 	bool bNeedPreSaveCleanup = false;
@@ -1411,9 +1385,6 @@ private:
 
 	// List of harvested illegal references
 	TArray<FIllegalReference> HarvestedIllegalReferences;
-
-	// Set of harvested prestream packages, should be deprecated
-	TSet<TObjectPtr<UPackage>> PrestreamPackages;
 
 	// Set of AssetDatas created for the Assets saved into the package
 	TArray<FAssetData> SavedAssets;

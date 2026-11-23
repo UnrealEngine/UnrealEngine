@@ -571,26 +571,6 @@ AUTORTFM_DISABLE ESavePackageResult HarvestPackage(FSaveContext& SaveContext)
 
 	{
 		FPackageHarvester::FHarvestScope RootReferenceScope = Harvester.EnterRootReferencesScope();
-		// Trim PrestreamPackage list 
-		TSet<TObjectPtr<UPackage>>& PrestreamPackages = SaveContext.GetPrestreamPackages();
-		TSet<TObjectPtr<UPackage>> KeptPrestreamPackages;
-		for (TObjectPtr<UPackage> Pkg : PrestreamPackages)
-		{
-			// If the prestream package hasn't been otherwise already marked as an import, keep it as such and mark it as an import
-			if (!SaveContext.IsImport(Pkg))
-			{
-				KeptPrestreamPackages.Add(Pkg);
-				Harvester << Pkg;
-			}
-		}
-		Exchange(PrestreamPackages, KeptPrestreamPackages);
-
-		// Harvest the PrestreamPackage class name if needed
-		if (PrestreamPackages.Num() > 0)
-		{
-			Harvester.HarvestPackageHeaderName(UE::SavePackageUtilities::NAME_PrestreamPackage);
-		}
-
 #if WITH_METADATA
 		// Harvest package MetaData
 		if (!SaveContext.IsCooking())
@@ -1098,15 +1078,6 @@ ESavePackageResult ValidateImports(FSaveContext& SaveContext)
 		ensureAlwaysMsgf(SaveContext.NameExists(Import.GetClass()->GetOuter()->GetFName())
 			, TEXT("Missing import class package name %s while saving package %s"), *Import.GetClass()->GetOuter()->GetName(), *PackageName);
 
-		// if the import is marked as a prestream package, we dont need to validate further
-		if (SaveContext.IsPrestreamPackage(ImportPackage))
-		{
-			ensureAlwaysMsgf(Import == ImportPackage, TEXT("Found an import refrence %s in a prestream package %s while saving package %s"), *Import.GetName(), *ImportPackage.GetName(), *PackageName);
-			// These are not errors
-			UE_LOGF(LogSavePackage, Display, "Prestreaming package %ls ", *ImportPackage.GetPathName());
-			continue;
-		}
-
 		// if an import outer is an export and that import doesn't have a specific package set then, there's an error
 		const bool bWrongImport = Import->GetOuter()
 			&& Import->GetOuter()->IsInPackage(SaveContext.GetPackage())
@@ -1538,12 +1509,6 @@ AUTORTFM_DISABLE ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 			if (ImportClass->HasAnyClassFlags(CLASS_Optional))
 			{
 				ObjectImport.bImportOptional = true;
-			}
-
-			// If the package import is a prestream package, mark it as such by hacking its class name
-			if (SaveContext.IsPrestreamPackage(Cast<UPackage>(Import)))
-			{
-				ObjectImport.ClassName = UE::SavePackageUtilities::NAME_PrestreamPackage;
 			}
 
 			if (ReplacedName != NAME_None)

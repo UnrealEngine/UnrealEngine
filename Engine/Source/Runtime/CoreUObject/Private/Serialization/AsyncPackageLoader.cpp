@@ -115,8 +115,6 @@ static FAutoConsoleCommand CVar_LoadPackageAsyncCommand(
 	FConsoleCommandWithArgsDelegate::CreateStatic(LoadPackageAsyncCommand));
 #endif
 
-const FName PrestreamPackageClassNameLoad = FName("PrestreamPackage");
-
 FAsyncLoadingThreadSettings::FAsyncLoadingThreadSettings()
 	: bAsyncLoadingThreadEnabled(false)
 	, bAsyncPostLoadEnabled(false)

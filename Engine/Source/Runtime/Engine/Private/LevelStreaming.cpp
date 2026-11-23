@@ -2872,10 +2872,15 @@ ULevelStreamingAlwaysLoaded::ULevelStreamingAlwaysLoaded(const FObjectInitialize
 	SetShouldBeVisible(true);
 }
 
-void ULevelStreamingAlwaysLoaded::GetPrestreamPackages(TArray<UObject*>& OutPrestream)
+#if WITH_EDITORONLY_DATA
+void ULevelStreamingAlwaysLoaded::AppendToClassSchema(FAppendToClassSchemaContext& Context)
 {
-	OutPrestream.Add(GetLoadedLevel()); // Nulls will be ignored later
+	Super::AppendToClassSchema(Context);
+	// A map cooked while prestream package imports were still saved can carry one; this recooks it
+	constexpr FGuid PrestreamImportsRetiredGuid(0x5d5d9309, 0x07fc4947, 0xb8b57661, 0x36909d45);
+	Context.Update(&PrestreamImportsRetiredGuid, sizeof(PrestreamImportsRetiredGuid));
 }
+#endif
 
 #undef LOCTEXT_NAMESPACE
 

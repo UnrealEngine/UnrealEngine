@@ -648,11 +648,7 @@ public:
 	*/
 	COREUOBJECT_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps);
 
-	/**
-	* Called during cooking. Returns a list of objects. The packages containing those objects will be prestreamed, when the package containing this is loaded. Only used by the EDL.
-	*
-	* @param	OutPrestream				all objects that will be prestreamed when this packages is streamed
-	*/
+	UE_DEPRECATED(6.0, "Prestream package imports are no longer saved or loaded; this function is never called.")
 	virtual void GetPrestreamPackages(TArray<UObject*>& OutPrestream)
 	{
 	}

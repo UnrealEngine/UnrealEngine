@@ -243,7 +243,6 @@ namespace UE::SavePackageUtilities
 
 const FName NAME_World("World");
 const FName NAME_Level("Level");
-const FName NAME_PrestreamPackage("PrestreamPackage");
 
 /**
 * A utility that records the state of a package's files before we start moving and overwriting them. 

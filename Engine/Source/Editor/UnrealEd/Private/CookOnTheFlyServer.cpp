@@ -5533,20 +5533,6 @@ void UCookOnTheFlyServer::PostLoadPackageFixup(UE::Cook::FPackageData& PackageDa
 		return;
 	}
 
-	{
-		TGuardValueAccessors<bool> ScopedIsCookerLoadingPackage(UE::GetIsCookerLoadingPackage, UE::SetIsCookerLoadingPackage, true);
-		if (World->GetStreamingLevels().Num())
-		{
-			UE_SCOPED_COOKTIMER(PostLoadPackageFixup_LoadSecondaryLevels);
-			TSet<FName> NeverCookPackageNames;
-			PackageTracker->NeverCookPackageList.GetValues(NeverCookPackageNames);
-
-			UE_LOGF(LogCook, Display, "Loading secondary levels for package '%ls'", *World->GetName());
-
-			World->LoadSecondaryLevels(true, &NeverCookPackageNames);
-		}
-	}
-
 	// Collect world composition tile packages to cook. Called even in RequiredReachability::TargetPlatform in
 	// case some map needs this function called to cook correctly.
 	TArray<FString> NewPackagesToCook;

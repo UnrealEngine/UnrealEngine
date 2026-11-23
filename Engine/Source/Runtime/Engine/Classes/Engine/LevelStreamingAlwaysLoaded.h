@@ -20,7 +20,9 @@ class ULevelStreamingAlwaysLoaded : public ULevelStreaming
 	GENERATED_UCLASS_BODY()
 
 	//~ Begin UObject Interface
-	virtual void GetPrestreamPackages(TArray<UObject*>& OutPrestream) override;
+#if WITH_EDITORONLY_DATA
+	static ENGINE_API void AppendToClassSchema(FAppendToClassSchemaContext& Context);
+#endif
 	//~ End UObject Interface
 
 	//~ Begin ULevelStreaming Interface
