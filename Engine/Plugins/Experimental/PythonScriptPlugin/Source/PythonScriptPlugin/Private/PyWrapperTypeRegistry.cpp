@@ -1693,6 +1693,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 	}
 
 	// Held until the rebuild is done, as Python threads must not see the type half-built
+	TOptional<FPyScopedGIL> RebuildGIL;
 	if (!bIsNewType)
 	{
 		RebuildGIL.Emplace();
@@ -2880,6 +2881,8 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedStructType(const UScriptStr
 		bIsNewType = false;
 	}
 
+	TOptional<FPyScopedGIL> RebuildGIL;
+
 	// Startup does not ask for Blueprint generated structs, the CVar can veto them, and a struct that is not up to date cannot be wrapped
 	const bool bIsBlueprintGeneratedType = PyGenUtil::IsBlueprintGeneratedStruct(InStruct);
 	if (bIsBlueprintGeneratedType
@@ -3285,6 +3288,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedEnumType(const UEnum* InEnu
 			)
 		);
 
+	TOptional<FPyScopedGIL> RebuildGIL;
 	if (!bIsNewType)
 	{
 		// this should never happen during the boot phase since we're multithreaded and we don't support
@@ -3493,6 +3497,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedDelegateType(const UFunctio
 			}
 		);
 
+	TOptional<FPyScopedGIL> RebuildGIL;
 	if (!bIsNewType)
 	{
 		// if nothing changed between the old one and the new one return early
