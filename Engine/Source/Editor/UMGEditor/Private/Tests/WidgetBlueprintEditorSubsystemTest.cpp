@@ -7,6 +7,7 @@
 #include "UMGEditorTestWidgets.h"
 
 #include "Animation/WidgetAnimation.h"
+#include "AssetRegistry/AssetData.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -44,6 +45,8 @@
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditorSubsystem.h"
+#include "WidgetBlueprintEditorUtils.h"
+#include "WidgetPaletteFavorites.h"
 
 namespace UE::UMGEditor::Tests::EditorSubsystemPrivate
 {
@@ -2633,6 +2636,160 @@ void FWidgetBlueprintEditorSubsystemSpec_ComputeWidgetTreeDepth::Define()
 		TestNotNull(TEXT("fixture"), HeaderBox);
 		TestEqual(TEXT("named slot content deepens the tree"), UWidgetBlueprintEditorSubsystem::ComputeWidgetTreeDepth(Blueprint), 4);
 		TestEqual(TEXT("from the area"), UWidgetBlueprintEditorSubsystem::ComputeWidgetTreeDepth(Blueprint, Area), 3);
+	});
+}
+
+// ============================================================================
+// GetPaletteCategory and SetPaletteCategory
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_Palette,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.Palette", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_Palette)
+
+void FWidgetBlueprintEditorSubsystemSpec_Palette::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	It("Reports the class default category on a new blueprint", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("PaletteDefault"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		TestEqual(TEXT("Category"),
+			OpTest::Utils()->GetPaletteCategory(Blueprint).ToString(),
+			GetDefault<UUserWidget>()->PaletteCategory.ToString());
+	});
+
+	It("Sets the category the palette lists the blueprint under, loaded or not, and marks the package dirty", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("PaletteSet"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+		Blueprint->GetPackage()->SetDirtyFlag(false);
+
+		UWidgetBlueprintEditorSubsystem* Subsystem = OpTest::Utils();
+		Subsystem->SetPaletteCategory(Blueprint, FText::FromString(TEXT("Test Palette")));
+
+		TestEqual(TEXT("Read back"), Subsystem->GetPaletteCategory(Blueprint).ToString(), FString(TEXT("Test Palette")));
+		TestEqual(TEXT("Default object"), Blueprint->GeneratedClass->GetDefaultObject<UUserWidget>()->PaletteCategory.ToString(), FString(TEXT("Test Palette")));
+		TestEqual(TEXT("Asset registry copy"), Blueprint->PaletteCategory, FString(TEXT("Test Palette")));
+		TestEqual(TEXT("Palette entry for the loaded class"),
+			FWidgetBlueprintEditorUtils::GetPaletteCategory(TSubclassOf<UWidget>(Blueprint->GeneratedClass)).ToString(), FString(TEXT("Test Palette")));
+		TestEqual(TEXT("Palette entry from asset data"),
+			FWidgetBlueprintEditorUtils::GetPaletteCategory(FAssetData(Blueprint), nullptr).ToString(), FString(TEXT("Test Palette")));
+		TestTrue(TEXT("Dirties the package"), Blueprint->GetPackage()->IsDirty());
+	});
+
+	It("Keeps the category across a compile", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("PaletteCompile"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UWidgetBlueprintEditorSubsystem* Subsystem = OpTest::Utils();
+		Subsystem->SetPaletteCategory(Blueprint, FText::FromString(TEXT("Compiled Palette")));
+		if (!TestTrue(TEXT("Compiles"), Subsystem->CompileWidgetBlueprint(Blueprint)))
+		{
+			return;
+		}
+
+		TestEqual(TEXT("Category"), Subsystem->GetPaletteCategory(Blueprint).ToString(), FString(TEXT("Compiled Palette")));
+	});
+
+	It("Raises no script error on a valid call", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("PaletteScriptOk"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UE::UMGEditor::Tests::FScriptCall SetCategory(OpTest::Utils(), TEXT("SetPaletteCategory"));
+		SetCategory.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		SetCategory.Param<FText>(TEXT("Category")) = FText::FromString(TEXT("Script Palette"));
+		TestEqual(TEXT("SetPaletteCategory errors"), SetCategory.CallAndCaptureErrors(), FString());
+
+		UE::UMGEditor::Tests::FScriptCall GetCategory(OpTest::Utils(), TEXT("GetPaletteCategory"));
+		GetCategory.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		TestEqual(TEXT("GetPaletteCategory errors"), GetCategory.CallAndCaptureErrors(), FString());
+		TestEqual(TEXT("GetPaletteCategory result"), GetCategory.Param<FText>(TEXT("ReturnValue")).ToString(), FString(TEXT("Script Palette")));
+	});
+
+	It("Raises a script error for a null blueprint", [this]()
+	{
+		const FName FunctionNames[] = { TEXT("GetPaletteCategory"), TEXT("SetPaletteCategory") };
+		for (const FName FunctionName : FunctionNames)
+		{
+			UE::UMGEditor::Tests::FScriptCall Call(OpTest::Utils(), FunctionName);
+			Call.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = nullptr;
+			TestEqual(FunctionName.ToString(), Call.CallAndCaptureErrors(), FunctionName.ToString() + TEXT(": WidgetBlueprint is required."));
+		}
+	});
+
+	It("Raises a script error and changes nothing for an empty or whitespace category", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("PaletteEmpty"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		OpTest::Utils()->SetPaletteCategory(Blueprint, FText::FromString(TEXT("Kept Palette")));
+		Blueprint->GetPackage()->SetDirtyFlag(false);
+
+		const TCHAR* EmptyCategories[] = { TEXT(""), TEXT("   ") };
+		for (const TCHAR* EmptyCategory : EmptyCategories)
+		{
+			UE::UMGEditor::Tests::FScriptCall SetCategory(OpTest::Utils(), TEXT("SetPaletteCategory"));
+			SetCategory.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+			SetCategory.Param<FText>(TEXT("Category")) = FText::FromString(EmptyCategory);
+			TestEqual(FString::Printf(TEXT("'%s'"), EmptyCategory), SetCategory.CallAndCaptureErrors(), FString(TEXT("SetPaletteCategory: Category cannot be empty.")));
+		}
+
+		TestEqual(TEXT("Category unchanged"), OpTest::Utils()->GetPaletteCategory(Blueprint).ToString(), FString(TEXT("Kept Palette")));
+		TestEqual(TEXT("Asset registry copy unchanged"), Blueprint->PaletteCategory, FString(TEXT("Kept Palette")));
+		TestFalse(TEXT("Package stays clean"), Blueprint->GetPackage()->IsDirty());
+	});
+
+	It("Raises a script error and changes nothing when the blueprint has no generated class", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("PaletteNoClass"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+		Blueprint->GetPackage()->SetDirtyFlag(false);
+
+		UClass* GeneratedClass = Blueprint->GeneratedClass;
+		Blueprint->GeneratedClass = nullptr;
+		ON_SCOPE_EXIT
+		{
+			Blueprint->GeneratedClass = GeneratedClass;
+		};
+
+		UE::UMGEditor::Tests::FScriptCall SetCategory(OpTest::Utils(), TEXT("SetPaletteCategory"));
+		SetCategory.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		SetCategory.Param<FText>(TEXT("Category")) = FText::FromString(TEXT("Unused Palette"));
+		TestEqual(TEXT("Error"), SetCategory.CallAndCaptureErrors(),
+			FString::Printf(TEXT("SetPaletteCategory: '%s' has no generated class. Compile it first."), *Blueprint->GetName()));
+		TestTrue(TEXT("Asset registry copy unchanged"), Blueprint->PaletteCategory.IsEmpty());
+		TestFalse(TEXT("Package stays clean"), Blueprint->GetPackage()->IsDirty());
 	});
 }
 

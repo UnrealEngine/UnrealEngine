@@ -742,6 +742,24 @@ public:
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
 	UE_API bool ReplaceWidgetWithChild(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace);
 
+	// ---- Palette ----
+
+	/**
+	 * Returns the category the widget blueprint is listed under in the designer Palette.
+	 * @param WidgetBlueprint The widget blueprint to query.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "UMG|Palette")
+	UE_API FText GetPaletteCategory(UWidgetBlueprint* WidgetBlueprint);
+
+	/**
+	 * Sets the category the widget blueprint is listed under in the designer Palette, and rebuilds open palettes.
+	 * The category is also stored as an asset registry tag, so palettes can list the blueprint before it is loaded.
+	 * @param WidgetBlueprint The widget blueprint to modify.
+	 * @param Category The new category. Cannot be empty or whitespace.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Palette")
+	UE_API void SetPaletteCategory(UWidgetBlueprint* WidgetBlueprint, const FText& Category);
+
 	// ---- Lifecycle ----
 
 	/**
