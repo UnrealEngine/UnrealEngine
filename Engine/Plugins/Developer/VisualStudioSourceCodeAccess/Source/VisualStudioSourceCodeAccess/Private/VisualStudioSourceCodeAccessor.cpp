@@ -1915,6 +1915,26 @@ FString FVisualStudioSourceCodeAccessor::GetSolutionPath() const
 			{
 				CachedSolutionPath = ResolveSolutionPath(CachedSolutionPathOverride);
 				FPaths::NormalizeFilename(CachedSolutionPath);
+
+				// UBT may decorate the solution name (e.g. bPrimaryProjectNameFromFolder appends the root folder name),
+				// so the caller's <ProjectDir>/<ProjectName> guess can miss. Fall back to the solution UBT last recorded,
+				// but only if it lives in the same folder so we never open an unrelated project.
+				if (!FPaths::FileExists(CachedSolutionPath))
+				{
+					FString PrimaryProjectPath;
+					if (FFileHelper::LoadFileToString(PrimaryProjectPath, *(FPaths::EngineIntermediateDir() / TEXT("ProjectFiles") / TEXT("PrimaryProjectPath.txt"))))
+					{
+						PrimaryProjectPath.TrimStartAndEndInline();
+						const FString RecordedSolutionPath = ResolveSolutionPath(PrimaryProjectPath);
+						const bool bSameFolder = FPaths::IsSamePath(FPaths::GetPath(PrimaryProjectPath), FPaths::GetPath(CachedSolutionPathOverride));
+						UE_LOGF(LogVSAccessor, Log, "Solution '%ls' not found, PrimaryProjectPath.txt records '%ls' (same folder: %d)", *CachedSolutionPath, *RecordedSolutionPath, bSameFolder ? 1 : 0);
+						if (bSameFolder && FPaths::FileExists(RecordedSolutionPath))
+						{
+							CachedSolutionPath = RecordedSolutionPath;
+							FPaths::NormalizeFilename(CachedSolutionPath);
+						}
+					}
+				}
 			}
 		}
 		else
