@@ -22,7 +22,10 @@
 #include "Tests/EnsureScope.h"
 
 #include <type_traits>
+// MainLoop depends on Core only, so leave out the tables whose functions need other modules
+#define UE_MAINLOOP_COREUOBJECT_STEPS 0
 #define UE_MAINLOOP_PROJECT_STEPS 0
+#define UE_MAINLOOP_APPLICATION_STEPS 0
 #include "MainLoopSteps.inl"
 
 namespace UE::MainLoop

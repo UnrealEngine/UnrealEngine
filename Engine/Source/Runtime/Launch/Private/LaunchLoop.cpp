@@ -444,6 +444,13 @@ static FAutoConsoleVariableRef CVarPreloadAllCultureData(
 #include "LaunchRenderingSteps.inl"
 #include "LaunchPostStartupSteps.inl"
 #include "LaunchInitSteps.inl"
+// Set by Launch.Build.cs. Programs compile this file in their own module and never have it.
+#ifndef UE_LAUNCH_RENDER_STEPS
+#define UE_LAUNCH_RENDER_STEPS 0
+#endif
+#if UE_LAUNCH_RENDER_STEPS
+#include "MainLoopRenderSteps.inl"
+#endif
 
 static void AddLaunchSteps(UE::MainLoop::FLoop& Loop)
 {
@@ -614,6 +621,8 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 #if WITH_ENGINE
 		&& LaunchRun(GLaunchEngineSteps)
 		&& LaunchRun(GLaunchRenderingSteps)
+#elif UE_LAUNCH_RENDER_STEPS
+		&& LaunchRun(UE::MainLoop::GetRenderSteps())
 #endif
 		&& LaunchRun(GLaunchPreStartupScreenEndSteps);
 	return bInitialized ? 0 : Context.GetExitCode();

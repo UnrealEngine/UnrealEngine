@@ -101,7 +101,8 @@ FNullApplication::FNullApplication()
 
     // Default work area to the config res
     static const IConsoleVariable* CVarSystemResolution = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SetRes"));
-    FString ResolutionStr = CVarSystemResolution->GetString();
+    // r.SetRes lives in Engine, which a minimal game does not have.
+    FString ResolutionStr = CVarSystemResolution ? CVarSystemResolution->GetString() : FString();
 
     uint32 ResolutionX, ResolutionY = 0;
     if(ParseResolution(*ResolutionStr, ResolutionX, ResolutionY))

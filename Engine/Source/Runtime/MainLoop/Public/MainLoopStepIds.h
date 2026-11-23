@@ -4,9 +4,9 @@
 
 #include "MainLoopStep.h"
 
-// The ids of the steps that need nothing above ApplicationCore. They are the same for every target.
+// The ids of the steps that need nothing above RenderCore. They are the same for every target.
 //
-// What runs in which order is in the step tables, all in MainLoopSteps.inl. The editor and game add the core
+// What runs in which order is in the step tables, in MainLoopSteps.inl and MainLoopRenderSteps.inl. The editor and game add the core
 // table and their own (Runtime/Launch/Private/LaunchEditorSteps.inl, LaunchExitSteps.inl) in AddLaunchSteps of
 // Runtime/Launch/Private/LaunchLoop.cpp.
 namespace UE::MainLoop::Steps
@@ -136,6 +136,19 @@ namespace UE::MainLoop::Steps
 	inline constexpr FStepId LogConsoleSettings("LogConsoleSettings");
 	inline constexpr FStepId ApplicationInit("ApplicationInit");
 	inline constexpr FStepId ApplicationPostInit("ApplicationPostInit");
+
+	// Window and rendering steps
+	// A host publishes FWindowSettings here. No step has this id.
+	inline constexpr FStepId WindowSettings("WindowSettings");
+	// The platform application that makes windows and delivers their messages.
+	inline constexpr FStepId PlatformApplication("PlatformApplication");
+	inline constexpr FStepId Window("Window");
+	inline constexpr FStepId DynamicRHI("DynamicRHI");
+	inline constexpr FStepId PipelineStateCache("PipelineStateCache");
+	inline constexpr FStepId DynamicRHIPostInit("DynamicRHIPostInit");
+	inline constexpr FStepId RenderingThread("RenderingThread");
+	// The viewport of the window. Its update step clears and presents it.
+	inline constexpr FStepId Viewport("Viewport");
 
 	// Update only
 	inline constexpr FStepId MemoryStats("MemoryStats");
