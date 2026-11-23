@@ -136,6 +136,17 @@ namespace IoStoreViewer
 	 */
 	FLinearColor GetContainerVariantColor(const TSharedPtr<FIoStoreAssetInfo>& AssetInfo);
 
+	/** Fill for a graph node the regex search matched, in every view. */
+	inline constexpr FLinearColor SearchMatchNodeColor = FLinearColor(0.0f, 0.4f, 0.9f);
+
+	/**
+	 * Fill for a container node in the container view.
+	 *
+	 * The unmatched fill is a dark neutral: it has to differ from SearchMatchNodeColor in
+	 * brightness, not only hue, or a search hit cannot be seen in greyscale.
+	 */
+	FLinearColor GetContainerNodeColor(bool bSearchMatch);
+
 	/**
 	 * What to rebuild when the container-variant preference changes.
 	 *

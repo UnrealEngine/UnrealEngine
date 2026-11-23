@@ -1491,8 +1491,7 @@ void SDependencyGraphPanel::DrawNode(const FGeometry& AllottedGeometry, FSlateWi
 		FVector2D ScreenPos = GetNodeScreenPosition(Node);
 		FVector2D ScreenSize = Node->Size * ZoomLevel;
 
-		// Container nodes are blue
-		FLinearColor NodeColor = FLinearColor(0.2f, 0.4f, 0.8f);
+		const FLinearColor NodeColor = IoStoreViewer::GetContainerNodeColor(MatchedNodes.Contains(Node));
 
 		// Draw node background
 		FSlateDrawElement::MakeBox(
@@ -1503,6 +1502,13 @@ void SDependencyGraphPanel::DrawNode(const FGeometry& AllottedGeometry, FSlateWi
 			ESlateDrawEffect::None,
 			NodeColor
 		);
+
+		// Same gate as asset nodes: zoomed out, the fixed-size border and label would cover the
+		// fill, which is all that shows a search match.
+		if (ScreenSize.X < MinLabelNodeWidthPixels)
+		{
+			return;
+		}
 
 		// Draw border
 		TArray<FVector2f> BorderPoints;
@@ -1566,7 +1572,7 @@ void SDependencyGraphPanel::DrawNode(const FGeometry& AllottedGeometry, FSlateWi
 	}
 	else if (MatchedNodes.Contains(Node) || FilterHighlightedNodes.Contains(Node))
 	{
-		NodeColor = FLinearColor(0.0f, 0.4f, 0.9f); // Blue for search matches
+		NodeColor = IoStoreViewer::SearchMatchNodeColor;
 	}
 	else if (Node->AssetInfo.IsValid() && Node->AssetInfo->IsOnDemandContainer())
 	{

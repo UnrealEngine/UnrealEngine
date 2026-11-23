@@ -143,6 +143,11 @@ namespace IoStoreViewer
 			: FLinearColor(1.0f, 0.62f, 0.55f);  // Salmon for .utoc / resident
 	}
 
+	FLinearColor GetContainerNodeColor(bool bSearchMatch)
+	{
+		return bSearchMatch ? SearchMatchNodeColor : FLinearColor(0.13f, 0.14f, 0.16f);
+	}
+
 	EVariantRefresh DecideVariantRefresh(bool bHasSelection, EGraphViewMode ViewMode)
 	{
 		if (bHasSelection)

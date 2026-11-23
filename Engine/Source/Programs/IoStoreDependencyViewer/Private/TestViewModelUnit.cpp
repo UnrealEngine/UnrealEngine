@@ -174,6 +174,23 @@ namespace ViewModelTest
 			!OnDemand.Equals(Neutral) && !Resident.Equals(Neutral));
 	}
 
+	void RunContainerNodeColorTests(FTestResult& Result)
+	{
+		UE_LOGF(LogViewModelTest, Display, "GetContainerNodeColor");
+
+		const FLinearColor Matched = GetContainerNodeColor(/*bSearchMatch*/ true);
+		const FLinearColor Unmatched = GetContainerNodeColor(/*bSearchMatch*/ false);
+
+		Result.Report(TEXT("A container the search matched takes the search highlight"),
+			Matched.Equals(SearchMatchNodeColor),
+			FString::Printf(TEXT("got %s"), *Matched.ToString()));
+
+		const float LuminanceGap = FMath::Abs(SearchMatchNodeColor.GetLuminance() - Unmatched.GetLuminance());
+		Result.Report(TEXT("An unmatched container differs from the search highlight in brightness, so a match shows in greyscale"),
+			LuminanceGap >= 0.15f,
+			FString::Printf(TEXT("luminance gap %.3f"), LuminanceGap));
+	}
+
 	void RunVariantRefreshTests(FTestResult& Result)
 	{
 		UE_LOGF(LogViewModelTest, Display, "DecideVariantRefresh");
@@ -573,6 +590,7 @@ bool RunTestViewModelUnit()
 	ViewModelTest::FTestResult Result;
 	ViewModelTest::RunDisplayNameTests(Result);
 	ViewModelTest::RunVariantColorTests(Result);
+	ViewModelTest::RunContainerNodeColorTests(Result);
 	ViewModelTest::RunVariantRefreshTests(Result);
 	ViewModelTest::RunAssetGraphTests(Result);
 	ViewModelTest::RunEdgeThicknessTests(Result);
