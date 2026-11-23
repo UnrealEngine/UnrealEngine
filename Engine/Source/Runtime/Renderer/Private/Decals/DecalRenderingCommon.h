@@ -2,16 +2,16 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Materials/Material.h"
-#include "RenderUtils.h"
-#include "MeshPassProcessor.h"
+#include "HAL/Platform.h"
+#include "RHIFeatureLevel.h"
+#include "RHIShaderPlatform.h"
 
 class FMaterial;
 class FRHIBlendState;
-class FRHIRasterizerState;
+enum class EShadingPath;
 struct FMaterialShaderParameters;
 struct FShaderCompilerEnvironment;
+namespace EMeshPass { enum Type : uint8; }
 
 /** Packed decal description which contains all the information to define render passes and shader compilation setup. */
 union FDecalBlendDesc

@@ -2481,12 +2481,12 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 					// This class handles decal rendering
 					FCompositionLighting CustomRenderPassCompositionLighting(CustomRenderPassViews, *CustomRenderPassSceneTextures, [this](int32 ViewIndex) { return false; });
-					CustomRenderPassCompositionLighting.ProcessBeforeBasePass(GraphBuilder, *CustomRenderPassSceneTextures->DBufferTextures, InstanceCullingManager, *CustomRenderPassSceneTextures->SubstrateSceneData);
+					CustomRenderPassCompositionLighting.ProcessBeforeBasePass(GraphBuilder, *CustomRenderPassSceneTextures->DBufferTextures, *CustomRenderPassSceneTextures->SubstrateSceneData);
 
 					FNaniteShadingCommands* NaniteCommands = bNaniteEnabled ? &NaniteBasePassShadingCommands : nullptr;
 					RenderBasePass(*this, GraphBuilder, CustomRenderPassViews, *CustomRenderPassSceneTextures, BasePassDepthStencilAccess, /*ForwardScreenSpaceShadowMaskTexture=*/nullptr, InstanceCullingManager, NaniteCommands, NaniteRasterResults);
 
-					CustomRenderPassCompositionLighting.ProcessAfterBasePass(GraphBuilder, InstanceCullingManager, FCompositionLighting::EProcessAfterBasePassMode::All, *CustomRenderPassSceneTextures->SubstrateSceneData);
+					CustomRenderPassCompositionLighting.ProcessAfterBasePass(GraphBuilder, FCompositionLighting::EProcessAfterBasePassMode::All, *CustomRenderPassSceneTextures->SubstrateSceneData);
 
 					if (ShouldRenderSingleLayerWater(CustomRenderPassViews))
 					{
@@ -2886,7 +2886,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		{
 			RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, DeferredShadingSceneRenderer_DBuffer);
 			SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_DBuffer);
-			CompositionLighting.ProcessBeforeBasePass(GraphBuilder, *SceneTextures.DBufferTextures, InstanceCullingManager, *SceneTextures.SubstrateSceneData);
+			CompositionLighting.ProcessBeforeBasePass(GraphBuilder, *SceneTextures.DBufferTextures, *SceneTextures.SubstrateSceneData);
 		}
 		
 		if (IsForwardShadingEnabled(ShaderPlatform))
@@ -3119,7 +3119,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			{
 				RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, DeferredShadingSceneRenderer_DBuffer);
 				SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_DBuffer);
-				Substrate::AddSubstrateDBufferBasePass(GraphBuilder, Views, SceneTextures, *SceneTextures.DBufferTextures, InstanceCullingManager, *SceneTextures.SubstrateSceneData);
+				Substrate::AddSubstrateDBufferBasePass(GraphBuilder, Views, SceneTextures, *SceneTextures.DBufferTextures, *SceneTextures.SubstrateSceneData);
 			}
 
 			// Substrate classifation is done either in a standalone pass (here) or done within the StochasticLighting::TileClassificationMarkGBuffer pass
@@ -3140,7 +3140,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		if (!bHasRayTracedOverlay && bRequiresStochasticLighting)
 		{
 			// Decals may modify GBuffers so they need to be done first. Can decals read velocities and/or custom depth? If so, they need to be rendered earlier too.
-			CompositionLighting.ProcessAfterBasePass(GraphBuilder, InstanceCullingManager, FCompositionLighting::EProcessAfterBasePassMode::OnlyBeforeLightingDecals, *SceneTextures.SubstrateSceneData);
+			CompositionLighting.ProcessAfterBasePass(GraphBuilder, FCompositionLighting::EProcessAfterBasePassMode::OnlyBeforeLightingDecals, *SceneTextures.SubstrateSceneData);
 			AsyncLumenIndirectLightingOutputs.bHasDrawnBeforeLightingDecals = true;
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, RenderDeferredLighting, "StochasticLighting");
@@ -3340,7 +3340,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			const FCompositionLighting::EProcessAfterBasePassMode Mode = AsyncLumenIndirectLightingOutputs.bHasDrawnBeforeLightingDecals ?
 				FCompositionLighting::EProcessAfterBasePassMode::SkipBeforeLightingDecals : FCompositionLighting::EProcessAfterBasePassMode::All;
 
-			CompositionLighting.ProcessAfterBasePass(GraphBuilder, InstanceCullingManager, Mode, *SceneTextures.SubstrateSceneData);
+			CompositionLighting.ProcessAfterBasePass(GraphBuilder, Mode, *SceneTextures.SubstrateSceneData);
 		}
 
 		// Rebuild scene textures to include velocity, custom depth, and SSAO.

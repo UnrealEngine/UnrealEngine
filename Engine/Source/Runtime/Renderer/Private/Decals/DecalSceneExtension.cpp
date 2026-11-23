@@ -2,19 +2,22 @@
 
 #include "Decals/DecalSceneExtension.h"
 
+#include "Containers/Map.h"
+#include "Containers/UnrealString.h"
 #include "Decals/DecalBatching.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
-#include "InstanceDataSceneProxy.h"
 #include "LogRenderer.h"
+#include "Materials/MaterialInterface.h"
 #include "Materials/MaterialRenderProxy.h"
-#include "MaterialShared.h"
+#include "Math/UnrealMathUtility.h"
+#include "PrimitiveSceneInfo.h"
+#include "PrimitiveSceneProxy.h"
 #include "RenderCore.h"
-#include "ScenePrimitiveDataRenderer.h"
-#include "ScenePrimitiveUpdates.h"
+#include "RenderingThread.h"
 #include "ScenePrivate.h"
-#include "SceneRendering.h"
 #include "SceneProxies/DecalSceneProxy.h"
+#include "SceneRendering.h"
 
 static TAutoConsoleVariable<float> CVarDecalFadeScreenSizeMultiplier(
 	TEXT("r.Decal.FadeScreenSizeMult"),

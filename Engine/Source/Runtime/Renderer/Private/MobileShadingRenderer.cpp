@@ -1722,7 +1722,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 							}
 							CustomRenderPassBasePassTextures.DBufferTextures = BasePassTextures.DBufferTextures;
 						}
-						RenderDBuffer(GraphBuilder, CustomRenderPassViews, CustomRenderPassSceneTextures, CustomRenderPassBasePassTextures.DBufferTextures, InstanceCullingManager);
+						RenderDBuffer(GraphBuilder, CustomRenderPassViews, CustomRenderPassSceneTextures, CustomRenderPassBasePassTextures.DBufferTextures);
 					}
 
 					RenderCustomRenderPassBasePass(GraphBuilder, CustomRenderPassViews, ViewFamilyTexture, CustomRenderPassSceneTextures, CustomRenderPassBasePassTextures, InstanceCullingManager, CustomRenderPass->IsTranslucentIncluded());
@@ -1893,7 +1893,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 				{
 					BasePassTextures.DBufferTextures = CreateDBufferTextures(GraphBuilder, SceneTextures.Config.Extent, ShaderPlatform, bIsMobileMultiView);
 				}
-				RenderDBuffer(GraphBuilder, Views, SceneTextures, BasePassTextures.DBufferTextures, InstanceCullingManager);
+				RenderDBuffer(GraphBuilder, Views, SceneTextures, BasePassTextures.DBufferTextures);
 			}
 		}
 

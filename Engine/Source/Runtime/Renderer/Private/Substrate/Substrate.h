@@ -22,7 +22,6 @@ struct FDBufferTextures;
 struct FMinimalSceneTextures;
 struct FScreenPassTexture;
 struct FTextureRenderTargetBinding;
-class FInstanceCullingManager;
 class FViewFamilyInfo;
 
 BEGIN_SHADER_PARAMETER_STRUCT(FSubstrateCommonParameters, )
@@ -314,7 +313,6 @@ void AddSubstrateDBufferBasePass(
 	TArray<FViewInfo>& Views, 
 	const FSceneTextures& InSceneTextures,
 	FDBufferTextures& DBufferTextures, 
-	FInstanceCullingManager& InstanceCullingManager, 
 	const FSubstrateSceneData& SubstrateSceneData);
 
 

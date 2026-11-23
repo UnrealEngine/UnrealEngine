@@ -10,6 +10,7 @@
 #include "MeshMaterialShader.h"
 #include "Misc/AutomationTest.h"
 #include "RenderUtils.h"
+#include "SceneUtils.h"
 #include "Shader.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING

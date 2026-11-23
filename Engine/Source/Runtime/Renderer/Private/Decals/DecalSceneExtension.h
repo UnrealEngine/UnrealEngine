@@ -2,13 +2,13 @@
 
 #pragma once
 
+#include "Decals/DecalRenderingCommon.h"
+#include "PrimitiveComponentId.h"
 #include "SceneExtensions.h"
 #include "ScenePrimitiveDataRenderer.h"
 #include "ScenePrimitiveId.h"
-#include "ShaderParameterMacros.h"
 #include "SceneUniformBuffer.h"
-#include "Decals/DecalRenderingCommon.h"
-#include "PrimitiveComponentId.h"
+#include "ShaderParameterMacros.h"
 
 class FMaterialRenderProxy;
 class UMaterialInterface;

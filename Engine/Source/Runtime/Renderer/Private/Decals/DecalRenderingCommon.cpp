@@ -1,11 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Decals/DecalRenderingCommon.h"
-#include "RHIStaticStates.h"
-#include "RenderUtils.h"
+
 #include "DataDrivenShaderPlatformInfo.h"
-#include "Substrate/Substrate.h"
 #include "MaterialShared.h"
+#include "MeshPassProcessor.h"
+#include "Misc/AssertionMacros.h"
+#include "RenderUtils.h"
+#include "RHIGlobals.h"
+#include "RHIStaticStates.h"
+#include "SceneUtils.h"
+#include "ShaderCore.h"
 #include "StaticMeshBatch.h"
 
 static_assert(DecalRendering::DecalRenderTargetMode_NumBits == (int32)EDecalRenderTargetMode::Num);

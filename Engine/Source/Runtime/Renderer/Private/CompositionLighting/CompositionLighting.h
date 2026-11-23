@@ -21,7 +21,7 @@ public:
 
 	void ProcessAfterOcclusion(FRDGBuilder& GraphBuilder);
 
-	void ProcessBeforeBasePass(FRDGBuilder& GraphBuilder, FDBufferTextures& DBufferTextures, FInstanceCullingManager& InstanceCullingManager, const FSubstrateSceneData& SubstrateSceneData);
+	void ProcessBeforeBasePass(FRDGBuilder& GraphBuilder, FDBufferTextures& DBufferTextures, const FSubstrateSceneData& SubstrateSceneData);
 
 	enum class EProcessAfterBasePassMode
 	{
@@ -30,7 +30,7 @@ public:
 		All
 	};
 
-	void ProcessAfterBasePass(FRDGBuilder& GraphBuilder, FInstanceCullingManager& InstanceCullingManager, EProcessAfterBasePassMode Mode, const FSubstrateSceneData& SubstrateSceneData);
+	void ProcessAfterBasePass(FRDGBuilder& GraphBuilder, EProcessAfterBasePassMode Mode, const FSubstrateSceneData& SubstrateSceneData);
 
 private:
 	void TryInit();

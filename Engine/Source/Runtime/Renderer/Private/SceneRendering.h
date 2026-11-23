@@ -2968,7 +2968,7 @@ protected:
 
 	/** Renders the mesh decal pass of the render target mode (mesh decals and projected decals) in the current render pass. */
 	void RenderDecals(FRHICommandList& RHICmdList, FViewInfo& View, const EDecalRenderTargetMode InRenderTargetMode, const FInstanceCullingDrawParams* InInstanceCullingDrawParams);
-	void RenderDBuffer(FRDGBuilder& GraphBuilder, TArray<FViewInfo>& InViews, FSceneTextures& SceneTextures, FDBufferTextures& DBufferTextures, FInstanceCullingManager& InstanceCullingManager);
+	void RenderDBuffer(FRDGBuilder& GraphBuilder, TArray<FViewInfo>& InViews, FSceneTextures& SceneTextures, FDBufferTextures& DBufferTextures);
 
 
 	/** Renders the base pass for translucency. */

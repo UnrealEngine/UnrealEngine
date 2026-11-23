@@ -18,6 +18,7 @@
 #include "DBufferTextures.h"
 #include "Decals/DecalRenderingCommon.h"
 #include "Decals/DecalRendering.h"
+#include "Materials/MaterialInterface.h"
 #include "MegaLights/MegaLights.h"
 
 
@@ -2004,7 +2005,6 @@ void AddSubstrateDBufferBasePass(
 	TArray<FViewInfo>& Views, 
 	const FSceneTextures& InSceneTextures,
 	FDBufferTextures& DBufferTextures, 
-	FInstanceCullingManager& InstanceCullingManager, 
 	const FSubstrateSceneData& SubstrateSceneData)
 {
 	if (!IsSubstrateEnabled())
