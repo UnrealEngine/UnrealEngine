@@ -62,8 +62,6 @@
 #pragma warning(disable:7203)
 #endif
 
-ADAPTIVE_LICM
-
 RWTexture2D<float3> RWResolvedDiffuseLighting;
 RWTexture2D<float3> RWResolvedSpecularLighting;
 RWTexture2D<UNORM float> RWShadingConfidence;

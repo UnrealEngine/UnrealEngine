@@ -59,8 +59,6 @@
 #pragma warning(disable:7203)
 #endif
 
-ADAPTIVE_LICM
-
 uint2 DownsampledViewMin;
 uint2 DownsampledViewSize;
 uint2 NumSamplesPerPixel;
