@@ -297,7 +297,11 @@ void FPhysicsReplicationCacheAsync::OnPostSolve_Internal()
 void FPhysicsReplicationCacheAsync::OnPhysicsObjectUnregistered_Internal(Chaos::FConstPhysicsObjectHandle PhysicsObject)
 {
 	// Unregister physics object from caching state
-	ReplicationCache_Internal.Remove(PhysicsObject);
+	/** Only an object that was cached needs an async output after its removal, any other would produce outputs that the game thread never dequeues */
+	if (ReplicationCache_Internal.Remove(PhysicsObject) > 0)
+	{
+		bUpdateAfterRemoval = true; // Ensure we produce an async output after this removal, even if the cache is empty
+	}
 
 	// Remove pending teleports for this physics object
 	PendingTeleports_Internal.Remove(PhysicsObject);
@@ -307,7 +311,6 @@ void FPhysicsReplicationCacheAsync::OnPhysicsObjectUnregistered_Internal(Chaos::
 		// Remove from AsyncInput->AccessedObjects so that we don't potentially add this back again in ProcessAsyncInputs()
 		AsyncInput->AccessedObjects.Remove(PhysicsObject);
 	}
-	bUpdateAfterRemoval = true; // Ensure we produce an async output after this removal, even if the cache is empty
 }
 
 void FPhysicsReplicationCacheAsync::ProcessAsyncInputs()
@@ -353,9 +356,11 @@ void FPhysicsReplicationCacheAsync::ProcessAsyncInputs()
 		for (const Chaos::FConstPhysicsObjectHandle& PhysicsObject : AsyncInput->UnregisterObjects)
 		{
 			// Unregister physics object from caching state
-			ReplicationCache_Internal.Remove(PhysicsObject);
+			if (ReplicationCache_Internal.Remove(PhysicsObject) > 0)
+			{
+				bUpdateAfterRemoval = true; // Ensure we produce an async output after this removal, even if the cache is empty
+			}
 			PendingTeleports_Internal.Remove(PhysicsObject);
-			bUpdateAfterRemoval = true; // Ensure we produce an async output after this removal, even if the cache is empty
 		}
 	}
 

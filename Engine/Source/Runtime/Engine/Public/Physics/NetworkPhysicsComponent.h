@@ -2995,6 +2995,7 @@ inline void UNetworkPhysicsComponent::CreateInputHistory(UActorComponent* Histor
 struct FAsyncNetworkPhysicsComponentInput : public Chaos::FSimCallbackInput
 {
 	TOptional<bool> bIsLocallyControlled;
+	TOptional<bool> bIsReadyToSendNetworkData;
 	TOptional<ENetMode> NetMode;
 	TOptional<ENetRole> NetRole;
 	TOptional<uint16> InputsToNetwork_Owner;
@@ -3026,6 +3027,7 @@ struct FAsyncNetworkPhysicsComponentInput : public Chaos::FSimCallbackInput
 	void Reset()
 	{
 		bIsLocallyControlled.Reset();
+		bIsReadyToSendNetworkData.Reset();
 		NetMode.Reset();
 		NetRole.Reset();
 		InputsToNetwork_Owner.Reset();
@@ -3118,6 +3120,9 @@ public:
 
 	// If this network physics component is locally controlled, can be either server or autonomous proxy
 	const bool IsLocallyControlled() const { return bIsLocallyControlled; }
+
+	/** If the game thread dequeues and sends the outputs, which a client only does once its physics tick offset is synchronized */
+	const bool IsReadyToSendNetworkData() const { return bIsReadyToSendNetworkData; }
 
 	// If we are on the server
 	const bool IsServer() const { return (NetMode == ENetMode::NM_DedicatedServer || NetMode == ENetMode::NM_ListenServer); }
@@ -3299,6 +3304,7 @@ private:
 
 private:
 	bool bIsLocallyControlled;
+	bool bIsReadyToSendNetworkData = true;
 	ENetMode NetMode;
 	ENetRole NetRole;
 	EPhysicsReplicationMode PhysicsReplicationMode;

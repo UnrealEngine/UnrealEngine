@@ -2381,6 +2381,9 @@ void UNetworkPhysicsComponent::UpdateAsyncComponent(const bool bFullUpdate)
 			// bIsLocallyControlled is marshaled outside of the bFullUpdate because it's not always set when last bFullUpdate is called.
 			AsyncInput->bIsLocallyControlled = IsLocallyControlled();
 
+			/** Mirrors the condition under which NetworkMarshaledData dequeues and sends the outputs */
+			AsyncInput->bIsReadyToSendNetworkData = HasServerWorld() || IsNetworkPhysicsTickOffsetAssigned();
+
 			if (bFullUpdate)
 			{
 				if (UWorld* World = GetWorld())
@@ -2628,6 +2631,10 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 			if (AsyncInput->bIsLocallyControlled.IsSet())
 			{
 				bIsLocallyControlled = *AsyncInput->bIsLocallyControlled;
+			}
+			if (AsyncInput->bIsReadyToSendNetworkData.IsSet())
+			{
+				bIsReadyToSendNetworkData = *AsyncInput->bIsReadyToSendNetworkData;
 			}
 			if (AsyncInput->NetMode.IsSet())
 			{
@@ -3843,7 +3850,8 @@ void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 Phy
 		const bool bHasActions = ConfirmedActions.IsInitialized() || PendingProposedActions.IsInitialized();
 
 		// Sim proxies have no network data to send, so producing outputs for them is wasted work
-		const bool bCanSendNetworkData = IsServer() || IsLocallyControlled();
+		/** The game thread does not dequeue outputs before it is ready to send them, so none are produced until then */
+		const bool bCanSendNetworkData = (IsServer() || IsLocallyControlled()) && IsReadyToSendNetworkData();
 
 		if (bCanSendNetworkData && (bHasInputOrState || bHasActions))
 		{
@@ -3981,7 +3989,8 @@ void FAsyncNetworkPhysicsComponent::OnPostSolve_Internal()
 		const bool bHasActions = ConfirmedActions.IsInitialized() || PendingProposedActions.IsInitialized();
 
 		// Sim proxies have no network data to send, so producing outputs for them is wasted work
-		const bool bCanSendNetworkData = IsServer() || IsLocallyControlled();
+		/** The game thread does not dequeue outputs before it is ready to send them, so none are produced until then */
+		const bool bCanSendNetworkData = (IsServer() || IsLocallyControlled()) && IsReadyToSendNetworkData();
 
 		if (bCanSendNetworkData && (bHasInputOrState || bHasActions))
 		{

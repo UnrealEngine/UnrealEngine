@@ -456,11 +456,30 @@ void FPhysicsReplication::OnTick(float DeltaSeconds, TMap<TWeakObjectPtr<UPrimit
 	if (ShouldSkipPhysicsReplication())
 	{
 		// Discard queued state targets instead of accumulating them.
-		// ERigidBodyFlags::None targets are kept since they are removal requests, so objects that stop replicating while this is set still get unregistered on the physics thread once replication resumes.
 		ReplicatedTargetsQueue.RemoveAll([](const FReplicatedPhysicsTarget& Target)
 			{
 				return Target.TargetState.Flags != ERigidBodyFlags::None;
 			});
+
+		/** The remaining ERigidBodyFlags::None targets are removal requests, which are marshaled now so that the queue cannot grow and holds no physics object past its lifetime */
+		if (!ReplicatedTargetsQueue.IsEmpty() && PhysicsReplicationAsync)
+		{
+			PrepareAsyncData_External(UPhysicsSettings::Get()->PhysicErrorCorrection);
+			if (ensure(AsyncInput))
+			{
+				for (const FReplicatedPhysicsTarget& PhysicsTarget : ReplicatedTargetsQueue)
+				{
+					FPhysicsRepAsyncInputData AsyncInputData(PhysicsTarget.PhysicsObject);
+					AsyncInputData.TargetState = PhysicsTarget.TargetState;
+					AsyncInputData.ServerFrame = PhysicsTarget.ServerFrame;
+					AsyncInputData.LatencyOneWay = 0.0f;
+
+					AsyncInput->InputData.Add(AsyncInputData);
+				}
+			}
+		}
+		ReplicatedTargetsQueue.Reset();
+
 		AsyncInput = nullptr;
 		return;
 	}
@@ -1188,6 +1207,23 @@ void FPhysicsReplicationAsync::OnPreSimulate_Internal()
 
 	if (FPhysicsReplication::ShouldSkipPhysicsReplication())
 	{
+		/** Removal requests are still applied, because the game thread marshals them while replication is skipped instead of queuing them */
+		Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
+		const Chaos::FRewindData* RewindData = RigidsSolver ? RigidsSolver->GetRewindData() : nullptr;
+		const bool bIsReplayedInput = RewindData && RewindData->IsResim();
+		if (AsyncInput && !bIsReplayedInput)
+		{
+			/** A removal can be applied again for the same input, so the identifier is only recorded and not used to reject the input */
+			LastAsyncInputIdentifier = AsyncInput->InputIdentifier;
+
+			for (const FPhysicsRepAsyncInputData& Input : AsyncInput->InputData)
+			{
+				if (Input.TargetState.Flags == ERigidBodyFlags::None)
+				{
+					RemoveObjectFromReplication(Input.PhysicsObject);
+				}
+			}
+		}
 		return;
 	}
 
