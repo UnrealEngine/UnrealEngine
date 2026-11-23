@@ -29,6 +29,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Runtime/CoreUObject/Internal/UObject/UObjectArchetypeHelper.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "Tests/EnumConverterTest.h"
 #include "Tests/FunctionLibraryToolsetTest.h"
@@ -46,6 +47,7 @@
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "UObject/OverridableManager.h"
+#include "UObject/OverrideEventHelper.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyVisitor.h"
 #include "UObject/UObjectHash.h"
@@ -141,6 +143,27 @@ namespace
 			return UE::ToolsetRegistry::FToolsetJsonImportResult::Unhandled();
 		}
 	};
+
+	// The visitor path FOverridableManager records an override under, walking MemberNames down from Struct through struct members.
+	FPropertyVisitorPath MakeOverridePath(const UStruct* Struct, std::initializer_list<const TCHAR*> MemberNames)
+	{
+		FPropertyVisitorPath Path;
+		for (const TCHAR* MemberName : MemberNames)
+		{
+			const FProperty* Property = FindFieldChecked<FProperty>(Struct, FName(MemberName));
+			Path.Push(FPropertyVisitorInfo(Property));
+			if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+			{
+				Struct = StructProperty->Struct;
+			}
+		}
+		return Path;
+	}
+
+	EOverriddenPropertyOperation GetOverrideOperation(const UObject* Object, std::initializer_list<const TCHAR*> MemberNames)
+	{
+		return FOverridableManager::Get().GetOverriddenPropertyOperation(Object, MakeOverridePath(Object->GetClass(), MemberNames));
+	}
 }
 
 BEGIN_DEFINE_SPEC(FToolsetLibrarySpec, "AIAssistant.ToolsetRegistry.ToolsetLibrarySpec",
@@ -2972,10 +2995,10 @@ void FToolsetLibrarySpec::Define()
 		});
 
 		// ---------------------------------------------------------------------
-		// EBypassContainerCheck parameter
+		// BypassContainerCheck flag
 		// ---------------------------------------------------------------------
 
-		It(TEXT("emits a single ValueSet for an array resize when BypassContainerCheck is Yes."),
+		It(TEXT("emits a single ValueSet for an array resize with the BypassContainerCheck flag."),
 			[this, ArrayJson]()
 		{
 			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
@@ -2983,7 +3006,7 @@ void FToolsetLibrarySpec::Define()
 
 			TArray<FName> SetNames;
 			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(
-				Obj, ArrayJson(TEXT("intArray"), {1, 2, 3, 4}), SetNames, EBypassContainerCheck::Yes));
+				Obj, ArrayJson(TEXT("intArray"), {1, 2, 3, 4}), SetNames, ESetObjectPropertiesFlags::BypassContainerCheck));
 
 			TestEqual(TEXT("Array value"), Obj->IntArray, TArray<int32>{1, 2, 3, 4});
 			if (!TestEqual(TEXT("One notification"), Obj->RecordedNotifications.Num(), 1)) return;
@@ -2991,7 +3014,7 @@ void FToolsetLibrarySpec::Define()
 				Obj->RecordedNotifications[0].ChangeType, EPropertyChangeType::ValueSet);
 		});
 
-		It(TEXT("emits a single ValueSet for an array shrink when BypassContainerCheck is Yes."),
+		It(TEXT("emits a single ValueSet for an array shrink with the BypassContainerCheck flag."),
 			[this, ArrayJson]()
 		{
 			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
@@ -2999,7 +3022,7 @@ void FToolsetLibrarySpec::Define()
 
 			TArray<FName> SetNames;
 			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(
-				Obj, ArrayJson(TEXT("intArray"), {1}), SetNames, EBypassContainerCheck::Yes));
+				Obj, ArrayJson(TEXT("intArray"), {1}), SetNames, ESetObjectPropertiesFlags::BypassContainerCheck));
 
 			TestEqual(TEXT("Array value"), Obj->IntArray, TArray<int32>{1});
 			if (!TestEqual(TEXT("One notification"), Obj->RecordedNotifications.Num(), 1)) return;
@@ -3007,7 +3030,24 @@ void FToolsetLibrarySpec::Define()
 				Obj->RecordedNotifications[0].ChangeType, EPropertyChangeType::ValueSet);
 		});
 
-		It(TEXT("preserves container diff behavior when BypassContainerCheck is No."),
+		It(TEXT("accepts the deprecated EBypassContainerCheck, Yes meaning the BypassContainerCheck flag."),
+			[this, ArrayJson]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->IntArray = {1, 2, 3};
+
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(
+				Obj, ArrayJson(TEXT("intArray"), {1, 2, 3, 4}), EBypassContainerCheck::Yes));
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+			TestEqual(TEXT("Array value"), Obj->IntArray, TArray<int32>{1, 2, 3, 4});
+			if (!TestEqual(TEXT("One notification"), Obj->RecordedNotifications.Num(), 1)) return;
+			TestEqual(TEXT("ChangeType"),
+				Obj->RecordedNotifications[0].ChangeType, EPropertyChangeType::ValueSet);
+		});
+
+		It(TEXT("preserves container diff behavior without the BypassContainerCheck flag."),
 			[this, ArrayJson]()
 		{
 			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
@@ -3015,7 +3055,7 @@ void FToolsetLibrarySpec::Define()
 
 			TArray<FName> SetNames;
 			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(
-				Obj, ArrayJson(TEXT("intArray"), {1, 2, 3, 4}), SetNames, EBypassContainerCheck::No));
+				Obj, ArrayJson(TEXT("intArray"), {1, 2, 3, 4}), SetNames, ESetObjectPropertiesFlags::None));
 
 			TestEqual(TEXT("Array value"), Obj->IntArray, TArray<int32>{1, 2, 3, 4});
 			if (!TestEqual(TEXT("One notification"), Obj->RecordedNotifications.Num(), 1)) return;
@@ -3898,6 +3938,27 @@ void FToolsetLibrarySpec::Define()
 			TestTrue(TEXT("key reported as set"), SetNames.Contains(GET_MEMBER_NAME_CHECKED(UToolsetEditCondTestObject, GatedByBool)));
 		});
 
+		It(TEXT("refuses an unchanged EditCondition-disabled value when asked to pin it on an object that tracks overrides, naming the gate"), [this]()
+		{
+			// Accepted unwritten, a pin would claim a record the gate forbids. An object that tracks nothing has no record to claim.
+			UToolsetEditCondTestObject* Untracked = NewObject<UToolsetEditCondTestObject>();
+			Untracked->bGateEnabled = false;
+			TestTrue(TEXT("accepted where nothing tracks overrides"), UToolsetLibrary::SetObjectProperties(
+				Untracked, TEXT("{\"gatedByBool\": 0}"), ESetObjectPropertiesFlags::OverrideUnchangedValues));
+
+			UToolsetEditCondTestObject* Obj = NewObject<UToolsetEditCondTestObject>();
+			Obj->bGateEnabled = false;
+			FOverridableManager::Get().Enable(Obj);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("refused"), UToolsetLibrary::SetObjectProperties(
+					Obj, TEXT("{\"gatedByBool\": 0}"), ESetObjectPropertiesFlags::OverrideUnchangedValues));
+			});
+			TestTrue(TEXT("names the gate"), ExceptionHandler.GetException().Contains(TEXT("EditCondition")));
+			TestTrue(TEXT("no record"), GetOverrideOperation(Obj, {TEXT("GatedByBool")}) == EOverriddenPropertyOperation::None);
+		});
+
 		It(TEXT("accepts an unchanged value for a property CanEditChange refuses"), [this]()
 		{
 			UToolsetEditCondTestObject* Obj = NewObject<UToolsetEditCondTestObject>();
@@ -3939,6 +4000,29 @@ void FToolsetLibrarySpec::Define()
 			});
 			const FString Msg = ExceptionHandler.GetException();
 			TestTrue(FString::Printf(TEXT("EditCondition named in: %s"), *Msg), Msg.Contains(TEXT("EditCondition")));
+			TestEqual(TEXT("element kept"), Obj->GatedArray[1], 2);
+		});
+
+		It(TEXT("refuses an unchanged element of an EditCondition-disabled property when asked to pin it on an object that tracks overrides"), [this]()
+		{
+			UToolsetEditCondTestObject* Untracked = NewObject<UToolsetEditCondTestObject>();
+			Untracked->bGateEnabled = false;
+			Untracked->GatedArray = { 1, 2, 3 };
+			TestTrue(TEXT("accepted where nothing tracks overrides"), UToolsetLibrary::SetObjectProperties(
+				Untracked, TEXT("{\"gatedArray[1]\": 2}"), ESetObjectPropertiesFlags::OverrideUnchangedValues));
+
+			UToolsetEditCondTestObject* Obj = NewObject<UToolsetEditCondTestObject>();
+			Obj->bGateEnabled = false;
+			Obj->GatedArray = { 1, 2, 3 };
+			FOverridableManager::Get().Enable(Obj);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("refused"), UToolsetLibrary::SetObjectProperties(
+					Obj, TEXT("{\"gatedArray[1]\": 2}"), ESetObjectPropertiesFlags::OverrideUnchangedValues));
+			});
+			TestTrue(TEXT("names the gate"), ExceptionHandler.GetException().Contains(TEXT("EditCondition")));
+			TestTrue(TEXT("no record"), GetOverrideOperation(Obj, {TEXT("GatedArray")}) == EOverriddenPropertyOperation::None);
 			TestEqual(TEXT("element kept"), Obj->GatedArray[1], 2);
 		});
 
@@ -4730,17 +4814,6 @@ void FToolsetLibrarySpec::Define()
 			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
 			Obj->FloatField = 2.5f;
 			FOverridableManager::Get().Enable(Obj);
-			FProperty* FloatFieldProperty = FindFProperty<FProperty>(
-				UToolsetContainerTestObject::StaticClass(), GET_MEMBER_NAME_CHECKED(UToolsetContainerTestObject, FloatField));
-			if (!TestNotNull(TEXT("FloatField property"), FloatFieldProperty))
-			{
-				return;
-			}
-			const FPropertyVisitorPath FloatFieldPath{FPropertyVisitorInfo(FloatFieldProperty)};
-			auto GetFloatFieldOperation = [Obj, &FloatFieldPath]()
-			{
-				return FOverridableManager::Get().GetOverriddenPropertyOperation(Obj, FloatFieldPath);
-			};
 
 			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
 			FToolCallExceptionHandler ExceptionHandler;
@@ -4748,13 +4821,193 @@ void FToolsetLibrarySpec::Define()
 			{
 				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"floatField": "x"})json")));
 			});
-			TestTrue(TEXT("refused key records no override"), GetFloatFieldOperation() == EOverriddenPropertyOperation::None);
+			TestTrue(TEXT("refused key records no override"),
+				GetOverrideOperation(Obj, {TEXT("FloatField")}) == EOverriddenPropertyOperation::None);
 
 			TestTrue(TEXT("unchanged value accepted"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"floatField": 2.5})json")));
-			TestTrue(TEXT("unchanged value records no override"), GetFloatFieldOperation() == EOverriddenPropertyOperation::None);
+			TestTrue(TEXT("unchanged value records no override"),
+				GetOverrideOperation(Obj, {TEXT("FloatField")}) == EOverriddenPropertyOperation::None);
 
 			TestTrue(TEXT("changed value accepted"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"floatField": 3})json")));
-			TestTrue(TEXT("changed value records an override"), GetFloatFieldOperation() == EOverriddenPropertyOperation::Replace);
+			TestTrue(TEXT("changed value records an override"),
+				GetOverrideOperation(Obj, {TEXT("FloatField")}) == EOverriddenPropertyOperation::Replace);
+		});
+
+		It(TEXT("records an override for an unchanged value when asked to, without notifying the object."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->FloatField = 2.5f;
+			FOverridableManager::Get().Enable(Obj);
+
+			TestTrue(TEXT("unchanged value accepted"), UToolsetLibrary::SetObjectProperties(
+				Obj, TEXT(R"json({"floatField": 2.5})json"), ESetObjectPropertiesFlags::OverrideUnchangedValues));
+			TestEqual(TEXT("value unchanged"), Obj->FloatField, 2.5f);
+			TestEqual(TEXT("no notification"), Obj->RecordedNotifications.Num(), 0);
+			TestTrue(TEXT("override recorded"), GetOverrideOperation(Obj, {TEXT("FloatField")}) == EOverriddenPropertyOperation::Replace);
+
+			UToolsetContainerTestObject* Untracked = NewObject<UToolsetContainerTestObject>();
+			Untracked->FloatField = 2.5f;
+			TestTrue(TEXT("accepted on an untracked object"), UToolsetLibrary::SetObjectProperties(
+				Untracked, TEXT(R"json({"floatField": 2.5})json"), ESetObjectPropertiesFlags::OverrideUnchangedValues));
+			TestEqual(TEXT("no notification on an untracked object"), Untracked->RecordedNotifications.Num(), 0);
+		});
+
+		It(TEXT("records an unchanged struct key's override per member when asked to, on an overridable object."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->StructProp.Name = TEXT("same");
+			FOverridableManager::Get().Enable(Obj);
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(
+				Obj, TEXT(R"json({"structProp": {"name": "same"}})json"), ESetObjectPropertiesFlags::OverrideUnchangedValues));
+			TestTrue(TEXT("member overridden"),
+				GetOverrideOperation(Obj, {TEXT("StructProp"), TEXT("Name")}) == EOverriddenPropertyOperation::Replace);
+			TestTrue(TEXT("struct not overridden whole"),
+				GetOverrideOperation(Obj, {TEXT("StructProp")}) != EOverriddenPropertyOperation::Replace);
+		});
+
+		It(TEXT("records an unchanged empty container's override when asked to, on an overridable object."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			FOverridableManager::Get().Enable(Obj);
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(
+				Obj, TEXT(R"json({"intArray": [], "intMap": {}})json"), ESetObjectPropertiesFlags::OverrideUnchangedValues));
+			TestEqual(TEXT("no notification"), Obj->RecordedNotifications.Num(), 0);
+			TestTrue(TEXT("array overridden"), GetOverrideOperation(Obj, {TEXT("IntArray")}) == EOverriddenPropertyOperation::Replace);
+			TestTrue(TEXT("map overridden"), GetOverrideOperation(Obj, {TEXT("IntMap")}) == EOverriddenPropertyOperation::Replace);
+		});
+
+		It(TEXT("records an unchanged populated container's override whole when asked to, on an overridable object."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->IntArray = {1, 2};
+			Obj->IntMap.Add(TEXT("A"), 1);
+			FOverridableManager::Get().Enable(Obj);
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(
+				Obj, TEXT(R"json({"intArray": [1, 2], "intMap": {"A": 1}})json"), ESetObjectPropertiesFlags::OverrideUnchangedValues));
+			TestEqual(TEXT("no notification"), Obj->RecordedNotifications.Num(), 0);
+			TestEqual(TEXT("array unchanged"), Obj->IntArray, TArray<int32>{1, 2});
+			TestTrue(TEXT("array overridden"), GetOverrideOperation(Obj, {TEXT("IntArray")}) == EOverriddenPropertyOperation::Replace);
+			TestTrue(TEXT("map overridden"), GetOverrideOperation(Obj, {TEXT("IntMap")}) == EOverriddenPropertyOperation::Replace);
+		});
+
+		It(TEXT("records an unchanged instanced sub-object reference's override when asked to, on an overridable object."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* Instance = NewObject<UToolsetInstancedTestObject>(Owner);
+			Owner->InstancedObject = Instance;
+			FOverridableManager::Get().Enable(Owner);
+
+			const FString Json = FString::Printf(TEXT(R"json({"instancedObject": {"refPath": "%s"}})json"), *Instance->GetPathName());
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Owner, Json, ESetObjectPropertiesFlags::OverrideUnchangedValues));
+			TestTrue(TEXT("same instance kept"), Owner->InstancedObject == Instance);
+			TestEqual(TEXT("no notification"), Owner->RecordedNotifications.Num(), 0);
+			TestTrue(TEXT("reference overridden"),
+				GetOverrideOperation(Owner, {TEXT("InstancedObject")}) == EOverriddenPropertyOperation::Replace);
+		});
+
+		It(TEXT("records the unchanged sub-object of a partly changed instanced array when asked to, on overridable objects."), [this]()
+		{
+			// A prefab instance tracks its sub-objects one by one, so a changed sibling pins nothing on the kept one.
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* Kept = NewObject<UToolsetInstancedTestObject>(Owner);
+			UToolsetInstancedTestObject* Changed = NewObject<UToolsetInstancedTestObject>(Owner);
+			Kept->Value = 1;
+			Changed->Value = 2;
+			Owner->InstancedArray = {Kept, Changed};
+			FOverridableManager::Get().Enable(Owner);
+			FOverridableManager::Get().Enable(Kept);
+			FOverridableManager::Get().Enable(Changed);
+
+			const FString Json = FString::Printf(TEXT(R"json({"instancedArray": [{"refPath": "%s", "value": 1}, {"refPath": "%s", "value": 5}]})json"),
+				*Kept->GetPathName(), *Changed->GetPathName());
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Owner, Json, ESetObjectPropertiesFlags::OverrideUnchangedValues));
+			TestEqual(TEXT("changed element written"), Changed->Value, 5);
+			TestEqual(TEXT("kept element unchanged"), Kept->Value, 1);
+			TestEqual(TEXT("kept element not notified"), Kept->RecordedNotifications.Num(), 0);
+			TestTrue(TEXT("kept element's field overridden"), GetOverrideOperation(Kept, {TEXT("Value")}) == EOverriddenPropertyOperation::Replace);
+		});
+
+		It(TEXT("records an unchanged instanced array whole, its sub-objects' fields included, when asked to."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* First = NewObject<UToolsetInstancedTestObject>(Owner);
+			First->Value = 1;
+			Owner->InstancedArray = {First};
+			FOverridableManager::Get().Enable(Owner);
+			FOverridableManager::Get().Enable(First);
+
+			// The kept element must round-trip exactly as read for the write to count as unchanged.
+			const FString Current = UToolsetLibrary::GetObjectProperties(Owner, {TEXT("instancedArray")});
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Owner, Current, ESetObjectPropertiesFlags::OverrideUnchangedValues));
+			TestEqual(TEXT("no notification"), Owner->RecordedNotifications.Num(), 0);
+			TestEqual(TEXT("sub-object not notified"), First->RecordedNotifications.Num(), 0);
+			TestTrue(TEXT("array recorded"), GetOverrideOperation(Owner, {TEXT("InstancedArray")}) == EOverriddenPropertyOperation::Replace);
+			TestTrue(TEXT("sub-object's field recorded"), GetOverrideOperation(First, {TEXT("Value")}) == EOverriddenPropertyOperation::Replace);
+		});
+
+		It(TEXT("notifies and records once for a changed value, and nothing for a refused one, when asked to pin."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			FOverridableManager::Get().Enable(Obj);
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(
+					Obj, TEXT(R"json({"floatField": 3, "intField": "x"})json"), ESetObjectPropertiesFlags::OverrideUnchangedValues));
+			});
+			TestEqual(TEXT("changed value written"), Obj->FloatField, 3.f);
+			TestEqual(TEXT("one notification"), Obj->RecordedNotifications.Num(), 1);
+			TestTrue(TEXT("changed value recorded"), GetOverrideOperation(Obj, {TEXT("FloatField")}) == EOverriddenPropertyOperation::Replace);
+			TestTrue(TEXT("refused value not recorded"), GetOverrideOperation(Obj, {TEXT("IntField")}) == EOverriddenPropertyOperation::None);
+		});
+
+		It(TEXT("records a plain container whole through an unchanged subscripted key, when asked to."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->IntArray = {1, 2};
+			Obj->IntMap.Add(TEXT("A"), 1);
+			Obj->FixedArray[2] = 7;
+			FOverridableManager::Get().Enable(Obj);
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(
+				Obj, TEXT(R"json({"intArray[1]": 2, "intMap[\"A\"]": 1, "FixedArray[2]": 7})json"), ESetObjectPropertiesFlags::OverrideUnchangedValues));
+			TestEqual(TEXT("no notification"), Obj->RecordedNotifications.Num(), 0);
+			TestTrue(TEXT("array recorded"), GetOverrideOperation(Obj, {TEXT("IntArray")}) == EOverriddenPropertyOperation::Replace);
+			TestTrue(TEXT("map recorded"), GetOverrideOperation(Obj, {TEXT("IntMap")}) == EOverriddenPropertyOperation::Replace);
+			TestTrue(TEXT("fixed-size array recorded"), GetOverrideOperation(Obj, {TEXT("FixedArray")}) != EOverriddenPropertyOperation::None);
+		});
+
+		It(TEXT("records the unchanged members of a struct whose other member changes, when asked to."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->StructProp.Name = TEXT("same");
+			FOverridableManager::Get().Enable(Obj);
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(
+				Obj, TEXT(R"json({"structProp": {"name": "same", "items": [1]}})json"), ESetObjectPropertiesFlags::OverrideUnchangedValues));
+			TestEqual(TEXT("changed member written"), Obj->StructProp.Items, TArray<int32>{1});
+			TestEqual(TEXT("one notification, for the changed member"), Obj->RecordedNotifications.Num(), 1);
+			TestTrue(TEXT("unchanged member recorded"),
+				GetOverrideOperation(Obj, {TEXT("StructProp"), TEXT("Name")}) == EOverriddenPropertyOperation::Replace);
+			TestTrue(TEXT("changed member recorded"),
+				GetOverrideOperation(Obj, {TEXT("StructProp"), TEXT("Items")}) == EOverriddenPropertyOperation::Replace);
+		});
+
+		It(TEXT("records an unchanged container written with BypassContainerCheck, when asked to."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->IntArray = {1, 2};
+			FOverridableManager::Get().Enable(Obj);
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"intArray": [1, 2]})json"),
+				ESetObjectPropertiesFlags::BypassContainerCheck | ESetObjectPropertiesFlags::OverrideUnchangedValues));
+			TestEqual(TEXT("array unchanged"), Obj->IntArray, TArray<int32>{1, 2});
+			TestTrue(TEXT("array recorded"), GetOverrideOperation(Obj, {TEXT("IntArray")}) == EOverriddenPropertyOperation::Replace);
 		});
 
 		It(TEXT("leaves the package clean for a refused or unchanged key, and dirties it for a change."), [this]()
@@ -4781,9 +5034,37 @@ void FToolsetLibrarySpec::Define()
 			TestTrue(TEXT("unchanged value accepted"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"floatField": 2.5})json")));
 			TestFalse(TEXT("unchanged value leaves the package clean"), Package->IsDirty());
 
+			TestTrue(TEXT("unchanged value accepted with the pin flag"), UToolsetLibrary::SetObjectProperties(
+				Obj, TEXT(R"json({"floatField": 2.5})json"), ESetObjectPropertiesFlags::OverrideUnchangedValues));
+			TestFalse(TEXT("pin flag leaves an object that tracks no overrides clean"), Package->IsDirty());
+
 			Package->SetDirtyFlag(false);
 			TestTrue(TEXT("changed value accepted"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"floatField": 3})json")));
 			TestTrue(TEXT("changed value dirties the package"), Package->IsDirty());
+		});
+
+		It(TEXT("leaves the package clean when asked to pin a value already recorded as overridden."), [this]()
+		{
+			UPackage* Package = CreatePackage(*FString::Printf(TEXT("/Temp/ToolsetLibraryRepinCheck_%s"), *FGuid::NewGuid().ToString()));
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>(Package);
+			Obj->FloatField = 2.5f;
+			FOverridableManager::Get().Enable(Obj);
+			Package->SetDirtyFlag(false);
+			ON_SCOPE_EXIT
+			{
+				Package->SetDirtyFlag(false);
+			};
+
+			TestTrue(TEXT("first pin accepted"), UToolsetLibrary::SetObjectProperties(
+				Obj, TEXT(R"json({"floatField": 2.5})json"), ESetObjectPropertiesFlags::OverrideUnchangedValues));
+			TestTrue(TEXT("first pin recorded"), GetOverrideOperation(Obj, {TEXT("FloatField")}) == EOverriddenPropertyOperation::Replace);
+			TestTrue(TEXT("first pin dirties the package"), Package->IsDirty());
+
+			Package->SetDirtyFlag(false);
+			TestTrue(TEXT("second pin accepted"), UToolsetLibrary::SetObjectProperties(
+				Obj, TEXT(R"json({"floatField": 2.5})json"), ESetObjectPropertiesFlags::OverrideUnchangedValues));
+			TestFalse(TEXT("second pin leaves the package clean"), Package->IsDirty());
+			TestTrue(TEXT("record kept"), GetOverrideOperation(Obj, {TEXT("FloatField")}) == EOverriddenPropertyOperation::Replace);
 		});
 
 		It(TEXT("leaves an array unchanged and unnotified when an element it would add fails."), [this]()
@@ -4848,7 +5129,7 @@ void FToolsetLibrarySpec::Define()
 			ExceptionHandler.CaptureErrorsIn([this, Obj]()
 			{
 				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(
-					Obj, TEXT(R"json({"intArray": [1, 2, {}]})json"), EBypassContainerCheck::Yes));
+					Obj, TEXT(R"json({"intArray": [1, 2, {}]})json"), ESetObjectPropertiesFlags::BypassContainerCheck));
 			});
 			TestEqual(TEXT("array unchanged"), Obj->IntArray, TArray<int32>{1, 2});
 			TestEqual(TEXT("no notifications"), Obj->RecordedNotifications.Num(), 0);
@@ -4865,7 +5146,7 @@ void FToolsetLibrarySpec::Define()
 			ExceptionHandler.CaptureErrorsIn([this, Obj]()
 			{
 				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(
-					Obj, TEXT(R"json({"structProp": {"name": "new", "bogus": 1}})json"), EBypassContainerCheck::Yes));
+					Obj, TEXT(R"json({"structProp": {"name": "new", "bogus": 1}})json"), ESetObjectPropertiesFlags::BypassContainerCheck));
 			});
 			TestEqual(TEXT("known field not applied either"), Obj->StructProp.Name, FString(TEXT("kept")));
 			TestEqual(TEXT("no notifications"), Obj->RecordedNotifications.Num(), 0);
@@ -5280,7 +5561,7 @@ void FToolsetLibrarySpec::Define()
 			ExceptionHandler.CaptureErrorsIn([this, Owner]()
 			{
 				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(
-					Owner, TEXT(R"json({"instancedObject": {"value": {}}})json"), EBypassContainerCheck::Yes));
+					Owner, TEXT(R"json({"instancedObject": {"value": {}}})json"), ESetObjectPropertiesFlags::BypassContainerCheck));
 			});
 			TestEqual(TEXT("refused field kept its previous value"), Instance->Value, 3);
 		});
@@ -5369,7 +5650,8 @@ void FToolsetLibrarySpec::Define()
 			ExceptionHandler.CaptureErrorsIn([this, Owner]()
 			{
 				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(
-					Owner, TEXT(R"json({"holder": {"count": 5, "instancedObject": {"value": {}}}})json"), EBypassContainerCheck::Yes));
+					Owner, TEXT(R"json({"holder": {"count": 5, "instancedObject": {"value": {}}}})json"),
+					ESetObjectPropertiesFlags::BypassContainerCheck));
 			});
 			TestEqual(TEXT("scalar field written"), Owner->Holder.Count, 5);
 			TestEqual(TEXT("refused sub-object field kept its previous value"), Instance->Value, 3);
@@ -5940,6 +6222,357 @@ void FToolsetLibrarySpec::Define()
 			TestFalse(TEXT("does not leak the subscript-support wording"),
 				Exception.Contains(TEXT("does not support")));
 			TestFalse(TEXT("does not leak occupancy"), Exception.Contains(TEXT("out of range")));
+		});
+	});
+
+	Describe(TEXT("ResetObjectProperties"), [this]()
+	{
+		It(TEXT("restores the archetype's value and clears the override recorded on it."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			FOverridableManager::Get().Enable(Obj);
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"floatField": 3})json")));
+			TestTrue(TEXT("set records an override"),
+				GetOverrideOperation(Obj, {TEXT("FloatField")}) == EOverriddenPropertyOperation::Replace);
+
+			TestTrue(TEXT("Reset succeeded"), UToolsetLibrary::ResetObjectProperties(Obj, {FName(TEXT("floatField"))}));
+			TestEqual(TEXT("archetype value restored"), Obj->FloatField, 0.f);
+			TestTrue(TEXT("override cleared"), GetOverrideOperation(Obj, {TEXT("FloatField")}) == EOverriddenPropertyOperation::None);
+		});
+
+		It(TEXT("clears the override of a value that already matches the archetype."), [this]()
+		{
+			// The write skips an unchanged value and sends no notification, so the clear cannot ride on it.
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			FOverridableManager::Get().Enable(Obj);
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"floatField": 3})json")));
+			Obj->FloatField = 0.f;
+
+			TestTrue(TEXT("Reset succeeded"), UToolsetLibrary::ResetObjectProperties(Obj, {FName(TEXT("floatField"))}));
+			TestTrue(TEXT("override cleared"), GetOverrideOperation(Obj, {TEXT("FloatField")}) == EOverriddenPropertyOperation::None);
+		});
+
+		It(TEXT("leaves the package clean for a property that matches the archetype with no record to clear."), [this]()
+		{
+			// The object needs a real package: MarkPackageDirty does nothing for the transient package.
+			UPackage* Package = CreatePackage(*FString::Printf(TEXT("/Temp/ToolsetLibraryResetDirtyCheck_%s"), *FGuid::NewGuid().ToString()));
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>(Package);
+			FOverridableManager::Get().Enable(Obj);
+			Package->SetDirtyFlag(false);
+			ON_SCOPE_EXIT
+			{
+				Package->SetDirtyFlag(false);
+			};
+
+			TestTrue(TEXT("Reset succeeded"), UToolsetLibrary::ResetObjectProperties(Obj, {FName(TEXT("floatField"))}));
+			TestFalse(TEXT("package clean"), Package->IsDirty());
+			TestTrue(TEXT("still no record"), GetOverrideOperation(Obj, {TEXT("FloatField")}) == EOverriddenPropertyOperation::None);
+
+			TestTrue(TEXT("empty list accepted"), UToolsetLibrary::ResetObjectProperties(Obj, {}));
+			TestFalse(TEXT("package still clean"), Package->IsDirty());
+		});
+
+		It(TEXT("resets a struct member and clears its own override, leaving the other members alone."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			FOverridableManager::Get().Enable(Obj);
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(
+				Obj, TEXT(R"json({"structProp": {"name": "x", "items": [1]}})json")));
+
+			TestTrue(TEXT("Reset succeeded"), UToolsetLibrary::ResetObjectProperties(Obj, {FName(TEXT("structProp.name"))}));
+			TestEqual(TEXT("member restored"), Obj->StructProp.Name, FString());
+			TestEqual(TEXT("other member kept"), Obj->StructProp.Items, TArray<int32>{1});
+			TestTrue(TEXT("member override cleared"),
+				GetOverrideOperation(Obj, {TEXT("StructProp"), TEXT("Name")}) == EOverriddenPropertyOperation::None);
+		});
+
+		It(TEXT("clears a member's record when the struct is reset whole with a value that already matches the archetype."), [this]()
+		{
+			// The member's record leaves the struct's own node Modified, so the struct is not taken for one with nothing to clear.
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			FOverridableManager::Get().Enable(Obj);
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"structProp": {"name": "x"}})json")));
+			Obj->StructProp.Name = FString();
+
+			TestTrue(TEXT("Reset succeeded"), UToolsetLibrary::ResetObjectProperties(Obj, {FName(TEXT("structProp"))}));
+			TestTrue(TEXT("member record cleared"),
+				GetOverrideOperation(Obj, {TEXT("StructProp"), TEXT("Name")}) == EOverriddenPropertyOperation::None);
+			TestTrue(TEXT("struct record cleared"), GetOverrideOperation(Obj, {TEXT("StructProp")}) == EOverriddenPropertyOperation::None);
+		});
+
+		It(TEXT("resets one member of a struct the Override action recorded member by member, keeping its sibling overridden."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			FOverridableManager::Get().Enable(Obj);
+			UE::SendOverridePropertyEvent(Obj, MakeOverridePath(Obj->GetClass(), {TEXT("StructProp")}));
+			Obj->StructProp.Name = TEXT("x");
+			TestTrue(TEXT("sibling recorded"),
+				GetOverrideOperation(Obj, {TEXT("StructProp"), TEXT("Items")}) == EOverriddenPropertyOperation::Replace);
+
+			TestTrue(TEXT("Reset succeeded"), UToolsetLibrary::ResetObjectProperties(Obj, {FName(TEXT("structProp.name"))}));
+			TestEqual(TEXT("member restored"), Obj->StructProp.Name, FString());
+			TestTrue(TEXT("member override cleared"),
+				GetOverrideOperation(Obj, {TEXT("StructProp"), TEXT("Name")}) == EOverriddenPropertyOperation::None);
+			TestTrue(TEXT("sibling still overridden"),
+				GetOverrideOperation(Obj, {TEXT("StructProp"), TEXT("Items")}) == EOverriddenPropertyOperation::Replace);
+		});
+
+		It(TEXT("refuses a member of an always overridden struct, naming the struct, and keeps its value."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			FOverridableManager::Get().Enable(Obj);
+			Obj->AlwaysOverriddenStruct.Name = TEXT("kept");
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Reset reports failure"),
+					UToolsetLibrary::ResetObjectProperties(Obj, {FName(TEXT("alwaysOverriddenStruct.name"))}));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("names the overriding property, got: %s"), *Msg),
+				Msg.Contains(TEXT("recorded on 'AlwaysOverriddenStruct'")));
+			TestEqual(TEXT("value kept"), Obj->AlwaysOverriddenStruct.Name, FString(TEXT("kept")));
+		});
+
+		It(TEXT("resets the value of an object overridden as a whole, which has no record per property to clear."), [this]()
+		{
+			// An object added to an instance carries a Replace on itself rather than on each property.
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			FOverridableManager::Get().RestoreOverrideOperation(Obj, EOverriddenPropertyOperation::Replace, false);
+			Obj->FloatField = 3.f;
+
+			TestTrue(TEXT("Reset succeeded"), UToolsetLibrary::ResetObjectProperties(Obj, {FName(TEXT("floatField"))}));
+			TestEqual(TEXT("archetype value restored"), Obj->FloatField, 0.f);
+			TestTrue(TEXT("still covered by the object's record"),
+				GetOverrideOperation(Obj, {TEXT("FloatField")}) == EOverriddenPropertyOperation::Replace);
+		});
+
+		It(TEXT("refuses a subscript on an object that tracks overrides, and keeps the element."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->FixedArray[2] = 7;
+			FOverridableManager::Get().Enable(Obj);
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Reset reports failure"), UToolsetLibrary::ResetObjectProperties(Obj, {FName(TEXT("FixedArray[2]"))}));
+			});
+			TestTrue(TEXT("names the subscript"), ExceptionHandler.GetException().Contains(TEXT("without the subscript")));
+			TestEqual(TEXT("element kept"), Obj->FixedArray[2], 7);
+		});
+
+		It(TEXT("resets one element on an object that does not track overrides."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->FixedArray[2] = 7;
+			Obj->FixedArray[3] = 9;
+
+			TestTrue(TEXT("Reset succeeded"), UToolsetLibrary::ResetObjectProperties(Obj, {FName(TEXT("FixedArray[2]"))}));
+			TestEqual(TEXT("element restored"), Obj->FixedArray[2], 0);
+			TestEqual(TEXT("neighbour kept"), Obj->FixedArray[3], 9);
+		});
+
+		It(TEXT("resets every element of a fixed-size array named whole."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->FixedArray[0] = 7;
+			Obj->FixedArray[3] = 9;
+
+			TestTrue(TEXT("Reset succeeded"), UToolsetLibrary::ResetObjectProperties(Obj, {FName(TEXT("FixedArray"))}));
+			TestEqual(TEXT("first element restored"), Obj->FixedArray[0], 0);
+			TestEqual(TEXT("last element restored"), Obj->FixedArray[3], 0);
+		});
+
+		It(TEXT("resets an instanced sub-object from a nested archetype, and keeps it once it matches."), [this]()
+		{
+			// An object outered to a package has its class default object for archetype, so the chain is cached the way a
+			// prefab instance's is. The template's sub-object is then instanced from a non-CDO archetype, the case an export
+			// relative to the template names by bare name alone, which an import resolves to the instance's own sub-object.
+			UToolsetInstancedOwnerTestObject* Grand =
+				NewObject<UToolsetInstancedOwnerTestObject>(GetTransientPackage(), NAME_None, RF_ArchetypeObject);
+			Grand->InstancedObject = NewObject<UToolsetInstancedTestObject>(Grand, TEXT("Sub"), RF_ArchetypeObject);
+			Grand->InstancedObject->Value = 5;
+			UToolsetInstancedOwnerTestObject* Template =
+				NewObject<UToolsetInstancedOwnerTestObject>(GetTransientPackage(), NAME_None, RF_ArchetypeObject, Grand);
+			UToolsetInstancedOwnerTestObject* Obj =
+				NewObject<UToolsetInstancedOwnerTestObject>(GetTransientPackage(), NAME_None, RF_NoFlags, Template);
+			FEditorCacheArchetypeManager& ArchetypeCache = FEditorCacheArchetypeManager::Get();
+			ArchetypeCache.CacheArchetype(Template, Grand);
+			ArchetypeCache.CacheArchetype(Obj, Template);
+			ON_SCOPE_EXIT
+			{
+				ArchetypeCache.ResetCacheArchetype(Obj);
+				ArchetypeCache.ResetCacheArchetype(Template);
+			};
+			if (!TestNotNull(TEXT("sub-object instanced"), Obj->InstancedObject.Get()))
+			{
+				return;
+			}
+			TestTrue(TEXT("archetype is the template"), Obj->GetArchetype() == Template);
+			TestTrue(TEXT("template's sub-object has a non-CDO archetype"), Template->InstancedObject->IsDefaultSubobject());
+			Obj->InstancedObject->Value = 9;
+
+			TestTrue(TEXT("Reset succeeded"), UToolsetLibrary::ResetObjectProperties(Obj, {FName(TEXT("instancedObject"))}));
+			if (!TestNotNull(TEXT("sub-object still set"), Obj->InstancedObject.Get()))
+			{
+				return;
+			}
+			TestEqual(TEXT("sub-object value restored"), Obj->InstancedObject->Value, 5);
+			TestTrue(TEXT("reset sub-object is the instance's own"), Obj->InstancedObject->GetOuter() == Obj);
+
+			UObject* const ResetSubObject = Obj->InstancedObject;
+			TestTrue(TEXT("Second reset succeeded"), UToolsetLibrary::ResetObjectProperties(Obj, {FName(TEXT("instancedObject"))}));
+			TestTrue(TEXT("matching sub-object kept"), Obj->InstancedObject == ResetSubObject);
+		});
+
+		It(TEXT("restores a number exactly, where its text would keep six decimals."), [this]()
+		{
+			UToolsetContainerTestObject* Template =
+				NewObject<UToolsetContainerTestObject>(GetTransientPackage(), NAME_None, RF_ArchetypeObject);
+			Template->FloatField = 0.3826834f;
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>(GetTransientPackage(), NAME_None, RF_NoFlags, Template);
+			FEditorCacheArchetypeManager& ArchetypeCache = FEditorCacheArchetypeManager::Get();
+			ArchetypeCache.CacheArchetype(Obj, Template);
+			ON_SCOPE_EXIT
+			{
+				ArchetypeCache.ResetCacheArchetype(Obj);
+			};
+			Obj->FloatField = 9.f;
+
+			TestTrue(TEXT("Reset succeeded"), UToolsetLibrary::ResetObjectProperties(Obj, {FName(TEXT("floatField"))}));
+			TestTrue(TEXT("exact archetype value restored"), Obj->FloatField == Template->FloatField);
+		});
+
+		It(TEXT("refuses an object whose class is on the class block list, and keeps its values."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->FloatField = 3.f;
+
+			UToolsetRegistrySettings* Settings = GetMutableDefault<UToolsetRegistrySettings>();
+			TArray<FString> SavedBlockedClasses = MoveTemp(Settings->SetObjectPropertiesBlockedClasses);
+			Settings->SetObjectPropertiesBlockedClasses = {TEXT("ToolsetContainerTestObject")};
+			ON_SCOPE_EXIT
+			{
+				GetMutableDefault<UToolsetRegistrySettings>()->SetObjectPropertiesBlockedClasses = MoveTemp(SavedBlockedClasses);
+			};
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Reset reports failure"), UToolsetLibrary::ResetObjectProperties(Obj, {FName(TEXT("floatField"))}));
+			});
+			TestTrue(TEXT("reported as blocked"), ExceptionHandler.GetException().Contains(TEXT("SetObjectPropertiesBlockedClasses")));
+			TestEqual(TEXT("value kept"), Obj->FloatField, 3.f);
+		});
+
+		It(TEXT("reports failure when the archetype cannot provide the value, on an object that does not track overrides."), [this]()
+		{
+			// The archetype's array is empty, so the element has no value to reset to.
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->IntArray = {1, 2, 3};
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Reset reports failure"), UToolsetLibrary::ResetObjectProperties(Obj, {FName(TEXT("IntArray[1]"))}));
+			});
+			TestEqual(TEXT("element kept"), Obj->IntArray[1], 2);
+		});
+
+		It(TEXT("keeps the override of a property whose write was refused, while the others reset."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			FOverridableManager::Get().Enable(Obj);
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"floatField": 3, "intField": 4})json")));
+
+			UToolsetRegistrySettings* Settings = GetMutableDefault<UToolsetRegistrySettings>();
+			TArray<FString> SavedBlockedProperties = MoveTemp(Settings->SetObjectPropertiesBlockedProperties);
+			Settings->SetObjectPropertiesBlockedProperties = {TEXT("ToolsetContainerTestObject.floatField")};
+			ON_SCOPE_EXIT
+			{
+				GetMutableDefault<UToolsetRegistrySettings>()->SetObjectPropertiesBlockedProperties = MoveTemp(SavedBlockedProperties);
+			};
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Reset reports failure"),
+					UToolsetLibrary::ResetObjectProperties(Obj, {FName(TEXT("floatField")), FName(TEXT("intField"))}));
+			});
+			TestTrue(TEXT("reported as blocked"), ExceptionHandler.GetException().Contains(TEXT("SetObjectPropertiesBlockedProperties")));
+			TestEqual(TEXT("blocked value kept"), Obj->FloatField, 3.f);
+			TestTrue(TEXT("blocked override kept"),
+				GetOverrideOperation(Obj, {TEXT("FloatField")}) == EOverriddenPropertyOperation::Replace);
+			TestEqual(TEXT("other value restored"), Obj->IntField, 0);
+			TestTrue(TEXT("other override cleared"), GetOverrideOperation(Obj, {TEXT("IntField")}) == EOverriddenPropertyOperation::None);
+		});
+
+		It(TEXT("refuses an unknown property on an object that tracks overrides, naming it, and still resets the others."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			FOverridableManager::Get().Enable(Obj);
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"floatField": 3})json")));
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Reset reports failure"),
+					UToolsetLibrary::ResetObjectProperties(Obj, {FName(TEXT("doesNotExist")), FName(TEXT("floatField"))}));
+			});
+			TestTrue(TEXT("names the unknown property"), ExceptionHandler.GetException().Contains(TEXT("doesNotExist")));
+			TestEqual(TEXT("known value restored"), Obj->FloatField, 0.f);
+			TestTrue(TEXT("known override cleared"), GetOverrideOperation(Obj, {TEXT("FloatField")}) == EOverriddenPropertyOperation::None);
+		});
+
+		It(TEXT("leaves no record behind when the value had drifted from the archetype without one."), [this]()
+		{
+			// The write that restores the value records a replacement of its own, which the reset must clear as well.
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			FOverridableManager::Get().Enable(Obj);
+			Obj->FloatField = 3.f;
+			TestTrue(TEXT("no record before"), GetOverrideOperation(Obj, {TEXT("FloatField")}) == EOverriddenPropertyOperation::None);
+
+			TestTrue(TEXT("Reset succeeded"), UToolsetLibrary::ResetObjectProperties(Obj, {FName(TEXT("floatField"))}));
+			TestEqual(TEXT("archetype value restored"), Obj->FloatField, 0.f);
+			TestTrue(TEXT("no record after"), GetOverrideOperation(Obj, {TEXT("FloatField")}) == EOverriddenPropertyOperation::None);
+		});
+
+		It(TEXT("resets a container whole on an object that tracks overrides, and clears its record."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			FOverridableManager::Get().Enable(Obj);
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"intArray": [1, 2], "intMap": {"A": 1}})json")));
+			TestTrue(TEXT("array recorded"), GetOverrideOperation(Obj, {TEXT("IntArray")}) == EOverriddenPropertyOperation::Replace);
+
+			TestTrue(TEXT("Reset succeeded"), UToolsetLibrary::ResetObjectProperties(Obj, {FName(TEXT("intArray")), FName(TEXT("intMap"))}));
+			TestTrue(TEXT("array emptied"), Obj->IntArray.IsEmpty());
+			TestTrue(TEXT("map emptied"), Obj->IntMap.IsEmpty());
+			TestTrue(TEXT("array record cleared"), GetOverrideOperation(Obj, {TEXT("IntArray")}) == EOverriddenPropertyOperation::None);
+			TestTrue(TEXT("map record cleared"), GetOverrideOperation(Obj, {TEXT("IntMap")}) == EOverriddenPropertyOperation::None);
+		});
+
+		It(TEXT("raises error with null object."), [this]()
+		{
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this]()
+			{
+				TestFalse(TEXT("Reset reports failure"), UToolsetLibrary::ResetObjectProperties(nullptr, {FName(TEXT("floatField"))}));
+			});
+			TestFalse(TEXT("raised"), ExceptionHandler.GetException().IsEmpty());
+		});
+
+		It(TEXT("raises error with destroyed object."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->MarkAsGarbage();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Reset reports failure"), UToolsetLibrary::ResetObjectProperties(Obj, {FName(TEXT("floatField"))}));
+			});
+			TestFalse(TEXT("raised"), ExceptionHandler.GetException().IsEmpty());
 		});
 	});
 
@@ -6628,6 +7261,42 @@ void FToolsetLibraryUndoTransactionSpec::Define()
 
 			UToolsetLibrary::UndoTransaction();
 			TestEqual(TEXT("Undo restored the applied key"), TestObject->StructProperty.X, 0.0);
+		});
+	});
+
+	Describe("ResetObjectProperties and OverrideUnchangedValues", [this]
+	{
+		It("records one undo step for a reset, which undo reverts with the override records", [this]
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional);
+			FOverridableManager::Get().Enable(Obj);
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"floatField": 3, "intField": 4})json")));
+			ResetTransactions();
+
+			TestTrue(TEXT("Reset succeeded"), UToolsetLibrary::ResetObjectProperties(Obj, {FName(TEXT("floatField")), FName(TEXT("intField"))}));
+			TestEqual(TEXT("One undo step"), UToolsetLibrary::GetActiveUndoCount(), 1);
+			TestTrue(TEXT("record cleared"), GetOverrideOperation(Obj, {TEXT("FloatField")}) == EOverriddenPropertyOperation::None);
+
+			UToolsetLibrary::UndoTransaction();
+			TestEqual(TEXT("Undo restored the first value"), Obj->FloatField, 3.f);
+			TestEqual(TEXT("Undo restored the second value"), Obj->IntField, 4);
+			TestTrue(TEXT("Undo restored the record"), GetOverrideOperation(Obj, {TEXT("FloatField")}) == EOverriddenPropertyOperation::Replace);
+		});
+
+		It("records one undo step for a pinned unchanged value, which undo removes", [this]
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional);
+			Obj->FloatField = 2.5f;
+			FOverridableManager::Get().Enable(Obj);
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(
+				Obj, TEXT(R"json({"floatField": 2.5})json"), ESetObjectPropertiesFlags::OverrideUnchangedValues));
+			TestEqual(TEXT("One undo step"), UToolsetLibrary::GetActiveUndoCount(), 1);
+			TestTrue(TEXT("record added"), GetOverrideOperation(Obj, {TEXT("FloatField")}) == EOverriddenPropertyOperation::Replace);
+
+			UToolsetLibrary::UndoTransaction();
+			TestEqual(TEXT("value untouched"), Obj->FloatField, 2.5f);
+			TestTrue(TEXT("Undo removed the record"), GetOverrideOperation(Obj, {TEXT("FloatField")}) == EOverriddenPropertyOperation::None);
 		});
 	});
 

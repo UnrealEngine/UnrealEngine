@@ -84,42 +84,26 @@ FString UObjectToolset::GetProperties(UObject* Instance, const TArray<FName>& Pr
 	return UToolsetLibrary::GetObjectProperties(GetInstanceObject(Instance), Properties);
 }
 
-bool UObjectToolset::SetProperties(UObject* Instance, const FString& Values)
+bool UObjectToolset::SetProperties(UObject* Instance, const FString& Values, bool bOverrideUnchangedValues)
 {
-	if (!Instance)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Instance must not be null."));
-		return false;
-	}
-
-	UObject* Obj = GetInstanceObject(Instance);
-	if (!RequireBlueprintOwnedTemplate(Obj) || !UE::EditorToolset::RequireEditable(Obj))
+	UObject* Object = RequireEditableInstance(Instance);
+	if (!Object)
 	{
 		return false;
 	}
-	return UToolsetLibrary::SetObjectProperties(
-		Obj, Values, EBypassContainerCheck::No, TEXT("call ListProperties for the full list"));
+	const ESetObjectPropertiesFlags Flags =
+		bOverrideUnchangedValues ? ESetObjectPropertiesFlags::OverrideUnchangedValues : ESetObjectPropertiesFlags::None;
+	return UToolsetLibrary::SetObjectProperties(Object, Values, Flags, TEXT("call ListProperties for the full list"));
 }
 
 bool UObjectToolset::ResetProperties(UObject* Instance, const TArray<FName>& Properties)
 {
-	if (!Instance)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Instance must not be null."));
-		return false;
-	}
-
-	UObject* Obj = GetInstanceObject(Instance);
-	if (!RequireBlueprintOwnedTemplate(Obj) || !UE::EditorToolset::RequireEditable(Obj))
+	UObject* Object = RequireEditableInstance(Instance);
+	if (!Object)
 	{
 		return false;
 	}
-
-	// A CDO's archetype is its parent class's CDO, and a Blueprint's component templates and
-	// default subobjects resolve to the parent Blueprint's, so this resets to inherited values.
-	UObject* Archetype = Obj ? Obj->GetArchetype() : nullptr;
-	const FString DefaultValues = UToolsetLibrary::GetObjectProperties(Archetype, Properties);
-	return UToolsetLibrary::SetObjectProperties(Obj, DefaultValues);
+	return UToolsetLibrary::ResetObjectProperties(Object, Properties);
 }
 
 UObject* UObjectToolset::GetInstanceObject(UObject* Instance)
@@ -129,6 +113,28 @@ UObject* UObjectToolset::GetInstanceObject(UObject* Instance)
 		return Blueprint->GeneratedClass ? Blueprint->GeneratedClass->GetDefaultObject() : nullptr;
 	}
 	return Instance;
+}
+
+UObject* UObjectToolset::RequireEditableInstance(UObject* Instance)
+{
+	if (!Instance)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Instance must not be null."));
+		return nullptr;
+	}
+
+	UObject* Object = GetInstanceObject(Instance);
+	if (!Object)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("'%s' has no generated class, so it has no defaults to edit. Compile the Blueprint first."), *Instance->GetPathName()));
+		return nullptr;
+	}
+	if (!RequireBlueprintOwnedTemplate(Object) || !UE::EditorToolset::RequireEditable(Object))
+	{
+		return nullptr;
+	}
+	return Object;
 }
 
 bool UObjectToolset::RequireBlueprintOwnedTemplate(const UObject* Object)
