@@ -164,7 +164,7 @@ struct FBlendParameter
 	{
 		return GetRange()/(float)GridNum;
 	}
-	
+
 	bool IsValidAxis() const
 	{
 		return GridNum >= 1 && GridNum <= MaxGridNum && FMath::IsFinite(Min) && FMath::IsFinite(Max) && FMath::IsFinite(Max - Min) && Max > Min && Min + GetGridSize() > Min;
@@ -185,17 +185,17 @@ struct FBlendSample
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=BlendSample)
 	FVector SampleValue;
-	
+
 	// Ignored when bUseSingleFrameForBlending is set: a single frame sample holds a static pose and has no playback rate of its own.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = BlendSample, meta=(EditCondition="!bUseSingleFrameForBlending", UIMin="0.01", UIMax="2.0", ClampMin="0.01", ClampMax="64.0"))
 	float RateScale = 1.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = BlendSample)
 	bool bMirror = false;
-	
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = BlendSample, meta=(InlineEditConditionToggle))
 	bool bUseSingleFrameForBlending = false;
-	
+
 	// Single Frame Blending: If selected, instead of using the entire animation sequence, only the specified single frame is used for sampling the animation
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = BlendSample, meta=(EditCondition="bUseSingleFrameForBlending", DisplayName="Use Single Frame", UIMin="0", ClampMin="0"))
 	int32 FrameIndexToSample = 0;
@@ -226,7 +226,7 @@ struct FBlendSample
 	{		
 	}
 	
-	FBlendSample(class UAnimSequence* InAnim, FVector InValue, bool bInIsSnapped, bool bInIsValid) 
+	FBlendSample(class UAnimSequence* InAnim, FVector InValue, bool bInIsSnapped, bool bInIsValid)
 		: Animation(InAnim)
 		, SampleValue(InValue)
 		, RateScale(1.0f)
@@ -678,7 +678,7 @@ public:
 	ENGINE_API int32 AddSample(const UAnimSequence* AnimationSequence, const FVector& SampleValue);
 
 	ENGINE_API void ExpandRangeForSample(const FVector& SampleValue);
-	
+
 	/** edit samples */
 	UE_DEPRECATED(6.0, "Use UBlendSpaceController::MoveSample instead.")
 	ENGINE_API bool	EditSampleValue(const int32 BlendSampleIndex, const FVector& NewValue);
@@ -690,6 +690,7 @@ public:
 	/** delete samples */
 	UE_DEPRECATED(6.0, "Use UBlendSpaceController::RemoveSample instead.")
 	ENGINE_API bool	DeleteSample(const int32 BlendSampleIndex);
+
 	
 	/** Whether this blend space belongs to a blend space graph node, whose samples play sample graphs instead of animations */
 	ENGINE_API bool IsAnimGraphBlendSpace() const;
