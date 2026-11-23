@@ -57,7 +57,14 @@ namespace DisplayClusterStrings
 		static constexpr const TCHAR* EventType     = TEXT("control");
 
 		// Specific events
-		static constexpr const TCHAR* EvtQuitName   = TEXT("quit");
+		static constexpr const TCHAR* EvtQuitName        = TEXT("quit");
+		static constexpr const TCHAR* EvtConsoleExecName = TEXT("console exec");
+
+		// Event parameters
+		static constexpr const TCHAR* ParamExecString  = TEXT("ExecString");
+		static constexpr const TCHAR* ParamExecutor    = TEXT("Executor");
+		// Comma-separated ids of the nodes that handle the event; missing or empty means every node
+		static constexpr const TCHAR* ParamTargetNodes = TEXT("TargetNodes");
 	}
 
 	namespace uri_args

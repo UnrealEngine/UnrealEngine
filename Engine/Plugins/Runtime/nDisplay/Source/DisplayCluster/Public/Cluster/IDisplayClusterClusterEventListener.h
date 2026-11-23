@@ -23,7 +23,15 @@ public:
 
  
 /**
- * Interface for cluster event listeners
+ * Interface for cluster event listeners. Implement it in a Blueprint or C++ class and register the object with
+ * UDisplayClusterBlueprintLib::AddClusterEventListener. Events arrive on the game thread at the cluster frame sync
+ * after they were emitted, on every node.
+ *
+ * Python classes can't implement this interface. From Python, bind to the delegates of a
+ * DisplayClusterClusterEventReceiver instead, and keep a reference to it:
+ *
+ *     receiver = unreal.DisplayClusterClusterEventReceiver()
+ *     receiver.on_cluster_event_json.add_callable(lambda event: print(event.name, event.parameters))
  */
 class DISPLAYCLUSTER_API IDisplayClusterClusterEventListener
 {
