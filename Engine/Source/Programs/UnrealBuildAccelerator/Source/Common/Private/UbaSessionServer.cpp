@@ -1678,17 +1678,19 @@ namespace uba
 		}
 
 		u64 startPos = writer.GetPosition();
+		auto writeModuleCount = [&](u32 count)
+			{
+				writer.Reset(writer.GetData(), startPos, writer.GetPosition() + writer.GetCapacityLeft());
+				#if !PLATFORM_WINDOWS
+				writer.WriteBool(false); // isShebang
+				#endif
+				writer.WriteU32(m_systemPath.count);
+				writer.WriteU32(count);
+				return true;
+			};
 		BinaryAndDeps binaryAndDeps;
 		if (!GetBinaryModules(binaryAndDeps, applicationName.data, isClientLinux))
-		{
-			// Must respond: skipping makes the agent's ReadModules block forever (10m timeout). moduleCount=0 triggers the writtenFile-staged fallback in PrepareProcess.
-			#if !PLATFORM_WINDOWS
-			writer.WriteBool(false); // isShebang
-			#endif
-			writer.WriteU32(m_systemPath.count);
-			writer.WriteU32(0);
-			return true;
-		}
+			return writeModuleCount(0); // ReadModules uses an empty list for the written-file fallback.
 
 		// Module 0 is the application, which the client needs even when it lives in the system folder
 		if (useClientSystemFiles && binaryAndDeps.modules.size() > 1)
@@ -1746,6 +1748,16 @@ namespace uba
 			isFirstModule = false;
 			#endif
 
+			u64 entrySize = GetStringWriteSize(m.path.data(), m.path.size()) + sizeof(u32) + 1 + sizeof(CasKey);
+			#if PLATFORM_MAC
+			if (!isClientLinux)
+				entrySize += sizeof(u32);
+			#endif
+			if (entrySize > writer.GetCapacityLeft())
+			{
+				m_logger.Warning(TC("Module list for %s exceeds the network reply capacity"), applicationName.data);
+				return writeModuleCount(ModuleListTooLarge);
+			}
 			if (!StoreCasFile(casKey, StringKeyZero, path.data))
 				return false;
 			writer.WriteString(m.path);

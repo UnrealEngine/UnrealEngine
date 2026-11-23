@@ -151,7 +151,7 @@ namespace uba
 		if (TRUE_WRAPPER(fstat)(fd, &sb) == -1)
 			return outError.Appendf("Stat failed for file %s", filePath.data).ToFalse();
 
-		u32 fileSize = sb.st_size;
+		u64 fileSize = u64(sb.st_size);
 
 		auto mem = (u8*)mmap(nullptr, fileSize, PROT_READ, MAP_PRIVATE, fd, 0);
 		if (mem == MAP_FAILED)
@@ -173,35 +173,24 @@ namespace uba
 		LARGE_INTEGER fileSize2;
 		if (!::GetFileSizeEx(fileHandle, &fileSize2))
 			return false;
-		u32 fileSize = u32(fileSize2.QuadPart);
+		u64 fileSize = u64(fileSize2.QuadPart);
 		#endif
 
 		auto ehdr = (Elf64FileHeader*)mem;
-		if (memcmp(ehdr->e_ident, ELFMAG, SELFMAG) != 0 || ehdr->e_ident[EI_CLASS] != ELFCLASS64)
+		if (fileSize < sizeof(*ehdr) || memcmp(ehdr->e_ident, ELFMAG, SELFMAG) != 0 || ehdr->e_ident[EI_CLASS] != ELFCLASS64)
 			return outError.Append("Not a valid 64-bit ELF file").ToFalse();
 
+		if (ehdr->e_phoff > fileSize || ehdr->e_phnum > (fileSize - ehdr->e_phoff) / sizeof(Elf64ProgramHeader))
+			return outError.Append(TC("Invalid ELF program headers")).ToFalse();
 		auto phdrs = (Elf64ProgramHeader*)(mem + ehdr->e_phoff);
-		auto shdrs = (Elf64SectionHeader*)(mem + ehdr->e_shoff);
 		Elf64Dyn* dynamic = NULL;
 		size_t dyn_count = 0;
-
-		auto vaddr_to_offset = [](Elf64Addr vaddr, Elf64ProgramHeader* phdrs, int phnum) -> Elf64Off {
-			for (int i = 0; i < phnum; i++) {
-				if (phdrs[i].p_type != PT_LOAD) continue;
-				Elf64Addr start = phdrs[i].p_vaddr;
-				Elf64Addr end = start + phdrs[i].p_memsz;
-				if (vaddr >= start && vaddr < end) {
-					return phdrs[i].p_offset + (vaddr - start);
-				}
-			}
-			return 0;
-		};
 
 		for (int i = 0; i < ehdr->e_phnum; ++i)
 		{
 			if (phdrs[i].p_type != PT_DYNAMIC)
 				continue;
-			Elf64Off dyn_offset = vaddr_to_offset(phdrs[i].p_vaddr, phdrs, ehdr->e_phnum);
+			Elf64Off dyn_offset = phdrs[i].p_offset;
 			if (dyn_offset >= fileSize || phdrs[i].p_filesz > fileSize - dyn_offset)
 				return outError.Appendf(TC("Dynamic offset out of file bounds!")).ToFalse();
 			dynamic = (Elf64Dyn*)(mem + dyn_offset);			
@@ -234,36 +223,51 @@ namespace uba
 				searchPath = &dyn;
 		}
 
-		char* strtab = NULL;
-
-		// Step 3: If DT_STRTAB is missing, fallback to section header lookup
-		if (!strtab_addr && ehdr->e_shoff != 0) {
-			for (int i = 0; i < ehdr->e_shnum; i++) {
-				if (shdrs[i].sh_type == SHT_STRTAB && shdrs[i].sh_flags == 0) { // Likely .dynstr
-					strtab = (char *)mem + shdrs[i].sh_offset;
-					strsz = shdrs[i].sh_size;
+		u64 strOffset = fileSize;
+		if (strtab_addr)
+		{
+			for (u32 i = 0; i != ehdr->e_phnum; ++i)
+			{
+				const auto& load = phdrs[i];
+				u64 offset = strtab_addr - load.p_vaddr;
+				if (load.p_type == PT_LOAD && strtab_addr >= load.p_vaddr && offset < load.p_filesz && load.p_offset < fileSize && offset < fileSize - load.p_offset)
+				{
+					strOffset = load.p_offset + offset;
 					break;
 				}
 			}
 		}
-
-		// If we have strtab_addr but not strtab, resolve via vaddr to file offset
-		if (strtab_addr && !strtab)
+		else if (ehdr->e_shoff && ehdr->e_shoff <= fileSize && ehdr->e_shnum <= (fileSize - ehdr->e_shoff) / sizeof(Elf64SectionHeader))
 		{
-			Elf64Off str_off = vaddr_to_offset(strtab_addr, phdrs, ehdr->e_phnum);
-			strtab = (char *)mem + str_off;
+			auto shdrs = (Elf64SectionHeader*)(mem + ehdr->e_shoff);
+			for (u32 i = 0; i != ehdr->e_shnum; ++i)
+				if (shdrs[i].sh_type == SHT_STRTAB && shdrs[i].sh_flags == 0)
+				{
+					strOffset = shdrs[i].sh_offset;
+					strsz = shdrs[i].sh_size;
+					break;
+				}
 		}
 
-		if (!strtab)
-			return outError.Appendf(TC("Failed to find string table.")).ToFalse();
+		if (strOffset >= fileSize || strsz > fileSize - strOffset)
+			return outError.Append(TC("Invalid ELF string table")).ToFalse();
+		char* strtab = (char*)mem + strOffset;
+		// A terminating NUL bounds all strings in the table, including suffix references.
+		bool sizedTable = strsz != 0;
+		if (!sizedTable)
+			strsz = fileSize - strOffset;
+		if (sizedTable && strtab[strsz - 1])
+			return outError.Append(TC("Unterminated ELF string table")).ToFalse();
 
 		Vector<TString> directories;
 		if (searchPath)
 		{
-			if (strsz && searchPath->d_un.d_val >= strsz)
+			if (searchPath->d_un.d_val >= strsz)
 				return outError.Append(TC("Invalid ELF search path offset")).ToFalse();
 			char* begin = strtab + searchPath->d_un.d_val;
-			char* end = begin + strlen(begin);
+			char* end = sizedTable ? begin + strlen(begin) : (char*)memchr(begin, 0, strsz - searchPath->d_un.d_val);
+			if (!end)
+				return outError.Append(TC("Unterminated ELF search path")).ToFalse();
 			char* pathBegin = begin;
 			while (pathBegin < end)
 			{
@@ -319,9 +323,11 @@ namespace uba
 		for (size_t i = 0; i != dyn_count; ++i)
 		{
 			const auto& dyn = dynamic[i];
-			if (dyn.d_tag != DT_NEEDED || (strsz && dyn.d_un.d_val >= strsz))
+			if (dyn.d_tag != DT_NEEDED || dyn.d_un.d_val >= strsz)
 				continue;
 			const char* name = strtab + dyn.d_un.d_val;
+			if (!sizedTable && !memchr(name, 0, strsz - dyn.d_un.d_val))
+				return outError.Append(TC("Unterminated ELF import")).ToFalse();
 			#if PLATFORM_WINDOWS
 			StringBuffer<> temp;
 			temp.Append(name);

@@ -6,6 +6,9 @@
 #include "UbaStorageServer.h"
 
 #if PLATFORM_LINUX
+#include "UbaNetworkBackendMemory.h"
+#include "UbaNetworkMessage.h"
+#include "UbaSessionServer.h"
 #include <limits.h>
 #endif
 
@@ -133,6 +136,81 @@ namespace uba
 			++count;
 		}, error));
 		CHECK_TRUE(valid && count == imports.size());
+		return true;
+	}
+
+	UBA_TEST(LinuxDependencies, StringTableTermination)
+	{
+		StringBuffer<> path;
+		CHECK_TRUE(CreateElfImports(path, logger, testRootDir, TCV("string-table.elf"), {"liba.so"}));
+		auto cleanup = MakeGuard([&]() { DeleteFileW(path.data); });
+		int fd = open(path.data, O_RDWR);
+		CHECK_TRUE(fd != -1);
+		auto closeFile = MakeGuard([&]() { close(fd); });
+		// The fixture's string table occupies the remainder of the file.
+		off_t end = lseek(fd, 0, SEEK_END);
+		CHECK_TRUE(end > 0 && pwrite(fd, "x", 1, end - 1) == 1);
+		bool visited = false;
+		BinaryInfo info;
+		StringBuffer<> error;
+		CHECK_TRUE(!ParseBinary(path, {}, info, [&](auto...) { visited = true; }, error));
+		CHECK_TRUE(!visited && error.Equals(TCV("Unterminated ELF string table")));
+		return true;
+	}
+
+	UBA_TEST(LinuxDependencies, ModuleReplyCapacity)
+	{
+		NetworkBackendMemory backend(logger.m_writer);
+		bool success = true;
+		NetworkServerCreateInfo networkInfo(logger.m_writer);
+		networkInfo.sendSize = 4096;
+		NetworkServer server(success, networkInfo);
+		StorageImpl storage({testRootDir.data, logger.m_writer, server});
+		SessionServerCreateInfo info(storage, server, logger.m_writer);
+		info.rootDir = testRootDir.data;
+		SessionServer session(info);
+		NetworkClient client(success, logger.m_writer);
+		auto disconnect = MakeGuard([&]() { client.Disconnect(); server.DisconnectClients(); backend.StopListen(); });
+		CHECK_TRUE(success && server.StartListen(backend, 1234) && client.Connect(backend, TC("127.0.0.1"), 1234));
+
+		StringBuffer<> dir(testRootDir);
+		dir.EnsureEndsWithSlash().Append(TCV("reply-libraries"));
+		CHECK_TRUE(storage.CreateDirectory(dir.data));
+		auto cleanup = MakeGuard([&]() { DeleteAllFiles(logger, dir.data); });
+		Vector<TString> names;
+		StringBuffer<> path;
+		for (u32 i = 0; i != 32; ++i)
+		{
+			StringBuffer<> name;
+			name.AppendValue(i).Append(TString(128, 'x')).Append(TCV(".so"));
+			names.push_back(name.ToString());
+			CHECK_TRUE(CreateElfImports(path, logger, dir, name, {}));
+		}
+		Vector<const char*> imports;
+		for (const auto& name : names)
+			imports.push_back(name.c_str());
+		for (bool oversized : {true, false})
+		{
+			if (!oversized)
+				imports.clear();
+			CHECK_TRUE((CreateElfImports<40, 8192>(path, logger, dir, oversized ? TCV("large-app") : TCV("small-app"), imports)));
+			StackBinaryWriter<1024> writer;
+			NetworkMessage message(client, SessionServiceId, SessionMessageType_GetApplication, writer);
+			writer.WriteBool(true);
+			writer.WriteBool(IsRunningArm());
+			writer.WriteByte(u8(HostOperatingSystem));
+			writer.WriteString(path);
+			writer.WriteString(dir);
+			StackBinaryReader<4096> reader;
+			CHECK_TRUE(message.Send(reader));
+			CHECK_TRUE(!reader.ReadBool());
+			reader.ReadU32(); // System path length
+			CHECK_TRUE(reader.ReadU32() == (oversized ? ModuleListTooLarge : 1u));
+			if (oversized)
+				CHECK_TRUE(!reader.GetLeft());
+			else
+				CHECK_TRUE(reader.ReadString() == path.data);
+		}
 		return true;
 	}
 

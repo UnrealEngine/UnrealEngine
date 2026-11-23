@@ -18,7 +18,7 @@ namespace uba
 	static constexpr u32 SystemNetworkVersionMin = 1339;
 	static constexpr u32 SystemNetworkVersionRoute = 1340;
 	static constexpr u32 StorageNetworkVersion = 4;
-	static constexpr u32 SessionNetworkVersion = 71;
+	static constexpr u32 SessionNetworkVersion = 72;
 	static constexpr u32 CacheNetworkVersion = 5;
 	static constexpr u32 CacheBucketVersion = 3;
 
@@ -119,6 +119,8 @@ namespace uba
 		UBA_STORAGE_MESSAGES
 		#undef UBA_STORAGE_MESSAGE
 	};
+
+	inline constexpr u32 ModuleListTooLarge = ~0u; // GetApplication module count
 
 	enum SessionMessageType : u8 
 	{

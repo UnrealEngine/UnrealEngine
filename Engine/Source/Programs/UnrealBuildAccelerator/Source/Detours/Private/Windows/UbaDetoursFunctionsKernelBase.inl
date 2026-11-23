@@ -2843,8 +2843,16 @@ DWORD Detoured_SearchPathW(LPCWSTR lpPath, LPCWSTR lpFileName, LPCWSTR lpExtensi
 		u64 pathLen = wcslen(lpFileName);
 		StringBuffer<512> tempBuf;
 		Rpc_GetFullFileName(lpFileName, pathLen, tempBuf, true);
-		UBA_ASSERT(nBufferLength > pathLen);
-		memcpy(lpBuffer, lpFileName, pathLen * sizeof(tchar) + 2);
+		if (!pathLen)
+		{
+			SetLastError(ERROR_FILE_NOT_FOUND);
+			return 0;
+		}
+		if (pathLen >= nBufferLength)
+			return DWORD(pathLen + 1);
+		memcpy(lpBuffer, lpFileName, (pathLen + 1) * sizeof(tchar));
+		if (lpFilePart)
+			*lpFilePart = (LPWSTR)GetFileName(lpBuffer);
 		DEBUG_LOG_DETOURED(L"SearchPathW", L"%ls %ls -> %ls", lpPath, original, lpFileName);
 		SetLastError(ERROR_SUCCESS);
 		return DWORD(pathLen);

@@ -220,6 +220,8 @@ namespace uba
 		NetworkClient client(ctorSuccess, clientInfo);
 		CHECK_TRUE(ctorSuccess);
 		StackBinaryWriter<8192> expected;
+		TString virtualPath = IsWindows ? TC("C:\\") : TC("/");
+		virtualPath.append(TString(1100, 'a'));
 		Atomic<u32> requests = 0;
 		server.RegisterService(SessionServiceId, [&](const ConnectionInfo&, const WorkContext&, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer)
 			{
@@ -228,7 +230,7 @@ namespace uba
 				CHECK_TRUE(reader.GetLeft() == expected.GetPosition() - client.GetMessageHeaderSize());
 				CHECK_TRUE(!memcmp(reader.GetPositionData(), expected.GetData() + client.GetMessageHeaderSize(), reader.GetLeft()));
 				writer.WriteCasKey(CasKeyZero);
-				writer.WriteString(TCV(""));
+				writer.WriteString(virtualPath);
 				return true;
 			});
 		auto disconnect = MakeGuard([&]() { client.Disconnect(); server.DisconnectClients(); backend.StopListen(); });
@@ -292,13 +294,13 @@ namespace uba
 			request.WriteU16(u16(paths.GetPosition()));
 			request.WriteBytes(paths.GetData(), paths.GetPosition());
 			BinaryReader reader(request.GetData(), 0, request.GetPosition());
-			StackBinaryWriter<1024> response;
+			StackBinaryWriter<4096> response;
 			CHECK_TRUE(process.HandleGetFullFileName(reader, response));
 			CHECK_TRUE(process.HasFailedMessage() == !fits);
 			CHECK_TRUE(requests == u32(fits));
 			BinaryReader result(response.GetData(), 0, response.GetPosition());
 			CHECK_TRUE(result.ReadString() == (fits ? TC("missing-library.so") : TC("")));
-			CHECK_TRUE(result.ReadString().empty());
+			CHECK_TRUE(result.ReadString() == (fits ? virtualPath.c_str() : TC("")));
 			result.ReadU32();
 			CHECK_TRUE(!result.GetLeft());
 			if (!fits)

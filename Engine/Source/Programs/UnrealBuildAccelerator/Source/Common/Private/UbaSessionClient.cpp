@@ -321,7 +321,7 @@ namespace uba
 			if (loaderPathsSize)
 				writer.WriteBytes(loaderPaths, loaderPathsSize);
 
-			StackBinaryReader<1024> reader;
+			StackBinaryReader<sizeof(CasKey) + 5 + MaxPath * 3> reader;
 			if (!msg.Send(reader, Stats().getBinaryMsg))
 				return false;
 
@@ -451,6 +451,8 @@ namespace uba
 		bool isShebang = false;
 		StringBuffer<512> virtualApplication;
 		if (!ReadModules(modules, isShebang, virtualApplication, process.GetId(), application, startInfo.workingDirStr))
+			return m_logger.Warning(TC("Failed to get modules from server for %.*s"), int(application.count), application.data);
+		if (modules.empty())
 		{
 			// Server can't parse this writtenFile as ELF/shebang/static-stub. Mirror local PrepareProcess: hand the staged path to the kernel and let it ENOEXEC.
 			if (!writtenFileBackedName.empty())
@@ -461,7 +463,7 @@ namespace uba
 				appEnv.virtualApplication = application.ToString();
 				return true;
 			}
-			return m_logger.Warning(TC("Failed to get modules from server for %.*s"), int(application.count), application.data);
+			return m_logger.Error(TC("Application %s not found"), application.data);
 		}
 		
 #if PLATFORM_LINUX
@@ -601,8 +603,8 @@ namespace uba
 
 		u32 serverSystemPathLen = reader.ReadU32();
 		u32 moduleCount = reader.ReadU32();
-		if (moduleCount == 0)
-			return m_logger.Error(TC("Application %s not found"), application.data);
+		if (moduleCount == ModuleListTooLarge)
+			return m_logger.Error(TC("Module list for %s exceeds the network reply capacity"), application.data);
 
 		while (moduleCount--)
 		{
