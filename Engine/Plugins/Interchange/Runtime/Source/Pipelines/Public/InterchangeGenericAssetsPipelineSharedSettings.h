@@ -141,35 +141,35 @@ public:
 	bool bImportSockets = true;
 
 	/** If enabled, normals in the imported mesh are ignored and recomputed. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (SubCategory = "Build"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead."))
 	bool bRecomputeNormals = true;
 
 	/** If enabled, tangents in the imported mesh are ignored and recomputed. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (SubCategory = "Build"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead."))
 	bool bRecomputeTangents = true;
 
 	/** If enabled, tangents are recomputed using MikkTSpace. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (SubCategory = "Build", editcondition = "bRecomputeTangents"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead.", editcondition = "bRecomputeTangents"))
 	bool bUseMikkTSpace = true;
 
 	/** If enabled, normals are computed using the surface area and the corner angle of the triangle as a ratio. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (SubCategory = "Build", editcondition = "bRecomputeNormals"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead.", editcondition = "bRecomputeNormals"))
 	bool bComputeWeightedNormals = false;
 
 	/** If true, tangents are stored at 16-bit vs 8-bit precision. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (SubCategory = "Build"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead."))
 	bool bUseHighPrecisionTangentBasis = false;
 
 	/** If true, UVs are stored at full floating-point precision. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (SubCategory = "Build"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead."))
 	bool bUseFullPrecisionUVs = false;
 
 	/** If enabled, UVs are converted to 16-bit by a legacy truncation process instead of the default rounding process. This may avoid differences when reimporting older content. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (SubCategory = "Build"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead."))
 	bool bUseBackwardsCompatibleF16TruncUVs = false;
 
 	/** If true, degenerate triangles are removed. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (SubCategory = "Build"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead."))
 	bool bRemoveDegenerates = false;
 
 	UE_DEPRECATED(5.8, "Use bConvertStaticsWithAnimatedTransformToSkeletals instead")

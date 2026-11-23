@@ -130,62 +130,62 @@ public:
 	 * If enabled, imported meshes will be rendered by Nanite at runtime. Make sure your meshes and materials meet the requirements for Nanite.
 	 * See also NaniteTriangleThreshold
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead."))
 	bool bBuildNanite = true;
 
 	/**
 	 * Minimum triangle count a mesh needs to have in order to get Nanite enabled for it when BuildNanite is enabled.
 	 * When zero it means Nanite will always be enabled for all meshes when BuildNanite is enabled.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build", EditCondition = "bBuildNanite"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead.", EditCondition = "bBuildNanite"))
 	int64 NaniteTriangleThreshold = 0;
 
 	/** If enabled, builds a reversed index buffer for each static mesh. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead."))
 	bool bBuildReversedIndexBuffer = false;
 	
 	/** If enabled, generates lightmap UVs for each static mesh. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead."))
 	bool bGenerateLightmapUVs = false;
 	
 	/** 
 	 * Determines whether to generate the distance field treating every triangle hit as a front face.  
 	 * When enabled, prevents the distance field from being discarded due to the mesh being open, but also lowers distance field ambient occlusion quality.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta=(SubCategory = "Build", DisplayName="Two-Sided Distance Field Generation"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta=(SubCategory = "Build", DisplayName="Two-Sided Distance Field Generation", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead."))
 	bool bGenerateDistanceFieldAsIfTwoSided = false;
 	
 	/* If enabled, imported static meshes are set up for use with physical material masks. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build", DisplayName="Enable Physical Material Mask"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead.", DisplayName="Enable Physical Material Mask"))
 	bool bSupportFaceRemap = false;
 	
 	/* When generating lightmaps, determines the amount of padding used to pack UVs. Set this value to the lowest-resolution lightmap you expect to use with the imported meshes. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead."))
 	int32 MinLightmapResolution = 64;
 	
 	/* Specifies the index of the UV channel that will be used as the source when generating lightmaps. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build", DisplayName="Source Lightmap Index"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead.", DisplayName="Source Lightmap Index"))
 	int32 SrcLightmapIndex = 0;
 	
 	/* Specifies the index of the UV channel that will store generated lightmap UVs. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build", DisplayName="Destination Lightmap Index"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead.", DisplayName="Destination Lightmap Index"))
 	int32 DstLightmapIndex = 1;
 	
 	/** The local scale applied when building the mesh. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build", DisplayName="Build Scale"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead.", DisplayName="Build Scale"))
 	FVector BuildScale3D = FVector(1.0);
 	
 	/** 
 	 * Scale to apply to the mesh when allocating the distance field volume texture.
 	 * The default scale is 1, which assumes that the mesh will be placed unscaled in the world.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead."))
 	float DistanceFieldResolutionScale = 1.0f;
 	
 	/**
 	 * If set, replaces the distance field for all imported meshes with the distance field of the specified Static Mesh.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead."))
 	TSoftObjectPtr<class UStaticMesh> DistanceFieldReplacementMesh = nullptr;
 	
 	/** 
@@ -194,7 +194,7 @@ public:
 	 * Set this to 0 to disable mesh card generation for this mesh.
 	 * The default is 12.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead."))
 	int32 MaxLumenMeshCards = 12;
 
 	//////	SKELETAL_MESHES_CATEGORY Properties //////
@@ -240,23 +240,23 @@ public:
 	TSoftObjectPtr<UPhysicsAsset> PhysicsAsset;
 
 	/** If enabled, imported skin weights use 16 bits instead of 8 bits. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes", meta = (SubCategory = "Build"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead."))
 	bool bUseHighPrecisionSkinWeights = false;
 
 	/** Threshold value that is used to decide whether two vertex positions are equal. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes", meta = (SubCategory = "Build"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead."))
 	float ThresholdPosition = 0.00002f;
 	
 	/** Threshold value that is used to decide whether two normals, tangents, or bi-normals are equal. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes", meta = (SubCategory = "Build"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead."))
 	float ThresholdTangentNormal = 0.00002f;
 	
 	/** Threshold value that is used to decide whether two UVs are equal. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes", meta = (SubCategory = "Build"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead."))
 	float ThresholdUV = 0.0009765625f;
 	
 	/** Threshold to compare vertex position equality when computing morph target deltas. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes", meta = (SubCategory = "Build"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead."))
 	float MorphThresholdPosition = 0.015f;
 
 	/**
@@ -264,7 +264,7 @@ public:
 	 * If set higher than the limit determined by the project settings, it has no effect.
 	 * If set to 0, the value is taken from the DefaultBoneInfluenceLimit project setting.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes", meta = (SubCategory = "Build"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes", meta = (SubCategory = "Build", DeprecatedProperty, DeprecationMessage = "Use the build settings of the preset asset instead."))
 	int32 BoneInfluenceLimit = 0;
 
 	//////	GEOMETRY_CACHES_CATEGORY Properties //////
