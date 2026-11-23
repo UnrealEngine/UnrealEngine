@@ -323,7 +323,8 @@ void FImgMediaLoader::TickFrame()
 
 	// Debug overlay reads the snapshot used by the previous frame's workers.
 	// Invalidate after so the next frame's first GetSnapshot() rebuilds.
-	if (CVarImgMediaMipMapDebugEnable.GetValueOnGameThread())
+	// A player on a local media clock can be ticked from another thread; the overlay is game thread only.
+	if (IsInGameThread() && CVarImgMediaMipMapDebugEnable.GetValueOnGameThread())
 	{
 		TileVisibilityResolver->AddVisibilitySnapshotDebugOverlay();
 	}
@@ -332,7 +333,7 @@ void FImgMediaLoader::TickFrame()
 	// Paused-Refresh: drive Update here to detect tile visibility changes and trigger refresh.
 	// Note: a 1-frame sequence is functionally paused, so it will go through the paused refresh path.
 	const bool bShouldRefresh = bIsPaused || GetNumImages() == 1;
-	if (bShouldRefresh && LastRequestedFrame != INDEX_NONE && CVarImgMediaPausedRefreshEnabled.GetValueOnGameThread())
+	if (bShouldRefresh && LastRequestedFrame != INDEX_NONE && CVarImgMediaPausedRefreshEnabled.GetValueOnAnyThread())
 	{
 		Update(LastRequestedFrame, 0.0f, LastRequestedLoop);
 	}
