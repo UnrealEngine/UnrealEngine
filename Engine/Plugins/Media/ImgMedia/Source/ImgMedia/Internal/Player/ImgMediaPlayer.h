@@ -60,6 +60,8 @@ public:
 	virtual IMediaControls& GetControls() override;
 	virtual FString GetInfo() const override;
 	virtual FVariant GetMediaInfo(FName InfoName) const override;
+	/** Adds an ImgMedia section: visible mips and tiles, skip level, repeated and substituted frames, and bandwidth. */
+	virtual void GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const override;
 	virtual FGuid GetPlayerPluginGUID() const override;
 	virtual IMediaSamples& GetSamples() override;
 	virtual FString GetStats() const override;
@@ -122,6 +124,8 @@ public:
 	virtual EFetchBestSampleResult FetchBestVideoSampleForTimeRange(const TRange<FMediaTimeStamp>& TimeRange, TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& OutSample, bool bReverse, bool bConsistentResult) override;
 	virtual bool PeekVideoSampleTime(FMediaTimeStamp & TimeStamp) override;
 	virtual bool DiscardVideoSamples(const TRange<FMediaTimeStamp>& TimeRange, bool bReverse) override;
+	/** Frames the clock advanced past that were never delivered, see FImgMediaLoader::GetNumSkippedFrames. */
+	virtual uint32 GetNumDroppedVideoSamples(bool bInClearToZero) override;
 	//~ End IMediaSamples
 
 	//~ Begin IMediaTiledSequence

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Containers/LruCache.h"
 #include "Containers/Queue.h"
+#include "Containers/RingBuffer.h"
 #include "IMediaEventSink.h"
 #include "IMediaSamples.h"
 #include "IMediaTextureSample.h"
@@ -14,6 +15,12 @@
 #include "Templates/SharedPointer.h"
 
 #include <atomic>
+
+/**
+ * Whether the loader measures how well it keeps up with the playback clock: frame delivery counts and read bandwidth.
+ * Includes non-Shipping game builds, where playback problems need diagnosing as much as in the editor.
+ */
+#define IMGMEDIA_PLAYBACK_STATS (WITH_EDITOR || !UE_BUILD_SHIPPING)
 
 class FImgMediaGlobalCache;
 class FImgMediaLoaderWork;
@@ -26,6 +33,7 @@ class IQueuedWork;
 
 struct FImgMediaFrame;
 struct FImgMediaFrameInfo;
+struct FMediaPlaybackInfoSection;
 struct FNativeMediaSourceColorSettings;
 
 /**
@@ -73,6 +81,51 @@ private:
 	/** Circular index for work time cache calculation. */
 	int32 ReadTimeCacheIndex;
 };
+
+#if IMGMEDIA_PLAYBACK_STATS
+
+/**
+ * How well the loader keeps up with the playback clock, observed at FetchBestVideoSampleForTimeRange: the one point where
+ * the sequence either hands the player the frame the clock asks for or does not.
+ */
+struct FImgMediaLoaderPlaybackStats
+{
+	/**
+	 * Frames the clock advanced past that were never delivered because they did not finish loading in time, not counting
+	 * the ones the skip level leaves out on purpose (see SkipFramesLevel). Reported as the media player's dropped video
+	 * samples, see GetNumSkippedFrames.
+	 */
+	int64 NumSkippedFrames = 0;
+
+	/**
+	 * Deliveries of the frame already delivered, for a new time slot: the frame stays on screen twice as long, and the
+	 * next delivery usually skips one. Uneven pacing shows as matching repeated and dropped counts.
+	 */
+	int64 NumRepeatedFrames = 0;
+
+	/** Deliveries where the frame the clock asked for was not cached, so an earlier one was shown instead. */
+	int64 NumSubstitutedFrames = 0;
+
+	/** Unwrapped index of the last delivered frame, see UpdatePlaybackStatsOnDelivery. Can be negative when playing in reverse. */
+	int64 LastDeliveredIndex = 0;
+
+	/** Frames the last delivered frame stood for: the frame stride at the skip level it was delivered at. */
+	int32 LastFrameStride = 1;
+
+	/** Whether the sequence looped when the last frame was delivered, which decides what LastDeliveredIndex counts. */
+	bool bWasLooping = false;
+
+	/** Whether a frame was delivered since the last Reset, i.e. whether LastDeliveredIndex is set. */
+	bool bHasDeliveredFrame = false;
+
+	/** Clears all counts. Call where a discontinuity, ex: a seek, makes the gap to the last delivered frame meaningless. */
+	void Reset()
+	{
+		*this = FImgMediaLoaderPlaybackStats();
+	}
+};
+
+#endif // IMGMEDIA_PLAYBACK_STATS
 
 /**
  * Loads image sequence frames from disk.
@@ -124,13 +177,30 @@ public:
 	 */
 	uint64 GetBitRate() const;
 
-#if WITH_EDITOR
+#if IMGMEDIA_PLAYBACK_STATS
 	/** Get the number of bytes read per second from the last frame read. */
 	float GetCurrentBandwidth() const { return Bandwidth.Current; }
 	/** Get the effective bandwidth. */
 	float GetEffectiveBandwidth() const { return Bandwidth.Effective; }
 	/** Get the minimum number of bytes per second needed to read all mip levels. */
 	float GetRequiredBandwidth() const { return Bandwidth.Required; }
+
+	/**
+	 * Add the loader's playback diagnostics to a playback info section: visible mips and tiles, skip level, frame delivery
+	 * counts and bandwidth. Game thread.
+	 *
+	 * @param OutSection Section to add rows to.
+	 */
+	void GetPlaybackInfo(FMediaPlaybackInfoSection& OutSection) const;
+
+	/**
+	 * Get the frames the clock advanced past that were never delivered, for the media player's dropped video samples. The
+	 * media player facade leaves out the ones an engine frame covers beyond the one it shows. Game thread.
+	 *
+	 * @param bInClearToZero Whether to restart the count from zero.
+	 * @return The count since the last seek or flush, or since it was last cleared.
+	 */
+	uint32 GetNumSkippedFrames(bool bInClearToZero);
 #endif
 
 	/**
@@ -773,8 +843,48 @@ private:
 	/** When SkipFramesLevel changes, the value of SkipFramesCounter will reset to this. */
 	const int32 SkipFramesCounterNewLevelValue = 5;
 
-#if WITH_EDITOR
+#if IMGMEDIA_PLAYBACK_STATS
+	/**
+	 * Records a frame being handed to the player, and how many frames the clock passed over to get to it.
+	 *
+	 * @param InUnwrappedIndex Index of the delivered frame, counting the frames of the previous loops when looping.
+	 * @param bInIsLooping Whether the sequence loops, which decides what InUnwrappedIndex counts.
+	 * @param InFrameStride Frames between the ones loaded at the current skip level, see SkipFramesLevel: 1 when not skipping.
+	 * @param InPlayRate Current play rate, or the last one while paused, which decides the direction the clock advances in.
+	 * @param bInWantedFrameWasCached False when the frame the clock asked for was missing and this is a substitute.
+	 */
+	void UpdatePlaybackStatsOnDelivery(int64 InUnwrappedIndex, bool bInIsLooping, int32 InFrameStride, float InPlayRate, bool bInWantedFrameWasCached);
+
 	/** Bandwidth estimation. */
 	FImgMediaLoaderBandwidth Bandwidth;
+
+	/** Frame delivery counts. Written on the game thread in FetchBestVideoSampleForTimeRange. */
+	FImgMediaLoaderPlaybackStats PlaybackStats;
+
+	/** A frame read, for the average load speed. */
+	struct FRecentLoad
+	{
+		/** FPlatformTime::Seconds when the read completed. */
+		double Time;
+
+		/** Bytes the read loaded. */
+		double NumBytes;
+
+		/** Seconds the read and decode took. */
+		double WorkSeconds;
+	};
+
+	/** How long a time the playback info averages the load speed over, and how often it shows a new value. */
+	static constexpr double LoadSpeedWindowSeconds = 1.0;
+	static constexpr double LoadSpeedRefreshSeconds = 0.25;
+
+	/** The reads completed in the last LoadSpeedWindowSeconds, oldest first. Written by the workers under CriticalSection. */
+	TRingBuffer<FRecentLoad> RecentLoads;
+
+	/** Load speed the playback info shows, in bytes per second, or a negative value without reads. Under CriticalSection. */
+	mutable double ShownLoadSpeed = -1.0;
+
+	/** FPlatformTime::Seconds when ShownLoadSpeed was last computed. Under CriticalSection. */
+	mutable double ShownLoadSpeedTime = 0.0;
 #endif
 };

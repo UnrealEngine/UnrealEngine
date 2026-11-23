@@ -12,6 +12,7 @@
 #include "ImgMediaLoaderUtils.h"
 #include "ImgMediaLoaderWork.h"
 #include "ImgMediaPrivate.h"
+#include "MediaPlayerPlaybackInfo.h"
 #include "Misc/FrameRate.h"
 #include "Misc/Paths.h"
 #include "Misc/QueuedThreadPool.h"
@@ -280,7 +281,7 @@ FImgMediaLoader::FImgMediaLoader(const TSharedRef<FImgMediaScheduler, ESPMode::T
 	, bIsSkipFramesEnabled(false)
 	, SkipFramesCounter(0)
 	, SkipFramesLevel(0)
-#if WITH_EDITOR
+#if IMGMEDIA_PLAYBACK_STATS
 	, Bandwidth()
 #endif
 {
@@ -423,6 +424,14 @@ void FImgMediaLoader::ResetFetchLogic()
 
 	SkipFramesCounter = 0;
 	SkipFramesLevel = 0;
+
+#if IMGMEDIA_PLAYBACK_STATS
+	// A seek or flush moves the play head anywhere, so the gap to the last delivered frame no longer measures anything.
+	{
+		FScopeLock Lock(&CriticalSection);
+		PlaybackStats.Reset();
+	}
+#endif
 }
 
 bool FImgMediaLoader::HasMipsOrTilesEnabled() const
@@ -440,7 +449,7 @@ void FImgMediaLoader::SetIsPlaybackBlocking(bool bIsBlocking)
 void FImgMediaLoader::SetIsPaused(bool bInIsPaused)
 {
 	const bool bWasPaused = bIsPaused.exchange(bInIsPaused, std::memory_order_relaxed);
-#if WITH_EDITOR
+#if IMGMEDIA_PLAYBACK_STATS
 	if (bInIsPaused && !bWasPaused)
 	{
 		// Read times from before a pause say nothing about reading after it, so start them over.
@@ -619,6 +628,9 @@ IMediaSamples::EFetchBestSampleResult FImgMediaLoader::FetchBestVideoSampleForTi
 		// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 		// Anything?
+#if IMGMEDIA_PLAYBACK_STATS
+		const int64 ClockUnwrappedIdx = MaxIdx;
+#endif
 		int32 MaxLoopIdx;
 		if (bIsLoopingEnabled)
 		{
@@ -637,6 +649,9 @@ IMediaSamples::EFetchBestSampleResult FImgMediaLoader::FetchBestVideoSampleForTi
 			// Clamp this between [0..N-1], but keep a look out for any loop index that might persist from an earlier looping state
 			MaxIdx = FMath::Clamp(MaxIdx, StartLoopIndex * NumFrames, StartLoopIndex * NumFrames + NumFrames - 1) - StartLoopIndex * NumFrames;
 		}
+#if IMGMEDIA_PLAYBACK_STATS
+		const int64 ClockFrameIdx = MaxIdx;
+#endif
 
 		const TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>* Frame;
 
@@ -656,6 +671,10 @@ IMediaSamples::EFetchBestSampleResult FImgMediaLoader::FetchBestVideoSampleForTi
 
 		// Get a frame if we have one available right now...
 		Frame = GetCachedFrame(MaxIdx);
+
+#if IMGMEDIA_PLAYBACK_STATS
+		const bool bWantedFrameWasCached = (Frame != nullptr) && (*Frame).IsValid();
+#endif
 
 		// Exact clock frame not cached? Substitute the nearest one - but never while blocking,
 		// where the facade needs the exact frame (or NoSample, to block until it loads).
@@ -732,6 +751,13 @@ IMediaSamples::EFetchBestSampleResult FImgMediaLoader::FetchBestVideoSampleForTi
 			Sample->Initialize(*Frame->Get(), SequenceDim, QueuedSampleFetch.LastTimeStamp, QueuedSampleFetch.LastDuration, GetNumMipLevels(), TilingDescription, SourceColorSettings);
 
 			OutSample = Sample;
+
+#if IMGMEDIA_PLAYBACK_STATS
+			// Unwrapped from the clock's own position, so steps across a loop point, or over whole loops, keep their length.
+			// The delivered frame can differ from the clock's: aligned to the skip grid, or an older substitute.
+			UpdatePlaybackStatsOnDelivery(bIsLoopingEnabled ? ClockUnwrappedIdx + (MaxIdx - ClockFrameIdx) : MaxIdx, bIsLoopingEnabled, FrameStride, PlayRate, bWantedFrameWasCached);
+#endif
+
 			CSV_EVENT(ImgMedia, TEXT("LoaderFetchHit %" INT64_FMT " %" INT64_FMT "-%" INT64_FMT), MaxIdx, UnwrappedStartIndex% NumFrames, UnwrappedEndIndex% NumFrames);
 			return IMediaSamples::EFetchBestSampleResult::Ok;
 		}
@@ -743,6 +769,7 @@ IMediaSamples::EFetchBestSampleResult FImgMediaLoader::FetchBestVideoSampleForTi
 			{
 				HandleGlobalCacheFrameEviction();
 			}
+
 		}
 		CSV_EVENT(ImgMedia, TEXT("LoaderFetchMiss %" INT64_FMT "-%" INT64_FMT), UnwrappedStartIndex % NumFrames, UnwrappedEndIndex % NumFrames);
 	}
@@ -1170,7 +1197,7 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 		TilingDescription.TileSize = FirstFrameInfo.TileDimensions;
 	}
 
-#if WITH_EDITOR
+#if IMGMEDIA_PLAYBACK_STATS
 	// Get required bandwidth needed for all mips and tiles.
 	float FrameTime = SequenceFrameRate.AsInterval();
 	if (FrameTime > 0)
@@ -1661,11 +1688,18 @@ void FImgMediaLoader::NotifyWorkComplete(FImgMediaLoaderWork& CompletedWork, int
 
 		WorkPool.Push(&CompletedWork);
 
-#if WITH_EDITOR
+#if IMGMEDIA_PLAYBACK_STATS
 		// Update bandwidth. (Keep inside CriticalSection)
 		if (Frame.IsValid() && WorkTime > 0.0)
 		{
 			Bandwidth.Update(Frame, WorkTime);
+
+			const double Now = FPlatformTime::Seconds();
+			RecentLoads.Add({ Now, static_cast<double>(Bandwidth.Current) * WorkTime, WorkTime });
+			while (RecentLoads.First().Time < Now - LoadSpeedWindowSeconds)
+			{
+				RecentLoads.PopFront();
+			}
 		}
 #endif
 
@@ -1819,6 +1853,131 @@ void FImgMediaLoader::UpdateBandwidthThrottling()
 		SkipFramesLevel = 0;
 	}
 }
+
+#if IMGMEDIA_PLAYBACK_STATS
+
+void FImgMediaLoader::UpdatePlaybackStatsOnDelivery(int64 InUnwrappedIndex, bool bInIsLooping, int32 InFrameStride, float InPlayRate, bool bInWantedFrameWasCached)
+{
+	if (!bInWantedFrameWasCached)
+	{
+		++PlaybackStats.NumSubstitutedFrames;
+	}
+
+	// While paused, the same frame is fetched again when its tiles change: the clock did not advance, so nothing repeats. A
+	// single frame sequence is refreshed the same way while playing. Indices with and without looping are not comparable.
+	if (PlaybackStats.bHasDeliveredFrame && PlaybackStats.bWasLooping == bInIsLooping && !bIsPaused.load(std::memory_order_relaxed) && GetNumImages() > 1)
+	{
+		// Indices go down at a negative play rate, so the distance in the play direction counts the unseen frames.
+		const int64 Step = (InPlayRate >= 0.0f) ? (InUnwrappedIndex - PlaybackStats.LastDeliveredIndex) : (PlaybackStats.LastDeliveredIndex - InUnwrappedIndex);
+
+		if (Step == 0)
+		{
+			++PlaybackStats.NumRepeatedFrames;
+		}
+		else if (Step > PlaybackStats.LastFrameStride)
+		{
+			// The frames between skip-level grid frames are not loaded on purpose: they show as a frame rate below the
+			// sequence's, and as the skip level. The last frame delivered stood for its stride's frames, so only the frames
+			// past those were missed.
+			PlaybackStats.NumSkippedFrames += Step - PlaybackStats.LastFrameStride;
+		}
+	}
+
+	PlaybackStats.LastDeliveredIndex = InUnwrappedIndex;
+	PlaybackStats.LastFrameStride = FMath::Max(InFrameStride, 1);
+	PlaybackStats.bWasLooping = bInIsLooping;
+	PlaybackStats.bHasDeliveredFrame = true;
+}
+
+
+uint32 FImgMediaLoader::GetNumSkippedFrames(bool bInClearToZero)
+{
+	FScopeLock Lock(&CriticalSection);
+	const uint32 NumSkippedFrames = static_cast<uint32>(PlaybackStats.NumSkippedFrames);
+	if (bInClearToZero)
+	{
+		PlaybackStats.NumSkippedFrames = 0;
+	}
+	return NumSkippedFrames;
+}
+
+
+void FImgMediaLoader::GetPlaybackInfo(FMediaPlaybackInfoSection& OutSection) const
+{
+	// Taken before the loader lock, like the tile visibility debug overlay: the resolver's providers take locks that are
+	// otherwise acquired in the opposite order.
+	TArray<int32> VisibleMips;
+	int32 NumVisibleTiles = 0;
+	const bool bHasVisibilityProviders = TileVisibilityResolver.IsValid() && TileVisibilityResolver->HasProviders();
+	if (bHasVisibilityProviders)
+	{
+		if (const TSharedPtr<FMediaTileVisibilityRequest, ESPMode::ThreadSafe> Snapshot = TileVisibilityResolver->GetSnapshot())
+		{
+			for (const TPair<int32, FMediaTileSelection>& MipTiles : Snapshot->VisibleTiles)
+			{
+				VisibleMips.Add(MipTiles.Key);
+				NumVisibleTiles += MipTiles.Value.NumVisibleTiles();
+			}
+			VisibleMips.Sort();
+		}
+	}
+
+	FImgMediaLoaderPlaybackStats Stats;
+	int32 CurrentSkipFramesLevel = 0;
+	double LoadSpeed = -1.0;
+	float RequiredBandwidth = 0.0f;
+	{
+		FScopeLock Lock(&CriticalSection);
+		Stats = PlaybackStats;
+		CurrentSkipFramesLevel = SkipFramesLevel;
+		RequiredBandwidth = Bandwidth.Required;
+
+		// One read's speed changes with every read, too fast to read: show the average over the last reads, refreshed at a
+		// readable pace.
+		const double Now = FPlatformTime::Seconds();
+		if (Now - ShownLoadSpeedTime >= LoadSpeedRefreshSeconds)
+		{
+			double NumBytes = 0.0;
+			double WorkSeconds = 0.0;
+			for (int32 Index = 0; Index < RecentLoads.Num(); ++Index)
+			{
+				if (RecentLoads[Index].Time >= Now - LoadSpeedWindowSeconds)
+				{
+					NumBytes += RecentLoads[Index].NumBytes;
+					WorkSeconds += RecentLoads[Index].WorkSeconds;
+				}
+			}
+			ShownLoadSpeed = (WorkSeconds > 0.0) ? NumBytes / WorkSeconds : -1.0;
+			ShownLoadSpeedTime = Now;
+		}
+		LoadSpeed = ShownLoadSpeed;
+	}
+
+	if (GetNumMipLevels() > 1 || IsTiled())
+	{
+		// Without a visibility provider, the loader loads every mip and tile.
+		const FString MipsValue = !bHasVisibilityProviders ? FString::Printf(TEXT("all of %d"), GetNumMipLevels())
+			: VisibleMips.IsEmpty() ? FString(TEXT("none"))
+			: FString::Printf(TEXT("%s of %d"), *FString::JoinBy(VisibleMips, TEXT(","), [](int32 Mip) { return FString::FromInt(Mip); }), GetNumMipLevels());
+		OutSection.AddRow(TEXT("Mips"), MipsValue);
+		OutSection.AddRow(TEXT("Tiles"), !bHasVisibilityProviders ? FString(TEXT("all")) : FString::FromInt(NumVisibleTiles));
+	}
+
+	OutSection.AddRow(TEXT("Skip level"), FString::FromInt(CurrentSkipFramesLevel),
+		(CurrentSkipFramesLevel > 0) ? EMediaPlaybackInfoStatus::Warning : EMediaPlaybackInfoStatus::Normal);
+	OutSection.AddRow(TEXT("Repeated"), FString::Printf(TEXT("%lld"), Stats.NumRepeatedFrames),
+		(Stats.NumRepeatedFrames > 0) ? EMediaPlaybackInfoStatus::Warning : EMediaPlaybackInfoStatus::Normal);
+	OutSection.AddRow(TEXT("Substituted"), FString::Printf(TEXT("%lld"), Stats.NumSubstitutedFrames),
+		(Stats.NumSubstitutedFrames > 0) ? EMediaPlaybackInfoStatus::Warning : EMediaPlaybackInfoStatus::Normal);
+
+	constexpr double BytesPerMegabyte = 1000.0 * 1000.0;
+	// No status: the speed is of one read at a time, and the loader reads several frames at once, so reads slower than what
+	// the sequence needs do not mean playback falls behind. "-" when nothing was read in the last second, ex: all cached.
+	const FString LoadValue = (LoadSpeed >= 0.0) ? FString::Printf(TEXT("%.0f"), LoadSpeed / BytesPerMegabyte) : FString(TEXT("-"));
+	OutSection.AddRow(TEXT("MB/s load/need"), FString::Printf(TEXT("%s/%.0f"), *LoadValue, RequiredBandwidth / BytesPerMegabyte));
+}
+
+#endif // IMGMEDIA_PLAYBACK_STATS
 
 const TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>* FImgMediaLoader::GetCachedFrame(int32 InFrameNumber)
 {
