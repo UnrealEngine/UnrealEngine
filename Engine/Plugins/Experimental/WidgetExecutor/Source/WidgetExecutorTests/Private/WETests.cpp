@@ -81,6 +81,17 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 		return Request;
 	}
 
+	/**
+	 * Whether the pointer reaches Widget yet. The OS does not always report a window under the cursor in the frame
+	 * it opens, as on Mac, so a test that clicks in a window it just opened waits for this first.
+	 */
+	static bool PointerReaches(const TSharedPtr<SWidget>& Widget)
+	{
+		FWidgetExecutorHoverRequest Request;
+		Request.Ref = RefOf(Widget);
+		return !Executor().Hover(Request).WasRefused();
+	}
+
 	static FWidgetExecutorTypeRequest TypeInto(const TSharedPtr<SWidget>& Widget, const TCHAR* Text)
 	{
 		FWidgetExecutorTypeRequest Request;
@@ -1217,8 +1228,12 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 					];
 				FSlateApplication::Get().AddWindow(ExtraWindow.ToSharedRef());
 				ExtraWindow->MoveWindowTo(FVector2D(550.0, 100.0));
+				ExtraWindow->BringToFront();
 				FSlateApplication::Get().Tick();
-
+			})
+			.Until([Combo]() { return PointerReaches(Combo->ComboBox); })
+			.Then([Combo]()
+			{
 				TArray<TSharedRef<SWindow>> Windows;
 				FSlateApplication::Get().GetAllVisibleWindowsOrdered(Windows);
 				Combo->WindowCountBefore = Windows.Num();
@@ -1312,8 +1327,12 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 				FSlateApplication::Get().AddWindow(Combo->Window.ToSharedRef());
 				ExtraWindow = Combo->Window;
 				Combo->Window->MoveWindowTo(FVector2D(550.0, 100.0));
+				Combo->Window->BringToFront();
 				FSlateApplication::Get().Tick();
-
+			})
+			.Until([Combo]() { return PointerReaches(Combo->ComboBox); })
+			.Then([Combo]()
+			{
 				FWidgetExecutorSelectOptionRequest Request;
 				Request.Ref = RefOf(Combo->ComboBox);
 				Request.Option = TEXT("Cached Beta");
