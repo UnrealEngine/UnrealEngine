@@ -184,6 +184,12 @@ public:
 		return ObjectToRecord.Get();
 	}
 
+	/** Returns the guid of the binding this recorder records to. */
+	const FGuid& GetObjectGuid() const
+	{
+		return ObjectGuid;
+	}
+
 	UMovieSceneTrackRecorderSettings* GetTrackRecorderSettings()
 	{
 		return  Settings.Get();

@@ -3,6 +3,7 @@
 #include "TakesUtils.h"
 #include "AssetRegistry/AssetData.h"
 
+#include "Components/SceneComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "LevelSequence.h"
@@ -188,6 +189,12 @@ UWorld* GetFirstPIEWorld()
 	}
 
 	return nullptr;
+}
+
+bool IsAttachParentOwnedByAnotherActor(const USceneComponent& InComponent)
+{
+	const USceneComponent* AttachParent = InComponent.GetAttachParent();
+	return AttachParent && AttachParent->GetOwner() != InComponent.GetOwner();
 }
 
 void ClampPlaybackRangeToEncompassAllSections(UMovieScene* InMovieScene, bool bUpperBoundOnly)

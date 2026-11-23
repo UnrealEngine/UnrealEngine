@@ -7,24 +7,16 @@
 #include "MovieScene.h"
 #include "LevelSequence.h"
 #include "TakeTrackRecordersUtils.h"
+#include "TakesUtils.h"
 #include "ActorSequenceInformation.h"
 #include "Components/SceneComponent.h"
-#include "HAL/IConsoleManager.h"
+#include "GameFramework/Actor.h"
 #include "Trace/TakeTrackRecordersTracing.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScene3DAttachTrackRecorder)
 
 namespace UE::Private::AttachTrackRecorder
 {
-
-static bool bRecordComponentAttachments = true;
-
-static FAutoConsoleVariableRef CVarRecordComponentAttachments(
-	TEXT("TakeRecorder.RecordComponentAttachments"),
-	bRecordComponentAttachments,
-	TEXT("When true, attachment changes of scene components added at runtime or as instances are recorded as attach tracks on their component bindings.\n")
-	TEXT("Applies to recorders created after the change, so set it before a take starts."),
-	ECVF_Default);
 
 /** Returns true if InComponent is created by its actor's construction script rather than copied from a template. */
 static bool IsCreatedByConstructionScript(const UActorComponent& InComponent)
@@ -60,16 +52,26 @@ bool FMovieScene3DAttachTrackRecorderFactory::CanRecordObject(UObject* InObjectT
 	if (const USceneComponent* SceneComponent = Cast<USceneComponent>(InObjectToRecord))
 	{
 		const AActor* Owner = SceneComponent->GetOwner();
-		if (!UE::Private::AttachTrackRecorder::bRecordComponentAttachments || !Owner)
+		if (!UE::TakeTrackRecordersUtils::Private::IsRecordingComponentAttachments() || !Owner)
 		{
 			return false;
 		}
 
-		// The actor's own attach recorder covers its root component. Default subobjects and construction script components are recreated
-		// with their class's attachment when the spawnable spawns, so only components added at runtime or as instances are recorded.
-		return SceneComponent != Owner->GetRootComponent()
-			&& !SceneComponent->IsDefaultSubobject()
-			&& !UE::Private::AttachTrackRecorder::IsCreatedByConstructionScript(*SceneComponent);
+		// The actor's own attach recorder covers its root component.
+		if (SceneComponent == Owner->GetRootComponent())
+		{
+			return false;
+		}
+
+		// Default subobjects and construction script components are recreated with their class's attachment when the spawnable spawns, so
+		// they only need recording while attached to another actor. One that attaches to another actor after its recorders are created is
+		// given an attach recorder then by its actor source.
+		if (SceneComponent->IsDefaultSubobject() || UE::Private::AttachTrackRecorder::IsCreatedByConstructionScript(*SceneComponent))
+		{
+			return TakesUtils::IsAttachParentOwnedByAnotherActor(*SceneComponent);
+		}
+
+		return true;
 	}
 
 	return InObjectToRecord->IsA<AActor>();

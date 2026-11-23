@@ -7,6 +7,7 @@
 #include "IMovieSceneTrackRecorderHost.generated.h"
 
 class ULevelSequence;
+class USceneComponent;
 
 UENUM(BlueprintType)
 enum class ETakeRecorderAttachRecordBehaviour : uint8
@@ -206,4 +207,20 @@ public:
 
 	/**/
 	virtual FMovieSceneSequenceID GetSequenceID() const = 0;
+
+	/**
+	 * Returns true if this host records its components into a spawnable template that detaches each one from any parent owned by another actor,
+	 * so a component plays back under the parent the template gives it wherever no attach section applies. Hosts that do not return false, and
+	 * their components keep recording their live relative transform.
+	 */
+	virtual bool DoesSpawnableTemplateDetachFromOtherActors() const
+	{
+		return false;
+	}
+
+	/** Returns true if this host has an attach track recorder recording InComponent. Hosts that never give components their own one return false. */
+	virtual bool HasComponentAttachTrackRecorder(const USceneComponent& InComponent) const
+	{
+		return false;
+	}
 };

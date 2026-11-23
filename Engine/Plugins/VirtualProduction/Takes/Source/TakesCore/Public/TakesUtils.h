@@ -21,6 +21,7 @@ class UMovieSceneTrack;
 class UTakeRecorderSource;
 class UWorld;
 class ULevelSequence;
+class USceneComponent;
 
 namespace UE::MovieScene
 {
@@ -58,6 +59,12 @@ namespace TakesUtils
 	 */
 
 	TAKESCORE_API UWorld* GetFirstPIEWorld();
+
+	/**
+	 * Returns true if InComponent has an attach parent that is owned by a different actor to InComponent's owner, such as a weapon mesh
+	 * attached to a socket on the pawn holding it.
+	 */
+	TAKESCORE_API bool IsAttachParentOwnedByAnotherActor(const USceneComponent& InComponent);
 
 	TAKESCORE_API void ClampPlaybackRangeToEncompassAllSections(UMovieScene* InMovieScene, bool bUpperBoundOnly);
 

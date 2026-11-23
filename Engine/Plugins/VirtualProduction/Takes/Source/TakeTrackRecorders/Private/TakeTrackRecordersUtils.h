@@ -31,4 +31,7 @@ USceneComponent* GetAttachment(USceneComponent* InComponent, FName& SocketName, 
  */
 AActor* GetAttachment(AActor* InActor, FName& SocketName, FName& ComponentName);
 
+/** Returns true if attachment changes of scene components are recorded as attach tracks, as set by TakeRecorder.RecordComponentAttachments. */
+bool IsRecordingComponentAttachments();
+
 } // namespace UE::TakeTrackRecordersUtils::Private

@@ -168,6 +168,7 @@ void UMovieSceneSpawnTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& 
 		bSetFirstKey = false;
 		FSpawnProperty Property(FrameNumber, bSpawned);
 		SpawnSerializer.WriteFrameData(SpawnSerializer.FramesWritten, Property);
+		bWasSpawned = bSpawned;
 	}
 
 	if (!LastChannelSpawnState.IsSet() || LastChannelSpawnState.GetValue() != bSpawned)

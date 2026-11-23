@@ -5,6 +5,8 @@
 #include "TakeRecorderSource.h"
 #include "TakeRecorderSourceProperty.h"
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/Ticker.h"
 #include "UObject/SoftObjectPath.h"
@@ -344,6 +346,10 @@ protected:
 	UE_API FTransform GetRecordedActorAnimationInitialRootTransform(class AActor* OtherActor) const override;
 	/** Returns the root level sequence being recorded into */
 	ULevelSequence* GetRootLevelSequence() const override { return RootLevelSequence; };
+	/** Returns true when recording to a spawnable, whose template PostProcessCreatedObjectTemplateImpl detaches from other actors' components. */
+	UE_API bool DoesSpawnableTemplateDetachFromOtherActors() const override;
+	/** Returns true if one of this source's track recorders is an attach track recorder recording InComponent. */
+	UE_API bool HasComponentAttachTrackRecorder(const USceneComponent& InComponent) const override;
 	// ~IMovieSceneTrackRecorderHost Interface
 	
 	/** Initializes an instance of the specified class if we don't already have it in our Settings array. */
@@ -464,8 +470,13 @@ private:
 	 * @param OutArray - Set of components to add found components to.
 	 * @param bUpdateReferencedActorList - If true will add any external Actors referenced to the NewReferencedActors list, and log them.
 	 * @param bLogSkippedComponents - If true, log each component skipped because of its owner, the DoNotRecordTag or a CanRecord delegate. Each component is logged at most once per recording.
+	 * @param OutComponentsAttachedToAnotherActor - If set, the collected non root components attached to another actor's component are appended to it.
 	 */
-	void CollectAllComponents(TSet<TWeakObjectPtr<UActorComponent>>& OutArray, bool bUpdateReferencedActorList, bool bLogSkippedComponents);
+	void CollectAllComponents(
+		TSet<TWeakObjectPtr<UActorComponent>>& OutArray,
+		bool bUpdateReferencedActorList,
+		bool bLogSkippedComponents,
+		TArray<TObjectPtr<USceneComponent>>* OutComponentsAttachedToAnotherActor = nullptr);
 
 	/**
 	 * Counterpart of GetSceneComponents that controls logging of skipped components separately from updating the referenced actor list.
@@ -479,12 +490,21 @@ private:
 
 	/**
 	 * Counterpart of GetActorComponents that reuses a member array and lets the caller turn off logging. Used by CollectAllComponents.
+	 * Also collects the attach children of each non root scene component that heads a hierarchy outside the root's, being unattached or
+	 * attached to another actor's component, as CollectSceneComponents only walks the root's hierarchy.
 	 *
 	 * @param OnActor - The actor to collect components from.
 	 * @param OutArray - The output list of actor components that were collected from OnActor.
+	 * @param bUpdateReferencedActorList - If true will add any external Actors referenced from the hierarchies outside the root's to the NewReferencedActors list, and log them.
 	 * @param bLogSkippedComponents - If true, log messages for each component that is skipped. Each component is logged at most once per recording.
+	 * @param OutComponentsAttachedToAnotherActor - If set, the collected non root components attached to another actor's component are appended to it.
 	 */
-	void CollectActorComponents(AActor* OnActor, TSet<TWeakObjectPtr<UActorComponent>>& OutArray, bool bLogSkippedComponents);
+	void CollectActorComponents(
+		AActor* OnActor,
+		TSet<TWeakObjectPtr<UActorComponent>>& OutArray,
+		bool bUpdateReferencedActorList,
+		bool bLogSkippedComponents,
+		TArray<TObjectPtr<USceneComponent>>* OutComponentsAttachedToAnotherActor = nullptr);
 
 	/**
 	 * Walks the hierarchy from the given InFromComponent and adds all parents to the OutAttachedParentActors set.
@@ -498,8 +518,39 @@ private:
 	 */
 	void TickParentHierarchyReferences(const FQualifiedFrameTime& CurrentSequenceTime);
 
+	/**
+	 * Tick and check the attach parents of InComponentsAttachedToAnotherActor, the components collected this tick that are attached to another actor's
+	 * component. A component whose attach parent changed and whose attachment can be recorded is given an attach recorder if it has none, and new
+	 * sources are created for its parents as for the target's own. Does nothing in None mode.
+	 * Must only be called during a recording as part of the tick.
+	 */
+	void TickComponentAttachments(TConstArrayView<TObjectPtr<USceneComponent>> InComponentsAttachedToAnotherActor, const FQualifiedFrameTime& CurrentSequenceTime);
+
+	/**
+	 * Creates and starts an attach track recorder for InComponent if it has none and the host allows one. InComponent must already be accepted by
+	 * FMovieScene3DAttachTrackRecorderFactory::CanRecordObject. The recorder records to the binding of the component's other recorders, so nothing
+	 * is created for a component that has none, or whose attach recorder the user turned off.
+	 * @return True if InComponent has an attach recorder on return, so its attachment is recorded.
+	 */
+	bool EnsureComponentAttachRecorder(USceneComponent& InComponent, const FQualifiedFrameTime& CurrentSequenceTime);
+
+	/** Returns false if the user turned off the attach track recorder in the recorded properties of InComponent, otherwise true. */
+	bool IsComponentAttachTrackEnabled(USceneComponent& InComponent);
+
+	/**
+	 * Creates and starts recording new actor sources for the actors in InParentActors that are not yet recorded or controlled by a sequence.
+	 * Must only be called during a recording as part of the tick.
+	 */
+	void StartRecordingParentActors(const TSet<AActor*>& InParentActors, const FQualifiedFrameTime& CurrentSequenceTime);
+
 	/** Reference to the attach parent last tick during a recording, to compare and check for any changes. */
 	TWeakObjectPtr<USceneComponent> RecordingAttachParentLastTick;
+
+	/** The attach parent last tick of each component attached to another actor's component during a recording, to compare and check for any changes. */
+	TMap<TWeakObjectPtr<USceneComponent>, TWeakObjectPtr<USceneComponent>> RecordingComponentAttachParentsLastTick;
+
+	/** Reused by TickComponentAttachments to gather the current attach parents without reallocating. Empty between calls. Emptied in PostRecording. */
+	TMap<TWeakObjectPtr<USceneComponent>, TWeakObjectPtr<USceneComponent>> ScratchComponentAttachParents;
 
 	/** Object Binding guid that is created in the Level Sequence when recording starts.*/
 	FGuid CachedObjectBindingGuid;
@@ -550,6 +601,12 @@ private:
 
 	/** Reused by CollectActorComponents to enumerate the actor's components without reallocating. Empty between calls. */
 	TArray<TObjectPtr<UActorComponent>> ScratchActorComponents;
+
+	/** Reused by CollectActorComponents to gather the components heading a hierarchy outside the root's without reallocating. Empty between calls. */
+	TArray<TObjectPtr<USceneComponent>> ScratchComponentsOutsideRootHierarchy;
+
+	/** Reused by TickRecording to gather the components attached to another actor's component without reallocating. Empty between calls. */
+	TArray<TObjectPtr<USceneComponent>> ScratchComponentsAttachedToAnotherActor;
 
 	/** Reused by CollectSceneComponents as its traversal stack without reallocating. Empty between calls. */
 	TArray<TWeakObjectPtr<USceneComponent>> ScratchPendingSceneComponents;

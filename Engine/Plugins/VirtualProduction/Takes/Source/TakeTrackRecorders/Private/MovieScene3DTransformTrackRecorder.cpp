@@ -26,6 +26,12 @@
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Trace/TakeTrackRecordersTracing.h"
+#include "UObject/UObjectGlobals.h"
+#include "ComponentInstanceDataCache.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/SCS_Node.h"
+#include "Engine/SimpleConstructionScript.h"
+#include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScene3DTransformTrackRecorder)
 
@@ -168,6 +174,80 @@ static UE::TrackRecorders::FBufferedTransformKeys HoldRecordedKeysUntilFrame(con
 
 #endif // WITH_EDITOR
 
+/**
+ * Returns the scene component of InOwner that the simple construction script refers to by InVariableName: the value of InOwner's reflected
+ * property of that name, as USimpleConstructionScript::ExecuteScriptOnActor resolves a parent, or else the component of that name, as a construction
+ * script component is created with its variable name. Returns nullptr if neither is found.
+ */
+static USceneComponent* FindConstructionScriptComponent(AActor& InOwner, const FName InVariableName)
+{
+	if (const FObjectPropertyBase* Property = FindFProperty<FObjectPropertyBase>(InOwner.GetClass(), InVariableName))
+	{
+		if (USceneComponent* PropertyComponent = Cast<USceneComponent>(Property->GetObjectPropertyValue_InContainer(&InOwner)))
+		{
+			return PropertyComponent;
+		}
+	}
+
+	return FindObjectFast<USceneComponent>(&InOwner, InVariableName);
+}
+
+/**
+ * Returns the component that a Blueprint's simple construction script attaches InComponent to when its actor spawns, matching
+ * USimpleConstructionScript::ExecuteScriptOnActor, with the socket in OutSocketName. Returns nullptr, with OutSocketName set to NAME_None, if
+ * InComponent was not created by a simple construction script or its node or parent is not found.
+ */
+static USceneComponent* FindConstructionScriptAttachParent(const USceneComponent& InComponent, FName& OutSocketName)
+{
+	OutSocketName = NAME_None;
+	AActor* Owner = InComponent.GetOwner();
+	if (!Owner || InComponent.CreationMethod != EComponentCreationMethod::SimpleConstructionScript)
+	{
+		return nullptr;
+	}
+
+	TArray<const UBlueprintGeneratedClass*> GeneratedClasses;
+	UBlueprintGeneratedClass::GetGeneratedClassesHierarchy(Owner->GetClass(), GeneratedClasses);
+	for (const UBlueprintGeneratedClass* GeneratedClass : GeneratedClasses)
+	{
+		const USimpleConstructionScript* ConstructionScript = GeneratedClass ? GeneratedClass->SimpleConstructionScript.Get() : nullptr;
+		USCS_Node* Node = ConstructionScript ? ConstructionScript->FindSCSNode(InComponent.GetFName()) : nullptr;
+		if (!Node)
+		{
+			continue;
+		}
+
+		// A child node is attached to its parent node's component, and a root node to the inherited component it names or else to the root.
+		// A native parent is matched by its object name, and any other by its variable.
+		const USCS_Node* ParentNode = ConstructionScript->FindParentNode(Node);
+		USceneComponent* Parent = nullptr;
+		if (ParentNode)
+		{
+			Parent = FindConstructionScriptComponent(*Owner, ParentNode->GetVariableName());
+		}
+		else if (Node->ParentComponentOrVariableName != NAME_None)
+		{
+			Parent = Node->bIsParentComponentNative
+				? FindObjectFast<USceneComponent>(Owner, Node->ParentComponentOrVariableName)
+				: FindConstructionScriptComponent(*Owner, Node->ParentComponentOrVariableName);
+		}
+
+		if (!Parent && !ParentNode)
+		{
+			Parent = Owner->GetRootComponent();
+		}
+
+		if (Parent && Parent != &InComponent)
+		{
+			OutSocketName = Node->AttachToName;
+			return Parent;
+		}
+		return nullptr;
+	}
+
+	return nullptr;
+}
+
 } // namespace UE::MovieScene3DTransformTrackRecorder::Private
 
 bool FMovieScene3DTransformTrackRecorderFactory::CanRecordObject(UObject* InObjectToRecord) const
@@ -218,6 +298,34 @@ void UMovieScene3DTransformTrackRecorder::CreateTrackImpl()
 	UE_SCOPED_TAKETRACKRECORDERS_TRACE(UMovieScene3DTransformTrackRecorder::CreateTrackImpl);
 	bWasAttached = false;
 	bSetFirstKey = true;
+
+	// The spawnable template keeps a component's attachment within its own actor and detaches it from any other actor's component, apart from
+	// a component created by a simple construction script, which that script attaches to its authored parent when the spawnable spawns.
+	TemplateAttachParent.Reset();
+	TemplateAttachParentPath.Reset();
+	TemplateAttachSocketName = NAME_None;
+	bHasAttachTrackRecorder = false;
+	AttachTrackRecorderQueryParent.Reset();
+	bWasAttachedToAnotherActor = false;
+	if (const USceneComponent* SceneComponent = Cast<USceneComponent>(ObjectToRecord.Get()))
+	{
+		FName SocketName = NAME_None;
+		USceneComponent* Parent = UE::MovieScene3DTransformTrackRecorder::Private::FindConstructionScriptAttachParent(*SceneComponent, SocketName);
+		if (!Parent && !TakesUtils::IsAttachParentOwnedByAnotherActor(*SceneComponent))
+		{
+			Parent = SceneComponent->GetAttachParent();
+			SocketName = SceneComponent->GetAttachSocketName();
+		}
+
+		const AActor* Owner = SceneComponent->GetOwner();
+		if (Parent && Owner)
+		{
+			TemplateAttachParent = Parent;
+			TemplateAttachParentPath = Parent->GetPathName(Owner);
+			TemplateAttachSocketName = SocketName;
+		}
+	}
+
 	static const FName Transform("Transform");
 	MovieSceneTrack = MovieScene->FindTrack<UMovieScene3DTransformTrack>(ObjectGuid, Transform);
 	if (!MovieSceneTrack.IsValid())
@@ -623,64 +731,27 @@ bool UMovieScene3DTransformTrackRecorder::ResolveTransformToRecord(FTransform& O
 {
  	if(USceneComponent* SceneComponent = Cast<USceneComponent>(ObjectToRecord.Get()))
  	{
- 		OutTransform = SceneComponent->GetRelativeTransform();
+		if (ShouldRecordRelativeToTemplateParent(*SceneComponent))
+		{
+			OutTransform = GetTransformRelativeToTemplateParent(*SceneComponent);
+			return true;
+		}
 
+		OutTransform = SceneComponent->GetRelativeTransform();
  		return true;
  	}
  	else if(AActor* Actor = Cast<AActor>(ObjectToRecord.Get()))
  	{
- 		bool bCaptureWorldSpaceTransform = false; //if not attached world = relative so we set this false so 
- 
  		USceneComponent* RootComponent = Actor->GetRootComponent();
  		USceneComponent* AttachParent = RootComponent ? RootComponent->GetAttachParent() : nullptr;
 
-		// if the attach parent has changed, recache its sequence information
-		if (AttachParent != ActiveAttachParent)
-		{
-			if (AttachParent != nullptr && OwningTakeRecorderSource != nullptr)
-			{
-				ActiveAttachParent = AttachParent;
-				AttachParentSequenceInformation = MakeShared<UE::TakesCore::FActorSequenceInformation>(OwningTakeRecorderSource->GetRootLevelSequence(), AttachParent->GetOwner());
-			}
-			else
-			{
-				ActiveAttachParent = nullptr;
-				AttachParentSequenceInformation.Reset();
-			}
-		}
- 
 		// Only track if this attachment turns true so that we can compensate on Finalize
 		if (!bWasAttached)
 		{
 	 		bWasAttached = AttachParent != nullptr;
 		}
 
-		if (AttachParent && OwningTakeRecorderSource)
- 		{
-			const bool bIsAttachParentControlledBySequence = AttachParentSequenceInformation.IsValid()
-				? AttachParentSequenceInformation->IsControlledBySequence()
-				: false;
-			const bool bIsAttachParentBeingRecorded = OwningTakeRecorderSource->IsOtherActorBeingRecorded(AttachParent->GetOwner());
-
- 			// We capture world space transforms for actors if they're attached, but we're not recording the attachment parent or the parent being controlled by a sequence.
-			FTrackRecorderSettings TrackRecorderSettings = OwningTakeRecorderSource->GetTrackRecorderSettings();
-			ETakeRecorderAttachRecordBehaviour AttachRecordBehaviour = TrackRecorderSettings.AttachRecordBehaviour;
-
-			switch (AttachRecordBehaviour)
-			{
-				case ETakeRecorderAttachRecordBehaviour::None:
-				{
-					bCaptureWorldSpaceTransform = bIsAttachParentBeingRecorded || bIsAttachParentControlledBySequence
-						? !TrackRecorderSettings.bRecordToPossessable
-						: true;
-				} break;
-				case ETakeRecorderAttachRecordBehaviour::Attachments:
-				{
-					bCaptureWorldSpaceTransform = !bIsAttachParentBeingRecorded && !bIsAttachParentControlledBySequence;
-				} break;
-				default: bCaptureWorldSpaceTransform = false; break;
-			}
- 		}
+		const bool bCaptureWorldSpaceTransform = ShouldCaptureWorldSpaceTransform(AttachParent);
 
  		if (!RootComponent)
  		{
@@ -714,6 +785,144 @@ bool UMovieScene3DTransformTrackRecorder::ResolveTransformToRecord(FTransform& O
 
 	return false;
 }
+
+bool UMovieScene3DTransformTrackRecorder::IsAttachParentActorRecordedOrControlled(USceneComponent* InAttachParent)
+{
+	// if the attach parent has changed, recache its sequence information
+	if (InAttachParent != ActiveAttachParent)
+	{
+		if (InAttachParent != nullptr && OwningTakeRecorderSource != nullptr)
+		{
+			ActiveAttachParent = InAttachParent;
+			AttachParentSequenceInformation = MakeShared<UE::TakesCore::FActorSequenceInformation>(OwningTakeRecorderSource->GetRootLevelSequence(), InAttachParent->GetOwner());
+		}
+		else
+		{
+			ActiveAttachParent = nullptr;
+			AttachParentSequenceInformation.Reset();
+		}
+	}
+
+	if (!InAttachParent || !OwningTakeRecorderSource)
+	{
+		return false;
+	}
+
+	const bool bIsAttachParentControlledBySequence = AttachParentSequenceInformation.IsValid()
+		? AttachParentSequenceInformation->IsControlledBySequence()
+		: false;
+	const bool bIsAttachParentBeingRecorded = OwningTakeRecorderSource->IsOtherActorBeingRecorded(InAttachParent->GetOwner());
+	return bIsAttachParentBeingRecorded || bIsAttachParentControlledBySequence;
+}
+
+bool UMovieScene3DTransformTrackRecorder::ShouldCaptureWorldSpaceTransform(USceneComponent* InAttachParent)
+{
+	const bool bIsAttachParentActorRecordedOrControlled = IsAttachParentActorRecordedOrControlled(InAttachParent);
+	if (!InAttachParent || !OwningTakeRecorderSource)
+	{
+		return false;
+	}
+
+	// We capture world space transforms if attached, but we're not recording the attachment parent or the parent being controlled by a sequence.
+	const FTrackRecorderSettings TrackRecorderSettings = OwningTakeRecorderSource->GetTrackRecorderSettings();
+	switch (TrackRecorderSettings.AttachRecordBehaviour)
+	{
+		case ETakeRecorderAttachRecordBehaviour::None:
+		{
+			return bIsAttachParentActorRecordedOrControlled
+				? !TrackRecorderSettings.bRecordToPossessable
+				: true;
+		}
+		case ETakeRecorderAttachRecordBehaviour::Attachments:
+		{
+			return !bIsAttachParentActorRecordedOrControlled;
+		}
+		default:
+		{
+			return false;
+		}
+	}
+}
+
+bool UMovieScene3DTransformTrackRecorder::ShouldRecordRelativeToTemplateParent(USceneComponent& InComponent)
+{
+	if (!OwningTakeRecorderSource)
+	{
+		return false;
+	}
+
+	// Most components are never attached to another actor's component during the track, and keep their relative transform.
+	if (TakesUtils::IsAttachParentOwnedByAnotherActor(InComponent))
+	{
+		bWasAttachedToAnotherActor = true;
+	}
+	else if (!bWasAttachedToAnotherActor)
+	{
+		return false;
+	}
+
+	// Only a template that detaches the component from the other actor gives it a different parent on playback. A possessable keeps its live attachment.
+	if (!OwningTakeRecorderSource->DoesSpawnableTemplateDetachFromOtherActors())
+	{
+		return false;
+	}
+
+	// Unattached, the component plays back under the template's parent, as any attach section ended when it detached.
+	USceneComponent* AttachParent = InComponent.GetAttachParent();
+	if (!AttachParent)
+	{
+		return true;
+	}
+
+	// Back under the template's parent, its relative transform is already in that space.
+	if (AttachParent == TemplateAttachParent.Get() && InComponent.GetAttachSocketName() == TemplateAttachSocketName)
+	{
+		return false;
+	}
+
+	// Any other parent is only applied on playback by an attach section.
+	return !HasComponentAttachSection(InComponent, *AttachParent);
+}
+
+bool UMovieScene3DTransformTrackRecorder::HasComponentAttachSection(const USceneComponent& InComponent, USceneComponent& InAttachParent)
+{
+	if (!bHasAttachTrackRecorder && AttachTrackRecorderQueryParent.Get() != &InAttachParent)
+	{
+		AttachTrackRecorderQueryParent = &InAttachParent;
+		bHasAttachTrackRecorder = OwningTakeRecorderSource->HasComponentAttachTrackRecorder(InComponent);
+	}
+
+	return bHasAttachTrackRecorder && IsAttachParentActorRecordedOrControlled(&InAttachParent);
+}
+
+FTransform UMovieScene3DTransformTrackRecorder::GetTransformRelativeToTemplateParent(const USceneComponent& InComponent) const
+{
+	const FTransform& WorldTransform = InComponent.GetComponentTransform();
+	const USceneComponent* TemplateParent = TemplateAttachParent.Get();
+	if (!TemplateParent)
+	{
+		return WorldTransform;
+	}
+
+	FTransform TransformRelativeToTemplateParent = WorldTransform.GetRelativeTransform(TemplateParent->GetSocketTransform(TemplateAttachSocketName));
+
+	// Absolute axes are applied in world space whatever the parent.
+	if (InComponent.IsUsingAbsoluteLocation())
+	{
+		TransformRelativeToTemplateParent.SetLocation(WorldTransform.GetLocation());
+	}
+	if (InComponent.IsUsingAbsoluteRotation())
+	{
+		TransformRelativeToTemplateParent.SetRotation(WorldTransform.GetRotation());
+	}
+	if (InComponent.IsUsingAbsoluteScale())
+	{
+		TransformRelativeToTemplateParent.SetScale3D(WorldTransform.GetScale3D());
+	}
+
+	return TransformRelativeToTemplateParent;
+}
+
 //  Move root from animation from animation sequence to transform track IF we are removing root animation (which doesn't happen with dynamic spawned skelmeshes)
 void UMovieScene3DTransformTrackRecorder::PostProcessAnimationData(UMovieSceneAnimationTrackRecorder* AnimTrackRecorder)
 {
@@ -970,7 +1179,31 @@ void UMovieScene3DTransformTrackRecorder::ResumeRecordingImpl(const FTimecode& I
 
 bool UMovieScene3DTransformTrackRecorder::HandleTargetReplacedOnResume(UObject* InNewObject)
 {
-	return ::IsValid(InNewObject) && (InNewObject->IsA<AActor>() || InNewObject->IsA<USceneComponent>());
+	if (!::IsValid(InNewObject))
+	{
+		return false;
+	}
+
+	if (const USceneComponent* NewSceneComponent = Cast<USceneComponent>(InNewObject))
+	{
+		// The replacement keeps the binding and so the spawnable template, whose parent is found again on the replacement's owner by its path.
+		if (!TemplateAttachParentPath.IsEmpty() && !TemplateAttachParent.IsValid())
+		{
+			USceneComponent* NewTemplateAttachParent = nullptr;
+			if (AActor* NewOwner = NewSceneComponent->GetOwner())
+			{
+				NewTemplateAttachParent = FindObject<USceneComponent>(NewOwner, *TemplateAttachParentPath);
+			}
+			TemplateAttachParent = NewTemplateAttachParent;
+		}
+
+		// The host is asked again for the replacement's attach track recorder.
+		bHasAttachTrackRecorder = false;
+		AttachTrackRecorderQueryParent.Reset();
+		return true;
+	}
+
+	return InNewObject->IsA<AActor>();
 }
 
 void UMovieScene3DTransformTrackRecorder::CancelTrackImpl()

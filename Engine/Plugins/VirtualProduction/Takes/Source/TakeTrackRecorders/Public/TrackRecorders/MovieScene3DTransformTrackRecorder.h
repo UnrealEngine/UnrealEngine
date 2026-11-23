@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/UnrealString.h"
 #include "MovieScene.h"
 #include "MovieSceneTrackRecorder.h"
 #include "IMovieSceneTrackRecorderFactory.h"
@@ -18,6 +19,7 @@ class FMovieScene3DTransformTrackRecorder;
 class UMovieScene3DTransformTrack;
 class UMovieScene3DTransformTrack;
 class UMovieSceneAnimationTrackRecorder;
+class USceneComponent;
 class UTakeRecorderActorSource;
 struct FActorRecordingSettings;
 struct FTrackRecorderSettings;
@@ -392,6 +394,40 @@ private:
 #endif // WITH_EDITOR
 
 	UE_API bool ResolveTransformToRecord(FTransform& TransformToRecord);
+
+	/**
+	 * Returns true if the actor that owns InAttachParent is being recorded or is controlled by a sequence, so an attach section can bind to it.
+	 * Re-caches the parent's sequence information when InAttachParent changes. Returns false if InAttachParent is null or there is no owning source.
+	 */
+	bool IsAttachParentActorRecordedOrControlled(USceneComponent* InAttachParent);
+
+	/**
+	 * Returns true if an actor transform attached to InAttachParent is recorded in world space rather than relative to it, as the attach record
+	 * behaviour gives it no attach section. Re-caches the parent's sequence information when InAttachParent changes.
+	 */
+	bool ShouldCaptureWorldSpaceTransform(USceneComponent* InAttachParent);
+
+	/**
+	 * Returns true if the transform of InComponent is recorded relative to TemplateAttachParent rather than to its attach parent, as it plays back
+	 * under the parent the host's spawnable template gives it. Applies only to a component attached to another actor's component at some point
+	 * during the track, for a host whose template detaches it from that actor: while unattached, or while attached to any parent other than
+	 * TemplateAttachParent with no attach section for it. Every other component keeps its relative transform. Latches bWasAttachedToAnotherActor.
+	 */
+	bool ShouldRecordRelativeToTemplateParent(USceneComponent& InComponent);
+
+	/**
+	 * Returns true if an attach section applies to InComponent while attached to InAttachParent: the host has an attach track recorder for
+	 * InComponent, and the actor that owns InAttachParent is recorded or controlled by a sequence, so that recorder binds a section to it.
+	 * The host is only asked again once InAttachParent changes, as an attach recorder is only added during a take when the attach parent changes.
+	 */
+	bool HasComponentAttachSection(const USceneComponent& InComponent, USceneComponent& InAttachParent);
+
+	/**
+	 * Returns the transform of InComponent in the space it plays back in from the spawnable template while no attach section applies: relative
+	 * to TemplateAttachParent if set, otherwise world space. Absolute axes are always world space.
+	 */
+	FTransform GetTransformRelativeToTemplateParent(const USceneComponent& InComponent) const;
+
 	UE_API bool ShouldAddNewKey(const FTransform& TransformToRecord);
 	UE_API void SetUpDefaultTransform();
 
@@ -436,6 +472,29 @@ private:
 
 	/** Cached sequence information about the attach parent. */
 	TSharedPtr<class UE::TakesCore::FActorSequenceInformation> AttachParentSequenceInformation;
+
+	/**
+	 * For a recorded component, the parent it plays back under while no attach section applies. For a component created by a Blueprint's simple
+	 * construction script, the parent that script attaches it to on spawn. Otherwise its attach parent within its own actor when the track is
+	 * created, as kept by the spawnable template. Null if it was unattached or attached to another actor's component then, or if that parent was
+	 * destroyed and no replacement was found for it on resume.
+	 */
+	TWeakObjectPtr<USceneComponent> TemplateAttachParent;
+
+	/** The path of TemplateAttachParent relative to its owner, used to find it on the owner of a component that replaced the recorded one on resume. */
+	FString TemplateAttachParentPath;
+
+	/** The socket of TemplateAttachParent that the recorded component plays back attached to. */
+	FName TemplateAttachSocketName;
+
+	/** Whether the host had an attach track recorder for the recorded component when last asked. Once true, it stays true for the track. */
+	bool bHasAttachTrackRecorder = false;
+
+	/** The attach parent of the recorded component when the host was last asked for its attach track recorder. Null if it has not been asked. */
+	TWeakObjectPtr<USceneComponent> AttachTrackRecorderQueryParent;
+
+	/** True once the recorded component has been attached to another actor's component during the track. */
+	bool bWasAttachedToAnotherActor = false;
 
 	/** An array of UMovieSceneSections that may need removal one finalize. Weak pointers as they may expire earlier. */
 	TArray<TWeakObjectPtr<UMovieSceneSection>> SectionsToRemoveOnFinalize;

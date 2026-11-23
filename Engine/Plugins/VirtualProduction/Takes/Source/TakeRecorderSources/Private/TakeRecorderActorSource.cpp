@@ -557,6 +557,14 @@ bool AddAttachTrackInActiveSequence(AActor* InChild, AActor* InParent, UTakeReco
 // Defined with the auto attach helpers it relies on.
 static void SortByAttachDepth(TArray<TWeakObjectPtr<UActorComponent>>& InOutComponents);
 
+/** Starts InRecorder, created after the take started, recording into InMovieScene from the frame of InCurrentSequenceTime. */
+static void StartRecorderMidTake(UMovieSceneTrackRecorder& InRecorder, const UMovieScene& InMovieScene, const FQualifiedFrameTime& InCurrentSequenceTime)
+{
+	// cbb: This should match the logic in TakeRecorderSources if changed.
+	const FFrameNumber FirstFrameOfSequence = InCurrentSequenceTime.ConvertTo(InMovieScene.GetTickResolution()).FloorToFrame();
+	InRecorder.SetSectionStartTimecode(FApp::GetTimecode(), FirstFrameOfSequence);
+}
+
 } // namespace UE::TakeRecorderActorSource::Private
 
 UTakeRecorderSource* UTakeRecorderActorSource::AddSourceForActor(AActor* InActor, UTakeRecorderSources* InSources)
@@ -765,19 +773,145 @@ void UTakeRecorderActorSource::TickParentHierarchyReferences(const FQualifiedFra
 
 	RecordingAttachParentLastTick = AttachParentThisTick;
 
+	TSet<AActor*> ParentActorsThisTick;
+	GatherAttachmentParentHierarchy(AttachParentThisTick, ParentActorsThisTick);
+	StartRecordingParentActors(ParentActorsThisTick, CurrentSequenceTime);
+}
+
+void UTakeRecorderActorSource::TickComponentAttachments(TConstArrayView<TObjectPtr<USceneComponent>> InComponentsAttachedToAnotherActor, const FQualifiedFrameTime& CurrentSequenceTime)
+{
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::TickComponentAttachments);
+
+	// Nothing can be recorded for these attachments in None mode, and the mode cannot change during a take.
+	if (InComponentsAttachedToAnotherActor.IsEmpty() || ResolveAttachRecordBehaviour() == ETakeRecorderAttachRecordBehaviour::None)
+	{
+		RecordingComponentAttachParentsLastTick.Reset();
+		return;
+	}
+
+	TMap<TWeakObjectPtr<USceneComponent>, TWeakObjectPtr<USceneComponent>> AttachParentsThisTick = MoveTemp(ScratchComponentAttachParents);
+	TSet<AActor*> ParentActorsThisTick;
+	FMovieScene3DAttachTrackRecorderFactory AttachFactory;
+
+	for (USceneComponent* SceneComponent : InComponentsAttachedToAnotherActor)
+	{
+		// A CanRecord delegate for a component added this tick may have destroyed or reattached this one since it was collected.
+		if (!::IsValid(SceneComponent) || !TakesUtils::IsAttachParentOwnedByAnotherActor(*SceneComponent))
+		{
+			continue;
+		}
+
+		USceneComponent* AttachParent = SceneComponent->GetAttachParent();
+		AttachParentsThisTick.Add(SceneComponent, AttachParent);
+
+		const TWeakObjectPtr<USceneComponent>* AttachParentLastTick = RecordingComponentAttachParentsLastTick.Find(SceneComponent);
+		if (AttachParentLastTick && AttachParentLastTick->Get() == AttachParent)
+		{
+			continue;
+		}
+
+		// Parents are only needed to bind an attach section to, so none are recorded for a component whose attachment is not recorded.
+		if (!AttachFactory.CanRecordObject(SceneComponent) || !EnsureComponentAttachRecorder(*SceneComponent, CurrentSequenceTime))
+		{
+			continue;
+		}
+
+		GatherAttachmentParentHierarchy(AttachParent, ParentActorsThisTick);
+	}
+
+	StartRecordingParentActors(ParentActorsThisTick, CurrentSequenceTime);
+
+	ScratchComponentAttachParents = MoveTemp(RecordingComponentAttachParentsLastTick);
+	ScratchComponentAttachParents.Reset();
+	RecordingComponentAttachParentsLastTick = MoveTemp(AttachParentsThisTick);
+}
+
+bool UTakeRecorderActorSource::EnsureComponentAttachRecorder(USceneComponent& InComponent, const FQualifiedFrameTime& CurrentSequenceTime)
+{
+	FMovieScene3DAttachTrackRecorderFactory AttachFactory;
+	if (!AttachFactory.CanCreateTrackRecorderForHost(this, Target.Get()))
+	{
+		return false;
+	}
+
+	FGuid ComponentGuid;
+	for (const UMovieSceneTrackRecorder* TrackRecorder : TrackRecorders)
+	{
+		if (TrackRecorder && TrackRecorder->GetSourceObject() == &InComponent)
+		{
+			if (TrackRecorder->IsA<UMovieScene3DAttachTrackRecorder>())
+			{
+				return true;
+			}
+			ComponentGuid = TrackRecorder->GetObjectGuid();
+		}
+	}
+
+	if (!ComponentGuid.IsValid() || !IsComponentAttachTrackEnabled(InComponent))
+	{
+		return false;
+	}
+
+	UMovieSceneTrackRecorder* AttachRecorder = AttachFactory.CreateTrackRecorderForObject();
+	if (!AttachRecorder)
+	{
+		return false;
+	}
+
+	UE_LOGF(LogTakesCore, Log, "Component %ls on Actor %ls attached to another Actor, beginning to record its attachment now.", *InComponent.GetReadableName(), *GetNameSafe(Target.Get()));
+
+	TrackRecorders.Add(AttachRecorder);
+	UMovieScene* MovieScene = TargetLevelSequence->GetMovieScene();
+	AttachRecorder->CreateTrack(this, &InComponent, MovieScene, GetSettingsObjectForFactory(AttachFactory.GetSettingsClass()), ComponentGuid);
+	UE::TakeRecorderActorSource::Private::StartRecorderMidTake(*AttachRecorder, *MovieScene, CurrentSequenceTime);
+	return true;
+}
+
+bool UTakeRecorderActorSource::DoesSpawnableTemplateDetachFromOtherActors() const
+{
+	return !GetRecordToPossessable();
+}
+
+bool UTakeRecorderActorSource::HasComponentAttachTrackRecorder(const USceneComponent& InComponent) const
+{
+	return TrackRecorders.ContainsByPredicate([&InComponent](const UMovieSceneTrackRecorder* InTrackRecorder)
+		{
+			return InTrackRecorder && InTrackRecorder->GetSourceObject() == &InComponent && InTrackRecorder->IsA<UMovieScene3DAttachTrackRecorder>();
+		});
+}
+
+bool UTakeRecorderActorSource::IsComponentAttachTrackEnabled(USceneComponent& InComponent)
+{
+	const UActorRecorderPropertyMap* PropertyMap = GetPropertyMapForComponentRecursive(&InComponent, RecordedProperties);
+	if (!PropertyMap)
+	{
+		return true;
+	}
+
+	const FString AttachRecorderName = FMovieScene3DAttachTrackRecorderFactory().GetDisplayName().ToString();
+	return !PropertyMap->Properties.ContainsByPredicate([&AttachRecorderName](const FActorRecordedProperty& InProperty)
+		{
+			return !InProperty.bEnabled && InProperty.RecorderName.ToString() == AttachRecorderName;
+		});
+}
+
+void UTakeRecorderActorSource::StartRecordingParentActors(const TSet<AActor*>& InParentActors, const FQualifiedFrameTime& CurrentSequenceTime)
+{
+	if (InParentActors.IsEmpty())
+	{
+		return;
+	}
+
 	UTakeRecorderSources* Sources = GetTypedOuter<UTakeRecorderSources>();
 	if (!::IsValid(Sources))
 	{
 		return;
 	}
 
-	TSet<AActor*> ParentActorsThisTick;
-	GatherAttachmentParentHierarchy(AttachParentThisTick, ParentActorsThisTick);
-
 	// We want to call UTakeRecorderSources::AddSource to ensure the new source is correctly created and registered, but we do not want to call StartRecording
 	// during the construction iteration. This is to avoid PreRecording being triggered and recursive sources being created for grandparents that we then recreate again here.
 	TArray<UTakeRecorderSource*> NewSources;
-	ForEachNewAllowedUnrecordedActor(ParentActorsThisTick, [this, Sources, &NewSources](AActor* InActor)
+	ForEachNewAllowedUnrecordedActor(InParentActors, [this, Sources, &NewSources](AActor* InActor)
 	{
 		UE::TakesCore::FActorSequenceInformation NewActorSequenceInfo(RootLevelSequence, InActor);
 		if (NewActorSequenceInfo.IsControlledBySequence())
@@ -1145,6 +1279,9 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequen
 	// Assign the attach parent now before we start ticking so we can detect any early frame changes.
 	RecordingAttachParentLastTick = GetTargetAttachParent();
 
+	// Left empty so that the first tick checks every component attached to another actor, catching any that attached after its recorders were chosen.
+	RecordingComponentAttachParentsLastTick.Reset();
+
 	// Walk our parent chain until we get to the root and make sure all of our parent actors are recorded. This allows our transforms
 	// to always be in local space (conversion to world space can be done in Sequencer via baking transforms) and attach tracks
 	EnsureParentHierarchyIsReferenced(TargetLevelSequence);
@@ -1186,6 +1323,21 @@ void UTakeRecorderActorSource::EnsureParentHierarchyIsReferenced(ULevelSequence*
 	// as we're already in the process of creating a recording for ourself!
 	USceneComponent* CurrentComponent = GetTargetAttachParent();
 	GatherAttachmentParentHierarchy(CurrentComponent, NewReferencedActors);
+
+	// Components attached to another actor's component bind their attach tracks to that actor in the same way, where their attachment is recorded.
+	// The attach factory rejects the target's root, whose attachment is recorded by the target's own attach track and handled above.
+	FMovieScene3DAttachTrackRecorderFactory AttachFactory;
+	for (const TWeakObjectPtr<UActorComponent>& WeakComponent : CachedComponentList)
+	{
+		USceneComponent* SceneComponent = Cast<USceneComponent>(WeakComponent.Get());
+		if (SceneComponent
+			&& TakesUtils::IsAttachParentOwnedByAnotherActor(*SceneComponent)
+			&& AttachFactory.CanRecordObject(SceneComponent)
+			&& IsComponentAttachTrackEnabled(*SceneComponent))
+		{
+			GatherAttachmentParentHierarchy(SceneComponent->GetAttachParent(), NewReferencedActors);
+		}
+	}
 }
 
 void UTakeRecorderActorSource::StartRecording(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame, class ULevelSequence* InSequence)
@@ -1448,7 +1600,10 @@ void UTakeRecorderActorSource::TickRecording(const FQualifiedFrameTime& CurrentS
 	CurrentComponentList.Reset();
 	const bool bUpdateReferencedActorList = false;
 	const bool bLogSkippedComponents = true;
-	CollectAllComponents(CurrentComponentList, bUpdateReferencedActorList, bLogSkippedComponents);
+	// Reuses the allocation of the previous frame, returned at the end of the tick.
+	TArray<TObjectPtr<USceneComponent>> ComponentsAttachedToAnotherActor = MoveTemp(ScratchComponentsAttachedToAnotherActor);
+	ComponentsAttachedToAnotherActor.Reset();
+	CollectAllComponents(CurrentComponentList, bUpdateReferencedActorList, bLogSkippedComponents, &ComponentsAttachedToAnotherActor);
 
 	TArray<TWeakObjectPtr<UActorComponent>> NewComponentsAdded;
 	TArray<TWeakObjectPtr<UActorComponent>> NewComponentsRemoved;
@@ -1520,9 +1675,7 @@ void UTakeRecorderActorSource::TickRecording(const FQualifiedFrameTime& CurrentS
 					continue;
 				}
 				
-				// cbb: This should match the logic in TakeRecorderSources if changed.
-				FFrameNumber FirstFrameOfSequence = CurrentSequenceTime.ConvertTo(TargetLevelSequence->GetMovieScene()->GetTickResolution()).FloorToFrame();
-				TrackRecorder->SetSectionStartTimecode(FApp::GetTimecode(), FirstFrameOfSequence);
+				UE::TakeRecorderActorSource::Private::StartRecorderMidTake(*TrackRecorder, *TargetLevelSequence->GetMovieScene(), CurrentSequenceTime);
 			}
 		}
 	}
@@ -1548,6 +1701,7 @@ void UTakeRecorderActorSource::TickRecording(const FQualifiedFrameTime& CurrentS
 
 	// Process any attachment changes, and start recording any new attach parents.
 	TickParentHierarchyReferences(CurrentSequenceTime);
+	TickComponentAttachments(ComponentsAttachedToAnotherActor, CurrentSequenceTime);
 
 	// Now that we've initialized any new components and sources, we can tick all of our recordings to get the last frame's data.
 	for (UMovieSceneTrackRecorder* Recorder : TrackRecorders)
@@ -1561,6 +1715,9 @@ void UTakeRecorderActorSource::TickRecording(const FQualifiedFrameTime& CurrentS
 	// Update our cached list, keeping last frame's allocation for reuse.
 	ScratchComponentList = MoveTemp(CachedComponentList);
 	CachedComponentList = MoveTemp(CurrentComponentList);
+
+	ComponentsAttachedToAnotherActor.Reset();
+	ScratchComponentsAttachedToAnotherActor = MoveTemp(ComponentsAttachedToAnotherActor);
 }
 
 void UTakeRecorderActorSource::StopRecording(ULevelSequence* InSequence)
@@ -1775,7 +1932,10 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PostRecording(ULevelSeque
 	bResumePending = false;
 	ScratchComponentList.Empty();
 	ScratchActorComponents.Empty();
+	ScratchComponentsOutsideRootHierarchy.Empty();
+	ScratchComponentsAttachedToAnotherActor.Empty();
 	ScratchPendingSceneComponents.Empty();
+	ScratchComponentAttachParents.Empty();
 	DuplicateComponentMap.Empty();
 
 	if (bIsTemporarySource)
@@ -1940,6 +2100,7 @@ void UTakeRecorderActorSource::FinalizeRecording()
 	bTargetLevelSequenceAllowsSpawnableObjects = false;
 	RootLevelSequence = nullptr;
 	RecordingAttachParentLastTick.Reset();
+	RecordingComponentAttachParentsLastTick.Reset();
 	AddedActorSources.Reset();
 
 	ParentSource = nullptr;
@@ -2322,6 +2483,8 @@ bool UTakeRecorderActorSource::EnsureObjectTemplateHasComponent(UActorComponent*
 	USceneComponent* AttachToComponent = nullptr;
 	FName AttachSocketName = NAME_None;
 	USceneComponent* TemplateAutoAttachParent = nullptr;
+	bool bClearDuplicateAutoAttachParent = false;
+	bool bDetachDuplicate = false;
 
 	// If the new component is a Scene Component then we'll attach it to the correct parent.
 	USceneComponent* SceneComponent = Cast<USceneComponent>(InComponent);
@@ -2339,9 +2502,19 @@ bool UTakeRecorderActorSource::EnsureObjectTemplateHasComponent(UActorComponent*
 		if (AutoAttachParent)
 		{
 			TemplateAutoAttachParent = UE::TakeRecorderActorSource::Private::FindTemplateComponent(*CachedObjectTemplate.Get(), *Target.Get(), *AutoAttachParent, DuplicateComponentMap);
+
+			// An auto attach parent owned by another actor has no counterpart in the Object Template, and the duplicate would otherwise keep
+			// referencing it, attaching to the live actor on activation during playback.
+			bClearDuplicateAutoAttachParent = !TemplateAutoAttachParent && AutoAttachParent->GetOwner() != SceneComponent->GetOwner();
 		}
 
-		if (AttachParent != nullptr)
+		// A parent owned by another actor is not in the Object Template, so the duplicate is detached below, as PostProcessCreatedObjectTemplateImpl
+		// detaches the template's own components.
+		if (TakesUtils::IsAttachParentOwnedByAnotherActor(*SceneComponent))
+		{
+			bDetachDuplicate = true;
+		}
+		else if (AttachParent != nullptr)
 		{
 			AttachToComponent = UE::TakeRecorderActorSource::Private::FindTemplateComponent(*CachedObjectTemplate.Get(), *Target.Get(), *AttachParent, DuplicateComponentMap);
 
@@ -2371,8 +2544,16 @@ bool UTakeRecorderActorSource::EnsureObjectTemplateHasComponent(UActorComponent*
 		USceneComponent* NewSceneComponent = Cast<USceneComponent>(OutComponent);
 		NewSceneComponent->AttachToComponent(AttachToComponent, FAttachmentTransformRules::KeepRelativeTransform, AttachSocketName);
 	}
+	else if (bDetachDuplicate)
+	{
+		if (USceneComponent* NewSceneComponent = Cast<USceneComponent>(OutComponent))
+		{
+			// SetupAttachment does not modify the live parent, which never lists the duplicate as a child.
+			NewSceneComponent->SetupAttachment(nullptr);
+		}
+	}
 
-	if (TemplateAutoAttachParent)
+	if (TemplateAutoAttachParent || bClearDuplicateAutoAttachParent)
 	{
 		if (USceneComponent* NewSceneComponent = Cast<USceneComponent>(OutComponent))
 		{
@@ -2869,6 +3050,37 @@ void UTakeRecorderActorSource::PostProcessCreatedObjectTemplateImpl(AActor* Obje
 	 	SkeletalMeshComponent->SetForcedLOD(1);
 	 }
 
+	// The template copies each component's attach parent from the recorded instance, so a component attached to another actor's component
+	// would reference that live component from the saved sequence. It is detached instead. Its attach track restores the attachment to the
+	// other actor's binding on playback, and its transform track is recorded unattached wherever no attach section applies.
+	// SetupAttachment is used as it does not modify the live parent, which never lists the template's component as a child.
+	const USceneComponent* TemplateRootComponent = ObjectTemplate->GetRootComponent();
+	TInlineComponentArray<USceneComponent*> TemplateSceneComponents;
+	ObjectTemplate->GetComponents(TemplateSceneComponents);
+	for (USceneComponent* TemplateSceneComponent : TemplateSceneComponents)
+	{
+		if (TemplateSceneComponent == TemplateRootComponent || TemplateSceneComponent->IsRegistered())
+		{
+			continue;
+		}
+
+		if (TakesUtils::IsAttachParentOwnedByAnotherActor(*TemplateSceneComponent))
+		{
+			TemplateSceneComponent->SetupAttachment(nullptr);
+		}
+
+		// An auto managed component would otherwise attach to the live component it names when it activates during playback.
+		if (UE::TakeRecorderActorSource::Private::IsAutoManagingAttachment(*TemplateSceneComponent))
+		{
+			FName AutoAttachSocketName = NAME_None;
+			const USceneComponent* AutoAttachParent = UE::TakeRecorderActorSource::Private::GetAutoAttachParent(*TemplateSceneComponent, AutoAttachSocketName);
+			if (AutoAttachParent && AutoAttachParent->GetOwner() != TemplateSceneComponent->GetOwner())
+			{
+				UE::TakeRecorderActorSource::Private::SetAutoAttachParent(*TemplateSceneComponent, nullptr);
+			}
+		}
+	}
+
 	// Disable auto-possession on recorded Pawns so that when the Spawnable is spawned it doesn't auto-possess the player
 	// and override their current live player pawn.
 	if (ObjectTemplate->IsA(APawn::StaticClass()))
@@ -3171,13 +3383,22 @@ static bool ShouldRecordComponent(UActorComponent* InComponent, UE::TakeRecorder
 
 /**
  * Adds the components in InActorComponents that should be recorded for InTarget to OutComponents.
- * Scene components with an attach parent are skipped. CollectSceneComponents gathers those attached within InTarget's root hierarchy,
- * so a component attached to another actor's component is gathered by neither.
+ * Scene components attached within InTarget's own hierarchy are skipped, as CollectSceneComponents gathers them from InTarget's root.
+ * A non root scene component that is unattached, or attached to another actor's component, heads a hierarchy outside the root's, so it is added
+ * here, but its attach children are not; callers that need them must walk its hierarchy as well. Each one added is also appended to
+ * OutComponentsOutsideRootHierarchy if set.
  */
-static void FilterActorComponents(const AActor* InTarget, TConstArrayView<TObjectPtr<UActorComponent>> InActorComponents, UE::TakeRecorderSources::FTakeRecorderSourcesModule& InModule,
-	TSet<TWeakObjectPtr<UActorComponent>>& OutComponents, const FSkipLogging& InSkipLogging)
+static void FilterActorComponents(
+	const AActor* InTarget,
+	TConstArrayView<TObjectPtr<UActorComponent>> InActorComponents,
+	UE::TakeRecorderSources::FTakeRecorderSourcesModule& InModule,
+	TSet<TWeakObjectPtr<UActorComponent>>& OutComponents,
+	const FSkipLogging& InSkipLogging,
+	TArray<TObjectPtr<USceneComponent>>* OutComponentsOutsideRootHierarchy = nullptr)
 {
 	OutComponents.Reserve(InActorComponents.Num());
+
+	const USceneComponent* TargetRootComponent = InTarget ? InTarget->GetRootComponent() : nullptr;
 
 	for (UActorComponent* ActorComponent : InActorComponents)
 	{
@@ -3187,9 +3408,12 @@ static void FilterActorComponents(const AActor* InTarget, TConstArrayView<TObjec
 			continue;
 		}
 
-		// Attached scene components are gathered in CollectSceneComponents().
-		if (USceneComponent* SceneComponent = Cast<USceneComponent>(ActorComponent);
-			SceneComponent && SceneComponent->GetAttachParent())
+		// Attached scene components are gathered in CollectSceneComponents(), apart from non root components attached to another actor's
+		// component, which are outside the root hierarchy. The root is always gathered there, as the actor's own attach track records it.
+		USceneComponent* SceneComponent = Cast<USceneComponent>(ActorComponent);
+		if (SceneComponent
+			&& SceneComponent->GetAttachParent()
+			&& (SceneComponent == TargetRootComponent || !TakesUtils::IsAttachParentOwnedByAnotherActor(*SceneComponent)))
 		{
 			continue;
 		}
@@ -3210,6 +3434,11 @@ static void FilterActorComponents(const AActor* InTarget, TConstArrayView<TObjec
 		}
 
 		OutComponents.Add(ActorComponent);
+
+		if (OutComponentsOutsideRootHierarchy && SceneComponent && SceneComponent != TargetRootComponent)
+		{
+			OutComponentsOutsideRootHierarchy->Add(SceneComponent);
+		}
 	}
 }
 
@@ -3289,12 +3518,16 @@ void UTakeRecorderActorSource::GetAllComponents(TSet<TWeakObjectPtr<UActorCompon
 	CollectAllComponents(OutArray, bUpdateReferencedActorList, bLogSkippedComponents);
 }
 
-void UTakeRecorderActorSource::CollectAllComponents(TSet<TWeakObjectPtr<UActorComponent>>& OutArray, bool bUpdateReferencedActorList, bool bLogSkippedComponents)
+void UTakeRecorderActorSource::CollectAllComponents(
+	TSet<TWeakObjectPtr<UActorComponent>>& OutArray,
+	bool bUpdateReferencedActorList,
+	bool bLogSkippedComponents,
+	TArray<TObjectPtr<USceneComponent>>* OutComponentsAttachedToAnotherActor)
 {
 	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderActorSource::CollectAllComponents);
 	if (Target.IsLoaded())
 	{
-		CollectActorComponents(Target.Get(), OutArray, bLogSkippedComponents);
+		CollectActorComponents(Target.Get(), OutArray, bUpdateReferencedActorList, bLogSkippedComponents, OutComponentsAttachedToAnotherActor);
 		CollectSceneComponents(Target->GetRootComponent(), OutArray, bUpdateReferencedActorList, bLogSkippedComponents);
 	}
 }
@@ -3409,7 +3642,12 @@ void UTakeRecorderActorSource::GetActorComponents(AActor* OnActor, TSet<TWeakObj
 	}
 }
 
-void UTakeRecorderActorSource::CollectActorComponents(AActor* OnActor, TSet<TWeakObjectPtr<UActorComponent>>& OutArray, bool bLogSkippedComponents)
+void UTakeRecorderActorSource::CollectActorComponents(
+	AActor* OnActor,
+	TSet<TWeakObjectPtr<UActorComponent>>& OutArray,
+	bool bUpdateReferencedActorList,
+	bool bLogSkippedComponents,
+	TArray<TObjectPtr<USceneComponent>>* OutComponentsAttachedToAnotherActor)
 {
 	if (!OnActor)
 	{
@@ -3420,7 +3658,36 @@ void UTakeRecorderActorSource::CollectActorComponents(AActor* OnActor, TSet<TWea
 	TArray<TObjectPtr<UActorComponent>> ActorComponents = MoveTemp(ScratchActorComponents);
 	OnActor->GetComponents(ActorComponents);
 	const UE::TakeRecorderActorSource::Private::FSkipLogging SkipLogging(bLogSkippedComponents, ReportedSkippedComponents);
-	UE::TakeRecorderActorSource::Private::FilterActorComponents(Target.Get(), ActorComponents, UE::TakeRecorderSources::FTakeRecorderSourcesModule::Get(), OutArray, SkipLogging);
+	TArray<TObjectPtr<USceneComponent>> ComponentsOutsideRootHierarchy = MoveTemp(ScratchComponentsOutsideRootHierarchy);
+	UE::TakeRecorderActorSource::Private::FilterActorComponents(Target.Get(), ActorComponents, UE::TakeRecorderSources::FTakeRecorderSourcesModule::Get(), OutArray, SkipLogging,
+		&ComponentsOutsideRootHierarchy);
+
+	// The children of components outside the root hierarchy are gathered here to match the property map, which RebuildRecordedPropertyMapRecursive
+	// builds by recursing into the children of each component. Otherwise they would drop out while their parent is detached, such as a weapon mesh
+	// while unequipped, and be recorded again as new components when it is reattached.
+	for (USceneComponent* SceneComponent : ComponentsOutsideRootHierarchy)
+	{
+		// A CanRecord delegate run while walking an earlier component may have destroyed this one.
+		if (!::IsValid(SceneComponent))
+		{
+			continue;
+		}
+
+		// Only a component attached to another actor's component reaches here with an attach parent.
+		if (OutComponentsAttachedToAnotherActor && SceneComponent->GetAttachParent())
+		{
+			OutComponentsAttachedToAnotherActor->Add(SceneComponent);
+		}
+
+		// Most of these components have no children, such as those that auto manage their attachment while detached, so they are not walked.
+		if (!SceneComponent->GetAttachChildren().IsEmpty())
+		{
+			CollectSceneComponents(SceneComponent, OutArray, bUpdateReferencedActorList, bLogSkippedComponents);
+		}
+	}
+
+	ComponentsOutsideRootHierarchy.Reset();
+	ScratchComponentsOutsideRootHierarchy = MoveTemp(ComponentsOutsideRootHierarchy);
 
 	ActorComponents.Reset();
 	ScratchActorComponents = MoveTemp(ActorComponents);
@@ -3785,13 +4052,14 @@ UActorRecorderPropertyMap* UTakeRecorderActorSource::GetParentPropertyMapForComp
 	if (USceneComponent* SceneComponent = Cast<USceneComponent>(InComponent))
 	{
 		USceneComponent* AttachParent = SceneComponent->GetAttachParent();
-		if (AttachParent)
+		if (AttachParent && !TakesUtils::IsAttachParentOwnedByAnotherActor(*SceneComponent))
 		{
 			return GetPropertyMapForComponentRecursive(AttachParent, RecordedProperties);
 		}
 	}
 
-	// ActorComponents and Root Scene Components will go through this path and we'll use the root actor property map.
+	// ActorComponents, Root Scene Components and components attached to another actor's component will go through this path and we'll use
+	// the root actor property map, matching where RebuildRecordedPropertyMapRecursive places them.
 	return RecordedProperties;
 }
 
