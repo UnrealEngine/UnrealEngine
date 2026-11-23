@@ -12,20 +12,19 @@
 #include "Misc/Optional.h"
 #include "UObject/NameTypes.h"
 
-class UMetaSoundBuilderBase;
 struct FMetaSoundFrontendDocumentBuilder;
 struct FMetasoundFrontendClass;
 struct FMetasoundFrontendNode;
 
 /**
- * LayoutGraph's placement, split from the document so it can be tested on plain data.
+ * LayoutPage's placement, split from the document so it can be tested on plain data.
  *
  * Columns come from connection depth, walked back from the outputs; each column is as wide as its widest
  * node and stacks its nodes by height, each lined up with the pin it feeds. A comment box is laid out as
  * one block: its members are arranged on their own first, then the block takes their place in the
  * enclosing layout, and the box is refit around them.
  */
-namespace UE::MetaSoundToolset::Layout
+namespace Metasound::Editor::GraphLayout
 {
 	/** One document node, as the layout sees it. */
 	struct FLayoutNode
@@ -91,6 +90,13 @@ namespace UE::MetaSoundToolset::Layout
 	[[nodiscard]] FLayoutResult ComputeLayout(const FLayoutInput& Input);
 
 	/**
+	 * Places only the drawn nodes with no location; nodes and comment boxes that have one never move. The
+	 * unplaced nodes are laid out among themselves, as ComputeLayout would, then go below everything placed,
+	 * so none lands in a comment box and joins it. With no drawn node placed, this is ComputeLayout.
+	 */
+	[[nodiscard]] FLayoutResult ComputePlacement(const FLayoutInput& Input);
+
+	/**
 	 * Footprint the editor draws for a node, estimated from the document alone: title, visible pin rows
 	 * and their labels, and the literal widget an unconnected input shows. Advanced inputs are collapsed
 	 * unless connected. An Input-class node gets the size of the input template that stands in for it.
@@ -98,17 +104,10 @@ namespace UE::MetaSoundToolset::Layout
 	 * Estimated rather than measured so a graph lays out the same whether or not its asset editor is open.
 	 *
 	 * @param DocBuilder        The document holding Node, for the graph input, output and variable names member nodes show.
+	 * @param PageID            The page whose graph holds Node.
 	 * @param ConnectedVertices This node's vertices that carry an edge. Vertex IDs are only unique per node:
 	 *                          instances of one class share them.
 	 */
 	[[nodiscard]] FIntPoint EstimateNodeSize(const FMetaSoundFrontendDocumentBuilder& DocBuilder, const FMetasoundFrontendNode& Node,
-		const FMetasoundFrontendClass* Class, const TSet<FGuid>& ConnectedVertices);
-
-	/**
-	 * Snapshots the builder's build page, runs ComputeLayout and writes node locations and comment
-	 * geometry back to the document. Does not transact; the caller owns the undo scope.
-	 *
-	 * @return False when the build page has no graph. OutNodesPositioned counts node locations written.
-	 */
-	bool LayoutPage(UMetaSoundBuilderBase& Builder, int32& OutNodesPositioned);
+		const FMetasoundFrontendClass* Class, const FGuid& PageID, const TSet<FGuid>& ConnectedVertices);
 }
