@@ -2,7 +2,10 @@
 
 #pragma once
 
+#include "Components/ActorComponent.h"
 #include "StateTreeExecutionTypes.h"
+#include "StateTreeInstanceData.h"
+#include "StateTreeReference.h"
 #include "StateTreeSchema.h"
 #include "StateTreeTypes.h"
 #include "StateTreeEditorData.h"
@@ -140,6 +143,34 @@ public:
 	{
 		return EStateTreeTransitionEditingRules::AllowReactivation;
 	}
+};
+
+/** Holds a State Tree reference and its instance data as a State Tree component does, to test the queries on a running tree. */
+UCLASS(HideDropdown)
+class UStateTreeTestRunningTreeOwner : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	FStateTreeReference StateTreeRef;
+
+	UPROPERTY(Transient)
+	FStateTreeInstanceData InstanceData;
+};
+
+/** Holds a State Tree reference and its instance data on an actor, as a State Tree component does, whose tree runs with the actor as owner. */
+UCLASS(HideDropdown)
+class UStateTreeTestRunningTreeComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	FStateTreeReference StateTreeRef;
+
+	UPROPERTY(Transient)
+	FStateTreeInstanceData InstanceData;
 };
 
 // Custom editor data class for testing ValidateStateTree with custom types

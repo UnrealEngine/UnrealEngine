@@ -13,13 +13,21 @@
 #include "StateTreeEditorModule.h"
 #include "StateTreeEditorSchema.h"
 #include "StateTreeEditorDataExtension.h"
+#include "StateTreeExecutionContext.h"
+#include "StateTreeExecutionContextTypes.h"
+#include "StateTreeInstanceData.h"
 #include "StateTreeObjectHash.h"
+#include "StateTreeReference.h"
 #include "StateTreeConditionBase.h"
 #include "StateTreeState.h"
 #include "StateTreeTaskBase.h"
+#include "Components/ActorComponent.h"
 #include "Customizations/StateTreeEditorNodeUtils.h"
+#include "GameFramework/Actor.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/StringOutputDevice.h"
 #include "ScopedTransaction.h"
+#include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeEditingSubsystem)
@@ -988,4 +996,320 @@ void UStateTreeEditingSubsystem::SetConditionEvaluationMode(UStateTree* StateTre
 	UE::StateTree::Editor::Private::ModifyNodeOwners(StateTree, *ConditionNode);
 	UE::StateTreeEditor::EditorNodeUtils::SetConditionEvaluationMode(*ConditionNode, EvaluationMode);
 	MarkAsModified(StateTree);
+}
+
+namespace UE::StateTree::Editor::Private
+{
+	/** The State Tree reference and instance data an object holds, found by type among its properties, as a State Tree component holds them. */
+	struct FOwnedStateTreeInstance
+	{
+		const FStateTreeReference* Reference = nullptr;
+		FStateTreeInstanceData* InstanceData = nullptr;
+	};
+
+	bool FindOwnedStateTreeInstance(UObject* StateTreeOwner, FOwnedStateTreeInstance& OutInstance)
+	{
+		if (StateTreeOwner == nullptr)
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("Pass the object that runs the State Tree, such as a State Tree component; got None."));
+			return false;
+		}
+
+		int32 ReferenceCount = 0;
+		int32 InstanceDataCount = 0;
+		for (TFieldIterator<FStructProperty> It(StateTreeOwner->GetClass()); It; ++It)
+		{
+			if (It->Struct == FStateTreeReference::StaticStruct())
+			{
+				OutInstance.Reference = It->ContainerPtrToValuePtr<FStateTreeReference>(StateTreeOwner);
+				++ReferenceCount;
+			}
+			else if (It->Struct == FStateTreeInstanceData::StaticStruct())
+			{
+				OutInstance.InstanceData = It->ContainerPtrToValuePtr<FStateTreeInstanceData>(StateTreeOwner);
+				++InstanceDataCount;
+			}
+		}
+
+		if (ReferenceCount != 1 || InstanceDataCount != 1)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' must hold one State Tree reference and one State Tree instance data to run a State Tree; it holds %d and %d."),
+				*StateTreeOwner->GetName(), ReferenceCount, InstanceDataCount));
+			return false;
+		}
+		return true;
+	}
+
+	/** @return the reference's parameter, looked up in a copy of the reference whose parameters match its State Tree's. */
+	const FPropertyBagPropertyDesc* FindReferenceParameter(FStateTreeReference& SyncedReference, const FName ParameterName)
+	{
+		const UStateTree* StateTree = SyncedReference.GetStateTree();
+		if (StateTree == nullptr)
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("The State Tree reference has no State Tree; set one before using its parameters."));
+			return nullptr;
+		}
+
+		if (SyncedReference.RequiresParametersSync())
+		{
+			SyncedReference.SyncParameters();
+		}
+
+		const FPropertyBagPropertyDesc* Desc = SyncedReference.GetParameters().FindPropertyDescByName(ParameterName);
+		if (Desc == nullptr)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("State Tree '%s' has no parameter '%s'."), *StateTree->GetName(), *ParameterName.ToString()));
+		}
+		return Desc;
+	}
+
+	/**
+	 * Checks that the text is a number the property can hold: an optional sign, digits, and for a floating-point property one
+	 * decimal point. An integer loses its leading zeros, which the importer of some integer types reads as octal.
+	 * @return whether the text is such a number; OutText receives the text to import.
+	 */
+	bool NormalizeNumber(const FStringView Text, const FNumericProperty& Property, FString& OutText)
+	{
+		const bool bAllowFraction = Property.IsFloatingPoint();
+		int32 Index = 0;
+		bool bNegative = false;
+		if (Index < Text.Len() && (Text[Index] == TEXT('-') || Text[Index] == TEXT('+')))
+		{
+			bNegative = Text[Index] == TEXT('-');
+			++Index;
+		}
+
+		const int32 DigitsStart = Index;
+		bool bHasDigit = false;
+		bool bHasPoint = false;
+		for (; Index < Text.Len(); ++Index)
+		{
+			if (FChar::IsDigit(Text[Index]))
+			{
+				bHasDigit = true;
+			}
+			else if (Text[Index] == TEXT('.') && bAllowFraction && !bHasPoint)
+			{
+				bHasPoint = true;
+			}
+			else
+			{
+				return false;
+			}
+		}
+		if (!bHasDigit)
+		{
+			return false;
+		}
+
+		if (bAllowFraction)
+		{
+			OutText = FString(Text);
+			const double Number = FCString::Atod(*OutText);
+			return FMath::IsFinite(Number) && (!Property.IsA<FFloatProperty>() || FMath::Abs(Number) <= TNumericLimits<float>::Max());
+		}
+
+		FStringView Digits = Text.RightChop(DigitsStart);
+		while (Digits.Len() > 1 && Digits[0] == TEXT('0'))
+		{
+			Digits.RightChopInline(1);
+		}
+
+		// Text longer than the largest uint64 cannot fit any integer type, and would wrap when parsed.
+		constexpr FStringView MaxUnsigned = TEXTVIEW("18446744073709551615");
+		if (Digits.Len() > MaxUnsigned.Len() || (Digits.Len() == MaxUnsigned.Len() && Digits.Compare(MaxUnsigned, ESearchCase::CaseSensitive) > 0))
+		{
+			return false;
+		}
+
+		// CanHoldValue converts through the property's type and back, which cannot catch a value whose bits survive the round
+		// trip with a different meaning: -1 for a uint64, or a value above MAX_int64 for a signed type. Those are decided here.
+		const FString DigitsText(Digits);
+		const uint64 Magnitude = FCString::Strtoui64(*DigitsText, nullptr, 10);
+		if (bNegative && Magnitude != 0)
+		{
+			OutText = TEXT("-") + DigitsText;
+			return !Property.IsA<FUInt64Property>() && Magnitude <= static_cast<uint64>(MAX_int64) + 1 && Property.CanHoldValue(static_cast<int64>(0 - Magnitude));
+		}
+
+		OutText = DigitsText;
+		if (Magnitude > static_cast<uint64>(MAX_int64))
+		{
+			return Property.IsA<FUInt64Property>();
+		}
+		return Property.CanHoldValue(static_cast<int64>(Magnitude));
+	}
+}
+
+TArray<FStateTreeActiveStateInfo> UStateTreeEditingSubsystem::GetActiveStates(UObject* StateTreeOwner) const
+{
+	using namespace UE::StateTree::ExecutionContext;
+
+	TArray<FStateTreeActiveStateInfo> Result;
+	UE::StateTree::Editor::Private::FOwnedStateTreeInstance Instance;
+	if (!UE::StateTree::Editor::Private::FindOwnedStateTreeInstance(StateTreeOwner, Instance))
+	{
+		return Result;
+	}
+
+	const UStateTree* StateTree = Instance.Reference->GetStateTree();
+	if (StateTree == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' has no State Tree set."), *StateTreeOwner->GetName()));
+		return Result;
+	}
+	if (!StateTree->IsReadyToRun())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("State Tree '%s' of '%s' has not compiled successfully, so it cannot run; compile it first."),
+			*StateTree->GetName(), *StateTreeOwner->GetName()));
+		return Result;
+	}
+
+	// A State Tree component runs its tree with its actor as the context owner, and a Behavior Tree's Run State Tree task with the
+	// actor of the Behavior Tree component that holds the task's instance. State Tree's runtime validation expects every context
+	// on the instance data to name the same owner.
+	const UActorComponent* Component = Cast<UActorComponent>(StateTreeOwner);
+	AActor* OwningActor = Component != nullptr ? Component->GetOwner() : StateTreeOwner->GetTypedOuter<AActor>();
+	UObject* ContextOwner = OwningActor != nullptr ? OwningActor : StateTreeOwner;
+
+	const FStateTreeReadOnlyExecutionContext Context(ContextOwner, StateTree, *Instance.InstanceData);
+	for (const FStateCompletionInfo& StateCompletion : Context.GetCompletionStatus())
+	{
+		const UStateTree* FrameStateTree = StateCompletion.StateTree;
+		FStateTreeActiveStateInfo& StateInfo = Result.AddDefaulted_GetRef();
+		StateInfo.StateTree = FrameStateTree;
+		StateInfo.bGlobalTasks = !StateCompletion.StateHandle.IsValid();
+		StateInfo.CompletionStatus = CastToRunStatus(StateCompletion.CompletionStatus);
+		if (!StateInfo.bGlobalTasks)
+		{
+			StateInfo.StateID = FrameStateTree->GetStateIdFromHandle(StateCompletion.StateHandle);
+			if (const FCompactStateTreeState* State = FrameStateTree->GetStateFromHandle(StateCompletion.StateHandle))
+			{
+				StateInfo.StateName = State->Name;
+			}
+		}
+
+		StateInfo.Tasks.Reserve(StateCompletion.Tasks.Num());
+		for (const FTaskCompletionInfo& TaskCompletion : StateCompletion.Tasks)
+		{
+			FStateTreeActiveTaskInfo& TaskInfo = StateInfo.Tasks.AddDefaulted_GetRef();
+			TaskInfo.ID = FrameStateTree->GetNodeIdFromIndex(FStateTreeIndex16(TaskCompletion.TaskNodeIndex));
+			TaskInfo.Name = TaskCompletion.Name;
+			TaskInfo.Status = CastToRunStatus(TaskCompletion.Status);
+			TaskInfo.bEnabled = TaskCompletion.bTaskEnabled;
+			TaskInfo.bConsideredForCompletion = TaskCompletion.bConsideredForCompletion;
+		}
+	}
+	return Result;
+}
+
+FStateTreeReference UStateTreeEditingSubsystem::SyncStateTreeReferenceParameters(const FStateTreeReference& Reference) const
+{
+	FStateTreeReference Result = Reference;
+	if (Result.RequiresParametersSync())
+	{
+		Result.SyncParameters();
+	}
+	return Result;
+}
+
+FString UStateTreeEditingSubsystem::GetStateTreeReferenceParameterValue(const FStateTreeReference& Reference, FName ParameterName) const
+{
+	FStateTreeReference Synced = Reference;
+	const FPropertyBagPropertyDesc* Desc = UE::StateTree::Editor::Private::FindReferenceParameter(Synced, ParameterName);
+	if (Desc == nullptr)
+	{
+		return FString();
+	}
+
+	TValueOrError<FString, EPropertyBagResult> Value = Synced.GetParameters().GetValueSerializedString(ParameterName);
+	return Value.HasValue() ? Value.StealValue() : FString();
+}
+
+FStateTreeReference UStateTreeEditingSubsystem::SetStateTreeReferenceParameterValue(const FStateTreeReference& Reference, FName ParameterName, const FString& Value) const
+{
+	FStateTreeReference Result = Reference;
+	const FPropertyBagPropertyDesc* Desc = UE::StateTree::Editor::Private::FindReferenceParameter(Result, ParameterName);
+	if (Desc == nullptr)
+	{
+		return Reference;
+	}
+
+	// The importer reads some malformed text without failing: a lone sign, "1.2.3" or an out-of-range integer as a number, an
+	// object path that does not resolve as None. Numbers are checked before importing and an object path must resolve, so a typo
+	// is reported to the caller. Text left after the value is refused, and the importer's error message, when it writes one,
+	// explains the refusal.
+	const FNumericProperty* NumericProperty = CastField<FNumericProperty>(Desc->CachedProperty);
+	if (NumericProperty != nullptr && NumericProperty->IsEnum())
+	{
+		NumericProperty = nullptr;
+	}
+	const FString TrimmedValue = Value.TrimStartAndEnd();
+	FString ImportValue = Value;
+	const bool bValidNumber = NumericProperty == nullptr || UE::StateTree::Editor::Private::NormalizeNumber(TrimmedValue, *NumericProperty, ImportValue);
+
+	FStringOutputDevice ImportErrors;
+	void* ValueAddress = Desc->CachedProperty->ContainerPtrToValuePtr<void>(Result.GetMutableParameters().GetMutableValue().GetMemory());
+	const TCHAR* ImportEnd = nullptr;
+	if (bValidNumber)
+	{
+		ImportEnd = Desc->CachedProperty->ImportText_Direct(*ImportValue, ValueAddress, nullptr, PPF_None, &ImportErrors);
+	}
+	if (ImportEnd != nullptr)
+	{
+		while (FChar::IsWhitespace(*ImportEnd))
+		{
+			++ImportEnd;
+		}
+	}
+	if (ImportEnd == nullptr || *ImportEnd != TEXT('\0'))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Cannot set parameter '%s' of State Tree '%s' to '%s': the text is not a valid %s value.%s%s"),
+			*ParameterName.ToString(), *GetNameSafe(Result.GetStateTree()), *Value, *Desc->CachedProperty->GetCPPType(),
+			ImportErrors.IsEmpty() ? TEXT("") : TEXT(" "), *ImportErrors.TrimStartAndEnd()));
+		return Reference;
+	}
+
+	if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Desc->CachedProperty))
+	{
+		if (ObjectProperty->GetObjectPropertyValue(ValueAddress) == nullptr && !TrimmedValue.Equals(TEXT("None"), ESearchCase::IgnoreCase))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Cannot set parameter '%s' of State Tree '%s' to '%s': no %s is found at that path; pass None to clear it."),
+				*ParameterName.ToString(), *GetNameSafe(Result.GetStateTree()), *Value, *GetNameSafe(ObjectProperty->PropertyClass)));
+			return Reference;
+		}
+	}
+
+	Result.SetPropertyOverridden(Desc->ID, true);
+	return Result;
+}
+
+FStateTreeReference UStateTreeEditingSubsystem::ClearStateTreeReferenceParameterOverride(const FStateTreeReference& Reference, FName ParameterName) const
+{
+	FStateTreeReference Result = Reference;
+	const FPropertyBagPropertyDesc* Desc = UE::StateTree::Editor::Private::FindReferenceParameter(Result, ParameterName);
+	if (Desc == nullptr)
+	{
+		return Reference;
+	}
+
+	Result.SetPropertyOverridden(Desc->ID, false);
+	return Result;
+}
+
+TArray<FName> UStateTreeEditingSubsystem::GetStateTreeReferenceOverriddenParameterNames(const FStateTreeReference& Reference) const
+{
+	TArray<FName> Result;
+	const FStateTreeReference Synced = SyncStateTreeReferenceParameters(Reference);
+	if (const UPropertyBag* Bag = Synced.GetParameters().GetPropertyBagStruct())
+	{
+		for (const FPropertyBagPropertyDesc& Desc : Bag->GetPropertyDescs())
+		{
+			if (Synced.IsPropertyOverridden(Desc.ID))
+			{
+				Result.Add(Desc.Name);
+			}
+		}
+	}
+	return Result;
 }
