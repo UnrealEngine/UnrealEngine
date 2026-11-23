@@ -13,6 +13,7 @@
 #include "IMediaTracks.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "LatentActions.h"
+#include "MediaPlayerPlaybackInfo.h"
 #include "MediaPlayerFacade.h"
 #include "MediaPlayerOptions.h"
 #include "MediaHelpers.h"
@@ -272,6 +273,33 @@ TArray<FName> UMediaPlayer::ListMediaInfoNames()
 		MediaInfoNameVideoDecoderProvider.Resolve(),
 		MediaInfoNameAudioDecoderProvider.Resolve(),
 	};
+}
+
+
+FMediaPlayerPlaybackStats UMediaPlayer::GetPlaybackStats() const
+{
+	// The class default object has no facade.
+	if (!PlayerFacade.IsValid() || GetUrl().IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Media player %s has no media open."), *GetPathName()));
+		return FMediaPlayerPlaybackStats();
+	}
+
+	return PlayerFacade->GetPlaybackStats();
+}
+
+
+TArray<FMediaPlaybackInfoSection> UMediaPlayer::GetPlaybackInfo() const
+{
+	if (!PlayerFacade.IsValid() || GetUrl().IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Media player %s has no media open."), *GetPathName()));
+		return TArray<FMediaPlaybackInfoSection>();
+	}
+
+	TArray<FMediaPlaybackInfoSection> Sections;
+	PlayerFacade->GetPlaybackInfo(Sections);
+	return Sections;
 }
 
 

@@ -19,6 +19,7 @@
 #include "Misc/Timecode.h"
 #include "Engine/LatentActionManager.h"
 #include "MediaPlayerOptions.h"
+#include "MediaPlayerPlaybackInfo.h"
 #include "IMediaTimeSource.h"
 #include "IAudioProxyInitializer.h"
 
@@ -1256,6 +1257,22 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Media|MediaPlayer")
 	static MEDIAASSETS_API TArray<FName> ListMediaInfoNames();
+
+	/**
+	 * Get how well video frames are being delivered: the delivered frame rate, and the dropped and starved frames.
+	 * Raises a script error if no media is open.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Media|MediaPlayer")
+	MEDIAASSETS_API FMediaPlayerPlaybackStats GetPlaybackStats() const;
+
+	/**
+	 * Get human readable diagnostics about the player and its media: a section common to all players, followed by the
+	 * sections the player plugin adds. The values are text to read, and their format can change; use GetPlaybackStats and
+	 * GetMediaInfoValue for values to compute with.
+	 * Raises a script error if no media is open.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Media|MediaPlayer")
+	MEDIAASSETS_API TArray<FMediaPlaybackInfoSection> GetPlaybackInfo() const;
 
 	/**
 	 * Get meta data contained in the current stream
