@@ -801,19 +801,12 @@ void UObjectForceRegistration(UObjectBase* Object, bool bCheckForModuleRelease)
 	LLM_SCOPE_BYTAG(UObject_UObjectBase);
 	TStripedMap<4, UObjectBase*, FPendingRegistrantInfo>& PendingRegistrants = FPendingRegistrantInfo::GetMap();
 
-	const TCHAR* Name;
-	const TCHAR* PackageName;
-	UClass* StaticClass;
-	if (PendingRegistrants.RemoveIf(Object,
-		[&](FPendingRegistrantInfo& Info)
-		{
-			PackageName = Info.PackageName;
-			Name = Info.Name;
-			StaticClass = Info.StaticClassFn();
-			return true;
-		}))
+	FPendingRegistrantInfo Info;
+	if (PendingRegistrants.RemoveAndCopyValue(Object, Info))
 	{
-		Object->DeferredRegister(StaticClass, PackageName, Name);
+		// Resolving the static class can add dependencies to PendingRegistrants, taking the same stripe lock.
+		UClass* StaticClass = Info.StaticClassFn();
+		Object->DeferredRegister(StaticClass, Info.PackageName, Info.Name);
 	}
 }
 

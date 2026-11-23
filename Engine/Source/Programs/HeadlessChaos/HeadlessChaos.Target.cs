@@ -8,6 +8,7 @@ public class HeadlessChaosTarget : TestTargetRules
 	public HeadlessChaosTarget(TargetInfo Target) : base(Target)
 	{
         bHasExports = false;
+		bCompileAgainstCoreUObject = true;
 
 		GlobalDefinitions.Add("CHAOS_SERIALIZE_OUT=1");
 
