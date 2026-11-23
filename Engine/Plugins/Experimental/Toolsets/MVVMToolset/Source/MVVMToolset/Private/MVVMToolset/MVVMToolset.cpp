@@ -200,46 +200,47 @@ namespace
           }
       }
 
-	// Resolves a property path's leaf field to a comparable FProperty*, for ArePropertiesCompatible/
-	// GetConversionFunctions.
-	const FProperty* ResolvePropertyForConversion(UWidgetBlueprint* WidgetBlueprint, const FMVVMBlueprintPropertyPath& Path)
+	// A property path's leaf field, resolved for ListBindingConversionOptions.
+	struct FConversionField
 	{
-		if (!Path.IsValid())
+		// The type the MVVM compiler checks when binding the field: the property itself, or for a function-backed field
+		// a getter's return value (source) or a setter's argument (destination). Null if the field can't be used.
+		const FProperty* BindingType = nullptr;
+		bool bIsFunction = false;
+		// Why BindingType is null. Names the parameter so the caller knows which side to fix.
+		FString Error;
+	};
+
+	FConversionField ResolveFieldForConversion(UWidgetBlueprint* WidgetBlueprint, const FMVVMBlueprintPropertyPath& Path, bool bIsSource,
+		const TCHAR* PathName, const FString& PathText, const FString& ResolveError)
+	{
+		FConversionField Result;
+		if (!ResolveError.IsEmpty() || !Path.IsValid())
 		{
-			return nullptr;
+			Result.Error = FString::Printf(TEXT("%s '%s' can't be resolved: %s"), PathName, *PathText, ResolveError.IsEmpty() ? TEXT("invalid property path.") : *ResolveError);
+			return Result;
 		}
 
 		const TArray<UE::MVVM::FMVVMConstFieldVariant> Fields = Path.GetCompleteFields(WidgetBlueprint);
 		if (Fields.IsEmpty() || Fields.Last().IsEmpty())
 		{
-			return nullptr;
+			Result.Error = FString::Printf(TEXT("%s '%s' doesn't resolve to a field that can be compared."), PathName, *PathText);
+			return Result;
 		}
 
 		const UE::MVVM::FMVVMConstFieldVariant& LeafField = Fields.Last();
-		if (!LeafField.IsProperty())
+		Result.bIsFunction = LeafField.IsFunction();
+		const TValueOrError<const FProperty*, FText> TypeResult = bIsSource
+			? UE::MVVM::BindingHelper::TryGetPropertyTypeForSourceBinding(LeafField)
+			: UE::MVVM::BindingHelper::TryGetPropertyTypeForDestinationBinding(LeafField);
+		if (TypeResult.HasError() || TypeResult.GetValue() == nullptr)
 		{
-			return nullptr;
+			Result.Error = FString::Printf(TEXT("%s '%s' can't be used as a binding %s: %s"), PathName, *PathText, bIsSource ? TEXT("source") : TEXT("destination"),
+				TypeResult.HasError() ? *TypeResult.GetError().ToString() : TEXT("it has no value to bind."));
+			return Result;
 		}
-
-		return LeafField.GetProperty();
-	}
-
-	// Explains why ResolvePropertyForConversion returned null for a path. PathName is the parameter name (e.g.
-	// "SourcePropertyPath") so the caller knows which side to fix.
-	FString DescribeUnusableConversionPath(UWidgetBlueprint* WidgetBlueprint, const FMVVMBlueprintPropertyPath& Path, const TCHAR* PathName, const FString& PathText, const FString& ResolveError)
-	{
-		if (!ResolveError.IsEmpty() || !Path.IsValid())
-		{
-			return FString::Printf(TEXT("%s '%s' can't be resolved: %s"), PathName, *PathText, ResolveError.IsEmpty() ? TEXT("invalid property path.") : *ResolveError);
-		}
-
-		const TArray<UE::MVVM::FMVVMConstFieldVariant> Fields = Path.GetCompleteFields(WidgetBlueprint);
-		if (!Fields.IsEmpty() && Fields.Last().IsFunction())
-		{
-			return FString::Printf(TEXT("%s '%s' is a function-backed field; only property-backed fields can be compared. Use ListPropertyPathBindableFields to check its FunctionArgumentType or FunctionReturnType, then call CreateViewBinding directly."), PathName, *PathText);
-		}
-
-		return FString::Printf(TEXT("%s '%s' doesn't resolve to a field that can be compared."), PathName, *PathText);
+		Result.BindingType = TypeResult.GetValue();
+		return Result;
 	}
 
 	// GetCPPType() alone drops container inner types (e.g. "TArray" instead of "TArray<int32>").
@@ -1362,7 +1363,7 @@ FMVVMBindableFieldListResult UMVVMToolset::ListPropertyPathBindableFields(UWidge
 		return Result;
 	}
 
-	// Uses GetCompleteFields, not GetFields -- see ResolvePropertyForConversion's comment above.
+	// Uses GetCompleteFields, not GetFields, like ResolveFieldForConversion above.
 	const TArray<UE::MVVM::FMVVMConstFieldVariant> ResolvedFields = ResolvedPath.GetCompleteFields(WidgetBlueprint);
 	if (ResolvedFields.IsEmpty() || ResolvedFields.Last().IsEmpty())
 	{
@@ -1784,20 +1785,40 @@ FMVVMBindingConversionResult UMVVMToolset::ListBindingConversionOptions(UWidgetB
 	const FMVVMBlueprintPropertyPath SourcePath = MVVMEditorSubsystem->ResolvePropertyPath(WidgetBlueprint, SourceContext, SourcePropertyPath, SourceError);
 	const FMVVMBlueprintPropertyPath DestinationPath = MVVMEditorSubsystem->ResolvePropertyPath(WidgetBlueprint, DestinationContext, DestinationPropertyPath, DestinationError);
 
-	// An unresolved or function-backed side isn't a caller mistake -- no script error is raised. ErrorMessage says
-	// which side and why, so the result can't be mistaken for two fields that can't be bridged.
-	const FProperty* SourceProperty = ResolvePropertyForConversion(WidgetBlueprint, SourcePath);
-	const FProperty* DestinationProperty = ResolvePropertyForConversion(WidgetBlueprint, DestinationPath);
-	if (SourceProperty == nullptr || DestinationProperty == nullptr)
+	// An unresolved side isn't a caller mistake -- no script error is raised. ErrorMessage says which side and why, so the
+	// result can't be mistaken for two fields that can't be bridged.
+	const FConversionField SourceField = ResolveFieldForConversion(WidgetBlueprint, SourcePath, true, TEXT("SourcePropertyPath"), SourcePropertyPath, SourceError);
+	const FConversionField DestinationField = ResolveFieldForConversion(WidgetBlueprint, DestinationPath, false, TEXT("DestinationPropertyPath"), DestinationPropertyPath, DestinationError);
+	if (SourceField.BindingType == nullptr || DestinationField.BindingType == nullptr)
 	{
 		TArray<FString> Reasons;
-		if (SourceProperty == nullptr)
+		if (SourceField.BindingType == nullptr)
 		{
-			Reasons.Add(DescribeUnusableConversionPath(WidgetBlueprint, SourcePath, TEXT("SourcePropertyPath"), SourcePropertyPath, SourceError));
+			Reasons.Add(SourceField.Error);
 		}
-		if (DestinationProperty == nullptr)
+		if (DestinationField.BindingType == nullptr)
 		{
-			Reasons.Add(DescribeUnusableConversionPath(WidgetBlueprint, DestinationPath, TEXT("DestinationPropertyPath"), DestinationPropertyPath, DestinationError));
+			Reasons.Add(DestinationField.Error);
+		}
+
+		FMVVMBindingConversionResult Result;
+		Result.ErrorMessage = FString::Join(Reasons, TEXT(" "));
+		return Result;
+	}
+	// The field checks CreateViewBinding runs (project permissions, also on the path with Blueprint getters/setters
+	// substituted, and runtime access), so a pair it would reject isn't reported as bindable.
+	const TValueOrError<void, FString> SourceCheck = ValidateBindingFieldPath(WidgetBlueprint, SourcePath, EFieldPathUsage::Read);
+	const TValueOrError<void, FString> DestinationCheck = ValidateBindingFieldPath(WidgetBlueprint, DestinationPath, EFieldPathUsage::Write);
+	if (SourceCheck.HasError() || DestinationCheck.HasError())
+	{
+		TArray<FString> Reasons;
+		if (SourceCheck.HasError())
+		{
+			Reasons.Add(FString::Printf(TEXT("SourcePropertyPath '%s' can't be used as a binding source: %s"), *SourcePropertyPath, *SourceCheck.GetError()));
+		}
+		if (DestinationCheck.HasError())
+		{
+			Reasons.Add(FString::Printf(TEXT("DestinationPropertyPath '%s' can't be used as a binding destination: %s"), *DestinationPropertyPath, *DestinationCheck.GetError()));
 		}
 
 		FMVVMBindingConversionResult Result;
@@ -1805,10 +1826,38 @@ FMVVMBindingConversionResult UMVVMToolset::ListBindingConversionOptions(UWidgetB
 		return Result;
 	}
 
+	const FProperty* SourceProperty = SourceField.BindingType;
+	const FProperty* DestinationProperty = DestinationField.BindingType;
+
 	FMVVMBindingConversionResult Result;
 
-	// bDirectlyCompatible and ConversionOptions are always both computed independently of each other.
+	// Same type check the compiler applies to a binding without a conversion function, so a setter whose argument
+	// matches the source (e.g. CheckBox.SetIsChecked from a bool) is directly compatible.
 	Result.bDirectlyCompatible = UE::MVVM::BindingHelper::ArePropertiesCompatible(SourceProperty, DestinationProperty);
+
+	// CreateViewBinding applies conversion functions through TryAutoConvertBinding, which only converts between two
+	// property-backed fields. Listing options for a function-backed field would point at bindings it can't create.
+	if (SourceField.bIsFunction || DestinationField.bIsFunction)
+	{
+		if (!Result.bDirectlyCompatible)
+		{
+			TArray<FString> Reasons;
+			if (SourceField.bIsFunction)
+			{
+				Reasons.Add(FString::Printf(TEXT("SourcePropertyPath '%s' is a function-backed field returning %s; CreateViewBinding can't apply a conversion function to it, so the destination must take a compatible type."),
+					*SourcePropertyPath, *GetFullCPPTypeName(SourceProperty)));
+			}
+			if (DestinationField.bIsFunction)
+			{
+				Reasons.Add(FString::Printf(TEXT("DestinationPropertyPath '%s' is a function-backed field taking %s; CreateViewBinding can't apply a conversion function to it, so the source must have a compatible type."),
+					*DestinationPropertyPath, *GetFullCPPTypeName(DestinationProperty)));
+			}
+			Result.ErrorMessage = FString::Join(Reasons, TEXT(" "));
+		}
+		return Result;
+	}
+
+	// bDirectlyCompatible and ConversionOptions are always both computed independently of each other.
 
 	const TArray<UE::MVVM::FConversionFunctionValue> ConversionFunctions = MVVMEditorSubsystem->GetConversionFunctions(WidgetBlueprint, SourceProperty, DestinationProperty);
 	Result.AvailableConversionOptionCount = ConversionFunctions.Num();
