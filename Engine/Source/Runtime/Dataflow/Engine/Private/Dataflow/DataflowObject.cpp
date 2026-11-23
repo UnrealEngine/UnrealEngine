@@ -430,11 +430,12 @@ void UDataflow::AddSubGraph(UDataflowSubGraph* SubGraph)
 	{
 		if (ensure(SubGraph->IsInOuter(this)))
 		{
+			// make sure we snapshot the list before changing it, or undo has nothing to restore
+			Modify();
 #if WITH_EDITORONLY_DATA
 			SubGraphs.AddUnique(SubGraph);
 #endif
 			DataflowSubGraphs.AddUnique(SubGraph);
-			Modify();
 		}
 	}	
 }
@@ -443,11 +444,12 @@ void UDataflow::RemoveSubGraph(UDataflowSubGraph* SubGraph)
 {
 	if (ensure(SubGraph))
 	{
+		// make sure we snapshot the list before changing it, or undo has nothing to restore
+		Modify();
 #if WITH_EDITORONLY_DATA
-			SubGraphs.Remove(SubGraph);
+		SubGraphs.Remove(SubGraph);
 #endif
-			DataflowSubGraphs.Remove(SubGraph);
-			Modify();
+		DataflowSubGraphs.Remove(SubGraph);
 	}
 }
 
