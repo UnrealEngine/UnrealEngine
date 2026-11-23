@@ -74,11 +74,13 @@ public:
 	 * @param bRecursive Whole subtree when true, placements nested inside other prefab instances included.
 	 *        Immediate children when false.
 	 * @param MaxResults Cap on the number returned. Negative is unlimited; zero returns nothing but still counts.
+	 * @param TagFilter A Verse tag path from VerseTagsEditorSubsystem.ListTags; its descendants match too. Empty matches all.
 	 * @return Matching entities and the pre-cap count.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
 	FSceneGraphEntityList ListEntities(UBaseEntity* RootEntity = nullptr, const FString& NameFilter = TEXT(""),
-		UEntityPrefab* InstanceOfPrefabFilter = nullptr, bool bRecursive = true, int32 MaxResults = 1000) const;
+		UEntityPrefab* InstanceOfPrefabFilter = nullptr, bool bRecursive = true, int32 MaxResults = 1000,
+		const FString& TagFilter = TEXT("")) const;
 
 	/**
 	 * List the components attached to a Verse entity.
@@ -177,6 +179,37 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
 	void RemoveComponent(UBaseEntity* Entity, TSubclassOf<UBaseComponent> ComponentClass);
+
+	/**
+	 * The Verse tags stored on an entity.
+	 *
+	 * @param Entity The target entity.
+	 * @return The stored tag paths, without the ancestors they imply.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
+	TArray<FString> GetEntityTags(UBaseEntity* Entity) const;
+
+	/**
+	 * Adds Verse tags, creating the entity's tag data if needed. Ancestors of an added tag stay stored.
+	 * A tag already held, directly or through a descendant, is skipped.
+	 *
+	 * @param Entity The target entity.
+	 * @param Tags Verse tag paths from VerseTagsEditorSubsystem.ListTags. Abstract tags are refused.
+	 * @return The resulting stored tags.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
+	TArray<FString> AddEntityTags(UBaseEntity* Entity, const TArray<FString>& Tags);
+
+	/**
+	 * Removes Verse tags. Each tag and its descendants are removed in order, then its parent is re-added if it is not
+	 * abstract and no remaining tag implies it. Keeps the tag data; RemoveComponent removes it.
+	 *
+	 * @param Entity The target entity.
+	 * @param Tags Verse tag paths from VerseTagsEditorSubsystem.ListTags. Each must be held.
+	 * @return The resulting stored tags.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
+	TArray<FString> RemoveEntityTags(UBaseEntity* Entity, const TArray<FString>& Tags);
 
 	/**
 	 * Get a Verse entity's world transform.

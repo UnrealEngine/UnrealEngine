@@ -13,7 +13,6 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Internationalization/Internationalization.h"
-#include "IVerseTagsModule.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/ComponentEditorUtils.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
@@ -28,6 +27,7 @@
 #include "UObject/UnrealType.h"
 #include "VerseTagMarkupComponent.h"
 #include "VerseTagPickerUtils.h"
+#include "VerseTagScriptUtils.h"
 #include "VerseTagTypeInfo.h"
 #include "VerseTagTypeInfoContainer.h"
 
@@ -47,96 +47,11 @@ namespace UE::VerseTagsEditorSubsystem::Private
 		return EditorWorld;
 	}
 
-	UTagRegistrationHandler* GetTagRegistrationHandler()
-	{
-		UTagRegistrationHandler* TagRegistrationHandler = IVerseTagsModule::Get().GetTagRegistrationHandler();
-		if (!TagRegistrationHandler)
-		{
-			UKismetSystemLibrary::RaiseScriptError(TEXT("The Verse tag registry is unavailable."));
-		}
-		return TagRegistrationHandler;
-	}
-
-	// The tag picker's roots for a tag edited on Referencer.
-	bool GetSelectableRootTags(const UObject* Referencer, TArray<TSharedRef<FVerseTagNode>>& OutRootTags)
-	{
-		OutRootTags.Reset();
-		if (!GetTagRegistrationHandler())
-		{
-			return false;
-		}
-
-		FAssetReferenceFilterContext AssetReferenceFilterContext;
-		AssetReferenceFilterContext.AddReferencingAsset(Referencer);
-		OutRootTags = UE::VerseTagsEditor::GetSelectableRootTags(AssetReferenceFilterContext);
-		return true;
-	}
-
-	bool RequireTags(const TArray<FString>& VersePaths)
-	{
-		if (VersePaths.IsEmpty())
-		{
-			UKismetSystemLibrary::RaiseScriptError(TEXT("Tags must not be empty."));
-			return false;
-		}
-		return true;
-	}
-
-	// Includes the tags the picker hides.
-	TSharedPtr<FVerseTagNode> FindRegisteredTagNode(UTagRegistrationHandler& TagRegistrationHandler, const FString& VersePath)
-	{
-		TSharedPtr<FVerseTagNode> TagNode =
-			UE::VerseTagsEditor::FindTagNodeByVersePath(TagRegistrationHandler.GetRootTags(), VersePath);
-		if (!TagNode.IsValid())
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("'%s' is not a registered Verse tag. ListTags returns the available tags."), *VersePath));
-		}
-		return TagNode;
-	}
-
-	// Scope says where the tag was looked for, e.g. "in the current level".
-	TSharedPtr<FVerseTagNode> FindSelectableTagNode(
-		const TArray<TSharedRef<FVerseTagNode>>& SelectableRootTags,
-		const FString& VersePath,
-		const FString& Scope)
-	{
-		if (SelectableRootTags.IsEmpty())
-		{
-			UKismetSystemLibrary::RaiseScriptError(TEXT("No Verse tags are available. Verse tags are classes defined in "
-				"Verse code; new ones appear on the next editor tick after a Verse build."));
-			return nullptr;
-		}
-
-		TSharedPtr<FVerseTagNode> TagNode = UE::VerseTagsEditor::FindTagNodeByVersePath(SelectableRootTags, VersePath);
-		if (!TagNode.IsValid())
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("'%s' is not a Verse tag available %s. ListTags returns the available tags."), *VersePath, *Scope));
-		}
-		return TagNode;
-	}
-
-	// A tag the picker would let a user check on Actor.
-	TSharedPtr<FVerseTagNode> FindCheckableTagNode(
-		const AActor& Actor,
-		const TArray<TSharedRef<FVerseTagNode>>& SelectableRootTags,
-		const FString& VersePath)
-	{
-		const TSharedPtr<FVerseTagNode> TagNode =
-			FindSelectableTagNode(SelectableRootTags, VersePath, FString::Printf(TEXT("to %s"), *Actor.GetActorNameOrLabel()));
-		if (!TagNode.IsValid())
-		{
-			return nullptr;
-		}
-		if (!TagNode->GetCompleteTag().IsInstantiable())
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("'%s' is abstract or not castable; use its descendant castable tags instead."), *VersePath));
-			return nullptr;
-		}
-		return TagNode;
-	}
+	using UE::VerseTagsEditor::Script::FindRegisteredTag;
+	using UE::VerseTagsEditor::Script::FindSelectableTag;
+	using UE::VerseTagsEditor::Script::GetSelectableRootTags;
+	using UE::VerseTagsEditor::Script::GetTagRegistrationHandler;
+	using UE::VerseTagsEditor::Script::RequireTags;
 
 	bool RequireEditableActor(const AActor* Actor)
 	{
@@ -415,7 +330,7 @@ TArray<AActor*> UVerseTagsEditorSubsystem::FindActorsWithTags(const TArray<FStri
 	for (const FString& VersePath : Tags)
 	{
 		const TSharedPtr<FVerseTagNode> TagNode =
-			FindSelectableTagNode(SelectableRootTags, VersePath, TEXT("in the current level"));
+			FindSelectableTag(SelectableRootTags, VersePath, TEXT("in the current level"), /*bRequireInstantiable=*/ false);
 		if (!TagNode.IsValid())
 		{
 			return {};
@@ -466,7 +381,7 @@ TArray<FString> UVerseTagsEditorSubsystem::AddActorTags(AActor* Actor, const TAr
 	TArray<FVerseTagTypeInfo> TagsToAdd;
 	for (const FString& VersePath : Tags)
 	{
-		const TSharedPtr<FVerseTagNode> TagNode = FindCheckableTagNode(*Actor, SelectableRootTags, VersePath);
+		const TSharedPtr<FVerseTagNode> TagNode = FindSelectableTag(SelectableRootTags, VersePath, FString::Printf(TEXT("to %s"), *Actor->GetActorNameOrLabel()), /*bRequireInstantiable=*/ true);
 		if (!TagNode.IsValid())
 		{
 			return {};
@@ -527,7 +442,7 @@ TArray<FString> UVerseTagsEditorSubsystem::RemoveActorTags(AActor* Actor, const 
 	TArray<TSharedRef<FVerseTagNode>> TagNodes;
 	for (const FString& VersePath : Tags)
 	{
-		TSharedPtr<FVerseTagNode> TagNode = FindRegisteredTagNode(*TagRegistrationHandler, VersePath);
+		const TSharedPtr<FVerseTagNode> TagNode = FindRegisteredTag(*TagRegistrationHandler, VersePath);
 		if (!TagNode.IsValid())
 		{
 			return {};
@@ -538,20 +453,10 @@ TArray<FString> UVerseTagsEditorSubsystem::RemoveActorTags(AActor* Actor, const 
 				TEXT("%s does not have the Verse tag '%s'."), *Actor->GetActorNameOrLabel(), *VersePath));
 			return {};
 		}
-		if (!ActorTags.HasExact(TagNode->GetCompleteTag()))
+		if (!ActorTags.HasExact(TagNode->GetCompleteTag())
+			&& !UE::VerseTagsEditor::Script::RequireUncheckableTag(SelectableRootTags, *TagNode, Actor->GetActorNameOrLabel()))
 		{
-			if (!TagNode->GetCompleteTag().IsInstantiable())
-			{
-				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-					TEXT("'%s' cannot be instantiated (it is abstract or parametric) and %s only has it through its descendant tags; remove those instead."),
-					*VersePath, *Actor->GetActorNameOrLabel()));
-				return {};
-			}
-			TagNode = FindCheckableTagNode(*Actor, SelectableRootTags, VersePath);
-			if (!TagNode.IsValid())
-			{
-				return {};
-			}
+			return {};
 		}
 		TagNodes.Add(TagNode.ToSharedRef());
 	}

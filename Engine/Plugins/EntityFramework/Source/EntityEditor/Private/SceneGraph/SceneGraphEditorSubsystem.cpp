@@ -11,6 +11,7 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Entity.h"
+#include "EntityEditorUtils/EntityVerseTagHolderWrapper.h"
 #include "EntityNameHelpers.h"
 #include "EntityPrefab.h"
 #include "FileHelpers.h"
@@ -22,21 +23,26 @@
 #include "Math/Box.h"
 #include "Math/BoxSphereBounds.h"
 #include "Misc/NotNull.h"
+#include "Misc/Optional.h"
 #include "Prefabs/EntityPrefabEditorMode.h"
 #include "SceneGraph/SceneGraphScripting.h"
 #include "SceneGraph/SceneGraphScriptingArchetypes.h"
 #include "SceneGraph/SceneGraphScriptingOverrides.h"
 #include "SceneGraph/SceneGraphScriptingPrefabs.h"
+#include "SceneGraph/SceneGraphScriptingTags.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
 #include "ScopedTransaction.h"
 #include "SimulationEntity.h"
+#include "TagRegistrationHandler.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"
 #include "TransformEntityComponent.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
+#include "VerseTagScriptUtils.h"
+#include "VerseTagTypeInfo.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SceneGraphEditorSubsystem)
 
@@ -48,7 +54,7 @@ UObject* USceneGraphEditorSubsystem::ResolveToolDispatchTarget() const
 }
 
 FSceneGraphEntityList USceneGraphEditorSubsystem::ListEntities(UBaseEntity* RootEntity, const FString& NameFilter,
-	UEntityPrefab* InstanceOfPrefabFilter, bool bRecursive, int32 MaxResults) const
+	UEntityPrefab* InstanceOfPrefabFilter, bool bRecursive, int32 MaxResults, const FString& TagFilter) const
 {
 	using namespace UE::SceneGraphScripting;
 
@@ -90,9 +96,32 @@ FSceneGraphEntityList USceneGraphEditorSubsystem::ListEntities(UBaseEntity* Root
 		}
 	}
 
-	auto Collect = [&Out, &NameFilter, MaxResults, Prefab](verse::entity* Entity)
+	TOptional<FVerseTagTypeInfo> Tag;
+	if (!TagFilter.IsEmpty())
+	{
+		// As the tag picker does, the tags offered depend on what references them: the root when given, else the level.
+		const UObject* Referencer = RootEntity ? static_cast<const UObject*>(Roots[0]) : GetEditorWorld();
+		const FString Scope = RootEntity
+			? FString::Printf(TEXT("under entity '%s'"), *Roots[0]->GetPathName())
+			: FString(TEXT("in the current level"));
+		TArray<TSharedRef<FVerseTagNode>> RootTags;
+		const TSharedPtr<FVerseTagNode> TagNode = Referencer && UE::VerseTagsEditor::Script::GetSelectableRootTags(Referencer, RootTags)
+			? UE::VerseTagsEditor::Script::FindSelectableTag(RootTags, TagFilter, Scope, /*bRequireInstantiable=*/ false)
+			: nullptr;
+		if (!TagNode.IsValid())
+		{
+			return Out;
+		}
+		Tag = TagNode->GetCompleteTag();
+	}
+
+	auto Collect = [&Out, &NameFilter, MaxResults, Prefab, &Tag](verse::entity* Entity)
 	{
 		if (Prefab && GetGeneratingPrefab(Entity->GetClass()) != Prefab)
+		{
+			return;
+		}
+		if (Tag && !UE::SceneGraphEditorUIUtil::FEntityVerseTagHolderWrapper(Entity).ContainsTag(*Tag))
 		{
 			return;
 		}
@@ -499,6 +528,149 @@ void USceneGraphEditorSubsystem::RemoveComponent(UBaseEntity* Entity, TSubclassO
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to remove component '%s'."), *ComponentClass->GetPathName()));
 	}
+}
+
+TArray<FString> USceneGraphEditorSubsystem::GetEntityTags(UBaseEntity* Entity) const
+{
+	using namespace UE::SceneGraphScripting;
+
+	verse::entity* VerseEntity = ResolveEditableEntity(Entity);
+	if (!VerseEntity)
+	{
+		return {};
+	}
+	return GetStoredTagPaths(UE::SceneGraphEditorUIUtil::FEntityVerseTagHolderWrapper(VerseEntity));
+}
+
+TArray<FString> USceneGraphEditorSubsystem::AddEntityTags(UBaseEntity* Entity, const TArray<FString>& Tags)
+{
+	using namespace UE::SceneGraphScripting;
+
+	verse::entity* VerseEntity = ResolveEditableEntity(Entity);
+	TArray<TSharedRef<FVerseTagNode>> RootTags;
+	if (!VerseEntity
+		|| !UE::VerseTagsEditor::Script::RequireTags(Tags)
+		|| !UE::VerseTagsEditor::Script::GetSelectableRootTags(VerseEntity, RootTags))
+	{
+		return {};
+	}
+
+	TArray<FVerseTagTypeInfo> TagsToAdd;
+	for (const FString& VersePath : Tags)
+	{
+		const TSharedPtr<FVerseTagNode> TagNode = UE::VerseTagsEditor::Script::FindSelectableTag(RootTags, VersePath,
+			FString::Printf(TEXT("to entity '%s'"), *VerseEntity->GetPathName()), /*bRequireInstantiable=*/ true);
+		if (!TagNode.IsValid())
+		{
+			return {};
+		}
+		TagsToAdd.Add(TagNode->GetCompleteTag());
+	}
+
+	UE::SceneGraphEditorUIUtil::FEntityVerseTagHolderWrapper TagHolder(VerseEntity);
+	TOptional<FScopedTransaction> Transaction;
+	for (const FVerseTagTypeInfo& Tag : TagsToAdd)
+	{
+		// ContainsTag also matches descendants, which the picker shows as already checking this tag.
+		if (TagHolder.ContainsTag(Tag))
+		{
+			continue;
+		}
+		if (!Transaction)
+		{
+			Transaction.Emplace(LOCTEXT("AddEntityTags", "Add Verse Tag"));
+			TagHolder.InitializeTagData();
+			if (!TagHolder.HasTagData())
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+					TEXT("Failed to create the tag data of entity '%s'."), *VerseEntity->GetPathName()));
+				return {};
+			}
+			TagHolder.MarkAsTransactionalForTagChange();
+		}
+		// AddTag reports success even when the insert fails, so check the result instead.
+		if (!TagHolder.AddTag(Tag) || !TagHolder.ContainsTag(Tag))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to add the Verse tag '%s' to entity '%s'."),
+				*Tag.GetTagVersePath().ToString(), *VerseEntity->GetPathName()));
+			return {};
+		}
+	}
+	return GetStoredTagPaths(TagHolder);
+}
+
+TArray<FString> USceneGraphEditorSubsystem::RemoveEntityTags(UBaseEntity* Entity, const TArray<FString>& Tags)
+{
+	using namespace UE::SceneGraphScripting;
+
+	verse::entity* VerseEntity = ResolveEditableEntity(Entity);
+	UTagRegistrationHandler* TagRegistrationHandler = VerseEntity && UE::VerseTagsEditor::Script::RequireTags(Tags)
+		? UE::VerseTagsEditor::Script::GetTagRegistrationHandler()
+		: nullptr;
+	TArray<TSharedRef<FVerseTagNode>> RootTags;
+	if (!TagRegistrationHandler || !UE::VerseTagsEditor::Script::GetSelectableRootTags(VerseEntity, RootTags))
+	{
+		return {};
+	}
+
+	// A held tag can always be removed, even one since made abstract or hidden; one only implied by a descendant must
+	// be one the picker would let a user uncheck.
+	UE::SceneGraphEditorUIUtil::FEntityVerseTagHolderWrapper TagHolder(VerseEntity);
+	const TArray<FVerseTagTypeInfo> StoredTags = GetStoredTags(TagHolder);
+	const FString Owner = FString::Printf(TEXT("entity '%s'"), *VerseEntity->GetPathName());
+	TArray<TSharedRef<FVerseTagNode>> TagNodes;
+	for (const FString& VersePath : Tags)
+	{
+		const TSharedPtr<FVerseTagNode> TagNode = UE::VerseTagsEditor::Script::FindRegisteredTag(*TagRegistrationHandler, VersePath);
+		if (!TagNode.IsValid())
+		{
+			return {};
+		}
+		if (!TagHolder.ContainsTag(TagNode->GetCompleteTag()))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Entity '%s' does not have the Verse tag '%s'."), *VerseEntity->GetPathName(), *VersePath));
+			return {};
+		}
+		if (!StoredTags.Contains(TagNode->GetCompleteTag())
+			&& !UE::VerseTagsEditor::Script::RequireUncheckableTag(RootTags, *TagNode, Owner))
+		{
+			return {};
+		}
+		TagNodes.Add(TagNode.ToSharedRef());
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("RemoveEntityTags", "Remove Verse Tag"));
+	TagHolder.MarkAsTransactionalForTagChange();
+	for (const TSharedRef<FVerseTagNode>& TagNode : TagNodes)
+	{
+		const FVerseTagTypeInfo& Tag = TagNode->GetCompleteTag();
+		// Also skips a tag an earlier one in this call removed as a descendant.
+		if (!TagHolder.ContainsTag(Tag))
+		{
+			continue;
+		}
+
+		// As the picker's checkbox does: RemoveTag also removes descendants, then the parent comes back unless a
+		// remaining tag implies it.
+		if (!TagHolder.RemoveTag(Tag))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to remove the Verse tag '%s' from entity '%s'."),
+				*Tag.GetTagVersePath().ToString(), *VerseEntity->GetPathName()));
+			return {};
+		}
+		const TSharedPtr<FVerseTagNode> ParentNode = TagNode->GetParentTagNode();
+		if (ParentNode.IsValid()
+			&& ParentNode->GetCompleteTag().IsInstantiable()
+			&& !TagHolder.ContainsTag(ParentNode->GetCompleteTag())
+			&& (!TagHolder.AddTag(ParentNode->GetCompleteTag()) || !TagHolder.ContainsTag(ParentNode->GetCompleteTag())))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to add the Verse tag '%s' to entity '%s'."),
+				*ParentNode->GetTagVersePath().ToString(), *VerseEntity->GetPathName()));
+			return {};
+		}
+	}
+	return GetStoredTagPaths(TagHolder);
 }
 
 FTransform USceneGraphEditorSubsystem::GetEntityTransform(UBaseEntity* Entity) const
