@@ -30,6 +30,7 @@
 #include "EngineUtils.h"
 #include "SceneView.h"
 #include "ScopedTransaction.h"
+#include "UObject/PropertyAccessUtil.h"
 #include "UObject/UnrealType.h"
 
 #define LOCTEXT_NAMESPACE "DisplayClusterLightCardEditorSubsystem_Cards"
@@ -492,24 +493,25 @@ namespace UE::DisplayClusterLightCardEditor::Script::Cards::Private
 			return;
 		}
 
-		TArray<FSoftComponentReference>* CameraReferences = CamerasProperty->ContainerPtrToValuePtr<TArray<FSoftComponentReference>>(StageActorComponent);
-		if (CameraReferences == nullptr)
+		TArray<FSoftComponentReference> KeptReferences = StageActorComponent->GetICVFXCameras();
+		const int32 NumRemoved = KeptReferences.RemoveAll([&RootActor, &Cameras](const FSoftComponentReference& Reference)
+		{
+			return !Cameras.Contains(Cast<UDisplayClusterICVFXCameraComponent>(Reference.GetComponent(&RootActor)));
+		});
+		if (NumRemoved == 0)
 		{
 			return;
 		}
 
-		// The field is protected and edited by the details panel only, so edit it the way the panel does
+		// The field is protected and edited by the details panel only. Setting it through reflection sends the panel's change
+		// notifications; the component class is final and not exported, so its PostEditChangeProperty can't be called here.
 		StageActorComponent->Modify();
-		StageActorComponent->PreEditChange(CamerasProperty);
-
-		CameraReferences->RemoveAll([&RootActor, &Cameras](const FSoftComponentReference& Reference)
+		const EPropertyAccessResultFlags Result = PropertyAccessUtil::SetPropertyValue_Object(CamerasProperty, StageActorComponent, CamerasProperty,
+			&KeptReferences, INDEX_NONE, PropertyAccessUtil::EditorReadOnlyFlags, EPropertyAccessChangeNotifyMode::Default);
+		if (Result != EPropertyAccessResultFlags::Success)
 		{
-			return !Cameras.Contains(Cast<UDisplayClusterICVFXCameraComponent>(Reference.GetComponent(&RootActor)));
-		});
-
-		// Called through UObject: the component class isn't exported from its module
-		FPropertyChangedEvent PropertyChangedEvent(CamerasProperty, EPropertyChangeType::ArrayRemove);
-		static_cast<UObject*>(StageActorComponent)->PostEditChangeProperty(PropertyChangedEvent);
+			UE_LOGF(DisplayClusterLightCardEditorLog, Warning, "Couldn't restrict the ICVFX cameras of chromakey card %ls; it uses every ICVFX camera of its stage", *ChromakeyCard.GetActorNameOrLabel());
+		}
 	}
 }
 

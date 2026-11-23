@@ -221,6 +221,12 @@ namespace UE::DisplayClusterConfigurator::StageConfig
 			}
 		}
 
+		if (Property == nullptr || Value == nullptr)
+		{
+			OutError = TEXT("it doesn't name a property");
+			return false;
+		}
+
 		// Copying a subobject pointer (or a container of them) would make the stage share the asset's objects.
 		// Structs holding instanced media objects are copied shallowly, as the root actor's construction script does.
 		const bool bIsSubobjectValue = GetConfigSubobject(Property, Value, Root) != nullptr

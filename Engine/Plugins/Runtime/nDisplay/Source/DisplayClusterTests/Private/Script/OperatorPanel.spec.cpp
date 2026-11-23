@@ -257,7 +257,7 @@ void FOperatorPanelScriptSpec::Define()
 
 		LatentIt("opens a drawer on the next tick, and opening it again leaves it open", FTimespan::FromSeconds(30), [this](const FDoneDelegate& Done)
 		{
-			if (!CanRunPanelTests() || !SetUpStages())
+			if (!CanRunPanelTests() || !SetUpStages() || Subsystem == nullptr)
 			{
 				Done.Execute();
 				return;
@@ -281,8 +281,16 @@ void FOperatorPanelScriptSpec::Define()
 			TSharedRef<int32> Frames = MakeShared<int32>(0);
 			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Done, DrawerId, Phase, Frames, NumTransactionsBefore](float)
 			{
+				if (Subsystem == nullptr)
+				{
+					AddError(TEXT("The operator subsystem went away during the test"));
+					TickerHandle.Reset();
+					Done.Execute();
+					return false;
+				}
+
 				++(*Frames);
-				const bool bOpen = Subsystem && Subsystem->IsOperatorDrawerOpen(DrawerId);
+				const bool bOpen = Subsystem->IsOperatorDrawerOpen(DrawerId);
 
 				if (*Phase == 0)
 				{
@@ -314,11 +322,8 @@ void FOperatorPanelScriptSpec::Define()
 						AddInfo(TEXT("The drawer closed again within 3 frames; the second OpenOperatorDrawer had left it open"));
 					}
 
-					if (Subsystem)
-					{
-						Subsystem->CloseOperatorDrawers();
-						TestFalse(TEXT("CloseOperatorDrawers closes it"), Subsystem->IsOperatorDrawerOpen(DrawerId));
-					}
+					Subsystem->CloseOperatorDrawers();
+					TestFalse(TEXT("CloseOperatorDrawers closes it"), Subsystem->IsOperatorDrawerOpen(DrawerId));
 
 					TestEqual(TEXT("The drawer functions record no transaction"), DisplayClusterScriptTestUtils::GetNumUndoableTransactions(), NumTransactionsBefore);
 					TickerHandle.Reset();

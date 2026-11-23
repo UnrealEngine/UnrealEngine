@@ -265,9 +265,18 @@ void SDisplayClusterOperatorPanel::OpenDrawer(const FName DrawerId)
 	// drawer is reopened until it has stayed open for a few frames, another request is made or drawers are dismissed.
 	constexpr int32 MaxOpenAttempts = 60;
 	constexpr int32 FramesToStayOpen = 5;
+
+	struct FOpenProgress
+	{
+		int32 AttemptsLeft = 0;
+		int32 FramesOpen = 0;
+	};
+	const TSharedRef<FOpenProgress> Progress = MakeShared<FOpenProgress>();
+	Progress->AttemptsLeft = MaxOpenAttempts;
+
 	const uint32 RequestSerial = ++DrawerRequestSerial;
 	const TWeakPtr<SDisplayClusterOperatorPanel> WeakPanel = SharedThis(this);
-	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakPanel, DrawerId, RequestSerial, AttemptsLeft = MaxOpenAttempts, FramesOpen = 0](float) mutable
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakPanel, DrawerId, RequestSerial, Progress](float)
 	{
 		const TSharedPtr<SDisplayClusterOperatorPanel> Panel = WeakPanel.Pin();
 		if (!Panel.IsValid() || !Panel->StatusBar.IsValid() || Panel->DrawerRequestSerial != RequestSerial)
@@ -277,12 +286,14 @@ void SDisplayClusterOperatorPanel::OpenDrawer(const FName DrawerId)
 
 		if (Panel->StatusBar->IsDrawerOpened(DrawerId))
 		{
-			return ++FramesOpen < FramesToStayOpen;
+			++Progress->FramesOpen;
+			return Progress->FramesOpen < FramesToStayOpen;
 		}
 
-		FramesOpen = 0;
+		Progress->FramesOpen = 0;
 		Panel->StatusBar->OpenDrawer(DrawerId);
-		return --AttemptsLeft > 0;
+		--Progress->AttemptsLeft;
+		return Progress->AttemptsLeft > 0;
 	}));
 }
 

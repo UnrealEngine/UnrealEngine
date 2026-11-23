@@ -243,7 +243,12 @@ namespace UE::DisplayClusterConfiguratorTopologyScript
 	{
 		TArray<ADisplayClusterRootActor*> Stages;
 
-		UClass* GeneratedClass = Blueprint ? Blueprint->GeneratedClass : nullptr;
+		UClass* GeneratedClass = nullptr;
+		if (Blueprint)
+		{
+			GeneratedClass = Blueprint->GeneratedClass;
+		}
+
 		if (GEngine == nullptr || GeneratedClass == nullptr)
 		{
 			return Stages;
