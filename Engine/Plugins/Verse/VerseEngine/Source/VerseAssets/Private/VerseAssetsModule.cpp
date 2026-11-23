@@ -3,6 +3,7 @@
 #include "VerseAssetsModule.h"
 #include "Assets/VerseAssetsReflection.h"
 #include "Assets/VerseAssetReflectionDDC.h"
+#include "Assets/VerseParticleReflectionUtils.h"
 #include "Assets/VersePropertyReflectionCache.h"
 #include "Assets/AssetTypes.h"
 #include "Engine/World.h"
@@ -144,6 +145,7 @@ void FVerseAssetsModule::StartupModule()
 	verse::VerseAssetsReflection::RegisterTypes();
 #if WITH_VERSE_COMPILER
 	verse::IPropertyReflection::OutputCache::StartTrackingReflectionPasses();
+	verse::ParticleReflection::StartupParticleSystemKeyState();
 #endif
 }
 
@@ -153,6 +155,7 @@ void FVerseAssetsModule::ShutdownModule()
 
 #if WITH_VERSE_COMPILER
 	verse::IPropertyReflection::OutputCache::StopTrackingReflectionPasses();
+	verse::ParticleReflection::ShutdownParticleSystemKeyState();
 	verse::AssetReflectionDDC::Shutdown();
 #endif
 	verse::VerseAssetsReflection::UnregisterTypes();

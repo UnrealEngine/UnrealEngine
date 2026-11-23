@@ -3,8 +3,12 @@
 #include "VerseParticleReflectionUtils.h"
 
 #include "Colors/VerseColor.h"
+#include "CoreGlobals.h"
 #include "Engine/Texture.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/CoreMisc.h"
+#include "ShaderCompilerCore.h"
 #include "SpatialMath/Vector2_Deprecated.h"
 #include "SpatialMath/Vector3.h"
 #include "SpatialMath/Vector3_Deprecated.h"
@@ -15,6 +19,7 @@
 #include "VerseAssetsConfig.h"
 
 #include "NiagaraParameterStore.h"
+#include "NiagaraSystem.h"
 #include "NiagaraModule.h"
 #include "NiagaraRuntimeTypeUtilities.h"
 #include "NiagaraDataInterfaceArrayInt.h"
@@ -128,6 +133,23 @@ namespace VerseParticleReflectionUtilsPrivate
 
 		OutString = FULangConversionUtils::FUtf8StringViewToULangStringView(ArrayBuilder);
 		return true;
+	}
+
+	bool IsInteractiveEditor()
+	{
+		return GIsEditor && !IsRunningCommandlet();
+	}
+
+	bool IsNonCookCommandlet()
+	{
+		return IsRunningCommandlet() && !IsRunningCookCommandlet();
+	}
+
+	// Matches UNiagaraSystem::PostLoad, which empties every system's emitters and scripts in this case.
+	bool AreSystemsEmptiedOnLoad()
+	{
+		const bool bIsDedicatedServer = !GIsClient && GIsServer;
+		return bIsDedicatedServer || !WillNeedAudioVisualData();
 	}
 } // namespace VerseParticleReflectionUtilsPrivate
 
@@ -329,6 +351,70 @@ TOptional<FVerseParticleReflectionUtils::FConvertedVariable> FVerseParticleRefle
 bool FVerseParticleReflectionUtils::ForceEnableReflection()
 {
 	return VerseParticleReflectionUtilsPrivate::GForceEnableReflection;
+}
+
+uint32 FVerseParticleReflectionUtils::GetReflectionConfigHash()
+{
+	using namespace VerseParticleReflectionUtilsPrivate;
+	// The editor can compile a system in memory, and reflect parameters a cook of the same saved package would not see.
+	const bool bIsInteractiveEditor = IsInteractiveEditor();
+	// A server or a cook with no AV target platform reflects the emptied system, without its script variables.
+	const bool bAreSystemsEmptied = AreSystemsEmptiedOnLoad();
+	// A cook keeps the saved exposed parameters, while other commandlets wait for compiles, which can add some.
+	const bool bIsCook = IsRunningCookCommandlet();
+	// A process that can't compile shaders can't compile the system either, so it only has the saved bindings.
+	const bool bCanCompile = AllowShaderCompiling();
+	return (GForceEnableReflection	? 1u << 0 : 0u) |
+		(GEnableObjectAsEntity		? 1u << 1 : 0u) |
+		(bIsInteractiveEditor		? 1u << 2 : 0u) |
+		(bAreSystemsEmptied			? 1u << 3 : 0u) |
+		(bIsCook					? 1u << 4 : 0u) |
+		(!bCanCompile				? 1u << 5 : 0u);
+}
+
+bool FVerseParticleReflectionUtils::CanCacheReflection(const UNiagaraSystem& NiagaraSystem)
+{
+	using namespace VerseParticleReflectionUtilsPrivate;
+#if WITH_EDITORONLY_DATA
+	// Compiling for edit changes the compile, and with it the exposed parameters and bindings.
+	if (NiagaraSystem.GetCompileForEdit())
+	{
+		return false;
+	}
+	// A debug setting that leaves every compile without bytecode.
+	static const IConsoleVariable* ForceCompileToFail = IConsoleManager::Get().FindConsoleVariable(TEXT("fx.ForceNiagaraCompileToFail"));
+	if (ForceCompileToFail && ForceCompileToFail->GetInt() > 0)
+	{
+		return false;
+	}
+	const bool bChecksCompiles = IsInteractiveEditor() || IsNonCookCommandlet();
+	// GPU shaders are left out: they don't change the parameters.
+	return !bChecksCompiles || !NiagaraSystem.HasOutstandingCompilationRequests(/*bIncludingGPUShaders*/ false);
+#else
+	return true;
+#endif
+}
+
+void FVerseParticleReflectionUtils::WaitForCompile(UNiagaraSystem& NiagaraSystem)
+{
+	using namespace VerseParticleReflectionUtilsPrivate;
+#if WITH_EDITORONLY_DATA
+	// The editor defers the system's post-load update, which can request the compile that is checked for here and in
+	// CanCacheReflection.
+	NiagaraSystem.EnsureFullyLoaded();
+	// The interactive editor doesn't wait for its compiles; it reflects uncached until they finish.
+	if (IsNonCookCommandlet() && NiagaraSystem.HasOutstandingCompilationRequests(/*bIncludingGPUShaders*/ false))
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(verse::ParticleReflection::WaitForCompile);
+		// A compile whose results fail Niagara's consistency check is retried once, forced, and the wait returns before the
+		// retry starts. If it is still outstanding after that, CanCacheReflection keeps the output from being stored.
+		constexpr int32 MaxWaits = 2;
+		for (int32 Wait = 0; Wait < MaxWaits && NiagaraSystem.HasOutstandingCompilationRequests(/*bIncludingGPUShaders*/ false); ++Wait)
+		{
+			NiagaraSystem.WaitForCompilationComplete(/*bIncludingGPUShaders*/ false, /*bShowProgress*/ false);
+		}
+	}
+#endif
 }
 
 namespace VerseParticleReflectionUtilsPrivate

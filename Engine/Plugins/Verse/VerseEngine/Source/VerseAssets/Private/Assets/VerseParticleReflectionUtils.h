@@ -2,10 +2,12 @@
 
 #pragma once
 
+#include "INiagaraVerseReflectionUtilities.h"
+#include "Misc/Optional.h"
+#include "NiagaraCommon.h"
 #include "VerseAssetReflection.h"
 
-#include "NiagaraCommon.h"
-#include "INiagaraVerseReflectionUtilities.h"
+class UNiagaraSystem;
 
 namespace verse::ParticleReflection
 {
@@ -100,11 +102,28 @@ public:
 
 	static bool ForceEnableReflection();
 
+	// Hash of the console variables and process state here that change what the particle system reflector generates.
+	static uint32 GetReflectionConfigHash();
+
+	// False while the interactive editor or a commandlet other than the cook is still compiling the system: the compile can
+	// add exposed parameters without a new saved hash. A cook keeps the saved exposed parameters, so it reflects before its
+	// compiles finish and its cached and uncached output agree.
+	static bool CanCacheReflection(const UNiagaraSystem& NiagaraSystem);
+
+	// Call before reflecting the system's parameters. A commandlet other than the cook waits for this system's outstanding
+	// compile, so its output is the compiled system's whether or not it is cached, and CanCacheReflection lets it be stored.
+	static void WaitForCompile(UNiagaraSystem& NiagaraSystem);
+
 	// Registers the runtime Niagara<->Verse struct type converters.
 	static void RegisterRuntimeTypeConverters();
 
 private:
 	TArray<TSharedRef<FVariableConversion>> VariableConversions;
 };
+
+/** Binds the particle system reflector's cache to the asset registry's changes to parameter definitions. Call at module startup. */
+void StartupParticleSystemKeyState();
+/** Unbinds what the particle system reflector's cache binds to the asset registry. Call at module shutdown. */
+void ShutdownParticleSystemKeyState();
 #endif //WITH_VERSE_COMPILER
 } //namespace verse::ParticleReflection

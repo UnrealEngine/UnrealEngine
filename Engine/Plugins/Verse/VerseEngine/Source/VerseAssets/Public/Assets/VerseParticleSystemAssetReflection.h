@@ -23,7 +23,11 @@ namespace verse::ParticleReflection
 		explicit FParticleSystemAssetReflection(const FString& AssetTypeName);
 		virtual ~FParticleSystemAssetReflection();
 
+		virtual uint32 GetReflectionConfigHash() const override;
+
 	protected:
+		virtual bool BeginAssetQuery(const FInstancedAssetQueryInput& Input) const override;
+		virtual IPropertyReflection::OutputCache::FReflectionCacheController* GetReflectionCache() const override;
 		virtual bool IsReflectionEnabledForAssetClass() const override;
 		virtual bool CanAccessInstancedAsset(const FInstancedAssetQueryInput& Input) const override;
 		virtual const FString& GetPropertyAssetClass() const override;
@@ -37,6 +41,8 @@ namespace verse::ParticleReflection
 		virtual bool IsVerseClassFinal() const override { return false; }
 
 	private:
+		EReflectionResult GetVersePropertiesUncached(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output) const;
+
 		// Fallback when no VCE data is present: scan exposed user parameters into Output.ParametersFound.
 		void ReflectExposedParameters(UNiagaraSystem* NiagaraSystem, const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output) const;
 

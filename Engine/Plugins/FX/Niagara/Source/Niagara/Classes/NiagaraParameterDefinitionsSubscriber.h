@@ -39,6 +39,17 @@ public:
 #endif
 };
 
+/** How far name matching against parameter definitions has got for the subscribers loaded so far. */
+enum class ENiagaraParameterDefinitionNameMatchState : uint8
+{
+	/** None has been name-matched; each is synchronized only with the definitions it subscribes to. */
+	NotStarted,
+	/** Every one has been name-matched once every definitions asset could be. Subscribers aren't matched again against definitions added later. */
+	Complete,
+	/** Some have been name-matched and others are still waiting. */
+	Partial,
+};
+
 /** Interface for classes which subscribe to parameter definitions. */
 class INiagaraParameterDefinitionsSubscriber
 {
@@ -55,6 +66,9 @@ public:
 
 	/** Called by the Niagara editor module once every parameter definitions asset is loaded and kept alive. Runs the name-match syncs that waited for it. */
 	static NIAGARA_API void OnAllParameterDefinitionsLoaded();
+
+	/** How far name matching has got for the subscribers loaded so far. Game thread only. */
+	static NIAGARA_API ENiagaraParameterDefinitionNameMatchState GetNameMatchState();
 
 	//~ Begin Pure Virtual Methods
 	virtual const TArray<FParameterDefinitionsSubscription>& GetParameterDefinitionsSubscriptions() const = 0;

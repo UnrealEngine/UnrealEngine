@@ -20,6 +20,7 @@
 #include "NiagaraParameterDefinitionsBase.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptSourceBase.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectHash.h"
@@ -33,6 +34,10 @@ namespace NiagaraParameterDefinitionsSubscriberPrivate
 {
 	/** Set once the Niagara editor module has loaded every parameter definitions asset. */
 	bool bAllDefinitionsLoaded = false;
+	/** Set once a subscriber has been name-matched on load. */
+	bool bHasNameMatched = false;
+	/** Set while the deferred syncs run: the queue is already empty, but some subscribers haven't been name-matched yet. */
+	bool bIsFlushingDeferredSyncs = false;
 	FDelegateHandle OnAssetRegistryFilesLoaded;
 	TArray<TPair<TWeakObjectPtr<UObject>, INiagaraParameterDefinitionsSubscriber::FDeferredSyncFunction>> DeferredSyncFunctions;
 
@@ -59,6 +64,8 @@ namespace NiagaraParameterDefinitionsSubscriberPrivate
 		Args.bForceGatherDefinitions = true;
 		Args.bSubscribeAllNameMatchParameters = true;
 
+		bHasNameMatched = true;
+		TGuardValue<bool> FlushingGuard(bIsFlushingDeferredSyncs, true);
 		TArray<TPair<TWeakObjectPtr<UObject>, INiagaraParameterDefinitionsSubscriber::FDeferredSyncFunction>> LocalDeferredSyncFunctions = MoveTemp(DeferredSyncFunctions);
 		for (const auto& DeferredSync : LocalDeferredSyncFunctions)
 		{
@@ -110,6 +117,17 @@ void INiagaraParameterDefinitionsSubscriber::OnAllParameterDefinitionsLoaded()
 	NiagaraParameterDefinitionsSubscriberPrivate::FlushDeferredSyncs();
 }
 
+ENiagaraParameterDefinitionNameMatchState INiagaraParameterDefinitionsSubscriber::GetNameMatchState()
+{
+	using namespace NiagaraParameterDefinitionsSubscriberPrivate;
+	check(IsInGameThread());
+	if (CanNameMatch() && DeferredSyncFunctions.IsEmpty() && !bIsFlushingDeferredSyncs)
+	{
+		return ENiagaraParameterDefinitionNameMatchState::Complete;
+	}
+	return bHasNameMatched ? ENiagaraParameterDefinitionNameMatchState::Partial : ENiagaraParameterDefinitionNameMatchState::NotStarted;
+}
+
 void INiagaraParameterDefinitionsSubscriber::PostLoadDefinitionsSubscriptions(TWeakObjectPtr<UObject> WeakOwner, TFunction<TArray<INiagaraParameterDefinitionsSubscriber*>(UObject*)> DeferredSync)
 {
 	// First remove any subscriptions that are pointing to null parameter definitions assets. 
@@ -136,6 +154,7 @@ void INiagaraParameterDefinitionsSubscriber::PostLoadDefinitionsSubscriptions(TW
 
 	if (NiagaraParameterDefinitionsSubscriberPrivate::CanNameMatch())
 	{
+		NiagaraParameterDefinitionsSubscriberPrivate::bHasNameMatched = true;
 		SyncAllNameMatchParameters();
 	}
 	else
