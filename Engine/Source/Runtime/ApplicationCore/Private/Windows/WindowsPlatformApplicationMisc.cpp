@@ -423,6 +423,11 @@ UE_DISABLE_OPTIMIZATION_SHIP
 
 void FWindowsPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 {
+	if (FGenericPlatformApplicationMisc::IsUsingInProcessClipboard())
+	{
+		FGenericPlatformApplicationMisc::InProcessClipboardCopy(Str);
+		return;
+	}
 	if( OpenClipboard(GetActiveWindow()) )
 	{
 		verify(EmptyClipboard());
@@ -448,6 +453,11 @@ void FWindowsPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 
 void FWindowsPlatformApplicationMisc::ClipboardPaste(class FString& Result)
 {
+	if (FGenericPlatformApplicationMisc::IsUsingInProcessClipboard())
+	{
+		FGenericPlatformApplicationMisc::InProcessClipboardPaste(Result);
+		return;
+	}
 	if( OpenClipboard(GetActiveWindow()) )
 	{
 		HGLOBAL GlobalMem = NULL;
