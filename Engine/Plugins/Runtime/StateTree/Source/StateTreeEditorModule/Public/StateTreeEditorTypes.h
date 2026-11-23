@@ -197,6 +197,33 @@ struct FStateTreeActiveStateInfo
 	TArray<FStateTreeActiveTaskInfo> Tasks;
 };
 
+/** A property that matched a search, as UStateTreeEditingSubsystem::FindInStateTree reports it. */
+USTRUCT(meta = (PythonType))
+struct FStateTreeFindResult
+{
+	GENERATED_BODY()
+
+	/** The State Tree that holds the property: the searched tree, or a linked asset it uses. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<const UStateTree> StateTree;
+
+	/** The ID of the state that holds the property. Invalid for properties outside any state, such as global tasks and bindings. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FGuid StateID;
+
+	/** The ID of the node (task, condition, evaluator, consideration or property function) that holds the property, if any. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FGuid NodeID;
+
+	/** The property's path from StateTree's editor data, such as "SubTrees[0].Tasks[1].Node.Duration". */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString PropertyPath;
+
+	/** The property's value as text; for a node type match, the path of the node's struct or Blueprint class. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Value;
+};
+
 /**
  * Id Struct to uniquely identify an FStateTreeEditorColor instance.
  * An existing FStateTreeEditorColor instance can be found via UStateTreeEditorData::FindColor

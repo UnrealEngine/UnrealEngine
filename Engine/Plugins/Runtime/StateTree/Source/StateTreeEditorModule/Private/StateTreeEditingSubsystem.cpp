@@ -17,17 +17,20 @@
 #include "StateTreeExecutionContextTypes.h"
 #include "StateTreeInstanceData.h"
 #include "StateTreeModule.h"
+#include "StateTreeNodeBase.h"
 #include "StateTreeObjectHash.h"
 #include "StateTreeReference.h"
 #include "StateTreeConditionBase.h"
 #include "StateTreeState.h"
 #include "StateTreeTaskBase.h"
+#include "Blueprint/StateTreeNodeBlueprintBase.h"
 #include "Components/ActorComponent.h"
 #include "Customizations/StateTreeEditorNodeUtils.h"
 #include "GameFramework/Actor.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/StringOutputDevice.h"
 #include "ScopedTransaction.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -1179,6 +1182,435 @@ TArray<FStateTreeEditorBreakpoint> UStateTreeEditingSubsystem::GetBreakpoints(US
 	UE::StateTree::Editor::Private::RaiseBreakpointsUnavailable();
 	return {};
 #endif // WITH_STATETREE_TRACE_DEBUGGER
+}
+
+namespace UE::StateTree::Editor::Private
+{
+	/** @return whether States is a non-empty list of states of StateTree; raises otherwise. */
+	bool AreStatesInTree(UStateTree* StateTree, const TArray<UStateTreeState*>& States)
+	{
+		if (StateTree == nullptr)
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("Pass a State Tree; got None."));
+			return false;
+		}
+		if (States.IsEmpty())
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("Pass at least one state."));
+			return false;
+		}
+
+		const UStateTreeEditorData* EditorData = UStateTreeEditingSubsystem::GetEditorData(StateTree);
+		for (const UStateTreeState* State : States)
+		{
+			if (State == nullptr || EditorData->GetStateByID(State->ID) != State)
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("State '%s' is not in State Tree '%s'."), *GetNameSafe(State), *StateTree->GetName()));
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Pastes in an undo transaction that also records the editor data, since the paste adds the copied bindings to it. */
+	TArray<UStateTreeState*> PasteStatesUndoable(const FText& TransactionName, FStateTreeViewModel& ViewModel, UStateTreeEditorData& EditorData,
+		const FString& Text, UStateTreeState* ParentState, const int32 Index)
+	{
+		TArray<UStateTreeState*> Pasted;
+		{
+			const FScopedTransaction Transaction(TransactionName);
+			EditorData.Modify();
+			Pasted = ViewModel.PasteStatesAsChildrenFromText(Text, ParentState, Index);
+		}
+		if (Pasted.IsEmpty())
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("The text holds no State Tree states to paste; copy them with CopyStates or Copy in the State Tree view."));
+		}
+		return Pasted;
+	}
+}
+
+TArray<UStateTreeState*> UStateTreeEditingSubsystem::DuplicateStates(UStateTree* StateTree, const TArray<UStateTreeState*>& States)
+{
+	if (StateTree == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Pass a State Tree; got None."));
+		return {};
+	}
+
+	// The view model validates the tree the first time it is made, which can repair parents or replace the editor data,
+	// so the states and their placement are checked after it.
+	TSharedRef<FStateTreeViewModel> ViewModel = FindOrAddViewModel(StateTree);
+	if (!UE::StateTree::Editor::Private::AreStatesInTree(StateTree, States))
+	{
+		return {};
+	}
+
+	// The copies go after the first state that is not inside another of the states, as Duplicate places them.
+	TSet<const UStateTreeState*> StateSet;
+	for (const UStateTreeState* State : States)
+	{
+		StateSet.Add(State);
+	}
+	const UStateTreeState* AfterState = nullptr;
+	for (const UStateTreeState* State : States)
+	{
+		const UStateTreeState* Ancestor = State->Parent;
+		while (Ancestor != nullptr && !StateSet.Contains(Ancestor))
+		{
+			Ancestor = Ancestor->Parent;
+		}
+		if (Ancestor == nullptr)
+		{
+			AfterState = State;
+			break;
+		}
+	}
+	check(AfterState);
+
+	UStateTreeEditorData* EditorData = GetEditorData(StateTree);
+	UStateTreeState* ParentState = AfterState->Parent;
+	const TArray<TObjectPtr<UStateTreeState>>& Siblings = ParentState ? ParentState->Children : EditorData->SubTrees;
+	const int32 AfterIndex = Siblings.IndexOfByKey(AfterState);
+	if (AfterIndex == INDEX_NONE)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("State '%s' is not among its parent's children in State Tree '%s'."), *AfterState->Name.ToString(), *StateTree->GetName()));
+		return {};
+	}
+
+	const FString Text = FStateTreeViewModel::ExportStatesToText(EditorData, States);
+	return UE::StateTree::Editor::Private::PasteStatesUndoable(NSLOCTEXT("StateTreeEditor", "DuplicateStates", "Duplicate State(s)"), *ViewModel, *EditorData, Text, ParentState, AfterIndex + 1);
+}
+
+FString UStateTreeEditingSubsystem::CopyStates(UStateTree* StateTree, const TArray<UStateTreeState*>& States)
+{
+	if (!UE::StateTree::Editor::Private::AreStatesInTree(StateTree, States))
+	{
+		return FString();
+	}
+	return FStateTreeViewModel::ExportStatesToText(GetEditorData(StateTree), States);
+}
+
+TArray<UStateTreeState*> UStateTreeEditingSubsystem::PasteStates(UStateTree* StateTree, const FString& Text, UStateTreeState* ParentState, int32 Index)
+{
+	if (StateTree == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Pass a State Tree; got None."));
+		return {};
+	}
+	if (!FStateTreeViewModel::CanPasteStatesFromText(Text))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The text holds no State Tree states to paste; copy them with CopyStates or Copy in the State Tree view."));
+		return {};
+	}
+
+	// The view model validates the tree the first time it is made, which can replace the editor data, so the parent is checked after it.
+	TSharedRef<FStateTreeViewModel> ViewModel = FindOrAddViewModel(StateTree);
+	if (ParentState != nullptr && !UE::StateTree::Editor::Private::AreStatesInTree(StateTree, { ParentState }))
+	{
+		return {};
+	}
+
+	UStateTreeEditorData* EditorData = GetEditorData(StateTree);
+	const TArray<TObjectPtr<UStateTreeState>>& Siblings = ParentState ? ParentState->Children : EditorData->SubTrees;
+	if (Index < -1 || Index > Siblings.Num())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Index %d is out of range: %s has %d %s; pass 0 to %d, or -1 to append."), Index,
+			ParentState ? *FString::Printf(TEXT("State '%s'"), *ParentState->Name.ToString()) : *FString::Printf(TEXT("State Tree '%s'"), *StateTree->GetName()),
+			Siblings.Num(), ParentState ? TEXT("children") : TEXT("subtrees"), Siblings.Num()));
+		return {};
+	}
+
+	return UE::StateTree::Editor::Private::PasteStatesUndoable(NSLOCTEXT("StateTreeEditor", "PasteStates", "Paste State(s)"), *ViewModel, *EditorData, Text, ParentState, Index == -1 ? Siblings.Num() : Index);
+}
+
+namespace UE::StateTree::Editor::Private
+{
+	/** Walks a State Tree's editor data as the Find window does, also descending into nodes' data, and collects matching properties. */
+	struct FStateTreeFinder
+	{
+		FString Text;
+		TArray<FStateTreeFindResult> Results;
+		TArray<const UStateTree*> TreesToSearch;
+		TSet<const UObject*> VisitedObjects;
+		const UStateTree* StateTree = nullptr;
+		FGuid StateID;
+		FGuid NodeID;
+		/** Whether State Trees the searched tree refers to, such as linked assets, are searched too. */
+		bool bFollowReferencedTrees = true;
+		/** Called for every editor node found; with an empty Text, nothing is matched and only this runs. */
+		TFunction<void(const FStateTreeEditorNode&)> OnEditorNode;
+
+		void Search(const UStateTree& InStateTree)
+		{
+			TreesToSearch.Add(&InStateTree);
+			for (int32 TreeIndex = 0; TreeIndex < TreesToSearch.Num(); ++TreeIndex)
+			{
+				StateTree = TreesToSearch[TreeIndex];
+				StateID.Invalidate();
+				NodeID.Invalidate();
+				if (const UObject* EditorData = StateTree->EditorData.Get())
+				{
+					VisitedObjects.Add(EditorData);
+					SearchStruct(EditorData->GetClass(), EditorData, FString(), 0);
+				}
+			}
+		}
+
+		void AddIfMatches(const FProperty* Property, const FString& Path, const FString& Value)
+		{
+			if (Text.IsEmpty())
+			{
+				return;
+			}
+			if (Value.Contains(Text) || (Property != nullptr && Property->GetDisplayNameText().ToString().Contains(Text)))
+			{
+				FStateTreeFindResult& Result = Results.AddDefaulted_GetRef();
+				Result.StateTree = StateTree;
+				Result.StateID = StateID;
+				Result.NodeID = NodeID;
+				Result.PropertyPath = Path;
+				Result.Value = Value;
+			}
+		}
+
+		void AddTypeIfMatches(const FString& Path, const UStruct& Type)
+		{
+			if (Text.IsEmpty())
+			{
+				return;
+			}
+			if (Type.GetName().Contains(Text) || Type.GetDisplayNameText().ToString().Contains(Text))
+			{
+				FStateTreeFindResult& Result = Results.AddDefaulted_GetRef();
+				Result.StateTree = StateTree;
+				Result.StateID = StateID;
+				Result.NodeID = NodeID;
+				Result.PropertyPath = Path;
+				Result.Value = Type.GetPathName();
+			}
+		}
+
+		void SearchEditorNode(const FStateTreeEditorNode& EditorNode, const FString& Path, const int32 Depth)
+		{
+			if (OnEditorNode)
+			{
+				OnEditorNode(EditorNode);
+			}
+			TGuardValue<FGuid> NodeGuard(NodeID, EditorNode.ID);
+			if (const UScriptStruct* NodeType = EditorNode.GetNode().GetScriptStruct())
+			{
+				AddTypeIfMatches(Path + TEXT(".Node"), *NodeType);
+			}
+			// A Blueprint node's type is its instance object's class; a native node's instance object only holds its data.
+			if (EditorNode.InstanceObject != nullptr && EditorNode.InstanceObject->IsA<UStateTreeNodeBlueprintBase>())
+			{
+				AddTypeIfMatches(Path + TEXT(".InstanceObject"), *EditorNode.InstanceObject->GetClass());
+			}
+			SearchStruct(FStateTreeEditorNode::StaticStruct(), &EditorNode, Path, Depth);
+		}
+
+		void SearchStruct(const UStruct* Struct, const void* Data, const FString& Path, const int32 Depth)
+		{
+			constexpr int32 MaxDepth = 256;
+			if (Depth > MaxDepth)
+			{
+				return;
+			}
+
+			for (TFieldIterator<FProperty> It(Struct); It; ++It)
+			{
+				const FProperty* Property = *It;
+				if (Property->HasAnyPropertyFlags(CPF_Transient | CPF_Deprecated))
+				{
+					continue;
+				}
+
+				const FString PropertyPath = Path.IsEmpty() ? Property->GetName() : Path + TEXT(".") + Property->GetName();
+				for (int32 ArrayIndex = 0; ArrayIndex < Property->ArrayDim; ++ArrayIndex)
+				{
+					SearchValue(Property, Property->ContainerPtrToValuePtr<void>(Data, ArrayIndex),
+						Property->ArrayDim > 1 ? FString::Printf(TEXT("%s[%d]"), *PropertyPath, ArrayIndex) : PropertyPath, Depth + 1);
+				}
+			}
+		}
+
+		void SearchValue(const FProperty* Property, const void* Value, const FString& Path, const int32 Depth)
+		{
+			if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+			{
+				if (StructProperty->Struct == FInstancedStruct::StaticStruct())
+				{
+					// A binding holds its property function's editor node in an instanced struct.
+					const FInstancedStruct& InstancedStruct = *static_cast<const FInstancedStruct*>(Value);
+					if (const FStateTreeEditorNode* EditorNode = InstancedStruct.GetPtr<const FStateTreeEditorNode>())
+					{
+						SearchEditorNode(*EditorNode, Path, Depth);
+					}
+					else if (const UScriptStruct* Type = InstancedStruct.GetScriptStruct())
+					{
+						SearchStruct(Type, InstancedStruct.GetMemory(), Path, Depth);
+					}
+				}
+				else if (StructProperty->Struct == FStateTreeEditorNode::StaticStruct())
+				{
+					SearchEditorNode(*static_cast<const FStateTreeEditorNode*>(Value), Path, Depth);
+				}
+				else
+				{
+					SearchStruct(StructProperty->Struct, Value, Path, Depth);
+				}
+				return;
+			}
+
+			if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+			{
+				FScriptArrayHelper Array(ArrayProperty, Value);
+				for (int32 Index = 0; Index < Array.Num(); ++Index)
+				{
+					SearchValue(ArrayProperty->Inner, Array.GetRawPtr(Index), FString::Printf(TEXT("%s[%d]"), *Path, Index), Depth + 1);
+				}
+				return;
+			}
+
+			if (Property->IsA<FMapProperty>() || Property->IsA<FSetProperty>() || Property->IsA<FOptionalProperty>())
+			{
+				return;
+			}
+
+			// A soft reference names its asset by path, loaded or not.
+			if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(Property))
+			{
+				const FString SoftPath = SoftObjectProperty->GetPropertyValue(Value).ToString();
+				if (!SoftPath.IsEmpty())
+				{
+					AddIfMatches(Property, Path, SoftPath);
+				}
+				return;
+			}
+
+			if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
+			{
+				SearchObject(ObjectProperty, ObjectProperty->GetObjectPropertyValue(Value), Path, Depth);
+				return;
+			}
+
+			FString Exported;
+			if (const FByteProperty* ByteProperty = CastField<FByteProperty>(Property); ByteProperty != nullptr && ByteProperty->Enum != nullptr)
+			{
+				Exported = ByteProperty->Enum->GetDisplayNameTextByValue(ByteProperty->GetSignedIntPropertyValue(Value)).ToString();
+			}
+			else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
+			{
+				Exported = EnumProperty->GetEnum()->GetDisplayNameTextByValue(EnumProperty->GetUnderlyingProperty()->GetSignedIntPropertyValue(Value)).ToString();
+			}
+			else
+			{
+				Property->ExportTextItem_Direct(Exported, Value, nullptr, nullptr, PPF_DebugDump);
+			}
+			if (!Exported.IsEmpty())
+			{
+				AddIfMatches(Property, Path, Exported);
+			}
+		}
+
+		void SearchObject(const FObjectPropertyBase* Property, const UObject* Object, const FString& Path, const int32 Depth)
+		{
+			if (Object == nullptr || Object->HasAnyFlags(RF_Transient))
+			{
+				return;
+			}
+
+			const bool bInstanced = Property->HasAnyPropertyFlags(CPF_InstancedReference)
+				|| (Property->HasAllPropertyFlags(CPF_ExportObject) && Object->GetClass()->HasAllClassFlags(CLASS_EditInlineNew));
+			if (!bInstanced)
+			{
+				// A state's Parent points back up the tree; listing it would match every child of a matching state.
+				if (!Object->IsA<UStateTreeState>())
+				{
+					AddIfMatches(Property, Path, Object->GetName());
+				}
+				const UStateTree* LinkedTree = Cast<UStateTree>(Object);
+				if (LinkedTree != nullptr && bFollowReferencedTrees)
+				{
+					TreesToSearch.AddUnique(LinkedTree);
+				}
+				return;
+			}
+
+			bool bAlreadyVisited = false;
+			VisitedObjects.Add(Object, &bAlreadyVisited);
+			if (bAlreadyVisited)
+			{
+				return;
+			}
+
+			if (const UStateTreeState* State = Cast<UStateTreeState>(Object))
+			{
+				TGuardValue<FGuid> StateGuard(StateID, State->ID);
+				TGuardValue<FGuid> NodeGuard(NodeID, FGuid());
+				SearchStruct(Object->GetClass(), Object, Path, Depth);
+				return;
+			}
+
+			SearchStruct(Object->GetClass(), Object, Path, Depth);
+		}
+	};
+}
+
+TArray<FStateTreeFindResult> UStateTreeEditingSubsystem::FindInStateTree(UStateTree* StateTree, const FString& Text) const
+{
+	if (StateTree == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Pass a State Tree; got None."));
+		return {};
+	}
+	if (Text.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Pass the text to search for; got an empty string."));
+		return {};
+	}
+
+	UE::StateTree::Editor::Private::FStateTreeFinder Finder;
+	Finder.Text = Text;
+	Finder.Search(*StateTree);
+	return MoveTemp(Finder.Results);
+}
+
+TArray<FGuid> UStateTreeEditingSubsystem::FindNodesOfType(UStateTree* StateTree, const UStruct* NodeType) const
+{
+	if (StateTree == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Pass a State Tree; got None."));
+		return {};
+	}
+
+	const UScriptStruct* NodeStruct = Cast<UScriptStruct>(NodeType);
+	const UClass* NodeClass = Cast<UClass>(NodeType);
+	if ((NodeStruct == nullptr || !NodeStruct->IsChildOf(FStateTreeNodeBase::StaticStruct()))
+		&& (NodeClass == nullptr || !NodeClass->IsChildOf(UStateTreeNodeBlueprintBase::StaticClass())))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' is not a State Tree node struct or Blueprint node class."), *GetPathNameSafe(NodeType)));
+		return {};
+	}
+
+	// The search walk reaches every editor node, including property functions in bindings, in one pass.
+	TArray<FGuid> NodeIDs;
+	UE::StateTree::Editor::Private::FStateTreeFinder Finder;
+	Finder.bFollowReferencedTrees = false;
+	Finder.OnEditorNode = [NodeStruct, NodeClass, &NodeIDs](const FStateTreeEditorNode& Node)
+		{
+			const UScriptStruct* Type = Node.GetNode().GetScriptStruct();
+			const bool bMatches = NodeStruct != nullptr
+				? Type != nullptr && Type->IsChildOf(NodeStruct)
+				: Node.InstanceObject != nullptr && Node.InstanceObject->IsA(NodeClass);
+			if (bMatches)
+			{
+				NodeIDs.AddUnique(Node.ID);
+			}
+		};
+	Finder.Search(*StateTree);
+	return NodeIDs;
 }
 
 namespace UE::StateTree::Editor::Private
