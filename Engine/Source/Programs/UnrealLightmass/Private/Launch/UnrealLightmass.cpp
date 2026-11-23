@@ -8,7 +8,18 @@
 #include "UnitTest.h"
 #include "LightmassSwarm.h"
 #include "HAL/ExceptionHandling.h"
-#include "RequiredProgramMainCPPInclude.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformFile.h"
+#include "HAL/PlatformFileManager.h"
+#include "Misc/CommandLine.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
+#if USE_LOCAL_SWARM_INTERFACE
+#endif
 #include "LMDebug.h"
 #include "LMHelpers.h"
 #include "ImportExport.h"
@@ -22,9 +33,11 @@
 #include "IMessagingModule.h"
 #endif
 
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
+
 DEFINE_LOG_CATEGORY(LogLightmass);
 
-IMPLEMENT_APPLICATION(UnrealLightmass, "UnrealLightmass");
+IMPLEMENT_PROGRAM_MODULE(UnrealLightmass, "UnrealLightmass");
 
 namespace Lightmass
 {
@@ -90,7 +103,12 @@ int LightmassMain(int argc, ANSICHAR* argv[])
 		CommandLine += TEXT(" -nostdout");
 	}
 
-	GEngineLoop.PreInit(*CommandLine);
+	using namespace UE::MainLoop;
+
+	FContext Context(CommandLine);
+	FLoop Loop(Context);
+	AddProgramSteps(Loop, { Steps::PluginsPostConfigInit });
+	Loop.Init();
 
 	// Tell the module manager is may now process newly-loaded UObjects when new C++ modules are loaded
 	FModuleManager::Get().StartProcessingNewlyLoadedObjects();
@@ -99,18 +117,6 @@ int LightmassMain(int argc, ANSICHAR* argv[])
 	FModuleManager::Get().LoadModule(TEXT("Settings"));
 	IPluginManager::Get().LoadModulesForEnabledPlugins(ELoadingPhase::PreDefault);
 	IPluginManager::Get().LoadModulesForEnabledPlugins(ELoadingPhase::PostDefault);
-
-	ON_SCOPE_EXIT
-	{
-		FEngineLoop::AppPreExit();
-		FModuleManager::Get().UnloadModulesAtShutdown();
-
-		// Similar to CL 16324633. If we shut down FTaskGraphInterface right here, in AppExit
-		//   FThreadStats::StopThread could get called and that will try and execute some stats
-		//   commands which use FTaskGraphInterface and --> crashes. FEngineLoop::AppExit() calls
-		//   FTaskGraphInterface::Shutdown() after calling FThreadStats::StopThread() if needed.
-		FEngineLoop::AppExit();
-	};
 #endif // USE_LOCAL_SWARM_INTERFACE
 
 	UE_LOGF(LogLightmass, Display,  "Lightmass %ls started on: %ls. Command-line: %ls", FPlatformMisc::GetUBTPlatform(), FPlatformProcess::ComputerName(), FCommandLine::Get() );

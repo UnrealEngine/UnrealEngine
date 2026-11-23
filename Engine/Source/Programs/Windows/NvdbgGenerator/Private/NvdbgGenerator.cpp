@@ -4,13 +4,13 @@
 // shader debug-info enabled, so the driver emits matching .nvdbg files that
 // pair with Aftermath GPU crash dumps in NSight Graphics.
 
-#include "RequiredProgramMainCPPInclude.h"
 
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "RHIDefinitions.h"
 #include "ShaderCodeArchive.h"
 #include "Templates/UniquePtr.h"
@@ -26,9 +26,11 @@ THIRD_PARTY_INCLUDES_END
 
 #include "UnrealAgilitySDKLink.inl"
 
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
+
 DEFINE_LOG_CATEGORY(LogNvdbgGenerator);
 
-IMPLEMENT_APPLICATION(NvdbgGenerator, "NvdbgGenerator");
+IMPLEMENT_PROGRAM_MODULE(NvdbgGenerator, "NvdbgGenerator");
 
 namespace
 {
@@ -659,17 +661,20 @@ int32 RunGenerator()
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
-	FTaskTagScope Scope(ETaskTag::EGameThread);
+	using namespace UE::MainLoop;
 
-	GEngineLoop.PreInit(ArgC, ArgV);
+	FContext Context(ArgC, ArgV);
+	FLoop Loop(Context);
+	AddProgramSteps(Loop, { Steps::PluginsPostConfigInit });
+	if (!Loop.Init())
+	{
+		return Context.GetExitCode();
+	}
 
 	const double StartTime = FPlatformTime::Seconds();
 	const int32 RetCode = RunGenerator();
 	UE_LOGF(LogNvdbgGenerator, Display, "Total time: %.1f seconds", FPlatformTime::Seconds() - StartTime);
 
 	RequestEngineExit(TEXT("Exiting"));
-	FEngineLoop::AppPreExit();
-	FModuleManager::Get().UnloadModulesAtShutdown();
-	FEngineLoop::AppExit();
 	return RetCode;
 }

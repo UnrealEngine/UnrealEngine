@@ -2,6 +2,7 @@
 
 #include "UnrealPackageTool.h"
 
+#include "CoreMinimal.h"
 #include "Algo/MaxElement.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/PackageReader.h"
@@ -16,14 +17,15 @@
 #include "Misc/ObjectThumbnail.h"
 #include "Misc/PackagePath.h"
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
 #include "Misc/WildcardString.h"
 #include "Modules/ModuleManager.h"
-#include "RequiredProgramMainCPPInclude.h"
 #include "Serialization/ArchiveProxy.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/StructuredArchiveFormatter.h"
 #include "Serialization/Formatters/JsonArchiveOutputFormatter.h"
 #include "String/ParseTokens.h"
+#include "UObject/Linker.h"
 #include "UObject/PackageFileSummary.h"
 #include "UObject/PackageTrailer.h"
 
@@ -31,6 +33,8 @@
 #include <io.h>
 #include <fcntl.h>
 #endif
+
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
 
 // Undefine legacy macro that conflicts with function names in CLI11
 #undef check
@@ -46,7 +50,7 @@ DEFINE_LOG_CATEGORY(LogUnrealPackageTool);
 // So define them here as a workaround
 #define IMPLEMENT_ENCRYPTION_KEY_REGISTRATION()
 #define IMPLEMENT_SIGNING_KEY_REGISTRATION()
-IMPLEMENT_APPLICATION(UnrealPackageTool, "UnrealPackageTool");
+IMPLEMENT_PROGRAM_MODULE(UnrealPackageTool, "UnrealPackageTool");
 
 namespace UE::PackageTool
 {
@@ -1479,8 +1483,16 @@ TResult<TUniquePtr<FStructuredOutput>> CreateStructuredOutputInDirectory(const T
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
 	using namespace UE::PackageTool;
+	using namespace UE::MainLoop;
 
-	int32 Ret = GEngineLoop.PreInit(ArgC, ArgV);
+	FContext Context(ArgC, ArgV);
+	FLoop Loop(Context);
+	AddProgramSteps(Loop);
+	if (!Loop.Init())
+	{
+		return Context.GetExitCode();
+	}
+	int32 Ret = 0;
 
 	CLI::App App(
 		"Utility for reading and modifying with Unreal asset files outside of the editor/engine.\n" \
@@ -1551,9 +1563,5 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	}
 
 	RequestEngineExit(TEXT("Exiting"));
-	FEngineLoop::AppPreExit();
-	FModuleManager::Get().UnloadModulesAtShutdown();
-	FEngineLoop::AppExit();
-
 	return Ret;
 }

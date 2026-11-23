@@ -2,9 +2,8 @@
 
 #pragma once
 
-// we need to include the MainCPP include *before* we include catch_amalgamated or we get issues with windows symbols
+// we need to include CoreMinimal *before* we include catch_amalgamated or we get issues with windows symbols
 #include "CoreMinimal.h"
-#include "LaunchEngineLoop.h"
 #include "AutoRTFM.h"
 
 #if defined(REQUIRE) || defined(CATCH_REQUIRE)

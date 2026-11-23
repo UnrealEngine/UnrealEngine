@@ -9,9 +9,6 @@ public class HeadlessChaosPerf : ModuleRules
 {
 	public HeadlessChaosPerf(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.Add("MainLoop");
-		PublicIncludePathModuleNames.Add("Launch");
-
 		SetupModulePhysicsSupport(Target);
 
 		PrivateDependencyModuleNames.AddRange(
@@ -19,6 +16,7 @@ public class HeadlessChaosPerf : ModuleRules
                 "ApplicationCore",
 				"Core",
 				"CoreUObject",
+				"MainLoop",
 				"Projects",
 				"GeometryCore",
 				"ChaosVehiclesCore",

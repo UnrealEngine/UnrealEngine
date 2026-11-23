@@ -1,13 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UnrealPak.h"
-#include "RequiredProgramMainCPPInclude.h"
+#include "CoreMinimal.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/ScopeExit.h"
+#include "Modules/ModuleManager.h"
 #include "PakFileUtilities.h"
 #include "IPlatformFilePak.h"
 #include "ProjectUtilities.h"
 #include "StudioTelemetry.h"
 
-IMPLEMENT_APPLICATION(UnrealPak, "UnrealPak");
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
+
+IMPLEMENT_PROGRAM_MODULE(UnrealPak, "UnrealPak");
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
@@ -16,9 +22,20 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	// Allows this program to accept a project argument on the commandline and use project-specific config
 	UE::ProjectUtilities::ParseProjectDirFromCommandline(ArgC, ArgV);
 
-	// start up the main loop,
+	using namespace UE::MainLoop;
+
 	// add -nopak since we never want to pick up and mount any existing pak files from the project directory
-	GEngineLoop.PreInit(ArgC, ArgV, TEXT("-nopak"));
+	FContext Context(FCommandLine::BuildFromArgV(nullptr, ArgC, ArgV, TEXT("-nopak")));
+	FLoop Loop(Context);
+	ON_SCOPE_EXIT
+	{
+		RequestEngineExit(TEXT("UnrealPak Exiting"));
+	};
+	AddProgramSteps(Loop, { Steps::PluginsPostConfigInit });
+	if (!Loop.Init())
+	{
+		return Context.GetExitCode();
+	}
 
 	double StartTime = FPlatformTime::Seconds();
 
@@ -40,12 +57,6 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	}
 
 	GLog->Flush();
-
-	RequestEngineExit(TEXT("UnrealPak Exiting"));
-
-	FEngineLoop::AppPreExit();
-	FModuleManager::Get().UnloadModulesAtShutdown();
-	FEngineLoop::AppExit();
 
 	return Result;
 }

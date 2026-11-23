@@ -7,15 +7,13 @@ public class AutoRTFMTests : ModuleRules
 {
 	public AutoRTFMTests(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.Add("MainLoop");
-		PublicIncludePathModuleNames.Add("Launch");
-
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"AutoRTFM",
 				"Catch2Extras",
 				"Core",
 				"CoreUObject",
+				"MainLoop",
 				"ApplicationCore",
 				"Projects",
 			}

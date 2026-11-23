@@ -2,14 +2,21 @@
 
 #include "UnrealVirtualizationTool.h"
 
+#include "HAL/ExceptionHandling.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/OutputDeviceError.h"
+#include "Misc/Parse.h"
 #include "Modules/ModuleManager.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProjectUtilities.h"
-#include "RequiredProgramMainCPPInclude.h"
 #include "UnrealVirtualizationToolApp.h"
 
 #include "OverrideOutputDevice.h"
 
-IMPLEMENT_APPLICATION(UnrealVirtualizationTool, "UnrealVirtualizationTool");
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
+
+IMPLEMENT_PROGRAM_MODULE(UnrealVirtualizationTool, "UnrealVirtualizationTool");
 
 DEFINE_LOG_CATEGORY(LogVirtualizationTool);
 
@@ -49,10 +56,9 @@ static bool DoesSwitchExist(FStringView Switch, int32 ArgC, TCHAR* ArgV[])
 
 int32 UnrealVirtualizationToolMain(int32 ArgC, TCHAR* ArgV[])
 {
-	FTaskTagScope Scope(ETaskTag::EGameThread);
-
 	TRACE_CPUPROFILER_EVENT_SCOPE(UnrealVirtualizationToolMain);
 
+	using namespace UE::MainLoop;
 	using namespace UE::Virtualization;
 
 	// Allows this program to accept a project argument on the commandline and use project-specific config
@@ -64,7 +70,13 @@ int32 UnrealVirtualizationToolMain(int32 ArgC, TCHAR* ArgV[])
 		OutputDeviceOverride = MakeUnique<UE::FOverrideOutputDevice>();
 	}
 
-	GEngineLoop.PreInit(ArgC, ArgV);
+	FContext Context(ArgC, ArgV);
+	FLoop Loop(Context);
+	AddProgramSteps(Loop, { Steps::PluginsPostConfigInit });
+	if (!Loop.Init())
+	{
+		return Context.GetExitCode();
+	}
 	check(GConfig && GConfig->IsReadyForUse());
 
 	const bool bReportFailures = FParse::Param(FCommandLine::Get(), TEXT("ReportFailures"));
@@ -123,10 +135,6 @@ int32 UnrealVirtualizationToolMain(int32 ArgC, TCHAR* ArgV[])
 
 		// Even though we are exiting anyway we need to request an engine exit in order to get a clean shutdown
 		RequestEngineExit(TEXT("The process has finished"));
-
-		FEngineLoop::AppPreExit();
-		FModuleManager::Get().UnloadModulesAtShutdown();
-		FEngineLoop::AppExit();
 	}
 
 	return ReturnCode;

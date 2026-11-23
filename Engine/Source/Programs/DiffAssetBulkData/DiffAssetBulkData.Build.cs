@@ -6,14 +6,12 @@ public class DiffAssetBulkData : ModuleRules
 {
 	public DiffAssetBulkData(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.Add("MainLoop");
-		PublicIncludePathModuleNames.Add("Launch");
-
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"ApplicationCore",
 			"AssetRegistry",
-			"Core", 
+			"Core",
 			"CoreUObject",
+			"MainLoop",
 			"Json",
 			"Projects", 
 		});

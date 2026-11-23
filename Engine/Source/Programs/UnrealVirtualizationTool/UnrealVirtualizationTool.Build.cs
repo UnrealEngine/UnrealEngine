@@ -6,12 +6,12 @@ public class UnrealVirtualizationTool : ModuleRules
 {
 	public UnrealVirtualizationTool(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.Add("MainLoop");
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"Core",
 				"CoreUObject",
+				"MainLoop",
 				"Virtualization",
 				"Projects",
 				"ApplicationCore",
@@ -20,7 +20,5 @@ public class UnrealVirtualizationTool : ModuleRules
 				"DesktopPlatform",
 				"Json"
 			});
-
-		PublicIncludePathModuleNames.Add("Launch");
 	}
 }

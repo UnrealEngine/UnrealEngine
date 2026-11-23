@@ -1,29 +1,33 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ChaosPerf/ChaosPerf.h"
+#include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
-#include "RequiredProgramMainCPPInclude.h"
 
-IMPLEMENT_APPLICATION(HeadlessChaosPerf, "HeadlessChaosPerf");
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
+
+IMPLEMENT_PROGRAM_MODULE(HeadlessChaosPerf, "HeadlessChaosPerf");
 
 #define LOCTEXT_NAMESPACE "HeadlessChaosPerf"
 
 DEFINE_LOG_CATEGORY(LogChaosPerf);
+CSV_DEFINE_CATEGORY(ChaosPerf, true);
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
-	// start up the main loop
-	GEngineLoop.PreInit(ArgC, ArgV);
+	using namespace UE::MainLoop;
+
+	FContext Context(ArgC, ArgV);
+	// Statics such as the sparse delegate listener only skip the object array when exit is requested.
+	ON_SCOPE_EXIT { FPlatformMisc::RequestExit(false); };
+	FLoop Loop(Context);
+	AddProgramSteps(Loop);
+	if (!Loop.Init())
+	{
+		return Context.GetExitCode();
+	}
 	FModuleManager::Get().StartProcessingNewlyLoadedObjects();
 
-
 	ChaosPerf::FPerfTestRegistry::Get().RunAll();
-
-
-	FEngineLoop::AppPreExit();
-	FModuleManager::Get().UnloadModulesAtShutdown();
-	FEngineLoop::AppExit();
-
-	FPlatformMisc::RequestExit(false);
 
 	return 0;
 }

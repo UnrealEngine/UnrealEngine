@@ -7,7 +7,6 @@ public class InterchangeWorker : ModuleRules
 {
 	public InterchangeWorker(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.Add("MainLoop");
 		if (Target.Platform != UnrealTargetPlatform.Win64 &&
 			Target.Platform != UnrealTargetPlatform.Linux &&
 			Target.Platform != UnrealTargetPlatform.Mac)
@@ -15,14 +14,13 @@ public class InterchangeWorker : ModuleRules
 			throw new BuildException("InterchangeWorker program do not support target platform {0}.", Target.Platform.ToString());
 		}
 
-		PublicIncludePathModuleNames.Add("Launch");
-
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"ApplicationCore",
 				"Core",
 				"CoreUObject",
+				"MainLoop",
 				"InterchangeCore",
 				"InterchangeDispatcher",
 				"InterchangeFbxParser",

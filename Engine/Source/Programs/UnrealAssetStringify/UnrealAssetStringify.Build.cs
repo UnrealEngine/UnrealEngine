@@ -6,12 +6,11 @@ public class UnrealAssetStringify : ModuleRules
 {
 	public UnrealAssetStringify(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.Add("MainLoop");
 		bTreatAsEngineModule = true;
-		PublicIncludePathModuleNames.Add("Launch");
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
+				"MainLoop",
 				"CoreUObject",
 				"Projects", // required for project manager..
 				"JsonObjectGraph"

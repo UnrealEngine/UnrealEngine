@@ -10,12 +10,16 @@
 #include "Misc/CString.h"
 #include "Misc/PackageName.h"
 #include "Misc/StringBuilder.h"
-#include "IO/IoDispatcher.h"
-#include "RequiredProgramMainCPPInclude.h" // required for ue programs
+#include "Modules/ModuleManager.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/GCObject.h"
+#include "UObject/UObjectGlobals.h"
 #include "Serialization/PackageStore.h"
 
-IMPLEMENT_APPLICATION(AutoRTFMTests, "AutoRTFMTests");
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
+
+IMPLEMENT_PROGRAM_MODULE(AutoRTFMTests, "AutoRTFMTests");
 
 #if AUTORTFM_SANITIZER && AUTORTFM_ENABLE_TEST_UTILS
 namespace AutoRTFMTestUtils
@@ -118,7 +122,15 @@ int RunTests(int ArgC, const char* ArgV[])
 
 	AUTORTFM_SANITIZER_ONLY(AutoRTFM::Sanitizer::SetRecordClosedWriteCallstacks(bSanitizerRecordWriteCallstacks));
 
-	GEngineLoop.PreInit(*CommandLine); // Note: Initializes AutoRTFM
+	using namespace UE::MainLoop;
+
+	FContext Context(CommandLine.ToView());
+	FLoop Loop(Context);
+	AddProgramSteps(Loop); // Note: Initializes AutoRTFM
+	if (!Loop.Init())
+	{
+		return Context.GetExitCode();
+	}
 	GLog->SetCurrentThreadAsPrimaryThread();
 
 	FCsvProfiler::Get()->Init();
@@ -203,16 +215,7 @@ int RunTests(int ArgC, const char* ArgV[])
 
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, /* bPerformFullPurge */ true);
 
-	FEngineLoop::AppPreExit();
-
-	// Shutdown the IO dispatcher if we initialized it.
-	if (FIoDispatcher::IsInitialized())
-	{
-		FIoDispatcher::Shutdown();
-	}
-
-	FModuleManager::Get().UnloadModulesAtShutdown();
-	FEngineLoop::AppExit();
+	Loop.Exit();
 	TLazySingleton<TEventPool<EEventMode::AutoReset>>::Get().EmptyPool();
 	TLazySingleton<TEventPool<EEventMode::ManualReset>>::Get().EmptyPool();
 

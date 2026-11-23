@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Async/TaskGraphInterfaces.h"
 #include "ChaosPerf/ChaosPerf.h"
 #include "Misc/Paths.h"
 

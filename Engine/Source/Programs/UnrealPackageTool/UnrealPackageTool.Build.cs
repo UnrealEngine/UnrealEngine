@@ -6,13 +6,12 @@ public class UnrealPackageTool : ModuleRules
 {
 	public UnrealPackageTool(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.Add("MainLoop");
-		PublicIncludePathModuleNames.Add("Launch");
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
-				"ApplicationCore", // AssetRegistry requires this 
+				"ApplicationCore", // AssetRegistry requires this
 				"Core",
 				"CoreUObject",
+				"MainLoop",
 				"Projects",
 				"SQLiteCore",
 				"AssetRegistry",

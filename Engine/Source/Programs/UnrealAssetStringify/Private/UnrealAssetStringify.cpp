@@ -2,12 +2,15 @@
 
 #include "JsonObjectGraph/Stringify.h"
 #include "Dom/JsonObject.h"
+#include "IO/IoDispatcher.h"
+#include "Logging/LogSuppressionInterface.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "Modules/ModuleManager.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "UObject/Class.h"
 #include "UObject/GCObject.h"
@@ -16,11 +19,12 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/PropertyBagRepository.h"
+#include "UObject/LinkerLoad.h"
+#include "UObject/Package.h"
 
 #include "OnDiskOverrides.h"
 #include "OutputDeviceStderr.h"
 
-#include "RequiredProgramMainCPPInclude.h"
 
 #include <stdio.h>
 
@@ -29,12 +33,14 @@
 #include <fcntl.h>
 #endif
 
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
+
 DEFINE_LOG_CATEGORY_STATIC(LogUnrealAssetStringify, Log, All);
 
 // These macros are not defined by UBT for an Engine program with bTreatAsEngineModule=true.
 #define IMPLEMENT_ENCRYPTION_KEY_REGISTRATION()
 #define IMPLEMENT_SIGNING_KEY_REGISTRATION()
-IMPLEMENT_APPLICATION(UnrealAssetStringify, "UnrealAssetStringify");
+IMPLEMENT_PROGRAM_MODULE(UnrealAssetStringify, "UnrealAssetStringify");
 
 // Write the stringified JSON to stdout. stdout is reserved exclusively for this
 // structured output; all engine log/diagnostic output goes to stderr (see the
@@ -1120,16 +1126,6 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	// the JSON we emit. Added before PreInit so engine init logs are captured too.
 	GLog->AddOutputDevice(new FStderrOutput());
 
-	ON_SCOPE_EXIT
-	{ 
-		FIoDispatcher::Shutdown(); 
-		LLM(FLowLevelMemTracker::Get().UpdateStatsPerFrame());
-		RequestEngineExit(TEXT("Exiting"));
-		FEngineLoop::AppPreExit();
-		FModuleManager::Get().UnloadModulesAtShutdown();
-		FEngineLoop::AppExit();
-	};
-
 	// Ini boot strap is a fairly critical optimization for standalone programs
 	// without this large multiprocess workloads will be much slower, which 
 	// inhibits testing:
@@ -1140,6 +1136,18 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	FString InitCommandLine = 
 		TEXT(" -NODEFAULTLOG -LogCmds=\"LogConfig warning, LogLinker error, LogStreaming error, LogUObjectGlobals error, LogEnum error, LogExit error, LogTrace warning, LogCore warning\" -NoPreviewPlatforms") +
 		IniBootStrap;
+
+	using namespace UE::MainLoop;
+
+	FContext Context(InitCommandLine);
+	FLoop Loop(Context);
+	ON_SCOPE_EXIT
+	{ 
+		FIoDispatcher::Shutdown(); 
+		LLM(FLowLevelMemTracker::Get().UpdateStatsPerFrame());
+		RequestEngineExit(TEXT("Exiting"));
+	};
+
 	FCommandLine::Set(*InitCommandLine);
 	FLogSuppressionInterface::Get().ProcessConfigAndCommandLine();
 	FCoreDelegates::TSConfigReadyForUse().AddLambda([]()
@@ -1166,10 +1174,11 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	GAllowCookedDataInEditorBuilds = true;
 	FScopedAllowAbstractClassAllocation AllowAbstract; // mostly for UMulticastDelegateProperty
 
-	if (int32 Ret = GEngineLoop.PreInit(*InitCommandLine))
+	AddProgramSteps(Loop);
+	if (!Loop.Init())
 	{
 		UE_LOGFMT(LogUnrealAssetStringify, Error, "Failed to PreInit");
-		return Ret;
+		return Context.GetExitCode();
 	}
 
 	if(IniBootStrap.IsEmpty())

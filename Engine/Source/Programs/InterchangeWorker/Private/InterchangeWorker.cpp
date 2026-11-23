@@ -2,13 +2,20 @@
 
 #include "InterchangeWorker.h"
 
+#include "Misc/ScopeExit.h"
 #include "HAL/PlatformProcess.h"
 #include "InterchangeResultsContainer.h"
 #include "InterchangeWorkerImpl.h"
-#include "RequiredProgramMainCPPInclude.h"
+#include "Modules/ModuleManager.h"
 #include "UObject/UObjectGlobals.h"
 
-IMPLEMENT_APPLICATION(InterchangeWorker, "InterchangeWorker");
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
+
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
+
+IMPLEMENT_PROGRAM_MODULE(InterchangeWorker, "InterchangeWorker");
 DEFINE_LOG_CATEGORY(LogInterchangeWorker);
 
 #define EXIT_MISSING_CORETECH_MODULE 2
@@ -97,32 +104,40 @@ int32 Filter(uint32 Code, struct _EXCEPTION_POINTERS *Ep)
 {
 	return EXCEPTION_EXECUTE_HANDLER;
 }
+
+// __try cannot share a function with objects that have destructors.
+static int32 GuardedMain(int32 ArgC, TCHAR* ArgV[])
+{
+	__try
+	{
+		return Main(ArgC, ArgV);
+	}
+	__except (Filter(GetExceptionCode(), GetExceptionInformation()))
+	{
+		return EXIT_FAILURE;
+	}
+}
 #endif //#if PLATFORM_WINDOWS
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
-	int32 ReturnCode = 0;
-	GEngineLoop.PreInit(ArgC, ArgV);
+	using namespace UE::MainLoop;
+
+	FContext Context(ArgC, ArgV);
+	// Statics such as the sparse delegate listener only skip the object array when exit is requested.
+	ON_SCOPE_EXIT { FPlatformMisc::RequestExit(false); };
+	FLoop Loop(Context);
+	AddProgramSteps(Loop);
+	if (!Loop.Init())
+	{
+		return Context.GetExitCode();
+	}
 
 #if PLATFORM_WINDOWS
 	SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
 	_set_abort_behavior(0, _WRITE_ABORT_MSG);
-	__try
-	{
-		ReturnCode = Main(ArgC, ArgV);
-	}
-	__except (Filter(GetExceptionCode(), GetExceptionInformation()))
-	{
-		ReturnCode = EXIT_FAILURE;
-	}
+	return GuardedMain(ArgC, ArgV);
 #else // PLATFORM_WINDOWS
-	ReturnCode = Main(ArgC, ArgV);
+	return Main(ArgC, ArgV);
 #endif // PLATFORM_WINDOWS
-
-	FEngineLoop::AppPreExit();
-	FModuleManager::Get().UnloadModulesAtShutdown();
-	FEngineLoop::AppExit();
-	FPlatformMisc::RequestExit(false);
-
-	return ReturnCode;
 }

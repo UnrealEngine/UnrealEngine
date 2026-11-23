@@ -7,12 +7,9 @@ public class UnrealLightmass : ModuleRules
 {
 	public UnrealLightmass(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.Add("MainLoop");
 		bRequiresPlatformSDK = true;
 
-		PublicIncludePathModuleNames.Add("Launch");
-
-		PrivateDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "zlib", "SwarmInterface", "Projects", "ApplicationCore" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "MainLoop", "zlib", "SwarmInterface", "Projects", "ApplicationCore" });
 
 		PublicDefinitions.Add("UE_LIGHTMASS=1");
 

@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RequiredProgramMainCPPInclude.h"
-
 #include "Algo/Sort.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetDataTagMap.h"
@@ -11,17 +9,25 @@
 #include "Containers/ArrayView.h"
 #include "Containers/ContainersFwd.h"
 #include "Containers/Map.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformCrt.h"
+#include "Internationalization/Text.h"
+#include "Misc/Paths.h"
 #include "IO/IoDispatcher.h"
 #include "IO/IoHash.h"
+#include "Misc/CommandLine.h"
 #include "Misc/CString.h"
 #include "Misc/Parse.h"
+#include "Misc/ScopeExit.h"
+#include "Modules/ModuleManager.h"
 #include "Templates/UnrealTemplate.h"
 #include "Trace/Detail/Channel.h"
 #include "UObject/NameTypes.h"
 #include "UObject/TopLevelAssetPath.h"
 
-IMPLEMENT_APPLICATION(DiffAssetBulkData, "DiffAssetBulkData");
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
+
+IMPLEMENT_PROGRAM_MODULE(DiffAssetBulkData, "DiffAssetBulkData");
 
 
 DEFINE_LOG_CATEGORY_STATIC(LogDiffAssetBulk, Display, All);
@@ -936,12 +942,15 @@ static int32 RunDiffAssetBulkData()
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
-	FTaskTagScope Scope(ETaskTag::EGameThread);
+	using namespace UE::MainLoop;
 
-	// start up the main loop
-	GEngineLoop.PreInit(ArgC, ArgV);
-
-	double StartTime = FPlatformTime::Seconds();
+	FContext Context(ArgC, ArgV);
+	FLoop Loop(Context);
+	AddProgramSteps(Loop);
+	if (!Loop.Init())
+	{
+		return Context.GetExitCode();
+	}
 
 	int32 Result = RunDiffAssetBulkData();
 
@@ -950,10 +959,6 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	GLog->Flush();
 
 	RequestEngineExit(TEXT("DiffAssetBulkData Exiting"));
-
-	FEngineLoop::AppPreExit();
-	FModuleManager::Get().UnloadModulesAtShutdown();
-	FEngineLoop::AppExit();
 
 	return Result;
 }
