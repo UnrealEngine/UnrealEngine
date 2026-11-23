@@ -19,7 +19,7 @@ namespace AutomationTool.Tasks
 		public string Project { get; set; }
 
 		/// <summary>
-		/// Cook platform the compile profiles belong to, for example Windows or WindowsClient.
+		/// Cook platform the SODB was cooked for, for example Windows or WindowsClient.
 		/// </summary>
 		[TaskParameter]
 		public string CookPlatform { get; set; }
@@ -37,10 +37,16 @@ namespace AutomationTool.Tasks
 		public string BuildVersion { get; set; }
 
 		/// <summary>
-		/// Single compile profile to run. Runs every profile when empty.
+		/// Compile profile to run: a name from the central ASDCompileProfiles.json in the AutoSDK, or from ProjectProfileFile.
+		/// </summary>
+		[TaskParameter]
+		public string Profile { get; set; }
+
+		/// <summary>
+		/// Optional project compile profile file that adds profile names to the central file. A name defined in both is an error.
 		/// </summary>
 		[TaskParameter(Optional = true)]
-		public string Profile { get; set; }
+		public string ProjectProfileFile { get; set; }
 
 		/// <summary>
 		/// ASD compiler plugin store directory (holds ASDCompilerPlugins.json). Defaults to the AutoSDK copy
@@ -112,6 +118,7 @@ namespace AutomationTool.Tasks
 				_parameters.Profile,
 				traceFile,
 				string.IsNullOrEmpty(_parameters.PluginDir) ? null : ResolveDirectory(_parameters.PluginDir),
+				projectProfileFile: string.IsNullOrEmpty(_parameters.ProjectProfileFile) ? null : ResolveFile(_parameters.ProjectProfileFile),
 				ddcFetchOnly: _parameters.DdcFetchOnly,
 				psdbDelivery: _parameters.PsdbDelivery);
 

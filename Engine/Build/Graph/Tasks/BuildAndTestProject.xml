@@ -74,6 +74,8 @@
 	<Option Name="WithAsd" DefaultValue="false" Restrict="true|false" Description="Generate and publish Advanced Shader Delivery PSDBs through the restricted S3 delivery path." />
 	<Option Name="PublishAsdPsdbs" DefaultValue="$(IsBuildMachine)" Restrict="true|false" Description="Upload compiled PSDBs to S3. Off locally because publishing needs credentials only build agents can read." />
 	<Option Name="PublishAsdSodbCloudArtifact" DefaultValue="false" Restrict="true|false" Description="Publish the ASD SODB as a Horde cloud artifact of type asd-sodb. Off by default so we can iterate on Lyra PFs without affecting regular builds." />
+	<Option Name="AsdProfile" DefaultValue="Nightly" Description="ASD compile profile: a name from the central ASDCompileProfiles.json in the AutoSDK, or from AsdProjectProfileFile." />
+	<Option Name="AsdProjectProfileFile" DefaultValue="" Description="Optional ASD compile profile file that adds profile names to the central file, relative to the root directory. A name defined in both is an error." />
 	<Option Name="WithDeviceReservation" DefaultValue="$(Horde)" Description="Whether to re-use devices and installed builds for a sequence of tests, where supported"/>
 	<Option Name="DoGPUReshape" DefaultValue="false" Restrict="true|false" Description="Whether to run GPU instrumentation test with GPU Reshape." />
 	<Option Name="PreflightPublishOverride" DefaultValue="false" Restrict="true|false" Description="Set to True to override Preflight Publishing when verifying gated behaviors." />
@@ -1191,7 +1193,7 @@
 				<Agent Name="ASD $(PlatformAgentName)" Type="$(CompileAgentType)">
 					<!-- Reuse ASDTool from the tools node; recompiling it breaks that node's manifest. -->
 					<Node Name="$(PlatformAsdCompileNodeName)" Requires="$(PlatformAsdCompileRequires)">
-						<CompileAsdPsdbs Project="$(TargetProject)" CookPlatform="$(CookPlatform)" ExeFilename="$(AsdExeFilename)" BuildVersion="$(BuildVersion)"/>
+						<CompileAsdPsdbs Project="$(TargetProject)" CookPlatform="$(CookPlatform)" ExeFilename="$(AsdExeFilename)" BuildVersion="$(BuildVersion)" Profile="$(AsdProfile)" ProjectProfileFile="$(AsdProjectProfileFile)"/>
 						<!-- Gate on IsBuildMachine: -buildmachine is what makes ASDTool write these traces. -->
 						<Do If="$(IsBuildMachine)">
 							<Tag Files="$(RootDir)/Engine/Programs/AutomationTool/Saved/Logs/UbaController/..." With="#$(PlatformAsdCompileNodeName) UBA Trace Files" />

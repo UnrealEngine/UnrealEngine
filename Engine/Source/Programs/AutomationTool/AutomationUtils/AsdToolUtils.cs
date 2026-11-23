@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
 namespace AutomationTool
@@ -274,11 +275,155 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Compile profile file a project supplies for a cook platform.
+		/// Central ASD compile profile file: the AutoSDK copy of
+		/// //depot/CarefullyRedist/HostWin64/Win64/ASD/CompileProfiles/ASDCompileProfiles.json under UE_SDKS_ROOT.
+		/// It defines the engine-wide profile names, so every stream resolves a name to the same adapter and driver set.
 		/// </summary>
-		public static FileReference GetCompileProfileFile(FileReference projectFile, string cookPlatform)
+		public static FileReference GetCentralCompileProfileFile()
 		{
-			return FileReference.Combine(projectFile.Directory, "Build", cookPlatform, "ASDCompileProfiles.json");
+			const string syncHint = "Sync //depot/CarefullyRedist/HostWin64/Win64/ASD/CompileProfiles/... into the AutoSDK, or point UE_SDKS_ROOT at an AutoSDK root that has it.";
+			string sdksRoot = Environment.GetEnvironmentVariable("UE_SDKS_ROOT");
+			if (string.IsNullOrEmpty(sdksRoot) || !Path.IsPathFullyQualified(sdksRoot))
+			{
+				throw new AutomationException($"ASD central compile profile file not found: UE_SDKS_ROOT is not set to an absolute path. {syncHint}");
+			}
+
+			FileReference profileFile = FileReference.Combine(new DirectoryReference(sdksRoot), "HostWin64", "Win64", "ASD", "CompileProfiles", "ASDCompileProfiles.json");
+			if (!FileReference.Exists(profileFile))
+			{
+				throw new AutomationException($"ASD central compile profile file not found: {profileFile} does not exist. {syncHint}");
+			}
+			return profileFile;
+		}
+
+		/// <summary>
+		/// Selects the compile profile file that defines a profile: the central file, or a project file that adds
+		/// profile names. ASDTool reads a single file, so the selected file is passed as is rather than merged.
+		/// </summary>
+		/// <param name="profile">Profile name to compile. Required.</param>
+		/// <param name="projectProfileFile">Optional project file adding profile names, or null.</param>
+		public static FileReference ResolveCompileProfileFile(string profile, FileReference projectProfileFile)
+		{
+			return ResolveCompileProfileFile(profile, GetCentralCompileProfileFile(), projectProfileFile);
+		}
+
+		/// <summary>
+		/// Selects the compile profile file that defines a profile, with an explicit central file.
+		/// A project file may only add names: a name in both files is an error even if another profile is
+		/// requested, so a central name means the same set everywhere. Names compare case-insensitively,
+		/// like the ASDTool lookup.
+		/// </summary>
+		internal static FileReference ResolveCompileProfileFile(string profile, FileReference centralProfileFile, FileReference projectProfileFile)
+		{
+			HashSet<string> disabledNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			List<string> centralNames = ReadCompileProfileNames(centralProfileFile, disabledNames);
+			List<string> projectNames = projectProfileFile != null ? ReadCompileProfileNames(projectProfileFile, disabledNames) : new List<string>();
+
+			List<string> redefinedNames = projectNames.Where(name => centralNames.Contains(name, StringComparer.OrdinalIgnoreCase)).ToList();
+			if (redefinedNames.Count > 0)
+			{
+				throw new AutomationException("ASD compile profile file {0} redefines central profile(s) {1} from {2}. A project file may only add new profile names.",
+					projectProfileFile, string.Join(", ", redefinedNames), centralProfileFile);
+			}
+
+			string availableNames = string.Join(", ", centralNames.Concat(projectNames));
+			if (string.IsNullOrWhiteSpace(profile))
+			{
+				throw new AutomationException("An ASD compile profile name is required. Available profiles: {0}", availableNames);
+			}
+
+			// ASDTool exits cleanly on a disabled profile, so the step would succeed without compiling anything.
+			if (disabledNames.Contains(profile))
+			{
+				throw new AutomationException("ASD compile profile '{0}' is disabled (Enabled=false). Select an enabled profile. Available profiles: {1}", profile, availableNames);
+			}
+
+			if (centralNames.Contains(profile, StringComparer.OrdinalIgnoreCase))
+			{
+				CommandUtils.Logger.LogInformation("ASD compile profile '{Profile}' from central file {File}", profile, centralProfileFile);
+				return centralProfileFile;
+			}
+			if (projectNames.Contains(profile, StringComparer.OrdinalIgnoreCase))
+			{
+				CommandUtils.Logger.LogInformation("ASD compile profile '{Profile}' from project file {File}", profile, projectProfileFile);
+				return projectProfileFile;
+			}
+
+			string searchedFiles = projectProfileFile != null ? $"{centralProfileFile} or {projectProfileFile}" : centralProfileFile.FullName;
+			throw new AutomationException("ASD compile profile '{0}' not found in {1}. Available profiles: {2}", profile, searchedFiles, availableNames);
+		}
+
+		/// <summary>
+		/// Reads the profile names of a compile profile file and adds the disabled ones to disabledNames. Fails on
+		/// anything ASDTool would reject when it loads the same file, so a bad file fails here rather than in
+		/// setupcompilejobs: a missing or malformed file, a profile that is not an object, a name defined twice, or
+		/// a DefaultProfile. Field names compare case-insensitively, like FJsonObject.
+		/// </summary>
+		static List<string> ReadCompileProfileNames(FileReference profileFile, HashSet<string> disabledNames)
+		{
+			// Strict JSON: the UE reader in ASDTool rejects comments and trailing commas.
+			JsonDocumentOptions options = new JsonDocumentOptions
+			{
+				AllowTrailingCommas = false,
+				CommentHandling = JsonCommentHandling.Disallow,
+			};
+
+			List<string> names = new List<string>();
+			try
+			{
+				using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllText(profileFile), options);
+				JsonElement root = document.RootElement;
+				if (root.ValueKind != JsonValueKind.Object)
+				{
+					throw new AutomationException("ASD compile profile file {0} is not a JSON object.", profileFile);
+				}
+
+				// ASDTool validates DefaultProfile against the same file even when -Profile= is passed, so a stale
+				// default in a project file would fail there. Every compile names its profile, so it has no use.
+				if (root.EnumerateObject().Any(property => property.Name.Equals("DefaultProfile", StringComparison.OrdinalIgnoreCase)))
+				{
+					throw new AutomationException("ASD compile profile file {0} has a DefaultProfile. Remove it: every compile names its profile.", profileFile);
+				}
+
+				List<JsonElement> profileObjects = root.EnumerateObject()
+					.Where(property => property.Name.Equals("Profiles", StringComparison.OrdinalIgnoreCase))
+					.Select(property => property.Value)
+					.ToList();
+				if (profileObjects.Count != 1 || profileObjects[0].ValueKind != JsonValueKind.Object)
+				{
+					throw new AutomationException("ASD compile profile file {0} needs exactly one Profiles object.", profileFile);
+				}
+
+				// JsonDocument keeps duplicate keys, while ASDTool would silently keep only one of them.
+				foreach (JsonProperty property in profileObjects[0].EnumerateObject())
+				{
+					if (names.Contains(property.Name, StringComparer.OrdinalIgnoreCase))
+					{
+						throw new AutomationException("ASD compile profile file {0} defines profile '{1}' more than once.", profileFile, property.Name);
+					}
+					if (property.Value.ValueKind != JsonValueKind.Object)
+					{
+						throw new AutomationException("ASD compile profile file {0}: profile '{1}' is not an object.", profileFile, property.Name);
+					}
+					names.Add(property.Name);
+
+					bool bDisabled = property.Value.EnumerateObject().Any(field => field.Name.Equals("Enabled", StringComparison.OrdinalIgnoreCase) && field.Value.ValueKind == JsonValueKind.False);
+					if (bDisabled)
+					{
+						disabledNames.Add(property.Name);
+					}
+				}
+
+				if (names.Count == 0)
+				{
+					throw new AutomationException("ASD compile profile file {0} has no profiles.", profileFile);
+				}
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
+			{
+				throw new AutomationException(ex, "Missing or invalid ASD compile profile file {0}: {1}", profileFile, ex.Message);
+			}
+			return names;
 		}
 
 		/// <summary>
@@ -431,15 +576,15 @@ namespace AutomationTool
 		/// the project's PSDB directory.
 		/// </summary>
 		/// <param name="projectFile">Project the PSDBs are compiled for.</param>
-		/// <param name="cookPlatform">Cook platform the compile profiles belong to.</param>
+		/// <param name="cookPlatform">Cook platform the SODB was cooked for. Only validated; it does not select the compile profile file.</param>
 		/// <param name="exeFilename">Exe filename string the SODB was generated with.</param>
 		/// <param name="buildVersion">Source build identity recorded in the PSDBs.</param>
-		/// <param name="profile">Single compile profile to run, or null for every profile.</param>
+		/// <param name="profile">Compile profile to run, from the central file or projectProfileFile. Required.</param>
 		/// <param name="traceFile">Insights trace to write, or null for no trace.</param>
 		/// <param name="pluginDirOverride">ASD compiler plugin store directory, when not the AutoSDK one.</param>
 		/// <param name="sodbDirOverride">SODB input directory, when not the conventional one.</param>
 		/// <param name="outputDirOverride">PSDB output directory, when not the conventional one.</param>
-		/// <param name="compileProfileFileOverride">Compile profile file, when not the conventional one.</param>
+		/// <param name="projectProfileFile">Optional project compile profile file adding names to the central file, or null.</param>
 		/// <param name="existingManifest">Baseline used by setup to select groups and write the publication plan.</param>
 		/// <param name="ddcFetchOnly">Fetch cached PSOs from DDC but never put compiled ones.</param>
 		/// <param name="psdbDelivery">PSDB payload delivery (File or BPT), or null to use the baseline manifest's delivery, else File.</param>
@@ -448,12 +593,12 @@ namespace AutomationTool
 			string cookPlatform,
 			string exeFilename,
 			string buildVersion,
-			string profile = null,
+			string profile,
 			FileReference traceFile = null,
 			DirectoryReference pluginDirOverride = null,
 			DirectoryReference sodbDirOverride = null,
 			DirectoryReference outputDirOverride = null,
-			FileReference compileProfileFileOverride = null,
+			FileReference projectProfileFile = null,
 			FileReference existingManifest = null,
 			bool ddcFetchOnly = false,
 			string psdbDelivery = null)
@@ -467,10 +612,11 @@ namespace AutomationTool
 				throw new AutomationException("CompilePsdbs requires a cook platform.");
 			}
 
+			// Resolve the profile first so a bad name or file fails before ASDTool runs.
+			FileReference profileFile = ResolveCompileProfileFile(profile, projectProfileFile);
 			DirectoryReference sodbDir = sodbDirOverride ?? GetSodbDir(projectFile);
 			DirectoryReference outputDir = outputDirOverride ?? GetPsdbDir(projectFile);
 			DirectoryReference pluginDir = pluginDirOverride ?? GetDefaultPluginDir();
-			FileReference profileFile = compileProfileFileOverride ?? GetCompileProfileFile(projectFile, cookPlatform);
 
 			FileReference jobListFile = FileReference.Combine(outputDir, "compile_jobs.json");
 			FileReference manifestFile = FileReference.Combine(outputDir, "manifest.json");
@@ -484,11 +630,8 @@ namespace AutomationTool
 				$"-CompileProfileFile=\"{profileFile}\"",
 				$"-Name={projectFile.GetFileNameWithoutAnyExtensions()}",
 				$"-ExeFilename={exeFilename}",
+				$"-Profile=\"{profile}\"",
 			};
-			if (!string.IsNullOrEmpty(profile))
-			{
-				setupArgs.Add($"-Profile={profile}");
-			}
 			if (existingManifest != null)
 			{
 				setupArgs.Add($"-ExistingManifest=\"{existingManifest}\"");
