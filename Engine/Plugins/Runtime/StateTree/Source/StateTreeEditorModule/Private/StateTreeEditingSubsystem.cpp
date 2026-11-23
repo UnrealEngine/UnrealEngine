@@ -16,6 +16,7 @@
 #include "StateTreeExecutionContext.h"
 #include "StateTreeExecutionContextTypes.h"
 #include "StateTreeInstanceData.h"
+#include "StateTreeModule.h"
 #include "StateTreeObjectHash.h"
 #include "StateTreeReference.h"
 #include "StateTreeConditionBase.h"
@@ -996,6 +997,188 @@ void UStateTreeEditingSubsystem::SetConditionEvaluationMode(UStateTree* StateTre
 	UE::StateTree::Editor::Private::ModifyNodeOwners(StateTree, *ConditionNode);
 	UE::StateTreeEditor::EditorNodeUtils::SetConditionEvaluationMode(*ConditionNode, EvaluationMode);
 	MarkAsModified(StateTree);
+}
+
+void UStateTreeEditingSubsystem::StartDebuggerTraces()
+{
+	IStateTreeModule& StateTreeModule = IStateTreeModule::Get();
+	if (StateTreeModule.IsTracing())
+	{
+		return;
+	}
+
+	int32 TraceId = 0;
+	StateTreeModule.StartTraces(TraceId);
+	if (!StateTreeModule.IsTracing())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("State Tree debugger traces could not be started: no trace connection was made. Commandlets and builds without State Tree tracing cannot record them."));
+	}
+}
+
+void UStateTreeEditingSubsystem::StopDebuggerTraces()
+{
+	IStateTreeModule::Get().StopTraces();
+}
+
+bool UStateTreeEditingSubsystem::AreDebuggerTracesEnabled() const
+{
+	return IStateTreeModule::Get().IsTracing();
+}
+
+namespace UE::StateTree::Editor::Private
+{
+#if WITH_STATETREE_TRACE_DEBUGGER
+	UStateTreeEditorData* GetBreakpointTreeEditorData(UStateTree* StateTree)
+	{
+		if (StateTree == nullptr)
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("Pass a State Tree; got None."));
+			return nullptr;
+		}
+		return UStateTreeEditingSubsystem::GetEditorData(StateTree);
+	}
+
+	/** @return whether ElementID is a state, task or transition in the tree that takes BreakpointType. */
+	bool CanHaveBreakpoint(const UStateTree& StateTree, UStateTreeEditorData& EditorData, const FGuid ElementID, const EStateTreeBreakpointType BreakpointType)
+	{
+		const TCHAR* ElementKind = nullptr;
+		bool bIsTransition = false;
+		if (EditorData.GetStateByID(ElementID) != nullptr)
+		{
+			ElementKind = TEXT("State");
+		}
+		else if (const FStateTreeEditorNode* Node = EditorData.FindNode(ElementID); Node != nullptr && Node->GetNode().GetPtr<FStateTreeTaskBase>() != nullptr)
+		{
+			ElementKind = TEXT("Task");
+		}
+		else
+		{
+			EditorData.VisitHierarchy([ElementID, &bIsTransition](const UStateTreeState& State, const UStateTreeState*)
+				{
+					bIsTransition = State.GetTransitionByID(ElementID) != nullptr;
+					return bIsTransition ? EStateTreeVisitor::Break : EStateTreeVisitor::Continue;
+				});
+			ElementKind = bIsTransition ? TEXT("Transition") : nullptr;
+		}
+
+		if (ElementKind == nullptr)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' is not a state, task or transition in State Tree '%s'."), *ElementID.ToString(), *StateTree.GetName()));
+			return false;
+		}
+
+		const bool bTypeAllowed = bIsTransition
+			? BreakpointType == EStateTreeBreakpointType::OnTransition
+			: BreakpointType == EStateTreeBreakpointType::OnEnter || BreakpointType == EStateTreeBreakpointType::OnExit;
+		if (!bTypeAllowed)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s' in State Tree '%s' takes only %s breakpoints; got %s."),
+				ElementKind, *ElementID.ToString(), *StateTree.GetName(), bIsTransition ? TEXT("OnTransition") : TEXT("OnEnter and OnExit"),
+				*StaticEnum<EStateTreeBreakpointType>()->GetNameStringByValue(static_cast<int64>(BreakpointType))));
+			return false;
+		}
+		return true;
+	}
+#else
+	void RaiseBreakpointsUnavailable()
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Breakpoints need the State Tree debugger, which this build does not include."));
+	}
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+}
+
+void UStateTreeEditingSubsystem::AddBreakpoint(UStateTree* StateTree, FGuid ElementID, EStateTreeBreakpointType BreakpointType)
+{
+#if WITH_STATETREE_TRACE_DEBUGGER
+	using namespace UE::StateTree::Editor::Private;
+
+	UStateTreeEditorData* EditorData = GetBreakpointTreeEditorData(StateTree);
+	if (EditorData == nullptr || !CanHaveBreakpoint(*StateTree, *EditorData, ElementID, BreakpointType) || EditorData->HasBreakpoint(ElementID, BreakpointType))
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(NSLOCTEXT("StateTreeEditor", "AddBreakpoint", "Add Breakpoint"));
+	EditorData->Modify(/*bAlwaysMarkDirty*/false);
+	EditorData->AddBreakpoint(ElementID, BreakpointType);
+#else
+	UE::StateTree::Editor::Private::RaiseBreakpointsUnavailable();
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+}
+
+void UStateTreeEditingSubsystem::RemoveBreakpoint(UStateTree* StateTree, FGuid ElementID, EStateTreeBreakpointType BreakpointType)
+{
+#if WITH_STATETREE_TRACE_DEBUGGER
+	using namespace UE::StateTree::Editor::Private;
+
+	// A listed breakpoint is removed even when its element was deleted, since deleting an element leaves its breakpoints behind.
+	UStateTreeEditorData* EditorData = GetBreakpointTreeEditorData(StateTree);
+	if (EditorData == nullptr)
+	{
+		return;
+	}
+	if (!EditorData->HasBreakpoint(ElementID, BreakpointType))
+	{
+		CanHaveBreakpoint(*StateTree, *EditorData, ElementID, BreakpointType);
+		return;
+	}
+
+	const FScopedTransaction Transaction(NSLOCTEXT("StateTreeEditor", "RemoveBreakpoint", "Remove Breakpoint"));
+	EditorData->Modify(/*bAlwaysMarkDirty*/false);
+	EditorData->RemoveBreakpoint(ElementID, BreakpointType);
+#else
+	UE::StateTree::Editor::Private::RaiseBreakpointsUnavailable();
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+}
+
+void UStateTreeEditingSubsystem::RemoveAllBreakpoints(UStateTree* StateTree)
+{
+#if WITH_STATETREE_TRACE_DEBUGGER
+	UStateTreeEditorData* EditorData = UE::StateTree::Editor::Private::GetBreakpointTreeEditorData(StateTree);
+	if (EditorData == nullptr || EditorData->Breakpoints.IsEmpty())
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(NSLOCTEXT("StateTreeEditor", "RemoveAllBreakpoints", "Remove All Breakpoints"));
+	EditorData->Modify(/*bAlwaysMarkDirty*/false);
+	EditorData->RemoveAllBreakpoints();
+#else
+	UE::StateTree::Editor::Private::RaiseBreakpointsUnavailable();
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+}
+
+bool UStateTreeEditingSubsystem::HasBreakpoint(UStateTree* StateTree, FGuid ElementID, EStateTreeBreakpointType BreakpointType) const
+{
+#if WITH_STATETREE_TRACE_DEBUGGER
+	using namespace UE::StateTree::Editor::Private;
+
+	UStateTreeEditorData* EditorData = GetBreakpointTreeEditorData(StateTree);
+	if (EditorData == nullptr)
+	{
+		return false;
+	}
+	if (EditorData->HasBreakpoint(ElementID, BreakpointType))
+	{
+		return true;
+	}
+	CanHaveBreakpoint(*StateTree, *EditorData, ElementID, BreakpointType);
+	return false;
+#else
+	UE::StateTree::Editor::Private::RaiseBreakpointsUnavailable();
+	return false;
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+}
+
+TArray<FStateTreeEditorBreakpoint> UStateTreeEditingSubsystem::GetBreakpoints(UStateTree* StateTree) const
+{
+#if WITH_STATETREE_TRACE_DEBUGGER
+	const UStateTreeEditorData* EditorData = UE::StateTree::Editor::Private::GetBreakpointTreeEditorData(StateTree);
+	return EditorData != nullptr ? EditorData->Breakpoints : TArray<FStateTreeEditorBreakpoint>();
+#else
+	UE::StateTree::Editor::Private::RaiseBreakpointsUnavailable();
+	return {};
+#endif // WITH_STATETREE_TRACE_DEBUGGER
 }
 
 namespace UE::StateTree::Editor::Private
