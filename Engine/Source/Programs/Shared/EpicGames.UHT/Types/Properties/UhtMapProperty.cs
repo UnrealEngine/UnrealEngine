@@ -57,7 +57,9 @@ namespace EpicGames.UHT.Types
 			PropertyFlags |= ValueProperty.PropertyFlags & (EPropertyFlags.UObjectWrapper | EPropertyFlags.TObjectPtr);
 
 			// Make sure the 'UObjectWrapper' flag is maintained so that both 'TMap<TSubclassOf<...>, ...>' and 'TMap<UClass*, TSubclassOf<...>>' works correctly
-			KeyProperty.PropertyFlags = (KeyProperty.PropertyFlags & EPropertyFlags.PropagateKeepInInner) | (ValueProperty.PropertyFlags & ~EPropertyFlags.UObjectWrapper) | (KeyProperty.PropertyFlags & EPropertyFlags.UObjectWrapper);
+			KeyProperty.PropertyFlags =
+				(KeyProperty.PropertyFlags & (EPropertyFlags.UObjectWrapper | EPropertyFlags.PropagateKeepInInner)) |
+				(ValueProperty.PropertyFlags & ~(EPropertyFlags.UObjectWrapper | EPropertyFlags.PropagateKeepInInner));
 			KeyProperty.DisallowPropertyFlags = ~(EPropertyFlags.ContainsInstancedReference | EPropertyFlags.InstancedReference | EPropertyFlags.UObjectWrapper);
 
 			PropertyCaps |= UhtPropertyCaps.PassCppArgsByRef | UhtPropertyCaps.SupportsVerse;
@@ -66,7 +68,7 @@ namespace EpicGames.UHT.Types
 
 			PropagateMetaDataFromInner(ValueProperty, false);
 
-			PropertyFlags = ValueProperty.PropertyFlags;
+			PropertyFlags = (PropertyFlags & EPropertyFlags.PropagateKeepInInner) | (ValueProperty.PropertyFlags & ~EPropertyFlags.PropagateKeepInInner);
 			ValueProperty.SourceName = SourceName;
 			ValueProperty.EngineName = EngineName;
 			ValueProperty.PropertyFlags &= EPropertyFlags.PropagateKeepInInner | EPropertyFlags.PropagateToMapValue;

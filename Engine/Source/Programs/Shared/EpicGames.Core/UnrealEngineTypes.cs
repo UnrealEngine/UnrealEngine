@@ -1122,7 +1122,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Flags to keep in the inner type when propagating container flags 
 		/// </summary>
-		PropagateKeepInInner = NonNullable,
+		PropagateKeepInInner = NonNullable | ExperimentalAlwaysOverriden,
 
 		/// <summary>
 		/// Flags that are propagated to properties inside array container

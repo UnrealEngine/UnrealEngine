@@ -499,6 +499,7 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.TInterfaceInstance:
 					property.PropertyCaps |= UhtPropertyCaps.SupportsVerse;
 					property.MetaData.Add("ObjectMustImplement", property.ReferencedClass.PathName);
+					property.PropertyFlags |= EPropertyFlags.NonNullable;
 					return (property.Session.UObject, null);
 
 				case UhtObjectCppForm.VerseType:

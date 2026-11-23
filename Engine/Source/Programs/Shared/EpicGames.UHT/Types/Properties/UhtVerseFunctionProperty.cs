@@ -100,6 +100,7 @@ namespace EpicGames.UHT.Types
 		public UhtVerseFunctionProperty(UhtPropertySettings propertySettings) : base(propertySettings)
 		{
 			PropertyCaps |= UhtPropertyCaps.SupportsVerse;
+			PropertyFlags |= EPropertyFlags.ExperimentalAlwaysOverriden;
 		}
 
 		/// <summary>
