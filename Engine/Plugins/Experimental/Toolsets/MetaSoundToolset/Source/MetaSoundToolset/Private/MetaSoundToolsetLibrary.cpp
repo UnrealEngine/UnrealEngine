@@ -184,43 +184,6 @@ TArray<FMetasoundFrontendVersion> UE::MetaSoundToolset::Library::GetInterfaces()
 	return ISearchEngine::Get().FindAllInterfaceVersions(/*bInIncludeAllVersions*/ false);
 }
 
-TArray<UE::MetaSoundToolset::FMetaSoundToolsetDataTypeInfo> UE::MetaSoundToolset::Library::GetDataTypeInfos()
-{
-	using namespace Metasound::Frontend;
-
-	TArray<FMetaSoundToolsetDataTypeInfo> Results;
-
-	const IDataTypeRegistry& Registry = IDataTypeRegistry::Get();
-
-	TArray<FName> TypeNames;
-	Registry.GetRegisteredDataTypeNames(TypeNames);
-	Results.Reserve(TypeNames.Num());
-
-	for (const FName& TypeName : TypeNames)
-	{
-		const IDataTypeRegistryEntry* Entry = Registry.FindDataTypeRegistryEntry(TypeName);
-		if (!Entry)
-		{
-			continue;
-		}
-
-		const FDataTypeRegistryInfo& EntryInfo = Entry->GetDataTypeInfo();
-
-		FMetaSoundToolsetDataTypeInfo Info;
-		Info.TypeName = EntryInfo.DataTypeName;
-		Info.DisplayName = EntryInfo.DataTypeDisplayText.ToString();
-
-		// GetDesiredLiteralType rather than EntryInfo.PreferredLiteralType directly: the two agree
-		// for every registered type today, but this is the resolution the engine uses itself when
-		// picking a class input's default literal, so it stays correct if a type is ever registered
-		// with no designated preference.
-		Info.LiteralHint = GetMetasoundFrontendLiteralType(Registry.GetDesiredLiteralType(TypeName));
-		Results.Add(MoveTemp(Info));
-	}
-
-	return Results;
-}
-
 // ---------------------------------------------------------------------------
 // Introspection
 // ---------------------------------------------------------------------------
