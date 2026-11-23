@@ -20,8 +20,10 @@ public class PythonScriptPluginTests : ModuleRules
 			new string[]
 			{
 				"AutomationController",
+				"BlueprintGraph",
 				"ClassViewer",
 				"Engine",
+				"PythonScriptPlugin",
 				"UnrealEd",
 			}
 			);
