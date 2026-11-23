@@ -3,6 +3,7 @@
 #include "ActorToolset.h"
 
 #include "ActorToolsetTestFixtures.h"
+#include "Algo/Count.h"
 #include "AssetToolsModule.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
@@ -20,6 +21,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/DefaultPawn.h"
 #include "IAssetTools.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "SubobjectData.h"
@@ -862,6 +864,111 @@ void FActorToolsetSpec::Define()
 			}
 		});
 
+		It(TEXT("GetComponents leaves out editor-only and visualization components when asked"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			UActorComponent* EditorOnly =
+				UE::EditorToolset::AddComponent(Actor, USceneComponent::StaticClass(), TEXT("EditorOnly"));
+			UActorComponent* Visualization =
+				UE::EditorToolset::AddComponent(Actor, USceneComponent::StaticClass(), TEXT("Visualization"));
+			if (!TestNotNull(TEXT("Editor-only component added"), EditorOnly)
+				|| !TestNotNull(TEXT("Visualization component added"), Visualization))
+			{
+				return;
+			}
+			EditorOnly->bIsEditorOnly = true;
+			Visualization->SetIsVisualizationComponent(true);
+
+			const TArray<UActorComponent*> All = UActorToolset::GetComponents(Actor, nullptr);
+			TestTrue(TEXT("Includes editor-only by default"),
+				All.Contains(EditorOnly) && All.Contains(Visualization));
+			const TArray<UActorComponent*> GameOnly = UActorToolset::GetComponents(Actor, nullptr, false);
+			TestFalse(TEXT("Leaves out the editor-only component"), GameOnly.Contains(EditorOnly));
+			TestFalse(TEXT("Leaves out the visualization component"), GameOnly.Contains(Visualization));
+			TestTrue(TEXT("Keeps the root"), GameOnly.Contains(Actor->GetRootComponent()));
+		});
+
+		It(TEXT("GetComponents keeps a visualization component whose editor-only flag was cleared, since it cooks"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			UActorComponent* Visualization =
+				UE::EditorToolset::AddComponent(Actor, USceneComponent::StaticClass(), TEXT("CookedVisualization"));
+			if (!TestNotNull(TEXT("Visualization component added"), Visualization))
+			{
+				return;
+			}
+			Visualization->SetIsVisualizationComponent(true);
+			Visualization->bIsEditorOnly = false;
+
+			TestTrue(TEXT("Keeps the visualization component"),
+				UActorToolset::GetComponents(Actor, nullptr, false).Contains(Visualization));
+		});
+
+		It(TEXT("GetUsedMaterials matches the engine's own used materials, overrides included"), [this]()
+		{
+			AStaticMeshActor* Actor = SpawnStaticMeshActor();
+			UStaticMesh* Cube = Cast<UStaticMesh>(
+				StaticLoadObject(UObject::StaticClass(), nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+			UMaterialInterface* Override = Cast<UMaterialInterface>(StaticLoadObject(UObject::StaticClass(), nullptr,
+				TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")));
+			if (!TestNotNull(TEXT("Actor spawned"), Actor) || !TestNotNull(TEXT("Cube loaded"), Cube)
+				|| !TestNotNull(TEXT("Material loaded"), Override))
+			{
+				return;
+			}
+			UStaticMeshComponent* Component = Actor->GetStaticMeshComponent();
+			Component->SetStaticMesh(Cube);
+			Component->SetMaterial(0, Override);
+
+			TArray<UMaterialInterface*> Expected;
+			Component->GetUsedMaterials(Expected);
+			const TArray<UMaterialInterface*> Result = UActorToolset::GetUsedMaterials(Component);
+			TestTrue(TEXT("Includes the override"), Result.Contains(Override));
+			for (UMaterialInterface* Material : Expected)
+			{
+				TestTrue(TEXT("Includes every used material"), !Material || Result.Contains(Material));
+			}
+			TestFalse(TEXT("No null entries"), Result.Contains(nullptr));
+
+			// The engine appends the component's overlay material after the slot materials without removing duplicates,
+			// so an overlay that matches the override is listed twice. Skip rather than fail if a later engine dedups it.
+			Component->SetOverlayMaterial(Override);
+			TArray<UMaterialInterface*> WithOverlay;
+			Component->GetUsedMaterials(WithOverlay);
+			if (Algo::Count(WithOverlay, Override) < 2)
+			{
+				AddInfo(TEXT("Skipped the duplicate check: the engine didn't list the overlay material twice."));
+				return;
+			}
+			TestEqual(TEXT("Lists a material used twice once"),
+				static_cast<int32>(Algo::Count(UActorToolset::GetUsedMaterials(Component), Override)), 1);
+		});
+
+		It(TEXT("GetUsedMaterials raises for a null component"), [this]()
+		{
+			const FString Error = CaptureError([]() { UActorToolset::GetUsedMaterials(nullptr); });
+			TestFalse(TEXT("Raised"), Error.IsEmpty());
+		});
+
+		It(TEXT("GetUsedMaterials raises for a class default object"), [this]()
+		{
+			TArray<UMaterialInterface*> Result;
+			const FString Error = CaptureError([&Result]()
+			{
+				Result = UActorToolset::GetUsedMaterials(GetMutableDefault<UStaticMeshComponent>());
+			});
+			TestTrue(TEXT("Raises"), Error.Contains(TEXT("class default object")));
+			TestTrue(TEXT("Returns nothing"), Result.IsEmpty());
+		});
+
 		It(TEXT("GetComponents filtered by class matches the engine's own filtered list"), [this]()
 		{
 			AActor* Actor = SpawnTestActor();
@@ -922,6 +1029,40 @@ void FActorToolsetSpec::Define()
 			{
 				TestTrue(TEXT("Is a PointLightComponent"), Components[0]->IsA<UPointLightComponent>());
 			}
+		});
+
+		It(TEXT("blueprint: GetComponents leaves out every component of an editor-only actor when asked"), [this]()
+		{
+			UBlueprint* Blueprint = CreateTestBlueprint(TEXT("GetComponentsEditorOnlyBlueprint"), AActor::StaticClass());
+			if (!TestNotNull(TEXT("Blueprint created"), Blueprint))
+			{
+				return;
+			}
+			UE::EditorToolset::AddComponent(Blueprint, UPointLightComponent::StaticClass(), TEXT("TestLight"));
+			AActor* Cdo = GetBlueprintCdo(Blueprint);
+			if (!TestNotNull(TEXT("CDO"), Cdo))
+			{
+				return;
+			}
+			Cdo->bIsEditorOnlyActor = true;
+
+			TestTrue(TEXT("Includes the components by default"), UActorToolset::GetComponents(Cdo, nullptr).Num() > 0);
+			TestEqual(TEXT("Leaves out every component"), UActorToolset::GetComponents(Cdo, nullptr, false).Num(), 0);
+		});
+
+		It(TEXT("GetComponents leaves out every component of an editor-only native class default object when asked"), [this]()
+		{
+			AStaticMeshActor* Cdo = GetMutableDefault<AStaticMeshActor>();
+			const bool bWasEditorOnly = Cdo->bIsEditorOnlyActor;
+			ON_SCOPE_EXIT
+			{
+				Cdo->bIsEditorOnlyActor = bWasEditorOnly;
+			};
+			Cdo->bIsEditorOnlyActor = true;
+
+			// Only the filtered call is made, since gathering a native class default object's subobjects ensures
+			TestTrue(TEXT("Has components"), Cdo->GetComponents().Num() > 0);
+			TestEqual(TEXT("Leaves out every component"), UActorToolset::GetComponents(Cdo, nullptr, false).Num(), 0);
 		});
 
 		It(TEXT("adds a scene component to an actor instance, attached to the root"), [this]()

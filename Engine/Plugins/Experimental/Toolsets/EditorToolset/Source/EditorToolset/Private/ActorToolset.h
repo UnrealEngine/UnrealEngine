@@ -9,6 +9,8 @@
 #include "ActorToolset.generated.h"
 
 class UBlueprint;
+class UMaterialInterface;
+class UPrimitiveComponent;
 struct FSubobjectData;
 struct FSubobjectDataHandle;
 class USubobjectDataSubsystem;
@@ -183,10 +185,22 @@ public:
 	 * Returns the components that an actor contains.
 	 * @param Actor The actor to query.
 	 * @param ComponentType If set, will only return components of this type.
+	 * @param bIncludeEditorOnly Whether to include editor-only components, such as sprites and arrows,
+	 *        which the cooker leaves out of the game.
 	 * @return The components in the actor.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "ActorToolset")
-	static TArray<UActorComponent*> GetComponents(AActor* Actor, UClass* ComponentType = nullptr);
+	static TArray<UActorComponent*> GetComponents(
+		AActor* Actor, UClass* ComponentType = nullptr, bool bIncludeEditorOnly = true);
+
+	/**
+	 * Returns the materials a component draws with, including those its slots don't list, such as Nanite,
+	 * landscape and overlay materials.
+	 * @param Component The component to query.
+	 * @return Its materials, without duplicates. Raises for a null component or a class default object.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "ActorToolset")
+	static TArray<UMaterialInterface*> GetUsedMaterials(UPrimitiveComponent* Component);
 
 	/**
 	 * Adds a component to an actor instance or blueprint.
