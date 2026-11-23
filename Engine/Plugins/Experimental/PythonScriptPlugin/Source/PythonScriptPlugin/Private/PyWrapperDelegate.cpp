@@ -252,6 +252,57 @@ bool PythonArgsToDelegate_Callable(PyObject* InArgs, const PyGenUtil::FGenerated
 	return PythonCallableToDelegate(PyCallable, InDelegateSignature, InPythonCallableForDelegateClass, OutDelegate, InErrorCtxt);
 }
 
+// Keeps the delegate type's meta-data alive while a bind runs Python, and reports if the type was rebuilt meanwhile
+template <typename MetaDataType, typename WrapperType>
+class TBindScope
+{
+public:
+	explicit TBindScope(WrapperType* InSelf)
+		: MetaData(MetaDataType::GetMetaData(Py_TYPE(InSelf)))
+	{
+		if (MetaData)
+		{
+			++MetaData->NumCallsInProgress;
+		}
+	}
+
+	~TBindScope()
+	{
+		if (MetaData)
+		{
+			--MetaData->NumCallsInProgress;
+		}
+	}
+
+	TBindScope(const TBindScope&) = delete;
+	TBindScope& operator=(const TBindScope&) = delete;
+
+	// Whether the delegate's type was rebuilt since this scope began
+	bool WasTypeRebuilt(WrapperType* InSelf) const
+	{
+		return MetaDataType::GetMetaData(Py_TYPE(InSelf)) != MetaData;
+	}
+
+	// Formatting a pending Python error can run Python, so callers undo their bind before calling this
+	static void SetTypeRebuiltError(WrapperType* InSelf)
+	{
+		PyUtil::SetPythonError(PyExc_Exception, InSelf, TEXT("The delegate's type was rebuilt while binding, bind again"));
+	}
+
+	// A failed bind checked the callable against the signature from before a rebuild, so its error is replaced with the rebuild one
+	void ReplaceErrorIfTypeRebuilt(WrapperType* InSelf) const
+	{
+		if (WasTypeRebuilt(InSelf))
+		{
+			PyErr_Clear();
+			SetTypeRebuiltError(InSelf);
+		}
+	}
+
+private:
+	MetaDataType* MetaData = nullptr;
+};
+
 template <typename WrapperType>
 WrapperType* CastPyObject(
 	PyObject* InPyObject,
@@ -543,6 +594,13 @@ struct TPyWrapperDelegateInvocation
 		}
 		if (!WrapperType::ValidateInternalState(InSelf))
 		{
+			return nullptr;
+		}
+
+		// Converting an argument can run Python that unbinds a single-cast delegate, and calling an unbound one asserts
+		if (!FDelegateInvocation::CanCall(WrapperType::GetDelegate(InSelf)))
+		{
+			PyUtil::SetPythonError(PyExc_Exception, InSelf, TEXT("Cannot call an unbound delegate"));
 			return nullptr;
 		}
 
@@ -912,6 +970,7 @@ PyTypeObject InitializePyWrapperDelegateType()
 				return BaseInit;
 			}
 
+			const PyDelegateUtil::TBindScope<FPyWrapperDelegateMetaData, FPyWrapperDelegate> BindScope(InSelf);
 			const PyGenUtil::FGeneratedWrappedFunction& DelegateSignature = FPyWrapperDelegateMetaData::GetDelegateSignature(InSelf);
 			const UClass* PythonCallableForDelegateClass = FPyWrapperDelegateMetaData::GetPythonCallableForDelegateClass(InSelf);
 
@@ -919,10 +978,23 @@ PyTypeObject InitializePyWrapperDelegateType()
 			if (ArgsCount == 1)
 			{
 				// One argument is assumed to be a callable
-				if (!PyDelegateUtil::PythonArgsToDelegate_Callable(InArgs, DelegateSignature, PythonCallableForDelegateClass, *InSelf->DelegateInstance, TEXT("call"), *PyUtil::GetErrorContext(InSelf)))
+				FScriptDelegate Delegate;
+				if (!PyDelegateUtil::PythonArgsToDelegate_Callable(InArgs, DelegateSignature, PythonCallableForDelegateClass, Delegate, TEXT("call"), *PyUtil::GetErrorContext(InSelf)))
+				{
+					BindScope.ReplaceErrorIfTypeRebuilt(InSelf);
+					return -1;
+				}
+				if (BindScope.WasTypeRebuilt(InSelf))
+				{
+					BindScope.SetTypeRebuiltError(InSelf);
+					return -1;
+				}
+				// Inspecting the callable can run Python that destroys the owner or reinitializes this wrapper, which detaches it from its owner by design so the bind goes to its own storage
+				if (!FPyWrapperDelegate::ValidateInternalState(InSelf))
 				{
 					return -1;
 				}
+				*InSelf->DelegateInstance = Delegate;
 			}
 			else if (ArgsCount > 0)
 			{
@@ -1066,12 +1138,26 @@ PyTypeObject InitializePyWrapperDelegateType()
 				return nullptr;
 			}
 
+			const PyDelegateUtil::TBindScope<FPyWrapperDelegateMetaData, FPyWrapperDelegate> BindScope(InSelf);
 			const PyGenUtil::FGeneratedWrappedFunction& DelegateSignature = FPyWrapperDelegateMetaData::GetDelegateSignature(InSelf);
 			const UClass* PythonCallableForDelegateClass = FPyWrapperDelegateMetaData::GetPythonCallableForDelegateClass(InSelf);
-			if (!PyDelegateUtil::PythonArgsToDelegate_Callable(InArgs, DelegateSignature, PythonCallableForDelegateClass, *InSelf->DelegateInstance, TEXT("bind_callable"), *PyUtil::GetErrorContext(InSelf)))
+			FScriptDelegate Delegate;
+			if (!PyDelegateUtil::PythonArgsToDelegate_Callable(InArgs, DelegateSignature, PythonCallableForDelegateClass, Delegate, TEXT("bind_callable"), *PyUtil::GetErrorContext(InSelf)))
+			{
+				BindScope.ReplaceErrorIfTypeRebuilt(InSelf);
+				return nullptr;
+			}
+			if (BindScope.WasTypeRebuilt(InSelf))
+			{
+				BindScope.SetTypeRebuiltError(InSelf);
+				return nullptr;
+			}
+			// Inspecting the callable can run Python that destroys the owner or reinitializes this wrapper, which detaches it from its owner by design so the bind goes to its own storage
+			if (!FPyWrapperDelegate::ValidateInternalState(InSelf))
 			{
 				return nullptr;
 			}
+			*InSelf->DelegateInstance = Delegate;
 
 			Py_RETURN_NONE;
 		}
@@ -1325,12 +1411,19 @@ PyTypeObject InitializePyWrapperMulticastDelegateType()
 				return nullptr;
 			}
 
+			const PyDelegateUtil::TBindScope<FPyWrapperMulticastDelegateMetaData, FPyWrapperMulticastDelegateBase> BindScope(InSelf);
 			const PyGenUtil::FGeneratedWrappedFunction& DelegateSignature = FPyWrapperMulticastDelegateMetaData::GetDelegateSignature(InSelf);
 			const UClass* PythonCallableForDelegateClass = FPyWrapperMulticastDelegateMetaData::GetPythonCallableForDelegateClass(InSelf);
 
 			FScriptDelegate Delegate;
 			if (!PyDelegateUtil::PythonArgsToDelegate_Callable(InArgs, DelegateSignature, PythonCallableForDelegateClass, Delegate, TEXT("add_callable"), *PyUtil::GetErrorContext(InSelf)))
 			{
+				BindScope.ReplaceErrorIfTypeRebuilt(InSelf);
+				return nullptr;
+			}
+			if (BindScope.WasTypeRebuilt(InSelf))
+			{
+				BindScope.SetTypeRebuiltError(InSelf);
 				return nullptr;
 			}
 
@@ -1397,12 +1490,19 @@ PyTypeObject InitializePyWrapperMulticastDelegateType()
 
 			if (!ExistingCallableProxy || !FPyWrapperMulticastDelegateBase::GetDelegate(InSelf).Contains(ExistingCallableProxy.Get(), UPythonCallableForDelegate::GeneratedFuncName))
 			{
+				const PyDelegateUtil::TBindScope<FPyWrapperMulticastDelegateMetaData, FPyWrapperMulticastDelegateBase> BindScope(InSelf);
 				const PyGenUtil::FGeneratedWrappedFunction& DelegateSignature = FPyWrapperMulticastDelegateMetaData::GetDelegateSignature(InSelf);
 				const UClass* PythonCallableForDelegateClass = FPyWrapperMulticastDelegateMetaData::GetPythonCallableForDelegateClass(InSelf);
 
 				FScriptDelegate Delegate;
 				if (!PyDelegateUtil::PythonCallableToDelegate(PyCallable, DelegateSignature, PythonCallableForDelegateClass, Delegate, *PyUtil::GetErrorContext(InSelf)))
 				{
+					BindScope.ReplaceErrorIfTypeRebuilt(InSelf);
+					return nullptr;
+				}
+				if (BindScope.WasTypeRebuilt(InSelf))
+				{
+					BindScope.SetTypeRebuiltError(InSelf);
 					return nullptr;
 				}
 
