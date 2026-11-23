@@ -91,8 +91,10 @@ void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> InOutfit, UE:
 
 	FinishAsyncCompilation();
 
+	const bool bIsUnderConstruction = HasAnyFlags(RF_NeedInitialization);  // Nothing can use an asset that is still under construction
+
 	// Unregister dependent components, the context will reregister them at the end of the scope
-	const FMultiComponentReregisterContext MultiComponentReregisterContext(GetDependentComponents());
+	const FMultiComponentReregisterContext MultiComponentReregisterContext(bIsUnderConstruction ? TArray<UActorComponent*>() : GetDependentComponents());
 
 	// Stop the rendering
 	ReleaseResources();
@@ -274,9 +276,12 @@ void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> InOutfit, UE:
 		UE_LOGF(LogChaosOutfitAsset, Verbose, "[%ls] Build complete (empty placeholder) in %.1f ms.", *GetName(), BuildTimer.GetTime() * 1000.0);
 	}
 
-	// Update any components using this asset
-	constexpr bool bReregisterComponents = false;  // Do not reregister twice, this is already done at the function scope
-	OnAssetChanged(bReregisterComponents);
+	if (!bIsUnderConstruction)
+	{
+		// Update any components using this asset
+		constexpr bool bReregisterComponents = false;  // Do not reregister twice, this is already done at the function scope
+		OnAssetChanged(bReregisterComponents);
+	}
 }
 
 void UChaosOutfitAsset::Serialize(FArchive& Ar)
