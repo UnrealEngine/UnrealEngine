@@ -13,7 +13,6 @@
 #include "Engine/World.h"
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/WorldSettings.h"
-#include "Misc/Paths.h"
 #include "RigMapperAssetAccess.h"
 #include "RigMapperEditorGraphUtils.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
