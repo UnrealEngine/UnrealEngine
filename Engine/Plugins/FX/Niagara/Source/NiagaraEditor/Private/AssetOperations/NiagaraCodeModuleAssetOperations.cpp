@@ -512,12 +512,36 @@ void BuildCodeModuleGraph(UNiagaraGraph& Graph, const FCodeModuleDefinition& Def
 
 	CodeNode->SetCode(Definition.Code);
 
-	// Left to right, so the graph reads sensibly when someone does open it.
+	// Left to right, spaced by each node's width, so the graph reads sensibly when someone does open it. Widths are estimated from the text the
+	// nodes show at 100% zoom, as the editor cannot measure a node without its widget.
+	auto TextWidth = [](int32 NumChars) { return NumChars * 8; };
+	auto LongestName = [](TConstArrayView<FCodeModuleParameter> Parameters, bool bCodeName)
+	{
+		int32 Longest = 0;
+		for (const FCodeModuleParameter& Parameter : Parameters)
+		{
+			Longest = FMath::Max(Longest, static_cast<int32>((bCodeName ? GetCodeName(Parameter) : Parameter.Variable.GetName()).GetStringLength()));
+		}
+		return Longest;
+	};
+	TArray<FString> CodeLines;
+	Definition.Code.ParseIntoArrayLines(CodeLines, false);
+	int32 LongestCodeLine = 0;
+	for (const FString& Line : CodeLines)
+	{
+		LongestCodeLine = FMath::Max(LongestCodeLine, Line.Len());
+	}
+	// Map Get rows also hold each input's namespace badge and default value; the code node's inputs and outputs share rows above its code.
+	const int32 NodeGap = 80;
+	const int32 InputWidth = 160;
+	const int32 GetWidth = 280 + TextWidth(LongestName(Definition.Inputs, false));
+	const int32 CodeWidth = FMath::Max3(260, 40 + TextWidth(LongestCodeLine), 120 + TextWidth(LongestName(Definition.Inputs, true) + LongestName(Definition.Outputs, true)));
+	const int32 SetWidth = 180 + TextWidth(LongestName(Definition.Outputs, false));
 	InputNode->NodePosX = 0;
-	GetNode->NodePosX = 250;
-	CodeNode->NodePosX = 500;
-	SetNode->NodePosX = 900;
-	OutputNode->NodePosX = 1150;
+	GetNode->NodePosX = InputNode->NodePosX + InputWidth + NodeGap;
+	CodeNode->NodePosX = GetNode->NodePosX + GetWidth + NodeGap;
+	SetNode->NodePosX = CodeNode->NodePosX + CodeWidth + NodeGap;
+	OutputNode->NodePosX = SetNode->NodePosX + SetWidth + NodeGap;
 
 	Graph.NotifyGraphChanged();
 }
