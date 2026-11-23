@@ -161,7 +161,7 @@ static void LoadObjectsTest(TArray<UObject*>& Out)
 	Out.Append(CreateTestAssets());
 }
 
-static void LoadObjectsAll(TArray<UObject*>& Out, bool bMapsOnly=false, TConstArrayView<FString> MountPathsFilter = {})
+static TArray<FAssetData> GatherAssets(bool bMapsOnly, TConstArrayView<FString> MountPathsFilter)
 {
 	UE_LOGFMT(LogNessEngine, Display, "Loading asset registry...");
 
@@ -213,6 +213,13 @@ static void LoadObjectsAll(TArray<UObject*>& Out, bool bMapsOnly=false, TConstAr
 			UE_LOGFMT(LogNessEngine, Display, "Loading all {Assets} assets...", Assets.Num());
 		}
 	}
+
+	return Assets;
+}
+
+static void LoadObjectsAll(TArray<UObject*>& Out, bool bMapsOnly=false, TConstArrayView<FString> MountPathsFilter = {})
+{
+	TArray<FAssetData> Assets = GatherAssets(bMapsOnly, MountPathsFilter);
 
 	for (FAssetData& Map : Assets)
 	{
