@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Async/Mutex.h"
 #include "Containers/Ticker.h"
 #include "IO/IoChunkLifecycleSink.h"
 #include "IO/IoChunkMetadataSink.h"
@@ -223,12 +224,33 @@ private:
 	std::atomic<bool> bEnabled		{ true };
 	std::atomic<bool> bInitialized	{ false };
 
-	/** Cached metadata (updated periodically) */
-	struct FCachedMetadata
+	/**
+	 * Caches data from the given IIoStoreMetadataProvider, refreshed at most once a second.
+	 * Provides thread-safe access to the data.
+	 */
+	class FCachedMetadata
 	{
+	public:
+		/** Sets the provider the cache reads from and forces a refresh on the next AppendTo. */
+		void SetProvider(TSharedPtr<IIoStoreMetadataProvider> InProvider);
+
+		/**
+		 * Appends the cached player and system context to OutMetadata.
+		 * Note that the cache may be refreshed if enough time has passed.
+		 * Appends nothing when no provider is set.
+		 */
+		void AppendTo(TMap<FName, FIoStorePriorityValue>& OutMetadata);
+
+	private:
+		TSharedPtr<IIoStoreMetadataProvider> Provider;
+
 		TMap<FName, FIoStorePriorityValue> PlayerContext;
 		TMap<FName, FIoStorePriorityValue> SystemContext;
+
 		double LastUpdateTime = 0.0;
+
+		/** Guards all of the members above. */
+		FMutex Mutex;
 	};
 	mutable FCachedMetadata MetadataCache;
 

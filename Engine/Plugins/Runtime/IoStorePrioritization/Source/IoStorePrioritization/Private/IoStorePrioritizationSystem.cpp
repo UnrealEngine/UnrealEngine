@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IoStorePrioritizationSystem.h"
+#include "Async/UniqueLock.h"
 #include "HAL/PlatformTime.h"
 #include "IO/HttpIoDispatcher.h"
 #include "IO/IoChunkMetadataSink.h"
@@ -70,6 +71,47 @@ namespace UE::IoStore
 {
 
 //------------------------------------------------------------------------------
+// FIoStorePrioritizationSystem::FCachedMetadata Implementation
+//------------------------------------------------------------------------------
+
+void FIoStorePrioritizationSystem::FCachedMetadata::SetProvider(TSharedPtr<IIoStoreMetadataProvider> InProvider)
+{
+	// Holds the previous provider until this function returns, so that if this was the last
+	// reference, its destructor runs after Mutex is released and not while readers wait on it.
+	TSharedPtr<IIoStoreMetadataProvider> OldProvider;
+
+	{
+		TUniqueLock Lock(Mutex);
+
+		OldProvider		= MoveTemp(Provider);
+		Provider		= MoveTemp(InProvider);
+		LastUpdateTime	= 0.0;
+	}
+}
+
+void FIoStorePrioritizationSystem::FCachedMetadata::AppendTo(TMap<FName, FIoStorePriorityValue>& OutMetadata)
+{
+	// The lock covers the reads as well as the refresh, because a refresh frees the maps that Append reads.
+	TUniqueLock Lock(Mutex);
+
+	if (!Provider.IsValid())
+	{
+		return;
+	}
+
+	const double CurrentTime = FPlatformTime::Seconds();
+	if (CurrentTime - LastUpdateTime > 1.0)
+	{
+		PlayerContext = Provider->GetPlayerContext();
+		SystemContext = Provider->GetSystemContext();
+		LastUpdateTime = CurrentTime;
+	}
+
+	OutMetadata.Append(PlayerContext);
+	OutMetadata.Append(SystemContext);
+}
+
+//------------------------------------------------------------------------------
 // FIoStorePrioritizationSystem Implementation
 //------------------------------------------------------------------------------
 
@@ -117,7 +159,6 @@ void FIoStorePrioritizationSystem::Initialize(const TArray<FIoStorePriorityRule>
 	SetMetadataProvider(CompositeProvider);
 
 	LastAnalyticsReset = FPlatformTime::Seconds();
-	MetadataCache.LastUpdateTime = 0.0;
 
 	// Mark initialized BEFORE publishing the interface pointers. If we set the
 	// pointers first, a dispatcher-thread caller of GetPriority could race ahead
@@ -237,6 +278,7 @@ void FIoStorePrioritizationSystem::Shutdown()
 		Rules.Empty();
 	}
 
+	MetadataCache.SetProvider(nullptr);
 	MetadataProvider.Reset();
 
 #if !UE_BUILD_SHIPPING
@@ -339,9 +381,7 @@ void FIoStorePrioritizationSystem::UpdateConfig(const FIoStorePrioritizationConf
 void FIoStorePrioritizationSystem::SetMetadataProvider(TSharedPtr<IIoStoreMetadataProvider> Provider)
 {
 	MetadataProvider = Provider;
-
-	// Invalidate cached metadata so it gets refreshed on next update
-	MetadataCache.LastUpdateTime = 0.0;
+	MetadataCache.SetProvider(Provider);
 
 	UE_LOGF(LogIoStorePrioritization, Log, "Metadata provider %s", Provider.IsValid() ? "set" : "cleared");
 }
@@ -381,8 +421,8 @@ void FIoStorePrioritizationSystem::AddMetadataProvider(TSharedPtr<IIoStoreMetada
 	// Add new provider to composite
 	Composite->AddProvider(Provider);
 
-	// Invalidate cached metadata so it gets refreshed on next update
-	MetadataCache.LastUpdateTime = 0.0;
+	// Pass the provider even if it is unchanged, so the cache refreshes on next update
+	MetadataCache.SetProvider(MetadataProvider);
 
 	UE_LOGF(LogIoStorePrioritization, Log, "Added metadata provider to composite");
 }
@@ -695,18 +735,9 @@ TMap<FName, FIoStorePriorityValue> FIoStorePrioritizationSystem::BuildRequestMet
 	TMap<FName, FIoStorePriorityValue> ChunkMetadataMap = GetChunkSyntheticMetadata(ChunkId);
 	Metadata.Append(ChunkMetadataMap);
 
-	double CurrentTime = FPlatformTime::Seconds();
 	if (MetadataProvider.IsValid())
 	{
-		if (CurrentTime - MetadataCache.LastUpdateTime > 1.0)
-		{
-			MetadataCache.PlayerContext = MetadataProvider->GetPlayerContext();
-			MetadataCache.SystemContext = MetadataProvider->GetSystemContext();
-			MetadataCache.LastUpdateTime = CurrentTime;
-		}
-
-		Metadata.Append(MetadataCache.PlayerContext);
-		Metadata.Append(MetadataCache.SystemContext);
+		MetadataCache.AppendTo(Metadata);
 
 		TMap<FName, FIoStorePriorityValue> AssetContext = MetadataProvider->GetAssetContext(ChunkId);
 		Metadata.Append(AssetContext);
