@@ -7,8 +7,10 @@
 #include "AnimationBlueprintLibrary.h"
 #include "AnimPose.h"
 #include "AssetToolsModule.h"
+#include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserModule.h"
 #include "EditorReimportHandler.h"
+#include "IContentBrowserDataModule.h"
 #include "IContentBrowserSingleton.h"
 #include "SSkeletonWidget.h"
 #include "EditorFramework/AssetImportData.h"
@@ -143,6 +145,78 @@ namespace UE::IKRigEditor::Private
 		}
 
 		return TEXT("none of its enabled ops can run with these meshes (ops that retarget chains need source and target IK Rigs that match them)");
+	}
+
+	// The package path a batch's target path stands for. A path under a mount point is used as it is, so a package path behaves as it always
+	// has; the Content Browser's virtual paths (/All/Game/...) are not under one, and are converted to the package path they stand for (the
+	// first one when they stand for several, as in the Content Browser). Returns false if the path is in no content folder.
+	static bool ResolveBatchTargetPath(const FString& InTargetPath, FString& OutPackagePath, bool& bOutWasVirtual)
+	{
+		bOutWasVirtual = false;
+		if (FPackageName::IsValidPath(InTargetPath))
+		{
+			OutPackagePath = InTargetPath;
+			return true;
+		}
+
+		const IContentBrowserDataModule* ContentBrowserDataModule = IContentBrowserDataModule::GetPtr();
+		const UContentBrowserDataSubsystem* ContentBrowserData = ContentBrowserDataModule ? ContentBrowserDataModule->GetSubsystem() : nullptr;
+		if (!ContentBrowserData)
+		{
+			return false;
+		}
+
+		// the Content Browser's virtual folders have no trailing slash
+		FString VirtualPath = InTargetPath;
+		while (VirtualPath.Len() > 1 && VirtualPath.EndsWith(TEXT("/")))
+		{
+			VirtualPath.LeftChopInline(1);
+		}
+		FString ConvertedPath;
+		// other Content Browser data sources (classes, for example) also convert to an internal path that is not a package path
+		if (ContentBrowserData->TryConvertVirtualPath(VirtualPath, ConvertedPath) != EContentBrowserPathType::Internal
+			|| !FPackageName::IsValidPath(ConvertedPath))
+		{
+			return false;
+		}
+		OutPackagePath = ConvertedPath;
+		bOutWasVirtual = true;
+		return true;
+	}
+
+	// The object path the Content Browser shows for an asset, under the virtual folder it shows for the asset's package path
+	static FString GetVirtualObjectPath(const FAssetData& InAsset)
+	{
+		const IContentBrowserDataModule* ContentBrowserDataModule = IContentBrowserDataModule::GetPtr();
+		UContentBrowserDataSubsystem* ContentBrowserData = ContentBrowserDataModule ? ContentBrowserDataModule->GetSubsystem() : nullptr;
+		if (!ContentBrowserData)
+		{
+			return InAsset.GetObjectPathString();
+		}
+
+		TStringBuilder<256> VirtualFolder;
+		ContentBrowserData->ConvertInternalPathToVirtual(InAsset.PackagePath.ToString(), VirtualFolder);
+		return FString::Printf(TEXT("%s/%s.%s"), *FString(VirtualFolder.ToView()), *FPackageName::GetShortName(InAsset.PackageName), *InAsset.AssetName.ToString());
+	}
+
+	// The folders, of InFolders, that the project's writable folder permissions do not let anyone write to (which UEFN restricts), checked as
+	// AssetTools checks the folder of a new asset. Trailing slashes are ignored, and each folder is given once.
+	static TArray<FString> GetFoldersThatAreNotWritable(const TArray<FString>& InFolders)
+	{
+		const IAssetTools& AssetTools = IAssetTools::Get();
+		TArray<FString> NotWritable;
+		for (FString Folder : InFolders)
+		{
+			while (Folder.Len() > 1 && Folder.EndsWith(TEXT("/")))
+			{
+				Folder.LeftChopInline(1);
+			}
+			if (!AssetTools.AllPassWritableFolderFilter({ Folder }))
+			{
+				NotWritable.AddUnique(Folder);
+			}
+		}
+		return NotWritable;
 	}
 }
 
@@ -1085,6 +1159,7 @@ void UIKRetargetBatchOperation::GetAssetResults(TArray<TPair<const UObject*, FIK
 		{
 			Result.Status = EIKRetargetBatchAssetStatus::Retargeted;
 			Result.RetargetedAsset = FAssetData(Copy);
+			Result.RetargetedAssetPath = Result.RetargetedAsset.GetObjectPathString();
 		}
 		else
 		{
@@ -1423,6 +1498,19 @@ TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetargetInternal(
 	const TCHAR* InFunctionName,
 	TArray<FIKRetargetBatchAssetResult>* OutResults)
 {
+	// A target path in no content folder is refused before anything is loaded or duplicated. A virtual path, as the Content Browser shows
+	// it, is converted to the package path it stands for, and the per-asset results give the copies' paths in the same form.
+	FString TargetPackagePath = Inputs.TargetPath;
+	bool bTargetPathIsVirtual = false;
+	if (!Inputs.TargetPath.IsEmpty() && !Inputs.bUseSourcePath
+		&& !UE::IKRigEditor::Private::ResolveBatchTargetPath(Inputs.TargetPath, TargetPackagePath, bTargetPathIsVirtual))
+	{
+		const FString Reason = FString::Printf(TEXT("The target path %s is not in any content folder (it resolves to no mount point)."), *Inputs.TargetPath);
+		UE_LOGF(LogTemp, Warning, "Batch retarget aborted. %ls", *Reason);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: %s"), InFunctionName, *Reason));
+		return TArray<FAssetData>();
+	}
+
 	// fill the context with all the data needed to run a batch retarget
 	FIKRetargetBatchOperationContext Context;
 	TArray<const UObject*> InputObjects;
@@ -1445,9 +1533,27 @@ TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetargetInternal(
 	Context.NameRule.ReplaceFrom = Inputs.Search;
 	Context.NameRule.ReplaceTo = Inputs.Replace;
 	
-	if (!Inputs.TargetPath.IsEmpty())
+	if (!TargetPackagePath.IsEmpty())
 	{
-		Context.NameRule.FolderPath = Inputs.TargetPath;
+		Context.NameRule.FolderPath = TargetPackagePath;
+	}
+
+	// The copies go to the folder the target path stands for (the default folder when it is empty), so a folder the project's writable folder
+	// permissions do not allow is refused before anything is duplicated, as the Content Browser would not offer it
+	if (!Inputs.bUseSourcePath)
+	{
+		const TArray<FString> NotWritable = UE::IKRigEditor::Private::GetFoldersThatAreNotWritable({ Context.NameRule.FolderPath });
+		if (!NotWritable.IsEmpty())
+		{
+			FString Reason = FString::Printf(TEXT("Cannot create assets in %s: the folder is not writable."), *NotWritable[0]);
+			if (bTargetPathIsVirtual)
+			{
+				Reason += FString::Printf(TEXT(" The target path %s stands for it."), *Inputs.TargetPath);
+			}
+			UE_LOGF(LogTemp, Warning, "Batch retarget aborted. %ls", *Reason);
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: %s"), InFunctionName, *Reason));
+			return TArray<FAssetData>();
+		}
 	}
 
 	Context.bUseSourcePath = Inputs.bUseSourcePath;
@@ -1461,6 +1567,38 @@ TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetargetInternal(
 
 	// the lists include the sequences the inputs reference, and need no retargeter
 	BatchOperation->GenerateAssetLists(Context);
+
+	// With bUseSourcePath each copy goes next to the asset it copies, the referenced ones included, so every one of those folders must be
+	// writable before anything is duplicated
+	if (Inputs.bUseSourcePath)
+	{
+		TArray<FString> SourceFolders;
+		for (const UAnimationAsset* Asset : BatchOperation->AnimationAssetsToRetarget)
+		{
+			if (Asset)
+			{
+				SourceFolders.Add(FPackageName::GetLongPackagePath(Asset->GetPathName()));
+			}
+		}
+		for (const UAnimBlueprint* Asset : BatchOperation->AnimBlueprintsToRetarget)
+		{
+			if (Asset)
+			{
+				SourceFolders.Add(FPackageName::GetLongPackagePath(Asset->GetPathName()));
+			}
+		}
+		const TArray<FString> NotWritable = UE::IKRigEditor::Private::GetFoldersThatAreNotWritable(SourceFolders);
+		if (!NotWritable.IsEmpty())
+		{
+			const FString Reason = FString::Printf(
+				TEXT("Cannot create assets in %s: %s not writable. With bUseSourcePath the copies are created next to the assets they copy; remove those assets from the batch, or set a writable TargetPath and turn bUseSourcePath off."),
+				*FString::Join(NotWritable, TEXT(", ")), NotWritable.Num() == 1 ? TEXT("the folder is") : TEXT("the folders are"));
+			UE_LOGF(LogTemp, Warning, "Batch retarget aborted. %ls", *Reason);
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: %s"), InFunctionName, *Reason));
+			BatchOperation->RemoveFromRoot();
+			return TArray<FAssetData>();
+		}
+	}
 
 	// A sequence that can only come out empty refuses the whole batch, before anything is duplicated, so a script never gets back an empty
 	// animation as a success, nor assets that reference a sequence that was left out. This comes first, so the script is told which ones
@@ -1555,6 +1693,18 @@ TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetargetInternal(
 			{
 				OutResults->Add(Entry.Value);
 				Reported.Add(Entry.Key);
+			}
+		}
+
+		// the copies' paths in the form the target path was given
+		if (bTargetPathIsVirtual)
+		{
+			for (FIKRetargetBatchAssetResult& Result : *OutResults)
+			{
+				if (Result.RetargetedAsset.IsValid())
+				{
+					Result.RetargetedAssetPath = UE::IKRigEditor::Private::GetVirtualObjectPath(Result.RetargetedAsset);
+				}
 			}
 		}
 	}
