@@ -62,7 +62,7 @@ enum class ESmartObjectSlotShape : uint8
  * Abstract class that can be extended to bind a new type of behavior framework
  * to the smart objects by defining the required definition.
  */
-UCLASS(MinimalAPI, Abstract, NotBlueprintable, EditInlineNew, CollapseCategories, HideDropdown)
+UCLASS(MinimalAPI, Abstract, NotBlueprintable, EditInlineNew, CollapseCategories, HideDropdown, meta = (PythonType))
 class USmartObjectBehaviorDefinition : public UObject
 {
 	GENERATED_BODY()
