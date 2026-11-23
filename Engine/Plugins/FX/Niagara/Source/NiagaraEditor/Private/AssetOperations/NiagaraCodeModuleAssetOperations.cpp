@@ -23,6 +23,7 @@
 #include "NiagaraScript.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraScriptVariable.h"
+#include "NiagaraSimulationStageBase.h"
 #include "NiagaraSystem.h"
 #include "ScopedTransaction.h"
 #include "ViewModels/Stack/NiagaraParameterHandle.h"
@@ -89,6 +90,97 @@ namespace CodeModulePrivate
 			: FText::GetEmpty();
 	}
 
+	/** The emitter data whose graph holds Caller, of a system's emitter or an emitter asset, or null for a call in a system's own stacks. */
+	FVersionedNiagaraEmitterData* FindCallingEmitterData(const UNiagaraNodeFunctionCall& Caller)
+	{
+		UNiagaraEmitter* Emitter = Caller.GetTypedOuter<UNiagaraEmitter>();
+		if (Emitter == nullptr)
+		{
+			return nullptr;
+		}
+		const UNiagaraGraph* CallerGraph = Caller.GetNiagaraGraph();
+		for (const FNiagaraAssetVersion& Version : Emitter->GetAllAvailableVersions())
+		{
+			FVersionedNiagaraEmitterData* EmitterData = Emitter->GetEmitterData(Version.VersionGuid);
+			const UNiagaraScriptSource* EmitterSource = EmitterData != nullptr ? Cast<UNiagaraScriptSource>(EmitterData->GraphSource) : nullptr;
+			if (EmitterSource != nullptr && EmitterSource->NodeGraph == CallerGraph)
+			{
+				return EmitterData;
+			}
+		}
+		return nullptr;
+	}
+
+	/**
+	 * Adds why the stage would not write the definition's Emitter outputs, as FNiagaraHlslTranslator::IsWriteAllowedForNamespace decides from what
+	 * the stage iterates over. By default the translator only warns and drops the write, so the module would compile and change nothing.
+	 */
+	void GetStageWriteErrors(const FCodeModuleDefinition& Definition, const UNiagaraSimulationStageBase& Stage, TArray<FText>& OutErrors)
+	{
+		// Other stage classes describe what they iterate over themselves, so they are left to the translator.
+		const UNiagaraSimulationStageGeneric* GenericStage = Cast<UNiagaraSimulationStageGeneric>(&Stage);
+		if (GenericStage == nullptr)
+		{
+			return;
+		}
+		const FName IterationInterface = GenericStage->IterationSource == ENiagaraIterationSource::DataInterface ? GenericStage->DataInterface.BoundVariable.GetName() : FName();
+		const UNiagaraEmitter* Emitter = Stage.GetTypedOuter<UNiagaraEmitter>();
+		const FText StageName = FText::Format(LOCTEXT("StageName", "'{0}' of '{1}'"), FText::FromName(Stage.SimulationStageName), FText::FromString(Emitter != nullptr ? Emitter->GetUniqueEmitterName() : FString()));
+		for (const FCodeModuleParameter& Output : Definition.Outputs)
+		{
+			if (!Output.Variable.IsInNameSpace(FNiagaraConstants::EmitterNamespace) || (!IterationInterface.IsNone() && Output.Variable.IsInNameSpace(IterationInterface)))
+			{
+				continue;
+			}
+			OutErrors.Add(IterationInterface.IsNone()
+				? FText::Format(LOCTEXT("StageIteratesNoInterface", "Output '{0}' cannot be written in simulation stage {1}, which does not iterate over a data interface; a simulation stage writes only the Emitter values of the data interface it iterates over. Write it in an emitter stack instead."), FText::FromName(Output.Variable.GetName()), StageName)
+				: FText::Format(LOCTEXT("StageIteratesOtherInterface", "Output '{0}' cannot be written in simulation stage {1}, which iterates over {2}; a simulation stage writes only that data interface's values, such as {2}.Value or StackContext.Value."), FText::FromName(Output.Variable.GetName()), StageName, FText::FromName(IterationInterface)));
+		}
+	}
+
+	/** Whether Emitter is one of its system's emitters or an emitter asset, rather than a removed emitter or a transient copy such as a merge's. */
+	bool IsLiveEmitter(const UNiagaraEmitter& Emitter)
+	{
+		if (const UNiagaraSystem* System = Cast<UNiagaraSystem>(Emitter.GetOuter()))
+		{
+			return System->GetEmitterHandles().ContainsByPredicate([&Emitter](const FNiagaraEmitterHandle& Handle) { return Handle.GetInstance().Emitter == &Emitter; });
+		}
+		return Emitter.GetOuter() == Emitter.GetPackage() && Emitter.GetPackage() != GetTransientPackage();
+	}
+
+	/**
+	 * Adds why the simulation stages already calling Script's exposed version would not write the definition's outputs. Disabled stages count, as
+	 * they can be enabled again. Only loaded stacks calling the module directly are found, as for the refresh that follows.
+	 */
+	void GetCallingStageWriteErrors(UNiagaraScript& Script, const FCodeModuleDefinition& Definition, TArray<FText>& OutErrors)
+	{
+		TArray<UNiagaraNodeFunctionCall*> Callers;
+		FNiagaraEditorUtilities::GetReferencingFunctionCallNodes(&Script, Callers);
+		const FGuid ExposedVersion = Script.GetExposedVersion().VersionGuid;
+		TSet<const UNiagaraSimulationStageBase*> Stages;
+		for (const UNiagaraNodeFunctionCall* Caller : Callers)
+		{
+			if (Caller->SelectedScriptVersion.IsValid() && Caller->SelectedScriptVersion != ExposedVersion)
+			{
+				continue;
+			}
+			const UNiagaraNodeOutput* OutputNode = FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(*Caller);
+			const FVersionedNiagaraEmitterData* EmitterData = OutputNode != nullptr && OutputNode->GetUsage() == ENiagaraScriptUsage::ParticleSimulationStageScript ? FindCallingEmitterData(*Caller) : nullptr;
+			if (EmitterData != nullptr && !IsLiveEmitter(*Caller->GetTypedOuter<UNiagaraEmitter>()))
+			{
+				continue;
+			}
+			if (const UNiagaraSimulationStageBase* Stage = EmitterData != nullptr ? EmitterData->GetSimulationStageById(OutputNode->GetUsageId()) : nullptr)
+			{
+				Stages.Add(Stage);
+			}
+		}
+		for (const UNiagaraSimulationStageBase* Stage : Stages)
+		{
+			GetStageWriteErrors(Definition, *Stage, OutErrors);
+		}
+	}
+
 	/** Everything wrong with the definition that building it would not report, so nothing is built from one that is refused. */
 	void Validate(const FCodeModuleDefinition& Definition, TArray<FText>& OutErrors)
 	{
@@ -147,7 +239,14 @@ namespace CodeModulePrivate
 
 				if (!UE::Niagara::CustomCode::IsSupportedPinType(Type) || (!bIsInput && IsObjectType(Type)))
 				{
-					OutErrors.Add(FText::Format(LOCTEXT("BadType", "{0} '{1}' cannot be a {2}."), What, FText::FromName(VariableName), Type.GetNameText()));
+					if (Type == FNiagaraTypeDefinition::GetIDDef())
+					{
+						OutErrors.Add(FText::Format(LOCTEXT("IdType", "{0} '{1}' cannot be a {2}: write an int instead, and set the ID in the stack with a Set Parameters module whose value is the MakeNiagaraIDFromInt dynamic input, reading that int."), What, FText::FromName(VariableName), Type.GetNameText()));
+					}
+					else
+					{
+						OutErrors.Add(FText::Format(LOCTEXT("BadType", "{0} '{1}' cannot be a {2}: code modules take float, int and bool values of one to four components{3}."), What, FText::FromName(VariableName), Type.GetNameText(), bIsInput ? LOCTEXT("AndInterfaces", ", and data interface inputs") : FText::GetEmpty()));
+					}
 				}
 				if (!bIsInput && !IsWritableNamespace(Parameter.Variable))
 				{
@@ -247,21 +346,14 @@ namespace CodeModulePrivate
 		{
 			// The scripts compiling the call's stack, e.g. a GPU emitter's compute script as well as its update script, each hold the value. A
 			// call in an emitter's stacks is in the emitter, of a system or an emitter asset, and any other in a system's own stacks.
-			const UNiagaraGraph* CallerGraph = Caller->GetNiagaraGraph();
 			TArray<UNiagaraScript*> Scripts;
 			FString UniqueEmitterName;
 			if (UNiagaraEmitter* Emitter = Caller->GetTypedOuter<UNiagaraEmitter>())
 			{
-				for (const FNiagaraAssetVersion& Version : Emitter->GetAllAvailableVersions())
+				if (FVersionedNiagaraEmitterData* EmitterData = FindCallingEmitterData(*Caller))
 				{
-					FVersionedNiagaraEmitterData* EmitterData = Emitter->GetEmitterData(Version.VersionGuid);
-					const UNiagaraScriptSource* EmitterSource = EmitterData != nullptr ? Cast<UNiagaraScriptSource>(EmitterData->GraphSource) : nullptr;
-					if (EmitterSource != nullptr && EmitterSource->NodeGraph == CallerGraph)
-					{
-						EmitterData->GetScripts(Scripts, false);
-						UniqueEmitterName = Emitter->GetUniqueEmitterName();
-						break;
-					}
+					EmitterData->GetScripts(Scripts, false);
+					UniqueEmitterName = Emitter->GetUniqueEmitterName();
 				}
 			}
 			else if (UNiagaraSystem* System = Caller->GetTypedOuter<UNiagaraSystem>())
@@ -550,6 +642,27 @@ bool GetCodeModuleDefinition(const UNiagaraScript& Script, FCodeModuleDefinition
 	return true;
 }
 
+bool CanWriteCodeModuleOutputs(const UNiagaraSystem& System, FGuid EmitterHandleId, ENiagaraScriptUsage Usage, FGuid UsageId, const UNiagaraScript& Module, TArray<FText>& OutErrors)
+{
+	using namespace CodeModulePrivate;
+
+	FCodeModuleDefinition Definition;
+	if (Usage != ENiagaraScriptUsage::ParticleSimulationStageScript || !GetCodeModuleDefinition(Module, Definition))
+	{
+		return true;
+	}
+	const FNiagaraEmitterHandle* Handle = System.GetEmitterHandles().FindByPredicate([&EmitterHandleId](const FNiagaraEmitterHandle& Candidate) { return Candidate.GetId() == EmitterHandleId; });
+	const FVersionedNiagaraEmitterData* EmitterData = Handle != nullptr ? Handle->GetEmitterData() : nullptr;
+	const UNiagaraSimulationStageBase* Stage = EmitterData != nullptr ? EmitterData->GetSimulationStageById(UsageId) : nullptr;
+	if (Stage == nullptr)
+	{
+		return true;
+	}
+	const int32 NumErrors = OutErrors.Num();
+	GetStageWriteErrors(Definition, *Stage, OutErrors);
+	return OutErrors.Num() == NumErrors;
+}
+
 UNiagaraScript* CreateScratchCodeModule(UNiagaraSystem& System, FName Name, const FCodeModuleDefinition& Definition, TArray<FText>& OutErrors, bool bShouldTransact)
 {
 	using namespace CodeModulePrivate;
@@ -597,6 +710,12 @@ bool SetCodeModule(UNiagaraScript& Script, const FCodeModuleDefinition& Definiti
 		return false;
 	}
 	if (!CompileCodeModuleDefinition(Definition, OutErrors))
+	{
+		return false;
+	}
+	const int32 NumErrors = OutErrors.Num();
+	GetCallingStageWriteErrors(Script, Definition, OutErrors);
+	if (OutErrors.Num() > NumErrors)
 	{
 		return false;
 	}

@@ -371,6 +371,12 @@ void UNiagaraEditApiCodeModules::AddToStack(UNiagaraSystem* System, FGuid Emitte
 		RaiseError<void>(Reason.ToString());
 		return;
 	}
+	TArray<FText> Errors;
+	if (!UE::Niagara::AssetOperations::CanWriteCodeModuleOutputs(*System, EmitterHandleId, StackUsage, UsageId, *Module, Errors))
+	{
+		RaiseError<void>(JoinErrors(Errors));
+		return;
+	}
 	UE::Niagara::AssetOperations::AddModule(*System, EmitterHandleId, StackUsage, UsageId, *Module, Index, bShouldTransact);
 	// The open editor's stacks list their modules again; the native operation has already requested the compile a refresh would start.
 	if (const TSharedPtr<FNiagaraSystemViewModel> OpenViewModel = FNiagaraEditorModule::Get().GetExistingViewModelForSystem(System))

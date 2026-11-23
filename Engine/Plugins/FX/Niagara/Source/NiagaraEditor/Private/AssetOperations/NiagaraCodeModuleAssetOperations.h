@@ -6,6 +6,8 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Internationalization/Text.h"
+#include "Misc/Guid.h"
+#include "NiagaraCommon.h"
 #include "NiagaraTypes.h"
 #include "UObject/NameTypes.h"
 
@@ -67,9 +69,16 @@ namespace UE::Niagara::AssetOperations
 	UNiagaraScript* CreateScratchCodeModule(UNiagaraSystem& System, FName Name, const FCodeModuleDefinition& Definition, TArray<FText>& OutErrors, bool bShouldTransact = true);
 
 	/**
+	 * Whether a simulation stage can write the code module's outputs, as the translator decides from what the stage iterates over: of the Emitter
+	 * namespace, only the values of the data interface it iterates over. True for any other stack, and for a script that is not a code module.
+	 */
+	bool CanWriteCodeModuleOutputs(const UNiagaraSystem& System, FGuid EmitterHandleId, ENiagaraScriptUsage Usage, FGuid UsageId, const UNiagaraScript& Module, TArray<FText>& OutErrors);
+
+	/**
 	 * Replaces the graph of a system's scratch pad or of a module asset with the one Definition generates, in place, so modules calling it still
 	 * do, and recompiles them. Their input values still at an input's old default take its new one; values changed in the stack are kept. False
-	 * with the reasons, with nothing changed, when the definition is refused or the script is neither (emitter scratch pads are not supported yet).
+	 * with the reasons, with nothing changed, when the definition is refused, a simulation stage calling the module could not write its outputs,
+	 * or the script is neither (emitter scratch pads are not supported yet).
 	 */
 	bool SetCodeModule(UNiagaraScript& Script, const FCodeModuleDefinition& Definition, TArray<FText>& OutErrors, bool bShouldTransact = true);
 

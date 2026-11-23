@@ -44,6 +44,10 @@ struct FNiagaraApiCodeModuleDefinition
 	UPROPERTY(meta = (PythonReadWrite))
 	TArray<FNiagaraApiCodeModuleParameter> Inputs;
 
+	/**
+	 * In a simulation stage, the Emitter values written are those of the data interface it iterates over, such as Emitter.Grid.Value, or
+	 * StackContext.Value. A stage iterating over a data interface does not store Particles values.
+	 */
 	UPROPERTY(meta = (PythonReadWrite))
 	TArray<FNiagaraApiCodeModuleParameter> Outputs;
 
@@ -97,7 +101,7 @@ public:
 
 	/**
 	 * Replaces a scratch pad module's or module asset's graph with the one the definition generates. Raises while an open system editor has
-	 * unapplied edits to the scratch pad, or a script editor is open on the asset.
+	 * unapplied edits to the scratch pad, or a script editor is open on the asset, and when a simulation stage calling it could not write its outputs.
 	 */
 	UFUNCTION(meta = (PythonCallable))
 	void SetCodeModule(UNiagaraScript* Module, const FNiagaraApiCodeModuleDefinition& Definition, bool bShouldTransact = true);
@@ -121,7 +125,8 @@ public:
 	/**
 	 * Adds a call to a module, one of the system's scratch pads or a module asset, to a stack at Index in module order, -1 appending. A system
 	 * stack takes an empty emitter handle id; event handler and simulation stage stacks also take their usage id. compilation.get_compile_state
-	 * lists both.
+	 * lists both. Raises for a simulation stage that could not write the module's outputs; a stage changed after is not checked again, and its
+	 * compile warns of the values it drops.
 	 */
 	UFUNCTION(meta = (PythonCallable))
 	void AddToStack(UNiagaraSystem* System, FGuid EmitterHandleId, ENiagaraEditApiScriptUsage Usage, FGuid UsageId, UNiagaraScript* Module, int32 Index = -1, bool bShouldTransact = true);

@@ -9,12 +9,14 @@
 #include "EditApi/NiagaraEditApiCompilation.h"
 #include "EditApi/NiagaraEditApiLightweight.h"
 #include "EditApi/NiagaraEditApiLiterals.h"
+#include "EditApi/NiagaraEditApiSimulationStages.h"
 #include "EditApi/NiagaraEditApiSubsystem.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/App.h"
 #include "NiagaraDataInterfaceCurve.h"
+#include "NiagaraDataInterfaceGrid2DCollection.h"
 #include "NiagaraEditorTestUtilities.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
@@ -24,6 +26,7 @@
 #include "NiagaraScript.h"
 #include "NiagaraScriptFactoryNew.h"
 #include "NiagaraScriptMergeManager.h"
+#include "NiagaraSimulationStageBase.h"
 #include "NiagaraSystem.h"
 #include "ScopedTransaction.h"
 #include "UObject/Package.h"
@@ -333,7 +336,11 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 
 		FNiagaraApiCodeModuleDefinition InterfaceOutput = MakeSizeDefinition(1.0f);
 		InterfaceOutput.Outputs.Add(Parameter(FNiagaraTypeDefinition(UNiagaraDataInterfaceCurve::StaticClass()), TEXT("Particles.Curve")));
-		TestRaised(TEXT("A data interface output"), Set(InterfaceOutput), TEXT("cannot be a"));
+		TestRaised(TEXT("A data interface output"), Set(InterfaceOutput), TEXT("and bool values of one to four components."));
+
+		FNiagaraApiCodeModuleDefinition IdOutput = MakeSizeDefinition(1.0f);
+		IdOutput.Outputs.Add(Parameter(FNiagaraTypeDefinition::GetIDDef(), TEXT("Particles.RibbonID")));
+		TestRaised(TEXT("An ID output says how the stack makes one"), Set(IdOutput), TEXT("MakeNiagaraIDFromInt"));
 
 		FNiagaraApiCodeModuleDefinition ReadOnlyOutput = MakeSizeDefinition(1.0f);
 		ReadOnlyOutput.Outputs[0].Variable.Name = TEXT("User.SpriteSize");
@@ -398,6 +405,51 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 		TestRaised(TEXT("Another system's scratch pad"), [this, &OtherSystem, Module]() { Api()->CodeModules->AddToStack(OtherSystem.Get(), OtherSystem->GetEmitterHandles()[0].GetId(), ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module); }, TEXT("make it a scratch pad of this system"));
 		OtherSystem->KillAllActiveCompilations();
 		TestEqual(TEXT("Nothing was added"), UpdateModules().Num(), NumModules);
+	});
+
+	It("A simulation stage takes Emitter outputs only of the data interface it iterates over, when adding the module and when setting it", [this]()
+	{
+		// Simulation stages run on GPU emitters only.
+		System->GetEmitterHandles()[0].GetEmitterData()->SimTarget = ENiagaraSimTarget::GPUComputeSim;
+		UNiagaraSimulationStageGeneric* Stage = Cast<UNiagaraSimulationStageGeneric>(Api()->SimulationStages->AddSimulationStage(System.Get(), EmitterId, UNiagaraSimulationStageGeneric::StaticClass()));
+		if (!TestNotNull(TEXT("The stage is added"), Stage))
+		{
+			return;
+		}
+		const FGuid StageId = Stage->Script->GetUsageId();
+
+		FNiagaraApiCodeModuleDefinition Definition;
+		Definition.Outputs.Add(Parameter(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Emitter.Grid.Density")));
+		Definition.Code = TEXT("Density = 1.0;");
+		Definition.Usages = { ENiagaraEditApiScriptUsage::SimulationStage };
+		UNiagaraScript* Module = nullptr;
+		TestNotRaised(TEXT("Creating the module"), [this, &Module, &Definition]() { Module = Api()->CodeModules->CreateScratchModule(System.Get(), TEXT("WriteDensity"), Definition); });
+		if (!TestNotNull(TEXT("The module"), Module))
+		{
+			return;
+		}
+		auto Add = [this, Module, StageId]() { Api()->CodeModules->AddToStack(System.Get(), EmitterId, ENiagaraEditApiScriptUsage::SimulationStage, StageId, Module); };
+		const int32 QueueLength = Transactions->GetQueueLength();
+		TestRaised(TEXT("A stage iterating over particles"), Add, TEXT("does not iterate over a data interface"));
+		Stage->IterationSource = ENiagaraIterationSource::DataInterface;
+		Stage->DataInterface.BoundVariable = FNiagaraVariable(FNiagaraTypeDefinition(UNiagaraDataInterfaceGrid2DCollection::StaticClass()), TEXT("Emitter.Other"));
+		TestRaised(TEXT("A stage iterating over another data interface"), Add, TEXT("which iterates over Emitter.Other"));
+		TestEqual(TEXT("Neither refusal records an undo step"), Transactions->GetQueueLength(), QueueLength);
+
+		Stage->DataInterface.BoundVariable.SetName(TEXT("Emitter.Grid"));
+		TestNotRaised(TEXT("A stage iterating over the data interface it writes"), Add);
+		TArray<UNiagaraNodeFunctionCall*> Callers;
+		FNiagaraEditorUtilities::GetReferencingFunctionCallNodes(Module, Callers);
+		TestEqual(TEXT("The stage calls the module"), Callers.Num(), 1);
+
+		// Placed there, the module cannot be set to write a value the stage would drop.
+		FNiagaraApiCodeModuleDefinition OtherInterface = Definition;
+		OtherInterface.Outputs[0].Variable.Name = TEXT("Emitter.Other.Density");
+		TestRaised(TEXT("Setting it to write another data interface's value"), [this, Module, &OtherInterface]() { Api()->CodeModules->SetCodeModule(Module, OtherInterface); }, TEXT("which iterates over Emitter.Grid"));
+		TestEqual(TEXT("The refused set changes nothing"), Api()->CodeModules->GetCodeModule(Module).Outputs[0].Variable.Name, FName(TEXT("Emitter.Grid.Density")));
+		FNiagaraApiCodeModuleDefinition StackContext = Definition;
+		StackContext.Outputs[0].Variable.Name = TEXT("StackContext.Density");
+		TestNotRaised(TEXT("Setting it to write the stack context"), [this, Module, &StackContext]() { Api()->CodeModules->SetCodeModule(Module, StackContext); });
 	});
 
 	It("Removing a scratch module removes the modules calling it from the stacks, in one undo step", [this]()
