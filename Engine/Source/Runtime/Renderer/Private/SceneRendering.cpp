@@ -1411,9 +1411,13 @@ void FViewInfo::SetupUniformBufferParameters(
 	{
 #if RHI_RAYTRACING
 		const FRayTracingScene::FViewHandle& LocalRayTracingSceneViewHandle = GetRayTracingSceneViewHandle();
-		const FDFVector3& RayTracingScenePreViewTranslation = LocalRayTracingSceneViewHandle.IsValid() ? Scene->RayTracingScene.GetPreViewTranslation(LocalRayTracingSceneViewHandle) : FDFVector3{};
-		ViewUniformShaderParameters.TLASPreViewTranslationHigh = RayTracingScenePreViewTranslation.High;
-		ViewUniformShaderParameters.TLASPreViewTranslationLow = RayTracingScenePreViewTranslation.Low;
+		ViewUniformShaderParameters.TranslatedWorldToTLASWorldOffset = FVector3f::ZeroVector;
+		if (LocalRayTracingSceneViewHandle.IsValid())
+		{
+			const FDFVector3& RayTracingScenePreViewTranslation = Scene->RayTracingScene.GetPreViewTranslation(LocalRayTracingSceneViewHandle);
+			const FVector TLASPreViewTranslation = FVector(RayTracingScenePreViewTranslation.High) + FVector(RayTracingScenePreViewTranslation.Low);
+			ViewUniformShaderParameters.TranslatedWorldToTLASWorldOffset = FVector3f(TLASPreViewTranslation - InViewMatrices.GetPreViewTranslation());
+		}
 #endif
 
 		// Set default atmosphere lights parameters

@@ -451,16 +451,12 @@ void ApplyRayBias(inout float3 RayOrigin, float HitT, float3 GeoNormal)
 
 float3 TranslatedWorldToTLASWorld(float3 TranslatedWorldPosition)
 {
-	const FDFVector3 TLASPreViewTranslation = MakeDFVector3(View.TLASPreViewTranslationHigh, View.TLASPreViewTranslationLow);
-	const float3 TLASWorldPosition = TranslatedWorldPosition - DFFastSubtractDemote(PrimaryView.PreViewTranslation, TLASPreViewTranslation);
-	return TLASWorldPosition;
+	return TranslatedWorldPosition + View.TranslatedWorldToTLASWorldOffset;
 }
 
 float3 TLASWorldToTranslatedWorld(float3 TLASWorldPosition)
 {
-	const FDFVector3 TLASPreViewTranslation = MakeDFVector3(View.TLASPreViewTranslationHigh, View.TLASPreViewTranslationLow);
-	const float3 TranslatedWorldPosition = TLASWorldPosition + DFFastSubtractDemote(PrimaryView.PreViewTranslation, TLASPreViewTranslation);
-	return TranslatedWorldPosition;
+	return TLASWorldPosition - View.TranslatedWorldToTLASWorldOffset;
 }
 
 float4 TranslatedWorldPositionToSvPosition(float3 TranslatedWorldPosition)

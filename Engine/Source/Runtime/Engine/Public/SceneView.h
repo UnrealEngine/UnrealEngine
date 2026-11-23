@@ -1227,8 +1227,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FViewUniformShaderParamete
 	SHADER_PARAMETER(FIntVector, BlueNoiseModuloMasks)
 
 	// Ray tracing
-	SHADER_PARAMETER(FVector3f, TLASPreViewTranslationHigh)
-	SHADER_PARAMETER(FVector3f, TLASPreViewTranslationLow)
+	SHADER_PARAMETER(FVector3f, TranslatedWorldToTLASWorldOffset)
 
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
