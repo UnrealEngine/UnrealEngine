@@ -12,6 +12,7 @@
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Modules/ModuleManager.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -279,9 +280,11 @@ void FOperatorPanelScriptSpec::Define()
 			// 0: waiting for the first open; 1: opened again, waiting a few frames to see that it stays open
 			TSharedRef<int32> Phase = MakeShared<int32>(0);
 			TSharedRef<int32> Frames = MakeShared<int32>(0);
-			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Done, DrawerId, Phase, Frames, NumTransactionsBefore](float)
+			const TWeakObjectPtr<UDisplayClusterOperatorEditorSubsystem> WeakSubsystem = Subsystem;
+			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Done, DrawerId, Phase, Frames, NumTransactionsBefore, WeakSubsystem](float)
 			{
-				if (Subsystem == nullptr)
+				UDisplayClusterOperatorEditorSubsystem* LiveSubsystem = WeakSubsystem.Get();
+				if (LiveSubsystem == nullptr)
 				{
 					AddError(TEXT("The operator subsystem went away during the test"));
 					TickerHandle.Reset();
@@ -290,7 +293,7 @@ void FOperatorPanelScriptSpec::Define()
 				}
 
 				++(*Frames);
-				const bool bOpen = Subsystem->IsOperatorDrawerOpen(DrawerId);
+				const bool bOpen = LiveSubsystem->IsOperatorDrawerOpen(DrawerId);
 
 				if (*Phase == 0)
 				{
@@ -307,8 +310,8 @@ void FOperatorPanelScriptSpec::Define()
 					}
 
 					// Opening an open drawer must not toggle it closed
-					Subsystem->OpenOperatorDrawer(DrawerId);
-					TestTrue(TEXT("A second OpenOperatorDrawer leaves the drawer open"), Subsystem->IsOperatorDrawerOpen(DrawerId));
+					LiveSubsystem->OpenOperatorDrawer(DrawerId);
+					TestTrue(TEXT("A second OpenOperatorDrawer leaves the drawer open"), LiveSubsystem->IsOperatorDrawerOpen(DrawerId));
 					*Phase = 1;
 					*Frames = 0;
 					return true;
@@ -322,8 +325,8 @@ void FOperatorPanelScriptSpec::Define()
 						AddInfo(TEXT("The drawer closed again within 3 frames; the second OpenOperatorDrawer had left it open"));
 					}
 
-					Subsystem->CloseOperatorDrawers();
-					TestFalse(TEXT("CloseOperatorDrawers closes it"), Subsystem->IsOperatorDrawerOpen(DrawerId));
+					LiveSubsystem->CloseOperatorDrawers();
+					TestFalse(TEXT("CloseOperatorDrawers closes it"), LiveSubsystem->IsOperatorDrawerOpen(DrawerId));
 
 					TestEqual(TEXT("The drawer functions record no transaction"), DisplayClusterScriptTestUtils::GetNumUndoableTransactions(), NumTransactionsBefore);
 					TickerHandle.Reset();
