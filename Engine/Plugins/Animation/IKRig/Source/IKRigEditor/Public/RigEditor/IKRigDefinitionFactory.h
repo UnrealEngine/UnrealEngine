@@ -37,6 +37,8 @@ public:
 
 	/**
 	 * Create a new IK Rig rig asset at a specified location in your project's content folder.
+	 * Raises a script error, and creates nothing, if the folder is not writable (the project's writable folder permissions, which UEFN
+	 * restricts; the Content Browser does not offer such a folder either).
 	 * @param InDesiredPackagePath The package path to where the new IK Rig will be placed. (ie "/Game/MyIKRigs/")
 	 * @param InAssetName The name of the new asset (ie "IK_MyNewRig")
 	 */
