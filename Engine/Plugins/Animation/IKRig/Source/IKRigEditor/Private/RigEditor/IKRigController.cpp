@@ -183,6 +183,9 @@ bool UIKRigController::CanRemoveBoneSetting(const FName BoneName, int32 SolverIn
 
 UObject* UIKRigController::GetBoneSettings(const FName BoneName, int32 SolverIndex) const
 {
+	const FString Message = TEXT("GetBoneSettings: This function is deprecated and returns nothing. Each solver has its own controller now: call GetSolverController(SolverIndex), then GetBoneSettings(BoneName) on it (in Python, get_solver_controller(solver_index).get_bone_settings(bone_name)).");
+	UE_LOGF(LogIKRigEditor, Warning, "%ls", *Message);
+	UKismetSystemLibrary::RaiseScriptError(Message);
 	return nullptr;
 }
 
@@ -1785,6 +1788,9 @@ UIKRigEffectorGoal* UIKRigController::GetGoal(const FName GoalName) const
 
 UObject* UIKRigController::GetGoalSettingsForSolver(const FName GoalName, int32 SolverIndex) const
 {
+	const FString Message = TEXT("GetGoalSettingsForSolver: This function is deprecated and returns nothing. Each solver has its own controller now: call GetSolverController(SolverIndex), then GetGoalSettings(GoalName) on it (in Python, get_solver_controller(solver_index).get_goal_settings(goal_name)).");
+	UE_LOGF(LogIKRigEditor, Warning, "%ls", *Message);
+	UKismetSystemLibrary::RaiseScriptError(Message);
 	return nullptr;
 }
 

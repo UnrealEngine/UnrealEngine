@@ -905,18 +905,18 @@ int32 UIKRetargeterController::GetNumRetargetOps() const
 
 bool UIKRetargeterController::MoveRetargetOpInStack(int32 OpToMoveIndex, int32 TargetIndex) const
 {
-	// ensure target is within range
-	TargetIndex = FMath::Clamp(TargetIndex, 0, Asset->RetargetOps.Num() - 1);
-	
+	const int32 NumOps = Asset->RetargetOps.Num();
 	if (!Asset->RetargetOps.IsValidIndex(OpToMoveIndex))
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Retarget Op not moved. Invalid source index, %d.", OpToMoveIndex);
+		IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("MoveRetargetOpInStack"),
+			FString::Printf(TEXT("Source index %d is out of range. The stack has %d ops."), OpToMoveIndex, NumOps));
 		return false;
 	}
 
 	if (!Asset->RetargetOps.IsValidIndex(TargetIndex))
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Retarget Op not moved. Invalid target index, %d.", TargetIndex);
+		IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("MoveRetargetOpInStack"),
+			FString::Printf(TEXT("Target index %d is out of range. The stack has %d ops."), TargetIndex, NumOps));
 		return false;
 	}
 
@@ -1331,6 +1331,33 @@ UIKRigStructViewer* UIKRetargeterController::GetStructViewer(ERetargetStructView
 void UIKRetargeterController::AutoMapChains(const EAutoMapChainType AutoMapType, const bool bForceRemap, const FName InOpName) const
 {
 	FScopeLock Lock(&ControllerLock);
+
+	// refuse before the transaction so that a refused call changes nothing
+	if (InOpName == NAME_None)
+	{
+		if (GetOpsWithChainMaps().IsEmpty())
+		{
+			IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("AutoMapChains"),
+				TEXT("No op in the stack has a chain map. Call AddDefaultOps (add_default_ops in Python), or add an op that maps chains, such as FK Chains."));
+			return;
+		}
+	}
+	else
+	{
+		const FIKRetargetOpBase* Op = GetRetargetOpByName(InOpName);
+		if (!Op)
+		{
+			IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("AutoMapChains"), FString::Printf(TEXT("Op does not exist: %s."), *InOpName.ToString()));
+			return;
+		}
+
+		if (!Op->GetChainMapping())
+		{
+			IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("AutoMapChains"), FString::Printf(TEXT("Op %s has no chain map."), *InOpName.ToString()));
+			return;
+		}
+	}
+
 	FScopedTransaction Transaction(LOCTEXT("AutoMapRetargetChains", "Auto-Map Retarget Chains"));
 	FScopedReinitializeIKRetargeter Reinitialize(this);
 	Asset->Modify();
@@ -3729,40 +3756,67 @@ void UIKRetargeterController::PostEditOverrideSets() const
 //
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
+namespace IKRetargeterControllerPrivate
+{
+	// The deprecated root settings were replaced by the Pelvis Motion op, which has more settings (and separate local and global offsets),
+	// so a deprecated call is refused with a reason that names the op controller call to use instead, and the Pelvis Motion op if there is one.
+	static FString GetRootSettingsRefusal(const UIKRetargeterController* InController, const bool bIsSetter)
+	{
+		FString Reason = FString::Printf(
+			TEXT("Root settings are deprecated and have no effect on the retargeter; the Pelvis Motion op replaced them. Call GetOpController(OpIndex) for the Pelvis Motion op, then %s on the controller it returns (in Python, get_op_controller(op_index).%s)."),
+			bIsSetter ? TEXT("SetSettings(Settings)") : TEXT("GetSettings()"),
+			bIsSetter ? TEXT("set_settings(settings)") : TEXT("get_settings()"));
+
+		for (int32 OpIndex = 0; OpIndex < InController->GetNumRetargetOps(); ++OpIndex)
+		{
+			const FIKRetargetOpBase* Op = InController->GetRetargetOpByIndex(OpIndex);
+			if (Op && Op->GetType() == FIKRetargetPelvisMotionOp::StaticStruct())
+			{
+				Reason += FString::Printf(TEXT(" This retargeter's Pelvis Motion op is %s, at index %d."), *Op->GetName().ToString(), OpIndex);
+				return Reason;
+			}
+		}
+
+		Reason += FString::Printf(TEXT(" This retargeter has no Pelvis Motion op; add one with AddRetargetOp(\"%s\") (in Python, add_retarget_op)."), *FIKRetargetPelvisMotionOp::StaticStruct()->GetPathName());
+		return Reason;
+	}
+
+	static const TCHAR* GlobalSettingsRefusal = TEXT("Global settings are deprecated and have no effect on the retargeter; the Pelvis Motion, FK Chains, IK Chains, Stride Warping and Scale Source ops replaced them. Call SetRetargetOpEnabled(OpIndex, bIsEnabled) to turn an op on or off, and GetOpController(OpIndex) to edit its settings (in Python, set_retarget_op_enabled(op_index, is_enabled) and get_op_controller(op_index)).");
+
+	static const TCHAR* ChainSettingsRefusal = TEXT("Retarget chain settings are deprecated and have no effect on the retargeter; each op that works on chains (FK Chains, IK Chains, Speed Planting, Stride Warping, Align Pole Vector) has its own. Call GetOpController(OpIndex) for the op, then edit its chain settings on the controller it returns (in Python, get_op_controller(op_index)).");
+}
+
 FTargetRootSettings UIKRetargeterController::GetRootSettings() const
 {
 	FScopeLock Lock(&ControllerLock);
+	IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("GetRootSettings"), IKRetargeterControllerPrivate::GetRootSettingsRefusal(this, false));
 	return GetAsset()->GetRootSettingsUObject()->Settings;
 }
 
 void UIKRetargeterController::SetRootSettings(const FTargetRootSettings& RootSettings) const
 {
 	FScopeLock Lock(&ControllerLock);
-	FScopedTransaction Transaction(LOCTEXT("SetRootSettings_Transaction", "Set Root Settings"));
-	FScopedReinitializeIKRetargeter Reinitialize(this);
-	GetAsset()->Modify();
-	GetAsset()->GetRootSettingsUObject()->Settings = RootSettings;
+	IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("SetRootSettings"), IKRetargeterControllerPrivate::GetRootSettingsRefusal(this, true));
 }
 
 FRetargetGlobalSettings UIKRetargeterController::GetGlobalSettings() const
 {
 	FScopeLock Lock(&ControllerLock);
+	IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("GetGlobalSettings"), IKRetargeterControllerPrivate::GlobalSettingsRefusal);
 	return GetAsset()->GetGlobalSettingsUObject()->Settings;
 }
 
 void UIKRetargeterController::SetGlobalSettings(const FRetargetGlobalSettings& GlobalSettings) const
 {
 	FScopeLock Lock(&ControllerLock);
-	FScopedTransaction Transaction(LOCTEXT("SetGlobalSettings_Transaction", "Set Global Settings"));
-	FScopedReinitializeIKRetargeter Reinitialize(this);
-	GetAsset()->Modify();
-	GetAsset()->GetGlobalSettingsUObject()->Settings = GlobalSettings;
+	IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("SetGlobalSettings"), IKRetargeterControllerPrivate::GlobalSettingsRefusal);
 }
 
 FTargetChainSettings UIKRetargeterController::GetRetargetChainSettings(const FName& TargetChainName) const
 {
 	FScopeLock Lock(&ControllerLock);
-	
+	IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("GetRetargetChainSettings"), IKRetargeterControllerPrivate::ChainSettingsRefusal);
+
 	const URetargetChainSettings* ChainSettings = GetChainSettings(TargetChainName);
 	if (!ChainSettings)
 	{
@@ -3775,22 +3829,13 @@ FTargetChainSettings UIKRetargeterController::GetRetargetChainSettings(const FNa
 bool UIKRetargeterController::SetRetargetChainSettings(const FName& TargetChainName, const FTargetChainSettings& Settings) const
 {
 	FScopeLock Lock(&ControllerLock);
-
-	FScopedTransaction Transaction(LOCTEXT("SetChainSettings_Transaction", "Set Chain Settings"));
-	FScopedReinitializeIKRetargeter Reinitialize(this);
-	
-	if (URetargetChainSettings* ChainSettings = GetChainSettings(TargetChainName))
-	{
-		ChainSettings->Modify();
-		ChainSettings->Settings = Settings;
-		return true;
-	}
-
+	IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("SetRetargetChainSettings"), IKRetargeterControllerPrivate::ChainSettingsRefusal);
 	return false;
 }
 
 const TArray<URetargetChainSettings*>& UIKRetargeterController::GetAllChainSettings() const
 {
+	IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("GetAllChainSettings"), IKRetargeterControllerPrivate::ChainSettingsRefusal);
 	return Asset->ChainSettings_DEPRECATED;
 }
 

@@ -261,8 +261,10 @@ public:
 
 	/** Move the retarget op at the given index to the target index.
 	 * NOTE: due to constraints on execution order, the actual index may differ from what is requested
+	 * Raises a script error, returns false and leaves the stack unchanged if either index is outside the stack.
 	 * @InOpToMoveIndex the index of the op to be moved
-	 * @InTargetIndex the index where the op should be moved to */ 
+	 * @InTargetIndex the index where the op should be moved to
+	 * @return true if the op was moved */
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget")
 	UE_API bool MoveRetargetOpInStack(int32 InOpToMoveIndex, int32 InTargetIndex) const;
 
@@ -377,6 +379,8 @@ public:
 	//
 	
 	/** Use string comparision to find "best" Source chain to map to each Target chain or clear the mappings
+	 * Raises a script error and changes nothing if no op in the stack has a chain map (call AddDefaultOps, or add an op that maps chains),
+	 * or if InOpName names an op that does not exist or has no chain map.
 	 * @param AutoMapType an enum specifying the type of mapping to perform (ie, Exact, Fuzzy or Clear)
 	 * @param bForceRemap if false, will only remap those mappings that unset/None
 	 * @param InOpName if specified, will auto-map only the chain mapping in the specified op, otherwise applies to all ops*/
@@ -1050,38 +1054,45 @@ public:
 	UE_DEPRECATED(5.6, "Chain mappings are stored on individual ops. Use the version that takes an op name. ")
 	const FRetargetChainMapping& GetChainMapping() const;
 	
-	// Get a copy of the retarget root settings for this asset.
 	UE_DEPRECATED(5.6, "Root settings are now accessed through the Pelvis Motion Op controller.")
+	// Deprecated: raises a script error and returns the legacy root settings, which have no effect on the retargeter.
+	// Use the Pelvis Motion op controller instead: GetOpController(OpIndex), then GetSettings().
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	UE_API FTargetRootSettings GetRootSettings() const;
-	
-	// Set the retarget root settings for this asset.
+
 	UE_DEPRECATED(5.6, "Root settings are now accessed through the Pelvis Motion Op controller.")
+	// Deprecated: raises a script error and changes nothing.
+	// Use the Pelvis Motion op controller instead: GetOpController(OpIndex), then SetSettings(Settings).
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	UE_API void SetRootSettings(const FTargetRootSettings& RootSettings) const;
 
-	// Get a copy of the global settings for this asset.
 	UE_DEPRECATED(5.6, "Global settings are now accessed through Op controllers that perform the same duties.")
+	// Deprecated: raises a script error and returns the legacy global settings, which have no effect on the retargeter.
+	// Use the controllers of the ops that replaced them instead: GetOpController(OpIndex), and SetRetargetOpEnabled(OpIndex, bIsEnabled).
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	UE_API FRetargetGlobalSettings GetGlobalSettings() const;
 
-	// Get a copy of the global settings for this asset.
 	UE_DEPRECATED(5.6, "Global settings are now accessed through Op controllers that perform the same duties.")
+	// Deprecated: raises a script error and changes nothing.
+	// Use the controllers of the ops that replaced them instead: GetOpController(OpIndex), and SetRetargetOpEnabled(OpIndex, bIsEnabled).
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	UE_API void SetGlobalSettings(const FRetargetGlobalSettings& GlobalSettings) const;
 
-	// Get a copy of the settings for the target chain by name.
 	UE_DEPRECATED(5.6, "Access to chain settings must go through an Op controller now.")
+	// Deprecated: raises a script error and returns the legacy chain settings, which have no effect on the retargeter.
+	// Use the controller of the op that works on the chain instead: GetOpController(OpIndex).
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	UE_API FTargetChainSettings GetRetargetChainSettings(const FName& TargetChainName) const;
 
-	// Set the settings for the target chain by name. Returns true if the chain settings were applied, false otherwise.
 	UE_DEPRECATED(5.6, "Access to chain settings must go through an Op controller now.")
+	// Deprecated: raises a script error, changes nothing and returns false.
+	// Use the controller of the op that works on the chain instead: GetOpController(OpIndex).
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	UE_API bool SetRetargetChainSettings(const FName& TargetChainName, const FTargetChainSettings& Settings) const;
 
-	// Get read-only access to the list of settings for each target chain
 	UE_DEPRECATED(5.6, "Access to chain settings must go through an Op controller now.")
+	// Deprecated: raises a script error and returns the legacy chain settings, which have no effect on the retargeter.
+	// Use the controller of the op that works on the chain instead: GetOpController(OpIndex).
 	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	UE_API const TArray<URetargetChainSettings*>& GetAllChainSettings() const;
 
