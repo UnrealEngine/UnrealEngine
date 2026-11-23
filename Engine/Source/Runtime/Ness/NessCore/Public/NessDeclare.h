@@ -52,7 +52,9 @@ public:
 	explicit FEnumDeclarations(FDebugIds In) : Debug(In) {}
 
 	UE_API const FEnumDeclaration&			Declare(FEnumId Id, FType Type, EEnumMode Mode, ELeafWidth Width, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy);
-	void									Drop(FEnumId Id)				{ Check(Id); Declarations[Id.Idx].Reset(); }
+	void									Drop(FEnumId Id)				{ Check(Id); Retired.Add(MoveTemp(Declarations[Id.Idx])); }
+	void									FreeRetired()					{ Retired.Empty(); }
+	int32									NumRetired() const				{ return Retired.Num(); }
 	const FEnumDeclaration&					Get(FEnumId Id) const			{ Check(Id); return *Declarations[Id.Idx].Get(); }
 	const FEnumDeclaration*					Find(FEnumId Id) const			{ return Id.Idx < (uint32)Declarations.Num() ? Declarations[Id.Idx].Get() : nullptr; }
 
@@ -60,6 +62,7 @@ public:
 
 protected:
 	TArray<TUniquePtr<FEnumDeclaration>>	Declarations;
+	TArray<TUniquePtr<FEnumDeclaration>>	Retired;
 	FDebugIds								Debug;
 
 #if DO_CHECK

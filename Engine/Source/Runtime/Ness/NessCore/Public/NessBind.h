@@ -564,6 +564,8 @@ public:
 	UE_API const FSchemaBinding&				GetStruct(FBindId Id) const;
 	UE_API const FSchemaBinding&				GetStruct(FBindId Id, const FStructDeclaration*& OutDecl) const;
 	UE_API void									DropStruct(FBindId Id);
+	UE_API void									FreeRetired();
+	int32										NumRetired() const { return RetiredBindings.Num() + RetiredDeclarations.Num(); }
 
 	UE_API const FStructDeclaration&			GetDeclaration(FBindId Id) const;
 	UE_API const FStructDeclaration*			FindDeclaration(FBindId Id) const;
@@ -572,6 +574,8 @@ public:
 private:
 	TArray<FStructDeclarationPtr>				Declarations;
 	TArray<TUniquePtr<FSchemaBinding>>			Bindings;
+	TArray<TUniquePtr<FSchemaBinding>>			RetiredBindings;
+	TArray<FStructDeclarationPtr>				RetiredDeclarations;
 	FDebugIds									Debug;
 
 	FSchemaBinding*								Bind(FBindId Id, TConstArrayView<FMemberBinding> Members, FDeclId DeclId);

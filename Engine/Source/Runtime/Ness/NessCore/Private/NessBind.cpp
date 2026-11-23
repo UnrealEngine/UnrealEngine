@@ -683,9 +683,27 @@ void FSchemaBindings::DropStruct(FBindId Id)
 	TUniquePtr<FSchemaBinding>& Binding = Bindings[Id.Idx];
 	if (--(Binding->RefCount) == 0)
 	{
-		DecRef(Declarations[Binding->DeclId.Idx]);
-		Binding.Reset();
+		FStructDeclarationPtr& Declaration = Declarations[Binding->DeclId.Idx];
+		if (Declaration->RefCount.load(std::memory_order_relaxed) == 1)
+		{
+			RetiredDeclarations.Add(MoveTemp(Declaration));
+		}
+		else
+		{
+			DecRef(Declaration);
+		}
+		RetiredBindings.Add(MoveTemp(Binding));
 	}
+}
+
+void FSchemaBindings::FreeRetired()
+{
+	for (FStructDeclarationPtr& Declaration : RetiredDeclarations)
+	{
+		DecRef(Declaration);
+	}
+	RetiredDeclarations.Empty();
+	RetiredBindings.Empty();
 }
 
 //////////////////////////////////////////////////////////////////////////

@@ -83,6 +83,14 @@ void DrainBindings()
 	{
 		GUE.Factories->ExpiredBindings.Drain();
 	}
+
+	if (NumMountedReadSchemas() != 0)
+	{
+		return;
+	}
+
+	GUE.Schemas.FreeRetired();
+	GUE.Enums.FreeRetired();
 }
 
 } // namespace Ness::UE
