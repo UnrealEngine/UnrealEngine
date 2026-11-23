@@ -75,6 +75,8 @@ struct FPersonaModeSharedData : public IPersonaViewportState
 	FVector				ViewLocation;
 	FRotator			ViewRotation;
 	float				OrthoZoom;
+	float				FOVAngle;
+	float				NearClipPlane;
 	
 	// orbit setup
 	FVector				OrbitZoom;
