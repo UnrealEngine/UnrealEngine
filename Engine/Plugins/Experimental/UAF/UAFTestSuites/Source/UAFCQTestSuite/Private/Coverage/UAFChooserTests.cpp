@@ -16,6 +16,8 @@
 #include "AnimNode/AnimNodeResult.h"
 #include "AnimNode/UAFChooserPlayerNode.h"
 #include "Animation/BlendSpace.h"
+#include "BlendSpaceController.h"
+#include "BlendSpaceScriptingLibrary.h"
 #include "BoolColumn.h"
 #include "Chooser.h"
 #include "ChooserParameters.h"
@@ -27,6 +29,7 @@
 #include "HAL/IConsoleManager.h"
 #include "IObjectChooser.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/Guid.h"
 #include "ObjectChooser_Asset.h"
 #include "ObjectTools.h"
 #include "OutputFloatColumn.h"
@@ -36,6 +39,7 @@
 #include "UAFAssetInstance.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeFactory.h"
 #include "UAF/AnimNodes/UAFBlendSpacePlayerNode.h"
+#include "UObject/Package.h"
 #include "Animation/BlendSpace1D.h"
 #include "AnimNode/UAFProxyPlayerNode.h"
 #include "Animation/MirrorDataTable.h"
@@ -234,12 +238,12 @@ namespace UE::UAF::Coverage::Chooser
 	// 1D blend space with InClip at both ends of the axis (so any sample point plays InClip)
 	inline UBlendSpace* MakeTestBlendSpace(USkeleton* InSkeleton, UAnimSequence* InClip)
 	{
-		UBlendSpace1D* BlendSpace = NewObject<UBlendSpace1D>(GetTransientPackage(), NAME_None, RF_Transient);
+		UPackage* Package = CreatePackage(*FString::Printf(TEXT("/Temp/UAFChooserTests/BS_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short)));
+		UBlendSpace1D* BlendSpace = NewObject<UBlendSpace1D>(Package, NAME_None, RF_Public | RF_Transactional);
 		BlendSpace->SetSkeleton(InSkeleton);
-		BlendSpace->AddSample(InClip, FVector(0.0, 0.0, 0.0));
-		BlendSpace->AddSample(InClip, FVector(100.0, 0.0, 0.0));
-		BlendSpace->ValidateSampleData();
-		BlendSpace->ResampleData();
+		UBlendSpaceController* Controller = UBlendSpaceScriptingLibrary::GetController(BlendSpace);
+		Controller->AddAnimationSample(InClip, FVector(0.0, 0.0, 0.0), false);
+		Controller->AddAnimationSample(InClip, FVector(100.0, 0.0, 0.0), false);
 		return BlendSpace;
 	}
 

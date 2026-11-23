@@ -29,6 +29,8 @@
 #include "UAF/AnimNodes/UAFBlendSpacePlayerNode.h"
 #include "Animation/BlendSpace.h"
 #include "Animation/BlendSpace1D.h"
+#include "BlendSpaceController.h"
+#include "BlendSpaceScriptingLibrary.h"
 #include "Animation/AnimData/AnimDataModel.h"
 #include "Animation/AnimData/IAnimationDataController.h"
 #include "Animation/AnimData/IAnimationDataModel.h"
@@ -7221,10 +7223,9 @@ TEST_CLASS(FUAFImplicitInjectionSiteTests, "Animation.UAF.NotifyHandler.Implicit
 				// Both samples play the sequence, so any sample point plays it
 				UBlendSpace1D* BlendSpace = NewObject<UBlendSpace1D>(GetTransientPackage(), NAME_None, RF_Transient);
 				BlendSpace->SetSkeleton(SkeletalMesh->GetSkeleton());
-				BlendSpace->AddSample(Sequence, FVector(0.0, 0.0, 0.0));
-				BlendSpace->AddSample(Sequence, FVector(100.0, 0.0, 0.0));
-				BlendSpace->ValidateSampleData();
-				BlendSpace->ResampleData();
+				UBlendSpaceController* Controller = UBlendSpaceScriptingLibrary::GetController(BlendSpace);
+				Controller->AddAnimationSample(Sequence, FVector(0.0, 0.0, 0.0), false);
+				Controller->AddAnimationSample(Sequence, FVector(100.0, 0.0, 0.0), false);
 
 				FImplicitFixture Fixture;
 				FUAFAnimNode* Root = Fixture.Make([BlendSpace](FUAFAnimGraphUpdateContext& Context)
@@ -7268,10 +7269,9 @@ TEST_CLASS(FUAFImplicitInjectionSiteTests, "Animation.UAF.NotifyHandler.Implicit
 				UAnimSequence* PlainSequence = MakeSequence(SkeletalMesh, {});
 				UBlendSpace1D* PlainBlendSpace = NewObject<UBlendSpace1D>(GetTransientPackage(), NAME_None, RF_Transient);
 				PlainBlendSpace->SetSkeleton(SkeletalMesh->GetSkeleton());
-				PlainBlendSpace->AddSample(PlainSequence, FVector(0.0, 0.0, 0.0));
-				PlainBlendSpace->AddSample(PlainSequence, FVector(100.0, 0.0, 0.0));
-				PlainBlendSpace->ValidateSampleData();
-				PlainBlendSpace->ResampleData();
+				UBlendSpaceController* PlainController = UBlendSpaceScriptingLibrary::GetController(PlainBlendSpace);
+				PlainController->AddAnimationSample(PlainSequence, FVector(0.0, 0.0, 0.0), false);
+				PlainController->AddAnimationSample(PlainSequence, FVector(100.0, 0.0, 0.0), false);
 
 				FUAFAnimNode* PlainRoot = Fixture.Make([PlainBlendSpace](FUAFAnimGraphUpdateContext& Context)
 				{
@@ -7317,10 +7317,9 @@ TEST_CLASS(FUAFImplicitInjectionSiteTests, "Animation.UAF.NotifyHandler.Implicit
 
 				UBlendSpace1D* BlendSpace = NewObject<UBlendSpace1D>(GetTransientPackage(), NAME_None, RF_Transient);
 				BlendSpace->SetSkeleton(SkeletalMesh->GetSkeleton());
-				BlendSpace->AddSample(Sequence, FVector(0.0, 0.0, 0.0));
-				BlendSpace->AddSample(Sequence, FVector(100.0, 0.0, 0.0));
-				BlendSpace->ValidateSampleData();
-				BlendSpace->ResampleData();
+				UBlendSpaceController* Controller = UBlendSpaceScriptingLibrary::GetController(BlendSpace);
+				Controller->AddAnimationSample(Sequence, FVector(0.0, 0.0, 0.0), false);
+				Controller->AddAnimationSample(Sequence, FVector(100.0, 0.0, 0.0), false);
 
 				TInstancedStruct<FUAFAnimNodeDesc> BlendSpaceDesc;
 				BlendSpaceDesc.InitializeAs<FUAFBlendSpacePlayerNodeDesc>().BlendSpace = FBindableObject(BlendSpace);

@@ -656,8 +656,12 @@ static FVector2D ClosestPointOnSegment2D(const FVector2D& Point, const FVector2D
 
 void FBlendSpaceGrid::GenerateGridElements(const TArray<FVertex>& SamplePoints, const TArray<FTriangle*>& TriangleList)
 {
-	check (NumGridDivisions.X > 0 && NumGridDivisions.Y > 0 );
-	check (GridMax.ComponentwiseAllGreaterThan(GridMin));
+	const bool bValidGridAxis = NumGridDivisions.GetMin() > 0 && GridMax.ComponentwiseAllGreaterThan(GridMin);
+	if (!ensureMsgf(bValidGridAxis, TEXT("Blend space grid has no usable extent (%d x %d divisions, range [%s] to [%s]); the grid elements are left empty"), NumGridDivisions.X, NumGridDivisions.Y, *GridMin.ToString(), *GridMax.ToString()))
+	{
+		GridPoints.Empty();
+		return;
+	}
 
 	const int32 TotalNumGridPoints = NumGridPointsForAxis.X * NumGridPointsForAxis.Y;
 

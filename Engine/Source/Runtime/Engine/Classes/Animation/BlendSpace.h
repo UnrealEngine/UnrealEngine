@@ -16,10 +16,14 @@
 #include "Containers/ArrayView.h"
 #include "Animation/BoneSocketReference.h"
 #include "Animation/AnimTypes.h"
+#include "Animation/BlendSpaceNotifications.h"
 #include "BlendSpace.generated.h"
 
 class UCachedAnalysisProperties;
 class UBlendSpace;
+class UBlendSpaceController;
+class IBlendSpacePoseCache;
+namespace UE::AnimationValidation::Tests { template<typename T> struct TTestHandle; }
 
 /**
 * The base class for properties to be used in analysis. Engine will inherit from this to define structures used for
@@ -49,7 +53,7 @@ enum EBlendSpaceAxis : int
 	BSA_Y UMETA(DisplayName = "Vertical (Y) Axis")
 };
 
-UENUM()
+UENUM(meta=(PythonType))
 enum class EPreferredTriangulationDirection : uint8
 {
 	None UMETA(DisplayName = "None", ToolTip = "None"),
@@ -110,32 +114,35 @@ struct FInterpolationParameter
 	TEnumAsByte<EFilterInterpolationType> InterpolationType = EFilterInterpolationType::BSIT_SpringDamper;
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FBlendParameter
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, DisplayName = "Name", Category=BlendParameter)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Name", Category=BlendParameter)
 	FString DisplayName;
 
 	/** Minimum value for this axis range. */
-	UPROPERTY(EditAnywhere, DisplayName = "Minimum Axis Value", Category=BlendParameter, meta=(NoResetToDefault))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Minimum Axis Value", Category=BlendParameter, meta=(NoResetToDefault))
 	float Min;
 
 	/** Maximum value for this axis range. */
-	UPROPERTY(EditAnywhere, DisplayName = "Maximum Axis Value", Category=BlendParameter, meta=(NoResetToDefault))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Maximum Axis Value", Category=BlendParameter, meta=(NoResetToDefault))
 	float Max;
 
+	/** Upper bound on GridNum, applied by the ClampMax metadata below as well [2D grid holds (GridNum + 1)^2 elements] */
+	static constexpr int32 MaxGridNum = 1024;
+
 	/** The number of grid divisions along this axis. */
-	UPROPERTY(EditAnywhere, DisplayName = "Grid Divisions", Category=BlendParameter, meta=(UIMin="1", ClampMin="1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Grid Divisions", Category=BlendParameter, meta=(UIMin="1", ClampMin="1", UIMax="64", ClampMax="1024"))
 	int32 GridNum;
 
 	/** If true then samples will always be snapped to the grid on this axis when added, moved, or the axes are changed. */
-	UPROPERTY(EditAnywhere, DisplayName = "Snap to Grid", Category = BlendParameter)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Snap to Grid", Category = BlendParameter)
 	bool bSnapToGrid;
 
 	/** If true then the input can go outside the min/max range and the blend space is treated as being cyclic on this axis. If false then input parameters are clamped to the min/max values on this axis. */
-	UPROPERTY(EditAnywhere, DisplayName = "Wrap Input", Category = BlendParameter)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Wrap Input", Category = BlendParameter)
 	bool bWrapInput;
 
 	FBlendParameter()
@@ -157,41 +164,46 @@ struct FBlendParameter
 	{
 		return GetRange()/(float)GridNum;
 	}
-	
+
+	bool IsValidAxis() const
+	{
+		return GridNum >= 1 && GridNum <= MaxGridNum && FMath::IsFinite(Min) && FMath::IsFinite(Max) && FMath::IsFinite(Max - Min) && Max > Min && Min + GetGridSize() > Min;
+	}
 };
 
 /** Sample data */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FBlendSample
 {
 	GENERATED_BODY()
 
 	// For linked animations
-	UPROPERTY(EditAnywhere, Category=BlendSample)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=BlendSample)
 	TObjectPtr<class UAnimSequence> Animation;
 
 	//blend 0->x, blend 1->y, blend 2->z
 
-	UPROPERTY(EditAnywhere, Category=BlendSample)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=BlendSample)
 	FVector SampleValue;
-	
-	UPROPERTY(EditAnywhere, Category = BlendSample, meta=(UIMin="0.01", UIMax="2.0", ClampMin="0.01", ClampMax="64.0"))
+
+	// Ignored when bUseSingleFrameForBlending is set: a single frame sample holds a static pose and has no playback rate of its own.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = BlendSample, meta=(EditCondition="!bUseSingleFrameForBlending", UIMin="0.01", UIMax="2.0", ClampMin="0.01", ClampMax="64.0"))
 	float RateScale = 1.0f;
 
-	UPROPERTY(EditAnywhere, Category = BlendSample)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = BlendSample)
 	bool bMirror = false;
-	
-	UPROPERTY(EditAnywhere, Category = BlendSample, meta=(InlineEditConditionToggle))
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = BlendSample, meta=(InlineEditConditionToggle))
 	bool bUseSingleFrameForBlending = false;
-	
+
 	// Single Frame Blending: If selected, instead of using the entire animation sequence, only the specified single frame is used for sampling the animation
-	UPROPERTY(EditAnywhere, Category = BlendSample, meta=(EditCondition="bUseSingleFrameForBlending", DisplayName="Use Single Frame", UIMin="0"))
-	uint32 FrameIndexToSample = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = BlendSample, meta=(EditCondition="bUseSingleFrameForBlending", DisplayName="Use Single Frame", UIMin="0", ClampMin="0"))
+	int32 FrameIndexToSample = 0;
 
 #if WITH_EDITORONLY_DATA
 	// Whether or not this sample will be moved when the "analyse all" button is used. Note that, even if disabled,
 	// it will still be available for individual sample analysis/moving
-	UPROPERTY(EditAnywhere, Category = BlendSample, meta=(UIMin="0.01", UIMax="2.0", ClampMin="0.01", ClampMax="64.0"))
+	UPROPERTY(EditAnywhere, Category = BlendSample)
 	uint8 bIncludeInAnalyseAll : 1;
 
 	UPROPERTY(transient)
@@ -214,7 +226,7 @@ struct FBlendSample
 	{		
 	}
 	
-	FBlendSample(class UAnimSequence* InAnim, FVector InValue, bool bInIsSnapped, bool bInIsValid) 
+	FBlendSample(class UAnimSequence* InAnim, FVector InValue, bool bInIsSnapped, bool bInIsValid)
 		: Animation(InAnim)
 		, SampleValue(InValue)
 		, RateScale(1.0f)
@@ -311,7 +323,7 @@ public:
 	FBlendSpaceTriangleEdgeInfo EdgeInfo[NUM_VERTICES];
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FWeightedBlendSample
 {
 	GENERATED_BODY();
@@ -320,10 +332,10 @@ public:
 	FWeightedBlendSample(int32 Index = INDEX_NONE, float Weight = 0) : SampleIndex(Index), SampleWeight(Weight) {}
 
 public:
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = BlendSample)
 	int32 SampleIndex;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = BlendSample)
 	float SampleWeight;
 };
 
@@ -513,6 +525,11 @@ public:
 	friend class FBlendSampleDetails;
 	friend class UAnimGraphNode_BlendSpaceGraphBase;
 	friend class SBlendSpaceGridWidget;
+	friend class UBlendSpaceController;
+	friend class UBlendSpaceScriptingLibrary;
+	friend class UAnimationValidator_BlendSpace;
+	friend class UAnimationValidator_BlendSpace1D;
+	friend struct UE::AnimationValidation::Tests::TTestHandle<UBlendSpace>;
 
 	//~ Begin UObject Interface
 	virtual void PostLoad() override;
@@ -579,6 +596,9 @@ public:
 	/** Accessor for blend parameter **/
 	ENGINE_API const FBlendParameter& GetBlendParameter(const int32 Index) const;
 
+	/** Number of axes this blend space type uses */
+	virtual int32 GetNumAxes() const { return 2; }
+
 	/** Get this blend spaces sample data */
 	const TArray<struct FBlendSample>& GetBlendSamples() const { return SampleData; }
 
@@ -610,6 +630,7 @@ public:
 	ENGINE_API void UpdateFilterParams(FBlendFilter* Filter) const;
 
 	/** Returns the blend input after clamping and/or wrapping */
+	UFUNCTION(BlueprintPure, Category = "Blend Space")
 	ENGINE_API FVector GetClampedAndWrappedBlendInput(const FVector& BlendInput) const;
 
 	/** 
@@ -651,25 +672,102 @@ public:
 	ENGINE_API void ValidateSampleData();
 
 	/** Add samples */
+	UE_DEPRECATED(6.0, "Use UBlendSpaceController::AddSample instead.")
 	ENGINE_API int32 AddSample(const FVector& SampleValue);
-	ENGINE_API int32 AddSample(UAnimSequence* AnimationSequence, const FVector& SampleValue);
+	UE_DEPRECATED(6.0, "Use UBlendSpaceController::AddSample or AddAnimationSample instead.")
+	ENGINE_API int32 AddSample(const UAnimSequence* AnimationSequence, const FVector& SampleValue);
 
 	ENGINE_API void ExpandRangeForSample(const FVector& SampleValue);
-	
+
 	/** edit samples */
+	UE_DEPRECATED(6.0, "Use UBlendSpaceController::MoveSample instead.")
 	ENGINE_API bool	EditSampleValue(const int32 BlendSampleIndex, const FVector& NewValue);
 
 	/** update animation on grid sample */
-	ENGINE_API bool	ReplaceSampleAnimation(const int32 BlendSampleIndex, UAnimSequence* AnimationSequence);
+	UE_DEPRECATED(6.0, "Use UBlendSpaceController::ReplaceSampleAnimation instead.")
+	ENGINE_API bool	ReplaceSampleAnimation(const int32 BlendSampleIndex, const UAnimSequence* AnimationSequence);
 
 	/** delete samples */
+	UE_DEPRECATED(6.0, "Use UBlendSpaceController::RemoveSample instead.")
 	ENGINE_API bool	DeleteSample(const int32 BlendSampleIndex);
+
+	/** Whether this blend space belongs to a blend space graph node, whose samples play sample graphs instead of animations */
+	ENGINE_API bool IsAnimGraphBlendSpace() const;
 	
 	/** Get the number of sample points for this blend space */
 	int32 GetNumberOfBlendSamples()  const { return SampleData.Num(); }
 
 	/** Check whether or not the sample index is valid in combination with the stored sample data */
+	UFUNCTION(BlueprintPure, Category = "Blend Space")
 	ENGINE_API bool IsValidBlendSampleIndex(const int32 SampleIndex) const;
+
+	/** Number of samples, valid or not */
+	UFUNCTION(BlueprintPure, Category = "Blend Space")
+	ENGINE_API int32 GetNumSamples() const;
+
+	/** Whether or not the current sample data at provied index is valid; embedded blend spaces require only a valid position. */
+	UFUNCTION(BlueprintPure, Category = "Blend Space")
+	ENGINE_API bool IsSampleValid(int32 SampleIndex) const;
+
+	/** Writes a copy of the sample at the provided index returning true; false when the index is out-of-range */
+	UFUNCTION(BlueprintPure, Category = "Blend Space")
+	ENGINE_API bool GetSample(int32 SampleIndex, FBlendSample& OutSample) const;
+
+	/** Returns axis settings; a default parameter when the axis-index is out of range */
+	UFUNCTION(BlueprintPure, Category = "Blend Space")
+	ENGINE_API FBlendParameter GetAxisParameter(int32 AxisIndex) const;
+
+	/** The axes the runtime lookup reads [0,1] for a valid 2D blendspace */
+	UFUNCTION(BlueprintPure, Category = "Blend Space")
+	ENGINE_API TArray<int32> GetDimensionIndices() const;
+
+	/** The samples a blend input resolves to and their weights, as the runtime evaluates them before any smoothing */
+	UFUNCTION(BlueprintPure, Category = "Blend Space")
+	ENGINE_API TArray<FWeightedBlendSample> GetSampleWeightsAtPosition(const FVector& BlendInput) const;
+
+	/** The sample indices the runtime data references (segments, triangles, then grid cells), in storage order; an index appears once per reference */
+	UFUNCTION(BlueprintPure, Category = "Blend Space")
+	ENGINE_API TArray<int32> GetRuntimeDataSampleIndices() const;
+
+	/** Number of grid cells; zero unless the blend space interpolates over its grid */
+	UFUNCTION(BlueprintPure, Category = "Blend Space")
+	ENGINE_API int32 GetNumGridSamples() const;
+
+	/** Whether the samples are mesh-space rotation additives (cached value from last rebuild) */
+	UFUNCTION(BlueprintPure, Category = "Blend Space")
+	ENGINE_API bool ContainsRotationOffsetMeshSpaceSamples() const;
+
+	/** 'Length' of the blendspace: playlength of the longest contained sample (cached value from last rebuild) */
+	UFUNCTION(BlueprintPure, Category = "Blend Space")
+	ENGINE_API float GetCachedAnimLength() const;
+
+	/** The sample marker-based sync reads its markers from, or INDEX_NONE when the samples cannot sync on markers */
+	UFUNCTION(BlueprintPure, Category = "Blend Space")
+	ENGINE_API int32 GetSampleIndexWithMarkers() const;
+
+	/** Returns true when the active runtime data references valid samples; returns false after a failed rebuild. */
+	UFUNCTION(BlueprintPure, Category = "Blend Space")
+	ENGINE_API bool IsRuntimeDataValidForSampleCount() const;
+
+	/** Returns false when an axis has an invalid grid count, range, or step. */
+	UFUNCTION(BlueprintPure, Category = "Blend Space")
+	ENGINE_API bool CanRebuildRuntimeData() const;
+
+	/** Rebuilds the runtime data when CanRebuildRuntimeData allows it */
+	ENGINE_API void RebuildRuntimeDataIfPossible();
+
+	/** Resets any axis this class does not use to the defaults when its grid or range is invalid (such an axis blocks a rebuild). Returns true when an axis was reset. */
+	ENGINE_API bool ResetUnusedAxes();
+
+	/** Broadcast by UBlendSpaceController for every operation it performs, and by the blend space itself after an undo or redo */
+	FOnBlendSpaceModified& GetModifiedEvent()
+	{
+		return ModifiedEvent;
+	}
+
+	/** Whether a modified event bracket is open */
+	UFUNCTION(BlueprintPure, Category = "Blend Space")
+	ENGINE_API bool IsModifiedBracketOpen() const;
 
 	/**
 	* return GridSamples from this BlendSpace
@@ -713,7 +811,8 @@ public:
 	/** Check if the animation sequence's skeleton is compatible with this blendspace */
 	ENGINE_API bool IsAnimationCompatibleWithSkeleton(const UAnimSequence* AnimationSequence) const;
 
-	/** Check if the animation sequence additive type is compatible with this blend space */
+	/** Whether the animation can be added as a sample: its skeleton passes IsAnimationCompatibleWithSkeleton and its additive type suits this class. False for a null animation. */
+	UFUNCTION(BlueprintPure, Category = "Blend Space")
 	ENGINE_API bool IsAnimationCompatible(const UAnimSequence* AnimationSequence) const;
 
 	/** Validates supplied blend sample against current contents of blendspace */
@@ -769,13 +868,15 @@ protected:
 	bool ContainsMatchingSamples(EAdditiveAnimationType AdditiveType) const;
 
 	/** Checks if the given samples points overlap */
-	bool IsSameSamplePoint(const FVector& SamplePointA, const FVector& SamplePointB) const;	
+	ENGINE_API bool IsSameSamplePoint(const FVector& SamplePointA, const FVector& SamplePointB) const;
 
 #if WITH_EDITOR
 	bool ContainsNonAdditiveSamples() const;
-	void UpdatePreviewBasePose();
+	ENGINE_API void UpdatePreviewBasePose();
 	/** If around border, snap to the border to avoid empty hole of data that is not valid **/
-	virtual void SnapSamplesToClosestGridPoint();
+	ENGINE_API virtual void SnapSamplesToClosestGridPoint();
+	/** The position SnapSamplesToClosestGridPoint gives each sample, one per sample, without moving any; a sample it leaves in place keeps its position */
+	ENGINE_API virtual void GetSnappedSampleValues(TArray<FVector>& OutSampleValues) const;
 #endif // WITH_EDITOR
 
 	ENGINE_API static bool IsSingleFrameBlendingIndexInBounds(const FBlendSample& BlendSample);
@@ -968,9 +1069,9 @@ protected:
 	struct FBlendParameter BlendParameters[3];
 
 	/**
-	 * If you have input smoothing, this specifies the axis on which to scale the animation playback speed. E.g. for 
-	 * locomotion animation, the speed axis will scale the animation speed in order to make up the difference 
-	 * between the target and the result of blending the samples.
+	 * The axis along which the animation playback speed is scaled to match the input.
+	 * With input smoothing on that axis the speed is scaled by the ratio of the raw to the filtered input, so the pose picked for the lagging filtered value plays at the real speed.
+	 * Outside the range of a non-wrapping axis the speed is scaled by the ratio of the input to its clamped value, which extrapolates the blend space past its edge animation.
 	 */
 	UPROPERTY(EditAnywhere, Category = InputInterpolation)
 	TEnumAsByte<EBlendSpaceAxis> AxisToScaleAnimation;
@@ -982,20 +1083,36 @@ protected:
 	UPROPERTY()
 	TArray<int32> DimensionIndices;
 
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
+	TObjectPtr<UObject> Controller;
+
+	/** Scripting side of GetModifiedEvent; fires for every broadcast */
+	UPROPERTY(BlueprintAssignable, Transient, DuplicateTransient, NonTransactional, Category = "Blend Space", meta = (ScriptName = "ModifiedEvent", AllowPrivateAccess = "true"))
+	FOnBlendSpaceModifiedDynamic OnModifiedDynamic;
+#endif // WITH_EDITORONLY_DATA
+
 #if WITH_EDITOR
 private:
-	/**
-	 * The shared body of ValidateSampleData and ResampleData. Returns true when it changed SampleData,
-	 * which means BlendSpaceData indexes samples that have moved or gone.
-	 */
 	bool ValidateSampleData_Internal();
 
-	/**
-	 * Both runtime representations index SampleData: BlendSpaceData when interpolating over the
-	 * triangulation, GridSamples when interpolating over the grid. Returns true when every index
-	 * they hold addresses a sample.
-	 */
-	bool IsRuntimeDataValidForSampleCount() const;
+	template<typename PayloadType = FBlendSpaceEmptyPayload>
+	void NotifyModified(const EBlendSpaceNotifyType NotifyType, const PayloadType& InPayload = PayloadType())
+	{
+		FBlendSpaceNotifyPayload Payload;
+		Payload.Payload.InitializeAs<PayloadType>(InPayload);
+		NotifyModified_Internal(NotifyType, Payload);
+	}
+
+	ENGINE_API void NotifyModified_Internal(const EBlendSpaceNotifyType NotifyType, const FBlendSpaceNotifyPayload& Payload);
+
+	void HandleModified(UBlendSpace* InBlendSpace, const EBlendSpaceNotifyType NotifyType, const FBlendSpaceNotifyPayload& Payload);
+
+	FOnBlendSpaceModified ModifiedEvent;
+	int32 ModifiedBracketDepth = 0;
+	bool bRuntimeDataOutOfDate = false;
+	/** False until the first validation pass after a load, ensures individual sample valid flags are ignored for first validation pass */
+	bool bSampleValidityComputed = false;
 
 	// Track whether we have updated markers so cached data can be updated
 	int32 MarkerDataUpdateCounter;
