@@ -4,6 +4,7 @@
 
 #include "Algo/AnyOf.h"
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
+#include "Containers/StringConv.h"
 #include "Editor.h"
 #include "FileHelpers.h"
 #include "GenericPlatform/GenericPlatformFile.h"
@@ -81,7 +82,8 @@ FVerseBuildDiagnostic::FVerseBuildDiagnostic(const ::Verse::FDiagnostic& Diagnos
 	Code = Diagnostic.Info.ReferenceCode;
 	Message = Diagnostic.Info.Message;
 	// FDiagnosticLocus row/column spans are 1-indexed (FDiagnosticLocus::Make adds 1 to the compiler's
-	// natively 0-indexed uLang range); subtract it to report the 0-indexed, end-exclusive span.
+	// natively 0-indexed uLang range); subtract it to report the 0-indexed, end-exclusive span. The columns
+	// are still UTF-8 byte offsets here; ConvertDiagnostics turns them into characters.
 	FilePath = Diagnostic.Location.FilePath;
 	// Report the compiler's absolute on-disk path as a virtual Verse path, matching the file tools so the
 	// LLM can round-trip it back into ReadFile/SearchFiles. Best-effort: a path under no mounted content root (a
@@ -99,13 +101,49 @@ FVerseBuildDiagnostic::FVerseBuildDiagnostic(const ::Verse::FDiagnostic& Diagnos
 
 namespace UE::VerseSourceEditorSubsystem
 {
+	static int32 ByteColumnToCharacterColumn(const FString& LineText, int32 ByteColumn)
+	{
+		const FTCHARToUTF8 LineUtf8(*LineText);
+		const int32 ByteColumnInsideLine = FMath::Min(ByteColumn, LineUtf8.Length());
+		return FUTF8ToTCHAR(LineUtf8.Get(), ByteColumnInsideLine).Length() + (ByteColumn - ByteColumnInsideLine);
+	}
+
+	static const TArray<FString>& FindOrLoadLines(const FString& AbsoluteFilePath, TMap<FString, TArray<FString>>& LinesByFilePath)
+	{
+		if (const TArray<FString>* CachedLines = LinesByFilePath.Find(AbsoluteFilePath))
+		{
+			return *CachedLines;
+		}
+
+		TArray<FString>& Lines = LinesByFilePath.Add(AbsoluteFilePath);
+		if (!FFileHelper::LoadFileToStringArray(Lines, *AbsoluteFilePath))
+		{
+			UE_LOGF(LogVerseSourceEditorSubsystem, Verbose, "Could not read '%ls'; its diagnostic columns stay in UTF-8 bytes.", *AbsoluteFilePath);
+		}
+		return Lines;
+	}
+
+	static int32 ConvertColumnForLine(const TArray<FString>& Lines, int32 Line, int32 ByteColumn)
+	{
+		if (!Lines.IsValidIndex(Line))
+		{
+			UE_LOGF(LogVerseSourceEditorSubsystem, Verbose, "Line %d is outside the file; its diagnostic column %d stays in UTF-8 bytes.", Line, ByteColumn);
+			return ByteColumn;
+		}
+		return ByteColumnToCharacterColumn(Lines[Line], ByteColumn);
+	}
+
 	static TArray<FVerseBuildDiagnostic> ConvertDiagnostics(const FSolBuildResults& Results)
 	{
 		TArray<FVerseBuildDiagnostic> Diagnostics;
 		Diagnostics.Reserve(Results.BuildDiagnostics.Num());
+		TMap<FString, TArray<FString>> LinesByFilePath;
 		for (const ::Verse::FDiagnostic& Diagnostic : Results.BuildDiagnostics)
 		{
-			Diagnostics.Emplace(Diagnostic);
+			FVerseBuildDiagnostic& Converted = Diagnostics.Emplace_GetRef(Diagnostic);
+			const TArray<FString>& Lines = FindOrLoadLines(Diagnostic.Location.FilePath, LinesByFilePath);
+			Converted.Span.StartCharacter = ConvertColumnForLine(Lines, Converted.Span.StartLine, Converted.Span.StartCharacter);
+			Converted.Span.EndCharacter = ConvertColumnForLine(Lines, Converted.Span.EndLine, Converted.Span.EndCharacter);
 		}
 		return Diagnostics;
 	}
@@ -303,6 +341,17 @@ namespace UE::VerseSourceEditorSubsystem
 		}
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("'%s' is not a Verse source file."), *Path));
+		return true;
+	}
+
+	static bool RejectIfDestinationParentMissing(const FString& DestinationAbsolutePath, const FString& DestinationPath)
+	{
+		if (IFileManager::Get().DirectoryExists(*FPaths::GetPath(DestinationAbsolutePath)))
+		{
+			return false;
+		}
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("parent folder of destination '%s' does not exist; create it with CreateDirectory first."), *DestinationPath));
 		return true;
 	}
 
@@ -2189,6 +2238,11 @@ void UVerseSourceEditorSubsystem::Move(
 		return;
 	}
 
+	if (UE::VerseSourceEditorSubsystem::RejectIfDestinationParentMissing(DestinationAbsolutePath, DestinationPath))
+	{
+		return;
+	}
+
 	if (bSourceIsDirectory && UE::VerseSourceEditorSubsystem::IsPathInsideDirectory(DestinationAbsolutePath, SourceAbsolutePath))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
@@ -2291,6 +2345,11 @@ void UVerseSourceEditorSubsystem::Copy(
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("destination '%s' already exists; refusing to overwrite."), *DestinationPath));
+		return;
+	}
+
+	if (UE::VerseSourceEditorSubsystem::RejectIfDestinationParentMissing(DestinationAbsolutePath, DestinationPath))
+	{
 		return;
 	}
 

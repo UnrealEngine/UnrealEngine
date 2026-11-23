@@ -1895,6 +1895,28 @@ void FVerseSourceEditorSubsystemFileToolsSpec::Define()
 			});
 			ExpectExceptionContains(TEXT("already exists"));
 		});
+
+		It(TEXT("raises and creates no folder when the destination parent does not exist"), [this]
+		{
+			ExceptionHandler->CallWithinScriptContext([]
+			{
+				VerseSourceEditorSubsystemFileTests::GetVerseSourceEditorSubsystem().Move(VerseSourceEditorSubsystemFileTests::ToVirtualVersePath(TEXT("a.verse")), VerseSourceEditorSubsystemFileTests::ToVirtualVersePath(TEXT("missing/moved.verse")));
+			});
+			ExpectExceptionContains(TEXT("parent folder of destination"));
+			TestFalse(TEXT("Missing folder not created"), FixtureDirExists(TEXT("missing")));
+			TestTrue(TEXT("Source still present"), FixtureFileExists(TEXT("a.verse")));
+		});
+
+		It(TEXT("moves a .verse file into an existing nested folder"), [this]
+		{
+			ExceptionHandler->CallWithinScriptContext([]
+			{
+				VerseSourceEditorSubsystemFileTests::GetVerseSourceEditorSubsystem().Move(VerseSourceEditorSubsystemFileTests::ToVirtualVersePath(TEXT("a.verse")), VerseSourceEditorSubsystemFileTests::ToVirtualVersePath(TEXT("verseonly/deep/moved.verse")));
+			});
+			ExpectNoException();
+			TestFalse(TEXT("Source gone"), FixtureFileExists(TEXT("a.verse")));
+			TestTrue(TEXT("Destination present"), FixtureFileExists(TEXT("verseonly/deep/moved.verse")));
+		});
 	});
 
 	Describe(TEXT("Copy"), [this]
@@ -1992,6 +2014,37 @@ void FVerseSourceEditorSubsystemFileToolsSpec::Define()
 				VerseSourceEditorSubsystemFileTests::GetVerseSourceEditorSubsystem().Copy(VerseSourceEditorSubsystemFileTests::ToVirtualVersePath(TEXT("nope.verse")), VerseSourceEditorSubsystemFileTests::ToVirtualVersePath(TEXT("copy.verse")), false);
 			});
 			ExpectExceptionContains(TEXT("does not exist"));
+		});
+
+		It(TEXT("raises and creates no folder when the destination parent does not exist"), [this]
+		{
+			ExceptionHandler->CallWithinScriptContext([]
+			{
+				VerseSourceEditorSubsystemFileTests::GetVerseSourceEditorSubsystem().Copy(VerseSourceEditorSubsystemFileTests::ToVirtualVersePath(TEXT("a.verse")), VerseSourceEditorSubsystemFileTests::ToVirtualVersePath(TEXT("missing/copy.verse")), false);
+			});
+			ExpectExceptionContains(TEXT("parent folder of destination"));
+			TestFalse(TEXT("Missing folder not created"), FixtureDirExists(TEXT("missing")));
+			TestTrue(TEXT("Source still present"), FixtureFileExists(TEXT("a.verse")));
+		});
+
+		It(TEXT("raises and creates no folder when a directory copy destination parent does not exist"), [this]
+		{
+			ExceptionHandler->CallWithinScriptContext([]
+			{
+				VerseSourceEditorSubsystemFileTests::GetVerseSourceEditorSubsystem().Copy(VerseSourceEditorSubsystemFileTests::ToVirtualVersePath(TEXT("verseonly")), VerseSourceEditorSubsystemFileTests::ToVirtualVersePath(TEXT("missing/vcopy")), true);
+			});
+			ExpectExceptionContains(TEXT("parent folder of destination"));
+			TestFalse(TEXT("Missing folder not created"), FixtureDirExists(TEXT("missing")));
+		});
+
+		It(TEXT("copies a .verse file into an existing nested folder"), [this]
+		{
+			ExceptionHandler->CallWithinScriptContext([]
+			{
+				VerseSourceEditorSubsystemFileTests::GetVerseSourceEditorSubsystem().Copy(VerseSourceEditorSubsystemFileTests::ToVirtualVersePath(TEXT("a.verse")), VerseSourceEditorSubsystemFileTests::ToVirtualVersePath(TEXT("verseonly/deep/copy.verse")), false);
+			});
+			ExpectNoException();
+			TestTrue(TEXT("Destination present"), FixtureFileExists(TEXT("verseonly/deep/copy.verse")));
 		});
 	});
 
