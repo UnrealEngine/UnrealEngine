@@ -15,6 +15,7 @@
 #include "Sockets.h"
 #include "SocketSubsystem.h"
 #include "IPAddress.h"
+#include "catch2/generators/catch_generators.hpp"
 
 /**
  *  HTTP Local Server Tests
@@ -581,5 +582,128 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE final frame wit
 	const bool bSocketClosed = WaitForServerClose(ClientSocket, HttpServerModule, TickFrequency, 60);
 	CHECK(bSocketClosed);
 }
+
+// These tests exercise the internal FHttpServerModule::TickListener API directly.
+PRAGMA_DISABLE_INTERNAL_WARNINGS
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server explicit listener lifecycle keeps routes and serves both tick paths", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	const uint32 OtherPort = LocalHttpServerPort + 1;
+	const TSharedPtr<IHttpRouter> OtherRouter = HttpServerModule->GetHttpRouter(OtherPort);
+	REQUIRE(OtherRouter.IsValid());
+	HttpRouteHandle = HttpRouter->BindRoute(FHttpPath(TEXT("/explicit-listener")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+	{
+		OnComplete(FHttpServerResponse::Create(FString(TEXT("explicit-listener")), TEXT("text/plain")));
+		return true;
+	}));
+	REQUIRE(HttpRouteHandle.IsValid());
+	ISocketSubsystem* const SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	CHECK(!HttpServerModule->IsListening(LocalHttpServerPort, HttpRouter));
+	for (const bool bTickOnlyListener : { false, true })
+	{
+		REQUIRE(HttpServerModule->StartListener(LocalHttpServerPort) == HttpRouter);
+		CHECK(HttpServerModule->IsListening(LocalHttpServerPort, HttpRouter));
+		CHECK(!HttpServerModule->IsListening(OtherPort, OtherRouter));
+		CHECK(!HttpServerModule->IsListening(LocalHttpServerPort, OtherRouter));
+		FSocket* const Client = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+		REQUIRE(Client != nullptr);
+		ON_SCOPE_EXIT { SocketSubsystem->DestroySocket(Client); };
+		SendRequest(Client, TEXT("GET /explicit-listener HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+		FString Output;
+		for (int32 Index = 0; Index < 600 && !Output.Contains(TEXT("explicit-listener")); ++Index)
+		{
+			if (bTickOnlyListener)
+			{
+				HttpServerModule->TickListener(LocalHttpServerPort, TickFrequency);
+			}
+			else
+			{
+				HttpServerModule->Tick(TickFrequency);
+			}
+			Output += ReadAvailable(Client, 0.01f);
+		}
+		CHECK(Output.StartsWith(TEXT("HTTP/1.1 200")));
+		CHECK(Output.Contains(TEXT("explicit-listener")));
+		HttpServerModule->StopListener(LocalHttpServerPort);
+		HttpServerModule->StopListener(LocalHttpServerPort);
+		CHECK(!HttpServerModule->IsListening(LocalHttpServerPort, HttpRouter));
+		CHECK(HttpServerModule->GetHttpRouter(LocalHttpServerPort, true) == HttpRouter);
+		CHECK(!HttpServerModule->IsListening(LocalHttpServerPort, HttpRouter));
+	}
+	REQUIRE(HttpServerModule->StartListener(LocalHttpServerPort) == HttpRouter);
+	HttpServerModule->StopAllListeners();
+	CHECK(!HttpServerModule->IsListening(LocalHttpServerPort, HttpRouter));
+	HttpServerModule->StartAllListeners();
+	CHECK(HttpServerModule->IsListening(LocalHttpServerPort, HttpRouter));
+	CHECK(HttpServerModule->IsListening(OtherPort, OtherRouter));
+	CHECK(HttpServerModule->GetHttpRouter(LocalHttpServerPort, true) == HttpRouter);
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server individual stop closes pending connections and permits late responses", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	bool bStopInsideHandler = false;
+	bool bHandlerRan = false;
+	TWeakPtr<const FHttpConnectionLiveness> ConnectionLiveness;
+	FHttpResultCallback DeferredResponse;
+	HttpRouteHandle = HttpRouter->BindRoute(FHttpPath(TEXT("/stop-pending")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+	{
+		bHandlerRan = true;
+		CHECK(Request.ConnectionLiveness.IsSet());
+		if (!Request.ConnectionLiveness.IsSet())
+		{
+			return false;
+		}
+		ConnectionLiveness = Request.ConnectionLiveness.GetValue();
+		DeferredResponse = OnComplete;
+		CHECK(ConnectionLiveness.IsValid());
+		if (bStopInsideHandler)
+		{
+			HttpServerModule->StopListener(LocalHttpServerPort);
+			CHECK(!ConnectionLiveness.IsValid());
+			DeferredResponse(FHttpServerResponse::Ok());
+		}
+		return true;
+	}));
+	REQUIRE(HttpRouteHandle.IsValid());
+	ISocketSubsystem* const SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	enum class EStopMode { AfterHandler, InsideHandler, AfterGlobalStop };
+	for (const EStopMode StopMode : { EStopMode::AfterHandler, EStopMode::InsideHandler, EStopMode::AfterGlobalStop })
+	{
+		bStopInsideHandler = StopMode == EStopMode::InsideHandler;
+		bHandlerRan = false;
+		ConnectionLiveness.Reset();
+		DeferredResponse = nullptr;
+		REQUIRE(HttpServerModule->StartListener(LocalHttpServerPort) == HttpRouter);
+		FSocket* const Client = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+		REQUIRE(Client != nullptr);
+		ON_SCOPE_EXIT { SocketSubsystem->DestroySocket(Client); };
+		SendRequest(Client, TEXT("GET /stop-pending HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+		TickUntil(HttpServerModule, TickFrequency, 600, [&bHandlerRan]() { return bHandlerRan; });
+		REQUIRE(bHandlerRan);
+		if (!bStopInsideHandler)
+		{
+			if (StopMode == EStopMode::AfterGlobalStop)
+			{
+				HttpServerModule->StopAllListeners();
+				CHECK(ConnectionLiveness.IsValid());
+				CHECK(HttpServerModule->HasPendingListeners());
+			}
+			HttpServerModule->StopListener(LocalHttpServerPort);
+		}
+		CHECK(!ConnectionLiveness.IsValid());
+		CHECK(!HttpServerModule->IsListening(LocalHttpServerPort, HttpRouter));
+		CHECK(!HttpServerModule->HasPendingListeners());
+		REQUIRE(DeferredResponse);
+		DeferredResponse(FHttpServerResponse::Ok());
+		CHECK(WaitForServerClose(Client, HttpServerModule, TickFrequency, 60));
+	}
+}
+
+
+PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 #endif // UE_HTTP_SUPPORT_LOCAL_SERVER
