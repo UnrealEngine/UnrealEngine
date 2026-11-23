@@ -30,6 +30,14 @@ namespace UE::Editor::DataStorage
 	// Minimum gap between adjacent intervals. Below this, rebalancing is triggered.
 	constexpr int64 MinimumIntervalGap = 2;
 
+	// Part of the interval range a rebalance spreads the existing trees over. The rest is left for roots that appear later.
+	constexpr int64 RebalancedIntervalRange = MaxInterval / 2;
+
+	// Width of the range reserved for a new root, as a multiple of the type's initial gap. New roots share the half of the range a
+	// rebalance leaves free, so a wider range means fewer new roots fit before a rebalance. With the default gap this allows about
+	// 33 million direct children per new root and about 34 million new roots between rebalances.
+	constexpr int64 NewRootRangeScale = int64(1) << 26;
+
 	struct FIntervalResult
 	{
 		int64 Left = 0;
@@ -295,13 +303,37 @@ void FTedsRelationAdapter::ListTypes(TFunctionRef<void(RelationTypeHandle, const
 // FTedsHierarchicalRelationManager
 //
 
-void FTedsHierarchicalRelationManager::RegisterHierarchyMode(RelationTypeHandle Type, EHierarchyMode Mode, int64 InitialGap)
+void FTedsHierarchicalRelationManager::RegisterHierarchyMode(
+	RelationTypeHandle Type, EHierarchyMode Mode, int64 InitialGap, bool bExclusiveObject, const UScriptStruct* RelationTag)
 {
-	TypeSettings.Add(Type, { Mode, InitialGap });
+	TypeSettings.Add(Type, { Mode, InitialGap, bExclusiveObject });
 	if (Mode == EHierarchyMode::IntervalEncoded)
 	{
 		TypeVersions.Add(Type, 1u);  // Start at 1; 0 means "never stamped"
+		IntervalEncodedTypeTags.Add({ RelationTag, Type });
 	}
+	else if (Mode == EHierarchyMode::WalkOnly)
+	{
+		WalkOnlyTypeTags.Add({ RelationTag, Type });
+	}
+}
+
+bool FTedsHierarchicalRelationManager::ClaimRemovalObserver(EHierarchyMode Mode)
+{
+	bool* bClaimed = (Mode == EHierarchyMode::IntervalEncoded) ? &bIntervalEncodedRemovalObserverClaimed
+		: (Mode == EHierarchyMode::WalkOnly) ? &bWalkOnlyRemovalObserverClaimed
+		: nullptr;
+	if (!bClaimed || *bClaimed)
+	{
+		return false;
+	}
+	*bClaimed = true;
+	return true;
+}
+
+TConstArrayView<FTedsHierarchicalRelationManager::FTypeTag> FTedsHierarchicalRelationManager::GetTypeTags(EHierarchyMode Mode) const
+{
+	return (Mode == EHierarchyMode::IntervalEncoded) ? IntervalEncodedTypeTags : WalkOnlyTypeTags;
 }
 
 RowHandle FTedsHierarchicalRelationManager::FindRelationRow(RelationTypeHandle Type, RowHandle Subject) const
@@ -457,16 +489,36 @@ void FTedsHierarchicalRelationManager::InitializeHierarchyMetadata(
 	Metadata->Depth = AncestorDepth + 1;
 	Metadata->Root = Root;
 
+	// Subject is no longer a root, so it gives up the range reserved for its tree. Only a root with children has one, apart from a
+	// root that got a parent before the removal of its last child was handled, which keeps it until the next rebalance.
+	const bool bHasDescendants = Provider.HasRelationSubjects(Type, Subject);
+	if (bHasDescendants)
+	{
+		if (FTypeRootRanges* TypeRootRanges = RootRanges.Find(Type))
+		{
+			TypeRootRanges->Ranges.Remove(Subject);
+		}
+	}
+
 	int64 AncestorLeft = 0;
 	int64 AncestorRight = MaxInterval;
 
+	// A root's range is always current. A parent with a relation row may still wait for the rebalance after a move.
+	bool bAncestorIntervalCurrent = AncestorRelationRow == InvalidRowHandle;
 	if (AncestorRelationRow != InvalidRowHandle)
 	{
 		if (const FIntervalEncodedHierarchyMetadata* AncestorIntervalMeta = ReadIntervalMetadata(Provider, AncestorRelationRow))
 		{
 			AncestorLeft = AncestorIntervalMeta->IntervalLeft;
 			AncestorRight = AncestorIntervalMeta->IntervalRight;
+			bAncestorIntervalCurrent = AncestorIntervalMeta->IntervalVersion == TypeVersions.FindRef(Type);
 		}
+	}
+	else
+	{
+		const FRootRange Range = FindOrAddRootRange(Type, Object, SettingsPtr->InitialGap);
+		AncestorLeft = Range.Left;
+		AncestorRight = Range.Right;
 	}
 
 	// Find the rightmost existing sibling's interval to place the new descendant after it.
@@ -496,12 +548,13 @@ void FTedsHierarchicalRelationManager::InitializeHierarchyMetadata(
 	// Non-leaf reparent: existing children's intervals are stale relative to the new
 	// parent interval. Advance the type version so IsDescendantOf falls back to tree walk
 	// for stale rows until ProcessRebalancing restamps them at FrameEnd.
-	if (Provider.HasRelationSubjects(Type, Subject))
+	if (bHasDescendants)
 	{
 		++TypeVersions.FindOrAdd(Type);
 		MarkForRebalance(Type);
 	}
-	Metadata->IntervalVersion = TypeVersions.FindRef(Type);
+	// An interval inside a parent's stale interval is stale too, so the row stays unstamped and walks until the rebalance numbers it.
+	Metadata->IntervalVersion = bAncestorIntervalCurrent ? TypeVersions.FindRef(Type) : 0;
 
 	if (Interval.bNeedsRebalance)
 	{
@@ -513,11 +566,42 @@ void FTedsHierarchicalRelationManager::InitializeHierarchyMetadata(
 	}
 }
 
-void FTedsHierarchicalRelationManager::RemoveHierarchyMetadata(RelationTypeHandle Type, RowHandle Subject)
+void FTedsHierarchicalRelationManager::RemoveHierarchyMetadata(
+	ICoreProvider& Provider, RelationTypeHandle Type, RowHandle Subject, RowHandle Object)
 {
 	if (TMap<RowHandle, RowHandle>* TypeMap = SubjectToRelationRow.Find(Type))
 	{
-		TypeMap->Remove(Subject);
+		if (TypeMap->Contains(Subject))
+		{
+			RemapOrDetachSubject(Provider, Type, *TypeMap, Subject, Object);
+		}
+	}
+}
+
+void FTedsHierarchicalRelationManager::HandleRelationRowRemoved(
+	ICoreProvider& Provider,
+	RelationTypeHandle Type,
+	RowHandle Subject,
+	RowHandle Object,
+	RowHandle RelationRow)
+{
+	// Runs for every removal path, including DestroyRelation, so this is where a root's range goes once its last child is gone.
+	if (FTypeRootRanges* TypeRootRanges = RootRanges.Find(Type))
+	{
+		if (TypeRootRanges->Ranges.Contains(Object) && !Provider.HasRelationSubjects(Type, Object))
+		{
+			TypeRootRanges->Ranges.Remove(Object);
+		}
+	}
+
+	if (TMap<RowHandle, RowHandle>* TypeMap = SubjectToRelationRow.Find(Type))
+	{
+		// The entry is already gone after DestroyRelation, or belongs to a newer relation if Subject got a new parent since.
+		const RowHandle* MappedRelationRow = TypeMap->Find(Subject);
+		if (MappedRelationRow && *MappedRelationRow == RelationRow)
+		{
+			RemapOrDetachSubject(Provider, Type, *TypeMap, Subject, Object);
+		}
 	}
 }
 
@@ -560,10 +644,10 @@ static TOptional<bool> TryIntervalDescendantCheck(
 		? ReadMetadataFunction(AncestorRelationRow)
 		: nullptr;
 
-	// If the ancestor has a relation row but its metadata is missing, the data is corrupt.
+	// A relation row without metadata was removed and its cleanup hasn't run yet. The walk reads the relations as they are now.
 	if (AncestorRelationRow != InvalidRowHandle && !AncestorMetadata)
 	{
-		return false;
+		return {};
 	}
 
 	// Attempt O(1) interval containment when both version stamps match the current type version.
@@ -999,6 +1083,17 @@ void FTedsHierarchicalRelationManager::ProcessRebalancing(ICoreProvider& Provide
 
 	for (RelationTypeHandle Type : TypesNeedingRebalance)
 	{
+		// IsDescendantOf only uses intervals when a row has a single parent. With several parents a row can be reached twice, which
+		// the traversal would report as a cycle.
+		const FHierarchySettings* SettingsPtr = TypeSettings.Find(Type);
+		if (!SettingsPtr || !SettingsPtr->bExclusiveObject)
+		{
+			continue;
+		}
+
+		// Rows the rebalance doesn't reach, such as an orphaned subtree whose cleanup command hasn't run yet, walk until renumbered.
+		++TypeVersions.FindOrAdd(Type);
+
 		// Collect all unique hierarchy roots for this type by scanning all known subjects.
 		TSet<RowHandle> RootsToRebalance;
 
@@ -1010,30 +1105,47 @@ void FTedsHierarchicalRelationManager::ProcessRebalancing(ICoreProvider& Provide
 				{
 					continue;
 				}
-				const RowHandle RootRow = GetHierarchyRoot(Provider, Type, SubjectRow);
-				if (RootRow != InvalidRowHandle && Provider.IsRowAvailable(RootRow))
+				// A subject whose object has no relation row is a child of a root. The recorded Root can't be used here,
+				// since rows under a detached subtree still record the root of the tree they left.
+				const FMassRelationFragment* Relation = static_cast<const FMassRelationFragment*>(
+					Provider.GetColumnData(SubjectRelationRow, FMassRelationFragment::StaticStruct()));
+				const RowHandle ObjectRow = Relation ? RowHandle{ Relation->Object.AsNumber() } : InvalidRowHandle;
+				const bool bObjectIsRoot = ObjectRow != InvalidRowHandle && FindRelationRow(Type, ObjectRow) == InvalidRowHandle;
+				if (bObjectIsRoot && Provider.IsRowAvailable(ObjectRow))
 				{
-					RootsToRebalance.Add(RootRow);
+					RootsToRebalance.Add(ObjectRow);
 				}
 			}
 		}
 
+		TArray<RowHandle, TInlineAllocator<16>> RootsWithDescendants;
+		int64 TotalDescendantCount = 0;
 		for (RowHandle RootRow : RootsToRebalance)
 		{
-			// Interval encoding only exists for tree-shaped types, so a revisit here is a genuine cycle.
+			// Only types with a single parent per row get here, so a revisit is a genuine cycle.
 			const int32 DescendantCount = CountDescendants(Provider, Type, RootRow, /*bAssertOnRevisit*/ true);
-			if (DescendantCount == 0)
+			if (DescendantCount > 0)
 			{
-				continue;
+				RootsWithDescendants.Add(RootRow);
+				TotalDescendantCount += DescendantCount;
 			}
-
-			// Distribute intervals evenly across the full available range.
-			const int64 Gap = FMath::Max<int64>(
-				MinimumIntervalGap,
-				MaxInterval / (DescendantCount * 2 + 2));
-
-			AssignIntervals(Provider, Type, RootRow, 0, Gap);
 		}
+
+		// Number all trees of the type in one sequence, so rows of different trees never share an interval.
+		// Every row takes two gaps and every tree one more to close its range.
+		const int64 GapCount = FMath::Max<int64>(1, TotalDescendantCount * 2 + RootsWithDescendants.Num());
+		const int64 Gap = FMath::Max<int64>(MinimumIntervalGap, RebalancedIntervalRange / GapCount);
+
+		FTypeRootRanges& TypeRootRanges = RootRanges.FindOrAdd(Type);
+		TypeRootRanges.Ranges.Reset();
+		int64 RangeStart = 0;
+		for (RowHandle RootRow : RootsWithDescendants)
+		{
+			const int64 RangeEnd = AssignIntervals(Provider, Type, RootRow, RangeStart, Gap) + Gap;
+			TypeRootRanges.Ranges.Add(RootRow, FRootRange{ RangeStart, RangeEnd });
+			RangeStart = RangeEnd;
+		}
+		TypeRootRanges.NextRangeStart = RangeStart;
 	}
 
 	TypesNeedingRebalance.Empty();
@@ -1052,6 +1164,7 @@ int64 FTedsHierarchicalRelationManager::AssignIntervals(
 	struct FIntervalEntry
 	{
 		RowHandle Row;
+		int32 Depth;
 		bool bExiting;
 	};
 
@@ -1062,11 +1175,11 @@ int64 FTedsHierarchicalRelationManager::AssignIntervals(
 	FMemMark Mark(FMemStack::Get());
 	TSet<RowHandle, DefaultKeyFuncs<RowHandle>, FMemStackSetAllocator> VisitedRows;
 	TArray<FIntervalEntry, TMemStackAllocator<>> Stack;
-	Stack.Push({Row, false});
+	Stack.Push({Row, 0, false});
 
 	while (!Stack.IsEmpty())
 	{
-		const auto [CurrentRow, bExiting] = Stack.Pop();
+		const auto [CurrentRow, CurrentDepth, bExiting] = Stack.Pop();
 
 		// On exit, assign IntervalRight (only for non-root rows that have metadata).
 		if (bExiting)
@@ -1104,21 +1217,103 @@ int64 FTedsHierarchicalRelationManager::AssignIntervals(
 			{
 				CurrentInterval += Gap;
 				Metadata->IntervalLeft = CurrentInterval;
+				// Every row of the tree records the root it is numbered under and its depth below it.
+				Metadata->Root = Row;
+				Metadata->Depth = CurrentDepth;
 			}
 		}
 
 		// Push exit marker, then descendants in reverse order for left-to-right DFS.
-		Stack.Push({CurrentRow, true});
+		Stack.Push({CurrentRow, CurrentDepth, true});
 
 		TArray<RowHandle, TInlineAllocator<16>> DescendantRows;
 		Provider.ForEachRelationSubject(Type, CurrentRow, [&DescendantRows](RowHandle DescendantRow) { DescendantRows.Add(DescendantRow); });
 		for (int32 Index = DescendantRows.Num() - 1; Index >= 0; --Index)
 		{
-			Stack.Push({DescendantRows[Index], false});
+			Stack.Push({DescendantRows[Index], CurrentDepth + 1, false});
 		}
 	}
 
 	return CurrentInterval;
+}
+
+FTedsHierarchicalRelationManager::FRootRange FTedsHierarchicalRelationManager::FindOrAddRootRange(
+	RelationTypeHandle Type,
+	RowHandle Root,
+	int64 InitialGap)
+{
+	FTypeRootRanges& TypeRootRanges = RootRanges.FindOrAdd(Type);
+	FRootRange* Range = TypeRootRanges.Ranges.Find(Root);
+	if (!Range)
+	{
+		// Clamped so a large IntervalGap can't overflow the multiplication.
+		const int64 Width = FMath::Min(InitialGap, MaxInterval / NewRootRangeScale) * NewRootRangeScale;
+		const bool bFits = TypeRootRanges.NextRangeStart < MaxInterval - Width;
+		const int64 Right = bFits ? TypeRootRanges.NextRangeStart + Width : MaxInterval;
+		if (!bFits)
+		{
+			// The root gets whatever space is left, and a rebalance makes room for the roots after it.
+			MarkForRebalance(Type);
+		}
+		Range = &TypeRootRanges.Ranges.Add(Root, FRootRange{ TypeRootRanges.NextRangeStart, Right });
+		TypeRootRanges.NextRangeStart = Right;
+	}
+	return *Range;
+}
+
+void FTedsHierarchicalRelationManager::RemapOrDetachSubject(
+	ICoreProvider& Provider, RelationTypeHandle Type, TMap<RowHandle, RowHandle>& TypeMap, RowHandle Subject, RowHandle RemovedObject)
+{
+	// With several parents Subject can still have another one, which then holds its hierarchy metadata.
+	const FHierarchySettings* SettingsPtr = TypeSettings.Find(Type);
+	if (SettingsPtr && !SettingsPtr->bExclusiveObject)
+	{
+		RowHandle RemainingRelationRow = InvalidRowHandle;
+		Provider.ForEachRelationBySubject(Type, Subject,
+			[RemovedObject, &RemainingRelationRow](RowHandle RelationRow, RowHandle Object)
+			{
+				if (Object != RemovedObject)
+				{
+					RemainingRelationRow = RelationRow;
+				}
+			});
+		if (RemainingRelationRow != InvalidRowHandle)
+		{
+			TypeMap.Add(Subject, RemainingRelationRow);
+			return;
+		}
+	}
+
+	TypeMap.Remove(Subject);
+	RenumberDetachedSubtree(Provider, Type, Subject, SettingsPtr);
+}
+
+void FTedsHierarchicalRelationManager::RenumberDetachedSubtree(
+	ICoreProvider& Provider, RelationTypeHandle Type, RowHandle Subject, const FHierarchySettings* SettingsPtr)
+{
+	// IsDescendantOf only uses intervals when a row has a single parent. With several parents a row can be reached twice, which
+	// the traversal would report as a cycle.
+	const bool bUsesIntervals = SettingsPtr && SettingsPtr->Mode == EHierarchyMode::IntervalEncoded && SettingsPtr->bExclusiveObject;
+	if (!bUsesIntervals || !Provider.IsRowAvailable(Subject) || !Provider.HasRelationSubjects(Type, Subject))
+	{
+		return;
+	}
+
+	// Descendants of the detached row keep intervals inside its old parent's interval. Subject is a root now, so its subtree
+	// is spread over a range of its own, which leaves the rest of the type's intervals valid.
+	const int32 DescendantCount = CountDescendants(Provider, Type, Subject, /*bAssertOnRevisit*/ true);
+	const FRootRange Range = FindOrAddRootRange(Type, Subject, SettingsPtr->InitialGap);
+	const int64 Gap = (Range.Right - Range.Left) / (int64(DescendantCount) * 2 + 1);
+	if (Gap >= MinimumIntervalGap)
+	{
+		AssignIntervals(Provider, Type, Subject, Range.Left, Gap);
+	}
+	else
+	{
+		// The subtree doesn't fit the range, so its rows walk until the rebalance renumbers the whole type.
+		++TypeVersions.FindOrAdd(Type);
+		MarkForRebalance(Type);
+	}
 }
 
 } // namespace UE::Editor::DataStorage

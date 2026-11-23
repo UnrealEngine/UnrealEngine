@@ -9,6 +9,7 @@
 
 #if WITH_TESTS
 
+#include "Containers/Ticker.h"
 #include "Misc/AutomationTest.h"
 
 namespace UE::Editor::DataStorage::Tests
@@ -24,6 +25,7 @@ namespace UE::Editor::DataStorage::Tests
 		TArray<RowHandle> Rows;
 		TArray<QueryHandle> QueryHandles;
 		TArray<RelationTypeHandle> RegisteredRelationTypes;
+		FTSTicker::FDelegateHandle TickerHandle;
 		// Relation types and their tables can't be unregistered, so a test that needs a genuinely new one suffixes its
 		// name with this counter to stay meaningful when the spec runs more than once. Static so it survives the fixture
 		// being torn down and recreated.
@@ -44,6 +46,21 @@ namespace UE::Editor::DataStorage::Tests
 			RowHandle Row = TedsInterface->AddRow(TestTable);
 			Rows.Add(Row);
 			return Row;
+		}
+
+		void WaitFrames(int32 FrameCount, TFunction<void()> Then)
+		{
+			TSharedRef<int32> FramesLeft = MakeShared<int32>(FrameCount);
+			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([FramesLeft, Then](float)
+			{
+				--(*FramesLeft);
+				const bool bKeepTicking = *FramesLeft > 0;
+				if (!bKeepTicking)
+				{
+					Then();
+				}
+				return bKeepTicking;
+			}), 0.0f);
 		}
 
 		RelationTypeHandle RegisterSimpleRelation(const FName& Name, bool bExclusiveObject = false, EHierarchyMode HierarchyMode = EHierarchyMode::Disabled)
@@ -1571,6 +1588,412 @@ namespace UE::Editor::DataStorage::Tests
 					TestTrue("BC.Right < AB.Right", MetaBC->IntervalRight < MetaAB->IntervalRight);
 				}
 			});
+
+			It("IsDescendantOf ignores rows of another tree with the same shape", [this]()
+			{
+				RelationTypeHandle Type = RegisterSimpleRelation(TEXT("TestRel_IntervalTwoTrees"), true, EHierarchyMode::IntervalEncoded);
+				RowHandle RootA = CreateTestRow();
+				RowHandle MiddleA = CreateTestRow();
+				RowHandle LeafA = CreateTestRow();
+				RowHandle RootB = CreateTestRow();
+				RowHandle MiddleB = CreateTestRow();
+				RowHandle LeafB = CreateTestRow();
+
+				RowHandle RelationRowMiddleA = TedsInterface->CreateRelation(Type, MiddleA, RootA);
+				TedsInterface->CreateRelation(Type, LeafA, MiddleA);
+				TedsInterface->CreateRelation(Type, MiddleB, RootB);
+				RowHandle RelationRowLeafB = TedsInterface->CreateRelation(Type, LeafB, MiddleB);
+
+				// Each root reserves its own range, so trees of the same shape don't receive the same intervals.
+				const FIntervalEncodedHierarchyMetadata* MetadataMiddleA =
+					TedsInterface->GetColumn<FIntervalEncodedHierarchyMetadata>(RelationRowMiddleA);
+				const FIntervalEncodedHierarchyMetadata* MetadataLeafB =
+					TedsInterface->GetColumn<FIntervalEncodedHierarchyMetadata>(RelationRowLeafB);
+				if (TestNotNull("MetadataMiddleA exists", MetadataMiddleA) && TestNotNull("MetadataLeafB exists", MetadataLeafB))
+				{
+					const bool bLeafBBeforeMiddleA = MetadataLeafB->IntervalRight < MetadataMiddleA->IntervalLeft;
+					const bool bLeafBAfterMiddleA = MetadataLeafB->IntervalLeft > MetadataMiddleA->IntervalRight;
+					TestTrue("LeafB's interval lies outside MiddleA's interval", bLeafBBeforeMiddleA || bLeafBAfterMiddleA);
+				}
+
+				TestTrue("LeafA is descendant of MiddleA", TedsInterface->IsDescendantOf(Type, LeafA, MiddleA));
+				TestTrue("LeafB is descendant of MiddleB", TedsInterface->IsDescendantOf(Type, LeafB, MiddleB));
+				TestFalse("LeafB is not descendant of MiddleA", TedsInterface->IsDescendantOf(Type, LeafB, MiddleA));
+				TestFalse("LeafA is not descendant of MiddleB", TedsInterface->IsDescendantOf(Type, LeafA, MiddleB));
+			});
+
+			It("IsDescendantOf and IsAncestorOf query conditions ignore rows of another tree with the same shape", [this]()
+			{
+				RelationTypeHandle Type = RegisterSimpleRelation(TEXT("TestRel_QIntervalTwoTrees"), true, EHierarchyMode::IntervalEncoded);
+				RowHandle RootA = CreateTestRow();
+				RowHandle MiddleA = CreateTestRow();
+				RowHandle LeafA = CreateTestRow();
+				RowHandle RootB = CreateTestRow();
+				RowHandle MiddleB = CreateTestRow();
+				RowHandle LeafB = CreateTestRow();
+
+				TedsInterface->CreateRelation(Type, MiddleA, RootA);
+				TedsInterface->CreateRelation(Type, LeafA, MiddleA);
+				TedsInterface->CreateRelation(Type, MiddleB, RootB);
+				TedsInterface->CreateRelation(Type, LeafB, MiddleB);
+
+				using namespace Queries;
+				QueryHandle Query = RegisterTestQuery(
+					Select()
+					.Where()
+						.All<FTestColumnB>()
+						.IsDescendantOf(Type, MiddleA)
+					.Compile());
+
+				TArray<RowHandle> Results = RunQueryCollectRows(Query);
+				TestTrue("Contains LeafA", Results.Contains(LeafA));
+				TestFalse("Does not contain LeafB", Results.Contains(LeafB));
+				TestFalse("Does not contain MiddleB", Results.Contains(MiddleB));
+				TestFalse("Does not contain RootB", Results.Contains(RootB));
+
+				QueryHandle AncestorQuery = RegisterTestQuery(
+					Select()
+					.Where()
+						.All<FTestColumnB>()
+						.IsAncestorOf(Type, LeafA)
+					.Compile());
+
+				TArray<RowHandle> AncestorResults = RunQueryCollectRows(AncestorQuery);
+				TestTrue("Ancestors contain MiddleA", AncestorResults.Contains(MiddleA));
+				TestTrue("Ancestors contain RootA", AncestorResults.Contains(RootA));
+				TestFalse("Ancestors do not contain MiddleB", AncestorResults.Contains(MiddleB));
+				TestFalse("Ancestors do not contain RootB", AncestorResults.Contains(RootB));
+			});
+
+			LatentIt("IsDescendantOf follows a subtree moved to another tree after rebalancing", EAsyncExecution::TaskGraphMainTick,
+				[this](const FDoneDelegate Done)
+			{
+				RelationTypeHandle Type =
+					RegisterSimpleRelation(TEXT("TestRel_IntervalMovedSubtree"), true, EHierarchyMode::IntervalEncoded);
+				RowHandle RootA = CreateTestRow();
+				RowHandle MiddleA = CreateTestRow();
+				RowHandle LeafA = CreateTestRow();
+				RowHandle MovedA = CreateTestRow();
+				RowHandle MovedLeaf = CreateTestRow();
+				RowHandle RootB = CreateTestRow();
+				RowHandle MiddleB = CreateTestRow();
+				RowHandle LeafB = CreateTestRow();
+
+				TedsInterface->CreateRelation(Type, MiddleA, RootA);
+				TedsInterface->CreateRelation(Type, LeafA, MiddleA);
+				TedsInterface->CreateRelation(Type, MovedA, MiddleA);
+				RowHandle RelationRowMovedLeaf = TedsInterface->CreateRelation(Type, MovedLeaf, MovedA);
+				TedsInterface->CreateRelation(Type, MiddleB, RootB);
+				TedsInterface->CreateRelation(Type, LeafB, MiddleB);
+
+				// Moving a row with children queues the type for a rebalance at the end of the frame.
+				TedsInterface->DestroyRelation(Type, MovedA, MiddleA);
+				TedsInterface->CreateRelation(Type, MovedA, MiddleB);
+
+				WaitFrames(2, [this, Type, MiddleA, MiddleB, RootB, MovedLeaf, RelationRowMovedLeaf, Done]()
+				{
+					TestFalse("MovedLeaf is not descendant of MiddleA", TedsInterface->IsDescendantOf(Type, MovedLeaf, MiddleA));
+					TestTrue("MovedLeaf is descendant of MiddleB", TedsInterface->IsDescendantOf(Type, MovedLeaf, MiddleB));
+
+					const FIntervalEncodedHierarchyMetadata* Metadata =
+						TedsInterface->GetColumn<FIntervalEncodedHierarchyMetadata>(RelationRowMovedLeaf);
+					if (TestNotNull("MovedLeaf metadata exists", Metadata))
+					{
+						TestEqual("MovedLeaf's root is RootB", Metadata->Root, RootB);
+					}
+					Done.Execute();
+				});
+			});
+
+			It("IsDescendantOf excludes rows of a subtree detached from its parent", [this]()
+			{
+				RelationTypeHandle Type = RegisterSimpleRelation(TEXT("TestRel_IntervalDetached"), true, EHierarchyMode::IntervalEncoded);
+				RowHandle Root = CreateTestRow();
+				RowHandle Middle = CreateTestRow();
+				RowHandle Detached = CreateTestRow();
+				RowHandle DetachedLeaf = CreateTestRow();
+
+				TedsInterface->CreateRelation(Type, Middle, Root);
+				TedsInterface->CreateRelation(Type, Detached, Middle);
+				TedsInterface->CreateRelation(Type, DetachedLeaf, Detached);
+				TestTrue("DetachedLeaf is descendant of Middle before detaching",
+					TedsInterface->IsDescendantOf(Type, DetachedLeaf, Middle));
+
+				// Detaching renumbers the subtree, so DetachedLeaf no longer falls inside Middle's interval.
+				TedsInterface->DestroyRelation(Type, Detached, Middle);
+
+				TestFalse("DetachedLeaf is not descendant of Middle", TedsInterface->IsDescendantOf(Type, DetachedLeaf, Middle));
+				TestTrue("DetachedLeaf is descendant of Detached", TedsInterface->IsDescendantOf(Type, DetachedLeaf, Detached));
+			});
+
+			It("A subtree detached from its parent reports its depth below the detached row", [this]()
+			{
+				RelationTypeHandle Type =
+					RegisterSimpleRelation(TEXT("TestRel_IntervalDetachedDepth"), true, EHierarchyMode::IntervalEncoded);
+				RowHandle Root = CreateTestRow();
+				RowHandle Middle = CreateTestRow();
+				RowHandle Detached = CreateTestRow();
+				RowHandle DetachedLeaf = CreateTestRow();
+
+				TedsInterface->CreateRelation(Type, Middle, Root);
+				TedsInterface->CreateRelation(Type, Detached, Middle);
+				TedsInterface->CreateRelation(Type, DetachedLeaf, Detached);
+				TestEqual("DetachedLeaf's depth is 3 before detaching", TedsInterface->GetHierarchyDepth(Type, DetachedLeaf), 3);
+
+				TedsInterface->DestroyRelation(Type, Detached, Middle);
+
+				TestEqual("DetachedLeaf's depth is 1", TedsInterface->GetHierarchyDepth(Type, DetachedLeaf), 1);
+			});
+
+			It("A row created under a moved subtree before the rebalance is a descendant of the moved row", [this]()
+			{
+				RelationTypeHandle Type =
+					RegisterSimpleRelation(TEXT("TestRel_IntervalCreateUnderMoved"), true, EHierarchyMode::IntervalEncoded);
+				RowHandle OldRoot = CreateTestRow();
+				RowHandle OldParent = CreateTestRow();
+				RowHandle Moved = CreateTestRow();
+				RowHandle MovedChild = CreateTestRow();
+				RowHandle NewRoot = CreateTestRow();
+				RowHandle NewParent = CreateTestRow();
+				RowHandle NewLeaf = CreateTestRow();
+
+				TedsInterface->CreateRelation(Type, OldParent, OldRoot);
+				TedsInterface->CreateRelation(Type, Moved, OldParent);
+				TedsInterface->CreateRelation(Type, MovedChild, Moved);
+				TedsInterface->CreateRelation(Type, NewParent, NewRoot);
+
+				// Moving a row with children leaves MovedChild's interval stale until the rebalance at the end of the frame.
+				TedsInterface->DestroyRelation(Type, Moved, OldParent);
+				TedsInterface->CreateRelation(Type, Moved, NewParent);
+				TedsInterface->CreateRelation(Type, NewLeaf, MovedChild);
+
+				TestTrue("NewLeaf is descendant of Moved", TedsInterface->IsDescendantOf(Type, NewLeaf, Moved));
+				TestTrue("NewLeaf is descendant of NewParent", TedsInterface->IsDescendantOf(Type, NewLeaf, NewParent));
+			});
+
+			LatentIt("IsDescendantOf excludes rows of a detached subtree after the frame ends", EAsyncExecution::TaskGraphMainTick,
+				[this](const FDoneDelegate Done)
+			{
+				RelationTypeHandle Type =
+					RegisterSimpleRelation(TEXT("TestRel_IntervalDetachLatent"), true, EHierarchyMode::IntervalEncoded);
+				RowHandle Root = CreateTestRow();
+				RowHandle Middle = CreateTestRow();
+				RowHandle Detached = CreateTestRow();
+				RowHandle DetachedLeaf = CreateTestRow();
+
+				TedsInterface->CreateRelation(Type, Middle, Root);
+				TedsInterface->CreateRelation(Type, Detached, Middle);
+				RowHandle RelationRowDetachedLeaf = TedsInterface->CreateRelation(Type, DetachedLeaf, Detached);
+
+				// Detaching a row with children renumbers its subtree, which has to hold up past the end of the frame.
+				TedsInterface->DestroyRelation(Type, Detached, Middle);
+
+				WaitFrames(2, [this, Type, Middle, Detached, DetachedLeaf, RelationRowDetachedLeaf, Done]()
+				{
+					TestFalse("DetachedLeaf is not descendant of Middle", TedsInterface->IsDescendantOf(Type, DetachedLeaf, Middle));
+					TestTrue("DetachedLeaf is descendant of Detached", TedsInterface->IsDescendantOf(Type, DetachedLeaf, Detached));
+
+					// The detached subtree is numbered as a tree of its own.
+					const FIntervalEncodedHierarchyMetadata* Metadata =
+						TedsInterface->GetColumn<FIntervalEncodedHierarchyMetadata>(RelationRowDetachedLeaf);
+					if (TestNotNull("DetachedLeaf metadata exists", Metadata))
+					{
+						TestEqual("DetachedLeaf's root is Detached", Metadata->Root, Detached);
+					}
+					Done.Execute();
+				});
+			});
+
+			LatentIt("Detaching a subtree leaves the intervals of other trees unchanged", EAsyncExecution::TaskGraphMainTick,
+				[this](const FDoneDelegate Done)
+			{
+				RelationTypeHandle Type =
+					RegisterSimpleRelation(TEXT("TestRel_IntervalDetachLocal"), true, EHierarchyMode::IntervalEncoded);
+				RowHandle Root = CreateTestRow();
+				RowHandle Middle = CreateTestRow();
+				RowHandle Detached = CreateTestRow();
+				RowHandle DetachedLeaf = CreateTestRow();
+				RowHandle OtherRoot = CreateTestRow();
+				RowHandle Other = CreateTestRow();
+
+				TedsInterface->CreateRelation(Type, Middle, Root);
+				TedsInterface->CreateRelation(Type, Detached, Middle);
+				TedsInterface->CreateRelation(Type, DetachedLeaf, Detached);
+				RowHandle RelationRowOther = TedsInterface->CreateRelation(Type, Other, OtherRoot);
+
+				const FIntervalEncodedHierarchyMetadata* OtherMetadata =
+					TedsInterface->GetColumn<FIntervalEncodedHierarchyMetadata>(RelationRowOther);
+				if (!TestNotNull("Other metadata exists", OtherMetadata))
+				{
+					Done.Execute();
+					return;
+				}
+				const int64 OtherLeft = OtherMetadata->IntervalLeft;
+				const int64 OtherRight = OtherMetadata->IntervalRight;
+
+				// Only the detached subtree needs new intervals, so the tree under OtherRoot keeps its own.
+				TestTrue("Relation is destroyed", TedsInterface->DestroyRelation(Type, Detached, Middle));
+
+				WaitFrames(2, [this, RelationRowOther, OtherLeft, OtherRight, Done]()
+				{
+					const FIntervalEncodedHierarchyMetadata* Metadata =
+						TedsInterface->GetColumn<FIntervalEncodedHierarchyMetadata>(RelationRowOther);
+					if (TestNotNull("Other metadata exists after the detach", Metadata))
+					{
+						TestEqual("Other's left interval is unchanged", Metadata->IntervalLeft, OtherLeft);
+						TestEqual("Other's right interval is unchanged", Metadata->IntervalRight, OtherRight);
+					}
+					Done.Execute();
+				});
+			});
+
+			It("IsDescendantOf excludes rows of a subtree orphaned by removing its parent row", [this]()
+			{
+				// CleanUp is the default policy, so removing Parent only destroys the relation rows it takes part in.
+				RelationTypeHandle Type = RegisterSimpleRelation(TEXT("TestRel_IntervalOrphan"), true, EHierarchyMode::IntervalEncoded);
+				RowHandle Root = CreateTestRow();
+				RowHandle Top = CreateTestRow();
+				RowHandle Parent = CreateTestRow();
+				RowHandle Orphan = CreateTestRow();
+				RowHandle OrphanLeaf = CreateTestRow();
+
+				TedsInterface->CreateRelation(Type, Top, Root);
+				TedsInterface->CreateRelation(Type, Parent, Top);
+				TedsInterface->CreateRelation(Type, Orphan, Parent);
+				TedsInterface->CreateRelation(Type, OrphanLeaf, Orphan);
+				TestTrue("OrphanLeaf is descendant of Top before removing Parent", TedsInterface->IsDescendantOf(Type, OrphanLeaf, Top));
+
+				// Removing Parent detaches Orphan, so OrphanLeaf no longer falls inside Top's interval.
+				TedsInterface->RemoveRow(Parent);
+				Rows.Remove(Parent);
+
+				TestFalse("Orphan has no parent", TedsInterface->HasRelationObject(Type, Orphan));
+				TestFalse("OrphanLeaf is not descendant of Top", TedsInterface->IsDescendantOf(Type, OrphanLeaf, Top));
+				TestTrue("OrphanLeaf is descendant of Orphan", TedsInterface->IsDescendantOf(Type, OrphanLeaf, Orphan));
+			});
+
+			It("Removing a parent detaches its child when the child's relation row takes part in another hierarchy", [this]()
+			{
+				// Outer is registered first, so a lookup that stops at the first matching tag picks it over Inner.
+				RelationTypeHandle Outer =
+					RegisterSimpleRelation(TEXT("TestRel_IntervalSharedTagOuter"), true, EHierarchyMode::IntervalEncoded);
+				RelationTypeHandle Inner =
+					RegisterSimpleRelation(TEXT("TestRel_IntervalSharedTagInner"), true, EHierarchyMode::IntervalEncoded);
+				RowHandle Parent = CreateTestRow();
+				RowHandle Child = CreateTestRow();
+				RowHandle Leaf = CreateTestRow();
+				RowHandle OuterObject = CreateTestRow();
+
+				RowHandle RelationRowChild = TedsInterface->CreateRelation(Inner, Child, Parent);
+				TedsInterface->CreateRelation(Inner, Leaf, Child);
+				// Taking part in Outer gives Child's relation row the Outer tag next to its own Inner tag.
+				TedsInterface->CreateRelation(Outer, RelationRowChild, OuterObject);
+				TestEqual("Leaf's depth is 2 before removing Parent", TedsInterface->GetHierarchyDepth(Inner, Leaf), 2);
+
+				TedsInterface->RemoveRow(Parent);
+				Rows.Remove(Parent);
+
+				TestFalse("Child has no parent", TedsInterface->HasRelationObject(Inner, Child));
+				TestEqual("Leaf's depth is 1", TedsInterface->GetHierarchyDepth(Inner, Leaf), 1);
+				TestEqual("Leaf's root is Child", TedsInterface->GetHierarchyRoot(Inner, Leaf), Child);
+			});
+
+			It("DestroyRelation with an object that isn't the parent leaves the hierarchy unchanged", [this]()
+			{
+				RelationTypeHandle Type = RegisterSimpleRelation(TEXT("TestRel_IntervalWrongObj"), true, EHierarchyMode::IntervalEncoded);
+				RowHandle Root = CreateTestRow();
+				RowHandle Parent = CreateTestRow();
+				RowHandle Child = CreateTestRow();
+				RowHandle Leaf = CreateTestRow();
+				RowHandle Unrelated = CreateTestRow();
+
+				TedsInterface->CreateRelation(Type, Parent, Root);
+				TedsInterface->CreateRelation(Type, Child, Parent);
+				TedsInterface->CreateRelation(Type, Leaf, Child);
+
+				TestFalse("Nothing is destroyed", TedsInterface->DestroyRelation(Type, Child, Unrelated));
+
+				TestTrue("Child keeps its parent", TedsInterface->HasRelation(Type, Child, Parent));
+				TestTrue("Child is descendant of Parent", TedsInterface->IsDescendantOf(Type, Child, Parent));
+				TestTrue("Leaf is descendant of Parent", TedsInterface->IsDescendantOf(Type, Leaf, Parent));
+				TestTrue("Leaf is descendant of Root", TedsInterface->IsDescendantOf(Type, Leaf, Root));
+			});
+
+			It("Detaching a subtree in which a row has two parents succeeds", [this]()
+			{
+				RelationTypeHandle Type =
+					RegisterSimpleRelation(TEXT("TestRel_IntervalTwoParents"), false, EHierarchyMode::IntervalEncoded);
+				RowHandle Root = CreateTestRow();
+				RowHandle Detached = CreateTestRow();
+				RowHandle ParentA = CreateTestRow();
+				RowHandle ParentB = CreateTestRow();
+				RowHandle SharedChild = CreateTestRow();
+
+				TedsInterface->CreateRelation(Type, Detached, Root);
+				TedsInterface->CreateRelation(Type, ParentA, Detached);
+				TedsInterface->CreateRelation(Type, ParentB, Detached);
+				TedsInterface->CreateRelation(Type, SharedChild, ParentA);
+				TedsInterface->CreateRelation(Type, SharedChild, ParentB);
+				TestTrue("SharedChild has both parents",
+					TedsInterface->HasRelation(Type, SharedChild, ParentA) && TedsInterface->HasRelation(Type, SharedChild, ParentB));
+
+				TestTrue("Relation is destroyed", TedsInterface->DestroyRelation(Type, Detached, Root));
+
+				TestTrue("SharedChild is descendant of Detached", TedsInterface->IsDescendantOf(Type, SharedChild, Detached));
+				TestFalse("SharedChild is not descendant of Root", TedsInterface->IsDescendantOf(Type, SharedChild, Root));
+			});
+
+			It("Registering a hierarchical relation type again leaves its interval version alone", [this]()
+			{
+				RelationTypeHandle Type =
+					RegisterSimpleRelation(TEXT("TestRel_IntervalReregister"), true, EHierarchyMode::IntervalEncoded);
+				RowHandle OldRoot = CreateTestRow();
+				RowHandle OldParent = CreateTestRow();
+				RowHandle Moved = CreateTestRow();
+				RowHandle MovedLeaf = CreateTestRow();
+				RowHandle NewRoot = CreateTestRow();
+				RowHandle NewParent = CreateTestRow();
+
+				TedsInterface->CreateRelation(Type, OldParent, OldRoot);
+				TedsInterface->CreateRelation(Type, Moved, OldParent);
+				TedsInterface->CreateRelation(Type, MovedLeaf, Moved);
+				TedsInterface->CreateRelation(Type, NewParent, NewRoot);
+
+				// Moving a row with children bumps the version, so MovedLeaf walks the parent chain until the next rebalance.
+				TedsInterface->DestroyRelation(Type, Moved, OldParent);
+				TedsInterface->CreateRelation(Type, Moved, NewParent);
+				TestTrue("MovedLeaf is descendant of NewParent before registering again",
+					TedsInterface->IsDescendantOf(Type, MovedLeaf, NewParent));
+
+				TestEqual("Registering again returns the same handle",
+					RegisterSimpleRelation(TEXT("TestRel_IntervalReregister"), true, EHierarchyMode::IntervalEncoded), Type);
+
+				TestTrue("MovedLeaf is descendant of NewParent after registering again",
+					TedsInterface->IsDescendantOf(Type, MovedLeaf, NewParent));
+			});
+
+			LatentIt("Rebalancing an interval encoded type in which a row has two parents succeeds", EAsyncExecution::TaskGraphMainTick,
+				[this](const FDoneDelegate Done)
+			{
+				RelationTypeHandle Type =
+					RegisterSimpleRelation(TEXT("TestRel_IntervalTwoParentsRebalance"), false, EHierarchyMode::IntervalEncoded);
+				RowHandle Root = CreateTestRow();
+				RowHandle ParentA = CreateTestRow();
+				RowHandle ParentB = CreateTestRow();
+				RowHandle SharedChild = CreateTestRow();
+
+				TedsInterface->CreateRelation(Type, SharedChild, ParentA);
+				TedsInterface->CreateRelation(Type, SharedChild, ParentB);
+				TedsInterface->CreateRelation(Type, ParentB, Root);
+				// ParentA already has a child, so giving it a parent marks the type for rebalance at the end of the frame.
+				TedsInterface->CreateRelation(Type, ParentA, Root);
+
+				WaitFrames(2, [this, Type, Root, SharedChild, Done]()
+				{
+					TestTrue("SharedChild is descendant of Root", TedsInterface->IsDescendantOf(Type, SharedChild, Root));
+					Done.Execute();
+				});
+			});
 		});
 
 		// ===== SetRelation deferred API =====
@@ -2854,6 +3277,33 @@ namespace UE::Editor::DataStorage::Tests
 				TestFalse("Leaf excluded", Results.Contains(Diamond.Leaf));
 				TestFalse("Unrelated excluded", Results.Contains(Unrelated));
 			});
+
+			It("A row that loses one of two parents keeps its root and depth", [this]()
+			{
+				RelationTypeHandle Type = RegisterSimpleRelation(TEXT("TestRel_LoseOneParent"), false, EHierarchyMode::WalkOnly);
+				RowHandle Root = CreateTestRow();
+				RowHandle ParentA = CreateTestRow();
+				RowHandle ParentB = CreateTestRow();
+				RowHandle Destroyed = CreateTestRow();
+				RowHandle Removed = CreateTestRow();
+
+				// The relation created last holds a row's hierarchy metadata, so each row starts out mapped to its ParentB relation.
+				TedsInterface->CreateRelation(Type, ParentA, Root);
+				TedsInterface->CreateRelation(Type, Destroyed, ParentA);
+				TedsInterface->CreateRelation(Type, Destroyed, ParentB);
+				TedsInterface->CreateRelation(Type, Removed, ParentA);
+				TedsInterface->CreateRelation(Type, Removed, ParentB);
+
+				TestTrue("Relation is destroyed", TedsInterface->DestroyRelation(Type, Destroyed, ParentB));
+				TestEqual("Destroyed's root is Root", TedsInterface->GetHierarchyRoot(Type, Destroyed), Root);
+				TestEqual("Destroyed's depth is 2", TedsInterface->GetHierarchyDepth(Type, Destroyed), 2);
+
+				// Removing ParentB removes its relation rows without going through DestroyRelation.
+				TedsInterface->RemoveRow(ParentB);
+				Rows.Remove(ParentB);
+				TestEqual("Removed's root is Root", TedsInterface->GetHierarchyRoot(Type, Removed), Root);
+				TestEqual("Removed's depth is 2", TedsInterface->GetHierarchyDepth(Type, Removed), 2);
+			});
 		});
 
 		// ===================================================================
@@ -3428,6 +3878,9 @@ namespace UE::Editor::DataStorage::Tests
 
 		AfterEach([this]()
 		{
+			FTSTicker::RemoveTicker(TickerHandle);
+			TickerHandle.Reset();
+
 			for (RowHandle Row : Rows)
 			{
 				TedsInterface->RemoveRow(Row);

@@ -1125,6 +1125,13 @@ UE::Editor::DataStorage::RelationTypeHandle UEditorDataStorage::RegisterRelation
 		return InvalidRelationTypeHandle;
 	}
 
+	// The type and its queries already exist, and setting it up again would reset its interval version.
+	const RelationTypeHandle ExistingHandle = Environment->GetRelationAdapter().FindRelationType(Params.Name);
+	if (ExistingHandle != InvalidRelationTypeHandle)
+	{
+		return ExistingHandle;
+	}
+
 	const RelationTypeHandle Handle = Environment->GetRelationAdapter().RegisterRelationType(
 		*ActiveEditorEntityManager, Environment->GetTableManager(), Params);
 
@@ -1135,7 +1142,81 @@ UE::Editor::DataStorage::RelationTypeHandle UEditorDataStorage::RegisterRelation
 
 	if (Params.Traits.HierarchyMode != EHierarchyMode::Disabled)
 	{
-		Environment->GetHierarchicalRelationManager().RegisterHierarchyMode(Handle, Params.Traits.HierarchyMode, Params.Traits.IntervalGap);
+		using namespace UE::Editor::DataStorage::Queries;
+
+		const EHierarchyMode Mode = Params.Traits.HierarchyMode;
+		FTedsHierarchicalRelationManager& HierarchyManager = Environment->GetHierarchicalRelationManager();
+		HierarchyManager.RegisterHierarchyMode(Handle, Mode, Params.Traits.IntervalGap, Params.Traits.Object.bExclusive,
+			Environment->GetRelationAdapter().GetRelationTag(Handle));
+
+		// Destruction policies remove relation rows without going through DestroyRelation, so their hierarchy metadata is cleaned up here.
+		// CleanUp and Cascade remove the relation rows of a removed participant. Orphan doesn't remove them yet, so they never get here.
+		// One observer per metadata column serves every hierarchical type of that mode.
+		if (HierarchyManager.ClaimRemovalObserver(Mode))
+		{
+			const bool bIntervalEncoded = Mode == EHierarchyMode::IntervalEncoded;
+			const UScriptStruct* MetadataStruct = bIntervalEncoded
+				? FIntervalEncodedHierarchyMetadata::StaticStruct()
+				: FWalkOnlyHierarchyMetadata::StaticStruct();
+
+			struct FRemovedHierarchyRelation
+			{
+				RowHandle Subject;
+				RowHandle Object;
+				RowHandle RelationRow;
+			};
+
+			RegisterQuery(
+				Select(
+					bIntervalEncoded ? TEXT("Remove IntervalEncoded hierarchy metadata") : TEXT("Remove WalkOnly hierarchy metadata"),
+					FObserver(FObserver::EEvent::Remove, MetadataStruct),
+					[this, Mode](IQueryContext& Context, const RowHandle* Rows)
+					{
+						// All rows of a batch share a table. A relation row carries its own relation tag and the tag of each relation it
+						// takes part in, so more than one type can match. Only the type a row belongs to has it mapped, and
+						// HandleRelationRowRemoved leaves the others alone.
+						const TConstArrayView<FTedsHierarchicalRelationManager::FTypeTag> TypeTags =
+							Environment->GetHierarchicalRelationManager().GetTypeTags(Mode);
+						TArrayView<FRemovedHierarchyRelation> RemovedRelations;
+						for (const FTedsHierarchicalRelationManager::FTypeTag& TypeTag : TypeTags)
+						{
+							if (Context.HasColumn(TypeTag.Tag))
+							{
+								if (RemovedRelations.IsEmpty())
+								{
+									const FMassRelationFragment* Relation =
+										static_cast<const FMassRelationFragment*>(Context.GetColumn(FMassRelationFragment::StaticStruct()));
+									const int32 RowCount = static_cast<int32>(Context.GetRowCount());
+									RemovedRelations =
+										Environment->GetScratchBuffer().AllocateUninitializedArray<FRemovedHierarchyRelation>(RowCount);
+									const RowHandle* RowIt = Rows;
+									for (FRemovedHierarchyRelation& RemovedRelation : RemovedRelations)
+									{
+										RemovedRelation.Subject = RowHandle{ Relation->Subject.AsNumber() };
+										RemovedRelation.Object = RowHandle{ Relation->Object.AsNumber() };
+										RemovedRelation.RelationRow = *RowIt;
+										++Relation;
+										++RowIt;
+									}
+								}
+
+								// Deferred until the removal is flushed, so the relation data the manager reads is settled. Commands
+								// queued earlier in the same flush still see the orphaned rows numbered under their former ancestors.
+								Context.PushCommand([this, Type = TypeTag.Type, RemovedRelations]()
+								{
+									FTedsHierarchicalRelationManager& Manager = Environment->GetHierarchicalRelationManager();
+									for (const FRemovedHierarchyRelation& RemovedRelation : RemovedRelations)
+									{
+										Manager.HandleRelationRowRemoved(
+											*this, Type, RemovedRelation.Subject, RemovedRelation.Object, RemovedRelation.RelationRow);
+									}
+								});
+							}
+						}
+					})
+				.ReadOnly(FMassRelationFragment::StaticStruct())
+				.Compile());
+		}
 	}
 
 	// Generate optional change-notification columns and register FrameEnd cleanup processors.
@@ -1440,18 +1521,19 @@ bool UEditorDataStorage::DestroyRelation(
 
 	const UE::Mass::FTypeHandle MassHandle = Environment->GetRelationAdapter().GetMassHandle(Type);
 
-	// Clean up hierarchy metadata mapping before destroying the relation
-	if (Environment->GetRelationAdapter().IsHierarchical(Type))
-	{
-		Environment->GetHierarchicalRelationManager().RemoveHierarchyMetadata(Type, Subject);
-	}
-
 	const bool bDestroyed = ActiveEditorEntityManager->GetRelationManager().DestroyRelationInstance(
 		MassHandle, FMassEntityHandle::FromNumber(Subject.AsNumber()), FMassEntityHandle::FromNumber(Object.AsNumber()));
 
-	// Stamp change-notification columns on participant rows if the relation was actually destroyed.
 	if (bDestroyed)
 	{
+		// The removal observer cleans up the hierarchy metadata too, but only once its command is flushed, so this keeps
+		// the hierarchy correct right away.
+		if (Environment->GetRelationAdapter().IsHierarchical(Type))
+		{
+			Environment->GetHierarchicalRelationManager().RemoveHierarchyMetadata(*this, Type, Subject, Object);
+		}
+
+		// Stamp change-notification columns on participant rows.
 		if (const UScriptStruct* SubjectChanged = Environment->GetRelationAdapter().GetSubjectChangedColumn(Type))
 		{
 			if (IsRowAssigned(Subject))

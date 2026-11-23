@@ -131,7 +131,8 @@ struct FTedsRelationTraits
 
 	/**
 	 * Initial gap between interval values for new nodes.
-	 * Larger gaps allow more insertions before rebalancing is needed.
+	 * Larger gaps leave more room to insert between siblings before rebalancing is needed. Every new root reserves a range
+	 * proportional to this gap, so larger gaps also mean fewer new roots fit between rebalances.
 	 * Only used when HierarchyMode is IntervalEncoded.
 	 */
 	int64 IntervalGap = 1000;

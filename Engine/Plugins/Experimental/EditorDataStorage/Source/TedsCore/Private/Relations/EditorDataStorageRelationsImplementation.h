@@ -83,8 +83,20 @@ namespace UE::Editor::DataStorage
 			RowHandle Subject,
 			RowHandle Object);
 
-		/** Clean up hierarchy metadata when a relation is destroyed. */
-		void RemoveHierarchyMetadata(RelationTypeHandle Type, RowHandle Subject);
+		/**
+		 * Clean up hierarchy metadata when a relation is destroyed. Call only after the relation was actually destroyed.
+		 * Detaching a row that has descendants renumbers them as a tree of their own. A Subject that still has another object keeps
+		 * its metadata through the relation to that object.
+		 */
+		void RemoveHierarchyMetadata(ICoreProvider& Provider, RelationTypeHandle Type, RowHandle Subject, RowHandle Object);
+
+		/**
+		 * Clean up hierarchy metadata for a relation row that was destroyed by any path, including the destruction policy of a removed
+		 * participant row. Leaves Subject's metadata alone when Subject no longer maps to RelationRow. Releases the range of a root
+		 * Object that has no children left.
+		 */
+		void HandleRelationRowRemoved(
+			ICoreProvider& Provider, RelationTypeHandle Type, RowHandle Subject, RowHandle Object, RowHandle RelationRow);
 
 		/**
 		 * Check if Descendant reaches Ancestor by walking the object edges. Works on any relation type.
@@ -156,8 +168,24 @@ namespace UE::Editor::DataStorage
 		/** Rebalance intervals for all marked types. Called at frame end. */
 		void ProcessRebalancing(ICoreProvider& Provider);
 
-		/** Register the hierarchy mode and initial gap for a relation type. */
-		void RegisterHierarchyMode(RelationTypeHandle Type, EHierarchyMode Mode, int64 InitialGap);
+		/**
+		 * Register the hierarchy mode and initial gap for a relation type, whether a row can have only one object, and the tag its
+		 * relation rows carry.
+		 */
+		void RegisterHierarchyMode(
+			RelationTypeHandle Type, EHierarchyMode Mode, int64 InitialGap, bool bExclusiveObject, const UScriptStruct* RelationTag);
+
+		/** Returns true only the first time it's called for Mode, so the removal observer of that mode's metadata column is registered once. */
+		bool ClaimRemovalObserver(EHierarchyMode Mode);
+
+		struct FTypeTag
+		{
+			const UScriptStruct* Tag = nullptr;
+			RelationTypeHandle Type = InvalidRelationTypeHandle;
+		};
+
+		/** Relation tags of every hierarchical type of Mode, in registration order. */
+		TConstArrayView<FTypeTag> GetTypeTags(EHierarchyMode Mode) const;
 
 	private:
 		RowHandle FindRelationRow(RelationTypeHandle Type, RowHandle Subject) const;
@@ -191,7 +219,10 @@ namespace UE::Editor::DataStorage
 			bool bAssertOnRevisit,
 			ICoreProvider::FRelationTraversalCallback& Callback) const;
 
-		/** Assign interval [Left, Right] values to all nodes in a subtree via DFS. Returns the next available interval. */
+		/**
+		 * Assign interval [Left, Right] values to all nodes of the tree under the root Row via DFS, and record Row as their root and their depth below it.
+		 * Returns the last assigned interval.
+		 */
 		int64 AssignIntervals(
 			ICoreProvider& Provider,
 			RelationTypeHandle Type,
@@ -199,15 +230,56 @@ namespace UE::Editor::DataStorage
 			int64 StartInterval,
 			int64 Gap);
 
+		/** Interval range reserved for the tree under a root. The intervals of the root's descendants lie strictly inside it. */
+		struct FRootRange
+		{
+			int64 Left = 0;
+			int64 Right = 0;
+		};
+
+		/** Return the range of the tree under Root, reserving one after all existing ranges when Root has none yet. */
+		FRootRange FindOrAddRootRange(RelationTypeHandle Type, RowHandle Root, int64 InitialGap);
+
 		// (RelationType, SubjectRow) -> RelationRow lookup for hierarchy metadata.
 		TMap<RelationTypeHandle, TMap<RowHandle, RowHandle>> SubjectToRelationRow;
+
+		struct FTypeRootRanges
+		{
+			TMap<RowHandle, FRootRange> Ranges;
+			// Right end of the last reserved range, where the range of the next new root starts.
+			int64 NextRangeStart = 0;
+		};
+		// Roots have no relation row to hold an interval, so the ranges of their trees are tracked per type here.
+		TMap<RelationTypeHandle, FTypeRootRanges> RootRanges;
 
 		struct FHierarchySettings
 		{
 			EHierarchyMode Mode = EHierarchyMode::Disabled;
 			int64 InitialGap = 1000;
+			// Copy of the relation type's Object.bExclusive, set once at registration, so the manager doesn't need the adapter.
+			bool bExclusiveObject = false;
 		};
 		TMap<RelationTypeHandle, FHierarchySettings> TypeSettings;
+
+		// The relation tag of every hierarchical type per mode, so a removal observer can tell which type a table holds.
+		TArray<FTypeTag> WalkOnlyTypeTags;
+		TArray<FTypeTag> IntervalEncodedTypeTags;
+		bool bWalkOnlyRemovalObserverClaimed = false;
+		bool bIntervalEncodedRemovalObserverClaimed = false;
+
+		/**
+		 * Map Subject to its relation with another object than RemovedObject. When it has none left, drop the mapping and renumber
+		 * Subject's descendants as a tree of their own.
+		 */
+		void RemapOrDetachSubject(
+			ICoreProvider& Provider, RelationTypeHandle Type, TMap<RowHandle, RowHandle>& TypeMap, RowHandle Subject, RowHandle RemovedObject);
+
+		/**
+		 * Renumber the descendants of a row that lost its parent inside a new root range for that row. When the subtree doesn't fit,
+		 * its rows walk the parent chain until the next rebalance.
+		 */
+		void RenumberDetachedSubtree(
+			ICoreProvider& Provider, RelationTypeHandle Type, RowHandle Subject, const FHierarchySettings* SettingsPtr);
 
 		// Per-type interval version counters. Starts at 1; 0 means "never stamped" (always falls back to walk).
 		TMap<RelationTypeHandle, uint32> TypeVersions;
