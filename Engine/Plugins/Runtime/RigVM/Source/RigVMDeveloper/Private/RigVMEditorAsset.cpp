@@ -1992,11 +1992,30 @@ void IRigVMEditorAssetInterface::DecrementVMRecompileBracket()
 			RecompileVMIfRequired();
 		}
 		VMRecompilationBracket = 0;
+
+		// The refresh runs here, so a direct call closes the bracket the same way as the bracket-closed graph notification.
+		FlushPendingStructuralRefresh();
 	}
 	else if (VMRecompilationBracket > 0)
 	{
 		VMRecompilationBracket--;
 	}
+}
+
+void IRigVMEditorAssetInterface::FlushPendingStructuralRefresh()
+{
+	if (!bMarkBlueprintAsStructurallyModifiedPending)
+	{
+		return;
+	}
+
+	// Clear the flag first, so a bracket that the refresh opens and closes does not run the refresh again.
+	bMarkBlueprintAsStructurallyModifiedPending = false;
+
+	// RecompileVM already updates the status, so the refresh does not dirty it again.
+	const bool bSkipDirty = !bVMRecompilationRequired;
+	FGuardSkipDirtyBlueprintStatus DoNotDirtyStatus(GetObject(), bSkipDirty);
+	MarkAssetAsStructurallyModified(bSkipDirtyBlueprintStatus);
 }
 
 void IRigVMEditorAssetInterface::SetEditingLocked(bool InEditingLocked)
@@ -3598,11 +3617,15 @@ void IRigVMEditorAssetInterface::HandleModifiedEvent(ERigVMGraphNotifType InNoti
 			case ERigVMGraphNotifType::InteractionBracketCanceled:
 			{
 				DecrementVMRecompileBracket();
-				
-				// RecompileVM already updates the status, no need to dirty it again
-				const bool bSkipDirty = !bVMRecompilationRequired;
-				FGuardSkipDirtyBlueprintStatus DoNotDirtyStatus(GetObject(), bSkipDirty);
-				MarkBlueprintAsStructurallyModified();
+				if (VMRecompilationBracket > 0)
+				{
+					// An outer bracket is still open, so its close runs the refresh.
+					bMarkBlueprintAsStructurallyModifiedPending = true;
+				}
+				else
+				{
+					FlushPendingStructuralRefresh();
+				}
 				break;
 			}
 			case ERigVMGraphNotifType::PinDefaultValueChanged:
