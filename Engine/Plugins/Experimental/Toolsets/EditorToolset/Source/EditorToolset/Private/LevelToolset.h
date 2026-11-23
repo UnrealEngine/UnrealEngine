@@ -61,6 +61,17 @@ struct FActorSearchFilter
 	 *  (e.g. "/Game/DataLayers/Audio"). */
 	UPROPERTY()
 	FString DataLayer;
+
+	/** If set, returns the actors saved in the level at this path instead of the scene's, without loading the
+	 *  level or its actors. The actors of the levels it places aren't included. Can't be combined with Root, Tag,
+	 *  CollisionChannels or bLoadedOnly. */
+	UPROPERTY()
+	FString LevelPackage;
+
+	/** If true, only returns loaded actors, without reading the descriptors of unloaded World Partition actors. Can't be
+	 *  combined with LevelPackage, which reads saved actors. */
+	UPROPERTY()
+	bool bLoadedOnly = false;
 };
 
 /** The folders that one owner holds, as the outliner shows them. */
@@ -140,7 +151,8 @@ public:
 
 	/**
 	 * Searches the scene for actors that match specific criteria. Actors removed from the scene
-	 * are not returned, even before the level is saved.
+	 * are not returned, even before the level is saved, unless Filter.LevelPackage is set, which
+	 * reads the level's saved state.
 	 * @param Filter The search criteria. Defaults to matching every actor in the level.
 	 * @return The actor descriptors that match the criteria.
 	 */
@@ -397,6 +409,14 @@ public:
 	static bool IsLevelInstanceLoaded(AActor* LevelInstance);
 
 	/**
+	 * Returns the level a level instance places, loaded or not, without loading it.
+	 * @param LevelInstance The descriptor of the level instance, such as one FindActors returns.
+	 * @return The long package name of its level. Raises if the actor is not a level instance or places no level.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "LevelToolset")
+	static FString GetLevelInstanceLevel(const FActorDesc& LevelInstance);
+
+	/**
 	 * Returns the level instance that directly contains an actor, loaded or not.
 	 * @param Actor The descriptor of the actor whose containing level instance to look up.
 	 * @return The descriptor of the containing level instance. Raises if the actor is not inside
@@ -551,6 +571,14 @@ private:
 	 *  criteria. Empty for non-partitioned levels. */
 	static TArray<FActorDesc> QueryUnloadedActors(
 		const FString& Name, UClass* ActorType, const FBox& Bounds, const FString& DataLayer);
+
+	/** Returns descriptors for the actors saved in a level, read from disk, that match the criteria. */
+	static TArray<FActorDesc> QuerySavedLevelActors(
+		const FString& LevelPackage, const FString& Name, UClass* ActorType, const FBox& Bounds, const FString& DataLayer);
+
+	/** Returns the descriptors that match the criteria, the ones a descriptor can answer without a loaded actor. */
+	static TArray<FActorDesc> FilterActorDescs(
+		const TArray<FActorDesc>& Descs, const FString& Name, UClass* ActorType, const FBox& Bounds, const FString& DataLayer);
 
 	/** Adjusts Actor's Z position so the bottom of its bounding box rests on the ground below it. */
 	static bool SnapToGround(AActor* Actor);
