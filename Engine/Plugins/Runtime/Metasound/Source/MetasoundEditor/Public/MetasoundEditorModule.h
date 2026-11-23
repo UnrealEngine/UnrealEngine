@@ -131,6 +131,9 @@ namespace Metasound::Editor
 		// For the given node class, register a delegate that can be used for creating in-graph node visualizations.
 		virtual void RegisterGraphNodeVisualization(FName InNodeClassName, FOnCreateGraphNodeVisualizationWidget OnCreateGraphNodeVisualizationWidget) = 0;
 
+		// Unregister an in-graph node visualization, using the same node class name as RegisterGraphNodeVisualization.
+		virtual void UnregisterGraphNodeVisualization(FName InNodeClassName) = 0;
+
 		// Queries if the MetaSound Editor is in "restricted mode" (i.e. can only make new presets and not make new assets or edit asset graphs)
 		virtual bool IsRestrictedMode() const = 0;
 

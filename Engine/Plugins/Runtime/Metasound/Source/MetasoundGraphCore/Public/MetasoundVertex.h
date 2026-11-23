@@ -702,6 +702,14 @@ namespace Metasound
 		UE_API void ForEachSubInterfaceInstance(const FName& InSubInterfaceName, TFunctionRef<void (TConstArrayView<FInputDataVertex>)> Callable) const;
 		/** Iterate through all repetitions of a sub interface. */
 		UE_API void ForEachSubInterfaceInstance(const FName& InSubInterfaceName, TFunctionRef<void (TArrayView<FInputDataVertex>)> Callable);
+
+		/** Returns the index of the sub-interface instance that holds the vertex, or INDEX_NONE if the sub-interface does not hold it. */
+		UE_EXPERIMENTAL(6.0, "Node configuration sub-interface API is still under development")
+		UE_API int32 FindSubInterfaceInstanceIndex(const FName& InSubInterfaceName, const FVertexName& InVertexName) const;
+
+		/** Returns the number of instances of the sub-interface, or 0 if this direction has none of its vertices. */
+		UE_EXPERIMENTAL(6.0, "Node configuration sub-interface API is still under development")
+		UE_API int32 GetNumSubInterfaceInstances(const FName& InSubInterfaceName) const;
 		UE_API TConstArrayView<VertexPrivate::FSubInterfaceLayout> GetSubInterfaces(const VertexPrivate::FPrivateAccessTag& InTag) const;
 
 	private:
@@ -743,6 +751,14 @@ namespace Metasound
 		UE_API void ForEachSubInterfaceInstance(const FName& InSubInterfaceName, TFunctionRef<void (TConstArrayView<FOutputDataVertex>)> Callable) const;
 		/** Iterate through all repetitions of a sub interface. */
 		UE_API void ForEachSubInterfaceInstance(const FName& InSubInterfaceName, TFunctionRef<void (TArrayView<FOutputDataVertex>)> Callable);
+
+		/** Returns the index of the sub-interface instance that holds the vertex, or INDEX_NONE if the sub-interface does not hold it. */
+		UE_EXPERIMENTAL(6.0, "Node configuration sub-interface API is still under development")
+		UE_API int32 FindSubInterfaceInstanceIndex(const FName& InSubInterfaceName, const FVertexName& InVertexName) const;
+
+		/** Returns the number of instances of the sub-interface, or 0 if this direction has none of its vertices. */
+		UE_EXPERIMENTAL(6.0, "Node configuration sub-interface API is still under development")
+		UE_API int32 GetNumSubInterfaceInstances(const FName& InSubInterfaceName) const;
 
 		UE_API TConstArrayView<VertexPrivate::FSubInterfaceLayout> GetSubInterfaces(const VertexPrivate::FPrivateAccessTag& InTag) const;
 
@@ -813,6 +829,11 @@ namespace Metasound
 
 			/** Returns true if an output vertex with the given name exists. */
 			UE_API bool ContainsOutputVertex(const FVertexName& InName) const;
+
+			/** Returns the number of instances of the sub-interface in this interface: the larger of the input and output counts,
+			 * since a sub-interface can have inputs only or outputs only. */
+			UE_EXPERIMENTAL(6.0, "Node configuration sub-interface API is still under development")
+			UE_API int32 GetNumSubInterfaceInstances(const FName& InSubInterfaceName) const;
 
 			/** Return the output interface. */
 			UE_API const FEnvironmentVertexInterface& GetEnvironmentInterface() const;

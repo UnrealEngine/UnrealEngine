@@ -40,6 +40,19 @@ namespace Metasound
 			}
 		};
 
+		int32 FindSubInterfaceInstanceIndex(const FSubInterfaceLayout* InLayout, int32 InVertexIndex)
+		{
+			if (!InLayout || InVertexIndex == INDEX_NONE)
+			{
+				return INDEX_NONE;
+			}
+
+			return InLayout->Instances.IndexOfByPredicate([InVertexIndex](const FSubInterfaceLayout::FInstance& InInstance)
+			{
+				return InVertexIndex >= InInstance.Begin && InVertexIndex < InInstance.End;
+			});
+		}
+
 		FInputVertexInterfaceDeclarationBuilder::FInputVertexInterfaceDeclarationBuilder(TArray<FInputDataVertex>& OutVertices)
 		: Vertices(OutVertices)
 		{
@@ -682,6 +695,17 @@ namespace Metasound
 		}
 	}
 
+	int32 FInputVertexInterface::FindSubInterfaceInstanceIndex(const FName& InSubInterfaceName, const FVertexName& InVertexName) const
+	{
+		return VertexPrivate::FindSubInterfaceInstanceIndex(FindSubInterfaceLayout(InSubInterfaceName), GetSortOrderIndex(InVertexName));
+	}
+
+	int32 FInputVertexInterface::GetNumSubInterfaceInstances(const FName& InSubInterfaceName) const
+	{
+		const VertexPrivate::FSubInterfaceLayout* Layout = FindSubInterfaceLayout(InSubInterfaceName);
+		return Layout ? Layout->Instances.Num() : 0;
+	}
+
 	TConstArrayView<VertexPrivate::FSubInterfaceLayout> FInputVertexInterface::GetSubInterfaces(const VertexPrivate::FPrivateAccessTag& InTag) const
 	{
 		return SubInterfaces;
@@ -728,6 +752,17 @@ namespace Metasound
 				Callable(MakeArrayView<FOutputDataVertex>(Vertices.GetData() + Instance.Begin, Instance.End - Instance.Begin));
 			}
 		}
+	}
+
+	int32 FOutputVertexInterface::FindSubInterfaceInstanceIndex(const FName& InSubInterfaceName, const FVertexName& InVertexName) const
+	{
+		return VertexPrivate::FindSubInterfaceInstanceIndex(FindSubInterfaceLayout(InSubInterfaceName), GetSortOrderIndex(InVertexName));
+	}
+
+	int32 FOutputVertexInterface::GetNumSubInterfaceInstances(const FName& InSubInterfaceName) const
+	{
+		const VertexPrivate::FSubInterfaceLayout* Layout = FindSubInterfaceLayout(InSubInterfaceName);
+		return Layout ? Layout->Instances.Num() : 0;
 	}
 
 	TConstArrayView<VertexPrivate::FSubInterfaceLayout> FOutputVertexInterface::GetSubInterfaces(const VertexPrivate::FPrivateAccessTag& InTag) const
@@ -801,6 +836,14 @@ namespace Metasound
 	{
 		return OutputInterface.Contains(InName);
 	}
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	int32 FVertexInterface::GetNumSubInterfaceInstances(const FName& InSubInterfaceName) const
+	{
+		// A sub-interface can have inputs only or outputs only.
+		return FMath::Max(InputInterface.GetNumSubInterfaceInstances(InSubInterfaceName), OutputInterface.GetNumSubInterfaceInstances(InSubInterfaceName));
+	}
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	const FEnvironmentVertexInterface& FVertexInterface::GetEnvironmentInterface() const
 	{

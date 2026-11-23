@@ -10,10 +10,20 @@
 #include "MetasoundMappingFunctionDetailsCustomization.h"
 #include "MetasoundGranulatorNode.h"
 #include "MetasoundGranularNodeDetailsCustomization.h"
+#include "MetasoundNodeInterface.h"
 #include "Modules/ModuleManager.h"
 #include "ToolMenus.h"
 
 #define LOCTEXT_NAMESPACE "MetasoundExperimentalEditor"
+
+namespace MetasoundExperimentalEditorModulePrivate
+{
+	// Matches the class name the WidgetExample node registers with.
+	FName GetWidgetExampleNodeClassName()
+	{
+		return Metasound::FNodeClassName::FormatFullName("Experimental", "WidgetConfigurableOperator", FName());
+	}
+}
 
 class FMetasoundExperimentalEditorModule : public IModuleInterface
 {
@@ -46,6 +56,9 @@ void FMetasoundExperimentalEditorModule::StartupModule()
 		{
 			return MakeShareable(new FExampleWidgetNodeConfigurationCustomization(InStructProperty, InNode));
 		});
+	MetasoundEditorModule.RegisterGraphNodeVisualization(
+		MetasoundExperimentalEditorModulePrivate::GetWidgetExampleNodeClassName(),
+		Metasound::Editor::FOnCreateGraphNodeVisualizationWidget::CreateStatic(&CreateExampleWidgetGraphNodeVisualizationWidget));
 	MetasoundEditorModule.RegisterCustomNodeConfigurationDetailsCustomization(
 		FMetaSoundMappingFunctionNodeConfiguration::StaticStruct()->GetFName(),
 		[](TSharedPtr<IPropertyHandle> InStructProperty, TWeakObjectPtr<UMetasoundEditorGraphNode> InNode)
@@ -81,6 +94,7 @@ void FMetasoundExperimentalEditorModule::ShutdownModule()
 	{
 		IMetasoundEditorModule& MetasoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
 		MetasoundEditorModule.UnregisterCustomNodeConfigurationDetailsCustomization(FMetaSoundWidgetExampleNodeConfiguration::StaticStruct()->GetFName());
+		MetasoundEditorModule.UnregisterGraphNodeVisualization(MetasoundExperimentalEditorModulePrivate::GetWidgetExampleNodeClassName());
 		MetasoundEditorModule.UnregisterCustomNodeConfigurationDetailsCustomization(FMetaSoundMappingFunctionNodeConfiguration::StaticStruct()->GetFName());
 		MetasoundEditorModule.UnregisterCustomNodeConfigurationDetailsCustomization(FMetaSoundGranulatorNodeConfiguration::StaticStruct()->GetFName());
 		TSharedRef<IMetaSoundGraphPanelPinFactory> PinFactory = MetasoundEditorModule.GetGraphPanelPinFactory();

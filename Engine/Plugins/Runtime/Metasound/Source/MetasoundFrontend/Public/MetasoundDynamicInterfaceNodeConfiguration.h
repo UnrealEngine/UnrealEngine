@@ -48,6 +48,18 @@ struct FMetaSoundDynamicInterfaceNodeConfiguration : public FMetaSoundFrontendNo
 	UE_EXPERIMENTAL_OVERRIDE(5.6, "Node operator data is still under development")
 	UE_API virtual TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const override;
 
+	/** Returns the instance count of the sub-interface after the default and the min/max clamp. 0 if the class has no such sub-interface. */
+	UE_EXPERIMENTAL(6.0, "Node configuration sub-interface API is still under development")
+	UE_API uint32 GetSubInterfaceCount(const FMetasoundFrontendClass& InClass, FName InSubInterfaceName) const;
+
+	/** Returns true if the class has the sub-interface and InCount is within its min and max. Mutates nothing. */
+	UE_EXPERIMENTAL(6.0, "Node configuration sub-interface API is still under development")
+	UE_API bool CanSetSubInterfaceCount(const FMetasoundFrontendClass& InClass, FName InSubInterfaceName, uint32 InCount) const;
+
+	/** Sets the instance count if CanSetSubInterfaceCount allows it. Returns false if it changes nothing. */
+	UE_EXPERIMENTAL(6.0, "Node configuration sub-interface API is still under development")
+	UE_API bool TrySetSubInterfaceCount(const FMetasoundFrontendClass& InClass, FName InSubInterfaceName, uint32 InCount);
+
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	/** Listed with the variant's data types for a variant vertex, and unset allowed. The answer is the same for every node of the
 	 * class, so it covers every sub-interface instance the maximum allows. Fixed for every other vertex and for a variant with no

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "MetasoundNodeConfigurationCustomization.h"
+#include "MetasoundEditorModule.h"
 
 class FExampleWidgetNodeConfigurationCustomization : public Metasound::Editor::FMetaSoundNodeConfigurationCustomization
 {
@@ -16,3 +17,6 @@ private:
 	FString StructPropertyPath;
 	TSharedPtr<IPropertyHandle> MyFloatPropertyHandle;
 };
+
+/** Graph node visualization for the WidgetExample node: a spin box for its configuration's MyFloat. */
+TSharedRef<SWidget> CreateExampleWidgetGraphNodeVisualizationWidget(const Metasound::Editor::FCreateGraphNodeVisualizationWidgetParams& InParams);

@@ -5,6 +5,7 @@
 #include "Input/Reply.h"
 #include "Layout/Visibility.h"
 #include "MetasoundFrontendDocument.h"
+#include "MetasoundNodeConfigurationInlineWidgets.h"
 #include "Misc/Attribute.h"
 #include "SGraphNode.h"
 #include "SGraphNodeKnot.h"
@@ -46,7 +47,9 @@ namespace Metasound::Editor
 		virtual void CreateInputSideAddButton(TSharedPtr<SVerticalBox> InputBox) override;
 		virtual void CreateOutputSideAddButton(TSharedPtr<SVerticalBox> OutputBox) override;
 		virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* InPin) const override;
+		virtual void CreatePinWidgets() override;
 		virtual void CreateStandardPinWidget(UEdGraphPin* InPin) override;
+		virtual void UpdateGraphNode() override;
 		virtual void CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox) override;
 		virtual TSharedRef<SWidget> CreateNodeContentArea() override;
 		virtual TSharedRef<SWidget> CreateTitleWidget(TSharedPtr<SNodeTitle> NodeTitle) override;
@@ -92,6 +95,12 @@ namespace Metasound::Editor
 
 		// Input node should be moved to own implementation
 		TSharedPtr<SWidget> CreateInputNodeContentArea(const FMetaSoundFrontendDocumentBuilder& InBuilder, TSharedRef<SHorizontalBox> ContentBox);
+
+		// Selects this node in its graph panel so the Details panel shows its configuration.
+		void SelectForDetails();
+
+		// What this node shows for its configuration. Resolved at the start of each UpdateGraphNode.
+		NodeConfigurationInlineWidgets::FContent InlineConfiguration;
 
 		// Slider widget for float input
 		TSharedPtr<SAudioInputWidget> FloatInputWidget;

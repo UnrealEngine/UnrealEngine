@@ -42,6 +42,7 @@
 #include "SAudioSlider.h"
 #include "ScopedTransaction.h"
 #include "SGraphNode.h"
+#include "SGraphPanel.h"
 #include "SGraphPinComboBox.h"
 #include "Styling/AppStyle.h"
 #include "SLevelOfDetailBranchNode.h"
@@ -321,6 +322,32 @@ namespace Metasound
 			return PinWidget;
 		}
 
+		void SMetaSoundGraphNode::UpdateGraphNode()
+		{
+			// SGraphNode::UpdateGraphNode calls CreatePinWidgets and CreateBelowPinControls, and both read InlineConfiguration.
+			InlineConfiguration = NodeConfigurationInlineWidgets::FindContent(GetMetaSoundNode());
+			SGraphNode::UpdateGraphNode();
+		}
+
+		void SMetaSoundGraphNode::CreatePinWidgets()
+		{
+			SGraphNode::CreatePinWidgets();
+
+			if (InlineConfiguration.ClassInterface.IsSet() && LeftNodeBox.IsValid() && RightNodeBox.IsValid())
+			{
+				NodeConfigurationInlineWidgets::AddSubInterfaceFooters(GetMetaSoundNode(), InlineConfiguration.ClassInterface.GetValue(),
+					InputPins, *LeftNodeBox, OutputPins, *RightNodeBox);
+			}
+		}
+
+		void SMetaSoundGraphNode::SelectForDetails()
+		{
+			if (TSharedPtr<SGraphPanel> GraphPanel = OwnerGraphPanelPtr.Pin())
+			{
+				GraphPanel->SelectionManager.SelectSingleNode(GraphNode);
+			}
+		}
+
 		void SMetaSoundGraphNode::CreateStandardPinWidget(UEdGraphPin* InPin)
 		{
 			check(InPin);
@@ -393,6 +420,20 @@ namespace Metasound
 			{
 				UMetasoundEditorGraphNode& MetaSoundNode = GetMetaSoundNode();
 
+				// Configuration sits between the pins it shapes and any visualization of the node's behavior.
+				if (!InlineConfiguration.IsEmpty())
+				{
+					FSimpleDelegate OnShowDetails = FSimpleDelegate::CreateSP(this, &SMetaSoundGraphNode::SelectForDetails);
+					if (TSharedPtr<SWidget> ConfigurationPanel = NodeConfigurationInlineWidgets::MakeConfigurationPanel(MetaSoundNode, InlineConfiguration, MoveTemp(OnShowDetails)))
+					{
+						MainBox->AddSlot()
+							.AutoHeight()
+							[
+								ConfigurationPanel.ToSharedRef()
+							];
+					}
+				}
+
 				const FName NodeClassName = MetaSoundNode.GetBreadcrumb().ClassName.GetFullName();
 				const FCreateGraphNodeVisualizationWidgetParams CreateParams{ .MetaSoundNode = &MetaSoundNode };
 				if (TSharedPtr<SWidget> VisualizationWidget = FGraphNodeVisualizationRegistry::Get().CreateVisualizationWidget(NodeClassName, CreateParams))
@@ -425,6 +466,17 @@ namespace Metasound
 				[
 					SGraphNode::CreateTitleWidget(NodeTitle)
 				];
+
+			// The data type affects the whole node, so its picker sits beside the title.
+			if (TSharedPtr<SWidget> TypeChips = NodeConfigurationInlineWidgets::MakeVariantTypeChips(GetMetaSoundNode(), InlineConfiguration))
+			{
+				TitleBoxWidget->AddSlot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						TypeChips.ToSharedRef()
+					];
+			}
 
 			InlineEditableText->SetColorAndOpacity(TAttribute<FLinearColor>::Create(TAttribute<FLinearColor>::FGetter::CreateSP(this, &SMetaSoundGraphNode::GetNodeTitleColorOverride)));
 

@@ -746,6 +746,11 @@ namespace Metasound::Editor
 			FGraphNodeVisualizationRegistry::Get().RegisterVisualization(InNodeClassName, OnCreateGraphNodeVisualizationWidget);
 		}
 
+		virtual void UnregisterGraphNodeVisualization(FName InNodeClassName) override
+		{
+			FGraphNodeVisualizationRegistry::Get().UnregisterVisualization(InNodeClassName);
+		}
+
 		virtual bool IsRestrictedMode() const override
 		{
 			return bIsRestrictedMode;

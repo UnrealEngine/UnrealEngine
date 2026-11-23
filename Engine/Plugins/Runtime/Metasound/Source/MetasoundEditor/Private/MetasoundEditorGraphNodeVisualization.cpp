@@ -21,6 +21,16 @@ namespace Metasound::Editor
 		RegisteredVisualizationDelegates.Add(Key, OnCreateGraphNodeVisualizationWidget);
 	}
 
+	void FGraphNodeVisualizationRegistry::UnregisterVisualization(FName Key)
+	{
+		RegisteredVisualizationDelegates.Remove(Key);
+	}
+
+	bool FGraphNodeVisualizationRegistry::HasVisualization(FName Key) const
+	{
+		return RegisteredVisualizationDelegates.Contains(Key);
+	}
+
 	TSharedPtr<SWidget> FGraphNodeVisualizationRegistry::CreateVisualizationWidget(FName Key, const FCreateGraphNodeVisualizationWidgetParams& Params)
 	{
 		if (const FOnCreateGraphNodeVisualizationWidget* VisualizationDelegate = RegisteredVisualizationDelegates.Find(Key))

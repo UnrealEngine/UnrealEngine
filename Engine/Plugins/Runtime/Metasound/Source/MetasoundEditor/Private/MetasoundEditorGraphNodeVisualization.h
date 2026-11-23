@@ -18,8 +18,14 @@ namespace Metasound::Editor
 		// For the given key, register a delegate that can be used for creating node visualization widgets.
 		void RegisterVisualization(FName Key, FOnCreateGraphNodeVisualizationWidget OnCreateGraphNodeVisualizationWidget);
 
+		// Removes the delegate registered with the given key.
+		void UnregisterVisualization(FName Key);
+
 		// Creates a visualization widget if a delegate has been registered with the given key.
 		TSharedPtr<SWidget> CreateVisualizationWidget(FName Key, const FCreateGraphNodeVisualizationWidgetParams& Params);
+
+		// Returns true if a delegate has been registered with the given key.
+		bool HasVisualization(FName Key) const;
 
 	private:
 		TMap<FName, FOnCreateGraphNodeVisualizationWidget> RegisteredVisualizationDelegates;

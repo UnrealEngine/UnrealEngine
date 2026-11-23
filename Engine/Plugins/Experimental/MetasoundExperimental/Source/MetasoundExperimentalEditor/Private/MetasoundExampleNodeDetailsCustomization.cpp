@@ -8,9 +8,16 @@
 #include "MetasoundEditorGraphNode.h"
 #include "MetasoundBuilderBase.h"
 #include "MetasoundExampleNodeConfiguration.h"
+#include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundNodeConfigurationCustomization.h"
+#include "MetasoundNodeConfigurationInline.h"
 #include "PropertyEditorModule.h"
+#include "Styling/AppStyle.h"
 #include "Widgets/Input/SSlider.h"
+#include "Widgets/Input/SSpinBox.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "MetasoundExperimentalEditor"
 
@@ -109,6 +116,101 @@ void FExampleWidgetNodeConfigurationCustomization::OnChildPropertyChanged(const 
 			MyFloatPropertyHandle->GetValue(MutableWidgetOperatorData->MyFloat);
 		}
 	}
+}
+
+namespace MetasoundExampleNodeDetailsCustomizationPrivate
+{
+	// Pushes MyFloat to the running operator. The operator reads the shared operator data, not the configuration.
+	// The audio render thread reads MyFloat without synchronization. The Details customization writes it the same way.
+	void UpdateOperatorData(const UMetasoundEditorGraphNode& InNode, float InValue)
+	{
+		const TConstStructView<FMetaSoundFrontendNodeConfiguration> Config = InNode.GetBuilderChecked().GetConstBuilder().FindNodeConfiguration(InNode.GetNodeID());
+		if (!Config.IsValid())
+		{
+			return;
+		}
+		const TSharedPtr<const Metasound::Experimental::FWidgetExampleOperatorData> OperatorData = StaticCastSharedPtr<const Metasound::Experimental::FWidgetExampleOperatorData>(Config.Get().GetOperatorData());
+		if (OperatorData.IsValid())
+		{
+			ConstCastSharedPtr<Metasound::Experimental::FWidgetExampleOperatorData>(OperatorData)->MyFloat = InValue;
+		}
+	}
+
+	float GetMyFloat(const TWeakObjectPtr<UMetasoundEditorGraphNode>& InNode)
+	{
+		if (!InNode.IsValid())
+		{
+			return 0.0f;
+		}
+		const TConstStructView<FMetaSoundFrontendNodeConfiguration> Config = InNode->GetBuilderChecked().GetConstBuilder().FindNodeConfiguration(InNode->GetNodeID());
+		const FMetaSoundWidgetExampleNodeConfiguration* WidgetConfig = Config.GetPtr<FMetaSoundWidgetExampleNodeConfiguration>();
+		return WidgetConfig ? WidgetConfig->MyFloat : 0.0f;
+	}
+}
+
+TSharedRef<SWidget> CreateExampleWidgetGraphNodeVisualizationWidget(const Metasound::Editor::FCreateGraphNodeVisualizationWidgetParams& InParams)
+{
+	using namespace MetasoundExampleNodeDetailsCustomizationPrivate;
+
+	const TWeakObjectPtr<UMetasoundEditorGraphNode> WeakNode = InParams.MetaSoundNode;
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(0.0f, 0.0f, 6.0f, 0.0f)
+		[
+			SNew(STextBlock)
+			.Font(FAppStyle::GetFontStyle("SmallFont"))
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			.Text(LOCTEXT("ExampleWidgetInlineLabel", "My Float"))
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(SBox)
+			.WidthOverride(80.0f)
+			[
+				SNew(SSpinBox<float>)
+				.MinValue(0.0f)
+				.MaxValue(1.0f)
+				.Delta(0.01f)
+				.Font(FAppStyle::GetFontStyle("SmallFont"))
+				.IsEnabled_Lambda([WeakNode]() { return WeakNode.IsValid() && WeakNode->GetBuilderChecked().GetConstBuilder().GetIsGraphEditable(); })
+				.Value_Lambda([WeakNode]() { return GetMyFloat(WeakNode); })
+				.OnValueChanged_Lambda([WeakNode](float InValue)
+				{
+					if (const UMetasoundEditorGraphNode* Node = WeakNode.Get())
+					{
+						UpdateOperatorData(*Node, InValue);
+					}
+				})
+				.OnValueCommitted_Lambda([WeakNode](float InValue, ETextCommit::Type)
+				{
+					UMetasoundEditorGraphNode* Node = WeakNode.Get();
+					if (!Node || FMath::IsNearlyEqual(GetMyFloat(WeakNode), InValue))
+					{
+						return;
+					}
+					PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+					const bool bApplied = Metasound::Editor::NodeConfigurationInline::EditConfiguration(*Node, LOCTEXT("SetExampleWidgetMyFloat", "Set My Float"),
+						[InValue](TInstancedStruct<FMetaSoundFrontendNodeConfiguration>& InOutConfiguration)
+						{
+							FMetaSoundWidgetExampleNodeConfiguration* WidgetConfig = InOutConfiguration.GetMutablePtr<FMetaSoundWidgetExampleNodeConfiguration>();
+							if (!WidgetConfig)
+							{
+								return false;
+							}
+							WidgetConfig->MyFloat = InValue;
+							return true;
+						});
+					PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+					// A rejected edit puts the dragged value back to the stored one.
+					UpdateOperatorData(*Node, bApplied ? InValue : GetMyFloat(WeakNode));
+				})
+			]
+		];
 }
 
 #undef LOCTEXT_NAMESPACE

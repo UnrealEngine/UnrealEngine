@@ -103,6 +103,14 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		}
 	}
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	static const FSubInterfaceDescription* FindSubInterfaceDescription(const FClassInterface& InClassInterface, FName InSubInterfaceName)
+	{
+		return InClassInterface.GetSubInterfaceDescriptions().FindByPredicate([InSubInterfaceName](const FSubInterfaceDescription& InDescription)
+		{
+			return InDescription.SubInterfaceName == InSubInterfaceName;
+		});
+	}
 } // namespace Metasound::Frontend::DynamicInterfaceNodeConfigurationPrivate
 
 TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundDynamicInterfaceNodeConfiguration::OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const
@@ -227,6 +235,51 @@ bool FMetaSoundDynamicInterfaceNodeConfiguration::ApplyVertexDataType(const FMet
 	{
 		VariantSelections.Add(Context->Variant->VariantName, InResolution.DataType);
 	}
+	return true;
+}
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+uint32 FMetaSoundDynamicInterfaceNodeConfiguration::GetSubInterfaceCount(const FMetasoundFrontendClass& InClass, FName InSubInterfaceName) const
+{
+	using namespace Metasound;
+	using namespace Metasound::Frontend::DynamicInterfaceNodeConfigurationPrivate;
+
+	FClassInterface ClassInterface;
+	if (!FindConfigurableClassInterface(InClass, ClassInterface) || !FindSubInterfaceDescription(ClassInterface, InSubInterfaceName))
+	{
+		return 0;
+	}
+
+	// The vertex interface applies the default and the clamp, so the count matches the pins the node has.
+	const FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface(SubInterfaceCounts, VariantSelections);
+	return static_cast<uint32>(VertexInterface.GetNumSubInterfaceInstances(InSubInterfaceName));
+}
+
+bool FMetaSoundDynamicInterfaceNodeConfiguration::CanSetSubInterfaceCount(const FMetasoundFrontendClass& InClass, FName InSubInterfaceName, uint32 InCount) const
+{
+	using namespace Metasound;
+	using namespace Metasound::Frontend::DynamicInterfaceNodeConfigurationPrivate;
+
+	FClassInterface ClassInterface;
+	if (!FindConfigurableClassInterface(InClass, ClassInterface))
+	{
+		return false;
+	}
+
+	const FSubInterfaceDescription* Description = FindSubInterfaceDescription(ClassInterface, InSubInterfaceName);
+	return Description && InCount >= Description->Min && InCount <= Description->Max;
+}
+
+bool FMetaSoundDynamicInterfaceNodeConfiguration::TrySetSubInterfaceCount(const FMetasoundFrontendClass& InClass, FName InSubInterfaceName, uint32 InCount)
+{
+	const bool bCanSet = CanSetSubInterfaceCount(InClass, InSubInterfaceName, InCount) && GetSubInterfaceCount(InClass, InSubInterfaceName) != InCount;
+	if (!bCanSet)
+	{
+		return false;
+	}
+
+	SubInterfaceCounts.FindOrAdd(InSubInterfaceName) = InCount;
 	return true;
 }
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS

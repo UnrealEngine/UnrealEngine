@@ -61,6 +61,16 @@ enum class EMetasoundActiveDetailView : uint8
 };
 
 UENUM()
+enum class EMetaSoundNodeConfigurationDisplay : uint8
+{
+	// Node configuration shows on the graph node and in the Details panel.
+	Inline,
+
+	// Node configuration shows only in the Details panel.
+	DetailsPanelOnly UMETA(DisplayName = "Details Panel Only")
+};
+
+UENUM()
 enum class EAuditionPageMode : uint8
 {
 	// Sets Audition Page automatically to graph page focused in asset editor
@@ -288,6 +298,13 @@ public:
 	/** Widget type to show on input nodes by default */
 	UPROPERTY(EditAnywhere, config, Category = General)
 	EMetasoundMemberDefaultWidget DefaultInputWidgetType = EMetasoundMemberDefaultWidget::RadialSlider;
+
+	/**
+	 * Whether node configuration also shows on graph nodes. The Details panel always shows it. Custom node visualizations
+	 * show either way.
+	 */
+	UPROPERTY(EditAnywhere, config, Category = General)
+	EMetaSoundNodeConfigurationDisplay NodeConfigurationDisplay = EMetaSoundNodeConfigurationDisplay::Inline;
 
 	/** Settings for visualizing analyzed MetaSound connections */
 	UPROPERTY(EditAnywhere, config, Category = GraphAnimation, meta = (ShowOnlyInnerProperties))
