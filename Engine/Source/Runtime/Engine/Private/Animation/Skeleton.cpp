@@ -1135,6 +1135,11 @@ void USkeleton::SetBoneTranslationRetargetingMode(const int32 BoneIndex, EBoneTr
 	}
 }
 
+void USkeleton::EnsureBoneTreeMatchesReferenceSkeleton()
+{
+	BoneTree.SetNum(ReferenceSkeleton.GetRawBoneNum());
+}
+
 const TArray<FTransform>& USkeleton::GetRefLocalPoses( FName RetargetSource ) const 
 {
 	if ( RetargetSource != NAME_None ) 

@@ -885,6 +885,11 @@ public:
 
 	ENGINE_API void SetBoneTranslationRetargetingMode(const int32 BoneIndex, EBoneTranslationRetargetingMode::Type NewRetargetingMode, bool bChildrenToo=false);
 
+	/**
+	 * Ensure the BoneTree has one entry per raw bone of the reference skeleton, adding default initialized nodes for the missing ones.
+	 */
+	ENGINE_API void EnsureBoneTreeMatchesReferenceSkeleton();
+
 	virtual bool IsPostLoadThreadSafe() const override;
 	ENGINE_API virtual void PostLoad() override;
 	ENGINE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
