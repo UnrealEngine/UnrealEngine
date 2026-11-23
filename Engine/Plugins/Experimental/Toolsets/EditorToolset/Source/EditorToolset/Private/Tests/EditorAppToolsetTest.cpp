@@ -5,6 +5,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "AssetThumbnail.h"
 #include "AssetToolsModule.h"
 #include "Async/Future.h"
 #include "Blueprint/UserWidget.h"
@@ -32,6 +33,7 @@
 #include "Misc/ObjectThumbnail.inl"
 #include "ObjectTools.h"
 #include "ToolsetRegistry/ToolsetImage.h"
+#include "UObject/MetaData.h"
 #include "UObject/Package.h"
 #include "FolderTreeItem.h"
 #include "ILevelEditor.h"
@@ -112,6 +114,31 @@ namespace
 		Node->AllocateDefaultPins();
 		return Node;
 	}
+
+	// Creates and registers an in-memory DataTable, a class with no thumbnail renderer and no saved thumbnail, whose
+	// CustomThumbnail tag names CustomThumbnailPath, under a unique name in Folder. Release it with DestroyTestAsset.
+	UDataTable* CreateAssetWithCustomThumbnail(const FString& Folder, const TCHAR* NamePrefix, const TCHAR* CustomThumbnailPath)
+	{
+		// The editor's thumbnail pool registers this tag when it's constructed; register it here as well so the
+		// tag reaches the asset registry whether or not a pool exists yet.
+		UObject::GetMetaDataTagsForAssetRegistry().Add(FAssetThumbnailPool::CustomThumbnailTagName);
+
+		const FString AssetName = FTestAssetSandbox::UniqueName(NamePrefix);
+		UPackage* Package = CreatePackage(*(Folder / AssetName));
+		UDataTable* Asset = NewObject<UDataTable>(Package, *AssetName, RF_Public | RF_Standalone);
+		// A DataTable in a real (non-transient) package logs an error at GC time if it has no RowStruct.
+		Asset->RowStruct = FTableRowBase::StaticStruct();
+		Package->GetMetaData().SetValue(Asset, FAssetThumbnailPool::CustomThumbnailTagName, CustomThumbnailPath);
+		FAssetRegistryModule::AssetCreated(Asset);
+		return Asset;
+	}
+
+	void DestroyTestAsset(UDataTable* Asset)
+	{
+		FAssetRegistryModule::AssetDeleted(Asset);
+		Asset->ClearFlags(RF_Public | RF_Standalone);
+		Asset->MarkAsGarbage();
+	}
 }
 
 void FEditorAppToolsetSpec::Define()
@@ -191,6 +218,77 @@ void FEditorAppToolsetSpec::Define()
 		TestTrue(
 			FString::Printf(TEXT("Error mentions CaptureEditorViewport: '%s'"), *Result->Error),
 			Result->Error.Contains(TEXT("CaptureEditorViewport")));
+	});
+
+	It(TEXT("CaptureAssetImage errors for a loaded level that was never saved"), [this]()
+	{
+		// Like a level from File > New Level: until it is first saved, its world is named "Untitled" whatever its
+		// package is called, so the package path names no object and the asset registry knows nothing about it.
+		const FString PackageName = Sandbox->Folder() / FTestAssetSandbox::UniqueName(TEXT("UnsavedLevel"));
+		UPackage* Package = CreatePackage(*PackageName);
+		UWorld* World = UWorld::CreateWorld(EWorldType::Inactive, /*bInformEngineOfWorld=*/false, TEXT("Untitled"), Package);
+		if (!TestNotNull(TEXT("World created"), World))
+		{
+			return;
+		}
+		ON_SCOPE_EXIT
+		{
+			World->DestroyWorld(/*bInformEngineOfWorld=*/false);
+			Package->MarkAsGarbage();
+		};
+
+		// The case under test: the path the tool resolves the package path to finds nothing in the asset registry.
+		const FString ObjectPath = PackageName + TEXT(".") + FPackageName::GetShortName(PackageName);
+		if (!TestFalse(TEXT("Not in the asset registry"),
+			IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(ObjectPath)).IsValid()))
+		{
+			return;
+		}
+
+		UToolCallAsyncResultImage* Result = UEditorAppToolset::CaptureAssetImage(PackageName);
+		if (!TestNotNull(TEXT("Result"), Result))
+		{
+			return;
+		}
+		TestTrue(TEXT("Complete"), Result->bIsComplete);
+		TestTrue(
+			FString::Printf(TEXT("Error mentions CaptureEditorViewport: '%s'"), *Result->Error),
+			Result->Error.Contains(TEXT("CaptureEditorViewport")));
+	});
+
+	It(TEXT("CaptureAssetImage renders the custom thumbnail asset of an asset with no thumbnail renderer"), [this]()
+	{
+		if (!FApp::CanEverRender())
+		{
+			// Rendering is disabled; skipping thumbnail test.
+			return;
+		}
+
+		UDataTable* Asset = CreateAssetWithCustomThumbnail(
+			Sandbox->Folder(), TEXT("CaptureCustomThumbnail"), TEXT("/Engine/BasicShapes/Cube.Cube"));
+		ON_SCOPE_EXIT
+		{
+			DestroyTestAsset(Asset);
+		};
+
+		UToolCallAsyncResultImage* Result = UEditorAppToolset::CaptureAssetImage(Asset->GetPathName());
+		if (!TestNotNull(TEXT("Result"), Result))
+		{
+			return;
+		}
+
+		TStrongObjectPtr<UToolCallAsyncResultImage> StrongResult(Result);
+		AddCommand(new FFunctionLatentCommand(
+			[this, StrongResult]() mutable -> bool
+			{
+				if (!StrongResult->bIsComplete)
+				{
+					return false; // not done yet
+				}
+				TestTrue(FString::Printf(TEXT("No error: '%s'"), *StrongResult->Error), StrongResult->Error.IsEmpty());
+				TestFalse(TEXT("Has image data"), StrongResult->Value.Data.IsEmpty());
+				return true; // done
+			}));
 	});
 
 	// GetAssetThumbnails tests
@@ -319,6 +417,54 @@ void FEditorAppToolsetSpec::Define()
 		{
 			TestTrue(TEXT("Empty image for an asset with no saved thumbnail"), Result->Value[0].Data.IsEmpty());
 		}
+	});
+
+	It(TEXT("GetAssetThumbnails returns the custom thumbnail asset's thumbnail"), [this]()
+	{
+		const FString CustomThumbnailPath = TEXT("/Engine/BasicShapes/Cube.Cube");
+
+		// Oracle: the custom thumbnail asset's saved thumbnail, PNG-encoded the same way GetAssetThumbnails does.
+		const FAssetData CustomThumbnailData =
+			IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(CustomThumbnailPath));
+		FObjectThumbnail Thumbnail;
+		if (!TestTrue(TEXT("Loaded the custom thumbnail asset's saved thumbnail"),
+				ThumbnailTools::LoadThumbnailFromPackage(CustomThumbnailData, Thumbnail)))
+		{
+			return;
+		}
+		FToolsetImage ExpectedImage;
+		if (!TestTrue(TEXT("Encoded the custom thumbnail asset's thumbnail"),
+				ExpectedImage.SetFromImageView(Thumbnail.GetImage(), /*bForceOpaque=*/false)))
+		{
+			return;
+		}
+
+		UDataTable* Asset = CreateAssetWithCustomThumbnail(Sandbox->Folder(), TEXT("CustomThumbnail"), *CustomThumbnailPath);
+		ON_SCOPE_EXIT
+		{
+			DestroyTestAsset(Asset);
+		};
+
+		UToolCallAsyncResultImageArray* Result = UEditorAppToolset::GetAssetThumbnails({ Asset->GetPathName() });
+		if (!TestNotNull(TEXT("Result"), Result))
+		{
+			return;
+		}
+		TStrongObjectPtr<UToolCallAsyncResultImageArray> StrongResult(Result);
+		AddCommand(new FFunctionLatentCommand(
+			[this, StrongResult, Expected = MoveTemp(ExpectedImage.Data)]() mutable -> bool
+			{
+				if (!StrongResult->bIsComplete)
+				{
+					return false; // not done yet
+				}
+				TestTrue(TEXT("No error"), StrongResult->Error.IsEmpty());
+				if (TestEqual(TEXT("One image"), StrongResult->Value.Num(), 1))
+				{
+					TestEqual(TEXT("Image is the custom thumbnail asset's thumbnail"), StrongResult->Value[0].Data, Expected);
+				}
+				return true; // done
+			}));
 	});
 
 	It(TEXT("GetAssetThumbnails returns an empty array for an empty request"), [this]()
