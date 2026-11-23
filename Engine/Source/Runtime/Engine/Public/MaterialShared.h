@@ -1295,6 +1295,8 @@ struct FMaterialShaderParametersBase
 			uint16 bLayoutParamsFromCompOutput : 1;
 			// bWritesEveryPixel for a vertex factory that supports a null pixel shader, instead of one guessed from ISM usage.
 			uint16 bWritesEveryPixelForNullPixelShaderVF : 1;
+			// EMaterialOITWeights.
+			uint16 OITWeights : 2;
 		};
 	};
 	EBlendMode BlendMode;
@@ -2601,7 +2603,9 @@ public:
 	virtual	bool ShouldDisableDepthTest() const { return false; }
 	virtual	bool ShouldWriteOnlyAlpha() const { return false; }
 	virtual	bool ShouldEnableResponsiveAA() const { return false; }
-	virtual bool IsAVBOITDisabled() const { return false; }
+	virtual EMaterialOITWeights GetOITWeights() const { return EMaterialOITWeights::Froxel; }
+	// OIT weights None: conventional sorted blending outside AVBOIT.
+	bool IsAVBOITDisabled() const { return GetOITWeights() == EMaterialOITWeights::None; }
 	virtual bool ShouldDoSSR() const { return false; }
 	virtual bool ShouldDoContactShadows() const { return false; }
 	virtual	bool HasPixelAnimation() const { return false; }
@@ -3541,7 +3545,7 @@ public:
 	ENGINE_API virtual bool ShouldDisableDepthTest() const override;
 	ENGINE_API virtual bool ShouldWriteOnlyAlpha() const override;
 	ENGINE_API virtual bool ShouldEnableResponsiveAA() const override;
-	ENGINE_API virtual bool IsAVBOITDisabled() const override;
+	ENGINE_API virtual EMaterialOITWeights GetOITWeights() const override;
 	ENGINE_API virtual bool ShouldDoSSR() const override;
 	ENGINE_API virtual bool ShouldDoContactShadows() const override;
 	ENGINE_API virtual bool HasPixelAnimation() const override;

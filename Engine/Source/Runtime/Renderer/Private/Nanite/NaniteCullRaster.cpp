@@ -1663,7 +1663,8 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 			if (Parameters.MaterialParameters.bIsDefaultMaterial ||
 				!IsTranslucentBlendMode(Parameters.MaterialParameters) ||
 				Parameters.MaterialParameters.BlendMode == BLEND_Additive ||
-				Parameters.MaterialParameters.MaterialDomain != MD_Surface)
+				Parameters.MaterialParameters.MaterialDomain != MD_Surface ||
+				EMaterialOITWeights(Parameters.MaterialParameters.OITWeights) != EMaterialOITWeights::Froxel)
 			{
 				return false;
 			}
@@ -5911,10 +5912,10 @@ void FRenderer::PrepareRasterizerPasses(
 							// off the binning shader remaps them to fixed function bins instead.
 							const bool bCanDispatch = !RasterizerPass.bHidden;
 
-							// Materials opting out of AVBOIT (UMaterial::bDisableAVBOIT) never splat extinction.
-							const bool bAVBOITOptOut = RasterizerPass.ComputeMaterial && RasterizerPass.ComputeMaterial->IsAVBOITDisabled();
+							// Only froxel weighted materials splat extinction (UMaterial::OITWeights).
+							const bool bAVBOITNoSplat = RasterizerPass.ComputeMaterial && RasterizerPass.ComputeMaterial->GetOITWeights() != EMaterialOITWeights::Froxel;
 
-							if (bCanDispatch && bExtinctionSplat && RasterizerPass.bExtinctionSplatShader && !bAVBOITOptOut)
+							if (bCanDispatch && bExtinctionSplat && RasterizerPass.bExtinctionSplatShader && !bAVBOITNoSplat)
 							{
 								// AVBOIT: SW-classified translucent clusters splat via the EXTINCTION_SPLAT compute
 								// permutation here. HW-classified (large) clusters get no dispatch - they carry no

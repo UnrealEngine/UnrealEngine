@@ -29,7 +29,8 @@ static bool ShouldCompileAVBOITFrontLayerShaders(const FMeshMaterialShaderPermut
 	return AVBOIT::IsSupportedForProject(Parameters.Platform)
 		&& IsTranslucentBlendMode(Parameters.MaterialParameters)
 		&& Parameters.MaterialParameters.BlendMode != BLEND_Additive
-		&& Parameters.MaterialParameters.MaterialDomain == MD_Surface;
+		&& Parameters.MaterialParameters.MaterialDomain == MD_Surface
+		&& EMaterialOITWeights(Parameters.MaterialParameters.OITWeights) == EMaterialOITWeights::Froxel;
 }
 
 bool FAVBOITFrontLayerVS::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)

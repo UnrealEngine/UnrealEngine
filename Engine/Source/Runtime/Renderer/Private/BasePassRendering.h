@@ -773,6 +773,13 @@ public:
 			OutEnvironment.SetDefine(TEXT("AVBOIT_NO_FRONT_LAYER"), 1);
 		}
 
+		// Materials whose OIT weights come from a depth heuristic always take the weighted blended path (BasePassPixelShader.usf).
+		if (bIsTranslucent && PermutationVector.template Get<FSupportAVBOITDim>()
+			&& EMaterialOITWeights(Parameters.MaterialParameters.OITWeights) == EMaterialOITWeights::Depth)
+		{
+			OutEnvironment.SetDefine(TEXT("AVBOIT_MATERIAL_WEIGHTED_BLENDED"), 1);
+		}
+
 		if (bIsTranslucent && DoesPlatformSupportHeterogeneousVolumes(Parameters.Platform) && ShouldCompositeHeterogeneousVolumesWithTranslucency())
 		{
 			OutEnvironment.SetDefine(TEXT("ADAPTIVE_VOLUMETRIC_SHADOW_MAP"), TEXT("1"));
@@ -983,7 +990,7 @@ public:
 		ForceDisableAVBOIT = (1 << 2),
 
 		// AVBOIT opt-out pass of a translucency bucket (built per frame from FAVBOITViewResources::OptOutMeshBatches): draws only
-		// materials that opt out of AVBOIT (UMaterial::bDisableAVBOIT), conventionally, and only when the bucket's regular pass would
+		// materials that opt out of AVBOIT (UMaterial::OITWeights None), conventionally, and only when the bucket's regular pass would
 		// apply AVBOIT. Use together with ForceDisableAVBOIT.
 		AVBOITOptOutOnly = (1 << 3)
 	};

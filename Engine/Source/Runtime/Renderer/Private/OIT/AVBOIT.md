@@ -163,9 +163,22 @@ monochrome composite-back path). With no disabled path present, `BackgroundColor
 `(0,0,0,1)` system dummy and the composite degenerates exactly to the plain resolve, keeping the
 pure-AVBOIT path unchanged.
 
-### Per-material opt-out (`Disable AVBOIT`)
+### Per-material OIT weights (`OIT Weights`)
 
-Materials with `UMaterial::bDisableAVBOIT` blend conventionally (sorted) into the bucket's color target, behind the AVBOIT
+`UMaterial::OITWeights` (`EMaterialOITWeights`) selects where a translucent material's weights come from. The three kinds mix
+freely within a bucket:
+
+- **Froxel Transmittance** (default): the froxel LUT, as described above.
+- **Depth (Weighted Blended)**: the weighted blended depth heuristic (see below), compiled into the material's AVBOIT base pass
+  shader (`AVBOIT_MATERIAL_WEIGHTED_BLENDED`). It shares the accumulation targets and resolve with the froxel weighted events, but
+  never splats extinction or becomes the front layer, so it does not attenuate froxel weighted content. In a froxel view its depth
+  weight is multiplied by the froxel transmittance at its depth (capped by the exact front layer, floored at the LUT's smallest
+  step), so froxel weighted content in front of it still attenuates it. The early-out depth also culls it behind saturated froxel columns. A view without froxel weighted content (nothing in the
+  extinction pass or the Nanite froxel bins) but with depth weighted materials (`FAVBOITViewResources::bHasDepthWeightedMeshes`,
+  set by view relevance, or depth weighted Nanite bins) runs in weighted blended mode and builds no froxel volume.
+- **None (Sorted)**: excluded from AVBOIT, as below.
+
+Materials with `OITWeights = None` blend conventionally (sorted) into the bucket's color target, behind the AVBOIT
 layer (the resolve composites over them, as over the disabled path above), and never splat extinction or become the front layer.
 The non-AVBOIT modulate passes keep only their modulate draws.
 
@@ -223,10 +236,10 @@ The non-AVBOIT modulate passes keep only their modulate draws.
 | `r.AVBOIT.Visualize` | 0 | Debug overlays (see below). `.Slice` selects the viewed slice; `.ProbeX` / `.ProbeY` pin the curve/readout pixel (-1 = follow the mouse) |
 | `r.AVBOIT.DebugWeightOutput` | 0 | Accumulation term output, as the mean over the layers at each pixel: 1 weight, 2 EventAdd, 3 EventMul, 4 slice heat |
 | `r.AVBOIT.DumpGather` | command | Logs (`LogAVBOIT`) every translucent primitive the occupancy gather considers in the next frame, with its depth range or skip reason |
-| `r.AVBOIT.WeightedBlended` | 0 | 1 = weighted blended OIT mode (see below): depth heuristic weights, no froxel volume |
-| `r.AVBOIT.WeightedBlended.DepthStart` | 100 | Weighted blended: depth (cm) below which the weight is 1 |
-| `r.AVBOIT.WeightedBlended.DepthExponent` | 1.5 | Weighted blended: weight falloff `(DepthStart / z)^Exponent`, floored at 1/255 (40 m with the defaults) |
-| `r.AVBOIT.WeightedBlended.AdditiveDepthWeight` | 0 | Weighted blended: 0 = additive events weigh 1, 1 = they use the depth weight too |
+| `r.AVBOIT.WeightedBlended` | 0 | 1 = weighted blended OIT mode for every material (see below): depth heuristic weights, no froxel volume. 0 = per material (`OIT Weights`) |
+| `r.AVBOIT.WeightedBlended.DepthStart` | 100 | Weighted blended (and depth weighted materials): depth (cm) below which the weight is 1 |
+| `r.AVBOIT.WeightedBlended.DepthExponent` | 1.5 | Weighted blended (and depth weighted materials): weight falloff `(DepthStart / z)^Exponent`, floored at 1/255 (40 m with the defaults) |
+| `r.AVBOIT.WeightedBlended.AdditiveDepthWeight` | 0 | Weighted blended (and depth weighted materials): 0 = additive events weigh 1, 1 = they use the depth weight too |
 
 ## Weighted blended mode (`r.AVBOIT.WeightedBlended`)
 

@@ -312,6 +312,28 @@ enum ETextureMipValueMode : int
 	TMVM_MAX,
 };
 
+/** Where a translucent material's order independent transparency (AVBOIT) blend weights come from. */
+UENUM()
+enum class EMaterialOITWeights : uint8
+{
+	/** Weights from the froxel transmittance volume (AVBOIT): the best ordering, at the cost of an extinction splat of the material. */
+	Froxel UMETA(DisplayName = "Froxel Transmittance"),
+
+	/**
+	 * Weights from a depth heuristic (weighted blended OIT): no froxel splat, layers are blended by distance rather than ordered.
+	 * For content the froxels order poorly, such as many nearly coincident high-opacity layers. Does not occlude froxel weighted
+	 * content and is not occluded by it: the two are blended by their relative weights.
+	 */
+	Depth UMETA(DisplayName = "Depth (Weighted Blended)"),
+
+	/**
+	 * No order independent transparency: conventional sorted blending in a separate pass, composited behind the OIT layer of the
+	 * same translucency pass, and not occluding it. Nanite meshes have no draw order between clusters, so they blend unsorted, and
+	 * Nanite and non-Nanite draws are not sorted together.
+	 */
+	None UMETA(DisplayName = "None (Sorted)"),
+};
+
 /** Describes how to handle lighting of translucent objets */
 UENUM()
 enum ETranslucencyLightingMode : int

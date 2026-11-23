@@ -2138,7 +2138,7 @@ bool FMaterialResource::ShouldGenerateSphericalParticleNormals() const { return 
 bool FMaterialResource::ShouldDisableDepthTest() const { return Material->bDisableDepthTest; }
 bool FMaterialResource::ShouldWriteOnlyAlpha() const { return Material->bWriteOnlyAlpha; }
 bool FMaterialResource::ShouldEnableResponsiveAA() const { return Material->bEnableResponsiveAA; }
-bool FMaterialResource::IsAVBOITDisabled() const { return Material->bDisableAVBOIT; }
+EMaterialOITWeights FMaterialResource::GetOITWeights() const { return Material->OITWeights; }
 bool FMaterialResource::ShouldDoSSR() const { return Material->bScreenSpaceReflections; }
 bool FMaterialResource::ShouldDoContactShadows() const { return Material->bContactShadows; }
 bool FMaterialResource::HasPixelAnimation() const { return (MaterialInstance ? MaterialInstance->HasPixelAnimation() : Material->HasPixelAnimation()) && GetMaterialDomain() == MD_Surface && IsOpaqueOrMaskedBlendMode(GetBlendMode()); }
@@ -6852,6 +6852,7 @@ FMaterialShaderParametersBase::FMaterialShaderParametersBase(const FMaterial* In
 	bHasMaterialCacheOutput = InMaterial->HasMaterialCacheOutput();
 	bIsUsedWithMeshDeformer = InMaterial->IsUsedWithMeshDeformer();
 	bIsUsedWithInstancedSkinnedMesh = InMaterial->IsUsedWithInstancedSkinnedMesh();
+	OITWeights = uint16(InMaterial->GetOITWeights());
 }
 
 FMaterialShaderParameters::FMaterialShaderParameters(const FMaterial* InMaterial)
@@ -8089,6 +8090,7 @@ FString DescribeShaderParameterDifferences(
 	COMPARE_BOOL(bWritesEveryPixel);
 	COMPARE_BOOL(bWritesEveryPixelShadowPass);
 	COMPARE_BOOL(bWritesEveryPixelForNullPixelShaderVF);
+	COMPARE_INT(OITWeights);
 
 	// --- Property connected flags ---
 	COMPARE_BOOL(bHasDiffuseAlbedoConnected);

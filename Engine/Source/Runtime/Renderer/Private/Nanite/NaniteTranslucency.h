@@ -62,13 +62,16 @@ void RenderTranslucency(
 	ETranslucencyPass::Type TranslucencyPass,
 	FRDGBufferRef RasterBinArgs,
 	const FNaniteTranslucencyContext& TranslucencyContext,
-	// AVBOIT active for Nanite: false draws every bin except materials opting out of AVBOIT (UMaterial::bDisableAVBOIT)
+	// AVBOIT active for Nanite: false draws every bin except materials opting out of AVBOIT (UMaterial::OITWeights None)
 	// through AVBOIT; true draws only those, conventionally (bind the color target). No-op when AVBOIT is not active.
 	bool bAVBOITOptOutBinsOnly = false
 );
 
-// Whether any translucency bin's material opts out of AVBOIT (UMaterial::bDisableAVBOIT).
+// Whether any translucency bin's material opts out of AVBOIT (UMaterial::OITWeights None).
 bool HasAVBOITOptOutTranslucencyBins(const FNaniteTranslucencyContext& TranslucencyContext);
+
+// Whether any translucency bin's material has the given OIT weights (UMaterial::OITWeights).
+bool HasTranslucencyBinsWithOITWeights(const FNaniteTranslucencyContext& TranslucencyContext, EMaterialOITWeights Weights);
 
 // AVBOIT extinction splat: replays the translucent raster bins at the froxel grid resolution
 // with the extinction shaders, accumulating into the froxel volume through UAV atomics.

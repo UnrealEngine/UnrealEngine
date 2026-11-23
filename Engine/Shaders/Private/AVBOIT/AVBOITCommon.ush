@@ -64,7 +64,7 @@ bool AVBOITIsWeightedBlended()
 	return (AVBOITFlags & AVBOIT_FLAG_WEIGHTED_BLENDED) != 0;
 }
 
-// Weighted blended OIT weight (r.AVBOIT.WeightedBlended, McGuire & Bavoil 2013): a monotonically decreasing function of
+// Weighted blended OIT weight (r.AVBOIT.WeightedBlended, depth weighted materials; McGuire & Bavoil 2013): a decreasing function of
 // view depth stands in for the froxel transmittance integral, w(z) = (DepthStart / z)^DepthExponent, 1 in front of
 // DepthStart. Clamped to the same [1/255, 1] range as the LUT weights so the R11G11B10 accumulation keeps its precision
 // (the resolve divides the range back out: only weight ratios between layers matter). Nearer layers dominate the

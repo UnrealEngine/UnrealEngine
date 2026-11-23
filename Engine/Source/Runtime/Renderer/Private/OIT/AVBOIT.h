@@ -69,7 +69,7 @@ ENUM_CLASS_FLAGS(EAVBOITFlags);
 
 namespace AVBOIT
 {
-	// A visible mesh batch whose material opts out of AVBOIT (UMaterial::bDisableAVBOIT). Gathered by view relevance (static and
+	// A visible mesh batch whose material opts out of AVBOIT (UMaterial::OITWeights None). Gathered by view relevance (static and
 	// dynamic) while non-Nanite AVBOIT is on, and drawn conventionally per bucket by AddAVBOITOptOutPass (TranslucentRendering.cpp):
 	// a few escape-hatch materials do not justify per-bucket cached mesh passes.
 	struct FAVBOITOptOutMeshBatch
@@ -149,6 +149,9 @@ struct FAVBOITViewResources
 	// Visible mesh batches opting out of AVBOIT, every bucket (filtered per bucket when drawn). Filled by view relevance, so
 	// InitViewResources keeps it.
 	TArray<AVBOIT::FAVBOITOptOutMeshBatch, SceneRenderingAllocator> OptOutMeshBatches;
+	// Whether a visible non-Nanite mesh batch has depth weighted OIT (UMaterial::OITWeights Depth), which needs AVBOIT even without
+	// froxel weighted content to splat. Filled by view relevance, so InitViewResources keeps it.
+	bool bHasDepthWeightedMeshes = false;
 };
 
 namespace AVBOIT
@@ -185,8 +188,9 @@ namespace AVBOIT
 	// Buckets AVBOIT takes over. Modulate and holdout buckets keep their stock behavior.
 	bool ShouldApplyToTranslucencyPass(ETranslucencyPass::Type TranslucencyPass);
 
-	// Whether a mesh batch belongs in FAVBOITViewResources::OptOutMeshBatches: a translucent material opting out of AVBOIT.
-	bool IsOptOutMeshBatch(const FMeshBatch& MeshBatch, ERHIFeatureLevel::Type FeatureLevel);
+	// OIT weights of a translucent mesh batch material, for view relevance: None batches go to FAVBOITViewResources::OptOutMeshBatches,
+	// Depth ones set bHasDepthWeightedMeshes. False for batches AVBOIT does not draw (not translucent, no material).
+	bool GetMeshBatchOITWeights(const FMeshBatch& MeshBatch, ERHIFeatureLevel::Type FeatureLevel, EMaterialOITWeights& OutWeights);
 
 	// Color bucket a modulate bucket (TPT_TranslucencyStandardModulate / AfterDOFModulate) belongs to; TPT_MAX otherwise.
 	// An AVBOIT color bucket owns the colored transmittance of its accumulating draws, so its modulate bucket only draws

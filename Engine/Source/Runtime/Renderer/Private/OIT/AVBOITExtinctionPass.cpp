@@ -27,7 +27,9 @@ static bool ShouldCompileAVBOITExtinctionShaders(const FMeshMaterialShaderPermut
 		&& IsTranslucentBlendMode(Parameters.MaterialParameters)
 		// Additive events never attenuate anything behind them, so they neither splat extinction nor occupy froxel slices.
 		&& Parameters.MaterialParameters.BlendMode != BLEND_Additive
-		&& Parameters.MaterialParameters.MaterialDomain == MD_Surface;
+		&& Parameters.MaterialParameters.MaterialDomain == MD_Surface
+		// Only froxel weighted materials splat: depth weighted ones never occlude froxel content, and None ones draw outside AVBOIT.
+		&& EMaterialOITWeights(Parameters.MaterialParameters.OITWeights) == EMaterialOITWeights::Froxel;
 }
 
 bool FAVBOITExtinctionVS::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
@@ -67,8 +69,9 @@ bool ShouldRenderInAVBOITExtinctionPass(bool bShouldRenderInMainPass, const FMat
 		&& ShouldIncludeDomainInMeshPass(Material.GetMaterialDomain())
 		&& IsTranslucentBlendMode(Material)
 		&& Material.GetBlendMode() != BLEND_Additive
-		// Opted-out materials composite conventionally behind the AVBOIT layer and must not occlude it.
-		&& !Material.IsAVBOITDisabled();
+		// Depth weighted materials are not ordered by the froxels and do not occlude froxel content; None ones composite conventionally
+		// behind the AVBOIT layer and must not occlude it either.
+		&& Material.GetOITWeights() == EMaterialOITWeights::Froxel;
 }
 
 bool GetAVBOITExtinctionShaders(

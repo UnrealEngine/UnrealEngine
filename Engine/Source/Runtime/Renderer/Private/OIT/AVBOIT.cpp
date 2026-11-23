@@ -242,8 +242,10 @@ static TAutoConsoleVariable<int32> CVarAVBOITWeightedBlended(
 	TEXT("r.AVBOIT.WeightedBlended"),
 	0,
 	TEXT("Weighted blended OIT mode (McGuire & Bavoil 2013) for the AVBOIT translucency paths.\n")
-	TEXT(" 0: AVBOIT (default): per-event weights sampled from the froxel transmittance integral.\n")
-	TEXT(" 1: Weighted blended: per-event weights from a depth heuristic (see r.AVBOIT.WeightedBlended.DepthStart / .DepthExponent);\n")
+	TEXT(" 0: Per material (default): each material's OIT Weights setting - the froxel transmittance integral, or a depth\n")
+	TEXT("    heuristic for depth weighted materials. Views without froxel weighted content build no froxel volume.\n")
+	TEXT(" 1: Weighted blended for every material: per-event weights from a depth heuristic (r.AVBOIT.WeightedBlended.DepthStart,\n")
+	TEXT("    .DepthExponent);\n")
 	TEXT("    no froxel volume, extinction splat, integration, early out or exact front layer. Same accumulation targets and\n")
 	TEXT("    resolve, so translucency stays order independent (stable Nanite cluster raster order) without froxel sampling\n")
 	TEXT("    artifacts, but layers blend by weight instead of being ordered. Runtime toggle, no recook."),
@@ -253,7 +255,7 @@ static TAutoConsoleVariable<int32> CVarAVBOITWeightedBlended(
 static TAutoConsoleVariable<float> CVarAVBOITWeightedBlendedDepthStart(
 	TEXT("r.AVBOIT.WeightedBlended.DepthStart"),
 	100.0f,
-	TEXT("Weighted blended mode: view depth (cm) below which every event gets the full weight of 1. Beyond it the weight\n")
+	TEXT("Weighted blended mode and depth weighted materials: view depth (cm) below which every event gets the full weight of 1. Beyond it the weight\n")
 	TEXT("falls as (DepthStart / depth)^DepthExponent down to the 1/255 floor."),
 	ECVF_RenderThreadSafe
 );
@@ -261,8 +263,8 @@ static TAutoConsoleVariable<float> CVarAVBOITWeightedBlendedDepthStart(
 static TAutoConsoleVariable<float> CVarAVBOITWeightedBlendedDepthExponent(
 	TEXT("r.AVBOIT.WeightedBlended.DepthExponent"),
 	1.5f,
-	TEXT("Weighted blended mode: falloff exponent of the depth weight. Higher favors the nearer of two layers more strongly\n")
-	TEXT("(a 2x depth ratio weighs 2^Exponent), but reaches the 1/255 floor sooner - at DepthStart * 255^(1 / Exponent),\n")
+	TEXT("Weighted blended mode and depth weighted materials: falloff exponent of the depth weight. Higher favors the nearer of\n")
+	TEXT("two layers more strongly (a 2x depth ratio weighs 2^Exponent), but reaches the 1/255 floor sooner - at DepthStart * 255^(1 / Exponent),\n")
 	TEXT("40 m with the defaults - beyond which layers average evenly."),
 	ECVF_RenderThreadSafe
 );
@@ -270,7 +272,7 @@ static TAutoConsoleVariable<float> CVarAVBOITWeightedBlendedDepthExponent(
 static TAutoConsoleVariable<int32> CVarAVBOITWeightedBlendedAdditiveDepthWeight(
 	TEXT("r.AVBOIT.WeightedBlended.AdditiveDepthWeight"),
 	0,
-	TEXT("Weighted blended mode: weight of purely additive events.\n")
+	TEXT("Weighted blended mode and depth weighted materials: weight of purely additive events.\n")
 	TEXT(" 0: 1 (default). Exact wherever additive content is alone in a pixel; where it overlaps attenuating layers it is\n")
 	TEXT("    brightened by the inverse of their depth weight.\n")
 	TEXT(" 1: The depth weight. Overlaps stay bounded, but additive content alone in a pixel dims with distance."),
@@ -351,14 +353,19 @@ FRHIBlendState* GetAccumulationBlendState()
 		CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
 }
 
-bool IsOptOutMeshBatch(const FMeshBatch& MeshBatch, ERHIFeatureLevel::Type FeatureLevel)
+bool GetMeshBatchOITWeights(const FMeshBatch& MeshBatch, ERHIFeatureLevel::Type FeatureLevel, EMaterialOITWeights& OutWeights)
 {
 	if (!MeshBatch.bUseForMaterial || !MeshBatch.MaterialRenderProxy)
 	{
 		return false;
 	}
 	const FMaterial& Material = MeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
-	return IsTranslucentBlendMode(Material) && Material.IsAVBOITDisabled();
+	if (!IsTranslucentBlendMode(Material))
+	{
+		return false;
+	}
+	OutWeights = Material.GetOITWeights();
+	return true;
 }
 
 bool ShouldApplyToTranslucencyPass(ETranslucencyPass::Type TranslucencyPass)
@@ -577,10 +584,12 @@ static bool IsAlwaysVisiblePrimitiveDrawn(const FScene& Scene, const FViewInfo& 
 
 void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo& View, const Nanite::FRasterResults* NaniteRasterResults)
 {
-	// Reset everything but the opt-out list, which view relevance filled before this runs.
+	// Reset everything but what view relevance filled before this runs.
 	TArray<FAVBOITOptOutMeshBatch, SceneRenderingAllocator> OptOutMeshBatches = MoveTemp(View.AVBOIT.OptOutMeshBatches);
+	const bool bHasDepthWeightedMeshes = View.AVBOIT.bHasDepthWeightedMeshes;
 	View.AVBOIT = FAVBOITViewResources();
 	View.AVBOIT.OptOutMeshBatches = MoveTemp(OptOutMeshBatches);
+	View.AVBOIT.bHasDepthWeightedMeshes = bHasDepthWeightedMeshes;
 
 	if (!Scene || !IsEnabled(View) || !View.ShouldRenderView())
 	{
@@ -600,20 +609,37 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 
 	// Only geometry that will actually splat should drive occupancy - otherwise a view whose translucency cannot
 	// splat still builds and integrates a froxel volume nothing ever writes to. Both tests mirror their splat side:
-	// the Nanite replays need translucent bins in this view's raster results, the mesh pass needs draws.
-	// Weighted blended mode splats nothing: any translucency the AVBOIT base pass draws counts, additive included, so that
-	// r.AVBOIT.WeightedBlended.AdditiveDepthWeight applies whether or not attenuating content shares the view.
-	const bool bWeightedBlended = IsWeightedBlendedEnabled();
-	const bool bNaniteEnabled = IsNaniteTranslucencyEnabled()
+	// the Nanite replays need froxel weighted translucent bins in this view's raster results, the mesh pass needs draws.
+	// Without froxel weighted content the view runs weighted blended (no froxel resource) when it has depth weighted materials
+	// (UMaterial::OITWeights), or everywhere with r.AVBOIT.WeightedBlended. Weighted blended mode splats nothing: any translucency the
+	// AVBOIT base pass draws counts, additive included, so that r.AVBOIT.WeightedBlended.AdditiveDepthWeight applies whether or not
+	// attenuating content shares the view.
+	const bool bForceWeightedBlended = IsWeightedBlendedEnabled();
+	const bool bNaniteAllowed = IsNaniteTranslucencyEnabled()
 		&& NaniteTranslucencySupported()
 		&& NaniteRasterResults != nullptr
 		&& NaniteRasterResults->TranslucencyContext.TranslucencyBins.Num() > 0;
-	const bool bNonNaniteEnabled = IsNonNaniteTranslucencyEnabled() && (bWeightedBlended
-		? (HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::TranslucencyStandard])
-			|| HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::TranslucencyAfterDOF])
-			|| HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::TranslucencyAfterMotionBlur])
-			|| HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::TranslucencyAll]))
-		: HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::AVBOITExtinction]));
+	const bool bNonNaniteAllowed = IsNonNaniteTranslucencyEnabled();
+
+	const bool bNaniteFroxel = !bForceWeightedBlended && bNaniteAllowed
+		&& Nanite::HasTranslucencyBinsWithOITWeights(NaniteRasterResults->TranslucencyContext, EMaterialOITWeights::Froxel);
+	const bool bNonNaniteFroxel = !bForceWeightedBlended && bNonNaniteAllowed
+		&& HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::AVBOITExtinction]);
+	const bool bWeightedBlended = !bNaniteFroxel && !bNonNaniteFroxel;
+
+	bool bNaniteEnabled = bNaniteFroxel;
+	bool bNonNaniteEnabled = bNonNaniteFroxel;
+	if (bWeightedBlended)
+	{
+		bNaniteEnabled = bNaniteAllowed && (bForceWeightedBlended
+			|| Nanite::HasTranslucencyBinsWithOITWeights(NaniteRasterResults->TranslucencyContext, EMaterialOITWeights::Depth));
+		bNonNaniteEnabled = bNonNaniteAllowed && (bForceWeightedBlended
+			? (HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::TranslucencyStandard])
+				|| HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::TranslucencyAfterDOF])
+				|| HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::TranslucencyAfterMotionBlur])
+				|| HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::TranslucencyAll]))
+			: View.AVBOIT.bHasDepthWeightedMeshes);
+	}
 
 	const bool bDumpGather = ShouldDumpGather();
 	if (bDumpGather)
@@ -783,6 +809,11 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 	Resources.FarPlane = FMath::Clamp(FarthestZ, NearPlane * 4.0f, MaxDistance);
 	Resources.SampleBias = CVarAVBOITSampleBias.GetValueOnRenderThread();
 	Resources.Flags = EAVBOITFlags::Enabled;
+	// Depth weighted materials (UMaterial::OITWeights) mixed into a froxel weighted view.
+	if (CVarAVBOITWeightedBlendedAdditiveDepthWeight.GetValueOnRenderThread() != 0)
+	{
+		Resources.Flags |= EAVBOITFlags::WeightedBlendedAdditiveDepth;
+	}
 
 	const bool bAdaptive = CVarAVBOITAdaptive.GetValueOnRenderThread() != 0;
 	// Chromaticity skew is the memory-constrained alternative to the RGB volume: it keeps the

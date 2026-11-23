@@ -203,6 +203,11 @@
 #if AVBOIT_ENABLED
 #define AVBOIT_PARAMETERS TranslucentBasePass.AVBOIT
 #include "AVBOIT/AVBOITCommon.ush"
+// Set for materials whose OIT weights come from a depth heuristic (EMaterialOITWeights::Depth): they take the weighted blended path
+// whatever the view uses (r.AVBOIT.WeightedBlended), sharing the accumulation targets and resolve with froxel weighted materials.
+#ifndef AVBOIT_MATERIAL_WEIGHTED_BLENDED
+#define AVBOIT_MATERIAL_WEIGHTED_BLENDED 0
+#endif
 #endif
 
 #if  MATERIAL_SHADINGMODEL_SINGLELAYERWATER
@@ -2655,8 +2660,9 @@ void FPixelShaderInOut_MainPS(
 	//   MRT1 = (1 - EventMul) * Weight  (Normalization denominator)
 	//   MRT2 = -log(EventMul)     		 (Full resolution extinction, per channel)
 	//
-	// With Weight = pre-integrated transmittance sampled from the froxel LUT at this pixel's depth, or in weighted blended
-	// mode (r.AVBOIT.WeightedBlended) a depth heuristic - the same MRTs and resolve are then plain weighted blended OIT.
+	// With Weight = pre-integrated transmittance sampled from the froxel LUT at this pixel's depth, or for weighted blended materials
+	// (AVBOIT_MATERIAL_WEIGHTED_BLENDED, or every material with r.AVBOIT.WeightedBlended) a depth heuristic: the same MRTs and resolve then
+	// compute plain weighted blended OIT, and the two kinds of event mix in them by their relative weights.
 	// The resolve pass composites the sums onto scene color. Note: Out.MRT[0] already has view pre-exposition applied.
 #if AVBOIT_ENABLED
 	{
@@ -2701,8 +2707,9 @@ void FPixelShaderInOut_MainPS(
 	#endif
 		const float AVBOITSceneDepth = IsOrthoProjection() ? ConvertFromDeviceZ(AVBOITDeviceZ) : MaterialParameters.ScreenPosition.w;
 
+		const bool bAVBOITWeightedBlended = AVBOIT_MATERIAL_WEIGHTED_BLENDED || AVBOITIsWeightedBlended();
 		float3 Weight;
-		if (AVBOITIsWeightedBlended())
+		if (bAVBOITWeightedBlended)
 		{
 			// Weighted blended OIT: depth heuristic weight, no froxel LUT. Purely additive events (no attenuation) default to
 			// weight 1, so a pixel holding only additive content resolves exactly (Norm ~ 0 passes MRT0 straight through)
@@ -2715,6 +2722,19 @@ void FPixelShaderInOut_MainPS(
 			Weight = (AVBOITFlags & AVBOIT_FLAG_WEIGHTED_BLENDED_ADDITIVE_DEPTH)
 				? DepthWeight.xxx
 				: select(EventMul >= 1.0f, 1.0f.xxx, DepthWeight.xxx);
+
+			// A depth weighted material in a froxel weighted view: it splats nothing, so it never attenuates froxel weighted events,
+			// but the froxel weighted content in front of it still attenuates it, as it attenuates them, exact front layer cap included.
+			// Floored like the froxel weights so the product keeps the accumulation targets' precision.
+			if (!AVBOITIsWeightedBlended())
+			{
+			#if AVBOIT_NO_FRONT_LAYER
+				const float3 FroxelTransmittance = AVBOITSampleTransmittance(In.SvPosition, AVBOITSceneDepth);
+			#else
+				const float3 FroxelTransmittance = AVBOITApplyFrontLayer(In.SvPosition, AVBOITDeviceZ, AVBOITSampleTransmittance(In.SvPosition, AVBOITSceneDepth));
+			#endif
+				Weight = max(Weight * FroxelTransmittance, AVBOIT_MIN_TRANSMITTANCE);
+			}
 		}
 		else
 		{
@@ -2729,7 +2749,7 @@ void FPixelShaderInOut_MainPS(
 
 		float3 EventExtinction = -log(max(EventMul, AVBOIT_MIN_TRANSMITTANCE));
 		// Chroma skew fades colored extinction by the froxel visibility; the weighted blended weight is not a visibility.
-		if ((AVBOITFlags & AVBOIT_FLAG_CHROMA_SKEW) && !AVBOITIsWeightedBlended())
+		if ((AVBOITFlags & AVBOIT_FLAG_CHROMA_SKEW) && !bAVBOITWeightedBlended)
 		{
 			// Weighted chromaticity skew (Drobot 2025, p.132-133): where the background is already
 			// occluded, fade the colored extinction toward its monochrome value so heavily-hidden

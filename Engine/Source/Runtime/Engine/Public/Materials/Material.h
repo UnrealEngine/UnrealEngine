@@ -568,15 +568,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = Translucency, meta = (DisplayName = "Contact Shadows"))
 	uint8 bContactShadows : 1;
 
-	/**
-	 * Excludes the material from AVBOIT order independent transparency: it renders with conventional sorted blending in its own pass,
-	 * composited behind the AVBOIT layer of the same translucency pass, and does not occlude AVBOIT content. Use for content AVBOIT
-	 * cannot order, such as many nearly coincident high-opacity layers. Nanite meshes have no draw order between clusters, so opted-out
-	 * Nanite translucency blends unsorted (as with r.AVBOIT.Nanite 0), and opted-out Nanite and non-Nanite draws are not sorted together.
-	 */
-	UPROPERTY(EditAnywhere, Category = Translucency, meta = (DisplayName = "Disable AVBOIT"), AdvancedDisplay)
-	uint8 bDisableAVBOIT : 1;
-
 	/** Indicates that the material should be rendered without backface culling and the normal should be flipped for backfaces. */
 	UPROPERTY(EditAnywhere, Category=Material)
 	uint8 TwoSided : 1;
@@ -617,6 +608,14 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category=Translucency)
 	TEnumAsByte<EMaterialTranslucencyPass> TranslucencyPass;
+
+	/**
+	 * Where the material's order independent transparency (AVBOIT, r.AVBOIT) blend weights come from: the froxel transmittance
+	 * volume, a depth heuristic (weighted blended OIT), or none (conventional sorted blending). Materials of each kind mix freely
+	 * within a translucency pass. Ignored without AVBOIT.
+	 */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category=Translucency, meta=(DisplayName = "OIT Weights"))
+	EMaterialOITWeights OITWeights;
 
 	/** Sets the lighting mode that will be used on this material if it is translucent. */
 	UPROPERTY(EditAnywhere, AssetRegistrySearchable, Category=Translucency, meta=(DisplayName = "Lighting Mode"))

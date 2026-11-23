@@ -51,6 +51,8 @@
 #include "TranslucentLighting.h"
 #include "FrontLayerTranslucency.h"
 #include "OIT/AVBOIT.h"
+#include "OIT/AVBOITExtinctionPass.h"
+#include "OIT/AVBOITFrontLayerPass.h"
 #include "Async/ParallelFor.h"
 #include "HairStrands/HairStrandsRendering.h"
 #include "HairStrands/HairStrandsData.h"
@@ -1514,6 +1516,7 @@ void FRelevancePacket::Finalize()
 	WriteView.SkyMeshBatches.Append(SkyMeshBatches);
 	WriteView.SortedTrianglesMeshBatches.Append(SortedTrianglesMeshBatches);
 	WriteView.AVBOIT.OptOutMeshBatches.Append(AVBOITOptOutMeshBatches);
+	WriteView.AVBOIT.bHasDepthWeightedMeshes |= bAVBOITHasDepthWeightedMeshes;
 
 	for (FPrimitiveLODMask PrimitiveLODMask : PrimitivesLODMask.Prims)
 	{
@@ -2074,10 +2077,16 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 								DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::AVBOITFrontLayer);
 							}
 
-							// Materials opting out of AVBOIT: drawn conventionally by a per-bucket pass built from this list.
-							if (bIsAVBOITNonNaniteEnabled && AVBOIT::IsOptOutMeshBatch(StaticMesh, View.FeatureLevel))
+							// Materials opting out of AVBOIT: drawn conventionally by a per-bucket pass built from this list. Depth weighted ones need
+							// AVBOIT even in views with nothing to splat.
+							EMaterialOITWeights OITWeights;
+							if (bIsAVBOITNonNaniteEnabled && AVBOIT::GetMeshBatchOITWeights(StaticMesh, View.FeatureLevel, OITWeights))
 							{
-								AVBOITOptOutMeshBatches.Add({ &StaticMesh, PrimitiveSceneProxy, StaticMesh.Id, MeshContext.CullingPayloadFlags });
+								if (OITWeights == EMaterialOITWeights::None)
+								{
+									AVBOITOptOutMeshBatches.Add({ &StaticMesh, PrimitiveSceneProxy, StaticMesh.Id, MeshContext.CullingPayloadFlags });
+								}
+								bAVBOITHasDepthWeightedMeshes |= OITWeights == EMaterialOITWeights::Depth;
 							}
 						}
 
@@ -2751,22 +2760,31 @@ static void ComputeDynamicMeshRelevance(
 			View.NumVisibleDynamicMeshElements[EMeshPass::Distortion] += NumElements;
 		}
 
-		if (bIsAVBOITNonNaniteEnabled)
+		EMaterialOITWeights OITWeights;
+		if (bIsAVBOITNonNaniteEnabled && AVBOIT::GetMeshBatchOITWeights(*MeshBatch.Mesh, View.FeatureLevel, OITWeights))
 		{
-			PassMask.Set(EMeshPass::AVBOITExtinction);
-			View.NumVisibleDynamicMeshElements[EMeshPass::AVBOITExtinction] += NumElements;
+			// Only meshes the splat processors keep: every dynamic element in a pass mask counts as a draw of that pass, which decides
+			// whether the view builds a froxel volume (AVBOIT::InitViewResources).
+			const FMaterial& Material = MeshBatch.Mesh->MaterialRenderProxy->GetIncompleteMaterialWithFallback(View.FeatureLevel);
+			if (ShouldRenderInAVBOITExtinctionPass(MeshBatch.GetRenderInMainPass(), Material))
+			{
+				PassMask.Set(EMeshPass::AVBOITExtinction);
+				View.NumVisibleDynamicMeshElements[EMeshPass::AVBOITExtinction] += NumElements;
+			}
 
-			if (AVBOIT::IsExactFrontLayerEnabled())
+			if (AVBOIT::IsExactFrontLayerEnabled() && ShouldRenderInAVBOITFrontLayerPass(MeshBatch.GetRenderInMainPass(), Material))
 			{
 				PassMask.Set(EMeshPass::AVBOITFrontLayer);
 				View.NumVisibleDynamicMeshElements[EMeshPass::AVBOITFrontLayer] += NumElements;
 			}
 
-			// Materials opting out of AVBOIT: drawn conventionally by a per-bucket pass built from this list.
-			if (AVBOIT::IsOptOutMeshBatch(*MeshBatch.Mesh, View.FeatureLevel))
+			// Materials opting out of AVBOIT: drawn conventionally by a per-bucket pass built from this list. Depth weighted ones need
+			// AVBOIT even in views with nothing to splat.
+			if (OITWeights == EMaterialOITWeights::None)
 			{
 				View.AVBOIT.OptOutMeshBatches.Add({ MeshBatch.Mesh, MeshBatch.PrimitiveSceneProxy, INDEX_NONE });
 			}
+			View.AVBOIT.bHasDepthWeightedMeshes |= OITWeights == EMaterialOITWeights::Depth;
 		}
 	}
 

@@ -581,10 +581,15 @@ void RenderTranslucency(
 
 bool HasAVBOITOptOutTranslucencyBins(const FNaniteTranslucencyContext& TranslucencyContext)
 {
+	return HasTranslucencyBinsWithOITWeights(TranslucencyContext, EMaterialOITWeights::None);
+}
+
+bool HasTranslucencyBinsWithOITWeights(const FNaniteTranslucencyContext& TranslucencyContext, EMaterialOITWeights Weights)
+{
 	for (const FNaniteTranslucencyBin& TranslucencyBin : TranslucencyContext.TranslucencyBins)
 	{
 		const FNaniteTranslucencyPassData* PassData = TranslucencyBin.RasterPipeline.TranslucencyPassData.Get();
-		if (PassData && PassData->Material && PassData->Material->IsAVBOITDisabled())
+		if (PassData && PassData->Material && PassData->Material->GetOITWeights() == Weights)
 		{
 			return true;
 		}

@@ -1276,7 +1276,7 @@ void UMaterial::SetInitialValues()
 	bEnableResponsiveAA = false;
 	bScreenSpaceReflections = false;
 	bContactShadows = false;
-	bDisableAVBOIT = false;
+	OITWeights = EMaterialOITWeights::Froxel;
 	bTangentSpaceNormal = true;
 	bUseLightmapDirectionality = true;
 	bAutomaticallySetUsageInEditor = true;
@@ -5750,8 +5750,8 @@ bool UMaterial::CanEditChange(const FProperty* InProperty) const
 		}
 
 		// Not gated on the blend mode: material instances can override an opaque parent's blend mode to translucent, and
-		// the opt-out only lives on the parent.
-		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, bDisableAVBOIT))
+		// the OIT weights only live on the parent.
+		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, OITWeights))
 		{
 			return MaterialDomain != MD_DeferredDecal;
 		}

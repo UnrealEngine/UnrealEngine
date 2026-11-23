@@ -1862,7 +1862,7 @@ static void RenderTranslucencyViewInner(
 		return InPass->GetMeshDrawCommands().Num() > 0;
 	};
 
-	// Non-Nanite materials opting out of AVBOIT (UMaterial::bDisableAVBOIT): built here per bucket from the view's opt-out list
+	// Non-Nanite materials opting out of AVBOIT (UMaterial::OITWeights None): built here per bucket from the view's opt-out list
 	// rather than as cached mesh passes, since only a few escape-hatch materials use it. They blend conventionally into the color
 	// target and are composited behind the AVBOIT layer by the resolve. The processor keeps this bucket's draws (blend mode, auto
 	// before-DOF boundary) and only while the regular pass renders through AVBOIT; the pass sorts them back to front.

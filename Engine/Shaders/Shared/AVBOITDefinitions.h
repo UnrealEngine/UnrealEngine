@@ -33,8 +33,9 @@
 
 // Exact front layer draw tag for "every bucket" (Nanite bins, filtered per bucket on the CPU). Mesh draws carry their ETranslucencyPass.
 #define AVBOIT_FRONT_LAYER_ANY_BUCKET 0xFFFFFFFFu
-// r.AVBOIT.WeightedBlended: weights come from a depth heuristic (weighted blended OIT) instead of the froxel LUT,
-// and no froxel resource is built. ADDITIVE_DEPTH_WEIGHT makes additive events use that heuristic too (default: weight 1).
+// The view's weights come from a depth heuristic (weighted blended OIT) instead of the froxel LUT, and no froxel resource is built:
+// r.AVBOIT.WeightedBlended, or no froxel weighted content in view (UMaterial::OITWeights). Depth weighted materials use that
+// heuristic in any view. ADDITIVE_DEPTH makes additive events use it too (default: weight 1).
 #define AVBOIT_FLAG_WEIGHTED_BLENDED              0x1000u
 #define AVBOIT_FLAG_WEIGHTED_BLENDED_ADDITIVE_DEPTH 0x2000u
 
