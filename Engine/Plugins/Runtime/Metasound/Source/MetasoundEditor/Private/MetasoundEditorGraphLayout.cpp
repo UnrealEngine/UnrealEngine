@@ -1,19 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaSoundToolsetLayout.h"
+#include "MetasoundEditorGraphLayout.h"
 
 #include "Containers/UnrealString.h"
 #include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
-#include "MetaSoundToolsetLibrary.h"
-#include "MetasoundBuilderBase.h"
+#include "MetasoundEditorGraphLayoutPrivate.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendNodeTemplateRegistry.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
 #include "Templates/Function.h"
 
-namespace UE::MetaSoundToolset::Layout
+namespace Metasound::Editor::GraphLayout
 {
 	namespace Private
 	{
@@ -848,9 +847,9 @@ namespace UE::MetaSoundToolset::Layout
 
 		// The pin label a variable get or set node draws (UMetasoundEditorGraphVariable::GetDisplayName). The editor
 		// adds the namespace only when the variable has no display name, so this is never shorter than the label.
-		FString VariableMemberLabel(const FMetaSoundFrontendDocumentBuilder& DocBuilder, const FMetasoundFrontendNode& Node)
+		FString VariableMemberLabel(const FMetaSoundFrontendDocumentBuilder& DocBuilder, const FMetasoundFrontendNode& Node, const FGuid& PageID)
 		{
-			const FMetasoundFrontendVariable* Variable = DocBuilder.FindGraphVariableByNodeID(Node.GetID());
+			const FMetasoundFrontendVariable* Variable = DocBuilder.FindGraphVariableByNodeID(Node.GetID(), &PageID);
 			if (!Variable)
 			{
 				return FString();
@@ -908,8 +907,87 @@ namespace UE::MetaSoundToolset::Layout
 		return Result;
 	}
 
+	FLayoutResult ComputePlacement(const FLayoutInput& Input)
+	{
+		using namespace Private;
+
+		TArray<int32> Unplaced;
+		TOptional<FIntRect> PlacedBounds;
+		for (int32 NodeIndex = 0; NodeIndex < Input.Nodes.Num(); ++NodeIndex)
+		{
+			const FLayoutNode& Node = Input.Nodes[NodeIndex];
+			if (!Node.bDrawn)
+			{
+				continue;
+			}
+			if (!Node.Location.IsSet())
+			{
+				Unplaced.Add(NodeIndex);
+				continue;
+			}
+			const FIntPoint Min = *Node.Location;
+			const FIntPoint Max = Min + Node.Size;
+			PlacedBounds = PlacedBounds.IsSet()
+				? FIntRect(PlacedBounds->Min.ComponentMin(Min), PlacedBounds->Max.ComponentMax(Max))
+				: FIntRect(Min, Max);
+		}
+
+		if (Unplaced.IsEmpty())
+		{
+			return FLayoutResult();
+		}
+		if (!PlacedBounds.IsSet())
+		{
+			return ComputeLayout(Input);
+		}
+
+		FLayoutInput UnplacedInput;
+		TArray<int32> UnplacedIndexOf;
+		UnplacedIndexOf.Init(INDEX_NONE, Input.Nodes.Num());
+		for (const int32 NodeIndex : Unplaced)
+		{
+			UnplacedIndexOf[NodeIndex] = UnplacedInput.Nodes.Add(Input.Nodes[NodeIndex]);
+		}
+		for (const FLayoutEdge& Edge : Input.Edges)
+		{
+			const int32 From = Input.Nodes.IsValidIndex(Edge.FromNode) ? UnplacedIndexOf[Edge.FromNode] : INDEX_NONE;
+			const int32 To = Input.Nodes.IsValidIndex(Edge.ToNode) ? UnplacedIndexOf[Edge.ToNode] : INDEX_NONE;
+			if (From != INDEX_NONE && To != INDEX_NONE)
+			{
+				UnplacedInput.Edges.Add({ From, Edge.FromPin, To, Edge.ToPin });
+			}
+		}
+
+		const FLayoutResult UnplacedLayout = ComputeLayout(UnplacedInput);
+		if (UnplacedLayout.NodeLocations.IsEmpty())
+		{
+			return FLayoutResult();
+		}
+
+		FIntPoint UnplacedMin(MAX_int32, MAX_int32);
+		for (const TPair<int32, FIntPoint>& Pair : UnplacedLayout.NodeLocations)
+		{
+			UnplacedMin = UnplacedMin.ComponentMin(Pair.Value);
+		}
+
+		// Comment boxes count even when they frame nothing: a node placed inside one would join it.
+		int32 Bottom = PlacedBounds->Max.Y;
+		for (const FLayoutComment& Comment : Input.Comments)
+		{
+			Bottom = FMath::Max(Bottom, Comment.Position.Y + Comment.Size.Y);
+		}
+		const FIntPoint Shift(PlacedBounds->Min.X - UnplacedMin.X, Bottom + static_cast<int32>(ColumnGapPx) - UnplacedMin.Y);
+
+		FLayoutResult Result;
+		for (const TPair<int32, FIntPoint>& Pair : UnplacedLayout.NodeLocations)
+		{
+			Result.NodeLocations.Add(Unplaced[Pair.Key], Pair.Value + Shift);
+		}
+		return Result;
+	}
+
 	FIntPoint EstimateNodeSize(const FMetaSoundFrontendDocumentBuilder& DocBuilder, const FMetasoundFrontendNode& Node,
-		const FMetasoundFrontendClass* Class, const TSet<FGuid>& ConnectedVertices)
+		const FMetasoundFrontendClass* Class, const FGuid& PageID, const TSet<FGuid>& ConnectedVertices)
 	{
 		using namespace Private;
 
@@ -979,7 +1057,7 @@ namespace UE::MetaSoundToolset::Layout
 			case EMetasoundFrontendClassType::VariableMutator:
 			{
 				const int32 PadW = MemberPadW + (Type == EMetasoundFrontendClassType::VariableMutator ? MutatorExtraW : 0);
-				const int32 LabelW = PadW + VariableMemberLabel(DocBuilder, Node).Len() * MemberCharW;
+				const int32 LabelW = PadW + VariableMemberLabel(DocBuilder, Node, PageID).Len() * MemberCharW;
 				return FIntPoint(FMath::Max(AccessorSize.X, LabelW), AccessorSize.Y);
 			}
 			case EMetasoundFrontendClassType::Template:
@@ -999,7 +1077,7 @@ namespace UE::MetaSoundToolset::Layout
 				const FMetasoundFrontendNode* InputNode = nullptr;
 				if (ClassName == Metasound::Frontend::FInputNodeTemplate::ClassName && !Node.Interface.Inputs.IsEmpty())
 				{
-					DocBuilder.FindNodeOutputConnectedToNodeInput(Node.GetID(), Node.Interface.Inputs.Last().VertexID, &InputNode);
+					DocBuilder.FindNodeOutputConnectedToNodeInput(Node.GetID(), Node.Interface.Inputs.Last().VertexID, &InputNode, &PageID);
 				}
 				return InputMemberSize(InputNode ? InputMemberLabel(DocBuilder, *InputNode) : FString(), bSlider);
 			}
@@ -1084,17 +1162,58 @@ namespace UE::MetaSoundToolset::Layout
 		return Size;
 	}
 
-	bool LayoutPage(UMetaSoundBuilderBase& Builder, int32& OutNodesPositioned)
-	{
-		OutNodesPositioned = 0;
+} // namespace Metasound::Editor::GraphLayout
 
-		// SetNodeLocation writes to the build page, so read from it too.
-		FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder.GetBuilder();
-		const FGuid PageID = DocBuilder.GetBuildPageID();
+namespace Metasound::Editor
+{
+	void GetNodeVerticesInDisplayOrder(const FMetaSoundFrontendDocumentBuilder& DocBuilder,
+		const FMetasoundFrontendNode& Node, const FMetasoundFrontendClass* Class, const FGuid& PageID,
+		TArray<const FMetasoundFrontendVertex*>& OutInputs, TArray<const FMetasoundFrontendVertex*>& OutOutputs)
+	{
+		OutInputs.Reset();
+		OutOutputs.Reset();
+		const FGuid& NodeID = Node.GetID();
+
+		// The editor makes pins for the user-modifiable vertices only, and sorts that list, so its sort order
+		// indexes the filtered list rather than the interface.
+		TArray<const FMetasoundFrontendVertex*> OtherInputs;
+		for (const FMetasoundFrontendVertex& Vertex : Node.Interface.Inputs)
+		{
+			(DocBuilder.IsNodeInputConnectionUserModifiable(NodeID, Vertex.VertexID, &PageID) ? OutInputs : OtherInputs).Add(&Vertex);
+		}
+		TArray<const FMetasoundFrontendVertex*> OtherOutputs;
+		for (const FMetasoundFrontendVertex& Vertex : Node.Interface.Outputs)
+		{
+			(DocBuilder.IsNodeOutputConnectionUserModifiable(NodeID, Vertex.VertexID, &PageID) ? OutOutputs : OtherOutputs).Add(&Vertex);
+		}
+
+#if WITH_EDITORONLY_DATA
+		if (Class)
+		{
+			const FMetasoundFrontendClassInterface& ClassInterface = Class->GetInterfaceForNode(Node);
+			ClassInterface.GetInputStyle().SortVertices(OutInputs, [&DocBuilder, &NodeID, &PageID](const FMetasoundFrontendVertex& Vertex)
+			{
+				return DocBuilder.GetNodeInputDisplayName(NodeID, Vertex.Name, &PageID);
+			});
+			ClassInterface.GetOutputStyle().SortVertices(OutOutputs, [&DocBuilder, &NodeID, &PageID](const FMetasoundFrontendVertex& Vertex)
+			{
+				return DocBuilder.GetNodeOutputDisplayName(NodeID, Vertex.Name, &PageID);
+			});
+		}
+#endif // WITH_EDITORONLY_DATA
+
+		OutInputs.Append(OtherInputs);
+		OutOutputs.Append(OtherOutputs);
+	}
+
+	TOptional<TArray<FGuid>> LayoutPage(FMetaSoundFrontendDocumentBuilder& DocBuilder, const FGuid& PageID, EGraphLayoutMode Mode)
+	{
+		using namespace GraphLayout;
+
 		const FMetasoundFrontendGraph* Graph = DocBuilder.GetConstDocumentChecked().RootGraph.FindConstGraph(PageID);
 		if (!Graph)
 		{
-			return false;
+			return {};
 		}
 
 		TMap<FGuid, TSet<FGuid>> ConnectedVerticesByNode;
@@ -1140,10 +1259,10 @@ namespace UE::MetaSoundToolset::Layout
 			LayoutNode.bOutput = Type == EMetasoundFrontendClassType::Output;
 			LayoutNode.Name = Node.Name;
 			const TSet<FGuid>* ConnectedVertices = ConnectedVerticesByNode.Find(Node.GetID());
-			LayoutNode.Size = EstimateNodeSize(DocBuilder, Node, Class, ConnectedVertices ? *ConnectedVertices : NoConnections);
+			LayoutNode.Size = EstimateNodeSize(DocBuilder, Node, Class, PageID, ConnectedVertices ? *ConnectedVertices : NoConnections);
 
 			// Edges rank pins as the editor stacks them, which can differ from the interface's order.
-			Library::GetNodeVerticesInDisplayOrder(DocBuilder, Node, Class, PageID,
+			GetNodeVerticesInDisplayOrder(DocBuilder, Node, Class, PageID,
 				InputsInDisplayOrder.AddDefaulted_GetRef(), OutputsInDisplayOrder.AddDefaulted_GetRef());
 
 			// Reuse the first stored location so the builder updates that entry in place, preserving editor
@@ -1186,7 +1305,8 @@ namespace UE::MetaSoundToolset::Layout
 		}
 #endif // WITH_EDITORONLY_DATA
 
-		const FLayoutResult Result = ComputeLayout(Input);
+		const FLayoutResult Result = Mode == EGraphLayoutMode::ArrangeAll ? ComputeLayout(Input) : ComputePlacement(Input);
+		TArray<FGuid> PositionedNodeIDs;
 
 		// Graph points into the document, which the writes below change; nothing reads it from here on.
 		for (int32 Index = 0; Index < NodeIDs.Num(); ++Index)
@@ -1198,7 +1318,7 @@ namespace UE::MetaSoundToolset::Layout
 			}
 			const FGuid& LocationGuid = LocationGuids[Index];
 			DocBuilder.SetNodeLocation(NodeIDs[Index], FVector2D(Location->X, Location->Y), LocationGuid.IsValid() ? &LocationGuid : nullptr, &PageID);
-			++OutNodesPositioned;
+			PositionedNodeIDs.Add(NodeIDs[Index]);
 		}
 
 #if WITH_EDITORONLY_DATA
@@ -1212,6 +1332,6 @@ namespace UE::MetaSoundToolset::Layout
 		}
 #endif // WITH_EDITORONLY_DATA
 
-		return true;
+		return MoveTemp(PositionedNodeIDs);
 	}
-}
+} // namespace Metasound::Editor
