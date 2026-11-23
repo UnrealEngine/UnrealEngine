@@ -4066,15 +4066,19 @@ FString GetPropertyTypePythonName(const FProperty* InProp, const bool InIncludeU
 	}
 	if (const FObjectPropertyBase* ObjProp = CastField<const FObjectPropertyBase>(InProp))
 	{
+		// The class is null when its asset was force-deleted or failed to load
+		const UClass* PropertyClass = ObjProp->PropertyClass ? ObjProp->PropertyClass.Get() : UObject::StaticClass();
 		return (EnumHasAnyFlags(InPythonizeFlags, EPythonizeFlags::WithOptionalType))
-			? FString::Printf(TEXT("Optional[%s%s]"), UnrealNamespace, *GetClassPythonName(ObjProp->PropertyClass)) // None can be assigned to object.
-			: FString::Printf(TEXT("%s%s"), UnrealNamespace, *GetClassPythonName(ObjProp->PropertyClass));
+			? FString::Printf(TEXT("Optional[%s%s]"), UnrealNamespace, *GetClassPythonName(PropertyClass)) // None can be assigned to object.
+			: FString::Printf(TEXT("%s%s"), UnrealNamespace, *GetClassPythonName(PropertyClass));
 	}
 	if (const FInterfaceProperty* InterfaceProp = CastField<const FInterfaceProperty>(InProp))
 	{
+		// The interface class is null when its asset was force-deleted or failed to load
+		const UClass* InterfaceClass = InterfaceProp->InterfaceClass ? InterfaceProp->InterfaceClass.Get() : UObject::StaticClass();
 		return (EnumHasAnyFlags(InPythonizeFlags, EPythonizeFlags::WithOptionalType))
-			? FString::Printf(TEXT("Optional[%s%s]"), UnrealNamespace, *GetClassPythonName(InterfaceProp->InterfaceClass)) // None can be assigned to Interface.
-			: FString::Printf(TEXT("%s%s"), UnrealNamespace, *GetClassPythonName(InterfaceProp->InterfaceClass));
+			? FString::Printf(TEXT("Optional[%s%s]"), UnrealNamespace, *GetClassPythonName(InterfaceClass)) // None can be assigned to Interface.
+			: FString::Printf(TEXT("%s%s"), UnrealNamespace, *GetClassPythonName(InterfaceClass));
 	}
 	if (const FOptionalProperty* OptionalProperty = CastField<const FOptionalProperty>(InProp))
 	{
