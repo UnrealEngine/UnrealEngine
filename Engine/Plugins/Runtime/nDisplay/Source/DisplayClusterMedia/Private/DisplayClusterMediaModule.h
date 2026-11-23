@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 
+#include "IDisplayClusterMediaDevices.h"
+
 #include "Synchronization/LatencyQueue/DisplayClusterFrameQueue.h"
 
 class ADisplayClusterRootActor;
@@ -28,8 +30,9 @@ namespace UE::nDisplay::TimeManagement
 /**
  * Media module
  */
-class FDisplayClusterMediaModule :
-	public IModuleInterface
+class FDisplayClusterMediaModule
+	: public IModuleInterface
+	, public IDisplayClusterMediaDevices
 {
 public:
 
@@ -42,6 +45,13 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 	//~ End IModuleInterface Implementation
+
+	//~ Begin IDisplayClusterMediaDevices Implementation
+	virtual void GetDevices(TArray<FDisplayClusterMediaDeviceInfo>& OutDevices) const override;
+	virtual bool HasDevice(const FString& MediaId) const override;
+	virtual bool IsSynchronizedCapture(const FString& MediaId) const override;
+	virtual bool SetDeviceStoppedByRequest(const FString& MediaId, bool bStopped) override;
+	//~ End IDisplayClusterMediaDevices Implementation
 
 protected:
 
@@ -131,6 +141,21 @@ private:
 
 	/** Active media input devices */
 	TMap<FString, TSharedPtr<FDisplayClusterMediaInputBase>> InputDevices;
+
+	/** What a media device captures from or renders into, recorded when the device is created */
+	struct FDeviceOwner
+	{
+		EDisplayClusterMediaDeviceOwner Type = EDisplayClusterMediaDeviceOwner::Backbuffer;
+
+		/** Viewport id, ICVFX camera name, or node id for the backbuffer */
+		FString Id;
+
+		/** (-1,-1) for full frame */
+		FIntPoint Tile = FIntPoint(-1, -1);
+	};
+
+	/** Owner of each capture and input device, by media id */
+	TMap<FString, FDeviceOwner> DeviceOwners;
 
 private:
 
