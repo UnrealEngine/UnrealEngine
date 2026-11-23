@@ -163,7 +163,6 @@ void FModelContextProtocolRequestTests::Define()
 	BeforeEach([this]()
 	{
 		AddExpectedError(TEXT("HttpListener unable to bind"), EAutomationExpectedErrorFlags::Contains, -1);
-		AddExpectedError(TEXT("failed to start listening on port"), EAutomationExpectedErrorFlags::Contains, -1);
 		AddExpectedError(TEXT("MCP server listener could not start on port"), EAutomationExpectedErrorFlags::Contains, -1);
 		UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
 		PreviousMaximumProtocolVersion = Settings->MaximumProtocolVersion;
@@ -1216,7 +1215,7 @@ void FModelContextProtocolRequestTests::Define()
 			}
 			else if (Trigger == TEXT("Start"))
 			{
-				AddExpectedError(TEXT("MCP server is already running"), EAutomationExpectedErrorFlags::Contains, 1);
+				AddExpectedError(TEXT("MCP server retains routes"), EAutomationExpectedErrorFlags::Contains, 1);
 				Server->Start(ListenerPort, TEXT("/mcp-sessionless-test"));
 			}
 			else

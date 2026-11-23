@@ -49,16 +49,16 @@ public:
 	 */
 	MODELCONTEXTPROTOCOL_API void Stop();
 
-	/** Returns true if the HTTP MCP server is currently running. */
+	/** Returns true while MCP routes are bound to their registered, listening HTTP listener. Game thread only. */
 	MODELCONTEXTPROTOCOL_API bool IsRunning() const;
 
-	/** Returns the port the server is currently listening on (e.g. 8000), or 0 if not running. */
+	/** Returns the retained MCP route port (e.g. 8000), or 0 after Stop. */
 	MODELCONTEXTPROTOCOL_API uint32 GetPort() const;
 
-	/** Returns the URL path the server is currently serving from (e.g. "/mcp"), or an empty string if not running. */
+	/** Returns the retained MCP route path (e.g. "/mcp"), or an empty string after Stop. */
 	MODELCONTEXTPROTOCOL_API const FString& GetUrlPath() const;
 
-	/** Returns the full base URL the server is currently serving from (e.g. "http://127.0.0.1:8000/mcp"), or an empty string if not running. */
+	/** Returns the full base URL the server is currently serving from (e.g. "http://127.0.0.1:8000/mcp"), or an empty string if not running. Game thread only. */
 	MODELCONTEXTPROTOCOL_API FString GetUrl() const;
 
 	/** Schedules a notifications/tools/list_changed broadcast to all initialized sessions with active SSE streams on the next Tick. */
