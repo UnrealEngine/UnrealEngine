@@ -14,14 +14,15 @@ UBA_DEFINE_TEST_GROUP(LinuxDependencies, 50)
 namespace uba
 {
 #if PLATFORM_LINUX
-	static bool CreateElfImports(StringBufferBase& path, LoggerWithWriter& logger, StringView root, StringView name, std::initializer_list<const char*> imports, const char* searchPath = nullptr)
+	template<u32 DynamicCount = 16, u32 StringSize = 512, typename Imports = std::initializer_list<const char*>>
+	static bool CreateElfImports(StringBufferBase& path, LoggerWithWriter& logger, StringView root, StringView name, const Imports& imports, const char* searchPath = nullptr, const char* runPath = nullptr)
 	{
 		struct Fixture
 		{
 			Elf64FileHeader header = {};
 			Elf64ProgramHeader segments[2] = {};
-			Elf64Dyn dynamic[16] = {};
-			char strings[512] = {};
+			Elf64Dyn dynamic[DynamicCount] = {};
+			char strings[StringSize] = {};
 		} fixture;
 		memcpy(fixture.header.e_ident, ELFMAG, SELFMAG);
 		fixture.header.e_ident[EI_CLASS] = ELFCLASS64;
@@ -59,6 +60,8 @@ namespace uba
 			CHECK_TRUE(add(DT_NEEDED, import));
 		if (searchPath)
 			CHECK_TRUE(add(DT_RPATH, searchPath));
+		if (runPath)
+			CHECK_TRUE(add(DT_RUNPATH, runPath));
 		return CreateTestFile(path, logger, root, name, StringView((const char*)&fixture, sizeof(fixture)));
 	}
 
@@ -99,6 +102,37 @@ namespace uba
 			CHECK_TRUE(count == (includeSystem ? 3u : 1u));
 			CHECK_TRUE(found == (includeSystem ? 7u : 1u) && known == (includeSystem ? 6u : 0u));
 		}
+		return true;
+	}
+
+	UBA_TEST(LinuxDependencies, CompleteSearchList)
+	{
+		Vector<const char*> imports(512, "liba.so");
+		imports.push_back("liblast.so");
+		StringBuffer<> runPath;
+		for (u32 i = 0; i != 300; ++i)
+			runPath.Append(TCV("a:"));
+		runPath.Append(TCV("$ORIGIN/last"));
+		StringBuffer<> path;
+		CHECK_TRUE((CreateElfImports<520, 8192>(path, logger, testRootDir, TCV("search-list.elf"), imports, "/ignored", runPath.data)));
+		auto cleanup = MakeGuard([&]() { DeleteFileW(path.data); });
+		BinaryInfo info;
+		StringBuffer<> error;
+		u32 count = 0;
+		bool valid = true;
+		CHECK_TRUE(ParseBinary(path, TCV("/origin"), info, [&](const char* name, bool, const char* const* paths)
+		{
+			if (!count)
+			{
+				u32 i = 0;
+				for (; paths[i]; ++i)
+					valid &= Equals(paths[i], i < 300 ? "a" : "/origin/last", false);
+				valid &= i == 301;
+			}
+			valid &= count < imports.size() && Equals(name, imports[count], false);
+			++count;
+		}, error));
+		CHECK_TRUE(valid && count == imports.size());
 		return true;
 	}
 

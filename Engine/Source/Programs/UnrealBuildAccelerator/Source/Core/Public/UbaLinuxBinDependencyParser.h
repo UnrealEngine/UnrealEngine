@@ -4,7 +4,7 @@
 
 #include "UbaElf.h"
 #include "UbaFunctional.h"
-#include "UbaList.h"
+#include "UbaVector.h"
 #include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
 
@@ -202,7 +202,7 @@ namespace uba
 			if (phdrs[i].p_type != PT_DYNAMIC)
 				continue;
 			Elf64Off dyn_offset = vaddr_to_offset(phdrs[i].p_vaddr, phdrs, ehdr->e_phnum);
-			if (dyn_offset >= fileSize || dyn_offset + sizeof(Elf64Dyn) > fileSize)
+			if (dyn_offset >= fileSize || phdrs[i].p_filesz > fileSize - dyn_offset)
 				return outError.Appendf(TC("Dynamic offset out of file bounds!")).ToFalse();
 			dynamic = (Elf64Dyn*)(mem + dyn_offset);			
 			dyn_count = phdrs[i].p_filesz / sizeof(Elf64Dyn);
@@ -216,20 +216,22 @@ namespace uba
 
 		Elf64Addr strtab_addr = 0;
 		u64 strsz = 0;
-		u64 needed[512];
-		u32 needed_count = 0;
+		const Elf64Dyn* searchPath = nullptr;
 
 		for (size_t i = 0; i < dyn_count; ++i)
 		{
 			auto& dyn = dynamic[i];
 			if (dyn.d_tag == DT_NULL)
+			{
+				dyn_count = i;
 				break;
+			}
 			if (dyn.d_tag == DT_STRTAB)
 				strtab_addr = dyn.d_un.d_ptr;
 			else if (dyn.d_tag == DT_STRSZ)
 				strsz = dyn.d_un.d_val;
-			else if (dyn.d_tag == DT_NEEDED && needed_count < sizeof_array(needed))
-				needed[needed_count++] = dyn.d_un.d_val;
+			else if (dyn.d_tag == DT_RUNPATH || (dyn.d_tag == DT_RPATH && !searchPath))
+				searchPath = &dyn;
 		}
 
 		char* strtab = NULL;
@@ -255,35 +257,12 @@ namespace uba
 		if (!strtab)
 			return outError.Appendf(TC("Failed to find string table.")).ToFalse();
 
-		const tchar* loaderPaths[256];
-		u32 loaderPathsCount = 0;
-
-		List<TString> fixedLoaderPaths;
-
-		#if UBA_FINDIMPORTS_DEBUG
-		printf("ELF: %s\n", filePath.data);
-		#endif
-
-		#if UBA_FINDIMPORTS_DEBUG
-		printf("RPATH / RUNPATH:\n");
-		#endif
-
-		
-		//StringView origin(fileName, strrchr(fileName, '/') - fileName);
-
-		for (Elf64Dyn* dyn = dynamic; dyn->d_tag != DT_NULL; dyn++)
+		Vector<TString> directories;
+		if (searchPath)
 		{
-			if (dyn->d_tag != DT_RPATH && dyn->d_tag != DT_RUNPATH)
-				continue;
-
-			#if UBA_FINDIMPORTS_DEBUG
-			if (dyn->d_tag == DT_RPATH)
-				printf("  DT_RPATH: %s\n", strtab + dyn->d_un.d_val);
-			else if (dyn->d_tag == DT_RUNPATH)
-				printf("  DT_RUNPATH: %s\n", strtab + dyn->d_un.d_val);
-			#endif
-
-			char* begin = strtab + dyn->d_un.d_val;
+			if (strsz && searchPath->d_un.d_val >= strsz)
+				return outError.Append(TC("Invalid ELF search path offset")).ToFalse();
+			char* begin = strtab + searchPath->d_un.d_val;
 			char* end = begin + strlen(begin);
 			char* pathBegin = begin;
 			while (pathBegin < end)
@@ -306,65 +285,54 @@ namespace uba
 					StringView rest = loaderPath.Skip(skip);
 					if (rest.StartsWith(TCV("/")))
 						rest = rest.Skip(1);
-					TString resolved;
+					TString& resolved = directories.emplace_back();
 					resolved.append(originalPath.data, originalPath.count);
 					if (!resolved.empty() && resolved.back() != '/')
 						resolved.push_back('/');
 					resolved.append(rest.data, rest.count);
-					loaderPaths[loaderPathsCount++] = fixedLoaderPaths.emplace_back(std::move(resolved)).c_str();
 				}
 				else
-					loaderPaths[loaderPathsCount++] = fixedLoaderPaths.emplace_back(loaderPath.ToString()).c_str();
+					directories.emplace_back(loaderPath.ToString());
 
 				#if UBA_FINDIMPORTS_DEBUG
-				printf("  SEARCH_PATH: %s\n", loaderPaths[loaderPathsCount-1]);
+				printf("  SEARCH_PATH: %s\n", directories.back().c_str());
 				#endif
 
+				if (pathEnd == end)
+					break;
 				pathBegin = pathEnd + 1;
 			}
 		}
-		loaderPaths[loaderPathsCount] = nullptr;
-
-		#if UBA_FINDIMPORTS_DEBUG
-		printf("DT_NEEDED:\n");
-		#endif
-		
-		#if 0
-		for (Elf64Dyn* dyn = dynamic; dyn->d_tag != DT_NULL; dyn++) {
-			if (dyn->d_tag != DT_NEEDED)
-				continue;
-			printf("  %s\n", strtab + dyn->d_un.d_val);
-			func(strtab + dyn->d_un.d_val, false, loaderPaths);
+		// Build pointers after the strings have reached their final addresses.
+		const tchar* localPaths[16];
+		const tchar** paths = localPaths;
+		Vector<const tchar*> overflow;
+		if (directories.size() >= sizeof_array(localPaths))
+		{
+			overflow.resize(directories.size() + 1);
+			paths = overflow.data();
 		}
-		#endif
+		for (u64 i = 0; i != directories.size(); ++i)
+			paths[i] = directories[i].c_str();
+		paths[directories.size()] = nullptr;
 
-		for (u32 i = 0; i < needed_count; i++) {
-			if (needed[i] < strsz || strsz == 0)
-			{
-#if PLATFORM_WINDOWS
-				StringBuffer<> temp;
-				temp.Append(strtab + needed[i]);
-				StringView file(temp);
-#else
-				StringView file = ToView(strtab + needed[i]);
-#endif
-				bool isKnown = IsKnownSystemFile(file.data);
-				if (isKnown && !includeSystemFiles)
-					continue;
-
-				#if UBA_FINDIMPORTS_DEBUG
-				printf("  %s\n", strtab + needed[i]);
-				#endif
-
-				func(file.data, isKnown, loaderPaths);
-			}
-			else
-			{
-				#if UBA_FINDIMPORTS_DEBUG
-				printf("  [offset %llu out of bounds]\n", needed[i]);
-				#endif
-			}
-		}		
+		for (size_t i = 0; i != dyn_count; ++i)
+		{
+			const auto& dyn = dynamic[i];
+			if (dyn.d_tag != DT_NEEDED || (strsz && dyn.d_un.d_val >= strsz))
+				continue;
+			const char* name = strtab + dyn.d_un.d_val;
+			#if PLATFORM_WINDOWS
+			StringBuffer<> temp;
+			temp.Append(name);
+			const tchar* file = temp.data;
+			#else
+			const tchar* file = name;
+			#endif
+			bool isKnown = IsKnownSystemFile(file);
+			if (includeSystemFiles || !isKnown)
+				func(file, isKnown, paths);
+		}
 		return true;
 	}
 

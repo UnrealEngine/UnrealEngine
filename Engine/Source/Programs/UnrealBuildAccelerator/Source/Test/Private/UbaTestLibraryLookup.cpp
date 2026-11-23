@@ -215,9 +215,11 @@ namespace uba
 		NetworkBackendMemory backend(logger.m_writer);
 		bool ctorSuccess = true;
 		NetworkServer server(ctorSuccess, logger.m_writer);
-		NetworkClient client(ctorSuccess, logger.m_writer);
+		NetworkClientCreateInfo clientInfo(logger.m_writer);
+		clientInfo.sendSize = 4096;
+		NetworkClient client(ctorSuccess, clientInfo);
 		CHECK_TRUE(ctorSuccess);
-		StackBinaryWriter<4096> expected;
+		StackBinaryWriter<8192> expected;
 		Atomic<u32> requests = 0;
 		server.RegisterService(SessionServiceId, [&](const ConnectionInfo&, const WorkContext&, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer)
 			{
@@ -242,7 +244,7 @@ namespace uba
 		SessionClient session(sessionInfo);
 		TString workingDir = IsWindows ? TC("C:\\LibraryRequest\\") : TC("/LibraryRequest/");
 		if (oversizedFields)
-			workingDir.append(TString(1100, 'a'));
+			workingDir.append(TString(clientInfo.sendSize, 'a'));
 		if (unicode)
 			for (u32 i = 0; i != 100; ++i)
 				workingDir.append(TC("\u20ac"));
@@ -264,11 +266,11 @@ namespace uba
 			expected.WriteStringKey(StringKeyZero);
 			expected.WriteString(applicationDir);
 			expected.WriteString(workingDir);
-			StackBinaryWriter<2048> paths;
+			StackBinaryWriter<8192> paths;
 			if (!oversizedFields)
 			{
-				CHECK_TRUE(expected.GetPosition() + 2 <= 1024);
-				u32 remaining = u32(1024 - expected.GetPosition()) + (attempt == 0 ? extraBytes : 0);
+				CHECK_TRUE(expected.GetPosition() + 2 <= clientInfo.sendSize);
+				u32 remaining = u32(clientInfo.sendSize - expected.GetPosition()) + (attempt == 0 ? extraBytes : 0);
 				TString path(63, 'a');
 				while (remaining)
 				{
@@ -281,10 +283,10 @@ namespace uba
 				}
 			}
 			expected.WriteBytes(paths.GetData(), paths.GetPosition());
-			bool fits = expected.GetPosition() <= 1024;
+			bool fits = expected.GetPosition() <= clientInfo.sendSize;
 			ProcessImpl process(session, attempt + 1, nullptr, true);
 			process.m_startInfo = startInfo;
-			StackBinaryWriter<4096> request;
+			StackBinaryWriter<8192> request;
 			request.WriteString(TCV("missing-library.so"));
 			request.WriteStringKey(StringKeyZero);
 			request.WriteU16(u16(paths.GetPosition()));

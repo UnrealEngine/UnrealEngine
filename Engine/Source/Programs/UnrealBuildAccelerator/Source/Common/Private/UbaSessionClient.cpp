@@ -305,14 +305,15 @@ namespace uba
 		else
 		{
 			UBA_ASSERT(fileNameKey == StringKeyZero);
-			StackBinaryWriter<1024> writer;
+			u64 stringBytes = GetStringWriteSize(fileName.data, fileName.count) + GetStringWriteSize(applicationDir.data, applicationDir.count) + GetStringWriteSize(workingDir.data, workingDir.count);
+			u64 requestSize = m_client.GetMessageHeaderSize() + 3 + sizeof(StringKey) + stringBytes + loaderPathsSize;
+			if (requestSize > m_client.GetMessageMaxSize())
+				return m_logger.Error(TC("Runtime-library lookup request exceeds message buffer capacity"));
+			StackBinaryWriterWithOverflow<1024> writer(requestSize);
 			NetworkMessage msg(m_client, ServiceId, SessionMessageType_EnsureBinaryFile, writer);
 			writer.WriteBool(IsLinux);
 			writer.WriteBool(IsRunningArm());
 			writer.WriteByte((u8)HostOperatingSystem);
-			u64 stringBytes = GetStringWriteSize(fileName.data, fileName.count) + GetStringWriteSize(applicationDir.data, applicationDir.count) + GetStringWriteSize(workingDir.data, workingDir.count);
-			if (stringBytes + sizeof(StringKey) + loaderPathsSize > writer.GetCapacityLeft())
-				return m_logger.Error(TC("Runtime-library lookup request exceeds message buffer capacity"));
 			writer.WriteString(fileName);
 			writer.WriteStringKey(fileNameKey);
 			writer.WriteString(applicationDir);
