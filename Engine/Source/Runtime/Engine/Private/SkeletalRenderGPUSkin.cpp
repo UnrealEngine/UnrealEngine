@@ -2386,12 +2386,19 @@ void InitGPUSkinVertexFactoryComponents(FGPUSkinDataType* VertexFactoryData, con
 		}
 	}
 
-	// Color data may be NULL
-	if( VertexBuffers.ColorVertexBuffer != NULL && 
-		VertexBuffers.ColorVertexBuffer->IsInitialized() )
+	// Color data may be NULL. PSO precache runs on the game thread, possibly before the color buffer's queued initialization,
+	// so it declares the color stream from the CPU data and leaves the SRV to the render thread.
+	const FColorVertexBuffer* ColorVertexBuffer = VertexBuffers.ColorVertexBuffer;
+	const bool bIsPSOPrecache = (VertexFactory == nullptr);
+	if (ColorVertexBuffer && ColorVertexBuffer->IsInitialized())
 	{
-		// Color
-		VertexBuffers.ColorVertexBuffer->BindColorVertexBuffer(VertexFactory, *VertexFactoryData);
+		ColorVertexBuffer->BindColorVertexBuffer(VertexFactory, *VertexFactoryData);
+	}
+	else if (ColorVertexBuffer && bIsPSOPrecache && ColorVertexBuffer->GetNumVertices() > 0)
+	{
+		VertexFactoryData->ColorComponentsSRV = nullptr;
+		VertexFactoryData->ColorIndexMask = ~0u;
+		VertexFactoryData->ColorComponent = FVertexStreamComponent(ColorVertexBuffer, 0, ColorVertexBuffer->GetStride(), VET_Color, EVertexStreamUsage::ManualFetch);
 	}
 	else
 	{

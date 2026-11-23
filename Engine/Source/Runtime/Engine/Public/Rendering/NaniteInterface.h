@@ -23,6 +23,9 @@ enum class ERayTracingMode : uint8
 
 ENGINE_API ERayTracingMode GetRayTracingMode();
 
+/** Whether Nanite skinned meshes are ray traced from their Nanite data rather than from a fallback mesh. */
+ENGINE_API bool UsesNaniteRayTracingForSkinnedMeshes();
+
 ENGINE_API bool GetSupportsCustomDepthRendering();
 
 }

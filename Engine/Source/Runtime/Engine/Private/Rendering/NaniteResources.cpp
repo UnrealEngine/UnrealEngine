@@ -323,6 +323,11 @@ ERayTracingMode GetRayTracingMode()
 	return ResolveNaniteRayTracingMode(GNaniteRayTracingMode);
 }
 
+bool UsesNaniteRayTracingForSkinnedMeshes()
+{
+	return GetRayTracingMode() != ERayTracingMode::Fallback && GNaniteRayTracingSkinnedMeshes;
+}
+
 bool GetSupportsCustomDepthRendering()
 {
 	return GNaniteCustomDepthEnabled != 0;

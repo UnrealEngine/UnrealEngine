@@ -5418,6 +5418,7 @@ void USkinnedMeshComponent::SetVertexColorOverride(int32 LODIndex, const TArray<
 
 		BeginInitResource(Info.OverrideVertexColors, &UE::RenderCommandPipe::SkeletalMesh);
 
+		PrecachePSOs();
 		MarkRenderStateDirty();
 	}
 }
@@ -5431,6 +5432,7 @@ void USkinnedMeshComponent::ClearVertexColorOverride(int32 LODIndex)
 		if (Info.OverrideVertexColors != nullptr)
 		{
 			Info.ReleaseOverrideVertexColorsAndBlock();
+			PrecachePSOs();
 			MarkRenderStateDirty();
 		}
 	}

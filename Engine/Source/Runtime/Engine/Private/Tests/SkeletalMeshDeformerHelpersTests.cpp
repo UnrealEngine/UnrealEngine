@@ -9,11 +9,16 @@
 #include "Engine/World.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "HAL/IConsoleManager.h"
 #include "PrimitiveSceneProxy.h"
 #include "RenderUtils.h"
+#include "Rendering/NaniteInterface.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "RenderingThread.h"
 #include "SceneInterface.h"
 #include "SkeletalMeshDeformerHelpers.h"
+#include "SkeletalRenderNanite.h"
+#include "SkeletalRenderPublic.h"
 #include "SkinnedAssetCompiler.h"
 #include "Tests/AutomationCommon.h"
 #include "UObject/Package.h"
@@ -112,5 +117,88 @@ bool FSkeletalMeshDeformerHelpersNaniteTest::RunTest(const FString& Parameters)
 	NaniteComponent->UnregisterComponent();
 	return true;
 }
+
+#if RHI_RAYTRACING
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshNaniteRayTracingFallbackTest, "System.Engine.SkeletalMesh.NaniteRayTracing.SkipsFallbackResources",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSkeletalMeshNaniteRayTracingFallbackTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SkeletalMesh::DeformerHelpersTests;
+
+	IConsoleVariable* SkinnedMeshesCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.Nanite.SkinnedMeshes"));
+	const bool bNaniteSkinningAllowed = FApp::CanEverRender() && USkinnedMeshComponent::ShouldRenderNaniteSkinnedMeshes() && UseNanite(GMaxRHIShaderPlatform);
+	if (!bNaniteSkinningAllowed || !IsRayTracingEnabled() || !Nanite::UsesNaniteRayTracingForSkinnedMeshes() || !SkinnedMeshesCVar)
+	{
+		AddInfo(TEXT("Skipped: needs ray tracing, Nanite ray tracing of skinned meshes and Nanite skinning."));
+		return true;
+	}
+
+	USkeletalMesh* SourceMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube"));
+	if (!TestNotNull(TEXT("The engine skeletal cube loads"), SourceMesh))
+	{
+		return false;
+	}
+
+	USkeletalMesh* NaniteMesh = MakeNaniteCopy(*SourceMesh);
+
+	FTestWorldWrapper WorldWrapper;
+	if (!WorldWrapper.CreateTestWorld(EWorldType::Editor))
+	{
+		AddError(TEXT("Failed to create the test world."));
+		return false;
+	}
+
+	UWorld* World = WorldWrapper.GetTestWorld();
+	USkeletalMeshComponent* Component = NewObject<USkeletalMeshComponent>(World, NAME_None, RF_Transient);
+	Component->SetSkeletalMeshAsset(NaniteMesh);
+	Component->RegisterComponentWithWorld(World);
+	World->SendAllEndOfFrameUpdates();
+	FlushRenderingCommands();
+
+	const FSkeletalMeshObject* MeshObject = Component->GetMeshObject();
+	if (!MeshObject || !Component->SceneProxy || !Component->SceneProxy->IsNaniteMesh())
+	{
+		AddError(TEXT("The Nanite copy of the skeletal cube doesn't render with a Nanite proxy."));
+		return false;
+	}
+
+	const FSkeletalMeshRenderData* RenderData = NaniteMesh->GetResourceForRendering();
+	const bool bHasFirstLODVertices = RenderData && RenderData->LODRenderData.Num() > 0 && RenderData->LODRenderData[0].GetNumVertices() > 0;
+	if (!TestTrue(TEXT("The Nanite copy's first LOD has vertices"), bHasFirstLODVertices))
+	{
+		return false;
+	}
+
+	const FSkeletalMeshObjectNanite* NaniteMeshObject = static_cast<const FSkeletalMeshObjectNanite*>(MeshObject);
+	TestFalse(TEXT("Nanite ray tracing leaves the fallback ray tracing geometry uninitialized"), NaniteMeshObject->RayTracingGeometry.IsInitialized());
+	TestFalse(TEXT("Nanite ray tracing leaves the mesh without a ray tracing skinning cache eligibility"), MeshObject->SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::RayTracing));
+	TestNull(TEXT("Nanite ray tracing leaves the mesh without a fallback ray tracing vertex factory"), MeshObject->GetStaticSkinVertexFactory(0, 0, ESkinVertexFactoryMode::RayTracing));
+	TestNull(TEXT("Nanite ray tracing leaves the mesh without fallback vertex factories"), MeshObject->GetStaticSkinVertexFactory(0, 0, ESkinVertexFactoryMode::Default));
+
+	const FName OverrideTag(TEXT("SkeletalMeshNaniteRayTracingFallbackTest"));
+	SkinnedMeshesCVar->Set(0, ECVF_SetByTemp, OverrideTag);
+	World->SendAllEndOfFrameUpdates();
+	FlushRenderingCommands();
+
+	if (SkinnedMeshesCVar->GetBool())
+	{
+		AddWarning(TEXT("Skipped the fallback half: r.RayTracing.Nanite.SkinnedMeshes is set with a higher priority than the test override."));
+	}
+	else
+	{
+		const FSkeletalMeshObject* FallbackMeshObject = Component->GetMeshObject();
+		TestNotNull(TEXT("A ray traced fallback mesh has a ray tracing vertex factory"), FallbackMeshObject ? FallbackMeshObject->GetStaticSkinVertexFactory(0, 0, ESkinVertexFactoryMode::RayTracing) : nullptr);
+	}
+
+	SkinnedMeshesCVar->Unset(ECVF_SetByTemp, OverrideTag);
+	World->SendAllEndOfFrameUpdates();
+	FlushRenderingCommands();
+	Component->UnregisterComponent();
+	return true;
+}
+
+#endif // RHI_RAYTRACING
 
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
