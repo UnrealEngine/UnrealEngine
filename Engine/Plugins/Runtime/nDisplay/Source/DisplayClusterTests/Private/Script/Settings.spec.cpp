@@ -178,7 +178,12 @@ namespace UE::DisplayCluster::Script::SettingsTests
 		for (TObjectIterator<UStaticMeshComponent> It; It; ++It)
 		{
 			UStaticMeshComponent* Component = *It;
-			const UStaticMesh* Mesh = Component ? Component->GetStaticMesh() : nullptr;
+			if (Component == nullptr)
+			{
+				continue;
+			}
+
+			const UStaticMesh* Mesh = Component->GetStaticMesh();
 			if (Mesh != nullptr && Component->IsRegistered() && Component->GetOwner() == nullptr && Mesh->GetPathName() == ConfiguratorFloorMeshPath)
 			{
 				Floors.Add(Component);
