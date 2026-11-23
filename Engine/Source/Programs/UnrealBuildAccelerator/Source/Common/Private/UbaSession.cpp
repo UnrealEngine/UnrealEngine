@@ -1455,12 +1455,9 @@ namespace uba
 				return false;
 		#endif
 
-		// Statically-linked ELFs have no PT_DYNAMIC and no dependencies to
-		// ship — skip ParseBinary entirely, which would fail with "Failed
-		// to parse binary for imports". The static-detour patching is
-		// handled later (Session::PrepareProcess locally; UbaSessionServer
-		// on the agent-mode path before shipping the binary to a client).
 		#if PLATFORM_LINUX
+		// Only the executable can need static detours patching. Its DT_NEEDED entries are shared libraries.
+		if (out.modules.size() == 1)
 		{
 			FileAccessor sourceFile(m_logger, temp3.data);
 			if (!sourceFile.OpenMemoryRead())
