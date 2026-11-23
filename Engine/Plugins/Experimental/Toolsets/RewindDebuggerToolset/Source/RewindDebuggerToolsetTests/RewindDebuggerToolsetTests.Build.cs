@@ -13,7 +13,12 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"CQTest",
 					"Engine",
+					"Json",
+					"LevelEditor",
+					"RewindDebuggerInterface",
 					"RewindDebuggerToolset",
+					"Slate",
+					"TraceLog",
 				}
 			);
 		}

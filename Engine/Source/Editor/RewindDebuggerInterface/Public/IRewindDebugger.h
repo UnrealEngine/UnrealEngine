@@ -7,6 +7,7 @@
 #include "UObject/NameTypes.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
+#include "Internationalization/Text.h"
 #include "Misc/EnumClassFlags.h"
 #include "RewindDebuggerTypes.h"
 #include "IRewindDebugger.generated.h"
@@ -124,15 +125,36 @@ public:
 
 	REWINDDEBUGGERINTERFACE_API virtual ~IRewindDebugger();
 
-	/** Whether the recording can be started. */
+	/**
+	 * Whether a recording can start now.
+	 * False while a start request is still connecting, since the recording controls ignore a second start until it reports back,
+	 * and while another debugger or editor instance records the session, since a start would replace that recording.
+	 */
 	virtual bool CanStartRecording() const = 0;
+
+	/** Returns a reason when the local recording has no usable trace transport. Other refusals return empty text. */
+	virtual FText GetUnsupportedRecordingTransportReason() const
+	{
+		return FText::GetEmpty();
+	}
 
 	/** Start traces recording if not already started. */
 	virtual void StartRecording() const = 0;
 
+	/** Whether a recording that this debugger started can be stopped. */
+	virtual bool CanStopRecording() const
+	{
+		return false;
+	}
+
+	/** Stops the recording that this debugger started, if one is running. */
+	virtual void StopRecording() const
+	{
+	}
+
 	/**
-	 * @return whether a recording file can be opened now. The default is false, for an implementation that cannot open recordings.
-	 * @see OpenTrace
+	 * Whether a trace file can be opened now.
+	 * False during a local recording, while the selected remote session is recording, or while a local or remote start is still connecting.
 	 */
 	virtual bool CanOpenTrace() const
 	{
@@ -140,30 +162,22 @@ public:
 	}
 
 	/**
-	 * Closes the current analysis session and opens the trace file at FilePath as the new session. The load runs in the background.
-	 * The current session is closed before the file is known to load, and nothing reports whether it did: read the selected
-	 * analysis session afterwards. The caller checks CanOpenTrace first; this function does not re-check. The default does nothing.
-	 * @param FilePath absolute path of a .utrace file
+	 * @param FilePath Full path of the trace file.
+	 * @return true when the file opened as the new analysis session. A call refused by CanOpenTrace leaves the current analysis untouched; otherwise it is cleared even when the file fails to open.
+	 * Poll the analysis session for completion.
 	 */
-	virtual void OpenTrace(const FString& FilePath)
+	virtual bool OpenTrace(const FString& FilePath)
 	{
+		return false;
 	}
 
-	/**
-	 * @return whether ClearAnalysis can run now. False in three cases: the selected analysis session is being recorded, there
-	 * is nothing to close (no analysis session and a recording duration of 0), or there is no debugger that can clear
-	 * (the default implementation, for an implementation that cannot clear its analysis).
-	 * @see ClearAnalysis
-	 */
+	/** Whether there is an analysis session to close or track data to clear. False while the selected analysis session is recording. */
 	virtual bool CanClearAnalysis() const
 	{
 		return false;
 	}
 
-	/**
-	 * Closes the selected analysis session, if any, and clears the debugger's recording data and tracks.
-	 * The caller checks CanClearAnalysis first; this function does not re-check. The default does nothing.
-	 */
+	/** Closes the selected analysis session and clears the debugger and track data. */
 	virtual void ClearAnalysis()
 	{
 	}
@@ -205,6 +219,12 @@ public:
 	 * @return the current analysis session
 	 */
 	virtual TSharedPtr<const TraceServices::IAnalysisSession> GetAnalysisSessionAsShared() const = 0;
+
+	/** Whether the selected analysis session was opened from a trace file. */
+	virtual bool IsAnalyzingTraceFile() const
+	{
+		return false;
+	}
 
 	/** @return insights id for the root object currently debugged */
 	virtual uint64 GetRootObjectId() const = 0;
@@ -267,6 +287,12 @@ public:
 	/** @return whether the recording is active */
 	virtual bool IsRecording() const = 0;
 
+	/** @return Whether the local recording start is still connecting. */
+	virtual bool IsStartingRecording() const
+	{
+		return false;
+	}
+
 	/** @return whether a trace file is loaded from disk */
 	UE_DEPRECATED(5.8, "Method is no longer used and will be removed.")
 	virtual bool IsTraceFileLoaded() const final
@@ -279,6 +305,11 @@ public:
 
 	/** @return the length of the current recording */
 	virtual double GetRecordingDuration() const = 0;
+
+	/** Refreshes the recording duration from the analysis session for synchronous callers. */
+	virtual void RefreshRecordingDuration()
+	{
+	}
 
 	/**
 	 * @return the current version of each track input, which RewindDebugger::FRewindDebuggerRebuildGate

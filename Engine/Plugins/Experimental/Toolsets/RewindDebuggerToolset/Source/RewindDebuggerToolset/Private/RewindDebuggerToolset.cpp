@@ -7,13 +7,16 @@
 // Core
 #include "Features/IModularFeatures.h"
 #include "GenericPlatform/GenericPlatformFile.h"
+#include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Math/NumericLimits.h"
 #include "Misc/Optional.h"
 #include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 
 // Editor
 #include "Editor.h"
+#include "LevelEditor.h"
 #include "Subsystems/SubsystemCollection.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
@@ -29,11 +32,16 @@
 
 // RewindDebuggerInterface
 #include "IRewindDebugger.h"
+#include "IRewindDebuggerModule.h"
+
+// Slate
+#include "Framework/Docking/TabManager.h"
 
 // TraceServices
 #include "Common/ProviderLock.h"
 #include "TraceServices/Containers/Timelines.h"
 #include "TraceServices/Model/AnalysisSession.h"
+#include "TraceServices/Model/Frames.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogRewindDebuggerToolset, Log, All);
 
@@ -159,31 +167,130 @@ static void SetInactiveSessionInfoFields(FJsonObject& Root)
 	Root.SetNumberField(TEXT("PendingAnalysisMessageCount"), 0.0);
 }
 
-FString URewindDebuggerToolset::GetSessionInfo()
+static FString SerializeError(const FString& Error)
 {
 	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+	Root->SetStringField(TEXT("Error"), Error);
+	return SerializeJsonObject(Root);
+}
+
+static bool HasReadableTraceData(const TraceServices::IAnalysisSession& Session)
+{
+	TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
+	if (Session.GetDurationSeconds() > 0.0)
+	{
+		return true;
+	}
+
+	const TraceServices::IFrameProvider& Frames = TraceServices::ReadFrameProvider(Session);
+	if (Frames.GetFrameCount(TraceFrameType_Game) > 0 || Frames.GetFrameCount(TraceFrameType_Rendering) > 0)
+	{
+		return true;
+	}
+
+	bool bHasObjects = false;
+	if (const IGameplayProvider* const Provider = Session.ReadProvider<IGameplayProvider>(FName("GameplayProvider")))
+	{
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*Provider);
+		Provider->EnumerateObjects([&bHasObjects](const FObjectInfo&)
+		{
+			bHasObjects = true;
+		});
+	}
+	return bHasObjects;
+}
+
+static FString ReadTraceAnalysisError(const TraceServices::IAnalysisSession& Session)
+{
+	static const FName ErrorMetadataName("RewindDebuggerToolset.AnalysisError");
+	// Parser messages drain once, so save the first error in the session for later polls.
+	TraceServices::IAnalysisSession& EditableSession = const_cast<TraceServices::IAnalysisSession&>(Session);
+	TraceServices::FAnalysisSessionEditScope SessionEditScope(EditableSession);
+
+	FString FirstError;
+	Session.EnumerateMetadata([&FirstError](const TraceServices::FTraceSessionMetadata& Metadata)
+	{
+		if (Metadata.Name == ErrorMetadataName && Metadata.Type == TraceServices::FTraceSessionMetadata::EType::String)
+		{
+			FirstError = Metadata.StringValue;
+		}
+	});
+
+	const bool bHadError = !FirstError.IsEmpty();
+	for (const TraceServices::FAnalysisMessage& Message : EditableSession.DrainPendingMessages())
+	{
+		switch (Message.Severity)
+		{
+		case EMessageSeverity::Info:
+			UE_LOGF(LogRewindDebuggerToolset, Log, "%ls", *Message.Message);
+			break;
+		case EMessageSeverity::PerformanceWarning:
+		case EMessageSeverity::Warning:
+			UE_LOGF(LogRewindDebuggerToolset, Warning, "%ls", *Message.Message);
+			break;
+		default:
+			UE_LOGF(LogRewindDebuggerToolset, Warning, "Trace '%ls': %ls", Session.GetName(), *Message.Message);
+			if (FirstError.IsEmpty())
+			{
+				FirstError = Message.Message;
+			}
+			break;
+		}
+	}
+	if (!bHadError && !FirstError.IsEmpty())
+	{
+		EditableSession.AddMetadata(ErrorMetadataName, FirstError);
+	}
+	return FirstError;
+}
+
+enum class EReportAnalysisError : uint8
+{
+	Omit,
+	Include
+};
+
+static TSharedRef<FJsonObject> MakeSessionInfo(EReportAnalysisError ReportAnalysisError = EReportAnalysisError::Omit)
+{
+	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+	SetInactiveSessionInfoFields(*Root);
+	Root->SetBoolField(TEXT("IsAvailable"), false);
+	Root->SetBoolField(TEXT("IsAnalysisComplete"), false);
+	Root->SetBoolField(TEXT("IsRecording"), false);
+	Root->SetBoolField(TEXT("IsStartingRecording"), false);
+	Root->SetBoolField(TEXT("CanStartRecording"), false);
+	Root->SetBoolField(TEXT("CanStopRecording"), false);
+	Root->SetBoolField(TEXT("CanOpenTrace"), false);
 
 	IRewindDebugger* Debugger = IRewindDebugger::Instance();
 	if (!Debugger)
 	{
 		UE_LOGF(LogRewindDebuggerToolset, Log, "GetSessionInfo: no IRewindDebugger instance");
-		SetInactiveSessionInfoFields(*Root);
-		return SerializeJsonObject(Root);
+		return Root;
 	}
+
+	Root->SetBoolField(TEXT("IsAvailable"), true);
+	Root->SetBoolField(TEXT("IsRecording"), Debugger->IsRecording());
+	Root->SetBoolField(TEXT("IsStartingRecording"), Debugger->IsStartingRecording());
+	Root->SetBoolField(TEXT("CanStartRecording"), Debugger->CanStartRecording());
+	Root->SetBoolField(TEXT("CanStopRecording"), Debugger->CanStopRecording());
+	Root->SetBoolField(TEXT("CanOpenTrace"), Debugger->CanOpenTrace());
 
 	const TraceServices::IAnalysisSession* Session = Debugger->GetAnalysisSession();
 	if (!Session)
 	{
 		UE_LOGF(LogRewindDebuggerToolset, Log, "GetSessionInfo: no active analysis session");
-		SetInactiveSessionInfoFields(*Root);
-		return SerializeJsonObject(Root);
+		return Root;
 	}
 
 	const TRange<double>& TraceRange = Debugger->GetCurrentTraceRange();
+	const bool bAnalysisComplete = Session->IsAnalysisComplete();
+	Debugger->RefreshRecordingDuration();
+	const double Duration = Debugger->GetRecordingDuration();
 
 	Root->SetBoolField(TEXT("IsActive"), true);
 	Root->SetNumberField(TEXT("ScrubTime"), Debugger->GetScrubTime());
-	Root->SetNumberField(TEXT("RecordingDuration"), Debugger->GetRecordingDuration());
+	Root->SetNumberField(TEXT("RecordingDuration"), Duration);
 	Root->SetNumberField(TEXT("TraceRangeStart"), TraceRange.HasLowerBound() ? TraceRange.GetLowerBoundValue() : 0.0);
 	Root->SetNumberField(TEXT("TraceRangeEnd"), TraceRange.HasUpperBound() ? TraceRange.GetUpperBoundValue() : 0.0);
 
@@ -199,9 +306,154 @@ FString URewindDebuggerToolset::GetSessionInfo()
 	const TOptional<FRecordingFirstFrame> FirstFrame = ReadRecordingFirstFrame(*Session);
 	Root->SetNumberField(TEXT("RecordingStartTraceTime"), FirstFrame.IsSet() ? FirstFrame->ProfileTime - FirstFrame->ElapsedTime : 0.0);
 
-	// The count is read without a session lock and nothing here drains the messages.
+	// The count is read without a session lock, before ReadTraceAnalysisError below drains the messages.
 	Root->SetNumberField(TEXT("PendingAnalysisMessageCount"), static_cast<double>(Session->GetNumPendingMessages()));
-	return SerializeJsonObject(Root);
+
+	Root->SetBoolField(TEXT("IsAnalysisComplete"), bAnalysisComplete);
+	// A file can fail after registering a session, even if the parser already decoded some events.
+	if (ReportAnalysisError == EReportAnalysisError::Include && bAnalysisComplete && Debugger->IsAnalyzingTraceFile())
+	{
+		const FString FirstError = ReadTraceAnalysisError(*Session);
+		if (Duration == 0.0 && !HasReadableTraceData(*Session))
+		{
+			const FString NoDataError = TEXT("The file contains no readable trace data");
+			Root->SetStringField(TEXT("Error"), FirstError.IsEmpty() ? NoDataError : NoDataError + TEXT(". ") + FirstError);
+		}
+		else if (!FirstError.IsEmpty())
+		{
+			Root->SetStringField(TEXT("Error"),
+				FString::Printf(TEXT("Trace analysis reported an error; the data may be incomplete. %s"), *FirstError));
+		}
+	}
+	return Root;
+}
+
+/** Opens the main and Details tabs. Their spawners create the debugger when it does not exist yet. */
+static IRewindDebugger* OpenDebuggerTabs()
+{
+	FLevelEditorModule* LevelEditor = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
+	const IRewindDebuggerModule* RewindDebuggerModule = FModuleManager::GetModulePtr<IRewindDebuggerModule>("RewindDebugger");
+	if (LevelEditor && RewindDebuggerModule)
+	{
+		if (const TSharedPtr<FTabManager> TabManager = LevelEditor->GetLevelEditorTabManager())
+		{
+			TabManager->TryInvokeTab(RewindDebuggerModule->GetMainTabName());
+			TabManager->TryInvokeTab(RewindDebuggerModule->GetDetailsTabName());
+		}
+	}
+
+	return IRewindDebugger::Instance();
+}
+
+FString URewindDebuggerToolset::GetSessionInfo()
+{
+	return SerializeJsonObject(MakeSessionInfo(EReportAnalysisError::Include));
+}
+
+FString URewindDebuggerToolset::OpenRewindDebugger()
+{
+	if (!OpenDebuggerTabs())
+	{
+		UE_LOGF(LogRewindDebuggerToolset, Log, "OpenRewindDebugger: the tabs created no IRewindDebugger instance");
+		return SerializeError(TEXT("The Rewind Debugger could not be created"));
+	}
+
+	return SerializeJsonObject(MakeSessionInfo());
+}
+
+TOptional<FString> URewindDebuggerToolset::ReportUnsupportedTransport(const FText& Refusal, TFunctionRef<void()> AttemptStart)
+{
+	if (Refusal.IsEmpty())
+	{
+		return {};
+	}
+
+	AttemptStart();
+	return SerializeError(Refusal.ToString());
+}
+
+FString URewindDebuggerToolset::StartRecording()
+{
+	const IRewindDebugger* Debugger = OpenDebuggerTabs();
+	if (!Debugger)
+	{
+		return SerializeError(TEXT("The Rewind Debugger could not be created"));
+	}
+
+	if (!Debugger->CanStartRecording())
+	{
+		TOptional<FString> TransportError = ReportUnsupportedTransport(Debugger->GetUnsupportedRecordingTransportReason(),
+			[Debugger]() { Debugger->StartRecording(); });
+		if (TransportError.IsSet())
+		{
+			return MoveTemp(TransportError.GetValue());
+		}
+
+		return SerializeError(Debugger->IsRecording() ? TEXT("A recording is already running")
+			: TEXT("Recording cannot start now: there is no local session to record yet, a start is still connecting, or another debugger records it. Start PIE or Simulate, allow a few frames for session discovery, then call again"));
+	}
+
+	Debugger->StartRecording();
+
+	if (!Debugger->IsRecording() && !Debugger->IsStartingRecording())
+	{
+		UE_LOGF(LogRewindDebuggerToolset, Log, "StartRecording: the recording controls issued no start command");
+		return SerializeError(TEXT("The recording start was rejected by the session recording controls"));
+	}
+
+	return SerializeJsonObject(MakeSessionInfo());
+}
+
+FString URewindDebuggerToolset::StopRecording()
+{
+	const IRewindDebugger* Debugger = IRewindDebugger::Instance();
+	if (!Debugger)
+	{
+		return SerializeError(TEXT("The Rewind Debugger is not open; call OpenRewindDebugger first"));
+	}
+
+	if (!Debugger->CanStopRecording())
+	{
+		return SerializeError(TEXT("No local recording is running"));
+	}
+
+	Debugger->StopRecording();
+	return SerializeJsonObject(MakeSessionInfo());
+}
+
+FString URewindDebuggerToolset::OpenTrace(const FString& FilePath)
+{
+	const int64 FileSize = FilePath.IsEmpty() ? INDEX_NONE : IFileManager::Get().FileSize(*FilePath);
+	if (FileSize < 0)
+	{
+		return SerializeError(FString::Printf(TEXT("The trace file '%s' does not exist"), *FilePath));
+	}
+
+	if (FileSize == 0)
+	{
+		return SerializeError(FString::Printf(TEXT("The trace file '%s' is empty"), *FilePath));
+	}
+
+	IRewindDebugger* Debugger = OpenDebuggerTabs();
+	if (!Debugger)
+	{
+		return SerializeError(TEXT("The Rewind Debugger could not be created"));
+	}
+
+	if (!Debugger->CanOpenTrace())
+	{
+		return SerializeError(TEXT("The trace file cannot be opened during a local recording, a recording of the selected remote session, or a connection attempt"));
+	}
+
+	if (!Debugger->OpenTrace(FilePath))
+	{
+		UE_LOGF(LogRewindDebuggerToolset, Log, "OpenTrace: no analysis session opened from '%ls'", *FilePath);
+		return SerializeError(TEXT("Analysis could not start for the trace file"));
+	}
+
+	TSharedRef<FJsonObject> SessionInfo = MakeSessionInfo();
+	SessionInfo->SetBoolField(TEXT("AnalysisStarted"), true);
+	return SerializeJsonObject(SessionInfo);
 }
 
 FString URewindDebuggerToolset::OpenTraceFile(const FString& FilePath)
@@ -627,6 +879,7 @@ FString URewindDebuggerToolset::SetScrubTime(double Time)
 		return SerializeJsonObject(Root);
 	}
 
+	Debugger->RefreshRecordingDuration();
 	Debugger->SetScrubTime(Time);
 
 	Root->SetNumberField(TEXT("ScrubTime"), Debugger->GetScrubTime());

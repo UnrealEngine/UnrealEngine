@@ -4,6 +4,11 @@
 
 #include "Widgets/RecordingControls.h"
 
+namespace UE::TraceBasedDebuggers
+{
+	struct FRecordingStatusMessage;
+}
+
 namespace UE::RewindDebugger
 {
 
@@ -18,13 +23,38 @@ struct FDebuggerRecordingControls : TraceBasedDebuggers::FRecordingControls
 	bool IsRecordingLocalSession() const;
 
 	/** @return Whether this debugger is currently recording the session identified by InSessionId (local or remote) */
-	bool IsRecordingSession(const FGuid& InSessionId) const;
+	virtual bool IsRecordingSession(const FGuid& InSessionId) const;
 
+	/**
+	 * Whether a recording of the local session can start now, with the same checks as the toolbar button.
+	 * False while a start request is still connecting, since the controls ignore a second start until it reports back,
+	 * and while another debugger or editor instance records the session, since a start would replace that recording.
+	 */
 	bool CanStartRecordingLocalSession() const;
+
+	/** Returns the transport refusal for an otherwise available local recording start. */
+	FText GetUnsupportedRecordingTransportReason() const;
+
+	/** @return Whether a start request for the local session is still connecting, before its recording state arrives. */
+	bool IsStartingRecordingLocalSession() const;
+
+	/** @return Whether a remote session has a start request that is still connecting. */
+	virtual bool IsStartingRecordingRemoteSession() const;
+
+	void HandleLocalRecordingStartFailed(const FText& FailureReason);
+	void HandleLocalRecordingStopped();
+
+	/**
+	 * @return Whether a session's last recording state names a recording that another debugger, or another editor instance, requested.
+	 * @param LastState The session's last known recording state.
+	 * @param InDebuggerId The debugger that asks.
+	 * @param InInstanceId The editor instance that asks.
+	 */
+	static bool IsRecordedByOther(const TraceBasedDebuggers::FRecordingStatusMessage& LastState, const FGuid& InDebuggerId, const FGuid& InInstanceId);
 
 	/**
 	 * Starts recording in the local session and makes it the selected session.
-	 * @return Whether a recording is active or the start command was issued.
+	 * @return Whether the start command was issued.
 	 * A true result does not guarantee the recording started; asynchronous connection attempts can still fail after the command is sent.
 	 */
 	bool StartRecordingLocalSession();
@@ -32,7 +62,9 @@ struct FDebuggerRecordingControls : TraceBasedDebuggers::FRecordingControls
 	void StopRecordingLocalSession();
 
 protected:
-	TSharedPtr<TraceBasedDebuggers::FSessionInfo> GetLocalSessionInfo() const;
+	virtual TSharedPtr<TraceBasedDebuggers::FSessionInfo> GetLocalSessionInfo() const;
+
+	void TrackLocalDirectStart(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& Session);
 
 	virtual TraceBasedDebuggers::FRecordingControlsConfig GetControlsConfig() const override;
 	virtual TSharedRef<SWidget> GenerateTargetSessionSelector() override;
@@ -54,6 +86,14 @@ protected:
 	virtual const TraceBasedDebuggers::FTraceSessionDescriptor& GetCurrentSessionDescriptorInternal() override;
 	
 	static const FName RecordingOptionsMenuName;
+
+private:
+	bool CanAttemptRecordingLocalSession(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& Session) const;
+	bool HasUsableRecordingTransport(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& Session) const;
+
+	mutable TWeakPtr<TraceBasedDebuggers::FSessionInfo> PendingLocalDirectSession;
+	// The shared Direct retry can finish on details from the previous connection.
+	FGuid PreviousLocalDirectTraceGuid;
 };
 
 }

@@ -194,6 +194,12 @@ FRewindDebugger::FRewindDebugger()
 		RecordingControls->Initialize();
 		RecordingControls->AddToMenu(FRewindDebuggerModule::MainToolBarName);
 
+		if (FRewindDebuggerRuntime* Runtime = FRewindDebuggerRuntime::Instance())
+		{
+			Runtime->RecordingStartFailed.AddSP(RecordingControls.ToSharedRef(), &FDebuggerRecordingControls::HandleLocalRecordingStartFailed);
+			Runtime->RecordingStopped.AddSP(RecordingControls.ToSharedRef(), &FDebuggerRecordingControls::HandleLocalRecordingStopped);
+		}
+
 		RecordingControls->OnRecordingStarted.BindRaw(this, &FRewindDebugger::HandleRecordingStarted);
 		RecordingControls->OnRecordingStopped.BindRaw(this, &FRewindDebugger::HandleRecordingStopped);
 		RecordingControls->OnSessionSelected.BindRaw(this, &FRewindDebugger::HandleSessionSelected);
@@ -220,6 +226,11 @@ FRewindDebugger::~FRewindDebugger()
 	if (RewindDebugger::FRewindDebuggerRuntime* Runtime = RewindDebugger::FRewindDebuggerRuntime::Instance())
 	{
 		Runtime->ClearRecording.Remove(ClearRecordingHandle);
+		if (RecordingControls)
+		{
+			Runtime->RecordingStartFailed.RemoveAll(RecordingControls.Get());
+			Runtime->RecordingStopped.RemoveAll(RecordingControls.Get());
+		}
 	}
 
 	if (const TSharedPtr<UE::TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionManager = UE::RewindDebugger::FRewindDebuggerEngineEditorBridge::Get().GetSessionsManager())
@@ -717,6 +728,11 @@ bool FRewindDebugger::CanStartRecording() const
 	return CanStartRecordingLocalSession();
 }
 
+FText FRewindDebugger::GetUnsupportedRecordingTransportReason() const
+{
+	return RecordingControls ? RecordingControls->GetUnsupportedRecordingTransportReason() : FText::GetEmpty();
+}
+
 void FRewindDebugger::StartRecording() const
 {
 	// Preserving legacy behavior of IRewindDebugger interface by recording the local session only.
@@ -733,11 +749,6 @@ bool FRewindDebugger::CanStartRecordingLocalSession() const
 
 bool FRewindDebugger::StartRecordingLocalSession() const
 {
-	if (!CanStartRecordingLocalSession())
-	{
-		return false;
-	}
-
 	return RecordingControls && RecordingControls->StartRecordingLocalSession();
 }
 
@@ -824,6 +835,16 @@ bool FRewindDebugger::IsRecordingLocalSession() const
 		&& RecordingControls->IsRecordingLocalSession();
 }
 
+bool FRewindDebugger::CanStopRecording() const
+{
+	return CanStopRecordingLocalSession();
+}
+
+void FRewindDebugger::StopRecording() const
+{
+	StopRecordingLocalSession();
+}
+
 #if WITH_TRACE_BASED_DEBUGGERS
 void FRewindDebugger::StopLocalRecording() const
 {
@@ -837,15 +858,24 @@ void FRewindDebugger::StopLocalRecording() const
 
 bool FRewindDebugger::CanOpenTrace() const
 {
-	return !IsRecordingLocalSession();
+	return !IsRecordingLocalSession()
+		&& !IsRecordingSelectedAnalysisSession()
+		&& !IsStartingRecording()
+		&& !(RecordingControls && RecordingControls->IsStartingRecordingRemoteSession());
 }
 
-void FRewindDebugger::OpenTrace(const FString& FilePath)
+bool FRewindDebugger::OpenTrace(const FString& FilePath)
 {
+	if (!CanOpenTrace())
+	{
+		return false;
+	}
+
 	ClearAnalysis();
 
 	bDisplayWorldIdValid = false;
 
+	bool bAnalysisStarted = false;
 #if UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS
 	using namespace UE::TraceBasedDebuggers;
 	if (const TSharedPtr<FTraceSessionsManager> TraceSessionsManager = FRewindDebuggerModule::Get().GetTraceSessionsManager())
@@ -857,11 +887,39 @@ void FRewindDebugger::OpenTrace(const FString& FilePath)
 		if (NewSessionFromFileDescriptor.IsValid())
 		{
 			OpenAnalysisSession(NewSessionFromFileDescriptor);
+			bAnalysisStarted = true;
 		}
 	}
 #endif // UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS
 
 	// todo: optionally open the map the trace file was recorded in
+	return bAnalysisStarted;
+}
+
+double FRewindDebugger::GetRecordingDuration() const
+{
+	return RecordingDuration.Get();
+}
+
+void FRewindDebugger::RefreshRecordingDuration()
+{
+	double Duration = 0.0;
+	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
+	{
+		if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider"))
+		{
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+			Duration = GameplayProvider->GetRecordingDuration();
+		}
+	}
+
+	UpdateRecordingDuration(Duration);
+}
+
+void FRewindDebugger::UpdateRecordingDuration(double Duration)
+{
+	bRecordingDurationAdvanced |= Duration > RecordingDuration.Get();
+	RecordingDuration.Set(Duration);
 }
 
 void FRewindDebugger::OpenTrace()
@@ -920,6 +978,7 @@ void FRewindDebugger::ClearAnalysis()
 
 void FRewindDebugger::ClearTrackData()
 {
+	bRecordingDurationAdvanced = false;
 	RecordingDuration.Set(0);
 
 	CandidateIds.Empty();
@@ -1186,6 +1245,11 @@ bool FRewindDebugger::IsRecording() const
 {
 	// Preserving legacy behavior of IRewindDebugger interface by monitoring the local session only.
 	return RecordingControls ? RecordingControls->IsRecordingLocalSession() : false;
+}
+
+bool FRewindDebugger::IsStartingRecording() const
+{
+	return RecordingControls && RecordingControls->IsStartingRecordingLocalSession();
 }
 
 bool FRewindDebugger::IsAnalyzingLocalSession() const
@@ -1661,15 +1725,14 @@ void FRewindDebugger::Tick(float DeltaTime)
 			}
 		}
 
-		bool bNewDataAvailable = false;
-		if (RecordingDurationValue > RecordingDuration.Get()
-			&& (IsAnalyzingTraceFile() || IsAnalyzingRemoteSession()))
+		UpdateRecordingDuration(RecordingDurationValue);
+		const bool bNewDataAvailable = bRecordingDurationAdvanced && (IsAnalyzingTraceFile() || IsAnalyzingRemoteSession());
+		bRecordingDurationAdvanced = false;
+		if (bNewDataAvailable)
 		{
 			// while trace file is loading up or analyzing a live session, force the trace range to update.
 			SetCurrentViewRange(GetCurrentViewRange());
-			bNewDataAvailable = true;
 		}
-		RecordingDuration.Set(RecordingDurationValue);
 
 		// Data keeps arriving while analysis streams, so completion counts as recording data alongside the duration.
 		// The session duration advances with any analyzed event, including the ones of a frame analyzed after its recording info.
@@ -1783,9 +1846,6 @@ void FRewindDebugger::ClearTrackSelection()
 
 	if (bIsDetailsPanelOpen)
 	{
-		const FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-		const TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager();
-
 		if (DetailsPanelWidget.IsValid())
 		{
 			// avoid actually summoning the tab if we are only clearing it

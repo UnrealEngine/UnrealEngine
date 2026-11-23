@@ -3,6 +3,7 @@
 #pragma once
 
 #include "EditorSubsystem.h"
+#include "Templates/FunctionFwd.h"
 #include "ToolsetCore/ToolsetProvider.h"
 #include "ToolsetRegistry/ToolsetPermissionProvider.h"
 
@@ -17,7 +18,9 @@ class FSubsystemCollectionBase;
  * from typed trace producers — to MCP clients, plus navigation entry points to drive the editor
  * UI to a specific recorded object and moment in time. Requires an active Rewind Debugger
  * analysis session (either a live PIE recording or a loaded trace file). Call GetSessionInfo
- * first to confirm a session is active before querying object data.
+ * first to confirm a session is active before querying object data. StartRecording, StopRecording
+ * and OpenTrace create that session. Python calls every tool as a static function, for example
+ * unreal.RewindDebuggerToolset.get_session_info().
  *
  * Typical workflow:
  *   0. OpenTraceFile(path) to load a saved recording; poll GetSessionInfo until AnalysisComplete.
@@ -56,7 +59,16 @@ public:
 	/** Returns the current Rewind Debugger session state.
 	 * Call this first to confirm a session is active before querying object data.
 	 * Always returns all fields; IsActive is false when no session is loaded.
-	 * @return JSON object: {"IsActive", "ScrubTime", "RecordingDuration", "TraceRangeStart", "TraceRangeEnd", "AnalysisComplete", "SessionDuration", "SessionName", "RecordingStartTraceTime", "PendingAnalysisMessageCount"}
+	 * IsAvailable: the Rewind Debugger exists; OpenRewindDebugger creates it.
+	 * IsAnalysisComplete: the analysis worker has finished. Poll it after OpenTrace.
+	 * RecordingDuration refreshes on request. TraceRangeEnd reflects the latest debugger range update.
+	 * Error: "The file contains no readable trace data" means the analysis decoded no usable events. The first parser error is appended when available.
+	 * "Trace analysis reported an error; the data may be incomplete." is followed by the first parser error when decoded data is available.
+	 * IsStartingRecording: a local recording start is still connecting.
+	 * IsRecording, CanStartRecording, CanStopRecording, CanOpenTrace: the current recording state and available actions.
+	 * @return JSON object: {"IsActive", "ScrubTime", "RecordingDuration", "TraceRangeStart", "TraceRangeEnd", "AnalysisComplete", "SessionDuration",
+	 *         "SessionName", "RecordingStartTraceTime", "PendingAnalysisMessageCount", "IsAvailable", "IsAnalysisComplete", "IsRecording",
+	 *         "IsStartingRecording", "CanStartRecording", "CanStopRecording", "CanOpenTrace"}
 	 *         ScrubTime and RecordingDuration are recording time (seconds since the recording started; SetScrubTime / CenterView's axis).
 	 *         TraceRangeStart / TraceRangeEnd are trace time (seconds since trace capture start) of the visible view range only, not
 	 *         of the recording. RecordingStartTraceTime is the trace time of recording time 0 (the first recorded frame's trace time
@@ -67,9 +79,34 @@ public:
 	 *         (0.0 when no session is loaded). It counts every severity (error, warning and info alike) and the messages' text
 	 *         and severity are not read, because reading them would drain them. A file that is not a trace stream reports an
 	 *         error message while it is analysed, so a non-zero count on a session that opened is a reason to distrust an
-	 *         empty result; a zero count is not proof the trace is sound. */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
+	 *         empty result; a zero count is not proof the trace is sound. The count is read before the Error check drains the messages. */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString GetSessionInfo();
+
+	/** Opens the Rewind Debugger and its Details tab, which creates the debugger when it does not exist yet.
+	 * @return The GetSessionInfo object on success, or {"Error": "..."} when the debugger could not be created. */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RewindDebuggerToolset")
+	static REWINDDEBUGGERTOOLSET_API FString OpenRewindDebugger();
+
+	/** Opens the Rewind Debugger, then starts recording the local editor session.
+	 * The local session exists while PIE or Simulate runs. Poll GetSessionInfo while IsStartingRecording is true.
+	 * If IsStartingRecording turns false and IsRecording is false, the start failed.
+	 * @return The GetSessionInfo object on success, or {"Error": "..."} when CanStartRecording is false or the start was rejected. */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RewindDebuggerToolset")
+	static REWINDDEBUGGERTOOLSET_API FString StartRecording();
+
+	/** Stops the recording that the Rewind Debugger started. The recorded session stays open for queries.
+	 * @return The GetSessionInfo object on success, or {"Error": "..."} when nothing records. */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RewindDebuggerToolset")
+	static REWINDDEBUGGERTOOLSET_API FString StopRecording();
+
+	/** Opens the Rewind Debugger, then opens a trace file as the analysis session, replacing the current one.
+	 * Trace Services starts analysis for any readable, nonempty file. Poll GetSessionInfo for completion and errors.
+	 * @param FilePath  Full path of the trace file.
+	 * @return The session state with AnalysisStarted set when the file opens and analysis starts,
+	 *         or {"Error": "..."} when analysis cannot start. Poll GetSessionInfo for the analysis outcome. */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RewindDebuggerToolset")
+	static REWINDDEBUGGERTOOLSET_API FString OpenTrace(const FString& FilePath);
 
 	/** Opens a saved Rewind Debugger recording (.utrace) by absolute path as the editor's analysis session,
 	 * replacing the current one. Returns as soon as analysis has started; the file keeps loading in the background.
@@ -77,7 +114,7 @@ public:
 	 * analysed so far. Refused while a local recording is in progress.
 	 * Opening the file that is already open re-analyses it from the start.
 	 * @return JSON object: {"Opened": true, "SessionName", "FileSizeBytes"} or {"Error": "..."} */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "RewindDebuggerToolset")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString OpenTraceFile(const FString& FilePath);
 
 	/** Closes the current analysis session and clears the Rewind Debugger's tracks, freeing its memory.
@@ -85,7 +122,7 @@ public:
 	 * Refused in two cases, each with its own error: the session is being recorded, or there is nothing to close
 	 * (no analysis session and no recording data).
 	 * @return JSON object: {"Closed": true} or {"Error": "..."} */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "RewindDebuggerToolset")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString CloseTrace();
 
 	/** Lists all objects recorded in the current session, optionally filtered by class name.
@@ -93,7 +130,7 @@ public:
 	 * Returns {"Objects": []} when no session is active or no objects match the filter.
 	 * @param ClassName  Case-insensitive substring filter on class name. Empty returns all objects.
 	 * @return JSON object: {"Objects": [{"ObjectId", "Name", "ClassName", "LifetimeStart", "LifetimeEnd"}]} */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString ListObjects(const FString& ClassName = TEXT(""));
 
 	/** Returns all events that fired on a recorded object within a time range.
@@ -103,7 +140,7 @@ public:
 	 * @param StartTime  Start of the time range in seconds (trace time).
 	 * @param EndTime    End of the time range in seconds (trace time).
 	 * @return JSON object: {"Events": [{"Time", "Name"}]} */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString GetObjectEvents(int64 ObjectId, double StartTime, double EndTime);
 
 	/** Returns the recorded property state of an object at or before a given time.
@@ -112,14 +149,14 @@ public:
 	 * @param ObjectId  Object identifier returned by ListObjects.
 	 * @param Time      Point in time to query in seconds (trace time).
 	 * @return JSON object: {"ProfileTime", "ElapsedTime", "Properties": [{"Name", "Value", "ParentId"}]} */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString GetObjectProperties(int64 ObjectId, double Time);
 
 	/** Returns the object currently selected in the Rewind Debugger outliner, if any.
 	 * @return JSON object: {"ObjectId", "Name", "ClassName"} when an object is selected and
 	 *         resolved successfully, or {"Error": "..."} when no session is active or the
 	 *         object is not recorded. */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString GetSelectedObject();
 
 	/** Selects a recorded object in the Rewind Debugger panel and opens the details panel so
@@ -128,7 +165,7 @@ public:
 	 * @param ObjectId  Object identifier returned by ListObjects.
 	 * @return JSON object: {"ObjectId", "Name", "ClassName"} on success,
 	 *         or {"Error": "..."} when no session is active or the object is not recorded. */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "RewindDebuggerToolset")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString SelectObject(int64 ObjectId);
 
 	/** Moves the Rewind Debugger scrub cursor to a specific recording time. The engine clamps
@@ -138,7 +175,7 @@ public:
 	 *              trace time (seconds since trace capture start, the axis of RewindDebuggerVLogToolset's ListVisualLogEntries'
 	 *              TraceTime). To move toward a ListVisualLogEntries row, pass its "RecordingTime". Must be finite (NaN/Inf are rejected).
 	 * @return JSON object: {"ScrubTime"} on success, or {"Error": "..."} on invalid input or no session. */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "RewindDebuggerToolset")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString SetScrubTime(double Time);
 
 	/** Re-centres the Rewind Debugger visible view range on Time, preserving the current view width.
@@ -146,7 +183,7 @@ public:
 	 * and bring it into the centre of the visible timeline.
 	 * @param Time  Recording time in seconds to centre the view on (SetScrubTime's axis, not trace time). Must be finite.
 	 * @return JSON object: {"ViewRangeStart","ViewRangeEnd"} on success, or {"Error": "..."} on invalid input or no session. */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "RewindDebuggerToolset")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString CenterView(double Time);
 
 	/** Lists trace events attributed to ObjectId within [StartTime, EndTime], aggregated across
@@ -164,7 +201,7 @@ public:
 	 * @return JSON array sorted by RecordingTime ascending. Each entry has "Source" (string),
 	 *         "EventId" (string-encoded uint64), "EventName" (string), "RecordingTime" (double),
 	 *         plus any decoder-specific additional fields merged at the top level. */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString ListObjectTraceEvents(
 		int64 ObjectId,
 		double StartTime,
@@ -179,7 +216,7 @@ public:
 	 * @param Source   Source identifier from ListObjectTraceEvents (e.g. "ChatCompletion").
 	 * @param EventId  Event identifier from ListObjectTraceEvents (string-encoded uint64).
 	 * @return The decoder-defined JSON object verbatim, or {"Error": "..."} on lookup failure. */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString GetTraceEventDetails(
 		const FString& Source,
 		const FString& EventId);
@@ -189,6 +226,11 @@ public:
 	//~ End IToolsetProvider Interface
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FRewindDebuggerToolsetTransportErrorTest;
+#endif
+	static REWINDDEBUGGERTOOLSET_API TOptional<FString> ReportUnsupportedTransport(
+		const FText& Refusal, TFunctionRef<void()> AttemptStart);
 
 	bool bToolsetRegistered = false;
 };

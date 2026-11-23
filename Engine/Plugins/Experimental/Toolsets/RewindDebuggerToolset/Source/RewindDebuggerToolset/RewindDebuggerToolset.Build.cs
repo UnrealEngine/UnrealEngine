@@ -24,7 +24,9 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"GameplayInsights",
 					"Json",
+					"LevelEditor",
 					"RewindDebuggerInterface",
+					"Slate",
 					"TraceServices",
 					"UnrealEd",
 				}

@@ -4,6 +4,7 @@
 
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
+#include "Misc/App.h"
 #include "RewindDebugger.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
@@ -193,32 +194,111 @@ FString FDebuggerRecordingControls::GetSaveDirPath() const
 
 bool FDebuggerRecordingControls::CanStartRecordingLocalSession() const
 {
-	using namespace UE::TraceBasedDebuggers;
+	const TSharedPtr<TraceBasedDebuggers::FSessionInfo> Session = GetLocalSessionInfo();
+	return Session && CanAttemptRecordingLocalSession(Session.ToSharedRef()) && HasUsableRecordingTransport(Session.ToSharedRef());
+}
+
+FText FDebuggerRecordingControls::GetUnsupportedRecordingTransportReason() const
+{
+	const TSharedPtr<TraceBasedDebuggers::FSessionInfo> Session = GetLocalSessionInfo();
+	if (Session && CanAttemptRecordingLocalSession(Session.ToSharedRef()) && !HasUsableRecordingTransport(Session.ToSharedRef()))
+	{
+		return LOCTEXT("UnsupportedRecordingTransport", "No live trace transport mode is supported by both this editor and the target.");
+	}
+	return FText::GetEmpty();
+}
+
+bool FDebuggerRecordingControls::CanAttemptRecordingLocalSession(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& Session) const
+{
+	return !Session->IsRecording(DebuggerGuid) && !IsStartingRecordingLocalSession()
+		&& !IsRecordedByOther(Session->LastKnownRecordingState, DebuggerGuid, FApp::GetInstanceId())
+		&& IsRecordingAvailableForSessionInternal(Session);
+}
+
+bool FDebuggerRecordingControls::HasUsableRecordingTransport(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& Session) const
+{
+	using namespace TraceBasedDebuggers;
+	const TOptional<ETraceTransportCapabilities> UsableModes = GetUsableTransportModesForSession(Session);
+	return !UsableModes.IsSet() || UsableModes.GetValue() != ETraceTransportCapabilities::None;
+}
+
+bool FDebuggerRecordingControls::IsStartingRecordingLocalSession() const
+{
+	using namespace TraceBasedDebuggers;
 	const TSharedPtr<FSessionInfo> LocalSessionInfo = GetLocalSessionInfo();
-	return LocalSessionInfo
-		&& !LocalSessionInfo->IsRecording(DebuggerGuid)
-		&& IsRecordingAvailableForSessionInternal(LocalSessionInfo.ToSharedRef());
+	if (!LocalSessionInfo || PendingLocalDirectSession.Pin() != LocalSessionInfo)
+	{
+		PendingLocalDirectSession.Reset();
+		return LocalSessionInfo && HasConnectionAttemptInFlight(*LocalSessionInfo);
+	}
+
+	const FTraceConnectionDetails& Details = LocalSessionInfo->GetTraceConnectionDetails();
+	// A fresh trace GUID confirms that the new connection exists.
+	if (!LocalSessionInfo->IsRecording(DebuggerGuid) || !Details.IsValid()
+		|| !Details.TraceGuid.IsValid() || Details.TraceGuid == PreviousLocalDirectTraceGuid)
+	{
+		return true;
+	}
+
+	PendingLocalDirectSession.Reset();
+	return HasConnectionAttemptInFlight(*LocalSessionInfo);
+}
+
+bool FDebuggerRecordingControls::IsStartingRecordingRemoteSession() const
+{
+	using namespace UE::TraceBasedDebuggers;
+	bool bIsStarting = false;
+	if (const TSharedPtr<FRemoteSessionsManager> RemoteSessionManager = RemoteSessionManagerWeakPtr.Pin())
+	{
+		RemoteSessionManager->EnumerateActiveSessions([this, &bIsStarting](const TSharedRef<FSessionInfo>& Session)
+		{
+			bIsStarting = Session->InstanceId != FRemoteSessionsManager::LocalEditorSessionID
+				&& !EnumHasAnyFlags(Session->GetSessionTypeAttributes(), ERemoteSessionAttributes::IsMultiSessionWrapper)
+				&& HasConnectionAttemptInFlight(*Session);
+			return !bIsStarting;
+		});
+	}
+	return bIsStarting;
+}
+
+void FDebuggerRecordingControls::HandleLocalRecordingStartFailed(const FText&)
+{
+	PendingLocalDirectSession.Reset();
+}
+
+void FDebuggerRecordingControls::HandleLocalRecordingStopped()
+{
+	PendingLocalDirectSession.Reset();
+}
+
+void FDebuggerRecordingControls::TrackLocalDirectStart(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& Session)
+{
+	PreviousLocalDirectTraceGuid = Session->GetTraceConnectionDetails().TraceGuid;
+	PendingLocalDirectSession = Session;
+}
+
+bool FDebuggerRecordingControls::IsRecordedByOther(const TraceBasedDebuggers::FRecordingStatusMessage& LastState, const FGuid& InDebuggerId, const FGuid& InInstanceId)
+{
+	return LastState.DebuggerId.IsValid() && LastState.RequesterId.IsValid()
+		&& (LastState.DebuggerId != InDebuggerId || LastState.RequesterId != InInstanceId);
 }
 
 bool FDebuggerRecordingControls::StartRecordingLocalSession()
 {
-	using namespace UE::TraceBasedDebuggers;
-	bool bStartCommandIssued = false;
-	if (const TSharedPtr<FSessionInfo> LocalSessionInfo = GetLocalSessionInfo())
+	const TSharedPtr<TraceBasedDebuggers::FSessionInfo> Session = GetLocalSessionInfo();
+	if (!Session || !CanAttemptRecordingLocalSession(Session.ToSharedRef()))
 	{
-		if (LocalSessionInfo->IsRecording(DebuggerGuid))
-		{
-			bStartCommandIssued = true;
-		}
-		else
-		{
-			bStartCommandIssued = ToggleRecordingState(LocalSessionInfo.ToSharedRef());
-		}
-
-		SelectTargetSession(LocalSessionInfo->InstanceId);
+		return false;
 	}
 
-	return bStartCommandIssued;
+	// Let the recording controls report a transport refusal for an actual start attempt.
+	if (!ToggleRecordingState(Session))
+	{
+		return false;
+	}
+
+	SelectTargetSession(Session->InstanceId);
+	return true;
 }
 
 void FDebuggerRecordingControls::StopRecordingLocalSession()
@@ -283,12 +363,27 @@ void FDebuggerRecordingControls::SendStartRecordingCommandInternal(const FMessag
 	if (const TSharedPtr<TraceBasedDebuggers::FRemoteSessionsManager> SessionsManager = RemoteSessionManagerWeakPtr.Pin())
 	{
 		const FStartRecordingCommand* StartRecordingCommand = static_cast<FStartRecordingCommand*>(InStartRecordingCommand.Get());
+		if (StartRecordingCommand->TransportMode == TraceBasedDebuggers::ETraceTransportMode::Direct)
+		{
+			const TSharedPtr<TraceBasedDebuggers::FSessionInfo> LocalSessionInfo = GetLocalSessionInfo();
+			if (LocalSessionInfo && LocalSessionInfo->Address == InAddress)
+			{
+				TrackLocalDirectStart(LocalSessionInfo.ToSharedRef());
+			}
+		}
+
 		SessionsManager->SendCommand(InAddress, *StartRecordingCommand);
 	}
 }
 
 void FDebuggerRecordingControls::SendStopRecordingCommandInternal(const FMessageAddress& InAddress)
 {
+	if (const TSharedPtr<TraceBasedDebuggers::FSessionInfo> PendingSession = PendingLocalDirectSession.Pin();
+		PendingSession && PendingSession->Address == InAddress)
+	{
+		PendingLocalDirectSession.Reset();
+	}
+
 	if (const TSharedPtr<TraceBasedDebuggers::FRemoteSessionsManager> SessionsManager = RemoteSessionManagerWeakPtr.Pin())
 	{
 		SessionsManager->SendCommand(InAddress, FStopRecordingCommand{});
@@ -297,11 +392,23 @@ void FDebuggerRecordingControls::SendStopRecordingCommandInternal(const FMessage
 
 bool FDebuggerRecordingControls::OnToggleRecordingStateInternal(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& InSessionInfo)
 {
+	if (InSessionInfo->InstanceId == TraceBasedDebuggers::FRemoteSessionsManager::LocalEditorSessionID
+		&& !InSessionInfo->IsRecording(DebuggerGuid) && IsStartingRecordingLocalSession())
+	{
+		return false;
+	}
+
 	return ToggleSingleSessionRecordingState(InSessionInfo);
 }
 
 void FDebuggerRecordingControls::CloseSessionByRemoteSessionIDInternal(const FGuid& InSessionId)
 {
+	if (const TSharedPtr<TraceBasedDebuggers::FSessionInfo> PendingSession = PendingLocalDirectSession.Pin();
+		PendingSession && PendingSession->InstanceId == InSessionId)
+	{
+		PendingLocalDirectSession.Reset();
+	}
+
 #if UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS
 	FRewindDebugger::Instance()->ClearAnalysisSessionLinkedToRemoteSessionID(InSessionId);
 #endif

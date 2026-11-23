@@ -40,6 +40,10 @@ struct FObjectInfo;
  */
 class FRewindDebugger : public IRewindDebugger
 {
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FRewindDebuggerDirectRestartTest;
+#endif
+
 public:
 	FRewindDebugger();
 	virtual ~FRewindDebugger();
@@ -59,7 +63,7 @@ public:
 	{
 		// Clamp to the recording range so the interface contract holds; SetCurrentScrubTime stores
 		// ElapsedTime verbatim and would otherwise let callers push the cursor out of range.
-		const double ClampedTime = FMath::Clamp(Time, 0.0, RecordingDuration.Get());
+		const double ClampedTime = FMath::Clamp(Time, 0.0, GetRecordingDuration());
 		SetCurrentScrubTime(ClampedTime, EAutoScrollChange::Disable);
 		TrackCursorDelegate.ExecuteIfBound(/*bReverse*/false);
 	}
@@ -82,11 +86,13 @@ public:
 	virtual TSharedPtr<UE::TraceBasedDebuggers::FSessionInfo> GetSelectedDebugSessionInfo() const override;
 	virtual const TraceServices::IAnalysisSession* GetAnalysisSession() const override;
 	virtual TSharedPtr<const TraceServices::IAnalysisSession> GetAnalysisSessionAsShared() const override;
+	virtual bool IsAnalyzingTraceFile() const override;
 	virtual uint64 GetRootObjectId() const override;
 	virtual bool GetRootObjectPosition(FVector& OutPosition) const override;
 	virtual void SetRootObjectPosition(const TOptional<FVector>& InPosition) override;
 	virtual UWorld* GetWorldToVisualize() const override;
 	virtual bool IsRecording() const override;
+	virtual bool IsStartingRecording() const override;
 	virtual bool IsPIESimulating() const override
 	{
 		return bPIESimulating;
@@ -106,10 +112,8 @@ public:
 		AdvanceInputVersion(InputVersions.RecordingData);
 	}
 
-	virtual double GetRecordingDuration() const override
-	{
-		return RecordingDuration.Get();
-	}
+	virtual double GetRecordingDuration() const override;
+	virtual void RefreshRecordingDuration() override;
 
 	virtual TSharedPtr<FDebugObjectInfo> GetSelectedObject() const override;
 	virtual TSharedPtr<RewindDebugger::FRewindDebuggerTrack> GetSelectedTrack() const override;
@@ -127,9 +131,6 @@ public:
 
 	/** @return Whether the debugger is currently analyzing a remote trace session (e.g., external process like standalone game, client, server) */
 	bool IsAnalyzingRemoteSession() const;
-
-	/** @return Whether the debugger is currently analyzing a trace file */
-	bool IsAnalyzingTraceFile() const;
 
 	void GetTargetObjectIds(TArray<RewindDebugger::FObjectId>& OutTargetObjectIds) const;
 
@@ -159,6 +160,7 @@ public:
 	}
 
 	virtual bool CanStartRecording() const override;
+	virtual FText GetUnsupportedRecordingTransportReason() const override;
 
 	/** Starts a new recording for the local session */
 	virtual void StartRecording() const override;
@@ -171,10 +173,14 @@ public:
 	bool CanStartRecordingLocalSession() const;
 	bool IsRecordingLocalSession() const;
 
+	virtual bool CanStopRecording() const override;
+	virtual void StopRecording() const override;
+
 	void OnClearRecording();
 
 	virtual bool CanOpenTrace() const override;
-	virtual void OpenTrace(const FString& FilePath) override;
+	/** @return true when the file opened as the new analysis session. A call refused by CanOpenTrace leaves the current analysis untouched; otherwise it is cleared even when the file fails to open. */
+	virtual bool OpenTrace(const FString& FilePath) override;
 	void OpenTrace();
 
 	/**
@@ -426,8 +432,11 @@ private:
 
 	void SetCurrentScrubTime(double Time, EAutoScrollChange AutoScrollChange);
 
+	void UpdateRecordingDuration(double Duration);
+
 	TBindableProperty<double> TraceTime;
 	TBindableProperty<double> RecordingDuration;
+	bool bRecordingDurationAdvanced = false;
 	TBindableProperty<FString, BindingType_Out> RootObjectName;
 
 	/**
