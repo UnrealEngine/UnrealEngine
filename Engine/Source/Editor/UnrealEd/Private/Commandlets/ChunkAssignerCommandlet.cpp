@@ -13,13 +13,13 @@
 #include "Serialization/CompactBinary.h"
 #include "Serialization/PackageStore.h"
 #include "Async/ParallelFor.h"
-#include "CookedPackageStore.h"
 #include "CookMetadata.h"
 #include "Engine/AssetManager.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "IO/IoBuffer.h"
+#include "IO/IoChunkId.h"
 #include "IoStoreChunkAssignment.h"
 #include "Serialization/LargeMemoryReader.h"
 #include "Misc/AssetRegistryInterface.h"
@@ -61,6 +61,56 @@ static TMap<FName, TArray<int32>> BuildPackageToChunkMap(const TMap<FString, TAr
 	return Result;
 }
 
+// Reads a cooked non-package file from the oplog named in the cook's ue.projectstore. The oplog stores such a file under
+// a chunk id derived from its client path, so the file is read by that id and the oplog itself is never fetched.
+static bool TryReadCookedFileFromZen(const FString& FilePath, const FString& CookDir, FIoBuffer& OutBuffer)
+{
+	if (CookDir.IsEmpty() || !FPaths::IsProjectFilePathSet())
+	{
+		return false;
+	}
+
+	const FString FullFilePath = FPaths::ConvertRelativePathToFull(FilePath);
+	const FString FullCookDir = FPaths::ConvertRelativePathToFull(CookDir);
+	const FString CookedEngineDir = FPaths::ConvertRelativePathToFull(FullCookDir, TEXT("Engine")) + TEXT("/");
+	const FString CookedProjectDir = FPaths::ConvertRelativePathToFull(FullCookDir, FPaths::GetBaseFilename(FPaths::GetProjectFilePath())) + TEXT("/");
+
+	TStringBuilder<512> ClientPath;
+	if (FullFilePath.StartsWith(CookedEngineDir, ESearchCase::IgnoreCase))
+	{
+		ClientPath << TEXTVIEW("/{engine}/") << FStringView(FullFilePath).RightChop(CookedEngineDir.Len());
+	}
+	else if (FullFilePath.StartsWith(CookedProjectDir, ESearchCase::IgnoreCase))
+	{
+		ClientPath << TEXTVIEW("/{project}/") << FStringView(FullFilePath).RightChop(CookedProjectDir.Len());
+	}
+	else
+	{
+		return false;
+	}
+
+	UE::FZenProjectStoreInfo ProjectStoreInfo;
+	if (!UE::FZenProjectStoreInfo::Load(*FPaths::Combine(CookDir, TEXT("ue.projectstore")), ProjectStoreInfo))
+	{
+		return false;
+	}
+
+	TUniquePtr<UE::FZenStoreHttpClient> ZenStoreClient = ProjectStoreInfo.CreateClient();
+	if (!ZenStoreClient->TryInitializeReadOnly(ProjectStoreInfo.ProjectId, ProjectStoreInfo.OplogId).IsOk())
+	{
+		return false;
+	}
+
+	TIoStatusOr<FIoBuffer> ReadResult = ZenStoreClient->ReadChunk(CreateExternalFileChunkId(ClientPath.ToView()));
+	if (!ReadResult.IsOk())
+	{
+		return false;
+	}
+
+	OutBuffer = ReadResult.ConsumeValueOrDie();
+	return true;
+}
+
 // Loads AllChunksInfo.csv into Lines, preferring the on-disk copy and falling back to the Zen package
 // store. Like the cooked registries, the loose CSV can exist only in the oplog on a snapshot-import
 // machine. Returns false when the file is available in neither location.
@@ -71,34 +121,12 @@ static bool LoadAllChunksInfoCsv(const FString& CsvPath, const FString& CookDir,
 		return FFileHelper::LoadFileToStringArray(OutLines, *CsvPath);
 	}
 
-	if (CookDir.IsEmpty())
+	FIoBuffer Buffer;
+	if (!TryReadCookedFileFromZen(CsvPath, CookDir, Buffer))
 	{
 		return false;
 	}
 
-	FCookedPackageStore PackageStore(CookDir);
-	const FString ProjectStorePath = FPaths::Combine(CookDir, TEXT("ue.projectstore"));
-	if (!PackageStore.LoadProjectStore(*ProjectStorePath).IsOk())
-	{
-		return false;
-	}
-
-	// FilenameToChunkIdMap keys are normalized full paths; match that normalization before the lookup.
-	FString NormalizedCsvPath = CsvPath;
-	FPaths::NormalizeFilename(NormalizedCsvPath);
-	const FIoChunkId ChunkId = PackageStore.GetChunkIdFromFileName(NormalizedCsvPath);
-	if (!ChunkId.IsValid())
-	{
-		return false;
-	}
-
-	TIoStatusOr<FIoBuffer> ReadResult = PackageStore.ReadChunk(ChunkId);
-	if (!ReadResult.IsOk())
-	{
-		return false;
-	}
-
-	FIoBuffer Buffer = ReadResult.ConsumeValueOrDie();
 	FString CsvContents;
 	FFileHelper::BufferToString(CsvContents, Buffer.GetData(), static_cast<int32>(Buffer.GetSize()));
 	CsvContents.ParseIntoArrayLines(OutLines, /*bCullEmpty*/ false);
@@ -373,34 +401,12 @@ static bool LoadAssetRegistryState(
 		return true;
 	}
 
-	if (CookDir.IsEmpty())
+	FIoBuffer Buffer;
+	if (!TryReadCookedFileFromZen(InputPath, CookDir, Buffer))
 	{
 		return false;
 	}
 
-	FCookedPackageStore PackageStore(CookDir);
-	const FString ProjectStorePath = FPaths::Combine(CookDir, TEXT("ue.projectstore"));
-	if (!PackageStore.LoadProjectStore(*ProjectStorePath).IsOk())
-	{
-		return false;
-	}
-
-	// FilenameToChunkIdMap keys are normalized full paths; match that normalization before the lookup.
-	FString NormalizedInputPath = InputPath;
-	FPaths::NormalizeFilename(NormalizedInputPath);
-	const FIoChunkId ChunkId = PackageStore.GetChunkIdFromFileName(NormalizedInputPath);
-	if (!ChunkId.IsValid())
-	{
-		return false;
-	}
-
-	TIoStatusOr<FIoBuffer> ReadResult = PackageStore.ReadChunk(ChunkId);
-	if (!ReadResult.IsOk())
-	{
-		return false;
-	}
-
-	FIoBuffer Buffer = ReadResult.ConsumeValueOrDie();
 	FLargeMemoryReader Reader(Buffer.GetData(), Buffer.GetSize());
 	return OutState.Load(Reader, LoadOptions);
 }
@@ -470,20 +476,11 @@ static int32 UpdateAssetRegistry(
 		}
 		else if (!CookDir.IsEmpty())
 		{
-			FCookedPackageStore PackageStore(CookDir);
-			const FString ProjectStorePath = FPaths::Combine(CookDir, TEXT("ue.projectstore"));
-			if (PackageStore.LoadProjectStore(*ProjectStorePath).IsOk())
+			FIoBuffer CookMetadataBuffer;
+			if (TryReadCookedFileFromZen(CookedMetaPath, CookDir, CookMetadataBuffer))
 			{
-				const FIoChunkId CookMetadataChunkId = PackageStore.GetChunkIdFromFileName(CookedMetaPath);
-				if (CookMetadataChunkId.IsValid())
-				{
-					if (TIoStatusOr<FIoBuffer> ReadResult = PackageStore.ReadChunk(CookMetadataChunkId); ReadResult.IsOk())
-					{
-						FIoBuffer CookMetadataBuffer = ReadResult.ConsumeValueOrDie();
-						FLargeMemoryReader MetadataReader(CookMetadataBuffer.GetData(), CookMetadataBuffer.GetSize());
-						bHaveCookMetadata = MetadataState.Serialize(MetadataReader);
-					}
-				}
+				FLargeMemoryReader MetadataReader(CookMetadataBuffer.GetData(), CookMetadataBuffer.GetSize());
+				bHaveCookMetadata = MetadataState.Serialize(MetadataReader);
 			}
 
 			if (!bHaveCookMetadata)
