@@ -79,6 +79,10 @@ public:
 	/** Number of solve iterations; higher values generally result in better UV islands. */
 	UPROPERTY(EditAnywhere, Category = XAtlas, meta = (UIMin = "1", UIMax = "10", ClampMin = "1", ClampMax = "1000"))
 	int MaxIterations = 1;
+
+	/** Mirror any UV island whose winding is reversed, so all islands have the same handedness. */
+	UPROPERTY(EditAnywhere, Category = XAtlas)
+	bool bFixWinding = false;
 };
 
 

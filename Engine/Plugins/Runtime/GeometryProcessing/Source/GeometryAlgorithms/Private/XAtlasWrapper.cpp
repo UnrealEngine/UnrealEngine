@@ -57,6 +57,11 @@ namespace XAtlasWrapper
 	{
 		xatlas::ChartOptions ChartOptions = ConvertChartOptions(InChartOptions);
 		xatlas::PackOptions PackOptions = ConvertPackOptions(InPackOptions);		
+		// The packer turns a chart by swapping its U and V, which mirrors it and undoes the winding fix
+		if (ChartOptions.fixWinding)
+		{
+			PackOptions.rotateCharts = false;
+		}
 
 		xatlas::Atlas* Atlas = xatlas::Create();
 		xatlas::MeshDecl XAtlasMesh;
