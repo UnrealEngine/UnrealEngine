@@ -4021,6 +4021,35 @@ bool UPrimitiveComponent::SweepComponent(FHitResult& OutHit, const FVector Start
 	return false;
 }
 
+/**
+ * Describes a component's physics state for the missing-body warnings in ComponentOverlapComponentImpl. A missing body
+ * is logged rather than ensured because it's a legitimate state and the function handles it. A component can lose its
+ * body while it is still registered with overlap events on, e.g. when gameplay inside a deferred FScopedMovementUpdate
+ * switches it from physics collision to NoCollision before ConvertSweptOverlapsToCurrentOverlaps re-tests the overlap.
+ */
+static FString DescribeOverlapBodyState(const UPrimitiveComponent& Component, const FBodyInstance& Body)
+{
+	return FString::Printf(TEXT("%s (ValidBody=%d Registered=%d PhysicsStateCreated=%d CollisionEnabled=%d Profile=%s)"),
+		*GetPathNameSafe(&Component),
+		Body.IsValidBodyInstance(),
+		Component.IsRegistered(),
+		Component.IsPhysicsStateCreated(),
+		static_cast<int32>(Component.GetCollisionEnabled()),
+		*Component.GetCollisionProfileName().ToString());
+}
+
+static void LogOverlapTestWithMissingBody(const UPrimitiveComponent& TestedComponent, const FBodyInstance& TestedBody, const UPrimitiveComponent& TargetComponent, const FBodyInstance& TargetBody)
+{
+	UE_LOGF(LogCollision, Warning, "ComponentOverlapComponent: missing physics body, treating it as no overlap. Tested: %ls. Against: %ls. Further warnings suppressed.",
+		*DescribeOverlapBodyState(TestedComponent, TestedBody), *DescribeOverlapBodyState(TargetComponent, TargetBody));
+}
+
+static void LogInstancedOverlapTestWithMissingBody(const UInstancedStaticMeshComponent& InstancedComponent, const UPrimitiveComponent& TargetComponent, const FBodyInstance& TargetBody)
+{
+	UE_LOGF(LogCollision, Warning, "ComponentOverlapComponent: %ls has no valid physics body to test against instanced static mesh %ls, treating it as no overlap. Further warnings suppressed.",
+		*DescribeOverlapBodyState(TargetComponent, TargetBody), *GetPathNameSafe(&InstancedComponent));
+}
+
 bool UPrimitiveComponent::ComponentOverlapComponentImpl(class UPrimitiveComponent* PrimComp, const FVector Pos, const FQuat& Quat, const struct FCollisionQueryParams& Params)
 {
 	// if target is skeletalmeshcomponent and do not support singlebody physics
@@ -4037,10 +4066,12 @@ bool UPrimitiveComponent::ComponentOverlapComponentImpl(class UPrimitiveComponen
 	{
 		if (FBodyInstance* ThisBodyInstance = GetBodyInstance())
 		{
-			if (ensure(ThisBodyInstance->IsValidBodyInstance()))
+			if (ThisBodyInstance->IsValidBodyInstance())
 			{
 				return ThisBodyInstance->OverlapTestForBodies(Pos, Quat, InstancedStaticMesh->GetInstanceBodies());
 			}
+
+			UE_CALL_ONCE(LogInstancedOverlapTestWithMissingBody, *InstancedStaticMesh, *this, *ThisBodyInstance);
 		}
 		return false;
 	}
@@ -4049,10 +4080,14 @@ bool UPrimitiveComponent::ComponentOverlapComponentImpl(class UPrimitiveComponen
 	FBodyInstance* ThisBodyInstance = GetBodyInstance();
 	if(BI && ThisBodyInstance)
 	{
-		if (ensure(BI->IsValidBodyInstance() && ThisBodyInstance->IsValidBodyInstance()))
+		if (BI->IsValidBodyInstance() && ThisBodyInstance->IsValidBodyInstance())
 		{
 			return BI->OverlapTestForBody(Pos, Quat, ThisBodyInstance);
 		}
+
+		// The physics object test below still runs and tests whatever physics objects remain. A component whose only
+		// physics is its body instance contributes none once that body is gone, so it overlaps nothing.
+		UE_CALL_ONCE(LogOverlapTestWithMissingBody, *PrimComp, *BI, *this, *ThisBodyInstance);
 	}
 
 	TArray<Chaos::FPhysicsObjectHandle> InObjects = PrimComp->GetAllPhysicsObjects();
