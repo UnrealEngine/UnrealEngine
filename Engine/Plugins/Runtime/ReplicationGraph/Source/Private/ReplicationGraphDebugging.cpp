@@ -9,7 +9,9 @@
 #include "Engine/Engine.h"
 #include "DrawDebugHelpers.h"
 #include "EngineUtils.h"
+#include "Engine/ChildConnection.h"
 #include "Engine/NetConnection.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 /**
  *	
@@ -661,7 +663,10 @@ void AReplicationGraphDebugActor::ServerSetConditionalActorBreakpoint_Implementa
 	UE_LOGF(LogReplicationGraph, Display, "AReplicationGraphDebugActor::ServerSetConditionalActorBreakpoint set to %ls/%ls", *GetPathNameSafe(Actor), DebugActorConnectionPair.Connection.IsValid() ? *DebugActorConnectionPair.Connection->Describe() : TEXT("Null") );
 }
 
-FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetDebugActorConnectionCmd(TEXT("Net.RepGraph.SetDebugActor"),TEXT("Set DebugActorConnectionPair on server, from client. Specify  "),
+FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetDebugActorConnectionCmd(TEXT("Net.RepGraph.SetDebugActor"),
+	TEXT("Usage: Net.RepGraph.SetDebugActor <ClassSubstring>. Run it on a client. ")
+	TEXT("Picks the replicated actor nearest the client's view whose class, or a parent class, has ClassSubstring in its name. The server then logs that actor's replication to this client to LogReplicationGraph. ")
+	TEXT("No argument, or no match, clears. On a server, use UReplicationGraph::SetLoggedActor."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		UE_LOGF(LogReplicationGraph, Display, "Usage: Net.RepGraph.SetDebugActor <Class>");
@@ -739,6 +744,52 @@ FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetDebugActorConnectionCmd(TEXT("
 		}
 	})
 );
+
+void UReplicationGraph::SetLoggedActor(AActor* Actor, APlayerController* PlayerController)
+{
+	if (!Actor)
+	{
+		DebugActorConnectionPair = FActorConnectionPair();
+		UE_LOGF(LogReplicationGraph, Display, "UReplicationGraph::SetLoggedActor cleared");
+		return;
+	}
+
+	const ENetMode NetMode = Actor->GetNetMode();
+	if (!Actor->GetIsReplicated() || !Actor->HasAuthority() || NetMode == NM_Standalone || NetMode == NM_Client)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is not a replicated actor in a server world."), *Actor->GetPathName()));
+		return;
+	}
+
+	if (PlayerController && PlayerController->GetWorld() != Actor->GetWorld())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is not in the world of %s."), *PlayerController->GetPathName(), *Actor->GetPathName()));
+		return;
+	}
+
+	UNetConnection* Connection = (PlayerController && PlayerController->HasAuthority()) ? PlayerController->NetConnection.Get() : nullptr;
+	if (PlayerController && !Connection)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is not the server's controller of a remote player."), *PlayerController->GetPathName()));
+		return;
+	}
+
+	// The graph replicates to a split-screen guest through its parent connection.
+	if (UChildConnection* ChildConnection = Connection ? Connection->GetUChildConnection() : nullptr)
+	{
+		Connection = ChildConnection->Parent;
+	}
+
+	DebugActorConnectionPair = FActorConnectionPair(Actor, Connection);
+	UE_LOGF(LogReplicationGraph, Display, "UReplicationGraph::SetLoggedActor set to %ls/%ls", *Actor->GetPathName(), Connection ? *Connection->Describe() : TEXT("Null"));
+}
+
+AActor* UReplicationGraph::GetLoggedActor(APlayerController*& OutPlayerController)
+{
+	const UNetConnection* Connection = DebugActorConnectionPair.Connection.Get();
+	OutPlayerController = Connection ? Connection->PlayerController.Get() : nullptr;
+	return DebugActorConnectionPair.Actor.Get();
+}
 
 
 // --------------------------------------------------------------------------------------------------------------------------------------------
