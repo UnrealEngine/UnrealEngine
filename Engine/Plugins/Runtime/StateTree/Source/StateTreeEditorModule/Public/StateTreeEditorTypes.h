@@ -11,11 +11,13 @@
 #include "PropertyBindingPath.h"
 #include "PropertyBindingTypes.h"
 #include "StateTreeDelegate.h"
+#include "StateTreeExecutionTypes.h"
 #include "StateTreePropertyBindings.h"
 #include "UObject/Class.h"
 #include "UObject/ObjectPtr.h"
 #include "StateTreeEditorTypes.generated.h"
 
+class UStateTree;
 class UStateTreeState;
 
 /** A binding address and its owner. Plain identity fields expose the path's editor-only identity to script. */
@@ -138,6 +140,61 @@ struct FStateTreeMemoryUsageInfo
 	/** Estimated memory of the largest subtree this part links to. */
 	UPROPERTY(meta = (PythonReadOnly))
 	int32 EstimatedChildMemoryUsage = 0;
+};
+
+/** A task of an active state in a running State Tree, as UStateTreeEditingSubsystem::GetActiveStates reports it. */
+USTRUCT(meta = (PythonType))
+struct FStateTreeActiveTaskInfo
+{
+	GENERATED_BODY()
+
+	/** The task's node ID in the editor data of the State Tree that holds it. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FGuid ID;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FName Name;
+
+	/** Running until the task finishes, then how it finished. */
+	UPROPERTY(meta = (PythonReadOnly))
+	EStateTreeRunStatus Status = EStateTreeRunStatus::Running;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bEnabled = true;
+
+	/** Whether the task's status counts toward its state's completion. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bConsideredForCompletion = true;
+};
+
+/** An active state of a running State Tree and its tasks, as UStateTreeEditingSubsystem::GetActiveStates reports it. */
+USTRUCT(meta = (PythonType))
+struct FStateTreeActiveStateInfo
+{
+	GENERATED_BODY()
+
+	/** The State Tree that holds the state: the running tree, or the tree of a linked asset it entered. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<const UStateTree> StateTree;
+
+	/** The state's ID in the editor data of StateTree. Invalid for the entry that holds a tree's global tasks. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FGuid StateID;
+
+	/** None for the entry that holds a tree's global tasks. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FName StateName;
+
+	/** Whether this entry holds a tree's global tasks rather than a state. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bGlobalTasks = false;
+
+	/** Running until the state's tasks complete it, then how it completed. */
+	UPROPERTY(meta = (PythonReadOnly))
+	EStateTreeRunStatus CompletionStatus = EStateTreeRunStatus::Running;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FStateTreeActiveTaskInfo> Tasks;
 };
 
 /**

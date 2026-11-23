@@ -5,6 +5,7 @@
 #include "StateTree.h"
 #include "StateTreeEditorTypes.h"
 #include "StateTreeExecutionTypes.h"
+#include "StateTreeReference.h"
 #include "StateTreeViewModel.h"
 #include "EditorSubsystem.h"
 #include "UObject/ObjectKey.h"
@@ -223,6 +224,47 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable))
 	UE_API void SetConditionEvaluationMode(UStateTree* StateTree, FGuid ConditionID, EStateTreeConditionEvaluationMode EvaluationMode);
+
+	/**
+	 * @return the active states of a running State Tree, outermost first, with each state's completion status and its tasks' status.
+	 * A tree's global tasks come as their own entry. Empty when the tree is not running.
+	 * @param StateTreeOwner The object that runs the tree and holds its State Tree reference and instance data, such as a State Tree component.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API TArray<FStateTreeActiveStateInfo> GetActiveStates(UObject* StateTreeOwner) const;
+
+	/**
+	 * @return a copy of the reference whose parameters match its State Tree's, keeping overridden values, as the Details panel does when it shows the reference.
+	 * Apply the copy with a State Tree component's SetStateTreeReference while its tree is not running; a running component keeps its reference.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API FStateTreeReference SyncStateTreeReferenceParameters(const FStateTreeReference& Reference) const;
+
+	/** @return the parameter's value in the reference as text: its overridden value, or else the State Tree's default. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API FString GetStateTreeReferenceParameterValue(const FStateTreeReference& Reference, FName ParameterName) const;
+
+	/**
+	 * Sets a parameter's value from text, in the format the Details panel copies and pastes, and marks it overridden, as ticking the
+	 * parameter's override checkbox and editing its value does. The reference passed in is not changed and no change notifications are
+	 * sent, so a component in Play In Editor is not rebuilt. Apply the copy with a State Tree component's SetStateTreeReference while its
+	 * tree is not running; the tree uses the parameters from its next start.
+	 * @return the edited copy of the reference.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API FStateTreeReference SetStateTreeReferenceParameterValue(const FStateTreeReference& Reference, FName ParameterName, const FString& Value) const;
+
+	/**
+	 * Stops overriding a parameter, as unticking its override checkbox does, so it takes the State Tree's default value again.
+	 * The reference passed in is not changed; apply the copy as for SetStateTreeReferenceParameterValue.
+	 * @return the edited copy of the reference.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API FStateTreeReference ClearStateTreeReferenceParameterOverride(const FStateTreeReference& Reference, FName ParameterName) const;
+
+	/** @return the names of the reference's overridden parameters, in the State Tree's parameter order. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API TArray<FName> GetStateTreeReferenceOverriddenParameterNames(const FStateTreeReference& Reference) const;
 
 private:
 	void HandlePostGarbageCollect();
