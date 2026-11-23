@@ -40,6 +40,8 @@ protected:
 
 	bool ValidateParams() const;
 	bool ShouldRunStep(const EWPStaticLightingBuildStep BuildStep) const;
+	/** Whether a requested step needs the cells of the world, which only deleting the static lighting data and submitting don't. */
+	bool ShouldRunStepNeedingCells() const;
 	
 	bool Run(UWorld* World, const FCellInfo& InCellInfo, FPackageSourceControlHelper& PackageHelper);
 	bool RunForVLM(UWorld* World, const FCellInfo& InCellInfo, FPackageSourceControlHelper& PackageHelper);
@@ -55,6 +57,7 @@ private:
 	class UWorldPartition* WorldPartition = nullptr;
 	TUniquePtr<FSourceControlHelper> SourceControlHelper;
 	FStaticLightingDescriptors Descriptors;
+	bool bDescriptorsInitialized = false;
 	 
 	// Options --
 	EWPStaticLightingBuildStep BuildOptions;
