@@ -234,6 +234,41 @@ struct FUMGNavigationDoc
 	FString Notes;
 };
 
+/** One BindWidget or BindWidgetAnim property a widget blueprint must satisfy, and its status. Returned by GetBindWidgetRequirements. */
+USTRUCT(BlueprintType, MinimalAPI)
+struct FUMGBindWidgetRequirement
+{
+	GENERATED_BODY()
+
+	/** The property name. The blueprint satisfies it with a widget or animation of the same name. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	FName PropertyName;
+
+	/** The class the widget or animation must be, or derive from. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	TObjectPtr<UClass> RequiredClass = nullptr;
+
+	/** The class that declares the property. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	TObjectPtr<UClass> DeclaringClass = nullptr;
+
+	/** True for a BindWidgetAnim property, false for a BindWidget property. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	bool bIsAnimation = false;
+
+	/** True for BindWidgetOptional and BindWidgetAnimOptional. A missing optional binding is not a compile error. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	bool bIsOptional = false;
+
+	/** True if the blueprint, or the nearest parent widget blueprint with a widget tree, has a widget or animation with this name. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	bool bIsBound = false;
+
+	/** True if the bound widget or animation is a RequiredClass. Always false when bIsBound is false. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	bool bIsCorrectClass = false;
+};
+
 /**
  * One member (property or function) on the old widget class that has no compatible counterpart
  * on the new class, paired with a human-readable explanation: "no member of that name on the new
@@ -533,6 +568,15 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "UMG|Query")
 	UE_API TArray<FUMGNamedSlotEntry> GetNamedSlots(UWidgetBlueprint* WidgetBlueprint);
+
+	/**
+	 * Returns the BindWidget and BindWidgetAnim properties the blueprint's parent and skeleton classes declare,
+	 * with whether the blueprint satisfies each one (the Bind Widgets tab of the widget editor).
+	 * The skeleton class is current only after the blueprint compiles.
+	 * @param WidgetBlueprint The widget blueprint to query.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "UMG|Query")
+	UE_API TArray<FUMGBindWidgetRequirement> GetBindWidgetRequirements(UWidgetBlueprint* WidgetBlueprint);
 
 	/**
 	 * Lists widget blueprints in a content folder.
