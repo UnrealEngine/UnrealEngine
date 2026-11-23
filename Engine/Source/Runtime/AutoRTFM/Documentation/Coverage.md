@@ -301,8 +301,8 @@ A process brought back from a snapshot of another process's memory is not
 forked, so nothing tells the runtime that it is a different process. It calls
 `autortfm_coverage_reexport_images`, from `Public/AutoRTFM/CAPI.h`, once it is
 running, which makes the same export as a fork does, on the way into the next
-transaction. A dedicated server restored from a snapshot of its master runs the
-engine's ordinary child code without forking, through
+transaction. A dedicated server restored from a snapshot of its parent process runs
+the engine's ordinary child code without forking, through
 `FUnixPlatformProcess::WaitAndFork` with `-WaitAndForkSkipFork`, and that path
 makes the call.
 
