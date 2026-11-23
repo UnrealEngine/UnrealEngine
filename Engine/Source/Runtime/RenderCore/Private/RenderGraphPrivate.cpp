@@ -462,6 +462,24 @@ FAutoConsoleVariableRef CVarRDGParallelMobile(
 
 #endif //!RDG_ENABLE_PARALLEL_TASKS
 
+static thread_local bool GRDGIsExecuting = false;
+
+bool UE::RDG::IsExecuting()
+{
+	return GRDGIsExecuting;
+}
+
+UE::RDG::Private::FExecutingScope::FExecutingScope()
+	: bWasExecuting(GRDGIsExecuting)
+{
+	GRDGIsExecuting = true;
+}
+
+UE::RDG::Private::FExecutingScope::~FExecutingScope()
+{
+	GRDGIsExecuting = bWasExecuting;
+}
+
 // Fix for random GPU crashes on draw indirects on multiple IHVs. Force all indirect arg buffers as non transient (see UE-115982)
 int32 GRDGTransientIndirectArgBuffers = 0;
 FAutoConsoleVariableRef CVarRDGIndirectArgBufferTransientAllocated(

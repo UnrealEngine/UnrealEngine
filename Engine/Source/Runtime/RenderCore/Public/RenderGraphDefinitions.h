@@ -849,3 +849,9 @@ template <typename ArrayType,
 using FRDGBufferInitialDataFreeCallback = TFunction<void(const void* InData)>;
 using FRDGBufferInitialDataFillCallback = TFunction<void(void* InData, uint32 InDataSize)>;
 using FRDGDispatchGroupCountCallback = TFunction<FIntVector()>;
+
+namespace UE::RDG
+{
+	/** True while the current thread is executing an RDG pass lambda. */
+	RENDERCORE_API bool IsExecuting();
+}

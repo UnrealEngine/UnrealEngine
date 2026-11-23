@@ -731,6 +731,8 @@ UE::Tasks::FTask FRDGBuilder::FParallelExecute::LastAsyncExecuteTask;
 
 void FRDGBuilder::WaitForAsyncExecuteTask()
 {
+	check(!UE::RDG::IsExecuting());
+
 	if (FParallelExecute::LastAsyncExecuteTask.IsValid())
 	{
 		FParallelExecute::LastAsyncExecuteTask.Wait();
@@ -4514,7 +4516,11 @@ void FRDGBuilder::SetupDispatchPassExecute()
 
 			IF_RENDER_TRACING_ENABLED(RenderTracing::BeginExecuteDispatchPass(*DispatchPass));
 
-			DispatchPass->LaunchDispatchPassTasks(DispatchPassBuilder);
+			{
+				UE::RDG::Private::FExecutingScope ExecutingScope;
+				DispatchPass->LaunchDispatchPassTasks(DispatchPassBuilder);
+			}
+
 			DispatchPassBuilder.Finish();
 
 			for (const UE::Tasks::FTask& Task : DispatchPassBuilder.Prerequisites)
@@ -4962,7 +4968,10 @@ void FRDGBuilder::ExecutePass(FRHIComputeCommandList& RHICmdListPass, FRDGPass* 
 
 	ExecutePassPrologue(RHICmdListPass, Pass);
 
-	Pass->Execute(RHICmdListPass);
+	{
+		UE::RDG::Private::FExecutingScope ExecutingScope;
+		Pass->Execute(RHICmdListPass);
+	}
 
 	ExecutePassEpilogue(RHICmdListPass, Pass);
 

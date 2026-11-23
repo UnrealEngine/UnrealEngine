@@ -127,6 +127,21 @@ const int32 GRDGAsyncSetupQueue = 0;
 
 #endif
 
+namespace UE::RDG::Private
+{
+	class FExecutingScope
+	{
+	public:
+		FExecutingScope();
+		~FExecutingScope();
+
+		UE_NONCOPYABLE(FExecutingScope);
+
+	private:
+		bool bWasExecuting;
+	};
+}
+
 #if CSV_PROFILER_STATS
 extern int32 GRDGVerboseCSVStats;
 #else
