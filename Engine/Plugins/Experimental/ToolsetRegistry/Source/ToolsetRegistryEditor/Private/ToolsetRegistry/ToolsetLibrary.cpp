@@ -14,6 +14,9 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Templates/ValueOrError.h"
+#include "UObject/OverridableManager.h"
+#include "UObject/OverrideEventHelper.h"
+#include "UObject/PropertyVisitor.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/TopLevelAssetPath.h"
 #include "UObject/UObjectIterator.h"
@@ -47,10 +50,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ToolsetLibrary)
 
-namespace
+namespace UE::ToolsetRegistry::Internal
 {
-	using namespace UE::ToolsetRegistry::Internal;
-
 	// Raises the shared script error for an entry point handed an object that has been destroyed.
 	void RaiseDestroyedError(const TCHAR* ToolName, const UObject* Object)
 	{
@@ -84,9 +85,37 @@ namespace
 		return ToolsetJson::PropertyToJsonData(LeafProperty, Resolved.LeafAddress);
 	}
 
-	// Tests "ClassName.TopLevelName" against every configured property block pattern, walking up
-	// the class hierarchy. Shared by the plain-key and subscripted-key loops in
-	// SetObjectProperties so a path is never more permissive than the equivalent nested JSON.
+	// The top-level property of a dotted or subscripted path, or null when the path does not parse or its first segment names none.
+	FProperty* FindLeadingProperty(const UClass* ObjectClass, const FString& Path)
+	{
+		const TValueOrError<TArray<PropertyPath::FSegment>, FString> Parsed = PropertyPath::Parse(Path);
+		if (Parsed.HasError() || Parsed.GetValue().IsEmpty())
+		{
+			return nullptr;
+		}
+		return PropertyListing::FindPropertyByName(ObjectClass, Parsed.GetValue()[0].Name);
+	}
+
+	// The shortest prefix of Path whose property records an override of its own, or an empty path when none does. Equal
+	// to Path when the override is Path's own, shorter when Path inherits it from a property above.
+	FPropertyVisitorPath FindOverridingPrefix(const UObject* Object, const FPropertyVisitorPath& Path)
+	{
+		FPropertyVisitorPath Prefix;
+		for (const FPropertyVisitorInfo& Info : Path.GetPath())
+		{
+			Prefix.Push(Info);
+			bool bInherited = false;
+			const EOverriddenPropertyOperation Operation =
+				FOverridableManager::Get().GetOverriddenPropertyOperation(Object, Prefix, &bInherited);
+			if (Operation == EOverriddenPropertyOperation::Replace && !bInherited)
+			{
+				return Prefix;
+			}
+		}
+		return FPropertyVisitorPath();
+	}
+
+	// Tests "ClassName.TopLevelName" against every configured property block pattern, walking up the class hierarchy.
 	bool IsPropertyBlocked(
 		const UClass* ObjectClass, const FString& TopLevelName, const TArray<FRegexPattern>& PropertyBlockPatterns)
 	{
@@ -103,6 +132,111 @@ namespace
 			}
 		}
 		return false;
+	}
+
+	// Refuses a property the block list names, with an error fragment to compose as "'<Path>' <error>".
+	TValueOrError<void, FString> CheckPropertyNotBlocked(
+		const UObject* Object, const FProperty* Property, const TArray<FRegexPattern>& PropertyBlockPatterns)
+	{
+		// Composed from the property's wire name rather than the caller's spelling: resolution ignores case, while a
+		// "/regex/" block entry does not.
+		if (!PropertyBlockPatterns.IsEmpty() &&
+			IsPropertyBlocked(Object->GetClass(), PropertyListing::ToWireKey(Property), PropertyBlockPatterns))
+		{
+			return MakeError(FString(TEXT("is blocked by UToolsetRegistrySettings::SetObjectPropertiesBlockedProperties")));
+		}
+		return MakeValue();
+	}
+
+	// Refuses a path whose leading property the caller may not write, or the block list names, with the same error
+	// fragment. Gated on the leading property before resolving, so the resolver's diagnosis never discloses a container's
+	// range or a map's keys to a caller who may not write the property at all.
+	TValueOrError<void, FString> CheckCanSetPath(
+		const UObject* Object, const FProperty* LeadingProperty, const TArray<FRegexPattern>& PropertyBlockPatterns)
+	{
+		TValueOrError<void, FString> AccessCheck = CheckCanSetProperty(Object, LeadingProperty);
+		if (AccessCheck.HasError())
+		{
+			return AccessCheck;
+		}
+		return CheckPropertyNotBlocked(Object, LeadingProperty, PropertyBlockPatterns);
+	}
+
+	// False, with the error raised under ToolName, for an object no property of which may be written: destroyed, part of
+	// a child actor while per-instance editing is off, or of a class on SetObjectPropertiesBlockedClasses.
+	bool CheckCanEditObject(const TCHAR* ToolName, const UObject* Object)
+	{
+		if (!IsValid(Object))
+		{
+			RaiseDestroyedError(ToolName, Object);
+			return false;
+		}
+		if (IsPerInstanceChildActorEditingBlocked(Object))
+		{
+			RaiseChildActorError(ToolName, Object);
+			return false;
+		}
+		const TArray<FRegexPattern> ClassBlockPatterns =
+			CompilePatterns(GetDefault<UToolsetRegistrySettings>()->SetObjectPropertiesBlockedClasses);
+		for (const UClass* Class = Object->GetClass(); Class; Class = Class->GetSuperClass())
+		{
+			const FString ClassName = Class->GetName();
+			for (const FRegexPattern& Pattern : ClassBlockPatterns)
+			{
+				FRegexMatcher Matcher(Pattern, ClassName);
+				if (Matcher.FindNext())
+				{
+					UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+						TEXT("%s on '%s' (%s): class '%s' is on the list ")
+						TEXT("UToolsetRegistrySettings::SetObjectPropertiesBlockedClasses"),
+						ToolName, *Object->GetPathName(), *Object->GetClass()->GetName(), *ClassName));
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	// A property to reset, with the visitor path FOverridableManager records its override under.
+	struct FResettableProperty
+	{
+		PropertyPath::FResolved Resolved;
+		FPropertyVisitorPath OverridePath;
+	};
+
+	// Resolves Path on Object behind the top-level gates SetObjectProperties applies. On an object that tracks overrides a
+	// subscript is refused, as an override covers its container whole. The error is a fragment to compose as "'<Path>' <error>".
+	TValueOrError<FResettableProperty, FString> ResolveResettableProperty(
+		UObject* Object, const FString& Path, const TArray<FRegexPattern>& PropertyBlockPatterns)
+	{
+		if (const FProperty* LeadingProperty = FindLeadingProperty(Object->GetClass(), Path))
+		{
+			TValueOrError<void, FString> Gate = CheckCanSetPath(Object, LeadingProperty, PropertyBlockPatterns);
+			if (Gate.HasError())
+			{
+				return MakeError(Gate.StealError());
+			}
+		}
+		TValueOrError<PropertyPath::FResolved, FString> Resolved = PropertyPath::ResolveOnObject(Object, Path);
+		if (Resolved.HasError())
+		{
+			return MakeError(Resolved.GetError());
+		}
+		FResettableProperty Result;
+		Result.Resolved = Resolved.StealValue();
+		if (FOverridableManager::Get().IsEnabled(Object))
+		{
+			if (!Result.Resolved.ElementIndices.IsEmpty() || Result.Resolved.LeafStaticArrayIndex != INDEX_NONE)
+			{
+				return MakeError(FString(TEXT(
+					"names one element; an override covers its container whole, so name the container without the subscript")));
+			}
+			for (const FProperty* Property : Result.Resolved.Chain)
+			{
+				Result.OverridePath.Push(FPropertyVisitorInfo(Property));
+			}
+		}
+		return MakeValue(MoveTemp(Result));
 	}
 
 	// One ErrorLines entry per struct or property, with every offending path grouped under it, so
@@ -184,7 +318,7 @@ namespace ToolsetLibraryPrivate
 	enum class EKeyAccess : uint8
 	{
 		Allowed,
-		/** Refused by an edit gate, but the value equals the current one, so it is accepted without a write. */
+		/** Refused by an edit gate, but the value equals the current one, so it is accepted without a write. Reason names the gate. */
 		Unchanged,
 		Refused,
 	};
@@ -196,13 +330,16 @@ namespace ToolsetLibraryPrivate
 		FString Reason;
 	};
 
-	/** The top-level property a bracketed key starts at, or null if it does not parse or resolve. */
-	FProperty* FindLeadingProperty(const UClass* ObjectClass, const FString& Key)
+	/**
+	 * Whether the key is refused: by its gate, or accepted unwritten while the caller asks to pin it on an object that
+	 * tracks overrides, as a pin needs a record the gate forbids.
+	 */
+	bool IsKeyRefused(const FKeyAccess& KeyAccess, const UObject* Object, ESetObjectPropertiesFlags Flags)
 	{
-		using namespace UE::ToolsetRegistry::Internal;
-
-		TValueOrError<TArray<PropertyPath::FSegment>, FString> LeadingParse = PropertyPath::Parse(Key);
-		return !LeadingParse.HasError() && !LeadingParse.GetValue().IsEmpty() ? PropertyListing::FindPropertyByName(ObjectClass, LeadingParse.GetValue()[0].Name) : nullptr;
+		return KeyAccess.Access == EKeyAccess::Refused ||
+			(KeyAccess.Access == EKeyAccess::Unchanged &&
+			 EnumHasAnyFlags(Flags, ESetObjectPropertiesFlags::OverrideUnchangedValues) &&
+			 FOverridableManager::Get().IsEnabled(Object));
 	}
 
 	/** Compared by length and memory, as FString::Equals and FStringView::Equals stop at an embedded NUL. */
@@ -355,6 +492,7 @@ namespace ToolsetLibraryPrivate
 			if (bUnchanged)
 			{
 				KeyAccess.Access = EKeyAccess::Unchanged;
+				KeyAccess.Reason = UE::ToolsetRegistry::Internal::DescribeSetDenial(Result);
 				return KeyAccess;
 			}
 		}
@@ -373,6 +511,8 @@ bool UToolsetLibrary::IsClassAllowed(const UClass* Class)
 FString UToolsetLibrary::ListStructProperties(
 	const UStruct* Struct, bool bUserVisiblePropertiesOnly, const FString& RootPath, int32 MaxDepth)
 {
+	using namespace UE::ToolsetRegistry::Internal;
+
 	if (!Struct)
 	{
 		return FString();
@@ -504,10 +644,7 @@ FString UToolsetLibrary::GetObjectProperties(const UObject* Object, const TArray
 		// Gated before resolving: the resolve error for "HiddenProperty.X" would otherwise disclose
 		// HiddenProperty's existence and C++ type. Only the top-level segment is gated, matching the
 		// plain-name path above; per-hop gating is deferred.
-		TValueOrError<TArray<PropertyPath::FSegment>, FString> LeadingParse = PropertyPath::Parse(NameString);
-		FProperty* LeadingProperty = !LeadingParse.HasError() && !LeadingParse.GetValue().IsEmpty()
-			? PropertyListing::FindPropertyByName(Object->GetClass(), LeadingParse.GetValue()[0].Name)
-			: nullptr;
+		const FProperty* LeadingProperty = FindLeadingProperty(Object->GetClass(), NameString);
 		if (LeadingProperty && !UE::PropertyEditor::CheckCanGetProperty(Object, LeadingProperty).IsAllowed())
 		{
 			UnreadableProperties.Add(FString::Printf(TEXT("'%s'"), *NameString));
@@ -570,15 +707,24 @@ FString UToolsetLibrary::StructToJson(const FInstancedStruct& Value)
 }
 
 bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& PropertiesJson,
-	EBypassContainerCheck BypassContainerCheck, const FString& PropertyListHint)
+	ESetObjectPropertiesFlags Flags, const FString& PropertyListHint)
 {
 	TArray<FName> Ignored;
-	return SetObjectProperties(Object, PropertiesJson, Ignored, BypassContainerCheck, PropertyListHint);
+	return SetObjectProperties(Object, PropertiesJson, Ignored, Flags, PropertyListHint);
 }
 
-bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& PropertiesJson,
-	TArray<FName>& OutSetPropertyNames, EBypassContainerCheck BypassContainerCheck,
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& PropertiesJson, EBypassContainerCheck BypassContainerCheck,
 	const FString& PropertyListHint)
+{
+	const ESetObjectPropertiesFlags Flags = BypassContainerCheck == EBypassContainerCheck::Yes ?
+		ESetObjectPropertiesFlags::BypassContainerCheck : ESetObjectPropertiesFlags::None;
+	return SetObjectProperties(Object, PropertiesJson, Flags, PropertyListHint);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& PropertiesJson,
+	TArray<FName>& OutSetPropertyNames, ESetObjectPropertiesFlags Flags, const FString& PropertyListHint)
 {
 	using namespace UE::ToolsetRegistry::Internal;
 
@@ -586,15 +732,8 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 	{
 		return false;
 	}
-	if (!IsValid(Object))
+	if (!CheckCanEditObject(TEXT("SetObjectProperties"), Object))
 	{
-		RaiseDestroyedError(TEXT("SetObjectProperties"), Object);
-		return false;
-	}
-	// Ahead of any parsing or writing, so a refused call leaves the object untouched.
-	if (IsPerInstanceChildActorEditingBlocked(Object))
-	{
-		RaiseChildActorError(TEXT("SetObjectProperties"), Object);
 		return false;
 	}
 
@@ -638,33 +777,8 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 		return false;
 	}
 
-	// Block list: consult UToolsetRegistrySettings before any write. Compile
-	// the configured patterns once per call; on an empty list this is a no-op.
-	const UToolsetRegistrySettings* BlockListSettings = GetDefault<UToolsetRegistrySettings>();
-	const TArray<FRegexPattern> ClassBlockPatterns =
-		CompilePatterns(BlockListSettings->SetObjectPropertiesBlockedClasses);
 	const TArray<FRegexPattern> PropertyBlockPatterns =
-		CompilePatterns(BlockListSettings->SetObjectPropertiesBlockedProperties);
-
-	if (!ClassBlockPatterns.IsEmpty())
-	{
-		for (const UClass* Class = ObjectClass; Class; Class = Class->GetSuperClass())
-		{
-			const FString ClassName = Class->GetName();
-			for (const FRegexPattern& Pattern : ClassBlockPatterns)
-			{
-				FRegexMatcher Matcher(Pattern, ClassName);
-				if (Matcher.FindNext())
-				{
-					UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-						TEXT("SetObjectProperties on '%s' (%s): class '%s' is on the list "
-							"UToolsetRegistrySettings::SetObjectPropertiesBlockedClasses and cannot be set"),
-						*Object->GetPathName(), *ObjectClass->GetName(), *ClassName));
-					return false;
-				}
-			}
-		}
-	}
+		CompilePatterns(GetDefault<UToolsetRegistrySettings>()->SetObjectPropertiesBlockedProperties);
 
 	// Kept on failure, so writes that landed before a refused key can still be undone.
 	const FScopedTransaction Transaction(NSLOCTEXT("ToolsetLibrary", "SetObjectProperties", "Set Object Properties"));
@@ -698,7 +812,7 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 				}
 			}
 		}
-		if (FProperty* Property = bSubscripted ? ToolsetLibraryPrivate::FindLeadingProperty(ObjectClass, Key) : PropertyListing::FindPropertyByName(ObjectClass, Pair.Key.ToView()))
+		if (FProperty* Property = bSubscripted ? FindLeadingProperty(ObjectClass, Key) : PropertyListing::FindPropertyByName(ObjectClass, Pair.Key.ToView()))
 		{
 			KeyAccesses.Add(Key, ToolsetLibraryPrivate::CheckKeyAccess(Object, Property, PathValues, Pair.Value));
 		}
@@ -725,24 +839,15 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 		}
 
 		const ToolsetLibraryPrivate::FKeyAccess& KeyAccess = KeyAccesses.FindChecked(FString(Key.ToView()));
-		if (KeyAccess.Access == ToolsetLibraryPrivate::EKeyAccess::Refused)
+		if (ToolsetLibraryPrivate::IsKeyRefused(KeyAccess, Object, Flags))
 		{
 			ErrorLines.Add(FString::Printf(TEXT("'%s' %s"), *FString(Key.ToView()), *KeyAccess.Reason));
 			continue;
 		}
-
-		// Block list: test "ClassName.PropertyName" against the configured property block patterns
-		// for every class in the inheritance chain. Composed from the resolved property's wire name
-		// rather than the caller's spelling, matching the subscripted loop below. A plain block entry
-		// compiles to a case-insensitive literal and so was never spelling-dependent, but a
-		// "/regex/" entry matches case-sensitively - and since resolution is case-insensitive, the
-		// caller could otherwise pick a casing that resolves to the property but misses the pattern.
-		if (!PropertyBlockPatterns.IsEmpty() &&
-			IsPropertyBlocked(ObjectClass, PropertyListing::ToWireKey(Property), PropertyBlockPatterns))
+		if (const TValueOrError<void, FString> Blocked = CheckPropertyNotBlocked(Object, Property, PropertyBlockPatterns);
+			Blocked.HasError())
 		{
-			ErrorLines.Add(FString::Printf(
-				TEXT("'%s' is blocked by UToolsetRegistrySettings::SetObjectPropertiesBlockedProperties"),
-				*FString(Key.ToView())));
+			ErrorLines.Add(FString::Printf(TEXT("'%s' %s"), *FString(Key.ToView()), *Blocked.GetError()));
 			continue;
 		}
 
@@ -763,7 +868,7 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 		// top-level property name. Without this seed, nested unmatched-key paths would
 		// start one level too shallow (e.g. "doesNotExist" instead of "StructProp.doesNotExist").
 		Ctx.PropertyPath = PropertyListing::ToWireKey(Property);
-		Ctx.bBypassContainerChecking = (BypassContainerCheck == EBypassContainerCheck::Yes);
+		Ctx.Flags = Flags;
 		Ctx.OutUnmatchedKeys = &NestedUnmatchedKeys;
 		Ctx.OutConversionFailures = &ConversionFailures;
 
@@ -797,27 +902,19 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 	// separate pass: resolve, then re-enter ImportPropertyWithNotify mid-chain seeded from FResolved.
 	for (const FString& Key : SubscriptedKeys)
 	{
-		// Gated before resolving, as in GetObjectProperties: the resolver's diagnosis would otherwise
-		// disclose the property's type, a container's index range, or a map's keys to a caller who
-		// may not write it at all. Top-level segment only; per-hop gating is deferred.
-		if (FProperty* LeadingProperty = ToolsetLibraryPrivate::FindLeadingProperty(ObjectClass, Key))
+		// Top-level segment only; per-hop gating is deferred.
+		if (const FProperty* LeadingProperty = FindLeadingProperty(ObjectClass, Key))
 		{
 			const ToolsetLibraryPrivate::FKeyAccess& KeyAccess = KeyAccesses.FindChecked(Key);
-			if (KeyAccess.Access == ToolsetLibraryPrivate::EKeyAccess::Refused)
+			if (ToolsetLibraryPrivate::IsKeyRefused(KeyAccess, Object, Flags))
 			{
 				ErrorLines.Add(FString::Printf(TEXT("'%s' %s"), *Key, *KeyAccess.Reason));
 				continue;
 			}
-
-			// Composed as "ClassName.TopLevelName" in wire casing, matching the plain-key loop:
-			// GetName() would keep the _N_GUID suffix that GetAuthoredName() strips, leaving the two
-			// write routes disagreeing on what a pattern matches.
-			if (!PropertyBlockPatterns.IsEmpty() &&
-				IsPropertyBlocked(ObjectClass, PropertyListing::ToWireKey(LeadingProperty), PropertyBlockPatterns))
+			if (const TValueOrError<void, FString> Blocked = CheckPropertyNotBlocked(Object, LeadingProperty, PropertyBlockPatterns);
+				Blocked.HasError())
 			{
-				ErrorLines.Add(FString::Printf(
-					TEXT("'%s' is blocked by UToolsetRegistrySettings::SetObjectPropertiesBlockedProperties"),
-					*Key));
+				ErrorLines.Add(FString::Printf(TEXT("'%s' %s"), *Key, *Blocked.GetError()));
 				continue;
 			}
 
@@ -856,7 +953,7 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 		Ctx.Chain = Target.Chain;
 		Ctx.ElementIndices = Target.ElementIndices;
 		Ctx.PropertyPath = Target.Path;
-		Ctx.bBypassContainerChecking = (BypassContainerCheck == EBypassContainerCheck::Yes);
+		Ctx.Flags = Flags;
 
 		TArray<FUnmatchedKey> NestedUnmatchedKeys;
 		TArray<FConversionFailure> ConversionFailures;
@@ -920,8 +1017,169 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 	return true;
 }
 
+bool UToolsetLibrary::ResetObjectProperties(UObject* Object, const TArray<FName>& PropertyNames)
+{
+	using namespace UE::ToolsetRegistry::Internal;
+
+	if (!Object)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Null object provided"));
+		return false;
+	}
+	// 1. Refuse an object SetObjectProperties would refuse.
+	if (!CheckCanEditObject(TEXT("ResetObjectProperties"), Object))
+	{
+		return false;
+	}
+	UObject* Archetype = Object->GetArchetype();
+	if (!Archetype)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("ResetObjectProperties on '%s' (%s): the object has no archetype to reset to"),
+			*Object->GetPathName(), *Object->GetClass()->GetName()));
+		return false;
+	}
+	const bool bTracksOverrides = FOverridableManager::Get().IsEnabled(Object);
+	const TArray<FRegexPattern> PropertyBlockPatterns =
+		CompilePatterns(GetDefault<UToolsetRegistrySettings>()->SetObjectPropertiesBlockedProperties);
+
+	// 2. Resolve every path on the object and on its archetype before writing anything, so a refused path changes nothing.
+	struct FResetTarget
+	{
+		FName Name;
+		FPropertyVisitorPath OverridePath;
+		const void* ArchetypeAddress = nullptr;
+		bool bRecorded = false;
+	};
+	TArray<FResetTarget> Targets;
+	TArray<FString> ErrorLines;
+	for (const FName& PropertyName : PropertyNames)
+	{
+		const FString NameString = PropertyName.ToString();
+		TValueOrError<FResettableProperty, FString> Live = ResolveResettableProperty(Object, NameString, PropertyBlockPatterns);
+		if (Live.HasError())
+		{
+			ErrorLines.Add(FString::Printf(TEXT("'%s' %s"), *NameString, *Live.GetError()));
+			continue;
+		}
+		FResetTarget Target{PropertyName, MoveTemp(Live.GetValue().OverridePath)};
+		if (bTracksOverrides)
+		{
+			// 3. Refuse a path below the property that records the override: resetting it would leave the whole overridden.
+			// A record on the object itself, as an object added to an instance carries, names no property, so its values reset.
+			bool bInherited = false;
+			const EOverriddenPropertyOperation Operation =
+				FOverridableManager::Get().GetOverriddenPropertyOperation(Object, Target.OverridePath, &bInherited);
+			const FPropertyVisitorPath Overriding = Operation == EOverriddenPropertyOperation::Replace && bInherited ?
+				FindOverridingPrefix(Object, Target.OverridePath) : FPropertyVisitorPath();
+			if (Overriding.Num() > 0)
+			{
+				ErrorLines.Add(FString::Printf(TEXT("'%s' has its override recorded on '%s'; reset that property instead"),
+					*NameString, *Overriding.ToString()));
+				continue;
+			}
+			Target.bRecorded = Operation != EOverriddenPropertyOperation::None;
+		}
+		const TValueOrError<PropertyPath::FResolved, FString> OnArchetype = PropertyPath::ResolveOnObject(Archetype, NameString);
+		if (OnArchetype.HasError())
+		{
+			ErrorLines.Add(FString::Printf(TEXT("'%s' has no value to reset to on the archetype '%s': %s"),
+				*NameString, *Archetype->GetPathName(), *OnArchetype.GetError()));
+			continue;
+		}
+		Target.ArchetypeAddress = OnArchetype.GetValue().LeafAddress;
+		Targets.Add(MoveTemp(Target));
+	}
+
+	const FScopedTransaction Transaction(NSLOCTEXT("ToolsetLibrary", "ResetObjectProperties", "Reset Object Properties"), !Targets.IsEmpty());
+
+	// 4. Copy the archetype's value under a ResetToDefault notification, which clears the override instead of recording one.
+	// A value that already matches gets no notification, so its override is cleared directly.
+	for (const FResetTarget& Target : Targets)
+	{
+		// A write's notification can reconstruct a component, destroying Object before the remaining properties are reached.
+		if (!IsValid(Object))
+		{
+			ErrorLines.Add(FString::Printf(TEXT("'%s' was not reset: the object was destroyed by an earlier property's change notification"),
+				*Target.Name.ToString()));
+			continue;
+		}
+		// Resolved again here: an earlier reset can reallocate a container this property's address was read inside of.
+		const TValueOrError<PropertyPath::FResolved, FString> Resolved =
+			PropertyPath::ResolveOnObject(Object, Target.Name.ToString());
+		if (Resolved.HasError())
+		{
+			ErrorLines.Add(FString::Printf(TEXT("'%s' was not reset: %s"), *Target.Name.ToString(), *Resolved.GetError()));
+			continue;
+		}
+		const PropertyPath::FResolved& Live = Resolved.GetValue();
+		FProperty* LeafProperty = Live.LeafProperty;
+		// A path naming a whole fixed-size array resolves to its first element.
+		const int32 ElementCount = Live.LeafStaticArrayIndex == INDEX_NONE ? LeafProperty->ArrayDim : 1;
+		const int32 ElementSize = LeafProperty->GetElementSize();
+		// Compared by content for an instanced sub-object: a reset duplicates it, so its pointer never matches the archetype's.
+		const uint32 CompareFlags = LeafProperty->ContainsInstancedObjectProperty() ? PPF_DeepComparison : PPF_None;
+		bool bIdentical = true;
+		for (int32 Index = 0; Index < ElementCount && bIdentical; ++Index)
+		{
+			bIdentical = LeafProperty->Identical(static_cast<const uint8*>(Live.LeafAddress) + Index * ElementSize,
+				static_cast<const uint8*>(Target.ArchetypeAddress) + Index * ElementSize, CompareFlags);
+		}
+		if (!bIdentical)
+		{
+			Object->Modify();
+			FPropertyImportContext Context;
+			Context.Object = Object;
+			Context.Chain = Live.Chain;
+			const TUniquePtr<FPropertyAccessChangeNotify> Notify = BuildNotify(Context,
+				static_cast<EPropertyChangeType::Type>(EPropertyChangeType::ValueSet | EPropertyChangeType::ResetToDefault),
+				Live.ElementIndices);
+
+			// Copied as text only when the value references objects, so the archetype's sub-object lands as the instance's own:
+			// exported with no parent it goes by bare name, which the import resolves on Object first. Anything else is copied
+			// in binary, as a number's text keeps six decimals.
+			TArray<const FStructProperty*> EncounteredStructProperties;
+			const bool bCopyAsText = LeafProperty->ContainsObjectReference(EncounteredStructProperties);
+
+			PropertyAccessUtil::EmitPreChangeNotify(Notify.Get(), false);
+			for (int32 Index = 0; Index < ElementCount; ++Index)
+			{
+				const void* ArchetypeElement = static_cast<const uint8*>(Target.ArchetypeAddress) + Index * ElementSize;
+				void* LiveElement = static_cast<uint8*>(Live.LeafAddress) + Index * ElementSize;
+				if (!bCopyAsText)
+				{
+					LeafProperty->CopySingleValue(LiveElement, ArchetypeElement);
+					continue;
+				}
+				FString ArchetypeText;
+				LeafProperty->ExportText_Direct(ArchetypeText, ArchetypeElement, ArchetypeElement, nullptr, PPF_None);
+				if (!LeafProperty->ImportText_Direct(*ArchetypeText, LiveElement, Object, PPF_InstanceSubobjects))
+				{
+					ErrorLines.Add(FString::Printf(TEXT("'%s' did not accept the archetype's value"), *Target.Name.ToString()));
+				}
+			}
+			PropertyAccessUtil::EmitPostChangeNotify(Notify.Get(), false);
+		}
+		else if (Target.bRecorded)
+		{
+			Object->Modify();
+			UE::SendClearOverriddenPropertyEvent(Object, Target.OverridePath);
+		}
+	}
+
+	if (!ErrorLines.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("ResetObjectProperties on '%s' (%s): the following properties could not be reset:\n  - %s"),
+			*Object->GetPathName(), *Object->GetClass()->GetName(), *FString::Join(ErrorLines, TEXT("\n  - "))));
+		return false;
+	}
+	return true;
+}
+
 TArray<FSoftClassPath> UToolsetLibrary::GetDerivedClasses(UClass* BaseClass)
 {
+	using namespace UE::ToolsetRegistry::Internal;
+
 	TArray<FSoftClassPath> DerivedClasses;
 	if (!BaseClass)
 	{
@@ -955,6 +1213,8 @@ TArray<FSoftClassPath> UToolsetLibrary::GetDerivedClasses(UClass* BaseClass)
 
 TArray<UScriptStruct*> UToolsetLibrary::GetDerivedStructs(UScriptStruct* BaseStruct)
 {
+	using namespace UE::ToolsetRegistry::Internal;
+
 	TArray<UScriptStruct*> DerivedStructs;
 	if (!BaseStruct)
 	{
@@ -1052,6 +1312,8 @@ bool UToolsetLibrary::ValidateAssetPath(const FString& FolderPath, bool bRequire
 
 bool UToolsetLibrary::TryValidateAssetPath(const FString& FolderPath, bool bRequireWritable, FString& OutError)
 {
+	using namespace UE::ToolsetRegistry::Internal;
+
 	OutError.Reset();
 	FString NormalizedPath;
 	if (!TryNormalizeVirtualPath(FolderPath, NormalizedPath))
@@ -1131,6 +1393,8 @@ bool UToolsetLibrary::IsPathVisible(const FString& Path)
 
 bool UToolsetLibrary::IsPathWritable(const FString& Path)
 {
+	using namespace UE::ToolsetRegistry::Internal;
+
 	FString NormalizedPath;
 	if (!TryNormalizeVirtualPath(Path, NormalizedPath))
 	{
@@ -1141,6 +1405,8 @@ bool UToolsetLibrary::IsPathWritable(const FString& Path)
 
 FString UToolsetLibrary::ResolveAssetPath(const FString& Path)
 {
+	using namespace UE::ToolsetRegistry::Internal;
+
 	FString NormalizedPath;
 	return TryNormalizeVirtualPath(Path, NormalizedPath) ? NormalizedPath : Path;
 }

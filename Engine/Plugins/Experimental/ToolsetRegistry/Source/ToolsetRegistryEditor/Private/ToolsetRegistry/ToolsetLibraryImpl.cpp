@@ -13,6 +13,8 @@
 #include "JsonObjectStructInterface.h"
 #include "Misc/AssertionMacros.h"
 #include "StructUtils/InstancedStruct.h"
+#include "UObject/OverridableManager.h"
+#include "UObject/OverrideEventHelper.h"
 #include "UObject/PropertyAccessUtil.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/SoftObjectPath.h"
@@ -45,26 +47,26 @@ bool ImportStructFieldsWithNotify(
 // ---------------------------------------------------------------------------
 
 TUniquePtr<FPropertyAccessChangeNotify> BuildNotify(
-	const FPropertyImportContext& Ctx,
+	const FPropertyImportContext& Context,
 	EPropertyChangeType::Type ChangeType,
 	const TMap<FString, int32>& ElementIndices)
 {
-	check(!Ctx.Chain.IsEmpty() && Ctx.Object);
+	check(!Context.Chain.IsEmpty() && Context.Object);
 #if WITH_EDITOR
 	TUniquePtr<FPropertyAccessChangeNotify> Notify = MakeUnique<FPropertyAccessChangeNotify>();
 	Notify->ChangeType = ChangeType;
-	Notify->ChangedObject = Ctx.Object;
+	Notify->ChangedObject = Context.Object;
 	Notify->NotifyMode = EPropertyAccessChangeNotifyMode::Always;
 	Notify->ElementIndicesMap = ElementIndices;
 
-	for (FProperty* P : Ctx.Chain)
+	for (FProperty* P : Context.Chain)
 	{
 		Notify->ChangedPropertyChain.AddTail(P);
 	}
 
 	// Head = outermost UObject member; tail = innermost active property.
-	Notify->ChangedPropertyChain.SetActiveMemberPropertyNode(Ctx.Chain[0]);
-	Notify->ChangedPropertyChain.SetActivePropertyNode(Ctx.Chain.Last());
+	Notify->ChangedPropertyChain.SetActiveMemberPropertyNode(Context.Chain[0]);
+	Notify->ChangedPropertyChain.SetActivePropertyNode(Context.Chain.Last());
 	return Notify;
 #else
 	return nullptr;
@@ -759,6 +761,40 @@ EJsonConversion ConvertJsonAside(
 	return Result;
 }
 
+// Records an override on a value a write leaves as it is, when Context asks for it.
+void RecordUnchangedValueOverride(const FPropertyImportContext& Context, EPropertyChangeType::Type ChangeType, const TMap<FString, int32>& Indices)
+{
+	if (!EnumHasAnyFlags(Context.Flags, ESetObjectPropertiesFlags::OverrideUnchangedValues) || !Context.Object ||
+		!FOverridableManager::Get().IsEnabled(Context.Object))
+	{
+		return;
+	}
+	// Sent as the change event the editor's Override action sends, so the engine shapes the property path from the chain.
+	const TUniquePtr<FPropertyAccessChangeNotify> Notify = BuildNotify(Context, ChangeType, Indices);
+
+	TArray<TMap<FPropertyChangeEventContainerKey, int32>> ArrayIndicesPerObject;
+	TMap<FPropertyChangeEventContainerKey, int32>& ArrayIndices = ArrayIndicesPerObject.AddDefaulted_GetRef();
+	for (const FProperty* Property : Context.Chain)
+	{
+		if (const int32* Index = Indices.Find(Property->GetName()))
+		{
+			ArrayIndices.Add(FPropertyChangeEventContainerKey(Property), *Index);
+		}
+	}
+
+	FPropertyChangedEvent Event(Context.Chain.Last(), ChangeType, { Context.Object });
+	Event.SetArrayIndexPerObject(ArrayIndicesPerObject);
+	Event.ObjectIteratorIndex = 0;
+	// A value already recorded whole has nothing to record, as the editor's disabled Override action says of it.
+	if (FOverridableManager::Get().GetOverriddenPropertyOperation(Context.Object, Event, Notify->ChangedPropertyChain) ==
+		EOverriddenPropertyOperation::Replace)
+	{
+		return;
+	}
+	Context.Object->Modify();
+	UE::SendOverridePropertyEvent(Context.Object, Event, Notify->ChangedPropertyChain);
+}
+
 // Emits Pre, copies Scratch into the live value and emits Post, the owners of an edited sub-object notified first.
 void ApplyScratchWithNotify(
 	const FPropertyImportContext& Ctx,
@@ -867,10 +903,17 @@ bool ImportSubObjectFields(
 		OwnerNotify.EmitPre();
 		ObjectProperty->SetObjectPropertyValue(PropertyMemory, SubObject);
 	}
+	else if (Fields->Values.IsEmpty() && NewJson->AsObject()->HasField(TEXT("refPath")))
+	{
+		// A bare reference to the sub-object the property already holds is an unchanged value of the property itself, where
+		// an empty payload names no value at all. Its record pins the sub-object whole, as the editor's Override does on that row.
+		RecordUnchangedValueOverride(Ctx, EPropertyChangeType::ValueSet, Indices);
+	}
 	return bAllOk;
 }
 
-// Applies NewJson only when it converts and differs from the live value, so a refused or unchanged value neither lands nor notifies.
+// Applies NewJson only when it converts and differs from the live value, so a refused or unchanged value neither lands nor
+// notifies, though an unchanged one is still recorded as an override when the context asks for it.
 // An existing instanced sub-object that NewJson edits is written field by field as its own object instead.
 bool EmitNotifyAndApplyJson(
 	const FPropertyImportContext& Ctx,
@@ -901,7 +944,7 @@ bool EmitNotifyAndApplyJson(
 	switch (ConvertJsonAside(Ctx, Ctx.PropertyPath, NewJson, Property, PropertyMemory, Scratch))
 	{
 	case EJsonConversion::Failed:    return false;
-	case EJsonConversion::Unchanged: return true;
+	case EJsonConversion::Unchanged: RecordUnchangedValueOverride(Ctx, ChangeType, Indices); return true;
 	case EJsonConversion::Changed:   break;
 	}
 	ApplyScratchWithNotify(Ctx, ChangeType, Indices, Scratch, PropertyMemory);
@@ -937,7 +980,11 @@ bool HandleContainerElement(
 	const FString& MapKeyString,
 	const FPropertyImportContext& Ctx)
 {
-	if (OldElem.IsValid() && NewElem.IsValid() && FJsonValue::CompareEqual(*OldElem, *NewElem))
+	// An equal element is skipped unless it must be pinned and the container tracks overrides per element, as one holding
+	// instanced sub-objects does. A plain container records any changed sibling as an override of the whole container.
+	const bool bPinsElements = EnumHasAnyFlags(Ctx.Flags, ESetObjectPropertiesFlags::OverrideUnchangedValues) &&
+		ContainerProp->ContainsInstancedObjectProperty();
+	if (OldElem.IsValid() && NewElem.IsValid() && FJsonValue::CompareEqual(*OldElem, *NewElem) && !bPinsElements)
 	{
 		return true;
 	}
@@ -1100,7 +1147,7 @@ bool HandleArrayRemoves(
 // FSet handling caveat: TSet iteration order is unspecified, so the pure-add / pure-remove
 // detection assumes the incoming JSON array is ordered to match the live set's iteration
 // order. When the orders disagree, DiffArray returns Mixed and the operation is rejected.
-// Callers that need order-independent set updates should pass EBypassContainerCheck::Yes,
+// Callers that need order-independent set updates should pass ESetObjectPropertiesFlags::BypassContainerCheck,
 // which skips the diff entirely and emits a single ValueSet for the property, unless the
 // set holds instanced sub-objects, which the bypass does not cover.
 bool HandleArraySizeChange(
@@ -1409,7 +1456,7 @@ bool ImportPropertyWithNotify(
 	}
 
 	// A value holding instanced sub-objects is still walked, so an existing sub-object is edited field by field.
-	if (Ctx.bBypassContainerChecking && !Property->ContainsInstancedObjectProperty())
+	if (EnumHasAnyFlags(Ctx.Flags, ESetObjectPropertiesFlags::BypassContainerCheck) && !Property->ContainsInstancedObjectProperty())
 	{
 		return EmitValueSet(NewJson, Property, PropertyMemory, Ctx);
 	}
@@ -1433,6 +1480,15 @@ bool ImportPropertyWithNotify(
 			const TArray<TSharedPtr<FJsonValue>>* OldArray = nullptr;
 			if (OldJsonValue.IsValid() && OldJsonValue->TryGetArray(OldArray))
 			{
+				// An unchanged container is pinned whole: an override on a plain container covers every element, and the
+				// element recursion skips an equal element of one. Unspecified, as the editor's Override action sends,
+				// makes the manager override the sub-objects of an instanced container with it, where ValueSet records
+				// the container node alone.
+				if (FJsonValue::CompareEqual(*OldJsonValue, *NewJson))
+				{
+					RecordUnchangedValueOverride(Ctx, EPropertyChangeType::Unspecified, Ctx.ElementIndices);
+					return true;
+				}
 				const int32 Delta = NewArray->Num() - OldArray->Num();
 				if (Delta == 0)
 				{
@@ -1453,6 +1509,11 @@ bool ImportPropertyWithNotify(
 			const TSharedPtr<FJsonObject>* OldJsonObj = nullptr;
 			if (OldJsonValue.IsValid() && OldJsonValue->TryGetObject(OldJsonObj))
 			{
+				if (FJsonValue::CompareEqual(*OldJsonValue, *NewJson))
+				{
+					RecordUnchangedValueOverride(Ctx, EPropertyChangeType::Unspecified, Ctx.ElementIndices);
+					return true;
+				}
 				return HandleMapChange(NewJson, **NewJsonObj, **OldJsonObj, MapProp, PropertyMemory, Ctx);
 			}
 			// Old map failed to serialize — fall through to ValueSet.
