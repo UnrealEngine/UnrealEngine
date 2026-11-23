@@ -155,21 +155,21 @@ public:
 
 	void OnClearRecording();
 
-	bool CanOpenTrace() const;
-	void OpenTrace(const FString& FilePath);
+	virtual bool CanOpenTrace() const override;
+	virtual void OpenTrace(const FString& FilePath) override;
 	void OpenTrace();
 
 	/**
 	 * @return Whether there is an active analysis session to close and/or tracks data to clear.
 	 * Clearing is refused while the selected analysis session is being recorded, since the live analysis would keep receiving data.
 	 */
-	bool CanClearAnalysis() const;
+	virtual bool CanClearAnalysis() const override;
 
 	/** @return Whether the selected analysis session is currently being recorded by this debugger */
 	bool IsRecordingSelectedAnalysisSession() const;
 
 	/** Closes the currently selected analysis session and clears debugger and tracks data */
-	void ClearAnalysis();
+	virtual void ClearAnalysis() override;
 
 	/** Clears all debugger and track data associated to the current, or last, analysis session */
 	void ClearTrackData();
