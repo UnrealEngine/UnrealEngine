@@ -2,6 +2,8 @@
 
 #include "LandscapeScriptUtils.h"
 
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "LandscapePrivate.h"
 #include "UObject/Stack.h"
@@ -18,6 +20,20 @@ void RaiseScriptError(const FString& Message)
 		return;
 	}
 	UKismetSystemLibrary::RaiseScriptError(Message);
+}
+
+bool RaiseIfNotEditorWorld(const UObject* WorldContextObject)
+{
+	const UWorld* World = (WorldContextObject != nullptr) ? WorldContextObject->GetWorld() : nullptr;
+	if ((World != nullptr) && (World->WorldType == EWorldType::Editor))
+	{
+		return false;
+	}
+
+	const AActor* Actor = Cast<AActor>(WorldContextObject);
+	RaiseScriptError(FString::Printf(TEXT("'%s' is not in the editor world. PIE and preview worlds are not supported."),
+		(Actor != nullptr) ? *Actor->GetActorNameOrLabel() : *GetNameSafe(WorldContextObject)));
+	return true;
 }
 
 namespace Private

@@ -358,10 +358,7 @@ void FEdModeLandscape::SetTargetLandscape(ULandscapeInfo* InLandscapeInfo)
 		return;
 	}
 
-	if (ALandscape* PreviousLandscape = GetLandscape())
-	{
-		PreviousLandscape->OnBlueprintBrushChangedDelegate().RemoveAll(this);
-	}
+	UnbindFromTargetLandscapeDelegates();
 
 	{
 		TGuardValue<bool> GuardFlag(bUpdatingLandscapeInfo, true);
@@ -394,11 +391,42 @@ void FEdModeLandscape::BindToTargetLandscapeDelegates()
 {
 	if (ALandscape* Landscape = GetLandscape())
 	{
+		if (BoundLandscape.Get(/*bEvenIfPendingKill = */true) != Landscape)
+		{
+			UnbindFromTargetLandscapeDelegates();
+			BoundLandscape = Landscape;
+		}
+
 		if (!Landscape->OnBlueprintBrushChangedDelegate().IsBoundToObject(this))
 		{
 			Landscape->OnBlueprintBrushChangedDelegate().AddRaw(this, &FEdModeLandscape::RefreshDetailPanel);
 		}
+
+		// The edit layer rows are generated per layer index, so they have to be regenerated when the edit layer stack changes
+		if (!Landscape->OnEditLayersChanged().IsBoundToObject(this))
+		{
+			Landscape->OnEditLayersChanged().AddRaw(this, &FEdModeLandscape::RefreshDetailPanel);
+		}
+
+		// The panel's own handlers call UpdateTargetList after changing the target layers, a script has no other way to
+		if (!Landscape->OnTargetLayersChanged().IsBoundToObject(this))
+		{
+			Landscape->OnTargetLayersChanged().AddRaw(this, &FEdModeLandscape::UpdateTargetList, /*bRegenerateThumbnails = */false);
+		}
 	}
+}
+
+void FEdModeLandscape::UnbindFromTargetLandscapeDelegates()
+{
+	// A deleted landscape actor is garbage but kept alive by the transaction buffer, and an undo brings it back with its bindings
+	if (ALandscape* Landscape = BoundLandscape.Get(/*bEvenIfPendingKill = */true))
+	{
+		Landscape->OnBlueprintBrushChangedDelegate().RemoveAll(this);
+		Landscape->OnEditLayersChanged().RemoveAll(this);
+		Landscape->OnTargetLayersChanged().RemoveAll(this);
+	}
+
+	BoundLandscape.Reset();
 }
 
 void FEdModeLandscape::ReenterCurrentTool()
@@ -790,10 +818,7 @@ void FEdModeLandscape::Exit()
 		LandscapeSubsystem->OnLandscapeProxyMaterialChanged().RemoveAll(this);
 	}
 
-	if (ALandscape* Landscape = GetLandscape())
-	{
-		Landscape->OnBlueprintBrushChangedDelegate().RemoveAll(this);
-	}
+	UnbindFromTargetLandscapeDelegates();
 
 	// Restore real-time viewport state if we changed it
 	const bool bWantRealTimeOverride = false;
@@ -2804,6 +2829,9 @@ void FEdModeLandscape::UpdateLandscapeList(const ULandscapeInfo* InPreferredTarg
 		SetCurrentToolMode(UE::Landscape::Editor::Private::Mode::Manage, /*bRestoreCurrentTool =*/false);
 		SetCurrentTool(UE::Landscape::Editor::Private::Tool::NewLandscape);
 	}
+
+	// The target can stay the same landscape info while its landscape actor only becomes available now (e.g. it was loaded after one of its proxies)
+	BindToTargetLandscapeDelegates();
 }
 
 bool FEdModeLandscape::IsGridBased() const
@@ -4644,6 +4672,9 @@ void FEdModeLandscape::OnLevelActorAdded(AActor* InActor)
 	if (ALandscape* Landscape = Cast <ALandscape>(InActor))
 	{
 		Landscape->RegisterLandscapeEdMode(this);
+
+		// It may be the landscape actor of the target landscape info, which had none while only its proxies were loaded
+		BindToTargetLandscapeDelegates();
 	}
 
 	ALandscapeBlueprintBrushBase* Brush = Cast<ALandscapeBlueprintBrushBase>(InActor);

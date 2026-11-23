@@ -67,6 +67,17 @@ bool ULandscapeEditLayerBase::RaiseIfRemovedFromLandscape() const
 	return true;
 }
 
+bool ULandscapeEditLayerBase::RaiseIfLocked() const
+{
+	if (!IsLocked())
+	{
+		return false;
+	}
+
+	UE::Landscape::RaiseScriptError(FString::Printf(TEXT("edit layer '%s' is locked. Call SetLocked(false) on it first."), *GetLayerName().ToString()));
+	return true;
+}
+
 void ULandscapeEditLayerBase::SetAlphaForTargetType_Script(ELandscapeToolTargetType InType, float InNewValue, bool bInModify)
 {
 	if (RaiseIfRemovedFromLandscape() || RaiseIfAlphaIsUnsupported(InType))
@@ -76,6 +87,12 @@ void ULandscapeEditLayerBase::SetAlphaForTargetType_Script(ELandscapeToolTargetT
 
 	const FFloatInterval AlphaInterval = GetAlphaRangeForTargetType(InType);
 	if (UE::Landscape::RaiseIfNotInRange(InNewValue, AlphaInterval.Min, AlphaInterval.Max, TEXTVIEW("InNewValue")))
+	{
+		return;
+	}
+
+	// Setting the current value changes nothing, so it's allowed on a locked edit layer
+	if ((InNewValue != GetAlphaForTargetType(InType)) && RaiseIfLocked())
 	{
 		return;
 	}
@@ -241,6 +258,11 @@ void ULandscapeEditLayerBase::SetLayerName_Script(FName InName, bool bInModify)
 		return;
 	}
 
+	if (RaiseIfLocked())
+	{
+		return;
+	}
+
 	if (!OwningLandscape->IsLayerNameUnique(InName))
 	{
 		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("landscape '%s' already has an edit layer named '%s'."),
@@ -282,6 +304,12 @@ void ULandscapeEditLayerBase::SetVisible(bool bInVisible, bool bInModify)
 void ULandscapeEditLayerBase::SetVisible_Script(bool bInVisible, bool bInModify)
 {
 	if (RaiseIfRemovedFromLandscape())
+	{
+		return;
+	}
+
+	// Setting the current value changes nothing, so it's allowed on a locked edit layer
+	if ((bInVisible != IsVisible()) && RaiseIfLocked())
 	{
 		return;
 	}

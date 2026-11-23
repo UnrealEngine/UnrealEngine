@@ -143,6 +143,32 @@ bool FLandscapeScriptUtilsRaiseIfTest::RunTest(const FString& Parameters)
 	UTEST_TRUE("Same integer raises", RaiseIfEqual(int32(INDEX_NONE), INDEX_NONE, TEXTVIEW("InLayerIndex")));
 	UTEST_TRUE("Different integer raises", RaiseIfNotEqual(int32(3), 4, TEXTVIEW("InChannelCount")));
 
+	ULandscapeLayerInfoObject* Object = NewObject<ULandscapeLayerInfoObject>();
+	const ULandscapeLayerInfoObject* ConstObject = Object;
+	const TObjectPtr<ULandscapeLayerInfoObject> ObjectPtr = Object;
+	const TWeakObjectPtr<ULandscapeLayerInfoObject> WeakObjectPtr = Object;
+	AddExpectedErrorPlain(TEXT("is not in the editor world. PIE and preview worlds are not supported."), EAutomationExpectedErrorFlags::Contains, 2);
+	UTEST_TRUE("Object that is in no world raises", RaiseIfNotEditorWorld(Object));
+	UTEST_TRUE("Null object raises", RaiseIfNotEditorWorld(nullptr));
+
+	UTEST_FALSE("Pointer to an object does not raise", RaiseIfNull(Object, TEXTVIEW("InLayerInfo")));
+	UTEST_FALSE("Pointer to a const object does not raise", RaiseIfNull(ConstObject, TEXTVIEW("InLayerInfo")));
+	UTEST_FALSE("TObjectPtr to an object does not raise", RaiseIfNull(ObjectPtr, TEXTVIEW("InLayerInfo")));
+	UTEST_FALSE("TWeakObjectPtr to an object does not raise", RaiseIfNull(WeakObjectPtr, TEXTVIEW("InLayerInfo")));
+
+	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InLayerInfo) Value: None is not allowed"), EAutomationExpectedErrorFlags::Contains, 3);
+	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InDestroyedLayerInfo) Value: None is not allowed"), EAutomationExpectedErrorFlags::Contains, 1);
+
+	const ULandscapeLayerInfoObject* NullObject = nullptr;
+	UTEST_TRUE("Null pointer raises", RaiseIfNull(NullObject, TEXTVIEW("InLayerInfo")));
+	UTEST_TRUE("Null TObjectPtr raises", RaiseIfNull(TObjectPtr<ULandscapeLayerInfoObject>(), TEXTVIEW("InLayerInfo")));
+	UTEST_TRUE("Null TWeakObjectPtr raises", RaiseIfNull(TWeakObjectPtr<ULandscapeLayerInfoObject>(), TEXTVIEW("InLayerInfo")));
+
+	// A destroyed object is only seen as null through a weak pointer : the other two still hold its address until it is garbage collected
+	Object->MarkAsGarbage();
+	UTEST_TRUE("TWeakObjectPtr to a destroyed object raises", RaiseIfNull(WeakObjectPtr, TEXTVIEW("InDestroyedLayerInfo")));
+	UTEST_FALSE("Pointer to a destroyed object does not raise", RaiseIfNull(Object, TEXTVIEW("InDestroyedLayerInfo")));
+
 	return true;
 }
 

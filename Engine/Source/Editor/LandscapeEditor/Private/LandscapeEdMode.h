@@ -699,6 +699,15 @@ private:
 	/** (Re)binds the mode to delegates of the current target landscape. Safe to call if already bound */
 	void BindToTargetLandscapeDelegates();
 
+	/** Unbinds the mode from the delegates of the landscape it is bound to */
+	void UnbindFromTargetLandscapeDelegates();
+
+	/**
+	 * The landscape whose delegates the mode is bound to. GetLandscape() can't be used to unbind : it is null while the landscape actor is
+	 *  unregistered (deleted, level hidden), and the actor keeps its bindings when it is registered again (undo, level shown).
+	 */
+	TWeakObjectPtr<ALandscape> BoundLandscape;
+
 	TArray<TSharedRef<FLandscapeTargetListInfo>> LandscapeTargetList;
 	TArray<FLandscapeListInfo> LandscapeList;
 	TArray<ALandscapeBlueprintBrushBase*> BrushList;

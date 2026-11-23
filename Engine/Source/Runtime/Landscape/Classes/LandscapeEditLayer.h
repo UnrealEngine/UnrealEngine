@@ -114,7 +114,7 @@ public:
 	LANDSCAPE_API virtual void SetAlphaForTargetType(ELandscapeToolTargetType InType, float InNewValue, bool bInModify, EPropertyChangeType::Type InChangeType);
 
 	/**
-	 * Sets the alpha value for a given target type
+	 * Sets the alpha value for a given target type. Raises if the edit layer is locked and the value would change
 	 * @param InType : the type of target (Heightmap, Weightmap) on which to set the alpha
 	 * @param InNewValue : the new alpha value
 	 * @param bInModify : true when Modify() needs to be called
@@ -184,7 +184,7 @@ public:
 	LANDSCAPE_API void SetLayerName(FName InName, bool bInModify);
 
 	/**
-	 * Sets the layer's Name value
+	 * Sets the layer's Name value. Raises if the edit layer is locked and the name would change
 	 * @param InName : The new Name value.
 	 * @param bInModify : true when Modify() needs to be called
 	 */
@@ -205,7 +205,7 @@ public:
 	LANDSCAPE_API virtual void SetVisible(bool bInVisible, bool bInModify);
 
 	/**
-	 * Sets the layer's visibility value
+	 * Sets the layer's visibility value. Raises if the edit layer is locked and the visibility would change
 	 * @param bInVisible : true to set visible, false to set invisible
 	 * @param bInModify : true when Modify() needs to be called
 	 */
@@ -337,6 +337,8 @@ protected:
 	bool RaiseIfAlphaIsUnsupported(ELandscapeToolTargetType InType) const;
 	/** Raises a script error and returns true when the layer was deleted from the landscape that owned it */
 	bool RaiseIfRemovedFromLandscape() const;
+	/** Raises a script error and returns true when the layer is locked, for the changes the editor UI refuses on a locked layer */
+	bool RaiseIfLocked() const;
 	/** Internal function that returns the alpha FProperty corresponding to a given target type (HeightmapAlpha, WeightmapAlpha, ...)  */
 	FProperty* GetAlphaPropertyForTargetType(ELandscapeToolTargetType InType) const;
 	/** Internal function meant to be called whenever the edit layer data changes, broadcast the OnLayerDataChanged event */

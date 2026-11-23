@@ -8,13 +8,11 @@
 #include "Math/Rotator.h"
 #include "Math/Vector.h"
 #include "Misc/CoreMiscDefines.h"
-#include "Templates/SubclassOf.h"
 #include "UObject/NameTypes.h"
 
 #include "LandscapeEditorSubsystem.generated.h"
 
 class ALandscape;
-class ULandscapeEditLayerBase;
 class ULandscapeLayerInfoObject;
 class UMaterialInterface;
 
@@ -70,60 +68,29 @@ public:
 	LANDSCAPEEDITOR_API void DeleteLandscape(ALandscape* Landscape);
 
 	/**
-	 * Returns the number of loaded components per axis.
-	 * Quads per component follow from the resolution: (GetLandscapeResolution - 1) / GetLandscapeComponentCount. The world-space bounds of the
-	 * loaded components come from ALandscape::GetLoadedBounds (landscape.get_loaded_bounds()).
+	 * Returns the vertex resolution per axis of the loaded components.
+	 * The number of components per axis is (Resolution - 1) / ComponentSizeQuads, a property of the landscape. The world-space bounds of
+	 * the loaded components come from the landscape's GetLoadedBounds.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape")
-	LANDSCAPEEDITOR_API FIntPoint GetLandscapeComponentCount(ALandscape* Landscape) const;
-
-	/** Returns the vertex resolution per axis of the loaded components. */
 	UFUNCTION(meta = (PythonCallable), Category = "Landscape")
 	LANDSCAPEEDITOR_API FIntPoint GetLandscapeResolution(ALandscape* Landscape) const;
 
 	/**
 	 * Analyses the material and returns the names of the landscape layers it samples, i.e. the target layers a landscape using it should have.
 	 * The engine's visibility layer is never included.
-	 * The landscape material itself is read and written through ALandscapeProxy::LandscapeMaterial (landscape.landscape_material in Python), undoable
-	 * inside a transaction. Changing it does not add or remove target layers; compare this list with GetTargetLayerNames and call AddTargetLayer for new ones.
+	 * The landscape material itself is read and written through the landscape's LandscapeMaterial property, undoable inside a transaction.
+	 * Changing it does not add or remove target layers; compare this list with the landscape's GetTargetLayerNames and add the new ones
+	 * with its AddTargetLayer.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Landscape|TargetLayers")
 	static LANDSCAPEEDITOR_API TArray<FName> RetrieveTargetLayerNamesFromMaterial(UMaterialInterface* Material);
 
-	/** Returns the names of the landscape's target (paint) layers. The engine's visibility layer is not included. */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|TargetLayers")
-	LANDSCAPEEDITOR_API TArray<FName> GetTargetLayerNames(ALandscape* Landscape) const;
-
-	/**
-	 * Adds a target layer. Weight data can only be written once the target layer has a layer info (see SetTargetLayerInfo).
-	 * @param LayerInfo		None, or a layer info whose layer name is PaintLayerName and that no other target layer of this landscape uses.
-	 */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|TargetLayers")
-	LANDSCAPEEDITOR_API void AddTargetLayer(ALandscape* Landscape, FName PaintLayerName, ULandscapeLayerInfoObject* LayerInfo = nullptr);
-
-	/** Removes a target layer and deletes its weight data from every edit layer. Raises if any part of a World Partition landscape is not loaded. */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|TargetLayers")
-	LANDSCAPEEDITOR_API void RemoveTargetLayer(ALandscape* Landscape, FName PaintLayerName);
-
-	/**
-	 * Returns the target layer's layer info, or None when it has none yet.
-	 * Its settings (blend method, physical material, hardness, debug colour, ...) are read and written through the layer info's own
-	 * get_/set_ functions; the asset is shared by every landscape that uses it, and its setters mark it dirty without saving it.
-	 */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|TargetLayers")
-	LANDSCAPEEDITOR_API ULandscapeLayerInfoObject* GetTargetLayerInfo(ALandscape* Landscape, FName PaintLayerName) const;
-
-	/**
-	 * Assigns a layer info to a target layer, moving the existing weight data to it. None clears the assignment and deletes the weight data.
-	 * Raises if any part of a World Partition landscape is not loaded and the target layer has weight data to move.
-	 * @param LayerInfo		A layer info whose layer name is PaintLayerName and that no other target layer of this landscape uses.
-	 */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|TargetLayers")
-	LANDSCAPEEDITOR_API void SetTargetLayerInfo(ALandscape* Landscape, FName PaintLayerName, ULandscapeLayerInfoObject* LayerInfo);
-
 	/**
 	 * Creates a layer info asset named <PaintLayerName>_LayerInfo and returns it. The asset is not saved; save it with EditorAssetLibrary.
 	 * Its blend method comes from the Landscape project settings. Raises if the asset already exists.
+	 * Assign it to a target layer of that name with the landscape's AddTargetLayer or SetTargetLayerInfo. Its settings (blend method,
+	 * physical material, hardness, debug colour, ...) are read and written through the layer info's own getters and setters; the asset is
+	 * shared by every landscape that uses it, and its setters mark it dirty without saving it.
 	 * @param FolderPath	Content folder such as "/Game/Landscape". Empty uses GetTargetLayerInfoDefaultFolder().
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Landscape|TargetLayers")
@@ -238,58 +205,4 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Landscape|Data")
 	LANDSCAPEEDITOR_API void SetWeightmapData(ALandscape* Landscape, FName EditLayerName, FName PaintLayerName, const TArray<float>& Weights);
-
-	/**
-	 * Adds an edit layer and returns it. The active edit layer does not change.
-	 * @param EditLayerName			Name for the new edit layer; must not already exist. None uses the type's default name, made unique.
-	 * @param EditLayerType			Non-abstract edit layer class. None creates a standard LandscapeEditLayer.
-	 * @param EditLayerStackIndex	Stack position, 0 (bottom) to the current edit layer count (top). -1 adds it on top.
-	 */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
-	LANDSCAPEEDITOR_API ULandscapeEditLayerBase* CreateEditLayer(
-		ALandscape* Landscape,
-		FName EditLayerName = NAME_None,
-		TSubclassOf<ULandscapeEditLayerBase> EditLayerType = nullptr,
-		int32 EditLayerStackIndex = -1);
-
-	/**
-	 * Returns all edit layers, from the bottom of the stack (index 0) to the top.
-	 * An edit layer's name, visibility, lock state and alphas are read and written through its own get_/set_ functions.
-	 */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
-	LANDSCAPEEDITOR_API TArray<ULandscapeEditLayerBase*> GetEditLayers(ALandscape* Landscape) const;
-
-	/** Returns the edit layer's stack position. 0 is the bottom of the stack, merged first; the last index is the top, merged last. */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
-	LANDSCAPEEDITOR_API int32 GetEditLayerIndex(ALandscape* Landscape, FName EditLayerName) const;
-
-	/** Renaming an edit layer to its current name does nothing; names are case-insensitive, so that includes a case-only change. Locked edit layers can't be renamed. */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
-	LANDSCAPEEDITOR_API void RenameEditLayer(ALandscape* Landscape, FName EditLayerName, FName NewEditLayerName);
-
-	/**
-	 * Deletes an edit layer and its data. The last remaining edit layer and locked edit layers can't be deleted.
-	 * If the deleted edit layer was active, the one below it (or the new bottom edit layer) becomes active.
-	 */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
-	LANDSCAPEEDITOR_API void DeleteEditLayer(ALandscape* Landscape, FName EditLayerName);
-
-	/**
-	 * Moves an edit layer to NewEditLayerStackIndex (0 is the bottom), shifting the edit layers in between.
-	 * Locked edit layers can't be moved. The same edit layer stays active.
-	 */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
-	LANDSCAPEEDITOR_API void MoveEditLayer(ALandscape* Landscape, FName EditLayerName, int32 NewEditLayerStackIndex);
-
-	/**
-	 * Makes the edit layer the target of subsequent sculpt and paint operations in Landscape mode.
-	 * Selection is editor UI state: this call creates no undo entry and does not dirty the level,
-	 * although undoing another change to the landscape can restore the selection that change started from.
-	 */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
-	LANDSCAPEEDITOR_API void SetActiveEditLayer(ALandscape* Landscape, FName EditLayerName);
-
-	/** Returns the name of the edit layer that sculpt and paint operations target. */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|EditLayers")
-	LANDSCAPEEDITOR_API FName GetActiveEditLayer(ALandscape* Landscape) const;
 };
