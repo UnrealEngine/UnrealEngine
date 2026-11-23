@@ -16,6 +16,7 @@
 #include "DSP/FloatArrayMath.h"
 #include "DSP/SpectrumAnalyzer.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Sound/SampleBufferIO.h"
 #include "Sound/SoundEffectPreset.h"
@@ -63,6 +64,22 @@ namespace UE::Audio::MixerBlueprintLibraryPrivate
 			return false;
 		}
 		return true;
+	}
+
+	// Recording failures are already logged where they're found, so this only raises. USoundSubmix's recording functions, in
+	// Engine, define the killswitch; it's looked up each time rather than cached, so a re-registered variable is still found.
+	static void RaiseRecordingError(const ANSICHAR* FunctionName, const FString& Reason)
+	{
+		const IConsoleVariable* RaiseErrors = IConsoleManager::Get().FindConsoleVariable(TEXT("au.SubmixRecording.RaiseScriptErrors"));
+		if (!RaiseErrors || RaiseErrors->GetBool())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%hs: %s"), FunctionName, *Reason));
+		}
+	}
+
+	static FString GetRecordedSubmixName(const USoundSubmix* SoundSubmix)
+	{
+		return SoundSubmix ? FString::Printf(TEXT("'%s'"), *SoundSubmix->GetPathName()) : FString(TEXT("the Main Submix"));
 	}
 }
 
@@ -379,6 +396,8 @@ void UAudioMixerBlueprintLibrary::StartRecordingOutput(const UObject* WorldConte
 	else
 	{
 		UE_LOGF(LogAudioMixer, Error, "Output recording is an audio mixer only feature.");
+		UE::Audio::MixerBlueprintLibraryPrivate::RaiseRecordingError("StartRecordingOutput",
+			FString::Printf(TEXT("'%s' has no audio device"), *GetNameSafe(WorldContextObject)));
 	}
 }
 
@@ -393,6 +412,12 @@ USoundWave* UAudioMixerBlueprintLibrary::StopRecordingOutput(const UObject* Worl
 			float ChannelCount = 0.0f;
 			MixerDevice->StopRecording(SubmixToRecord, ChannelCount, SampleRate);
 		}
+		if (ExportType == EAudioRecordingExportType::WavFile)
+		{
+			UE::Audio::MixerBlueprintLibraryPrivate::RaiseRecordingError("StopRecordingOutput", FString::Printf(
+				TEXT("can't write wav file '%s' in '%s': Name must be a plain file name, and Path a folder relative to Saved/BouncedWavFiles without '..'"),
+				*Name, *Path));
+		}
 		return nullptr;
 	}
 
@@ -401,6 +426,11 @@ USoundWave* UAudioMixerBlueprintLibrary::StopRecordingOutput(const UObject* Worl
 
 USoundWave* UAudioMixerBlueprintLibrary::StopRecordingOutputToAnyPath(const UObject* WorldContextObject, EAudioRecordingExportType ExportType, const FString& Name, const FString& Path, USoundSubmix* SubmixToRecord, USoundWave* ExistingSoundWaveToOverwrite)
 {
+	using namespace UE::Audio::MixerBlueprintLibraryPrivate;
+
+	// Scripts reach this through StopRecordingOutput, so the errors carry that name.
+	constexpr const ANSICHAR* ScriptFunctionName = "StopRecordingOutput";
+
 	if (RecordingData.IsValid())
 	{
 		UE_LOGF(LogAudioMixer, Warning, "Abandoning existing write operation. If you'd like to export multiple submix recordings at the same time, use Start/Finish Recording Submix Output instead.");
@@ -417,6 +447,9 @@ USoundWave* UAudioMixerBlueprintLibrary::StopRecordingOutputToAnyPath(const UObj
 		if (RecordedBuffer.Num() == 0)
 		{
 			UE_LOGF(LogAudioMixer, Warning, "No audio data. Did you call Start Recording Output? Audio is only recorded while the device renders, and a non-realtime device renders only when the engine ticks, so starting and stopping a recording without letting a frame pass (for example within one synchronous script) records nothing.");
+			RaiseRecordingError(ScriptFunctionName, FString::Printf(
+				TEXT("nothing was recorded from %s. Call StartRecordingOutput first, and let the engine tick before stopping: audio is recorded only as the device renders"),
+				*GetRecordedSubmixName(SubmixToRecord)));
 			return nullptr;
 		}
 
@@ -435,11 +468,15 @@ USoundWave* UAudioMixerBlueprintLibrary::StopRecordingOutputToAnyPath(const UObj
 		{
 			USoundWave* ResultingSoundWave = RecordingData->Writer.SynchronouslyWriteSoundWave(RecordingData->InputBuffer, &Name, &Path);
 			RecordingData.Reset();
+			if (!ResultingSoundWave)
+			{
+				RaiseRecordingError(ScriptFunctionName, FString::Printf(TEXT("couldn't write Sound Wave '%s' in '%s'"), *Name, *Path));
+			}
 			return ResultingSoundWave;
 		}
 		case EAudioRecordingExportType::WavFile:
 		{
-			RecordingData->Writer.BeginWriteToWavFile(RecordingData->InputBuffer, Name, Path, [SubmixToRecord]()
+			const bool bWriting = RecordingData->Writer.BeginWriteToWavFile(RecordingData->InputBuffer, Name, Path, [SubmixToRecord]()
 			{
 				if (SubmixToRecord && SubmixToRecord->OnSubmixRecordedFileDone.IsBound())
 				{
@@ -449,15 +486,22 @@ USoundWave* UAudioMixerBlueprintLibrary::StopRecordingOutputToAnyPath(const UObj
 				// I'm gonna try this, but I do not feel great about it.
 				RecordingData.Reset();
 			});
+			// The callback only runs for a write that started.
+			if (!bWriting)
+			{
+				RecordingData.Reset();
+				RaiseRecordingError(ScriptFunctionName, FString::Printf(TEXT("couldn't write wav file '%s' in '%s'"), *Name, *Path));
+			}
 			break;
 		}
 		default:
 			break;
-		}	
+		}
 	}
 	else
 	{
 		UE_LOGF(LogAudioMixer, Error, "Output recording is an audio mixer only feature.");
+		RaiseRecordingError(ScriptFunctionName, FString::Printf(TEXT("'%s' has no audio device"), *GetNameSafe(WorldContextObject)));
 	}
 
 	return nullptr;

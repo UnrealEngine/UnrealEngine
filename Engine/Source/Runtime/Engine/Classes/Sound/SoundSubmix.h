@@ -386,6 +386,7 @@ public:
 	FOnSubmixRecordedFileDone OnSubmixRecordedFileDone;
 
 	// Start recording the audio from this submix.
+	// Raises a script error if the world context has no audio device.
 	UFUNCTION(BlueprintCallable, Category = "Audio|Bounce", meta = (WorldContext = "WorldContextObject", DisplayName = "Start Recording Submix Output"))
 	ENGINE_API void StartRecordingOutput(const UObject* WorldContextObject, float ExpectedDuration);
 
@@ -394,6 +395,9 @@ public:
 	// Finish recording the audio from this submix and export it as a wav file or a USoundWave.
 	// A wav file is written inside the /Saved/BouncedWavFiles folder: Path is relative to it and Name is a plain file name.
 	// The recording is dropped if they would point anywhere else.
+	// Raises a script error if the recording is dropped, the world context has no audio device, nothing was recorded (audio is
+	// recorded only as the device renders, so let the engine tick between start and stop), or the export can't start.
+	// OnSubmixRecordedFileDone reports when the export finishes.
 	UFUNCTION(BlueprintCallable, Category = "Audio|Bounce", meta = (WorldContext = "WorldContextObject", DisplayName = "Finish Recording Submix Output"))
 	ENGINE_API void StopRecordingOutput(const UObject* WorldContextObject, EAudioRecordingExportType ExportType, const FString& Name, FString Path, USoundWave* ExistingSoundWaveToOverwrite = nullptr);
 
@@ -499,6 +503,11 @@ protected:
 
 	/** Return the audio device that corresponds to the provided world context object. */
 	static FAudioDevice* GetAudioDeviceFrom(const UObject* WorldContextObject);
+
+	// Stops recording this submix on the device and starts exporting it. Returns why nothing is being exported, or an empty
+	// string once the export has started; only the script entry point raises it, since a C++ caller may be inside an unrelated
+	// script call.
+	FString StopRecordingAndExport(FAudioDevice& InDevice, EAudioRecordingExportType ExportType, const FString& Name, const FString& Path);
 
 	// State handling for bouncing output.
 	TUniquePtr<Audio::FAudioRecordingData> RecordingData;

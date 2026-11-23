@@ -275,7 +275,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects", meta = (WorldContext = "WorldContextObject"))
 	static AUDIOMIXER_API void ClearSubmixEffectChainOverride(const UObject* WorldContextObject, USoundSubmix* SoundSubmix, float FadeTimeSec);
 
-	/** Start recording audio. By leaving the Submix To Record field blank, you can record the master output of the game. */
+	/**
+	 * Start recording audio. By leaving the Submix To Record field blank, you can record the master output of the game.
+	 * Raises a script error if the world context has no audio device.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Recording", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = 1))
 	static AUDIOMIXER_API void StartRecordingOutput(const UObject* WorldContextObject, float ExpectedDuration, USoundSubmix* SubmixToRecord = nullptr);
 	
@@ -284,6 +287,9 @@ public:
 	 * plain file name, and the recording is dropped if they would point anywhere else. For a Sound Wave, Path is a long package path
 	 * (such as /Game/Recordings) or a path relative to the Content folder. By leaving the Submix To Record field blank, you can
 	 * record the master output of the game.
+	 * Raises a script error if the recording is dropped, the world context has no audio device, nothing was recorded (audio is
+	 * recorded only as the device renders, so let the engine tick between start and stop), or the export can't start.
+	 * A wav file is written in the background, so the return value is None for a wav file either way.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Recording", meta = (WorldContext = "WorldContextObject", DisplayName = "Finish Recording Output", AdvancedDisplay = 4))
 	static AUDIOMIXER_API USoundWave* StopRecordingOutput(const UObject* WorldContextObject, EAudioRecordingExportType ExportType, const FString& Name, FString Path, USoundSubmix* SubmixToRecord = nullptr, USoundWave* ExistingSoundWaveToOverwrite= nullptr);
