@@ -1,10 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "MassCommandBuffer.h"
 #include "MassEntityManager.h"
 #include "MassEntityTestTypes.h"
 #include "MassEntityTypes.h"
+#include "MassExecutionContext.h"
+#include "MassExecutor.h"
 #include "MassObserverManager.h"
 #include "MassObserverNotificationTypes.h"
+#include "MassProcessingContext.h"
+#include "Tasks/Task.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 
@@ -147,6 +152,198 @@ struct FSyncAPIsRefusedDuringProcessing : FEntityTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FSyncAPIsRefusedDuringProcessing, "System.Mass.ProcessingScope.SyncAPIsRefused");
+
+//-----------------------------------------------------------------------------
+// Verifies that TriggerParallelTasks opens the processing window synchronously
+// on the calling thread: IsProcessing() must read true from the moment the call
+// returns until the whole async pipeline (including the trailing command flush)
+// has completed. The assertion at dispatch time is deterministic, not a race.
+//-----------------------------------------------------------------------------
+struct FProcessingWindowSpansAsyncDispatch : FEntityTestBase
+{
+	UMassCompositeProcessor* CompositeProcessor = nullptr;
+	FGraphEventRef FinishEvent;
+	bool bProcessingAtDispatchTime = false;
+
+	virtual bool Update() override
+	{
+		if (CompositeProcessor == nullptr)
+		{
+			TArray<FMassEntityHandle> Entities;
+			EntityManager->BatchCreateEntities(IntsArchetype, 100, Entities);
+
+			UMassTestProcessorBase* Proc = NewTestProcessor<UMassTestProcessor_A>(EntityManager);
+			Proc->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite);
+			Proc->ForEachEntityChunkExecutionFunction = [](FMassExecutionContext& Context) {};
+
+			CompositeProcessor = NewObject<UMassCompositeProcessor>();
+			CompositeProcessor->SetGroupName(TEXT("Test"));
+			UMassProcessor* ProcPtr = Proc;
+			CompositeProcessor->SetProcessors(MakeArrayView(&ProcPtr, 1));
+
+			FMassProcessingContext Context(*EntityManager);
+			FinishEvent = UE::Mass::Executor::TriggerParallelTasks(*CompositeProcessor, MoveTemp(Context), []() {});
+
+			bProcessingAtDispatchTime = EntityManager->IsProcessing();
+		}
+
+		return FinishEvent->IsComplete();
+	}
+
+	virtual void VerifyLatentResults() override
+	{
+		AITEST_TRUE_LATENT(TEXT("IsProcessing reads true immediately after TriggerParallelTasks returns"), bProcessingAtDispatchTime);
+		AITEST_FALSE_LATENT(TEXT("IsProcessing returns to false once the parallel pipeline has completed"), EntityManager->IsProcessing());
+	}
+};
+IMPLEMENT_AI_LATENT_TEST(FProcessingWindowSpansAsyncDispatch, "System.Mass.ProcessingScope.WindowSpansAsyncDispatch");
+
+// Spins (with a generous timeout) until the worker signals the flag, so the launched task cannot get retracted onto
+// the waiting thread the way an immediate Wait() call would allow - retraction would defeat off-thread test scenarios.
+// A scheduling failure surfaces as a test failure instead of a hang.
+inline bool WaitForWorkerFlag(const std::atomic<bool>& bFlag, const double TimeoutSeconds = 30.)
+{
+	const double StartTime = FPlatformTime::Seconds();
+	while (!bFlag)
+	{
+		if (FPlatformTime::Seconds() - StartTime > TimeoutSeconds)
+		{
+			return false;
+		}
+		FPlatformProcess::Sleep(0.001f);
+	}
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// Verifies the game-thread pinning of processing window opens: constructing the
+// first processing scope of a window from a worker thread trips the detector,
+// while an off-thread scope nested inside a game-thread-held window is silent
+// (the expected-occurrence count of 1 covers both halves).
+//-----------------------------------------------------------------------------
+struct FOffThreadWindowOpenIsDetected : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		if (FPlatformProcess::SupportsMultithreading() == false)
+		{
+			// The off-thread scenarios below need worker threads: without them UE::Tasks::Launch never runs
+			// the task until Wait() retracts it onto this thread, defeating the point of the test.
+			return true;
+		}
+
+		{
+			MASS_SCOPED_ENSURE_TEST(TEXT("Opening the first Mass processing scope of a window"), 1);
+
+			// Signals the worker body ran (the scope itself closes at lambda end, after the write);
+			// the Wait() below is what guarantees the scope has closed.
+			std::atomic<bool> bScopeOpened = false;
+			std::atomic<bool> bRanOnGameThread = true;
+			UE::Tasks::FTask WorkerTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &bScopeOpened, &bRanOnGameThread]()
+				{
+					bRanOnGameThread = IsInGameThread();
+					FMassEntityManager::FScopedProcessing ProcessingScope = EntityManager->NewProcessingScope();
+					bScopeOpened = true;
+				});
+			const bool bWorkerFinished = WaitForWorkerFlag(bScopeOpened);
+			WorkerTask.Wait();
+			AITEST_TRUE(TEXT("The worker task is expected to finish within the wait budget"), bWorkerFinished);
+			AITEST_FALSE(TEXT("The worker body is expected to run off the game thread"), bRanOnGameThread.load());
+		}
+
+		{
+			FMassEntityManager::FScopedProcessing WindowScope = EntityManager->NewProcessingScope();
+
+			std::atomic<bool> bScopeOpened = false;
+			UE::Tasks::FTask WorkerTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &bScopeOpened]()
+				{
+					FMassEntityManager::FScopedProcessing NestedScope = EntityManager->NewProcessingScope();
+					bScopeOpened = true;
+				});
+			const bool bWorkerFinished = WaitForWorkerFlag(bScopeOpened);
+			WorkerTask.Wait();
+			AITEST_TRUE(TEXT("The nested-scope worker task is expected to finish within the wait budget"), bWorkerFinished);
+		}
+
+		AITEST_FALSE(TEXT("IsProcessing settles back to false after both windows close"), EntityManager->IsProcessing());
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FOffThreadWindowOpenIsDetected, "System.Mass.ProcessingScope.OffThreadWindowOpenDetected");
+
+//-----------------------------------------------------------------------------
+// Verifies the RequiresDeferredCommands decision matrix: false on the game
+// thread when no processing is in flight, true on the game thread while a
+// processing scope is held, and true from any other thread regardless of the
+// processing state.
+//-----------------------------------------------------------------------------
+struct FRequiresDeferredCommandsMatrix : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		AITEST_FALSE(TEXT("Direct mutation is allowed on the game thread when no processing is in flight")
+			, EntityManager->RequiresDeferredCommands());
+
+		{
+			FMassEntityManager::FScopedProcessing ProcessingScope = EntityManager->NewProcessingScope();
+			AITEST_TRUE(TEXT("Commands must be deferred on the game thread while processing is in flight")
+				, EntityManager->RequiresDeferredCommands());
+		}
+
+		if (FPlatformProcess::SupportsMultithreading() == false)
+		{
+			// The off-thread part of the matrix needs worker threads: without them UE::Tasks::Launch never runs
+			// the task until Wait() retracts it onto this thread, and the query would report the game thread.
+			return true;
+		}
+
+		std::atomic<bool> bDone = false;
+		std::atomic<bool> bWorkerRequiresDeferred = false;
+		UE::Tasks::FTask WorkerTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &bDone, &bWorkerRequiresDeferred]()
+			{
+				bWorkerRequiresDeferred = EntityManager->RequiresDeferredCommands();
+				bDone = true;
+			});
+		const bool bWorkerFinished = WaitForWorkerFlag(bDone);
+		WorkerTask.Wait();
+		AITEST_TRUE(TEXT("The worker task is expected to finish within the wait budget"), bWorkerFinished);
+		AITEST_TRUE(TEXT("Commands must always be deferred off the game thread"), bWorkerRequiresDeferred.load());
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FRequiresDeferredCommandsMatrix, "System.Mass.ProcessingScope.RequiresDeferredCommandsMatrix");
+
+//-----------------------------------------------------------------------------
+// Verifies that the command-flush window is observable via IsFlushingCommands
+// and that synchronous mutation from within command execution is sanctioned
+// (RequiresDeferredCommands returns false there - command lambdas run on the
+// game thread during the flush).
+//-----------------------------------------------------------------------------
+struct FFlushWindowIsObservable : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		AITEST_FALSE(TEXT("IsFlushingCommands reads false at rest"), EntityManager->IsFlushingCommands());
+
+		bool bFlushingDuringCommand = false;
+		bool bRequiresDeferredDuringCommand = true;
+		EntityManager->Defer().PushCommand<FMassDeferredCreateCommand>(
+			[&bFlushingDuringCommand, &bRequiresDeferredDuringCommand](FMassEntityManager& CallbackEntityManager)
+			{
+				bFlushingDuringCommand = CallbackEntityManager.IsFlushingCommands();
+				bRequiresDeferredDuringCommand = CallbackEntityManager.RequiresDeferredCommands();
+			});
+		EntityManager->FlushCommands();
+
+		AITEST_TRUE(TEXT("IsFlushingCommands reads true while commands are being executed"), bFlushingDuringCommand);
+		AITEST_FALSE(TEXT("Synchronous mutation from within command execution is sanctioned"), bRequiresDeferredDuringCommand);
+		AITEST_FALSE(TEXT("IsFlushingCommands returns to false after the flush completes"), EntityManager->IsFlushingCommands());
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FFlushWindowIsObservable, "System.Mass.ProcessingScope.FlushWindowObservable");
 
 } // namespace UE::Mass::Test::ProcessingScopeGuard
 

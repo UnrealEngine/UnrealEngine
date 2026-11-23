@@ -86,8 +86,6 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 
 	FMassEntityManager& EntityManager = PhaseManager->GetEntityManagerRef();
 
-	bIsDuringMassProcessing = true;
-
 	// With -nothreading no worker runs the parallel processors, and the queue waits for them on the game thread forever
 	const bool bParallel = bRunInParallelMode && FPlatformProcess::SupportsMultithreading();
 	if (bParallel && UE::Mass::Tweakables::bUseProcessingQueue && PhaseManager->IsPaused() == false)
@@ -103,10 +101,10 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 				};
 			auto OnPreCommandFlush = [this]()
 				{
-					bIsDuringMassProcessing = false;
 					ObserversLockPtr = nullptr;
 				};
-			const FGraphEventRef CleanupEvent = ProcessingQueue.Execute_GetEventRef(MoveTemp(Context), OnProcessingDone, CurrentThread, OnPreCommandFlush);
+			const FGraphEventRef CleanupEvent = ProcessingQueue.Execute_GetEventRef(MoveTemp(Context), OnProcessingDone, CurrentThread, OnPreCommandFlush
+				, PhaseManager->ShouldBlockMainThreadDuringProcessing());
 			if (CleanupEvent.IsValid())
 			{
 				MyCompletionGraphEvent->DontCompleteUntil(CleanupEvent);
@@ -167,7 +165,6 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 
 		}
 
-		bIsDuringMassProcessing = false;
 		{
 			LLM_SCOPE_BYNAME(TEXT("Mass/PhaseEndDelegate"));
 			OnPhaseEnd.Broadcast(DeltaTime);
@@ -178,7 +175,6 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 
 void FMassProcessingPhase::OnParallelExecutionDone(const float DeltaTime)
 {
-	bIsDuringMassProcessing = false;
 	ObserversLockPtr = nullptr;
 	{
 		LLM_SCOPE_BYNAME(TEXT("Mass/PhaseEndDelegate"));
