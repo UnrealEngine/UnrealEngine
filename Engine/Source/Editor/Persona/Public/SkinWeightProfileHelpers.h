@@ -20,10 +20,10 @@ struct FSkinWeightProfileHelpers
 	static void ReimportSkinWeightProfileLOD(USkeletalMesh* InSkeletalMesh, const FName& InProfileName, const int32 LODIndex);
 
 	/** Tries to remove the previously imported skin weights for all LODs from the given Skeletal Mesh and Profile name */
-	static void RemoveSkinWeightProfile(USkeletalMesh* InSkeletalMesh, const FName& InProfileName);
+	static PERSONA_API void RemoveSkinWeightProfile(USkeletalMesh* InSkeletalMesh, const FName& InProfileName);
 
 	/** Tries to remove the previously imported skin weights for all LODs from the given Skeletal Mesh, Profile name and LOD index*/
-	static void RemoveSkinWeightProfileLOD(USkeletalMesh* InSkeletalMesh, const FName& InProfileName, const int32 LODIndex);
+	static PERSONA_API void RemoveSkinWeightProfileLOD(USkeletalMesh* InSkeletalMesh, const FName& InProfileName, const int32 LODIndex);
 
 	/** Goes through every component using the given Skeletal Mesh and checks whether or not it currently has the Skin Weight Profile set (for either preview or at runtime) */
 	static void ClearSkinWeightProfileInstanceOverrides(USkeletalMesh* InSkeletalMesh, FName InProfileName);
