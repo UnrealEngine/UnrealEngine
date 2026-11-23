@@ -700,12 +700,17 @@ public:
 	 * Check if animation content authored on the supplied skeleton may be played on this skeleton.
 	 * Note that animations may not always be correct if they were not authored on this skeleton, and may require
 	 * retargeting or other fixup.
-	 */	
+	 * The editor can accept every skeleton when it allows incompatible selection.
+	 */
 	ENGINE_API bool IsCompatibleForEditor(const USkeleton* InSkeleton) const;
+
+	/** Compatibility by the skeletons' own data alone: the same asset, or either skeleton lists the other among its compatible skeletons. */
+	ENGINE_API bool IsCompatibleForRuntime(const USkeleton* InSkeleton) const;
 
 	/**
 	 * Check if this skeleton is compatible with a given other asset, if that is a skeleton.
-	 */	
+	 * The editor can accept every asset when it allows incompatible selection.
+	 */
 	ENGINE_API bool IsCompatibleForEditor(const FAssetData& AssetData, const TCHAR* InTag = TEXT("Skeleton")) const;
 
 	/**

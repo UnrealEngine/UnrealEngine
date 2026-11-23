@@ -27,19 +27,22 @@ public:
 	bool bDisplayEditorVertically_DEPRECATED;
 #endif
 
-	/**
-	 * If you have input smoothing, whether to scale the animation speed. E.g. for locomotion animation, 
-	 * the speed axis will scale the animation speed in order to make up the difference between the target 
-	 * and the result of blending the samples.
-	 */
+	/** Whether to scale the animation playback speed along the axis to match the input; the two effects are those of UBlendSpace::AxisToScaleAnimation. */
 	UPROPERTY(EditAnywhere, Category = InputInterpolation)
 	bool bScaleAnimation;
+
+	//~ Begin UBlendSpace Interface
+	virtual int32 GetNumAxes() const override
+	{
+		return 1;
+	}
+	//~ End UBlendSpace Interface
 
 protected:
 	//~ Begin UBlendSpace Interface
 	virtual EBlendSpaceAxis GetAxisToScale() const override;
 #if WITH_EDITOR
-	virtual void SnapSamplesToClosestGridPoint() override;
+	virtual void GetSnappedSampleValues(TArray<FVector>& OutSampleValues) const override;
 #endif
 	//~ End UBlendSpace Interface
 };
