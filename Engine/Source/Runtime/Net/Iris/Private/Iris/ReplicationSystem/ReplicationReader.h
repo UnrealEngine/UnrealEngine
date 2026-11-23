@@ -12,6 +12,7 @@
 #include "Iris/ReplicationSystem/ReplicationDataStreamDebug.h"
 #include "Iris/ReplicationSystem/ReplicationTypes.h"
 #include "Containers/Map.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/MemStack.h"
 
 // Forward declaration
@@ -84,6 +85,32 @@ public:
 	uint32 GetNumTrackedResolvedDynamicHandleToDependents() const
 	{
 		return ResolvedDynamicHandleToDependents.Num();
+	}
+
+	// Get the number of unresolved handles in the hot and cold caches used by ResolveAndDispatchUnresolvedReferences()
+	uint32 GetNumHotUnresolvedHandles() const
+	{
+		return HotUnresolvedHandleCache.Num();
+	}
+
+	uint32 GetNumColdUnresolvedHandles() const
+	{
+		return ColdUnresolvedHandleCache.Num();
+	}
+
+	// Milliseconds since Init(), used by the hot and cold unresolved handle caches. Wraps every ~49.7 days: compare values with unsigned differences.
+	uint32 GetProcessTimeMS() const
+	{
+		// Convert through uint64: an out-of-range double to uint32 conversion is undefined and saturates on ARM64, which used to stop this clock.
+		const double ElapsedMS = FMath::Max(0.0, (GetSeconds() - InitTimeSeconds) * 1000.0);
+		return static_cast<uint32>(static_cast<uint64>(ElapsedMS));
+	}
+
+	// Tests: replace the clock behind GetProcessTimeMS(), e.g. to mock a platform's FPlatformTime::Seconds() base, and restart the process time from it.
+	void SetSecondsSourceForTesting(double (*InGetSeconds)())
+	{
+		GetSeconds = InGetSeconds;
+		InitTimeSeconds = GetSeconds();
 	}
 
 	// Get the number of pending batches
@@ -311,6 +338,11 @@ private:
 	FNetRefHandleManager* NetRefHandleManager;
 	FReplicationStateStorage* StateStorage;
 	UObjectReplicationBridge* ReplicationBridge;
+
+	// Clock behind GetProcessTimeMS() and its value at Init(). FPlatformTime::Seconds() has a platform-specific base
+	// (a 2^24 s offset on Apple and Windows, boot uptime on Android), so the caches measure from Init() instead.
+	double (*GetSeconds)() = &FPlatformTime::Seconds;
+	double InitTimeSeconds = 0.0;
 
 	// A cache holding unresolved handles that should be resolved each time ResolveAndDispatchUnresolvedReferences() is called.
 	TMap<FNetRefHandle, uint32> HotUnresolvedHandleCache;

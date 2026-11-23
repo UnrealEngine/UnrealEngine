@@ -383,6 +383,8 @@ void FReplicationReader::Init(const FReplicationParameters& InParameters)
 	// Store copy of parameters
 	Parameters = InParameters;
 
+	InitTimeSeconds = GetSeconds();
+
 	// Cache internal systems
 	ReplicationSystemInternal = Parameters.ReplicationSystem->GetReplicationSystemInternal();
 	NetRefHandleManager = &ReplicationSystemInternal->GetNetRefHandleManager();
@@ -2668,7 +2670,7 @@ void FReplicationReader::ResolveAndDispatchUnresolvedReferences()
 	VisitedUnresolvedHandles.Reset();
 	InternalObjectsToResolve.Reset();
 
-	const uint32 CurrTimeMS = static_cast<uint32>(FPlatformTime::Seconds() * 1000.0f);
+	const uint32 CurrTimeMS = GetProcessTimeMS();
 	const uint32 HotLifetimeMS = HotResolvingLifetimeMS > 0 ? static_cast<uint32>(HotResolvingLifetimeMS) : 0;
 	const uint32 ColdRetryTimeMS = ColdResolvingRetryTimeMS > 0 ? static_cast<uint32>(ColdResolvingRetryTimeMS) : 0;
 
