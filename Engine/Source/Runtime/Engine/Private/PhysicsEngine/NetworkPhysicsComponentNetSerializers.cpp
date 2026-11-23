@@ -446,6 +446,9 @@ static uint32 ReadPackedUint32(FNetSerializationContext& Context, const FNetDese
 	return Value;
 }
 
+/** Limit for a received element count, which rejects a corrupt or forged count before the allocation */
+static constexpr uint32 MaxCollectionElementCount = NetworkPhysicsComponentConstants::MaxNumberOfElementsInCollection;
+
 // Templatized helpers shared by both DataCollection and ActionCollection serializers.
 // Both element quantized types have identical layout (StructData, StructName, StructDescriptorTraits).
 template<typename QuantizedCollectionType, typename ElementType>
@@ -1166,8 +1169,10 @@ void FNetworkPhysicsDataCollectionNetSerializer::Quantize(FNetSerializationConte
 	const SourceType& Source = *reinterpret_cast<const SourceType*>(Args.Source);
 	QuantizedType& Target = *reinterpret_cast<QuantizedType*>(Args.Target);
 
-	const int32 NewCount = Source.DataArray.Num();
+	/** A receiver rejects a count above the limit, so the elements past it are not sent */
+	const int32 NewCount = FMath::Min(Source.DataArray.Num(), static_cast<int32>(MaxCollectionElementCount));
 	const int32 OldCount = static_cast<int32>(Target.Elements.Num());
+	ensureMsgf(NewCount == Source.DataArray.Num(), TEXT("FNetworkPhysicsDataCollection has %d elements and only the first %d are sent"), Source.DataArray.Num(), NewCount);
 
 	// Shrinking: free quantized elements that no longer have source data
 	for (int32 Idx = NewCount; Idx < OldCount; ++Idx)
@@ -1376,6 +1381,11 @@ void FNetworkPhysicsDataCollectionNetSerializer::Deserialize(FNetSerializationCo
 
 	// Read element count
 	const uint32 NewCount = ReadPackedUint32(Context, Args);
+	if (NewCount > MaxCollectionElementCount)
+	{
+		Context.SetError(GNetError_ArraySizeTooLarge);
+		return;
+	}
 
 	// Shrinking: free elements that no longer exist, then resize
 	const uint32 OldCount = Value.Elements.Num();
@@ -1399,7 +1409,8 @@ void FNetworkPhysicsDataCollectionNetSerializer::Deserialize(FNetSerializationCo
 	{
 		CollectionTypeName = ReadStructNameHash(*Reader, DescriptorCache);
 		CollectionStruct = DescriptorCache.FindOrCacheStruct(CollectionTypeName);
-		if (!CollectionStruct)
+		/** The hash lookup also resolves action payload types, which a data collection cannot hold */
+		if (!CollectionStruct || !CollectionStruct->IsChildOf(FNetworkPhysicsPayload::StaticStruct()))
 		{
 			Context.SetError(GNetError_InvalidValue);
 			return;
@@ -1530,6 +1541,11 @@ void FNetworkPhysicsDataCollectionNetSerializer::DeserializeDelta(FNetSerializat
 	{
 		NewCount = ReadPackedUint32(Context, Args);
 	}
+	if (NewCount > MaxCollectionElementCount)
+	{
+		Context.SetError(GNetError_ArraySizeTooLarge);
+		return;
+	}
 
 	// Free excess elements and resize the quantized array
 	const uint32 OldCount = Target.Elements.Num();
@@ -1558,7 +1574,8 @@ void FNetworkPhysicsDataCollectionNetSerializer::DeserializeDelta(FNetSerializat
 		{
 			CollectionTypeName = ReadStructNameHash(*Reader, DescriptorCache);
 			CollectionStruct = DescriptorCache.FindOrCacheStruct(CollectionTypeName);
-			if (!CollectionStruct)
+			/** The hash lookup also resolves action payload types, which a data collection cannot hold */
+			if (!CollectionStruct || !CollectionStruct->IsChildOf(FNetworkPhysicsPayload::StaticStruct()))
 			{
 				Context.SetError(GNetError_InvalidValue);
 				return;
@@ -1837,6 +1854,13 @@ void FNetworkPhysicsActionCollectionNetSerializer::DeserializeElementDelta(
 		return;
 	}
 
+	/** The hash lookup also resolves data payload types, which an action collection cannot hold */
+	if (!Struct->IsChildOf(FNetworkPhysicsActionPayload::StaticStruct()))
+	{
+		Context.SetError(GNetError_InvalidValue);
+		return;
+	}
+
 	EnsureElementType(Context, Target, ElementTypeName, Struct, Cache);
 
 	FStructNetSerializerConfig StructConfig;
@@ -1873,8 +1897,10 @@ void FNetworkPhysicsActionCollectionNetSerializer::Quantize(FNetSerializationCon
 	const SourceType& Source = *reinterpret_cast<const SourceType*>(Args.Source);
 	QuantizedType& Target = *reinterpret_cast<QuantizedType*>(Args.Target);
 
-	const int32 NewCount = Source.DataArray.Num();
+	/** A receiver rejects a count above the limit, so the elements past it are not sent */
+	const int32 NewCount = FMath::Min(Source.DataArray.Num(), static_cast<int32>(MaxCollectionElementCount));
 	const int32 OldCount = static_cast<int32>(Target.Elements.Num());
+	ensureMsgf(NewCount == Source.DataArray.Num(), TEXT("FNetworkPhysicsActionCollection has %d elements and only the first %d are sent"), Source.DataArray.Num(), NewCount);
 
 	for (int32 Idx = NewCount; Idx < OldCount; ++Idx)
 	{
@@ -2024,6 +2050,11 @@ void FNetworkPhysicsActionCollectionNetSerializer::Deserialize(FNetSerialization
 	QuantizedType& Value = *reinterpret_cast<QuantizedType*>(Args.Target);
 
 	const uint32 NewCount = ReadPackedUint32(Context, Args);
+	if (NewCount > MaxCollectionElementCount)
+	{
+		Context.SetError(GNetError_ArraySizeTooLarge);
+		return;
+	}
 
 	const uint32 OldCount = Value.Elements.Num();
 	for (uint32 Idx = NewCount; Idx < OldCount; ++Idx)
@@ -2149,6 +2180,11 @@ void FNetworkPhysicsActionCollectionNetSerializer::DeserializeDelta(FNetSerializ
 	if (!bSameCount)
 	{
 		NewCount = ReadPackedUint32(Context, Args);
+	}
+	if (NewCount > MaxCollectionElementCount)
+	{
+		Context.SetError(GNetError_ArraySizeTooLarge);
+		return;
 	}
 
 	const uint32 OldCount = Target.Elements.Num();

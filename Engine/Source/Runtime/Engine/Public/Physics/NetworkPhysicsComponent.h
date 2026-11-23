@@ -53,6 +53,9 @@ namespace NetworkPhysicsComponentConstants
 	/** Max number of elements when replicating inputs and states. Example, latest input along with the last N inputs will be sent in an array to cover for packet loss.
 	* See CVar: np2.Resim.RedundantInputs or np2.Resim.DynamicInputReplicationScaling.Enabled */
 	static constexpr uint16 MaxNumberOfElementsToNetwork = 16;
+
+	/** Max number of elements in a replicated data or action collection, which a receiver enforces before it allocates */
+	static constexpr int32 MaxNumberOfElementsInCollection = 256;
 }
 
 namespace UE::Net
@@ -1373,14 +1376,13 @@ struct FActionHistory
 			FActionHistoryFrameData& FrameData = FrameHistory[Location.FrameIndex];
 			FActionHistoryEntry& Entry = FrameData.Entries[Location.EntryIndex];
 
-			if (Entry.bReliable)
+			/** A receiver rejects a collection above the element limit, so an action past it stays unqueued and goes out with a later call */
+			TArray<FActionInstance>& OutActions = Entry.bReliable ? OutReliableActions : OutUnreliableActions;
+			if (OutActions.Num() >= NetworkPhysicsComponentConstants::MaxNumberOfElementsInCollection)
 			{
-				OutReliableActions.Add(Entry.ActionInstance);
+				continue;
 			}
-			else
-			{
-				OutUnreliableActions.Add(Entry.ActionInstance);
-			}
+			OutActions.Add(Entry.ActionInstance);
 
 			if (bMarkAsQueuedForReplication == true)
 			{
@@ -2146,7 +2148,7 @@ struct FNetworkPhysicsDataHelper
 
 namespace UE::NetworkPhysicsUtils
 {
-	// Applies a received collection into an async input's rewind history, creating it if needed.
+	// Applies a received collection into an async input's rewind history, creating it if needed. It stays null when the collection has no usable element.
 	// UpdateLocalFrameFromServerFrame(0) is called on the collection before the copy.
 	ENGINE_API void ApplyCollectionToAsyncHistory(
 		const FNetworkPhysicsDataCollection& Collection,
@@ -2180,8 +2182,11 @@ struct TNetworkPhysicsDataHelper : FNetworkPhysicsDataHelper
 		int32 Idx = 0;
 		for (const TInstancedStruct<FNetworkPhysicsPayload>& DataInstance : From.DataArray)
 		{
-			const DataType& Data = DataInstance.Get<DataType>();
-			NetHistory->RecordData(Idx, &Data);
+			/** The sender picks the type of the collection, so an element that is empty or of another type is skipped */
+			if (const DataType* Data = DataInstance.GetPtr<DataType>())
+			{
+				NetHistory->RecordData(Idx, Data);
+			}
 			Idx++;
 		}
 	}
@@ -2259,7 +2264,11 @@ struct TNetworkPhysicsDataHelper : FNetworkPhysicsDataHelper
 
 		for (const TInstancedStruct<FNetworkPhysicsPayload>& DataInstance : From.DataArray)
 		{
-			NetHistory->RecordDataGrowingOrdered(&DataInstance.Get<DataType>());
+			/** The sender picks the type of the collection, so an element that is empty or of another type is skipped */
+			if (const DataType* Data = DataInstance.GetPtr<DataType>())
+			{
+				NetHistory->RecordDataGrowingOrdered(Data);
+			}
 		}
 	}
 

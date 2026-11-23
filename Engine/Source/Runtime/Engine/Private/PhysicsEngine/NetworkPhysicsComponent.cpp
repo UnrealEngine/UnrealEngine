@@ -301,6 +301,12 @@ namespace Chaos
 
 namespace UE::NetworkPhysics::Private
 {
+	/** A proxy carries legacy data only, and it can be received for a component that has no helper yet or that uses the collections */
+	static TUniquePtr<Chaos::FBaseRewindHistory> CreateEmptyRewindHistory(FNetworkPhysicsDataHelper* Helper)
+	{
+		return (Helper && Helper->IsUsingLegacyData()) ? Helper->CreateUniqueRewindHistory(0) : nullptr;
+	}
+
 	static bool HasGapBetween(const Chaos::FBaseRewindHistory& SentInputs, const Chaos::FBaseRewindHistory& IncomingInputs)
 	{
 		return SentInputs.HasDataInHistory() && SentInputs.GetLatestFrame() + 1 < IncomingInputs.GetEarliestFrame();
@@ -426,7 +432,16 @@ bool FNetworkPhysicsRewindDataProxy::NetSerializeBase(FArchive& Ar, class UPacka
 	}
 	else // IsLoading
 	{
-		if (!History.IsValid())
+		/** An RPC proxy reads its owner from the sender, and the archive resolves an object of any class */
+		if (Owner && !Owner.IsA<UNetworkPhysicsComponent>())
+		{
+			Owner = nullptr;
+		}
+
+		Ar.SerializeBits(&bHasData, 1);
+
+		/** A proxy without data needs no history, so one received for an owner that cannot create a history is not an error */
+		if (bHasData && !History.IsValid())
 		{
 			if (ensureMsgf(Owner, TEXT("FNetRewindDataBase::NetSerialize: owner is null")))
 			{
@@ -445,8 +460,6 @@ bool FNetworkPhysicsRewindDataProxy::NetSerializeBase(FArchive& Ar, class UPacka
 				return true;
 			}
 		}
-
-		Ar.SerializeBits(&bHasData, 1);
 
 		if (bHasData)
 		{
@@ -543,7 +556,7 @@ UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(Ne
 bool FNetworkPhysicsRewindDataInputProxy::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
 	const bool bSuccess = NetSerializeBase(Ar, Map, bOutSuccess
-		/*CreateHistoryFunction*/, [this]() { return Owner->InputHelper->CreateUniqueRewindHistory(0); }
+		/*CreateHistoryFunction*/, [this]() { return UE::NetworkPhysics::Private::CreateEmptyRewindHistory(Owner->InputHelper.Get()); }
 		/*GetLatestDeltaSourceIndex*/, [this]() -> const uint32 { return Owner->GetLatestAcknowledgedDeltaSourceInputIndex(); }
 		/*GetDeltaSourceData*/, [this](const int32 Value) -> FNetworkPhysicsData* { return Owner->GetDeltaSourceInput(Value, /*bValueIsIndex*/ true); });
 
@@ -559,7 +572,7 @@ bool FNetworkPhysicsRewindDataInputProxy::NetSerialize(FArchive& Ar, class UPack
 bool FNetworkPhysicsRewindDataOwnerInputProxy::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
 	const bool bSuccess = NetSerializeBase(Ar, Map, bOutSuccess
-		/*CreateHistoryFunction*/, [this]() { return Owner->InputHelper->CreateUniqueRewindHistory(0); }
+		/*CreateHistoryFunction*/, [this]() { return UE::NetworkPhysics::Private::CreateEmptyRewindHistory(Owner->InputHelper.Get()); }
 		/*GetLatestDeltaSourceIndex*/, [this]() -> const uint32 { return Owner->GetLatestAcknowledgedDeltaSourceInputIndex(); }
 		/*GetDeltaSourceData*/, [this](const int32 Value) -> FNetworkPhysicsData* { return Owner->GetDeltaSourceInput(Value, /*bValueIsIndex*/ true); });
 
@@ -575,7 +588,7 @@ bool FNetworkPhysicsRewindDataOwnerInputProxy::NetSerialize(FArchive& Ar, class 
 bool FNetworkPhysicsRewindDataRemoteInputProxy::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
 	const bool bSuccess = NetSerializeBase(Ar, Map, bOutSuccess
-		/*CreateHistoryFunction*/, [this]() { return Owner->InputHelper->CreateUniqueRewindHistory(0); }
+		/*CreateHistoryFunction*/, [this]() { return UE::NetworkPhysics::Private::CreateEmptyRewindHistory(Owner->InputHelper.Get()); }
 		/*GetLatestDeltaSourceIndex*/, [this]() -> const uint32 { return Owner->GetLatestAcknowledgedDeltaSourceInputIndex(); }
 		/*GetDeltaSourceData*/, [this](const int32 Value) -> FNetworkPhysicsData* { return Owner->GetDeltaSourceInput(Value, /*bValueIsIndex*/ true); });
 
@@ -595,7 +608,7 @@ bool FNetworkPhysicsRewindDataRemoteInputProxy::NetSerialize(FArchive& Ar, class
 bool FNetworkPhysicsRewindDataStateProxy::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
 	const bool bSuccess = NetSerializeBase(Ar, Map, bOutSuccess
-		/*CreateHistoryFunction*/, [this]() { return Owner->StateHelper->CreateUniqueRewindHistory(0); }
+		/*CreateHistoryFunction*/, [this]() { return UE::NetworkPhysics::Private::CreateEmptyRewindHistory(Owner->StateHelper.Get()); }
 		/*GetLatestDeltaSourceIndex*/, [this]() -> const uint32 { return Owner->GetLatestAcknowledgedDeltaSourceStateIndex(); }
 		/*GetDeltaSourceData*/, [this](const int32 Value) -> FNetworkPhysicsData* { return Owner->GetDeltaSourceState(Value, /*bValueIsIndex*/ true); });
 
@@ -609,7 +622,7 @@ bool FNetworkPhysicsRewindDataStateProxy::NetSerialize(FArchive& Ar, class UPack
 bool FNetworkPhysicsRewindDataImportantInputProxy::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
 	const bool bSuccess = NetSerializeBase(Ar, Map, bOutSuccess
-		/*CreateHistoryFunction*/, [this]() { return Owner->InputHelper->CreateUniqueRewindHistory(0); }
+		/*CreateHistoryFunction*/, [this]() { return UE::NetworkPhysics::Private::CreateEmptyRewindHistory(Owner->InputHelper.Get()); }
 		/*GetLatestDeltaSourceIndex*/, [this]() -> const uint32 { return Owner->GetLatestAcknowledgedDeltaSourceInputIndex(); }
 		/*GetDeltaSourceData*/, [this](const int32 Value) -> FNetworkPhysicsData* { return Owner->GetDeltaSourceInput(Value, /*bValueIsIndex*/ true); });
 
@@ -623,7 +636,7 @@ bool FNetworkPhysicsRewindDataImportantInputProxy::NetSerialize(FArchive& Ar, cl
 bool FNetworkPhysicsRewindDataImportantStateProxy::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
 	const bool bSuccess = NetSerializeBase(Ar, Map, bOutSuccess
-		/*CreateHistoryFunction*/, [this]() { return Owner->StateHelper->CreateUniqueRewindHistory(0); }
+		/*CreateHistoryFunction*/, [this]() { return UE::NetworkPhysics::Private::CreateEmptyRewindHistory(Owner->StateHelper.Get()); }
 		/*GetLatestDeltaSourceIndex*/, [this]() -> const uint32 { return Owner->GetLatestAcknowledgedDeltaSourceStateIndex(); }
 		/*GetDeltaSourceData*/, [this](const int32 Value) -> FNetworkPhysicsData* { return Owner->GetDeltaSourceState(Value, /*bValueIsIndex*/ true); });
 
@@ -644,7 +657,7 @@ bool FNetworkPhysicsRewindDataDeltaSourceInputProxy::NetSerialize(FArchive& Ar, 
 	{
 		// Use default as base for delta serialization when sending delta source
 		bSuccess = NetSerializeBase(Ar, Map, bOutSuccess
-			/*CreateHistoryFunction*/, [this]() { return Owner->InputHelper->CreateUniqueRewindHistory(0); }
+			/*CreateHistoryFunction*/, [this]() { return UE::NetworkPhysics::Private::CreateEmptyRewindHistory(Owner->InputHelper.Get()); }
 			/*GetLatestDeltaSourceIndex*/, [this]() -> const uint32 { return Owner->GetLatestAcknowledgedDeltaSourceInputIndex(); }
 			/*GetDeltaSourceData*/, [this](const int32 Value) -> FNetworkPhysicsData* { return Owner->GetDeltaSourceInput(/*Default*/ -2, /*bValueIsIndex*/ true); });
 	}
@@ -652,7 +665,7 @@ bool FNetworkPhysicsRewindDataDeltaSourceInputProxy::NetSerialize(FArchive& Ar, 
 	{
 		// Standard serialization for delta source
 		bSuccess = NetSerializeBase(Ar, Map, bOutSuccess
-			/*CreateHistoryFunction*/, [this]() { return Owner->InputHelper->CreateUniqueRewindHistory(0); }
+			/*CreateHistoryFunction*/, [this]() { return UE::NetworkPhysics::Private::CreateEmptyRewindHistory(Owner->InputHelper.Get()); }
 			/*GetLatestDeltaSourceIndex*/, nullptr
 			/*GetDeltaSourceData*/, nullptr);
 	}
@@ -674,7 +687,7 @@ bool FNetworkPhysicsRewindDataDeltaSourceStateProxy::NetSerialize(FArchive& Ar, 
 	{
 		// Use default as base for delta serialization when sending delta source
 		bSuccess = NetSerializeBase(Ar, Map, bOutSuccess
-			/*CreateHistoryFunction*/, [this]() { return Owner->StateHelper->CreateUniqueRewindHistory(0); }
+			/*CreateHistoryFunction*/, [this]() { return UE::NetworkPhysics::Private::CreateEmptyRewindHistory(Owner->StateHelper.Get()); }
 			/*GetLatestDeltaSourceIndex*/, [this]() -> const uint32 { return Owner->GetLatestAcknowledgedDeltaSourceStateIndex(); }
 			/*GetDeltaSourceData*/, [this](const int32 Value) -> FNetworkPhysicsData* { return Owner->GetDeltaSourceState(/*Default*/ -2, /*bValueIsIndex*/ true); });
 	}
@@ -682,7 +695,7 @@ bool FNetworkPhysicsRewindDataDeltaSourceStateProxy::NetSerialize(FArchive& Ar, 
 	{
 		// Standard serialization for delta source
 		bSuccess = NetSerializeBase(Ar, Map, bOutSuccess
-			/*CreateHistoryFunction*/, [this]() { return Owner->StateHelper->CreateUniqueRewindHistory(0); }
+			/*CreateHistoryFunction*/, [this]() { return UE::NetworkPhysics::Private::CreateEmptyRewindHistory(Owner->StateHelper.Get()); }
 			/*GetLatestDeltaSourceIndex*/, nullptr
 			/*GetDeltaSourceData*/, nullptr);
 	}
@@ -1870,7 +1883,8 @@ void UNetworkPhysicsComponent::ServerReceiveInputData_Implementation(const FNetw
 		return;
 	}
 
-	if (!NetworkPhysicsComponent_Internal || !InputHelper || !ClientInputs.History)
+	/** The sender picks the owner of the proxy, and the history has the data type of that owner's helper */
+	if (!NetworkPhysicsComponent_Internal || !InputHelper || !ClientInputs.History || ClientInputs.Owner != this)
 	{
 		return;
 	}
@@ -1922,7 +1936,8 @@ void UNetworkPhysicsComponent::ServerReceiveImportantInputData_Implementation(co
 		return;
 	}
 
-	if (!NetworkPhysicsComponent_Internal || !ClientInputs.History)
+	/** The sender picks the owner of the proxy, and the history has the data type of that owner's helper */
+	if (!NetworkPhysicsComponent_Internal || !ClientInputs.History || ClientInputs.Owner != this)
 	{
 		return;
 	}
@@ -2014,19 +2029,25 @@ void UE::NetworkPhysicsUtils::ApplyCollectionToAsyncHistory(
 	TUniquePtr<Chaos::FBaseRewindHistory>& TargetHistory)
 {
 	Collection.UpdateLocalFrameFromServerFrame(0);
-	if (!TargetHistory)
+	const bool bIsNewHistory = !TargetHistory;
+	if (bIsNewHistory)
 	{
 		TargetHistory = Helper.CreateUniqueRewindHistory(Collection.DataArray.Num());
 	}
 	Helper.CopyDataGrowingOrdered(Collection, TargetHistory.Get());
+
+	/** A collection without a usable element records nothing, and a new history would then hold only its default entries */
+	if (bIsNewHistory && !TargetHistory->HasDataInHistory())
+	{
+		TargetHistory.Reset();
+	}
 }
 
 // Server RPC to receive inputs from client
 void UNetworkPhysicsComponent::ServerReceiveInputCollection_Implementation(const FNetworkPhysicsDataCollection& ClientInputCollection)
 {
-	ensure(bIsUsingLegacyData == false);
-
-	if (!NetworkPhysicsComponent_Internal || !InputHelper || !ClientInputCollection.DataArray.Num())
+	/** A legacy component reads its inputs with the NetSerialize of its data type, which a collection would bypass */
+	if (!ensure(bIsUsingLegacyData == false) || !NetworkPhysicsComponent_Internal || !InputHelper || !ClientInputCollection.DataArray.Num())
 	{
 		return;
 	}
@@ -2034,6 +2055,10 @@ void UNetworkPhysicsComponent::ServerReceiveInputCollection_Implementation(const
 	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
 	{
 		UE::NetworkPhysicsUtils::ApplyCollectionToAsyncHistory(ClientInputCollection, *InputHelper, AsyncInput->InputData);
+		if (!AsyncInput->InputData)
+		{
+			return;
+		}
 
 		// Validate Inputs
 		if (ImplementationInterface_External)
@@ -2090,8 +2115,7 @@ void UNetworkPhysicsComponent::MulticastReceiveReliableActionCollection_Implemen
 // repnotify for inputs on owner client
 void UNetworkPhysicsComponent::OnRep_SetReplicatedInputCollection()
 {
-	ensure(bIsUsingLegacyData == false);
-	if (!NetworkPhysicsComponent_Internal || !InputHelper || !ReplicatedInputCollection.DataArray.Num())
+	if (!ensure(bIsUsingLegacyData == false) || !NetworkPhysicsComponent_Internal || !InputHelper || !ReplicatedInputCollection.DataArray.Num())
 	{
 		return;
 	}
@@ -2105,8 +2129,7 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedInputCollection()
 // repnotify for inputs on remote clients
 void UNetworkPhysicsComponent::OnRep_SetReplicatedRemoteInputCollection()
 {
-	ensure(bIsUsingLegacyData == false);
-	if (!NetworkPhysicsComponent_Internal || !InputHelper || !ReplicatedRemoteInputCollection.DataArray.Num())
+	if (!ensure(bIsUsingLegacyData == false) || !NetworkPhysicsComponent_Internal || !InputHelper || !ReplicatedRemoteInputCollection.DataArray.Num())
 	{
 		return;
 	}
@@ -2120,8 +2143,7 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedRemoteInputCollection()
 // repnotify for the states on the client
 void UNetworkPhysicsComponent::OnRep_SetReplicatedStateCollection()
 {
-	ensure(bIsUsingLegacyData == false);
-	if (!NetworkPhysicsComponent_Internal || !StateHelper || !ReplicatedStateCollection.DataArray.Num())
+	if (!ensure(bIsUsingLegacyData == false) || !NetworkPhysicsComponent_Internal || !StateHelper || !ReplicatedStateCollection.DataArray.Num())
 	{
 		return;
 	}
