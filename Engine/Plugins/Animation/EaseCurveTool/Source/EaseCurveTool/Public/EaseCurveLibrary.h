@@ -10,7 +10,7 @@
 /**
  * Data asset that holds category and tangent data for ease curve presets
  */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (PythonType))
 class UEaseCurveLibrary : public UDataAsset
 {
 	GENERATED_BODY()
@@ -57,7 +57,14 @@ public:
 
 	void Sort();
 
+#if WITH_EDITOR
+	//~ Begin UObject
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	//~ End UObject
+#endif
+
 protected:
+	/** The presets this library offers, with tangents describing each ease normalized to run from (0, 0) to (1, 1) */
 	UPROPERTY(EditAnywhere, Category = "Ease Curve Library")
 	TArray<FEaseCurvePreset> Presets;
 

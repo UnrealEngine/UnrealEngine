@@ -13,6 +13,7 @@ class FExtender;
 class FMenuBuilder;
 class ISequencer;
 class SWidget;
+class UMovieSceneSequence;
 struct EVisibility;
 
 #define UE_API EASECURVETOOL_API
@@ -58,6 +59,10 @@ public:
 	UE_API static TSharedPtr<FEaseCurveTool> FindToolInstance(const TSharedRef<ISequencer>& InSequencer);
 
 	UE_API static TSharedPtr<FEaseCurveTool> FindToolInstanceByCurveEditor(const TSharedRef<FCurveEditor>& InCurveEditor);
+
+	/** Find the tool instances on the Sequencers focused on the sequence. More than one means a caller naming the sequence
+	 * cannot tell which selection it means. */
+	static TArray<TSharedPtr<FEaseCurveTool>> FindToolInstancesBySequence(const UMovieSceneSequence& InSequence);
 
 	static TSharedRef<SWidget> MakeQuickPresetMenu(const FName InToolId);
 
