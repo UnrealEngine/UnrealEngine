@@ -66,8 +66,11 @@ void FAutoFBIKCreator::CreateFBIKSetup(const UIKRigController& IKRigController, 
 		IKRigController.ConnectGoalToSolver(GoalName, SolverIndex);	
 	}
 
-	// set the root of the solver
-	const bool bSetRoot = IKRigController.SetStartBone(CharacterizeResults.AutoRetargetDefinition.RetargetDefinition.PelvisBone, SolverIndex);
+	// set the root of the solver. A pelvis the skeleton does not have is reported in the results, so it is checked here rather than left to
+	// SetStartBone, which would raise a script error for it inside a script's call to ApplyAutoFBIK
+	const FName PelvisBone = CharacterizeResults.AutoRetargetDefinition.RetargetDefinition.PelvisBone;
+	const bool bSetRoot = IKRigController.GetIKRigSkeleton().GetBoneIndexFromName(PelvisBone) != INDEX_NONE
+		&& IKRigController.SetStartBone(PelvisBone, SolverIndex);
 	if (!bSetRoot)
 	{
 		Results.Outcome = EAutoFBIKResult::MissingPelvisBone;

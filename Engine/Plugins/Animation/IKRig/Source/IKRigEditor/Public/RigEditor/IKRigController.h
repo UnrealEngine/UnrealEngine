@@ -140,7 +140,8 @@ public:
 	// Returns true if the mesh was able to be set. False if it was incompatible for any reason.
 	// Raises a script error, and changes nothing, if the editor's asset reference filter does not let this IK Rig reference the mesh
 	// (the asset pickers in the editor would not offer it), or, while a filter is bound, if called on another thread than the game thread.
-	// Passing None, or the IK Rig's own preview mesh (to rebuild its hierarchy from the mesh), is always allowed.
+	// Passing None, or the IK Rig's own preview mesh (to rebuild its hierarchy from the mesh), is always allowed by that filter.
+	// It also raises, and changes nothing, if the mesh is not available.
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig", meta = (DisplayName = "Set IK Rig Skeletal Mesh"))
 	UE_API bool SetSkeletalMesh(USkeletalMesh* SkeletalMesh) const;
 
@@ -149,14 +150,16 @@ public:
 	UE_API USkeletalMesh* GetSkeletalMesh() const;
 
 	// Returns true if the provided skeletal mesh could be used with this IK Rig.
+	// Raises a script error, and returns false, if the mesh is not available.
 	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	UE_API bool IsSkeletalMeshCompatible(USkeletalMesh* SkeletalMeshToCheck) const;
 
 	// Check whether the IK Rig can run on a skeletal mesh, and if not why, by setting it up the way the IK Rig editor and the animation nodes do.
 	// The report has the errors and warnings that setup logs (the ones the IK Rig editor shows in its output log), plus a warning when the IK Rig
 	// has retarget chains but no retarget root, and an error for each solver whose type no longer exists (the rig is not set up while it has one).
-	// Problems with the IK Rig are returned in the report; nothing raises a script error.
+	// Problems with the IK Rig are returned in the report and raise no script error.
 	// SkeletalMesh is the mesh to check against; if it is null, the IK Rig's own skeletal mesh is used (see GetSkeletalMesh()).
+	// Raises a script error, and returns a report that is not valid and has the reason as its error, if that mesh is not available.
 	UFUNCTION(meta = (PythonCallable), Category="IK Rig")
 	UE_API FIKRigValidationReport ValidateIKRig(USkeletalMesh* SkeletalMesh = nullptr) const;
 
@@ -275,7 +278,8 @@ public:
 	// GOALS PUBLIC/SCRIPTING API
 	//
 	
-	// Add a new Goal associated with the given Bone. GoalName must be unique. Bones can have multiple Goals (rare). 
+	// Add a new Goal associated with the given Bone. GoalName must be unique. Bones can have multiple Goals (rare).
+	// Raises a script error, returns NAME_None and adds nothing, if GoalName is None (None means no goal).
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	UE_API FName AddNewGoal(const FName GoalName, const FName BoneName) const;
 
@@ -283,7 +287,9 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	UE_API bool RemoveGoal(const FName GoalName) const;
 
-	// Rename a Goal. Returns new name, which may be different after being sanitized. Returns NAME_None if this fails.
+	// Rename a Goal. Returns new name, which may be different after being sanitized.
+	// Raises a script error, returns NAME_None and changes nothing, if there is no Goal named OldName, or if the new name is None (None means
+	// no goal).
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	UE_API FName RenameGoal(const FName OldName, const FName PotentialNewName) const;
 
@@ -384,12 +390,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	UE_API bool GetBoneExcluded(const FName BoneName) const;
 	
-	// Add settings to the given Bone/Solver. Does nothing if Bone already has settings in this Solver.
-	// Raises a script error if there is no solver at SolverIndex.
+	// Add settings to the given Bone/Solver.
+	// Raises a script error, and changes nothing, if there is no solver at SolverIndex, the Bone is not in the skeleton, the Solver has no bone
+	// settings, or the Bone already has settings in this Solver.
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	UE_API bool AddBoneSetting(const FName BoneName, int32 SolverIndex) const;
 
-	// Remove settings for the given Bone/Solver. Does nothing if Bone doesn't have setting in this Solver.
+	// Remove settings for the given Bone/Solver.
+	// Raises a script error, and changes nothing, if there is no solver at SolverIndex, the Bone is not in the skeleton, or the Bone has no
+	// settings in this Solver.
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	UE_API bool RemoveBoneSetting(const FName BoneName, int32 SolverIndex) const;
 
@@ -430,7 +439,9 @@ public:
 	//
 
 	// Add a new chain with the given Chain and Bone names. Returns newly created chain name (uniquified).
-	// Note: only the ChainName is required here, all else can be set later.
+	// The start bone is required; the end bone (a chain of one bone has none) and the Goal can be None and set later.
+	// Raises a script error, returns NAME_None and adds nothing, if there is no start bone, a bone is not in the skeleton, or there is no Goal
+	// with that name.
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	UE_API FName AddRetargetChain(const FName ChainName, const FName StartBoneName, const FName EndBoneName, const FName GoalName) const;
 
@@ -438,7 +449,8 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	UE_API bool RemoveRetargetChain(const FName ChainName) const;
 
-	// Renamed the given Chain. Returns the new name (same as old if unsuccessful). 
+	// Renamed the given Chain. Returns the new name.
+	// Raises a script error, returns ChainName and changes nothing, if there is no Chain with that name.
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	UE_API FName RenameRetargetChain(const FName ChainName, const FName NewChainName) const;
 
