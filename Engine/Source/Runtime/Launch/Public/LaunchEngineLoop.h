@@ -15,7 +15,7 @@
 #if !WITH_ENGINE && !IS_PROGRAM
 	#define UE_LAUNCH_STEP_LOOP 1
 #else
-	#define UE_LAUNCH_STEP_LOOP 0
+	#define UE_LAUNCH_STEP_LOOP 1
 #endif
 
 class FEngineService;
